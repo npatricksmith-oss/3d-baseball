@@ -450,6 +450,7 @@ void ABbDirector::BeginPlay()
 	}
 	FParse::Value(Cmd, TEXT("BbSpeed="), Speed);
 	FParse::Value(Cmd, TEXT("BbCamera="), CameraMode);
+	CameraMode = FMath::Clamp(CameraMode, 0, 4);
 	FParse::Value(Cmd, TEXT("BbShots="), ShotsLeft);
 	FParse::Value(Cmd, TEXT("BbRushAt="), RushAt);
 	FParse::Value(Cmd, TEXT("BbReplayAt="), ReplayAt);
@@ -3661,13 +3662,30 @@ void ABbDirector::UpdateCamera(const BbFrame& Frame, float DeltaSeconds)
 	const FVector BallUE = ToUE(Frame.ball);
 	// Mode 0 cuts like a broadcast: the pitch from beyond center field through a long lens,
 	// then the play from high behind home, following the ball. Mode 1 stays high behind
-	// home; mode 2 looks straight down on the whole field.
+	// home; mode 2 looks straight down on the whole field; mode 3 faces the batter from
+	// across the plate; mode 4 looks down from overhead the batter.
 	if (CameraMode == 2)
 	{
 		Camera->SetActorLocation(ToUE(0, 55, 230));
 		Camera->SetActorRotation(FRotator(-90.f, 0.f, 0.f));
 		C->SetFieldOfView(50.f);
 		ShownCam = 2;
+		return;
+	}
+	if (CameraMode == 3 || CameraMode == 4)
+	{
+		const FBatNote& Bn = bReset && NextBatNote.bBat ? NextBatNote : BatNote;
+		const double Side = Bn.bBat ? (Bn.bLeftBox ? 1.0 : -1.0) : -1.0;
+		const FVector2D Spot = Bn.bBat ? Bn.Spot : FVector2D(-0.9, 0.2);
+		const FVector Eye = CameraMode == 3
+			? ToUE(-Side * 3.55, 0.35, 1.12)
+			: ToUE(Spot.X - Side * 0.55, Spot.Y - 0.35, 4.4);
+		const FVector Look = CameraMode == 3
+			? ToUE(Spot.X * 0.65, Spot.Y + 0.12, 0.94)
+			: ToUE(Spot.X * 0.55, Spot.Y + 0.15, 0.90);
+		Camera->SetActorLocationAndRotation(Eye, (Look - Eye).Rotation());
+		C->SetFieldOfView(CameraMode == 3 ? 44.f : 42.f);
+		ShownCam = CameraMode + 1;
 		return;
 	}
 	// A home run, once the ball is over the wall (A16): from beyond center field looking in at
@@ -3846,7 +3864,7 @@ void ABbDirector::Tick(float DeltaSeconds)
 		}
 		if (PC->WasInputKeyJustPressed(EKeys::C))
 		{
-			CameraMode = (CameraMode + 1) % 3;
+			CameraMode = (CameraMode + 1) % 5;
 		}
 		if (PC->WasInputKeyJustPressed(EKeys::Escape) || PC->WasInputKeyJustPressed(EKeys::Q))
 		{
@@ -4789,7 +4807,7 @@ void ABbDirector::Tick(float DeltaSeconds)
 					CallsLogged = Called;
 				}
 			}
-			static const TCHAR* CamNames[3] = { TEXT("broadcast"), TEXT("behind home"), TEXT("overhead") };
+			static const TCHAR* CamNames[5] = { TEXT("broadcast"), TEXT("behind home"), TEXT("overhead"), TEXT("batter side"), TEXT("batter overhead") };
 			if (bSavedPlay)
 			{
 				FString CommitTag = SavedPlay.Commit.IsEmpty() ? TEXT("unknown") : SavedPlay.Commit;

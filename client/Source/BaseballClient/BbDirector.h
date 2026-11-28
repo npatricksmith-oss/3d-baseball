@@ -647,7 +647,7 @@ private:
 	bool bBoxMidShot = false;
 	bool bBoxFinalShot = false;
 
-	/** 0 broadcast (cuts), 1 behind home, 2 overhead. */
+	/** 0 broadcast (cuts), 1 behind home, 2 overhead, 3 batter side (across plate), 4 batter overhead. */
 	int32 CameraMode = 0;
 	int32 ShownCam = -1;
 	bool bPaused = false;
