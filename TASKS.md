@@ -1,6 +1,6 @@
 # Task List
 
-**Last updated:** 2026-11-28 (Phase 1 base swing visuals + batter cameras + restored swing/body research on `work/base-swing-visuals`).
+**Last updated:** 2026-11-28 (Fortenbaugh/Welch base swing rework on `work/base-swing-visuals`).
 
 What is next and what is open. Other files hold the rest:
 
@@ -17,9 +17,9 @@ Status: `[ ]` not started · `[~]` partly done · `[?]` needs an owner decision
 
 ## Resume here (2026-11-28)
 
-**State.** `main` clean at `f9da8a3` (old force-driven swing archived on `archive/swing-and-body-experiments` — do not build on it). Active branch: `work/base-swing-visuals` (UE5 8-phase swing, `-BbSwingStrip` 10 ms 3-angle capture, `C`-key `batter side`/`batter overhead` cameras, chest-local elbow fix, and restored swing research ([docs/swing-references.md](docs/swing-references.md))).
+**State.** `main` clean at `f9da8a3` (old force-driven swing archived on `archive/swing-and-body-experiments` — do not build on it). Active branch: `work/base-swing-visuals` — `BbMotion::Swing` and `ABbDirector` reworked against Fortenbaugh (2011) and Welch (1995) (Q41/Q42): ~18° peak hip-shoulder separation closing to ~2° at contact (77°/75°), joint coil (-21°/-22°), pitch-scaled closed stride, Q42 early hip turn on takes, 23 cm pelvis glide with +6 cm rise into an extending lead-leg block, trunk bend-to-side-bend swap, and 0.0 cm handle lock.
 
-**Next:** Read [docs/swing-handoff.md](docs/swing-handoff.md) and the restored Fortenbaugh (2011) / Welch (1995) notes ([swing-synthesis.md](docs/research/swing/swing-synthesis.md)), then rework `BbMotion::Swing` against those numbers (Q41/Q42) and move to Phase 2 (Causal Forward Kinematic Chain in Rust to replace Swing v2's flat planar launch).
+**Next:** Compare `work/base-swing-visuals` against `work/fable-swing` in Unreal (`client/run.sh 7 -BbCamera=3`), then move to Phase 2 (launch pose / Causal Forward Kinematic Chain in Rust to replace Swing v2's flat planar launch).
 
 **Open (ledger §5):** runs down 0.21 [0.18] since dp-cover (0.04 explained); double plays 12.3% (MLB 9.8%); ground-dive leftovers ([note](docs/calibration/2026-11-23-of-ground-dive.md) §9).
 

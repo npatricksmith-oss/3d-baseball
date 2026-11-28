@@ -585,12 +585,12 @@ private:
 	bool bBatSim = false, bBatHeld = false;
 	uint16 BatHolder = 0xFFFF;
 	/** Batter kinematic phase scalars (FSwingIn) and eased eye target. */
-	float BatSwingW = 0.f, BatLoad = 0.f, BatLift = 0.f, BatStride = 0.f, BatFollow = 0.f, BatWaggle = 0.f, BatRest = 1.f;
+	float BatSwingW = 0.f, BatLoad = 0.f, BatLift = 0.f, BatStride = 0.f, BatPlant = 0.f, BatEarlyOpen = 0.f, BatFollow = 0.f, BatWaggle = 0.f, BatRest = 1.f;
 	FVector BatLook = FVector::ZeroVector;
 	/** Client-side high-wrap follow-through past the sim's EndT, hold at finish, and return
 	 *  to the shoulder, s. */
-	static constexpr float BatFollowS = 0.20f;
-	static constexpr float BatHoldS = 0.22f;
+	static constexpr float BatFollowS = 0.22f;
+	static constexpr float BatHoldS = 0.24f;
 	static constexpr float BatReturnS = 0.75f;
 	static constexpr double BatLenCm = 86.36;
 	UPROPERTY()

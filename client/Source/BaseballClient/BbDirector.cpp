@@ -3478,6 +3478,8 @@ void ABbDirector::PoseFigure(int32 Slot, const BbActor& A, const BbFrame& Frame,
 				Sw.Load = BatLoad;
 				Sw.Lift = BatLift;
 				Sw.Stride = BatStride;
+				Sw.Plant = BatPlant;
+				Sw.EarlyOpen = BatEarlyOpen;
 				Sw.Follow = BatFollow;
 				Sw.Waggle = BatWaggle;
 				Sw.Rest = BatRest;
@@ -4262,12 +4264,22 @@ void ABbDirector::Tick(float DeltaSeconds)
 					BatFollow = (bFullSwing && PlayTime > BatNote.EndT)
 						? FMath::SmoothStep(BatNote.EndT, BatNote.EndT + BatFollowS, PlayTime) * (1.f - FMath::SmoothStep(PostEnd, PostEnd + BatReturnS * 0.6f, PlayTime))
 						: 0.f;
-					// Load/gather and stride happen on every pitch (swing or take — no telegraphing).
-					// Stride lands at +0.22 s, flowing directly into launch (~0.24-0.30 s) with no pause.
-					BatLoad = FMath::SmoothStep(-0.32f, -0.02f, PlayTime) * (1.f - FMath::SmoothStep(RecoverT, RecoverT + 0.45f, PlayTime));
-					BatStride = FMath::SmoothStep(-0.12f, 0.22f, PlayTime) * (1.f - FMath::SmoothStep(RecoverT, RecoverT + 0.55f, PlayTime));
-					BatLift = (PlayTime > -0.12f && PlayTime < 0.22f) ? FMath::Sin(PI * FMath::SmoothStep(-0.12f, 0.22f, PlayTime)) : 0.f;
-					BatWaggle = PlayTime < -0.32f ? PlayTime * 2.8f : 0.f;
+					// Fortenbaugh (2011) [4] pitch-flight-scaled pre-swing timing (Q41/Q42):
+					// Load, inward coil, stride, soft closed foot plant, and early hip turn happen
+					// on EVERY pitch (swing or take — zero telegraphing before the decision).
+					const float TPlate = FMath::Clamp(PitchEndT >= 0.f ? PitchEndT : 0.44f, 0.36f, 0.58f);
+					const float TLoadStart = TPlate - 0.72f;
+					const float TFootOff = TPlate - 0.54f;
+					const float TFootDown = 0.35f * TPlate; // ~65% of flight before contact (-340 ms at 520 ms flight)
+					const float TCommit = TPlate - 0.17f;   // 50% BW weight commitment (-170 ms before contact)
+					BatLoad = FMath::SmoothStep(TLoadStart, TFootDown - 0.02f, PlayTime) * (1.f - FMath::SmoothStep(RecoverT, RecoverT + 0.45f, PlayTime));
+					BatStride = FMath::SmoothStep(TFootOff, TFootDown, PlayTime) * (1.f - FMath::SmoothStep(RecoverT, RecoverT + 0.55f, PlayTime));
+					BatLift = (PlayTime > TFootOff && PlayTime < TFootDown) ? FMath::Sin(PI * FMath::SmoothStep(TFootOff, TFootDown, PlayTime)) : 0.f;
+					BatPlant = FMath::SmoothStep(TFootDown, TCommit, PlayTime) * (1.f - FMath::SmoothStep(RecoverT, RecoverT + 0.50f, PlayTime));
+					// Q42: hips begin opening at weight commitment (-170 ms) on every pitch, and
+					// hold up cleanly after plate arrival on a take.
+					BatEarlyOpen = FMath::SmoothStep(TCommit, TCommit + 0.09f, PlayTime) * (1.f - FMath::SmoothStep(TPlate + 0.04f, TPlate + 0.24f, PlayTime));
+					BatWaggle = PlayTime < TLoadStart ? PlayTime * 2.8f : 0.f;
 					BatRest = FMath::SmoothStep(RecoverT + 0.15f, RecoverT + 0.65f, PlayTime);
 				}
 				else
@@ -4276,6 +4288,8 @@ void ABbDirector::Tick(float DeltaSeconds)
 					BatFollow = FMath::FInterpConstantTo(BatFollow, 0.f, SimDt, 1.f / 0.45f);
 					BatLoad = FMath::FInterpConstantTo(BatLoad, 0.f, SimDt, 2.5f);
 					BatStride = FMath::FInterpConstantTo(BatStride, 0.f, SimDt, 2.f);
+					BatPlant = FMath::FInterpConstantTo(BatPlant, 0.f, SimDt, 2.f);
+					BatEarlyOpen = FMath::FInterpConstantTo(BatEarlyOpen, 0.f, SimDt, 3.f);
 					BatLift = 0.f;
 					BatWaggle = 0.f;
 					BatRest = FMath::FInterpConstantTo(BatRest, ResetDuration - ResetTime >= SetLeadS ? 1.f : 0.f, SimDt, 2.f);

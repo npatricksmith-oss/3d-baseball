@@ -140,12 +140,19 @@ namespace BbMotion
 		/** How far round his hands have come since the swing began, degrees (HandsDeg now less
 		 *  HandsDeg at its least); and how much of a swing is on, 0 standing to 1 swinging. */
 		float TurnDeg = 0.f, Swing = 0.f;
-		/** Gather / inward coil into the rear hip before launch, 0 stance to 1 loaded. */
+		/** Gather / inward coil into the rear hip before launch, 0 stance to 1 coiled
+		 *  (Fortenbaugh [4]: pelvis -21 deg, upper trunk -22 deg together, ~2 deg sep). */
 		float Load = 0.f;
 		/** Front-foot lift during the stride, 0 grounded to 1 peak lift. */
 		float Lift = 0.f;
-		/** The front foot's step toward the pitcher, 0 in the stance to 1 planted. */
+		/** The front foot's closed step toward the pitcher, 0 in the stance to 1 soft plant. */
 		float Stride = 0.f;
+		/** Coiling-phase forward weight shift from foot down to weight commitment (-170 ms),
+		 *  0 at soft toe touch to 1 at 50% BW commitment (Fortenbaugh [4]). */
+		float Plant = 0.f;
+		/** Q42 early hip turn from weight commitment (-170 ms) on every pitch (swing or take);
+		 *  held up smoothly on a take so nothing telegraphs before the decision. */
+		float EarlyOpen = 0.f;
 		/** High-wrap follow-through past the sim's bat end, 0 extension to 1 wrapped finish. */
 		float Follow = 0.f;
 		/** Subtle stance breathing/rhythm phase (rad); 0 once loading or resting. */
@@ -153,10 +160,12 @@ namespace BbMotion
 		/** 0 in the stance, 1 at ease between pitches. */
 		float Rest = 0.f;
 	};
-	/** The batter: 8-phase MLB swing (stance, load/gather, leg lift & stride, toe touch &
-	 *  heel plant, turn & slot with hip-shoulder separation and firm front-leg brace, contact,
-	 *  extension, high-wrap finish). The body follows the bat, never the other way (invariant 4):
-	 *  OutReach puts the lower hand (his left) and the upper hand on the handle wherever the bat is. */
+	/** The batter: Fortenbaugh (2011) / Welch (1995) MLB base swing (Q41/Q42): stance,
+	 *  negative move & joint coil, controlled stride to closed soft plant, Q42 early hip
+	 *  turn, small (~18 deg) hip-shoulder separation, firming lead-leg block, contact with
+	 *  trunk side-bend/extension swap and bent elbows, post-contact extension, and high-wrap
+	 *  finish. The body follows the bat, never the other way (invariant 4): OutReach puts
+	 *  the lower hand (his left) and the upper hand on the handle wherever the bat is. */
 	FBbStick Swing(const FSwingIn& In, const FBbSkeleton& Skel, const FBbMotionGround& Ground, FBbReach& OutReach);
 	/** Where his hands are round him, seen from above, degrees: 0 on the plate's side of him,
 	 *  +90 toward the pitcher, -90 toward the catcher. */
@@ -171,8 +180,8 @@ namespace BbMotion
 	const FVector RestAxis(0.35, -0.45, 0.82);
 	/** The bat at the high-wrap follow-through finish: hands high over the lead shoulder
 	 *  (clear of the face), barrel wrapped cleanly down behind the back, batter's own frame, cm. */
-	const FVector WrapKnob(22.0, 12.0, 134.0);
-	const FVector WrapAxis(0.56, -0.74, -0.37);
+	const FVector WrapKnob(20.0, 14.0, 138.0);
+	const FVector WrapAxis(0.52, -0.78, -0.34);
 
 	/** What a fielder's pose is made from (player-visuals §10). Everything is in the frame of
 	 *  the figure as it is drawn: +Y the way he faces. A right-handed thrower, the glove on
