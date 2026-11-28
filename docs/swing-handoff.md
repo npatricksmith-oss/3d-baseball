@@ -15,7 +15,7 @@
 - `5e241a1` — 8-phase UE5 base swing (`client/Source/BaseballClient/BbPose.h`, `client/Source/BaseballClient/BbPose.cpp`, `client/Source/BaseballClient/BbDirector.h`, `client/Source/BaseballClient/BbDirector.cpp`), client-driven high-wrap follow-through past `EndT`, and `-BbSwingStrip` headless 10 ms 3-angle capture (`side`, `pitcher`, `top`) for first `hit`, `whiff`, and `take`.
 - `f52aa40` — In-game `C`-key camera modes: `batter side` (`-BbCamera=3`, across plate, auto-flips LHB/RHB) and `batter overhead` (`-BbCamera=4`).
 - `93c6cb8` — Fixed chest-local `S.Elbow` pole frame (`FBbSkeleton::Solve` rotates `S.Elbow` by chest rotation `Dc`: `+Y` = in front of chest, `+X` = left/lead, `-X` = right/trail), eliminating lead-arm-through-chest clipping, and balanced launch posture.
-- `938c1ae` — Restored [docs/research/](research/README.md) (14 swing notes + 16 body notes).
+- `938c1ae` — Restored docs/research/ (index: [swing-references.md](swing-references.md)) (14 swing notes + 16 body notes).
 
 **Owner live feedback (on `f52aa40`):**
 1. Lead arm clipping through chest — fixed in `93c6cb8` (re-verify across full 10 ms strip after rework).

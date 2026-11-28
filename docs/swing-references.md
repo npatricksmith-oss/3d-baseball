@@ -8,6 +8,7 @@
 - **OpenBiomechanics is cross-check only.** Its data is CC BY-NC-SA 4.0 (non-commercial, share-alike). Never ship its numbers, and never commit its data or anything made from it to git. See [swing/6](research/swing/6-openbiomechanics.md).
 - **These are references, not targets** (owner): use them to get the swing in the ballpark of a real big-league swing, not to copy one recording's numbers.
 - The downloaded copies (PDFs, video frames, recordings) are gone. Each note gives its source's link to fetch it again.
+- Some notes link to files that are only on `archive/swing-and-body-experiments` (the old body-motion and swing-model-v3 specs, the analysis/research/body code, old sim swing code). Read those with `git show archive/swing-and-body-experiments:<path>`.
 
 ## Read first
 

@@ -17,7 +17,7 @@ Status: `[ ]` not started · `[~]` partly done · `[?]` needs an owner decision
 
 ## Resume here (2026-11-28)
 
-**State.** `main` clean at `f9da8a3` (old force-driven swing archived on `archive/swing-and-body-experiments` — do not build on it). Active branch: `work/base-swing-visuals` (UE5 8-phase swing, `-BbSwingStrip` 10 ms 3-angle capture, `C`-key `batter side`/`batter overhead` cameras, chest-local elbow fix, and restored [docs/research/](docs/research/README.md)).
+**State.** `main` clean at `f9da8a3` (old force-driven swing archived on `archive/swing-and-body-experiments` — do not build on it). Active branch: `work/base-swing-visuals` (UE5 8-phase swing, `-BbSwingStrip` 10 ms 3-angle capture, `C`-key `batter side`/`batter overhead` cameras, chest-local elbow fix, and restored swing research ([docs/swing-references.md](docs/swing-references.md))).
 
 **Next:** Read [docs/swing-handoff.md](docs/swing-handoff.md) and the restored Fortenbaugh (2011) / Welch (1995) notes ([swing-synthesis.md](docs/research/swing/swing-synthesis.md)), then rework `BbMotion::Swing` against those numbers (Q41/Q42) and move to Phase 2 (Causal Forward Kinematic Chain in Rust to replace Swing v2's flat planar launch).
 
