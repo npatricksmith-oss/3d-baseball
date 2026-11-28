@@ -476,6 +476,12 @@ void ABbDirector::BeginPlay()
 	}
 	bStagingLog = FParse::Param(Cmd, TEXT("BbStagingLog"));
 	bMotionShots = FParse::Param(Cmd, TEXT("BbMotionShots"));
+	bSwingStrip = FParse::Param(Cmd, TEXT("BbSwingStrip"));
+	if (bSwingStrip)
+	{
+		Speed = FMath::Max(Speed, 8.f);
+		bSideCut = false;
+	}
 	if (FParse::Param(Cmd, TEXT("BbClipSpeeds")))
 	{
 		// The pace each gait clip is animated for, to check the staging speeds against.
@@ -1686,7 +1692,7 @@ void ABbDirector::NoteBat(const FBbPlay& Play, FBatNote& Out) const
 	// The swing, if there is one: the sim's bat track every 5 ms. It ends when the bat has
 	// stopped moving (the sim holds its last pose a moment, then has no bat at all).
 	const float Until = FMath::Min(Play.Info.duration_s, 1.5f);
-	float LeastDeg = 1e9f, LastMove = 0.f;
+	float LeastDeg = 1e9f, MostDeg = -1e9f, LastMove = 0.f;
 	BbFrame Prev = F0;
 	for (float T = 0.005f; T <= Until; T += 0.005f)
 	{
@@ -1713,7 +1719,12 @@ void ABbDirector::NoteBat(const FBbPlay& Play, FBatNote& Out) const
 			if (Deg < LeastDeg)
 			{
 				LeastDeg = Deg;
+				MostDeg = Deg;
 				Out.LaunchT = T;
+			}
+			else if (Deg > MostDeg)
+			{
+				MostDeg = Deg;
 			}
 		}
 		Prev = F;
@@ -1721,6 +1732,7 @@ void ABbDirector::NoteBat(const FBbPlay& Play, FBatNote& Out) const
 	if (Out.bSwing)
 	{
 		Out.LaunchDeg = LeastDeg;
+		Out.PeakTurnDeg = FMath::Max(0.f, MostDeg - LeastDeg);
 		Out.EndT = LastMove;
 	}
 }
@@ -1731,6 +1743,32 @@ void ABbDirector::NotePitch()
 	CrouchUntil = 0.6f;
 	NoteBat(Current, BatNote);
 	MotionStrip = -1;
+	SwingStripKind = -1;
+	if (bSwingStrip && Current.bValid && BatNote.bBat)
+	{
+		const bool bHit = Current.Info.contact_s >= 0.f;
+		if (BatNote.bSwing && bHit && !bSwingStripDone[0])
+		{
+			SwingStripKind = 0;
+		}
+		else if (BatNote.bSwing && !bHit && !bSwingStripDone[1])
+		{
+			SwingStripKind = 1;
+		}
+		else if (!BatNote.bSwing && !bSwingStripDone[2])
+		{
+			SwingStripKind = 2;
+		}
+		if (SwingStripKind >= 0)
+		{
+			SwingStripT = -0.30f;
+			SwingStripAngle = 0;
+			SwingStripFrame = 0;
+			SwingStripSettle = 0;
+			UE_LOG(LogBb, Display, TEXT("BB_SWINGSTRIP start kind=%d play=%u left=%d launch=%.3f contact=%.3f end=%.3f peak_turn=%.1f"),
+				SwingStripKind, Current.Info.play_index, BatNote.bLeftBox ? 1 : 0, BatNote.LaunchT, Current.Info.contact_s, BatNote.EndT, BatNote.PeakTurnDeg);
+		}
+	}
 	if (bMotionShots && Current.bValid)
 	{
 		// The first three pitches for the pitcher and the catcher; then the first ball hit,
@@ -3369,20 +3407,42 @@ void ABbDirector::PoseFigure(int32 Slot, const BbActor& A, const BbFrame& Frame,
 				};
 				if (!bBatSim && !bReset && Bn.bSwing && PlayTime > Bn.EndT)
 				{
-					// back to his shoulder from where the swing left it. A full swing has it
-					// round in front of him: it is unwound there, the barrel dropping past
-					// the plate and coming up behind, not drawn back through his chest.
+					// Client-driven follow-through past the sim's EndT:
+					// Full swings complete a smooth high-wrap finish over the lead shoulder
+					// (BatFollowS), hold briefly (BatHoldS), then unwind cleanly back to rest.
+					// Check swings brake and return directly to the shoulder.
 					const FVector K0 = Base.InverseTransformPosition(Bn.EndKnob);
 					const FVector A0 = (Base.InverseTransformPosition(Bn.EndTip) - K0).GetSafeNormal();
-					const FVector A3 = BbMotion::RestAxis.GetSafeNormal();
-					const float U = FMath::SmoothStep(0.f, 1.f, (PlayTime - Bn.EndT) / BatReturnS);
-					FVector K = FMath::Lerp(K0, BbMotion::RestKnob, (double)U), Ax = FMath::Lerp(A0, A3, (double)U);
-					if (A0.X > 0.2)
+					const FVector AWrap = BbMotion::WrapAxis.GetSafeNormal();
+					const FVector ARest = BbMotion::RestAxis.GetSafeNormal();
+					const bool bFullSwing = Bn.PeakTurnDeg >= 65.f;
+					const float TPost = PlayTime - Bn.EndT;
+					FVector K = K0, Ax = A0;
+					if (bFullSwing && TPost < BatFollowS + BatHoldS)
 					{
+						// Front-loaded ease-out so the bat carries momentum straight through EndT
+						// into the high wrap with zero pause, decelerating smoothly at the finish.
+						const double Lin = FMath::Clamp((double)(TPost / BatFollowS), 0.0, 1.0);
+						const double U = 1.0 - FMath::Pow(1.0 - Lin, 2.2);
+						const double Arc = FMath::Sin(PI * U);
+						K = FMath::Lerp(K0, BbMotion::WrapKnob, U) + FVector(-4.0, 6.0, 6.0) * Arc;
+						Ax = (FMath::Lerp(A0, AWrap, U) + FVector(0.0, 0.0, 0.35 * Arc)).GetSafeNormal();
+					}
+					else if (bFullSwing)
+					{
+						// Unwind cleanly from the high wrap back to the shoulder.
+						const float U = FMath::SmoothStep(0.f, BatReturnS, TPost - (BatFollowS + BatHoldS));
 						const FVector A1(0.0, 1.0, -0.1), A2(-0.75, 0.25, -0.6);
-						const double V = U * 3.0;
-						Ax = V < 1.0 ? FMath::Lerp(A0, A1, V) : V < 2.0 ? FMath::Lerp(A1, A2, V - 1.0) : FMath::Lerp(A2, A3, V - 2.0);
-						K.Z -= 8.0 * FMath::Sin(PI * U);
+						const double V = (double)U * 3.0;
+						Ax = V < 1.0 ? FMath::Lerp(AWrap, A1, V) : V < 2.0 ? FMath::Lerp(A1, A2, V - 1.0) : FMath::Lerp(A2, ARest, V - 2.0);
+						K = FMath::Lerp(BbMotion::WrapKnob, BbMotion::RestKnob, (double)U);
+						K.Z -= 8.0 * FMath::Sin(PI * (double)U);
+					}
+					else
+					{
+						const float U = FMath::SmoothStep(0.f, BatReturnS * 0.7f, TPost);
+						K = FMath::Lerp(K0, BbMotion::RestKnob, (double)U);
+						Ax = FMath::Lerp(A0, ARest, (double)U);
 					}
 					Put(K, Ax, BatKnob, BatTip);
 				}
@@ -3414,7 +3474,11 @@ void ABbDirector::PoseFigure(int32 Slot, const BbActor& A, const BbFrame& Frame,
 				Sw.Tip = Own.InverseTransformPosition(BatTip);
 				Sw.Look = Own.InverseTransformPosition(BatLook);
 				Sw.Swing = BatSwingW;
+				Sw.Load = BatLoad;
+				Sw.Lift = BatLift;
 				Sw.Stride = BatStride;
+				Sw.Follow = BatFollow;
+				Sw.Waggle = BatWaggle;
 				Sw.Rest = BatRest;
 				Sw.TurnDeg = !bReset && Bn.bSwing && PlayTime >= Bn.LaunchT ? (float)BbMotion::HandsDeg(Sw.Knob, Sw.Tip) - Bn.LaunchDeg : 0.f;
 				S = BbMotion::Swing(Sw, Skel, Ground, Reach);
@@ -3997,6 +4061,51 @@ void ABbDirector::Tick(float DeltaSeconds)
 				}
 			}
 		}
+		// -BbSwingStrip: 10 ms multi-angle capture (side, pitcher, top) of first hit, whiff, and take.
+		int32 SwingStripCamAngle = SwingStripAngle;
+		if (bSwingStrip && !bReset && Current.bValid && SwingStripKind >= 0)
+		{
+			const float TakeEnd = (PitchEndT >= 0.f ? PitchEndT : 0.45f) + 0.22f;
+			const float SwingEnd = BatNote.EndT + (BatNote.PeakTurnDeg >= 65.f ? BatFollowS + 0.14f : 0.12f);
+			const float EndAt = FMath::Min(SwingStripKind < 2 ? SwingEnd : TakeEnd, Current.Info.duration_s + HoldAfter - 0.05f);
+			if (PlayTime >= SwingStripT)
+			{
+				PlayTime = SwingStripT;
+				if (SwingStripSettle == 0)
+				{
+					SwingStripSettle = 1;
+				}
+				else
+				{
+					static const TCHAR* Kinds[3] = { TEXT("hit"), TEXT("whiff"), TEXT("take") };
+					static const TCHAR* Angles[3] = { TEXT("side"), TEXT("pitcher"), TEXT("top") };
+					const int32 Ms = FMath::RoundToInt(SwingStripT * 1000.f);
+					const FString MsTag = Ms < 0 ? FString::Printf(TEXT("m%03d"), -Ms) : FString::Printf(TEXT("p%03d"), Ms);
+					const FString Name = FPaths::Combine(FPaths::ProjectSavedDir(), TEXT("Shots"),
+						FString::Printf(TEXT("swingstrip_%s_%s_%03d_%sms.png"), Kinds[SwingStripKind], Angles[SwingStripAngle], SwingStripFrame, *MsTag));
+					FScreenshotRequest::RequestScreenshot(Name, false, false);
+					// Keep camera on the just-requested angle for this rendered frame.
+					SwingStripCamAngle = SwingStripAngle;
+					SwingStripSettle = 0;
+					if (++SwingStripAngle >= 3)
+					{
+						SwingStripAngle = 0;
+						SwingStripT += 0.01f;
+						++SwingStripFrame;
+						if (SwingStripT > EndAt)
+						{
+							UE_LOG(LogBb, Display, TEXT("BB_SWINGSTRIP done kind=%s frames=%d"), Kinds[SwingStripKind], SwingStripFrame);
+							bSwingStripDone[SwingStripKind] = true;
+							SwingStripKind = -1;
+							if (bSwingStripDone[0] && bSwingStripDone[1] && bSwingStripDone[2])
+							{
+								BenchSeconds = FMath::Max(BenchSeconds, (float)Wall + 1.5f);
+							}
+						}
+					}
+				}
+			}
+		}
 		// -BbSlideShots, -BbDiveShots: the play held on each of the slide's or the dive's
 		// moments (NoteSlides lists them) and photographed.
 		if (!bReset && Current.bValid && ExtraShotNext < ExtraShots.Num())
@@ -4115,16 +4224,47 @@ void ABbDirector::Tick(float DeltaSeconds)
 			}
 			{
 				// What the batter's body goes by besides the bat. In a pitch these follow from
-				// play time alone, so a held or replayed moment shows the same pose.
-				const bool bSwinging = !bReset && BatNote.bSwing && PlayTime >= BatNote.StartT && PlayTime <= BatNote.EndT;
-				BatSwingW = bSwinging ? FMath::SmoothStep(BatNote.StartT, FMath::Max(BatNote.LaunchT, BatNote.StartT + 0.01f), PlayTime) : FMath::FInterpConstantTo(BatSwingW, 0.f, SimDt, 1.f / 0.45f);
-				// He strides at every pitch, swing or no: up as the ball is let go, down 0.17 s on.
-				BatStride = !bReset && PlayTime > -0.2f ? FMath::SmoothStep(-0.2f, 0.17f, PlayTime) : FMath::FInterpConstantTo(BatStride, 0.f, SimDt, 2.f);
-				const bool bEase = bReset ? ResetDuration - ResetTime >= SetLeadS : BatNote.bSwing && PlayTime > BatNote.EndT + 0.3f;
-				BatRest = FMath::FInterpConstantTo(BatRest, bEase ? 1.f : 0.f, SimDt, 2.f);
+				// play time alone, so a held, replayed, or strip-captured moment shows the exact same pose.
+				const bool bFullSwing = BatNote.bSwing && BatNote.PeakTurnDeg >= 65.f;
+				const float PostEnd = BatNote.EndT + (bFullSwing ? (BatFollowS + BatHoldS) : 0.f);
+				const float TakeEnd = (PitchEndT >= 0.f ? PitchEndT : 0.45f) + 0.18f;
+				const float RecoverT = BatNote.bSwing ? PostEnd : TakeEnd;
+				if (!bReset)
+				{
+					if (BatNote.bSwing && PlayTime >= BatNote.StartT)
+					{
+						const float Up = FMath::SmoothStep(BatNote.StartT, FMath::Max(BatNote.LaunchT, BatNote.StartT + 0.01f), PlayTime);
+						const float Down = 1.f - FMath::SmoothStep(PostEnd, PostEnd + BatReturnS, PlayTime);
+						BatSwingW = Up * Down;
+					}
+					else
+					{
+						BatSwingW = 0.f;
+					}
+					BatFollow = (bFullSwing && PlayTime > BatNote.EndT)
+						? FMath::SmoothStep(BatNote.EndT, BatNote.EndT + BatFollowS, PlayTime) * (1.f - FMath::SmoothStep(PostEnd, PostEnd + BatReturnS * 0.6f, PlayTime))
+						: 0.f;
+					// Load/gather and stride happen on every pitch (swing or take — no telegraphing).
+					// Stride lands at +0.22 s, flowing directly into launch (~0.24-0.30 s) with no pause.
+					BatLoad = FMath::SmoothStep(-0.32f, -0.02f, PlayTime) * (1.f - FMath::SmoothStep(RecoverT, RecoverT + 0.45f, PlayTime));
+					BatStride = FMath::SmoothStep(-0.12f, 0.22f, PlayTime) * (1.f - FMath::SmoothStep(RecoverT, RecoverT + 0.55f, PlayTime));
+					BatLift = (PlayTime > -0.12f && PlayTime < 0.22f) ? FMath::Sin(PI * FMath::SmoothStep(-0.12f, 0.22f, PlayTime)) : 0.f;
+					BatWaggle = PlayTime < -0.32f ? PlayTime * 2.8f : 0.f;
+					BatRest = FMath::SmoothStep(RecoverT + 0.15f, RecoverT + 0.65f, PlayTime);
+				}
+				else
+				{
+					BatSwingW = FMath::FInterpConstantTo(BatSwingW, 0.f, SimDt, 1.f / 0.45f);
+					BatFollow = FMath::FInterpConstantTo(BatFollow, 0.f, SimDt, 1.f / 0.45f);
+					BatLoad = FMath::FInterpConstantTo(BatLoad, 0.f, SimDt, 2.5f);
+					BatStride = FMath::FInterpConstantTo(BatStride, 0.f, SimDt, 2.f);
+					BatLift = 0.f;
+					BatWaggle = 0.f;
+					BatRest = FMath::FInterpConstantTo(BatRest, ResetDuration - ResetTime >= SetLeadS ? 1.f : 0.f, SimDt, 2.f);
+				}
 				// His eyes: on the pitcher, then on the ball (not all the way back into the mitt).
 				const FVector See = bReset || PlayTime < 0.f || !bBallShown ? ToUE(0.0, 17.0, 1.8) : ToUE(Frame.ball[0], FMath::Max(Frame.ball[1], -0.5f), Frame.ball[2]);
-				BatLook = BatLook.IsZero() ? See : FMath::VInterpTo(BatLook, See, SimDt, 12.f);
+				BatLook = (BatLook.IsZero() || bSwingStrip) ? See : FMath::VInterpTo(BatLook, See, SimDt, 12.f);
 			}
 			// Slots below MaxActors show the frame's actors; the rest, players walking off.
 			const int32 Pool = Bodies.Num();
@@ -4474,7 +4614,35 @@ void ABbDirector::Tick(float DeltaSeconds)
 				}
 			}
 			UpdateCamera(Frame, DeltaSeconds);
-			if (bMotionShots && !bReset && MotionStrip >= 3 && MotionStrip <= 5)
+			if (bSwingStrip && !bReset && SwingStripKind >= 0)
+			{
+				// Three angles on the batter: 0 open-side (across plate), 1 pitcher's view, 2 overhead.
+				const double Side = BatNote.bLeftBox ? 1.0 : -1.0;
+				FVector Eye, Look;
+				float Fov = 42.f;
+				if (SwingStripCamAngle == 0)
+				{
+					Eye = ToUE(-Side * 3.55, 0.35, 1.12);
+					Look = ToUE(BatNote.Spot.X * 0.65, BatNote.Spot.Y + 0.12, 0.94);
+					Fov = 44.f;
+				}
+				else if (SwingStripCamAngle == 1)
+				{
+					Eye = ToUE(-Side * 1.0, 5.1, 1.32);
+					Look = ToUE(BatNote.Spot.X * 0.65, BatNote.Spot.Y + 0.10, 0.94);
+					Fov = 36.f;
+				}
+				else
+				{
+					Eye = ToUE(BatNote.Spot.X - Side * 0.55, BatNote.Spot.Y - 0.35, 4.4);
+					Look = ToUE(BatNote.Spot.X * 0.55, BatNote.Spot.Y + 0.15, 0.90);
+					Fov = 42.f;
+				}
+				Camera->SetActorLocationAndRotation(Eye, (Look - Eye).Rotation());
+				Camera->GetCameraComponent()->SetFieldOfView(Fov);
+				ShownCam = -1;
+			}
+			else if (bMotionShots && !bReset && MotionStrip >= 3 && MotionStrip <= 5)
 			{
 				// The batter: from across the plate, in front of him (a ball hit, a pitch taken);
 				// from the mound's side of him (a swing and a miss).

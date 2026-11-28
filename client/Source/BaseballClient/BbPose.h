@@ -140,14 +140,23 @@ namespace BbMotion
 		/** How far round his hands have come since the swing began, degrees (HandsDeg now less
 		 *  HandsDeg at its least); and how much of a swing is on, 0 standing to 1 swinging. */
 		float TurnDeg = 0.f, Swing = 0.f;
+		/** Gather / inward coil into the rear hip before launch, 0 stance to 1 loaded. */
+		float Load = 0.f;
+		/** Front-foot lift during the stride, 0 grounded to 1 peak lift. */
+		float Lift = 0.f;
 		/** The front foot's step toward the pitcher, 0 in the stance to 1 planted. */
 		float Stride = 0.f;
+		/** High-wrap follow-through past the sim's bat end, 0 extension to 1 wrapped finish. */
+		float Follow = 0.f;
+		/** Subtle stance breathing/rhythm phase (rad); 0 once loading or resting. */
+		float Waggle = 0.f;
 		/** 0 in the stance, 1 at ease between pitches. */
 		float Rest = 0.f;
 	};
-	/** The batter: stance, stride, the turn of hips and shoulders after the bat, both hands on
-	 *  the handle. The body follows the bat, never the other way (invariant 4): OutReach puts
-	 *  the lower hand (his left) and the upper hand on the handle wherever the bat is. */
+	/** The batter: 8-phase MLB swing (stance, load/gather, leg lift & stride, toe touch &
+	 *  heel plant, turn & slot with hip-shoulder separation and firm front-leg brace, contact,
+	 *  extension, high-wrap finish). The body follows the bat, never the other way (invariant 4):
+	 *  OutReach puts the lower hand (his left) and the upper hand on the handle wherever the bat is. */
 	FBbStick Swing(const FSwingIn& In, const FBbSkeleton& Skel, const FBbMotionGround& Ground, FBbReach& OutReach);
 	/** Where his hands are round him, seen from above, degrees: 0 on the plate's side of him,
 	 *  +90 toward the pitcher, -90 toward the catcher. */
@@ -160,6 +169,10 @@ namespace BbMotion
 	/** The bat at ease between pitches, on the back shoulder: knob and direction, his frame. */
 	const FVector RestKnob(-14.0, -8.0, 100.0);
 	const FVector RestAxis(0.35, -0.45, 0.82);
+	/** The bat at the high-wrap follow-through finish: hands high over the lead shoulder
+	 *  (clear of the face), barrel wrapped cleanly down behind the back, batter's own frame, cm. */
+	const FVector WrapKnob(22.0, 12.0, 134.0);
+	const FVector WrapAxis(0.56, -0.74, -0.37);
 
 	/** What a fielder's pose is made from (player-visuals §10). Everything is in the frame of
 	 *  the figure as it is drawn: +Y the way he faces. A right-handed thrower, the glove on

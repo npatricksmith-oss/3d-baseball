@@ -569,6 +569,9 @@ private:
 		bool bSwing = false;
 		float StartT = -1.f, LaunchT = -1.f, EndT = -1.f;
 		float LaunchDeg = 0.f;
+		/** Maximum hands turn reached during the sim's swing, deg: distinguishes full swings
+		 *  from check swings for the client-side follow-through wrap. */
+		float PeakTurnDeg = 0.f;
 		FVector EndKnob = FVector::ZeroVector, EndTip = FVector::ZeroVector;
 	};
 	FBatNote BatNote, NextBatNote;
@@ -581,12 +584,14 @@ private:
 	FVector BatKnob = FVector::ZeroVector, BatTip = FVector(0, 0, 86);
 	bool bBatSim = false, bBatHeld = false;
 	uint16 BatHolder = 0xFFFF;
-	/** How much of a swing is on, the front foot's step, how much he is at ease (FSwingIn),
-	 *  and the point his eyes are on (eased, so his head does not snap round after a pitch). */
-	float BatSwingW = 0.f, BatStride = 0.f, BatRest = 1.f;
+	/** Batter kinematic phase scalars (FSwingIn) and eased eye target. */
+	float BatSwingW = 0.f, BatLoad = 0.f, BatLift = 0.f, BatStride = 0.f, BatFollow = 0.f, BatWaggle = 0.f, BatRest = 1.f;
 	FVector BatLook = FVector::ZeroVector;
-	/** After a swing the bat comes back to his shoulder over this long, s. */
-	static constexpr float BatReturnS = 0.8f;
+	/** Client-side high-wrap follow-through past the sim's EndT, hold at finish, and return
+	 *  to the shoulder, s. */
+	static constexpr float BatFollowS = 0.20f;
+	static constexpr float BatHoldS = 0.22f;
+	static constexpr float BatReturnS = 0.75f;
 	static constexpr double BatLenCm = 86.36;
 	UPROPERTY()
 	TObjectPtr<ACameraActor> Camera;
@@ -812,6 +817,14 @@ private:
 	double WorstFrame = 0.0;
 	int32 PlaysShown = 0;
 	bool bStagingLog = false;
+	/** -BbSwingStrip: 10 ms multi-angle capture of first hit, whiff, and take (side, pitcher, top). */
+	bool bSwingStrip = false;
+	bool bSwingStripDone[3] = { false, false, false };
+	int32 SwingStripKind = -1; // 0 hit, 1 whiff, 2 take
+	int32 SwingStripAngle = 0; // 0 side, 1 pitcher, 2 top
+	int32 SwingStripFrame = 0;
+	int32 SwingStripSettle = 0;
+	float SwingStripT = 0.f;
 	int32 ExitsArrived = 0;
 	int32 ExitsCut = 0;
 	int32 ExitsRejoined = 0;
