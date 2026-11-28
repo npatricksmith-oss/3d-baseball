@@ -630,24 +630,23 @@ FBbStick BbMotion::Swing(const FSwingIn& In, const FBbSkeleton& Skel, const FBbM
 
 	// 2. Pelvis translation:
 	//    Athletic knee bend in stance (Z=82 cm, 44 cm stance width);
-	//    Gather shifts weight back onto rear hip (-Y) and sits into the back leg (Z=78.5 cm);
-	//    Stride glides forward into a balanced launch (59 cm strided width, Z=76.5 cm — real knee bend,
-	//    no straight inverted-V legs);
-	//    Turn & Brace drives into a firm front leg (Z rises to 83.5 cm as front knee firms up to ~15 deg)
-	//    and stands tall (87 cm) in the high-wrap finish.
-	const double PelvisX = 4.0 + 1.5 * Coil - 3.5 * Round + 1.5 * Finish;
-	const double PelvisY = -6.0 * Load * (1.0 - 0.65 * Step) + 5.5 * Step - 4.5 * Lift + 5.5 * Drive + 2.0 * Finish;
-	const double PelvisZ = 82.0 + 0.6 * IdleBreath - 2.5 * Coil - 4.5 * Step + 7.0 * Brace + 3.5 * Finish - 5.0 * Low;
+	//    PelvisX=7 cm in stance gives clean chest clearance in front of the ribcage for the lead arm;
+	//    Gather keeps weight balanced into rear hip (-3 cm, never falling back);
+	//    Stride glides forward into a balanced launch (59 cm strided width, Z=77 cm);
+	//    Turn & Brace drives into a firm front leg (Z rises to 83.5 cm) and stands tall at finish.
+	const double PelvisX = 7.0 + 1.0 * Coil - 3.5 * Round + 1.5 * Finish;
+	const double PelvisY = -3.0 * Load * (1.0 - Step) + 6.5 * Step - 3.5 * Lift + 5.5 * Drive + 2.0 * Finish;
+	const double PelvisZ = 82.0 + 0.6 * IdleBreath - 2.0 * Coil - 4.0 * Step + 6.5 * Brace + 3.5 * Finish - 5.0 * Low;
 	S.Pelvis = { PelvisX, PelvisY, PelvisZ };
 
 	// 3. Spine posture & lateral/rearward tilt:
-	//    Athletic hinge over the plate during load/contact; slight rearward tilt behind
-	//    the firm front leg at launch & contact; stands tall and balanced at wrap finish.
-	const double HingeZ = -0.13 - 0.12 * Coil - 0.18 * Far - 0.22 * Low + 0.12 * Finish;
+	//    Athletic hinge over the plate; stays balanced upright in Y (no leaning backward
+	//    during load/launch), with only a subtle rearward axis brace right at contact.
+	const double HingeZ = -0.14 - 0.08 * Coil - 0.16 * Far - 0.20 * Low + 0.12 * Finish;
 	S.ChestFwd = Dir(Chest, HingeZ);
-	S.ChestUp = FVector(-0.15 - 0.06 * Coil - 0.22 * Low + 0.17 * Finish,
-		-0.06 * Coil - 0.24 * Drive * (1.0 - 0.45 * Finish),
-		1.0) + FVector(To.X, To.Y, 0.0) * (0.28 * Far);
+	S.ChestUp = FVector(-0.15 - 0.05 * Coil - 0.20 * Low + 0.17 * Finish,
+		-0.09 * Brace * (1.0 - 0.6 * Finish),
+		1.0) + FVector(To.X, To.Y, 0.0) * (0.25 * Far);
 
 	// 4. Rear leg (R): anchored during load/stride with bent knee, then heel lifts & pivots
 	//    on the toe as hips fire, rear knee driving down and forward into an athletic "L".
@@ -692,15 +691,19 @@ FBbStick BbMotion::Swing(const FSwingIn& In, const FBbSkeleton& Skel, const FBbM
 		OutReach.Weight[Sd] = 1.f;
 		OutReach.Past[Sd] = (float)GripPastCm;
 	}
-	const FVector ElbowLStance(0.35, 0.40, -1.0);
-	const FVector ElbowLExt(0.55, 0.85, -0.65);
-	const FVector ElbowLFinish(0.75, 0.35, -0.45);
+	// Note: FBbSkeleton::Solve rotates S.Elbow[Sd] by the chest rotation Dc, so Elbow pole
+	// vectors are in CHEST-LOCAL frame (+Y = straight out in front of chest, +X = left/lead
+	// side, -X = right/trail side, -Z = down). Keeping Elbow[L].Y strongly positive keeps the
+	// lead arm cleanly in front of the chest with zero ribcage clipping.
+	const FVector ElbowLStance(0.35, 1.0, -0.55);
+	const FVector ElbowLExt(0.50, 1.0, -0.55);
+	const FVector ElbowLFinish(0.45, 0.90, -0.35);
 	S.Elbow[L] = FMath::Lerp(FMath::Lerp(ElbowLStance, ElbowLExt, Ext), ElbowLFinish, Finish);
 
-	const FVector ElbowRStance(-0.85, -0.55, -0.35);
-	const FVector ElbowRSlot(-0.20, 0.35, -1.0);
-	const FVector ElbowRExt(-0.45, 0.75, -0.65);
-	const FVector ElbowRFinish(0.35, 0.65, -0.55);
+	const FVector ElbowRStance(-0.85, -0.25, -0.45);
+	const FVector ElbowRSlot(-0.20, 0.45, -1.0);
+	const FVector ElbowRExt(-0.35, 0.85, -0.50);
+	const FVector ElbowRFinish(-0.25, 0.95, -0.40);
 	const FVector ElbowRPre = FMath::Lerp(ElbowRStance, ElbowRSlot, Drive);
 	S.Elbow[R] = FMath::Lerp(FMath::Lerp(ElbowRPre, ElbowRExt, Ext), ElbowRFinish, Finish);
 
