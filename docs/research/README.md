@@ -1,5 +1,7 @@
 # Research notes
 
+**For the batter's swing, start at [docs/swing-references.md](../swing-references.md)**: the one page listing every note on real swings.
+
 - [swing/](swing/swing-synthesis.md): what a real MLB swing looks like (Fortenbaugh 2011, Welch 1995, OpenBiomechanics as a cross-check, coaching videos, Statcast). Start with `swing-synthesis.md`.
 - [body/](body/README.md): sources for a body moved by muscles and the ground (segment masses, joint strength and ranges, swing and pitch forces, timing variability, data licences). Start with `README.md`.
 - [r13-foul-direction.md](r13-foul-direction.md).
