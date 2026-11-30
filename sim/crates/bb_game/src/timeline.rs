@@ -131,6 +131,10 @@ pub fn encode(step: &PitchStep, st: &RulesState, rosters: &crate::roster::Roster
         Some(k) if realized.len() >= 2 => k[0],
         _ => step.batted.as_ref().map(|p| p.t_end()).unwrap_or(step.pitch_flight.last().t),
     };
+    // Where the play itself ends, before any runner's track: on a pitch with no live ball a
+    // runner's take (his walk back to his lead) runs on after it, and an awarded base's jog
+    // must not wait for that (review 2026-11-30 P3-1).
+    let t_pitch_end = t_end;
     t_end = tracks.iter().filter_map(|(_, v)| v.last().map(|k| k.0)).fold(t_end, f64::max);
     // Bases awarded with the ball dead (a walk, a hit batter, a home run, a ball out of
     // play): the runners jog to them after the play. This is presentation only: the rules
@@ -147,7 +151,7 @@ pub fn encode(step: &PitchStep, st: &RulesState, rosters: &crate::roster::Roster
     // (rules-spec §1.3), and they take a moment to react (drop the bat, look, go).
     // (A home run or a ball out of play is already over by `t_end`: they go 0.4 s after.)
     let t_call = step.pitch_flight.last().t + UMPIRE_SIGNAL_S;
-    let t_after = t_end + 0.4;
+    let t_after = if step.batted.is_none() { t_pitch_end } else { t_end } + 0.4;
     for e in &step.rules_events {
         let bb_rules::Event::RunnerAdvanced { runner, from, to, cause } = e else { continue };
         if *cause == bb_rules::AdvanceCause::OnPlay || to <= from {
@@ -158,6 +162,8 @@ pub fn encode(step: &PitchStep, st: &RulesState, rosters: &crate::roster::Roster
             _ => t_after,
         };
         let Some((_, track)) = tracks.iter_mut().find(|(id, _)| id == runner) else { continue };
+        // Never before his own take has stopped (his shuffle's braking can outlast the call).
+        let t_jog = t_jog.max(track.last().unwrap().0);
         let (s_lo, s_hi) = (*from as f64 * BASE_L, *to as f64 * BASE_L);
         // Where he already is on the base path (a batter may be past first when the ball
         // clears the fence, a runner on a walk is off the base with his lead): the nearest
@@ -622,5 +628,41 @@ mod tests {
             }
         }
         assert!(takes > 40 && hits > 15, "{takes} takes, {hits} hits");
+    }
+
+    // A walk or a hit batter with runners on: the batter and the forced runners go 0.4 s after
+    // the umpire's call, as before runners took their own takes. A runner who is not forced
+    // walks back to his lead, and nobody waits for that (review 2026-11-30 P3-1).
+    #[test]
+    fn a_walk_with_runners_on_is_not_held_up_by_the_unforced_runners_walk_back() {
+        let mut checked = 0;
+        for seed in [4u64, 5, 2] {
+            let mut game = Game::new(seed, true);
+            while let Some(step) = game.step_pitch() {
+                let awarded = step.rules_events.iter().any(|e| matches!(e, bb_rules::Event::RunnerAdvanced { runner, cause: bb_rules::AdvanceCause::Walk | bb_rules::AdvanceCause::HitByPitch, .. } if *runner == step.batter));
+                let runners_on = step.viz.standing.iter().filter(|(id, _)| id & 0x80 == 0 && *id != step.batter).count();
+                if !awarded || runners_on == 0 {
+                    continue;
+                }
+                let bytes = encode(&step, &game.st, &game.rosters);
+                let timeline = flatbuffers::root::<tl::PlayTimeline>(&bytes).unwrap();
+                let knots: Vec<(f64, bb_math::Vec3)> = timeline
+                    .actors()
+                    .unwrap()
+                    .iter()
+                    .find(|a| a.agent() == step.batter)
+                    .unwrap()
+                    .root()
+                    .unwrap()
+                    .iter()
+                    .map(|k| (k.t() as f64, bb_math::Vec3::new(k.p().x() as f64, k.p().y() as f64, k.p().z() as f64)))
+                    .collect();
+                let first_move = knots.windows(2).find(|w| (w[1].1 - w[0].1).norm() > 1e-6).map(|w| w[0].0).expect("the batter goes to first");
+                let t_call = step.pitch_flight.last().t + UMPIRE_SIGNAL_S;
+                assert!((first_move - (t_call + AWARD_REACTION_S)).abs() < 1e-3, "seed {seed} play {}: he went at {first_move:.2} s, the call is at {t_call:.2} s", step.play);
+                checked += 1;
+            }
+        }
+        assert!(checked >= 3, "only {checked} walks with runners on");
     }
 }

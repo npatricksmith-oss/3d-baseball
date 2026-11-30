@@ -412,10 +412,11 @@ private:
 	/** The fielders stay down in the ready position until this play time. */
 	float ReadyUntil = 0.8f;
 	/** A pitch with no live ball (not hit, or a foul tip: the catcher holds it): the runners the
-	 *  call awards a base (a walk, a hit batter). Each takes his lead, shuffles and stops as on
-	 *  any pitch, then stands until the call and jogs to his base facing his path (review
-	 *  2026-11-30 P2-2). The other runners walk back to their leads, facing the plate. */
-	TSet<uint16> AwardedRunners;
+	 *  call awards a base (a walk, a hit batter), each with the play time his lead ends. He takes
+	 *  his lead, shuffles and comes to a stop as on any pitch, then stands until the call and
+	 *  jogs to his base facing his path (review 2026-11-30 P2-2). The other runners walk back
+	 *  to their leads, facing the plate. */
+	TMap<uint16, float> AwardedLeadEnd;
 	/** The glove sets out for the ball this long before the catch and is there this long
 	 *  before it; it stays this long after, and has come in to the hands by GloveInS. */
 	static constexpr float GloveOutS = 0.36f;

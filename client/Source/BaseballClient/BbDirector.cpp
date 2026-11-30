@@ -1992,7 +1992,7 @@ void ABbDirector::NotePitch()
 		}
 	}
 	ReadyUntil = Current.bValid && Current.Info.contact_s >= 0.f ? Current.Info.contact_s + 0.3f : 0.8f;
-	AwardedRunners.Reset();
+	AwardedLeadEnd.Reset();
 	if (Sim && Current.bValid && IsTake(Current.Info))
 	{
 		// A runner the pitch's end leaves far from where he stood was awarded a base (the
@@ -2012,7 +2012,37 @@ void ABbDirector::NotePitch()
 					const BbActor& Now = Last.actors[L];
 					if (Now.agent == Was.agent && FVector2D(Now.pos[0] - Was.pos[0], Now.pos[1] - Was.pos[1]).Size() > 10.0)
 					{
-						AwardedRunners.Add(Was.agent);
+						// His lead ends where his shuffle has come to a stop (the first rest
+						// after he has moved); the jog to the base begins after it.
+						float StopT = Current.Info.call_s;
+						bool bMoved = false;
+						FVector2D Prev(Was.pos[0], Was.pos[1]);
+						for (float T = 0.05f; T < Current.Info.duration_s; T += 0.05f)
+						{
+							BbFrame At;
+							if (!Sim->Sample(Current, T, At))
+							{
+								break;
+							}
+							for (uint32 K = 0; K < At.n_actors; ++K)
+							{
+								if (At.actors[K].agent != Was.agent)
+								{
+									continue;
+								}
+								const FVector2D P(At.actors[K].pos[0], At.actors[K].pos[1]);
+								const bool bStill = (P - Prev).Size() < 0.0005;
+								bMoved = bMoved || !bStill;
+								if (bMoved && bStill)
+								{
+									StopT = T;
+									T = Current.Info.duration_s;
+								}
+								Prev = P;
+								break;
+							}
+						}
+						AwardedLeadEnd.Add(Was.agent, StopT);
 					}
 				}
 			}
@@ -4797,11 +4827,11 @@ void ABbDirector::Tick(float DeltaSeconds)
 						// A runner (not the batter) before contact, or on a pitch not hit, is on
 						// his lead: the sim moves him at a shuffle's pace then (agent-models §6.1).
 						// Up to contact; on a pitch with no live ball (IsTake) the whole take, his
-						// walk back included, but for a runner awarded a base, whose lead ends with
-						// the call: then he jogs to his base facing his path.
+						// walk back included, but for a runner awarded a base, whose lead ends
+						// when his shuffle has stopped: then he jogs to his base facing his path.
 						const bool bRunner = (A.agent & 0x80) == 0 && A.agent != Current.Info.batter;
 						const bool bTake = IsTake(Current.Info);
-						In.bLeading = bRunner && (bTake ? (!AwardedRunners.Contains(A.agent) || PlayTime < Current.Info.call_s) : PlayTime < Current.Info.contact_s);
+						In.bLeading = bRunner && (bTake ? (!AwardedLeadEnd.Contains(A.agent) || PlayTime < AwardedLeadEnd[A.agent]) : PlayTime < Current.Info.contact_s);
 						// The sim has a diving fielder take the ball at the moment he leaves his
 						// feet and travel after it; a man laid out has left his feet already. So
 						// the drawn dive runs DiveLeadS ahead of the sim's: he is in the air, the
