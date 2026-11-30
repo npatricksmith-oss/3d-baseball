@@ -1,12 +1,27 @@
 # Review: the fielding diagnosis of the owner's seed-58186 plays (Sonnet, 2026-11-30)
 
-Subject: `docs/calibration/2026-11-30-fielding-decisions.md` at `074de9d`. **Interim:** written at the Coordinator's request after 2.5 h (queue waits dominated); the unchecked items are listed at the end and the file will be updated.
+Subject: `docs/calibration/2026-11-30-fielding-decisions.md` at `074de9d`. Updated after the first commit with the P1-2 route trace and the P1-1 recount; the items not done are listed at the end.
 
 ## Findings
 
-**P1-1. The pivot counts (note §2) leave out one-out plays such as play 89 itself.** The probe's PIVOT hook is gated on `self.st.outs < 2` *after* the pivot man's touch. The force out at second is already booked at the touch tick: in play 89 (one out before) `st.outs` is **2** at t = 3.144 (my debug print). So the 300 "pivots with fewer than two out" are the zero-out-before cases only. The one-out cases, where the double play ends the inning, are in neither "207 thrown / 93 held" nor "about 10 more double plays in 300 games". The size of the effect of fixes 2(b)/(c) is therefore unknown, probably larger. Re-count with the condition on outs before the force.
+**P1-1. The pivot counts (note §2) leave out one-out plays such as play 89 itself.** The probe's PIVOT hook is gated on `self.st.outs < 2` *after* the pivot man's touch. The force out at second is already booked at the touch tick: in play 89 (one out before) `st.outs` is 2 at t = 3.144. So the note's 300 pivots are the zero-out-before cases only. **Recount** (my own hook, seeds 0–299, one record per play at the first tick after the touch, split by outs before the force):
 
-**P1-2. The relay-route cause for plays 58 and 73 is not confirmed by a run I made.** The code path is as stated (no-play branch → `throw_race(by, 2)` → `lined_in_throw(.., any_base = true)` with `CUT_LINE_M`), and the geometry reproduces (SS 12–13 m off the line to second). But in a throwaway copy where the any-base fallback's line limit is raised from 5 m to 20 m, plays 58 and 73 are **unchanged**: same release (6.469 s / 7.485 s), same catch at second (9.302 s / 10.385 s), same triple in 73. So either the relay man fails another test in `lined_in_throw` (more than 10 m out, closer to the base, his job as the thrower sees it via `seen`), or `through` stays false because `v < d` fails, or my knob is not reached. "No route because he is 13 m off the line" is plausible but not shown sufficient. Fix 1 is already the owner's ruling, but the stated cause should be re-checked (print `between`, `via`, `direct` at those two throws) before a worker builds on it.
+| outs before the force | threw to first | held, chance 0.3 or more | held, 0.1–0.3 | held, 0.05–0.1 | held, under 0.05 | sum of held chances ≥ 0.05 |
+|---|---|---|---|---|---|---|
+| 0 | 198 | 11 | 17 | 15 | 47 | 8.1 |
+| 1 (the inning-ending double play) | 280 | 18 | 30 | 17 | 92 | 12.9 |
+
+The zero-out row matches the note's (207 thrown, 93 held, sum 9.7; the small differences come from my counting at the first tick only). The one-out row is the part the note missed: 65 held with a 5% or better chance and about 13 expected double plays, so the total is about **21 in 300 games, twice the note's "about 10"**. Direction and the owner's proposals stand; the size, and the comparison with MLB's 9.8% double-play rate, need the corrected figure. (The pivot counts need a one-out rerun in the worker's own harness if the note is kept as a record.)
+
+**P1-2. The relay-route cause for plays 58 and 73 is incomplete: being 13 m off the line is necessary but not sufficient.** I printed the route inputs of the no-play throw (`throw_race(by, 2)`) for both plays (left fielder, id 6; relay man = shortstop, index 5, job Relay(3)):
+
+| | play 58, at the release (6.469 s) | play 73, at the release (7.485 s) |
+|---|---|---|
+| relay man along / off the line to second | 45.7 m / 13.4 m | 45.3 m / 13.0 m |
+| `men_in_throw`, `lined_in_throw(any_base)` at the 5 m limit | none, none | none, none |
+| direct, via | direct 9.32 s, via ∞ → throw direct | direct 10.36 s, via ∞ |
+
+So the note's account is right as far as it goes: the 5 m line test excludes him and the throw goes direct. But with the line limit raised to 20 m (throwaway copy), he is counted (`lined_any [5]`) and the route is still **direct**: at the release via = 9.77 s against direct 9.32 s (play 58), and via 10.79 s against direct 10.36 s (play 73). Through him is about 0.45 s *later at second* than the 82 m throw, because `throw_race` picks the route by time to the base (`v < d`). (Earlier ticks, 5.45 s and 6.57 s, showed `through true`, then it flips before the release.) Therefore the note's fix, "throw to the relay man when he is out for any base and short of second", is a **different rule** from the existing route test, not a widening of the line limit: it chooses the throw by what the cutoff is for (hold the runner, keep the ball in front) and not by the quickest ball to second, and it needs a rule for when with no play the quicker throw to second is still right. The owner's ruling ("definitely should have hit the cutoff man") covers that choice, but he should be told the throw through the shortstop is slower to second by about 0.45 s and what that is for. No outcome was changed by the line-limit knob alone, which is why my first run showed identical plays.
 
 **P2-1. Play 89 gate: the mechanism is right, but the fix would not have produced the double play.** Confirmed: p at the touch tick is 0.266 and falls (0.261 at 3.16 s … 0.18 at 3.56 s); 0.375 the tick before. With the pivot gate at 0.25 he still does not throw (p is under 0.25 within two ticks of his set-up), which supports fix (a). With 0.1 he throws (released 3.877 s) and the ball is caught at first at 4.760 s against the runner at 4.677 s: **0.083 s late, the batter is safe.** So lowering the gate makes him throw and still no double play; only a quicker feed (fix c) could. The note's "costs nothing to try" holds, but "about 10 more double plays" assumes each estimated chance converts; here the estimate was right and the throw lost.
 
@@ -23,10 +38,10 @@ Subject: `docs/calibration/2026-11-30-fielding-decisions.md` at `074de9d`. **Int
 ## Verification
 
 - Reproduced plays 58, 73, 86, 89 with `trace_play` and 89 with `throw_choices_play` (code equal to `702faed`): events and times match the note (58: LF release 6.469 s, 2B catch 9.302 s; 89: touch 3.144 s, p 0.375 → 0.266).
-- Throwaway copy (outside the repository) with env knobs for the pivot gate, the any-base relay line limit and the no-play radius, built through the job queue; results above.
+- Throwaway copy (outside the repository) with env knobs for the pivot gate, the any-base relay line limit and the no-play radius, plus read-only prints of the no-play route inputs and of the pivot at its touch tick, built through the job queue; the 300-game recount (job 652, seeds 0–299, single thread) and the route trace results are above.
 - Read `analyse.py` and the probe patch; the hooks read only. I did not re-run them, so the 300-game run's neutrality is not independently confirmed.
 
-**Not done:** the play 97 radius mutation; the reach probe for play 86; the 300-game recount for P1-1; the relay-route trace for P1-2.
+**Not done:** the play 97 radius mutation; the reach probe for play 86 (P2-3); a counterfactual for P2-2. The recount keys on the first tick after the touch and does not separate plays where the second out was not a force.
 
 ## Resolution
 
