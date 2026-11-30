@@ -2166,7 +2166,7 @@ void ABbDirector::NoteCatches()
 		}
 		if (bStagingLog)
 		{
-			UE_LOG(LogBb, Display, TEXT("BB_THROW play=%u agent=0x%03x release=%.2f from_known=%d next_taker=%s feed_cm=%.0f quick=%.2f"), Current.Info.play_index, Tn.Agent, Tn.ReleaseAt, Tn.bFrom ? 1 : 0, Next ? *FString::Printf(TEXT("0x%03x"), Next->Agent) : TEXT("none"), Next ? (Next->At - Tn.From).Size2D() : -1.0, Tn.Quick);
+			UE_LOG(LogBb, Display, TEXT("BB_TOSS play=%u agent=0x%03x release=%.2f from_known=%d from_z_cm=%.0f next_taker=%s feed_cm=%.0f quick=%.2f"), Current.Info.play_index, Tn.Agent, Tn.ReleaseAt, Tn.bFrom ? 1 : 0, Tn.From.Z, Next ? *FString::Printf(TEXT("0x%03x"), Next->Agent) : TEXT("none"), Next ? (Next->At - Tn.From).Size2D() : -1.0, Tn.Quick);
 		}
 	}
 	if (bMotionShots && MotionStrip < 0 && Current.Info.play_index > 3)

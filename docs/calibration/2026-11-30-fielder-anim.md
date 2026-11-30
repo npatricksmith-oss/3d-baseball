@@ -10,9 +10,9 @@ Fielder's choice to short, runner out at second. Home team batting, away team in
 - He holds it 0.65 s, slowing 6.4 → 3.6 m/s, and releases at about 2.85 s from (-9.9, 37.2), ball height 1.25 m.
 - 3.20 s: 2B takes it at (0.3, 38.8), on the bag. The feed is about 10 m, ball speed about 35 m/s (78 mph).
 
-**Client.** The release is low (1.25 m, chest-low) and short, but the client drew the full fielder's throw for every throw: turn side on, step, arm cocked overhead, three-quarter delivery, and a 30 cm sink of the body to bring the hand down to the sim's release height. For a 10 m feed that is the "full overhand throw on the run" the owner saw. Fixed in the client: a short feed (to the next man to take the ball, 12 m or less; fading out by 19 m) is drawn as a quick toss: square to the target, no wind-up, the hand brought through low and forward.
+**Client.** The client drew the full fielder's throw for every throw: turn side on, step, arm cocked and laid back, three-quarter delivery, and a sink of the body to bring the hand to the sim's release height. For a 10 m feed that is the "full overhand throw on the run" the owner saw. Fixed in the client: a short feed (to the next man to take the ball, 12 m or less; fading out by 19 m) is drawn as a quick snap throw: square to the target, ball to the ear, a short flick of the forearm, no wind-up or stride. The sim's release point is 1.80 m up (read from the timeline, release at 2.83 s), so the hand still ends overhead (invariant 4); the owner's underhand flip cannot be drawn without a lower release in the sim.
 
-**Sim, not fixed (for the next sim job).** A 10 m feed at 35 m/s (78 mph) is a hard throw; a real flip from the shortstop to the bag is 15–20 m/s. The sim's throw speed does not fall with the distance of a feed. The timing is also long: the ball is held 0.65 s after the pick-up before it leaves.
+**Sim, not fixed (for the next sim job).** A 10 m feed at 35 m/s (78 mph) is a hard throw; a real flip from the shortstop to the bag is 15–20 m/s. The sim's throw speed does not fall with the distance of a feed, and its release point is the same 1.8 m overhand slot for a feed as for a long throw. The timing is also long: the ball is held 0.65 s after the pick-up before it leaves.
 
 ## 2. Outfielder "had to jump" for an easy fly ball (play 83, `seed58186-play83-20261130-122339`)
 

@@ -979,11 +979,12 @@ namespace
 		return Keys;
 	}
 
-	/** A fielder's quick toss (BbMotion::Field, FFieldIn::Quick): the short feed to a base from
-	 *  a man who has just taken the ball, a flip or a snap from the chest. He stays square to
-	 *  the target, the ball goes from both hands low and back, the throwing hand swings
-	 *  forward at hip to chest height with a short arm, no wind-up. Same times as ThrowKeys.
-	 *  A right-hander (a left-hander is shown in a mirror). */
+	/** A fielder's quick throw (BbMotion::Field, FFieldIn::Quick): the short feed to a base from
+	 *  a man who has just taken the ball, a snap throw. He stays square to the target and the
+	 *  ball goes from both hands to the ear and out with a short flick of the forearm: no turn
+	 *  side on, no stride, no arm laid back. (The sim lets the ball go from its overhand
+	 *  height, so the hand ends high, as for any throw: invariant 4.) Same times as
+	 *  ThrowKeys. A right-hander (a left-hander is shown in a mirror). */
 	const TArray<FKey>& QuickKeys()
 	{
 		static TArray<FKey> Keys;
@@ -1009,41 +1010,41 @@ namespace
 			S.Elbow[R] = { -1, -0.2, -0.6 };
 			S.Elbow[L] = { 1, -0.2, -0.6 };
 		});
-		// The ball taken back and down by the hip, the glove hand reaching out to the target.
-		Add(-0.14f, [&](FBbStick& S)
+		// The ball up by the ear, the elbow bent and in close, the glove hand out to the target.
+		Add(-0.1f, [&](FBbStick& S)
 		{
-			S.Pelvis = { 0, -2, 90 };
-			S.ChestFwd = { 0, 1, -0.18 };
+			S.Pelvis = { 0, -1, 91 };
+			S.ChestFwd = { 0, 1, -0.1 };
 			S.HeadFwd = { 0, 1, 0 };
-			S.Wrist[R] = { 12, 4, -40 };
-			S.Elbow[R] = { -1, -0.7, -0.5 };
-			S.Wrist[L] = { -12, 34, -16 };
+			S.Wrist[R] = { 4, 6, 22 };
+			S.Elbow[R] = { -1, -0.8, -0.2 };
+			S.Wrist[L] = { -10, 34, -10 };
 			S.Elbow[L] = { 1, -0.3, -0.6 };
 			S.Ankle[L] = { 14, 10, 0 };
 		});
-		// The release: the hand brought through, forward and low, the wrist flicking the ball.
+		// The release: the forearm flicked forward, the chest leaning at the target.
 		Add(0.f, [&](FBbStick& S)
 		{
-			S.Pelvis = { 0, 6, 89 };
-			S.ChestFwd = { 0, 1, -0.3 };
-			S.ChestUp = { 0, 0.15, 1 };
+			S.Pelvis = { 0, 5, 90 };
+			S.ChestFwd = { 0, 1, -0.28 };
+			S.ChestUp = { 0, 0.12, 1 };
 			S.HeadFwd = { 0, 1, -0.05 };
-			S.Wrist[R] = { 4, 40, -22 };
-			S.Elbow[R] = { -1, -0.2, -0.7 };
-			S.Wrist[L] = { -10, 24, -30 };
+			S.Wrist[R] = { 2, 34, 26 };
+			S.Elbow[R] = { -1, -0.3, -0.2 };
+			S.Wrist[L] = { -8, 22, -30 };
 			S.Elbow[L] = { 1, -0.3, -0.6 };
-			S.Ankle[L] = { 14, 22, 0 };
+			S.Ankle[L] = { 14, 20, 0 };
 			S.Knee[L] = { 0, 1, 0.3 };
 		});
-		// The hand follows through toward the target and drops.
+		// The hand follows through and drops.
 		Add(0.15f, [&](FBbStick& S)
 		{
-			S.Pelvis = { 0, 9, 90 };
-			S.ChestFwd = { 0, 1, -0.2 };
-			S.Wrist[R] = { 0, 36, -34 };
-			S.Elbow[R] = { -1, -0.2, -0.7 };
+			S.Pelvis = { 0, 8, 91 };
+			S.ChestFwd = { 0, 1, -0.22 };
+			S.Wrist[R] = { 0, 30, -20 };
+			S.Elbow[R] = { -1, -0.2, -0.6 };
 			S.Wrist[L] = { -8, 22, -32 };
-			S.Ankle[L] = { 14, 22, 0 };
+			S.Ankle[L] = { 14, 20, 0 };
 		});
 		// The finish: easy, square to where the ball went.
 		Add(BbMotion::ThrowEndS, [&](FBbStick& S)

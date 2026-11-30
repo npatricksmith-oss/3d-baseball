@@ -17,7 +17,7 @@ Status: `[ ]` not started · `[~]` partly done · `[?]` needs an owner decision
 
 ## Resume here (2026-11-30)
 
-**State.** `main` at the swing merge (2026-11-30): the owner picked `work/base-swing-visuals` (universal swing pass vs the Mookie Betts slow-mo; ledger row 2026-11-30, runs 4.34 [4.34], reproduced at the merge) and `work/fable-swing` was deleted. Running: worker-1 `work/runner-every-pitch` (runners as players on every pitch, Opus), worker-2 `work/fielder-anim` (play 89 flip, play 83 jump and spin, Sonnet), worker-3 `work/fielding-diagnosis` (plays 58, 73, 86, 89, 97, diagnosis only, Opus); a Sonnet review of `821e293` follows the merge.
+**State.** `main` at the swing merge (2026-11-30): the owner picked `work/base-swing-visuals` (universal swing pass vs the Mookie Betts slow-mo; ledger row 2026-11-30, runs 4.34 [4.34], reproduced at the merge) and `work/fable-swing` was deleted. Running: worker-1 `work/runner-every-pitch` (runners as players on every pitch, Opus), worker-2 `work/fielder-anim` (plays 89, 83), worker-3 `work/fielding-diagnosis` (plays 58, 73, 86, 89, 97, diagnosis only, Opus); a Sonnet review of `821e293` follows the merge.
 
 **Next:**
 - **The pitcher's delivery (owner, 2026-11-30):** Claude builds it after the current work is merged and the session is cleared; the owner will send reference video first.
@@ -66,6 +66,7 @@ One `sim/crates/bb_game/src/live.rs` job at a time. Each job gets a ledger row a
 - [ ] Dives not taken on routine fly misses (`OF_DIVE_MIN_P`): 27 of 61 before the track-bias fix; count again first.
 - [ ] From the track-bias review: the shortstop's liner velocity is still overconfident (error²/var 3.9); very short grounders are read conservatively ([tracking note §6](docs/calibration/2026-11-17-track-bias.md#6-what-is-still-off)).
 - [ ] No lost-ball state. The fly-hit deficit against matched catch-probability bins. An on-time caller displaced by a later teammate.
+- [ ] **Sim causes, plays 83, 89** ([note](docs/calibration/2026-11-30-fielder-anim.md)): early under a fly he catches at the 2.4 m ceiling; first steps loop 1.5 s; a 10 m feed goes 35 m/s from 1.8 m.
 - [ ] A receiver on a bag has no stretch for a wide throw (owner's saved plays 86, 5593/3).
 - [ ] Owner's seed-5593 plays (observations.md): 52, fielders stop too quickly converging on a fly; 56, the third baseman neither tags nor throws to second, then throws to first. Client: 18, no ball shadow on a pitch.
 - [ ] Owner's saved plays on throws and covering (observations.md): 56, 107, 142, 32 (set before throwing when there is time; trace how hurried each throw was before changing anything), 19, 52, 63, 159, 26, 68, 147.
