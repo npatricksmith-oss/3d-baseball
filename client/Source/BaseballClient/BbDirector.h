@@ -347,6 +347,10 @@ private:
 	TArray<FThrowNote> Throws;
 	static constexpr float QuickNearCm = 1200.f;
 	static constexpr float QuickFarCm = 1900.f;
+	/** A throw is a snap throw only if its receiver takes it within this of a base. */
+	static constexpr float QuickBaseCm = 250.f;
+	/** (play, agent) whose release has been logged by -BbStagingLog (BB_LETGO). */
+	TSet<uint32> LetGoLogged;
 	/** A fielder taking the ball in the current timeline (a batted ball or a throw): when,
 	 *  and where the ball is at that moment. Read from the whole timeline as the pitch comes
 	 *  up (NoteCatches), so the glove can be on its way before the ball is there. */

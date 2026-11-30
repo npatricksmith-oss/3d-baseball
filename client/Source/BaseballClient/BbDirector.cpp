@@ -2160,13 +2160,26 @@ void ABbDirector::NoteCatches()
 				Next = &Cn;
 			}
 		}
-		if (Next && Tn.bFrom)
+		// The timeline names no target for a throw (only who holds the ball and when he lets
+		// go), so the receiver is taken as the intended man only when he takes it at a base
+		// (the aimed base's man); a ball taken anywhere else, by a backup or a runner-side
+		// man, is not drawn as a snap throw.
+		bool bAtBase = false;
+		if (Next)
+		{
+			const FVector Bases[4] = {ToUE(0, 0, 0), ToUE(19.4, 19.4, 0), ToUE(0, 38.8, 0), ToUE(-19.4, 19.4, 0)};
+			for (const FVector& B : Bases)
+			{
+				bAtBase |= (Next->At - B).Size2D() <= QuickBaseCm;
+			}
+		}
+		if (Next && Tn.bFrom && bAtBase)
 		{
 			Tn.Quick = 1.f - FMath::SmoothStep(QuickNearCm, QuickFarCm, (float)(Next->At - Tn.From).Size2D());
 		}
 		if (bStagingLog)
 		{
-			UE_LOG(LogBb, Display, TEXT("BB_TOSS play=%u agent=0x%03x release=%.2f from_known=%d from_z_cm=%.0f next_taker=%s feed_cm=%.0f quick=%.2f"), Current.Info.play_index, Tn.Agent, Tn.ReleaseAt, Tn.bFrom ? 1 : 0, Tn.From.Z, Next ? *FString::Printf(TEXT("0x%03x"), Next->Agent) : TEXT("none"), Next ? (Next->At - Tn.From).Size2D() : -1.0, Tn.Quick);
+			UE_LOG(LogBb, Display, TEXT("BB_TOSS play=%u agent=0x%03x release=%.2f from_known=%d from_z_cm=%.0f next_taker=%s feed_cm=%.0f at_base=%d quick=%.2f"), Current.Info.play_index, Tn.Agent, Tn.ReleaseAt, Tn.bFrom ? 1 : 0, Tn.From.Z, Next ? *FString::Printf(TEXT("0x%03x"), Next->Agent) : TEXT("none"), Next ? (Next->At - Tn.From).Size2D() : -1.0, bAtBase ? 1 : 0, Tn.Quick);
 		}
 	}
 	if (bMotionShots && MotionStrip < 0 && Current.Info.play_index > 3)
@@ -3754,9 +3767,11 @@ void ABbDirector::PoseFigure(int32 Slot, const BbActor& A, const BbFrame& Frame,
 					UE_LOG(LogBb, Display, TEXT("BB_CATCH play=%u agent=0x%03x staged=%d left=%d ball=(%.2f, %.2f, %.2f) m from feet, glove_off=%.1f cm lower=%.2f shown=%.2f"), Current.Info.play_index, A.agent, bReset ? 1 : 0, bLefty ? 1 : 0,
 						(In.CatchAt.Y - At.Y) / 100.0, (In.CatchAt.X - At.X) / 100.0, (In.CatchAt.Z - At.Z) / 100.0, (Own.TransformPosition(InGlove) - In.CatchAt).Size(), Coded->LowerWeight, MotionShown);
 				}
-				if (bStagingLog && In.bThrow && In.ThrowT == 0.f && In.bThrowFrom)
+				if (bStagingLog && In.bThrow && In.ThrowT >= 0.f && In.bThrowFrom && !LetGoLogged.Contains(Current.Info.play_index << 12 | A.agent))
 				{
-					UE_LOG(LogBb, Display, TEXT("BB_LETGO play=%u agent=0x%03x staged=%d left=%d hand_off=%.1f cm lower=%.2f shown=%.2f point=(%.0f, %.0f, %.0f) cm his frame, weight=%.2f yaw_off=%.0f deg"), Current.Info.play_index, A.agent, bReset ? 1 : 0, bLefty ? 1 : 0,
+					// The first sampled frame at or after the release (not float equality).
+					LetGoLogged.Add(Current.Info.play_index << 12 | A.agent);
+					UE_LOG(LogBb, Display, TEXT("BB_LETGO play=%u agent=0x%03x after_release_s=%.3f staged=%d left=%d hand_off=%.1f cm lower=%.2f shown=%.2f point=(%.0f, %.0f, %.0f) cm his frame, weight=%.2f yaw_off=%.0f deg"), Current.Info.play_index, A.agent, In.ThrowT, bReset ? 1 : 0, bLefty ? 1 : 0,
 						(Own.TransformPosition(Hold[1]) - In.ThrowFrom).Size(), St.Lower, MotionShown, Reach.At[1].X, Reach.At[1].Y, Reach.At[1].Z, Reach.Weight[1], FRotator::NormalizeAxis(St.Yaw - In.ThrowYaw));
 				}
 			}
