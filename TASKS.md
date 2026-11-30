@@ -1,6 +1,6 @@
 # Task List
 
-**Last updated:** 2026-11-30 (Swing v3 video-review fixes — neck clearance, back elbow, and weight balance — on `work/base-swing-visuals`).
+**Last updated:** 2026-11-30 (the batter's body runs on the swing's own clock, hips before hands, on `work/base-swing-visuals`).
 
 What is next and what is open. Other files hold the rest:
 
@@ -17,9 +17,11 @@ Status: `[ ]` not started · `[~]` partly done · `[?]` needs an owner decision
 
 ## Resume here (2026-11-30)
 
-**State.** `main` clean at `f9da8a3`. Active branch: `work/base-swing-visuals` — Swing v3 (D21–D23) plus owner video-review fixes (vs Konnor Griffin): hands stay back behind rear shoulder during stance & load (`stance_and_load_bat_clears_neck_and_head`), downward back elbow into slot, 90 cm stride with anchored rear foot, pelvis stacked behind front leg with ~12° back tilt + plate side-bend, and non-double-counting two-arm IK shift (`0.0 cm` handle error). Opus 5.5 verification (jobs 575–578): 28/28 oracle, all Rust workspace tests green (580/580 after removing stale play-71 fixture per owner), 300-game runs `4.33 [4.32]` runs, `22.0 [21.8]` K%, `8.2 [8.2]` BB%, `2.92 [2.54]`% HR/PA.
+**State.** `main` clean at `f9da8a3`. Active branch: `work/base-swing-visuals`: Swing v3 (D21–D23), the first video-review fixes against the Konnor Griffin video (neck clearance, back elbow, weight; ledger row 2026-11-30), and a second look the same day (viewer only, no game change): the batter's body turned after the bat, because the viewer read its turn from how far round the hands had come and the sim's hands move last. Now the legs, hips and chest run on a forward clock from the moment the swing starts (`FSwingIn::Clock`; player-visuals §9); the bat no longer stops mid-follow-through on a swing and a miss; `-BbSwingStrip` logs the body's numbers per frame (`BB_SWINGPOSE`).
 
-**Next:** Ready to compare `work/base-swing-visuals` against `work/fable-swing` (`bin/swing-viewer.sh`) and merge to `main`.
+**Next:**
+- The owner looks at it moving in `bin/swing-viewer.sh`; then compare against `work/fable-swing` and merge to `main`.
+- Left from the second look: the stance's hands sit at chest height with both elbows at the ribs (Griffin's are at the top of the shoulder, back elbow up; hand height is the sim's `StanceStyle`, so it alters games); the stride is 90 cm (Statcast: feet 103 cm apart at contact); on the strip he pops to standing after a hit (the pose's fade runs on real time).
 
 **Open (ledger §5):** double plays 12.3% (MLB 9.8%); ground-dive leftovers ([note](docs/calibration/2026-11-23-of-ground-dive.md) §9).
 
