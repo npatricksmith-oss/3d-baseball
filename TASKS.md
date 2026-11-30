@@ -1,6 +1,6 @@
 # Task List
 
-**Last updated:** 2026-11-28 (Fortenbaugh/Welch base swing rework on `work/base-swing-visuals`).
+**Last updated:** 2026-11-29 (Swing v3 continuous per-batter 3D Stance → Follow-Through on `work/base-swing-visuals`).
 
 What is next and what is open. Other files hold the rest:
 
@@ -15,13 +15,13 @@ Status: `[ ]` not started · `[~]` partly done · `[?]` needs an owner decision
 
 ---
 
-## Resume here (2026-11-28)
+## Resume here (2026-11-29)
 
-**State.** `main` clean at `f9da8a3` (old force-driven swing archived on `archive/swing-and-body-experiments` — do not build on it). Active branch: `work/base-swing-visuals` — `BbMotion::Swing` and `ABbDirector` reworked against Fortenbaugh (2011) and Welch (1995) (Q41/Q42): ~18° peak hip-shoulder separation closing to ~2° at contact (77°/75°), joint coil (-21°/-22°), pitch-scaled closed stride, Q42 early hip turn on takes, 23 cm pelvis glide with +6 cm rise into an extending lead-leg block, trunk bend-to-side-bend swap, and 0.0 cm handle lock.
+**State.** `main` clean at `f9da8a3`. Active branch: `work/base-swing-visuals` — implemented **Swing v3 (D21–D23, Q44 (b))**: continuous per-batter 3D Stance → Load → Slot → Contact → Extension → Follow-Through in Rust (`StanceStyle` via `Purpose::RosterStance = 17`, spherical `(az, el)` + exact `ω`, front-loaded `early_decay` launch blend, two-segment C¹ follow-through to `t_c + 0.34 s`, Q42 pitch-independent pre-decision load, unwrapped-azimuth check swing, refitted `SPIN_BACK_RPM`/`SPIN_REST_RPM`), independent Python oracle goldens, and UE5 client `NoteBat`/follow-through update (`0.0 cm` handle error). Standard 300-game runs: `4.28 [4.35]` runs, `22.0 [21.8]` K%, `8.2 [8.2]` BB%, `2.90 [2.51]`% HR/PA.
 
-**Next:** Compare `work/base-swing-visuals` against `work/fable-swing` in Unreal (`client/run.sh 7 -BbCamera=3`), then move to Phase 2 (launch pose / Causal Forward Kinematic Chain in Rust to replace Swing v2's flat planar launch).
+**Next:** Run independent Claude Opus 5.5 review (under `docs/reviews/`), resolve findings, and compare against `work/fable-swing` in Unreal.
 
-**Open (ledger §5):** runs down 0.21 [0.18] since dp-cover (0.04 explained); double plays 12.3% (MLB 9.8%); ground-dive leftovers ([note](docs/calibration/2026-11-23-of-ground-dive.md) §9).
+**Open (ledger §5):** double plays 12.3% (MLB 9.8%); ground-dive leftovers ([note](docs/calibration/2026-11-23-of-ground-dive.md) §9).
 
 ---
 

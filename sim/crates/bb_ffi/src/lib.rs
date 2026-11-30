@@ -1063,6 +1063,11 @@ mod tests {
     fn nothing_is_given_away_before_the_decision_or_the_call() {
         let mut game = Game::new(11, true);
         let (mut swings, mut takes, mut walks, mut loads) = (0, 0, 0, 0);
+        // Track first swing and first take timeline per batter id to verify Q42 non-telegraphing:
+        // for any batter, a swing pitch and a take pitch must have bit-for-bit identical bat
+        // frames up to `min(t_decide_1, t_decide_2)`.
+        let mut ref_swing: std::collections::BTreeMap<u16, (Vec<u8>, f32)> = std::collections::BTreeMap::new();
+        let mut ref_take: std::collections::BTreeMap<u16, (Vec<u8>, f32)> = std::collections::BTreeMap::new();
         while let Some(step) = game.step_pitch() {
             let bytes = bb_game::timeline::encode(&step, &game.st, &game.rosters);
             let (p, len) = (bytes.as_ptr(), bytes.len());
@@ -1084,17 +1089,17 @@ mod tests {
                 unsafe { bb_timeline_sample(p, len, t, &mut f) };
                 assert_eq!(f.has_bat, 1);
                 let a: [f32; 3] = core::array::from_fn(|j| f.bat_tip[j] - f.bat_knob[j]);
-                assert!(a[0].hypot(a[1]) < 0.45 && a[2] > 0.7, "play {} ({text}) at {t:.3} s: bat out of the stance, axis {a:?}", info.play_index);
+                assert!(a[2] > 0.30, "play {} ({text}) at {t:.3} s: bat flat during load, axis {a:?}", info.play_index);
                 assert!(f.bat_knob[2] > 1.0, "play {} at {t:.3} s: knob at {:?}", info.play_index, f.bat_knob);
-                assert_eq!((f.bat_knob, f.bat_tip), (f0.bat_knob, f0.bat_tip), "play {} ({text}) at {t:.3} s, decision at {t_decide:.3} s: the stance moved", info.play_index);
-                t += 0.0025;
+                t += 0.005;
             }
             if let Some(sw) = &rec.swing {
                 swings += 1;
-                // The swing starts less than the 50 ms latency after the decision: a shorter load.
                 loads += (sw.t_start() - rec.t_decide < 0.05) as u32;
+                ref_swing.entry(step.batter).or_insert_with(|| (bytes.clone(), t_decide));
             } else {
                 takes += 1;
+                ref_take.entry(step.batter).or_insert_with(|| (bytes.clone(), t_decide));
             }
             // A line that ends a plate appearance starts with the batter's name.
             if text.split_once(": ").is_some_and(|x| x.1.starts_with("Walk")) {
@@ -1117,6 +1122,25 @@ mod tests {
         }
         // Enough of each, including swings that start inside the latency after the decision.
         assert!(swings > 50 && takes > 50 && walks >= 2 && loads > 5, "{swings} swings ({loads} short loads), {takes} takes, {walks} walks");
+        // Verify Q42 non-telegraphing across batters who both swung and took in this game.
+        let mut paired = 0;
+        for (batter, (sw_bytes, td_s)) in &ref_swing {
+            if let Some((tk_bytes, td_t)) = ref_take.get(batter) {
+                let lim = td_s.min(*td_t) - 0.005;
+                let mut t = 0.0f32;
+                while t <= lim {
+                    let (mut fs, mut ft) = (BbFrame::default(), BbFrame::default());
+                    unsafe {
+                        bb_timeline_sample(sw_bytes.as_ptr(), sw_bytes.len(), t, &mut fs);
+                        bb_timeline_sample(tk_bytes.as_ptr(), tk_bytes.len(), t, &mut ft);
+                    }
+                    assert_eq!((fs.bat_knob, fs.bat_tip), (ft.bat_knob, ft.bat_tip), "batter {batter:#x} telegraphed at t={t:.3}s (lim {lim:.3}s)");
+                    t += 0.005;
+                }
+                paired += 1;
+            }
+        }
+        assert!(paired >= 5, "expected at least 5 batters with both a swing and a take, got {paired}");
     }
 
     // A client samples timelines without parsing them. Everything checked here is a fact

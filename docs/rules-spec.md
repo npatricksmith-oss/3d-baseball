@@ -149,7 +149,7 @@ Facts for one pitch are judged in this order. The first rule that applies decide
 
 ### 4.5 Check swing
 
-A batter has **swung** if the bat's horizontal yaw, measured from its pose at the start of the swing, reaches the point where the bat is **perpendicular to the pitcher–home line** (barrel head level with the front of the batter) [C]: `max_yaw ≥ θ_swing`, with θ_swing a configurable angle defaulting to that geometry. The swing model reports `max_yaw` (agent-models §3.6). Any bat contact is a swing regardless of yaw, unless it is a bunt attempt pulled back (M5).
+A batter has **swung** if the bat's unwrapped horizontal azimuth, measured forward from its pose at the start of the swing, reaches the point where the bat is **perpendicular to the pitcher–home line** (`az ≥ 0°`, barrel head level with the front of the batter after unwinding from its wrapped launch pose) [C]: `max_az ≥ θ_swing`, with `θ_swing = 0°` by default. Using unwrapped forward azimuth ensures a bat wrapped behind the head at launch (`az < −180°`, where `axis.y > 0`) is never ruled a swing before it moves. Any bat contact is a swing regardless of azimuth, unless it is a bunt attempt pulled back (M5).
 
 ---
 

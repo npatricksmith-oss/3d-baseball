@@ -4,7 +4,7 @@ The owner's list of what he has seen and wants, with where each stands. The lett
 
 `[x]` done · `[~]` partly done (the note says what is left) · `[ ]` not started
 
-**Last updated:** 2026-11-21
+**Last updated:** 2026-11-29
 
 # Added 2026-11-16
 
@@ -75,7 +75,7 @@ Fielding and throwing:
 - [x] A. Hitting home runs brings up display with player name, how far ball was hit and mph.
 - [x] A. Hitting animation needs work. Batting stance. Initial load. Swing. Follow through. *Coded stance, stride and swing, hands on the sim's bat. Different stances per player come later. You have not seen it moving yet.*
 
-- [ ] A. We need to fix batting stances. Each player gets a unique batting stance, swing style, and follow through. Players can have variations of core stances, but each should be slightly different. *(2026-11-22) Queued in TASKS "Priority A, not done".*
+- [~] A. We need to fix batting stances. Each player gets a unique batting stance, swing style, and follow through. Players can have variations of core stances, but each should be slightly different. *(2026-11-29, `work/base-swing-visuals`) Sim Swing v3 now assigns each batter a deterministic `StanceStyle` driving a unique 3D stance barrel pose, load, continuous 3D swing path, and follow-through; left: client body-posture variation (open/closed foot placement, crouch depth) driven from the same style.*
 
 # Stats
 - [ ] B. Clarify what "fielder's choice" means; I think the game uses it too liberally.

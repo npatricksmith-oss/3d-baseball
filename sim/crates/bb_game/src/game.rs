@@ -159,6 +159,9 @@ pub struct PlayViz {
     pub dives: Vec<(f64, u16, bb_math::Vec3, bb_math::Vec3)>,
     /// Runners' dives back to a bag (agent-models §6.4, "Diving back").
     pub runner_dives: Vec<crate::live::RunnerDive>,
+    /// The batter's physical attributes and stance style for this pitch (PLAN D23),
+    /// so the timeline exports his own static stance and pre-swing load.
+    pub batter_attrs: Option<bb_agents::swing::BatterAttrs>,
 }
 
 /// Everything one pitch produced, for timelines and visualization.
@@ -237,7 +240,9 @@ impl Game {
                     hands.len() - 1
                 });
                 let mut mu = hands[h].clone();
-                mu.batter.bat_speed = pop.bat_speed(seed, team.field_agent(p));
+                let fa = team.field_agent(p);
+                mu.batter.bat_speed = pop.bat_speed(seed, fa);
+                mu.batter.stance = pop.stance_style(seed, fa);
                 mus.push(mu);
                 mus.len() - 1
             })
@@ -347,6 +352,7 @@ impl Game {
             // The batter stands where his swing pivots (agent-models §3.6).
             let pivot = mu.template.pivot(&mu.batter);
             viz.standing.push((st.batter, bb_math::Vec3::new(pivot.x, pivot.y, 0.0)));
+            viz.batter_attrs = Some(mu.batter.clone());
         }
         if record {
             let t_end = rec.contact_state.map(|c| c.0).unwrap_or(pitch_flight.last().t);

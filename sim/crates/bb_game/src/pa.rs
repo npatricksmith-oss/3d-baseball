@@ -371,16 +371,17 @@ fn body_hit(mu: &Matchup, tr: &bb_physics::flight::Trajectory) -> bool {
         bb_observe::Hand::Left => 1.0,
     };
     let bx = side * BODY_X;
+    let by = mu.template.pivot_y + 0.12;
     let (z0, z1) = (0.25, 0.80 * mu.batter.height);
     let reach = BODY_R + mu.env.ball.radius;
     tr.knots.iter().any(|k| {
         let r = k.s.r;
-        if r.y < -0.1 || r.y > 0.7 {
+        if r.y < by - 0.35 || r.y > by + 0.45 {
             return false;
         }
         let dz = if r.z < z0 { z0 - r.z } else if r.z > z1 { r.z - z1 } else { 0.0 };
         let dx = r.x - bx;
-        let dy = r.y - 0.25;
+        let dy = r.y - by;
         dx * dx + dy * dy + dz * dz <= reach * reach
     })
 }

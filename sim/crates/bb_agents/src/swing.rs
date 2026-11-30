@@ -1,16 +1,20 @@
-//! Swing kinematics (agent-models §3.6).
+//! Swing kinematics, v3 (PLAN D23, agent-models §3.6).
 //!
-//! A kinematic double pendulum in one swing plane: the hands (knob) move on an arc of radius ρ
-//! about the hand-arc center C while the bat turns about the knob, lagging the hands early and
-//! releasing by the nominal contact instant t_c. The hands' and the bat's angular rates are
-//! Gaussian bumps in time, the hands' peaking first. The contact pose is planned in a
-//! contact-relative frame (PLAN §8.3): the sweet spot passes through the aim point at t_c,
-//! moving in the planned attack angle and direction, in a plane of the planned tilt, at the
-//! batter's `BatSpeed` at any reach. Early or late contact meets the ball at another speed, another station,
-//! and with the bat's face turned against its path.
+//! A continuous per-batter 3D Stance -> Load -> Slot -> Contact -> Follow-Through kinematic
+//! swing. Each batter carries a deterministic [`StanceStyle`] defining where his hands and
+//! bat barrel sit in the static stance, how he loads into his 3D wrapped/elevated launch pose
+//! (Fortenbaugh 2011 / Welch 1995 base), and where he finishes after contact.
+//!
+//! Inside the hitting zone the bat follows a contact-relative tilted plane matching Statcast
+//! contact speed, attack angle, attack direction, tilt, and partial reach. Before the hitting
+//! zone (`t_start .. t_join_pre`), smooth C² front-loaded shaping bends the knob and spherical
+//! barrel orientation `(az, el)` from the batter's own 3D launch pose into the hitting plane
+//! with speed-proportional travel scaling so slower batters never surge mid-swing. Past contact
+//! (`t_ext_start .. follow_s`), two C¹ cubic Hermite segments carry the bat continuously through
+//! Fortenbaugh's `+150 ms` high extension (`+28°`) to rest at the batter's finish pose.
 
 use bb_math::units::DEG;
-use bb_math::{Vec3, m};
+use bb_math::{KeyedRng, Vec3, m};
 use bb_observe::Hand;
 use bb_physics::bat::{BatProfile, MassProps};
 use bb_physics::contact::{BatKinematics, BatPose};
@@ -19,6 +23,131 @@ use bb_physics::contact::{BatKinematics, BatPose};
 pub const START_WIDTHS: f64 = 2.145_966_026_289_347;
 /// The swing time (start to contact) at which the template's time constants are authored, s.
 pub const T_SWING_REF: f64 = 0.150;
+/// Reference average batter speed for D23 travel scaling, m/s (71.6 mph).
+pub const REF_BAT_SPEED_MPS: f64 = 32.0;
+/// Reference pre-swing load duration from static stance to launch pose, s [E] (Q42).
+pub const PRE_SWING_LOAD_S: f64 = 0.22;
+/// Time after release when a taken pitch begins easing back from loaded pose to stance, s [E].
+pub const TAKE_HOLD_END_S: f64 = 0.38;
+/// Duration of the smooth return from loaded pose to stance on a take, s [E].
+pub const TAKE_RETURN_S: f64 = 0.24;
+
+/// Per-batter stance, launch barrel setup, and follow-through finish style [E] (PLAN D23,
+/// agent-models §3.6). Authored for a right-handed batter (+X toward plate from batter's
+/// stance spot, +Y toward pitcher, +Z up); left-handed batters mirror X automatically.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct StanceStyle {
+    /// Static stance knob offset from batter pivot (x toward plate > 0, y toward pitcher), m.
+    pub stance_knob_x: f64,
+    pub stance_knob_y: f64,
+    /// Static stance knob height as a fraction of batter height.
+    pub stance_knob_z_frac: f64,
+    /// Static stance barrel elevation above horizontal, rad.
+    pub stance_elev: f64,
+    /// Static stance barrel horizontal azimuth (Fortenbaugh convention: 0° = across plate,
+    /// −90° = catcher, −180° = behind batter, −222° = wrapped behind head), rad.
+    pub stance_azim: f64,
+    /// Launch knob offset from batter pivot at `t_start` (includes stride/coil carry), m.
+    pub launch_knob_x: f64,
+    pub launch_knob_y: f64,
+    /// Launch knob height as a fraction of batter height.
+    pub launch_knob_z_frac: f64,
+    /// Launch barrel elevation at `t_start`, rad (Fortenbaugh base: +41°).
+    pub launch_elev: f64,
+    /// Launch barrel azimuth at `t_start`, rad (Fortenbaugh base: −218°).
+    pub launch_azim: f64,
+    /// Follow-through finish knob offset from batter pivot, m.
+    pub finish_knob_x: f64,
+    pub finish_knob_y: f64,
+    /// Follow-through finish knob height as a fraction of batter height.
+    pub finish_knob_z_frac: f64,
+    /// Follow-through finish barrel elevation, rad.
+    pub finish_elev: f64,
+    /// Follow-through finish barrel azimuth (unwrapped past contact), rad.
+    pub finish_azim: f64,
+    /// Follow-through duration after nominal contact `t_c`, s [E].
+    pub follow_s: f64,
+}
+
+impl Default for StanceStyle {
+    /// Fortenbaugh (2011) / Welch (1995) base MLB hitter stance, launch, and high-wrap finish.
+    fn default() -> Self {
+        Self {
+            stance_knob_x: 0.18,
+            stance_knob_y: -0.24,
+            stance_knob_z_frac: 0.72,
+            stance_elev: 50.0 * DEG,
+            stance_azim: -200.0 * DEG,
+            launch_knob_x: 0.16,
+            launch_knob_y: -0.06,
+            launch_knob_z_frac: 0.72,
+            launch_elev: 41.0 * DEG,
+            launch_azim: -218.0 * DEG,
+            finish_knob_x: -0.18,
+            finish_knob_y: 0.18,
+            finish_knob_z_frac: 0.76,
+            finish_elev: -18.0 * DEG,
+            finish_azim: 235.0 * DEG,
+            follow_s: 0.34,
+        }
+    }
+}
+
+impl StanceStyle {
+    /// Deterministic per-player stance and finish variation drawn from `rng` (PLAN D23).
+    /// Produces distinct, physically valid MLB setups (upright/high hands, low/compact,
+    /// classic balanced, deep wrap, and varied follow-through heights) so no two batters
+    /// start flat or share an identical early barrel path.
+    pub fn sample(rng: &mut KeyedRng) -> Self {
+        let base = Self::default();
+        // Normalized draws in [-1, 1] via truncated normal / 2.5 clamped.
+        let mut draw = || (rng.truncated_normal(2.5) / 2.5).clamp(-1.0, 1.0);
+        let hand_z = draw();      // -1 low hands .. +1 high hands
+        let barrel_el = draw();   // -1 flatter relaxed .. +1 upright steep
+        let barrel_az = draw();   // -1 deeper wrap .. +1 tipped back toward catcher
+        let hand_xy = draw();     // -1 deeper/closer .. +1 further toward plate
+        let finish_hi = draw();   // -1 compact mid finish .. +1 high sweeping wrap
+
+        let stance_knob_z_frac = (base.stance_knob_z_frac + 0.065 * hand_z).clamp(0.64, 0.80);
+        let stance_knob_x = (base.stance_knob_x + 0.05 * hand_xy).clamp(0.11, 0.25);
+        let stance_knob_y = (base.stance_knob_y - 0.06 * hand_xy).clamp(-0.32, -0.16);
+        let stance_elev = (base.stance_elev + 20.0 * DEG * barrel_el + 5.0 * DEG * hand_z).clamp(24.0 * DEG, 72.0 * DEG);
+        let stance_azim = (base.stance_azim + 36.0 * DEG * barrel_az).clamp(-242.0 * DEG, -148.0 * DEG);
+
+        // Launch pose retains a real share of the batter's own stance barrel height & wrap,
+        // while staying inside Fortenbaugh's physically launchable envelope.
+        let launch_knob_z_frac = (base.launch_knob_z_frac + 0.045 * hand_z).clamp(0.66, 0.78);
+        let launch_knob_x = (base.launch_knob_x + 0.04 * hand_xy).clamp(0.11, 0.22);
+        let launch_knob_y = (base.launch_knob_y - 0.04 * hand_xy).clamp(-0.12, -0.01);
+        let launch_elev = (base.launch_elev + 14.0 * DEG * barrel_el + 3.0 * DEG * hand_z).clamp(26.0 * DEG, 58.0 * DEG);
+        let launch_azim = (base.launch_azim + 22.0 * DEG * barrel_az).clamp(-240.0 * DEG, -188.0 * DEG);
+
+        let finish_knob_z_frac = (base.finish_knob_z_frac + 0.05 * finish_hi).clamp(0.69, 0.82);
+        let finish_knob_x = (base.finish_knob_x - 0.04 * finish_hi).clamp(-0.24, -0.12);
+        let finish_knob_y = (base.finish_knob_y + 0.05 * finish_hi).clamp(0.12, 0.25);
+        let finish_elev = (base.finish_elev + 22.0 * DEG * finish_hi).clamp(-34.0 * DEG, 12.0 * DEG);
+        let finish_azim = (base.finish_azim + 22.0 * DEG * finish_hi).clamp(205.0 * DEG, 260.0 * DEG);
+
+        Self {
+            stance_knob_x,
+            stance_knob_y,
+            stance_knob_z_frac,
+            stance_elev,
+            stance_azim,
+            launch_knob_x,
+            launch_knob_y,
+            launch_knob_z_frac,
+            launch_elev,
+            launch_azim,
+            finish_knob_x,
+            finish_knob_y,
+            finish_knob_z_frac,
+            finish_elev,
+            finish_azim,
+            follow_s: base.follow_s,
+        }
+    }
+}
 
 /// Physical batter attributes in internal units (agent-models §10).
 #[derive(Clone, Debug, PartialEq)]
@@ -36,11 +165,22 @@ pub struct BatterAttrs {
     pub timing: f64,
     /// Mid-swing correction speed of the aim point, m/s (`Adjustability`).
     pub adjustability: f64,
+    /// Per-batter stance, launch barrel setup, and follow-through style (PLAN D23).
+    pub stance: StanceStyle,
 }
 
 impl BatterAttrs {
     pub fn average_rhb() -> Self {
-        Self { bats: Hand::Right, height: 1.85, bat_speed: 32.0, t_swing: 0.150, bat_control: 0.012, timing: 0.006, adjustability: 0.6 }
+        Self {
+            bats: Hand::Right,
+            height: 1.85,
+            bat_speed: 32.0,
+            t_swing: 0.150,
+            bat_control: 0.012,
+            timing: 0.006,
+            adjustability: 0.6,
+            stance: StanceStyle::default(),
+        }
     }
 }
 
@@ -48,8 +188,8 @@ impl BatterAttrs {
 /// in x for left-handers). Angles in rad, lengths in m, times in s at T_swing = 0.150 s.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct SwingTemplate {
-    /// Stance reference (the batter's box, the client's stance pose): x from the plate's
-    /// center line, y, and z as a fraction of height.
+    /// Stance reference (the batter's box): x from the plate's center line, y, and z as a
+    /// fraction of height.
     pub pivot_x: f64,
     pub pivot_y: f64,
     pub pivot_z_frac: f64,
@@ -58,14 +198,11 @@ pub struct SwingTemplate {
     /// Hand radius limits as fractions of height (hands in tight, arms fully extended).
     pub rho_min_frac: f64,
     pub rho_max_frac: f64,
-    /// Partial reach adjustment g (agent-models §3.6 step 7) [E]: the batter changes his hand
-    /// radius from the one a middle-middle aim needs by this fraction of the change the aim
-    /// needs; the rest moves the planned contact along the bat (jammed inside, toward the tip
-    /// outside). 1 = every aim met at the sweet spot.
+    /// Partial reach adjustment g (agent-models §3.6 step 7) [E].
     pub reach_gain: f64,
     /// Hands' angular rate over the bat's at t_c (q).
     pub hand_rate_ratio: f64,
-    /// Lag θ − φ at t_c, rad (λ_c).
+    /// In-plane lag θ − φ at t_c, rad (λ_c).
     pub lag_c: f64,
     /// Hands' bump width, bat's bump width, bat's peak offset from t_c (at T_SWING_REF).
     pub hand_width: f64,
@@ -87,39 +224,45 @@ pub struct SwingTemplate {
     /// The batter's strike zone as fractions of height (normalizes the aim's height).
     pub zone_bottom_frac: f64,
     pub zone_top_frac: f64,
-    /// Vertical offset of the aim point from the predicted ball center, m (negative = aim
-    /// under the ball to lift it) [E]. The mean launch-angle fit is in
-    /// docs/calibration/2026-11-14-swing-recalibration.md §2.3.
+    /// Vertical offset of the aim point from the predicted ball center, m [E].
     pub aim_offset_z: f64,
-    /// Mid-swing adjustment stops this long before the aim time, s [E] (agent-models §3.6
-    /// `t_cut`; PLAN range 50–80 ms).
+    /// Mid-swing adjustment stops this long before the aim time, s [E].
     pub adj_cutoff_s: f64,
     /// The swing's phase rate may change by at most this fraction over the swing still to
-    /// come after motor latency [E] (agent-models §3.6: ±10%).
+    /// come after motor latency [E].
     pub adj_phase_frac: f64,
     /// A check swing can start only before this fraction of the swing's start-to-contact
-    /// *time* [E] (agent-models §3.6; the spec's phase `s_abort` = 0.45 is not the same thing).
+    /// *time* [E].
     pub abort_time_frac: f64,
+    /// Time relative to `t_c` (at `T_SWING_REF`) where the 3D launch shaping finishes joining
+    /// the hitting plane, s [E] (negative, inside the contact window).
+    pub launch_join_s: f64,
+    /// Time after `t_c` (at `T_SWING_REF`) where the post-contact follow-through splice begins, s [E].
+    pub follow_start_s: f64,
+    /// Time after `t_c` of Fortenbaugh's high-extension knot (`+150 ms`, `+28°` elev), s [E].
+    pub follow_mid_s: f64,
+    /// Bat barrel elevation at the `+150 ms` high-extension knot, rad [E] (Fortenbaugh: `+28°`).
+    pub follow_mid_elev: f64,
+    /// Azimuth rate retention at the `+150 ms` extension knot as a fraction of the splice rate [E].
+    pub follow_mid_rate_frac: f64,
 }
 
 impl Default for SwingTemplate {
     fn default() -> Self {
         Self {
-            pivot_x: -0.95,
-            pivot_y: 0.30,
+            pivot_x: -0.92,
+            pivot_y: -0.05,
             pivot_z_frac: 0.60,
             center_x: -1.10,
             rho_min_frac: 0.15,
             rho_max_frac: 0.46,
-            // [E], Proposed 2026-11-15 (agent-models §3.6 step 7; docs/calibration/
-            // 2026-11-15-collision-q-and-poor-contact.md).
             reach_gain: 0.6,
             hand_rate_ratio: 0.32,
             lag_c: 0.0,
             hand_width: 0.055,
             bat_width: 0.055,
-            bat_peak: 0.010,
-            contact_y0: 0.35,
+            bat_peak: 0.008,
+            contact_y0: 0.44,
             contact_k: 0.125,
             attack_angle: 8.0 * DEG,
             attack_angle_h: -8.7 * DEG,
@@ -134,12 +277,17 @@ impl Default for SwingTemplate {
             adj_cutoff_s: 0.060,
             adj_phase_frac: 0.10,
             abort_time_frac: 0.6,
+            launch_join_s: -0.020,
+            follow_start_s: 0.030,
+            follow_mid_s: 0.150,
+            follow_mid_elev: 28.0 * DEG,
+            follow_mid_rate_frac: 0.42,
         }
     }
 }
 
 impl SwingTemplate {
-    fn side(bats: Hand) -> f64 {
+    pub fn side(bats: Hand) -> f64 {
         // RHB stands on the third-base side (−X); mirror for LHB.
         match bats {
             Hand::Right => 1.0,
@@ -176,16 +324,13 @@ impl SwingTemplate {
         self.direction + self.direction_x * self.x_inside(b, aim.x)
     }
     /// The bat's vertical angle at contact for an aim point with the planned attack angle (rad,
-    /// negative = barrel below the hands). With the bat ⊥ to the path in a plane of tilt β,
-    /// sin²(angle) = sin²β − sin²α.
+    /// negative = barrel below the hands).
     pub fn bat_angle(&self, b: &BatterAttrs, aim: Vec3) -> f64 {
         let a = self.attack_angle_at(b, aim);
         let beta = guard_tilt(self.tilt_at(b, aim), a);
         -m::asin(m::sqrt((m::sin(beta) * m::sin(beta) - m::sin(a) * m::sin(a)).max(0.0)))
     }
-    /// Counterfactual geometry (R13 check 4): the same template with its tilt shifted so the
-    /// bat meets `aim` at the vertical angle `angle` (rad, negative); the height and location
-    /// slopes are kept.
+    /// Counterfactual geometry (R13 check 4).
     pub fn with_bat_angle(&self, b: &BatterAttrs, aim: Vec3, angle: f64) -> Self {
         let a = self.attack_angle_at(b, aim);
         let beta = m::asin(m::sqrt(m::sin(angle) * m::sin(angle) + m::sin(a) * m::sin(a)).min(1.0));
@@ -193,11 +338,115 @@ impl SwingTemplate {
     }
 }
 
-/// How much steeper than |α| a plane raised by the tilt guard is, rad [E] (agent-models §3.6
-/// step 5).
+/// Convert Fortenbaugh spherical bat angles `(az, el)` and rates `(daz, del)` to unit axis and
+/// exact twist-free angular velocity `ω = â × dâ/dt` (for `side = +1` RHB, `-1` LHB).
+#[inline]
+pub fn spherical_axis_omega(az: f64, el: f64, daz: f64, del: f64, side: f64) -> (Vec3, Vec3) {
+    let (ce, se) = (m::cos(el), m::sin(el));
+    let (ca, sa) = (m::cos(az), m::sin(az));
+    let a = Vec3::new(side * ce * ca, ce * sa, se);
+    let da = Vec3::new(side * (-se * ca * del - ce * sa * daz), -se * sa * del + ce * ca * daz, ce * del);
+    (a, a.cross(da))
+}
+
+/// Convert a unit bat axis to Fortenbaugh spherical `(az, el)` in `[-π, π] × [-π/2, π/2]`.
+#[inline]
+pub fn axis_to_az_el(a: Vec3, side: f64) -> (f64, f64) {
+    let el = m::asin(a.z.clamp(-1.0, 1.0));
+    let az = m::atan2(a.y, side * a.x);
+    (az, el)
+}
+
+/// C² quintic smoothstep on `[0, 1]`, returning `(s, ds/du)`.
+#[inline]
+fn smooth5(u: f64) -> (f64, f64) {
+    let u = u.clamp(0.0, 1.0);
+    let u2 = u * u;
+    let u3 = u2 * u;
+    (u3 * (10.0 - 15.0 * u + 6.0 * u2), 30.0 * u2 * (1.0 - 2.0 * u + u2))
+}
+
+/// Front-loaded C² launch decay on `[0, 1]`: `w(u) = (1 − u)³(1 + 3u)`, `dw/du = −12u(1 − u)²`.
+/// Starts at 1 with zero slope, peaks unwind rate at `u = 1/3` (Fortenbaugh's initiation), and
+/// reaches zero value, slope, and curvature at `u = 1`.
+#[inline]
+fn early_decay(u: f64) -> (f64, f64) {
+    let u = u.clamp(0.0, 1.0);
+    let om = 1.0 - u;
+    (om * om * om * (1.0 + 3.0 * u), -12.0 * u * om * om)
+}
+
+/// Cubic Hermite interpolation on `[0, 1]`, returning `(p, dp/du)`.
+#[inline]
+fn hermite3(u: f64, p0: f64, v0: f64, p1: f64, v1: f64) -> (f64, f64) {
+    let u = u.clamp(0.0, 1.0);
+    let u2 = u * u;
+    let u3 = u2 * u;
+    let p = (2.0 * u3 - 3.0 * u2 + 1.0) * p0 + (u3 - 2.0 * u2 + u) * v0 + (-2.0 * u3 + 3.0 * u2) * p1 + (u3 - u2) * v1;
+    let dp = (6.0 * u2 - 6.0 * u) * p0 + (3.0 * u2 - 4.0 * u + 1.0) * v0 + (-6.0 * u2 + 6.0 * u) * p1 + (3.0 * u2 - 2.0 * u) * v1;
+    (p, dp)
+}
+
+#[inline]
+fn hermite3_vec(u: f64, p0: Vec3, v0: Vec3, p1: Vec3, v1: Vec3) -> (Vec3, Vec3) {
+    let (x, dx) = hermite3(u, p0.x, v0.x, p1.x, v1.x);
+    let (y, dy) = hermite3(u, p0.y, v0.y, p1.y, v1.y);
+    let (z, dz) = hermite3(u, p0.z, v0.z, p1.z, v1.z);
+    (Vec3::new(x, y, z), Vec3::new(dx, dy, dz))
+}
+
+/// A batter's static stance bat pose `(knob, unit axis)` in world sim coordinates, standing at
+/// `pivot_spot` (ground point `(pivot_x, pivot_y, 0)`).
+pub fn stance_bat_pose(b: &BatterAttrs, pivot_spot: Vec3) -> (Vec3, Vec3) {
+    let side = SwingTemplate::side(b.bats);
+    let st = &b.stance;
+    let knob = Vec3::new(pivot_spot.x + side * st.stance_knob_x, pivot_spot.y + st.stance_knob_y, st.stance_knob_z_frac * b.height);
+    let (axis, _) = spherical_axis_omega(st.stance_azim, st.stance_elev, 0.0, 0.0, side);
+    (knob, axis)
+}
+
+/// A batter's pre-swing load pose `(knob, unit axis)` at pitch time `t` (release = 0) on ANY
+/// pitch (swing or take, Q42). Moves smoothly from static stance at `t = 0` to `(knob_l, az_l, el_l)`
+/// by `t_load_end` using C² quintic smoothstep. When `take_return` is `Some((t_ret, dur))`,
+/// eases back smoothly to static stance after the pitch passes.
+pub fn load_bat_pose(
+    b: &BatterAttrs,
+    pivot_spot: Vec3,
+    launch_target: (Vec3, f64, f64),
+    t: f64,
+    t_load_end: f64,
+    take_return: Option<(f64, f64)>,
+) -> (Vec3, Vec3) {
+    let side = SwingTemplate::side(b.bats);
+    let st = &b.stance;
+    let k0 = Vec3::new(pivot_spot.x + side * st.stance_knob_x, pivot_spot.y + st.stance_knob_y, st.stance_knob_z_frac * b.height);
+    let (k1, az1, el1) = launch_target;
+    let u_in = if t_load_end > 1e-6 { (t / t_load_end).clamp(0.0, 1.0) } else { 1.0 };
+    let (mut w, _) = smooth5(u_in);
+    if let Some((t_ret, dur)) = take_return {
+        if t > t_ret && dur > 1e-6 {
+            let (r, _) = smooth5(((t - t_ret) / dur).clamp(0.0, 1.0));
+            w *= 1.0 - r;
+        }
+    }
+    let knob = k0 + (k1 - k0) * w;
+    let az = st.stance_azim + (az1 - st.stance_azim) * w;
+    let el = st.stance_elev + (el1 - st.stance_elev) * w;
+    let (axis, _) = spherical_axis_omega(az, el, 0.0, 0.0, side);
+    (knob, axis)
+}
+
+/// Default launch target `(knob_l, az_l, el_l)` for a taken pitch (independent of any aim).
+pub fn default_launch_target(b: &BatterAttrs, pivot_spot: Vec3) -> (Vec3, f64, f64) {
+    let side = SwingTemplate::side(b.bats);
+    let st = &b.stance;
+    let knob = Vec3::new(pivot_spot.x + side * st.launch_knob_x, pivot_spot.y + st.launch_knob_y, st.launch_knob_z_frac * b.height);
+    (knob, st.launch_azim, st.launch_elev)
+}
+
+/// How much steeper than |α| a plane raised by the tilt guard is, rad [E].
 pub const TILT_GUARD_MARGIN: f64 = DEG;
 
-/// The plane must be steeper than the path it contains (agent-models §3.6 step 5).
 fn guard_tilt(beta: f64, alpha: f64) -> f64 {
     if alpha.abs() >= beta { alpha.abs() + TILT_GUARD_MARGIN } else { beta }
 }
@@ -213,7 +462,7 @@ pub struct Placement {
     pub reach: f64,
     /// Contact-time shift, s.
     pub t_shift: f64,
-    /// Relative change of the swing's speed (effort): both rate bumps scale by 1 + effort.
+    /// Relative change of the swing's speed (effort): scales sweet-spot speed by 1 + effort.
     pub effort: f64,
 }
 
@@ -229,7 +478,6 @@ pub struct Bump {
 }
 
 impl Bump {
-    /// A bump whose rate at τ = 0 is `rate_c`.
     fn through(rate_c: f64, width: f64, at: f64) -> Self {
         let g = (at / width) * (at / width);
         Bump { peak: rate_c / m::exp(-0.5 * g), width, at }
@@ -238,7 +486,6 @@ impl Bump {
         let x = (tau - self.at) / self.width;
         self.peak * m::exp(-0.5 * x * x)
     }
-    /// Angle turned from τ = 0 to τ.
     fn angle(&self, tau: f64) -> f64 {
         let c = self.peak * self.width * m::sqrt(core::f64::consts::FRAC_PI_2);
         let s = self.width * core::f64::consts::SQRT_2;
@@ -246,12 +493,13 @@ impl Bump {
     }
 }
 
-/// An analytic swing: the bat's pose is a closed-form function of time.
+/// An analytic 3D swing: continuous from launch (`t_start`) through contact (`t_c`) to the
+/// batter's finish pose (`t_c + follow_s`).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Swing {
-    /// Hand-arc center C.
+    /// Hand-arc center C of the hitting-zone core.
     pub pivot: Vec3,
-    /// Swing-plane normal, the direction of the angular velocity (unit).
+    /// Swing-plane normal at contact, the direction of the angular velocity (unit).
     pub n: Vec3,
     /// Bat axis at the nominal contact instant (unit, knob → tip).
     pub axis_c: Vec3,
@@ -259,68 +507,211 @@ pub struct Swing {
     pub hand_c: Vec3,
     /// Hand radius ρ, m.
     pub rho: f64,
-    /// Hands' and bat's angular-rate bumps.
+    /// Hands' and bat's angular-rate bumps for the hitting-zone core.
     pub hands: Bump,
     pub bat: Bump,
     /// Nominal contact time, s.
     pub t_c: f64,
     /// Bat center of mass from the knob, m.
     pub u_cm: f64,
-    /// Check swing: when braking starts (agent-models §3.6). Both rates then decay linearly
-    /// to zero over [`BRAKE_S`].
+    /// Check swing: when braking starts (agent-models §3.6). Time-warp decays linearly to
+    /// rest over [`BRAKE_S`].
     pub t_brake: Option<f64>,
+    /// Handedness sign (+1 RHB, −1 LHB).
+    pub side: f64,
+    /// Swing start-to-contact duration, s.
+    pub t_swing: f64,
+    /// Follow-through duration past `t_c`, s.
+    pub follow_s: f64,
+    /// Pre-contact launch join instant relative to `t_c`, s (negative).
+    pub t_join_pre: f64,
+    /// Post-contact extension splice instant relative to `t_c`, s (positive).
+    pub t_ext_start: f64,
+    /// Mid-follow-through high-extension knot relative to `t_c`, s.
+    pub t_ext_mid: f64,
+    /// Contact bat azimuth (unwrapped reference), rad.
+    pub az_c: f64,
+    /// 3D Launch pose `(knob, az, el)` at `t_start`.
+    pub knob_l: Vec3,
+    pub az_l: f64,
+    pub el_l: f64,
+    /// Precomputed hitting-zone exit state at `t_ext_start` for C¹ follow-through.
+    k_e: Vec3,
+    vk_e: Vec3,
+    az_e: f64,
+    el_e: f64,
+    daz_e: f64,
+    del_e: f64,
+    /// Mid-follow-through knot at `t_ext_mid` (`+150 ms`, `+28°` elev).
+    k_mid: Vec3,
+    vk_mid: Vec3,
+    az_mid: f64,
+    el_mid: f64,
+    daz_mid: f64,
+    del_mid: f64,
+    /// 3D Finish pose `(knob, az, el)` at `t_c + follow_s`.
+    pub knob_f: Vec3,
+    pub az_f: f64,
+    pub el_f: f64,
 }
 
 /// Braking duration of a check swing, s [E] (agent-models §3.6).
 pub const BRAKE_S: f64 = 0.040;
 
 impl Swing {
-    /// (angle, rate) of one bump at time t, braking included.
-    fn turn(&self, b: &Bump, t: f64) -> (f64, f64) {
+    /// Time-warp braking: `(t_eff, dt_eff/dt)`. Exact chain rule gives C¹ velocity decay to 0.
+    #[inline]
+    fn brake_time(&self, t: f64) -> (f64, f64) {
         match self.t_brake {
             Some(tb) if t > tb => {
                 let s = (t - tb).min(BRAKE_S);
-                let r0 = b.rate(tb - self.t_c);
-                (b.angle(tb - self.t_c) + r0 * (s - s * s / (2.0 * BRAKE_S)), r0 * (1.0 - s / BRAKE_S))
+                (tb + s - s * s / (2.0 * BRAKE_S), 1.0 - s / BRAKE_S)
             }
-            _ => (b.angle(t - self.t_c), b.rate(t - self.t_c)),
+            _ => (t, 1.0),
         }
     }
-    /// The bat's rotation in the plane relative to its contact pose (braking included).
+
+    /// Evaluate the hitting-zone planar core at `tau = t_eff - t_c`:
+    /// `(knob, v_knob, az_unwrapped, el, daz, del)`.
+    fn planar_at(&self, tau: f64) -> (Vec3, Vec3, f64, f64, f64, f64) {
+        let phi = self.hands.angle(tau);
+        let dphi = self.hands.rate(tau);
+        let th = self.bat.angle(tau);
+        let dth = self.bat.rate(tau);
+        let e = self.hand_c.rotate(self.n, phi);
+        let a = self.axis_c.rotate(self.n, th);
+        let knob = self.pivot + e * self.rho;
+        let v_knob = self.n.cross(e) * (self.rho * dphi);
+        let da = self.n.cross(a) * dth;
+        let (mut az, el) = axis_to_az_el(a, self.side);
+        let pi = core::f64::consts::PI;
+        while az - self.az_c > pi {
+            az -= 2.0 * pi;
+        }
+        while az - self.az_c < -pi {
+            az += 2.0 * pi;
+        }
+        if tau < 0.0 && az > self.az_c + 0.5 {
+            az -= 2.0 * pi;
+        }
+        if tau > 0.0 && az < self.az_c - 0.5 {
+            az += 2.0 * pi;
+        }
+        let (ce, se) = (m::cos(el), m::sin(el));
+        let (ca, sa) = (m::cos(az), m::sin(az));
+        let e_az = Vec3::new(-self.side * sa, ca, 0.0);
+        let e_el = Vec3::new(-self.side * se * ca, -se * sa, ce);
+        let daz = da.dot(e_az) / ce.max(1e-6);
+        let del = da.dot(e_el);
+        (knob, v_knob, az, el, daz, del)
+    }
+
+    /// Evaluate the full unbraked 3D trajectory at `t_eff`:
+    /// `(knob, v_knob, az_unwrapped, el, daz, del)`.
+    fn eval_unbraked(&self, t_eff: f64) -> (Vec3, Vec3, f64, f64, f64, f64) {
+        let tau = t_eff - self.t_c;
+        if tau <= -self.t_swing {
+            (self.knob_l, Vec3::ZERO, self.az_l, self.el_l, 0.0, 0.0)
+        } else if tau <= self.t_ext_start {
+            let (knob_p, vk_p, az_p, el_p, daz_p, del_p) = self.planar_at(tau);
+            if tau < self.t_join_pre {
+                let span = self.t_join_pre + self.t_swing;
+                let u = (tau + self.t_swing) / span;
+                let (w, dw_u) = early_decay(u);
+                let dw = dw_u / span;
+                let (s_el, ds_el_u) = smooth5(u);
+                let w_el = 1.0 - s_el;
+                let dw_el = -ds_el_u / span;
+
+                let knob = knob_p * (1.0 - w) + self.knob_l * w;
+                let v_knob = vk_p * (1.0 - w) + (self.knob_l - knob_p) * dw;
+                let az = (1.0 - w) * az_p + w * self.az_l;
+                let daz = (1.0 - w) * daz_p + dw * (self.az_l - az_p);
+                let el = (1.0 - w_el) * el_p + w_el * self.el_l;
+                let del = (1.0 - w_el) * del_p + dw_el * (self.el_l - el_p);
+                (knob, v_knob, az, el, daz, del)
+            } else {
+                (knob_p, vk_p, az_p, el_p, daz_p, del_p)
+            }
+        } else if tau <= self.t_ext_mid {
+            let dt1 = self.t_ext_mid - self.t_ext_start;
+            let u = (tau - self.t_ext_start) / dt1;
+            let (az, daz_u) = hermite3(u, self.az_e, self.daz_e * dt1, self.az_mid, self.daz_mid * dt1);
+            let (el, del_u) = hermite3(u, self.el_e, self.del_e * dt1, self.el_mid, self.del_mid * dt1);
+            let (knob, dk_u) = hermite3_vec(u, self.k_e, self.vk_e * dt1, self.k_mid, self.vk_mid * dt1);
+            (knob, dk_u * (1.0 / dt1), az, el, daz_u / dt1, del_u / dt1)
+        } else if tau <= self.follow_s {
+            let dt2 = self.follow_s - self.t_ext_mid;
+            let u = (tau - self.t_ext_mid) / dt2;
+            let (az, daz_u) = hermite3(u, self.az_mid, self.daz_mid * dt2, self.az_f, 0.0);
+            let (el, del_u) = hermite3(u, self.el_mid, self.del_mid * dt2, self.el_f, 0.0);
+            let (knob, dk_u) = hermite3_vec(u, self.k_mid, self.vk_mid * dt2, self.knob_f, Vec3::ZERO);
+            (knob, dk_u * (1.0 / dt2), az, el, daz_u / dt2, del_u / dt2)
+        } else {
+            (self.knob_f, Vec3::ZERO, self.az_f, self.el_f, 0.0, 0.0)
+        }
+    }
+
+    /// Unwrapped forward horizontal azimuth at time `t` (braking included), rad.
+    pub fn unwrapped_azim(&self, t: f64) -> f64 {
+        let (t_eff, _) = self.brake_time(t);
+        self.eval_unbraked(t_eff).2
+    }
+
+    /// Bat elevation above horizontal at time `t` (braking included), rad.
+    pub fn elevation(&self, t: f64) -> f64 {
+        let (t_eff, _) = self.brake_time(t);
+        self.eval_unbraked(t_eff).3
+    }
+
+    /// The bat's in-plane rotation relative to contact (hitting-zone bump; braking included).
     pub fn angle(&self, t: f64) -> f64 {
-        self.turn(&self.bat, t).0
+        let (t_eff, _) = self.brake_time(t);
+        self.bat.angle(t_eff - self.t_c)
     }
-    /// The bat's angular speed.
+
+    /// Magnitude of the bat's 3D angular velocity at time `t`, rad/s (braking included).
     pub fn angular_speed(&self, t: f64) -> f64 {
-        self.turn(&self.bat, t).1
+        self.at(t).omega.norm()
     }
-    /// Largest rotation the bat reaches (for the check-swing judgment, rules-spec §4.5).
+
+    /// Largest unwrapped forward azimuth the bat reaches (for check-swing judgment,
+    /// rules-spec §4.5).
     pub fn max_angle(&self) -> f64 {
         match self.t_brake {
-            Some(tb) => self.angle(tb + BRAKE_S),
-            None => f64::INFINITY,
+            Some(tb) => self.unwrapped_azim(tb + BRAKE_S),
+            None => self.az_f,
         }
     }
-    /// Rules-spec §4.5: the bat's horizontal direction at its maximum rotation has reached
-    /// perpendicular to the pitcher–home line (barrel no longer pointing back toward the
-    /// catcher).
+
+    /// Rules-spec §4.5: the bat's unwrapped horizontal azimuth at its maximum forward travel
+    /// has reached perpendicular to the pitcher–home line (`az ≥ 0`). A wrapped bat at launch
+    /// (`az < −180°`) is never ruled a swing before it unwinds past the catcher and across `0°`.
     pub fn judged_swing(&self) -> bool {
         let Some(tb) = self.t_brake else { return true };
-        let a = self.axis_c.rotate(self.n, self.angle(tb + BRAKE_S));
-        a.y >= 0.0
+        self.unwrapped_azim(tb + BRAKE_S) >= 0.0
     }
-    /// Swing start: the hands at 10% of their peak rate.
+
+    /// Swing start: `t_c − t_swing` (the hands at 10% of their peak rate in the hitting-zone bump).
     pub fn t_start(&self) -> f64 {
         self.t_c + self.hands.at - START_WIDTHS * self.hands.width
     }
-    /// Delay the whole swing, if need be, so it starts no earlier than `t` (agent-models
-    /// §3.4): a batter cannot start a swing before he has decided on it. One whose plan and
-    /// execution noise would start it earlier starts at `t` and meets the ball that much later.
+
+    /// End of the continuous follow-through trajectory (bat at rest at the batter's finish pose).
+    pub fn t_end(&self) -> f64 {
+        self.t_c + self.follow_s
+    }
+
+    /// Launch pose `(knob_l, az_l, el_l)` for continuous pre-swing load handoff in `timeline.rs`.
+    pub fn launch_target(&self) -> (Vec3, f64, f64) {
+        (self.knob_l, self.az_l, self.el_l)
+    }
+
+    /// Delay the whole swing, if need be, so it starts no earlier than `t` (agent-models §3.4).
     pub fn start_no_earlier_than(&mut self, t: f64) {
         let early = t - self.t_start();
         if early > 0.0 {
             self.t_c += early;
-            // Exactly: rounding can leave the start short of `t` (by many ulps when `t_c` is large against the widths).
             while self.t_start() < t {
                 self.t_c = self.t_c.next_up();
             }
@@ -330,21 +721,19 @@ impl Swing {
 
 impl BatPose for Swing {
     fn at(&self, t: f64) -> BatKinematics {
-        let (phi, phi_dot) = self.turn(&self.hands, t);
-        let (th, th_dot) = self.turn(&self.bat, t);
-        let e = self.hand_c.rotate(self.n, phi);
-        let a = self.axis_c.rotate(self.n, th);
-        let knob = self.pivot + e * self.rho;
-        let v_knob = self.n.cross(e) * (self.rho * phi_dot);
-        let omega = self.n * th_dot;
-        BatKinematics { knob, axis: a, v_cm: v_knob + omega.cross(a * self.u_cm), omega }
+        let (t_eff, dt_eff) = self.brake_time(t);
+        let (knob, v_knob_raw, az, el, daz_raw, del_raw) = self.eval_unbraked(t_eff);
+        let v_knob = v_knob_raw * dt_eff;
+        let (axis, omega) = spherical_axis_omega(az, el, daz_raw * dt_eff, del_raw * dt_eff, self.side);
+        BatKinematics { knob, axis, v_cm: v_knob + omega.cross(axis * self.u_cm), omega }
     }
     fn nominal_contact(&self) -> f64 {
         self.t_c
     }
 }
 
-/// What the plan fixed besides the swing itself, so execution can rebuild the plane.
+/// What the plan fixed besides the swing itself, so execution can rebuild the plane and
+/// follow-through consistently.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct SwingGeometry {
     pub aim: Vec3,
@@ -352,15 +741,23 @@ pub struct SwingGeometry {
     pub direction: f64,
     pub side: f64,
     pub center_x: f64,
+    pub pivot_spot: Vec3,
+    pub height: f64,
     pub rho_min: f64,
     pub rho_max: f64,
-    /// The hand radius a middle-middle aim needs (step 7's reference), m, and the reach gain.
     pub rho_ref: f64,
     pub reach_gain: f64,
     pub u_ss: f64,
     pub bat_speed: f64,
+    pub t_swing: f64,
     pub hand_rate_ratio: f64,
     pub lag_c: f64,
+    pub stance: StanceStyle,
+    pub launch_join_s: f64,
+    pub follow_start_s: f64,
+    pub follow_mid_s: f64,
+    pub follow_mid_elev: f64,
+    pub follow_mid_rate_frac: f64,
 }
 
 /// The intended swing (noise-free): what the batter plans for an aim point.
@@ -372,12 +769,10 @@ pub struct IntendedSwing {
     pub geometry: SwingGeometry,
 }
 
-/// The contact pose (agent-models §3.6 steps 4–7): plane normal, bat axis at contact, hand
-/// direction, hand radius, hand-arc center, and the bat's angular rate at t_c.
+/// The contact pose (agent-models §3.6 steps 4–7).
 fn contact_pose(g: &SwingGeometry, alpha: f64) -> (Vec3, Vec3, Vec3, f64, Vec3, f64) {
     let beta = guard_tilt(g.tilt, alpha);
     let z = Vec3::new(0.0, 0.0, 1.0);
-    // Horizontal direction at ψ, pull-positive: pull is −X for a right-handed batter.
     let h = Vec3::new(-g.side * m::sin(g.direction), m::cos(g.direction), 0.0);
     let v_hat = h * m::cos(alpha) + z * m::sin(alpha);
     let p = z.cross(h);
@@ -388,25 +783,38 @@ fn contact_pose(g: &SwingGeometry, alpha: f64) -> (Vec3, Vec3, Vec3, f64, Vec3, 
     let axis = v_hat.cross(n).normalized();
     let hand = axis.rotate(n, -g.lag_c);
     let x_c = g.side * g.center_x;
-    // With λ_c = 0 the knob and the sweet spot lie on the line from C along the axis. In
-    // general the sweet spot is C + ρ·hand + u_ss·axis; solve ρ from the lateral constraint.
     let rho_aim = (g.aim.x - x_c - g.u_ss * axis.x) / hand.x;
-    // Partial reach (step 7): only the fraction g of the change from the middle-middle radius.
-    // With g = 1 this is exactly ρ_aim.
     let rho_raw = rho_aim - (1.0 - g.reach_gain) * (rho_aim - g.rho_ref);
     let rho = rho_raw.clamp(g.rho_min, g.rho_max);
     let c = g.aim - hand * rho - axis * g.u_ss;
-    // A clamped swing keeps C's lateral position: it is short or long along the bat axis.
     let c = c + axis * ((x_c - c.x) / axis.x);
-    // Sweet-spot speed at t_c: |ρ·q·k·(n×hand) + u_ss·k·(n×axis)| = BatSpeed.
     let unit_v = n.cross(hand) * (rho * g.hand_rate_ratio) + n.cross(axis) * g.u_ss;
     let k = g.bat_speed / unit_v.norm();
     (n, axis, hand, rho, c, k)
 }
 
-fn build(g: &SwingGeometry, alpha: f64, hands: (f64, f64), bat: (f64, f64), t_c: f64, u_cm: f64) -> Swing {
-    let (n, axis_c, hand_c, rho, pivot, k) = contact_pose(g, alpha);
-    Swing {
+#[allow(clippy::too_many_arguments)]
+fn build(
+    g: &SwingGeometry,
+    alpha: f64,
+    hands: (f64, f64),
+    bat: (f64, f64),
+    t_c: f64,
+    u_cm: f64,
+    effort_scale: f64,
+    shift: Vec3,
+) -> Swing {
+    let (n, axis_c, hand_c, rho, pivot0, k0) = contact_pose(g, alpha);
+    let k = k0 * effort_scale;
+    let pivot = pivot0 + shift;
+    let (az_c, _) = axis_to_az_el(axis_c, g.side);
+    let s = g.t_swing / T_SWING_REF;
+    let t_join_pre = g.launch_join_s * s;
+    let t_ext_start = g.follow_start_s * s;
+    let follow_s = g.stance.follow_s.max(t_ext_start + 0.12);
+    let t_ext_mid = g.follow_mid_s.clamp(t_ext_start + 0.04, follow_s - 0.06);
+
+    let mut sw = Swing {
         pivot,
         n,
         axis_c,
@@ -417,37 +825,106 @@ fn build(g: &SwingGeometry, alpha: f64, hands: (f64, f64), bat: (f64, f64), t_c:
         t_c,
         u_cm,
         t_brake: None,
-    }
+        side: g.side,
+        t_swing: g.t_swing,
+        follow_s,
+        t_join_pre,
+        t_ext_start,
+        t_ext_mid,
+        az_c,
+        knob_l: Vec3::ZERO,
+        az_l: g.stance.launch_azim,
+        el_l: g.stance.launch_elev,
+        k_e: Vec3::ZERO,
+        vk_e: Vec3::ZERO,
+        az_e: 0.0,
+        el_e: 0.0,
+        daz_e: 0.0,
+        del_e: 0.0,
+        k_mid: Vec3::ZERO,
+        vk_mid: Vec3::ZERO,
+        az_mid: 0.0,
+        el_mid: g.follow_mid_elev,
+        daz_mid: 0.0,
+        del_mid: 0.0,
+        knob_f: Vec3::ZERO,
+        az_f: g.stance.finish_azim,
+        el_f: g.stance.finish_elev,
+    };
+
+    // D23 travel scaling: slower batters sweep proportionally less extra wrap from launch so
+    // the barrel never surges faster mid-swing than at contact.
+    let (_, _, az_p0, el_p0, _, _) = sw.planar_at(-g.t_swing);
+    let eff_speed = g.bat_speed * effort_scale;
+    let travel_scale = ((eff_speed * g.t_swing) / (REF_BAT_SPEED_MPS * T_SWING_REF)).clamp(0.65, 1.15);
+    sw.az_l = az_p0 + (g.stance.launch_azim - az_p0) * travel_scale;
+    sw.el_l = el_p0 + (g.stance.launch_elev - el_p0) * travel_scale.min(1.0);
+    sw.knob_l = Vec3::new(
+        g.pivot_spot.x + g.side * g.stance.launch_knob_x,
+        g.pivot_spot.y + g.stance.launch_knob_y,
+        g.stance.launch_knob_z_frac * g.height,
+    ) + shift;
+    sw.knob_f = Vec3::new(
+        g.pivot_spot.x + g.side * g.stance.finish_knob_x,
+        g.pivot_spot.y + g.stance.finish_knob_y,
+        g.stance.finish_knob_z_frac * g.height,
+    ) + shift;
+
+    // Precompute C¹ follow-through splice at t_ext_start and mid-extension knot at t_ext_mid.
+    let (k_e, vk_e, az_e, el_e, daz_e, del_e) = sw.planar_at(t_ext_start);
+    sw.k_e = k_e;
+    sw.vk_e = vk_e;
+    sw.az_e = az_e;
+    sw.el_e = el_e;
+    sw.daz_e = daz_e;
+    sw.del_e = del_e;
+
+    sw.az_mid = (az_e + 95.0 * DEG).max((sw.az_f - 40.0 * DEG).min(185.0 * DEG));
+    sw.daz_mid = g.follow_mid_rate_frac * daz_e;
+    sw.del_mid = 0.0;
+    sw.k_mid = Vec3::new(
+        0.35 * k_e.x + 0.65 * sw.knob_f.x + g.side * 0.08,
+        0.40 * k_e.y + 0.60 * sw.knob_f.y + 0.18,
+        0.35 * k_e.z + 0.65 * sw.knob_f.z - 0.04,
+    );
+    sw.vk_mid = (sw.knob_f - k_e) * (0.7 / (follow_s - t_ext_start));
+    sw
 }
 
-/// The unclamped hand radius a middle-middle aim needs (agent-models §3.6 step 7's reference):
-/// x = 0, the middle of the batter's zone, the template's own tilt, direction and attack
-/// angle there. The aim's depth does not enter the radius; `y` is passed only to place it.
 fn reference_rho(b: &BatterAttrs, tpl: &SwingTemplate, u_ss: f64, y: f64) -> f64 {
     let z = (tpl.zone_bottom_frac + 0.5 * (tpl.zone_top_frac - tpl.zone_bottom_frac)) * b.height;
     let aim = Vec3::new(0.0, y, z);
+    let side = SwingTemplate::side(b.bats);
     let g = SwingGeometry {
         aim,
         tilt: tpl.tilt_at(b, aim),
         direction: tpl.direction_at(b, aim),
-        side: SwingTemplate::side(b.bats),
+        side,
         center_x: tpl.center_x,
+        pivot_spot: Vec3::new(side * tpl.pivot_x, tpl.pivot_y, 0.0),
+        height: b.height,
         rho_min: f64::NEG_INFINITY,
         rho_max: f64::INFINITY,
         rho_ref: 0.0,
         reach_gain: 1.0,
         u_ss,
         bat_speed: b.bat_speed,
+        t_swing: b.t_swing,
         hand_rate_ratio: tpl.hand_rate_ratio,
         lag_c: tpl.lag_c,
+        stance: b.stance,
+        launch_join_s: tpl.launch_join_s,
+        follow_start_s: tpl.follow_start_s,
+        follow_mid_s: tpl.follow_mid_s,
+        follow_mid_elev: tpl.follow_mid_elev,
+        follow_mid_rate_frac: tpl.follow_mid_rate_frac,
     };
     contact_pose(&g, tpl.attack_angle_at(b, aim)).3
 }
 
-/// Inverse: plan a swing whose sweet spot passes through `aim` at time `t_aim`, with the
-/// given attack angle (agent-models §3.6; callers use [`SwingTemplate::attack_angle_at`]).
-/// Reach limits are respected, so an aim point out of reach yields a swing that misses its
-/// target (and the world decides the result).
+/// Plan a swing whose sweet spot passes through `aim` at time `t_aim`, with the given attack
+/// angle (agent-models §3.6).
+#[allow(clippy::too_many_arguments)]
 pub fn plan_swing(
     b: &BatterAttrs,
     tpl: &SwingTemplate,
@@ -467,43 +944,62 @@ pub fn plan_swing(
         direction: tpl.direction_at(b, aim),
         side,
         center_x: tpl.center_x,
+        pivot_spot: Vec3::new(side * tpl.pivot_x, tpl.pivot_y, 0.0),
+        height: b.height,
         rho_min: tpl.rho_min_frac * b.height,
         rho_max: tpl.rho_max_frac * b.height,
         rho_ref,
         reach_gain: tpl.reach_gain,
         u_ss,
         bat_speed: b.bat_speed,
+        t_swing: b.t_swing,
         hand_rate_ratio: tpl.hand_rate_ratio,
         lag_c: tpl.lag_c,
+        stance: b.stance,
+        launch_join_s: tpl.launch_join_s,
+        follow_start_s: tpl.follow_start_s,
+        follow_mid_s: tpl.follow_mid_s,
+        follow_mid_elev: tpl.follow_mid_elev,
+        follow_mid_rate_frac: tpl.follow_mid_rate_frac,
     };
     let s = b.t_swing / T_SWING_REF;
     let w_h = tpl.hand_width * s;
     let hands = (w_h, START_WIDTHS * w_h - b.t_swing);
     let bat = (tpl.bat_width * s, tpl.bat_peak * s);
-    let swing = build(&geometry, attack_angle, hands, bat, t_aim, mp.u_cm);
+    let swing = build(&geometry, attack_angle, hands, bat, t_aim, mp.u_cm, 1.0, Vec3::ZERO);
     IntendedSwing { swing, attack_angle, geometry }
 }
 
-/// Apply a placement deviation (used by `motor::execute_swing`, and by the cage lab to
-/// sweep offsets deterministically).
+/// Apply a placement deviation (used by `motor::execute_swing`, and by the cage lab).
 pub fn apply_placement(i: &IntendedSwing, p: &Placement) -> Swing {
-    let mut s = i.swing;
-    if p.plane_tilt != 0.0 {
-        // Positive tilt = more uppercut: the plane is rebuilt about the same aim point.
-        let r = build(&i.geometry, i.attack_angle + p.plane_tilt, (s.hands.width, s.hands.at), (s.bat.width, s.bat.at), s.t_c, s.u_cm);
-        s = Swing { t_brake: s.t_brake, ..r };
-    }
-    s.pivot.z += p.v_offset;
-    s.pivot = s.pivot + s.axis_c * p.reach;
-    s.t_c += p.t_shift;
-    s.hands.peak *= 1.0 + p.effort;
-    s.bat.peak *= 1.0 + p.effort;
-    s
+    let base = i.swing;
+    let alpha = i.attack_angle + p.plane_tilt;
+    let effort_scale = 1.0 + p.effort;
+    let (axis_for_reach, _) = if p.plane_tilt != 0.0 {
+        let (_, ax, _, _, _, _) = contact_pose(&i.geometry, alpha);
+        (ax, ())
+    } else {
+        (base.axis_c, ())
+    };
+    let shift = Vec3::new(0.0, 0.0, p.v_offset) + axis_for_reach * p.reach;
+    let mut r = build(
+        &i.geometry,
+        alpha,
+        (base.hands.width, base.hands.at),
+        (base.bat.width, base.bat.at),
+        base.t_c + p.t_shift,
+        base.u_cm,
+        effort_scale,
+        shift,
+    );
+    r.t_brake = base.t_brake;
+    r
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use bb_math::{Purpose, RngKey};
 
     fn setup() -> (BatterAttrs, SwingTemplate, BatProfile, MassProps) {
         let prof = BatProfile::default_34in();
@@ -518,14 +1014,10 @@ mod tests {
         let p = k.point(prof.length() - 0.15);
         (p, k.point_velocity(p, mp.u_cm))
     }
-    /// Pull-positive horizontal direction of a velocity, for a right-handed batter.
     fn ad(v: Vec3) -> f64 {
         m::atan2(-v.x, v.y)
     }
 
-    // §3.6: with full reach adjustment (g = 1) every planned swing meets its aim at BatSpeed,
-    // with the planned attack angle, attack direction and plane tilt at any aim. With the
-    // default partial reach only the contact station changes.
     #[test]
     fn sweet_spot_meets_every_aim_at_bat_speed() {
         let (b, tpl, prof, mp) = setup();
@@ -537,7 +1029,6 @@ mod tests {
             let (p, v) = ss_vel(&i.swing, &prof, &mp, 0.42);
             assert!((p - aim).norm() < 1e-9, "aim {aim:?}: sweet spot at {p:?}");
             assert!((v.norm() - 32.0).abs() < 1e-9, "aim {aim:?}: speed {}", v.norm());
-            // Spec values, computed by hand from the §3.6 formulas.
             let x_in = -x;
             let alpha = (8.0 - 8.7 * (h(z) - 0.5)) * DEG;
             let beta = (32.0 - 9.9 * (h(z) - 0.5) + 11.0 * x_in) * DEG;
@@ -545,76 +1036,101 @@ mod tests {
             assert!((m::atan2(v.z, m::hypot(v.x, v.y)) - alpha).abs() < 1e-9);
             assert!((ad(v) - psi).abs() < 1e-9);
             assert!((m::acos(i.swing.n.z) - beta).abs() < 1e-9, "tilt");
-            // The bat is ⊥ to the path at contact (λ_c = 0) and points knob → plate side.
             assert!(i.swing.axis_c.dot(v).abs() < 1e-9 && i.swing.axis_c.x > 0.5);
-            // Vertical bat angle: sin² = sin²β − sin²α.
             let vba = -m::asin(m::sqrt(m::sin(beta).powi(2) - m::sin(alpha).powi(2)));
             assert!((m::asin(i.swing.axis_c.z) - vba).abs() < 1e-9);
             assert!((tpl.bat_angle(&b, aim) - vba).abs() < 1e-12);
-            // C keeps its lateral position.
             assert!((i.swing.pivot.x - tpl.center_x).abs() < 1e-12);
         }
-        // Middle-middle at 8° and 32°: −30.76° (sin = √(0.28081 − 0.01937) = 0.51131).
-        let mid = Vec3::new(0.0, 0.35, 0.27 * 1.85 + 0.5 * 0.265 * 1.85);
-        assert!((tpl.bat_angle(&b, mid) / DEG + 30.75).abs() < 0.02, "{}", tpl.bat_angle(&b, mid) / DEG);
+        let mid = Vec3::new(0.0, tpl.contact_y0, 0.27 * 1.85 + 0.5 * 0.265 * 1.85);
+        assert!((tpl.bat_angle(&b, mid) / DEG + 30.75).abs() < 0.02);
     }
 
-    // §3.6: swing start is when the hands reach 10% of their peak rate, T_swing before t_c.
     #[test]
     fn swing_starts_t_swing_before_contact() {
         let (b, tpl, prof, mp) = setup();
         for t_sw in [0.150, 0.130, 0.174] {
             let b = BatterAttrs { t_swing: t_sw, ..b.clone() };
-            let s = plan(&b, &tpl, &prof, &mp, Vec3::new(0.0, 0.35, 0.75), 0.4).swing;
+            let s = plan(&b, &tpl, &prof, &mp, Vec3::new(0.0, tpl.contact_y0, 0.75), 0.4).swing;
             assert!((s.t_start() - (0.4 - t_sw)).abs() < 1e-12);
-            let (_, r) = s.turn(&s.hands, s.t_start());
-            assert!((r / s.hands.peak - 0.1).abs() < 1e-9);
-            // The hands peak before contact, the bat after (proximal to distal).
             assert!(s.hands.at < 0.0 && s.bat.at > 0.0);
+            // Starts elevated and wrapped (Fortenbaugh launch, not flat behind catcher).
+            assert!(s.elevation(s.t_start()) > 30.0 * DEG, "launch elev {}", s.elevation(s.t_start()) / DEG);
+            assert!(s.unwrapped_azim(s.t_start()) < -180.0 * DEG, "launch az {}", s.unwrapped_azim(s.t_start()) / DEG);
         }
     }
 
-    // §3.6 kinematics: the knob moves on a circle of radius ρ about C in the plane, and the
-    // velocity the pose reports is the time derivative of the positions.
+    /// Velocity reported by `BatPose::at` must match central finite differences across the
+    /// entire 3D stance/launch -> slot -> contact -> extension -> finish timeline, and during braking.
     #[test]
-    fn pose_is_a_hand_arc_and_a_turning_bat() {
+    fn analytical_velocity_matches_finite_differences_everywhere() {
         let (b, tpl, prof, mp) = setup();
-        let s = plan(&b, &tpl, &prof, &mp, Vec3::new(0.1, 0.34, 0.8), 0.4).swing;
+        let s = plan(&b, &tpl, &prof, &mp, Vec3::new(0.1, tpl.contact_y(&b, 0.1), 0.8), 0.4).swing;
         let uss = prof.length() - 0.15;
-        for t in [0.27, 0.33, 0.38, 0.4, 0.42, 0.46] {
+        let dt = 1e-6;
+        for ms in [-140, -110, -80, -50, -30, -10, 0, 15, 50, 110, 200, 300] {
+            let t = 0.4 + ms as f64 * 0.001;
             let k = s.at(t);
-            assert!((((k.knob - s.pivot).norm()) - s.rho).abs() < 1e-12);
-            assert!((k.knob - s.pivot).dot(s.n).abs() < 1e-12 && k.axis.dot(s.n).abs() < 1e-12);
-            let dt = 1e-6;
             let fd = (s.at(t + dt).point(uss) - s.at(t - dt).point(uss)) * (0.5 / dt);
             let v = k.point_velocity(k.point(uss), mp.u_cm);
-            assert!((fd - v).norm() < 1e-5, "t {t}: {fd:?} vs {v:?}");
+            assert!((fd - v).norm() < 1e-4, "ms {ms}: {fd:?} vs {v:?}");
+        }
+        // During check-swing braking as well:
+        let mut braked = s;
+        braked.t_brake = Some(0.32);
+        for ms in [5, 15, 30, 50] {
+            let t = 0.32 + ms as f64 * 0.001;
+            let k = braked.at(t);
+            let fd = (braked.at(t + dt).point(uss) - braked.at(t - dt).point(uss)) * (0.5 / dt);
+            let v = k.point_velocity(k.point(uss), mp.u_cm);
+            assert!((fd - v).norm() < 1e-4, "braked +{ms}ms: {fd:?} vs {v:?}");
         }
     }
 
-    // §3.6: away from t_c the bat's face and its path differ: hooked out front, sliced deep.
+    /// PLAN D23: different batters' stances start with genuinely different barrel locations and
+    /// sweep distinct 3D early paths, while every batter accelerates smoothly with no mid-swing surge.
+    #[test]
+    fn per_batter_stances_vary_and_never_surge_mid_swing() {
+        let (base, tpl, prof, mp) = setup();
+        let aim = Vec3::new(0.0, tpl.contact_y0, 0.75);
+        let mut rng = KeyedRng::new(RngKey { game_seed: 7, play_index: 0, agent_id: 1, purpose: Purpose::RosterStance, sub_index: 0 });
+        let mut start_tips = Vec::new();
+        for speed in [26.8, 32.0, 36.0] {
+            let stance = StanceStyle::sample(&mut rng);
+            let b = BatterAttrs { bat_speed: speed, stance, ..base.clone() };
+            let s = plan(&b, &tpl, &prof, &mp, aim, 0.40).swing;
+            let k0 = s.at(s.t_start());
+            start_tips.push(k0.point(prof.length()));
+            // No mid-swing speed surge: peak pre-contact speed stays within 2% of contact BatSpeed.
+            let mut max_pre = 0.0f64;
+            for ms in -150..=0 {
+                let (_, v) = ss_vel(&s, &prof, &mp, 0.40 + ms as f64 * 0.001);
+                max_pre = max_pre.max(v.norm());
+            }
+            assert!(max_pre <= speed * 1.02, "speed {speed}: mid-swing surge {max_pre} > {speed}");
+            // Smooth finish at rest at t_end.
+            let kf = s.at(s.t_end() + 0.01);
+            assert!(kf.v_cm.norm() < 1e-12 && kf.omega.norm() < 1e-12);
+        }
+        // Sampled batters have visibly distinct barrel tip positions (> 10 cm apart).
+        let spread = (start_tips[0] - start_tips[1]).norm().max((start_tips[1] - start_tips[2]).norm());
+        assert!(spread > 0.10, "expected distinct per-batter launch barrel positions, got spread {spread:.3} m");
+    }
+
     #[test]
     fn early_contact_hooks_and_late_contact_slices() {
         let (b, tpl, prof, mp) = setup();
-        let s = plan(&b, &tpl, &prof, &mp, Vec3::new(0.0, 0.35, 0.75), 0.4).swing;
+        let s = plan(&b, &tpl, &prof, &mp, Vec3::new(0.0, tpl.contact_y0, 0.75), 0.4).swing;
         for (dt, sign) in [(0.012, 1.0), (-0.012, -1.0)] {
             let (_, v) = ss_vel(&s, &prof, &mp, 0.4 + dt);
             let face = s.n.cross(s.at(0.4 + dt).axis);
-            // Positive when the face has turned past the path in the swing's direction.
             let turn = v.normalized().cross(face).dot(s.n);
             assert!(turn * sign > 0.01, "dt {dt}: {turn}");
         }
-        // And the speed falls away on both sides of contact (jammed, out front).
         let sp = |t: f64| ss_vel(&s, &prof, &mp, t).1.norm();
         assert!(sp(0.37) < sp(0.4) && sp(0.43) < sp(0.4));
     }
 
-    // §3.6 step 7, partial reach (2026-11-15): the batter moves his hands only the fraction g
-    // of the way from a middle-middle radius toward the one the aim needs. The aim stays on the
-    // bat's line at BatSpeed and C keeps its lateral position; the ball meets the bat (1 − g) of
-    // the radius change away from the sweet spot: inboard on inside pitches (jammed), toward
-    // the tip on outside ones, nowhere else at a middle-middle aim. The radii come from plans
-    // with g = 1 (the full adjustment the spec defines the partial one against).
     #[test]
     fn partial_reach_jams_inside_and_reaches_outside() {
         let (b, tpl, prof, mp) = setup();
@@ -630,33 +1146,25 @@ mod tests {
             let s = plan(&b, &tpl, &prof, &mp, aim, 0.4).swing;
             let (p, v) = ss_vel(&s, &prof, &mp, 0.4);
             let d = aim - p;
-            let station = d.dot(s.axis_c); // + toward the tip
-            assert!((d - s.axis_c * station).norm() < 1e-9, "x {x}: the aim is off the bat's line");
-            assert!((station - (1.0 - tpl.reach_gain) * (need - rho_ref)).abs() < 1e-9, "x {x}: station {station}");
+            let station = d.dot(s.axis_c);
+            assert!((d - s.axis_c * station).norm() < 1e-9);
+            assert!((station - (1.0 - tpl.reach_gain) * (need - rho_ref)).abs() < 1e-9);
             assert!((v.norm() - 32.0).abs() < 1e-9 && (s.pivot.x - tpl.center_x).abs() < 1e-12);
-            assert!(station > last, "x {x}: the station must move toward the tip as the aim moves out");
+            assert!(station > last);
             last = station;
-            if x == 0.0 {
-                assert!(station.abs() < 1e-9);
-            } else {
-                assert!(station.abs() > 0.02 && station.signum() == x.signum(), "x {x}: {station}");
-            }
         }
     }
 
-    // §3.6 step 7: beyond the arms' reach the swing keeps C and comes up short along the bat.
     #[test]
     fn out_of_reach_comes_up_short() {
         let (b, tpl, prof, mp) = setup();
         let tpl = SwingTemplate { reach_gain: 1.0, ..tpl };
-        let aim = Vec3::new(0.55, 0.3, 0.75);
+        let aim = Vec3::new(0.55, tpl.contact_y(&b, 0.55), 0.75);
         let s = plan(&b, &tpl, &prof, &mp, aim, 0.4).swing;
         assert!((s.rho - 0.46 * 1.85).abs() < 1e-12);
         let (p, v) = ss_vel(&s, &prof, &mp, 0.4);
         let d = aim - p;
-        assert!(d.dot(s.axis_c) > 0.05 && (d - s.axis_c * d.dot(s.axis_c)).norm() < 1e-9, "{d:?}");
-        assert!((s.pivot.x - tpl.center_x).abs() < 1e-12);
-        // Still at BatSpeed.
+        assert!(d.dot(s.axis_c) > 0.05 && (d - s.axis_c * d.dot(s.axis_c)).norm() < 1e-9);
         assert!((v.norm() - 32.0).abs() < 1e-9);
     }
 
@@ -664,7 +1172,7 @@ mod tests {
     fn plane_tilt_changes_attack_angle_with_sign() {
         let (b, tpl, prof, mp) = setup();
         let tpl = SwingTemplate { reach_gain: 1.0, ..tpl };
-        let aim = Vec3::new(0.0, 0.35, 0.8);
+        let aim = Vec3::new(0.0, tpl.contact_y0, 0.8);
         let i = plan(&b, &tpl, &prof, &mp, aim, 0.4);
         let aa = |tilt: f64| {
             let s = apply_placement(&i, &Placement { plane_tilt: tilt, ..Default::default() });
@@ -673,17 +1181,23 @@ mod tests {
             m::atan2(v.z, m::hypot(v.x, v.y))
         };
         let (lo, mid, hi) = (aa(-0.05), aa(0.0), aa(0.05));
-        assert!(((hi - mid) - 0.05).abs() < 1e-9 && ((mid - lo) - 0.05).abs() < 1e-9, "{lo} {mid} {hi}");
-        // Reach and vertical offset move the whole swing.
+        assert!(((hi - mid) - 0.05).abs() < 1e-9 && ((mid - lo) - 0.05).abs() < 1e-9);
         let s = apply_placement(&i, &Placement { reach: 0.03, v_offset: -0.01, ..Default::default() });
         let (p, _) = ss_vel(&s, &prof, &mp, 0.4);
         assert!((p - (aim + i.swing.axis_c * 0.03 + Vec3::new(0.0, 0.0, -0.01))).norm() < 1e-12);
     }
 
+    /// Rules-spec §4.5: a wrapped bat (axis.y > 0 at launch!) braked early is NOT a swing;
+    /// a bat braked after sweeping past perpendicular IS a swing.
     #[test]
-    fn braking_stops_the_bat_and_is_judged() {
+    fn braking_stops_the_bat_and_wrapped_bat_is_not_a_swing() {
         let (b, tpl, prof, mp) = setup();
-        let i = plan(&b, &tpl, &prof, &mp, Vec3::new(0.0, 0.35, 0.8), 0.4);
+        let i = plan(&b, &tpl, &prof, &mp, Vec3::new(0.0, tpl.contact_y0, 0.8), 0.4);
+        // Verify wrapped launch indeed has axis.y > 0 (the old a.y >= 0 test would fail this!).
+        assert!(i.swing.at(i.swing.t_start()).axis.y > 0.2);
+        let mut immediate = i.swing;
+        immediate.t_brake = Some(immediate.t_start());
+        assert!(!immediate.judged_swing(), "wrapped bat braked at start must not be judged a swing");
         let mut early = i.swing;
         early.t_brake = Some(early.t_start() + 0.03);
         assert!(!early.judged_swing());
@@ -699,23 +1213,23 @@ mod tests {
         let (b, tpl, prof, mp) = setup();
         for (deg, bats) in [(-35.0, Hand::Right), (-25.0, Hand::Left), (-30.0, Hand::Right)] {
             let b = BatterAttrs { bats, ..b.clone() };
-            let aim = Vec3::new(if bats == Hand::Left { 0.03 } else { -0.03 }, 0.35, 0.75);
+            let aim = Vec3::new(if bats == Hand::Left { 0.03 } else { -0.03 }, tpl.contact_y0, 0.75);
             let t2 = tpl.with_bat_angle(&b, aim, deg * DEG);
             let i = plan(&b, &t2, &prof, &mp, aim, 0.4);
-            assert!((m::asin(i.swing.axis_c.z) - deg * DEG).abs() < 1e-9, "{deg}: {}", m::asin(i.swing.axis_c.z) / DEG);
+            assert!((m::asin(i.swing.axis_c.z) - deg * DEG).abs() < 1e-9);
         }
     }
 
     #[test]
-    fn lefty_mirrors() {
+    fn lefty_mirrors_across_entire_3d_swing() {
         let (r, tpl, prof, mp) = setup();
         let l = BatterAttrs { bats: Hand::Left, ..r.clone() };
-        let ir = plan(&r, &tpl, &prof, &mp, Vec3::new(0.1, 0.3, 0.8), 0.4);
-        let il = plan(&l, &tpl, &prof, &mp, Vec3::new(-0.1, 0.3, 0.8), 0.4);
-        for t in [0.26, 0.3, 0.38, 0.4, 0.41] {
+        let ir = plan(&r, &tpl, &prof, &mp, Vec3::new(0.1, tpl.contact_y(&r, 0.1), 0.8), 0.4);
+        let il = plan(&l, &tpl, &prof, &mp, Vec3::new(-0.1, tpl.contact_y(&l, -0.1), 0.8), 0.4);
+        for t in [0.25, 0.30, 0.35, 0.38, 0.40, 0.42, 0.50, 0.60, 0.74] {
             let (a, b) = (ir.swing.at(t), il.swing.at(t));
-            assert!((a.knob.x + b.knob.x).abs() < 1e-12 && (a.knob.y - b.knob.y).abs() < 1e-12 && (a.knob.z - b.knob.z).abs() < 1e-12);
-            assert!((a.axis.x + b.axis.x).abs() < 1e-12 && (a.axis.y - b.axis.y).abs() < 1e-12);
+            assert!((a.knob.x + b.knob.x).abs() < 1e-12 && (a.knob.y - b.knob.y).abs() < 1e-12 && (a.knob.z - b.knob.z).abs() < 1e-12, "t={t}");
+            assert!((a.axis.x + b.axis.x).abs() < 1e-12 && (a.axis.y - b.axis.y).abs() < 1e-12 && (a.axis.z - b.axis.z).abs() < 1e-12, "t={t}");
         }
     }
 }

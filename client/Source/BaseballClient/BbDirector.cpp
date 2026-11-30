@@ -1690,11 +1690,17 @@ void ABbDirector::NoteBat(const FBbPlay& Play, FBatNote& Out) const
 	Out.bLeftBox = Out.Spot.X > 0.0;
 	Out.StanceKnob = Out.EndKnob = ToUE(F0.bat_knob);
 	Out.StanceTip = Out.EndTip = ToUE(F0.bat_tip);
-	// The swing, if there is one: the sim's bat track every 5 ms. It ends when the bat has
-	// stopped moving (the sim holds its last pose a moment, then has no bat at all).
+	// The swing, if there is one (PLAN D23 / Q42): the sim's bat track runs continuously from
+	// static stance through pre-swing load on EVERY pitch (takes included), so we distinguish a
+	// real swing from a gentle pre-swing load by barrel angular speed (> 5 rad/s) or pitch call.
 	const float Until = FMath::Min(Play.Info.duration_s, 1.5f);
-	float LeastDeg = 1e9f, MostDeg = -1e9f, LastMove = 0.f;
+	const bool bCallSwing = Play.Info.contact_s >= 0.f || Play.Info.pitch_call == 3 || Play.Info.pitch_call == 4 || Play.Info.pitch_call == 5 || Play.Info.pitch_call == 6;
+	float FirstFastT = -1.f, MaxAngRate = 0.f, LastMove = 0.f;
+	struct FBbBatSample { float T; float Deg; bool bMoved; FVector Knob, Tip; };
+	TArray<FBbBatSample> Samples;
+	Samples.Reserve(256);
 	BbFrame Prev = F0;
+	FVector PrevAx = (ToUE(F0.bat_tip) - ToUE(F0.bat_knob)).GetSafeNormal();
 	for (float T = 0.005f; T <= Until; T += 0.005f)
 	{
 		BbFrame F;
@@ -1702,39 +1708,68 @@ void ABbDirector::NoteBat(const FBbPlay& Play, FBatNote& Out) const
 		{
 			break;
 		}
-		const bool bMoved = FMemory::Memcmp(F.bat_knob, Prev.bat_knob, sizeof(F.bat_knob)) != 0 || FMemory::Memcmp(F.bat_tip, Prev.bat_tip, sizeof(F.bat_tip)) != 0;
-		if (bMoved && !Out.bSwing)
+		const FVector K = ToUE(F.bat_knob), Tip = ToUE(F.bat_tip);
+		const FVector Ax = (Tip - K).GetSafeNormal();
+		const float AngRate = FMath::Acos(FMath::Clamp((float)(Ax | PrevAx), -1.f, 1.f)) / 0.005f;
+		const bool bMoved = (K - ToUE(Prev.bat_knob)).SizeSquared() > 1e-4 || (Tip - ToUE(Prev.bat_tip)).SizeSquared() > 1e-4;
+		if (AngRate > MaxAngRate)
 		{
-			Out.bSwing = true;
-			Out.StartT = T - 0.005f;
+			MaxAngRate = AngRate;
 		}
+		if (FirstFastT < 0.f && AngRate > 5.0f)
+		{
+			FirstFastT = T - 0.005f;
+		}
+		const float Deg = (float)BbMotion::HandsDeg(BatterFrame(F.bat_knob, Out), BatterFrame(F.bat_tip, Out));
+		Samples.Add({ T, Deg, bMoved, K, Tip });
 		if (bMoved)
 		{
 			LastMove = T;
-			Out.EndKnob = ToUE(F.bat_knob);
-			Out.EndTip = ToUE(F.bat_tip);
-		}
-		if (Out.bSwing)
-		{
-			const float Deg = (float)BbMotion::HandsDeg(BatterFrame(F.bat_knob, Out), BatterFrame(F.bat_tip, Out));
-			if (Deg < LeastDeg)
-			{
-				LeastDeg = Deg;
-				MostDeg = Deg;
-				Out.LaunchT = T;
-			}
-			else if (Deg > MostDeg)
-			{
-				MostDeg = Deg;
-			}
 		}
 		Prev = F;
+		PrevAx = Ax;
 	}
-	if (Out.bSwing)
+	if (bCallSwing || MaxAngRate > 6.5f)
 	{
+		Out.bSwing = true;
+		Out.StartT = FirstFastT >= 0.f ? FirstFastT : FMath::Max(0.f, (Play.Info.contact_s >= 0.f ? Play.Info.contact_s : 0.40f) - 0.15f);
+		float LeastDeg = 1e9f, MostDeg = -1e9f;
+		Out.LaunchT = Out.StartT;
+		for (const FBbBatSample& Sm : Samples)
+		{
+			if (Sm.T >= Out.StartT - 0.015f && Sm.T <= Out.StartT + 0.045f && Sm.Deg < LeastDeg)
+			{
+				LeastDeg = Sm.Deg;
+				Out.LaunchT = Sm.T;
+			}
+		}
+		if (LeastDeg > 1e8f && Samples.Num() > 0)
+		{
+			LeastDeg = Samples[0].Deg;
+		}
+		MostDeg = LeastDeg;
+		for (const FBbBatSample& Sm : Samples)
+		{
+			if (Sm.T >= Out.LaunchT)
+			{
+				if (Sm.Deg > MostDeg)
+				{
+					MostDeg = Sm.Deg;
+				}
+				if (Sm.bMoved)
+				{
+					Out.EndT = Sm.T;
+					Out.EndKnob = Sm.Knob;
+					Out.EndTip = Sm.Tip;
+				}
+			}
+		}
 		Out.LaunchDeg = LeastDeg;
 		Out.PeakTurnDeg = FMath::Max(0.f, MostDeg - LeastDeg);
-		Out.EndT = LastMove;
+		if (Out.EndT < Out.LaunchT)
+		{
+			Out.EndT = LastMove;
+		}
 	}
 }
 
@@ -3408,35 +3443,29 @@ void ABbDirector::PoseFigure(int32 Slot, const BbActor& A, const BbFrame& Frame,
 				};
 				if (!bBatSim && !bReset && Bn.bSwing && PlayTime > Bn.EndT)
 				{
-					// Client-driven follow-through past the sim's EndT:
-					// Full swings complete a smooth high-wrap finish over the lead shoulder
-					// (BatFollowS), hold briefly (BatHoldS), then unwind cleanly back to rest.
-					// Check swings brake and return directly to the shoulder.
+					// Swing v3 (PLAN D23): the sim's continuous 3D bat track already carries the
+					// bat all the way to this batter's own finish pose at Bn.EndT. Hold that
+					// finish briefly (BatHoldS), then unwind cleanly back to the shoulder.
 					const FVector K0 = Base.InverseTransformPosition(Bn.EndKnob);
 					const FVector A0 = (Base.InverseTransformPosition(Bn.EndTip) - K0).GetSafeNormal();
-					const FVector AWrap = BbMotion::WrapAxis.GetSafeNormal();
 					const FVector ARest = BbMotion::RestAxis.GetSafeNormal();
 					const bool bFullSwing = Bn.PeakTurnDeg >= 65.f;
 					const float TPost = PlayTime - Bn.EndT;
 					FVector K = K0, Ax = A0;
-					if (bFullSwing && TPost < BatFollowS + BatHoldS)
+					if (bFullSwing && TPost < BatHoldS)
 					{
-						// Front-loaded ease-out so the bat carries momentum straight through EndT
-						// into the high wrap with zero pause, decelerating smoothly at the finish.
-						const double Lin = FMath::Clamp((double)(TPost / BatFollowS), 0.0, 1.0);
-						const double U = 1.0 - FMath::Pow(1.0 - Lin, 2.2);
-						const double Arc = FMath::Sin(PI * U);
-						K = FMath::Lerp(K0, BbMotion::WrapKnob, U) + FVector(-4.0, 6.0, 6.0) * Arc;
-						Ax = (FMath::Lerp(A0, AWrap, U) + FVector(0.0, 0.0, 0.35 * Arc)).GetSafeNormal();
+						// Hold the batter's own sim finish pose cleanly.
+						K = K0;
+						Ax = A0;
 					}
 					else if (bFullSwing)
 					{
-						// Unwind cleanly from the high wrap back to the shoulder.
-						const float U = FMath::SmoothStep(0.f, BatReturnS, TPost - (BatFollowS + BatHoldS));
+						// Unwind cleanly from this batter's finish pose back to the shoulder.
+						const float U = FMath::SmoothStep(0.f, BatReturnS, TPost - BatHoldS);
 						const FVector A1(0.0, 1.0, -0.1), A2(-0.75, 0.25, -0.6);
 						const double V = (double)U * 3.0;
-						Ax = V < 1.0 ? FMath::Lerp(AWrap, A1, V) : V < 2.0 ? FMath::Lerp(A1, A2, V - 1.0) : FMath::Lerp(A2, ARest, V - 2.0);
-						K = FMath::Lerp(BbMotion::WrapKnob, BbMotion::RestKnob, (double)U);
+						Ax = V < 1.0 ? FMath::Lerp(A0, A1, V) : V < 2.0 ? FMath::Lerp(A1, A2, V - 1.0) : FMath::Lerp(A2, ARest, V - 2.0);
+						K = FMath::Lerp(K0, BbMotion::RestKnob, (double)U);
 						K.Z -= 8.0 * FMath::Sin(PI * (double)U);
 					}
 					else
@@ -4086,7 +4115,7 @@ void ABbDirector::Tick(float DeltaSeconds)
 		if (bSwingStrip && !bReset && Current.bValid && SwingStripKind >= 0)
 		{
 			const float TakeEnd = (PitchEndT >= 0.f ? PitchEndT : 0.45f) + 0.22f;
-			const float SwingEnd = BatNote.EndT + (BatNote.PeakTurnDeg >= 65.f ? BatFollowS + 0.14f : 0.12f);
+			const float SwingEnd = BatNote.EndT + (BatNote.PeakTurnDeg >= 65.f ? 0.14f : 0.12f);
 			const float EndAt = FMath::Min(SwingStripKind < 2 ? SwingEnd : TakeEnd, Current.Info.duration_s + HoldAfter - 0.05f);
 			if (PlayTime >= SwingStripT)
 			{
@@ -4246,7 +4275,7 @@ void ABbDirector::Tick(float DeltaSeconds)
 				// What the batter's body goes by besides the bat. In a pitch these follow from
 				// play time alone, so a held, replayed, or strip-captured moment shows the exact same pose.
 				const bool bFullSwing = BatNote.bSwing && BatNote.PeakTurnDeg >= 65.f;
-				const float PostEnd = BatNote.EndT + (bFullSwing ? (BatFollowS + BatHoldS) : 0.f);
+				const float PostEnd = BatNote.EndT + (bFullSwing ? BatHoldS : 0.f);
 				const float TakeEnd = (PitchEndT >= 0.f ? PitchEndT : 0.45f) + 0.18f;
 				const float RecoverT = BatNote.bSwing ? PostEnd : TakeEnd;
 				if (!bReset)
@@ -4261,8 +4290,11 @@ void ABbDirector::Tick(float DeltaSeconds)
 					{
 						BatSwingW = 0.f;
 					}
-					BatFollow = (bFullSwing && PlayTime > BatNote.EndT)
-						? FMath::SmoothStep(BatNote.EndT, BatNote.EndT + BatFollowS, PlayTime) * (1.f - FMath::SmoothStep(PostEnd, PostEnd + BatReturnS * 0.6f, PlayTime))
+					// Swing v3 (PLAN D23): sim's bat track ends at the batter's finish pose (t_c + 0.34 s),
+					// so body wrap ramps smoothly over the last BatFollowS (0.22 s) into BatNote.EndT.
+					const float WrapStart = FMath::Max(BatNote.LaunchT + 0.16f, BatNote.EndT - BatFollowS);
+					BatFollow = (bFullSwing && PlayTime > WrapStart)
+						? FMath::SmoothStep(WrapStart, BatNote.EndT, PlayTime) * (1.f - FMath::SmoothStep(PostEnd, PostEnd + BatReturnS * 0.6f, PlayTime))
 						: 0.f;
 					// Fortenbaugh (2011) [4] pitch-flight-scaled pre-swing timing (Q41/Q42):
 					// Load, inward coil, stride, soft closed foot plant, and early hip turn happen

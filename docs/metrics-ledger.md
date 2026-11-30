@@ -29,6 +29,8 @@ Numbers are only comparable within one seed set and game count. The standard set
 
 ## 1. Where the numbers stand
 
+*Update 2026-11-29 (Swing v3: continuous per-batter 3D Stance → Follow-Through swing, D23 / Q44 (b), `work/base-swing-visuals`, before its Opus 5.5 review): runs 4.10 → 4.28 [4.35 → 4.35]; GB/LD/FB/PU hits .306/.668/.101/.004 → .316/.667/.103/.008 [.308/.660/.101/.007 → .314/.674/.108/.005]; HR/PA 2.77% → 2.90% [2.83% → 2.51%]; K% 22.6 → 22.0 [22.0 → 21.8]; BB% 8.2 → 8.2 [8.5 → 8.2]; reached on BIP 33.7% → 33.9% [33.6% → 34.1%]. Right on MLB targets without retuning global knobs. See the newest row in §3.*
+
 *Update 2026-11-24 (the depth read of a ball seen on the ground, with its Opus review's fixes, `work/depth-read`): runs 4.09 → 4.10 [4.37 → 4.35]; GB/LD/FB/PU hits .306/.668/.101/.004 [.308/.660/.101/.007]; HR/PA 2.77% [2.83%], K% 22.6 [22.0], reached on BIP 33.7% [33.6%]. Within noise. Outfielders chasing a ball first seen on the ground more than 20 m off in depth 11.8 → 0.16 a game ([depth-read note](calibration/2026-11-24-depth-read.md)). See the newest row in §3.*
 
 *Update 2026-11-24 (the ground-ball dive with both reviews' fixes, `work/of-ground-dive` `32104b7`): runs 4.14 → 4.09 [4.45 → 4.37], the rule's own effect about −0.05 ± 0.02 (paired whole games, three sets); GB/LD/FB/PU hits .307/.670/.098/.005 [.312/.662/.101/.007]; HR/PA 2.75% [2.84%], K% 22.6 [22.1], reached on BIP 33.7% [33.8%]. Dives 2.5 → 2.8 a game (outfielders at ground balls 0.21 → 0.59); triples 0.68 → 0.56 [0.71 → 0.60] a team-game ([note §9](calibration/2026-11-23-of-ground-dive.md#9-after-the-second-review-2026-11-24)). See the newest row in §3.*
@@ -211,6 +213,12 @@ The "5.48" at the top of the last block is a coincidence of two samples: the div
 ## 3. The rows
 
 Hit rates are per ball in play of that type. "Seed 5" and "seed 2" mean `sim-cli games --seed` with 1,024 games unless a row says otherwise.
+
+### 2026-11-29 (300 games each at `--seed 0` and `--seed 1000`)
+
+| Task | Commit | What changed | Numbers (before → after) | Cause | Open |
+|---|---|---|---|---|---|
+| **Swing v3: continuous per-batter 3D Stance → Follow-Through swing** (PLAN D21–D23; Q41, Q42, Q44 (b); agent-models §3.6; rules-spec §4.5; before Opus 5.5 review) | main `f9da8a3` → `work/base-swing-visuals` (pre-review checkpoint) | Replaced Swing v2's flat 2D planar double-pendulum (`pivot_x = -0.84`, `pivot_y = 0.20`, `contact_y0 = 0.35`, fixed sim stance) with a continuous 3D spherical `(az, el)` swing driven by per-batter `StanceStyle` (`Purpose::RosterStance = 17`), deeper box geometry (`pivot_x = -0.92`, `pivot_y = -0.05`, `contact_y0 = 0.44`), front-loaded `early_decay` + `smooth5` 3D launch blend, two-segment C¹ follow-through through Fortenbaugh's `+150 ms / +28°` to `t_c + 0.34 s`, Q42 pitch-independent pre-decision load on takes & swings, unwrapped-azimuth check-swing ruling, and refitted `SPIN_BACK_RPM`/`SPIN_REST_RPM` in `live.rs` (`examples/batted_spin`, max shift 18 rpm). Every digest changed | Seeds 0 [1000], `sim-cli` rebuilt; before = main `f9da8a3` (2026-11-24 row). Runs 4.10 → 4.28 [4.35 → 4.35]; GB/LD/FB/PU hits .306/.668/.101/.004 → .316/.667/.103/.008 [.308/.660/.101/.007 → .314/.674/.108/.005]; HR/PA 2.77% → 2.90% [2.83% → 2.51%]; K% 22.6 → 22.0 [22.0 → 21.8]; BB% 8.2 → 8.2 [8.5 → 8.2]; HBP% 0.3 [0.3]; reached on BIP 33.7% → 33.9% [33.6% → 34.1%]; PA/team-game 37.7 → 38.2 [38.4 → 38.6]; pitches/game 238 → 239 [241 → 241]; fouls 20.7 [21.1], foul outs 1.73 [1.94]; out of play after a throw 0.120 → 0.110 [0.120 → 0.170] a game; rules warnings {} in both; time 5,035 → 5,003 [5,209 → 5,097] ms per game per core | Deeper `contact_y0` (0.35 → 0.44 m) and 3D pre-contact elevation entry inside the ±25 ms contact window slightly shift contact geometry and lower K% by ~0.4 points (`22.6 → 22.0 [22.0 → 21.8]`, right on MLB 22.58%); spin-belief table refit keeps fielder spin estimates aligned (`±0.00 m` median carry miss). Runs (+0.18 [0.00]) and HR/PA (+0.13 [−0.32]) are within two-set spread and land close to MLB targets (4.39 runs, 22.58% K%, 8.18% BB%) without retuning global knobs | Pending independent Opus 5.5 review; per-batter client foot/crouch posture variation (open/closed stance, knee flex) not yet driven by `StanceStyle` |
 
 ### 2026-11-24 (300 games each at `--seed 0` and `--seed 1000`)
 

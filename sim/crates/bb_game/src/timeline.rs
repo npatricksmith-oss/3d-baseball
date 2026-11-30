@@ -250,11 +250,11 @@ pub fn encode(step: &PitchStep, st: &RulesState, rosters: &crate::roster::Roster
     }
     let actors = if actor_offs.is_empty() { None } else { Some(fbb.create_vector(&actor_offs)) };
 
-    // Bat: every pitch starts from the same stance, the bat upright at the batter's back
-    // shoulder, so nothing before the swing tells a viewer whether he will swing. A swing
-    // leaves the stance at most `LOAD_S` before it starts and never before his decision
-    // (agent-models §3.6), blending into the swing's own start pose, then follows the
-    // executed swing every 5 ms through the follow-through.
+    // Bat (PLAN D23, Q42): every pitch starts in that batter's own static stance and performs
+    // an identical smooth pre-swing load up to `t_decide` (zero telegraphing). On a take it
+    // holds briefly and eases back to stance; on a swing it blends cleanly from the load pose
+    // at `t_decide` into `sw.at(t_start)` and follows the continuous 3D trajectory all the way
+    // through decelerating follow-through (`sw.t_end()`, or `t_brake + BRAKE_S` on a check).
     let quat_from_x = |a: Vec3| {
         // Shortest rotation taking +X to the unit vector `a` (bat axis = rot · +X).
         let (c, w) = (Vec3::new(0.0, -a.z, a.y), 1.0 + a.x);
@@ -262,37 +262,78 @@ pub fn encode(step: &PitchStep, st: &RulesState, rosters: &crate::roster::Roster
         let n = bb_math::m::sqrt(q.0 * q.0 + q.1 * q.1 + q.2 * q.2 + q.3 * q.3);
         bb_schema::Quatf::new((q.0 / n) as f32, (q.1 / n) as f32, (q.2 / n) as f32, (q.3 / n) as f32)
     };
-    let stance = step.viz.standing.last().map(|(_, at)| stance_pose(*at));
-    let mut bat_samples: Vec<tl::BatSample> = stance.iter().map(|(knob, axis)| tl::BatSample::new(0.0, &v3f(*knob), &quat_from_x(*axis))).collect();
-    if let Some(sw) = &rec.swing {
-        use bb_physics::contact::BatPose;
-        let (t0, t1) = (sw.t_start(), sw.t_c + 0.12);
-        if t0 <= 0.0 {
-            // A swing under way at the release has no stance to start from.
-            bat_samples.clear();
-        } else if let Some((knob_s, axis_s)) = stance {
-            // Never before his decision (Codex batter-presentation review #1): the swing's
-            // start can come less than the latency after it, through timing noise and the
-            // in-flight aim adjustment, and then the load is shorter. The first load sample
-            // is the stance itself.
-            let t_load = (t0 - LOAD_S).max(rec.t_decide);
-            let start = sw.at(t0);
-            let mut t = t_load;
-            while t < t0 {
-                let u = (t - t_load) / (t0 - t_load).max(1e-6);
-                let knob = knob_s + (start.knob - knob_s) * u;
-                let a = axis_s * (1.0 - u) + start.axis * u;
-                let axis = if a.norm() > 1e-6 { a.normalized() } else { start.axis };
-                bat_samples.push(tl::BatSample::new(t as f32, &v3f(knob), &quat_from_x(axis)));
-                t += 0.005;
+    let mut bat_samples: Vec<tl::BatSample> = Vec::new();
+    let batter_spot = step.viz.standing.last().map(|(_, at)| *at);
+    let batter_attrs = step.viz.batter_attrs.as_ref();
+    if let (Some(at), Some(ba)) = (batter_spot, batter_attrs) {
+        use bb_agents::swing::{
+            BRAKE_S, PRE_SWING_LOAD_S, TAKE_HOLD_END_S, TAKE_RETURN_S, SwingTemplate,
+            default_launch_target, load_bat_pose, spherical_axis_omega,
+        };
+        let def_launch = default_launch_target(ba, at);
+        if let Some(sw) = &rec.swing {
+            use bb_physics::contact::BatPose;
+            let t0 = sw.t_start();
+            let t1 = match sw.t_brake {
+                Some(tb) => (tb + BRAKE_S).min(sw.t_end()),
+                None => sw.t_end(),
+            };
+            if t0 > 0.0 {
+                // Phase 1: 0 .. t_dec (pitch-independent load, bit-for-bit identical to a take).
+                let t_dec = rec.t_decide.min(t0).max(0.0);
+                let mut t = 0.0;
+                while t < t_dec - 1e-9 {
+                    let (knob, axis) = load_bat_pose(ba, at, def_launch, t, PRE_SWING_LOAD_S, None);
+                    bat_samples.push(tl::BatSample::new(t as f32, &v3f(knob), &quat_from_x(axis)));
+                    t += 0.005;
+                }
+                // Phase 2: t_dec .. t0 (smooth C¹ handoff from load pose at t_dec to sw.at(t0)).
+                let side = SwingTemplate::side(ba.bats);
+                let k_dec = {
+                    let u_in = (t_dec / PRE_SWING_LOAD_S).clamp(0.0, 1.0);
+                    let w = u_in * u_in * u_in * (10.0 - 15.0 * u_in + 6.0 * u_in * u_in);
+                    let k0 = Vec3::new(at.x + side * ba.stance.stance_knob_x, at.y + ba.stance.stance_knob_y, ba.stance.stance_knob_z_frac * ba.height);
+                    (
+                        k0 + (def_launch.0 - k0) * w,
+                        ba.stance.stance_azim + (def_launch.1 - ba.stance.stance_azim) * w,
+                        ba.stance.stance_elev + (def_launch.2 - ba.stance.stance_elev) * w,
+                    )
+                };
+                let (k_l, az_l, el_l) = sw.launch_target();
+                let span = (t0 - t_dec).max(1e-6);
+                let mut t = t_dec;
+                while t < t0 - 1e-9 {
+                    let u = ((t - t_dec) / span).clamp(0.0, 1.0);
+                    let w = u * u * (3.0 - 2.0 * u);
+                    let knob = k_dec.0 + (k_l - k_dec.0) * w;
+                    let az = k_dec.1 + (az_l - k_dec.1) * w;
+                    let el = k_dec.2 + (el_l - k_dec.2) * w;
+                    let (axis, _) = spherical_axis_omega(az, el, 0.0, 0.0, side);
+                    bat_samples.push(tl::BatSample::new(t as f32, &v3f(knob), &quat_from_x(axis)));
+                    t += 0.005;
+                }
             }
+            // Phase 3: t0 .. t1 (exact continuous 3D swing from launch through follow-through).
+            let n = (((t1 - t0).max(0.0)) / 0.005).ceil().max(1.0) as usize;
+            bat_samples.extend((0..=n).map(|i| {
+                let t = t0 + (t1 - t0).max(0.0) * i as f64 / n as f64;
+                let k = sw.at(t);
+                tl::BatSample::new(t as f32, &v3f(k.knob), &quat_from_x(k.axis))
+            }));
+        } else {
+            // Taken pitch (Q42): identical pre-swing load up to t_decide, holds briefly, then
+            // eases smoothly back to static stance.
+            let t_end = TAKE_HOLD_END_S + TAKE_RETURN_S;
+            let n = (t_end / 0.005).ceil() as usize;
+            bat_samples.extend((0..=n).map(|i| {
+                let t = t_end * i as f64 / n as f64;
+                let (knob, axis) = load_bat_pose(ba, at, def_launch, t, PRE_SWING_LOAD_S, Some((TAKE_HOLD_END_S, TAKE_RETURN_S)));
+                tl::BatSample::new(t as f32, &v3f(knob), &quat_from_x(axis))
+            }));
         }
-        let n = ((t1 - t0) / 0.005).ceil() as usize;
-        bat_samples.extend((0..=n).map(|i| {
-            let t = t0 + (t1 - t0) * i as f64 / n as f64;
-            let k = sw.at(t);
-            tl::BatSample::new(t as f32, &v3f(k.knob), &quat_from_x(k.axis))
-        }));
+    } else if let Some(at) = batter_spot {
+        let (knob, axis) = stance_pose(at);
+        bat_samples.push(tl::BatSample::new(0.0, &v3f(knob), &quat_from_x(axis)));
     }
     let bat = if bat_samples.is_empty() {
         None
