@@ -17,11 +17,11 @@ Status: `[ ]` not started · `[~]` partly done · `[?]` needs an owner decision
 
 ## Resume here (2026-11-30)
 
-**State.** `main` clean at `f9da8a3`. Active branch: `work/base-swing-visuals`: Swing v3 (D21–D23), the first video-review fixes against the Konnor Griffin video (neck clearance, back elbow, weight; ledger row 2026-11-30), and a second look the same day (viewer only, no game change): the batter's body turned after the bat, because the viewer read its turn from how far round the hands had come and the sim's hands move last. Now the legs, hips and chest run on a forward clock from the moment the swing starts (`FSwingIn::Clock`; player-visuals §9); the bat no longer stops mid-follow-through on a swing and a miss; `-BbSwingStrip` logs the body's numbers per frame (`BB_SWINGPOSE`).
+**State.** `main` clean at `f9da8a3`. Active branch: `work/base-swing-visuals`: Swing v3 (D21–D23), the first video-review fixes against the Konnor Griffin video (neck clearance, back elbow, weight; ledger row 2026-11-30), and a second look the same day (viewer only): the batter's body turned after the bat, because the viewer read its turn from how far round the hands had come and the sim's hands move last. Now the legs, hips and chest run on a forward clock from the moment the swing starts (`FSwingIn::Clock`; player-visuals §9); the bat no longer stops mid-follow-through on a swing and a miss; `-BbSwingStrip` logs the body per frame (`BB_SWINGPOSE`).
 
 **Next:**
-- The owner looks at it moving in `bin/swing-viewer.sh`; then compare against `work/fable-swing` and merge to `main`.
-- Left from the second look: the stance's hands sit at chest height with both elbows at the ribs (Griffin's are at the top of the shoulder, back elbow up; hand height is the sim's `StanceStyle`, so it alters games); the stride is 90 cm (Statcast: feet 103 cm apart at contact); on the strip he pops to standing after a hit (the pose's fade runs on real time).
+- The owner looks at it in `bin/swing-viewer.sh`; then compare with `work/fable-swing`, merge.
+- Left from the second look: the stance's hands sit at chest height with both elbows at the ribs (Griffin's: shoulder-top, back elbow up; hand height is the sim's `StanceStyle`, so it alters games); the stride is 90 cm (Statcast: 103); on the strip he pops to standing after a hit (the pose's fade runs on real time); no checked swing has been looked at ([review](docs/reviews/2026-11-30-sonnet-swing-body-clock-review.md) P3-5).
 
 **Open (ledger §5):** double plays 12.3% (MLB 9.8%); ground-dive leftovers ([note](docs/calibration/2026-11-23-of-ground-dive.md) §9).
 

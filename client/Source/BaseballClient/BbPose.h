@@ -161,7 +161,8 @@ namespace BbMotion
 		/** How much of a swing is on, 0 standing to 1 swinging. */
 		float Swing = 0.f;
 		/** Seconds since he began to swing (below 0: he has not), and his own tempo: how long
-		 *  his swing takes from there until the bat comes square, s. The body runs on this
+		 *  his swing takes from there until the bat is turning fastest, which is where he
+		 *  planned to meet the ball, s. The body runs on this
 		 *  clock, legs and hips first, and never on how far the bat has come round. */
 		float Clock = -1.f, Tempo = 0.16f;
 		/** Gather / inward coil into the rear hip before launch, 0 stance to 1 coiled

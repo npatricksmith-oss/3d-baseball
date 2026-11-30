@@ -637,13 +637,15 @@ FBbStick BbMotion::Swing(const FSwingIn& In, const FBbSkeleton& Skel, const FBbM
 	const double Rest = FMath::Clamp((double)In.Rest, 0.0, 1.0);
 
 	// The swing runs on its own clock, forward from the moment he starts it, at his own tempo:
-	// U is 0 as he starts and 1 as the bat comes square; After is seconds past that moment.
+	// U is 0 as he starts and 1 when the bat is turning fastest, which is where he planned to
+	// meet the ball; After is seconds past that moment. (A hitter who is late meets it before
+	// U is 1, with his hips and chest not yet through.)
 	// The body goes in a hitter's order (Fortenbaugh [4], Welch [3]): back knee and hips first,
 	// the chest behind them, and the arms and bat last, so the hips are well open while the
 	// hands are still back. Nothing here reads how far the bat has come round.
 	//   Drive    : the back knee turns in and the back heel comes up (first half of the swing)
-	//   HipGo    : the hips open, fastest about halfway (peak ~750 deg/s at a 0.16 s tempo)
-	//   ChestGo  : the chest follows the hips (~20 deg behind them mid-swing, level at contact)
+	//   HipGo    : the hips open, fastest about halfway (peak ~770 deg/s at a 0.155 s tempo)
+	//   ChestGo  : the chest follows the hips (~20 deg behind them mid-swing, level at U = 1)
 	//   Brace    : the front leg firms up and blocks into contact
 	//   Ext      : the arms go out through the ball after contact (to +60 ms)
 	//   Through  : the weight goes on to the front leg and the back foot is drawn after it
@@ -662,8 +664,11 @@ FBbStick BbMotion::Swing(const FSwingIn& In, const FBbSkeleton& Skel, const FBbM
 	const double Coil = Load * (1.0 - Drive);
 
 	// Pitch location adaptation: reach out over the plate (Far) and down for low pitches (Low).
-	const double Far = Smooth(28.0, 74.0, FVector2D(Hands.X, Hands.Y).Size()) * W * (1.0 - 0.85 * PostWrap);
-	const double Low = (1.0 - Smooth(82.0, 118.0, Hands.Z)) * W * (1.0 - 0.85 * PostWrap);
+	// (They come in over the first third of the swing, so a stance with the hands low or far
+	// out does not bend him the moment he starts.)
+	const double Reaching = W * Smooth(0.0, 0.30, U) * (1.0 - 0.85 * PostWrap);
+	const double Far = Smooth(28.0, 74.0, FVector2D(Hands.X, Hands.Y).Size()) * Reaching;
+	const double Low = (1.0 - Smooth(82.0, 118.0, Hands.Z)) * Reaching;
 
 	// Subtle stance breathing / rhythm before load begins.
 	const double IdleBreath = (In.Waggle != 0.f) ? FMath::Sin((double)In.Waggle) * (1.0 - W) * (1.0 - Rest) : 0.0;
@@ -690,16 +695,19 @@ FBbStick BbMotion::Swing(const FSwingIn& In, const FBbSkeleton& Skel, const FBbM
 	//    - Load / coiling: pelvis (-21 deg) and trunk (-22 deg) coil together (~1-2 deg sep).
 	//    - Weight commitment (Q42): on EVERY pitch (swing or take) the pelvis opens 18 deg early
 	//      while the chest resists; held up cleanly on a take.
-	//    - Swing: the hips carry on from there to 77 deg at contact, the chest to 75 deg, the
+	//    - Swing: the hips carry on from there to 77 deg at U = 1, the chest to 75 deg, the
 	//      hips ahead by about 20 deg mid-swing.
-	//    - After contact the hips slow (77 -> 95 deg) and the chest goes round with the arms:
+	//    - After that the hips slow (77 -> 95 deg) and the chest goes round with the arms:
 	//      it faces about 22 deg ahead of where the hands are round him, so that both arms
-	//      can reach the bat without the body lunging after it, and ends at 135 deg.
+	//      can reach the bat without the body lunging after it, and ends at 135 deg. The
+	//      hands' lead comes in over 50 ms about U = 1, not all at once.
 	const double HipPre = FMath::Lerp(-6.0, -2.0, Rest) - 15.0 * Load + 18.0 * EarlyOpen;
 	const double Hip = HipPre + 80.0 * HipGo + 18.0 * W * Smooth(0.0, 0.16, After);
 	const double ChestPre = FMath::Lerp(-10.0, -4.0, Rest) - 12.0 * Load + 4.0 * EarlyOpen;
-	double ChestAdd = 93.0 * ChestGo + 10.0 * Smooth(0.0, 0.08, After);
-	if (After > 0.0)
+	// (The chest's own carry-on starts a little before U = 1, so it does not stop and start.)
+	double ChestAdd = 93.0 * ChestGo + 25.0 * Smooth(-0.03, 0.10, After);
+	const double WithHandsIn = Smooth(-0.02, 0.03, After);
+	if (WithHandsIn > 0.0)
 	{
 		double HandsRound = FMath::RadiansToDegrees(FMath::Atan2(Hands.Y - PelvisY, -(Hands.X - PelvisX)));
 		if (HandsRound < -60.0)
@@ -707,7 +715,7 @@ FBbStick BbMotion::Swing(const FSwingIn& In, const FBbSkeleton& Skel, const FBbM
 			HandsRound += 360.0;
 		}
 		const double WithHands = FMath::Min(HandsRound + 22.0, 135.0) + 18.0;
-		ChestAdd = FMath::Max(ChestAdd, FMath::Lerp(WithHands, 153.0, Smooth(0.12, 0.22, After)));
+		ChestAdd = FMath::Lerp(ChestAdd, FMath::Max(ChestAdd, FMath::Lerp(WithHands, 153.0, Smooth(0.12, 0.22, After))), WithHandsIn);
 	}
 	const double Chest = ChestPre + W * ChestAdd;
 	S.PelvisFwd = Dir(Hip, 0.0);
@@ -717,8 +725,9 @@ FBbStick BbMotion::Swing(const FSwingIn& In, const FBbSkeleton& Skel, const FBbM
 	//      the front-leg block), and solve ChestFwd.Z so ChestFwd · ChestUp == 0. That guarantees
 	//      Facing(ChestFwd, ChestUp) preserves BOTH exact torso yaw AND backward spine tilt (~12 deg
 	//      away from the pitcher at contact) without pitching the chest forward on low/outside balls.
-	//    - As the arms go out after contact the trunk comes up off its backward tilt and over
-	//      the plate a little more: the shoulders go with the arms, so the hips need not.
+	//    - As the arms go out after contact the trunk comes up off its backward tilt to about
+	//      5 deg toward the pitcher, and over the plate a little more: the shoulders go with
+	//      the arms, so the hips need not.
 	const double PlateBend = 0.34 + 0.06 * Step * (1.0 - Brace) + 0.14 * Low + 0.10 * Far + 0.10 * Ext * (1.0 - PostWrap) - 0.24 * PostWrap;
 	const double BackTilt = 0.04 * Load + 0.21 * Brace * (1.0 - 1.4 * Ext) * (1.0 - 0.65 * PostWrap);
 	S.ChestUp = FVector(-PlateBend, -BackTilt, 0.94).GetSafeNormal();

@@ -570,7 +570,8 @@ private:
 		float StartT = -1.f, LaunchT = -1.f, EndT = -1.f;
 		float LaunchDeg = 0.f;
 		/** When he begins to swing (the bat first leaves what it does on a take), and his own
-		 *  tempo: how long from there until the bat is turning fastest, s. The body's clock
+		 *  tempo: how long from there until the bat is turning fastest (within 10 ms of where
+		 *  he planned to meet the ball, early or late as he may be), s. The body's clock
 		 *  (BbMotion::FSwingIn::Clock) starts at BeginT and runs at this tempo, whether or not
 		 *  the bat meets the ball. */
 		float BeginT = -1.f, TempoS = 0.16f;
@@ -592,6 +593,9 @@ private:
 	/** Batter kinematic phase scalars (FSwingIn) and eased eye target. */
 	float BatSwingW = 0.f, BatLoad = 0.f, BatLift = 0.f, BatStride = 0.f, BatPlant = 0.f, BatEarlyOpen = 0.f, BatFollow = 0.f, BatWaggle = 0.f, BatRest = 1.f;
 	FVector BatLook = FVector::ZeroVector;
+	/** A checked swing's body clock (BbMotion::FSwingIn::Clock): the share of the bat's own
+	 *  time it runs at, and the most of a swing's tempo it ever reaches. */
+	static constexpr float CheckClockShare = 0.8f, CheckClockMost = 0.6f;
 	/** Follow-through body wrap ramp window leading into the sim's EndT (t_c + 0.34 s),
 	 *  hold at the sim's finish pose, and return to the shoulder, s. */
 	static constexpr float BatFollowS = 0.22f;

@@ -3621,12 +3621,14 @@ void ABbDirector::PoseFigure(int32 Slot, const BbActor& A, const BbFrame& Frame,
 				Sw.Waggle = BatWaggle;
 				Sw.Rest = BatRest;
 				// The body's clock: from when he begins to swing, at his own tempo. A checked
-				// swing's clock stops with the bat, short of where a full one would be.
+				// swing's clock runs slow and stops with the bat, and never gets past
+				// CheckClockMost of a swing (the hips about two-thirds open).
 				Sw.Tempo = Bn.TempoS;
 				Sw.Clock = -1.f;
 				if (!bReset && Bn.bSwing && PlayTime >= Bn.BeginT)
 				{
-					Sw.Clock = Bn.PeakTurnDeg >= 65.f ? PlayTime - Bn.BeginT : 0.8f * (FMath::Min(PlayTime, Bn.EndT) - Bn.BeginT);
+					Sw.Clock = Bn.PeakTurnDeg >= 65.f ? PlayTime - Bn.BeginT
+						: FMath::Min(CheckClockShare * (FMath::Min(PlayTime, Bn.EndT) - Bn.BeginT), CheckClockMost * Bn.TempoS);
 				}
 				S = BbMotion::Swing(Sw, Skel, Ground, Reach);
 				if (bSwingStrip && !bReset && SwingStripKind >= 0)
@@ -4466,6 +4468,18 @@ void ABbDirector::Tick(float DeltaSeconds)
 		}
 		if (bHave)
 		{
+			if (!bReset && BatNote.bSwing && PlayTime > T && PlayTime <= BatNote.EndT)
+			{
+				// A swing and a miss: the play is over at the catch, but the swing is not. The
+				// bat's own track runs on to its finish, so read it at the swing's time.
+				BbFrame Late;
+				if (Sim->Sample(Current, PlayTime, Late) && Late.has_bat != 0)
+				{
+					Frame.has_bat = 1;
+					FMemory::Memcpy(Frame.bat_knob, Late.bat_knob, sizeof(Frame.bat_knob));
+					FMemory::Memcpy(Frame.bat_tip, Late.bat_tip, sizeof(Frame.bat_tip));
+				}
+			}
 			if (!Skel.Ok())
 			{
 				// Without the coded motions the bat is the sim's alone, in nobody's hands.
@@ -4479,18 +4493,6 @@ void ABbDirector::Tick(float DeltaSeconds)
 			// his hands and moving or waiting to: through the stance and the swing. After the
 			// swing, and between pitches, it is the batter's own to carry (PoseFigure).
 			bBatHeld = false;
-			if (!bReset && BatNote.bSwing && PlayTime > T && PlayTime <= BatNote.EndT)
-			{
-				// A swing and a miss: the play is over at the catch, but the swing is not. The
-				// bat's own track runs on to its finish, so read it at the swing's time.
-				BbFrame Late;
-				if (Sim->Sample(Current, PlayTime, Late) && Late.has_bat != 0)
-				{
-					Frame.has_bat = 1;
-					FMemory::Memcpy(Frame.bat_knob, Late.bat_knob, sizeof(Frame.bat_knob));
-					FMemory::Memcpy(Frame.bat_tip, Late.bat_tip, sizeof(Frame.bat_tip));
-				}
-			}
 			bBatSim = !bReset && Frame.has_bat != 0 && (!BatNote.bSwing || PlayTime <= BatNote.EndT);
 			if (bBatSim)
 			{
@@ -4539,10 +4541,12 @@ void ABbDirector::Tick(float DeltaSeconds)
 					BatLift = (PlayTime > TFootOff && PlayTime < TFootDown) ? FMath::Sin(PI * FMath::SmoothStep(TFootOff, TFootDown, PlayTime)) : 0.f;
 					BatPlant = FMath::SmoothStep(TFootDown, TCommit + 0.04f, PlayTime) * (1.f - FMath::SmoothStep(RecoverT, RecoverT + 0.50f, PlayTime));
 					// Q42: hips begin opening after load peak on every pitch, and hold up cleanly
-					// after 0.42 s on a take. A swing carries on from the early turn, which goes
-					// back with the rest of him afterwards.
-					BatEarlyOpen = FMath::SmoothStep(TCommit, TCommit + 0.09f, PlayTime)
-						* (1.f - (BatNote.bSwing ? FMath::SmoothStep(RecoverT, RecoverT + 0.45f, PlayTime) : FMath::SmoothStep(0.42f, 0.62f, PlayTime)));
+					// after 0.42 s on a take. A swing carries on from the early turn as it stands
+					// when he begins (until then it is a take's, to the moment), and it goes back
+					// with the rest of him afterwards.
+					const float HoldUpAt = BatNote.bSwing ? FMath::Min(PlayTime, BatNote.BeginT) : PlayTime;
+					BatEarlyOpen = FMath::SmoothStep(TCommit, TCommit + 0.09f, PlayTime) * (1.f - FMath::SmoothStep(0.42f, 0.62f, HoldUpAt))
+						* (BatNote.bSwing ? 1.f - FMath::SmoothStep(RecoverT, RecoverT + 0.45f, PlayTime) : 1.f);
 					BatWaggle = PlayTime < TLoadStart ? PlayTime * 2.8f : 0.f;
 					BatRest = FMath::SmoothStep(RecoverT + 0.15f, RecoverT + 0.65f, PlayTime);
 				}
