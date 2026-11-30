@@ -17054,6 +17054,30 @@ mod tests {
         }
     }
 
+    // The live play starts each runner from the primary lead the game chose before the pitch
+    // (`RunnerStartParams::sizes`), and never chooses one of its own after contact (review
+    // 2026-11-30 P2-1): a runner slow enough to choose a close lead for himself, handed a big
+    // one, starts a big lead's distance off the bag, and the two starts differ by exactly the
+    // two sizes' difference.
+    #[test]
+    fn the_live_play_starts_runners_from_the_leads_it_is_handed() {
+        use bb_agents::running::{LeadSize, primary_lead_m};
+        const R: AgentId = 0x0007;
+        let fx = fixture(&[(R, 1)]);
+        let start_lead = |size: LeadSize| {
+            let slow = 7.0;
+            let mut inp = input(&fx, vec![RunnerIn { id: fx.st.batter, base: 0, speed: 8.2, tau_s: bb_agents::running::LEAGUE_TAU_S }, RunnerIn { id: R, base: 1, speed: slow, tau_s: bb_agents::running::LEAGUE_TAU_S }]);
+            inp.runner_start.sizes = Some([LeadSize::Normal, size, LeadSize::Normal, LeadSize::Normal]);
+            let mut st = fx.st.clone();
+            let out = simulate_live(&LiveInput { record: true, ..inp }, &mut st);
+            let track = &out.actors.iter().find(|(id, _)| *id == R).unwrap().1;
+            (track[0].1 - base_pos(1)).norm()
+        };
+        let (close, big) = (start_lead(LeadSize::Close), start_lead(LeadSize::Big));
+        let want = primary_lead_m(1, LeadSize::Big) - primary_lead_m(1, LeadSize::Close);
+        assert!((big - close - want).abs() < 0.02, "close {close:.3} m, big {big:.3} m off first; the sizes differ by {want:.3} m");
+    }
+
     // A chaser's plan has him reaching the ball at speed, so he must get there when the plan
     // says: 6 m from rest takes `run_time(6 m)`. A fielder going to cover a base stops on it,
     // which takes longer.

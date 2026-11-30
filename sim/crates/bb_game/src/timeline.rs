@@ -495,9 +495,28 @@ mod tests {
     // the moment of contact in the first, every runner is in the same place in both.
     #[test]
     fn a_runners_lead_is_the_same_whether_or_not_the_pitch_is_hit() {
+        runners_do_the_same_before_contact_hit_or_missed(None);
+    }
+
+    // The same, with runners slow enough to choose a shorter lead than the league's (review
+    // 2026-11-30 P2-1): the lead the live play starts from is the one chosen before the pitch,
+    // not one chosen again after contact from the runner's own speed.
+    #[test]
+    fn a_slow_runners_lead_is_the_same_whether_or_not_the_pitch_is_hit() {
+        runners_do_the_same_before_contact_hit_or_missed(Some(|_| 7.4));
+    }
+
+    fn runners_do_the_same_before_contact_hit_or_missed(speed: Option<fn(bb_rules::AgentId) -> f64>) {
+        let new_game = |seed: u64| {
+            let g = Game::new(seed, true);
+            match speed {
+                Some(f) => g.with_runner_speed(f),
+                None => g,
+            }
+        };
         let mut checked = 0;
         for seed in [0u64, 1, 2] {
-            let mut scout = Game::new(seed, true);
+            let mut scout = new_game(seed);
             let mut candidates = Vec::new();
             while let Some(step) = scout.step_pitch() {
                 let runners = step.viz.standing.iter().filter(|(id, _)| id & 0x80 == 0).count() > 1;
@@ -509,8 +528,8 @@ mod tests {
                 }
             }
             for play in candidates {
-                let mut hit = Game::new(seed, true);
-                let mut missed = Game::new(seed, true);
+                let mut hit = new_game(seed);
+                let mut missed = new_game(seed);
                 for _ in 0..play {
                     hit.step_pitch();
                     missed.step_pitch();
@@ -526,6 +545,9 @@ mod tests {
                 for (id, track) in a.viz.actors.iter().filter(|(id, tr)| id & 0x80 == 0 && tr.first().is_some_and(|k| k.0 < 0.0)) {
                     let other = &b.viz.actors.iter().find(|(x, _)| x == id).expect("the runner has a track on the missed pitch").1;
                     assert!(track[0].0 < -0.5 && track[0].0 == other[0].0, "play {play}: tracks start at {} and {}", track[0].0, other[0].0);
+                    // He starts where he stood before the pitch (his chosen primary lead).
+                    let standing = a.viz.standing.iter().find(|(x, _)| x == id).expect("the runner stands before the pitch").1;
+                    assert!((track[0].1 - standing).norm() < 1e-9, "seed {seed} play {play} runner {id:#x}: first knot {:?} is not where he stood {standing:?}", track[0].1);
                     // Every knot before contact is the same knot in both.
                     let before: Vec<_> = track.iter().filter(|k| k.0 < t_c).collect();
                     let other_before: Vec<_> = other.iter().filter(|k| k.0 < t_c).collect();

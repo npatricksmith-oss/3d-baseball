@@ -185,6 +185,11 @@ pub struct PitchStep {
     pub viz: PlayViz,
 }
 
+/// A runner's top speed, m/s: today every player runs at the league's (agent-models §6.1).
+pub fn runner_speed_mps(_id: bb_rules::AgentId) -> f64 {
+    bb_agents::running::LEAGUE_TOP_SPEED_MPS
+}
+
 /// A game that advances one pitch at a time (the engine behind `simulate_game` and the
 /// client API, data-formats §6.4).
 pub struct Game {
@@ -206,6 +211,8 @@ pub struct Game {
     /// Each side's fielders, `[side][position − 1]`.
     fattrs: [[FielderAttrs; 9]; 2],
     runner_start: crate::live::RunnerStartParams,
+    /// Each runner's top speed, m/s: the one source for his lead choice and his `RunnerIn`.
+    runner_speed: fn(bb_rules::AgentId) -> f64,
     advance: bb_agents::running::AdvanceParams,
     play: u32,
     prev: Option<PitchType>,
@@ -264,6 +271,7 @@ impl Game {
             bs,
             fattrs,
             runner_start: Default::default(),
+            runner_speed: runner_speed_mps,
             advance: Default::default(),
             play: 0,
             prev: None,
@@ -299,6 +307,14 @@ impl Game {
     /// Run the same matchup with alternate secondary leads (calibration).
     pub fn with_runner_start(mut self, params: crate::live::RunnerStartParams) -> Game {
         self.runner_start = params;
+        self
+    }
+
+    /// Give the runners other top speeds (a lab and test seam; agent-models §6.1 names the speed
+    /// as the seam for per-player values). The lead each chooses and the speed he runs with
+    /// come from this one function.
+    pub fn with_runner_speed(mut self, speed: fn(bb_rules::AgentId) -> f64) -> Game {
+        self.runner_speed = speed;
         self
     }
 
@@ -341,10 +357,12 @@ impl Game {
         let mut viz = PlayViz { play, ..Default::default() };
         let pitch_flight = bb_world::pitch::pitch_flight(&mu.env, rec.release);
         // Each runner's primary lead, chosen before the pitch from what he knows (agent-models
-        // §6.1). The live play, if there is one, makes the same choice from the same state.
+        // §6.1), once: the live play, if there is one, starts from these same leads (never a
+        // second choice made after contact), so what a runner does up to contact cannot depend
+        // on the ball. His speed comes from `runner_speed`, the same source `RunnerIn` uses.
         let bases_before = st.bases;
         let shuffle = self.runner_start.shuffle;
-        let leads = self.runner_start.sizes.unwrap_or_else(|| crate::live::lead_sizes(st, mu.batter.bats, |_| bb_agents::running::LEAGUE_TOP_SPEED_MPS));
+        let leads = self.runner_start.sizes.unwrap_or_else(|| crate::live::lead_sizes(st, mu.batter.bats, self.runner_speed));
         let primary = |base: u8| crate::live::primary_s(base, leads[base as usize]);
         if record {
             let fside = 1 - side as u16;
@@ -406,10 +424,10 @@ impl Game {
         }
         if let (Some((t_c, ball)), bb_rules::PlayState::Live(_)) = (rec.contact_state, &st.play) {
             // Runners: batter plus those on base (ids from the rules state).
-            let mut runners = vec![RunnerIn { id: st.batter, base: 0, speed: 8.2, tau_s: bb_agents::running::LEAGUE_TAU_S }];
+            let mut runners = vec![RunnerIn { id: st.batter, base: 0, speed: (self.runner_speed)(st.batter), tau_s: bb_agents::running::LEAGUE_TAU_S }];
             for (i, r) in st.bases.iter().enumerate() {
                 if let Some(r) = r {
-                    runners.push(RunnerIn { id: *r, base: (i + 1) as u8, speed: 8.2, tau_s: bb_agents::running::LEAGUE_TAU_S });
+                    runners.push(RunnerIn { id: *r, base: (i + 1) as u8, speed: (self.runner_speed)(*r), tau_s: bb_agents::running::LEAGUE_TAU_S });
                 }
             }
             let scorer_runners = runners.clone();
@@ -426,7 +444,7 @@ impl Game {
             // forward (world truth, read with each fielder's error, agent-models §5.10).
             let swing_lead = rec.swing.map(|s| t_plate - s.t_start());
             let out = crate::live::simulate_live(
-                &crate::live::LiveInput { env: &mu.env, field: &self.field, ball, t_contact: t_c, runners, fielders, fattrs: self.fattrs[fside as usize], batter_box: { let p = mu.template.pivot(&mu.batter); bb_math::Vec3::new(p.x, p.y, 0.0) }, bats: mu.batter.bats, pitch_x: rec.plate.map(|p| p.x).or(Some(ball.r.x)), bat_yaw, swing_lead, seed, play, record, runner_start: self.runner_start, tag_up: Default::default(), advance: self.advance },
+                &crate::live::LiveInput { env: &mu.env, field: &self.field, ball, t_contact: t_c, runners, fielders, fattrs: self.fattrs[fside as usize], batter_box: { let p = mu.template.pivot(&mu.batter); bb_math::Vec3::new(p.x, p.y, 0.0) }, bats: mu.batter.bats, pitch_x: rec.plate.map(|p| p.x).or(Some(ball.r.x)), bat_yaw, swing_lead, seed, play, record, runner_start: crate::live::RunnerStartParams { sizes: Some(leads), shuffle }, tag_up: Default::default(), advance: self.advance },
                 st,
             );
             let first_touch = out.facts.iter().find_map(|f| match f {
