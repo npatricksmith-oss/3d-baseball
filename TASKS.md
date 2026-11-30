@@ -17,10 +17,11 @@ Status: `[ ]` not started · `[~]` partly done · `[?]` needs an owner decision
 
 ## Resume here (2026-11-30)
 
-**State.** `main` clean at `f9da8a3`. Active branch: `work/base-swing-visuals`: Swing v3 (D21–D23), Konnor Griffin fixes, the body-clock rewrite, and the universal swing pass against the Mookie Betts slow-mo (`YYC9aS60Q60`; ledger row 2026-11-30, job 581, runs 4.34 [4.34]). Stance/load hands sit at upper-chest/shoulder height with relaxed elbows off the ribs and C¹ outward slot clearance; stride is 98 cm with a 22 cm lift; post-contact extension stays on a tight rotational arc climbing to 33° over a braced front leg with backward spine tilt held through extension (no 44° knee-collapse lunge); chest wrap is monotonic on the swing clock to a high finish; eyes hold down on the contact zone ~80 ms before tracking the ball.
+**State.** `main` at the swing merge (2026-11-30): the owner picked `work/base-swing-visuals` (universal swing pass vs the Mookie Betts slow-mo; ledger row 2026-11-30, runs 4.34 [4.34], reproduced at the merge) and `work/fable-swing` was deleted. Running: worker-1 `work/runner-every-pitch` (runners as players on every pitch, Opus), worker-2 `work/fielder-anim` (play 89 flip, play 83 jump and spin, Sonnet), worker-3 `work/fielding-diagnosis` (plays 58, 73, 86, 89, 97, diagnosis only, Opus); a Sonnet review of `821e293` follows the merge.
 
 **Next:**
-- The owner looks at it in `bin/swing-viewer.sh`; then compare with `work/fable-swing`, merge, and follow up with per-batter stance/style variations (leg kick, open/closed foot placement, crouch depth, finish height).
+- **The pitcher's delivery (owner, 2026-11-30):** Claude builds it after the current work is merged and the session is cleared; the owner will send reference video first.
+- Swing follow-up: per-batter stance/style variations (leg kick, open/closed foot placement, crouch depth, finish height).
 - Still unverified visually: checked swing ([review](docs/reviews/2026-11-30-sonnet-swing-body-clock-review.md) P3-5); on the strip he still pops to standing after a hit (the pose's fade runs on real time).
 
 **Open (ledger §5):** double plays 12.3% (MLB 9.8%); ground-dive leftovers ([note](docs/calibration/2026-11-23-of-ground-dive.md) §9).

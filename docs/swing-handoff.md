@@ -1,5 +1,7 @@
 # Handoff: Rework Batter Swing Using Restored Research Notes (2026-11-28)
 
+> **Merged 2026-11-30.** The owner picked this version over Claude Fable's (`work/fable-swing`, deleted). Dated record; current state is in TASKS.md and player-visuals §9.
+
 **Branch:** `work/base-swing-visuals` (HEAD `938c1ae`; `main` clean at `f9da8a3`).  
 **Archive (read-only, DO NOT build on):** `archive/swing-and-body-experiments` (holds the old 35-DOF force-driven muscle swing).
 
