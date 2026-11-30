@@ -1,6 +1,6 @@
 # Task List
 
-**Last updated:** 2026-11-23 (Q38, Q39 merged; Q37 parked).
+**Last updated:** 2026-11-30 (universal swing pass vs Mookie Betts slow-mo on `work/base-swing-visuals`).
 
 What is next and what is open. Other files hold the rest:
 
@@ -15,13 +15,16 @@ Status: `[ ]` not started · `[~]` partly done · `[?]` needs an owner decision
 
 ---
 
-## Resume here (2026-11-24)
+## Resume here (2026-11-30)
 
-**State.** No workers running. Ground-ball dive merged (Code Mode trial 3; 572 tests, runs 4.09 [4.37]). **Waiting on the owner:** Q37 (stances; owner testing in game).
+**State.** `main` at the swing merge (2026-11-30): the owner picked `work/base-swing-visuals` (universal swing pass vs the Mookie Betts slow-mo; ledger row 2026-11-30, runs 4.34 [4.34], reproduced at the merge) and `work/fable-swing` was deleted. Running: worker-1 `work/runner-every-pitch` (runners as players on every pitch, Opus), worker-2 `work/fielder-anim` (play 89 flip, play 83 jump and spin, Sonnet), worker-3 `work/fielding-diagnosis` (plays 58, 73, 86, 89, 97, diagnosis only, Opus); a Sonnet review of `821e293` follows the merge.
 
-**Next:** review and merge `work/depth-read` (the ground cue in the snapshot read of a ball on the ground; sim change, Opus review; [note](docs/calibration/2026-11-24-depth-read.md)); then the ground-dive leftovers ([note](docs/calibration/2026-11-23-of-ground-dive.md) §9).
+**Next:**
+- **The pitcher's delivery (owner, 2026-11-30):** Claude builds it after the current work is merged and the session is cleared; the owner will send reference video first.
+- Swing follow-up: per-batter stance/style variations (leg kick, open/closed foot placement, crouch depth, finish height).
+- Still unverified visually: checked swing ([review](docs/reviews/2026-11-30-sonnet-swing-body-clock-review.md) P3-5); on the strip he still pops to standing after a hit (the pose's fade runs on real time).
 
-**Open (ledger §5):** runs down 0.21 [0.18] since dp-cover (0.04 explained; check noise); double plays 12.3% (MLB 9.8%).
+**Open (ledger §5):** double plays 12.3% (MLB 9.8%); ground-dive leftovers ([note](docs/calibration/2026-11-23-of-ground-dive.md) §9).
 
 ---
 
@@ -38,7 +41,6 @@ One `sim/crates/bb_game/src/live.rs` job at a time. Each job gets a ledger row a
 - [ ] Base relook (§6.4; ledger row 2026-11-23): his look at a throw 0.5 s in misplaces it along his line of sight (σ capped only by the distance flown; the one out in 600 games). `RELAY_READ_S` 0.6 s vs the 0.28–0.47 s rushed return. Held runners start from rest.
 - [ ] Batter-runner stops at first on 97/279 double cuts, some fielded 120 m out (64/196; main too; Opus review Q5).
 - [ ] **The runner's read at third of a charging outfielder's throw home is ~0.2 s slow** ([note §2a](docs/calibration/2026-11-23-two-out-send.md#2a-the-runners-read-of-the-throw-home-review-p2-1)): he times it from the fielder's spot at his look (he lets go 2–3 m nearer) to the plate. If fixed, refit `send_two_out_z`. `runner_timing`'s benchmark is 0.28 s slow. All 7 corner outs at right.
-- [x] **Q39 (a)** merged 2026-11-23 ([note §6](docs/calibration/2026-11-23-dive-back.md)): a tag-play return dives only if it can change the race, a retouch whenever close. 690 a standard run, 39 out in the air; appeals 141 → 134. Deferred: fielder stands in the lying runner.
 - [ ] Retouch belief pessimistic: 8 retouches in 600 games he thinks lost are won diving (note §6).
 - [ ] **Outs going back on grounders: 72 per 600 games, MLB about 3** (note §3–§4): 51 from second, where MLB's are out at third. Likely the missing rundown (Q11); count the sim's outs at third first.
 - [ ] The coach's read and send for a ball behind the runner (Q10 a). Model early-departure decisions on caught flies, slides around tags, a turn decision before the bag, and an overrun redirected after an overthrow.
@@ -55,7 +57,6 @@ One `sim/crates/bb_game/src/live.rs` job at a time. Each job gets a ledger row a
 - [ ] A fielder who misses a catch stands still beside the dead ball for about a second before picking it up (approach review P3-7; seed 207 play 66; on main before the approach too; maybe the once-a-second recall).
 - [ ] Revisit the geometric routine-play gate using catch-probability bins (calibration-targets §4.6).
 - [ ] **Depth read follow-ups** ([note](docs/calibration/2026-11-24-depth-read.md) §7): the cue in the track's looks, the call's doubt, the runners' reads, a ball off a wall in the air; eye-height bob.
-- [~] **Play 71 (seed 51001)** ([note](docs/calibration/2026-11-23-of-ground-dive.md)): he dives now and misses by 1.7 cm (a triple). Left: note §9.
 - [ ] The rim's push is in fixed world axes (always toward home), not §5.4's collision; it slows outfield knock-downs ([review](docs/reviews/2026-11-23-rev-of-dive-of-ground-dive-review.md) P3-3).
 - [ ] **Bounce-track review, deferred** ([review](docs/reviews/2026-11-21-opus-bounce-track-review.md)). P3-1: `BOUNCE_SPIN_RPM` 1,000 rpm is unsourced and small for mis-hits (topspin read as backspin); source it from the contact model's spin spread about the typical-spin table (`examples/batted_spin.rs`), then recount the hop let-gos. P3-3: outfielders' error²/σ² about 1.4–1.6 after the bounce (the in-flight read's own over-confidence), and over 40% of their errors grow just after the bounce though the RMS falls. P3-4: the roll's â drift sits on both level axes though only its part along the roll moves the ball (about 0.3 m of σ across over 2 s). Pre-existing: a snapshot read of a ball at rest against the wall can put it beyond the wall.
 - [ ] **The misplay on a ball still in the air** ([Fable review](docs/reviews/2026-11-17-fable-of-grounder-backup-review.md) P2-1). The outfield grounder rule (`outfielder_to_reconsider`) is shut while the ball is up and is looked at only when a call changes. In seed 43 play 74, all three outfielders leave a low fly that lands at (18, 57) and the second baseman goes; right field goes only at the 2.47 s recall and fields it at the wall. Suggested: open the gate for a ball in the air whose public first bounce is beyond `INFIELD_BREAK_R`, and look at it again when the ball comes down. Own branch, own ledger row.

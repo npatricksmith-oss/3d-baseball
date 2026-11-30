@@ -46,6 +46,9 @@ pub enum Purpose {
     /// A fielder's look at a batted ball on its first flight (agent-models §5.1, the tracking
     /// read, 2026-11-15): six truncated normals per look, `sub_index` = the look's number.
     FielderLook = 16,
+    /// A generated batter's stance, launch barrel setup, and follow-through style (PLAN D23,
+    /// agent-models §3.6, 2026-11-29): drawn before the first pitch, like `RosterAbilities`.
+    RosterStance = 17,
 }
 
 /// The full key of one random stream.

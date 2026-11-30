@@ -450,6 +450,7 @@ void ABbDirector::BeginPlay()
 	}
 	FParse::Value(Cmd, TEXT("BbSpeed="), Speed);
 	FParse::Value(Cmd, TEXT("BbCamera="), CameraMode);
+	CameraMode = FMath::Clamp(CameraMode, 0, 4);
 	FParse::Value(Cmd, TEXT("BbShots="), ShotsLeft);
 	FParse::Value(Cmd, TEXT("BbRushAt="), RushAt);
 	FParse::Value(Cmd, TEXT("BbReplayAt="), ReplayAt);
@@ -476,6 +477,24 @@ void ABbDirector::BeginPlay()
 	}
 	bStagingLog = FParse::Param(Cmd, TEXT("BbStagingLog"));
 	bMotionShots = FParse::Param(Cmd, TEXT("BbMotionShots"));
+	bSwingStrip = FParse::Param(Cmd, TEXT("BbSwingStrip"));
+	if (bSwingStrip)
+	{
+		Speed = FMath::Max(Speed, 8.f);
+		bSideCut = false;
+	}
+	bSwingViewer = FParse::Param(Cmd, TEXT("BbSwingViewer"));
+	if (bSwingViewer)
+	{
+		if (!FParse::Value(Cmd, TEXT("BbSpeed="), Speed))
+		{
+			Speed = 0.25f;
+		}
+		FParse::Value(Cmd, TEXT("BbSwingAngle="), SwingViewerAngle);
+		SwingViewerAngle = FMath::Clamp(SwingViewerAngle, 0, 3);
+		bSideCut = false;
+		bZoneOn = false;
+	}
 	if (FParse::Param(Cmd, TEXT("BbClipSpeeds")))
 	{
 		// The pace each gait clip is animated for, to check the staging speeds against.
@@ -567,7 +586,9 @@ void ABbDirector::BeginPlay()
 	}
 
 	// The people who are not playing: umpires, base coaches, the benches (player-visuals §12).
-	if (FigureShop && Skel.Ok() && !FParse::Param(Cmd, TEXT("BbNoCrew")))
+	// (Not for the swing's own strip and viewer: the plate umpire stands in the catcher-side
+	// camera's corner, and nothing there is about anyone but the batter.)
+	if (FigureShop && Skel.Ok() && !FParse::Param(Cmd, TEXT("BbNoCrew")) && !bSwingStrip && !bSwingViewer)
 	{
 		Crew = NewObject<UBbCrew>(this);
 		Crew->Init(this, Park, FigureShop, &Skel, FigureMesh, AnimIdle, *Started);
@@ -724,7 +745,7 @@ void ABbDirector::BeginPlayback(FBbPlay&& Play)
 	}
 	Throws.Reset();
 	ThrowsSampledTo = -1.f;
-	if (Current.Blob)
+	if (Current.Blob && (!bSwingViewer || bSwingViewerTakes || BatNote.bSwing))
 	{
 		// Kept for the replay keys; the oldest goes when there are too many.
 		History.Add({ Current, BoardBefore });
@@ -734,11 +755,21 @@ void ABbDirector::BeginPlayback(FBbPlay&& Play)
 			History.RemoveAt(0);
 		}
 	}
+	else if (Current.Blob && Sim)
+	{
+		Sim->Release(Current);
+	}
 	Current = MoveTemp(Play);
 	// Each pitch opens with the wind-up: play time runs from −PreRoll to the release at 0.
-	PlayTime = -PreRoll;
+	// In -BbSwingViewer, start right before the pre-swing load (-0.35 s) with zero wind-up wait.
+	PlayTime = bSwingViewer ? -0.35f : -PreRoll;
 	MotionShotNext = 0;
 	NotePitch();
+	if (bSwingViewer)
+	{
+		BatLook = FVector::ZeroVector;
+		bSwingViewerAdvance = Current.bValid && !bSwingViewerTakes && (!BatNote.bBat || !BatNote.bSwing);
+	}
 	bBallInPlay = false;
 	bBallDead = false;
 	bDeadCut = false;
@@ -797,8 +828,12 @@ void ABbDirector::ShowReplay(int32 Index)
 	// The pitch from its wind-up, as BeginPlayback starts one.
 	Throws.Reset();
 	ThrowsSampledTo = -1.f;
-	PlayTime = -PreRoll;
+	PlayTime = bSwingViewer ? -0.35f : -PreRoll;
 	NotePitch();
+	if (bSwingViewer)
+	{
+		BatLook = FVector::ZeroVector;
+	}
 	bBallInPlay = false;
 	bBallDead = false;
 	bDeadCut = false;
@@ -825,8 +860,12 @@ void ABbDirector::RestartSavedPlay()
 	Before = SavedBefore;
 	Throws.Reset();
 	ThrowsSampledTo = -1.f;
-	PlayTime = -PreRoll;
+	PlayTime = bSwingViewer ? -0.35f : -PreRoll;
 	NotePitch();
+	if (bSwingViewer)
+	{
+		BatLook = FVector::ZeroVector;
+	}
 	bBallInPlay = false;
 	bBallDead = false;
 	bDeadCut = false;
@@ -1497,6 +1536,58 @@ void ABbDirector::ReplayForward()
 	ShowReplay(ReplayIdx + 1);
 }
 
+float ABbDirector::SwingViewerEndT() const
+{
+	if (BatNote.bSwing)
+	{
+		return FMath::Max(BatNote.EndT + 0.35f, 0.90f);
+	}
+	const float TakeEnd = (PitchEndT >= 0.f ? PitchEndT : 0.45f) + 0.35f;
+	return FMath::Max(TakeEnd, 0.85f);
+}
+
+void ABbDirector::SwingViewerPrev()
+{
+	if (!Current.bValid || !Sim || History.Num() == 0)
+	{
+		return;
+	}
+	if (!bReplay)
+	{
+		LivePlay = Current;
+		LiveBefore = Before;
+		ReplayIdx = History.Num();
+		bReplay = true;
+	}
+	if (ReplayIdx > 0)
+	{
+		ShowReplay(ReplayIdx - 1);
+	}
+	else
+	{
+		PlayTime = -0.35f;
+	}
+}
+
+void ABbDirector::SwingViewerNext()
+{
+	if (!Current.bValid || !Sim)
+	{
+		return;
+	}
+	if (bReplay && ReplayIdx < History.Num())
+	{
+		ShowReplay(ReplayIdx + 1);
+		if (ReplayIdx == History.Num())
+		{
+			bReplay = false;
+		}
+		return;
+	}
+	bReplay = false;
+	bSwingViewerAdvance = true;
+}
+
 void ABbDirector::SyncCursor()
 {
 	APlayerController* PC = GetWorld()->GetFirstPlayerController();
@@ -1683,11 +1774,19 @@ void ABbDirector::NoteBat(const FBbPlay& Play, FBatNote& Out) const
 	Out.bLeftBox = Out.Spot.X > 0.0;
 	Out.StanceKnob = Out.EndKnob = ToUE(F0.bat_knob);
 	Out.StanceTip = Out.EndTip = ToUE(F0.bat_tip);
-	// The swing, if there is one: the sim's bat track every 5 ms. It ends when the bat has
-	// stopped moving (the sim holds its last pose a moment, then has no bat at all).
-	const float Until = FMath::Min(Play.Info.duration_s, 1.5f);
-	float LeastDeg = 1e9f, LastMove = 0.f;
+	// The swing, if there is one (PLAN D23 / Q42): the sim's bat track runs continuously from
+	// static stance through pre-swing load on EVERY pitch (takes included), so we distinguish a
+	// real swing from a gentle pre-swing load by barrel angular speed (> 5 rad/s) or pitch call.
+	// (The bat's track runs on past the play's end on a swing and a miss: the play ends at the
+	// catch, the swing at its finish. Read all of it, or he stops with his arms out.)
+	const float Until = 1.5f;
+	const bool bCallSwing = Play.Info.contact_s >= 0.f || Play.Info.pitch_call == 3 || Play.Info.pitch_call == 4 || Play.Info.pitch_call == 5 || Play.Info.pitch_call == 6;
+	float FirstFastT = -1.f, MaxAngRate = 0.f, MaxAngRateT = 0.f, LastMove = 0.f;
+	struct FBbBatSample { float T; float Deg; bool bMoved; FVector Knob, Tip; float AngRate; };
+	TArray<FBbBatSample> Samples;
+	Samples.Reserve(256);
 	BbFrame Prev = F0;
+	FVector PrevAx = (ToUE(F0.bat_tip) - ToUE(F0.bat_knob)).GetSafeNormal();
 	for (float T = 0.005f; T <= Until; T += 0.005f)
 	{
 		BbFrame F;
@@ -1695,33 +1794,100 @@ void ABbDirector::NoteBat(const FBbPlay& Play, FBatNote& Out) const
 		{
 			break;
 		}
-		const bool bMoved = FMemory::Memcmp(F.bat_knob, Prev.bat_knob, sizeof(F.bat_knob)) != 0 || FMemory::Memcmp(F.bat_tip, Prev.bat_tip, sizeof(F.bat_tip)) != 0;
-		if (bMoved && !Out.bSwing)
+		const FVector K = ToUE(F.bat_knob), Tip = ToUE(F.bat_tip);
+		const FVector Ax = (Tip - K).GetSafeNormal();
+		const float AngRate = FMath::Acos(FMath::Clamp((float)(Ax | PrevAx), -1.f, 1.f)) / 0.005f;
+		const bool bMoved = (K - ToUE(Prev.bat_knob)).SizeSquared() > 1e-4 || (Tip - ToUE(Prev.bat_tip)).SizeSquared() > 1e-4;
+		if (AngRate > MaxAngRate)
 		{
-			Out.bSwing = true;
-			Out.StartT = T - 0.005f;
+			MaxAngRate = AngRate;
+			MaxAngRateT = T;
 		}
+		if (FirstFastT < 0.f && AngRate > 5.0f)
+		{
+			FirstFastT = T - 0.005f;
+		}
+		const float Deg = (float)BbMotion::HandsDeg(BatterFrame(F.bat_knob, Out), BatterFrame(F.bat_tip, Out));
+		Samples.Add({ T, Deg, bMoved, K, Tip, AngRate });
 		if (bMoved)
 		{
 			LastMove = T;
-			Out.EndKnob = ToUE(F.bat_knob);
-			Out.EndTip = ToUE(F.bat_tip);
-		}
-		if (Out.bSwing)
-		{
-			const float Deg = (float)BbMotion::HandsDeg(BatterFrame(F.bat_knob, Out), BatterFrame(F.bat_tip, Out));
-			if (Deg < LeastDeg)
-			{
-				LeastDeg = Deg;
-				Out.LaunchT = T;
-			}
 		}
 		Prev = F;
+		PrevAx = Ax;
 	}
-	if (Out.bSwing)
+	if (bCallSwing || MaxAngRate > 6.5f)
 	{
+		Out.bSwing = true;
+		Out.StartT = FirstFastT >= 0.f ? FirstFastT : FMath::Max(0.f, (Play.Info.contact_s >= 0.f ? Play.Info.contact_s : 0.40f) - 0.15f);
+		float LeastDeg = 1e9f, MostDeg = -1e9f;
+		Out.LaunchT = Out.StartT;
+		for (const FBbBatSample& Sm : Samples)
+		{
+			if (Sm.T >= Out.StartT - 0.015f && Sm.T <= Out.StartT + 0.045f && Sm.Deg < LeastDeg)
+			{
+				LeastDeg = Sm.Deg;
+				Out.LaunchT = Sm.T;
+			}
+		}
+		if (LeastDeg > 1e8f && Samples.Num() > 0)
+		{
+			LeastDeg = Samples[0].Deg;
+		}
+		MostDeg = LeastDeg;
+		for (const FBbBatSample& Sm : Samples)
+		{
+			if (Sm.T >= Out.LaunchT)
+			{
+				if (Sm.Deg > MostDeg)
+				{
+					MostDeg = Sm.Deg;
+				}
+				if (Sm.bMoved)
+				{
+					Out.EndT = Sm.T;
+					Out.EndKnob = Sm.Knob;
+					Out.EndTip = Sm.Tip;
+				}
+			}
+		}
 		Out.LaunchDeg = LeastDeg;
-		Out.EndT = LastMove;
+		Out.PeakTurnDeg = FMath::Max(0.f, MostDeg - LeastDeg);
+		// When he begins: back from the first fast moment to where the bat was last still (the
+		// load is over by 0.22 s; a take holds it there). Not more than 0.13 s back, and not
+		// into the load itself.
+		Out.BeginT = Out.StartT;
+		for (int32 I = Samples.Num() - 1; I >= 0; --I)
+		{
+			const FBbBatSample& Sm = Samples[I];
+			if (Sm.T >= Out.StartT)
+			{
+				continue;
+			}
+			// (Still: this sample and the one before it. The track is in 5 ms steps, and one
+			// step read twice shows as a moment of no motion.)
+			const bool bStill = Sm.AngRate < 0.25f && (I == 0 || Samples[I - 1].AngRate < 0.25f);
+			if (bStill || Sm.T < Out.StartT - 0.13f || Sm.T < 0.20f)
+			{
+				break;
+			}
+			Out.BeginT = Sm.T;
+		}
+		Out.TempoS = FMath::Clamp(MaxAngRateT - Out.BeginT, 0.12f, 0.22f);
+		Out.ContactLookT = Play.Info.contact_s >= 0.f ? Play.Info.contact_s : (Out.BeginT + Out.TempoS);
+		BbFrame FC;
+		if (Sim->Sample(Play, Out.ContactLookT, FC))
+		{
+			Out.ContactLookAt = ToUE(FC.ball[0], FMath::Max(FC.ball[1], -0.2f), FC.ball[2]);
+		}
+		else
+		{
+			Out.ContactLookAt = ToUE(0.0, 0.3, 0.85);
+		}
+		if (Out.EndT < Out.LaunchT)
+		{
+			Out.EndT = LastMove;
+		}
 	}
 }
 
@@ -1731,6 +1897,32 @@ void ABbDirector::NotePitch()
 	CrouchUntil = 0.6f;
 	NoteBat(Current, BatNote);
 	MotionStrip = -1;
+	SwingStripKind = -1;
+	if (bSwingStrip && Current.bValid && BatNote.bBat)
+	{
+		const bool bHit = Current.Info.contact_s >= 0.f;
+		if (BatNote.bSwing && bHit && !bSwingStripDone[0])
+		{
+			SwingStripKind = 0;
+		}
+		else if (BatNote.bSwing && !bHit && !bSwingStripDone[1])
+		{
+			SwingStripKind = 1;
+		}
+		else if (!BatNote.bSwing && !bSwingStripDone[2])
+		{
+			SwingStripKind = 2;
+		}
+		if (SwingStripKind >= 0)
+		{
+			SwingStripT = -0.30f;
+			SwingStripAngle = 0;
+			SwingStripFrame = 0;
+			SwingStripSettle = 0;
+			UE_LOG(LogBb, Display, TEXT("BB_SWINGSTRIP start kind=%d play=%u left=%d begin=%.3f tempo=%.3f launch=%.3f contact=%.3f end=%.3f peak_turn=%.1f"),
+				SwingStripKind, Current.Info.play_index, BatNote.bLeftBox ? 1 : 0, BatNote.BeginT, BatNote.TempoS, BatNote.LaunchT, Current.Info.contact_s, BatNote.EndT, BatNote.PeakTurnDeg);
+		}
+	}
 	if (bMotionShots && Current.bValid)
 	{
 		// The first three pitches for the pitcher and the catcher; then the first ball hit,
@@ -3375,20 +3567,36 @@ void ABbDirector::PoseFigure(int32 Slot, const BbActor& A, const BbFrame& Frame,
 				};
 				if (!bBatSim && !bReset && Bn.bSwing && PlayTime > Bn.EndT)
 				{
-					// back to his shoulder from where the swing left it. A full swing has it
-					// round in front of him: it is unwound there, the barrel dropping past
-					// the plate and coming up behind, not drawn back through his chest.
+					// Swing v3 (PLAN D23): the sim's continuous 3D bat track already carries the
+					// bat all the way to this batter's own finish pose at Bn.EndT. Hold that
+					// finish briefly (BatHoldS), then unwind cleanly back to the shoulder.
 					const FVector K0 = Base.InverseTransformPosition(Bn.EndKnob);
 					const FVector A0 = (Base.InverseTransformPosition(Bn.EndTip) - K0).GetSafeNormal();
-					const FVector A3 = BbMotion::RestAxis.GetSafeNormal();
-					const float U = FMath::SmoothStep(0.f, 1.f, (PlayTime - Bn.EndT) / BatReturnS);
-					FVector K = FMath::Lerp(K0, BbMotion::RestKnob, (double)U), Ax = FMath::Lerp(A0, A3, (double)U);
-					if (A0.X > 0.2)
+					const FVector ARest = BbMotion::RestAxis.GetSafeNormal();
+					const bool bFullSwing = Bn.PeakTurnDeg >= 65.f;
+					const float TPost = PlayTime - Bn.EndT;
+					FVector K = K0, Ax = A0;
+					if (bFullSwing && TPost < BatHoldS)
 					{
+						// Hold the batter's own sim finish pose cleanly.
+						K = K0;
+						Ax = A0;
+					}
+					else if (bFullSwing)
+					{
+						// Unwind cleanly from this batter's finish pose back to the shoulder.
+						const float U = FMath::SmoothStep(0.f, BatReturnS, TPost - BatHoldS);
 						const FVector A1(0.0, 1.0, -0.1), A2(-0.75, 0.25, -0.6);
-						const double V = U * 3.0;
-						Ax = V < 1.0 ? FMath::Lerp(A0, A1, V) : V < 2.0 ? FMath::Lerp(A1, A2, V - 1.0) : FMath::Lerp(A2, A3, V - 2.0);
-						K.Z -= 8.0 * FMath::Sin(PI * U);
+						const double V = (double)U * 3.0;
+						Ax = V < 1.0 ? FMath::Lerp(A0, A1, V) : V < 2.0 ? FMath::Lerp(A1, A2, V - 1.0) : FMath::Lerp(A2, ARest, V - 2.0);
+						K = FMath::Lerp(K0, BbMotion::RestKnob, (double)U);
+						K.Z -= 8.0 * FMath::Sin(PI * (double)U);
+					}
+					else
+					{
+						const float U = FMath::SmoothStep(0.f, BatReturnS * 0.7f, TPost);
+						K = FMath::Lerp(K0, BbMotion::RestKnob, (double)U);
+						Ax = FMath::Lerp(A0, ARest, (double)U);
 					}
 					Put(K, Ax, BatKnob, BatTip);
 				}
@@ -3420,10 +3628,47 @@ void ABbDirector::PoseFigure(int32 Slot, const BbActor& A, const BbFrame& Frame,
 				Sw.Tip = Own.InverseTransformPosition(BatTip);
 				Sw.Look = Own.InverseTransformPosition(BatLook);
 				Sw.Swing = BatSwingW;
+				Sw.Load = BatLoad;
+				Sw.Lift = BatLift;
 				Sw.Stride = BatStride;
+				Sw.Plant = BatPlant;
+				Sw.EarlyOpen = BatEarlyOpen;
+				Sw.Follow = BatFollow;
+				Sw.Waggle = BatWaggle;
 				Sw.Rest = BatRest;
-				Sw.TurnDeg = !bReset && Bn.bSwing && PlayTime >= Bn.LaunchT ? (float)BbMotion::HandsDeg(Sw.Knob, Sw.Tip) - Bn.LaunchDeg : 0.f;
+				// The body's clock: from when he begins to swing, at his own tempo. A checked
+				// swing's clock runs slow and stops with the bat, and never gets past
+				// CheckClockMost of a swing (the hips about two-thirds open).
+				Sw.Tempo = Bn.TempoS;
+				Sw.Clock = -1.f;
+				if (!bReset && Bn.bSwing && PlayTime >= Bn.BeginT)
+				{
+					Sw.Clock = Bn.PeakTurnDeg >= 65.f ? PlayTime - Bn.BeginT
+						: FMath::Min(CheckClockShare * (FMath::Min(PlayTime, Bn.EndT) - Bn.BeginT), CheckClockMost * Bn.TempoS);
+				}
 				S = BbMotion::Swing(Sw, Skel, Ground, Reach);
+				if (bSwingStrip && !bReset && SwingStripKind >= 0)
+				{
+					// -BbSwingStrip: one line of the body's numbers per captured moment, so the
+					// order of the swing (legs, hips, chest, hands) can be read as well as seen.
+					static int32 LoggedKind = -1, LoggedFrame = -1;
+					if (LoggedKind != SwingStripKind || LoggedFrame != SwingStripFrame)
+					{
+						LoggedKind = SwingStripKind;
+						LoggedFrame = SwingStripFrame;
+						TArray<FTransform> Local;
+						FVector Hold[2], Wrist[2];
+						Skel.Solve(S, Reach, Local, Hold, Wrist);
+						auto Yaw = [](const FVector& F) { return FMath::RadiansToDegrees(FMath::Atan2(F.Y, -F.X)); };
+						const FVector Hd = 0.5 * (Reach.At[0] + Reach.At[1]);
+						UE_LOG(LogBb, Display, TEXT("BB_SWINGPOSE kind=%d t=%.3f hands_deg=%.1f hands=(%.0f,%.0f,%.0f) bat_az=%.0f bat_el=%.0f hip=%.1f chest=%.1f pelvis=(%.1f,%.1f,%.1f) shift=(%.1f,%.1f,%.1f) knee_front=%.0f knee_rear=%.0f elbow_lead=%.0f elbow_rear=%.0f leg_short=(%.1f,%.1f) lean=%.1f"),
+							SwingStripKind, PlayTime, BbMotion::HandsDeg(Sw.Knob, Sw.Tip), Hd.X, Hd.Y, Hd.Z,
+							Yaw(Sw.Tip - Sw.Knob), FMath::RadiansToDegrees(FMath::Asin((Sw.Tip - Sw.Knob).GetSafeNormal().Z)),
+							Yaw(S.PelvisFwd), Yaw(S.ChestFwd), S.Pelvis.X, S.Pelvis.Y, S.Pelvis.Z,
+							Skel.Note.Shift.X, Skel.Note.Shift.Y, Skel.Note.Shift.Z,
+							Skel.Note.KneeDeg[0], Skel.Note.KneeDeg[1], Skel.Note.ElbowDeg[0], Skel.Note.ElbowDeg[1], Skel.Note.LegShort[0], Skel.Note.LegShort[1], Skel.Note.LeanDeg);
+					}
+				}
 			}
 			else
 			{
@@ -3609,13 +3854,30 @@ void ABbDirector::UpdateCamera(const BbFrame& Frame, float DeltaSeconds)
 	const FVector BallUE = ToUE(Frame.ball);
 	// Mode 0 cuts like a broadcast: the pitch from beyond center field through a long lens,
 	// then the play from high behind home, following the ball. Mode 1 stays high behind
-	// home; mode 2 looks straight down on the whole field.
+	// home; mode 2 looks straight down on the whole field; mode 3 faces the batter from
+	// across the plate; mode 4 looks down from overhead the batter.
 	if (CameraMode == 2)
 	{
 		Camera->SetActorLocation(ToUE(0, 55, 230));
 		Camera->SetActorRotation(FRotator(-90.f, 0.f, 0.f));
 		C->SetFieldOfView(50.f);
 		ShownCam = 2;
+		return;
+	}
+	if (CameraMode == 3 || CameraMode == 4)
+	{
+		const FBatNote& Bn = bReset && NextBatNote.bBat ? NextBatNote : BatNote;
+		const double Side = Bn.bBat ? (Bn.bLeftBox ? 1.0 : -1.0) : -1.0;
+		const FVector2D Spot = Bn.bBat ? Bn.Spot : FVector2D(-0.9, 0.2);
+		const FVector Eye = CameraMode == 3
+			? ToUE(-Side * 3.55, 0.35, 1.12)
+			: ToUE(Spot.X - Side * 0.55, Spot.Y - 0.35, 4.4);
+		const FVector Look = CameraMode == 3
+			? ToUE(Spot.X * 0.65, Spot.Y + 0.12, 0.94)
+			: ToUE(Spot.X * 0.55, Spot.Y + 0.15, 0.90);
+		Camera->SetActorLocationAndRotation(Eye, (Look - Eye).Rotation());
+		C->SetFieldOfView(CameraMode == 3 ? 44.f : 42.f);
+		ShownCam = CameraMode + 1;
 		return;
 	}
 	// A home run, once the ball is over the wall (A16): from beyond center field looking in at
@@ -3737,6 +3999,82 @@ void ABbDirector::Tick(float DeltaSeconds)
 	APlayerController* KeysPC = bSaveOpen ? nullptr : GetWorld()->GetFirstPlayerController();
 	if (APlayerController* PC = KeysPC)
 	{
+		if (bSwingViewer)
+		{
+			if (PC->WasInputKeyJustPressed(EKeys::SpaceBar))
+			{
+				bPaused = !bPaused;
+			}
+			// 1-4 jump directly to the four swing-review camera angles; C cycles them.
+			static const FKey AngleKeys[4] = { EKeys::One, EKeys::Two, EKeys::Three, EKeys::Four };
+			for (int32 I = 0; I < 4; ++I)
+			{
+				if (PC->WasInputKeyJustPressed(AngleKeys[I]))
+				{
+					SwingViewerAngle = I;
+				}
+			}
+			if (PC->WasInputKeyJustPressed(EKeys::C))
+			{
+				SwingViewerAngle = (SwingViewerAngle + 1) % 4;
+			}
+			// Frame stepping: Left/Right +-10 ms, Down/Up +-50 ms (auto-pauses).
+			const float EndT = SwingViewerEndT();
+			float StepS = 0.f;
+			if (PC->WasInputKeyJustPressed(EKeys::Left))  StepS = -0.010f;
+			if (PC->WasInputKeyJustPressed(EKeys::Right)) StepS =  0.010f;
+			if (PC->WasInputKeyJustPressed(EKeys::Down))  StepS = -0.050f;
+			if (PC->WasInputKeyJustPressed(EKeys::Up))    StepS =  0.050f;
+			if (StepS != 0.f)
+			{
+				bPaused = true;
+				PlayTime = FMath::Clamp(PlayTime + StepS, -0.35f, EndT);
+			}
+			// Clean slow-motion speed ladder: 0.10x, 0.25x, 0.50x, 0.75x, 1.00x.
+			static const float SlowSteps[] = { 0.10f, 0.25f, 0.50f, 0.75f, 1.00f };
+			if (PC->WasInputKeyJustPressed(EKeys::Hyphen))
+			{
+				for (int32 I = UE_ARRAY_COUNT(SlowSteps) - 1; I >= 0; --I)
+				{
+					if (SlowSteps[I] < Speed - 0.01f) { Speed = SlowSteps[I]; break; }
+				}
+			}
+			if (PC->WasInputKeyJustPressed(EKeys::Equals))
+			{
+				for (int32 I = 0; I < UE_ARRAY_COUNT(SlowSteps); ++I)
+				{
+					if (SlowSteps[I] > Speed + 0.01f) { Speed = SlowSteps[I]; break; }
+				}
+			}
+			if (PC->WasInputKeyJustPressed(EKeys::N) || PC->WasInputKeyJustPressed(EKeys::Enter))
+			{
+				SwingViewerNext();
+			}
+			if (PC->WasInputKeyJustPressed(EKeys::P) || PC->WasInputKeyJustPressed(EKeys::R))
+			{
+				SwingViewerPrev();
+			}
+			if (PC->WasInputKeyJustPressed(EKeys::L))
+			{
+				PlayTime = -0.35f;
+				BatLook = FVector::ZeroVector;
+			}
+			if (PC->WasInputKeyJustPressed(EKeys::T))
+			{
+				bSwingViewerTakes = !bSwingViewerTakes;
+			}
+			if (PC->WasInputKeyJustPressed(EKeys::Z))
+			{
+				bZoneOn = !bZoneOn;
+			}
+			if (PC->WasInputKeyJustPressed(EKeys::Escape) || PC->WasInputKeyJustPressed(EKeys::Q))
+			{
+				FPlatformMisc::RequestExit(false);
+			}
+			bTabHeld = false;
+		}
+		else
+		{
 		// S: save the pitch on screen, with a comment (BbSavePlay).
 		if (PC->WasInputKeyJustPressed(EKeys::S) && Presented.bValid && !bSavedPlay)
 		{
@@ -3794,13 +4132,14 @@ void ABbDirector::Tick(float DeltaSeconds)
 		}
 		if (PC->WasInputKeyJustPressed(EKeys::C))
 		{
-			CameraMode = (CameraMode + 1) % 3;
+			CameraMode = (CameraMode + 1) % 5;
 		}
 		if (PC->WasInputKeyJustPressed(EKeys::Escape) || PC->WasInputKeyJustPressed(EKeys::Q))
 		{
 			FPlatformMisc::RequestExit(false);
 		}
 		bTabHeld = PC->IsInputKeyDown(EKeys::Tab);
+		}
 	}
 
 	// The first pitch resolves on a worker like every other (PLAN §3.4): until it is ready
@@ -4009,6 +4348,51 @@ void ABbDirector::Tick(float DeltaSeconds)
 				}
 			}
 		}
+		// -BbSwingStrip: 10 ms multi-angle capture (side, pitcher, top) of first hit, whiff, and take.
+		int32 SwingStripCamAngle = SwingStripAngle;
+		if (bSwingStrip && !bReset && Current.bValid && SwingStripKind >= 0)
+		{
+			const float TakeEnd = (PitchEndT >= 0.f ? PitchEndT : 0.45f) + 0.22f;
+			const float SwingEnd = BatNote.EndT + (BatNote.PeakTurnDeg >= 65.f ? 0.14f : 0.12f);
+			const float EndAt = FMath::Min(SwingStripKind < 2 ? SwingEnd : TakeEnd, Current.Info.duration_s + HoldAfter - 0.05f);
+			if (PlayTime >= SwingStripT)
+			{
+				PlayTime = SwingStripT;
+				if (SwingStripSettle == 0)
+				{
+					SwingStripSettle = 1;
+				}
+				else
+				{
+					static const TCHAR* Kinds[3] = { TEXT("hit"), TEXT("whiff"), TEXT("take") };
+					static const TCHAR* Angles[4] = { TEXT("side"), TEXT("pitcher"), TEXT("catcher"), TEXT("top") };
+					const int32 Ms = FMath::RoundToInt(SwingStripT * 1000.f);
+					const FString MsTag = Ms < 0 ? FString::Printf(TEXT("m%03d"), -Ms) : FString::Printf(TEXT("p%03d"), Ms);
+					const FString Name = FPaths::Combine(FPaths::ProjectSavedDir(), TEXT("Shots"),
+						FString::Printf(TEXT("swingstrip_%s_%s_%03d_%sms.png"), Kinds[SwingStripKind], Angles[SwingStripAngle], SwingStripFrame, *MsTag));
+					FScreenshotRequest::RequestScreenshot(Name, false, false);
+					// Keep camera on the just-requested angle for this rendered frame.
+					SwingStripCamAngle = SwingStripAngle;
+					SwingStripSettle = 0;
+					if (++SwingStripAngle >= 4)
+					{
+						SwingStripAngle = 0;
+						SwingStripT += 0.01f;
+						++SwingStripFrame;
+						if (SwingStripT > EndAt)
+						{
+							UE_LOG(LogBb, Display, TEXT("BB_SWINGSTRIP done kind=%s frames=%d"), Kinds[SwingStripKind], SwingStripFrame);
+							bSwingStripDone[SwingStripKind] = true;
+							SwingStripKind = -1;
+							if (bSwingStripDone[0] && bSwingStripDone[1] && bSwingStripDone[2])
+							{
+								BenchSeconds = FMath::Max(BenchSeconds, (float)Wall + 1.5f);
+							}
+						}
+					}
+				}
+			}
+		}
 		// -BbSlideShots, -BbDiveShots: the play held on each of the slide's or the dive's
 		// moments (NoteSlides lists them) and photographed.
 		if (!bReset && Current.bValid && ExtraShotNext < ExtraShots.Num())
@@ -4106,6 +4490,18 @@ void ABbDirector::Tick(float DeltaSeconds)
 		}
 		if (bHave)
 		{
+			if (!bReset && BatNote.bSwing && PlayTime > T && PlayTime <= BatNote.EndT)
+			{
+				// A swing and a miss: the play is over at the catch, but the swing is not. The
+				// bat's own track runs on to its finish, so read it at the swing's time.
+				BbFrame Late;
+				if (Sim->Sample(Current, PlayTime, Late) && Late.has_bat != 0)
+				{
+					Frame.has_bat = 1;
+					FMemory::Memcpy(Frame.bat_knob, Late.bat_knob, sizeof(Frame.bat_knob));
+					FMemory::Memcpy(Frame.bat_tip, Late.bat_tip, sizeof(Frame.bat_tip));
+				}
+			}
 			if (!Skel.Ok())
 			{
 				// Without the coded motions the bat is the sim's alone, in nobody's hands.
@@ -4127,16 +4523,77 @@ void ABbDirector::Tick(float DeltaSeconds)
 			}
 			{
 				// What the batter's body goes by besides the bat. In a pitch these follow from
-				// play time alone, so a held or replayed moment shows the same pose.
-				const bool bSwinging = !bReset && BatNote.bSwing && PlayTime >= BatNote.StartT && PlayTime <= BatNote.EndT;
-				BatSwingW = bSwinging ? FMath::SmoothStep(BatNote.StartT, FMath::Max(BatNote.LaunchT, BatNote.StartT + 0.01f), PlayTime) : FMath::FInterpConstantTo(BatSwingW, 0.f, SimDt, 1.f / 0.45f);
-				// He strides at every pitch, swing or no: up as the ball is let go, down 0.17 s on.
-				BatStride = !bReset && PlayTime > -0.2f ? FMath::SmoothStep(-0.2f, 0.17f, PlayTime) : FMath::FInterpConstantTo(BatStride, 0.f, SimDt, 2.f);
-				const bool bEase = bReset ? ResetDuration - ResetTime >= SetLeadS : BatNote.bSwing && PlayTime > BatNote.EndT + 0.3f;
-				BatRest = FMath::FInterpConstantTo(BatRest, bEase ? 1.f : 0.f, SimDt, 2.f);
-				// His eyes: on the pitcher, then on the ball (not all the way back into the mitt).
-				const FVector See = bReset || PlayTime < 0.f || !bBallShown ? ToUE(0.0, 17.0, 1.8) : ToUE(Frame.ball[0], FMath::Max(Frame.ball[1], -0.5f), Frame.ball[2]);
-				BatLook = BatLook.IsZero() ? See : FMath::VInterpTo(BatLook, See, SimDt, 12.f);
+				// play time alone, so a held, replayed, or strip-captured moment shows the exact same pose.
+				const bool bFullSwing = BatNote.bSwing && BatNote.PeakTurnDeg >= 65.f;
+				const float PostEnd = BatNote.EndT + (bFullSwing ? BatHoldS : 0.f);
+				const float TakeEnd = (PitchEndT >= 0.f ? PitchEndT : 0.45f) + 0.18f;
+				const float RecoverT = BatNote.bSwing ? PostEnd : TakeEnd;
+				if (!bReset)
+				{
+					if (BatNote.bSwing && PlayTime >= BatNote.BeginT)
+					{
+						// (Everything the swing adds to the body starts from nothing at its
+						// begin, so this only has to be on by the time anything has moved.)
+						const float Up = FMath::SmoothStep(BatNote.BeginT, BatNote.BeginT + 0.015f, PlayTime);
+						const float Down = 1.f - FMath::SmoothStep(PostEnd, PostEnd + BatReturnS, PlayTime);
+						BatSwingW = Up * Down;
+					}
+					else
+					{
+						BatSwingW = 0.f;
+					}
+					// Swing v3 (PLAN D23): sim's bat track ends at the batter's finish pose (t_c + 0.34 s),
+					// so body wrap ramps smoothly over the last BatFollowS (0.22 s) into BatNote.EndT.
+					const float WrapStart = FMath::Max(BatNote.LaunchT + 0.16f, BatNote.EndT - BatFollowS);
+					BatFollow = (bFullSwing && PlayTime > WrapStart)
+						? FMath::SmoothStep(WrapStart, BatNote.EndT, PlayTime) * (1.f - FMath::SmoothStep(PostEnd, PostEnd + BatReturnS * 0.6f, PlayTime))
+						: 0.f;
+					// Fortenbaugh (2011) [4] release-anchored pre-swing clock (Q41/Q42, review P2-2):
+					// Load, inward coil, stride, soft closed foot plant, and early hip turn run on
+					// fixed offsets from pitch release (ZERO dependence on PitchEndT) synchronized
+					// to the sim's PRE_SWING_LOAD_S = 0.22 s bat load, so fastballs, curveballs,
+					// swings, and takes produce identical pre-decision body motion.
+					constexpr float TLoadStart = -0.30f;
+					constexpr float TFootOff   = -0.10f;
+					constexpr float TFootDown  =  0.21f;
+					constexpr float TLoadPeak  =  0.22f; // matches sim PRE_SWING_LOAD_S
+					constexpr float TCommit    =  0.22f; // Q42 early hip initiation (post-load)
+					BatLoad = FMath::SmoothStep(TLoadStart, TLoadPeak, PlayTime) * (1.f - FMath::SmoothStep(RecoverT, RecoverT + 0.45f, PlayTime));
+					BatStride = FMath::SmoothStep(TFootOff, TFootDown, PlayTime) * (1.f - FMath::SmoothStep(RecoverT, RecoverT + 0.55f, PlayTime));
+					BatLift = (PlayTime > TFootOff && PlayTime < TFootDown) ? FMath::Sin(PI * FMath::SmoothStep(TFootOff, TFootDown, PlayTime)) : 0.f;
+					BatPlant = FMath::SmoothStep(TFootDown, TCommit + 0.05f, PlayTime) * (1.f - FMath::SmoothStep(RecoverT, RecoverT + 0.50f, PlayTime));
+					// Q42: hips begin opening after load peak on every pitch, and hold up cleanly
+					// after 0.42 s on a take. A swing carries on from the early turn as it stands
+					// when he begins (until then it is a take's, to the moment), and it goes back
+					// with the rest of him afterwards.
+					const float HoldUpAt = BatNote.bSwing ? FMath::Min(PlayTime, BatNote.BeginT) : PlayTime;
+					BatEarlyOpen = FMath::SmoothStep(TCommit, TCommit + 0.09f, PlayTime) * (1.f - FMath::SmoothStep(0.42f, 0.62f, HoldUpAt))
+						* (BatNote.bSwing ? 1.f - FMath::SmoothStep(RecoverT, RecoverT + 0.45f, PlayTime) : 1.f);
+					BatWaggle = PlayTime < TLoadStart ? PlayTime * 2.8f : 0.f;
+					BatRest = FMath::SmoothStep(RecoverT + 0.15f, RecoverT + 0.65f, PlayTime);
+				}
+				else
+				{
+					BatSwingW = FMath::FInterpConstantTo(BatSwingW, 0.f, SimDt, 1.f / 0.45f);
+					BatFollow = FMath::FInterpConstantTo(BatFollow, 0.f, SimDt, 1.f / 0.45f);
+					BatLoad = FMath::FInterpConstantTo(BatLoad, 0.f, SimDt, 2.5f);
+					BatStride = FMath::FInterpConstantTo(BatStride, 0.f, SimDt, 2.f);
+					BatPlant = FMath::FInterpConstantTo(BatPlant, 0.f, SimDt, 2.f);
+					BatEarlyOpen = FMath::FInterpConstantTo(BatEarlyOpen, 0.f, SimDt, 3.f);
+					BatLift = 0.f;
+					BatWaggle = 0.f;
+					BatRest = FMath::FInterpConstantTo(BatRest, ResetDuration - ResetTime >= SetLeadS ? 1.f : 0.f, SimDt, 2.f);
+				}
+				// His eyes: on the pitcher, then on the ball; on a swing, hold down on the contact
+				// zone through early extension (~80 ms) before lifting to track the batted ball.
+				const FVector LiveSee = bReset || PlayTime < 0.f || !bBallShown ? ToUE(0.0, 17.0, 1.8) : ToUE(Frame.ball[0], FMath::Max(Frame.ball[1], -0.5f), Frame.ball[2]);
+				FVector See = LiveSee;
+				if (!bReset && BatNote.bSwing && BatNote.ContactLookT >= 0.f && PlayTime >= BatNote.ContactLookT)
+				{
+					const float LiftEyes = FMath::SmoothStep(BatNote.ContactLookT + 0.08f, BatNote.ContactLookT + 0.18f, PlayTime);
+					See = FMath::Lerp(BatNote.ContactLookAt, LiveSee, LiftEyes);
+				}
+				BatLook = (BatLook.IsZero() || bSwingStrip) ? See : FMath::VInterpTo(BatLook, See, SimDt, 12.f);
 			}
 			// Slots below MaxActors show the frame's actors; the rest, players walking off.
 			const int32 Pool = Bodies.Num();
@@ -4152,6 +4609,13 @@ void ABbDirector::Tick(float DeltaSeconds)
 					if (bShow)
 					{
 						A = Frame.actors[I];
+						// The swing's strip and viewer look at the batter alone: the catcher is
+						// not drawn, or he stands up into the side camera's view of a ball hit.
+						if ((bSwingViewer || (bSwingStrip && SwingStripKind >= 0)) && BatNote.bBat && (A.agent & 0x80) != 0
+							&& FVector2D::DistSquared(FVector2D(A.pos[0], A.pos[1]), BatNote.Spot) < 4.0 * 4.0)
+						{
+							bShow = false;
+						}
 					}
 					if (bShow && bReset && I < Movers.Num())
 					{
@@ -4490,7 +4954,77 @@ void ABbDirector::Tick(float DeltaSeconds)
 				}
 			}
 			UpdateCamera(Frame, DeltaSeconds);
-			if (bMotionShots && !bReset && MotionStrip >= 3 && MotionStrip <= 5)
+			if (bSwingViewer && !bReset && BatNote.bBat)
+			{
+				// Four swing-review camera angles locked on the batter:
+				// 0 Open Side, 1 Pitcher's View, 2 Behind Catcher (cage view), 3 Overhead.
+				const double Side = BatNote.bLeftBox ? 1.0 : -1.0;
+				FVector Eye, Look;
+				float Fov = 42.f;
+				if (SwingViewerAngle == 0)
+				{
+					Eye = ToUE(-Side * 3.55, 0.30, 1.12);
+					Look = ToUE(BatNote.Spot.X * 0.65, BatNote.Spot.Y + 0.14, 0.96);
+					Fov = 42.f;
+				}
+				else if (SwingViewerAngle == 1)
+				{
+					Eye = ToUE(-Side * 0.85, 4.90, 1.32);
+					Look = ToUE(BatNote.Spot.X * 0.55, BatNote.Spot.Y + 0.10, 0.96);
+					Fov = 36.f;
+				}
+				else if (SwingViewerAngle == 2)
+				{
+					Eye = ToUE(BatNote.Spot.X * 0.80, -4.55, 1.65);
+					Look = ToUE(BatNote.Spot.X * 0.50, BatNote.Spot.Y + 0.18, 0.96);
+					Fov = 44.f;
+				}
+				else
+				{
+					Eye = ToUE(BatNote.Spot.X - Side * 0.45, BatNote.Spot.Y - 0.25, 4.30);
+					Look = ToUE(BatNote.Spot.X * 0.55, BatNote.Spot.Y + 0.18, 0.90);
+					Fov = 42.f;
+				}
+				Camera->SetActorLocationAndRotation(Eye, (Look - Eye).Rotation());
+				Camera->GetCameraComponent()->SetFieldOfView(Fov);
+				ShownCam = -1;
+			}
+			else if (bSwingStrip && !bReset && SwingStripKind >= 0)
+			{
+				// Four angles on the batter, the same rig as -BbSwingViewer: 0 open side, 1 pitcher's view,
+				// 2 behind the catcher, 3 overhead.
+				const double Side = BatNote.bLeftBox ? 1.0 : -1.0;
+				FVector Eye, Look;
+				float Fov = 42.f;
+				if (SwingStripCamAngle == 0)
+				{
+					Eye = ToUE(-Side * 3.55, 0.30, 1.12);
+					Look = ToUE(BatNote.Spot.X * 0.65, BatNote.Spot.Y + 0.14, 0.96);
+					Fov = 42.f;
+				}
+				else if (SwingStripCamAngle == 1)
+				{
+					Eye = ToUE(-Side * 0.85, 4.90, 1.32);
+					Look = ToUE(BatNote.Spot.X * 0.55, BatNote.Spot.Y + 0.10, 0.96);
+					Fov = 36.f;
+				}
+				else if (SwingStripCamAngle == 2)
+				{
+					Eye = ToUE(BatNote.Spot.X * 0.80, -4.55, 1.65);
+					Look = ToUE(BatNote.Spot.X * 0.50, BatNote.Spot.Y + 0.18, 0.96);
+					Fov = 44.f;
+				}
+				else
+				{
+					Eye = ToUE(BatNote.Spot.X - Side * 0.45, BatNote.Spot.Y - 0.25, 4.30);
+					Look = ToUE(BatNote.Spot.X * 0.55, BatNote.Spot.Y + 0.18, 0.90);
+					Fov = 42.f;
+				}
+				Camera->SetActorLocationAndRotation(Eye, (Look - Eye).Rotation());
+				Camera->GetCameraComponent()->SetFieldOfView(Fov);
+				ShownCam = -1;
+			}
+			else if (bMotionShots && !bReset && MotionStrip >= 3 && MotionStrip <= 5)
 			{
 				// The batter: from across the plate, in front of him (a ball hit, a pitch taken);
 				// from the mound's side of him (a swing and a miss).
@@ -4637,8 +5171,32 @@ void ABbDirector::Tick(float DeltaSeconds)
 					CallsLogged = Called;
 				}
 			}
-			static const TCHAR* CamNames[3] = { TEXT("broadcast"), TEXT("behind home"), TEXT("overhead") };
-			if (bSavedPlay)
+			static const TCHAR* CamNames[5] = { TEXT("broadcast"), TEXT("behind home"), TEXT("overhead"), TEXT("batter side"), TEXT("batter overhead") };
+			if (bSwingViewer)
+			{
+				static const TCHAR* AngleNames[4] = { TEXT("1: Open Side"), TEXT("2: Pitcher View"), TEXT("3: Behind Catcher"), TEXT("4: Overhead") };
+				const TCHAR* KindStr = !BatNote.bSwing ? TEXT("TAKE")
+					: (In.contact_s >= 0.f ? TEXT("CONTACT") : (BatNote.PeakTurnDeg < 65.f ? TEXT("CHECK SWING") : TEXT("WHIFF")));
+				const int32 Ms = FMath::RoundToInt(PlayTime * 1000.f);
+				const FString MsStr = Ms >= 0 ? FString::Printf(TEXT("+%03d ms"), Ms) : FString::Printf(TEXT("-%03d ms"), -Ms);
+				Hud->Replay = FString::Printf(TEXT("SWING VIEWER  |  %s  |  t = %s  |  %.2fx%s  |  Play #%u (%s %s)  |  %s"),
+					AngleNames[FMath::Clamp(SwingViewerAngle, 0, 3)],
+					*MsStr,
+					Speed,
+					bPaused ? TEXT(" [PAUSED]") : TEXT(""),
+					In.play_index,
+					BatNote.bLeftBox ? TEXT("LHB") : TEXT("RHB"),
+					KindStr,
+					bSwingViewerTakes ? TEXT("SWINGS + TAKES") : TEXT("SWINGS ONLY"));
+				Hud->HomeRunAlpha = 0.f;
+				Hud->SavedCommentTitle.Reset();
+				Hud->SavedComment.Reset();
+				Hud->SavedErrorTitle.Reset();
+				Hud->SavedErrorBody.Reset();
+				Hud->SavedWarning.Reset();
+				Hud->Footer = TEXT("1-4/C: camera   Space: pause   Left/Right: +-10ms   Down/Up: +-50ms   -/=: speed   N/P: next/prev   L: restart   T: takes   Z: zone   Q: quit");
+			}
+			else if (bSavedPlay)
 			{
 				FString CommitTag = SavedPlay.Commit.IsEmpty() ? TEXT("unknown") : SavedPlay.Commit;
 				if (SavedPlay.bCommitInferred)
@@ -4857,7 +5415,30 @@ void ABbDirector::Tick(float DeltaSeconds)
 		Presented.Len = Current.Len;
 		Presented.Info = Current.Info;
 		Presented.Before = Before;
-		if (bSavedPlay)
+		if (bSwingViewer)
+		{
+			// Swing-only review studio: skip takes / advance immediately without walk-back resets,
+			// and loop the active swing cleanly from stance (-0.35 s) through follow-through.
+			if (bSwingViewerAdvance && !bGameOver)
+			{
+				if (bPending && Pending.IsReady())
+				{
+					FBbPlay Next = Pending.Get();
+					bPending = false;
+					BeginPlayback(MoveTemp(Next));
+					if (!bGameOver)
+					{
+						RequestNext();
+					}
+				}
+			}
+			else if (!bPaused && PlayTime >= SwingViewerEndT())
+			{
+				PlayTime = -0.35f;
+				BatLook = FVector::ZeroVector;
+			}
+		}
+		else if (bSavedPlay)
 		{
 			// Single recorded play: hold at the end until R restarts or Q quits.
 		}
@@ -4871,7 +5452,11 @@ void ABbDirector::Tick(float DeltaSeconds)
 			bReplay = false;
 			UE_LOG(LogBb, Display, TEXT("BB_REPLAY end play=%u"), Current.Info.play_index);
 		}
-		if (bReplay && ReplayIdx < History.Num())
+		if (bSwingViewer)
+		{
+			// Handoff and looping handled above; never run walk-back resets in swing-viewer mode.
+		}
+		else if (bReplay && ReplayIdx < History.Num())
 		{
 			// A replayed pitch runs straight on into the next one.
 			if (PlayTime >= Current.Info.duration_s + HoldAfter)

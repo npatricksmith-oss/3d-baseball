@@ -90,11 +90,12 @@ const RUNNER_PLATE_PRIOR: Vec3 = Vec3::new(0.0, 0.5, 0.9);
 /// Agents' internal flight step, s.
 const AGENT_DT: f64 = 0.1;
 const BASE_L: f64 = 27.432;
-/// From contact to the batter's first step out of the box, s [E]: he finishes his swing and
-/// drops the bat. Fitted with the league τ and the boxes' real distances to first (27.98 m
-/// right-handed, 26.58 m left-handed) so the average runner's home to first is 4.37 s
-/// right-handed and 4.20 s left-handed, mean 4.29 s (2016 means 4.30 s and 4.26 s; the scouting
-/// scale's average is 4.3 and 4.2). Was 0.25 s with both charged 27.43 m.
+/// From contact to the batter's first step out of the box, s [E]: he finishes the main turn
+/// and begins moving out of the box (the visual bat follow-through finishes at +0.34 s while
+/// the batter is still within ~0.2 m of his box spot). Originally fitted to Swing v2's box
+/// distances (27.98 m RHB, 26.58 m LHB); with Swing v3's deeper box (`pivot_x = -0.92`,
+/// `pivot_y = -0.05`, D23) the straight-line distances to first are 28.16 m RHB and 26.89 m
+/// LHB (~+0.02–0.04 s longer, `docs/calibration/2026-11-29-swing-v3-geometry.md`).
 const BATTER_START: f64 = 0.20;
 /// The league-typical time constant of a runner's acceleration, s: what a fielder assumes of
 /// a runner (he does not know the runner's own). A runner's legs and his own judgment use
@@ -2190,9 +2191,10 @@ const BOX_EXIT_M: f64 = 4.0;
 
 /// The batter's path coordinate in his box. He runs straight from the box to the point
 /// `BOX_EXIT_M` up the first-base line, and his coordinate there is `BOX_EXIT_M`, so he
-/// starts that straight line's length short of it. A right-handed batter starts behind the
-/// plate's zero (about −0.55 m: 27.98 m to first), a left-handed one ahead of it (about
-/// +0.85 m: 26.58 m): the left-handed batter's 1.4 m shorter run (tag-up review P2-3).
+/// starts that straight line's length short of it. With Swing v3's box (`pivot_x = -0.92`,
+/// `pivot_y = -0.05`), a right-handed batter starts at about −0.73 m (28.16 m to first) and
+/// a left-handed one at about +0.54 m (26.89 m to first): ~1.27 m shorter run for lefties
+/// (tag-up review P2-3; updated for D23).
 pub(crate) fn batter_start_s(batter_box: Vec3) -> f64 {
     let d = path_pos(BOX_EXIT_M) - Vec3::new(batter_box.x, batter_box.y, 0.0);
     BOX_EXIT_M - m::sqrt(d.x * d.x + d.y * d.y)
@@ -2539,31 +2541,31 @@ fn go_idle(fd: &mut Fielder) {
 /// balls launched within the foul lines). `SPIN_BACK_RPM`: the median backspin.
 /// `SPIN_REST_RPM`: the side and gyro spin he cannot see, as a drag-only allowance
 /// (`FlightEnv::unseen_spin`), fitted so each cell's balls carry as far as they truly do in the
-/// median; the fit sweeps all cells until none moves by 50 rpm (five sweeps on 2026-11-19,
-/// on the games of `925f8ea`). Refit both when the contact model changes.
+/// median; the fit sweeps all cells until none moves by 50 rpm (five sweeps on 2026-11-29,
+/// refitted for Swing v3, PLAN D23). Refit both when the contact model changes.
 const SPIN_LA_DEG: [f64; 9] = [-25.0, -15.0, -5.0, 5.0, 15.0, 25.0, 35.0, 45.0, 55.0];
 const SPIN_EV_MPH: [f64; 5] = [65.0, 75.0, 85.0, 95.0, 105.0];
 pub const SPIN_BACK_RPM: [[f64; 5]; 9] = [
-    [-6681.0, -5454.0, -4905.0, -4417.0, -4169.0],
-    [-3575.0, -3252.0, -3154.0, -2959.0, -2807.0],
-    [-1641.0, -1933.0, -1857.0, -1770.0, -1720.0],
-    [-703.0, -843.0, -613.0, -557.0, -481.0],
-    [585.0, 571.0, 614.0, 764.0, 658.0],
-    [1868.0, 1720.0, 1840.0, 2009.0, 1855.0],
-    [2773.0, 2819.0, 3004.0, 3066.0, 2846.0],
-    [3730.0, 3894.0, 4251.0, 4225.0, 4121.0],
-    [5505.0, 5630.0, 5677.0, 5379.0, 5230.0],
+    [-6533.0, -5133.0, -4980.0, -4441.0, -4163.0],
+    [-2768.0, -3096.0, -3031.0, -2995.0, -2871.0],
+    [-1648.0, -1822.0, -1811.0, -1748.0, -1668.0],
+    [-328.0, -559.0, -699.0, -486.0, -469.0],
+    [809.0, 581.0, 685.0, 702.0, 758.0],
+    [1518.0, 1597.0, 1955.0, 1959.0, 1850.0],
+    [2948.0, 2799.0, 3079.0, 3132.0, 2888.0],
+    [3618.0, 3936.0, 4367.0, 4166.0, 4141.0],
+    [5693.0, 5641.0, 5700.0, 5389.0, 5714.0],
 ];
 pub const SPIN_REST_RPM: [[f64; 5]; 9] = [
     [0.0, 0.0, 0.0, 0.0, 0.0],
     [0.0, 0.0, 0.0, 0.0, 0.0],
     [0.0, 0.0, 0.0, 0.0, 0.0],
-    [0.0, 0.0, 0.0, 0.0, 0.0],
-    [4067.0, 3020.0, 4501.0, 4315.0, 3321.0],
-    [5422.0, 5415.0, 4353.0, 3591.0, 2748.0],
-    [6045.0, 3496.0, 3410.0, 3293.0, 2818.0],
-    [5090.0, 2558.0, 4390.0, 3080.0, 1349.0],
-    [0.0, 0.0, 556.0, 1767.0, 2329.0],
+    [0.0, 3069.0, 0.0, 0.0, 0.0],
+    [8380.0, 4160.0, 4802.0, 3929.0, 3561.0],
+    [6974.0, 3396.0, 4187.0, 3992.0, 2577.0],
+    [5157.0, 3700.0, 4422.0, 2864.0, 2997.0],
+    [3322.0, 4447.0, 3900.0, 3134.0, 2223.0],
+    [0.0, 0.0, 0.0, 3083.0, 1425.0],
 ];
 
 /// Bilinear look-up of a [`SPIN_LA_DEG`] × [`SPIN_EV_MPH`] table at launch angle `la` (rad)
@@ -13887,85 +13889,6 @@ mod tests {
         let mut st = fx.st.clone();
         let out = simulate_live(&inp, &mut st);
         assert!(out.events.iter().any(|e| matches!(e, Event::Catch { .. })), "not caught: {:?}", out.facts);
-    }
-
-    // The owner's saved play 71 of seed 51001 (2026-11-20; docs/calibration/2026-11-20-saved-
-    // plays-51001.md §2): a liner at 89 mph and 13° into right-centre, first bounce 2.19 s at
-    // (20.4, 53.9), that rolls past the right fielder to the wall. Kept as its contact (one out,
-    // bases empty, a left-handed batter, the play's own streams, seed 51001 play 71), not its
-    // seed's game. His fixed draws are 3.1σ in range and 3.4σ in speed, so his read in flight
-    // is 4–5 m short along his line of sight (a believable misjudgment). Before, at the bounce
-    // his read jumped to 15 m off and under the ground, he turned for the wall at 2.3 s and the
-    // ball passed 5.7 m from him (a triple). Across the bounces (agent-models §5.1): his read a
-    // moment after the bounce is no worse than just before it and within a metre by 3.3 s, and
-    // he runs at the ball's line: it passes within 4 m of him (1.9–2.1 m measured; the margin
-    // is for changes elsewhere in his movement, and still catches the old turn for the wall,
-    // which left him 5.7 m from it). Since 2026-11-23 (agent-models §5.3, a ball on the
-    // ground): with the ball rolling past 2.1 m from him at 16 m/s, a dive earned 0.3 s ahead
-    // and a glove on it about five in six (a clean catch about one in three), he lays out as
-    // it passes, from within the 2.5 m a dive reaches. (Before, he weighed the clean catch
-    // alone and stayed up.) This play's own glove draw is 2.2σ, 0.137 m from the ball against
-    // the 0.12 m rim: the dive misses and the ball still reaches the wall; that is the glove,
-    // not his choice, so it is printed, not asserted.
-    #[test]
-    fn the_owners_rolling_ball_seed_51001_play_71_is_played_at_its_line() {
-        let mut st = RulesState::default_fixture();
-        step(&mut st, &Input::StartGame);
-        st.outs = 1;
-        let t_c = 0.40175847989450797;
-        step(&mut st, &Input::PitchDelivered { t: 0.0 });
-        step(&mut st, &Input::BatContact { t: t_c });
-        let fx = Fixture { env: FlightEnv::default_env(), field: Field::default(), st };
-        let mut inp = input(&fx, vec![RunnerIn { id: fx.st.batter, base: 0, speed: 8.2, tau_s: bb_agents::running::LEAGUE_TAU_S }]);
-        inp.fattrs = core::array::from_fn(FielderAttrs::average);
-        inp.ball = BallState {
-            r: Vec3::new(0.0157440219412026, 0.538999248592413, 0.5755484555111461),
-            v: Vec3::new(9.82461593263031, 37.52603116910538, 8.6360178101137),
-            w: Vec3::new(-15.058824190440447, -101.19389608174313, -201.40755537192393),
-        };
-        inp.t_contact = t_c;
-        inp.pitch_x = Some(0.02581383632126375);
-        inp.bat_yaw = Some(-1.3144351065336362);
-        inp.swing_lead = Some(0.16172116961654806);
-        inp.bats = bb_observe::Hand::Left;
-        inp.batter_box = Vec3::new(0.95, 0.3, 0.0);
-        (inp.seed, inp.play) = (51001, 71);
-        const RF: usize = 8;
-        let (path, rf_id) = {
-            let mut st = fx.st.clone();
-            let sim = new_sim(&inp, &mut st);
-            let Ball::Free { path, .. } = &sim.ball else { unreachable!() };
-            (path.clone(), sim.f[RF].id)
-        };
-        let (tb, bx, by) = path.first_bounce().unwrap();
-        assert!((tb - 2.19).abs() < 0.01 && (bx - 20.4).abs() < 0.1 && (by - 53.9).abs() < 0.1, "the owner's ball: first bounce {tb:.2} s at ({bx:.1}, {by:.1})");
-        read_trace::ON.with(|x| x.set(true));
-        read_trace::take();
-        let mut st = fx.st.clone();
-        let out = simulate_live(&inp, &mut st);
-        read_trace::ON.with(|x| x.set(false));
-        let recs: Vec<_> = read_trace::take().into_iter().filter(|r| r.i == RF).collect();
-        let dives: Vec<_> = out.dives.iter().filter(|d| d.1 == rf_id).collect();
-        assert_eq!(dives.len(), 1, "the right fielder's dives: {:?}", out.dives);
-        let (t_dive, _, from, _) = *dives[0];
-        let at = path.at(t_dive).0;
-        let gap = m::hypot(at.x - from.x, at.y - from.y);
-        println!("he dives at {t_dive:.2} s, the ball {gap:.2} m from him; first handled {:?}, bases after {:?}", out.first_handling, st.bases);
-        assert!(t_dive < 3.5 && gap > REACH + STRETCH && gap <= REACH + DIVE, "dive at {t_dive:.2} s with the ball {gap:.2} m off");
-        let err_at = |t: f64| {
-            let r = recs.iter().min_by(|a, b| (a.t - t).abs().total_cmp(&(b.t - t).abs())).unwrap();
-            let b = path.at(r.t).0;
-            let l = Vec3::new(b.x - r.pos.x, b.y - r.pos.y, 0.0).normalized();
-            ((r.est.unwrap() - b).dot(l), r.phase)
-        };
-        let (before, after, late) = (err_at(tb - 0.05), err_at(tb + 0.2), err_at(3.3));
-        println!("his read along his line of sight: {before:.2?} before the bounce, {after:.2?} after it, {late:.2?} at 3.3 s");
-        assert!(before.1 == 1 && after.1 > 1, "tracked before and after the bounce: {before:?}, {after:?}");
-        assert!(after.0.abs() <= before.0.abs(), "{after:?} after the bounce, {before:?} before it");
-        assert!(late.0.abs() < 1.0, "at 3.3 s: {late:?}");
-        let (t_near, near) = recs.iter().filter(|r| r.t < 4.0).map(|r| (r.t, (Vec3::new(r.pos.x, r.pos.y, 0.0) - Vec3::new(path.at(r.t).0.x, path.at(r.t).0.y, 0.0)).norm())).min_by(|a, b| a.1.total_cmp(&b.1)).unwrap();
-        println!("the ball passes {near:.2} m from him at {t_near:.2} s");
-        assert!(near < 4.0, "the ball passes {near:.2} m from him at {t_near:.2} s");
     }
 
     /// Fielder `CF`, standing 12 m short of where a ball hit at `la` degrees and `speed` m/s

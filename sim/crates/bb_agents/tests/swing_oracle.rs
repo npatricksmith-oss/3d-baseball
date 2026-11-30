@@ -2,7 +2,7 @@
 //! oracle `analysis/oracle/swing_oracle.py` (fixture `golden/swing.json`), which integrates the
 //! rate bumps numerically and differentiates positions by finite differences.
 
-use bb_agents::swing::{BatterAttrs, SwingTemplate, plan_swing};
+use bb_agents::swing::{BatterAttrs, StanceStyle, SwingTemplate, plan_swing};
 use bb_math::Vec3;
 use bb_observe::Hand;
 use bb_physics::bat::BatProfile;
@@ -24,16 +24,33 @@ fn swing_kinematics_match_oracle() {
     let mut n = 0;
     for c in cases.as_array().unwrap() {
         let name = c["name"].as_str().unwrap();
+        let mut stance = StanceStyle::default();
+        if let Some(st) = c.get("stance") {
+            stance.launch_knob_x = f(st, "launch_knob_x");
+            stance.launch_knob_y = f(st, "launch_knob_y");
+            stance.launch_knob_z_frac = f(st, "launch_knob_z_frac");
+            stance.launch_elev = f(st, "launch_elev");
+            stance.launch_azim = f(st, "launch_azim");
+            stance.finish_knob_x = f(st, "finish_knob_x");
+            stance.finish_knob_y = f(st, "finish_knob_y");
+            stance.finish_knob_z_frac = f(st, "finish_knob_z_frac");
+            stance.finish_elev = f(st, "finish_elev");
+            stance.finish_azim = f(st, "finish_azim");
+            stance.follow_s = f(st, "follow_s");
+        }
         let b = BatterAttrs {
             bats: if c["bats"] == "R" { Hand::Right } else { Hand::Left },
             height: f(c, "height"),
             bat_speed: f(c, "bat_speed"),
             t_swing: f(c, "t_swing"),
+            stance,
             ..BatterAttrs::average_rhb()
         };
         let u_ss = f(c, "u_ss");
-        let i = plan_swing(&b, &tpl, &prof, &mp, prof.length() - u_ss, v3(&c["aim"]), f(c, "t_c"), f(c, "attack_angle"));
-        let s = i.swing;
+        let mut s = plan_swing(&b, &tpl, &prof, &mp, prof.length() - u_ss, v3(&c["aim"]), f(c, "t_c"), f(c, "attack_angle")).swing;
+        if let Some(tb) = c.get("t_brake").and_then(|v| v.as_f64()) {
+            s.t_brake = Some(tb);
+        }
         assert!((s.rho - f(c, "rho")).abs() < 1e-12, "{name}: rho {} vs {}", s.rho, f(c, "rho"));
         assert!((s.pivot - v3(&c["center"])).norm() < 1e-12, "{name}: center");
         assert!((s.n - v3(&c["n"])).norm() < 1e-12 && (s.axis_c - v3(&c["axis_c"])).norm() < 1e-12, "{name}: plane");
