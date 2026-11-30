@@ -144,25 +144,27 @@ fn wider_misses_keep_statcasts_bat_speed_spread() {
     }
 }
 
-// Statcast swing length 7.2–7.3 ft is measured over the active bat-tracking acceleration phase
-// (~last 80–93 ms of Fortenbaugh's full wrapped 3D swing; full 150 ms from the wrapped launch
-// pose is ~10 ft, docs/research/swing/9-step0-data.md §3). Over the last 85 ms (acceleration
-// into contact) the sweet spot travels ~7.2–7.6 ft and is longer on outside pitches than inside
-// in the hitting zone.
+// Full 150 ms 3D launch-to-contact sweet-spot arc (Fortenbaugh launch -> contact, ~10.0–10.6 ft;
+// docs/research/swing/9-step0-data.md §3). Note: Baseball Savant reports 7.2–7.3 ft for Statcast
+// swing length ("from start of tracking data until impact point") without defining the start-of-
+// tracking instant (open owner question, Opus review P1-1). Over the full 150 ms swing, outside
+// pitches travel meaningfully farther than inside pitches (Statcast sourced gap: 7.45 vs 7.13 ft,
+// +0.32 ft; bound 0.2–1.0 ft).
 #[test]
 fn swing_length_is_statcasts_and_longer_outside() {
     let r = rig();
     let mut all = vec![];
     for &(_, x) in &THIRDS {
         for &(_, h) in &HEIGHTS {
-            all.push(r.length_ft(&r.plan(r.aim(x, h), 0.4).swing, 0.4, 0.085));
+            all.push(r.length_ft(&r.plan(r.aim(x, h), 0.4).swing, 0.4, 0.150));
         }
     }
     let mu = mean(&all);
-    assert!((6.8..8.2).contains(&mu), "mean acceleration-phase swing length {mu:.2} ft over the grid (Statcast 7.2–7.3)");
-    let at = |x: f64| r.length_ft(&r.plan(r.aim(x, 0.5), 0.4).swing, 0.4, 0.040);
+    assert!((9.5..11.2).contains(&mu), "mean full-150ms 3D swing arc {mu:.2} ft over the grid (9-step0-data.md §3: 10.0–10.6 ft)");
+    let at = |x: f64| r.length_ft(&r.plan(r.aim(x, 0.5), 0.4).swing, 0.4, 0.150);
     let (inside, outside) = (at(-X_THIRD), at(X_THIRD));
-    assert!(outside > inside, "hitting-zone travel outside {outside:.2} ft must exceed inside {inside:.2} ft");
+    let gap = outside - inside;
+    assert!((0.2..1.0).contains(&gap), "outside {outside:.2} ft - inside {inside:.2} ft = {gap:.2} ft (Statcast sourced band 0.2–1.0 ft)");
 }
 
 // Swing path tilt by zone third, bottom / middle / top: Statcast 34.8 / 32.2 / 28.2° (this

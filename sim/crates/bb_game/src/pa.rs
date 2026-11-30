@@ -90,6 +90,10 @@ pub struct Matchup {
 /// capsule on the batter's side of the plate.
 const BODY_X: f64 = 0.80;
 const BODY_R: f64 = 0.16;
+/// Forward offset of the batter's torso capsule center from `SwingTemplate::pivot_y`, m [E]
+/// (places the body center at +0.07 m for the default deeper box `pivot_y = -0.05 m`,
+/// `docs/calibration/2026-11-29-swing-v3-geometry.md`).
+const HBP_BODY_Y_OFFSET_M: f64 = 0.12;
 
 impl Matchup {
     pub fn average() -> Self {
@@ -371,7 +375,7 @@ fn body_hit(mu: &Matchup, tr: &bb_physics::flight::Trajectory) -> bool {
         bb_observe::Hand::Left => 1.0,
     };
     let bx = side * BODY_X;
-    let by = mu.template.pivot_y + 0.12;
+    let by = mu.template.pivot_y + HBP_BODY_Y_OFFSET_M;
     let (z0, z1) = (0.25, 0.80 * mu.batter.height);
     let reach = BODY_R + mu.env.ball.radius;
     tr.knots.iter().any(|k| {

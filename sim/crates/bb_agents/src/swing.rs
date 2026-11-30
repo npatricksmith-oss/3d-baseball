@@ -245,6 +245,12 @@ pub struct SwingTemplate {
     pub follow_mid_elev: f64,
     /// Azimuth rate retention at the `+150 ms` extension knot as a fraction of the splice rate [E].
     pub follow_mid_rate_frac: f64,
+    /// Maximum peak launch-blend speed as a fraction of effective `bat_speed` [E] (prevents
+    /// mid-swing speed surges for slow batters or quick-hands swings from extreme stances).
+    pub launch_speed_budget: f64,
+    /// Unwrapped forward azimuth threshold for a checked swing to be ruled a swing, rad [E]
+    /// (rules-spec §4.5: `0.0` = perpendicular to the home–pitcher line).
+    pub check_swing_azim_rad: f64,
 }
 
 impl Default for SwingTemplate {
@@ -282,6 +288,8 @@ impl Default for SwingTemplate {
             follow_mid_s: 0.150,
             follow_mid_elev: 28.0 * DEG,
             follow_mid_rate_frac: 0.42,
+            launch_speed_budget: 0.72,
+            check_swing_azim_rad: 0.0,
         }
     }
 }
@@ -409,14 +417,15 @@ pub fn stance_bat_pose(b: &BatterAttrs, pivot_spot: Vec3) -> (Vec3, Vec3) {
 /// pitch (swing or take, Q42). Moves smoothly from static stance at `t = 0` to `(knob_l, az_l, el_l)`
 /// by `t_load_end` using C² quintic smoothstep. When `take_return` is `Some((t_ret, dur))`,
 /// eases back smoothly to static stance after the pitch passes.
-pub fn load_bat_pose(
+/// Pre-swing load state `(knob, az_unwrapped, el)` from static stance toward `launch_target`.
+pub fn load_bat_state(
     b: &BatterAttrs,
     pivot_spot: Vec3,
     launch_target: (Vec3, f64, f64),
     t: f64,
     t_load_end: f64,
     take_return: Option<(f64, f64)>,
-) -> (Vec3, Vec3) {
+) -> (Vec3, f64, f64) {
     let side = SwingTemplate::side(b.bats);
     let st = &b.stance;
     let k0 = Vec3::new(pivot_spot.x + side * st.stance_knob_x, pivot_spot.y + st.stance_knob_y, st.stance_knob_z_frac * b.height);
@@ -432,6 +441,19 @@ pub fn load_bat_pose(
     let knob = k0 + (k1 - k0) * w;
     let az = st.stance_azim + (az1 - st.stance_azim) * w;
     let el = st.stance_elev + (el1 - st.stance_elev) * w;
+    (knob, az, el)
+}
+
+pub fn load_bat_pose(
+    b: &BatterAttrs,
+    pivot_spot: Vec3,
+    launch_target: (Vec3, f64, f64),
+    t: f64,
+    t_load_end: f64,
+    take_return: Option<(f64, f64)>,
+) -> (Vec3, Vec3) {
+    let side = SwingTemplate::side(b.bats);
+    let (knob, az, el) = load_bat_state(b, pivot_spot, launch_target, t, t_load_end, take_return);
     let (axis, _) = spherical_axis_omega(az, el, 0.0, 0.0, side);
     (knob, axis)
 }
@@ -553,6 +575,8 @@ pub struct Swing {
     pub knob_f: Vec3,
     pub az_f: f64,
     pub el_f: f64,
+    /// Unwrapped forward azimuth threshold for a checked swing to be ruled a swing, rad [E].
+    pub check_swing_azim_rad: f64,
 }
 
 /// Braking duration of a check swing, s [E] (agent-models §3.6).
@@ -685,11 +709,19 @@ impl Swing {
     }
 
     /// Rules-spec §4.5: the bat's unwrapped horizontal azimuth at its maximum forward travel
-    /// has reached perpendicular to the pitcher–home line (`az ≥ 0`). A wrapped bat at launch
-    /// (`az < −180°`) is never ruled a swing before it unwinds past the catcher and across `0°`.
+    /// (`t_eff = tb + 0.5 * BRAKE_S`, evaluated via `unwrapped_azim(tb + BRAKE_S)`) has reached
+    /// `check_swing_azim_rad` (default `0.0`, perpendicular to the pitcher–home line). A wrapped
+    /// bat at launch (`az < −180°`) is never ruled a swing before it unwinds past the catcher.
     pub fn judged_swing(&self) -> bool {
         let Some(tb) = self.t_brake else { return true };
-        self.unwrapped_azim(tb + BRAKE_S) >= 0.0
+        self.unwrapped_azim(tb + BRAKE_S) >= self.check_swing_azim_rad
+    }
+
+    /// Continuous `(knob, az_unwrapped, el)` at time `t` (braking included) for timeline handoff.
+    pub fn state_at(&self, t: f64) -> (Vec3, f64, f64) {
+        let (t_eff, _) = self.brake_time(t);
+        let (knob, _, az, el, _, _) = self.eval_unbraked(t_eff);
+        (knob, az, el)
     }
 
     /// Swing start: `t_c − t_swing` (the hands at 10% of their peak rate in the hitting-zone bump).
@@ -758,6 +790,8 @@ pub struct SwingGeometry {
     pub follow_mid_s: f64,
     pub follow_mid_elev: f64,
     pub follow_mid_rate_frac: f64,
+    pub launch_speed_budget: f64,
+    pub check_swing_azim_rad: f64,
 }
 
 /// The intended swing (noise-free): what the batter plans for an aim point.
@@ -850,20 +884,31 @@ fn build(
         knob_f: Vec3::ZERO,
         az_f: g.stance.finish_azim,
         el_f: g.stance.finish_elev,
+        check_swing_azim_rad: g.check_swing_azim_rad,
     };
 
-    // D23 travel scaling: slower batters sweep proportionally less extra wrap from launch so
-    // the barrel never surges faster mid-swing than at contact.
-    let (_, _, az_p0, el_p0, _, _) = sw.planar_at(-g.t_swing);
-    let eff_speed = g.bat_speed * effort_scale;
-    let travel_scale = ((eff_speed * g.t_swing) / (REF_BAT_SPEED_MPS * T_SWING_REF)).clamp(0.65, 1.15);
-    sw.az_l = az_p0 + (g.stance.launch_azim - az_p0) * travel_scale;
-    sw.el_l = el_p0 + (g.stance.launch_elev - el_p0) * travel_scale.min(1.0);
-    sw.knob_l = Vec3::new(
+    // D23 launch speed budget (review P2-1): scale the launch offset `(d_az, d_el, d_knob)`
+    // uniformly when its peak blend contribution would exceed `launch_speed_budget * eff_speed`,
+    // so slow batters, quick-hands swings, and deep-wrap/upright stances never surge mid-swing.
+    let (k_p0, _, az_p0, el_p0, _, _) = sw.planar_at(-g.t_swing);
+    let k_l_raw = Vec3::new(
         g.pivot_spot.x + g.side * g.stance.launch_knob_x,
         g.pivot_spot.y + g.stance.launch_knob_y,
         g.stance.launch_knob_z_frac * g.height,
     ) + shift;
+    let d_az = g.stance.launch_azim - az_p0;
+    let d_el = g.stance.launch_elev - el_p0;
+    let d_k = k_l_raw - k_p0;
+    let t_blend = (g.t_swing + t_join_pre).max(0.02);
+    let v_az = (16.0 / 9.0) * d_az.abs() * g.u_ss / t_blend;
+    let v_el = 1.875 * d_el.abs() * g.u_ss / t_blend;
+    let v_k = (16.0 / 9.0) * d_k.norm() / t_blend;
+    let v_launch = m::hypot(v_az + v_k, v_el);
+    let eff_speed = g.bat_speed * effort_scale;
+    let launch_scale = ((g.launch_speed_budget * eff_speed) / v_launch.max(1e-6)).min(1.0);
+    sw.az_l = az_p0 + d_az * launch_scale;
+    sw.el_l = el_p0 + d_el * launch_scale;
+    sw.knob_l = k_p0 + d_k * launch_scale;
     sw.knob_f = Vec3::new(
         g.pivot_spot.x + g.side * g.stance.finish_knob_x,
         g.pivot_spot.y + g.stance.finish_knob_y,
@@ -879,8 +924,14 @@ fn build(
     sw.daz_e = daz_e;
     sw.del_e = del_e;
 
-    sw.az_mid = (az_e + 95.0 * DEG).max((sw.az_f - 40.0 * DEG).min(185.0 * DEG));
-    sw.daz_mid = g.follow_mid_rate_frac * daz_e;
+    // Monotone-Hermite cap on the second follow-through segment (review P3-4): prevents fast
+    // batters with a compact finish from overshooting `az_f` and swinging back.
+    let dt2 = (follow_s - t_ext_mid).max(0.01);
+    sw.az_mid = (az_e + 95.0 * DEG)
+        .max((sw.az_f - 40.0 * DEG).min(185.0 * DEG))
+        .min(sw.az_f - 0.15);
+    sw.daz_mid = (g.follow_mid_rate_frac * daz_e)
+        .min(2.8 * (sw.az_f - sw.az_mid).max(0.0) / dt2);
     sw.del_mid = 0.0;
     sw.k_mid = Vec3::new(
         0.35 * k_e.x + 0.65 * sw.knob_f.x + g.side * 0.08,
@@ -918,6 +969,8 @@ fn reference_rho(b: &BatterAttrs, tpl: &SwingTemplate, u_ss: f64, y: f64) -> f64
         follow_mid_s: tpl.follow_mid_s,
         follow_mid_elev: tpl.follow_mid_elev,
         follow_mid_rate_frac: tpl.follow_mid_rate_frac,
+        launch_speed_budget: tpl.launch_speed_budget,
+        check_swing_azim_rad: tpl.check_swing_azim_rad,
     };
     contact_pose(&g, tpl.attack_angle_at(b, aim)).3
 }
@@ -961,6 +1014,8 @@ pub fn plan_swing(
         follow_mid_s: tpl.follow_mid_s,
         follow_mid_elev: tpl.follow_mid_elev,
         follow_mid_rate_frac: tpl.follow_mid_rate_frac,
+        launch_speed_budget: tpl.launch_speed_budget,
+        check_swing_azim_rad: tpl.check_swing_azim_rad,
     };
     let s = b.t_swing / T_SWING_REF;
     let w_h = tpl.hand_width * s;
@@ -1087,34 +1142,106 @@ mod tests {
         }
     }
 
-    /// PLAN D23: different batters' stances start with genuinely different barrel locations and
-    /// sweep distinct 3D early paths, while every batter accelerates smoothly with no mid-swing surge.
+    /// PLAN D23 & review P2-1: different batters' stances start with genuinely different barrel
+    /// locations and sweep distinct 3D early paths, while sweeping ALL extreme stance corners,
+    /// aims (inside/outside × low/middle/high), bat speeds down to 26 m/s (below the -3σ floor
+    /// of 28.2 m/s), and QuickHands durations (0.130..0.174 s) never surges mid-swing.
     #[test]
     fn per_batter_stances_vary_and_never_surge_mid_swing() {
         let (base, tpl, prof, mp) = setup();
-        let aim = Vec3::new(0.0, tpl.contact_y0, 0.75);
         let mut rng = KeyedRng::new(RngKey { game_seed: 7, play_index: 0, agent_id: 1, purpose: Purpose::RosterStance, sub_index: 0 });
         let mut start_tips = Vec::new();
-        for speed in [26.8, 32.0, 36.0] {
+        for _ in 0..4 {
             let stance = StanceStyle::sample(&mut rng);
-            let b = BatterAttrs { bat_speed: speed, stance, ..base.clone() };
-            let s = plan(&b, &tpl, &prof, &mp, aim, 0.40).swing;
-            let k0 = s.at(s.t_start());
-            start_tips.push(k0.point(prof.length()));
-            // No mid-swing speed surge: peak pre-contact speed stays within 2% of contact BatSpeed.
-            let mut max_pre = 0.0f64;
-            for ms in -150..=0 {
-                let (_, v) = ss_vel(&s, &prof, &mp, 0.40 + ms as f64 * 0.001);
-                max_pre = max_pre.max(v.norm());
+            let b = BatterAttrs { stance, ..base.clone() };
+            let s = plan(&b, &tpl, &prof, &mp, Vec3::new(0.0, tpl.contact_y0, 0.75), 0.40).swing;
+            start_tips.push(s.at(s.t_start()).point(prof.length()));
+        }
+        let spread = (start_tips[0] - start_tips[1]).norm().max((start_tips[1] - start_tips[2]).norm());
+        assert!(spread > 0.10, "expected distinct per-batter launch barrel positions, got spread {spread:.3} m");
+
+        // Exhaustive corner sweep (review P2-1).
+        let aims = [
+            Vec3::new(-0.22, tpl.contact_y0, 0.50),
+            Vec3::new(0.22, tpl.contact_y0, 0.50),
+            Vec3::new(0.0, tpl.contact_y0, 0.75),
+            Vec3::new(0.22, tpl.contact_y0, 0.75),
+            Vec3::new(-0.22, tpl.contact_y0, 1.05),
+            Vec3::new(0.22, tpl.contact_y0, 1.05),
+        ];
+        for daz in [-1.0, 0.0, 1.0] {
+            for delv in [-1.0, 0.0, 1.0] {
+                let mut st = StanceStyle::default();
+                st.launch_azim = (-218.0 * DEG + daz * 30.0 * DEG).clamp(-240.0 * DEG, -145.0 * DEG);
+                st.launch_elev = (41.0 * DEG + delv * 27.0 * DEG).clamp(-5.0 * DEG, 68.0 * DEG);
+                st.launch_knob_x = 0.16 + daz * 0.06;
+                st.launch_knob_y = -0.06 + delv * 0.06;
+                st.launch_knob_z_frac = 0.72 + delv * 0.06;
+                for speed in [26.0, 28.2, 32.0, 38.0] {
+                    for t_swing in [0.130, 0.150, 0.174] {
+                        let b = BatterAttrs { bat_speed: speed, t_swing, stance: st, ..base.clone() };
+                        for &aim in &aims {
+                            let s = plan(&b, &tpl, &prof, &mp, aim, 0.40).swing;
+                            let t0 = s.t_start();
+                            let vc = ss_vel(&s, &prof, &mp, 0.40).1.norm();
+                            for step in 0..=30 {
+                                let t = t0 + (0.40 - t0) * step as f64 / 30.0;
+                                let v = ss_vel(&s, &prof, &mp, t).1.norm();
+                                assert!(
+                                    v <= vc * 1.01,
+                                    "surge at speed={speed} t_sw={t_swing} daz={daz} delv={delv} aim={aim:?}: {v:.3} > {vc:.3} ({:.3}x)",
+                                    v / vc
+                                );
+                            }
+                        }
+                    }
+                }
             }
-            assert!(max_pre <= speed * 1.02, "speed {speed}: mid-swing surge {max_pre} > {speed}");
-            // Smooth finish at rest at t_end.
+        }
+    }
+
+    /// Review P3-4: fast batters with a compact follow-through finish never overshoot `finish_azim`
+    /// and swing backward.
+    #[test]
+    fn follow_through_never_overshoots_compact_finish() {
+        let (base, tpl, prof, mp) = setup();
+        let st = StanceStyle { finish_azim: 205.0 * DEG, ..StanceStyle::default() };
+        let b = BatterAttrs { bat_speed: 38.0, t_swing: 0.174, stance: st, ..base };
+        for aim in [Vec3::new(-0.20, tpl.contact_y0, 0.55), Vec3::new(0.0, tpl.contact_y0, 0.75), Vec3::new(0.22, tpl.contact_y0, 0.95)] {
+            let s = plan(&b, &tpl, &prof, &mp, aim, 0.40).swing;
+            for i in 0..=60 {
+                let t = 0.40 + s.follow_s * i as f64 / 60.0;
+                let az = s.unwrapped_azim(t);
+                assert!(az <= s.az_f + 1e-6, "overshoot at t={t:.3}: {:.2}° > {:.2}°", az / DEG, s.az_f / DEG);
+            }
             let kf = s.at(s.t_end() + 0.01);
             assert!(kf.v_cm.norm() < 1e-12 && kf.omega.norm() < 1e-12);
         }
-        // Sampled batters have visibly distinct barrel tip positions (> 10 cm apart).
-        let spread = (start_tips[0] - start_tips[1]).norm().max((start_tips[1] - start_tips[2]).norm());
-        assert!(spread > 0.10, "expected distinct per-batter launch barrel positions, got spread {spread:.3} m");
+    }
+
+    /// Review P3-2: pre-swing load and take-return bat rotation stay well below the client's
+    /// 5.0 rad/s swing-start classifier across extreme stance corners.
+    #[test]
+    fn pre_swing_load_and_return_stay_below_swing_threshold() {
+        let (base, tpl, _, _) = setup();
+        let spot = Vec3::new(tpl.pivot_x, tpl.pivot_y, 0.0);
+        let mut max_rate = 0.0f64;
+        for i in 0..64 {
+            let mut rng = KeyedRng::new(RngKey { game_seed: 100 + i, play_index: 0, agent_id: i as u16, purpose: Purpose::RosterStance, sub_index: 0 });
+            let b = BatterAttrs { stance: StanceStyle::sample(&mut rng), ..base.clone() };
+            let def = default_launch_target(&b, spot);
+            let dt = 0.002;
+            let mut prev = load_bat_pose(&b, spot, def, 0.0, PRE_SWING_LOAD_S, Some((TAKE_HOLD_END_S, TAKE_RETURN_S))).1;
+            let n = ((TAKE_HOLD_END_S + TAKE_RETURN_S) / dt) as usize;
+            for k in 1..=n {
+                let t = k as f64 * dt;
+                let cur = load_bat_pose(&b, spot, def, t, PRE_SWING_LOAD_S, Some((TAKE_HOLD_END_S, TAKE_RETURN_S))).1;
+                let ang = m::acos(prev.dot(cur).clamp(-1.0, 1.0));
+                max_rate = max_rate.max(ang / dt);
+                prev = cur;
+            }
+        }
+        assert!(max_rate < 4.5, "load/return angular speed {max_rate:.2} rad/s too close to 5.0 rad/s client threshold");
     }
 
     #[test]

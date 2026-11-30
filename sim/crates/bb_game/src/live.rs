@@ -90,11 +90,12 @@ const RUNNER_PLATE_PRIOR: Vec3 = Vec3::new(0.0, 0.5, 0.9);
 /// Agents' internal flight step, s.
 const AGENT_DT: f64 = 0.1;
 const BASE_L: f64 = 27.432;
-/// From contact to the batter's first step out of the box, s [E]: he finishes his swing and
-/// drops the bat. Fitted with the league τ and the boxes' real distances to first (27.98 m
-/// right-handed, 26.58 m left-handed) so the average runner's home to first is 4.37 s
-/// right-handed and 4.20 s left-handed, mean 4.29 s (2016 means 4.30 s and 4.26 s; the scouting
-/// scale's average is 4.3 and 4.2). Was 0.25 s with both charged 27.43 m.
+/// From contact to the batter's first step out of the box, s [E]: he finishes the main turn
+/// and begins moving out of the box (the visual bat follow-through finishes at +0.34 s while
+/// the batter is still within ~0.2 m of his box spot). Originally fitted to Swing v2's box
+/// distances (27.98 m RHB, 26.58 m LHB); with Swing v3's deeper box (`pivot_x = -0.92`,
+/// `pivot_y = -0.05`, D23) the straight-line distances to first are 28.16 m RHB and 26.89 m
+/// LHB (~+0.02–0.04 s longer, `docs/calibration/2026-11-29-swing-v3-geometry.md`).
 const BATTER_START: f64 = 0.20;
 /// The league-typical time constant of a runner's acceleration, s: what a fielder assumes of
 /// a runner (he does not know the runner's own). A runner's legs and his own judgment use
@@ -2115,9 +2116,10 @@ const BOX_EXIT_M: f64 = 4.0;
 
 /// The batter's path coordinate in his box. He runs straight from the box to the point
 /// `BOX_EXIT_M` up the first-base line, and his coordinate there is `BOX_EXIT_M`, so he
-/// starts that straight line's length short of it. A right-handed batter starts behind the
-/// plate's zero (about −0.55 m: 27.98 m to first), a left-handed one ahead of it (about
-/// +0.85 m: 26.58 m): the left-handed batter's 1.4 m shorter run (tag-up review P2-3).
+/// starts that straight line's length short of it. With Swing v3's box (`pivot_x = -0.92`,
+/// `pivot_y = -0.05`), a right-handed batter starts at about −0.73 m (28.16 m to first) and
+/// a left-handed one at about +0.54 m (26.89 m to first): ~1.27 m shorter run for lefties
+/// (tag-up review P2-3; updated for D23).
 pub(crate) fn batter_start_s(batter_box: Vec3) -> f64 {
     let d = path_pos(BOX_EXIT_M) - Vec3::new(batter_box.x, batter_box.y, 0.0);
     BOX_EXIT_M - m::sqrt(d.x * d.x + d.y * d.y)

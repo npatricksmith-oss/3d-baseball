@@ -24,6 +24,8 @@ TEMPLATE = dict(
     follow_mid_s=0.150,
     follow_mid_elev=28.0 * DEG,
     follow_mid_rate_frac=0.42,
+    launch_speed_budget=0.72,
+    brake_s=0.040,
 )
 
 BASE_STANCE = dict(
@@ -100,7 +102,9 @@ def axis_to_az_el(a, side):
 class Plan:
     """The 3D continuous v3 swing of one planned aim point."""
 
-    def __init__(self, aim, t_c, side, height, u_ss, bat_speed, t_swing=None, tpl=TEMPLATE, stance=BASE_STANCE, alpha=None):
+    def __init__(self, aim, t_c, side, height, u_ss, bat_speed, t_swing=None, tpl=TEMPLATE, stance=None, alpha=None):
+        if stance is None:
+            stance = BASE_STANCE
         T = tpl if t_swing is None else dict(tpl, t_swing=t_swing)
         self.side, self.height, self.u_ss, self.t_c = side, height, u_ss, t_c
         self.t_swing = T['t_swing']
@@ -152,18 +156,30 @@ class Plan:
         self.follow_s = max(stance['follow_s'], self.t_ext_start + 0.12)
         self.t_ext_mid = min(max(T['follow_mid_s'], self.t_ext_start + 0.04), self.follow_s - 0.06)
         pivot_spot = (side * T['pivot_x'], T['pivot_y'], 0.0)
-        _, _, az_p0, el_p0, _, _ = self._planar(t_c - self.t_swing)
-        travel_scale = min(max((bat_speed * self.t_swing) / (32.0 * 0.150), 0.65), 1.15)
-        self.az_l = az_p0 + (stance['launch_azim'] - az_p0) * travel_scale
-        self.el_l = el_p0 + (stance['launch_elev'] - el_p0) * min(travel_scale, 1.0)
-        self.knob_l = (pivot_spot[0] + side * stance['launch_knob_x'], pivot_spot[1] + stance['launch_knob_y'], stance['launch_knob_z_frac'] * height)
+        k_p0, _, az_p0, el_p0, _, _ = self._planar(t_c - self.t_swing)
+        k_l_raw = (pivot_spot[0] + side * stance['launch_knob_x'], pivot_spot[1] + stance['launch_knob_y'], stance['launch_knob_z_frac'] * height)
+        d_az = stance['launch_azim'] - az_p0
+        d_el = stance['launch_elev'] - el_p0
+        d_k = sub(k_l_raw, k_p0)
+        t_blend = max(self.t_swing + self.t_join_pre, 0.02)
+        v_az = (16.0 / 9.0) * abs(d_az) * u_ss / t_blend
+        v_el = 1.875 * abs(d_el) * u_ss / t_blend
+        v_k = (16.0 / 9.0) * norm(d_k) / t_blend
+        v_launch = math.hypot(v_az + v_k, v_el)
+        launch_scale = min(1.0, (T['launch_speed_budget'] * bat_speed) / max(v_launch, 1e-6))
+        self.az_l = az_p0 + d_az * launch_scale
+        self.el_l = el_p0 + d_el * launch_scale
+        self.knob_l = add(k_p0, scale(d_k, launch_scale))
         self.knob_f = (pivot_spot[0] + side * stance['finish_knob_x'], pivot_spot[1] + stance['finish_knob_y'], stance['finish_knob_z_frac'] * height)
         self.az_f, self.el_f = stance['finish_azim'], stance['finish_elev']
+        self.t_brake = None
+        self.brake_s = T['brake_s']
 
         self.k_e, self.vk_e, self.az_e, self.el_e, self.daz_e, self.del_e = self._planar(t_c + self.t_ext_start)
         self.el_mid = T['follow_mid_elev']
-        self.az_mid = max(self.az_e + 95.0 * DEG, min(self.az_f - 40.0 * DEG, 185.0 * DEG))
-        self.daz_mid = T['follow_mid_rate_frac'] * self.daz_e
+        dt2 = max(self.follow_s - self.t_ext_mid, 0.01)
+        self.az_mid = min(max(self.az_e + 95.0 * DEG, min(self.az_f - 40.0 * DEG, 185.0 * DEG)), self.az_f - 0.15)
+        self.daz_mid = min(T['follow_mid_rate_frac'] * self.daz_e, 2.8 * max(self.az_f - self.az_mid, 0.0) / dt2)
         self.del_mid = 0.0
         self.k_mid = (
             0.35 * self.k_e[0] + 0.65 * self.knob_f[0] + side * 0.08,
@@ -202,12 +218,19 @@ class Plan:
         e_el = (-self.side * se * ca, -se * sa, ce)
         return knob, vk, az, el, dot(da, e_az) / max(ce, 1e-6), dot(da, e_el)
 
+    def _brake_time(self, t):
+        if self.t_brake is not None and t > self.t_brake:
+            s = min(t - self.t_brake, self.brake_s)
+            return self.t_brake + s - s * s / (2.0 * self.brake_s)
+        return t
+
     def knob_axis(self, t):
-        tau = t - self.t_c
+        t_eff = self._brake_time(t)
+        tau = t_eff - self.t_c
         if tau <= -self.t_swing:
             return self.knob_l, sph_axis(self.az_l, self.el_l, self.side)
         if tau <= self.t_ext_start:
-            kp, _, azp, elp, _, _ = self._planar(t)
+            kp, _, azp, elp, _, _ = self._planar(t_eff)
             if tau < self.t_join_pre:
                 span = self.t_join_pre + self.t_swing
                 u = (tau + self.t_swing) / span
@@ -252,25 +275,44 @@ class Plan:
 def golden_cases():
     """Fixture cases for sim/crates/bb_agents/tests/swing_oracle.rs (golden/swing.json)."""
     H, u_ss = 1.85, 34 * 0.0254 - 0.15
+    upright_compact = dict(
+        BASE_STANCE,
+        launch_knob_x=0.10, launch_knob_y=-0.02, launch_knob_z_frac=0.78,
+        launch_elev=62.0 * DEG, launch_azim=-236.0 * DEG,
+        finish_azim=205.0 * DEG,
+    )
     cases = []
-    for name, aim, side, t_sw, alpha in [
-        ('rhb_middle', (0.0, 0.44, 0.745), 1, 0.150, None),
-        ('rhb_inside_low', (-0.20, 0.465, 0.56), 1, 0.150, None),
-        ('rhb_outside_high', (0.22, 0.4125, 0.93), 1, 0.150, None),
-        ('rhb_out_of_reach', (0.55, 0.37, 0.75), 1, 0.150, None),
-        ('lhb_middle_quick', (0.05, 0.434, 0.70), -1, 0.130, None),
-        ('rhb_steep_uppercut', (0.0, 0.44, 0.80), 1, 0.150, 20.0 * DEG),
-    ]:
-        p = Plan(aim, 0.40, side, H, u_ss, 32.0, t_swing=t_sw, alpha=alpha)
-        times = [0.40 - t_sw + 0.005, 0.31, 0.36, 0.39, 0.40, 0.41, 0.46, 0.54, 0.64, 0.735]
+    specs = [
+        ('rhb_middle', (0.0, 0.44, 0.745), 1, 32.0, 0.150, None, None, None),
+        ('rhb_inside_low', (-0.20, 0.465, 0.56), 1, 32.0, 0.150, None, None, None),
+        ('rhb_outside_high', (0.22, 0.4125, 0.93), 1, 32.0, 0.150, None, None, None),
+        ('rhb_out_of_reach', (0.55, 0.37, 0.75), 1, 32.0, 0.150, None, None, None),
+        ('lhb_middle_quick', (0.05, 0.434, 0.70), -1, 32.0, 0.130, None, None, None),
+        ('rhb_steep_uppercut', (0.0, 0.44, 0.80), 1, 32.0, 0.150, 20.0 * DEG, None, None),
+        ('rhb_slow_upright_low', (0.22, 0.4125, 0.52), 1, 26.8, 0.150, None, upright_compact, None),
+        ('rhb_fast_compact_finish', (0.0, 0.44, 0.745), 1, 38.0, 0.174, None, upright_compact, None),
+        ('rhb_check_swing_brake', (0.0, 0.44, 0.745), 1, 32.0, 0.150, None, None, 0.34),
+    ]
+    for name, aim, side, speed, t_sw, alpha, stance, t_brake in specs:
+        p = Plan(aim, 0.40, side, H, u_ss, speed, t_swing=t_sw, alpha=alpha, stance=stance)
+        p.t_brake = t_brake
+        if t_brake is not None:
+            times = [0.255, 0.31, 0.335, 0.345, 0.36, 0.375, 0.39]
+        else:
+            times = [0.40 - t_sw + 0.005, 0.31, 0.36, 0.39, 0.40, 0.41, 0.46, 0.54, 0.64, 0.735]
         samples = []
         for t in times:
             k, a = p.knob_axis(t)
             samples.append(dict(t=t, knob=list(k), axis=list(a), sweet_spot_velocity=list(p.velocity(t, u_ss))))
-        cases.append(dict(name=name, aim=list(aim), bats='R' if side == 1 else 'L', height=H, u_ss=u_ss,
-                          bat_speed=32.0, t_swing=t_sw, t_c=0.40, attack_angle=p.alpha,
-                          rho=p.rho, center=list(p.center), n=list(p.n), axis_c=list(p.a_c),
-                          t_start=p.t_start(), swing_length_150ms=p.swing_length(0.40), samples=samples))
+        rec = dict(name=name, aim=list(aim), bats='R' if side == 1 else 'L', height=H, u_ss=u_ss,
+                   bat_speed=speed, t_swing=t_sw, t_c=0.40, attack_angle=p.alpha,
+                   rho=p.rho, center=list(p.center), n=list(p.n), axis_c=list(p.a_c),
+                   t_start=p.t_start(), swing_length_150ms=p.swing_length(0.40), samples=samples)
+        if stance is not None:
+            rec['stance'] = dict(stance)
+        if t_brake is not None:
+            rec['t_brake'] = t_brake
+        cases.append(rec)
     return cases
 
 

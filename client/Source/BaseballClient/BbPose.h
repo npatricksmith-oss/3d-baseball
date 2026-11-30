@@ -178,10 +178,6 @@ namespace BbMotion
 	/** The bat at ease between pitches, on the back shoulder: knob and direction, his frame. */
 	const FVector RestKnob(-14.0, -8.0, 100.0);
 	const FVector RestAxis(0.35, -0.45, 0.82);
-	/** The bat at the high-wrap follow-through finish: hands high over the lead shoulder
-	 *  (clear of the face), barrel wrapped cleanly down behind the back, batter's own frame, cm. */
-	const FVector WrapKnob(20.0, 14.0, 138.0);
-	const FVector WrapAxis(0.52, -0.78, -0.34);
 
 	/** What a fielder's pose is made from (player-visuals §10). Everything is in the frame of
 	 *  the figure as it is drawn: +Y the way he faces. A right-handed thrower, the glove on

@@ -4296,21 +4296,23 @@ void ABbDirector::Tick(float DeltaSeconds)
 					BatFollow = (bFullSwing && PlayTime > WrapStart)
 						? FMath::SmoothStep(WrapStart, BatNote.EndT, PlayTime) * (1.f - FMath::SmoothStep(PostEnd, PostEnd + BatReturnS * 0.6f, PlayTime))
 						: 0.f;
-					// Fortenbaugh (2011) [4] pitch-flight-scaled pre-swing timing (Q41/Q42):
-					// Load, inward coil, stride, soft closed foot plant, and early hip turn happen
-					// on EVERY pitch (swing or take — zero telegraphing before the decision).
-					const float TPlate = FMath::Clamp(PitchEndT >= 0.f ? PitchEndT : 0.44f, 0.36f, 0.58f);
-					const float TLoadStart = TPlate - 0.72f;
-					const float TFootOff = TPlate - 0.54f;
-					const float TFootDown = 0.35f * TPlate; // ~65% of flight before contact (-340 ms at 520 ms flight)
-					const float TCommit = TPlate - 0.17f;   // 50% BW weight commitment (-170 ms before contact)
-					BatLoad = FMath::SmoothStep(TLoadStart, TFootDown - 0.02f, PlayTime) * (1.f - FMath::SmoothStep(RecoverT, RecoverT + 0.45f, PlayTime));
+					// Fortenbaugh (2011) [4] release-anchored pre-swing clock (Q41/Q42, review P2-2):
+					// Load, inward coil, stride, soft closed foot plant, and early hip turn run on
+					// fixed offsets from pitch release (ZERO dependence on PitchEndT) synchronized
+					// to the sim's PRE_SWING_LOAD_S = 0.22 s bat load, so fastballs, curveballs,
+					// swings, and takes produce identical pre-decision body motion.
+					constexpr float TLoadStart = -0.30f;
+					constexpr float TFootOff   = -0.12f;
+					constexpr float TFootDown  =  0.16f;
+					constexpr float TLoadPeak  =  0.22f; // matches sim PRE_SWING_LOAD_S
+					constexpr float TCommit    =  0.22f; // Q42 early hip initiation (post-load)
+					BatLoad = FMath::SmoothStep(TLoadStart, TLoadPeak, PlayTime) * (1.f - FMath::SmoothStep(RecoverT, RecoverT + 0.45f, PlayTime));
 					BatStride = FMath::SmoothStep(TFootOff, TFootDown, PlayTime) * (1.f - FMath::SmoothStep(RecoverT, RecoverT + 0.55f, PlayTime));
 					BatLift = (PlayTime > TFootOff && PlayTime < TFootDown) ? FMath::Sin(PI * FMath::SmoothStep(TFootOff, TFootDown, PlayTime)) : 0.f;
-					BatPlant = FMath::SmoothStep(TFootDown, TCommit, PlayTime) * (1.f - FMath::SmoothStep(RecoverT, RecoverT + 0.50f, PlayTime));
-					// Q42: hips begin opening at weight commitment (-170 ms) on every pitch, and
-					// hold up cleanly after plate arrival on a take.
-					BatEarlyOpen = FMath::SmoothStep(TCommit, TCommit + 0.09f, PlayTime) * (1.f - FMath::SmoothStep(TPlate + 0.04f, TPlate + 0.24f, PlayTime));
+					BatPlant = FMath::SmoothStep(TFootDown, TCommit + 0.04f, PlayTime) * (1.f - FMath::SmoothStep(RecoverT, RecoverT + 0.50f, PlayTime));
+					// Q42: hips begin opening after load peak on every pitch, and hold up cleanly
+					// after 0.42 s on a take (blended out by (1 - BatSwingW) on swings).
+					BatEarlyOpen = FMath::SmoothStep(TCommit, TCommit + 0.09f, PlayTime) * (1.f - FMath::SmoothStep(0.42f, 0.62f, PlayTime));
 					BatWaggle = PlayTime < TLoadStart ? PlayTime * 2.8f : 0.f;
 					BatRest = FMath::SmoothStep(RecoverT + 0.15f, RecoverT + 0.65f, PlayTime);
 				}

@@ -25,22 +25,11 @@ pub const UMPIRE_SIGNAL_S: f64 = 0.2;
 /// Presentation only [E]: after the call of ball four or a hit batter, how long before the
 /// batter and forced runners start for their bases, s.
 pub const AWARD_REACTION_S: f64 = 0.4;
-/// Presentation only [E]: how long before the swing starts the bat leaves the stance, s. At
-/// most the batter's decision-to-motor latency (0.05 s), so it never begins before he has
-/// committed.
-pub const LOAD_S: f64 = 0.05;
-
-/// The bat in the stance, for a batter standing at `at`: knob and axis (knob → tip), the bat
-/// upright and tipped a little back toward the catcher, the hands just in front of the back
-/// shoulder: 0.40 m toward the catcher from where he stands and 0.10 m toward the plate, where
-/// a figure standing on that spot can hold it with both hands (player-visuals §9; until
-/// 2026-11-16 the knob was 0.15 m back and over the spot itself, inside his chest). The
-/// swing's own first pose is about 0.57 m back, so the load has less far to go too.
-/// Presentation only.
-pub fn stance_pose(at: Vec3) -> (Vec3, Vec3) {
-    let back = if at.x < 0.0 { -1.0 } else { 1.0 };
-    (at + Vec3::new(-0.10 * back, -0.40, 1.30), Vec3::new(0.15 * back, -0.25, 1.0).normalized())
-}
+/// Timeline bat-sample grid step, s (shared by swings and takes for bit-for-bit Q42 sameness).
+const BAT_SAMPLE_DT_S: f64 = 0.005;
+/// Minimum C¹ handoff duration from the pitch-independent pre-swing load into the swing's own
+/// 3D trajectory, s [E] (prevents any snap when `t_start - t_decide` is small, review P3-1).
+const LOAD_HANDOFF_MIN_S: f64 = 0.050;
 
 /// Encode one pitch's timeline as a finished `BBTL` FlatBuffer.
 pub fn encode(step: &PitchStep, st: &RulesState, rosters: &crate::roster::Rosters) -> Vec<u8> {
@@ -268,9 +257,10 @@ pub fn encode(step: &PitchStep, st: &RulesState, rosters: &crate::roster::Roster
     if let (Some(at), Some(ba)) = (batter_spot, batter_attrs) {
         use bb_agents::swing::{
             BRAKE_S, PRE_SWING_LOAD_S, TAKE_HOLD_END_S, TAKE_RETURN_S, SwingTemplate,
-            default_launch_target, load_bat_pose, spherical_axis_omega,
+            default_launch_target, load_bat_pose, load_bat_state, spherical_axis_omega,
         };
         let def_launch = default_launch_target(ba, at);
+        let side = SwingTemplate::side(ba.bats);
         if let Some(sw) = &rec.swing {
             use bb_physics::contact::BatPose;
             let t0 = sw.t_start();
@@ -278,62 +268,47 @@ pub fn encode(step: &PitchStep, st: &RulesState, rosters: &crate::roster::Roster
                 Some(tb) => (tb + BRAKE_S).min(sw.t_end()),
                 None => sw.t_end(),
             };
-            if t0 > 0.0 {
-                // Phase 1: 0 .. t_dec (pitch-independent load, bit-for-bit identical to a take).
-                let t_dec = rec.t_decide.min(t0).max(0.0);
-                let mut t = 0.0;
-                while t < t_dec - 1e-9 {
-                    let (knob, axis) = load_bat_pose(ba, at, def_launch, t, PRE_SWING_LOAD_S, None);
-                    bat_samples.push(tl::BatSample::new(t as f32, &v3f(knob), &quat_from_x(axis)));
-                    t += 0.005;
-                }
-                // Phase 2: t_dec .. t0 (smooth C¹ handoff from load pose at t_dec to sw.at(t0)).
-                let side = SwingTemplate::side(ba.bats);
-                let k_dec = {
-                    let u_in = (t_dec / PRE_SWING_LOAD_S).clamp(0.0, 1.0);
-                    let w = u_in * u_in * u_in * (10.0 - 15.0 * u_in + 6.0 * u_in * u_in);
-                    let k0 = Vec3::new(at.x + side * ba.stance.stance_knob_x, at.y + ba.stance.stance_knob_y, ba.stance.stance_knob_z_frac * ba.height);
-                    (
-                        k0 + (def_launch.0 - k0) * w,
-                        ba.stance.stance_azim + (def_launch.1 - ba.stance.stance_azim) * w,
-                        ba.stance.stance_elev + (def_launch.2 - ba.stance.stance_elev) * w,
-                    )
-                };
-                let (k_l, az_l, el_l) = sw.launch_target();
-                let span = (t0 - t_dec).max(1e-6);
-                let mut t = t_dec;
-                while t < t0 - 1e-9 {
-                    let u = ((t - t_dec) / span).clamp(0.0, 1.0);
-                    let w = u * u * (3.0 - 2.0 * u);
-                    let knob = k_dec.0 + (k_l - k_dec.0) * w;
-                    let az = k_dec.1 + (az_l - k_dec.1) * w;
-                    let el = k_dec.2 + (el_l - k_dec.2) * w;
+            let t_dec = rec.t_decide.min(t0).max(0.0);
+            // Smooth C¹ handoff from continuing pre-swing load into `sw.state_at(t)` over at
+            // least `LOAD_HANDOFF_MIN_S` (review P3-1), always finishing before the ±25 ms
+            // contact window so contact and follow-through are 100% pure `sw.at(t)`.
+            let t_blend_end = t0.max((t_dec + LOAD_HANDOFF_MIN_S).min(sw.t_c - 0.040)).min(t1);
+            let n_total = (t1.max(0.0) / BAT_SAMPLE_DT_S).ceil().max(1.0) as usize;
+            for i in 0..=n_total {
+                let t = ((i as f64) * BAT_SAMPLE_DT_S).min(t1);
+                let (knob, axis) = if t <= t_dec {
+                    // Phase 1: 0 .. t_dec (pitch-independent load, bit-for-bit identical to takes).
+                    load_bat_pose(ba, at, def_launch, t, PRE_SWING_LOAD_S, None)
+                } else if t < t_blend_end {
+                    // Phase 2: C¹ quintic blend from continuing load pose into `sw.state_at(t)`.
+                    let u = ((t - t_dec) / (t_blend_end - t_dec).max(1e-6)).clamp(0.0, 1.0);
+                    let w = u * u * u * (10.0 - 15.0 * u + 6.0 * u * u);
+                    let (kl, azl, ell) = load_bat_state(ba, at, def_launch, t, PRE_SWING_LOAD_S, None);
+                    let (ks, azs, els) = sw.state_at(t);
+                    let knob = kl + (ks - kl) * w;
+                    let az = azl + (azs - azl) * w;
+                    let el = ell + (els - ell) * w;
                     let (axis, _) = spherical_axis_omega(az, el, 0.0, 0.0, side);
-                    bat_samples.push(tl::BatSample::new(t as f32, &v3f(knob), &quat_from_x(axis)));
-                    t += 0.005;
-                }
+                    (knob, axis)
+                } else {
+                    // Phase 3: exact continuous 3D swing through contact and follow-through.
+                    let k = sw.at(t);
+                    (k.knob, k.axis)
+                };
+                bat_samples.push(tl::BatSample::new(t as f32, &v3f(knob), &quat_from_x(axis)));
             }
-            // Phase 3: t0 .. t1 (exact continuous 3D swing from launch through follow-through).
-            let n = (((t1 - t0).max(0.0)) / 0.005).ceil().max(1.0) as usize;
-            bat_samples.extend((0..=n).map(|i| {
-                let t = t0 + (t1 - t0).max(0.0) * i as f64 / n as f64;
-                let k = sw.at(t);
-                tl::BatSample::new(t as f32, &v3f(k.knob), &quat_from_x(k.axis))
-            }));
         } else {
-            // Taken pitch (Q42): identical pre-swing load up to t_decide, holds briefly, then
-            // eases smoothly back to static stance.
-            let t_end = TAKE_HOLD_END_S + TAKE_RETURN_S;
-            let n = (t_end / 0.005).ceil() as usize;
+            // Taken pitch (Q42, review P3-2): identical integer-indexed pre-swing load up to
+            // `t_decide`, holds until `max(TAKE_HOLD_END_S, t_decide + 0.02)`, then eases back.
+            let hold_end = TAKE_HOLD_END_S.max(rec.t_decide + 0.02);
+            let t_end = hold_end + TAKE_RETURN_S;
+            let n = (t_end / BAT_SAMPLE_DT_S).ceil() as usize;
             bat_samples.extend((0..=n).map(|i| {
-                let t = t_end * i as f64 / n as f64;
-                let (knob, axis) = load_bat_pose(ba, at, def_launch, t, PRE_SWING_LOAD_S, Some((TAKE_HOLD_END_S, TAKE_RETURN_S)));
+                let t = ((i as f64) * BAT_SAMPLE_DT_S).min(t_end);
+                let (knob, axis) = load_bat_pose(ba, at, def_launch, t, PRE_SWING_LOAD_S, Some((hold_end, TAKE_RETURN_S)));
                 tl::BatSample::new(t as f32, &v3f(knob), &quat_from_x(axis))
             }));
         }
-    } else if let Some(at) = batter_spot {
-        let (knob, axis) = stance_pose(at);
-        bat_samples.push(tl::BatSample::new(0.0, &v3f(knob), &quat_from_x(axis)));
     }
     let bat = if bat_samples.is_empty() {
         None
