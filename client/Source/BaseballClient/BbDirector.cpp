@@ -2179,6 +2179,14 @@ void ABbDirector::NoteCatches()
 		}
 		if (bStagingLog)
 		{
+			// The ball's speed just after the release, read from the timeline's ball positions.
+			float BallMps = -1.f;
+			BbFrame B0, B1;
+			if (SampleDrawn(Current, Tn.ReleaseAt + 0.04f, B0) && SampleDrawn(Current, Tn.ReleaseAt + 0.08f, B1))
+			{
+				BallMps = (ToUE(B1.ball) - ToUE(B0.ball)).Size() / 100.f / 0.04f;
+			}
+			UE_LOG(LogBb, Display, TEXT("BB_TOSSSPEED play=%u agent=0x%03x ball_mps=%.1f"), Current.Info.play_index, Tn.Agent, BallMps);
 			UE_LOG(LogBb, Display, TEXT("BB_TOSS play=%u agent=0x%03x release=%.2f from_known=%d from_z_cm=%.0f next_taker=%s feed_cm=%.0f at_base=%d quick=%.2f"), Current.Info.play_index, Tn.Agent, Tn.ReleaseAt, Tn.bFrom ? 1 : 0, Tn.From.Z, Next ? *FString::Printf(TEXT("0x%03x"), Next->Agent) : TEXT("none"), Next ? (Next->At - Tn.From).Size2D() : -1.0, bAtBase ? 1 : 0, Tn.Quick);
 		}
 	}
