@@ -335,14 +335,20 @@ impl Game {
         self.res.pitches += 1;
         let mut viz = PlayViz { play, ..Default::default() };
         let pitch_flight = bb_world::pitch::pitch_flight(&mu.env, rec.release);
+        // Each runner's primary lead, chosen before the pitch from what he knows (agent-models
+        // §6.1). The live play, if there is one, makes the same choice from the same state.
+        let bases_before = st.bases;
+        let shuffle = self.runner_start.shuffle;
+        let leads = self.runner_start.sizes.unwrap_or_else(|| crate::live::lead_sizes(st, mu.batter.bats, |_| bb_agents::running::LEAGUE_TOP_SPEED_MPS));
+        let primary = |base: u8| crate::live::primary_s(base, leads[base as usize]);
         if record {
             let fside = 1 - side as u16;
             let home = crate::play::home_positions_for(mu.batter.bats, st.bases[0].is_some(), st.bases[1].is_some(), st.outs);
             viz.standing.extend((0..9).map(|i| ((fside << 8) | 0x80 | (i as u16 + 1), home[i])));
-            // The runners' primary leads, where a secondary lead starts at release.
+            // The runners at their primary leads, where each stands until his first shuffle step.
             viz.standing.extend(st.bases.iter().enumerate().filter_map(|(i, r)| {
                 let base = i as u8 + 1;
-                r.map(|id| (id, crate::live::runner_path_pos(base, crate::live::lead_s(base))))
+                r.map(|id| (id, crate::live::runner_path_pos(base, primary(base))))
             }));
             // The batter stands where his swing pivots (agent-models §3.6).
             let pivot = mu.template.pivot(&mu.batter);
@@ -486,6 +492,18 @@ impl Game {
             self.log.extend(out.events);
             facts.extend(out.facts);
             batted = Some(out.path);
+        }
+        if record && batted.is_none() {
+            // No live play: each runner shuffled as on every pitch, saw the pitch go by
+            // untouched (or the ball dead) and stops; he walks back to his lead unless the
+            // call awards him a base (agent-models §6.1, "After the pitch").
+            let t_seen = t_contact.unwrap_or(t_plate) + shuffle.take_react_s;
+            for (i, r) in bases_before.iter().enumerate() {
+                let Some(id) = *r else { continue };
+                let base = i as u8 + 1;
+                let awarded = self.pending_rules.iter().any(|e| matches!(e, Event::RunnerAdvanced { runner, cause: bb_rules::AdvanceCause::Walk | bb_rules::AdvanceCause::HitByPitch, .. } if *runner == id));
+                viz.actors.push((id, crate::live::take_track(base, primary(base), &shuffle, t_seen, !awarded)));
+            }
         }
         if record {
             let who = if side == 0 { "Away" } else { "Home" };

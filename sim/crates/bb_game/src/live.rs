@@ -109,8 +109,13 @@ const OVERRUN_RETURN_MPS: f64 = 2.5;
 /// `RunnerPosition`).
 const SAMPLE_EVERY_TICKS: u64 = 2;
 /// On a ball in the air that may or may not be caught, with fewer than two out, a runner
-/// goes this far past his lead and waits to see it land or be caught, m [E].
-const HALFWAY_M: f64 = 5.0;
+/// goes as far as he can get back from, but stops at least this far short of the next base,
+/// m [E] (agent-models §6.3; owner's saved play seed 58186 play 100, 2026-11-30: until then he
+/// stopped 5 m past his lead whatever the ball).
+const HOLD_SHORT_M: f64 = 4.5;
+/// A runner on first or second who reads a catch but whose chance of taking the next base on a
+/// tag-up is under this goes partway instead of standing on the bag [E] (agent-models §6.3).
+const TAG_HOPELESS_P: f64 = 0.1;
 /// A runner's belief of how long a fielder who takes a throw at one base needs before his
 /// own throw to another leaves, s [E].
 const RELAY_READ_S: f64 = 0.6;
@@ -660,35 +665,105 @@ const RELAY_SEEN_M: f64 = 6.0;
 /// How far behind a base its backup stands, on the line of the throw, m [E] (coaching
 /// guides give 15–18 m for an outfielder; foul ground allows less).
 const BACKUP_M: f64 = 13.0;
-/// A runner's primary lead at pitch release, m [E]. Index = base (none at home).
+/// Where a lab runner stands at the release when nothing has set his lead (set-ups that build
+/// a play without `start_runners`), m off the bag [E]. Index = base (none at home). In a game
+/// every runner chooses his lead and shuffles (agent-models §6.1; `start_runners`).
 const LEAD_M: [f64; 4] = [0.0, 5.5, 6.5, 4.5];
 
-/// Where a runner on `base` starts his secondary lead, as base-path distance from home.
+/// Where a lab runner on `base` stands, as base-path distance from home (`LEAD_M`).
 pub(crate) fn lead_s(base: u8) -> f64 {
     base as f64 * BASE_L + LEAD_M[(base as usize).min(3)]
 }
-/// The secondary lead at contact (agent-models §6.1), independent of whether a force develops.
-#[derive(Clone, Copy, Debug)]
-pub struct SecondaryLead {
-    /// Distance beyond the primary lead, m [E].
-    pub extra_m: f64,
-    /// Forward speed on contact, m/s [E].
-    pub speed_mps: f64,
-}
 
-#[derive(Clone, Copy, Debug)]
+/// How runners take their leads (agent-models §6.1): the shuffle's law, and the primary leads
+/// when a lab fixes them.
+#[derive(Clone, Copy, Debug, Default)]
 pub struct RunnerStartParams {
-    pub fewer_than_two: SecondaryLead,
-    pub two_out: SecondaryLead,
+    /// Each base's runner's primary lead; `None`: each runner chooses his own before the pitch
+    /// (`lead_sizes`).
+    pub sizes: Option<[bb_agents::running::LeadSize; 4]>,
+    pub shuffle: bb_agents::running::ShuffleParams,
 }
 
-impl Default for RunnerStartParams {
-    fn default() -> Self {
-        Self {
-            fewer_than_two: SecondaryLead { extra_m: 1.0, speed_mps: 3.0 },
-            two_out: SecondaryLead { extra_m: 1.5, speed_mps: 5.0 },
+/// Each runner's choice of primary lead before the pitch (agent-models §6.1), by base (index 0
+/// unused), from what he knows: the rules state before the pitch (outs, bases, inning, score),
+/// where the first baseman stands for this batter and base-out state (§5.9), and his own
+/// speed (`speed_of`).
+pub fn lead_sizes(st: &RulesState, bats: bb_observe::Hand, speed_of: impl Fn(AgentId) -> f64) -> [bb_agents::running::LeadSize; 4] {
+    use bb_agents::running::{HELD_WITHIN_M, LeadSituation, LeadSize, choose_lead};
+    let first_baseman = home_positions_for(bats, st.bases[0].is_some(), st.bases[1].is_some(), st.outs)[2];
+    let bag = base_pos(1);
+    let held = m::hypot(first_baseman.x - bag.x, first_baseman.y - bag.y) <= HELD_WITHIN_M;
+    let bat = if st.half == bb_rules::Half::Top { 0 } else { 1 };
+    let runs = |side: usize| st.runs_by_inning[side].iter().map(|&x| x as i32).sum::<i32>();
+    let mut sizes = [LeadSize::Normal; 4];
+    for base in 1..=3u8 {
+        let Some(id) = st.bases[base as usize - 1] else { continue };
+        sizes[base as usize] = choose_lead(&LeadSituation {
+            base,
+            outs: st.outs,
+            held: base == 1 && held,
+            inning: st.inning,
+            margin: runs(bat) - runs(1 - bat),
+            runners_ahead: st.bases[base as usize..].iter().filter(|b| b.is_some()).count() as u8,
+            speed_mps: speed_of(id),
+            pickoff_belief: 0.0,
+        });
+    }
+    sizes
+}
+
+/// The base-path coordinate of a runner on `base` taking a lead of `size` (agent-models §6.1).
+pub fn primary_s(base: u8, size: bb_agents::running::LeadSize) -> f64 {
+    base as f64 * BASE_L + bb_agents::running::primary_lead_m(base, size)
+}
+
+/// A runner's track from his primary lead through the shuffle, from his first step to `t_end`
+/// (s from the release), every 0.02 s and at `t_end` (agent-models §6.1). The same on every
+/// pitch: it depends on nothing but the time.
+pub fn shuffle_track(base: u8, primary: f64, sh: &bb_agents::running::ShuffleParams, t_end: f64) -> Vec<(f64, Vec3)> {
+    let t0 = sh.t_go();
+    let mut out = vec![(t0, runner_path_pos(base, primary))];
+    let mut i = 1;
+    loop {
+        let t = t0 + 0.02 * i as f64;
+        if t >= t_end - 1e-9 {
+            break;
+        }
+        out.push((t, runner_path_pos(base, primary + sh.at(t).0)));
+        i += 1;
+    }
+    if t_end > t0 {
+        out.push((t_end, runner_path_pos(base, primary + sh.at(t_end).0)));
+    }
+    out
+}
+
+/// A runner's whole track on a pitch the live-ball sim does not play (agent-models §6.1,
+/// "After the pitch"): the shuffle until `t_seen`, when he sees the pitch go by untouched
+/// (or the ball dead) and has reacted, then braking at `BRAKE` to a stop and, unless he
+/// stays (`back` false: a base is awarded to him on the call), the walk back to his primary
+/// lead at the shuffle's `return_mps`.
+pub fn take_track(base: u8, primary: f64, sh: &bb_agents::running::ShuffleParams, t_seen: f64, back: bool) -> Vec<(f64, Vec3)> {
+    let mut out = shuffle_track(base, primary, sh, t_seen);
+    let (gain, v) = sh.at(t_seen);
+    let (mut t, mut s, mut v) = (t_seen, primary + gain, v);
+    while v > 0.0 {
+        let dt = (v / BRAKE).min(0.02);
+        s += v * dt - 0.5 * BRAKE * dt * dt;
+        v = (v - BRAKE * dt).max(0.0);
+        t += dt;
+        out.push((t, runner_path_pos(base, s)));
+    }
+    if back && sh.return_mps > 0.0 {
+        while s > primary + 1e-9 {
+            let ds = (sh.return_mps * 0.1).min(s - primary);
+            s -= ds;
+            t += ds / sh.return_mps;
+            out.push((t, runner_path_pos(base, s)));
         }
     }
+    out
 }
 
 /// Clearance from the third-base foul line during the lead, m [E].
@@ -4050,7 +4125,7 @@ impl<'a> Sim<'a> {
         let bag = base_pos(r.start);
         let adv = &self.inp.advance;
         let caution = adv.caution_z * adv.sigma_race_s;
-        let far = (lead_s(r.start) + HALFWAY_M).min((r.start as f64 + 0.6) * BASE_L);
+        let far = ((r.start as f64 + 1.0) * BASE_L - HOLD_SHORT_M).max(bag_s);
         let plausible = paths.iter().flatten().filter(|read| read.score >= 1.0 - RUNNER_CATCH_CONFIDENCE);
         if r.start == 3 {
             let tag = self.inp.tag_up;
@@ -4115,7 +4190,12 @@ impl<'a> Sim<'a> {
         self.r[k].catch_look = look.kept();
         let paths = self.runner_catch_paths(look);
         let score = Self::catch_score(&paths);
-        if score >= self.tag_confidence(k) {
+        if score >= self.tag_confidence(k) && self.tag_is_hopeless(k, &paths) {
+            // A catch, but a tag-up gains nothing: partway, as far as he can get back from
+            // (agent-models §6.3), and he keeps watching.
+            self.set_catch_hold(k, &paths);
+            self.r[k].fly_look = Some((self.t + RUNNER_FLY_LOOK_S, 0));
+        } else if score >= self.tag_confidence(k) {
             // Tagging up, he keeps watching it (agent-models §6.3).
             self.r[k].tag_up = true;
             self.r[k].fly_look = Some((self.t + RUNNER_FLY_LOOK_S, 0));
@@ -4251,7 +4331,7 @@ impl<'a> Sim<'a> {
             return;
         }
         if holding {
-            if score >= self.tag_confidence(k) {
+            if score >= self.tag_confidence(k) && !self.tag_is_hopeless(k, &paths) {
                 // Back on the bag before the earliest catch he reads as plausible.
                 let r = &self.r[k];
                 let to_bag = run_time_to_stop(r.s - r.start as f64 * BASE_L, -(r.v * r.direction), r.vmax, r.tau);
@@ -4264,10 +4344,20 @@ impl<'a> Sim<'a> {
                     return;
                 }
             }
+            if score > 1.0 - RUNNER_CATCH_CONFIDENCE {
+                // Still in doubt: the hold again from this look, farther as the ball carries
+                // deeper, nearer (or back to tag up) as the catch comes closer (§6.3).
+                self.set_catch_hold(k, &paths);
+            }
             self.r[k].fly_look = next;
             return;
         }
-        if score >= self.tag_confidence(k) {
+        if score >= self.tag_confidence(k) && self.tag_is_hopeless(k, &paths) {
+            self.r[k].waiting = false;
+            self.r[k].turned_back = None;
+            self.set_catch_hold(k, &paths);
+            self.r[k].fly_look = next;
+        } else if score >= self.tag_confidence(k) {
             let r = &mut self.r[k];
             r.fly_look = next;
             r.tag_up = true;
@@ -4282,6 +4372,27 @@ impl<'a> Sim<'a> {
         } else {
             self.r[k].fly_look = next;
         }
+    }
+
+    /// Whether runner `k`, on first or second, believes a tag-up on the likeliest catch he reads
+    /// could not take the next base: his cautious chance, set on the bag and leaving on the
+    /// catch against a typical transfer, throw and tag from there, is under `TAG_HOPELESS_P`
+    /// (agent-models §6.3, "A tag that cannot gain the base goes partway").
+    fn tag_is_hopeless(&self, k: usize, paths: &[Option<CatchRead>]) -> bool {
+        let r = &self.r[k];
+        if !(r.start == 1 || r.start == 2) {
+            return false;
+        }
+        let Some(c) = paths.iter().flatten().copied().fold(None, |b: Option<CatchRead>, c| if b.is_none_or(|b| c.score > b.score) { Some(c) } else { b }) else {
+            return false;
+        };
+        let next = r.start + 1;
+        let tag = self.inp.tag_up;
+        let run = tag_up_time(tag, tag.react_s, BASE_L, r.vmax, r.tau);
+        let target = base_pos(next);
+        let throw = TYPICAL_TRANSFER + typical_throw_time(m::hypot(target.x - c.at.x, target.y - c.at.y), self.cut_seen(None, c.at, next)) + tag.typical_tag_s;
+        let adv = &self.inp.advance;
+        bb_agents::running::phi((throw - run) / adv.sigma_race_s - adv.caution_z) < TAG_HOPELESS_P
     }
 
     fn set_catch_hold(&mut self, k: usize, paths: &[Option<CatchRead>]) {
@@ -9502,40 +9613,33 @@ impl<'a> Sim<'a> {
         }
     }
 
-    /// Give the runners their contact state and, when recording, the approach from release.
+    /// Give the runners their contact state and, when recording, their tracks from the first
+    /// shuffle step to contact (agent-models §6.1): each took the primary lead he chose before
+    /// the pitch and shuffled from the delivery, the same whether or not the pitch was hit; the
+    /// live play takes him over where and as fast as the shuffle has him at contact.
     fn start_runners(&mut self) {
-        let lead = if self.st.outs >= 2 {
-            self.inp.runner_start.two_out
-        } else {
-            self.inp.runner_start.fewer_than_two
-        };
+        let sh = self.inp.runner_start.shuffle;
+        let sizes = self.inp.runner_start.sizes.unwrap_or_else(|| {
+            let runners = &self.inp.runners;
+            lead_sizes(self.st, self.inp.bats, |id| runners.iter().find(|x| x.id == id).map(|x| x.speed).unwrap_or(bb_agents::running::LEAGUE_TOP_SPEED_MPS))
+        });
         let contact = self.inp.t_contact;
+        let (gain, v) = sh.at(contact);
         for (k, r) in self.r.iter_mut().enumerate() {
             r.goal = r.start + 1;
             if r.start == 0 {
                 continue;
             }
-            let primary = lead_s(r.start);
-            r.s = primary + lead.extra_m;
-            r.v = lead.speed_mps.min(r.vmax);
+            let primary = primary_s(r.start, sizes[r.start as usize]);
+            r.s = primary + gain;
+            r.v = v.min(r.vmax);
             r.hold_s = None;
             r.reading_contact = true;
-            if self.inp.record && contact > 0.0 {
-                let steps = (contact / DT).ceil() as usize;
-                let track = &mut self.out.actors[9 + k].1;
-                for i in 0..steps {
-                    let u = i as f64 / steps as f64;
-                    // A constant-acceleration approach joins the release position to
-                    // the contact position and speed. A long flight with a fast finish
-                    // uses a rising speed curve so the runner never backs up at release.
-                    let end_slope = contact * r.v;
-                    let distance = if end_slope <= 2.0 * lead.extra_m {
-                        u * (lead.extra_m + (1.0 - u) * (lead.extra_m - end_slope))
-                    } else {
-                        lead.extra_m * m::pow(u, end_slope / lead.extra_m)
-                    };
-                    track.push((u * contact, runner_path_pos(r.start, primary + distance)));
-                }
+            if self.inp.record {
+                let mut track = shuffle_track(r.start, primary, &sh, contact);
+                // The live play records him from contact on.
+                track.retain(|&(t, _)| t < contact - 1e-9);
+                self.out.actors[9 + k].1 = track;
             }
         }
     }
@@ -16897,7 +17001,9 @@ mod tests {
         let bag = 2.0 * BASE_L;
         let read_at = |at| [Some(CatchRead { score: 0.5, t: 5.0, at })];
         let deep = sim.catch_hold_s(1, &read_at(Vec3::new(-50.0, 110.0, 0.0))).unwrap();
-        assert!((deep - (lead_s(2) + HALFWAY_M)).abs() < 1e-9, "deep hold {:.2} m off", deep - bag);
+        // Farther than the old 5 m past the lead (the owner's play 100), never into the next
+        // base's last `HOLD_SHORT_M`; the return from it is checked below.
+        assert!(deep > lead_s(2) + 6.0 && deep <= 3.0 * BASE_L - HOLD_SHORT_M + 1e-9, "deep hold {:.2} m off", deep - bag);
         let at = Vec3::new(-15.0, 45.0, 0.0);
         let shallow = sim.catch_hold_s(1, &read_at(at)).unwrap();
         assert!(shallow > bag + 1.0 && shallow < lead_s(2), "shallow hold {:.2} m off", shallow - bag);

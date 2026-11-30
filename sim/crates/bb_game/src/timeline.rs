@@ -117,8 +117,9 @@ pub fn encode(step: &PitchStep, st: &RulesState, rosters: &crate::roster::Roster
     let segv = fbb.create_vector(&segs);
     let ball = tl::BallTrack::create(&mut fbb, &tl::BallTrackArgs { segments: Some(segv) });
 
-    // The live runner tracks already include the shuffle from release. Other actors
-    // keep their starting positions until their sampled live-ball tracks begin.
+    // Runner tracks start with the first shuffle step, before the release (agent-models
+    // §6.1), on every pitch; before it the sampler holds their first knot, the primary lead.
+    // Other actors keep their starting positions until their sampled live-ball tracks begin.
     let mut tracks: Vec<(u16, Vec<(f64, Vec3)>)> = step
         .viz
         .standing
@@ -126,7 +127,7 @@ pub fn encode(step: &PitchStep, st: &RulesState, rosters: &crate::roster::Roster
         .map(|(id, at)| {
             let mut v = vec![(0.0, *at)];
             if let Some(s) = step.viz.actors.iter().find(|(a, s)| a == id && !s.is_empty()).map(|x| &x.1) {
-                if s[0].0 == 0.0 {
+                if s[0].0 <= 0.0 {
                     return (*id, s.clone());
                 }
                 v.push(((s[0].0 - 0.02).max(0.0), *at));
@@ -457,43 +458,124 @@ pub fn encode(step: &PitchStep, st: &RulesState, rosters: &crate::roster::Roster
 mod tests {
     use super::*;
     use crate::game::Game;
-    use crate::live::{RunnerStartParams, SecondaryLead};
+    /// The position of a sampled root track at `t` (linear, held before and after), as the
+    /// client's sampler reads it (bb_ffi `bb_timeline_sample`).
+    fn at(track: &[(f64, bb_math::Vec3)], t: f64) -> bb_math::Vec3 {
+        let i = track.iter().take_while(|k| k.0 <= t).count();
+        if i == 0 {
+            return track[0].1;
+        }
+        if i >= track.len() {
+            return track[track.len() - 1].1;
+        }
+        let (a, b) = (track[i - 1], track[i]);
+        a.1 + (b.1 - a.1) * ((t - a.0) / (b.0 - a.0).max(1e-9))
+    }
 
+    // The owner's causality rule (agent-models §6.1; saved plays seed 58186 78 and 94): a
+    // runner's motion before contact cannot depend on whether the pitch is hit. The same game
+    // is played twice to the same pitch; in the second the batter's swing is made wild (the
+    // swing-miss scale raised a thousandfold from that pitch on), so the ball is not hit. Up to
+    // the moment of contact in the first, every runner is in the same place in both.
     #[test]
-    fn the_encoded_runner_track_moves_during_the_pitch() {
-        let mut game = Game::new(0, true).with_runner_start(RunnerStartParams {
-            fewer_than_two: SecondaryLead { extra_m: 1.0, speed_mps: 2.0 },
-            two_out: SecondaryLead { extra_m: 1.5, speed_mps: 4.0 },
-        });
-        loop {
-            let bases = game.st.bases;
-            let outs = game.st.outs;
-            let step = game.step_pitch().expect("a batted ball with a runner on first");
-            let Some(runner) = bases[0] else { continue };
-            let Some((contact, _)) = step.record.contact_state else { continue };
-            let Some((_, live)) = step.viz.actors.iter().find(|(id, _)| *id == runner) else { continue };
-            assert!(!live.is_empty());
+    fn a_runners_lead_is_the_same_whether_or_not_the_pitch_is_hit() {
+        let mut checked = 0;
+        for seed in [0u64, 1, 2] {
+            let mut scout = Game::new(seed, true);
+            let mut candidates = Vec::new();
+            while let Some(step) = scout.step_pitch() {
+                let runners = step.viz.standing.iter().filter(|(id, _)| id & 0x80 == 0).count() > 1;
+                if runners && step.record.contact_state.is_some() {
+                    candidates.push(step.play);
+                }
+                if candidates.len() >= 6 {
+                    break;
+                }
+            }
+            for play in candidates {
+                let mut hit = Game::new(seed, true);
+                let mut missed = Game::new(seed, true);
+                for _ in 0..play {
+                    hit.step_pitch();
+                    missed.step_pitch();
+                }
+                let mut missed = missed.map_matchups(|m| m.knobs.swing_miss *= 1000.0);
+                let a = hit.step_pitch().unwrap();
+                let b = missed.step_pitch().unwrap();
+                assert_eq!(a.play, play);
+                let Some((t_c, _)) = a.record.contact_state else { panic!("play {play} lost its contact") };
+                if b.record.contact_state.is_some() {
+                    continue;
+                }
+                for (id, track) in a.viz.actors.iter().filter(|(id, tr)| id & 0x80 == 0 && tr.first().is_some_and(|k| k.0 < 0.0)) {
+                    let other = &b.viz.actors.iter().find(|(x, _)| x == id).expect("the runner has a track on the missed pitch").1;
+                    assert!(track[0].0 < -0.5 && track[0].0 == other[0].0, "play {play}: tracks start at {} and {}", track[0].0, other[0].0);
+                    let mut t = track[0].0 - 0.5;
+                    while t <= t_c {
+                        let (p, q) = (at(track, t), at(other, t));
+                        assert!((p - q).norm() < 1e-9, "seed {seed} play {play} runner {id:#x} at {t:.2} s: {p:?} hit, {q:?} not");
+                        t += 0.01;
+                    }
+                    checked += 1;
+                }
+            }
+        }
+        assert!(checked >= 3, "only {checked} runners compared");
+    }
+
+    // A runner's lead is a shuffle, never a run, before the ball is hit (owner's play 78: "he
+    // must scoot realistically and not break for home"), and it shows on every pitch: on a
+    // pitch that is not hit he stops and goes back to his lead.
+    #[test]
+    fn a_runner_shuffles_on_every_pitch_and_never_breaks_before_contact() {
+        let sh = bb_agents::running::ShuffleParams::default();
+        let mut game = Game::new(3, true);
+        let (mut takes, mut hits) = (0, 0);
+        while let Some(step) = game.step_pitch() {
             let bytes = encode(&step, &game.st, &game.rosters);
             let timeline = flatbuffers::root::<tl::PlayTimeline>(&bytes).unwrap();
-            let track = timeline.actors().unwrap().iter().find(|a| a.agent() == runner).unwrap();
-            let knots: Vec<_> = track.root().unwrap().iter().collect();
-            assert_eq!(knots[0].t(), 0.0);
-            assert!(knots.windows(2).all(|w| w[1].t() > w[0].t()));
-            let end = knots.iter().position(|k| k.t() == contact as f32).unwrap();
-            assert!(end > 5);
-            // First to second goes (−1, +1) along the diamond. A displacement of
-            // one metre has components of magnitude √½ in each of those axes.
-            let dx = knots[end].p().x() - knots[0].p().x();
-            let dy = knots[end].p().y() - knots[0].p().y();
-            let extra_m = if outs == 2 { 1.5 } else { 1.0 };
-            assert!((dx + extra_m * core::f32::consts::FRAC_1_SQRT_2).abs() < 1e-5);
-            assert!((dy - extra_m * core::f32::consts::FRAC_1_SQRT_2).abs() < 1e-5);
-            let a = &knots[end - 1];
-            let b = &knots[end];
-            let speed = (b.p().x() - a.p().x()).hypot(b.p().y() - a.p().y()) / (b.t() - a.t());
-            let expected = if outs == 2 { 4.0 } else { 2.0 };
-            assert!((speed - expected).abs() < 0.25);
-            break;
+            let t_c = step.record.contact_state.map(|c| c.0);
+            for (id, standing) in step.viz.standing.iter().filter(|(id, _)| id & 0x80 == 0 && *id != step.batter) {
+                let knots: Vec<(f64, bb_math::Vec3)> = timeline
+                    .actors()
+                    .unwrap()
+                    .iter()
+                    .find(|a| a.agent() == *id)
+                    .unwrap()
+                    .root()
+                    .unwrap()
+                    .iter()
+                    .map(|k| (k.t() as f64, bb_math::Vec3::new(k.p().x() as f64, k.p().y() as f64, k.p().z() as f64)))
+                    .collect();
+                assert!(knots.windows(2).all(|w| w[1].0 > w[0].0), "play {}: knots out of order", step.play);
+                // He stands at his lead until after the pitcher has committed to the plate.
+                let first_move = knots.windows(2).find(|w| (w[1].1 - w[0].1).norm() > 1e-6).map(|w| w[0].0);
+                assert!((knots[0].1 - *standing).norm() < 1e-3, "play {}: the track starts off his lead", step.play);
+                assert!(first_move.is_some_and(|t| t >= -sh.commit_s + 0.1), "play {}: he moved at {first_move:?} s", step.play);
+                // Never faster than a shuffle before contact, or on a pitch not hit at all (a
+                // third of a runner's top speed, 8.2 m/s).
+                let until = t_c.unwrap_or(f64::INFINITY);
+                for w in knots.windows(2).filter(|w| w[1].0 <= until + 1e-4) {
+                    let v = (w[1].1 - w[0].1).norm() / (w[1].0 - w[0].0);
+                    assert!(v <= sh.speed_mps + 0.05, "play {} runner {id:#x}: {v:.2} m/s at {:.2} s", step.play, w[0].0);
+                }
+                let gone = knots.iter().map(|k| (k.1 - *standing).norm()).fold(0.0, f64::max);
+                if t_c.is_none() {
+                    // Off his lead and, unless a base was awarded, back to it.
+                    assert!(gone > 1.5 && gone < 4.0, "play {}: {gone:.2} m off his lead on a pitch not hit", step.play);
+                    let walked = step.rules_events.iter().any(|e| matches!(e, bb_rules::Event::RunnerAdvanced { runner, .. } if runner == id));
+                    if !walked {
+                        assert!((knots.last().unwrap().1 - *standing).norm() < 1e-3, "play {}: he did not go back to his lead", step.play);
+                    }
+                    takes += 1;
+                } else {
+                    hits += 1;
+                }
+            }
+            if takes > 40 && hits > 15 {
+                break;
+            }
         }
+        assert!(takes > 40 && hits > 15, "{takes} takes, {hits} hits");
     }
 }

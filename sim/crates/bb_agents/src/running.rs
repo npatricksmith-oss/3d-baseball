@@ -207,6 +207,152 @@ pub fn phi(z: f64) -> f64 {
     0.5 * (1.0 + bb_math::m::erf(z / core::f64::consts::SQRT_2))
 }
 
+// ---------------------------------------------------------------------------------------------
+// Leads on every pitch (agent-models §6.1, 2026-11-30): the primary lead chosen before the
+// pitch, the shuffle during it. A runner decides both from what he knows before the pitch and
+// what he sees of the delivery; nothing here knows whether the pitch will be hit.
+// ---------------------------------------------------------------------------------------------
+
+/// The size of a runner's primary lead (agent-models §6.1).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LeadSize {
+    Close,
+    Normal,
+    Big,
+}
+
+/// What a runner does on this pitch beyond his lead. Only the shuffle today; the steal adds
+/// the choice to go (agent-models §6.1, "Going on the pitch").
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum OnThePitch {
+    Shuffle,
+}
+
+/// What a runner knows before the pitch when he takes his lead.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct LeadSituation {
+    /// His base, 1–3.
+    pub base: u8,
+    pub outs: u8,
+    /// Someone is at his bag to take a pickoff throw (he can see the first baseman's spot).
+    pub held: bool,
+    pub inning: u8,
+    /// His team's runs less the other team's.
+    pub margin: i32,
+    /// Runners on base ahead of him.
+    pub runners_ahead: u8,
+    /// His own top speed, m/s (he knows it).
+    pub speed_mps: f64,
+    /// What he believes of this pitcher's pickoff move, in spreads of the league's moves
+    /// (0: average). No pitcher has his own value yet.
+    pub pickoff_belief: f64,
+}
+
+/// A first baseman farther than this from the bag is not holding the runner, m [E].
+pub const HELD_WITHIN_M: f64 = 4.0;
+/// From this inning on the tying or go-ahead run is careful, [E].
+pub const LATE_INNING: u8 = 8;
+/// A runner this much below the league's top speed is slow, m/s [E].
+pub const SLOW_RUNNER_MPS: f64 = 0.6;
+/// A pickoff move believed this many spreads better than the league's holds him close [E].
+pub const STRONG_HOLD: f64 = 1.0;
+/// Normal primary leads, base-path distance from the bag, m [E]; index = base. Set so the
+/// shuffle reaches the Q27 fit's position at a contact 0.45 s after release (agent-models §6.1).
+pub const PRIMARY_LEAD_M: [f64; 4] = [0.0, 4.8, 5.8, 3.8];
+/// How much farther a big lead is than a normal one, m [E].
+pub const BIG_LEAD_EXTRA_M: f64 = 0.6;
+/// How much shorter a close lead is than a normal one, m [E].
+pub const CLOSE_LEAD_SHORT_M: f64 = 1.0;
+
+/// The runner's choice of primary lead (agent-models §6.1): one step bigger for two out and
+/// for a runner on first nobody holds, one step smaller for the tying or go-ahead run late
+/// with fewer than two out, for a slow runner and for a pickoff move he respects. A rule, no
+/// draw.
+pub fn choose_lead(s: &LeadSituation) -> LeadSize {
+    let mut steps = 0i32;
+    if s.outs >= 2 {
+        steps += 1;
+    }
+    if s.base == 1 && !s.held {
+        steps += 1;
+    }
+    let his_run = s.margin + s.runners_ahead as i32 + 1;
+    if s.inning >= LATE_INNING && s.outs < 2 && (his_run == 0 || his_run == 1) {
+        steps -= 1;
+    }
+    if s.speed_mps < LEAGUE_TOP_SPEED_MPS - SLOW_RUNNER_MPS {
+        steps -= 1;
+    }
+    if s.pickoff_belief > STRONG_HOLD {
+        steps -= 1;
+    }
+    match steps {
+        i32::MIN..=-1 => LeadSize::Close,
+        0 => LeadSize::Normal,
+        _ => LeadSize::Big,
+    }
+}
+
+/// The primary lead's distance off the bag along his route, m.
+pub fn primary_lead_m(base: u8, size: LeadSize) -> f64 {
+    let normal = PRIMARY_LEAD_M[(base as usize).min(3)];
+    match size {
+        LeadSize::Close => normal - CLOSE_LEAD_SHORT_M,
+        LeadSize::Normal => normal,
+        LeadSize::Big => normal + BIG_LEAD_EXTRA_M,
+    }
+}
+
+/// The shuffle and what follows a pitch that is not hit (agent-models §6.1). Times are from
+/// the pitch's release.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ShuffleParams {
+    /// The pitcher is committed to the plate this long before the release, s [E] (the top of
+    /// his leg lift in the drawn delivery).
+    pub commit_s: f64,
+    /// From the commit to the runner's first shuffle step, s [E].
+    pub jump_s: f64,
+    /// The shuffle reaches its speed this long after the release, s [E]: as a typical pitch
+    /// reaches the plate.
+    pub hop_s: f64,
+    /// The shuffle's speed from then on, m/s [E] (the Q27 contact speed).
+    pub speed_mps: f64,
+    /// From the pitch reaching the plate untouched to his braking, s [E].
+    pub take_react_s: f64,
+    /// His walk back to his primary lead after a pitch that is not hit, m/s [E].
+    pub return_mps: f64,
+}
+
+impl Default for ShuffleParams {
+    fn default() -> Self {
+        Self { commit_s: 0.84, jump_s: 0.20, hop_s: 0.42, speed_mps: 3.0, take_react_s: 0.20, return_mps: 2.0 }
+    }
+}
+
+impl ShuffleParams {
+    /// When his first shuffle step comes, s from the release (negative: before it).
+    pub fn t_go(&self) -> f64 {
+        -self.commit_s + self.jump_s
+    }
+
+    /// Ground gained past the primary lead and speed, `t` s after the release: at rest before
+    /// his first step, constant acceleration to `speed_mps` at `hop_s`, then on at that speed.
+    pub fn at(&self, t: f64) -> (f64, f64) {
+        let t0 = self.t_go();
+        if t <= t0 {
+            return (0.0, 0.0);
+        }
+        let ramp = (self.hop_s - t0).max(1e-6);
+        let a = self.speed_mps / ramp;
+        if t <= self.hop_s {
+            let u = t - t0;
+            (0.5 * a * u * u, a * u)
+        } else {
+            (0.5 * self.speed_mps * ramp + self.speed_mps * (t - self.hop_s), self.speed_mps)
+        }
+    }
+}
+
 #[cfg(test)]
 mod advance_tests {
     use super::*;
@@ -311,5 +457,61 @@ mod advance_tests {
         assert!((phi(0.0) - 0.5).abs() < 1e-12);
         assert!((phi(1.959964) - 0.975).abs() < 1e-6);
         assert!((phi(-1.0) - 0.158655).abs() < 1e-6);
+    }
+}
+
+#[cfg(test)]
+mod lead_tests {
+    use super::*;
+
+    // The shuffle is two side-steps timed to the pitch (coaching sources, agent-models §6.1),
+    // not a run: he is still until the pitcher has committed and reacted to, never faster than
+    // a third of a runner's top speed, continuous in place and speed, and about two steps
+    // (1–2.5 m) along by the time a typical pitch reaches the plate.
+    #[test]
+    fn the_shuffle_is_a_shuffle() {
+        let sh = ShuffleParams::default();
+        assert!(sh.speed_mps < LEAGUE_TOP_SPEED_MPS / 2.5);
+        assert_eq!(sh.at(-sh.commit_s), (0.0, 0.0));
+        assert_eq!(sh.at(-sh.commit_s + 0.1), (0.0, 0.0));
+        let (mut s0, mut v0) = sh.at(-1.5);
+        let mut t = -1.5;
+        while t < 1.0 {
+            t += 1e-3;
+            let (s, v) = sh.at(t);
+            assert!(v <= sh.speed_mps + 1e-12 && v >= v0 - 1e-12, "speed {v} at {t}");
+            assert!((s - s0) >= 0.0 && (s - s0) <= sh.speed_mps * 1e-3 + 1e-12, "jump at {t}");
+            assert!((v - v0).abs() < 0.01, "speed jumps at {t}");
+            (s0, v0) = (s, v);
+        }
+        let (gain, _) = sh.at(sh.hop_s);
+        assert!(gain > 1.0 && gain < 2.5, "{gain} m by the plate");
+    }
+
+    fn situation() -> LeadSituation {
+        LeadSituation { base: 1, outs: 0, held: true, inning: 3, margin: 0, runners_ahead: 0, speed_mps: LEAGUE_TOP_SPEED_MPS, pickoff_belief: 0.0 }
+    }
+
+    // The owner's examples of what a runner weighs (agent-models §6.1): the outs, whether he
+    // is held, the scoreboard late, his speed, the pitcher's move.
+    #[test]
+    fn the_lead_follows_what_he_knows() {
+        let s = situation();
+        assert_eq!(choose_lead(&s), LeadSize::Normal);
+        assert_eq!(choose_lead(&LeadSituation { outs: 2, ..s }), LeadSize::Big);
+        assert_eq!(choose_lead(&LeadSituation { held: false, ..s }), LeadSize::Big);
+        // Nobody holds a runner on second or third: the normal lead already says so.
+        assert_eq!(choose_lead(&LeadSituation { base: 2, held: false, ..s }), LeadSize::Normal);
+        // The tying run (one behind, nobody ahead of him) and the go-ahead run late are careful;
+        // the same runner in the third, or two behind, is not.
+        assert_eq!(choose_lead(&LeadSituation { inning: 9, margin: -1, ..s }), LeadSize::Close);
+        assert_eq!(choose_lead(&LeadSituation { inning: 8, margin: 0, ..s }), LeadSize::Close);
+        assert_eq!(choose_lead(&LeadSituation { inning: 9, margin: -2, ..s }), LeadSize::Normal);
+        assert_eq!(choose_lead(&LeadSituation { inning: 9, margin: -2, runners_ahead: 1, ..s }), LeadSize::Close);
+        assert_eq!(choose_lead(&LeadSituation { inning: 9, margin: -1, outs: 2, ..s }), LeadSize::Big);
+        assert_eq!(choose_lead(&LeadSituation { speed_mps: 7.4, ..s }), LeadSize::Close);
+        assert_eq!(choose_lead(&LeadSituation { pickoff_belief: 1.5, ..s }), LeadSize::Close);
+        assert!(primary_lead_m(1, LeadSize::Close) < primary_lead_m(1, LeadSize::Normal));
+        assert!(primary_lead_m(1, LeadSize::Normal) < primary_lead_m(1, LeadSize::Big));
     }
 }
