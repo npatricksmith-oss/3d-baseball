@@ -4,7 +4,7 @@ The owner's list of what he has seen and wants, with where each stands. The lett
 
 `[x]` done · `[~]` partly done (the note says what is left) · `[ ]` not started
 
-**Last updated:** 2026-11-29
+**Last updated:** 2026-11-30
 
 # Added 2026-11-16
 
@@ -76,6 +76,7 @@ Fielding and throwing:
 - [x] A. Hitting animation needs work. Batting stance. Initial load. Swing. Follow through. *Coded stance, stride and swing, hands on the sim's bat. Different stances per player come later. You have not seen it moving yet.*
 
 - [~] A. We need to fix batting stances. Each player gets a unique batting stance, swing style, and follow through. Players can have variations of core stances, but each should be slightly different. *(2026-11-29, `work/base-swing-visuals`) Sim Swing v3 now assigns each batter a deterministic `StanceStyle` driving a unique 3D stance barrel pose, load, continuous 3D swing path, and follow-through; left: client body-posture variation (open/closed foot placement, crouch depth) driven from the same style.*
+- [x] A. Swing video comparison fixes (2026-11-30, vs Konnor Griffin slow-mo): (1) back elbow moved unrealistically, (2) bat went through the neck during the load, (3) weight was forward during the swing. *Fixed 2026-11-30 on `work/base-swing-visuals`: kept hands back behind the rear shoulder during stance/load so the bat clears the neck/helmet across all sampled stances (`≥ 14.7 cm` stance / `≥ 18.7 cm` launch), kept the back elbow relaxed below shoulder height into the slot, widened the stride with an anchored pivoting rear foot, stacked the pelvis behind an angled-back front leg with backward spine tilt (~12°) + plate side-bend, and stopped two-arm IK shift from double-counting forward reach. Verified in four-angle `-BbSwingStrip` frames and Opus 5.5 test/ledger runs.*
 
 # Stats
 - [ ] B. Clarify what "fielder's choice" means; I think the game uses it too liberally.

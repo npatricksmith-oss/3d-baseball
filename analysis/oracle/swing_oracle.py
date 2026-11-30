@@ -29,8 +29,8 @@ TEMPLATE = dict(
 )
 
 BASE_STANCE = dict(
-    launch_knob_x=0.16, launch_knob_y=-0.06, launch_knob_z_frac=0.72,
-    launch_elev=41.0 * DEG, launch_azim=-218.0 * DEG,
+    launch_knob_x=0.18, launch_knob_y=-0.26, launch_knob_z_frac=0.67,
+    launch_elev=50.0 * DEG, launch_azim=-212.0 * DEG,
     finish_knob_x=-0.18, finish_knob_y=0.18, finish_knob_z_frac=0.76,
     finish_elev=-18.0 * DEG, finish_azim=235.0 * DEG,
     follow_s=0.34,

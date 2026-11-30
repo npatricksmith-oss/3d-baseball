@@ -71,18 +71,20 @@ pub struct StanceStyle {
 
 impl Default for StanceStyle {
     /// Fortenbaugh (2011) / Welch (1995) base MLB hitter stance, launch, and high-wrap finish.
+    /// Hands sit behind the rear shoulder in stance and stay back during the stride/load so
+    /// the barrel clears the neck and helmet cleanly while creating hand–hip separation.
     fn default() -> Self {
         Self {
-            stance_knob_x: 0.18,
-            stance_knob_y: -0.24,
-            stance_knob_z_frac: 0.72,
-            stance_elev: 50.0 * DEG,
-            stance_azim: -200.0 * DEG,
-            launch_knob_x: 0.16,
-            launch_knob_y: -0.06,
-            launch_knob_z_frac: 0.72,
-            launch_elev: 41.0 * DEG,
-            launch_azim: -218.0 * DEG,
+            stance_knob_x: 0.21,
+            stance_knob_y: -0.25,
+            stance_knob_z_frac: 0.68,
+            stance_elev: 56.0 * DEG,
+            stance_azim: -194.0 * DEG,
+            launch_knob_x: 0.18,
+            launch_knob_y: -0.26,
+            launch_knob_z_frac: 0.67,
+            launch_elev: 50.0 * DEG,
+            launch_azim: -212.0 * DEG,
             finish_knob_x: -0.18,
             finish_knob_y: 0.18,
             finish_knob_z_frac: 0.76,
@@ -96,8 +98,8 @@ impl Default for StanceStyle {
 impl StanceStyle {
     /// Deterministic per-player stance and finish variation drawn from `rng` (PLAN D23).
     /// Produces distinct, physically valid MLB setups (upright/high hands, low/compact,
-    /// classic balanced, deep wrap, and varied follow-through heights) so no two batters
-    /// start flat or share an identical early barrel path.
+    /// classic balanced, deep wrap, and varied follow-through heights) while keeping the
+    /// hands behind the rear shoulder so the bat clears the batter's neck and helmet.
     pub fn sample(rng: &mut KeyedRng) -> Self {
         let base = Self::default();
         // Normalized draws in [-1, 1] via truncated normal / 2.5 clamped.
@@ -108,19 +110,19 @@ impl StanceStyle {
         let hand_xy = draw();     // -1 deeper/closer .. +1 further toward plate
         let finish_hi = draw();   // -1 compact mid finish .. +1 high sweeping wrap
 
-        let stance_knob_z_frac = (base.stance_knob_z_frac + 0.065 * hand_z).clamp(0.64, 0.80);
-        let stance_knob_x = (base.stance_knob_x + 0.05 * hand_xy).clamp(0.11, 0.25);
-        let stance_knob_y = (base.stance_knob_y - 0.06 * hand_xy).clamp(-0.32, -0.16);
-        let stance_elev = (base.stance_elev + 20.0 * DEG * barrel_el + 5.0 * DEG * hand_z).clamp(24.0 * DEG, 72.0 * DEG);
-        let stance_azim = (base.stance_azim + 36.0 * DEG * barrel_az).clamp(-242.0 * DEG, -148.0 * DEG);
+        let stance_knob_z_frac = (base.stance_knob_z_frac + 0.07 * hand_z).clamp(0.62, 0.76);
+        let stance_knob_x = (base.stance_knob_x + 0.05 * hand_xy).clamp(0.16, 0.26);
+        let stance_knob_y = (base.stance_knob_y - 0.06 * hand_xy).clamp(-0.33, -0.21);
+        let stance_elev = (base.stance_elev + 18.0 * DEG * barrel_el + 4.0 * DEG * hand_z).clamp(44.0 * DEG, 76.0 * DEG);
+        let stance_azim = (base.stance_azim + 34.0 * DEG * barrel_az).clamp(-212.0 * DEG, -148.0 * DEG);
 
         // Launch pose retains a real share of the batter's own stance barrel height & wrap,
-        // while staying inside Fortenbaugh's physically launchable envelope.
-        let launch_knob_z_frac = (base.launch_knob_z_frac + 0.045 * hand_z).clamp(0.66, 0.78);
-        let launch_knob_x = (base.launch_knob_x + 0.04 * hand_xy).clamp(0.11, 0.22);
-        let launch_knob_y = (base.launch_knob_y - 0.04 * hand_xy).clamp(-0.12, -0.01);
-        let launch_elev = (base.launch_elev + 14.0 * DEG * barrel_el + 3.0 * DEG * hand_z).clamp(26.0 * DEG, 58.0 * DEG);
-        let launch_azim = (base.launch_azim + 22.0 * DEG * barrel_az).clamp(-240.0 * DEG, -188.0 * DEG);
+        // while keeping hands back behind the rear shoulder and inside Fortenbaugh's launch envelope.
+        let launch_knob_z_frac = (base.launch_knob_z_frac + 0.06 * hand_z).clamp(0.62, 0.75);
+        let launch_knob_x = (base.launch_knob_x + 0.05 * hand_xy).clamp(0.14, 0.24);
+        let launch_knob_y = (base.launch_knob_y - 0.06 * hand_xy).clamp(-0.33, -0.20);
+        let launch_elev = (base.launch_elev + 16.0 * DEG * barrel_el + 4.0 * DEG * hand_z).clamp(36.0 * DEG, 68.0 * DEG);
+        let launch_azim = (base.launch_azim + 26.0 * DEG * barrel_az).clamp(-224.0 * DEG, -176.0 * DEG);
 
         let finish_knob_z_frac = (base.finish_knob_z_frac + 0.05 * finish_hi).clamp(0.69, 0.82);
         let finish_knob_x = (base.finish_knob_x - 0.04 * finish_hi).clamp(-0.24, -0.12);
@@ -1172,11 +1174,11 @@ mod tests {
         for daz in [-1.0, 0.0, 1.0] {
             for delv in [-1.0, 0.0, 1.0] {
                 let mut st = StanceStyle::default();
-                st.launch_azim = (-218.0 * DEG + daz * 30.0 * DEG).clamp(-240.0 * DEG, -145.0 * DEG);
-                st.launch_elev = (41.0 * DEG + delv * 27.0 * DEG).clamp(-5.0 * DEG, 68.0 * DEG);
-                st.launch_knob_x = 0.16 + daz * 0.06;
-                st.launch_knob_y = -0.06 + delv * 0.06;
-                st.launch_knob_z_frac = 0.72 + delv * 0.06;
+                st.launch_azim = (-212.0 * DEG + daz * 24.0 * DEG).clamp(-236.0 * DEG, -170.0 * DEG);
+                st.launch_elev = (50.0 * DEG + delv * 20.0 * DEG).clamp(24.0 * DEG, 68.0 * DEG);
+                st.launch_knob_x = 0.18 + daz * 0.05;
+                st.launch_knob_y = -0.26 + delv * 0.06;
+                st.launch_knob_z_frac = 0.67 + delv * 0.06;
                 for speed in [26.0, 28.2, 32.0, 38.0] {
                     for t_swing in [0.130, 0.150, 0.174] {
                         let b = BatterAttrs { bat_speed: speed, t_swing, stance: st, ..base.clone() };
@@ -1242,6 +1244,40 @@ mod tests {
             }
         }
         assert!(max_rate < 4.5, "load/return angular speed {max_rate:.2} rad/s too close to 5.0 rad/s client threshold");
+    }
+
+    /// Owner review (2026-11-30, Konnor Griffin comparison): throughout static stance and the
+    /// pre-swing load (0..PRE_SWING_LOAD_S), the hands stay back behind the rear shoulder and
+    /// the entire bat shaft clears the batter's neck and head across all sampled stances.
+    #[test]
+    fn stance_and_load_bat_clears_neck_and_head() {
+        let (base, tpl, prof, _) = setup();
+        let spot = Vec3::new(tpl.pivot_x, tpl.pivot_y, 0.0);
+        let bat_len = prof.length();
+        let seg_dist = |pt: Vec3, k: Vec3, ax: Vec3| {
+            let s = (pt - k).dot(ax).clamp(0.0, bat_len);
+            (pt - (k + ax * s)).norm()
+        };
+        // Approximate neck & head centers in sim frame for an RHB leaning ~20-23 deg over the plate
+        // at stance (u=0) through foot-plant load (u=1, pelvis +8 cm forward).
+        let neck_at = |u: f64| Vec3::new(spot.x + 0.13 + 0.01 * u, spot.y - 0.02 + 0.08 * u, 1.34);
+        let head_at = |u: f64| Vec3::new(spot.x + 0.17 + 0.01 * u, spot.y - 0.02 + 0.08 * u, 1.46);
+        let mut min_neck = f64::INFINITY;
+        let mut min_head = f64::INFINITY;
+        for i in 0..64 {
+            let mut rng = KeyedRng::new(RngKey { game_seed: 200 + i, play_index: 0, agent_id: i as u16, purpose: Purpose::RosterStance, sub_index: 0 });
+            let st = if i == 0 { StanceStyle::default() } else { StanceStyle::sample(&mut rng) };
+            let b = BatterAttrs { stance: st, ..base.clone() };
+            let def = default_launch_target(&b, spot);
+            for step in 0..=10 {
+                let u = step as f64 / 10.0;
+                let (k, ax) = load_bat_pose(&b, spot, def, u * PRE_SWING_LOAD_S, PRE_SWING_LOAD_S, None);
+                min_neck = min_neck.min(seg_dist(neck_at(u), k, ax));
+                min_head = min_head.min(seg_dist(head_at(u), k, ax));
+            }
+        }
+        assert!(min_neck >= 0.13, "bat clipped neck during stance/load: min clearance {:.1} cm", min_neck * 100.0);
+        assert!(min_head >= 0.15, "bat clipped head during stance/load: min clearance {:.1} cm", min_head * 100.0);
     }
 
     #[test]

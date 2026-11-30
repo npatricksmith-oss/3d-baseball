@@ -1,6 +1,6 @@
 # Task List
 
-**Last updated:** 2026-11-29 (Swing v3 continuous per-batter 3D Stance → Follow-Through on `work/base-swing-visuals`).
+**Last updated:** 2026-11-30 (Swing v3 video-review fixes — neck clearance, back elbow, and weight balance — on `work/base-swing-visuals`).
 
 What is next and what is open. Other files hold the rest:
 
@@ -15,11 +15,11 @@ Status: `[ ]` not started · `[~]` partly done · `[?]` needs an owner decision
 
 ---
 
-## Resume here (2026-11-29)
+## Resume here (2026-11-30)
 
-**State.** `main` clean at `f9da8a3`. Active branch: `work/base-swing-visuals` — **Swing v3 (D21–D23, Q44 (b))** implemented and reviewed by Claude Opus 5.5 ([review](docs/reviews/2026-11-29-opus-swing-v3-review.md); [geometry note](docs/calibration/2026-11-29-swing-v3-geometry.md)): continuous per-batter 3D Stance → Follow-Through in Rust (`StanceStyle`, `launch_speed_budget = 0.72` zero-surge guarantee, monotone-Hermite finish cap, C¹ ≥50 ms load handoff, configurable check-swing threshold, refitted spin tables), 28/28 Python oracle tests passing, and UE5 client release-anchored Q42 pre-swing body clock (`0.0 cm` handle error). Post-review 300-game runs: `4.28 [4.29]` runs, `22.0 [21.8]` K%, `8.2 [8.2]` BB%, `2.90 [2.48]`% HR/PA.
+**State.** `main` clean at `f9da8a3`. Active branch: `work/base-swing-visuals` — Swing v3 (D21–D23) plus owner video-review fixes (vs Konnor Griffin): hands stay back behind rear shoulder during stance & load (`stance_and_load_bat_clears_neck_and_head`), downward back elbow into slot, 90 cm stride with anchored rear foot, pelvis stacked behind front leg with ~12° back tilt + plate side-bend, and non-double-counting two-arm IK shift (`0.0 cm` handle error). Opus 5.5 verification (jobs 575–578): 28/28 oracle, 580/581 Rust workspace, 300-game runs `4.33 [4.32]` runs, `22.0 [21.8]` K%, `8.2 [8.2]` BB%, `2.92 [2.54]`% HR/PA.
 
-**Next:** Ready to compare `work/base-swing-visuals` against `work/fable-swing` in Unreal (`client/run.sh 7 -BbCamera=3`) and merge when ready (all Opus 5.5 review findings closed; owner ruled 2026-11-29 to keep full 3D arc and narrow D21 to "not shipped in game code/assets").
+**Before merging:** `live::tests::the_owners_rolling_ball_seed_51001_play_71_is_played_at_its_line` (`live.rs:13847`) fails on `be53a68` too (RF no longer dives after Swing v3 geometry shift); revisit/refreeze before merging to `main`, and compare against `work/fable-swing` (`bin/swing-viewer.sh`).
 
 **Open (ledger §5):** double plays 12.3% (MLB 9.8%); ground-dive leftovers ([note](docs/calibration/2026-11-23-of-ground-dive.md) §9).
 

@@ -29,6 +29,8 @@ Numbers are only comparable within one seed set and game count. The standard set
 
 ## 1. Where the numbers stand
 
+*Update 2026-11-30 (Swing v3 stance/load neck clearance + client elbow/balance polish after owner video review, `work/base-swing-visuals`): runs 4.28 → 4.33 [4.29 → 4.32]; GB/LD/FB/PU hits .315/.669/.103/.008 → .314/.673/.104/.007 [.314/.675/.104/.004 → .313/.669/.108/.004]; HR/PA 2.90% → 2.92% [2.48% → 2.54%]; K% 22.0 → 22.0 [21.8 → 21.8]; BB% 8.2 → 8.2 [8.2 → 8.2]; HBP% 0.3 [0.3]; reached on BIP 33.9% → 34.0% [34.1% → 34.0%]. Within run-to-run noise. See the newest row in §3.*
+
 *Update 2026-11-29 (Swing v3: continuous per-batter 3D Stance → Follow-Through swing with Opus 5.5 review fixes, D21–D23 / Q44 (b), `work/base-swing-visuals`): runs 4.10 → 4.28 [4.35 → 4.29]; GB/LD/FB/PU hits .306/.668/.101/.004 → .315/.669/.103/.008 [.308/.660/.101/.007 → .314/.675/.104/.004]; HR/PA 2.77% → 2.90% [2.83% → 2.48%]; K% 22.6 → 22.0 [22.0 → 21.8]; BB% 8.2 → 8.2 [8.5 → 8.2]; HBP% 0.3 [0.3]; reached on BIP 33.7% → 33.9% [33.6% → 34.1%]. Right on MLB targets without retuning global knobs ([geometry note](calibration/2026-11-29-swing-v3-geometry.md); [review](reviews/2026-11-29-opus-swing-v3-review.md)). See the newest row in §3.*
 
 *Update 2026-11-24 (the depth read of a ball seen on the ground, with its Opus review's fixes, `work/depth-read`): runs 4.09 → 4.10 [4.37 → 4.35]; GB/LD/FB/PU hits .306/.668/.101/.004 [.308/.660/.101/.007]; HR/PA 2.77% [2.83%], K% 22.6 [22.0], reached on BIP 33.7% [33.6%]. Within noise. Outfielders chasing a ball first seen on the ground more than 20 m off in depth 11.8 → 0.16 a game ([depth-read note](calibration/2026-11-24-depth-read.md)). See the newest row in §3.*
@@ -213,6 +215,12 @@ The "5.48" at the top of the last block is a coincidence of two samples: the div
 ## 3. The rows
 
 Hit rates are per ball in play of that type. "Seed 5" and "seed 2" mean `sim-cli games --seed` with 1,024 games unless a row says otherwise.
+
+### 2026-11-30 (300 games each at `--seed 0` and `--seed 1000`)
+
+| Task | Commit | What changed | Numbers (before → after) | Cause | Open |
+|---|---|---|---|---|---|
+| **Swing v3 stance/load neck clearance & client elbow/balance polish** (owner video review vs Konnor Griffin; PLAN D23; player-visuals §9) | `be53a68` → this commit (`work/base-swing-visuals`) | Kept hands back behind rear shoulder during stance & load (`stance_knob_y = −0.25`, `launch_knob_y = −0.26`, `launch_knob_z_frac = 0.67`, `launch_elev = 50°`, `launch_azim = −212°` in `StanceStyle::default()`, with `sample()` widened away from neck so `min_neck ≥ 14.7 cm` stance / `≥ 18.7 cm` launch across all corners); mirrored in `swing_oracle.py` + `golden/swing.json`; added `stance_and_load_bat_clears_neck_and_head`. Client-only `BbPose.cpp`: downward `ElbowRStance`, 90 cm stride & anchored rear foot, pelvis held behind front leg, orthogonalized backward spine tilt (~12° away from pitcher) + plate side-bend, non-double-counting two-arm IK `Shift`. All four digest seeds (1, 2, 3, 42) changed | Seeds 0 [1000], verified by Opus 5.5 (jobs 575–578; before = `be53a68`, jobs 573–574). Runs 4.28 → 4.33 [4.29 → 4.32]; GB/LD/FB/PU hits .315/.669/.103/.008 → .314/.673/.104/.007 [.314/.675/.104/.004 → .313/.669/.108/.004]; HR/PA 2.90% → 2.92% [2.48% → 2.54%]; K% 22.0 → 22.0 [21.8 → 21.8]; BB% 8.2 → 8.2 [8.2 → 8.2]; HBP% 0.3 → 0.3 [0.3 → 0.3]; reached on BIP 33.9% → 34.0% [34.1% → 34.0%]; PA/team-game 38.1 → 38.2 [38.4 → 38.5]; pitches/game 239 → 240 [240 → 240]; fouls 20.6 → 20.6 [21.0 → 21.0], foul outs 1.76 → 1.77 [1.94 → 1.92]; out of play after a throw 0.110 → 0.110 [0.180 → 0.180]; rules warnings none | `StanceStyle` load/launch pose feeds the 3D pre-contact blend (`t_start .. −20 ms`), slightly altering rare very early contacts (`−25..−20 ms`) and diverging subsequent RNG draws. Runs (+0.05 [+0.03]), HR/PA (+0.02 [+0.06]), and all other rates stay well inside run-to-run noise; K%, BB%, and HBP% are unchanged | Pre-existing on `be53a68` (unrelated to this commit): `live::tests::the_owners_rolling_ball_seed_51001_play_71_is_played_at_its_line` fails (RF no longer dives after Swing v3's geometry shift; tracked in TASKS.md) |
 
 ### 2026-11-29 (300 games each at `--seed 0` and `--seed 1000`)
 
