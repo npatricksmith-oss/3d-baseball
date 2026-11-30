@@ -93,4 +93,4 @@ What I did not do: re-render with the old client for a frame-by-frame comparison
 
 ## Resolution
 
-Open.
+2026-11-30, Coordinator. P2-1, P2-2, P2-3, P3-1, P3-2 and P3-5 go to a Sonnet worker on `work/swing-review-fixes` (front leg lands bent and on its spot; §3.6 spec and oracle header written to the code; the Betts clip recorded as one clip's approximations with the date; the literals named as [E] parameters with identical digests; the test caps as old-versus-new with a stated margin; §9 figures redone from the current build). Deferred to TASKS: P3-3 (no strip frame of the recovery or a checked swing) and P3-4 (low-and-away contact under the pelvis clamp, untested at the corners). This section is updated when the fixes are merged.
