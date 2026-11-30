@@ -144,7 +144,7 @@ Watch any of them again with `client/run.sh -BbSavedPlay="saved-plays/<file>.tom
 
 # Saved plays, 2026-11-30 (seed 58186)
 
-Watch any of them again with `client/run.sh -BbSavedPlay="saved-plays/<file>.toml"` (files `seed58186-play<N>-…`). Played on `work/base-swing-visuals` (`821e293`), whose swing changes make `main`'s game of this seed go differently.
+Watch any of them again with `client/run.sh -BbSavedPlay="saved-plays/<file>.toml"` (files `seed58186-play<N>-…`). Played on the swing build (`821e293`, merged to main as `702faed`).
 
 Running:
 - [~] 78. The 3rd base runner made a start for home before the pitch made it home. Which tell me he knew ahead of time that the batter was swinging and he was going to make contact with the ball. If so, this violates a game directive (knowing the future play). As for animation, The third base runner may "cheat" a little towards home but he must "scoot" realistically and not break for home unless he intends to steal home (in this situation he wouldn't). *RUNNER78*

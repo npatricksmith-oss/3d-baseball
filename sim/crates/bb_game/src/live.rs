@@ -16658,11 +16658,14 @@ mod tests {
 
     // Agent-models §6.3, the in-flight relook while holding: a runner on first with one out
     // holds partway on a deep fly to center. Two worlds differ only in what he can see: the
-    // center fielder standing under where it comes down, or about 100 m from it. Watching it,
-    // he goes back to tag up when the fielder is under it and is on the bag before it comes
-    // down; with nobody near it he keeps his hold.
+    // center fielder standing under where it comes down, or about 100 m from it. With the
+    // fielder under it the catch is sure, but a tag-up from first could not take second
+    // against the throw from there, so he does not go back to stand on the bag: he goes as far
+    // as he can still get back from (owner's saved play seed 58186 play 100, 2026-11-30),
+    // which is farther than the hold he started with; he was sent back to tag up until then.
+    // With nobody near it he keeps his hold.
     #[test]
-    fn a_runner_holding_partway_goes_back_to_tag_when_the_catch_is_sure() {
+    fn a_runner_holding_partway_on_a_sure_catch_he_cannot_tag_on_goes_as_far_as_he_can_get_back() {
         const R: AgentId = 7;
         let mut fx = fixture(&[(R, 1)]);
         fx.st.outs = 1;
@@ -16699,8 +16702,9 @@ mod tests {
             }
             seen.push((sim.r[0].tag_up, sim.r[0].hold_s, on_bag_at));
         }
-        let ((under_tag, _, under_bag), (away_tag, away_hold, _)) = (seen[0], seen[1]);
-        assert!(under_tag && under_bag.is_some(), "fielder under it: tag-up {under_tag}, on the bag at {under_bag:?}");
+        let ((under_tag, under_hold, under_bag), (away_tag, away_hold, _)) = (seen[0], seen[1]);
+        let start = lead_s(1) + 4.0;
+        assert!(!under_tag && under_bag.is_none() && under_hold.is_some_and(|h| h > start + 2.0), "fielder under it: tag-up {under_tag}, on the bag at {under_bag:?}, hold {:?} m off", under_hold.map(|h| h - BASE_L));
         assert!(!away_tag && away_hold.is_some(), "nobody near it: tag-up {away_tag}, hold {away_hold:?}");
     }
 
@@ -17024,8 +17028,9 @@ mod tests {
     }
 
     // Runners take leads, and on a fly that might drop with fewer than two out they go
-    // partway rather than all the way: a runner from first is never past halfway to second
-    // while a deep fly is still in the air.
+    // partway rather than all the way: a runner from first stops at least `HOLD_SHORT_M`
+    // short of second while a deep fly is still in the air (agent-models §6.3; until
+    // 2026-11-30 he stopped 5 m past his lead).
     #[test]
     fn runner_leads_off_and_goes_halfway_on_a_fly() {
         const R: AgentId = 0x0007;
@@ -17045,7 +17050,7 @@ mod tests {
         let t_down = landed.expect("the ball comes down");
         assert!(t_down > inp.t_contact + 2.5, "fly was up for {:.1} s", t_down - inp.t_contact);
         for (t, p) in track.iter().filter(|(t, _)| *t < t_down) {
-            assert!((*p - first).norm() <= 0.6 * BASE_L, "{:.1} m off first at +{:.2} s with the ball in the air", (*p - first).norm(), t - inp.t_contact);
+            assert!((*p - first).norm() <= BASE_L - HOLD_SHORT_M + 0.05, "{:.1} m off first at +{:.2} s with the ball in the air", (*p - first).norm(), t - inp.t_contact);
         }
     }
 

@@ -526,10 +526,17 @@ mod tests {
                 for (id, track) in a.viz.actors.iter().filter(|(id, tr)| id & 0x80 == 0 && tr.first().is_some_and(|k| k.0 < 0.0)) {
                     let other = &b.viz.actors.iter().find(|(x, _)| x == id).expect("the runner has a track on the missed pitch").1;
                     assert!(track[0].0 < -0.5 && track[0].0 == other[0].0, "play {play}: tracks start at {} and {}", track[0].0, other[0].0);
+                    // Every knot before contact is the same knot in both.
+                    let before: Vec<_> = track.iter().filter(|k| k.0 < t_c).collect();
+                    let other_before: Vec<_> = other.iter().filter(|k| k.0 < t_c).collect();
+                    assert_eq!(before, other_before, "seed {seed} play {play} runner {id:#x}: the knots before contact differ");
+                    // And as the client samples them: the hit track's last segment ends on the
+                    // contact knot, the other's on the next 0.02 s knot, so straight lines
+                    // across the shuffle's curve may differ by micrometres there, no more.
                     let mut t = track[0].0 - 0.5;
                     while t <= t_c {
                         let (p, q) = (at(track, t), at(other, t));
-                        assert!((p - q).norm() < 1e-9, "seed {seed} play {play} runner {id:#x} at {t:.2} s: {p:?} hit, {q:?} not");
+                        assert!((p - q).norm() < 1e-4, "seed {seed} play {play} runner {id:#x} at {t:.2} s: {p:?} hit, {q:?} not");
                         t += 0.01;
                     }
                     checked += 1;
