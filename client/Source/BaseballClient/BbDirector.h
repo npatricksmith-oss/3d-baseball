@@ -821,7 +821,7 @@ private:
 	bool bSwingStrip = false;
 	bool bSwingStripDone[3] = { false, false, false };
 	int32 SwingStripKind = -1; // 0 hit, 1 whiff, 2 take
-	int32 SwingStripAngle = 0; // 0 side, 1 pitcher, 2 top
+	int32 SwingStripAngle = 0; // 0 side, 1 pitcher, 2 catcher, 3 top
 	int32 SwingStripFrame = 0;
 	int32 SwingStripSettle = 0;
 	float SwingStripT = 0.f;

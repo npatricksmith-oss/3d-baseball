@@ -4286,7 +4286,7 @@ void ABbDirector::Tick(float DeltaSeconds)
 				else
 				{
 					static const TCHAR* Kinds[3] = { TEXT("hit"), TEXT("whiff"), TEXT("take") };
-					static const TCHAR* Angles[3] = { TEXT("side"), TEXT("pitcher"), TEXT("top") };
+					static const TCHAR* Angles[4] = { TEXT("side"), TEXT("pitcher"), TEXT("catcher"), TEXT("top") };
 					const int32 Ms = FMath::RoundToInt(SwingStripT * 1000.f);
 					const FString MsTag = Ms < 0 ? FString::Printf(TEXT("m%03d"), -Ms) : FString::Printf(TEXT("p%03d"), Ms);
 					const FString Name = FPaths::Combine(FPaths::ProjectSavedDir(), TEXT("Shots"),
@@ -4295,7 +4295,7 @@ void ABbDirector::Tick(float DeltaSeconds)
 					// Keep camera on the just-requested angle for this rendered frame.
 					SwingStripCamAngle = SwingStripAngle;
 					SwingStripSettle = 0;
-					if (++SwingStripAngle >= 3)
+					if (++SwingStripAngle >= 4)
 					{
 						SwingStripAngle = 0;
 						SwingStripT += 0.01f;
@@ -4876,26 +4876,33 @@ void ABbDirector::Tick(float DeltaSeconds)
 			}
 			else if (bSwingStrip && !bReset && SwingStripKind >= 0)
 			{
-				// Three angles on the batter: 0 open-side (across plate), 1 pitcher's view, 2 overhead.
+				// Four angles on the batter, the same rig as -BbSwingViewer: 0 open side, 1 pitcher's view,
+				// 2 behind the catcher, 3 overhead.
 				const double Side = BatNote.bLeftBox ? 1.0 : -1.0;
 				FVector Eye, Look;
 				float Fov = 42.f;
 				if (SwingStripCamAngle == 0)
 				{
-					Eye = ToUE(-Side * 3.55, 0.35, 1.12);
-					Look = ToUE(BatNote.Spot.X * 0.65, BatNote.Spot.Y + 0.12, 0.94);
-					Fov = 44.f;
+					Eye = ToUE(-Side * 3.55, 0.30, 1.12);
+					Look = ToUE(BatNote.Spot.X * 0.65, BatNote.Spot.Y + 0.14, 0.96);
+					Fov = 42.f;
 				}
 				else if (SwingStripCamAngle == 1)
 				{
-					Eye = ToUE(-Side * 1.0, 5.1, 1.32);
-					Look = ToUE(BatNote.Spot.X * 0.65, BatNote.Spot.Y + 0.10, 0.94);
+					Eye = ToUE(-Side * 0.85, 4.90, 1.32);
+					Look = ToUE(BatNote.Spot.X * 0.55, BatNote.Spot.Y + 0.10, 0.96);
 					Fov = 36.f;
+				}
+				else if (SwingStripCamAngle == 2)
+				{
+					Eye = ToUE(BatNote.Spot.X * 0.80, -4.55, 1.65);
+					Look = ToUE(BatNote.Spot.X * 0.50, BatNote.Spot.Y + 0.18, 0.96);
+					Fov = 44.f;
 				}
 				else
 				{
-					Eye = ToUE(BatNote.Spot.X - Side * 0.55, BatNote.Spot.Y - 0.35, 4.4);
-					Look = ToUE(BatNote.Spot.X * 0.55, BatNote.Spot.Y + 0.15, 0.90);
+					Eye = ToUE(BatNote.Spot.X - Side * 0.45, BatNote.Spot.Y - 0.25, 4.30);
+					Look = ToUE(BatNote.Spot.X * 0.55, BatNote.Spot.Y + 0.18, 0.90);
 					Fov = 42.f;
 				}
 				Camera->SetActorLocationAndRotation(Eye, (Look - Eye).Rotation());
