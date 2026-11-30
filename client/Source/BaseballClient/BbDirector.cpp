@@ -2132,6 +2132,22 @@ void ABbDirector::NoteCatches()
 				N.At.Z = FMath::Max(N.At.Z, 4.0);
 				N.bThrown = LastHolder >= 0;
 				Catches.Add(N);
+				if (bStagingLog)
+				{
+					// The man's run speed over the 0.2 s before he takes it, from the timeline.
+					BbFrame S0, S1;
+					float Mps = -1.f;
+					if (SampleDrawn(Current, Lo - 0.2f, S0) && SampleDrawn(Current, Lo, S1))
+					{
+						for (uint32 I0 = 0; I0 < S0.n_actors; ++I0)
+							for (uint32 I1 = 0; I1 < S1.n_actors; ++I1)
+								if (S0.actors[I0].agent == F.holder && S1.actors[I1].agent == F.holder)
+								{
+									Mps = FVector2D(S1.actors[I1].pos[0] - S0.actors[I0].pos[0], S1.actors[I1].pos[1] - S0.actors[I0].pos[1]).Size() / 0.2f;
+								}
+					}
+					UE_LOG(LogBb, Display, TEXT("BB_CATCHRUN play=%u agent=0x%03x t=%.2f run_mps=%.2f thrown=%d ball_z_cm=%.0f"), Current.Info.play_index, N.Agent, Hi, Mps, N.bThrown ? 1 : 0, N.At.Z);
+				}
 			}
 			if (F.release_in_s >= 0.f)
 			{
