@@ -451,6 +451,17 @@ void ABbDirector::BeginPlay()
 	FParse::Value(Cmd, TEXT("BbSpeed="), Speed);
 	FParse::Value(Cmd, TEXT("BbCamera="), CameraMode);
 	CameraMode = FMath::Clamp(CameraMode, 0, 4);
+	{
+		FString At, Look;
+		TArray<FString> A, L;
+		if (FParse::Value(Cmd, TEXT("BbCamAt="), At) && FParse::Value(Cmd, TEXT("BbCamLook="), Look)
+			&& At.ParseIntoArray(A, TEXT("/")) == 3 && Look.ParseIntoArray(L, TEXT("/")) == 3)
+		{
+			bFixedCam = true;
+			FixedCamAt = ToUE(FCString::Atod(*A[0]), FCString::Atod(*A[1]), FCString::Atod(*A[2]));
+			FixedCamLook = ToUE(FCString::Atod(*L[0]), FCString::Atod(*L[1]), FCString::Atod(*L[2]));
+		}
+	}
 	FParse::Value(Cmd, TEXT("BbShots="), ShotsLeft);
 	FParse::Value(Cmd, TEXT("BbRushAt="), RushAt);
 	FParse::Value(Cmd, TEXT("BbReplayAt="), ReplayAt);
@@ -897,6 +908,13 @@ void ABbDirector::RestartSavedPlay()
 
 namespace
 {
+	/** A pitch with no live ball: not hit, or a foul tip (the catcher holds it, pitch_call 5).
+	 *  The runners take, they never go (agent-models §6.1, "After the pitch"). */
+	bool IsTake(const BbPlayInfo& Info)
+	{
+		return Info.contact_s < 0.f || Info.pitch_call == 5;
+	}
+
 	/** A BbSavePlay::FBoard from the sim's box score. */
 	BbSavePlay::FBoard BoardOf(const BbBoxScore& Box)
 	{
@@ -1974,6 +1992,32 @@ void ABbDirector::NotePitch()
 		}
 	}
 	ReadyUntil = Current.bValid && Current.Info.contact_s >= 0.f ? Current.Info.contact_s + 0.3f : 0.8f;
+	AwardedRunners.Reset();
+	if (Sim && Current.bValid && IsTake(Current.Info))
+	{
+		// A runner the pitch's end leaves far from where he stood was awarded a base (the
+		// others walk back to their leads).
+		BbFrame First, Last;
+		if (Sim->Sample(Current, 0.f, First) && Sim->Sample(Current, Current.Info.duration_s, Last))
+		{
+			for (uint32 F = 0; F < First.n_actors; ++F)
+			{
+				const BbActor& Was = First.actors[F];
+				if ((Was.agent & 0x80) || Was.agent == Current.Info.batter)
+				{
+					continue;
+				}
+				for (uint32 L = 0; L < Last.n_actors; ++L)
+				{
+					const BbActor& Now = Last.actors[L];
+					if (Now.agent == Was.agent && FVector2D(Now.pos[0] - Was.pos[0], Now.pos[1] - Was.pos[1]).Size() > 10.0)
+					{
+						AwardedRunners.Add(Was.agent);
+					}
+				}
+			}
+		}
+	}
 	BbFrame Start;
 	if (!Sim || !Current.bValid || !SampleDrawn(Current, 0.f, Start))
 	{
@@ -3943,6 +3987,13 @@ void ABbDirector::UpdateCamera(const BbFrame& Frame, float DeltaSeconds)
 {
 	UCameraComponent* C = Camera->GetCameraComponent();
 	const FVector BallUE = ToUE(Frame.ball);
+	if (bFixedCam)
+	{
+		Camera->SetActorLocationAndRotation(FixedCamAt, (FixedCamLook - FixedCamAt).Rotation());
+		C->SetFieldOfView(58.f);
+		ShownCam = 2;
+		return;
+	}
 	// Mode 0 cuts like a broadcast: the pitch from beyond center field through a long lens,
 	// then the play from high behind home, following the ball. Mode 1 stays high behind
 	// home; mode 2 looks straight down on the whole field; mode 3 faces the batter from
@@ -4745,8 +4796,12 @@ void ABbDirector::Tick(float DeltaSeconds)
 					{
 						// A runner (not the batter) before contact, or on a pitch not hit, is on
 						// his lead: the sim moves him at a shuffle's pace then (agent-models §6.1).
-						const bool bHitBall = Current.Info.contact_s >= 0.f;
-						In.bLeading = (A.agent & 0x80) == 0 && A.agent != Current.Info.batter && (!bHitBall || PlayTime < Current.Info.contact_s);
+						// Up to contact; on a pitch with no live ball (IsTake) the whole take, his
+						// walk back included, but for a runner awarded a base, whose lead ends with
+						// the call: then he jogs to his base facing his path.
+						const bool bRunner = (A.agent & 0x80) == 0 && A.agent != Current.Info.batter;
+						const bool bTake = IsTake(Current.Info);
+						In.bLeading = bRunner && (bTake ? (!AwardedRunners.Contains(A.agent) || PlayTime < Current.Info.call_s) : PlayTime < Current.Info.contact_s);
 						// The sim has a diving fielder take the ball at the moment he leaves his
 						// feet and travel after it; a man laid out has left his feet already. So
 						// the drawn dive runs DiveLeadS ahead of the sim's: he is in the air, the

@@ -26,6 +26,7 @@ class UMaterialInterface;
  *
  * Command line: -BbSimLib=<path to libbb_ffi.so> -BbSeed=<n> -BbSpeed=<x>
  *               -BbCamera=<0 broadcast | 1 behind home | 2 overhead>
+ *               -BbCamAt=x/y/z -BbCamLook=x/y/z (a fixed camera, sim frame, m)
  *               -BbShots=<n> (take n screenshots, then quit) -BbShotEvery=<seconds> -BbShotStart=<seconds>
  *               -BbFigureShots (both nines stood in a row, front and back, one figure turned
  *               through eight angles, and the kit, as figure_<n>_<what>.png, then quit; no game
@@ -410,6 +411,11 @@ private:
 	void AddThrow(uint16 Agent, float ReleaseAt);
 	/** The fielders stay down in the ready position until this play time. */
 	float ReadyUntil = 0.8f;
+	/** A pitch with no live ball (not hit, or a foul tip: the catcher holds it): the runners the
+	 *  call awards a base (a walk, a hit batter). Each takes his lead, shuffles and stops as on
+	 *  any pitch, then stands until the call and jogs to his base facing his path (review
+	 *  2026-11-30 P2-2). The other runners walk back to their leads, facing the plate. */
+	TSet<uint16> AwardedRunners;
 	/** The glove sets out for the ball this long before the catch and is there this long
 	 *  before it; it stays this long after, and has come in to the hands by GloveInS. */
 	static constexpr float GloveOutS = 0.36f;
@@ -684,6 +690,11 @@ private:
 
 	/** 0 broadcast (cuts), 1 behind home, 2 overhead, 3 batter side (across plate), 4 batter overhead. */
 	int32 CameraMode = 0;
+	/** -BbCamAt=x/y/z -BbCamLook=x/y/z (sim frame, m): a fixed camera, for a close look at one
+	 *  spot (a runner on a base) in a shot series. */
+	bool bFixedCam = false;
+	FVector FixedCamAt = FVector::ZeroVector;
+	FVector FixedCamLook = FVector::ZeroVector;
 	int32 ShownCam = -1;
 	bool bPaused = false;
 	/** Replay (owner, 2026-11-15), for looking at a play again. The pitches already shown are
