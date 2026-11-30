@@ -17,12 +17,12 @@ Status: `[ ]` not started · `[~]` partly done · `[?]` needs an owner decision
 
 ## Resume here (2026-11-30)
 
-**State.** `main` has the universal swing and its review fixes, and the fielding diagnosis of the owner's seed-58186 plays with its [review](docs/reviews/2026-11-30-sonnet-fielding-diagnosis-review.md) (its corrections override the note's §1–§2 figures). Waiting: `work/runner-every-pitch` (Opus review running), `work/fielder-anim` (review fixes, worker-5), `work/swing-movie` (worker-6, a video to Drive). Owner questions Q76–Q79 (the diagnosis) are open.
+**State.** On `main`: the universal swing with its review fixes; the fielder animation fixes (plays 83, 89); the [fielding diagnosis](docs/reviews/2026-11-30-sonnet-fielding-diagnosis-review.md) (its review corrects the note). Waiting: `work/runner-every-pitch` (Opus review). Owner: Q76–Q79.
 
 **Next:**
-- **The pitcher's delivery (owner, 2026-11-30):** Claude builds it after the current work is merged and the session is cleared; the owner will send reference video first.
+- **The pitcher's delivery (owner, 2026-11-30):** Claude builds it after a clear, from video the owner sends.
 - Swing follow-up: per-batter stance/style variations (leg kick, open/closed foot placement, crouch depth, finish height).
-- Swing review P3-3: no strip frame of the recovery (he pops to standing after a hit) or of a checked swing. P3-4: low-and-away contacts under the pelvis clamp (`Shift.Z ≥ −0.5`) untested at the zone's corners; probe with `-BbSavedPlay`.
+- Swing review P3-3: no strip frame of the recovery (he pops to standing after a hit) or of a checked swing. P3-4: low-and-away contacts under the pelvis clamp (`Shift.Z ≥ −0.5`) untested at the corners.
 
 **Open (ledger §5):** double plays 12.3% (MLB 9.8%); ground-dive leftovers ([note](docs/calibration/2026-11-23-of-ground-dive.md) §9).
 
