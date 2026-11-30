@@ -165,13 +165,25 @@ void FBbSkeleton::Solve(const FBbStick& S, const FBbReach& Reach, TArray<FTransf
 	OutLocal.SetNum(N);
 	TArray<FTransform, TInlineAllocator<128>> Cs;
 	Cs.SetNum(N);
-	const FQuat Dp = Facing(S.PelvisFwd, S.PelvisUp), Dc = Facing(S.ChestFwd, S.ChestUp), Dh = Facing(S.HeadFwd, S.HeadUp);
+	const FQuat Dp = Facing(S.PelvisFwd, S.PelvisUp), Dh = Facing(S.HeadFwd, S.HeadUp);
+	FQuat Dc = Facing(S.ChestFwd, S.ChestUp);
 	FVector PelvisAt = S.Pelvis;
+	Note = FSolveNote();
+	auto BendDeg = [](const FVector& A, const FVector& Mid, const FVector& B)
+	{
+		return FMath::RadiansToDegrees(FMath::Acos(FMath::Clamp((Mid - A).GetSafeNormal() | (B - Mid).GetSafeNormal(), -1.0, 1.0)));
+	};
 	// Twice over: the first pass finds how far short an arm falls of a point it must reach,
-	// and the second moves the whole body that far (the legs take it up).
-	for (int32 Pass = 0; Pass < 2; ++Pass)
+	// and the second moves the whole body that far (the legs take it up). With a lean
+	// (FBbReach::Lean) three times: the trunk is leaned for its share after the first, what is
+	// still short after the second moves the body, and the third is the pose.
+	const double Lean = FMath::Clamp((double)Reach.Lean, 0.0, 1.0);
+	const int32 Passes = Lean > 0.0 ? 3 : 2;
+	FVector ShoulderMid = FVector::ZeroVector;
+	for (int32 Pass = 0; Pass < Passes; ++Pass)
 	{
 		FVector Shift = FVector::ZeroVector;
+		ShoulderMid = FVector::ZeroVector;
 		// The limbs' joints and turns, found at the first bone of each and used by the rest.
 		FVector Mid[2][2], End[2][2];
 		FQuat TurnA[2][2], TurnB[2][2];
@@ -196,6 +208,7 @@ void FBbSkeleton::Solve(const FBbStick& S, const FBbReach& Reach, TArray<FTransf
 			{
 				const int32 Sd = B.Side;
 				const FVector Shoulder = Fk.GetLocation();
+				ShoulderMid += 0.5 * Shoulder;
 				FVector Want = Shoulder + Dc.RotateVector(S.Wrist[Sd]);
 				const float W = Reach.Weight[Sd];
 				if (W > 0.f)
@@ -205,7 +218,7 @@ void FBbSkeleton::Solve(const FBbStick& S, const FBbReach& Reach, TArray<FTransf
 					Want = FMath::Lerp(Want, At, (double)W);
 					To = At - Shoulder;
 					const double Short = To.Size() - 0.97 * (UpperArm + ForeArm);
-					if (Pass == 0 && Short > 0.0)
+					if (Pass < Passes - 1 && Short > 0.0)
 					{
 						const FVector Need = To.GetSafeNormal() * Short * W;
 						// Combine two-arm reach shortfalls without double-counting along a shared
@@ -231,6 +244,7 @@ void FBbSkeleton::Solve(const FBbStick& S, const FBbReach& Reach, TArray<FTransf
 				}
 				TurnA[0][Sd] = FQuat::FindBetweenNormals(Dc.RotateVector(B.Along), (Mid[0][Sd] - Shoulder).GetSafeNormal()) * Dc;
 				Cs[I] = FTransform(TurnA[0][Sd] * Ref, Shoulder);
+				Note.ElbowDeg[Sd] = BendDeg(Shoulder, Mid[0][Sd], End[0][Sd]);
 				break;
 			}
 			case LowerArm0:
@@ -261,6 +275,8 @@ void FBbSkeleton::Solve(const FBbStick& S, const FBbReach& Reach, TArray<FTransf
 				TwoBone(Hip, S.Ankle[Sd], Thigh, Calf, S.Knee[Sd], Mid[1][Sd], End[1][Sd]);
 				TurnA[1][Sd] = FQuat::FindBetweenNormals(Dp.RotateVector(B.Along), (Mid[1][Sd] - Hip).GetSafeNormal()) * Dp;
 				Cs[I] = FTransform(TurnA[1][Sd] * Ref, Hip);
+				Note.KneeDeg[Sd] = BendDeg(Hip, Mid[1][Sd], End[1][Sd]);
+				Note.LegShort[Sd] = (S.Ankle[Sd] - End[1][Sd]).Size();
 				break;
 			}
 			case Calf0:
@@ -285,7 +301,25 @@ void FBbSkeleton::Solve(const FBbStick& S, const FBbReach& Reach, TArray<FTransf
 		{
 			break;
 		}
+		if (Pass == 0 && Lean > 0.0)
+		{
+			// The trunk's share: tip the chest over toward the hands (level only, and not far),
+			// about the hips. The spine takes the turn bone by bone, so the shoulders go a
+			// little less far than the chest's own turn would carry them; the next pass finds
+			// what is left.
+			FVector Tip = FVector(Shift.X, Shift.Y, 0.0) * Lean;
+			const double Far = Tip.Size();
+			const double Tall = FMath::Max(ShoulderMid.Z - PelvisAt.Z, 20.0);
+			if (Far > 0.01)
+			{
+				const double Angle = FMath::Min(1.5 * Far / Tall, FMath::DegreesToRadians(16.0));
+				Dc = FQuat(FVector::CrossProduct(FVector(0, 0, 1), Tip / Far).GetSafeNormal(), Angle) * Dc;
+				Note.LeanDeg = FMath::RadiansToDegrees(Angle);
+				Shift -= Tip;
+			}
+		}
 		PelvisAt += Shift;
+		Note.Shift += Shift;
 	}
 	for (int32 I = 0; I < N; ++I)
 	{
@@ -601,70 +635,92 @@ FBbStick BbMotion::Swing(const FSwingIn& In, const FBbSkeleton& Skel, const FBbM
 	const double EarlyOpen = FMath::Clamp((double)In.EarlyOpen, 0.0, 1.0);
 	const double Follow = FMath::Clamp((double)In.Follow, 0.0, 1.0);
 	const double Rest = FMath::Clamp((double)In.Rest, 0.0, 1.0);
-	const double Turn = FMath::Max(0.0, (double)In.TurnDeg) * W;
 
-	// Fortenbaugh (2011) [4] & Welch (1995) [3] phase progression scalars (Q41/Q42):
-	//   SwingS   : normalized launch -> contact progress (0..90 deg hands turn)
-	//   Drive    : swing initiation & hip-drive firing (-170..-50 ms; 0..60 deg)
-	//   Brace    : front-leg extension & blocking into contact (25..90 deg)
-	//   Ext      : post-contact arm/leg extension (+0..+85 ms; 85..135 deg)
-	//   PostWrap : torso continuation past pelvis (+85..+220 ms) into high-wrap finish
-	const double SwingS = FMath::Clamp(Turn / 90.0, 0.0, 1.0);
-	const double Drive = Smooth(0.0, 60.0, Turn);
-	const double Brace = Smooth(25.0, 90.0, Turn);
-	const double Ext = Smooth(85.0, 135.0, Turn);
-	const double PeakExt = Smooth(85.0, 118.0, Turn) * (1.0 - 0.65 * Follow);
-	const double PostWrap = FMath::Clamp(FMath::Max(Follow, Smooth(115.0, 165.0, Turn)), 0.0, 1.0);
+	// The swing runs on its own clock, forward from the moment he starts it, at his own tempo:
+	// U is 0 as he starts and 1 as the bat comes square; After is seconds past that moment.
+	// The body goes in a hitter's order (Fortenbaugh [4], Welch [3]): back knee and hips first,
+	// the chest behind them, and the arms and bat last, so the hips are well open while the
+	// hands are still back. Nothing here reads how far the bat has come round.
+	//   Drive    : the back knee turns in and the back heel comes up (first half of the swing)
+	//   HipGo    : the hips open, fastest about halfway (peak ~750 deg/s at a 0.16 s tempo)
+	//   ChestGo  : the chest follows the hips (~20 deg behind them mid-swing, level at contact)
+	//   Brace    : the front leg firms up and blocks into contact
+	//   Ext      : the arms go out through the ball after contact (to +60 ms)
+	//   Through  : the weight goes on to the front leg and the back foot is drawn after it
+	//   PostWrap : the finish, round over the front shoulder
+	const double Tempo = FMath::Clamp((double)In.Tempo, 0.10, 0.24);
+	const double U = FMath::Max(0.0, (double)In.Clock) / Tempo;
+	const double After = FMath::Max(0.0, (double)In.Clock) - Tempo;
+	const double Drive = W * Smooth(0.0, 0.50, U);
+	const double HipGo = W * Smooth(0.0, 1.0, U);
+	const double ChestGo = Smooth(0.10, 1.05, U);
+	const double Brace = W * Smooth(0.35, 1.0, U);
+	const double Ext = W * Smooth(-0.01, 0.06, After);
+	const double PeakExt = W * Smooth(0.0, 0.05, After) * (1.0 - 0.65 * Follow);
+	const double Through = W * Smooth(-0.02, 0.07, After);
+	const double PostWrap = FMath::Clamp(FMath::Max(Follow, W * Smooth(0.07, 0.24, After)), 0.0, 1.0);
 	const double Coil = Load * (1.0 - Drive);
-
-	// 1. Pelvis & Upper-Trunk Yaw (Fortenbaugh [4] kinematic sequence, Q42):
-	//    - Load / coiling: pelvis (-21 deg) and trunk (-22 deg) coil together (~1-2 deg sep).
-	//    - Weight commitment (-170 ms, Q42): on EVERY pitch (swing or take), pelvis opens early
-	//      while chest resists; held up cleanly on a take without firing the bat.
-	//    - Swing initiation -> contact: hip-shoulder separation peaks at ~18 deg near -103 ms
-	//      (SwingS ~ 0.30), then closes to ~2 deg at contact (pelvis 77 deg, trunk 75 deg).
-	//    - Follow-through (0..+200 ms): pelvis slows 77 -> 95 deg while trunk continues
-	//      75 -> 135 deg (~40-60 deg past pelvis).
-	const double HipBase = FMath::Lerp(-6.0, -2.0, Rest) - 15.0 * Coil + 18.0 * EarlyOpen * (1.0 - W);
-	const double HipSwing = -15.0 + 92.0 * (1.0 - FMath::Pow(1.0 - SwingS, 1.55)) + 18.0 * PostWrap;
-	const double Hip = FMath::Lerp(HipBase, HipSwing, W);
-
-	const double SepSwing = 2.0 + 4.0 * (1.0 - SwingS) + 14.0 * FMath::Sin(PI * FMath::Pow(SwingS, 0.70));
-	const double ChestBase = FMath::Lerp(-10.0, -4.0, Rest) - 12.0 * Coil + 4.0 * EarlyOpen * (1.0 - W);
-	const double ChestSwing = (HipSwing - 18.0 * PostWrap) - SepSwing + 60.0 * PostWrap;
-	const double Chest = FMath::Lerp(ChestBase, ChestSwing, W);
 
 	// Pitch location adaptation: reach out over the plate (Far) and down for low pitches (Low).
 	const double Far = Smooth(28.0, 74.0, FVector2D(Hands.X, Hands.Y).Size()) * W * (1.0 - 0.85 * PostWrap);
 	const double Low = (1.0 - Smooth(82.0, 118.0, Hands.Z)) * W * (1.0 - 0.85 * PostWrap);
-	const FVector2D To = FVector2D(Hands.X, Hands.Y).GetSafeNormal();
 
 	// Subtle stance breathing / rhythm before load begins.
 	const double IdleBreath = (In.Waggle != 0.f) ? FMath::Sin((double)In.Waggle) * (1.0 - W) * (1.0 - Rest) : 0.0;
 
 	FBbStick S;
-	S.PelvisFwd = Dir(Hip, 0.0);
 
-	// 2. Pelvis translation (Fortenbaugh [4] & Konnor Griffin comparison):
-	//    - Negative move: pelvis drifts back 6 cm (-6 cm) in load over the rear leg.
+	// 1. Pelvis translation (Fortenbaugh [4] & Konnor Griffin comparison):
+	//    - Negative move: pelvis drifts back 6 cm in load over the rear leg.
 	//    - Controlled stride & weight commitment: +6 cm during stride, +8 cm into soft plant,
-	//      and at most +3 cm into the firming front-leg block (+11 cm total vs front ankle at
-	//      +60 cm, keeping weight stacked behind a real angled-back lead leg through contact).
-	//    - Vertical rise: athletic knee bend in stance (~82 cm) settling to ~79 cm at plant
-	//      (lead knee ~48 deg [4]), then rising +6.5 cm to ~85.5 cm at contact as lead leg braces.
+	//      +3 cm as the back leg drives (+11 cm at contact against a front ankle at +60 cm, so
+	//      the weight stays behind an angled-back lead leg), then +5 cm on to the front leg
+	//      through contact, the back foot drawn after it.
+	//    - Height: he stands in the stance with the knees a little bent (86 cm), sinks as the
+	//      feet go apart (79 cm at the plant) and stays down through contact (80 cm): with the
+	//      feet 90 cm apart that is where a straight front leg puts the hips. He comes up over
+	//      the firm front leg only after contact (+2 to 3 cm), and settles a little in the finish.
 	const double PelvisX = 6.0 + 1.0 * Coil - 1.0 * Plant - 3.0 * Brace - 3.0 * Far + 2.0 * PostWrap;
-	const double PelvisY = -6.0 * Load + 6.0 * Step + 8.0 * Plant + 3.0 * Drive + 1.0 * PostWrap;
-	const double PelvisZ = 82.0 + 0.5 * IdleBreath - 1.5 * Load - 1.5 * Plant
-		+ 6.5 * Brace + 1.5 * PeakExt + 1.5 * PostWrap - 4.5 * Low;
+	const double PelvisY = -6.0 * Load + 6.0 * Step + 8.0 * Plant + 3.0 * Drive + 5.0 * Through + 1.0 * PostWrap;
+	const double PelvisZ = 86.0 + 0.5 * IdleBreath - 2.5 * Load - 3.0 * Step - 1.5 * Plant
+		+ 1.0 * Brace + 2.0 * Through + 1.0 * PeakExt - 1.0 * PostWrap - 3.0 * Low;
 	S.Pelvis = { PelvisX, PelvisY, PelvisZ };
+
+	// 2. Pelvis & upper-trunk turn (Fortenbaugh [4] kinematic sequence, Q42):
+	//    - Load / coiling: pelvis (-21 deg) and trunk (-22 deg) coil together (~1-2 deg sep).
+	//    - Weight commitment (Q42): on EVERY pitch (swing or take) the pelvis opens 18 deg early
+	//      while the chest resists; held up cleanly on a take.
+	//    - Swing: the hips carry on from there to 77 deg at contact, the chest to 75 deg, the
+	//      hips ahead by about 20 deg mid-swing.
+	//    - After contact the hips slow (77 -> 95 deg) and the chest goes round with the arms:
+	//      it faces about 22 deg ahead of where the hands are round him, so that both arms
+	//      can reach the bat without the body lunging after it, and ends at 135 deg.
+	const double HipPre = FMath::Lerp(-6.0, -2.0, Rest) - 15.0 * Load + 18.0 * EarlyOpen;
+	const double Hip = HipPre + 80.0 * HipGo + 18.0 * W * Smooth(0.0, 0.16, After);
+	const double ChestPre = FMath::Lerp(-10.0, -4.0, Rest) - 12.0 * Load + 4.0 * EarlyOpen;
+	double ChestAdd = 93.0 * ChestGo + 10.0 * Smooth(0.0, 0.08, After);
+	if (After > 0.0)
+	{
+		double HandsRound = FMath::RadiansToDegrees(FMath::Atan2(Hands.Y - PelvisY, -(Hands.X - PelvisX)));
+		if (HandsRound < -60.0)
+		{
+			HandsRound += 360.0;
+		}
+		const double WithHands = FMath::Min(HandsRound + 22.0, 135.0) + 18.0;
+		ChestAdd = FMath::Max(ChestAdd, FMath::Lerp(WithHands, 153.0, Smooth(0.12, 0.22, After)));
+	}
+	const double Chest = ChestPre + W * ChestAdd;
+	S.PelvisFwd = Dir(Hip, 0.0);
 
 	// 3. Trunk posture swap (Welch [3], Fortenbaugh [4], Konnor Griffin comparison):
 	//    - Build ChestUp directly (side-bend over the plate -X and backward spine tilt -Y behind
 	//      the front-leg block), and solve ChestFwd.Z so ChestFwd · ChestUp == 0. That guarantees
 	//      Facing(ChestFwd, ChestUp) preserves BOTH exact torso yaw AND backward spine tilt (~12 deg
 	//      away from the pitcher at contact) without pitching the chest forward on low/outside balls.
-	const double PlateBend = 0.34 + 0.06 * Step * (1.0 - Brace) + 0.14 * Low + 0.10 * Far - 0.24 * PostWrap;
-	const double BackTilt = 0.04 * Load + 0.21 * Brace * (1.0 - 0.65 * PostWrap);
+	//    - As the arms go out after contact the trunk comes up off its backward tilt and over
+	//      the plate a little more: the shoulders go with the arms, so the hips need not.
+	const double PlateBend = 0.34 + 0.06 * Step * (1.0 - Brace) + 0.14 * Low + 0.10 * Far + 0.10 * Ext * (1.0 - PostWrap) - 0.24 * PostWrap;
+	const double BackTilt = 0.04 * Load + 0.21 * Brace * (1.0 - 1.4 * Ext) * (1.0 - 0.65 * PostWrap);
 	S.ChestUp = FVector(-PlateBend, -BackTilt, 0.94).GetSafeNormal();
 	{
 		const FVector ChestHoriz = Dir(Chest, 0.0);
@@ -672,16 +728,17 @@ FBbStick BbMotion::Swing(const FSwingIn& In, const FBbSkeleton& Skel, const FBbM
 		S.ChestFwd = FVector(ChestHoriz.X, ChestHoriz.Y, ChestZ);
 	}
 
-	// 4. Rear leg (R): anchored in place through stride & plant (heel down [2]), then pivots
-	//    cleanly on the toe/ball during swing acceleration without sliding forward into the front
-	//    leg, keeping rear knee bent ~45-54 deg beneath the hip at contact [3,4].
+	// 4. Rear leg (R): anchored through stride & plant (heel down [2]). As the swing starts the
+	//    knee turns in and the heel comes up; by contact he is on the toe with the knee bent
+	//    under the hip (an L, ~60-70 deg [3,4]); after contact the foot is drawn on behind the
+	//    weight instead of the leg being pulled straight.
 	const double RearDrive = FMath::Clamp(Drive + 0.25 * PostWrap, 0.0, 1.0);
-	S.Ankle[R] = { 1.5 * Coil - 2.0 * Brace, -30.0 + 3.0 * Brace + 2.0 * PostWrap, 5.5 * Brace + 1.5 * PostWrap };
-	S.Toe[R] = Dir(0.85 * FMath::Max(0.0, Hip) - 6.0 * (1.0 - RearDrive), -0.50 * Brace - 0.15 * PostWrap);
-	S.Knee[R] = Dir(0.90 * Hip, -0.45 * Brace - 0.15 * PostWrap);
+	S.Ankle[R] = { 1.5 * Coil - 3.0 * Brace, -30.0 + 4.0 * Brace + 6.0 * Through + 2.0 * PostWrap, 3.0 * Drive + 6.0 * Brace + 1.5 * PostWrap };
+	S.Toe[R] = Dir(0.85 * FMath::Max(0.0, Hip) - 6.0 * (1.0 - RearDrive), -0.25 * Drive - 0.40 * Brace - 0.15 * PostWrap);
+	S.Knee[R] = Dir(0.90 * Hip, -0.15 * Drive - 0.35 * Brace - 0.15 * PostWrap);
 
 	// 5. Front leg (L) (Fortenbaugh [4] & Welch [3]):
-	//    - Stance: 60 cm ankle-to-ankle (-30..+30 cm), knees flexed ~45-48 deg.
+	//    - Stance: 60 cm ankle-to-ankle (-30..+30 cm), knees flexed ~45 deg.
 	//    - Wide athletic stride: lifts smoothly (~14 cm), travels +30 cm forward (90 cm ankle-to-ankle,
 	//      ~96 cm toe-to-toe), lands CLOSED (~8.5 cm toward plate, -X) with soft toe touch so the
 	//      front leg braces at a strong backward angle against the rotating hips.
@@ -723,6 +780,7 @@ FBbStick BbMotion::Swing(const FSwingIn& In, const FBbSkeleton& Skel, const FBbM
 	//      chest, +X = left/lead side, -X = right/trail side, -Z = down).
 	OutReach.At[L] = In.Knob + Axis * GripLowCm;
 	OutReach.At[R] = In.Knob + Axis * GripHighCm;
+	OutReach.Lean = 0.7f;
 	for (int32 Sd = 0; Sd < 2; ++Sd)
 	{
 		OutReach.Weight[Sd] = 1.f;

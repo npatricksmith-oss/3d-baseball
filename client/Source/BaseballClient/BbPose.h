@@ -52,6 +52,11 @@ struct FBbReach
 	float Weight[2]{ 0.f, 0.f };
 	/** The point is where something held in the hand is to be, this far past the wrist, cm. */
 	float Past[2]{ 0.f, 0.f };
+	/** How much of what the arms fall short by is made up by the trunk leaning that way, the
+	 *  shoulders going after the hands; the rest by moving the whole body. 0: the whole body
+	 *  moves (a pitcher, a catcher, a fielder). The batter leans: his feet are planted, and a
+	 *  hitter's arms go out after the ball from the shoulders, not by stepping after it. */
+	float Lean = 0.f;
 };
 
 /** The mannequin's joints as the solver needs them, read once from its skeleton. */
@@ -90,6 +95,22 @@ private:
 	double UpperArm = 27.0, ForeArm = 27.0, Thigh = 43.0, Calf = 42.0, AnkleZ = 8.0;
 	int32 PelvisIndex = INDEX_NONE;
 	bool bOk = false;
+
+public:
+	/** What the last Solve did, for the swing strip's log (BB_SWINGPOSE): how far the body was
+	 *  moved for the arms to reach, cm, and how far each knee and elbow is bent, degrees
+	 *  (0 straight). 0 left, 1 right. */
+	struct FSolveNote
+	{
+		FVector Shift = FVector::ZeroVector;
+		double KneeDeg[2]{ 0, 0 }, ElbowDeg[2]{ 0, 0 };
+		/** How far each foot falls short of where the pose wants it (the leg is too short), cm. */
+		double LegShort[2]{ 0, 0 };
+		/** How far the trunk was leaned for the arms to reach (FBbReach::Lean), degrees. */
+		double LeanDeg = 0.0;
+	};
+	mutable FSolveNote Note;
+	double LegCm() const { return Thigh + Calf; }
 };
 
 /** What a motion needs to know about where the figure stands. */
@@ -137,9 +158,12 @@ namespace BbMotion
 		FVector Knob = FVector::ZeroVector, Tip = FVector(0, 0, 1);
 		/** What he is watching. */
 		FVector Look = FVector(0, 1700, 170);
-		/** How far round his hands have come since the swing began, degrees (HandsDeg now less
-		 *  HandsDeg at its least); and how much of a swing is on, 0 standing to 1 swinging. */
-		float TurnDeg = 0.f, Swing = 0.f;
+		/** How much of a swing is on, 0 standing to 1 swinging. */
+		float Swing = 0.f;
+		/** Seconds since he began to swing (below 0: he has not), and his own tempo: how long
+		 *  his swing takes from there until the bat comes square, s. The body runs on this
+		 *  clock, legs and hips first, and never on how far the bat has come round. */
+		float Clock = -1.f, Tempo = 0.16f;
 		/** Gather / inward coil into the rear hip before launch, 0 stance to 1 coiled
 		 *  (Fortenbaugh [4]: pelvis -21 deg, upper trunk -22 deg together, ~2 deg sep). */
 		float Load = 0.f;
@@ -164,8 +188,9 @@ namespace BbMotion
 	 *  negative move & joint coil, controlled stride to closed soft plant, Q42 early hip
 	 *  turn, small (~18 deg) hip-shoulder separation, firming lead-leg block, contact with
 	 *  trunk side-bend/extension swap and bent elbows, post-contact extension, and high-wrap
-	 *  finish. The body follows the bat, never the other way (invariant 4): OutReach puts
-	 *  the lower hand (his left) and the upper hand on the handle wherever the bat is. */
+	 *  finish. The hands follow the bat, never the other way (invariant 4): OutReach puts
+	 *  the lower hand (his left) and the upper hand on the handle wherever the bat is. The
+	 *  legs, hips and chest go ahead of the hands on the swing's own clock (FSwingIn::Clock). */
 	FBbStick Swing(const FSwingIn& In, const FBbSkeleton& Skel, const FBbMotionGround& Ground, FBbReach& OutReach);
 	/** Where his hands are round him, seen from above, degrees: 0 on the plate's side of him,
 	 *  +90 toward the pitcher, -90 toward the catcher. */

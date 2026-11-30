@@ -569,6 +569,11 @@ private:
 		bool bSwing = false;
 		float StartT = -1.f, LaunchT = -1.f, EndT = -1.f;
 		float LaunchDeg = 0.f;
+		/** When he begins to swing (the bat first leaves what it does on a take), and his own
+		 *  tempo: how long from there until the bat is turning fastest, s. The body's clock
+		 *  (BbMotion::FSwingIn::Clock) starts at BeginT and runs at this tempo, whether or not
+		 *  the bat meets the ball. */
+		float BeginT = -1.f, TempoS = 0.16f;
 		/** Maximum hands turn reached during the sim's swing, deg: distinguishes full swings
 		 *  from check swings for the client-side follow-through wrap. */
 		float PeakTurnDeg = 0.f;
