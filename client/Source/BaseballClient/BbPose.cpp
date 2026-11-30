@@ -677,16 +677,19 @@ FBbStick BbMotion::Swing(const FSwingIn& In, const FBbSkeleton& Skel, const FBbM
 
 	// 1. Pelvis translation (Fortenbaugh [4] & MLB slow-mo comparison):
 	//    - Negative move: pelvis gathers -6 cm back over the rear hip during load/lift.
-	//    - Wide athletic stride (98 cm ankle-to-ankle, -34..+64 cm): pelvis glides forward to
-	//      +12 cm at soft plant (behind the +15 cm midpoint against an angled-back front leg),
-	//      drives to +16 cm into contact, and carries to +21 cm against the braced front leg
-	//      through extension so the hands stay within natural arm reach without lunging.
-	//    - Height: 86 cm in stance, sinks to 79 cm at plant, firms up to 80.5 cm at contact
-	//      and rises cleanly to 83 cm over the straight front leg through extension and finish.
+	//    - Wide athletic stride (98 cm ankle-to-ankle, -34..+64 cm): the pelvis comes forward
+	//      WITH the stride, to +8 cm as the foot lands (before this it was +1 cm, which left the
+	//      hip 97 cm from the ankle, the leg's full length, so the leg landed locked straight
+	//      and 3.5 cm short of its spot), then glides on to +12 cm at soft plant, drives to
+	//      +14 cm into contact, and carries to +21 cm over the front leg through extension so
+	//      the hands stay within natural arm reach without lunging.
+	//    - Height: 86 cm in stance, 78.5 cm as the foot lands (front knee ~26 deg bent),
+	//      77 cm in the load, 79 cm at contact (front knee ~15 deg bent), and 81 cm over the
+	//      firmed front leg through extension and finish (higher and the foot falls short).
 	const double PelvisX = 6.0 + 1.0 * Coil - 1.0 * Plant - 3.0 * Brace - 3.0 * Far + 2.0 * PostWrap;
 	const double PelvisY = -2.0 - 6.0 * Load + 16.0 * Step + 2.0 * Plant + 4.0 * Drive + 7.0 * Through + 1.0 * PostWrap;
 	const double PelvisZ = 86.0 + 0.5 * IdleBreath - 2.5 * Load - 5.0 * Step - 1.5 * Plant
-		+ 3.0 * Brace + 3.0 * Through - 0.5 * PostWrap - 2.5 * Low;
+		+ 2.6 * Brace + 2.6 * Through - 0.5 * PostWrap - 2.5 * Low;
 	S.Pelvis = { PelvisX, PelvisY, PelvisZ };
 
 	// 2. Pelvis & upper-trunk turn (Fortenbaugh [4] kinematic sequence, Q42):
@@ -733,10 +736,12 @@ FBbStick BbMotion::Swing(const FSwingIn& In, const FBbSkeleton& Skel, const FBbM
 	// 5. Front leg (L) (Fortenbaugh [4] & Welch [3]):
 	//    - Stance: 62 cm ankle-to-ankle (-34..+28 cm), knees flexed ~45 deg.
 	//    - Wide athletic stride: lifts cleanly (22 cm) with subtle inward gather, travels +36 cm
-	//      forward (98 cm ankle-to-ankle, ~103 cm Statcast base), lands CLOSED (-8.5 cm toward
-	//      plate) so the front leg braces straight at an angle against the rotating hips.
-	//    - Contact, extension & finish: lead knee firms straight against the block and STAYS
-	//      straight through extension; lead foot opens smoothly after contact.
+	//      forward (98 cm ankle-to-ankle, read by eye off one slow-motion clip: docs/research/
+	//      swing/13-betts-clip-stance.md; not a measured base), lands CLOSED (-8.5 cm toward
+	//      plate) with the knee bent about 26 deg, because the hips have come forward with it.
+	//    - Contact, extension & finish: the lead knee firms toward contact (about 15 deg bent
+	//      at contact) and then straightens against the block through extension; lead foot
+	//      opens smoothly after contact.
 	const double LeadFootOpen = 24.0 * Step + 32.0 * FMath::Clamp(0.45 * Ext + 0.55 * PostWrap, 0.0, 1.0);
 	S.Ankle[L] = { -8.5 * Step + 3.0 * Lift, 28.0 + 36.0 * Step, 22.0 * Lift };
 	S.Toe[L] = Dir(LeadFootOpen - 12.0 * Lift, -0.32 * Lift);
