@@ -16972,7 +16972,8 @@ mod tests {
         let at = base_pos(1) - Vec3::X * 30.0;
         let paths = [Some(CatchRead { score: 0.5, t: call, at })];
         let lead = sim.r[1].s;
-        // His normal lead off first (held), the shuffle to the 0.4 s contact, half a second on.
+        // His normal lead off first (held), the shuffle to the 0.4 s contact, half a second on. This only checks the fixture's set-up
+        // (it restates the constants); the lead is tested by the causality tests in timeline.rs.
         assert!((lead - BASE_L - (4.8 + 0.5 * 3.0 * 1.04 + 0.5 * 3.0)).abs() < 1e-9, "{:.3} m off", lead - BASE_L);
         sim.set_catch_hold(1, &paths);
         assert!(sim.r[1].tag_up && sim.r[1].hold_s.is_none());
@@ -17028,11 +17029,12 @@ mod tests {
     }
 
     // Runners take leads, and on a fly that might drop with fewer than two out they go
-    // partway rather than all the way: a runner from first stops at least `HOLD_SHORT_M`
+    // partway (up to `HOLD_SHORT_M` short of the next base, so as far as 0.84 of the way on
+    // a deep fly, not half) rather than all the way: a runner from first stops at least `HOLD_SHORT_M`
     // short of second while a deep fly is still in the air (agent-models §6.3; until
     // 2026-11-30 he stopped 5 m past his lead).
     #[test]
-    fn runner_leads_off_and_goes_halfway_on_a_fly() {
+    fn runner_leads_off_and_holds_partway_on_a_fly() {
         const R: AgentId = 0x0007;
         let fx = fixture(&[(R, 1)]);
         let inp = input(&fx, vec![RunnerIn { id: fx.st.batter, base: 0, speed: 8.2, tau_s: bb_agents::running::LEAGUE_TAU_S }, RunnerIn { id: R, base: 1, speed: 8.2, tau_s: bb_agents::running::LEAGUE_TAU_S }]);

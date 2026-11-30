@@ -422,7 +422,10 @@ namespace
 		// Set: hands together at the chest, looking in over the glove shoulder.
 		Add(BbMotion::DeliveryStartS, Set);
 		Add(-1.27f, Set);
-		// The leg lift: the front knee to the waist, the weight back over the rubber.
+		// The leg lift: the front knee to the waist, the weight back over the rubber. This key's
+		// time is the sim's `ShuffleParams::commit_s` (bb_agents running.rs, 0.84 s): the runners
+		// read the pitcher's commitment from it. The sim's value leads (PLAN D4); change a
+		// delivery here only together with it.
 		Add(-0.84f, [&](FBbStick& S)
 		{
 			Set(S);

@@ -308,7 +308,9 @@ pub fn primary_lead_m(base: u8, size: LeadSize) -> f64 {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct ShuffleParams {
     /// The pitcher is committed to the plate this long before the release, s [E] (the top of
-    /// his leg lift in the drawn delivery).
+    /// his leg lift in the drawn delivery). **Dependency:** the client's `BbPose.cpp` leg-lift
+    /// key sits at the same −0.84 s. Animation follows the sim (PLAN D4), so when the delivery
+    /// is redrawn (windup, stretch) this value leads and the key is moved to match it.
     pub commit_s: f64,
     /// From the commit to the runner's first shuffle step, s [E].
     pub jump_s: f64,
