@@ -15,3 +15,6 @@ bb_stats.workspace = true
 bb_observe.workspace = true
 bb_physics.workspace = true
 flatbuffers.workspace = true
+
+[dev-dependencies]
+bb_agents.workspace = true

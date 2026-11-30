@@ -1106,17 +1106,31 @@ mod tests {
             // A line that ends a plate appearance starts with the batter's name.
             if text.split_once(": ").is_some_and(|x| x.1.starts_with("Walk")) {
                 let t_call = t_pitch_end + 0.2;
+                // Runners shuffle with every pitch (agent-models §6.1): before the call one may
+                // only carry on away from his bag at no more than the shuffle's speed, as on
+                // any pitch; the batter stays put.
+                let shuffle = bb_agents::running::ShuffleParams::default().speed_mps as f32;
+                let mut prev = f0;
                 let mut t = 0.0;
                 while t <= t_call {
                     let mut f = BbFrame::default();
                     unsafe { bb_timeline_sample(p, len, t, &mut f) };
                     for i in 0..f.n_actors as usize {
                         if f.actors[i].agent & 0x80 == 0 {
-                            let (a, b) = (f.actors[i], f0.actors[i]);
-                            let d = (a.pos[0] - b.pos[0]).hypot(a.pos[1] - b.pos[1]);
-                            assert!(d < 0.01 && a.yaw == b.yaw, "{text}: agent {:#x} has moved {d:.2} m or turned to {} at {t:.2} s, before the call at {t_call:.2} s", a.agent, a.yaw);
+                            let (a, b, q) = (f.actors[i], f0.actors[i], prev.actors[i]);
+                            if a.agent == step.batter {
+                                let d = (a.pos[0] - b.pos[0]).hypot(a.pos[1] - b.pos[1]);
+                                assert!(d < 0.01 && a.yaw == b.yaw, "{text}: the batter has moved {d:.2} m or turned to {} at {t:.2} s, before the call at {t_call:.2} s", a.yaw);
+                            } else if t > 0.0 {
+                                let step_m = (a.pos[0] - q.pos[0]).hypot(a.pos[1] - q.pos[1]);
+                                assert!(step_m <= shuffle * 0.02 + 1e-3, "{text}: runner {:#x} at {:.1} m/s at {t:.2} s, before the call", a.agent, step_m / 0.02);
+                                // Never coming back toward where he was at the release.
+                                let off = |x: &BbActor| (x.pos[0] - b.pos[0]).hypot(x.pos[1] - b.pos[1]);
+                                assert!(off(&a) >= off(&q) - 1e-4, "{text}: runner {:#x} turned back at {t:.2} s, before the call at {t_call:.2} s", a.agent);
+                            }
                         }
                     }
+                    prev = f;
                     t += 0.02;
                 }
                 walks += 1;
