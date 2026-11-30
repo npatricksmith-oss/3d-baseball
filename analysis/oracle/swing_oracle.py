@@ -1,25 +1,39 @@
-"""Independent oracle for the v2 swing kinematics (agent-models §3.6, 2026-11-14).
+"""Independent oracle for the v3 3D swing kinematics (PLAN D23, agent-models §3.6, 2026-11-29).
 
-Derived from the spec text only. It deliberately computes differently from a closed-form
-implementation: the hand and bat angles are integrated numerically (adaptive Simpson) from the
-rate bumps, rotations use Rodrigues' formula on explicit in-plane basis vectors, and velocities
-are central finite differences of positions. Standard library only.
+Derived from the spec text only. Computes independently of the Rust closed-form implementation:
+hitting-zone hand and bat angles are integrated numerically (adaptive Simpson) from the rate
+bumps, rotations use Rodrigues' formula, and sweet-spot velocities are central finite
+differences of 3D positions across launch -> slot -> contact -> extension -> follow-through.
+Standard library only.
 """
 import math
 
 DEG = math.pi / 180.0
 
-# Template values at grade 50 (agent-models §3.6 table), right-handed batter.
 TEMPLATE = dict(
-    t_swing=0.150, w_h=0.055, w_b=0.055, tau_b=0.010, q=0.32, lag_c=0.0,
+    t_swing=0.150, w_h=0.055, w_b=0.055, tau_b=0.008, q=0.32, lag_c=0.0,
     rho_min_frac=0.15, rho_max_frac=0.46, center_x=-1.10,
+    pivot_x=-0.92, pivot_y=-0.05,
     beta0=32.0 * DEG, beta_h=-9.9 * DEG, beta_x=11.0 * DEG,
     alpha0=8.0 * DEG, alpha_h=-8.7 * DEG,
     psi0=0.0, psi_x=16.6 * DEG,
     zone_bottom_frac=0.27, zone_top_frac=0.535,
-    # Partial reach adjustment (agent-models §3.6 step 7, 2026-11-15): the fraction of the
-    # aim's hand-radius change from the middle-middle one that the batter makes.
     reach_gain=0.6,
+    launch_join_s=-0.020,
+    follow_start_s=0.022,
+    follow_mid_s=0.125,
+    follow_mid_elev=33.0 * DEG,
+    follow_mid_rate_frac=0.42,
+    launch_speed_budget=0.72,
+    brake_s=0.040,
+)
+
+BASE_STANCE = dict(
+    launch_knob_x=0.25, launch_knob_y=-0.27, launch_knob_z_frac=0.73,
+    launch_elev=50.0 * DEG, launch_azim=-214.0 * DEG,
+    finish_knob_x=-0.15, finish_knob_y=0.24, finish_knob_z_frac=0.81,
+    finish_elev=-10.0 * DEG, finish_azim=235.0 * DEG,
+    follow_s=0.34,
 )
 START_WIDTHS = math.sqrt(2.0 * math.log(10.0))
 
@@ -55,15 +69,49 @@ def simpson(f, a, b, tol=1e-13, depth=40):
     return rec(a, b, fa, fm, fb, (b - a) / 6.0 * (fa + 4 * fm + fb), tol, depth)
 
 
-class Plan:
-    """The contact pose and timing of one planned swing."""
+def smooth5(u):
+    u = min(max(u, 0.0), 1.0)
+    return u ** 3 * (10.0 - 15.0 * u + 6.0 * u * u)
 
-    def __init__(self, aim, t_c, side, height, u_ss, bat_speed, t_swing=None, tpl=TEMPLATE, alpha=None):
+
+def early_decay(u):
+    u = min(max(u, 0.0), 1.0)
+    om = 1.0 - u
+    return om * om * om * (1.0 + 3.0 * u)
+
+
+def hermite3(u, p0, v0, p1, v1):
+    u = min(max(u, 0.0), 1.0)
+    u2, u3 = u * u, u * u * u
+    return (2.0 * u3 - 3.0 * u2 + 1.0) * p0 + (u3 - 2.0 * u2 + u) * v0 + (-2.0 * u3 + 3.0 * u2) * p1 + (u3 - u2) * v1
+
+
+def hermite3_vec(u, p0, v0, p1, v1):
+    return tuple(hermite3(u, p0[i], v0[i], p1[i], v1[i]) for i in range(3))
+
+
+def sph_axis(az, el, side):
+    ce, se = math.cos(el), math.sin(el)
+    return (side * ce * math.cos(az), ce * math.sin(az), se)
+
+
+def axis_to_az_el(a, side):
+    return math.atan2(a[1], side * a[0]), math.asin(min(max(a[2], -1.0), 1.0))
+
+
+class Plan:
+    """The 3D continuous v3 swing of one planned aim point."""
+
+    def __init__(self, aim, t_c, side, height, u_ss, bat_speed, t_swing=None, tpl=TEMPLATE, stance=None, alpha=None):
+        if stance is None:
+            stance = BASE_STANCE
         T = tpl if t_swing is None else dict(tpl, t_swing=t_swing)
-        s = T['t_swing'] / 0.150
+        self.side, self.height, self.u_ss, self.t_c = side, height, u_ss, t_c
+        self.t_swing = T['t_swing']
+        s = self.t_swing / 0.150
         self.w_h, self.w_b, self.tau_b = T['w_h'] * s, T['w_b'] * s, T['tau_b'] * s
-        self.tau_h = START_WIDTHS * self.w_h - T['t_swing']
-        self.q, self.t_c, self.u_ss = T['q'], t_c, u_ss
+        self.tau_h = START_WIDTHS * self.w_h - self.t_swing
+        self.q = T['q']
         bottom, top = T['zone_bottom_frac'] * height, T['zone_top_frac'] * height
         h = (aim[2] - bottom) / (top - bottom)
         x_in = -side * aim[0]
@@ -73,7 +121,6 @@ class Plan:
         psi = T['psi0'] + T['psi_x'] * x_in
         if abs(alpha) >= beta:
             beta = abs(alpha) + DEG
-        # Horizontal direction at psi, pull-positive: pull is -X for a right-handed batter.
         hh = (-side * math.sin(psi), math.cos(psi), 0.0)
         z = (0.0, 0.0, 1.0)
         v_hat = add(scale(hh, math.cos(alpha)), scale(z, math.sin(alpha)))
@@ -83,28 +130,63 @@ class Plan:
         nu = add(scale(z, math.cos(beta)), scale(add(scale(hh, ck), scale(p_hat, sk)), math.sin(beta)))
         self.n = scale(nu, side)
         self.a_c = unit(cross(v_hat, self.n))
+        self.az_c, _ = axis_to_az_el(self.a_c, side)
         x_c = side * T['center_x']
-        rho = (aim[0] - x_c) / self.a_c[0] - u_ss
+        self.e_c = rotate(self.a_c, self.n, -T['lag_c'])
+        rho = (aim[0] - x_c - u_ss * self.a_c[0]) / self.e_c[0]
         self.rho_raw = rho
-        # Step 7: he moves his hands only part of the way from the radius a middle-middle aim
-        # needs (x = 0, middle height, the template's own angles there; the aim's depth does
-        # not enter the radius) toward the radius this aim needs.
         g = T['reach_gain']
         if g != 1.0:
             ref = Plan((0.0, aim[1], bottom + 0.5 * (top - bottom)), t_c, side, height, u_ss, bat_speed,
-                       tpl=dict(T, reach_gain=1.0))
+                       tpl=dict(T, reach_gain=1.0), stance=stance)
             self.rho_ref = ref.rho_raw
             rho = rho - (1.0 - g) * (rho - self.rho_ref)
         rho = min(max(rho, T['rho_min_frac'] * height), T['rho_max_frac'] * height)
         self.rho = rho
-        # C keeps its lateral position; a clamped swing is short or long along a_c.
-        c = sub(aim, scale(self.a_c, u_ss + rho))
+        c = sub(sub(aim, scale(self.e_c, rho)), scale(self.a_c, u_ss))
         shift = (x_c - c[0]) / self.a_c[0]
         self.center = add(c, scale(self.a_c, shift))
-        # The hands' unit vector at contact: rotate a_c back by the lag at contact.
-        self.e_c = rotate(self.a_c, self.n, -T['lag_c'])
-        self.k = bat_speed / (self.q * rho + u_ss)
+        unit_v = add(scale(cross(self.n, self.e_c), rho * self.q), scale(cross(self.n, self.a_c), u_ss))
+        self.k = bat_speed / norm(unit_v)
         self.alpha, self.beta, self.psi, self.v_hat = alpha, beta, psi, v_hat
+
+        # 3D Launch & Follow-Through
+        self.t_join_pre = T['launch_join_s'] * s
+        self.t_ext_start = T['follow_start_s'] * s
+        self.follow_s = max(stance['follow_s'], self.t_ext_start + 0.12)
+        self.t_ext_mid = min(max(T['follow_mid_s'], self.t_ext_start + 0.04), self.follow_s - 0.06)
+        pivot_spot = (side * T['pivot_x'], T['pivot_y'], 0.0)
+        k_p0, _, az_p0, el_p0, _, _ = self._planar(t_c - self.t_swing)
+        k_l_raw = (pivot_spot[0] + side * stance['launch_knob_x'], pivot_spot[1] + stance['launch_knob_y'], stance['launch_knob_z_frac'] * height)
+        d_az = stance['launch_azim'] - az_p0
+        d_el = stance['launch_elev'] - el_p0
+        d_k = sub(k_l_raw, k_p0)
+        t_blend = max(self.t_swing + self.t_join_pre, 0.02)
+        v_az = (16.0 / 9.0) * abs(d_az) * u_ss / t_blend
+        v_el = 1.875 * abs(d_el) * u_ss / t_blend
+        v_k = (16.0 / 9.0) * norm(d_k) / t_blend
+        v_launch = math.hypot(v_az + v_k, v_el)
+        launch_scale = min(1.0, (T['launch_speed_budget'] * bat_speed) / max(v_launch, 1e-6))
+        self.az_l = az_p0 + d_az * launch_scale
+        self.el_l = el_p0 + d_el * launch_scale
+        self.knob_l = add(k_p0, scale(d_k, launch_scale))
+        self.knob_f = (pivot_spot[0] + side * stance['finish_knob_x'], pivot_spot[1] + stance['finish_knob_y'], stance['finish_knob_z_frac'] * height)
+        self.az_f, self.el_f = stance['finish_azim'], stance['finish_elev']
+        self.t_brake = None
+        self.brake_s = T['brake_s']
+
+        self.k_e, self.vk_e, self.az_e, self.el_e, self.daz_e, self.del_e = self._planar(t_c + self.t_ext_start)
+        self.el_mid = T['follow_mid_elev']
+        dt2 = max(self.follow_s - self.t_ext_mid, 0.01)
+        self.az_mid = min(max(self.az_e + 95.0 * DEG, min(self.az_f - 40.0 * DEG, 185.0 * DEG)), self.az_f - 0.15)
+        self.daz_mid = min(T['follow_mid_rate_frac'] * self.daz_e, 2.8 * max(self.az_f - self.az_mid, 0.0) / dt2)
+        self.del_mid = 0.0
+        self.k_mid = (
+            0.10 * self.k_e[0] + 0.90 * self.knob_f[0],
+            self.knob_f[1],
+            0.20 * self.k_e[2] + 0.80 * self.knob_f[2] + 0.04,
+        )
+        self.vk_mid = scale(sub(self.knob_f, self.k_e), 0.40 / (self.follow_s - self.t_ext_start))
 
     def hand_rate(self, t):
         tau = t - self.t_c
@@ -117,10 +199,65 @@ class Plan:
     def angles(self, t):
         return simpson(self.hand_rate, self.t_c, t), simpson(self.bat_rate, self.t_c, t)
 
-    def knob_axis(self, t):
+    def _planar(self, t):
+        tau = t - self.t_c
         dphi, dth = self.angles(t)
-        knob = add(self.center, scale(rotate(self.e_c, self.n, dphi), self.rho))
-        return knob, rotate(self.a_c, self.n, dth)
+        e = rotate(self.e_c, self.n, dphi)
+        a = rotate(self.a_c, self.n, dth)
+        knob = add(self.center, scale(e, self.rho))
+        vk = scale(cross(self.n, e), self.rho * self.hand_rate(t))
+        da = scale(cross(self.n, a), self.bat_rate(t))
+        az, el = axis_to_az_el(a, self.side)
+        while az - self.az_c > math.pi: az -= 2.0 * math.pi
+        while az - self.az_c < -math.pi: az += 2.0 * math.pi
+        if tau < 0.0 and az > self.az_c + 0.5: az -= 2.0 * math.pi
+        if tau > 0.0 and az < self.az_c - 0.5: az += 2.0 * math.pi
+        ce, se = math.cos(el), math.sin(el)
+        ca, sa = math.cos(az), math.sin(az)
+        e_az = (-self.side * sa, ca, 0.0)
+        e_el = (-self.side * se * ca, -se * sa, ce)
+        return knob, vk, az, el, dot(da, e_az) / max(ce, 1e-6), dot(da, e_el)
+
+    def _brake_time(self, t):
+        if self.t_brake is not None and t > self.t_brake:
+            s = min(t - self.t_brake, self.brake_s)
+            return self.t_brake + s - s * s / (2.0 * self.brake_s)
+        return t
+
+    def knob_axis(self, t):
+        t_eff = self._brake_time(t)
+        tau = t_eff - self.t_c
+        if tau <= -self.t_swing:
+            return self.knob_l, sph_axis(self.az_l, self.el_l, self.side)
+        if tau <= self.t_ext_start:
+            kp, _, azp, elp, _, _ = self._planar(t_eff)
+            if tau < self.t_join_pre:
+                span = self.t_join_pre + self.t_swing
+                u = (tau + self.t_swing) / span
+                w = early_decay(u)
+                w_el = 1.0 - smooth5(u)
+                om = 1.0 - u
+                slot_x = 0.07 * self.side * (16.0 * u * u * om * om)
+                knob = add(add(scale(kp, 1.0 - w), scale(self.knob_l, w)), (slot_x, 0.0, 0.0))
+                az = (1.0 - w) * azp + w * self.az_l
+                el = (1.0 - w_el) * elp + w_el * self.el_l
+                return knob, sph_axis(az, el, self.side)
+            return kp, sph_axis(azp, elp, self.side)
+        if tau <= self.t_ext_mid:
+            dt1 = self.t_ext_mid - self.t_ext_start
+            u = (tau - self.t_ext_start) / dt1
+            knob = hermite3_vec(u, self.k_e, scale(self.vk_e, dt1), self.k_mid, scale(self.vk_mid, dt1))
+            az = hermite3(u, self.az_e, self.daz_e * dt1, self.az_mid, self.daz_mid * dt1)
+            el = hermite3(u, self.el_e, self.del_e * dt1, self.el_mid, self.del_mid * dt1)
+            return knob, sph_axis(az, el, self.side)
+        if tau <= self.follow_s:
+            dt2 = self.follow_s - self.t_ext_mid
+            u = (tau - self.t_ext_mid) / dt2
+            knob = hermite3_vec(u, self.k_mid, scale(self.vk_mid, dt2), self.knob_f, (0.0, 0.0, 0.0))
+            az = hermite3(u, self.az_mid, self.daz_mid * dt2, self.az_f, 0.0)
+            el = hermite3(u, self.el_mid, self.del_mid * dt2, self.el_f, 0.0)
+            return knob, sph_axis(az, el, self.side)
+        return self.knob_f, sph_axis(self.az_f, self.el_f, self.side)
 
     def point(self, t, u):
         k, a = self.knob_axis(t)
@@ -133,7 +270,6 @@ class Plan:
         return self.t_c + self.tau_h - START_WIDTHS * self.w_h
 
     def swing_length(self, t_end, window=0.150, n=600):
-        """Sweet-spot path length over [t_end - window, t_end], chord sum."""
         pts = [self.point(t_end - window + window * i / n, self.u_ss) for i in range(n + 1)]
         return sum(norm(sub(pts[i + 1], pts[i])) for i in range(n))
 
@@ -141,25 +277,44 @@ class Plan:
 def golden_cases():
     """Fixture cases for sim/crates/bb_agents/tests/swing_oracle.rs (golden/swing.json)."""
     H, u_ss = 1.85, 34 * 0.0254 - 0.15
+    upright_compact = dict(
+        BASE_STANCE,
+        launch_knob_x=0.10, launch_knob_y=-0.02, launch_knob_z_frac=0.78,
+        launch_elev=62.0 * DEG, launch_azim=-236.0 * DEG,
+        finish_azim=205.0 * DEG,
+    )
     cases = []
-    for name, aim, side, t_sw, alpha in [
-        ('rhb_middle', (0.0, 0.35, 0.745), 1, 0.150, None),
-        ('rhb_inside_low', (-0.20, 0.375, 0.56), 1, 0.150, None),
-        ('rhb_outside_high', (0.22, 0.3225, 0.93), 1, 0.150, None),
-        ('rhb_out_of_reach', (0.55, 0.28, 0.75), 1, 0.150, None),
-        ('lhb_middle_quick', (0.05, 0.344, 0.70), -1, 0.130, None),
-        ('rhb_steep_uppercut', (0.0, 0.35, 0.80), 1, 0.150, 20.0 * DEG),
-    ]:
-        p = Plan(aim, 0.40, side, H, u_ss, 32.0, t_swing=t_sw, alpha=alpha)
-        times = [0.40 - t_sw, 0.33, 0.37, 0.39, 0.40, 0.41, 0.43]
+    specs = [
+        ('rhb_middle', (0.0, 0.44, 0.745), 1, 32.0, 0.150, None, None, None),
+        ('rhb_inside_low', (-0.20, 0.465, 0.56), 1, 32.0, 0.150, None, None, None),
+        ('rhb_outside_high', (0.22, 0.4125, 0.93), 1, 32.0, 0.150, None, None, None),
+        ('rhb_out_of_reach', (0.55, 0.37, 0.75), 1, 32.0, 0.150, None, None, None),
+        ('lhb_middle_quick', (0.05, 0.434, 0.70), -1, 32.0, 0.130, None, None, None),
+        ('rhb_steep_uppercut', (0.0, 0.44, 0.80), 1, 32.0, 0.150, 20.0 * DEG, None, None),
+        ('rhb_slow_upright_low', (0.22, 0.4125, 0.52), 1, 26.8, 0.150, None, upright_compact, None),
+        ('rhb_fast_compact_finish', (0.0, 0.44, 0.745), 1, 38.0, 0.174, None, upright_compact, None),
+        ('rhb_check_swing_brake', (0.0, 0.44, 0.745), 1, 32.0, 0.150, None, None, 0.34),
+    ]
+    for name, aim, side, speed, t_sw, alpha, stance, t_brake in specs:
+        p = Plan(aim, 0.40, side, H, u_ss, speed, t_swing=t_sw, alpha=alpha, stance=stance)
+        p.t_brake = t_brake
+        if t_brake is not None:
+            times = [0.255, 0.31, 0.335, 0.345, 0.36, 0.375, 0.39]
+        else:
+            times = [0.40 - t_sw + 0.005, 0.31, 0.36, 0.39, 0.40, 0.41, 0.46, 0.54, 0.64, 0.735]
         samples = []
         for t in times:
             k, a = p.knob_axis(t)
             samples.append(dict(t=t, knob=list(k), axis=list(a), sweet_spot_velocity=list(p.velocity(t, u_ss))))
-        cases.append(dict(name=name, aim=list(aim), bats='R' if side == 1 else 'L', height=H, u_ss=u_ss,
-                          bat_speed=32.0, t_swing=t_sw, t_c=0.40, attack_angle=p.alpha,
-                          rho=p.rho, center=list(p.center), n=list(p.n), axis_c=list(p.a_c),
-                          t_start=p.t_start(), swing_length_150ms=p.swing_length(0.40), samples=samples))
+        rec = dict(name=name, aim=list(aim), bats='R' if side == 1 else 'L', height=H, u_ss=u_ss,
+                   bat_speed=speed, t_swing=t_sw, t_c=0.40, attack_angle=p.alpha,
+                   rho=p.rho, center=list(p.center), n=list(p.n), axis_c=list(p.a_c),
+                   t_start=p.t_start(), swing_length_150ms=p.swing_length(0.40), samples=samples)
+        if stance is not None:
+            rec['stance'] = dict(stance)
+        if t_brake is not None:
+            rec['t_brake'] = t_brake
+        cases.append(rec)
     return cases
 
 

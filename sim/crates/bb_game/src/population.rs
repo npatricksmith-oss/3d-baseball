@@ -2,6 +2,7 @@
 //! §11.1). Game generation draws `BatSpeed` (PLAN D19) and gives every other ability grade 50.
 
 use bb_agents::attributes::{BAT_SPEED_MU_MPS, BAT_SPEED_SIGMA_POP_MPS, linear_from_grade};
+use bb_agents::swing::StanceStyle;
 use bb_math::{KeyedRng, Purpose, RngKey};
 use bb_rules::AgentId;
 
@@ -13,18 +14,21 @@ pub const GRADE_Z_TRUNC: f64 = 3.0;
 pub struct Population {
     /// σ_pop of `BatSpeed`, m/s per 10 grade points. 0 gives every batter grade 50.
     pub bat_speed_sigma_mps: f64,
+    /// When true, each player draws a distinct [`StanceStyle`] from `Purpose::RosterStance`
+    /// (PLAN D23); when false, every batter uses [`StanceStyle::default`].
+    pub vary_stances: bool,
 }
 
 impl Default for Population {
     fn default() -> Self {
-        Self { bat_speed_sigma_mps: BAT_SPEED_SIGMA_POP_MPS }
+        Self { bat_speed_sigma_mps: BAT_SPEED_SIGMA_POP_MPS, vary_stances: true }
     }
 }
 
 impl Population {
-    /// Everyone at grade 50 (the league before D19; labs and counterfactuals).
+    /// Everyone at grade 50 with the base stance (labs and counterfactuals).
     pub fn average() -> Self {
-        Self { bat_speed_sigma_mps: 0.0 }
+        Self { bat_speed_sigma_mps: 0.0, vary_stances: false }
     }
 
     /// The `BatSpeed` grade of the player whose fielding id is `field_agent` in the game with
@@ -37,6 +41,15 @@ impl Population {
     /// His `BatSpeed`, m/s.
     pub fn bat_speed(&self, seed: u64, field_agent: AgentId) -> f64 {
         linear_from_grade(Self::bat_speed_grade(seed, field_agent), BAT_SPEED_MU_MPS, self.bat_speed_sigma_mps)
+    }
+
+    /// His [`StanceStyle`] (PLAN D23): deterministic from `(seed, field_agent)` via `RosterStance`.
+    pub fn stance_style(&self, seed: u64, field_agent: AgentId) -> StanceStyle {
+        if !self.vary_stances {
+            return StanceStyle::default();
+        }
+        let mut rng = KeyedRng::new(RngKey { game_seed: seed, play_index: 0, agent_id: field_agent, purpose: Purpose::RosterStance, sub_index: 0 });
+        StanceStyle::sample(&mut rng)
     }
 }
 

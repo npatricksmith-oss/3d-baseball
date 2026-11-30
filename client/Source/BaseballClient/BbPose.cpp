@@ -165,13 +165,25 @@ void FBbSkeleton::Solve(const FBbStick& S, const FBbReach& Reach, TArray<FTransf
 	OutLocal.SetNum(N);
 	TArray<FTransform, TInlineAllocator<128>> Cs;
 	Cs.SetNum(N);
-	const FQuat Dp = Facing(S.PelvisFwd, S.PelvisUp), Dc = Facing(S.ChestFwd, S.ChestUp), Dh = Facing(S.HeadFwd, S.HeadUp);
+	const FQuat Dp = Facing(S.PelvisFwd, S.PelvisUp), Dh = Facing(S.HeadFwd, S.HeadUp);
+	FQuat Dc = Facing(S.ChestFwd, S.ChestUp);
 	FVector PelvisAt = S.Pelvis;
+	Note = FSolveNote();
+	auto BendDeg = [](const FVector& A, const FVector& Mid, const FVector& B)
+	{
+		return FMath::RadiansToDegrees(FMath::Acos(FMath::Clamp((Mid - A).GetSafeNormal() | (B - Mid).GetSafeNormal(), -1.0, 1.0)));
+	};
 	// Twice over: the first pass finds how far short an arm falls of a point it must reach,
-	// and the second moves the whole body that far (the legs take it up).
-	for (int32 Pass = 0; Pass < 2; ++Pass)
+	// and the second moves the whole body that far (the legs take it up). With a lean
+	// (FBbReach::Lean) three times: the trunk is leaned for its share after the first, what is
+	// still short after the second moves the body, and the third is the pose.
+	const double Lean = FMath::Clamp((double)Reach.Lean, 0.0, 1.0);
+	const int32 Passes = Lean > 0.0 ? 3 : 2;
+	FVector ShoulderMid = FVector::ZeroVector;
+	for (int32 Pass = 0; Pass < Passes; ++Pass)
 	{
 		FVector Shift = FVector::ZeroVector;
+		ShoulderMid = FVector::ZeroVector;
 		// The limbs' joints and turns, found at the first bone of each and used by the rest.
 		FVector Mid[2][2], End[2][2];
 		FQuat TurnA[2][2], TurnB[2][2];
@@ -196,6 +208,7 @@ void FBbSkeleton::Solve(const FBbStick& S, const FBbReach& Reach, TArray<FTransf
 			{
 				const int32 Sd = B.Side;
 				const FVector Shoulder = Fk.GetLocation();
+				ShoulderMid += 0.5 * Shoulder;
 				FVector Want = Shoulder + Dc.RotateVector(S.Wrist[Sd]);
 				const float W = Reach.Weight[Sd];
 				if (W > 0.f)
@@ -205,9 +218,19 @@ void FBbSkeleton::Solve(const FBbStick& S, const FBbReach& Reach, TArray<FTransf
 					Want = FMath::Lerp(Want, At, (double)W);
 					To = At - Shoulder;
 					const double Short = To.Size() - 0.97 * (UpperArm + ForeArm);
-					if (Pass == 0 && Short > 0.0)
+					if (Pass < Passes - 1 && Short > 0.0)
 					{
-						Shift += To.GetSafeNormal() * Short * W;
+						const FVector Need = To.GetSafeNormal() * Short * W;
+						// Combine two-arm reach shortfalls without double-counting along a shared
+						// axis (e.g. both hands reaching out front on a swing), while preserving
+						// exact single-arm behavior for pitching, catching, and fielding.
+						auto MergeAxis = [](double A, double B)
+						{
+							return (A * B > 0.0) ? (FMath::Abs(A) >= FMath::Abs(B) ? A : B) : (A + B);
+						};
+						Shift.X = MergeAxis(Shift.X, Need.X);
+						Shift.Y = MergeAxis(Shift.Y, Need.Y);
+						Shift.Z = MergeAxis(Shift.Z, Need.Z);
 					}
 				}
 				TwoBone(Shoulder, Want, UpperArm, ForeArm, Dc.RotateVector(S.Elbow[Sd]), Mid[0][Sd], End[0][Sd]);
@@ -221,6 +244,7 @@ void FBbSkeleton::Solve(const FBbStick& S, const FBbReach& Reach, TArray<FTransf
 				}
 				TurnA[0][Sd] = FQuat::FindBetweenNormals(Dc.RotateVector(B.Along), (Mid[0][Sd] - Shoulder).GetSafeNormal()) * Dc;
 				Cs[I] = FTransform(TurnA[0][Sd] * Ref, Shoulder);
+				Note.ElbowDeg[Sd] = BendDeg(Shoulder, Mid[0][Sd], End[0][Sd]);
 				break;
 			}
 			case LowerArm0:
@@ -251,6 +275,8 @@ void FBbSkeleton::Solve(const FBbStick& S, const FBbReach& Reach, TArray<FTransf
 				TwoBone(Hip, S.Ankle[Sd], Thigh, Calf, S.Knee[Sd], Mid[1][Sd], End[1][Sd]);
 				TurnA[1][Sd] = FQuat::FindBetweenNormals(Dp.RotateVector(B.Along), (Mid[1][Sd] - Hip).GetSafeNormal()) * Dp;
 				Cs[I] = FTransform(TurnA[1][Sd] * Ref, Hip);
+				Note.KneeDeg[Sd] = BendDeg(Hip, Mid[1][Sd], End[1][Sd]);
+				Note.LegShort[Sd] = (S.Ankle[Sd] - End[1][Sd]).Size();
 				break;
 			}
 			case Calf0:
@@ -268,14 +294,33 @@ void FBbSkeleton::Solve(const FBbStick& S, const FBbReach& Reach, TArray<FTransf
 				break;
 			}
 		}
-		// (Not far, and not far down: a man reaching does not sit down to do it.)
-		Shift.Z = FMath::Max(Shift.Z, -14.0);
+		// (Not far, and not far down: a man reaching does not sit down to do it. For a batter
+		// with Lean > 0, never sink the pelvis to reach or the braced front knee buckles.)
+		Shift.Z = FMath::Max(Shift.Z, Lean > 0.0 ? -0.5 : -14.0);
 		Shift = Shift.GetClampedToMaxSize(24.0);
 		if (Shift.IsNearlyZero(0.01))
 		{
 			break;
 		}
+		if (Pass == 0 && Lean > 0.0)
+		{
+			// The trunk's share: tip the chest over toward the hands (level only, and not far),
+			// about the hips. The spine takes the turn bone by bone, so the shoulders go a
+			// little less far than the chest's own turn would carry them; the next pass finds
+			// what is left.
+			FVector Tip = FVector(Shift.X, Shift.Y, 0.0) * Lean;
+			const double Far = Tip.Size();
+			const double Tall = FMath::Max(ShoulderMid.Z - PelvisAt.Z, 20.0);
+			if (Far > 0.01)
+			{
+				const double Angle = FMath::Min(1.5 * Far / Tall, FMath::DegreesToRadians(16.0));
+				Dc = FQuat(FVector::CrossProduct(FVector(0, 0, 1), Tip / Far).GetSafeNormal(), Angle) * Dc;
+				Note.LeanDeg = FMath::RadiansToDegrees(Angle);
+				Shift -= Tip;
+			}
+		}
 		PelvisAt += Shift;
+		Note.Shift += Shift;
 	}
 	for (int32 I = 0; I < N; ++I)
 	{
@@ -575,7 +620,7 @@ double BbMotion::HandsDeg(const FVector& Knob, const FVector& Tip)
 FBbStick BbMotion::Swing(const FSwingIn& In, const FBbSkeleton& Skel, const FBbMotionGround& Ground, FBbReach& OutReach)
 {
 	const int32 L = 0, R = 1;
-	// A direction seen from above, by degrees round from the plate's side toward the pitcher.
+	// A direction seen from above, by degrees round from the plate's side (-X) toward the pitcher (+Y).
 	auto Dir = [](double Deg, double Z)
 	{
 		const double A = FMath::DegreesToRadians(Deg);
@@ -584,64 +629,169 @@ FBbStick BbMotion::Swing(const FSwingIn& In, const FBbSkeleton& Skel, const FBbM
 	const FVector Axis = (In.Tip - In.Knob).GetSafeNormal(1e-6, FVector(0, 0, 1));
 	const FVector Hands = In.Knob + Axis * (0.5 * (GripLowCm + GripHighCm));
 	const double W = FMath::Clamp((double)In.Swing, 0.0, 1.0);
-	const double Turn = FMath::Max(0.0, (double)In.TurnDeg) * W;
+	const double Load = FMath::Clamp((double)In.Load, 0.0, 1.0);
 	const double Step = FMath::Clamp((double)In.Stride, 0.0, 1.0);
-	const double Up = FMath::Sin(PI * Step);
-	// The hips go first and are nearly open by contact (the hands about 90 degrees round);
-	// the shoulders start turned in and come round with the hands.
-	const double Hip = 95.0 * (1.0 - FMath::Exp(-Turn / 45.0));
-	const double Still = FMath::Lerp(-20.0, -8.0, (double)In.Rest);
-	const double Chest = FMath::Lerp(Still, FMath::Min(-40.0 + 1.08 * Turn, 105.0), W);
-	const double Round = FMath::Clamp(Turn / 90.0, 0.0, 1.0);
-	// How far he has to go for it: out over the plate, or down.
-	const double Far = Smooth(30.0, 75.0, FVector2D(Hands.X, Hands.Y).Size()) * W;
-	const double Low = (1.0 - Smooth(85.0, 115.0, Hands.Z)) * W;
-	const FVector2D To = FVector2D(Hands.X, Hands.Y).GetSafeNormal();
+	const double Lift = FMath::Clamp((double)In.Lift, 0.0, 1.0);
+	const double Plant = FMath::Clamp((double)In.Plant, 0.0, 1.0);
+	const double EarlyOpen = FMath::Clamp((double)In.EarlyOpen, 0.0, 1.0);
+	const double Follow = FMath::Clamp((double)In.Follow, 0.0, 1.0);
+	const double Rest = FMath::Clamp((double)In.Rest, 0.0, 1.0);
+
+	// The swing runs on its own clock, forward from the moment he starts it, at his own tempo:
+	// U is 0 as he starts and 1 when the bat is turning fastest, which is where he planned to
+	// meet the ball; After is seconds past that moment. (A hitter who is late meets it before
+	// U is 1, with his hips and chest not yet through.)
+	// The body goes in a hitter's order (Fortenbaugh [4], Welch [3]): back knee and hips first,
+	// the chest behind them, and the arms and bat last, so the hips are well open while the
+	// hands are still back. Nothing here reads how far the bat has come round.
+	//   Drive    : the back knee turns in and the back heel comes up (first half of the swing)
+	//   HipGo    : the hips open, fastest about halfway (peak ~770 deg/s at a 0.155 s tempo)
+	//   ChestGo  : the chest follows the hips (~20 deg behind them mid-swing, level at U = 1)
+	//   Brace    : the front leg firms up and blocks into contact
+	//   Ext      : the arms go out through the ball after contact (to +60 ms)
+	//   Through  : the weight goes on to the front leg and the back foot is drawn after it
+	//   PostWrap : the finish, round over the front shoulder
+	const double Tempo = FMath::Clamp((double)In.Tempo, 0.10, 0.24);
+	const double U = FMath::Max(0.0, (double)In.Clock) / Tempo;
+	const double After = FMath::Max(0.0, (double)In.Clock) - Tempo;
+	const double Drive = W * Smooth(0.0, 0.50, U);
+	const double HipGo = W * Smooth(0.0, 1.0, U);
+	const double ChestGo = Smooth(0.10, 1.05, U);
+	const double Brace = W * Smooth(0.35, 1.0, U);
+	const double Ext = W * Smooth(-0.01, 0.06, After);
+	const double Through = W * Smooth(-0.02, 0.07, After);
+	const double PostWrap = FMath::Clamp(FMath::Max(Follow, W * Smooth(0.07, 0.24, After)), 0.0, 1.0);
+	const double Coil = Load * (1.0 - Drive);
+
+	// Pitch location adaptation: reach out over the plate (Far) and down for low pitches (Low).
+	// (They come in over the first third of the swing, so a stance with the hands low or far
+	// out does not bend him the moment he starts.)
+	const double Reaching = W * Smooth(0.0, 0.30, U) * (1.0 - 0.85 * PostWrap);
+	const double Far = Smooth(28.0, 74.0, FVector2D(Hands.X, Hands.Y).Size()) * Reaching;
+	const double Low = (1.0 - Smooth(82.0, 118.0, Hands.Z)) * Reaching;
+
+	// Subtle stance breathing / rhythm before load begins.
+	const double IdleBreath = (In.Waggle != 0.f) ? FMath::Sin((double)In.Waggle) * (1.0 - W) * (1.0 - Rest) : 0.0;
 
 	FBbStick S;
+
+	// 1. Pelvis translation (Fortenbaugh [4] & MLB slow-mo comparison):
+	//    - Negative move: pelvis gathers -6 cm back over the rear hip during load/lift.
+	//    - Wide athletic stride (98 cm ankle-to-ankle, -34..+64 cm): pelvis glides forward to
+	//      +12 cm at soft plant (behind the +15 cm midpoint against an angled-back front leg),
+	//      drives to +16 cm into contact, and carries to +21 cm against the braced front leg
+	//      through extension so the hands stay within natural arm reach without lunging.
+	//    - Height: 86 cm in stance, sinks to 79 cm at plant, firms up to 80.5 cm at contact
+	//      and rises cleanly to 83 cm over the straight front leg through extension and finish.
+	const double PelvisX = 6.0 + 1.0 * Coil - 1.0 * Plant - 3.0 * Brace - 3.0 * Far + 2.0 * PostWrap;
+	const double PelvisY = -2.0 - 6.0 * Load + 9.0 * Step + 9.0 * Plant + 4.0 * Drive + 7.0 * Through + 1.0 * PostWrap;
+	const double PelvisZ = 86.0 + 0.5 * IdleBreath - 2.5 * Load - 3.0 * Step - 1.5 * Plant
+		+ 1.5 * Brace + 2.5 * Through - 0.5 * PostWrap - 2.5 * Low;
+	S.Pelvis = { PelvisX, PelvisY, PelvisZ };
+
+	// 2. Pelvis & upper-trunk turn (Fortenbaugh [4] kinematic sequence, Q42):
+	//    - Load / coiling: pelvis (-21 deg) and trunk (-22 deg) coil together (~1-2 deg sep).
+	//    - Weight commitment (Q42): on EVERY pitch (swing or take) the pelvis opens 18 deg early
+	//      while the chest resists; held up cleanly on a take.
+	//    - Swing: the hips carry on from there to 77 deg at U = 1, the chest to 75 deg, the
+	//      hips ahead by about 20 deg mid-swing.
+	//    - After that the hips slow (77 -> 95 deg) and the chest carries smoothly on to 135 deg
+	//      on the swing's own clock (monotonic, zero snap or wrap reversal).
+	const double HipPre = FMath::Lerp(-6.0, -2.0, Rest) - 15.0 * Load + 18.0 * EarlyOpen;
+	const double Hip = HipPre + 80.0 * HipGo + 18.0 * W * Smooth(0.0, 0.16, After);
+	const double ChestPre = FMath::Lerp(-10.0, -4.0, Rest) - 12.0 * Load + 4.0 * EarlyOpen;
+	// (The chest's own carry-on starts a little before U = 1 and ramps monotonically to the
+	// 135 deg finish on the swing clock, so it never snaps or reverses when the hands wrap.)
+	const double ChestAdd = 93.0 * ChestGo + 60.0 * Smooth(-0.03, 0.14, After);
+	const double Chest = ChestPre + W * ChestAdd;
 	S.PelvisFwd = Dir(Hip, 0.0);
-	// The weight goes back as the front foot comes up, and through against the front leg
-	// as he turns; he sits a little as he strides, more for a low one.
-	S.Pelvis = { 5.0 - 3.0 * Round, 3.0 * Step - 9.0 * Up + 7.0 * Round, 88.0 - 6.0 * Step - 5.0 * Low };
-	// Bent over the plate; in the swing toward the hands, and the head staying back.
-	S.ChestFwd = Dir(Chest, -0.12 - 0.2 * Far - 0.2 * Low);
-	S.ChestUp = FVector(-0.16 - 0.2 * Low, -0.18 * Round, 1.0) + FVector(To.X, To.Y, 0.0) * (0.35 * Far);
-	// The back foot turns on its toe as the hips come round, the heel up and the knee in.
-	S.Ankle[R] = { 0.0, -27.0 + 4.0 * Round, 6.0 * Round };
-	S.Toe[R] = Dir(0.85 * Hip, -0.55 * Round);
-	S.Knee[R] = Dir(0.9 * Hip, -0.25 * Round);
-	// The front foot: up, toward the pitcher, down part open, and firm from then on.
-	S.Ankle[L] = { -2.0 * Step, 27.0 + 16.0 * Step, 9.0 * Up };
-	S.Toe[L] = Dir(35.0 * Step, -0.3 * Up);
-	S.Knee[L] = Dir(25.0 * Step + 20.0 * Round, 0.0);
-	// His eyes on the ball, as far round as a neck turns from the chest.
+
+	// 3. Trunk posture swap (Welch [3], Fortenbaugh [4], MLB slow-mo comparison):
+	//    - Build ChestUp directly (side-bend over the plate -X and backward spine tilt -Y behind
+	//      the front-leg block), and solve ChestFwd.Z so ChestFwd · ChestUp == 0.
+	//    - Backward spine tilt begins as the hips fire (so the rear shoulder works under in the
+	//      slot), peaks ~14-15 deg behind the front hip at contact, and HOLDS positive (~10 deg
+	//      back) through arm extension before easing gently to ~5 deg back in the finish.
+	const double PlateBend = 0.30 + 0.06 * Step * (1.0 - Brace) + 0.08 * Brace + 0.14 * Low + 0.10 * Far + 0.06 * Ext * (1.0 - PostWrap) - 0.22 * PostWrap;
+	const double BackTilt = 0.04 * Load + (0.10 * Drive + 0.16 * Brace) * (1.0 - 0.25 * Ext) * (1.0 - 0.60 * PostWrap);
+	S.ChestUp = FVector(-PlateBend, -BackTilt, 0.94).GetSafeNormal();
 	{
-		const FVector Eye(S.Pelvis.X - 6.0, S.Pelvis.Y, S.Pelvis.Z + 68.0);
+		const FVector ChestHoriz = Dir(Chest, 0.0);
+		const double ChestZ = -(ChestHoriz.X * S.ChestUp.X + ChestHoriz.Y * S.ChestUp.Y) / FMath::Max(S.ChestUp.Z, 0.25);
+		S.ChestFwd = FVector(ChestHoriz.X, ChestHoriz.Y, ChestZ);
+	}
+
+	// 4. Rear leg (R): anchored at -34 cm through stride & plant (heel down [2]). As the swing
+	//    starts the knee turns in and the heel comes up sharply onto the toe; by contact the knee
+	//    is bent in an L under the hip, and through extension the rear foot drags smoothly
+	//    forward behind the rotating hips instead of locking straight.
+	const double RearDrive = FMath::Clamp(Drive + 0.25 * PostWrap, 0.0, 1.0);
+	S.Ankle[R] = { 1.5 * Coil - 3.0 * Brace, -34.0 + 4.0 * Brace + 10.0 * Through + 2.0 * PostWrap, 3.5 * Drive + 7.0 * Brace + 1.5 * PostWrap };
+	S.Toe[R] = Dir(0.85 * FMath::Max(0.0, Hip) - 6.0 * (1.0 - RearDrive), -0.25 * Drive - 0.45 * Brace - 0.15 * PostWrap);
+	S.Knee[R] = Dir(0.90 * Hip, -0.15 * Drive - 0.35 * Brace - 0.15 * PostWrap);
+
+	// 5. Front leg (L) (Fortenbaugh [4] & Welch [3]):
+	//    - Stance: 62 cm ankle-to-ankle (-34..+28 cm), knees flexed ~45 deg.
+	//    - Wide athletic stride: lifts cleanly (22 cm) with subtle inward gather, travels +36 cm
+	//      forward (98 cm ankle-to-ankle, ~103 cm Statcast base), lands CLOSED (-8.5 cm toward
+	//      plate) so the front leg braces straight at an angle against the rotating hips.
+	//    - Contact, extension & finish: lead knee firms straight against the block and STAYS
+	//      straight through extension; lead foot opens smoothly after contact.
+	const double LeadFootOpen = 24.0 * Step + 32.0 * FMath::Clamp(0.45 * Ext + 0.55 * PostWrap, 0.0, 1.0);
+	S.Ankle[L] = { -8.5 * Step + 3.0 * Lift, 28.0 + 36.0 * Step, 22.0 * Lift };
+	S.Toe[L] = Dir(LeadFootOpen - 12.0 * Lift, -0.32 * Lift);
+	S.Knee[L] = Dir(14.0 * Step - 18.0 * Lift + 28.0 * Brace + 22.0 * PostWrap, 0.35 * Lift);
+
+	// 6. Head & eyes (Fortenbaugh [4]):
+	//    - Quiet after foot plant, eyes locked on pitcher then ball, and held down on the contact
+	//      zone through early extension before lifting toward the field in the finish.
+	{
+		const FVector Eye(S.Pelvis.X - 4.0, S.Pelvis.Y, S.Pelvis.Z + 68.0);
 		FVector See = (In.Look - Eye).GetSafeNormal(1e-6, FVector(0, 1, 0));
+		const FVector FieldDir = Dir(79.0, 0.05).GetSafeNormal();
+		const double HeadUpOut = W * Smooth(0.10, 0.26, After);
+		See = FMath::Lerp(See, FieldDir, 0.65 * HeadUpOut).GetSafeNormal();
 		const FVector Front = S.ChestFwd.GetSafeNormal();
 		FVector Round3;
 		double Angle = 0.0;
 		FQuat::FindBetweenNormals(Front, See).ToAxisAndAngle(Round3, Angle);
-		const double Most = FMath::DegreesToRadians(105.0);
+		const double Most = FMath::DegreesToRadians(102.0);
 		if (Angle > Most)
 		{
 			See = FQuat(Round3, Most).RotateVector(Front);
 		}
-		See.Z = FMath::Clamp(See.Z, -0.6, 0.35);
+		See.Z = FMath::Clamp(See.Z, -0.58, 0.38);
 		S.HeadFwd = See;
-		S.HeadUp = { -0.08, 0.0, 1.0 };
+		const double HeadTilt = 0.24 * Brace * (1.0 - 0.85 * HeadUpOut);
+		S.HeadUp = { -HeadTilt, -0.10 * Drive * (1.0 - HeadUpOut), 0.96 };
 	}
-	// Both hands on the handle, his left below his right. The back elbow is out behind him
-	// in the stance and comes in to his side as he turns.
+
+	// 7. Hands locked to the bat handle (Invariant D4: 0.0 cm error) + chest-local elbow poles:
+	//    - Both elbows stay relaxed off the ribs in stance/load (below shoulder height), then
+	//      slot cleanly in front of the trail hip into contact before extending out through the
+	//      ball and wrapping into the high finish.
 	OutReach.At[L] = In.Knob + Axis * GripLowCm;
 	OutReach.At[R] = In.Knob + Axis * GripHighCm;
+	OutReach.Lean = 0.7f;
 	for (int32 Sd = 0; Sd < 2; ++Sd)
 	{
 		OutReach.Weight[Sd] = 1.f;
 		OutReach.Past[Sd] = (float)GripPastCm;
 	}
-	S.Elbow[L] = { 0.4, 0.3, -1.0 };
-	S.Elbow[R] = FMath::Lerp(FVector(-1.0, -0.5, -0.25), FVector(-0.5, -0.6, -1.0), Round);
+	const FVector ElbowLStance(0.55, 0.85, -0.55);
+	const FVector ElbowLExt(0.48, 1.0, -0.42);
+	const FVector ElbowLFinish(0.45, 0.90, -0.25);
+	S.Elbow[L] = FMath::Lerp(FMath::Lerp(ElbowLStance, ElbowLExt, Ext), ElbowLFinish, PostWrap);
+
+	// Back elbow stays relaxed out/down below shoulder height in stance & load (air gap off the
+	// ribs without chicken-winging), then slots cleanly down/forward in front of the trail hip.
+	const FVector ElbowRStance(-0.55, 0.10, -0.82);
+	const FVector ElbowRSlot(-0.15, 0.70, -0.95);
+	const FVector ElbowRExt(-0.28, 0.90, -0.45);
+	const FVector ElbowRFinish(-0.22, 0.95, -0.32);
+	const FVector ElbowRPre = FMath::Lerp(ElbowRStance, ElbowRSlot, Drive);
+	S.Elbow[R] = FMath::Lerp(FMath::Lerp(ElbowRPre, ElbowRExt, Ext), ElbowRFinish, PostWrap);
+
 	Stand(S, Skel, Ground);
 	return S;
 }

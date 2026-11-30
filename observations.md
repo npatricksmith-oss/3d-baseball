@@ -4,7 +4,7 @@ The owner's list of what he has seen and wants, with where each stands. The lett
 
 `[x]` done · `[~]` partly done (the note says what is left) · `[ ]` not started
 
-**Last updated:** 2026-11-21
+**Last updated:** 2026-11-30
 
 # Added 2026-11-16
 
@@ -75,7 +75,9 @@ Fielding and throwing:
 - [x] A. Hitting home runs brings up display with player name, how far ball was hit and mph.
 - [x] A. Hitting animation needs work. Batting stance. Initial load. Swing. Follow through. *Coded stance, stride and swing, hands on the sim's bat. Different stances per player come later. You have not seen it moving yet.*
 
-- [ ] A. We need to fix batting stances. Each player gets a unique batting stance, swing style, and follow through. Players can have variations of core stances, but each should be slightly different. *(2026-11-22) Queued in TASKS "Priority A, not done".*
+- [~] A. We need to fix batting stances. Each player gets a unique batting stance, swing style, and follow through. Players can have variations of core stances, but each should be slightly different. *(2026-11-29, `work/base-swing-visuals`) Sim Swing v3 now assigns each batter a deterministic `StanceStyle` driving a unique 3D stance barrel pose, load, continuous 3D swing path, and follow-through; left: client body-posture variation (open/closed foot placement, crouch depth) driven from the same style.*
+- [x] A. Swing video comparison fixes (2026-11-30, vs Konnor Griffin slow-mo): (1) back elbow moved unrealistically, (2) bat went through the neck during the load, (3) weight was forward during the swing. *Fixed 2026-11-30 on `work/base-swing-visuals`: kept hands back behind the rear shoulder during stance/load so the bat clears the neck/helmet across all sampled stances (`≥ 14.7 cm` stance / `≥ 18.7 cm` launch), kept the back elbow relaxed below shoulder height into the slot, widened the stride with an anchored pivoting rear foot, stacked the pelvis behind an angled-back front leg with backward spine tilt (~12°) + plate side-bend, and stopped two-arm IK shift from double-counting forward reach. Verified in four-angle `-BbSwingStrip` frames and Opus 5.5 test/ledger runs.*
+- [~] A. "here's a video you should review and compare against the swing agy built" (2026-11-30, second look at the Konnor Griffin video) + Mookie Betts slow-mo universal swing pass (2026-11-30, `YYC9aS60Q60`). *Fixed on `work/base-swing-visuals`: hips and back knee go first on the swing's own clock before chest and bat; stance/load hands sit at shoulder height with relaxed elbows off the ribs and outward slot clearance; stride widened to 98 cm with a clean 22 cm lift; post-contact extension stays on a tight rotational arc over a braced front leg with backward spine tilt held through extension (no forward lunge/knee collapse) and monotonic chest wrap to a high finish; eyes stay down on the contact zone ~80 ms after contact before tracking the batted ball; swings and misses follow through cleanly. Left: you have not seen it moving yet (`bin/swing-viewer.sh`), and per-batter stance/style variations come next.*
 
 # Stats
 - [ ] B. Clarify what "fielder's choice" means; I think the game uses it too liberally.
