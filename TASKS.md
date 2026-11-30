@@ -17,12 +17,12 @@ Status: `[ ]` not started · `[~]` partly done · `[?]` needs an owner decision
 
 ## Resume here (2026-11-30)
 
-**State.** `main` at the swing merge (2026-11-30: universal swing pass, ledger row 2026-11-30, runs 4.34 [4.34]). `work/runner-every-pitch` (worker-1) is done, needs an Opus review: runners lead, shuffle and react on every pitch (plays 78, 94, 100; agent-models §6.1; runs 4.34 → 4.23 [4.34 → 4.24]: no two-out run before contact). Running: worker-2 `work/fielder-anim` (Sonnet), worker-3 `work/fielding-diagnosis` (Opus), worker-4 `work/swing-review-fixes` (fixes of the [swing review](docs/reviews/2026-11-30-sonnet-swing-universal-review.md): front leg lands bent, spec and oracle, sources).
+**State.** On `main`: the universal swing with its review fixes; the fielder animation fixes (plays 83, 89); the [fielding diagnosis](docs/reviews/2026-11-30-sonnet-fielding-diagnosis-review.md) (its review corrects the note). Waiting: `work/runner-every-pitch` (Opus review). Owner: Q76–Q79.
 
 **Next:**
-- **The pitcher's delivery (owner, 2026-11-30):** Claude builds it after the current work is merged and the session is cleared; the owner will send reference video first.
+- **The pitcher's delivery (owner, 2026-11-30):** Claude builds it after a clear, from video the owner sends.
 - Swing follow-up: per-batter stance/style variations (leg kick, open/closed foot placement, crouch depth, finish height).
-- Swing review P3-3: no strip frame of the recovery (he pops to standing after a hit) or of a checked swing. P3-4: low-and-away contacts under the pelvis clamp (`Shift.Z ≥ −0.5`) untested at the zone's corners; probe with `-BbSavedPlay`.
+- Swing review P3-3: no strip frame of the recovery (he pops to standing after a hit) or of a checked swing. P3-4: low-and-away contacts under the pelvis clamp (`Shift.Z ≥ −0.5`) untested at the corners.
 
 **Open (ledger §5):** double plays 12.3% (MLB 9.8%); ground-dive leftovers ([note](docs/calibration/2026-11-23-of-ground-dive.md) §9).
 
@@ -66,24 +66,27 @@ One `sim/crates/bb_game/src/live.rs` job at a time. Each job gets a ledger row a
 - [ ] Dives not taken on routine fly misses (`OF_DIVE_MIN_P`): 27 of 61 before the track-bias fix; count again first.
 - [ ] From the track-bias review: the shortstop's liner velocity is still overconfident (error²/var 3.9); very short grounders are read conservatively ([tracking note §6](docs/calibration/2026-11-17-track-bias.md#6-what-is-still-off)).
 - [ ] No lost-ball state. The fly-hit deficit against matched catch-probability bins. An on-time caller displaced by a later teammate.
+- [ ] **Sim causes, plays 83, 89** ([note](docs/calibration/2026-11-30-fielder-anim.md)): early under a fly he catches at the 2.4 m ceiling; first steps loop 1.5 s; a 10 m feed goes 37 m/s from 1.8 m.
 - [ ] A receiver on a bag has no stretch for a wide throw (owner's saved plays 86, 5593/3).
 - [ ] Owner's seed-58186 play 9: an outfielder at the wall pulls up, hits it, feels for it with a hand or jumps (observations.md). Plays 58, 73, 83, 86, 89, 97 are with workers 2 and 3.
 - [ ] Owner's seed-5593 plays (observations.md): 52, fielders stop too quickly converging on a fly; 56, the third baseman neither tags nor throws to second, then throws to first. Client: 18, no ball shadow on a pitch.
 - [ ] Owner's saved plays on throws and covering (observations.md): 56, 107, 142, 32 (set before throwing when there is time; trace how hurried each throw was before changing anything), 19, 52, 63, 159, 26, 68, 147.
-- [ ] Not traced: infield hits with no throw rose 257 → 338 over 300 games after the infield alignment fixes; probably holders at 45–47.4 m who no longer make a return throw.
 
 ### 3. Throws and judgment (owner, 2026-11-15)
 
 - [ ] **Who goes out as relay man depends on the outfielder's arm** (catch-throw re-review P3-2, agent-models §5.7): the relay man goes out past a fixed 80 m (grade 50's crossover); for a strong arm the throw through the cutoff man would be 0.1–0.2 s quicker. Decide from the arm (known by scouting) with the crossover tables. Also (re-review P3-3): the cutoff man, sent when the ball is down, is still on his way at the release on quick plays.
 - [ ] **A base receiver's catch-and-throw is unsourced** (relay review P3-3): 0.7 × `Transfer` with the hurry, as quick as 0.28 s (27 of 71 receivers hurried per 100 games). Statcast's catcher exchange (mean 0.73 s, elite 0.64 s) is the nearest analogue; use it to replace `RELAY_TRANSFER_FRAC` and its hurry.
-- [ ] **Outfield throws to the wrong base or past the cutoff.** Measure by play: throws to a base with no play while a trailing runner advances; cutoff man in line and missed. Includes the owner's "after an out from deep outfield, hit a cutoff" and the cut-or-let-it-go call (Q32, agent-models §5.5).
+- [ ] **With no play, hit the cutoff man** (plays 58, 73, [note](docs/calibration/2026-11-30-fielding-decisions.md) §1): 60–80 m throws to second past the relay man, 10 a game; a base taken on 1. Then the cut call (Q32, §5.5).
+- [ ] **No-play jog-in** (play 97, note §4): infielders past the dirt throw to second (1.8 a game); inside it, stand.
+- [ ] **Infield backups, runner on first** (play 89, note §3): P idle till the throw (56%), nobody behind first (48%); far-side OF behind second, P behind first.
+- [?] **Infielder stops dead as the ball goes past his dive** (play 86, note §5): proposal, dive anyway.
 - [ ] **Double plays after `work/dp-cover`: what the review left** ([review](docs/reviews/2026-11-21-opus-dp-cover-review.md); [dp-cover note](docs/calibration/2026-11-21-dp-cover.md) §4). (a) P2-2, pre-existing: a carrier to second (6U-3, 4U-3) is estimated as a pivot man (touch, then `pivot_s` 0.80 s, a turn and plant), but the world lets him throw on the tick after the touch with the set-up he spent carrying. The ball at first comes 0.09–0.51 s sooner than estimated; the force at second 0.20–0.23 s later than `carry_ball_at`. Fix both to one model (a turn and plant from his motion at the touch, `exchange_footwork_s(fd.vel, to_first)`), with a frozen 4U-3. (b) P3-3: the cover's pivot clock starts at the catch (world: the touch, 0.1–0.2 s later) and assumes full arm. (c) First-baseman-started double plays 35.9% (MLB 21.5%): the 3-6-3 pivot costs nothing; no slide (`PIVOT_SLIDE_DELAY_S` = 0, A6).
 - [ ] **Middle infielders with no job while a ground single is loose** ([note](docs/calibration/2026-11-21-mid-infield-jobs.md) §3). (a) A ball in the air not taken for a single (deep, or catchable by their estimate): no job the first call's 0.3 s ([liner note](docs/calibration/2026-11-21-liner-single-jobs.md) §5). (b) A ball another infielder could field: the ball-side man waits. (c) No job at the call on a chopper (51001/168). (f) Comebackers, nobody on: both middle infielders away 0.1–0.2 s (5 in 120 games; on 2 the 2B leaves second for the cutoff, 24/54, 32/107).
 - [ ] **Double-cut leftovers** ([note §6–§7](docs/calibration/2026-11-22-double-cut.md#7-review-fixes-2026-11-22)): the relay man flips between middle infielders up the middle (10/38, 71/185); a man a throw passes heads for a base taken <0.3 s before the release, two on it till the catch (9 in 120 games). Deferred ([Opus](docs/reviews/2026-11-22-opus-double-cut-review.md), [Codex](docs/reviews/2026-11-22-codex-double-cut-review.md)): a relay throw landing short ends the first baseman's job (O P3-3); the convention counts a relay man his stale intercept vetoes (C P3-1, constructed); `relay_base` takes the outfielder's thresholds for all (matters once per-player).
 - [ ] **A single with a runner on third** (relay hand-overs note §5): the runner from third scores, so the standard throw goes to third (runner on first, shortstop cutting) or second; the game lines up for home until he scores.
 - [ ] **Relay leftovers** (relay hand-overs note §5): two men on one bag >0.5 s on 3 plays from item 6's gate (39/145, 95/176, 111/74); a corner man out before any infielder goes for the ball (117/38); the pitcher follows the third baseman between the cutoff home and third (93/183).
 - [ ] **Do fielders or runners start moving before contact on screen?** The camera cuts after contact (saved play 112); nobody checked the timeline's fielders and runners against `contact_s` (sim side).
-- [ ] **Infield judgment on the double play:** when to go for two, by score, inning, outs, runner speed and set-up (agent-models §5). Third basemen convert 48% of DP grounders (real 38%).
+- [ ] **Infield judgment on the double play:** when to go for two, by score, inning, outs, runner speed and set-up (agent-models §5). Third basemen convert 48% of DP grounders (real 38%). Play 89 (note §2): pivot holds under p 0.3, 45 in 300 games.
 
 ### 4. Batting and scoring
 

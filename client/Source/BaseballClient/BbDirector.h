@@ -268,11 +268,16 @@ private:
 		float ThrowT = 0.f;
 		bool bThrowFrom = false;
 		FVector ThrowFrom = FVector::ZeroVector;
+		float ThrowQuick = 0.f;
 		/** A catch of his near in time: seconds since it (negative before), and where the
 		 *  ball is as he takes it. */
 		bool bCatch = false;
 		float CatchDt = 0.f;
 		FVector CatchAt = FVector::ZeroVector;
+		/** He is to take a batted ball later in this play (not yet reached it): where. He
+		 *  turns to face that spot rather than to the wander of a slow first step. */
+		bool bPending = false;
+		FVector PendingAt = FVector::ZeroVector;
 		/** He has the ball. */
 		bool bHolds = false;
 		/** Down from a dive (the sim's BbDive): seconds since he left his feet, or negative
@@ -324,6 +329,10 @@ private:
 	float ResetTurnS = 0.25f;
 	/** Rate a figure's facing eases toward where it should face, per s of play time. */
 	float TurnRate = 12.f;
+	/** A man who is to take a ball turns to its spot from this long after contact (about
+	 *  when the sim has him react) and follows his own heading only at a run, cm/s. */
+	static constexpr float PendingAfterS = 0.3f;
+	static constexpr float PendingRunCmps = 250.f;
 
 	/** A throw in the current timeline, as soon as any sampled frame shows it coming. */
 	struct FThrowNote
@@ -335,8 +344,17 @@ private:
 		/** Where the sim lets the ball go (the ball's place as its flight starts). */
 		bool bFrom = false;
 		FVector From = FVector::ZeroVector;
+		/** How much of a quick toss it is (BbMotion::FFieldIn::Quick): 1 for a feed of
+		 *  QuickNearCm or less to the next man to take the ball, none from QuickFarCm. */
+		float Quick = 0.f;
 	};
 	TArray<FThrowNote> Throws;
+	static constexpr float QuickNearCm = 1200.f;
+	static constexpr float QuickFarCm = 1900.f;
+	/** A throw is a snap throw only if its receiver takes it within this of a base. */
+	static constexpr float QuickBaseCm = 250.f;
+	/** (play, agent) whose release has been logged by -BbStagingLog (BB_LETGO). */
+	TSet<uint32> LetGoLogged;
 	/** A fielder taking the ball in the current timeline (a batted ball or a throw): when,
 	 *  and where the ball is at that moment. Read from the whole timeline as the pitch comes
 	 *  up (NoteCatches), so the glove can be on its way before the ball is there. */
@@ -811,6 +829,12 @@ private:
 	int32 ShotDiver = -1;
 	float ShotDiveFrom = 0.f;
 	float ShotDiveYaw = 0.f;
+	/** -BbFielderShots=<agent hex>:<from s>:<to s>:<every s>[:<side>]: one man photographed on
+	 *  the saved play every so often (a side of 0 from home plate, 1 from the right of the line out from home,
+	 *  2 from his left, 3 from behind him; out is away from home plate). */
+	int32 FielderShotAgent = -1;
+	float FielderShotFrom = 0.f, FielderShotTo = 0.f, FielderShotEvery = 0.1f;
+	int32 FielderShotSide = 0;
 	float ShotEvery = 4.f;
 	float NextShot = 3.f;
 	/** -BbParkShots: the spot now being photographed, or -1; when its picture is asked for

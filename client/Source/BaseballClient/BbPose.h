@@ -223,6 +223,10 @@ namespace BbMotion
 		/** How far he sinks to throw, cm: the sim's release point is at one height over its
 		 *  level field, and a man on the mound stands above that. */
 		float ThrowSink = 0.f;
+		/** How much of the throw is the quick toss (a short feed to a base: a flip or a snap
+		 *  from the chest, square to the target, no turn side on or wind-up): 0 the full
+		 *  throw to 1 the toss. */
+		float Quick = 0.f;
 		/** What he is watching. */
 		FVector Look = FVector(0, 1000, 150);
 		/** How much the legs and hips are the pose's (1, standing) or the clip's (0, running);
@@ -237,6 +241,8 @@ namespace BbMotion
 	FBbStick Field(const FFieldIn& In, const FBbSkeleton& Skel, const FBbMotionGround& Ground, FBbReach& OutReach, FVector& OutPocket);
 	/** How much of the sim's release point the throwing hand takes at T: all of it at 0. */
 	float ThrowReach(float T);
+	/** How far he rises on his toes (feet still down) for a ball just beyond his reach, cm. */
+	constexpr double ToeRiseCm = 10.0;
 	/** How far off the ground he goes for a ball this high over his feet, cm. */
 	double JumpForCm(double BallZ);
 	/** The throw's first and last moments, s from release. */
