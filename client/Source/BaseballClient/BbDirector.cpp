@@ -1874,6 +1874,16 @@ void ABbDirector::NoteBat(const FBbPlay& Play, FBatNote& Out) const
 			Out.BeginT = Sm.T;
 		}
 		Out.TempoS = FMath::Clamp(MaxAngRateT - Out.BeginT, 0.12f, 0.22f);
+		Out.ContactLookT = Play.Info.contact_s >= 0.f ? Play.Info.contact_s : (Out.BeginT + Out.TempoS);
+		BbFrame FC;
+		if (Sim->Sample(Play, Out.ContactLookT, FC))
+		{
+			Out.ContactLookAt = ToUE(FC.ball[0], FMath::Max(FC.ball[1], -0.2f), FC.ball[2]);
+		}
+		else
+		{
+			Out.ContactLookAt = ToUE(0.0, 0.3, 0.85);
+		}
 		if (Out.EndT < Out.LaunchT)
 		{
 			Out.EndT = LastMove;
@@ -4532,14 +4542,14 @@ void ABbDirector::Tick(float DeltaSeconds)
 					// to the sim's PRE_SWING_LOAD_S = 0.22 s bat load, so fastballs, curveballs,
 					// swings, and takes produce identical pre-decision body motion.
 					constexpr float TLoadStart = -0.30f;
-					constexpr float TFootOff   = -0.12f;
-					constexpr float TFootDown  =  0.16f;
+					constexpr float TFootOff   = -0.10f;
+					constexpr float TFootDown  =  0.21f;
 					constexpr float TLoadPeak  =  0.22f; // matches sim PRE_SWING_LOAD_S
 					constexpr float TCommit    =  0.22f; // Q42 early hip initiation (post-load)
 					BatLoad = FMath::SmoothStep(TLoadStart, TLoadPeak, PlayTime) * (1.f - FMath::SmoothStep(RecoverT, RecoverT + 0.45f, PlayTime));
 					BatStride = FMath::SmoothStep(TFootOff, TFootDown, PlayTime) * (1.f - FMath::SmoothStep(RecoverT, RecoverT + 0.55f, PlayTime));
 					BatLift = (PlayTime > TFootOff && PlayTime < TFootDown) ? FMath::Sin(PI * FMath::SmoothStep(TFootOff, TFootDown, PlayTime)) : 0.f;
-					BatPlant = FMath::SmoothStep(TFootDown, TCommit + 0.04f, PlayTime) * (1.f - FMath::SmoothStep(RecoverT, RecoverT + 0.50f, PlayTime));
+					BatPlant = FMath::SmoothStep(TFootDown, TCommit + 0.05f, PlayTime) * (1.f - FMath::SmoothStep(RecoverT, RecoverT + 0.50f, PlayTime));
 					// Q42: hips begin opening after load peak on every pitch, and hold up cleanly
 					// after 0.42 s on a take. A swing carries on from the early turn as it stands
 					// when he begins (until then it is a take's, to the moment), and it goes back
@@ -4562,8 +4572,15 @@ void ABbDirector::Tick(float DeltaSeconds)
 					BatWaggle = 0.f;
 					BatRest = FMath::FInterpConstantTo(BatRest, ResetDuration - ResetTime >= SetLeadS ? 1.f : 0.f, SimDt, 2.f);
 				}
-				// His eyes: on the pitcher, then on the ball (not all the way back into the mitt).
-				const FVector See = bReset || PlayTime < 0.f || !bBallShown ? ToUE(0.0, 17.0, 1.8) : ToUE(Frame.ball[0], FMath::Max(Frame.ball[1], -0.5f), Frame.ball[2]);
+				// His eyes: on the pitcher, then on the ball; on a swing, hold down on the contact
+				// zone through early extension (~80 ms) before lifting to track the batted ball.
+				const FVector LiveSee = bReset || PlayTime < 0.f || !bBallShown ? ToUE(0.0, 17.0, 1.8) : ToUE(Frame.ball[0], FMath::Max(Frame.ball[1], -0.5f), Frame.ball[2]);
+				FVector See = LiveSee;
+				if (!bReset && BatNote.bSwing && BatNote.ContactLookT >= 0.f && PlayTime >= BatNote.ContactLookT)
+				{
+					const float LiftEyes = FMath::SmoothStep(BatNote.ContactLookT + 0.08f, BatNote.ContactLookT + 0.18f, PlayTime);
+					See = FMath::Lerp(BatNote.ContactLookAt, LiveSee, LiftEyes);
+				}
 				BatLook = (BatLook.IsZero() || bSwingStrip) ? See : FMath::VInterpTo(BatLook, See, SimDt, 12.f);
 			}
 			// Slots below MaxActors show the frame's actors; the rest, players walking off.

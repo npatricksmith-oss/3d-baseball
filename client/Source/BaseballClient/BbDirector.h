@@ -579,6 +579,10 @@ private:
 		 *  from check swings for the client-side follow-through wrap. */
 		float PeakTurnDeg = 0.f;
 		FVector EndKnob = FVector::ZeroVector, EndTip = FVector::ZeroVector;
+		/** Time and Unreal-frame ball position where the batter's eyes stay locked through
+		 *  contact and early extension before lifting to follow the batted ball. */
+		float ContactLookT = -1.f;
+		FVector ContactLookAt = FVector::ZeroVector;
 	};
 	FBatNote BatNote, NextBatNote;
 	void NoteBat(const FBbPlay& Play, FBatNote& Out) const;

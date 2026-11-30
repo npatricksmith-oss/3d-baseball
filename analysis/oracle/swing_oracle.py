@@ -20,19 +20,19 @@ TEMPLATE = dict(
     zone_bottom_frac=0.27, zone_top_frac=0.535,
     reach_gain=0.6,
     launch_join_s=-0.020,
-    follow_start_s=0.030,
-    follow_mid_s=0.150,
-    follow_mid_elev=28.0 * DEG,
+    follow_start_s=0.022,
+    follow_mid_s=0.125,
+    follow_mid_elev=33.0 * DEG,
     follow_mid_rate_frac=0.42,
     launch_speed_budget=0.72,
     brake_s=0.040,
 )
 
 BASE_STANCE = dict(
-    launch_knob_x=0.18, launch_knob_y=-0.26, launch_knob_z_frac=0.67,
-    launch_elev=50.0 * DEG, launch_azim=-212.0 * DEG,
-    finish_knob_x=-0.18, finish_knob_y=0.18, finish_knob_z_frac=0.76,
-    finish_elev=-18.0 * DEG, finish_azim=235.0 * DEG,
+    launch_knob_x=0.25, launch_knob_y=-0.27, launch_knob_z_frac=0.73,
+    launch_elev=50.0 * DEG, launch_azim=-214.0 * DEG,
+    finish_knob_x=-0.15, finish_knob_y=0.24, finish_knob_z_frac=0.81,
+    finish_elev=-10.0 * DEG, finish_azim=235.0 * DEG,
     follow_s=0.34,
 )
 START_WIDTHS = math.sqrt(2.0 * math.log(10.0))
@@ -182,11 +182,11 @@ class Plan:
         self.daz_mid = min(T['follow_mid_rate_frac'] * self.daz_e, 2.8 * max(self.az_f - self.az_mid, 0.0) / dt2)
         self.del_mid = 0.0
         self.k_mid = (
-            0.35 * self.k_e[0] + 0.65 * self.knob_f[0] + side * 0.08,
-            0.40 * self.k_e[1] + 0.60 * self.knob_f[1] + 0.18,
-            0.35 * self.k_e[2] + 0.65 * self.knob_f[2] - 0.04,
+            0.10 * self.k_e[0] + 0.90 * self.knob_f[0],
+            self.knob_f[1],
+            0.20 * self.k_e[2] + 0.80 * self.knob_f[2] + 0.04,
         )
-        self.vk_mid = scale(sub(self.knob_f, self.k_e), 0.7 / (self.follow_s - self.t_ext_start))
+        self.vk_mid = scale(sub(self.knob_f, self.k_e), 0.40 / (self.follow_s - self.t_ext_start))
 
     def hand_rate(self, t):
         tau = t - self.t_c
@@ -236,7 +236,9 @@ class Plan:
                 u = (tau + self.t_swing) / span
                 w = early_decay(u)
                 w_el = 1.0 - smooth5(u)
-                knob = add(scale(kp, 1.0 - w), scale(self.knob_l, w))
+                om = 1.0 - u
+                slot_x = 0.07 * self.side * (16.0 * u * u * om * om)
+                knob = add(add(scale(kp, 1.0 - w), scale(self.knob_l, w)), (slot_x, 0.0, 0.0))
                 az = (1.0 - w) * azp + w * self.az_l
                 el = (1.0 - w_el) * elp + w_el * self.el_l
                 return knob, sph_axis(az, el, self.side)
