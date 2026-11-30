@@ -498,6 +498,7 @@ dependencies = [
 name = "bb_ffi"
 version = "0.1.0"
 dependencies = [
+ "bb_agents",
  "bb_game",
  "bb_observe",
  "bb_physics",
