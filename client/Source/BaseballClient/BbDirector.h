@@ -825,6 +825,14 @@ private:
 	int32 SwingStripFrame = 0;
 	int32 SwingStripSettle = 0;
 	float SwingStripT = 0.f;
+	/** -BbSwingViewer: interactive swing-only review studio (4 angles, slow-mo loop, frame step). */
+	bool bSwingViewer = false;
+	bool bSwingViewerTakes = false;
+	bool bSwingViewerAdvance = false;
+	int32 SwingViewerAngle = 0; // 0 side, 1 pitcher, 2 behind catcher, 3 overhead
+	float SwingViewerEndT() const;
+	void SwingViewerPrev();
+	void SwingViewerNext();
 	int32 ExitsArrived = 0;
 	int32 ExitsCut = 0;
 	int32 ExitsRejoined = 0;
