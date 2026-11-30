@@ -325,7 +325,7 @@ pub struct ShuffleParams {
 
 impl Default for ShuffleParams {
     fn default() -> Self {
-        Self { commit_s: 0.84, jump_s: 0.20, hop_s: 0.42, speed_mps: 3.0, take_react_s: 0.20, return_mps: 2.0 }
+        Self { commit_s: 0.84, jump_s: 0.20, hop_s: 0.40, speed_mps: 3.0, take_react_s: 0.20, return_mps: 2.0 }
     }
 }
 

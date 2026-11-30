@@ -1,15 +1,15 @@
 //! One CSV row per runner on first or second on a scorer-credited outfield single.
 //! Run with no arguments for direct game seeds 0–299 and 1000–1299, or
 //! `-- <games> <first seed>` for one range, or `-- <seed> <play> <runner>` for
-//! one runner's raw 60 Hz trace. To try different leads, append metres and m/s for
-//! 0–1 outs and then two outs to the two-argument form. Times are seconds from contact.
+//! one runner's raw 60 Hz trace. To try another shuffle speed (agent-models §6.1), append
+//! `--shuffle <m/s>` to the two-argument form. Times are seconds from contact.
 //! `BB_SEND_TWO_OUT_Z=<z>` runs with another caution for the two-out send home.
 //! Actual tracks and an independent, noise-free throw benchmark are both reported.
 
 use bb_agents::running::{AdvanceParams, LEAGUE_TAU_S};
 use bb_game::game::{Game, PitchStep, simulate_game_fielders};
 use bb_game::live::{
-    RunnerStartParams, SecondaryLead, choice_trace,
+    RunnerStartParams, choice_trace,
     runner_trace::{self, Cause, Tick},
     throw_release_point,
 };
@@ -645,25 +645,18 @@ fn main() {
         let first: u64 = first.parse().unwrap();
         first..first + games.parse::<u64>().unwrap()
     };
-    let lead = |extra: &str, speed: &str| {
-        let extra_m: f64 = extra.parse().unwrap();
+    let shuffle = |speed: &str| {
         let speed_mps: f64 = speed.parse().unwrap();
-        assert!((0.5..=1.5).contains(&extra_m) && (1.0..=6.0).contains(&speed_mps));
-        SecondaryLead { extra_m, speed_mps }
+        assert!((1.0..=4.0).contains(&speed_mps));
+        let mut p = RunnerStartParams::default();
+        p.shuffle.speed_mps = speed_mps;
+        p
     };
     let (ranges, params) = match args.as_slice() {
         [] => (vec![0..300, 1000..1300], None),
         [n, first] => (vec![range(n, first)], None),
-        [n, first, d1, v1, d2, v2] => (
-            vec![range(n, first)],
-            Some(RunnerStartParams {
-                fewer_than_two: lead(d1, v1),
-                two_out: lead(d2, v2),
-            }),
-        ),
-        _ => panic!(
-            "usage: runner_timing [games first_seed [lead01 speed01 lead2 speed2] | seed play runner]"
-        ),
+        [n, first, flag, v] if flag == "--shuffle" => (vec![range(n, first)], Some(shuffle(v))),
+        _ => panic!("usage: runner_timing [games first_seed [--shuffle mps] | seed play runner]"),
     };
     let games: u64 = ranges.iter().map(|r| r.end - r.start).sum();
     let (rows, counts) = std::thread::scope(|scope| {

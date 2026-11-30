@@ -254,6 +254,10 @@ private:
 		/** Turned to face along the path (a move long enough to turn for, from just before
 		 *  he sets off until he arrives); otherwise a short move is a shuffle facing the plate. */
 		bool bFacePath = false;
+		/** During a pitch: a runner taking his lead, shuffling with the pitch, or walking back
+		 *  to his lead after it went by (agent-models §6.1). He faces the plate and sidesteps
+		 *  or backs up, never turning to run. */
+		bool bLeading = false;
 		FVector2D Dir = FVector2D::ZeroVector; // sim frame, unit
 		float PlannedMps = 0.f;
 		/** Seconds into AnimThrow (its release is ThrowReleaseS in), or negative for no throw. */

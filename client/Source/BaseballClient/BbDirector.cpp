@@ -2034,7 +2034,9 @@ void ABbDirector::CarryFigure(const TArray<FFigureState>& Old, int32 Slot, uint1
 bool ABbDirector::StartReset(const FBbPlay& Next)
 {
 	BbFrame From, To;
-	if (!SampleDrawn(Current, Current.Info.duration_s, From) || !SampleDrawn(Next, 0.f, To) || To.n_actors == 0)
+	// The next pitch begins with its delivery: a runner's first knot (his primary lead) can be
+	// before the release (agent-models §6.1), and everyone else holds his place until then.
+	if (!SampleDrawn(Current, Current.Info.duration_s, From) || !SampleDrawn(Next, -PreRoll, To) || To.n_actors == 0)
 	{
 		return false;
 	}
@@ -2954,7 +2956,7 @@ void ABbDirector::PoseFigure(int32 Slot, const BbActor& A, const BbFrame& Frame,
 	}
 	// A short staged move is a shuffle: back-step or sidestep, still facing the plate.
 	const bool bShuffleClips = AnimWalkBack && AnimWalkLeft && AnimWalkRight;
-	const bool bShuffle = In.bStaged && In.bMoving && !In.bFacePath && bShuffleClips;
+	const bool bShuffle = (In.bStaged && In.bMoving && !In.bFacePath && bShuffleClips) || (In.bLeading && bShuffleClips);
 	// Facing: where he is going if he is moving, otherwise the plate (everyone watches the
 	// pitch; the batter stands side-on to the pitcher). Between pitches it comes from the
 	// planned path, so he turns before he sets off rather than after.
@@ -2963,6 +2965,10 @@ void ABbDirector::PoseFigure(int32 Slot, const BbActor& A, const BbFrame& Frame,
 	if (In.bStaged)
 	{
 		WantYaw = In.bFacePath || (In.bMoving && !bShuffleClips) ? PathYaw : YawToPlate(Foot);
+	}
+	else if (In.bLeading && bShuffleClips)
+	{
+		WantYaw = YawToPlate(Foot);
 	}
 	else if (St.SpeedCm > 90.f && Move.SizeSquared2D() > 1e-4)
 	{
@@ -3541,6 +3547,12 @@ void ABbDirector::PoseFigure(int32 Slot, const BbActor& A, const BbFrame& Frame,
 		{
 			Gait = In.PlannedMps < 2.5f ? 1 : 2;
 		}
+	}
+	else if (bShuffle && St.SpeedCm >= 40.f && Move.SizeSquared2D() > 1e-4)
+	{
+		// A runner's lead: the step clip for the way he is moving relative to where he faces.
+		const float Rel = FRotator::NormalizeAxis(Move.Rotation().Yaw - St.Yaw);
+		Gait = FMath::Abs(Rel) < 45.f ? 1 : (FMath::Abs(Rel) > 135.f ? 3 : (Rel > 0.f ? 5 : 4));
 	}
 	else
 	{
@@ -4176,6 +4188,10 @@ void ABbDirector::Tick(float DeltaSeconds)
 					}
 					else if (bShow && !bReset)
 					{
+						// A runner (not the batter) before contact, or on a pitch not hit, is on
+						// his lead: the sim moves him at a shuffle's pace then (agent-models §6.1).
+						const bool bHitBall = Current.Info.contact_s >= 0.f;
+						In.bLeading = (A.agent & 0x80) == 0 && A.agent != Current.Info.batter && (!bHitBall || PlayTime < Current.Info.contact_s);
 						// The sim has a diving fielder take the ball at the moment he leaves his
 						// feet and travel after it; a man laid out has left his feet already. So
 						// the drawn dive runs DiveLeadS ahead of the sim's: he is in the air, the

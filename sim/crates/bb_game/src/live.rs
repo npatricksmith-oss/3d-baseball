@@ -16917,7 +16917,6 @@ mod tests {
             v: Vec3::new(29.0, 33.5, 2.7),
             w: Vec3::ZERO,
         };
-        inp.runner_start.fewer_than_two = SecondaryLead { extra_m: 1.0, speed_mps: 3.0 };
         let mut st = fx.st.clone();
         let (out, ticks) = runner_trace::capture(|| simulate_live(&inp, &mut st));
         let catch = out.facts.iter().find_map(|fact| match *fact {
@@ -17046,7 +17045,8 @@ mod tests {
         let at = base_pos(1) - Vec3::X * 30.0;
         let paths = [Some(CatchRead { score: 0.5, t: call, at })];
         let lead = sim.r[1].s;
-        assert!((lead - BASE_L - 8.0).abs() < 1e-9);
+        // His normal lead off first (held), the shuffle to the 0.4 s contact, half a second on.
+        assert!((lead - BASE_L - (4.8 + 0.5 * 3.0 * 1.04 + 0.5 * 3.0)).abs() < 1e-9, "{:.3} m off", lead - BASE_L);
         sim.set_catch_hold(1, &paths);
         assert!(sim.r[1].tag_up && sim.r[1].hold_s.is_none());
         sim.emit(Input::BaseLeft { t: sim.t, agent: R, base: 1 });
@@ -18262,13 +18262,15 @@ mod tests {
     }
 
     #[test]
-    fn the_secondary_lead_joins_the_live_runner_track_on_all_three_bases() {
+    fn the_shuffle_joins_the_live_runner_track_on_all_three_bases() {
         let runners = [(0x0004, 1), (0x0005, 2), (0x0006, 3)];
         let fx = fixture(&runners);
         let mut entrants = vec![RunnerIn { id: fx.st.batter, base: 0, speed: 8.2, tau_s: RUNNER_TAU }];
         entrants.extend(runners.map(|(id, base)| RunnerIn { id, base, speed: 8.2, tau_s: RUNNER_TAU }));
         let mut inp = input(&fx, entrants);
-        inp.runner_start.fewer_than_two = SecondaryLead { extra_m: 1.0, speed_mps: 2.0 };
+        // A 2 m/s shuffle: from its first step 0.64 s before the release to the hop at 0.40 s,
+        // the contact here, it covers ½ · 2.0 · 1.04 = 1.04 m.
+        inp.runner_start.shuffle.speed_mps = 2.0;
         inp.record = true;
         let mut st = fx.st.clone();
         let (out, ticks) = runner_trace::capture(|| simulate_live(&inp, &mut st));
@@ -18277,9 +18279,9 @@ mod tests {
             let along = (base_pos(base + 1) - base_pos(base)).normalized();
             let contact = track.iter().position(|(t, _)| *t == inp.t_contact).unwrap();
             let (at_release, at_contact) = (track[0], track[contact]);
-            assert_eq!(at_release.0, 0.0);
+            assert!((at_release.0 + 0.64).abs() < 1e-9, "his first step at {:.3} s", at_release.0);
             assert!(track.windows(2).all(|pair| pair[0].0 < pair[1].0));
-            assert!(((at_contact.1 - at_release.1).dot(along) - 1.0).abs() < 1e-9);
+            assert!(((at_contact.1 - at_release.1).dot(along) - 1.04).abs() < 1e-9);
             let before = track[contact - 1];
             let approach_mps = (at_contact.1 - before.1).dot(along) / (at_contact.0 - before.0);
             assert!((approach_mps - 2.0).abs() < 0.2);
@@ -18304,7 +18306,7 @@ mod tests {
             RunnerIn { id: fx.st.batter, base: 0, speed: 8.2, tau_s: RUNNER_TAU },
             RunnerIn { id: 0x0007, base: 2, speed: 8.2, tau_s: RUNNER_TAU },
         ]);
-        inp.runner_start.fewer_than_two = SecondaryLead { extra_m: 1.0, speed_mps: 2.0 };
+        inp.runner_start.shuffle.speed_mps = 2.0;
         let mut st = fx.st.clone();
         let mut sim = new_sim(&inp, &mut st);
         sim.start_runners();
@@ -18340,7 +18342,6 @@ mod tests {
             let mut fx = fixture(&[(0x0007, 2)]);
             fx.st.outs = outs;
             let mut inp = input(&fx, vec![RunnerIn { id: fx.st.batter, base: 0, speed: 8.2, tau_s: bb_agents::running::LEAGUE_TAU_S }, RunnerIn { id: 0x0007, base: 2, speed: 8.2, tau_s: bb_agents::running::LEAGUE_TAU_S }]);
-            inp.runner_start.two_out = SecondaryLead { extra_m: 1.5, speed_mps: 4.0 };
             let mut st = fx.st.clone();
             let out = simulate_live(&inp, &mut st);
             let caught = out.facts.iter().find_map(|f| if let Input::GloveSecured { t, .. } = f { Some(*t) } else { None }).expect("the fly is caught");
@@ -18349,10 +18350,12 @@ mod tests {
                 _ => None,
             })
         };
-        // He coasts 1 m for 0.25 s, then needs 18.432 m starting at 4 m/s.
-        // Integrating the exponential speed curve gives 2.625 s for that leg.
+        // With two out he takes the big lead, 6.4 m (agent-models §6.1), and his shuffle has
+        // him 1.56 m farther at 3 m/s at contact (0.4 s). He coasts 0.75 m through his 0.25 s
+        // reaction, then runs the 18.722 m left from 3 m/s: v = 8.2 − 5.2·e^(−t/0.76) covers it
+        // when 8.2·t − 5.2·0.76·(1 − e^(−t/0.76)) = 18.722, at t = 2.752 s.
         let t = touched_third(2).expect("he runs");
-        assert!((t - 2.875).abs() < 0.05, "third {t:.2} s after contact");
+        assert!((t - (0.25 + 2.752)).abs() < 0.05, "third {t:.2} s after contact");
         assert!(touched_third(0).is_none());
     }
 

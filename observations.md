@@ -4,7 +4,7 @@ The owner's list of what he has seen and wants, with where each stands. The lett
 
 `[x]` done · `[~]` partly done (the note says what is left) · `[ ]` not started
 
-**Last updated:** 2026-11-21
+**Last updated:** 2026-11-30
 
 # Added 2026-11-16
 
@@ -139,3 +139,25 @@ Watch any of them again with `client/run.sh -BbSavedPlay="saved-plays/<file>.tom
 - [ ] 3. Fix first baseman's catching ball. A first baseman plants one foot on the base and then steps (stretches) to catch the ball sooner to help the ball beat the runner to the base. *Same as 86 above; not built.*
 - [ ] 52. Fielders appear to stop too quickly as they converge on a fly ball.
 - [ ] 56. Third baseman should have either tried to tag the runner out or immediately thrown to 2nd base. Instead he ran part way to the base looking for a force out. But then threw to first base instead.
+
+# Saved plays, 2026-11-30 (seed 58186)
+
+Watch any of them again with `client/run.sh -BbSavedPlay="saved-plays/<file>.toml"` (files `seed58186-play<N>-…`). Played on `work/base-swing-visuals` (`821e293`), whose swing changes make `main`'s game of this seed go differently.
+
+Running:
+- [~] 78. The 3rd base runner made a start for home before the pitch made it home. Which tell me he knew ahead of time that the batter was swinging and he was going to make contact with the ball. If so, this violates a game directive (knowing the future play). As for animation, The third base runner may "cheat" a little towards home but he must "scoot" realistically and not break for home unless he intends to steal home (in this situation he wouldn't). *RUNNER78*
+- [~] 94. runners definitely knew the future that batter was swinging and making contact. *RUNNER94*
+- [~] 100. runner would go further toward second since the fly ball is deep. He should go as far as he can knowing he can run back if the ball is caught but if not he will be further along the base path. *RUNNER100*
+
+Fielding:
+- [ ] 9. The outfielder got close to the wall and made a nice catch. When outfielders are making a play on a fly ball near the wall (both out of play or the in play walls) they should react to the wall based on how a real player might react. A: Running fast towards the wall and the outfielder has to pull up to slow their momentum so they don't crash into the wall. B: if they can't slow up then they hit wall hard. C: If they can settle under the fly ball they will put a hand out to judge where the wall is. D: Optionally, they will hop up/jump up to make the play if it's needed.
+- [ ] 58. Should the outfielder have hit the cutoff man? was the cutoff man properly positioned
+- [ ] 73. definitely should have hit the cutoff man
+- [ ] 83. the outfielder who will make the play seems to circle and spin unrealistically for a second before moving towards the ball landing zone.
+- [ ] 83. the outfielder had to jump up to catch an easy fly ball. This would be unrealistic. with no one on base he would lazily and easily catch the ball.
+- [ ] 86. 2nd basemen gives up on the play too soon.
+- [ ] 89. animation for the throwing on the run doesn't seem right. SS would scoop up the ball and quickly toss to the 2nd basemen for an double play attempt
+- [ ] 89. 2nd baseman doesn't attempt a throw for double play. maybe he decided the runner is too fast?? But the ball was hit fast enough and in a location where real MLB players would go for double play.
+- [ ] 89. Right fielder should come in towards the infield directly to back up throw from SS to 2B. That's his job on infield plays like this.
+- [ ] 89. Pitcher freezes then backs up throw from SS to 2B when he should backup throw to 1B (though the throw never comes.)
+- [ ] 97. when runner is already safe on a base and there is an infield hit, MLB players will not make an unnecessary throw. They will run/walk/jog the ball back toward the infield to give it to the pitcher while making sure the runners stay
