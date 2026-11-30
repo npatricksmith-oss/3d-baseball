@@ -44,4 +44,11 @@ The note gives release 2.83–2.85 s and catch 3.20 s, 10.3 m apart (my `BB_TOSS
 
 ## Resolution
 
-Open.
+Fixed by worker-5 on `work/fielder-anim` (client and docs only; no sim code).
+
+- **P2-1 fixed.** The timeline carries no throw target (a frame has only the holder and `release_in_s`), so the receiver is judged by where he takes the ball: a throw is a snap throw only if its taker catches it within 2.5 m of a base (`QuickBaseCm`), as well as being 12 m or less (fading out by 19 m). A ball taken anywhere else, by a backup or a runner-side man, is drawn as a full throw. `BB_LETGO` now fires once per throw on the first sampled frame at or after the release (it prints `after_release_s`). Read at the release: play 89 hand_off 0.2 cm, play 168 (a 5.6 m feed from the second baseman to the shortstop at the bag, `quick=1.00`) 0.3 cm, play 100 (a long outfield throw, `quick=0`) 0.2 cm. Frames of 89 and 168 show the ball leaving the hand overhead, square to the target. Not found in the 27 saved plays that carry a timeline: a pitcher's short feed from the mound (the pitcher's throws there are 21 m or more), and a short feed caught away from a base; the gate for both is by construction, not seen.
+- **P2-2 partly.** Plays 83, 100 and 128 were looked at: a man taking a ball at 1.9 m/s (play 128) and a man taking a throw (play 100) both face the catch spot, no turn on the spot. No ground ball taken at 2.0–2.5 m/s and no true backing-up man exists among the saved plays (ground balls there are fielded at 3.6 m/s or faster, so they keep their own heading, which is the rule); not seen.
+- **P3-1, P3-2, P3-3 fixed** in the note and TASKS: release height 1.80 m; the feed's speed read from the timeline's ball positions after the release is 37 m/s (`BB_TOSSSPEED`), not derived from the catch time, so the reviewer's 28–30 m/s inference was low too; `CATCH_MAX_Z` at `sim/crates/bb_game/src/play.rs:197`.
+- **P3-4**: no change needed.
+- Logging added for `-BbStagingLog`: `BB_TOSSSPEED`, `BB_CATCHRUN` (run speed at each catch).
+
