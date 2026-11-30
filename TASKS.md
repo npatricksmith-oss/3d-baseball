@@ -17,7 +17,7 @@ Status: `[ ]` not started · `[~]` partly done · `[?]` needs an owner decision
 
 ## Resume here (2026-11-30)
 
-**State.** `main` at the swing merge (2026-11-30): the owner picked `work/base-swing-visuals` (universal swing pass vs the Mookie Betts slow-mo; ledger row 2026-11-30, runs 4.34 [4.34], reproduced at the merge) and `work/fable-swing` was deleted. Running: worker-1 `work/runner-every-pitch` (runners as players on every pitch, Opus), worker-2 `work/fielder-anim` (play 89 flip, play 83 jump and spin, Sonnet), worker-3 `work/fielding-diagnosis` (plays 58, 73, 86, 89, 97, diagnosis only, Opus); a Sonnet review of `821e293` follows the merge.
+**State.** `main` at the swing merge (2026-11-30): the owner picked `work/base-swing-visuals` (universal swing pass vs the Mookie Betts slow-mo; ledger row 2026-11-30, runs 4.34 [4.34], reproduced at the merge) and `work/fable-swing` was deleted. `work/runner-every-pitch` (worker-1) is done and ready for its review and merge: runners lead, shuffle and react on every pitch (owner's plays 78, 94, 100; agent-models §6.1; ledger row: runs 4.34 → 4.23 [4.34 → 4.24], the two-out runner no longer runs before contact). Needs an Opus review. Running: worker-2 `work/fielder-anim` (play 89 flip, play 83 jump and spin, Sonnet), worker-3 `work/fielding-diagnosis` (plays 58, 73, 86, 89, 97, diagnosis only, Opus); a Sonnet review of `821e293` follows the merge.
 
 **Next:**
 - **The pitcher's delivery (owner, 2026-11-30):** Claude builds it after the current work is merged and the session is cleared; the owner will send reference video first.
@@ -34,8 +34,8 @@ One `sim/crates/bb_game/src/live.rs` job at a time. Each job gets a ledger row a
 
 ### 1. Runners (agent-models §6.3–§6.4; [decision-model note](docs/calibration/2026-11-15-runner-decision-model.md))
 
-- [~] **The runner's start (Q27).** Moving secondary leads are merged (2026-11-18): +1.0 m at 3 m/s with 0–1 out, +1.5 m at 5 m/s with two out. All three bases use the contact state, and the live-ball timeline carries the shuffle from release. Early bounces respect the read clock. Runners brake for partway holds and returns, and the rules judge the retouch.
-  - After fly-read (2026-11-19): double-offs per 300 games 0 at 25–50° (MLB about 4: each in-flight relook's noise is fresh and closes as the ball comes down, so a runner always sees the catch coming; deferred review P3-5, levers in the [review](docs/reviews/2026-11-19-opus-fly-read-review.md)), 12.5 at 10–25°, 60.5 below 10°. On singles second to home is 55.1% (MLB 61.7%), first to third 31.2% (31.7%). Long liners still up after 3–4 s read 20–40 m off flown back from the plate cue (70 balls in 48 games; tracking corrects it). [Fly-read note](docs/calibration/2026-11-19-fly-read.md#open).
+- [~] **The runner's start (Q27; rebuilt 2026-11-30, agent-models §6.1).** He chooses a close, normal or big lead before the pitch and shuffles from the leg lift on every pitch (3 m/s at 0.40 s), the same whether or not it is hit; a take stops him and walks him back. Open: his leads are about 1.5 m bigger than 2015 tracking; no jump noise; pickoffs next. Early bounces respect the read clock. Runners brake for partway holds and returns, and the rules judge the retouch.
+  - Double-offs on 25–50° flies: 0 per 300 games (MLB about 4; fresh relook noise; [fly-read review](docs/reviews/2026-11-19-opus-fly-read-review.md) P3-5). Long liners read 20–40 m off late ([note](docs/calibration/2026-11-19-fly-read.md#open)).
   - Open, diagnosed 2026-11-23 ([note](docs/calibration/2026-11-23-runner-start-open.md)): two-out sends: Q38 (merged). Dive back: Q39 (merged, below). Late-flight read and tag-up relook merged ([note](docs/calibration/2026-11-23-late-catch-read.md); open: its §6): second to home, 0–1 out, 43.1% → 46.0% (MLB 49.1%).
   - Deferred P3s left (runner-start note §5): runner-timing P3-1, P3-2.
 - [ ] Base relook (§6.4; ledger row 2026-11-23): his look at a throw 0.5 s in misplaces it along his line of sight (σ capped only by the distance flown; the one out in 600 games). `RELAY_READ_S` 0.6 s vs the 0.28–0.47 s rushed return. Held runners start from rest.
@@ -67,6 +67,7 @@ One `sim/crates/bb_game/src/live.rs` job at a time. Each job gets a ledger row a
 - [ ] From the track-bias review: the shortstop's liner velocity is still overconfident (error²/var 3.9); very short grounders are read conservatively ([tracking note §6](docs/calibration/2026-11-17-track-bias.md#6-what-is-still-off)).
 - [ ] No lost-ball state. The fly-hit deficit against matched catch-probability bins. An on-time caller displaced by a later teammate.
 - [ ] A receiver on a bag has no stretch for a wide throw (owner's saved plays 86, 5593/3).
+- [ ] Owner's seed-58186 play 9: an outfielder at the wall pulls up, hits it, feels for it with a hand or jumps (observations.md). Plays 58, 73, 83, 86, 89, 97 are with workers 2 and 3.
 - [ ] Owner's seed-5593 plays (observations.md): 52, fielders stop too quickly converging on a fly; 56, the third baseman neither tags nor throws to second, then throws to first. Client: 18, no ball shadow on a pitch.
 - [ ] Owner's saved plays on throws and covering (observations.md): 56, 107, 142, 32 (set before throwing when there is time; trace how hurried each throw was before changing anything), 19, 52, 63, 159, 26, 68, 147.
 - [ ] Not traced: infield hits with no throw rose 257 → 338 over 300 games after the infield alignment fixes; probably holders at 45–47.4 m who no longer make a return throw.
@@ -154,7 +155,7 @@ Check the code again before starting one.
 - [~] **A5. Dives.** Rate and motion are in. Left: every dive is head-first straight at the ball.
 - [~] **A6. Slides.** Client only: a runner slides feet-first when a play is being made on him. The sim has no slide (agent-models §6.2); see item 1 above for the dead stop.
 - [ ] **A7. Windup and stretch** [W2]: a windup with the bases empty, the stretch with runners on, which shortens the delivery and matters to steals. One delivery time today (agent-models §2.6). References are in observations.md.
-- [ ] **A8. Leads only once the pitcher is set; pickoffs.** Fixed leads today (`LEAD_M` in `sim/crates/bb_game/src/live.rs`). Missing: lead timing tied to the pitcher coming set, leads from the runner's belief of pickoff risk, the pickoff (agent-models §2.6, §6.1).
+- [~] **A8. Leads; pickoffs.** Leads chosen before each pitch and the shuffle on every pitch are in (2026-11-30, agent-models §6.1). Missing: the pickoff and the steal (the next job; the seams are `OnThePitch` and `pickoff_belief`), the jump's noise.
 - [ ] **A9. Stolen bases** [W13]. Needs A7, A8, A6 and the catcher's throw (agent-models §4).
 - [ ] **A11. Wind and weather.** The flight model takes a wind vector (always zero) and an air density. Rain must act through physical causes (D1): a wet ball, wet ground; never a mistake rate.
 - [ ] **A17. Fielding errors** [W10], from physical causes only (a bobble, a bad throw; D1). Ties to the scorer's hit-or-error ruling (rules-spec §10). Do not use the read's noise as a stand-in for errors (owner, 2026-11-15).
