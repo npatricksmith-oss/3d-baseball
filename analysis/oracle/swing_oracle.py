@@ -1,10 +1,21 @@
-"""Independent oracle for the v3 3D swing kinematics (PLAN D23, agent-models §3.6, 2026-11-29).
+"""Oracle for the v3 3D swing kinematics (PLAN D23, agent-models §3.6, 2026-11-29).
 
-Derived from the spec text only. Computes independently of the Rust closed-form implementation:
-hitting-zone hand and bat angles are integrated numerically (adaptive Simpson) from the rate
-bumps, rotations use Rodrigues' formula, and sweet-spot velocities are central finite
-differences of 3D positions across launch -> slot -> contact -> extension -> follow-through.
-Standard library only.
+What this checks independently of the Rust implementation (the numerics): the hitting-zone hand
+and bat angles are integrated numerically (adaptive Simpson) from the rate bumps, rotations use
+Rodrigues' formula, and sweet-spot velocities are central finite differences of 3D positions
+across launch -> slot -> contact -> extension -> follow-through. A wrong integral, rotation,
+sign, or analytic derivative (the Rust analytic speeds are compared with these finite
+differences to 1e-6) shows up here. Standard library only.
+
+What it does NOT check: the design numbers. The stance, launch, finish and extension values
+(`BASE_STANCE`, `follow_*`), the outward slot clearance (0.07 m, the 16u^2(1-u)^2 bell) and
+the post-contact waypoint blends are the Rust numbers and formulas written out again from
+agent-models §3.6 (as updated 2026-11-30), not derived from a source of their own: this file
+cannot say whether 0.07 m or 33 degrees is right (they are one clip's look, docs/research/swing/
+13-betts-clip-stance.md). `BASE_STANCE` has launch and finish values only; the stance pose of
+the pre-swing load is not covered here, only by `stance_and_load_bat_clears_neck_and_head` in
+swing.rs. The golden file (golden/swing.json) was produced by running this Python, not by
+copying Rust output; change a design number in Rust and here together, from the spec.
 """
 import math
 

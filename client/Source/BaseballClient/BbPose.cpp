@@ -684,9 +684,9 @@ FBbStick BbMotion::Swing(const FSwingIn& In, const FBbSkeleton& Skel, const FBbM
 	//    - Height: 86 cm in stance, sinks to 79 cm at plant, firms up to 80.5 cm at contact
 	//      and rises cleanly to 83 cm over the straight front leg through extension and finish.
 	const double PelvisX = 6.0 + 1.0 * Coil - 1.0 * Plant - 3.0 * Brace - 3.0 * Far + 2.0 * PostWrap;
-	const double PelvisY = -2.0 - 6.0 * Load + 9.0 * Step + 9.0 * Plant + 4.0 * Drive + 7.0 * Through + 1.0 * PostWrap;
-	const double PelvisZ = 86.0 + 0.5 * IdleBreath - 2.5 * Load - 3.0 * Step - 1.5 * Plant
-		+ 1.5 * Brace + 2.5 * Through - 0.5 * PostWrap - 2.5 * Low;
+	const double PelvisY = -2.0 - 6.0 * Load + 16.0 * Step + 2.0 * Plant + 4.0 * Drive + 7.0 * Through + 1.0 * PostWrap;
+	const double PelvisZ = 86.0 + 0.5 * IdleBreath - 2.5 * Load - 5.0 * Step - 1.5 * Plant
+		+ 3.0 * Brace + 3.0 * Through - 0.5 * PostWrap - 2.5 * Low;
 	S.Pelvis = { PelvisX, PelvisY, PelvisZ };
 
 	// 2. Pelvis & upper-trunk turn (Fortenbaugh [4] kinematic sequence, Q42):
