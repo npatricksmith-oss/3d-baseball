@@ -114,6 +114,11 @@ const SAMPLE_EVERY_TICKS: u64 = 2;
 /// m [E] (agent-models §6.3; owner's saved play seed 58186 play 100, 2026-11-30: until then he
 /// stopped 5 m past his lead whatever the ball).
 const HOLD_SHORT_M: f64 = 4.5;
+/// How fast a runner holding partway creeps out toward his hold, m/s [E]: the shuffle's speed
+/// (Q27, `ShuffleParams::speed_mps`). He is watching the ball and keeping his way back, not
+/// running out to a point and braking at it; a faster approach showed as a surge and stop at
+/// every look (review 2026-11-30 P3-2, play 100).
+const HOLD_CREEP_MPS: f64 = 3.0;
 /// A runner on first or second who reads a catch but whose chance of taking the next base on a
 /// tag-up is under this goes partway instead of standing on the bag [E] (agent-models §6.3).
 const TAG_HOPELESS_P: f64 = 0.1;
@@ -1897,6 +1902,11 @@ struct Runner {
     /// Waiting partway to the next base (base-path distance) to see whether a ball in the
     /// air is caught.
     hold_s: Option<f64>,
+    /// Where his stopping point was, and since when, when a later look moved the hold: he moves
+    /// his target from there to `hold_s` over one look interval rather than braking to the old
+    /// point first, so a hold that creeps out as the ball carries is a smooth run, not a surge
+    /// per look (review 2026-11-30 P3-2).
+    hold_from: Option<(f64, f64)>,
     /// The timing-error draw of the latest advance decision (standard normal; diagnostics).
     last_timing_draw: f64,
     /// The runner has seen the catch and settled whether he owes a retouch (decided once:
@@ -4397,8 +4407,20 @@ impl<'a> Sim<'a> {
         bb_agents::running::phi((throw - run) / adv.sigma_race_s - adv.caution_z) < TAG_HOPELESS_P
     }
 
+    /// Where runner `k` is heading while he holds partway: the hold the latest look gave, reached
+    /// by moving the target from the previous hold over `RUNNER_FLY_LOOK_S`.
+    fn hold_goal(&self, k: usize) -> Option<f64> {
+        let r = &self.r[k];
+        r.hold_s.map(|h| match r.hold_from {
+            Some((from, t0)) => from + (h - from) * ((self.t - t0) / RUNNER_FLY_LOOK_S).clamp(0.0, 1.0),
+            None => h,
+        })
+    }
+
     fn set_catch_hold(&mut self, k: usize, paths: &[Option<CatchRead>]) {
         let hold = self.catch_hold_s(k, paths);
+        let from = self.hold_goal(k);
+        self.r[k].hold_from = from.zip(hold).map(|(f, _)| (f, self.t));
         self.r[k].hold_s = hold;
         if hold.is_none() {
             self.r[k].tag_up = true;
@@ -8803,7 +8825,7 @@ impl<'a> Sim<'a> {
                 }
                 continue;
             }
-            let goal_s = self.r[k].hold_s.unwrap_or(self.r[k].goal as f64 * BASE_L);
+            let goal_s = self.hold_goal(k).unwrap_or(self.r[k].goal as f64 * BASE_L);
             let (now, tag) = (self.t, self.inp.tag_up);
             let r = &mut self.r[k];
             let gap = goal_s - r.s;
@@ -8826,7 +8848,8 @@ impl<'a> Sim<'a> {
             let tau = if r.set_start.is_some() { r.tau * tag.tau_gain } else { r.tau };
             let prev = r.s;
             let (nxt, stop_speed) = if stopping {
-                step_to_stop(prev, r.direction * r.v, goal_s, r.vmax, tau)
+                let creep = if r.hold_s.is_some() { r.vmax.min(HOLD_CREEP_MPS) } else { r.vmax };
+                step_to_stop(prev, r.direction * r.v, goal_s, creep, tau)
             } else {
                 // For a running arrival, keep his crossing speed. If turning, brake in the
                 // old direction until he stops, then accelerate toward the new goal.
@@ -8905,8 +8928,9 @@ impl<'a> Sim<'a> {
             }
             // End the physical stop on arrival, before the next holder reads its
             // speed. Protected overruns retain the crossing speed for braking.
+            let hold = self.hold_goal(k);
             let r = &mut self.r[k];
-            let stop_s = r.hold_s.unwrap_or(r.goal as f64 * BASE_L);
+            let stop_s = hold.unwrap_or(r.goal as f64 * BASE_L);
             if r.overrun == OverrunPhase::None && (stop_s - r.s).abs() < 1e-6 && (!stopping || r.v == 0.0) {
                 r.v = 0.0;
                 r.set_start = None;
@@ -9825,6 +9849,7 @@ fn new_sim<'a>(inp: &'a LiveInput<'a>, st: &'a mut RulesState) -> Sim<'a> {
             waiting: false,
             reading_contact: false,
             hold_s: if x.base == 0 { None } else { Some(lead_s(x.base)) },
+            hold_from: None,
             last_timing_draw: 0.0,
             catch_seen: false,
             off_base_at_catch: false,
@@ -17078,6 +17103,33 @@ mod tests {
         let (close, big) = (start_lead(LeadSize::Close), start_lead(LeadSize::Big));
         let want = primary_lead_m(1, LeadSize::Big) - primary_lead_m(1, LeadSize::Close);
         assert!((big - close - want).abs() < 0.02, "close {close:.3} m, big {big:.3} m off first; the sizes differ by {want:.3} m");
+    }
+
+    // A runner holding partway while a fly is in the air creeps out at a shuffle's pace and
+    // does not surge and stop at each of his looks (review 2026-11-30 P3-2, play 100): once he
+    // has settled into it, his speed does not fall to a stop and pick up again.
+    #[test]
+    fn a_runner_holding_partway_on_a_fly_moves_without_stop_and_go() {
+        const R: AgentId = 0x0007;
+        let fx = fixture(&[(R, 1)]);
+        let inp = input(&fx, vec![RunnerIn { id: fx.st.batter, base: 0, speed: 8.2, tau_s: bb_agents::running::LEAGUE_TAU_S }, RunnerIn { id: R, base: 1, speed: 8.2, tau_s: bb_agents::running::LEAGUE_TAU_S }]);
+        let mut st = fx.st.clone();
+        let out = simulate_live(&LiveInput { record: true, ..inp }, &mut st);
+        let track = &out.actors.iter().find(|(id, _)| *id == R).unwrap().1;
+        let t_down = out.facts.iter().find_map(|f| match f {
+            Input::BallTouched { t, what: Touch::Ground { .. } } | Input::GloveSecured { t, .. } => Some(*t),
+            _ => None,
+        });
+        let t_down = t_down.expect("the ball comes down");
+        let speeds: Vec<(f64, f64)> = track.windows(2).filter(|w| w[0].0 >= inp.t_contact + 0.5 && w[1].0 <= t_down - 0.5).map(|w| (w[0].0, (w[1].1 - w[0].1).norm() / (w[1].0 - w[0].0))).collect();
+        assert!(speeds.len() >= 5, "only {} samples while holding", speeds.len());
+        // Never faster than a creep while he holds.
+        for (t, v) in &speeds {
+            assert!(*v <= HOLD_CREEP_MPS + 0.2, "{v:.2} m/s at +{:.2} s while holding", t - inp.t_contact);
+        }
+        // A surge is a drop to a near stop after he was moving, then moving again.
+        let stopped_between_moves = (1..speeds.len().saturating_sub(1)).any(|i| speeds[i].1 < 0.5 && speeds[..i].iter().any(|s| s.1 > 2.0) && speeds[i + 1..].iter().any(|s| s.1 > 2.0));
+        assert!(!stopped_between_moves, "stop and go while holding: {speeds:?}");
     }
 
     // A chaser's plan has him reaching the ball at speed, so he must get there when the plan
