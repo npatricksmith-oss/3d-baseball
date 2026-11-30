@@ -828,6 +828,84 @@ namespace
 		});
 		return Keys;
 	}
+
+	/** A fielder's quick toss (BbMotion::Field, FFieldIn::Quick): the short feed to a base from
+	 *  a man who has just taken the ball, a flip or a snap from the chest. He stays square to
+	 *  the target, the ball goes from both hands low and back, the throwing hand swings
+	 *  forward at hip to chest height with a short arm, no wind-up. Same times as ThrowKeys.
+	 *  A right-hander (a left-hander is shown in a mirror). */
+	const TArray<FKey>& QuickKeys()
+	{
+		static TArray<FKey> Keys;
+		if (Keys.Num() > 0)
+		{
+			return Keys;
+		}
+		auto Add = [&](float T, TFunctionRef<void(FBbStick&)> Fill)
+		{
+			FKey K;
+			K.T = T;
+			Fill(K.S);
+			Keys.Add(K);
+		};
+		const int32 L = 0, R = 1;
+		// The gather, as the throw's: the ball brought in to the hands.
+		Add(BbMotion::ThrowStartS, [&](FBbStick& S)
+		{
+			S.Pelvis = { 0, -4, 92 };
+			S.ChestFwd = { 0, 1, -0.1 };
+			S.Wrist[R] = { 15, 25, -26 };
+			S.Wrist[L] = { -15, 25, -26 };
+			S.Elbow[R] = { -1, -0.2, -0.6 };
+			S.Elbow[L] = { 1, -0.2, -0.6 };
+		});
+		// The ball taken back and down by the hip, the glove hand reaching out to the target.
+		Add(-0.14f, [&](FBbStick& S)
+		{
+			S.Pelvis = { 0, -2, 90 };
+			S.ChestFwd = { 0, 1, -0.18 };
+			S.HeadFwd = { 0, 1, 0 };
+			S.Wrist[R] = { 12, 4, -40 };
+			S.Elbow[R] = { -1, -0.7, -0.5 };
+			S.Wrist[L] = { -12, 34, -16 };
+			S.Elbow[L] = { 1, -0.3, -0.6 };
+			S.Ankle[L] = { 14, 10, 0 };
+		});
+		// The release: the hand brought through, forward and low, the wrist flicking the ball.
+		Add(0.f, [&](FBbStick& S)
+		{
+			S.Pelvis = { 0, 6, 89 };
+			S.ChestFwd = { 0, 1, -0.3 };
+			S.ChestUp = { 0, 0.15, 1 };
+			S.HeadFwd = { 0, 1, -0.05 };
+			S.Wrist[R] = { 4, 40, -22 };
+			S.Elbow[R] = { -1, -0.2, -0.7 };
+			S.Wrist[L] = { -10, 24, -30 };
+			S.Elbow[L] = { 1, -0.3, -0.6 };
+			S.Ankle[L] = { 14, 22, 0 };
+			S.Knee[L] = { 0, 1, 0.3 };
+		});
+		// The hand follows through toward the target and drops.
+		Add(0.15f, [&](FBbStick& S)
+		{
+			S.Pelvis = { 0, 9, 90 };
+			S.ChestFwd = { 0, 1, -0.2 };
+			S.Wrist[R] = { 0, 36, -34 };
+			S.Elbow[R] = { -1, -0.2, -0.7 };
+			S.Wrist[L] = { -8, 22, -32 };
+			S.Ankle[L] = { 14, 22, 0 };
+		});
+		// The finish: easy, square to where the ball went.
+		Add(BbMotion::ThrowEndS, [&](FBbStick& S)
+		{
+			S.Pelvis = { 0, 9, 94 };
+			S.ChestFwd = { 0, 1, -0.05 };
+			S.Wrist[R] = { -4, 10, -48 };
+			S.Wrist[L] = { 4, 10, -48 };
+			S.Ankle[L] = { 12, 18, 0 };
+		});
+		return Keys;
+	}
 }
 
 FBbStick BbMotion::Field(const FFieldIn& In, const FBbSkeleton& Skel, const FBbMotionGround& Ground, FBbReach& OutReach, FVector& OutPocket)
@@ -929,8 +1007,11 @@ FBbStick BbMotion::Field(const FFieldIn& In, const FBbSkeleton& Skel, const FBbM
 				const double Up = FMath::Max(Go.Z, 0.0), Down = FMath::Max(-Go.Z, 0.0);
 				G.Pelvis += FVector(Go.X, Go.Y, Up - FMath::Min(Down, FMath::Max(G.Pelvis.Z - 34.0, 0.0)));
 				G.Ankle[Near] += FVector(Go.X, Go.Y, 0.0);
-				G.Ankle[L].Z += Up;
-				G.Ankle[R].Z += Up;
+				// He rises on his toes for a little of it, before his feet leave the ground:
+				// a ball within a stretch of his reach is not a jump (the owner's play 83).
+				const double Off = FMath::Max(Up - ToeRiseCm, 0.0);
+				G.Ankle[L].Z += Off;
+				G.Ankle[R].Z += Off;
 			}
 		}
 		OutReach.At[L] = In.GloveAt - Point * BallInMittCm;
@@ -940,7 +1021,12 @@ FBbStick BbMotion::Field(const FFieldIn& In, const FBbSkeleton& Skel, const FBbM
 	if (Throw > 0.0)
 	{
 		FBbStick Th = Through(ThrowKeys(), In.ThrowT);
-		Th.Pelvis.Z -= In.ThrowSink;
+		const double Quick = FMath::Clamp((double)In.Quick, 0.0, 1.0);
+		if (Quick > 0.0)
+		{
+			Th = Mix(Th, Through(QuickKeys(), In.ThrowT), Quick);
+		}
+		Th.Pelvis.Z -= In.ThrowSink * (1.0 - Quick);
 		S = Mix(S, Th, Throw);
 	}
 	// On the run the hips are the clip's, and the trunk is built on them.

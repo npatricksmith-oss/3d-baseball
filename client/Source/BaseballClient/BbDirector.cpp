@@ -460,6 +460,18 @@ void ABbDirector::BeginPlay()
 	FParse::Value(Cmd, TEXT("BbShotStart="), NextShot);
 	FParse::Value(Cmd, TEXT("BbBenchSeconds="), BenchSeconds);
 	FParse::Value(Cmd, TEXT("BbDiveShots="), DiveShotsLeft);
+	{
+		FString Spec;
+		TArray<FString> Parts;
+		if (FParse::Value(Cmd, TEXT("BbFielderShots="), Spec) && Spec.ParseIntoArray(Parts, TEXT(":")) >= 4)
+		{
+			FielderShotAgent = (int32)FCString::Strtoi(*Parts[0], nullptr, 16);
+			FielderShotFrom = FCString::Atof(*Parts[1]);
+			FielderShotTo = FCString::Atof(*Parts[2]);
+			FielderShotEvery = FMath::Max(0.01f, FCString::Atof(*Parts[3]));
+			FielderShotSide = Parts.Num() > 4 ? FCString::Atoi(*Parts[4]) : 0;
+		}
+	}
 	FParse::Value(Cmd, TEXT("BbDiveBackShots="), DiveBackShotsLeft);
 	FParse::Value(Cmd, TEXT("BbSlideShots="), SlideShotsLeft);
 	FParse::Value(Cmd, TEXT("BbBaseMapShots="), BaseMapShotsLeft);
@@ -1945,6 +1957,22 @@ void ABbDirector::NoteCatches()
 			break;
 		}
 	}
+	// Which throws are quick tosses: a short feed to the next man to take the ball.
+	for (FThrowNote& Tn : Throws)
+	{
+		const FCatchNote* Next = nullptr;
+		for (const FCatchNote& Cn : Catches)
+		{
+			if (Cn.Agent != Tn.Agent && Cn.T > Tn.ReleaseAt && Cn.T < Tn.ReleaseAt + 3.f && (!Next || Cn.T < Next->T))
+			{
+				Next = &Cn;
+			}
+		}
+		if (Next && Tn.bFrom)
+		{
+			Tn.Quick = 1.f - FMath::SmoothStep(QuickNearCm, QuickFarCm, (float)(Next->At - Tn.From).Size2D());
+		}
+	}
 	if (bMotionShots && MotionStrip < 0 && Current.Info.play_index > 3)
 	{
 		// The strips of the field: a batted ball taken and thrown by the same man (not the
@@ -2841,6 +2869,14 @@ void ABbDirector::NoteSlides()
 		++BaseMapShotIndex;
 		--BaseMapShotsLeft;
 	}
+	// -BbFielderShots: one man, from one side, along a stretch of the play.
+	if (FielderShotAgent >= 0)
+	{
+		for (float T = FielderShotFrom; T <= FielderShotTo + 1e-4f; T += FielderShotEvery)
+		{
+			ExtraShots.Emplace(T, FString::Printf(TEXT("fielder_%x_%d_%05d.png"), FielderShotAgent, FielderShotSide, FMath::RoundToInt(T * 1000.f)));
+		}
+	}
 	ExtraShots.Sort([](const TPair<float, FString>& A, const TPair<float, FString>& B) { return A.Key < B.Key; });
 }
 
@@ -2963,6 +2999,17 @@ void ABbDirector::PoseFigure(int32 Slot, const BbActor& A, const BbFrame& Frame,
 	if (In.bStaged)
 	{
 		WantYaw = In.bFacePath || (In.bMoving && !bShuffleClips) ? PathYaw : YawToPlate(Foot);
+	}
+	else if (In.bPending && St.SpeedCm < PendingRunCmps)
+	{
+		// A man who is to take a ball sets his face to where it comes down. At a walking pace
+		// the sim's track may wander (a first step, a correction) and his heading with it,
+		// which showed as a turn on the spot; he turns to the ball's spot and stays turned.
+		const FVector To = In.PendingAt - Foot;
+		if (To.SizeSquared2D() > 150.0 * 150.0)
+		{
+			WantYaw = To.Rotation().Yaw;
+		}
 	}
 	else if (St.SpeedCm > 90.f && Move.SizeSquared2D() > 1e-4)
 	{
@@ -3304,6 +3351,7 @@ void ABbDirector::PoseFigure(int32 Slot, const BbActor& A, const BbFrame& Frame,
 				if (In.bThrow)
 				{
 					Fi.ThrowT = In.ThrowT;
+					Fi.Quick = In.ThrowQuick;
 					Fi.Throw = FMath::SmoothStep(BbMotion::ThrowStartS, BbMotion::ThrowStartS + 0.15f, In.ThrowT) * (1.f - FMath::SmoothStep(BbMotion::ThrowEndS - 0.2f, BbMotion::ThrowEndS, In.ThrowT));
 					if (In.bCatch && In.CatchDt > -0.05f)
 					{
@@ -4264,6 +4312,21 @@ void ABbDirector::Tick(float DeltaSeconds)
 								In.ThrowYaw = N.Yaw;
 								In.bThrowFrom = N.bFrom;
 								In.ThrowFrom = N.From;
+								In.ThrowQuick = N.Quick;
+							}
+						}
+						// A ball he is still to take: the first, if the play has begun in earnest.
+						float PendingT = 0.f;
+						if (Current.Info.contact_s >= 0.f && PlayTime >= Current.Info.contact_s + PendingAfterS)
+						{
+							for (const FCatchNote& N : Catches)
+							{
+								if (N.Agent == A.agent && !N.bThrown && N.T > PlayTime && (!In.bPending || N.T < PendingT))
+								{
+									In.bPending = true;
+									In.PendingAt = N.At;
+									PendingT = N.T;
+								}
 							}
 						}
 						// The catch of his nearest in time.
@@ -4574,6 +4637,25 @@ void ABbDirector::Tick(float DeltaSeconds)
 						const FVector Eye = P + FVector(-Dir.Y, Dir.X, 0.f) * 560.f + Dir * 60.f + FVector(0, 0, 170.f);
 						Camera->SetActorLocationAndRotation(Eye, (P + Dir * 30.f + FVector(0, 0, 50.f) - Eye).Rotation());
 						Camera->GetCameraComponent()->SetFieldOfView(50.f);
+						ShownCam = -1;
+					}
+				}
+			}
+			// -BbFielderShots: the camera on that man, the side asked for.
+			if (!bReset && FielderShotAgent >= 0 && PlayTime >= FielderShotFrom - 0.5f && PlayTime <= FielderShotTo + 0.5f)
+			{
+				for (uint32 I = 0; I < Frame.n_actors; ++I)
+				{
+					if (Frame.actors[I].agent == FielderShotAgent)
+					{
+						const FVector P = ToUE(Frame.actors[I].pos);
+						// Out is away from home plate; the sides are about that line.
+						const FVector Out = FVector(P.X, P.Y, 0.0).GetSafeNormal();
+						const FVector Right(Out.Y, -Out.X, 0.0);
+						const FVector Dir = FielderShotSide == 0 ? -Out : FielderShotSide == 1 ? Right : FielderShotSide == 2 ? -Right : Out;
+						const FVector Eye = P + Dir * 650.f + FVector(0, 0, 130.f);
+						Camera->SetActorLocationAndRotation(Eye, (P + FVector(0, 0, 100.f) - Eye).Rotation());
+						Camera->GetCameraComponent()->SetFieldOfView(40.f);
 						ShownCam = -1;
 					}
 				}
