@@ -145,11 +145,11 @@ fn wider_misses_keep_statcasts_bat_speed_spread() {
 }
 
 // Full 150 ms 3D launch-to-contact sweet-spot arc (Fortenbaugh launch -> contact, ~10.0–10.6 ft;
-// docs/research/swing/9-step0-data.md §3). Note: Baseball Savant reports 7.2–7.3 ft for Statcast
-// swing length ("from start of tracking data until impact point") without defining the start-of-
-// tracking instant (open owner question, Opus review P1-1). Over the full 150 ms swing, outside
-// pitches travel meaningfully farther than inside pitches (Statcast sourced gap: 7.45 vs 7.13 ft,
-// +0.32 ft; bound 0.2–1.0 ft).
+// docs/research/swing/9-step0-data.md §3). Baseball Savant reports 7.2–7.3 ft for Statcast swing
+// length ("from start of tracking data until impact point") without defining the start-of-tracking
+// instant; owner ruled (2026-11-29, PLAN D23) to keep Fortenbaugh's full 3D launch arc. Over the
+// full 150 ms swing, outside pitches travel meaningfully farther than inside pitches (Statcast
+// sourced gap: 7.45 vs 7.13 ft, +0.32 ft; bound 0.2–1.0 ft).
 #[test]
 fn swing_length_is_statcasts_and_longer_outside() {
     let r = rig();

@@ -57,9 +57,9 @@ class SwingOracle(unittest.TestCase):
 
     def test_swing_length_full_3d_arc_and_outside_longer(self):
         # Full 150 ms 3D Fortenbaugh launch -> contact arc (~10.4 ft; docs/research/swing/9-step0-data.md §3
-        # notes 10.0-10.6 ft from launch while Savant's 7.2-7.3 ft tracking-start instant is undefined,
-        # open owner question per Opus review P1-1). Outside must travel farther than inside by 0.2-1.0 ft
-        # (Statcast sourced gap: 7.45 vs 7.13 ft = +0.32 ft).
+        # notes 10.0-10.6 ft from launch while Savant's 7.2-7.3 ft tracking-start instant is undefined;
+        # owner ruled 2026-11-29, PLAN D23: keep full 3D launch arc). Outside must travel farther than
+        # inside by 0.2-1.0 ft (Statcast sourced gap: 7.45 vs 7.13 ft = +0.32 ft).
         p_mid = so.Plan((0.0, 0.44, 0.745), 0.4, 1, H, U, 32.0)
         len_ft = p_mid.swing_length(0.4) / 0.3048
         self.assertGreater(len_ft, 9.5)

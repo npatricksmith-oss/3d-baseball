@@ -19,7 +19,7 @@ Status: `[ ]` not started · `[~]` partly done · `[?]` needs an owner decision
 
 **State.** `main` clean at `f9da8a3`. Active branch: `work/base-swing-visuals` — **Swing v3 (D21–D23, Q44 (b))** implemented and reviewed by Claude Opus 5.5 ([review](docs/reviews/2026-11-29-opus-swing-v3-review.md); [geometry note](docs/calibration/2026-11-29-swing-v3-geometry.md)): continuous per-batter 3D Stance → Follow-Through in Rust (`StanceStyle`, `launch_speed_budget = 0.72` zero-surge guarantee, monotone-Hermite finish cap, C¹ ≥50 ms load handoff, configurable check-swing threshold, refitted spin tables), 28/28 Python oracle tests passing, and UE5 client release-anchored Q42 pre-swing body clock (`0.0 cm` handle error). Post-review 300-game runs: `4.28 [4.29]` runs, `22.0 [21.8]` K%, `8.2 [8.2]` BB%, `2.90 [2.48]`% HR/PA.
 
-**Next:** Owner ruling on Opus review's two policy questions (P1-1 Statcast 7.3 ft undefined tracking start vs Fortenbaugh 10.4 ft full 3D arc; P1-2 pre-existing OBP summary numbers in `docs/research/` from `938c1ae`), then compare against `work/fable-swing` in Unreal.
+**Next:** Ready to compare `work/base-swing-visuals` against `work/fable-swing` in Unreal (`client/run.sh 7 -BbCamera=3`) and merge when ready (all Opus 5.5 review findings closed; owner ruled 2026-11-29 to keep full 3D arc and narrow D21 to "not shipped in game code/assets").
 
 **Open (ledger §5):** double plays 12.3% (MLB 9.8%); ground-dive leftovers ([note](docs/calibration/2026-11-23-of-ground-dive.md) §9).
 
