@@ -17,12 +17,12 @@ Status: `[ ]` not started · `[~]` partly done · `[?]` needs an owner decision
 
 ## Resume here (2026-11-30)
 
-**State.** `main` at the swing merge (2026-11-30): the owner picked `work/base-swing-visuals` (universal swing pass vs the Mookie Betts slow-mo; ledger row 2026-11-30, runs 4.34 [4.34], reproduced at the merge) and `work/fable-swing` was deleted. `work/runner-every-pitch` (worker-1) is done and ready for its review and merge: runners lead, shuffle and react on every pitch (owner's plays 78, 94, 100; agent-models §6.1; ledger row: runs 4.34 → 4.23 [4.34 → 4.24], the two-out runner no longer runs before contact). Needs an Opus review. Running: worker-2 `work/fielder-anim` (play 89 flip, play 83 jump and spin, Sonnet), worker-3 `work/fielding-diagnosis` (plays 58, 73, 86, 89, 97, diagnosis only, Opus); a Sonnet review of `821e293` follows the merge.
+**State.** `main` at the swing merge (2026-11-30: universal swing pass, ledger row 2026-11-30, runs 4.34 [4.34]). `work/runner-every-pitch` (worker-1) is done, needs an Opus review: runners lead, shuffle and react on every pitch (plays 78, 94, 100; agent-models §6.1; runs 4.34 → 4.23 [4.34 → 4.24]: no two-out run before contact). Running: worker-2 `work/fielder-anim` (Sonnet), worker-3 `work/fielding-diagnosis` (Opus), worker-4 `work/swing-review-fixes` (fixes of the [swing review](docs/reviews/2026-11-30-sonnet-swing-universal-review.md): front leg lands bent, spec and oracle, sources).
 
 **Next:**
 - **The pitcher's delivery (owner, 2026-11-30):** Claude builds it after the current work is merged and the session is cleared; the owner will send reference video first.
 - Swing follow-up: per-batter stance/style variations (leg kick, open/closed foot placement, crouch depth, finish height).
-- Still unverified visually: checked swing ([review](docs/reviews/2026-11-30-sonnet-swing-body-clock-review.md) P3-5); on the strip he still pops to standing after a hit (the pose's fade runs on real time).
+- Swing review P3-3: no strip frame of the recovery (he pops to standing after a hit) or of a checked swing. P3-4: low-and-away contacts under the pelvis clamp (`Shift.Z ≥ −0.5`) untested at the zone's corners; probe with `-BbSavedPlay`.
 
 **Open (ledger §5):** double plays 12.3% (MLB 9.8%); ground-dive leftovers ([note](docs/calibration/2026-11-23-of-ground-dive.md) §9).
 

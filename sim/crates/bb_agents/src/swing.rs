@@ -11,7 +11,7 @@
 //! barrel orientation `(az, el)` from the batter's own 3D launch pose into the hitting plane
 //! with speed-proportional travel scaling so slower batters never surge mid-swing. Past contact
 //! (`t_ext_start .. follow_s`), two C¹ cubic Hermite segments carry the bat continuously through
-//! Fortenbaugh's `+150 ms` high extension (`+28°`) to rest at the batter's finish pose.
+//! a mid-extension knot (`follow_mid_s`, `follow_mid_elev`) to rest at the batter's finish pose.
 
 use bb_math::units::DEG;
 use bb_math::{KeyedRng, Vec3, m};
@@ -31,6 +31,64 @@ pub const PRE_SWING_LOAD_S: f64 = 0.22;
 pub const TAKE_HOLD_END_S: f64 = 0.38;
 /// Duration of the smooth return from loaded pose to stance on a take, s [E].
 pub const TAKE_RETURN_S: f64 = 0.24;
+
+// The numbers below were set by eye from one slow-motion clip of one hitter (2026-11-30,
+// docs/research/swing/13-betts-clip-stance.md): a plausible look, not measured MLB values.
+// They are [E] parameters; the formulas using them are in agent-models §3.6.
+
+/// Peak outward (away from the plate) hand offset through the slot, m [E]: the knob gets
+/// `SLOT_CLEARANCE_M · side · SLOT_BELL_NORM · u²(1−u)²` while the launch blend runs, so the
+/// hands stay in front of the torso instead of diving into the rear armpit.
+pub const SLOT_CLEARANCE_M: f64 = 0.07;
+/// Normalises the slot bell `u²(1−u)²` to 1 at its peak (`u = 1/2`): `1 / (1/2)⁴` [E].
+pub const SLOT_BELL_NORM: f64 = 16.0;
+/// Mid-extension knob waypoint, as blends of the splice knob `k_e` and the finish knob [E]:
+/// x = `K_E_X·k_e.x + F_X·knob_f.x`, y = `knob_f.y`, z = `K_E_Z·k_e.z + F_Z·knob_f.z + LIFT_M`.
+/// The hands go most of the way to the finish by the knot, on a tight arc over the lead shoulder.
+pub const EXT_WAYPOINT_K_E_X: f64 = 0.10;
+pub const EXT_WAYPOINT_FINISH_X: f64 = 0.90;
+pub const EXT_WAYPOINT_K_E_Z: f64 = 0.20;
+pub const EXT_WAYPOINT_FINISH_Z: f64 = 0.80;
+/// Extra height of the mid-extension waypoint, m [E].
+pub const EXT_WAYPOINT_LIFT_M: f64 = 0.04;
+/// The knot's knob velocity: this fraction of the straight-line speed from the splice to the
+/// finish [E].
+pub const EXT_WAYPOINT_SPEED_FRAC: f64 = 0.40;
+
+// `StanceStyle::sample` ranges [E]: each quantity is the base value plus `*_SPREAD` times a
+// draw in [-1, 1], clamped to `*_RANGE`. Draw order is part of the replay contract.
+const STANCE_Z_SPREAD: f64 = 0.06;
+const STANCE_Z_RANGE: (f64, f64) = (0.68, 0.80);
+const STANCE_X_SPREAD: f64 = 0.05;
+const STANCE_X_RANGE: (f64, f64) = (0.22, 0.32);
+const STANCE_Y_SPREAD: f64 = 0.05;
+const STANCE_Y_RANGE: (f64, f64) = (-0.31, -0.19);
+const STANCE_ELEV_SPREAD: f64 = 16.0 * DEG;
+const STANCE_ELEV_FROM_HANDS: f64 = 4.0 * DEG;
+const STANCE_ELEV_RANGE: (f64, f64) = (44.0 * DEG, 76.0 * DEG);
+const STANCE_AZIM_SPREAD: f64 = 30.0 * DEG;
+const STANCE_AZIM_RANGE: (f64, f64) = (-210.0 * DEG, -148.0 * DEG);
+const LAUNCH_Z_SPREAD: f64 = 0.05;
+const LAUNCH_Z_RANGE: (f64, f64) = (0.68, 0.79);
+const LAUNCH_X_SPREAD: f64 = 0.05;
+const LAUNCH_X_RANGE: (f64, f64) = (0.20, 0.30);
+const LAUNCH_Y_SPREAD: f64 = 0.05;
+const LAUNCH_Y_RANGE: (f64, f64) = (-0.33, -0.21);
+const LAUNCH_ELEV_SPREAD: f64 = 15.0 * DEG;
+const LAUNCH_ELEV_FROM_HANDS: f64 = 4.0 * DEG;
+const LAUNCH_ELEV_RANGE: (f64, f64) = (34.0 * DEG, 66.0 * DEG);
+const LAUNCH_AZIM_SPREAD: f64 = 24.0 * DEG;
+const LAUNCH_AZIM_RANGE: (f64, f64) = (-224.0 * DEG, -176.0 * DEG);
+const FINISH_Z_SPREAD: f64 = 0.04;
+const FINISH_Z_RANGE: (f64, f64) = (0.75, 0.86);
+const FINISH_X_SPREAD: f64 = 0.04;
+const FINISH_X_RANGE: (f64, f64) = (-0.20, -0.10);
+const FINISH_Y_SPREAD: f64 = 0.05;
+const FINISH_Y_RANGE: (f64, f64) = (0.18, 0.30);
+const FINISH_ELEV_SPREAD: f64 = 20.0 * DEG;
+const FINISH_ELEV_RANGE: (f64, f64) = (-26.0 * DEG, 16.0 * DEG);
+const FINISH_AZIM_SPREAD: f64 = 22.0 * DEG;
+const FINISH_AZIM_RANGE: (f64, f64) = (205.0 * DEG, 260.0 * DEG);
 
 /// Per-batter stance, launch barrel setup, and follow-through finish style [E] (PLAN D23,
 /// agent-models §3.6). Authored for a right-handed batter (+X toward plate from batter's
@@ -52,9 +110,9 @@ pub struct StanceStyle {
     pub launch_knob_y: f64,
     /// Launch knob height as a fraction of batter height.
     pub launch_knob_z_frac: f64,
-    /// Launch barrel elevation at `t_start`, rad (Fortenbaugh base: +41°).
+    /// Launch barrel elevation at `t_start`, rad.
     pub launch_elev: f64,
-    /// Launch barrel azimuth at `t_start`, rad (Fortenbaugh base: −218°).
+    /// Launch barrel azimuth at `t_start`, rad.
     pub launch_azim: f64,
     /// Follow-through finish knob offset from batter pivot, m.
     pub finish_knob_x: f64,
@@ -70,9 +128,11 @@ pub struct StanceStyle {
 }
 
 impl Default for StanceStyle {
-    /// Fortenbaugh (2011) / Welch (1995) base MLB hitter stance, launch, and high-wrap finish.
-    /// Hands sit at athletic upper-chest / shoulder height with room off the ribs in stance,
-    /// gather subtly back during the pre-swing load (clearing the neck and helmet cleanly), and
+    /// The base hitter's stance, launch and high-wrap finish, set by eye from one slow-motion
+    /// clip of one hitter (2026-11-30, docs/research/swing/13-betts-clip-stance.md); the order
+    /// of the motion follows Fortenbaugh (2011) / Welch (1995), but these numbers are not theirs
+    /// and not measured MLB values. Hands sit at upper-chest height with room off the ribs in
+    /// stance, gather subtly back during the pre-swing load (clearing the neck and helmet), and
     /// finish high over the lead shoulder.
     fn default() -> Self {
         Self {
@@ -111,25 +171,25 @@ impl StanceStyle {
         let hand_xy = draw();     // -1 deeper/closer .. +1 further toward plate
         let finish_hi = draw();   // -1 compact mid finish .. +1 high sweeping wrap
 
-        let stance_knob_z_frac = (base.stance_knob_z_frac + 0.06 * hand_z).clamp(0.68, 0.80);
-        let stance_knob_x = (base.stance_knob_x + 0.05 * hand_xy).clamp(0.22, 0.32);
-        let stance_knob_y = (base.stance_knob_y - 0.05 * hand_xy).clamp(-0.31, -0.19);
-        let stance_elev = (base.stance_elev + 16.0 * DEG * barrel_el + 4.0 * DEG * hand_z).clamp(44.0 * DEG, 76.0 * DEG);
-        let stance_azim = (base.stance_azim + 30.0 * DEG * barrel_az).clamp(-210.0 * DEG, -148.0 * DEG);
+        let stance_knob_z_frac = (base.stance_knob_z_frac + STANCE_Z_SPREAD * hand_z).clamp(STANCE_Z_RANGE.0, STANCE_Z_RANGE.1);
+        let stance_knob_x = (base.stance_knob_x + STANCE_X_SPREAD * hand_xy).clamp(STANCE_X_RANGE.0, STANCE_X_RANGE.1);
+        let stance_knob_y = (base.stance_knob_y - STANCE_Y_SPREAD * hand_xy).clamp(STANCE_Y_RANGE.0, STANCE_Y_RANGE.1);
+        let stance_elev = (base.stance_elev + STANCE_ELEV_SPREAD * barrel_el + STANCE_ELEV_FROM_HANDS * hand_z).clamp(STANCE_ELEV_RANGE.0, STANCE_ELEV_RANGE.1);
+        let stance_azim = (base.stance_azim + STANCE_AZIM_SPREAD * barrel_az).clamp(STANCE_AZIM_RANGE.0, STANCE_AZIM_RANGE.1);
 
         // Launch pose retains a real share of the batter's own stance barrel height & wrap,
         // while keeping hands back behind the rear shoulder and inside Fortenbaugh's launch envelope.
-        let launch_knob_z_frac = (base.launch_knob_z_frac + 0.05 * hand_z).clamp(0.68, 0.79);
-        let launch_knob_x = (base.launch_knob_x + 0.05 * hand_xy).clamp(0.20, 0.30);
-        let launch_knob_y = (base.launch_knob_y - 0.05 * hand_xy).clamp(-0.33, -0.21);
-        let launch_elev = (base.launch_elev + 15.0 * DEG * barrel_el + 4.0 * DEG * hand_z).clamp(34.0 * DEG, 66.0 * DEG);
-        let launch_azim = (base.launch_azim + 24.0 * DEG * barrel_az).clamp(-224.0 * DEG, -176.0 * DEG);
+        let launch_knob_z_frac = (base.launch_knob_z_frac + LAUNCH_Z_SPREAD * hand_z).clamp(LAUNCH_Z_RANGE.0, LAUNCH_Z_RANGE.1);
+        let launch_knob_x = (base.launch_knob_x + LAUNCH_X_SPREAD * hand_xy).clamp(LAUNCH_X_RANGE.0, LAUNCH_X_RANGE.1);
+        let launch_knob_y = (base.launch_knob_y - LAUNCH_Y_SPREAD * hand_xy).clamp(LAUNCH_Y_RANGE.0, LAUNCH_Y_RANGE.1);
+        let launch_elev = (base.launch_elev + LAUNCH_ELEV_SPREAD * barrel_el + LAUNCH_ELEV_FROM_HANDS * hand_z).clamp(LAUNCH_ELEV_RANGE.0, LAUNCH_ELEV_RANGE.1);
+        let launch_azim = (base.launch_azim + LAUNCH_AZIM_SPREAD * barrel_az).clamp(LAUNCH_AZIM_RANGE.0, LAUNCH_AZIM_RANGE.1);
 
-        let finish_knob_z_frac = (base.finish_knob_z_frac + 0.04 * finish_hi).clamp(0.75, 0.86);
-        let finish_knob_x = (base.finish_knob_x - 0.04 * finish_hi).clamp(-0.20, -0.10);
-        let finish_knob_y = (base.finish_knob_y + 0.05 * finish_hi).clamp(0.18, 0.30);
-        let finish_elev = (base.finish_elev + 20.0 * DEG * finish_hi).clamp(-26.0 * DEG, 16.0 * DEG);
-        let finish_azim = (base.finish_azim + 22.0 * DEG * finish_hi).clamp(205.0 * DEG, 260.0 * DEG);
+        let finish_knob_z_frac = (base.finish_knob_z_frac + FINISH_Z_SPREAD * finish_hi).clamp(FINISH_Z_RANGE.0, FINISH_Z_RANGE.1);
+        let finish_knob_x = (base.finish_knob_x - FINISH_X_SPREAD * finish_hi).clamp(FINISH_X_RANGE.0, FINISH_X_RANGE.1);
+        let finish_knob_y = (base.finish_knob_y + FINISH_Y_SPREAD * finish_hi).clamp(FINISH_Y_RANGE.0, FINISH_Y_RANGE.1);
+        let finish_elev = (base.finish_elev + FINISH_ELEV_SPREAD * finish_hi).clamp(FINISH_ELEV_RANGE.0, FINISH_ELEV_RANGE.1);
+        let finish_azim = (base.finish_azim + FINISH_AZIM_SPREAD * finish_hi).clamp(FINISH_AZIM_RANGE.0, FINISH_AZIM_RANGE.1);
 
         Self {
             stance_knob_x,
@@ -242,11 +302,11 @@ pub struct SwingTemplate {
     pub launch_join_s: f64,
     /// Time after `t_c` (at `T_SWING_REF`) where the post-contact follow-through splice begins, s [E].
     pub follow_start_s: f64,
-    /// Time after `t_c` of Fortenbaugh's high-extension knot (`+150 ms`, `+28°` elev), s [E].
+    /// Time after `t_c` of the mid-extension knot (looked at in one clip; 125 ms), s [E].
     pub follow_mid_s: f64,
-    /// Bat barrel elevation at the `+150 ms` high-extension knot, rad [E] (Fortenbaugh: `+28°`).
+    /// Bat barrel elevation at the mid-extension knot, rad [E] (33°; it was 28° before 2026-11-30).
     pub follow_mid_elev: f64,
-    /// Azimuth rate retention at the `+150 ms` extension knot as a fraction of the splice rate [E].
+    /// Azimuth rate retention at the mid-extension knot as a fraction of the splice rate [E].
     pub follow_mid_rate_frac: f64,
     /// Maximum peak launch-blend speed as a fraction of effective `bat_speed` [E] (prevents
     /// mid-swing speed surges for slow batters or quick-hands swings from extreme stances).
@@ -567,7 +627,7 @@ pub struct Swing {
     el_e: f64,
     daz_e: f64,
     del_e: f64,
-    /// Mid-follow-through knot at `t_ext_mid` (`+150 ms`, `+28°` elev).
+    /// Mid-follow-through knot at `t_ext_mid` (`follow_mid_s`, `follow_mid_elev`).
     k_mid: Vec3,
     vk_mid: Vec3,
     az_mid: f64,
@@ -654,8 +714,8 @@ impl Swing {
                 // both ends) keeps the hands in front of the torso through the slot instead of
                 // diving back into the rear armpit as the planar circle starts from center_x.
                 let om = 1.0 - u;
-                let slot_x = 0.07 * self.side * (16.0 * u * u * om * om);
-                let dslot_x = 0.07 * self.side * (32.0 * u * om * (1.0 - 2.0 * u)) / span;
+                let slot_x = SLOT_CLEARANCE_M * self.side * (SLOT_BELL_NORM * u * u * om * om);
+                let dslot_x = SLOT_CLEARANCE_M * self.side * (2.0 * SLOT_BELL_NORM * u * om * (1.0 - 2.0 * u)) / span;
                 let knob = knob_p * (1.0 - w) + self.knob_l * w + Vec3::new(slot_x, 0.0, 0.0);
                 let v_knob = vk_p * (1.0 - w) + (self.knob_l - knob_p) * dw + Vec3::new(dslot_x, 0.0, 0.0);
                 let az = (1.0 - w) * az_p + w * self.az_l;
@@ -945,11 +1005,11 @@ fn build(
     // Keep post-contact extension hands on a tight rotational arc back over the lead shoulder
     // by +125 ms (matching MLB high-extension video) rather than slingshotting past the front foot.
     sw.k_mid = Vec3::new(
-        0.10 * k_e.x + 0.90 * sw.knob_f.x,
+        EXT_WAYPOINT_K_E_X * k_e.x + EXT_WAYPOINT_FINISH_X * sw.knob_f.x,
         sw.knob_f.y,
-        0.20 * k_e.z + 0.80 * sw.knob_f.z + 0.04,
+        EXT_WAYPOINT_K_E_Z * k_e.z + EXT_WAYPOINT_FINISH_Z * sw.knob_f.z + EXT_WAYPOINT_LIFT_M,
     );
-    sw.vk_mid = (sw.knob_f - k_e) * (0.40 / (follow_s - t_ext_start));
+    sw.vk_mid = (sw.knob_f - k_e) * (EXT_WAYPOINT_SPEED_FRAC / (follow_s - t_ext_start));
     sw
 }
 
@@ -1289,40 +1349,68 @@ mod tests {
         assert!(min_head >= 0.15, "bat clipped head during stance/load: min clearance {:.1} cm", min_head * 100.0);
     }
 
-    /// Universal swing review (2026-11-30, Mookie Betts comparison): after contact, the hands
-    /// follow a tight rotational arc over the front knee/shoulder rather than slingshotting out
-    /// past the front foot (which forced forward IK lunge and front-knee collapse), while the
-    /// barrel climbs cleanly upward through extension.
+    /// Universal swing review (2026-11-30): after contact the hands follow a tight rotational
+    /// arc back over the lead shoulder instead of slingshotting out past the front foot (which
+    /// forced the figure's forward IK lunge and front-knee collapse), and the barrel climbs
+    /// higher. Old-versus-new: the same swing with the earlier mid-extension waypoint and knot
+    /// elevation (before 2026-11-30) is the comparison, so the test does not depend on a cap
+    /// fitted to today's output.
+    ///
+    /// Margins: the new waypoint must keep the hands at least 3 cm less far forward than the old
+    /// one at every aim (measured 4.4 / 5.7 / 6.9 cm for the low-in, middle and high-out aims on
+    /// 2026-11-30; 3 cm is 2/3 of the smallest gap, so a harmless retune passes and a return to
+    /// the old waypoint fails), and the barrel must climb at least 3° higher than the old 28° knot
+    /// (the change made was +5°).
     #[test]
     fn post_contact_extension_stays_on_rotational_arc_and_climbs() {
+        const FORWARD_MARGIN_M: f64 = 0.03;
+        const CLIMB_MARGIN_RAD: f64 = 3.0 * DEG;
         let (base, tpl, prof, mp) = setup();
         let spot_y = tpl.pivot_y;
         let cases = [
-            (Vec3::new(-0.20, tpl.contact_y(&base, -0.20), 0.55), 0.68),
-            (Vec3::new(0.0, tpl.contact_y(&base, 0.0), 0.78), 0.70),
-            (Vec3::new(0.20, tpl.contact_y(&base, 0.20), 0.98), 0.77),
+            Vec3::new(-0.20, tpl.contact_y(&base, -0.20), 0.55),
+            Vec3::new(0.0, tpl.contact_y(&base, 0.0), 0.78),
+            Vec3::new(0.20, tpl.contact_y(&base, 0.20), 0.98),
         ];
-        for (aim, y_cap) in cases {
-            let s = plan(&base, &tpl, &prof, &mp, aim, 0.42).swing;
+        // (furthest the hands go toward the pitcher past the box origin, highest barrel elevation)
+        let reach_and_climb = |s: &Swing| {
             let mut max_hands_y = f64::NEG_INFINITY;
-            let mut max_ext_el = f64::NEG_INFINITY;
+            let mut max_el = f64::NEG_INFINITY;
             for i in 0..=40 {
                 let t = 0.42 + s.follow_s * (i as f64 / 40.0);
                 let k = s.at(t);
                 let hands = k.knob + k.axis * 0.105;
                 max_hands_y = max_hands_y.max(hands.y - spot_y);
-                max_ext_el = max_ext_el.max(s.elevation(t));
+                max_el = max_el.max(s.elevation(t));
             }
+            (max_hands_y, max_el)
+        };
+        for aim in cases {
+            let new = plan(&base, &tpl, &prof, &mp, aim, 0.42).swing;
+            // The earlier waypoint and knot (commit before 821e293).
+            let mut old = new;
+            old.k_mid = Vec3::new(
+                0.35 * new.k_e.x + 0.65 * new.knob_f.x + new.side * 0.08,
+                0.40 * new.k_e.y + 0.60 * new.knob_f.y + 0.18,
+                0.35 * new.k_e.z + 0.65 * new.knob_f.z - 0.04,
+            );
+            old.vk_mid = (new.knob_f - new.k_e) * (0.7 / (new.follow_s - new.t_ext_start));
+            old.el_mid = 28.0 * DEG;
+            let (new_y, new_el) = reach_and_climb(&new);
+            let (old_y, old_el) = reach_and_climb(&old);
             assert!(
-                max_hands_y < y_cap,
-                "aim={aim:?}: post-contact hands overshot forward to {:.1} cm past box origin (cap {:.1} cm)",
-                max_hands_y * 100.0,
-                y_cap * 100.0
+                new_y + FORWARD_MARGIN_M <= old_y,
+                "aim={aim:?}: post-contact hands reach {:.1} cm past box origin, the old waypoint {:.1} cm (need {:.0} cm less)",
+                new_y * 100.0,
+                old_y * 100.0,
+                FORWARD_MARGIN_M * 100.0
             );
             assert!(
-                max_ext_el >= 30.0 * DEG,
-                "aim={aim:?}: extension barrel stayed too flat ({:.1}°)",
-                max_ext_el / DEG
+                new_el >= old_el + CLIMB_MARGIN_RAD,
+                "aim={aim:?}: extension barrel peaks at {:.1}°, the old knot's {:.1}° (need {:.0}° more)",
+                new_el / DEG,
+                old_el / DEG,
+                CLIMB_MARGIN_RAD / DEG
             );
         }
     }
