@@ -17,9 +17,10 @@ Status: `[ ]` not started · `[~]` partly done · `[?]` needs an owner decision
 
 ## Resume here (2026-11-30)
 
-**State.** `main` clean, nothing running (2026-11-30). Merged 2026-11-30: swing fixes, fielder animation (83, 89), the [fielding diagnosis](docs/reviews/2026-11-30-sonnet-fielding-diagnosis-review.md), runners on every pitch (runs 4.24 [4.24]). **Owner: Q76–Q80 open** (cutoff man, double-play turn and flip, backups, run the ball in, lead size); one Opus job on `live.rs` once answered.
+**State.** `main` clean, nothing running (2026-11-30). Merged 2026-11-30: swing fixes, fielder animation (83, 89), the [fielding diagnosis](docs/reviews/2026-11-30-sonnet-fielding-diagnosis-review.md), runners on every pitch (runs 4.24 [4.24]). Owner answered Q76–Q80 (PLAN D24); nothing waiting on him.
 
 **Next:**
+- **Build D24 (Q76–Q80) plus play 86's first read:** one Opus job on `live.rs`, Opus review.
 - **The pitcher's delivery (owner, 2026-11-30):** Claude builds it after a clear, from video the owner sends.
 - Swing follow-up: per-batter stance/style variations (leg kick, open/closed foot placement, crouch depth, finish height).
 - Swing review P3-3: no strip frame of the recovery (he pops to standing after a hit) or of a checked swing. P3-4: low-and-away contacts under the pelvis clamp (`Shift.Z ≥ −0.5`) untested at the corners.
