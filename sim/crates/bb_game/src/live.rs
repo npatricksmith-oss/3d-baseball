@@ -13939,10 +13939,16 @@ mod tests {
     fn the_typical_spin_belief_follows_the_contact_model() {
         let env = FlightEnv::default_env();
         const LINER_CELL_M: f64 = 4.0;
-        const MEDIAN_CI_Z: f64 = 2.576;
+        // A 99% interval for the whole table, not for each cell: up to 16 cells are checked, so
+        // each gets 1 − 0.01/16 two-sided (z = 3.42). At z = 2.576 per cell one cell in the table
+        // fell outside by chance about one time in seven: after the D24 fielding change (no
+        // contact-model change) the 15°/105 mph cell's 61 balls had a median of 527 rpm and an
+        // interval to 757 against the table's 758, while `examples/batted_spin.rs` over games 0–95
+        // gives 719 rpm for the same cell (n 274).
+        const MEDIAN_CI_Z: f64 = 3.42;
         // [LA 15, 25, 35, 45][EV 75, 85, 95, 105]: (backspin rpm, carry miss m).
         let mut cells: Vec<Vec<Vec<(f64, f64)>>> = vec![vec![Vec::new(); 4]; 4];
-        for seed in 100..124 {
+        for seed in 100..148 {
             let mut g = crate::game::Game::new(seed, false);
             while let Some(step) = g.step_pitch() {
                 let (Some((ev, la, _)), Some(path)) = (step.record.batted, &step.batted) else { continue };
@@ -16126,10 +16132,9 @@ mod tests {
 
     // Codex idle-fielder review #1: every way into `Role::Idle` brakes the fielder, not only
     // the calls. Runner on second, ball held by the right fielder at (25, 62) m: the first
-    // baseman is the cutoff to home, his spot ~12.5 m in from where he stands. His job then
-    // ends three ways: the right fielder throws straight to second past him (`holder_act`),
-    // a throw to another man is in the air (`update_relay`), or an infielder has the ball
-    // (`update_relay`). Nobody gives him another job (every base is covered and the throw's
+    // baseman is the cutoff to home, his spot ~12.5 m in from where he stands. With no play the
+    // right fielder throws to him (owner Q76; case 0). His job ends two ways: a throw to
+    // another man is in the air (`update_relay`), or an infielder has the ball (`update_relay`). Nobody gives him another job (every base is covered and the throw's
     // backup is someone else), so a man standing still stays where he is, and a man already
     // running toward his old spot at 7 m/s pulls up within v²/(2·4.75 m/s²) ≈ 5.16 m along his
     // line instead of going on to it.
@@ -16140,7 +16145,7 @@ mod tests {
         let fx = fixture(&[(R, 2)]);
         let inp = input(&fx, vec![RunnerIn { id: fx.st.batter, base: 0, speed: 8.2, tau_s: bb_agents::running::LEAGUE_TAU_S }, RunnerIn { id: R, base: 2, speed: 8.2, tau_s: bb_agents::running::LEAGUE_TAU_S }]);
         let rf_at = Vec3::new(25.0, 62.0, 0.0);
-        for (case, run) in [(0, 0.0), (1, 0.0), (2, 0.0), (0, 7.0), (2, 7.0)] {
+        for (case, run) in [(0, 0.0), (1, 0.0), (2, 0.0), (1, 7.0), (2, 7.0)] {
             let mut st = fx.st.clone();
             let mut sim = new_sim(&inp, &mut st);
             sim.t = 5.0;
@@ -16157,8 +16162,11 @@ mod tests {
             sim.f[c2].target = base_pos(2);
             match case {
                 0 => {
+                    // With no play the right fielder hits the cutoff man in front of him (owner
+                    // Q76); before Q76 he threw straight to second past him, ending his job.
                     sim.holder_act();
-                    assert!(matches!(sim.ball, Ball::Thrown { receiver, relay: false, .. } if receiver == c2), "case 0: a straight throw to second");
+                    assert!(matches!(sim.ball, Ball::Thrown { receiver, relay: true, .. } if receiver == B1), "case 0: to the cutoff man: {:?}", sim.ball);
+                    continue;
                 }
                 1 => {
                     sim.throw_to(8, base_pos(2), 2, c2, false, 1.0);
@@ -17158,7 +17166,8 @@ mod tests {
         let lead = sim.r[1].s;
         // His normal lead off first (held), the shuffle to the 0.4 s contact, half a second on. This only checks the fixture's set-up
         // (it restates the constants); the lead is tested by the causality tests in timeline.rs.
-        assert!((lead - BASE_L - (4.8 + 0.5 * 3.0 * 1.04 + 0.5 * 3.0)).abs() < 1e-9, "{:.3} m off", lead - BASE_L);
+        let primary = bb_agents::running::primary_lead_m(1, bb_agents::running::LeadSize::Normal);
+        assert!((lead - BASE_L - (primary + 0.5 * 3.0 * 1.04 + 0.5 * 3.0)).abs() < 1e-9, "{:.3} m off", lead - BASE_L);
         sim.set_catch_hold(1, &paths);
         assert!(sim.r[1].tag_up && sim.r[1].hold_s.is_none());
         sim.emit(Input::BaseLeft { t: sim.t, agent: R, base: 1 });
@@ -17181,11 +17190,12 @@ mod tests {
             _ => None,
         }).expect("legally retouched");
         // The stopping distance from 3 m/s is about 0.95 m. Even an immediate
-        // turn from an 8 m lead cannot beat the roughly 1.64 s appeal.
+        // turn from a 6.3 m lead cannot beat the roughly 1.64 s appeal.
         assert!((0.9..0.95).contains(&(peak - lead)), "braking drift {}", peak - lead);
-        // Acceleration to about 6.4 m/s, braking, and the final slow step
-        // put the earliest return near 2.9 s after the catch.
-        assert!((2.7..3.1).contains(&(retouch - call)), "retouch after {}", retouch - call);
+        // Acceleration to about 6 m/s, braking, and the final slow step put the earliest return
+        // near 2.6 s after the catch (2.9 s from the 8.0 m lead before owner Q80: the 1.7 m less
+        // to run back at about 6 m/s is about 0.3 s).
+        assert!((2.4..2.8).contains(&(retouch - call)), "retouch after {}", retouch - call);
     }
 
     #[test]
@@ -18515,12 +18525,12 @@ mod tests {
                 _ => None,
             })
         };
-        // With two out he takes the big lead, 6.4 m (agent-models §6.1), and his shuffle has
-        // him 1.56 m farther at 3 m/s at contact (0.4 s). He coasts 0.75 m through his 0.25 s
-        // reaction, then runs the 18.722 m left from 3 m/s: v = 8.2 − 5.2·e^(−t/0.76) covers it
-        // when 8.2·t − 5.2·0.76·(1 − e^(−t/0.76)) = 18.722, at t = 2.752 s.
+        // With two out he takes the big lead, 4.7 m (agent-models §6.1, owner Q80), and his
+        // shuffle has him 1.56 m farther at 3 m/s at contact (0.4 s). He coasts 0.75 m through
+        // his 0.25 s reaction, then runs the 20.422 m left from 3 m/s: v = 8.2 − 5.2·e^(−t/0.76)
+        // covers it when 8.2·t − 5.2·0.76·(1 − e^(−t/0.76)) = 20.422, at t = 2.963 s.
         let t = touched_third(2).expect("he runs");
-        assert!((t - (0.25 + 2.752)).abs() < 0.05, "third {t:.2} s after contact");
+        assert!((t - (0.25 + 2.963)).abs() < 0.05, "third {t:.2} s after contact");
         assert!(touched_third(0).is_none());
     }
 
@@ -19359,7 +19369,8 @@ mod tests {
 
     // Codex hurried-throws review #2: a first baseman 5 m from his bag with the ball carries
     // it there as soon as he has it in hand (0.65 s), without first getting set for a throw
-    // he will not make (0.77 s, turning off his throwing shoulder).
+    // he will not make. (Until owner Q77 that throw was a set throw, 0.77 s turning off his
+    // throwing shoulder; at 5 m with the force on it is now a flip, 0.35 s, no turn.)
     #[test]
     fn carrying_the_ball_to_the_bag_waits_for_no_throw_set_up() {
         let fx = fixture(&[]);
@@ -19375,7 +19386,8 @@ mod tests {
         // A4: a genuinely safe carry. A 1.2 s runner instead makes the throw the
         // better option; proximity no longer overrides that comparison.
         (sim.r[0].s, sim.r[0].v, sim.r[0].goal) = (BASE_L - 8.2 * 3.0, 8.2, 1);
-        assert!((sim.set_up_for(2, base_pos(1)).set_s - 0.77).abs() < 1e-9);
+        assert!(sim.flip_throw(2, base_pos(1)));
+        assert!((sim.set_up_for(2, base_pos(1)).set_s - 0.35).abs() < 1e-9, "{}", sim.set_up_for(2, base_pos(1)).set_s);
         sim.holder_act();
         assert!((sim.f[2].target - base_pos(1)).norm() < 1e-9, "target {:?}", sim.f[2].target);
     }

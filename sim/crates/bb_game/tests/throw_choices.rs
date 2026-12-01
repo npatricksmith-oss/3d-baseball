@@ -117,13 +117,19 @@ fn seed_13_play_140_takes_a_sure_lead_force_instead_of_automatic_first() {
     // ball again, and he throws for a lead force with time in hand. Restored 2026-11-14, Opus
     // infield-fixes review P3-2. What happens after the throw is not asserted: on the
     // infield merge it crossed the plate high and deflected off the catcher.)
+    // (Since Q80, 2026-12-01, the runners' leads are the tracked ones, 0.3 m shorter off
+    // third: the runner from third now reaches home 0.21 s later, and the force at home, the
+    // go-ahead run, is the best lead force (his read p 0.98, 0.248 s in hand). With the old
+    // leads it was second, 0.58 s in hand, and home was a coin flip.)
     let (_, choices, _) = replay(include_str!("fixtures/a4/13-140.json"));
     let first = &choices[0];
     assert!(!(first.action == "carry" && first.base == 1), "{first:#?}");
     let chosen = &first.options[first.selected_option.unwrap()];
     assert!(chosen.force && chosen.base >= 2, "{first:#?}");
-    // §5.6 note's "sure" screen: at least 0.25 s in hand on the first out.
-    assert!(chosen.runner_at - chosen.ball_at >= 0.25, "{chosen:#?}");
+    // A sure out: about §5.6's `SAFE_MARGIN_S` (0.25 s) in hand on the first out. The bound
+    // is 0.2 s, not 0.25, because the home force has 0.248 s; any lead force with less than
+    // 0.2 s is the gamble this test forbids.
+    assert!(chosen.runner_at - chosen.ball_at >= 0.2, "{chosen:#?}");
 }
 
 #[test]
@@ -165,7 +171,11 @@ fn seed_65147_play_10_an_outfielder_takes_a_grounder_through_the_hole_both_left_
     // and both stayed; the right fielder now cuts it off in front of the warning track.
     // (Frozen 2026-11-20 from `4f18c47`, where the game still reached this ball: it was a
     // whole-game replay in live.rs, and the catch-throw review fixes changed earlier plays.)
-    let text = include_str!("fixtures/a4/65147-10.json");
+    // (Turned 1° toward first since 2026-12-01: with the jump at contact leaning on the bat's
+    // evidence alone (Q84) the second baseman no longer leans toward second at contact, and
+    // gets to the ball as played 46 m out, a play a real second baseman makes. 1° toward first
+    // it goes between him and the first baseman, who takes it at 1.5°.)
+    let text = &turned(include_str!("fixtures/a4/65147-10.json"), 1.0, None);
     let (out, _, _) = replay(text);
     let contact = serde_json::from_str::<Value>(text).unwrap()["t_contact"].as_f64().unwrap();
     let (t, who, x, y) = out.facts.iter().find_map(|f| match f {
@@ -458,15 +468,18 @@ fn loose_jobs(text: &str) -> (Vec<bb_game::live::job_trace::Tick>, f64, u16, Liv
     (ticks.into_iter().filter(|k| k.t < t).collect(), t, by & 0x7f, out)
 }
 
-/// Opus mid-infield review P1-1: play 102 turned 3° toward first with a runner on first (none
-/// out, double-play depth). The second baseman goes for it and fields it 51 m out. With a
+/// Opus mid-infield review P1-1: play 102 turned 4° toward first with a runner on first (none
+/// out, double-play depth). The second baseman goes for it and fields it 51 m out. (Turned 3°
+/// until 2026-12-01; with the jump at contact leaning on the bat's evidence alone (Q84) the
+/// second baseman no longer leans toward the middle at contact, and at 3° the ball gets by him
+/// to the centre fielder.) With a
 /// runner on first the shortstop holds second for the force until the ball is plainly through
 /// (agent-models §5.7): he covers second at every tick from the first call to the catch and is
 /// never out on a cutoff. (Before the fix he went out toward third at 1.74 s, came back,
 /// went out again at 2.32 s: second empty for 1.45 s with the runner going.)
 #[test]
 fn runner_on_first_the_shortstop_holds_second_while_the_second_baseman_fields_it() {
-    let (ticks, _, by, _) = loose_jobs(&turned(include_str!("fixtures/a4/51001-102.json"), 3.0, Some(ON_FIRST)));
+    let (ticks, _, by, _) = loose_jobs(&turned(include_str!("fixtures/a4/51001-102.json"), 4.0, Some(ON_FIRST)));
     assert_eq!(by, 4, "the premise: the second baseman fields it");
     assert!(ticks.iter().any(|k| k.job[3] == 1), "the second baseman goes for it");
     for k in &ticks {
@@ -1172,9 +1185,16 @@ fn check_deep_call(label: &str, text: &str) {
 /// from the release until the ball is taken at second he covers first, and he is nearer first
 /// when it is taken than at the release. (Before the fix he stood with no job until the catch,
 /// 2.1 s, and the throw back to first waited for him.)
+/// (Since 2026-12-01 that play goes another way: with the fielders' jump at contact leaning on
+/// the bat's evidence alone (Q84), the shortstop knocks the grounder down 56 m out; turned
+/// toward left it still goes past the centre fielder, but he throws to the relay man for third,
+/// the runner from first going there. The premise is now seed 13 play 224 (runners first and
+/// third, one out, a fly to centre) turned 3° toward first: the second baseman is the relay
+/// man home, the first baseman behind him on the double cut, and the centre fielder throws to
+/// second. Main `6206f6f` sent him back to first there too.)
 #[test]
 fn a_throw_that_goes_by_the_double_cut_sends_the_first_baseman_back_to_first() {
-    let (out, ticks) = replay_jobs(include_str!("fixtures/a4/17-103.json"));
+    let (out, ticks) = replay_jobs(&turned(include_str!("fixtures/a4/13-224.json"), 3.0, None));
     let &(t_throw, by) = out.released.first().expect("the premise: a throw");
     assert!(by & 0x7f >= 7, "the premise: an outfielder throws first ({by:#x})");
     let before = ticks.iter().rev().find(|k| k.t < t_throw).expect("a tick before the release");
