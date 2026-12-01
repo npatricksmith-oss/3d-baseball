@@ -17,14 +17,14 @@ Status: `[ ]` not started · `[~]` partly done · `[?]` needs an owner decision
 
 ## Resume here (2026-11-30)
 
-**State.** On `main`: the universal swing with its review fixes; the fielder animation fixes (plays 83, 89); the [fielding diagnosis](docs/reviews/2026-11-30-sonnet-fielding-diagnosis-review.md) (its review corrects the note). Waiting: `work/runner-every-pitch`, its [review](docs/reviews/2026-11-30-opus-runner-every-pitch-review.md) fixed except the lead sizes (Q80); ready to merge. Owner: Q76–Q80.
+**State.** `main` clean, nothing running (2026-11-30). Merged 2026-11-30: swing fixes, fielder animation (83, 89), the [fielding diagnosis](docs/reviews/2026-11-30-sonnet-fielding-diagnosis-review.md), runners on every pitch (runs 4.24 [4.24]). **Owner: Q76–Q80 open** (cutoff man, double-play turn and flip, backups, run the ball in, lead size); one Opus job on `live.rs` once answered.
 
 **Next:**
 - **The pitcher's delivery (owner, 2026-11-30):** Claude builds it after a clear, from video the owner sends.
 - Swing follow-up: per-batter stance/style variations (leg kick, open/closed foot placement, crouch depth, finish height).
 - Swing review P3-3: no strip frame of the recovery (he pops to standing after a hit) or of a checked swing. P3-4: low-and-away contacts under the pelvis clamp (`Shift.Z ≥ −0.5`) untested at the corners.
 
-**Open (ledger §5):** double plays 12.3% (MLB 9.8%); ground-dive leftovers ([note](docs/calibration/2026-11-23-of-ground-dive.md) §9).
+**Open (ledger §5):** double plays 13.0% (MLB 9.8%); ground-dive leftovers ([note](docs/calibration/2026-11-23-of-ground-dive.md) §9).
 
 ---
 
