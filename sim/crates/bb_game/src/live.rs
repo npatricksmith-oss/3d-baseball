@@ -11267,12 +11267,13 @@ mod tests {
     }
 
     /// The catcher on the plate takes the ball at 2.0 s with an unforced runner 1.0 m from it,
-    /// coming in at 8 m/s; the catcher needs `tag_s` to put a tag on.
+    /// coming in at 8 m/s; the catcher needs `tag_s` in all to put a tag on (his `tag_apply_s`
+    /// is set to `tag_s` less the extra a tag at home takes, owner Q86).
     fn tag_at_home(tag_s: f64) -> Sim<'static> {
         const R: AgentId = 0x0007;
         let fx: &'static Fixture = Box::leak(Box::new(fixture(&[(R, 3)])));
         let mut inp = input(fx, vec![RunnerIn { id: fx.st.batter, base: 0, speed: 8.2, tau_s: bb_agents::running::LEAGUE_TAU_S }, RunnerIn { id: R, base: 3, speed: 8.2, tau_s: bb_agents::running::LEAGUE_TAU_S }]);
-        inp.fattrs[1].tag_apply_s = tag_s;
+        inp.fattrs[1].tag_apply_s = tag_s - crate::play::HOME_TAG_EXTRA_S;
         let inp: &'static LiveInput<'static> = Box::leak(Box::new(inp));
         let st: &'static mut RulesState = Box::leak(Box::new(fx.st.clone()));
         let mut sim = new_sim(inp, st);
@@ -13477,7 +13478,8 @@ mod tests {
         sim.f[2].pos = base_pos(1);
         // As the play stood: the batter 12.5 m from first, the runner from first 5.3 m from
         // second, the runner from third 8 m from home, all at 7 m/s. Each is a sure out.
-        for (id, s, goal) in [(fx.st.batter, 14.9, 1), (R1, 49.6, 2), (R3, 101.6, 4)] {
+        // (The runner from third is 10.5 m out, not 8 m, since owner Q86's longer tag at home.)
+        for (id, s, goal) in [(fx.st.batter, 14.9, 1), (R1, 49.6, 2), (R3, 99.2, 4)] {
             let k = sim.r.iter().position(|r| r.id == id).unwrap();
             (sim.r[k].s, sim.r[k].goal, sim.r[k].v) = (s, goal, 7.0);
         }
@@ -18075,7 +18077,7 @@ mod tests {
         assert_eq!(sim.race_tag_s(2, 2), 0.0, "from second to third: a force");
         assert_eq!(sim.race_tag_s(0, 1), tag, "the batter-runner from first to second: a tag play");
         assert_eq!(sim.race_tag_s(1, 2), tag, "the runner from first, from second to third: a tag play");
-        assert_eq!(sim.race_tag_s(2, 3), tag, "the runner from second, from third home: a tag play");
+        assert_eq!(sim.race_tag_s(2, 3), tag + crate::play::HOME_TAG_EXTRA_S, "the runner from second, from third home: a tag play at home (owner Q86)");
         sim.r[0].out = true;
         assert_eq!(sim.race_tag_s(1, 1), tag, "with the batter out nobody is forced");
     }
@@ -18311,8 +18313,10 @@ mod tests {
             let flight = solve_throw(&fx0.env, origin.z, THROW_CATCH_Z, m::hypot(home.x - origin.x, home.y - origin.y), lf.arm).expect("in reach").t_flight;
             lf.transfer + flight
         };
-        // The depth at which the runner is `behind_s` behind the ball alone.
+        // The depth at which the runner is `behind_s` behind the ball alone, before owner Q86:
+        // the longer tag at home is added, so his race against ball and tag is as fitted.
         let depth = |behind_s: f64| {
+            let behind_s = behind_s + crate::play::HOME_TAG_EXTRA_S;
             let (mut lo, mut hi) = (30.0, 110.0);
             for _ in 0..60 {
                 let mid = 0.5 * (lo + hi);
@@ -18425,13 +18429,14 @@ mod tests {
         assert!((0.7..1.2).contains(&(straight - sim.t)), "a throw of about 31 m, the ball already in his hand: {:.2} s", straight - sim.t);
         let home = sim.ball_time_to(1, 4, 1, f64::INFINITY) - sim.t;
         assert!((1.8..2.6).contains(&home), "70 m to the plate: {home:.2} s");
-        // The lead runner where a typical runner's legs bring him home 0.4 s after the ball:
-        // tagged out more often than not, a play the defense makes.
+        // The lead runner where a typical runner's legs bring him home 0.4 s after the ball
+        // (plus the extra a tag at home takes, owner Q86): tagged out more often than not, a
+        // play the defense makes.
         let place = |sim: &mut Sim, after_ball_s: f64| {
             let d = (0..2700).map(|i| i as f64 * 0.01).find(|&d| runner_eta(d, 8.0) >= home + after_ball_s).unwrap();
             (sim.r[1].s, sim.r[1].v, sim.r[1].goal) = (4.0 * BASE_L - d, 8.0, 4);
         };
-        place(&mut sim, 0.4);
+        place(&mut sim, 0.4 + crate::play::HOME_TAG_EXTRA_S);
         let expecting = sim.ball_time_to(0, 2, 1, sim.t + 0.75);
         assert!((expecting - (straight + CUT_EXTRA_S)).abs() < 1e-9, "by the cut: {:.2} s against {:.2} s straight", expecting - sim.t, straight - sim.t);
         // The lead runner home 0.3 s ahead of the ball: no play at the plate, and the throw
@@ -19292,12 +19297,12 @@ mod tests {
 
     // Owner Q86 (docs/calibration/2026-12-01-extra-base-race.md): a tag on a runner going home
     // takes `HOME_TAG_EXTRA_S` longer than a tag at a bag. A runner standing in reach, off the
-    // base, with the ball secured: at third he is tagged once `tag_apply_s` has passed; at home
-    // not until that plus the extra, and then he is.
+    // base, with the ball secured: at third the tag lands once `tag_apply_s` has passed; at
+    // home not until that plus the extra.
     #[test]
     fn a_tag_at_home_takes_longer_than_a_tag_at_third() {
         const R: AgentId = 0x0007;
-        // Ticks from the securing until the tag lands: runner `start`, going to `start + 1`,
+        // Time from the securing until the tag lands: runner `start`, going to `start + 1`,
         // standing 0.8 m short of it on his line, the fielder `by` on the bag holding the ball.
         let tagged_after = |start: u8, by: usize| {
             let fx = fixture(&[(R, start)]);
@@ -19305,6 +19310,9 @@ mod tests {
             let mut st = fx.st.clone();
             let mut sim = new_sim(&inp, &mut st);
             let k = sim.r.iter().position(|r| r.id == R).unwrap();
+            // The batter is out already, so the tag on R is the only play.
+            let b = sim.r.iter().position(|r| r.id == fx.st.batter).unwrap();
+            sim.r[b].out = true;
             let goal = start + 1;
             (sim.r[k].goal, sim.r[k].s, sim.r[k].v) = (goal, goal as f64 * BASE_L - 0.8, 0.0);
             sim.t = 1.0;
@@ -19315,7 +19323,7 @@ mod tests {
             assert!(sim.tag_distance(&sim.r[k], sim.f[by].pos) < sim.f[by].a.throw_choice.tag_reach_m);
             for _ in 0..120 {
                 sim.holder_act();
-                if sim.r[k].out {
+                if sim.out.facts.iter().any(|f| matches!(f, Input::TagContact { runner: R, .. })) {
                     return sim.t - sim.secured_at;
                 }
                 sim.t += DT;
