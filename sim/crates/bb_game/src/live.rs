@@ -985,8 +985,9 @@ const ROUND_GAIN_S: f64 = 0.15;
 const RACE_SIGMA_S: f64 = 0.12;
 const RACE_MIN_P: f64 = 0.3;
 /// The pivot man's gate for the throw on to first on a close double play that risks nothing
-/// (owner Q77 (c), 2026-11-30, play 89): no runner from second or third is still running, so a
-/// miss can cost at most the batter's extra base [E, unsourced: the diagnosis note's "about
+/// (owner Q77 (c), 2026-11-30, play 89): no runner who started on second or third is still on
+/// the bases (each is out or has scored), so a miss can cost at most the batter's extra base, or
+/// the runner from first's [E, unsourced: the diagnosis note's "about
 /// 0.1"]. It stands in for the error-risk term agent-models §5.6 names, not built.
 const PIVOT_MIN_P: f64 = 0.1;
 /// The short feed to a force base thrown as a low, soft underhand flip (owner Q77 (c), play 89):
@@ -9441,7 +9442,8 @@ impl<'a> Sim<'a> {
     }
 
     /// Whether a pivot man's throw on to first risks nothing (owner Q77 (c)): no runner who
-    /// started on second or third is still running.
+    /// started on second or third is still on the bases (out or scored). One standing at third
+    /// counts too: he could score on a missed throw.
     pub(super) fn dp_turn_risk_free(&self) -> bool {
         !self.r.iter().any(|r| r.start >= 2 && !r.out && !r.scored)
     }
