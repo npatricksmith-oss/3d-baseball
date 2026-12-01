@@ -1,5 +1,9 @@
 """agent-models §5.10 jump arithmetic from its formulas, with the v2-swing refit constants
-(2026-11-14): the hand-worked values in bb_game live.rs tests. Standard library only."""
+(2026-11-14): the hand-worked values in bb_game live.rs tests. Standard library only.
+
+Owner Q84 (2026-12-01): a fielder leans on the evidence only, how far his reads move the
+expected direction from the batter's average (his typical pull), not on where that average
+lies against his own line. The zone gate still asks that he expects the ball near his line."""
 import math
 A,B,R = 6.91, 0.939, 18.0          # spray = A + B*face, resid
 LA,LB,LR = 184.10, -1213.3, 3.1     # face = LA + LB*lead (deg, deg/s), resid
@@ -20,7 +24,9 @@ def jumps(face, face_sigma, right=True, prior_only=False):
     for i,phi in enumerate(ANG):
         if i<2: out.append(0.0); continue
         off=est-phi; zone=ZONE[1] if i>=6 else ZONE[0]
-        out.append(0.0 if abs(off)>zone else math.copysign(min(abs(off)/(2*s),1.0),off))
+        base = -MEAN_PULL if right else MEAN_PULL
+        ev = est-base
+        out.append(0.0 if abs(off)>zone else math.copysign(min(abs(ev)/(2*s),1.0),ev))
     return est,s,[round(x,4) for x in out]
 face = 60.4412-90
 print('face',face,'cue',A+B*face)

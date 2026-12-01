@@ -3013,10 +3013,17 @@ fn jump_from_reads(reads: &JumpReads, a: &FielderAttrs, i: usize, home: Vec3) ->
     if off.abs() > zone {
         return Vec3::ZERO;
     }
-    let commit = a.jump_gain * (off.abs() / (JUMP_FULL_SIGMAS * s_post)).min(1.0);
+    // He leans on the evidence only (owner Q84, 2026-12-01, saved play seed 58186 play 86): how
+    // far his reads move the expected direction from the batter's average (his typical pull,
+    // `MEAN_PULL_DEG`), not where that average lies against his own line. Leaning on the
+    // average sent a middle infielder toward second on nearly every ball in play (26 and 28 of
+    // 29 in that game, never the other way). With no useful read he stays set.
+    let base = if right { -MEAN_PULL_DEG } else { MEAN_PULL_DEG }.to_radians();
+    let evidence = wrap_pi(est - base);
+    let commit = a.jump_gain * (evidence.abs() / (JUMP_FULL_SIGMAS * s_post)).min(1.0);
     // Toward larger spray angle (toward right field) across his line from home.
     let across = Vec3::new(m::cos(phi), -m::sin(phi), 0.0);
-    across * (off.signum() * a.speed * commit)
+    across * (evidence.signum() * a.speed * commit)
 }
 
 /// The orchestrator's side of a fielder's jump (agent-models §5.10): his reads of the true
@@ -11947,12 +11954,14 @@ mod tests {
     // 60.4412° (face −29.5588°) is a cue at 6.91 + 0.939 × (−29.5588) = −20.8457°, with σ 18.0°
     // (the scatter about the fit; no read error). k = 20.5²/(20.5² + 18²) = 0.564662, so the
     // estimate is −1.83 − 0.564662 × 19.0157 = −12.5675°, σ = 20.5 × 18 / √(20.5² + 18²) =
-    // 13.5259°. Offsets against 2σ = 27.0518° (zones 20° infield, 25° outfield): SS +0.4325° →
-    // +0.0160; LF +17.4325° → +0.6444; CF −12.5675° → −0.4646; 1B, 2B, 3B (23.43°) and RF
-    // outside their zones; the pitcher and catcher never. A left-hander's mirror image (yaw
-    // −60.4412°, prior +1.83°) gives +12.5675°: 2B −0.0160, CF +0.4646, RF −0.6444, the rest 0.
-    // With no bat read, the prior alone: the shortstop, 11.17° off it, at 11.17/(2·20.5) =
-    // 0.2724. (Worked by `analysis/oracle/anticipation_jumps.py`, from §5.10.)
+    // 13.5259°. Zones (20° infield, 25° outfield) about each man's line: SS, LF and CF are in;
+    // 1B, 2B, 3B (23.43°) and RF outside; the pitcher and catcher never. Owner Q84: each leans
+    // on the evidence, the estimate against the batter's average −1.23°: −11.3375° against
+    // 2σ = 27.0518° → −0.4191 (toward left field) for all three. A left-hander's mirror image
+    // (yaw −60.4412°, prior +1.83°) gives +12.5675°: 2B, CF and RF +0.4191, the rest 0. With no
+    // bat read, the prior alone: −0.6° of evidence, −0.6/(2·20.5) = −0.0146 for the shortstop
+    // (before Q84, 11.17° off his line, 0.2724). (Worked by
+    // `analysis/oracle/anticipation_jumps.py`, from §5.10.)
     fn symmetric_jump_test_positions() -> [Vec3; 9] {
         let p = |d_ft: f64, deg: f64| {
             let d = d_ft * 0.3048;
@@ -11981,11 +11990,11 @@ mod tests {
         let jumps = |inp: &LiveInput| -> Vec<f64> { (0..9).map(|i| jump_at_contact(inp, i, home[i]).dot(toward_rf(i)) / inp.fattrs[i].speed).collect() };
         inp.bat_yaw = Some(60.4412_f64.to_radians());
         let rhb = jumps(&inp);
-        let expect_r = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0160, 0.6444, -0.4646, 0.0];
+        let expect_r = [0.0, 0.0, 0.0, 0.0, 0.0, -0.4191, -0.4191, -0.4191, 0.0];
         inp.bats = bb_observe::Hand::Left;
         inp.bat_yaw = Some((-60.4412_f64).to_radians());
         let lhb = jumps(&inp);
-        let expect_l = [0.0, 0.0, 0.0, -0.0160, 0.0, 0.0, 0.0, 0.4646, -0.6444];
+        let expect_l = [0.0, 0.0, 0.0, 0.4191, 0.0, 0.0, 0.0, 0.4191, 0.4191];
         for i in 0..9 {
             assert!((rhb[i] - expect_r[i]).abs() < 1e-3, "right-hander, fielder {i}: {:.4}", rhb[i]);
             assert!((lhb[i] - expect_l[i]).abs() < 1e-3, "left-hander, fielder {i}: {:.4}", lhb[i]);
@@ -11993,7 +12002,9 @@ mod tests {
         inp.bats = bb_observe::Hand::Right;
         inp.bat_yaw = None;
         let blind = jumps(&inp);
-        assert!((blind[5] - 11.17 / 41.0).abs() < 1e-3, "shortstop on the prior alone: {:.4}", blind[5]);
+        // On the prior alone (the location's 0.6° of pull beyond the batter's average) he barely
+        // leans (owner Q84: on the evidence only; before, 11.17/41 = 0.2724 toward second).
+        assert!((blind[5] - -0.0146).abs() < 1e-3, "shortstop on the prior alone: {:.4}", blind[5]);
     }
 
     // Codex anticipation review #1: before his reaction time a fielder reads the bat, not the
@@ -12030,11 +12041,11 @@ mod tests {
     // lead read perfectly: 0.176097 s says face = 184.10° − 1213.3 × 0.176097 = −29.5585°, with
     // the fit's 3.1° of scatter; that face is a cue at −20.8454°, σ = √((0.939 × 3.1)² + 18²) =
     // 18.2348°. Against the −1.83° prior (σ 20.5°): estimate −12.4464°, σ 13.6243°, 2σ =
-    // 27.2486°: SS +0.0203, LF +0.6442, CF −0.4568, the rest 0. The left-hander's mirror image
-    // (the lead is the same for either side; prior +1.83°): 2B −0.0203, CF +0.4568, RF −0.6442.
+    // 27.2486°; on the evidence (owner Q84), −11.2164° from the batter's −1.23°: SS, LF, CF
+    // −0.4116, the rest 0. The left-hander's mirror image (the lead is the same for either side;
+    // prior +1.83°): 2B, CF, RF +0.4116.
     // With the bat-angle read too, at the same face and σ 10°, the two face reads fuse to σ =
-    // 10 × 3.1 / √(10² + 3.1²) = 2.9610°: estimate −12.4569°, σ 13.6158°: SS +0.0199, LF
-    // +0.6442, CF −0.4574. One read of the face, not two cues: had the bat read been fused as a
+    // 10 × 3.1 / √(10² + 3.1²) = 2.9610°: estimate −12.4569°, σ 13.6158°: SS, LF, CF −0.4123. One read of the face, not two cues: had the bat read been fused as a
     // second spray cue the estimate would be −15.05°. (v2 swing refit, 2026-11-14.)
     #[test]
     fn the_swing_lead_moves_the_jump_toward_the_side_it_reads() {
@@ -12059,22 +12070,22 @@ mod tests {
                 assert!((got[i] - want[i]).abs() < 1e-3, "{what}, fielder {i}: {:.4} (want {:.4})", got[i], want[i]);
             }
         };
-        check(&jumps(&inp), [0.0, 0.0, 0.0, 0.0, 0.0, 0.0203, 0.6442, -0.4568, 0.0], "right-hander, lead alone");
+        check(&jumps(&inp), [0.0, 0.0, 0.0, 0.0, 0.0, -0.4116, -0.4116, -0.4116, 0.0], "right-hander, lead alone");
         inp.bats = bb_observe::Hand::Left;
-        check(&jumps(&inp), [0.0, 0.0, 0.0, -0.0203, 0.0, 0.0, 0.0, 0.4568, -0.6442], "left-hander, lead alone");
+        check(&jumps(&inp), [0.0, 0.0, 0.0, 0.4116, 0.0, 0.0, 0.0, 0.4116, 0.4116], "left-hander, lead alone");
         // The belief side directly: a bat read that landed exactly on 60.4412°, believed to
         // carry 10° of error (through `jump_at_contact` the read itself would be scattered).
         let reads = JumpReads { pitch_x: 0.0, bat_yaw: Some(60.4412_f64.to_radians()), lead: Some(0.176097), bats: bb_observe::Hand::Right };
         let both: Vec<f64> = (0..9).map(|i| jump_from_reads(&reads, &inp.fattrs[i], i, home[i]).dot(toward_rf(i)) / inp.fattrs[i].speed).collect();
-        check(&both, [0.0, 0.0, 0.0, 0.0, 0.0, 0.0199, 0.6442, -0.4574, 0.0], "right-hander, lead and bat");
+        check(&both, [0.0, 0.0, 0.0, 0.0, 0.0, -0.4123, -0.4123, -0.4123, 0.0], "right-hander, lead and bat");
     }
 
     // A read that puts the ball behind the batter is discarded. The fielder falls back on
     // his other reads. (a) A perfect bat read at 179.999° (barrel at the catcher) with no lead
-    // leaves the pitch prior alone, the shortstop at 11.17 / (2 × 20.5) = 0.2724 as in
+    // leaves the pitch prior alone, the shortstop at −0.0146 as in
     // `fielders_jump_toward_the_side_they_read`. (b) A wild lead read (0.40 s: face −301°)
-    // beside a good bat read: the bat read alone decides (+0.0160 for the shortstop, from that
-    // test). (c) The good lead read beside the bad bat read: the lead alone decides (+0.0203,
+    // beside a good bat read: the bat read alone decides (−0.4191 for the shortstop, from that
+    // test). (c) The good lead read beside the bad bat read: the lead alone decides (−0.4116,
     // from `the_swing_lead_moves_the_jump_toward_the_side_it_reads`).
     #[test]
     fn an_implausible_read_is_discarded_for_the_other_reads() {
@@ -12091,17 +12102,17 @@ mod tests {
         let ss = |inp: &LiveInput| jump_at_contact(inp, SS, home[SS]).dot(toward_rf) / inp.fattrs[SS].speed;
         inp.bat_yaw = None;
         let prior_only = ss(&inp);
-        assert!((prior_only - 11.17 / 41.0).abs() < 1e-3, "prior alone: {prior_only:.4}");
+        assert!((prior_only - -0.0146).abs() < 1e-3, "prior alone: {prior_only:.4}");
         inp.bat_yaw = Some(179.999_f64.to_radians());
         assert_eq!(ss(&inp), prior_only, "a bat read behind the batter is discarded, not a reason to stand still");
         inp.bat_yaw = Some(60.4412_f64.to_radians());
         inp.swing_lead = Some(0.40);
         let got = ss(&inp);
-        assert!((got - 0.0160).abs() < 1e-3, "the wild lead is discarded, the bat read decides: {got:.4}");
+        assert!((got - -0.4191).abs() < 1e-3, "the wild lead is discarded, the bat read decides: {got:.4}");
         inp.bat_yaw = Some(179.999_f64.to_radians());
         inp.swing_lead = Some(0.176097);
         let got = ss(&inp);
-        assert!((got - 0.0203).abs() < 1e-3, "the bad bat read is discarded, the lead decides: {got:.4}");
+        assert!((got - -0.4116).abs() < 1e-3, "the bad bat read is discarded, the lead decides: {got:.4}");
     }
 
     // Codex anticipation review #3. (a) Fusion on the circle has no seam: fusing a prior at
