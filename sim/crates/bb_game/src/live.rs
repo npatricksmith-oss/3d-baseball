@@ -110,6 +110,13 @@ const OVERRUN_DECEL: f64 = 4.0;
 /// from first; a youth drill marks "25% of the way towards second" (6.9 m) as an aggressive
 /// turn (Dugout Captain, "Base Hit Turns"). Provisional: a little short of that.
 const TURN_M: f64 = 6.0;
+/// The shortest turn he aims for, m [E]: if not even this is safe he runs through the bag.
+/// From 8 m/s his legs need 6.7 m to stop (`BRAKE`), so a short turn carries him past its
+/// mark and back, as `run_time_to_stop` (his own legs) times it; two strides, unsourced.
+const TURN_MIN_M: f64 = 3.0;
+/// How far short of a runner ahead, still between first and second, the batter-runner's turn
+/// stops at most, m [E]: room for the two not to touch (about an arm and a stride).
+const TURN_CLEAR_M: f64 = 2.0;
 /// The speed he walks back to first at after an overrun, m/s [E].
 const OVERRUN_RETURN_MPS: f64 = 2.5;
 /// Runner positions go to the rules engine every this many ticks (30 Hz, rules-spec §2
@@ -8212,6 +8219,38 @@ impl<'a> Sim<'a> {
     /// home first: by a typical runner's legs from where he is and how
     /// fast he is moving, `FOLLOW_GAP_S` ahead of this runner's own best time there, so that
     /// following him is never passing him (Codex runner-decision review P1).
+    /// How far past first the batter-runner `k`, crossing the bag, takes his turn (agent-models
+    /// §6.2): the farthest point up to `TURN_M`, in half metres, from which he believes he is
+    /// back on the bag before the ball and a tag (his legs out to it and back from rest,
+    /// against his read of the ball's time to first, with his caution, `caution_z`). `None`
+    /// when not even `TURN_MIN_M` is safe: he runs through the bag instead.
+    fn turn_depth(&self, k: usize) -> Option<f64> {
+        let r = &self.r[k];
+        let n = r.decisions;
+        let v = r.direction * r.v;
+        let ball = self.ball_time_to(k, 1, 2 * n + 1, self.t) + self.inp.tag_up.typical_tag_s;
+        let adv = &self.inp.advance;
+        // Never up to a runner ahead still short of second (holding partway on a fly, or
+        // reading): `TURN_CLEAR_M` short of where he is seen (passing him is an out, OBR 5.09(b)(9)).
+        let room = self.r.iter().filter(|o| o.id != r.id && !self.runner_sees_out(k, o) && !o.scored && o.start > r.start && o.s < 2.0 * BASE_L).map(|o| o.s - BASE_L - TURN_CLEAR_M).fold(TURN_M, f64::min);
+        let mut x = room.min(TURN_M);
+        while x >= TURN_MIN_M - 1e-9 {
+            let back = run_time_to_stop(x, v, r.vmax, r.tau) + run_time_to_stop(x, 0.0, r.vmax, r.tau);
+            if (ball - (self.t + back)) / adv.sigma_race_s - adv.caution_z >= 0.0 {
+                return Some(x);
+            }
+            x -= 0.5;
+        }
+        None
+    }
+
+    /// Whether a runner ahead of runner `k`, between first and second, is seen coming back
+    /// toward first: the batter-runner on his turn gives the base back to him.
+    fn runner_ahead_returning_to_first(&self, k: usize) -> bool {
+        let r = &self.r[k];
+        self.r.iter().any(|o| o.id != r.id && !self.runner_sees_out(k, o) && !o.scored && o.start > r.start && o.s < 2.0 * BASE_L && o.direction * o.v < -SEEN_MOVING_MPS)
+    }
+
     /// Whether a runner ahead of runner `k` is seen standing on base `b` itself (within 0.5 m,
     /// not moving forward for `HOLD_READ_S`): what ends the batter-runner's turn at first.
     fn base_stood_on_ahead(&self, k: usize, b: u8) -> bool {
@@ -8887,7 +8926,9 @@ impl<'a> Sim<'a> {
             // second itself (a runner holding partway short of it may yet go on), and then for
             // good: a later chance at second is a new decision from first.
             let turning = self.r[k].turn_s.is_some();
-            if g as f64 * BASE_L > self.r[k].s && self.base_held_ahead(k, g) && (!turning || self.base_stood_on_ahead(k, g)) && !forced_here && !self.return_crowded(k, back) {
+            if turning && self.runner_ahead_returning_to_first(k) {
+                self.r[k].goal = 1;
+            } else if g as f64 * BASE_L > self.r[k].s && self.base_held_ahead(k, g) && (!turning || self.base_stood_on_ahead(k, g)) && !forced_here && !self.return_crowded(k, back) {
                 self.r[k].goal = back;
                 self.r[k].turned_back = (!turning).then_some(g);
             } else if let Some(g0) = self.r[k].turned_back {
@@ -9022,15 +9063,16 @@ impl<'a> Sim<'a> {
                         m::hypot(p.x, p.y) > INFIELD_BREAK_R
                     };
                     self.runner_decide(k, b);
+                    let turn = if turn_ball && self.r[k].start == 0 && b == 1 && mdir > 0.0 && self.r[k].goal == 1 { self.turn_depth(k) } else { None };
                     let r = &mut self.r[k];
                     // A batter-runner stopping at first runs through it (agent-models §6.2), unless
                     // the ball is out beyond the infield: then he rounds the bag and stops on his
                     // turn, still able to go on (when second clears, or on what he sees next) or
                     // come back.
                     if r.start == 0 && b == 1 && mdir > 0.0 && r.goal == 1 {
-                        if turn_ball {
+                        if let Some(x) = turn {
                             r.goal = 2;
-                            r.turn_s = Some(BASE_L + TURN_M);
+                            r.turn_s = Some(BASE_L + x);
                             r.turn_blocked = r.waiting;
                             r.waiting = false;
                         } else {
