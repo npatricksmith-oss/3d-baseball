@@ -65,6 +65,24 @@ pub struct FielderAttrs {
     pub tag_apply_s: f64,
 }
 
+/// What a tag at home adds to the tagger's `tag_apply_s`, s [E, unsourced] (owner Q86,
+/// 2026-12-01; docs/calibration/2026-12-01-extra-base-race.md): a play at the plate is the
+/// catcher taking a long throw, often off line or on a hop, and sweeping a tag on a sliding
+/// runner, not the infielder's quick tag at a bag. With it the tag at home is 0.55 s. *Why:*
+/// every measured part of the race home (the throw's flight, its speed, the runner's speed)
+/// agrees with its source, yet the ball won it about 0.3 s more often than major-league
+/// send and safe rates allow (second to home on a single 52% against 61.7%), while first to
+/// third, which has no play at the plate, was right. No published measurement of a
+/// catcher's receive-and-tag was found; one replaces this when found.
+pub const HOME_TAG_EXTRA_S: f64 = 0.30;
+
+/// The extra time a tag play at base `base` (4 = home) takes beyond the tagger's
+/// `tag_apply_s`: [`HOME_TAG_EXTRA_S`] at home, nothing elsewhere. Runners and fielders know
+/// it (league knowledge, like the typical tag).
+pub fn tag_extra_at(base: u8) -> f64 {
+    if base == 4 { HOME_TAG_EXTRA_S } else { 0.0 }
+}
+
 /// Grade-50 `ArmStrength` by position, mph: the league means of Statcast's arm-strength
 /// leaderboard (Baseball Savant, 2026 as displayed; docs/calibration/2026-11-14-sources.md),
 /// which is each player's mean over his max-effort throws (the top 1% at first base, 5% for other infielders, 10% for outfielders), at the

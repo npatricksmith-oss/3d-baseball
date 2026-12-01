@@ -15,7 +15,7 @@ use bb_rules::{AgentId, Event, Input, OutKind, PlayState, ReleaseKind, RulesStat
 use bb_agents::motor::{ThrowNoise, execute_throw};
 use bb_agents::throwing::{self, SetUp};
 
-use crate::play::{FielderAttrs, RunnerIn, base_pos, home_positions_for, run_dist, run_time};
+use crate::play::{FielderAttrs, RunnerIn, base_pos, home_positions_for, run_dist, run_time, tag_extra_at};
 
 /// Opt-in, read-only A4 evidence. Never consulted by the option evaluation.
 pub mod choice_trace;
@@ -4185,7 +4185,7 @@ impl<'a> Sim<'a> {
             let to_bag = run_time_to_stop(off, -speed, r.vmax, r.tau);
             if plausible.clone().any(|read| {
                 read.t - self.t >= to_bag
-                    && TYPICAL_TRANSFER + typical_throw_time(read.at.norm(), self.cut_seen(None, read.at, 4)) + tag.typical_tag_s >= to_home
+                    && TYPICAL_TRANSFER + typical_throw_time(read.at.norm(), self.cut_seen(None, read.at, 4)) + tag.typical_tag_s + tag_extra_at(4) >= to_home
             }) {
                 return None;
             }
@@ -4297,7 +4297,7 @@ impl<'a> Sim<'a> {
         // staying, the next base and the one after (a runner with time in hand goes on).
         let on = |s: f64, v0: f64, t0: f64| {
             let mut value = f64::NEG_INFINITY;
-            for (b, tag_b) in [(next, tag_s), (next + 1, tag.typical_tag_s)] {
+            for (b, tag_b) in [(next, tag_s), (next + 1, tag.typical_tag_s + tag_extra_at(next + 1))] {
                 if b > 4 {
                     break;
                 }
@@ -4322,7 +4322,7 @@ impl<'a> Sim<'a> {
                 let after = self.advance_values_after(k, start, c.t, true);
                 // Tagging up from the bag on the catch with his anticipated start.
                 let run = tag_up_time(tag, tag.react_s, BASE_L, r.vmax, r.tau);
-                let throw = TYPICAL_TRANSFER + typical_throw_time(m::hypot(base_pos(next).x - c.at.x, base_pos(next).y - c.at.y), self.cut_seen(None, c.at, next)) + tag.typical_tag_s;
+                let throw = TYPICAL_TRANSFER + typical_throw_time(m::hypot(base_pos(next).x - c.at.x, base_pos(next).y - c.at.y), self.cut_seen(None, c.at, next)) + tag.typical_tag_s + tag_extra_at(next);
                 let v_tag = best(chance(throw - run), &after);
                 // Gone now: back to the bag from where he is when he sees the call.
                 let gone = (c.t + react - self.t).max(0.0);
@@ -4442,7 +4442,7 @@ impl<'a> Sim<'a> {
         let tag = self.inp.tag_up;
         let run = tag_up_time(tag, tag.react_s, BASE_L, r.vmax, r.tau);
         let target = base_pos(next);
-        let throw = TYPICAL_TRANSFER + typical_throw_time(m::hypot(target.x - c.at.x, target.y - c.at.y), self.cut_seen(None, c.at, next)) + tag.typical_tag_s;
+        let throw = TYPICAL_TRANSFER + typical_throw_time(m::hypot(target.x - c.at.x, target.y - c.at.y), self.cut_seen(None, c.at, next)) + tag.typical_tag_s + tag_extra_at(next);
         let adv = &self.inp.advance;
         bb_agents::running::phi((throw - run) / adv.sigma_race_s - adv.caution_z) < TAG_HOPELESS_P
     }
@@ -8081,7 +8081,7 @@ impl<'a> Sim<'a> {
         let value = |j: usize, base: u8, runner_at: f64, ball_at: f64| {
             let r = &self.r[j];
             let force = self.runner_forced(k, j) && base == r.start + 1 && r.s < base as f64 * BASE_L;
-            let p = phi((runner_at - ball_at - if force { 0.0 } else { tag }) / RACE_SIGMA_S);
+            let p = phi((runner_at - ball_at - if force { 0.0 } else { tag + tag_extra_at(base) }) / RACE_SIGMA_S);
             if p > RACE_MIN_P { p * p * out_weight_at(base, self.runner_outs(k), force) } else { 0.0 }
         };
         let mine = value(k, b, my_at, own);
@@ -8335,7 +8335,7 @@ impl<'a> Sim<'a> {
     /// to the base after his own: once there, every base on is a tag play (OBR 5.09(b)(6)),
     /// for the batter-runner too (review 2026-11-23, P2-2).
     fn race_tag_s(&self, k: usize, at_base: u8) -> f64 {
-        if self.runner_forced(k, k) && at_base == self.r[k].start { 0.0 } else { self.inp.tag_up.typical_tag_s }
+        if self.runner_forced(k, k) && at_base == self.r[k].start { 0.0 } else { self.inp.tag_up.typical_tag_s + tag_extra_at(at_base + 1) }
     }
 
     fn caught(&self) -> bool {
@@ -8522,7 +8522,7 @@ impl<'a> Sim<'a> {
         let draw = rr.truncated_normal(4.0);
         let noise = RUNNER_TIMING_SIGMA_S * draw;
         let margin = |t_ball: f64, t_self: f64| t_ball + tag_s - (self.t + t_self) + noise;
-        let (m_on, m_back) = (margin(ball_on, t_on), margin(ball_back, t_back));
+        let (m_on, m_back) = (margin(ball_on, t_on) + tag_extra_at(next), margin(ball_back, t_back) + tag_extra_at(from));
         // Whether he believes he makes each base at all (better than even), and which he
         // chooses by what each is worth (§6.3).
         // With two out the coach's send home has its own caution on the way home only; the way
@@ -9232,8 +9232,10 @@ impl<'a> Sim<'a> {
             let touch = Self::touch_s(r);
             let nearest = (touch / BASE_L).round();
             let on_base = nearest >= 1.0 && (touch / BASE_L - nearest).abs() * BASE_L < ON_BAG_TAG_M;
-            // A tag takes him `tag_apply_s` from securing the ball (agent-models §6.4).
-            if !on_base && self.t + 1e-9 >= self.secured_at + fd.a.tag_apply_s && self.tag_distance(r, fd.pos) < fd.a.throw_choice.tag_reach_m {
+            // A tag takes him `tag_apply_s` from securing the ball (agent-models §6.4), and
+            // `HOME_TAG_EXTRA_S` more on a runner going home (owner Q86).
+            let tag_s = fd.a.tag_apply_s + if r.goal == 4 { tag_extra_at(4) } else { 0.0 };
+            if !on_base && self.t + 1e-9 >= self.secured_at + tag_s && self.tag_distance(r, fd.pos) < fd.a.throw_choice.tag_reach_m {
                 let id = r.id;
                 self.emit(Input::TagContact { t: self.t, fielder: fd.id, runner: id, holding_ball: true });
                 if self.done {
@@ -9399,7 +9401,7 @@ impl<'a> Sim<'a> {
             Some(o) => {
                 let v = self.throw_speed(by, tgt, su.hurry(since)) * su.speed_mult(su.hurry(since));
                 let d = (tgt - fd.pos).norm();
-                let tag = if o.force { 0.0 } else { self.f[receiver].a.tag_apply_s };
+                let tag = if o.force { 0.0 } else { self.f[receiver].a.tag_apply_s + tag_extra_at(b) };
                 let cut = self.cut_seen(Some(by), fd.pos, b);
                 let ball_at = |e: f64| (self.t + direct_time(e * v, d, cut)).max(race.receiver_at) + 0.05 + tag;
                 (0..=20).map(|i| throwing::EFFORT_MIN + (1.0 - throwing::EFFORT_MIN) * i as f64 / 20.0).find(|&e| o.runner_at - ball_at(e) >= SAFE_MARGIN_S).unwrap_or(1.0)
