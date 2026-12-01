@@ -1,6 +1,6 @@
 # Task List
 
-**Last updated:** 2026-12-01 (cloud first run; owner Q81: the Coordinator builds, only reviews go out).
+**Last updated:** 2026-12-01 (D24 and D25 built in the cloud and merged; Q85 open).
 
 What is next and what is open. Other files hold the rest:
 
@@ -17,13 +17,14 @@ Status: `[ ]` not started · `[~]` partly done · `[?]` needs an owner decision
 
 ## Resume here (2026-12-01)
 
-**State.** `main` clean, nothing running (2026-12-01). Runs 4.24 [4.24]. Cloud first run 2026-12-01: tests pass, standard run equals the ledger; game-changing work can be merged from there ([docs/cloud.md](docs/cloud.md), owner Q83).
+**State.** `main` clean, nothing running. Runs 3.91 [4.04] after D24 and D25 ([review](docs/reviews/2026-12-01-opus-d24-review.md)).
+
+**Waiting on the owner: Q85** (review P1-2): under Q84 corner outfielders lean only toward the line. Keep (recommended), or lean toward where his reads put the ball. If changed: code, oracle, tests, lean count, re-measure.
 
 **Next:**
-- **Build D24 (Q76–Q80) plus play 86's first read:** the Coordinator's job in `live.rs`, Opus review.
-- **The pitcher's delivery:** rebuilt, merged 2026-12-01 (player-visuals §8); owner yet to watch. Deferred: §8 fps line not re-measured.
+- **The pitcher's delivery:** rebuilt 2026-12-01 (player-visuals §8); owner yet to watch. §8 fps not re-measured.
 - Swing follow-up: per-batter stance/style variations (leg kick, open/closed foot placement, crouch depth, finish height).
-- Swing review P3-3: no strip frame of the recovery (he pops to standing after a hit) or of a checked swing. P3-4: low-and-away contacts under the pelvis clamp (`Shift.Z ≥ −0.5`) untested at the corners.
+- Swing review P3-3: no strip frame of the recovery or a checked swing. P3-4: low-away contacts under the pelvis clamp untested at the corners.
 
 **Open (ledger §5):** double plays 13.0% (MLB 9.8%); ground-dive leftovers ([note](docs/calibration/2026-11-23-of-ground-dive.md) §9).
 
@@ -35,7 +36,7 @@ One `sim/crates/bb_game/src/live.rs` job at a time. Each job gets a ledger row a
 
 ### 1. Runners (agent-models §6.3–§6.4; [decision-model note](docs/calibration/2026-11-15-runner-decision-model.md))
 
-- [~] **The runner's start (Q27; rebuilt 2026-11-30, agent-models §6.1).** He chooses a close, normal or big lead before the pitch and shuffles from the leg lift on every pitch (3 m/s at 0.40 s), the same whether or not it is hit; a take stops him and walks him back. Open: his leads are about 1.5 m bigger than 2015 tracking; no jump noise; pickoffs next. Early bounces respect the read clock. Runners brake for partway holds and returns, and the rules judge the retouch.
+- [~] **The runner's start (Q27; rebuilt 2026-11-30, agent-models §6.1).** He chooses a close, normal or big lead before the pitch and shuffles from the leg lift on every pitch (3 m/s at 0.40 s), the same whether or not it is hit; a take stops him and walks him back. Leads since Q80: 3.1/4.1/2.1 m (2015 tracking off first; second and third unsourced, review P3-1); the advance fit no longer holds (first to third 29.6%, second to home 51.8%; MLB 31.7/61.7%): per Q80, look in the read and the throws. No jump noise; pickoffs next. Early bounces respect the read clock. Runners brake for partway holds and returns, and the rules judge the retouch.
   - Double-offs on 25–50° flies: 0 per 300 games (MLB about 4; fresh relook noise; [fly-read review](docs/reviews/2026-11-19-opus-fly-read-review.md) P3-5). Long liners read 20–40 m off late ([note](docs/calibration/2026-11-19-fly-read.md#open)).
   - Open, diagnosed 2026-11-23 ([note](docs/calibration/2026-11-23-runner-start-open.md)): two-out sends: Q38 (merged). Dive back: Q39 (merged, below). Late-flight read and tag-up relook merged ([note](docs/calibration/2026-11-23-late-catch-read.md); open: its §6): second to home, 0–1 out, 43.1% → 46.0% (MLB 49.1%).
   - Deferred P3s left (runner-start note §5): runner-timing P3-1, P3-2.
@@ -54,7 +55,7 @@ One `sim/crates/bb_game/src/live.rs` job at a time. Each job gets a ledger row a
 ### 2. Fielding
 
 - [ ] Ground-ball hits .308 against .245.
-- [ ] **Approach follow-ups** ([approach note](docs/calibration/2026-11-20-approach.md) §7; [review](docs/reviews/2026-11-20-opus-approach-review.md)): outfield pickup-to-release 1.05 → 1.12 s from the honest braked take (can he brake at full reach when the planned speed is well above a stop?); first to third on singles 36.4% against 31.7% (Q32's across charge; the crow hop in the plan and the angle from contact did not move it); the pop-up hit rise is untraced; `outfield_round_base` ignores the runner's direction and the tag time (review P3-2); two tests partly restate their formula (P3-5); the typical-spin test's comment quotes probe medians (875/919/901) where the test itself reads 962 at 15°/105 mph, the cell to refit first.
+- [ ] **Approach follow-ups** ([approach note](docs/calibration/2026-11-20-approach.md) §7; [review](docs/reviews/2026-11-20-opus-approach-review.md)): outfield pickup-to-release 1.05 → 1.12 s from the honest braked take (can he brake at full reach when the planned speed is well above a stop?); first to third on singles 36.4% against 31.7% (Q32's across charge; the crow hop in the plan and the angle from contact did not move it); the pop-up hit rise is untraced; `outfield_round_base` ignores the runner's direction and the tag time (review P3-2); two tests partly restate their formula (P3-5); the typical-spin test's comment quotes probe medians (875/919/901) where the test itself reads 962 at 15°/105 mph, the cell to refit first (on D24 it missed by 1 rpm, 527 vs 758; the test now takes 48 games).
 - [ ] A fielder who misses a catch stands still beside the dead ball for about a second before picking it up (approach review P3-7; seed 207 play 66; on main before the approach too; maybe the once-a-second recall).
 - [ ] Revisit the geometric routine-play gate using catch-probability bins (calibration-targets §4.6).
 - [ ] **Depth read follow-ups** ([note](docs/calibration/2026-11-24-depth-read.md) §7): the cue in the track's looks, the call's doubt, the runners' reads, a ball off a wall in the air; eye-height bob.
@@ -69,7 +70,7 @@ One `sim/crates/bb_game/src/live.rs` job at a time. Each job gets a ledger row a
 - [ ] No lost-ball state. The fly-hit deficit against matched catch-probability bins. An on-time caller displaced by a later teammate.
 - [ ] **Sim causes, plays 83, 89** ([note](docs/calibration/2026-11-30-fielder-anim.md)): early under a fly he catches at the 2.4 m ceiling; first steps loop 1.5 s; a 10 m feed goes 37 m/s from 1.8 m.
 - [ ] A receiver on a bag has no stretch for a wide throw (owner's saved plays 86, 5593/3).
-- [ ] Owner's seed-58186 play 9: an outfielder at the wall pulls up, hits it, feels for it with a hand or jumps (observations.md). Plays 58, 73, 83, 86, 89, 97 are with workers 2 and 3.
+- [ ] Owner's seed-58186 play 9: an outfielder at the wall pulls up, hits it, feels for it with a hand or jumps (observations.md). Plays 58, 73, 89, 97: built (D24); 83, 86: open items above.
 - [ ] Owner's seed-5593 plays (observations.md): 52, fielders stop too quickly converging on a fly; 56, the third baseman neither tags nor throws to second, then throws to first. Client: 18, no ball shadow on a pitch.
 - [ ] Owner's saved plays on throws and covering (observations.md): 56, 107, 142, 32 (set before throwing when there is time; trace how hurried each throw was before changing anything), 19, 52, 63, 159, 26, 68, 147.
 
@@ -77,9 +78,8 @@ One `sim/crates/bb_game/src/live.rs` job at a time. Each job gets a ledger row a
 
 - [ ] **Who goes out as relay man depends on the outfielder's arm** (catch-throw re-review P3-2, agent-models §5.7): the relay man goes out past a fixed 80 m (grade 50's crossover); for a strong arm the throw through the cutoff man would be 0.1–0.2 s quicker. Decide from the arm (known by scouting) with the crossover tables. Also (re-review P3-3): the cutoff man, sent when the ball is down, is still on his way at the release on quick plays.
 - [ ] **A base receiver's catch-and-throw is unsourced** (relay review P3-3): 0.7 × `Transfer` with the hurry, as quick as 0.28 s (27 of 71 receivers hurried per 100 games). Statcast's catcher exchange (mean 0.73 s, elite 0.64 s) is the nearest analogue; use it to replace `RELAY_TRANSFER_FRAC` and its hurry.
-- [ ] **With no play, hit the cutoff man** (plays 58, 73, [note](docs/calibration/2026-11-30-fielding-decisions.md) §1): 60–80 m throws to second past the relay man, 10 a game; a base taken on 1. Then the cut call (Q32, §5.5).
-- [ ] **No-play jog-in** (play 97, note §4): infielders past the dirt throw to second (1.8 a game); inside it, stand.
-- [ ] **Infield backups, runner on first** (play 89, note §3): P idle till the throw (56%), nobody behind first (48%); far-side OF behind second, P behind first.
+- [ ] **The cut call after Q76** (Q32, §5.5): the cutoff man lets some no-play throws go through to second (seed 2 play 116).
+- [ ] **D24 review leftovers** ([review](docs/reviews/2026-12-01-opus-d24-review.md) P3-3): the flip's estimate assumes a 1.8 m release and a set snap throw; a trotter's throw uses his catch's momentum. Client: no flip motion yet (observations 89).
 - [?] **Infielder stops dead as the ball goes past his dive** (play 86, note §5): proposal, dive anyway.
 - [ ] **Double plays after `work/dp-cover`: what the review left** ([review](docs/reviews/2026-11-21-opus-dp-cover-review.md); [dp-cover note](docs/calibration/2026-11-21-dp-cover.md) §4). (a) P2-2, pre-existing: a carrier to second (6U-3, 4U-3) is estimated as a pivot man (touch, then `pivot_s` 0.80 s, a turn and plant), but the world lets him throw on the tick after the touch with the set-up he spent carrying. The ball at first comes 0.09–0.51 s sooner than estimated; the force at second 0.20–0.23 s later than `carry_ball_at`. Fix both to one model (a turn and plant from his motion at the touch, `exchange_footwork_s(fd.vel, to_first)`), with a frozen 4U-3. (b) P3-3: the cover's pivot clock starts at the catch (world: the touch, 0.1–0.2 s later) and assumes full arm. (c) First-baseman-started double plays 35.9% (MLB 21.5%): the 3-6-3 pivot costs nothing; no slide (`PIVOT_SLIDE_DELAY_S` = 0, A6).
 - [ ] **Middle infielders with no job while a ground single is loose** ([note](docs/calibration/2026-11-21-mid-infield-jobs.md) §3). (a) A ball in the air not taken for a single (deep, or catchable by their estimate): no job the first call's 0.3 s ([liner note](docs/calibration/2026-11-21-liner-single-jobs.md) §5). (b) A ball another infielder could field: the ball-side man waits. (c) No job at the call on a chopper (51001/168). (f) Comebackers, nobody on: both middle infielders away 0.1–0.2 s (5 in 120 games; on 2 the 2B leaves second for the cutoff, 24/54, 32/107).
@@ -87,7 +87,7 @@ One `sim/crates/bb_game/src/live.rs` job at a time. Each job gets a ledger row a
 - [ ] **A single with a runner on third** (relay hand-overs note §5): the runner from third scores, so the standard throw goes to third (runner on first, shortstop cutting) or second; the game lines up for home until he scores.
 - [ ] **Relay leftovers** (relay hand-overs note §5): two men on one bag >0.5 s on 3 plays from item 6's gate (39/145, 95/176, 111/74); a corner man out before any infielder goes for the ball (117/38); the pitcher follows the third baseman between the cutoff home and third (93/183).
 - [ ] **Do fielders or runners start moving before contact on screen?** The camera cuts after contact (saved play 112); nobody checked the timeline's fielders and runners against `contact_s` (sim side).
-- [ ] **Infield judgment on the double play:** when to go for two, by score, inning, outs, runner speed and set-up (agent-models §5). Third basemen convert 48% of DP grounders (real 38%). Play 89 (note §2): pivot holds under p 0.3, 45 in 300 games.
+- [ ] **Infield judgment on the double play:** when to go for two, by score, inning, outs, runner speed and set-up (agent-models §5). Third basemen convert 48% of DP grounders (real 38%). Play 89: since Q77 the pivot man throws down to p 0.1 when nothing else can run; double plays 12.0% (MLB 9.8%).
 
 ### 4. Batting and scoring
 
