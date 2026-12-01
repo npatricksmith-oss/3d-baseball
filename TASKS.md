@@ -1,6 +1,6 @@
 # Task List
 
-**Last updated:** 2026-12-01 (D24 and D25 built in the cloud and merged; Q85 answered: keep).
+**Last updated:** 2026-12-01 (extra-base race diagnosed; Q86 waits on the owner).
 
 What is next and what is open. Other files hold the rest:
 
@@ -17,9 +17,9 @@ Status: `[ ]` not started · `[~]` partly done · `[?]` needs an owner decision
 
 ## Resume here (2026-12-01)
 
-**State.** `main` clean, nothing running. Runs 3.91 [4.04] after D24 and D25 ([review](docs/reviews/2026-12-01-opus-d24-review.md)).
+**State.** `main` clean, nothing running. Runs 3.91 [4.04].
 
-Nothing waits on the owner. Q85 (2026-12-01): the jump at contact stays as built (corner outfielders lean toward the line on a "pulled" read).
+**Waiting on the owner: Q86** ([note §4](docs/calibration/2026-12-01-extra-base-race.md#4-q86-owner)): the race home is ~0.3 s quick for the ball; recommended a 0.55 s catcher's receive-and-tag at home. When he rules, build it with a ledger row and an Opus review; count tag-ups from third too.
 
 **Next:**
 - **The pitcher's delivery:** rebuilt 2026-12-01 (player-visuals §8); owner yet to watch. §8 fps not re-measured.
@@ -36,7 +36,7 @@ One `sim/crates/bb_game/src/live.rs` job at a time. Each job gets a ledger row a
 
 ### 1. Runners (agent-models §6.3–§6.4; [decision-model note](docs/calibration/2026-11-15-runner-decision-model.md))
 
-- [~] **The runner's start (Q27; rebuilt 2026-11-30, agent-models §6.1).** He chooses a close, normal or big lead before the pitch and shuffles from the leg lift on every pitch (3 m/s at 0.40 s), the same whether or not it is hit; a take stops him and walks him back. Leads since Q80: 3.1/4.1/2.1 m (2015 tracking off first; second and third unsourced, review P3-1); the advance fit no longer holds (first to third 29.6%, second to home 51.8%; MLB 31.7/61.7%): per Q80, look in the read and the throws. No jump noise; pickoffs next. Early bounces respect the read clock. Runners brake for partway holds and returns, and the rules judge the retouch.
+- [~] **The runner's start (Q27; rebuilt 2026-11-30, agent-models §6.1).** He chooses a close, normal or big lead before the pitch and shuffles from the leg lift on every pitch (3 m/s at 0.40 s), the same whether or not it is hit; a take stops him and walks him back. Leads since Q80: 3.1/4.1/2.1 m (2015 tracking off first; second and third unsourced, review P3-1); second to home 52% (MLB 62%): the race home is ~0.3 s quick for the ball (Q86, [note](docs/calibration/2026-12-01-extra-base-race.md)). No jump noise; pickoffs next. Early bounces respect the read clock. Runners brake for partway holds and returns, and the rules judge the retouch.
   - Double-offs on 25–50° flies: 0 per 300 games (MLB about 4; fresh relook noise; [fly-read review](docs/reviews/2026-11-19-opus-fly-read-review.md) P3-5). Long liners read 20–40 m off late ([note](docs/calibration/2026-11-19-fly-read.md#open)).
   - Open, diagnosed 2026-11-23 ([note](docs/calibration/2026-11-23-runner-start-open.md)): two-out sends: Q38 (merged). Dive back: Q39 (merged, below). Late-flight read and tag-up relook merged ([note](docs/calibration/2026-11-23-late-catch-read.md); open: its §6): second to home, 0–1 out, 43.1% → 46.0% (MLB 49.1%).
   - Deferred P3s left (runner-start note §5): runner-timing P3-1, P3-2.

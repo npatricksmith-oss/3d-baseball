@@ -1,0 +1,68 @@
+# Why runners take too few extra bases: the race home (2026-12-01)
+
+**Job.** After D24 (owner Q80) runs fell to 3.91 [4.04] a team-game, and runners took fewer extra bases than MLB. The owner ruled that the cause is to be looked for in the runner's read and the throws, not in the leads (Q80 (b)). This note finds where the shortfall is and what it is made of. Branch `claude/project-thread-i58wct`, from main `6f7a5c7`. **No sim code was changed**: the two experiments below were temporary builds. So there is no ledger row. It ends with an owner question, **Q86**.
+
+Probe: `runner_timing` (one row per runner on first or second on a scorer-credited outfield single), games 0–299, as four runs of 75 games. Standard run on `6f7a5c7`: runs 3.91 [4.04], equal to the ledger's D24 row.
+
+## 1. Where the shortfall is
+
+All singles (`runner_timing` counts; MLB from the [decision-model note §1.1](2026-11-15-runner-decision-model.md#11-extra-bases-taken-from-baseball-references-league-baserunning-table), Baseball-Reference 2024):
+
+| | Sim | MLB |
+|---|---:|---:|
+| First to third on a single | 29.6% (331/1119) | 31.7% |
+| Second to home on a single | 52.2% (271/519) | 61.7% |
+
+First to third is within about 2 points. **The shortfall is second to home**, and only at the corners. Runner on second, outfield single, by the fielder (Retrosheet 2024 counts from the [runner-start note §1](2026-11-23-runner-start-open.md#1-two-out-sends-from-second-on-singles)):
+
+| Sent home | Left | Center | Right |
+|---|---:|---:|---:|
+| Two out, sim | 73% (36/49) | 98% (64/65) | 71% (42/59) |
+| Two out, MLB | 91.3% | 96.2% | 92.9% |
+| 0–1 out, sim | 32% (20/63) | 74% (75/102) | 34% (26/77) |
+| 0–1 out, MLB | 52.2% | 62.6% | 55.9% |
+
+Center is at or above MLB. Left and right are about 20 points short at every number of outs.
+
+## 2. The runner decides well; the race is too quick for the ball
+
+- **The runners are not timid.** Of the corner runners sent with two out, 6 of 78 were put out (7.7%), against MLB's 2.2–5.6% of those sent. With 0–1 out, 3 of 46 (6.5%), against about 5% of all attempts from second (Baseball-Reference). A runner who went more often would be put out more often than MLB's runners are.
+- **The held runners would have been beaten.** With two out at the corners, the 30 held runners were 0.3–0.6 s behind `runner_timing`'s clean-throw benchmark, which is itself about 0.28 s slower than the sim's real throws ([two-out send note §2a](2026-11-23-two-out-send.md#2a-the-runners-read-of-the-throw-home-review-p2-1)).
+- **The read costs little.** With two out the runner loses 0.16 s to the read at contact; with 0–1 out 0.32 s, plus his freeze on liners (on 36–66% of line-drive singles), which on the cases traced was a freeze on a ball that looked catchable (seed 12 play 7: his first look read 0.75 with the left fielder 6 m from the catch point; the ball fell beside him). Nothing there is out of line with a real runner.
+- **The parts that have a source agree with it.**
+  - The throw's flight: the sim's own solver gives 2.77 s for 270 ft at 90 mph (Kagan's drag-and-backspin model, 2.75 s; [The Physics of the Cutoff, 2014](https://tht.fangraphs.com/tht-live/the-physics-of-the-cutoff)) and 3.51 s for 321 ft at 92.1 mph (Dominijanni's model of a Laureano throw, about 3.5 s; [The Physics and Timing of the Outfield Bounce Throw, 2018](https://tht.fangraphs.com/the-physics-and-timing-of-the-outfield-bounce-throw/)). Both pages are models, not measurements.
+  - The throw's speed: median first throw 89.6 mph from average left and right fielders, against Statcast's position means of 87.4 and 90.7 mph (`ARM_MEAN_MPH`).
+  - The runner's speed: the league's 27 ft/s.
+- **The parts that could hold the time have no source:** the outfielder's catch-to-release (0.85 s at grade 50, measured 0.83–0.97 s on these throws) and the catcher's receive-and-tag (0.25 s, one low-confidence quote: [tag-up note](2026-11-14-tag-ups.md)). Searches today for a measured outfield catch-to-release found none. This repeats the [throw-race note](2026-11-19-throw-race.md#6-conclusion-stop-and-report-job-step-2)'s finding for tag-ups from third: the ball's race home is 0.3–0.5 s quicker than MLB's outcomes imply.
+
+## 3. Two experiments: where the missing time belongs
+
+Each adds 0.3 s to one part, in the world and in every player's belief of it, on the same 300 games (temporary builds; not kept):
+
+| | Main | +0.3 s outfield catch-to-release (every throw) | +0.3 s for a tag at home only |
+|---|---:|---:|---:|
+| Runs, seeds 0 [1000] | 3.91 [4.04] | 4.13 [4.25] | 4.06 [4.13] |
+| First to third (MLB 31.7%) | 29.6% | **35.5%** | 29.9% |
+| Second to home (MLB 61.7%) | 52.2% | 59.5% | 58.7% |
+| Corners sent, two out (MLB 91–93%) | 73 / 71% | 87 / 80% | 82 / 86% |
+| Corners sent, 0–1 out (MLB 52–56%) | 32 / 34% | 45 / 40% | 41 / 38% |
+| Center sent, two out / 0–1 out | 98 / 74% | 100 / 75% | 100 / 71% |
+
+- A slower outfield exchange helps second to home but overshoots first to third by about 4 points: the races to third were already about right.
+- Time added only at home closes most of second to home and leaves first to third where it was.
+- **So the missing time is in the race to home, not in the outfielder's hands.** The part of the play that is only at home is the catcher: taking a long throw (often off line or on a hop) and putting the tag on a sliding runner. The sim's catcher takes the throw where it comes and tags 0.25 s later, the same as an infielder tagging at second.
+
+The experiment did not touch tag-ups from third, which use the same race home and are short by about 15 points from this race ([throw-race note](2026-11-19-throw-race.md)); they should rise too.
+
+## 4. Q86 (owner)
+
+*What the game does now.* On a single to left or right with a runner on second, the throw home beats an average runner more often than in the major leagues. Runners there go home on about a third of chances with 0–1 out (MLB about 54%) and three quarters with two out (MLB about 92%), and second to home is 52% against 62%. Runners decide well: when they go they are put out a little more often than big leaguers. First to third is right.
+
+*What is wrong.* About 0.3 s is missing from the play at home. Everything with a source (the throw's flight, its speed, the runner's speed) agrees with the source. What is left is unmeasured: the catcher taking a long throw and making the tag (0.25 s now, the same as a tag at second).
+
+*Options.*
+1. **(Recommended) A play at home takes the catcher longer:** his receive-and-tag on a throw from the outfield becomes a named, unsourced value about 0.3 s longer than at the other bases (0.55 s), and runners and fielders know it. Closes most of second to home, leaves first to third, and should help tag-ups from third. Runs rise about 0.1–0.15.
+2. Keep looking for a measurement first (Statcast publishes no outfield or catcher tag timing that I could find), and leave the game as it is.
+3. A slower outfielder catch-to-release on every throw (0.85 → 1.15 s). Closes second to home about as well, but first to third goes 4 points over MLB.
+
+*Recommendation:* option 1. It is the smallest change that fits every measured rate, and it names the one part of the play at home with no source, so a measurement can replace it later.
