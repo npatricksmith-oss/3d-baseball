@@ -17,7 +17,7 @@ Status: `[ ]` not started · `[~]` partly done · `[?]` needs an owner decision
 
 ## Resume here (2026-12-01)
 
-**State.** `main` clean, nothing running (2026-12-01). Runs 4.24 [4.24]. Cloud work set up, not yet run: [docs/cloud.md](docs/cloud.md). **Waiting on the owner: Q83** (how cloud work reaches `main`) and its one-time set-up.
+**State.** `main` clean, nothing running (2026-12-01). Runs 4.24 [4.24]. Cloud work set up, not yet run: [docs/cloud.md](docs/cloud.md). Owner Q83: a cloud session tests, reviews and merges its own work. **Waiting on the owner:** the one-time set-up there.
 
 **Next:**
 - **Build D24 (Q76–Q80) plus play 86's first read:** the Coordinator's job in `live.rs`, Opus review.

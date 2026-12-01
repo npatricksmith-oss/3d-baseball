@@ -14,7 +14,8 @@ No:
 
 - **Anything under `client/`, and any judgment of how the game looks or moves.** There is no Unreal Engine and no graphics card. `bin/play.sh`, the `client-check` skill and saved plays stay on the laptop.
 - **Schema edits (`sim/schemas/*.fbs`).** The generated code is committed and was made with the laptop container's `flatc`; a different version rewrites all of it.
-- **The standard run for the metrics ledger**, until a cloud job has timed it. The machine has 4 CPUs to the laptop's 16 threads, and a command cannot be left running after the session's turn ends (below).
+
+Not yet: **a change that can alter a game.** It needs the standard run for the metrics ledger before and after, and nobody has run that in the cloud. The machine has 4 CPUs to the laptop's 16 threads, and a command cannot be left running after the session's turn ends (below). The first cloud job times the standard run and writes here how to run it; until then such a change waits on its branch.
 
 ## What is different from the laptop
 
@@ -23,22 +24,22 @@ AGENTS.md "Toolchain on this machine" describes the laptop. In the cloud:
 - **Run `bin/cloud-setup.sh` first.** It installs the laptop's Rust version if the machine's differs, and prints the CPU count, memory and free disk. Then `export PATH=$HOME/.cargo/bin:$PATH` in each shell.
 - The machine is Ubuntu with gcc: no zig linker shim, no toolbox container, no `taskset`, `nice` or `CARGO_BUILD_JOBS` limit, no heat guard.
 - **No job queue.** `bin/job.sh` needs a daemon that is not there. Run builds and tests directly, with output sent to a file under `sim/target/codex-probes/`.
-- **Nothing keeps running after the turn ends.** The machine pauses a few minutes after the session goes idle and what was running is lost. A foreground command stops at 10 minutes and a background one about 30 minutes later. So a long run is started in the background and watched to its end inside the same turn; anything longer than that belongs on the laptop.
+- **Nothing keeps running after the turn ends.** The machine pauses a few minutes after the session goes idle and what was running is lost. A foreground command stops at 10 minutes and a background one about 30 minutes later. So a long run is started in the background and watched to its end inside the same turn. The documentation says `BASH_DEFAULT_TIMEOUT_MS` and `BASH_MAX_TIMEOUT_MS`, set in the project's environment settings, raise both limits (not yet tried).
 - **About 30 GB of disk.** Build only what the job needs. `cargo test --workspace` is the full check. `sim-cli` built with `--no-default-features` leaves out the Rerun viewer and most of the build (not yet tried there).
-- No herdr and no Workers tab, so the `independent-review` skill cannot be followed there. Hooks and permissions from `.claude/settings.json` are not loaded in a project's threads.
+- No herdr and no Workers tab: the independent review is a second thread (next section). Hooks and permissions from `.claude/settings.json` are not loaded in a project's threads.
 - **The laptop's saved notes and the owner's personal rules file do not travel.** What a cloud session needs from them is in the project's instructions (last section).
 - **Usage comes from the same weekly pool as everything else** (CLAUDE.md "Usage budget"), and a project spends it faster than one session. One thread at a time unless the owner asks for more; no scheduled tasks unless he asks.
 
-## How cloud work reaches `main` (Proposed, Q83: the owner has not ruled)
+## How cloud work reaches `main` (owner Q83, 2026-12-01)
 
-Until he rules, the cautious reading of the existing rules applies:
+The owner: "the cloud work can be tested and merged", and "I don't plan to run cloud and laptop at the same time. If I do I will work with a coordinator from the laptop".
 
 1. A cloud thread does one job from TASKS.md by itself: reads the state, diagnoses, writes the code and its tests, as CLAUDE.md "The Coordinator" describes. The project's coordinator points the thread at the TASKS.md item; it does not restate the job.
-2. The thread works on a `work/<topic>` branch, commits in small steps, runs `cargo test --workspace` on the final commit, pushes the branch and opens a pull request. The pull request says what was run and what was not, and whether the change can alter a game.
-3. **A cloud thread never pushes to `main`, merges, or force-pushes.** Its TASKS.md and observations.md edits are part of the pull request.
-4. The laptop's Coordinator takes the branch as if it were its own: the standard run and ledger row for a sim change, the independent review, the merge.
-
-The other choice put to the owner: a second cloud thread that wrote none of the change reviews it, and he merges the pull request on GitHub himself.
+2. The thread works on a `work/<topic>` branch, commits in small steps and pushes the branch as it goes, because the cloud machine is not kept.
+3. **Tested.** On the final commit: `touch` the changed sources and run `cargo test --workspace`. A change that can alter a game also gets the standard run before and after, both on the cloud machine, and its ledger row.
+4. **Reviewed.** One independent review per substantive change set, as on the laptop, by a second thread that wrote none of it. Its brief is the one the `independent-review` skill describes (§2); it writes only the review file. Opus at high effort for a change that can alter a game, Sonnet at medium otherwise, where the project lets a thread's model be chosen; say which was used. The author thread fixes the findings and writes the Resolution. (The Coordinator's reading: the owner's ruling spoke of testing and merging and did not lift the review rule.)
+5. **Merged.** The thread merges the branch into `main` and pushes, as CLAUDE.md "Merging" says, then updates TASKS.md "Resume here". Never a force-push.
+6. **Laptop and cloud are not run at the same time.** A laptop session starts with `git pull --ff-only`. If the owner does run both, he says so and works with the laptop's Coordinator (the Coordinator's reading: a cloud thread then pushes its branch and leaves the merge to the laptop).
 
 ## One-time set-up (owner)
 
@@ -46,9 +47,8 @@ The other choice put to the owner: a second cloud thread that wrote none of the 
 2. Install the Claude GitHub App on the repository (<https://github.com/apps/claude>).
 3. In the laptop's Claude Code session, type `/send-to-project`. It creates the project, attaches this repository and sends the first job. If the command is not offered, create the project at claude.ai/code and choose the repository there.
 4. In the project's settings: paste the instructions below (Memory), and pick the model and effort for threads (General).
-5. Optional: protect `main` on GitHub so that only he can push to it.
 
-First job for a new project: run `bin/cloud-setup.sh` and `cargo test --workspace`, then report the Rust version found, how long the build and the tests took, the disk used, and whether any test that compares against a recorded game differs from the laptop. Correct this file from what was found.
+First job for a new project: run `bin/cloud-setup.sh` and `cargo test --workspace`, then report the Rust version found, how long the build and the tests took, the disk used, and whether any test that compares against a recorded game differs from the laptop. Then time the standard run (docs/metrics-ledger.md) on `main`, compare its numbers with the ledger's current ones, and write here how to run it within the limits above. Correct this file from what was found.
 
 ## Project instructions
 
@@ -59,7 +59,7 @@ Read CLAUDE.md, AGENTS.md and docs/cloud.md in the repository before anything el
 
 Work
 - One thread does one job from TASKS.md by itself: it reads the state, diagnoses, writes the code and the tests. The coordinator points it at the TASKS.md item and does not restate the job. One thread at a time unless the owner asks for more.
-- Push a work/<topic> branch and open a pull request. Never push to main, merge or force-push. Say in the pull request what was run and what was not.
+- Work on a work/<topic> branch and push it as you go. When the job is tested and reviewed as docs/cloud.md says, merge it into main and push. Never force-push. If the owner says the laptop is in use too, push the branch and leave the merge to the laptop.
 - Nothing under client/. No claims about how anything looks or moves: that is checked on the owner's laptop.
 - Usage is a weekly pool shared with the owner's other services. No scheduled tasks unless he asks. If a long run fails twice, stop and report.
 
