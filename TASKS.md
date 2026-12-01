@@ -21,7 +21,7 @@ Status: `[ ]` not started · `[~]` partly done · `[?]` needs an owner decision
 
 **Next:**
 - **Build D24 (Q76–Q80) plus play 86's first read:** one Opus job on `live.rs`, Opus review.
-- **The pitcher's delivery (owner, 2026-11-30):** Claude builds it after a clear, from video the owner sends.
+- **The pitcher's delivery (owner, 2026-11-30):** rebuilt on `work/pitcher-delivery-agy` (`pitch_v1_4angles.mov` on Drive); ready to merge.
 - Swing follow-up: per-batter stance/style variations (leg kick, open/closed foot placement, crouch depth, finish height).
 - Swing review P3-3: no strip frame of the recovery (he pops to standing after a hit) or of a checked swing. P3-4: low-and-away contacts under the pelvis clamp (`Shift.Z ≥ −0.5`) untested at the corners.
 

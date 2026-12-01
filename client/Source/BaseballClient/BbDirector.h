@@ -878,6 +878,18 @@ private:
 	int32 SwingStripFrame = 0;
 	int32 SwingStripSettle = 0;
 	float SwingStripT = 0.f;
+	/** -BbPitchStrip: multi-angle capture of the pitcher's full delivery (side3b, front, side1b, top)
+	 *  with BB_PITCHPOSE telemetry at every frame. */
+	bool bPitchStrip = false;
+	bool bPitchStripDone = false;
+	bool bPitchStripActive = false;
+	bool bPitchStripLefty = false;
+	int32 PitchStripAngle = 0; // 0 open side (3B for RHP), 1 front/catcher oblique, 2 back side (1B for RHP), 3 top
+	int32 PitchStripFrame = 0;
+	int32 PitchStripSettle = 0;
+	float PitchStripT = 0.f;
+	/** Optional uniform step in seconds for -BbPitchStrip (e.g. -BbPitchStripStep=10 for 10 ms / 100 fps movies). 0 uses the default adaptive step. */
+	float PitchStripStepS = 0.f;
 	/** -BbSwingViewer: interactive swing-only review studio (4 angles, slow-mo loop, frame step). */
 	bool bSwingViewer = false;
 	bool bSwingViewerTakes = false;
