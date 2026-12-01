@@ -1,6 +1,6 @@
 # Why runners take too few extra bases: the race home (2026-12-01)
 
-**Job.** After D24 (owner Q80) runs fell to 3.91 [4.04] a team-game, and runners took fewer extra bases than MLB. The owner ruled that the cause is to be looked for in the runner's read and the throws, not in the leads (Q80 (b)). This note finds where the shortfall is and what it is made of. Branch `claude/project-thread-i58wct`, from main `6f7a5c7`. **No sim code was changed**: the two experiments below were temporary builds. So there is no ledger row. It ends with an owner question, **Q86**.
+**Job.** After D24 (owner Q80) runs fell to 3.91 [4.04] a team-game, and runners took fewer extra bases than MLB. The owner ruled that the cause is to be looked for in the runner's read and the throws, not in the leads (Q80 (b)). This note finds where the shortfall is and what it is made of. Branch `claude/project-thread-i58wct`, from main `6f7a5c7`. The two experiments of §3 were temporary builds. It ended with an owner question, **Q86**, answered the same day: option 1 (§5).
 
 Probe: `runner_timing` (one row per runner on first or second on a scorer-credited outfield single), games 0–299, as four runs of 75 games. Standard run on `6f7a5c7`: runs 3.91 [4.04], equal to the ledger's D24 row.
 
@@ -33,7 +33,7 @@ Center is at or above MLB. Left and right are about 20 points short at every num
   - The throw's flight: the sim's own solver gives 2.77 s for 270 ft at 90 mph (Kagan's drag-and-backspin model, 2.75 s; [The Physics of the Cutoff, 2014](https://tht.fangraphs.com/tht-live/the-physics-of-the-cutoff)) and 3.51 s for 321 ft at 92.1 mph (Dominijanni's model of a Laureano throw, about 3.5 s; [The Physics and Timing of the Outfield Bounce Throw, 2018](https://tht.fangraphs.com/the-physics-and-timing-of-the-outfield-bounce-throw/)). Both pages are models, not measurements.
   - The throw's speed: median first throw 89.6 mph from average left and right fielders, against Statcast's position means of 87.4 and 90.7 mph (`ARM_MEAN_MPH`).
   - The runner's speed: the league's 27 ft/s.
-- **The parts that could hold the time have no source:** the outfielder's catch-to-release (0.85 s at grade 50, measured 0.83–0.97 s on these throws) and the catcher's receive-and-tag (0.25 s, one low-confidence quote: [tag-up note](2026-11-14-tag-ups.md)). Searches today for a measured outfield catch-to-release found none. This repeats the [throw-race note](2026-11-19-throw-race.md#6-conclusion-stop-and-report-job-step-2)'s finding for tag-ups from third: the ball's race home is 0.3–0.5 s quicker than MLB's outcomes imply.
+- **The parts that could hold the time have no source:** the outfielder's catch-to-release (0.85 s at grade 50, measured 0.83–0.97 s on these throws) and the catcher's receive-and-tag (0.25 s, one low-confidence quote for a tag at home: [tag-up note](2026-11-14-tag-ups.md)). The recommendation below goes against that quote: it fits the outcome rates, not a measurement. Searches today for a measured outfield catch-to-release found none. This repeats the [throw-race note](2026-11-19-throw-race.md#6-conclusion-stop-and-report-job-step-2)'s finding for tag-ups from third: the ball's race home is 0.3–0.5 s quicker than MLB's outcomes imply.
 
 ## 3. Two experiments: where the missing time belongs
 
@@ -66,3 +66,24 @@ The experiment did not touch tag-ups from third, which use the same race home an
 3. A slower outfielder catch-to-release on every throw (0.85 → 1.15 s). Closes second to home about as well, but first to third goes 4 points over MLB.
 
 *Recommendation:* option 1. It is the smallest change that fits every measured rate, and it names the one part of the play at home with no source, so a measurement can replace it later.
+
+**Answered (owner, 2026-12-01): option 1.** Built as `HOME_TAG_EXTRA_S` (PLAN D26, agent-models §6.4).
+
+## 5. As built, and first to home on a double
+
+The build equals the §3 experiment on every count (runs 4.06 [4.13]; first to third 29.9%; second to home 58.7%; corners as in §3). On the other seed set (games 1000–1299, measured by the [review](../reviews/2026-12-01-opus-home-tag-review.md), P2-1) the change is larger: second to home 55.5% → 65.6%, first to third 31.3% → 32.1%, corners sent with two out 74/73% → 92/82%, with 0–1 out 50/39% → 56/51%, center with 0–1 out 69% → 76% (MLB 63%). **Second to home is 59–66% by seed set against MLB's 61.7%**: the change closes the gap on one set and overshoots by 4 points on the other. First to third moves within noise on both.
+
+One rate moved the wrong way, which §3 had not measured:
+
+| First to home on a double (runner on first), by outs 0 / 1 / 2 | Main | With the home tag | Retrosheet |
+|---|---:|---:|---:|
+| Scored | 48 / 50 / 62% (165/286, 57.7%) | 53 / 56 / 71% (182/278, 65.5%) | 31 / 35 / 59% (MLB all 38%) |
+| Put out | 3 | 1 | 2.5% of chances |
+
+The owner asked for this to be traced before the merge. On main (temporary probe, games 0–299 and 0–149):
+- **The defense almost never throws home on these plays.** 2 throws home in 286 chances; no runner who scored had a throw home. The runners are not winning close races: they score with no play.
+- **The sim's doubles are nearly all balls fielded at the wall.** 237 of 286 (83%) were fielded 95 m or more from home; the runner from first scored on 157 of them, on 8 of the other 49.
+- **Balls at the wall are often singles.** In 150 games, 122 singles with a runner on first were fielded 95 m or more out, and 208 at 80–95 m: the batter-runner stopped at first on balls a real batter takes second on. This is the open task "Batter-runner stops at first on 97/279 double cuts, some fielded 120 m out".
+- So the scorer's doubles in the sim are the deepest balls only, where any runner scores, while the shorter doubles of MLB's mix (cut off in the gap or down the line) are singles here. **The high rate is the batter-runner's fault, not the race home.** The home tag lets runners take what the world gives (more of them go on the deepest balls, still with no throw home and fewer put out); it does not make a race too easy.
+
+Next, in its own task: the batter-runner who stops at first on a ball at the wall. Fixing it should bring first to home on a double down toward MLB and lower first to third on singles a little (the deep singles move to doubles).

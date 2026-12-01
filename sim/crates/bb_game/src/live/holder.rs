@@ -234,9 +234,9 @@ impl Sim<'_> {
                 options.push(option);
             };
             let carry_ready = if fd.dove { fd.ready_at } else { fd.up_at };
-            let carry_tag = if force { 0.0 } else { fd.a.tag_apply_s };
+            let carry_tag = if force { 0.0 } else { fd.a.tag_apply_s + crate::play::tag_extra_at(base) };
             let carry_ball_at = self.t.max(carry_ready) + run_time_to(self.inp.field, fd, target, 0.6) + carry_tag;
-            let throw_tag = if force { 0.0 } else { self.f[race.receiver].a.tag_apply_s };
+            let throw_tag = if force { 0.0 } else { self.f[race.receiver].a.tag_apply_s + crate::play::tag_extra_at(base) };
             let throw_ball_at = race.ball_at + throw_tag;
             // A carry to a forced runner's bag is a force touch. To an unforced runner's bag
             // it is a tag plan: be on the bag before him and tag him as he comes in (the tag
