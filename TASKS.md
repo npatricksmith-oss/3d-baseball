@@ -21,7 +21,7 @@ Status: `[ ]` not started · `[~]` partly done · `[?]` needs an owner decision
 
 **Next:**
 - **Build D24 (Q76–Q80) plus play 86's first read:** one Opus job on `live.rs`, Opus review.
-- **The pitcher's delivery:** rebuilt 2026-12-01 (player-visuals §8), `work/delivery-fluid`; the owner has yet to watch it.
+- **The pitcher's delivery:** rebuilt, merged 2026-12-01 (player-visuals §8); owner yet to watch. Deferred: §8 fps line not re-measured.
 - Swing follow-up: per-batter stance/style variations (leg kick, open/closed foot placement, crouch depth, finish height).
 - Swing review P3-3: no strip frame of the recovery (he pops to standing after a hit) or of a checked swing. P3-4: low-and-away contacts under the pelvis clamp (`Shift.Z ≥ −0.5`) untested at the corners.
 

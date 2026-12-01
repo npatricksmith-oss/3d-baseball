@@ -163,3 +163,7 @@ Fielding:
 - [ ] 89. Right fielder should come in towards the infield directly to back up throw from SS to 2B. That's his job on infield plays like this. *Cause found 2026-11-30; you answered Q78 (PLAN D24); fix next.*
 - [ ] 89. Pitcher freezes then backs up throw from SS to 2B when he should backup throw to 1B (though the throw never comes.) *Cause found 2026-11-30; you answered Q78 (PLAN D24); fix next.*
 - [ ] 97. when runner is already safe on a base and there is an infield hit, MLB players will not make an unnecessary throw. They will run/walk/jog the ball back toward the infield to give it to the pitcher while making sure the runners stay *Cause found 2026-11-30; you answered Q79 (PLAN D24); fix next.*
+
+# The pitching motion, 2026-12-01
+
+- [~] agy just completed a session to modify the pitching motion. it's a bit lackluster. Make the pitcher more realistic and more fluid. for example, the front leg goes immediately toward home plate. The hips never rotate until release. There's more but I bet you can figure it out. *Rebuilt 2026-12-01 from your four videos: the foot comes down beside the back leg before it goes out, the hips open before the front foot lands and the chest follows, the arm no longer holds a pose, the back leg swings round and lands. Left: you have not watched it yet; the stride is a little short (78% of his height) and the back foot lands sooner than a real pitcher's.*

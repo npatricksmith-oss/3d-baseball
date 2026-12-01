@@ -3940,7 +3940,7 @@ void ABbDirector::PoseFigure(int32 Slot, const BbActor& A, const BbFrame& Frame,
 					const double HipDeg = YawDeg(S.PelvisFwd);
 					const double ChestDeg = YawDeg(S.ChestFwd);
 					UE_LOG(LogBb, Display, TEXT("BB_PITCHPOSE t=%.3f left=%d hip=%.1f chest=%.1f sep=%.1f pelvis=(%.1f,%.1f,%.1f) shift=(%.1f,%.1f,%.1f) knee_lead=%.0f knee_rear=%.0f elbow_glove=%.0f elbow_throw=%.0f leg_short=(%.1f,%.1f) reach_w=%.2f hand_off=%.1f shown=%.2f rel=(%.1f,%.1f,%.1f) ankle_z=(%.1f,%.1f)"),
-						PlayTime, bLefty ? 1 : 0, HipDeg, ChestDeg, HipDeg - ChestDeg,
+						PlayTime, bLefty ? 1 : 0, HipDeg, ChestDeg, FMath::FindDeltaAngleDegrees(ChestDeg, HipDeg),
 						S.Pelvis.X, S.Pelvis.Y, S.Pelvis.Z,
 						Skel.Note.Shift.X, Skel.Note.Shift.Y, Skel.Note.Shift.Z,
 						Skel.Note.KneeDeg[0], Skel.Note.KneeDeg[1], Skel.Note.ElbowDeg[0], Skel.Note.ElbowDeg[1],

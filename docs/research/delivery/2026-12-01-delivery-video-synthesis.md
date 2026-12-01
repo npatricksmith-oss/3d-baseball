@@ -21,7 +21,7 @@ Frame-counted from the 30 fps real-time passes of Wheeler and Strider relative t
 | Maximum layback (MER) | −0.05 s | −0.05 s | −0.045 s |
 | Ball release | 0.00 s | 0.00 s | 0.00 s |
 | Peak follow-through / back-leg kick | +0.25 s | +0.28 s | +0.20 s |
-| Balanced fielding finish | +0.65 s | +0.65 s | back foot down +0.5 s, square at +0.60 s (`DeliveryEndS`) |
+| Balanced fielding finish | +0.65 s | +0.65 s | back foot down about +0.55 s, square at +0.60 s (`DeliveryEndS`) |
 
 No sim clock change is required: our existing `commit_s = 0.84 s`, `DeliveryStartS = -1.4 s`, and `DeliveryEndS = 0.6 s` already sit squarely inside the real MLB stretch timings.
 
@@ -35,7 +35,7 @@ Read frame by frame from the slow-motion passes (Strider and Wheeler from the th
 4. **The hips stay closed down the slope and open just before the front foot lands** (Wright's overlay: "pelvis rides level and closed down the slope", then "pelvis snapped open by the back leg"). At the plant the belt faces half way to the plate and the chest still faces third base. The back knee turns in and down and the back heel comes off the ground; the back toe is then dragged forward.
 5. **The chest turns after the hips**, in about a tenth of a second, and the forearm lays back as it does; the glove ends tucked at the side of the chest.
 6. **The front leg firms up** as the chest turns: bent as the foot lands, nearly straight by release.
-7. **After release** the arm carries on down and across to the outside of the front knee, the trunk folds over the front leg, and the back leg comes up off the ground behind him with the knee bent, never held still, then swings round and lands beside the front foot about 0.8 s after release (0.5 s in the game: the delivery ends at +0.6 s so that he can field).
+7. **After release** the arm carries on down and across to the outside of the front knee, the trunk folds over the front leg, and the back leg comes up off the ground behind him with the knee bent, never held still, then swings round and lands beside the front foot about 0.8 s after release (0.55 s in the game: the delivery ends at +0.6 s so that he can field).
 
 ## History
 
