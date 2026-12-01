@@ -11268,7 +11268,8 @@ mod tests {
 
     /// The catcher on the plate takes the ball at 2.0 s with an unforced runner 1.0 m from it,
     /// coming in at 8 m/s; the catcher needs `tag_s` in all to put a tag on (his `tag_apply_s`
-    /// is set to `tag_s` less the extra a tag at home takes, owner Q86).
+    /// is set to `tag_s` less the extra a tag at home takes, owner Q86; for `tag_s` 0 that is
+    /// −0.30 s, a value only this fixture uses, so that the world's total is nothing).
     fn tag_at_home(tag_s: f64) -> Sim<'static> {
         const R: AgentId = 0x0007;
         let fx: &'static Fixture = Box::leak(Box::new(fixture(&[(R, 3)])));
@@ -17831,7 +17832,7 @@ mod tests {
         let fd = &sim.f[j];
         let exchange = if relay { throwing::relay_s(fd.a.transfer) } else { throwing::RUSH_MIN_FRAC * RELAY_TRANSFER_FRAC * fd.a.transfer };
         let d = m::hypot(at.x, at.y);
-        t_at + exchange + solve_throw(sim.inp.env, THROW_RELEASE_Z, THROW_CATCH_Z, d, fd.a.arm).expect("in reach").t_flight + sim.f[1].a.tag_apply_s
+        t_at + exchange + solve_throw(sim.inp.env, THROW_RELEASE_Z, THROW_CATCH_Z, d, fd.a.arm).expect("in reach").t_flight + sim.f[1].a.tag_apply_s + crate::play::HOME_TAG_EXTRA_S
     }
 
     /// His look at a throw in the air from a base: at his read time after the release, or, if
@@ -18206,7 +18207,7 @@ mod tests {
         let (j, flight) = throw_with_runner_held_on_third(&mut sim, Vec3::new(52.0, 92.0, 0.0), true);
         let at = sim.f[j].pos;
         assert_eq!(sim.known_job(j).0, Role::Relay(4), "he shows the cutoff job");
-        let world = 5.0 + quickest_home_with_tag(&sim, j, at, flight, true) - sim.f[1].a.tag_apply_s;
+        let world = 5.0 + quickest_home_with_tag(&sim, j, at, flight, true) - sim.f[1].a.tag_apply_s - crate::play::HOME_TAG_EXTRA_S;
         for dt in [0.0, 0.5, 1.0] {
             sim.t = 5.0 + dt;
             let read = project_fixture_throw(&sim);
