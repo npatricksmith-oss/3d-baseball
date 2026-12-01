@@ -17,7 +17,7 @@ Status: `[ ]` not started · `[~]` partly done · `[?]` needs an owner decision
 
 ## Resume here (2026-11-30)
 
-**State.** On `main`: the universal swing with its review fixes; the fielder animation fixes (plays 83, 89); the [fielding diagnosis](docs/reviews/2026-11-30-sonnet-fielding-diagnosis-review.md) (its review corrects the note). Waiting: `work/runner-every-pitch` (Opus review). Owner: Q76–Q79.
+**State.** On `main`: the universal swing with its review fixes; the fielder animation fixes (plays 83, 89); the [fielding diagnosis](docs/reviews/2026-11-30-sonnet-fielding-diagnosis-review.md) (its review corrects the note). Waiting: `work/runner-every-pitch`, its [review](docs/reviews/2026-11-30-opus-runner-every-pitch-review.md) fixed except the lead sizes (Q80); ready to merge. Owner: Q76–Q80.
 
 **Next:**
 - **The pitcher's delivery (owner, 2026-11-30):** Claude builds it after a clear, from video the owner sends.

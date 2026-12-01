@@ -105,4 +105,15 @@ The probe copy and its target are left in the gitignored `sim/target/review-prob
 
 ## Resolution
 
-Open.
+Fixed on `work/runner-every-pitch` (after merging main 1b09f1a; conflicts in `BbDirector.cpp` and `TASKS.md` kept both sides):
+
+- **P2-1 fixed.** `game.rs` chooses each lead once, before the pitch, and hands it to the live play (`RunnerStartParams::sizes`); the second `lead_sizes` call in `start_runners` is no longer reached from a game. One function (`runner_speed_mps`, replaceable with `Game::with_runner_speed`) feeds both the lead choice and `RunnerIn.speed`. Tests: the hit-versus-missed comparison now also runs with every runner at 7.4 m/s (your `RV_SLOW` case) and checks the first knot is where he stood; `the_live_play_starts_runners_from_the_leads_it_is_handed` in `live.rs`. With equal speeds the games are unchanged.
+- **P2-2 fixed.** The client ends a runner's lead when his take ends: an awarded runner (one who ends the clip more than 10 m from where he stood) at the moment his shuffle has stopped, every other runner never (he walks back facing the plate). A foul tip is a take. Frames looked at: a walk with a runner on first (seed 4 play 146: shuffle, stop, he turns and jogs to second facing his path) and a take with runners on first and second (seed 1 play 108: shuffle, stop, walk back facing the plate). Added `-BbCamAt=x/y/z -BbCamLook=x/y/z` (a fixed camera) for the look. No foul-tip play was rendered; it takes the same path as a take.
+- **P2-3 left for the owner (Q80).** The lead sizes are unchanged.
+- **P3-1 fixed.** The jog of the batter and forced runners starts from the pitch's own end; test `a_walk_with_runners_on_is_not_held_up_by_the_unforced_runners_walk_back` (fails on the old code at 3.2 s against 0.65 s). An awarded runner's jog also never starts before his own take has stopped.
+- **P3-2 fixed.** A runner holding partway moves his target from the old hold to the new over one look interval and creeps out at no more than `HOLD_CREEP_MPS` = 3.0 m/s [E] (the shuffle's speed). Play 100's runner now goes out at a steady 3 m/s and eases to a stop; frames show a steady trot. Test `a_runner_holding_partway_on_a_fly_moves_without_stop_and_go` fails with the cap raised. This is a small behaviour change (he reaches a far hold later); ledger row updated, runs 4.24 [4.24].
+- **P3-3 fixed:** the ledger row's cause now includes the partway rule's 0–1-out effect.
+- **P3-4 fixed:** test renamed `runner_leads_off_and_holds_partway_on_a_fly` with its comment; the lead fixture check says what it is. Tag advance from second re-measured with a new probe (`tag_from_second`, seeds 0–299 and 1000–1299): 22.4% none out, 16.2% one out, 18.5% both, against the 2026-11-19 fit 16.7 / 10.5 / 12.8 (MLB 37.3 / 25.9 / 30.2): moved toward MLB, not attributed to one change (the probe is new). Not a regression.
+- **P3-5 fixed:** comments at `ShuffleParams::commit_s` and at the `BbPose.cpp` leg-lift key name the dependency (the sim leads). Spec text now says `bb_game::timeline` for the causality tests.
+
+Verification: `cargo test --workspace` passes; the client builds and `-BbSavedPlayCheckFile` opens a recorded walk; the standard run is in the ledger row. `dp_probe` was not rerun (nothing here touches double plays).
