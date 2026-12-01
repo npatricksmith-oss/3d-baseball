@@ -1,6 +1,6 @@
 # Task List
 
-**Last updated:** 2026-12-01 (cloud work set up; owner Q81: the Coordinator builds, only reviews go out).
+**Last updated:** 2026-12-01 (cloud first run; owner Q81: the Coordinator builds, only reviews go out).
 
 What is next and what is open. Other files hold the rest:
 
@@ -17,7 +17,7 @@ Status: `[ ]` not started · `[~]` partly done · `[?]` needs an owner decision
 
 ## Resume here (2026-12-01)
 
-**State.** `main` clean, nothing running (2026-12-01). Runs 4.24 [4.24]. Cloud work set up, not yet run: [docs/cloud.md](docs/cloud.md). Owner Q83: a cloud session tests, reviews and merges its own work. **Waiting on the owner:** the one-time set-up there.
+**State.** `main` clean, nothing running (2026-12-01). Runs 4.24 [4.24]. Cloud first run 2026-12-01: tests pass, standard run equals the ledger; game-changing work can be merged from there ([docs/cloud.md](docs/cloud.md), owner Q83).
 
 **Next:**
 - **Build D24 (Q76–Q80) plus play 86's first read:** the Coordinator's job in `live.rs`, Opus review.
