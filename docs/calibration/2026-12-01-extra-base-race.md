@@ -155,3 +155,29 @@ Both lift every field alike, so center overshoots further while right stays shor
 - At his first decision at second (about 3.5 s, often before the ball is secured), the runner believes the ball will be at third 0.2 s (left, right) to 0.5 s (center) later than the benchmark: he uses a league-typical arm (37 m/s, 83 mph) and exchange (0.75 s) for every outfielder. This optimism is largest in center, which may explain part of center's excess.
 
 **Next.** Trace singles to right one by one against singles to center: the fielder's route and pickup, his footwork to third, and what the runner sees. The turn-back on a lost race is its own item.
+
+### 7.1 Right against center, by where the ball is fielded (2026-12-01)
+
+Retrosheet's hit-location codes split MLB's rates by where the single was fielded (same script, location instead of depth; codes with 100+ chances):
+
+| MLB 2024 | Toward the line | Straight at him | Toward center |
+|---|---:|---:|---:|
+| Right (`9L` / `9`, `9S` / `89`, `34`) | 78% | 29%, 41% | 37%, 39% |
+| Center (`89` / `8`, `8S` / `78`) | 57% | 22%, 29% | 29% |
+| Left (`7L` / `7`, `7S` / `78`) | 22% | 6%, 7% | 27% |
+
+The sim's (runner_timing with the fielder's spot and velocity at the secure, games 0–299, throwaway columns), by the angle of the secure from home: right 15–25° 40%, **25–35° (straight at him) 10%**, 35–50° 55%; center −15 to −5° 37%, **−5 to 5° 8%**, 5–15° 55%; left −35 to −25° 7%. A fielder moving toward the line, away from third, gives the runner third in both (sim right 48–50%, MLB `9L` 78%).
+
+**So the shortfall is on singles straight at the center and right fielders.** MLB's rate there rises with the throw's length (left 6%, center 22–29%, right 29–41%); the sim's does not (9%, 9%, 12%). Straight-in singles, median (eligible runners):
+
+| | Secured | Pickup to third | Exchange | Release | Flight | Ball at third (benchmark) | Margin (ball first) |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Left | 2.82 s | 52 m | 0.88 s | 90.6 mph | 1.58 s | 5.23 s | 1.56 s |
+| Center | 2.92 s | 69 m | 0.88 s | 91.8 mph | 2.18 s | 6.00 s | 0.83 s |
+| Right | 2.97 s | 75 m | 0.88 s | 93.6 mph | 2.40 s | 6.18 s | 0.72 s |
+
+The runner reaches second at 3.5 s on all three. For MLB's right-field rate the race there must be about even, so the sim's straight-in race to third is about 0.5 s too quick for the runner. The sourced parts agree with their sources (flight for the speed and distance; arms; runner top speed). The straight-in release speeds (91.8–93.6 mph) are 2–3 mph above Statcast's top-10% means because of the run-up gain (`momentum_gain_mps`), about 0.07 s of flight: real, but small. The unsourced parts are the outfielder's exchange on a charged ball (0.88 s; but the sim's mean outfield pickup-to-release, 1.12 s, is already above Tango's ≈0.95 s), the tag at third (0.25 s), and the runner's start and read (lead 3.1 m, the read at contact 0.25 s with two out and 0.50 s otherwise).
+
+The runner's own decision is not the cause: at his decision he believes the ball 0.3–0.8 s slower than the benchmark (he uses a league-typical 83 mph arm and 0.75 s exchange), so he is if anything hopeful, and he still holds.
+
+Owner question Q88 (TASKS.md): where the missing half second belongs.
