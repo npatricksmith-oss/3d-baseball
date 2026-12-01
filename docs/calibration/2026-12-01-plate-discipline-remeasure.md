@@ -1,0 +1,82 @@
+# Plate discipline measured again, and a plan (2026-12-01)
+
+TASKS §4 "Plate discipline, last measured 2026-11-14: measure again before acting." This note measures it on main `c7ec1ee`, finds where the misses come from, and proposes an order of work. **No simulation code or value changed.** It adds one diagnostic example, `bb_game/examples/discipline_probe.rs`.
+
+## 1. Measurement
+
+`run_env_diag 300 0` and `run_env_diag 300 1000` (the two standard seed sets, 300 games each, about 22,700 PA and 71,000 pitches each; files `sim/target/codex-probes/env300-c7ec1ee-seed*.txt`, untracked). Bands are the PA lab's B1 bands (`B1Report::rows`).
+
+| Measure | 2026-11-14 | Now, seed 0 [1000] | Target | Band | State |
+|---|---|---|---|---|---|
+| O-Contact% | 42.8 | 39.2 [39.8] | 57 | 45–68 | out, further away |
+| SwStr% (of pitches) | 16.1 | 16.5 [16.4] | 11 | 8–15 | out |
+| Contact% | 65.9 | 65.4 [65.6] | 76 | 70–83 | out |
+| Z-Contact% | 72.9 | 73.3 [73.2] | 85 | 79–91 | out |
+| Pitches/PA | 3.11 | 3.13 [3.12] | 3.9 | 3.5–4.3 | out |
+| O-Swing% (chase) | 24.5 | 24.6 [24.5] | 29 | 20–36 | in, low |
+| Foul/contact% | 28.1 | 29.2 [28.9] | 50 | 40–60 | out |
+| Zone% | — | 55.3 [55.4] | 48 | 40–55 | just out |
+| K% / BB% | 22.0 / 8.1 | 22.0 / 7.9 [21.6 / 7.9] | 22.5 / 8.3 | | in |
+
+The O-Contact drop from 42.8 to 39.2 is the sourced collision change (Q6, [note](2026-11-15-collision-q-and-poor-contact.md), "Plate discipline": 42.8 → 39.7). Nothing since then moved plate discipline by more than its noise.
+
+## 2. Where the misses are: off-speed pitches
+
+By pitch type, seed 0, 300 games. MLB: 2024 starting-pitcher averages by pitch type from Alex Chamberlain's pitch leaderboard (Statcast), as published by FanGraphs ([four-seam](https://fantasy.fangraphs.com/know-your-averages-2024-four-seam-fastball-edition), [changeup, curve, slider](https://fantasy.fangraphs.com/know-your-averages-2024-changeup-edition)). Contact per swing for MLB is computed as 1 − SwStr%/Swing%.
+
+| Pitch | Sim Zone% | MLB | Sim SwStr% | MLB | Sim contact per swing | MLB |
+|---|---|---|---|---|---|---|
+| Four-seam | 59.3 | 54.4 | 11.0 | 10.0 | 78.5 | 79.1 |
+| Slider | 50.8 | 45.7 | 17.1 | 15.2 | 60.5 | 68.5 |
+| Changeup | 54.0 | 38.8 | 31.9 | 12.7 | 28.9 | 73.8 |
+| Curveball | 48.3 | 43.9 | 21.6 | 11.7 | 50.4 | 71.2 |
+
+The four-seam fastball is close to MLB. The changeup and the curveball are far off: a changeup whiffs 2.5 times as often per pitch as in MLB. If changeups and curveballs had MLB's swinging-strike rates, the sim's SwStr% would be about 12.7% (in band) with no other change.
+
+`discipline_probe 100 0` (swings only; aim error = where the batter aimed minus where the ball was, at contact depth; positive timing = late):
+
+| Pitch | Read the type right | Final timing error, ms | Final height error, cm | Estimate's own error at last update, ms / cm | Known correction not made, ms |
+|---|---|---|---|---|---|
+| Four-seam | 97.5% | −6 ± 13 | +0.6 ± 7.1 | −1.7 / +0.2 | 4 |
+| Slider | 67.1% | −15 ± 20 | +11.6 ± 17.2 | −5.5 / +4.7 | 10 |
+| Changeup | 29.6% | −24 ± 21 | +18.0 ± 14.5 | −7.2 / +7.4 | 17 |
+| Curveball | 56.3% | −18 ± 19 | +15.0 ± 16.5 | −6.2 / +6.4 | 12 |
+
+On a changeup the batter reads "fastball" seven times in ten, swings 24 ms early and 18 cm over the ball. The bat and ball touch only within about 7 cm (barrel radius plus ball radius), so most of those swings miss. That a changeup fools a batter is real; the size is not.
+
+## 3. Why: the perception knob carries the strikeouts
+
+Same 100 games (seeds 0–99), with only the perception scale changed (`BB_K_PERCEPTION`; files `cf-*.txt`):
+
+| Perception scale | Runs | K% | P/PA | Contact% | Z-Con% | O-Con% | SwStr% | O-Swing% | Foul/contact% | Changeup contact |
+|---|---|---|---|---|---|---|---|---|---|---|
+| 2.9 (now) | 4.32 | 22.7 | 3.12 | 64.9 | 72.9 | 38.6 | 16.8 | 25.1 | 29.3 | 29.1 |
+| 2.0 | 6.39 | 8.8 | 2.72 | 80.0 | 84.2 | 60.6 | 10.7 | 21.6 | 29.2 | 52.3 |
+| 1.5 | 8.39 | 4.0 | 2.50 | 89.0 | 91.2 | 75.3 | 6.0 | 17.9 | 28.1 | 73.8 |
+| 1.0 | 11.20 | 1.2 | 2.33 | 95.3 | 95.8 | 91.3 | 2.6 | 14.5 | 26.9 | 89.8 |
+
+- At 2.0, the top of the knob's own sweep range (calibration-targets §2.3: 0.5–2.0), all four contact measures are in band. But strikeouts fall to 8.8% and plate appearances get shorter.
+- **The foul share does not move** (27–29% at every setting). With so few fouls, contact ends the plate appearance, so the only way to make strikeouts is to make batters miss. The perception scale was raised to 2.9 to reach K% 22, and the contact measures paid for it. This is the compensation that calibration-targets §2.4 warns about: one mechanism (fouls) is wrong, and another (perception) hides it.
+- The changeup stays the worst pitch at every setting (52% contact at 2.0, while the four-seam is 87%). Its deception is too strong relative to the fastball, apart from the knob.
+- Pitchers throw strikes too often (Zone% 55–57 at every setting), most of all with off-speed pitches (changeup 54% against MLB 39%). Fewer pitches near the zone means fewer chances to chase and shorter counts.
+
+The [2026-11-11 diagnosis](2026-11-11-chase-diagnosis.md) §5 reached the same order: fouls first, then chase. Since then the foul share went from 21% to 29% (swing v2), still far from 50%.
+
+## 4. Plan (owner to rule: Q87)
+
+1. **Fouls first** (the parked "spray experiment" item). Find why moderately mistimed contact stays fair (foul-measures note §5–§8), then make it physical. Expected: longer plate appearances, more two-strike counts, strikeouts that come from two-strike fouls and whiffs.
+2. **Pitchers' zone targets** (run-environment diagnosis rank 4). Off-speed pitches aimed at the edge and below the zone, as MLB pitchers do. Expected: Zone% toward 48, more chase chances, more pitches per PA.
+3. **The changeup read.** Find why the batter reads "fastball" on 70% of changeups and cannot correct: the time-to-arrival cue's noise (Weber fraction 0.10 × 2.9 = 0.29 now), the speed anchoring, and the in-swing correction limit. Diagnose before any change.
+4. **Then refit the perception and miss scales** inside their sweep ranges (perception ≤ 2.0), with K% from the longer counts.
+5. **Last, chase.** Measure O-Swing% again. Change Discipline's grade-50 values only if chase is still low.
+
+Steps 1–3 change games and each needs its own ledger row and review. Step 1 touches the swing and contact model, not `live.rs`.
+
+## 5. How to repeat
+
+```bash
+cd sim && CARGO_TARGET_DIR=target/std cargo build --release -p bb_game --example run_env_diag --example discipline_probe
+target/std/release/examples/run_env_diag 300 0          # and 300 1000
+target/std/release/examples/discipline_probe 100 0
+BB_K_PERCEPTION=2.0 target/std/release/examples/run_env_diag 100 0
+```

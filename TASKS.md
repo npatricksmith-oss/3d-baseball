@@ -17,7 +17,7 @@ Status: `[ ]` not started · `[~]` partly done · `[?]` needs an owner decision
 
 ## Resume here (2026-12-01)
 
-**State.** `main` clean, nothing running. Runs 4.08 [4.13] after the batter-runner's turn at first (first to home on a double 65% → 53%). Nothing waits on the owner.
+**State.** `main` clean, nothing running. **Q87 waits on the owner** (plate discipline, §4). Runs 4.08 [4.13] after the batter-runner's turn at first (first to home on a double 65% → 53%).
 
 **Next:**
 - Sim: first to third on a single 24.5% against MLB 31.7% (§1).
@@ -93,7 +93,7 @@ One `sim/crates/bb_game/src/live.rs` job at a time. Each job gets a ledger row a
 ### 4. Batting and scoring
 
 - Runs are about a quarter of a run low. Errors (A17), steals and wild pitches are not in the game.
-- [ ] **Plate discipline, last measured 2026-11-14: measure again before acting.** Then: O-Contact 42.8% (band 45–68), swinging strikes 16.1% (8–15), Contact% 65.9% (70–83), Z-Contact 72.9% (79–91), pitches/PA 3.11 (3.5–4.3), chase 24.5% against 29%. The old owner decision O1 (chase rate) is this item; perceptual overconfidence was tried and backed out ([diagnosis](docs/calibration/2026-11-11-chase-diagnosis.md)).
+- [ ] **Plate discipline, measured again 2026-12-01; waits on owner Q87** (order of work; [note](docs/calibration/2026-12-01-plate-discipline-remeasure.md)). Contact, swinging strikes and pitches/PA out of band; chase 24.6% (29). Misses: changeups, curveballs. Perception 2.9 carries K% because fouls are 29% of contact (50). Proposed: fouls, zone targets, changeup read, refit, then chase (old O1).
 - [ ] **The direction gap (known, unexplained;** physics-spec §8.2.1, ledger §5): spray minus attack direction sits about 12° toward the opposite field at every launch angle. Not yet compared band by band with the real figures in the [collision-targets note](docs/calibration/2026-11-14-collision-targets.md).
 - [ ] Batters are 17 ms early on outside pitches and 2 ms on inside ones (perception). Swing v2's attack-angle slope against direction is 0.53 (Statcast 0.41).
 - [ ] Not started: pitchers' zone targets and the tracking limit ([run-environment diagnosis](docs/calibration/2026-11-14-run-environment-diagnosis.md), ranks 4 and 5).
