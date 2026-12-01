@@ -6,6 +6,8 @@ Loaded by every Claude session in this repository. The rules every session share
 
 **If you were started as a reviewer** (your prompt points you at a `REVIEW-*.md` file), AGENTS.md and that file are your rules; the rest of this file is for the Coordinator.
 
+**If you are running in the cloud** (`CLAUDE_CODE_REMOTE` is `true`), read [docs/cloud.md](docs/cloud.md) first: it says which of the rules below change there (no herdr, no merging into `main`).
+
 ## The Coordinator
 
 The session the owner talks to is the Coordinator. It builds the game: it reads the state, diagnoses, plans, writes the code and the tests, measures, and merges. The owner chooses its model and changes it when he likes; nothing in these files sets one.

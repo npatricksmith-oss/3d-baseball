@@ -51,6 +51,8 @@ bb_cli       `sim-cli` lab binary
 
 ## Toolchain on this machine
 
+This section is the owner's laptop. In a cloud session (`CLAUDE_CODE_REMOTE` is `true`) read [docs/cloud.md](docs/cloud.md) instead: what can be done there, what differs, and how the work comes back.
+
 - Rust via rustup in `~/.cargo/bin` (not on PATH in non-login shells: `export PATH=$HOME/.cargo/bin:$PATH`).
 - **No system gcc/glibc-devel and no sudo on the host.** Rust links through `~/.local/bin/zigcc` (zig from `uv tool install ziglang`), configured in `~/.cargo/config.toml`; if a link or `cc`-crate build fails oddly, suspect that shim first. For anything needing real system packages (e.g. `flatc`), use the toolbx container: `toolbox run -c fedora-toolbox-45 <cmd>` (passwordless `sudo dnf` works inside it).
 - **`/tmp` is a 7.5 GB RAM-backed tmpfs.** Build in the checkout's gitignored `sim/target` (probes and baseline exports under `sim/target/codex-probes/`), never in a new target dir under `/tmp` or a scratchpad.

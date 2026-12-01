@@ -1,6 +1,6 @@
 # Task List
 
-**Last updated:** 2026-12-01 (owner Q81: the Coordinator builds, only reviews go out; rules trimmed).
+**Last updated:** 2026-12-01 (cloud work set up; owner Q81: the Coordinator builds, only reviews go out).
 
 What is next and what is open. Other files hold the rest:
 
@@ -15,9 +15,9 @@ Status: `[ ]` not started · `[~]` partly done · `[?]` needs an owner decision
 
 ---
 
-## Resume here (2026-11-30)
+## Resume here (2026-12-01)
 
-**State.** `main` clean, nothing running (2026-11-30). Merged 2026-11-30: swing fixes, fielder animation (83, 89), the [fielding diagnosis](docs/reviews/2026-11-30-sonnet-fielding-diagnosis-review.md), runners on every pitch (runs 4.24 [4.24]). Owner answered Q76–Q80 (PLAN D24); nothing waiting on him.
+**State.** `main` clean, nothing running (2026-12-01). Runs 4.24 [4.24]. Cloud work set up, not yet run: [docs/cloud.md](docs/cloud.md). **Waiting on the owner: Q83** (how cloud work reaches `main`) and its one-time set-up.
 
 **Next:**
 - **Build D24 (Q76–Q80) plus play 86's first read:** the Coordinator's job in `live.rs`, Opus review.
