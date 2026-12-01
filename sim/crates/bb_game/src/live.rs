@@ -104,6 +104,12 @@ const RUNNER_TAU: f64 = bb_agents::running::LEAGUE_TAU_S;
 /// A batter-runner who stops at first runs through the bag down the line and brakes at this
 /// rate, m/s² [E] (agent-models §6.2): from 8.2 m/s he pulls up 8.4 m (28 ft) past the bag.
 const OVERRUN_DECEL: f64 = 4.0;
+/// How far past first, along the path to second, a batter-runner rounds the bag on a ball
+/// out beyond the infield when he does not go on at once, m [E] (agent-models §6.2, the
+/// turn). Coaching has him round first on every base hit, farther the farther the ball is
+/// from first; a youth drill marks "25% of the way towards second" (6.9 m) as an aggressive
+/// turn (Dugout Captain, "Base Hit Turns"). Provisional: a little short of that.
+const TURN_M: f64 = 6.0;
 /// The speed he walks back to first at after an overrun, m/s [E].
 const OVERRUN_RETURN_MPS: f64 = 2.5;
 /// Runner positions go to the rules engine every this many ticks (30 Hz, rules-spec §2
@@ -1969,6 +1975,12 @@ struct Runner {
     dive_to: Option<u8>,
     /// His dive back, from take-off until he is up.
     dive: Option<DiveBack>,
+    /// The batter-runner's turn at first (agent-models §6.2): where he stops past the bag on
+    /// the path to second (`TURN_M`), while his goal is second. Ended by his next decision
+    /// or any change of goal.
+    turn_s: Option<f64>,
+    /// On his turn, he is waiting for the runner ahead to clear second before he decides.
+    turn_blocked: bool,
 }
 
 /// A batter-runner who stopped at first runs through it, pulls up, and walks back.
@@ -8200,11 +8212,28 @@ impl<'a> Sim<'a> {
     /// home first: by a typical runner's legs from where he is and how
     /// fast he is moving, `FOLLOW_GAP_S` ahead of this runner's own best time there, so that
     /// following him is never passing him (Codex runner-decision review P1).
+    /// Whether a runner ahead of runner `k` is seen standing on base `b` itself (within 0.5 m,
+    /// not moving forward for `HOLD_READ_S`): what ends the batter-runner's turn at first.
+    fn base_stood_on_ahead(&self, k: usize, b: u8) -> bool {
+        let r = &self.r[k];
+        self.r.iter().any(|o| {
+            o.id != r.id && !self.runner_sees_out(k, o) && !o.scored && o.start > r.start && (o.s - b as f64 * BASE_L).abs() <= 0.5 && o.still_since.is_some_and(|t0| self.t - t0 >= HOLD_READ_S - 1e-9)
+        })
+    }
     fn base_uncleared_ahead(&self, k: usize, b: u8) -> bool {
         let r = &self.r[k];
         let mine = run_time_from((b as f64 * BASE_L - r.s).max(0.0), (r.direction * r.v).max(0.0), r.vmax, r.tau);
         self.r.iter().any(|o| {
-            let running_home = b == 4 && o.s > 3.0 * BASE_L + 0.5 && o.direction * o.v > SEEN_MOVING_MPS && runner_eta(4.0 * BASE_L - o.s, o.v) + FOLLOW_GAP_S <= mine;
+            // A runner ahead visibly running on through the base clears it for him if he will
+            // be past it `FOLLOW_GAP_S` before this runner could be there: on his way home,
+            // or, for the batter-runner, off first and running for second (the batter follows
+            // him round; agent-models §6.2, the turn).
+            let through = match b {
+                4 => o.s > 3.0 * BASE_L + 0.5,
+                2 => r.start == 0 && o.s > BASE_L + 0.5,
+                _ => false,
+            };
+            let running_home = through && o.direction * o.v > SEEN_MOVING_MPS && runner_eta(b as f64 * BASE_L - o.s, o.v) + FOLLOW_GAP_S <= mine;
             o.id != r.id && !self.runner_sees_out(k, o) && !o.scored && o.start > r.start && o.s <= b as f64 * BASE_L + 0.5 && !running_home
         })
     }
@@ -8503,6 +8532,9 @@ impl<'a> Sim<'a> {
         // Forced to the next base, he has no choice (the force is on him as long as it is the
         // base after his own); a runner ahead who has not cleared it also leaves him no go.
         if next > 4 || (next == start + 1 && self.runner_forced(k, k)) || self.base_uncleared_ahead(k, next) {
+            if self.r[k].turn_s.is_some() {
+                self.r[k].turn_blocked = true;
+            }
             return false;
         }
         self.r[k].decisions += 1;
@@ -8572,6 +8604,9 @@ impl<'a> Sim<'a> {
         // slower, and a runner inside his braking distance would otherwise overshoot his bag);
         // a new one only on a race the dive can change (P2-1: beaten by more than the dive
         // saves, he brakes and is caught short, the rundown's stand-in).
+        // A decision ends his turn at first: he goes on to second or back to the bag.
+        r.turn_s = None;
+        r.turn_blocked = false;
         let keep = r.dive_to == Some(from);
         r.dive_to = (r.goal == from && from >= 1 && (keep || dive_can_change(m_back))).then_some(from);
         true
@@ -8832,6 +8867,12 @@ impl<'a> Sim<'a> {
             }
             // Something new to see since his last look: he decides again, from where he is.
             let awaiting_call = self.awaiting_call(k);
+            // On his turn at first, waiting for the runner ahead to clear second: once he has,
+            // that is something new to see, and he decides (agent-models §6.2).
+            if self.r[k].turn_s.is_some() && self.r[k].turn_blocked && !self.base_uncleared_ahead(k, 2) {
+                self.r[k].turn_blocked = false;
+                self.r[k].looked = (usize::MAX, usize::MAX);
+            }
             if !awaiting_call {
                 self.runner_relook(k);
             }
@@ -8842,9 +8883,13 @@ impl<'a> Sim<'a> {
             let forced_here = g == self.r[k].start + 1 && self.runner_forced(k, k);
             // (Never behind his own base: carried past it, that is the base he goes back to.)
             let back = ((self.r[k].s / BASE_L).floor() as u8).max(self.r[k].start);
-            if g as f64 * BASE_L > self.r[k].s && self.base_held_ahead(k, g) && !forced_here && !self.return_crowded(k, back) {
+            // On his turn at first he goes back only once the runner ahead is seen to stop on
+            // second itself (a runner holding partway short of it may yet go on), and then for
+            // good: a later chance at second is a new decision from first.
+            let turning = self.r[k].turn_s.is_some();
+            if g as f64 * BASE_L > self.r[k].s && self.base_held_ahead(k, g) && (!turning || self.base_stood_on_ahead(k, g)) && !forced_here && !self.return_crowded(k, back) {
                 self.r[k].goal = back;
-                self.r[k].turned_back = Some(g);
+                self.r[k].turned_back = (!turning).then_some(g);
             } else if let Some(g0) = self.r[k].turned_back {
                 // He keeps reading the runner ahead on his way back: once that base is
                 // visibly no longer held, he goes for it again (Gemini tag-up review P1-2).
@@ -8855,6 +8900,10 @@ impl<'a> Sim<'a> {
             }
             // The last word on where he may stop, whatever set his goal this tick.
             self.settle_guard(k);
+            if self.r[k].turn_s.is_some() && self.r[k].goal != 2 {
+                self.r[k].turn_s = None;
+                self.r[k].turn_blocked = false;
+            }
             self.trace_runner(k);
             // Diving back into the base behind him (agent-models §6.4): no braking onto it. The
             // choice lapses with any change of goal; it is made for the bag right behind him.
@@ -8876,12 +8925,12 @@ impl<'a> Sim<'a> {
                 }
                 continue;
             }
-            let goal_s = self.hold_goal(k).unwrap_or(self.r[k].goal as f64 * BASE_L);
+            let goal_s = self.hold_goal(k).or(self.r[k].turn_s).unwrap_or(self.r[k].goal as f64 * BASE_L);
             let (now, tag) = (self.t, self.inp.tag_up);
             let r = &mut self.r[k];
             let gap = goal_s - r.s;
             let dir = gap.signum();
-            let stopping = r.hold_s.is_some() || r.tag_up || r.retouch || dir < 0.0;
+            let stopping = r.hold_s.is_some() || r.turn_s.is_some() || r.tag_up || r.retouch || dir < 0.0;
             if gap.abs() < 1e-6 && (!stopping || r.v == 0.0) {
                 r.v = 0.0;
                 continue;
@@ -8968,18 +9017,32 @@ impl<'a> Sim<'a> {
                     if mdir < 0.0 {
                         self.r[k].v = 0.0;
                     }
+                    let turn_ball = {
+                        let p = self.ball_at(self.t).0;
+                        m::hypot(p.x, p.y) > INFIELD_BREAK_R
+                    };
                     self.runner_decide(k, b);
                     let r = &mut self.r[k];
-                    // A batter-runner stopping at first runs through it (agent-models §6.2).
+                    // A batter-runner stopping at first runs through it (agent-models §6.2), unless
+                    // the ball is out beyond the infield: then he rounds the bag and stops on his
+                    // turn, still able to go on (when second clears, or on what he sees next) or
+                    // come back.
                     if r.start == 0 && b == 1 && mdir > 0.0 && r.goal == 1 {
-                        r.overrun = OverrunPhase::Out;
-                        r.over_m = 0.0;
+                        if turn_ball {
+                            r.goal = 2;
+                            r.turn_s = Some(BASE_L + TURN_M);
+                            r.turn_blocked = r.waiting;
+                            r.waiting = false;
+                        } else {
+                            r.overrun = OverrunPhase::Out;
+                            r.over_m = 0.0;
+                        }
                     }
                 }
             }
             // End the physical stop on arrival, before the next holder reads its
             // speed. Protected overruns retain the crossing speed for braking.
-            let hold = self.hold_goal(k);
+            let hold = self.hold_goal(k).or(self.r[k].turn_s);
             let r = &mut self.r[k];
             let stop_s = hold.unwrap_or(r.goal as f64 * BASE_L);
             if r.overrun == OverrunPhase::None && (stop_s - r.s).abs() < 1e-6 && (!stopping || r.v == 0.0) {
@@ -10022,6 +10085,8 @@ fn new_sim<'a>(inp: &'a LiveInput<'a>, st: &'a mut RulesState) -> Sim<'a> {
             over_m: 0.0,
             dive_to: None,
             dive: None,
+            turn_s: None,
+            turn_blocked: false,
         })
         .collect();
     let mut actors: Vec<(AgentId, Vec<(f64, Vec3)>)> = inp.fielders.iter().map(|&id| (id, Vec::new())).collect();
@@ -19235,6 +19300,92 @@ mod tests {
         assert_eq!(mine, vec![(true, 1), (false, 1), (true, 1)]);
         assert!(events.iter().any(|e| matches!(e, Event::RunnerAdvanced { runner, to: 1, .. } if *runner == bat)), "{events:?}");
         assert!(!events.iter().any(|e| matches!(e, Event::RulesWarning { .. })), "{events:?}");
+    }
+
+    /// A ball fielded in the left-field corner (93 m from second) with a runner from first
+    /// still short of second as the batter-runner nears first. `ahead` is the
+    /// lead runner's distance past second's bag at the start (negative: short of it), speed
+    /// and goal. Returns the sim after `ticks`, the batter's farthest point and whether he ever
+    /// ran through the bag.
+    fn turn_at_first(fx: &Fixture, ahead: (f64, f64, u8), ticks: u64) -> (Sim<'_>, f64, bool) {
+        const LF: usize = 6;
+        let bat = fx.st.batter;
+        let on1 = fx.st.bases[0].unwrap();
+        let tau = bb_agents::running::LEAGUE_TAU_S;
+        let inp: &LiveInput = Box::leak(Box::new(input(fx, vec![RunnerIn { id: bat, base: 0, speed: 8.2, tau_s: tau }, RunnerIn { id: on1, base: 1, speed: 8.2, tau_s: tau }])));
+        let st: &mut RulesState = Box::leak(Box::new(fx.st.clone()));
+        let mut sim = new_sim(inp, st);
+        let wall = Vec3::new(-70.0, 100.0, 0.0);
+        sim.emit(Input::BallTouched { t: 3.0, what: Touch::Ground { x: wall.x, y: wall.y } });
+        sim.f[LF].pos = wall;
+        sim.f[LF].target = wall;
+        sim.emit(Input::GloveSecured { t: 4.3, fielder: sim.f[LF].id, x: wall.x, y: wall.y });
+        sim.ball = Ball::Held { by: LF };
+        sim.secured_at = 4.3;
+        sim.t = 4.3;
+        for r in sim.r.iter_mut() {
+            r.hold_s = None;
+            r.reading_contact = false;
+            r.looked = (sim.out.secured.len(), sim.out.released.len());
+        }
+        let k1 = sim.r.iter().position(|r| r.start == 1).unwrap();
+        let (d, v, goal) = ahead;
+        sim.r[k1].s = 2.0 * BASE_L + d;
+        sim.r[k1].v = v;
+        sim.r[k1].goal = goal;
+        sim.r[k1].last_base = 1;
+        sim.r[k1].still_since = (v == 0.0).then_some(sim.t - 1.0);
+        let kb = sim.r.iter().position(|r| r.start == 0).unwrap();
+        sim.r[kb].s = BASE_L - 3.0;
+        sim.r[kb].goal = 1;
+        sim.r[kb].v = 8.0;
+        let (mut far, mut overran) = (0.0f64, false);
+        for _ in 0..ticks {
+            sim.move_runners();
+            far = far.max(sim.r[kb].s);
+            overran |= sim.r[kb].overrun != OverrunPhase::None;
+            sim.t += DT;
+        }
+        (sim, far, overran)
+    }
+
+    // Agent-models §6.2, the turn at first. The ball is 93 m from second, in the fielder's
+    // hand: a transfer and a throw of over 3 s; the batter-runner, at first at full speed, is
+    // about 3.3 s from second. With the runner ahead running hard 6 m short of second, the
+    // batter follows him round and takes second; never through the bag.
+    #[test]
+    fn a_batter_runner_follows_a_runner_ahead_who_is_running_through_second() {
+        let fx = fixture(&[(0x0007, 1)]);
+        let (sim, far, overran) = turn_at_first(&fx, (-6.0, 8.0, 3), 300);
+        let kb = sim.r.iter().position(|r| r.start == 0).unwrap();
+        assert!(!overran, "he ran through the bag");
+        assert!(far >= 2.0 * BASE_L - 1e-6 && sim.r[kb].goal >= 2 && !sim.r[kb].out, "farthest {far:.1} m, goal {}", sim.r[kb].goal);
+    }
+
+    // With the runner ahead standing 6 m short of second (he has not cleared it, and may hold),
+    // the batter-runner does not run through first: he rounds it and waits on his turn, and
+    // goes on to second once the runner ahead is away. Before the turn he ran through the bag
+    // and walked back, and second was gone.
+    #[test]
+    fn a_batter_runner_waits_on_his_turn_until_the_runner_ahead_clears_second() {
+        let fx = fixture(&[(0x0007, 1)]);
+        let (sim, far, overran) = turn_at_first(&fx, (-6.0, 0.0, 2), 360);
+        let kb = sim.r.iter().position(|r| r.start == 0).unwrap();
+        assert!(!overran, "he ran through the bag");
+        assert!(far >= 2.0 * BASE_L - 1e-6 && !sim.r[kb].out, "farthest {far:.1} m, goal {}", sim.r[kb].goal);
+    }
+
+    // The same, but the runner ahead stands on second: the batter-runner rounds first, goes no
+    // farther than his turn, sees second taken and comes back to the bag, not liable to be
+    // passed into or sent on.
+    #[test]
+    fn a_batter_runner_on_his_turn_comes_back_when_the_runner_ahead_holds_second() {
+        let fx = fixture(&[(0x0007, 1)]);
+        let (sim, far, overran) = turn_at_first(&fx, (0.0, 0.0, 2), 360);
+        let kb = sim.r.iter().position(|r| r.start == 0).unwrap();
+        let r = &sim.r[kb];
+        assert!(!overran && far <= BASE_L + TURN_M + 1e-6, "farthest {far:.2} m");
+        assert!(r.goal == 1 && (r.s - BASE_L).abs() < 1e-6 && r.v == 0.0 && !r.out && r.turn_s.is_none(), "s {:.2} goal {} v {:.2}", r.s, r.goal, r.v);
     }
 
     // The same play without position samples: the rules engine has no evidence of an overrun
