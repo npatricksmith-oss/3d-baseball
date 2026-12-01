@@ -17,7 +17,7 @@ Status: `[ ]` not started · `[~]` partly done · `[?]` needs an owner decision
 
 ## Resume here (2026-12-01)
 
-**State.** `main` clean, nothing running. **Q87 and Q88 wait on the owner** (§4, §1). Runs 4.08 [4.13] after the batter-runner's turn at first (first to home on a double 65% → 53%).
+**State.** `main` clean, nothing running. **Q88 waits on the owner** (§1). Q87 ruled: fouls first (§4). Runs 4.08 [4.13] after the batter-runner's turn at first (first to home on a double 65% → 53%).
 
 **Next:**
 - Sim: first to third, short on singles to right (§1).
@@ -94,7 +94,12 @@ One `sim/crates/bb_game/src/live.rs` job at a time. Each job gets a ledger row a
 ### 4. Batting and scoring
 
 - Runs are about a quarter of a run low. Errors (A17), steals and wild pitches are not in the game.
-- [ ] **Plate discipline, measured again 2026-12-01; waits on owner Q87** (order of work; [note](docs/calibration/2026-12-01-plate-discipline-remeasure.md)). Contact, swinging strikes and pitches/PA out of band; chase 24.6% (29). Misses: changeups, curveballs. Perception 2.9 carries K% because fouls are 29% of contact (50). Proposed: fouls, zone targets, changeup read, refit, then chase (old O1).
+- [ ] **Foul share: the spray experiment** (owner 2026-11-13; **first, Q87**). 29% of contact on 2026-12-01 (swing v2); 23.7% of contact against MLB's about 51%. Read [the foul-share note, sections 5–8](docs/calibration/2026-11-13-foul-measures.md#5-what-this-means) and its three Codex reviews first.
+  - Ruled out or weak then: well-timed steep contact; the fair/foul call; mid-swing correction (23.7 → 26.1% even with no limits); bat angle alone.
+  - The open hypothesis then: the swing holds the ball's spray too close to its attack direction (MLB contact at attack direction 12–20° fouls 54%, the sim's 8–12%). This is close to the direction gap in item 4 above.
+  - Second question: on-time topped balls stay fair (MLB fouls 62% of well-timed contact below −30°); needs evidence before any Tier A change.
+  - Tools: `foul_diag`, `foul_in_games`, `sim-cli cage-map`.
+- [ ] **Plate discipline, measured again 2026-12-01; owner Q87 (2026-12-01): after the foul share** (order: [note](docs/calibration/2026-12-01-plate-discipline-remeasure.md)). Contact, swinging strikes and pitches/PA out of band; chase 24.6% (29). Misses: changeups, curveballs. Perception 2.9 carries K% because fouls are 29% of contact (50). Proposed: fouls, zone targets, changeup read, refit, then chase (old O1).
 - [ ] **The direction gap (known, unexplained;** physics-spec §8.2.1, ledger §5): spray minus attack direction sits about 12° toward the opposite field at every launch angle. Not yet compared band by band with the real figures in the [collision-targets note](docs/calibration/2026-11-14-collision-targets.md).
 - [ ] Batters are 17 ms early on outside pitches and 2 ms on inside ones (perception). Swing v2's attack-angle slope against direction is 0.53 (Statcast 0.41).
 - [ ] Not started: pitchers' zone targets and the tracking limit ([run-environment diagnosis](docs/calibration/2026-11-14-run-environment-diagnosis.md), ranks 4 and 5).
@@ -207,10 +212,5 @@ Exit gates are in [PLAN.md §14](PLAN.md#14-roadmap).
 
 ## Parked (decided "later")
 
-- [ ] **Foul share: the spray experiment** (owner, 2026-11-13). **Written before swing v2 replaced the swing (2026-11-14): measure the foul share again before anything else.** Then it was 23.7% of contact against MLB's about 51%. Read [the foul-share note, sections 5–8](docs/calibration/2026-11-13-foul-measures.md#5-what-this-means) and its three Codex reviews first.
-  - Ruled out or weak then: well-timed steep contact; the fair/foul call; mid-swing correction (23.7 → 26.1% even with no limits); bat angle alone.
-  - The open hypothesis then: the swing holds the ball's spray too close to its attack direction (MLB contact at attack direction 12–20° fouls 54%, the sim's 8–12%). This is close to the direction gap in item 4 above.
-  - Second question: on-time topped balls stay fair (MLB fouls 62% of well-timed contact below −30°); needs evidence before any Tier A change.
-  - Tools: `foul_diag`, `foul_in_games`, `sim-cli cage-map`.
 - Injuries, physically grounded (D18), after M8.
 - Optional later models: perceived leverage errors, strict ABS parity if requested, and DH-loss substitutions and two-way players (rules-spec §9.4, §13).
