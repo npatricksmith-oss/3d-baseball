@@ -384,332 +384,212 @@ namespace
 		}
 	}
 
-	/** The delivery's keys (BbMotion::Delivery). A right-hander on the rubber: he stands side
-	 *  on, chest to third base (-X), glove shoulder to the plate (+Y). Built from MLB slow-motion
-	 *  references (Oswalt, Kyle Wright, Zack Wheeler, Spencer Strider): set, leg lift & coil,
-	 *  drift/hinge down the slope, downward hand break, arm swing up, front foot plant with
-	 *  hip-shoulder separation, lead-leg block & trunk rotation, maximum external rotation
-	 *  (layback), ball release, deceleration/pronation, high back-leg follow-through, and
-	 *  athletic fielding finish. */
-	const TArray<FKey>& DeliveryKeys()
+	/** One part of a pose over time, with keys of its own: a curve through them that keeps its
+	 *  speed across each key, and comes to rest at a key next to one holding the same value (a
+	 *  planted foot stays planted, a held pose is left gently). */
+	struct FTrack
 	{
-		static TArray<FKey> Keys;
-		if (Keys.Num() > 0)
+		TArray<float> T;
+		TArray<FVector> P;
+		FTrack& operator()(float Time, double X, double Y, double Z)
 		{
-			return Keys;
+			T.Add(Time);
+			P.Add(FVector(X, Y, Z));
+			return *this;
 		}
-		auto Add = [&](float T, TFunctionRef<void(FBbStick&)> Fill)
+		FVector Slope(int32 I) const
 		{
-			FKey K;
-			K.T = T;
-			Fill(K.S);
-			Keys.Add(K);
-		};
+			if (I <= 0 || I >= T.Num() - 1 || P[I].Equals(P[I - 1], 1e-6) || P[I].Equals(P[I + 1], 1e-6))
+			{
+				return FVector::ZeroVector;
+			}
+			return (P[I + 1] - P[I - 1]) / (double)(T[I + 1] - T[I - 1]);
+		}
+		FVector At(float Time) const
+		{
+			const int32 N = T.Num();
+			if (Time <= T[0])
+			{
+				return P[0];
+			}
+			if (Time >= T[N - 1])
+			{
+				return P[N - 1];
+			}
+			int32 I = 0;
+			while (I + 2 < N && Time > T[I + 1])
+			{
+				++I;
+			}
+			const double Dt = T[I + 1] - T[I], U = (Time - T[I]) / Dt;
+			const double U2 = U * U, U3 = U2 * U;
+			return P[I] * (2 * U3 - 3 * U2 + 1) + Slope(I) * ((U3 - 2 * U2 + U) * Dt) + P[I + 1] * (-2 * U3 + 3 * U2) + Slope(I + 1) * ((U3 - U2) * Dt);
+		}
+	};
+
+	/** Which way the hips or the chest face and stand, from angles in degrees. Turn: which way
+	 *  it faces, from third base (0, a right-hander side on) round to the plate (90) and past.
+	 *  The spine is tipped Bend forward and Lean toward the glove side, both measured the way
+	 *  the hips face (Frame), as a trunk bends from the hips whichever way the shoulders have
+	 *  turned on it. */
+	void Aim(double Turn, double Frame, double Bend, double Lean, FVector& OutFwd, FVector& OutUp)
+	{
+		const double Th = FMath::DegreesToRadians(Turn), Fr = FMath::DegreesToRadians(Frame);
+		const double Ph = FMath::DegreesToRadians(Bend), Ro = FMath::DegreesToRadians(Lean);
+		const FVector Face(-FMath::Cos(Th), FMath::Sin(Th), 0.0);
+		const FVector FrameFwd(-FMath::Cos(Fr), FMath::Sin(Fr), 0.0), FrameLeft(FMath::Sin(Fr), FMath::Cos(Fr), 0.0);
+		FVector Up = FVector(0, 0, 1) * FMath::Cos(Ph) + FrameFwd * FMath::Sin(Ph);
+		Up = (Up * FMath::Cos(Ro) + FrameLeft * FMath::Sin(Ro)).GetSafeNormal();
+		OutFwd = (Face - Up * (Face | Up)).GetSafeNormal();
+		OutUp = Up;
+	}
+
+	/** The delivery (BbMotion::Delivery), from the stretch, as a real pitcher's goes (the owner's
+	 *  slow-motion references: Oswalt, Kyle Wright, Wheeler, Strider; docs/research/delivery).
+	 *  A right-hander: he stands side on, chest to third base (-X), glove shoulder to the plate
+	 *  (+Y). Every part has keys of its own, because the parts of a delivery do not move
+	 *  together: the hips go down the mound before the front leg goes out, the hips open before
+	 *  the chest, the chest turns before the arm comes through.
+	 *
+	 *  In order: the set; the front knee lifts as the weight goes back over the rubber (-0.84 s,
+	 *  the top of the lift); the foot comes DOWN beside the back leg while the hips lead toward
+	 *  the plate and he sits on the back leg; the hands break at the belt (-0.5); the front foot
+	 *  sweeps out low and the back leg drives; the hips start to open before the foot lands
+	 *  (-0.17), the back knee turning in and the back heel coming up, the chest still closed; the
+	 *  chest turns after the hips (-0.12 to -0.03) and the forearm lays back (-0.045); the front
+	 *  leg firms up and the arm comes through to release (0); the arm carries on down across the
+	 *  front knee, the trunk folds over the front leg, the back leg comes up off the ground
+	 *  behind him and swings round to land beside the front foot, square to the plate (+0.6).
+	 *
+	 *  The top of the lift is at the sim's `ShuffleParams::commit_s` (bb_agents running.rs,
+	 *  0.84 s): runners read the pitcher's commitment from it. The sim's value leads (PLAN D4). */
+	struct FDeliveryTracks
+	{
+		/** The pelvis joint, cm. */
+		FTrack Pelvis;
+		/** The hips and the chest: turn, bend forward, lean to the glove side, degrees (Aim). */
+		FTrack Hips, Chest;
+		FTrack HeadFwd, HeadUp;
+		/** Each wrist and elbow from its own shoulder in the chest's frame, cm (the elbow's is
+		 *  where the elbow is to be: the solver takes its side of the arm from it). */
+		FTrack Wrist[2], Elbow[2];
+		/** Each ankle (across, along, height off the ground), knee direction and toe direction. */
+		FTrack Ankle[2], Knee[2], Toe[2];
+	};
+
+	const FDeliveryTracks& DeliveryTracks()
+	{
+		static FDeliveryTracks D;
+		if (D.Pelvis.T.Num() > 0)
+		{
+			return D;
+		}
 		const int32 L = 0, R = 1;
-		auto Set = [&](FBbStick& S)
-		{
-			// Side-on on the right (3B) side of the rubber, knees softly athletic, hands cleanly
-			// together at the sternum/solar plexus, eyes over the glove shoulder.
-			S.Pelvis = { -8, 21, 91 };
-			S.PelvisFwd = { -1, 0, 0 };
-			S.PelvisUp = { 0, 0, 1 };
-			S.ChestFwd = { -1, 0, -0.08 };
-			S.ChestUp = { 0, 0, 1 };
-			S.HeadFwd = { -0.20, 1, -0.04 };
-			S.HeadUp = { 0, 0, 1 };
-			S.Wrist[R] = { 15, 22, -23 };
-			S.Wrist[L] = { -14, 24, -23 };
-			S.Elbow[R] = { -0.8, -0.3, -1.0 };
-			S.Elbow[L] = { 0.8, -0.3, -1.0 };
-			S.Ankle[R] = { -8, 0, 0 };
-			S.Ankle[L] = { -8, 42, 0 };
-			S.Knee[R] = { -1, 0, 0 };
-			S.Knee[L] = { -1, 0, 0 };
-			S.Toe[R] = { -1, 0, 0 };
-			S.Toe[L] = { -1, 0, 0 };
-		};
-		// 1. Set: hands together at the chest, looking in over the glove shoulder. Held through
-		// -1.10 s (matches Strider's -1.13 s first move and guarantees MotionShown == 1.0).
-		Add(BbMotion::DeliveryStartS, Set);
-		Add(-1.10f, Set);
-		// 2. Peak leg lift: knee above belt with vertical hanging shin (~95 deg bend), subtle
-		// inward hip/torso coil over a stable athletic back leg. This key's time is the sim's
-		// `ShuffleParams::commit_s` (bb_agents running.rs, 0.84 s): runners read the pitcher's
-		// commitment from it. The sim's value leads (PLAN D4); keep this timestamp locked to it.
-		Add(-0.84f, [&](FBbStick& S)
-		{
-			Set(S);
-			S.Pelvis = { -6, 6, 92 };
-			S.PelvisFwd = { -1, -0.22, 0 };
-			S.ChestFwd = { -1, -0.28, -0.06 };
-			S.HeadFwd = { -0.15, 1, -0.04 };
-			S.Wrist[R] = { 15, 22, -20 };
-			S.Wrist[L] = { -14, 24, -20 };
-			S.Ankle[L] = { -14, 43, 46 };
-			S.Knee[L] = { -0.30, 0.85, 0.55 };
-			S.Toe[L] = { -0.25, 0.65, -0.70 };
-		});
-		// 3. Drift & back-leg hinge: center of mass shifts forward and drops into the rear hip
-		// while pelvis and stacked torso remain completely closed; hands lower toward belt.
-		Add(-0.60f, [&](FBbStick& S)
-		{
-			Set(S);
-			S.Pelvis = { -7, 26, 83 };
-			S.PelvisFwd = { -1, -0.15, 0 };
-			S.ChestFwd = { -1, -0.22, -0.08 };
-			S.ChestUp = { 0, -0.06, 1 };
-			S.HeadFwd = { -0.12, 1, -0.04 };
-			S.Wrist[R] = { 13, 22, -30 };
-			S.Wrist[L] = { -12, 24, -30 };
-			S.Knee[R] = { -0.85, 0.50, 0 };
-			S.Ankle[L] = { -10, 52, 26 };
-			S.Knee[L] = { -0.30, 0.90, 0.35 };
-			S.Toe[L] = { -0.30, 0.78, -0.45 };
-		});
-		// 4. Hand break & mid-stride: pelvis rides level and closed down the slope, hands break
-		// cleanly downward (ball down past hip, glove out toward plate at chest height), lead
-		// foot glides low down the mound while back foot stays firmly anchored on the rubber.
-		Add(-0.42f, [&](FBbStick& S)
-		{
-			Set(S);
-			S.Pelvis = { -8, 50, 74 };
-			S.PelvisFwd = { -1, 0.0, 0 };
-			S.ChestFwd = { -1, -0.10, -0.06 };
-			S.ChestUp = { 0, -0.12, 1 };
-			S.HeadFwd = { -0.10, 1, -0.05 };
-			S.Wrist[R] = { -12, 8, -46 };
-			S.Elbow[R] = { -0.9, -0.4, -0.2 };
-			S.Wrist[L] = { 24, 18, -22 };
-			S.Elbow[L] = { 0.5, -0.3, -0.9 };
-			S.Ankle[R] = { -8, 0, 0 };
-			S.Knee[R] = { -0.65, 0.75, 0 };
-			S.Ankle[L] = { -6, 94, 14 };
-			S.Knee[L] = { -0.25, 1.0, 0.25 };
-			S.Toe[L] = { -0.35, 0.90, -0.10 };
-		});
-		// 5. Late stride & arm swing up: hips begin turning while chest holds counter-rotation;
-		// throwing arm swings back and up behind scap with bent elbow; glove arm holds tension
-		// toward target matching the throwing plane; back foot stays on the dirt.
-		Add(-0.28f, [&](FBbStick& S)
-		{
-			Set(S);
-			S.Pelvis = { -8, 68, 67 };
-			S.PelvisFwd = { -0.95, 0.30, 0 };
-			S.ChestFwd = { -1, -0.05, -0.04 };
-			S.ChestUp = { 0, -0.12, 1 };
-			S.HeadFwd = { -0.08, 1, -0.05 };
-			S.Wrist[R] = { -32, -10, -8 };
-			S.Elbow[R] = { -1.0, -0.3, -0.5 };
-			S.Wrist[L] = { 34, 16, -10 };
-			S.Elbow[L] = { 0.4, -0.2, -1.0 };
-			S.Ankle[R] = { -8, 4, 0 };
-			S.Knee[R] = { -0.40, 0.90, -0.25 };
-			S.Toe[R] = { -0.75, 0.55, -0.25 };
-			S.Ankle[L] = { -4, 128, 7 };
-			S.Knee[L] = { -0.15, 1.0, 0.25 };
-			S.Toe[L] = { -0.30, 0.95, 0 };
-		});
-		// 6. Front foot strike (plant): long stride down the mound (148 cm), pelvis centered
-		// between feet so BOTH feet stay solidly on the dirt (zero leg_short), front foot lands
-		// slightly closed, strong hip-shoulder separation (hips ~45 deg open, chest still closed),
-		// throwing arm flipped up into 90 deg scapular retraction/cocking.
-		Add(-0.17f, [&](FBbStick& S)
-		{
-			Set(S);
-			S.Pelvis = { -8, 88, 63 };
-			S.PelvisFwd = { -0.70, 0.72, 0 };
-			S.ChestFwd = { -0.98, 0.16, -0.05 };
-			S.ChestUp = { 0.0, -0.08, 1.0 };
-			S.HeadFwd = { -0.06, 1, -0.05 };
-			S.Wrist[R] = { -30, -14, 24 };
-			S.Elbow[R] = { -1.0, -0.2, -0.8 };
-			S.Wrist[L] = { 26, 24, -12 };
-			S.Elbow[L] = { 0.5, -0.2, -0.9 };
-			S.Ankle[R] = { -8, 16, 0 };
-			S.Knee[R] = { -0.25, 0.95, -0.40 };
-			S.Toe[R] = { -0.55, 0.70, -0.45 };
-			S.Ankle[L] = { -4, 148, 0 };
-			S.Knee[L] = { -0.10, 1.0, 0.30 };
-			S.Toe[L] = { -0.28, 0.96, 0 };
-		});
-		// 7. Lead-leg block & early trunk rotation: hips finish opening while back toe drags
-		// forward along the dirt, chest accelerates open behind hips, lead knee loads then begins
-		// blocking, glove pulls firmly into the left chest.
-		Add(-0.095f, [&](FBbStick& S)
-		{
-			Set(S);
-			S.Pelvis = { -8, 110, 67 };
-			S.PelvisFwd = { -0.18, 0.98, -0.08 };
-			S.PelvisUp = { 0.04, 0.08, 0.99 };
-			S.ChestFwd = { -0.55, 0.82, -0.18 };
-			S.ChestUp = { 0.14, 0.12, 0.98 };
-			S.HeadFwd = { -0.02, 1, -0.06 };
-			S.Wrist[R] = { -30, -18, 18 };
-			S.Elbow[R] = { -1.0, 0.45, -0.25 };
-			S.Wrist[L] = { 8, 22, -16 };
-			S.Elbow[L] = { 0.9, -0.3, -0.7 };
-			S.Ankle[R] = { -10, 46, 0 };
-			S.Knee[R] = { -0.15, 0.95, -0.55 };
-			S.Toe[R] = { -0.35, 0.65, -0.65 };
-			S.Ankle[L] = { -4, 148, 0 };
-			S.Knee[L] = { -0.05, 1.0, 0.25 };
-			S.Toe[L] = { -0.25, 0.97, 0 };
-		});
-		// 8. Maximum external rotation (layback / MER): DeliveryReach is still 0 here so the arm
-		// achieves true deep horizontal layback behind the leading shoulder-height elbow while the
-		// chest squares to home with forward flexion and glove-side tilt, and the lead knee firms.
-		Add(-0.045f, [&](FBbStick& S)
-		{
-			Set(S);
-			S.Pelvis = { -9, 125, 73 };
-			S.PelvisFwd = { 0.06, 0.98, -0.18 };
-			S.PelvisUp = { 0.08, 0.18, 0.98 };
-			S.ChestFwd = { -0.10, 0.92, -0.38 };
-			S.ChestUp = { 0.28, 0.36, 0.89 };
-			S.HeadFwd = { 0, 1, -0.08 };
-			S.HeadUp = { 0.16, 0.08, 1 };
-			S.Wrist[R] = { -22, -18, 12 };
-			S.Elbow[R] = { -0.85, 0.95, 0.10 };
-			S.Wrist[L] = { 4, 22, -16 };
-			S.Elbow[L] = { 1.0, -0.35, -0.6 };
-			S.Ankle[R] = { -12, 68, 4 };
-			S.Knee[R] = { -0.10, 0.90, -0.70 };
-			S.Toe[R] = { -0.20, 0.60, -0.80 };
-			S.Ankle[L] = { -4, 148, 0 };
-			S.Knee[L] = { 0.0, 1.0, 0.22 };
-			S.Toe[L] = { -0.25, 0.97, 0 };
-		});
-		// 9. Ball release: DeliveryReach = 1.0 locks the hand onto the sim's release point.
-		// Braced lead leg (~24-28 deg), dynamic forward hip+trunk flexion (~36 deg) and glove-side
-		// tilt (~18 deg), high 3/4 slot, glove stabilized tight against left chest.
-		Add(0.f, [&](FBbStick& S)
-		{
-			Set(S);
-			S.Pelvis = { -10, 136, 79 };
-			S.PelvisFwd = { 0.20, 0.94, -0.28 };
-			S.PelvisUp = { 0.12, 0.28, 0.95 };
-			S.ChestFwd = { 0.22, 0.80, -0.58 };
-			S.ChestUp = { 0.28, 0.56, 0.78 };
-			S.HeadFwd = { 0, 1, -0.10 };
-			S.HeadUp = { 0.16, 0.12, 1 };
-			S.Wrist[R] = { -34, 34, 24 };
-			S.Elbow[R] = { -0.85, 0.15, -0.30 };
-			S.Wrist[L] = { 4, 20, -16 };
-			S.Elbow[L] = { 1.0, -0.35, -0.6 };
-			S.Ankle[R] = { -14, 78, 16 };
-			S.Knee[R] = { -0.10, 0.85, -0.65 };
-			S.Toe[R] = { -0.15, 0.55, -0.80 };
-			S.Ankle[L] = { -4, 148, 0 };
-			S.Knee[L] = { 0.0, 1.0, 0.20 };
-			S.Toe[L] = { -0.25, 0.97, 0 };
-		});
-		// 10. Post-release extension & pronation whip: arm stays long and sweeping forward-across
-		// as the pelvis and trunk hinge violently forward over the firm braced lead post leg.
-		Add(0.075f, [&](FBbStick& S)
-		{
-			Set(S);
-			S.Pelvis = { -9, 143, 81 };
-			S.PelvisFwd = { 0.34, 0.76, -0.56 };
-			S.PelvisUp = { 0.18, 0.52, 0.84 };
-			S.ChestFwd = { 0.38, 0.46, -0.86 };
-			S.ChestUp = { 0.22, 0.82, 0.52 };
-			S.HeadFwd = { 0, 1, -0.10 };
-			S.HeadUp = { 0.08, 0.15, 1 };
-			S.Wrist[R] = { -2, 48, -8 };
-			S.Elbow[R] = { -0.8, 0.3, -0.4 };
-			S.Wrist[L] = { 6, 16, -20 };
-			S.Elbow[L] = { 1.0, -0.4, -0.5 };
-			S.Ankle[R] = { -18, 76, 46 };
-			S.Knee[R] = { -0.15, 0.50, -0.85 };
-			S.Toe[R] = { -0.10, 0.20, -0.95 };
-			S.Ankle[L] = { -4, 148, 0 };
-			S.Knee[L] = { 0.0, 1.0, 0.18 };
-			S.Toe[L] = { -0.25, 0.97, 0 };
-		});
-		// 11. Peak follow-through: deep athletic hip+trunk fold (~75 deg, back nearly horizontal)
-		// over the braced front post leg, throwing arm finishing low across outside the left knee,
-		// back leg kicked high behind the hip as counterbalance, eyes staying locked on home.
-		Add(0.24f, [&](FBbStick& S)
-		{
-			Set(S);
-			S.Pelvis = { -7, 147, 80 };
-			S.PelvisFwd = { 0.42, 0.54, -0.73 };
-			S.PelvisUp = { 0.22, 0.68, 0.70 };
-			S.ChestFwd = { 0.46, 0.18, -0.98 };
-			S.ChestUp = { 0.16, 0.96, 0.22 };
-			S.HeadFwd = { 0, 1, -0.10 };
-			S.HeadUp = { 0, 0.15, 1 };
-			S.Wrist[R] = { 28, 32, -26 };
-			S.Elbow[R] = { -0.3, 0.3, -1.0 };
-			S.Wrist[L] = { 6, 14, -22 };
-			S.Elbow[L] = { 0.9, -0.4, -0.5 };
-			S.Ankle[R] = { -24, 68, 94 };
-			S.Knee[R] = { -0.25, -0.25, -1.0 };
-			S.Toe[R] = { -0.15, -0.55, -0.82 };
-			S.Ankle[L] = { -4, 148, 0 };
-			S.Knee[L] = { 0.0, 1.0, 0.18 };
-			S.Toe[L] = { -0.25, 0.97, 0 };
-		});
-		// 12. Swing-around transition: torso rising toward fielding position as the back leg
-		// swings around the outside to plant.
-		Add(0.42f, [&](FBbStick& S)
-		{
-			S.Pelvis = { -12, 145, 81 };
-			S.PelvisFwd = { 0.15, 0.97, -0.18 };
-			S.PelvisUp = { 0, 0.18, 0.98 };
-			S.ChestFwd = { 0.15, 0.92, -0.42 };
-			S.ChestUp = { 0, 0.40, 0.92 };
-			S.HeadFwd = { 0, 1, -0.06 };
-			S.HeadUp = { 0, 0, 1 };
-			S.Wrist[R] = { 12, 24, -32 };
-			S.Wrist[L] = { -4, 24, -28 };
-			S.Elbow[R] = { -0.8, -0.2, -0.8 };
-			S.Elbow[L] = { 0.8, -0.2, -0.8 };
-			S.Ankle[R] = { -36, 120, 16 };
-			S.Knee[R] = { -0.35, 0.85, 0.25 };
-			S.Toe[R] = { -0.20, 0.90, -0.35 };
-			S.Ankle[L] = { -4, 148, 0 };
-			S.Knee[L] = { 0.05, 1.0, 0.10 };
-			S.Toe[L] = { -0.10, 0.99, 0 };
-		});
-		// 13. Finish: athletic fielding ready position, square to home plate, knees bent,
-		// feet wide with front foot still on its planted spot, glove up for a comebacker.
-		Add(BbMotion::DeliveryEndS, [&](FBbStick& S)
-		{
-			S.Pelvis = { -21, 142, 78 };
-			S.PelvisFwd = { 0, 0.98, -0.18 };
-			S.PelvisUp = { 0, 0.18, 0.98 };
-			S.ChestFwd = { 0, 0.94, -0.34 };
-			S.ChestUp = { 0, 0.34, 0.94 };
-			S.HeadFwd = { 0, 1, -0.05 };
-			S.HeadUp = { 0, 0, 1 };
-			S.Wrist[R] = { 6, 24, -28 };
-			S.Wrist[L] = { -4, 26, -26 };
-			S.Elbow[R] = { -0.9, -0.25, -0.7 };
-			S.Elbow[L] = { 0.9, -0.25, -0.7 };
-			S.Ankle[R] = { -38, 140, 0 };
-			S.Knee[R] = { -0.20, 1.0, 0.10 };
-			S.Toe[R] = { -0.15, 1.0, 0 };
-			S.Ankle[L] = { -4, 148, 0 };
-			S.Knee[L] = { 0.10, 1.0, 0.10 };
-			S.Toe[L] = { 0.05, 1.0, 0 };
-		});
-		return Keys;
+		const float T0 = BbMotion::DeliveryStartS, T1 = BbMotion::DeliveryEndS;
+		// The set is held to -1.12 s (the pose is laid over the standing figure in the first 0.3 s).
+		const float Go = -1.12f;
+
+		// The pelvis. Back over the rubber and tall at the top of the lift; then forward and
+		// down the whole way to the plant, lowest as the front foot lands; up a little as the
+		// front leg firms; over the front foot in the follow-through.
+		D.Pelvis(T0, -16, 21, 91)(Go, -16, 21, 91)(-0.98f, -16, 13, 92)(-0.84f, -16, 8, 93)(-0.70f, -16, 15, 91)
+			(-0.56f, -16, 27, 85)(-0.44f, -16, 40, 77)(-0.36f, -16, 50, 72)(-0.28f, -16, 63, 66.5)(-0.22f, -17, 75, 63.5)
+			(-0.17f, -17, 86, 62)(-0.10f, -18, 98, 64)(-0.045f, -19, 108, 71)(0.f, -20, 116, 78.5)(0.08f, -20, 124, 80)
+			(0.20f, -20, 131, 81)(0.36f, -22, 134, 80)(0.50f, -26, 135, 78)(T1, -29, 134, 76);
+		// The hips: coiled away from the plate at the top of the lift, closed down the slope,
+		// opening from just before the front foot lands, square to the plate well before release.
+		D.Hips(T0, 0, 0, 0)(Go, 0, 0, 0)(-0.84f, -18, 0, -2)(-0.60f, -16, 0, -4)(-0.42f, -9, 0, -6)(-0.30f, 3, 0, -6)
+			(-0.22f, 26, 0, -3)(-0.17f, 42, 2, 0)(-0.12f, 66, 4, 2)(-0.08f, 84, 6, 4)(-0.045f, 92, 8, 5)(0.f, 98, 14, 6)
+			(0.08f, 108, 24, 5)(0.20f, 118, 34, 2)(0.36f, 106, 24, 0)(0.50f, 94, 14, 0)(T1, 90, 10, 0);
+		// The chest: turned a little further away than the hips, the front shoulder up and the
+		// weight back through the stride, still closed when the front foot lands; then round
+		// after the hips, over the front leg and toward the glove side at release, folding on
+		// down and round in the follow-through.
+		D.Chest(T0, 0, 4, 0)(Go, 0, 4, 0)(-0.84f, -24, 3, -3)(-0.60f, -22, 2, -6)(-0.42f, -16, 0, -9)(-0.30f, -11, 0, -10)
+			(-0.22f, -6, 0, -9)(-0.17f, -1, 2, -6)(-0.12f, 20, 6, 0)(-0.08f, 52, 12, 4)(-0.045f, 82, 22, 8)(0.f, 104, 34, 10)
+			(0.08f, 128, 50, 10)(0.20f, 148, 68, 6)(0.36f, 126, 54, 3)(0.50f, 100, 34, 0)(T1, 90, 24, 0);
+		// His eyes stay on the plate.
+		D.HeadFwd(T0, -0.20, 1, -0.04)(Go, -0.20, 1, -0.04)(-0.84f, -0.15, 1, -0.04)(-0.30f, -0.08, 1, -0.05)(0.f, 0, 1, -0.10)
+			(0.20f, 0.05, 1, -0.20)(0.40f, 0.03, 1, -0.10)(T1, 0, 1, -0.05);
+		D.HeadUp(T0, 0, 0, 1)(Go, 0, 0, 1)(-0.17f, 0, -0.05, 1)(0.f, 0.18, 0.12, 1)(0.20f, 0.10, 0.45, 1)(0.40f, 0.03, 0.15, 1)(T1, 0, 0, 1);
+
+		// The throwing arm. Hands together at the chest, up a little with the knee, down to
+		// the belt; they break at -0.5; the hand goes down past the back hip, back and up with
+		// the elbow leading; the forearm is up as the front foot lands; it lays back as the
+		// chest turns (-0.045) and comes over the top to release; then long down and across to
+		// the outside of the front knee, and loose.
+		D.Wrist[R](T0, 15, 22, -23)(Go, 15, 22, -23)(-0.84f, 16, 20, -15)(-0.66f, 15, 21, -22)(-0.54f, 14, 20, -32)
+			(-0.46f, 7, 13, -45)(-0.38f, -6, -2, -52)(-0.30f, -24, -16, -42)(-0.23f, -37, -20, -20)(-0.17f, -35, -14, 13)
+			(-0.11f, -31, -16, 18)(-0.045f, -30, -20, 4)(-0.022f, -34, 12, 30)(0.f, -36, 28, 30)(0.03f, -22, 46, 4)
+			(0.08f, 0, 44, -22)(0.16f, 24, 30, -36)(0.28f, 26, 20, -38)(0.44f, 16, 20, -36)(T1, 6, 24, -28);
+		D.Elbow[R](T0, -4, 2, -27)(Go, -4, 2, -27)(-0.84f, -5, 0, -27)(-0.54f, -6, -3, -27)(-0.46f, 0, 3, -27.5)
+			(-0.38f, -4, -4, -27)(-0.30f, -15, -16, -16)(-0.23f, -22, -17, 0)(-0.17f, -27, -7, -6)(-0.11f, -27, -3, -5)
+			(-0.045f, -27, 6, -3)(-0.022f, -25, 12, 5)(0.f, -20, 14, 14)(0.03f, -15, 22, -4)(0.08f, -9, 22, -15)
+			(0.16f, 8, 17, -21)(0.28f, 8, 10, -25)(0.44f, 0, 2, -27.7)(T1, -6, 0, -27);
+		// The glove arm. Out toward the plate after the break, the elbow down; the chest comes
+		// round to the glove, which ends tucked at the left side of the chest.
+		D.Wrist[L](T0, -14, 24, -23)(Go, -14, 24, -23)(-0.84f, -15, 22, -15)(-0.66f, -14, 23, -22)(-0.54f, -13, 22, -31)
+			(-0.44f, -2, 26, -28)(-0.34f, 26, 18, -14)(-0.26f, 46, 8, -4)(-0.17f, 44, 12, 0)(-0.12f, 26, 26, -10)
+			(-0.08f, 13, 22, -19)(-0.045f, 8, 18, -22)(0.f, 8, 14, -22)(0.08f, 4, 20, -22)(0.20f, 2, 24, -20)(0.44f, -2, 22, -28)(T1, -4, 26, -26);
+		D.Elbow[L](T0, 4, 2, -27)(Go, 4, 2, -27)(-0.84f, 5, 0, -27)(-0.54f, 6, -3, -27)(-0.44f, 10, 2, -26)
+			(-0.34f, 15, 3, -23)(-0.26f, 25, -2, -12)(-0.17f, 26, 0, -10)(-0.12f, 22, 0, -17)(-0.08f, 20, -8, -18)
+			(-0.045f, 19, -11, -17)(0.f, 18, -12, -17)(0.08f, 15, 2, -23)(0.20f, 13, 6, -24)(0.44f, 8, -2, -27)(T1, 6, 0, -27);
+
+		// The back leg. On the rubber, the knee bending as he sits on it and then driving; from
+		// -0.3 the knee turns in toward the plate and the heel comes up as the hips open; the toe
+		// drags forward to release; then off the ground, up behind him, and round to land.
+		D.Ankle[R](T0, -16, 0, 0)(-0.30f, -16, 0, 0)(-0.24f, -16, 3, 3)(-0.17f, -16, 9, 8)(-0.10f, -17, 29, 10)(-0.045f, -18, 48, 11)
+			(0.f, -19, 64, 13)(0.08f, -24, 76, 34)(0.20f, -34, 86, 62)(0.34f, -46, 106, 34)(0.46f, -48, 124, 10)
+			(0.54f, -47, 131, 3)(T1, -46, 132, 0);
+		D.Knee[R](T0, -1, 0, 0)(-0.84f, -1, 0, 0)(-0.56f, -1, 0.3, 0)(-0.32f, -0.7, 0.7, 0)(-0.24f, -0.5, 0.8, -0.2)
+			(-0.17f, -0.25, 0.9, -0.4)(-0.10f, -0.1, 0.8, -0.6)(0.f, 0, 0.7, -0.7)(0.08f, 0, 0.4, -0.9)(0.20f, 0, 0.3, -1)
+			(0.34f, -0.4, 0.9, 0.2)(0.46f, -0.3, 1, 0.2)(T1, -0.2, 1, 0.1);
+		D.Toe[R](T0, -1, 0, 0)(-0.30f, -1, 0, 0)(-0.24f, -0.9, 0.35, -0.25)(-0.17f, -0.6, 0.6, -0.55)(-0.10f, -0.3, 0.6, -0.75)
+			(0.f, -0.1, 0.45, -0.9)(0.08f, -0.05, 0.1, -1)(0.20f, -0.1, -0.95, -0.25)(0.34f, -0.5, 0.3, -0.8)(0.46f, -0.2, 0.9, -0.4)
+			(0.54f, -0.15, 1, -0.1)(T1, -0.15, 1, 0);
+		// The front leg. The knee comes up above the belt, the shin hanging under it; then the
+		// foot comes down beside the back leg while the hips move off toward the plate, and only
+		// then goes out, low over the dirt, the side of the foot leading; it lands a little
+		// closed and stays where it lands.
+		D.Ankle[L](T0, -16, 42, 0)(Go, -16, 42, 0)(-1.02f, -20, 41, 10)(-0.93f, -30, 36, 34)(-0.84f, -38, 30, 48)(-0.70f, -32, 38, 38)
+			(-0.58f, -24, 50, 22)(-0.48f, -19, 66, 11)(-0.38f, -16, 90, 7)(-0.28f, -14, 116, 6)(-0.21f, -13, 133, 3)
+			(-0.17f, -13, 140, 0)(T1, -13, 140, 0);
+		D.Knee[L](T0, -1, 0, 0)(Go, -1, 0, 0)(-1.02f, -0.9, 0.2, 0.3)(-0.84f, -0.85, 0.5, 0.17)(-0.70f, -0.8, 0.5, 0.3)
+			(-0.58f, -0.75, 0.6, 0.25)(-0.48f, -0.6, 0.75, 0.25)(-0.38f, -0.45, 0.85, 0.3)(-0.28f, -0.3, 0.95, 0.3)
+			(-0.17f, -0.1, 1, 0.3)(0.f, 0, 1, 0.25)(T1, 0.1, 1, 0.1);
+		D.Toe[L](T0, -1, 0, 0)(Go, -1, 0, 0)(-1.02f, -0.95, 0, -0.3)(-0.84f, -0.75, 0.3, -0.6)(-0.58f, -0.9, 0.3, -0.3)
+			(-0.48f, -0.95, 0.3, -0.1)(-0.28f, -0.8, 0.6, 0)(-0.17f, -0.3, 0.95, 0)(0.20f, -0.3, 0.95, 0)(T1, -0.05, 1, 0);
+		return D;
 	}
 }
 
 FBbStick BbMotion::Delivery(float T, const FBbSkeleton& Skel, const FBbMotionGround& Ground)
 {
-	FBbStick S = Through(DeliveryKeys(), T);
+	const FDeliveryTracks& D = DeliveryTracks();
+	FBbStick S;
+	S.Pelvis = D.Pelvis.At(T);
+	const FVector Hips = D.Hips.At(T), Chest = D.Chest.At(T);
+	Aim(Hips.X, Hips.X, Hips.Y, Hips.Z, S.PelvisFwd, S.PelvisUp);
+	Aim(Chest.X, Hips.X, Chest.Y, Chest.Z, S.ChestFwd, S.ChestUp);
+	S.HeadFwd = D.HeadFwd.At(T);
+	S.HeadUp = D.HeadUp.At(T);
+	for (int32 Sd = 0; Sd < 2; ++Sd)
+	{
+		S.Wrist[Sd] = D.Wrist[Sd].At(T);
+		S.Elbow[Sd] = D.Elbow[Sd].At(T);
+		S.Ankle[Sd] = D.Ankle[Sd].At(T);
+		S.Knee[Sd] = D.Knee[Sd].At(T);
+		S.Toe[Sd] = D.Toe[Sd].At(T);
+	}
 	Stand(S, Skel, Ground);
 	return S;
 }
 
 float BbMotion::DeliveryReach(float T)
 {
-	// Stay 0 through MER (-0.045 s) so layback is uncorrupted, ramp smoothly onto the sim's
-	// release point during acceleration (-0.042..-0.004 s), hold exact 1.0 at release (0 s),
-	// and release immediately into follow-through (+0.001..+0.018 s) so the arm whips cleanly.
+	// Nothing through the lay-back (-0.045 s), so that the forearm does lay back; on to the
+	// sim's release point as the arm comes through, wholly there as the ball goes; let go at
+	// once after it, so that the arm carries on down and across.
 	return (float)(Smooth(-0.042, -0.004, T) * (1.0 - Smooth(0.001, 0.018, T)));
 }
 
@@ -717,7 +597,7 @@ FVector2D BbMotion::DeliveryTravel(float T)
 {
 	// To where the finish stands him (its pelvis), over the stride and the follow-through,
 	// while the pose alone is shown.
-	return FVector2D(-21.0, 142.0) * Smooth(-0.55, 0.35, T);
+	return FVector2D(-29.0, 134.0) * Smooth(-0.55, 0.35, T);
 }
 
 FBbStick BbMotion::Crouch(const FVector& MittAt, const FBbSkeleton& Skel, const FBbMotionGround& Ground, FBbReach& OutReach)
