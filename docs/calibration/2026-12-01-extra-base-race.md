@@ -98,16 +98,17 @@ Branch `claude/project-thread-od1smq`, from main `de10404`. Spec: agent-models �
 
 **Three builds, measured with `extra_base_rates`** (300 games, seeds 0–299, average fielders; MLB first to home on a double 38%, Retrosheet via note §5):
 
-| | Main | Turn always 6 m | Turn as deep as he gets back from | + no turn or following while the ball is in the air (built) |
-|---|---:|---:|---:|---:|
-| First to home on a double | 65.5% (182/278) | 46.7% (164/351) | 46.3% (179/387) | 50.8% (182/358) |
-| Doubles | 1273 | 1434 | 1409 | 1373 |
-| First to third on a single (MLB 31.7%) | 29.8% (330/1106) | 22.4% | 22.1% | 24.4% (236/966) |
-| Batter-runners tagged out | 97 | 589 | 146 | 119 |
+| | Main | Turn always 6 m | Turn as deep as he gets back from | + no turn or following while the ball is in the air | + follows only a runner who cannot stop at second (built, review P1-1) |
+|---|---:|---:|---:|---:|---:|
+| First to home on a double | 65.5% (182/278) | 46.7% (164/351) | 46.3% (179/387) | 50.8% (182/358) | 53.1% (182/343) |
+| Doubles | 1273 | 1434 | 1409 | 1373 | 1357 |
+| First to third on a single (MLB 31.7%) | 29.8% (330/1106) | 22.4% | 22.1% | 24.4% (236/966) | 24.5% (242/988) |
+| Batter-runners tagged out | 97 | 589 | 146 | 119 | 107 |
 
 - *Always 6 m:* braking into a 6 m turn and starting back from rest took him about 3 s off the bag, and the defense's routine throw behind him (outfielder to cutoff to first) put him out (seed 0 play 50). The depth is now the farthest, up to 6 m, from which his own legs bring him back before his read of the ball to first plus a tag, with his usual caution; under 3 m he runs through.
 - *In the air:* a batter-runner who went on or turned on a fly still in the air ran up behind the runner ahead holding partway, who came back on the catch; the rules then had him passing that runner (seed 37 play 55). On a ball in the air he now runs through as before, and the "following" rule waits for the ball to come down. That cost about a quarter of the gain at first to home on a double.
+- *A runner ahead who can stop at second* ([Opus review](../reviews/2026-12-01-opus-batter-turn-review.md) P1-1): following any runner from first running for second, the batter went 15–20 m past first and was tagged going back when that runner held second (tags at first with the runner ahead on second, 3 → 23 per 300 games). He now follows only a runner who visibly cannot stop at second (his speed over the read time, then his braking).
 
-**What it shows.** The deep singles that became doubles were where the runner from first took third: the 140 chances that left the singles had 94 first-to-thirds between them (67%). First to third on the singles left is 24.4%, 7 points short of MLB. The old 29.8% was near MLB only because wall balls counted as singles. As with the race home before Q86, the race to third on an ordinary outfield single now looks too quick for the ball, or the runner too cautious; not traced. Doubles were already high (2.1 a team-game in this probe against 1.57 in the 2024 AL, [Baseball-Reference](https://www.baseball-reference.com/leagues/AL/2024.shtml): 3,808 doubles in 2,428 team-games) and rise to 2.3, so balls reach the wall too often, a matter for the hit and fielding work, not the batter-runner.
+**What it shows.** The deep singles that became doubles were where the runner from first took third. The review split first to third by where the ball was first secured: below 95 m the rates of main and the branch agree within noise on both seed sets; all of the change is in balls secured 95 m or more out, where about 95 singles a set became doubles and the rate on those left fell from about 60% to 41–49%. First to third on all singles is now 24.5%, 7 points short of MLB. The old 29.8% was near MLB only because wall balls counted as singles. As with the race home before Q86, the race to third on an ordinary outfield single now looks too quick for the ball, or the runner too cautious; not traced. Doubles were already high (2.1 a team-game in this probe against 1.57 in the 2024 AL, [Baseball-Reference](https://www.baseball-reference.com/leagues/AL/2024.shtml): 3,808 doubles in 2,428 team-games) and rise to 2.3, so balls reach the wall too often, a matter for the hit and fielding work, not the batter-runner.
 
 **Left:** the turn on a ball in the air; per-runner aggressiveness on the turn; outs on the turn not counted separately from other batter-runner outs.

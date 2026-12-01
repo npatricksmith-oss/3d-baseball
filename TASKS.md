@@ -1,6 +1,6 @@
 # Task List
 
-**Last updated:** 2026-12-01 (Q86 built and merged).
+**Last updated:** 2026-12-01 (the batter-runner's turn at first merged).
 
 What is next and what is open. Other files hold the rest:
 
@@ -17,10 +17,10 @@ Status: `[ ]` not started · `[~]` partly done · `[?]` needs an owner decision
 
 ## Resume here (2026-12-01)
 
-**State.** `main` clean, nothing running. Runs 4.06 [4.13] after Q86 (a tag at home takes 0.55 s). Nothing waits on the owner.
+**State.** `main` clean, nothing running. Runs 4.08 [4.13] after the batter-runner's turn at first (first to home on a double 65% → 53%). Nothing waits on the owner.
 
 **Next:**
-- Sim: the batter-runner who stops at first on balls at the wall (§1).
+- Sim: first to third on a single 24.5% against MLB 31.7% (§1).
 - **The pitcher's delivery:** rebuilt 2026-12-01 (player-visuals §8); owner yet to watch. §8 fps not re-measured.
 - Swing follow-up: per-batter stance/style variations (leg kick, open/closed foot placement, crouch depth, finish height).
 - Swing review P3-3: no strip frame of the recovery or a checked swing. P3-4: low-away contacts under the pelvis clamp untested at the corners.
@@ -40,8 +40,8 @@ One `sim/crates/bb_game/src/live.rs` job at a time. Each job gets a ledger row a
   - Open, diagnosed 2026-11-23 ([note](docs/calibration/2026-11-23-runner-start-open.md)): two-out sends: Q38 (merged). Dive back: Q39 (merged, below). Late-flight read and tag-up relook merged ([note](docs/calibration/2026-11-23-late-catch-read.md); open: its §6): second to home, 0–1 out, 43.1% → 46.0% (MLB 49.1%).
   - Deferred P3s left (runner-start note §5): runner-timing P3-1, P3-2.
 - [ ] Base relook (§6.4; ledger row 2026-11-23): his look at a throw 0.5 s in misplaces it along his line of sight (σ capped only by the distance flown; the one out in 600 games). `RELAY_READ_S` 0.6 s vs the 0.28–0.47 s rushed return. Held runners start from rest.
-- [ ] **Next: first to third on a single is 24.4% (MLB 31.7%)** since the batter-runner's turn at first moved the wall balls to doubles ([note §6](docs/calibration/2026-12-01-extra-base-race.md#6-the-batter-runners-turn-at-first-built-2026-12-01)). Trace the race to third on ordinary outfield singles, as the race home was traced for Q86. First to home on a double is 50.8% (MLB 38%). Doubles 2.3 a team-game (MLB 1.6).
-- [ ] The batter-runner's turn: none while the ball is in the air (if it drops he has run through); a turn could watch the runner ahead and the catch instead.
+- [ ] **Next: first to third on a single is 24.5% (MLB 31.7%)** since wall balls became doubles ([note §6](docs/calibration/2026-12-01-extra-base-race.md#6-the-batter-runners-turn-at-first-built-2026-12-01)). Trace the race to third, as for Q86. First to home on a double is 53.1% (MLB 38%). Doubles 2.3 a team-game (MLB 1.6).
+- [ ] The batter-runner's turn: none on a ball in the air (if it drops he has run through). [Review](docs/reviews/2026-12-01-opus-batter-turn-review.md) P3-1: "ball down" lacks the call reaction time.
 - [ ] **The runner's read at third of a charging outfielder's throw home is ~0.2 s slow** ([note §2a](docs/calibration/2026-11-23-two-out-send.md#2a-the-runners-read-of-the-throw-home-review-p2-1)): he times it from the fielder's spot at his look (he lets go 2–3 m nearer) to the plate. If fixed, refit `send_two_out_z`. `runner_timing`'s benchmark is 0.28 s slow. All 7 corner outs at right.
 - [ ] Retouch belief pessimistic: 8 retouches in 600 games he thinks lost are won diving (note §6).
 - [ ] **Outs going back on grounders: 72 per 600 games, MLB about 3** (note §3–§4): 51 from second, where MLB's are out at third. Likely the missing rundown (Q11); count the sim's outs at third first.

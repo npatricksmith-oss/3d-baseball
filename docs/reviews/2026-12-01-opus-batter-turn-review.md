@@ -89,4 +89,7 @@ All runs in the cloud, 4 CPUs, average fielders.
 
 ## Resolution
 
-Open.
+- **P1-1, fixed in `f5295aa`.** For the batter-runner, a runner from first counts as through second only if he visibly cannot stop at it (his speed over `HOLD_READ_S`, then `BRAKE`), as `settles_on` judges. New test `a_runner_ahead_clears_second_for_the_batter_only_when_he_cannot_stop_at_it` (12 m short at 8 m/s: not clear; 4 m short: clear; fails without the fix). Measured again (seeds 0–299): batter-runners tagged out 119 → 107 (main 97); first to home on a double 50.8% → 53.1% (main 65.5%); doubles 1373 → 1357 (main 1273); runs 4.08 [4.13]. 599 tests pass. Not re-reviewed: a small, test-covered fix.
+- **P3-1, deferred** (TASKS §1): use `no_catch_read()` for "the ball is down" and a read of the ball's depth; it changes games and wants its own measurement.
+- **P3-2, fixed** in note §6 and the ledger row: the subtraction is replaced by the depth split from this review.
+- **P3-3, fixed in `f5295aa`:** the doc comment is back on `base_uncleared_ahead`, with a line on base 2.
