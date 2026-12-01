@@ -8269,7 +8269,9 @@ impl<'a> Sim<'a> {
             // him round; agent-models §6.2, the turn).
             let through = match b {
                 4 => o.s > 3.0 * BASE_L + 0.5,
-                2 => r.start == 0 && o.s > BASE_L + 0.5,
+                // (Only once the ball has come down: on a ball still in the air the runner
+                // ahead may yet go back to first.)
+                2 => r.start == 0 && o.s > BASE_L + 0.5 && self.no_catch_at.is_some(),
                 _ => false,
             };
             let running_home = through && o.direction * o.v > SEEN_MOVING_MPS && runner_eta(b as f64 * BASE_L - o.s, o.v) + FOLLOW_GAP_S <= mine;
@@ -9058,9 +9060,13 @@ impl<'a> Sim<'a> {
                     if mdir < 0.0 {
                         self.r[k].v = 0.0;
                     }
+                    // A ball beyond the infield that has come down (a ball still on its first
+                    // flight he runs through on: if it is caught he is out, and a turn would
+                    // only meet a runner ahead coming back to first).
                     let turn_ball = {
                         let p = self.ball_at(self.t).0;
-                        m::hypot(p.x, p.y) > INFIELD_BREAK_R
+                        let in_flight = matches!(self.ball, Ball::Free { .. }) && self.no_catch_at.is_none();
+                        m::hypot(p.x, p.y) > INFIELD_BREAK_R && !in_flight
                     };
                     self.runner_decide(k, b);
                     let turn = if turn_ball && self.r[k].start == 0 && b == 1 && mdir > 0.0 && self.r[k].goal == 1 { self.turn_depth(k) } else { None };
