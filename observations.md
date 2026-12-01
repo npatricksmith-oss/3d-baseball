@@ -22,7 +22,7 @@ Rules:
 - [~] Fielders must tag a runner out if the play is not a force play. *The rules engine already requires a tag on a non-force play. Nothing on screen shows the tag being made yet (no reach toward the runner). If you saw an out with no tag at all, its seed and play number would help.*
 
 Running:
-- [ ] Runner should round 1st base if the ball is being thrown in from the outfield to the cutoff man or another base, to get a jump if the ball is misplayed.
+- [~] Runner should round 1st base if the ball is being thrown in from the outfield to the cutoff man or another base, to get a jump if the ball is misplayed. *Built 2026-12-01: on a hit to the outfield the batter-runner now rounds first and stops a few metres past it (no deeper than he can get back from), instead of running through. From there he goes on to second if the ball is misplayed, thrown elsewhere or still loose, and comes back if not. It also lets him follow the runner ahead round to second on a ball at the wall, where before he stopped at first. Left: he still runs through first while the ball is in the air (if it drops he has lost his chance), and you have not watched it yet.*
 - [ ] Need to work on rundowns. *There is a stand-in today; the real rundown is planned after the runner decision work.*
 
 Fielding and throwing:
