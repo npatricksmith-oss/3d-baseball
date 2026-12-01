@@ -1192,9 +1192,12 @@ fn check_deep_call(label: &str, text: &str) {
 /// third, one out, a fly to centre) turned 3° toward first: the second baseman is the relay
 /// man home, the first baseman behind him on the double cut, and the centre fielder throws to
 /// second. Main `6206f6f` sent him back to first there too.)
+/// (Since the batter-runner's turn at first, 2026-12-01: at 3° the batter-runner is on his
+/// turn when the centre fielder throws, and the throw goes to the shortstop cutting for third,
+/// where the runner from first is going; turned 4° the premise holds again, as at 2°.)
 #[test]
 fn a_throw_that_goes_by_the_double_cut_sends_the_first_baseman_back_to_first() {
-    let (out, ticks) = replay_jobs(&turned(include_str!("fixtures/a4/13-224.json"), 3.0, None));
+    let (out, ticks) = replay_jobs(&turned(include_str!("fixtures/a4/13-224.json"), 4.0, None));
     let &(t_throw, by) = out.released.first().expect("the premise: a throw");
     assert!(by & 0x7f >= 7, "the premise: an outfielder throws first ({by:#x})");
     let before = ticks.iter().rev().find(|k| k.t < t_throw).expect("a tick before the release");
