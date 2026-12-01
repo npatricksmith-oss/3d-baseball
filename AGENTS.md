@@ -1,6 +1,6 @@
 # AGENTS.md
 
-Rules for every agent in this repository: the Claude Coordinator and the Claude workers and reviewers. The Coordinator's own rules are in [CLAUDE.md](CLAUDE.md). [PLAN.md](PLAN.md) holds the decisions and design; [TASKS.md](TASKS.md) holds what is next. Where this file and PLAN.md disagree, PLAN.md wins; fix this file.
+Rules for every agent in this repository: the Coordinator, which builds the game, and the reviewers it starts. The Coordinator's own rules are in [CLAUDE.md](CLAUDE.md). [PLAN.md](PLAN.md) holds the decisions and design; [TASKS.md](TASKS.md) holds what is next. Where this file and PLAN.md disagree, PLAN.md wins; fix this file.
 
 ## What this is
 
@@ -59,8 +59,7 @@ bb_cli       `sim-cli` lab binary
 - Python: `uv` in `~/.local/bin`. The oracle uses only the stdlib (`python3 -m unittest analysis/oracle/test_oracle.py`). Plot scripts: `uv run analysis/plots/<script>.py`.
 - Rerun viewer 0.41.0: `uv tool install rerun-sdk==0.41.0`, then `rerun file.rrd`. The SDK crate is pinned to `=0.41.0` to match.
 - Unreal Engine 5.8.4 (precompiled) belongs at `~/UnrealEngine/5.8.4`, outside the repository. `bin/play.sh` asks before falling back to Rerun when it is missing.
-- Build the client: `Engine/Build/BatchFiles/Linux/Build.sh BaseballClientEditor Linux Development -project=<abs path>/client/BaseballClient.uproject` (6 s incremental).
-- Check visual changes headlessly: `client/run.sh 7 -RenderOffscreen -BbShots=6`, then read the PNGs in `client/Saved/Shots` (made by the run). Fixed picture sets without a game (`-BbParkShots`, `-BbFigureShots`, `-BbMotionShots`, `-BbSlideShots=<n>`, `-BbDiveShots=<n>`, `-BbDiveBackShots=<n>`, `-BbCrewShots`) are described in park-visuals §4 and player-visuals §6–§12. Open a saved play with `client/run.sh -BbSavedPlay="<path to .toml>"` (quote the path; it may have spaces). The headless check, which saves and reopens plays through the viewer's own loader and exits 1 on any failure, is `client/run.sh 7 -RenderOffscreen -BbSavedPlayCheck`; `-BbSavedPlayCheckFile="<toml>"` only tries to open one file (exit 1 if the viewer would refuse it or no file is given).
+- Building the client and checking how the game looks without opening it (screenshots of a game, the fixed picture sets, the frame-by-frame delivery strip, saved plays): the `client-check` skill (`.claude/skills/client-check/SKILL.md`).
 
 ## Commands
 
@@ -68,7 +67,7 @@ bb_cli       `sim-cli` lab binary
 cd sim && cargo test --workspace          # all tests (unit, golden, oracle cross-checks)
 python3 bin/check-docs.py                # docs drift: dead links/anchors/paths, TASKS.md size cap (--all adds dated records)
 python3 -m unittest bin/test_check_docs.py  # tests for the docs check
-bin/worker-wait.sh worker-1 --timeout 600  # block until a worker (started with BB_WORKER_NAME=worker-1) stops: docs/worker-status-hooks.md
+bin/worker-wait.sh reviewer-1 --timeout 600  # block until a reviewer (started with BB_WORKER_NAME=reviewer-1) stops: docs/worker-status-hooks.md
 bin/job.sh run -- 'cd sim && cargo test --workspace 2>&1'   # long runs go through the queue; then bin/job.sh wait <id>, status, log: docs/job-queue.md
 cargo run --release -p bb_cli -- arsenal  # pitch-type table for an average pitcher
 cargo run --release -p bb_cli -- pitch --type SL --n 20 --rrd out/sl.rrd
@@ -101,9 +100,9 @@ Game logic in C++; Blueprints only for thin visual wiring. Script asset setup wi
 
 ## Workflow (every agent)
 
-- Work on your own `work/<topic>` branch in your own worktree. Commit early and in small, described steps (WIP commits are fine), so a usage cutoff never loses work. Workers never merge into `main` and never push; the Coordinator does that.
+- Sim and client work happens on a `work/<topic>` branch in a worktree. Commit early and in small, described steps (WIP commits are fine), so a usage cutoff never loses work. A reviewer commits, merges and pushes nothing; the Coordinator does that.
 - Update [TASKS.md](TASKS.md) at the end of every work session, following the rules at its top (reviewers excepted: they write only their review file).
 - **Stale text misleads the next agent.** When a change makes a comment, a doc line or a figure untrue, fix or delete it in the same commit. Notes under `docs/calibration/`, `docs/reviews/` and `docs/archive/` are dated records: read them for how something was found, and take current figures from the ledger and current tasks from TASKS.md.
 - **[observations.md](observations.md) is the owner's checklist (owner, 2026-11-16):** his own words, each with a box (`[x]` done, `[~]` partly, with a one-line plain note on what is left). When work finishes or advances one of his items, tick it there in the same commit. New owner observations (including saved plays' comments) go there too, then into TASKS.md's backlog for the detail. He follows progress there instead of in TASKS.md.
-- **Metrics ledger (owner, 2026-11-14):** every task that changes sim code adds a row to [docs/metrics-ledger.md](docs/metrics-ledger.md): the standard run (`sim-cli games --n 300 --seed 0` and `--seed 1000`) on the commit before and the commit after, the cause of any movement, and what is unexplained. Identical digests get one line under "No effect on games". An unintended or unexplained shift also goes in ledger §4 or §5. Client-only, tooling and docs work gets no row.
+- **Metrics ledger (owner, 2026-11-14):** every task that changes sim code adds a row to [docs/metrics-ledger.md](docs/metrics-ledger.md): the standard run on the commit before and the commit after, the cause of any movement, and what is unexplained. The steps and the run's commands are at the top of the ledger. An unintended or unexplained shift also goes in ledger §4 or §5. Client-only, tooling and docs work gets no row.
 - Record owner-relevant choices in the relevant spec or PLAN §1 (as "Proposed" if the owner has not ruled).

@@ -23,7 +23,7 @@ bin/job.sh kill "$id"
 - A status line reads `3 queued rc=- group=sim start=- run=- label=…  queued behind 2 <label>`: you are waiting on someone else's run.
 - A job's environment is the submitter's at the time of `run`.
 
-For the Coordinator: `bin/job.sh status` is the truth about a run. A worker whose turn has stopped while its job is running or queued is waiting, not done.
+For the Coordinator: `bin/job.sh status` is the truth about a run. A reviewer whose turn has stopped while its job is running or queued is waiting, not done.
 
 ## Set-up on this machine
 

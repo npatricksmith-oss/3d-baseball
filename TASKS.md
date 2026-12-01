@@ -1,6 +1,6 @@
 # Task List
 
-**Last updated:** 2026-11-30 (universal swing pass vs Mookie Betts slow-mo on `work/base-swing-visuals`).
+**Last updated:** 2026-12-01 (owner Q81: the Coordinator builds, only reviews go out; rules trimmed).
 
 What is next and what is open. Other files hold the rest:
 
@@ -20,7 +20,7 @@ Status: `[ ]` not started · `[~]` partly done · `[?]` needs an owner decision
 **State.** `main` clean, nothing running (2026-11-30). Merged 2026-11-30: swing fixes, fielder animation (83, 89), the [fielding diagnosis](docs/reviews/2026-11-30-sonnet-fielding-diagnosis-review.md), runners on every pitch (runs 4.24 [4.24]). Owner answered Q76–Q80 (PLAN D24); nothing waiting on him.
 
 **Next:**
-- **Build D24 (Q76–Q80) plus play 86's first read:** one Opus job on `live.rs`, Opus review.
+- **Build D24 (Q76–Q80) plus play 86's first read:** the Coordinator's job in `live.rs`, Opus review.
 - **The pitcher's delivery:** rebuilt, merged 2026-12-01 (player-visuals §8); owner yet to watch. Deferred: §8 fps line not re-measured.
 - Swing follow-up: per-batter stance/style variations (leg kick, open/closed foot placement, crouch depth, finish height).
 - Swing review P3-3: no strip frame of the recovery (he pops to standing after a hit) or of a checked swing. P3-4: low-and-away contacts under the pelvis clamp (`Shift.Z ≥ −0.5`) untested at the corners.
