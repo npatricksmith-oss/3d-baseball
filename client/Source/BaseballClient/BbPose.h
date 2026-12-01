@@ -124,7 +124,7 @@ struct FBbMotionGround
 namespace BbMotion
 {
 	/** The delivery from the stretch, by seconds from the sim's release (negative before):
-	 *  set, leg lift, stride, plant, the arm laid back, release, follow-through, finish.
+	 *  each part of the body on keys of its own (FDeliveryTracks in BbPose.cpp says what he does).
 	 *  Right-handed; a left-hander is the same shown in a mirror. Positions are from the
 	 *  pitcher's place on the rubber. */
 	FBbStick Delivery(float T, const FBbSkeleton& Skel, const FBbMotionGround& Ground);

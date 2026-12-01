@@ -506,6 +506,18 @@ void ABbDirector::BeginPlay()
 		Speed = FMath::Max(Speed, 8.f);
 		bSideCut = false;
 	}
+	bPitchStrip = FParse::Param(Cmd, TEXT("BbPitchStrip"));
+	if (bPitchStrip)
+	{
+		Speed = FMath::Max(Speed, 4.f);
+		bSideCut = false;
+		bZoneOn = false;
+		float StepMs = 0.f;
+		if (FParse::Value(Cmd, TEXT("BbPitchStripStep="), StepMs) && StepMs >= 5.f)
+		{
+			PitchStripStepS = StepMs / 1000.f;
+		}
+	}
 	bSwingViewer = FParse::Param(Cmd, TEXT("BbSwingViewer"));
 	if (bSwingViewer)
 	{
@@ -611,7 +623,7 @@ void ABbDirector::BeginPlay()
 	// The people who are not playing: umpires, base coaches, the benches (player-visuals §12).
 	// (Not for the swing's own strip and viewer: the plate umpire stands in the catcher-side
 	// camera's corner, and nothing there is about anyone but the batter.)
-	if (FigureShop && Skel.Ok() && !FParse::Param(Cmd, TEXT("BbNoCrew")) && !bSwingStrip && !bSwingViewer)
+	if (FigureShop && Skel.Ok() && !FParse::Param(Cmd, TEXT("BbNoCrew")) && !bSwingStrip && !bSwingViewer && !bPitchStrip)
 	{
 		Crew = NewObject<UBbCrew>(this);
 		Crew->Init(this, Park, FigureShop, &Skel, FigureMesh, AnimIdle, *Started);
@@ -1952,6 +1964,28 @@ void ABbDirector::NotePitch()
 			UE_LOG(LogBb, Display, TEXT("BB_SWINGSTRIP start kind=%d play=%u left=%d begin=%.3f tempo=%.3f launch=%.3f contact=%.3f end=%.3f peak_turn=%.1f"),
 				SwingStripKind, Current.Info.play_index, BatNote.bLeftBox ? 1 : 0, BatNote.BeginT, BatNote.TempoS, BatNote.LaunchT, Current.Info.contact_s, BatNote.EndT, BatNote.PeakTurnDeg);
 		}
+	}
+	if (bPitchStrip && Current.bValid && !bPitchStripDone && Current.Info.play_index >= 1)
+	{
+		bPitchStripActive = true;
+		PitchStripT = -1.10f;
+		PitchStripAngle = 0;
+		PitchStripFrame = 0;
+		PitchStripSettle = 0;
+		bPitchStripLefty = false;
+		BbFrame F0{};
+		if (SampleDrawn(Current, 0.f, F0))
+		{
+			for (uint32 I = 0; I < F0.n_actors; ++I)
+			{
+				if ((F0.actors[I].agent & 0x80) != 0 && (F0.actors[I].agent & 0x0F) == 1)
+				{
+					bPitchStripLefty = Sim && Sim->ThrowsLeft(F0.actors[I].agent);
+					break;
+				}
+			}
+		}
+		UE_LOG(LogBb, Display, TEXT("BB_PITCHSTRIP start play=%u left=%d"), Current.Info.play_index, bPitchStripLefty ? 1 : 0);
 	}
 	if (bMotionShots && Current.bValid)
 	{
@@ -3896,6 +3930,25 @@ void ABbDirector::PoseFigure(int32 Slot, const BbActor& A, const BbFrame& Frame,
 			}
 			// -BbStagingLog: how far the hand is from the sim's release point as the ball goes
 			// (the play is held on that moment), and the mitt from the ball once it is caught.
+			if (bPitchStrip && bPitchStripActive && St.Motion == 1 && !bReset)
+			{
+				static int32 LoggedPitchFrame = -1;
+				if (LoggedPitchFrame != PitchStripFrame)
+				{
+					LoggedPitchFrame = PitchStripFrame;
+					auto YawDeg = [](const FVector& F) { return FMath::RadiansToDegrees(FMath::Atan2(F.Y, -F.X)); };
+					const double HipDeg = YawDeg(S.PelvisFwd);
+					const double ChestDeg = YawDeg(S.ChestFwd);
+					UE_LOG(LogBb, Display, TEXT("BB_PITCHPOSE t=%.3f left=%d hip=%.1f chest=%.1f sep=%.1f pelvis=(%.1f,%.1f,%.1f) shift=(%.1f,%.1f,%.1f) knee_lead=%.0f knee_rear=%.0f elbow_glove=%.0f elbow_throw=%.0f leg_short=(%.1f,%.1f) reach_w=%.2f hand_off=%.1f shown=%.2f rel=(%.1f,%.1f,%.1f) ankle_z=(%.1f,%.1f)"),
+						PlayTime, bLefty ? 1 : 0, HipDeg, ChestDeg, FMath::FindDeltaAngleDegrees(ChestDeg, HipDeg),
+						S.Pelvis.X, S.Pelvis.Y, S.Pelvis.Z,
+						Skel.Note.Shift.X, Skel.Note.Shift.Y, Skel.Note.Shift.Z,
+						Skel.Note.KneeDeg[0], Skel.Note.KneeDeg[1], Skel.Note.ElbowDeg[0], Skel.Note.ElbowDeg[1],
+						Skel.Note.LegShort[0], Skel.Note.LegShort[1], Reach.Weight[1],
+						(Own.TransformPosition(Hold[1]) - PitchFrom).Size(), MotionShown,
+						Reach.At[1].X, Reach.At[1].Y, Reach.At[1].Z, S.Ankle[0].Z, S.Ankle[1].Z);
+				}
+			}
 			if (bStagingLog && St.Motion == 1 && !bReset && PlayTime == 0.f)
 			{
 				UE_LOG(LogBb, Display, TEXT("BB_RELEASE play=%u agent=0x%03x left=%d height=%.3f hand_off=%.1f cm shown=%.2f"), Current.Info.play_index, A.agent, bLefty ? 1 : 0,
@@ -4467,8 +4520,8 @@ void ABbDirector::Tick(float DeltaSeconds)
 			const FMark Swing[] = { { -0.5f, TEXT("stance") }, { 0.f, TEXT("stride") }, { B.LaunchT, TEXT("launch") }, { 0.5f * (B.LaunchT + C), TEXT("turn") }, { C, TEXT("contact") },
 				{ C + 0.05f, TEXT("through") }, { B.EndT, TEXT("finish") }, { B.EndT + 0.4f * BatReturnS, TEXT("back") }, { B.EndT + BatReturnS + 0.1f, TEXT("rest") } };
 			const FMark Take[] = { { 0.17f, TEXT("stride_down") }, { E + 0.15f, TEXT("take") } };
-			const FMark Pitch[] = { { -1.3f, TEXT("set") }, { -0.84f, TEXT("lift") }, { -0.48f, TEXT("stride") }, { -0.16f, TEXT("plant") },
-				{ -0.045f, TEXT("laid_back") }, { 0.f, TEXT("release") }, { 0.2f, TEXT("follow") }, { 0.6f, TEXT("finish") } };
+			const FMark Pitch[] = { { -1.10f, TEXT("set") }, { -0.84f, TEXT("lift") }, { -0.42f, TEXT("stride") }, { -0.17f, TEXT("plant") },
+				{ -0.045f, TEXT("laid_back") }, { 0.f, TEXT("release") }, { 0.24f, TEXT("follow") }, { 0.6f, TEXT("finish") } };
 			const FMark Catch[] = { { -0.6f, TEXT("target") }, { E - 0.12f, TEXT("reach") }, { E + 0.01f, TEXT("receive") }, { E + 0.5f, TEXT("hold") } };
 			// (Not the first pitch: the picture is still settling. A ball hit has the batter
 			// running once his swing is done, so its strip stops at the finish.)
@@ -4516,6 +4569,56 @@ void ABbDirector::Tick(float DeltaSeconds)
 					if (bStripDone[2] && bStripDone[3] && bStripDone[4] && bStripDone[5] && bStripDone[6] && bStripDone[7])
 					{
 						BenchSeconds = FMath::Max(BenchSeconds, (float)Wall + 2.f);
+					}
+				}
+			}
+		}
+		// -BbPitchStrip: multi-angle capture (side, front, back, top) of the full delivery.
+		int32 PitchStripCamAngle = PitchStripAngle;
+		if (bPitchStrip && bPitchStripActive && !bReset && Current.bValid)
+		{
+			const float EndAt = FMath::Min(BbMotion::DeliveryEndS, Current.Info.duration_s + HoldAfter - 0.05f);
+			if (PlayTime >= PitchStripT)
+			{
+				PlayTime = PitchStripT;
+				if (PitchStripSettle == 0)
+				{
+					PitchStripSettle = 1;
+				}
+				else
+				{
+					static const TCHAR* Angles[4] = { TEXT("side"), TEXT("front"), TEXT("back"), TEXT("top") };
+					const int32 Ms = FMath::RoundToInt(PitchStripT * 1000.f);
+					const FString MsTag = Ms < 0 ? FString::Printf(TEXT("m%04d"), -Ms) : FString::Printf(TEXT("p%04d"), Ms);
+					const FString Name = FPaths::Combine(FPaths::ProjectSavedDir(), TEXT("Shots"),
+						FString::Printf(TEXT("pitchstrip_%s_%03d_%sms.png"), Angles[PitchStripAngle], PitchStripFrame, *MsTag));
+					FScreenshotRequest::RequestScreenshot(Name, false, false);
+					PitchStripCamAngle = PitchStripAngle;
+					PitchStripSettle = 0;
+					if (++PitchStripAngle >= 4)
+					{
+						PitchStripAngle = 0;
+						if (PitchStripStepS > 0.f)
+						{
+							PitchStripT += PitchStripStepS;
+						}
+						else
+						{
+							const float Step = (PitchStripT >= -0.245f && PitchStripT < 0.295f) ? 0.02f : 0.06f;
+							PitchStripT = (PitchStripT < -0.245f && PitchStripT + Step > -0.245f) ? -0.24f : (PitchStripT + Step);
+						}
+						if (FMath::Abs(PitchStripT) < 0.001f)
+						{
+							PitchStripT = 0.f;
+						}
+						++PitchStripFrame;
+						if (PitchStripT > EndAt + 0.001f)
+						{
+							UE_LOG(LogBb, Display, TEXT("BB_PITCHSTRIP done frames=%d left=%d"), PitchStripFrame, bPitchStripLefty ? 1 : 0);
+							bPitchStripDone = true;
+							bPitchStripActive = false;
+							BenchSeconds = FMath::Max(BenchSeconds, (float)Wall + 1.5f);
+						}
 					}
 				}
 			}
@@ -5175,6 +5278,41 @@ void ABbDirector::Tick(float DeltaSeconds)
 					Eye = ToUE(BatNote.Spot.X - Side * 0.45, BatNote.Spot.Y - 0.25, 4.30);
 					Look = ToUE(BatNote.Spot.X * 0.55, BatNote.Spot.Y + 0.18, 0.90);
 					Fov = 42.f;
+				}
+				Camera->SetActorLocationAndRotation(Eye, (Look - Eye).Rotation());
+				Camera->GetCameraComponent()->SetFieldOfView(Fov);
+				ShownCam = -1;
+			}
+			else if (bPitchStrip && (bPitchStripActive || bPitchStripDone) && !bReset)
+			{
+				// Four angles on the pitcher, mirrored for a left-hander so angle 0 is always
+				// his open chest side (3B side for RHP, 1B side for LHP).
+				const double Side = bPitchStripLefty ? -1.0 : 1.0;
+				FVector Eye, Look;
+				float Fov = 38.f;
+				if (PitchStripCamAngle == 0)
+				{
+					Eye = ToUE(-Side * 5.2, 17.5, 1.35);
+					Look = ToUE(0.0, 17.5, 1.12);
+					Fov = 38.f;
+				}
+				else if (PitchStripCamAngle == 1)
+				{
+					Eye = ToUE(-Side * 1.1, 11.4, 1.45);
+					Look = ToUE(0.0, 17.4, 1.14);
+					Fov = 35.f;
+				}
+				else if (PitchStripCamAngle == 2)
+				{
+					Eye = ToUE(Side * 5.2, 17.5, 1.35);
+					Look = ToUE(0.0, 17.5, 1.12);
+					Fov = 38.f;
+				}
+				else
+				{
+					Eye = ToUE(-Side * 0.4, 17.5, 5.20);
+					Look = ToUE(0.0, 17.5, 1.00);
+					Fov = 40.f;
 				}
 				Camera->SetActorLocationAndRotation(Eye, (Look - Eye).Rotation());
 				Camera->GetCameraComponent()->SetFieldOfView(Fov);
