@@ -117,7 +117,7 @@ By the author thread, 2026-12-01. Reviewer: Opus, high effort, a separate cloud 
   - Shortstop holds second (Q84): at 3° the second baseman no longer reaches the ball; at 4° he fields it 51 m out as before.
   - Through the hole (Q84): the second baseman, no longer leaning toward second, gets to the ball 46 m out, a play a real one makes. Turned 1° toward first it goes through and the right fielder takes it.
   The full suite then passed on the final code (see the merge commit).
-- **P1-2, put to the owner as Q85** (options: keep as built, recommended; lean toward where the reads put the ball; lean only when the two agree). Kept as built until he answers; TASKS.md "Resume here" says what to change if he picks another option.
+- **P1-2, put to the owner as Q85** (options: keep as built, recommended; lean toward where the reads put the ball; lean only when the two agree). The owner answered 2026-12-01: keep as built (every fielder leans the way his reads say, the corner outfielders toward the line on a "pulled" read). No change.
 - **P2-1, fixed:** the ledger row of 2026-12-01.
 - **P2-2, fixed:** the ledger row and §1 update now give the split (Q80 about 0.15, Q84 about 0.05, Q76–Q79 about 0.06–0.11, near the noise) and say the advance fit no longer holds, with the advance rates measured on the final commit.
 - **P3-2, fixed:** spec §5.6 and the code comments now say "still on the bases (out or scored)" and name the runner from first's extra base.

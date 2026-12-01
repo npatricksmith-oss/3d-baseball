@@ -1,6 +1,6 @@
 # Task List
 
-**Last updated:** 2026-12-01 (D24 and D25 built in the cloud and merged; Q85 open).
+**Last updated:** 2026-12-01 (D24 and D25 built in the cloud and merged; Q85 answered: keep).
 
 What is next and what is open. Other files hold the rest:
 
@@ -19,7 +19,7 @@ Status: `[ ]` not started · `[~]` partly done · `[?]` needs an owner decision
 
 **State.** `main` clean, nothing running. Runs 3.91 [4.04] after D24 and D25 ([review](docs/reviews/2026-12-01-opus-d24-review.md)).
 
-**Waiting on the owner: Q85** (review P1-2): under Q84 corner outfielders lean only toward the line. Keep (recommended), or lean toward where his reads put the ball. If changed: code, oracle, tests, lean count, re-measure.
+Nothing waits on the owner. Q85 (2026-12-01): the jump at contact stays as built (corner outfielders lean toward the line on a "pulled" read).
 
 **Next:**
 - **The pitcher's delivery:** rebuilt 2026-12-01 (player-visuals §8); owner yet to watch. §8 fps not re-measured.
