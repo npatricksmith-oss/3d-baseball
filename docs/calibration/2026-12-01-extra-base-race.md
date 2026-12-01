@@ -112,3 +112,46 @@ Branch `claude/project-thread-od1smq`, from main `de10404`. Spec: agent-models �
 **What it shows.** The deep singles that became doubles were where the runner from first took third. The review split first to third by where the ball was first secured: below 95 m the rates of main and the branch agree within noise on both seed sets; all of the change is in balls secured 95 m or more out, where about 95 singles a set became doubles and the rate on those left fell from about 60% to 41–49%. First to third on all singles is now 24.5%, 7 points short of MLB. The old 29.8% was near MLB only because wall balls counted as singles. As with the race home before Q86, the race to third on an ordinary outfield single now looks too quick for the ball, or the runner too cautious; not traced. Doubles were already high (2.1 a team-game in this probe against 1.57 in the 2024 AL, [Baseball-Reference](https://www.baseball-reference.com/leagues/AL/2024.shtml): 3,808 doubles in 2,428 team-games) and rise to 2.3, so balls reach the wall too often, a matter for the hit and fielding work, not the batter-runner.
 
 **Left:** the turn on a ball in the air; per-runner aggressiveness on the turn; outs on the turn not counted separately from other batter-runner outs.
+
+## 7. First to third on a single: where the shortfall is (traced 2026-12-01)
+
+Branch `work/first-to-third`, from main `c7ec1ee`. Diagnosis only: no sim source changed. Probe: `runner_timing` (games 0–299 and 1000–1299), throwaway trace hooks (not kept). Standard run on `c7ec1ee`: runs 4.08 [4.13], equal to the ledger.
+
+**MLB by fielder.** Counted from Retrosheet's 2024 event files (2,429 games; `analysis/retrosheet/first_to_third.py`, which reproduces Baseball-Reference's 31.7% / 1.1% / 61.7% within a point):
+
+| First to third on a single | Left | Center | Right | Infield | All | Put out (of chances) |
+|---|---:|---:|---:|---:|---:|---:|
+| MLB 2024 | 17.5% (390/2231) | 36.5% (824/2256) | 45.7% (1181/2582) | 15.8% | 30.9% | 1.1% |
+| Sim, `c7ec1ee`, 600 games | 13.6% (63/462) | 41.4% (265/640) | 30.3% (164/542) | about 10% | 25.9% (532/2052) | 2.8% |
+
+MLB's right field is about 45% for every kind of single, shallow liners included (`9 LS` 45%, `9 G` 47%). **Most of the shortfall is on singles to right (−15 points)**; left and infield singles are a few points short; center is 5 points over.
+
+**The held runners would be beaten in the sim's world.** Against `runner_timing`'s noise-free throw (the fielder's real secure, 0.85 s exchange, his arm), held runners at the corners and center lose by a median 0.4–1.4 s; so the hold is right for the world as it is. In right field the sim's throw beats them by a median 0.65 s, where MLB's runners go 46% of the time.
+
+**Where the sim's right-field race differs from center** (eligible runners, median):
+
+| | Secured (s after contact) | Pickup from home | Pickup to third | Exchange | Throw | Benchmark ball at third |
+|---|---:|---:|---:|---:|---:|---:|
+| CF grounders | 3.45 | 88 m | 72 m | 1.10 s | 89.5 mph | 6.62 s |
+| RF grounders | 3.17 | 79 m | 75 m | 0.98 s | 91.4 mph | 6.45 s |
+
+The runner reaches second at about 3.5 s on both. So in the sim the throw from right to third is barely longer than from center, and right fielders field singles sooner. Outfield starting spots (290/320/290 ft at ±30°) agree with the published averages within a few feet (SIS 2017: 296/318/294 ft at ±27°, [SABR, 2024](https://sabr.org/journal/article/plummeting-batting-averages-are-due-to-far-more-than-infield-shifting-part-one-fielding-and-batting-strategy/); FanGraphs 2022: 297/321/294 ft, [Eisert](https://blogs.fangraphs.com/more-than-a-putout-puzzle-revisiting-the-problem-of-outfield-alignment/)). Arms: RF 90.7, CF 89.6 mph (Statcast). Not found yet: what makes MLB's right-field race so much easier than center's.
+
+**Two experiments (temporary builds, not kept), 600 games:**
+
+| | Main | +0.3 s on every tag at third | +0.3 s outfield exchange |
+|---|---:|---:|---:|
+| First to third (MLB 30.9%) | 25.9% | 33.3% | 30.5% |
+| Left / center / right (outfield singles) | 13.6 / 41.4 / 30.3% | 20.5 / 50.2 / 38.8% | 14.5 / 47.5 / 36.1% |
+| Second to home on a single | 61.9% | 62.3% | 68.3% |
+| Runners from first put out | 57 | 38 | 60 |
+| Triples, seeds 0–299 (`extra_base_rates`) | 279 | 377 | — |
+| Runs, seeds 0 [1000] | 4.08 [4.13] | 4.24 [4.20] | 4.31 [4.41] |
+
+Both lift every field alike, so center overshoots further while right stays short. The tag at third also lifts triples by a third (they are already 0.47 a team-game against MLB's about 0.13, calibration-targets B2.7), and the slower exchange lifts second to home 6 points over MLB. **So the missing time is not a general one, as it was at home (Q86); it is specific to singles to right.** Neither is kept.
+
+**Other findings.**
+- Runners are put out 2.5 times as often as MLB's (2.8% of chances against 1.1%; of those who go, 9.7% against about 3.4%). About 20 of the 57 put out in 600 games went for third and then turned back after the throw, braked over 7 m past second and were tagged going back (seed 77 play 172: 6.8 m past second at 8.2 m/s when the throw was let go). A real runner that far past second keeps going.
+- At his first decision at second (about 3.5 s, often before the ball is secured), the runner believes the ball will be at third 0.2 s (left, right) to 0.5 s (center) later than the benchmark: he uses a league-typical arm (37 m/s, 83 mph) and exchange (0.75 s) for every outfielder. This optimism is largest in center, which may explain part of center's excess.
+
+**Next.** Trace singles to right one by one against singles to center: the fielder's route and pickup, his footwork to third, and what the runner sees. The turn-back on a lost race is its own item.
