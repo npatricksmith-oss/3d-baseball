@@ -223,9 +223,11 @@ impl Sim<'_> {
                     continuation: None,
                 };
                 option.continuation = self.force_continuation(by, &option);
-                // Only a second out whose throw would be attempted (p > `RACE_MIN_P`, the holder's own
-                // rule) adds to the value (Gemini A4 review P1-2).
-                if let Some((p_second, _)) = option.continuation.filter(|c| c.0 > RACE_MIN_P) {
+                // Only a second out whose throw would be attempted (the pivot man's own gate:
+                // `PIVOT_MIN_P` when the turn risks nothing, else `RACE_MIN_P`) adds to the value
+                // (Gemini A4 review P1-2).
+                let pivot_gate = if self.dp_turn_risk_free() { PIVOT_MIN_P } else { RACE_MIN_P };
+                if let Some((p_second, _)) = option.continuation.filter(|c| c.0 > pivot_gate) {
                     let w_second = if self.st.outs + 1 >= 2 { 1.0 } else { 0.9 };
                     option.value += params.continuation_weight * p_out * p_out * p_second * p_second * w_second;
                 }

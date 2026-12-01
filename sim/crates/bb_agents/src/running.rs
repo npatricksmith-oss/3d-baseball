@@ -256,9 +256,11 @@ pub const LATE_INNING: u8 = 8;
 pub const SLOW_RUNNER_MPS: f64 = 0.6;
 /// A pickoff move believed this many spreads better than the league's holds him close [E].
 pub const STRONG_HOLD: f64 = 1.0;
-/// Normal primary leads, base-path distance from the bag, m [E]; index = base. Set so the
-/// shuffle reaches the Q27 fit's position at a contact 0.45 s after release (agent-models §6.1).
-pub const PRIMARY_LEAD_M: [f64; 4] = [0.0, 4.8, 5.8, 3.8];
+/// Normal primary leads, base-path distance from the bag, m [E]; index = base (owner Q80 (b),
+/// agent-models §6.1). First: the 2015 Statcast average primary lead off first, 10.20 ft (3.11 m),
+/// so the shuffle has him 3.7 m off at the release, inside the tracked 11.4–13.5 ft (3.5–4.1 m).
+/// Second and third: no tracking figure found; the same 1.7 m cut from the old Q27-fit leads.
+pub const PRIMARY_LEAD_M: [f64; 4] = [0.0, 3.1, 4.1, 2.1];
 /// How much farther a big lead is than a normal one, m [E].
 pub const BIG_LEAD_EXTRA_M: f64 = 0.6;
 /// How much shorter a close lead is than a normal one, m [E].
@@ -515,5 +517,17 @@ mod lead_tests {
         assert_eq!(choose_lead(&LeadSituation { pickoff_belief: 1.5, ..s }), LeadSize::Close);
         assert!(primary_lead_m(1, LeadSize::Close) < primary_lead_m(1, LeadSize::Normal));
         assert!(primary_lead_m(1, LeadSize::Normal) < primary_lead_m(1, LeadSize::Big));
+    }
+
+    // Owner Q80 (b): the lead off first is the tracked one. 2015 Statcast (Grantland, Lindbergh
+    // 2015-09-22): average primary lead 10.20 ft; average lead at the release 11.44 ft against
+    // left-handers and 13.48 ft against right-handers, with no pickoff attempt.
+    #[test]
+    fn the_lead_off_first_is_the_tracked_one() {
+        let ft = 0.3048;
+        let primary = primary_lead_m(1, LeadSize::Normal);
+        assert!((primary - 10.20 * ft).abs() < 0.05, "primary {primary:.2} m");
+        let at_release = primary + ShuffleParams::default().at(0.0).0;
+        assert!(at_release > 11.44 * ft && at_release < 13.48 * ft, "at the release {at_release:.2} m");
     }
 }

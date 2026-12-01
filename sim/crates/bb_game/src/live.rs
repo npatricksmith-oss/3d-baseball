@@ -984,6 +984,24 @@ const ROUND_GAIN_S: f64 = 0.15;
 /// (`with_expected_play`), and an outfielder's base for his approach (`outfield_round_base`).
 const RACE_SIGMA_S: f64 = 0.12;
 const RACE_MIN_P: f64 = 0.3;
+/// The pivot man's gate for the throw on to first on a close double play that risks nothing
+/// (owner Q77 (c), 2026-11-30, play 89): no runner from second or third is still running, so a
+/// miss can cost at most the batter's extra base [E, unsourced: the diagnosis note's "about
+/// 0.1"]. It stands in for the error-risk term agent-models §5.6 names, not built.
+const PIVOT_MIN_P: f64 = 0.1;
+/// The short feed to a force base thrown as a low, soft underhand flip (owner Q77 (c), play 89):
+/// the longest such flip, m [E, unsourced: coaching has feeds near the bag flipped; the note's
+/// "under about 12 m"]. Within it the fielder flips when the flip gets there first by his own
+/// timing (agent-models §5.5).
+const FLIP_MAX_M: f64 = 12.0;
+/// The flip's catch-to-release at a `Transfer` grade of 50, s [E, unsourced: the diagnosis
+/// note's 0.3–0.4 s for a shortstop's flip], scaled by his `Transfer` as the pivot is.
+const FLIP_S_50: f64 = 0.35;
+/// The flip's ball speed, m/s [E, unsourced: firm but soft, about 34 mph, against 70–85 mph for
+/// an infielder's throw].
+const FLIP_MPS: f64 = 15.0;
+/// The flip leaves his hand at about waist height, m [E].
+const FLIP_RELEASE_Z: f64 = 0.9;
 /// Arriving under control (agent-models §5.2): a chaser with time in hand keeps this many of
 /// his doubts (the σ of where he believes it comes down) between where he can stop and his
 /// spot [E].
@@ -1039,6 +1057,11 @@ pub const WALL_CONTACT_SPEED_MPS: f64 = 2.0;
 /// real middle infielder on a double-play ball takes the bag moving (drag foot, cross or
 /// straddle); he times his arrival to the feed and does not stop at it (agent-models §5.3, §5.5).
 const COVER_CROSS_MPS: f64 = 4.0;
+/// An infielder with no play trots the ball in to the pitcher at this speed, m/s [E, unsourced:
+/// a trot, well under a run; owner Q79, agent-models §5.6].
+const JOG_IN_MPS: f64 = 3.5;
+/// He stops this far short of the pitcher and tosses it to him, m [E, unsourced: a short toss].
+const JOG_IN_SHORT_M: f64 = 4.0;
 /// A man is early for the ball at his spot when his time to it leaves this much before the
 /// ball, s [E]: a chaser then slows for his spot, a man covering a force base brakes onto the
 /// bag (agent-models §5.3).
@@ -1860,6 +1883,9 @@ struct Fielder {
     /// (`Sim::cover_feeds`; infinite when none is coming that he can see). It decides whether
     /// he brakes onto the bag or crosses it ([`cover_step`]).
     feed_at: f64,
+    /// Holding the ball with no play: he trots it in toward the pitcher (owner Q79,
+    /// agent-models §5.6). Set by `Sim::holder_act` each tick it applies.
+    jog_in: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -3338,6 +3364,12 @@ fn fielder_step(fd: &Fielder, t: f64, t_contact: f64) -> (Vec3, Vec3) {
         };
         let a = FielderAttrs { speed: fd.a.speed.min(pace).min(cap), ..fd.a };
         return step_toward(fd.pos, fd.vel, q, &a, false, 0.0, f64::INFINITY);
+    }
+    if fd.jog_in {
+        // Trotting the ball in with no play (owner Q79): at a trot, braking to stop short of the
+        // pitcher.
+        let a = FielderAttrs { speed: fd.a.speed.min(JOG_IN_MPS), ..fd.a };
+        return step_toward(fd.pos, fd.vel, fd.target, &a, true, JOG_IN_SHORT_M, f64::INFINITY);
     }
     if let (Role::Cover(b), true) = (fd.role, fd.feed_at.is_finite()) {
         // Covering a base with a force pending there (agent-models §5.3, §5.5): he brakes onto
@@ -6736,7 +6768,10 @@ impl<'a> Sim<'a> {
         // Behind the fielder: the nearest free outfielder gets into the ball's line beyond
         // him (deeper than the chase point, and no shallower than he already is).
         let line = Vec3::new(from.x, from.y, 0.0).normalized();
-        let ofs: Vec<usize> = free.iter().copied().filter(|&i| i >= 6).collect();
+        // On an infield ball an outfielder already going for it is the man behind the fielder;
+        // no other outfielder is sent there (owner Q78: they back up the bases).
+        let of_going = !outfield_hit && (6..9).any(|j| self.chasing_as_known_by(o, j));
+        let ofs: Vec<usize> = if of_going { Vec::new() } else { free.iter().copied().filter(|&i| i >= 6).collect() };
         if let Some(&i) = ofs.iter().min_by(|&&a, &&c| (self.f[a].pos - from).norm().total_cmp(&(self.f[c].pos - from).norm()).then(a.cmp(&c))) {
             if i == o {
                 let own = m::hypot(self.f[i].pos.x, self.f[i].pos.y);
@@ -6764,9 +6799,17 @@ impl<'a> Sim<'a> {
                 jobs.push((1, vec![1]));
             }
         } else {
-            jobs.push((1, vec![1, 8]));
+            // Owner Q78 (2026-11-30, play 89): on an infield throw to second the far-side
+            // outfielder (the right fielder on a ball to the left side) backs up second, and
+            // with a runner on the pitcher backs up first, the catcher staying home. With the
+            // bases empty the catcher keeps first.
             if on(1) {
-                jobs.push((2, vec![7, far_of]));
+                jobs.push((2, vec![far_of, 7]));
+            }
+            if occ.iter().any(|&b| b) {
+                jobs.push((1, vec![0, 1, 8]));
+            } else {
+                jobs.push((1, vec![1, 8]));
             }
             if on(2) {
                 jobs.push((3, vec![6, 0]));
@@ -9161,8 +9204,10 @@ impl<'a> Sim<'a> {
                 (f.pivot, f.pivot_wait_bag) = (true, false);
             }
         }
-        // His call for a man to a bag stands only while he is waiting on that man (below).
+        // His call for a man to a bag stands only while he is waiting on that man (below), and
+        // his trot in only while he has no play.
         self.f[by].asks = None;
+        self.f[by].jog_in = false;
         let fd = self.f[by].clone();
         // Tag any runner within reach who is off a base.
         for k in 0..self.r.len() {
@@ -9217,7 +9262,8 @@ impl<'a> Sim<'a> {
                 o.runner_at - o.ball_at > cur.runner_at - cur.ball_at
             }
         };
-        let best = options.iter().enumerate().filter(|(_, o)| o.p_out > RACE_MIN_P)
+        let gate = |o: &holder::HolderOption| if fd.pivot && o.base == 1 && !o.carry && self.dp_turn_risk_free() { PIVOT_MIN_P } else { RACE_MIN_P };
+        let best = options.iter().enumerate().filter(|(_, o)| o.p_out > gate(o))
             .fold(None, |best: Option<usize>, (i, o)| if best.is_none_or(|j| better(o, &options[j])) { Some(i) } else { best });
         let (b, through, margins, target_runner) = if let Some(i) = best {
             let o = options[i];
@@ -9237,8 +9283,41 @@ impl<'a> Sim<'a> {
                 return;
             }
             (o.base, o.through, Some((o.runner_at - o.ball_at, o.runner_at - o.set_ball_at)), self.r[o.runner].id)
+        } else if by >= 6 && m::hypot(fd.pos.x, fd.pos.y) >= INFIELD_R && self.no_play_cutoff(by).is_some() {
+            // No play, and a cutoff man out in front of him: he hits the cutoff man, even when
+            // a throw straight to second would get there sooner (owner Q76, 2026-11-30, plays 58
+            // and 73). The cutoff man then has the ball and his own choice.
+            self.abandon_carry(by);
+            let i = self.no_play_cutoff(by).unwrap();
+            if self.t < fd.up_at {
+                return;
+            }
+            let leg = self.f[i].pos;
+            if self.t - fd.up_at < self.set_up_for(by, leg).set_s {
+                return;
+            }
+            let b = match self.seen(by, i).0 { Role::Relay(b) => b, _ => 2 };
+            self.trace_choice(by, "return", b, true, None, &options);
+            let effort = self.no_play_effort();
+            self.throw_to(by, leg, b, i, true, effort);
+            if let Some(fact) = self.out.scorer_throws.last_mut() { fact.attempted_out = false; fact.runner = 0; }
+            return;
+        } else if (2..6).contains(&by) || by == 0 {
+            // No play for an infielder: he trots the ball in to the pitcher, wherever he is (owner
+            // Q79, 2026-11-30, play 97; no distance limit). He reads his options again every tick,
+            // so a runner who breaks gives him a play. The pitcher with it walks to the mound.
+            self.abandon_carry(by);
+            if fd.pivot_wait_bag {
+                end_pivot_wait(&mut self.f[by]);
+            }
+            let to = if by == 0 { crate::play::home_positions()[0] } else { Vec3::new(self.f[0].pos.x, self.f[0].pos.y, 0.0) };
+            if self.t >= if fd.dove { fd.ready_at } else { fd.up_at } {
+                self.f[by].target = to;
+                self.f[by].jog_in = true;
+            }
+            return;
         } else if m::hypot(fd.pos.x, fd.pos.y) >= INFIELD_R {
-            // No play: get the ball back to second base, the quicker way.
+            // No play and nobody to hit: get the ball back to second base, the quicker way.
             (2, self.throw_race(by, 2).through, None, 0)
         } else {
             self.abandon_carry(by);
@@ -9303,8 +9382,7 @@ impl<'a> Sim<'a> {
         // play, full effort; with every runner standing, the floor. For an out, the least
         // effort that still keeps the safe margin by his own read of the race, else everything.
         let effort = match best.filter(|_| margins.is_some()).map(|i| options[i]) {
-            None if self.r.iter().any(|r| !r.out && !r.scored && (r.overrun != OverrunPhase::None || r.v > SEEN_MOVING_MPS)) => 1.0,
-            None => throwing::EFFORT_MIN,
+            None => self.no_play_effort(),
             // A force with a second out possible behind it (a force continuation exists): the
             // feed is a race for that one, however unlikely he reads it, since easing the
             // throw would only make it less likely.
@@ -9354,6 +9432,56 @@ impl<'a> Sim<'a> {
         }
     }
 
+    /// Whether a pivot man's throw on to first risks nothing (owner Q77 (c)): no runner who
+    /// started on second or third is still running.
+    pub(super) fn dp_turn_risk_free(&self) -> bool {
+        !self.r.iter().any(|r| r.start >= 2 && !r.out && !r.scored)
+    }
+
+    /// Whether fielder `by`'s throw to ground point `tgt` is an underhand flip (owner Q77 (c),
+    /// agent-models §5.5): a feed of at most `FLIP_MAX_M` to a base with a force pending, not a
+    /// pivot man's or relay man's throw on, that gets there sooner flipped than thrown, both
+    /// from his set-up as it now stands, by his own timing.
+    fn flip_throw(&self, by: usize, tgt: Vec3) -> bool {
+        let fd = &self.f[by];
+        let d = m::hypot(tgt.x - fd.pos.x, tgt.y - fd.pos.y);
+        if d > FLIP_MAX_M || fd.relayed || fd.pivot || fd.took_diving {
+            return false;
+        }
+        let Some(b) = (1..=4u8).find(|&b| (base_pos(b) - tgt).norm() < 1e-6) else { return false };
+        if !self.force_pending_at(b) {
+            return false;
+        }
+        let to = tgt - fd.pos;
+        let turn = fd.face.map(|f| throwing::turn_extra_s(f, to, fd.a.throws)).unwrap_or(0.0);
+        let snap = SetUp::new(fd.set_base, turn, throwing::footwork_s(fd.catch_vel, to, false));
+        let gain = throwing::momentum_gain_mps(fd.catch_vel, to);
+        let snap_at = snap.set_s + throw_time(THROW_EFFORT * fd.a.arm + gain, d);
+        let flip_at = FLIP_S_50 * fd.a.transfer / throwing::INFIELD_TRANSFER_50_S + throwing::exchange_footwork_s(fd.catch_vel, to, false) + throw_time(FLIP_MPS, d);
+        flip_at < snap_at
+    }
+
+    /// A throw with no out to try for (agent-models §5.5): a runner he can see moving could still
+    /// take a base on it, so full effort; with every runner standing, the floor.
+    fn no_play_effort(&self) -> f64 {
+        if self.r.iter().any(|r| !r.out && !r.scored && (r.overrun != OverrunPhase::None || r.v > SEEN_MOVING_MPS)) { 1.0 } else { throwing::EFFORT_MIN }
+    }
+
+    /// The cutoff man an outfielder holding the ball with no play throws to (owner Q76): a man he
+    /// knows to have a cutoff or relay job for any base, more than 10 m from him and more than
+    /// 10 m nearer home, the nearest such.
+    fn no_play_cutoff(&self, by: usize) -> Option<usize> {
+        let from = self.f[by].pos;
+        let depth = m::hypot(from.x, from.y);
+        (0..9)
+            .filter(|&i| i != by && matches!(self.seen(by, i).0, Role::Relay(_)))
+            .filter(|&i| {
+                let p = self.f[i].pos;
+                (p - from).norm() > 10.0 && m::hypot(p.x, p.y) < depth - 10.0
+            })
+            .min_by(|&a, &c| (self.f[a].pos - from).norm().total_cmp(&(self.f[c].pos - from).norm()).then(a.cmp(&c)))
+    }
+
     /// A holder who gives up a carry pulls up where braking stops him (agent-models §5.6 A4);
     /// any other target (a receiver's step to his bag, the catch's own stop) is left alone.
     fn abandon_carry(&mut self, by: usize) {
@@ -9374,6 +9502,10 @@ impl<'a> Sim<'a> {
         let exchange = throwing::exchange_footwork_s(fd.catch_vel, to, fd.took_diving);
         if pivot_throw(fd, tgt) {
             SetUp::pivot(fd.set_base, turn, exchange)
+        } else if self.flip_throw(by, tgt) {
+            // The underhand flip (owner Q77 (c)): thrown with the arm alone the way he is
+            // going, no turn and no early release; only motion away from the bag must be stopped.
+            SetUp::pivot(FLIP_S_50 * fd.a.transfer / throwing::INFIELD_TRANSFER_50_S, 0.0, exchange)
         } else if fd.relayed {
             // The relay man's exchange: turn included, no early release (agent-models §5.5).
             SetUp::relay(fd.set_base, exchange)
@@ -9391,6 +9523,9 @@ impl<'a> Sim<'a> {
     /// the crow hop's, a set throw's step: a release at `hurry` keeps (1 − hurry) of it, so an
     /// arm-only throw on the run (a slow roller barehanded) has none. His own body, known to him.
     fn throw_speed(&self, by: usize, tgt: Vec3, hurry: f64) -> f64 {
+        if self.flip_throw(by, tgt) {
+            return FLIP_MPS;
+        }
         let fd = &self.f[by];
         let gain = if fd.took_diving { 0.0 } else { throwing::momentum_gain_mps(fd.catch_vel, tgt - fd.pos) };
         THROW_EFFORT * fd.a.arm + gain * (1.0 - hurry).clamp(0.0, 1.0)
@@ -9467,11 +9602,19 @@ impl<'a> Sim<'a> {
         let fd = self.f[by].clone();
         let mut r = rng(self.inp.seed, self.inp.play, fd.id, Purpose::ThrowExecution, fd.throws);
         self.f[by].throws += 1;
+        self.f[by].jog_in = false;
         let su = self.set_up_for(by, tgt);
         let hurry = su.hurry(self.t - fd.up_at);
         // Aim with the thrower's own throw physics (drag and backspin, agent-models §5.5);
         // a throw beyond his reach on the fly goes at the steepest useful angle and bounces.
-        let r0 = throw_release_point(fd.pos, tgt, fd.a.throws);
+        let flip = !relay && self.flip_throw(by, tgt);
+        let mut r0 = throw_release_point(fd.pos, tgt, fd.a.throws);
+        // A flip is already as soft as it goes: no easing, and it leaves his hand low.
+        let effort = if flip { 1.0 } else { effort };
+        if flip {
+            r0.z = fd.pos.z + FLIP_RELEASE_Z;
+        }
+        let release_z = r0.z - fd.pos.z;
         let v_aim = effort * self.throw_speed(by, tgt, hurry) * su.speed_mult(hurry);
         let d = m::hypot(tgt.x - r0.x, tgt.y - r0.y);
         // Straight to a base with a cutoff man in the throw: low enough for him to cut it
@@ -9479,7 +9622,7 @@ impl<'a> Sim<'a> {
         let cut = if relay { None } else { self.cutoff_out(by, b) };
         let elev = match cut {
             Some(out) => cut_elev(self.inp.env, THROW_RELEASE_Z, THROW_CATCH_Z, CUT_HEIGHT_M, d, out, v_aim),
-            None => solve_throw(self.inp.env, THROW_RELEASE_Z, THROW_CATCH_Z, d, v_aim).map(|s| s.elev),
+            None => solve_throw(self.inp.env, release_z, THROW_CATCH_Z, d, v_aim).map(|s| s.elev),
         }
         .unwrap_or(THROW_MAX_ELEV);
         // Execution noise: speed 3%, then direction (the draw order of the vacuum model).
@@ -9822,6 +9965,7 @@ fn new_sim<'a>(inp: &'a LiveInput<'a>, st: &'a mut RulesState) -> Sim<'a> {
                 relayed: false,
                 deep_conv: 0,
                 feed_at: f64::INFINITY,
+                jog_in: false,
             }
         })
         .collect();
