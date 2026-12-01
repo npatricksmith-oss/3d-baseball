@@ -13,15 +13,15 @@ Frame-counted from the 30 fps real-time passes of Wheeler and Strider relative t
 
 | Phase | Zack Wheeler (`3.mp4`) | Spencer Strider (`4.mp4`) | Game Delivery (`BbPose.cpp`) |
 |---|---|---|---|
-| First move out of set | −1.18 s | −1.13 s | −1.10 s (held from −1.40 s) |
+| First move out of set | −1.18 s | −1.13 s | −1.12 s (held from −1.40 s) |
 | Peak leg lift | −0.85 s | −0.77 s | −0.84 s (locked to sim `ShuffleParams::commit_s`) |
-| Drift / back-leg hinge | −0.62 s | −0.55 s | −0.60 s |
-| Hand break | −0.42 s | −0.43 s | −0.42 s |
+| Drift / back-leg hinge | −0.62 s | −0.55 s | from −0.84 s (the hips lead as the foot comes down) |
+| Hand break | −0.42 s | −0.43 s | −0.46 s |
 | Front foot strike (plant) | −0.18 s | −0.18 s | −0.17 s |
 | Maximum layback (MER) | −0.05 s | −0.05 s | −0.045 s |
 | Ball release | 0.00 s | 0.00 s | 0.00 s |
-| Peak follow-through / back-leg kick | +0.25 s | +0.28 s | +0.24 s |
-| Balanced fielding finish | +0.65 s | +0.65 s | +0.60 s (`DeliveryEndS`) |
+| Peak follow-through / back-leg kick | +0.25 s | +0.28 s | +0.20 s |
+| Balanced fielding finish | +0.65 s | +0.65 s | back foot down +0.5 s, square at +0.60 s (`DeliveryEndS`) |
 
 No sim clock change is required: our existing `commit_s = 0.84 s`, `DeliveryStartS = -1.4 s`, and `DeliveryEndS = 0.6 s` already sit squarely inside the real MLB stretch timings.
 

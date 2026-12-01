@@ -453,7 +453,7 @@ namespace
 	 *
 	 *  In order: the set; the front knee lifts as the weight goes back over the rubber (-0.84 s,
 	 *  the top of the lift); the foot comes DOWN beside the back leg while the hips lead toward
-	 *  the plate and he sits on the back leg; the hands break at the belt (-0.5); the front foot
+	 *  the plate and he sits on the back leg; the hands break at the belt (-0.46); the front foot
 	 *  sweeps out low and the back leg drives; the hips start to open before the foot lands
 	 *  (-0.17), the back knee turning in and the back heel coming up, the chest still closed; the
 	 *  chest turns after the hips (-0.12 to -0.03) and the forearm lays back (-0.045); the front
@@ -514,24 +514,24 @@ namespace
 		D.HeadUp(T0, 0, 0, 1)(Go, 0, 0, 1)(-0.17f, 0, -0.05, 1)(0.f, 0.18, 0.12, 1)(0.20f, 0.10, 0.45, 1)(0.40f, 0.03, 0.15, 1)(T1, 0, 0, 1);
 
 		// The throwing arm. Hands together at the chest, up a little with the knee, down to
-		// the belt; they break at -0.5; the hand goes down past the back hip, back and up with
+		// the belt; they break at -0.46; the hand goes down past the back hip, back and up with
 		// the elbow leading; the forearm is up as the front foot lands; it lays back as the
 		// chest turns (-0.045) and comes over the top to release; then long down and across to
 		// the outside of the front knee, and loose.
-		D.Wrist[R](T0, 15, 22, -23)(Go, 15, 22, -23)(-0.84f, 16, 20, -15)(-0.66f, 15, 21, -22)(-0.54f, 14, 20, -32)
-			(-0.46f, 7, 13, -45)(-0.38f, -6, -2, -52)(-0.30f, -24, -16, -42)(-0.23f, -37, -20, -20)(-0.17f, -35, -14, 13)
+		D.Wrist[R](T0, 15, 22, -23)(Go, 15, 22, -23)(-0.84f, 16, 20, -15)(-0.66f, 15, 21, -22)(-0.50f, 14, 20, -32)
+			(-0.43f, 7, 13, -45)(-0.36f, -6, -2, -52)(-0.30f, -24, -16, -42)(-0.23f, -37, -20, -20)(-0.17f, -35, -14, 13)
 			(-0.11f, -31, -16, 18)(-0.045f, -30, -20, 4)(-0.022f, -34, 12, 30)(0.f, -36, 28, 30)(0.03f, -22, 46, 4)
 			(0.08f, 0, 44, -22)(0.16f, 24, 30, -36)(0.28f, 26, 20, -38)(0.44f, 16, 20, -36)(T1, 6, 24, -28);
-		D.Elbow[R](T0, -4, 2, -27)(Go, -4, 2, -27)(-0.84f, -5, 0, -27)(-0.54f, -6, -3, -27)(-0.46f, 0, 3, -27.5)
-			(-0.38f, -4, -4, -27)(-0.30f, -15, -16, -16)(-0.23f, -22, -17, 0)(-0.17f, -27, -7, -6)(-0.11f, -27, -3, -5)
+		D.Elbow[R](T0, -4, 2, -27)(Go, -4, 2, -27)(-0.84f, -5, 0, -27)(-0.50f, -6, -3, -27)(-0.43f, 0, 3, -27.5)
+			(-0.36f, -4, -4, -27)(-0.30f, -15, -16, -16)(-0.23f, -22, -17, 0)(-0.17f, -27, -7, -6)(-0.11f, -27, -3, -5)
 			(-0.045f, -27, 6, -3)(-0.022f, -25, 12, 5)(0.f, -20, 14, 14)(0.03f, -15, 22, -4)(0.08f, -9, 22, -15)
 			(0.16f, 8, 17, -21)(0.28f, 8, 10, -25)(0.44f, 0, 2, -27.7)(T1, -6, 0, -27);
 		// The glove arm. Out toward the plate after the break, the elbow down; the chest comes
 		// round to the glove, which ends tucked at the left side of the chest.
-		D.Wrist[L](T0, -14, 24, -23)(Go, -14, 24, -23)(-0.84f, -15, 22, -15)(-0.66f, -14, 23, -22)(-0.54f, -13, 22, -31)
-			(-0.44f, -2, 26, -28)(-0.34f, 26, 18, -14)(-0.26f, 46, 8, -4)(-0.17f, 44, 12, 0)(-0.12f, 26, 26, -10)
+		D.Wrist[L](T0, -14, 24, -23)(Go, -14, 24, -23)(-0.84f, -15, 22, -15)(-0.66f, -14, 23, -22)(-0.50f, -13, 22, -31)
+			(-0.42f, -2, 26, -28)(-0.34f, 26, 18, -14)(-0.26f, 46, 8, -4)(-0.17f, 44, 12, 0)(-0.12f, 26, 26, -10)
 			(-0.08f, 13, 22, -19)(-0.045f, 8, 18, -22)(0.f, 8, 14, -22)(0.08f, 4, 20, -22)(0.20f, 2, 24, -20)(0.44f, -2, 22, -28)(T1, -4, 26, -26);
-		D.Elbow[L](T0, 4, 2, -27)(Go, 4, 2, -27)(-0.84f, 5, 0, -27)(-0.54f, 6, -3, -27)(-0.44f, 10, 2, -26)
+		D.Elbow[L](T0, 4, 2, -27)(Go, 4, 2, -27)(-0.84f, 5, 0, -27)(-0.50f, 6, -3, -27)(-0.42f, 10, 2, -26)
 			(-0.34f, 15, 3, -23)(-0.26f, 25, -2, -12)(-0.17f, 26, 0, -10)(-0.12f, 22, 0, -17)(-0.08f, 20, -8, -18)
 			(-0.045f, 19, -11, -17)(0.f, 18, -12, -17)(0.08f, 15, 2, -23)(0.20f, 13, 6, -24)(0.44f, 8, -2, -27)(T1, 6, 0, -27);
 
