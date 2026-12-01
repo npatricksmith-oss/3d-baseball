@@ -8214,11 +8214,6 @@ impl<'a> Sim<'a> {
         })
     }
 
-    /// Whether a runner ahead of runner `k` has not yet passed base `b`. Nobody stops at
-    /// home. A runner ahead who is past third and visibly running in is clear if he will be
-    /// home first: by a typical runner's legs from where he is and how
-    /// fast he is moving, `FOLLOW_GAP_S` ahead of this runner's own best time there, so that
-    /// following him is never passing him (Codex runner-decision review P1).
     /// How far past first the batter-runner `k`, crossing the bag, takes his turn (agent-models
     /// §6.2): the farthest point up to `TURN_M`, in half metres, from which he believes he is
     /// back on the bag before the ball and a tag (his legs out to it and back from rest,
@@ -8259,19 +8254,28 @@ impl<'a> Sim<'a> {
             o.id != r.id && !self.runner_sees_out(k, o) && !o.scored && o.start > r.start && (o.s - b as f64 * BASE_L).abs() <= 0.5 && o.still_since.is_some_and(|t0| self.t - t0 >= HOLD_READ_S - 1e-9)
         })
     }
+    /// Whether a runner ahead of runner `k` has not yet passed base `b`. Nobody stops at
+    /// home. A runner ahead who is past third and visibly running in is clear if he will be
+    /// home first: by a typical runner's legs from where he is and how
+    /// fast he is moving, `FOLLOW_GAP_S` ahead of this runner's own best time there, so that
+    /// following him is never passing him (Codex runner-decision review P1).
+    /// For the batter-runner, second likewise once the ball is down, for a runner ahead who
+    /// cannot stop at it (agent-models §6.2, the turn).
     fn base_uncleared_ahead(&self, k: usize, b: u8) -> bool {
         let r = &self.r[k];
         let mine = run_time_from((b as f64 * BASE_L - r.s).max(0.0), (r.direction * r.v).max(0.0), r.vmax, r.tau);
         self.r.iter().any(|o| {
             // A runner ahead visibly running on through the base clears it for him if he will
-            // be past it `FOLLOW_GAP_S` before this runner could be there: on his way home,
-            // or, for the batter-runner, off first and running for second (the batter follows
-            // him round; agent-models §6.2, the turn).
+            // be past it `FOLLOW_GAP_S` before this runner could be there: on his way home
+            // (nobody stops there), or, for the batter-runner, off first and too fast to stop
+            // at second, as he can see (his speed over `HOLD_READ_S`, then `BRAKE`; a runner
+            // who can still stop there may hold it: Opus batter-turn review P1-1). Only once
+            // the ball has come down: on a ball still in the air the runner ahead may yet go
+            // back to first.
+            let fwd = o.direction * o.v;
             let through = match b {
                 4 => o.s > 3.0 * BASE_L + 0.5,
-                // (Only once the ball has come down: on a ball still in the air the runner
-                // ahead may yet go back to first.)
-                2 => r.start == 0 && o.s > BASE_L + 0.5 && self.no_catch_at.is_some(),
+                2 => r.start == 0 && o.s > BASE_L + 0.5 && self.no_catch_at.is_some() && o.s + fwd * HOLD_READ_S + fwd * fwd / (2.0 * BRAKE) > 2.0 * BASE_L + 0.5,
                 _ => false,
             };
             let running_home = through && o.direction * o.v > SEEN_MOVING_MPS && runner_eta(b as f64 * BASE_L - o.s, o.v) + FOLLOW_GAP_S <= mine;
@@ -19356,6 +19360,11 @@ mod tests {
     /// and goal. Returns the sim after `ticks`, the batter's farthest point and whether he ever
     /// ran through the bag.
     fn turn_at_first(fx: &Fixture, ahead: (f64, f64, u8), ticks: u64) -> (Sim<'_>, f64, bool) {
+        turn_at_first_with(fx, Vec3::new(-70.0, 100.0, 0.0), ahead, ticks)
+    }
+
+    /// [`turn_at_first`] with the ball fielded at `wall`.
+    fn turn_at_first_with(fx: &Fixture, wall: Vec3, ahead: (f64, f64, u8), ticks: u64) -> (Sim<'_>, f64, bool) {
         const LF: usize = 6;
         let bat = fx.st.batter;
         let on1 = fx.st.bases[0].unwrap();
@@ -19363,7 +19372,6 @@ mod tests {
         let inp: &LiveInput = Box::leak(Box::new(input(fx, vec![RunnerIn { id: bat, base: 0, speed: 8.2, tau_s: tau }, RunnerIn { id: on1, base: 1, speed: 8.2, tau_s: tau }])));
         let st: &mut RulesState = Box::leak(Box::new(fx.st.clone()));
         let mut sim = new_sim(inp, st);
-        let wall = Vec3::new(-70.0, 100.0, 0.0);
         sim.emit(Input::BallTouched { t: 3.0, what: Touch::Ground { x: wall.x, y: wall.y } });
         sim.f[LF].pos = wall;
         sim.f[LF].target = wall;
@@ -19421,6 +19429,25 @@ mod tests {
         let kb = sim.r.iter().position(|r| r.start == 0).unwrap();
         assert!(!overran, "he ran through the bag");
         assert!(far >= 2.0 * BASE_L - 1e-6 && !sim.r[kb].out, "farthest {far:.1} m, goal {}", sim.r[kb].goal);
+    }
+
+    // Opus batter-turn review P1-1: a runner from first running for second clears it for the
+    // batter-runner only if he visibly cannot stop at it. At 8 m/s, after the read time, his
+    // braking at `BRAKE` (4.75 m/s²) takes 8²/9.5 = 6.7 m: 12 m short he can still hold
+    // second, 4 m short he cannot. (Counting the first as through, the batter went 15–20 m
+    // past first and was tagged going back when the runner ahead held second.)
+    #[test]
+    fn a_runner_ahead_clears_second_for_the_batter_only_when_he_cannot_stop_at_it() {
+        let fx = fixture(&[(0x0007, 1)]);
+        let short_of_second = |d: f64| {
+            let (sim, _, _) = turn_at_first(&fx, (-d, 8.0, 3), 0);
+            let kb = sim.r.iter().position(|r| r.start == 0).unwrap();
+            sim.base_uncleared_ahead(kb, 2)
+        };
+        let stop = 8.0 * HOLD_READ_S + 8.0 * 8.0 / (2.0 * BRAKE);
+        assert!(stop < 12.0 - 0.5 && stop > 4.0 + 0.5, "the premise: {stop:.1} m to stop");
+        assert!(short_of_second(12.0), "12 m short at 8 m/s he can still stop at second: not clear");
+        assert!(!short_of_second(4.0), "4 m short at 8 m/s he cannot stop at second: clear");
     }
 
     // The same, but the runner ahead stands on second: the batter-runner rounds first, goes no
