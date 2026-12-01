@@ -19290,6 +19290,45 @@ mod tests {
         assert!((right - quick - 0.16).abs() < 0.11, "τ 0.76 {right:.2} s, τ 0.60 {quick:.2} s");
     }
 
+    // Owner Q86 (docs/calibration/2026-12-01-extra-base-race.md): a tag on a runner going home
+    // takes `HOME_TAG_EXTRA_S` longer than a tag at a bag. A runner standing in reach, off the
+    // base, with the ball secured: at third he is tagged once `tag_apply_s` has passed; at home
+    // not until that plus the extra, and then he is.
+    #[test]
+    fn a_tag_at_home_takes_longer_than_a_tag_at_third() {
+        const R: AgentId = 0x0007;
+        // Ticks from the securing until the tag lands: runner `start`, going to `start + 1`,
+        // standing 0.8 m short of it on his line, the fielder `by` on the bag holding the ball.
+        let tagged_after = |start: u8, by: usize| {
+            let fx = fixture(&[(R, start)]);
+            let inp = input(&fx, vec![RunnerIn { id: fx.st.batter, base: 0, speed: 8.2, tau_s: 0.76 }, RunnerIn { id: R, base: start, speed: 8.2, tau_s: 0.76 }]);
+            let mut st = fx.st.clone();
+            let mut sim = new_sim(&inp, &mut st);
+            let k = sim.r.iter().position(|r| r.id == R).unwrap();
+            let goal = start + 1;
+            (sim.r[k].goal, sim.r[k].s, sim.r[k].v) = (goal, goal as f64 * BASE_L - 0.8, 0.0);
+            sim.t = 1.0;
+            sim.emit(Input::GloveSecured { t: sim.t, fielder: sim.f[by].id, x: base_pos(goal).x, y: base_pos(goal).y });
+            sim.ball = Ball::Held { by };
+            sim.secured_at = sim.t;
+            (sim.f[by].pos, sim.f[by].target) = (base_pos(goal), base_pos(goal));
+            assert!(sim.tag_distance(&sim.r[k], sim.f[by].pos) < sim.f[by].a.throw_choice.tag_reach_m);
+            for _ in 0..120 {
+                sim.holder_act();
+                if sim.r[k].out {
+                    return sim.t - sim.secured_at;
+                }
+                sim.t += DT;
+            }
+            f64::INFINITY
+        };
+        let tag = FielderAttrs::average(1).tag_apply_s;
+        let third = tagged_after(2, 4);
+        let home = tagged_after(3, 1);
+        assert!(third >= tag - 1e-9 && third < tag + DT + 1e-9, "at third {third:.3} s");
+        assert!(home >= tag + crate::play::HOME_TAG_EXTRA_S - 1e-9 && home < tag + crate::play::HOME_TAG_EXTRA_S + DT + 1e-9, "at home {home:.3} s");
+    }
+
     // Codex runner-acceleration review P1-1, P2-1. A right-handed batter's coordinate passes
     // zero about half a second after contact, 0.78 m from the plate (review probe). Zero is
     // not a bag: a catcher holding the ball on the plate, his tag ready and the batter within
