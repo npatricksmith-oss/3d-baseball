@@ -80,3 +80,19 @@ target/std/release/examples/run_env_diag 300 0          # and 300 1000
 target/std/release/examples/discipline_probe 100 0
 BB_K_PERCEPTION=2.0 target/std/release/examples/run_env_diag 100 0
 ```
+
+## 6. Step 1 started: the foul share measured again (2026-12-02, main `40af916`, same games as `c7ec1ee`)
+
+Owner Q87 = fouls first. Measured, nothing changed. `foul_diag 3000` (average R/R matchup) and `foul_in_games 100 0`; new counterfactual `foul_shift_probe`.
+
+- **Foul share:** 30.9% of contact in 100 games (29.3% by the PA model's own call), MLB 52.5% with caught fouls (R13 F1). By launch angle the shortfall is below 25°: under −30° 26% (MLB 57), −30 to −10° 13% (41), −10 to 10° 9% (22), 10–25° 17% (37). Above 40° the sim is within a few points.
+- **A pull shift alone does not help.** Turning every forward ball 4–16° toward the pull side (the spray − attack-direction level gap, collision-targets note §8) moves fouls from the opposite line to the pull line: the share stays 27–28% (`foul_shift_probe 6000`). The level gap is real but is not the foul gap.
+- **Cause 1: the attack direction is too narrow and never late.** Share of swings with the barrel going 12° or more to the opposite field: sim 4.9%, MLB 26% (R13 F3). Those swings foul 57–80% of their contact in both. The attack direction moves 0.91° per inch of contact depth (MLB 1.48, R13 F6): near contact the sweet spot travels a flatter arc (radius about 52 in against about 32 in, from those slopes and the bat and pitch speeds) and a longer path (swing length 9.9 ft over the last 150 ms, MLB 7.2). The batters are also early on average (attack direction mean +8.8°, MLB about 0; timing error median −8 ms).
+- **Cause 2: square contact is rarely foul.** With the barrel within 6° of straight, the sim fouls 28% of contact (MLB about 40%); topped balls on time stay fair (under −30°: 11% against MLB 62%).
+- **Size of each, estimated.** Re-weighting the sim's foul and whiff rates by attack-direction bin to MLB's mix of attack directions gives about 41% fouls; keeping the sim's mix but MLB's foul rate per bin gives about 46%. Each cause is about half of the gap. These are re-weightings of binned rates, not runs.
+
+### 6.1 Proposed order inside step 1 (owner to rule: Q89)
+
+1. **The swing's turn near contact.** Refit the swing so the sweet spot turns at MLB's rate near contact (attack direction 1.48° per inch of depth, swing length about 7.2 ft), from the swing's own measured shape, not a fitted foul rate. Late swings then push the ball to the opposite field and early ones pull it, as owner Q64 asked. Downstream: the fielders' spray reads and the bat's turning rate used in the live play (`live.rs`, `play.rs`) are refit mechanically, so this step needs a window when no other thread changes `live.rs`.
+2. **Topped balls on time.** Find a source for how real topped balls go foul (off the plate, the dirt in front of it, or the batter) before any physics change.
+3. **The early timing** goes with step 3 of §4 (the changeup read and perception).
