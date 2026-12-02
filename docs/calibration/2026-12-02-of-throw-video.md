@@ -74,3 +74,44 @@ Clips seen but not timed (camera cut or contact not clear): p14, p27, p29, p31, 
 ## 5. What this means for Q88
 
 The measured exchange (1.0 s) and flight (2.0 s) are close to the sim's (0.88 s, 2.2–2.4 s). The difference is the pickup: MLB 3.5–3.6 s, sim 2.9–3.0 s on straight-in singles. That 0.6 s is the half second the race to third lacks (§7.1). Proposed next step, for the owner to decide: trace the sim's straight-in singles from contact to secure (ball speed and bounces through the infield, the outfielder's start, depth and charge) against this table, by exit velocity; then decide where the 0.6 s belongs. No sim change yet.
+
+## 6. The sim's pickup by exit velocity (2026-12-02)
+
+Owner (2026-12-02) approved §5's next step. Probe: a throwaway copy of `runner_timing` with extra columns (exit velocity, launch, spray, the fielder's start, first move and run, the ball's time past 150 and 200 ft, its speed at the secure, bounces); not kept. Main `89b27e4` (sim code), seeds 0–299 and 1000–1299, average fielders: 2,290 outfield singles with a runner on first or second, of them **557 ground balls and liners straight at the fielder** (CF spray within ±5°, RF 25–35°, as the MLB sample).
+
+**Sim, median by exit velocity** (secure = pickup, s after contact; pickup and start as distance from home):
+
+| Kind, EV (mph) | n | Secure | Ball past 150 ft | Pickup | Fielder start | Fielder runs | Ball speed at secure |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| GB < 80 | 24 | 3.61 s | 2.05 s | 71 m | 88 m | 18 m | 7 m/s |
+| GB 80–90 | 28 | 3.45 | 1.53 | 80 | 88 | 16 | 11 |
+| GB 90–100 | 75 | 3.10 | 1.37 | 83 | 88 | 14 | 15 |
+| GB ≥ 100 | 97 | 2.85 | 1.20 | 87 | 98 | 12 | 13 |
+| LD < 80 | 59 | 3.68 | 1.70 | 80 | 88 | 18 | 8 |
+| LD 80–90 | 89 | 3.37 | 1.47 | 84 | 98 | 16 | 10 |
+| LD 90–100 | 112 | 3.08 | 1.30 | 87 | 98 | 14 | 14 |
+| LD ≥ 100 | 73 | 2.83 | 1.17 | 91 | 98 | 12 | 16 |
+
+Every outfielder starts to move 0.70 s after contact.
+
+**Each MLB play against the sim's median for its kind and exit velocity** (MLB later by):
+
+| Ground balls | p09 73 | q01 71 | q19 81 | p11 97 | p26 101 | p30 101 | q09 108 | Median |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| MLB pickup | 4.65 | 4.40 | 4.25 | 4.50 | 3.57 | 3.80 | 2.88 | |
+| Sim | 3.61 | 3.61 | 3.45 | 3.10 | 2.85 | 2.85 | 2.85 | |
+| MLB later by | +1.04 | +0.79 | +0.80 | +1.40 | +0.72 | +0.95 | +0.03 | **+0.80** |
+
+| Line drives | q22 76 | p10 80 | q18 91 | p12 95 | q12 97 | p35 101 | p28 104 | Median |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| MLB pickup | 3.10 | 3.30 | 2.30 | 3.50 | 3.20 | 3.20 | 3.60 | |
+| Sim | 3.68 | 3.68 | 3.08 | 3.08 | 3.08 | 2.83 | 2.83 | |
+| MLB later by | −0.58 | −0.38 | −0.78 | +0.42 | +0.12 | +0.37 | +0.77 | **+0.12** |
+
+**Result: the missing time is on ground balls.** A sim grounder reaches the outfielder about 0.8 s sooner than an MLB grounder of the same exit velocity (6 of 7 plays, +0.7 to +1.4 s). Liners are about right (median +0.1 s, spread both ways). About half the straight-in singles are grounders (MLB 2023–2025 Statcast: CF 49%, RF 58% under 10°), so grounders account for about 0.4–0.5 s of the 0.6 s.
+
+**The ball, not the fielder.** The sim's outfielder moves at 0.70 s and runs in 12–18 m. An earlier or harder charge would make the pickup sooner, not later. The sim's grounder at 100+ mph covers 87 m (286 ft) by 2.85 s, a mean of 30.5 m/s. MLB's p26 and p30 (101 mph) were picked up 3.6–3.8 s after contact at about 72–79 m (235–258 ft, Statcast hit coordinates; for ground balls these are near the pickup, but see §4), a mean of about 21 m/s. So in MLB the ball loses much more speed on its way through the infield and over the grass. The ground parameters that set this (bounce restitution, friction, rolling resistance 0.22 dirt and 0.28 grass) are unsourced placeholders (physics-spec §9.2 table, research item R4), set in M4 only so that grounders stop in about 110 m.
+
+**Mix.** The sim also has fewer grounders among straight-in singles (CF 34%, RF 49%) than MLB (49%, 58%); its sim EV is close (CF median 96.3 mph, MLB 96.3; RF 92.1, MLB 95.4). The two kinds have similar sim pickup times, so the mix alone moves the pickup little.
+
+**Proposed (owner's decision, no change made):** source the ground ball's loss of speed (R4): how fast a grounder of a given exit velocity reaches the outfield grass and the outfielder. Candidates: Statcast's infielder data for ground balls (time to the infielder's depth), this video method on grounders through the infield (ball past the infielders, then pickup), and lab work on ball bounce on turf and dirt. Then refit the ground parameters to it, and remeasure first to third. Do not add time to the exchange or the throw: §1 shows they are close.
