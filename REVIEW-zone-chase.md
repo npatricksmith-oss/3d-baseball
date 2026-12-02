@@ -1,6 +1,6 @@
 # Review brief: pitchers' zone targets and the batter's chase lean (owner Q87 step 2, Q94)
 
-Branch `claude/project-thread-dk1ks2`, commits `e2e89f0..HEAD` (base = main `e2e89f0`). A sim change that alters games: review at Opus, high effort. Read AGENTS.md (invariants: no outcome rolls; agents never see world state; determinism; [E]/[S] parameters named; no tautological tests), CLAUDE.md, docs/cloud.md.
+Branch `claude/project-thread-dk1ks2`, with main `daca86e` (ground bounce) merged in at `dd57787`: review `git diff daca86e..HEAD` (the change's own commits are `e2e89f0..8c8aaab` plus docs). In `timeline.rs` main had already fixed the same repeated knot; this branch keeps main's fix and adds only the chord-sag test bound. A sim change that alters games: review at Opus, high effort. Read AGENTS.md (invariants: no outcome rolls; agents never see world state; determinism; [E]/[S] parameters named; no tautological tests), CLAUDE.md, docs/cloud.md.
 
 ## What changed
 

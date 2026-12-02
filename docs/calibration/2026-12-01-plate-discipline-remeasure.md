@@ -207,6 +207,8 @@ The zone shares now match MLB by type and by count. **But walks go from 7.9% to 
 
 **Adopted: b 0.9 → 1.4** (`DISCIPLINE_B50`), the middle of the b 1.2–1.5 runs. Standard run, final commit (300 games, seeds 0 [1000]): Zone% 50.1 [50.2], O-Swing 29.5 [29.3], swing rate shadow just off / chase / waste 44.0 / 22.3 / 12.4 (MLB 43.6 / 23 / 5), Z-Swing 71.3 (MLB about 67), BB% 9.5 [9.2], K% 20.8 [20.1], P/PA 3.08 [3.05], runs 4.33 [4.30].
 
+**Again on main with the ground-bounce fit** (`daca86e` → merge `dd57787`, 300 games, seeds 0 [1000]): Zone% 55.1 → 50.3 [55.4 → 50.1], O-Swing 24.3 → 29.0 [24.7 → 29.3], BB% 8.2 → 9.7 [8.3 → 9.3], K% 21.6 → 20.5 [22.0 → 20.5], runs 3.43 → 3.98 [3.46 → 3.75] (metrics ledger).
+
 **Left open.** Waste-band swings are 2.5 times MLB's and in-zone swings a few points high: with the perception scale at 2.9 the batter cannot tell a waste pitch from a chase pitch (beliefs 0.23 and 0.27). Step 4 (refit perception within 0.5–2.0) is expected to sharpen that, and b gets refit with it. Pitches per PA stay low because fouls are still 29% of contact (parked, Q93).
 
 **Two timeline faults found by the new games** (presentation only): a runner jogging to an awarded base got a knot at the same time as his last one (seed 3 play 10), and a runner-track test bound (0.1 mm) was tighter than the chord's sag at the shuffle's 15 m/s² (0.75 mm). Both fixed in `timeline.rs`.
