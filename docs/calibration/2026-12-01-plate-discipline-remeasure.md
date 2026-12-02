@@ -247,7 +247,7 @@ The spin cue does not cause it. The time-to-arrival cue does most of it: with th
 
 **Source for the size.** Landwehr, Baurès, Oberfeld & Hecht (2013), "Visual discrimination thresholds for time to arrival", *Atten Percept Psychophys* 75:1465–1472, Table 1, lists the published Weber fractions for arrival-time discrimination: 0.016–0.34 over seven studies; Regan & Hamstra (1993), trained observers, 0.049–0.129; most others 0.08–0.25. The grade-50 value 0.10 is inside the trained observers' range; 0.29 is at the top of all studies (Simpson 1988's recession events, 0.15–0.34). A major-league batter is a trained observer, so 0.29 is not a real batter's value. ([paper PDF](https://link.springer.com/content/pdf/10.3758%2Fs13414-013-0497-y.pdf))
 
-**What the sourced size does to the game** (trial: the perception scale no longer multiplies the Weber fraction; all else as main; patch kept as `sim/target/codex-probes/weber_sourced.patch`, not committed):
+**What the sourced size does to the game** (trial: the perception scale no longer multiplies the Weber fraction; all else as main; patch: [patches/2026-12-02-weber-sourced.patch](patches/2026-12-02-weber-sourced.patch), not applied):
 
 - 300 games, seed 0: runs 3.52 → **6.23**, K% 21.6 → **5.4**, BB% 8.6 → 8.0, HR/PA 2.78% → 3.87%, pitches/game 236 → 208.
 - `sim-cli pa --n 3000` (command 0.8, miss 1.4): Contact% 80.2 (band 70–83), Z-Contact 83.5 (79–91), O-Contact 66.8 (45–68), all in band; **K% 7.5** (15–28). Raising the perception scale on the other cues does not give strikeouts back without breaking contact: at 6.0, K% is 13.8 and Contact% 69.7, Z-Contact 74.1, both out of band.
@@ -255,3 +255,23 @@ The spin cue does not cause it. The time-to-arrival cue does most of it: with th
 **Reading.** With a sourced time-to-arrival sense, batters make contact at MLB rates, and strikeouts disappear because two-strike contact ends the plate appearance: the foul share is too low (§6, parked as Q93). The inflated Weber fraction is the compensation of §3: it carries most of the game's strikeouts. The changeup fix and the foul gap cannot be separated. Owner decision Q95.
 
 - **Q95 ruled (2026-12-02): owner chose A, "fix fouls first, then both".** The foul work (§6, Q93) is unparked. The sourced time-to-arrival noise (the perception scale no longer multiplies the Weber fraction) waits on the branch and merges together with the foul fix, when strikeouts come from two-strike fouls and misses as in MLB.
+
+## 10. Fouls again, with the sourced timing sense (2026-12-02, Q95 A)
+
+All rows: `foul_diag 3000` (PA lab, average R/R) with the sourced time-to-arrival noise of §9 applied. Trial code: [patches/2026-12-02-foul-trials-dir-tilt.patch](patches/2026-12-02-foul-trials-dir-tilt.patch) (not applied; `BB_DIR_SIGMA_DEG`, `BB_TILT_GAIN` in `foul_diag`).
+
+- **The sourced timing sense fixes the early bias, not the fouls.** Mean attack direction +8.8° → +0.3° (MLB ≈ 0), the timing errors are now two-sided, but fouls stay at 32.1% of contact (MLB 52.5) and K% is 7.5.
+- **The timing scatter then matches MLB at an execution timing σ of 10 ms** (grade 50 now 6 ms). Intercept-depth SD by outcome, sim (MLB): fair pulled 6.4 (6.5) in, fair opposite 7.3 (7.5), foul 10.0 (10.2), whiff 13.0 (15.6). Fouls 34.9%, K% 8.8. At 14 and 18 ms the depth scatter overshoots MLB's; fouls 37.5 and 40.3%.
+- **Swing-to-swing direction scatter adds no fouls.** MLB's attack direction varies about 10° apart from depth (from R13 F6: SD and the 1.48° per inch slope); the sim's about 3°. A trial per-swing direction σ of 6° and 10° brings the AD–depth correlation to MLB's (0.89, 0.77 against 0.87) and fouls stay at 34.5 and 34.4%: the ball follows the swing's direction.
+- **The bat's tilt and undercut moves fouls most.** Kidokoro & Yanai's measured term is −0.055·θV·θimp (§6.6); the sim's collision gives −0.026. Trial: an extra horizontal turn of the batted ball of −g·θV·θimp after the collision (a counterfactual, not physics):
+
+| Extra g | Fouls % of contact | K% | P/PA | Foul % by launch: < −30° / −30 to −10 / −10 to 10 / 10–25 / 25–40 |
+|---|---|---|---|---|
+| 0 | 34.9 | 8.8 | 2.9 | 16 / 8 / 12 / 34 / 50 |
+| 0.014 (Shimura model's strength) | 41.7 | 11.2 | 3.1 | 21 / 11 / 15 / 38 / 60 |
+| 0.029 (Kidokoro's strength) | 48.4 | 13.7 | 3.3 | 34 / 14 / 16 / 46 / 69 |
+| 0.060 | 57.7 | 17.9 | 3.6 | 60 / 22 / 19 / 55 / 80 |
+| MLB | 52.5 | 22.5 | 3.9 | 57 / 41 / 22 / 37 / 47 |
+
+  At Kidokoro's strength the total reaches 48%, but the shape is wrong: fly balls at 25–40° foul too often (69 against 47) while grounders at −30 to −10° still foul a third as often as MLB's (14 against 41), and the new fouls go backward (8.8 → 20.2% of contact) rather than past the pull line (2.9 → 3.4%). With the 6 ms timing instead of 10, the same g gives 48.3%, K% 12.6.
+- **Reading.** None of the three single levers is the cause. The shortfall that stays at every setting is pull-side fouls on low contact: the sim's fouls past the third-base line (for a right-handed batter) are 2–6% of contact, the opposite line 21–26%. MLB's split by side is not published (Statcast has no foul coordinates, R13 F5). The tilt-and-undercut strength is a real, sourced difference (the sim is at one-half to two-thirds of two lab measures), but a stronger term alone overshoots on fly balls. Not checked independently.
