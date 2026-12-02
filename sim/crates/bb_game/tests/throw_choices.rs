@@ -911,9 +911,13 @@ fn a_single_judged_in_the_air_gives_way_to_a_cutoff_man_who_stays() {
 /// From the first call to the outfielder's throw: nobody on the cutoff home, the first baseman
 /// on first at every tick, and at the pickup the shortstop on the cutoff to third. Both fail on
 /// `7622093`.
+/// (Since runners round a base on a curve, 2026-12-02: the runner from first is about 0.2 s
+/// slower to second, and on both plays the throw now comes before he is past it. Turned 3°
+/// toward first (seed 6 play 6) and 2° toward third (seed 3 play 63), the premise holds again.)
 #[test]
 fn a_runner_from_first_passing_second_keeps_the_first_baseman_at_first() {
-    for (label, text, by_of) in [("seed 6 play 6", include_str!("fixtures/a4/6-6.json"), 9), ("seed 3 play 63", include_str!("fixtures/a4/3-63.json"), 8)] {
+    for (label, text, by_of) in [("seed 6 play 6 turned 3°", turned(include_str!("fixtures/a4/6-6.json"), 3.0, None), 9), ("seed 3 play 63 turned −2°", turned(include_str!("fixtures/a4/3-63.json"), -2.0, None), 8)] {
+        let text = text.as_str();
         let (out, ticks) = replay_jobs(text);
         let &(t_fielded, by) = out.secured.first().expect("the ball is fielded");
         assert_eq!(by & 0x7f, by_of, "{label}: the premise, fielded by {by_of}");
@@ -1195,9 +1199,13 @@ fn check_deep_call(label: &str, text: &str) {
 /// (Since the batter-runner's turn at first, 2026-12-01: at 3° the batter-runner is on his
 /// turn when the centre fielder throws, and the throw goes to the shortstop cutting for third,
 /// where the runner from first is going; turned 4° the premise holds again, as at 2°.)
+/// (Since runners round a base on a curve, 2026-12-02: on that play at any turn from −10° to
+/// 12° the throw goes to the cutoff for third. The premise is now seed 23 play 94 as played: a
+/// runner on second, none out, a fly to right; the first baseman is behind the relay man home
+/// and the right fielder throws to second for the batter-runner, past them both.)
 #[test]
 fn a_throw_that_goes_by_the_double_cut_sends_the_first_baseman_back_to_first() {
-    let (out, ticks) = replay_jobs(&turned(include_str!("fixtures/a4/13-224.json"), 4.0, None));
+    let (out, ticks) = replay_jobs(include_str!("fixtures/a4/23-94.json"));
     let &(t_throw, by) = out.released.first().expect("the premise: a throw");
     assert!(by & 0x7f >= 7, "the premise: an outfielder throws first ({by:#x})");
     let before = ticks.iter().rev().find(|k| k.t < t_throw).expect("a tick before the release");
