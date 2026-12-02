@@ -209,6 +209,23 @@ The zone shares now match MLB by type and by count. **But walks go from 7.9% to 
 
 **Again on main with the ground-bounce fit** (`daca86e` → merge `dd57787`, 300 games, seeds 0 [1000]): Zone% 55.1 → 50.3 [55.4 → 50.1], O-Swing 24.3 → 29.0 [24.7 → 29.3], BB% 8.2 → 9.7 [8.3 → 9.3], K% 21.6 → 20.5 [22.0 → 20.5], runs 3.43 → 3.98 [3.46 → 3.75] (metrics ledger).
 
-**Left open.** Waste-band swings are 2.5 times MLB's and in-zone swings a few points high: with the perception scale at 2.9 the batter cannot tell a waste pitch from a chase pitch (beliefs 0.23 and 0.27). Step 4 (refit perception within 0.5–2.0) is expected to sharpen that, and b gets refit with it. Pitches per PA stay low because fouls are still 29% of contact (parked, Q93).
+**Left open (corrected after the review, see below).** The waste-band excess is b's, not the perception scale's: at b 0.9 the waste band was at MLB on the same band rule (7.6 against 7.7%), and b moves every band up by about the same amount. Pitches per PA stay low because fouls are still 29% of contact (parked, Q93).
 
 **Two timeline faults found by the new games** (presentation only): a runner jogging to an awarded base got a knot at the same time as his last one (seed 3 play 10), and a runner-track test bound (0.1 mm) was tighter than the chord's sag at the shuffle's 15 m/s² (0.75 mm). Both fixed in `timeline.rs`.
+
+### 8.1 After the independent review (2026-12-02, [Opus review](../reviews/2026-12-02-opus-zone-chase-review.md))
+
+- **Two-strike targets (P1-1).** The 36% two-strike target was the 0-2 value applied to 1-2, 2-2 and 3-2 too. Now per count from the reviewer's Statcast 2024 sample (21,346 pitches): 0-2 30.6, 1-2 37.7, 2-2 46.6, 3-2 59.6%; and ahead / even / behind 45.5 / 51.7 / 56.9%.
+- **Behind in the count (P2-1).** The pitcher's belief of how often an in-zone aim arrives in the zone now rises by 0.08 when he aims toward the middle (behind in the count). `zone_target_probe 100 0`: ahead 45.0, even 51.5, behind 58.6 (was 63.6), two strikes 40.5 (was 34.5; MLB group 42.1), all 50.5%.
+- **The MLB band values (P2-2).** §8's MLB column (Savant attack zones) is on a different band rule from the probe's. The reviewer applied the probe's rule to the Statcast sample: heart 72.3, shadow in 61.0, shadow just off 45.4, chase 26.1, waste 7.7% swings; pitch shares 27.9 / 39.1 / 21.7 / 11.2%.
+- **b refit** (100 games, seed 0, with the fixes; MLB 2024 season, Savant leaderboard: O-Swing 28.5, Z-Swing 67.8, BB 8.2):
+
+| b | O-Swing | Z-Swing | Heart / chase / waste swing% | BB% | K% | P/PA |
+|---|---|---|---|---|---|---|
+| 0.9 | 22.8 | 64.6 | 71.1 / 17.0 / 8.6 | 11.1 | 21.8 | 3.25 |
+| 1.1 | 25.0 | 67.2 | 73.7 / 18.8 / 10.3 | 9.9 | 21.7 | 3.16 |
+| 1.25 | 26.9 | 69.4 | 75.7 / 20.2 / 9.4 | 9.3 | 21.4 | 3.11 |
+| **1.4** | **28.9** | **70.9** | 76.5 / 22.0 / 11.1 | **8.5** | 21.5 | 3.07 |
+
+  b is a uniform lean, so no value fits both O-Swing and Z-Swing: b 1.1 fits Z-Swing and leaves walks at 9.9%; b 1.4 fits O-Swing and walks and swings 3 points too often in the zone and 3 points too often at waste pitches. **Kept at 1.4** (fitted to O-Swing, as the review asks), with those costs stated here and in the ledger. A batter who can tell a waste pitch from a chase pitch needs a sharper eye, which is step 4 (perception refit within 0.5–2.0), when b is refit again.
+

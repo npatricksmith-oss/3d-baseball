@@ -567,9 +567,10 @@ mod tests {
                     // And as the client samples them: the hit track's last segment ends on the
                     // contact knot, the other's on the next 0.02 s knot, so straight lines
                     // across the shuffle's curve may differ there by a chord's sag, no more:
-                    // a·Δt²/8 for the 0.02 s knots: 0.75 mm at the shuffle's steepest change of
-                    // speed, 3.0 m/s over 0.2 s, 15 m/s² (micrometres on most pitches; 0.13 mm
-                    // seen on seed 2 play 87 with the 2026-12-02 zone targets).
+                    // a·Δt²/8 for the 0.02 s knots: 0.14 mm on the shuffle's ramp (3.0 m/s over
+                    // 1.04 s, 2.9 m/s²) and 0.24 mm braking (`BRAKE_MPS2` 4.75 m/s²); 0.13 mm
+                    // seen on seed 2 play 87 with the 2026-12-02 zone targets. The bound allows
+                    // two segments' sag at the brake twice over.
                     let mut t = track[0].0 - 0.5;
                     while t <= t_c {
                         let (p, q) = (at(track, t), at(other, t));
