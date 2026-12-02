@@ -277,3 +277,34 @@ All rows: `foul_diag 3000` (PA lab, average R/R) with the sourced time-to-arriva
 - **Reading.** None of the three single levers is the cause. The shortfall that stays at every setting is pull-side fouls on low contact: the sim's fouls past the third-base line (for a right-handed batter) are 2–6% of contact, the opposite line 21–26%. MLB's split by side is not published (Statcast has no foul coordinates, R13 F5). The tilt-and-undercut strength is a real, sourced difference (the sim is at one-half to two-thirds of two lab measures), but a stronger term alone overshoots on fly balls. Not checked independently.
 - **A fixed pull turn moves fouls from one line to the other** (as §6 found with the old timing). Timing 10 ms, every batted ball turned toward the pull side (`BB_PULL_OFFSET`): +10° fouls 32.7% (pull line 5.7, opposite 19.1), +20° 31.7% (9.6, 14.6). With g 0.014 added: 39.4% and 39.6%; at +20° and g 0.014 the steep grounders come closest to MLB (under −30°: 38 against 57; −30 to −10°: 25 against 41), K% 10.0.
 - **What is left.** With every sourced or Statcast-fitted lever at once (sourced timing sense, 10 ms swing timing, tilt-and-undercut at the lab model's strength, Statcast's pull level), fouls reach about 40% and K% about 10. The remaining 12 points are low contact that real batters send wider to both sides. No readable source measures that spread (§6.5–6.6).
+
+## 11. Where MLB fouls go: what the public data records (2026-12-02, Q96 A)
+
+Sample: Baseball Savant pitch CSV (`statcast_search/csv`, `type=details`), regular season, six days (2025-06-03/04/05/10/11/12): 80 games, 23,120 pitches, 4,444 fouls. Scripts: [foul_by_launch.py](../../analysis/statcast/foul_by_launch.py), [foul_side_from_attack_dir.py](../../analysis/statcast/foul_side_from_attack_dir.py) (each takes the folder of day CSVs).
+
+- **No public source records the direction of an uncaught foul.**
+  - MLB Stats API, `api/v1.1/game/778566/feed/live` (2025 All-Star Game): 58 foul pitches (54 fouls, 4 tips), none with `hitData`. Only balls in play carry launch data and coordinates.
+  - Savant pitch CSV: fouls have `launch_speed`, `launch_angle` and `hit_distance_sc` (82–84% of fouls; no foul tip has them), but `hc_x`, `hc_y`, `bb_type` and `hit_location` are empty. So speed, angle and distance, not direction.
+  - Savant game feed (`gf?game_pk=`, now open from this environment): fouls carry no launch data or coordinates.
+  - A web search found no study of foul direction; one 2018 blog post saw caught foul pop-ups all on the opposite side (small sample, [Spray Charts from Statcast Data](https://baseballwithr.wordpress.com/2018/01/22/spray-charts-from-statcast-data/)).
+- **Caught fouls do have coordinates** (they are balls in play). 116 in the sample, launch angle median 71°: opposite side 81, pull side 10, behind the plate (catcher) 25. By fielder, RHB: 1B 34, RF 17, 3B 9, C 10; LHB: 3B 24, LF 5, 1B 5, C 10. High fouls go mostly to the opposite side, as in the sim. They are only 2.5% of fouls and say nothing about low contact.
+- **Foul share of contact by launch angle** (fouls with launch data plus caught fouls, over all tracked contact; the 18% of fouls with no launch data are left out). This repeats the R13 F1 figures from a new sample:
+
+| Launch angle | < −30° | −30 to −10° | −10 to 10° | 10–25° | 25–40° | 40°+ | All contact (with untracked fouls) |
+|---|---|---|---|---|---|---|---|
+| RHB | 64 | 42 | 17 | 32 | 46 | 73 | 51.6 |
+| LHB | 63 | 46 | 24 | 41 | 50 | 75 | 55.6 |
+| MLB in §10 (R13 F1) | 57 | 41 | 22 | 37 | 47 | | 52.5 |
+
+- **Low fouls come from pull-side swings (indirect).** Statcast's bat tracking gives the swing's attack direction for each foul. Sign as in `savant_sprayad.py` (+ = toward the pull side):
+
+| Launch angle | RHB foul AD mean (SD) | RHB fair AD mean (SD) | LHB foul AD mean (SD) | LHB fair AD mean (SD) |
+|---|---|---|---|---|
+| < −30° | +4.0 (16.3) | −6.2 (20.4) | +2.9 (17.0) | −3.9 (24.4) |
+| −30 to −10° | +13.0 (14.0) | −3.1 (18.1) | +13.4 (16.2) | −2.1 (21.7) |
+| −10 to 10° | +1.2 (25.1) | −2.7 (12.3) | +1.8 (24.2) | −2.9 (12.3) |
+
+  Steep and medium grounders that go foul come from swings about 16° more to the pull side than fair grounders at the same angle. Fouls at −10 to 10° come from swings spread wide to both sides (SD 25° against 12° for fair balls).
+- **Estimated side split for low fouls (a model, not a measurement).** Fair grounders and liners (−30 to 10°) give spray = a + 1.42 × AD (pull-positive; RHB a ≈ 11.7°, LHB ≈ 18.6°; scatter SD 18.6° and 16.8°). Put each foul's AD through that line with that scatter and ask which foul line it more likely crossed (backward fouls not separated). Share that goes past the pull line, RHB / LHB: under −30° 0.87 / 0.88, −30 to −10° 0.94 / 0.95, −10 to 10° 0.67 / 0.73. The same model gives 0.65 / 0.83 pull at 40°+, where the caught fouls show about 10% pull. So the model fails for fly balls; trust it only for the low bands it was fitted on, and only as a direction, not a figure.
+- **Reading against the sim.** The sim sends 2–6% of contact foul past the pull line and 21–26% past the opposite line (§10). MLB's high fouls agree (mostly opposite side). MLB's low fouls do not: they come from pull-side swings and most likely go past the pull line. This is the same gap as §10's "missing pull-side fouls on low contact", now with indirect MLB evidence. Not checked independently.
+- **Limits.** Six days, one season. 18% of fouls (776, of which 243 tips) have no launch data; 760 of them have bat-tracking data, so these are swings where the ball was not tracked, likely weak or straight-back fouls. Backward fouls cannot be counted from public data.
