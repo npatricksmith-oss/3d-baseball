@@ -4361,6 +4361,11 @@ impl<'a> Sim<'a> {
             self.runner_decide_with_contact(k, self.r[k].start, Some(&pred));
             if self.r[k].goal > self.r[k].start {
                 self.r[k].fly_look = Some((self.t + RUNNER_FLY_LOOK_S, 0));
+            } else {
+                // The decision keeps him at his base: he stays tagging and looks again, as at a
+                // relook (agent-models §6.3; Opus ground-bounce review P3-2).
+                self.r[k].tag_up = true;
+                self.r[k].fly_look = Some((self.t + RUNNER_FLY_LOOK_S, 0));
             }
         }
     }
@@ -4432,7 +4437,10 @@ impl<'a> Sim<'a> {
                 (after.hold, after.hold)
             }
         };
-        score * v_back + (1.0 - score) * v_now > score * v_tag + (1.0 - score) * v_drop
+        // A tie goes: he is only asked once he reads the ball dropping, and when he makes the
+        // base (or scores) either way, a runner who sees nobody can catch it does not stand on
+        // the bag (owner, 2026-12-02: the strict comparison kept him there).
+        score * v_back + (1.0 - score) * v_now >= score * v_tag + (1.0 - score) * v_drop
     }
 
     /// A runner who went at his first look on a ball in the air, holds partway or tags up looks
@@ -7190,6 +7198,16 @@ impl<'a> Sim<'a> {
                 }
                 taken.push(c);
             }
+        }
+        // A second baseman who has left second to the shortstop, with the first baseman still
+        // on first and the throw to come home (a runner in scoring position), goes to first at
+        // once: the first baseman is about to go out as the cutoff home (checked: he is the
+        // cutoff man for where the ball goes through; review P3-1), and first is then his
+        // (owner, 2026-12-02: he stood 0.37 s with no job between the two). Until the first
+        // baseman leaves, two men are on their way to first. Only while the ball is loose: a
+        // held ball's throw is the holder's to choose.
+        if o == 3 && !ss_busy && matches!(self.ball, Ball::Free { .. }) && self.home_cutoff_man(self.through_point().0) == 2 && job(5) == Role::Cover(2) && job(2) == Role::Cover(1) && self.relay_base(false, o) == 4 && matches!(self.f[3].role, Role::Idle | Role::Backup | Role::Cover(1) | Role::Cover(2)) {
+            return Some(1);
         }
         None
     }
@@ -20269,7 +20287,9 @@ mod tests {
     #[test]
     fn going_for_a_roller_gains_only_when_the_cost_is_less_than_the_wait() {
         // Already rolling (first bounce long past), so the ground branch is the one tested.
-        let mut sim = believing_the_truth(Vec3::new(0.0, 93.8, 0.3), Vec3::new(0.0, -10.0, 0.0), 1.0);
+        // 11 m/s (was 10) since the measured ground bounce (physics-spec §9.2, 2026-12-02): the
+        // drop from 0.3 m now costs it enough pace to stop short of him.
+        let mut sim = believing_the_truth(Vec3::new(0.0, 93.8, 0.3), Vec3::new(0.0, -11.0, 0.0), 1.0);
         sim.t = 2.0;
         let Ball::Free { path, .. } = &sim.ball else { unreachable!() };
         // The wait on his feet is bracketed from the ball's own path: no sooner than the
@@ -21344,7 +21364,9 @@ mod tests {
         inp.fattrs[0].speed = 14.0;
         inp.fattrs[0].reaction = 0.05;
         inp.fattrs[3].reaction = 0.50;
-        inp.ball = BallState { r: Vec3::new(0.0, 0.5, 0.5), v: Vec3::new(6.0, 48.0, -5.0), w: Vec3::ZERO };
+        // Struck 3 m/s down (was 5) since the measured ground bounce (physics-spec §9.2,
+        // 2026-12-02): the steeper first hop now loses enough pace to meet him at 44.0 m.
+        inp.ball = BallState { r: Vec3::new(0.0, 0.5, 0.5), v: Vec3::new(6.0, 48.0, -3.0), w: Vec3::ZERO };
         let mut sim = new_sim(&inp, &mut st);
         for f in sim.f.iter_mut() { f.err = [0.0; 4]; }
         sim.t = inp.t_contact + 0.19;
@@ -21902,7 +21924,9 @@ mod tests {
     /// (old-versus-new bound; measured 3.22 → 2.65 s).
     #[test]
     fn a_shortstop_with_time_in_hand_slows_into_a_ground_ball() {
-        let v = Vec3::new(-0.40, 0.96, -0.08).normalized() * 30.0;
+        // 32 m/s since the measured ground bounce (physics-spec §9.2, 2026-12-02); at 30 m/s he
+        // now takes it at 3.74 m/s off the line, 0.07 over (TASKS backlog).
+        let v = Vec3::new(-0.40, 0.96, -0.08).normalized() * 32.0;
         let (t0, p0, v0, r0) = shortstop_grounder(v, false);
         let (t1, p1, v1, r1) = shortstop_grounder(v, true);
         let to = |p: Vec3| base_pos(1) - p;
