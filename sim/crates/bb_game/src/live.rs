@@ -1063,7 +1063,7 @@ const BRAKE: f64 = throwing::BRAKE_MPS2;
 /// `a_lat` (agent-models §5.3, the turn law), the same legs turning.
 const RUNNER_A_LAT: f64 = 7.0;
 /// The radius of the curve a runner takes round a base he goes on past, m [E, fitted]
-/// (agent-models §6.4, "Rounding a base"; owner Q88, 2026-12-02): with `RUNNER_A_LAT` it
+/// (agent-models §6.2, rounding a base; owner Q88, 2026-12-02): with `RUNNER_A_LAT` it
 /// holds him to √(a_lat·r) = 4.7 m/s through the bag. Fitted to Statcast's 2016 league
 /// averages (MLB.com; docs/calibration/2026-12-01-extra-base-race.md §7.2–§8): home to third
 /// 12.01 s less home to first 4.6 s, 7.41 s for a run that rounds first and second (the sim:
@@ -1072,7 +1072,7 @@ const RUNNER_A_LAT: f64 = 7.0;
 const ROUND_RADIUS_M: f64 = 3.2;
 
 /// The most speed a runner can carry through a base he rounds, m/s: the turn law's
-/// √(a_lat·r) (agent-models §5.3, §6.4).
+/// √(a_lat·r) (agent-models §5.3, §6.2).
 fn round_speed() -> f64 {
     m::sqrt(RUNNER_A_LAT * ROUND_RADIUS_M)
 }
@@ -2600,7 +2600,7 @@ fn runner_eta(d: f64, v_now: f64) -> f64 {
 }
 
 /// [`runner_eta`] from path coordinate `s` to base `base`, with the typical runner's cost of
-/// rounding each bag on the way (agent-models §6.4).
+/// rounding each bag on the way (agent-models §6.2).
 fn runner_eta_to(s: f64, base: u8, v_now: f64) -> f64 {
     let to = base as f64 * BASE_L;
     runner_eta((to - s).abs(), v_now) + bags_between(s, to) as f64 * round_cost_s(TYPICAL_RUNNER_SPEED, RUNNER_TAU)
@@ -9021,7 +9021,7 @@ impl<'a> Sim<'a> {
                 continue;
             }
             let goal_s = self.hold_goal(k).or(self.r[k].turn_s).unwrap_or(self.r[k].goal as f64 * BASE_L);
-            // A batter-runner rounds first (agent-models §6.2, §6.4) when the ball is beyond the
+            // A batter-runner rounds first (agent-models §6.2) when the ball is beyond the
             // infield and down, as for his turn; otherwise he runs through it.
             let ball_out = {
                 let p = self.ball_at(self.t).0;
@@ -9064,7 +9064,7 @@ impl<'a> Sim<'a> {
                 } else {
                     dir * (r.v + (r.vmax - r.v) * (DT / tau))
                 };
-                // Rounding a base (agent-models §6.4): going forward at a bag 1–3 he means to
+                // Rounding a base (agent-models §6.2): going forward at a bag 1–3 he means to
                 // pass, or his goal with the ball beyond the infield and down and no throw
                 // coming to it (he rounds it and decides there; the batter-runner rounds first
                 // as for his turn), he comes round it on a curve, braking at no more than
@@ -22306,7 +22306,7 @@ mod tests {
         (sim.t - t0, at_second, hardest)
     }
 
-    // Owner Q88 (agent-models §6.4, "Rounding a base"): a runner going on past second comes
+    // Owner Q88 (agent-models §6.2, rounding a base): a runner going on past second comes
     // round it on a curve, at the turn law's √(a_lat·r) through the bag, braking no harder than
     // `BRAKE`; the closed-form cost every runner and fielder adds for it (`round_cost_s`) is what
     // his legs lose against running straight on, to within a few ticks.
