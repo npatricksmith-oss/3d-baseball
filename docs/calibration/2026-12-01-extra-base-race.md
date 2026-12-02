@@ -181,3 +181,24 @@ The runner reaches second at 3.5 s on all three. For MLB's right-field rate the 
 The runner's own decision is not the cause: at his decision he believes the ball 0.3–0.8 s slower than the benchmark (he uses a league-typical 83 mph arm and 0.75 s exchange), so he is if anything hopeful, and he still holds.
 
 Owner question Q88 (TASKS.md): where the missing half second belongs.
+
+### 7.2 Q88 answered: measurements (2026-12-02)
+
+**Owner, Q88 (2026-12-02):** "We need to get real world measurements for outfielder charge and throw (maybe will be player variability). We also need a baseline (average) Measured runner first to third time. Remember, each player will have their own speed rating so variability is welcome."
+
+**The runner's times, measured.** Statcast's 2016 league averages ([MLB.com, 2016](https://www.mlb.com/cut4/2016-s-fastest-baserunning-feats-in-mlb-c209340878); clock from contact, as for home to first; the article does not state it, but Billy Hamilton's 5.24 s first to third, running on the pitch, only fits a contact start), against the sim on `40af916` (150 games, average fielders, a throwaway probe; times from contact to the touch of the base, runners who stopped there):
+
+| | Statcast 2016 average | Sim | Sim faster by |
+|---|---:|---:|---:|
+| Home to first (sim: ground balls) | 4.62 s (RHB), 4.58 s (LHB) | 4.31 s | 0.3 s |
+| First to third | 7.92 s | 7.26 s (mean; median 6.70) | 0.66 s |
+| Home to third (triples) | 12.01 s | 11.02 s | 1.0 s |
+| Inside-the-park home run | 16.03 s | not measured | |
+
+**The sim's runners are about 0.35 s too fast for every base they round**, after the 0.3 s at first: home to third has two turns (1.0 − 0.3 = 0.7 s), first to third one (0.66 s, part of it the start). The sim's runner moves along the base line with no cost for the turn: in the seed 77 play 172 trace he passes second at 8.11 m/s and keeps 8.13 m/s. A real runner rounds the bag on a curve, about 20 ft longer from first to third (Kagan's model: 7.25 s on the curve against 7.87 s stopping at second, at 32 ft/s; [First to Third, 2011](https://physics.csuchico.edu/baseball/resources/POBActivities/POB/FirstToThird.pdf)), or slows to turn. Home to first (4.31 s) is inside calibration-targets' 4.2–4.7 s band but 0.3 s under Statcast's 2016 average.
+
+This fits the rest: the race to third is about 0.5 s too quick for the runner on straight-in singles (§7.1); triples (0.47 a team-game, MLB about 0.13) and first to home on a double (53%, MLB 38%) are too high, and both round two bases. Second to home rounds third and is at MLB only through Q86's tag at home (unsourced, fitted to the outcome); a turn cost would lower it, so Q86 may need a second look once the turn is built.
+
+**The outfielder's charge and throw.** No league average or spread of the outfield exchange (glove to release) was found. Statcast records it for outfielders ([Sportradar's field list](https://developer.sportradar.com/baseball/page/mlb-statcast-event-tracking-metrics)) but publishes no leaderboard. Known: two outfielders' early-season means, 0.9 and 1.0 s (sources note, second pass); Tango's empirical pickup-to-release plus tag, about 1.2 s ([Statcast Lab, 2020](https://tangotiger.com/index.php/site/comments/statcast-lab-batter-runner-v-outfielder-play-at-2b)); catchers' exchange spread 0.64–0.85 s about a 0.73 s mean ([MLB.com, 2018](https://www.mlb.com/news/statcast-adds-pop-time-exchange-arm-strength-c268064274)), a different job. The sim's straight-in charge is 0.88 s and its mean outfield pickup-to-release 1.12 s, inside those. Player spread: the `Transfer` rating already scales it; its range is unsourced.
+
+**Next (after the swing refit merges; live.rs is held for it):** build the runner's turn at a base he rounds (a curve or a slowdown by the turn law the fielders already use), and fit it to Statcast's home-to-third and first-to-third averages. Then measure first to third (by fielder), triples, first to home on a double and second to home again, and look at Q86.
