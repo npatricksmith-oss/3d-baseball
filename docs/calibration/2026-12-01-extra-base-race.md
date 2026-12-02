@@ -222,3 +222,41 @@ Seeds 0–599 (`runner_timing`) and 0–299 (`extra_base_rates`), average fielde
 The review's seed set 2000–2299 gives the same picture (review P2-2: first to third 25.8% → 20.6%, second to home 63.2% → 54.8%, triples 270 → 78). The review fixes (plans charge only the rest of a curve the runner is already in) left the standard run unchanged on seed 0 and moved one figure on seed 1000.
 
 Reading: the runner's own times now match Statcast, so the remaining shortfall in first to third and second to home is on the ball's side of the race (the outfielder's charge, exchange and throw, §7.1) or in the runner's read of it. Triples come near MLB. First to home on a double moves toward MLB but stays high. Q86's 0.55 s tag at home was fitted to second to home with no curve; with the curve, second to home is 11 points under MLB, so Q86 needs another look in the next task. Next (owner, 2026-12-02): measure outfield charge and throw.
+
+## 9. The outfielder's arm against Statcast's measure (2026-12-02)
+
+Branch `claude/project-thread-hyqzjl`, from main `89b27e4` (sim code equal to §8's `0fc486e`). Owner, Q88 (2026-12-02): get real measurements of the outfielder's charge and throw.
+
+**What was found published.**
+- *Runner.* First to third, MLB average 7.92 s (Statcast 2016, [MLB.com](https://www.mlb.com/cut4/2016-s-fastest-baserunning-feats-in-mlb-c209340878)); the runner's times already match Statcast (§8).
+- *Exchange (glove to release).* Statcast records it for outfielders but publishes no table: "There's no public data on exchange time for outfielders" ([North Side Baseball, 2026](https://northsidebaseball.com/chicago-cubs-news/cubs/seiya-suzuki-has-turned-a-quick-release-into-a-real-run-stopping-outfield-arm-r2976/)). One controlled study: 15 top college softball outfielders, a fly caught at a 45 m depth and thrown home, 300 fps video, best of three: catch to release mean 1.03 s, σ 0.12 s, range 0.87–1.23 s; one step fewer at the catch was 0.15 s quicker ([Itaya, Kida and Kodama 2014](https://www3.sonoda-u.ac.jp/tosyo/ronbunsyu/%E5%9C%92%E7%94%B0%E5%AD%A6%E5%9C%92%E5%A5%B3%E5%AD%90%E5%A4%A7%E5%AD%A6%E8%AB%96%E6%96%87%E9%9B%8648/043-052.PDF), Table 2; softball, a guide only). An NPB outfielder known for a quick release, 0.97 s on television ([FMV Sports, 2023](https://fmv-mypage.fmworld.net/fmv-sports/takahashi-early-return/)). Statcast's model of the extra-base race uses 0.75 s pickup to release and 0.5 s for the tag, as an example ([Tango, 2021](https://tangotiger.com/index.php/site/comments/statcast-lab-distance-time-model-to-taking-holding-extra-base)); its 2020 version 1.2 s for both. The sim: 0.88 s on a straight-in charge, 0.25 s tag. Infield for comparison: 14 college and pro infielders, a rolled ball, 0.64 ± 0.07 s ([Kita, Yamamoto and Maeda 2014](https://doi.org/10.5432/ijshs.201316), Table 1).
+- *Throw speed.* Statcast's arm strength is a player's mean over his hardest 10% of throws (outfield).
+
+**The error found.** The sim used that leaderboard mean as the mean of every full-effort throw, which then scatters ±3% (`ThrowNoise::SPEED_REL`) and gains speed on a charge. Measured the way Statcast measures (`of_arm_probe`, 150 games, all fielders average, so one position's throws are one grade-50 thrower's):
+
+| Hardest 10% of throws, mph | LF | CF | RF |
+|---|---:|---:|---:|
+| Statcast leaderboard | 87.4 | 89.6 | 90.7 |
+| Sim before | 93.3 | 94.3 | 96.5 |
+| Sim after | 88.9 | 89.9 | 91.8 |
+
+**The fix, after the review** ([Opus review](../reviews/2026-12-02-opus-of-arm-review.md) P2-1). The first build divided the leaderboard mean by 1 + 1.755 × 0.03, as if every tracked throw were a full-effort throw; it overcorrected (full-effort throws 3.5–4 mph under the leaderboard). Most of an outfielder's tracked throws are lobs: Julio Rodríguez 2022, 430 throws, "nearly 80% of them are under 80 mph" ([Petriello, MLB.com 2022](https://www.mlb.com/news/ronald-acuna-jr-owns-2022s-strongest-throwing-arm)). So with at most 20% competitive (`OF_COMPETITIVE_SHARE` [E]), Statcast's top 10% is the upper half of the competitive throws, which sits √(2/π) = 0.798 scatter σ above their mean. The grade-50 `ArmStrength` is the leaderboard mean ÷ (1 + 0.798 × 0.03): 85.4 / 87.5 / 88.6 mph. The 3% scatter (`ThrowNoise::SPEED_REL`) is unsourced and sets this directly. Infielders keep the leaderboard mean (their competitive share differs; TASKS).
+
+| Mph, `of_arm_probe` 150 games, LF / CF / RF | Statcast | Before | First build | Built |
+|---|---|---|---|---|
+| Sim's hardest 10% (58% of its throws are full effort, so not like for like) | 87.4 / 89.6 / 90.7 | 93.3 / 94.3 / 96.5 | 88.9 / 89.9 / 91.8 | 91.2 / 92.2 / 94.4 |
+| Sim's hardest 40% (like for like at a 15% competitive share) | | | | 87.8 / 89.2 / 90.8 |
+| Mean of full-effort throws | | | | 86.3 / 87.9 / 89.4 |
+
+**Result** (runner_timing 600 games, seeds 0–299 and 1000–1299; `extra_base_rates` 300 games from 0):
+
+| | Before (§8) | Built | MLB |
+|---|---:|---:|---:|
+| First to third, all singles | 20.9% | 21.5% (485/2260) | 30.9% |
+| — safe at third, outfield singles to LF / CF / RF | 20.9 / 32.0 / 27.2% | 19.9 / 32.2 / 28.7% | 17.5 / 36.5 / 45.7% |
+| Second to home, all singles | 50.8% | 53.0% (654/1235) | 61.7% |
+| First to home on a double | 47.0% | 46.8% (337/720) | ~38% |
+| Triples (300 games) | 125 | 135 | about 84 |
+| Runs per team-game, seed 0 [1000] | 3.81 [3.83] | 3.90 [3.87] | |
+
+The fix is right but small: about 0.05 s of a 75 m throw. Right field stays 17 points under MLB. **Open:** where the rest of right field's race is; the video-timing thread (2026-12-02) points at ground balls that slow too little.

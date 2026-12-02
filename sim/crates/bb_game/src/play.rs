@@ -87,17 +87,34 @@ pub fn tag_extra_at(base: u8) -> f64 {
 /// leaderboard (Baseball Savant, 2026 as displayed; docs/calibration/2026-11-14-sources.md),
 /// which is each player's mean over his max-effort throws (the top 1% at first base, 5% for other infielders, 10% for outfielders), at the
 /// release point. Indexed P0 C1 1B2 2B3 3B4 SS5 LF6 CF7 RF8. `None`: the leaderboard has no
-/// pitcher, and catchers are on a separate one, so those two keep [`ARM_UNSOURCED_MPS`]. The
-/// sim's value is a full-effort throw (agent-models §5.5), so the conversion is only the unit
-/// change (agent-models §10, "Arm strength by position").
+/// pitcher, and catchers are on a separate one, so those two keep [`ARM_UNSOURCED_MPS`]. For an
+/// infielder the conversion is only the unit change; an outfielder's full-effort mean sits under
+/// it ([`arm_strength_50_mps`]; agent-models §10, "Arm strength by position").
 pub const ARM_MEAN_MPH: [Option<f64>; 9] = [None, None, Some(79.3), Some(79.1), Some(84.9), Some(86.1), Some(87.4), Some(89.6), Some(90.7)];
 /// `ArmStrength` of a pitcher or catcher at grade 50, m/s [E]: the infield value used before
 /// the positional means, with no measured replacement.
 pub const ARM_UNSOURCED_MPS: f64 = 36.0;
 
-/// The grade-50 `ArmStrength` of position `pos` (zero-based), m/s.
+/// Share of an MLB outfielder's tracked throws that are competitive (full effort) [E]: at most
+/// about 20%. Julio Rodríguez 2022, 430 tracked throws, "nearly 80% of them are under 80 mph"
+/// ([Petriello, MLB.com 2022](https://www.mlb.com/news/ronald-acuna-jr-owns-2022s-strongest-throwing-arm));
+/// Savant: "many non-competitive lobs are captured". Opus of-arm review P2-1.
+pub const OF_COMPETITIVE_SHARE: f64 = 0.20;
+/// Mean of the top half of a standard normal, φ(0) / 0.5 = √(2/π): the leaderboard's top 10%
+/// of throws is the top 0.10 / [`OF_COMPETITIVE_SHARE`] = half of the competitive ones.
+pub const TOP_HALF_Z: f64 = 0.797_884_560_802_865_4;
+
+/// The grade-50 `ArmStrength` of position `pos` (zero-based), m/s: the mean speed of his
+/// full-effort throws. For an outfielder, Statcast's figure is the mean of his hardest 10% of
+/// tracked throws, most of them lobs, so it is the mean of the upper half of his competitive
+/// throws ([`OF_COMPETITIVE_SHARE`]); it sits above their mean by the top half of his
+/// release-speed scatter. The leaderboard mean is divided by 1 + [`TOP_HALF_Z`] × 3%
+/// (`ThrowNoise::SPEED_REL`, unsourced: a smaller real scatter makes the divisor smaller;
+/// agent-models §10, "Arm strength by position"; extra-base-race note §9). Infielders keep the
+/// leaderboard mean (their selection is not yet measured; TASKS.md).
 pub fn arm_strength_50_mps(pos: usize) -> f64 {
-    ARM_MEAN_MPH[pos].map_or(ARM_UNSOURCED_MPS, bb_math::units::mph_to_mps)
+    let statcast = ARM_MEAN_MPH[pos].map_or(ARM_UNSOURCED_MPS, bb_math::units::mph_to_mps);
+    if pos >= 6 { statcast / (1.0 + TOP_HALF_Z * bb_agents::motor::ThrowNoise::SPEED_REL) } else { statcast }
 }
 
 impl FielderAttrs {
@@ -826,20 +843,50 @@ mod attr_tests {
     //   1B 79.3 → 35.450   2B 79.1 → 35.361   3B 84.9 → 37.954   SS 86.1 → 38.490
     //   LF 87.4 → 39.071   CF 89.6 → 40.055   RF 90.7 → 40.547
     // (e.g. CF: 89 × 0.44704 = 39.787, 0.6 × 0.44704 = 0.268, total 40.055). The pitcher and the
-    // catcher have no entry and keep 36 m/s. Pitcher is index 0, catcher 1.
+    // catcher have no entry and keep 36 m/s. Pitcher is index 0, catcher 1. An outfielder's
+    // value is the mean of his full-effort throws, under the leaderboard's mean of his top
+    // 10% (the upper half of his competitive throws) by 1 + 0.797885 × 0.03 = 1.023937 (by
+    // hand: LF 39.071 / 1.023937 = 38.158, CF 40.055 / 1.023937 = 39.118, RF 40.547 / 1.023937
+    // = 39.599).
     #[test]
     fn arm_strength_follows_the_published_positional_means() {
-        let want = [36.0, 36.0, 35.450, 35.361, 37.954, 38.490, 39.071, 40.055, 40.547];
+        let want = [36.0, 36.0, 35.450, 35.361, 37.954, 38.490, 38.158, 39.118, 39.599];
         for (i, w) in want.iter().enumerate() {
             let a = FielderAttrs::average(i).arm;
             assert!((a - w).abs() < 5e-4, "position {i}: {a:.4} m/s, want {w}");
         }
         // The order the leaderboard shows: first and second weakest, then third, short,
-        // left, center, right strongest.
+        // left, center, right strongest (infielders' values are still the leaderboard's, so the
+        // order across the two groups is checked on the leaderboard, within each on the sim).
         let arm = |i| FielderAttrs::average(i).arm;
-        assert!(arm(3) < arm(2) && arm(2) < arm(4) && arm(4) < arm(5) && arm(5) < arm(6) && arm(6) < arm(7) && arm(7) < arm(8));
+        let lb = |i: usize| ARM_MEAN_MPH[i].unwrap();
+        assert!(lb(3) < lb(2) && lb(2) < lb(4) && lb(4) < lb(5) && lb(5) < lb(6) && lb(6) < lb(7) && lb(7) < lb(8));
+        assert!(arm(3) < arm(2) && arm(2) < arm(4) && arm(4) < arm(5) && arm(6) < arm(7) && arm(7) < arm(8));
+        // Review P3-2: the outfield still out-throws short at grade 50 (CF 87.5 > SS 86.1 mph;
+        // LF 85.4 is under it until the infield's own selection is measured, TASKS.md).
+        assert!(arm(7) > arm(5) && arm(8) > arm(5));
         // A grade-50 `with_throwing` leaves the positional mean alone (grade 50 = 37.0 generic).
         assert!((FielderAttrs::average(8).with_throwing(50.0, 50.0, 50.0).arm - arm(8)).abs() < 1e-12);
+    }
+
+    // The top-half constant, independently of its closed form: the mean of the top
+    // 0.10 / OF_COMPETITIVE_SHARE of a large evenly spaced quantile sample of the standard
+    // normal (inverse CDF by bisection on the error function) is 0.79788 to 4 decimals.
+    #[test]
+    fn top_half_constant_matches_the_normal_distribution() {
+        let cdf = |x: f64| 0.5 * (1.0 + bb_math::m::erf(x / core::f64::consts::SQRT_2));
+        let inv = |p: f64| {
+            let (mut lo, mut hi) = (-10.0, 10.0);
+            for _ in 0..200 {
+                let mid = 0.5 * (lo + hi);
+                if cdf(mid) < p { lo = mid } else { hi = mid }
+            }
+            0.5 * (lo + hi)
+        };
+        let n = 200_000;
+        let k = (n as f64 * 0.10 / OF_COMPETITIVE_SHARE).round() as usize;
+        let top: f64 = (n - k..n).map(|i| inv((i as f64 + 0.5) / n as f64)).sum::<f64>() / k as f64;
+        assert!((top - TOP_HALF_Z).abs() < 1e-4, "{top}");
     }
 
     // agent-models §5.10 and §10 (the bat-read derivation, 2026-11-13): the bat-angle read σ is

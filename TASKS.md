@@ -17,7 +17,7 @@ Status: `[ ]` not started · `[~]` partly done · `[?]` needs an owner decision
 
 ## Resume here (2026-12-02)
 
-**State.** `main` clean, nothing running. Q93 ruled: fouls parked; next zone targets (§4). Runs 3.81 [3.83] after runners round a base (Q88).
+**State.** `main` clean, nothing running. Q93 ruled: fouls parked; next zone targets (§4). Runs 3.90 [3.87] after the outfield arm fix (Q88, extra-base-race note §9).
 
 **Next:**
 - Sim: the throw's side of the race (§1).
@@ -40,7 +40,9 @@ One `sim/crates/bb_game/src/live.rs` job at a time. Each job gets a ledger row a
   - Open, diagnosed 2026-11-23 ([note](docs/calibration/2026-11-23-runner-start-open.md)): two-out sends: Q38 (merged). Dive back: Q39 (merged, below). Late-flight read and tag-up relook merged ([note](docs/calibration/2026-11-23-late-catch-read.md); open: its §6): second to home, 0–1 out, 43.1% → 46.0% (MLB 49.1%).
   - Deferred P3s left (runner-start note §5): runner-timing P3-1, P3-2.
 - [ ] Base relook (§6.4; ledger row 2026-11-23): his look at a throw 0.5 s in misplaces it along his line of sight (σ capped only by the distance flown; the one out in 600 games). `RELAY_READ_S` 0.6 s vs the 0.28–0.47 s rushed return. Held runners start from rest.
-- [ ] **Next (owner, 2026-12-02): the throw's side of the race.** Runner times now match Statcast; first to third 20.9% (MLB 30.9%), second to home 50.8% (61.7%): measure the outfielder's charge, exchange and throw ([note §7.2, §8](docs/calibration/2026-12-01-extra-base-race.md#8-as-built-rounding-a-base-2026-12-02)). Then recheck Q86 (fitted without the curve). Goal-bag rounding unplanned (review P3-1).
+- [ ] Infield arms vs Statcast's top 5%/1% (note §9; measure their competitive share first). LF now under SS (review P3-2).
+- [ ] OF full effort on 58% of throws, MLB ≤20% (review P3-3).
+- [ ] **The throw's side of the race (Q88).** Arm fixed (note §9); first to third 21.5% (MLB 30.9%), RF 28.7% (45.7%). Then recheck Q86. Goal-bag rounding unplanned (review P3-1).
 - [ ] Runner 7 m past second turns back on a throw and is tagged (note §7).
 - [ ] The batter-runner's turn: none on a ball in the air (if it drops he has run through). [Review](docs/reviews/2026-12-01-opus-batter-turn-review.md) P3-1: "ball down" lacks the call reaction time.
 - [ ] **The runner's read at third of a charging outfielder's throw home is ~0.2 s slow** ([note §2a](docs/calibration/2026-11-23-two-out-send.md#2a-the-runners-read-of-the-throw-home-review-p2-1)): he times it from the fielder's spot at his look (he lets go 2–3 m nearer) to the plate. If fixed, refit `send_two_out_z`. `runner_timing`'s benchmark is 0.28 s slow. All 7 corner outs at right.
