@@ -115,3 +115,19 @@ Every outfielder starts to move 0.70 s after contact.
 **Mix.** The sim also has fewer grounders among straight-in singles (CF 34%, RF 49%) than MLB (49%, 58%); its sim EV is close (CF median 96.3 mph, MLB 96.3; RF 92.1, MLB 95.4). The two kinds have similar sim pickup times, so the mix alone moves the pickup little.
 
 **Proposed (owner's decision, no change made):** source the ground ball's loss of speed (R4): how fast a grounder of a given exit velocity reaches the outfield grass and the outfielder. Candidates: Statcast's infielder data for ground balls (time to the infielder's depth), this video method on grounders through the infield (ball past the infielders, then pickup), and lab work on ball bounce on turf and dirt. Then refit the ground parameters to it, and remeasure first to third. Do not add time to the exchange or the throw: §1 shows they are close.
+
+## 7. The ground bounce fitted to field measurements (2026-12-02, owner chose to keep it)
+
+**Source.** Brosnan & McNitt's 2005 survey ([Penn State turfgrass report](https://plantscience.psu.edu/research/centers/turf/research/annual-reports/2005/brosnan3.pdf/@@download/file/brosnan3.pdf), Tables 1 and 9) measured the first bounce on 15 skinned infields and 9 turf fields with the Pennbounce apparatus: a spinless ball at 40.2 m/s striking at 0.44 rad (25°). Mean speed after ÷ speed before: 0.562 on dirt, 0.479 on grass. The sim's rigid bounce returned 0.661 and 0.668.
+
+**Change.** A ploughing loss (physics-spec §9.2): after the rigid impulse, the tangential velocity and the spin keep 1 − p·|c_n|. Fitted p = 0.0092 s/m (dirt), 0.0173 s/m (grass). Restitution, friction and rolling resistance are unchanged.
+
+**Check, not fitted.** Brosnan, McNitt and Schlossberg 2007 (*J. Testing and Evaluation* 35(6), [Table 3](https://plantscience.psu.edu/research/centers/ssrc/documents/pennbounce.pdf/@@download/file/pennbounce.pdf)): pace at 0.61 rad is 0.443 ÷ 0.539 = 0.822 of that at 0.44 rad. The model gives 0.875 (dirt) and 0.802 (grass), pooled 0.84.
+
+**Outfield pickup** (straight-in singles, the §6 probe, 600 games): grounders reach the outfielder 0.1–0.25 s later. The median gap to the seven MLB grounders falls from +0.80 s to about +0.6 s; liners move from +0.12 to about −0.02 s. Grass rolling resistance 0.40 or 0.55 (trials) moved the gap only to 0.55–0.57 s, because hard grounders are still hopping when fielded; it stays 0.28 (unsourced).
+
+**Races** (`runner_timing`, 600 games): first to third 21.5% → 24.5% (MLB 30.9%). By field, every runner on first at an outfield single (main and this build counted the same way): LF/CF/RF 17.6/29.6/24.6% → 19.5/34.4/26.0% (MLB 17.5/36.5/45.7%). Second to home 53.0% → 57.5% (61.7%).
+
+**Game** (standard run): runs 3.90 → 3.42 [3.87 → 3.46]; ground-ball hit rate .301 → .262 [.304 → .262] (MLB about .24). The infielders now reach more grounders. Owner (2026-12-02) chose to keep the measured bounce and find the lost runs as a separate task.
+
+**Open.** No measurement exists for impacts below 0.44 rad, where most hard grounders strike; the fit is extrapolated there. Right field's first to third is still about 20 points under MLB.
