@@ -4432,7 +4432,10 @@ impl<'a> Sim<'a> {
                 (after.hold, after.hold)
             }
         };
-        score * v_back + (1.0 - score) * v_now > score * v_tag + (1.0 - score) * v_drop
+        // A tie goes: he is only asked once he reads the ball dropping, and when he makes the
+        // base (or scores) either way, a runner who sees nobody can catch it does not stand on
+        // the bag (owner, 2026-12-02: the strict comparison kept him there).
+        score * v_back + (1.0 - score) * v_now >= score * v_tag + (1.0 - score) * v_drop
     }
 
     /// A runner who went at his first look on a ball in the air, holds partway or tags up looks
