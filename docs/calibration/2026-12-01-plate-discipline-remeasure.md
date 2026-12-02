@@ -336,3 +336,14 @@ Same six-day sample as §11. Script: [steep_foul_distance.py](../../analysis/sta
 - **The distance cannot answer the question.** For steep contact, `hit_distance_sc` is the distance to the first bounce: fair grounders, which run on into the field, have the same 1–4 ft (< −30°) and 4–10 ft (−30 to −10°) as fouls. A ball that bounces off the plate and a ball that bounces in front of it look the same. (This reading of the field comes from the fair rows, not from a Savant definition.)
 - **What the data does show.** Steep fouls are a little softer than fair balls at the same angle: median exit speed 4–10 mph lower (−30 to −10°: 80–82 against 90–92 mph), and first bounce about 1–2 ft shorter. Most steep fouls still leave the bat at 60–90 mph, which is enough to reach foul ground fast after one bounce off the plate or near it. A foul off the batter's own body cannot be told from this data; if Statcast loses such balls, they are among the 16–18% with no launch data.
 - **Reading.** Public data neither confirms nor rules out fouls off the plate or the batter. It does not show a separate group of steep fouls that stop dead.
+
+## 14. The sim's steep balls against §13 (2026-12-02)
+
+`steep_contact_probe 3000 1` (new; PA lab, average R/R, calibrated knobs, main's timing sense). First ground contact, distance from the plate's rear apex, p10 / p50 / p90:
+
+| Launch | Sim | MLB (§13, Savant distance to first bounce, fair and foul alike) |
+|---|---|---|
+| < −30° | 0.49 / 1.15 / 1.79 m (1.6 / 3.8 / 5.9 ft) | median about 2 ft |
+| −30 to −10° | 1.70 / 2.60 / 3.93 m (5.6 / 8.5 / 12.9 ft) | median 5–7 ft |
+
+The sim's contact point is 0.29–0.81 m in front of the apex (median 0.55 m). The sim's first bounce is 2–3 ft further out than MLB's; Savant's distance origin is not stated, so this may be a convention, not a gap. The steep balls pass the batter's legs (the HBP body cylinder, extended to the ground) at a median 0.88 m from its axis, p10 0.52 m: with a 0.16 m body radius, hardly any would touch the batter, but the sim has no front foot or stride (not modeled). Since MLB's fair and foul steep balls bounce at the same distance, their fate is decided by direction and by what the ball does after the first bounce, not by where it first lands. With MLB-like direction (§12) the sim still fouls a third to a half of MLB's rate at steep launch, so what the ball does after its first bounce off the dirt in front of the plate is the next thing to check. Not checked independently.
