@@ -221,7 +221,7 @@ Seeds 0–599 (`runner_timing`) and 0–299 (`extra_base_rates`), average fielde
 
 The review's seed set 2000–2299 gives the same picture (review P2-2: first to third 25.8% → 20.6%, second to home 63.2% → 54.8%, triples 270 → 78). The review fixes (plans charge only the rest of a curve the runner is already in) left the standard run unchanged on seed 0 and moved one figure on seed 1000.
 
-Reading: the runner's own times now match Statcast, so the remaining shortfall in first to third and second to home is on the ball's side of the race (the outfielder's charge, exchange and throw, §7.1) or in the runner's read of it. Triples come near MLB. First to home on a double moves toward MLB but stays high. Q86's 0.55 s tag at home was fitted to second to home with no curve; with the curve, second to home is 11 points under MLB, so Q86 needs another look in the next task. Next (owner, 2026-12-02): measure outfield charge and throw.
+Reading: the runner's own times now match Statcast, so the remaining shortfall in first to third and second to home is on the ball's side of the race (the outfielder's charge, exchange and throw, §7.1) or in the runner's read of it. Triples come near MLB. First to home on a double moves toward MLB but stays high. Q86's 0.55 s tag at home was fitted to second to home with no curve; with the curve, second to home is 11 points under MLB, so Q86 needs another look in the next task. Next (owner, 2026-12-02): measure outfield charge and throw. Done: [2026-12-02-of-throw-video.md](2026-12-02-of-throw-video.md).
 
 ## 9. The outfielder's arm against Statcast's measure (2026-12-02)
 
