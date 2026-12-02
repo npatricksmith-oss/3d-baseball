@@ -65,4 +65,11 @@ At grade 50, a shortstop (86.1 mph) now out-throws a left fielder (83.0) and a c
 
 ## Resolution
 
-(Author: write what was fixed or deferred, and why.)
+Author, 2026-12-02 (`f6cbd4c`):
+
+- **P2-1, fixed (option 1, derived rather than fitted).** With at most 20% of tracked outfield throws competitive (Rodríguez 2022, the review's source; `OF_COMPETITIVE_SHARE` [E]), the leaderboard's top 10% is the upper half of the competitive throws, √(2/π) σ above their mean: divisor 1 + 0.798 × 0.03 = 1.024 (the review's "about 1.025"). Arms 85.4 / 87.5 / 88.6 mph. The sim's hardest 40% of outfield throws now average 87.8 / 89.2 / 90.8 against 87.4 / 89.6 / 90.7; full-effort mean 86.3 / 87.9 / 89.4. Both estimates (the share and the 3% scatter) are named where the divisor is defined, in agent-models §10 and note §9. Standard run 3.90 [3.87] (first build 3.87 [3.87]); rates in note §9 and the ledger row.
+- **P3-1, fixed:** agent-models §10's sentence now says throws with time in hand are eased (about 42%).
+- **P3-2, deferred with a test:** the TASKS item says the infield's competitive share must be measured first and notes the reversal; a test now asserts CF and RF out-throw SS at grade 50 (LF 85.4 is still under SS 86.1).
+- **P3-3, deferred:** backlog line in TASKS §1.
+
+No re-review: a small, test-covered change to one constant's derivation, measured above.

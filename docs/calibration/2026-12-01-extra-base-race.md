@@ -240,17 +240,23 @@ Branch `claude/project-thread-hyqzjl`, from main `89b27e4` (sim code equal to §
 | Sim before | 93.3 | 94.3 | 96.5 |
 | Sim after | 88.9 | 89.9 | 91.8 |
 
-**The fix.** An outfielder's grade-50 `ArmStrength` is the leaderboard mean divided by 1 + 1.755 × 0.03 (1.755: the mean of the top tenth of a normal): 83.0 / 85.1 / 86.2 mph. The +0.3 to +1.5 mph left is the run-up gain on charged throws; close is enough. Infielders keep the leaderboard mean; the same selection applies to them (top 5%, top 1% at first base), left as a task because it touches every ground ball.
+**The fix, after the review** ([Opus review](../reviews/2026-12-02-opus-of-arm-review.md) P2-1). The first build divided the leaderboard mean by 1 + 1.755 × 0.03, as if every tracked throw were a full-effort throw; it overcorrected (full-effort throws 3.5–4 mph under the leaderboard). Most of an outfielder's tracked throws are lobs: Julio Rodríguez 2022, 430 throws, "nearly 80% of them are under 80 mph" ([Petriello, MLB.com 2022](https://www.mlb.com/news/ronald-acuna-jr-owns-2022s-strongest-throwing-arm)). So with at most 20% competitive (`OF_COMPETITIVE_SHARE` [E]), Statcast's top 10% is the upper half of the competitive throws, which sits √(2/π) = 0.798 scatter σ above their mean. The grade-50 `ArmStrength` is the leaderboard mean ÷ (1 + 0.798 × 0.03): 85.4 / 87.5 / 88.6 mph. The 3% scatter (`ThrowNoise::SPEED_REL`) is unsourced and sets this directly. Infielders keep the leaderboard mean (their competitive share differs; TASKS).
+
+| Mph, `of_arm_probe` 150 games, LF / CF / RF | Statcast | Before | First build | Built |
+|---|---|---|---|---|
+| Sim's hardest 10% (58% of its throws are full effort, so not like for like) | 87.4 / 89.6 / 90.7 | 93.3 / 94.3 / 96.5 | 88.9 / 89.9 / 91.8 | 91.2 / 92.2 / 94.4 |
+| Sim's hardest 40% (like for like at a 15% competitive share) | | | | 87.8 / 89.2 / 90.8 |
+| Mean of full-effort throws | | | | 86.3 / 87.9 / 89.4 |
 
 **Result** (runner_timing 600 games, seeds 0–299 and 1000–1299; `extra_base_rates` 300 games from 0):
 
-| | Before (§8) | After | MLB |
+| | Before (§8) | Built | MLB |
 |---|---:|---:|---:|
-| First to third, all singles | 20.9% | 21.3% (483/2265) | 30.9% |
-| — safe at third, outfield singles to LF / CF / RF | 20.9 / 32.0 / 27.2% | 17.6 / 33.4 / 29.5% | 17.5 / 36.5 / 45.7% |
-| Second to home, all singles | 50.8% | 55.5% (660/1190) | 61.7% |
-| First to home on a double | 47.0% | 46.8% (341/729) | ~38% |
-| Triples (300 games) | 125 | 152 | about 84 |
-| Runs per team-game, seed 0 [1000] | 3.81 [3.83] | 3.87 [3.87] | |
+| First to third, all singles | 20.9% | 21.5% (485/2260) | 30.9% |
+| — safe at third, outfield singles to LF / CF / RF | 20.9 / 32.0 / 27.2% | 19.9 / 32.2 / 28.7% | 17.5 / 36.5 / 45.7% |
+| Second to home, all singles | 50.8% | 53.0% (654/1235) | 61.7% |
+| First to home on a double | 47.0% | 46.8% (337/720) | ~38% |
+| Triples (300 games) | 125 | 135 | about 84 |
+| Runs per team-game, seed 0 [1000] | 3.81 [3.83] | 3.90 [3.87] | |
 
-The fix is real but small: about 0.1 s of the race. Right field stays 16 points under MLB. **Open:** what makes MLB's right-field race easier than the sim's; a frame-count of real plays (contact to pickup, exchange, throw flight, runner) is being done in its own thread, as the cloud network now reaches MLB's video.
+The fix is right but small: about 0.05 s of a 75 m throw. Right field stays 17 points under MLB. **Open:** where the rest of right field's race is; the video-timing thread (2026-12-02) points at ground balls that slow too little.

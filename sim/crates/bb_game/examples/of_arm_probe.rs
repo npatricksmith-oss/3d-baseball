@@ -52,6 +52,12 @@ fn main() {
         let mut ex: Vec<f64> = long.iter().map(|x| x.1).filter(|x| x.is_finite()).collect();
         ex.sort_by(|a, b| a.partial_cmp(b).unwrap());
         let med = ex.get(ex.len() / 2).copied().unwrap_or(f64::NAN);
+        let arm = mps_to_mph(bb_game::play::arm_strength_50_mps(6 + k));
+        let full: Vec<f64> = s.iter().copied().filter(|&x| x >= 0.95 * arm).collect();
+        let fm = full.iter().sum::<f64>() / full.len().max(1) as f64;
+        let t40 = (n as f64 * 0.4).ceil() as usize;
+        let m40 = s[..t40.max(1).min(n)].iter().sum::<f64>() / t40.max(1) as f64;
+        println!("  {name}: grade-50 arm {arm:.1} mph; full effort (>= 0.95 arm) {} of {n}, mean {fm:.1}; top 40% mean {m40:.1}", full.len());
         println!("  {name}: {n} throws, mean {mean:.1} mph, top 10% mean {topm:.1}; throws over 45 m: {} mean {lm:.1} mph, exchange median {med:.2} s", long.len());
     }
 }
