@@ -156,7 +156,7 @@ V(k, target) = Σ_j  π̃_j · E_exec[ RV(k, loc, count, batter_class, surprised
 | InduceGrounder | −λ · (expected launch angle < 10° share), from the learned table |
 | IntentionalWalk | handled by rules (no pitches thrown) |
 
-**Bootstrap heuristic (M3, before tables exist):** usage-by-count sampling for `k`; targets drawn from count-based zone maps (behind → middle-low, ahead → chase regions). Replaced in M6 by the table-driven rule above.
+**Bootstrap heuristic (M3, before tables exist):** usage-by-count sampling for `k`; targets drawn from count-based zone maps (behind → middle-low, ahead → chase regions). Replaced in M6 by the table-driven rule above. *Zone share (2026-12-02, owner Q87 step 2):* the share of aims inside the zone is set per pitch type and count group so the expected arrival share meets MLB's: by count 46% ahead, 53% even, 58% behind, 36% at two strikes, plus a type offset from MLB 2024 starters (four-seam +6, slider −3, curveball −4.5, changeup −10 points). The pitcher converts it to an aim share through his belief of how often an edge aim and a chase aim arrive in the zone (`zone_arrive_if_in`, `ZONE_ARRIVE_IF_OUT` [E]). Chase aims sit 5–17 cm outside the edge (`CHASE_NEAR_M`, `CHASE_DEPTH_M` [E]). Sources and measurement: [plate-discipline note §7](calibration/2026-12-01-plate-discipline-remeasure.md).
 
 ### 2.5 Fatigue
 

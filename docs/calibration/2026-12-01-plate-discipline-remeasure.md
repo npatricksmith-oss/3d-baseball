@@ -167,3 +167,25 @@ The owner sent both papers (copies in the project files). Neither measures the b
 - Not checked independently: both comparisons are mine; the paper values are the authors' (the finite-element values after their own regression correction).
 
 - **Q93 ruled (2026-12-02): owner chose "park fouls, go to next step".** The foul share stays a recorded gap; the next plate-discipline step is the pitchers' zone targets (§4), then the changeup read.
+
+## 7. Step 2: pitchers' zone targets (2026-12-02, branch `claude/project-thread-dk1ks2`, base `e2e89f0`; not merged)
+
+**What pitchers did.** One in-zone aim share per count group for every pitch type (42/55/72/38% ahead/even/behind/two strikes), and chase aims only 3–13 cm outside the edge. With the command spread (about 13–16 cm rms each way, `zone_target_probe`), a third of chase aims still arrived in the zone. Changeups arrived in the zone 55% of the time (MLB 39%).
+
+**MLB targets.** By count (Statcast-era, all pitches): 0-0 55–58%, 1-1 50%, 2-2 47%, 0-2 33–36%, three balls about 61–63%, league 47.5–49% ([Pebble Hunting, Miller 2026](https://pebblehunting.substack.com/p/whats-even-possible-strikewise); [FanGraphs, Ciardiello 2021](https://blogs.fangraphs.com/how-should-pitchers-approach-0-2-counts/), 2019–20, MLBAM zone; [Pitcher List, Gerli 2019](https://pitcherlist.com/going-deep-count-data-and-pitch-type-performance/), four-seam 0-0 56.4 / 0-2 36.3 / 3-0 62.8, curveball 49.6 / 29.7 / 64.5). By type: §2's FanGraphs 2024 values.
+
+**Change.** Pitchers now aim inside the zone often enough that the expected arrival share is the count's MLB value plus the type's offset (`aim_in_zone_share`, agent-models §2.4), and chase aims sit 5–17 cm outside the edge.
+
+**Result** (300 games, seeds 0 [1000]):
+
+| | Before | After | MLB / band |
+|---|---|---|---|
+| Zone% | 55.3 | 50.2 [50.1] | 40–55, about 48 |
+| Four-seam / slider / curve / changeup Zone% | 59 / 51 / 48 / 54 | 57 / 45 / 44 / 39 | 54 / 46 / 44 / 39 |
+| P/PA | 3.13 | 3.24 [3.22] | 3.5–4.3 |
+| O-Swing% | 24.7 | 22.8 [23.1] | target 29 |
+| BB% | 7.9 [8.4] | **13.0 [12.9]** | about 8.3 |
+| K% | 22.0 [21.9] | 20.9 [20.9] | about 22 |
+| Runs/team-game | 3.90 [3.87] | 4.51 [4.60] | 4.4 |
+
+The zone shares now match MLB by type and by count. **But walks go from 7.9% to 13.0%.** Pitches further from the zone are not chased: swing rate in the chase band (8.5–25.5 cm out) stays 17%, and O-Swing falls to 23%. The change exposes the low chase rate that step 5 was to fix last; it cannot be merged on its own. Owner decision Q94.
