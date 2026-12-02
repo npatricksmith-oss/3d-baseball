@@ -17786,8 +17786,8 @@ mod tests {
 
     // Codex runner-reads review P2-1: the first reader ignored lift and drag, and the error was
     // not a metre or two. These are its counterexamples, each read from release.
-    // (a) From shallow right field, (20, 55), a chest-high throw to third at the default
-    // right fielder's arm (40.546528 m/s) comes down 13.9 m short of third on a ballistic
+    // (a) From shallow right field, (20, 55), a chest-high throw to third at 40.546528 m/s
+    // (the review's case: the default right fielder's arm before 2026-12-02) comes down 13.9 m short of third on a ballistic
     // path, nearer second; with his own drag and backspin he reads third.
     #[test]
     fn a_default_arm_throw_from_shallow_right_field_is_read_as_going_to_third() {
@@ -17795,9 +17795,7 @@ mod tests {
         let inp = input(&fx, vec![RunnerIn { id: fx.st.batter, base: 0, speed: 8.2, tau_s: bb_agents::running::LEAGUE_TAU_S }]);
         let mut st = fx.st.clone();
         let mut sim = new_sim(&inp, &mut st);
-        let arm = FielderAttrs::average(8).arm;
-        assert!((arm - 40.546528).abs() < 1e-5, "the default right fielder's arm: {arm}");
-        throw_to_base(&mut sim, Vec3::new(20.0, 55.0, 0.0), 3, arm);
+        throw_to_base(&mut sim, Vec3::new(20.0, 55.0, 0.0), 3, 40.546528);
         assert_eq!(project_fixture_throw(&sim).dest, 3);
     }
 
@@ -18464,8 +18462,8 @@ mod tests {
         for r in sim.r.iter_mut() {
             r.looked = (sim.out.secured.len(), sim.out.released.len());
         }
-        let arm = sim.f[RF].a.arm;
-        throw_to_base(&mut sim, from, 4, arm);
+        // A strong arm (40.5 m/s, 90.6 mph): a grade-50 right fielder cannot carry 106 m in the air.
+        throw_to_base(&mut sim, from, 4, 40.5);
         sim.out.released.push((5.0, sim.f[RF].id));
         assert!(look_at_throw(&mut sim, 1), "he looks");
         assert!(sim.r[1].waiting && sim.r[1].goal == 2, "third is held ahead of him: he waits on second (goal {}, waiting {})", sim.r[1].goal, sim.r[1].waiting);

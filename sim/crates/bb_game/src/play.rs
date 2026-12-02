@@ -87,9 +87,9 @@ pub fn tag_extra_at(base: u8) -> f64 {
 /// leaderboard (Baseball Savant, 2026 as displayed; docs/calibration/2026-11-14-sources.md),
 /// which is each player's mean over his max-effort throws (the top 1% at first base, 5% for other infielders, 10% for outfielders), at the
 /// release point. Indexed P0 C1 1B2 2B3 3B4 SS5 LF6 CF7 RF8. `None`: the leaderboard has no
-/// pitcher, and catchers are on a separate one, so those two keep [`ARM_UNSOURCED_MPS`]. The
-/// sim's value is a full-effort throw (agent-models §5.5), so the conversion is only the unit
-/// change (agent-models §10, "Arm strength by position").
+/// pitcher, and catchers are on a separate one, so those two keep [`ARM_UNSOURCED_MPS`]. For an
+/// infielder the conversion is only the unit change; an outfielder's full-effort mean sits under
+/// it ([`arm_strength_50_mps`]; agent-models §10, "Arm strength by position").
 pub const ARM_MEAN_MPH: [Option<f64>; 9] = [None, None, Some(79.3), Some(79.1), Some(84.9), Some(86.1), Some(87.4), Some(89.6), Some(90.7)];
 /// `ArmStrength` of a pitcher or catcher at grade 50, m/s [E]: the infield value used before
 /// the positional means, with no measured replacement.
@@ -847,9 +847,12 @@ mod attr_tests {
             assert!((a - w).abs() < 5e-4, "position {i}: {a:.4} m/s, want {w}");
         }
         // The order the leaderboard shows: first and second weakest, then third, short,
-        // left, center, right strongest.
+        // left, center, right strongest (infielders' values are still the leaderboard's, so the
+        // order across the two groups is checked on the leaderboard, within each on the sim).
         let arm = |i| FielderAttrs::average(i).arm;
-        assert!(arm(3) < arm(2) && arm(2) < arm(4) && arm(4) < arm(5) && arm(5) < arm(6) && arm(6) < arm(7) && arm(7) < arm(8));
+        let lb = |i: usize| ARM_MEAN_MPH[i].unwrap();
+        assert!(lb(3) < lb(2) && lb(2) < lb(4) && lb(4) < lb(5) && lb(5) < lb(6) && lb(6) < lb(7) && lb(7) < lb(8));
+        assert!(arm(3) < arm(2) && arm(2) < arm(4) && arm(4) < arm(5) && arm(6) < arm(7) && arm(7) < arm(8));
         // A grade-50 `with_throwing` leaves the positional mean alone (grade 50 = 37.0 generic).
         assert!((FielderAttrs::average(8).with_throwing(50.0, 50.0, 50.0).arm - arm(8)).abs() < 1e-12);
     }
