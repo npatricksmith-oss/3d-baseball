@@ -327,12 +327,23 @@ fn rng(seed: u64, play: u32, agent: u16, purpose: Purpose, sub: u32) -> KeyedRng
     KeyedRng::new(RngKey { game_seed: seed, play_index: play, agent_id: agent, purpose, sub_index: sub })
 }
 
-/// Share of pitches that arrive in the zone, by count group (pitcher ahead, even, behind, two
-/// strikes) [S]: Statcast-era league values. Two strikes: 36% at 0-2 (FanGraphs, Ciardiello
-/// 2021, 2019–20); ahead (0-1): about 46%; even: 0-0 55–58%, 1-1 50%, 2-2 47%; behind: 3-0
-/// about 63%, first pitch after a ball lower (Pebble Hunting, Miller 2026; Pitcher List, Gerli
-/// 2019). League mean about 48% (47.5% in 2026, 49% in 2019–20 outside 0-2).
-pub const ZONE_TARGET_BY_COUNT: [f64; 4] = [0.46, 0.53, 0.58, 0.36];
+/// Share of pitches that arrive in the zone, by count group (pitcher ahead, even, behind) and,
+/// with two strikes, by count (0-2, 1-2, 2-2, 3-2) [S]. Statcast 2024, five full days, 21,346
+/// pitches, zone 1–9 (independent review 2026-12-02, P1-1): ahead (0-1) 45.5%, even 51.7%,
+/// behind 56.9%, 0-2 30.6%, 1-2 37.7%, 2-2 46.6%, 3-2 59.6% (two-strike group 42.1%). Agrees
+/// with Pebble Hunting (Miller 2026: 0-0 55–58%, 0-2 33–36%) and FanGraphs (Ciardiello 2021:
+/// 0-2 36%, 2019–20). League mean about 49%.
+pub const ZONE_TARGET_BY_GROUP: [f64; 3] = [0.455, 0.517, 0.569];
+pub const ZONE_TARGET_TWO_STRIKES: [f64; 4] = [0.306, 0.377, 0.466, 0.596];
+
+/// The arrival share a pitcher aims for in this count.
+pub fn zone_target(count: Count) -> f64 {
+    if count.strikes >= 2 {
+        ZONE_TARGET_TWO_STRIKES[count.balls.min(3) as usize]
+    } else {
+        ZONE_TARGET_BY_GROUP[batter::count_group(count)]
+    }
+}
 
 /// Offset of a pitch type's zone share from the league's [S]: MLB 2024 starters' Zone% by type
 /// (FanGraphs "Know Your Averages 2024", Chamberlain's Statcast leaderboard) minus about 48.5%:
@@ -349,16 +360,20 @@ pub fn zone_offset(ty: PitchType) -> f64 {
 }
 
 /// The pitcher's belief of how often an aim lands in the zone [E]: for an aim inside it, by
-/// pitch class (the wider a pitch's spread, the more of its edge aims miss), and for a chase
-/// aim. The average pitcher's arrival shares in games (`zone_target_probe`, 100 games).
-pub fn zone_arrive_if_in(ty: PitchType) -> f64 {
-    match ty {
-        PitchType::FourSeam | PitchType::Sinker | PitchType::Cutter => 0.80,
-        PitchType::Changeup | PitchType::Splitter => 0.78,
-        PitchType::Slider | PitchType::Sweeper | PitchType::Slurve => 0.71,
-        PitchType::Curveball | PitchType::KnuckleCurve => 0.66,
-    }
+/// pitch class (the wider a pitch's spread, the more of its edge aims miss) and by where in the
+/// zone he aims (toward the edges, or toward the middle when behind: about 0.08 more arrive),
+/// and for a chase aim. The average pitcher's arrival shares in games (`zone_target_probe`,
+/// 100 games); the same belief for every pitcher, so one with poor command walks more.
+pub fn zone_arrive_if_in(ty: PitchType, central: bool) -> f64 {
+    let edge = match ty {
+        PitchType::FourSeam | PitchType::Sinker | PitchType::Cutter => 0.77,
+        PitchType::Changeup | PitchType::Splitter => 0.74,
+        PitchType::Slider | PitchType::Sweeper | PitchType::Slurve => 0.69,
+        PitchType::Curveball | PitchType::KnuckleCurve => 0.64,
+    };
+    if central { edge + ZONE_ARRIVE_CENTRAL_GAIN } else { edge }
 }
+pub const ZONE_ARRIVE_CENTRAL_GAIN: f64 = 0.08;
 pub const ZONE_ARRIVE_IF_OUT: f64 = 0.25;
 /// Chase aims: nearest distance outside the zone's edge, and the depth of the band beyond it, m [E].
 pub const CHASE_NEAR_M: f64 = 0.05;
@@ -366,9 +381,10 @@ pub const CHASE_DEPTH_M: f64 = 0.12;
 
 /// Share of pitches aimed inside the zone so that, by the pitcher's belief of his own spread,
 /// the expected arrival share is the count's target plus the type's offset.
-pub fn aim_in_zone_share(ty: PitchType, count_group: usize) -> f64 {
-    let want = ZONE_TARGET_BY_COUNT[count_group] + zone_offset(ty);
-    ((want - ZONE_ARRIVE_IF_OUT) / (zone_arrive_if_in(ty) - ZONE_ARRIVE_IF_OUT)).clamp(0.02, 0.98)
+pub fn aim_in_zone_share(ty: PitchType, count: Count) -> f64 {
+    let want = zone_target(count) + zone_offset(ty);
+    let central = batter::count_group(count) == 2;
+    ((want - ZONE_ARRIVE_IF_OUT) / (zone_arrive_if_in(ty, central) - ZONE_ARRIVE_IF_OUT)).clamp(0.02, 0.98)
 }
 
 /// Bootstrap pitch selection (agent-models §2.4): usage by count group, then a target from
@@ -390,7 +406,7 @@ pub fn choose_pitch(mu: &Matchup, count: Count, seed: u64, play: u32) -> PitchIn
     let mid = 0.5 * (z.bottom + z.top);
     let hh = 0.5 * (z.top - z.bottom);
     let breaking = matches!(ty, PitchType::Slider | PitchType::Curveball | PitchType::Sweeper | PitchType::Slurve | PitchType::KnuckleCurve | PitchType::Splitter | PitchType::Changeup);
-    let p_zone = aim_in_zone_share(ty, g);
+    let p_zone = aim_in_zone_share(ty, count);
     let (x, zt) = if r.uniform() < p_zone {
         // In the zone, toward the edges unless behind in the count.
         let spread = if g == 2 { 0.5 } else { 0.85 };
