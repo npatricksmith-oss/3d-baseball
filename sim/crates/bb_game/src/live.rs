@@ -1059,6 +1059,71 @@ const JUMP_FULL_SIGMAS: f64 = 2.0;
 /// speed.md). One stopping law for every athlete: fielders (the wall cap, the stop point,
 /// slowing, turning) and runners (braking onto a base, turning round); agent-models §5.3.
 const BRAKE: f64 = throwing::BRAKE_MPS2;
+/// A runner's lateral acceleration on the curve round a base, m/s² [E]: the fielders' grade-50
+/// `a_lat` (agent-models §5.3, the turn law), the same legs turning.
+const RUNNER_A_LAT: f64 = 7.0;
+/// The radius of the curve a runner takes round a base he goes on past, m [E, fitted]
+/// (agent-models §6.2, rounding a base; owner Q88, 2026-12-02): with `RUNNER_A_LAT` it
+/// holds him to √(a_lat·r) = 4.7 m/s through the bag. Fitted to Statcast's 2016 league
+/// averages (MLB.com; docs/calibration/2026-12-01-extra-base-race.md §7.2–§8): home to third
+/// 12.01 s less home to first 4.6 s, 7.41 s for a run that rounds first and second (the sim:
+/// 7.40 s at 3.2 m, 7.31 s at 3.8 m, 6.71 s with no curve). A real runner swings out and comes
+/// round the bag on a curve; before this he went round it at full speed.
+const ROUND_RADIUS_M: f64 = 3.2;
+
+/// The most speed a runner can carry through a base he rounds, m/s: the turn law's
+/// √(a_lat·r) (agent-models §5.3, §6.2).
+fn round_speed() -> f64 {
+    m::sqrt(RUNNER_A_LAT * ROUND_RADIUS_M)
+}
+
+/// How long a runner at path coordinate `s`, moving forward at `v0` (negative: away), with top
+/// speed `v_max` and time constant `tau`, takes to reach coordinate `to`, rounding each bag in
+/// between, s (agent-models §6.2): the law his legs run in `move_runners`. On each leg the speed
+/// law until he meets the curve's cap `sqrt(v_r² + 2·BRAKE·d)`, then braking at [`BRAKE`] to
+/// `v_r` at the bag; after the last bag, [`run_time_from`]. A runner already inside a braking
+/// zone pays only what is left of it.
+fn run_time_rounding(s: f64, to: f64, v0: f64, v_max: f64, tau: f64) -> f64 {
+    let vr = round_speed();
+    let (mut at, mut v, mut t) = (s, v0, 0.0);
+    if v < 0.0 {
+        // Stop first (as `run_dist_from`), giving ground.
+        t = -v / BRAKE;
+        at -= v * v / (2.0 * BRAKE);
+        v = 0.0;
+    }
+    v = v.min(v_max);
+    for b in 1..=3u8 {
+        let bs = b as f64 * BASE_L;
+        if !(bs > at + 1e-6 && bs < to - 1e-6) {
+            continue;
+        }
+        let cap = |x: f64| m::sqrt(vr * vr + 2.0 * BRAKE * (bs - x).max(0.0));
+        let speed = |tt: f64| v_max - (v_max - v) * m::exp(-tt / tau);
+        let t_straight = run_time_from(bs - at, v, v_max, tau);
+        if speed(t_straight) <= vr {
+            (t, at, v) = (t + t_straight, bs, speed(t_straight));
+            continue;
+        }
+        let (t_meet, v_meet) = if v >= cap(at) {
+            (0.0, v)
+        } else {
+            let (mut lo, mut hi) = (0.0, t_straight);
+            for _ in 0..50 {
+                let mid = 0.5 * (lo + hi);
+                if speed(mid) < cap(at + run_dist_from(mid, v, v_max, tau)) { lo = mid } else { hi = mid }
+            }
+            (hi, speed(hi))
+        };
+        // From the meeting point he brakes at BRAKE: down the cap to v_r, or (above it) to
+        // whatever speed he still has at the bag.
+        let d_left = (bs - at - run_dist_from(t_meet, v, v_max, tau)).max(0.0);
+        let v_bag = m::sqrt((v_meet * v_meet - 2.0 * BRAKE * d_left).max(vr * vr));
+        (t, at, v) = (t + t_meet + (v_meet - v_bag) / BRAKE, bs, v_bag);
+    }
+    t + run_time_from((to - at).max(0.0), v, v_max, tau)
+}
+
 /// How fast a fielder may still be moving when he reaches a wall, m/s [E, unsourced: no
 /// public measurement of speed at wall contact exists; the owner chose "about 2 m/s", Q5,
 /// 2026-11-15]. His speed toward the nearest wall is capped at
@@ -2558,6 +2623,16 @@ fn tag_up_time(tag: bb_agents::running::TagUpParams, wait_s: f64, d: f64, v_max:
 /// attributes, which he does not know).
 fn runner_eta(d: f64, v_now: f64) -> f64 {
     run_time_from(d, v_now.min(TYPICAL_RUNNER_SPEED), TYPICAL_RUNNER_SPEED, RUNNER_TAU)
+}
+
+/// [`runner_eta`] from path coordinate `s` to base `base`, with the typical runner's cost of
+/// rounding each bag on the way (agent-models §6.2).
+fn runner_eta_to(s: f64, base: u8, v_now: f64) -> f64 {
+    let to = base as f64 * BASE_L;
+    if to <= s {
+        return runner_eta(s - to, v_now);
+    }
+    run_time_rounding(s, to, v_now.min(TYPICAL_RUNNER_SPEED), TYPICAL_RUNNER_SPEED, RUNNER_TAU)
 }
 
 /// Where the backup of a throw from `from` to `base` stands: on the line of the throw,
@@ -4320,7 +4395,7 @@ impl<'a> Sim<'a> {
                 if b > 4 {
                     break;
                 }
-                let at = t0 + run_time_from((b as f64 * BASE_L - s).max(0.0), v0, r.vmax, r.tau);
+                let at = t0 + run_time_rounding(s, b as f64 * BASE_L, v0, r.vmax, r.tau);
                 let v = self.advance_values(k, b - 1, at);
                 let v = if b == next { v } else { bb_agents::running::AdvanceValues { hold: self.advance_values(k, start, at).hold, ..v } };
                 value = value.max(best(chance(self.pickup_time_to(k, b, at, pred) + tag_b - at), &v));
@@ -4788,7 +4863,7 @@ impl<'a> Sim<'a> {
         let Some(r) = self.r.iter().filter(|r| !r.out && !r.scored).max_by(|a, b| a.s.total_cmp(&b.s)) else { return 2 };
         let heading = ((r.s / BASE_L).floor() as u8 + 1).min(4);
         let play = |b: u8| {
-            let runner_at = self.t + runner_eta((b as f64 * BASE_L - r.s).max(0.0), r.v);
+            let runner_at = self.t + runner_eta_to(r.s.min(b as f64 * BASE_L), b, r.v);
             let ball_at = t_take + transfer + throw_time(arm, (base_pos(b) - p).norm());
             phi((runner_at - ball_at) / RACE_SIGMA_S) > RACE_MIN_P
         };
@@ -8114,7 +8189,7 @@ impl<'a> Sim<'a> {
             if base == b {
                 continue;
             }
-            let v = value(j, base, self.t + runner_eta((base as f64 * BASE_L - o.s).abs(), o.v), direct(base));
+            let v = value(j, base, self.t + runner_eta_to(o.s, base, o.v), direct(base));
             if v > mine && best.is_none_or(|x| v > x.0) {
                 best = Some((v, base));
             }
@@ -8263,7 +8338,7 @@ impl<'a> Sim<'a> {
     /// cannot stop at it (agent-models §6.2, the turn).
     fn base_uncleared_ahead(&self, k: usize, b: u8) -> bool {
         let r = &self.r[k];
-        let mine = run_time_from((b as f64 * BASE_L - r.s).max(0.0), (r.direction * r.v).max(0.0), r.vmax, r.tau);
+        let mine = run_time_rounding(r.s, b as f64 * BASE_L, (r.direction * r.v).max(0.0), r.vmax, r.tau);
         self.r.iter().any(|o| {
             // A runner ahead visibly running on through the base clears it for him if he will
             // be past it `FOLLOW_GAP_S` before this runner could be there: on his way home
@@ -8278,7 +8353,7 @@ impl<'a> Sim<'a> {
                 2 => r.start == 0 && o.s > BASE_L + 0.5 && self.no_catch_at.is_some() && o.s + fwd * HOLD_READ_S + fwd * fwd / (2.0 * BRAKE) > 2.0 * BASE_L + 0.5,
                 _ => false,
             };
-            let running_home = through && o.direction * o.v > SEEN_MOVING_MPS && runner_eta(b as f64 * BASE_L - o.s, o.v) + FOLLOW_GAP_S <= mine;
+            let running_home = through && o.direction * o.v > SEEN_MOVING_MPS && runner_eta_to(o.s, b, o.v) + FOLLOW_GAP_S <= mine;
             o.id != r.id && !self.runner_sees_out(k, o) && !o.scored && o.start > r.start && o.s <= b as f64 * BASE_L + 0.5 && !running_home
         })
     }
@@ -8331,7 +8406,7 @@ impl<'a> Sim<'a> {
                     bits |= 1 << (b - 1);
                 } else if seen < 4 {
                     runs += 1.0;
-                } else if mine != 0 || self.runner_outs(k) < 2 || self.t + runner_eta((4.0 * BASE_L - o.s).max(0.0), o.v) < out_at {
+                } else if mine != 0 || self.runner_outs(k) < 2 || self.t + runner_eta_to(o.s.min(4.0 * BASE_L), 4, o.v) < out_at {
                     // Already heading home: his run counts unless the third out comes first.
                     runs += 1.0;
                 }
@@ -8973,6 +9048,17 @@ impl<'a> Sim<'a> {
                 continue;
             }
             let goal_s = self.hold_goal(k).or(self.r[k].turn_s).unwrap_or(self.r[k].goal as f64 * BASE_L);
+            // A batter-runner rounds first (agent-models §6.2) when the ball is beyond the
+            // infield and down, as for his turn; otherwise he runs through it.
+            let ball_out = {
+                let p = self.ball_at(self.t).0;
+                let in_flight = matches!(self.ball, Ball::Free { .. }) && self.no_catch_at.is_none();
+                m::hypot(p.x, p.y) > INFIELD_BREAK_R && !in_flight
+            };
+            let thrown_to = match self.ball {
+                Ball::Thrown { to_base, .. } => Some(to_base),
+                _ => None,
+            };
             let (now, tag) = (self.t, self.inp.tag_up);
             let r = &mut self.r[k];
             let gap = goal_s - r.s;
@@ -9000,11 +9086,27 @@ impl<'a> Sim<'a> {
             } else {
                 // For a running arrival, keep his crossing speed. If turning, brake in the
                 // old direction until he stops, then accelerate toward the new goal.
-                let signed = if r.v > 1e-9 && r.direction != dir {
+                let mut signed = if r.v > 1e-9 && r.direction != dir {
                     r.direction * (r.v - BRAKE * DT).max(0.0)
                 } else {
                     dir * (r.v + (r.vmax - r.v) * (DT / tau))
                 };
+                // Rounding a base (agent-models §6.2): going forward at a bag 1–3 he means to
+                // pass, or his goal with the ball beyond the infield and down and no throw
+                // coming to it (he rounds it and decides there; the batter-runner rounds first
+                // as for his turn), he comes round it on a curve, braking at no more than
+                // `BRAKE` to the turn's speed by the bag. Racing a throw, or on a ball in the
+                // infield, he runs straight in (the batter-runner through first).
+                let nb = (prev / BASE_L + 1e-9).floor() as i64 + 1;
+                let rounds = (nb as u8) < r.goal || (nb as u8 == r.goal && ball_out && thrown_to != Some(r.goal));
+                if signed > 0.0 && (1..=3).contains(&nb) && rounds {
+                    let d = (nb as f64 * BASE_L - prev).max(0.0);
+                    let vr = round_speed();
+                    let cap = m::sqrt(vr * vr + 2.0 * BRAKE * d);
+                    if signed > cap {
+                        signed = cap.max(r.v - BRAKE * DT).min(signed);
+                    }
+                }
                 (prev + signed * DT, signed)
             };
             let mdir = (nxt - prev).signum();
@@ -19425,7 +19527,10 @@ mod tests {
     #[test]
     fn a_batter_runner_waits_on_his_turn_until_the_runner_ahead_clears_second() {
         let fx = fixture(&[(0x0007, 1)]);
-        let (sim, far, overran) = turn_at_first(&fx, (-6.0, 0.0, 2), 360);
+        // The ball 8 m deeper than the other turn tests': from rest 6 m short of second the
+        // runner ahead rounds second on the curve (agent-models §6.2, about 0.2 s), and he
+        // goes on to third only with that much more time (Opus base-rounding review P1-1).
+        let (sim, far, overran) = turn_at_first_with(&fx, Vec3::new(-73.0, 107.5, 0.0), (-6.0, 0.0, 2), 360);
         let kb = sim.r.iter().position(|r| r.start == 0).unwrap();
         assert!(!overran, "he ran through the bag");
         assert!(far >= 2.0 * BASE_L - 1e-6 && !sim.r[kb].out, "farthest {far:.1} m, goal {}", sim.r[kb].goal);
@@ -22197,6 +22302,87 @@ mod tests {
         }
         assert!(arrival <= APPROACH_MIN_MPS + 1e-9, "he brakes in: {arrival} m/s");
         assert!(sim.out.runner_dives.is_empty());
+    }
+
+    /// A runner from first on his way to `goal` at `v` m/s from path coordinate `s0`, the left
+    /// fielder holding the ball deep (nothing new for him to look at), stepped until he is
+    /// past `until` or stops: (the time taken, his speed as he crossed second, the hardest
+    /// slowing of any step).
+    fn run_round_second(s0: f64, v: f64, goal: u8, until: f64) -> (f64, f64, f64, (f64, f64)) {
+        let fx: &'static Fixture = Box::leak(Box::new(fixture(&[(0x0007, 1)])));
+        let inp = input(fx, vec![RunnerIn { id: fx.st.batter, base: 0, speed: 8.2, tau_s: bb_agents::running::LEAGUE_TAU_S }, RunnerIn { id: 0x0007, base: 1, speed: 8.2, tau_s: bb_agents::running::LEAGUE_TAU_S }]);
+        let inp: &'static LiveInput<'static> = Box::leak(Box::new(inp));
+        let st: &'static mut RulesState = Box::leak(Box::new(fx.st.clone()));
+        let mut sim = new_sim(inp, st);
+        sim.t = 4.0;
+        sim.r[0].out = true;
+        held_at(&mut sim, 6, Vec3::new(-75.0, 75.0, 0.0));
+        let r = &mut sim.r[1];
+        (r.s, r.v, r.direction, r.goal, r.hold_s, r.reading_contact) = (s0, v, 1.0, goal, None, false);
+        let (t0, mut at_second, mut hardest) = (sim.t, f64::NAN, 0.0f64);
+        for _ in 0..1200 {
+            sim.r[1].looked = (sim.out.secured.len(), sim.out.released.len());
+            let (s, v) = (sim.r[1].s, sim.r[1].v);
+            sim.move_runners();
+            sim.t += DT;
+            hardest = hardest.max((v - sim.r[1].v) / DT);
+            if s < 2.0 * BASE_L && sim.r[1].s >= 2.0 * BASE_L {
+                at_second = v;
+            }
+            if sim.r[1].s >= until - 1e-9 || sim.r[1].v == 0.0 {
+                break;
+            }
+        }
+        (sim.t - t0, at_second, hardest, (sim.r[1].s, sim.r[1].v))
+    }
+
+    // Owner Q88 (agent-models §6.2, rounding a base): a runner going on past second comes
+    // round it on a curve, at the turn law's √(a_lat·r) through the bag, braking no harder than
+    // `BRAKE`. What it costs him against running straight on is about what Statcast's league
+    // times show: home to third less home to first is 0.70 s slower than the sim's uncurved run
+    // (7.41 s against 6.71 s, calibration note §7.2) for two bags, the first rounded below full
+    // speed, so a bag at full speed costs between about 0.35 s and 0.55 s.
+    #[test]
+    fn a_runner_rounds_second_on_the_curve_at_a_real_cost() {
+        let vr = round_speed();
+        // Up to where he would start braking into third (his goal, the ball deep: he rounds it too).
+        let end = 3.0 * BASE_L - (8.2 * 8.2 - vr * vr) / (2.0 * BRAKE) - 0.5;
+        let (t, at_second, hardest, _) = run_round_second(BASE_L, 8.2, 3, end);
+        assert!(vr > 4.5 && vr < 6.5, "turn speed {vr:.2} m/s");
+        assert!(at_second >= vr - 1e-9 && at_second <= vr + 2.0 * BRAKE * DT + 1e-9, "through second (the speed he carried into the crossing tick) at {at_second:.2} m/s");
+        assert!(hardest <= BRAKE + 1e-6, "slowed at {hardest:.2} m/s²");
+        let straight = run_time_from(end - BASE_L, 8.2, 8.2, bb_agents::running::LEAGUE_TAU_S);
+        assert!(t - straight > 0.35 && t - straight < 0.55, "the curve cost {:.3} s", t - straight);
+    }
+
+    // Opus base-rounding review P2-1: what runners and fielders plan for a runner rounding a
+    // bag (`run_time_rounding`) is what his legs take, from anywhere on the run, inside the
+    // braking zone too, where planning from his slowed speed plus a full curve's cost counted
+    // the curve twice (0.1–0.4 s too slow).
+    #[test]
+    fn a_runner_rounding_a_bag_takes_the_time_planned_for_him_from_anywhere() {
+        let tau = bb_agents::running::LEAGUE_TAU_S;
+        let vr = round_speed();
+        let end = 3.0 * BASE_L - (8.2 * 8.2 - vr * vr) / (2.0 * BRAKE) - 0.5;
+        let s0 = 2.0 * BASE_L - 15.0;
+        let (t_all, _, _, _) = run_round_second(s0, 8.2, 3, end);
+        for short in [8.0, 4.0, 3.0, 2.0, 1.0, 0.5, 0.0] {
+            let (t_to, _, _, (s, v)) = run_round_second(s0, 8.2, 3, 2.0 * BASE_L - short);
+            let planned = run_time_rounding(s, end, v, 8.2, tau);
+            let legs = t_all - t_to;
+            assert!((legs - planned).abs() < 3.0 * DT, "{short} m short of second at {v:.2} m/s: legs {legs:.3} s, planned {planned:.3} s");
+        }
+    }
+
+    // The curve slows him only within his braking distance of the bag: before that he runs
+    // at full speed.
+    #[test]
+    fn the_curve_does_not_slow_a_runner_in_the_middle_of_the_baseline() {
+        let vr = round_speed();
+        let brake_m = (8.2 * 8.2 - vr * vr) / (2.0 * BRAKE);
+        let (t, _, _, _) = run_round_second(2.0 * BASE_L - 20.0, 8.2, 3, 2.0 * BASE_L - brake_m - 0.5);
+        let free = (20.0 - brake_m - 0.5) / 8.2;
+        assert!((t - free).abs() < 2.0 * DT, "{t:.3} s against {free:.3} s at full speed");
     }
 
     // Review P3-1: a dive chosen on a close look stands when a later look keeps him going back

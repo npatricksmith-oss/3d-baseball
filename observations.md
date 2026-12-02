@@ -23,6 +23,7 @@ Rules:
 
 Running:
 - [~] Runner should round 1st base if the ball is being thrown in from the outfield to the cutoff man or another base, to get a jump if the ball is misplayed. *Built 2026-12-01: on a hit to the outfield the batter-runner now rounds first and stops a few metres past it (no deeper than he can get back from), instead of running through. From there he goes on to second if the ball is misplayed, thrown elsewhere or still loose, and comes back if not. It also lets him follow the runner ahead round to second on a ball at the wall, where before he stopped at first. Left: he still runs through first while the ball is in the air (if it drops he has lost his chance), and you have not watched it yet.*
+- [x] Runners don't go directly from one base to the other. They "round" the bases (curved paths) so they can keep their speed up (2026-12-02). *Built 2026-12-02: a runner going on past a base slows to about 10.5 mph through the bag on a curve, then speeds up again. Home to third now takes as long as Statcast's league average. Triples came down to about the MLB rate; first to third on singles fell to 21% (MLB 31%), so the outfielder's charge and throw are next.*
 - [ ] Need to work on rundowns. *There is a stand-in today; the real rundown is planned after the runner decision work.*
 
 Fielding and throwing:

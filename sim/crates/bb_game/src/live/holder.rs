@@ -195,7 +195,7 @@ impl Sim<'_> {
             }
             // Crucially, route/receiver optimization cannot invent a destination.
             let Some(base) = visible_target(r, params) else { continue };
-            let runner_at = self.t + runner_eta((base as f64 * BASE_L - r.s).abs(), r.v);
+            let runner_at = self.t + runner_eta_to(r.s, base, r.v);
             let force = self.forced(k) && base == r.start + 1 && r.s < base as f64 * BASE_L;
             let target = base_pos(base);
             let distance = (target - fd.pos).norm();

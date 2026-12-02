@@ -15,15 +15,15 @@ Status: `[ ]` not started · `[~]` partly done · `[?]` needs an owner decision
 
 ---
 
-## Resume here (2026-12-01)
+## Resume here (2026-12-02)
 
-**State.** `main` clean, nothing running. Q93 ruled: fouls parked; next zone targets (§4). Runs 4.08 [4.13] after the batter-runner's turn at first.
+**State.** `main` clean, nothing running. Q93 ruled: fouls parked; next zone targets (§4). Runs 3.81 [3.83] after runners round a base (Q88).
 
 **Next:**
-- Sim: runners round a base at no cost (§1; after the swing refit).
-- **The pitcher's delivery:** rebuilt 2026-12-01 (player-visuals §8); owner yet to watch. §8 fps not re-measured.
-- Swing follow-up: per-batter stance/style variations (leg kick, open/closed foot placement, crouch depth, finish height).
-- Swing review P3-3: no strip frame of the recovery or a checked swing. P3-4: low-away contacts under the pelvis clamp untested at the corners.
+- Sim: the throw's side of the race (§1).
+- **The pitcher's delivery:** rebuilt 2026-12-01 (player-visuals §8); owner to watch; fps not re-measured.
+- Swing follow-up: per-batter stance/style (leg kick, open/closed foot, crouch, finish height).
+- Swing review P3-3: no strip frame of recovery or checked swing. P3-4: low-away contacts under the pelvis clamp untested.
 
 **Open (ledger §5):** double plays 13.0% (MLB 9.8%); ground-dive leftovers ([note](docs/calibration/2026-11-23-of-ground-dive.md) §9).
 
@@ -35,13 +35,13 @@ One `sim/crates/bb_game/src/live.rs` job at a time. Each job gets a ledger row a
 
 ### 1. Runners (agent-models §6.3–§6.4; [decision-model note](docs/calibration/2026-11-15-runner-decision-model.md))
 
-- [~] **The runner's start (Q27; rebuilt 2026-11-30, agent-models §6.1).** He chooses a close, normal or big lead before the pitch and shuffles from the leg lift on every pitch (3 m/s at 0.40 s), the same whether or not it is hit; a take stops him and walks him back. Leads since Q80: 3.1/4.1/2.1 m (2015 tracking off first; second and third unsourced, review P3-1); second to home 58.7% after Q86 (MLB 61.7%). No jump noise; pickoffs next. Early bounces respect the read clock. Runners brake for partway holds and returns, and the rules judge the retouch.
+- [~] **The runner's start (Q27; agent-models §6.1).** He chooses a close, normal or big lead before the pitch and shuffles from the leg lift on every pitch (3 m/s at 0.40 s), the same whether or not it is hit; a take stops him and walks him back. Leads since Q80: 3.1/4.1/2.1 m (2015 tracking off first; second and third unsourced, review P3-1); second to home 58.7% after Q86 (MLB 61.7%). No jump noise; pickoffs next. Early bounces respect the read clock. Runners brake for partway holds and returns, and the rules judge the retouch.
   - Double-offs on 25–50° flies: 0 per 300 games (MLB about 4; fresh relook noise; [fly-read review](docs/reviews/2026-11-19-opus-fly-read-review.md) P3-5). Long liners read 20–40 m off late ([note](docs/calibration/2026-11-19-fly-read.md#open)).
   - Open, diagnosed 2026-11-23 ([note](docs/calibration/2026-11-23-runner-start-open.md)): two-out sends: Q38 (merged). Dive back: Q39 (merged, below). Late-flight read and tag-up relook merged ([note](docs/calibration/2026-11-23-late-catch-read.md); open: its §6): second to home, 0–1 out, 43.1% → 46.0% (MLB 49.1%).
   - Deferred P3s left (runner-start note §5): runner-timing P3-1, P3-2.
 - [ ] Base relook (§6.4; ledger row 2026-11-23): his look at a throw 0.5 s in misplaces it along his line of sight (σ capped only by the distance flown; the one out in 600 games). `RELAY_READ_S` 0.6 s vs the 0.28–0.47 s rushed return. Held runners start from rest.
-- [ ] **Next (after the swing refit): runners lose no time rounding a base** (Q88 answered: home to third 11.0 s vs Statcast 12.0; first to third 7.3 vs 7.9; [note §7.2](docs/calibration/2026-12-01-extra-base-race.md#72-q88-answered-measurements-2026-12-02)). Build the turn; recheck Q86.
-- [ ] Runner 7 m past second turns back on the throw and is tagged (note §7).
+- [ ] **Next (owner, 2026-12-02): the throw's side of the race.** Runner times now match Statcast; first to third 20.9% (MLB 30.9%), second to home 50.8% (61.7%): measure the outfielder's charge, exchange and throw ([note §7.2, §8](docs/calibration/2026-12-01-extra-base-race.md#8-as-built-rounding-a-base-2026-12-02)). Then recheck Q86 (fitted without the curve). Goal-bag rounding unplanned (review P3-1).
+- [ ] Runner 7 m past second turns back on a throw and is tagged (note §7).
 - [ ] The batter-runner's turn: none on a ball in the air (if it drops he has run through). [Review](docs/reviews/2026-12-01-opus-batter-turn-review.md) P3-1: "ball down" lacks the call reaction time.
 - [ ] **The runner's read at third of a charging outfielder's throw home is ~0.2 s slow** ([note §2a](docs/calibration/2026-11-23-two-out-send.md#2a-the-runners-read-of-the-throw-home-review-p2-1)): he times it from the fielder's spot at his look (he lets go 2–3 m nearer) to the plate. If fixed, refit `send_two_out_z`. `runner_timing`'s benchmark is 0.28 s slow. All 7 corner outs at right.
 - [ ] Retouch belief pessimistic: 8 retouches in 600 games he thinks lost are won diving (note §6).
