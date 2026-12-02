@@ -17,7 +17,7 @@ Status: `[ ]` not started · `[~]` partly done · `[?]` needs an owner decision
 
 ## Resume here (2026-12-01)
 
-**State.** `main` clean, nothing running. Q91 waits (fouls, §4). Runs 4.08 [4.13] after the batter-runner's turn at first (first to home on a double 65% → 53%).
+**State.** `main` clean, nothing running. Q92 waits (fouls, §4). Runs 4.08 [4.13] after the batter-runner's turn at first (first to home on a double 65% → 53%).
 
 **Next:**
 - Sim: runners round a base at no cost (§1; after the swing refit).
@@ -94,7 +94,7 @@ One `sim/crates/bb_game/src/live.rs` job at a time. Each job gets a ledger row a
 ### 4. Batting and scoring
 
 - Runs are about a quarter of a run low. Errors (A17), steals and wild pitches are not in the game.
-- [ ] **Foul share: the spray experiment** (owner 2026-11-13; **first, Q87; Q91**, [note §6](docs/calibration/2026-12-01-plate-discipline-remeasure.md)). 31% of contact (MLB 51%). Read [the foul-share note, sections 5–8](docs/calibration/2026-11-13-foul-measures.md#5-what-this-means) and its three Codex reviews first.
+- [ ] **Foul share: the spray experiment** (owner 2026-11-13; **first, Q87; Q92**, [note §6](docs/calibration/2026-12-01-plate-discipline-remeasure.md)). 31% of contact (MLB 51%). Read [the foul-share note, sections 5–8](docs/calibration/2026-11-13-foul-measures.md#5-what-this-means) and its three Codex reviews first.
   - Ruled out or weak then: well-timed steep contact; the fair/foul call; mid-swing correction (23.7 → 26.1% even with no limits); bat angle alone.
   - The open hypothesis then: the swing holds the ball's spray too close to its attack direction (MLB contact at attack direction 12–20° fouls 54%, the sim's 8–12%). This is close to the direction gap in item 4 above.
   - Second question: on-time topped balls stay fair (MLB fouls 62% of well-timed contact below −30°); needs evidence before any Tier A change.
