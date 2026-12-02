@@ -229,3 +229,27 @@ The zone shares now match MLB by type and by count. **But walks go from 7.9% to 
 
   b is a uniform lean, so no value fits both O-Swing and Z-Swing: b 1.1 fits Z-Swing and leaves walks at 9.9%; b 1.4 fits O-Swing and walks and swings 3 points too often in the zone and 3 points too often at waste pitches. **Kept at 1.4** (fitted to O-Swing, as the review asks), with those costs stated here and in the ledger. A batter who can tell a waste pitch from a chase pitch needs a sharper eye, which is step 4 (perception refit within 0.5–2.0), when b is refit again.
 - **Final standard run** (`daca86e` → `bec9301`, 300 games, seeds 0 [1000]): runs 3.43 → 3.52 [3.46 → 3.60], BB% 8.2 → 8.6 [8.3 → 8.8], K% 21.6 → 21.6 [22.0 → 21.1], Zone% 55.1 → 50.4, O-Swing 24.3 → 28.9, Z-Swing 65.6 → 71.4, P/PA 3.13 → 3.09. All tests pass.
+
+## 9. Step 3: the changeup read (2026-12-02, main `1d62884`)
+
+**What fails.** `changeup_probe 3000 1` (PA lab, average pitcher and batter, calibrated knobs). Each row divides one of the batter's perception noises by the perception scale (2.9), so that cue is at its grade-50 sourced size and the others stay as calibrated. Contact per swing / type read right at commit / mean timing error (ms, negative = early):
+
+| Variant | Four-seam | Slider | Changeup | Curveball |
+|---|---|---|---|---|
+| Calibrated (now) | 74 / 98 / −6 | 52 / 59 / −18 | **24 / 26 / −27** | 44 / 50 / −22 |
+| Time-to-arrival (Weber) noise at grade 50 | 84 / 99 / −1 | 81 / 85 / −2 | **64 / 57 / −3** | 77 / 81 / −3 |
+| Angle noise at grade 50 | 90 / 99 / −3 | 83 / 84 / −8 | 68 / 68 / −10 | 72 / 72 / −11 |
+| Spin noise at grade 50 | 74 / 98 / −6 | 65 / 76 / −13 | 26 / 31 / −26 | 48 / 54 / −19 |
+| All at grade 50 | 94 / 99 / 0 | 97 / 98 / −1 | 88 / 83 / −1 | 94 / 94 / −2 |
+| MLB contact per swing (§2) | 79 | 69 | 74 | 71 |
+
+The spin cue does not cause it. The time-to-arrival cue does most of it: with the perception scale on it, its Weber fraction is 0.10 × 2.9 = 0.29, too coarse to tell the changeup's later arrival (about 40 ms) from the fastball's, so the batter reads "fastball" and swings 27 ms early. With that one cue at its sourced size, the changeup/four-seam contact ratio goes from 0.32 to 0.76 (MLB 0.93). The angle noise is most of the rest.
+
+**Source for the size.** Landwehr, Baurès, Oberfeld & Hecht (2013), "Visual discrimination thresholds for time to arrival", *Atten Percept Psychophys* 75:1465–1472, Table 1, lists the published Weber fractions for arrival-time discrimination: 0.016–0.34 over seven studies; Regan & Hamstra (1993), trained observers, 0.049–0.129; most others 0.08–0.25. The grade-50 value 0.10 is inside the trained observers' range; 0.29 is at the top of all studies (Simpson 1988's recession events, 0.15–0.34). A major-league batter is a trained observer, so 0.29 is not a real batter's value. ([paper PDF](https://link.springer.com/content/pdf/10.3758%2Fs13414-013-0497-y.pdf))
+
+**What the sourced size does to the game** (trial: the perception scale no longer multiplies the Weber fraction; all else as main; patch kept as `sim/target/codex-probes/weber_sourced.patch`, not committed):
+
+- 300 games, seed 0: runs 3.52 → **6.23**, K% 21.6 → **5.4**, BB% 8.6 → 8.0, HR/PA 2.78% → 3.87%, pitches/game 236 → 208.
+- `sim-cli pa --n 3000` (command 0.8, miss 1.4): Contact% 80.2 (band 70–83), Z-Contact 83.5 (79–91), O-Contact 66.8 (45–68), all in band; **K% 7.5** (15–28). Raising the perception scale on the other cues does not give strikeouts back without breaking contact: at 6.0, K% is 13.8 and Contact% 69.7, Z-Contact 74.1, both out of band.
+
+**Reading.** With a sourced time-to-arrival sense, batters make contact at MLB rates, and strikeouts disappear because two-strike contact ends the plate appearance: the foul share is too low (§6, parked as Q93). The inflated Weber fraction is the compensation of §3: it carries most of the game's strikeouts. The changeup fix and the foul gap cannot be separated. Owner decision Q95.
