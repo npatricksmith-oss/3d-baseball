@@ -4361,6 +4361,11 @@ impl<'a> Sim<'a> {
             self.runner_decide_with_contact(k, self.r[k].start, Some(&pred));
             if self.r[k].goal > self.r[k].start {
                 self.r[k].fly_look = Some((self.t + RUNNER_FLY_LOOK_S, 0));
+            } else {
+                // The decision keeps him at his base: he stays tagging and looks again, as at a
+                // relook (agent-models §6.3; Opus ground-bounce review P3-2).
+                self.r[k].tag_up = true;
+                self.r[k].fly_look = Some((self.t + RUNNER_FLY_LOOK_S, 0));
             }
         }
     }
@@ -7196,11 +7201,12 @@ impl<'a> Sim<'a> {
         }
         // A second baseman who has left second to the shortstop, with the first baseman still
         // on first and the throw to come home (a runner in scoring position), goes to first at
-        // once: the first baseman is about to go out as the cutoff home, and first is then his
+        // once: the first baseman is about to go out as the cutoff home (checked: he is the
+        // cutoff man for where the ball goes through; review P3-1), and first is then his
         // (owner, 2026-12-02: he stood 0.37 s with no job between the two). Until the first
         // baseman leaves, two men are on their way to first. Only while the ball is loose: a
         // held ball's throw is the holder's to choose.
-        if o == 3 && !ss_busy && matches!(self.ball, Ball::Free { .. }) && job(5) == Role::Cover(2) && job(2) == Role::Cover(1) && self.relay_base(false, o) == 4 && matches!(self.f[3].role, Role::Idle | Role::Backup | Role::Cover(1) | Role::Cover(2)) {
+        if o == 3 && !ss_busy && matches!(self.ball, Ball::Free { .. }) && self.home_cutoff_man(self.through_point().0) == 2 && job(5) == Role::Cover(2) && job(2) == Role::Cover(1) && self.relay_base(false, o) == 4 && matches!(self.f[3].role, Role::Idle | Role::Backup | Role::Cover(1) | Role::Cover(2)) {
             return Some(1);
         }
         None

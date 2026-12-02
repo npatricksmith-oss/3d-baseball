@@ -130,4 +130,4 @@ Every outfielder starts to move 0.70 s after contact.
 
 **Game** (standard run, final commit): runs 3.90 → 3.43 [3.87 → 3.46]; ground-ball hit rate .301 → .263 [.304 → .261] (MLB about .24). The infielders now reach more grounders. Owner (2026-12-02) chose to keep the measured bounce and find the lost runs as a separate task.
 
-**Open.** No measurement exists for impacts below 0.44 rad, where most hard grounders strike; the fit is extrapolated there. Right field's first to third is still about 20 points under MLB.
+**Open.** No measurement exists for impacts below 0.44 rad, where most hard grounders strike, or above 0.61 rad (steep choppers); the fit is extrapolated there. On dirt the measured pace rises from 31 to 40 m/s and the model's falls (review P2-1, physics-spec §9.2); a second source is needed (R4). MLB fields in the survey are slower than its all-field mean. Right field's first to third is still about 20 points under MLB.

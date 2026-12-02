@@ -24,8 +24,7 @@ fn replay(text: &str) -> (LiveOutput, Vec<Choice>, RulesState) {
 }
 
 fn replay_with(text: &str, params: bb_agents::throwing::ChoiceParams) -> (LiveOutput, Vec<Choice>, RulesState) {
-    let mut v: Value = serde_json::from_str(text).unwrap();
-    // ZZSCAN (temporary): turn and scale the ball from the environment.
+    let v: Value = serde_json::from_str(text).unwrap();
     let seed = v["seed"].as_u64().unwrap();
     let g = Game::new(seed, false);
     let mut st = g.st.clone();

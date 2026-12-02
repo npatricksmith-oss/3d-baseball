@@ -584,6 +584,17 @@ mod tests {
         assert!((pooled - 0.822).abs() < 0.04, "pooled {pooled}");
     }
 
+    /// Not fitted: Brosnan, McNitt and Schlossberg 2007 (Table 4, one field, 0.44 and 0.61 rad
+    /// pooled) measured natural turf's pace at 40.2 m/s as 0.355 ÷ 0.403 = 0.881 of that at
+    /// 31.0 m/s; the model gives 0.898. (Skinned infield goes the other way, 0.564 ÷ 0.511 =
+    /// 1.104 against the model's 0.948: a known disagreement, physics-spec §9.2, not tested.)
+    #[test]
+    fn grass_pace_falls_with_speed_as_measured() {
+        let p = |v: f64| 0.5 * (pace(&GRASS, v, 0.44) + pace(&GRASS, v, 0.61));
+        let r = p(40.2) / p(31.0);
+        assert!((r - 0.881).abs() < 0.03, "grass {r}");
+    }
+
     /// Foul territory inside the walls, by counting a fine grid of points that are inside the
     /// field and foul: physics-spec §9.5 gives 23,885 sq ft (its polygon, by the shoelace
     /// formula, for B = 60 ft, C = 50 ft, s_T = 100 ft, poles at 330 ft).
