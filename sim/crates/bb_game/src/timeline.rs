@@ -185,9 +185,15 @@ pub fn encode(step: &PitchStep, st: &RulesState, rosters: &crate::roster::Roster
         // He stands where he is until he goes (root tracks interpolate linearly, so without
         // this knot he would drift toward the base path from the moment of release), then
         // steps onto the path and jogs along it.
-        track.push((t_jog, here));
+        // (When his take ends just as he goes, its last knot is already this one: two knots at
+        // one time would break the sampler's strict order.)
+        if t_jog > track.last().unwrap().0 {
+            track.push((t_jog, here));
+        }
         let t_on = t_jog + (crate::live::path_pos(s0) - here).norm() / pace;
-        track.push((t_on, crate::live::path_pos(s0)));
+        if t_on > t_jog {
+            track.push((t_on, crate::live::path_pos(s0)));
+        }
         let mut k = 1;
         loop {
             let s = (s0 + pace * 0.1 * k as f64).min(s_hi);
@@ -604,17 +610,19 @@ mod tests {
                 assert!((knots[0].1 - *standing).norm() < 1e-3, "play {}: the track starts off his lead", step.play);
                 assert!(first_move.is_some_and(|t| t >= -sh.commit_s + 0.1), "play {}: he moved at {first_move:?} s", step.play);
                 // Never faster than a shuffle before contact, or on a pitch not hit at all (a
-                // third of a runner's top speed, 8.2 m/s).
-                let until = t_c.unwrap_or(f64::INFINITY);
+                // third of a runner's top speed, 8.2 m/s), until the umpire's call of a base
+                // awarded to him (a walk), after which he jogs to it.
+                let walked = step.rules_events.iter().any(|e| matches!(e, bb_rules::Event::RunnerAdvanced { runner, .. } if runner == id));
+                let award_call = if walked && t_c.is_none() { step.pitch_flight.last().t + UMPIRE_SIGNAL_S } else { f64::INFINITY };
+                let until = t_c.unwrap_or(f64::INFINITY).min(award_call);
                 for w in knots.windows(2).filter(|w| w[1].0 <= until + 1e-4) {
                     let v = (w[1].1 - w[0].1).norm() / (w[1].0 - w[0].0);
                     assert!(v <= sh.speed_mps + 0.05, "play {} runner {id:#x}: {v:.2} m/s at {:.2} s", step.play, w[0].0);
                 }
-                let gone = knots.iter().map(|k| (k.1 - *standing).norm()).fold(0.0, f64::max);
+                let gone = knots.iter().filter(|k| k.0 <= award_call).map(|k| (k.1 - *standing).norm()).fold(0.0, f64::max);
                 if t_c.is_none() {
                     // Off his lead and, unless a base was awarded, back to it.
                     assert!(gone > 1.5 && gone < 4.0, "play {}: {gone:.2} m off his lead on a pitch not hit", step.play);
-                    let walked = step.rules_events.iter().any(|e| matches!(e, bb_rules::Event::RunnerAdvanced { runner, .. } if runner == id));
                     if !walked {
                         assert!((knots.last().unwrap().1 - *standing).norm() < 1e-3, "play {}: he did not go back to his lead", step.play);
                     }

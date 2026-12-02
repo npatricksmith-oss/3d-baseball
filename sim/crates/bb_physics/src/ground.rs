@@ -19,12 +19,21 @@ pub struct Surface {
     pub mu_r: f64,
     /// σ of the bounce-normal tilt, rad.
     pub roughness: f64,
+    /// Ploughing loss, s/m (physics-spec §9.2): a bounce keeps 1 − plough·|c_n| of the
+    /// ball's tangential velocity and spin after the rigid-body impulse, for the energy the
+    /// ball loses deforming the turf or soil it digs into.
+    pub plough: f64,
 }
 
 // Rolling resistance [E]: 0.22 on dirt and 0.28 on grass give a 25 m/s grounder about
 // 110 m of roll. These values differ from physics-spec §9.1 (metrics ledger §5).
-pub const DIRT: Surface = Surface { e_ref: 0.50, k_s: 0.03, mu: 0.55, mu_r: 0.22, roughness: 0.026 };
-pub const GRASS: Surface = Surface { e_ref: 0.45, k_s: 0.03, mu: 0.45, mu_r: 0.28, roughness: 0.010 };
+// Ploughing [E], fitted to Brosnan & McNitt's survey of 15 skinned infields and 9 turf
+// fields (Penn State 2005 report, Tables 1 and 9): a ball at 40.2 m/s striking at 25° leaves
+// at 0.562 (dirt) and 0.479 (grass) of its speed (physics-spec §9.2).
+pub const DIRT: Surface = Surface { e_ref: 0.50, k_s: 0.03, mu: 0.55, mu_r: 0.22, roughness: 0.026, plough: PLOUGH_DIRT };
+pub const GRASS: Surface = Surface { e_ref: 0.45, k_s: 0.03, mu: 0.45, mu_r: 0.28, roughness: 0.010, plough: PLOUGH_GRASS };
+pub const PLOUGH_DIRT: f64 = 0.0092;
+pub const PLOUGH_GRASS: f64 = 0.0173;
 
 /// A simple park: fence distances down the lines and to center, wall height, infield dirt,
 /// and the walls of foul territory (physics-spec §9.5).
@@ -383,7 +392,14 @@ pub fn bounce(env: &FlightEnv, s: BallState, surf: &Surface, tilt: (f64, f64)) -
         r: n * -env.ball.radius,
     };
     match resolve(ball, Body::immovable(Vec3::ZERO), n, Material { e_n, e_t: 0.0, mu: surf.mu }) {
-        Ok(out) => BallState { r: Vec3::new(s.r.x, s.r.y, env.ball.radius), v: out.b1.v, w: out.b1.w },
+        Ok(out) => {
+            // Ploughing (physics-spec §9.2): the tangential velocity and the spin lose the same
+            // fraction, so a ball that left rolling still rolls.
+            let keep = (1.0 - surf.plough * cn).clamp(0.0, 1.0);
+            let vn = n * out.b1.v.dot(n);
+            let v = vn + (out.b1.v - vn) * keep;
+            BallState { r: Vec3::new(s.r.x, s.r.y, env.ball.radius), v, w: out.b1.w * keep }
+        }
         Err(_) => s,
     }
 }
@@ -539,6 +555,44 @@ mod tests {
         assert!(ke(&b) < ke(&s));
         // Friction makes a skidding ball pick up topspin (ω_x < 0 for +Y motion).
         assert!(b.w.x < 0.0);
+    }
+
+    /// Speed after a first bounce over speed before, for a spinless ball at `v` m/s striking
+    /// at `a` rad below the horizontal (the Pennbounce measure, physics-spec §9.2).
+    fn pace(surf: &Surface, v: f64, a: f64) -> f64 {
+        let env = FlightEnv::default_env();
+        let s = BallState { r: Vec3::new(0.0, 0.0, env.ball.radius), v: Vec3::new(0.0, v * m::cos(a), -v * m::sin(a)), w: Vec3::ZERO };
+        bounce(&env, s, surf, (0.0, 0.0)).v.norm() / v
+    }
+
+    /// Brosnan & McNitt's 2005 survey (Penn State turfgrass report, Tables 1 and 9): at
+    /// 40.2 m/s and 0.44 rad, skinned infields return 0.562 of the speed and turf 0.479.
+    #[test]
+    fn first_bounce_pace_matches_the_field_survey() {
+        assert!((pace(&DIRT, 40.2, 0.44) - 0.562).abs() < 0.01, "dirt {}", pace(&DIRT, 40.2, 0.44));
+        assert!((pace(&GRASS, 40.2, 0.44) - 0.479).abs() < 0.01, "grass {}", pace(&GRASS, 40.2, 0.44));
+    }
+
+    /// Not fitted: Brosnan, McNitt and Schlossberg 2007 (J. Testing and Evaluation 35(6),
+    /// Table 3) measured a mean pace of 0.443 at 0.61 rad against 0.539 at 0.44 rad (four
+    /// surfaces and both speeds pooled; the surface-by-angle term was not significant, Table 1),
+    /// a ratio of 0.822. The ploughing fit at 0.44 rad must predict it within 0.04.
+    #[test]
+    fn steeper_bounce_loses_pace_as_measured() {
+        let r = |s: &Surface| pace(s, 40.2, 0.61) / pace(s, 40.2, 0.44);
+        let pooled = 0.5 * (r(&DIRT) + r(&GRASS));
+        assert!((pooled - 0.822).abs() < 0.04, "pooled {pooled}");
+    }
+
+    /// Not fitted: Brosnan, McNitt and Schlossberg 2007 (Table 4, one field, 0.44 and 0.61 rad
+    /// pooled) measured natural turf's pace at 40.2 m/s as 0.355 ÷ 0.403 = 0.881 of that at
+    /// 31.0 m/s; the model gives 0.898. (Skinned infield goes the other way, 0.564 ÷ 0.511 =
+    /// 1.104 against the model's 0.948: a known disagreement, physics-spec §9.2, not tested.)
+    #[test]
+    fn grass_pace_falls_with_speed_as_measured() {
+        let p = |v: f64| 0.5 * (pace(&GRASS, v, 0.44) + pace(&GRASS, v, 0.61));
+        let r = p(40.2) / p(31.0);
+        assert!((r - 0.881).abs() < 0.03, "grass {r}");
     }
 
     /// Foul territory inside the walls, by counting a fine grid of points that are inside the
