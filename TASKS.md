@@ -1,6 +1,6 @@
 # Task List
 
-**Last updated:** 2026-12-01 (the batter-runner's turn at first merged).
+**Last updated:** 2026-12-02 (the measured ground bounce merged).
 
 What is next and what is open. Other files hold the rest:
 
@@ -17,7 +17,7 @@ Status: `[ ]` not started · `[~]` partly done · `[?]` needs an owner decision
 
 ## Resume here (2026-12-02)
 
-**State.** Q93: fouls parked; next zone targets (§4). Q88 bounce on its branch, review next.
+**State.** Q93: fouls parked; next zone targets (§4). Q88 measured ground bounce merged (runs 3.43 [3.46]); next: find the lost runs (owner).
 
 **Next:**
 - Sim: the throw's side of the race (§1).
