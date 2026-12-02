@@ -59,6 +59,13 @@ impl Default for Perception {
     }
 }
 
+/// Grade-50 Discipline bias b [E]: how strongly a batter leans to "strike" on a pitch he is
+/// unsure of. 0.9 → 1.4 (2026-12-02, owner Q94) with the pitchers' MLB zone targets: O-Swing
+/// 23% → about 29% (MLB 29%), swing rate 8.5–25.5 cm off the zone 17% → about 22% (Savant
+/// chase band 23%), walks 13% → about 9%. Refit after the perception scale (plate-discipline
+/// note §8).
+pub const DISCIPLINE_B50: f64 = 1.4;
+
 /// `Discipline`: logit(P̃) = c_D·logit(P) + b_D (agent-models §3.5).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Discipline {
@@ -68,7 +75,7 @@ pub struct Discipline {
 
 impl Default for Discipline {
     fn default() -> Self {
-        Self { c: 0.5, b: 0.9 }
+        Self { c: 0.5, b: DISCIPLINE_B50 }
     }
 }
 

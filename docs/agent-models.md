@@ -971,7 +971,7 @@ Defaults for an MLB-like population. **All values [E]** unless marked; `calibrat
 | `Blocking` | catcher lateral reach speed | m/s | 3.0 | σ 0.4 | 4.2 | 1.8 |
 | `Vision` | σ_ang; Weber w | mrad; — | 1.0; 0.10 | ρ 1.2 (both) | 0.58; 0.058 | 1.73; 0.173 |
 | `SpinRecognition` | σ_s0; τ_s | (type-likelihood units); s | 1.0; 0.08 | ρ 1.25 (both) | 0.51; 0.041 | 1.95; 0.156 |
-| `Discipline` | c_D; b_D | —; logits | 0.5; +0.9 (owner-directed calibration, 2026-11-11; were 1.0; 0.0) | σ 0.15; σ 0.25 | 0.95; +0.15 | 0.05; +1.65 |
+| `Discipline` | c_D; b_D | —; logits | 0.5; +1.4 (owner-directed calibration, 2026-11-11, b +0.9; b +1.4 with the pitchers' MLB zone targets, owner Q94, 2026-12-02; were 1.0; 0.0) | σ 0.15; σ 0.25 | 0.95; +0.65 | 0.05; +2.15 |
 | `ReadSkill` | read position σ at 30 m (outfield; infield 0.3); read velocity σ per axis, fraction of speed; τ_read (built 2026-11-15, `FielderAttrs::with_read`); declination σ of a ball on the ground (2026-11-24, §5.1) | m; —; s; ′ | 3.5; 0.04; 0.6; 3 | ρ 1.15 for the three σs (1.06 until 2026-11-17); τ_read ρ 1.06 (was 1.2, never used) | 2.30; 0.026; 0.50; 1.97 | 5.32; 0.061; 0.71; 4.56 |
 | `Anticipation` (§5.10) | σ of the pitch-location read; σ of the timing of the contact instant against the bat's sweep (× 2,312°/s = the bat-angle read σ); σ of the timing of the bat's launch against the ball in flight (the swing's lead; built 2026-11-13) | m; ms (deg); ms | 0.15; 40 (92); 75 | ρ 1.25 (all) | 0.077; 20.5 (47); 38.4 | 0.29; 78 (181); 146 |
 | `JumpRead` | T_jump | s | 0.15 | ρ 1.12 | 0.11 | 0.21 |
