@@ -61,7 +61,7 @@ index 789ce2d..34f3c02 100644
      // `adj=<m/s>` (Adjustability), `cut=<ms>` (adjustment cutoff before the aim time),
      // `phase=<fraction>` (phase-rate change); and of the swing's turn: `q=<ratio>` (hands' rate
 diff --git a/sim/crates/bb_world/src/pitch.rs b/sim/crates/bb_world/src/pitch.rs
-index a032cef..978f0a9 100644
+index a032cef..07f71e8 100644
 --- a/sim/crates/bb_world/src/pitch.rs
 +++ b/sim/crates/bb_world/src/pitch.rs
 @@ -77,6 +77,11 @@ pub fn resolve_pitch(env: &FlightEnv, release: BallState, swing: Option<&dyn Bat
@@ -76,7 +76,7 @@ index a032cef..978f0a9 100644
  /// [`resolve_pitch`] for a pitch whose flight (from [`pitch_flight`]) is already known.
  pub fn resolve_flight(env: &FlightEnv, flight: Trajectory, swing: Option<&dyn BatPose>, bat: &BatModel) -> PitchResolution {
      let mut pitch = flight;
-@@ -90,7 +95,32 @@ pub fn resolve_flight(env: &FlightEnv, flight: Trajectory, swing: Option<&dyn Ba
+@@ -90,7 +95,47 @@ pub fn resolve_flight(env: &FlightEnv, flight: Trajectory, swing: Option<&dyn Ba
          Some(s) => match detect(&pitch, s, &bat.profile, &env.ball) {
              Detection::Miss(c) => SwingResult::Miss(c),
              Detection::Contact(cp) => {
@@ -85,8 +85,23 @@ index a032cef..978f0a9 100644
 +                let mut res = resolve_contact(&cp, &bat.profile, &bat.mass, &bat.contact, &env.ball);
 +                let g = TRIAL_TILT_GAIN_MILLI.load(std::sync::atomic::Ordering::Relaxed) as f64 * 1e-3;
 +                let off = TRIAL_PULL_OFFSET_MILLIDEG.load(std::sync::atomic::Ordering::Relaxed) as f64 * 1e-3;
-+                if off > 0.0 {
++                let la_max = std::env::var("BB_PULL_MAX_LA").ok().and_then(|v| v.parse::<f64>().ok()).unwrap_or(90.0);
++                let la_now = bb_math::m::atan2(res.ball_after.v.z, res.ball_after.v.x.hypot(res.ball_after.v.y)) * 180.0 / std::f64::consts::PI;
++                if off > 0.0 && la_now < la_max {
 +                    let turn = off * std::f64::consts::PI / 180.0;
++                    let (c, sn) = (bb_math::m::cos(turn), bb_math::m::sin(turn));
++                    let rot = |v: Vec3| Vec3::new(c * v.x - sn * v.y, sn * v.x + c * v.y, v.z);
++                    res.ball_after.v = rot(res.ball_after.v);
++                    res.ball_after.w = rot(res.ball_after.w);
++                }
++                if std::env::var("BB_SPRAY_NOISE").is_ok() {
++                    // TRIAL: extra spray scatter by launch band, to MLB's spray−AD SD (collision-targets §2).
++                    let sig = if la_now < 0.0 { 23.0 } else if la_now < 10.0 { 16.0 } else if la_now < 25.0 { 13.0 } else if la_now < 35.0 { 0.0 } else if la_now < 50.0 { 12.0 } else { 15.0 };
++                    let mut hsh = cp.t.to_bits() ^ cp.ball.r.x.to_bits().rotate_left(17) ^ cp.ball.r.z.to_bits().rotate_left(41);
++                    let mut nx = || { hsh ^= hsh << 13; hsh ^= hsh >> 7; hsh ^= hsh << 17; ((hsh >> 11) as f64 + 0.5) / (1u64 << 53) as f64 };
++                    let (u1, u2) = (nx(), nx());
++                    let zz = bb_math::m::sqrt(-2.0 * bb_math::m::ln(u1)) * bb_math::m::cos(2.0 * std::f64::consts::PI * u2);
++                    let turn = sig * zz * std::f64::consts::PI / 180.0;
 +                    let (c, sn) = (bb_math::m::cos(turn), bb_math::m::sin(turn));
 +                    let rot = |v: Vec3| Vec3::new(c * v.x - sn * v.y, sn * v.x + c * v.y, v.z);
 +                    res.ball_after.v = rot(res.ball_after.v);
