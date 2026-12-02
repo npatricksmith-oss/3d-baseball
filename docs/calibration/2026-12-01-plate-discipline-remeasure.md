@@ -316,3 +316,23 @@ Sample: Baseball Savant pitch CSV (`statcast_search/csv`, `type=details`), regul
 - **The sim's fair spray against MLB's** (spray − AD, right-handed batters, pull-positive; collision-targets §2): below 0° launch +8.3 (MLB +17.3), 0–10° −1.9 (+11.3), 10–25° −8.7 (+5.1), 25–35° −15.6 (−1.4), 35–50° −22.9 (−7.7), 50°+ −30.1 (−17.0). So the level is 9–15° short at every launch band, and the SD is 14–19° against 16–27°.
 - **Trial: give fair spray MLB's level and spread.** Every ball turned 13° to the pull side, plus a random turn by launch band (σ 23/16/13/0/12/15°, the SD MLB has beyond the sim's). Fouls 35.8% (pull line 8.7, opposite 18.8, backward 8.3), K% 9.0. Below −30° launch 24% foul (MLB 57); −30 to −10°, 22% (41); −10 to 10°, 23% (22); 10–25°, 34% (37); 25–40°, 42% (47). Level alone 32.0%, spread alone 37.5%.
 - **Reading.** With the direction of contact as wide and as pulled as MLB's, the medium and high bands come close, but steep grounders still foul at less than half of MLB's rate. So the missing fouls at steep launch are not a direction effect. What happens to a ball driven into the ground next to the plate is the candidate: by rule a batted ball that touches the batter in the box is foul (OBR 5.09(a)(7), per [Umpire Bible](https://umpirebible.com/index.php/rules-batting/batter-touched-by-live-ball); rule text not read), and the plate area and the box are where a −30° to −60° ball first lands. The sim has no batter's body for the ball to hit. Next: measure where MLB's steep fouls stop (Savant `hit_distance_sc` on fouls, §11) and where the sim's steep balls first land and pass the batter's feet. Not checked independently.
+
+## 13. Steep contact: distance and exit speed, fouls against fair balls (2026-12-02)
+
+Same six-day sample as §11. Script: [steep_foul_distance.py](../../analysis/statcast/steep_foul_distance.py). Question: do MLB's steep fouls stop within a few feet, as a ball that hits the plate or the batter would (rule 5.09(a)(7))? Percentiles p10 / p25 / p50 / p75 / p90; distance `hit_distance_sc` in ft, exit speed `launch_speed` in mph.
+
+| Hand, launch angle, kind | n | Distance | Exit speed |
+|---|---|---|---|
+| RHB < −30°, foul | 259 | 1 / 2 / 2 / 3 / 4 | 53 / 61 / 70 / 79 / 88 |
+| RHB < −30°, fair | 149 | 1 / 1 / 2 / 3 / 4 | 51 / 63 / 75 / 84 / 91 |
+| RHB −30 to −10°, foul | 202 | 3 / 4 / 5 / 6 / 8 | 61 / 71 / 80 / 90 / 98 |
+| RHB −30 to −10°, fair | 284 | 4 / 5 / 6 / 9 / 10 | 66 / 75 / 90 / 99 / 103 |
+| LHB < −30°, foul | 175 | 1 / 2 / 2 / 3 / 4 | 47 / 56 / 66 / 75 / 83 |
+| LHB < −30°, fair | 101 | 1 / 1 / 2 / 3 / 4 | 46 / 63 / 73 / 81 / 85 |
+| LHB −30 to −10°, foul | 196 | 3 / 4 / 5 / 7 / 9 | 62 / 73 / 82 / 91 / 97 |
+| LHB −30 to −10°, fair | 230 | 4 / 5 / 7 / 8 / 10 | 72 / 79 / 92 / 97 / 102 |
+
+- **Fouls with no launch data:** RHB 440 of 2,391 (18.4%; 139 tips), LHB 336 of 2,053 (16.4%; 104 tips). Their launch angle is unknown, so they cannot be put in a band.
+- **The distance cannot answer the question.** For steep contact, `hit_distance_sc` is the distance to the first bounce: fair grounders, which run on into the field, have the same 1–4 ft (< −30°) and 4–10 ft (−30 to −10°) as fouls. A ball that bounces off the plate and a ball that bounces in front of it look the same. (This reading of the field comes from the fair rows, not from a Savant definition.)
+- **What the data does show.** Steep fouls are a little softer than fair balls at the same angle: median exit speed 4–10 mph lower (−30 to −10°: 80–82 against 90–92 mph), and first bounce about 1–2 ft shorter. Most steep fouls still leave the bat at 60–90 mph, which is enough to reach foul ground fast after one bounce off the plate or near it. A foul off the batter's own body cannot be told from this data; if Statcast loses such balls, they are among the 16–18% with no launch data.
+- **Reading.** Public data neither confirms nor rules out fouls off the plate or the batter. It does not show a separate group of steep fouls that stop dead.
