@@ -47,33 +47,36 @@ index da05f8f..e62c13f 100644
      let alpha = i.attack_angle + p.plane_tilt;
      let effort_scale = 1.0 + p.effort;
 diff --git a/sim/crates/bb_game/examples/foul_diag.rs b/sim/crates/bb_game/examples/foul_diag.rs
-index 789ce2d..70834e8 100644
+index 789ce2d..34f3c02 100644
 --- a/sim/crates/bb_game/examples/foul_diag.rs
 +++ b/sim/crates/bb_game/examples/foul_diag.rs
-@@ -218,6 +218,8 @@ fn measure(mu: &Matchup, p: &PitchRecord) -> Option<Sw> {
+@@ -218,6 +218,9 @@ fn measure(mu: &Matchup, p: &PitchRecord) -> Option<Sw> {
  }
  
  fn main() {
++    if let Ok(v) = std::env::var("BB_PULL_OFFSET") { bb_world::pitch::TRIAL_PULL_OFFSET_MILLIDEG.store((v.parse::<f64>().unwrap() * 1e3) as u64, std::sync::atomic::Ordering::Relaxed); }
 +    if let Ok(v) = std::env::var("BB_TILT_GAIN") { bb_world::pitch::TRIAL_TILT_GAIN_MILLI.store((v.parse::<f64>().unwrap() * 1e3) as u64, std::sync::atomic::Ordering::Relaxed); }
 +    if let Ok(v) = std::env::var("BB_DIR_SIGMA_DEG") { bb_agents::motor::TRIAL_DIR_SIGMA_UDEG.store((v.parse::<f64>().unwrap() * 1e6) as u64, std::sync::atomic::Ordering::Relaxed); }
      // Positional arguments, then `key=value` counterfactuals of the mid-swing correction:
      // `adj=<m/s>` (Adjustability), `cut=<ms>` (adjustment cutoff before the aim time),
      // `phase=<fraction>` (phase-rate change); and of the swing's turn: `q=<ratio>` (hands' rate
 diff --git a/sim/crates/bb_world/src/pitch.rs b/sim/crates/bb_world/src/pitch.rs
-index a032cef..e019835 100644
+index a032cef..978f0a9 100644
 --- a/sim/crates/bb_world/src/pitch.rs
 +++ b/sim/crates/bb_world/src/pitch.rs
-@@ -77,6 +77,9 @@ pub fn resolve_pitch(env: &FlightEnv, release: BallState, swing: Option<&dyn Bat
+@@ -77,6 +77,11 @@ pub fn resolve_pitch(env: &FlightEnv, release: BallState, swing: Option<&dyn Bat
      resolve_flight(env, pitch_flight(env, release), swing, bat)
  }
  
++/// TRIAL ONLY: fixed pull turn of every batted ball, millidegrees (RHB).
++pub static TRIAL_PULL_OFFSET_MILLIDEG: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 +/// TRIAL ONLY: extra tilt-and-undercut gain, ×1000.
 +pub static TRIAL_TILT_GAIN_MILLI: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 +
  /// [`resolve_pitch`] for a pitch whose flight (from [`pitch_flight`]) is already known.
  pub fn resolve_flight(env: &FlightEnv, flight: Trajectory, swing: Option<&dyn BatPose>, bat: &BatModel) -> PitchResolution {
      let mut pitch = flight;
-@@ -90,7 +93,24 @@ pub fn resolve_flight(env: &FlightEnv, flight: Trajectory, swing: Option<&dyn Ba
+@@ -90,7 +95,32 @@ pub fn resolve_flight(env: &FlightEnv, flight: Trajectory, swing: Option<&dyn Ba
          Some(s) => match detect(&pitch, s, &bat.profile, &env.ball) {
              Detection::Miss(c) => SwingResult::Miss(c),
              Detection::Contact(cp) => {
@@ -81,6 +84,14 @@ index a032cef..e019835 100644
 +                #[allow(unused_mut)]
 +                let mut res = resolve_contact(&cp, &bat.profile, &bat.mass, &bat.contact, &env.ball);
 +                let g = TRIAL_TILT_GAIN_MILLI.load(std::sync::atomic::Ordering::Relaxed) as f64 * 1e-3;
++                let off = TRIAL_PULL_OFFSET_MILLIDEG.load(std::sync::atomic::Ordering::Relaxed) as f64 * 1e-3;
++                if off > 0.0 {
++                    let turn = off * std::f64::consts::PI / 180.0;
++                    let (c, sn) = (bb_math::m::cos(turn), bb_math::m::sin(turn));
++                    let rot = |v: Vec3| Vec3::new(c * v.x - sn * v.y, sn * v.x + c * v.y, v.z);
++                    res.ball_after.v = rot(res.ball_after.v);
++                    res.ball_after.w = rot(res.ball_after.w);
++                }
 +                if g > 0.0 {
 +                    // TRIAL: extra horizontal turn −g·θV·θimp (degrees, pull positive for a RHB).
 +                    let a = s.at(cp.t).axis;
