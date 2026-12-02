@@ -96,3 +96,52 @@ Owner Q87 = fouls first. Measured, nothing changed. `foul_diag 3000` (average R/
 1. **The swing's turn near contact.** Refit the swing so the sweet spot turns at MLB's rate near contact (attack direction 1.48° per inch of depth, swing length about 7.2 ft), from the swing's own measured shape, not a fitted foul rate. Late swings then push the ball to the opposite field and early ones pull it, as owner Q64 asked. Downstream: the fielders' spray reads and the bat's turning rate used in the live play (`live.rs`, `play.rs`) are refit mechanically, so this step needs a window when no other thread changes `live.rs`.
 2. **Topped balls on time.** Find a source for how real topped balls go foul (off the plate, the dirt in front of it, or the batter) before any physics change.
 3. **The early timing** goes with step 3 of §4 (the changeup read and perception).
+
+### 6.2 Correction after the first Q89 measurements (2026-12-02)
+
+Owner Q89 = refit the swing's turn first. Before any change, two checks (`turn_probe`, new; `foul_diag 3000 [timing σ ms] - [perception]`) show that §6's cause 1 was read wrongly.
+
+- **Swing length is not a fault.** The 9.9 ft comes from Fortenbaugh's full launch arc, which the owner kept (PLAN D23, 2026-11-29; agent-models §3.6). Savant's 7.2 ft starts later.
+- **A late swing does push the ball.** Cage, average RHB, middle four-seamer, the same planned swing shifted in time: 16 ms late gives attack direction −14°, 16 ms early +12°. With timing alone the slope is +1.18° per inch out front (five pitch locations, 1.07–1.30), against Statcast's +1.48. The 0.91 in games is lower because depth there also varies for other reasons. Only the hands' rate ratio q and the hand-arc center x_C move the slope (q 0.15 → 1.38, x_C −0.9 m → 1.36); bump widths and peaks do not. So the turn is about 20% slow: a real but smaller part.
+- **The main part is timing.** The sim's batters are rarely late. Their timing errors are small and one-sided: the spread comes from being fooled early by off-speed pitches. With less perception noise the attack direction centers on 0 but narrows (perception 1.0: p10 −10°, p90 +9°; MLB −25°, +23°) and fouls stay at 30%.
+- **Counterfactual: wider execution timing** (PA lab, average R/R, 3,000 PAs; timing σ at grade 50 now 6 ms × miss scale 1.4):
+
+| timing σ, perception | fouls % of contact | contact % | AD p10 / p50 / p90 ° | K% |
+|---|---|---|---|---|
+| 6 ms, 2.9 (now) | 31.5 | 62.0 | −8 / +6 / +31 | 26.7 |
+| 12 ms, 2.0 | 35.8 | 73.0 | −16 / +2 / +24 | 15.4 |
+| 18 ms, 2.0 | 39.0 | 65.6 | −22 / +3 / +31 | 22.0 |
+| 18 ms, 1.5 | 38.8 | 74.9 | −23 / +1 / +27 | 12.3 |
+| MLB | 52.5 | 76 | −25 / ≈0 / +23 | 22.5 |
+
+With about 18 ms of symmetric timing scatter the attack directions match MLB's spread and fouls reach about 39%. The rest of the gap is cause 2 (topped balls on time) and the 20% slow turn. These are counterfactuals, not proposals: the timing σ of 6 ms is a grade anchor from lab interception (agent-models §10), and where real batters' extra scatter comes from (their judgment of arrival time, or their swing start) needs a source before anything changes.
+
+**Revised proposal (owner to rule: Q90, replaces Q89's order).** (1) Find a measured value for hitters' contact-timing scatter, or derive it from Statcast's intercept depth by batter, and decide where it belongs (perception or execution). (2) Build it and refit perception down into its range in the same step, since the two trade against each other. (3) Then the swing's turn (q and x_C, against Statcast's 1.48° per inch). (4) Then topped balls.
+
+### 6.3 Q90: the timing scatter, sourced (2026-12-02)
+
+Owner Q90 = source the timing scatter first.
+
+- **Lab studies do not give it.** Higuchi et al. 2016 (PLoS ONE 11(2): e0148498; ten college hitters against a pitching machine at fixed speed) report contact scatter along the bat (49–53 mm) and across it (17–19 mm), but no timing figure for the pitcher-to-catcher direction. Nakashima et al. 2025 (Front. Sports Act. Living, PMC11985794) give the timing window for sweet-spot contact (9.4 ± 6.3 ms), not the hitters' scatter. Neither has pitch-to-pitch speed uncertainty, which is the game's main timing problem.
+- **Statcast gives it indirectly, and the sim already matches it closely.** The intercept depth relative to each batter's own mean (R13 F6, already in `foul_diag`) is the game measure of contact timing. Its SD by outcome, sim (MLB): fair pulled 5.6 (6.5) in, fair opposite 6.1 (7.5), foul 8.5 (10.2). The sim's timing scatter is about 85% of MLB's. The 18 ms trial of §6.2 overshoots it (foul 14.6 in, whiff 28.1 against 10.2 and 15.6) and still leaves fair-ball attack directions short (SD 9.4 and 12.5° against 14 and 19). **So §6.2's reading was wrong too: wider timing is not the fix.**
+- **What is short is the direction for a given depth.** Attack-direction SD of fair balls is about half of MLB's (7.1 and 7.8° against 14 and 19). Two parts: (a) the turn per inch of depth, 0.91° in games and 1.18° in the cage against 1.48°; perception noise lowers it in games (1.20 at perception 1.0, 0.91 at 2.9); (b) MLB's direction varies from swing to swing apart from depth (correlation 0.87; in the sim 0.93, and the planned direction is a fixed function of location). Separately, (c) the sim's batters are early on average (mean attack direction +8.8°, MLB about 0).
+- **Next, under Q89 as ruled:** the swing's turn near contact, with Statcast's +1.48° per inch as the target. The only template values that move it are the hands' rate ratio q and the hand-arc center x_C (both [E], no source). Then (b) and (c).
+
+### 6.4 The swing's turn tried, and where the gap is (2026-12-02)
+
+`foul_diag` takes `q=` and `cx=` now (counterfactuals of the swing's turn). PA lab, average R/R, 3,000 PAs:
+
+| hands' rate ratio q | turn in the cage, ° per inch | in games-like PAs | fouls % of contact | fair-ball AD SD, pulled / opposite ° | swing length ft |
+|---|---|---|---|---|---|
+| 0.32 (now) | 1.18 | 0.91 | 31.5 | 7.1 / 7.8 | 9.9 |
+| 0.2 | 1.34* | 1.00 | 31.9 | 7.7 / 8.8 | 9.1 |
+| 0.1 | 1.47 | 1.09 | 32.5 | 8.2 / 9.7 | 8.4 |
+| MLB | | 1.48 | 52.5 | 14 / 19 | 7.2 |
+
+\* with λ_c 45°; q 0.2 alone not run in the cage.
+
+**The turn adds about one point of fouls.** Q89's change, done to Statcast's turn rate, would not close the gap.
+
+**Where the gap is: the spread of direction around the swing's path at low launch.** Fair balls, spray minus attack direction, SD by launch band, sim (MLB right-handed, collision-targets §2): below 0° 14.7 (27.2), 0–10° 13.6 (22.1), 10–25° 17.1 (21.7), 25–35° 16.9 (16.5), 35–50° 16.0 (21.9). At fly-ball launch the sim's spread is MLB's; on grounders and low liners it is about 60% of MLB's. That is where the foul shortfall is (§6), and the re-weighting of §6 (MLB's foul rate per attack direction gives 46%) points the same way: at a given swing direction, real low contact scatters more widely and goes past the lines more often.
+
+**Proposed next (owner, Q91):** find the physical source of that scatter before any change: what turns a topped or low-launch ball sideways in a real collision (the bat's face angle against its path varying from swing to swing; contact above the ball's center on a bat sloped about 30° down; the ball's spin and the bat's roundness), measured in the cage against the Statcast spread, and with a published source for any new value. No game change until then.

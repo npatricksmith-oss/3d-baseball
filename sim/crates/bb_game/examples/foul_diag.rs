@@ -220,7 +220,8 @@ fn measure(mu: &Matchup, p: &PitchRecord) -> Option<Sw> {
 fn main() {
     // Positional arguments, then `key=value` counterfactuals of the mid-swing correction:
     // `adj=<m/s>` (Adjustability), `cut=<ms>` (adjustment cutoff before the aim time),
-    // `phase=<fraction>` (phase-rate change).
+    // `phase=<fraction>` (phase-rate change); and of the swing's turn: `q=<ratio>` (hands' rate
+    // ratio at contact), `cx=<m>` (hand-arc center x).
     let args: Vec<String> = std::env::args().collect();
     let pos = |i: usize| args.iter().filter(|a| !a.contains('=')).nth(i).cloned();
     let flag = |k: &str| args.iter().find_map(|a| a.strip_prefix(&format!("{k}=")).and_then(|v| v.parse::<f64>().ok()));
@@ -245,6 +246,12 @@ fn main() {
     }
     if let Some(v) = flag("cut") {
         mu.template.adj_cutoff_s = v / 1000.0;
+    }
+    if let Some(v) = flag("q") {
+        mu.template.hand_rate_ratio = v;
+    }
+    if let Some(v) = flag("cx") {
+        mu.template.center_x = v;
     }
     if let Some(v) = flag("phase") {
         mu.template.adj_phase_frac = v;
@@ -495,6 +502,9 @@ fn statcast_tables(sws: &[Sw]) {
             m(&|s| s.launch_dir - s.ad),
             m(&|s| s.land_dir - s.launch_dir)
         );
+        let d: Vec<f64> = b.iter().map(|s| s.land_dir - s.ad).collect();
+        let md = mean(&d);
+        println!("      spray − AD SD {:.1} (MLB right-handed SD 27.2 / 22.1 / 21.7 / 16.5 / 21.9 / 22.8 by band, collision-targets §2)", (d.iter().map(|x| (x - md) * (x - md)).sum::<f64>() / d.len().max(1) as f64).sqrt());
     }
     let band: Vec<&&Sw> = fair.iter().filter(|s| s.la >= 0.0 && s.la < 50.0).collect();
     let fit = |g: &dyn Fn(&Sw) -> f64| {
