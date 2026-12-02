@@ -716,10 +716,10 @@ fn a_ground_single_with_a_runner_in_scoring_position_gives_every_infielder_his_j
             variants.push((format!("{name}, turn {turn}"), turned(text, f64::from(turn), None)));
         }
     }
-    // (Play 102 mirrored 4% harder as well since the measured ground bounce, physics-spec §9.2,
+    // (Play 102 mirrored 8% harder as well since the measured ground bounce, physics-spec §9.2,
     // 2026-12-02: as struck, no single to left is fielded in front any more.)
     for turn in -30..=30 {
-        variants.push((format!("play 102 mirrored 4% harder, turn {turn}"), mirrored(&harder(&p102, 1.04), f64::from(turn))));
+        variants.push((format!("play 102 mirrored 8% harder, turn {turn}"), mirrored(&harder(&p102, 1.08), f64::from(turn))));
     }
     let mut checked = std::collections::BTreeMap::new();
     for (label, text) in &variants {

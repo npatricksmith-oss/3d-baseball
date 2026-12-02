@@ -7194,6 +7194,14 @@ impl<'a> Sim<'a> {
                 taken.push(c);
             }
         }
+        // A second baseman who has left second to the shortstop, with the first baseman still
+        // on first and the throw to come home (a runner in scoring position), goes to first at
+        // once: the first baseman is about to go out as the cutoff home, and first is then his
+        // (owner, 2026-12-02: he stood 0.37 s with no job between the two). Until the first
+        // baseman leaves, two men are on their way to first.
+        if o == 3 && !ss_busy && job(5) == Role::Cover(2) && job(2) == Role::Cover(1) && self.relay_base(false, o) == 4 && matches!(self.f[3].role, Role::Idle | Role::Backup | Role::Cover(2)) {
+            return Some(1);
+        }
         None
     }
 
