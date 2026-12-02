@@ -29,6 +29,8 @@ Numbers are only comparable within one seed set and game count. The standard set
 
 ## 1. Where the numbers stand
 
+*Update 2026-12-02 (pitchers' zone targets and the chase lean, Q94): runs 3.90 → 4.33 [3.87 → 4.30]; Zone% 55 → 50; O-Swing 24.7 → 29.5; BB% 7.9 → 9.5 [8.4 → 9.2]; K% 22.0 → 20.8 [21.9 → 20.1]. See the newest row in §3.*
+
 *Update 2026-12-02 (outfield arm against Statcast's measure, Q88, after its review): runs 3.81 → 3.90 [3.83 → 3.87]; outfield grade-50 arms 85.4/87.5/88.6 mph; first to third 21.5% (MLB 30.9%), second to home 53.0% (61.7%), triples 135 per 300 games (about 84). See the newest row in §3.*
 
 *Update 2026-12-02 (rounding a base, Q88): runs 4.08 → 3.81 [4.13 → 3.83]; triples 279 → 125 per 300 games (MLB about 84); first to third on a single 25.9% → 20.9% (MLB 30.9%); second to home 61.9% → 50.8% (MLB 61.7%); first to home on a double 52.2% → 47.0% (MLB 38%). Runners' times now match Statcast; the gap is on the throw's side. See the newest row in §3.*
@@ -229,6 +231,12 @@ The "5.48" at the top of the last block is a coincidence of two samples: the div
 ## 3. The rows
 
 Hit rates are per ball in play of that type. "Seed 5" and "seed 2" mean `sim-cli games --seed` with 1,024 games unless a row says otherwise.
+
+### 2026-12-02 (300 games each at `--seed 0` and `--seed 1000`)
+
+| Task | Commit | What changed | Numbers (before → after) | Cause | Open |
+|---|---|---|---|---|---|
+| **Pitchers' zone targets and the batter's chase lean (owner Q87 step 2, Q94; [note §7–§8](calibration/2026-12-01-plate-discipline-remeasure.md#7-step-2-pitchers-zone-targets-2026-12-02-branch-claudeproject-thread-dk1ks2-base-e2e89f0-not-merged))** | main `e2e89f0` → `claude/project-thread-dk1ks2` `8c8aaab` | Pitchers aim in the zone per pitch type and count so arrivals meet MLB's zone shares (`aim_in_zone_share`), chase aims 5–17 cm off the edge; grade-50 Discipline b 0.9 → 1.4 (`DISCIPLINE_B50`) | Runs 3.90 → 4.33 [3.87 → 4.30]; GB/LD/FB/PU hits .301/.666/.103/.008 → .302/.684/.106/.007 [.304/.664/.110/.004 → .314/.686/.106/.006]; HR/PA 2.74% → 2.65% [2.65% → 2.75%]; K% 22.0 → 20.8 [21.9 → 20.1]; BB% 7.9 → 9.5 [8.4 → 9.2]; reached on BIP 32.9% → 33.9% [33.0% → 34.4%]; PA/team-game 37.8 → 38.8 [38.1 → 38.6]; pitches/game 236 → 238 [238 → 234]; Zone% 55.3 → 50.1 [55.5 → 50.2]; O-Swing 24.7 → 29.5 [24.4 → 29.3]; Z-Swing 66.0 → 71.3; P/PA 3.13 → 3.08 [3.12 → 3.05] (`run_env_diag`) | Fewer strikes and more chases: zone shares by type and count now MLB's; more walks (zone change alone gave 13.0%), fewer strikeouts | Line-drive hits +.018 in both sets: not explained. Waste-band swings 12.8% (MLB 5%) and Z-Swing 71% (about 67%): the perception scale's blur (2.9), to refit in Q87 step 4. P/PA still far below band (fouls parked, Q93) |
 
 ### 2026-12-01 (300 games each at `--seed 0` and `--seed 1000`)
 

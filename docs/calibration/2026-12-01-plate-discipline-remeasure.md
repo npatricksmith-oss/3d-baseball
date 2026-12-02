@@ -189,3 +189,24 @@ The owner sent both papers (copies in the project files). Neither measures the b
 | Runs/team-game | 3.90 [3.87] | 4.51 [4.60] | 4.4 |
 
 The zone shares now match MLB by type and by count. **But walks go from 7.9% to 13.0%.** Pitches further from the zone are not chased: swing rate in the chase band (8.5–25.5 cm out) stays 17%, and O-Swing falls to 23%. The change exposes the low chase rate that step 5 was to fix last; it cannot be merged on its own. Owner decision Q94.
+
+## 8. The chase lean, with the new zone targets (2026-12-02, owner Q94: fix both, merge together)
+
+**Where the swings are** (`chase_band_probe`, new; games; bands from the zone's edge widened by the ball's radius, 8.5 cm either side of it for the shadow; MLB swing rates from Savant's swing/take, league average 2024 via [FanGraphs](https://blogs.fangraphs.com/joey-ortiz-is-succeeding-strangely/) and 2019 via [FanGraphs](https://blogs.fangraphs.com/where-mike-trout-stands-out-most/); MLB shares of pitches by band from [FanGraphs 2021–22](https://blogs.fangraphs.com/who-makes-the-best-swing-decisions-in-baseball/), read from a summary, not checked line by line). With the new aims, the pitches' spread over the bands is MLB's: heart 28.5%, shadow 41.4%, chase 23.6%, waste 6.4% (MLB about 26 / 42 / 22 / 9). The swings were not:
+
+| Band | Swing%, zone targets only (b 0.9) | b 1.2 | b 1.5 | c 0.35, b 1.2 | MLB |
+|---|---|---|---|---|---|
+| Heart | 70.8 | 74.7 | 77.4 | 73.9 | 73 |
+| Shadow, in the zone | 55.9 | 61.2 | 65.6 | 62.8 | 59.9 |
+| Shadow, just off | 34.8 | 40.6 | 45.0 | 43.1 | 43.6 |
+| Chase | 16.9 | 20.6 | 23.3 | 25.0 | 23 |
+| Waste | 8.7 | 10.0 | 12.8 | 13.9 | 5 |
+| O-Swing / BB% | 23.1 / 12.8 | 27.3 / 10.8 | 30.6 / 8.8 | 30.7 / 9.7 | 29 / 8.3 |
+
+(100 games each, seed 0.) The batter's belief is already blurry: at commit he gives a pitch in the chase band 0.27 to be a strike and one in the waste band 0.21. What holds him back is the take side of his value model: Discipline's bias b, which leans him toward "strike" when unsure. A flatter c adds waste swings for no more chase, so only b moves.
+
+**Adopted: b 0.9 → 1.4** (`DISCIPLINE_B50`), the middle of the b 1.2–1.5 runs. Standard run, final commit (300 games, seeds 0 [1000]): Zone% 50.1 [50.2], O-Swing 29.5 [29.3], swing rate shadow just off / chase / waste 44.0 / 22.3 / 12.4 (MLB 43.6 / 23 / 5), Z-Swing 71.3 (MLB about 67), BB% 9.5 [9.2], K% 20.8 [20.1], P/PA 3.08 [3.05], runs 4.33 [4.30].
+
+**Left open.** Waste-band swings are 2.5 times MLB's and in-zone swings a few points high: with the perception scale at 2.9 the batter cannot tell a waste pitch from a chase pitch (beliefs 0.23 and 0.27). Step 4 (refit perception within 0.5–2.0) is expected to sharpen that, and b gets refit with it. Pitches per PA stay low because fouls are still 29% of contact (parked, Q93).
+
+**Two timeline faults found by the new games** (presentation only): a runner jogging to an awarded base got a knot at the same time as his last one (seed 3 play 10), and a runner-track test bound (0.1 mm) was tighter than the chord's sag at the shuffle's 15 m/s² (0.75 mm). Both fixed in `timeline.rs`.
