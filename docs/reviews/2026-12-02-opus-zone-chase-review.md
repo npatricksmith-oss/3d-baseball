@@ -89,4 +89,10 @@ What this shows:
 
 ## Resolution
 
-Open.
+Fixed at `bec9301` (author thread), re-measured and merged.
+
+- **P1-1 fixed.** Two-strike targets per count from the reviewer's sample (0-2 30.6, 1-2 37.7, 2-2 46.6, 3-2 59.6%), ahead/even/behind 45.5/51.7/56.9% (`zone_target`). `zone_targets.rs` now also checks the two-strike group (0.37–0.48; MLB 42.1%). Probe: two strikes 34.5 → 40.5%.
+- **P2-1 fixed.** `zone_arrive_if_in(ty, central)`: +0.08 when aiming toward the middle (behind). Behind 63.6 → 58.6%.
+- **P2-2 fixed in the text; b refit and kept at 1.4.** Note §8 and the ledger now say the waste-band and in-zone excess is b's, and give the MLB band values on the probe's rule. Refit after P1-1 (note §8.1): b 0.9 / 1.1 / 1.25 / 1.4 give O-Swing 22.8 / 25.0 / 26.9 / 28.9 and Z-Swing 64.6 / 67.2 / 69.4 / 70.9; b is a uniform lean and cannot fit both. Kept at 1.4, fitted to O-Swing as the review asks (walks 8.5%); the Z-Swing and waste costs are stated in the ledger, the note and the constant's comment, for the perception refit (Q87 step 4).
+- **P3-1 fixed.** The test comment now derives the bound from the ramp (2.9 m/s²) and `BRAKE_MPS2` (4.75 m/s²).
+- **P3-2.** The common belief for every pitcher is recorded in agent-models §2.4. The other points are diagnostic only; not changed. No re-review: the fixes are small and test-covered (CLAUDE.md "Pace").

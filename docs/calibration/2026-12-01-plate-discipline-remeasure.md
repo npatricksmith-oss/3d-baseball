@@ -168,7 +168,7 @@ The owner sent both papers (copies in the project files). Neither measures the b
 
 - **Q93 ruled (2026-12-02): owner chose "park fouls, go to next step".** The foul share stays a recorded gap; the next plate-discipline step is the pitchers' zone targets (§4), then the changeup read.
 
-## 7. Step 2: pitchers' zone targets (2026-12-02, branch `claude/project-thread-dk1ks2`, base `e2e89f0`; not merged)
+## 7. Step 2: pitchers' zone targets (2026-12-02, branch `claude/project-thread-dk1ks2`, base `e2e89f0`; merged with §8)
 
 **What pitchers did.** One in-zone aim share per count group for every pitch type (42/55/72/38% ahead/even/behind/two strikes), and chase aims only 3–13 cm outside the edge. With the command spread (about 13–16 cm rms each way, `zone_target_probe`), a third of chase aims still arrived in the zone. Changeups arrived in the zone 55% of the time (MLB 39%).
 
@@ -228,4 +228,4 @@ The zone shares now match MLB by type and by count. **But walks go from 7.9% to 
 | **1.4** | **28.9** | **70.9** | 76.5 / 22.0 / 11.1 | **8.5** | 21.5 | 3.07 |
 
   b is a uniform lean, so no value fits both O-Swing and Z-Swing: b 1.1 fits Z-Swing and leaves walks at 9.9%; b 1.4 fits O-Swing and walks and swings 3 points too often in the zone and 3 points too often at waste pitches. **Kept at 1.4** (fitted to O-Swing, as the review asks), with those costs stated here and in the ledger. A batter who can tell a waste pitch from a chase pitch needs a sharper eye, which is step 4 (perception refit within 0.5–2.0), when b is refit again.
-
+- **Final standard run** (`daca86e` → `bec9301`, 300 games, seeds 0 [1000]): runs 3.43 → 3.52 [3.46 → 3.60], BB% 8.2 → 8.6 [8.3 → 8.8], K% 21.6 → 21.6 [22.0 → 21.1], Zone% 55.1 → 50.4, O-Swing 24.3 → 28.9, Z-Swing 65.6 → 71.4, P/PA 3.13 → 3.09. All tests pass.
