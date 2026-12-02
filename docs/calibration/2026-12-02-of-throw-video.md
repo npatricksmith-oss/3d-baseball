@@ -126,8 +126,8 @@ Every outfielder starts to move 0.70 s after contact.
 
 **Outfield pickup** (straight-in singles, the §6 probe, 600 games): grounders reach the outfielder 0.1–0.25 s later. The median gap to the seven MLB grounders falls from +0.80 s to about +0.6 s; liners move from +0.12 to about −0.02 s. Grass rolling resistance 0.40 or 0.55 (trials) moved the gap only to 0.55–0.57 s, because hard grounders are still hopping when fielded; it stays 0.28 (unsourced).
 
-**Races** (`runner_timing`, 600 games): first to third 21.5% → 24.5% (MLB 30.9%). By field, every runner on first at an outfield single (main and this build counted the same way): LF/CF/RF 17.6/29.6/24.6% → 19.5/34.4/26.0% (MLB 17.5/36.5/45.7%). Second to home 53.0% → 57.5% (61.7%).
+**Races** (`runner_timing`, 600 games, final commit): first to third 21.5% → 24.6% (MLB 30.9%). By field, every runner on first at an outfield single (main and this build counted the same way): LF/CF/RF 17.6/29.6/24.6% → 19.4/34.7/26.2% (MLB 17.5/36.5/45.7%). Second to home 53.0% → 58.5% (61.7%).
 
-**Game** (standard run): runs 3.90 → 3.42 [3.87 → 3.46]; ground-ball hit rate .301 → .262 [.304 → .262] (MLB about .24). The infielders now reach more grounders. Owner (2026-12-02) chose to keep the measured bounce and find the lost runs as a separate task.
+**Game** (standard run, final commit): runs 3.90 → 3.43 [3.87 → 3.46]; ground-ball hit rate .301 → .263 [.304 → .261] (MLB about .24). The infielders now reach more grounders. Owner (2026-12-02) chose to keep the measured bounce and find the lost runs as a separate task.
 
 **Open.** No measurement exists for impacts below 0.44 rad, where most hard grounders strike; the fit is extrapolated there. Right field's first to third is still about 20 points under MLB.
