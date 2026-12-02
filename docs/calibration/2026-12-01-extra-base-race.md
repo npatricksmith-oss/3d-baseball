@@ -202,3 +202,23 @@ This fits the rest: the race to third is about 0.5 s too quick for the runner on
 **The outfielder's charge and throw.** No league average or spread of the outfield exchange (glove to release) was found. Statcast records it for outfielders ([Sportradar's field list](https://developer.sportradar.com/baseball/page/mlb-statcast-event-tracking-metrics)) but publishes no leaderboard. Known: two outfielders' early-season means, 0.9 and 1.0 s (sources note, second pass); Tango's empirical pickup-to-release plus tag, about 1.2 s ([Statcast Lab, 2020](https://tangotiger.com/index.php/site/comments/statcast-lab-batter-runner-v-outfielder-play-at-2b)); catchers' exchange spread 0.64–0.85 s about a 0.73 s mean ([MLB.com, 2018](https://www.mlb.com/news/statcast-adds-pop-time-exchange-arm-strength-c268064274)), a different job. The sim's straight-in charge is 0.88 s and its mean outfield pickup-to-release 1.12 s, inside those. Player spread: the `Transfer` rating already scales it; its range is unsourced.
 
 **Next (after the swing refit merges; live.rs is held for it):** build the runner's turn at a base he rounds (a curve or a slowdown by the turn law the fielders already use), and fit it to Statcast's home-to-third and first-to-third averages. Then measure first to third (by fielder), triples, first to home on a double and second to home again, and look at Q86.
+
+## 8. As built: rounding a base (2026-12-02)
+
+Built as agent-models §6.2 "rounding a base": a runner rounding a bag is held to √(v_r² + 2·BRAKE·d), v_r = √(7.0 × 3.2) = 4.7 m/s; plans time him by the same law (`run_time_rounding`). Fit: home to third less home to first 7.40 s (Statcast 7.41 s; the Opus review reproduced 7.45 s). Branch `claude/project-thread-3lzhkc` `0fc486e`, against main `c7ec1ee` (sim code unchanged on main since). Owner chose to merge (2026-12-02) though first to third falls.
+
+Seeds 0–599 (`runner_timing`) and 0–299 (`extra_base_rates`), average fielders:
+
+| | Before | After | MLB |
+|---|---:|---:|---:|
+| First to third, all singles | 532/2052 = 25.9% | 474/2271 = 20.9% | 30.9% |
+| — safe at third, outfield singles to LF / CF / RF | 14.9 / 43.5 / 34.0% | 20.9 / 32.0 / 27.2% | 17.5 / 36.5 / 45.7% |
+| Put out going first to third | 57 | 50 | |
+| Second to home, all singles | 690/1114 = 61.9% | 631/1241 = 50.8% | 61.7% |
+| First to home on a double | 366/701 = 52.2% | 334/711 = 47.0% | ~38% |
+| Hits 1B / 2B / 3B (300 games) | 2923 / 1357 / 279 | 3127 / 1347 / 125 | 3B about 84 |
+| Runs per team-game, seed 0 [1000] | 4.08 [4.13] | 3.81 [3.83] | |
+
+The review's seed set 2000–2299 gives the same picture (review P2-2: first to third 25.8% → 20.6%, second to home 63.2% → 54.8%, triples 270 → 78). The review fixes (plans charge only the rest of a curve the runner is already in) left the standard run unchanged on seed 0 and moved one figure on seed 1000.
+
+Reading: the runner's own times now match Statcast, so the remaining shortfall in first to third and second to home is on the ball's side of the race (the outfielder's charge, exchange and throw, §7.1) or in the runner's read of it. Triples come near MLB. First to home on a double moves toward MLB but stays high. Q86's 0.55 s tag at home was fitted to second to home with no curve; with the curve, second to home is 11 points under MLB, so Q86 needs another look in the next task. Next (owner, 2026-12-02): measure outfield charge and throw.
