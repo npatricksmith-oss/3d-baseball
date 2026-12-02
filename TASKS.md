@@ -17,7 +17,7 @@ Status: `[ ]` not started · `[~]` partly done · `[?]` needs an owner decision
 
 ## Resume here (2026-12-02)
 
-**State.** Zone targets + chase lean merged (Q94); changeup read diagnosed, waits on fouls (Q95 A); next plate step: fouls. Q88 measured ground bounce merged (runs 3.43 [3.46]); next: find the lost runs (owner).
+**State.** Zone targets + chase lean merged (Q94); changeup read diagnosed, waits on fouls (Q95 A); fouls: ball direction off the bat is the lever (note §15), Q97 A: find the collision's physical cause (note §15 end). Q88 measured ground bounce merged (runs 3.43 [3.46]); next: find the lost runs (owner).
 
 **Next:**
 - Sim: the throw's side of the race (§1).
