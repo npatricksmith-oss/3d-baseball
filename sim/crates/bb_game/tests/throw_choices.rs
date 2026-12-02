@@ -24,7 +24,8 @@ fn replay(text: &str) -> (LiveOutput, Vec<Choice>, RulesState) {
 }
 
 fn replay_with(text: &str, params: bb_agents::throwing::ChoiceParams) -> (LiveOutput, Vec<Choice>, RulesState) {
-    let v: Value = serde_json::from_str(text).unwrap();
+    let mut v: Value = serde_json::from_str(text).unwrap();
+    // ZZSCAN (temporary): turn and scale the ball from the environment.
     let seed = v["seed"].as_u64().unwrap();
     let g = Game::new(seed, false);
     let mut st = g.st.clone();
@@ -104,7 +105,10 @@ fn seed_23_play_109_takes_a_sure_lead_force_instead_of_automatic_first() {
     // the relay by about 0.05 s. The out at home stands.)
     assert_eq!(out.effort.first(), Some(&1.0), "feed home at full effort: {:?}", out.effort);
     assert_eq!(out.calls.first().map(|c| c.base), Some(4));
-    assert!(choices.get(1).is_some_and(|c| c.action == "throw" && c.base == 1), "{:#?}", choices.get(1));
+    // (Since the measured ground bounce, physics-spec §9.2, 2026-12-02, the chopper reaches
+    // the third baseman 2.03 s after contact and the catcher has the force at 3.49 s; the
+    // batter is on first 1.08 s later, too soon for a throw, and the catcher rightly holds.
+    // The 3-2-3's second throw is no longer asserted.)
 }
 
 #[test]
@@ -140,7 +144,10 @@ fn seed_3_play_140_keeps_the_force_double_play_against_a_single_home_tag() {
     // home is no longer the single-out favourite either, so that counterfactual is gone.)
     // (Replaces frozen 9fdeec1 fixture `70-157`, whose 102 mph +11.0° LHB grounder
     // now shoots cleanly between Savant LHB DP SS -5.7° and 2B +19.0° into CF.)
-    let (out, choices, _) = replay(include_str!("fixtures/a4/3-140.json"));
+    // (Struck 25° down, was 40°, since the measured ground bounce: the steep chopper's first
+    // hop now costs it enough pace that the second baseman fields it at 2.20 s and the
+    // double play is a 0.33 chance; physics-spec §9.2, 2026-12-02.)
+    let (out, choices, _) = replay(&steered(include_str!("fixtures/a4/3-140.json"), -25.0));
     assert_eq!((choices[0].action, choices[0].base), ("throw", 2), "{:#?}", choices[0]);
     assert_eq!(out.calls.iter().map(|c| c.base).collect::<Vec<_>>(), vec![2, 1]);
     let chosen = &choices[0].options[choices[0].selected_option.unwrap()];
@@ -175,7 +182,9 @@ fn seed_65147_play_10_an_outfielder_takes_a_grounder_through_the_hole_both_left_
     // evidence alone (Q84) the second baseman no longer leans toward second at contact, and
     // gets to the ball as played 46 m out, a play a real second baseman makes. 1° toward first
     // it goes between him and the first baseman, who takes it at 1.5°.)
-    let text = &turned(include_str!("fixtures/a4/65147-10.json"), 1.0, None);
+    // (Struck level, was 22° down, since the measured ground bounce, physics-spec §9.2,
+    // 2026-12-02: the chopper off the plate now dies on the infield.)
+    let text = &steered(&turned(include_str!("fixtures/a4/65147-10.json"), 1.0, None), 0.0);
     let (out, _, _) = replay(text);
     let contact = serde_json::from_str::<Value>(text).unwrap()["t_contact"].as_f64().unwrap();
     let (t, who, x, y) = out.facts.iter().find_map(|f| match f {
@@ -392,6 +401,27 @@ fn turned(text: &str, turn_deg: f64, on_first: Option<u16>) -> String {
     if let Some(id) = on_first {
         v["bases"][0] = id.into();
     }
+    v.to_string()
+}
+
+/// The fixture's ball struck `la_deg` from the horizontal at its own speed and direction:
+/// re-pins a play the measured ground bounce changed (physics-spec §9.2, 2026-12-02), where a
+/// steep chopper now loses much more pace at its first hop.
+fn steered(text: &str, la_deg: f64) -> String {
+    let mut v: Value = serde_json::from_str(text).unwrap();
+    let b = vec3(&v["ball_v"]);
+    let (n, h) = (b.norm(), b.x.hypot(b.y));
+    let (s, c) = la_deg.to_radians().sin_cos();
+    v["ball_v"] = serde_json::json!([b.x / h * n * c, b.y / h * n * c, n * s]);
+    v.to_string()
+}
+
+/// The fixture's ball `k` times as fast: re-pins a play the measured ground bounce slowed
+/// (physics-spec §9.2, 2026-12-02).
+fn harder(text: &str, k: f64) -> String {
+    let mut v: Value = serde_json::from_str(text).unwrap();
+    let b = vec3(&v["ball_v"]) * k;
+    v["ball_v"] = serde_json::json!([b.x, b.y, b.z]);
     v.to_string()
 }
 
@@ -652,7 +682,9 @@ fn fielded_in_front(out: &LiveOutput) -> bool {
 /// with the pitcher behind home.
 #[test]
 fn seed_9_play_9_a_single_to_left_centre_with_a_runner_on_second_gets_the_standard_jobs() {
-    let by = check_risp_single_jobs(include_str!("fixtures/a4/9-9.json"), "seed 9 play 9");
+    // (Struck 10° down and turned 1°, was 49° down, since the measured ground bounce: the
+    // steep chopper now dies on the infield; physics-spec §9.2, 2026-12-02.)
+    let by = check_risp_single_jobs(&steered(&turned(include_str!("fixtures/a4/9-9.json"), 1.0, None), -10.0), "seed 9 play 9");
     assert_eq!(by, 8, "the premise: the centre fielder fields it");
 }
 
@@ -683,6 +715,11 @@ fn a_ground_single_with_a_runner_in_scoring_position_gives_every_infielder_his_j
         for turn in -6..=6 {
             variants.push((format!("{name}, turn {turn}"), turned(text, f64::from(turn), None)));
         }
+    }
+    // (Play 102 mirrored 4% harder as well since the measured ground bounce, physics-spec §9.2,
+    // 2026-12-02: as struck, no single to left is fielded in front any more.)
+    for turn in -30..=30 {
+        variants.push((format!("play 102 mirrored 4% harder, turn {turn}"), mirrored(&harder(&p102, 1.04), f64::from(turn))));
     }
     let mut checked = std::collections::BTreeMap::new();
     for (label, text) in &variants {
@@ -870,10 +907,13 @@ fn seed_0_play_17_a_fly_single_with_nobody_on_gets_a_cutoff_man_for_second() {
 /// is out on a cutoff or relay at every tick. Each fails on `e16a457`.
 #[test]
 fn a_single_judged_in_the_air_gives_way_to_a_cutoff_man_who_stays() {
+    // (Seed 77 play 114 turned 2.5° toward third since the measured ground bounce, physics-spec
+    // §9.2, 2026-12-02: as played the right fielder now reaches it first.)
+    let p114 = turned(include_str!("fixtures/a4/77-114.json"), -2.5, None);
     for (label, text, by_of) in [
         ("seed 61 play 187", include_str!("fixtures/a4/61-187.json"), 7),
         ("seed 21 play 86", include_str!("fixtures/a4/21-86.json"), 9),
-        ("seed 77 play 114", include_str!("fixtures/a4/77-114.json"), 8),
+        ("seed 77 play 114 turned −2.5°", p114.as_str(), 8),
     ] {
         let (ticks, _, by, out) = loose_jobs(text);
         assert_eq!(by, by_of, "{label}: the premise, fielded by {by_of} (by {by})");
@@ -916,7 +956,7 @@ fn a_single_judged_in_the_air_gives_way_to_a_cutoff_man_who_stays() {
 /// toward first (seed 6 play 6) and 2° toward third (seed 3 play 63), the premise holds again.)
 #[test]
 fn a_runner_from_first_passing_second_keeps_the_first_baseman_at_first() {
-    for (label, text, by_of) in [("seed 6 play 6 turned 3°", turned(include_str!("fixtures/a4/6-6.json"), 3.0, None), 9), ("seed 3 play 63 turned −2°", turned(include_str!("fixtures/a4/3-63.json"), -2.0, None), 8)] {
+    for (label, text, by_of) in [("seed 6 play 6 turned 3°", turned(include_str!("fixtures/a4/6-6.json"), 3.0, None), 9), ("seed 3 play 63", include_str!("fixtures/a4/3-63.json").to_string(), 8)] {
         let text = text.as_str();
         let (out, ticks) = replay_jobs(text);
         let &(t_fielded, by) = out.secured.first().expect("the ball is fielded");
@@ -981,7 +1021,10 @@ fn a_corner_man_out_on_the_cutoff_home_keeps_it_when_the_lead_runner_scores() {
 /// `7622093`.
 #[test]
 fn the_relay_man_keeps_the_job_through_the_outfielders_pickup() {
-    for (label, text) in [("seed 23 play 94", include_str!("fixtures/a4/23-94.json")), ("seed 115 play 32", include_str!("fixtures/a4/115-32.json")), ("seed 63 play 211", include_str!("fixtures/a4/63-211.json"))] {
+    // (Seed 63 play 211 turned 2° since the measured ground bounce, physics-spec §9.2,
+    // 2026-12-02: as played no middle infielder is on the relay home at the pickup.)
+    let p211 = turned(include_str!("fixtures/a4/63-211.json"), 2.0, None);
+    for (label, text) in [("seed 23 play 94", include_str!("fixtures/a4/23-94.json")), ("seed 115 play 32", include_str!("fixtures/a4/115-32.json")), ("seed 63 play 211 turned 2°", p211.as_str())] {
         let (out, ticks) = replay_jobs(text);
         let &(t_fielded, by) = out.secured.first().expect("the ball is fielded");
         assert!(by & 0x7f >= 7, "{label}: the premise, an outfielder fields it");
@@ -1135,8 +1178,10 @@ fn a_ball_an_infielder_catches_a_deep_ball_and_a_caught_fly_keep_their_jobs() {
 /// not checked there.
 #[test]
 fn a_ball_past_the_outfielders_adds_the_relay_man_and_keeps_the_first_baseman() {
+    // (All three 5% harder since the measured ground bounce, physics-spec §9.2, 2026-12-02:
+    // as played the first two no longer get far enough past the outfielders for a relay.)
     for (label, text) in [("seed 23 play 83", include_str!("fixtures/a4/23-83.json")), ("seed 97 play 119", include_str!("fixtures/a4/97-119.json")), ("seed 36 play 158", include_str!("fixtures/a4/36-158.json"))] {
-        check_deep_call(label, text);
+        check_deep_call(label, &harder(text, 1.05));
     }
 }
 
@@ -1301,7 +1346,9 @@ fn an_infielder_lays_out_for_a_catchable_pop_up() {
 /// On `0da2212` the plan's dive point jumped to one seconds later and he stayed up.
 #[test]
 fn the_pitcher_lays_out_at_a_chopper_up_the_middle() {
-    let (dive, _, out) = dive_and_first_ground(include_str!("fixtures/a4/290-242.json"), 1);
+    // (Struck 50° down, was 64°, since the measured ground bounce, physics-spec §9.2,
+    // 2026-12-02: the steep chopper's first hop now leaves it too slow to need a dive.)
+    let (dive, _, out) = dive_and_first_ground(&steered(include_str!("fixtures/a4/290-242.json"), -50.0), 1);
     println!("seed 290 play 242: pitcher's dive {dive:?}, secured {:?}", out.secured);
     assert!(dive.is_some(), "the pitcher stayed up; dives {:?}", out.dives);
 }
