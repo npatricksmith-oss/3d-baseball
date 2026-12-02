@@ -253,3 +253,5 @@ The spin cue does not cause it. The time-to-arrival cue does most of it: with th
 - `sim-cli pa --n 3000` (command 0.8, miss 1.4): Contact% 80.2 (band 70–83), Z-Contact 83.5 (79–91), O-Contact 66.8 (45–68), all in band; **K% 7.5** (15–28). Raising the perception scale on the other cues does not give strikeouts back without breaking contact: at 6.0, K% is 13.8 and Contact% 69.7, Z-Contact 74.1, both out of band.
 
 **Reading.** With a sourced time-to-arrival sense, batters make contact at MLB rates, and strikeouts disappear because two-strike contact ends the plate appearance: the foul share is too low (§6, parked as Q93). The inflated Weber fraction is the compensation of §3: it carries most of the game's strikeouts. The changeup fix and the foul gap cannot be separated. Owner decision Q95.
+
+- **Q95 ruled (2026-12-02): owner chose A, "fix fouls first, then both".** The foul work (§6, Q93) is unparked. The sourced time-to-arrival noise (the perception scale no longer multiplies the Weber fraction) waits on the branch and merges together with the foul fix, when strikeouts come from two-strike fouls and misses as in MLB.

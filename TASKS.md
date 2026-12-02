@@ -17,7 +17,7 @@ Status: `[ ]` not started · `[~]` partly done · `[?]` needs an owner decision
 
 ## Resume here (2026-12-02)
 
-**State.** Zone targets + chase lean merged (Q94); next plate step: changeup read (§4). Q88 measured ground bounce merged (runs 3.43 [3.46]); next: find the lost runs (owner).
+**State.** Zone targets + chase lean merged (Q94); changeup read diagnosed, waits on fouls (Q95 A); next plate step: fouls. Q88 measured ground bounce merged (runs 3.43 [3.46]); next: find the lost runs (owner).
 
 **Next:**
 - Sim: the throw's side of the race (§1).
@@ -96,12 +96,12 @@ One `sim/crates/bb_game/src/live.rs` job at a time. Each job gets a ledger row a
 ### 4. Batting and scoring
 
 - Runs are about a quarter of a run low. Errors (A17), steals and wild pitches are not in the game.
-- [ ] **Foul share: the spray experiment** (owner 2026-11-13; **parked, Q93**, [note §6](docs/calibration/2026-12-01-plate-discipline-remeasure.md)). 31% of contact (MLB 51%). Collision ≈ lab (§6.6). Read [the foul-share note, sections 5–8](docs/calibration/2026-11-13-foul-measures.md#5-what-this-means) and its Codex reviews first.
+- [ ] **Foul share: the spray experiment** (owner 2026-11-13; **unparked, Q95 A: next**, [note §6, §9](docs/calibration/2026-12-01-plate-discipline-remeasure.md)). 31% of contact (MLB 51%). Collision ≈ lab (§6.6). Read [the foul-share note, sections 5–8](docs/calibration/2026-11-13-foul-measures.md#5-what-this-means) and its Codex reviews first.
   - Ruled out or weak then: well-timed steep contact; the fair/foul call; mid-swing correction (23.7 → 26.1% even with no limits); bat angle alone.
   - The open hypothesis then: the swing holds the ball's spray too close to its attack direction (MLB contact at attack direction 12–20° fouls 54%, the sim's 8–12%). This is close to the direction gap in item 4 above.
   - Second question: on-time topped balls stay fair (MLB fouls 62% of well-timed contact below −30°); needs evidence before any Tier A change.
   - Tools: `foul_diag`, `foul_in_games`, `sim-cli cage-map`.
-- [ ] **Plate discipline (owner Q87; [note](docs/calibration/2026-12-01-plate-discipline-remeasure.md)).** Done: fouls parked (Q93), zone targets + chase lean b 1.4 (Q94, §7–8). Next: changeup read (CH contact 22%, MLB 74%), then refit perception ≤2.0 and b (Z-Swing 71 vs 67.8, waste swings 11 vs 7.7).
+- [ ] **Plate discipline (owner Q87; [note](docs/calibration/2026-12-01-plate-discipline-remeasure.md)).** Done: fouls parked (Q93), zone targets + chase lean b 1.4 (Q94, §7–8). Changeup read: cause is time-to-arrival noise 2.9× sourced (§9); sourced value drops K% to 5 until fouls are fixed, so it merges with the foul fix (Q95 A). Then refit perception ≤2.0 and b (Z-Swing 71 vs 67.8, waste swings 11 vs 7.7).
 - [ ] **The direction gap (known, unexplained;** physics-spec §8.2.1, ledger §5): spray minus attack direction sits about 12° toward the opposite field at every launch angle. Not yet compared band by band with the real figures in the [collision-targets note](docs/calibration/2026-11-14-collision-targets.md).
 - [ ] Batters are 17 ms early on outside pitches and 2 ms on inside ones (perception). Swing v2's attack-angle slope against direction is 0.53 (Statcast 0.41).
 - [ ] Not started: the tracking limit ([run-environment diagnosis](docs/calibration/2026-11-14-run-environment-diagnosis.md), rank 5).
