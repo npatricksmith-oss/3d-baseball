@@ -572,9 +572,12 @@ pub fn simulate_pitch_ctx(mu: &Matchup, sc: &Scouting, count: Count, seed: u64, 
         let q = free.at(tt).0;
         Some(Vec3::new(p.x - q.x, p.z - q.z, t - tt))
     };
-    let mut swung = dec.swing;
+    // The pre-pitch approach (owner Q100): on a share of pitches set by the count the batter has
+    // decided before the pitch to take it, whatever he then sees (agent-models §3.5).
+    let ready = rng(seed, play, BATTER, Purpose::AgentPolicy, 0).uniform() < batter::ready_share(count);
+    let mut swung = dec.swing && ready;
     let mut check = false;
-    if dec.swing {
+    if swung {
         let depth = |x: f64| mu.template.contact_y(&mu.batter, x);
         // Where to aim: the dominant hypothesis' path at contact depth; if that prediction is
         // unavailable, its plate-plane mean (Codex M3 review #8).

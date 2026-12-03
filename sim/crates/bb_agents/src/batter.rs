@@ -632,6 +632,27 @@ pub fn decide(post: &[Component], aim: Component, count: Count, zone: (f64, f64)
     Decision { swing: ev_swing - ev_take > threshold, aim, p_strike: ps, p_strike_perceived: pt, ev_swing, ev_take }
 }
 
+/// The pre-pitch approach (owner Q100, 2026-12-03; agent-models §3.5): the share of pitches at
+/// each count, `[balls][strikes]`, on which the batter is ready to swing at all. On the rest he
+/// has decided before the pitch to take it (looking at the pitcher, timing him, waiting for one
+/// pitch in one area), whatever he then sees. [E], fitted to MLB: each count's swing rate at
+/// heart pitches over the two-strike rate (93.2%), 2025 Savant sample of six June days
+/// (plate-discipline note §19): 0-0 49.5, 1-0 63.9, 2-0 65.4, 3-0 18.8, 0-1 81.4, 1-1 84.2,
+/// 2-1 84.2, 3-1 81.9. Real batters lean the same way in every band and for every pitch type
+/// (note §19–§20), so one share per count, independent of location and type. A rating can
+/// later move it.
+pub const READY_SHARE: [[f64; 3]; 4] = [
+    [0.531, 0.873, 1.0],
+    [0.686, 0.903, 1.0],
+    [0.702, 0.903, 1.0],
+    [0.202, 0.879, 1.0],
+];
+
+/// [`READY_SHARE`] at a count.
+pub fn ready_share(c: Count) -> f64 {
+    READY_SHARE[c.balls.min(3) as usize][c.strikes.min(2) as usize]
+}
+
 /// Batting-count helper used by priors: the usage group of a count.
 pub fn count_group(c: Count) -> usize {
     if c.strikes == 2 {
