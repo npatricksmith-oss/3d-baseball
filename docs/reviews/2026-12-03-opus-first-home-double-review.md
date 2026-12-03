@@ -83,4 +83,8 @@ The return rule fires as soon as he is stopped on his turn and not blocked, also
 
 ## Resolution
 
-Open.
+Fixed in `ddd49f0` (author thread, 2026-12-03):
+- **P1-1 (a)** `turn_depth` judges the turn from where he stops (the larger of the turn and v²/(2·BRAKE)); it must be `TURN_CLEAR_M` short of a runner ahead, the way back judged from it. Test `a_batter_runners_turn_leaves_room_for_his_braking` (fails without the fix). **(b)** `runner_yields` leaves `turned_back` empty for a batter on his turn. Test `a_batter_runner_yielding_on_his_turn_does_not_go_on_again` (fails without the fix). Re-count on 2,400 games (sets 0, 1000, 2000, 3000): 1 pass, game 255 play 149, a ball down before the batter reached first, also on main; no rules warnings.
+- **P3-1, P3-2** spec sentence in agent-models §6.2. **P3-3** seed sets named in the note and the ledger.
+
+Deferred: **P2-1** (scorer's ruling after a pass before a catch) to TASKS; **P2-2** recorded in note §7 (112 of 182 remain, not traced). The fixes are small and test-covered; no re-review (CLAUDE.md "Pace").

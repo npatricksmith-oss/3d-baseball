@@ -38,7 +38,7 @@ Coaching has the batter round first on every ball to the outfield, farther the f
 ## 4. What was built
 
 1. **The turn on a ball in the air** (agent-models §6.2, revised): the batter-runner who does not go on at first rounds the bag whenever the ball is beyond the infield, down or still in the air. The turn's depth already stops `TURN_CLEAR_M` short of a runner ahead holding partway, so he cannot pass him; if the ball is caught he is out wherever he stands.
-2. **A turn is not a place to stand:** a batter-runner stopped on his turn, with no runner ahead to wait for, goes back to the bag. Found in the standard run: with (1), seed 1000003239 play 73 (a grounder through to right, held by the right fielder before the batter reached first, the runner ahead on third) left the batter 3 m off first until the play timed out, because nothing new (a secure or a throw) ever made him look again. The case was there before (1); the games' new course reached it.
+2. **A turn is not a place to stand:** (spec: agent-models §6.2) a batter-runner stopped on his turn, with no runner ahead to wait for, goes back to the bag. Found in the standard run: with (1), seed 1000003239 play 73 (a grounder through to right, held by the right fielder before the batter reached first, the runner ahead on third) left the batter 3 m off first until the play timed out, because nothing new (a secure or a throw) ever made him look again. The case is also on main (the review found 3000009067 play 33; `find_warnings` on main finds 1000003239 play 73 and 1000003378 play 254 in its own games).
 
 Tests (`bb_game` live): `the_batter_runner_rounds_first_on_a_fly_still_in_the_air` (a fly off the left-center wall 0.5 s after he reaches first: he touches first once, then second, and stands on second; on main he touched first twice and stayed there); `a_batter_runner_stopped_on_his_turn_goes_back_to_the_bag` (on main he stood on his turn).
 
@@ -46,7 +46,7 @@ Tests (`bb_game` live): `the_batter_runner_rounds_first_on_a_fly_still_in_the_ai
 
 ## 5. Results
 
-Main `1d62884` → branch `2b60787`, same seeds. `double_mix` and `runner_timing`, 600 games (seeds 0–299, 1000–1299):
+Main `1d62884` → branch `2b60787` (the review fixes, `ddd49f0`, below), same seeds. `double_mix` and `runner_timing`, 600 games (game seeds 0–299 and 1000–1299 directly; the standard run's `--seed 1000` set is game seeds 1,000,003,000 + i, a different set: review P3-3):
 
 | Measure | Main | Branch | MLB 2024 |
 |---|---:|---:|---:|
@@ -66,3 +66,11 @@ The standard run (300 games each): runs 3.52 → 3.54 [3.60 → 3.59]; GB/LD/FB/
 - **Two out: 63–65% against MLB's 52%.** The sim's doubles are mostly balls fielded at the wall (95 m or more: 513 of 556 on main), where any runner going on contact scores; MLB's include more doubles cut off in the gaps and down the lines. This is the excess of doubles (doubles per single 0.40 against 0.29), a batted-ball and fielding matter.
 - **The early go from a partway hold** (§4) waits for a combined catch read.
 - Doubles with a runner on first and 0–1 out are still fewer than with the bases empty (§5).
+
+## 7. Review fixes (2026-12-03, [Opus review](../reviews/2026-12-03-opus-first-home-double-review.md))
+
+**P1-1: the batter-runner passed the runner from first** on high flies to the shallow outfield (9 in 1,200 games the author had not run; main 0). Two causes, both fixed in `ddd49f0`: (a) the turn was judged from its target, not from where he stops: braking from 8 m/s takes 6.7 m, more than `TURN_M`, so a 4 m turn short of a runner holding 6 m off the bag carried him past; now the stop point (the larger of the turn and his braking distance) must be `TURN_CLEAR_M` short of the runner ahead, and his way back is judged from it (test `a_batter_runners_turn_leaves_room_for_his_braking`). (b) A batter on his turn who yielded to a runner coming back to second was remembered as turned back and went on again the moment that runner left; on his turn the yield is now final (test `a_batter_runner_yielding_on_his_turn_does_not_go_on_again`). `find_warnings` (passing and rules warnings) on 2,400 games, seed sets 0, 1000, 2000, 3000 (standard formula): branch 1 pass (game 255 play 149, a ball down before the batter reached first; the same pass is on main) and no rules warnings; main on sets 0 and 1000: the same pass and 2 play timeouts.
+
+After the fixes (same seeds as §5): first to home on a double 44.6% → 44.8% (257/574); by outs 19.5 / 22.3 / 64.1%; first to third on a single 22.8%; second to home 53.5%. Standard run: runs 3.53 [3.59], every other figure within 0.1 of `2b60787`'s, rules warnings {} in both. `cargo test --workspace` 611 passed, 0 failed, after a touch.
+
+**P2-1 (deferred, TASKS):** a batter put out for passing before a fly is caught was scored a single on 4 of the 9 plays; check the scorer against OBR 9.05 and 5.09(b)(9). **P2-2:** on main, 182 of 603 deep singles with a runner on first and 0–1 out had the batter on first before the ball came down and touching first twice; after the change 112 remain: cause not traced (likely the runner from first who starts only when the ball comes down, §4). **P3-1, P3-2:** spec sentence added (agent-models §6.2), including that the turn on a ball in the air helps only when a runner ahead holds him up. **P3-3:** seed sets named in §5 and the ledger.
