@@ -601,3 +601,23 @@ Batters do differ in where they stop swinging (SD about 4 cm), but once count an
 - **The decision latency matters.** `T_latency` (decision to first motor output, 0.05 s) is an [E] value with no source (agent-models §3.4). It is also the batter's last look: he uses nothing he sees after the commit to decide. Longer latency gives more error and a flatter height slope (more lean on the type's usual path), and much more on breaking pitches, which is MLB's pattern (§23: slider and curve curves wider than the four-seam's). But at 0.15 s the fitted width is still only 11 cm (MLB 19) and in-zone swings fall to 56% (MLB 73), so latency alone is not the fix.
 - **Sources read for the next step**: Calderone & Kaiser 1989 (Percept Psychophys 45, Table 1): the threshold to detect that a target speeds up is a change of 39–90% of its speed, against about 6% for a speed difference, and people report free fall as constant speed. So a batter senses the ball's curving (its acceleration) much worse than its position or speed. The sim's filter fits each pitch's break from the angles as if it sensed acceleration as well as position. This is the next mechanism to check, together with a sourced visual-to-motor delay (to find: Brenner & Smeets; Brouwer, Brenner & Smeets 2002, Percept Psychophys 64:1160, not yet read).
 - **Brouwer, Brenner & Smeets 2002** (Percept Psychophys 64:1160, read 2026-12-03): with 300–900 ms of viewing, people need a change of about 25% of the target's speed over the view to detect that it speeds up or slows down, in a percentage that does not depend on viewing time; the authors say this probably underestimates the threshold, and conclude that acceleration "is not used in this simple manner to intercept moving targets." Earlier values: about 20% (Babler & Dannemiller 1993), about 60% (Calderone & Kaiser 1989). **Proposed mechanism (Q103):** each pitch, the batter misjudges how much the ball curves (its acceleration away from a straight line) by a persistent error of about 25% (SD), the same way the sim already models his persistent angle and timing misjudgments, and his filter knows that spread. Not built.
+
+## 27. Q103 A: the misjudged curve, built (2026-12-03, `b194f82`, not merged)
+
+Built from the spec (agent-models §3.3, *Misjudged curve*): each pitch the batter sees the ball's bow away from its release→plate chord multiplied by (1 + ε), ε ~ N(0, 0.25²) across and in height, and his filter carries ε as two more persistent-error states. The Jacobian test covers the new columns.
+
+Swing curve (60 games, seed 0), before (`93fdeee`/§24–25) → now, MLB (§23, §25):
+
+| Measure | Before | Now | MLB |
+|---|---|---|---|
+| Width, §25 model fit, cm | 8.4 | 9.4 | 19 |
+| Width, all pitches (curve summary), cm | 11.2 | 15.3 | 18 |
+| Width four-seam / slider / curve / changeup, cm | 11.5 / 11.8 / 12.6 / 9.2 | 10.5 / 15.1 / 18.8 / 22.5 | 16 / 23 / 21 / 18 |
+| Halfway 0 / 1 / 2 strikes, cm | +0.3 / +2.8 / +10.8 | +0.3 / +3.7 / +14.0 | +3.2 / +4.3 / +10.2 |
+| Correct-read height error, four-seam / slider / curve / changeup, cm | 5.7 / 5.5 / 5.9 / 6.4 | 6.6 / 9.2 / 10.1 / 9.0 | – |
+
+His believed P(strike) stays about as right as before (0.96 believed → 0.93 true at the top, 0.03 → 0.04 at the bottom).
+
+Full games (300, seeds 0 [1000]), before → now: runs 5.25 [5.54] → 4.33 [4.03]; K% 9.9 → 11.2 [11.5]; BB% 11.2 → 10.9 [11.2]; HR/PA 2.65% [2.36]. `chase_band_probe` swing % by band: heart 67.8, shadow in 57.4, shadow out 37.3, chase 13.5 (before 10.9; MLB 26.1), waste 1.2 (MLB 7.7).
+
+**Reading.** The misjudged curve is real and in the right direction: breaking and off-speed curves are now wider than the four-seam's, as in MLB, and runs fall to about MLB's level because he meets breaking balls less squarely. But the curve as a whole is still about half MLB's width and chases are half MLB's. The four-seam curve did not widen (its bow is small), and MLB's four-seam curve is 16 cm. So a second limit acts on every pitch, the fastball too. Candidates: the decision latency (0.05 s, no source; §26 shows it widens every pitch's curve), and how long the batter looks before he decides.
