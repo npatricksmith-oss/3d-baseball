@@ -636,3 +636,18 @@ Full games (300, seeds 0 [1000]), before → now: runs 5.25 [5.54] → 4.33 [4.0
 | MLB | – | 19 / 18 | 73 | +3.2 / +10.2 |
 
 His belief stays honest at every delay (mean z² 0.8–1.3). **The sourced 0.15 s gives about the right error on the four-seam (13 cm) and the right curve width, but the batter then stops swinging at strikes** (54% well inside the zone against MLB's 73%; at 0 strikes 39% against 55%). The swing decision weighs his chance of contact at the moment he decides, and with 13 cm of doubt that chance is low. A real batter swings anyway, because most of what he will learn about the location still reaches the bat while it moves: the swing is corrected until about 150 ms before contact (Higuchi 2016), and the decision is made earlier than that. In the sim the decision already credits a correction (`CORRECTION_CREDIT`, `Adjustability`, until 60 ms before arrival, `adj_cutoff_s`), so the next question is whether that credit and his own contact window are right. Not built: `T_latency` stays 0.05 s on the branch.
+
+## 29. Q105 A: decide early, count on the later bat adjustment (2026-12-03, branch, not merged)
+
+Built from the spec (agent-models §3.4–§3.6): `T_latency` 0.15 s and `adj_cutoff_s` 0.15 s (Higuchi 2016, Nasu 2018); the swing decision's contact chance uses the doubt his filter will have when his bat stops adjusting (`Bank::expected_doubt`: covariance-only updates at the look times he still has), in place of `CORRECTION_CREDIT`.
+
+| Run | Runs | K% | BB% | Z-Swing | O-Swing | Contact (zone) | Chase band swing % |
+|---|---|---|---|---|---|---|---|
+| Before (`36efcb4`, delay 0.05 s, perception scale 2.9) | 4.33 | 11.2 | 10.9 | – | – | – | 13.5 |
+| Q105, perception scale 2.9 (100 games) | 1.98 | 39.0 | 15.0 | – | – | – | 13.9 |
+| Q105, perception scale 1.0 (`run_env_diag` 60 games) | 3.77 | 19.0 | 12.9 | 58.6 | 21.7 | 69.3 (76.1) | 14.6 |
+| MLB 2024 | ~4.4 | 22.6 | 8.2 | 67.8 | 28.5 | ~76 (~85) | 26.1 |
+
+Swings, RMS height error of his aim at commit → when the bat stops adjusting: perception scale 2.9: 19.0 → 10.0 cm; 1.0: 14.5 → 7.6 cm.
+
+**Reading.** With the sourced delay, the perception scale of 2.9 makes the batter nearly blind late in the pitch: he misses so often that K% is 39. That scale was set when the batter decided and corrected his bat on what he saw 0.06–0.2 s before the ball arrived, and it is above its own sourced range (0.5–2.0, calibration-targets). With the delay sourced, the scale's own middle value (1.0) gives K% 19 and runs 3.8, close to MLB. Chases are still about half of MLB's (14.6% against 26%) and swings at strikes 59% against 68%. The perception scale is a calibrated value, so changing it is the owner's decision (Q106).

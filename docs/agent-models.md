@@ -237,7 +237,7 @@ t_commit = t̂_arrival − T_swing − T_latency
 
 - `t̂_arrival`: weighted mean of the hypotheses' `t_p`.
 - `T_swing` from `QuickHands` (§10): start of swing to contact, ≈ 0.15 s average [E].
-- `T_latency` = 0.05 s [E]: decision to first motor output.
+- `T_latency` = 0.15 s [S]: from what he sees to the swing it moves (owner Q105, 2026-12-03; plate-discipline note §28). Higuchi et al. 2016 (PLoS ONE 11:e0148498): hiding the last 150 ms of the ball's flight did not change how well college batters met it; Nasu 2018 (NTT Technical Review 16(3)): 150–200 ms from seeing a pitch to responding to it. It was 0.05 s [E] until then, which let him decide on what he saw 0.2 s before arrival.
 - The batter re-evaluates `t_commit` each observation and commits when the current time reaches it. For a 95 mph fastball (0.40 s flight), this leaves about 0.2 s of viewing before commit.
 - **No swing starts before the commit** (built 2026-11-13, `Swing::start_no_earlier_than`). The planned swing is timed from the believed arrival, and execution noise and the later timing adjustment (§3.6) move it; a start that would fall before the commit is moved to the commit, the whole swing with it, so he meets the ball that much later. A start inside `T_latency` after the commit is allowed (a shorter load). Before this, about 0.15% of swings started up to 18 ms before the batter had decided to swing (64 games: 12 of 8,172 at the commit before, 13 of 8,199 on the game paths of the overrun change; Codex overrun-samples review).
 
@@ -246,6 +246,8 @@ t_commit = t̂_arrival − T_swing − T_latency
 At commit, from the mixture:
 
 **Aim point** `a = (x*, z*, t*)` is the **mean of the highest-weight component** (the dominant mode), not the mixture mean (PLAN §8.1). If two components are close in weight (within 0.1 [E]) and their means are within 3 cm and 5 ms [E], use their weighted average.
+
+**He counts on what he will still see (owner Q105, 2026-12-03).** He decides about 0.3 s before the ball arrives, still unsure where it will cross, but he keeps watching and moves the bat until `t_cut` (§3.6), so the doubt that matters for contact is the doubt he will have then, not the doubt he has now. Each component's covariance for the contact chance (not for P(strike), which is the call and is judged now) is his filter's covariance run on to `t_cut`: the Kalman covariance update needs no observed values, only where he expects to look and how sharply, so it is computed with his own predicted path for each hypothesis, the look times every 10 ms, his own angular σ (from the predicted angular speed) and τ σ, until `t_cut` or the tracking blackout (`Bank::expected_doubt`). The means and weights are today's. He does not count the bat's limited speed of correction (`v_adj`, §3.6): with 0.15 s of correction the bat can move about 9 cm, more than most of what he learns. This replaces the fixed `CORRECTION_CREDIT` (0.5 of `Adjustability` × time left added to the contact window), which had no source. The same expected doubt is used for the check-swing re-decision during the swing.
 
 **Value of swinging:**
 
@@ -364,7 +366,7 @@ The two are separate physical inputs and were already drawn apart: the placement
 **Mid-swing adjustment:** after commit, observations continue (until the blackout). The aim point updates from the posterior; θ moves toward the new inverse at bounded rates:
 - δ_v and δ_r: ≤ `v_adj` from `Adjustability` (§10).
 - Timing: phase rate may change by ≤ ±10% [E] (`SwingTemplate::adj_phase_frac`).
-- Adjustment stops at `t_cut` = 60 ms [E] before t* (PLAN range 50–80 ms; `SwingTemplate::adj_cutoff_s`).
+- Adjustment stops at `t_cut` = 150 ms [S] before t* (`SwingTemplate::adj_cutoff_s`; owner Q105, 2026-12-03): what he sees in the last 150 ms does not reach the bat (Higuchi et al. 2016, as `T_latency` §3.4). It was 60 ms [E] (PLAN range 50–80 ms) until then; the adjustment applies each look at once, so the cut-off is where the delay enters.
 
 **Check swing:** if, before phase `s_abort` = 0.45 [E], the updated `EV_swing − EV_take` falls below `−θ_check` = −0.03 runs [E] (`batter::CHECK_THETA_RUNS`), the batter brakes: phase rate decays to zero over 40 ms [E]. Whether it counts as a swing is judged by the rules engine from the bat's pose (`rules-spec.md`). The swing model only reports the maximum bat rotation reached. *v1 as built:* the abort point is a fraction of the swing's start-to-contact time, 0.6 (`SwingTemplate::abort_time_frac`), not the phase 0.45; under v1's Gaussian speed bump the two differ, and changing it is a behavior change to validate.
 

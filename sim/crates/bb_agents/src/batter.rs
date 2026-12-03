@@ -51,7 +51,7 @@ impl Default for Perception {
             sigma_s0: 1.0,
             tau_s: 0.08,
             blank_dist: 1.5,
-            latency: 0.05,
+            latency: 0.15,
             persistent_share: 0.1,
             break_sigma: 0.06,
             pursuit_limit: 1.2,
@@ -421,6 +421,79 @@ impl Bank {
         self.n_obs += 1;
     }
 
+    /// The posterior mixture with each hypothesis' covariance run on to `t_to` as if he kept
+    /// looking every 10 ms until then (or the tracking blackout): the doubt he will have when
+    /// his bat stops adjusting (agent-models §3.5, *He counts on what he will still see*). The
+    /// covariance update needs no observed values: each look is taken where his own hypothesis
+    /// puts the ball, with his own angular σ (`ang_scale` × `pc.angular_sigma` at the predicted
+    /// angular speed) and τ σ (`tau_w` × the predicted time to arrival). Means and weights are
+    /// today's.
+    pub fn expected_doubt(&self, sc: &Scouting, pc: &Perception, ang_scale: f64, tau_w: f64, t_from: f64, t_to: f64) -> Vec<Component> {
+        let mut post = self.posterior();
+        let (eye, t_rel) = (self.eye, self.t_release);
+        for (hyp, comp) in self.hyps.iter().zip(post.iter_mut()) {
+            let mut p = hyp.p;
+            let s = hyp.s;
+            // The world's look times are every 10 ms from release.
+            let mut t = t_rel + 0.010 * (((t_from - t_rel) / 0.010).floor() + 1.0);
+            while t <= t_to {
+                let pos = Self::predict(sc, hyp, &s, t_rel, t);
+                if pos.y - eye.y < pc.blank_dist {
+                    break;
+                }
+                let vel = (Self::predict(sc, hyp, &s, t_rel, t + 1e-3) - Self::predict(sc, hyp, &s, t_rel, t - 1e-3)) / 2e-3;
+                let dv = pos - eye;
+                let omega = dv.cross(vel).norm() / dv.norm_sq();
+                let sa = pc.angular_sigma(omega) * ang_scale;
+                let st = tau_w * ((t_rel + s[2]) - t).max(0.02);
+                let (_, hm) = Self::h_jac(sc, hyp, &s, t_rel, eye, t);
+                let mut ph = [[0.0; 3]; NS];
+                for i in 0..NS {
+                    for j in 0..3 {
+                        ph[i][j] = (0..NS).map(|k| p[i][k] * hm[j][k]).sum();
+                    }
+                }
+                let mut ss = Mat3::ZERO;
+                for i in 0..3 {
+                    for j in 0..3 {
+                        ss.r[i][j] = (0..NS).map(|k| hm[i][k] * ph[k][j]).sum();
+                    }
+                }
+                ss.r[0][0] += sa * sa;
+                ss.r[1][1] += sa * sa;
+                ss.r[2][2] += st * st;
+                let Some(si) = ss.inverse() else { break };
+                let mut k = [[0.0; 3]; NS];
+                for i in 0..NS {
+                    for j in 0..3 {
+                        k[i][j] = (0..3).map(|l| ph[i][l] * si.r[l][j]).sum();
+                    }
+                }
+                let mut np = [[0.0; NS]; NS];
+                for i in 0..NS {
+                    for j in 0..NS {
+                        let mut v = p[i][j];
+                        for l in 0..3 {
+                            v -= k[i][l] * ph[j][l];
+                        }
+                        np[i][j] = v;
+                    }
+                }
+                for i in 0..NS {
+                    for j in 0..i {
+                        let a = 0.5 * (np[i][j] + np[j][i]);
+                        np[i][j] = a;
+                        np[j][i] = a;
+                    }
+                }
+                p = np;
+                t += 0.010;
+            }
+            comp.cov = Hypothesis { p, ..hyp.clone() }.plate_cov();
+        }
+        post
+    }
+
     /// Posterior mixture, weights normalized.
     pub fn posterior(&self) -> Vec<Component> {
         let lw: Vec<f64> = self.hyps.iter().map(|h| h.log_prior + h.log_lik + h.log_spin).collect();
@@ -598,19 +671,11 @@ pub const CONTACT_TOL_X: f64 = 0.12;
 pub struct OwnExecution {
     pub vertical: f64,
     pub timing: f64,
-    /// How much aim error the batter expects to correct between commit and the cutoff:
-    /// vertical (m) and timing (s). From `Adjustability` and the time left; discounted
-    /// because late information is itself noisy (agent-models §3.6).
-    pub correct_z: f64,
-    pub correct_t: f64,
 }
 
 /// Check swing: the batter brakes when the updated `EV_swing − EV_take` falls below minus
 /// this, runs [E] (agent-models §3.6 `θ_check`).
 pub const CHECK_THETA_RUNS: f64 = 0.03;
-
-/// Share of the in-swing correction capacity a batter counts on when deciding [E].
-pub const CORRECTION_CREDIT: f64 = 0.5;
 
 /// Fraction of the zone's half-sizes the batter treats as the "heart" for contact value [E].
 pub const HEART: f64 = 0.7;
@@ -621,26 +686,29 @@ fn p_within(mu: f64, sigma: f64, tol: f64) -> f64 {
 }
 
 #[allow(clippy::too_many_arguments)]
-pub fn decide(post: &[Component], aim: Component, count: Count, zone: (f64, f64), disc: &Discipline, own: OwnExecution, threshold: f64, ball_r: f64) -> Decision {
+/// `doubt` is `post` with each covariance run on to the end of his bat's adjustment
+/// ([`Bank::expected_doubt`], same order): the contact chance uses it, the strike call `post`.
+#[allow(clippy::too_many_arguments)]
+pub fn decide(post: &[Component], doubt: &[Component], aim: Component, count: Count, zone: (f64, f64), disc: &Discipline, own: OwnExecution, threshold: f64, ball_r: f64) -> Decision {
     let (bottom, top) = zone;
     let mid_z = 0.5 * (bottom + top);
     let half_h = 0.5 * (top - bottom);
     let mut ps = 0.0;
     let mut ev_swing = 0.0;
     let v0 = values::count_value(count);
-    for c in post {
-        let sx = m::sqrt(c.cov.r[0][0].max(1e-8));
-        let sz = m::sqrt(c.cov.r[1][1].max(1e-8));
-        let st = m::sqrt(c.cov.r[2][2].max(1e-10));
+    for (c, d) in post.iter().zip(doubt) {
+        let sx = m::sqrt(d.cov.r[0][0].max(1e-8));
+        let sz = m::sqrt(d.cov.r[1][1].max(1e-8));
+        let st = m::sqrt(d.cov.r[2][2].max(1e-10));
         let p = p_strike(c.mean.x, c.mean.y, c.cov.r[0][0], c.cov.r[0][1], c.cov.r[1][1], bottom, top, ball_r);
         ps += c.w * p;
         // Contact chance if this hypothesis is true while aiming at the dominant mode: the
         // ball must pass within the contact band, in time, and on the barrel.
         let sv = m::hypot(sz, own.vertical);
         let stt = m::hypot(st, own.timing);
-        let pc = p_within(c.mean.y - aim.mean.y, sv, CONTACT_TOL_Z + own.correct_z)
-            * p_within(c.mean.z - aim.mean.z, stt, CONTACT_TOL_T + own.correct_t)
-            * p_within(c.mean.x - aim.mean.x, sx, CONTACT_TOL_X + own.correct_z);
+        let pc = p_within(c.mean.y - aim.mean.y, sv, CONTACT_TOL_Z)
+            * p_within(c.mean.z - aim.mean.z, stt, CONTACT_TOL_T)
+            * p_within(c.mean.x - aim.mean.x, sx, CONTACT_TOL_X);
         let out_x = (c.mean.x.abs() - HEART * HALF_WIDTH).max(0.0);
         let out_z = ((c.mean.y - mid_z).abs() - HEART * half_h).max(0.0);
         let contact = values::contact_value(count, m::hypot(out_x, out_z)) - v0;

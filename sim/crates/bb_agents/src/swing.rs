@@ -348,7 +348,7 @@ impl Default for SwingTemplate {
             zone_bottom_frac: 0.27,
             zone_top_frac: 0.535,
             aim_offset_z: -0.020,
-            adj_cutoff_s: 0.060,
+            adj_cutoff_s: 0.150,
             adj_phase_frac: 0.10,
             abort_time_frac: 0.6,
             launch_join_s: -0.020,

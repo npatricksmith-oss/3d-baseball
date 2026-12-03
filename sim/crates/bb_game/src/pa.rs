@@ -560,15 +560,13 @@ pub fn simulate_pitch_ctx(mu: &Matchup, sc: &Scouting, count: Count, seed: u64, 
     let zone = (mu.zone.bottom, mu.zone.top);
     let post = bank.posterior();
     let aim = bank.dominant();
-    // Expected correction between now and the cutoff (60 ms before the believed arrival).
-    let t_left = (bank.t_release + aim.mean.z - mu.template.adj_cutoff_s - t_now).max(0.0);
-    let own = OwnExecution {
-        vertical: mu.batter.bat_control * mu.knobs.swing_miss,
-        timing: mu.batter.timing * mu.knobs.swing_miss,
-        correct_z: batter::CORRECTION_CREDIT * mu.batter.adjustability * t_left,
-        correct_t: batter::CORRECTION_CREDIT * mu.template.adj_phase_frac * (t_left + mu.template.adj_cutoff_s - pc.latency).max(0.0),
+    let own = OwnExecution { vertical: mu.batter.bat_control * mu.knobs.swing_miss, timing: mu.batter.timing * mu.knobs.swing_miss };
+    // The doubt he will have when his bat stops adjusting (agent-models §3.5; owner Q105).
+    let doubt_at = |bank: &Bank, aim: &batter::Component, t_now: f64| {
+        bank.expected_doubt(sc, pc, kp * wi, pc.weber * wi, t_now, bank.t_release + aim.mean.z - mu.template.adj_cutoff_s)
     };
-    let dec = batter::decide(&post, aim, count, zone, &mu.discipline, own, 0.0, mu.env.ball.radius);
+    let doubt = doubt_at(&bank, &aim, t_now);
+    let dec = batter::decide(&post, &doubt, aim, count, zone, &mu.discipline, own, 0.0, mu.env.ball.radius);
 
     // ---- Swing: planned and executed at commit, then adjusted causally (agent-models §3.6).
     let mut swing_res = SwingResult::NoSwing;
@@ -624,7 +622,8 @@ pub fn simulate_pitch_ctx(mu: &Matchup, sc: &Scouting, count: Count, seed: u64, 
             let post2 = bank.posterior();
             let dom = bank.dominant();
             if t_now < t_abort {
-                let d2 = batter::decide(&post2, dom, count, zone, &mu.discipline, own, 0.0, mu.env.ball.radius);
+                let doubt2 = doubt_at(&bank, &dom, t_now);
+                let d2 = batter::decide(&post2, &doubt2, dom, count, zone, &mu.discipline, own, 0.0, mu.env.ball.radius);
                 if d2.ev_swing - d2.ev_take < -batter::CHECK_THETA_RUNS {
                     // Brake after motor latency; the rules judge the result (rules-spec §4.5).
                     swing.t_brake = Some(t_now + pc.latency);

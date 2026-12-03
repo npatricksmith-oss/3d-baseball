@@ -23,6 +23,8 @@ fn main() {
     // regression of the believed crossing height on the true one (Gray 2002 compares swing
     // height with pitch height): sums n, x, y, xx, xy over pitches he decided on
     let mut reg = [0.0f64; 5];
+    // RMS height error of his aim at commit and of his estimate when the bat stops adjusting (swings)
+    let mut late = [0.0f64; 3];
     // BB_CSV=<path>: one row per pitch (batter, balls, strikes, distance cm, swing, type) for the
     // same within-batter fit as analysis/statcast/swing_curve_within_batter.py.
     let mut csv = std::env::var("BB_CSV").ok().map(|p| std::io::BufWriter::new(std::fs::File::create(p).unwrap()));
@@ -63,6 +65,9 @@ fn main() {
                 a[3] += (dd.aim.mean.x - p.x).powi(2); a[4] += (dd.aim.mean.y - p.z).powi(2);
                 a[5] += (dd.aim.mean.x - p.x).powi(2) / dd.aim.cov.r[0][0]; a[6] += (dd.aim.mean.y - p.z).powi(2) / dd.aim.cov.r[1][1];
             }
+            if let (Some(c), Some(e)) = (r.commit_error, r.est_error) {
+                late[0] += 1.0; late[1] += c.y * c.y; late[2] += e.y * e.y;
+            }
             if let Some(dd) = &r.decision {
                 let (x, y) = (p.z, dd.aim.mean.y);
                 reg[0] += 1.0; reg[1] += x; reg[2] += y; reg[3] += x * x; reg[4] += x * y;
@@ -88,6 +93,7 @@ fn main() {
     }
     {
         let [n, sx, sy, sxx, sxy] = reg;
+        println!("swings n {:.0}: RMS height error at commit {:.1} cm, at end of adjustment {:.1} cm", late[0], 100.0 * (late[1] / late[0].max(1.0)).sqrt(), 100.0 * (late[2] / late[0].max(1.0)).sqrt());
         println!("believed height on true height: slope {:.3} (n {n:.0})", (sxy - sx * sy / n) / (sxx - sx * sx / n));
     }
     for (k, c) in cal.iter().enumerate() {
