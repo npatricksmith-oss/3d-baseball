@@ -679,6 +679,11 @@ pub struct OwnExecution {
 /// this, runs [E] (agent-models §3.6 `θ_check`).
 pub const CHECK_THETA_RUNS: f64 = 0.03;
 
+/// The latest a batter can still decide to stop a swing, before his own planned contact, s
+/// [S, weak: Petrich & Clark 2018, one hitter's commit point about 280 ms before the plate;
+/// agent-models §3.6, owner Q107].
+pub const CHECK_COMMIT_S: f64 = 0.28;
+
 /// Fraction of the zone's half-sizes the batter treats as the "heart" for contact value [E].
 pub const HEART: f64 = 0.7;
 

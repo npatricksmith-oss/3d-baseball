@@ -624,7 +624,8 @@ pub fn simulate_pitch_ctx(mu: &Matchup, sc: &Scouting, count: Count, seed: u64, 
             i += 1;
             let post2 = bank.posterior();
             let dom = bank.dominant();
-            if t_now < t_abort {
+            // He can stop the swing only until his commit point (agent-models §3.6; owner Q107).
+            if t_now < t_abort && t_now <= t_aim - batter::CHECK_COMMIT_S {
                 let doubt2 = doubt_at(&bank, &dom, t_now);
                 let d2 = batter::decide(&post2, &doubt2, dom, count, zone, &mu.discipline, own, 0.0, mu.env.ball.radius);
                 if d2.ev_swing - d2.ev_take < -batter::CHECK_THETA_RUNS {
