@@ -556,3 +556,31 @@ Counterfactuals (same games): perception scale 2.9 → 4.0 (angle, spin and rele
 How sure the batter is at the moment he decides (dominant hypothesis at commit, against the true crossing): believed σ 4–5 cm each way for every type; actual RMS error four-seam 7.1 / 6.5 cm (across / height), slider 9.1 / 11.6, curve 6.8 / 13.1, changeup 9.3 / 14.5. He is two to three times too sure of himself on off-speed pitches, which is a second, separate finding.
 
 **Reading.** The sim's curve is too sharp (about 60% of MLB's width) and, before two strikes, set too far inside. MLB's width mixes many batters with different leans and per-pitch zone estimates (Statcast's sz_top/sz_bot), so part of it is talent spread that the average-player baseline should not have (owner, 2026-12-03); how much is not known. Not checked independently.
+
+## 25. Q102 A: is the batter too sure, and how wide is one MLB batter's curve? (2026-12-03, `a670987`)
+
+**The batter's belief is nearly right on average.** `swing_curve_probe` (60 games, seed 0) now splits §24's error check by whether the dominant hypothesis is the true type, and checks the believed P(strike) against the true call:
+
+| | Correct read: believed σ across / height, cm | RMS error across / height, cm | Misread: RMS error across / height, cm |
+|---|---|---|---|
+| Four-seam (n 7,663 / 148) | 5.4 / 5.2 | 6.8 / 5.7 | 14.9 / 25.2 |
+| Slider (2,749 / 574) | 4.7 / 5.1 | 5.1 / 5.5 | 18.3 / 25.6 |
+| Curve (1,603 / 337) | 4.2 / 4.4 | 5.4 / 5.9 | 10.1 / 28.9 |
+| Changeup (1,196 / 782) | 4.7 / 5.2 | 4.7 / 6.4 | 13.3 / 21.9 |
+
+Believed P(strike) against the true share in the zone, by tenth: 0.02→0.04, 0.15→0.20, 0.25→0.27, 0.35→0.39, 0.45→0.45, 0.55→0.55, 0.65→0.61, 0.75→0.71, 0.85→0.82, 0.97→0.95. So §24's "two to three times too sure" came from misread pitches, which the batter's mixture of types already allows for; on correct reads he is only 0–30% too sure. **§24's overconfidence reading is withdrawn.** The slope of believed crossing height on true height is 0.90 (n 7,474, 30 games).
+
+**MLB's curve is just as wide inside one batter.** Script: [swing_curve_within_batter.py](../../analysis/statcast/swing_curve_within_batter.py): P(swing) = floor + (plateau − floor)·sigmoid((d50 − d)/s), with a plateau and d50 for each count, a floor for each strike count, a d50 offset for each pitch group, and (within-batter fit) a d50 shift for each batter with at least min_n pitches; width 75→25% = 2 ln3·s. Savant, 20 days (2025-06-03 to 06-22, 71,779 pitches from −20 to +40 cm; run in the thread "Measure where MLB fouls go"):
+
+| Fit | s, cm | Width, cm | Batter shift SD, cm |
+|---|---|---|---|
+| MLB pooled | 8.62 | 18.9 | – |
+| MLB within batter, min_n 100 (313 batters) | 8.69 | 19.1 | 4.4 |
+| MLB within batter, min_n 200 (174 batters) | 8.67 | 19.1 | 4.3 |
+| Sim, same model (60 games, all batters average) | 3.84 | 8.4 | – |
+
+Batters do differ in where they stop swinging (SD about 4 cm), but once count and pitch type are in the model this adds nothing to the width. **The width is inside each batter**, so it is not talent spread and the average-player baseline should have it. With a normal error in place of the logistic, MLB's width is that of a decision made on a location estimate with an error of about 15 cm SD (1.7·s); the sim's is about 6.5 cm. (Statcast's own location and per-pitch zone errors are a few cm at most and are part of the 15.) MLB d50 within batter: 0 strikes −1 to +2 cm, 1 strike +2 to +4 cm, 2 strikes +8 to +10 cm.
+
+**Sources on a batter's location error** (read 2026-12-03): Gray 2002 (J Exp Psychol HPP 28:1131, virtual batting, six college players, no binocular cues): mean absolute swing height error 0.2 m, and swing height followed the pitch's height change from speed with only 26–57% of its slope; he fitted the batter's height estimate as taken at a fixed 440 ms after release. This is an upper bound (no stereo, monitor). Brantley & Körding's "Bayesball" preprint (bioRxiv 2022.10.12.511934) shows from Statcast that batters lean on a prior for height, but gives its sizes only in figures. Neither gives a judgment error at commit for a real pitch.
+
+**Reading.** The sim batter is not overconfident; he sees too well. His location error when he decides is about 6 cm; a real batter's effective error is about 15 cm. Raising the perception scale to 4.0 (§24) gave only 12.6 cm of width, so the angle noise is not where the error lives. Next: split the sim's error at commit into its parts (angle noise, time-to-arrival, break spread, view cut-off and commit time) and compare each with a source.

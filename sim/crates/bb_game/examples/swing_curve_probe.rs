@@ -20,6 +20,9 @@ fn main() {
     let mut sig2 = [[[0.0f64; 7]; 4]; 2];
     // calibration of the believed P(strike): 10 bins, [n, sum p, in-zone count]
     let mut cal = [[0.0f64; 3]; 10];
+    // regression of the believed crossing height on the true one (Gray 2002 compares swing
+    // height with pitch height): sums n, x, y, xx, xy over pitches he decided on
+    let mut reg = [0.0f64; 5];
     // BB_CSV=<path>: one row per pitch (batter, balls, strikes, distance cm, swing, type) for the
     // same within-batter fit as analysis/statcast/swing_curve_within_batter.py.
     let mut csv = std::env::var("BB_CSV").ok().map(|p| std::io::BufWriter::new(std::fs::File::create(p).unwrap()));
@@ -60,6 +63,8 @@ fn main() {
                 a[5] += (dd.aim.mean.x - p.x).powi(2) / dd.aim.cov.r[0][0]; a[6] += (dd.aim.mean.y - p.z).powi(2) / dd.aim.cov.r[1][1];
             }
             if let Some(dd) = &r.decision {
+                let (x, y) = (p.z, dd.aim.mean.y);
+                reg[0] += 1.0; reg[1] += x; reg[2] += y; reg[3] += x * x; reg[4] += x * y;
                 let k = ((dd.p_strike * 10.0).floor() as usize).min(9);
                 cal[k][0] += 1.0; cal[k][1] += dd.p_strike; cal[k][2] += r.in_zone as u32 as f64;
             }
@@ -79,6 +84,10 @@ fn main() {
             let k = a[0].max(1.0);
             println!("{name} {t} n {:.0}: believed σx {:.1} σz {:.1} cm; RMS error x {:.1} z {:.1} cm; mean z² x {:.2} z {:.2}", a[0], 100.0 * (a[1] / k).sqrt(), 100.0 * (a[2] / k).sqrt(), 100.0 * (a[3] / k).sqrt(), 100.0 * (a[4] / k).sqrt(), a[5] / k, a[6] / k);
         }
+    }
+    {
+        let [n, sx, sy, sxx, sxy] = reg;
+        println!("believed height on true height: slope {:.3} (n {n:.0})", (sxy - sx * sy / n) / (sxx - sx * sx / n));
     }
     for (k, c) in cal.iter().enumerate() {
         println!("P(strike) {:.1}-{:.1}: n {:6.0} believed {:.3} actual {:.3}", k as f64 / 10.0, (k + 1) as f64 / 10.0, c[0], c[1] / c[0].max(1.0), c[2] / c[0].max(1.0));
