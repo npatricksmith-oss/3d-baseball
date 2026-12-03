@@ -452,3 +452,10 @@ At 0 strikes, by balls 0 / 1 / 2 / 3:
 - **Some fastball sitting appears when the batter is ahead.** At 1-0 and 2-0 the heart swing rate on fastballs rises to about 71%, while on sliders it stays at about 52%. At 3-0 batters take almost everything, fastballs included (19%).
 - **By 2 strikes every type converges** at 92–95% in the heart and 88–91% Z-Swing.
 - **Limits.** Six June days; cells under about 100 pitches (cutters and off-speed at 2-0, all 3-0) are noisy.
+
+## 21. Why real batters take hittable strikes at 0 strikes (2026-12-03, Q99 A)
+
+- **The sim's batter swings by expected runs** (`batter::decide`, agent-models §3.5): at 0-0 a heart strike taken costs the 0-0 → 0-1 count value (−0.040 runs, `values::count_value`), and a swing is worth about 0.0 to +0.03 (contact chance × the foul-or-ball-in-play value). With the sourced timing sense his contact chance is high, so he swings at about 92% of heart pitches at every count (§18, `chase_band_probe`).
+- **Real batters do not** (§19–20): heart swing 53.5 / 82.9 / 93.2% at 0 / 1 / 2 strikes; 52% on a 0-0 fastball down the middle; 19% at 3-0. At 0 strikes it holds for every pitch type (curves 37%), so it is not only sitting on a fastball; sitting shows only when ahead (1-0, 2-0: fastball 71%, slider 52%).
+- **By run value this taking is a cost, not a gain.** With MLB's heart outcomes (about 15% whiffs, 45% fouls, 40% in play at about +0.06 runs), a 0-0 heart swing is worth about 0.0 against −0.04 for a take. So the cause is not a wrong value table in the sim; it is how real batters approach an at-bat (taking early pitches to see the pitcher and time him, waiting for one pitch in one area). That is a mental behaviour, not a physical limit, and no source here measures its parts.
+- **Owner decision Q100.** Options: model a count-dependent approach (at 0 strikes, and less at 1, the batter swings only at a pitch he expects to drive), with its strength fitted to §19–20 and later carried by a rating; or keep the expected-runs batter, who is then more aggressive than MLB's early in the count.
