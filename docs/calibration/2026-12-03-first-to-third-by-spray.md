@@ -79,3 +79,9 @@ Owner chose a lab source for bounces below 25°. Found and read:
 Not reachable (refused to automated fetch): Brosnan's 2007 dissertation ([PSU record](https://etda.libraries.psu.edu/catalog/7488), PDF 403), and Carré, Baker, Newell & Haake 1999, "The dynamic behaviour of cricket balls during impact and variations due to grass and soil type", *Sports Engineering* 2(3):145–160 ([SHU record](https://shura.shu.ac.uk/2162), bot wall): a cricket ball striking clay-loam pitches at a fast-medium bowler's speed and a low angle, the closest known measurement to a hard grounder's first bounce on infield dirt.
 
 No baseball bounce on a field surface below 25° was found.
+
+## 10. Brosnan's dissertation (2007) and the low-angle check (2026-12-03)
+
+Owner supplied Brosnan, *Effects of Varying Surface Conditions on Baseball Field Playing Quality*, PhD dissertation, Penn State, 2007. Pennbounce could be set at 0.26 rad (15°), but every baseball measurement in it is at 0.44 or 0.61 rad (p. 69, Table 3: 0.539 and 0.443, all surfaces). It cites low-angle pace on cricket pitches (rolled clay): 0.75–0.91 at 0.24 rad (14°) and 32.0 m/s (Baker et al. 1998), and 0.834–0.907 (Adams et al. 2005) with about a 10% loss at 0.28 rad (16°). It also states that skinned infields lose more speed than cricket pitches (p. 220 and the skinned-infield survey section).
+
+The sim's bounce, spinless (`pace_angle` throwaway example): at 14° and 32 m/s, dirt 0.734, grass 0.717; at 16°, 0.697 / 0.679; at 25°, 0.586 / 0.520 (fitted). So at a hard grounder's impact angle the sim's infield is at or just below the bottom of the cricket range, which is what a slower surface should give. **This check finds no sign that the sim's low-angle bounce keeps too much speed.** The unsourced parts left on a hard grounder's way through the infield are the rolling resistance on dirt (0.22) and when a hopping ball changes to rolling (`ROLL_VZ`).
