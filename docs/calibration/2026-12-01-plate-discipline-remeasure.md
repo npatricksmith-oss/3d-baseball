@@ -393,3 +393,31 @@ Built: the perception scale no longer multiplies the time-to-arrival Weber fract
 By launch angle, fouls in games (MLB): below −30° 21.8 (57), −30 to −10° 13.3 (41), −10 to 10° 13.1 (22), 10–25° 28.8 (37), 25–40° 45.0 (47), 40–50° 55.0 (66).
 
 **Reading.** The changeup is now read like other pitches (contact 64% against MLB 74%; four-seam 85%). Contact rates are in or near MLB's bands. Strikeouts fall to 7% for two reasons: fouls stay at a third of contact, so contact ends the at-bat; and batters now swing at 86% of strikes (MLB 68%) and chase less (22% against 28.5%). The second is new: with an accurate timing sense the batter's belief that he will make contact is high, so the swing decision (Discipline c and b, §8) now leans to swinging in the zone. That is Q87 step 4 (refit the decision on the new perception). Not checked independently.
+
+## 19. MLB swing rate by count and attack band (2026-12-03, Q99 A)
+
+Same six-day Savant sample as §11 (2025-06-03/04/05/10/11/12, regular season, 22,921 pitches after bunts, pitchouts, intentional and automatic calls are left out). Script: [swing_by_count_band.py](../../analysis/statcast/swing_by_count_band.py). The CSV has no `attack_zone` field, so the bands use the sim probe's rule (`chase_band_probe.rs`): the plate crossing against each batter's zone, widened by the ball's radius; heart more than 8.5 cm inside, shadow 0–8.5 cm either side, chase 8.5–25.5 cm out, waste beyond. Shadow is split in and out by Statcast's `zone` field; Z-Swing and O-Swing also use `zone` (1–9 in). The totals agree with the 2024 sample in the zone review (heart 72.3, shadow out 45.4, chase 26.1, waste 7.7).
+
+Swing % (pitches):
+
+| Count | Heart | Shadow in | Shadow out | Chase | Waste | Z-Swing | O-Swing | Zone % |
+|---|---|---|---|---|---|---|---|---|
+| 0-0 | 49.5 (2000) | 37.7 (1305) | 26.6 (1005) | 12.9 (1173) | 3.9 (437) | 44.9 | 16.6 | 55.8 |
+| 1-0 | 63.9 (760) | 49.0 (502) | 35.0 (389) | 18.8 (405) | 2.9 (137) | 58.0 | 23.2 | 57.5 |
+| 2-0 | 65.4 (272) | 45.8 (177) | 27.1 (118) | 17.7 (124) | 3.3 (30) | 57.7 | 20.2 | 62.3 |
+| 3-0 | 18.8 (96) | 9.1 (44) | 0.0 (24) | 0.0 (38) | 0.0 (7) | 15.7 | 0.0 | 67.0 |
+| 0-1 | 81.4 (813) | 66.7 (636) | 49.1 (534) | 25.5 (679) | 7.0 (369) | 74.9 | 29.1 | 47.8 |
+| 1-1 | 84.2 (670) | 72.3 (524) | 49.3 (410) | 27.2 (485) | 5.5 (199) | 79.0 | 31.5 | 52.2 |
+| 2-1 | 84.2 (406) | 69.9 (256) | 46.4 (196) | 23.0 (213) | 6.0 (67) | 78.7 | 30.3 | 58.2 |
+| 3-1 | 81.9 (166) | 60.5 (119) | 37.3 (75) | 21.2 (80) | 0.0 (18) | 73.0 | 26.0 | 62.2 |
+| 0-2 | 88.2 (263) | 81.6 (267) | 62.8 (277) | 35.8 (436) | 9.0 (387) | 84.9 | 33.2 | 32.5 |
+| 1-2 | 94.1 (494) | 84.4 (417) | 65.6 (453) | 38.4 (576) | 8.9 (380) | 89.7 | 39.2 | 39.3 |
+| 2-2 | 94.6 (482) | 82.9 (398) | 72.1 (341) | 41.5 (441) | 8.2 (233) | 89.3 | 44.1 | 46.4 |
+| 3-2 | 93.6 (406) | 83.1 (255) | 64.0 (186) | 38.3 (201) | 2.9 (70) | 89.6 | 43.3 | 59.1 |
+| All | 71.9 (6828) | 61.0 (4900) | 46.3 (4008) | 25.9 (4851) | 6.6 (2334) | 67.4 | 29.2 | 51.2 |
+
+By strikes: 0 strikes heart 53.5, Z-Swing 48.4, O-Swing 18.2 (9,043 pitches); 1 strike heart 82.9, Z-Swing 76.8, O-Swing 29.9 (6,915); 2 strikes heart 93.2, Z-Swing 88.7, O-Swing 39.3 (6,963).
+
+- **Real batters' selectivity is mainly at 0 strikes.** They swing at about half of heart pitches at 0 strikes (first pitch 49.5%, 3-0 only 18.8%), about 83% at 1 strike and about 93% at 2 strikes. The sim's 92% heart and 84% strike swing rates at 0 strikes are about 40 and 35 points above MLB; at 2 strikes MLB itself is near 90%.
+- **The count lean is the same in every band.** From 0 to 2 strikes, swing rate rises by about 1.7× in the heart, 2.1× in shadow-in, 2.3× in shadow-out and 2.7× in chase. Balls ahead in the count (1-0, 2-0) add about 15 points at 0 strikes; 3-0 is a near-take.
+- **Limits.** Six June days, one season; small cells at 3-0 and 2-0 waste. The bands are the probe's rule, not Savant's own `attack_zone`, but the totals match Savant's published rates within about one point.
