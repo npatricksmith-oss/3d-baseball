@@ -473,6 +473,9 @@ pub fn simulate_pitch_ctx(mu: &Matchup, sc: &Scouting, count: Count, seed: u64, 
     // ---- Perception (agent-models §3.2–§3.3). Observations are built here from the true
     // flight plus noise; the batter only ever receives the noisy values.
     let pc = &mu.perception;
+    // The perception scale multiplies the angle, spin and release noises, not the time-to-arrival
+    // Weber fraction: that one stays at its sourced size (trained observers 0.05–0.13, Landwehr et
+    // al. 2013 Table 1; owner Q95, plate-discipline note §9).
     let kp = mu.knobs.perception;
     let eye = eye_point(mu.batter.bats, mu.batter.height);
     let mut pr = rng(seed, play, BATTER, Purpose::BatterPerception, 0);
@@ -493,7 +496,7 @@ pub fn simulate_pitch_ctx(mu: &Matchup, sc: &Scouting, count: Count, seed: u64, 
     let ps: f64 = prior.iter().sum();
     prior.iter_mut().for_each(|p| *p /= ps);
     let (wp, wi) = (m::sqrt(pc.persistent_share), m::sqrt(1.0 - pc.persistent_share));
-    let bias = batter::BiasPrior { ang: pc.sigma_ang * kp * wp, tau_rel: pc.weber * kp * wp };
+    let bias = batter::BiasPrior { ang: pc.sigma_ang * kp * wp, tau_rel: pc.weber * wp };
     let mut bank = Bank::new_anchored(sc, &prior, &rel_obs, eye, break_sigma, bias, last_speed);
     let d = decompose(release.w, release.v);
     let true_sig = spin_signature(d.magnus_dir.x, d.magnus_dir.z, d.efficiency, bb_math::units::radps_to_rpm(release.w.norm()));
@@ -514,7 +517,7 @@ pub fn simulate_pitch_ctx(mu: &Matchup, sc: &Scouting, count: Count, seed: u64, 
         let omega = dv.cross(v).norm() / dv.norm_sq();
         let sa = pc.angular_sigma(omega) * kp * wi;
         let tau = (t_cross_true - t).max(0.0);
-        let tau_obs = (tau * (1.0 + pers[2] + pc.weber * kp * wi * r.truncated_normal(4.0))).max(0.0);
+        let tau_obs = (tau * (1.0 + pers[2] + pc.weber * wi * r.truncated_normal(4.0))).max(0.0);
         let ss = pc.sigma_s0 * kp / m::sqrt(1.0 + t / pc.tau_s);
         let obs = BallObs {
             t,
@@ -523,7 +526,7 @@ pub fn simulate_pitch_ctx(mu: &Matchup, sc: &Scouting, count: Count, seed: u64, 
             sigma_ang: sa,
             tau: tau_obs,
             // From the perceived τ only (Codex M3 review #2).
-            sigma_tau: pc.weber * kp * wi * tau_obs.max(0.02),
+            sigma_tau: pc.weber * wi * tau_obs.max(0.02),
             spin_cue: [true_sig[0] + ss * spin_z[0], true_sig[1] + ss * spin_z[1], true_sig[2] + ss * spin_z[2]],
             sigma_spin: ss,
         };
