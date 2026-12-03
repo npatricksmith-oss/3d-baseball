@@ -74,7 +74,7 @@ bin/job.sh run -- 'cd sim && cargo test --workspace 2>&1'   # long runs go throu
 cargo run --release -p bb_cli -- arsenal  # pitch-type table for an average pitcher
 cargo run --release -p bb_cli -- pitch --type SL --n 20 --rrd out/sl.rrd
 cargo run --release -p bb_cli -- tunnel --with CU --json out/t.json
-cargo run --release -p bb_cli -- pa --n 3000 --k-perception 2.9 --k-command 0.8 --k-miss 1.4   # plate-appearance rates at the calibrated knobs
+cargo run --release -p bb_cli -- pa --n 3000 --k-perception 1.0 --k-command 0.8 --k-miss 1.4   # plate-appearance rates at the calibrated knobs
 cargo run --release -p bb_cli -- sensitivity          # one-attribute sweeps, direction checks
 cargo run --release -p bb_cli -- archetypes           # batter/pitcher archetype profiles
 cargo run --release -p bb_cli -- game --seed 7        # one full AI-vs-AI game

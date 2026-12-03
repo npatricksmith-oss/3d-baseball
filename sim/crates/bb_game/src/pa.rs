@@ -61,8 +61,11 @@ impl Default for Knobs {
 impl Knobs {
     /// Calibrated perception, command, and swing-miss scales used by games. Swing effort
     /// uses the sourced σ at scale 1 (docs/calibration/2026-11-14-collision-sloped-barrel.md §9).
+    /// Perception is back at 1.0 (owner Q106, 2026-12-03): the 2.9 it had made up for a batter
+    /// who decided and corrected his bat on what he saw too late in the pitch; with the sourced
+    /// 0.15 s delay (agent-models §3.4) it is not needed (plate-discipline note §29).
     pub fn calibrated_m3() -> Self {
-        Self { perception: 2.9, command: 0.8, swing_miss: 1.4, swing_effort: 1.0 }
+        Self { perception: 1.0, command: 0.8, swing_miss: 1.4, swing_effort: 1.0 }
     }
 }
 
