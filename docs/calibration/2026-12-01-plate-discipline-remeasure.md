@@ -459,3 +459,22 @@ At 0 strikes, by balls 0 / 1 / 2 / 3:
 - **Real batters do not** (§19–20): heart swing 53.5 / 82.9 / 93.2% at 0 / 1 / 2 strikes; 52% on a 0-0 fastball down the middle; 19% at 3-0. At 0 strikes it holds for every pitch type (curves 37%), so it is not only sitting on a fastball; sitting shows only when ahead (1-0, 2-0: fastball 71%, slider 52%).
 - **By run value this taking is a cost, not a gain.** With MLB's heart outcomes (about 15% whiffs, 45% fouls, 40% in play at about +0.06 runs), a 0-0 heart swing is worth about 0.0 against −0.04 for a take. So the cause is not a wrong value table in the sim; it is how real batters approach an at-bat (taking early pitches to see the pitcher and time him, waiting for one pitch in one area). That is a mental behaviour, not a physical limit, and no source here measures its parts.
 - **Owner decision Q100.** Options: model a count-dependent approach (at 0 strikes, and less at 1, the batter swings only at a pitch he expects to drive), with its strength fitted to §19–20 and later carried by a rating; or keep the expected-runs batter, who is then more aggressive than MLB's early in the count.
+
+## 22. Q100 A: the pre-pitch approach in full games (2026-12-03, `93fdeee`, not merged)
+
+Built: `batter::READY_SHARE` by count (§19 heart rates over the two-strike rate); on the other pitches the batter takes, whatever he sees (draw: `Purpose::AgentPolicy`, batter, sub-index 0). On top of §18 (`80fc31e`). Seeds 0 [1000], 300 games; `run_env_diag 300 0`; `chase_band_probe` (100 games).
+
+| Measure | §18 | Now | MLB |
+|---|---|---|---|
+| Runs/team-game | 5.47 [5.47] | 5.25 [5.54] | about 4.4 |
+| K% | 7.0 [7.0] | 9.9 [9.6] | 22.6 |
+| BB% | 8.8 [8.7] | 11.2 [11.6] | 8.2 |
+| P/PA | 2.73 | 3.30 | 3.89 |
+| Pitches/game | 215 [220] | 265 [268] | |
+| Z-Swing / O-Swing | 85.6 / 21.9 | 64.4 / 19.3 | 67.4 / 29.2 |
+| Z-Swing at 0 / 1 / 2 strikes | 83.8 / 84.2 / 98.0 | 48.8 / 75.3 / 97.7 | 48.4 / 76.8 / 88.7 |
+| O-Swing at 0 / 1 / 2 strikes | 15.3 / 19.0 / 47.1 | 8.2 / 17.3 / 47.2 | 18.2 / 29.9 / 39.3 |
+| Heart / shadow in / shadow out / chase / waste swing % | 91.9 / 77.0 / 40.6 / 10.6 / 1.0 | 69.0 / 58.3 / 34.0 / 10.9 / 1.1 | 71.9 / 61.0 / 46.3 / 25.9 / 6.6 |
+| Called-strike share of pitches | | 18.2 | |
+
+**Reading.** In the zone the batters now swing as MLB's do at every count. Outside the zone they swing too little (chase 11% against 26%; at 0 strikes 8% against 18%), so walks rise to 11% and strikeouts reach only 10%. Two gaps remain: too few chases off the zone (the swing decision against the believed location: Discipline b and the angle noise, Q87 step 4) and too few fouls (§10–§17).
