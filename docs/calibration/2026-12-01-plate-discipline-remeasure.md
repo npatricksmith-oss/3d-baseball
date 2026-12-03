@@ -621,3 +621,18 @@ His believed P(strike) stays about as right as before (0.96 believed → 0.93 tr
 Full games (300, seeds 0 [1000]), before → now: runs 5.25 [5.54] → 4.33 [4.03]; K% 9.9 → 11.2 [11.5]; BB% 11.2 → 10.9 [11.2]; HR/PA 2.65% [2.36]. `chase_band_probe` swing % by band: heart 67.8, shadow in 57.4, shadow out 37.3, chase 13.5 (before 10.9; MLB 26.1), waste 1.2 (MLB 7.7).
 
 **Reading.** The misjudged curve is real and in the right direction: breaking and off-speed curves are now wider than the four-seam's, as in MLB, and runs fall to about MLB's level because he meets breaking balls less squarely. But the curve as a whole is still about half MLB's width and chases are half MLB's. The four-seam curve did not widen (its bow is small), and MLB's four-seam curve is 16 cm. So a second limit acts on every pitch, the fastball too. Candidates: the decision latency (0.05 s, no source; §26 shows it widens every pitch's curve), and how long the batter looks before he decides.
+
+## 28. Q104 A: a sourced decision delay (2026-12-03, counterfactuals on `36efcb4`)
+
+**Sources** (read 2026-12-03): Higuchi et al. 2016 (PLoS ONE 11:e0148498; 10 college players, pitching machine at 32 and 40 m/s, shutter goggles): hiding the last 150 ms before the ball's arrival did not change how well the bat met the ball (vertical spread as with full view), while hiding from 150 ms after release did; they put the limit on the late part of the flight down to visuo-motor delay. Nasu 2018 (NTT Technical Review 16(3):12; motion capture of former professional batters): the swing begins to adjust to a changeup about 300 ms after release (about 280 ms before it arrives), and "another 150–200 ms" passes from seeing to responding (stated, not measured there). Muraskin et al. 2015 (NeuroImage 123:1; simulated pitches, button press, not a swing): college players' go/no-go responses at 445 ms after pitch start. So what a batter sees in about the last 150 ms does not reach the swing, against the sim's 50 ms (`T_latency`, no source).
+
+**Counterfactuals** (`swing_curve_probe` 30 games, seed 0, curve misjudgment on):
+
+| Decision delay | Four-seam height error, correct read, cm | Width, model fit / curve summary, cm | Plateau (swing % well inside), % | Halfway 0 / 2 strikes, cm |
+|---|---|---|---|---|
+| 0.05 s (now) | 6.6 | 9.4 / 15.3 | 69 | +0.3 / +14.0 |
+| 0.15 s | 12.8 | 12.9 / 18.1 | 54 | −3.8 / +12.3 |
+| 0.20 s | 19.6 | 14.2 / 15.1 | 29 | +4.9 / +14.9 |
+| MLB | – | 19 / 18 | 73 | +3.2 / +10.2 |
+
+His belief stays honest at every delay (mean z² 0.8–1.3). **The sourced 0.15 s gives about the right error on the four-seam (13 cm) and the right curve width, but the batter then stops swinging at strikes** (54% well inside the zone against MLB's 73%; at 0 strikes 39% against 55%). The swing decision weighs his chance of contact at the moment he decides, and with 13 cm of doubt that chance is low. A real batter swings anyway, because most of what he will learn about the location still reaches the bat while it moves: the swing is corrected until about 150 ms before contact (Higuchi 2016), and the decision is made earlier than that. In the sim the decision already credits a correction (`CORRECTION_CREDIT`, `Adjustability`, until 60 ms before arrival, `adj_cutoff_s`), so the next question is whether that credit and his own contact window are right. Not built: `T_latency` stays 0.05 s on the branch.
