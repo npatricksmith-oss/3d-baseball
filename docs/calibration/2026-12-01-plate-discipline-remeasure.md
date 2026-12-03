@@ -372,3 +372,24 @@ The sim's contact point is 0.29–0.81 m in front of the apex (median 0.55 m). T
 - **Against the lab at the lab's own conditions the sim is in range.** At θH −7°, θV 27° (`shimura_probe`, §6.6), line of impact 10/20/30°: sim −16.7/−23.2/−30.8°, corrected finite-element model −12/−22/−34°, Kidokoro's regression −18.9/−33.7/−48.6°. The two lab sources differ from each other by 7–15°, and the sim lies between them at 10° and near the model at 20–30°.
 - **Against MLB without attack direction**, fair spray by type, pull-positive, sim (MLB): grounders +5.2 (+15.3), liners −6.8 (+6.6), fly balls −12.3 (−2.8), pop-ups −15.4 (−21.7) (`foul_diag`, §10's 10 ms row). The sim's batters average +0.3° attack direction (MLB about +2°, MLB glossary). So with MLB-like swings the sim's balls go about 10° further to the opposite side than MLB's, except pop-ups.
 - **Where the gap sits.** The lab data say the collision is close; Statcast says the balls go about 10° too far to the opposite side for MLB-like swing directions. Both cannot hold unless real swings meet the ball further around than Statcast's attack direction shows, or the lab (college hitters, 31 m/s machine pitches) differs from MLB contact. No readable source separates these. Not checked independently.
+
+## 18. Q98 A: the sourced parts in full games (2026-12-03, branch `claude/project-thread-dk1ks2` `80fc31e`, not merged)
+
+Built: the perception scale no longer multiplies the time-to-arrival Weber fraction (§9); `TIMING_SIGMA_50_S` = 10 ms (was 6; §10). Not built: a stronger tilt-and-undercut effect, because no physical parameter of the collision moves it (§6.6) and a turn after contact is the correction the owner did not choose (Q97). Standard run, main `1d62884` → `80fc31e`, seeds 0 [1000]:
+
+| Measure | Before | After | MLB |
+|---|---|---|---|
+| Runs/team-game | 3.52 [3.60] | 5.47 [5.47] | about 4.4 |
+| K% | 21.6 [21.1] | 7.0 [7.0] | 22.6 |
+| BB% | 8.6 [8.8] | 8.8 [8.7] | 8.2 |
+| HR/PA | 2.78% [2.76%] | 3.35% [3.24%] | |
+| Pitches/game | 236 [230] | 215 [220] | |
+| P/PA | 3.09 | 2.73 | 3.89 |
+| Contact% / Z-Contact / O-Contact | | 81.4 / 84.7 / 67.8 | 76 / 85 / 57 |
+| Z-Swing / O-Swing | 71.4 / 28.9 | 85.6 / 21.9 | 67.8 / 28.5 |
+| Changeup contact per swing | about 24 | 63.8 | 73.8 |
+| Fouls % of contact (`foul_in_games 100 0`) | 30.5 | 33.8 | 52.5 |
+
+By launch angle, fouls in games (MLB): below −30° 21.8 (57), −30 to −10° 13.3 (41), −10 to 10° 13.1 (22), 10–25° 28.8 (37), 25–40° 45.0 (47), 40–50° 55.0 (66).
+
+**Reading.** The changeup is now read like other pitches (contact 64% against MLB 74%; four-seam 85%). Contact rates are in or near MLB's bands. Strikeouts fall to 7% for two reasons: fouls stay at a third of contact, so contact ends the at-bat; and batters now swing at 86% of strikes (MLB 68%) and chase less (22% against 28.5%). The second is new: with an accurate timing sense the batter's belief that he will make contact is high, so the swing decision (Discipline c and b, §8) now leans to swinging in the zone. That is Q87 step 4 (refit the decision on the new perception). Not checked independently.
