@@ -69,3 +69,13 @@ Selection check on the video sample: the 13 timed plays found in Statcast sit at
 ## 8. Timing the ball through the infield from video: not workable (2026-12-03)
 
 Owner chose to time contact to the ball passing the infielders from the 40 downloaded highlight clips. Trial on clip 00 (Manzardo, 81 mph): the audio onset was not the contact (it fell 0.6 s before it, during the delivery); the home-plate camera cuts to the wide shot about 0.25 s after contact, and in the wide shot the ball first shows as a 2–3 pixel dot already on the outfield grass. So the passage past the infielders falls in or before the cut, and reading it needs 3–4 zoomed frame sets per clip with an uncertain result. Stopped after one clip.
+
+## 9. Search for low-angle bounce measurements (2026-12-03)
+
+Owner chose a lab source for bounces below 25°. Found and read:
+- Brosnan, McNitt & Serensits 2011 (*J. Testing and Evaluation* 39(3), Penn State copy): pace at 0.44 rad only.
+- Brosnan, McNitt & Schlossberg 2007 (*JTE* 35(6)): 0.44 and 0.61 rad only (already used, physics-spec §9.2).
+- Cross 2002, "Grip-slip behavior of a bouncing ball" (*Am. J. Phys.*): a baseball at about 3 m/s on a wood block at 41°: not a field surface.
+Not reachable (refused to automated fetch): Brosnan's 2007 dissertation ([PSU record](https://etda.libraries.psu.edu/catalog/7488), PDF 403), and Carré, Baker, Newell & Haake 1999, "The dynamic behaviour of cricket balls during impact and variations due to grass and soil type", *Sports Engineering* 2(3):145–160 ([SHU record](https://shura.shu.ac.uk/2162), bot wall): a cricket ball striking clay-loam pitches at a fast-medium bowler's speed and a low angle, the closest known measurement to a hard grounder's first bounce on infield dirt.
+
+No baseball bounce on a field surface below 25° was found.
