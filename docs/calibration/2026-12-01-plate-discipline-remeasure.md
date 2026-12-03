@@ -540,3 +540,19 @@ Swing % by 2 cm bin:
 | +34..+36 | 4.4 | 17.6 | 10.8 | 2.3 | 14.8 | 26.5 | 4.9 | 17.4 | 3.8 | 0.0 | 5.9 | 11.2 |
 | +36..+38 | 5.3 | 10.9 | 8.1 | 0.0 | 11.4 | 22.2 | 2.9 | 17.1 | 3.2 | 0.0 | 0.0 | 8.2 |
 | +38..+40 | 4.2 | 3.1 | 5.8 | 0.0 | 11.5 | 8.3 | 3.7 | 7.0 | 0.0 | 12.5 | 3.4 | 4.6 |
+
+## 24. Q101 A: the sim's swing curve against MLB's (2026-12-03, on `93fdeee`)
+
+`swing_curve_probe` (new; 60 games, seed 0; same bins and summary as §23: plateau, floor, halfway point, 75→25% width), sim (MLB §23):
+
+| Curve | Halfway, cm | Width, cm |
+|---|---|---|
+| All | +3.5 (+6.9) | 11.2 (18) |
+| 0 / 1 / 2 strikes | +0.3 / +2.8 / +10.8 (+3.2 / +4.3 / +10.2) | 7.9 / 10.2 / 13.4 (18 / 16 / 18) |
+| Four-seam / slider / curve / changeup | +2.3 / +4.3 / +5.3 / +3.8 (+5.5 / +9.9 / +9.2 / +9.6) | 11.5 / 11.8 / 12.6 / 9.2 (16 / 23 / 21 / 18) |
+
+Counterfactuals (same games): perception scale 2.9 → 4.0 (angle, spin and release noise): halfway +4.0, width 12.6; Discipline b 1.4 → 2.0: halfway +5.5 (2 strikes +14.6, past MLB's +10.2), width 13.1. Neither gives MLB's width.
+
+How sure the batter is at the moment he decides (dominant hypothesis at commit, against the true crossing): believed σ 4–5 cm each way for every type; actual RMS error four-seam 7.1 / 6.5 cm (across / height), slider 9.1 / 11.6, curve 6.8 / 13.1, changeup 9.3 / 14.5. He is two to three times too sure of himself on off-speed pitches, which is a second, separate finding.
+
+**Reading.** The sim's curve is too sharp (about 60% of MLB's width) and, before two strikes, set too far inside. MLB's width mixes many batters with different leans and per-pitch zone estimates (Statcast's sz_top/sz_bot), so part of it is talent spread that the average-player baseline should not have (owner, 2026-12-03); how much is not known. Not checked independently.

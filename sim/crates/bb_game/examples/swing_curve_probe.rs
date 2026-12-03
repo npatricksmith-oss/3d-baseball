@@ -1,0 +1,76 @@
+//! Swing % against the signed distance of the plate crossing from the zone edge (the zone
+//! widened by the ball's radius; negative = inside), 2 cm bins, in games: all pitches, by
+//! strikes, by pitch type, and (outside only) by the side it misses (below, above, beside).
+//! For comparison with MLB (plate-discipline note §23). Usage: `swing_curve_probe [games] [seed0]`.
+use bb_game::game::Game;
+use bb_observe::PitchType;
+
+const NB: usize = 30; // −20..+40 cm
+
+fn main() {
+    let games: u64 = std::env::args().nth(1).and_then(|s| s.parse().ok()).unwrap_or(100);
+    let seed0: u64 = std::env::args().nth(2).and_then(|s| s.parse().ok()).unwrap_or(0);
+    let ball_r = 0.0366;
+    let cols = ["all", "0 str", "1 str", "2 str", "FF", "SL", "CU", "CH", "below", "above", "beside"];
+    let mut n = vec![[0.0f64; NB]; cols.len()];
+    let mut s = vec![[0.0f64; NB]; cols.len()];
+    // believed σx, σz of the dominant mode at commit, and the actual error of its mean, by type
+    let mut sig = [[0.0f64; 6]; 4];
+    for seed in seed0..seed0 + games {
+        let mut g = Game::with_population(seed, true, &bb_game::population::Population::default());
+        let var = |k: &str| std::env::var(k).ok().and_then(|v| v.parse::<f64>().ok());
+        // Counterfactuals: BB_K_PERCEPTION (angle, spin, release noise scale), BB_BREAK_SIGMA_X
+        // (multiplies the within-type break spread belief), BB_DISC_B (Discipline b).
+        if let Some(k) = var("BB_K_PERCEPTION") { g = g.map_matchups(|mu| mu.knobs.perception = k); }
+        if let Some(k) = var("BB_BREAK_SIGMA_X") { g = g.map_matchups(|mu| mu.perception.break_sigma *= k); }
+        if let Some(b) = var("BB_DISC_B") { g = g.map_matchups(|mu| mu.discipline.b = b); }
+        while let Some(st) = g.step_pitch() {
+            let r = &st.record;
+            let (Some(p), false) = (r.plate, r.bounced) else { continue };
+            let z = &r.zone;
+            let hw = z.half_width + ball_r;
+            let (bot, top) = (z.bottom - ball_r, z.top + ball_r);
+            let (ox, ozb, ozt) = ((p.x.abs() - hw).max(0.0), (bot - p.z).max(0.0), (p.z - top).max(0.0));
+            let out = ox.hypot(ozb.max(ozt));
+            let inside = (hw - p.x.abs()).min(p.z - bot).min(top - p.z);
+            let d = if out > 0.0 { out } else { -inside };
+            let b = ((d + 0.20) / 0.02).floor();
+            if b < 0.0 || b >= NB as f64 { continue }
+            let b = b as usize;
+            let sw = (r.swung && !r.check_swing) as u32 as f64;
+            if let (Some(dd), Some(ti)) = (&r.decision, [PitchType::FourSeam, PitchType::Slider, PitchType::Curveball, PitchType::Changeup].iter().position(|t| *t == r.ty)) {
+                let a = &mut sig[ti];
+                a[0] += 1.0; a[1] += dd.aim.cov.r[0][0].sqrt(); a[2] += dd.aim.cov.r[1][1].sqrt();
+                a[3] += (dd.aim.mean.x - p.x).powi(2); a[4] += (dd.aim.mean.y - p.z).powi(2); a[5] += dd.aim.w;
+            }
+            let mut add = |c: usize| { n[c][b] += 1.0; s[c][b] += sw; };
+            add(0);
+            add(1 + r.count.strikes.min(2) as usize);
+            match r.ty { PitchType::FourSeam => add(4), PitchType::Slider => add(5), PitchType::Curveball => add(6), PitchType::Changeup => add(7), _ => {} }
+            if out > 0.0 { if ox > ozb.max(ozt) { add(10) } else if ozb > 0.0 { add(8) } else { add(9) } }
+        }
+    }
+    for (t, a) in ["FF", "SL", "CU", "CH"].iter().zip(sig) {
+        let k = a[0].max(1.0);
+        println!("{t}: believed σx {:.1} σz {:.1} cm; actual RMS error x {:.1} z {:.1} cm; weight of dominant mode {:.2}", 100.0 * a[1] / k, 100.0 * a[2] / k, 100.0 * (a[3] / k).sqrt(), 100.0 * (a[4] / k).sqrt(), a[5] / k);
+    }
+    // Summary per column: plateau (mean of −20..−10), floor (mean of +26..+40), the distance where
+    // the curve crosses halfway, and the 75%→25% width (linear interpolation).
+    for (c, name) in cols.iter().enumerate() {
+        let rate = |lo: usize, hi: usize| { let (a, b) = (lo..hi).fold((0.0, 0.0), |(a, b), k| (a + s[c][k], b + n[c][k])); a / b.max(1.0) };
+        let (pl, fl) = (rate(0, 5), rate(23, 30));
+        let cross = |f: f64| { let t = fl + f * (pl - fl); (0..NB - 1).find_map(|k| { let (a, b) = (s[c][k] / n[c][k].max(1.0), s[c][k + 1] / n[c][k + 1].max(1.0)); if a >= t && b < t { Some(-19.0 + 2.0 * k as f64 + 2.0 * (a - t) / (a - b)) } else { None } }) };
+        let (h, q3, q1) = (cross(0.5), cross(0.75), cross(0.25));
+        println!("{name:>7}: plateau {:5.1}  floor {:4.1}  halfway {:+5.1} cm  width {:5.1} cm", 100.0 * pl, 100.0 * fl, h.unwrap_or(f64::NAN), q1.zip(q3).map_or(f64::NAN, |(a, b)| a - b));
+    }
+    print!("  d cm  ");
+    for c in cols { print!("| {c:>12} "); }
+    println!();
+    for b in 0..NB {
+        print!("{:+4}..{:+3}", -20 + 2 * b as i32, -18 + 2 * b as i32);
+        for c in 0..cols.len() {
+            if n[c][b] < 20.0 { print!("| {:>12} ", "—") } else { print!("| {:5.1} ({:5}) ", 100.0 * s[c][b] / n[c][b], n[c][b] as u64) }
+        }
+        println!();
+    }
+}
