@@ -657,3 +657,22 @@ Swings, RMS height error of his aim at commit → when the bat stops adjusting: 
 `Knobs::calibrated_m3().perception` 2.9 → 1.0 (owner Q106; the middle of its 0.5–2.0 range). Standard run, 300 games, seeds 0 [1000]: runs 3.60 [–]; K% 19.7 [20.0]; BB% 13.1 [13.0]; HR/PA 2.00% [1.94]; P/PA 3.60. `run_env_diag` 300: Z% 50.5, Swing 39.9, Z-Swing 58.7, O-Swing 20.8, contact 68.5 (zone 74.6), SwStr 12.6, called strikes 20.8, fouls 32.8% of contact. `chase_band_probe` swing %: heart 63.4, shadow in 51.4, shadow out 34.1, chase 11.6, waste 1.2 (MLB 72.3 / 61.0 / 45.4 / 26.1 / 7.7). Swing curve (60 games): width 15.6 cm (curve summary) / 11.2 cm (model fit), MLB 18 / 19; RMS height error of a swing's aim 14.5 cm at the decision, 7.5 cm when the bat stops adjusting. Believed P(strike) still close to the true share (0.95 → 0.90 at the top, 0.03 → 0.08 at the bottom).
 
 **Reading.** Strikeouts and runs are now near MLB's; walks are high (13 against 8) because batters swing less than MLB batters in every band, by 9 points at the heart and 15 in the chase band. The batter's location belief is honest, so the gap is in what he thinks a swing is worth: in the chase band he expects a swing to cost 0.03 runs more than a take. Next: check his value of a swing and of a take by band against MLB's measured run values of swings and takes by attack zone (Savant swing/take).
+
+## 31. What a swing is worth: the batter's belief against MLB's measured run values (2026-12-03)
+
+MLB: mean `delta_run_exp` of swings and of takes by band, 20 Savant days (2025-06-03 to 06-22), script [swing_take_value_by_band.py](../../analysis/statcast/swing_take_value_by_band.py) (run in the thread "Measure where MLB fouls go"). These are values after the fact, of the pitches batters chose to swing at or take, so they carry the batters' own selection. Sim: the batter's believed values at the decision (`chase_band_probe`, on `243d8fb`), relative to the count, same sign.
+
+| Band | MLB swing / take / swing − take | Sim believed swing / take / swing − take |
+|---|---|---|
+| Heart | +0.005 / −0.057 / +0.062 | −0.029 / −0.067 / +0.038 |
+| Shadow in | −0.026 / −0.037 / +0.011 | −0.036 / −0.059 / +0.023 |
+| Shadow out | −0.049 / +0.039 / −0.088 | −0.047 / −0.048 / +0.001 |
+| Chase | −0.078 / +0.057 / −0.135 | −0.062 / −0.030 / −0.032 |
+| Waste | −0.108 / +0.053 / −0.161 | −0.083 / −0.006 / −0.077 |
+
+MLB by strikes, chase band swing − take: 0 strikes −0.092, 1 strike −0.114, 2 strikes −0.176.
+
+- **Off the zone, MLB batters chase pitches that cost them far more than our batter thinks a chase costs** (−0.135 runs against −0.032). So our batter does not chase less because he fears it more. He already leans hard toward "strike" (Discipline's distortion makes a chase-band pitch look 58% likely a strike to him, against 24% believed), and still the swing looks bad to him.
+- **In the zone he thinks a swing is worth about 0.03 runs less than MLB swings turn out to be** (heart −0.029 against +0.005). That would lower his swing rate in every band, which is what §30 shows (9 points low at the heart, 15 in the chase band).
+- Swing-miss scale 1.4 → 1.0 (60 games): zone contact 74.6 → 78.4% (MLB about 85), swings in the zone 58.7 → 59.3%: his contact is not what holds his swings down.
+- **Next:** find which part of his swing value is low with a source: his believed contact chance against his real contact by band, and the run value he gives a ball in play and a foul (`values::contact_value`, `FOUL_SHARE`) against MLB's.
