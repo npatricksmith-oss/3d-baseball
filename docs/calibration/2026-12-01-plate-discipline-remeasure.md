@@ -584,3 +584,19 @@ Batters do differ in where they stop swinging (SD about 4 cm), but once count an
 **Sources on a batter's location error** (read 2026-12-03): Gray 2002 (J Exp Psychol HPP 28:1131, virtual batting, six college players, no binocular cues): mean absolute swing height error 0.2 m, and swing height followed the pitch's height change from speed with only 26–57% of its slope; he fitted the batter's height estimate as taken at a fixed 440 ms after release. This is an upper bound (no stereo, monitor). The "Bayesball" preprint (authors not checked) (bioRxiv 2022.10.12.511934) shows from Statcast that batters lean on a prior for height, but gives its sizes only in figures. Neither gives a judgment error at commit for a real pitch.
 
 **Reading.** The sim batter is not overconfident; he sees too well. His location error when he decides is about 6 cm; a real batter's effective error is about 15 cm. Raising the perception scale to 4.0 (§24) gave only 12.6 cm of width, so the angle noise is not where the error lives. Next: split the sim's error at commit into its parts (angle noise, time-to-arrival, break spread, view cut-off and commit time) and compare each with a source.
+
+## 26. Where the sim batter's location error comes from (2026-12-03, counterfactuals on `ca10660`)
+
+`swing_curve_probe`, 20–30 games, seed 0; width = the §25 model fit (pooled, all batters average), or the §24 curve summary where marked.
+
+| Change | Correct-read RMS error at commit, four-seam across / height, cm | Slope believed on true height | Width, model fit, cm | Plateau (all), % |
+|---|---|---|---|---|
+| None (perception scale 2.9, decision latency 0.05 s) | 6.9 / 5.7 | 0.90 | 8.4 | 70 |
+| Perception scale 0.01 (no angle, release or spin noise) | 0.9 / 0.7 | 1.00 | (curve 1.5) | 71 |
+| Break-spread belief × 0.01 | 6.9 / 5.7 | 0.91 | (curve 12.3) | 69 |
+| Decision latency 0.10 s | 9.1 / 7.6 | 0.82 | 9.5 | 66 |
+| Decision latency 0.15 s | 12.9 / 11.9 | 0.69 | 10.9 | 56 |
+
+- **All of the error comes from the angle, release and spin noise** (the perception scale), which the filter averages over about 20 samples. The break-spread belief has no effect in games (as in §24; the probe's setting may not reach the per-batter memory that sets it, not checked).
+- **The decision latency matters.** `T_latency` (decision to first motor output, 0.05 s) is an [E] value with no source (agent-models §3.4). It is also the batter's last look: he uses nothing he sees after the commit to decide. Longer latency gives more error and a flatter height slope (more lean on the type's usual path), and much more on breaking pitches, which is MLB's pattern (§23: slider and curve curves wider than the four-seam's). But at 0.15 s the fitted width is still only 11 cm (MLB 19) and in-zone swings fall to 56% (MLB 73), so latency alone is not the fix.
+- **Sources read for the next step**: Calderone & Kaiser 1989 (Percept Psychophys 45, Table 1): the threshold to detect that a target speeds up is a change of 39–90% of its speed, against about 6% for a speed difference, and people report free fall as constant speed. So a batter senses the ball's curving (its acceleration) much worse than its position or speed. The sim's filter fits each pitch's break from the angles as if it sensed acceleration as well as position. This is the next mechanism to check, together with a sourced visual-to-motor delay (to find: Brenner & Smeets; Brouwer, Brenner & Smeets 2002, Percept Psychophys 64:1160, not yet read).

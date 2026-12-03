@@ -35,6 +35,7 @@ fn main() {
         if let Some(k) = var("BB_K_PERCEPTION") { g = g.map_matchups(|mu| mu.knobs.perception = k); }
         if let Some(k) = var("BB_BREAK_SIGMA_X") { g = g.map_matchups(|mu| mu.perception.break_sigma *= k); }
         if let Some(b) = var("BB_DISC_B") { g = g.map_matchups(|mu| mu.discipline.b = b); }
+        if let Some(l) = var("BB_LATENCY") { g = g.map_matchups(|mu| mu.perception.latency = l); }
         while let Some(st) = g.step_pitch() {
             let r = &st.record;
             let (Some(p), false) = (r.plate, r.bounced) else { continue };
