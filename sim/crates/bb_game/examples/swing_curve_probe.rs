@@ -25,6 +25,8 @@ fn main() {
     let mut reg = [0.0f64; 5];
     // RMS height error of his aim at commit and of his estimate when the bat stops adjusting (swings)
     let mut late = [0.0f64; 3];
+    // believed contact chance against real contact, swings by band: [n, Σ believed, contacts]
+    let mut pcb = [[0.0f64; 3]; 5];
     // BB_CSV=<path>: one row per pitch (batter, balls, strikes, distance cm, swing, type) for the
     // same within-batter fit as analysis/statcast/swing_curve_within_batter.py.
     let mut csv = std::env::var("BB_CSV").ok().map(|p| std::io::BufWriter::new(std::fs::File::create(p).unwrap()));
@@ -65,6 +67,10 @@ fn main() {
                 a[3] += (dd.aim.mean.x - p.x).powi(2); a[4] += (dd.aim.mean.y - p.z).powi(2);
                 a[5] += (dd.aim.mean.x - p.x).powi(2) / dd.aim.cov.r[0][0]; a[6] += (dd.aim.mean.y - p.z).powi(2) / dd.aim.cov.r[1][1];
             }
+            if let (Some(dd), true, false) = (&r.decision, r.swung, r.check_swing) {
+                let k = if d < -0.085 { 0 } else if d < 0.0 { 1 } else if d < 0.085 { 2 } else if d < 0.255 { 3 } else { 4 };
+                pcb[k][0] += 1.0; pcb[k][1] += dd.p_contact; pcb[k][2] += r.contact as u32 as f64;
+            }
             if let (Some(c), Some(e)) = (r.commit_error, r.est_error) {
                 late[0] += 1.0; late[1] += c.y * c.y; late[2] += e.y * e.y;
             }
@@ -93,6 +99,9 @@ fn main() {
     }
     {
         let [n, sx, sy, sxx, sxy] = reg;
+        for (k, b) in ["heart", "edge in", "edge out", "chase", "waste"].iter().enumerate() {
+            println!("{b:>8}: swings {:.0}, believed contact {:.3}, real contact {:.3}", pcb[k][0], pcb[k][1] / pcb[k][0].max(1.0), pcb[k][2] / pcb[k][0].max(1.0));
+        }
         println!("swings n {:.0}: RMS height error at commit {:.1} cm, at end of adjustment {:.1} cm", late[0], 100.0 * (late[1] / late[0].max(1.0)).sqrt(), 100.0 * (late[2] / late[0].max(1.0)).sqrt());
         println!("believed height on true height: slope {:.3} (n {n:.0})", (sxy - sx * sy / n) / (sxx - sx * sx / n));
     }

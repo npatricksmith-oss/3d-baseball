@@ -676,3 +676,20 @@ MLB by strikes, chase band swing − take: 0 strikes −0.092, 1 strike −0.114
 - **In the zone he thinks a swing is worth about 0.03 runs less than MLB swings turn out to be** (heart −0.029 against +0.005). That would lower his swing rate in every band, which is what §30 shows (9 points low at the heart, 15 in the chase band).
 - Swing-miss scale 1.4 → 1.0 (60 games): zone contact 74.6 → 78.4% (MLB about 85), swings in the zone 58.7 → 59.3%: his contact is not what holds his swings down.
 - **Next:** find which part of his swing value is low with a source: his believed contact chance against his real contact by band, and the run value he gives a ball in play and a foul (`values::contact_value`, `FOUL_SHARE`) against MLB's.
+
+## 32. The chases are lost to stopped swings (2026-12-03, counterfactuals on `d63ac02`)
+
+**His contact belief is flat; his real contact is not** (`swing_curve_probe` 20 games, swings by band, believed contact chance → real contact): heart 0.61 → 0.77, edge in 0.60 → 0.73, edge out 0.58 → 0.58, chase 0.53 → 0.22. His belief does not know that a pitch off the plate is harder to reach. Fixing that alone would lower his chases further, so it is not the chase fix (kept as a separate finding).
+
+**Deciding on his best guess** (his doubt shrunk to a tenth in the decision; 30 games): chase band 9.2%, O-Swing 14.6: fewer chases. Not the fix.
+
+**No check swings** (`CHECK_THETA_RUNS` 0.03 → 99, so he never stops a swing he has started; `run_env_diag` 30 games, seed 0), against the same 30 games as they are:
+
+| | As now | No check swings | MLB |
+|---|---|---|---|
+| Swing % shadow out / chase / waste (`run_env_diag` bands) | 36.7 / 14.5 / 1.4 | 40.1 / 26.2 / 9.8 | 45.4 / 26.1 / 7.7 |
+| O-Swing / Z-Swing | 21.9 / 58.8 | 29.7 / 58.1 | 28.5 / 67.8 |
+| K% / BB% / runs | 20.1 / 12.6 / 3.59 | 20.7 / 9.2 / 3.42 | 22.6 / 8.2 / ~4.4 |
+| Check swings started | 472 (16 a game; 332 called balls) | 0 | – |
+
+**Reading.** The batter does start swings at chase pitches about as often as MLB batters swing at them. He then stops most of them: he keeps watching after he decides, sees the pitch is a ball, and brakes in time for a called ball. Sixteen stopped swings a game is far more than a real batter manages. What limits a real batter is how late he can still stop a swing he has started and how long the stop takes (the brake now starts 0.15 s after he sees the ball is bad, takes 40 ms, and may begin until 60% of the way from the swing's start to contact, all [E]). Next: find sources for these and for how often MLB batters check a swing.

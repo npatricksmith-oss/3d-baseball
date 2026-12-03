@@ -654,6 +654,8 @@ pub struct Decision {
     pub p_strike_perceived: f64,
     pub ev_swing: f64,
     pub ev_take: f64,
+    /// His believed chance of contact (foul or fair) if he swings, mixture-weighted.
+    pub p_contact: f64,
 }
 
 /// Half-height of the band in which the bat still meets the ball (barrel radius + ball
@@ -695,6 +697,7 @@ pub fn decide(post: &[Component], doubt: &[Component], aim: Component, count: Co
     let half_h = 0.5 * (top - bottom);
     let mut ps = 0.0;
     let mut ev_swing = 0.0;
+    let mut p_contact = 0.0;
     let v0 = values::count_value(count);
     for (c, d) in post.iter().zip(doubt) {
         let sx = m::sqrt(d.cov.r[0][0].max(1e-8));
@@ -714,10 +717,11 @@ pub fn decide(post: &[Component], doubt: &[Component], aim: Component, count: Co
         let contact = values::contact_value(count, m::hypot(out_x, out_z)) - v0;
         let whiff = values::after_strike(count) - v0;
         ev_swing += c.w * (pc * contact + (1.0 - pc) * whiff);
+        p_contact += c.w * pc;
     }
     let pt = disc.distort(ps);
     let ev_take = pt * (values::after_strike(count) - v0) + (1.0 - pt) * (values::after_ball(count) - v0);
-    Decision { swing: ev_swing - ev_take > threshold, aim, p_strike: ps, p_strike_perceived: pt, ev_swing, ev_take }
+    Decision { swing: ev_swing - ev_take > threshold, aim, p_strike: ps, p_strike_perceived: pt, ev_swing, ev_take, p_contact }
 }
 
 /// The pre-pitch approach (owner Q100, 2026-12-03; agent-models §3.5): the share of pitches at
