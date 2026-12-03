@@ -8320,10 +8320,20 @@ impl<'a> Sim<'a> {
         let adv = &self.inp.advance;
         // Never up to a runner ahead still short of second (holding partway on a fly, or
         // reading): `TURN_CLEAR_M` short of where he is seen (passing him is an out, OBR 5.09(b)(9)).
-        let room = self.r.iter().filter(|o| o.id != r.id && !self.runner_sees_out(k, o) && !o.scored && o.start > r.start && o.s < 2.0 * BASE_L).map(|o| o.s - BASE_L - TURN_CLEAR_M).fold(TURN_M, f64::min);
+        let room = self.r.iter().filter(|o| o.id != r.id && !self.runner_sees_out(k, o) && !o.scored && o.start > r.start && o.s < 2.0 * BASE_L).map(|o| o.s - BASE_L - TURN_CLEAR_M).fold(f64::INFINITY, f64::min);
+        // Braking from his crossing speed he stops no sooner than this past the bag; a turn
+        // shorter than that he overruns and walks back to. Where he actually stops must leave
+        // `TURN_CLEAR_M` to a runner ahead, and his way back starts there (review 2026-12-03
+        // P1-1 (a), game 3000009371 play 125: a 3.97 m turn taken at 8.1 m/s stopped 6.9 m
+        // past the bag, beyond a runner holding 6 m off it).
+        let brake_m = v.max(0.0) * v.max(0.0) / (2.0 * BRAKE);
         let mut x = room.min(TURN_M);
         while x >= TURN_MIN_M - 1e-9 {
-            let back = run_time_to_stop(x, v, r.vmax, r.tau) + run_time_to_stop(x, 0.0, r.vmax, r.tau);
+            let stop = x.max(brake_m);
+            if stop > room + 1e-9 {
+                return None;
+            }
+            let back = run_time_to_stop(stop, v, r.vmax, r.tau) + run_time_to_stop(stop, 0.0, r.vmax, r.tau);
             if (ball - (self.t + back)) / adv.sigma_race_s - adv.caution_z >= 0.0 {
                 return Some(x);
             }
@@ -8629,7 +8639,12 @@ impl<'a> Sim<'a> {
         let forced_here = g == start + 1 && self.runner_forced(k, k);
         if coming_back && !forced_here && between && !self.no_way_back(k, k) {
             self.r[k].goal = from;
-            self.r[k].turned_back = Some(g);
+            // On his turn at first the return is final, as in the turning branch of the
+            // runner step: a later chance at second is a new decision from first. Remembered
+            // as a turn back, he went on again as soon as the runner from second left it,
+            // past a runner from first holding partway (review 2026-12-03 P1-1 (b), game
+            // 2000006101 play 171).
+            self.r[k].turned_back = self.r[k].turn_s.is_none().then_some(g);
         }
     }
 
@@ -19630,6 +19645,53 @@ mod tests {
         let r = &sim.r[kb];
         assert!(far > BASE_L + TURN_MIN_M - 1e-6, "the premise: he took a turn (farthest {far:.2} m)");
         assert!(r.goal == 1 && (r.s - BASE_L).abs() < 1e-6 && r.v == 0.0 && r.turn_s.is_none() && !r.out, "s {:.2} goal {} v {:.2} turn {:?}", r.s, r.goal, r.v, r.turn_s);
+    }
+
+    // Review 2026-12-03 P1-1 (a): the runner from first stands 6 m off the bag (holding
+    // partway on a fly) as the batter-runner crosses it at 8 m/s, the ball 93 m from second
+    // (time enough for a turn). A 4 m turn (6 m less `TURN_CLEAR_M`) taken at that speed stops
+    // 8²/(2·4.75) = 6.7 m past the bag, beyond the runner ahead: judged from where he actually
+    // stops, there is no turn, and he runs through. With the runner ahead 10 m off, the turn
+    // stops 6.7 m out, `TURN_CLEAR_M` clear of him.
+    #[test]
+    fn a_batter_runners_turn_leaves_room_for_his_braking() {
+        let fx = fixture(&[(0x0007, 1)]);
+        let depth = |off: f64| {
+            let (mut sim, _, _) = turn_at_first(&fx, (off - BASE_L, 0.0, 2), 0);
+            let kb = sim.r.iter().position(|r| r.start == 0).unwrap();
+            let r = &mut sim.r[kb];
+            r.s = BASE_L;
+            r.v = 8.0;
+            sim.turn_depth(kb)
+        };
+        let brake = 8.0 * 8.0 / (2.0 * BRAKE);
+        assert!(brake > 6.0 - TURN_CLEAR_M + 0.5 && brake < 10.0 - TURN_CLEAR_M, "the premise: {brake:.2} m to stop");
+        assert_eq!(depth(6.0), None, "a runner ahead 6 m off the bag");
+        assert!(depth(10.0).is_some(), "a runner ahead 10 m off the bag");
+    }
+
+    // Review 2026-12-03 P1-1 (b): a batter-runner on his turn who yields to a runner ahead coming
+    // back to second goes back to first for good, as when he sees second taken; remembered as a
+    // turn back, he went on again the moment that runner left second, past a runner from first
+    // holding partway (game 2000006101 play 171).
+    #[test]
+    fn a_batter_runner_yielding_on_his_turn_does_not_go_on_again() {
+        let fx = fixture(&[(0x0007, 1)]);
+        let (mut sim, _, _) = turn_at_first(&fx, (1.0, 0.0, 2), 0);
+        let kb = sim.r.iter().position(|r| r.start == 0).unwrap();
+        let k1 = sim.r.iter().position(|r| r.start == 1).unwrap();
+        sim.r[k1].v = 3.0;
+        sim.r[k1].direction = -1.0;
+        let r = &mut sim.r[kb];
+        r.s = BASE_L + 3.0;
+        r.v = 2.0;
+        r.direction = 1.0;
+        r.goal = 2;
+        r.turn_s = Some(BASE_L + 4.0);
+        sim.runner_yields(kb);
+        let r = &sim.r[kb];
+        assert_eq!(r.goal, 1, "he yields");
+        assert_eq!(r.turned_back, None, "and does not keep second in mind");
     }
 
     // Opus batter-turn review P1-1: a runner from first running for second clears it for the
