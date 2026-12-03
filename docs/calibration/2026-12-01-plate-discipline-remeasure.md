@@ -421,3 +421,34 @@ By strikes: 0 strikes heart 53.5, Z-Swing 48.4, O-Swing 18.2 (9,043 pitches); 1 
 - **Real batters' selectivity is mainly at 0 strikes.** They swing at about half of heart pitches at 0 strikes (first pitch 49.5%, 3-0 only 18.8%), about 83% at 1 strike and about 93% at 2 strikes. The sim's 92% heart and 84% strike swing rates at 0 strikes are about 40 and 35 points above MLB; at 2 strikes MLB itself is near 90%.
 - **The count lean is the same in every band.** From 0 to 2 strikes, swing rate rises by about 1.7× in the heart, 2.1× in shadow-in, 2.3× in shadow-out and 2.7× in chase. Balls ahead in the count (1-0, 2-0) add about 15 points at 0 strikes; 3-0 is a near-take.
 - **Limits.** Six June days, one season; small cells at 3-0 and 2-0 waste. The bands are the probe's rule, not Savant's own `attack_zone`, and the totals are within about 1–3 points of the 2024 Savant swing rates quoted in `chase_band_probe.rs` (heart 73, shadow in 59.9, shadow out 43.6, chase 23, waste 5).
+
+## 20. MLB swing rate by pitch type: is 0-strike selectivity sitting on a fastball? (2026-12-03)
+
+Same sample and band rule as §19. Script: [swing_by_pitch_group.py](../../analysis/statcast/swing_by_pitch_group.py). Groups by Statcast `pitch_type`: four-seam and sinker (FF, SI), cutter (FC), slider and sweeper (SL, ST), curve (CU, KC, SV), changeup and splitter (CH, FS, FO). Swing % (pitches).
+
+| Pitch group | Heart 0 str | Heart 1 str | Heart 2 str | Z-Swing 0 str | Z-Swing 1 str | Z-Swing 2 str |
+|---|---|---|---|---|---|---|
+| FF + SI | 56.5 (1724) | 84.2 (1058) | 92.6 (837) | 50.2 (2815) | 76.8 (1800) | 87.7 (1479) |
+| FC | 57.3 (253) | 90.0 (150) | 94.9 (98) | 51.3 (448) | 81.7 (263) | 90.6 (171) |
+| SL + ST | 49.8 (607) | 79.3 (411) | 93.7 (399) | 45.1 (986) | 75.0 (720) | 89.4 (717) |
+| CU | 36.9 (287) | 72.4 (163) | 92.6 (149) | 34.6 (454) | 67.0 (288) | 89.7 (281) |
+| CH + FS | 56.6 (235) | 85.5 (262) | 94.4 (160) | 55.3 (414) | 82.2 (495) | 89.7 (330) |
+| All | 53.5 (3128) | 82.9 (2055) | 93.2 (1645) | 48.4 (5156) | 76.8 (3590) | 88.7 (2982) |
+
+At 0 strikes, by balls 0 / 1 / 2 / 3:
+
+| Pitch group | Heart | Z-Swing |
+|---|---|---|
+| FF + SI | 51.8 / 70.4 / 71.7 / 19.0 (n 1068 / 388 / 184 / 84) | 46.1 / 62.6 / 62.5 / 15.1 |
+| FC | 55.1 / 63.2 / 66.7 / – (156 / 68 / 24 / 5) | 48.0 / 59.0 / 57.4 / – |
+| SL + ST | 48.8 / 52.3 / 51.9 / – (422 / 153 / 27 / 5) | 44.1 / 47.9 / 48.1 / – |
+| CU | 32.5 / 52.4 / 35.7 / – (209 / 63 / 14 / 1) | 31.7 / 43.3 / 40.0 / – |
+| CH + FS | 53.8 / 64.2 / 47.6 / – (132 / 81 / 21 / 1) | 52.6 / 63.9 / 39.4 / – |
+| All | 49.5 / 63.9 / 65.4 / 18.8 | 44.9 / 58.0 / 57.7 / 15.7 |
+
+(– : fewer than 10 pitches.) Pitch mix at 0 strikes: FF+SI 51%, SL+ST 20%, CU 10%, CH+FS 10%, FC 9%.
+
+- **The 0-strike selectivity is general, not mainly sitting on a fastball.** A four-seam or sinker down the middle at 0-0 gets a swing only 52% of the time; at 0 strikes over all ball counts, 57%. Changeups and cutters are the same as fastballs. Only the curve is taken clearly more (heart 37%), and sliders a little more (50%).
+- **Some fastball sitting appears when the batter is ahead.** At 1-0 and 2-0 the heart swing rate on fastballs rises to about 71%, while on sliders it stays at about 52%. At 3-0 batters take almost everything, fastballs included (19%).
+- **By 2 strikes every type converges** at 92–95% in the heart and 88–91% Z-Swing.
+- **Limits.** Six June days; cells under about 100 pitches (cutters and off-speed at 2-0, all 3-0) are noisy.
