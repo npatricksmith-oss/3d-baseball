@@ -16,6 +16,14 @@ fn main() {
     let mut s = vec![[0.0f64; NB]; cols.len()];
     // believed σx, σz of the dominant mode at commit, and the actual error of its mean, by type
     let mut sig = [[0.0f64; 6]; 4];
+    // the same split by whether the dominant mode is the true type: [correct, misread] × type
+    let mut sig2 = [[[0.0f64; 7]; 4]; 2];
+    // calibration of the believed P(strike): 10 bins, [n, sum p, in-zone count]
+    let mut cal = [[0.0f64; 3]; 10];
+    // BB_CSV=<path>: one row per pitch (batter, balls, strikes, distance cm, swing, type) for the
+    // same within-batter fit as analysis/statcast/swing_curve_within_batter.py.
+    let mut csv = std::env::var("BB_CSV").ok().map(|p| std::io::BufWriter::new(std::fs::File::create(p).unwrap()));
+    if let Some(w) = csv.as_mut() { use std::io::Write; writeln!(w, "batter,balls,strikes,dist_cm,swing,ptype").unwrap(); }
     for seed in seed0..seed0 + games {
         let mut g = Game::with_population(seed, true, &bb_game::population::Population::default());
         let var = |k: &str| std::env::var(k).ok().and_then(|v| v.parse::<f64>().ok());
@@ -34,6 +42,10 @@ fn main() {
             let out = ox.hypot(ozb.max(ozt));
             let inside = (hw - p.x.abs()).min(p.z - bot).min(top - p.z);
             let d = if out > 0.0 { out } else { -inside };
+            if let Some(w) = csv.as_mut() {
+                use std::io::Write;
+                writeln!(w, "{},{},{},{:.2},{},{:?}", seed * 100 + st.batter as u64, r.count.balls, r.count.strikes, 100.0 * d, (r.swung && !r.check_swing) as u8, r.ty).unwrap();
+            }
             let b = ((d + 0.20) / 0.02).floor();
             if b < 0.0 || b >= NB as f64 { continue }
             let b = b as usize;
@@ -42,6 +54,14 @@ fn main() {
                 let a = &mut sig[ti];
                 a[0] += 1.0; a[1] += dd.aim.cov.r[0][0].sqrt(); a[2] += dd.aim.cov.r[1][1].sqrt();
                 a[3] += (dd.aim.mean.x - p.x).powi(2); a[4] += (dd.aim.mean.y - p.z).powi(2); a[5] += dd.aim.w;
+                let a = &mut sig2[(dd.aim.ty != r.ty) as usize][ti];
+                a[0] += 1.0; a[1] += dd.aim.cov.r[0][0]; a[2] += dd.aim.cov.r[1][1];
+                a[3] += (dd.aim.mean.x - p.x).powi(2); a[4] += (dd.aim.mean.y - p.z).powi(2);
+                a[5] += (dd.aim.mean.x - p.x).powi(2) / dd.aim.cov.r[0][0]; a[6] += (dd.aim.mean.y - p.z).powi(2) / dd.aim.cov.r[1][1];
+            }
+            if let Some(dd) = &r.decision {
+                let k = ((dd.p_strike * 10.0).floor() as usize).min(9);
+                cal[k][0] += 1.0; cal[k][1] += dd.p_strike; cal[k][2] += r.in_zone as u32 as f64;
             }
             let mut add = |c: usize| { n[c][b] += 1.0; s[c][b] += sw; };
             add(0);
@@ -53,6 +73,15 @@ fn main() {
     for (t, a) in ["FF", "SL", "CU", "CH"].iter().zip(sig) {
         let k = a[0].max(1.0);
         println!("{t}: believed σx {:.1} σz {:.1} cm; actual RMS error x {:.1} z {:.1} cm; weight of dominant mode {:.2}", 100.0 * a[1] / k, 100.0 * a[2] / k, 100.0 * (a[3] / k).sqrt(), 100.0 * (a[4] / k).sqrt(), a[5] / k);
+    }
+    for (w, name) in ["correct read", "misread"].iter().enumerate() {
+        for (t, a) in ["FF", "SL", "CU", "CH"].iter().zip(sig2[w]) {
+            let k = a[0].max(1.0);
+            println!("{name} {t} n {:.0}: believed σx {:.1} σz {:.1} cm; RMS error x {:.1} z {:.1} cm; mean z² x {:.2} z {:.2}", a[0], 100.0 * (a[1] / k).sqrt(), 100.0 * (a[2] / k).sqrt(), 100.0 * (a[3] / k).sqrt(), 100.0 * (a[4] / k).sqrt(), a[5] / k, a[6] / k);
+        }
+    }
+    for (k, c) in cal.iter().enumerate() {
+        println!("P(strike) {:.1}-{:.1}: n {:6.0} believed {:.3} actual {:.3}", k as f64 / 10.0, (k + 1) as f64 / 10.0, c[0], c[1] / c[0].max(1.0), c[2] / c[0].max(1.0));
     }
     // Summary per column: plateau (mean of −20..−10), floor (mean of +26..+40), the distance where
     // the curve crosses halfway, and the 75%→25% width (linear interpolation).
