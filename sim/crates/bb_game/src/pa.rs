@@ -496,7 +496,7 @@ pub fn simulate_pitch_ctx(mu: &Matchup, sc: &Scouting, count: Count, seed: u64, 
     let ps: f64 = prior.iter().sum();
     prior.iter_mut().for_each(|p| *p /= ps);
     let (wp, wi) = (m::sqrt(pc.persistent_share), m::sqrt(1.0 - pc.persistent_share));
-    let bias = batter::BiasPrior { ang: pc.sigma_ang * kp * wp, tau_rel: pc.weber * wp };
+    let bias = batter::BiasPrior { ang: pc.sigma_ang * kp * wp, tau_rel: pc.weber * wp, curve: batter::CURVE_WEBER };
     let mut bank = Bank::new_anchored(sc, &prior, &rel_obs, eye, break_sigma, bias, last_speed);
     let d = decompose(release.w, release.v);
     let true_sig = spin_signature(d.magnus_dir.x, d.magnus_dir.z, d.efficiency, bb_math::units::radps_to_rpm(release.w.norm()));
@@ -504,6 +504,10 @@ pub fn simulate_pitch_ctx(mu: &Matchup, sc: &Scouting, count: Count, seed: u64, 
     // This pitch's persistent misjudgments (the bias states' true values).
     let pers = [bias.ang * pr.truncated_normal(4.0), bias.ang * pr.truncated_normal(4.0), bias.tau_rel * pr.truncated_normal(4.0)];
     let t_cross_true = t_plate.unwrap_or(free.last().t);
+    // The fractions by which he misjudges the path's bow away from its release→plate chord,
+    // across and in height (agent-models §3.3, *Misjudged curve*; owner Q103). Appended draws.
+    let curve_err = [bias.curve * pr.truncated_normal(4.0), bias.curve * pr.truncated_normal(4.0)];
+    let p_cross = free.at(t_cross_true).0;
 
     let observe = |bank: &mut Bank, i: u32| -> Option<f64> {
         let t = 0.010 * (i + 1) as f64;
@@ -512,7 +516,11 @@ pub fn simulate_pitch_ctx(mu: &Matchup, sc: &Scouting, count: Count, seed: u64, 
             return None;
         }
         let mut r = rng(seed, play, BATTER, Purpose::BatterPerception, i + 1);
-        let (az, el) = batter::angles(eye, p);
+        // Where he sees it: the chord at this flight progress plus (1 + ε) times the true bow.
+        let f = t / t_cross_true;
+        let chord = release.r * (1.0 - f) + p_cross * f;
+        let seen = Vec3::new(chord.x + (1.0 + curve_err[0]) * (p.x - chord.x), p.y, chord.z + (1.0 + curve_err[1]) * (p.z - chord.z));
+        let (az, el) = batter::angles(eye, seen);
         let dv = p - eye;
         let omega = dv.cross(v).norm() / dv.norm_sq();
         let sa = pc.angular_sigma(omega) * kp * wi;

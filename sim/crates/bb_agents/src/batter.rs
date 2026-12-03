@@ -147,13 +147,22 @@ const SPIN_WEIGHT_FLOOR: f64 = -50.0;
 /// progress: early flight pins the release, late flight the plate, and the break shows
 /// only late. Modeling the biases as states keeps correlated errors from being counted as
 /// fresh evidence on every sample (agent-models §3.3, M3 extension; Codex M3 review #5).
-pub const NS: usize = 10;
+/// The last two are the fractions by which he misjudges the path's bow away from its
+/// release→plate chord, across and in height (agent-models §3.3, *Misjudged curve*).
+pub const NS: usize = 12;
+
+/// SD of the persistent fraction by which the batter misjudges how far a pitch bows away from a
+/// straight line (agent-models §3.3, *Misjudged curve*) [S: Brouwer, Brenner & Smeets 2002,
+/// about a 25% change of speed to detect acceleration; owner Q103].
+pub const CURVE_WEBER: f64 = 0.25;
 
 /// Prior σ of the batter's persistent perceptual biases (it knows its own acuity).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct BiasPrior {
     pub ang: f64,
     pub tau_rel: f64,
+    /// SD of the misjudged-curve fractions (ε_x, ε_z).
+    pub curve: f64,
 }
 pub type SVec = [f64; NS];
 pub type SMat = [[f64; NS]; NS];
@@ -239,7 +248,7 @@ impl Bank {
                 Some(v) => tm.speed / (tm.speed + ANCHOR * (v - tm.speed)),
                 None => 1.0,
             };
-            let s = [tm.x0, tm.z0, tm.t0 * t_scale, 0.0, 0.0, rel.r.x, rel.r.z, 0.0, 0.0, 0.0];
+            let s = [tm.x0, tm.z0, tm.t0 * t_scale, 0.0, 0.0, rel.r.x, rel.r.z, 0.0, 0.0, 0.0, 0.0, 0.0];
             let l2 = PRIOR_LOC_SIGMA * PRIOR_LOC_SIGMA;
             let b2 = break_sigma[k] * break_sigma[k];
             let mut p = [[0.0; NS]; NS];
@@ -253,6 +262,8 @@ impl Bank {
             p[7][7] = bias.ang * bias.ang;
             p[8][8] = bias.ang * bias.ang;
             p[9][9] = bias.tau_rel * bias.tau_rel;
+            p[10][10] = bias.curve * bias.curve;
+            p[11][11] = bias.curve * bias.curve;
             hyps.push(Hypothesis { ty: tm.ty, log_prior: m::ln(prior[k]), log_lik: 0.0, log_spin: 0.0, s, p, model: k });
         }
         Bank { hyps, t_release: rel.t, eye, n_obs: 0 }
@@ -292,7 +303,12 @@ impl Bank {
     /// perceived time to arrival — with its Jacobian ∂h/∂s (3 × NS). The predicted position is
     /// linear in every state but t_p, which enters through the flight progress f.
     fn h_jac(sc: &Scouting, hyp: &Hypothesis, s: &SVec, t_rel: f64, eye: Vec3, t: f64) -> (Vec3, [[f64; NS]; 3]) {
-        let (p, f, dp_df, df_ds2) = Self::predict_d(sc, hyp, s, t_rel, t);
+        let (p0, f, dp_df, df_ds2) = Self::predict_d(sc, hyp, s, t_rel, t);
+        // He sees the path's bow away from its release→plate chord misjudged by (1 + ε):
+        // the bow is the nominal curvature plus f²·break (agent-models §3.3, *Misjudged curve*).
+        let (ex, ez) = (s[10], s[11]);
+        let bow = Vec3::new(p0.x - ((1.0 - f) * s[5] + f * s[0]), 0.0, p0.z - ((1.0 - f) * s[6] + f * s[1]));
+        let p = Vec3::new(p0.x + ex * bow.x, p0.y, p0.z + ez * bow.z);
         // Eye angles and their gradients with respect to the ball position.
         let d = p - eye;
         let rho2 = d.x * d.x + d.y * d.y;
@@ -305,20 +321,24 @@ impl Bank {
         // batter's own persistent relative bias).
         let tau = ((t_rel + s[2]) - t) * (1.0 + s[9]);
         let mut j = [[0.0; NS]; 3];
-        // Position columns: x depends on s0, s3, s5; z on s1, s4, s6; all on s2 through f.
+        // Position columns: x depends on s0, s3, s5, s10; z on s1, s4, s6, s11; all on s2
+        // through f. The chord's own terms carry no ε; the bow's carry (1 + ε).
+        let dbow_df = Vec3::new(dp_df.x - (s[0] - s[5]), dp_df.y, dp_df.z - (s[1] - s[6]));
         let dp = |k: usize| -> Vec3 {
             match k {
                 0 => Vec3::new(f, 0.0, 0.0),
                 1 => Vec3::new(0.0, 0.0, f),
-                2 => dp_df * df_ds2,
-                3 => Vec3::new(f * f, 0.0, 0.0),
-                4 => Vec3::new(0.0, 0.0, f * f),
+                2 => Vec3::new(dp_df.x + ex * dbow_df.x, dp_df.y, dp_df.z + ez * dbow_df.z) * df_ds2,
+                3 => Vec3::new((1.0 + ex) * f * f, 0.0, 0.0),
+                4 => Vec3::new(0.0, 0.0, (1.0 + ez) * f * f),
                 5 => Vec3::new(1.0 - f, 0.0, 0.0),
                 6 => Vec3::new(0.0, 0.0, 1.0 - f),
+                10 => Vec3::new(bow.x, 0.0, 0.0),
+                11 => Vec3::new(0.0, 0.0, bow.z),
                 _ => Vec3::ZERO,
             }
         };
-        for k in 0..7 {
+        for k in [0, 1, 2, 3, 4, 5, 6, 10, 11] {
             let v = dp(k);
             j[0][k] = g_az.dot(v);
             j[1][k] = g_el.dot(v);
@@ -719,7 +739,7 @@ mod tests {
         let nominal = fly(&env, launch(rel.r, &rel.shape, rel.yaw, rel.elev), 0.0, DT_PITCH, &[Crossing::YBelow(-0.5)], 2.0);
         let sc = Scouting { types: vec![type_model(PitchType::Slider, nominal, [0.0; 3])], usage: vec![1.0] };
         let tm = &sc.types[0];
-        let s: SVec = [tm.x0 + 0.05, tm.z0 - 0.08, tm.t0 * 1.02, 0.03, -0.02, rel.r.x + 0.04, rel.r.z - 0.03, 0.002, -0.001, 0.03];
+        let s: SVec = [tm.x0 + 0.05, tm.z0 - 0.08, tm.t0 * 1.02, 0.03, -0.02, rel.r.x + 0.04, rel.r.z - 0.03, 0.002, -0.001, 0.03, 0.2, -0.15];
         let hyp = Hypothesis { ty: PitchType::Slider, log_prior: 0.0, log_lik: 0.0, log_spin: 0.0, s, p: [[0.0; NS]; NS], model: 0 };
         let eye = eye_point(Hand::Right, 1.88);
         for frac in [0.15, 0.5, 0.85] {
