@@ -42,7 +42,7 @@ One `sim/crates/bb_game/src/live.rs` job at a time. Each job gets a ledger row a
 - [ ] Base relook (§6.4; ledger row 2026-11-23): his look at a throw 0.5 s in misplaces it along his line of sight (σ capped only by the distance flown; the one out in 600 games). `RELAY_READ_S` 0.6 s vs the 0.28–0.47 s rushed return. Held runners start from rest.
 - [ ] Infield arms vs Statcast's top 5%/1% (note §9; measure their competitive share first). LF now under SS (review P3-2).
 - [ ] OF full effort on 58% of throws, MLB ≤20% (review P3-3).
-- [ ] **Q88 race.** Arm and bounce fixed ([note §7](docs/calibration/2026-12-02-of-throw-video.md)): 1st→3rd 24.5% (MLB 30.9%), RF 26% (46%). Next: the lost runs (3.42). SS can take a ball over `PLANT_FREE_MPS`.
+- [ ] **Q88 race (parked 2026-12-03).** [Note](docs/calibration/2026-12-03-first-to-third-by-spray.md): 1st→3rd 29% vs MLB 34% (OF singles); gap is straight-in CF/RF; grounders ~0.7 s early to the OF; grass drag failed, bounce OK. Open: dirt roll, hop-to-roll; branch `claude/project-thread-4dvwhr`.
 - [ ] Runner 7 m past second turns back on a throw and is tagged (note §7).
 - [ ] The batter-runner's turn: none on a ball in the air (if it drops he has run through). [Review](docs/reviews/2026-12-01-opus-batter-turn-review.md) P3-1: "ball down" lacks the call reaction time.
 - [ ] **The runner's read at third of a charging outfielder's throw home is ~0.2 s slow** ([note §2a](docs/calibration/2026-11-23-two-out-send.md#2a-the-runners-read-of-the-throw-home-review-p2-1)): he times it from the fielder's spot at his look (he lets go 2–3 m nearer) to the plate. If fixed, refit `send_two_out_z`. `runner_timing`'s benchmark is 0.28 s slow. All 7 corner outs at right.
