@@ -46,3 +46,22 @@ Fit the grass loss (bounce on grass and speed-dependent rolling drag) to the K-S
 Constant rolling resistance cannot match MLB: for a 100 mph grounder picked up at about 76 m in 3.6 s (video), a constant deceleration of about 0.76 g is needed, and then no grounder rolls past about 80 m. A drag that grows with speed (dv/dt = −μ_r·g − c·v) with c ≈ 0.35 s⁻¹ gives both the pickup time and a roll of about 80 m past the roll start (balls in the gaps still reach the wall). K-State's fescue (§4) needs c ≈ 0.75 s⁻¹: a slower surface than an MLB outfield, so it is a bound, not the target.
 
 Proposed (owner's decision, card of 2026-12-03): time about 30 more MLB grounders to the outfield from video (the 14 of of-throw-video §3 are a small base for a law that changes every grounder), then fit c to them and check against Statcast's fielded distances, K-State, doubles and the gaps.
+
+## 7. Trial: grass drag that grows with speed, fitted to the video pickups (2026-12-03; owner chose to try; failed)
+
+Built on the branch: a rolling ball slows at μ_r·g + c·v of the surface under it, and the law changes where the ball crosses from dirt to grass (physics-spec §9.2 already asks for this switch; before, a ball that began to roll on the dirt kept dirt's 0.22 on the grass). Fielders believe the same law. At a wall the roll keeps its law plus an even slowing that stops it there.
+
+`runner_timing`, 300 games each; straight-in CF/RF singles, sim median secure by exit velocity, and the median of (MLB pickup − sim median for its EV) over the timed plays (of-throw-video §3):
+
+| c (1/s) | GB secure <80 / 80–90 / 90–100 / 100+ mph | MLB later, GB (7 plays) | MLB later, LD (7 plays) | First to third, all singles |
+|---|---|---:|---:|---:|
+| main | 3.73 / 3.33 / 2.92 / 2.77 s | +0.92 s | +0.30 s | 24.8% (600 games) |
+| 0 (law switch only) | 3.66 / 3.26 / 2.95 / 2.78 | +0.99 | +0.30 | 23.9% |
+| 0.10 | 4.03 / 3.32 / 2.93 / 2.82 | +0.75 | +0.29 | 26.3% |
+| 0.15 | 4.12 / 3.38 / 3.02 / 2.85 | +0.72 | +0.25 | 26.1% |
+
+The drag hardly moves hard grounders: the outfielder meets them about 15–25 m into the grass, so the grass has little time to act. A value that delays a 100 mph grounder by 0.7 s (c ≥ 0.25 in `kstate_roll`) stops 80 mph grounders before 250 ft. So the missing time on hard grounders is not in the roll on the grass. It is before it: in the hops and roll through the infield (the bounce law is fitted only at 25° and 35°, physics-spec §9.2; hard grounders strike lower), or in where the outfielder meets the ball (Statcast: the sim's outfielder fields grounders 5–40 ft deeper than MLB's at the same exit velocity, §2).
+
+Selection check on the video sample: the 13 timed plays found in Statcast sit at the 5th–98th percentile of fielded distance for their kind, fielder and exit velocity; the two slowest grounders (q01, p09) were fielded deeper than 93–98% of their kind. The sample is noisy but not one-sided.
+
+`DRAG_GRASS` is set to 0 (off). The law switch at the dirt edge stays (spec conformity).
