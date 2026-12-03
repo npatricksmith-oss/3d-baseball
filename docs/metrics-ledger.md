@@ -234,6 +234,12 @@ The "5.48" at the top of the last block is a coincidence of two samples: the div
 
 Hit rates are per ball in play of that type. "Seed 5" and "seed 2" mean `sim-cli games --seed` with 1,024 games unless a row says otherwise.
 
+### 2026-12-03 (300 games each at `--seed 0` and `--seed 1000`)
+
+| Task | Commit | What changed | Numbers (before → after) | Cause | Open |
+|---|---|---|---|---|---|
+| **The batter-runner's turn on a ball still in the air; a turn is not a place to stand ([note](calibration/2026-12-03-first-home-on-double.md))** | main `1d62884` → `claude/project-thread-8kyw3z` `2b60787` (not yet reviewed) | The batter-runner who does not go on at first rounds the bag whenever the ball is beyond the infield, down or in the air (was: down only); stopped on his turn with nothing to wait for, he goes back to the bag | Runs 3.52 → 3.54 [3.60 → 3.59]; GB/LD/FB/PU hits .261/.670/.098/.007 → .261/.668/.098/.009 [.255/.685/.106/.003 → .255/.686/.106/.006]; HR/PA 2.78% → 2.81% [2.76% → 2.77%]; K% 21.6 → 21.6 [21.1 → 21.1]; BB% 8.6 → 8.6 [8.8 → 8.8]; reached on BIP 31.8% → 31.8% [31.8% → 31.8%]; rules warnings {} in both (a first build without the second part had one play timeout). 600 games: first to home on a double 47.7% → 44.6% (MLB 39.1%), by outs 22.0/24.8/65.0% → 19.3/22.7/64.1% (MLB 28.6/32.0/52.3%); doubles per single with a runner on first and 0–1 out 0.180 → 0.217 [0.169 → 0.189] (MLB 0.28); first to third on a single 23.7% → 22.7% (30.9%); second to home 53.4% → 53.4% | On a fly that fell in, the batter-runner was walking back to first and stayed there; about 30 such singles in 600 games become doubles | The overall rate was high mostly from the mix of outs (58% of the sim's chances with two out, MLB 39%). Two out still 64% (MLB 52%: the excess of wall doubles). With 0–1 out the runner from first, held partway, starts only when the ball comes down; going on a look that reads it dropping doubled runners off (note §4) |
+
 ### 2026-12-02 (300 games each at `--seed 0` and `--seed 1000`)
 
 | Task | Commit | What changed | Numbers (before → after) | Cause | Open |
