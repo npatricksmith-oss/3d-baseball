@@ -9014,6 +9014,17 @@ impl<'a> Sim<'a> {
             if !awaiting_call {
                 self.runner_relook(k);
             }
+            // Stopped on his turn with no runner ahead to wait for and nothing new to see: he
+            // goes back to the bag. A turn is a look at the play, not a place to stand (seed
+            // 1000003239 play 73, 2026-12-03: the right fielder held the ball, secured before
+            // the batter reached first, and the batter stood 3 m off the bag for 35 s).
+            if let Some(ts) = self.r[k].turn_s
+                && !self.r[k].turn_blocked
+                && (self.r[k].s - ts).abs() < 1e-6
+                && self.r[k].v == 0.0
+            {
+                self.r[k].goal = 1;
+            }
             self.runner_yields(k);
             // Heading for a base a runner ahead has stopped at (or is retreating to): go back,
             // unless this is a forced advance (then the runner ahead is forced too).
@@ -19601,6 +19612,24 @@ mod tests {
         assert!(mine.first().is_some_and(|&(b, t)| b == 1 && t < down), "the premise: on first before the ball is down ({mine:?}, down at {down:.2} s)");
         assert_eq!(mine.iter().map(|&(b, _)| b).collect::<Vec<_>>(), vec![1, 2], "first once, then second: {mine:?}");
         assert_eq!(st.bases[1], Some(bat), "he stands on second: {:?}", st.bases);
+    }
+
+    // Agent-models §6.2, the turn (2026-12-03): a batter-runner stopped on his turn with no
+    // runner ahead to wait for goes back to the bag even if nothing new happens. Seed
+    // 1000003239 play 73: a grounder through to right, the right fielder holding the ball about
+    // 32 m from first, secured before the batter reached the bag, the runner ahead on third;
+    // with no later secure or throw to look at, the batter stood 3 m off first until the play
+    // timed out. Here the ball is held in right-center, about 75 m from first, secured before
+    // he reaches the bag, and the runner ahead stands on third: he takes a turn and, ten
+    // seconds on, is back on first, at rest, his turn over.
+    #[test]
+    fn a_batter_runner_stopped_on_his_turn_goes_back_to_the_bag() {
+        let fx = fixture(&[(0x0007, 1)]);
+        let (sim, far, _) = turn_at_first_with(&fx, Vec3::new(40.0, 90.0, 0.0), (BASE_L, 0.0, 3), 600);
+        let kb = sim.r.iter().position(|r| r.start == 0).unwrap();
+        let r = &sim.r[kb];
+        assert!(far > BASE_L + TURN_MIN_M - 1e-6, "the premise: he took a turn (farthest {far:.2} m)");
+        assert!(r.goal == 1 && (r.s - BASE_L).abs() < 1e-6 && r.v == 0.0 && r.turn_s.is_none() && !r.out, "s {:.2} goal {} v {:.2} turn {:?}", r.s, r.goal, r.v, r.turn_s);
     }
 
     // Opus batter-turn review P1-1: a runner from first running for second clears it for the
