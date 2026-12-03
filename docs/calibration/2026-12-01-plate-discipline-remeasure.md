@@ -478,3 +478,65 @@ Built: `batter::READY_SHARE` by count (§19 heart rates over the two-strike rate
 | Called-strike share of pitches | | 18.2 | |
 
 **Reading.** In the zone the batters now swing as MLB's do at every count. Outside the zone they swing too little (chase 11% against 26%; at 0 strikes 8% against 18%), so walks rise to 11% and strikeouts reach only 10%. Two gaps remain: too few chases off the zone (the swing decision against the believed location: Discipline b and the angle noise, Q87 step 4) and too few fouls (§10–§17).
+
+## 23. MLB swing curve against distance from the zone edge (2026-12-03, Q101 A)
+
+Same six-day sample as §19 (22,921 pitches). Script: [swing_curve_by_edge_distance.py](../../analysis/statcast/swing_curve_by_edge_distance.py) (it also prints the pitch count of each cell). Distance is signed, from the edge of the zone widened by the ball's radius as in the band rule: negative inside (distance to the nearest edge), positive outside (straight-line distance to the zone). Direction: for a pitch outside, the side with the larger excess; for a pitch inside, the nearest edge. Inside and outside are relative to the batter. Pitch groups are over all counts.
+
+**Summary of each curve.** Plateau = swing % from −20 to −12 cm; floor = 30 to 40 cm; d50 = where the curve (3-bin running mean) crosses halfway between them; width = distance from the 75% point to the 25% point of the drop.
+
+| Curve | Plateau % | Floor % | d50 (cm) | Width 75→25% (cm) | Pitches |
+|---|---|---|---|---|---|
+| 0 strikes | 54.8 | 3.3 | +3.2 | 18.2 | 9,043 |
+| 1 strike | 84.2 | 8.4 | +4.3 | 15.8 | 6,915 |
+| 2 strikes | 93.8 | 8.8 | +10.2 | 18.3 | 6,963 |
+| FF + SI | 73.1 | 0.4 | +5.5 | 16.3 | 10,555 |
+| SL + ST | 73.5 | 10.0 | +9.9 | 23.0 | 5,138 |
+| CU | 62.3 | 17.9 | +9.2 | 21.4 | 2,340 |
+| CH + FS | 80.3 | 6.4 | +9.6 | 17.6 | 3,126 |
+| Below | 70.0 | 12.8 | +10.3 | 22.7 | 6,044 |
+| Above | 74.0 | 1.2 | +9.6 | 14.7 | 3,866 |
+| Inside (toward batter) | 74.1 | 2.4 | +9.5 | 19.7 | 4,922 |
+| Outside (away) | 73.5 | 4.2 | +4.9 | 18.2 | 8,089 |
+| All | 73.1 | 7.2 | +6.9 | 18.0 | 22,921 |
+
+- **The curve is wide.** For all pitches, swing rate falls from 75% of its drop to 25% over about 18 cm (about two ball widths), and the drop starts about 10 cm inside the edge. Real batters do not see a sharp zone edge at commit.
+- **Strikes move the curve outward, with the same width.** The halfway point is +3 cm at 0 strikes, +4 cm at 1 strike and +10 cm at 2 strikes; the width stays 16–18 cm.
+- **Breaking and off-speed pitches get a wider curve and more far chases.** Fastballs: halfway at +5.5 cm, width 16 cm, almost no swings past 30 cm (0.4%). Sliders and sweepers: +9.9 cm, 23 cm, floor 10%. Curves: floor 18%. Changeups and splitters: +9.6 cm, 18 cm.
+- **Below the zone is where far chases happen.** Low pitches: floor 13% and width 23 cm. High pitches: narrow (15 cm) with almost no far chase (1%). Away from the batter: halfway only +4.9 cm, so batters chase less off the outer edge than off the inner one (+9.5 cm).
+- **Limits.** Six June days; bins past +30 cm and the curve and changeup columns have fewer than 100 pitches a bin, so their floors are noisy. The zone top and bottom are Statcast's per-pitch estimates, which add some width to every curve. The halfway points come from a running mean and move by about 1–2 cm with the choice of plateau and floor ranges.
+
+Swing % by 2 cm bin:
+
+| Distance (cm) | 0 | str | 1 | str | 2 | str | FF+SI | SL+ST | CU | CH+FS | below | above | inside | outside | all |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| -20..-18 | 54.6 | 84.5 | 96.4 | 73.1 | 77.4 | 61.7 | 76.4 | 72.7 | 72.2 | 73.7 | 74.9 | 73.8 |
+| -18..-16 | 55.5 | 85.0 | 92.7 | 73.0 | 73.8 | 65.5 | 81.4 | 69.9 | 73.5 | 72.6 | 76.5 | 73.7 |
+| -16..-14 | 53.6 | 85.5 | 95.5 | 74.2 | 71.6 | 54.4 | 80.4 | 69.3 | 72.3 | 74.9 | 72.4 | 72.4 |
+| -14..-12 | 55.7 | 82.3 | 91.4 | 72.2 | 72.0 | 65.6 | 81.5 | 68.8 | 76.8 | 74.9 | 71.0 | 72.7 |
+| -12..-10 | 49.8 | 78.3 | 90.7 | 68.1 | 65.9 | 57.9 | 76.0 | 66.1 | 75.3 | 71.4 | 63.1 | 67.9 |
+| -10..-8 | 42.7 | 79.2 | 88.3 | 67.7 | 62.8 | 53.7 | 70.0 | 64.8 | 66.5 | 69.5 | 64.4 | 66.1 |
+| -8..-6 | 44.7 | 70.8 | 88.5 | 62.9 | 66.2 | 56.6 | 74.2 | 64.6 | 68.2 | 67.0 | 60.7 | 64.4 |
+| -6..-4 | 40.4 | 68.8 | 81.6 | 57.3 | 61.5 | 54.0 | 71.6 | 60.5 | 70.1 | 58.2 | 54.9 | 59.8 |
+| -4..-2 | 41.8 | 70.2 | 82.2 | 58.4 | 59.2 | 60.4 | 73.8 | 57.8 | 68.3 | 66.1 | 56.0 | 60.8 |
+| -2..+0 | 33.3 | 62.1 | 79.7 | 53.3 | 60.6 | 54.9 | 72.5 | 63.3 | 59.3 | 54.7 | 53.5 | 57.2 |
+| +0..+2 | 34.4 | 55.1 | 73.9 | 48.6 | 54.9 | 52.4 | 62.9 | 55.4 | 54.1 | 59.6 | 46.1 | 52.8 |
+| +2..+4 | 28.5 | 50.7 | 67.6 | 45.8 | 49.3 | 39.6 | 59.3 | 47.3 | 53.0 | 52.4 | 40.4 | 47.2 |
+| +4..+6 | 25.4 | 42.0 | 63.8 | 34.2 | 49.5 | 41.8 | 61.3 | 46.1 | 41.4 | 43.2 | 40.4 | 42.6 |
+| +6..+8 | 24.6 | 41.8 | 62.2 | 34.9 | 47.0 | 39.0 | 53.4 | 48.5 | 37.9 | 50.0 | 35.2 | 42.1 |
+| +8..+10 | 20.3 | 37.9 | 51.4 | 27.8 | 44.1 | 41.7 | 38.0 | 38.8 | 43.5 | 32.2 | 28.3 | 34.9 |
+| +10..+12 | 19.9 | 33.2 | 51.9 | 26.7 | 40.8 | 40.5 | 44.3 | 44.8 | 37.1 | 37.3 | 23.6 | 34.3 |
+| +12..+14 | 15.1 | 24.1 | 43.2 | 20.7 | 32.2 | 29.3 | 36.0 | 36.5 | 19.2 | 30.0 | 21.8 | 27.1 |
+| +14..+16 | 15.5 | 27.3 | 43.2 | 15.5 | 37.0 | 36.1 | 44.3 | 43.3 | 22.2 | 23.0 | 23.0 | 29.3 |
+| +16..+18 | 10.6 | 24.0 | 36.6 | 15.0 | 30.8 | 26.5 | 35.8 | 33.9 | 18.8 | 23.6 | 16.5 | 23.8 |
+| +18..+20 | 8.7 | 18.8 | 28.2 | 9.4 | 26.0 | 41.2 | 21.1 | 24.3 | 12.5 | 19.8 | 15.1 | 18.8 |
+| +20..+22 | 10.0 | 15.7 | 31.6 | 7.3 | 30.5 | 23.8 | 26.0 | 31.2 | 9.2 | 22.4 | 13.0 | 19.2 |
+| +22..+24 | 12.9 | 18.8 | 20.0 | 5.0 | 27.2 | 28.2 | 22.5 | 32.3 | 3.0 | 16.9 | 9.6 | 17.1 |
+| +24..+26 | 1.8 | 21.2 | 16.3 | 3.5 | 17.3 | 25.5 | 15.0 | 20.2 | 4.8 | 10.3 | 6.6 | 12.3 |
+| +26..+28 | 6.4 | 11.1 | 19.0 | 8.0 | 15.5 | 22.9 | 13.2 | 21.4 | 3.5 | 5.9 | 9.8 | 12.9 |
+| +28..+30 | 6.8 | 5.5 | 11.8 | 3.2 | 17.4 | 6.2 | 8.9 | 11.5 | 0.0 | 13.6 | 8.3 | 8.5 |
+| +30..+32 | 2.9 | 4.7 | 9.5 | 0.0 | 10.7 | 14.3 | 7.1 | 12.0 | 0.0 | 5.0 | 3.8 | 6.1 |
+| +32..+34 | 1.5 | 5.9 | 8.7 | 0.0 | 5.0 | 11.5 | 11.6 | 8.8 | 0.0 | 0.0 | 6.8 | 5.8 |
+| +34..+36 | 4.4 | 17.6 | 10.8 | 2.3 | 14.8 | 26.5 | 4.9 | 17.4 | 3.8 | 0.0 | 5.9 | 11.2 |
+| +36..+38 | 5.3 | 10.9 | 8.1 | 0.0 | 11.4 | 22.2 | 2.9 | 17.1 | 3.2 | 0.0 | 0.0 | 8.2 |
+| +38..+40 | 4.2 | 3.1 | 5.8 | 0.0 | 11.5 | 8.3 | 3.7 | 7.0 | 0.0 | 12.5 | 3.4 | 4.6 |
