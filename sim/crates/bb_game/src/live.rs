@@ -4502,6 +4502,22 @@ impl<'a> Sim<'a> {
                 // Still in doubt: the hold again from this look, farther as the ball carries
                 // deeper, nearer (or back to tag up) as the catch comes closer (§6.3).
                 self.set_catch_hold(k, &paths);
+            } else {
+                // He reads it dropping: the hold ends and he decides as at contact, from where
+                // he is and at his speed now ("get off far enough to get back safely or advance
+                // if the ball is dropped ... assume it will drop for a base hit and
+                // anticipate"; agent-models §6.3). Staying, he keeps his hold and looks again.
+                let pred = look.project(self.inp.field, [0.0; 4]);
+                let (goal, waiting) = (self.r[k].goal, self.r[k].waiting);
+                self.runner_decide_with_contact(k, self.r[k].start, Some(&pred));
+                let r = &mut self.r[k];
+                if r.goal > r.start {
+                    r.hold_s = None;
+                    r.hold_from = None;
+                } else {
+                    r.goal = goal;
+                    r.waiting = waiting;
+                }
             }
             self.r[k].fly_look = next;
             return;
@@ -9184,13 +9200,15 @@ impl<'a> Sim<'a> {
                     if mdir < 0.0 {
                         self.r[k].v = 0.0;
                     }
-                    // A ball beyond the infield that has come down (a ball still on its first
-                    // flight he runs through on: if it is caught he is out, and a turn would
-                    // only meet a runner ahead coming back to first).
+                    // A ball beyond the infield, down or still in the air: on a fly that may
+                    // drop he rounds the bag too, as far as a runner ahead holding partway
+                    // leaves him room (`turn_depth`), so that he is on his way to second if it
+                    // falls (2026-12-03; before, he ran through on a ball in the air and was
+                    // walking back to first when it dropped at the wall). If it is caught he is
+                    // out wherever he stands.
                     let turn_ball = {
                         let p = self.ball_at(self.t).0;
-                        let in_flight = matches!(self.ball, Ball::Free { .. }) && self.no_catch_at.is_none();
-                        m::hypot(p.x, p.y) > INFIELD_BREAK_R && !in_flight
+                        m::hypot(p.x, p.y) > INFIELD_BREAK_R
                     };
                     self.runner_decide(k, b);
                     let turn = if turn_ball && self.r[k].start == 0 && b == 1 && mdir > 0.0 && self.r[k].goal == 1 { self.turn_depth(k) } else { None };
