@@ -4502,22 +4502,6 @@ impl<'a> Sim<'a> {
                 // Still in doubt: the hold again from this look, farther as the ball carries
                 // deeper, nearer (or back to tag up) as the catch comes closer (§6.3).
                 self.set_catch_hold(k, &paths);
-            } else {
-                // He reads it dropping: the hold ends and he decides as at contact, from where
-                // he is and at his speed now ("get off far enough to get back safely or advance
-                // if the ball is dropped ... assume it will drop for a base hit and
-                // anticipate"; agent-models §6.3). Staying, he keeps his hold and looks again.
-                let pred = look.project(self.inp.field, [0.0; 4]);
-                let (goal, waiting) = (self.r[k].goal, self.r[k].waiting);
-                self.runner_decide_with_contact(k, self.r[k].start, Some(&pred));
-                let r = &mut self.r[k];
-                if r.goal > r.start {
-                    r.hold_s = None;
-                    r.hold_from = None;
-                } else {
-                    r.goal = goal;
-                    r.waiting = waiting;
-                }
             }
             self.r[k].fly_look = next;
             return;
@@ -19568,6 +19552,55 @@ mod tests {
         let kb = sim.r.iter().position(|r| r.start == 0).unwrap();
         assert!(!overran, "he ran through the bag");
         assert!(far >= 2.0 * BASE_L - 1e-6 && !sim.r[kb].out, "farthest {far:.1} m, goal {}", sim.r[kb].goal);
+    }
+
+    /// A fly hit at `speed_mps`, `launch_deg` up, `spray_deg` from center (negative: toward
+    /// left), with 2000 rpm of backspin, played live with the batter and a runner on first
+    /// (no one out). Returns the output and the rules state after it.
+    fn gap_fly(fx: &Fixture, speed_mps: f64, launch_deg: f64, spray_deg: f64) -> (LiveOutput, RulesState) {
+        let tau = bb_agents::running::LEAGUE_TAU_S;
+        let on1 = fx.st.bases[0].unwrap();
+        let mut inp = input(fx, vec![RunnerIn { id: fx.st.batter, base: 0, speed: 8.2, tau_s: tau }, RunnerIn { id: on1, base: 1, speed: 8.2, tau_s: tau }]);
+        let (l, s) = (launch_deg.to_radians(), spray_deg.to_radians());
+        let d = Vec3::new(s.sin(), s.cos(), 0.0);
+        inp.ball = BallState { r: Vec3::new(0.0, 0.5, 1.0), v: (d * l.cos() + Vec3::new(0.0, 0.0, l.sin())) * speed_mps, w: Vec3::new(d.y, -d.x, 0.0) * (2000.0 * core::f64::consts::TAU / 60.0) };
+        inp.record = true;
+        let mut st = fx.st.clone();
+        let out = simulate_live(&inp, &mut st);
+        (out, st)
+    }
+
+    /// When the ball of a `gap_fly` play first touches anything (ground, wall, glove), and
+    /// where on the field: (s, m from home; 0 for a glove).
+    fn gap_fly_down(out: &LiveOutput) -> (f64, f64) {
+        out.facts.iter().find_map(|f| match f {
+            Input::BallTouched { t, what: Touch::Ground { x, y } | Touch::Wall { x, y } } => Some((*t, x.hypot(*y))),
+            Input::BallTouched { t, .. } | Input::GloveSecured { t, .. } => Some((*t, 0.0)),
+            _ => None,
+        }).expect("the ball comes down")
+    }
+
+    // Agent-models §6.2 (2026-12-03): on a ball still in the air beyond the infield the
+    // batter-runner rounds first as on a hit that is down ("the farther the baseball is away
+    // from 1st base the farther the rounding"), so that when it drops he goes on to second as
+    // the runner ahead clears it. Before, he ran through the bag on any ball in the air and was
+    // walking back to first when the ball fell in: a double became a single.
+    #[test]
+    fn the_batter_runner_rounds_first_on_a_fly_still_in_the_air() {
+        let fx = fixture(&[(0x0007, 1)]);
+        // 43 m/s, 27° up, 22° toward left: off the left-center wall 5.3 s after contact,
+        // 0.5 s after the batter reaches first.
+        let (out, st) = gap_fly(&fx, 43.0, 27.0, -22.0);
+        let (down, d) = gap_fly_down(&out);
+        assert!(d > 100.0, "the premise: the fly first comes down at the wall ({d:.1} m at {down:.2} s)");
+        let bat = fx.st.batter;
+        let mine: Vec<(u8, f64)> = out.facts.iter().filter_map(|f| match *f {
+            Input::BaseTouched { t, agent, base, holding_ball: false } if agent == bat => Some((base, t)),
+            _ => None,
+        }).collect();
+        assert!(mine.first().is_some_and(|&(b, t)| b == 1 && t < down), "the premise: on first before the ball is down ({mine:?}, down at {down:.2} s)");
+        assert_eq!(mine.iter().map(|&(b, _)| b).collect::<Vec<_>>(), vec![1, 2], "first once, then second: {mine:?}");
+        assert_eq!(st.bases[1], Some(bat), "he stands on second: {:?}", st.bases);
     }
 
     // Opus batter-turn review P1-1: a runner from first running for second clears it for the
