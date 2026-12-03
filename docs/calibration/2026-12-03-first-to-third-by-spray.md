@@ -65,3 +65,7 @@ The drag hardly moves hard grounders: the outfielder meets them about 15–25 m 
 Selection check on the video sample: the 13 timed plays found in Statcast sit at the 5th–98th percentile of fielded distance for their kind, fielder and exit velocity; the two slowest grounders (q01, p09) were fielded deeper than 93–98% of their kind. The sample is noisy but not one-sided.
 
 `DRAG_GRASS` is set to 0 (off). The law switch at the dirt edge stays (spec conformity).
+
+## 8. Timing the ball through the infield from video: not workable (2026-12-03)
+
+Owner chose to time contact to the ball passing the infielders from the 40 downloaded highlight clips. Trial on clip 00 (Manzardo, 81 mph): the audio onset was not the contact (it fell 0.6 s before it, during the delivery); the home-plate camera cuts to the wide shot about 0.25 s after contact, and in the wide shot the ball first shows as a 2–3 pixel dot already on the outfield grass. So the passage past the infielders falls in or before the cut, and reading it needs 3–4 zoomed frame sets per clip with an uncertain result. Stopped after one clip.
