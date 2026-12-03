@@ -38,3 +38,11 @@ The sim's grass (`GRASS`, throwaway example `kstate_roll`), the same ball over 3
 ## 5. Proposed (owner's decision)
 
 Fit the grass loss (bounce on grass and speed-dependent rolling drag) to the K-State times, check it (not fitted) against the MLB video pickups and the Statcast fielded distances above, then remeasure first to third. Branch only; no merge without the owner.
+
+## 6. Where a straight-in grounder spends its time (2026-12-03)
+
+`kstate_roll` part 2 (no tilt noise, 1500 rpm topspin, from home toward CF): a grounder of 80–105 mph at −8° to +7° makes 3–4 hops and starts to roll 20–50 m from home at 19–30 m/s, then rolls about 50 m to a 250 ft pickup at 2.6–3.9 s (100 mph at −3°: 2.80 s). So the roll is most of its time. The roll keeps the rolling resistance of the surface where it began to roll (`live.rs`, `roll_from`): a ball that starts to roll on the infield dirt keeps dirt's 0.22 on the outfield grass.
+
+Constant rolling resistance cannot match MLB: for a 100 mph grounder picked up at about 76 m in 3.6 s (video), a constant deceleration of about 0.76 g is needed, and then no grounder rolls past about 80 m. A drag that grows with speed (dv/dt = −μ_r·g − c·v) with c ≈ 0.35 s⁻¹ gives both the pickup time and a roll of about 80 m past the roll start (balls in the gaps still reach the wall). K-State's fescue (§4) needs c ≈ 0.75 s⁻¹: a slower surface than an MLB outfield, so it is a bound, not the target.
+
+Proposed (owner's decision, card of 2026-12-03): time about 30 more MLB grounders to the outfield from video (the 14 of of-throw-video §3 are a small base for a law that changes every grounder), then fit c to them and check against Statcast's fielded distances, K-State, doubles and the gaps.
