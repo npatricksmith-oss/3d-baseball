@@ -590,8 +590,11 @@ mod tests {
     #[test]
     fn a_runner_shuffles_on_every_pitch_and_never_breaks_before_contact() {
         let sh = bb_agents::running::ShuffleParams::default();
-        let mut game = Game::new(3, true);
         let (mut takes, mut hits) = (0, 0);
+        // Games from seed 3 on until enough pitches with runners on (how many a game has moves
+        // with the batting; three games is ample).
+        'games: for seed in 3..6 {
+        let mut game = Game::new(seed, true);
         while let Some(step) = game.step_pitch() {
             let bytes = encode(&step, &game.st, &game.rosters);
             let timeline = flatbuffers::root::<tl::PlayTimeline>(&bytes).unwrap();
@@ -636,8 +639,9 @@ mod tests {
                 }
             }
             if takes > 40 && hits > 15 {
-                break;
+                break 'games;
             }
+        }
         }
         assert!(takes > 40 && hits > 15, "{takes} takes, {hits} hits");
     }

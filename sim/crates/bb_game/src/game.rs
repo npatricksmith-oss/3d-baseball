@@ -707,15 +707,19 @@ mod tests {
     // it now starts at the commit.
     #[test]
     fn no_swing_starts_before_the_batter_decides() {
-        let mut g = Game::new(11, false);
         let mut swings = 0;
-        while let Some(step) = g.step_pitch() {
-            if let Some(s) = &step.record.swing {
-                swings += 1;
-                assert!(s.t_start() >= step.record.t_decide, "play {}: swing starts at {:.4}, decision at {:.4}", step.play, s.t_start(), step.record.t_decide);
+        // Seed 11 first (the case above), then seed 12, so the count of swings checked does not
+        // hang on one game's swing rate.
+        for seed in [11, 12] {
+            let mut g = Game::new(seed, false);
+            while let Some(step) = g.step_pitch() {
+                if let Some(s) = &step.record.swing {
+                    swings += 1;
+                    assert!(s.t_start() >= step.record.t_decide, "seed {seed} play {}: swing starts at {:.4}, decision at {:.4}", step.play, s.t_start(), step.record.t_decide);
+                }
             }
         }
-        assert!(swings > 100);
+        assert!(swings > 150, "{swings} swings");
     }
 
     fn touch(t: f64, agent: u16, base: u8) -> Input {
