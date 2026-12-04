@@ -115,4 +115,14 @@ Sources read: Brouwer, Brenner & Smeets 2002 (PDF from the authors' page, Percep
 
 ## Resolution
 
-Open.
+Author thread, 2026-12-04. Merged to main with the owner's OK (Q111 B). The review fixes were not reviewed again: the owner chose to merge first.
+
+- **P1-1 fixed** (`bf94ab6`, `d2c932a`; plate-discipline note §34): his own contact windows fitted to the sim's swings; the pre-pitch approach gains "sit on a pitch" in hitter's counts (owner Q110 A, because MLB's own values make a weighing batter take at 3-1). Heart swing % by count now within a few points of MLB. Heart swing by count is in the note; adding it to the standard checks is deferred (TASKS). New gap found: two-strike chases (Q111, next task).
+- **P2-1 deferred:** the check-swing window still depends on `T_swing + T_latency`; the spec says the rule removes nearly all check swings (13 in 30 games). Source a count of MLB check swings and restate the stop point as a fraction of the swing: TASKS.
+- **P2-2 fixed** (`a4ec729`): `expected_doubt` adds back what the bat cannot follow (`batter::with_bat_limit`); spec §3.5 corrected.
+- **P2-3 fixed:** `CURVE_WEBER` tagged [E], sized from Brouwer 2002, range 20-60% in the spec. The width at 0.15 and 0.40 is not yet measured (deferred, TASKS).
+- **P3-1 fixed:** doubt ends at contact depth's cut-off, integer look index, τ factor (1 + s[9]).
+- **P3-2 fixed:** agent-models §3.4 viewing time, PLAN cut-off, §3.5 sentence, TASKS item, "SABR" dropped.
+- **P3-3 fixed:** the isolation test checks the real gate at every candidate moment (1,775 in seed 0) and needs a leaking control at one at least (1,707 leak).
+- **P3-4:** `PitchRecord.approach` recorded. Light check of the world-look vs h(s, ε) agreement deferred (TASKS). Higuchi/Nasu tag wording left as is.
+- Also: two tests that counted swings or runner pitches in one game read a second game when needed (fewer runners per game after Q110).

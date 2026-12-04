@@ -711,3 +711,17 @@ Standard run, 300 games, seeds 0 [1000], before (§30, `243d8fb`) → now: runs 
 Swing curve (60 games): width 18.2 cm (model fit; MLB 19.1), 19.2 cm (curve summary; MLB 18.0); halfway 0 / 1 / 2 strikes −1.3 / +4.6 / +15.5 cm (MLB +3.2 / +4.3 / +10.2); far-off floor at 2 strikes 27.5% (MLB 8.8); slider / curve / changeup floors 13 / 19 / 16% (MLB 10 / 18 / 6).
 
 **Reading.** Chases and the curve's width now match MLB. Still off: swings at strikes (59 against 68% in the zone), so too few balls are put in play early and P/PA is low; two-strike swings at pitches far off the plate (28% against 9%); and runs fell to 3.1 (MLB about 4.4), because more chases make weak contact and fewer walks. None of this is tuned; the open items are in TASKS.md.
+
+## 34. Review P1-1 and Q110 A: hitter's counts, his own contact, sitting on a pitch (2026-12-04, `d2c932a`, merged)
+
+The review (docs/reviews/2026-12-04-opus-batter-discipline-review.md) found that in hitter's counts the batter took nearly every strike down the middle: swing % at heart pitches 3-0 0, 3-1 16, 2-0 37, 2-1 69 (MLB 18.8 / 81.9 / 65.4 / 84.2, §19).
+
+**His own contact.** His believed contact chance at the heart was 0.53 against 0.77 real (with the bat-limit fix, review P2-2). The hand-set windows (6 cm, 25 ms, 12 cm) were narrower than the sim's own bat-ball contact. Fitted by maximum likelihood to 6,183 full swings (60 games, `swing_curve_probe` `BB_SWING_CSV`, his final aim error against contact, his own execution noise fixed): height 10.0 cm, time 34 ms, along the bat 23 cm, height edge softness 4.8 cm. He now expects 0.70 at the heart (real 0.75). Off the plate he expects 0.65 where he makes 0.43: his aim error grows off the plate (RMS height 7 cm at the heart, 17 cm in the chase band), mostly from misread breaking balls he does not know he misread.
+
+**MLB values by count** (`analysis/statcast/contact_value_by_count.py`, 20 June-2025 Savant days, run in the thread "Measure where MLB fouls go"; output kept at `/mnt/project-files/reviews/contact_value_by_count_mlb.txt`): at 3-1 a swing at a heart pitch is worth −0.086 runs and a take −0.069, yet MLB batters swing at 80% of them. A batter who weighs each pitch takes them; with any sourced value table the weighing decision cannot reach MLB's 3-1 rate.
+
+**Q110 A (owner, 2026-12-04): sitting on a pitch.** The pre-pitch approach is now take, weigh or sit (`batter::Approach`, `APPROACH_SHARE`); a sitting batter swings at any pitch he believes is a strike (`SIT_INSET` 0; with 5 cm he reached only 76% at 3-1 sitting on every pitch). Shares fitted on the weighing decision to the §19 heart rates. Result (60 games): heart swing % 0-0 46, 1-0 60, 2-0 63, 3-0 12, 0-1 83, 1-1 83, 2-1 86, 3-1 80, two strikes 97-100 (MLB 93).
+
+Standard run (`d2c932a`): runs 3.10 → 2.80 [3.07 → 2.62]; K% 21.3 → 20.1 [20.8 → 20.2]; BB% 9.7 → 6.3 [9.5 → 6.5]; HR/PA 2.14% → 1.97% [2.08% → 2.20%]. `run_env_diag 30 0`: Z-Swing 58.1 → 64.1 (MLB 67.8), O-Swing 29.6 → 34.4 (28.5), swing % shadow out / chase / waste 46.9 / 28.8 / 14.3 (MLB 45.4 / 26.1 / 7.7), P/PA 3.31 (3.89).
+
+**Open (Q111, owner chose to merge first):** with two strikes he swings at pitches far off the plate 44% (MLB 8.5-9.3%) and in the chase band 59-81% (MLB 34-40%), so walks are low (6.4%) and runs fall. Cause to test first: his read of the pitch type is overconfident (changeups misread about 46% of the time while his weight on his read averages 0.75), so he does not expect the larger error off the plate.
