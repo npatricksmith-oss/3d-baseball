@@ -15928,7 +15928,8 @@ mod tests {
     }
 
     // In seed 0, change only the second baseman's private job just before the first cutoff
-    // update with him idle and the catcher backing up. Nobody else's job may change.
+    // update with him idle and the catcher backing up, at a moment where the restored gate
+    // would leak. Nobody else's job may change.
     #[test]
     fn isolation_seed_0_a_private_cutoff_job_moves_nobody() {
         use std::cell::RefCell;
@@ -15943,7 +15944,12 @@ mod tests {
                     ISO_REVERT_GATE.with(|c| c.set(true));
                     let control = iso_compare(sim, step, 3, &flip);
                     ISO_REVERT_GATE.with(|c| c.set(false));
-                    *h2.borrow_mut() = Some((d, control));
+                    // Keep the first such moment where the restored gate does leak, so the
+                    // snapshot tests something (which moment comes first moves with the game;
+                    // owner OK 2026-12-04).
+                    if !control.is_empty() {
+                        *h2.borrow_mut() = Some((d, control));
+                    }
                 }
             }));
         });

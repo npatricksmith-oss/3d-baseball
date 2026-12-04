@@ -273,6 +273,8 @@ logit(P̃) = c_D · logit(P) + b_D
 
 `c_D` (sharpness; 1 is perfectly calibrated) and `b_D` (bias; > 0 means "everything looks like a strike") come from `Discipline` (§10). Low discipline chases because it *believes* bad pitches are strikes and decides crisply on that wrong belief.
 
+**Pre-pitch approach (owner Q100, 2026-12-03; plate-discipline note §19–§22).** Before the pitch the batter has decided, on a share of pitches set by the count, to take it whatever he sees (looking at the pitcher, timing him, waiting for one pitch in one area). He is ready to swing with probability `READY_SHARE[balls][strikes]` [E, fitted]: MLB's swing rate at heart pitches by count over its two-strike rate (93.2%), 2025 Savant sample: 0-0 0.531, 1-0 0.686, 2-0 0.702, 3-0 0.202, 0-1 0.873, 1-1 0.903, 2-1 0.903, 3-1 0.879, two strikes 1.0. One draw per pitch, `AgentPolicy`, agent BATTER, sub_index 0 (data-formats §2.3). If he is not ready he takes; otherwise the decision below. Real batters lean the same way in every band and for every pitch type (note §19–§20), so one share per count. A rating can later move it.
+
 **Decision:** swing if `EV_swing − EV_take > θ_dir`, where θ_dir comes from the batting directive:
 
 | Directive | Effect |
@@ -962,7 +964,7 @@ Defaults for an MLB-like population. **All values [E]** unless marked; `calibrat
 | `BatSpeed` | sweet-spot speed at the nominal contact instant, any aim (§3.6 v2) | m/s | 32.0 (71.6 mph; Statcast average 71.5) | σ 1.25 [R: SD of batters' true mean competitive bat speed, 2.81 mph, Savant 2025 sample (SD of 216 means 2.90 less sampling error 0.72); owner ruling D19, 2026-11-14; was 1.1] | 35.75 | 28.25 |
 | `QuickHands` | T_swing | s | 0.150 | ρ 1.05 | 0.130 | 0.174 |
 | `BatControl` | σ of δ_v | cm | 1.2 | ρ 1.25 | 0.61 | 2.3 |
-| `Timing` | σ of t₀ | ms | 6.0 | ρ 1.25 | 3.1 | 11.7 |
+| `Timing` | σ of t₀ (10 ms since owner Q98, 2026-12-03: fits Statcast's intercept-depth scatter, plate-discipline note §10, §18; was 6) | ms | 10.0 | ρ 1.25 | 5.1 | 19.5 |
 | `Adjustability` | v_adj | m/s | 0.6 | σ 0.15 | 1.05 | 0.15 |
 | `Speed` | v_max (sprint speed) | m/s | 8.23 (27 ft/s) [S: Statcast average] | σ 0.46 | 9.61 | 6.85 |
 | `Acceleration` | τ_a | s | 1.00 | ρ 1.08 | 0.79 | 1.26 |
