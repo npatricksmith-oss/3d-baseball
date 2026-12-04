@@ -693,3 +693,21 @@ MLB by strikes, chase band swing − take: 0 strikes −0.092, 1 strike −0.114
 | Check swings started | 472 (16 a game; 332 called balls) | 0 | – |
 
 **Reading.** The batter does start swings at chase pitches about as often as MLB batters swing at them. He then stops most of them: he keeps watching after he decides, sees the pitch is a ball, and brakes in time for a called ball. Sixteen stopped swings a game is far more than a real batter manages. What limits a real batter is how late he can still stop a swing he has started and how long the stop takes (the brake now starts 0.15 s after he sees the ball is bad, takes 40 ms, and may begin until 60% of the way from the swing's start to contact, all [E]). Next: find sources for these and for how often MLB batters check a swing.
+
+## 33. Q107 A: a sourced limit on stopping a swing (2026-12-04, `ff0afa4`, not merged)
+
+**Source.** Petrich & Clark 2018 (presented at SABR's Sabermetrics, Scouting and the Science of Baseball; jpetrich.github.io/CheckedSwings): one hitter, pitching machine, a red light at a random 10–250 ms after the ball left the machine told him to check his swing (77 tries): every check succeeded with the light at least 380 ms before the plate, every one failed under 240 ms, and his commit point was about 280 ms before the plate. One hitter and a light cue (a simpler signal than judging a pitch), so a weak source; the time is a lower bound for a pitch judged in flight. Gray 2009 (J Exp Psychol Applied 15:91) models a batter's check swing in a simulator but its numbers were not readable here. **Built:** a check is allowed only until `CHECK_COMMIT_S` = 0.28 s before his own planned contact (agent-models §3.6).
+
+Standard run, 300 games, seeds 0 [1000], before (§30, `243d8fb`) → now: runs 3.60 → 3.10 [3.07]; K% 19.7 → 21.3 [20.8]; BB% 13.1 → 9.7 [9.5]; HR/PA 2.00 → 2.13% [2.05]; P/PA 3.60 → 3.41. `run_env_diag` 300: Z-Swing 58.8, O-Swing 29.7 (MLB 67.8 / 28.5), contact 66.1 (zone 74.6), SwStr 15.0, checks started 53 in 300 games (was about 16 a game).
+
+| Band (`chase_band_probe`) | Swing % now | MLB |
+|---|---|---|
+| Heart | 62.9 | 72.3 |
+| Shadow in | 52.6 | 61.0 |
+| Shadow out | 40.5 | 45.4 |
+| Chase | 26.0 | 26.1 |
+| Waste | 11.5 | 7.7 |
+
+Swing curve (60 games): width 18.2 cm (model fit; MLB 19.1), 19.2 cm (curve summary; MLB 18.0); halfway 0 / 1 / 2 strikes −1.3 / +4.6 / +15.5 cm (MLB +3.2 / +4.3 / +10.2); far-off floor at 2 strikes 27.5% (MLB 8.8); slider / curve / changeup floors 13 / 19 / 16% (MLB 10 / 18 / 6).
+
+**Reading.** Chases and the curve's width now match MLB. Still off: swings at strikes (59 against 68% in the zone), so too few balls are put in play early and P/PA is low; two-strike swings at pitches far off the plate (28% against 9%); and runs fell to 3.1 (MLB about 4.4), because more chases make weak contact and fewer walks. None of this is tuned; the open items are in TASKS.md.
