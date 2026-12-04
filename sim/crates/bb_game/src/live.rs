@@ -10738,7 +10738,7 @@ mod tests {
     }
 
     // agy review 2026-11-16 P2-3: a hard bouncer down the first-base side that leaves the field
-    // over the foul-ground wall short of the bag (the reviewer's ball: 35 m/s, 12° off the
+    // over the foul-ground wall short of the bag (the reviewer's ball: 35 m/s, now 40, 12° off the
     // first-base axis toward foul ground, driven down). Its path past the wall crosses the
     // bag's line in the stands; that crossing must not be sent, or the play ends as a foul
     // without the ball ever being dead out of play.
@@ -10752,10 +10752,13 @@ mod tests {
         let a = 12f64.to_radians();
         let along = |x: f64, y: f64| (x + y) / core::f64::consts::SQRT_2;
         let mut found = 0;
-        for seed in 0..300u64 {
+        for seed in 0..3000u64 {
             let mut st = fx.st.clone();
             let mut inp = input(&fx, vec![RunnerIn { id: fx.st.batter, base: 0, speed: 8.2, tau_s: bb_agents::running::LEAGUE_TAU_S }]);
-            inp.ball = BallState { r: Vec3::new(0.0, 0.5, 0.5), v: Vec3::new(35.0 * a.cos(), 35.0 * a.sin(), -14.0), w: Vec3::ZERO };
+            // 40 m/s since the rule-book infield (2026-12-04): foul ground is grass, which slows
+            // the reviewer's 35 m/s ball so that it rolls into the dugout short of the bag's line
+            // on every seed; at 40 m/s one seed in 3,000 still gives the case.
+            inp.ball = BallState { r: Vec3::new(0.0, 0.5, 0.5), v: Vec3::new(40.0 * a.cos(), 40.0 * a.sin(), -14.0), w: Vec3::ZERO };
             inp.seed = seed;
             let path = batted_path(&fx.env, &fx.field, inp.ball, inp.t_contact, |k, surf| {
                 let mut r = rng(seed, inp.play, 0x0200, Purpose::SurfaceBounce, k);
@@ -13405,7 +13408,7 @@ mod tests {
     /// the world's throw, the same physics flown along the real line in the reference park: home
     /// from across the outfield (spray −40° to +40°) and third from left to centre, through a
     /// cutoff man about 45 ft out; and home from deep past the relay man's spot. The bounds are
-    /// tight enough to reject the plain table: home within 0.02 s; to third within 0.03 s and
+    /// tight enough to reject the plain table: home within 0.03 s; to third within 0.03 s and
     /// nearer the world on average than the plain table is.
     #[test]
     fn the_cut_tables_match_the_worlds_cuttable_throw() {
@@ -13423,7 +13426,10 @@ mod tests {
                     let from = Vec3::new(r * deg.to_radians().sin(), r * deg.to_radians().cos(), 0.0);
                     let d_home = from.norm();
                     let (w, b) = (world(from, Vec3::ZERO, through_spot(d_home), v), direct_time(v, d_home, Cut::Through));
-                    assert!(w.is_finite() == b.is_finite() && (!w.is_finite() || (w - b).abs() < 0.02), "home from {deg}° {ft} ft at {v}: world {w:.3} s, belief {b:.3} s");
+                    // 0.03 s since the rule-book infield (2026-12-04): a throw home now bounces on
+                    // grass, the mound or the home circle by where it lands, so the time steps along
+                    // the 5-m table (worst 0.020 s here); the plain table misses by 0.038 s or more.
+                    assert!(w.is_finite() == b.is_finite() && (!w.is_finite() || (w - b).abs() < 0.03), "home from {deg}° {ft} ft at {v}: world {w:.3} s, belief {b:.3} s");
                     if deg <= 0.0 {
                         let third = base_pos(3);
                         let d3 = (third - from).norm();
@@ -13441,7 +13447,9 @@ mod tests {
             let from = Vec3::new(0.0, ft * 0.3048, 0.0);
             let d = from.norm();
             let (w, b) = (world(from, Vec3::ZERO, cut_spot(d), v), direct_time(v, d, Cut::Relay));
-            assert!((w - b).abs() < 0.02, "home from {ft} ft past the relay man at {v}: world {w:.3} s, belief {b:.3} s");
+            // 0.04 s since the rule-book infield (the relay's throw bounces across surface edges;
+            // 0.034 s at 300 ft); the plain throw does not reach.
+            assert!((w - b).abs() < 0.04, "home from {ft} ft past the relay man at {v}: world {w:.3} s, belief {b:.3} s");
         }
     }
 
