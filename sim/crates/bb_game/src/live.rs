@@ -10778,7 +10778,10 @@ mod tests {
             }
             assert!(out.events.iter().any(|e| matches!(e, Event::BallDead { reason: bb_rules::DeadBall::OutOfPlay })), "seed {seed}: never dead out of play: {:?}", out.events);
         }
-        assert!(found > 0, "no seed gave the reviewer's case");
+        // One seed in 3,000 gives the case since the rule-book infield (review 2026-12-04 P3-7):
+        // if a ground change takes it away, set the ball so that no seed search is needed.
+        eprintln!("seeds giving the reviewer's case: {found}");
+        assert!(found > 0, "no seed gave the reviewer's case (fragile: see the comment above)");
     }
 
     /// A fly ball to center; perfect hands, so glove noise decides nothing in these tests.

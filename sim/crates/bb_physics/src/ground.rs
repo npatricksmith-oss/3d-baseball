@@ -176,7 +176,8 @@ impl Field {
         let u = (y + x) / core::f64::consts::SQRT_2;
         let w = (y - x) / core::f64::consts::SQRT_2;
         let on = |a: f64| (-PATH_HALF_M..=BASE_LINE_M + PATH_HALF_M).contains(&a);
-        let path = (w.abs() <= PATH_HALF_M && on(u))
+        // Home to first: the fair side of its path stops at the grass line (OBR 2.01(b)).
+        let path = ((-PATH_HALF_M..=GRASS_IN_1B_M).contains(&w) && on(u))
             || (u.abs() <= PATH_HALF_M && on(w))
             || ((u - BASE_LINE_M).abs() <= PATH_HALF_M && on(w))
             || ((w - BASE_LINE_M).abs() <= PATH_HALF_M && on(u));
@@ -516,8 +517,9 @@ pub fn roll_from(field: &Field, r0: Vec3, vh: Vec3, less: f64, t: f64, r: f64) -
         let beyond = |p: Vec3| field.ball_clearance(p.x, p.y, r).dist < 0.0;
         let grass = |p: Vec3| !field.dirt_at(p.x, p.y);
         let on_grass = grass(r0);
-        // Where it leaves this surface or the field, whichever is first: sampled every
-        // `ROLL_PROBE_M` of path (narrower than a base path), then bisected.
+        // Where it leaves this surface or the field, whichever is first: sampled at equal
+        // steps of time, at most twice `ROLL_PROBE_M` of path apart (less than a base path's
+        // width), then bisected.
         let reach = roll_at(sp, decel, drag, t_rest).0;
         let first_exit = |stop: &dyn Fn(Vec3) -> bool| -> Option<f64> {
             let n = ((reach / ROLL_PROBE_M).ceil() as usize).clamp(64, 2000);
@@ -579,6 +581,12 @@ pub fn roll_from(field: &Field, r0: Vec3, vh: Vec3, less: f64, t: f64, r: f64) -
             }
         }
     }
+    // More edges than any roll crosses (at most 11 seen over the infield, review 2026-12-04
+    // P3-4): end at rest on the last surface, so that the path always ends at rest.
+    let surf = field.surface_at(r0.x, r0.y);
+    let law = surf.mu_r * G;
+    let decel = (law - less).max(0.1 * law);
+    segs.push(Segment::Roll { t0: t, r0, v0: vh, decel, drag: surf.drag, t_stop: t + roll_stop_time(vh.norm(), decel, surf.drag) });
     segs
 }
 
@@ -687,7 +695,7 @@ mod tests {
         assert!(at(0.0, 12.0) && !at(0.0, 14.5) && !at(0.0, 49.0) && at(0.0, 51.0) && at(0.0, 67.0) && !at(0.0, 69.0));
         assert!(!at(0.0, 113.0) && at(0.0, 116.0) && at(0.0, 155.0) && !at(0.0, 156.5));
         // Home to first: the base path (3 ft each side) and the grass 18-24 in inside the line.
-        assert!(line1b(45.0, 0.0) && line1b(45.0, -2.5) && !line1b(45.0, 3.5) && !line1b(45.0, -4.0));
+        assert!(line1b(45.0, 0.0) && line1b(45.0, 1.4) && line1b(45.0, -2.5) && !line1b(45.0, 2.1) && !line1b(45.0, 2.5) && !line1b(45.0, 3.5) && !line1b(45.0, -4.0));
         // Past first along the line: skin until the outer grass line meets the foul line, which
         // a circle of 95 ft about (0, 60.75 ft) does at about 127 ft from home.
         assert!(line1b(110.0, 1.0) && line1b(125.0, 1.0) && !line1b(130.0, 1.0));
