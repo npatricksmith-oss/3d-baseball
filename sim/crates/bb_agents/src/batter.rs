@@ -666,14 +666,23 @@ pub struct Decision {
     pub p_contact: f64,
 }
 
-/// Half-height of the band in which the bat still meets the ball (barrel radius + ball
-/// radius, slightly less to allow for glancing contact), m [D/E].
-pub const CONTACT_TOL_Z: f64 = 0.06;
-/// Timing window for usable contact, s [E].
-pub const CONTACT_TOL_T: f64 = 0.025;
-/// Horizontal window along the bat in which contact is still on the barrel, m [E]
-/// (about ±5 in around the sweet spot).
-pub const CONTACT_TOL_X: f64 = 0.12;
+// The batter's model of his own contact (agent-models §3.5): the bat meets the ball (foul or
+// fair) when his final aim error is inside these half-windows, softened by his own execution
+// noise and, in height, by `CONTACT_EDGE_Z`. He knows his own swing, so the windows are the
+// sim's own bat-ball contact, fitted by maximum likelihood to 6,183 full swings in 60 games
+// (`swing_curve_probe` with `BB_SWING_CSV`; review 2026-12-04 P1-1, plate-discipline note §34)
+// [D: fitted to the sim]. The old hand-set windows (6 cm, 25 ms, 12 cm) made him expect contact
+// on 53% of swings down the middle where he made it on 77%.
+
+/// Half-height of the band in which the bat still meets the ball, m [D].
+pub const CONTACT_TOL_Z: f64 = 0.10;
+/// Half-width of the timing window in which the bat still meets the ball, s [D].
+pub const CONTACT_TOL_T: f64 = 0.034;
+/// Half-length along the bat in which it still meets the ball (any part of the bat), m [D].
+pub const CONTACT_TOL_X: f64 = 0.23;
+/// Softness of the height window's edges (the bat's path is tilted, so height and timing
+/// errors partly trade), SD in m [D].
+pub const CONTACT_EDGE_Z: f64 = 0.048;
 
 /// The batter's belief about its own execution noise: vertical (m) and timing (s). Agents
 /// know their own attributes; they never see the executed noise sample.
@@ -741,7 +750,7 @@ pub fn decide(post: &[Component], doubt: &[Component], aim: Component, count: Co
         ps += c.w * p;
         // Contact chance if this hypothesis is true while aiming at the dominant mode: the
         // ball must pass within the contact band, in time, and on the barrel.
-        let sv = m::hypot(sz, own.vertical);
+        let sv = m::hypot(m::hypot(sz, own.vertical), CONTACT_EDGE_Z);
         let stt = m::hypot(st, own.timing);
         let pc = p_within(c.mean.y - aim.mean.y, sv, CONTACT_TOL_Z)
             * p_within(c.mean.z - aim.mean.z, stt, CONTACT_TOL_T)

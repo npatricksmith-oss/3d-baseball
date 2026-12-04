@@ -30,7 +30,11 @@ fn main() {
     // BB_CSV=<path>: one row per pitch (batter, balls, strikes, distance cm, swing, type) for the
     // same within-batter fit as analysis/statcast/swing_curve_within_batter.py.
     let mut csv = std::env::var("BB_CSV").ok().map(|p| std::io::BufWriter::new(std::fs::File::create(p).unwrap()));
-    if let Some(w) = csv.as_mut() { use std::io::Write; writeln!(w, "batter,balls,strikes,dist_cm,swing,ptype").unwrap(); }
+    if let Some(w) = csv.as_mut() { use std::io::Write; writeln!(w, "batter,balls,strikes,dist_cm,swing,ptype,decide").unwrap(); }
+    // BB_SWING_CSV=<path>: one row per full swing with its final aim error (the plan, before
+    // execution noise) and whether the bat met the ball, to fit his own contact model.
+    let mut scsv = std::env::var("BB_SWING_CSV").ok().map(|p| std::io::BufWriter::new(std::fs::File::create(p).unwrap()));
+    if let Some(w) = scsv.as_mut() { use std::io::Write; writeln!(w, "dist_cm,px,pz,zmid,ex,ez,et,contact,fair,p_contact").unwrap(); }
     for seed in seed0..seed0 + games {
         let mut g = Game::with_population(seed, true, &bb_game::population::Population::default());
         let var = |k: &str| std::env::var(k).ok().and_then(|v| v.parse::<f64>().ok());
@@ -52,7 +56,7 @@ fn main() {
             let d = if out > 0.0 { out } else { -inside };
             if let Some(w) = csv.as_mut() {
                 use std::io::Write;
-                writeln!(w, "{},{},{},{:.2},{},{:?}", seed * 100 + st.batter as u64, r.count.balls, r.count.strikes, 100.0 * d, (r.swung && !r.check_swing) as u8, r.ty).unwrap();
+                writeln!(w, "{},{},{},{:.2},{},{:?},{}", seed * 100 + st.batter as u64, r.count.balls, r.count.strikes, 100.0 * d, (r.swung && !r.check_swing) as u8, r.ty, r.decision.map_or(0, |dd| dd.swing as u8)).unwrap();
             }
             let b = ((d + 0.20) / 0.02).floor();
             if b < 0.0 || b >= NB as f64 { continue }
@@ -70,6 +74,10 @@ fn main() {
             if let (Some(dd), true, false) = (&r.decision, r.swung, r.check_swing) {
                 let k = if d < -0.085 { 0 } else if d < 0.0 { 1 } else if d < 0.085 { 2 } else if d < 0.255 { 3 } else { 4 };
                 pcb[k][0] += 1.0; pcb[k][1] += dd.p_contact; pcb[k][2] += r.contact as u32 as f64;
+                if let (Some(w), Some(e)) = (scsv.as_mut(), r.aim_error) {
+                    use std::io::Write;
+                    writeln!(w, "{:.2},{:.4},{:.4},{:.4},{:.4},{:.4},{:.4},{},{},{:.3}", 100.0 * d, p.x, p.z, 0.5 * (z.bottom + z.top), e.x, e.y, e.z, r.contact as u8, r.batted.is_some() as u8, dd.p_contact).unwrap();
+                }
             }
             if let (Some(c), Some(e)) = (r.commit_error, r.est_error) {
                 late[0] += 1.0; late[1] += c.y * c.y; late[2] += e.y * e.y;
