@@ -780,3 +780,7 @@ Swing curve (`swing_curve_probe` 60 games): halfway at 0 / 1 / 2 strikes −2.6 
 **Trial: he sees the zone a little bigger** ([probe patch](patches/2026-12-04-zone-widen-probe.patch), `BB_ZONE_WIDEN`, decision only): +3 cm: halfway −1.5 / +1.4 / +4.4, two-strike floor 13.2%; +5 cm: −0.1 / +2.6 / +7.5, floor 14.7%, plateaus 60 / 90 / 95. The boundary moves only part of the widening, and far chases with two strikes come back above MLB. Not a clean fix, and no source sizes a perceived zone.
 
 **Reading.** The two-strike chase this thread was opened for is fixed (§35–§36). What is left is a separate gap: real batters swing at pitches just off the plate more than an honest batter does, at every count, and in full counts most. No source found yet says why.
+
+**Correction (independent review of the sit fix, 2026-12-04).** §34's walk drop (9.7 → 6.3%) was not all from two-strike chases: a no-sit trial gave BB 7.8% and runs 2.91, so about half came from the sit approach. The same review notes that the weighing batter still takes about half of good strikes at 2-0 and all at 3-0, likely the same cause as the full-count takes here (he is not sure enough the pitch is a strike when he decides).
+
+Tests on `437dc30`: `cargo test --workspace --no-fail-fast` all pass. One test bound changed: `bb_ffi` `timelines_sample_to_plausible_frames` let a runner's dive back blend one 0.1 s track sample after its end; game 6 play 208 needs one more 1/60 s tick (0.105 s), because the dive ends between ticks.
