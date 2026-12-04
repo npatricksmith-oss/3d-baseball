@@ -1,6 +1,6 @@
 # Task List
 
-**Last updated:** 2026-12-02 (the measured ground bounce merged).
+**Last updated:** 2026-12-04 (batter plate discipline on branch, waits for review).
 
 What is next and what is open. Other files hold the rest:
 
@@ -15,15 +15,13 @@ Status: `[ ]` not started · `[~]` partly done · `[?]` needs an owner decision
 
 ---
 
-## Resume here (2026-12-02)
+## Resume here (2026-12-04)
 
-**State.** Zone targets + chase lean merged (Q94); changeup read diagnosed, waits on fouls (Q95 A); fouls: ball direction off the bat (Q97 A; lab data explain ~1/3, note §16). Q88 measured ground bounce merged (runs 3.43 [3.46]); next: find the lost runs (owner).
+**State.** Branch `claude/project-thread-dk1ks2`, not merged (Q108 A: review first, then the owner's OK). Batter plate discipline Q95-Q107 ([note](docs/calibration/2026-12-01-plate-discipline-remeasure.md) §9-§33; ledger 2026-12-04). Runs 3.10, K 21.3, BB 9.7, chase band 26.0% (MLB 26.1).
 
-**Next:**
-- Sim: the throw's side of the race (§1).
+**Next:** the review, its fixes, the owner's merge OK. Then (note §33): swings at strikes low, far two-strike chases, fouls ~32% (MLB 52), runs low.
 - **The pitcher's delivery:** rebuilt 2026-12-01 (player-visuals §8); owner to watch; fps not re-measured.
-- Swing follow-up: per-batter stance/style (leg kick, open/closed foot, crouch, finish height).
-- Swing review P3-3: no strip frame of recovery or checked swing. P3-4: low-away contacts under the pelvis clamp untested.
+- Swing: per-batter stance/style. Review P3-3: no strip frame of recovery or checked swing. P3-4: low-away contacts under the pelvis clamp untested.
 
 **Open (ledger §5):** double plays 13.0% (MLB 9.8%); ground-dive leftovers ([note](docs/calibration/2026-11-23-of-ground-dive.md) §9).
 
@@ -51,7 +49,7 @@ One `sim/crates/bb_game/src/live.rs` job at a time. Each job gets a ledger row a
 - [ ] The coach's read and send for a ball behind the runner (Q10 a). Model early-departure decisions on caught flies, slides around tags, a turn decision before the bag, and an overrun redirected after an overthrow.
 - [ ] The rundown (Q11), on its own branch. A stand-in exists. Two small points from the runner-decision review wait for it.
 - [ ] A runner stops dead standing at a base he holds, at 8 m/s (the sim brakes him only going back). A runner put out short of the bag leaves the picture, so there is no slide into a tag.
-- [ ] Unexplained (2026-11-19, recount first): doubles with a runner on first and two out nearly doubled after the decision model (88 → 167 in 300 games); suspect the scorer's single-or-double ruling when the batter takes second on the throw home.
+- [ ] Recount first (2026-11-19): doubles with a runner on first, two out, 88 → 167 in 300 games; suspect the scorer's ruling when the batter takes second on the throw home.
 - [ ] Owner's saved plays 65, 67, 68, 156 and "round first on a throw to the cutoff" (observations.md): going halfway on a fly, running through first, rounding first.
 - Waiting for ratings: per-runner caution and speed; τ refit to Statcast 90-ft splits (league top speed is 8.2 m/s; 27.0 ft/s is 8.23); the left/right home-to-first gap (0.17 s against 0.09 s).
 
