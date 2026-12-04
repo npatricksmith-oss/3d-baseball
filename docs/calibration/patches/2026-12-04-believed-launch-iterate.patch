@@ -1,0 +1,39 @@
+diff --git a/sim/crates/bb_game/src/live.rs b/sim/crates/bb_game/src/live.rs
+index f738fb9..d38dad0 100644
+--- a/sim/crates/bb_game/src/live.rs
++++ b/sim/crates/bb_game/src/live.rs
+@@ -2724,6 +2724,7 @@ pub fn spin_table(t: &[[f64; 5]; 9], la: f64, ev: f64) -> f64 {
+ /// them by the decay it undid (2026-11-15; docs/calibration/2026-11-15-outfield-read.md: the
+ /// first guess alone is too steep by mid-flight, and the launch spin is more than the ball
+ /// still has). After a bounce or a deflection, a little topspin and no allowance.
++fn rest_scale() -> f64 { std::env::var("REST_SCALE").ok().and_then(|x| x.parse().ok()).unwrap_or(1.0) }
+ pub fn believed_flight(env: &FlightEnv, ve: Vec3, off_bat_since: Option<f64>) -> (FlightEnv, Vec3) {
+     let rpm = core::f64::consts::PI / 30.0;
+     let h = Vec3::new(ve.x, ve.y, 0.0).normalized();
+@@ -2734,14 +2735,24 @@ pub fn believed_flight(env: &FlightEnv, ve: Vec3, off_bat_since: Option<f64>) ->
+     let typical = |v: Vec3, decay: f64| {
+         let la = m::atan2(v.z, m::hypot(v.x, v.y));
+         let (back, rest) = (spin_table(&SPIN_BACK_RPM, la, v.norm()), spin_table(&SPIN_REST_RPM, la, v.norm()));
+-        (FlightEnv { unseen_spin: rest * rpm * decay, ..*env }, axis * (back * rpm * decay))
++        (FlightEnv { unseen_spin: rest * rpm * decay * rest_scale(), ..*env }, axis * (back * rpm * decay))
+     };
+     let (env0, w0) = typical(Vec3::new(ve.x, ve.y, ve.z + bb_math::units::G * since), 1.0);
+     if since <= 0.0 || w0.norm() == 0.0 {
+         return (env0, w0);
+     }
+     let launch = fly_back(&env0, ve, w0, since);
+-    typical(launch.v, w0.norm() / launch.w.norm().max(1e-9))
++    let mut decay = w0.norm() / launch.w.norm().max(1e-9);
++    let mut cur = typical(launch.v, decay);
++    let iters: usize = std::env::var("BELIEF_ITER").ok().and_then(|x| x.parse().ok()).unwrap_or(0);
++    let mut lv = launch.v;
++    for _ in 0..iters {
++        let l = fly_back(&cur.0, ve, cur.1, since);
++        if cur.1.norm() > 1.0 { decay = cur.1.norm() / l.w.norm().max(1e-9); }
++        lv = (lv + l.v) * 0.5;
++        cur = typical(lv, decay);
++    }
++    cur
+ }
+ 
+ /// The spin part of [`believed_flight`].
