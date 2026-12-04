@@ -43,6 +43,26 @@ pub const PLOUGH_GRASS: f64 = 0.0173;
 /// 2026-12-03-first-to-third-by-spray.md §7). Kept as a named parameter for a future source.
 pub const DRAG_GRASS: f64 = 0.0;
 
+/// Infield layout (OBR 2.01, Appendix 1 Diagram 1 and Diagram 3), m. Distance between bases.
+pub const BASE_LINE_M: f64 = 90.0 * FT;
+/// Center of the pitcher's plate from the rear point of home: its front edge at 60 ft 6 in,
+/// the plate 6 in deep (OBR 2.02-2.03).
+pub const PLATE_CENTER_M: f64 = 60.75 * FT;
+/// The 26-ft circle about home plate, centered on the plate (17 in deep).
+pub const HOME_CIRCLE_CENTER_M: f64 = 8.5 / 12.0 * FT;
+pub const HOME_CIRCLE_R_M: f64 = 13.0 * FT;
+/// The 18-ft mound circle, centered 59 ft from the rear point of home (Diagram 3).
+pub const MOUND_CENTER_M: f64 = 59.0 * FT;
+pub const MOUND_R_M: f64 = 9.0 * FT;
+/// The infield grass is cut back in a 13-ft arc about each base (Diagram 1).
+pub const BASE_CUT_R_M: f64 = 13.0 * FT;
+/// Base paths: 6 ft wide, centered on the base lines (Diagram 1).
+pub const PATH_HALF_M: f64 = 3.0 * FT;
+/// The inner grass line: 3 ft inside the base lines (Diagram 1), and 18-24 in inside the line
+/// from home to first (OBR 2.01(b); 2 ft taken).
+pub const GRASS_IN_M: f64 = 3.0 * FT;
+pub const GRASS_IN_1B_M: f64 = 2.0 * FT;
+
 /// A simple park: fence distances down the lines and to center, wall height, infield dirt,
 /// and the walls of foul territory (physics-spec §9.5).
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -51,7 +71,8 @@ pub struct Field {
     pub fence_cf: f64,
     pub fence_rf: f64,
     pub wall_height: f64,
-    /// Infield dirt extends this far from home, m.
+    /// The outer grass line of the infield dirt: a radius about the center of the pitcher's
+    /// plate, m (OBR 2.01(a): 95 ft). The rest of the layout is [`Field::surface_at`].
     pub dirt_radius: f64,
     /// Wall padding restitution [E] (physics-spec §9.4).
     pub wall_e: f64,
@@ -130,8 +151,43 @@ impl Field {
         let side = if s < 0.0 { self.fence_lf } else { self.fence_rf };
         self.fence_cf + (side - self.fence_cf) * s * s
     }
+    /// The surface at a point (physics-spec §9.1, the reference layout): infield dirt or grass
+    /// as OBR 2.01 and its Appendix 1, Diagrams 1 and 3, lay them out. Dirt: the 26-ft circle
+    /// about home plate, the 18-ft mound circle centered 59 ft from the rear point of home, a
+    /// 13-ft circle about each base, the base paths (3 ft each side of the base lines), and,
+    /// in fair ground, the band between the inner grass and the outer grass line (a radius
+    /// about the center of the pitcher's plate, OBR 2.01(a)). The inner grass stands 3 ft
+    /// inside the base lines, and 2 ft inside the line from home to first (OBR 2.01(b): 18 to
+    /// 24 inches). Grass everywhere else.
     pub fn surface_at(&self, x: f64, y: f64) -> Surface {
-        if m::hypot(x, y) < self.dirt_radius { DIRT } else { GRASS }
+        if self.dirt_at(x, y) { DIRT } else { GRASS }
+    }
+    /// Whether the point is on infield dirt (see [`Field::surface_at`]).
+    pub fn dirt_at(&self, x: f64, y: f64) -> bool {
+        let near = |cx: f64, cy: f64, rad: f64| m::hypot(x - cx, y - cy) < rad;
+        let b = BASE_LINE_M / core::f64::consts::SQRT_2;
+        if near(0.0, HOME_CIRCLE_CENTER_M, HOME_CIRCLE_R_M) || near(0.0, MOUND_CENTER_M, MOUND_R_M) {
+            return true;
+        }
+        if near(b, b, BASE_CUT_R_M) || near(0.0, 2.0 * b, BASE_CUT_R_M) || near(-b, b, BASE_CUT_R_M) {
+            return true;
+        }
+        // Along the first-base line (u) and the third-base line (w), m from home.
+        let u = (y + x) / core::f64::consts::SQRT_2;
+        let w = (y - x) / core::f64::consts::SQRT_2;
+        let on = |a: f64| (-PATH_HALF_M..=BASE_LINE_M + PATH_HALF_M).contains(&a);
+        let path = (w.abs() <= PATH_HALF_M && on(u))
+            || (u.abs() <= PATH_HALF_M && on(w))
+            || ((u - BASE_LINE_M).abs() <= PATH_HALF_M && on(w))
+            || ((w - BASE_LINE_M).abs() <= PATH_HALF_M && on(u));
+        if path {
+            return true;
+        }
+        if !Field::fair(x, y) {
+            return false;
+        }
+        let inner_grass = w > GRASS_IN_1B_M && u > GRASS_IN_M && u < BASE_LINE_M - GRASS_IN_M && w < BASE_LINE_M - GRASS_IN_M;
+        !inner_grass && m::hypot(x, y - PLATE_CENTER_M) < self.dirt_radius
     }
     pub fn fair(x: f64, y: f64) -> bool {
         y >= x.abs()
@@ -411,6 +467,8 @@ pub fn bounce(env: &FlightEnv, s: BallState, surf: &Surface, tilt: (f64, f64)) -
 
 /// Vertical speed below which a bounce turns into rolling, m/s [E] (physics-spec §9.2).
 pub const ROLL_VZ: f64 = 0.6;
+/// Step along a roll's path at which surface edges are looked for, m (a base path is 1.8 m wide).
+pub const ROLL_PROBE_M: f64 = 0.3;
 /// Below this speed a rolling ball is at rest, m/s.
 pub const REST_SPEED: f64 = 0.05;
 
@@ -446,7 +504,7 @@ pub fn roll_stop_time(v0: f64, decel: f64, drag: f64) -> f64 {
 pub fn roll_from(field: &Field, r0: Vec3, vh: Vec3, less: f64, t: f64, r: f64) -> Vec<Segment> {
     let mut segs = Vec::new();
     let (mut r0, mut vh, mut t) = (r0, vh, t);
-    for _ in 0..8 {
+    for _ in 0..16 {
         let surf = field.surface_at(r0.x, r0.y);
         let law = surf.mu_r * G;
         let decel = (law - less).max(0.1 * law);
@@ -456,12 +514,13 @@ pub fn roll_from(field: &Field, r0: Vec3, vh: Vec3, less: f64, t: f64, r: f64) -
         let t_rest = roll_stop_time(sp, decel, drag);
         let pos = |dt: f64| r0 + dir * roll_at(sp, decel, drag, dt).0;
         let beyond = |p: Vec3| field.ball_clearance(p.x, p.y, r).dist < 0.0;
-        let grass = |p: Vec3| m::hypot(p.x, p.y) >= field.dirt_radius;
+        let grass = |p: Vec3| !field.dirt_at(p.x, p.y);
         let on_grass = grass(r0);
-        // Where it leaves this surface or the field, whichever is first (both by bisection on
-        // a monotone path along one line; the dirt edge is crossed at most twice).
+        // Where it leaves this surface or the field, whichever is first: sampled every
+        // `ROLL_PROBE_M` of path (narrower than a base path), then bisected.
+        let reach = roll_at(sp, decel, drag, t_rest).0;
         let first_exit = |stop: &dyn Fn(Vec3) -> bool| -> Option<f64> {
-            let n = 64;
+            let n = ((reach / ROLL_PROBE_M).ceil() as usize).clamp(64, 2000);
             let mut prev = 0.0;
             for i in 1..=n {
                 let dt = t_rest * i as f64 / n as f64;
@@ -609,6 +668,38 @@ mod tests {
         let dir = Vec3::new(m::sin(sp) * m::cos(la), m::cos(sp) * m::cos(la), m::sin(la));
         let w = Vec3::new(m::cos(sp), -m::sin(sp), 0.0) * (rpm * RPM); // backspin about the horizontal ⟂
         BallState { r: Vec3::new(0.0, 0.5, 0.9), v: dir * v, w }
+    }
+
+    #[test]
+    /// The infield layout against OBR 2.01 and Appendix 1 (Diagrams 1 and 3), at points whose
+    /// distances are worked out from the rule book's figures, not from the code's constants.
+    fn infield_surfaces_follow_the_rule_book() {
+        let f = Field::default();
+        let at = |x_ft: f64, y_ft: f64| f.dirt_at(x_ft * FT, y_ft * FT);
+        let line1b = |u_ft: f64, off_ft: f64| {
+            // u along the first-base line, off toward the inside of the diamond (feet).
+            let (a, b) = (u_ft / 2f64.sqrt(), off_ft / 2f64.sqrt());
+            at(a - b, a + b)
+        };
+        // Straight at center: home circle (13 ft), infield grass, mound (59 ± 9 ft), infield
+        // grass, the cut about second (127.3 − 13 = 114.3 ft), the skin to the outer grass line
+        // (60.75 + 95 = 155.75 ft), outfield grass.
+        assert!(at(0.0, 12.0) && !at(0.0, 14.5) && !at(0.0, 49.0) && at(0.0, 51.0) && at(0.0, 67.0) && !at(0.0, 69.0));
+        assert!(!at(0.0, 113.0) && at(0.0, 116.0) && at(0.0, 155.0) && !at(0.0, 156.5));
+        // Home to first: the base path (3 ft each side) and the grass 18-24 in inside the line.
+        assert!(line1b(45.0, 0.0) && line1b(45.0, -2.5) && !line1b(45.0, 3.5) && !line1b(45.0, -4.0));
+        // Past first along the line: skin until the outer grass line meets the foul line, which
+        // a circle of 95 ft about (0, 60.75 ft) does at about 127 ft from home.
+        assert!(line1b(110.0, 1.0) && line1b(125.0, 1.0) && !line1b(130.0, 1.0));
+        // The diamond's inner grass ends 3 ft inside the line from first to second.
+        let (fx, fy) = (90.0 / 2f64.sqrt(), 90.0 / 2f64.sqrt());
+        let toward_2b = |d: f64, inward: f64| {
+            // From first toward second by d ft, then inward (toward home's side) by `inward`.
+            let (ux, uy) = (-1.0 / 2f64.sqrt(), 1.0 / 2f64.sqrt());
+            let (nx, ny) = (-1.0 / 2f64.sqrt(), -1.0 / 2f64.sqrt());
+            at(fx + ux * d + nx * inward, fy + uy * d + ny * inward)
+        };
+        assert!(toward_2b(45.0, 2.5) && !toward_2b(45.0, 4.0) && toward_2b(45.0, -10.0));
     }
 
     #[test]

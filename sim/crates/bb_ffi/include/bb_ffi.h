@@ -165,7 +165,7 @@ typedef struct {
   float poles[2][2];   /* the foot of each foul pole: left field, right field */
   float bases[3][2];   /* first, second, third: the corner of the infield square each marks */
   float rubber_m;      /* front edge of the pitcher's rubber, from the rear point of home along +Y */
-  float dirt_radius_m; /* infield dirt within this distance of the rear point of home, grass beyond */
+  float dirt_radius_m; /* outer grass line of the infield dirt: radius about the center of the pitcher's plate (OBR 2.01(a)) */
   /* Heights: the outfield fence, the stands' wall in foul ground, the screen over the walls
    * behind home, a dugout's roof (a ball under it goes into the dugout). */
   float fence_height_m, foul_wall_height_m, backstop_height_m, dugout_roof_m;

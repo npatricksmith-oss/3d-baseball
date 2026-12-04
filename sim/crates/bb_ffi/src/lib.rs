@@ -837,7 +837,9 @@ pub struct BbPark {
     pub bases: [[f32; 2]; 3],
     /// Front edge of the pitcher's rubber, m from the rear point of home along +Y.
     pub rubber_m: f32,
-    /// The ground is infield dirt within this distance of the rear point of home, grass beyond.
+    /// The outer grass line of the infield dirt: this radius about the center of the pitcher's
+    /// plate (OBR 2.01(a)). Inside it the infield grass, mound, home circle, base cuts and base
+    /// paths follow OBR Appendix 1 Diagram 1 (`bb_physics::ground::Field::surface_at`).
     pub dirt_radius_m: f32,
     /// Heights, m: the outfield fence, the stands' wall in foul ground, the screen over the
     /// walls behind home, and a dugout's roof (a ball under it goes into the dugout).
@@ -1688,7 +1690,7 @@ mod tests {
         assert_eq!(park.poles[0], park.wall[0].from);
         assert_eq!(park.poles[1], park.wall[BB_PARK_FENCE_PIECES].from);
         assert!((park.rubber_m as f64 - 60.5 * 0.3048).abs() < 1e-3);
-        let edge = park.dirt_radius_m as f64;
+        let edge = bb_physics::ground::PLATE_CENTER_M + park.dirt_radius_m as f64;
         assert_eq!(f.surface_at(0.0, edge - 0.01), bb_physics::ground::DIRT);
         assert_eq!(f.surface_at(0.0, edge + 0.01), bb_physics::ground::GRASS);
         assert_eq!((park.fence_height_m, park.foul_wall_height_m, park.backstop_height_m, park.dugout_roof_m), (f.wall_height as f32, f.foul_wall_height as f32, f.backstop_height as f32, f.dugout_roof_m as f32));
