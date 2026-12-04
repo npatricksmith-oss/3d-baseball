@@ -2800,14 +2800,16 @@ fn launch_decay(env: &FlightEnv, ve: Vec3, since: f64) -> f64 {
 /// from contact with his own physics and the typical spin of that launch (as it is flown at
 /// contact: `SPIN_BACK_RPM` as backspin, `SPIN_REST_RPM` as unseen spin), its level and
 /// vertical velocity and how far its spin has decayed, every `AGENT_DT`. Solving it backward
-/// for a velocity seen `since` after contact gives the launch from which his own model of
+/// for a velocity seen `since` after contact (its level part taken as along the launch's
+/// direction, the way he takes the spin's axis from it) gives the launch from which his own model of
 /// the ball reaches what he sees: the same physics forward that his read then flies forward,
 /// so the read is not biased by how the launch was found. Still air only (the velocity map
 /// is the same in every level direction); `believed_launch` falls back to the back-flight
 /// otherwise.
 struct LaunchTable {
     env: FlightEnv,
-    /// [la][ev][t] → (level speed, vertical velocity, spin decay).
+    /// [la][ev][t] → (level velocity along the launch's direction, signed; vertical
+    /// velocity; spin decay).
     v: Vec<[f64; 3]>,
 }
 const LT_LA0_DEG: f64 = -40.0;
@@ -2849,7 +2851,9 @@ impl LaunchTable {
                             decay *= m::exp(-0.5 * (s0 + st.v.norm()) * AGENT_DT / (tau * 100.0 * bb_math::units::MPH));
                         }
                     }
-                    v.push([m::hypot(st.v.x, st.v.y), st.v.z, decay]);
+                    // Level velocity along the launch's direction, signed: a high pop-up's
+                    // backspin turns its level travel back toward the plate (review P2-1).
+                    v.push([st.v.y, st.v.z, decay]);
                 }
             }
         }
@@ -2884,7 +2888,9 @@ impl LaunchTable {
     }
 
     /// The launch (angle rad, speed m/s) and spin decay from which his own physics has the
-    /// ball at level speed `vh` and vertical velocity `vz`, `since` s after contact: Newton's
+    /// ball at level velocity `vh` along the launch's direction (he takes that direction from
+    /// the ball's level travel now, so `vh` ≥ 0; a launch whose level travel has turned back
+    /// toward the plate is not matched) and vertical velocity `vz`, `since` s after contact: Newton's
     /// method on the interpolated table from the first guess (the gravity drop added back).
     /// None outside the table or when it does not settle (`believed_launch` then falls back).
     fn solve(&self, vh: f64, vz: f64, since: f64) -> Option<(f64, f64, f64)> {
@@ -23009,12 +23015,15 @@ mod tests {
     // flown forward with his own physics and that launch's typical spin (directly, at the
     // world's step, not through the map) for `s` seconds: from the velocity there he must find
     // the launch again. Before 2026-12-04 (one back-flight from the gravity-drop guess) a 16°
-    // liner read 2 s out came back at about 9°.
+    // liner read 2 s out came back at about 9°. The two high pop-ups (59°/113 mph, 64°/104 mph)
+    // are read while their level travel is still away from the plate: with the level speed kept
+    // unsigned the map also matched a launch about 24° steeper whose travel had turned back
+    // (review 2026-12-04 P2-1; 59°/113 mph came back at 82.5°).
     #[test]
     fn the_believed_launch_is_the_one_his_own_physics_flies_from() {
         let env = *reference_env();
         let rpm = core::f64::consts::PI / 30.0;
-        for &(la_deg, mph) in &[(8.0, 97.0), (15.8, 95.0), (17.0, 101.3), (22.1, 88.0), (29.0, 104.0), (43.0, 91.0), (61.0, 77.0)] {
+        for &(la_deg, mph) in &[(8.0, 97.0), (15.8, 95.0), (17.0, 101.3), (22.1, 88.0), (29.0, 104.0), (43.0, 91.0), (61.0, 77.0), (59.0, 113.0), (64.0, 104.0)] {
             let (la, ev) = (f64::to_radians(la_deg), mph * bb_math::units::MPH);
             let (back, rest) = (spin_table(&SPIN_BACK_RPM, la, ev), spin_table(&SPIN_REST_RPM, la, ev));
             let benv = FlightEnv { unseen_spin: rest * rpm, ..env };

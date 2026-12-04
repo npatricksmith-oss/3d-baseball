@@ -50,8 +50,11 @@ The believed launch is solved from the observer's own forward physics: a launch-
 
 600 games (`bip_double_probe`, `double_mix`, seeds 0–299 and 1000–1299): balls level with him within 6 m caught 71% → 91%; within 5 m of his spot 75% → 89%, 5–10 m 84% → 88%; doubles per ball in play 6.1% → 6.0%; runner from first scores on a double 0/1/2 out 21/21/57% → 18/15/55%. Standard run in the ledger: runs 2.80 → 2.80 [2.62 → 2.65], line-drive hits .678 → .662 [.665 → .664] (on `5b4e29e`; the 600-game probe figures above are from `19b3d98`, whose solve stopped at 0.01 m/s). `cargo test --workspace` 614 passed, 0 failed, after a touch.
 
+**Review (Opus, 2026-12-04), on new seeds 2000–2299:** level within 6 m caught 80% → 87% (n 45/46), 95–105 mph only 58% → 75%; level 6–15 m 62% → 76%; doubles per ball in play 6.2% → 5.9%. So the gain is real and almost all on hard-hit balls; the 71% → 91% above is probably high (about 45 balls per cell, one standard error about 6 points). The 0–1 out drop for the runner from first did not repeat (16% → 18%; with runners on the old belief 17%): noise. Fixed after the review: the map's level velocity is signed (P2-1; high pop-ups matched a launch ~24° steeper).
+
 ## 6. Open
 
-- The fix in §4, as a spec change (agent-models §5.1) with a cheaper solve, tests and the standard run: proposed, owner to decide.
+- Hard-hit liners at an outfielder: 75% caught after the fix (MLB ~99%).
+- Pop-up spin flip (review P3-1), in TASKS.
 - Balls 15–35 m from his spot: sim catch rate 5–25 points under MLB's; needs MLB positioning by batter to judge.
 - Doubles come from different balls: sim converts hard liners (90–105 mph, 10–20°) to doubles more often (0.20–0.36 vs 0.14–0.27) but has fewer of them (batted-ball mix; batting is another thread's).
