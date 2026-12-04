@@ -152,8 +152,9 @@ const SPIN_WEIGHT_FLOOR: f64 = -50.0;
 pub const NS: usize = 12;
 
 /// SD of the persistent fraction by which the batter misjudges how far a pitch bows away from a
-/// straight line (agent-models §3.3, *Misjudged curve*) [S: Brouwer, Brenner & Smeets 2002,
-/// about a 25% change of speed to detect acceleration; owner Q103].
+/// straight line (agent-models §3.3, *Misjudged curve*) [E, sized from Brouwer, Brenner & Smeets
+/// 2002: about a 25% change of speed to detect acceleration (a speed-change threshold, not a
+/// fraction of the bow; range 20% Babler & Dannemiller 1993 to 60% Calderone & Kaiser 1989); owner Q103].
 pub const CURVE_WEBER: f64 = 0.25;
 
 /// Prior σ of the batter's persistent perceptual biases (it knows its own acuity).
@@ -434,9 +435,14 @@ impl Bank {
         for (hyp, comp) in self.hyps.iter().zip(post.iter_mut()) {
             let mut p = hyp.p;
             let s = hyp.s;
-            // The world's look times are every 10 ms from release.
-            let mut t = t_rel + 0.010 * (((t_from - t_rel) / 0.010).floor() + 1.0);
-            while t <= t_to {
+            // The world's look times are every 10 ms from release; `t_from` is his last look,
+            // so count from the next look index (an integer, so no look is counted twice).
+            let mut look = ((t_from - t_rel) / 0.010).round() as i64 + 1;
+            loop {
+                let t = t_rel + 0.010 * look as f64;
+                if t > t_to + 1e-9 {
+                    break;
+                }
                 let pos = Self::predict(sc, hyp, &s, t_rel, t);
                 if pos.y - eye.y < pc.blank_dist {
                     break;
@@ -445,7 +451,9 @@ impl Bank {
                 let dv = pos - eye;
                 let omega = dv.cross(vel).norm() / dv.norm_sq();
                 let sa = pc.angular_sigma(omega) * ang_scale;
-                let st = tau_w * ((t_rel + s[2]) - t).max(0.02);
+                // His τ reading as his own bias state would make it (the world scales the τ σ
+                // with the τ he perceives).
+                let st = tau_w * (((t_rel + s[2]) - t) * (1.0 + s[9])).max(0.02);
                 let (_, hm) = Self::h_jac(sc, hyp, &s, t_rel, eye, t);
                 let mut ph = [[0.0; 3]; NS];
                 for i in 0..NS {
@@ -487,7 +495,7 @@ impl Bank {
                     }
                 }
                 p = np;
-                t += 0.010;
+                look += 1;
             }
             comp.cov = Hypothesis { p, ..hyp.clone() }.plate_cov();
         }
@@ -686,6 +694,27 @@ pub const CHECK_COMMIT_S: f64 = 0.28;
 
 /// Fraction of the zone's half-sizes the batter treats as the "heart" for contact value [E].
 pub const HEART: f64 = 0.7;
+
+/// The bat's limit on following what he still learns (agent-models §3.5; review 2026-12-04
+/// P2-2): on each axis (across, height, time) the bat can move at most `lim` from his plan at
+/// commit, so the part of the learned shift beyond it stays as error. The learned shift has
+/// variance `now − doubt` (what his looks will remove); for X ~ N(0, v) the expected squared
+/// excess E[(|X| − L)₊²] is added back to `doubt`.
+pub fn with_bat_limit(now: &[Component], doubt: &mut [Component], lim: [f64; 3]) {
+    for (c, d) in now.iter().zip(doubt.iter_mut()) {
+        for (i, &l) in lim.iter().enumerate() {
+            let v = (c.cov.r[i][i] - d.cov.r[i][i]).max(0.0);
+            if v < 1e-14 {
+                continue;
+            }
+            let sd = m::sqrt(v);
+            let a = l.max(0.0) / sd;
+            let pdf = m::exp(-0.5 * a * a) / m::sqrt(2.0 * core::f64::consts::PI);
+            let excess = 2.0 * ((v + l * l) * (1.0 - phi(a)) - l * sd * pdf);
+            d.cov.r[i][i] += excess.max(0.0);
+        }
+    }
+}
 
 /// P(|e| < tol) for e ~ N(mu, sigma²).
 fn p_within(mu: f64, sigma: f64, tol: f64) -> f64 {

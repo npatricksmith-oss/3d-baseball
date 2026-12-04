@@ -564,11 +564,27 @@ pub fn simulate_pitch_ctx(mu: &Matchup, sc: &Scouting, count: Count, seed: u64, 
     let post = bank.posterior();
     let aim = bank.dominant();
     let own = OwnExecution { vertical: mu.batter.bat_control * mu.knobs.swing_miss, timing: mu.batter.timing * mu.knobs.swing_miss };
-    // The doubt he will have when his bat stops adjusting (agent-models §3.5; owner Q105).
-    let doubt_at = |bank: &Bank, aim: &batter::Component, t_now: f64| {
-        bank.expected_doubt(sc, pc, kp * wi, pc.weber * wi, t_now, bank.t_release + aim.mean.z - mu.template.adj_cutoff_s)
+    let depth = |x: f64| mu.template.contact_y(&mu.batter, x);
+    // Where to aim: the dominant hypothesis' path at contact depth; if that prediction is
+    // unavailable, its plate-plane mean (Codex M3 review #8).
+    let aim_of = |bank: &Bank, c: &batter::Component| -> (Vec3, f64) {
+        bank.point_at_depth(sc, c.ty, depth(c.mean.x))
+            .unwrap_or((Vec3::new(c.mean.x, Y_JUDGE, c.mean.y), bank.t_release + c.mean.z))
     };
-    let doubt = doubt_at(&bank, &aim, t_now);
+    // The doubt he will have when his bat stops adjusting (agent-models §3.5; owner Q105): his
+    // looks until the cut-off before his planned contact, then what the bat cannot follow from
+    // his plan at commit (`t_commit`, `t_aim0`; review 2026-12-04 P3-1, P2-2).
+    let v_adj = mu.batter.adjustability;
+    let doubt_at = |bank: &Bank, t_now: f64, t_aim: f64, t_commit: f64, t_aim0: f64| {
+        let post = bank.posterior();
+        let mut d = bank.expected_doubt(sc, pc, kp * wi, pc.weber * wi, t_now, t_aim - mu.template.adj_cutoff_s);
+        let lim_xz = v_adj * (t_aim - mu.template.adj_cutoff_s - t_commit).max(0.0);
+        let lim_t = mu.template.adj_phase_frac * (t_aim0 - (t_commit + pc.latency)).max(0.0);
+        batter::with_bat_limit(&post, &mut d, [lim_xz, lim_xz, lim_t]);
+        d
+    };
+    let t_aim_plan = aim_of(&bank, &aim).1;
+    let doubt = doubt_at(&bank, t_now, t_aim_plan, t_now, t_aim_plan);
     let dec = batter::decide(&post, &doubt, aim, count, zone, &mu.discipline, own, 0.0, mu.env.ball.radius);
 
     // ---- Swing: planned and executed at commit, then adjusted causally (agent-models §3.6).
@@ -587,13 +603,6 @@ pub fn simulate_pitch_ctx(mu: &Matchup, sc: &Scouting, count: Count, seed: u64, 
     let mut swung = dec.swing && ready;
     let mut check = false;
     if swung {
-        let depth = |x: f64| mu.template.contact_y(&mu.batter, x);
-        // Where to aim: the dominant hypothesis' path at contact depth; if that prediction is
-        // unavailable, its plate-plane mean (Codex M3 review #8).
-        let aim_of = |bank: &Bank, c: &batter::Component| -> (Vec3, f64) {
-            bank.point_at_depth(sc, c.ty, depth(c.mean.x))
-                .unwrap_or((Vec3::new(c.mean.x, Y_JUDGE, c.mean.y), bank.t_release + c.mean.z))
-        };
         let (mut cur, mut t_aim) = aim_of(&bank, &aim);
         commit_error = truth_err(cur, t_aim);
         let off = Vec3::new(0.0, 0.0, mu.template.aim_offset_z);
@@ -626,7 +635,9 @@ pub fn simulate_pitch_ctx(mu: &Matchup, sc: &Scouting, count: Count, seed: u64, 
             let dom = bank.dominant();
             // He can stop the swing only until his commit point (agent-models §3.6; owner Q107).
             if t_now < t_abort && t_now <= t_aim - batter::CHECK_COMMIT_S {
-                let doubt2 = doubt_at(&bank, &dom, t_now);
+                // His bat has already moved toward his new estimate, so the limit counts from
+                // where it is now (approximately: the remaining budget from his commit plan).
+                let doubt2 = doubt_at(&bank, t_now, t_aim, t_commit, t_aim0);
                 let d2 = batter::decide(&post2, &doubt2, dom, count, zone, &mu.discipline, own, 0.0, mu.env.ball.radius);
                 if d2.ev_swing - d2.ev_take < -batter::CHECK_THETA_RUNS {
                     // Brake after motor latency; the rules judge the result (rules-spec §4.5).

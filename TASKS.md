@@ -100,7 +100,7 @@ One `sim/crates/bb_game/src/live.rs` job at a time. Each job gets a ledger row a
   - The open hypothesis then: the swing holds the ball's spray too close to its attack direction (MLB contact at attack direction 12–20° fouls 54%, the sim's 8–12%). This is close to the direction gap in item 4 above.
   - Second question: on-time topped balls stay fair (MLB fouls 62% of well-timed contact below −30°); needs evidence before any Tier A change.
   - Tools: `foul_diag`, `foul_in_games`, `sim-cli cage-map`.
-- [ ] **Plate discipline (owner Q87; [note](docs/calibration/2026-12-01-plate-discipline-remeasure.md)).** Done: fouls parked (Q93), zone targets + chase lean b 1.4 (Q94, §7–8). Changeup: timing noise 2.9× sourced (§9); merges with fouls. Then refit perception ≤2.0 and b (Z-Swing 71 vs 67.8, waste swings 11 vs 7.7).
+- [ ] **Plate discipline (owner Q87; [note](docs/calibration/2026-12-01-plate-discipline-remeasure.md)).** Done: fouls parked (Q93), zone targets + chase lean b 1.4 (Q94, §7–8). Changeup: timing noise 2.9× sourced (§9); merges with fouls. Perception set to 1.0 (Q106); the rest is on branch dk1ks2 (Resume here).
 - [ ] **The direction gap (known, unexplained;** physics-spec §8.2.1, ledger §5): spray minus attack direction sits about 12° toward the opposite field at every launch angle. Not yet compared band by band with the real figures in the [collision-targets note](docs/calibration/2026-11-14-collision-targets.md).
 - [ ] Batters are 17 ms early on outside pitches and 2 ms on inside ones (perception). Swing v2's attack-angle slope against direction is 0.53 (Statcast 0.41).
 - [ ] Not started: the tracking limit ([run-environment diagnosis](docs/calibration/2026-11-14-run-environment-diagnosis.md), rank 5).
