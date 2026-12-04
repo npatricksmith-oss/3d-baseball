@@ -744,3 +744,25 @@ Probes (60 games, seed 0, `Game::with_population`): [two_strike_chase_probe](../
 2. **The cause is the Discipline lean.** With his weighing decision recomputed with no lean (`two_strike_cf_probe`, weighing pitches only), two-strike waste swings fall 40 → 9% and chase 70 → 27%. The lean, logit(P̃) = 0.5·logit(P) + 1.4, makes a pitch he believes 12% likely a strike look 43% likely (two-strike waste band, `two_strike_chase_probe`); at two strikes a called strike is a strikeout, so the lean costs most there. It has no source: it was set 2026-11-11 (b 0.9, chase diagnosis §4) and refitted 2026-12-02 (b 1.4, §8), both when the batter stopped about 16 swings a game and decided late; the sourced decision delay (§29), the sourced check-swing limit (§33) and the sit approach (§34) came later and were not refitted against it.
 3. **No single lean fits all counts.** At 1 strike the lean as now matches MLB; at 2 strikes about half of it does (0.75, +0.7). With none, swings are too few at every count off the heart. Full games with none (`sim-cli games --n 300 --seed 0`, `BatterGrades::apply` overridden): runs 2.80 → 2.97, K 20.1 → 24.2%, BB 6.3 → 12.2%, pitches/game 242 → 286.
 4. **Reading.** An honest batter who weighs each pitch with the current values swings too little at pitches near the edge at every count, and the lean was the patch that hid that. Its count shape says the missing part is in what he believes a swing or a take is worth by count (the value table, `values::*`: count values, `bip_value`, `FOUL_SHARE`), not in his eyes. MLB's measured values by count and band are in `/mnt/project-files/reviews/contact_value_by_count_mlb.txt` (§34). Next (Q112): take the lean out on a branch and find, with a source, which value makes an honest batter swing less than MLB batters at the edge.
+
+## 36. Q112 A: the lean taken out (2026-12-04, `d3ee642`, branch `claude/project-thread-bf3dxc`, not merged)
+
+Built: `Discipline` at grade 50 is c_D 1, b_D 0 (`DISCIPLINE_C50`, `DISCIPLINE_B50`; grade spreads kept; agent-models §3.5, §10). Standard run, 300 games, seeds 0 [1000], main `3c1736b` → `d3ee642`: runs 2.80 → 2.97 [2.62 → 3.10]; K% 20.1 → 24.2 [20.2 → 24.1]; BB% 6.3 → 12.2 [6.5 → 11.9]; HR/PA 1.97 → 1.76% [2.20 → 1.93%]; pitches/game 242 → 286 [235 → 286]. **Rules warnings, seed 0: one `play_timeout` and 1,947 `runner_between_bases`** (one play; not yet traced). Seed 1000: none.
+
+`run_env_diag 60 0`: Z-Swing 55.2 (MLB 67.8), O-Swing 17.2 (28.5); by strikes Z-Swing 38.5 / 66.2 / 77.3 (MLB 48.4 / 76.8 / 88.7), O-Swing 9.5 / 17.9 / 27.4 (18.2 / 29.9 / 39.3); zone contact 75.6% (about 85). Miss scale 1.4 → 1.0 (`BB_K_MISS`): zone contact 78.2%, Z-Swing 55.1: contact does not hold his swings down (as §31).
+
+[value_parts_probe](../../sim/crates/bb_game/examples/value_parts_probe.rs) 100 games, swing % by count (heart / shadow in / shadow out / chase / waste), sim (MLB §19):
+
+| Count | Sim | MLB |
+|---|---|---|
+| 0-2 | 93.5 / 82.1 / 58.3 / 30.1 / 11.9 | 88.2 / 81.6 / 62.8 / 35.8 / 9.0 |
+| 1-2 | 92.1 / 75.7 / 53.6 / 23.9 / 7.0 | 94.1 / 84.4 / 65.6 / 38.4 / 8.9 |
+| 2-2 | 89.0 / 65.9 / 37.6 / 16.9 / 4.4 | 94.6 / 82.9 / 72.1 / 41.5 / 8.2 |
+| 3-2 | 80.4 / 44.3 / 23.4 / 9.1 / 1.9 | 93.6 / 83.1 / 64.0 / 38.3 / 2.9 |
+| 0-0 | 44.1 / 30.2 / 15.5 / 5.9 / 2.6 | 49.5 / 37.7 / 26.6 / 12.9 / 3.9 |
+| 1-1 | 71.0 / 46.7 / 21.7 / 9.3 / 1.6 | 84.2 / 72.3 / 49.3 / 27.2 / 5.5 |
+
+- **The two-strike swings far off the plate now match MLB** at every two-strike count (waste 12 / 7 / 4 / 2% against 9 / 9 / 8 / 3%).
+- **At 0-2 he swings like MLB batters in every band. With balls in the count he swings less and less**: at 3-2, 44% in shadow in against 83%. His values of a whiff, a ball and contact at 3-2 are close to MLB's measured ones (whiff −0.33 against −0.31, ball +0.26 against +0.28; contact −0.005 against MLB foul −0.017 / ball in play −0.006 in shadow in). What holds him back is his doubt at the decision: on shadow-in pitches he believes 58% strike and expects contact 66% of the time (real 74%), and with that a take is worth more than a swing when a walk is one ball away.
+- **Before two strikes he is about 10 points low in every band.** Part of that is the pre-pitch take shares (owner Q100/Q110), which were fitted with the lean in place (0-0 take share 0.467).
+- Source search: Yee & Deshpande 2023 (arXiv 2305.05752) find MLB batters make the run-value-best decision 69% of the time but give no count or edge split; Carleton's signal-detection "response bias" (Baseball Prospectus) is relative to the league, not absolute. No source yet sizes a swing lean in absolute terms.
