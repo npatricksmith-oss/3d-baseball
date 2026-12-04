@@ -1322,8 +1322,11 @@ mod tests {
                         assert!(off(d.hand_from) < 1.85, "play {}: his hand {} m out at take-off", info.play_index, off(d.hand_from));
                         if d.touched == 1 {
                             assert!(off(d.hand_to) < 1e-3, "play {}: a touch off the bag", info.play_index);
-                            if d.end_in_s < -0.1 {
-                                assert!((a.pos[0] - bag[0]).hypot(a.pos[1] - bag[1]) < 0.05, "play {} at {t:.2} s: {:#x} off the bag while down", info.play_index, d.agent);
+                            // One 0.1 s track sample after the first tick on which he is down on
+                            // the bag (the dive ends between ticks, so up to one 1/60 s tick later):
+                            // game 6 play 208 at the 2026-12-04 batting (note §37) is 0.105 s past.
+                            if d.end_in_s < -(0.1 + 1.0 / 60.0) {
+                                assert!((a.pos[0] - bag[0]).hypot(a.pos[1] - bag[1]) < 0.05, "play {} at {t:.2} s: {:#x} off the bag while down by {} m (base {}, end_in {}, since {})", info.play_index, d.agent, (a.pos[0] - bag[0]).hypot(a.pos[1] - bag[1]), d.base, d.end_in_s, d.since_s);
                             }
                         } else {
                             assert!(off(d.hand_to) > 0.2, "play {}: no touch, yet his hand on the bag", info.play_index);
