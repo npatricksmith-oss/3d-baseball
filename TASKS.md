@@ -19,7 +19,7 @@ Status: `[ ]` not started · `[~]` partly done · `[?]` needs an owner decision
 
 **State.** Batter plate discipline Q95-Q111 merged 2026-12-04 ([note](docs/calibration/2026-12-01-plate-discipline-remeasure.md) §9-§34; [review](docs/reviews/2026-12-04-opus-batter-discipline-review.md)). Runs 2.80 [2.62], K 20.1, BB 6.3.
 
-**Next (Q114):** branch `claude/project-thread-bf3dxc` (note §35–§37): honest strike judgment, take shares refitted; two-strike far chases = MLB; edge swings low at every count (not the umpire). Stuck play at `d3ee642` seed 0 game 176 play 13 (fielder holds ball, runner between bases). Deferred from the review: check-swing count and stop point (P2-1); curve width at `CURVE_WEBER` 0.15/0.40 (P2-3); heart swing by count in the standard checks; world look vs filter look test (P3-4).
+**Next:** edge swings low at every count (note §35–§37, review 2026-12-04 `honest-discipline`): first check the type read split by read (fastball reads too sure, others not sure enough; P2-1). Refit `APPROACH_SHARE` after any decision change. Deferred: integer-tick track sampler (P3-3); heart-swing-by-count test. Deferred from the review: check-swing count and stop point (P2-1); curve width at `CURVE_WEBER` 0.15/0.40 (P2-3); heart swing by count in the standard checks; world look vs filter look test (P3-4).
 - **The pitcher's delivery:** rebuilt 2026-12-01 (player-visuals §8); owner to watch; fps not re-measured.
 - Swing: per-batter stance/style. Review P3-3: no strip frame of recovery or checked swing. P3-4: low-away contacts under the pelvis clamp untested.
 

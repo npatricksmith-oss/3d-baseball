@@ -2,7 +2,7 @@
 //! on heart pitches (band rule of `chase_band_probe`), the weighing decision's swing rate and a
 //! sitting batter's (`decision.swing || decision.heart`) over every pitch with a decision, the
 //! swing rate as played, and the take or sit share that brings the heart swing rate to MLB's
-//! (§19). Usage: `approach_fit_probe [games] [seed0]`. Diagnostic only.
+//! (§19). It fits on the decision at commit, before any check swing (review 2026-12-04 P3-1). Usage: `approach_fit_probe [games] [seed0]`. Diagnostic only.
 use bb_game::game::Game;
 
 const MLB: [[f64; 2]; 4] = [[0.495, 0.814], [0.639, 0.842], [0.654, 0.842], [0.188, 0.819]];

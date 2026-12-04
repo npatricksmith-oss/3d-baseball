@@ -83,7 +83,9 @@ impl BatterGrades {
         p.tau_s = ratio_from_grade(self.spin_recognition, 0.08, 1.25);
         // Grade 50 is an honest judge of the zone (c 1, b 0; owner Q112, plate-discipline note §35).
         d.c = linear_from_grade(self.discipline, crate::batter::DISCIPLINE_C50, 0.15);
-        // A high grade removes the "everything looks like a strike" bias (§10 note).
+        // A higher grade sharpens past honest (c > 1) and leans to "ball" (b < 0); a lower grade
+        // blurs and leans to "strike". Above 50 this is Proposed to be capped at honest (review
+        // 2026-12-04 P2-2, agent-models §10); every rostered batter is grade 50 today.
         d.b = crate::batter::DISCIPLINE_B50 - linear_from_grade(self.discipline, 0.0, 0.25);
     }
 }

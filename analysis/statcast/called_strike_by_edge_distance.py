@@ -18,7 +18,7 @@ for f in sorted(glob.glob(sys.argv[1] + '/*.csv')):
         dist = math.hypot(max(ex, 0), max(ez, 0)) * FT if (ex > 0 or ez > 0) else -min(-ex, -ez) * FT
         b = math.floor(dist / 2) * 2
         if not -20 <= b < 30: continue
-        s = 'beside' if ex >= ez else ('above' if z > top - 0.0 and z - top >= bot - z else 'below')
+        s = 'beside' if ex >= ez else ('above' if z > (top + bot) / 2 else 'below')
         for key in ('all', s):
             c = bins.setdefault((key, b), [0, 0]); c[0] += 1; c[1] += d == 'called_strike'
 for key in ('all', 'beside', 'below', 'above'):
