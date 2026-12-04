@@ -21,7 +21,7 @@ Status: `[ ]` not started · `[~]` partly done · `[?]` needs an owner decision
 
 **Next (Q111):** two-strike chases: far-off swings 44% (MLB 9%), chase band 59-81% (34-40%); first test his overconfident pitch-type read (note §34). Then runs (2.7 vs ~4.4), fouls ~33% (52). Deferred from the review: check-swing count and stop point (P2-1); curve width at `CURVE_WEBER` 0.15/0.40 (P2-3); heart swing by count in the standard checks; world look vs filter look test (P3-4).
 - **The pitcher's delivery:** rebuilt 2026-12-01 (player-visuals §8); owner to watch; fps not re-measured.
-- Swing: per-batter stance/style. Review P3-3: no strip frame of recovery or checked swing. P3-4: low-away contacts under the pelvis clamp untested.
+- Swing: per-batter stance/style. Review P3-3: no strip frame of recovery or checked swing; P3-4: low-away contact under pelvis clamp untested.
 
 **Open (ledger §5):** double plays 13.0% (MLB 9.8%); ground-dive leftovers ([note](docs/calibration/2026-11-23-of-ground-dive.md) §9).
 
@@ -49,8 +49,8 @@ One `sim/crates/bb_game/src/live.rs` job at a time. Each job gets a ledger row a
 - [ ] The coach's read and send for a ball behind the runner (Q10 a). Model early-departure decisions on caught flies, slides around tags, a turn decision before the bag, and an overrun redirected after an overthrow.
 - [ ] The rundown (Q11), on its own branch. A stand-in exists. Two small points from the runner-decision review wait for it.
 - [ ] A runner stops dead standing at a base he holds, at 8 m/s (the sim brakes him only going back). A runner put out short of the bag leaves the picture, so there is no slide into a tag.
-- [ ] First to home on a double ([note](docs/calibration/2026-12-03-first-home-on-double.md)): = MLB (39%). Left: 0–1 out 16–21% vs 29–32%; held runner starts only when the ball lands (§4).
-- [ ] **Hard liners at an outfielder** ([note](docs/calibration/2026-12-04-two-out-wall-doubles.md) §6): caught 75% (MLB ~99%). **Pop-up spin flip** (review P3-1): 80° pop-up drifting back read 7–8 m short.
+- [ ] First to home on a double ([note](docs/calibration/2026-12-03-first-home-on-double.md)): 0–1 out 16–21% vs 29–32%; held runner waits for the landing (§4).
+- [ ] **Hard liners at an outfielder** ([note](docs/calibration/2026-12-04-two-out-wall-doubles.md) §6): caught 75% (MLB ~99%). **Pop-up spin flip** (review P3-1): high pop-up drifting back read 7 m short.
 - [ ] Scorer: batter out for passing before a fly is caught is scored a single (review 2026-12-03 P2-1); check OBR 9.05, 5.09(b)(9).
 - [ ] Owner's saved plays 65, 67, 68, 156 and "round first on a throw to the cutoff" (observations.md): going halfway on a fly, running through first, rounding first.
 - Waiting for ratings: per-runner caution and speed; τ refit to Statcast 90-ft splits (league top speed is 8.2 m/s; 27.0 ft/s is 8.23); the left/right home-to-first gap (0.17 s against 0.09 s).
