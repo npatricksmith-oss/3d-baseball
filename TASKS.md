@@ -19,7 +19,7 @@ Status: `[ ]` not started · `[~]` partly done · `[?]` needs an owner decision
 
 **State.** Batter plate discipline Q95-Q111 merged 2026-12-04 ([note](docs/calibration/2026-12-01-plate-discipline-remeasure.md) §9-§34; [review](docs/reviews/2026-12-04-opus-batter-discipline-review.md)). Runs 2.80 [2.62], K 20.1, BB 6.3.
 
-**Next (Q112, open):** two-strike chases (far-off swings 44%, MLB 9%). Cause found (note §35): the Discipline lean (c_D 0.5, b_D +1.4, unsourced), not the pitch-type read (honest by his own evidence). Without the lean two-strike chases match MLB but edge swings are too few at all counts: find with a source which value (count values, `bip_value`, `FOUL_SHARE`) makes an honest batter swing too little. Then runs (2.8 vs ~4.4), fouls ~33% (52). Deferred from the review: check-swing count and stop point (P2-1); curve width at `CURVE_WEBER` 0.15/0.40 (P2-3); heart swing by count in the standard checks; world look vs filter look test (P3-4).
+**Next (Q112, open):** two-strike chases (far-off swings 44%, MLB 9%). Cause found (note §35): the Discipline lean (c_D 0.5, b_D +1.4, unsourced), not the pitch-type read (honest by his own evidence). Without it, edge swings are too few at all counts: source which value is low. Then runs (2.8 vs ~4.4), fouls ~33% (52). Deferred from the review: check-swing count and stop point (P2-1); curve width at `CURVE_WEBER` 0.15/0.40 (P2-3); heart swing by count in the standard checks; world look vs filter look test (P3-4).
 - **The pitcher's delivery:** rebuilt 2026-12-01 (player-visuals §8); owner to watch; fps not re-measured.
 - Swing: per-batter stance/style. Review P3-3: no strip frame of recovery or checked swing. P3-4: low-away contacts under the pelvis clamp untested.
 
