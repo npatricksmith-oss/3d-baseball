@@ -725,3 +725,64 @@ The review (docs/reviews/2026-12-04-opus-batter-discipline-review.md) found that
 Standard run (`d2c932a`): runs 3.10 → 2.80 [3.07 → 2.62]; K% 21.3 → 20.1 [20.8 → 20.2]; BB% 9.7 → 6.3 [9.5 → 6.5]; HR/PA 2.14% → 1.97% [2.08% → 2.20%]. `run_env_diag 30 0`: Z-Swing 58.1 → 64.1 (MLB 67.8), O-Swing 29.6 → 34.4 (28.5), swing % shadow out / chase / waste 46.9 / 28.8 / 14.3 (MLB 45.4 / 26.1 / 7.7), P/PA 3.31 (3.89).
 
 **Open (Q111, owner chose to merge first):** with two strikes he swings at pitches far off the plate 44% (MLB 8.5-9.3%) and in the chase band 59-81% (MLB 34-40%), so walks are low (6.4%) and runs fall. Cause to test first: his read of the pitch type is overconfident (changeups misread about 46% of the time while his weight on his read averages 0.75), so he does not expect the larger error off the plate.
+
+## 35. Q111: why he chases far off the plate with two strikes (2026-12-04, main `3c1736b`, no game change)
+
+Probes (60 games, seed 0, `Game::with_population`): [two_strike_chase_probe](../../sim/crates/bb_game/examples/two_strike_chase_probe.rs), [two_strike_cf_probe](../../sim/crates/bb_game/examples/two_strike_cf_probe.rs), [far_contact_probe](../../sim/crates/bb_game/examples/far_contact_probe.rs), [read_calibration_probe](../../sim/crates/bb_game/examples/read_calibration_probe.rs). The lean counterfactuals use the probe-only [env override](patches/2026-12-04-discipline-env-override.patch).
+
+**Swing % by strikes and band** (heart / shadow in / shadow out / chase / waste; MLB from §19):
+
+| Discipline lean (c_D, b_D) | 0 strikes | 1 strike | 2 strikes |
+|---|---|---|---|
+| As now (0.5, +1.4) | 50.7 / 40.8 / 25.5 / 11.4 / 2.6 | 83.1 / 69.1 / 50.8 / 23.4 / 6.9 | 98.7 / 96.9 / 86.1 / 69.8 / 39.8 |
+| None (1.0, 0.0) | 46.3 / 28.1 / 15.5 / 6.0 / 2.6 | 75.6 / 53.6 / 28.4 / 12.7 / 3.4 | 86.6 / 66.7 / 44.8 / 20.7 / 5.5 |
+| (1.0, +0.5) | 50.7 / 31.5 / 17.8 / 7.8 / 1.2 | 78.8 / 57.3 / 35.6 / 14.4 / 4.8 | 90.8 / 76.7 / 54.2 / 30.4 / 14.3 |
+| (0.75, +0.7) | 50.7 / 34.6 / 19.4 / 8.0 / 2.2 | 78.6 / 60.7 / 37.6 / 16.5 / 4.5 | 93.1 / 82.4 / 66.2 / 38.9 / 15.4 |
+| MLB | 53.5 / – / – / ~14 / ~3.5 | 82.9 / ~68 / ~48 / ~25.5 / ~6 | 93.2 / 83 / 66 / 38.5 / 8 |
+
+1. **The first suspect is wrong: his read of the pitch type is honest.** Binned by his own weight on his read at commit, the share of reads that are right equals the weight within about 5 points, whether he sees the pitch in the zone, at the edge or off the plate (`read_calibration_probe`; e.g. off the plate, weight 0.75 → 0.76 right, 0.86 → 0.87). His believed contact chance on full swings is also honest by what he sees (`BB_CONTACT_CAL`: 0.66 → 0.62, 0.76 → 0.74 in the zone; 0.65 → 0.76, 0.75 → 0.71 off the plate). Sliced by where the pitch really ended, he looks overconfident (two-strike waste breaking balls: he expects contact 0.61, makes 0.16; 37% misread), but that is selection: a breaking ball ends far off the plate mostly when he misjudged it, and he cannot know which pitches those are. On full swings at breaking balls off the plate, the misses come from his aim error in height (RMS 9 cm at the heart, 19 cm chase, 27 cm waste); when his aim is good the bat meets the ball 75-79% of the time, so reach is not the cause.
+2. **The cause is the Discipline lean.** With his weighing decision recomputed with no lean (`two_strike_cf_probe`, weighing pitches only), two-strike waste swings fall 40 → 9% and chase 70 → 27%. The lean, logit(P̃) = 0.5·logit(P) + 1.4, makes a pitch he believes 12% likely a strike look 43% likely (two-strike waste band, `two_strike_chase_probe`); at two strikes a called strike is a strikeout, so the lean costs most there. It has no source: it was set 2026-11-11 (b 0.9, chase diagnosis §4) and refitted 2026-12-02 (b 1.4, §8), both when the batter stopped about 16 swings a game and decided late; the sourced decision delay (§29), the sourced check-swing limit (§33) and the sit approach (§34) came later and were not refitted against it.
+3. **No single lean fits all counts.** At 1 strike the lean as now matches MLB; at 2 strikes about half of it does (0.75, +0.7). With none, swings are too few at every count off the heart. Full games with none (`sim-cli games --n 300 --seed 0`, `BatterGrades::apply` overridden): runs 2.80 → 2.97, K 20.1 → 24.2%, BB 6.3 → 12.2%, pitches/game 242 → 286.
+4. **Reading.** An honest batter who weighs each pitch with the current values swings too little at pitches near the edge at every count, and the lean was the patch that hid that. Its count shape says the missing part is in what he believes a swing or a take is worth by count (the value table, `values::*`: count values, `bip_value`, `FOUL_SHARE`), not in his eyes. MLB's measured values by count and band are in `/mnt/project-files/reviews/contact_value_by_count_mlb.txt` (§34). Next (Q112): take the lean out on a branch and find, with a source, which value makes an honest batter swing less than MLB batters at the edge.
+
+## 36. Q112 A: the lean taken out (2026-12-04, `d3ee642`, branch `claude/project-thread-bf3dxc`, not merged)
+
+Built: `Discipline` at grade 50 is c_D 1, b_D 0 (`DISCIPLINE_C50`, `DISCIPLINE_B50`; grade spreads kept; agent-models §3.5, §10). Standard run, 300 games, seeds 0 [1000], main `3c1736b` → `d3ee642`: runs 2.80 → 2.97 [2.62 → 3.10]; K% 20.1 → 24.2 [20.2 → 24.1]; BB% 6.3 → 12.2 [6.5 → 11.9]; HR/PA 1.97 → 1.76% [2.20 → 1.93%]; pitches/game 242 → 286 [235 → 286]. **Rules warnings, seed 0: one `play_timeout` and 1,947 `runner_between_bases`** (one play; not yet traced). Seed 1000: none.
+
+`run_env_diag 60 0`: Z-Swing 55.2 (MLB 67.8), O-Swing 17.2 (28.5); by strikes Z-Swing 38.5 / 66.2 / 77.3 (MLB 48.4 / 76.8 / 88.7), O-Swing 9.5 / 17.9 / 27.4 (18.2 / 29.9 / 39.3); zone contact 75.6% (about 85). Miss scale 1.4 → 1.0 (`BB_K_MISS`): zone contact 78.2%, Z-Swing 55.1: contact does not hold his swings down (as §31).
+
+[value_parts_probe](../../sim/crates/bb_game/examples/value_parts_probe.rs) 100 games, swing % by count (heart / shadow in / shadow out / chase / waste), sim (MLB §19):
+
+| Count | Sim | MLB |
+|---|---|---|
+| 0-2 | 93.5 / 82.1 / 58.3 / 30.1 / 11.9 | 88.2 / 81.6 / 62.8 / 35.8 / 9.0 |
+| 1-2 | 92.1 / 75.7 / 53.6 / 23.9 / 7.0 | 94.1 / 84.4 / 65.6 / 38.4 / 8.9 |
+| 2-2 | 89.0 / 65.9 / 37.6 / 16.9 / 4.4 | 94.6 / 82.9 / 72.1 / 41.5 / 8.2 |
+| 3-2 | 80.4 / 44.3 / 23.4 / 9.1 / 1.9 | 93.6 / 83.1 / 64.0 / 38.3 / 2.9 |
+| 0-0 | 44.1 / 30.2 / 15.5 / 5.9 / 2.6 | 49.5 / 37.7 / 26.6 / 12.9 / 3.9 |
+| 1-1 | 71.0 / 46.7 / 21.7 / 9.3 / 1.6 | 84.2 / 72.3 / 49.3 / 27.2 / 5.5 |
+
+- **The two-strike swings far off the plate now match MLB** at every two-strike count (waste 12 / 7 / 4 / 2% against 9 / 9 / 8 / 3%).
+- **At 0-2 he swings like MLB batters in every band. With balls in the count he swings less and less**: at 3-2, 44% in shadow in against 83%. His values of a whiff, a ball and contact at 3-2 are close to MLB's measured ones (whiff −0.33 against −0.31, ball +0.26 against +0.28; contact −0.005 against MLB foul −0.017 / ball in play −0.006 in shadow in). What holds him back is his doubt at the decision: on shadow-in pitches he believes 58% strike and expects contact 66% of the time (real 74%), and with that a take is worth more than a swing when a walk is one ball away.
+- **Before two strikes he is about 10 points low in every band.** Part of that is the pre-pitch take shares (owner Q100/Q110), which were fitted with the lean in place (0-0 take share 0.467).
+- Source search: Yee & Deshpande 2023 (arXiv 2305.05752) find MLB batters make the run-value-best decision 69% of the time but give no count or edge split; Carleton's signal-detection "response bias" (Baseball Prospectus) is relative to the league, not absolute. No source yet sizes a swing lean in absolute terms.
+
+## 37. Q113 A: take shares refitted; where the edge swings are lost (2026-12-04, `6131d03`, not merged)
+
+**Built:** `APPROACH_SHARE` refitted by the Q100/Q110 method with the honest Discipline ([approach_fit_probe](../../sim/crates/bb_game/examples/approach_fit_probe.rs), 150 games): take 0-0 0.406, 0-1 0.072, 1-0 0.108; sit 1-1 0.566, 2-0 0.443, 2-1 0.804, 3-0 0.216, 3-1 0.885. Standard run, `d3ee642` → `6131d03`, seeds 0 [1000]: runs 2.97 → 3.09 [3.10 → 3.08]; K% 24.2 → 22.6 [24.1 → 22.3]; BB% 12.2 → 10.9 [11.9 → 10.9]; HR/PA 1.76 → 1.95% [1.93 → 1.97%]; pitches/game 286 → 279 [286 → 270]; no rules warnings (the stuck play of `d3ee642` seed 0 is not in these games; not yet traced).
+
+Swing % by count (`value_parts_probe` 100 games; heart / shadow in / shadow out / chase / waste): 0-0 47.9 / 31.2 / 15.8 / 6.4 / 3.2; 1-1 83.2 / 60.1 / 30.4 / 14.6 / 3.4; 3-1 76.8 / 63.3 / 31.6 / 12.9 / 6.7; 2-2 87.9 / 65.0 / 38.3 / 16.5 / 4.8; 3-2 77.4 / 46.6 / 20.4 / 9.2 / 0.0 (MLB §19). Heart now matches MLB at every count before two strikes; the edge bands are low everywhere.
+
+Swing curve (`swing_curve_probe` 60 games): halfway at 0 / 1 / 2 strikes −2.6 / +0.1 / +2.9 cm (MLB +3.2 / +4.3 / +10.2), width 14.5 cm (MLB 18), plateaus 53 / 83 / 88 (MLB 53.5 / 83 / 93), two-strike floor 6.2% (MLB 8.8). **His swing boundary is about 5–7 cm further in than MLB batters' at every count.**
+
+**MLB umpires call the rulebook zone.** Called-strike share of taken pitches against the distance from the ball-widened rulebook zone ([called_strike_by_edge_distance.py](../../analysis/statcast/called_strike_by_edge_distance.py), the six §19 days): 50% at −0.5 cm (beside the plate −0.1, below −1.3); 29% at 0–2 cm out, 8% at 4–6 cm, 1% at 8–10 cm. So MLB batters' halfway points of +3 to +10 cm are on pitches that are mostly called balls: real batters swing at pitches a few cm off the plate more than an honest weighing of the called zone gives. It is not the umpire.
+
+**Trial: he sees the zone a little bigger** ([probe patch](patches/2026-12-04-zone-widen-probe.patch), `BB_ZONE_WIDEN`, decision only): +3 cm: halfway −1.5 / +1.4 / +4.4, two-strike floor 13.2%; +5 cm: −0.1 / +2.6 / +7.5, floor 14.7%, plateaus 60 / 90 / 95. The boundary moves only part of the widening, and far chases with two strikes come back above MLB. Not a clean fix, and no source sizes a perceived zone.
+
+**Reading.** The two-strike chase this thread was opened for is fixed (§35–§36). What is left is a separate gap: real batters swing at pitches just off the plate more than an honest batter does, at every count, and in full counts most. No source found yet says why.
+
+**Correction (independent review of the sit fix, 2026-12-04).** §34's walk drop (9.7 → 6.3%) was not all from two-strike chases: a no-sit trial gave BB 7.8% and runs 2.91, so about half came from the sit approach. The same review notes that the weighing batter still takes about half of good strikes at 2-0 and all at 3-0, likely the same cause as the full-count takes here (he is not sure enough the pitch is a strike when he decides).
+
+Tests on `437dc30`: `cargo test --workspace --no-fail-fast` all pass. One test bound changed: `bb_ffi` `timelines_sample_to_plausible_frames` let a runner's dive back blend one 0.1 s track sample after its end; game 6 play 208 needs one more 1/60 s tick (0.105 s), because the dive ends between ticks.
+
+**Review corrections (2026-12-04, [Opus review](../reviews/2026-12-04-opus-honest-discipline-review.md)).** (1) §35 item 1 is true only when all reads are pooled. Split by what he reads, his "fastball" reads are too sure and his other reads not sure enough (in the zone, weight 0.6-0.7: fastball read right 41%, other read right 71%; same on seeds 1000+). The two errors cancel in the pooled table. The branch did not cause this. It is the next thing to check for the edge swings and the breaking-ball chases (the filter's type model against the world's). (2) The off-plate contact-belief rows of §35 were measured on main; with the honest judgment he no longer makes full swings at pitches he sees more than 8.5 cm off the plate, so they are no longer tested by real swings. (3) §37's "below −1.3 cm" mixed the top and bottom edges (script side label fixed): below −0.2 cm, above −2.3 cm, beside −0.1 cm, all −0.5 cm (unchanged).
