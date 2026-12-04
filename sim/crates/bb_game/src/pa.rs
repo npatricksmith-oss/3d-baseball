@@ -61,8 +61,11 @@ impl Default for Knobs {
 impl Knobs {
     /// Calibrated perception, command, and swing-miss scales used by games. Swing effort
     /// uses the sourced σ at scale 1 (docs/calibration/2026-11-14-collision-sloped-barrel.md §9).
+    /// Perception is back at 1.0 (owner Q106, 2026-12-03): the 2.9 it had made up for a batter
+    /// who decided and corrected his bat on what he saw too late in the pitch; with the sourced
+    /// 0.15 s delay (agent-models §3.4) it is not needed (plate-discipline note §29).
     pub fn calibrated_m3() -> Self {
-        Self { perception: 2.9, command: 0.8, swing_miss: 1.4, swing_effort: 1.0 }
+        Self { perception: 1.0, command: 0.8, swing_miss: 1.4, swing_effort: 1.0 }
     }
 }
 
@@ -279,6 +282,9 @@ pub struct PitchRecord {
     pub in_zone: bool,
     pub swung: bool,
     pub check_swing: bool,
+    /// The batter's pre-pitch approach (agent-models §3.5); `decision.swing` is what weighing
+    /// alone would do, so a taken pitch can show `decision.swing` true (review 2026-12-04 P3-4).
+    pub approach: batter::Approach,
     pub contact: bool,
     pub call: Call,
     pub read: PitchType,
@@ -473,6 +479,9 @@ pub fn simulate_pitch_ctx(mu: &Matchup, sc: &Scouting, count: Count, seed: u64, 
     // ---- Perception (agent-models §3.2–§3.3). Observations are built here from the true
     // flight plus noise; the batter only ever receives the noisy values.
     let pc = &mu.perception;
+    // The perception scale multiplies the angle, spin and release noises, not the time-to-arrival
+    // Weber fraction: that one stays at its sourced size (trained observers 0.05–0.13, Landwehr et
+    // al. 2013 Table 1; owner Q95, plate-discipline note §9).
     let kp = mu.knobs.perception;
     let eye = eye_point(mu.batter.bats, mu.batter.height);
     let mut pr = rng(seed, play, BATTER, Purpose::BatterPerception, 0);
@@ -493,7 +502,7 @@ pub fn simulate_pitch_ctx(mu: &Matchup, sc: &Scouting, count: Count, seed: u64, 
     let ps: f64 = prior.iter().sum();
     prior.iter_mut().for_each(|p| *p /= ps);
     let (wp, wi) = (m::sqrt(pc.persistent_share), m::sqrt(1.0 - pc.persistent_share));
-    let bias = batter::BiasPrior { ang: pc.sigma_ang * kp * wp, tau_rel: pc.weber * kp * wp };
+    let bias = batter::BiasPrior { ang: pc.sigma_ang * kp * wp, tau_rel: pc.weber * wp, curve: batter::CURVE_WEBER };
     let mut bank = Bank::new_anchored(sc, &prior, &rel_obs, eye, break_sigma, bias, last_speed);
     let d = decompose(release.w, release.v);
     let true_sig = spin_signature(d.magnus_dir.x, d.magnus_dir.z, d.efficiency, bb_math::units::radps_to_rpm(release.w.norm()));
@@ -501,6 +510,10 @@ pub fn simulate_pitch_ctx(mu: &Matchup, sc: &Scouting, count: Count, seed: u64, 
     // This pitch's persistent misjudgments (the bias states' true values).
     let pers = [bias.ang * pr.truncated_normal(4.0), bias.ang * pr.truncated_normal(4.0), bias.tau_rel * pr.truncated_normal(4.0)];
     let t_cross_true = t_plate.unwrap_or(free.last().t);
+    // The fractions by which he misjudges the path's bow away from its release→plate chord,
+    // across and in height (agent-models §3.3, *Misjudged curve*; owner Q103). Appended draws.
+    let curve_err = [bias.curve * pr.truncated_normal(4.0), bias.curve * pr.truncated_normal(4.0)];
+    let p_cross = free.at(t_cross_true).0;
 
     let observe = |bank: &mut Bank, i: u32| -> Option<f64> {
         let t = 0.010 * (i + 1) as f64;
@@ -509,12 +522,16 @@ pub fn simulate_pitch_ctx(mu: &Matchup, sc: &Scouting, count: Count, seed: u64, 
             return None;
         }
         let mut r = rng(seed, play, BATTER, Purpose::BatterPerception, i + 1);
-        let (az, el) = batter::angles(eye, p);
+        // Where he sees it: the chord at this flight progress plus (1 + ε) times the true bow.
+        let f = t / t_cross_true;
+        let chord = release.r * (1.0 - f) + p_cross * f;
+        let seen = Vec3::new(chord.x + (1.0 + curve_err[0]) * (p.x - chord.x), p.y, chord.z + (1.0 + curve_err[1]) * (p.z - chord.z));
+        let (az, el) = batter::angles(eye, seen);
         let dv = p - eye;
         let omega = dv.cross(v).norm() / dv.norm_sq();
         let sa = pc.angular_sigma(omega) * kp * wi;
         let tau = (t_cross_true - t).max(0.0);
-        let tau_obs = (tau * (1.0 + pers[2] + pc.weber * kp * wi * r.truncated_normal(4.0))).max(0.0);
+        let tau_obs = (tau * (1.0 + pers[2] + pc.weber * wi * r.truncated_normal(4.0))).max(0.0);
         let ss = pc.sigma_s0 * kp / m::sqrt(1.0 + t / pc.tau_s);
         let obs = BallObs {
             t,
@@ -523,7 +540,7 @@ pub fn simulate_pitch_ctx(mu: &Matchup, sc: &Scouting, count: Count, seed: u64, 
             sigma_ang: sa,
             tau: tau_obs,
             // From the perceived τ only (Codex M3 review #2).
-            sigma_tau: pc.weber * kp * wi * tau_obs.max(0.02),
+            sigma_tau: pc.weber * wi * tau_obs.max(0.02),
             spin_cue: [true_sig[0] + ss * spin_z[0], true_sig[1] + ss * spin_z[1], true_sig[2] + ss * spin_z[2]],
             sigma_spin: ss,
         };
@@ -549,15 +566,29 @@ pub fn simulate_pitch_ctx(mu: &Matchup, sc: &Scouting, count: Count, seed: u64, 
     let zone = (mu.zone.bottom, mu.zone.top);
     let post = bank.posterior();
     let aim = bank.dominant();
-    // Expected correction between now and the cutoff (60 ms before the believed arrival).
-    let t_left = (bank.t_release + aim.mean.z - mu.template.adj_cutoff_s - t_now).max(0.0);
-    let own = OwnExecution {
-        vertical: mu.batter.bat_control * mu.knobs.swing_miss,
-        timing: mu.batter.timing * mu.knobs.swing_miss,
-        correct_z: batter::CORRECTION_CREDIT * mu.batter.adjustability * t_left,
-        correct_t: batter::CORRECTION_CREDIT * mu.template.adj_phase_frac * (t_left + mu.template.adj_cutoff_s - pc.latency).max(0.0),
+    let own = OwnExecution { vertical: mu.batter.bat_control * mu.knobs.swing_miss, timing: mu.batter.timing * mu.knobs.swing_miss };
+    let depth = |x: f64| mu.template.contact_y(&mu.batter, x);
+    // Where to aim: the dominant hypothesis' path at contact depth; if that prediction is
+    // unavailable, its plate-plane mean (Codex M3 review #8).
+    let aim_of = |bank: &Bank, c: &batter::Component| -> (Vec3, f64) {
+        bank.point_at_depth(sc, c.ty, depth(c.mean.x))
+            .unwrap_or((Vec3::new(c.mean.x, Y_JUDGE, c.mean.y), bank.t_release + c.mean.z))
     };
-    let dec = batter::decide(&post, aim, count, zone, &mu.discipline, own, 0.0, mu.env.ball.radius);
+    // The doubt he will have when his bat stops adjusting (agent-models §3.5; owner Q105): his
+    // looks until the cut-off before his planned contact, then what the bat cannot follow from
+    // his plan at commit (`t_commit`, `t_aim0`; review 2026-12-04 P3-1, P2-2).
+    let v_adj = mu.batter.adjustability;
+    let doubt_at = |bank: &Bank, t_now: f64, t_aim: f64, t_commit: f64, t_aim0: f64| {
+        let post = bank.posterior();
+        let mut d = bank.expected_doubt(sc, pc, kp * wi, pc.weber * wi, t_now, t_aim - mu.template.adj_cutoff_s);
+        let lim_xz = v_adj * (t_aim - mu.template.adj_cutoff_s - t_commit).max(0.0);
+        let lim_t = mu.template.adj_phase_frac * (t_aim0 - (t_commit + pc.latency)).max(0.0);
+        batter::with_bat_limit(&post, &mut d, [lim_xz, lim_xz, lim_t]);
+        d
+    };
+    let t_aim_plan = aim_of(&bank, &aim).1;
+    let doubt = doubt_at(&bank, t_now, t_aim_plan, t_now, t_aim_plan);
+    let dec = batter::decide(&post, &doubt, aim, count, zone, &mu.discipline, own, 0.0, mu.env.ball.radius);
 
     // ---- Swing: planned and executed at commit, then adjusted causally (agent-models §3.6).
     let mut swing_res = SwingResult::NoSwing;
@@ -569,16 +600,17 @@ pub fn simulate_pitch_ctx(mu: &Matchup, sc: &Scouting, count: Count, seed: u64, 
         let q = free.at(tt).0;
         Some(Vec3::new(p.x - q.x, p.z - q.z, t - tt))
     };
-    let mut swung = dec.swing;
+    // The pre-pitch approach (agent-models §3.5): on a share of pitches set by the count the
+    // batter has decided before the pitch to take it, whatever he then sees (owner Q100), or to
+    // swing at any pitch he believes is down the middle (owner Q110).
+    let approach = batter::approach(count, rng(seed, play, BATTER, Purpose::AgentPolicy, 0).uniform());
+    let mut swung = match approach {
+        batter::Approach::Take => false,
+        batter::Approach::Weigh => dec.swing,
+        batter::Approach::Sit => dec.swing || dec.heart,
+    };
     let mut check = false;
-    if dec.swing {
-        let depth = |x: f64| mu.template.contact_y(&mu.batter, x);
-        // Where to aim: the dominant hypothesis' path at contact depth; if that prediction is
-        // unavailable, its plate-plane mean (Codex M3 review #8).
-        let aim_of = |bank: &Bank, c: &batter::Component| -> (Vec3, f64) {
-            bank.point_at_depth(sc, c.ty, depth(c.mean.x))
-                .unwrap_or((Vec3::new(c.mean.x, Y_JUDGE, c.mean.y), bank.t_release + c.mean.z))
-        };
+    if swung {
         let (mut cur, mut t_aim) = aim_of(&bank, &aim);
         commit_error = truth_err(cur, t_aim);
         let off = Vec3::new(0.0, 0.0, mu.template.aim_offset_z);
@@ -609,9 +641,14 @@ pub fn simulate_pitch_ctx(mu: &Matchup, sc: &Scouting, count: Count, seed: u64, 
             i += 1;
             let post2 = bank.posterior();
             let dom = bank.dominant();
-            if t_now < t_abort {
-                let d2 = batter::decide(&post2, dom, count, zone, &mu.discipline, own, 0.0, mu.env.ball.radius);
-                if d2.ev_swing - d2.ev_take < -batter::CHECK_THETA_RUNS {
+            // He can stop the swing only until his commit point (agent-models §3.6; owner Q107).
+            if t_now < t_abort && t_now <= t_aim - batter::CHECK_COMMIT_S {
+                // His bat has already moved toward his new estimate, so the limit counts from
+                // where it is now (approximately: the remaining budget from his commit plan).
+                let doubt2 = doubt_at(&bank, t_now, t_aim, t_commit, t_aim0);
+                let d2 = batter::decide(&post2, &doubt2, dom, count, zone, &mu.discipline, own, 0.0, mu.env.ball.radius);
+                let sitting_on_it = approach == batter::Approach::Sit && d2.heart;
+                if d2.ev_swing - d2.ev_take < -batter::CHECK_THETA_RUNS && !sitting_on_it {
                     // Brake after motor latency; the rules judge the result (rules-spec §4.5).
                     swing.t_brake = Some(t_now + pc.latency);
                     check = true;
@@ -689,6 +726,7 @@ pub fn simulate_pitch_ctx(mu: &Matchup, sc: &Scouting, count: Count, seed: u64, 
         in_zone,
         swung,
         check_swing: check,
+        approach,
         contact,
         call,
         read: aim.ty,

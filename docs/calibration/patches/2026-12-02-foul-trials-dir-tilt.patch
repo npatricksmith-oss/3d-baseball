@@ -1,0 +1,127 @@
+diff --git a/sim/crates/bb_agents/src/motor.rs b/sim/crates/bb_agents/src/motor.rs
+index 6f50b4a..9ddd8e3 100644
+--- a/sim/crates/bb_agents/src/motor.rs
++++ b/sim/crates/bb_agents/src/motor.rs
+@@ -116,10 +116,15 @@ pub fn execute_swing(intended: &IntendedSwing, noise: &SwingNoise, rng: &mut Key
+     let reach = noise.reach * z();
+     let t_shift = noise.timing * z();
+     let effort = noise.effort * effort_rng.truncated_normal(TRUNC_SIGMA);
+-    let placement = Placement { plane_tilt, v_offset, reach, t_shift, effort };
++    let ds = TRIAL_DIR_SIGMA_UDEG.load(std::sync::atomic::Ordering::Relaxed) as f64 * 1e-6 * std::f64::consts::PI / 180.0;
++    let direction = if ds > 0.0 { ds * effort_rng.truncated_normal(TRUNC_SIGMA) } else { 0.0 };
++    let placement = Placement { plane_tilt, v_offset, reach, t_shift, effort, direction };
+     ExecutedSwing { swing: apply_placement(intended, &placement), placement }
+ }
+ 
++/// TRIAL ONLY: σ of a per-swing direction change, micro-degrees.
++pub static TRIAL_DIR_SIGMA_UDEG: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
++
+ /// Execution noise of a throw (agent-models §5.5).
+ #[derive(Clone, Copy, Debug, PartialEq)]
+ pub struct ThrowNoise {
+diff --git a/sim/crates/bb_agents/src/swing.rs b/sim/crates/bb_agents/src/swing.rs
+index da05f8f..e62c13f 100644
+--- a/sim/crates/bb_agents/src/swing.rs
++++ b/sim/crates/bb_agents/src/swing.rs
+@@ -549,6 +549,8 @@ pub struct Placement {
+     pub t_shift: f64,
+     /// Relative change of the swing's speed (effort): scales sweet-spot speed by 1 + effort.
+     pub effort: f64,
++    /// TRIAL: change of the swing's horizontal direction, rad.
++    pub direction: f64,
+ }
+ 
+ /// One Gaussian rate bump about t_c: rate(τ) = peak·exp(−(τ − τ_p)²/2w²).
+@@ -1098,6 +1100,13 @@ pub fn plan_swing(
+ 
+ /// Apply a placement deviation (used by `motor::execute_swing`, and by the cage lab).
+ pub fn apply_placement(i: &IntendedSwing, p: &Placement) -> Swing {
++    if p.direction != 0.0 {
++        let mut j = i.clone();
++        j.geometry.direction += p.direction;
++        j.swing = build(&j.geometry, j.attack_angle, (i.swing.hands.width, i.swing.hands.at), (i.swing.bat.width, i.swing.bat.at), i.swing.t_c, i.swing.u_cm, 1.0, Vec3::ZERO);
++        j.swing.t_brake = i.swing.t_brake;
++        return apply_placement(&j, &Placement { direction: 0.0, ..*p });
++    }
+     let base = i.swing;
+     let alpha = i.attack_angle + p.plane_tilt;
+     let effort_scale = 1.0 + p.effort;
+diff --git a/sim/crates/bb_game/examples/foul_diag.rs b/sim/crates/bb_game/examples/foul_diag.rs
+index 789ce2d..34f3c02 100644
+--- a/sim/crates/bb_game/examples/foul_diag.rs
++++ b/sim/crates/bb_game/examples/foul_diag.rs
+@@ -218,6 +218,9 @@ fn measure(mu: &Matchup, p: &PitchRecord) -> Option<Sw> {
+ }
+ 
+ fn main() {
++    if let Ok(v) = std::env::var("BB_PULL_OFFSET") { bb_world::pitch::TRIAL_PULL_OFFSET_MILLIDEG.store((v.parse::<f64>().unwrap() * 1e3) as u64, std::sync::atomic::Ordering::Relaxed); }
++    if let Ok(v) = std::env::var("BB_TILT_GAIN") { bb_world::pitch::TRIAL_TILT_GAIN_MILLI.store((v.parse::<f64>().unwrap() * 1e3) as u64, std::sync::atomic::Ordering::Relaxed); }
++    if let Ok(v) = std::env::var("BB_DIR_SIGMA_DEG") { bb_agents::motor::TRIAL_DIR_SIGMA_UDEG.store((v.parse::<f64>().unwrap() * 1e6) as u64, std::sync::atomic::Ordering::Relaxed); }
+     // Positional arguments, then `key=value` counterfactuals of the mid-swing correction:
+     // `adj=<m/s>` (Adjustability), `cut=<ms>` (adjustment cutoff before the aim time),
+     // `phase=<fraction>` (phase-rate change); and of the swing's turn: `q=<ratio>` (hands' rate
+diff --git a/sim/crates/bb_world/src/pitch.rs b/sim/crates/bb_world/src/pitch.rs
+index a032cef..07f71e8 100644
+--- a/sim/crates/bb_world/src/pitch.rs
++++ b/sim/crates/bb_world/src/pitch.rs
+@@ -77,6 +77,11 @@ pub fn resolve_pitch(env: &FlightEnv, release: BallState, swing: Option<&dyn Bat
+     resolve_flight(env, pitch_flight(env, release), swing, bat)
+ }
+ 
++/// TRIAL ONLY: fixed pull turn of every batted ball, millidegrees (RHB).
++pub static TRIAL_PULL_OFFSET_MILLIDEG: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
++/// TRIAL ONLY: extra tilt-and-undercut gain, ×1000.
++pub static TRIAL_TILT_GAIN_MILLI: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
++
+ /// [`resolve_pitch`] for a pitch whose flight (from [`pitch_flight`]) is already known.
+ pub fn resolve_flight(env: &FlightEnv, flight: Trajectory, swing: Option<&dyn BatPose>, bat: &BatModel) -> PitchResolution {
+     let mut pitch = flight;
+@@ -90,7 +95,47 @@ pub fn resolve_flight(env: &FlightEnv, flight: Trajectory, swing: Option<&dyn Ba
+         Some(s) => match detect(&pitch, s, &bat.profile, &env.ball) {
+             Detection::Miss(c) => SwingResult::Miss(c),
+             Detection::Contact(cp) => {
+-                let res = resolve_contact(&cp, &bat.profile, &bat.mass, &bat.contact, &env.ball);
++                #[allow(unused_mut)]
++                let mut res = resolve_contact(&cp, &bat.profile, &bat.mass, &bat.contact, &env.ball);
++                let g = TRIAL_TILT_GAIN_MILLI.load(std::sync::atomic::Ordering::Relaxed) as f64 * 1e-3;
++                let off = TRIAL_PULL_OFFSET_MILLIDEG.load(std::sync::atomic::Ordering::Relaxed) as f64 * 1e-3;
++                let la_max = std::env::var("BB_PULL_MAX_LA").ok().and_then(|v| v.parse::<f64>().ok()).unwrap_or(90.0);
++                let la_now = bb_math::m::atan2(res.ball_after.v.z, res.ball_after.v.x.hypot(res.ball_after.v.y)) * 180.0 / std::f64::consts::PI;
++                if off > 0.0 && la_now < la_max {
++                    let turn = off * std::f64::consts::PI / 180.0;
++                    let (c, sn) = (bb_math::m::cos(turn), bb_math::m::sin(turn));
++                    let rot = |v: Vec3| Vec3::new(c * v.x - sn * v.y, sn * v.x + c * v.y, v.z);
++                    res.ball_after.v = rot(res.ball_after.v);
++                    res.ball_after.w = rot(res.ball_after.w);
++                }
++                if std::env::var("BB_SPRAY_NOISE").is_ok() {
++                    // TRIAL: extra spray scatter by launch band, to MLB's spray−AD SD (collision-targets §2).
++                    let sig = if la_now < 0.0 { 23.0 } else if la_now < 10.0 { 16.0 } else if la_now < 25.0 { 13.0 } else if la_now < 35.0 { 0.0 } else if la_now < 50.0 { 12.0 } else { 15.0 };
++                    let mut hsh = cp.t.to_bits() ^ cp.ball.r.x.to_bits().rotate_left(17) ^ cp.ball.r.z.to_bits().rotate_left(41);
++                    let mut nx = || { hsh ^= hsh << 13; hsh ^= hsh >> 7; hsh ^= hsh << 17; ((hsh >> 11) as f64 + 0.5) / (1u64 << 53) as f64 };
++                    let (u1, u2) = (nx(), nx());
++                    let zz = bb_math::m::sqrt(-2.0 * bb_math::m::ln(u1)) * bb_math::m::cos(2.0 * std::f64::consts::PI * u2);
++                    let turn = sig * zz * std::f64::consts::PI / 180.0;
++                    let (c, sn) = (bb_math::m::cos(turn), bb_math::m::sin(turn));
++                    let rot = |v: Vec3| Vec3::new(c * v.x - sn * v.y, sn * v.x + c * v.y, v.z);
++                    res.ball_after.v = rot(res.ball_after.v);
++                    res.ball_after.w = rot(res.ball_after.w);
++                }
++                if g > 0.0 {
++                    // TRIAL: extra horizontal turn −g·θV·θimp (degrees, pull positive for a RHB).
++                    let a = s.at(cp.t).axis;
++                    let z = Vec3::new(0.0, 0.0, 1.0);
++                    let th_v = -bb_math::m::asin(a.z) * 180.0 / std::f64::consts::PI;
++                    let h = a.cross(z) * (1.0 / a.cross(z).norm());
++                    let up = (z - a * z.dot(a)) * (1.0 / (z - a * z.dot(a)).norm());
++                    let th_imp = bb_math::m::atan2(cp.n.dot(up), cp.n.dot(h).abs()) * 180.0 / std::f64::consts::PI;
++                    let turn = -g * th_v * th_imp * std::f64::consts::PI / 180.0;
++                    // pull positive = toward −X: rotate by +turn about +Z (az = atan2(−vx, vy)).
++                    let (c, sn) = (bb_math::m::cos(turn), bb_math::m::sin(turn));
++                    let rot = |v: Vec3| Vec3::new(c * v.x - sn * v.y, sn * v.x + c * v.y, v.z);
++                    res.ball_after.v = rot(res.ball_after.v);
++                    res.ball_after.w = rot(res.ball_after.w);
++                }
+                 // Truncate the pitch at contact.
+                 pitch.knots.retain(|k| k.t < cp.t);
+                 pitch.knots.push(bb_physics::Knot { t: cp.t, s: cp.ball });

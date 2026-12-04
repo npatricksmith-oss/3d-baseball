@@ -267,7 +267,7 @@ Emergent results: tunneling, sitting on pitches, sequencing effects, the value o
 - **Placement** `θ = (planeTilt, verticalOffset, reach, tStart)`. Horizontal location is handled mainly by timing: inside pitches are met out front, outside pitches deeper and with more reach.
 - **Inverse:** aim point plus predicted arrival time → θ, via a per-template lookup table plus Newton refinement.
 - **Noise:** Gaussian on θ from `BatControl` and `Timing`.
-- **Adjustment:** θ moves toward the updated target at a bounded rate (`Adjustability`) until a cutoff about 50–80 ms before contact (a parameter).
+- **Adjustment:** θ moves toward the updated target at a bounded rate (`Adjustability`) until a cutoff 150 ms before contact (a parameter; owner Q105, 2026-12-03: Higuchi et al. 2016, Nasu 2018).
 - **Check swing:** brake the phase rate before `s_abort`. Whether it counts as a swing is judged geometrically.
 - **Bunt:** a separate near-static template (M5).
 - A biomechanical model (e.g. a double pendulum) can replace the template later behind the same interface.

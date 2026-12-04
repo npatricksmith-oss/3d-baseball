@@ -15955,31 +15955,39 @@ mod tests {
         iso_assert(seeds, stride, 500_000);
     }
 
-    // In seed 0, change only the second baseman's private job just before the first cutoff
-    // update with him idle and the catcher backing up. Nobody else's job may change.
+    // In seed 0, change only the second baseman's private job just before each cutoff update
+    // with him idle and the catcher backing up. Nobody else's job may change at any such moment,
+    // and at one moment at least the restored gate must leak, so the test can fail (owner OK
+    // 2026-12-04; review 2026-12-04 P3-3).
     #[test]
     fn isolation_seed_0_a_private_cutoff_job_moves_nobody() {
         use std::cell::RefCell;
         use std::rc::Rc;
-        let hit: Rc<RefCell<Option<(Vec<String>, Vec<String>)>>> = Rc::default();
+        // (moments checked, moments where the restored gate leaks, leaks of the real gate)
+        let hit: Rc<RefCell<(u32, u32, Vec<String>)>> = Rc::default();
         let h2 = hit.clone();
         ISO_HOOK.with(|h| {
             *h.borrow_mut() = Some(Box::new(move |sim: &Sim<'_>, step: &'static str| {
-                if h2.borrow().is_none() && sim.inp.seed == 0 && step == "update_relay" && sim.f[3].role == Role::Idle && sim.f[1].role == Role::Backup {
+                if sim.inp.seed == 0 && step == "update_relay" && sim.f[3].role == Role::Idle && sim.f[1].role == Role::Backup {
                     let flip = |f: &mut Fielder| f.role = Role::Relay(4);
                     let d = iso_compare(sim, step, 3, &flip);
                     ISO_REVERT_GATE.with(|c| c.set(true));
                     let control = iso_compare(sim, step, 3, &flip);
                     ISO_REVERT_GATE.with(|c| c.set(false));
-                    *h2.borrow_mut() = Some((d, control));
+                    let mut r = h2.borrow_mut();
+                    r.0 += 1;
+                    r.1 += u32::from(!control.is_empty());
+                    r.2.extend(d.into_iter().map(|x| format!("t {:.6} play {}: {x}", sim.t, sim.inp.play)));
                 }
             }));
         });
         crate::game::simulate_game(0);
         ISO_HOOK.with(|h| *h.borrow_mut() = None);
-        let (d, control) = hit.borrow().clone().expect("the snapshot was reached");
+        let (n, leaking, d) = hit.borrow().clone();
+        eprintln!("{n} moments, restored gate leaks at {leaking}");
+        assert!(n > 0, "the snapshot was not reached");
         assert!(d.is_empty(), "{}", d.join("; "));
-        assert!(!control.is_empty(), "the restored gate does not leak here: the snapshot tests nothing");
+        assert!(leaking > 0, "the restored gate leaks at none of {n} moments: the test tests nothing");
     }
 
 

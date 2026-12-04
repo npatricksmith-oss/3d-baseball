@@ -75,7 +75,7 @@ impl BatterGrades {
         b.bat_speed = linear_from_grade(self.bat_speed, BAT_SPEED_MU_MPS, BAT_SPEED_SIGMA_POP_MPS);
         b.t_swing = ratio_from_grade(self.quick_hands, 0.150, 1.05);
         b.bat_control = ratio_from_grade(self.bat_control, 0.012, 1.25);
-        b.timing = ratio_from_grade(self.timing, 0.006, 1.25);
+        b.timing = ratio_from_grade(self.timing, crate::swing::TIMING_SIGMA_50_S, 1.25);
         b.adjustability = linear_from_grade(self.adjustability, 0.6, 0.15).max(0.0);
         p.sigma_ang = ratio_from_grade(self.vision, 0.001, 1.2);
         p.weber = ratio_from_grade(self.vision, 0.10, 1.2);

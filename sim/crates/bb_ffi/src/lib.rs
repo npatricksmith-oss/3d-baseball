@@ -1097,7 +1097,7 @@ mod tests {
             }
             if let Some(sw) = &rec.swing {
                 swings += 1;
-                loads += (sw.t_start() - rec.t_decide < 0.05) as u32;
+                loads += (sw.t_start() - rec.t_decide < bb_agents::batter::Perception::default().latency) as u32;
                 all_swings.entry(step.batter).or_default().push((bytes.clone(), t_decide));
             } else {
                 takes += 1;

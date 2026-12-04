@@ -23,6 +23,11 @@ use bb_physics::contact::{BatKinematics, BatPose};
 pub const START_WIDTHS: f64 = 2.145_966_026_289_347;
 /// The swing time (start to contact) at which the template's time constants are authored, s.
 pub const T_SWING_REF: f64 = 0.150;
+/// σ of the swing's contact time t₀ at `Timing` grade 50, s [E] (agent-models §10). Fitted to
+/// Statcast's intercept-depth spread by outcome (R13 F6: fair pulled 6.5 in, fair opposite 7.5,
+/// foul 10.2, whiff 15.6) with the sourced time-to-arrival sense in place (plate-discipline note
+/// §10; owner Q98). Was 6 ms, a lab interception anchor that left the sim's depth spread short.
+pub const TIMING_SIGMA_50_S: f64 = 0.010;
 /// Reference average batter speed for D23 travel scaling, m/s (71.6 mph).
 pub const REF_BAT_SPEED_MPS: f64 = 32.0;
 /// Reference pre-swing load duration from static stance to launch pose, s [E] (Q42).
@@ -240,7 +245,7 @@ impl BatterAttrs {
             bat_speed: 32.0,
             t_swing: 0.150,
             bat_control: 0.012,
-            timing: 0.006,
+            timing: TIMING_SIGMA_50_S,
             adjustability: 0.6,
             stance: StanceStyle::default(),
         }
@@ -343,7 +348,7 @@ impl Default for SwingTemplate {
             zone_bottom_frac: 0.27,
             zone_top_frac: 0.535,
             aim_offset_z: -0.020,
-            adj_cutoff_s: 0.060,
+            adj_cutoff_s: 0.150,
             adj_phase_frac: 0.10,
             abort_time_frac: 0.6,
             launch_join_s: -0.020,

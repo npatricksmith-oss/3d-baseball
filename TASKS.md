@@ -1,6 +1,6 @@
 # Task List
 
-**Last updated:** 2026-12-02 (the measured ground bounce merged).
+**Last updated:** 2026-12-04 (batter plate discipline on branch, waits for review).
 
 What is next and what is open. Other files hold the rest:
 
@@ -15,15 +15,13 @@ Status: `[ ]` not started · `[~]` partly done · `[?]` needs an owner decision
 
 ---
 
-## Resume here (2026-12-03)
+## Resume here (2026-12-04)
 
-**State.** Batter-runner turn on a ball in the air merged (first to home on a double 47.7 → 44.8%). Zone targets + chase lean merged (Q94); next plate step: changeup read (§4). Q88 measured ground bounce merged (runs 3.43 [3.46]); next: find the lost runs (owner).
+**State.** Batter plate discipline Q95-Q111 merged 2026-12-04 ([note](docs/calibration/2026-12-01-plate-discipline-remeasure.md) §9-§34; [review](docs/reviews/2026-12-04-opus-batter-discipline-review.md)). Runs 2.80 [2.62], K 20.1, BB 6.3.
 
-**Next:**
-- Sim: the throw's side of the race (§1).
+**Next (Q111):** two-strike chases: far-off swings 44% (MLB 9%), chase band 59-81% (34-40%); first test his overconfident pitch-type read (note §34). Then runs (2.7 vs ~4.4), fouls ~33% (52). Deferred from the review: check-swing count and stop point (P2-1); curve width at `CURVE_WEBER` 0.15/0.40 (P2-3); heart swing by count in the standard checks; world look vs filter look test (P3-4).
 - **The pitcher's delivery:** rebuilt 2026-12-01 (player-visuals §8); owner to watch; fps not re-measured.
-- Swing follow-up: per-batter stance/style (leg kick, open/closed foot, crouch, finish height).
-- Swing review P3-3: no strip frame of recovery or checked swing. P3-4: low-away contacts under the pelvis clamp untested.
+- Swing: per-batter stance/style. Review P3-3: no strip frame of recovery or checked swing. P3-4: low-away contacts under the pelvis clamp untested.
 
 **Open (ledger §5):** double plays 13.0% (MLB 9.8%); ground-dive leftovers ([note](docs/calibration/2026-11-23-of-ground-dive.md) §9).
 
@@ -51,7 +49,7 @@ One `sim/crates/bb_game/src/live.rs` job at a time. Each job gets a ledger row a
 - [ ] The coach's read and send for a ball behind the runner (Q10 a). Model early-departure decisions on caught flies, slides around tags, a turn decision before the bag, and an overrun redirected after an overthrow.
 - [ ] The rundown (Q11), on its own branch. A stand-in exists. Two small points from the runner-decision review wait for it.
 - [ ] A runner stops dead standing at a base he holds, at 8 m/s (the sim brakes him only going back). A runner put out short of the bag leaves the picture, so there is no slide into a tag.
-- [ ] First to home on a double ([note](docs/calibration/2026-12-03-first-home-on-double.md)): 44.8% vs MLB 39.1%, mostly the out mix. Left: two out 64% vs 52% (wall doubles); with 0–1 out the held runner from first starts only when the ball comes down (needs a combined catch read, note §4); 112 of 182 lost doubles remain.
+- [ ] First to home on a double ([note](docs/calibration/2026-12-03-first-home-on-double.md)): 44.8% vs MLB 39.1%. Left: two out 64% vs 52% (wall doubles); with 0–1 out the held runner starts only when the ball comes down (note §4).
 - [ ] Scorer: batter out for passing before a fly is caught is scored a single (review 2026-12-03 P2-1); check OBR 9.05, 5.09(b)(9).
 - [ ] Owner's saved plays 65, 67, 68, 156 and "round first on a throw to the cutoff" (observations.md): going halfway on a fly, running through first, rounding first.
 - Waiting for ratings: per-runner caution and speed; τ refit to Statcast 90-ft splits (league top speed is 8.2 m/s; 27.0 ft/s is 8.23); the left/right home-to-first gap (0.17 s against 0.09 s).
@@ -97,12 +95,11 @@ One `sim/crates/bb_game/src/live.rs` job at a time. Each job gets a ledger row a
 ### 4. Batting and scoring
 
 - Runs are about a quarter of a run low. Errors (A17), steals and wild pitches are not in the game.
-- [ ] **Foul share: the spray experiment** (owner 2026-11-13; **parked, Q93**, [note §6](docs/calibration/2026-12-01-plate-discipline-remeasure.md)). 31% of contact (MLB 51%). Collision ≈ lab (§6.6). Read [the foul-share note, sections 5–8](docs/calibration/2026-11-13-foul-measures.md#5-what-this-means) and its Codex reviews first.
+- [ ] **Foul share: the spray experiment** (owner 2026-11-13; **unparked, Q95 A: next**, [note §6, §9](docs/calibration/2026-12-01-plate-discipline-remeasure.md)). 31% of contact (MLB 51%). Collision ≈ lab (§6.6). Read [the foul-share note, sections 5–8](docs/calibration/2026-11-13-foul-measures.md#5-what-this-means) and its Codex reviews first.
   - Ruled out or weak then: well-timed steep contact; the fair/foul call; mid-swing correction (23.7 → 26.1% even with no limits); bat angle alone.
   - The open hypothesis then: the swing holds the ball's spray too close to its attack direction (MLB contact at attack direction 12–20° fouls 54%, the sim's 8–12%). This is close to the direction gap in item 4 above.
   - Second question: on-time topped balls stay fair (MLB fouls 62% of well-timed contact below −30°); needs evidence before any Tier A change.
   - Tools: `foul_diag`, `foul_in_games`, `sim-cli cage-map`.
-- [ ] **Plate discipline (owner Q87; [note](docs/calibration/2026-12-01-plate-discipline-remeasure.md)).** Done: fouls parked (Q93), zone targets + chase lean b 1.4 (Q94, §7–8). Next: changeup read (CH contact 22%, MLB 74%), then refit perception ≤2.0 and b (Z-Swing 71 vs 67.8, waste swings 11 vs 7.7).
 - [ ] **The direction gap (known, unexplained;** physics-spec §8.2.1, ledger §5): spray minus attack direction sits about 12° toward the opposite field at every launch angle. Not yet compared band by band with the real figures in the [collision-targets note](docs/calibration/2026-11-14-collision-targets.md).
 - [ ] Batters are 17 ms early on outside pitches and 2 ms on inside ones (perception). Swing v2's attack-angle slope against direction is 0.53 (Statcast 0.41).
 - [ ] Not started: the tracking limit ([run-environment diagnosis](docs/calibration/2026-11-14-run-environment-diagnosis.md), rank 5).

@@ -64,7 +64,7 @@ Only these, in this order of preference:
 
 | Knob | Multiplies | Sweep range | Expected primary effects (sign as the knob rises) |
 | :--- | :--- | :--- | :--- |
-| `K_perception` | batter σ_ang, Weber w, σ_s0; fielder read noise | 0.5–2.0 | K% ↑, chase% ↑, whiff% ↑, hard-hit% ↓, routine-play success ↓ |
+| `K_perception` | batter σ_ang, release estimate, σ_s0 (not the Weber fraction since owner Q95, 2026-12-02); games use 1.0 since owner Q106, 2026-12-03 (plate-discipline note §29–§30) | 0.5–2.0 | K% ↑, chase% ↑, whiff% ↑, hard-hit% ↓, routine-play success ↓ |
 | `K_command` | pitcher σ_cmd | 0.5–2.0 | BB% ↑, HBP% ↑, zone% ↓, mean miss ↑, hard-hit% ↑ (more middle-middle mistakes) |
 | `K_swingplane` | batter σ of δ_v and t₀ | 0.5–2.0 | whiff% ↑, weak contact ↑, mean EV ↓, foul share ↑ |
 | `K_fielder_reaction` | fielder T_r and τ_read | 0.5–2.0 | BABIP ↑, extra-base share ↑, routine-play success ↓ |

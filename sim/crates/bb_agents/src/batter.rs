@@ -51,7 +51,7 @@ impl Default for Perception {
             sigma_s0: 1.0,
             tau_s: 0.08,
             blank_dist: 1.5,
-            latency: 0.05,
+            latency: 0.15,
             persistent_share: 0.1,
             break_sigma: 0.06,
             pursuit_limit: 1.2,
@@ -147,13 +147,23 @@ const SPIN_WEIGHT_FLOOR: f64 = -50.0;
 /// progress: early flight pins the release, late flight the plate, and the break shows
 /// only late. Modeling the biases as states keeps correlated errors from being counted as
 /// fresh evidence on every sample (agent-models §3.3, M3 extension; Codex M3 review #5).
-pub const NS: usize = 10;
+/// The last two are the fractions by which he misjudges the path's bow away from its
+/// release→plate chord, across and in height (agent-models §3.3, *Misjudged curve*).
+pub const NS: usize = 12;
+
+/// SD of the persistent fraction by which the batter misjudges how far a pitch bows away from a
+/// straight line (agent-models §3.3, *Misjudged curve*) [E, sized from Brouwer, Brenner & Smeets
+/// 2002: about a 25% change of speed to detect acceleration (a speed-change threshold, not a
+/// fraction of the bow; range 20% Babler & Dannemiller 1993 to 60% Calderone & Kaiser 1989); owner Q103].
+pub const CURVE_WEBER: f64 = 0.25;
 
 /// Prior σ of the batter's persistent perceptual biases (it knows its own acuity).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct BiasPrior {
     pub ang: f64,
     pub tau_rel: f64,
+    /// SD of the misjudged-curve fractions (ε_x, ε_z).
+    pub curve: f64,
 }
 pub type SVec = [f64; NS];
 pub type SMat = [[f64; NS]; NS];
@@ -239,7 +249,7 @@ impl Bank {
                 Some(v) => tm.speed / (tm.speed + ANCHOR * (v - tm.speed)),
                 None => 1.0,
             };
-            let s = [tm.x0, tm.z0, tm.t0 * t_scale, 0.0, 0.0, rel.r.x, rel.r.z, 0.0, 0.0, 0.0];
+            let s = [tm.x0, tm.z0, tm.t0 * t_scale, 0.0, 0.0, rel.r.x, rel.r.z, 0.0, 0.0, 0.0, 0.0, 0.0];
             let l2 = PRIOR_LOC_SIGMA * PRIOR_LOC_SIGMA;
             let b2 = break_sigma[k] * break_sigma[k];
             let mut p = [[0.0; NS]; NS];
@@ -253,6 +263,8 @@ impl Bank {
             p[7][7] = bias.ang * bias.ang;
             p[8][8] = bias.ang * bias.ang;
             p[9][9] = bias.tau_rel * bias.tau_rel;
+            p[10][10] = bias.curve * bias.curve;
+            p[11][11] = bias.curve * bias.curve;
             hyps.push(Hypothesis { ty: tm.ty, log_prior: m::ln(prior[k]), log_lik: 0.0, log_spin: 0.0, s, p, model: k });
         }
         Bank { hyps, t_release: rel.t, eye, n_obs: 0 }
@@ -292,7 +304,12 @@ impl Bank {
     /// perceived time to arrival — with its Jacobian ∂h/∂s (3 × NS). The predicted position is
     /// linear in every state but t_p, which enters through the flight progress f.
     fn h_jac(sc: &Scouting, hyp: &Hypothesis, s: &SVec, t_rel: f64, eye: Vec3, t: f64) -> (Vec3, [[f64; NS]; 3]) {
-        let (p, f, dp_df, df_ds2) = Self::predict_d(sc, hyp, s, t_rel, t);
+        let (p0, f, dp_df, df_ds2) = Self::predict_d(sc, hyp, s, t_rel, t);
+        // He sees the path's bow away from its release→plate chord misjudged by (1 + ε):
+        // the bow is the nominal curvature plus f²·break (agent-models §3.3, *Misjudged curve*).
+        let (ex, ez) = (s[10], s[11]);
+        let bow = Vec3::new(p0.x - ((1.0 - f) * s[5] + f * s[0]), 0.0, p0.z - ((1.0 - f) * s[6] + f * s[1]));
+        let p = Vec3::new(p0.x + ex * bow.x, p0.y, p0.z + ez * bow.z);
         // Eye angles and their gradients with respect to the ball position.
         let d = p - eye;
         let rho2 = d.x * d.x + d.y * d.y;
@@ -305,20 +322,24 @@ impl Bank {
         // batter's own persistent relative bias).
         let tau = ((t_rel + s[2]) - t) * (1.0 + s[9]);
         let mut j = [[0.0; NS]; 3];
-        // Position columns: x depends on s0, s3, s5; z on s1, s4, s6; all on s2 through f.
+        // Position columns: x depends on s0, s3, s5, s10; z on s1, s4, s6, s11; all on s2
+        // through f. The chord's own terms carry no ε; the bow's carry (1 + ε).
+        let dbow_df = Vec3::new(dp_df.x - (s[0] - s[5]), dp_df.y, dp_df.z - (s[1] - s[6]));
         let dp = |k: usize| -> Vec3 {
             match k {
                 0 => Vec3::new(f, 0.0, 0.0),
                 1 => Vec3::new(0.0, 0.0, f),
-                2 => dp_df * df_ds2,
-                3 => Vec3::new(f * f, 0.0, 0.0),
-                4 => Vec3::new(0.0, 0.0, f * f),
+                2 => Vec3::new(dp_df.x + ex * dbow_df.x, dp_df.y, dp_df.z + ez * dbow_df.z) * df_ds2,
+                3 => Vec3::new((1.0 + ex) * f * f, 0.0, 0.0),
+                4 => Vec3::new(0.0, 0.0, (1.0 + ez) * f * f),
                 5 => Vec3::new(1.0 - f, 0.0, 0.0),
                 6 => Vec3::new(0.0, 0.0, 1.0 - f),
+                10 => Vec3::new(bow.x, 0.0, 0.0),
+                11 => Vec3::new(0.0, 0.0, bow.z),
                 _ => Vec3::ZERO,
             }
         };
-        for k in 0..7 {
+        for k in [0, 1, 2, 3, 4, 5, 6, 10, 11] {
             let v = dp(k);
             j[0][k] = g_az.dot(v);
             j[1][k] = g_el.dot(v);
@@ -399,6 +420,86 @@ impl Bank {
             hyp.log_spin = (-0.5 * q / (o.sigma_spin * o.sigma_spin)).max(SPIN_WEIGHT_FLOOR);
         }
         self.n_obs += 1;
+    }
+
+    /// The posterior mixture with each hypothesis' covariance run on to `t_to` as if he kept
+    /// looking every 10 ms until then (or the tracking blackout): the doubt he will have when
+    /// his bat stops adjusting (agent-models §3.5, *He counts on what he will still see*). The
+    /// covariance update needs no observed values: each look is taken where his own hypothesis
+    /// puts the ball, with his own angular σ (`ang_scale` × `pc.angular_sigma` at the predicted
+    /// angular speed) and τ σ (`tau_w` × the predicted time to arrival). Means and weights are
+    /// today's.
+    pub fn expected_doubt(&self, sc: &Scouting, pc: &Perception, ang_scale: f64, tau_w: f64, t_from: f64, t_to: f64) -> Vec<Component> {
+        let mut post = self.posterior();
+        let (eye, t_rel) = (self.eye, self.t_release);
+        for (hyp, comp) in self.hyps.iter().zip(post.iter_mut()) {
+            let mut p = hyp.p;
+            let s = hyp.s;
+            // The world's look times are every 10 ms from release; `t_from` is his last look,
+            // so count from the next look index (an integer, so no look is counted twice).
+            let mut look = ((t_from - t_rel) / 0.010).round() as i64 + 1;
+            loop {
+                let t = t_rel + 0.010 * look as f64;
+                if t > t_to + 1e-9 {
+                    break;
+                }
+                let pos = Self::predict(sc, hyp, &s, t_rel, t);
+                if pos.y - eye.y < pc.blank_dist {
+                    break;
+                }
+                let vel = (Self::predict(sc, hyp, &s, t_rel, t + 1e-3) - Self::predict(sc, hyp, &s, t_rel, t - 1e-3)) / 2e-3;
+                let dv = pos - eye;
+                let omega = dv.cross(vel).norm() / dv.norm_sq();
+                let sa = pc.angular_sigma(omega) * ang_scale;
+                // His τ reading as his own bias state would make it (the world scales the τ σ
+                // with the τ he perceives).
+                let st = tau_w * (((t_rel + s[2]) - t) * (1.0 + s[9])).max(0.02);
+                let (_, hm) = Self::h_jac(sc, hyp, &s, t_rel, eye, t);
+                let mut ph = [[0.0; 3]; NS];
+                for i in 0..NS {
+                    for j in 0..3 {
+                        ph[i][j] = (0..NS).map(|k| p[i][k] * hm[j][k]).sum();
+                    }
+                }
+                let mut ss = Mat3::ZERO;
+                for i in 0..3 {
+                    for j in 0..3 {
+                        ss.r[i][j] = (0..NS).map(|k| hm[i][k] * ph[k][j]).sum();
+                    }
+                }
+                ss.r[0][0] += sa * sa;
+                ss.r[1][1] += sa * sa;
+                ss.r[2][2] += st * st;
+                let Some(si) = ss.inverse() else { break };
+                let mut k = [[0.0; 3]; NS];
+                for i in 0..NS {
+                    for j in 0..3 {
+                        k[i][j] = (0..3).map(|l| ph[i][l] * si.r[l][j]).sum();
+                    }
+                }
+                let mut np = [[0.0; NS]; NS];
+                for i in 0..NS {
+                    for j in 0..NS {
+                        let mut v = p[i][j];
+                        for l in 0..3 {
+                            v -= k[i][l] * ph[j][l];
+                        }
+                        np[i][j] = v;
+                    }
+                }
+                for i in 0..NS {
+                    for j in 0..i {
+                        let a = 0.5 * (np[i][j] + np[j][i]);
+                        np[i][j] = a;
+                        np[j][i] = a;
+                    }
+                }
+                p = np;
+                look += 1;
+            }
+            comp.cov = Hypothesis { p, ..hyp.clone() }.plate_cov();
+        }
+        post
     }
 
     /// Posterior mixture, weights normalized.
@@ -561,16 +662,30 @@ pub struct Decision {
     pub p_strike_perceived: f64,
     pub ev_swing: f64,
     pub ev_take: f64,
+    /// His believed chance of contact (foul or fair) if he swings, mixture-weighted.
+    pub p_contact: f64,
+    /// He believes the pitch is a strike he can sit on: his aim (dominant hypothesis) is at least
+    /// `SIT_INSET` inside the zone widened by the ball ([`Approach::Sit`]).
+    pub heart: bool,
 }
 
-/// Half-height of the band in which the bat still meets the ball (barrel radius + ball
-/// radius, slightly less to allow for glancing contact), m [D/E].
-pub const CONTACT_TOL_Z: f64 = 0.06;
-/// Timing window for usable contact, s [E].
-pub const CONTACT_TOL_T: f64 = 0.025;
-/// Horizontal window along the bat in which contact is still on the barrel, m [E]
-/// (about ±5 in around the sweet spot).
-pub const CONTACT_TOL_X: f64 = 0.12;
+// The batter's model of his own contact (agent-models §3.5): the bat meets the ball (foul or
+// fair) when his final aim error is inside these half-windows, softened by his own execution
+// noise and, in height, by `CONTACT_EDGE_Z`. He knows his own swing, so the windows are the
+// sim's own bat-ball contact, fitted by maximum likelihood to 6,183 full swings in 60 games
+// (`swing_curve_probe` with `BB_SWING_CSV`; review 2026-12-04 P1-1, plate-discipline note §34)
+// [D: fitted to the sim]. The old hand-set windows (6 cm, 25 ms, 12 cm) made him expect contact
+// on 53% of swings down the middle where he made it on 77%.
+
+/// Half-height of the band in which the bat still meets the ball, m [D].
+pub const CONTACT_TOL_Z: f64 = 0.10;
+/// Half-width of the timing window in which the bat still meets the ball, s [D].
+pub const CONTACT_TOL_T: f64 = 0.034;
+/// Half-length along the bat in which it still meets the ball (any part of the bat), m [D].
+pub const CONTACT_TOL_X: f64 = 0.23;
+/// Softness of the height window's edges (the bat's path is tilted, so height and timing
+/// errors partly trade), SD in m [D].
+pub const CONTACT_EDGE_Z: f64 = 0.048;
 
 /// The batter's belief about its own execution noise: vertical (m) and timing (s). Agents
 /// know their own attributes; they never see the executed noise sample.
@@ -578,22 +693,45 @@ pub const CONTACT_TOL_X: f64 = 0.12;
 pub struct OwnExecution {
     pub vertical: f64,
     pub timing: f64,
-    /// How much aim error the batter expects to correct between commit and the cutoff:
-    /// vertical (m) and timing (s). From `Adjustability` and the time left; discounted
-    /// because late information is itself noisy (agent-models §3.6).
-    pub correct_z: f64,
-    pub correct_t: f64,
 }
 
 /// Check swing: the batter brakes when the updated `EV_swing − EV_take` falls below minus
 /// this, runs [E] (agent-models §3.6 `θ_check`).
 pub const CHECK_THETA_RUNS: f64 = 0.03;
 
-/// Share of the in-swing correction capacity a batter counts on when deciding [E].
-pub const CORRECTION_CREDIT: f64 = 0.5;
+/// The latest a batter can still decide to stop a swing, before his own planned contact, s
+/// [S, weak: Petrich & Clark 2018, one hitter's commit point about 280 ms before the plate;
+/// agent-models §3.6, owner Q107].
+pub const CHECK_COMMIT_S: f64 = 0.28;
+
+/// How far inside the zone (widened by the ball) he must believe a pitch is to swing at it when
+/// he sits on a pitch, m [E] (owner Q110). 0: any pitch he believes is a strike; with 5 cm a
+/// batter sitting on every 3-1 pitch still swung at only 76% of MLB-heart pitches (MLB 82%).
+pub const SIT_INSET: f64 = 0.0;
 
 /// Fraction of the zone's half-sizes the batter treats as the "heart" for contact value [E].
 pub const HEART: f64 = 0.7;
+
+/// The bat's limit on following what he still learns (agent-models §3.5; review 2026-12-04
+/// P2-2): on each axis (across, height, time) the bat can move at most `lim` from his plan at
+/// commit, so the part of the learned shift beyond it stays as error. The learned shift has
+/// variance `now − doubt` (what his looks will remove); for X ~ N(0, v) the expected squared
+/// excess E[(|X| − L)₊²] is added back to `doubt`.
+pub fn with_bat_limit(now: &[Component], doubt: &mut [Component], lim: [f64; 3]) {
+    for (c, d) in now.iter().zip(doubt.iter_mut()) {
+        for (i, &l) in lim.iter().enumerate() {
+            let v = (c.cov.r[i][i] - d.cov.r[i][i]).max(0.0);
+            if v < 1e-14 {
+                continue;
+            }
+            let sd = m::sqrt(v);
+            let a = l.max(0.0) / sd;
+            let pdf = m::exp(-0.5 * a * a) / m::sqrt(2.0 * core::f64::consts::PI);
+            let excess = 2.0 * ((v + l * l) * (1.0 - phi(a)) - l * sd * pdf);
+            d.cov.r[i][i] += excess.max(0.0);
+        }
+    }
+}
 
 /// P(|e| < tol) for e ~ N(mu, sigma²).
 fn p_within(mu: f64, sigma: f64, tol: f64) -> f64 {
@@ -601,35 +739,82 @@ fn p_within(mu: f64, sigma: f64, tol: f64) -> f64 {
 }
 
 #[allow(clippy::too_many_arguments)]
-pub fn decide(post: &[Component], aim: Component, count: Count, zone: (f64, f64), disc: &Discipline, own: OwnExecution, threshold: f64, ball_r: f64) -> Decision {
+/// `doubt` is `post` with each covariance run on to the end of his bat's adjustment
+/// ([`Bank::expected_doubt`], same order): the contact chance uses it, the strike call `post`.
+#[allow(clippy::too_many_arguments)]
+pub fn decide(post: &[Component], doubt: &[Component], aim: Component, count: Count, zone: (f64, f64), disc: &Discipline, own: OwnExecution, threshold: f64, ball_r: f64) -> Decision {
     let (bottom, top) = zone;
     let mid_z = 0.5 * (bottom + top);
     let half_h = 0.5 * (top - bottom);
     let mut ps = 0.0;
     let mut ev_swing = 0.0;
+    let mut p_contact = 0.0;
     let v0 = values::count_value(count);
-    for c in post {
-        let sx = m::sqrt(c.cov.r[0][0].max(1e-8));
-        let sz = m::sqrt(c.cov.r[1][1].max(1e-8));
-        let st = m::sqrt(c.cov.r[2][2].max(1e-10));
+    for (c, d) in post.iter().zip(doubt) {
+        let sx = m::sqrt(d.cov.r[0][0].max(1e-8));
+        let sz = m::sqrt(d.cov.r[1][1].max(1e-8));
+        let st = m::sqrt(d.cov.r[2][2].max(1e-10));
         let p = p_strike(c.mean.x, c.mean.y, c.cov.r[0][0], c.cov.r[0][1], c.cov.r[1][1], bottom, top, ball_r);
         ps += c.w * p;
         // Contact chance if this hypothesis is true while aiming at the dominant mode: the
         // ball must pass within the contact band, in time, and on the barrel.
-        let sv = m::hypot(sz, own.vertical);
+        let sv = m::hypot(m::hypot(sz, own.vertical), CONTACT_EDGE_Z);
         let stt = m::hypot(st, own.timing);
-        let pc = p_within(c.mean.y - aim.mean.y, sv, CONTACT_TOL_Z + own.correct_z)
-            * p_within(c.mean.z - aim.mean.z, stt, CONTACT_TOL_T + own.correct_t)
-            * p_within(c.mean.x - aim.mean.x, sx, CONTACT_TOL_X + own.correct_z);
+        let pc = p_within(c.mean.y - aim.mean.y, sv, CONTACT_TOL_Z)
+            * p_within(c.mean.z - aim.mean.z, stt, CONTACT_TOL_T)
+            * p_within(c.mean.x - aim.mean.x, sx, CONTACT_TOL_X);
         let out_x = (c.mean.x.abs() - HEART * HALF_WIDTH).max(0.0);
         let out_z = ((c.mean.y - mid_z).abs() - HEART * half_h).max(0.0);
         let contact = values::contact_value(count, m::hypot(out_x, out_z)) - v0;
         let whiff = values::after_strike(count) - v0;
         ev_swing += c.w * (pc * contact + (1.0 - pc) * whiff);
+        p_contact += c.w * pc;
     }
     let pt = disc.distort(ps);
     let ev_take = pt * (values::after_strike(count) - v0) + (1.0 - pt) * (values::after_ball(count) - v0);
-    Decision { swing: ev_swing - ev_take > threshold, aim, p_strike: ps, p_strike_perceived: pt, ev_swing, ev_take }
+    let heart = aim.mean.x.abs() < HALF_WIDTH + ball_r - SIT_INSET && (aim.mean.y - mid_z).abs() < half_h + ball_r - SIT_INSET;
+    Decision { swing: ev_swing - ev_take > threshold, aim, p_strike: ps, p_strike_perceived: pt, ev_swing, ev_take, p_contact, heart }
+}
+
+/// The pre-pitch approach (agent-models §3.5): what the batter has decided before the pitch.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Approach {
+    /// He takes the pitch whatever he sees (looking at the pitcher, timing him; owner Q100).
+    Take,
+    /// He weighs the pitch he sees (`decide`).
+    Weigh,
+    /// He sits on a pitch: he swings at any pitch he believes is down the middle, and weighs
+    /// the rest (owner Q110, 2026-12-04: real batters in hitter's counts look for one pitch and
+    /// swing when they get it, though MLB's measured values make a 3-1 swing down the middle
+    /// worth a little less than a take, plate-discipline note §34).
+    Sit,
+}
+
+/// The shares of [`Approach::Take`] and [`Approach::Sit`] at each count, `[balls][strikes]`
+/// (the rest is [`Approach::Weigh`]); at most one of the two is above 0 at a count. [E], fitted
+/// to MLB swing rates at heart pitches by count, 2025 Savant sample of six June days
+/// (plate-discipline note §19): 0-0 49.5, 1-0 63.9, 2-0 65.4, 3-0 18.8, 0-1 81.4, 1-1 84.2,
+/// 2-1 84.2, 3-1 81.9 (two strikes 93.2: no approach). Where the weighing batter swings at more
+/// heart pitches than MLB, the excess is a take share; where at fewer, a sit share, fitted on the
+/// decision as it is (note §34). One share per count, independent of location and type (note
+/// §19–§20). A rating can later move it.
+pub const APPROACH_SHARE: [[(f64, f64); 3]; 4] = [
+    [(0.467, 0.0), (0.155, 0.0), (0.0, 0.0)],
+    [(0.270, 0.0), (0.075, 0.0), (0.0, 0.0)],
+    [(0.0, 0.328), (0.0, 0.605), (0.0, 0.0)],
+    [(0.0, 0.206), (0.0, 0.867), (0.0, 0.0)],
+];
+
+/// The approach for one pitch at count `c`, from one uniform draw `u` in [0, 1).
+pub fn approach(c: Count, u: f64) -> Approach {
+    let (take, sit) = APPROACH_SHARE[c.balls.min(3) as usize][c.strikes.min(2) as usize];
+    if u < take {
+        Approach::Take
+    } else if u < take + sit {
+        Approach::Sit
+    } else {
+        Approach::Weigh
+    }
 }
 
 /// Batting-count helper used by priors: the usage group of a count.
@@ -698,7 +883,7 @@ mod tests {
         let nominal = fly(&env, launch(rel.r, &rel.shape, rel.yaw, rel.elev), 0.0, DT_PITCH, &[Crossing::YBelow(-0.5)], 2.0);
         let sc = Scouting { types: vec![type_model(PitchType::Slider, nominal, [0.0; 3])], usage: vec![1.0] };
         let tm = &sc.types[0];
-        let s: SVec = [tm.x0 + 0.05, tm.z0 - 0.08, tm.t0 * 1.02, 0.03, -0.02, rel.r.x + 0.04, rel.r.z - 0.03, 0.002, -0.001, 0.03];
+        let s: SVec = [tm.x0 + 0.05, tm.z0 - 0.08, tm.t0 * 1.02, 0.03, -0.02, rel.r.x + 0.04, rel.r.z - 0.03, 0.002, -0.001, 0.03, 0.2, -0.15];
         let hyp = Hypothesis { ty: PitchType::Slider, log_prior: 0.0, log_lik: 0.0, log_spin: 0.0, s, p: [[0.0; NS]; NS], model: 0 };
         let eye = eye_point(Hand::Right, 1.88);
         for frac in [0.15, 0.5, 0.85] {
