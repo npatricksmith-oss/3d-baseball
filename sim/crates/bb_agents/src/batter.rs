@@ -664,6 +664,9 @@ pub struct Decision {
     pub ev_take: f64,
     /// His believed chance of contact (foul or fair) if he swings, mixture-weighted.
     pub p_contact: f64,
+    /// He believes the pitch is a strike he can sit on: his aim (dominant hypothesis) is at least
+    /// `SIT_INSET` inside the zone widened by the ball ([`Approach::Sit`]).
+    pub heart: bool,
 }
 
 // The batter's model of his own contact (agent-models §3.5): the bat meets the ball (foul or
@@ -700,6 +703,11 @@ pub const CHECK_THETA_RUNS: f64 = 0.03;
 /// [S, weak: Petrich & Clark 2018, one hitter's commit point about 280 ms before the plate;
 /// agent-models §3.6, owner Q107].
 pub const CHECK_COMMIT_S: f64 = 0.28;
+
+/// How far inside the zone (widened by the ball) he must believe a pitch is to swing at it when
+/// he sits on a pitch, m [E] (owner Q110). 0: any pitch he believes is a strike; with 5 cm a
+/// batter sitting on every 3-1 pitch still swung at only 76% of MLB-heart pitches (MLB 82%).
+pub const SIT_INSET: f64 = 0.0;
 
 /// Fraction of the zone's half-sizes the batter treats as the "heart" for contact value [E].
 pub const HEART: f64 = 0.7;
@@ -764,28 +772,49 @@ pub fn decide(post: &[Component], doubt: &[Component], aim: Component, count: Co
     }
     let pt = disc.distort(ps);
     let ev_take = pt * (values::after_strike(count) - v0) + (1.0 - pt) * (values::after_ball(count) - v0);
-    Decision { swing: ev_swing - ev_take > threshold, aim, p_strike: ps, p_strike_perceived: pt, ev_swing, ev_take, p_contact }
+    let heart = aim.mean.x.abs() < HALF_WIDTH + ball_r - SIT_INSET && (aim.mean.y - mid_z).abs() < half_h + ball_r - SIT_INSET;
+    Decision { swing: ev_swing - ev_take > threshold, aim, p_strike: ps, p_strike_perceived: pt, ev_swing, ev_take, p_contact, heart }
 }
 
-/// The pre-pitch approach (owner Q100, 2026-12-03; agent-models §3.5): the share of pitches at
-/// each count, `[balls][strikes]`, on which the batter is ready to swing at all. On the rest he
-/// has decided before the pitch to take it (looking at the pitcher, timing him, waiting for one
-/// pitch in one area), whatever he then sees. [E], fitted to MLB: each count's swing rate at
-/// heart pitches over the two-strike rate (93.2%), 2025 Savant sample of six June days
+/// The pre-pitch approach (agent-models §3.5): what the batter has decided before the pitch.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Approach {
+    /// He takes the pitch whatever he sees (looking at the pitcher, timing him; owner Q100).
+    Take,
+    /// He weighs the pitch he sees (`decide`).
+    Weigh,
+    /// He sits on a pitch: he swings at any pitch he believes is down the middle, and weighs
+    /// the rest (owner Q110, 2026-12-04: real batters in hitter's counts look for one pitch and
+    /// swing when they get it, though MLB's measured values make a 3-1 swing down the middle
+    /// worth a little less than a take, plate-discipline note §34).
+    Sit,
+}
+
+/// The shares of [`Approach::Take`] and [`Approach::Sit`] at each count, `[balls][strikes]`
+/// (the rest is [`Approach::Weigh`]); at most one of the two is above 0 at a count. [E], fitted
+/// to MLB swing rates at heart pitches by count, 2025 Savant sample of six June days
 /// (plate-discipline note §19): 0-0 49.5, 1-0 63.9, 2-0 65.4, 3-0 18.8, 0-1 81.4, 1-1 84.2,
-/// 2-1 84.2, 3-1 81.9. Real batters lean the same way in every band and for every pitch type
-/// (note §19–§20), so one share per count, independent of location and type. A rating can
-/// later move it.
-pub const READY_SHARE: [[f64; 3]; 4] = [
-    [0.531, 0.873, 1.0],
-    [0.686, 0.903, 1.0],
-    [0.702, 0.903, 1.0],
-    [0.202, 0.879, 1.0],
+/// 2-1 84.2, 3-1 81.9 (two strikes 93.2: no approach). Where the weighing batter swings at more
+/// heart pitches than MLB, the excess is a take share; where at fewer, a sit share, fitted on the
+/// decision as it is (note §34). One share per count, independent of location and type (note
+/// §19–§20). A rating can later move it.
+pub const APPROACH_SHARE: [[(f64, f64); 3]; 4] = [
+    [(0.467, 0.0), (0.155, 0.0), (0.0, 0.0)],
+    [(0.270, 0.0), (0.075, 0.0), (0.0, 0.0)],
+    [(0.0, 0.328), (0.0, 0.605), (0.0, 0.0)],
+    [(0.0, 0.206), (0.0, 0.867), (0.0, 0.0)],
 ];
 
-/// [`READY_SHARE`] at a count.
-pub fn ready_share(c: Count) -> f64 {
-    READY_SHARE[c.balls.min(3) as usize][c.strikes.min(2) as usize]
+/// The approach for one pitch at count `c`, from one uniform draw `u` in [0, 1).
+pub fn approach(c: Count, u: f64) -> Approach {
+    let (take, sit) = APPROACH_SHARE[c.balls.min(3) as usize][c.strikes.min(2) as usize];
+    if u < take {
+        Approach::Take
+    } else if u < take + sit {
+        Approach::Sit
+    } else {
+        Approach::Weigh
+    }
 }
 
 /// Batting-count helper used by priors: the usage group of a count.

@@ -30,7 +30,7 @@ fn main() {
     // BB_CSV=<path>: one row per pitch (batter, balls, strikes, distance cm, swing, type) for the
     // same within-batter fit as analysis/statcast/swing_curve_within_batter.py.
     let mut csv = std::env::var("BB_CSV").ok().map(|p| std::io::BufWriter::new(std::fs::File::create(p).unwrap()));
-    if let Some(w) = csv.as_mut() { use std::io::Write; writeln!(w, "batter,balls,strikes,dist_cm,swing,ptype,decide").unwrap(); }
+    if let Some(w) = csv.as_mut() { use std::io::Write; writeln!(w, "batter,balls,strikes,dist_cm,swing,ptype,decide,heart,approach").unwrap(); }
     // BB_SWING_CSV=<path>: one row per full swing with its final aim error (the plan, before
     // execution noise) and whether the bat met the ball, to fit his own contact model.
     let mut scsv = std::env::var("BB_SWING_CSV").ok().map(|p| std::io::BufWriter::new(std::fs::File::create(p).unwrap()));
@@ -56,7 +56,7 @@ fn main() {
             let d = if out > 0.0 { out } else { -inside };
             if let Some(w) = csv.as_mut() {
                 use std::io::Write;
-                writeln!(w, "{},{},{},{:.2},{},{:?},{}", seed * 100 + st.batter as u64, r.count.balls, r.count.strikes, 100.0 * d, (r.swung && !r.check_swing) as u8, r.ty, r.decision.map_or(0, |dd| dd.swing as u8)).unwrap();
+                writeln!(w, "{},{},{},{:.2},{},{:?},{},{},{}", seed * 100 + st.batter as u64, r.count.balls, r.count.strikes, 100.0 * d, (r.swung && !r.check_swing) as u8, r.ty, r.decision.map_or(0, |dd| dd.swing as u8), r.decision.map_or(0, |dd| dd.heart as u8), r.approach as u8).unwrap();
             }
             let b = ((d + 0.20) / 0.02).floor();
             if b < 0.0 || b >= NB as f64 { continue }

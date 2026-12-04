@@ -282,6 +282,9 @@ pub struct PitchRecord {
     pub in_zone: bool,
     pub swung: bool,
     pub check_swing: bool,
+    /// The batter's pre-pitch approach (agent-models §3.5); `decision.swing` is what weighing
+    /// alone would do, so a taken pitch can show `decision.swing` true (review 2026-12-04 P3-4).
+    pub approach: batter::Approach,
     pub contact: bool,
     pub call: Call,
     pub read: PitchType,
@@ -597,10 +600,15 @@ pub fn simulate_pitch_ctx(mu: &Matchup, sc: &Scouting, count: Count, seed: u64, 
         let q = free.at(tt).0;
         Some(Vec3::new(p.x - q.x, p.z - q.z, t - tt))
     };
-    // The pre-pitch approach (owner Q100): on a share of pitches set by the count the batter has
-    // decided before the pitch to take it, whatever he then sees (agent-models §3.5).
-    let ready = rng(seed, play, BATTER, Purpose::AgentPolicy, 0).uniform() < batter::ready_share(count);
-    let mut swung = dec.swing && ready;
+    // The pre-pitch approach (agent-models §3.5): on a share of pitches set by the count the
+    // batter has decided before the pitch to take it, whatever he then sees (owner Q100), or to
+    // swing at any pitch he believes is down the middle (owner Q110).
+    let approach = batter::approach(count, rng(seed, play, BATTER, Purpose::AgentPolicy, 0).uniform());
+    let mut swung = match approach {
+        batter::Approach::Take => false,
+        batter::Approach::Weigh => dec.swing,
+        batter::Approach::Sit => dec.swing || dec.heart,
+    };
     let mut check = false;
     if swung {
         let (mut cur, mut t_aim) = aim_of(&bank, &aim);
@@ -639,7 +647,8 @@ pub fn simulate_pitch_ctx(mu: &Matchup, sc: &Scouting, count: Count, seed: u64, 
                 // where it is now (approximately: the remaining budget from his commit plan).
                 let doubt2 = doubt_at(&bank, t_now, t_aim, t_commit, t_aim0);
                 let d2 = batter::decide(&post2, &doubt2, dom, count, zone, &mu.discipline, own, 0.0, mu.env.ball.radius);
-                if d2.ev_swing - d2.ev_take < -batter::CHECK_THETA_RUNS {
+                let sitting_on_it = approach == batter::Approach::Sit && d2.heart;
+                if d2.ev_swing - d2.ev_take < -batter::CHECK_THETA_RUNS && !sitting_on_it {
                     // Brake after motor latency; the rules judge the result (rules-spec §4.5).
                     swing.t_brake = Some(t_now + pc.latency);
                     check = true;
@@ -717,6 +726,7 @@ pub fn simulate_pitch_ctx(mu: &Matchup, sc: &Scouting, count: Count, seed: u64, 
         in_zone,
         swung,
         check_swing: check,
+        approach,
         contact,
         call,
         read: aim.ty,
