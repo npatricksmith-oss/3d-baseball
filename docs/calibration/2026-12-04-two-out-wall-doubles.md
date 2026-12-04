@@ -44,7 +44,13 @@ Real fielders do not have this bias: they are coupled to the ball optically thro
 
 600 games with it: balls level with him within 6 m caught 71% → 91%; within 5 m 75% → 89%, 5–10 m 84% → 88%. Doubles per ball in play 6.1% → 6.0%; runner from first scores on a two-out double 57% → 55% (131/238), 0–1 out 21% → 16–17%. Games run about 3 times slower (eight back-flights per read), so a build needs a cheaper solve (for example, solve the launch from the contact point, the position now and the time since, which the observer knows).
 
-## 5. Open
+## 5. Built (owner Q113 A, 2026-12-04, `19b3d98`)
+
+The believed launch is solved from the observer's own forward physics: a launch-to-flight map built once (`LaunchTable`: −40° to 88° every 2°, 30–125 mph every 5 mph, every 0.1 s to 10 s), solved backward by Newton's method; the repeated back-flight of §4 is kept as the fallback outside the map (spec: agent-models §5.1, *The believed launch*). Same result as the trial (`belief_bias`, 60 games: miss 1 s out +0.35 m at 12–20°, +0.21 m at 20–25°; believed backspin 579 vs 611 rpm), and games are no slower (300 games 80–85 s before, 82–89 s after).
+
+600 games (`bip_double_probe`, `double_mix`, seeds 0–299 and 1000–1299): balls level with him within 6 m caught 71% → 91%; within 5 m of his spot 75% → 89%, 5–10 m 84% → 88%; doubles per ball in play 6.1% → 6.0%; runner from first scores on a double 0/1/2 out 21/21/57% → 18/15/55%. Standard run in the ledger: runs 2.80 → 2.80 [2.62 → 2.64], line-drive hits .678 → .662 [.665 → .660].
+
+## 6. Open
 
 - The fix in §4, as a spec change (agent-models §5.1) with a cheaper solve, tests and the standard run: proposed, owner to decide.
 - Balls 15–35 m from his spot: sim catch rate 5–25 points under MLB's; needs MLB positioning by batter to judge.
