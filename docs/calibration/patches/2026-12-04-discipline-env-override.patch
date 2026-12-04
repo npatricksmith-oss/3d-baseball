@@ -1,0 +1,18 @@
+Probe-only patch for plate-discipline note §35 (2026-12-04): environment overrides of the
+Discipline lean (BB_DISC_C, BB_DISC_B). Never merged: the env read breaks the rule that only
+seeds and commands set a game. Apply by hand: games built by `Game::with_population(_, true, _)`
+use `Discipline::default()`; `sim-cli games` uses `BatterGrades::apply`.
+
+--- a/sim/crates/bb_agents/src/batter.rs
++++ b/sim/crates/bb_agents/src/batter.rs
+@@ impl Default for Discipline
+-        Self { c: 0.5, b: DISCIPLINE_B50 }
++        let c = std::env::var("BB_DISC_C").ok().map(|v| v.parse().unwrap()).unwrap_or(0.5);
++        let b = std::env::var("BB_DISC_B").ok().map(|v| v.parse().unwrap()).unwrap_or(DISCIPLINE_B50);
++        Self { c, b }
+--- a/sim/crates/bb_agents/src/attributes.rs
++++ b/sim/crates/bb_agents/src/attributes.rs
+@@ BatterGrades::apply
+         d.b = crate::batter::DISCIPLINE_B50 - linear_from_grade(self.discipline, 0.0, 0.25);
++        if let Ok(v) = std::env::var("BB_DISC_C") { d.c = v.parse().unwrap(); }
++        if let Ok(v) = std::env::var("BB_DISC_B") { d.b = v.parse().unwrap(); }
