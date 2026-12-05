@@ -868,6 +868,12 @@ const PLATE_SPIN_M: f64 = 1.5;
 const LOOK_S: f64 = 0.1;
 /// His eyes above his feet, m [E].
 const EYE_H: f64 = 1.7;
+/// The height at which a fielder plans to take a ball in the air when he can get there in
+/// time: at his eyes (agent-models §5.2). Skilled fielders run "through the place where the
+/// ball drops to catch height at the precise moment that the ball arrives there", and prefer
+/// to take it just in front of the eyes, stretching only as a last-moment correction (McLeod
+/// & Dienes 1996, J. Exp. Psychol. Hum. Percept. Perform. 22:531, abstract and fn. 7).
+const PLAN_CATCH_Z: f64 = EYE_H;
 /// The σ of his angle below eye level to a ball on the ground, at grade 50, rad (agent-models
 /// §5.1, the depth of a ball seen on the ground) [E]: 3′, within 15% of the same eye's
 /// `Vision` σ_ang at grade 50 (1.0 mrad = 3.4′, agent-models §10), placing the ball against the
@@ -4835,7 +4841,15 @@ impl<'a> Sim<'a> {
         const SUB: u32 = 6;
         let mut t = self.t + 0.05;
         let mut prev: Option<(f64, Vec3, f64)> = None;
+        // A ball in the air he plans to take where it has come down to his eyes (agent-models
+        // §5.2; McLeod & Dienes 1996): the first point he reaches standing above that is kept
+        // only for a ball he cannot meet there before it first comes down.
+        let first_down = pred.first_bounce().map_or(t_end, |b| b.0);
+        let mut high: Option<(f64, Vec3)> = None;
         while t <= t_end {
+            if high.is_some() && t >= first_down {
+                return (high, dive);
+            }
             let (b, _) = pred.at(t);
             let g = gap(t, b);
             // Between two samples a hard grounder travels several metres, more than a
@@ -4869,7 +4883,10 @@ impl<'a> Sim<'a> {
                 // Head for the ball's line itself, not the edge of reach.
                 let here = Some((t, Vec3::new(b.x, b.y, 0.0)));
                 if g <= 0.0 {
-                    return (here, dive);
+                    if b.z <= PLAN_CATCH_Z || t >= first_down {
+                        return (here, dive);
+                    }
+                    high = high.or(here);
                 }
                 if dive.is_none() && b.z <= DIVE_MAX_Z && g - dive_extra <= 0.0 {
                     dive = here;
@@ -4877,7 +4894,7 @@ impl<'a> Sim<'a> {
             }
             t += STEP;
         }
-        (None, dive)
+        (high, dive)
     }
 
     /// The first read of the ball: every fielder reads it and decides for himself
@@ -11355,6 +11372,55 @@ mod tests {
         }
         // Measured 17 dives and 16 kept (the one miss rolls on).
         assert!(dove >= 14 && kept >= 13, "dove {dove} and kept it by him {kept} of 20");
+    }
+
+    /// The centre fielder (average) at rest at (0, 80), a liner with no spin in the air at
+    /// 1.5 s at (0, `y`, `z`) moving (0, `vy`, `vz`) m/s, and his read of it with no error.
+    fn liner_at_cf(y: f64, z: f64, vy: f64, vz: f64) -> Sim<'static> {
+        let fx: &'static Fixture = Box::leak(Box::new(fixture(&[])));
+        let mut inp = input(fx, vec![RunnerIn { id: fx.st.batter, base: 0, speed: 8.2, tau_s: bb_agents::running::LEAGUE_TAU_S }]);
+        inp.fattrs = core::array::from_fn(FielderAttrs::average);
+        let inp: &'static LiveInput<'static> = Box::leak(Box::new(inp));
+        let st: &'static mut RulesState = Box::leak(Box::new(fx.st.clone()));
+        let mut sim = new_sim(inp, st);
+        sim.f[CF].pos = Vec3::new(0.0, 80.0, 0.0);
+        loose_ball(&mut sim, 1.5, Vec3::new(0.0, y, z), Vec3::new(0.0, vy, vz));
+        sim.f[CF].err = [0.0; 4];
+        sim.f[CF].role = Role::Chase;
+        sim.f[CF].belief = Some(sim.predict(CF));
+        sim
+    }
+
+    // A liner coming straight at him that he can meet anywhere on its way down: he plans to
+    // take it where it has come down to his eyes, not at the top of his reach (McLeod & Dienes
+    // 1996: fielders run through the place where the ball drops to catch height as it gets
+    // there, and prefer it just in front of the eyes). Before 2026-12-05 he planned the first
+    // point within his reach overhead, about 2.4 m up: a ball read a little high or long went
+    // over his glove (hard liners right at an outfielder caught 93% against MLB's 97%).
+    #[test]
+    fn a_liner_he_can_meet_anywhere_is_planned_at_his_eyes() {
+        let sim = liner_at_cf(56.0, 4.0, 30.0, 3.0);
+        let p = sim.f[CF].belief.clone().unwrap();
+        // Where it first comes down within his reach overhead: close in front of him.
+        let top = (0..300).map(|k| p.at(sim.t + 0.01 * k as f64)).find(|(r, v)| r.z <= CATCH_MAX_Z && v.z < 0.0).expect("fixture: comes down").0;
+        assert!((top.y - 80.0).abs() < 4.0, "fixture: within his reach overhead {:.1} m from him", top.y - 80.0);
+        let (t, at) = sim.intercept_scan(CF, &p).0.expect("a standing take");
+        let (b, _) = p.at(t);
+        assert!(b.z <= EYE_H + 1e-9 && b.z >= EYE_H - 0.3, "planned with the ball {:.2} m up at ({:.1}, {:.1})", b.z, at.x, at.y);
+    }
+
+    // A liner he can reach only overhead before it comes down: the take at his eyes is out of
+    // his reach in time (2.1 m behind him, 0.37 s away from a stand), so he still plans the
+    // overhead take (the last-moment stretch of McLeod & Dienes 1996, fn. 7), not a ball on
+    // the hop.
+    #[test]
+    fn a_liner_he_can_reach_only_overhead_is_still_planned_in_the_air() {
+        let sim = liner_at_cf(71.0, 4.0, 30.0, -4.0);
+        let p = sim.f[CF].belief.clone().unwrap();
+        let down = p.first_bounce().expect("fixture: it comes down").0;
+        let (t, _) = sim.intercept_scan(CF, &p).0.expect("a standing take");
+        let (b, _) = p.at(t);
+        assert!(t < down && b.z > EYE_H && b.z <= CATCH_MAX_Z, "planned at {:.2} s ({:.2} s before it comes down) with the ball {:.2} m up", t - sim.t, down - t, b.z);
     }
 
     /// The centre fielder (average) at rest at (0, 80), and a grounder at `speed` toward the
