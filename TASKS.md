@@ -23,7 +23,7 @@ Status: `[ ]` not started · `[~]` partly done · `[?]` needs an owner decision
 - **Delivery:** rebuilt 12-01; owner to watch.
 - Swing motion: per-batter stance, style; no strip frame of recovery or check swing.
 
-**Open (ledger §5):** double plays 13.0% (MLB 9.8%).
+**Open (ledger §5):** double plays 13% (MLB 9.8%).
 
 ---
 
