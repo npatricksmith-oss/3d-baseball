@@ -837,7 +837,9 @@ pub struct BbPark {
     pub bases: [[f32; 2]; 3],
     /// Front edge of the pitcher's rubber, m from the rear point of home along +Y.
     pub rubber_m: f32,
-    /// The ground is infield dirt within this distance of the rear point of home, grass beyond.
+    /// The outer grass line of the infield dirt: this radius about the center of the pitcher's
+    /// plate (OBR 2.01(a)). Inside it the infield grass, mound, home circle, base cuts and base
+    /// paths follow OBR Appendix 1 Diagram 1 (`bb_physics::ground::Field::surface_at`).
     pub dirt_radius_m: f32,
     /// Heights, m: the outfield fence, the stands' wall in foul ground, the screen over the
     /// walls behind home, and a dugout's roof (a ball under it goes into the dugout).
@@ -1322,8 +1324,11 @@ mod tests {
                         assert!(off(d.hand_from) < 1.85, "play {}: his hand {} m out at take-off", info.play_index, off(d.hand_from));
                         if d.touched == 1 {
                             assert!(off(d.hand_to) < 1e-3, "play {}: a touch off the bag", info.play_index);
-                            if d.end_in_s < -0.1 {
-                                assert!((a.pos[0] - bag[0]).hypot(a.pos[1] - bag[1]) < 0.05, "play {} at {t:.2} s: {:#x} off the bag while down", info.play_index, d.agent);
+                            // One 0.1 s track sample after the first tick on which he is down on
+                            // the bag (the dive ends between ticks, so up to one 1/60 s tick later):
+                            // game 6 play 208 at the 2026-12-04 batting (note §37) is 0.105 s past.
+                            if d.end_in_s < -(0.1 + 1.0 / 60.0) {
+                                assert!((a.pos[0] - bag[0]).hypot(a.pos[1] - bag[1]) < 0.05, "play {} at {t:.2} s: {:#x} off the bag while down by {} m (base {}, end_in {}, since {})", info.play_index, d.agent, (a.pos[0] - bag[0]).hypot(a.pos[1] - bag[1]), d.base, d.end_in_s, d.since_s);
                             }
                         } else {
                             assert!(off(d.hand_to) > 0.2, "play {}: no touch, yet his hand on the bag", info.play_index);
@@ -1688,7 +1693,7 @@ mod tests {
         assert_eq!(park.poles[0], park.wall[0].from);
         assert_eq!(park.poles[1], park.wall[BB_PARK_FENCE_PIECES].from);
         assert!((park.rubber_m as f64 - 60.5 * 0.3048).abs() < 1e-3);
-        let edge = park.dirt_radius_m as f64;
+        let edge = bb_physics::ground::PLATE_CENTER_M + park.dirt_radius_m as f64;
         assert_eq!(f.surface_at(0.0, edge - 0.01), bb_physics::ground::DIRT);
         assert_eq!(f.surface_at(0.0, edge + 0.01), bb_physics::ground::GRASS);
         assert_eq!((park.fence_height_m, park.foul_wall_height_m, park.backstop_height_m, park.dugout_roof_m), (f.wall_height as f32, f.foul_wall_height as f32, f.backstop_height as f32, f.dugout_roof_m as f32));

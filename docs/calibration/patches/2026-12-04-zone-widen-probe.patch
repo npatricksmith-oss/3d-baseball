@@ -1,0 +1,23 @@
+Probe-only (plate-discipline note §37, 2026-12-04): BB_ZONE_WIDEN m widens the zone in the batter's decision (both decide calls). Not merged.
+diff --git a/sim/crates/bb_game/src/pa.rs b/sim/crates/bb_game/src/pa.rs
+index b2bc531..af2568a 100644
+--- a/sim/crates/bb_game/src/pa.rs
++++ b/sim/crates/bb_game/src/pa.rs
+@@ -588,7 +588,7 @@ pub fn simulate_pitch_ctx(mu: &Matchup, sc: &Scouting, count: Count, seed: u64,
+     };
+     let t_aim_plan = aim_of(&bank, &aim).1;
+     let doubt = doubt_at(&bank, t_now, t_aim_plan, t_now, t_aim_plan);
+-    let dec = batter::decide(&post, &doubt, aim, count, zone, &mu.discipline, own, 0.0, mu.env.ball.radius);
++    let dec = batter::decide(&post, &doubt, aim, count, zone, &mu.discipline, own, 0.0, mu.env.ball.radius + std::env::var("BB_ZONE_WIDEN").ok().map(|v| v.parse::<f64>().unwrap()).unwrap_or(0.0));
+ 
+     // ---- Swing: planned and executed at commit, then adjusted causally (agent-models §3.6).
+     let mut swing_res = SwingResult::NoSwing;
+@@ -646,7 +646,7 @@ pub fn simulate_pitch_ctx(mu: &Matchup, sc: &Scouting, count: Count, seed: u64,
+                 // His bat has already moved toward his new estimate, so the limit counts from
+                 // where it is now (approximately: the remaining budget from his commit plan).
+                 let doubt2 = doubt_at(&bank, t_now, t_aim, t_commit, t_aim0);
+-                let d2 = batter::decide(&post2, &doubt2, dom, count, zone, &mu.discipline, own, 0.0, mu.env.ball.radius);
++                let d2 = batter::decide(&post2, &doubt2, dom, count, zone, &mu.discipline, own, 0.0, mu.env.ball.radius + std::env::var("BB_ZONE_WIDEN").ok().map(|v| v.parse::<f64>().unwrap()).unwrap_or(0.0));
+                 let sitting_on_it = approach == batter::Approach::Sit && d2.heart;
+                 if d2.ev_swing - d2.ev_take < -batter::CHECK_THETA_RUNS && !sitting_on_it {
+                     // Brake after motor latency; the rules judge the result (rules-spec §4.5).

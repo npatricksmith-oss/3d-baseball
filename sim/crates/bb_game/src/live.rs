@@ -1283,8 +1283,9 @@ struct Track {
     next_look: f64,
     /// What he sees the ball doing (agent-models §5.1, across the bounces).
     phase: Phase,
-    /// Rolling: how fast he believes it slows, m/s² (μ_r·g of the surface it began to roll on).
-    roll_decel: f64,
+    /// Rolling: the field whose surfaces' rolling law he believes it slows by (the world's law,
+    /// physics-spec §9.2: μ_r·g + drag·v of the surface under it).
+    roll_field: Option<bb_physics::ground::Field>,
     /// After a bounce: the spin he believes the bounce left it with (his own bounce law).
     w: Vec3,
 }
@@ -1323,7 +1324,7 @@ impl Track {
         for k in 0..4 {
             p[TB + k][TB + k] = 1.0;
         }
-        Track { ball, t, x, b: [0.0; 4], p, looks: 0, next_look: t, phase: Phase::First, roll_decel: 0.0, w: Vec3::ZERO }
+        Track { ball, t, x, b: [0.0; 4], p, looks: 0, next_look: t, phase: Phase::First, roll_field: None, w: Vec3::ZERO }
     }
 
     /// A rolling ball (agent-models §5.1): its height is the ball's radius and its vertical
@@ -1361,7 +1362,7 @@ impl Track {
     /// learned acceleration back at its prior; his persistent error carried; the spin his law
     /// leaves it with kept for the next bounce (`w`). `first`: the ball's first bounce (it
     /// comes off its first flight with the typical spin); `rolls`: he sees it roll from here,
-    /// and the rolling law is set (`roll_decel`).
+    /// and the rolling law is set (`roll_field`).
     fn bounce(&mut self, env: &FlightEnv, field: &Field, t_contact: f64, first: bool, rolls: bool) {
         let radius = env.ball.radius;
         // (1) On the ground at the touch: a measurement of the height.
@@ -1435,13 +1436,8 @@ impl Track {
         self.w = bb_physics::ground::bounce(env, BallState { r: on, v, w }, &surf, (0.0, 0.0)).w;
         self.phase = if rolls { Phase::Roll } else { Phase::Hop };
         if rolls {
-            // The world's rolling law, set where it begins to roll: mu_r*g of the surface there,
-            // or, if it would roll into the wall, the even slowing that stops it there.
-            let vh = Vec3::new(v_out.x, v_out.y, 0.0);
-            self.roll_decel = match bb_physics::ground::roll_from(field, on, vh, surf.mu_r * bb_math::units::G, self.t, radius).first() {
-                Some(bb_physics::ground::Segment::Roll { decel, .. }) => *decel,
-                _ => surf.mu_r * bb_math::units::G,
-            };
+            // The world's rolling law: μ_r·g + drag·v of the surface under it (physics-spec §9.2).
+            self.roll_field = Some(*field);
             for k in 6..8 {
                 self.p[k][k] = ROLL_SLOW_PRIOR * ROLL_SLOW_PRIOR;
             }
@@ -1517,9 +1513,8 @@ impl Track {
     }
 
     /// A rolling ball's estimate run on to `t` (agent-models §5.1, rolling): slowing along its
-    /// way by the world's rolling law as he believes it was set where it began to roll
-    /// (`roll_decel`: μ_r·g of the surface there, or the even slowing that stops it at the wall),
-    /// less the learned extra acceleration along it ([`roll_slowing`]), until it stops; no
+    /// way by the world's rolling law (μ_r·g + drag·v of the surface under it, physics-spec
+    /// §9.2; he does not foresee a stop at the wall), less the learned extra acceleration along it ([`roll_slowing`]), until it stops; no
     /// gravity. P by the step's Jacobian in the level position, velocity and learned
     /// acceleration (central differences: a ball that stops within a step no longer moves with
     /// them), the learned acceleration drifting as white noise of intensity `ROLL_DRIFT`.
@@ -1534,10 +1529,12 @@ impl Track {
             if sp <= 0.0 {
                 return s;
             }
-            let decel = roll_slowing(tr.roll_decel, v, a);
-            let go = h.min(sp / decel);
-            let (dir, d) = (v * (1.0 / sp), sp * go - 0.5 * decel * go * go);
-            let vn = dir * (sp - decel * go).max(0.0);
+            let surf = tr.roll_field.map_or(bb_physics::ground::GRASS, |f| f.surface_at(s[0], s[1]));
+            let decel = roll_slowing(surf.mu_r * bb_math::units::G, v, a);
+            let go = h.min(bb_physics::ground::roll_stop_time(sp, decel, surf.drag));
+            let dir = v * (1.0 / sp);
+            let (d, vs) = bb_physics::ground::roll_at(sp, decel, surf.drag, go);
+            let vn = dir * vs;
             [s[0] + dir.x * d, s[1] + dir.y * d, vn.x, vn.y, s[4], s[5]]
         };
         while t - tr.t > 1e-9 {
@@ -1756,8 +1753,13 @@ impl Look {
 /// rolling law's `decel` less the learned extra acceleration `a` along its way, m/s² (at least
 /// a tenth of the law's: a rolling ball does not speed up).
 fn roll_slowing(decel: f64, v: Vec3, a: Vec3) -> f64 {
-    let dir = Vec3::new(v.x, v.y, 0.0).normalized();
-    (decel - a.dot(dir)).max(0.1 * decel)
+    (decel - roll_less(v, a)).max(0.1 * decel)
+}
+
+/// The learned extra acceleration `a` along a rolling ball's way: what he takes off the
+/// world's rolling law (agent-models §5.1, rolling).
+fn roll_less(v: Vec3, a: Vec3) -> f64 {
+    a.dot(Vec3::new(v.x, v.y, 0.0).normalized())
 }
 
 /// A square matrix made exactly symmetric (the mean of it and its transpose).
@@ -3992,7 +3994,7 @@ impl<'a> Sim<'a> {
         let fd = &self.f[i];
         let r = if let Some(tr) = self.track_now(i) {
             // His running estimate, flown on with his own physics (agent-models §5.1).
-            self.fly_estimate(tr.r(), tr.v(), tr.x[2], tr.phase, roll_slowing(tr.roll_decel, tr.v(), tr.x[2]), tr.w)
+            self.fly_estimate(tr.r(), tr.v(), tr.x[2], tr.phase, roll_less(tr.v(), tr.x[2]), tr.w)
         } else {
             let view = (self.t - self.inp.t_contact - fd.a.reaction).max(0.0);
             let ground = self.ground_seen().map(|(since, at, z)| GroundCue { since, at, z, decl_sigma: fd.a.ground_decl_sigma });
@@ -4057,16 +4059,16 @@ impl<'a> Sim<'a> {
     /// A ball believed at `r` going `v` now, flown on with the observer's own physics, the
     /// spin he believes for it in its phase (as the snapshot read is flown) and the extra
     /// acceleration `a` he has learned his model is missing. Never from below the ground
-    /// (agent-models §5.1). A rolling ball rolls on from where he believes it is, slowing at
-    /// `roll_decel` (the world's rolling law, `bb_physics::ground::roll_from`).
-    fn fly_estimate(&self, r: Vec3, v: Vec3, a: Vec3, phase: Phase, roll_decel: f64, spin: Vec3) -> BallPath {
+    /// (agent-models §5.1). A rolling ball rolls on from where he believes it is, slowing by
+    /// the world's rolling law less `roll_less` along it (`bb_physics::ground::roll_from`).
+    fn fly_estimate(&self, r: Vec3, v: Vec3, a: Vec3, phase: Phase, roll_less: f64, spin: Vec3) -> BallPath {
         let radius = self.inp.env.ball.radius;
         if phase == Phase::Roll {
             let vh = Vec3::new(v.x, v.y, 0.0);
-            let segments = if vh.norm() > 0.0 && roll_decel > 0.0 {
-                bb_physics::ground::roll_from(self.inp.field, Vec3::new(r.x, r.y, radius), vh, roll_decel, self.t, radius)
+            let segments = if vh.norm() > 0.0 {
+                bb_physics::ground::roll_from(self.inp.field, Vec3::new(r.x, r.y, radius), vh, roll_less, self.t, radius)
             } else {
-                vec![bb_physics::ground::Segment::Roll { t0: self.t, r0: Vec3::new(r.x, r.y, radius), v0: Vec3::ZERO, decel: 1.0, t_stop: self.t }]
+                vec![bb_physics::ground::Segment::Roll { t0: self.t, r0: Vec3::new(r.x, r.y, radius), v0: Vec3::ZERO, decel: 1.0, drag: 0.0, t_stop: self.t }]
             };
             return BallPath { segments, bounces: vec![(self.t, r.x, r.y)], walls: Vec::new() };
         }
@@ -4288,7 +4290,7 @@ impl<'a> Sim<'a> {
     /// already: the filter carries it as a state, so it needs no term of its own.
     fn track_doubt(&self, tr: &Track, from: Vec3) -> f64 {
         let land_a = |r: Vec3, v: Vec3, acc: Vec3| {
-            let p = self.fly_estimate(r, v, acc, tr.phase, roll_slowing(tr.roll_decel, v, acc), tr.w);
+            let p = self.fly_estimate(r, v, acc, tr.phase, roll_less(v, acc), tr.w);
             match p.first_bounce() {
                 Some((_, x, y)) => Vec3::new(x, y, 0.0),
                 None => {
@@ -10930,7 +10932,7 @@ mod tests {
     }
 
     // agy review 2026-11-16 P2-3: a hard bouncer down the first-base side that leaves the field
-    // over the foul-ground wall short of the bag (the reviewer's ball: 35 m/s, 12° off the
+    // over the foul-ground wall short of the bag (the reviewer's ball: 35 m/s, now 40, 12° off the
     // first-base axis toward foul ground, driven down). Its path past the wall crosses the
     // bag's line in the stands; that crossing must not be sent, or the play ends as a foul
     // without the ball ever being dead out of play.
@@ -10944,10 +10946,13 @@ mod tests {
         let a = 12f64.to_radians();
         let along = |x: f64, y: f64| (x + y) / core::f64::consts::SQRT_2;
         let mut found = 0;
-        for seed in 0..300u64 {
+        for seed in 0..3000u64 {
             let mut st = fx.st.clone();
             let mut inp = input(&fx, vec![RunnerIn { id: fx.st.batter, base: 0, speed: 8.2, tau_s: bb_agents::running::LEAGUE_TAU_S }]);
-            inp.ball = BallState { r: Vec3::new(0.0, 0.5, 0.5), v: Vec3::new(35.0 * a.cos(), 35.0 * a.sin(), -14.0), w: Vec3::ZERO };
+            // 40 m/s since the rule-book infield (2026-12-04): foul ground is grass, which slows
+            // the reviewer's 35 m/s ball so that it rolls into the dugout short of the bag's line
+            // on every seed; at 40 m/s one seed in 3,000 still gives the case.
+            inp.ball = BallState { r: Vec3::new(0.0, 0.5, 0.5), v: Vec3::new(40.0 * a.cos(), 40.0 * a.sin(), -14.0), w: Vec3::ZERO };
             inp.seed = seed;
             let path = batted_path(&fx.env, &fx.field, inp.ball, inp.t_contact, |k, surf| {
                 let mut r = rng(seed, inp.play, 0x0200, Purpose::SurfaceBounce, k);
@@ -10967,7 +10972,10 @@ mod tests {
             }
             assert!(out.events.iter().any(|e| matches!(e, Event::BallDead { reason: bb_rules::DeadBall::OutOfPlay })), "seed {seed}: never dead out of play: {:?}", out.events);
         }
-        assert!(found > 0, "no seed gave the reviewer's case");
+        // One seed in 3,000 gives the case since the rule-book infield (review 2026-12-04 P3-7):
+        // if a ground change takes it away, set the ball so that no seed search is needed.
+        eprintln!("seeds giving the reviewer's case: {found}");
+        assert!(found > 0, "no seed gave the reviewer's case (fragile: see the comment above)");
     }
 
     /// A fly ball to center; perfect hands, so glove noise decides nothing in these tests.
@@ -13597,7 +13605,7 @@ mod tests {
     /// the world's throw, the same physics flown along the real line in the reference park: home
     /// from across the outfield (spray −40° to +40°) and third from left to centre, through a
     /// cutoff man about 45 ft out; and home from deep past the relay man's spot. The bounds are
-    /// tight enough to reject the plain table: home within 0.02 s; to third within 0.03 s and
+    /// tight enough to reject the plain table: home within 0.03 s; to third within 0.03 s and
     /// nearer the world on average than the plain table is.
     #[test]
     fn the_cut_tables_match_the_worlds_cuttable_throw() {
@@ -13615,7 +13623,10 @@ mod tests {
                     let from = Vec3::new(r * deg.to_radians().sin(), r * deg.to_radians().cos(), 0.0);
                     let d_home = from.norm();
                     let (w, b) = (world(from, Vec3::ZERO, through_spot(d_home), v), direct_time(v, d_home, Cut::Through));
-                    assert!(w.is_finite() == b.is_finite() && (!w.is_finite() || (w - b).abs() < 0.02), "home from {deg}° {ft} ft at {v}: world {w:.3} s, belief {b:.3} s");
+                    // 0.03 s since the rule-book infield (2026-12-04): a throw home now bounces on
+                    // grass, the mound or the home circle by where it lands, so the time steps along
+                    // the 5-m table (worst 0.020 s here); the plain table misses by 0.038 s or more.
+                    assert!(w.is_finite() == b.is_finite() && (!w.is_finite() || (w - b).abs() < 0.03), "home from {deg}° {ft} ft at {v}: world {w:.3} s, belief {b:.3} s");
                     if deg <= 0.0 {
                         let third = base_pos(3);
                         let d3 = (third - from).norm();
@@ -13633,7 +13644,9 @@ mod tests {
             let from = Vec3::new(0.0, ft * 0.3048, 0.0);
             let d = from.norm();
             let (w, b) = (world(from, Vec3::ZERO, cut_spot(d), v), direct_time(v, d, Cut::Relay));
-            assert!((w - b).abs() < 0.02, "home from {ft} ft past the relay man at {v}: world {w:.3} s, belief {b:.3} s");
+            // 0.04 s since the rule-book infield (the relay's throw bounces across surface edges;
+            // 0.034 s at 300 ft); the plain throw does not reach.
+            assert!((w - b).abs() < 0.04, "home from {ft} ft past the relay man at {v}: world {w:.3} s, belief {b:.3} s");
         }
     }
 

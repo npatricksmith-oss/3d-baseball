@@ -85,3 +85,34 @@ No baseball bounce on a field surface below 25° was found.
 Owner supplied Brosnan, *Effects of Varying Surface Conditions on Baseball Field Playing Quality*, PhD dissertation, Penn State, 2007. Pennbounce could be set at 0.26 rad (15°), but every baseball measurement in it is at 0.44 or 0.61 rad (p. 69, Table 3: 0.539 and 0.443, all surfaces). It cites low-angle pace on cricket pitches (rolled clay): 0.75–0.91 at 0.24 rad (14°) and 32.0 m/s (Baker et al. 1998), and 0.834–0.907 (Adams et al. 2005) with about a 10% loss at 0.28 rad (16°). It also states that skinned infields lose more speed than cricket pitches (p. 220 and the skinned-infield survey section).
 
 The sim's bounce, spinless (`pace_angle` throwaway example): at 14° and 32 m/s, dirt 0.734, grass 0.717; at 16°, 0.697 / 0.679; at 25°, 0.586 / 0.520 (fitted). So at a hard grounder's impact angle the sim's infield is at or just below the bottom of the cricket range, which is what a slower surface should give. **This check finds no sign that the sim's low-angle bounce keeps too much speed.** The unsourced parts left on a hard grounder's way through the infield are the rolling resistance on dirt (0.22) and when a hopping ball changes to rolling (`ROLL_VZ`).
+
+## 11. The infield laid out by the rule book; the gap at the same launch angle (2026-12-04)
+
+Branch `claude/project-thread-3kgz8s` (main `3c1736b` with the branch above merged in: the rolling law changes at a surface edge, grass drag off).
+
+**Rule-book fix.** The game's infield dirt was a 95-ft circle about home, so the whole diamond was dirt and the skin behind second ended at 95 ft. OBR 2.01(a) puts the outer grass line at a 95-ft radius about the center of the pitcher's plate (155.75 ft from home straight to center), and Appendix 1 (Diagrams 1 and 3) shows grass inside the diamond, with dirt only in the 26-ft home circle, the 18-ft mound, 13-ft cuts about the bases and 6-ft base paths. Built as `Field::surface_at` (physics-spec §9.1 "Reference layout"; test `infield_surfaces_follow_the_rule_book`).
+
+| 600 games (seeds 0 and 1000) | main | + roll law switch | + rule-book infield |
+|---|---:|---:|---:|
+| Runs per team-game | 2.80 [2.62] | 2.81 [2.62] | 2.70 [2.73] |
+| GB hit rate | .245 [.230] | | .231 [.223] |
+| First to third, all singles (`runner_timing`) | 22.0% | | 23.3% |
+
+The changes are within run-to-run noise (about ±1 point on first to third). Straight-in CF/RF grounders are picked up at the same times as before (median secure 3.80 / 3.20 / 3.12 / 2.73 s for <80 / 80–90 / 90–100 / 100+ mph).
+
+**Grass drag again, now that the diamond is grass.** c = 0.15 and 0.30 1/s: secure 4.09 / 3.37 / 3.12 / 2.74 and 4.33 / 3.56 / 3.26 / 2.88 s; first to third 24.8% and 26.1%; straight-in CF/RF took third 10% and 13% (MLB 21–31%). As in §7, the drag slows soft grounders and hardly moves hard ones. Left off.
+
+**Fielded depth at the same exit velocity and launch angle.** Savant 2024 regular-season singles (April–September, 25,860), grounders (launch < 10°) fielded straight in by CF or RF, against the sim (`runner_timing`, this branch), median distance from home by 10-mph and 5° bins. Where both have 10 or more balls or close to it, the depths agree within about 10 ft (100+ mph: 5–10° MLB 267 / sim 263 ft, 0–5° 255 / 253, −5–0° 249 / 258; 90–100 mph: 5–10° 256 / 257, 0–5° 248 / 252, −5–0° 251 / 254). So §2's "the sim fields grounders 5–40 ft deeper" came from the mix of launch angles (at 100+ mph the sim has 50% of these grounders at 5–10°, MLB 39%), not from the ball's way along the ground. That mix is the batter's, not this item's.
+
+**The timed MLB grounders at their own launch angle and depth** (of-throw-video §3; launch, depth and angle from Savant's game feed):
+
+| Play | EV, launch | Fielded | MLB pickup | Sim, same EV and launch bin |
+|---|---|---|---:|---|
+| q09 | 108.5 mph, 3° | 215 ft | 2.88 s | 2.75 s at 253 ft |
+| p26 | 101.2, 4° | 254 ft | 3.57 | 2.75 at 253 ft |
+| p30 | 101.4, −1° | 228 ft | 3.80 | 2.70 at 258 ft |
+| p11 | 96.8, −13° | 249 ft | 4.50 | 3.33 at 238 ft |
+| q19 | 81.1, −19° | 219 ft | 4.25 | 3.32 at 237 ft |
+| q01 | 71.2, −4° | 278 ft | 4.40 | 3.58 at 230 ft |
+
+At the same exit velocity, launch angle and depth, the MLB ball reaches the outfielder 0.5–1.4 s later in five of six plays (q09 by about 0.5 s, allowing for its shallower pickup). So the gap is on the ball's way through the infield and onto the grass, as §7 said, now with launch angle held equal. The lab bounce data (§9–§10) do not show a faster bounce. What is left without a source is how a fast, low ball slows in grass: the sim's hard grounder hops three times in the first 20–35 m and then "rolls" at 25–30 m/s at a constant 0.28 g; a ball whose lower part runs through the grass blades at that speed may lose much more. No measurement of that was found (searches of turf literature: ball-roll tests are at 2–5 m/s).

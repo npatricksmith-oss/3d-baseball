@@ -59,12 +59,14 @@ impl Default for Perception {
     }
 }
 
-/// Grade-50 Discipline bias b [E]: how strongly a batter leans to "strike" on a pitch he is
-/// unsure of. 0.9 → 1.4 (2026-12-02, owner Q94) with the pitchers' MLB zone targets, fitted to
-/// O-Swing (28.9%, MLB 2024 28.5%; walks 11.1% → 8.5%). It is a uniform lean: it also lifts
-/// in-zone swings (Z-Swing 64.6% → 70.9%, MLB 67.8%) and waste-band swings (8.6% → 11.1%, MLB
-/// 7.7% on the same band rule). Refit with the perception scale (plate-discipline note §8).
-pub const DISCIPLINE_B50: f64 = 1.4;
+/// Grade-50 Discipline bias b: 0, an honest strike judgment (owner Q112, 2026-12-04). The lean
+/// of +1.4 (with sharpness 0.5; set 2026-11-11 and 2026-12-02 to raise chases, no source) made a
+/// pitch he believed 12% likely a strike look 43% likely, so with two strikes he swung at 40% of
+/// pitches far off the plate (MLB 8%); his type read and contact belief are honest by his own
+/// evidence (plate-discipline note §35).
+pub const DISCIPLINE_B50: f64 = 0.0;
+/// Grade-50 Discipline sharpness c: 1, calibrated (owner Q112; was 0.5, note §35).
+pub const DISCIPLINE_C50: f64 = 1.0;
 
 /// `Discipline`: logit(P̃) = c_D·logit(P) + b_D (agent-models §3.5).
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -75,7 +77,7 @@ pub struct Discipline {
 
 impl Default for Discipline {
     fn default() -> Self {
-        Self { c: 0.5, b: DISCIPLINE_B50 }
+        Self { c: DISCIPLINE_C50, b: DISCIPLINE_B50 }
     }
 }
 
@@ -796,13 +798,14 @@ pub enum Approach {
 /// (plate-discipline note §19): 0-0 49.5, 1-0 63.9, 2-0 65.4, 3-0 18.8, 0-1 81.4, 1-1 84.2,
 /// 2-1 84.2, 3-1 81.9 (two strikes 93.2: no approach). Where the weighing batter swings at more
 /// heart pitches than MLB, the excess is a take share; where at fewer, a sit share, fitted on the
-/// decision as it is (note §34). One share per count, independent of location and type (note
+/// decision as it is (note §34; refitted with the honest Discipline of owner Q112, note §37,
+/// `approach_fit_probe` 150 games). One share per count, independent of location and type (note
 /// §19–§20). A rating can later move it.
 pub const APPROACH_SHARE: [[(f64, f64); 3]; 4] = [
-    [(0.467, 0.0), (0.155, 0.0), (0.0, 0.0)],
-    [(0.270, 0.0), (0.075, 0.0), (0.0, 0.0)],
-    [(0.0, 0.328), (0.0, 0.605), (0.0, 0.0)],
-    [(0.0, 0.206), (0.0, 0.867), (0.0, 0.0)],
+    [(0.406, 0.0), (0.072, 0.0), (0.0, 0.0)],
+    [(0.108, 0.0), (0.0, 0.566), (0.0, 0.0)],
+    [(0.0, 0.443), (0.0, 0.804), (0.0, 0.0)],
+    [(0.0, 0.216), (0.0, 0.885), (0.0, 0.0)],
 ];
 
 /// The approach for one pitch at count `c`, from one uniform draw `u` in [0, 1).

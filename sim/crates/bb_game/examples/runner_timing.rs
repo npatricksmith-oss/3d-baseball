@@ -277,7 +277,7 @@ fn row(
     if !(7..=9).contains(&pos) {
         return Vec::new();
     }
-    let Some((_, launch, _)) = step.record.batted else {
+    let Some((ev_mps, launch, spray)) = step.record.batted else {
         return Vec::new();
     };
     let ball_type = match launch.to_degrees() {
@@ -457,6 +457,15 @@ fn row(
                 ]
                 .into_iter()
                 .chain((0..7).map(|i| number(delays.map(|d| d[i]))))
+                .chain([
+                    number(Some(mps_to_mph(ev_mps))),
+                    number(Some(launch.to_degrees())),
+                    number(Some(spray.to_degrees())),
+                    number(Some(pickup.x)),
+                    number(Some(pickup.y)),
+                    number(Some(field_track[0].1.x)),
+                    number(Some(field_track[0].1.y)),
+                ])
                 .collect::<Vec<_>>()
                 .join(","),
             )
@@ -706,7 +715,8 @@ fn main() {
         "actual_margin_s,sent,outcome,out_s,eligible,occupied,read_s,lead_saved_s,accel_cost_s,",
         "extra_runner_s,benchmark_exchange_s,benchmark_flight_s,benchmark_cutoff,",
         "benchmark_ball_s,margin_s,lead_gain_s,rolling_gain_s,joint_gain_s,contact_mps,coast_m,",
-        "read_debt_s,air_debt_s,ground_hold_debt_s,traffic_debt_s,bag_hold_debt_s,other_hold_debt_s,run_debt_s"
+        "read_debt_s,air_debt_s,ground_hold_debt_s,traffic_debt_s,bag_hold_debt_s,other_hold_debt_s,run_debt_s,",
+        "ev_mph,la_deg,spray_deg,pickup_x,pickup_y,fielder_x0,fielder_y0"
     ));
     for line in rows {
         println!("{line}");
