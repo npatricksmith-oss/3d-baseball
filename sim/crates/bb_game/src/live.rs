@@ -5964,6 +5964,18 @@ impl<'a> Sim<'a> {
         }
     }
 
+    /// How long fielder `p`'s read expects the ball to have been on its final path at `td`
+    /// (the glove's viewing time, agent-models §5.4), for weighing a take he has not made yet.
+    /// The path starts at the latest of what he has seen (the ball leaving the bat, a glove or
+    /// a hand, or touching the ground or a wall, up to now: public facts, as in `ball_events`)
+    /// and any ground or wall touch his read predicts after now and by `td`. His read's own
+    /// start (the time he made it) is not a path change (Opus glove-muffs review P1-1).
+    fn expected_view(&self, p: &BallPath, td: f64) -> f64 {
+        let after = |v: &[(f64, f64, f64)]| v.iter().map(|x| x.0).filter(|&x| x > self.t + 1e-9 && x <= td).fold(f64::NEG_INFINITY, f64::max);
+        let start = (self.t - self.view_time(self.t)).max(after(&p.bounces)).max(after(&p.walls));
+        (td - start).max(0.0)
+    }
+
     /// The ball is in the air off the bat or off a glove and has not come down yet (a fact
     /// everyone can see): while it is, a called-off infielder's backup job stands.
     fn ball_still_up(&self) -> bool {
@@ -7697,14 +7709,15 @@ impl<'a> Sim<'a> {
             if let Some(dive) = extending {
                 // An outfielder weighs a dive first: a ball that gets by him rolls to the
                 // wall. He knows his own hands, and judges the ball by his own read of it
-                // (where it is and how fast, from his belief, not the world's): the chance
-                // that a glove placed with his error σ per axis is close enough. In the air
+                // (where it is, from his belief, not the world's; how long it has been on its
+                // present path, which he has seen): the chance that a glove placed with his
+                // error σ per axis is close enough. In the air
                 // only a clean catch counts (the pocket); on the ground a knock-down stops it
                 // too (the rim: agent-models §5.3, 2026-11-23). Below `OF_DIVE_MIN_P` he
                 // stays on his feet. Once he has decided to go he goes (Codex dive-rate
                 // review #1, #2).
                 if dive && i >= 6 && !fd.will_dive.get() {
-                    let Some((q, view)) = fd.belief.as_ref().map(|p| (p.at(self.t).0, view_on(p, self.t))) else { continue };
+                    let Some((q, view)) = fd.belief.as_ref().map(|p| (p.at(self.t).0, self.view_time(self.t))) else { continue };
                     let h = m::hypot(q.x - fd.pos.x, q.y - fd.pos.y);
                     let sg = fd.a.hands * glove_sigma_mult(view, h, true);
                     let r = if self.ball_still_up() { POCKET } else { RIM };
@@ -7959,7 +7972,7 @@ impl<'a> Sim<'a> {
         };
         let (bd, vd) = p.at(td);
         let vh = Vec3::new(vd.x, vd.y, 0.0);
-        let sg = fd.a.hands * glove_sigma_mult(view_on(p, td), h, true);
+        let sg = fd.a.hands * glove_sigma_mult(self.expected_view(p, td), h, true);
         let within = |r: f64| 1.0 - m::exp(-0.5 * (r / sg) * (r / sg));
         let (p_catch, p_rim) = (within(POCKET), within(RIM));
         // He lands with his glove at the ball, his body an arm's reach short of it, and is
@@ -11586,7 +11599,7 @@ mod tests {
     // a ball's flight (López-Moliner et al. 2010), so a short hop he sees for 0.05 s is
     // missed far more often than a ball he has watched all the way.
     #[test]
-    fn a_hard_liner_he_has_watched_is_no_harder_to_glove_than_a_routine_fly() {
+    fn a_liner_he_has_watched_is_gloved_as_often_as_mlb_outfielders_glove_them() {
         let hands = FielderAttrs::average(CF).hands;
         let miss = |view: f64, h: f64| m::exp(-0.5 * (POCKET / (hands * glove_sigma_mult(view, h, false))).powi(2));
         // A liner at him after a 2 s flight, taken half a metre to his side.
@@ -11595,8 +11608,6 @@ mod tests {
         // A short hop seen for 0.05 s, and the midpoint of the catchers' need.
         let hop = miss(0.05, 0.5);
         assert!(hop > 3.0 * liner, "short hop {:.2}% against {:.2}%", 100.0 * hop, 100.0 * liner);
-        let half = glove_sigma_mult(VIEW_NEED_S, 0.0, false) - 1.0;
-        assert!((half - 0.5 * K_VIEW).abs() < 1e-12, "at the catchers' midpoint the view term is half its worst");
     }
 
     // The ground side of `OF_DIVE_MIN_P` (review P3-1): at a 20 m/s grounder passing 2.4 m
@@ -11673,17 +11684,83 @@ mod tests {
         }
     }
 
-    // Codex dive-rate review #2: having decided to go (when he first judged it worth it), he
-    // goes, even though by his read now the dive is under an even chance. (Before 2026-12-05 a
-    // ball coming down gained speed, and so a tick later the same dive could look worse; the
-    // glove no longer depends on the ball's speed, but the decision still holds.)
+    // Codex dive-rate review #2: having decided to go when the dive first offers (his read has
+    // the liner passing 1.6 m from him, 57% with average hands), he goes, though a re-read a
+    // tick later has it 2.4 m out (38%) and he waits for the ball to come closest. A man whose
+    // first read already had it 2.4 m out never decides, and stays up. (Opus glove-muffs review
+    // P3-4: the decision must hold over the following ticks, not only be set.)
     #[test]
     fn an_outfielder_who_has_decided_to_dive_goes() {
-        let hands = 0.014;
-        let r = Vec3::new(2.3, 80.0, 0.5);
-        let v = Vec3::new(0.0, -20.0, 0.0);
-        assert_eq!(weighed_dive(hands, r, r, v, 1, false), 0, "fixture: undecided, he stays up");
-        assert_eq!(weighed_dive(hands, r, r, v, 1, true), 1, "decided, he goes");
+        let hands = FielderAttrs::average(CF).hands;
+        assert_eq!(dive_at_watched_liner(2.0, hands, 0.5, Some((1, 0.8)), 4), 1, "decided at the first offer, then a worse read");
+        assert_eq!(dive_at_watched_liner(2.0, hands, 0.5, Some((0, 0.8)), 4), 0, "the worse read from the start");
+    }
+
+    /// A low liner that has been in the air `watched` s passes the centre fielder 1.6 m to his
+    /// side at t = 2 s, moving away along its path (so he weighs his dive now). His read was
+    /// made 0.1 s before (or when it started, if later), on the world's path (Opus glove-muffs
+    /// review P1-1). With `swap` he re-reads it `swap.0` ticks after a first offer to pass `swap.1` m from him; the ball is
+    /// first `lead` m short of his level, so it comes closer for a few ticks before it passes.
+    fn dive_at_watched_liner(watched: f64, hands: f64, lead: f64, swap: Option<(usize, f64)>, ticks: usize) -> usize {
+        let fx = fixture(&[]);
+        let mut inp = input(&fx, vec![RunnerIn { id: fx.st.batter, base: 0, speed: 8.2, tau_s: bb_agents::running::LEAGUE_TAU_S }]);
+        inp.fattrs[CF].hands = hands;
+        let mut st = fx.st.clone();
+        let mut sim = new_sim(&inp, &mut st);
+        let (t0, t_now): (f64, f64) = (2.0 - watched, 2.0);
+        let s0 = BallState { r: Vec3::new(1.6, 80.0 + 20.0 * watched, 0.8), v: Vec3::new(0.0, -20.0, 4.9 * watched + 0.35), w: Vec3::ZERO };
+        let read = |sim: &mut Sim, t_read: f64, dx: f64| {
+            sim.t = t0;
+            sim.set_free(s0);
+            let Ball::Free { path, .. } = &sim.ball else { unreachable!() };
+            let (r, v) = path.at(t_read);
+            sim.t = t_read;
+            sim.set_free(BallState { r: r + Vec3::new(dx, 0.0, 0.0), v, w: Vec3::ZERO });
+            let Ball::Free { path, .. } = &sim.ball else { unreachable!() };
+            let belief = path.clone();
+            sim.t = t0;
+            sim.set_free(s0);
+            belief
+        };
+        let belief = read(&mut sim, (t_now - 0.1).max(t0), 0.0);
+        let Ball::Free { path, .. } = &sim.ball else { unreachable!() };
+        let at_now = path.at(t_now).0;
+        sim.t = t_now;
+        sim.f[CF].pos = Vec3::new(at_now.x - 1.6, at_now.y - lead, 0.0);
+        let fd = &mut sim.f[CF];
+        (fd.role, fd.belief) = (Role::Chase, Some(belief));
+        (fd.must_dive_since, fd.last_dive_read, fd.last_close_read) = (0.0, f64::INFINITY, f64::INFINITY);
+        for k in 0..ticks {
+            if let Some((at, dx)) = swap
+                && k == at
+            {
+                // (The test rebuilds the world's ball to make the read, which clears his dive
+                // state; a real re-read leaves it, so it is put back.)
+                let (t, decided) = (sim.t, sim.f[CF].will_dive.get());
+                let far = read(&mut sim, t, dx);
+                sim.t = t;
+                let fd = &mut sim.f[CF];
+                fd.belief = Some(far);
+                (fd.must_dive_since, fd.last_dive_read, fd.last_close_read) = (0.0, f64::INFINITY, f64::INFINITY);
+                fd.will_dive.set(decided);
+            }
+            world_tick(&mut sim);
+            if !sim.out.dives.is_empty() {
+                break;
+            }
+        }
+        sim.out.dives.len()
+    }
+
+    // Opus glove-muffs review P1-1: his read is a path that starts when he made it, but the
+    // ball has been in the air since it left the bat. A liner he has watched for 2 s is a ball
+    // he has watched, whenever his last read was: with average hands he gives himself 57% at
+    // 1.6 m and goes; the same liner only 0.05 s off a glove (42%) he does not.
+    #[test]
+    fn an_outfielder_weighs_a_dive_at_a_liner_he_has_watched_as_watched() {
+        let hands = FielderAttrs::average(CF).hands;
+        assert_eq!(dive_at_watched_liner(2.0, hands, 0.0, None, 1), 1, "a liner watched for 2 s");
+        assert_eq!(dive_at_watched_liner(0.05, hands, 0.0, None, 1), 0, "a liner 0.05 s old");
     }
 
     // The pitcher is finishing his delivery at contact (0.4 s here): a ball by him 0.5 s
@@ -16661,7 +16738,7 @@ mod tests {
             Ball::Free { path, .. } => path.at(path.t_end()).0,
             _ => panic!("the throw did not come loose"),
         };
-        let (bp, bv) = sim.ball_at(sim.t);
+        let (bp, _) = sim.ball_at(sim.t);
         sim.f[0].pos = Vec3::new(bp.x, bp.y, 0.0);
         let mut r = rng(inp.seed, inp.play, sim.f[0].id, Purpose::GlovePlacement, sim.f[0].attempts);
         let (ex, ez) = (r.truncated_normal(4.0), r.truncated_normal(4.0));

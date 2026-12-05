@@ -17,6 +17,7 @@ fn main() {
     // (who, air, how, speed bin) -> [attempts, pocket misses, rim misses, sum sigma]
     let mut t: std::collections::BTreeMap<(&str, &str, &str, u32), [f64; 4]> = Default::default();
     // (who, air, viewing-time bin in 50 ms) -> [attempts, pocket misses]; on his feet only.
+    let mut slow = [0u32; 2];
     let mut tv: std::collections::BTreeMap<(&str, &str, u32), [f64; 2]> = Default::default();
     for seed in first..first + games {
         let mut g = bb_game::game::Game::new(seed, false).with_fielders(fattrs);
@@ -28,6 +29,13 @@ fn main() {
             let caps = read_trace::take_caps();
             if step.batted.is_none() {
                 continue;
+            }
+            // Dives at a slow ball (under 10 m/s at the glove), every attempt: after an earlier
+            // glove attempt on the same play (a ball off a glove) or not.
+            for (k, c) in caps.iter().enumerate() {
+                if c.diving && c.v < 10.0 {
+                    slow[(k > 0) as usize] += 1;
+                }
             }
             let mut seen = [false; 9];
             for c in caps {
@@ -61,6 +69,7 @@ fn main() {
     for ((who, air, how, bin), e) in &t {
         println!("{who:3} {air:6} {how:7} {bin:3}+ {:5} {:7.2} {:8.2} {:8.2}", e[0], 100.0 * e[1] / e[0], 100.0 * e[2] / e[0], 100.0 * e[3] / e[0]);
     }
+    println!("SLOWDIVES first-touch {} after-a-glove {}", slow[0], slow[1]);
     println!("VIEW who air viewing-ms n muff%  (on his feet)");
     for ((who, air, vb), e) in &tv {
         println!("VIEW {who:3} {air:6} {vb:4}+ {:5} {:7.2}", e[0], 100.0 * e[1] / e[0]);
