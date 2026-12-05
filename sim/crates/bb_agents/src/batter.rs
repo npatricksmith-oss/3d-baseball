@@ -131,10 +131,30 @@ pub struct Scouting {
     pub usage: Vec<f64>,
 }
 
-/// Prior location spread of a pitch around the nominal target, m [E].
+/// Prior location spread of a pitch around the nominal target when the batter has no picture
+/// of where this pitcher throws the type ([`Bank::new`]), m [E]. Games give him the pitcher's
+/// real map ([`LocPrior`]).
 pub const PRIOR_LOC_SIGMA: f64 = 0.30;
-/// Prior arrival-time spread, s [E] (≈ 5% speed uncertainty).
-pub const PRIOR_T_SIGMA: f64 = 0.02;
+
+/// Where the batter expects a pitch of one type to cross the plate in this count, before he
+/// sees it: the middle of the pitcher's targets for the type and their spread together with his
+/// command scatter, m (across, height). Public scouting, like the usage shares (agent-models
+/// §3.1, §3.3); built by the orchestrator from the pitcher's target map.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct LocPrior {
+    pub x: f64,
+    pub z: f64,
+    pub sx: f64,
+    pub sz: f64,
+}
+/// How far a pitch's release speed may be from what he expects of its type, SD in m/s [D]: the
+/// pitcher's own pitch-to-pitch spread (`motor::ReleaseNoise::speed`, 0.45 m/s) and the error of
+/// the batter's first-look picture of this pitcher's speed (`bb_game::pa::ModelError::speed`,
+/// 0.6 m/s), together 0.75 m/s. His doubt about the arrival time before the pitch is this share
+/// of the type's flight time (7 ms on a fastball, 10 ms on a breaking ball). It was a flat
+/// 20 ms [E] until 2026-12-05: with that he took a changeup for a plausible slow fastball
+/// (41% of changeups read as fastballs; plate-discipline note §38).
+pub const PRIOR_SPEED_SIGMA: f64 = 0.75;
 /// Velocity anchoring rate a_anchor (agent-models §3.1) [E].
 pub const ANCHOR: f64 = 0.2;
 
@@ -234,13 +254,15 @@ impl Bank {
     /// Start a pitch: priors π_k and break-spread beliefs per type (same order as scouting
     /// types; priors ≤ 0.01 are dropped), plus the batter's own perceptual bias spread.
     pub fn new(sc: &Scouting, prior: &[f64], rel: &ReleaseObs, eye: Vec3, break_sigma: &[f64], bias: BiasPrior) -> Bank {
-        Self::new_anchored(sc, prior, rel, eye, break_sigma, bias, None)
+        let loc: Vec<LocPrior> = sc.types.iter().map(|tm| LocPrior { x: tm.x0, z: tm.z0, sx: PRIOR_LOC_SIGMA, sz: PRIOR_LOC_SIGMA }).collect();
+        Self::new_anchored(sc, prior, rel, eye, break_sigma, bias, None, &loc)
     }
 
     /// [`Bank::new`] with velocity anchoring (agent-models §3.1): each type's expected speed
-    /// moves toward the speed perceived on the previous pitch, μ ← μ + a·(v_last − μ).
+    /// moves toward the speed perceived on the previous pitch, μ ← μ + a·(v_last − μ). `loc`
+    /// is where he expects each type to cross (same order as the scouting types).
     #[allow(clippy::too_many_arguments)]
-    pub fn new_anchored(sc: &Scouting, prior: &[f64], rel: &ReleaseObs, eye: Vec3, break_sigma: &[f64], bias: BiasPrior, last_speed: Option<f64>) -> Bank {
+    pub fn new_anchored(sc: &Scouting, prior: &[f64], rel: &ReleaseObs, eye: Vec3, break_sigma: &[f64], bias: BiasPrior, last_speed: Option<f64>, loc: &[LocPrior]) -> Bank {
         let mut hyps = Vec::new();
         for (k, tm) in sc.types.iter().enumerate() {
             if prior[k] <= 0.01 {
@@ -251,13 +273,14 @@ impl Bank {
                 Some(v) => tm.speed / (tm.speed + ANCHOR * (v - tm.speed)),
                 None => 1.0,
             };
-            let s = [tm.x0, tm.z0, tm.t0 * t_scale, 0.0, 0.0, rel.r.x, rel.r.z, 0.0, 0.0, 0.0, 0.0, 0.0];
-            let l2 = PRIOR_LOC_SIGMA * PRIOR_LOC_SIGMA;
+            let lp = loc[k];
+            let s = [lp.x, lp.z, tm.t0 * t_scale, 0.0, 0.0, rel.r.x, rel.r.z, 0.0, 0.0, 0.0, 0.0, 0.0];
             let b2 = break_sigma[k] * break_sigma[k];
             let mut p = [[0.0; NS]; NS];
-            p[0][0] = l2;
-            p[1][1] = l2;
-            p[2][2] = PRIOR_T_SIGMA * PRIOR_T_SIGMA;
+            p[0][0] = lp.sx * lp.sx;
+            p[1][1] = lp.sz * lp.sz;
+            let st = s[2] * PRIOR_SPEED_SIGMA / tm.speed;
+            p[2][2] = st * st;
             p[3][3] = b2;
             p[4][4] = b2;
             p[5][5] = rel.sigma * rel.sigma;
@@ -376,7 +399,13 @@ impl Bank {
             }
             ss.r[0][0] += o.sigma_ang * o.sigma_ang;
             ss.r[1][1] += o.sigma_ang * o.sigma_ang;
-            ss.r[2][2] += o.sigma_tau * o.sigma_tau;
+            // His time-to-arrival sense errs in proportion to the true time to arrival, so each
+            // hypothesis judges the reading by its own predicted time (his Weber fraction is
+            // `sigma_tau` over the perceived τ). With the perceived τ's σ for every hypothesis
+            // the quicker type was favoured by about 0.05 in log weight per look
+            // (plate-discipline note §38).
+            let st = o.sigma_tau / o.tau.max(0.02) * z[2].max(0.02);
+            ss.r[2][2] += st * st;
             let Some(si) = ss.inverse() else { continue };
             let innov = Vec3::new(o.az - z[0], o.el - z[1], o.tau - z[2]);
             let det = ss.det().max(1e-300);
@@ -798,14 +827,14 @@ pub enum Approach {
 /// (plate-discipline note §19): 0-0 49.5, 1-0 63.9, 2-0 65.4, 3-0 18.8, 0-1 81.4, 1-1 84.2,
 /// 2-1 84.2, 3-1 81.9 (two strikes 93.2: no approach). Where the weighing batter swings at more
 /// heart pitches than MLB, the excess is a take share; where at fewer, a sit share, fitted on the
-/// decision as it is (note §34; refitted with the honest Discipline of owner Q112, note §37,
-/// `approach_fit_probe` 150 games). One share per count, independent of location and type (note
+/// decision as it is (note §34; refitted with the honest Discipline of owner Q112, note §37, and
+/// again with the honest pitch-type belief, note §38: `approach_fit_probe` 150 games). One share per count, independent of location and type (note
 /// §19–§20). A rating can later move it.
 pub const APPROACH_SHARE: [[(f64, f64); 3]; 4] = [
-    [(0.406, 0.0), (0.072, 0.0), (0.0, 0.0)],
-    [(0.108, 0.0), (0.0, 0.566), (0.0, 0.0)],
-    [(0.0, 0.443), (0.0, 0.804), (0.0, 0.0)],
-    [(0.0, 0.216), (0.0, 0.885), (0.0, 0.0)],
+    [(0.430, 0.0), (0.085, 0.0), (0.0, 0.0)],
+    [(0.167, 0.0), (0.0, 0.424), (0.0, 0.0)],
+    [(0.0, 0.350), (0.0, 0.579), (0.0, 0.0)],
+    [(0.0, 0.209), (0.0, 0.851), (0.0, 0.0)],
 ];
 
 /// The approach for one pitch at count `c`, from one uniform draw `u` in [0, 1).

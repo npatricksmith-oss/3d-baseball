@@ -273,6 +273,23 @@ pub enum Call {
     HitByPitch,
 }
 
+/// The batter's belief in one pitch type at commit: his weight on it and the three parts of
+/// that weight's logarithm (before normalizing): what he expected before the pitch, how well the
+/// ball's path and timing fit the type, and how well the spin he saw fits it. Diagnostics only.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct TypeBelief {
+    pub ty: PitchType,
+    pub w: f64,
+    pub log_prior: f64,
+    pub log_path: f64,
+    pub log_spin: f64,
+    /// His believed flight time to the plate under this type, s.
+    pub t_plate: f64,
+    /// What he expected of this type before the pitch: the plate crossing (across, height, m)
+    /// and the flight time (s), each as (mean, SD).
+    pub prior: [(f64, f64); 3],
+}
+
 #[derive(Clone, Debug)]
 pub struct PitchRecord {
     pub ty: PitchType,
@@ -287,8 +304,13 @@ pub struct PitchRecord {
     pub approach: batter::Approach,
     pub contact: bool,
     pub call: Call,
+    /// The type he reads (his dominant hypothesis) and its weight. When the runner-up is a
+    /// close twin (`Bank::dominant` merges it), the weight is the two together, so it is not
+    /// his belief in `read` alone: use `type_post` for that.
     pub read: PitchType,
     pub read_weight: f64,
+    /// His belief in each pitch type he considered, at commit (unmerged). Diagnostics only.
+    pub type_post: Vec<TypeBelief>,
     pub decision: Option<Decision>,
     /// Batted-ball facts on contact: exit speed m/s, launch angle rad, spray rad.
     pub batted: Option<(f64, f64, f64)>,
@@ -391,6 +413,60 @@ pub fn aim_in_zone_share(ty: PitchType, count: Count) -> f64 {
     let want = zone_target(count) + zone_offset(ty);
     let central = batter::count_group(count) == 2;
     ((want - ZONE_ARRIVE_IF_OUT) / (zone_arrive_if_in(ty, central) - ZONE_ARRIVE_IF_OUT)).clamp(0.02, 0.98)
+}
+
+/// The pitcher's target map for one pitch type in one count, as weighted boxes: (share, x low,
+/// x high, z low, z high), m. It is the map [`choose_pitch`] draws from, written out so the
+/// batter's scouting can know it; a test holds the two together.
+pub fn target_boxes(zone: &Zone, ty: PitchType, count: Count) -> [(f64, f64, f64, f64, f64); 4] {
+    let (hw, mid, hh) = (zone.half_width, 0.5 * (zone.bottom + zone.top), 0.5 * (zone.top - zone.bottom));
+    let p = aim_in_zone_share(ty, count);
+    let spread = if batter::count_group(count) == 2 { 0.5 } else { 0.85 };
+    if is_breaking_aim(ty) {
+        [
+            (p, -spread * hw, spread * hw, mid - 0.05 - spread * hh, mid - 0.05 + spread * hh),
+            (1.0 - p, -1.2 * hw, 1.2 * hw, zone.bottom - CHASE_NEAR_M - CHASE_DEPTH_M, zone.bottom - CHASE_NEAR_M),
+            (0.0, 0.0, 0.0, 0.0, 0.0),
+            (0.0, 0.0, 0.0, 0.0, 0.0),
+        ]
+    } else {
+        let q = 1.0 - p;
+        let (near, far) = (hw + CHASE_NEAR_M, hw + CHASE_NEAR_M + CHASE_DEPTH_M);
+        [
+            (p, -spread * hw, spread * hw, mid - spread * hh, mid + spread * hh),
+            (0.5 * q, -hw, hw, zone.top + CHASE_NEAR_M, zone.top + CHASE_NEAR_M + CHASE_DEPTH_M),
+            (0.25 * q, -far, -near, mid - hh, mid + hh),
+            (0.25 * q, near, far, mid - hh, mid + hh),
+        ]
+    }
+}
+
+/// The types aimed like a breaking ball: low in the zone and, for a chase, below it.
+fn is_breaking_aim(ty: PitchType) -> bool {
+    matches!(ty, PitchType::Slider | PitchType::Curveball | PitchType::Sweeper | PitchType::Slurve | PitchType::KnuckleCurve | PitchType::Splitter | PitchType::Changeup)
+}
+
+/// Where the batter expects each arsenal pitch to cross the plate in this count (agent-models
+/// §3.3): the mean and spread of the pitcher's target map for the type, with the scatter of
+/// his command about a target (his release-angle SD times the distance to the plate).
+pub fn location_beliefs(mu: &Matchup, count: Count) -> Vec<batter::LocPrior> {
+    let mid = 0.5 * (mu.zone.bottom + mu.zone.top);
+    mu.arsenal
+        .iter()
+        .map(|a| {
+            let (mut mx, mut mz, mut qx, mut qz) = (0.0, 0.0, 0.0, 0.0);
+            for (w, x0, x1, z0, z1) in target_boxes(&mu.zone, a.def.ty, count) {
+                let (cx, cz) = (0.5 * (x0 + x1), 0.5 * (z0 + z1));
+                mx += w * cx;
+                mz += w * cz;
+                qx += w * (cx * cx + (x1 - x0) * (x1 - x0) / 12.0);
+                qz += w * (cz * cz + (z1 - z0) * (z1 - z0) / 12.0);
+            }
+            let d = (Vec3::new(0.0, Y_JUDGE, mid) - a.def.release_point(&mu.pitcher)).norm();
+            let cmd = ReleaseNoise::new(mu.pitcher.command, a.def.command_mult, mu.knobs.command).angle * d;
+            batter::LocPrior { x: mx, z: mz, sx: m::sqrt((qx - mx * mx).max(0.0) + cmd * cmd), sz: m::sqrt((qz - mz * mz).max(0.0) + cmd * cmd) }
+        })
+        .collect()
 }
 
 /// Bootstrap pitch selection (agent-models §2.4): usage by count group, then a target from
@@ -503,7 +579,8 @@ pub fn simulate_pitch_ctx(mu: &Matchup, sc: &Scouting, count: Count, seed: u64, 
     prior.iter_mut().for_each(|p| *p /= ps);
     let (wp, wi) = (m::sqrt(pc.persistent_share), m::sqrt(1.0 - pc.persistent_share));
     let bias = batter::BiasPrior { ang: pc.sigma_ang * kp * wp, tau_rel: pc.weber * wp, curve: batter::CURVE_WEBER };
-    let mut bank = Bank::new_anchored(sc, &prior, &rel_obs, eye, break_sigma, bias, last_speed);
+    let mut bank = Bank::new_anchored(sc, &prior, &rel_obs, eye, break_sigma, bias, last_speed, &location_beliefs(mu, count));
+    let prior0: Vec<[(f64, f64); 3]> = bank.hyps.iter().map(|h| [0, 1, 2].map(|i| (h.s[i], m::sqrt(h.p[i][i])))).collect();
     let d = decompose(release.w, release.v);
     let true_sig = spin_signature(d.magnus_dir.x, d.magnus_dir.z, d.efficiency, bb_math::units::radps_to_rpm(release.w.norm()));
     let spin_z = [pr.truncated_normal(4.0), pr.truncated_normal(4.0), pr.truncated_normal(4.0)];
@@ -565,6 +642,12 @@ pub fn simulate_pitch_ctx(mu: &Matchup, sc: &Scouting, count: Count, seed: u64, 
     let t_decide = t_now;
     let zone = (mu.zone.bottom, mu.zone.top);
     let post = bank.posterior();
+    let type_post: Vec<TypeBelief> = post
+        .iter()
+        .zip(&bank.hyps)
+        .zip(&prior0)
+        .map(|((c, h), &prior)| TypeBelief { ty: c.ty, w: c.w, log_prior: h.log_prior, log_path: h.log_lik, log_spin: h.log_spin, t_plate: h.s[2], prior })
+        .collect();
     let aim = bank.dominant();
     let own = OwnExecution { vertical: mu.batter.bat_control * mu.knobs.swing_miss, timing: mu.batter.timing * mu.knobs.swing_miss };
     let depth = |x: f64| mu.template.contact_y(&mu.batter, x);
@@ -731,6 +814,7 @@ pub fn simulate_pitch_ctx(mu: &Matchup, sc: &Scouting, count: Count, seed: u64, 
         call,
         read: aim.ty,
         read_weight: aim.w,
+        type_post,
         decision: Some(dec),
         batted,
         projected_distance_m,
