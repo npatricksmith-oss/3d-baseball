@@ -2,7 +2,8 @@
 //! plate-discipline note §38). Before the pitch he expects each type where and when this
 //! pitcher really throws it, and at commit his weight on a type is as often right as he
 //! believes. Checked against the world's own pitches, on the first pitch of a plate appearance
-//! (no sequence expectation, no speed anchoring: those are biases he is meant to have).
+//! (no sequence expectation, which is a bias he is meant to have) and with a pitch before it
+//! (the speed anchoring is meant to move his clock, not his read of the type).
 use bb_game::pa::{Knobs, Matchup, PitchRecord, choose_pitch, scouting_for_pa, simulate_pitch_ctx, target_boxes};
 use bb_observe::{Count, PitchType};
 
@@ -126,5 +127,43 @@ fn his_weight_on_a_pitch_type_is_as_often_right_as_he_believes() {
         let (w, right) = (a[1] / a[0], a[2] / a[0]);
         eprintln!("{ty:?}: n {} mean weight {w:.3} share right {right:.3}", a[0]);
         assert!((right - w).abs() < 0.10, "{ty:?}: weight {w:.3}, right {right:.3} of the time (n {})", a[0]);
+    }
+}
+
+/// The same with a pitch before it, whatever its speed: the speed anchoring (agent-models §3.1)
+/// pulls his clock toward the last pitch and leaves his read of the type alone. When the
+/// anchoring moved each type's expected speed instead, the types' expected arrival times came
+/// together: after a fastball a weight of 0.5 on the four-seam was right 0.8 of the time (he
+/// took fastballs for changeups), and after a slow pitch 0.2 to 0.3 (review 2026-12-05
+/// type-read P2-1). No sequence expectation here (`prev_read` None): that one is a meant bias.
+#[test]
+fn the_pitch_before_does_not_bend_his_read_of_the_type() {
+    let mu = matchup();
+    let bs = vec![mu.perception.break_sigma; mu.arsenal.len()];
+    let types = [PitchType::FourSeam, PitchType::Changeup, PitchType::Slider, PitchType::Curveball];
+    for before in [PitchType::FourSeam, PitchType::Curveball] {
+        let v_last = mu.scouting.types.iter().find(|t| t.ty == before).unwrap().speed;
+        // [type][n, sum of weights, times it was the type]
+        let mut acc = [[0.0f64; 3]; 4];
+        for seed in 0..9000u64 {
+            let sc = scouting_for_pa(&mu, 15000 + seed, 0);
+            let r = simulate_pitch_ctx(&mu, &sc, Count::default(), 15000 + seed, 1, &bs, None, Some(v_last));
+            for tb in &r.type_post {
+                if !(0.3..0.7).contains(&tb.w) {
+                    continue;
+                }
+                if let Some(k) = types.iter().position(|&t| t == tb.ty) {
+                    acc[k][0] += 1.0;
+                    acc[k][1] += tb.w;
+                    acc[k][2] += (tb.ty == r.ty) as u32 as f64;
+                }
+            }
+        }
+        for (ty, a) in types.iter().zip(acc) {
+            assert!(a[0] > 150.0, "after a {before:?}, {ty:?}: only {} unsure reads", a[0]);
+            let (w, right) = (a[1] / a[0], a[2] / a[0]);
+            eprintln!("after a {before:?}, {ty:?}: n {} mean weight {w:.3} share right {right:.3}", a[0]);
+            assert!((right - w).abs() < 0.10, "after a {before:?}, {ty:?}: weight {w:.3}, right {right:.3} of the time (n {})", a[0]);
+        }
     }
 }
