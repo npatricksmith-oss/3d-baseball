@@ -155,7 +155,8 @@ pub struct LocPrior {
 /// 20 ms [E] until 2026-12-05: with that he took a changeup for a plausible slow fastball
 /// (41% of changeups read as fastballs; plate-discipline note §38).
 pub const PRIOR_SPEED_SIGMA: f64 = 0.75;
-/// Velocity anchoring rate a_anchor (agent-models §3.1) [E].
+/// Velocity anchoring rate a_anchor (agent-models §3.1) [E]: the share of the way his clock for
+/// each type starts toward the last pitch's speed ([`Hypothesis::pull`]).
 pub const ANCHOR: f64 = 0.2;
 
 /// Release-point estimate error at grade 50 and K_perception 1, m (agent-models §3.2) [E].
@@ -202,13 +203,30 @@ pub struct Hypothesis {
     /// state mean and covariance
     pub s: SVec,
     pub p: SMat,
+    /// Velocity anchoring (agent-models §3.1): how far the last pitch's speed has his clock off
+    /// what his evidence says, as a shift of the state mean. It starts as a shift of the
+    /// expected arrival time and fades with each look exactly as a wrong starting belief would
+    /// (`pull ← (I − K H) pull`). What he acts on is `s + pull` ([`Hypothesis::believed`]);
+    /// the type weights are judged from `s` alone, so the types stay as far apart in his read
+    /// as the pitcher's real ones (review 2026-12-05 type-read P2-1).
+    pub pull: SVec,
     model: usize,
 }
 
 impl Hypothesis {
-    /// Predicted plate crossing (x, z) including the break deviation, and t_p.
+    /// The state he acts on: his evidence's estimate with the anchoring pull on it.
+    pub fn believed(&self) -> SVec {
+        let mut b = self.s;
+        for (b, d) in b.iter_mut().zip(self.pull) {
+            *b += d;
+        }
+        b
+    }
+    /// Predicted plate crossing (x, z) including the break deviation, and t_p, as he acts on
+    /// them ([`Hypothesis::believed`]).
     pub fn plate(&self) -> Vec3 {
-        Vec3::new(self.s[0] + self.s[3], self.s[1] + self.s[4], self.s[2])
+        let b = self.believed();
+        Vec3::new(b[0] + b[3], b[1] + b[4], b[2])
     }
     /// Covariance of [`Hypothesis::plate`].
     pub fn plate_cov(&self) -> Mat3 {
@@ -258,9 +276,10 @@ impl Bank {
         Self::new_anchored(sc, prior, rel, eye, break_sigma, bias, None, &loc)
     }
 
-    /// [`Bank::new`] with velocity anchoring (agent-models §3.1): each type's expected speed
-    /// moves toward the speed perceived on the previous pitch, μ ← μ + a·(v_last − μ). `loc`
-    /// is where he expects each type to cross (same order as the scouting types).
+    /// [`Bank::new`] with velocity anchoring (agent-models §3.1): his clock for each type starts
+    /// as if the type's speed had moved toward the speed perceived on the previous pitch,
+    /// μ ← μ + a·(v_last − μ) ([`Hypothesis::pull`]); his read of the type does not. `loc` is
+    /// where he expects each type to cross (same order as the scouting types).
     #[allow(clippy::too_many_arguments)]
     pub fn new_anchored(sc: &Scouting, prior: &[f64], rel: &ReleaseObs, eye: Vec3, break_sigma: &[f64], bias: BiasPrior, last_speed: Option<f64>, loc: &[LocPrior]) -> Bank {
         let mut hyps = Vec::new();
@@ -268,13 +287,15 @@ impl Bank {
             if prior[k] <= 0.01 {
                 continue;
             }
-            // Anchored speed shortens or lengthens the expected flight time proportionally.
+            // Anchored speed shortens or lengthens the flight time his clock expects in proportion.
             let t_scale = match last_speed {
                 Some(v) => tm.speed / (tm.speed + ANCHOR * (v - tm.speed)),
                 None => 1.0,
             };
+            let mut pull = [0.0; NS];
+            pull[2] = tm.t0 * (t_scale - 1.0);
             let lp = loc[k];
-            let s = [lp.x, lp.z, tm.t0 * t_scale, 0.0, 0.0, rel.r.x, rel.r.z, 0.0, 0.0, 0.0, 0.0, 0.0];
+            let s = [lp.x, lp.z, tm.t0, 0.0, 0.0, rel.r.x, rel.r.z, 0.0, 0.0, 0.0, 0.0, 0.0];
             let b2 = break_sigma[k] * break_sigma[k];
             let mut p = [[0.0; NS]; NS];
             p[0][0] = lp.sx * lp.sx;
@@ -290,7 +311,7 @@ impl Bank {
             p[9][9] = bias.tau_rel * bias.tau_rel;
             p[10][10] = bias.curve * bias.curve;
             p[11][11] = bias.curve * bias.curve;
-            hyps.push(Hypothesis { ty: tm.ty, log_prior: m::ln(prior[k]), log_lik: 0.0, log_spin: 0.0, s, p, model: k });
+            hyps.push(Hypothesis { ty: tm.ty, log_prior: m::ln(prior[k]), log_lik: 0.0, log_spin: 0.0, s, p, pull, model: k });
         }
         Bank { hyps, t_release: rel.t, eye, n_obs: 0 }
     }
@@ -420,6 +441,13 @@ impl Bank {
             let iv = innov.to_array();
             for i in 0..NS {
                 hyp.s[i] = s[i] + (0..3).map(|j| k[i][j] * iv[j]).sum::<f64>();
+            }
+            // The anchoring pull fades as a wrong starting belief would: pull ← (I − K H) pull.
+            if hyp.pull.iter().any(|&d| d != 0.0) {
+                let hd: [f64; 3] = core::array::from_fn(|j| (0..NS).map(|l| hm[j][l] * hyp.pull[l]).sum());
+                for i in 0..NS {
+                    hyp.pull[i] -= (0..3).map(|j| k[i][j] * hd[j]).sum::<f64>();
+                }
             }
             // P ← (I − K H) P
             let mut np = [[0.0; NS]; NS];
@@ -562,7 +590,7 @@ impl Bank {
         let mx = lw.iter().cloned().fold(f64::NEG_INFINITY, f64::max);
         let ws: Vec<f64> = lw.iter().map(|l| m::exp(l - mx)).collect();
         let tot: f64 = ws.iter().sum();
-        self.t_release + self.hyps.iter().zip(ws).map(|(h, w)| w / tot * h.s[2]).sum::<f64>()
+        self.t_release + self.hyps.iter().zip(ws).map(|(h, w)| w / tot * (h.s[2] + h.pull[2])).sum::<f64>()
     }
 
     /// The dominant mode (agent-models §3.5): highest-weight component, merged with a close
@@ -592,11 +620,12 @@ impl Bank {
         // from mid-flight to 50 ms past the believed arrival.
         let tm = &sc.types[h.model];
         let tn = tm.nominal.find(Crossing::YBelow(y))?;
-        let t = self.t_release + tn / tm.t0 * h.s[2];
-        if t < self.t_release + 0.5 * h.s[2] || t >= self.t_release + h.s[2] + 0.05 {
+        let b = h.believed();
+        let t = self.t_release + tn / tm.t0 * b[2];
+        if t < self.t_release + 0.5 * b[2] || t >= self.t_release + b[2] + 0.05 {
             return None;
         }
-        Some((Self::predict(sc, h, &h.s, self.t_release, t), t))
+        Some((Self::predict(sc, h, &b, self.t_release, t), t))
     }
 }
 
@@ -916,7 +945,7 @@ mod tests {
         let sc = Scouting { types: vec![type_model(PitchType::Slider, nominal, [0.0; 3])], usage: vec![1.0] };
         let tm = &sc.types[0];
         let s: SVec = [tm.x0 + 0.05, tm.z0 - 0.08, tm.t0 * 1.02, 0.03, -0.02, rel.r.x + 0.04, rel.r.z - 0.03, 0.002, -0.001, 0.03, 0.2, -0.15];
-        let hyp = Hypothesis { ty: PitchType::Slider, log_prior: 0.0, log_lik: 0.0, log_spin: 0.0, s, p: [[0.0; NS]; NS], model: 0 };
+        let hyp = Hypothesis { ty: PitchType::Slider, log_prior: 0.0, log_lik: 0.0, log_spin: 0.0, s, p: [[0.0; NS]; NS], pull: [0.0; NS], model: 0 };
         let eye = eye_point(Hand::Right, 1.88);
         for frac in [0.15, 0.5, 0.85] {
             let t = frac * tm.t0;

@@ -580,7 +580,7 @@ pub fn simulate_pitch_ctx(mu: &Matchup, sc: &Scouting, count: Count, seed: u64, 
     let (wp, wi) = (m::sqrt(pc.persistent_share), m::sqrt(1.0 - pc.persistent_share));
     let bias = batter::BiasPrior { ang: pc.sigma_ang * kp * wp, tau_rel: pc.weber * wp, curve: batter::CURVE_WEBER };
     let mut bank = Bank::new_anchored(sc, &prior, &rel_obs, eye, break_sigma, bias, last_speed, &location_beliefs(mu, count));
-    let prior0: Vec<[(f64, f64); 3]> = bank.hyps.iter().map(|h| [0, 1, 2].map(|i| (h.s[i], m::sqrt(h.p[i][i])))).collect();
+    let prior0: Vec<[(f64, f64); 3]> = bank.hyps.iter().map(|h| [0, 1, 2].map(|i| (h.believed()[i], m::sqrt(h.p[i][i])))).collect();
     let d = decompose(release.w, release.v);
     let true_sig = spin_signature(d.magnus_dir.x, d.magnus_dir.z, d.efficiency, bb_math::units::radps_to_rpm(release.w.norm()));
     let spin_z = [pr.truncated_normal(4.0), pr.truncated_normal(4.0), pr.truncated_normal(4.0)];
@@ -646,7 +646,7 @@ pub fn simulate_pitch_ctx(mu: &Matchup, sc: &Scouting, count: Count, seed: u64, 
         .iter()
         .zip(&bank.hyps)
         .zip(&prior0)
-        .map(|((c, h), &prior)| TypeBelief { ty: c.ty, w: c.w, log_prior: h.log_prior, log_path: h.log_lik, log_spin: h.log_spin, t_plate: h.s[2], prior })
+        .map(|((c, h), &prior)| TypeBelief { ty: c.ty, w: c.w, log_prior: h.log_prior, log_path: h.log_lik, log_spin: h.log_spin, t_plate: h.believed()[2], prior })
         .collect();
     let aim = bank.dominant();
     let own = OwnExecution { vertical: mu.batter.bat_control * mu.knobs.swing_miss, timing: mu.batter.timing * mu.knobs.swing_miss };
