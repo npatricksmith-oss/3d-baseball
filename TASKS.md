@@ -1,6 +1,6 @@
 # Task List
 
-**Last updated:** 2026-12-05 (type read in review)
+**Last updated:** 2026-12-05 (type read merged)
 
 What is next and what is open. Other files hold the rest:
 
@@ -17,13 +17,13 @@ Status: `[ ]` not started · `[~]` partly done · `[?]` needs an owner decision
 
 ## Resume here (2026-12-05)
 
-**State.** Branch `work/type-read` (worktree `../3D-Baseball-type-read`, base `f3181d6`): honest pitch-type belief ([note §38](docs/calibration/2026-12-01-plate-discipline-remeasure.md)); runs 3.81 [3.60]. **In review** (Opus `reviewer-1`, herdr tab "Workers", brief `REVIEW-type-read.md` in the worktree): close out, merge
+**State.** Main: honest pitch-type belief merged 2026-12-05 ([note §38](docs/calibration/2026-12-01-plate-discipline-remeasure.md), [review](docs/reviews/2026-12-05-opus-type-read-review.md)). Runs 3.81 [3.60], K 19.7%, BB 12.5%.
 
-**Next:** edge swings low at every count; K 3 low and BB 4 high are the same gap (he chases 16%, MLB 28%; note §37–§38). Type read ruled out. Leads: his doubt across the plate is a quarter too small (`type_read_probe` J); an edge swing's worth to him (§31). Then refit `APPROACH_SHARE`. §38 leftovers: spin, `SEQ_REPEAT`, `ANCHOR`. Deferred: integer-tick sampler; heart-swing test; check-swing stop; `CURVE_WEBER` 0.15/0.40.
-- **Pitcher's delivery:** rebuilt 12-01; owner to watch; fps not measured.
-- Swing motion: per-batter stance/style. Review P3-3: no strip frame of recovery or checked swing; P3-4: low-away contact under pelvis clamp.
+**Next, in order.** (1) Review P2-1: the speed anchoring (`ANCHOR`) pulls the types' expected arrival times together; after a fastball he takes fastballs for changeups. Rework it (a changeup after a fastball must still find him early); test later pitches. (2) Edge swings low at every count; K 3 low and BB 4 high are the same gap (he chases 16%, MLB 28%; §37–§38). Leads: his doubt across the plate a quarter too small (`type_read_probe` J); an edge swing's worth to him (§31). (3) Refit `APPROACH_SHARE` on 450 games (P3-1). Deferred: P3-3, P3-6; spin likelihood (§38); integer-tick sampler; heart-swing test; check-swing stop; `CURVE_WEBER` 0.15/0.40.
+- **Delivery:** rebuilt 12-01; owner to watch.
+- Swing motion: per-batter stance, style; no strip frame of recovery or check swing.
 
-**Open (ledger §5):** double plays 13.0% (MLB 9.8%); dive leftovers ([note](docs/calibration/2026-11-23-of-ground-dive.md) §9).
+**Open (ledger §5):** double plays 13.0% (MLB 9.8%).
 
 ---
 
@@ -95,7 +95,7 @@ One `sim/crates/bb_game/src/live.rs` job at a time. Each job gets a ledger row a
 
 ### 4. Batting and scoring
 
-- Errors (A17), steals and wild pitches are not in the game.
+- Runs 3.81 [3.60], about 0.6 low. Errors (A17), steals and wild pitches are not in the game.
 - [ ] **Foul share: the spray experiment** (owner 2026-11-13; **unparked, Q95 A: next**, [note §6, §9](docs/calibration/2026-12-01-plate-discipline-remeasure.md)). 31% of contact (MLB 51%). Collision ≈ lab (§6.6). Read [the foul-share note, sections 5–8](docs/calibration/2026-11-13-foul-measures.md#5-what-this-means) and its Codex reviews first.
   - Ruled out or weak then: well-timed steep contact; the fair/foul call; mid-swing correction (23.7 → 26.1% even with no limits); bat angle alone.
   - The open hypothesis then: the swing holds the ball's spray too close to its attack direction (MLB contact at attack direction 12–20° fouls 54%, the sim's 8–12%). This is close to the direction gap in item 4 above.
