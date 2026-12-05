@@ -36,7 +36,7 @@ fn main() {
                 }
                 seen[c.i] = true;
                 let who = if c.i >= 6 { "OF" } else if c.i >= 2 { "IF" } else { "P/C" };
-                let air = if c.in_air { "air" } else { "ground" };
+                let air = if c.thrown { "throw" } else if c.in_air { "air" } else { "ground" };
                 let how = if c.diving { "dive" } else if c.extending { "stretch" } else { "feet" };
                 if dump {
                     println!("CAP {who} {air} {} {:.4} {:.3} {:.2}", c.extending as u8, c.view, c.horiz, c.v);

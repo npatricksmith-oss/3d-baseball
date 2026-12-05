@@ -2269,6 +2269,8 @@ pub mod read_trace {
         pub d: f64,
         /// How long the ball had been on its final path, s.
         pub view: f64,
+        /// A throw (the receiver's attempt), not a batted or loose ball.
+        pub thrown: bool,
     }
     thread_local! {
         pub static CAPS: RefCell<Vec<Cap>> = const { RefCell::new(Vec::new()) };
@@ -7738,8 +7740,9 @@ impl<'a> Sim<'a> {
             let mut r = rng(self.inp.seed, self.inp.play, fd.id, Purpose::GlovePlacement, fd.attempts);
             let (ex, ez) = (r.truncated_normal(4.0), r.truncated_normal(4.0));
             let d = sg * m::hypot(ex, ez);
-            if read_trace::on() && matches!(self.ball, Ball::Free { .. }) {
-                let cap = read_trace::Cap { t: self.t, i, v: bv.norm(), z: b.z, horiz, extending: extending.is_some(), diving, in_air: self.ball_still_up(), sigma: sg, d, view: self.view_time(self.t) };
+            if read_trace::on() {
+                let thrown = matches!(self.ball, Ball::Thrown { .. });
+                let cap = read_trace::Cap { t: self.t, i, v: bv.norm(), z: b.z, horiz, extending: extending.is_some(), diving, in_air: self.ball_still_up(), sigma: sg, d, view: self.view_time(self.t), thrown };
                 read_trace::CAPS.with(|r| r.borrow_mut().push(cap));
             }
             // The job he was visibly doing as he took it (a cutoff man out on his relay spot):
