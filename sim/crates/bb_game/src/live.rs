@@ -70,6 +70,19 @@ const WALL_CATCH_MAX_Z: f64 = 3.0;
 const WALL_CATCH_ZONE_M: f64 = 3.0;
 const POCKET: f64 = 0.06;
 const RIM: f64 = 0.12;
+/// How much of a ball's final path a fielder must see for a good catch: the midpoint and
+/// spread of the cumulative Gaussian López-Moliner, Brenner, Louw & Smeets (2010, Exp Brain
+/// Res 206:409, fit of their Eq. 1 to four catchers: μ_c = −186 ms, σ_c = 111 ms) fitted to
+/// catch quality against when vision came back before the catch. A ball seen on its final
+/// path for longer than about 0.3 s is caught as well as one seen all the way.
+const VIEW_NEED_S: f64 = 0.186;
+const VIEW_SPREAD_S: f64 = 0.111;
+/// How much a final path seen too briefly widens the glove's error, at its worst [E, fitted].
+/// No source gives the size. With average hands (`FielderAttrs::hands`, 0.0165 m) 0.7 puts
+/// the infield's glove misses on ground balls, on their feet, at 1.5% of first attempts in
+/// 300 games, where MLB 2024 charged infielders a fielding error on 1.45% of the ground balls
+/// they fielded (docs/calibration/2026-12-05-glove-muffs.md).
+const K_VIEW: f64 = 0.7;
 /// A ball off the glove's rim keeps this share of its velocity along its path, plus a push
 /// of 0.15 of its speed in a direction set by the miss (agent-models §5.4) [E].
 const RIM_KEEP: f64 = 0.3;
@@ -3568,12 +3581,24 @@ fn run_time_to(field: &Field, fd: &Fielder, goal: Vec3, reach: f64) -> f64 {
     hi
 }
 
-/// The glove σ multiplier (agent-models §5.4 form) for a ball at speed `v` taken `horiz`
-/// from the body. k_v = 0.25 and k_reach = 0.3 [E] fit the routine-play catch band.
-/// Off his feet or off balance
-/// (`extending`) the glove is harder to place, more so the further out (`K_EXTEND`).
-fn glove_sigma_mult(v: f64, horiz: f64, extending: bool) -> f64 {
-    1.0 + 0.25 * v / 40.0 + 0.3 * (horiz / (REACH + DIVE)).min(1.0) + if extending { 1.0 + K_EXTEND * ((horiz - REACH) / DIVE).clamp(0.0, 1.0) } else { 0.0 }
+/// The glove σ multiplier (agent-models §5.4) for a ball that has been on its final path for
+/// `view` s (since it left the bat, a glove or a hand, or last touched the ground or a wall),
+/// taken `horiz` from the body. What spoils the glove's placement is too little time to see
+/// the ball's final path, not its speed: catchers need to see about the last 0.19 s of a
+/// ball's flight (López-Moliner, Brenner, Louw & Smeets 2010, Exp Brain Res 206:409, the
+/// cumulative Gaussian [`VIEW_NEED_S`], [`VIEW_SPREAD_S`]), and MLB outfielders muff flies and
+/// liners at the same rate at every exit speed (2024: 0.2–0.35% from under 80 to over 100 mph;
+/// docs/calibration/2026-12-05-glove-muffs.md). k_reach = 0.3 [E]. Off his feet or off
+/// balance (`extending`) the glove is harder to place, more so the further out (`K_EXTEND`).
+fn glove_sigma_mult(view: f64, horiz: f64, extending: bool) -> f64 {
+    1.0 + K_VIEW * phi((VIEW_NEED_S - view) / VIEW_SPREAD_S) + 0.3 * (horiz / (REACH + DIVE)).min(1.0) + if extending { 1.0 + K_EXTEND * ((horiz - REACH) / DIVE).clamp(0.0, 1.0) } else { 0.0 }
+}
+
+/// How long a ball has been on its present path at `t` on `path`: since the path began (off
+/// the bat or a glove) or its last ground or wall touch, s.
+fn view_on(path: &BallPath, t: f64) -> f64 {
+    let last = |v: &[(f64, f64, f64)]| v.iter().map(|x| x.0).filter(|&x| x <= t).fold(f64::NEG_INFINITY, f64::max);
+    (t - path.t_start().max(last(&path.bounces)).max(last(&path.walls))).max(0.0)
 }
 
 /// A fielder's position and velocity after the movement step of the tick at time `t`
@@ -5930,15 +5955,11 @@ impl<'a> Sim<'a> {
     /// a glove or a hand, or last touched the ground or a wall. A fielder sees its final path
     /// only for this long (agent-models §5.4, the glove's viewing time).
     fn view_time(&self, t: f64) -> f64 {
-        let since = match &self.ball {
-            Ball::Free { path, .. } => {
-                let last = |v: &[(f64, f64, f64)]| v.iter().map(|x| x.0).filter(|&x| x <= t).fold(f64::NEG_INFINITY, f64::max);
-                path.t_start().max(last(&path.bounces)).max(last(&path.walls))
-            }
-            Ball::Thrown { path, .. } => path.first().t,
-            Ball::Held { .. } => t,
-        };
-        (t - since).max(0.0)
+        match &self.ball {
+            Ball::Free { path, .. } => view_on(path, t),
+            Ball::Thrown { path, .. } => (t - path.first().t).max(0.0),
+            Ball::Held { .. } => 0.0,
+        }
     }
 
     /// The ball is in the air off the bat or off a glove and has not come down yet (a fact
@@ -7681,9 +7702,9 @@ impl<'a> Sim<'a> {
                 // stays on his feet. Once he has decided to go he goes (Codex dive-rate
                 // review #1, #2).
                 if dive && i >= 6 && !fd.will_dive.get() {
-                    let Some((q, qv)) = fd.belief.as_ref().map(|p| p.at(self.t)) else { continue };
+                    let Some((q, view)) = fd.belief.as_ref().map(|p| (p.at(self.t).0, view_on(p, self.t))) else { continue };
                     let h = m::hypot(q.x - fd.pos.x, q.y - fd.pos.y);
-                    let sg = fd.a.hands * glove_sigma_mult(qv.norm(), h, true);
+                    let sg = fd.a.hands * glove_sigma_mult(view, h, true);
                     let r = if self.ball_still_up() { POCKET } else { RIM };
                     if 1.0 - m::exp(-0.5 * (r / sg) * (r / sg)) < OF_DIVE_MIN_P {
                         continue;
@@ -7713,7 +7734,7 @@ impl<'a> Sim<'a> {
             if !(standing || extending.is_some()) {
                 continue;
             }
-            let sg = fd.a.hands * glove_sigma_mult(bv.norm(), horiz, extending.is_some());
+            let sg = fd.a.hands * glove_sigma_mult(self.view_time(self.t), horiz, extending.is_some());
             let mut r = rng(self.inp.seed, self.inp.play, fd.id, Purpose::GlovePlacement, fd.attempts);
             let (ex, ez) = (r.truncated_normal(4.0), r.truncated_normal(4.0));
             let d = sg * m::hypot(ex, ez);
@@ -7935,7 +7956,7 @@ impl<'a> Sim<'a> {
         };
         let (bd, vd) = p.at(td);
         let vh = Vec3::new(vd.x, vd.y, 0.0);
-        let sg = fd.a.hands * glove_sigma_mult(vd.norm(), h, true);
+        let sg = fd.a.hands * glove_sigma_mult(view_on(p, td), h, true);
         let within = |r: f64| 1.0 - m::exp(-0.5 * (r / sg) * (r / sg));
         let (p_catch, p_rim) = (within(POCKET), within(RIM));
         // He lands with his glove at the ball, his body an arm's reach short of it, and is
@@ -11555,19 +11576,39 @@ mod tests {
         assert!(!sim.dive_pays(CF), "he may lay out at a ball coming to rest");
     }
 
+    // The glove's error depends on how long he has seen the ball's final path, not on its
+    // speed (agent-models §5.4, 2026-12-05). Against two independent checks: MLB 2024 charged
+    // outfielders a muff on 8 of 2,312 liners hit 100 mph or more that they caught or muffed
+    // (0.35%), no more often than on slower flies; and catchers need about the last 0.19 s of
+    // a ball's flight (López-Moliner et al. 2010), so a short hop he sees for 0.05 s is
+    // missed far more often than a ball he has watched all the way.
+    #[test]
+    fn a_hard_liner_he_has_watched_is_no_harder_to_glove_than_a_routine_fly() {
+        let hands = FielderAttrs::average(CF).hands;
+        let miss = |view: f64, h: f64| m::exp(-0.5 * (POCKET / (hands * glove_sigma_mult(view, h, false))).powi(2));
+        // A liner at him after a 2 s flight, taken half a metre to his side.
+        let liner = miss(2.0, 0.5);
+        assert!(liner < 0.007, "a watched liner missed {:.2}% (MLB 0.35%, 95% bound about 0.7%)", 100.0 * liner);
+        // A short hop seen for 0.05 s, and the midpoint of the catchers' need.
+        let hop = miss(0.05, 0.5);
+        assert!(hop > 3.0 * liner, "short hop {:.2}% against {:.2}%", 100.0 * hop, 100.0 * liner);
+        let half = glove_sigma_mult(VIEW_NEED_S, 0.0, false) - 1.0;
+        assert!((half - 0.5 * K_VIEW).abs() < 1e-12, "at the catchers' midpoint the view term is half its worst");
+    }
+
     // The ground side of `OF_DIVE_MIN_P` (review P3-1): at a 20 m/s grounder passing 2.4 m
-    // away, average hands (σ 0.018 m) get a glove on it about four times in five and he lays
+    // away, average hands (σ 0.0165 m) get a glove on it about four times in five and he lays
     // out; hands of σ 0.04 m under an even chance anywhere from 1.5 m out (his own read of
     // where the ball passes can put it nearer than it is: with σ 0.03 m his read on this play
     // made it better than even) and he stays up.
     #[test]
     fn an_outfielder_with_poor_hands_stays_up_for_a_grounder_he_would_rarely_glove() {
         let rim_chance = |hands: f64, h: f64| {
-            let sg = hands * glove_sigma_mult(20.0, h, true);
+            let sg = hands * glove_sigma_mult(1.0, h, true);
             1.0 - m::exp(-0.5 * (RIM / sg) * (RIM / sg))
         };
         let average = FielderAttrs::average(CF).hands;
-        assert!(rim_chance(average, 2.4) > 0.7 && rim_chance(0.04, 1.5) < 0.45 && rim_chance(0.04, 2.4) < 0.45, "fixture: {:.2}, {:.2}", rim_chance(average, 2.4), rim_chance(0.04, 1.5));
+        assert!(rim_chance(average, 2.4) > 0.7 && rim_chance(0.04, 1.5) < OF_DIVE_MIN_P && rim_chance(0.04, 2.4) < OF_DIVE_MIN_P, "fixture: {:.2}, {:.2}", rim_chance(average, 2.4), rim_chance(0.04, 1.5));
         let (good, _) = grounder_past_cf(0, average, 2.4);
         assert_eq!(good.out.dives.len(), 1, "average hands stayed up");
         let (poor, _) = grounder_past_cf(0, 0.04, 2.4);
@@ -11591,58 +11632,55 @@ mod tests {
     /// The center fielder (hands `hands`) at (0, 80) with a dive long earned and his reads
     /// frozen: the world's ball is at `r` moving `world_v`, and he believes it is the same
     /// ball moving `believed_v`. Runs `ticks` world ticks.
-    fn weighed_dive(hands: f64, r: Vec3, world_v: Vec3, believed_v: Vec3, ticks: usize) -> usize {
+    fn weighed_dive(hands: f64, world_r: Vec3, believed_r: Vec3, v: Vec3, ticks: usize, decided: bool) -> usize {
         let fx = fixture(&[]);
         let mut inp = input(&fx, vec![RunnerIn { id: fx.st.batter, base: 0, speed: 8.2, tau_s: bb_agents::running::LEAGUE_TAU_S }]);
         inp.fattrs[CF].hands = hands;
         let mut st = fx.st.clone();
         let mut sim = new_sim(&inp, &mut st);
         sim.f[CF].pos = Vec3::new(0.0, 80.0, 0.0);
-        loose_ball(&mut sim, 2.0, r, believed_v);
+        loose_ball(&mut sim, 2.0, believed_r, v);
         let Ball::Free { path, .. } = &sim.ball else { unreachable!() };
         let believed = path.clone();
-        loose_ball(&mut sim, 2.0, r, world_v);
+        loose_ball(&mut sim, 2.0, world_r, v);
         let fd = &mut sim.f[CF];
         (fd.role, fd.belief) = (Role::Chase, Some(believed));
         (fd.must_dive_since, fd.last_dive_read, fd.last_close_read) = (0.0, f64::INFINITY, f64::INFINITY);
+        fd.will_dive.set(decided);
         for _ in 0..ticks {
             world_tick(&mut sim);
         }
         sim.out.dives.len()
     }
 
-    // Codex dive-rate review #1: the outfielder weighed his dive with the world's ball speed.
-    // It is his read that counts: believing a low liner slow he likes his chances of a catch
-    // 1.5 m out (53% with average hands) and goes; believing it fast (48%) he does not,
-    // whatever the ball is really doing. (In the air, so the clean catch is what he weighs.)
+    // Codex dive-rate review #1: the outfielder weighed his dive with the world's ball. It is
+    // his read that counts: with good hands (σ 0.014 m) believing a low liner, only just off
+    // a glove, passes 1.6 m from him he likes his chances of a catch (54%) and goes; believing
+    // it 2.3 m out (40%) he does not, wherever the ball really is. (In the air, so the clean
+    // catch is what he weighs. Before 2026-12-05 the glove's error grew with the ball's speed,
+    // and the read that differed was its speed.)
     #[test]
     fn an_outfielder_weighs_a_dive_by_his_own_read_of_the_ball() {
-        let hands = FielderAttrs::average(CF).hands;
-        let r = Vec3::new(0.0, 78.5, 0.5);
-        let v = |s: f64| Vec3::new(s, 0.0, 0.0);
-        for world in [5.0, 20.0, 40.0] {
-            assert_eq!(weighed_dive(hands, r, v(world), v(5.0), 1), 1, "believed slow, really {world} m/s");
-            assert_eq!(weighed_dive(hands, r, v(world), v(40.0), 1), 0, "believed fast, really {world} m/s");
+        let hands = 0.014;
+        let at = |d: f64| Vec3::new(d, 80.0, 0.5);
+        let v = Vec3::new(0.0, -20.0, 0.0);
+        for world in [1.6, 2.0, 2.3] {
+            assert_eq!(weighed_dive(hands, at(world), at(1.6), v, 1, false), 1, "believed 1.6 m, really {world} m");
+            assert_eq!(weighed_dive(hands, at(world), at(2.3), v, 1, false), 0, "believed 2.3 m, really {world} m");
         }
     }
 
-    // Codex dive-rate review #2: a ball coming down gains speed, so a tick later the same
-    // dive can look worse. Having decided to go while waiting for it to come closest, he
-    // goes. Hands chosen so the first tick is just over an even chance and the next under.
+    // Codex dive-rate review #2: having decided to go (when he first judged it worth it), he
+    // goes, even though by his read now the dive is under an even chance. (Before 2026-12-05 a
+    // ball coming down gained speed, and so a tick later the same dive could look worse; the
+    // glove no longer depends on the ball's speed, but the decision still holds.)
     #[test]
     fn an_outfielder_who_has_decided_to_dive_goes() {
-        let (r, v) = (Vec3::new(-0.02, 78.4, 1.0), Vec3::new(1.0, 0.0, -10.0));
-        let chance = |hands: f64, dt: f64| {
-            let (q, qv) = (r + v * dt, v + Vec3::new(0.0, 0.0, -9.8 * dt));
-            let sg = hands * glove_sigma_mult(qv.norm(), m::hypot(q.x, q.y - 80.0), true);
-            1.0 - m::exp(-0.5 * (POCKET / sg) * (POCKET / sg))
-        };
-        let mut hands = 0.018;
-        while chance(hands, 0.0) < 0.5 {
-            hands *= 0.9999;
-        }
-        assert!(chance(hands, 0.0) >= 0.5 && chance(hands, DT) < 0.5, "fixture: {} then {}", chance(hands, 0.0), chance(hands, DT));
-        assert_eq!(weighed_dive(hands, r, v, v, 3), 1);
+        let hands = 0.014;
+        let r = Vec3::new(2.3, 80.0, 0.5);
+        let v = Vec3::new(0.0, -20.0, 0.0);
+        assert_eq!(weighed_dive(hands, r, r, v, 1, false), 0, "fixture: undecided, he stays up");
+        assert_eq!(weighed_dive(hands, r, r, v, 1, true), 1, "decided, he goes");
     }
 
     // The pitcher is finishing his delivery at contact (0.4 s here): a ball by him 0.5 s
@@ -16624,7 +16662,7 @@ mod tests {
         sim.f[0].pos = Vec3::new(bp.x, bp.y, 0.0);
         let mut r = rng(inp.seed, inp.play, sim.f[0].id, Purpose::GlovePlacement, sim.f[0].attempts);
         let (ex, ez) = (r.truncated_normal(4.0), r.truncated_normal(4.0));
-        sim.f[0].a.hands = 0.5 * (POCKET + RIM) / (glove_sigma_mult(bv.norm(), 0.0, false) * m::hypot(ex, ez));
+        sim.f[0].a.hands = 0.5 * (POCKET + RIM) / (glove_sigma_mult(sim.view_time(sim.t), 0.0, false) * m::hypot(ex, ez));
         sim.try_captures();
         assert_eq!(sim.f[0].attempts, 1, "a glove attempt");
         let second = match &sim.ball {

@@ -11,6 +11,9 @@ fn main() {
     let games: u64 = a.get(1).and_then(|s| s.parse().ok()).unwrap_or(300);
     let fattrs: [bb_game::play::FielderAttrs; 9] = core::array::from_fn(bb_game::play::FielderAttrs::average);
     read_trace::ON.with(|x| x.set(true));
+    // BB_DUMP set: also one line per first attempt (who air extending view horiz v), for
+    // computing the expected muff rate offline under another glove law.
+    let dump = std::env::var("BB_DUMP").is_ok();
     // (who, air, how, speed bin) -> [attempts, pocket misses, rim misses, sum sigma]
     let mut t: std::collections::BTreeMap<(&str, &str, &str, u32), [f64; 4]> = Default::default();
     // (who, air, viewing-time bin in 50 ms) -> [attempts, pocket misses]; on his feet only.
@@ -35,6 +38,9 @@ fn main() {
                 let who = if c.i >= 6 { "OF" } else if c.i >= 2 { "IF" } else { "P/C" };
                 let air = if c.in_air { "air" } else { "ground" };
                 let how = if c.diving { "dive" } else if c.extending { "stretch" } else { "feet" };
+                if dump {
+                    println!("CAP {who} {air} {} {:.4} {:.3} {:.2}", c.extending as u8, c.view, c.horiz, c.v);
+                }
                 let mph = c.v / 0.44704;
                 let bin = ((mph / 10.0).floor() as u32 * 10).min(100);
                 let e = t.entry((who, air, how, bin)).or_default();
