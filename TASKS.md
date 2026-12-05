@@ -17,7 +17,7 @@ Status: `[ ]` not started · `[~]` partly done · `[?]` needs an owner decision
 
 ## Resume here (2026-12-05)
 
-**State.** Main `4ff7e69`: catch planned at eye height merged 2026-12-05 ([note](docs/calibration/2026-12-05-hard-liners-at-of.md)). Runs 3.08 [2.87].
+**State.** Main `4ff7e69`: catch planned at eye height merged 2026-12-05 ([note](docs/calibration/2026-12-05-hard-liners-at-of.md)). Runs 3.08 [2.87]. Glove muffs in review.
 
 **Next:** edge swings low at every count (note §35–§37, review 2026-12-04 `honest-discipline`): first check the type read split by read (fastball reads too sure, others not sure enough; P2-1). Refit `APPROACH_SHARE` after a decision change. Deferred: integer-tick sampler (P3-3); heart-swing test. Review deferrals: check-swing count/stop point (P2-1); curve width at `CURVE_WEBER` 0.15/0.40 (P2-3); heart swing by count in standard checks; world vs filter look test (P3-4).
 - **Pitcher's delivery:** rebuilt 12-01 (player-visuals §8); owner to watch; fps not measured.
@@ -50,7 +50,7 @@ One `sim/crates/bb_game/src/live.rs` job at a time. Each job gets a ledger row a
 - [ ] The rundown (Q11), on its own branch. A stand-in exists. Two small points from the runner-decision review wait for it.
 - [ ] A runner stops dead standing at a base he holds, at 8 m/s (the sim brakes him only going back). A runner put out short of the bag leaves the picture, so there is no slide into a tag.
 - [ ] First to home on a double ([note](docs/calibration/2026-12-03-first-home-on-double.md)): 0–1 out 16–21% vs 29–32%; held runner waits for the landing (§4).
-- [~] **Hard liners at an outfielder** ([note](docs/calibration/2026-12-05-hard-liners-at-of.md) §6): catch at eye height merged; left: muffs 2.5% vs MLB 0.3%. **Pop-up spin flip** (P3-1): 7 m short.
+- [~] **Hard liners at an outfielder** ([note](docs/calibration/2026-12-05-hard-liners-at-of.md) §6): catch at eye height merged; muffs on branch ([note](docs/calibration/2026-12-05-glove-muffs.md)). **Pop-up spin flip** (P3-1): 7 m short.
 - [ ] Scorer: batter out for passing before a fly is caught is scored a single (review 2026-12-03 P2-1); check OBR 9.05, 5.09(b)(9).
 - [ ] Owner's saved plays 65, 67, 68, 156 and "round first on a throw to the cutoff" (observations.md): going halfway on a fly, running through first, rounding first.
 - Waiting for ratings: per-runner caution and speed; τ refit to Statcast 90-ft splits (league top speed is 8.2 m/s; 27.0 ft/s is 8.23); the left/right home-to-first gap (0.17 s against 0.09 s).
