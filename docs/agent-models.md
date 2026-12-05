@@ -196,12 +196,12 @@ Before each pitch, the batter forms `π_k` over the pitcher's arsenal:
 - `sit_k`: the Ambush directive (or a batter's own sit decision at 2-0 / 3-1 [E]) multiplies the chosen type by `s_amb` = 3 [E] and renormalizes. Sitting on a pitch is a gamble the batter knowingly takes.
 - `exposure_k`: from in-game adaptation (§3.8).
 
-**Velocity anchoring:** the batter's expected release speed for type k moves toward the last seen pitch's speed: `μ_v,k ← μ_v,k + a_anchor · (v_last − μ_v,k)`, a_anchor = 0.2 [E]. That is the changeup-after-fastball effect, produced by the prior and nothing else.
+**Velocity anchoring:** the batter's expected release speed for type k moves toward the last seen pitch's speed: `μ_v,k ← μ_v,k + a_anchor · (v_last − μ_v,k)`, a_anchor = 0.2 [E]. That is the changeup-after-fastball effect, produced by the prior and nothing else. He does not know he does it (nor that pitchers repeat a pitch as often as not, `seq_k`), so after a fastball his weight on "fastball" is too low and after another pitch too high (a weight of 0.55 is right 76% and 28% of the time; on a first pitch 53%; plate-discipline note §38). Both sizes are [E] and act more strongly since his arrival-time prior was tightened (§3.3).
 
 ### 3.2 Perception geometry
 
 - **Eye point:** midpoint between the eyes in the stance, at height 0.86·H [E] and 0.75 m [E] toward the batter's side of the plate center, about at y = 0.3 m [E]. Comes from the batter's box position and handedness.
-- **Release estimate:** at release, a noisy estimate of the release point (σ 5 cm [E]) and release speed (Weber fraction 5% [E] on the batter's expectation) starts every hypothesis.
+- **Release estimate:** at release, a noisy estimate of the release point (σ 5 cm [E]) starts every hypothesis. He has no reading of the release speed; his doubt about it is in the prior (§3.3).
 - **Tracking blackout:** batters cannot follow the ball over the last part of its flight. Observations stop when the ball is within `d_blank` = 1.5 m [E] of the eye plane. Anything learned after that is unusable for the swing.
 
 ### 3.3 Hypothesis bank
@@ -209,7 +209,7 @@ Before each pitch, the batter forms `π_k` over the pitcher's arsenal:
 For each pitch type k in the arsenal with `π_k > 0.01`, the batter maintains a **linear-Gaussian filter in plate coordinates**:
 
 - **State:** `s_k = (x_p, z_p, t_p)`, where the ball would cross the plane y = y_mid, and when.
-- **Prior:** mean from the batter's predicted trajectory for type k (§1.4 tables: nominal path from the release estimate, plus the expected spin for type k); covariance `Σ_k⁰` = within-type spread (§3.8) plus release-estimate uncertainty propagated through the precomputed sensitivities.
+- **Prior (2026-12-05, plate-discipline note §38):** what he expects of type k from this pitcher before he sees the pitch, as public scouting (like the usage shares of §3.1). *Where:* the mean and spread of the pitcher's target map for the type in this count (`pa::target_boxes`, the map `choose_pitch` draws from; a test holds the two together), with the scatter of his command about a target (release-angle SD times the distance to the plate) added to the spread: `pa::location_beliefs`, a `LocPrior` per type. For the average pitcher at 0-0: four-seam at the zone's middle height + 7 cm, changeup − 25 cm, each ± about 22 cm. *When:* the type's nominal flight time (after velocity anchoring, §3.1) with a spread of `PRIOR_SPEED_SIGMA` = 0.75 m/s of release speed [D]: the pitcher's pitch-to-pitch spread (0.45 m/s, §2.3) and the error of the batter's first-look picture of his speed (0.6 m/s, §3.8) together; 7 ms on a fastball, 10 ms on a breaking ball. *Until 2026-12-05* every type was expected at the middle of the zone ± 30 cm [E] and its arrival ± 20 ms [E], which matched no pitcher: the world's spread about his expectation was 7–10 ms, and changeups and breaking balls cross 20–25 cm lower than fastballs. With those he took 41% of changeups for fastballs, and a weight of 0.55 on "fastball" was right 40% of the time (review 2026-12-04 honest-discipline P2-1). Break deviation and release-point doubt as before (§3.8, §3.2).
 - **Observation model:** each observation is linearized around hypothesis k's current estimate (an extended Kalman filter). The Jacobian `H_k(t)` maps a change in `s_k` to a change in the observation at time t. *Implementation (2026-10-31):* `H_k` is analytic and recomputed at every observation. The predicted position is linear in every state except the arrival time, which enters through the flight progress, so `H_k` costs one nominal-path lookup; a unit test checks it against central finite differences. This replaces the "precomputed once per (pitcher, type) at game start" of the first draft. An earlier version built a finite-difference `H_k` per observation at about three times the cost.
 - **Weights:** `w_k ← w_k · N(o_t; ô_k,t, S_k,t)`, the predictive likelihood, then normalized. A batter fooled early stays fooled until the observations diverge enough to move the weights.
 
@@ -218,7 +218,7 @@ For each pitch type k in the arsenal with `π_k > 0.01`, the batter maintains a 
 | Observation | Model | σ |
 | :--- | :--- | :--- |
 | Angular position (azimuth, elevation) from the eye point | true angles + noise | σ_ang from `Vision` · F_composure · K_perc |
-| Time-to-arrival from optical expansion | τ̂ = τ · (1 + ε), ε ~ N(0, w²) | Weber fraction w from `Vision` |
+| Time-to-arrival from optical expansion | τ̂ = τ · (1 + ε), ε ~ N(0, w²) | Weber fraction w from `Vision`. The error is a share of the true τ, so each hypothesis judges the reading with σ = w · its own predicted τ (2026-12-05; with w · the perceived τ for every hypothesis the quicker type gained about 0.05 in log weight per look, note §38) |
 | Spin cue | observed spin direction and rate, as a likelihood over types via each type's spin signature | σ_spin(t_view) = σ_s0 / √(1 + t_view / τ_s); σ_s0 from `SpinRecognition` |
 
 The spin cue updates **only the weights** (it says which type, not where). Angular position and time-to-arrival update both the weights and the per-hypothesis states.
