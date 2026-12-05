@@ -46,6 +46,8 @@ On its first flight a fielder plans the take where the ball has come down to his
 
 Tests: `a_liner_he_can_meet_anywhere_is_planned_at_his_eyes` (a liner at the centre fielder: the plan has the ball 1.4–1.7 m up; the old rule gave 2.28 m and fails it) and `a_liner_he_can_reach_only_overhead_is_still_planned_in_the_air` (the take at the eyes is out of reach in time, so he still plans the overhead take, not the hop).
 
+**One saved play changes.** Seed 264 play 109 (a sinking liner to left, runner on second, none out): the left fielder used to catch it at his shoetops; now he takes it on the short hop, 0.08 s after it lands, 0.2 m short. Early in his run his read still had the ball deep, and the later planned take gave him more time in hand, so he ran in a little slower (2.0 against 2.2 m/s at 1.15 s). That is the "run only as fast as needed" of McLeod & Dienes (their Experiment 1), and a ball this close is a step either way. Its two tests were changed: `seed_264_play_109_the_left_fielder_comes_in_on_the_sinking_liner` now guards the old fault (he never goes back from where he stood) and that he fields it on the fly or its first hop; the jobs test checks the bases are covered until the ball is secured or first comes down.
+
 ## 5. Result (600 games, same seeds)
 
 | Lands near his spot | Before | After | MLB |

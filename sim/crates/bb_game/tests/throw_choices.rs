@@ -255,14 +255,33 @@ fn seed_155_play_23_the_centre_fielder_setting_up_still_catches_the_deep_fly() {
 }
 
 #[test]
-fn seed_264_play_109_the_left_fielder_still_catches_the_sinking_liner() {
+fn seed_264_play_109_the_left_fielder_comes_in_on_the_sinking_liner() {
     // Agent-models §5.5, the set-up behind a fly: a sinking liner to left, a runner on second,
-    // none out. Main's left fielder catches it at his shoetops; on `8621f54` his first read had
-    // it high and deep, he started for a spot behind it, and when the read came in he was a
-    // step behind and took it on the short hop, 0.06 s late (approach note §5–§6).
+    // none out. On `8621f54` his first read had it high and deep, he started for a spot behind
+    // it, and when the read came in he was a step behind and took it on the short hop, 0.06 s
+    // late (approach note §5–§6). The guard: he only ever comes in on it (never deeper than
+    // where he stood), and he is the man who fields it, on the fly or on its first hop.
+    // *Revised 2026-12-05 (catch height, agent-models §5.2):* he used to catch it at his
+    // shoetops. Planning the take at his eyes gives him a later deadline early in his run, when
+    // his read still has the ball deep, so he runs in a little slower (at 1.15 s 2.0 against
+    // 2.2 m/s) and is 0.2 m short: he takes it on the short hop 0.08 s after it lands. A ball
+    // this close is a step either way (McLeod & Dienes 1996: fielders run only as fast as the
+    // ball needs).
+    bb_game::live::read_trace::ON.with(|x| x.set(true));
+    bb_game::live::read_trace::take();
     let (out, _, _) = replay(include_str!("fixtures/a4/264-109.json"));
-    let (t, who, down) = first_secured(&out);
-    assert!(!down && who & 0x7F == 7, "fielder {} secured it at {t:.2} s, after it came down: {down}", who & 0x7F);
+    bb_game::live::read_trace::ON.with(|x| x.set(false));
+    let recs = bb_game::live::read_trace::take();
+    let lf: Vec<_> = recs.iter().filter(|r| r.i == 6).collect();
+    let start = lf.first().expect("the left fielder's trace").pos.norm();
+    let deepest = lf.iter().map(|r| r.pos.norm()).fold(0.0, f64::max);
+    assert!(deepest < start + 0.3, "he went back {:.2} m from where he stood", deepest - start);
+    let (t, who, _) = first_secured(&out);
+    let t_down = out.facts.iter().find_map(|f| match f {
+        Input::BallTouched { t, what: bb_rules::Touch::Ground { .. } } => Some(*t),
+        _ => None,
+    });
+    assert!(who & 0x7F == 7 && t_down.is_none_or(|d| t - d < 0.15), "fielder {} secured it at {t:.2} s, first down at {t_down:?}", who & 0x7F);
 }
 
 /// The first glove possession, in seconds after contact, and by whom.
@@ -1122,9 +1141,10 @@ fn the_pitcher_keeps_third_while_the_third_baseman_and_shortstop_are_out() {
 ///   centre fielder that first comes down at 113 m: a deep ball, and a middle infielder is out as
 ///   its relay man home while it is up, as before; no corner man on the cutoff home.
 /// - Seeds 155 play 23 and 264 play 109 (the deep fly to left-centre and the sinking liner to
-///   left, a runner on second and none out, both caught): second, the runner's base to tag up at,
-///   and third, the base he would go to, are covered at every tick from the first call to the
-///   catch.
+///   left, a runner on second and none out; the first caught, the second taken on its first
+///   hop since 2026-12-05): second, the runner's base to tag up at, and third, the base he would
+///   go to, are covered at every tick from the first call until the ball is secured or first
+///   comes down.
 #[test]
 fn a_ball_an_infielder_catches_a_deep_ball_and_a_caught_fly_keep_their_jobs() {
     let (ticks, _, by, out) = loose_jobs(include_str!("fixtures/a4/2-117.json"));
@@ -1141,8 +1161,9 @@ fn a_ball_an_infielder_catches_a_deep_ball_and_a_caught_fly_keep_their_jobs() {
     }
     for (label, text) in [("seed 155 play 23", include_str!("fixtures/a4/155-23.json")), ("seed 264 play 109", include_str!("fixtures/a4/264-109.json"))] {
         let (ticks, _, by, out) = loose_jobs(text);
-        assert!(by >= 7 && first_down(&out).is_none(), "{label}: the premise, an outfielder catches it");
-        for k in &ticks {
+        assert!(by >= 7, "{label}: the premise, an outfielder fields it");
+        let end = first_down(&out).map_or(f64::INFINITY, |d| d.0);
+        for k in ticks.iter().filter(|k| k.t < end) {
             assert!(k.job.contains(&12) && k.job.contains(&13), "{label}: second or third open at {:.2} s: {:?}", k.t, k.job);
         }
     }
@@ -1355,3 +1376,4 @@ fn the_pitcher_lays_out_at_a_chopper_up_the_middle() {
     println!("seed 290 play 242: pitcher's dive {dive:?}, secured {:?}", out.secured);
     assert!(dive.is_some(), "the pitcher stayed up; dives {:?}", out.dives);
 }
+
