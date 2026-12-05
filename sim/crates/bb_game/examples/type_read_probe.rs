@@ -64,6 +64,11 @@ fn main() {
     // H: [previous pitch: none, fastball, other][type group][bin]
     let mut hh = [[[Cell::default(); 10]; 3]; 3];
     let mut prev: Option<PitchType> = None;
+    // K: his weight on a type by where he believes the pitch will cross:
+    // [believed height: low, middle, high third of the zone or beyond][type group][bin]
+    let mut kk = [[[Cell::default(); 10]; 3]; 3];
+    // True plate height relative to the zone's middle by true group: [n, sum, sum²], and across.
+    let mut loc = [[[0.0f64; 3]; 2]; 3];
     // J: his error over his own doubt at commit, for his top type when it is the true type:
     // [x, height, time][n, sum z, sum z²]
     let mut zj = [[0.0f64; 3]; 3];
@@ -153,6 +158,21 @@ fn main() {
                         zj[i][0] += 1.0;
                         zj[i][1] += z;
                         zj[i][2] += z * z;
+                    }
+                }
+            }
+            if let Some(d) = &r.decision {
+                let (mid, hh) = (0.5 * (r.zone.bottom + r.zone.top), 0.5 * (r.zone.top - r.zone.bottom));
+                let u = (d.aim.mean.y - mid) / hh;
+                let band = if u < -1.0 / 3.0 { 0 } else if u < 1.0 / 3.0 { 1 } else { 2 };
+                for tb in &r.type_post {
+                    kk[band][group(tb.ty)][bin(tb.w)].add(tb.w, tb.ty == r.ty, false);
+                }
+                if let Some(p) = r.plate {
+                    for (i, v) in [p.z - mid, p.x].into_iter().enumerate() {
+                        loc[tg][i][0] += 1.0;
+                        loc[tg][i][1] += v;
+                        loc[tg][i][2] += v * v;
                     }
                 }
             }
@@ -267,7 +287,7 @@ fn main() {
             println!("{s}");
         }
     }
-    println!("\nI. true flight time minus what he expected for the true type before the pitch, ms   [n  mean  SD]   (his prior SD is {:.0} ms)", 1e3 * bb_agents::batter::PRIOR_T_SIGMA);
+    println!("\nI. true flight time minus what he expected for the true type before the pitch, ms   [n  mean  SD]   (his prior SD is {:.2} m/s of release speed)", bb_agents::batter::PRIOR_SPEED_SIGMA);
     for g in 0..3 {
         let mut s = format!("   true {:9}", GN[g]);
         for k in 0..2 {
@@ -295,6 +315,25 @@ fn main() {
         let q = zj[i];
         let n = q[0].max(1.0);
         println!("   {name:12}: n {:.0}  mean {:+.2}  RMS {:.2}", q[0], q[1] / n, (q[2] / n).sqrt());
+    }
+    println!("\nK. his weight on a type by the height he believes the pitch will cross at   [n  mean weight  share true]");
+    for (g, name) in [(0, "fastball types"), (2, "off-speed types"), (1, "breaking types")] {
+        println!("   {name}: bin   low third or below      middle third            high third or above");
+        for i in 0..10 {
+            let mut s = format!("   {}", lab(i));
+            for k in 0..3 {
+                let x = kk[k][g][i];
+                s += &format!("  {:7.0} {:.3} {:.3}", x.n, x.w / x.n.max(1.0), x.hit / x.n.max(1.0));
+            }
+            println!("{s}");
+        }
+    }
+    println!("   where pitches really cross, cm   [height above the zone's middle: mean, SD;  across: mean, SD]");
+    for g in 0..3 {
+        let q = loc[g];
+        let st = |q: [f64; 3]| { let n = q[0].max(1.0); let m = q[1] / n; (100.0 * m, 100.0 * (q[2] / n - m * m).max(0.0).sqrt()) };
+        let (a, b) = (st(q[0]), st(q[1]));
+        println!("   true {:9}: height {:+6.1} {:5.1}   across {:+6.1} {:5.1}", GN[g], a.0, a.1, b.0, b.1);
     }
     println!("\nBrier-style score, mean (1 − his weight on the true type)²:");
     for g in 0..3 {

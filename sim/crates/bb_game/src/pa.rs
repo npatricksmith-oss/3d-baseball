@@ -413,6 +413,60 @@ pub fn aim_in_zone_share(ty: PitchType, count: Count) -> f64 {
     ((want - ZONE_ARRIVE_IF_OUT) / (zone_arrive_if_in(ty, central) - ZONE_ARRIVE_IF_OUT)).clamp(0.02, 0.98)
 }
 
+/// The pitcher's target map for one pitch type in one count, as weighted boxes: (share, x low,
+/// x high, z low, z high), m. It is the map [`choose_pitch`] draws from, written out so the
+/// batter's scouting can know it; a test holds the two together.
+pub fn target_boxes(zone: &Zone, ty: PitchType, count: Count) -> [(f64, f64, f64, f64, f64); 4] {
+    let (hw, mid, hh) = (zone.half_width, 0.5 * (zone.bottom + zone.top), 0.5 * (zone.top - zone.bottom));
+    let p = aim_in_zone_share(ty, count);
+    let spread = if batter::count_group(count) == 2 { 0.5 } else { 0.85 };
+    if is_breaking_aim(ty) {
+        [
+            (p, -spread * hw, spread * hw, mid - 0.05 - spread * hh, mid - 0.05 + spread * hh),
+            (1.0 - p, -1.2 * hw, 1.2 * hw, zone.bottom - CHASE_NEAR_M - CHASE_DEPTH_M, zone.bottom - CHASE_NEAR_M),
+            (0.0, 0.0, 0.0, 0.0, 0.0),
+            (0.0, 0.0, 0.0, 0.0, 0.0),
+        ]
+    } else {
+        let q = 1.0 - p;
+        let (near, far) = (hw + CHASE_NEAR_M, hw + CHASE_NEAR_M + CHASE_DEPTH_M);
+        [
+            (p, -spread * hw, spread * hw, mid - spread * hh, mid + spread * hh),
+            (0.5 * q, -hw, hw, zone.top + CHASE_NEAR_M, zone.top + CHASE_NEAR_M + CHASE_DEPTH_M),
+            (0.25 * q, -far, -near, mid - hh, mid + hh),
+            (0.25 * q, near, far, mid - hh, mid + hh),
+        ]
+    }
+}
+
+/// The types aimed like a breaking ball: low in the zone and, for a chase, below it.
+fn is_breaking_aim(ty: PitchType) -> bool {
+    matches!(ty, PitchType::Slider | PitchType::Curveball | PitchType::Sweeper | PitchType::Slurve | PitchType::KnuckleCurve | PitchType::Splitter | PitchType::Changeup)
+}
+
+/// Where the batter expects each arsenal pitch to cross the plate in this count (agent-models
+/// §3.3): the mean and spread of the pitcher's target map for the type, with the scatter of
+/// his command about a target (his release-angle SD times the distance to the plate).
+pub fn location_beliefs(mu: &Matchup, count: Count) -> Vec<batter::LocPrior> {
+    let mid = 0.5 * (mu.zone.bottom + mu.zone.top);
+    mu.arsenal
+        .iter()
+        .map(|a| {
+            let (mut mx, mut mz, mut qx, mut qz) = (0.0, 0.0, 0.0, 0.0);
+            for (w, x0, x1, z0, z1) in target_boxes(&mu.zone, a.def.ty, count) {
+                let (cx, cz) = (0.5 * (x0 + x1), 0.5 * (z0 + z1));
+                mx += w * cx;
+                mz += w * cz;
+                qx += w * (cx * cx + (x1 - x0) * (x1 - x0) / 12.0);
+                qz += w * (cz * cz + (z1 - z0) * (z1 - z0) / 12.0);
+            }
+            let d = (Vec3::new(0.0, Y_JUDGE, mid) - a.def.release_point(&mu.pitcher)).norm();
+            let cmd = ReleaseNoise::new(mu.pitcher.command, a.def.command_mult, mu.knobs.command).angle * d;
+            batter::LocPrior { x: mx, z: mz, sx: m::sqrt((qx - mx * mx).max(0.0) + cmd * cmd), sz: m::sqrt((qz - mz * mz).max(0.0) + cmd * cmd) }
+        })
+        .collect()
+}
+
 /// Bootstrap pitch selection (agent-models §2.4): usage by count group, then a target from
 /// a count-based zone map. Sampling is a decision, not an outcome (D1).
 pub fn choose_pitch(mu: &Matchup, count: Count, seed: u64, play: u32) -> PitchIntent {
@@ -523,7 +577,7 @@ pub fn simulate_pitch_ctx(mu: &Matchup, sc: &Scouting, count: Count, seed: u64, 
     prior.iter_mut().for_each(|p| *p /= ps);
     let (wp, wi) = (m::sqrt(pc.persistent_share), m::sqrt(1.0 - pc.persistent_share));
     let bias = batter::BiasPrior { ang: pc.sigma_ang * kp * wp, tau_rel: pc.weber * wp, curve: batter::CURVE_WEBER };
-    let mut bank = Bank::new_anchored(sc, &prior, &rel_obs, eye, break_sigma, bias, last_speed);
+    let mut bank = Bank::new_anchored(sc, &prior, &rel_obs, eye, break_sigma, bias, last_speed, &location_beliefs(mu, count));
     let t_prior: Vec<f64> = bank.hyps.iter().map(|h| h.s[2]).collect();
     let d = decompose(release.w, release.v);
     let true_sig = spin_signature(d.magnus_dir.x, d.magnus_dir.z, d.efficiency, bb_math::units::radps_to_rpm(release.w.norm()));
