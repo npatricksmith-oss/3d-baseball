@@ -1,6 +1,6 @@
 # Task List
 
-**Last updated:** 2026-12-04 (batter plate discipline on branch, waits for review).
+**Last updated:** 2026-12-05 (catch height on branch, waits for review).
 
 What is next and what is open. Other files hold the rest:
 
@@ -15,13 +15,13 @@ Status: `[ ]` not started · `[~]` partly done · `[?]` needs an owner decision
 
 ---
 
-## Resume here (2026-12-04)
+## Resume here (2026-12-05)
 
-**State.** Batter plate discipline Q95-Q113 merged 2026-12-04 (last: honest strike judgment and refitted take shares, `63a63d5`; [note](docs/calibration/2026-12-01-plate-discipline-remeasure.md) §9-§37; reviews 2026-12-04). Runs 3.09 [3.08], K 22.6, BB 10.9.
+**State.** Main `7137e3e`. Branch `claude/project-thread-f88zjj`: catch planned at eye height ([note](docs/calibration/2026-12-05-hard-liners-at-of.md)); waits for review, owner OK.
 
-**Next:** edge swings low at every count (note §35–§37, review 2026-12-04 `honest-discipline`): first check the type read split by read (fastball reads too sure, others not sure enough; P2-1). Refit `APPROACH_SHARE` after a decision change. Deferred: integer-tick sampler (P3-3); heart-swing test. Deferred from the review: check-swing count and stop point (P2-1); curve width at `CURVE_WEBER` 0.15/0.40 (P2-3); heart swing by count in the standard checks; world look vs filter look test (P3-4).
-- **The pitcher's delivery:** rebuilt 2026-12-01 (player-visuals §8); owner to watch; fps not re-measured.
-- Swing: per-batter stance/style. Review P3-3: no strip frame of recovery or checked swing; P3-4: low-away contact under pelvis clamp untested.
+**Next:** edge swings low at every count (note §35–§37, review 2026-12-04 `honest-discipline`): first check the type read split by read (fastball reads too sure, others not sure enough; P2-1). Refit `APPROACH_SHARE` after a decision change. Deferred: integer-tick sampler (P3-3); heart-swing test. Review deferrals: check-swing count/stop point (P2-1); curve width at `CURVE_WEBER` 0.15/0.40 (P2-3); heart swing by count in standard checks; world vs filter look test (P3-4).
+- **Pitcher's delivery:** rebuilt 12-01 (player-visuals §8); owner to watch; fps not measured.
+- Swing: per-batter stance/style. Review P3-3: no strip frame of recovery or checked swing; P3-4: low-away contact under pelvis clamp.
 
 **Open (ledger §5):** double plays 13.0% (MLB 9.8%); ground-dive leftovers ([note](docs/calibration/2026-11-23-of-ground-dive.md) §9).
 
@@ -50,7 +50,7 @@ One `sim/crates/bb_game/src/live.rs` job at a time. Each job gets a ledger row a
 - [ ] The rundown (Q11), on its own branch. A stand-in exists. Two small points from the runner-decision review wait for it.
 - [ ] A runner stops dead standing at a base he holds, at 8 m/s (the sim brakes him only going back). A runner put out short of the bag leaves the picture, so there is no slide into a tag.
 - [ ] First to home on a double ([note](docs/calibration/2026-12-03-first-home-on-double.md)): 0–1 out 16–21% vs 29–32%; held runner waits for the landing (§4).
-- [ ] **Hard liners at an outfielder** ([note](docs/calibration/2026-12-04-two-out-wall-doubles.md) §6): caught 75% (MLB ~99%). **Pop-up spin flip** (review P3-1): high pop-up drifting back read 7 m short.
+- [~] **Hard liners at an outfielder** ([note](docs/calibration/2026-12-05-hard-liners-at-of.md) §6): catch planned at eye height (branch f88zjj); left: muffs 2.5% vs MLB 0.3%. **Pop-up spin flip** (P3-1): 7 m short.
 - [ ] Scorer: batter out for passing before a fly is caught is scored a single (review 2026-12-03 P2-1); check OBR 9.05, 5.09(b)(9).
 - [ ] Owner's saved plays 65, 67, 68, 156 and "round first on a throw to the cutoff" (observations.md): going halfway on a fly, running through first, rounding first.
 - Waiting for ratings: per-runner caution and speed; τ refit to Statcast 90-ft splits (league top speed is 8.2 m/s; 27.0 ft/s is 8.23); the left/right home-to-first gap (0.17 s against 0.09 s).
