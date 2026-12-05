@@ -4843,13 +4843,12 @@ impl<'a> Sim<'a> {
         let mut prev: Option<(f64, Vec3, f64)> = None;
         // A ball in the air he plans to take where it has come down to his eyes (agent-models
         // §5.2; McLeod & Dienes 1996): the first point he reaches standing above that is kept
-        // only for a ball he cannot meet there before it first comes down.
-        let first_down = pred.first_bounce().map_or(t_end, |b| b.0);
+        // only for a ball he cannot meet there before it first comes down, on the ground or
+        // against a wall (a ball off the wall is no catch for an out, as in `dive_pays`).
+        let first_wall = pred.walls.first().map_or(t_end, |w| w.0);
+        let first_down = pred.first_bounce().map_or(t_end, |b| b.0).min(first_wall);
         let mut high: Option<(f64, Vec3)> = None;
         while t <= t_end {
-            if high.is_some() && t >= first_down {
-                return (high, dive);
-            }
             let (b, _) = pred.at(t);
             let g = gap(t, b);
             // Between two samples a hard grounder travels several metres, more than a
@@ -4875,6 +4874,13 @@ impl<'a> Sim<'a> {
             n += 1;
             prev = Some((t, b, g));
             for &(t, b, g) in &pts[..n] {
+                // The overhead take, once the ball has come down without a take at his eyes:
+                // checked here, among the sub-samples, so that the last interval before it comes
+                // down is searched first (a steep ball falls from his reach overhead to the
+                // ground within one step; Opus catch-height review P2-1).
+                if t >= first_down && high.is_some() {
+                    return (high, dive);
+                }
                 // Players see the walls: no intercept past a wall, beyond his reach over it
                 // (Gemini play-area review P2-3).
                 if b.z > catch_ceiling(self.inp.field, b) || t < start || beyond_reach_over_wall(self.inp.field, b) > 0.0 {
@@ -4883,8 +4889,11 @@ impl<'a> Sim<'a> {
                 // Head for the ball's line itself, not the edge of reach.
                 let here = Some((t, Vec3::new(b.x, b.y, 0.0)));
                 if g <= 0.0 {
-                    if b.z <= PLAN_CATCH_Z || t >= first_down {
+                    if b.z <= PLAN_CATCH_Z {
                         return (here, dive);
+                    }
+                    if t >= first_down {
+                        return (high.or(here), dive);
                     }
                     high = high.or(here);
                 }
@@ -12349,52 +12358,107 @@ mod tests {
         assert!((d - by_hand).abs() < 0.03, "at the wall {d:.3} s, expected (v − v_c)/BRAKE − (v² − v_c²)/(2·BRAKE·v) = {by_hand:.3} s");
     }
 
-    // Gemini play-area recheck P2-1, the other half: `try_captures` lets a fielder within 3 m of
-    // a wall take a ball up to WALL_CATCH_MAX_Z = 3.0 m (he leaps; agent-models §5.4), so the
-    // plan must too. A fly coming down 1 m short of the center-field fence, with the center
-    // fielder already standing on its line at the wall: the first moment he can take it is when
-    // it passes 3.0 m, not 2.4 m. Bug caught: planning the wall catch with the open-field
-    // ceiling (he plans for the ball lower down, 0.1–0.2 s later, than the one he can catch).
-    #[test]
-    fn a_fielder_plans_a_leaping_catch_at_the_wall() {
+    /// A fly to dead centre with no spin, launched at 30° at the speed that brings it to the
+    /// centre-field fence's plane at height `z_fence` (bisected), and the centre fielder at rest
+    /// on its line `back` metres short of the fence. Returns the sim's inputs, the path and the
+    /// time the ball reaches the fence's plane.
+    fn fly_to_the_fence(z_fence: f64, back: f64) -> (Fixture, BallPath, f64) {
         let fx = fixture(&[]);
-        let field = &fx.field;
-        let fence = field.fence_at(0.0);
-        let mut lo = 20.0;
-        let mut hi = 90.0;
-        let mut inp = input(&fx, vec![RunnerIn { id: fx.st.batter, base: 0, speed: 8.2, tau_s: bb_agents::running::LEAGUE_TAU_S }]);
-        let mut path = None;
-        for _ in 0..40 {
+        let fence = fx.field.fence_at(0.0);
+        let dir = Vec3::new(0.0, 0.866, 0.5);
+        // When and how high it reaches the fence's plane: its wall touch, or where it crosses
+        // the plane on its way out (None: down short of it).
+        let at_fence = |p: &BallPath| {
+            if let Some(w) = p.walls.first() {
+                return Some((w.0, p.at(w.0).0.z));
+            }
+            let down = p.first_bounce().map_or(p.t_end(), |b| b.0);
+            let mut t = p.t_start();
+            while t < down {
+                let r = p.at(t).0;
+                if r.y >= fence - 0.05 {
+                    return Some((t, r.z));
+                }
+                t += 0.0005;
+            }
+            None
+        };
+        let (mut lo, mut hi) = (20.0, 60.0);
+        let mut best = None;
+        for _ in 0..50 {
             let v = 0.5 * (lo + hi);
-            let dir = Vec3::new(0.0, 0.4, 0.92).normalized();
-            inp.ball = BallState { r: Vec3::new(0.0, 0.5, 1.0), v: dir * v, w: Vec3::ZERO };
-            let p = batted_path(&fx.env, field, inp.ball, inp.t_contact, |_, _| (0.0, 0.0));
-            let (land, _) = p.at(p.first_bounce().map(|b| b.0).unwrap_or(p.t_end()));
-            if land.y < fence - 1.0 { lo = v } else { hi = v }
-            path = Some(p);
+            let ball = BallState { r: Vec3::new(0.0, 0.5, 1.0), v: dir * v, w: Vec3::ZERO };
+            let p = batted_path(&fx.env, &fx.field, ball, 0.0, |_, _| (0.0, 0.0));
+            // Short of the fence, or at it too low: faster.
+            match at_fence(&p) {
+                Some((t, z)) if z >= z_fence => {
+                    hi = v;
+                    best = Some((p, t, z));
+                }
+                _ => lo = v,
+            }
         }
-        let path = path.unwrap();
-        let (land, _) = path.at(path.first_bounce().expect("it lands").0);
-        assert!((land.y - (fence - 1.0)).abs() < 0.3 && field.body_clearance(land.x, land.y, 0.0).dist < 3.0, "fixture: lands at y {:.1}, fence {fence:.1}", land.y);
+        let (p, t, z) = best.expect("fixture: reaches the fence");
+        assert!((z - z_fence).abs() < 0.02, "fixture: reaches the fence at {z:.2} m, wanted {z_fence:.2}");
+        let _ = back;
+        (fx, p, t)
+    }
+
+    /// His planned take of the fly of [`fly_to_the_fence`] from the stand `back` m short of the
+    /// fence, at 24 read times 5 ms apart (the scan's 0.12 s grid falls differently each time):
+    /// the planned times and the ball's heights there.
+    fn plans_at_the_fence(fx: &Fixture, path: &BallPath, back: f64) -> Vec<(f64, f64)> {
+        let mut inp = input(fx, vec![RunnerIn { id: fx.st.batter, base: 0, speed: 8.2, tau_s: bb_agents::running::LEAGUE_TAU_S }]);
+        inp.t_contact = path.t_start();
         let mut st = fx.st.clone();
         let mut sim = new_sim(&inp, &mut st);
-        // He waits where the ball passes 2.7 m on the way down (within 3 m of the wall).
-        let mut t = path.t_start();
-        while path.at(t).0.z > 2.7 || path.at(t).1.z > 0.0 {
-            t += 0.001;
-        }
-        sim.f[CF].pos = Vec3::new(0.0, path.at(t).0.y, 0.0);
+        sim.f[CF].pos = Vec3::new(0.0, fx.field.fence_at(0.0) - back, 0.0);
         sim.f[CF].vel = Vec3::ZERO;
-        // The scan samples the path every 0.12 s and the ball falls a couple of metres in that,
-        // so move the phase of the samples a few ms at a time: some land between 2.4 and 3.0 m.
-        let mut heights = Vec::new();
-        for k in 0..24 {
-            sim.t = path.t_start() + 1.0 + 0.005 * k as f64;
-            let (t_int, _) = sim.intercept(CF, &path);
-            heights.push(path.at(t_int).0.z);
+        (0..24)
+            .map(|k| {
+                sim.t = path.t_start() + 1.0 + 0.005 * k as f64;
+                let (t_int, _) = sim.intercept(CF, path);
+                (t_int, path.at(t_int).0.z)
+            })
+            .collect()
+    }
+
+    // Gemini play-area recheck P2-1, the other half: `try_captures` lets a fielder within 3 m of
+    // a wall take a ball up to WALL_CATCH_MAX_Z = 3.0 m (he leaps; agent-models §5.4), so the
+    // plan must too. *Revised 2026-12-05 (Opus catch-height review P2-1):* the fly used to come
+    // down 1 m short of the fence with him on its line; since he plans a take at his eyes when he
+    // can, that fixture planned the leap only through a fault in the scan (it skipped the last
+    // interval before the ball came down). Now a fly that crosses the fence 2.7 m up, over the
+    // wall (8 ft), with him at rest 0.5 m short of the fence on its line: past the fence he
+    // cannot reach, so the leap is the only take, between 2.4 and 3.0 m, at every phase of the
+    // scan's grid.
+    #[test]
+    fn a_fielder_plans_a_leaping_catch_at_the_wall() {
+        let (fx, path, t_fence) = fly_to_the_fence(2.7, 0.5);
+        assert!(path.walls.is_empty(), "fixture: it clears the wall");
+        let plans = plans_at_the_fence(&fx, &path, 0.5);
+        for &(t, z) in &plans {
+            // (He can reach a little over the wall: `OVER_WALL_REACH_M`.)
+            assert!(t < t_fence + 0.05 && z > CATCH_MAX_Z && z <= WALL_CATCH_MAX_Z + 1e-9, "planned {:.2} s before the fence with the ball {z:.2} m up: {plans:?}", t_fence - t);
         }
-        assert!(heights.iter().all(|&z| z <= WALL_CATCH_MAX_Z + 1e-9), "planned above the leap: {heights:?}");
-        assert!(heights.iter().any(|&z| z > CATCH_MAX_Z + 0.02), "never planned a catch above {CATCH_MAX_Z} m: {heights:?}");
+    }
+
+    // Opus catch-height review P2-2: a ball that strikes the wall in the air has come down for
+    // the plan (a ball off the wall is no catch for an out). A fly that strikes the centre-field
+    // wall 2.1 m up, with him 0.5 m short of it on its line: he can take it standing before it
+    // reaches the wall, above his eyes (a leap, this close to the wall), and must plan that, not
+    // the rebound coming back down past his eyes (which the scan reached when only the ground
+    // counted as coming down).
+    #[test]
+    fn a_ball_he_can_take_only_above_his_eyes_before_the_wall_is_not_planned_off_the_wall() {
+        let (fx, path, t_fence) = fly_to_the_fence(2.1, 0.5);
+        let t_wall = path.walls.first().expect("fixture: it strikes the wall").0;
+        assert!((t_wall - t_fence).abs() < 0.05, "fixture: wall at {t_wall:.3} s, fence plane at {t_fence:.3} s");
+        let plans = plans_at_the_fence(&fx, &path, 0.5);
+        for &(t, z) in &plans {
+            // (Within 3 m of the wall he can leap, so up to `WALL_CATCH_MAX_Z`.)
+            assert!(t < t_wall && z > EYE_H && z <= WALL_CATCH_MAX_Z + 1e-9, "planned {:.2} s before the wall with the ball {z:.2} m up: {plans:?}", t_wall - t);
+        }
     }
 
     // Gemini play-area recheck P2-1, the call: a fielder calls a ball only on the time he will

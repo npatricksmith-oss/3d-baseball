@@ -32,13 +32,13 @@ Balls in front of him (he must run in) match MLB. The gap is on balls he can rea
 | Ball passed 1–2.5 m from him, low | 4 |
 | Never near him | 2 |
 
-His read is good late: at 0.5 s before the ball lands, his landing error is mostly under 1 m. But in 16 of the 25 misses the ball passed him 1.8–2.4 m up, 0.12–0.21 s before it landed, with him 2–7 m in front of the landing point and still moving in at 3–6 m/s. The catches look the same: **116 of 154 caught balls were taken 2.0–2.4 m up**, at the top of his reach.
+His read is good late: at 0.5 s before the ball lands, his landing error is mostly under 1 m. But in 16 of the 25 misses the ball passed him 1.8–2.4 m up, 0.12–0.21 s before it landed, with him 2–7 m in front of the landing point and still moving in at 3–6 m/s. The catches look the same: of the 154 catches where the probe's trace has the ball within 2.4 m up near him before the catch (in the other catches the catch came first, so the probe recorded no height), **116 were taken 2.0–2.4 m up**, at the top of his reach. The review (2026-12-05) counted every catch in the cell on seeds 2000–2299: 124 of 162 at 2.0 m or more before, 6 of 181 after.
 
 ## 3. Cause: he planned the take at the top of his reach
 
 `scan_from` (agent-models §5.2) took the earliest point on his predicted path that he can reach standing and that is no higher than his ceiling (`CATCH_MAX_Z` = 2.4 m). On a liner coming at him that is the point where it first comes down to 2.4 m: so he runs in to meet it there. A ball read a little high or long, or a step short, goes over his glove; one read a little wide passes him at full stretch.
 
-Real fielders do not do this. Skilled fielders filmed running to catch balls "run through the place where the ball drops to catch height at the precise moment that the ball arrives there", and "prefer to catch a ball ... just in front of their eyes"; they "stretch their arms out to catch the ball as a last moment adjustment only if they have failed to get to the right place" (McLeod & Dienes 1996, J. Exp. Psychol. Hum. Percept. Perform. 22(3):531–543, abstract and footnote 7, citing Richards & Murphy 1988, p. 127). The gaze strategy that the read model already follows (Chapman 1968; agent-models §5.1) brings the fielder to where the ball comes down to his eyes.
+Real fielders do not do this. McLeod & Dienes (1996, J. Exp. Psychol. Hum. Percept. Perform. 22(3):531–543) filmed skilled fielders running to catch balls lofted from a bowling machine: they "run through the place where the ball drops to catch height at the precise moment that the ball arrives there" (abstract). The value of catch height is not measured there; it comes from their footnote 7, which cites a cricket coaching book (Richards & Murphy 1988, p. 127): fielders "prefer to catch a ball that has been hit high in the air just in front of their eyes", and "stretch their arms out to catch the ball as a last moment adjustment only if they have failed to get to the right place". Using that preference for line drives is our step; no source measures where outfielders take liners. The gaze strategy that the read model already follows (Chapman 1968; agent-models §5.1) brings the fielder to where the ball comes down to his eyes.
 
 ## 4. Fix (`66fb927`)
 
@@ -46,7 +46,7 @@ On its first flight a fielder plans the take where the ball has come down to his
 
 Tests: `a_liner_he_can_meet_anywhere_is_planned_at_his_eyes` (a liner at the centre fielder: the plan has the ball 1.4–1.7 m up; the old rule gave 2.28 m and fails it) and `a_liner_he_can_reach_only_overhead_is_still_planned_in_the_air` (the take at the eyes is out of reach in time, so he still plans the overhead take, not the hop).
 
-**One saved play changes.** Seed 264 play 109 (a sinking liner to left, runner on second, none out): the left fielder used to catch it at his shoetops; now he takes it on the short hop, 0.08 s after it lands, 0.2 m short. Early in his run his read still had the ball deep, and the later planned take gave him more time in hand, so he ran in a little slower (2.0 against 2.2 m/s at 1.15 s). That is the "run only as fast as needed" of McLeod & Dienes (their Experiment 1), and a ball this close is a step either way. Its two tests were changed: `seed_264_play_109_the_left_fielder_comes_in_on_the_sinking_liner` now guards the old fault (he never goes back from where he stood) and that he fields it on the fly or its first hop; the jobs test checks the bases are covered until the ball is secured or first comes down.
+**One saved play changes.** Seed 264 play 109 (a sinking liner to left, runner on second, none out): the left fielder used to catch it at his shoetops; now he takes it on the short hop, 0.08 s after it lands, 0.2 m short. Early in his run his read still had the ball deep, and the later planned take gave him more time in hand, so he ran in a little slower (2.0 against 2.2 m/s at 1.15 s). That is the "run only as fast as needed" of McLeod & Dienes (their Experiment 1), and a ball this close is a step either way. Its two tests were changed: `seed_264_play_109_the_sinking_liner_is_now_a_short_hop_single_and_he_only_comes_in` now guards the old fault (he never goes back from where he stood) and that he fields it on the fly or its first hop; the jobs test checks the bases are covered until the ball is secured or first comes down.
 
 ## 5. Result (600 games, same seeds)
 
@@ -55,7 +55,7 @@ Tests: `a_liner_he_can_meet_anywhere_is_planned_at_his_eyes` (a liner at the cen
 | Level and behind, side < 6 | 92.8% (348) | 94.5% (361) | 97.2% |
 | Level and behind, side 6–15 m | 84.3% (362) | 86.9% (352) | 94.4% |
 | In front | 58.8% (199) | 57.7% (208) | 58.4% |
-| Caught balls taken 2.0–2.4 m up (side < 6) | 116 of 154 | 38 of 335 | – |
+| Caught balls taken 2.0–2.4 m up (side < 6; catches with a recorded height, see §2) | 116 of 154 | 38 of 335 | – |
 
 (The counts per cell change a little because the games change after the first changed play.) Most catches are now 1.2–2.0 m up. Misses level and behind within 6 m: 25 → 20. Of the 20, 9 are glove failures with the ball in reach.
 

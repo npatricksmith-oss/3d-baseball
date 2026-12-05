@@ -255,14 +255,15 @@ fn seed_155_play_23_the_centre_fielder_setting_up_still_catches_the_deep_fly() {
 }
 
 #[test]
-fn seed_264_play_109_the_left_fielder_comes_in_on_the_sinking_liner() {
+fn seed_264_play_109_the_sinking_liner_is_now_a_short_hop_single_and_he_only_comes_in() {
     // Agent-models §5.5, the set-up behind a fly: a sinking liner to left, a runner on second,
     // none out. On `8621f54` his first read had it high and deep, he started for a spot behind
     // it, and when the read came in he was a step behind and took it on the short hop, 0.06 s
     // late (approach note §5–§6). The guard: he only ever comes in on it (never deeper than
     // where he stood), and he is the man who fields it, on the fly or on its first hop.
-    // *Revised 2026-12-05 (catch height, agent-models §5.2):* he used to catch it at his
-    // shoetops. Planning the take at his eyes gives him a later deadline early in his run, when
+    // *Revised 2026-12-05 (catch height, agent-models §5.2; Opus catch-height review P3-1):*
+    // this play is now a hit, not a catch, and this test no longer tells a catch from a hop
+    // here. He used to catch it at his shoetops. Planning the take at his eyes gives him a later deadline early in his run, when
     // his read still has the ball deep, so he runs in a little slower (at 1.15 s 2.0 against
     // 2.2 m/s) and is 0.2 m short: he takes it on the short hop 0.08 s after it lands. A ball
     // this close is a step either way (McLeod & Dienes 1996: fielders run only as fast as the
