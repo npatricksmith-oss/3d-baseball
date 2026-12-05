@@ -786,3 +786,50 @@ Swing curve (`swing_curve_probe` 60 games): halfway at 0 / 1 / 2 strikes −2.6 
 Tests on `437dc30`: `cargo test --workspace --no-fail-fast` all pass. One test bound changed: `bb_ffi` `timelines_sample_to_plausible_frames` let a runner's dive back blend one 0.1 s track sample after its end; game 6 play 208 needs one more 1/60 s tick (0.105 s), because the dive ends between ticks.
 
 **Review corrections (2026-12-04, [Opus review](../reviews/2026-12-04-opus-honest-discipline-review.md)).** (1) §35 item 1 is true only when all reads are pooled. Split by what he reads, his "fastball" reads are too sure and his other reads not sure enough (in the zone, weight 0.6-0.7: fastball read right 41%, other read right 71%; same on seeds 1000+). The two errors cancel in the pooled table. The branch did not cause this. It is the next thing to check for the edge swings and the breaking-ball chases (the filter's type model against the world's). (2) The off-plate contact-belief rows of §35 were measured on main; with the honest judgment he no longer makes full swings at pitches he sees more than 8.5 cm off the plate, so they are no longer tested by real swings. (3) §37's "below −1.3 cm" mixed the top and bottom edges (script side label fixed): below −0.2 cm, above −2.3 cm, beside −0.1 cm, all −0.5 cm (unchanged).
+
+## 38. The pitch-type belief made honest (2026-12-05, branch `work/type-read`, base main `f3181d6`)
+
+Review 2026-12-04 honest-discipline P2-1: split by what he reads, his "fastball" reads were too sure. Probe: [type_read_probe](../../sim/crates/bb_game/examples/type_read_probe.rs) (60 games, seed 0; his weight on every type at commit, `PitchRecord::type_post`, and the three parts of each weight: what he expected, the path and timing, the spin). Every pitcher in the standard population throws four types (four-seam, slider, curveball, changeup), so no read is a merged pair: the error is real, not the probe's.
+
+**Before** (main). His weight on a type against the share that are that type:
+
+| His weight | on the four-seam | on a breaking ball | on the changeup |
+|---|---|---|---|
+| 0.3–0.4 | 0.16 | 0.37 | 0.49 |
+| 0.5–0.6 | 0.40 | 0.63 | 0.68 |
+| 0.7–0.8 | 0.65 | 0.78 | 0.89 |
+| 0.8–0.9 | 0.80 | 0.88 | 0.93 |
+
+He took 40.7% of changeups and 11.8% of sliders for four-seams; changeups read right 52%, curveballs 75%. By part: what he expected before the pitch was honest (0.54 → 0.56); the spin alone a little off; **the path and timing carried the error** (a weight of 0.55 on the four-seam from expectation, path and timing was right 0.36 of the time).
+
+**Three causes**, each a mismatch between what he believed and the world he plays in:
+
+1. **Arrival time too loose.** His prior spread on the flight time was a flat 20 ms. The world's flight time is within 7.4 ms (SD) of what he expects for a fastball on a first pitch, 9.9 ms for a breaking ball, 8.9 ms for a changeup (one pitcher's own pitch-to-pitch spread 4.4–5.9 ms; the rest is the error of his first-look picture of the pitcher's speed). A changeup, 50 ms slower, was to him a plausible slow fastball. Now `PRIOR_SPEED_SIGMA` 0.75 m/s of release speed (0.45 m/s pitch-to-pitch and 0.6 m/s first-look error together), as a share of the type's flight time. Alone: changeups taken for four-seams 40.7 → 24.0%.
+2. **Every type expected at the middle of the zone ± 30 cm.** Pitches really cross (cm above the zone's middle, SD): four-seam +7, 22; breaking −20, 23; changeup −25, 21. Where he believed the pitch would come in low, a weight of 0.55 on the four-seam was right 0.18 of the time. Now he is told the pitcher's target map for the type in this count, with the command scatter (`pa::location_beliefs`; public scouting, like the usage shares). With 1: 24.0 → 20.7%; curveballs read right 85%.
+3. **The time-to-arrival reading judged with the wrong σ.** The world's error on that reading is a share of the true time to arrival. The filter gave every hypothesis the same σ, a share of the *perceived* time, so the quicker type's misfit was forgiven and the slower type's punished: about 0.05 in log weight per look toward the fastball, about 0.5 by commit. Now each hypothesis uses its own predicted time (`Bank::observe`; `Bank::expected_doubt` already did). With 1 and 2: 20.7 → 12.2%, and the weights come out honest.
+
+**After** (seed 0; seeds 1000–1059 the same within 3 points):
+
+| His weight | on the four-seam | on a breaking ball | on the changeup |
+|---|---|---|---|
+| 0.3–0.4 | 0.43 | 0.33 | 0.31 |
+| 0.5–0.6 | 0.54 | 0.53 | 0.53 |
+| 0.7–0.8 | 0.79 | 0.79 | 0.68 |
+| 0.8–0.9 | 0.89 | 0.85 | 0.85 |
+
+Read right: four-seam 97% (was 98), slider 82% (81), curveball 91% (75), changeup 78% (52). Two-strike pitches alone: the same. The review's one number per group, mean |weight − share right| over bins: four-seam 0.038 → 0.008, breaking 0.008 → 0.003, changeup 0.023 → 0.003.
+
+**Take and sit shares refitted** (`approach_fit_probe 150 0`): take 0-0 0.430, 0-1 0.085, 1-0 0.167; sit 1-1 0.424, 2-0 0.350, 2-1 0.579, 3-0 0.209, 3-1 0.851. The sit shares fell (1-1 0.566 → 0.424, 2-1 0.804 → 0.579): the weighing batter now swings at more heart pitches (1-1 80%, 2-0 52%, 3-1 34%, 3-0 0%). Heart swing % as played, seeds 1000–1149 (not fitted): 0-0 48.1, 0-1 80.6, 1-0 62.4, 1-1 84.5, 2-0 70.7, 2-1 81.7, 3-0 19.8, 3-1 84.9 (MLB 49.5 / 81.4 / 63.9 / 84.2 / 65.4 / 84.2 / 18.8 / 81.9).
+
+**Standard run**, 300 games, seeds 0 [1000], main `f3181d6` → branch: runs 3.08 → 3.81 [2.87 → 3.60]; K% 22.6 → 19.7 [22.3 → 20.2]; BB% 11.0 → 12.5 [10.7 → 12.5]; HR/PA 2.01 → 2.23% [1.92 → 2.08%]; ground balls 59.6 → 56.3% of balls in play, line drives 16.0 → 17.5%; pitches/game 277 → 288 [269 → 284]; no rules warnings. He is fooled less, so he squares up more pitches. `run_env_diag 60 0`: contact on swings by type four-seam 78%, slider 64%, changeup 63%, curveball 72% (MLB about 78 / 65 / 69 / 68); Z-Swing 59.8 (MLB 67.8), O-Swing 16.3 (28.5); zone contact 77.7% (about 85); called third strikes 40% of strikeouts (MLB about 24%).
+
+**The edge swings are still low** (`value_parts_probe 100 0`; heart / shadow in / shadow out / chase / waste): 0-0 47.3 / 32.7 / 14.8 / 4.2 / 0.7; 1-1 84.5 / 58.8 / 28.2 / 10.9 / 2.4; 2-2 87.6 / 69.6 / 45.6 / 13.3 / 3.0; 3-2 80.6 / 51.3 / 28.5 / 7.9 / 3.1 (MLB §19). Swing curve (`swing_curve_probe 60 0`): halfway at 0 / 1 / 2 strikes −3.4 / −0.2 / +4.2 cm (was −2.6 / +0.1 / +2.9; MLB +3.2 / +4.3 / +10.2), width 14.0 cm (MLB 18), two-strike floor 3.4% (was 6.2; MLB 8.8). The honest read moved two-strike shadow swings up a little (2-2 shadow out 38 → 46%) and nothing else. So the type read was not what holds the edge swings down; the low strikeouts and high walks are the same gap (he chases 16% where MLB batters chase 28%).
+
+Tests: `cargo test --workspace --no-fail-fast`, 621 pass (three new in `bb_game/tests/type_belief.rs`: the scouted target map is the one the pitcher draws from; the world's pitches against the belief his filter starts from; his weight against how often it is right). With the old time-to-arrival σ put back, the third fails (four-seam weight 0.52, right 0.31).
+
+**Left in his beliefs, found by the same probe:**
+
+- *The pitch before.* On a first pitch his weights are honest (0.55 on the four-seam → 0.56). After a fastball a weight of 0.55 on the four-seam is right 0.80 of the time, after another pitch 0.34. Two meant biases do this, and he does not know he has them: he expects a repeat 15% less (`SEQ_REPEAT`; pitchers in the sim repeat as often as not), and he expects the next pitch's speed 20% of the way toward the last one's (`ANCHOR`; his changeup is expected 5 ms early after a fastball). Both are [E]; the anchoring acts more strongly now that his arrival-time prior is 7–10 ms, not 20.
+- *Spin.* On expectation and spin alone, a weight of 0.75 on the changeup is right 0.63 of the time: the spin likelihood counts only his seeing error, not the error of his picture of the pitcher's spin (axis 15°, rate 8% at first look).
+- *Across the plate.* When his read is right, his plate error over his own doubt is 1.27 across, 1.02 in height, 1.18 in time (honest: 1). Across he is about a quarter too sure (not changed by this work: 1.22 before); in time the anchoring's unknown bias.
+
