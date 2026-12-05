@@ -273,6 +273,21 @@ pub enum Call {
     HitByPitch,
 }
 
+/// The batter's belief in one pitch type at commit: his weight on it and the three parts of
+/// that weight's logarithm (before normalizing): what he expected before the pitch, how well the
+/// ball's path and timing fit the type, and how well the spin he saw fits it. Diagnostics only.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct TypeBelief {
+    pub ty: PitchType,
+    pub w: f64,
+    pub log_prior: f64,
+    pub log_path: f64,
+    pub log_spin: f64,
+    /// His believed flight time to the plate under this type, s: now, and before the pitch.
+    pub t_plate: f64,
+    pub t_plate_prior: f64,
+}
+
 #[derive(Clone, Debug)]
 pub struct PitchRecord {
     pub ty: PitchType,
@@ -287,8 +302,13 @@ pub struct PitchRecord {
     pub approach: batter::Approach,
     pub contact: bool,
     pub call: Call,
+    /// The type he reads (his dominant hypothesis) and its weight. When the runner-up is a
+    /// close twin (`Bank::dominant` merges it), the weight is the two together, so it is not
+    /// his belief in `read` alone: use `type_post` for that.
     pub read: PitchType,
     pub read_weight: f64,
+    /// His belief in each pitch type he considered, at commit (unmerged). Diagnostics only.
+    pub type_post: Vec<TypeBelief>,
     pub decision: Option<Decision>,
     /// Batted-ball facts on contact: exit speed m/s, launch angle rad, spray rad.
     pub batted: Option<(f64, f64, f64)>,
@@ -504,6 +524,7 @@ pub fn simulate_pitch_ctx(mu: &Matchup, sc: &Scouting, count: Count, seed: u64, 
     let (wp, wi) = (m::sqrt(pc.persistent_share), m::sqrt(1.0 - pc.persistent_share));
     let bias = batter::BiasPrior { ang: pc.sigma_ang * kp * wp, tau_rel: pc.weber * wp, curve: batter::CURVE_WEBER };
     let mut bank = Bank::new_anchored(sc, &prior, &rel_obs, eye, break_sigma, bias, last_speed);
+    let t_prior: Vec<f64> = bank.hyps.iter().map(|h| h.s[2]).collect();
     let d = decompose(release.w, release.v);
     let true_sig = spin_signature(d.magnus_dir.x, d.magnus_dir.z, d.efficiency, bb_math::units::radps_to_rpm(release.w.norm()));
     let spin_z = [pr.truncated_normal(4.0), pr.truncated_normal(4.0), pr.truncated_normal(4.0)];
@@ -565,6 +586,12 @@ pub fn simulate_pitch_ctx(mu: &Matchup, sc: &Scouting, count: Count, seed: u64, 
     let t_decide = t_now;
     let zone = (mu.zone.bottom, mu.zone.top);
     let post = bank.posterior();
+    let type_post: Vec<TypeBelief> = post
+        .iter()
+        .zip(&bank.hyps)
+        .zip(&t_prior)
+        .map(|((c, h), &t0)| TypeBelief { ty: c.ty, w: c.w, log_prior: h.log_prior, log_path: h.log_lik, log_spin: h.log_spin, t_plate: h.s[2], t_plate_prior: t0 })
+        .collect();
     let aim = bank.dominant();
     let own = OwnExecution { vertical: mu.batter.bat_control * mu.knobs.swing_miss, timing: mu.batter.timing * mu.knobs.swing_miss };
     let depth = |x: f64| mu.template.contact_y(&mu.batter, x);
@@ -731,6 +758,7 @@ pub fn simulate_pitch_ctx(mu: &Matchup, sc: &Scouting, count: Count, seed: u64, 
         call,
         read: aim.ty,
         read_weight: aim.w,
+        type_post,
         decision: Some(dec),
         batted,
         projected_distance_m,
