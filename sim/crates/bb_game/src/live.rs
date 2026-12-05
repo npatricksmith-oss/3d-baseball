@@ -2237,6 +2237,33 @@ pub mod read_trace {
     pub fn take() -> Vec<Rec> {
         RECS.with(|r| std::mem::take(&mut *r.borrow_mut()))
     }
+    /// One glove attempt at a batted ball (agent-models §5.4), for probes only.
+    #[derive(Clone, Debug)]
+    pub struct Cap {
+        pub t: f64,
+        pub i: usize,
+        /// Ball speed at the glove, m/s, and its height, m.
+        pub v: f64,
+        pub z: f64,
+        /// How far from his body, m; off his feet or stretching; diving.
+        pub horiz: f64,
+        pub extending: bool,
+        pub diving: bool,
+        /// Not yet down (a ball in the air).
+        pub in_air: bool,
+        /// The glove σ, m, and the miss distance, m.
+        pub sigma: f64,
+        pub d: f64,
+        /// How long the ball had been on its final path, s.
+        pub view: f64,
+    }
+    thread_local! {
+        pub static CAPS: RefCell<Vec<Cap>> = const { RefCell::new(Vec::new()) };
+    }
+    /// Takes this thread's glove attempts.
+    pub fn take_caps() -> Vec<Cap> {
+        CAPS.with(|r| std::mem::take(&mut *r.borrow_mut()))
+    }
 }
 
 /// Read-only trace of the fielders' jobs, every tick after the first read, for tests and probes
@@ -5899,6 +5926,21 @@ impl<'a> Sim<'a> {
         }
     }
 
+    /// How long the ball has been on its present path at time `t`, s: since it left the bat,
+    /// a glove or a hand, or last touched the ground or a wall. A fielder sees its final path
+    /// only for this long (agent-models §5.4, the glove's viewing time).
+    fn view_time(&self, t: f64) -> f64 {
+        let since = match &self.ball {
+            Ball::Free { path, .. } => {
+                let last = |v: &[(f64, f64, f64)]| v.iter().map(|x| x.0).filter(|&x| x <= t).fold(f64::NEG_INFINITY, f64::max);
+                path.t_start().max(last(&path.bounces)).max(last(&path.walls))
+            }
+            Ball::Thrown { path, .. } => path.first().t,
+            Ball::Held { .. } => t,
+        };
+        (t - since).max(0.0)
+    }
+
     /// The ball is in the air off the bat or off a glove and has not come down yet (a fact
     /// everyone can see): while it is, a called-off infielder's backup job stands.
     fn ball_still_up(&self) -> bool {
@@ -7675,6 +7717,10 @@ impl<'a> Sim<'a> {
             let mut r = rng(self.inp.seed, self.inp.play, fd.id, Purpose::GlovePlacement, fd.attempts);
             let (ex, ez) = (r.truncated_normal(4.0), r.truncated_normal(4.0));
             let d = sg * m::hypot(ex, ez);
+            if read_trace::on() && matches!(self.ball, Ball::Free { .. }) {
+                let cap = read_trace::Cap { t: self.t, i, v: bv.norm(), z: b.z, horiz, extending: extending.is_some(), diving, in_air: self.ball_still_up(), sigma: sg, d, view: self.view_time(self.t) };
+                read_trace::CAPS.with(|r| r.borrow_mut().push(cap));
+            }
             // The job he was visibly doing as he took it (a cutoff man out on his relay spot):
             // what a runner can see of a reception, never the throw's private route.
             let shown_relay = matches!(self.known_job(i).0, Role::Relay(_));
