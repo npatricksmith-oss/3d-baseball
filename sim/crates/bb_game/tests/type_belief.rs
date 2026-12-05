@@ -3,8 +3,7 @@
 //! pitcher really throws it, and at commit his weight on a type is as often right as he
 //! believes. Checked against the world's own pitches, on the first pitch of a plate appearance
 //! (no sequence expectation, no speed anchoring: those are biases he is meant to have).
-use bb_agents::batter::PRIOR_SPEED_SIGMA;
-use bb_game::pa::{Knobs, Matchup, PitchRecord, choose_pitch, location_beliefs, scouting_for_pa, simulate_pitch_ctx, target_boxes};
+use bb_game::pa::{Knobs, Matchup, PitchRecord, choose_pitch, scouting_for_pa, simulate_pitch_ctx, target_boxes};
 use bb_observe::{Count, PitchType};
 
 fn matchup() -> Matchup {
@@ -13,15 +12,13 @@ fn matchup() -> Matchup {
     mu
 }
 
-/// First pitches of `n` plate appearances against an unfamiliar pitcher, with the expected
-/// release speed of each type in the batter's own scouting.
-fn first_pitches(mu: &Matchup, n: u64) -> Vec<(PitchRecord, Vec<f64>)> {
+/// First pitches of `n` plate appearances, each against an unfamiliar pitcher.
+fn first_pitches(mu: &Matchup, n: u64) -> Vec<PitchRecord> {
     let bs = vec![mu.perception.break_sigma; mu.arsenal.len()];
     (0..n)
         .map(|seed| {
             let sc = scouting_for_pa(mu, 5000 + seed, 0);
-            let speeds = sc.types.iter().map(|t| t.speed).collect();
-            (simulate_pitch_ctx(mu, &sc, Count::default(), 5000 + seed, 0, &bs, None, None), speeds)
+            simulate_pitch_ctx(mu, &sc, Count::default(), 5000 + seed, 0, &bs, None, None)
         })
         .collect()
 }
@@ -69,24 +66,20 @@ fn the_scouted_target_map_is_the_one_the_pitcher_draws_from() {
 }
 
 /// Before the pitch he expects each type where and when it really comes: the world's plate
-/// crossings and flight times, measured in units of his own prior spread, have mean about 0 and
-/// spread about 1. (With the old flat 20 ms arrival spread the time figure was 0.37, and with
-/// every type expected at the middle of the zone ± 30 cm the off-speed height mean was −0.8.)
+/// crossings and flight times, measured from the mean and in units of the spread his filter
+/// starts from, have mean about 0 and spread about 1. (With the old flat 20 ms arrival spread
+/// the time figure was 0.37; with every type expected at the middle of the zone ± 30 cm the
+/// changeup's height mean was −0.8 and its spread 0.7.)
 #[test]
 fn he_expects_each_pitch_type_where_and_when_it_really_comes() {
     let mu = matchup();
-    let loc = location_beliefs(&mu, Count::default());
     // [type index][across, height, time][n, sum z, sum z²]
     let mut acc = vec![[[0.0f64; 3]; 3]; mu.arsenal.len()];
-    for (r, speeds) in first_pitches(&mu, 6000) {
+    for r in first_pitches(&mu, 6000) {
         let k = mu.arsenal.iter().position(|a| a.def.ty == r.ty).unwrap();
         let (Some(p), Some(tp)) = (r.plate, r.t_plate) else { continue };
         let tb = r.type_post.iter().find(|t| t.ty == r.ty).expect("the true type is considered");
-        let zs = [
-            (p.x - loc[k].x) / loc[k].sx,
-            (p.z - loc[k].z) / loc[k].sz,
-            (tp - tb.t_plate_prior) / (tb.t_plate_prior * PRIOR_SPEED_SIGMA / speeds[k]),
-        ];
+        let zs = [(p.x - tb.prior[0].0) / tb.prior[0].1, (p.z - tb.prior[1].0) / tb.prior[1].1, (tp - tb.prior[2].0) / tb.prior[2].1];
         for (a, z) in acc[k].iter_mut().zip(zs) {
             a[0] += 1.0;
             a[1] += z;
@@ -116,7 +109,7 @@ fn his_weight_on_a_pitch_type_is_as_often_right_as_he_believes() {
     // [four-seam, changeup, slider, curveball][n, sum of weights, times it was the type]
     let types = [PitchType::FourSeam, PitchType::Changeup, PitchType::Slider, PitchType::Curveball];
     let mut acc = [[0.0f64; 3]; 4];
-    for (r, _) in first_pitches(&mu, 9000) {
+    for r in first_pitches(&mu, 9000) {
         for tb in &r.type_post {
             if !(0.3..0.7).contains(&tb.w) {
                 continue;

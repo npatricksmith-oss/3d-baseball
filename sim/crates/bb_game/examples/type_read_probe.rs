@@ -140,7 +140,7 @@ fn main() {
             }
             if let (Some(tb), Some(tp)) = (r.type_post.iter().find(|t| t.ty == r.ty), r.t_plate) {
                 let k = (r.count.balls == 0 && r.count.strikes == 0) as usize;
-                let dt = tp - tb.t_plate_prior;
+                let dt = tp - tb.prior[2].0;
                 let q = &mut ti[tg][1 - k];
                 q[0] += 1.0;
                 q[1] += dt;

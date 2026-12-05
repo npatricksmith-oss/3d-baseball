@@ -827,14 +827,14 @@ pub enum Approach {
 /// (plate-discipline note §19): 0-0 49.5, 1-0 63.9, 2-0 65.4, 3-0 18.8, 0-1 81.4, 1-1 84.2,
 /// 2-1 84.2, 3-1 81.9 (two strikes 93.2: no approach). Where the weighing batter swings at more
 /// heart pitches than MLB, the excess is a take share; where at fewer, a sit share, fitted on the
-/// decision as it is (note §34; refitted with the honest Discipline of owner Q112, note §37,
-/// `approach_fit_probe` 150 games). One share per count, independent of location and type (note
+/// decision as it is (note §34; refitted with the honest Discipline of owner Q112, note §37, and
+/// again with the honest pitch-type belief, note §38: `approach_fit_probe` 150 games). One share per count, independent of location and type (note
 /// §19–§20). A rating can later move it.
 pub const APPROACH_SHARE: [[(f64, f64); 3]; 4] = [
-    [(0.406, 0.0), (0.072, 0.0), (0.0, 0.0)],
-    [(0.108, 0.0), (0.0, 0.566), (0.0, 0.0)],
-    [(0.0, 0.443), (0.0, 0.804), (0.0, 0.0)],
-    [(0.0, 0.216), (0.0, 0.885), (0.0, 0.0)],
+    [(0.430, 0.0), (0.085, 0.0), (0.0, 0.0)],
+    [(0.167, 0.0), (0.0, 0.424), (0.0, 0.0)],
+    [(0.0, 0.350), (0.0, 0.579), (0.0, 0.0)],
+    [(0.0, 0.209), (0.0, 0.851), (0.0, 0.0)],
 ];
 
 /// The approach for one pitch at count `c`, from one uniform draw `u` in [0, 1).
