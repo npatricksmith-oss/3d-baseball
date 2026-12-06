@@ -344,7 +344,7 @@ At each bounce, the surface normal is tilted by a random angle drawn from a 2D G
 | Bases | 18 in × 18 in boxes [S], 3 in high [E]; the plate and rubber are flush or near-flush | §8 | "Ball hits the bag" bounces emerge |
 | Backstop, foul-territory walls, dugouts | Vertical walls along the playing-field boundary (§9.5) | A wall below its top: carom like the outfield wall (stands-wall padding e_n 0.35 [E]). Over its top, or into a dugout: out of play | Geometry and the reference park's values in §9.5 |
 | Batter, catcher, umpire bodies | Capsule sets from the agent's current pose | Contact recorded for rules (hit by pitch, ball hits umpire); the ball is damped (e_n 0.2 [E]) | Pose supplied by agents |
-| Gloves | Defined in `agent-models.md` (capture geometry) | A failed capture deflects via §8 with glove e_n ≈ 0.15 [E] | |
+| Gloves | Defined in `agent-models.md` (capture geometry) | A failed capture deflects via §8 with glove e_n ≈ 0.15 [E] | Built for a batted ball still in the air (agent-models §5.4, frictionless); a ball on the ground and a throw still use a stand-in |
 
 
 ### 9.5 The playing-field boundary (added 2026-11-14, A10)

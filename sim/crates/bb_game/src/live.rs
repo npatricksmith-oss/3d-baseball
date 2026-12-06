@@ -106,6 +106,8 @@ const K_VIEW: f64 = 0.7;
 /// A ball off the glove's rim keeps this share of its velocity along its path, plus a push
 /// of 0.15 of its speed in a direction set by the miss (agent-models §5.4) [E].
 const RIM_KEEP: f64 = 0.3;
+/// Normal restitution of a ball off a glove that does not hold it (physics-spec §9.4) [E].
+const GLOVE_E_N: f64 = 0.15;
 const DEPTH_STRETCH: f64 = 3.0;
 const READ_REF_DIST: f64 = 30.0;
 /// League-typical fielder values a runner assumes (scouting-level knowledge) [E].
@@ -3614,6 +3616,36 @@ fn run_time_to(field: &Field, fd: &Fielder, goal: Vec3, reach: f64) -> f64 {
 /// balance (`extending`) the glove is harder to place, more so the further out (`K_EXTEND`).
 fn glove_sigma_mult(view: f64, horiz: f64, extending: bool) -> f64 {
     1.0 + K_VIEW * phi((VIEW_NEED_S - view) / VIEW_SPREAD_S) + 0.3 * (horiz / (REACH + DIVE)).min(1.0) + if extending { 1.0 + K_EXTEND * ((horiz - REACH) / DIVE).clamp(0.0, 1.0) } else { 0.0 }
+}
+
+/// The velocity of a ball in the air after it meets a glove that does not hold it (agent-models
+/// §5.4, physics-spec §9.4): the collision of §8 against the glove taken as immovable and
+/// frictionless, with normal restitution [`GLOVE_E_N`]. `v` is the ball's velocity, `(ex, ez)`
+/// the glove's placement error on the two axes across the ball's path and `d` how far the
+/// glove's centre is from the ball (`POCKET < d ≤ RIM`). The surface it meets faces straight
+/// back along its path at the pocket's edge and is edge-on at the rim's (the sine of the tilt
+/// rises evenly between them [E]), tilted away from the glove's centre. So a ball that just
+/// misses the pocket drops off the glove at 15% of its speed, back the way it came (a fly pops
+/// up, and can be caught again before it is down); one that ticks the edge goes on almost as
+/// it was. The speed along the surface is kept and the speed into it comes back times
+/// [`GLOVE_E_N`], so the ball never gains speed.
+fn glove_deflection(v: Vec3, ex: f64, ez: f64, d: f64) -> Vec3 {
+    let speed = v.norm();
+    let miss = m::hypot(ex, ez);
+    if speed < 1e-9 || miss < 1e-12 {
+        return v * -GLOVE_E_N;
+    }
+    let along = v * (1.0 / speed);
+    // Two axes across the path: level, and the one square to both.
+    let level = Vec3::Z.cross(along);
+    let a = if level.norm() > 1e-9 { level.normalized() } else { Vec3::X };
+    let b = along.cross(a);
+    // From the glove's centre to the ball: opposite to the glove's error.
+    let away = (a * ex + b * ez) * (-1.0 / miss);
+    let sin = ((d - POCKET) / (RIM - POCKET)).clamp(0.0, 1.0);
+    let cos = m::sqrt(1.0 - sin * sin);
+    let n = along * -cos + away * sin;
+    v - n * ((1.0 + GLOVE_E_N) * v.dot(n))
 }
 
 /// How long a ball has been on its present path at `t` on `path`: since the path began (off
@@ -7880,10 +7912,18 @@ impl<'a> Sim<'a> {
                 self.emit(Input::GloveSecured { t: self.t, fielder: id, x: b.x, y: b.y });
                 return;
             } else if d <= RIM {
-                // Deflection off the glove rim: the ball keeps a fraction of its speed in a
-                // direction pushed by the miss (glove e_n ≈ 0.15, physics-spec §9.4).
-                let push = Vec3::new(ex, -ez.abs(), ez).normalized();
-                let nv = (bv * RIM_KEEP + push * (0.15 * bv.norm())).reject(Vec3::Z) + Vec3::new(0.0, 0.0, 1.0);
+                // Off the glove's rim. A batted ball that has not come down bounces off the
+                // glove as a collision (`glove_deflection`; agent-models §5.4): it may pop up
+                // and be caught again, or glance on and fall. A ball on the ground, or a
+                // throw, keeps the older knock-down: a fraction of its speed in a direction
+                // pushed by the miss, popped up at 1 m/s (what `dive_pays` plans with).
+                let in_flight = receiver.is_none() && matches!(self.ball, Ball::Free { .. }) && self.no_catch_at.is_none() && self.caught_at.is_none();
+                let nv = if in_flight {
+                    glove_deflection(bv, ex, ez, d)
+                } else {
+                    let push = Vec3::new(ex, -ez.abs(), ez).normalized();
+                    (bv * RIM_KEEP + push * (GLOVE_E_N * bv.norm())).reject(Vec3::Z) + Vec3::new(0.0, 0.0, 1.0)
+                };
                 fd.blocked_until = self.t + 0.5;
                 let s0 = BallState { r: Vec3::new(b.x, b.y, b.z.max(self.inp.env.ball.radius + 0.01)), v: nv, w: Vec3::ZERO };
                 self.set_free(s0);
@@ -16815,6 +16855,83 @@ mod tests {
         assert!((first - second).norm() > 10.0, "two different loose balls: {first:?} {second:?}");
         let pt = sim.f[CF].int_pt;
         assert!((Vec3::new(pt.x, pt.y, 0.0) - Vec3::new(second.x, second.y, 0.0)).norm() < (Vec3::new(pt.x, pt.y, 0.0) - Vec3::new(first.x, first.y, 0.0)).norm(), "his plan {pt:?} is for the first ball {first:?}, not the one off the rim {second:?}");
+    }
+
+    // A ball off a glove that does not hold it (agent-models §5.4, physics-spec §9.4): the
+    // collision of physics-spec §8 against an immovable, frictionless surface with normal
+    // restitution 0.15. Checked against what that collision means, not the formula: the
+    // speed along the surface is kept and the speed into it comes back times 0.15, so the
+    // ball leaves with between 15% and 100% of its speed; just off the pocket it comes
+    // straight back at 15%; at the rim's edge it goes on unchanged; and it is turned away
+    // from the glove's centre (the side opposite to the glove's error).
+    #[test]
+    fn a_ball_off_the_glove_is_a_collision_with_restitution_0_15() {
+        let mut cases = 0;
+        for v in [Vec3::new(8.4, 5.4, -16.5), Vec3::new(0.0, 0.0, -20.0), Vec3::new(-3.0, 38.0, -2.0), Vec3::new(12.0, -9.0, 4.0)] {
+            let speed = v.norm();
+            for (ex, ez) in [(1.0, 0.0), (-0.7, 0.4), (0.2, -1.3), (-0.5, -0.5)] {
+                let near = glove_deflection(v, ex, ez, POCKET);
+                assert!((near + v * 0.15).norm() < 1e-9 * speed, "just off the pocket: {near:?} for {v:?}");
+                let edge = glove_deflection(v, ex, ez, RIM);
+                assert!((edge - v).norm() < 1e-9 * speed, "at the rim's edge: {edge:?} for {v:?}");
+                let mut last_along = -0.15 * speed;
+                for k in 1..20 {
+                    let d = POCKET + (RIM - POCKET) * k as f64 / 20.0;
+                    let out = glove_deflection(v, ex, ez, d);
+                    assert!(out.norm() <= speed * (1.0 + 1e-12) && out.norm() >= 0.15 * speed * (1.0 - 1e-12), "speed {} of {speed} at d {d}", out.norm());
+                    // The further out on the rim, the more of its way it keeps.
+                    let along = out.dot(v) / speed;
+                    assert!(along > last_along, "d {d}: {along} after {last_along}");
+                    last_along = along;
+                    // Turned in one plane, away from the glove's centre: the glove's error is
+                    // (ex, ez) on the level axis across the path and the axis square to both.
+                    let level = if m::hypot(v.x, v.y) > 1e-9 { Vec3::Z.cross(v).normalized() } else { Vec3::X };
+                    let up = v.cross(level).normalized();
+                    let side = out - v * (out.dot(v) / (speed * speed));
+                    let to_glove = level * ex + up * ez;
+                    assert!(side.dot(to_glove) < 0.0, "d {d}: pushed toward the glove's centre");
+                    assert!(side.cross(to_glove).norm() < 1e-9 * speed * to_glove.norm(), "d {d}: out of the plane of the miss");
+                    cases += 1;
+                }
+            }
+        }
+        assert_eq!(cases, 4 * 4 * 19);
+    }
+
+    // The owner's saved play 25424/106: a foul fly came off the first baseman's glove beside
+    // the stands wall, lost all its fall and hung in the air (the old knock-down popped every
+    // ball up at 1 m/s), and he took it at his ankles half a second later for the out. It
+    // looked like a catch off the wall. Through the production path (`try_captures`): a fly
+    // coming down at 17 m/s onto a fielder whose glove (his hands are set so the keyed
+    // placement lands there) is at the rim's outer edge goes on down nearly as it was, and
+    // one just off the pocket pops up at 15% of its speed, which he may catch again.
+    #[test]
+    fn a_fly_off_the_gloves_rim_does_not_hang_in_the_air() {
+        for (frac, what) in [(0.999, "edge"), (0.02, "pocket")] {
+            let fx = fixture(&[]);
+            let inp = input(&fx, vec![RunnerIn { id: fx.st.batter, base: 0, speed: 8.2, tau_s: bb_agents::running::LEAGUE_TAU_S }]);
+            let mut st = fx.st.clone();
+            let mut sim = new_sim(&inp, &mut st);
+            sim.t = 4.0;
+            let at = sim.f[CF].pos;
+            let v = Vec3::new(2.0, 4.0, -17.0);
+            sim.set_free(BallState { r: Vec3::new(at.x, at.y, 1.3), v, w: Vec3::ZERO });
+            sim.f[CF].role = Role::Chase;
+            sim.f[CF].vel = Vec3::ZERO;
+            let mut r = rng(inp.seed, inp.play, sim.f[CF].id, Purpose::GlovePlacement, sim.f[CF].attempts);
+            let (ex, ez) = (r.truncated_normal(4.0), r.truncated_normal(4.0));
+            let d = POCKET + frac * (RIM - POCKET);
+            sim.f[CF].a.hands = d / (glove_sigma_mult(sim.view_time(sim.t), 0.0, false) * m::hypot(ex, ez));
+            sim.try_captures();
+            assert_eq!(sim.f[CF].attempts, 1, "{what}: a glove attempt");
+            assert!(!caught(&sim), "{what}: not held");
+            let (_, out) = sim.ball_at(sim.t);
+            if frac > 0.5 {
+                assert!((out - v).norm() < 0.1 * v.norm() && out.z < -15.0, "{what}: it goes on down, {out:?}");
+            } else {
+                assert!((out + v * 0.15).norm() < 0.1 * v.norm() && out.z > 2.0, "{what}: it pops up off the glove, {out:?}");
+            }
+        }
     }
 
     // Codex fielder-communication review P2-2: a fly to straightaway centre with the centre

@@ -647,7 +647,7 @@ With physics and agents connected, `sim-cli game` runs assert after every play t
 
 ## 14. Validation gates
 
-- Scenario corpus (§12): 136 fixtures in `sim/crates/bb_rules/scenarios/`, run by `sim/crates/bb_rules/tests/scenarios.rs`. The milestone coverage targets are in §12.3.
+- Scenario corpus (§12): 137 fixtures in `sim/crates/bb_rules/scenarios/`, run by `sim/crates/bb_rules/tests/scenarios.rs`. The milestone coverage targets are in §12.3.
 - Property fuzzing (§12.4): no invariant failures in 10⁶ random plays.
 - Accounting (§11): zero failures over 1,000 full games (M4) and over every calibration season (calibration-targets §9).
 - Determinism: `bb_rules` is RNG-free; a test asserts it does not depend on the RNG module (crate dependency check).

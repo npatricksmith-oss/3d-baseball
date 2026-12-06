@@ -1,0 +1,37 @@
+id = "catch-005"
+title = "A foul fly that hits the stands wall and is then gloved before bouncing is a foul ball, not a catch"
+rules = ["OBR Catch", "OBR Foul Ball", "rules-spec 5.2", "rules-spec 5.3"]
+milestone = "M4"
+tags = ["catch", "wall", "foul"]
+
+# The owner's saved play 25424/106 raised the rule (2026-12-05): off a wall the ball is no
+# longer in flight, so in foul ground it is a foul ball the moment it touches the wall.
+[initial]
+inning = 4
+outs = 1
+
+[[step]]
+fact = "PitchDelivered"
+t = 0.0
+[[step]]
+fact = "BatContact"
+t = 0.42
+[[step]]
+fact = "BallTouched"
+t = 4.5
+what = "Wall"
+pos = [41.95, 25.81]
+expect_events = [{ event = "FairFoulDecided", fair = "false" }]
+[[step]]
+fact = "GloveSecured"
+t = 4.7
+fielder = "H.1B"
+pos = [41.6, 25.9]
+[[step]]
+fact = "PlayEndCheck"
+t = 6.0
+
+[expect]
+outs = 1
+strikes = 1
+play = "Dead"
