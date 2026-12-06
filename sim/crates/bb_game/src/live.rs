@@ -11822,6 +11822,11 @@ mod tests {
         assert!(secured_at(&ss).is_some(), "the set shortstop missed it");
         let (late, _) = crossing(0, 0.3, 0.3, 1.0, true, 0.04, 0.0);
         assert!(secured_at(&late).is_some(), "the pitcher missed a ball 0.9 s after contact");
+        // A ball near his glove, at chest height 0.3 m from him, 0.45 s after contact: his hand
+        // needs about 0.13 s for 0.3 m, so he takes it (review P3-1: the limit must not block
+        // him from everything early).
+        let (chest, _) = crossing(0, 0.3, 0.3, 0.55, true, 1.3, 1.5);
+        assert!(secured_at(&chest).is_some(), "the pitcher missed a ball at his glove 0.45 s after contact");
     }
 
     // Before 2026-11-13 a fielder running down a slow roller dove at it from 2.5 m (4 dives

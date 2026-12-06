@@ -83,3 +83,28 @@ Tests at `120d755`: 622 passed, 2 failed, 4 ignored. The two failures were saved
 - The sim sends twice MLB's share of ground balls up the middle (batting; wait for the swing work).
 - Slow balls (under 85 mph) at the mound: still fielded by the pitcher a little more than in MLB at MLB's directions.
 - Only the pitcher's hand travel is built. The other fielders' hands (agent-models §5.4, 6 m/s) are not limited; a third baseman on the hardest balls (0.5–0.7 s) is the place to check.
+
+## 6. Review (Opus, 2026-12-06) and fixes
+
+[Review](../reviews/2026-12-06-opus-pitcher-ground-balls-review.md). No P1. The reviewer replayed every ball in play of 300 games with and without the limit: the plays removed are hard balls (median 97 mph) about 0.5 s after contact, mostly at his feet; on every ground ball where the first fielder is the same, the result is the same (0 differences in 7,883), so this change does not make side grounders into hits.
+
+- **P2-1 (deferred, TASKS).** The pitcher's own intercept plan and his teammates' estimate of him still use his old reach: he goes for 715 of the 718 balls he now lets by, and a middle infielder sometimes holds back for him. Upper bound on the cost: about 50 balls in 300 games through to the outfield, about 0.08 outs a team-game. Going for a ball he cannot glove is what real pitchers do; a teammate holding back for him is the part to fix, by putting the same limit in his intercept scan.
+- **P2-2 (fixed in text).** The posture sources are for ball release and just after; contact is about 0.4 s later. The glove's height at contact is not sourced (spec §5.4 says so). Sensitivity (reviewer's probe, seeds 0–99, sim directions, not reweighted):
+
+| Setting | Pitcher first | 0–70 mph | 70–85 | 85–95 | 95+ | Outs per ground ball |
+|---|---:|---:|---:|---:|---:|---:|
+| No limit | 19.0% | | | | | 0.829–0.832 |
+| Built: 1.1 m, 2.3 m/s | 9.8% | 29.5 | 12.4 | 7.9 | 4.6 | 0.791 |
+| 1.0 m | 10.3% | 30.3 | 13.3 | 8.3 | 4.9 | 0.793 |
+| 1.3 m | 8.8% | 27.3 | 11.0 | 7.0 | 3.9 | 0.790 |
+| 2.0 m/s | 8.8% | 27.6 | 11.0 | 7.0 | 4.0 | 0.789 |
+| 3.0 m/s | 11.8% | 30.6 | 15.6 | 10.2 | 5.9 | 0.799 |
+
+  The share about halves over the whole range; the hand speed matters more than the height. The reviewer could not open Mazyn et al. 2006 and checked the arithmetic only; this thread read the full text (§3).
+- **P3-1 (fixed).** The test adds a ball at chest height 0.3 m from him 0.45 s after contact, which he takes: a limit that blocked him from everything early would fail it.
+- **P3-2, P3-3 (fixed in text).** Spec §5.4: the 6 m/s line is marked not built and unsourced; the gate's simplifications (one point, ball centre, no pocket or glove length, forehand = backhand) are stated.
+- **P3-4 (TASKS).** The limit applies to liners too; the sim pitcher almost never takes a ball in the air (9 of 13,783 before, 8 after). Backlog: compare with Statcast line drives at `hit_location` 1.
+- **P3-5.** The re-pinned tests still guard their rules (reviewer's mutations). No change.
+- **P3-6.** Side grounders confirmed too often hits (8–20° off centre .265/.291 vs MLB .169/.230); 100+ mph ground balls .510 vs .441. Open item in §5.
+
+No game changed with these fixes (test and text only).

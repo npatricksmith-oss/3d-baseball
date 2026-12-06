@@ -18,7 +18,7 @@ Status: `[ ]` not started · `[~]` partly done · `[?]` needs an owner decision
 ## Resume here (2026-12-05)
 
 **State.** Main: honest pitch-type belief merged 2026-12-05 ([note §38](docs/calibration/2026-12-01-plate-discipline-remeasure.md), [review](docs/reviews/2026-12-05-opus-type-read-review.md)). Glove muffs merged: runs 3.56 [3.31].
-Pitchers on ground balls (the pitcher's glove starts at his chest after his delivery): branch `claude/project-thread-sqr1ae`, in review, not merged ([note](docs/calibration/2026-12-06-pitcher-ground-balls.md)).
+Pitchers on ground balls: branch `claude/project-thread-sqr1ae`, reviewed, not merged (§6, held pitcher change).
 
 **Next, in order.** First the owner's three items in the next section. Then: (1) Review P2-1: the speed anchoring (`ANCHOR`) pulls the types' expected arrival times together; after a fastball he takes fastballs for changeups. Rework it (a changeup after a fastball must still find him early); test later pitches. (2) Edge swings low at every count; K 3 low and BB 4 high are the same gap (he chases 16%, MLB 28%; §37–§38). Leads: his doubt across the plate a quarter too small (`type_read_probe` J); an edge swing's worth to him (§31). (3) Refit `APPROACH_SHARE` on 450 games (P3-1). Deferred: P3-3, P3-6; spin likelihood (§38); integer-tick sampler; heart-swing test; check-swing stop; `CURVE_WEBER` 0.15/0.40.
 - **Delivery:** rebuilt 12-01; owner to watch.
@@ -59,7 +59,7 @@ One `sim/crates/bb_game/src/live.rs` job at a time. Each job gets a ledger row a
 - [ ] The rundown (Q11), on its own branch. A stand-in exists. Two small points from the runner-decision review wait for it.
 - [ ] A runner stops dead standing at a base he holds, at 8 m/s (the sim brakes him only going back). A runner put out short of the bag leaves the picture, so there is no slide into a tag.
 - [ ] First to home on a double ([note](docs/calibration/2026-12-03-first-home-on-double.md)): 0–1 out 16–21% vs 29–32%; held runner waits for the landing (§4).
-- [ ] **Glove** ([note](docs/calibration/2026-12-05-glove-muffs.md) §6): pitchers 2.7% (MLB 0.85%). **Pop-up spin flip** (P3-1): 7 m short.
+- [ ] **Pop-up spin flip** (glove-muffs P3-1): 7 m short.
 - [ ] Scorer: batter out for passing before a fly is caught is scored a single (review 2026-12-03 P2-1); check OBR 9.05, 5.09(b)(9).
 - [ ] Owner's saved plays 65, 67, 68, 156 and "round first on a throw to the cutoff" (observations.md): going halfway on a fly, running through first, rounding first.
 - Waiting for ratings: per-runner caution and speed; τ refit to Statcast 90-ft splits (league top speed is 8.2 m/s; 27.0 ft/s is 8.23); the left/right home-to-first gap (0.17 s against 0.09 s).
@@ -127,7 +127,7 @@ One `sim/crates/bb_game/src/live.rs` job at a time. Each job gets a ledger row a
 - [ ] **Q13:** the sim's ground gets the mound's height, with the fielding work (it changes comebackers).
 - [ ] **Q14:** the sim's dirt takes the drawn layout (skin, infield grass, warning track).
 - [ ] **Q5 c,** with fielder ratings: each fielder judges the wall from his own sense of where he is, with a wall-awareness trait. Write it into agent-models as planned.
-- **Held by the owner: the pitcher change** (`work/pitcher-fielding`). The pitcher starts from his follow-through and fields 8% of infield grounders, as in MLB, in place of 20%. It raised ground-ball hits sharply, so it stays off main until the middle infield is recalibrated. No review yet.
+- **Held by the owner: the pitcher change** (laptop `work/pitcher-fielding`; cloud redo `claude/project-thread-sqr1ae`, reviewed, [note](docs/calibration/2026-12-06-pitcher-ground-balls.md) §5–§6). Pitcher first on 20% → 11% of grounders (MLB 7%); GB hits .233 → .271 (MLB .245): side grounders too often hits.
 
 ### 7. Older open items (from 2026-10-31 to 11-12; spot-checked against the code 2026-11-23)
 
