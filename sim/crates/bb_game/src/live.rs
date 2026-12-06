@@ -47,6 +47,26 @@ const OF_DIVE_MIN_P: f64 = 0.5;
 /// The pitcher is finishing his delivery when the ball is hit: he cannot lay out until this
 /// long after contact, s [E].
 const PITCHER_RECOVER_S: f64 = 0.7;
+/// Where the pitcher's glove is when the ball is hit: tucked at his chest as he finishes his
+/// delivery, his trunk bent forward over a flexed front knee, m above the ground [E]
+/// (agent-models §5.4, "The pitcher's glove": glove tucked at the chest at release,
+/// Christoffer et al. 2019; trunk forward ~45° at the end of the arm's deceleration, Oi et al.
+/// 2019, Fleisig's 49 ± 9° at follow-through; chest height from body proportions).
+const PITCHER_GLOVE_Z: f64 = 1.1;
+/// How fast a fielder's hand can travel to a ball once it starts, m/s [E]: Mazyn et al. 2006
+/// (Motor Control 10:143), one-handed catches from arms relaxed at the side to above the
+/// shoulder (about 0.78 m) in 335 ms at the fastest balls (agent-models §5.4).
+const GLOVE_SPEED_MPS: f64 = 2.3;
+
+/// Whether the pitcher's glove can be at `b` at time `since` s after contact: it starts at
+/// his chest ([`PITCHER_GLOVE_Z`] over his body's centre `pos`) when his reaction time ends
+/// and travels at most [`GLOVE_SPEED_MPS`] (agent-models §5.4). The other fielders are set,
+/// glove out and down, when the ball is hit, and get to the ball late enough that their
+/// hand's travel does not limit them; the pitcher is finishing his delivery.
+fn pitcher_glove_reaches(pos: Vec3, b: Vec3, since: f64, reaction: f64) -> bool {
+    let g0 = Vec3::new(pos.x, pos.y, PITCHER_GLOVE_Z);
+    (b - g0).norm() <= GLOVE_SPEED_MPS * (since - reaction).max(0.0)
+}
 /// How often a chaser near the ball asks himself whether he must dive, s, and how near, m.
 const DIVE_READ_S: f64 = 0.1;
 const DIVE_READ_M: f64 = 15.0;
@@ -7631,6 +7651,11 @@ impl<'a> Sim<'a> {
             if self.t < fd.blocked_until || self.t < self.inp.t_contact + fd.a.reaction {
                 continue;
             }
+            // The pitcher's glove starts at his chest as he finishes his delivery and needs
+            // time to get to a ball (a batted or loose ball; he takes a throw set).
+            if i == 0 && receiver.is_none() && !pitcher_glove_reaches(fd.pos, b, self.t - self.inp.t_contact, fd.a.reaction) {
+                continue;
+            }
             // Called off (Codex peel-off review #1): while the call stands he leaves the ball
             // to the caller, however close it comes; once it is down, off a glove, or handed
             // to him on a re-call, his job has ended and he may play it.
@@ -11779,6 +11804,29 @@ mod tests {
         assert!(p.out.dives.is_empty(), "the pitcher dove 0.5 s after contact");
         let (ss, _) = crossing_ball(SS, 1.8, 0.3, 0.6, true);
         assert_eq!(ss.out.dives.len(), 1);
+    }
+
+    // Agent-models §5.4, "The pitcher's glove" (2026-12-06): a ball rolling by 0.3 m from
+    // the pitcher, at his feet, 0.5 s after contact. His glove is at his chest (about 1.1 m
+    // from the ball); the fastest catching hands in the lab (Mazyn et al. 2006) cover about
+    // 0.78 m in 335 ms, so after a 0.25 s reaction he cannot have it down there before about
+    // 0.7 s. The ball gets by him untouched. The shortstop, set with his glove down, takes the
+    // same ball; and the pitcher takes it when it comes 0.9 s after contact.
+    #[test]
+    fn a_hard_ground_ball_at_his_feet_gets_by_the_pitcher_finishing_his_delivery() {
+        const SS: usize = 5;
+        let touched = |sim: &Sim| secured_at(sim).is_some() || sim.f[0].attempts > 0;
+        let (p, _) = crossing(0, 0.3, 0.3, 0.6, true, 0.04, 0.0);
+        assert!(!touched(&p), "the pitcher got his glove to a ball 0.5 s after contact");
+        let (ss, _) = crossing(SS, 0.3, 0.3, 0.6, true, 0.04, 0.0);
+        assert!(secured_at(&ss).is_some(), "the set shortstop missed it");
+        let (late, _) = crossing(0, 0.3, 0.3, 1.0, true, 0.04, 0.0);
+        assert!(secured_at(&late).is_some(), "the pitcher missed a ball 0.9 s after contact");
+        // A ball near his glove, at chest height 0.3 m from him, 0.45 s after contact: his hand
+        // needs about 0.13 s for 0.3 m, so he takes it (review P3-1: the limit must not block
+        // him from everything early).
+        let (chest, _) = crossing(0, 0.3, 0.3, 0.55, true, 1.3, 1.5);
+        assert!(secured_at(&chest).is_some(), "the pitcher missed a ball at his glove 0.45 s after contact");
     }
 
     // Before 2026-11-13 a fielder running down a slow roller dove at it from 2.5 m (4 dives
