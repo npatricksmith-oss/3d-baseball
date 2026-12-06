@@ -8546,18 +8546,37 @@ impl<'a> Sim<'a> {
             let bp = base_pos(b);
             let line = Vec3::new(bp.x - p0.x, bp.y - p0.y, 0.0);
             let len = line.norm();
-            len > 1e-9
-                && (0..9).any(|j| {
-                    let q = self.f[j].pos;
-                    let along = ((q.x - p0.x) * line.x + (q.y - p0.y) * line.y) / len;
-                    self.known_job(j).0 == Role::Relay(b) && along > 0.0 && along < len && ((q.x - p0.x) * line.y - (q.y - p0.y) * line.x).abs() / len < CUT_LINE_M
-                })
+            if len <= 1e-9 {
+                return None;
+            }
+            (0..9).find(|&j| {
+                let q = self.f[j].pos;
+                let along = ((q.x - p0.x) * line.x + (q.y - p0.y) * line.y) / len;
+                self.known_job(j).0 == Role::Relay(b) && along > 0.0 && along < len && ((q.x - p0.x) * line.y - (q.y - p0.y) * line.x).abs() / len < CUT_LINE_M
+            })
         };
-        if let (Some(_), Some(b)) = (down, on_line)
-            && m::hypot(base_pos(b).x - q_down.x, base_pos(b).y - q_down.y) > LOW_THROW_READ_M
-            && !to_a_man
-            && cutoff_in_it(b)
+        let cut_man = match (down, on_line) {
+            (Some(_), Some(b)) if m::hypot(base_pos(b).x - q_down.x, base_pos(b).y - q_down.y) > LOW_THROW_READ_M && !to_a_man => cutoff_in_it(b).map(|c| (b, c)),
+            _ => None,
+        };
+        // The cutoff man lets the throw go on only for a play at the base behind him: with no
+        // runner visibly on his way there he is told "Cut!", takes it, and the ball goes on
+        // from him (agent-models §5.5, the cut call; §6.4). The runner reads it so: a throw
+        // into a cutoff man for a base nobody is running to is a throw to the cutoff man,
+        // timed to him and on by a relay (review 2026-12-06 P2-3: a runner on second after a
+        // deep fly out read the outfielder's throw to the cutoff man as going on home, left
+        // on it, and the relay to third beat him).
+        let play_at = |b: u8| self.r.iter().any(|o| !o.out && !o.scored && visible_target(o, throwing::ChoiceParams::default()) == Some(b));
+        if let Some((b, c)) = cut_man
+            && !play_at(b)
         {
+            let at = Vec3::new(self.f[c].pos.x, self.f[c].pos.y, 0.0);
+            let i_c = (0..=arrive).min_by(|&i, &j| m::hypot(track[i].1.x - at.x, track[i].1.y - at.y).total_cmp(&m::hypot(track[j].1.x - at.x, track[j].1.y - at.y)).then(i.cmp(&j))).unwrap_or(arrive);
+            let t_c = track[i_c].0;
+            track.truncate(i_c + 1);
+            return ThrownRead { dest: near(at).0, t_arrive: t_c, track, relay: Some(at), covers: self.seen_covers() };
+        }
+        if let Some((b, _)) = cut_man {
             let land = (arrive..tr.knots.len()).map(|i| tr.knots[i]).find(|k| k.s.r.z <= env.ball.radius + 1e-6).or_else(|| (tr.stop == Some(0)).then(|| *tr.last()));
             if let Some(land) = land {
                 let on = batted_path_dt(env, self.inp.field, land.s, land.t, THROW_HOP_DT, |_, _| (0.0, 0.0));
