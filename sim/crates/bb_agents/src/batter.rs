@@ -27,9 +27,6 @@ pub struct Perception {
     /// Share of perceptual noise variance that persists for the whole pitch (a per-pitch
     /// misjudgment the batter cannot average away) [E]. The rest is independent per sample.
     pub persistent_share: f64,
-    /// The batter's belief about how much a type's break varies pitch to pitch: σ of the
-    /// extra plate displacement, m [E].
-    pub break_sigma: f64,
     /// Smooth-pursuit limit, rad/s [E, ~70°/s; R9]. Above it the eyes fall behind the ball
     /// and angular noise grows as (ω/ω_p)² (Bahill & LaRitz 1984).
     pub pursuit_limit: f64,
@@ -53,7 +50,6 @@ impl Default for Perception {
             blank_dist: 1.5,
             latency: 0.15,
             persistent_share: 0.1,
-            break_sigma: 0.06,
             pursuit_limit: 1.2,
         }
     }
@@ -121,6 +117,17 @@ pub struct TypeModel {
     pub signature: [f64; 3],
     /// Expected release speed of this type, m/s.
     pub speed: f64,
+    /// The pitch the nominal path was flown from, when the builder gives it.
+    pub believed: Option<BelievedPitch>,
+}
+
+/// The pitch a [`TypeModel`]'s nominal path was flown from: the shape the batter believes the
+/// type has and its release direction to the middle of the zone.
+#[derive(Clone, Copy, Debug)]
+pub struct BelievedPitch {
+    pub shape: bb_physics::pitch::PitchShape,
+    pub yaw: f64,
+    pub elev: f64,
 }
 
 /// Scouting knowledge of a pitcher: one model per arsenal pitch plus usage.
@@ -372,10 +379,13 @@ impl Bank {
     /// linear in every state but t_p, which enters through the flight progress f.
     fn h_jac(sc: &Scouting, hyp: &Hypothesis, s: &SVec, t_rel: f64, eye: Vec3, t: f64) -> (Vec3, [[f64; NS]; 3]) {
         let (p0, f, dp_df, df_ds2) = Self::predict_d(sc, hyp, s, t_rel, t);
-        // He sees the path's bow away from its release→plate chord misjudged by (1 + ε):
-        // the bow is the nominal curvature plus f²·break (agent-models §3.3, *Misjudged curve*).
+        // He sees the path's bow away from the chord from release to where the pitch crosses
+        // (break included: s0 + s3, s1 + s4) misjudged by (1 + ε). The bow is the nominal
+        // curvature plus (f² − f)·break, and is nothing at the plate (agent-models §3.3,
+        // *Misjudged curve*). Until 2026-12-06 the chord ran to the plate state alone, which
+        // left f·ε·break in what he expected to see (review 2026-12-06 crossing-belief P2-1).
         let (ex, ez) = (s[10], s[11]);
-        let bow = Vec3::new(p0.x - ((1.0 - f) * s[5] + f * s[0]), 0.0, p0.z - ((1.0 - f) * s[6] + f * s[1]));
+        let bow = Vec3::new(p0.x - ((1.0 - f) * s[5] + f * (s[0] + s[3])), 0.0, p0.z - ((1.0 - f) * s[6] + f * (s[1] + s[4])));
         let p = Vec3::new(p0.x + ex * bow.x, p0.y, p0.z + ez * bow.z);
         // Eye angles and their gradients with respect to the ball position.
         let d = p - eye;
@@ -391,14 +401,14 @@ impl Bank {
         let mut j = [[0.0; NS]; 3];
         // Position columns: x depends on s0, s3, s5, s10; z on s1, s4, s6, s11; all on s2
         // through f. The chord's own terms carry no ε; the bow's carry (1 + ε).
-        let dbow_df = Vec3::new(dp_df.x - (s[0] - s[5]), dp_df.y, dp_df.z - (s[1] - s[6]));
+        let dbow_df = Vec3::new(dp_df.x - (s[0] + s[3] - s[5]), dp_df.y, dp_df.z - (s[1] + s[4] - s[6]));
         let dp = |k: usize| -> Vec3 {
             match k {
                 0 => Vec3::new(f, 0.0, 0.0),
                 1 => Vec3::new(0.0, 0.0, f),
                 2 => Vec3::new(dp_df.x + ex * dbow_df.x, dp_df.y, dp_df.z + ez * dbow_df.z) * df_ds2,
-                3 => Vec3::new((1.0 + ex) * f * f, 0.0, 0.0),
-                4 => Vec3::new(0.0, 0.0, (1.0 + ez) * f * f),
+                3 => Vec3::new(f * f + ex * (f * f - f), 0.0, 0.0),
+                4 => Vec3::new(0.0, 0.0, f * f + ez * (f * f - f)),
                 5 => Vec3::new(1.0 - f, 0.0, 0.0),
                 6 => Vec3::new(0.0, 0.0, 1.0 - f),
                 10 => Vec3::new(bow.x, 0.0, 0.0),
@@ -657,7 +667,7 @@ pub fn type_model(ty: PitchType, nominal: Trajectory, signature: [f64; 3]) -> Ty
     let (r0, _) = nominal.at(t0);
     let release = nominal.first().s.r;
     let speed = nominal.first().s.v.norm();
-    TypeModel { ty, x0: r0.x, z0: r0.z, t0, release, nominal, signature, speed }
+    TypeModel { ty, x0: r0.x, z0: r0.z, t0, release, nominal, signature, speed, believed: None }
 }
 
 /// Standard normal CDF.
@@ -987,5 +997,19 @@ mod tests {
                 }
             }
         }
+        // Geometry, independent of the filter: a path's bow away from the chord to where it
+        // crosses is nothing at the crossing, so however he misjudges the bow, at arrival he
+        // expects to see the ball at the crossing itself, break included.
+        let at_plate = |ex: f64, ez: f64| {
+            let mut s2 = s;
+            (s2[7], s2[8], s2[10], s2[11]) = (0.0, 0.0, ex, ez);
+            Bank::h_jac(&sc, &hyp, &s2, 0.0, eye, s2[2]).0
+        };
+        let (a, b) = (at_plate(0.0, 0.0), at_plate(0.3, -0.3));
+        let n = tm.nominal.at(tm.t0).0;
+        let cross = Vec3::new(s[0] + s[3] + (n.x - tm.x0), n.y, s[1] + s[4] + (n.z - tm.z0));
+        let (az, el) = angles(eye, cross);
+        assert!((a.x - az).abs() < 1e-9 && (a.y - el).abs() < 1e-9, "no misjudgment: {a:?} vs crossing ({az}, {el})");
+        assert!((b.x - az).abs() < 1e-9 && (b.y - el).abs() < 1e-9, "bow misjudged 30%: {b:?} vs crossing ({az}, {el})");
     }
 }

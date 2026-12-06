@@ -15,10 +15,10 @@ fn matchup() -> Matchup {
 
 /// First pitches of `n` plate appearances, each against an unfamiliar pitcher.
 fn first_pitches(mu: &Matchup, n: u64) -> Vec<PitchRecord> {
-    let bs = bb_game::pa::break_doubt(&mu);
     (0..n)
         .map(|seed| {
             let sc = scouting_for_pa(mu, 5000 + seed, 0);
+            let bs = bb_game::pa::break_doubt(mu, &sc);
             simulate_pitch_ctx(mu, &sc, Count::default(), 5000 + seed, 0, &bs, None, None)
         })
         .collect()
@@ -139,7 +139,6 @@ fn his_weight_on_a_pitch_type_is_as_often_right_as_he_believes() {
 #[test]
 fn the_pitch_before_does_not_bend_his_read_of_the_type() {
     let mu = matchup();
-    let bs = bb_game::pa::break_doubt(&mu);
     let types = [PitchType::FourSeam, PitchType::Changeup, PitchType::Slider, PitchType::Curveball];
     for before in [PitchType::FourSeam, PitchType::Curveball] {
         let v_last = mu.scouting.types.iter().find(|t| t.ty == before).unwrap().speed;
@@ -147,6 +146,7 @@ fn the_pitch_before_does_not_bend_his_read_of_the_type() {
         let mut acc = [[0.0f64; 3]; 4];
         for seed in 0..9000u64 {
             let sc = scouting_for_pa(&mu, 15000 + seed, 0);
+            let bs = bb_game::pa::break_doubt(&mu, &sc);
             let r = simulate_pitch_ctx(&mu, &sc, Count::default(), 15000 + seed, 1, &bs, None, Some(v_last));
             for tb in &r.type_post {
                 if !(0.3..0.7).contains(&tb.w) {
