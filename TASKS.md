@@ -1,6 +1,6 @@
 # Task List
 
-**Last updated:** 2026-12-05 (speed anchoring merged; owner's three items at the top)
+**Last updated:** 2026-12-05 (anchoring merged; camera behind home moved in, for review; owner's three items at the top)
 
 What is next and what is open. Other files hold the rest:
 

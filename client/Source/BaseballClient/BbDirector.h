@@ -56,7 +56,8 @@ class UMaterialInterface;
  *               -BbAnimFrac=<0..1> -BbAnimTilt=<degrees>)
  *               -BbBenchSeconds=<s> (log frame rate and memory, then quit)
  *               -BbStagingLog (log each reset, each player leaving the field and each throw's
- *               first animation phase as BB_RESET / BB_EXIT / BB_THROW, and a BB_STAGING summary)
+ *               first animation phase as BB_RESET / BB_EXIT / BB_THROW, a BB_STAGING summary, and
+ *               the view from behind home on a ball in play as BB_CAM, four times a second of play)
  *               -BbRushAt=<s> (press Enter once, that many seconds in; logs BB_RUSH)
  *               -BbReplayAt=<s> (press R twice that many seconds in, F six seconds later; logs BB_REPLAY)
  *               -BbSaveAt=<s> (press S that many seconds in and Save a second later; logs BB_SAVE)
