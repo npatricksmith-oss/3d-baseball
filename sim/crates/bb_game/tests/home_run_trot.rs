@@ -87,9 +87,12 @@ fn a_home_run_ball_flies_on_past_the_fence_to_where_it_comes_down() {
     let field = bb_physics::ground::Field::default();
     let r = 0.036_888;
     let (mut homers, mut clean) = (0, 0);
-    for seed in 0..80u64 {
-        if homers >= 8 {
-            break;
+    let mut off_a_glove = 0;
+    // Seed 147's play 72 is a home run off a glove reaching over the wall (review P3-2): its
+    // flight on starts where the glove met it, 5 m from where the marker has it leaving.
+    for seed in (0..80u64).chain([147]) {
+        if homers >= 8 && seed != 147 {
+            continue;
         }
         let mut g = Game::new(seed, true);
         while let Some(s) = g.step_pitch() {
@@ -97,6 +100,7 @@ fn a_home_run_ball_flies_on_past_the_fence_to_where_it_comes_down() {
                 continue;
             }
             homers += 1;
+            off_a_glove += s.facts.iter().any(|f| matches!(f, bb_rules::Input::BallTouched { what: bb_rules::Touch::Fielder { .. }, .. })) as u32;
             let at = format!("seed {seed} play {}", s.play);
             let bytes = bb_game::timeline::encode(&s, &g.st, &g.rosters);
             let tl = flatbuffers::root::<bb_schema::tl::PlayTimeline>(&bytes).unwrap();
@@ -105,10 +109,14 @@ fn a_home_run_ball_flies_on_past_the_fence_to_where_it_comes_down() {
             let segs = tl.ball().unwrap().segments().unwrap();
             let last = segs.get(segs.len() - 1).knots().unwrap();
             let (k0, k1) = (last.get(0), last.get(last.len() - 1));
-            // It starts where and when the ball cleared the fence, still going out.
-            assert!((k0.t() - t_dead).abs() < 1e-3, "{at}: flight on from {} s, dead at {t_dead} s", k0.t());
-            let gap = ((k0.r().x() - p_dead.x()).powi(2) + (k0.r().y() - p_dead.y()).powi(2) + (k0.r().z() - p_dead.z()).powi(2)).sqrt();
-            assert!(gap < 0.01, "{at}: it starts {gap} m from where it cleared");
+            // It starts where and when the ball's own track ended (no jump on screen), still
+            // going out. (For a ball that touched nothing that is where it cleared the fence,
+            // the marker's place: checked below.)
+            let before = segs.get(segs.len() - 2).knots().unwrap();
+            let kp = before.get(before.len() - 1);
+            assert!((k0.t() - t_dead).abs() < 1e-3 && (kp.t() - k0.t()).abs() < 0.02, "{at}: flight on from {} s, track to {} s, dead at {t_dead} s", k0.t(), kp.t());
+            let gap = ((k0.r().x() - kp.r().x()).powi(2) + (k0.r().y() - kp.r().y()).powi(2) + (k0.r().z() - kp.r().z()).powi(2)).sqrt();
+            assert!(gap < 0.01, "{at}: it starts {gap} m from where the track ended");
             assert!(k0.r().x() * k0.v().x() + k0.r().y() * k0.v().y() > 0.0, "{at}: not going out");
             // It ends down at the field's level, outside the fence, later, inside the clip.
             let (x1, y1) = (k1.r().x() as f64, k1.r().y() as f64);
@@ -119,6 +127,8 @@ fn a_home_run_ball_flies_on_past_the_fence_to_where_it_comes_down() {
             let touched = s.facts.iter().any(|f| matches!(f, bb_rules::Input::BallTouched { what, .. } if !matches!(what, bb_rules::Touch::OutOfPlay { .. })));
             if !touched {
                 clean += 1;
+                let gap = ((k0.r().x() - p_dead.x()).powi(2) + (k0.r().y() - p_dead.y()).powi(2) + (k0.r().z() - p_dead.z()).powi(2)).sqrt();
+                assert!(gap < 0.01, "{at}: it starts {gap} m from where it cleared the fence");
                 let want = s.record.projected_distance_m.unwrap();
                 assert!((x1.hypot(y1) - want).abs() < 0.05, "{at}: lands {:.3} m out, projected {want:.3} m", x1.hypot(y1));
             }
@@ -133,7 +143,7 @@ fn a_home_run_ball_flies_on_past_the_fence_to_where_it_comes_down() {
             }
         }
     }
-    assert!(homers >= 5 && clean >= 5, "{homers} home runs, {clean} that touched nothing");
+    assert!(homers >= 5 && clean >= 5 && off_a_glove >= 1, "{homers} home runs, {clean} that touched nothing, {off_a_glove} off a glove");
 }
 
 /// The ball at time `t` as a client reads it (`bb_ffi::bb_timeline_sample`): the last segment

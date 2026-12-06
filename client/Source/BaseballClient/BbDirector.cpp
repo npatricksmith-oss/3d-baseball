@@ -4917,19 +4917,40 @@ void ABbDirector::Tick(float DeltaSeconds)
 		{
 			if (HrCutAt < 0.f)
 			{
-				BbFrame Later;
-				const bool bFlies = Sim->Sample(Current, Current.Info.dead_s + 0.15f, Later)
-					&& FVector::Dist(FVector(Later.ball[0], Later.ball[1], Later.ball[2]), FVector(Current.Info.dead_at[0], Current.Info.dead_at[1], Current.Info.dead_at[2])) > 0.05;
+				// Does the ball's track go on past the wall? (A play saved before 2026-12-06
+				// holds the ball where its track ended.)
+				BbFrame Then, Later;
+				const bool bFlies = Sim->Sample(Current, Current.Info.dead_s, Then) && Sim->Sample(Current, Current.Info.dead_s + 0.15f, Later)
+					&& FVector::Dist(FVector(Later.ball[0], Later.ball[1], Later.ball[2]), FVector(Then.ball[0], Then.ball[1], Then.ball[2])) > 0.05;
 				HrCutAt = Current.Info.dead_s + (bFlies ? HrLingerS : 0.f);
 			}
-			const float Top = FMath::Max(0.f, (float)Park->BeyondFenceZ(Frame.ball[0], Frame.ball[1]));
-			if (!bHrDown && Frame.ball[2] - 0.037f <= Top + 0.01f)
+			// Down: at or under the top of what stands there (the field's level at least: the
+			// timeline's flight ends there, over the lower land outside the park).
+			const auto Down = [this](const BbFrame& F) { return F.ball[2] - 0.037f <= FMath::Max(0.f, (float)Park->BeyondFenceZ(F.ball[0], F.ball[1])) + 0.01f; };
+			if (!bHrDown && Down(Frame))
 			{
+				// Where it first was, between the last frame and this one (at several times
+				// speed a frame is metres of flight, and this one may be deep in the bank).
+				float Lo = FMath::Max(Current.Info.dead_s, T - SimDt), Hi = T;
+				BbFrame At = Frame, Mid;
+				for (int32 K = 0; K < 10 && Hi - Lo > 1e-3f; ++K)
+				{
+					const float M = 0.5f * (Lo + Hi);
+					if (SampleDrawn(Current, M, Mid) && Down(Mid))
+					{
+						Hi = M;
+						At = Mid;
+					}
+					else
+					{
+						Lo = M;
+					}
+				}
 				bHrDown = true;
-				HrDownAt[0] = Frame.ball[0];
-				HrDownAt[1] = Frame.ball[1];
-				HrDownAt[2] = Top + 0.037f;
-				UE_LOG(LogBb, Display, TEXT("BB_HR_DOWN wall=%.2f play=%u t=%.2f after_wall=%.2f at=(%.1f, %.1f, %.1f)"), Wall, Current.Info.play_index, PlayTime, PlayTime - Current.Info.dead_s, HrDownAt[0], HrDownAt[1], HrDownAt[2]);
+				HrDownAt[0] = At.ball[0];
+				HrDownAt[1] = At.ball[1];
+				HrDownAt[2] = (float)Park->BeyondFenceZ(At.ball[0], At.ball[1]) + 0.037f;
+				UE_LOG(LogBb, Display, TEXT("BB_HR_DOWN wall=%.2f play=%u t=%.2f after_wall=%.2f at=(%.1f, %.1f, %.1f)"), Wall, Current.Info.play_index, Hi, Hi - Current.Info.dead_s, HrDownAt[0], HrDownAt[1], HrDownAt[2]);
 			}
 			if (bHrDown)
 			{
