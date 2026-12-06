@@ -129,7 +129,11 @@ impl FielderAttrs {
             a_lat: 7.0,
             // An outfielder needs longer to read a ball off the bat before his first step [E].
             reaction: if outfield { 0.35 } else { 0.25 },
-            hands: 0.018,
+            // Glove σ per axis at a ball he has watched all the way, on his feet, m [E,
+            // fitted]: outfielders then miss the pocket on 0.2% of flies and liners they reach
+            // on their feet, as MLB 2024 outfielders muffed 0.21% of the flies and liners they
+            // caught or muffed (67 of 31,580; docs/calibration/2026-12-05-glove-muffs.md).
+            hands: 0.0165,
             arm: arm_strength_50_mps(pos),
             arm_sigma: 1.2f64.to_radians(),
             transfer: if outfield { 0.85 } else { 0.65 },
