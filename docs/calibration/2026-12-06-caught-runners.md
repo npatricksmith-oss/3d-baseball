@@ -10,9 +10,13 @@ Runner on second, first and third open, 0–1 out, ground ball first played by a
 |---|---:|---:|---:|---:|---:|
 | MLB 2024 (1,807 plays) | 47.2% | 22.9% | 2.9% | 0.3% | 20.3% |
 | Sim before (300 games, 204 plays) | 35.3% | 20.1% | 20.6% | 11.8% | 12.3% |
-| Sim after (300 games, 204 plays) | 32.8% | 49.0% | 6.4% | 2.9% | 8.8% |
+| Sim after (300 games, 202 plays) | 32.7% | 49.0% | 6.4% | 3.0% | 9.0% |
 
-Over all runners in 300 games: tag outs going back 43 → 10; outs ahead (not forced) 106 → 100 (seed set 0, `examples/caught_probe.rs`).
+**The fix turns outs into holds (review P2-2).** The runner now stays on 49% of these plays against MLB's 23% (24% before). Summed over the five classes, the sim is about as far from MLB as before (half the summed difference: 25 points before, 31 after, review's 600 games); it is closer where runs are decided, outs on the bases. With the old 0.5 s read and the other fixes, outs were 19% and stays 37% (review trial).
+
+Over all runners in 300 games: tag outs going back 43 → 9; outs ahead (not forced) 106 → 102 (seed set 0, `examples/caught_probe.rs`). Part of the drop in outs going back is runners from second after a deep fly out, now put out at third instead of near second (§5, review P2-3).
+
+**Runner on third** (not forced, 0–1 out, infield grounder; the wait-for-the-throw rule is for the runner from second only, review P2-1): advances 57–58%, holds 34–36%, out ahead 6–9% (seed sets 0 and 1); MLB 2024 56.7 / 31.3 / 11.6%; before 62.8 / 25.2 / 8.3% (review).
 
 By the fielder who first played the ball (advance on the throw / stay / out at third):
 
@@ -55,4 +59,6 @@ Traced plays with `BB_DBG` prints (patch kept outside the repository).
 ## 5. Open
 
 - **Right side and the pitcher's throw to first.** After the fixes the runner stays on 27–37% of balls to the first and second basemen (MLB 1–3%) and goes on 5% of pitchers' throws to first (MLB 49%). His read says a direct throw to third beats him, and in the sim it often would. In MLB that throw is rare. Candidates: the fielder on the right side cannot see the runner behind him while he fields, so he takes the out at first; the runner's belief of that fielder's set-up omits the turn (`TYPICAL_TRANSFER` only); runners leave as the fielder commits to first, before the release. Needs a source first.
-- Runs: 3.62 → 3.73 [3.67 → 3.81]; see the ledger row.
+- **Runner from second going on an outfielder's throw to the cutoff man after a deep fly out** (review P2-3, an older fault): he did not tag at the catch, leaves second as the throw is released, and the cutoff man's throw to third beats him: about 47 outs in 600 games (MLB at most 15). Before this change he was trapped and tagged near second (40).
+- The front/behind line counts a slow roller the first baseman or catcher fields short of the rubber on the first-base side as in front (review P3-4; probably rare). The cutoff test's play turned 9° has a narrow window (P3-5).
+- Runs: 3.62 → 3.73 [3.67 → 3.83] after the review fixes; see the ledger row.

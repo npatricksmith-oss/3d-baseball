@@ -229,8 +229,8 @@ const RUNNER_CATCH_CONFIDENCE: f64 = 0.80;
 const RUNNER_TAG_FROM_SECOND: [f64; 2] = [0.50, 0.60];
 /// A runner who went at his first look, or holds partway, keeps looking at a ball still in the
 /// air this often, s
-/// (agent-models §6.3, the in-flight relook) [E, unsourced: the first look's own read time,
-/// `RUNNER_READ_DELAY_S`].
+/// (agent-models §6.3, the in-flight relook) [E, unsourced: the first look's read time until
+/// 2026-12-06, `RUNNER_READ_DELAY_S`].
 const RUNNER_FLY_LOOK_S: f64 = 0.5;
 /// Sub-indices of the runner-perception stream for those looks: this base plus the look's
 /// number (data-formats §2.3).
@@ -8630,11 +8630,13 @@ impl<'a> Sim<'a> {
     /// defense has no play anywhere, or its best play is on him, the throw is his to beat.
     fn with_expected_play(&self, k: usize, b: u8, my_at: f64, at: Vec3, direct: &dyn Fn(u8) -> f64) -> f64 {
         let own = direct(b);
-        // A ball fielded or held in front of him and not yet thrown: he cannot tell which base
-        // the throw is for until it is made, so the throw is his to beat (agent-models §6.3;
-        // Roberts, *Baserunning*: on a ball to the left side he goes only once it is thrown
-        // across the infield).
-        if !matches!(self.ball, Ball::Thrown { .. }) && in_front_of_runner(at) {
+        // A runner from second, with a ball fielded or held in front of him: he cannot tell
+        // which base the throw is for until it is made, so the throw is his to beat (agent-models
+        // §6.3; Roberts, *Baserunning*: on a ball to the left side he goes only once it is
+        // thrown across the infield). The source speaks of the runner on second only (review
+        // 2026-12-06 P2-1: applied to the runner on third it held him on 44% of infield
+        // grounders, MLB 31%). Both callers have the ball held or loose, never thrown.
+        if self.r[k].start == 2 && b == 3 && in_front_of_runner(at) {
             return own;
         }
         let tag = self.inp.tag_up.typical_tag_s;
@@ -15300,7 +15302,7 @@ mod tests {
     }
 
     // Agent-models §5.1 and §6.3 (fly-read job, 2026-11-19; Opus catch-fixes2 review P2-1): a
-    // runner's first look 0.5 s off the bat, with no read error at all (his plate prior, the
+    // runner's first look off the bat (`RUNNER_CONTACT_REACT_S`; 0.5 s until 2026-12-06), with no read error at all (his plate prior, the
     // reference atmosphere, the typical spin), must not read deep flies long or short across
     // the population. On every fair 25–50° ball in seeds 100–123 (outside the spin tables'
     // fitting sample) that lands in the park 80 m or more from home, the distance from home of
@@ -15325,8 +15327,8 @@ mod tests {
                 if truth < 80.0 {
                     continue;
                 }
-                let t = tr.first().t + RUNNER_READ_DELAY_S;
-                let look = ContactLook { motion: path.at(t), from: base_pos(2), t, view: RUNNER_READ_DELAY_S, contact_since: Some(RUNNER_READ_DELAY_S), rolling: false, seen: None, axis: None };
+                let t = tr.first().t + RUNNER_CONTACT_REACT_S;
+                let look = ContactLook { motion: path.at(t), from: base_pos(2), t, view: RUNNER_CONTACT_REACT_S, contact_since: Some(RUNNER_CONTACT_REACT_S), rolling: false, seen: None, axis: None };
                 let read = look.project(&field, [0.0; 4]);
                 match read.first_bounce() {
                     Some((_, rx, ry)) => miss.push(m::hypot(rx, ry) - truth),
@@ -17579,6 +17581,9 @@ mod tests {
         let reading: Vec<_> = ticks.iter().filter(|t| t.runner == R && t.t < inp.t_contact + RUNNER_CONTACT_REACT_S - 0.01).collect();
         assert!(reading.len() >= 13 && reading.iter().any(|t| t.ball_down));
         assert!(reading.iter().all(|t| t.cause == runner_trace::Cause::Read));
+        // And he has read it by 0.4 s: his reaction to contact, or to the bounce, whichever is
+        // later (review 2026-12-06 P3-2; at the old 0.5 s first read this fails).
+        assert!(ticks.iter().any(|t| t.runner == R && t.t < inp.t_contact + 0.4 && t.cause != runner_trace::Cause::Read), "no decision by 0.4 s");
     }
 
     #[test]
