@@ -181,6 +181,7 @@ A live play ends (§5.8) when the ball becomes dead or "time" is in effect.
 | Ball goes out of the playing field in flight over fair territory, or touches a foul pole | **Fair: home run** |
 | Ball first touches the ground, a fielder, the umpire, or a runner **beyond** first or third base (distance along the foul line from home > the base's distance) | Fair or foul by the ball's position **at that first touch** |
 | Ball still in the infield region (not beyond 1B/3B) | **Pending** until one of: it **settles** (`BallSettled`) → judged where it rests; it is **touched** by a fielder, umpire, or runner → judged at the touch; it **passes** 1B or 3B (`BallPassedBase`) → judged by the side it passed on; it touches the base itself → fair |
+| A fly a fielder touches in the air and does not hold (`BallTouched{Fielder}`; built 2026-12-06, before which it was judged by where it went next) | Fair or foul by the ball's position at that touch, wherever it comes down or leaves the field. Nothing is called at the touch: it can still be caught, by him or a teammate, while it stays in the air, and a foul one caught is an out (`fairfoul-005` to `-008`). Still open: runners may leave their bases from that first touch, and the engine times them from the catch (TASKS.md) |
 | Batted ball touches the batter while the batter is still in the batter's box (body contact before any other touch) | Foul [C: OBR 6.03(a)(3) treats a batted ball striking the batter in the box as foul] |
 | Ball touches a foul-territory object (backstop, stands, dugout) first | Foul. The backstop and the foul-territory walls stand at least 50 ft off the lines except where they close in on the foul poles (physics-spec §9.5), so a `Wall` or `OutOfPlay` touch there is judged by the same position test as any touch and comes out foul |
 
@@ -286,7 +287,7 @@ When a batter is awarded first (walk, IBB, HBP, catcher's interference, §5.7 ca
 | :--- | :--- | :--- |
 | Fair ball out of park in flight | Home for batter and all runners | — |
 | Fair ball bounces out of play / over the fence (**ground-rule double**), including a fair ball that leaves the field after touching a fielder or a wall | Two bases | Runners' positions at the time of the pitch [S: OBR 5.05(a)(6), 5.06(b)(4)(F)] |
-| Fair fly deflected by a fielder out of the field in flight | Over fair territory: home run. Over foul territory: two bases | Time of the pitch [S: OBR 5.05(a)(8)–(9); numbering to see TASKS.md, R11]. The sim sends no glove-deflection fact yet, so a deflected fly still pending fair/foul is judged by where it leaves; the foul-side row applies only once the ball has been ruled fair |
+| Fair fly deflected by a fielder out of the field in flight | Over fair territory: home run. Over foul territory: two bases | Time of the pitch [S: OBR 5.05(a)(8)–(9); numbering to see TASKS.md, R11]. Built 2026-12-06: the sim sends `BallTouched{Fielder}` when a batted ball comes off a glove unheld, and a fly so touched is fair or foul by that place (§5.2), so a fair fly knocked out over foul ground is two bases (`fairfoul-008`, `awards-020`) |
 | Thrown ball out of play, first play by an infielder | Two bases | Time of the **pitch** [S: OBR 5.06(b)(4)(G)], unless every runner, the batter-runner included, had advanced at least one base when the throw was released: then the time of the throw [S: the rule's Approved Ruling] |
 | Thrown ball out of play, any other throw | Two bases | Time of the **throw** [S: OBR 5.06(b)(4)(G)] (base last legally touched at release — v1 uses the base each runner had last touched then, `at`, not crediting a base he was past but had not reached) [C] |
 | Pitch or pickoff throw by the pitcher from the rubber out of play | One base | Time of the pitch/throw [S] |
@@ -647,7 +648,7 @@ With physics and agents connected, `sim-cli game` runs assert after every play t
 
 ## 14. Validation gates
 
-- Scenario corpus (§12): 137 fixtures in `sim/crates/bb_rules/scenarios/`, run by `sim/crates/bb_rules/tests/scenarios.rs`. The milestone coverage targets are in §12.3.
+- Scenario corpus (§12): 141 fixtures in `sim/crates/bb_rules/scenarios/`, run by `sim/crates/bb_rules/tests/scenarios.rs`. The milestone coverage targets are in §12.3.
 - Property fuzzing (§12.4): no invariant failures in 10⁶ random plays.
 - Accounting (§11): zero failures over 1,000 full games (M4) and over every calibration season (calibration-targets §9).
 - Determinism: `bb_rules` is RNG-free; a test asserts it does not depend on the RNG module (crate dependency check).

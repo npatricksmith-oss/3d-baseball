@@ -17077,6 +17077,12 @@ mod tests {
             sim.try_captures();
             assert_eq!(sim.f[CF].attempts, 1, "{what}: a glove attempt");
             assert!(!caught(&sim), "{what}: not held");
+            // The rules are told where the glove touched it (fair or foul is judged there).
+            let touched = sim.out.facts.iter().find_map(|f| match f {
+                Input::BallTouched { what: Touch::Fielder { x, y }, .. } => Some((*x, *y)),
+                _ => None,
+            });
+            assert_eq!(touched, Some((at.x, at.y)), "{what}: the touch is reported where the ball was");
             let (_, out) = sim.ball_at(sim.t);
             if frac > 0.5 {
                 assert!((out - v).norm() < 0.1 * v.norm() && out.z < -15.0, "{what}: it goes on down, {out:?}");
