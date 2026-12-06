@@ -212,6 +212,58 @@ pub fn draw_offsets(p: &PitcherAttrs, arsenal: &[ArsenalPitch], e: &ModelError, 
         .collect()
 }
 
+/// How far a pitch's movement at the plate may be from the batter's picture of its type: SD
+/// across and in height, m, for each arsenal pitch (agent-models §3.3, the prior of the break
+/// deviation). Not a parameter: it is what the errors his picture starts with (`ModelError`,
+/// when the matchup has one) and the pitcher's own pitch-to-pitch spin and speed
+/// (`motor::ReleaseNoise`) do to the type's flight, each moved by one SD from the same release
+/// and added in quadrature. A four-seam's 15° of axis doubt is 10 cm across (its lift turned
+/// sideways); a changeup's is 11 cm in height. It was a flat 6 cm for every type and both
+/// directions [E] until 2026-12-06, which left him a quarter too sure of where a pitch would
+/// cross side to side (plate-discipline note §40).
+pub fn break_doubt(mu: &Matchup) -> Vec<batter::BreakDoubt> {
+    let mid = 0.5 * (mu.zone.bottom + mu.zone.top);
+    let own = ReleaseNoise::new(0.0, 1.0, 1.0);
+    let e = mu.model_error.unwrap_or(ModelError { spin_axis_deg: 0.0, spin_rate_rel: 0.0, efficiency: 0.0, speed: 0.0 });
+    let seeded = mu.aim_seeds.len() == mu.arsenal.len();
+    mu.arsenal
+        .iter()
+        .enumerate()
+        .map(|(k, a)| {
+            let (r, shape, yaw, elev) = if seeded {
+                (a.def.release_point(&mu.pitcher), a.def.shape(&mu.pitcher), mu.aim_seeds[k].0, mu.aim_seeds[k].1)
+            } else {
+                let plan = plan_release(&mu.env, &mu.pitcher, &a.def, &PitchIntent { ty: a.def.ty, target_x: 0.0, target_z: mid }).expect("zone center reachable");
+                (plan.r, plan.shape, plan.yaw, plan.elev)
+            };
+            let at = |sh: &bb_physics::pitch::PitchShape| {
+                let tr = fly(&mu.env, launch(r, sh, yaw, elev), 0.0, DT_PITCH, &[Crossing::YBelow(0.0)], 2.0);
+                let l = tr.last().s.r;
+                (l.x, l.z)
+            };
+            let base = at(&shape);
+            let mut var = [[0.0f64; 2]; 2];
+            for part in 0..7 {
+                let mut sh = shape;
+                match part {
+                    0 => sh.spin_axis_deg += e.spin_axis_deg,
+                    1 => sh.spin_rate *= 1.0 + e.spin_rate_rel,
+                    2 => sh.efficiency = (sh.efficiency + e.efficiency).clamp(0.05, 1.0),
+                    3 => sh.speed += e.speed,
+                    4 => sh.spin_axis_deg += own.spin_axis_deg,
+                    5 => sh.spin_rate *= 1.0 + own.spin_rate_rel,
+                    _ => sh.speed += own.speed,
+                }
+                let q = at(&sh);
+                let who = (part >= 4) as usize;
+                var[who][0] += (q.0 - base.0) * (q.0 - base.0);
+                var[who][1] += (q.1 - base.1) * (q.1 - base.1);
+            }
+            batter::BreakDoubt { picture: var[0].map(m::sqrt), pitch: var[1].map(m::sqrt) }
+        })
+        .collect()
+}
+
 /// Scouting models built from believed shapes = true shape + per-type offsets.
 pub fn build_scouting_offsets(env: &FlightEnv, p: &PitcherAttrs, arsenal: &[ArsenalPitch], zone: &Zone, offsets: &[[f64; 4]]) -> Scouting {
     build_scouting_seeded(env, p, arsenal, zone, offsets, None)
@@ -534,14 +586,14 @@ fn body_hit(mu: &Matchup, tr: &bb_physics::flight::Trajectory) -> bool {
 
 /// Simulate one pitch at `count`, with the batter's scouting models `sc`.
 pub fn simulate_pitch(mu: &Matchup, sc: &Scouting, count: Count, seed: u64, play: u32) -> PitchRecord {
-    let bs = vec![mu.perception.break_sigma; sc.types.len()];
+    let bs = break_doubt(mu);
     simulate_pitch_ctx(mu, sc, count, seed, play, &bs, None, None)
 }
 
 /// [`simulate_pitch`] with per-type break-spread beliefs (from in-game adaptation) and the
 /// previous pitch type seen in this plate appearance (sequence prior, agent-models §3.1).
 #[allow(clippy::too_many_arguments)]
-pub fn simulate_pitch_ctx(mu: &Matchup, sc: &Scouting, count: Count, seed: u64, play: u32, break_sigma: &[f64], prev_read: Option<PitchType>, last_speed: Option<f64>) -> PitchRecord {
+pub fn simulate_pitch_ctx(mu: &Matchup, sc: &Scouting, count: Count, seed: u64, play: u32, break_sigma: &[batter::BreakDoubt], prev_read: Option<PitchType>, last_speed: Option<f64>) -> PitchRecord {
     let intent = choose_pitch(mu, count, seed, play);
     let def = &mu.arsenal.iter().find(|a| a.def.ty == intent.ty).unwrap().def;
     let plan = plan_release_seeded(&mu.env, &mu.pitcher, def, &intent, mu.aim_guess(&intent)).expect("reachable target");
@@ -880,7 +932,7 @@ pub fn simulate_pa(mu: &Matchup, seed: u64, first_play: u32) -> PaRecord {
     let mut count = Count::default();
     let mut pitches = Vec::new();
     let mut play = first_play;
-    let bs = vec![mu.perception.break_sigma; sc.types.len()];
+    let bs = break_doubt(mu);
     loop {
         let prev = pitches.last().map(|p: &PitchRecord| p.read);
         let last_v = pitches.last().map(|p: &PitchRecord| p.perceived_speed);
@@ -1073,6 +1125,7 @@ pub fn simulate_times_through(mu: &Matchup, seed: u64, game: u32, times: u32, on
         let noise = CUE_NOISE.map(|s| s * r.truncated_normal(4.0));
         mem.learn(k, w, ETA, noise);
     };
+    let doubt0 = break_doubt(mu);
     for t in 0..times {
         let seeds = (mu.aim_seeds.len() == mu.arsenal.len()).then_some(mu.aim_seeds.as_slice());
         let sc = build_scouting_seeded(&mu.env, &mu.pitcher, &mu.arsenal, &mu.zone, &mem.offsets, seeds);
@@ -1081,9 +1134,8 @@ pub fn simulate_times_through(mu: &Matchup, seed: u64, game: u32, times: u32, on
         let mut pitches = Vec::new();
         let mut play = first_play;
         let result = loop {
-            let bs: Vec<f64> = (0..mu.arsenal.len())
-                .map(|k| if adapt { mem.break_sigma(k, mu.perception.break_sigma, ETA) } else { mu.perception.break_sigma })
-                .collect();
+            // (Exposure narrows his doubt by the memory's own law, as a share of where it starts.)
+            let bs: Vec<batter::BreakDoubt> = doubt0.iter().enumerate().map(|(k, d)| if adapt { batter::BreakDoubt { picture: d.picture.map(|s| mem.break_sigma(k, s, ETA)), pitch: d.pitch } } else { *d }).collect();
             let prev = pitches.last().map(|p: &PitchRecord| p.read);
             let last_v = pitches.last().map(|p: &PitchRecord| p.perceived_speed);
             let rec = simulate_pitch_ctx(mu, &sc, count, seed, play, &bs, prev, last_v);

@@ -10,7 +10,7 @@ use bb_observe::{Count, PitchType};
 fn changeup_after_fastball_is_timed_early() {
     let mut mu = Matchup::average();
     mu.knobs = Knobs::calibrated_m3();
-    let bs = vec![mu.perception.break_sigma; mu.arsenal.len()];
+    let bs = bb_game::pa::break_doubt(&mu);
     let ff_speed = mu.scouting.types.iter().find(|t| t.ty == PitchType::FourSeam).unwrap().speed;
     let ch_speed = mu.scouting.types.iter().find(|t| t.ty == PitchType::Changeup).unwrap().speed;
     // Same changeups (common seeds), different anchors; compare commit-time timing error.

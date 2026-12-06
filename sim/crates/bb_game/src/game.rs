@@ -207,7 +207,7 @@ pub struct Game {
     writer: bb_schema::log::LogWriter,
     pending_rules: Vec<Event>,
     sc: Vec<Vec<Scouting>>,
-    bs: Vec<f64>,
+    bs: Vec<bb_agents::batter::BreakDoubt>,
     /// Each side's fielders, `[side][position − 1]`.
     fattrs: [[FielderAttrs; 9]; 2],
     runner_start: crate::live::RunnerStartParams,
@@ -258,7 +258,7 @@ impl Game {
         let log = step(&mut st, &Input::StartGame);
         // Scouting per batting slot, built once per game (model error per batter–pitcher pair).
         let sc: Vec<Vec<Scouting>> = (0..2u32).map(|side| (0..9u32).map(|slot| scouting_for_pa(&mus[mu_ix[side as usize][slot as usize]], seed, 9_000_000 + side * 100 + slot).into_owned()).collect()).collect();
-        let bs = vec![mus[0].perception.break_sigma; mus[0].arsenal.len()];
+        let bs = crate::pa::break_doubt(&mus[0]);
         let fattrs = core::array::from_fn(|side| core::array::from_fn(|i| FielderAttrs { throws: rosters.teams[side].players[i].throws, ..FielderAttrs::average(i) }));
         Game {
             field: Field::default(),

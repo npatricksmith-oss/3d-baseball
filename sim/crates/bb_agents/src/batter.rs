@@ -147,6 +147,17 @@ pub struct LocPrior {
     pub sx: f64,
     pub sz: f64,
 }
+/// How far a pitch's movement at the plate may be from the batter's picture of its type, SD
+/// across and in height, m (agent-models §3.3, §3.8): `picture` from the errors his picture of
+/// the pitcher's pitch starts with, `pitch` from the pitcher's own pitch-to-pitch spin and
+/// speed. The pitcher aims with his real movement, so only `pitch` moves where the ball
+/// crosses; `picture` is how wrong the batter may be about the way it gets there.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct BreakDoubt {
+    pub picture: [f64; 2],
+    pub pitch: [f64; 2],
+}
+
 /// How far a pitch's release speed may be from what he expects of its type, SD in m/s [D]: the
 /// pitcher's own pitch-to-pitch spread (`motor::ReleaseNoise::speed`, 0.45 m/s) and the error of
 /// the batter's first-look picture of this pitcher's speed (`bb_game::pa::ModelError::speed`,
@@ -271,7 +282,7 @@ pub struct Component {
 impl Bank {
     /// Start a pitch: priors π_k and break-spread beliefs per type (same order as scouting
     /// types; priors ≤ 0.01 are dropped), plus the batter's own perceptual bias spread.
-    pub fn new(sc: &Scouting, prior: &[f64], rel: &ReleaseObs, eye: Vec3, break_sigma: &[f64], bias: BiasPrior) -> Bank {
+    pub fn new(sc: &Scouting, prior: &[f64], rel: &ReleaseObs, eye: Vec3, break_sigma: &[BreakDoubt], bias: BiasPrior) -> Bank {
         let loc: Vec<LocPrior> = sc.types.iter().map(|tm| LocPrior { x: tm.x0, z: tm.z0, sx: PRIOR_LOC_SIGMA, sz: PRIOR_LOC_SIGMA }).collect();
         Self::new_anchored(sc, prior, rel, eye, break_sigma, bias, None, &loc)
     }
@@ -281,7 +292,7 @@ impl Bank {
     /// μ ← μ + a·(v_last − μ) ([`Hypothesis::pull`]); his read of the type does not. `loc` is
     /// where he expects each type to cross (same order as the scouting types).
     #[allow(clippy::too_many_arguments)]
-    pub fn new_anchored(sc: &Scouting, prior: &[f64], rel: &ReleaseObs, eye: Vec3, break_sigma: &[f64], bias: BiasPrior, last_speed: Option<f64>, loc: &[LocPrior]) -> Bank {
+    pub fn new_anchored(sc: &Scouting, prior: &[f64], rel: &ReleaseObs, eye: Vec3, break_sigma: &[BreakDoubt], bias: BiasPrior, last_speed: Option<f64>, loc: &[LocPrior]) -> Bank {
         let mut hyps = Vec::new();
         for (k, tm) in sc.types.iter().enumerate() {
             if prior[k] <= 0.01 {
@@ -296,14 +307,24 @@ impl Bank {
             pull[2] = tm.t0 * (t_scale - 1.0);
             let lp = loc[k];
             let s = [lp.x, lp.z, tm.t0, 0.0, 0.0, rel.r.x, rel.r.z, 0.0, 0.0, 0.0, 0.0, 0.0];
-            let b2 = break_sigma[k] * break_sigma[k];
             let mut p = [[0.0; NS]; NS];
-            p[0][0] = lp.sx * lp.sx;
-            p[1][1] = lp.sz * lp.sz;
+            // The pitcher lands the pitch on his target whatever the batter believes about its
+            // movement: where it crosses (states 0 + 3, 1 + 4) is spread as his targets and
+            // command are, with the pitch-to-pitch movement. So the part of the break doubt
+            // that is the batter's own picture being wrong comes off where the early path
+            // points (states 0, 1): a ball starting wide of his expectation has probably more
+            // break back than he pictured, not a crossing that much wider.
+            let bd = break_sigma[k];
+            let (mx, mz) = (bd.picture[0] * bd.picture[0], bd.picture[1] * bd.picture[1]);
+            p[0][0] = lp.sx * lp.sx + mx;
+            p[1][1] = lp.sz * lp.sz + mz;
+            (p[0][3], p[3][0]) = (-mx, -mx);
+            (p[1][4], p[4][1]) = (-mz, -mz);
             let st = s[2] * PRIOR_SPEED_SIGMA / tm.speed;
             p[2][2] = st * st;
-            p[3][3] = b2;
-            p[4][4] = b2;
+            // How far this type's movement may be from his picture of it, across and in height.
+            p[3][3] = mx + bd.pitch[0] * bd.pitch[0];
+            p[4][4] = mz + bd.pitch[1] * bd.pitch[1];
             p[5][5] = rel.sigma * rel.sigma;
             p[6][6] = rel.sigma * rel.sigma;
             p[7][7] = bias.ang * bias.ang;

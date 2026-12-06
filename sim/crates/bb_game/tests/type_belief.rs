@@ -15,7 +15,7 @@ fn matchup() -> Matchup {
 
 /// First pitches of `n` plate appearances, each against an unfamiliar pitcher.
 fn first_pitches(mu: &Matchup, n: u64) -> Vec<PitchRecord> {
-    let bs = vec![mu.perception.break_sigma; mu.arsenal.len()];
+    let bs = bb_game::pa::break_doubt(&mu);
     (0..n)
         .map(|seed| {
             let sc = scouting_for_pa(mu, 5000 + seed, 0);
@@ -139,7 +139,7 @@ fn his_weight_on_a_pitch_type_is_as_often_right_as_he_believes() {
 #[test]
 fn the_pitch_before_does_not_bend_his_read_of_the_type() {
     let mu = matchup();
-    let bs = vec![mu.perception.break_sigma; mu.arsenal.len()];
+    let bs = bb_game::pa::break_doubt(&mu);
     let types = [PitchType::FourSeam, PitchType::Changeup, PitchType::Slider, PitchType::Curveball];
     for before in [PitchType::FourSeam, PitchType::Curveball] {
         let v_last = mu.scouting.types.iter().find(|t| t.ty == before).unwrap().speed;
