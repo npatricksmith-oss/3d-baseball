@@ -2214,6 +2214,9 @@ pub struct LiveOutput {
     pub path: BallPath,
     /// Realized ball positions (t, position) every tick.
     pub ball_track: Vec<(f64, Vec3)>,
+    /// A ball over the outfield fence: its flight on from there to where it comes down
+    /// (recorded plays only; the ball is dead as it clears, and nothing in the play reads it).
+    pub beyond: Option<Trajectory>,
     /// Every fielder's and runner's position every 0.1 s.
     pub actors: Vec<(AgentId, Vec<(f64, Vec3)>)>,
     /// Every time a fielder secured the ball (t, fielder), in time order.
@@ -8280,6 +8283,16 @@ impl<'a> Sim<'a> {
                             _ => None,
                         };
                         let q = exit.unwrap_or(p);
+                        // Over the outfield fence the path ends as the ball clears. For the
+                        // picture of the play, fly it on to where it comes down.
+                        if self.inp.record
+                            && let Some(bb_physics::ground::Segment::Flight { tr, .. }) = path.segments.last()
+                        {
+                            let k = tr.last();
+                            if self.inp.field.ball_clearance(k.s.r.x, k.s.r.y, r).kind == bb_physics::ground::WallKind::Fence {
+                                self.out.beyond = Some(bb_physics::ground::beyond_the_fence(self.inp.env, k.s, k.t));
+                            }
+                        }
                         facts.push(Input::BallTouched { t: path.t_end().max(floor), what: Touch::OutOfPlay { x: q.x, y: q.y, z: q.z, in_flight } });
                     }
                     SegmentEnd::Rest => facts.push(Input::BallSettled { t: path.t_end().max(floor), x: p.x, y: p.y }),
@@ -11158,7 +11171,7 @@ fn new_sim<'a>(inp: &'a LiveInput<'a>, st: &'a mut RulesState) -> Sim<'a> {
         rank_cache: Default::default(),
         last_known: vec![(false, 0, false); 9],
         last_jobs: vec![(Role::Idle, None); 9],
-        out: LiveOutput { scorer_carries: Vec::new(), first_handling: None, scorer_throws: Vec::new(), batter_first_eta: None, ref_set_s: None, facts: Vec::new(), events: Vec::new(), path, ball_track: Vec::new(), actors, secured: Vec::new(), released: Vec::new(), hurry: Vec::new(), effort: Vec::new(), dives: Vec::new(), runner_dives: Vec::new(), calls: Vec::new() },
+        out: LiveOutput { scorer_carries: Vec::new(), first_handling: None, scorer_throws: Vec::new(), batter_first_eta: None, ref_set_s: None, facts: Vec::new(), events: Vec::new(), path, ball_track: Vec::new(), beyond: None, actors, secured: Vec::new(), released: Vec::new(), hurry: Vec::new(), effort: Vec::new(), dives: Vec::new(), runner_dives: Vec::new(), calls: Vec::new() },
         bounce_k: 1000,
         done: false,
         last_fact_t: t_c,
@@ -11233,7 +11246,7 @@ impl<'a> Sim<'a> {
                     facts: o.facts.clone(),
                     events: o.events.clone(),
                     path: o.path.clone(),
-                    ball_track: Vec::new(),
+                    ball_track: Vec::new(), beyond: None,
                     actors: Vec::new(),
                     secured: o.secured.clone(),
                     released: o.released.clone(),

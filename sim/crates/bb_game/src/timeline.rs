@@ -103,6 +103,16 @@ pub fn encode(step: &PitchStep, st: &RulesState, rosters: &crate::roster::Roster
             segs.push(tl::BallSegment::create(&mut fbb, &tl::BallSegmentArgs { mode, holder: 0, knots: Some(kv), spin_radps: Some(&sp) }));
         }
     }
+    // A ball over the outfield fence flies on to where it comes down. The play was over as
+    // it cleared (the `BallDead` marker); this is for the eye to follow.
+    if let Some(tr) = &step.viz.beyond {
+        // A knot every 0.05 s and the last (each has its velocity, so the curve between holds).
+        let n = tr.knots.len();
+        let knots: Vec<BallKnot> = tr.knots.iter().enumerate().filter(|(i, _)| i % 10 == 0 || i + 1 == n).map(|(_, k)| BallKnot::new(k.t as f32, &v3f(k.s.r), &v3f(k.s.v))).collect();
+        let kv = fbb.create_vector(&knots);
+        let sp = v3f(tr.first().s.w);
+        segs.push(tl::BallSegment::create(&mut fbb, &tl::BallSegmentArgs { mode: BallMode::Flight, holder: 0, knots: Some(kv), spin_radps: Some(&sp) }));
+    }
     let segv = fbb.create_vector(&segs);
     let ball = tl::BallTrack::create(&mut fbb, &tl::BallTrackArgs { segments: Some(segv) });
 
@@ -459,7 +469,7 @@ pub fn encode(step: &PitchStep, st: &RulesState, rosters: &crate::roster::Roster
             ..Default::default()
         },
     );
-    let duration = t_end as f32;
+    let duration = step.viz.beyond.as_ref().map_or(t_end, |tr| t_end.max(tr.last().t)) as f32;
     let text = crate::describe::describe_scored(rec.call, rec.batted.map(|b| b.1.to_degrees()), &step.rules_events, &step.facts, Some(rosters), step.scorer_ruling);
     let summary = fbb.create_string(&text);
     let root = tl::PlayTimeline::create(

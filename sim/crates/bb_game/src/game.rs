@@ -143,6 +143,9 @@ pub struct PlayViz {
     pub label: String,
     pub pitch: Vec<[f64; 4]>,
     pub batted: Vec<[f64; 4]>,
+    /// A ball over the outfield fence: its flight on from there to where it comes down, for
+    /// the picture only (the ball is dead as it clears).
+    pub beyond: Option<bb_physics::Trajectory>,
     /// Live-ball actor tracks (agent id, samples). Existing runners start at pitch release.
     pub actors: Vec<(u16, Vec<(f64, bb_math::Vec3)>)>,
     /// Where everyone stands at release: nine fielders, runners at their primary leads,
@@ -492,6 +495,7 @@ impl Game {
                         viz.batted.push([*t, p.x, p.y, p.z]);
                     }
                 }
+                viz.beyond = out.beyond.clone();
                 viz.actors = out.actors.clone();
                 viz.secured = out.secured.clone();
                 viz.released = out.released.clone();

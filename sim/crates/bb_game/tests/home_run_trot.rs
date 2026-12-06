@@ -77,3 +77,89 @@ fn home_run_trots_touch_every_base_ahead_and_end_at_home() {
     }
     assert!(homers >= 5 && runners >= homers, "{homers} home runs, {runners} trots");
 }
+
+// The owner's saved play, seed 29344 play 9: the ball's track stopped as it cleared the fence,
+// so there was nothing to watch after the wall. It now flies on to where it comes down. The
+// check is independent of that flight: the swing's own projected distance (the batted ball
+// flown from contact with no park, `bb_world::pitch`) is where it must land.
+#[test]
+fn a_home_run_ball_flies_on_past_the_fence_to_where_it_comes_down() {
+    let field = bb_physics::ground::Field::default();
+    let r = 0.036_888;
+    let mut homers = 0;
+    for seed in 0..80u64 {
+        if homers >= 8 {
+            break;
+        }
+        let mut g = Game::new(seed, true);
+        while let Some(s) = g.step_pitch() {
+            if !s.rules_events.iter().any(|e| matches!(e, Event::PlateAppearanceEnded { result: PaResult::HomeRun, .. })) {
+                continue;
+            }
+            homers += 1;
+            let at = format!("seed {seed} play {}", s.play);
+            let bytes = bb_game::timeline::encode(&s, &g.st, &g.rosters);
+            let tl = flatbuffers::root::<bb_schema::tl::PlayTimeline>(&bytes).unwrap();
+            let dead = tl.markers().unwrap().iter().find(|m| m.kind() == bb_schema::tl::MarkerKind::BallDead).expect("a home run's BallDead marker");
+            let (t_dead, p_dead) = (dead.t(), dead.p().unwrap());
+            let segs = tl.ball().unwrap().segments().unwrap();
+            let last = segs.get(segs.len() - 1).knots().unwrap();
+            let (k0, k1) = (last.get(0), last.get(last.len() - 1));
+            // It starts where and when the ball cleared the fence, still going out.
+            assert!((k0.t() - t_dead).abs() < 1e-3, "{at}: flight on from {} s, dead at {t_dead} s", k0.t());
+            let gap = ((k0.r().x() - p_dead.x()).powi(2) + (k0.r().y() - p_dead.y()).powi(2) + (k0.r().z() - p_dead.z()).powi(2)).sqrt();
+            assert!(gap < 0.01, "{at}: it starts {gap} m from where it cleared");
+            assert!(k0.r().x() * k0.v().x() + k0.r().y() * k0.v().y() > 0.0, "{at}: not going out");
+            // It ends down at the field's level, outside the fence, later, inside the clip.
+            let (x1, y1) = (k1.r().x() as f64, k1.r().y() as f64);
+            assert!((k1.r().z() as f64 - r).abs() < 1e-3, "{at}: ends {} m up", k1.r().z());
+            assert!(field.ball_clearance(x1, y1, r).dist < 0.0, "{at}: ends inside the park");
+            assert!(k1.t() > t_dead && k1.t() <= tl.duration_s() + 1e-3, "{at}: ends at {} s", k1.t());
+            // A ball that touched nothing on its way out comes down where the swing projected it.
+            let touched = s.facts.iter().any(|f| matches!(f, bb_rules::Input::BallTouched { what, .. } if !matches!(what, bb_rules::Touch::OutOfPlay { .. })));
+            if !touched {
+                let want = s.record.projected_distance_m.unwrap();
+                assert!((x1.hypot(y1) - want).abs() < 0.05, "{at}: lands {:.3} m out, projected {want:.3} m", x1.hypot(y1));
+            }
+            // The ball sampled across the fence does not jump or stop: 0.1 s either side of
+            // the wall it has moved as far as its speed there says, within a tenth.
+            let v0 = ((k0.v().x().powi(2) + k0.v().y().powi(2) + k0.v().z().powi(2)) as f64).sqrt();
+            if k1.t() - t_dead > 0.1 {
+                let before = ball_at(&tl, t_dead - 0.1);
+                let after = ball_at(&tl, t_dead + 0.1);
+                let d = ((after[0] - before[0]).powi(2) + (after[1] - before[1]).powi(2) + (after[2] - before[2]).powi(2)).sqrt();
+                assert!((d / (0.2 * v0) - 1.0).abs() < 0.1, "{at}: {d:.2} m across the wall in 0.2 s at {v0:.1} m/s");
+            }
+        }
+    }
+    assert!(homers >= 5, "{homers} home runs");
+}
+
+/// The ball at time `t` as a client reads it (`bb_ffi::bb_timeline_sample`): the last segment
+/// begun by then, a cubic Hermite between its knots, held at its ends.
+fn ball_at(tl: &bb_schema::tl::PlayTimeline, t: f32) -> [f64; 3] {
+    let mut best = None;
+    for seg in tl.ball().unwrap().segments().unwrap().iter() {
+        if let Some(k) = seg.knots().filter(|k| !k.is_empty()) {
+            if best.is_none() || k.get(0).t() <= t {
+                best = Some(k);
+            }
+        }
+    }
+    let k = best.unwrap();
+    let n = k.len();
+    let i = (0..n).take_while(|&i| k.get(i).t() <= t).count();
+    let v = |p: &bb_schema::Vec3f| [p.x() as f64, p.y() as f64, p.z() as f64];
+    if i == 0 {
+        return v(k.get(0).r());
+    }
+    if i >= n {
+        return v(k.get(n - 1).r());
+    }
+    let (a, b) = (k.get(i - 1), k.get(i));
+    let h = ((b.t() - a.t()) as f64).max(1e-6);
+    let u = (t - a.t()) as f64 / h;
+    let (p0, m0, p1, m1) = (v(a.r()), v(a.v()), v(b.r()), v(b.v()));
+    let (u2, u3) = (u * u, u * u * u);
+    core::array::from_fn(|j| (2.0 * u3 - 3.0 * u2 + 1.0) * p0[j] + (u3 - 2.0 * u2 + u) * h * m0[j] + (-2.0 * u3 + 3.0 * u2) * p1[j] + (u3 - u2) * h * m1[j])
+}
