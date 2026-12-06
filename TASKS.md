@@ -30,6 +30,7 @@ Status: `[ ]` not started · `[~]` partly done · `[?]` needs an owner decision
 ## Owner's items first (2026-12-05)
 
 - [ ] **Home runs: stay on the ball 2-3 s after it clears the wall** (saved play 29344/9). The ball's track ends at the fence: carry it on, then delay the cut (`bHomeRunCut`). Timeline and client.
+- [ ] **Right fielder circles round to a fly** instead of running to where it will come down (saved play 67906/10, 2026-12-06). Look at his route and his read of the landing spot on that play first. Sim.
 - Built 2026-12-06, not yet watched: wall catch (25424/106), ball shadow, the stretch, bat to the plate. Left: thrower and runners time a force to the bag, not the stretch (0.06 s); nobody on deck; [wall-catch](docs/reviews/2026-12-06-codex-wall-catch-review.md) and [stretch](docs/reviews/2026-12-06-codex-stretch-review.md) review P3s.
 
 ---
