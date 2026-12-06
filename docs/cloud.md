@@ -71,14 +71,18 @@ Seen: 4 min 36 s in all, the build included, with both reports equal line for li
 
 ## How cloud work reaches `main` (owner Q83, 2026-12-01)
 
-The owner: "the cloud work can be tested and merged", and "I don't plan to run cloud and laptop at the same time. If I do I will work with a coordinator from the laptop".
+The owner: "the cloud work can be tested and merged", and "I don't plan to run cloud and laptop at the same time. If I do I will work with a coordinator from the laptop". On 2026-12-05 he allowed both at once (rule 6).
 
 1. A cloud thread does one job from TASKS.md by itself: reads the state, diagnoses, writes the code and its tests, as CLAUDE.md "The Coordinator" describes. The project's coordinator points the thread at the TASKS.md item; it does not restate the job.
 2. The thread works on a `work/<topic>` branch, commits in small steps and pushes the branch as it goes, because the cloud machine is not kept.
 3. **Tested.** On the final commit: `touch` the changed sources and run `cargo test --workspace`. A change that can alter a game also gets the standard run before and after, both on the cloud machine, and its ledger row.
 4. **Reviewed.** One independent review per substantive change set, as on the laptop, by a second thread that wrote none of it. Its brief is the one the `independent-review` skill describes (§2); it writes only the review file. Opus at high effort for a change that can alter a game, Sonnet at medium otherwise, where the project lets a thread's model be chosen; say which was used. The author thread fixes the findings and writes the Resolution. (The Coordinator's reading: the owner's ruling spoke of testing and merging and did not lift the review rule.)
 5. **Merged.** The thread merges the branch into `main` and pushes, as CLAUDE.md "Merging" says, then updates TASKS.md "Resume here". Never a force-push.
-6. **Laptop and cloud are not run at the same time.** A laptop session starts with `git pull --ff-only`. If the owner does run both, he says so and works with the laptop's Coordinator (the Coordinator's reading: a cloud thread then pushes its branch and leaves the merge to the laptop).
+6. **Laptop and cloud may run at the same time** (owner, 2026-12-05: "it's fine if the cloud and laptop run at the same time as long as no issues will arise because of it"; before that they were not run together). So that none arise, on either machine:
+   - Start with `git pull --ff-only`, and `git fetch` again just before merging: the other side may have pushed since.
+   - If `main` moved, merge it into the work branch, run `cargo test --workspace` again on the combined code (and, for a change that can alter a game, the standard run), and give the ledger row both the own-branch and the merged figures. Then fast-forward `main` and push. Never a force-push.
+   - A conflict in TASKS.md, the ledger or a spec keeps both sides' text. The two sides do not take the same TASKS.md item, and only one of them works in `sim/crates/bb_game/src/live.rs` at a time (TASKS.md "Open sim work").
+   - Each machine queues its own runs; the laptop's one-run-at-a-time limit is about its heat, not about the cloud.
 
 ## One-time set-up (owner)
 
