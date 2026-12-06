@@ -17,7 +17,7 @@ Status: `[ ]` not started · `[~]` partly done · `[?]` needs an owner decision
 
 ## Resume here (2026-12-05)
 
-**State.** Main: glove muffs merged, then the last pitch's speed moves his clock, not his type read, with take/sit shares refitted on 450 games (2026-12-05; [note §39](docs/calibration/2026-12-01-plate-discipline-remeasure.md), [review](docs/reviews/2026-12-05-opus-anchor-review.md)). Runs RUNS_HERE.
+**State.** Main: glove muffs merged, then the last pitch's speed moves his clock, not his type read, with take/sit shares refitted on 450 games (2026-12-05; [note §39](docs/calibration/2026-12-01-plate-discipline-remeasure.md), [review](docs/reviews/2026-12-05-opus-anchor-review.md)). Runs 3.29 [3.44], K 19.7%, BB 12.5%.
 
 **Next, in order.** First the owner's three items in the next section. Then: edge swings low at every count; K 3 low and BB 4 high are the same gap (he chases 16%, MLB 28%; §37–§39). Leads: his doubt across the plate a quarter too small (`type_read_probe` J); an edge swing's worth to him (§31). Deferred: type-read review P3-3, P3-6; anchor review P3-4 (the speed he carries to the next pitch holds what is left of the pull; on a take he stops reading at commit); `ANCHOR` unsourced (leads in §39); spin likelihood (§38); integer-tick sampler; heart-swing test; check-swing stop; `CURVE_WEBER` 0.15/0.40.
 - **Delivery:** rebuilt 12-01; owner to watch.
