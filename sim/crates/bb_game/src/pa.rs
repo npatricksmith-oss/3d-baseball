@@ -217,7 +217,7 @@ pub fn draw_offsets(p: &PitcherAttrs, arsenal: &[ArsenalPitch], e: &ModelError, 
 /// deviation). Not a parameter: it is what the errors his picture starts with (`ModelError`,
 /// when the matchup has one) and the pitcher's own pitch-to-pitch spin and speed
 /// (`motor::ReleaseNoise`) do to the type's flight, each moved by one SD to either side from
-/// the same release and added in quadrature. A four-seam's 15° of axis doubt is 10 cm across (its lift turned
+/// the same release and added in quadrature. A four-seam's 15° of axis doubt is 11 cm across (its lift turned
 /// sideways); a changeup's is 11 cm in height. It was a flat 6 cm for every type and both
 /// directions [E] until 2026-12-06, which left him a quarter too sure of where a pitch would
 /// cross side to side (plate-discipline note §40).
