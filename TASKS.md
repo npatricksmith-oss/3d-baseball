@@ -17,7 +17,7 @@ Status: `[ ]` not started · `[~]` partly done · `[?]` needs an owner decision
 
 ## Resume here (2026-12-05)
 
-Pitchers on ground balls: branch `claude/project-thread-sqr1ae`, reviewed, not merged (§6, held pitcher change).
+Pitchers on ground balls MERGED 2026-12-06 (owner OK): his glove starts at his chest after the delivery; runs 3.29 → 3.72 [3.44 → 3.76]; GB hit .274 vs MLB .245 is ball direction (batting; [note §7](docs/calibration/2026-12-06-pitcher-ground-balls.md)).
 **State.** Main: glove muffs merged, then the last pitch's speed moves his clock, not his type read, with take/sit shares refitted on 450 games (2026-12-05; [note §39](docs/calibration/2026-12-01-plate-discipline-remeasure.md), [review](docs/reviews/2026-12-05-opus-anchor-review.md)). Runs 3.29 [3.44], K 19.7%, BB 12.5%.
 
 **Next, in order.** First the owner's three items in the next section. Then: edge swings low at every count; K 3 low and BB 4 high are the same gap (he chases 16%, MLB 28%; §37–§39). Leads: his doubt across the plate a quarter too small (`type_read_probe` J); an edge swing's worth to him (§31). Deferred: type-read review P3-3, P3-6; anchor review P3-4 (the speed he carries to the next pitch holds what is left of the pull; on a take he stops reading at commit); `ANCHOR` unsourced (leads in §39); spin likelihood (§38); integer-tick sampler; heart-swing test; check-swing stop; `CURVE_WEBER` 0.15/0.40.
@@ -127,7 +127,7 @@ One `sim/crates/bb_game/src/live.rs` job at a time. Each job gets a ledger row a
 - [ ] **Q13:** the sim's ground gets the mound's height, with the fielding work (it changes comebackers).
 - [ ] **Q14:** the sim's dirt takes the drawn layout (skin, infield grass, warning track).
 - [ ] **Q5 c,** with fielder ratings: each fielder judges the wall from his own sense of where he is, with a wall-awareness trait. Write it into agent-models as planned.
-- **Held by the owner: the pitcher change** (laptop `work/pitcher-fielding`; cloud redo `claude/project-thread-sqr1ae`, reviewed, [note](docs/calibration/2026-12-06-pitcher-ground-balls.md) §5–§6). Pitcher first on 20% → 11% of grounders (MLB 7%); GB hits .233 → .271 (MLB .245): side grounders too often hits.
+- [ ] Pitcher glove reach: he and teammates still plan as if he can glove a ball he cannot ([review](docs/reviews/2026-12-06-opus-pitcher-ground-balls-review.md) P2-1, P3-4).
 
 ### 7. Older open items (from 2026-10-31 to 11-12; spot-checked against the code 2026-11-23)
 
