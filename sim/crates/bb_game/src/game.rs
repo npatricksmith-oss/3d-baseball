@@ -207,7 +207,8 @@ pub struct Game {
     writer: bb_schema::log::LogWriter,
     pending_rules: Vec<Event>,
     sc: Vec<Vec<Scouting>>,
-    bs: Vec<f64>,
+    /// The batter's doubt about each pitch's movement, per batting slot (indexed as `sc`).
+    bs: Vec<Vec<Vec<bb_agents::batter::BreakDoubt>>>,
     /// Each side's fielders, `[side][position − 1]`.
     fattrs: [[FielderAttrs; 9]; 2],
     runner_start: crate::live::RunnerStartParams,
@@ -258,7 +259,7 @@ impl Game {
         let log = step(&mut st, &Input::StartGame);
         // Scouting per batting slot, built once per game (model error per batter–pitcher pair).
         let sc: Vec<Vec<Scouting>> = (0..2u32).map(|side| (0..9u32).map(|slot| scouting_for_pa(&mus[mu_ix[side as usize][slot as usize]], seed, 9_000_000 + side * 100 + slot).into_owned()).collect()).collect();
-        let bs = vec![mus[0].perception.break_sigma; mus[0].arsenal.len()];
+        let bs = (0..2).map(|side| (0..9).map(|slot| crate::pa::break_doubt(&mus[mu_ix[side][slot]], &sc[side][slot])).collect()).collect();
         let fattrs = core::array::from_fn(|side| core::array::from_fn(|i| FielderAttrs { throws: rosters.teams[side].players[i].throws, ..FielderAttrs::average(i) }));
         Game {
             field: Field::default(),
@@ -350,7 +351,7 @@ impl Game {
             self.last_batter = st.batter;
         }
         let count = bb_observe::Count { balls: st.balls, strikes: st.strikes };
-        let rec = simulate_pitch_ctx(mu, &self.sc[side][slot], count, seed, play, &self.bs, self.prev, self.last_v);
+        let rec = simulate_pitch_ctx(mu, &self.sc[side][slot], count, seed, play, &self.bs[side][slot], self.prev, self.last_v);
         self.prev = Some(rec.read);
         self.last_v = Some(rec.perceived_speed);
         self.res.pitches += 1;
@@ -482,10 +483,12 @@ impl Game {
                 secured, margin, throws: out.scorer_throws.clone(), carries: out.scorer_carries.clone(), touches, batter_eta: if first_touch.is_none() { out.batter_first_eta } else { None },
             });
             if record {
-                // Every other tick, and always the last one (the instant the play ended).
+                // Every other tick, and always the last one (the instant the play ended) and
+                // each tick a glove took the ball (where the glove met it: a man stretched out
+                // from a bag takes it 2 m from his chest, and the client reads that point).
                 let n = out.ball_track.len();
                 for (i, (t, p)) in out.ball_track.iter().enumerate() {
-                    if i % 2 == 0 || i + 1 == n {
+                    if i % 2 == 0 || i + 1 == n || out.secured.iter().any(|s| s.0 == *t) {
                         viz.batted.push([*t, p.x, p.y, p.z]);
                     }
                 }

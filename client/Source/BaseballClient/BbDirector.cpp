@@ -2475,6 +2475,12 @@ bool ABbDirector::StartReset(const FBbPlay& Next)
 			{
 				M.From = M.To + (M.From - M.To) * (ResetEnterMaxM / Dist);
 			}
+			// The next batter is picked up on his way from the circle, near enough to walk
+			// the rest with his bat in his hand (he used to jog all of it).
+			if ((A.agent & 0x80) == 0 && Dist > BatterEnterM && NextBatNote.bBat && FVector2D::DistSquared(M.To, NextBatNote.Spot) < 0.04)
+			{
+				M.From = M.To + (M.From - M.To) * (BatterEnterM / Dist);
+			}
 		}
 		const float Dist = (M.To - M.From).Size();
 		M.SpeedMps = Dist < ResetWalkWithinM ? ResetWalkMps : ResetJogMps;
@@ -3437,6 +3443,11 @@ void ABbDirector::PoseFigure(int32 Slot, const BbActor& A, const BbFrame& Frame,
 	{
 		Motion = 3;
 	}
+	// On his way to the plate he has his bat in his hand (placed once the figures are drawn).
+	if (Coded && bMotions && bReset && In.bToPlate && Motion != 3)
+	{
+		BatCarrier = Slot;
+	}
 	// A runner sliding into a base.
 	if (Coded && bMotions && !bFielder && In.bSlide && !bReset)
 	{
@@ -3694,6 +3705,11 @@ void ABbDirector::PoseFigure(int32 Slot, const BbActor& A, const BbFrame& Frame,
 				{
 					Fi.GloveAt = Own.InverseTransformPosition(In.CatchAt);
 					Fi.Glove = FMath::SmoothStep(-GloveOutS, -GloveThereS, In.CatchDt) * (1.f - FMath::SmoothStep(GloveStayS, GloveInS, In.CatchDt));
+					if (In.bBag && St.SpeedCm < BagStillCmps)
+					{
+						Fi.BagAt = Own.InverseTransformPosition(In.BagAt);
+						Fi.Bag = 1.f;
+					}
 				}
 				if (In.bThrow)
 				{
@@ -4294,7 +4310,7 @@ void ABbDirector::PlaceBallShadow(const BbFrame& Frame, bool bShown)
 	const float H = FMath::Max(0.f, Frame.ball[2] - GroundM);
 	const float Near = FMath::Clamp((H - BallShadowNoneM) / (BallShadowFullM - BallShadowNoneM), 0.f, 1.f);
 	const float High = FMath::Clamp((H - BallShadowFullM) / (BallShadowHighM - BallShadowFullM), 0.f, 1.f);
-	const float Climb = Near * FMath::Lerp(1.f, BallShadowHighScale, High);
+	const float Climb = Near * FMath::Lerp(BallShadowLowScale, BallShadowHighScale, High);
 	bShown = bShown && Climb > 0.f;
 	const float Across = FMath::Max(BallShadowM, ViewM * BallShadowViewShare) * Climb;
 	// Seen from above at angle E, a disc shows sin E of its width in height. Lengthen it along
@@ -4306,6 +4322,16 @@ void ABbDirector::PlaceBallShadow(const BbFrame& Frame, bool bShown)
 	BallShadow->SetActorLocationAndRotation(At, FRotator(0.f, Yaw, 0.f));
 	BallShadow->SetActorScale3D(FVector(Along, Across, BallShadow->GetActorScale3D().Z));
 	BallShadow->SetActorHiddenInGame(!bShown);
+	// -BbStagingLog: the shadow's size on screen ten times a second while the ball is drawn,
+	// so a check can see that a pitch and a throw have one (BB_SHADOW).
+	if (bStagingLog && (bShown || Frame.ball[2] - GroundM > BallShadowNoneM) && Wall >= ShadowLogAt + 0.1)
+	{
+		ShadowLogAt = Wall;
+		const FIntPoint Size = GEngine && GEngine->GameViewport && GEngine->GameViewport->Viewport ? GEngine->GameViewport->Viewport->GetSizeXY() : FIntPoint(0, 0);
+		const float PxPerM = ViewM > 0.f ? Size.X / ViewM : 0.f;
+		UE_LOG(LogBb, Display, TEXT("BB_SHADOW play=%u t=%.2f reset=%d shown=%d height=%.2f wide_px=%.1f tall_px=%.1f view_px=%d"),
+			Current.Info.play_index, PlayTime, bReset ? 1 : 0, bShown ? 1 : 0, H, Across * PxPerM, Along * SinE * PxPerM, Size.X);
+	}
 }
 
 void ABbDirector::Tick(float DeltaSeconds)
@@ -4917,6 +4943,7 @@ void ABbDirector::Tick(float DeltaSeconds)
 			// his hands and moving or waiting to: through the stance and the swing. After the
 			// swing, and between pitches, it is the batter's own to carry (PoseFigure).
 			bBatHeld = false;
+			BatCarrier = -1;
 			bBatSim = !bReset && Frame.has_bat != 0 && (!BatNote.bSwing || PlayTime <= BatNote.EndT);
 			if (bBatSim)
 			{
@@ -5022,6 +5049,7 @@ void ABbDirector::Tick(float DeltaSeconds)
 					if (bShow && bReset && I < Movers.Num())
 					{
 						In = StagedInput(Movers[I], ResetTime);
+						In.bToPlate = NextBatNote.bBat && (Movers[I].Agent & 0x80) == 0 && FVector2D::DistSquared(Movers[I].To, NextBatNote.Spot) < 0.04;
 						if (ResetThrower >= 0 && I != ResetThrower && (A.agent & 0xFF) == 0x81)
 						{
 							// The pitcher takes the ball thrown back to him.
@@ -5168,6 +5196,7 @@ void ABbDirector::Tick(float DeltaSeconds)
 							}
 						}
 						// The catch of his nearest in time.
+						bool bThrownCatch = false;
 						for (const FCatchNote& N : Catches)
 						{
 							const float Dt = PlayTime - N.T;
@@ -5176,6 +5205,28 @@ void ABbDirector::Tick(float DeltaSeconds)
 								In.bCatch = true;
 								In.CatchDt = Dt;
 								In.CatchAt = N.At;
+								bThrownCatch = N.bThrown;
+							}
+						}
+						// On a base as he takes a throw: his foot stays on the bag (the stretch).
+						// (Not a batted ball picked up beside a base; a man still on the move
+						// is left out where he is posed.)
+						if (In.bCatch && bThrownCatch)
+						{
+							const BbPark& Pk = Sim->Park();
+							const FVector2D B1(Pk.bases[0][0], Pk.bases[0][1]), B2(Pk.bases[1][0], Pk.bases[1][1]), B3(Pk.bases[2][0], Pk.bases[2][1]);
+							// Where the sim has each base, and the middle of the bag as drawn
+							// (first and third lie inside the square's corner: ABbPark::BuildFurniture).
+							const double Half = 0.5 * 18.0 * 0.0254;
+							const FVector2D Marks[4] = { FVector2D(0.0, 0.0), B1, B2, B3 };
+							const FVector2D Drawn[4] = { FVector2D(0.0, 0.2159), B1 + ((-B1).GetSafeNormal() + (B2 - B1).GetSafeNormal()) * Half, B2, B3 + ((-B3).GetSafeNormal() + (B2 - B3).GetSafeNormal()) * Half };
+							for (int32 K = 0; K < 4; ++K)
+							{
+								if (FVector2D::Distance(Marks[K], FVector2D(A.pos[0], A.pos[1])) <= BagStandM)
+								{
+									In.bBag = true;
+									In.BagAt = ToUE(Drawn[K].X, Drawn[K].Y, 0.0);
+								}
 							}
 						}
 					}
@@ -5281,7 +5332,23 @@ void ABbDirector::Tick(float DeltaSeconds)
 			{
 				// The bat is drawn while someone holds it, and through the swing wherever the
 				// sim has it. A batter who has left the plate has dropped it.
-				const bool bShowBat = bBatHeld || (bBatSim && (BatNote.bSwing || PlayTime < 0.5f));
+				bool bShowBat = bBatHeld || (bBatSim && (BatNote.bSwing || PlayTime < 0.5f));
+				if (!bBatHeld && BatCarrier >= 0 && Figures.IsValidIndex(BatCarrier) && !Figures[BatCarrier]->IsHidden())
+				{
+					// Coming up to bat: the bat in his hand as his arm swings. (A left-handed
+					// thrower is drawn in a mirror, so the right bone is his left hand.) When he
+					// stands in, it comes up to his shoulder from here (PoseFigure).
+					const FTransform Body = Figures[BatCarrier]->GetActorTransform();
+					const FVector Axis = Body.TransformVectorNoScale(FVector(CarryAxis.X * FMath::Sign(Body.GetScale3D().X), CarryAxis.Y, CarryAxis.Z)).GetSafeNormal();
+					BatKnob = Figures[BatCarrier]->GetSkeletalMeshComponent()->GetSocketLocation(TEXT("hand_r")) - Axis * CarryGripCm;
+					BatTip = BatKnob + Axis * BatLenCm;
+					BatHolder = FigureState[BatCarrier].Agent;
+					bBatHeld = bShowBat = true;
+					if (bStagingLog && FMath::Fmod(ResetTime, 0.25f) < DeltaSeconds)
+					{
+						UE_LOG(LogBb, Display, TEXT("BB_BATCARRY after_play=%u agent=0x%03x reset_t=%.2f knob=(%.0f, %.0f, %.0f) tip_z=%.0f cm"), Current.Info.play_index, BatHolder, ResetTime, BatKnob.X, BatKnob.Y, BatKnob.Z, BatTip.Z);
+					}
+				}
 				Bat->SetActorHiddenInGame(!bShowBat);
 				if (bShowBat)
 				{

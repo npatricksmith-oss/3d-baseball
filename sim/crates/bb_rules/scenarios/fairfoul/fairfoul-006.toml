@@ -1,0 +1,32 @@
+id = "fairfoul-006"
+title = "A fly touched by a fielder over foul ground that comes down fair is a foul ball"
+rules = ["OBR Fair Ball", "OBR Foul Ball", "rules-spec 5.2"]
+milestone = "M4"
+tags = ["fairfoul", "deflection"]
+# Codex wall-catch review, 2026-12-06 (P2): a fly off a glove was judged by where it went next.
+[initial]
+inning = 3
+outs = 0
+
+[[step]]
+fact = "PitchDelivered"
+t = 0.0
+[[step]]
+fact = "BatContact"
+t = 0.42
+[[step]]
+fact = "BallTouched"
+t = 4.0
+what = "Fielder"
+pos = [31.0, 30.0]
+[[step]]
+fact = "BallTouched"
+t = 4.4
+what = "Ground"
+pos = [29.5, 30.5]
+expect_events = [{ event = "FairFoulDecided", fair = "false" }]
+
+[expect]
+outs = 0
+strikes = 1
+play = "Dead"

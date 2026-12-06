@@ -15,12 +15,11 @@ Status: `[ ]` not started · `[~]` partly done · `[?]` needs an owner decision
 
 ---
 
-## Resume here (2026-12-05)
+## Resume here (2026-12-06)
 
-Pitchers on ground balls merged 12-06: runs 3.29 → 3.72 [3.44 → 3.76]; GB hit .274 vs MLB .245 is ball direction ([note §7](docs/calibration/2026-12-06-pitcher-ground-balls.md)).
-**State.** Main: glove muffs merged, then the last pitch's speed moves his clock, not his type read, with take/sit shares refitted on 450 games (2026-12-05; [note §39](docs/calibration/2026-12-01-plate-discipline-remeasure.md), [review](docs/reviews/2026-12-05-opus-anchor-review.md)). Runs 3.29 [3.44], K 19.7%, BB 12.5%.
+**State.** Main: wall catch, ball shadow, stretch, bat to the plate; his belief of where a pitch crosses made honest, shares refitted ([note §40](docs/calibration/2026-12-01-plate-discipline-remeasure.md), [review](docs/reviews/2026-12-06-codex-crossing-belief-review.md)). Runs 3.73 [3.70], K 19.2%, BB 11.9%.
 
-**Next, in order.** First the owner's items below. Then: edge swings low at every count; K 3 low and BB 4 high are the same gap (he chases 16%, MLB 28%; §37–§39). Leads: his doubt across the plate a quarter too small (`type_read_probe` J); an edge swing's worth to him (§31). Deferred: type-read review P3-3, P3-6; anchor review P3-4; `ANCHOR` unsourced (leads in §39); spin likelihood (§38); integer-tick sampler; heart-swing test; check-swing stop; `CURVE_WEBER` 0.15/0.40.
+**Next, in order.** First the owner's items below. Then: he still swings halfway 4.5 cm nearer the plate than MLB at every count (chases 18%, MLB 28; K 3 low, BB 3.5 high; §40). Leads: an edge swing's and a called strike's worth to him (§31); what an MLB hitter knows at commit. Not explained (§40): why his line to the crossing moves swinging strikeouts; HR/PA +0.2. Deferred: he over-believes "strike" 1–3 points; movement errors linked across–height; strike-belief test by pitcher hand; type-read review P3-3, P3-6; anchor review P3-4; `ANCHOR` unsourced (§39); spin likelihood (§38); integer-tick sampler; heart-swing test; check-swing stop; `CURVE_WEBER` 0.15/0.40.
 - **Delivery:** rebuilt 12-01; owner to watch.
 - Swing motion: per-batter stance, style; no strip frame of recovery, check swing.
 
@@ -30,10 +29,8 @@ Pitchers on ground balls merged 12-06: runs 3.29 → 3.72 [3.44 → 3.76]; GB hi
 
 ## Owner's items first (2026-12-05)
 
-- [ ] **A catch off the wall was called an out** (saved play 25424/106). Off a wall the ball is no longer in flight: fair, live and no out; foul, a foul ball. Rules fix, with a scenario. Sim.
-- [ ] **Ball shadow missing** except, he thinks, on fouls. Also none on a pitch or throw back (5593/18). Client.
-- [ ] **First baseman stretches on a force at first**: foot on the bag, lead foot and glove out to catch it sooner (plays 86, 5593/3). Sim (catch point) and client (pose).
-- [ ] **Batter carries his bat to the plate**; today it appears from nowhere. Client.
+- [ ] **Home runs: stay on the ball 2-3 s after it clears the wall** (saved play 29344/9). The ball's track ends at the fence: carry it on, then delay the cut (`bHomeRunCut`). Timeline and client.
+- Built 2026-12-06, not yet watched: wall catch (25424/106), ball shadow, the stretch, bat to the plate. Left: thrower and runners time a force to the bag, not the stretch (0.06 s); nobody on deck; [wall-catch](docs/reviews/2026-12-06-codex-wall-catch-review.md) and [stretch](docs/reviews/2026-12-06-codex-stretch-review.md) review P3s.
 
 ---
 
@@ -139,7 +136,7 @@ Check the code again before starting one.
 - [ ] Hit-by-pitch evasion (agent-models §3.7): let the batter move the body capsule away from the pitch.
 - [ ] SpinCapacity has no effect; SpinRecognition is weak; QuickHands is flat between 30 and 50 ([M3 report, adaptation and sensitivity addendum](docs/calibration/2026-10-31-m3-interim.md#addendum-in-game-adaptation-and-sensitivity-later-the-same-night)).
 - [ ] `criterion` benchmarks for the per-pitch budget (not in any `Cargo.toml`; the timing harness is `sim/crates/bb_game/examples/perf.rs`).
-- [ ] Rules corpus: 136 scenarios, toward 150 (rules-spec §12.3). Implement interference (rules-spec §5.7) and a separate first-fielder-touch fact for retouch timing on a deflected fly. Missed-base appeals and passing during awards are open (rules-spec §5.5–§5.6).
+- [ ] Rules corpus: 146 scenarios, toward 150 (rules-spec §12.3). Implement interference (rules-spec §5.7); time retouches on a deflected fly from the first touch (`Touch::Fielder`, sent since 2026-12-06). Missed-base appeals and passing during awards are open (rules-spec §5.5–§5.6).
 - [ ] Live play: deliberate one-hop throws (the double cut is built, 2026-11-22).
 - [ ] **R8:** Check Savant `spin_axis` and `pfx_x` signs on real right- and left-handed four-seamers (data-formats §9.2–§9.3).
 - [ ] **R9:** Source angular perception error, velocity Weber fraction and the near-plate blanking distance from interception and time-to-contact studies (agent-models §3.2–§3.3).

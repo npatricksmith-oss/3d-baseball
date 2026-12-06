@@ -27,9 +27,6 @@ pub struct Perception {
     /// Share of perceptual noise variance that persists for the whole pitch (a per-pitch
     /// misjudgment the batter cannot average away) [E]. The rest is independent per sample.
     pub persistent_share: f64,
-    /// The batter's belief about how much a type's break varies pitch to pitch: σ of the
-    /// extra plate displacement, m [E].
-    pub break_sigma: f64,
     /// Smooth-pursuit limit, rad/s [E, ~70°/s; R9]. Above it the eyes fall behind the ball
     /// and angular noise grows as (ω/ω_p)² (Bahill & LaRitz 1984).
     pub pursuit_limit: f64,
@@ -53,7 +50,6 @@ impl Default for Perception {
             blank_dist: 1.5,
             latency: 0.15,
             persistent_share: 0.1,
-            break_sigma: 0.06,
             pursuit_limit: 1.2,
         }
     }
@@ -121,6 +117,17 @@ pub struct TypeModel {
     pub signature: [f64; 3],
     /// Expected release speed of this type, m/s.
     pub speed: f64,
+    /// The pitch the nominal path was flown from.
+    pub believed: BelievedPitch,
+}
+
+/// The pitch a [`TypeModel`]'s nominal path was flown from: the shape the batter believes the
+/// type has and its release direction to the middle of the zone.
+#[derive(Clone, Copy, Debug)]
+pub struct BelievedPitch {
+    pub shape: bb_physics::pitch::PitchShape,
+    pub yaw: f64,
+    pub elev: f64,
 }
 
 /// Scouting knowledge of a pitcher: one model per arsenal pitch plus usage.
@@ -147,6 +154,17 @@ pub struct LocPrior {
     pub sx: f64,
     pub sz: f64,
 }
+/// How far a pitch's movement at the plate may be from the batter's picture of its type, SD
+/// across and in height, m (agent-models §3.3, §3.8): `picture` from the errors his picture of
+/// the pitcher's pitch starts with, `pitch` from the pitcher's own pitch-to-pitch spin and
+/// speed. The pitcher aims with his real movement, so only `pitch` moves where the ball
+/// crosses; `picture` is how wrong the batter may be about the way it gets there.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct BreakDoubt {
+    pub picture: [f64; 2],
+    pub pitch: [f64; 2],
+}
+
 /// How far a pitch's release speed may be from what he expects of its type, SD in m/s [D]: the
 /// pitcher's own pitch-to-pitch spread (`motor::ReleaseNoise::speed`, 0.45 m/s) and the error of
 /// the batter's first-look picture of this pitcher's speed (`bb_game::pa::ModelError::speed`,
@@ -271,7 +289,7 @@ pub struct Component {
 impl Bank {
     /// Start a pitch: priors π_k and break-spread beliefs per type (same order as scouting
     /// types; priors ≤ 0.01 are dropped), plus the batter's own perceptual bias spread.
-    pub fn new(sc: &Scouting, prior: &[f64], rel: &ReleaseObs, eye: Vec3, break_sigma: &[f64], bias: BiasPrior) -> Bank {
+    pub fn new(sc: &Scouting, prior: &[f64], rel: &ReleaseObs, eye: Vec3, break_sigma: &[BreakDoubt], bias: BiasPrior) -> Bank {
         let loc: Vec<LocPrior> = sc.types.iter().map(|tm| LocPrior { x: tm.x0, z: tm.z0, sx: PRIOR_LOC_SIGMA, sz: PRIOR_LOC_SIGMA }).collect();
         Self::new_anchored(sc, prior, rel, eye, break_sigma, bias, None, &loc)
     }
@@ -281,7 +299,7 @@ impl Bank {
     /// μ ← μ + a·(v_last − μ) ([`Hypothesis::pull`]); his read of the type does not. `loc` is
     /// where he expects each type to cross (same order as the scouting types).
     #[allow(clippy::too_many_arguments)]
-    pub fn new_anchored(sc: &Scouting, prior: &[f64], rel: &ReleaseObs, eye: Vec3, break_sigma: &[f64], bias: BiasPrior, last_speed: Option<f64>, loc: &[LocPrior]) -> Bank {
+    pub fn new_anchored(sc: &Scouting, prior: &[f64], rel: &ReleaseObs, eye: Vec3, break_sigma: &[BreakDoubt], bias: BiasPrior, last_speed: Option<f64>, loc: &[LocPrior]) -> Bank {
         let mut hyps = Vec::new();
         for (k, tm) in sc.types.iter().enumerate() {
             if prior[k] <= 0.01 {
@@ -296,14 +314,24 @@ impl Bank {
             pull[2] = tm.t0 * (t_scale - 1.0);
             let lp = loc[k];
             let s = [lp.x, lp.z, tm.t0, 0.0, 0.0, rel.r.x, rel.r.z, 0.0, 0.0, 0.0, 0.0, 0.0];
-            let b2 = break_sigma[k] * break_sigma[k];
             let mut p = [[0.0; NS]; NS];
-            p[0][0] = lp.sx * lp.sx;
-            p[1][1] = lp.sz * lp.sz;
+            // The pitcher lands the pitch on his target whatever the batter believes about its
+            // movement: where it crosses (states 0 + 3, 1 + 4) is spread as his targets and
+            // command are, with the pitch-to-pitch movement. So the part of the break doubt
+            // that is the batter's own picture being wrong comes off where the early path
+            // points (states 0, 1): a ball starting wide of his expectation has probably more
+            // break back than he pictured, not a crossing that much wider.
+            let bd = break_sigma[k];
+            let (mx, mz) = (bd.picture[0] * bd.picture[0], bd.picture[1] * bd.picture[1]);
+            p[0][0] = lp.sx * lp.sx + mx;
+            p[1][1] = lp.sz * lp.sz + mz;
+            (p[0][3], p[3][0]) = (-mx, -mx);
+            (p[1][4], p[4][1]) = (-mz, -mz);
             let st = s[2] * PRIOR_SPEED_SIGMA / tm.speed;
             p[2][2] = st * st;
-            p[3][3] = b2;
-            p[4][4] = b2;
+            // How far this type's movement may be from his picture of it, across and in height.
+            p[3][3] = mx + bd.pitch[0] * bd.pitch[0];
+            p[4][4] = mz + bd.pitch[1] * bd.pitch[1];
             p[5][5] = rel.sigma * rel.sigma;
             p[6][6] = rel.sigma * rel.sigma;
             p[7][7] = bias.ang * bias.ang;
@@ -351,10 +379,13 @@ impl Bank {
     /// linear in every state but t_p, which enters through the flight progress f.
     fn h_jac(sc: &Scouting, hyp: &Hypothesis, s: &SVec, t_rel: f64, eye: Vec3, t: f64) -> (Vec3, [[f64; NS]; 3]) {
         let (p0, f, dp_df, df_ds2) = Self::predict_d(sc, hyp, s, t_rel, t);
-        // He sees the path's bow away from its release→plate chord misjudged by (1 + ε):
-        // the bow is the nominal curvature plus f²·break (agent-models §3.3, *Misjudged curve*).
+        // He sees the path's bow away from the chord from release to where the pitch crosses
+        // (break included: s0 + s3, s1 + s4) misjudged by (1 + ε). The bow is the nominal
+        // curvature plus (f² − f)·break, and is nothing at the plate (agent-models §3.3,
+        // *Misjudged curve*). Until 2026-12-06 the chord ran to the plate state alone, which
+        // left f·ε·break in what he expected to see (review 2026-12-06 crossing-belief P2-1).
         let (ex, ez) = (s[10], s[11]);
-        let bow = Vec3::new(p0.x - ((1.0 - f) * s[5] + f * s[0]), 0.0, p0.z - ((1.0 - f) * s[6] + f * s[1]));
+        let bow = Vec3::new(p0.x - ((1.0 - f) * s[5] + f * (s[0] + s[3])), 0.0, p0.z - ((1.0 - f) * s[6] + f * (s[1] + s[4])));
         let p = Vec3::new(p0.x + ex * bow.x, p0.y, p0.z + ez * bow.z);
         // Eye angles and their gradients with respect to the ball position.
         let d = p - eye;
@@ -370,14 +401,14 @@ impl Bank {
         let mut j = [[0.0; NS]; 3];
         // Position columns: x depends on s0, s3, s5, s10; z on s1, s4, s6, s11; all on s2
         // through f. The chord's own terms carry no ε; the bow's carry (1 + ε).
-        let dbow_df = Vec3::new(dp_df.x - (s[0] - s[5]), dp_df.y, dp_df.z - (s[1] - s[6]));
+        let dbow_df = Vec3::new(dp_df.x - (s[0] + s[3] - s[5]), dp_df.y, dp_df.z - (s[1] + s[4] - s[6]));
         let dp = |k: usize| -> Vec3 {
             match k {
                 0 => Vec3::new(f, 0.0, 0.0),
                 1 => Vec3::new(0.0, 0.0, f),
                 2 => Vec3::new(dp_df.x + ex * dbow_df.x, dp_df.y, dp_df.z + ez * dbow_df.z) * df_ds2,
-                3 => Vec3::new((1.0 + ex) * f * f, 0.0, 0.0),
-                4 => Vec3::new(0.0, 0.0, (1.0 + ez) * f * f),
+                3 => Vec3::new(f * f + ex * (f * f - f), 0.0, 0.0),
+                4 => Vec3::new(0.0, 0.0, f * f + ez * (f * f - f)),
                 5 => Vec3::new(1.0 - f, 0.0, 0.0),
                 6 => Vec3::new(0.0, 0.0, 1.0 - f),
                 10 => Vec3::new(bow.x, 0.0, 0.0),
@@ -631,12 +662,12 @@ impl Bank {
 
 /// Build a type model from a nominal predicted trajectory (computed by the caller with
 /// `bb_physics` from scouting data: typical release, typical target, the type's shape).
-pub fn type_model(ty: PitchType, nominal: Trajectory, signature: [f64; 3]) -> TypeModel {
+pub fn type_model(ty: PitchType, nominal: Trajectory, signature: [f64; 3], believed: BelievedPitch) -> TypeModel {
     let t0 = nominal.find(Crossing::YBelow(Y_JUDGE)).unwrap_or(nominal.last().t);
     let (r0, _) = nominal.at(t0);
     let release = nominal.first().s.r;
     let speed = nominal.first().s.v.norm();
-    TypeModel { ty, x0: r0.x, z0: r0.z, t0, release, nominal, signature, speed }
+    TypeModel { ty, x0: r0.x, z0: r0.z, t0, release, nominal, signature, speed, believed }
 }
 
 /// Standard normal CDF.
@@ -857,15 +888,16 @@ pub enum Approach {
 /// 2-1 84.2, 3-1 81.9 (two strikes 93.2: no approach). Where the weighing batter swings at more
 /// heart pitches than MLB, the excess is a take share; where at fewer, a sit share, fitted on the
 /// decision as it is (note §34; refitted with the honest Discipline of owner Q112, note §37, and
-/// again with the honest pitch-type belief, note §38; last on 450 games after the anchoring
-/// rework, note §39: `approach_fit_probe` 150 games from each of seeds 0, 1000 and 2000, pooled).
+/// again with the honest pitch-type belief, note §38; on 450 games after the anchoring rework,
+/// note §39; last with his belief of where the pitch crosses made honest, note §40:
+/// `approach_fit_probe` 150 games from each of seeds 0, 1000 and 2000, pooled).
 /// One share per count, independent of location and type (note §19–§20). A rating can later
 /// move it.
 pub const APPROACH_SHARE: [[(f64, f64); 3]; 4] = [
-    [(0.427, 0.0), (0.100, 0.0), (0.0, 0.0)],
-    [(0.170, 0.0), (0.0, 0.083), (0.0, 0.0)],
-    [(0.0, 0.260), (0.0, 0.638), (0.0, 0.0)],
-    [(0.0, 0.202), (0.0, 0.808), (0.0, 0.0)],
+    [(0.441, 0.0), (0.110, 0.0), (0.0, 0.0)],
+    [(0.213, 0.0), (0.025, 0.0), (0.0, 0.0)],
+    [(0.0, 0.240), (0.0, 0.451), (0.0, 0.0)],
+    [(0.0, 0.195), (0.0, 0.787), (0.0, 0.0)],
 ];
 
 /// The approach for one pitch at count `c`, from one uniform draw `u` in [0, 1).
@@ -944,7 +976,7 @@ mod tests {
         let def = PitchDef::template(PitchType::Slider);
         let rel = plan_release(&env, &p, &def, &PitchIntent { ty: PitchType::Slider, target_x: 0.1, target_z: 0.7 }).unwrap();
         let nominal = fly(&env, launch(rel.r, &rel.shape, rel.yaw, rel.elev), 0.0, DT_PITCH, &[Crossing::YBelow(-0.5)], 2.0);
-        let sc = Scouting { types: vec![type_model(PitchType::Slider, nominal, [0.0; 3])], usage: vec![1.0] };
+        let sc = Scouting { types: vec![type_model(PitchType::Slider, nominal, [0.0; 3], BelievedPitch { shape: rel.shape, yaw: rel.yaw, elev: rel.elev })], usage: vec![1.0] };
         let tm = &sc.types[0];
         let s: SVec = [tm.x0 + 0.05, tm.z0 - 0.08, tm.t0 * 1.02, 0.03, -0.02, rel.r.x + 0.04, rel.r.z - 0.03, 0.002, -0.001, 0.03, 0.2, -0.15];
         let hyp = Hypothesis { ty: PitchType::Slider, log_prior: 0.0, log_lik: 0.0, log_spin: 0.0, s, p: [[0.0; NS]; NS], pull: [0.0; NS], model: 0 };
@@ -965,5 +997,19 @@ mod tests {
                 }
             }
         }
+        // Geometry, independent of the filter: a path's bow away from the chord to where it
+        // crosses is nothing at the crossing, so however he misjudges the bow, at arrival he
+        // expects to see the ball at the crossing itself, break included.
+        let at_plate = |ex: f64, ez: f64| {
+            let mut s2 = s;
+            (s2[7], s2[8], s2[10], s2[11]) = (0.0, 0.0, ex, ez);
+            Bank::h_jac(&sc, &hyp, &s2, 0.0, eye, s2[2]).0
+        };
+        let (a, b) = (at_plate(0.0, 0.0), at_plate(0.3, -0.3));
+        let n = tm.nominal.at(tm.t0).0;
+        let cross = Vec3::new(s[0] + s[3] + (n.x - tm.x0), n.y, s[1] + s[4] + (n.z - tm.z0));
+        let (az, el) = angles(eye, cross);
+        assert!((a.x - az).abs() < 1e-9 && (a.y - el).abs() < 1e-9, "no misjudgment: {a:?} vs crossing ({az}, {el})");
+        assert!((b.x - az).abs() < 1e-9 && (b.y - el).abs() < 1e-9, "bow misjudged 30%: {b:?} vs crossing ({az}, {el})");
     }
 }

@@ -88,6 +88,10 @@ fn parse_input(v: &Value) -> Parsed {
                     Touch::Wall { x: p[0].as_float().unwrap(), y: p[1].as_float().unwrap() }
                 }
                 "FoulPole" => Touch::FoulPole,
+                "Fielder" => {
+                    let p = v["pos"].as_array().unwrap();
+                    Touch::Fielder { x: p[0].as_float().unwrap(), y: p[1].as_float().unwrap(), on_ground: v.get("on_ground").and_then(|x| x.as_bool()).unwrap_or(false) }
+                }
                 w => panic!("unknown touch {w}"),
             };
             Input::BallTouched { t, what }
@@ -258,7 +262,7 @@ fn run_scenario(path: &Path) -> Result<(), String> {
     for (i, stv) in doc.get("step").and_then(|v| v.as_array()).unwrap_or(&empty).iter().enumerate() {
         check_keys(
             stv,
-            &["fact", "t", "in_zone", "bounced", "swung", "what", "pos", "in_flight", "fair", "fielder", "agent", "base", "holding_ball", "runner", "kind", "infielder", "expect_events", "expect_no_events"],
+            &["fact", "t", "in_zone", "bounced", "swung", "what", "pos", "in_flight", "on_ground", "fair", "fielder", "agent", "base", "holding_ball", "runner", "kind", "infielder", "expect_events", "expect_no_events"],
             &format!("step {i}"),
         );
         let evs = match parse_input(stv) {

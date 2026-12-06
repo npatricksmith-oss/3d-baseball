@@ -1,0 +1,33 @@
+id = "awards-024"
+title = "A fair fly deflected over the fence in fair territory from 250 ft or more: a home run"
+rules = ["OBR 5.05(a)(9)", "rules-spec 7.2"]
+milestone = "M4"
+tags = ["fairfoul", "deflection"]
+# Codex stretch review, 2026-12-06.
+[initial]
+inning = 2
+half = "top"
+bases = { first = "A.1" }
+batter = "A.2"
+
+[[step]]
+fact = "PitchDelivered"
+t = 0.0
+[[step]]
+fact = "BatContact"
+t = 0.42
+[[step]]
+fact = "BallTouched"
+t = 4.6
+what = "Fielder"
+pos = [5.0, 118.0]
+[[step]]
+fact = "BallTouched"
+t = 4.9
+what = "OutOfPlay"
+pos = [6.0, 122.0]
+in_flight = true
+expect_events = [{ event = "BallDead", reason = "HomeRun" }]
+
+[expect]
+score = [2, 0]

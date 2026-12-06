@@ -106,6 +106,11 @@ const K_VIEW: f64 = 0.7;
 /// A ball off the glove's rim keeps this share of its velocity along its path, plus a push
 /// of 0.15 of its speed in a direction set by the miss (agent-models §5.4) [E].
 const RIM_KEEP: f64 = 0.3;
+/// Normal restitution of a ball off a glove that does not hold it (physics-spec §9.4) [E].
+const GLOVE_E_N: f64 = 0.15;
+/// A ball this close to resting on the ground when a glove touches it is on the ground for the
+/// fair-or-foul call (judged by its point of contact, not by any part of it), m.
+const ON_GROUND_TOL_M: f64 = 0.01;
 const DEPTH_STRETCH: f64 = 3.0;
 const READ_REF_DIST: f64 = 30.0;
 /// League-typical fielder values a runner assumes (scouting-level knowledge) [E].
@@ -868,6 +873,23 @@ const THROW_MISS_MIN_M: f64 = 0.5;
 /// A receiver stays on the bag for a throw he believes comes within this fraction of his
 /// receiving reach of it, [E].
 const BAG_REACH_FRAC: f64 = 0.9;
+/// The stretch at a bag (agent-models §5.8): a man set on a bag for a throw that would put a
+/// runner out there keeps a foot on it and steps out to the ball with his other foot and his
+/// glove, which takes the throw this much farther from the bag than his receiving reach, m
+/// [E] (so `RECEIVE_REACH` + 0.6 = 2.1 m from the bag: a 1.9 m man's stride of about 1.3 m,
+/// his lean and his arm).
+const BAG_STRETCH_GAIN_M: f64 = 0.6;
+/// The stretch takes this long from when he is set on the bag with the throw in the air, s
+/// [E]: his reach from the bag opens evenly over it.
+const BAG_STRETCH_S: f64 = 0.25;
+/// Stretched right out he is low: his glove gets to a ball no higher than this, m [E] (about
+/// his shoulder when he stands). For a higher throw he stays taller and steps out less far:
+/// his reach from the bag closes evenly from there to nothing at the catch ceiling
+/// (`CATCH_MAX_Z`), where he takes it standing as it reaches him.
+const BAG_STRETCH_FULL_Z: f64 = 1.6;
+/// Set on the bag: within `BAG_TOUCH_M` of it and moving no faster than this, m/s [E]. A man
+/// running across the bag as he takes the throw cannot stretch.
+const BAG_SET_MPS: f64 = 1.0;
 /// A fielder's first read of the ball's velocity is off by this fraction of its speed per
 /// axis [E]. The error is stretched in depth and shrinks with viewing time like the
 /// position error (agent-models §5.1).
@@ -1921,6 +1943,9 @@ struct Fielder {
     /// out only as far as the time since then allows.
     must_dive_since: f64,
     last_dive_read: f64,
+    /// Since when he has stood set on the bag a throw in the air is coming to (`bag_stretch`);
+    /// infinite otherwise. His stretch opens from then.
+    bag_set_since: f64,
     /// An outfielder has weighed this ball and will dive for it (`OF_DIVE_MIN_P`): decided
     /// once, when a dive first offers, and kept until the ball changes.
     will_dive: std::cell::Cell<bool>,
@@ -3716,6 +3741,36 @@ fn glove_sigma_mult(view: f64, horiz: f64, extending: bool) -> f64 {
     1.0 + K_VIEW * phi((VIEW_NEED_S - view) / VIEW_SPREAD_S) + 0.3 * (horiz / (REACH + DIVE)).min(1.0) + if extending { 1.0 + K_EXTEND * ((horiz - REACH) / DIVE).clamp(0.0, 1.0) } else { 0.0 }
 }
 
+/// The velocity of a ball in the air after it meets a glove that does not hold it (agent-models
+/// §5.4, physics-spec §9.4): the collision of §8 against the glove taken as immovable and
+/// frictionless, with normal restitution [`GLOVE_E_N`]. `v` is the ball's velocity, `(ex, ez)`
+/// the glove's placement error on the two axes across the ball's path and `d` how far the
+/// glove's centre is from the ball (`POCKET < d ≤ RIM`). The surface it meets faces straight
+/// back along its path at the pocket's edge and is edge-on at the rim's (the sine of the tilt
+/// rises evenly between them [E]), tilted away from the glove's centre. So a ball that just
+/// misses the pocket drops off the glove at 15% of its speed, back the way it came (a fly pops
+/// up, and can be caught again before it is down); one that ticks the edge goes on almost as
+/// it was. The speed along the surface is kept and the speed into it comes back times
+/// [`GLOVE_E_N`], so the ball never gains speed.
+fn glove_deflection(v: Vec3, ex: f64, ez: f64, d: f64) -> Vec3 {
+    let speed = v.norm();
+    let miss = m::hypot(ex, ez);
+    if speed < 1e-9 || miss < 1e-12 {
+        return v * -GLOVE_E_N;
+    }
+    let along = v * (1.0 / speed);
+    // Two axes across the path: level, and the one square to both.
+    let level = Vec3::Z.cross(along);
+    let a = if level.norm() > 1e-9 { level.normalized() } else { Vec3::X };
+    let b = along.cross(a);
+    // From the glove's centre to the ball: opposite to the glove's error.
+    let away = (a * ex + b * ez) * (-1.0 / miss);
+    let sin = ((d - POCKET) / (RIM - POCKET)).clamp(0.0, 1.0);
+    let cos = m::sqrt(1.0 - sin * sin);
+    let n = along * -cos + away * sin;
+    v - n * ((1.0 + GLOVE_E_N) * v.dot(n))
+}
+
 /// How long a ball has been on its present path at `t` on `path`: since the path began (off
 /// the bat or a glove) or its last ground or wall touch, s.
 fn view_on(path: &BallPath, t: f64) -> f64 {
@@ -4054,6 +4109,8 @@ struct Sim<'a> {
     last_fact_t: f64,
     /// When the ball was last caught (a visible event).
     secured_at: f64,
+    /// When and where a glove last took the ball (`record`: the track's catch point).
+    taken: Option<(f64, Vec3)>,
     /// Public catch and no-catch ruling times. The rules take effect on the fact;
     /// a runner who is still reading it carries his movement through his reaction.
     caught_at: Option<f64>,
@@ -7751,6 +7808,9 @@ impl<'a> Sim<'a> {
         // A force at second still to be made: a feed there is a double-play pivot (§5.5).
         let force_at_second = self.force_pending_at_second();
         let zmax = zmax_at(b);
+        // The receiver's stretch at his bag (agent-models §5.8): the bag and how far from it
+        // his glove now reaches.
+        let bag_stretch = self.bag_stretch();
         for i in 0..9 {
             let fd = &self.f[i];
             if self.t < fd.blocked_until || self.t < self.inp.t_contact + fd.a.reaction {
@@ -7797,13 +7857,17 @@ impl<'a> Sim<'a> {
             // Still on the ground from a dive (a rimmed ball that stayed close, agent-models
             // §5.4): he can grab a low ball within arm's reach, but cannot dive again.
             let down = fd.dove && self.t < fd.ready_at;
-            let standing = horiz <= reach && b.z <= if down { DIVE_MAX_Z } else { zmax };
+            // Stretched out from the bag he takes the throw as soon as it is within his
+            // reach from the bag, not where it passes closest to him.
+            let stretch_take = receiver == Some(i)
+                && bag_stretch.is_some_and(|(bag, ext)| m::hypot(b.x - bag.x, b.y - bag.y) <= ext * ((CATCH_MAX_Z - b.z) / (CATCH_MAX_Z - BAG_STRETCH_FULL_Z)).clamp(0.0, 1.0));
+            let standing = stretch_take || (horiz <= reach && b.z <= if down { DIVE_MAX_Z } else { zmax });
             // The glove meets the ball where it passes closest (the capture instant,
             // agent-models §5.4), not where it first enters reach. Wait a tick only if the
             // next tick's contact is certain to be there and better: the ball touches nothing
             // before then (ground, wall, fence, or coming to rest), and against where the
             // fielder will then be it is closer, still within reach, and at catchable height.
-            if standing {
+            if standing && !stretch_take {
                 let t1 = self.t + DT;
                 let (bn, _) = self.ball_at(t1);
                 let within = |x: f64| x > self.t && x <= t1;
@@ -7916,7 +7980,7 @@ impl<'a> Sim<'a> {
                 // Up off the ground first (the get-up runs from his dive, whichever attempt
                 // secured the ball), then the transfer.
                 // (After a stretch he has to get his balance back.)
-                let up_at = if fd.dove { fd.ready_at.max(self.t) } else if extending.is_some() { self.t + STRETCH_COST_S } else { self.t };
+                let up_at = if fd.dove { fd.ready_at.max(self.t) } else if extending.is_some() || stretch_take { self.t + STRETCH_COST_S } else { self.t };
                 fd.ready_at = up_at + fd.a.transfer;
                 // What his set-up for a throw starts from (agent-models §5.5): he faces the
                 // way he is running, or the ball coming to him, or the plate.
@@ -7925,7 +7989,7 @@ impl<'a> Sim<'a> {
                 // Down as he takes it: diving now, or not yet up from an earlier dive (a
                 // man whose get-up is over is on his feet, whatever the flag still says).
                 fd.took_diving = fd.dove && up_at > self.t;
-                fd.catch_stretched = extending == Some(false);
+                fd.catch_stretched = extending == Some(false) || stretch_take;
                 fd.set_base = fd.a.transfer;
                 fd.catch_vel = fd.vel;
                 fd.catch_seen_vel = fd.vel;
@@ -7980,16 +8044,36 @@ impl<'a> Sim<'a> {
                 let id = fd.id;
                 self.ball = Ball::Held { by: i };
                 self.secured_at = self.t;
+                self.taken = Some((self.t, b));
                 self.out.secured.push((self.t, id));
                 self.low_catch = diving || b.z < LOW_CATCH_Z;
+                // A ground ball not yet fair or foul is called where he touches it; taken on a
+                // hop it is in the air, and any part of it over fair ground makes it fair
+                // (codex stretch review P1: it was judged by its centre, as if on the ground).
+                if self.no_catch_at.is_some() && matches!(&self.st.play, PlayState::Live(lp) if lp.fair == bb_rules::FairFoul::Pending) {
+                    self.emit(Input::BallTouched { t: self.t, what: Touch::Fielder { x: b.x, y: b.y, on_ground: b.z <= self.inp.env.ball.radius + ON_GROUND_TOL_M } });
+                }
                 self.emit(Input::GloveSecured { t: self.t, fielder: id, x: b.x, y: b.y });
                 return;
             } else if d <= RIM {
-                // Deflection off the glove rim: the ball keeps a fraction of its speed in a
-                // direction pushed by the miss (glove e_n ≈ 0.15, physics-spec §9.4).
-                let push = Vec3::new(ex, -ez.abs(), ez).normalized();
-                let nv = (bv * RIM_KEEP + push * (0.15 * bv.norm())).reject(Vec3::Z) + Vec3::new(0.0, 0.0, 1.0);
+                // Off the glove's rim. A batted ball that has not come down bounces off the
+                // glove as a collision (`glove_deflection`; agent-models §5.4): it may pop up
+                // and be caught again, or glance on and fall. A ball on the ground, or a
+                // throw, keeps the older knock-down: a fraction of its speed in a direction
+                // pushed by the miss, popped up at 1 m/s (what `dive_pays` plans with).
+                let in_flight = receiver.is_none() && matches!(self.ball, Ball::Free { .. }) && self.no_catch_at.is_none() && self.caught_at.is_none();
+                let nv = if in_flight {
+                    glove_deflection(bv, ex, ez, d)
+                } else {
+                    let push = Vec3::new(ex, -ez.abs(), ez).normalized();
+                    (bv * RIM_KEEP + push * (GLOVE_E_N * bv.norm())).reject(Vec3::Z) + Vec3::new(0.0, 0.0, 1.0)
+                };
                 fd.blocked_until = self.t + 0.5;
+                // A batted ball off a glove is fair or foul by where it was touched (OBR "Fair
+                // Ball"; codex wall-catch review P2: it was judged by where it went next).
+                if receiver.is_none() && matches!(self.ball, Ball::Free { .. }) && self.caught_at.is_none() {
+                    self.emit(Input::BallTouched { t: self.t, what: Touch::Fielder { x: b.x, y: b.y, on_ground: b.z <= self.inp.env.ball.radius + ON_GROUND_TOL_M } });
+                }
                 let s0 = BallState { r: Vec3::new(b.x, b.y, b.z.max(self.inp.env.ball.radius + 0.01)), v: nv, w: Vec3::ZERO };
                 self.set_free(s0);
                 return;
@@ -8734,6 +8818,30 @@ impl<'a> Sim<'a> {
     /// made, §5.4): what makes a feed to second a double-play pivot.
     fn force_pending_at_second(&self) -> bool {
         self.force_pending_at(2)
+    }
+
+    /// The stretch of the man a throw is coming to (agent-models §5.8), kept up to date each
+    /// tick: the bag he is set on and how far from it his glove reaches now. He stretches
+    /// only for a throw that would put a runner out by beating him to the bag (a force there,
+    /// or a runner who has to come back to it after a catch), set on the bag with the throw
+    /// in the air; never the pivot man at second on a double play, who is moving through it,
+    /// nor a relay man. His reach opens over `BAG_STRETCH_S` from when he is set.
+    fn bag_stretch(&mut self) -> Option<(Vec3, f64)> {
+        let on = match self.ball {
+            Ball::Thrown { receiver, to_base, relay: false, .. } if (1..=4).contains(&to_base) => {
+                let bag = base_pos(to_base);
+                let fd = &self.f[receiver];
+                let set = m::hypot(fd.pos.x - bag.x, fd.pos.y - bag.y) < BAG_TOUCH_M && m::hypot(fd.vel.x, fd.vel.y) <= BAG_SET_MPS;
+                let back = self.caught() && self.r.iter().any(|r| !r.out && !r.scored && r.start == to_base && r.s > to_base as f64 * BASE_L + 0.1);
+                let wanted = if to_base == 2 && self.force_pending_at(2) { false } else { self.force_pending_at(to_base) || back };
+                (set && wanted).then_some((receiver, bag))
+            }
+            _ => None,
+        };
+        for (i, fd) in self.f.iter_mut().enumerate() {
+            fd.bag_set_since = if on.is_some_and(|(r, _)| r == i) { fd.bag_set_since.min(self.t) } else { f64::INFINITY };
+        }
+        on.map(|(r, bag)| (bag, (RECEIVE_REACH + BAG_STRETCH_GAIN_M) * ((self.t - self.f[r].bag_set_since) / BAG_STRETCH_S).clamp(0.0, 1.0)))
     }
 
     /// A runner forced to base `b` who has not yet reached it: a force there is still to be made.
@@ -9629,6 +9737,11 @@ impl<'a> Sim<'a> {
             // runs (review 2026-12-06 P3-2; the branch above is the fallback).
             let on_bag_goal = goal_s == (goal_s / BASE_L).round() * BASE_L;
             let nxt = if stopping && on_bag_goal && (nxt - goal_s).abs() < 1e-6 { goal_s } else { nxt };
+            // Running to his goal, a step that ends within a micrometre short of it is on it:
+            // the arrival test below takes that distance as arrived, and without the crossing
+            // he stood there with no touch reported and the play could not end (seed
+            // 1000003052 play 31, 2026-12-06: 0.85 µm short of second at 4.9 m/s).
+            let nxt = if !stopping && dir > 0.0 && nxt < goal_s && goal_s - nxt < 1e-6 { goal_s } else { nxt };
             let mdir = (nxt - prev).signum();
             if mdir != 0.0 {
                 r.direction = mdir;
@@ -10822,7 +10935,15 @@ impl<'a> Sim<'a> {
     /// Record the ball every tick and everyone's position every 0.1 s; `last` forces both,
     /// so the track ends on the instant that ended the play.
     fn record(&mut self, last: bool) {
-        let (b, _) = self.ball_at(self.t);
+        let (mut b, _) = self.ball_at(self.t);
+        // The tick a glove takes it, the track has the ball where the glove met it (a man
+        // stretched out from a bag takes it 2 m from his chest): the client reads the catch
+        // point from the track. From the next tick it is in his hands.
+        if let (Some((t, at)), Ball::Held { .. }) = (self.taken, &self.ball)
+            && t == self.t
+        {
+            b = at;
+        }
         self.out.ball_track.push((self.t, b));
         if last || ((self.t - self.inp.t_contact) / 0.1).fract() < DT / 0.1 {
             for (i, fd) in self.f.iter().enumerate() {
@@ -10943,6 +11064,7 @@ fn new_sim<'a>(inp: &'a LiveInput<'a>, st: &'a mut RulesState) -> Sim<'a> {
                 last_close_read: 0.0,
                 must_dive_since: f64::INFINITY,
                 last_dive_read: f64::NEG_INFINITY,
+                bag_set_since: f64::INFINITY,
                 will_dive: std::cell::Cell::new(false),
                 through: std::cell::Cell::new(0),
                 air: std::cell::Cell::new((0, Vec3::ZERO)),
@@ -11041,6 +11163,7 @@ fn new_sim<'a>(inp: &'a LiveInput<'a>, st: &'a mut RulesState) -> Sim<'a> {
         done: false,
         last_fact_t: t_c,
         secured_at: f64::INFINITY,
+        taken: None,
         caught_at: None,
         no_catch_at: None,
         flight_secured_at: None,
@@ -11080,6 +11203,7 @@ impl<'a> Sim<'a> {
             inp: self.inp,
             last_fact_t: self.last_fact_t,
             secured_at: self.secured_at,
+            taken: self.taken,
             caught_at: self.caught_at,
             no_catch_at: self.no_catch_at,
             flight_secured_at: self.flight_secured_at,
@@ -12529,6 +12653,39 @@ mod tests {
         assert!(sim.out.facts.iter().any(|f| matches!(f, Input::BaseTouched { agent: 6, base: 2, .. })), "the runner behind never reached second: s {:.2} goal {}", sim.r[1].s, sim.r[1].goal);
     }
 
+    // A running step can end a hair short of the bag (seed 1000003052 play 31: 0.85 µm short of
+    // second at 4.9 m/s). He was then stopped there as arrived, with no touch reported: the
+    // rules had him between bases and the play ran to its timeout. Checked against the world's
+    // own rule: a runner whose step reaches a base touches it on that step, at his running
+    // speed. The first pass only measures the length of his step; the second starts him that
+    // far and half a micrometre more from second.
+    #[test]
+    fn a_step_ending_a_hair_short_of_the_bag_still_touches_it() {
+        let mut step = 0.0;
+        for pass in 0..2 {
+            let fx = fixture(&[(6, 1)]);
+            let inp = input(&fx, vec![RunnerIn { id: fx.st.batter, base: 0, speed: 8.2, tau_s: bb_agents::running::LEAGUE_TAU_S }, RunnerIn { id: 6, base: 1, speed: 8.2, tau_s: bb_agents::running::LEAGUE_TAU_S }]);
+            let mut st = fx.st.clone();
+            let mut sim = new_sim(&inp, &mut st);
+            sim.t = 6.0;
+            sim.r[0].out = true;
+            let s0 = 2.0 * BASE_L - if pass == 0 { 5.0 } else { step + 5e-7 };
+            (sim.r[1].s, sim.r[1].v, sim.r[1].direction, sim.r[1].goal, sim.r[1].hold_s) = (s0, 4.9, 1.0, 2, None);
+            sim.move_runners();
+            if pass == 0 {
+                step = sim.r[1].s - s0;
+                assert!(step > 0.05 && step < 0.12, "one step at 4.9 m/s: {step}");
+                continue;
+            }
+            let touch = sim.out.facts.iter().find_map(|f| match f {
+                Input::BaseTouched { t, agent: 6, base: 2, holding_ball: false } => Some(*t),
+                _ => None,
+            });
+            assert_eq!(touch, Some(6.0), "the step that reaches second reports the touch: {:?}", sim.out.facts);
+            assert_eq!(sim.r[1].s, 2.0 * BASE_L, "he is on the bag");
+        }
+    }
+
     // Tag-up sources note §1, §7 (agent-models §6.4): an average runner (8.2 m/s) tagging
     // from third reaches home about 3.9–4.3 s after the catch (standing 90-ft mean 4.03 s,
     // Statcast 2017–2020). The decision's start model, at its set values, must land there.
@@ -13910,6 +14067,88 @@ mod tests {
         sim.cover_roles(&[]);
         sim.assign_relay();
         assert_eq!((sim.f[5].role, sim.f[3].role), (Role::Relay(3), Role::Cover(2)));
+    }
+
+    // The stretch at a bag (agent-models §5.8; the owner's saved plays 86 and 5593/3): a first
+    // baseman set on the bag with a force to make keeps his foot on it and steps out to the
+    // throw, so he has the ball sooner. From the spec, not the code: his glove gets no farther
+    // from the bag than his receiving reach plus 0.6 m; the time he gains is the distance he
+    // saves the ball, at the ball's speed; the stretch takes 0.25 s, so a man set for less
+    // gains less; a man still moving on the bag, or with no force to make, takes it as it
+    // reaches him; the higher the throw, the less far he steps out; and the pivot man at
+    // second on a double play does not stretch.
+    #[test]
+    fn a_man_set_on_the_bag_for_a_force_stretches_and_has_the_throw_sooner() {
+        const R1: AgentId = 0x0007;
+        let first = base_pos(1);
+        let second = base_pos(2);
+        let from = Vec3::new(-8.0, 36.0, 0.0);
+        // (base, runner on first, the batter already out, the receiver's speed on the bag,
+        // how long before the ball reaches the bag he is set (None: from the release), how
+        // high over the bag the throw is aimed) -> (when he has it after the release, how far
+        // from the bag, the ball's speed there, whether the out at the bag came with it).
+        let take = |base: u8, on_first: bool, batter_out: bool, moving: f64, set_before: Option<f64>, aim_z: f64| {
+            let fx = fixture(if on_first { &[(R1, 1)] } else { &[] });
+            let mut runners = vec![RunnerIn { id: fx.st.batter, base: 0, speed: 8.2, tau_s: bb_agents::running::LEAGUE_TAU_S }];
+            if on_first {
+                runners.push(RunnerIn { id: R1, base: 1, speed: 8.2, tau_s: bb_agents::running::LEAGUE_TAU_S });
+            }
+            let inp = input(&fx, runners);
+            let mut st = fx.st.clone();
+            let mut sim = new_sim(&inp, &mut st);
+            sim.t = 2.0;
+            sim.emit(Input::BallTouched { t: 1.0, what: Touch::Ground { x: -5.0, y: 30.0 } });
+            sim.r[0].out = batter_out;
+            let (bag, who) = if base == 1 { (first, 2) } else { (second, 3) };
+            let d = (bag - from).norm();
+            let v = 36.0;
+            let elev = solve_throw(&fx.env, THROW_RELEASE_Z, aim_z, d, v).unwrap().elev;
+            sim.f[who].pos = bag;
+            sim.f[who].vel = Vec3::new(moving, 0.0, 0.0);
+            // Hands that never miss: the catch itself is not what is tested.
+            sim.f[who].a.hands = 1e-9;
+            sim.launch_throw(throw_state(from + Vec3::new(0.0, 0.0, THROW_RELEASE_Z), bag - from, v, elev), bag, base, who, false);
+            let t0 = sim.t;
+            let at_bag = match &sim.ball {
+                Ball::Thrown { path, .. } => path.knots.iter().map(|k| (k.t, m::hypot(k.s.r.x - bag.x, k.s.r.y - bag.y))).min_by(|a, b| a.1.total_cmp(&b.1)).unwrap().0,
+                _ => unreachable!(),
+            };
+            for _ in 0..200 {
+                sim.t += DT;
+                if let Some(before) = set_before {
+                    sim.f[who].vel = if sim.t >= at_bag - before { Vec3::ZERO } else { Vec3::new(3.0, 0.0, 0.0) };
+                }
+                sim.f[who].pos = bag;
+                sim.update_thrown();
+                let (b, bv) = sim.ball_at(sim.t);
+                sim.try_captures();
+                if matches!(sim.ball, Ball::Held { .. }) {
+                    sim.holder_act();
+                    let out_now = sim.out.facts.iter().any(|f| matches!(f, Input::BaseTouched { t, base: bb, holding_ball: true, .. } if *bb == base && *t == sim.t));
+                    return (sim.t - t0, m::hypot(b.x - bag.x, b.y - bag.y), bv.norm(), out_now);
+                }
+            }
+            panic!("the throw was not taken");
+        };
+        let step = 36.0 * DT;
+        let plain = take(1, false, true, 0.0, None, THROW_CATCH_Z);
+        assert!(plain.1 <= step, "no force to make: taken as it reaches him, {:.2} m from the bag", plain.1);
+        let full = take(1, false, false, 0.0, None, THROW_CATCH_Z);
+        assert!(full.1 > RECEIVE_REACH && full.1 <= RECEIVE_REACH + 0.6, "set on the bag for the force: taken {:.2} m from it", full.1);
+        assert!(full.3, "the out at first comes as he takes it");
+        let gain = plain.0 - full.0;
+        let saved = (full.1 - plain.1) / full.2;
+        assert!((gain - saved).abs() <= DT + 1e-9, "he gains {gain:.3} s; the {:.2} m saved at {:.1} m/s is {saved:.3} s", full.1 - plain.1, full.2);
+        assert!(gain > 0.03, "about a twentieth of a second: {gain:.3}");
+        let moving = take(1, false, false, 3.0, None, THROW_CATCH_Z);
+        assert!(moving.1 <= step, "still running across the bag: no stretch, {:.2} m", moving.1);
+        let late = take(1, false, false, 0.0, Some(0.15), THROW_CATCH_Z);
+        assert!(late.1 > plain.1 + 0.2 && late.1 < full.1 - 0.2, "set 0.15 s before the ball is at the bag: part of a stretch, {:.2} m (full {:.2})", late.1, full.1);
+        let high = take(1, false, false, 0.0, None, 2.0);
+        assert!(high.1 < full.1 - 0.3, "a throw 2 m up: he steps out less far, {:.2} m (chest-high {:.2})", high.1, full.1);
+        let pivot = take(2, true, false, 0.0, None, THROW_CATCH_Z);
+        println!("(s after release, m from the bag, ball m/s, out): no force {plain:.3?}, full {full:.3?}, moving {moving:.3?}, late {late:.3?}, high {high:.3?}, pivot {pivot:.3?}");
+        assert!(pivot.1 <= step, "the pivot man at second does not stretch: {:.2} m", pivot.1);
     }
 
     // Codex review 2026-11-12 #1: the receiver plans from his own read of the throw, never
@@ -16672,7 +16911,7 @@ mod tests {
             (f.pos, f.vel, f.jump, f.role, f.target, f.next_plan, f.err, f.attempts, f.blocked_until, f.ready_at, f.dove, f.lunge),
             (f.t_int, f.int_pt, f.read_at, f.read_ball, f.call, f.shown.clone(), f.last_close_read, f.must_dive_since, f.last_dive_read, f.will_dive.get(), f.throws, f.up_at),
             (f.set_base, f.face, f.catch_vel, f.took_diving, f.catch_stretched, f.backs, f.peel, f.carry_to, f.asks, f.pivot, f.pivot_wait_bag, f.relayed),
-            (f.through.get(), f.air.get(), f.stays.get(), f.cut.get(), f.deep_conv),
+            (f.through.get(), f.air.get(), f.stays.get(), f.cut.get(), f.deep_conv, f.bag_set_since),
             f.belief.as_ref().map(|p| (p.at(sim.t), p.at(p.t_end()), p.t_end())),
         )
     }
@@ -17279,6 +17518,89 @@ mod tests {
         assert!((first - second).norm() > 10.0, "two different loose balls: {first:?} {second:?}");
         let pt = sim.f[CF].int_pt;
         assert!((Vec3::new(pt.x, pt.y, 0.0) - Vec3::new(second.x, second.y, 0.0)).norm() < (Vec3::new(pt.x, pt.y, 0.0) - Vec3::new(first.x, first.y, 0.0)).norm(), "his plan {pt:?} is for the first ball {first:?}, not the one off the rim {second:?}");
+    }
+
+    // A ball off a glove that does not hold it (agent-models §5.4, physics-spec §9.4): the
+    // collision of physics-spec §8 against an immovable, frictionless surface with normal
+    // restitution 0.15. Checked against what that collision means, not the formula: the
+    // speed along the surface is kept and the speed into it comes back times 0.15, so the
+    // ball leaves with between 15% and 100% of its speed; just off the pocket it comes
+    // straight back at 15%; at the rim's edge it goes on unchanged; and it is turned away
+    // from the glove's centre (the side opposite to the glove's error).
+    #[test]
+    fn a_ball_off_the_glove_is_a_collision_with_restitution_0_15() {
+        let mut cases = 0;
+        for v in [Vec3::new(8.4, 5.4, -16.5), Vec3::new(0.0, 0.0, -20.0), Vec3::new(-3.0, 38.0, -2.0), Vec3::new(12.0, -9.0, 4.0)] {
+            let speed = v.norm();
+            for (ex, ez) in [(1.0, 0.0), (-0.7, 0.4), (0.2, -1.3), (-0.5, -0.5)] {
+                let near = glove_deflection(v, ex, ez, POCKET);
+                assert!((near + v * 0.15).norm() < 1e-9 * speed, "just off the pocket: {near:?} for {v:?}");
+                let edge = glove_deflection(v, ex, ez, RIM);
+                assert!((edge - v).norm() < 1e-9 * speed, "at the rim's edge: {edge:?} for {v:?}");
+                let mut last_along = -0.15 * speed;
+                for k in 1..20 {
+                    let d = POCKET + (RIM - POCKET) * k as f64 / 20.0;
+                    let out = glove_deflection(v, ex, ez, d);
+                    assert!(out.norm() <= speed * (1.0 + 1e-12) && out.norm() >= 0.15 * speed * (1.0 - 1e-12), "speed {} of {speed} at d {d}", out.norm());
+                    // The further out on the rim, the more of its way it keeps.
+                    let along = out.dot(v) / speed;
+                    assert!(along > last_along, "d {d}: {along} after {last_along}");
+                    last_along = along;
+                    // Turned in one plane, away from the glove's centre: the glove's error is
+                    // (ex, ez) on the level axis across the path and the axis square to both.
+                    let level = if m::hypot(v.x, v.y) > 1e-9 { Vec3::Z.cross(v).normalized() } else { Vec3::X };
+                    let up = v.cross(level).normalized();
+                    let side = out - v * (out.dot(v) / (speed * speed));
+                    let to_glove = level * ex + up * ez;
+                    assert!(side.dot(to_glove) < 0.0, "d {d}: pushed toward the glove's centre");
+                    assert!(side.cross(to_glove).norm() < 1e-9 * speed * to_glove.norm(), "d {d}: out of the plane of the miss");
+                    cases += 1;
+                }
+            }
+        }
+        assert_eq!(cases, 4 * 4 * 19);
+    }
+
+    // The owner's saved play 25424/106: a foul fly came off the first baseman's glove beside
+    // the stands wall, lost all its fall and hung in the air (the old knock-down popped every
+    // ball up at 1 m/s), and he took it at his ankles half a second later for the out. It
+    // looked like a catch off the wall. Through the production path (`try_captures`): a fly
+    // coming down at 17 m/s onto a fielder whose glove (his hands are set so the keyed
+    // placement lands there) is at the rim's outer edge goes on down nearly as it was, and
+    // one just off the pocket pops up at 15% of its speed, which he may catch again.
+    #[test]
+    fn a_fly_off_the_gloves_rim_does_not_hang_in_the_air() {
+        for (frac, what) in [(0.999, "edge"), (0.02, "pocket")] {
+            let fx = fixture(&[]);
+            let inp = input(&fx, vec![RunnerIn { id: fx.st.batter, base: 0, speed: 8.2, tau_s: bb_agents::running::LEAGUE_TAU_S }]);
+            let mut st = fx.st.clone();
+            let mut sim = new_sim(&inp, &mut st);
+            sim.t = 4.0;
+            let at = sim.f[CF].pos;
+            let v = Vec3::new(2.0, 4.0, -17.0);
+            sim.set_free(BallState { r: Vec3::new(at.x, at.y, 1.3), v, w: Vec3::ZERO });
+            sim.f[CF].role = Role::Chase;
+            sim.f[CF].vel = Vec3::ZERO;
+            let mut r = rng(inp.seed, inp.play, sim.f[CF].id, Purpose::GlovePlacement, sim.f[CF].attempts);
+            let (ex, ez) = (r.truncated_normal(4.0), r.truncated_normal(4.0));
+            let d = POCKET + frac * (RIM - POCKET);
+            sim.f[CF].a.hands = d / (glove_sigma_mult(sim.view_time(sim.t), 0.0, false) * m::hypot(ex, ez));
+            sim.try_captures();
+            assert_eq!(sim.f[CF].attempts, 1, "{what}: a glove attempt");
+            assert!(!caught(&sim), "{what}: not held");
+            // The rules are told where the glove touched it (fair or foul is judged there).
+            let touched = sim.out.facts.iter().find_map(|f| match f {
+                Input::BallTouched { what: Touch::Fielder { x, y, on_ground: false }, .. } => Some((*x, *y)),
+                _ => None,
+            });
+            assert_eq!(touched, Some((at.x, at.y)), "{what}: the touch is reported where the ball was");
+            let (_, out) = sim.ball_at(sim.t);
+            if frac > 0.5 {
+                assert!((out - v).norm() < 0.1 * v.norm() && out.z < -15.0, "{what}: it goes on down, {out:?}");
+            } else {
+                assert!((out + v * 0.15).norm() < 0.1 * v.norm() && out.z > 2.0, "{what}: it pops up off the glove, {out:?}");
+            }
+        }
     }
 
     // Codex fielder-communication review P2-2: a fly to straightaway centre with the centre

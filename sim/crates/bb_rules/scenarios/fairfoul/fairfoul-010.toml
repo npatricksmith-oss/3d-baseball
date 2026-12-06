@@ -1,0 +1,32 @@
+id = "fairfoul-010"
+title = "The same ball touched while rolling on the ground just outside the line is foul"
+rules = ["OBR Foul Ball", "rules-spec 5.2"]
+milestone = "M4"
+tags = ["fairfoul", "deflection"]
+# Codex stretch review, 2026-12-06.
+[initial]
+inning = 3
+outs = 0
+
+[[step]]
+fact = "PitchDelivered"
+t = 0.0
+[[step]]
+fact = "BatContact"
+t = 0.42
+[[step]]
+fact = "BallTouched"
+t = 0.8
+what = "Ground"
+pos = [6.0, 6.2]
+[[step]]
+fact = "BallTouched"
+t = 1.2
+what = "Fielder"
+pos = [10.07, 10.0]
+on_ground = true
+expect_events = [{ event = "FairFoulDecided", fair = "false" }]
+
+[expect]
+strikes = 1
+play = "Dead"

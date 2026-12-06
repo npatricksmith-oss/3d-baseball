@@ -1,0 +1,32 @@
+id = "fairfoul-009"
+title = "A bounding ball touched in the air between hops with part of it over the line is fair; on the ground it is judged by its point of contact"
+rules = ["OBR Fair Ball", "rules-spec 5.2"]
+milestone = "M4"
+tags = ["fairfoul", "deflection"]
+# Codex stretch review, 2026-12-06.
+[initial]
+inning = 3
+outs = 0
+
+[[step]]
+fact = "PitchDelivered"
+t = 0.0
+[[step]]
+fact = "BatContact"
+t = 0.42
+[[step]]
+fact = "BallTouched"
+t = 0.8
+what = "Ground"
+pos = [6.0, 6.2]
+expect_no_events = [{ event = "FairFoulDecided" }]
+[[step]]
+fact = "BallTouched"
+t = 1.2
+what = "Fielder"
+pos = [10.02, 10.0]
+expect_events = [{ event = "FairFoulDecided", fair = true }]
+
+[expect]
+strikes = 0
+play = "Live"

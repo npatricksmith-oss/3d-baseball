@@ -38,10 +38,9 @@ fn main() {
     for seed in seed0..seed0 + games {
         let mut g = Game::with_population(seed, true, &bb_game::population::Population::default());
         let var = |k: &str| std::env::var(k).ok().and_then(|v| v.parse::<f64>().ok());
-        // Counterfactuals: BB_K_PERCEPTION (angle, spin, release noise scale), BB_BREAK_SIGMA_X
-        // (multiplies the within-type break spread belief), BB_DISC_B (Discipline b).
+        // Counterfactuals: BB_K_PERCEPTION (angle, spin, release noise scale), BB_DISC_B
+        // (Discipline b).
         if let Some(k) = var("BB_K_PERCEPTION") { g = g.map_matchups(|mu| mu.knobs.perception = k); }
-        if let Some(k) = var("BB_BREAK_SIGMA_X") { g = g.map_matchups(|mu| mu.perception.break_sigma *= k); }
         if let Some(b) = var("BB_DISC_B") { g = g.map_matchups(|mu| mu.discipline.b = b); }
         if let Some(l) = var("BB_LATENCY") { g = g.map_matchups(|mu| mu.perception.latency = l); }
         while let Some(st) = g.step_pitch() {

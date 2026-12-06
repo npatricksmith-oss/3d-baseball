@@ -216,6 +216,12 @@ namespace BbMotion
 		 *  on (1 as the ball arrives). */
 		FVector GloveAt = FVector(0, 40, 110);
 		float Glove = 0.f;
+		/** A foot on a bag as he takes a throw (agent-models §5.8): where the bag is, and how
+		 *  much of it is on. For a ball well out from the bag he stretches to it: the foot of
+		 *  his throwing side stays on the bag, the other steps out toward the ball, and he gets
+		 *  down and leans after his glove. */
+		FVector BagAt = FVector::ZeroVector;
+		float Bag = 0.f;
 		/** He has the ball: hands together in front of him. */
 		float Carry = 0.f;
 		/** The throw, toward +Y: seconds from the sim's release, and how much of it shows. */
@@ -243,6 +249,12 @@ namespace BbMotion
 	float ThrowReach(float T);
 	/** How far he rises on his toes (feet still down) for a ball just beyond his reach, cm. */
 	constexpr double ToeRiseCm = 10.0;
+	/** The stretch at a bag (FFieldIn::Bag): it begins for a ball this far from the bag and is
+	 *  full 50 cm farther; his back foot is this far from the bag's middle toward the ball, on
+	 *  the bag's edge, and this high (the bag's top), cm. */
+	constexpr double BagStretchFromCm = 95.0;
+	constexpr double BagToeCm = 14.0;
+	constexpr double BagHighCm = 7.6;
 	/** How far off the ground he goes for a ball this high over his feet, cm. */
 	double JumpForCm(double BallZ);
 	/** The throw's first and last moments, s from release. */

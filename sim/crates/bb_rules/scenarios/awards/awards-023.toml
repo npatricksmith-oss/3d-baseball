@@ -1,0 +1,34 @@
+id = "awards-023"
+title = "A fair fly deflected over the fence in fair territory from less than 250 ft: two bases, not a home run"
+rules = ["OBR 5.05(a)(9)", "rules-spec 7.2"]
+milestone = "M4"
+tags = ["fairfoul", "deflection"]
+# Codex stretch review, 2026-12-06.
+[initial]
+inning = 2
+half = "top"
+bases = { first = "A.1" }
+batter = "A.2"
+
+[[step]]
+fact = "PitchDelivered"
+t = 0.0
+[[step]]
+fact = "BatContact"
+t = 0.42
+[[step]]
+fact = "BallTouched"
+t = 3.6
+what = "Fielder"
+pos = [5.0, 73.8]
+[[step]]
+fact = "BallTouched"
+t = 4.1
+what = "OutOfPlay"
+pos = [6.0, 122.0]
+in_flight = true
+expect_events = [{ event = "FairFoulDecided", fair = true }, { event = "BallDead", reason = "GroundRuleDouble" }, { event = "RunnerAdvanced", runner = "A.2", from = 0, to = 2, cause = "Award" }]
+expect_no_events = [{ event = "BallDead", reason = "HomeRun" }]
+
+[expect]
+bases = { second = "A.2", third = "A.1" }

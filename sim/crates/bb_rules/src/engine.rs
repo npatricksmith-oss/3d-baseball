@@ -4,6 +4,9 @@ use crate::state::*;
 
 /// Base distance along a foul line, m [S] (90 ft).
 const BASE_DIST: f64 = 27.432;
+/// A fair fly deflected out of the field in fair territory from nearer home than this is two
+/// bases, not a home run: 250 ft (OBR 5.05(a)(9)), m.
+const DEFLECTED_HR_MIN_M: f64 = 76.2;
 /// Baseball radius, m (physics-spec §2).
 const BALL_R: f64 = 0.036888;
 
@@ -307,6 +310,7 @@ fn step_input(st: &mut RulesState, input: &Input) -> Vec<Event> {
         Input::BallPassedBase { fair, .. } => {
             if let PlayState::Live(lp) = &mut st.play {
                 if lp.fair == FairFoul::Pending {
+                    let fair = lp.touched_fair.unwrap_or(fair);
                     decide(st, fair, &mut ev);
                 }
             }
@@ -314,7 +318,8 @@ fn step_input(st: &mut RulesState, input: &Input) -> Vec<Event> {
         Input::BallSettled { x, y, .. } => {
             if let PlayState::Live(lp) = &st.play {
                 if lp.fair == FairFoul::Pending {
-                    decide(st, fair_ground(x, y), &mut ev);
+                    let fair = lp.touched_fair.unwrap_or_else(|| fair_ground(x, y));
+                    decide(st, fair, &mut ev);
                 }
             }
         }
@@ -631,6 +636,8 @@ fn new_live_play(st: &RulesState) -> LivePlay {
         fair: FairFoul::Pending,
         grounded: false,
         first_touch: None,
+        touched_fair: None,
+        touched_short: false,
         caught: false,
         runners,
         outs: Vec::new(),
@@ -671,14 +678,34 @@ fn live_touch(st: &mut RulesState, _t: f64, what: Touch, ev: &mut Vec<Event>) {
     match what {
         Touch::Ground { x, y } => {
             lp.grounded = true;
-            if lp.fair == FairFoul::Pending && along_line(x, y) > BASE_DIST {
+            // (A fly a fielder touched in the air was fair or foul there, wherever it lands.)
+            if let (FairFoul::Pending, Some(fair)) = (lp.fair, lp.touched_fair) {
+                decide(st, fair, ev);
+            } else if lp.fair == FairFoul::Pending && along_line(x, y) > BASE_DIST {
                 decide(st, fair_ground(x, y), ev);
             }
         }
         Touch::Wall { x, y } => {
             lp.grounded = true;
             if lp.fair == FairFoul::Pending {
-                decide(st, fair_air(x, y), ev);
+                let fair = lp.touched_fair.unwrap_or_else(|| fair_air(x, y));
+                decide(st, fair, ev);
+            }
+        }
+        Touch::Fielder { x, y, on_ground } => {
+            if lp.fair == FairFoul::Pending {
+                // (A bounding ball taken between hops is in the air: any part of it over
+                // fair ground makes it fair.)
+                let fair = if on_ground { fair_ground(x, y) } else { fair_air(x, y) };
+                if lp.grounded {
+                    // A fielder touching a pending ground ball decides fair/foul there.
+                    decide(st, fair, ev);
+                } else if lp.touched_fair.is_none() {
+                    // A fly off a glove: fair or foul by where it was touched. Nothing is
+                    // called yet: it can still be caught before it comes down.
+                    lp.touched_fair = Some(fair);
+                    lp.touched_short = x * x + y * y < DEFLECTED_HR_MIN_M * DEFLECTED_HR_MIN_M;
+                }
             }
         }
         Touch::FoulPole => {
@@ -687,6 +714,14 @@ fn live_touch(st: &mut RulesState, _t: f64, what: Touch, ev: &mut Vec<Event>) {
                 if lp.fair == FairFoul::Pending {
                     decide(st, true, ev);
                 }
+            } else if lp.touched_fair == Some(false) {
+                // A fly touched over foul ground and knocked onto the pole: a foul ball.
+                lp.grounded = true;
+                decide(st, false, ev);
+            } else if lp.touched_short {
+                // Deflected onto the pole from inside 250 ft: two bases (OBR 5.05(a)(9)).
+                decide(st, true, ev);
+                ground_rule_double(st, ev);
             } else {
                 lp.fair = FairFoul::Fair;
                 home_run(st, ev);
@@ -700,9 +735,7 @@ fn live_touch(st: &mut RulesState, _t: f64, what: Touch, ev: &mut Vec<Event>) {
             let fair = match lp.fair {
                 FairFoul::Fair => true,
                 FairFoul::Foul => false,
-                FairFoul::Pending => {
-                    if in_flight { fair_air(x, y) } else { fair_ground(x, y) }
-                }
+                FairFoul::Pending => lp.touched_fair.unwrap_or_else(|| if in_flight { fair_air(x, y) } else { fair_ground(x, y) }),
             };
             if !fair {
                 ev.push(Event::BallDead { reason: DeadBall::OutOfPlay });
@@ -711,11 +744,11 @@ fn live_touch(st: &mut RulesState, _t: f64, what: Touch, ev: &mut Vec<Event>) {
                 } else {
                     st.play = PlayState::Dead;
                 }
-            } else if in_flight && !lp.grounded && (lp.fair == FairFoul::Pending || fair_air(x, y)) {
+            } else if in_flight && !lp.grounded && !lp.touched_short && ((lp.fair == FairFoul::Pending && lp.touched_fair.is_none()) || fair_air(x, y)) {
                 home_run(st, ev);
             } else {
-                // Includes a fly already ruled fair that a fielder deflected out over foul
-                // ground: two bases (rules-spec §7.2; OBR 5.05(a)(8)).
+                // Includes a fair fly that a fielder deflected out over foul ground: two
+                // bases (rules-spec §7.2; OBR 5.05(a)(8)).
                 if lp.fair == FairFoul::Pending {
                     decide(st, true, ev);
                 }
@@ -885,7 +918,8 @@ fn glove(st: &mut RulesState, t: f64, fielder: AgentId, x: f64, y: f64, ev: &mut
         }
         ev.push(Event::Catch { fielder });
         if lp.fair == FairFoul::Pending {
-            lp.fair = if fair_air(x, y) { FairFoul::Fair } else { FairFoul::Foul };
+            // (Off another glove first, it is fair or foul by where that glove touched it.)
+            lp.fair = if lp.touched_fair.unwrap_or_else(|| fair_air(x, y)) { FairFoul::Fair } else { FairFoul::Foul };
             ev.push(Event::FairFoulDecided { fair: lp.fair == FairFoul::Fair });
             ev.push(Event::PitchResult { call: PitchCall::InPlay, balls: st.balls, strikes: st.strikes });
         }
@@ -1164,6 +1198,11 @@ fn close_play(st: &mut RulesState, lp: &LivePlay, ev: &mut Vec<Event>) {
 fn play_timeout(st: &mut RulesState, _t: f64, ev: &mut Vec<Event>) {
     let PlayState::Live(lp) = &mut st.play else { return };
     ev.push(Event::RulesWarning { code: "play_timeout" });
+    if lp.fair == FairFoul::Pending && lp.touched_fair == Some(false) {
+        // A fly a fielder touched over foul ground and nobody caught: a foul ball.
+        decide(st, false, ev);
+        return;
+    }
     if lp.fair == FairFoul::Pending {
         lp.fair = FairFoul::Fair;
         ev.push(Event::FairFoulDecided { fair: true });

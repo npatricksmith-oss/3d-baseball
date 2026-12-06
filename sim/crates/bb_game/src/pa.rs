@@ -212,6 +212,58 @@ pub fn draw_offsets(p: &PitcherAttrs, arsenal: &[ArsenalPitch], e: &ModelError, 
         .collect()
 }
 
+/// How far a pitch's movement at the plate may be from the batter's picture of its type: SD
+/// across and in height, m, for each arsenal pitch (agent-models §3.3, the prior of the break
+/// deviation). Not a parameter: it is what the errors his picture starts with (`ModelError`,
+/// when the matchup has one) and the pitcher's own pitch-to-pitch spin and speed
+/// (`motor::ReleaseNoise`) do to the flight of the type as he pictures it (`sc`, never the
+/// pitcher's true shape: review 2026-12-06 crossing-belief P2-2), each moved by one SD to
+/// either side from the same release and added in quadrature, at the plane the zone is
+/// judged at. A four-seam's 15° of axis doubt is 11 cm across (its lift turned
+/// sideways); a changeup's is 11 cm in height. It was a flat 6 cm for every type and both
+/// directions [E] until 2026-12-06, which left him a quarter too sure of where a pitch would
+/// cross side to side (plate-discipline note §40).
+pub fn break_doubt(mu: &Matchup, sc: &Scouting) -> Vec<batter::BreakDoubt> {
+    let own = ReleaseNoise::new(0.0, 1.0, 1.0);
+    let e = mu.model_error.unwrap_or(ModelError { spin_axis_deg: 0.0, spin_rate_rel: 0.0, efficiency: 0.0, speed: 0.0 });
+    sc.types
+        .iter()
+        .map(|tm| {
+            let b = tm.believed;
+            let (r, shape, yaw, elev) = (tm.release, b.shape, b.yaw, b.elev);
+            let at = |sh: &bb_physics::pitch::PitchShape| {
+                let tr = fly(&mu.env, launch(r, sh, yaw, elev), 0.0, DT_PITCH, &[Crossing::YBelow(Y_JUDGE)], 2.0);
+                let l = tr.last().s.r;
+                (l.x, l.z)
+            };
+            let base = at(&shape);
+            let mut var = [[0.0f64; 2]; 2];
+            // Each error is taken one SD to both sides and the two squared shifts averaged: a
+            // large turn of the axis moves the ball further one way than the other, and a
+            // left-hander's pitch is the mirror of a right-hander's.
+            for part in 0..7 {
+                for sign in [1.0, -1.0] {
+                    let mut sh = shape;
+                    match part {
+                        0 => sh.spin_axis_deg += sign * e.spin_axis_deg,
+                        1 => sh.spin_rate *= 1.0 + sign * e.spin_rate_rel,
+                        2 => sh.efficiency = (sh.efficiency + sign * e.efficiency).clamp(0.05, 1.0),
+                        3 => sh.speed += sign * e.speed,
+                        4 => sh.spin_axis_deg += sign * own.spin_axis_deg,
+                        5 => sh.spin_rate *= 1.0 + sign * own.spin_rate_rel,
+                        _ => sh.speed += sign * own.speed,
+                    }
+                    let q = at(&sh);
+                    let who = (part >= 4) as usize;
+                    var[who][0] += 0.5 * (q.0 - base.0) * (q.0 - base.0);
+                    var[who][1] += 0.5 * (q.1 - base.1) * (q.1 - base.1);
+                }
+            }
+            batter::BreakDoubt { picture: var[0].map(m::sqrt), pitch: var[1].map(m::sqrt) }
+        })
+        .collect()
+}
+
 /// Scouting models built from believed shapes = true shape + per-type offsets.
 pub fn build_scouting_offsets(env: &FlightEnv, p: &PitcherAttrs, arsenal: &[ArsenalPitch], zone: &Zone, offsets: &[[f64; 4]]) -> Scouting {
     build_scouting_seeded(env, p, arsenal, zone, offsets, None)
@@ -248,7 +300,7 @@ pub fn build_scouting_seeded(
         let d = decompose(s.w, s.v);
         let md = d.magnus_dir;
         let sig = spin_signature(md.x, md.z, d.efficiency, bb_math::units::radps_to_rpm(s.w.norm()));
-        types.push(type_model(a.def.ty, tr, sig));
+        types.push(type_model(a.def.ty, tr, sig, batter::BelievedPitch { shape, yaw: a2.yaw, elev: a2.elev }));
         usage.push(a.usage.iter().sum::<f64>() / 4.0);
     }
     Scouting { types, usage }
@@ -534,14 +586,14 @@ fn body_hit(mu: &Matchup, tr: &bb_physics::flight::Trajectory) -> bool {
 
 /// Simulate one pitch at `count`, with the batter's scouting models `sc`.
 pub fn simulate_pitch(mu: &Matchup, sc: &Scouting, count: Count, seed: u64, play: u32) -> PitchRecord {
-    let bs = vec![mu.perception.break_sigma; sc.types.len()];
+    let bs = break_doubt(mu, sc);
     simulate_pitch_ctx(mu, sc, count, seed, play, &bs, None, None)
 }
 
 /// [`simulate_pitch`] with per-type break-spread beliefs (from in-game adaptation) and the
 /// previous pitch type seen in this plate appearance (sequence prior, agent-models §3.1).
 #[allow(clippy::too_many_arguments)]
-pub fn simulate_pitch_ctx(mu: &Matchup, sc: &Scouting, count: Count, seed: u64, play: u32, break_sigma: &[f64], prev_read: Option<PitchType>, last_speed: Option<f64>) -> PitchRecord {
+pub fn simulate_pitch_ctx(mu: &Matchup, sc: &Scouting, count: Count, seed: u64, play: u32, break_sigma: &[batter::BreakDoubt], prev_read: Option<PitchType>, last_speed: Option<f64>) -> PitchRecord {
     let intent = choose_pitch(mu, count, seed, play);
     let def = &mu.arsenal.iter().find(|a| a.def.ty == intent.ty).unwrap().def;
     let plan = plan_release_seeded(&mu.env, &mu.pitcher, def, &intent, mu.aim_guess(&intent)).expect("reachable target");
@@ -580,7 +632,7 @@ pub fn simulate_pitch_ctx(mu: &Matchup, sc: &Scouting, count: Count, seed: u64, 
     let (wp, wi) = (m::sqrt(pc.persistent_share), m::sqrt(1.0 - pc.persistent_share));
     let bias = batter::BiasPrior { ang: pc.sigma_ang * kp * wp, tau_rel: pc.weber * wp, curve: batter::CURVE_WEBER };
     let mut bank = Bank::new_anchored(sc, &prior, &rel_obs, eye, break_sigma, bias, last_speed, &location_beliefs(mu, count));
-    let prior0: Vec<[(f64, f64); 3]> = bank.hyps.iter().map(|h| [0, 1, 2].map(|i| (h.believed()[i], m::sqrt(h.p[i][i])))).collect();
+    let prior0: Vec<[(f64, f64); 3]> = bank.hyps.iter().map(|h| { let (at, cov) = (h.plate().to_array(), h.plate_cov()); [0, 1, 2].map(|i| (at[i], m::sqrt(cov.r[i][i]))) }).collect();
     let d = decompose(release.w, release.v);
     let true_sig = spin_signature(d.magnus_dir.x, d.magnus_dir.z, d.efficiency, bb_math::units::radps_to_rpm(release.w.norm()));
     let spin_z = [pr.truncated_normal(4.0), pr.truncated_normal(4.0), pr.truncated_normal(4.0)];
@@ -880,7 +932,7 @@ pub fn simulate_pa(mu: &Matchup, seed: u64, first_play: u32) -> PaRecord {
     let mut count = Count::default();
     let mut pitches = Vec::new();
     let mut play = first_play;
-    let bs = vec![mu.perception.break_sigma; sc.types.len()];
+    let bs = break_doubt(mu, sc);
     loop {
         let prev = pitches.last().map(|p: &PitchRecord| p.read);
         let last_v = pitches.last().map(|p: &PitchRecord| p.perceived_speed);
@@ -1076,14 +1128,14 @@ pub fn simulate_times_through(mu: &Matchup, seed: u64, game: u32, times: u32, on
     for t in 0..times {
         let seeds = (mu.aim_seeds.len() == mu.arsenal.len()).then_some(mu.aim_seeds.as_slice());
         let sc = build_scouting_seeded(&mu.env, &mu.pitcher, &mu.arsenal, &mu.zone, &mem.offsets, seeds);
+        let doubt0 = break_doubt(mu, &sc);
         let first_play = game * 100_000 + t * PA_PLAY_STRIDE;
         let mut count = Count::default();
         let mut pitches = Vec::new();
         let mut play = first_play;
         let result = loop {
-            let bs: Vec<f64> = (0..mu.arsenal.len())
-                .map(|k| if adapt { mem.break_sigma(k, mu.perception.break_sigma, ETA) } else { mu.perception.break_sigma })
-                .collect();
+            // (Exposure narrows his doubt by the memory's own law, as a share of where it starts.)
+            let bs: Vec<batter::BreakDoubt> = doubt0.iter().enumerate().map(|(k, d)| if adapt { batter::BreakDoubt { picture: d.picture.map(|s| mem.break_sigma(k, s, ETA)), pitch: d.pitch } } else { *d }).collect();
             let prev = pitches.last().map(|p: &PitchRecord| p.read);
             let last_v = pitches.last().map(|p: &PitchRecord| p.perceived_speed);
             let rec = simulate_pitch_ctx(mu, &sc, count, seed, play, &bs, prev, last_v);

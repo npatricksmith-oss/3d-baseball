@@ -1280,7 +1280,9 @@ mod tests {
                         assert!(a.agent & 0x80 != 0, "holder {:#x} is not a fielder", a.agent);
                         (0..3).map(|j| (f.ball[j] - a.pos[j] - if j == 2 { 1.2 } else { 0.0 }).powi(2)).sum::<f32>().sqrt()
                     };
-                    assert!(near(&f) < 2.0, "play {} at {t:.2} s: the ball is {} m from its holder", info.play_index, near(&f));
+                    // A man set on a bag takes a throw on a force up to 2.1 m from the bag (the
+                    // stretch, 2026-12-06), and stands up to a stride from its middle.
+                    assert!(near(&f) < 2.5, "play {} at {t:.2} s: the ball is {} m from its holder {:#x}; ball {:?}, holder {:?} ({text})", info.play_index, near(&f), f.holder, f.ball, f.actors[..f.n_actors as usize].iter().find(|a| a.agent as i32 == f.holder).map(|a| a.pos));
                     held += 1;
                     if f.release_in_s > 0.0 && f.release_in_s < 0.1 && t + f.release_in_s + 0.3 < info.duration_s {
                         let mut g = BbFrame::default();

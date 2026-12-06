@@ -57,7 +57,8 @@ class UMaterialInterface;
  *               -BbBenchSeconds=<s> (log frame rate and memory, then quit)
  *               -BbStagingLog (log each reset, each player leaving the field and each throw's
  *               first animation phase as BB_RESET / BB_EXIT / BB_THROW, a BB_STAGING summary, and
- *               the view from behind home on a ball in play as BB_CAM, four times a second of play)
+ *               the view from behind home on a ball in play as BB_CAM, four times a second of play, and the
+ *               size on screen of the shadow of a ball in the air as BB_SHADOW, ten times a second)
  *               -BbRushAt=<s> (press Enter once, that many seconds in; logs BB_RUSH)
  *               -BbReplayAt=<s> (press R twice that many seconds in, F six seconds later; logs BB_REPLAY)
  *               -BbSaveAt=<s> (press S that many seconds in and Save a second later; logs BB_SAVE)
@@ -251,6 +252,8 @@ private:
 		bool bStaged = false;
 		/** Walking off the field: no baseball motions. */
 		bool bExiting = false;
+		/** Between pitches: his planned move ends in the batter's box (he is the next batter). */
+		bool bToPlate = false;
 		/** Under way on the planned path (set off and not yet arrived). */
 		bool bMoving = false;
 		/** Turned to face along the path (a move long enough to turn for, from just before
@@ -276,6 +279,10 @@ private:
 		bool bCatch = false;
 		float CatchDt = 0.f;
 		FVector CatchAt = FVector::ZeroVector;
+		/** He stands on a base as he takes it (within BagStandM of it): where the bag is. A
+		 *  ball taken well out from the bag is stretched for (BbMotion::FFieldIn::Bag). */
+		bool bBag = false;
+		FVector BagAt = FVector::ZeroVector;
 		/** He is to take a batted ball later in this play (not yet reached it): where. He
 		 *  turns to face that spot rather than to the wander of a slow first step. */
 		bool bPending = false;
@@ -420,6 +427,11 @@ private:
 	TMap<uint16, float> AwardedLeadEnd;
 	/** The glove sets out for the ball this long before the catch and is there this long
 	 *  before it; it stays this long after, and has come in to the hands by GloveInS. */
+	/** A man this near a base as he catches has a foot on it, m (the sim's own measure of a
+	 *  man on a bag is 0.6 m). */
+	static constexpr float BagStandM = 0.7f;
+	/** Moving faster than this he is arriving at the bag, not set on it: no stretch pose. */
+	static constexpr float BagStillCmps = 120.f;
 	static constexpr float GloveOutS = 0.36f;
 	static constexpr float GloveThereS = 0.04f;
 	static constexpr float GloveStayS = 0.10f;
@@ -475,6 +487,9 @@ private:
 	float ResetWalkWithinM = 6.f;
 	float ResetMaxSeconds = 6.f;
 	float ResetEnterMaxM = 30.f;
+	/** How far from the box the next batter is when he is first seen, coming from the
+	 *  on-deck circle: inside ResetWalkWithinM, so he walks. */
+	float BatterEnterM = 5.5f;
 	float ResetThrowMps = 22.f;
 	bool bReset = false;
 	float ResetTime = 0.f;
@@ -561,17 +576,24 @@ private:
 	 *  ball's own size, as the sun's shadow of a ball is. Close to the camera it stays this size. */
 	static constexpr float BallShadowM = BallDrawnM;
 	/** Minimum width of the shadow of a distant ball on the ground, as a share of the view
-	 *  width (about 5.6 px at 1600 px). The ball's height scales this floor. */
+	 *  width (about 5.6 px at 1600 px). The ball's height scales this floor
+	 *  (BallShadowLowScale to BallShadowHighScale). */
 	static constexpr float BallShadowViewShare = 0.0035f;
 	/** Fraction of the shadow radius over which the rim fades to transparent. */
 	static constexpr float BallShadowSoftFrac = 0.3f;
 	/** The shadow's size follows the ball's height (owner, 2026-11-15). At or below
 	 *  BallShadowNoneM (the ball's centre resting or rolling on the ground, with a little room
-	 *  for low skips) there is none; it opens to the sizes above by BallShadowFullM, and grows
-	 *  to BallShadowHighScale times that by BallShadowHighM, so a high fly's shadow is the
-	 *  largest and closes up as the ball comes down. */
+	 *  for low skips) there is none; it opens to BallShadowLowScale times the sizes above by
+	 *  BallShadowFullM, and grows to BallShadowHighScale times them by BallShadowHighM, so a
+	 *  high fly's shadow is the largest and closes up as the ball comes down.
+	 *  A pitch, a throw and a low liner fly at 0.5 to 2 m: until 2026-12-06 the shadow opened
+	 *  only by 2 m and at 1.0 times the floor, so under them it was 2 to 4 px wide and a
+	 *  pixel tall, and the owner saw none (observations.md, "ball shadow missing"). Now it is
+	 *  open by half a metre and 1.4 times the floor there (about 8 x 2.3 px on a pitch from
+	 *  the centre-field camera at 1600 px). A high fly's is as it was. */
 	static constexpr float BallShadowNoneM = 0.12f;
-	static constexpr float BallShadowFullM = 2.0f;
+	static constexpr float BallShadowFullM = 0.5f;
+	static constexpr float BallShadowLowScale = 1.4f;
 	static constexpr float BallShadowHighM = 30.0f;
 	static constexpr float BallShadowHighScale = 2.5f;
 	/** Most the shadow is drawn longer along the line of sight than across it. A camera low
@@ -624,6 +646,13 @@ private:
 	FVector BatKnob = FVector::ZeroVector, BatTip = FVector(0, 0, 86);
 	bool bBatSim = false, bBatHeld = false;
 	uint16 BatHolder = 0xFFFF;
+	/** The batter on his way to the plate between pitches brings his bat (owner, 2026-12-05:
+	 *  "the bat just appears out of nowhere"): the figure carrying it this frame, or -1. He
+	 *  has it in his throwing hand, CarryGripCm up from the knob, the barrel ahead of him
+	 *  and down (CarryAxis, his own frame: +Y the way he faces, +X his left). */
+	int32 BatCarrier = -1;
+	static constexpr double CarryGripCm = 30.0;
+	static inline const FVector CarryAxis = FVector(-0.10, 0.80, -0.59);
 	/** Batter kinematic phase scalars (FSwingIn) and eased eye target. */
 	float BatSwingW = 0.f, BatLoad = 0.f, BatLift = 0.f, BatStride = 0.f, BatPlant = 0.f, BatEarlyOpen = 0.f, BatFollow = 0.f, BatWaggle = 0.f, BatRest = 1.f;
 	FVector BatLook = FVector::ZeroVector;
@@ -694,6 +723,8 @@ private:
 	float CamZoomVel = 0.f;
 	/** How far back toward HomeCamFarAtM the camera now is, 0 to 1. */
 	float CamBack = 0.f;
+	/** -BbStagingLog: the wall time of the last BB_SHADOW line. */
+	double ShadowLogAt = -1.0;
 	/** -BbStagingLog: the play time of the last BB_CAM line. */
 	float CamLogT = -1e9f;
 	bool bBallInPlay = false;

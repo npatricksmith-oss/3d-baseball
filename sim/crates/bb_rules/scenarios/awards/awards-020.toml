@@ -3,8 +3,8 @@ title = "A fly already ruled fair that leaves the field in flight over foul grou
 rules = ["rules-spec 7.2", "OBR 5.05(a)(8)"]
 milestone = "M4"
 tags = ["awards", "groundrule", "outofplay"]
-# The sim sends no glove-deflection fact yet, so it cannot produce this play; the ruling is
-# pinned here. The fair ruling comes from the ball passing third on the fair side.
+# Here the fair ruling comes from the ball passing third on the fair side; fairfoul-008 is
+# the same award with the ruling from the fielder's touch (the fact the sim sends).
 [initial]
 inning = 2
 half = "top"
