@@ -4,6 +4,8 @@
 //! in the putout sequence). Also counts throws on those plays, outs by start and base, plays
 //! that ran to the time limit, and the longest play. `-- [games] [set]`: the standard sets are
 //! `300 0` and `300 1000` (seeds set·1 000 003 + i, as `sim-cli games`).
+//! With `BB_RUNDOWN_TRACE=1` the sim also prints a line to stderr when each runner's rundown
+//! begins and ends (seed, play, runner, time, where he is, out or scored, throws so far).
 use bb_rules::{Event, Input, OutKind, ReleaseKind};
 use std::collections::BTreeMap;
 

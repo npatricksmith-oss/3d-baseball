@@ -19782,8 +19782,9 @@ mod tests {
         assert!(((sim.t - t0) - expected).abs() < 3.0 * DT, "took {:.3} s, expected {expected:.3} s", sim.t - t0);
     }
 
-    // Until the rundown (TASKS.md, Q11), a runner can reverse once between bases. This
-    // prevents the defense from keeping him between the same bases until the play times out.
+    // Outside a rundown (agent-models §6.4, "The rundown"), a runner can reverse once between
+    // bases. This prevents the defense from keeping him between the same bases until the play
+    // times out.
     #[test]
     fn a_runner_turns_round_once_between_bases() {
         let fx = fixture(&[(0x0007, 2)]);
@@ -19804,6 +19805,105 @@ mod tests {
         assert!(sim.runner_relook(1));
         assert_eq!(sim.r[1].goal, 3, "he has turned once already: he stays committed");
         assert_eq!(sim.r[1].turns, MAX_TURNS);
+    }
+
+    // Seed 176 play 13 (main d3ee642): a runner from first who stopped at second came to rest
+    // 8.6e-7 m short of the bag by rounding in the path sum. He was frozen there without
+    // touching it, the rules engine held him between bases, and the play ran to its time
+    // limit. A runner at rest within rounding of the bag he is going to stands on it: the play
+    // ends with every runner on a base.
+    #[test]
+    fn a_runner_stopped_within_rounding_of_his_base_touches_it() {
+        let fx = fixture(&[(9, 1)]);
+        let inp = input(&fx, vec![RunnerIn { id: fx.st.batter, base: 0, speed: 8.2, tau_s: bb_agents::running::LEAGUE_TAU_S }, RunnerIn { id: 9, base: 1, speed: 8.2, tau_s: bb_agents::running::LEAGUE_TAU_S }]);
+        let mut st = fx.st.clone();
+        let mut sim = traffic_sim(&inp, &mut st);
+        (sim.r[1].s, sim.r[1].v, sim.r[1].direction, sim.r[1].goal) = (54.86399913718, 0.0, 1.0, 2);
+        for _ in 0..30 {
+            sim.move_runners();
+            sim.t += DT;
+            if sim.done {
+                break;
+            }
+        }
+        let t = sim.t;
+        sim.emit(Input::PlayEndCheck { t });
+        assert!(!sim.out.events.iter().any(|e| matches!(e, Event::RulesWarning { .. })), "events {:?}", sim.out.events);
+        assert!(sim.done, "the play ends: runner at {:.9} bases, bases {:?}", sim.r[1].s / BASE_L, sim.st.bases);
+    }
+
+    /// The rundown throw's race (`rundown_throw_outs`) against bounds from the runner's legs
+    /// alone. A runner coming at the receiver at 8 m/s from 4 m cannot stop short of him
+    /// (8²/2·4.75 = 6.7 m on top of 1 m in his reaction): with the ball in the receiver's
+    /// glove 0.2 s from now and the tag 0.25 s after it, he is out. A runner 25 m off at 3 m/s
+    /// stops within 1.4 m and runs away at a speed the receiver does not have: the receiver
+    /// cannot cover the 22 m in the 2 s window from rest (at most 7.9 × 2 = 15.8 m), so no out.
+    /// One standing still is no throw. And the gaps that give an out form one band: too close,
+    /// the runner is past the receiver and on the bag before the ball is there; too far, he has
+    /// room to stop and get away. An out is never again an out farther off once lost.
+    #[test]
+    fn the_rundown_throw_outs_bounds() {
+        let (rec, run) = ((7.9, 0.7), (TYPICAL_RUNNER_SPEED, RUNNER_TAU));
+        let see = RUNNER_CONTACT_REACT_S - RACE_SIGMA_S;
+        assert!(rundown_throw_outs(4.0, 8.0, RUNDOWN_FRONT_M, 0.2, 0.25, 1.2, see, rec, run));
+        assert!(!rundown_throw_outs(25.0, 3.0, RUNDOWN_FRONT_M, 0.2, 0.25, 1.2, see, rec, run));
+        assert!(!rundown_throw_outs(4.0, 0.0, RUNDOWN_FRONT_M, 0.2, 0.25, 1.2, see, rec, run));
+        for v in [3.0, 5.0, 7.0] {
+            let outs: Vec<bool> = (4..=120).map(|i| rundown_throw_outs(i as f64 * 0.25, v, RUNDOWN_FRONT_M, 0.4, 0.25, 1.2, see, rec, run)).collect();
+            let first_out = outs.iter().position(|&o| o).expect("some gap gives an out");
+            let last_out = outs.iter().rposition(|&o| o).unwrap();
+            assert!(outs[first_out..=last_out].iter().all(|&o| o), "v {v}: the outs are not one band: {outs:?}");
+            assert!(last_out < outs.len() - 1, "v {v}: a 30 m gap is no out");
+        }
+    }
+
+    /// The rundown chase (`rundown_chase_catches`). A runner running into the man with the ball
+    /// at 5 m/s from 6 m needs 2.6 m to stop (5²/2·4.75) and is tagged. A runner 3 m ahead of
+    /// him, both from rest, running away: the holder's quicker start gains him under 0.1 m on
+    /// the runner's faster legs, so the runner reaches his base 20 m on.
+    #[test]
+    fn the_rundown_chase_catches_only_a_runner_who_cannot_get_away() {
+        let (hold, run) = ((7.9, 0.7), (TYPICAL_RUNNER_SPEED, RUNNER_TAU));
+        assert!(rundown_chase_catches(6.0, -5.0, 0.0, 20.0, 0.0, 1.2, hold, run));
+        assert!(!rundown_chase_catches(3.0, 0.0, 0.0, 20.0, 0.0, 1.2, hold, run));
+        let gain = (0..600).map(|i| i as f64 * DT).map(|t| run_dist_from(t, 0.0, hold.0, hold.1) - run_dist_from(t, 0.0, run.0, run.1)).fold(0.0, f64::max);
+        assert!(gain < 0.1, "holder gains {gain:.3} m");
+    }
+
+    /// A runner from second caught between second and third (agent-models §6.4, "The
+    /// rundown"), the third baseman with the ball on the line behind him toward third, the man
+    /// covering second in front of his bag. Standing still, the runner draws no throw: the
+    /// holder runs at him (Martinez: zero throws is best). Running hard at the receiver from
+    /// 7 m away, he cannot stop short of him: the holder throws to him.
+    #[test]
+    fn the_holder_runs_a_trapped_runner_down_and_throws_when_the_throw_puts_him_out() {
+        const R: AgentId = 0x0007;
+        const B3: usize = 4;
+        let fx = fixture(&[(R, 2)]);
+        let inp = input(&fx, vec![RunnerIn { id: fx.st.batter, base: 0, speed: 8.2, tau_s: bb_agents::running::LEAGUE_TAU_S }, RunnerIn { id: R, base: 2, speed: 8.2, tau_s: bb_agents::running::LEAGUE_TAU_S }]);
+        let setup = |sim: &mut Sim, s: f64, v: f64| {
+            (sim.r[1].s, sim.r[1].v, sim.r[1].direction, sim.r[1].goal) = (s, v, -1.0, 2);
+            held_at(sim, B3, path_pos(2.0 * BASE_L + 13.0));
+            sim.secured_at = sim.t - 1.0;
+            sim.f[B3].vel = Vec3::ZERO;
+            let rec = (0..9).find(|&i| i != B3 && sim.f[i].role == Role::Cover(2)).expect("a man covers second");
+            sim.f[rec].pos = path_pos(2.0 * BASE_L + RUNDOWN_FRONT_M);
+            sim.f[rec].target = sim.f[rec].pos;
+            sim.f[rec].vel = Vec3::ZERO;
+            rec
+        };
+        let mut st = fx.st.clone();
+        let mut sim = traffic_sim(&inp, &mut st);
+        setup(&mut sim, 2.0 * BASE_L + 10.0, 0.0);
+        sim.holder_act();
+        assert!(sim.out.released.is_empty(), "no throw at a runner standing still");
+        assert!(sim.f[B3].chase_runner, "the holder runs at him");
+        let mut st = fx.st.clone();
+        let mut sim = traffic_sim(&inp, &mut st);
+        let rec = setup(&mut sim, 2.0 * BASE_L + 10.0, 7.0);
+        sim.holder_act();
+        assert!(matches!(sim.ball, Ball::Thrown { receiver, .. } if receiver == rec), "thrown to the man at second: {:?}", sim.ball);
+        assert_eq!(sim.f[B3].role, Role::Cover(3), "the thrower goes back to cover his own end");
     }
 
     // Codex runner-reads recheck P2-4 (`review_cap_refuses_believed_safe_escape`): a runner
