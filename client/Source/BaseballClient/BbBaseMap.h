@@ -84,6 +84,56 @@ namespace BbBaseMap
 		TArray<FDot> Dots;
 	};
 
+	/** Whether actor A of a sampled frame is a runner on the bases at that moment, with the
+	 *  first Called of the play's out calls already made: not a fielder, not the batter still
+	 *  in his box or a runner who has scored (within HomeHideM of the plate), and not called out. */
+	inline bool OnBases(const BbActor& A, const BbPlayInfo& Info, int32 Called)
+	{
+		if ((A.agent & 0x80) || A.pos[0] * A.pos[0] + A.pos[1] * A.pos[1] <= HomeHideM * HomeHideM)
+		{
+			return false;
+		}
+		for (int32 C = 0; C < Called && C < BB_MAX_CALLS; ++C)
+		{
+			if (Info.calls[C].runner == A.agent)
+			{
+				return false;
+			}
+		}
+		return true;
+	}
+
+	/** How many of the play's out calls the umpire has made by play time T. */
+	inline int32 CalledBy(const BbPlayInfo& Info, float T)
+	{
+		int32 Called = 0;
+		while (Called < (int32)Info.n_calls && Called < BB_MAX_CALLS && T >= Info.calls[Called].t_s)
+		{
+			++Called;
+		}
+		return Called;
+	}
+
+	/** Whether anyone is on the bases at play time T of a play that began with OutsBefore outs,
+	 *  from the sampled frame F alone and the calls made so far (nothing of how the play ends):
+	 *  false once the third out has been called. */
+	inline bool AnyOnBases(const BbFrame& F, const BbPlayInfo& Info, int32 OutsBefore, float T)
+	{
+		const int32 Called = CalledBy(Info, T);
+		if (OutsBefore + Called >= 3)
+		{
+			return false;
+		}
+		for (uint32 I = 0; I < F.n_actors && I < BB_MAX_ACTORS; ++I)
+		{
+			if (OnBases(F.actors[I], Info, Called))
+			{
+				return true;
+			}
+		}
+		return false;
+	}
+
 	/** The map at play time T from the sampled frame F, for a play whose summary is Info and
 	 *  which began with the runners BasesBefore (bit 0 first ... bit 2 third) and OutsBefore outs.
 	 *  Every actor without the fielder bit (0x80) is a runner, but not drawn (nor does he light a
@@ -101,11 +151,7 @@ namespace BbBaseMap
 	{
 		Out.Lit = 0;
 		Out.Dots.Reset();
-		int32 Called = 0;
-		while (Called < (int32)Info.n_calls && Called < BB_MAX_CALLS && T >= Info.calls[Called].t_s)
-		{
-			++Called;
-		}
+		const int32 Called = CalledBy(Info, T);
 		if (OutsBefore + Called >= 3)
 		{
 			return;
@@ -128,16 +174,7 @@ namespace BbBaseMap
 		{
 			const uint16 Agent = F.actors[I].agent;
 			const float* P = F.actors[I].pos;
-			if ((Agent & 0x80) || P[0] * P[0] + P[1] * P[1] <= HomeHideM * HomeHideM)
-			{
-				continue;
-			}
-			bool bOut = false;
-			for (int32 C = 0; C < Called; ++C)
-			{
-				bOut |= Info.calls[C].runner == Agent;
-			}
-			if (bOut)
+			if (!OnBases(F.actors[I], Info, Called))
 			{
 				continue;
 			}

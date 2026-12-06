@@ -645,9 +645,11 @@ private:
 	// the outfield is zoomed in on slowly, to see the outfielder play it, and the view opens
 	// out again as the ball comes back to the infield. Sim frame, m; Unreal's field of view
 	// (across the picture), degrees.
-	/** Where the camera sits, and what the wide view looks at. */
-	static constexpr double HomeCamAtM[3] = { 0.0, -15.0, 8.0 };
-	static constexpr double HomeCamLookM[3] = { 0.0, 16.0, 0.0 };
+	/** Where the camera sits, and what the wide view looks at. Higher since the owner saw it
+	 *  moving (2026-12-06; it was 8 m up, looking at a point 16 m out), and tilted down to
+	 *  match, so the plate umpire is still in the bottom of the picture. */
+	static constexpr double HomeCamAtM[3] = { 0.0, -15.0, 12.0 };
+	static constexpr double HomeCamLookM[3] = { 0.0, 12.0, 0.0 };
 	static constexpr float HomeCamWideFov = 70.f;
 	/** A ball that comes back behind the plate (a throw past the catcher) would pass under
 	 *  the close spot: the camera draws back to this one, above and behind the backstop, as
@@ -657,13 +659,17 @@ private:
 	/** How far the wide view turns toward a ball in the infield: this share of the way from
 	 *  HomeCamLookM to the ball (the whole infield is in the picture already). */
 	static constexpr float HomeCamInfieldFollow = 0.35f;
+	/** Following a ball up the field, the wide view keeps the plate at least this far above
+	 *  the bottom edge of the picture, degrees. */
+	static constexpr float HomeCamPlatePadDeg = 4.f;
 	/** The outfield, for the zoom: none of it with the ball this far from home or nearer
 	 *  (about where the infield dirt ends), all of it from the second distance out, m. */
 	static constexpr float HomeCamOutFromM = 45.f, HomeCamOutFullM = 75.f;
 	/** Zoomed in, the picture is this wide where the ball is, m (a player then stands about
-	 *  a seventh of its height), and no lens is longer than HomeCamTightFov. */
-	static constexpr float HomeCamOutViewM = 22.f;
-	static constexpr float HomeCamTightFov = 9.f;
+	 *  a fourteenth of its height), and no lens is longer than HomeCamTightFov. Half the zoom
+	 *  it first had (owner, 2026-12-06; it was 22 m across and 9 degrees). */
+	static constexpr float HomeCamOutViewM = 44.f;
+	static constexpr float HomeCamTightFov = 18.f;
 	/** The ball and the nearest outfielder both stay in the picture, the look point half-way
 	 *  between them: the lens is at least this many times the angle between the two, plus
 	 *  HomeCamKeepPadDeg each side. */
@@ -672,6 +678,18 @@ private:
 	 *  about 2.5 / rate seconds): slowly in, a little quicker out so that the bases are in
 	 *  the picture by the time a throw reaches them. */
 	static constexpr float HomeCamZoomInRate = 1.8f, HomeCamZoomOutRate = 2.6f;
+	/** A throw in from the outfield with anyone on the bases (owner, 2026-12-06): from the
+	 *  moment it leaves the outfielder's hand the view goes back to the wide one, without
+	 *  waiting for the ball to come in, over HomeCamThrowOpenS and at this quicker rate, so
+	 *  the runners are in the picture while the throw is in the air. */
+	static constexpr float HomeCamThrowOutRate = 5.f, HomeCamThrowOpenS = 0.4f;
+	/** The last fielder to hold the ball in this play (his agent id), or -1. */
+	int32 CamLastHolder = -1;
+	/** An outfielder's throw has left his hand with someone on the bases, and no outfielder
+	 *  has had the ball since. */
+	bool bCamThrowIn = false;
+	/** How far the view has gone back to the wide one for that throw, 0 to 1. */
+	float CamOpen = 0.f;
 	/** How fast the lens is now changing: the rate of change of the logarithm of its angle, 1/s. */
 	float CamZoomVel = 0.f;
 	/** How far back toward HomeCamFarAtM the camera now is, 0 to 1. */
