@@ -4,7 +4,7 @@ The owner's list of what he has seen and wants, with where each stands. The lett
 
 `[x]` done · `[~]` partly done (the note says what is left) · `[ ]` not started
 
-**Last updated:** 2026-11-30
+**Last updated:** 2026-12-05
 
 # Added 2026-11-16
 
@@ -168,3 +168,9 @@ Fielding:
 # The pitching motion, 2026-12-01
 
 - [~] agy just completed a session to modify the pitching motion. it's a bit lackluster. Make the pitcher more realistic and more fluid. for example, the front leg goes immediately toward home plate. The hips never rotate until release. There's more but I bet you can figure it out. *Rebuilt 2026-12-01 from your four videos: the foot comes down beside the back leg before it goes out, the hips open before the front foot lands and the chest follows, the arm no longer holds a pose, the back leg swings round and lands. Left: you have not watched it yet; the stride is a little short (78% of his height) and the back foot lands sooner than a real pitcher's.*
+
+# Added 2026-12-05
+
+- [ ] Ball shadow seems to be lost or missing (except for foul balls?).
+- [ ] First basemen need to stretch for the ball thrown to them for force outs at first base. *Same as 86 and 3 above; now at the top of the task list.*
+- [ ] When a batter walks up to home plate he should bring the bat with him. Currently, the bat just appears out of nowhere.

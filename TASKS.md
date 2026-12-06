@@ -1,6 +1,6 @@
 # Task List
 
-**Last updated:** 2026-12-05 (speed anchoring merged)
+**Last updated:** 2026-12-05 (speed anchoring merged; owner's three items at the top)
 
 What is next and what is open. Other files hold the rest:
 
@@ -17,13 +17,21 @@ Status: `[ ]` not started · `[~]` partly done · `[?]` needs an owner decision
 
 ## Resume here (2026-12-05)
 
-**State.** Main: the last pitch's speed moves his clock, not his type read; take/sit shares refitted on 450 games (merged 2026-12-05; [note §39](docs/calibration/2026-12-01-plate-discipline-remeasure.md), [review](docs/reviews/2026-12-05-opus-anchor-review.md)). Runs 3.71 [3.69], K 19.4%, BB 12.7%.
+**State.** Main: glove muffs merged, then the last pitch's speed moves his clock, not his type read, with take/sit shares refitted on 450 games (2026-12-05; [note §39](docs/calibration/2026-12-01-plate-discipline-remeasure.md), [review](docs/reviews/2026-12-05-opus-anchor-review.md)). Runs RUNS_HERE.
 
-**Next.** Edge swings low at every count; K 3 low and BB 4 high are the same gap (he chases 16%, MLB 28%; §37–§39). Leads: his doubt across the plate a quarter too small (`type_read_probe` J); an edge swing's worth to him (§31). Deferred: type-read review P3-3, P3-6; anchor review P3-4 (the speed he carries to the next pitch holds what is left of the pull; on a take he stops reading at commit); `ANCHOR` unsourced (leads in §39); spin likelihood (§38); integer-tick sampler; heart-swing test; check-swing stop; `CURVE_WEBER` 0.15/0.40.
+**Next, in order.** First the owner's three items in the next section. Then: edge swings low at every count; K 3 low and BB 4 high are the same gap (he chases 16%, MLB 28%; §37–§39). Leads: his doubt across the plate a quarter too small (`type_read_probe` J); an edge swing's worth to him (§31). Deferred: type-read review P3-3, P3-6; anchor review P3-4 (the speed he carries to the next pitch holds what is left of the pull; on a take he stops reading at commit); `ANCHOR` unsourced (leads in §39); spin likelihood (§38); integer-tick sampler; heart-swing test; check-swing stop; `CURVE_WEBER` 0.15/0.40.
 - **Delivery:** rebuilt 12-01; owner to watch.
 - Swing motion: per-batter stance, style; no strip frame of recovery or check swing.
 
 **Open (ledger §5):** double plays 13% (MLB 9.8%).
+
+---
+
+## Owner's items first (2026-12-05)
+
+- [ ] **Ball shadow missing** except, he thinks, on fouls. Also none on a pitch or throw back (5593/18). Client.
+- [ ] **First baseman stretches on a force at first**: foot on the bag, lead foot and glove out to catch it sooner (plays 86, 5593/3). Sim (catch point) and client (pose).
+- [ ] **Batter carries his bat to the plate**; today it appears from nowhere. Client.
 
 ---
 
@@ -50,7 +58,7 @@ One `sim/crates/bb_game/src/live.rs` job at a time. Each job gets a ledger row a
 - [ ] The rundown (Q11), on its own branch. A stand-in exists. Two small points from the runner-decision review wait for it.
 - [ ] A runner stops dead standing at a base he holds, at 8 m/s (the sim brakes him only going back). A runner put out short of the bag leaves the picture, so there is no slide into a tag.
 - [ ] First to home on a double ([note](docs/calibration/2026-12-03-first-home-on-double.md)): 0–1 out 16–21% vs 29–32%; held runner waits for the landing (§4).
-- [~] **Hard liners at an outfielder** ([note](docs/calibration/2026-12-05-hard-liners-at-of.md) §6): catch at eye height merged; left: muffs 2.5% vs MLB 0.3%. **Pop-up spin flip** (P3-1): 7 m short.
+- [ ] **Glove** ([note](docs/calibration/2026-12-05-glove-muffs.md) §6): pitchers 2.7% (MLB 0.85%). **Pop-up spin flip** (P3-1): 7 m short.
 - [ ] Scorer: batter out for passing before a fly is caught is scored a single (review 2026-12-03 P2-1); check OBR 9.05, 5.09(b)(9).
 - [ ] Owner's saved plays 65, 67, 68, 156 and "round first on a throw to the cutoff" (observations.md): going halfway on a fly, running through first, rounding first.
 - Waiting for ratings: per-runner caution and speed; τ refit to Statcast 90-ft splits (league top speed is 8.2 m/s; 27.0 ft/s is 8.23); the left/right home-to-first gap (0.17 s against 0.09 s).
@@ -58,23 +66,22 @@ One `sim/crates/bb_game/src/live.rs` job at a time. Each job gets a ledger row a
 ### 2. Fielding
 
 - [ ] Ground-ball hits .308 against .245.
-- [ ] **Approach follow-ups** ([approach note](docs/calibration/2026-11-20-approach.md) §7; [review](docs/reviews/2026-11-20-opus-approach-review.md)): outfield pickup-to-release 1.05 → 1.12 s from the honest braked take (can he brake at full reach when the planned speed is well above a stop?); first to third on singles 36.4% against 31.7% (Q32's across charge; the crow hop in the plan and the angle from contact did not move it); the pop-up hit rise is untraced; `outfield_round_base` ignores the runner's direction and the tag time (review P3-2); two tests partly restate their formula (P3-5); the typical-spin test's comment quotes probe medians (875/919/901) where the test itself reads 962 at 15°/105 mph, the cell to refit first (on D24 it missed by 1 rpm, 527 vs 758; the test now takes 48 games).
+- [ ] **Approach follow-ups** ([approach note](docs/calibration/2026-11-20-approach.md) §7; [review](docs/reviews/2026-11-20-opus-approach-review.md)): outfield pickup-to-release 1.05 → 1.12 s from the honest braked take (can he brake at full reach when the planned speed is well above a stop?); first to third on singles 36.4% against 31.7% (Q32's across charge; the crow hop in the plan and the angle from contact did not move it); the pop-up hit rise is untraced; `outfield_round_base` ignores the runner's direction and the tag time (review P3-2); two tests partly restate their formula (P3-5); the typical-spin test's comment quotes stale probe medians (refit the 15°/105 mph cell first).
 - [ ] A fielder who misses a catch stands still beside the dead ball for about a second before picking it up (approach review P3-7; seed 207 play 66; on main before the approach too; maybe the once-a-second recall).
 - [ ] Revisit the geometric routine-play gate using catch-probability bins (calibration-targets §4.6).
 - [ ] **Depth read follow-ups** ([note](docs/calibration/2026-11-24-depth-read.md) §7): the cue in the track's looks, the call's doubt, the runners' reads, a ball off a wall in the air; eye-height bob.
 - [ ] The rim's push is in fixed world axes (always toward home), not §5.4's collision; it slows outfield knock-downs ([review](docs/reviews/2026-11-23-rev-of-dive-of-ground-dive-review.md) P3-3).
-- [ ] **Bounce-track review, deferred** ([review](docs/reviews/2026-11-21-opus-bounce-track-review.md)). P3-1: `BOUNCE_SPIN_RPM` 1,000 rpm is unsourced and small for mis-hits (topspin read as backspin); source it from the contact model's spin spread about the typical-spin table (`examples/batted_spin.rs`), then recount the hop let-gos. P3-3: outfielders' error²/σ² about 1.4–1.6 after the bounce (the in-flight read's own over-confidence), and over 40% of their errors grow just after the bounce though the RMS falls. P3-4: the roll's â drift sits on both level axes though only its part along the roll moves the ball (about 0.3 m of σ across over 2 s). Pre-existing: a snapshot read of a ball at rest against the wall can put it beyond the wall.
+- [ ] **Bounce-track review, deferred** ([review](docs/reviews/2026-11-21-opus-bounce-track-review.md)). P3-1: `BOUNCE_SPIN_RPM` 1,000 rpm is unsourced and small for mis-hits (topspin read as backspin); source it from the contact model's spin spread about the typical-spin table (`examples/batted_spin.rs`), then recount the hop let-gos. P3-3: outfielders' error²/σ² about 1.4–1.6 after the bounce (the in-flight read's own over-confidence), and over 40% of their errors grow just after the bounce though the RMS falls. P3-4: roll drift on both level axes (review). Pre-existing: a read of a ball at rest on the wall can put it beyond the wall.
 - [ ] **The misplay on a ball still in the air** ([Fable review](docs/reviews/2026-11-17-fable-of-grounder-backup-review.md) P2-1). The outfield grounder rule (`outfielder_to_reconsider`) is shut while the ball is up and is looked at only when a call changes. In seed 43 play 74, all three outfielders leave a low fly that lands at (18, 57) and the second baseman goes; right field goes only at the 2.47 s recall and fields it at the wall. Suggested: open the gate for a ball in the air whose public first bounce is beyond `INFIELD_BREAK_R`, and look at it again when the ball comes down. Own branch, own ledger row.
-- [ ] A fixture test for that rule's positive case (review P3-3): a hard grounder through the hole with a known infield chaser; exactly one outfielder, the first by `publicly_before`, chases through a second of hearings, and the other two never do.
+- [ ] A fixture test for that rule's positive case (review P3-3): a hard grounder through the hole; exactly one outfielder (the first by `publicly_before`) chases.
 - [ ] **Throw choice between near-certain options.** Seed 5 play 201: the first baseman, one metre from the bag with the ball, tosses to the pitcher. Two near-certain outs differ by more than the 1e-9 tie threshold (the carry preference in `sim/crates/bb_game/src/live.rs`), so tiny differences decide. Owner's saved play seed 47638 play 0 (no throw from first to the pitcher covering) goes with it.
 - [ ] **"Seen him break"** (owner approved 2026-11-14; not built). A fielder sees a teammate start to move sooner than he hears his call. Move it in agent-models §5.7 from Proposed to decided; the time to notice is a named [E] parameter sourced from motion-onset data. Test case: seed 91689 play 5, where the centre and right fielders each pull up and the ball drops between them (`BB_DEBUG_COMM=1`, `cargo run -p bb_game --example trace_play -- 91689 5`).
-- [ ] Dives not taken on routine fly misses (`OF_DIVE_MIN_P`): 27 of 61 before the track-bias fix; count again first.
+- [ ] Dives not taken on routine fly misses (`OF_DIVE_MIN_P`); recount first.
 - [ ] From the track-bias review: the shortstop's liner velocity is still overconfident (error²/var 3.9); very short grounders are read conservatively ([tracking note §6](docs/calibration/2026-11-17-track-bias.md#6-what-is-still-off)).
-- [ ] No lost-ball state. The fly-hit deficit against matched catch-probability bins. An on-time caller displaced by a later teammate.
+- [ ] No lost-ball state. Fly-hit deficit vs catch-probability bins. An on-time caller displaced by a later one.
 - [ ] **Sim causes, plays 83, 89** ([note](docs/calibration/2026-11-30-fielder-anim.md)): early under a fly he catches at the 2.4 m ceiling; first steps loop 1.5 s; a 10 m feed goes 37 m/s from 1.8 m.
-- [ ] A receiver on a bag has no stretch for a wide throw (owner's saved plays 86, 5593/3).
 - [ ] Owner's seed-58186 play 9: an outfielder at the wall pulls up, hits it, feels for it with a hand or jumps (observations.md). Plays 58, 73, 89, 97: built (D24); 83, 86: open items above.
-- [ ] Owner's seed-5593 plays (observations.md): 52, fielders stop too quickly converging on a fly; 56, the third baseman neither tags nor throws to second, then throws to first. Client: 18, no ball shadow on a pitch.
+- [ ] Owner's seed-5593 plays (observations.md): 52, fielders stop too quickly converging on a fly; 56, the third baseman neither tags nor throws to second, then throws to first.
 - [ ] Owner's saved plays on throws and covering (observations.md): 56, 107, 142, 32 (set before throwing when there is time; trace how hurried each throw was before changing anything), 19, 52, 63, 159, 26, 68, 147.
 
 ### 3. Throws and judgment (owner, 2026-11-15)
