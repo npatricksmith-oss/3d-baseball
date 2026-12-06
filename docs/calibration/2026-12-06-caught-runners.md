@@ -55,4 +55,4 @@ Traced plays with `BB_DBG` prints (patch kept outside the repository).
 ## 5. Open
 
 - **Right side and the pitcher's throw to first.** After the fixes the runner stays on 27–37% of balls to the first and second basemen (MLB 1–3%) and goes on 5% of pitchers' throws to first (MLB 49%). His read says a direct throw to third beats him, and in the sim it often would. In MLB that throw is rare. Candidates: the fielder on the right side cannot see the runner behind him while he fields, so he takes the out at first; the runner's belief of that fielder's set-up omits the turn (`TYPICAL_TRANSFER` only); runners leave as the fielder commits to first, before the release. Needs a source first.
-- Runs: 3.62 → 3.73 [3.67 → 3.75]; see the ledger row.
+- Runs: 3.62 → 3.73 [3.67 → 3.81]; see the ledger row.
