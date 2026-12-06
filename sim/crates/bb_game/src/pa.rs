@@ -216,8 +216,8 @@ pub fn draw_offsets(p: &PitcherAttrs, arsenal: &[ArsenalPitch], e: &ModelError, 
 /// across and in height, m, for each arsenal pitch (agent-models §3.3, the prior of the break
 /// deviation). Not a parameter: it is what the errors his picture starts with (`ModelError`,
 /// when the matchup has one) and the pitcher's own pitch-to-pitch spin and speed
-/// (`motor::ReleaseNoise`) do to the type's flight, each moved by one SD from the same release
-/// and added in quadrature. A four-seam's 15° of axis doubt is 10 cm across (its lift turned
+/// (`motor::ReleaseNoise`) do to the type's flight, each moved by one SD to either side from
+/// the same release and added in quadrature. A four-seam's 15° of axis doubt is 10 cm across (its lift turned
 /// sideways); a changeup's is 11 cm in height. It was a flat 6 cm for every type and both
 /// directions [E] until 2026-12-06, which left him a quarter too sure of where a pitch would
 /// cross side to side (plate-discipline note §40).
@@ -243,21 +243,26 @@ pub fn break_doubt(mu: &Matchup) -> Vec<batter::BreakDoubt> {
             };
             let base = at(&shape);
             let mut var = [[0.0f64; 2]; 2];
+            // Each error is taken one SD to both sides and the two squared shifts averaged: a
+            // large turn of the axis moves the ball further one way than the other, and a
+            // left-hander's pitch is the mirror of a right-hander's.
             for part in 0..7 {
-                let mut sh = shape;
-                match part {
-                    0 => sh.spin_axis_deg += e.spin_axis_deg,
-                    1 => sh.spin_rate *= 1.0 + e.spin_rate_rel,
-                    2 => sh.efficiency = (sh.efficiency + e.efficiency).clamp(0.05, 1.0),
-                    3 => sh.speed += e.speed,
-                    4 => sh.spin_axis_deg += own.spin_axis_deg,
-                    5 => sh.spin_rate *= 1.0 + own.spin_rate_rel,
-                    _ => sh.speed += own.speed,
+                for sign in [1.0, -1.0] {
+                    let mut sh = shape;
+                    match part {
+                        0 => sh.spin_axis_deg += sign * e.spin_axis_deg,
+                        1 => sh.spin_rate *= 1.0 + sign * e.spin_rate_rel,
+                        2 => sh.efficiency = (sh.efficiency + sign * e.efficiency).clamp(0.05, 1.0),
+                        3 => sh.speed += sign * e.speed,
+                        4 => sh.spin_axis_deg += sign * own.spin_axis_deg,
+                        5 => sh.spin_rate *= 1.0 + sign * own.spin_rate_rel,
+                        _ => sh.speed += sign * own.speed,
+                    }
+                    let q = at(&sh);
+                    let who = (part >= 4) as usize;
+                    var[who][0] += 0.5 * (q.0 - base.0) * (q.0 - base.0);
+                    var[who][1] += 0.5 * (q.1 - base.1) * (q.1 - base.1);
                 }
-                let q = at(&sh);
-                let who = (part >= 4) as usize;
-                var[who][0] += (q.0 - base.0) * (q.0 - base.0);
-                var[who][1] += (q.1 - base.1) * (q.1 - base.1);
             }
             batter::BreakDoubt { picture: var[0].map(m::sqrt), pitch: var[1].map(m::sqrt) }
         })

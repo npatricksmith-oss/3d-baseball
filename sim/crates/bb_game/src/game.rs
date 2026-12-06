@@ -207,7 +207,8 @@ pub struct Game {
     writer: bb_schema::log::LogWriter,
     pending_rules: Vec<Event>,
     sc: Vec<Vec<Scouting>>,
-    bs: Vec<bb_agents::batter::BreakDoubt>,
+    /// The batter's doubt about each pitch's movement, per matchup (indexed as `mus`).
+    bs: Vec<Vec<bb_agents::batter::BreakDoubt>>,
     /// Each side's fielders, `[side][position − 1]`.
     fattrs: [[FielderAttrs; 9]; 2],
     runner_start: crate::live::RunnerStartParams,
@@ -258,7 +259,7 @@ impl Game {
         let log = step(&mut st, &Input::StartGame);
         // Scouting per batting slot, built once per game (model error per batter–pitcher pair).
         let sc: Vec<Vec<Scouting>> = (0..2u32).map(|side| (0..9u32).map(|slot| scouting_for_pa(&mus[mu_ix[side as usize][slot as usize]], seed, 9_000_000 + side * 100 + slot).into_owned()).collect()).collect();
-        let bs = crate::pa::break_doubt(&mus[0]);
+        let bs = mus.iter().map(crate::pa::break_doubt).collect();
         let fattrs = core::array::from_fn(|side| core::array::from_fn(|i| FielderAttrs { throws: rosters.teams[side].players[i].throws, ..FielderAttrs::average(i) }));
         Game {
             field: Field::default(),
@@ -350,7 +351,7 @@ impl Game {
             self.last_batter = st.batter;
         }
         let count = bb_observe::Count { balls: st.balls, strikes: st.strikes };
-        let rec = simulate_pitch_ctx(mu, &self.sc[side][slot], count, seed, play, &self.bs, self.prev, self.last_v);
+        let rec = simulate_pitch_ctx(mu, &self.sc[side][slot], count, seed, play, &self.bs[self.mu_ix[side][slot]], self.prev, self.last_v);
         self.prev = Some(rec.read);
         self.last_v = Some(rec.perceived_speed);
         self.res.pitches += 1;
