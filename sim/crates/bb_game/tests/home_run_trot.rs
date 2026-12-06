@@ -86,7 +86,7 @@ fn home_run_trots_touch_every_base_ahead_and_end_at_home() {
 fn a_home_run_ball_flies_on_past_the_fence_to_where_it_comes_down() {
     let field = bb_physics::ground::Field::default();
     let r = 0.036_888;
-    let mut homers = 0;
+    let (mut homers, mut clean) = (0, 0);
     for seed in 0..80u64 {
         if homers >= 8 {
             break;
@@ -118,6 +118,7 @@ fn a_home_run_ball_flies_on_past_the_fence_to_where_it_comes_down() {
             // A ball that touched nothing on its way out comes down where the swing projected it.
             let touched = s.facts.iter().any(|f| matches!(f, bb_rules::Input::BallTouched { what, .. } if !matches!(what, bb_rules::Touch::OutOfPlay { .. })));
             if !touched {
+                clean += 1;
                 let want = s.record.projected_distance_m.unwrap();
                 assert!((x1.hypot(y1) - want).abs() < 0.05, "{at}: lands {:.3} m out, projected {want:.3} m", x1.hypot(y1));
             }
@@ -132,7 +133,7 @@ fn a_home_run_ball_flies_on_past_the_fence_to_where_it_comes_down() {
             }
         }
     }
-    assert!(homers >= 5, "{homers} home runs");
+    assert!(homers >= 5 && clean >= 5, "{homers} home runs, {clean} that touched nothing");
 }
 
 /// The ball at time `t` as a client reads it (`bb_ffi::bb_timeline_sample`): the last segment
