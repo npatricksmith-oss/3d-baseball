@@ -329,6 +329,13 @@ const CUT_HEIGHT_M: f64 = 2.0;
 /// its line, m [E]: he keeps to the line as it moves (`update_relay`).
 const CUT_LINE_M: f64 = 5.0;
 
+/// A runner takes a low throw to go on through a man in it only when that man stands within
+/// this of the bag, m [E]: the cutoff spot of a throw through is `CUTOFF_M` (14 m) out, and in
+/// 300 games every throw the world kept low through a man had his spot 12.1–14.0 m from the
+/// bag; the slack is for a man still settling. A man farther out is a relay man, and the
+/// throw is to him (review 2026-12-06 P2-1; deep relay men stand 40–56 m from home).
+const THROUGH_MAN_M: f64 = 20.0;
+
 /// Where the relay man stands on a deep ball's throw of length `d` to a base: this far short
 /// of the base, m (`Sim::relay_spot`): the outfielder's throw to him is `RELAY_OF_THROW_M`.
 fn cut_spot(d: f64) -> f64 {
@@ -8569,11 +8576,23 @@ impl<'a> Sim<'a> {
         // on it, and the relay to third beat him). His own next base counts as a play: if he
         // goes, the throw is let through on him (a runner from first who stopped at second on
         // a ball off the wall, deciding on third with the shortstop out on the cutoff for it).
+        // Other runners are judged as in `with_expected_play`: as the reader sees them out, and
+        // not a batter-runner overrunning first (review 2026-12-06 P3-1).
         let own_next = reader.map(|k| (self.r[k].s / BASE_L + 1e-6).floor() as u8 + 1);
-        let play_at = |b: u8| own_next == Some(b) || self.r.iter().any(|o| !o.out && !o.scored && visible_target(o, throwing::ChoiceParams::default()) == Some(b));
+        let seen_out = |o: &Runner| reader.map_or(o.out, |k| self.runner_sees_out(k, o));
+        let play_at = |b: u8| own_next == Some(b) || self.r.iter().any(|o| !seen_out(o) && !o.scored && o.overrun == OverrunPhase::None && visible_target(o, throwing::ChoiceParams::default()) == Some(b));
+        // A throw goes low through a man only at the cutoff spot (`CUTOFF_M` from the bag);
+        // a man farther out is a relay man, and a throw into him is thrown to him, whatever the
+        // play behind him (review 2026-12-06 P2-1: the 11 runners from second still put out
+        // after sacrifice flies read the outfielder's throw to a relay man 40–56 m from home
+        // as going on home, since the runner from third was going).
+        let at_cut_spot = |c: usize, b: u8| m::hypot(self.f[c].pos.x - base_pos(b).x, self.f[c].pos.y - base_pos(b).y) <= THROUGH_MAN_M;
         if let Some((b, c)) = cut_man
-            && !play_at(b)
+            && (!play_at(b) || !at_cut_spot(c, b))
         {
+            // Where he stands now, not his spot: a man still on his way out takes it a little
+            // sooner, so the runner gives the ball a little longer, on the cautious side for a
+            // runner deciding to go (review P3-2).
             let at = Vec3::new(self.f[c].pos.x, self.f[c].pos.y, 0.0);
             let i_c = (0..=arrive).min_by(|&i, &j| m::hypot(track[i].1.x - at.x, track[i].1.y - at.y).total_cmp(&m::hypot(track[j].1.x - at.x, track[j].1.y - at.y)).then(i.cmp(&j))).unwrap_or(arrive);
             let t_c = track[i_c].0;
@@ -14922,6 +14941,21 @@ mod tests {
         (sim.r[k3].s, sim.r[k3].goal, sim.r[k3].v) = (3.0 * BASE_L + 6.0, 4, 8.0);
         let through = sim.project_runner_throw(s0.r, s0.v, None);
         assert!(through.relay.is_none() && through.dest == 4 && through.t_arrive > at_man + 0.3, "with a play at home: {} at {:.2} s, relay {:?}", through.dest, through.t_arrive - sim.t, through.relay);
+        // The traced sacrifice fly (review P2-1, seed 1000003160 play 13): the runner from third
+        // going home, the throw aimed chest-high at a relay man 45 m from home, the way the
+        // world throws to a relay man. Seen by the runner on second it is a throw to that man,
+        // not one going on home, though there is a play at the plate.
+        let relay_at = Vec3::new(0.0, 45.0, 0.0);
+        sim.f[B1].pos = relay_at;
+        sim.f[B1].target = relay_at;
+        let d = 88.0 - 45.0;
+        let el = solve_throw(&fx.env, THROW_RELEASE_Z, THROW_CATCH_Z, d, v).unwrap().elev;
+        let s0 = throw_state(from, Vec3::new(0.0, -1.0, 0.0), v, el);
+        let tr = bb_physics::throw::fly_throw(&fx.env, s0, sim.t, 6.0);
+        let at_relay = tr.knots.windows(2).find(|w| w[0].s.r.y >= 45.0 && w[1].s.r.y < 45.0).map(|w| w[1].t).expect("the throw reaches the relay man");
+        let deep = sim.project_runner_throw(s0.r, s0.v, Some(k2));
+        assert_eq!(deep.relay.map(|p| (p.x, p.y)), Some((0.0, 45.0)), "a throw to the relay man, read as going {} at {:.2} s", deep.dest, deep.t_arrive - sim.t);
+        assert!((deep.t_arrive - at_relay).abs() <= 0.05, "timed to the relay man at {:.2} s, the throw reaches him at {:.2} s", deep.t_arrive - sim.t, at_relay - sim.t);
     }
 
     /// agent-models §5.5, the relay man's exchange: on the throw home from the wall above, with
@@ -21231,7 +21265,11 @@ mod tests {
     // walking back to first when the ball fell in: a double became a single.
     #[test]
     fn the_batter_runner_rounds_first_on_a_fly_still_in_the_air() {
-        let fx = fixture(&[(0x0007, 1)]);
+        // Two out, so the runner ahead runs on contact and clears second (with fewer out he
+        // holds partway, reaches second as the throw goes to the relay man, and since
+        // 2026-12-06 rightly stays there: going on, he was tagged at third).
+        let mut fx = fixture(&[(0x0007, 1)]);
+        fx.st.outs = 2;
         // 43 m/s, 27° up, 22° toward left: off the left-center wall 5.3 s after contact,
         // 0.5 s after the batter reaches first.
         let (out, st) = gap_fly(&fx, 43.0, 27.0, -22.0);
