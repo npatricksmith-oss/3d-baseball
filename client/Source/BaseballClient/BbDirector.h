@@ -57,7 +57,8 @@ class UMaterialInterface;
  *               -BbBenchSeconds=<s> (log frame rate and memory, then quit)
  *               -BbStagingLog (log each reset, each player leaving the field and each throw's
  *               first animation phase as BB_RESET / BB_EXIT / BB_THROW, a BB_STAGING summary, and
- *               the view from behind home on a ball in play as BB_CAM, four times a second of play)
+ *               the view from behind home on a ball in play as BB_CAM, four times a second of play, and the
+ *               size on screen of the shadow of a ball in the air as BB_SHADOW, ten times a second)
  *               -BbRushAt=<s> (press Enter once, that many seconds in; logs BB_RUSH)
  *               -BbReplayAt=<s> (press R twice that many seconds in, F six seconds later; logs BB_REPLAY)
  *               -BbSaveAt=<s> (press S that many seconds in and Save a second later; logs BB_SAVE)
@@ -561,17 +562,24 @@ private:
 	 *  ball's own size, as the sun's shadow of a ball is. Close to the camera it stays this size. */
 	static constexpr float BallShadowM = BallDrawnM;
 	/** Minimum width of the shadow of a distant ball on the ground, as a share of the view
-	 *  width (about 5.6 px at 1600 px). The ball's height scales this floor. */
+	 *  width (about 5.6 px at 1600 px). The ball's height scales this floor
+	 *  (BallShadowLowScale to BallShadowHighScale). */
 	static constexpr float BallShadowViewShare = 0.0035f;
 	/** Fraction of the shadow radius over which the rim fades to transparent. */
 	static constexpr float BallShadowSoftFrac = 0.3f;
 	/** The shadow's size follows the ball's height (owner, 2026-11-15). At or below
 	 *  BallShadowNoneM (the ball's centre resting or rolling on the ground, with a little room
-	 *  for low skips) there is none; it opens to the sizes above by BallShadowFullM, and grows
-	 *  to BallShadowHighScale times that by BallShadowHighM, so a high fly's shadow is the
-	 *  largest and closes up as the ball comes down. */
+	 *  for low skips) there is none; it opens to BallShadowLowScale times the sizes above by
+	 *  BallShadowFullM, and grows to BallShadowHighScale times them by BallShadowHighM, so a
+	 *  high fly's shadow is the largest and closes up as the ball comes down.
+	 *  A pitch, a throw and a low liner fly at 0.5 to 2 m: until 2026-12-06 the shadow opened
+	 *  only by 2 m and at 1.0 times the floor, so under them it was 2 to 4 px wide and a
+	 *  pixel tall, and the owner saw none (observations.md, "ball shadow missing"). Now it is
+	 *  open by half a metre and 1.4 times the floor there (about 8 x 2.3 px on a pitch from
+	 *  the centre-field camera at 1600 px). A high fly's is as it was. */
 	static constexpr float BallShadowNoneM = 0.12f;
-	static constexpr float BallShadowFullM = 2.0f;
+	static constexpr float BallShadowFullM = 0.5f;
+	static constexpr float BallShadowLowScale = 1.4f;
 	static constexpr float BallShadowHighM = 30.0f;
 	static constexpr float BallShadowHighScale = 2.5f;
 	/** Most the shadow is drawn longer along the line of sight than across it. A camera low
@@ -694,6 +702,8 @@ private:
 	float CamZoomVel = 0.f;
 	/** How far back toward HomeCamFarAtM the camera now is, 0 to 1. */
 	float CamBack = 0.f;
+	/** -BbStagingLog: the wall time of the last BB_SHADOW line. */
+	double ShadowLogAt = -1.0;
 	/** -BbStagingLog: the play time of the last BB_CAM line. */
 	float CamLogT = -1e9f;
 	bool bBallInPlay = false;

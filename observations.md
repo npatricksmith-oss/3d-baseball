@@ -138,7 +138,7 @@ Umpire, camera and screen:
 
 Watch any of them again with `client/run.sh -BbSavedPlay="saved-plays/<file>.toml"` (files `seed5593-play<N>-…`). Played on main `76d4eaa`, before the double cut merged.
 
-- [ ] 18. No ball shadow during pitch or throw back.
+- [x] 18. No ball shadow during pitch or throw back. *Found and changed 2026-12-06: the shadow was there, but its size followed the ball's height and only opened fully above 2 m, so under a pitch or a throw (waist to head high) it was two to four pixels wide and one tall. It now opens fully by half a metre and is drawn about 40% larger at that height: under a pitch from the centre-field camera it is about 14 by 4 pixels in a 1600-wide window (the ball itself is about 9). A rolling ball still has none and a high fly's is as it was. You have not watched it yet; say if it is now too big.*
 - [ ] 3. Fix first baseman's catching ball. A first baseman plants one foot on the base and then steps (stretches) to catch the ball sooner to help the ball beat the runner to the base. *Same as 86 above; not built.*
 - [ ] 52. Fielders appear to stop too quickly as they converge on a fly ball.
 - [ ] 56. Third baseman should have either tried to tag the runner out or immediately thrown to 2nd base. Instead he ran part way to the base looking for a force out. But then threw to first base instead.
@@ -171,7 +171,7 @@ Fielding:
 
 # Added 2026-12-05
 
-- [ ] Ball shadow seems to be lost or missing (except for foul balls?).
+- [x] Ball shadow seems to be lost or missing (except for foul balls?). *Changed 2026-12-06 (see play 18 of seed 5593 above): the shadow only reached a readable size under a ball well over 2 m up, which is mostly pop-ups and foul flies. It is now full size from half a metre, so pitches, throws and line drives have one.*
 - [ ] First basemen need to stretch for the ball thrown to them for force outs at first base. *Same as 86 and 3 above; now at the top of the task list.*
 - [ ] When a batter walks up to home plate he should bring the bat with him. Currently, the bat just appears out of nowhere.
 - [x] Work on the camera - when the camera is sitting behind the catcher in wide view, it's too far back. Get it closer to the umpire. When the ball is hit to the outfield, slow-zoom in to see the outfielder, and then back out to wide view as the ball comes in to the infield. *Done 2026-12-05: the camera behind home is now 15 m behind the plate and 8 m up, inside the backstop net (it was 34 m back and 19 m up, behind the net), with the umpire, catcher and batter at the bottom of the picture and all four bases in it. Once a hit ball passes the infield dirt the lens closes in slowly (about three seconds on a fly, two on a ground ball), keeping both the ball and the nearest outfielder in the picture and tightening as they come together, until a player stands about a seventh of the picture's height; it opens out again as the throw comes in, and is wide by the time the ball reaches a base. You have not seen it moving yet.*

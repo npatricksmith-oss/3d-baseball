@@ -4294,7 +4294,7 @@ void ABbDirector::PlaceBallShadow(const BbFrame& Frame, bool bShown)
 	const float H = FMath::Max(0.f, Frame.ball[2] - GroundM);
 	const float Near = FMath::Clamp((H - BallShadowNoneM) / (BallShadowFullM - BallShadowNoneM), 0.f, 1.f);
 	const float High = FMath::Clamp((H - BallShadowFullM) / (BallShadowHighM - BallShadowFullM), 0.f, 1.f);
-	const float Climb = Near * FMath::Lerp(1.f, BallShadowHighScale, High);
+	const float Climb = Near * FMath::Lerp(BallShadowLowScale, BallShadowHighScale, High);
 	bShown = bShown && Climb > 0.f;
 	const float Across = FMath::Max(BallShadowM, ViewM * BallShadowViewShare) * Climb;
 	// Seen from above at angle E, a disc shows sin E of its width in height. Lengthen it along
@@ -4306,6 +4306,16 @@ void ABbDirector::PlaceBallShadow(const BbFrame& Frame, bool bShown)
 	BallShadow->SetActorLocationAndRotation(At, FRotator(0.f, Yaw, 0.f));
 	BallShadow->SetActorScale3D(FVector(Along, Across, BallShadow->GetActorScale3D().Z));
 	BallShadow->SetActorHiddenInGame(!bShown);
+	// -BbStagingLog: the shadow's size on screen ten times a second while the ball is drawn,
+	// so a check can see that a pitch and a throw have one (BB_SHADOW).
+	if (bStagingLog && (bShown || Frame.ball[2] - GroundM > BallShadowNoneM) && Wall >= ShadowLogAt + 0.1)
+	{
+		ShadowLogAt = Wall;
+		const FIntPoint Size = GEngine && GEngine->GameViewport && GEngine->GameViewport->Viewport ? GEngine->GameViewport->Viewport->GetSizeXY() : FIntPoint(0, 0);
+		const float PxPerM = ViewM > 0.f ? Size.X / ViewM : 0.f;
+		UE_LOG(LogBb, Display, TEXT("BB_SHADOW play=%u t=%.2f reset=%d shown=%d height=%.2f wide_px=%.1f tall_px=%.1f view_px=%d"),
+			Current.Info.play_index, PlayTime, bReset ? 1 : 0, bShown ? 1 : 0, H, Across * PxPerM, Along * SinE * PxPerM, Size.X);
+	}
 }
 
 void ABbDirector::Tick(float DeltaSeconds)
