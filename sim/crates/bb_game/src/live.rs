@@ -183,16 +183,12 @@ const QUICK_RETURN_S: f64 = throwing::RUSH_MIN_FRAC * RELAY_TRANSFER_FRAC * thro
 /// longer way round (0.3 s). It was 0.9 s with the relay man's 0.6 s, before his exchange was
 /// sourced (agent-models §5.5).
 const CUT_EXTRA_S: f64 = throwing::RELAY_S_50 + 0.3;
-/// A runner who believes he makes neither base still goes for the one he has the better
-/// chance at while that chance (`p_safe`, as he sees it) is at least this [E, unsourced: a
-/// chance worth running for]; below it at both he keeps away from the ball (agent-models
-/// §6.4, review 2026-11-23 P2-3).
-const TRAPPED_MIN_P: f64 = 0.05;
 /// How far ahead of him, in time at the plate, a runner going home must be for the runner
 /// behind to follow him in, s [E].
 const FOLLOW_GAP_S: f64 = 0.3;
-/// From contact to a runner's first look at the ball, s [E]: his read of where it is going
-/// (no published value; Statcast's "first step" is not released as a league figure).
+/// How long a runner on a base watches a throw from its release before he decides on it, s
+/// [E, unsourced] (agent-models §6.4, "Looking again from a base"). It was also his first look at a batted
+/// ball until 2026-12-06; that is now `RUNNER_CONTACT_REACT_S`.
 const RUNNER_READ_DELAY_S: f64 = 0.5;
 /// Reaction to a public catch or no-catch ruling, s [E]: the same quarter second as the
 /// two-out contact cue (`RUNNER_CONTACT_REACT_S`).
@@ -2382,6 +2378,17 @@ fn phi(x: f64) -> f64 {
     0.5 * (1.0 + m::erf(x / core::f64::consts::SQRT_2))
 }
 
+/// The front edge of the pitcher's rubber, distance from home, m (OBR 2.01: 60 ft 6 in).
+const RUBBER_Y_M: f64 = 60.5 * 0.3048;
+
+/// A ball fielded in front of a runner (agent-models §6.3; Roberts, *Baserunning*): in the
+/// infield, and on the third-base side of the line from home through second or no deeper than
+/// the rubber (the left side and up the middle). Deeper on the first-base side it is behind
+/// him, and he may count on the throw going to first.
+fn in_front_of_runner(at: Vec3) -> bool {
+    m::hypot(at.x, at.y) < INFIELD_R && (at.x <= 0.0 || at.y <= RUBBER_Y_M)
+}
+
 /// The base a moving runner is visibly heading for: the next one in his direction of motion.
 fn visible_target(r: &Runner, params: throwing::ChoiceParams) -> Option<u8> {
     params.runner_target(r.s, r.direction * r.v, BASE_L)
@@ -4546,7 +4553,7 @@ impl<'a> Sim<'a> {
                     return Some((t, Vec3::new(b.x, b.y, 0.0)));
                 }
             }
-            t += 0.15;
+            t += DT;
         }
         None
     }
@@ -8556,7 +8563,7 @@ impl<'a> Sim<'a> {
                     look.release_time(self.t, base, mean, fd.a.throws)
                         + read_throw_time(arm + gain / THROW_EFFORT, m::hypot(to.x, to.y), self.cut_seen(None, look.pos, base))
                 };
-                self.with_expected_play(k, b, my_at, &direct)
+                self.with_expected_play(k, b, my_at, look.pos, &direct)
             }
             Ball::Thrown { .. } => {
                 // One keyed look feeds every base race in this decision.
@@ -8605,7 +8612,7 @@ impl<'a> Sim<'a> {
             let (rest, _) = pred.at(end);
             (end + 1.0, rest)
         });
-        self.with_expected_play(k, b, my_at, &|base| {
+        self.with_expected_play(k, b, my_at, at, &|base| {
             let target = base_pos(base);
             tf + TYPICAL_TRANSFER + typical_throw_time(m::hypot(target.x - at.x, target.y - at.y), self.cut_seen(None, at, base))
         })
@@ -8621,8 +8628,15 @@ impl<'a> Sim<'a> {
     /// ball reaches `b` only by a second throw from that base, or by the cutoff man taking
     /// it on the way and turning (`CUT_EXTRA_S` after a straight throw would have). If the
     /// defense has no play anywhere, or its best play is on him, the throw is his to beat.
-    fn with_expected_play(&self, k: usize, b: u8, my_at: f64, direct: &dyn Fn(u8) -> f64) -> f64 {
+    fn with_expected_play(&self, k: usize, b: u8, my_at: f64, at: Vec3, direct: &dyn Fn(u8) -> f64) -> f64 {
         let own = direct(b);
+        // A ball fielded or held in front of him and not yet thrown: he cannot tell which base
+        // the throw is for until it is made, so the throw is his to beat (agent-models §6.3;
+        // Roberts, *Baserunning*: on a ball to the left side he goes only once it is thrown
+        // across the infield).
+        if !matches!(self.ball, Ball::Thrown { .. }) && in_front_of_runner(at) {
+            return own;
+        }
         let tag = self.inp.tag_up.typical_tag_s;
         let value = |j: usize, base: u8, runner_at: f64, ball_at: f64| {
             let r = &self.r[j];
@@ -9155,12 +9169,12 @@ impl<'a> Sim<'a> {
         let caution_on = adv.for_decision(start, next, self.runner_outs(k)).caution_z;
         let (go_on, go_back) = (adv.p_safe(m_on) > 0.5, adv.p_safe(m_back) > 0.5);
         let prefers_on = adv.chooses_between(m_on, m_back, &self.advance_values(k, from, self.t + t_on.min(t_back)), caution_on, adv.caution_z);
-        // Safe at neither: he goes for the base he has the better chance at, as he sees it,
-        // while that chance is worth running for (`TRAPPED_MIN_P`); with none, he keeps away
-        // from the ball, toward the base it takes longer to reach (a rundown is not modelled;
-        // either way he is probably out). Before, it was always the base the ball takes
-        // longer to reach, whatever his own distance: a runner 6.5 m from second on a coin
-        // flip there turned for first, hopeless (review 2026-11-23, P2-3).
+        // Safe at neither: he goes for the base he has the better margin at, as he sees it,
+        // however small, unless a fielder stands on it with the ball; if he is beaten there he
+        // is in a rundown (§6.4, "The rundown"). Before 2026-12-06, with both chances under 5%
+        // he kept away from the ball, toward the base it takes longer to reach, since no
+        // rundown was modelled: a runner 8 m off second when the pitcher fielded a comebacker
+        // ran on toward third, into the throw (caught-runners note §4).
         // The base behind him is no refuge once a runner who started behind him stands on it
         // or has passed it (two on a base; the force is off, but he is not alone on the path).
         let crowded = self.return_crowded(k, from);
@@ -9168,12 +9182,10 @@ impl<'a> Sim<'a> {
             next
         } else if go_on || go_back {
             if prefers_on { next } else { from }
-        } else if adv.p_safe(m_on).max(adv.p_safe(m_back)) >= TRAPPED_MIN_P {
-            if adv.p_safe(m_back) > adv.p_safe(m_on) { from } else { next }
-        } else if ball_back >= ball_on {
-            from
         } else {
-            next
+            // A base where a fielder stands with the ball: he does not run into the tag there.
+            let held_at = |b: u8| matches!(self.ball, Ball::Held { by } if (self.f[by].pos - base_pos(b)).norm() <= RECEIVE_REACH);
+            if (m_back > m_on && !held_at(from)) || held_at(next) { from } else { next }
         };
         let r = &mut self.r[k];
         r.last_timing_draw = draw;
@@ -11158,7 +11170,9 @@ fn simulate_live_inner(inp: &LiveInput, st: &mut RulesState) -> LiveOutput {
     let mut assigned = false;
     let mut runners_started = false;
     let two_out = sim.st.outs >= 2;
-    let read_s = if two_out { RUNNER_CONTACT_REACT_S } else { RUNNER_READ_DELAY_S };
+    // Every runner first reads the batted ball after the visual reaction to contact (agent-models
+    // §6.3, "Read at contact"); with two out he breaks then without a read.
+    let read_s = RUNNER_CONTACT_REACT_S;
     let mut next_recall = t_c + 1.0;
     let mut tick: u64 = 0;
     // Coverage trace (`BB_COVER_TRACE`; `examples/coverage_trace.rs`, `analysis/coverage_gaps.py`):
@@ -12845,6 +12859,68 @@ mod tests {
             let (t_int, at) = sim.intercept(SS, &path);
             assert!((at.y - 30.0).abs() < 1.5 && t_int - inp.t_contact < 0.95, "phase {phase}: intercept at y {:.1}, +{:.2} s", at.y, t_int - inp.t_contact);
         }
+    }
+
+    // Caught-runners note §4 (2026-12-06): a runner's read of where a grounder is fielded finds
+    // the pitcher when the ball passes within his reach, whatever the phase of the scan. A
+    // comebacker at 30 m/s up x = 0 passes the pitcher standing 0.8 m to its side at y = 18.4;
+    // his 1.0 m reach and the step he can take cover about 2.5 m of its travel (0.08 s), and
+    // the old scan checked every 0.15 s (4.5 m). Everyone else is far away, so a missed
+    // pitcher leaves no fielder at all.
+    #[test]
+    fn the_runners_read_finds_the_pitcher_on_a_comebacker() {
+        let fx = fixture(&[]);
+        let inp = input(&fx, vec![RunnerIn { id: fx.st.batter, base: 0, speed: 8.2, tau_s: bb_agents::running::LEAGUE_TAU_S }]);
+        for phase in 0..15 {
+            let mut st = fx.st.clone();
+            let mut sim = new_sim(&inp, &mut st);
+            let dt = 0.01 * phase as f64;
+            sim.t = inp.t_contact + dt;
+            for fd in sim.f.iter_mut() {
+                fd.pos = Vec3::new(200.0, 200.0, 0.0);
+                fd.vel = Vec3::ZERO;
+            }
+            sim.f[0].pos = Vec3::new(0.8, 18.4, 0.0);
+            let path = grounder(&fx, sim.t, 5.0 + 30.0 * dt);
+            let (_, at) = sim.believed_field_intercept(&path).unwrap_or_else(|| panic!("phase {phase}: no fielder found"));
+            assert!(at.y > 14.0 && at.y < 19.5, "phase {phase}: read fielded at y {:.1}", at.y);
+        }
+    }
+
+    // Caught-runners note §4 (2026-12-06), Roberts, *Baserunning*: a runner on second does not
+    // count on the throw going to first while a ball in front of him (the left side) is not yet
+    // thrown, but does on a ball behind him (deep on the first-base side). The same grounder
+    // mirrored across the line through second, toward each middle infielder; the batter is on
+    // his way to first, a play the defense would rather make.
+    #[test]
+    fn a_runner_on_second_waits_for_the_throw_only_on_a_ball_in_front_of_him() {
+        const R: AgentId = 8;
+        let fx = fixture(&[(R, 2)]);
+        let inp = input(&fx, vec![
+            RunnerIn { id: fx.st.batter, base: 0, speed: 8.2, tau_s: RUNNER_TAU },
+            RunnerIn { id: R, base: 2, speed: 8.2, tau_s: RUNNER_TAU },
+        ]);
+        let pickup = |side: f64| {
+            let mut st = fx.st.clone();
+            let mut sim = new_sim(&inp, &mut st);
+            sim.t = inp.t_contact + RUNNER_CONTACT_REACT_S;
+            (sim.r[0].s, sim.r[0].v, sim.r[0].direction) = (1.0, 2.0, 1.0);
+            (sim.r[1].s, sim.r[1].v, sim.r[1].direction) = (2.0 * BASE_L + 5.7, 3.0, 1.0);
+            let r = fx.env.ball.radius;
+            let to = Vec3::new(side * 10.0, 36.0, 0.0);
+            let v = to * (25.0 / to.norm());
+            let path = batted_path_dt(&fx.env, &fx.field, BallState { r: Vec3::new(0.0, 0.6, r), v, w: Vec3::ZERO }, sim.t, AGENT_DT, |_, _| (0.0, 0.0));
+            let (tf, at) = sim.believed_field_intercept(&path).expect("an infielder fields it");
+            let third = base_pos(3);
+            let direct = tf + TYPICAL_TRANSFER + typical_throw_time(m::hypot(third.x - at.x, third.y - at.y), sim.cut_seen(None, at, 3));
+            // As if he would reach third well before the straight throw: the defense's best play
+            // is then the batter at first.
+            (sim.pickup_time_to(1, 3, sim.t + 1.5, &path), direct, at)
+        };
+        let (left, direct, at) = pickup(-1.0);
+        assert!(at.x < 0.0 && (left - direct).abs() < 1e-9, "left side at ({:.1}, {:.1}): {left:.2} s against the straight throw's {direct:.2} s", at.x, at.y);
+        let (right, direct, at) = pickup(1.0);
+        assert!(at.x > 0.0 && at.y > RUBBER_Y_M && right > direct + 0.5, "right side at ({:.1}, {:.1}): {right:.2} s against the straight throw's {direct:.2} s", at.x, at.y);
     }
 
     // A fielder already running keeps his speed into a replan. At 6 m/s he covers 3.27 m in
@@ -17498,8 +17574,10 @@ mod tests {
         assert!(out.facts.iter().any(|f| matches!(f,
             Input::BallTouched { t, what: Touch::Ground { .. } } if *t < inp.t_contact + 0.10
         )));
-        let reading: Vec<_> = ticks.iter().filter(|t| t.runner == R && t.t < inp.t_contact + 0.49).collect();
-        assert!(reading.len() >= 25 && reading.iter().any(|t| t.ball_down));
+        // He reads through his reaction to contact (`RUNNER_CONTACT_REACT_S`, 15 ticks), the
+        // bounce at under 0.1 s included.
+        let reading: Vec<_> = ticks.iter().filter(|t| t.runner == R && t.t < inp.t_contact + RUNNER_CONTACT_REACT_S - 0.01).collect();
+        assert!(reading.len() >= 13 && reading.iter().any(|t| t.ball_down));
         assert!(reading.iter().all(|t| t.cause == runner_trace::Cause::Read));
     }
 

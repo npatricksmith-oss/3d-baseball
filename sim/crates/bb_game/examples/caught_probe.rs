@@ -32,6 +32,9 @@ fn main() {
                         let outs = g.st.outs;
                         let (step, ticks) = bb_game::live::runner_trace::capture(|| g.step_pitch());
                         let Some(step) = step else { break };
+                        if step.facts.iter().any(|f| matches!(f, Input::PlayTimeout { .. })) {
+                            eprintln!("TIMEOUT seed {seed} play {} bases {:?} outs {outs}", step.play, bases.map(|b| b.is_some()));
+                        }
                         let fair = step.rules_events.iter().any(|e| matches!(e, Event::FairFoulDecided { fair: true }));
                         let Some((_, launch, _)) = step.record.batted else { continue };
                         if !fair {
@@ -79,7 +82,10 @@ fn main() {
                                 let ts = step.facts.iter().find_map(|f| if let Input::GloveSecured { t, .. } = f { Some(*t) } else { None }).unwrap_or(f64::NAN);
                                 let first_look = ticks.iter().filter(|k| k.runner == id && k.t > t0 + 0.3).find(|k| k.t >= t0 + 0.49).map(|k| k.goal).unwrap_or(0);
                                 let at_sec = ticks.iter().filter(|k| k.runner == id).min_by(|a, b| (a.t - ts).abs().total_cmp(&(b.t - ts).abs())).map(|k| (k.s - 2.0 * 27.432, k.signed_mps, k.goal)).unwrap_or((f64::NAN, 0.0, 0));
-                                eprintln!("R2 seed {seed} play {} first {first} look_goal {first_look} secured {:.2} off {:.1} v {:.1} goal_at_secure {} res {res}", step.play, ts - t0, at_sec.0, at_sec.1, at_sec.2);
+                                let batter_out = step.rules_events.iter().any(|e| matches!(e, Event::RunnerOut { runner, .. } if !bases.contains(&Some(*runner))));
+                                let hit = !batter_out && !step.rules_events.iter().any(|e| matches!(e, Event::RunnerOut { .. }));
+                                let third_empty = bases[2].is_none();
+                                eprintln!("R2 seed {seed} play {} first {first} look_goal {first_look} secured {:.2} off {:.1} v {:.1} goal_at_secure {} res {res} batter_out {batter_out} no_out {hit} third_empty {third_empty}", step.play, ts - t0, at_sec.0, at_sec.1, at_sec.2);
                             }
                             *t.entry((typ, io, s, forced, outs.min(2), res)).or_default() += 1;
                         }
