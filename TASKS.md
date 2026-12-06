@@ -54,7 +54,7 @@ One `sim/crates/bb_game/src/live.rs` job at a time. Each job gets a ledger row a
 - [ ] Retouch belief pessimistic: 8 in 600 games thought lost won diving (note §6).
 - [~] **R2** ([note](docs/calibration/2026-12-06-caught-runners.md) §5): holds too often (1B/2B/P balls), goes on OF throw to cutoff after fly outs (47/600; MLB ≤15).
 - [ ] The coach's read and send for a ball behind the runner (Q10 a). Model early-departure decisions on caught flies, slides around tags, a turn decision before the bag, and an overrun redirected after an overthrow.
-- [~] **Rundown (Q11)** on branch `kxqhdg`, in review ([note §5](docs/calibration/2026-12-06-rundown.md#5-open)). Left: trailing runners never advance (MLB 21/43); 2 points of a review.
+- [~] **Rundown (Q11)** merged 880683f ([note §5](docs/calibration/2026-12-06-rundown.md#5-open)). Left: trailing runners never advance (MLB 21/43); 2 points of a review.
 - [ ] A runner stops dead standing at a base he holds, at 8 m/s (the sim brakes him only going back). A runner put out short of the bag leaves the picture, so there is no slide into a tag.
 - [ ] First to home on a double ([note](docs/calibration/2026-12-03-first-home-on-double.md)): 0–1 out 16–21% vs 29–32%; held runner waits for the landing (§4).
 - [ ] **Pop-up spin flip** (glove-muffs P3-1): 7 m short.
