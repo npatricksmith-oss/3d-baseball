@@ -108,6 +108,9 @@ const K_VIEW: f64 = 0.7;
 const RIM_KEEP: f64 = 0.3;
 /// Normal restitution of a ball off a glove that does not hold it (physics-spec §9.4) [E].
 const GLOVE_E_N: f64 = 0.15;
+/// A ball this close to resting on the ground when a glove touches it is on the ground for the
+/// fair-or-foul call (judged by its point of contact, not by any part of it), m.
+const ON_GROUND_TOL_M: f64 = 0.01;
 const DEPTH_STRETCH: f64 = 3.0;
 const READ_REF_DIST: f64 = 30.0;
 /// League-typical fielder values a runner assumes (scouting-level knowledge) [E].
@@ -7939,6 +7942,12 @@ impl<'a> Sim<'a> {
                 self.taken = Some((self.t, b));
                 self.out.secured.push((self.t, id));
                 self.low_catch = diving || b.z < LOW_CATCH_Z;
+                // A ground ball not yet fair or foul is called where he touches it; taken on a
+                // hop it is in the air, and any part of it over fair ground makes it fair
+                // (codex stretch review P1: it was judged by its centre, as if on the ground).
+                if self.no_catch_at.is_some() && matches!(&self.st.play, PlayState::Live(lp) if lp.fair == bb_rules::FairFoul::Pending) {
+                    self.emit(Input::BallTouched { t: self.t, what: Touch::Fielder { x: b.x, y: b.y, on_ground: b.z <= self.inp.env.ball.radius + ON_GROUND_TOL_M } });
+                }
                 self.emit(Input::GloveSecured { t: self.t, fielder: id, x: b.x, y: b.y });
                 return;
             } else if d <= RIM {
@@ -7958,7 +7967,7 @@ impl<'a> Sim<'a> {
                 // A batted ball off a glove is fair or foul by where it was touched (OBR "Fair
                 // Ball"; codex wall-catch review P2: it was judged by where it went next).
                 if receiver.is_none() && matches!(self.ball, Ball::Free { .. }) && self.caught_at.is_none() {
-                    self.emit(Input::BallTouched { t: self.t, what: Touch::Fielder { x: b.x, y: b.y } });
+                    self.emit(Input::BallTouched { t: self.t, what: Touch::Fielder { x: b.x, y: b.y, on_ground: b.z <= self.inp.env.ball.radius + ON_GROUND_TOL_M } });
                 }
                 let s0 = BallState { r: Vec3::new(b.x, b.y, b.z.max(self.inp.env.ball.radius + 0.01)), v: nv, w: Vec3::ZERO };
                 self.set_free(s0);
@@ -17079,7 +17088,7 @@ mod tests {
             assert!(!caught(&sim), "{what}: not held");
             // The rules are told where the glove touched it (fair or foul is judged there).
             let touched = sim.out.facts.iter().find_map(|f| match f {
-                Input::BallTouched { what: Touch::Fielder { x, y }, .. } => Some((*x, *y)),
+                Input::BallTouched { what: Touch::Fielder { x, y, on_ground: false }, .. } => Some((*x, *y)),
                 _ => None,
             });
             assert_eq!(touched, Some((at.x, at.y)), "{what}: the touch is reported where the ball was");

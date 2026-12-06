@@ -1218,6 +1218,10 @@ FBbStick BbMotion::Field(const FFieldIn& In, const FBbSkeleton& Skel, const FBbM
 				T.Wrist[R] = { -22, -14, -40 };
 				T.Elbow[R] = { -1, -0.6, 0 };
 				G = Mix(G, T, Stretch);
+				// His feet stay where they are (the back one on the bag): what the arm falls
+				// short by, the trunk makes up, not the whole body (review 2026-12-06 P2: the
+				// shoe was pulled off the bag).
+				OutReach.Lean = FMath::Max(OutReach.Lean, (float)Stretch);
 			}
 		}
 		// What the bend, the turn and the step leave short, the whole of him makes up: he

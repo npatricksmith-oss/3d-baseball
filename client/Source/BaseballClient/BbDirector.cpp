@@ -3705,7 +3705,7 @@ void ABbDirector::PoseFigure(int32 Slot, const BbActor& A, const BbFrame& Frame,
 				{
 					Fi.GloveAt = Own.InverseTransformPosition(In.CatchAt);
 					Fi.Glove = FMath::SmoothStep(-GloveOutS, -GloveThereS, In.CatchDt) * (1.f - FMath::SmoothStep(GloveStayS, GloveInS, In.CatchDt));
-					if (In.bBag)
+					if (In.bBag && St.SpeedCm < BagStillCmps)
 					{
 						Fi.BagAt = Own.InverseTransformPosition(In.BagAt);
 						Fi.Bag = 1.f;
@@ -5196,6 +5196,7 @@ void ABbDirector::Tick(float DeltaSeconds)
 							}
 						}
 						// The catch of his nearest in time.
+						bool bThrownCatch = false;
 						for (const FCatchNote& N : Catches)
 						{
 							const float Dt = PlayTime - N.T;
@@ -5204,10 +5205,13 @@ void ABbDirector::Tick(float DeltaSeconds)
 								In.bCatch = true;
 								In.CatchDt = Dt;
 								In.CatchAt = N.At;
+								bThrownCatch = N.bThrown;
 							}
 						}
-						// On a base as he takes it: his foot stays on the bag (the stretch).
-						if (In.bCatch)
+						// On a base as he takes a throw: his foot stays on the bag (the stretch).
+						// (Not a batted ball picked up beside a base; a man still on the move
+						// is left out where he is posed.)
+						if (In.bCatch && bThrownCatch)
 						{
 							const BbPark& Pk = Sim->Park();
 							const FVector2D B1(Pk.bases[0][0], Pk.bases[0][1]), B2(Pk.bases[1][0], Pk.bases[1][1]), B3(Pk.bases[2][0], Pk.bases[2][1]);

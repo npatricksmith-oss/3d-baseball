@@ -430,6 +430,8 @@ private:
 	/** A man this near a base as he catches has a foot on it, m (the sim's own measure of a
 	 *  man on a bag is 0.6 m). */
 	static constexpr float BagStandM = 0.7f;
+	/** Moving faster than this he is arriving at the bag, not set on it: no stretch pose. */
+	static constexpr float BagStillCmps = 120.f;
 	static constexpr float GloveOutS = 0.36f;
 	static constexpr float GloveThereS = 0.04f;
 	static constexpr float GloveStayS = 0.10f;
