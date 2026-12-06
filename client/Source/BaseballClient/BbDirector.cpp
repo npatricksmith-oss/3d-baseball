@@ -4078,7 +4078,7 @@ void ABbDirector::UpdateCamera(const BbFrame& Frame, float DeltaSeconds)
 		return;
 	}
 	// Mode 0 cuts like a broadcast: the pitch from beyond center field through a long lens,
-	// then the play from high behind home, following the ball. Mode 1 stays high behind
+	// then the play from behind home, above the plate umpire. Mode 1 stays behind
 	// home; mode 2 looks straight down on the whole field; mode 3 faces the batter from
 	// across the plate; mode 4 looks down from overhead the batter.
 	if (CameraMode == 2)
@@ -4120,33 +4120,119 @@ void ABbDirector::UpdateCamera(const BbFrame& Frame, float DeltaSeconds)
 		return;
 	}
 	const bool bFollow = bBallInPlay || CameraMode == 1;
-	// Once the ball has left the field and is dead the camera stops following it: the high
+	// Once the ball has left the field and is dead the camera stops following it: the wide
 	// view from behind home on the whole field (A10). Behind home (mode 1) a home run does
 	// the same.
 	const bool bGone = bBallDead || bHomeRunCut;
 	const bool bOnBall = bBallInPlay && !bGone;
 	const int32 Want = bFollow ? 1 : 0;
-	if (Want != ShownCam)
+	if (!bFollow)
 	{
+		if (Want != ShownCam)
+		{
+			ShownCam = Want;
+			Camera->SetActorLocation(ToUE(-9, 136, 16));
+			CamLook = ToUE(0, 6, 1.0);
+			C->SetFieldOfView(8.5f);
+		}
+		Camera->SetActorRotation((CamLook - Camera->GetActorLocation()).Rotation());
+		return;
+	}
+	// From behind home (the header's HomeCam* notes): wide on the infield, turning a little
+	// toward the ball; on a ball in the outfield, the ball and the nearest outfielder in the
+	// picture and the lens drawn in on them slowly as they come together. It uses only where
+	// the ball and the fielders are now, never where the play will go.
+	const FVector Near = ToUE(HomeCamAtM[0], HomeCamAtM[1], HomeCamAtM[2]);
+	const FVector Far = ToUE(HomeCamFarAtM[0], HomeCamFarAtM[1], HomeCamFarAtM[2]);
+	const FVector WideLook = ToUE(HomeCamLookM[0], HomeCamLookM[1], HomeCamLookM[2]);
+	const FVector2D BallM(Frame.ball[0], Frame.ball[1]);
+	const float BackWant = bOnBall ? 1.f - FMath::SmoothStep(HomeCamBackFullM, HomeCamBackFromM, Frame.ball[1]) : 0.f;
+	const float Out = bOnBall ? FMath::SmoothStep(HomeCamOutFromM, HomeCamOutFullM, (float)BallM.Size()) : 0.f;
+	const bool bCut = Want != ShownCam || (bGone && !bDeadCut);
+	if (bCut)
+	{
+		// A cut, not a pan: from the long lens in center field, or back from the seats.
 		ShownCam = Want;
-		Camera->SetActorLocation(bFollow ? ToUE(0, -34, 19) : ToUE(-9, 136, 16));
-		CamLook = bFollow ? (bOnBall ? FVector(BallUE.X, BallUE.Y, 0.0) : ToUE(0, 16, 0)) : ToUE(0, 6, 1.0);
-		C->SetFieldOfView(bFollow ? 48.f : 8.5f);
+		bDeadCut = bGone;
+		CamBack = BackWant;
 	}
-	if (bFollow && bGone && !bDeadCut)
+	CamBack = FMath::FInterpTo(CamBack, BackWant, DeltaSeconds, 2.5f);
+	const FVector Eye = FMath::Lerp(Near, Far, CamBack);
+	Camera->SetActorLocation(Eye);
+	// What it looks at: in the infield part of the way to the ball, lifted toward a ball in
+	// the air; in the outfield half-way between the ball and the nearest outfielder, with the
+	// lens no tighter than holds them both, so a fly ball is in the picture all the way down
+	// and the lens closes on the man as the ball comes to him.
+	FVector Target = WideLook;
+	float WantFov = HomeCamWideFov;
+	if (bOnBall)
 	{
-		// A cut, not a pan back from the seats.
-		bDeadCut = true;
-		CamLook = ToUE(0, 16, 0);
-		C->SetFieldOfView(55.f);
+		const float Share = FMath::Lerp(HomeCamInfieldFollow, 1.f, Out);
+		FVector Look = ToUE(BallM.X, BallM.Y, FMath::Min(Frame.ball[2], 15.f) * 0.5f);
+		if (Out > 0.f)
+		{
+			// The lens that shows HomeCamOutViewM across at the ball (a ball on the grass is
+			// framed at a player's chest height).
+			const FVector ToBall = ToUE(BallM.X, BallM.Y, FMath::Max(Frame.ball[2], 1.f)) - Eye;
+			float Tight = FMath::RadiansToDegrees(2.f * FMath::Atan2(HomeCamOutViewM * 50.f, (float)ToBall.Size()));
+			FVector OutLook = Eye + ToBall;
+			double BestM = 1e9;
+			int32 Best = -1;
+			for (uint32 I = 0; I < Frame.n_actors && I < BB_MAX_ACTORS; ++I)
+			{
+				const BbActor& A = Frame.actors[I];
+				const int32 Pos = A.agent & 0x7F;
+				const double D = FVector2D::Distance(BallM, FVector2D(A.pos[0], A.pos[1]));
+				if ((A.agent & 0x80) != 0 && Pos >= 7 && Pos <= 9 && D < BestM)
+				{
+					BestM = D;
+					Best = (int32)I;
+				}
+			}
+			if (Best >= 0)
+			{
+				// The angle between the two, across the picture and up and down it (which is
+				// 9/16 as tall), with room to spare; the look point is in the middle of it.
+				const BbActor& A = Frame.actors[Best];
+				const FRotator Rb = ToBall.Rotation(), Rf = (ToUE(A.pos[0], A.pos[1], 1.0) - Eye).Rotation();
+				const float Across = FMath::FindDeltaAngleDegrees(Rb.Yaw, Rf.Yaw);
+				const float Up = FMath::FindDeltaAngleDegrees(Rb.Pitch, Rf.Pitch);
+				Tight = FMath::Max(Tight, FMath::Max(FMath::Abs(Across), FMath::Abs(Up) * 16.f / 9.f) * HomeCamKeepShare + 2.f * HomeCamKeepPadDeg);
+				OutLook = Eye + FRotator(Rb.Pitch + Up * 0.5f, Rb.Yaw + Across * 0.5f, 0.f).Vector() * ToBall.Size();
+			}
+			Tight = FMath::Clamp(Tight, HomeCamTightFov, HomeCamWideFov);
+			// Between the two lenses by ratio, so the zoom is even to the eye.
+			WantFov = HomeCamWideFov * FMath::Pow(Tight / HomeCamWideFov, Out);
+			Look = FMath::Lerp(Look, OutLook, Out);
+		}
+		Target = FMath::Lerp(WideLook, Look, Share);
 	}
-	if (bFollow)
+	if (bCut)
 	{
-		const FVector Target = bOnBall ? FVector(BallUE.X, BallUE.Y, FMath::Min(BallUE.Z, 1500.0) * 0.5) : ToUE(0, 16, 0);
+		CamLook = Target;
+		CamZoomVel = 0.f;
+		C->SetFieldOfView(WantFov);
+	}
+	else
+	{
 		CamLook = FMath::VInterpTo(CamLook, Target, DeltaSeconds, 4.f);
-		C->SetFieldOfView(FMath::FInterpTo(C->FieldOfView, bOnBall ? 42.f : 55.f, DeltaSeconds, 2.f));
+		// The lens eases off and eases in (a critically damped spring on the ratio of the
+		// two lenses, stepped exactly), so a throw leaving the outfielder's hand does not
+		// snap the picture open.
+		const float Rate = WantFov < C->FieldOfView ? HomeCamZoomInRate : HomeCamZoomOutRate;
+		const float Off = FMath::Loge(C->FieldOfView / WantFov);
+		const float Decay = FMath::Exp(-Rate * DeltaSeconds);
+		const float Carry = (CamZoomVel + Rate * Off) * DeltaSeconds;
+		CamZoomVel = (CamZoomVel - Rate * Carry) * Decay;
+		C->SetFieldOfView(FMath::Clamp(WantFov * FMath::Exp((Off + Carry) * Decay), HomeCamTightFov, HomeCamWideFov));
 	}
-	Camera->SetActorRotation((CamLook - Camera->GetActorLocation()).Rotation());
+	Camera->SetActorRotation((CamLook - Eye).Rotation());
+	if (bStagingLog && bOnBall && (PlayTime < CamLogT || PlayTime >= CamLogT + 0.25f))
+	{
+		CamLogT = PlayTime;
+		UE_LOG(LogBb, Display, TEXT("BB_CAM play=%u t=%.2f ball=(%.1f, %.1f, %.1f) from_home=%.1f out=%.2f fov=%.1f want=%.1f back=%.2f"),
+			Current.Info.play_index, PlayTime, Frame.ball[0], Frame.ball[1], Frame.ball[2], BallM.Size(), Out, C->FieldOfView, WantFov, CamBack);
+	}
 }
 
 void ABbDirector::PlaceBallShadow(const BbFrame& Frame, bool bShown)
@@ -5247,7 +5333,9 @@ void ABbDirector::Tick(float DeltaSeconds)
 					Ball->SetActorHiddenInGame(false);
 				}
 			}
-			UpdateCamera(Frame, DeltaSeconds);
+			// The camera keeps pace with the play when it is shown faster than life, and still
+			// settles in real time while the play is paused.
+			UpdateCamera(Frame, FMath::Max(DeltaSeconds, SimDt));
 			if (bSwingViewer && !bReset && BatNote.bBat)
 			{
 				// Four swing-review camera angles locked on the batter:

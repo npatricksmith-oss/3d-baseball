@@ -56,7 +56,8 @@ class UMaterialInterface;
  *               -BbAnimFrac=<0..1> -BbAnimTilt=<degrees>)
  *               -BbBenchSeconds=<s> (log frame rate and memory, then quit)
  *               -BbStagingLog (log each reset, each player leaving the field and each throw's
- *               first animation phase as BB_RESET / BB_EXIT / BB_THROW, and a BB_STAGING summary)
+ *               first animation phase as BB_RESET / BB_EXIT / BB_THROW, a BB_STAGING summary, and
+ *               the view from behind home on a ball in play as BB_CAM, four times a second of play)
  *               -BbRushAt=<s> (press Enter once, that many seconds in; logs BB_RUSH)
  *               -BbReplayAt=<s> (press R twice that many seconds in, F six seconds later; logs BB_REPLAY)
  *               -BbSaveAt=<s> (press S that many seconds in and Save a second later; logs BB_SAVE)
@@ -639,6 +640,44 @@ private:
 	TObjectPtr<ACameraActor> Camera;
 
 	FVector CamLook = FVector::ZeroVector;
+	// The view from behind home (owner, 2026-12-05): close above and behind the plate umpire,
+	// inside the backstop's net, wide enough for the plate and all four bases. A ball hit to
+	// the outfield is zoomed in on slowly, to see the outfielder play it, and the view opens
+	// out again as the ball comes back to the infield. Sim frame, m; Unreal's field of view
+	// (across the picture), degrees.
+	/** Where the camera sits, and what the wide view looks at. */
+	static constexpr double HomeCamAtM[3] = { 0.0, -15.0, 8.0 };
+	static constexpr double HomeCamLookM[3] = { 0.0, 16.0, 0.0 };
+	static constexpr float HomeCamWideFov = 70.f;
+	/** A ball that comes back behind the plate (a throw past the catcher) would pass under
+	 *  the close spot: the camera draws back to this one, above and behind the backstop, as
+	 *  the ball goes from HomeCamBackFromM to HomeCamBackFullM behind the plate's point. */
+	static constexpr double HomeCamFarAtM[3] = { 0.0, -34.0, 19.0 };
+	static constexpr float HomeCamBackFromM = -3.f, HomeCamBackFullM = -9.f;
+	/** How far the wide view turns toward a ball in the infield: this share of the way from
+	 *  HomeCamLookM to the ball (the whole infield is in the picture already). */
+	static constexpr float HomeCamInfieldFollow = 0.35f;
+	/** The outfield, for the zoom: none of it with the ball this far from home or nearer
+	 *  (about where the infield dirt ends), all of it from the second distance out, m. */
+	static constexpr float HomeCamOutFromM = 45.f, HomeCamOutFullM = 75.f;
+	/** Zoomed in, the picture is this wide where the ball is, m (a player then stands about
+	 *  a seventh of its height), and no lens is longer than HomeCamTightFov. */
+	static constexpr float HomeCamOutViewM = 22.f;
+	static constexpr float HomeCamTightFov = 9.f;
+	/** The ball and the nearest outfielder both stay in the picture, the look point half-way
+	 *  between them: the lens is at least this many times the angle between the two, plus
+	 *  HomeCamKeepPadDeg each side. */
+	static constexpr float HomeCamKeepShare = 1.3f, HomeCamKeepPadDeg = 2.f;
+	/** How fast the lens follows (the spring's rate, 1/s; it is most of the way there after
+	 *  about 2.5 / rate seconds): slowly in, a little quicker out so that the bases are in
+	 *  the picture by the time a throw reaches them. */
+	static constexpr float HomeCamZoomInRate = 1.8f, HomeCamZoomOutRate = 2.6f;
+	/** How fast the lens is now changing: the rate of change of the logarithm of its angle, 1/s. */
+	float CamZoomVel = 0.f;
+	/** How far back toward HomeCamFarAtM the camera now is, 0 to 1. */
+	float CamBack = 0.f;
+	/** -BbStagingLog: the play time of the last BB_CAM line. */
+	float CamLogT = -1e9f;
 	bool bBallInPlay = false;
 	/** The ball left the playing field and is dead (a foul or a throw out of play, a fair ball
 	 *  bounding out; BbPlayInfo::dead_s, A10): the camera has stopped following it. */

@@ -374,9 +374,12 @@ fn seed_51001_play_168_the_covering_shortstop_turns_the_double_play() {
 /// of the bag, the feed passed him 1.75 m away and rolled into centre field (the runner took
 /// third). Held until it reaches the bag `RECEIVE_MARGIN_S` after he can take it there
 /// (agent-models §5.5), the throw is taken by the man it was thrown to, at second.
+/// Re-pinned 2026-12-06 at 0.7 of the ball's speed (76 → 53 mph): since the pitcher's glove
+/// starts at his chest after his delivery (agent-models §5.4), the 76 mph comebacker gets by
+/// him (MLB pitchers field 6% of 70–80 mph ground balls) and the play no longer has a feed.
 #[test]
 fn seed_12_play_105_the_pitchers_feed_is_taken_by_the_covering_second_baseman() {
-    let (out, choices, _) = replay(include_str!("fixtures/a4/12-105.json"));
+    let (out, choices, _) = replay(&harder(include_str!("fixtures/a4/12-105.json"), 0.7));
     let feed = choices.iter().find(|c| c.holder & 0x7f == 1 && c.action == "throw").expect("the pitcher throws");
     assert_eq!(feed.base, 2, "{feed:#?}");
     let receiver = feed.options[feed.selected_option.unwrap()].receiver.expect("a receiver");
@@ -545,10 +548,13 @@ fn runner_on_first_the_shortstop_holds_second_while_the_second_baseman_fields_it
 /// the second baseman stays on second by the tables), and it does not pin the first build's
 /// comebacker cutoffs with nobody on, which leaving the pitcher out of the estimate toward
 /// second keeps on purpose (agent-models §5.7; Opus re-review P3-3).
+/// Re-pinned 2026-12-06 at 0.7 of the ball's speed (94 → 66 mph): since the pitcher's glove
+/// starts at his chest after his delivery (agent-models §5.4), a 94 mph ground ball at the
+/// mound gets by him, as it gets by MLB pitchers (they field about 3% of 90–100 mph ones).
 #[test]
 fn a_comebacker_sends_nobody_out_and_leaves_second_covered() {
     for on_first in [None, Some(ON_FIRST)] {
-        let (ticks, _, by, _) = loose_jobs(&turned(include_str!("fixtures/a4/51001-102.json"), -8.0, on_first));
+        let (ticks, _, by, _) = loose_jobs(&turned(&harder(include_str!("fixtures/a4/51001-102.json"), 0.7), -8.0, on_first));
         assert_eq!(by, 1, "the premise: the pitcher fields it ({on_first:?})");
         for k in &ticks {
             assert!(!(20..30).contains(&k.job[3]) && !(20..30).contains(&k.job[5]), "a cutoff at {:.2} s ({on_first:?}): {:?}", k.t, k.job);
