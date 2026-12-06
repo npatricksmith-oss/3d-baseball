@@ -4141,7 +4141,8 @@ void ABbDirector::UpdateCamera(const BbFrame& Frame, float DeltaSeconds)
 	// From behind home (the header's HomeCam* notes): wide on the infield, turning a little
 	// toward the ball; on a ball in the outfield, the ball and the nearest outfielder in the
 	// picture and the lens drawn in on them slowly as they come together. It uses only where
-	// the ball and the fielders are now, never where the play will go.
+	// the ball, the fielders and the runners are now and the outs already called, never where
+	// the play will go.
 	const FVector Near = ToUE(HomeCamAtM[0], HomeCamAtM[1], HomeCamAtM[2]);
 	const FVector Far = ToUE(HomeCamFarAtM[0], HomeCamFarAtM[1], HomeCamFarAtM[2]);
 	const FVector WideLook = ToUE(HomeCamLookM[0], HomeCamLookM[1], HomeCamLookM[2]);
@@ -4150,7 +4151,8 @@ void ABbDirector::UpdateCamera(const BbFrame& Frame, float DeltaSeconds)
 	const bool bCut = Want != ShownCam || (bGone && !bDeadCut);
 	// A throw in from the outfield with anyone on the bases: known from this frame alone (the
 	// ball has just left an outfielder's hand; who is on the bases now). The view goes back
-	// to the wide one from then, until an outfielder has the ball again.
+	// to the wide one from then, until an outfielder has the ball again. A frame's holder
+	// gives the ball up only at a throw's release (bb_timeline_sample), so this is a throw.
 	const auto IsOutfielder = [](int32 Agent) { return Agent >= 0 && (Agent & 0x80) != 0 && (Agent & 0x7F) >= 7 && (Agent & 0x7F) <= 9; };
 	if (!bOnBall || bCut)
 	{
@@ -4269,8 +4271,8 @@ void ABbDirector::UpdateCamera(const BbFrame& Frame, float DeltaSeconds)
 	if (bStagingLog && bOnBall && (PlayTime < CamLogT || PlayTime >= CamLogT + 0.25f))
 	{
 		CamLogT = PlayTime;
-		UE_LOG(LogBb, Display, TEXT("BB_CAM play=%u t=%.2f ball=(%.1f, %.1f, %.1f) from_home=%.1f out=%.2f fov=%.1f want=%.1f back=%.2f throw_in=%d"),
-			Current.Info.play_index, PlayTime, Frame.ball[0], Frame.ball[1], Frame.ball[2], BallM.Size(), Out, C->FieldOfView, WantFov, CamBack, bCamThrowIn ? 1 : 0);
+		UE_LOG(LogBb, Display, TEXT("BB_CAM play=%u t=%.2f ball=(%.1f, %.1f, %.1f) from_home=%.1f out=%.2f fov=%.1f want=%.1f back=%.2f throw_in=%d pitch=%.1f"),
+			Current.Info.play_index, PlayTime, Frame.ball[0], Frame.ball[1], Frame.ball[2], BallM.Size(), Out, C->FieldOfView, WantFov, CamBack, bCamThrowIn ? 1 : 0, (CamLook - Eye).Rotation().Pitch);
 	}
 }
 

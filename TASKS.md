@@ -9,7 +9,7 @@ What is next and what is open. Other files hold the rest:
 - [docs/metrics-ledger.md](docs/metrics-ledger.md): the game's numbers and what moved them.
 - [docs/archive/TASKS-history-2026-11.md](docs/archive/TASKS-history-2026-11.md): every earlier handoff, verbatim. History only; nothing in it is a task.
 
-**Keeping this file short (2026-11-17):** a handoff *replaces* "Resume here"; it is not added above the old one. What a session finished goes in the commit message, the ledger and observations.md, not here. An item that is done is deleted, not ticked and kept. Keep the file under about 30 KB.
+**Keeping this file short (2026-11-17):** a handoff *replaces* "Resume here". What a session finished goes in the commit message, the ledger and observations.md, not here. A done item is deleted, not ticked. Keep the file under about 30 KB.
 
 Status: `[ ]` not started · `[~]` partly done · `[?]` needs an owner decision
 
@@ -119,6 +119,7 @@ One `sim/crates/bb_game/src/live.rs` job at a time. Each job gets a ledger row a
 ### 5. Review findings still open
 
 - [ ] A structured `foul` flag in `BbPlayInfo` (`bb_ffi`, sim side) to replace the client's match on the summary text "Foul" (`BbBaseMap::IsFoul`, used by the base map and the umpire's foul signal). Sonnet base-map review P2-2.
+- [ ] `-BbBaseMapCheck` fails on main (seed 7, plays 156 and 183). Not looked at.
 - [ ] [Codex live-play review](docs/reviews/2026-11-14-codex-live-play-review.md), P2s: a caromed throw can stay live past dead territory; a dive clipped at the wall catches beyond it; the carry continuation charges a pivot carriers no longer pay; two wall contacts can reuse `SurfaceBounce` streams; "first play" is "first throw with no recorded out"; the tag allowance uses the start's force; a pivot can choose 80% effort; walk-off awards drop the batter's minimum advance. P3s: gates gain a tick from the clock origin; the continuation test no longer shows a changed choice.
 - [ ] [Infield review](docs/reviews/2026-12-04-opus-rulebook-infield-review.md) P3-2/3/6/7; spin-belief test near its limit.
 - Deferred in their Resolutions: tag geometry (the world tags 1 m short of the bag; a carry adds 0.25 s twice); the restored counterfactual in the 3/140 fixture; a runner oversliding a base (scorer P1-5 part 1); captions from the log; the client's dugout roof at 2.4 m against the sim's 4 ft; six older test gaps ([test-gaps review](docs/reviews/2026-11-14-codex-test-gaps-review.md)); the infield review's P3-4; three P3s of the [foul-at-the-bag review](docs/reviews/2026-11-16-agy-hydrogen-foul-at-bag-review.md).
