@@ -1,6 +1,6 @@
 # Task List
 
-**Last updated:** 2026-12-06 (camera merged; owner's three items at the top)
+**Last updated:** 2026-12-06 (owner's four items at the top)
 
 What is next and what is open. Other files hold the rest:
 
@@ -9,7 +9,7 @@ What is next and what is open. Other files hold the rest:
 - [docs/metrics-ledger.md](docs/metrics-ledger.md): the game's numbers and what moved them.
 - [docs/archive/TASKS-history-2026-11.md](docs/archive/TASKS-history-2026-11.md): every earlier handoff, verbatim. History only; nothing in it is a task.
 
-**Keeping this file short (2026-11-17):** a handoff *replaces* "Resume here"; it is not added above the old one. What a session finished goes in the commit message, the ledger and observations.md, not here. An item that is done is deleted, not ticked and kept. Keep the file under about 30 KB.
+**Keeping this file short (2026-11-17):** a handoff *replaces* "Resume here". What a session finished goes in the commit message, the ledger and observations.md, not here. A done item is deleted, not ticked. Keep the file under about 30 KB.
 
 Status: `[ ]` not started · `[~]` partly done · `[?]` needs an owner decision
 
@@ -17,12 +17,12 @@ Status: `[ ]` not started · `[~]` partly done · `[?]` needs an owner decision
 
 ## Resume here (2026-12-05)
 
-Pitchers on ground balls MERGED 2026-12-06 (owner OK): his glove starts at his chest after the delivery; runs 3.29 → 3.72 [3.44 → 3.76]; GB hit .274 vs MLB .245 is ball direction (batting; [note §7](docs/calibration/2026-12-06-pitcher-ground-balls.md)).
+Pitchers on ground balls merged 12-06: runs 3.29 → 3.72 [3.44 → 3.76]; GB hit .274 vs MLB .245 is ball direction ([note §7](docs/calibration/2026-12-06-pitcher-ground-balls.md)).
 **State.** Main: glove muffs merged, then the last pitch's speed moves his clock, not his type read, with take/sit shares refitted on 450 games (2026-12-05; [note §39](docs/calibration/2026-12-01-plate-discipline-remeasure.md), [review](docs/reviews/2026-12-05-opus-anchor-review.md)). Runs 3.29 [3.44], K 19.7%, BB 12.5%.
 
-**Next, in order.** First the owner's three items in the next section. Then: edge swings low at every count; K 3 low and BB 4 high are the same gap (he chases 16%, MLB 28%; §37–§39). Leads: his doubt across the plate a quarter too small (`type_read_probe` J); an edge swing's worth to him (§31). Deferred: type-read review P3-3, P3-6; anchor review P3-4 (the speed he carries to the next pitch holds what is left of the pull; on a take he stops reading at commit); `ANCHOR` unsourced (leads in §39); spin likelihood (§38); integer-tick sampler; heart-swing test; check-swing stop; `CURVE_WEBER` 0.15/0.40.
+**Next, in order.** First the owner's items below. Then: edge swings low at every count; K 3 low and BB 4 high are the same gap (he chases 16%, MLB 28%; §37–§39). Leads: his doubt across the plate a quarter too small (`type_read_probe` J); an edge swing's worth to him (§31). Deferred: type-read review P3-3, P3-6; anchor review P3-4; `ANCHOR` unsourced (leads in §39); spin likelihood (§38); integer-tick sampler; heart-swing test; check-swing stop; `CURVE_WEBER` 0.15/0.40.
 - **Delivery:** rebuilt 12-01; owner to watch.
-- Swing motion: per-batter stance, style; no strip frame of recovery or check swing.
+- Swing motion: per-batter stance, style; no strip frame of recovery, check swing.
 
 **Open (ledger §5):** double plays 13% (MLB 9.8%).
 
@@ -30,6 +30,7 @@ Pitchers on ground balls MERGED 2026-12-06 (owner OK): his glove starts at his c
 
 ## Owner's items first (2026-12-05)
 
+- [ ] **A catch off the wall was called an out** (saved play 25424/106). Off a wall the ball is no longer in flight: fair, live and no out; foul, a foul ball. Rules fix, with a scenario. Sim.
 - [ ] **Ball shadow missing** except, he thinks, on fouls. Also none on a pitch or throw back (5593/18). Client.
 - [ ] **First baseman stretches on a force at first**: foot on the bag, lead foot and glove out to catch it sooner (plays 86, 5593/3). Sim (catch point) and client (pose).
 - [ ] **Batter carries his bat to the plate**; today it appears from nowhere. Client.
@@ -118,6 +119,7 @@ One `sim/crates/bb_game/src/live.rs` job at a time. Each job gets a ledger row a
 ### 5. Review findings still open
 
 - [ ] A structured `foul` flag in `BbPlayInfo` (`bb_ffi`, sim side) to replace the client's match on the summary text "Foul" (`BbBaseMap::IsFoul`, used by the base map and the umpire's foul signal). Sonnet base-map review P2-2.
+- [ ] `-BbBaseMapCheck` fails on main (seed 7, plays 156 and 183). Not looked at.
 - [ ] [Codex live-play review](docs/reviews/2026-11-14-codex-live-play-review.md), P2s: a caromed throw can stay live past dead territory; a dive clipped at the wall catches beyond it; the carry continuation charges a pivot carriers no longer pay; two wall contacts can reuse `SurfaceBounce` streams; "first play" is "first throw with no recorded out"; the tag allowance uses the start's force; a pivot can choose 80% effort; walk-off awards drop the batter's minimum advance. P3s: gates gain a tick from the clock origin; the continuation test no longer shows a changed choice.
 - [ ] [Infield review](docs/reviews/2026-12-04-opus-rulebook-infield-review.md) P3-2/3/6/7; spin-belief test near its limit.
 - Deferred in their Resolutions: tag geometry (the world tags 1 m short of the bag; a carry adds 0.25 s twice); the restored counterfactual in the 3/140 fixture; a runner oversliding a base (scorer P1-5 part 1); captions from the log; the client's dugout roof at 2.4 m against the sim's 4 ft; six older test gaps ([test-gaps review](docs/reviews/2026-11-14-codex-test-gaps-review.md)); the infield review's P3-4; three P3s of the [foul-at-the-bag review](docs/reviews/2026-11-16-agy-hydrogen-foul-at-bag-review.md).

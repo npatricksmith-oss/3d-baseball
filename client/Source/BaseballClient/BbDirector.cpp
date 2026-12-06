@@ -4141,14 +4141,42 @@ void ABbDirector::UpdateCamera(const BbFrame& Frame, float DeltaSeconds)
 	// From behind home (the header's HomeCam* notes): wide on the infield, turning a little
 	// toward the ball; on a ball in the outfield, the ball and the nearest outfielder in the
 	// picture and the lens drawn in on them slowly as they come together. It uses only where
-	// the ball and the fielders are now, never where the play will go.
+	// the ball, the fielders and the runners are now and the outs already called, never where
+	// the play will go.
 	const FVector Near = ToUE(HomeCamAtM[0], HomeCamAtM[1], HomeCamAtM[2]);
 	const FVector Far = ToUE(HomeCamFarAtM[0], HomeCamFarAtM[1], HomeCamFarAtM[2]);
 	const FVector WideLook = ToUE(HomeCamLookM[0], HomeCamLookM[1], HomeCamLookM[2]);
 	const FVector2D BallM(Frame.ball[0], Frame.ball[1]);
 	const float BackWant = bOnBall ? 1.f - FMath::SmoothStep(HomeCamBackFullM, HomeCamBackFromM, Frame.ball[1]) : 0.f;
-	const float Out = bOnBall ? FMath::SmoothStep(HomeCamOutFromM, HomeCamOutFullM, (float)BallM.Size()) : 0.f;
 	const bool bCut = Want != ShownCam || (bGone && !bDeadCut);
+	// A throw in from the outfield with anyone on the bases: known from this frame alone (the
+	// ball has just left an outfielder's hand; who is on the bases now). The view goes back
+	// to the wide one from then, until an outfielder has the ball again. A frame's holder
+	// gives the ball up only at a throw's release (bb_timeline_sample), so this is a throw.
+	const auto IsOutfielder = [](int32 Agent) { return Agent >= 0 && (Agent & 0x80) != 0 && (Agent & 0x7F) >= 7 && (Agent & 0x7F) <= 9; };
+	if (!bOnBall || bCut)
+	{
+		CamLastHolder = -1;
+		bCamThrowIn = false;
+		CamOpen = 0.f;
+	}
+	if (bOnBall)
+	{
+		if (Frame.holder >= 0)
+		{
+			CamLastHolder = Frame.holder;
+			bCamThrowIn &= !IsOutfielder(Frame.holder);
+		}
+		else if (!bCamThrowIn && IsOutfielder(CamLastHolder))
+		{
+			bCamThrowIn = BbBaseMap::AnyOnBases(Frame, Current.Info, Before.outs, PlayTime);
+			// Asked once, as the ball leaves his hand.
+			CamLastHolder = -1;
+		}
+	}
+	CamOpen = FMath::FInterpConstantTo(CamOpen, bCamThrowIn ? 1.f : 0.f, DeltaSeconds, 1.f / HomeCamThrowOpenS);
+	const float Open = FMath::SmoothStep(0.f, 1.f, CamOpen);
+	const float Out = bOnBall ? FMath::SmoothStep(HomeCamOutFromM, HomeCamOutFullM, (float)BallM.Size()) * (1.f - Open) : 0.f;
 	if (bCut)
 	{
 		// A cut, not a pan: from the long lens in center field, or back from the seats.
@@ -4160,15 +4188,29 @@ void ABbDirector::UpdateCamera(const BbFrame& Frame, float DeltaSeconds)
 	const FVector Eye = FMath::Lerp(Near, Far, CamBack);
 	Camera->SetActorLocation(Eye);
 	// What it looks at: in the infield part of the way to the ball, lifted toward a ball in
-	// the air; in the outfield half-way between the ball and the nearest outfielder, with the
+	// the air, but never so far up the field that the plate leaves the bottom of the wide
+	// picture; in the outfield half-way between the ball and the nearest outfielder, with the
 	// lens no tighter than holds them both, so a fly ball is in the picture all the way down
 	// and the lens closes on the man as the ball comes to him.
 	FVector Target = WideLook;
 	float WantFov = HomeCamWideFov;
 	if (bOnBall)
 	{
-		const float Share = FMath::Lerp(HomeCamInfieldFollow, 1.f, Out);
-		FVector Look = ToUE(BallM.X, BallM.Y, FMath::Min(Frame.ball[2], 15.f) * 0.5f);
+		// The wide view turns toward the ball as far as it would for one at the edge of the
+		// infield dirt, and no farther for a throw still deep in the outfield: the bases stay
+		// in the picture.
+		const FVector2D NearM = BallM * FMath::Lerp(1.f, FMath::Min(1.f, HomeCamOutFromM / FMath::Max((float)BallM.Size(), 1.f)), Open);
+		Target = FMath::Lerp(WideLook, ToUE(NearM.X, NearM.Y, FMath::Min(Frame.ball[2], 15.f) * 0.5f), HomeCamInfieldFollow);
+		// The plate (the sim frame's origin) stays HomeCamPlatePadDeg above the bottom edge
+		// of the wide picture, which is 9/16 as tall as it is wide.
+		const FRotator ToTarget = (Target - Eye).Rotation();
+		const float PlateDown = FMath::RadiansToDegrees(FMath::Atan2((float)Eye.Z, (float)FVector2D(Eye.X, Eye.Y).Size()));
+		const float HalfUp = FMath::RadiansToDegrees(FMath::Atan(FMath::Tan(FMath::DegreesToRadians(HomeCamWideFov * 0.5f)) * 9.f / 16.f));
+		const float MaxPitch = -(PlateDown - HalfUp + HomeCamPlatePadDeg);
+		if (ToTarget.Pitch > MaxPitch)
+		{
+			Target = Eye + FRotator(MaxPitch, ToTarget.Yaw, 0.f).Vector() * (Target - Eye).Size();
+		}
 		if (Out > 0.f)
 		{
 			// The lens that shows HomeCamOutViewM across at the ball (a ball on the grass is
@@ -4203,9 +4245,8 @@ void ABbDirector::UpdateCamera(const BbFrame& Frame, float DeltaSeconds)
 			Tight = FMath::Clamp(Tight, HomeCamTightFov, HomeCamWideFov);
 			// Between the two lenses by ratio, so the zoom is even to the eye.
 			WantFov = HomeCamWideFov * FMath::Pow(Tight / HomeCamWideFov, Out);
-			Look = FMath::Lerp(Look, OutLook, Out);
+			Target = FMath::Lerp(Target, OutLook, Out);
 		}
-		Target = FMath::Lerp(WideLook, Look, Share);
 	}
 	if (bCut)
 	{
@@ -4219,7 +4260,7 @@ void ABbDirector::UpdateCamera(const BbFrame& Frame, float DeltaSeconds)
 		// The lens eases off and eases in (a critically damped spring on the ratio of the
 		// two lenses, stepped exactly), so a throw leaving the outfielder's hand does not
 		// snap the picture open.
-		const float Rate = WantFov < C->FieldOfView ? HomeCamZoomInRate : HomeCamZoomOutRate;
+		const float Rate = WantFov < C->FieldOfView ? HomeCamZoomInRate : bCamThrowIn ? HomeCamThrowOutRate : HomeCamZoomOutRate;
 		const float Off = FMath::Loge(C->FieldOfView / WantFov);
 		const float Decay = FMath::Exp(-Rate * DeltaSeconds);
 		const float Carry = (CamZoomVel + Rate * Off) * DeltaSeconds;
@@ -4230,8 +4271,8 @@ void ABbDirector::UpdateCamera(const BbFrame& Frame, float DeltaSeconds)
 	if (bStagingLog && bOnBall && (PlayTime < CamLogT || PlayTime >= CamLogT + 0.25f))
 	{
 		CamLogT = PlayTime;
-		UE_LOG(LogBb, Display, TEXT("BB_CAM play=%u t=%.2f ball=(%.1f, %.1f, %.1f) from_home=%.1f out=%.2f fov=%.1f want=%.1f back=%.2f"),
-			Current.Info.play_index, PlayTime, Frame.ball[0], Frame.ball[1], Frame.ball[2], BallM.Size(), Out, C->FieldOfView, WantFov, CamBack);
+		UE_LOG(LogBb, Display, TEXT("BB_CAM play=%u t=%.2f ball=(%.1f, %.1f, %.1f) from_home=%.1f out=%.2f fov=%.1f want=%.1f back=%.2f throw_in=%d pitch=%.1f"),
+			Current.Info.play_index, PlayTime, Frame.ball[0], Frame.ball[1], Frame.ball[2], BallM.Size(), Out, C->FieldOfView, WantFov, CamBack, bCamThrowIn ? 1 : 0, (CamLook - Eye).Rotation().Pitch);
 	}
 }
 
