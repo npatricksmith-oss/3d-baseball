@@ -30,10 +30,8 @@ Pitchers on ground balls merged 12-06: runs 3.29 → 3.72 [3.44 → 3.76]; GB hi
 
 ## Owner's items first (2026-12-05)
 
-- [ ] **A catch off the wall was called an out** (saved play 25424/106). Off a wall the ball is no longer in flight: fair, live and no out; foul, a foul ball. Rules fix, with a scenario. Sim.
-- [ ] **Ball shadow missing** except, he thinks, on fouls. Also none on a pitch or throw back (5593/18). Client.
-- [ ] **First baseman stretches on a force at first**: foot on the bag, lead foot and glove out to catch it sooner (plays 86, 5593/3). Sim (catch point) and client (pose).
-- [ ] **Batter carries his bat to the plate**; today it appears from nowhere. Client.
+- [ ] **Home runs: stay on the ball 2-3 s after it clears the wall** (saved play 29344/9). The ball's track ends at the fence: carry it on, then delay the cut (`bHomeRunCut`). Timeline and client.
+- Built 2026-12-06, not yet watched: wall catch (25424/106), ball shadow, the stretch, bat to the plate. Left: thrower and runners time a force to the bag, not the stretch (0.06 s); nobody on deck; [wall-catch review](docs/reviews/2026-12-06-codex-wall-catch-review.md) P3s.
 
 ---
 
@@ -139,7 +137,7 @@ Check the code again before starting one.
 - [ ] Hit-by-pitch evasion (agent-models §3.7): let the batter move the body capsule away from the pitch.
 - [ ] SpinCapacity has no effect; SpinRecognition is weak; QuickHands is flat between 30 and 50 ([M3 report, adaptation and sensitivity addendum](docs/calibration/2026-10-31-m3-interim.md#addendum-in-game-adaptation-and-sensitivity-later-the-same-night)).
 - [ ] `criterion` benchmarks for the per-pitch budget (not in any `Cargo.toml`; the timing harness is `sim/crates/bb_game/examples/perf.rs`).
-- [ ] Rules corpus: 141 scenarios, toward 150 (rules-spec §12.3). Implement interference (rules-spec §5.7) and a separate first-fielder-touch fact for retouch timing on a deflected fly. Missed-base appeals and passing during awards are open (rules-spec §5.5–§5.6).
+- [ ] Rules corpus: 141 scenarios, toward 150 (rules-spec §12.3). Implement interference (rules-spec §5.7); time retouches on a deflected fly from the first touch (`Touch::Fielder`, sent since 2026-12-06). Missed-base appeals and passing during awards are open (rules-spec §5.5–§5.6).
 - [ ] Live play: deliberate one-hop throws (the double cut is built, 2026-11-22).
 - [ ] **R8:** Check Savant `spin_axis` and `pfx_x` signs on real right- and left-handed four-seamers (data-formats §9.2–§9.3).
 - [ ] **R9:** Source angular perception error, velocity Weber fraction and the near-plate blanking distance from interception and time-to-contact studies (agent-models §3.2–§3.3).
