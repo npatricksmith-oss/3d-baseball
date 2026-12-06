@@ -117,8 +117,8 @@ pub struct TypeModel {
     pub signature: [f64; 3],
     /// Expected release speed of this type, m/s.
     pub speed: f64,
-    /// The pitch the nominal path was flown from, when the builder gives it.
-    pub believed: Option<BelievedPitch>,
+    /// The pitch the nominal path was flown from.
+    pub believed: BelievedPitch,
 }
 
 /// The pitch a [`TypeModel`]'s nominal path was flown from: the shape the batter believes the
@@ -662,12 +662,12 @@ impl Bank {
 
 /// Build a type model from a nominal predicted trajectory (computed by the caller with
 /// `bb_physics` from scouting data: typical release, typical target, the type's shape).
-pub fn type_model(ty: PitchType, nominal: Trajectory, signature: [f64; 3]) -> TypeModel {
+pub fn type_model(ty: PitchType, nominal: Trajectory, signature: [f64; 3], believed: BelievedPitch) -> TypeModel {
     let t0 = nominal.find(Crossing::YBelow(Y_JUDGE)).unwrap_or(nominal.last().t);
     let (r0, _) = nominal.at(t0);
     let release = nominal.first().s.r;
     let speed = nominal.first().s.v.norm();
-    TypeModel { ty, x0: r0.x, z0: r0.z, t0, release, nominal, signature, speed, believed: None }
+    TypeModel { ty, x0: r0.x, z0: r0.z, t0, release, nominal, signature, speed, believed }
 }
 
 /// Standard normal CDF.
@@ -976,7 +976,7 @@ mod tests {
         let def = PitchDef::template(PitchType::Slider);
         let rel = plan_release(&env, &p, &def, &PitchIntent { ty: PitchType::Slider, target_x: 0.1, target_z: 0.7 }).unwrap();
         let nominal = fly(&env, launch(rel.r, &rel.shape, rel.yaw, rel.elev), 0.0, DT_PITCH, &[Crossing::YBelow(-0.5)], 2.0);
-        let sc = Scouting { types: vec![type_model(PitchType::Slider, nominal, [0.0; 3])], usage: vec![1.0] };
+        let sc = Scouting { types: vec![type_model(PitchType::Slider, nominal, [0.0; 3], BelievedPitch { shape: rel.shape, yaw: rel.yaw, elev: rel.elev })], usage: vec![1.0] };
         let tm = &sc.types[0];
         let s: SVec = [tm.x0 + 0.05, tm.z0 - 0.08, tm.t0 * 1.02, 0.03, -0.02, rel.r.x + 0.04, rel.r.z - 0.03, 0.002, -0.001, 0.03, 0.2, -0.15];
         let hyp = Hypothesis { ty: PitchType::Slider, log_prior: 0.0, log_lik: 0.0, log_spin: 0.0, s, p: [[0.0; NS]; NS], pull: [0.0; NS], model: 0 };

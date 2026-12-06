@@ -9552,11 +9552,7 @@ impl<'a> Sim<'a> {
             let gap = goal_s - r.s;
             let dir = gap.signum();
             let stopping = r.hold_s.is_some() || r.turn_s.is_some() || r.tag_up || r.retouch || dir < 0.0;
-            // (Running to a base, only on it is arrived: a step can end a hair short of the bag,
-            // and stopping him there left the touch unreported and the play unable to end.
-            // Seed 1000003052 play 31, 2026-12-06: 0.85 µm short of second at 4.9 m/s. His next
-            // step crosses it and reports the touch.)
-            if gap.abs() < 1e-6 && (!stopping || r.v == 0.0) && (stopping || gap == 0.0) {
+            if gap.abs() < 1e-6 && (!stopping || r.v == 0.0) {
                 r.v = 0.0;
                 continue;
             }
@@ -9601,6 +9597,11 @@ impl<'a> Sim<'a> {
                 }
                 (prev + signed * DT, signed)
             };
+            // Running to his goal, a step that ends within a micrometre short of it is on it:
+            // the arrival test below takes that distance as arrived, and without the crossing
+            // he stood there with no touch reported and the play could not end (seed
+            // 1000003052 play 31, 2026-12-06: 0.85 µm short of second at 4.9 m/s).
+            let nxt = if !stopping && dir > 0.0 && nxt < goal_s && goal_s - nxt < 1e-6 { goal_s } else { nxt };
             let mdir = (nxt - prev).signum();
             if mdir != 0.0 {
                 r.direction = mdir;
@@ -12252,23 +12253,35 @@ mod tests {
 
     // A running step can end a hair short of the bag (seed 1000003052 play 31: 0.85 µm short of
     // second at 4.9 m/s). He was then stopped there as arrived, with no touch reported: the
-    // rules had him between bases and the play ran to its timeout. The rule checked here is the
-    // world's own: a runner standing where a base is has touched it.
+    // rules had him between bases and the play ran to its timeout. Checked against the world's
+    // own rule: a runner whose step reaches a base touches it on that step, at his running
+    // speed. The first pass only measures the length of his step; the second starts him that
+    // far and half a micrometre more from second.
     #[test]
     fn a_step_ending_a_hair_short_of_the_bag_still_touches_it() {
-        let fx = fixture(&[(6, 1)]);
-        let inp = input(&fx, vec![RunnerIn { id: fx.st.batter, base: 0, speed: 8.2, tau_s: bb_agents::running::LEAGUE_TAU_S }, RunnerIn { id: 6, base: 1, speed: 8.2, tau_s: bb_agents::running::LEAGUE_TAU_S }]);
-        let mut st = fx.st.clone();
-        let mut sim = new_sim(&inp, &mut st);
-        sim.t = 6.0;
-        sim.r[0].out = true;
-        (sim.r[1].s, sim.r[1].v, sim.r[1].direction, sim.r[1].goal, sim.r[1].hold_s) = (2.0 * BASE_L - 8.5e-7, 4.9, 1.0, 2, None);
-        for _ in 0..30 {
+        let mut step = 0.0;
+        for pass in 0..2 {
+            let fx = fixture(&[(6, 1)]);
+            let inp = input(&fx, vec![RunnerIn { id: fx.st.batter, base: 0, speed: 8.2, tau_s: bb_agents::running::LEAGUE_TAU_S }, RunnerIn { id: 6, base: 1, speed: 8.2, tau_s: bb_agents::running::LEAGUE_TAU_S }]);
+            let mut st = fx.st.clone();
+            let mut sim = new_sim(&inp, &mut st);
+            sim.t = 6.0;
+            sim.r[0].out = true;
+            let s0 = 2.0 * BASE_L - if pass == 0 { 5.0 } else { step + 5e-7 };
+            (sim.r[1].s, sim.r[1].v, sim.r[1].direction, sim.r[1].goal, sim.r[1].hold_s) = (s0, 4.9, 1.0, 2, None);
             sim.move_runners();
-            sim.t += DT;
+            if pass == 0 {
+                step = sim.r[1].s - s0;
+                assert!(step > 0.05 && step < 0.12, "one step at 4.9 m/s: {step}");
+                continue;
+            }
+            let touch = sim.out.facts.iter().find_map(|f| match f {
+                Input::BaseTouched { t, agent: 6, base: 2, holding_ball: false } => Some(*t),
+                _ => None,
+            });
+            assert_eq!(touch, Some(6.0), "the step that reaches second reports the touch: {:?}", sim.out.facts);
+            assert_eq!(sim.r[1].s, 2.0 * BASE_L, "he is on the bag");
         }
-        assert!((sim.r[1].s - 2.0 * BASE_L).abs() < 1e-5 || sim.r[1].s > 2.0 * BASE_L, "he is not at second: {}", sim.r[1].s - 2.0 * BASE_L);
-        assert!(sim.out.facts.iter().any(|f| matches!(f, Input::BaseTouched { agent: 6, base: 2, holding_ball: false, .. })), "at second with no touch reported: {:?}", sim.out.facts);
     }
 
     // Tag-up sources note §1, §7 (agent-models §6.4): an average runner (8.2 m/s) tagging

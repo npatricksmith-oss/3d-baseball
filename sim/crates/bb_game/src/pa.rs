@@ -229,7 +229,7 @@ pub fn break_doubt(mu: &Matchup, sc: &Scouting) -> Vec<batter::BreakDoubt> {
     sc.types
         .iter()
         .map(|tm| {
-            let b = tm.believed.expect("scouting from build_scouting_seeded");
+            let b = tm.believed;
             let (r, shape, yaw, elev) = (tm.release, b.shape, b.yaw, b.elev);
             let at = |sh: &bb_physics::pitch::PitchShape| {
                 let tr = fly(&mu.env, launch(r, sh, yaw, elev), 0.0, DT_PITCH, &[Crossing::YBelow(Y_JUDGE)], 2.0);
@@ -300,7 +300,7 @@ pub fn build_scouting_seeded(
         let d = decompose(s.w, s.v);
         let md = d.magnus_dir;
         let sig = spin_signature(md.x, md.z, d.efficiency, bb_math::units::radps_to_rpm(s.w.norm()));
-        types.push(batter::TypeModel { believed: Some(batter::BelievedPitch { shape, yaw: a2.yaw, elev: a2.elev }), ..type_model(a.def.ty, tr, sig) });
+        types.push(type_model(a.def.ty, tr, sig, batter::BelievedPitch { shape, yaw: a2.yaw, elev: a2.elev }));
         usage.push(a.usage.iter().sum::<f64>() / 4.0);
     }
     Scouting { types, usage }
