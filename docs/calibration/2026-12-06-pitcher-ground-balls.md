@@ -1,6 +1,6 @@
 # Pitchers on ground balls: how many the pitcher can get to (2026-12-06)
 
-Branch `claude/project-thread-sqr1ae`, from main `f040cae` merged with the glove-muffs branch (`ba4f00f`, not yet on main) at `a899566`. Task (owner, Q-card 2026-12-06 "Fix pitcher's range"): the [glove-muffs note](2026-12-05-glove-muffs.md) §6 left open that pitchers missed 2.7% of the ground balls they reached on their feet, against MLB's 0.85% pitcher fielding errors. The first measurement showed that the miss rate is not the fault: the sim pitcher reaches about three times as many ground balls as MLB pitchers, mostly hard ones.
+Branch `claude/project-thread-sqr1ae`. Built and probed on `a899566` (main `f040cae` merged with the glove-muffs branch before it reached main); brought up to main `b3995a6` (glove muffs merged, with a throw fix) at `120d755`, where the standard run gives the same numbers within 0.01. Task (owner, Q-card 2026-12-06 "Fix pitcher's range"): the [glove-muffs note](2026-12-05-glove-muffs.md) §6 left open that pitchers missed 2.7% of the ground balls they reached on their feet, against MLB's 0.85% pitcher fielding errors. The first measurement showed that the miss rate is not the fault: the sim pitcher reaches about three times as many ground balls as MLB pitchers, mostly hard ones.
 
 ## 1. Result
 
@@ -8,7 +8,7 @@ Branch `claude/project-thread-sqr1ae`, from main `f040cae` merged with the glove
 - **Fix:** his glove starts at his chest (1.1 m up) and moves at most 2.3 m/s after his reaction time (§3, agent-models §5.4 "The pitcher's glove"). A ball it cannot reach gets by him.
 - **Pitcher first fielder on ground balls:** 19.6% → 10.8% (MLB 2024 6.9%). At 80 mph and over: 17–18% → 3–10% (MLB 2.6–3.6%). With the sim's balls weighted to MLB's directions (§2.3): 85–95 mph 8.3 → 4.0% (MLB 2.9%), 95+ 8.4 → 2.0% (MLB 2.7%).
 - **His misses** on balls he reaches on his feet: 2.33% → 1.13% of first attempts (the hard short hops are now out of his reach). MLB charged pitchers a fielding error on 0.95% of the ground balls they fielded first.
-- **Games:** runs 3.56 → 3.85 [3.31 → 3.67]; ground-ball hits .234 → .272 [.238 → .270], now above MLB's .245 (§4).
+- **Games:** runs 3.56 → 3.85 [3.31 → 3.66]; ground-ball hits .233 → .271 [.238 → .270], now above MLB's .245 (§4).
 
 ## 2. MLB 2024 against the sim before the change
 
@@ -58,20 +58,24 @@ What the sources do not give: the glove's start for any one pitcher (deliveries 
 
 ## 4. In games
 
-300 games each, `--seed 0` [`--seed 1000`], `a899566` → `89b4660`:
+300 games each, `--seed 0` [`--seed 1000`], main `b3995a6` → `120d755`:
 
 | | Before | After |
 |---|---|---|
-| Runs per team-game | 3.56 [3.31] | 3.85 [3.67] |
+| Runs per team-game | 3.56 [3.31] | 3.85 [3.66] |
 | PA per team-game | 38.2 [38.1] | 38.9 [39.4] |
 | K% / BB% | 19.6 / 12.6 [20.1 / 12.5] | 19.9 / 12.4 [20.1 / 12.8] |
-| HR/PA | 2.23% [2.24%] | 2.16% [2.16%] |
-| Reached on ball in play | 31.0% [30.8%] | 33.7% [32.8%] |
-| Ground-ball hits | .234 [.238] | .272 [.270] |
-| Line-drive hits | .658 [.634] | .664 [.630] |
-| Fly-ball hits | .105 [.087] | .104 [.095] |
+| HR/PA | 2.24% [2.23%] | 2.16% [2.16%] |
+| Reached on ball in play | 30.9% [30.8%] | 33.6% [32.8%] |
+| Ground-ball hits | .233 [.238] | .271 [.270] |
+| Line-drive hits | .658 [.635] | .664 [.630] |
+| Fly-ball hits | .105 [.086] | .104 [.094] |
+
+The probe figures in §1–§2 are seeds 0–299 on `a899566` (before) and `89b4660` (after).
 
 The run gain is the ground balls the pitcher no longer stops. Ground-ball hits are now .03 above MLB's .245. The cause is outside this change: before it, the sim's grounders hit too often away from the middle (8–30° off centre .26–.30 against MLB .16–.25) and too seldom up the middle (.17 against .39), and the two cancelled. The middle is now .33 (MLB .39); the sides are unchanged. HR/PA moved by about one sampling SD; nothing here touches the bat.
+
+Tests at `120d755`: 622 passed, 2 failed, 4 ignored. The two failures were saved-play tests whose premise was a comebacker the pitcher fields: seed 12 play 105 (76 mph) and play 102 turned 8° (94 mph). Both balls now get by him, as such balls get by MLB pitchers (§2.2). Both tests now replay the ball at 0.7 of its speed (53 and 66 mph), where he fields it and the rules they guard (the feed to the covering second baseman; second covered, no cutoff) are checked as before; that test file passes (40 tests). New test: `a_hard_ground_ball_at_his_feet_gets_by_the_pitcher_finishing_his_delivery` (a ball 0.5 s after contact gets by him, the set shortstop takes it, and he takes it 0.9 s after contact); it fails with the hand-speed limit removed.
 
 ## 5. Open
 
