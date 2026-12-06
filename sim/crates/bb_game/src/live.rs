@@ -14811,13 +14811,19 @@ mod tests {
     /// plain throw to second he reads as going to second. (The rolling throw past a deep relay
     /// man 45 m out comes down through catching height over second base, the same in the air
     /// as a throw to second; the holder takes the relay there instead, note §4.)
+    /// (Since 2026-12-06 the throw goes on through the cutoff man only for a play at the base
+    /// behind him, so a runner from third is on his way home here: see
+    /// `a_throw_into_a_cutoff_man_with_no_play_behind_him_is_read_as_cut`.)
     #[test]
     fn a_runner_reads_a_low_throw_to_the_base_it_is_going_to() {
-        let fx = fixture(&[]);
-        let inp = input(&fx, vec![RunnerIn { id: fx.st.batter, base: 0, speed: 8.2, tau_s: bb_agents::running::LEAGUE_TAU_S }]);
+        const R: AgentId = 0x0007;
+        let fx = fixture(&[(R, 3)]);
+        let inp = input(&fx, vec![RunnerIn { id: fx.st.batter, base: 0, speed: 8.2, tau_s: bb_agents::running::LEAGUE_TAU_S }, RunnerIn { id: R, base: 3, speed: 8.2, tau_s: bb_agents::running::LEAGUE_TAU_S }]);
         let mut st = fx.st.clone();
         let mut sim = new_sim(&inp, &mut st);
         sim.t = 5.0;
+        let k = sim.r.iter().position(|r| r.id == R).unwrap();
+        (sim.r[k].s, sim.r[k].goal, sim.r[k].v) = (3.0 * BASE_L + 6.0, 4, 8.0);
         let from = Vec3::new(0.0, 88.0, THROW_RELEASE_Z);
         let v = 37.0;
         let short = through_spot(88.0);
@@ -14857,6 +14863,56 @@ mod tests {
         let s0 = throw_state(from, Vec3::new(0.0, -1.0, 0.0), v, cut_elev(&fx.env, THROW_RELEASE_Z, THROW_CATCH_Z, CUT_HEIGHT_M, 88.0, 88.0 - short, v).unwrap());
         let plain = sim.project_runner_throw(s0.r, s0.v);
         assert!(plain.dest == 4 && plain.t_arrive < read.t_arrive - 0.2, "no cutoff man: {} at {:.2} s", plain.dest, plain.t_arrive - sim.t);
+    }
+
+    /// agent-models §5.5 (the cut call) and §6.4 (review 2026-12-06 P2-3): the cutoff man lets
+    /// a throw go on only for a play at the base behind him. With nobody running home, the
+    /// low throw home through him from 88 m is his: a runner standing on second reads it as a
+    /// throw to the cutoff man, timed to where it passes him (not on the hop at the plate),
+    /// and the ball on to third by his relay. Checked against the throw's own flight to the
+    /// man and the sourced relay exchange, not the read's code. The same throw with a runner
+    /// visibly on his way home is read as going on home, as before.
+    #[test]
+    fn a_throw_into_a_cutoff_man_with_no_play_behind_him_is_read_as_cut() {
+        const R2: AgentId = 0x0007;
+        const R3: AgentId = 0x0008;
+        let fx = fixture(&[(R2, 2), (R3, 3)]);
+        let lt = bb_agents::running::LEAGUE_TAU_S;
+        let inp = input(&fx, vec![RunnerIn { id: fx.st.batter, base: 0, speed: 8.2, tau_s: lt }, RunnerIn { id: R2, base: 2, speed: 8.2, tau_s: lt }, RunnerIn { id: R3, base: 3, speed: 8.2, tau_s: lt }]);
+        let mut st = fx.st.clone();
+        let mut sim = new_sim(&inp, &mut st);
+        sim.t = 5.0;
+        let from = Vec3::new(0.0, 88.0, THROW_RELEASE_Z);
+        let v = 37.0;
+        let short = through_spot(88.0);
+        const B1: usize = 2;
+        sim.f[B1].role = Role::Relay(4);
+        sim.f[B1].pos = Vec3::new(0.0, short, 0.0);
+        sim.f[B1].target = sim.f[B1].pos;
+        jobs_become_known(&mut sim);
+        let el = cut_elev(&fx.env, THROW_RELEASE_Z, THROW_CATCH_Z, CUT_HEIGHT_M, 88.0, 88.0 - short, v).unwrap();
+        let s0 = throw_state(from, Vec3::new(0.0, -1.0, 0.0), v, el);
+        // When the throw's own flight passes the man (the world's physics, flown here).
+        let tr = bb_physics::throw::fly_throw(&fx.env, s0, sim.t, 6.0);
+        let at_man = tr.knots.windows(2).find(|w| w[0].s.r.y >= short && w[1].s.r.y < short).map(|w| w[1].t).expect("the throw passes the cutoff man");
+        // Both runners standing on their bases: no play at home.
+        let k3 = sim.r.iter().position(|r| r.id == R3).unwrap();
+        let k2 = sim.r.iter().position(|r| r.id == R2).unwrap();
+        (sim.r[k3].s, sim.r[k3].goal, sim.r[k3].v) = (3.0 * BASE_L, 3, 0.0);
+        (sim.r[k2].s, sim.r[k2].goal, sim.r[k2].v) = (2.0 * BASE_L, 2, 0.0);
+        let cut = sim.project_runner_throw(s0.r, s0.v);
+        assert_eq!(cut.relay.map(|p| (p.x, p.y)), Some((0.0, short)), "read as a throw to the cutoff man");
+        assert!((cut.t_arrive - at_man).abs() <= 0.05, "timed to the man at {:.2} s, the throw passes him at {:.2} s", cut.t_arrive - sim.t, at_man - sim.t);
+        // On to third: the relay man's sourced exchange and a throw from him, not a throw from
+        // the plate after the ball got there.
+        let on = Vec3::new(0.0, short, 0.0);
+        let to3 = cut.time_to(3) - cut.t_arrive;
+        let expect = throwing::RELAY_S_50 + typical_throw_time(m::hypot(base_pos(3).x - on.x, base_pos(3).y - on.y), Cut::No);
+        assert!((to3 - expect).abs() < 1e-9, "{to3:.3} vs {expect:.3}");
+        // The runner from third on his way home: a play at the plate, the throw goes on.
+        (sim.r[k3].s, sim.r[k3].goal, sim.r[k3].v) = (3.0 * BASE_L + 6.0, 4, 8.0);
+        let through = sim.project_runner_throw(s0.r, s0.v);
+        assert!(through.relay.is_none() && through.dest == 4 && through.t_arrive > at_man + 0.3, "with a play at home: {} at {:.2} s, relay {:?}", through.dest, through.t_arrive - sim.t, through.relay);
     }
 
     /// agent-models §5.5, the relay man's exchange: on the throw home from the wall above, with
