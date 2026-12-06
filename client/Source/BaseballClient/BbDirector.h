@@ -252,6 +252,8 @@ private:
 		bool bStaged = false;
 		/** Walking off the field: no baseball motions. */
 		bool bExiting = false;
+		/** Between pitches: his planned move ends in the batter's box (he is the next batter). */
+		bool bToPlate = false;
 		/** Under way on the planned path (set off and not yet arrived). */
 		bool bMoving = false;
 		/** Turned to face along the path (a move long enough to turn for, from just before
@@ -483,6 +485,9 @@ private:
 	float ResetWalkWithinM = 6.f;
 	float ResetMaxSeconds = 6.f;
 	float ResetEnterMaxM = 30.f;
+	/** How far from the box the next batter is when he is first seen, coming from the
+	 *  on-deck circle: inside ResetWalkWithinM, so he walks. */
+	float BatterEnterM = 5.5f;
 	float ResetThrowMps = 22.f;
 	bool bReset = false;
 	float ResetTime = 0.f;
@@ -639,6 +644,13 @@ private:
 	FVector BatKnob = FVector::ZeroVector, BatTip = FVector(0, 0, 86);
 	bool bBatSim = false, bBatHeld = false;
 	uint16 BatHolder = 0xFFFF;
+	/** The batter on his way to the plate between pitches brings his bat (owner, 2026-12-05:
+	 *  "the bat just appears out of nowhere"): the figure carrying it this frame, or -1. He
+	 *  has it in his throwing hand, CarryGripCm up from the knob, the barrel ahead of him
+	 *  and down (CarryAxis, his own frame: +Y the way he faces, +X his left). */
+	int32 BatCarrier = -1;
+	static constexpr double CarryGripCm = 30.0;
+	static inline const FVector CarryAxis = FVector(-0.10, 0.80, -0.59);
 	/** Batter kinematic phase scalars (FSwingIn) and eased eye target. */
 	float BatSwingW = 0.f, BatLoad = 0.f, BatLift = 0.f, BatStride = 0.f, BatPlant = 0.f, BatEarlyOpen = 0.f, BatFollow = 0.f, BatWaggle = 0.f, BatRest = 1.f;
 	FVector BatLook = FVector::ZeroVector;
