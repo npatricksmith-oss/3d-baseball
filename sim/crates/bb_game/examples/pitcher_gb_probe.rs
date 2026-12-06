@@ -9,7 +9,7 @@ fn main() {
     let fattrs: [bb_game::play::FielderAttrs; 9] = core::array::from_fn(bb_game::play::FielderAttrs::average);
     read_trace::ON.with(|x| x.set(true));
     for seed in first..first + games {
-        let mut g = bb_game::game::Game::new(seed, false).with_fielders(fattrs);
+        let mut g = bb_game::game::Game::new(seed, true).with_fielders(fattrs);
         loop {
             read_trace::take();
             read_trace::take_caps();
@@ -32,7 +32,9 @@ fn main() {
                 let t0 = step.batted.as_ref().map(|p| p.t_start()).unwrap_or(0.0);
                 let (pd, pv, pt) = p_att.map(|c| (c.d, c.v, c.t - t0)).unwrap_or((-1.0, 0.0, 0.0));
                 // BIP ev la spray reached hit first_att first_touch p_d p_v p_t
-                println!("BIP {ev:.2} {:.2} {:.2} {} {} {first_att} {first_touch} {pd:.4} {pv:.2} {pt:.3}", la.to_degrees(), spray.to_degrees(), reached as u8, hit as u8);
+                // The batter's side from where he stands at release (recorded games only): R stands on the third-base side.
+                let side = step.viz.standing.iter().find(|(id, _)| id & 0x80 == 0 && *id == b).map(|(_, p)| if p.x < 0.0 { "R" } else { "L" }).unwrap_or("?");
+                println!("BIP {ev:.2} {:.2} {:.2} {} {} {first_att} {first_touch} {pd:.4} {pv:.2} {pt:.3} {side}", la.to_degrees(), spray.to_degrees(), reached as u8, hit as u8);
             }
             let mut seen = [false; 9];
             for (k, c) in caps.iter().enumerate() {
