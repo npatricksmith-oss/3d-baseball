@@ -1,6 +1,6 @@
 # Task List
 
-**Last updated:** 2026-12-05 (owner's three items added at the top)
+**Last updated:** 2026-12-05 (speed anchoring merged; owner's three items at the top)
 
 What is next and what is open. Other files hold the rest:
 
@@ -17,10 +17,10 @@ Status: `[ ]` not started · `[~]` partly done · `[?]` needs an owner decision
 
 ## Resume here (2026-12-05)
 
-**State.** Main: honest pitch-type belief merged 2026-12-05 ([note §38](docs/calibration/2026-12-01-plate-discipline-remeasure.md), [review](docs/reviews/2026-12-05-opus-type-read-review.md)). Glove muffs merged: runs 3.56 [3.31].
 Pitchers on ground balls: branch `claude/project-thread-sqr1ae`, reviewed, not merged (§6, held pitcher change).
+**State.** Main: glove muffs merged, then the last pitch's speed moves his clock, not his type read, with take/sit shares refitted on 450 games (2026-12-05; [note §39](docs/calibration/2026-12-01-plate-discipline-remeasure.md), [review](docs/reviews/2026-12-05-opus-anchor-review.md)). Runs 3.29 [3.44], K 19.7%, BB 12.5%.
 
-**Next, in order.** First the owner's three items in the next section. Then: (1) Review P2-1: the speed anchoring (`ANCHOR`) pulls the types' expected arrival times together; after a fastball he takes fastballs for changeups. Rework it (a changeup after a fastball must still find him early); test later pitches. (2) Edge swings low at every count; K 3 low and BB 4 high are the same gap (he chases 16%, MLB 28%; §37–§38). Leads: his doubt across the plate a quarter too small (`type_read_probe` J); an edge swing's worth to him (§31). (3) Refit `APPROACH_SHARE` on 450 games (P3-1). Deferred: P3-3, P3-6; spin likelihood (§38); integer-tick sampler; heart-swing test; check-swing stop; `CURVE_WEBER` 0.15/0.40.
+**Next, in order.** First the owner's three items in the next section. Then: edge swings low at every count; K 3 low and BB 4 high are the same gap (he chases 16%, MLB 28%; §37–§39). Leads: his doubt across the plate a quarter too small (`type_read_probe` J); an edge swing's worth to him (§31). Deferred: type-read review P3-3, P3-6; anchor review P3-4 (the speed he carries to the next pitch holds what is left of the pull; on a take he stops reading at commit); `ANCHOR` unsourced (leads in §39); spin likelihood (§38); integer-tick sampler; heart-swing test; check-swing stop; `CURVE_WEBER` 0.15/0.40.
 - **Delivery:** rebuilt 12-01; owner to watch.
 - Swing motion: per-batter stance, style; no strip frame of recovery or check swing.
 
