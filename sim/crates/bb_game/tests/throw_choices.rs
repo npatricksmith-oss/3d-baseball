@@ -982,10 +982,13 @@ fn a_single_judged_in_the_air_gives_way_to_a_cutoff_man_who_stays() {
 /// `7622093`.
 /// (Since runners round a base on a curve, 2026-12-02: the runner from first is about 0.2 s
 /// slower to second, and on both plays the throw now comes before he is past it. Turned 3°
-/// toward first (seed 6 play 6) and 2° toward third (seed 3 play 63), the premise holds again.)
+/// toward first (seed 6 play 6) and 2° toward third (seed 3 play 63), the premise holds again.
+/// Since the runners' first read moved from 0.5 s to 0.25 s after contact, 2026-12-06, the
+/// runner from first holds a moment longer for the catch on seed 6 play 6; turned 9° toward
+/// first (8° and less: the throw comes first; 11° and more: nobody fields it), it holds again.)
 #[test]
 fn a_runner_from_first_passing_second_keeps_the_first_baseman_at_first() {
-    for (label, text, by_of) in [("seed 6 play 6 turned 3°", turned(include_str!("fixtures/a4/6-6.json"), 3.0, None), 9), ("seed 3 play 63", include_str!("fixtures/a4/3-63.json").to_string(), 8)] {
+    for (label, text, by_of) in [("seed 6 play 6 turned 9°", turned(include_str!("fixtures/a4/6-6.json"), 9.0, None), 9), ("seed 3 play 63", include_str!("fixtures/a4/3-63.json").to_string(), 8)] {
         let text = text.as_str();
         let (out, ticks) = replay_jobs(text);
         let &(t_fielded, by) = out.secured.first().expect("the ball is fielded");
