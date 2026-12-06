@@ -61,7 +61,7 @@ A first baseman who drops a good throw is charged a fielding error; Statcast the
 σ_g = hands · (1 + K_VIEW · Φ((0.186 s − t_view) / 0.111 s) + 0.3 · reach + extension terms)
 ```
 
-`t_view`: how long the ball has been on its present path at the capture: since the bat, a glove or a hand, or its last ground or wall touch (`view_on`). A thrown ball: since it left the hand. The outfielder's dive decision uses his own read's path, as before.
+`t_view`: how long the ball has been on its present path at the capture: since the bat or a glove, or its last ground or wall touch (`view_on`). A thrown ball: no term (§8). The outfielder's dive decision uses his own read's path, as before.
 
 - The shape (186 ms, 111 ms) is López-Moliner's.
 - `hands` 1.8 → **1.65 cm** (grade 50, all positions), fitted so that outfielders' misses on flies and liners on their feet match MLB's 0.21%. Expected rate at 1.65 cm: 0.20%; measured in 300 games: 0.35% (10 of 2,885; sampling noise at this count is about ±0.1 point).
@@ -115,3 +115,10 @@ Dives (`dive_probe`, seed 0, after the review fixes): 1.9 a game, 52% caught (ma
 - **P3-3.** agent-models §5.3 (`OF_DIVE_MIN_P`) no longer names the ball's speed.
 - **P3-4.** The tautological assert is gone and the test renamed; `an_outfielder_who_has_decided_to_dive_goes` now runs several ticks with a re-read that makes the dive look worse after he has decided, and a control that never decides.
 - **P3-5.** Noted (stretches and dives, §6).
+
+## 8. At the merge with main (2026-12-05)
+
+Main had moved to `c210409` (the batter's pitch-type belief, runs 3.81 [3.60]). Merged, two game-sample tests failed:
+
+- `timelines_sample_to_plausible_frames` (game 6 play 184): the first baseman fielded a grounder and tossed it about 2 m to the pitcher covering first; the toss was counted as seen for 0.05 s, the pitcher missed the pocket by 7 mm, and the ball went back to the first baseman. A throw is not an unseen path: the receiver sees the thrower's arm, and López-Moliner et al.'s fit puts the early prediction at the release. Fixed: a throw gets no viewing-time term (`view_time`).
+- `the_typical_spin_belief_follows_the_contact_model`: the 25° row came out +3.67 m at 75 mph (34 balls) and, after the throw fix, +3.38 m at 95 mph (155 balls), against a 3 m bound per cell. On 192 seeds (112 and 552 balls) the same cells are +2.74 and +1.79 m. The carry misses spread widely (quartiles about −3 and +6 m), so a cell's median has a sampling error of about 0.8 m on 150 balls and 1.5 m on 40: the bound was tested as if exact. The cell check now asks that the median's 99% interval reach inside ±3 m (as the test already did for the liners' backspin); the pooled check (median within 1 m over all fly cells) is unchanged and carries the real weight. The 25° row's +1.8 to +2.7 m is a lead for the batted-ball spin belief, not for the glove.
