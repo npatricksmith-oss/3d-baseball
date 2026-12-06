@@ -8445,7 +8445,7 @@ impl<'a> Sim<'a> {
     /// feed it.
     fn thrown_read(&self, k: usize, sub: u32) -> ThrownRead {
         let (p, v) = self.runner_throw_observation(k, sub);
-        self.project_runner_throw(p, v)
+        self.project_runner_throw(p, v, Some(k))
     }
 
     fn runner_throw_observation(&self, k: usize, sub: u32) -> (Vec3, Vec3) {
@@ -8470,8 +8470,9 @@ impl<'a> Sim<'a> {
         noisy_ball_motion(truth, to.normalized(), sp, sv, self.runner_ball_errors(k, sub))
     }
 
-    /// Project only the observed motion, with a typical throw's spin and drag.
-    fn project_runner_throw(&self, p: Vec3, v: Vec3) -> ThrownRead {
+    /// Project only the observed motion, with a typical throw's spin and drag. `reader`: the
+    /// runner whose read it is (his own next base is a play if he goes; see the cut below).
+    fn project_runner_throw(&self, p: Vec3, v: Vec3, reader: Option<usize>) -> ThrownRead {
         let env = reference_env();
         let w = Vec3::new(v.x, v.y, 0.0).normalized().cross(Vec3::Z) * bb_math::units::rpm_to_radps(THROW_SPIN_RPM);
         let s0 = BallState { r: Vec3::new(p.x, p.y, p.z.max(env.ball.radius)), v, w };
@@ -8565,8 +8566,11 @@ impl<'a> Sim<'a> {
         // into a cutoff man for a base nobody is running to is a throw to the cutoff man,
         // timed to him and on by a relay (review 2026-12-06 P2-3: a runner on second after a
         // deep fly out read the outfielder's throw to the cutoff man as going on home, left
-        // on it, and the relay to third beat him).
-        let play_at = |b: u8| self.r.iter().any(|o| !o.out && !o.scored && visible_target(o, throwing::ChoiceParams::default()) == Some(b));
+        // on it, and the relay to third beat him). His own next base counts as a play: if he
+        // goes, the throw is let through on him (a runner from first who stopped at second on
+        // a ball off the wall, deciding on third with the shortstop out on the cutoff for it).
+        let own_next = reader.map(|k| (self.r[k].s / BASE_L + 1e-6).floor() as u8 + 1);
+        let play_at = |b: u8| own_next == Some(b) || self.r.iter().any(|o| !o.out && !o.scored && visible_target(o, throwing::ChoiceParams::default()) == Some(b));
         if let Some((b, c)) = cut_man
             && !play_at(b)
         {
@@ -14837,7 +14841,7 @@ mod tests {
         assert_eq!(sim.known_job(B1).0, Role::Relay(4));
         let el = cut_elev(&fx.env, THROW_RELEASE_Z, THROW_CATCH_Z, CUT_HEIGHT_M, 88.0, 88.0 - short, v).unwrap();
         let s0 = throw_state(from, Vec3::new(0.0, -1.0, 0.0), v, el);
-        let read = sim.project_runner_throw(s0.r, s0.v);
+        let read = sim.project_runner_throw(s0.r, s0.v, None);
         let world = bb_physics::throw::cut_throw_time_along(&fx.env, &fx.field, Vec3::new(0.0, 88.0, 0.0), Vec3::ZERO, THROW_RELEASE_Z, THROW_CATCH_Z, CUT_HEIGHT_M, 88.0 - short, v);
         assert_eq!(read.dest, 4, "read as going to {}", read.dest);
         // He times it at the plate (within his catching reach of it), not 10 m short.
@@ -14847,21 +14851,21 @@ mod tests {
         let to2 = base_pos(2) - Vec3::new(0.0, 88.0, 0.0);
         let el = solve_throw(&fx.env, THROW_RELEASE_Z, THROW_CATCH_Z, to2.norm(), v).unwrap().elev;
         let s0 = throw_state(from, to2, v, el);
-        assert_eq!(sim.project_runner_throw(s0.r, s0.v).dest, 2);
+        assert_eq!(sim.project_runner_throw(s0.r, s0.v, None).dest, 2);
         // The same throw 15% slow comes down well short of second and skips on: it is still a
         // throw to second (nobody has the cutoff job for second, so he reads it as before).
         let s0 = throw_state(from, to2, 0.85 * v, el);
         let tr = bb_physics::throw::fly_throw(&fx.env, s0, 0.0, 6.0);
         let down = tr.knots.windows(2).find(|w| w[0].s.r.z > THROW_CATCH_Z && w[1].s.r.z <= THROW_CATCH_Z).map(|w| w[1].s.r).unwrap();
         assert!((down - base_pos(2)).norm() > 2.0 * RECEIVE_REACH, "the slow throw must come down short of every bag: {down:?}");
-        assert_eq!(sim.project_runner_throw(s0.r, s0.v).dest, 2);
+        assert_eq!(sim.project_runner_throw(s0.r, s0.v, None).dest, 2);
         // And with nobody in the throw home, he reads the low throw as before: home, at the
         // point it comes down through catching height (he has no reason to expect a hop).
         sim.f[B1].role = Role::Idle;
         sim.f[B1].pos = base_pos(1);
         jobs_become_known(&mut sim);
         let s0 = throw_state(from, Vec3::new(0.0, -1.0, 0.0), v, cut_elev(&fx.env, THROW_RELEASE_Z, THROW_CATCH_Z, CUT_HEIGHT_M, 88.0, 88.0 - short, v).unwrap());
-        let plain = sim.project_runner_throw(s0.r, s0.v);
+        let plain = sim.project_runner_throw(s0.r, s0.v, None);
         assert!(plain.dest == 4 && plain.t_arrive < read.t_arrive - 0.2, "no cutoff man: {} at {:.2} s", plain.dest, plain.t_arrive - sim.t);
     }
 
@@ -14900,7 +14904,7 @@ mod tests {
         let k2 = sim.r.iter().position(|r| r.id == R2).unwrap();
         (sim.r[k3].s, sim.r[k3].goal, sim.r[k3].v) = (3.0 * BASE_L, 3, 0.0);
         (sim.r[k2].s, sim.r[k2].goal, sim.r[k2].v) = (2.0 * BASE_L, 2, 0.0);
-        let cut = sim.project_runner_throw(s0.r, s0.v);
+        let cut = sim.project_runner_throw(s0.r, s0.v, None);
         assert_eq!(cut.relay.map(|p| (p.x, p.y)), Some((0.0, short)), "read as a throw to the cutoff man");
         assert!((cut.t_arrive - at_man).abs() <= 0.05, "timed to the man at {:.2} s, the throw passes him at {:.2} s", cut.t_arrive - sim.t, at_man - sim.t);
         // On to third: the relay man's sourced exchange and a throw from him, not a throw from
@@ -14909,9 +14913,14 @@ mod tests {
         let to3 = cut.time_to(3) - cut.t_arrive;
         let expect = throwing::RELAY_S_50 + typical_throw_time(m::hypot(base_pos(3).x - on.x, base_pos(3).y - on.y), Cut::No);
         assert!((to3 - expect).abs() < 1e-9, "{to3:.3} vs {expect:.3}");
+        // Read by the runner on third himself: home is his next base, and if he goes the throw
+        // is let through on him.
+        let his = sim.project_runner_throw(s0.r, s0.v, Some(k3));
+        assert!(his.relay.is_none() && his.dest == 4 && his.t_arrive > at_man + 0.3, "read by the runner on third: {} at {:.2} s", his.dest, his.t_arrive - sim.t);
+        assert!(sim.project_runner_throw(s0.r, s0.v, Some(k2)).relay.is_some(), "read by the runner on second: cut");
         // The runner from third on his way home: a play at the plate, the throw goes on.
         (sim.r[k3].s, sim.r[k3].goal, sim.r[k3].v) = (3.0 * BASE_L + 6.0, 4, 8.0);
-        let through = sim.project_runner_throw(s0.r, s0.v);
+        let through = sim.project_runner_throw(s0.r, s0.v, None);
         assert!(through.relay.is_none() && through.dest == 4 && through.t_arrive > at_man + 0.3, "with a play at home: {} at {:.2} s, relay {:?}", through.dest, through.t_arrive - sim.t, through.relay);
     }
 
@@ -19084,7 +19093,7 @@ mod tests {
 
     fn project_fixture_throw(sim: &Sim) -> ThrownRead {
         let (p, v) = sim.ball_at(sim.t);
-        sim.project_runner_throw(p, v)
+        sim.project_runner_throw(p, v, None)
     }
 
     #[test]
@@ -19234,7 +19243,7 @@ mod tests {
         assert!((look.0 - exact.0).norm() < (unsharpened.0 - exact.0).norm());
         assert!((look.1 - exact.1).norm() < (unsharpened.1 - exact.1).norm());
 
-        let projection = sim.project_runner_throw(look.0, look.1);
+        let projection = sim.project_runner_throw(look.0, look.1, None);
         assert_eq!(projection.dest, 2);
         let (second, first) = sim.runner_ball_races(0, 3, (2, 7.0), (1, 6.5));
         assert_eq!((second, first), (projection.time_to(2), projection.time_to(1)));
