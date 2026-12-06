@@ -55,7 +55,7 @@ One `sim/crates/bb_game/src/live.rs` job at a time. Each job gets a ledger row a
 - [~] **R2** ([note](docs/calibration/2026-12-06-caught-runners.md) §5): holds too often (1B/2B/P balls). Cutoff-throw outs after fly outs fixed on branch sbiziv ([note](docs/calibration/2026-12-06-cutoff-throw-read.md)).
 - [ ] The coach's read and send for a ball behind the runner (Q10 a). Model early-departure decisions on caught flies, slides around tags, a turn decision before the bag, and an overrun redirected after an overthrow.
 - [~] **Rundown (Q11)** merged 880683f ([note §5](docs/calibration/2026-12-06-rundown.md#5-open)). Left: trailing runners never advance (MLB 21/43); 2 points of a review.
-- [ ] A runner stops dead standing at a base he holds, at 8 m/s (the sim brakes him only going back). A runner put out short of the bag leaves the picture, so there is no slide into a tag.
+- [ ] A runner stops dead on a base he holds, at 8 m/s (braked only going back). A runner put out short of the bag leaves the picture, so there is no slide into a tag.
 - [ ] First to home on a double ([note](docs/calibration/2026-12-03-first-home-on-double.md)): 0–1 out 16–21% vs 29–32%; held runner waits for the landing (§4).
 - [ ] **Pop-up spin flip** (glove-muffs P3-1): 7 m short.
 - [ ] Scorer: batter out for passing before a fly is caught is scored a single (review 2026-12-03 P2-1); check OBR 9.05, 5.09(b)(9).
