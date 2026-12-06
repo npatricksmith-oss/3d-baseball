@@ -15,12 +15,11 @@ Status: `[ ]` not started · `[~]` partly done · `[?]` needs an owner decision
 
 ---
 
-## Resume here (2026-12-05)
+## Resume here (2026-12-06)
 
-Pitchers on ground balls merged 12-06: runs 3.29 → 3.72 [3.44 → 3.76]; GB hit .274 vs MLB .245 is ball direction ([note §7](docs/calibration/2026-12-06-pitcher-ground-balls.md)).
-**State.** Main: glove muffs merged, then the last pitch's speed moves his clock, not his type read, with take/sit shares refitted on 450 games (2026-12-05; [note §39](docs/calibration/2026-12-01-plate-discipline-remeasure.md), [review](docs/reviews/2026-12-05-opus-anchor-review.md)). Runs 3.29 [3.44], K 19.7%, BB 12.5%.
+**State.** Main: wall catch, ball shadow, stretch, bat to the plate; his belief of where a pitch crosses made honest, shares refitted ([note §40](docs/calibration/2026-12-01-plate-discipline-remeasure.md), [review](docs/reviews/2026-12-06-codex-crossing-belief-review.md)). Runs 3.73 [3.70], K 19.2%, BB 11.9%.
 
-**Next, in order.** First the owner's items below. Then: edge swings low at every count; K 3 low and BB 4 high are the same gap (he chases 16%, MLB 28%; §37–§39). Leads: his doubt across the plate a quarter too small (`type_read_probe` J); an edge swing's worth to him (§31). Deferred: type-read review P3-3, P3-6; anchor review P3-4; `ANCHOR` unsourced (leads in §39); spin likelihood (§38); integer-tick sampler; heart-swing test; check-swing stop; `CURVE_WEBER` 0.15/0.40.
+**Next, in order.** First the owner's items below. Then: he still swings halfway 4.5 cm nearer the plate than MLB at every count (chases 18%, MLB 28; K 3 low, BB 3.5 high; §40). Leads: an edge swing's and a called strike's worth to him (§31); what an MLB hitter knows at commit. Not explained (§40): why his line to the crossing moves swinging strikeouts; HR/PA +0.2. Deferred: he over-believes "strike" 1–3 points; movement errors linked across–height; strike-belief test by pitcher hand; type-read review P3-3, P3-6; anchor review P3-4; `ANCHOR` unsourced (§39); spin likelihood (§38); integer-tick sampler; heart-swing test; check-swing stop; `CURVE_WEBER` 0.15/0.40.
 - **Delivery:** rebuilt 12-01; owner to watch.
 - Swing motion: per-batter stance, style; no strip frame of recovery, check swing.
 

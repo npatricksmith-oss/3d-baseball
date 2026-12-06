@@ -80,4 +80,20 @@ The strikeout mechanism did reproduce. Total strikeouts were 1,702 → 1,616, wi
 
 ## Resolution
 
-Open.
+Closed 2026-12-06 by the Coordinator. Reviewer: Codex GPT-6.2-Sol at high effort. The fixes were read again and the final commit tested by a second Codex session (medium effort); its report is summarised at the end.
+
+- **P2-1 fixed** (`add40cc`). `h_jac` draws his chord to the crossing with its break; the bow is the nominal curvature plus (f² − f)·break; the Jacobian follows. The existing finite-difference test still holds, and it now also checks the geometry on its own terms: at arrival he expects the ball at the crossing whatever his misjudgment of the bow. It moved the game more than expected: strikeouts, which had fallen to 17.9%, are back at 19.2% [19.4%] (plate-discipline note §40, item 3; not explained).
+- **P2-2 fixed** (`add40cc`). `break_doubt(mu, sc)` flies the type as the batter pictures it (`TypeModel::believed`: the believed shape and its release direction, kept when his scouting is built), never the pitcher's true shape; one per batting slot in a game, rebuilt with his picture in the times-through path.
+- **P2-3 recorded, not fixed.** After P2-1 the 30–40% band on seeds 5000–5119 is 35.0% believed, 33.3% called (pooled; was 35.0 / 30.9), and every band is within 2.7 points, all the same way: he believes "strike" one to three points too often. The spec and note §40 say so and list it as open; the test's 6-point bound stays a guard against the large error only.
+- **P3-1 fixed** (`add40cc`): `prior0` reports `plate()` and `plate_cov()`. **P3-2 fixed** (`add40cc`): the doubt is measured at `Y_JUDGE`. **P3-3 fixed** (`add40cc`, `01e51d3`): `Perception::break_sigma` and the probe's override are gone; the spec's §3.3 and §3.8 lines are corrected. **P3-4 fixed**: the spec, note §40 and the ledger carry the final version's figures.
+- **Deferred** (TASKS.md): the across–height link of a type's movement errors (±0.78 for a four-seam), which his doubt takes as independent; a split of the test by pitcher hand and a check in height.
+- **Home runs.** The reviewer's 120 held-out games did not show the rise the standard sets show (+0.2 points on both, final version). Recorded as not explained in the ledger and note §40.
+- **Found while re-measuring, fixed here** (`01e51d3`, `c06ff81`, `1bb216a`): a timeline test's bound on how far the ball may be from its holder now allows the stretch at a bag (2.5 m; the stretch reaches 2.1 m); and a runner whose step ended a micrometre short of a base was stopped there with no touch reported, so one play ran to its timeout (seed 1000003052 play 31; `live.rs` `move_runners`, with a test that fails without the fix).
+
+**Second read and final test** (Codex GPT-6.2-Sol, medium effort, on `c06ff81`): 630 tests passed, none failed; the standard run on both seed sets with no rules warnings (runs 3.73 [3.70], K% 19.2 [19.4], BB% 11.9 [11.9], HR/PA 2.23% [2.22%]); the new chord's Jacobian, the doubt's inputs and the diagnostic checked and found right. Its three findings, fixed in `1bb216a` and not read a third time (small and test-covered):
+
+- P2: my first runner fix let him reach the bag one tick late and from a standstill (0.18 m/s where he was running at 4.97). Now the step that ends within a micrometre short of his base is on it and reports the touch at his running speed; the arrival test is as it was. The test starts him one step and half a micrometre from second and requires the touch on that step.
+- P3: that first fix could also give a runner standing a fraction of a micrometre off his bag after a tag-up an extra step and a second touch. Gone with the arrival test restored.
+- P3: `batter::type_model` could build a model without the pitch it was flown from, which `break_doubt` then refused. It now takes that pitch as an argument.
+
+The final commit was tested again by the Coordinator (full tests and the standard run).
