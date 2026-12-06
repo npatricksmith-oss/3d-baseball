@@ -2009,6 +2009,10 @@ struct Fielder {
     /// Holding the ball in a rundown: he runs at the runner flat out, not braking for his
     /// target (agent-models §6.4, "The rundown"). Set by `Sim::holder_act` each tick it applies.
     chase_runner: bool,
+    /// The runner he is running down with the ball and the value he took that rundown on
+    /// (review 2026-12-06 P1-1): his own memory, held while he keeps the ball and the runner
+    /// stays caught, so that his own step off a base does not take the play's worth away.
+    rundown_value: Option<(usize, f64)>,
 }
 
 #[derive(Clone, Debug)]
@@ -2669,13 +2673,18 @@ fn rundown_trace() -> bool {
 /// the straight line between the two bases a runner is caught between, m [E: about two
 /// strides], for it to be a rundown that everyone sees.
 const RUNDOWN_LANE_M: f64 = 5.0;
+/// The man with the ball is seen running at the runner when his running direction is within
+/// this angle of the runner, rad [E, unsourced: 25°] (review 2026-12-06 P3-3).
+const RUNDOWN_AT_RAD: f64 = 25.0 * std::f64::consts::PI / 180.0;
 /// Where a receiver in a rundown stands: this far in front of his bag on the base line,
 /// toward the runner, m (9 ft; ABCA *Inside Pitch* 2022, "8–10 feet in front of whichever base
 /// they were closest to").
 const RUNDOWN_FRONT_M: f64 = 2.74;
-/// How long after his catch a rundown receiver's tag still counts as the throw's own out, s [E]:
-/// later than that the runner has got away from him and it is a new chase.
-const RUNDOWN_TAG_WINDOW_S: f64 = 2.0;
+/// How long after the receiver can first tag a rundown throw's runner the tag still counts as
+/// the throw's own out, s [E, unsourced]: the throw goes when the runner cannot stop short of
+/// the receiver (ABCA 2022), so the tag comes as he arrives, not after a chase (review
+/// 2026-12-06 P2-1: with 2 s after the catch, a third of rundown throws ended with no out).
+const RUNDOWN_TAG_WINDOW_S: f64 = 0.5;
 /// How far a runner may leave his base path to avoid a tag: three feet (OBR 5.09(b)(1)), m.
 const RUNNER_LANE_DEVIATION_M: f64 = 0.9144;
 
@@ -2687,7 +2696,7 @@ const RUNNER_LANE_DEVIATION_M: f64 = 0.9144;
 /// `tag_s` after the catch, within `reach`. The runner keeps coming with his legs (`run_vmax`,
 /// `run_tau`) until he sees the release, `see_s` from now, then brakes at `BRAKE` and runs
 /// back. Out if the receiver is within reach of him at some time from his tag time to
-/// `RUNDOWN_TAG_WINDOW_S` after the catch, before the runner has reached the bag.
+/// `RUNDOWN_TAG_WINDOW_S` after it, before the runner has reached the bag.
 #[allow(clippy::too_many_arguments)]
 fn rundown_throw_outs(gap: f64, v: f64, front: f64, catch_s: f64, tag_s: f64, reach: f64, see_s: f64, rec: (f64, f64), run: (f64, f64)) -> bool {
     if v <= 0.0 {
@@ -2699,7 +2708,7 @@ fn rundown_throw_outs(gap: f64, v: f64, front: f64, catch_s: f64, tag_s: f64, re
     let x_see = gap - run_dist_from(see_s, v, run_vmax, run_tau);
     let runner = |t: f64| if t <= see_s { gap - run_dist_from(t, v, run_vmax, run_tau) } else { x_see + run_dist_from(t - see_s, -v_see, run_vmax, run_tau) };
     let receiver = |t: f64| run_dist_from(t - catch_s, 0.0, rec_vmax, rec_tau);
-    let end = catch_s + RUNDOWN_TAG_WINDOW_S;
+    let end = catch_s + tag_s + RUNDOWN_TAG_WINDOW_S;
     let mut t = 0.0;
     while t <= end + 1e-9 {
         let x = runner(t);
@@ -9602,6 +9611,10 @@ impl<'a> Sim<'a> {
                 }
                 (prev + signed * DT, signed)
             };
+            // A stop that ends within rounding of a bag ends on it, so that the arrival below
+            // runs (review 2026-12-06 P3-2; the branch above is the fallback).
+            let on_bag_goal = goal_s == (goal_s / BASE_L).round() * BASE_L;
+            let nxt = if stopping && on_bag_goal && (nxt - goal_s).abs() < 1e-6 { goal_s } else { nxt };
             let mdir = (nxt - prev).signum();
             if mdir != 0.0 {
                 r.direction = mdir;
@@ -9982,10 +9995,15 @@ impl<'a> Sim<'a> {
             // best play on him it replaces, so the choice between runners stays as it was.
             // A runner standing still has no play on him in the table (§5.6): he is run down
             // only when there is no other play.
-            *value = options.iter().filter(|o| o.runner == *k).map(|o| o.value).fold(0.0, f64::max);
+            // Once he has taken it, it keeps the worth he took it on while he has the ball and
+            // the runner stays caught (review 2026-12-06 P1-1): running at the runner takes him
+            // off his base, which ends the carry play it replaced, not the rundown.
+            let held = self.f[by].rundown_value.filter(|&(k0, _)| k0 == *k).map_or(0.0, |(_, v)| v);
+            *value = options.iter().filter(|o| o.runner == *k).map(|o| o.value).fold(held, f64::max);
             let k = *k;
             options.retain(|o| o.runner != k);
         }
+        self.f[by].rundown_value = None;
         // Equal values (p_out saturates to 1.0 for a second or more in hand, and with two out
         // every out weighs the same) go to the carry, which has no throw to miss, then to the
         // larger margin.
@@ -10004,6 +10022,7 @@ impl<'a> Sim<'a> {
         if let Some((k, lo, value)) = rundown
             && best.is_none_or(|i| options[i].value < value)
         {
+            self.f[by].rundown_value = Some((k, value));
             self.rundown_act(by, k, lo);
             return;
         }
@@ -10162,7 +10181,7 @@ impl<'a> Sim<'a> {
     /// one ahead, not tagging up, retouching, overrunning or diving back. With it, what everyone
     /// sees of the man with the ball: whether he stands within `RUNDOWN_LANE_M` of the straight
     /// line between those bases, and whether he is running at the runner (faster than
-    /// `FACE_MIN_MPS`, within about 25° of him).
+    /// `FACE_MIN_MPS`, within `RUNDOWN_AT_RAD` of him).
     fn rundown_look(&self, k: usize) -> Option<(u8, bool, bool)> {
         let Ball::Held { by } = self.ball else { return None };
         let r = &self.r[k];
@@ -10186,7 +10205,7 @@ impl<'a> Sim<'a> {
         let at = self.runner_pos(r);
         let to = Vec3::new(at.x - h.pos.x, at.y - h.pos.y, 0.0);
         let hv = Vec3::new(h.vel.x, h.vel.y, 0.0);
-        let running_at = hv.norm() > FACE_MIN_MPS && to.norm() > 1e-9 && hv.dot(to) > m::cos(25f64.to_radians()) * hv.norm() * to.norm();
+        let running_at = hv.norm() > FACE_MIN_MPS && to.norm() > 1e-9 && hv.dot(to) > m::cos(RUNDOWN_AT_RAD) * hv.norm() * to.norm();
         Some((lo, on_line, running_at))
     }
 
@@ -10202,6 +10221,7 @@ impl<'a> Sim<'a> {
         for i in 0..9 {
             if Some(i) != holder {
                 self.f[i].chase_runner = false;
+                self.f[i].rundown_value = None;
             }
         }
         for k in 0..self.r.len() {
@@ -10260,8 +10280,13 @@ impl<'a> Sim<'a> {
             };
             // A runner running hard at the base ahead is a tag play there, not a rundown: the
             // throw goes ahead of him (§5.6). He is run down once he is seen to stop or turn
-            // back, or with the holder in his way.
-            let committed = v_fwd > SEEN_MOVING_MPS && !(in_way && s_hold > r.s);
+            // back, or with the holder in his way. Once in a rundown he stays in it (review
+            // 2026-12-06 P1-2: a runner who has just turned is moving again within a few ticks),
+            // and a runner the holder can run down before the base ahead is his to chase.
+            let toward = if s_hold <= r.s { 1.0 } else { -1.0 };
+            let v_hold = toward * ((fd.vel.x * (b0.x - a0.x) + fd.vel.y * (b0.y - a0.y)) / BASE_L);
+            let chased = s_hold <= r.s && rundown_chase_catches(r.s - s_hold, v_fwd, v_hold, (lo + 1) as f64 * BASE_L - r.s, (ready - self.t).max(0.0), fd.a.throw_choice.tag_reach_m, (fd.a.speed, fd.a.tau_a), (TYPICAL_RUNNER_SPEED, RUNNER_TAU));
+            let committed = v_fwd > SEEN_MOVING_MPS && !(in_way && s_hold > r.s) && r.rundown.is_none() && !chased;
             if committed {
                 continue;
             }
@@ -10269,7 +10294,8 @@ impl<'a> Sim<'a> {
             if p <= RACE_MIN_P {
                 continue;
             }
-            let value = self.out_weight(k, r.goal) * p * p;
+            // Ranked by the base he is seen going to, not the one he means to (review P3-1).
+            let value = self.out_weight(k, visible_target(r, fd.a.throw_choice).unwrap_or(r.goal)) * p * p;
             if best.is_none_or(|(_, _, v)| value > v) {
                 best = Some((k, lo, value));
             }
@@ -10304,7 +10330,9 @@ impl<'a> Sim<'a> {
         let sign = if far == hi { 1.0 } else { -1.0 };
         let v_toward = sign * r.direction * r.v;
         // His man there, by the job he is known to have.
-        let Some(rec) = (0..9).filter(|&i| i != by && self.seen(by, i).0 == Role::Cover(far)).min_by(|&i, &j| (self.f[i].pos - base_pos(far)).norm().total_cmp(&(self.f[j].pos - base_pos(far)).norm()).then(i.cmp(&j))) else {
+        // A man well off the line is no receiver for it (review P3-3): the race is along the line.
+        let near_line = |p: Vec3| ((p.x - a.x) * (b.y - a.y) - (p.y - a.y) * (b.x - a.x)).abs() / BASE_L <= RUNDOWN_LANE_M;
+        let Some(rec) = (0..9).filter(|&i| i != by && self.seen(by, i).0 == Role::Cover(far) && near_line(self.f[i].pos)).min_by(|&i, &j| (self.f[i].pos - base_pos(far)).norm().total_cmp(&(self.f[j].pos - base_pos(far)).norm()).then(i.cmp(&j))) else {
             return;
         };
         let rp = Vec3::new(self.f[rec].pos.x, self.f[rec].pos.y, 0.0);
@@ -10931,6 +10959,7 @@ fn new_sim<'a>(inp: &'a LiveInput<'a>, st: &'a mut RulesState) -> Sim<'a> {
                 feed_at: f64::INFINITY,
                 jog_in: false,
                 chase_runner: false,
+                rundown_value: None,
             }
         })
         .collect();
@@ -19836,8 +19865,8 @@ mod tests {
     /// alone. A runner coming at the receiver at 8 m/s from 4 m cannot stop short of him
     /// (8²/2·4.75 = 6.7 m on top of 1 m in his reaction): with the ball in the receiver's
     /// glove 0.2 s from now and the tag 0.25 s after it, he is out. A runner 25 m off at 3 m/s
-    /// stops within 1.4 m and runs away at a speed the receiver does not have: the receiver
-    /// cannot cover the 22 m in the 2 s window from rest (at most 7.9 × 2 = 15.8 m), so no out.
+    /// stops within 1.4 m and runs away: the receiver cannot cover the 22 m from rest before the
+    /// tag window closes, 0.95 s after the throw (at most 7.9 × 0.95 = 7.5 m), so no out.
     /// One standing still is no throw. And the gaps that give an out form one band: too close,
     /// the runner is past the receiver and on the bag before the ball is there; too far, he has
     /// room to stop and get away. An out is never again an out farther off once lost.
@@ -19904,6 +19933,74 @@ mod tests {
         sim.holder_act();
         assert!(matches!(sim.ball, Ball::Thrown { receiver, .. } if receiver == rec), "thrown to the man at second: {:?}", sim.ball);
         assert_eq!(sim.f[B3].role, Role::Cover(3), "the thrower goes back to cover his own end");
+    }
+
+    /// Review 2026-12-06 P1-1: the catcher with the ball half a metre off the plate, the
+    /// runner from third 6 m away coming home at 7 m/s, the batter running to first with the
+    /// force open there. The catcher runs the runner down and tags him. He does not let him
+    /// score while he throws to first (seed 13 play 105, 75 play 29).
+    #[test]
+    fn the_catcher_tags_a_runner_coming_home_instead_of_throwing_to_first() {
+        const R: AgentId = 0x0007;
+        const C: usize = 1;
+        let fx = fixture(&[(R, 3)]);
+        let inp = input(&fx, vec![RunnerIn { id: fx.st.batter, base: 0, speed: 8.2, tau_s: bb_agents::running::LEAGUE_TAU_S }, RunnerIn { id: R, base: 3, speed: 8.2, tau_s: bb_agents::running::LEAGUE_TAU_S }]);
+        let mut st = fx.st.clone();
+        let mut sim = new_sim(&inp, &mut st);
+        sim.emit(Input::BallTouched { t: 0.5, what: Touch::Ground { x: 0.0, y: 1.0 } });
+        sim.emit(Input::BallPassedBase { t: 0.55, fair: true });
+        sim.emit(Input::BaseLeft { t: 0.6, agent: R, base: 3 });
+        sim.t = 4.0;
+        let k = sim.r.iter().position(|r| r.id == R).unwrap();
+        for r in &mut sim.r {
+            r.hold_s = None;
+        }
+        (sim.r[k].s, sim.r[k].v, sim.r[k].direction, sim.r[k].goal) = (4.0 * BASE_L - 6.0, 7.0, 1.0, 4);
+        (sim.r[0].s, sim.r[0].v, sim.r[0].direction, sim.r[0].goal) = (14.0, 7.5, 1.0, 1);
+        held_at(&mut sim, C, path_pos(4.0 * BASE_L - 0.5));
+        sim.secured_at = sim.t - 0.3;
+        sim.f[2].pos = base_pos(1);
+        sim.f[2].target = base_pos(1);
+        for _ in 0..120 {
+            sim.update_thrown();
+            sim.try_captures();
+            sim.mark_rundowns();
+            sim.holder_act();
+            sim.rundown_jobs();
+            sim.move_fielders();
+            sim.move_runners();
+            sim.t += DT;
+            if sim.r[k].out || sim.r[k].scored || sim.done {
+                break;
+            }
+        }
+        assert!(sim.r[k].out, "runner from third out: scored {}, throws {:?}", sim.r[k].scored, sim.out.released);
+        let tagged = sim.out.facts.iter().find_map(|f| if let Input::TagContact { t, runner: R, .. } = f { Some(*t) } else { None }).expect("tagged");
+        assert!(sim.out.released.iter().all(|&(t, _)| t >= tagged - 1e-9), "no throw before the tag at {tagged:.3}: {:?}", sim.out.released);
+    }
+
+    /// Review 2026-12-06 P1-2: the first baseman with the ball 2 m behind a batter-runner caught
+    /// between first and second, who has just turned toward second and moves at 0.6 m/s, a man
+    /// covering second. The holder runs him down; he does not throw to second (seed 46 play 93).
+    #[test]
+    fn the_holder_tags_a_slow_runner_in_a_rundown_instead_of_throwing() {
+        const B1: usize = 2;
+        let fx = fixture(&[]);
+        let inp = input(&fx, vec![RunnerIn { id: fx.st.batter, base: 0, speed: 8.2, tau_s: bb_agents::running::LEAGUE_TAU_S }]);
+        let mut st = fx.st.clone();
+        let mut sim = new_sim(&inp, &mut st);
+        sim.t = 8.0;
+        (sim.r[0].s, sim.r[0].v, sim.r[0].direction, sim.r[0].goal, sim.r[0].hold_s) = (BASE_L + 4.0, 0.6, 1.0, 2, None);
+        sim.r[0].last_base = 1;
+        sim.r[0].rundown = Some(1);
+        held_at(&mut sim, B1, path_pos(BASE_L + 2.0));
+        sim.secured_at = sim.t - 1.0;
+        let rec = (0..9).find(|&i| i != B1 && sim.f[i].role == Role::Cover(2)).expect("a man covers second");
+        sim.f[rec].pos = path_pos(2.0 * BASE_L - RUNDOWN_FRONT_M);
+        sim.f[rec].target = sim.f[rec].pos;
+        sim.holder_act();
+        assert!(sim.out.released.is_empty(), "no throw at a runner 2 m away: {:?}", sim.ball);
+        assert!(sim.f[B1].chase_runner, "he runs at him");
     }
 
     // Codex runner-reads recheck P2-4 (`review_cap_refuses_believed_safe_escape`): a runner
