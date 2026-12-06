@@ -1177,13 +1177,56 @@ FBbStick BbMotion::Field(const FFieldIn& In, const FBbSkeleton& Skel, const FBbM
 		Point.Normalize();
 		G.Fingers[L] = Point;
 		OutPocket = Point;
+		// The stretch at a bag (agent-models §5.8; the owner's plays 86 and 5593/3): for a
+		// throw he takes well out from the bag (the sim has him take it up to 2.1 m from it)
+		// the foot of his throwing side stays on the bag's edge toward the ball, the glove-side
+		// foot steps out along the line to the ball, his hips go out and down between them as
+		// far as the back leg lets them, and his trunk leans over the front knee after the
+		// glove. The further out the ball, the longer and lower the stretch. A ball above his
+		// head is not stretched for.
+		double Stretch = 0.0;
+		if (In.Bag > 0.f)
+		{
+			const FVector2D FromBag(In.GloveAt.X - In.BagAt.X, In.GloveAt.Y - In.BagAt.Y);
+			const double D = FromBag.Size();
+			Stretch = FMath::Clamp((double)In.Bag, 0.0, 1.0) * Smooth(BagStretchFromCm, BagStretchFromCm + 50.0, D) * (1.0 - Smooth(180.0, 235.0, In.GloveAt.Z));
+			if (Stretch > 0.0)
+			{
+				const FVector U(FromBag.X / D, FromBag.Y / D, 0.0);
+				const FVector Rear = FVector(In.BagAt.X, In.BagAt.Y, 0.0) + U * BagToeCm;
+				// How much of the full stretch the ball asks for, from his back foot.
+				const double Long = FMath::Clamp((D - BagToeCm - 100.0) / 95.0, 0.0, 1.0);
+				const double Out = 15.0 + 63.0 * Long;
+				// The back leg nearly straight from the bag to the hip.
+				const double Leg = 0.97 * Skel.LegCm();
+				const double Hip = BagHighCm + Skel.AnkleCm() + FMath::Sqrt(FMath::Max(Leg * Leg - Out * Out, 0.0));
+				FBbStick T = G;
+				T.Pelvis = Rear + U * Out + FVector(0.0, 0.0, FMath::Max(Hip, 44.0));
+				T.PelvisFwd = U;
+				T.PelvisUp = FVector(0, 0, 1) + U * (0.25 * Long);
+				T.ChestUp = FVector(0, 0, 1) + U * (0.25 + 0.75 * Long);
+				T.ChestFwd = U + FVector(0, 0, -0.2 - 0.5 * Long);
+				T.Ankle[R] = FVector(Rear.X, Rear.Y, BagHighCm);
+				T.Toe[R] = U;
+				T.Knee[R] = U * 0.4 + FVector(0, 0, -1);
+				T.Ankle[L] = Rear + U * (Out + 42.0) + FVector(-U.Y, U.X, 0.0) * 8.0;
+				T.Toe[L] = U;
+				T.Knee[L] = U + FVector(0, 0, 0.3);
+				T.Wrist[L] = { 0, 52, 4 };
+				T.Elbow[L] = { 1, -0.2, -0.6 };
+				// The bare hand back and out for balance.
+				T.Wrist[R] = { -22, -14, -40 };
+				T.Elbow[R] = { -1, -0.6, 0 };
+				G = Mix(G, T, Stretch);
+			}
+		}
 		// What the bend, the turn and the step leave short, the whole of him makes up: he
 		// lunges at one away from him, gets down to one on the ground, leaves his feet for
-		// one overhead.
+		// one overhead. (Not from a stretch at a bag: his foot stays on it.)
 		{
 			const FVector Shoulder = G.Pelvis + G.ChestUp.GetSafeNormal() * 46.0 + G.ChestFwd.GetSafeNormal() * 6.0;
 			const FVector Need = In.GloveAt - Point * BallInMittCm - Shoulder;
-			const double Short = Need.Size() - 0.9 * Skel.ArmCm();
+			const double Short = (Need.Size() - 0.9 * Skel.ArmCm()) * (1.0 - Stretch);
 			if (Short > 0.0)
 			{
 				const FVector Go = Need.GetSafeNormal() * FMath::Min(Short, 90.0);

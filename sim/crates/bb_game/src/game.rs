@@ -482,10 +482,12 @@ impl Game {
                 secured, margin, throws: out.scorer_throws.clone(), carries: out.scorer_carries.clone(), touches, batter_eta: if first_touch.is_none() { out.batter_first_eta } else { None },
             });
             if record {
-                // Every other tick, and always the last one (the instant the play ended).
+                // Every other tick, and always the last one (the instant the play ended) and
+                // each tick a glove took the ball (where the glove met it: a man stretched out
+                // from a bag takes it 2 m from his chest, and the client reads that point).
                 let n = out.ball_track.len();
                 for (i, (t, p)) in out.ball_track.iter().enumerate() {
-                    if i % 2 == 0 || i + 1 == n {
+                    if i % 2 == 0 || i + 1 == n || out.secured.iter().any(|s| s.0 == *t) {
                         viz.batted.push([*t, p.x, p.y, p.z]);
                     }
                 }

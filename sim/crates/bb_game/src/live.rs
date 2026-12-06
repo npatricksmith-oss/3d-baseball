@@ -4001,6 +4001,8 @@ struct Sim<'a> {
     last_fact_t: f64,
     /// When the ball was last caught (a visible event).
     secured_at: f64,
+    /// When and where a glove last took the ball (`record`: the track's catch point).
+    taken: Option<(f64, Vec3)>,
     /// Public catch and no-catch ruling times. The rules take effect on the fact;
     /// a runner who is still reading it carries his movement through his reaction.
     caught_at: Option<f64>,
@@ -7934,6 +7936,7 @@ impl<'a> Sim<'a> {
                 let id = fd.id;
                 self.ball = Ball::Held { by: i };
                 self.secured_at = self.t;
+                self.taken = Some((self.t, b));
                 self.out.secured.push((self.t, id));
                 self.low_catch = diving || b.z < LOW_CATCH_Z;
                 self.emit(Input::GloveSecured { t: self.t, fielder: id, x: b.x, y: b.y });
@@ -10521,7 +10524,15 @@ impl<'a> Sim<'a> {
     /// Record the ball every tick and everyone's position every 0.1 s; `last` forces both,
     /// so the track ends on the instant that ended the play.
     fn record(&mut self, last: bool) {
-        let (b, _) = self.ball_at(self.t);
+        let (mut b, _) = self.ball_at(self.t);
+        // The tick a glove takes it, the track has the ball where the glove met it (a man
+        // stretched out from a bag takes it 2 m from his chest): the client reads the catch
+        // point from the track. From the next tick it is in his hands.
+        if let (Some((t, at)), Ball::Held { .. }) = (self.taken, &self.ball)
+            && t == self.t
+        {
+            b = at;
+        }
         self.out.ball_track.push((self.t, b));
         if last || ((self.t - self.inp.t_contact) / 0.1).fract() < DT / 0.1 {
             for (i, fd) in self.f.iter().enumerate() {
@@ -10738,6 +10749,7 @@ fn new_sim<'a>(inp: &'a LiveInput<'a>, st: &'a mut RulesState) -> Sim<'a> {
         done: false,
         last_fact_t: t_c,
         secured_at: f64::INFINITY,
+        taken: None,
         caught_at: None,
         no_catch_at: None,
         flight_secured_at: None,
@@ -10777,6 +10789,7 @@ impl<'a> Sim<'a> {
             inp: self.inp,
             last_fact_t: self.last_fact_t,
             secured_at: self.secured_at,
+            taken: self.taken,
             caught_at: self.caught_at,
             no_catch_at: self.no_catch_at,
             flight_secured_at: self.flight_secured_at,

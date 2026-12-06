@@ -277,6 +277,10 @@ private:
 		bool bCatch = false;
 		float CatchDt = 0.f;
 		FVector CatchAt = FVector::ZeroVector;
+		/** He stands on a base as he takes it (within BagStandM of it): where the bag is. A
+		 *  ball taken well out from the bag is stretched for (BbMotion::FFieldIn::Bag). */
+		bool bBag = false;
+		FVector BagAt = FVector::ZeroVector;
 		/** He is to take a batted ball later in this play (not yet reached it): where. He
 		 *  turns to face that spot rather than to the wander of a slow first step. */
 		bool bPending = false;
@@ -421,6 +425,9 @@ private:
 	TMap<uint16, float> AwardedLeadEnd;
 	/** The glove sets out for the ball this long before the catch and is there this long
 	 *  before it; it stays this long after, and has come in to the hands by GloveInS. */
+	/** A man this near a base as he catches has a foot on it, m (the sim's own measure of a
+	 *  man on a bag is 0.6 m). */
+	static constexpr float BagStandM = 0.7f;
 	static constexpr float GloveOutS = 0.36f;
 	static constexpr float GloveThereS = 0.04f;
 	static constexpr float GloveStayS = 0.10f;

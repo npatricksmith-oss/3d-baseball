@@ -3694,6 +3694,11 @@ void ABbDirector::PoseFigure(int32 Slot, const BbActor& A, const BbFrame& Frame,
 				{
 					Fi.GloveAt = Own.InverseTransformPosition(In.CatchAt);
 					Fi.Glove = FMath::SmoothStep(-GloveOutS, -GloveThereS, In.CatchDt) * (1.f - FMath::SmoothStep(GloveStayS, GloveInS, In.CatchDt));
+					if (In.bBag)
+					{
+						Fi.BagAt = Own.InverseTransformPosition(In.BagAt);
+						Fi.Bag = 1.f;
+					}
 				}
 				if (In.bThrow)
 				{
@@ -5186,6 +5191,25 @@ void ABbDirector::Tick(float DeltaSeconds)
 								In.bCatch = true;
 								In.CatchDt = Dt;
 								In.CatchAt = N.At;
+							}
+						}
+						// On a base as he takes it: his foot stays on the bag (the stretch).
+						if (In.bCatch)
+						{
+							const BbPark& Pk = Sim->Park();
+							const FVector2D B1(Pk.bases[0][0], Pk.bases[0][1]), B2(Pk.bases[1][0], Pk.bases[1][1]), B3(Pk.bases[2][0], Pk.bases[2][1]);
+							// Where the sim has each base, and the middle of the bag as drawn
+							// (first and third lie inside the square's corner: ABbPark::BuildFurniture).
+							const double Half = 0.5 * 18.0 * 0.0254;
+							const FVector2D Marks[4] = { FVector2D(0.0, 0.0), B1, B2, B3 };
+							const FVector2D Drawn[4] = { FVector2D(0.0, 0.2159), B1 + ((-B1).GetSafeNormal() + (B2 - B1).GetSafeNormal()) * Half, B2, B3 + ((-B3).GetSafeNormal() + (B2 - B3).GetSafeNormal()) * Half };
+							for (int32 K = 0; K < 4; ++K)
+							{
+								if (FVector2D::Distance(Marks[K], FVector2D(A.pos[0], A.pos[1])) <= BagStandM)
+								{
+									In.bBag = true;
+									In.BagAt = ToUE(Drawn[K].X, Drawn[K].Y, 0.0);
+								}
 							}
 						}
 					}
