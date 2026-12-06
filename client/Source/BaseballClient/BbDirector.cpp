@@ -4139,10 +4139,9 @@ void ABbDirector::UpdateCamera(const BbFrame& Frame, float DeltaSeconds)
 		return;
 	}
 	// From behind home (the header's HomeCam* notes): wide on the infield, turning a little
-	// toward the ball; on a ball in the outfield, the ground under the ball in the middle of
-	// the picture and the lens drawn in on it slowly, never so far that the nearest outfielder
-	// is out of the picture. It uses only where the ball and the fielders are now, never
-	// where the play will go.
+	// toward the ball; on a ball in the outfield, the ball and the nearest outfielder in the
+	// picture and the lens drawn in on them slowly as they come together. It uses only where
+	// the ball and the fielders are now, never where the play will go.
 	const FVector Near = ToUE(HomeCamAtM[0], HomeCamAtM[1], HomeCamAtM[2]);
 	const FVector Far = ToUE(HomeCamFarAtM[0], HomeCamFarAtM[1], HomeCamFarAtM[2]);
 	const FVector WideLook = ToUE(HomeCamLookM[0], HomeCamLookM[1], HomeCamLookM[2]);
@@ -4161,22 +4160,22 @@ void ABbDirector::UpdateCamera(const BbFrame& Frame, float DeltaSeconds)
 	const FVector Eye = FMath::Lerp(Near, Far, CamBack);
 	Camera->SetActorLocation(Eye);
 	// What it looks at: in the infield part of the way to the ball, lifted toward a ball in
-	// the air; in the outfield the ground under the ball at a player's chest height, so a fly
-	// ball comes down into the picture to the man waiting for it.
+	// the air; in the outfield half-way between the ball and the nearest outfielder, with the
+	// lens no tighter than holds them both, so a fly ball is in the picture all the way down
+	// and the lens closes on the man as the ball comes to him.
 	FVector Target = WideLook;
 	float WantFov = HomeCamWideFov;
 	if (bOnBall)
 	{
 		const float Share = FMath::Lerp(HomeCamInfieldFollow, 1.f, Out);
-		const float LiftM = FMath::Lerp(FMath::Min(Frame.ball[2], 15.f) * 0.5f, FMath::Min(Frame.ball[2], 1.2f), Out);
-		Target = FMath::Lerp(WideLook, ToUE(BallM.X, BallM.Y, LiftM), Share);
+		FVector Look = ToUE(BallM.X, BallM.Y, FMath::Min(Frame.ball[2], 15.f) * 0.5f);
 		if (Out > 0.f)
 		{
-			// The lens that shows HomeCamOutViewM across at the ball, opened as far as it takes
-			// to keep the nearest outfielder in (across the picture, and up and down it, which
-			// is 9/16 as tall).
-			const FVector ToBall = ToUE(BallM.X, BallM.Y, 1.0) - Eye;
+			// The lens that shows HomeCamOutViewM across at the ball (a ball on the grass is
+			// framed at a player's chest height).
+			const FVector ToBall = ToUE(BallM.X, BallM.Y, FMath::Max(Frame.ball[2], 1.f)) - Eye;
 			float Tight = FMath::RadiansToDegrees(2.f * FMath::Atan2(HomeCamOutViewM * 50.f, (float)ToBall.Size()));
+			FVector OutLook = Eye + ToBall;
 			double BestM = 1e9;
 			int32 Best = -1;
 			for (uint32 I = 0; I < Frame.n_actors && I < BB_MAX_ACTORS; ++I)
@@ -4192,16 +4191,21 @@ void ABbDirector::UpdateCamera(const BbFrame& Frame, float DeltaSeconds)
 			}
 			if (Best >= 0)
 			{
+				// The angle between the two, across the picture and up and down it (which is
+				// 9/16 as tall), with room to spare; the look point is in the middle of it.
 				const BbActor& A = Frame.actors[Best];
 				const FRotator Rb = ToBall.Rotation(), Rf = (ToUE(A.pos[0], A.pos[1], 1.0) - Eye).Rotation();
-				const float Across = FMath::Abs(FMath::FindDeltaAngleDegrees(Rb.Yaw, Rf.Yaw));
-				const float Up = FMath::Abs(FMath::FindDeltaAngleDegrees(Rb.Pitch, Rf.Pitch)) * 16.f / 9.f;
-				Tight = FMath::Max(Tight, 2.f * (FMath::Max(Across, Up) * HomeCamKeepShare + HomeCamKeepPadDeg));
+				const float Across = FMath::FindDeltaAngleDegrees(Rb.Yaw, Rf.Yaw);
+				const float Up = FMath::FindDeltaAngleDegrees(Rb.Pitch, Rf.Pitch);
+				Tight = FMath::Max(Tight, FMath::Max(FMath::Abs(Across), FMath::Abs(Up) * 16.f / 9.f) * HomeCamKeepShare + 2.f * HomeCamKeepPadDeg);
+				OutLook = Eye + FRotator(Rb.Pitch + Up * 0.5f, Rb.Yaw + Across * 0.5f, 0.f).Vector() * ToBall.Size();
 			}
 			Tight = FMath::Clamp(Tight, HomeCamTightFov, HomeCamWideFov);
 			// Between the two lenses by ratio, so the zoom is even to the eye.
 			WantFov = HomeCamWideFov * FMath::Pow(Tight / HomeCamWideFov, Out);
+			Look = FMath::Lerp(Look, OutLook, Out);
 		}
+		Target = FMath::Lerp(WideLook, Look, Share);
 	}
 	if (bCut)
 	{

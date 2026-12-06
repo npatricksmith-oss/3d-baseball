@@ -659,18 +659,19 @@ private:
 	static constexpr float HomeCamInfieldFollow = 0.35f;
 	/** The outfield, for the zoom: none of it with the ball this far from home or nearer
 	 *  (about where the infield dirt ends), all of it from the second distance out, m. */
-	static constexpr float HomeCamOutFromM = 45.f, HomeCamOutFullM = 65.f;
+	static constexpr float HomeCamOutFromM = 45.f, HomeCamOutFullM = 75.f;
 	/** Zoomed in, the picture is this wide where the ball is, m (a player then stands about
 	 *  a seventh of its height), and no lens is longer than HomeCamTightFov. */
 	static constexpr float HomeCamOutViewM = 22.f;
 	static constexpr float HomeCamTightFov = 9.f;
-	/** The nearest outfielder stays in the picture: the lens is at least this many times the
-	 *  angle between him and the ball, plus HomeCamKeepPadDeg each side. */
+	/** The ball and the nearest outfielder both stay in the picture, the look point half-way
+	 *  between them: the lens is at least this many times the angle between the two, plus
+	 *  HomeCamKeepPadDeg each side. */
 	static constexpr float HomeCamKeepShare = 1.3f, HomeCamKeepPadDeg = 2.f;
 	/** How fast the lens follows (the spring's rate, 1/s; it is most of the way there after
 	 *  about 2.5 / rate seconds): slowly in, a little quicker out so that the bases are in
 	 *  the picture by the time a throw reaches them. */
-	static constexpr float HomeCamZoomInRate = 2.2f, HomeCamZoomOutRate = 2.6f;
+	static constexpr float HomeCamZoomInRate = 1.8f, HomeCamZoomOutRate = 2.6f;
 	/** How fast the lens is now changing: the rate of change of the logarithm of its angle, 1/s. */
 	float CamZoomVel = 0.f;
 	/** How far back toward HomeCamFarAtM the camera now is, 0 to 1. */
