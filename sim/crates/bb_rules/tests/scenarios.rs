@@ -88,6 +88,10 @@ fn parse_input(v: &Value) -> Parsed {
                     Touch::Wall { x: p[0].as_float().unwrap(), y: p[1].as_float().unwrap() }
                 }
                 "FoulPole" => Touch::FoulPole,
+                "Fielder" => {
+                    let p = v["pos"].as_array().unwrap();
+                    Touch::Fielder { x: p[0].as_float().unwrap(), y: p[1].as_float().unwrap() }
+                }
                 w => panic!("unknown touch {w}"),
             };
             Input::BallTouched { t, what }

@@ -7955,6 +7955,11 @@ impl<'a> Sim<'a> {
                     (bv * RIM_KEEP + push * (GLOVE_E_N * bv.norm())).reject(Vec3::Z) + Vec3::new(0.0, 0.0, 1.0)
                 };
                 fd.blocked_until = self.t + 0.5;
+                // A batted ball off a glove is fair or foul by where it was touched (OBR "Fair
+                // Ball"; codex wall-catch review P2: it was judged by where it went next).
+                if receiver.is_none() && matches!(self.ball, Ball::Free { .. }) && self.caught_at.is_none() {
+                    self.emit(Input::BallTouched { t: self.t, what: Touch::Fielder { x: b.x, y: b.y } });
+                }
                 let s0 = BallState { r: Vec3::new(b.x, b.y, b.z.max(self.inp.env.ball.radius + 0.01)), v: nv, w: Vec3::ZERO };
                 self.set_free(s0);
                 return;

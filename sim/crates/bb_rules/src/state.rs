@@ -104,6 +104,10 @@ pub struct LivePlay {
     pub grounded: bool,
     /// First fielder touch time of a fly that was then caught (retouch reference).
     pub first_touch: Option<f64>,
+    /// A fly a fielder touched in flight and did not hold: whether it was on or over fair
+    /// ground at that touch. It is fair or foul by that, wherever it goes next (OBR "Fair
+    /// Ball", "Foul Ball"); a foul one can still be caught while it stays in the air.
+    pub touched_fair: Option<bool>,
     pub caught: bool,
     pub runners: Vec<RunnerState>,
     /// Outs recorded on this play: (time, runner, kind).
@@ -236,6 +240,9 @@ pub enum Touch {
     FoulPole,
     /// The outfield wall below its top (a catch is no longer possible, rules-spec §5.3).
     Wall { x: f64, y: f64 },
+    /// A fielder's glove or body, the ball not held, with the ball at (x, y), m: a pending
+    /// ball is fair or foul by this place (rules-spec §5.2).
+    Fielder { x: f64, y: f64 },
 }
 
 /// Rules inputs: facts from the world and harness pseudo-facts (rules-spec §2).
