@@ -1,4 +1,7 @@
-//! Throwaway: why is the batter a quarter too sure of where the pitch crosses, side to side?
+//! Is the batter honest about where the pitch will cross? (Plate-discipline note §40.) By
+//! pitch type, strikes and his own doubt: his plate error across over his own SD (honest: RMS
+//! 1), the same in height, and the same for his prior. Usage: `plate_doubt_probe [games] [seed0]`.
+//! Diagnostic only.
 use bb_game::game::Game;
 use bb_observe::PitchType;
 #[derive(Default, Clone, Copy)]
