@@ -29,7 +29,7 @@ Numbers are only comparable within one seed set and game count. The standard set
 
 ## 1. Where the numbers stand
 
-*Update 2026-12-07 (a runner holding partway goes when a look reads the ball dropping; branch, not merged): runs 3.80 → 4.01 [3.70 → 3.85] after the review fixes; LD hit .638 → .651 [.618 → .632]; first to home on a double with 0 / 1 out 17 / 21% → 22 / 26% (MLB 29 / 32%). See the newest row in §3.*
+*Update 2026-12-07 (a runner holding partway goes when a look reads the ball dropping in fair ground; merged to main d01a9a4 2026-12-07, owner OK Q120): runs 3.80 → 4.01 [3.70 → 3.85] after the review fixes; LD hit .638 → .651 [.618 → .632]; first to home on a double with 0 / 1 out 17 / 21% → 22 / 26% (MLB 29 / 32%). See the newest row in §3.*
 
 *Update 2026-12-07 (outfielders start 0.15 s after contact, fitted to Statcast's jump split, after its review, with main `55537eb` taken in; merged to main 2026-12-07, owner OK): runs 3.92 → 3.80 [4.01 → 3.70]; LD hit .638 [.618]; FB hit .082 [.078]. See the newest row in §3.*
 

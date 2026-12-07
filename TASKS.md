@@ -57,7 +57,7 @@ One `sim/crates/bb_game/src/live.rs` job at a time. Each job gets a ledger row a
 - [ ] The coach's read and send for a ball behind the runner (Q10 a). Model early departures on caught flies, slides round tags, a turn before the bag, an overrun redirected after an overthrow.
 - [~] **Rundown (Q11)** merged 880683f ([note §5](docs/calibration/2026-12-06-rundown.md#5-open)). Left: trailing runners never advance (MLB 21/43); 2 points of a review.
 - [ ] A runner stops dead on a base he holds, at 8 m/s (braked only going back). A runner out short of the bag leaves the picture: no slide into a tag.
-- [~] First home on a double ([note](docs/calibration/2026-12-07-first-home-on-double.md)): 0–1 out 23–28% vs 29–32% (gnvdcd).
+- [~] First home on a double ([note](docs/calibration/2026-12-07-first-home-on-double.md)): 0–1 out 22–28% vs 29–32% (merged d01a9a4).
 - [ ] **Pop-up spin flip** (glove-muffs P3-1): 7 m short.
 - [ ] Scorer: batter out for passing before a fly is caught is scored a single (review 2026-12-03 P2-1); check OBR 9.05, 5.09(b)(9).
 - [ ] Owner's saved plays 65, 67, 68, 156 and "round first on a throw to the cutoff" (observations.md): going halfway on a fly, running through first, rounding first.
