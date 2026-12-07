@@ -44,7 +44,7 @@ One `sim/crates/bb_game/src/live.rs` job at a time. Each job gets a ledger row a
   - Double-offs on 25–50° flies: 0 per 300 games (MLB about 4; fresh relook noise; [fly-read review](docs/reviews/2026-11-19-opus-fly-read-review.md) P3-5). Long liners read 20–40 m off late ([note](docs/calibration/2026-11-19-fly-read.md#open)).
   - Open, diagnosed 2026-11-23 ([note](docs/calibration/2026-11-23-runner-start-open.md)): two-out sends: Q38 (merged). Dive back: Q39 (merged, below). Late-flight read and tag-up relook merged ([note](docs/calibration/2026-11-23-late-catch-read.md); open: its §6): second to home, 0–1 out, 43.1% → 46.0% (MLB 49.1%).
   - Deferred P3s left (runner-start note §5): runner-timing P3-1, P3-2.
-- [~] **R2 grounders** ([note](docs/calibration/2026-12-07-right-side-grounders.md) §3, Q114 A): holds merged; next: 1B outs at 3rd.
+- [~] **R2 grounders** ([note](docs/calibration/2026-12-07-hurried-release.md) §5): hurry floor sourced (1B outs at 3rd 15 → 8%); next: runner reads a hard ball at 1B as through.
 - [ ] Base relook (§6.4; ledger row 2026-11-23): his look at a throw 0.5 s in misplaces it along his line of sight (σ capped only by the distance flown; the one out in 600 games). `RELAY_READ_S` 0.6 s vs the 0.28–0.47 s rushed return. Held runners start from rest.
 - [ ] Infield arms vs Statcast's top 5%/1% (note §9; measure their competitive share first). LF now under SS (review P3-2).
 - [ ] OF full effort on 58% of throws, MLB ≤20% (review P3-3).
@@ -87,7 +87,7 @@ One `sim/crates/bb_game/src/live.rs` job at a time. Each job gets a ledger row a
 ### 3. Throws and judgment (owner, 2026-11-15)
 
 - [ ] **Who goes out as relay man depends on the outfielder's arm** (catch-throw re-review P3-2, agent-models §5.7): the relay man goes out past a fixed 80 m (grade 50's crossover); for a strong arm the throw through the cutoff man would be 0.1–0.2 s quicker. Decide from the arm (known by scouting) with the crossover tables. Also (re-review P3-3): the cutoff man, sent when the ball is down, is still on his way at the release on quick plays.
-- [ ] **A base receiver's catch-and-throw is unsourced** (relay review P3-3): 0.7 × `Transfer` with the hurry, as quick as 0.28 s (27 of 71 receivers hurried per 100 games). Statcast's catcher exchange (mean 0.73 s, elite 0.64 s) is the nearest analogue; use it to replace `RELAY_TRANSFER_FRAC` and its hurry.
+- [ ] **A base receiver's catch-and-throw is unsourced** (relay review P3-3): 0.7 × `Transfer` (0.455 s, no hurry since 12-07); Statcast's catcher exchange (mean 0.73 s, elite 0.64 s) is the nearest analogue; use it to replace `RELAY_TRANSFER_FRAC`.
 - [ ] **The cut call after Q76** (Q32, §5.5): the cutoff man lets some no-play throws go through to second (seed 2 play 116).
 - [ ] `outfield_round_base` has no tag at any base (home-tag review P3-5).
 - [ ] **D24 review leftovers** ([review](docs/reviews/2026-12-01-opus-d24-review.md) P3-3): the flip's estimate assumes a 1.8 m release and a set snap throw; a trotter's throw uses his catch's momentum. Client: no flip motion yet (observations 89).
