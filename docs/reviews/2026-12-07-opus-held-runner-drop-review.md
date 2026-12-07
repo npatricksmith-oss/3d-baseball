@@ -93,4 +93,10 @@ agent-models §6.3 says "from where he is and at his speed now". The code agrees
 
 ## Resolution
 
-Open.
+2026-12-07, author thread.
+- **P1-1 fixed:** the hold ends on a drop read only when the runner's central projection first comes down over fair ground (`reads_down_fair`); test `a_runner_holding_partway_does_not_run_on_a_foul_fly` (fails without the check). Not the full value weighing suggested: a ball read fair and dropping is the case the rule is for, and the weighing's V_tag is moot from a hold.
+- **P1-2 fixed** before this review arrived (`f219b9c`, pole sample seed 610 play 90); full run on the final commit below.
+- **P2-1, P2-2:** note §6 cites the six-set count and names the remaining doubled-off runners as late range misreads. Seed 0 outs after a catch 0.033 → 0.038 after the fix.
+- **P3-1 fixed:** staying put keeps the hold. **P3-2 fixed:** spec clause.
+- Remaining gap (question 4): recorded in note §6 as the next lead; not built.
+No re-review: the fix is small and test-covered. Final commit (main `7d97df7` merged in): `cargo test --workspace` 648 passed, 0 failed, 4 ignored, after a touch; standard run 4.01 [3.85].
