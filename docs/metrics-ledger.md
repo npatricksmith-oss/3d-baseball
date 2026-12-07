@@ -246,6 +246,12 @@ The "5.48" at the top of the last block is a coincidence of two samples: the div
 
 Hit rates are per ball in play of that type. "Seed 5" and "seed 2" mean `sim-cli games --seed` with 1,024 games unless a row says otherwise.
 
+### 2026-12-07 (300 games each at `--seed 0` and `--seed 1000`)
+
+| Task | Commit | What changed | Numbers (before → after) | Cause | Open |
+|---|---|---|---|---|---|
+| **The runner on second counts on the batter running to first ([note](calibration/2026-12-07-right-side-grounders.md))** | main `3d30cf5` → `claude/project-thread-if9xqy` `1c27ea6` (not merged, not reviewed) | In the runner's read of the defense's play, the batter-runner counts as going to first until he reaches it, though still at his box | Runs 3.77 → 3.76 [3.70 → 3.71]; PA/team-game 38.9 → 38.8 [38.5]; pitches/game 287 → 286 [284]; K% 19.4 [19.3]; BB% 11.6 → 11.7 [11.8]; HR/PA 2.18% [2.15%]; reached on BIP 32.9% [32.1%]; GB hit .275 → .276; no rules warnings. Probe (`caught_probe`, 600 games, runner on second only, 0–1 out, infield grounder): stays on balls to the first baseman 24 → 4% (MLB 1%), second baseman 25 → 7% (MLB 3%); out at third on balls to the first baseman 9 → 15% (MLB 0.3%) | At his first look the batter was still in his box with no visible base, so the runner saw no play at first and held | Outs at third on hard balls at the first baseman; runner seldom goes on the throw across (note §3) |
+
 ### 2026-12-06 (300 games each at `--seed 0` and `--seed 1000`)
 
 | Task | Commit | What changed | Numbers (before → after) | Cause | Open |
