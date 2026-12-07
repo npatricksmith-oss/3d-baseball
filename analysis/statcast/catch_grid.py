@@ -36,11 +36,35 @@ def d50(row):
     for (d1, p1), (d2, p2) in zip(pts, pts[1:]):
         if p1 >= 0.5 > p2: return d1 + (p1 - 0.5) / (p1 - p2) * (d2 - d1)
     return float('nan')
-print('Distance (ft) at which half the balls are caught, by opportunity time (pitch release to coming down)')
-print(' t s     MLB    sim   sim-MLB   (sim n)')
+import math
+def logit50(pts, centre, half=30.0):
+    # Logistic fit of caught on distance within centre +- half ft (weighted points (d, n, c)); returns d50, slope.
+    pts = [(d, n, c) for d, n, c in pts if abs(d - centre) <= half and n > 0]
+    a, b = 0.0, 0.0
+    m = sum(d * n for d, n, c in pts) / max(1, sum(n for d, n, c in pts))
+    for _ in range(50):
+        g0 = g1 = h00 = h01 = h11 = 0.0
+        for d, n, c in pts:
+            x = d - m; z = max(-30.0, min(30.0, a + b * x)); p = 1 / (1 + math.exp(-z)); w = n * p * (1 - p)
+            g0 += c - n * p; g1 += (c - n * p) * x; h00 += w; h01 += w * x; h11 += w * x * x
+        det = h00 * h11 - h01 * h01
+        if det <= 0: break
+        a += (h11 * g0 - h01 * g1) / det; b += (h00 * g1 - h01 * g0) / det
+    return (m - a / b if b else float('nan')), b
+simraw = collections.defaultdict(list)
+for r in rows:
+    simraw[round(float(r['opp_s']), 1)].append((float(r['dist_ft']), 1, int(r['caught'])))
+print('Distance (ft) at which half the balls are caught, by opportunity time (pitch release to coming down);')
+print('logistic fit within 30 ft of the MLB 50% point; width = ft from 75% to 25%')
+print(' t s     MLB    sim   sim-MLB   width MLB  sim   (sim n in fit window)')
 for t0 in TB:
-    a = agg(mlb, t0); b = agg(sim, t0)
-    print(f'{t0:4.1f}  {d50(a):6.1f} {d50(b):6.1f}  {d50(b)-d50(a):+6.1f}   ({sum(v[0] for v in b.values())})')
+    a = agg(mlb, t0); m50 = d50(a)
+    mp = [(d, n, c) for d, (n, c) in a.items()]
+    sp = [x for t in (round(t0, 1), round(t0 + 0.1, 1)) for x in simraw.get(t, [])]
+    if m50 != m50: continue
+    mf, mb = logit50(mp, m50); sf, sb = logit50(sp, m50)
+    nwin = sum(1 for d, n, c in sp if abs(d - m50) <= 30)
+    print(f'{t0:4.1f}  {mf:6.1f} {sf:6.1f}  {sf-mf:+6.1f}   {-2*math.log(3)/mb:6.1f} {-2*math.log(3)/sb if sb else float("nan"):6.1f}   ({nwin})')
 print('\nCatch rate in rings around the 50% line (MLB d50 per 0.2 s bin; ring = distance minus MLB d50, ft)')
 ring = {'mlb': collections.defaultdict(lambda: [0, 0]), 'sim': collections.defaultdict(lambda: [0, 0])}
 hw = collections.defaultdict(collections.Counter)

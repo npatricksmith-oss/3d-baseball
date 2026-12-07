@@ -23,7 +23,7 @@ fn main() {
             }
             let Some((t_land, lx, ly)) = path.first_bounce() else { continue };
             // Fair territory, out past the infield.
-            if lx < -1e-6 || ly < -1e-6 || (lx * lx + ly * ly).sqrt() < 45.0 {
+            if ly < lx.abs() - 1e-6 || (lx * lx + ly * ly).sqrt() < 45.0 {
                 continue;
             }
             let wall = path.walls.first().is_some_and(|w| w.0 < t_land);
