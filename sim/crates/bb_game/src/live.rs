@@ -25,6 +25,8 @@ mod holder;
 const DT: f64 = 1.0 / 60.0;
 const REPLAN_S: f64 = 0.4;
 pub(crate) const REACH: f64 = 1.0;
+/// [`REACH`] for diagnostics.
+pub const REACH_M: f64 = REACH;
 const DIVE: f64 = 1.5;
 const DIVE_MAX_Z: f64 = 1.2;
 pub const DIVE_GETUP_S: f64 = 1.5;
