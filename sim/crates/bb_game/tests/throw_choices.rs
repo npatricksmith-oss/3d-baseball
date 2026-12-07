@@ -28,7 +28,7 @@ fn vec3(v: &Value) -> Vec3 {
 /// sooner and the situation they were frozen for no longer arises in that play. Those tests
 /// replay with the old start ([`old_of_start`]); what they check is the infielders' jobs, not
 /// the outfielder. To be re-frozen from plays of the new games (Opus outfield-jump review
-/// P3-4; TASKS.md).
+/// P3-4; note §7).
 const OLD_OF_REACTION_S: f64 = 0.35;
 
 thread_local! {

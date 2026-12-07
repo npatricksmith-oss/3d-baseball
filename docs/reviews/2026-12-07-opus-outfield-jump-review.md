@@ -109,4 +109,16 @@ An average outfielder (push 0.15 s) now starts sooner than the grade-80 infielde
 
 ## Resolution
 
-Open.
+Closed 2026-12-07 by the author thread. Main `3968f15` (reach and dive) taken in first (`2b843f8`).
+
+- **P1-1 fixed** (`be99db4`): the staff's first assignment comes at the first reaction among the infielders and the battery (0.25 s); an outfielder who reacts sooner reads the ball, makes his call and, if he decides to go, goes at his own reaction (`Sim::first_read_alone`; any other decision waits for the assignment). Spec agent-models §5.7 ("When each man first reads the ball"). The five plays the reviewer's trial passed now pass on the new start, `old_of_start` taken off them; seed 207 play 66 is caught. One more frozen play, the corner man on the cutoff home (seed 13 play 227), now has the third baseman out, not the first baseman, on a ball 9 m left of centre; the test takes either corner man (note §6). Jump split on the final build 6.9 / 29.7 / 2.8 / 33.8 ft; standard run 3.89 [3.69] (the reviewer's trial 3.88 [3.67]).
+- **P2-1 fixed** (`3862927`, note §1, §3): the window reading stated; under the 1.6–3.0 s readings a quicker push is not excluded; code comment and spec say so.
+- **P2-2 fixed** (`3862927`, note §2): Breen withdrawn; Lyu stated as a lower bound for a threatened pitcher; the 0.15 s called a fitted value that carries anticipation, 0.05–0.1 s quicker than Oudejans's launcher measurement, in the code, the spec row and the note.
+- **P2-3 done**: main taken in; standard run, jump split, tests measured again on the merged build (ledger row, note §5).
+- **P3-1 taken**: the reviewer's catch-height table added to note §4 as the better reading. Not re-measured on the final build.
+- **P3-2 fixed**: the stale read error marked in the spec paragraph.
+- **P3-3**: stated in note §6 as not measured.
+- **P3-4 deferred**: three plays still replay with the old start; re-freezing them is in note §7 (TASKS.md is at its size cap).
+- **P3-5 deferred**: infield start against the outfield fit, note §7.
+
+Not re-reviewed: the P1-1 fix is the reviewer's own trial design, covered by the five frozen plays it was shown to pass.
