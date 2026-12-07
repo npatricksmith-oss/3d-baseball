@@ -1,6 +1,6 @@
 # Task List
 
-**Last updated:** 2026-12-06 (home run camera merged)
+**Last updated:** 2026-12-06
 
 What is next and what is open. Other files hold the rest:
 
