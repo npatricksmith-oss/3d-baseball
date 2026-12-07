@@ -34,8 +34,8 @@ pub fn transfer_scale(grade: f64) -> f64 {
     ratio_from_grade(grade, 1.0, TRANSFER_RHO)
 }
 
-/// The quickest a throw can be let go, as a fraction of the normal catch-to-release for that
-/// throw (`Transfer` and turn) [E, inferred]: he skips his hop and keeps his stride (owner,
+/// The quickest a throw can be let go, as a fraction of his quickest catch-to-release with his
+/// usual footwork for that throw (`transfer_quick` and turn; `SetUp::routine`) [E, inferred]: he skips his hop and keeps his stride (owner,
 /// 2026-12-07). Kita, Yamamoto & Maeda 2014 (*Int. J. Sport Health Sci.* 12:17–23, Table 1):
 /// 14 infielders' quickest catch-to-release with their usual footwork, 0.640 ± 0.068 s, of
 /// which the hop takes 0.075 s and the stride 0.197 s; without the hop, 0.565 s, 0.88 of it
