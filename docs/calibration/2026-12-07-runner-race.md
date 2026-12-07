@@ -111,3 +111,23 @@ Routine throws: mean 0.94 s, middle 0.95 s (n = 5; the quick one is a hurried sl
 The sim (`exchange_probe`, 150 games, mean / middle): fielded grounders, shortstop 0.72 / 0.67 s, third baseman 0.73 / 0.67, second baseman 0.78 / 0.68; pivots (ball received from a teammate), second baseman 0.73 / 0.70, shortstop 0.84 / 0.85.
 
 **Result.** The two kinds are wrong in opposite directions: the sim's routine throw leaves about 0.25 s too soon, and its pivot about 0.3–0.4 s too late. Both come from one figure: the pivot clock is a fraction (0.7) of the set exchange, plus turn and footwork, so the trial in §8 that slowed the routine throw also slowed the pivot and lost the double plays. A fix needs the two set apart. The routine throw near 0.95 s has two sources (this video and Statcast 2016); the pivot has only five uncertain clips, so it stays where it is (0.7–0.85 s, inside the coaching range) until it is measured better.
+
+## 10. Change built: the infielders' exchange with time in hand (Q117 card, recommended option)
+
+**What changed.** An infielder now has two exchange figures. With time in hand he lets go 0.93 s after the catch before turn and footwork (`INFIELD_SET_TRANSFER_50_S`), from §9's video (0.95 s middle) and Statcast's 2016 second-base average (1.2 s, pivots included). His quickest with his usual footwork stays 0.65 s (`FielderAttrs::transfer_quick`, Kita 2014): a hurried throw still goes as early as 0.88 of it (0.572 s), and the pivot, relay, flip and a receiver's throw keep their times (they scaled with the old 0.65 s and still do). Outfielders are unchanged (0.85 s both).
+
+**Found on the way.** A fielder feeding second with a double play on got set before he threw whenever the force at second was sure, so with the longer exchange double plays fell from 11.1 to 8.9% of chances. He now lets the feed go as soon as that gets it there sooner, as the effort rule already treated such a feed (full arm), and the man covering second times his approach to that quick feed. MLB fielders' feeds to second go wrong more often than their throws to first (§7), as a hurried feed would.
+
+**Effect** (300 games each at seed sets 0 and 1000; the second figure is the other set):
+
+| | Before | After | MLB |
+|---|---|---|---|
+| Runs / team-game | 3.83 [3.81] | 4.04 [4.06] | about 4.4 |
+| GB hit | .276 [.276] | .289 [.294] | .245 |
+| Double plays per opportunity | 11.1% | 11.0% | 9.8% |
+| Second baseman's exchange, fielded, batter out at first (`dp_probe`) | — | 1.04 s | 1.2 s (2016) |
+| Runner on second, ball to first baseman (0–1 out): advances / stays / out at third | 87.4 / 6.9 / 5.7 | 92.8 / 6.2 / 1.0 | 92.8 / 7.0 / 0.3 |
+| Forced runner from first out at second, 0–1 out | 66.7% | 63.8% | 66.1% |
+| The same, two out | 5.9% | 6.1% | 23.5% |
+
+The first baseman's throw out at third is mostly gone: he held the ball for 0.65 s; he now holds it as MLB fielders do. The two-out force at second does not move: that is the throw choice (§7), not the exchange. More ground balls become hits (.276 → .29) because the batter has the 0.25 s too; the sim's GB hit was already high for a batting reason (pull share), so this is a gap to watch, not a fault of this change. Tests: one owner's saved play (seed 51001 play 66) now takes the out at first (the force at second, by a hurried throw, is close); its test now checks what it was for, that the shortstop reads the second baseman coming.
