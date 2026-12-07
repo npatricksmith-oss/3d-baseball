@@ -120,7 +120,7 @@ The sim (`exchange_probe`, 150 games, mean / middle): fielded grounders, shortst
 
 **Effect** (300 games each at seed sets 0 and 1000; the second figure is the other set):
 
-| | Before | After | MLB |
+| | Before | After (first build, before the review fixes below) | MLB |
 |---|---|---|---|
 | Runs / team-game | 3.83 [3.81] | 4.04 [4.06] | about 4.4 |
 | GB hit | .276 [.276] | .289 [.294] | .245 |
@@ -130,4 +130,10 @@ The sim (`exchange_probe`, 150 games, mean / middle): fielded grounders, shortst
 | Forced runner from first out at second, 0–1 out | 66.7% | 63.8% | 66.1% |
 | The same, two out | 5.9% | 6.1% | 23.5% |
 
-The first baseman's throw out at third is mostly gone: he held the ball for 0.65 s; he now holds it as MLB fielders do. The two-out force at second does not move: that is the throw choice (§7), not the exchange. More ground balls become hits (.276 → .29) because the batter has the 0.25 s too; the sim's GB hit was already high for a batting reason (pull share), so this is a gap to watch, not a fault of this change. Tests: one owner's saved play (seed 51001 play 66) now takes the out at first (the force at second, by a hurried throw, is close); its test now checks what it was for, that the shortstop reads the second baseman coming.
+The first baseman's throw out at third is mostly gone: he held the ball for 0.65 s; he now holds it as MLB fielders do. The two-out force at second does not move: that is the throw choice (§7), not the exchange.
+
+**After the review** (Opus, `docs/reviews/2026-12-07-opus-measured-exchange-review.md`). Two fixes. (1) A short feed's choice between an underhand flip and a snap compared the flip with his unhurried throw at 0.93 s, so he flipped nearly every feed inside 12 m (92% at 8–12 m, was 56%); it now compares it with his quick set throw (`set_quick`), as before. That was the real cause of the owner's saved play 51001-66 going to first; it throws to second again and its old test stands. (2) The double-play feed hurries only when the second out is one he would try (the value rule's gate), with a test. Final figures, 300 games each set (600 for the runner rows): runs 4.03 [4.01]; GB hit .287 [.296]; GB FC .057 [.061]; runner on second, ball to first baseman: out at third 1.1% (MLB 0.3), advances 92.0% (92.8); forced runner from first out at second, 0–1 out 64.4% (66.1), two out 5.8% (23.5); double plays per opportunity: see the ledger row.
+
+**What the GB hit rise is** (review P2-3): mostly fewer fielder's choices, not more batters on base. Reached on BIP moves only 32.7 → 32.6% [32.0 → 32.7%]; GB FC falls .069 → .057 [.061]. Fewer lead runners are forced out at second (0–1 out 66.7 → 64.4%), so more of those plays are scored hits. Also moved: the scorer's reference fielder for hit or fielder's choice (rules-spec §10.2) now takes 0.93 s, closer to "ordinary effort"; a play with the ball held in the infield and every runner standing ends about 0.28 s later.
+
+**Labels** (review P2-2, P2-4): 0.93 s is partly sourced and likely low (Statcast's 1.2 s mixes in the quicker pivots); pitchers, catchers and first basemen use it unmeasured. The runners' belief of a catch-to-throw (0.75 s) now sits between an infielder's hurried (0.57 s) and set (0.93 s) release; unsourced, in TASKS.
