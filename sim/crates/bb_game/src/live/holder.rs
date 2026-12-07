@@ -70,7 +70,7 @@ impl Sim<'_> {
             let Some(i) = between else { return f64::INFINITY };
             let rp = self.f[i].pos;
             let (t, v) = release(rp, at);
-            t + throw_time(v, (rp - fd.pos).norm()) + throwing::relay_s(self.f[i].a.transfer) + throw_time(THROW_EFFORT * self.f[i].a.arm, (base_pos(base) - rp).norm())
+            t + throw_time(v, (rp - fd.pos).norm()) + throwing::relay_s(self.f[i].a.transfer_quick) + throw_time(THROW_EFFORT * self.f[i].a.arm, (base_pos(base) - rp).norm())
         };
         let d = direct(self.t);
         let v = via(self.t);
@@ -149,12 +149,12 @@ impl Sim<'_> {
             let turn = fd.face.map(|face| throwing::turn_extra_s(face, to, fd.a.throws)).unwrap_or(0.0);
             let footwork = throwing::footwork_s(fd.catch_vel, to, fd.took_diving);
             let drift = if fd.took_diving { f64::INFINITY } else { throwing::off_line_mps(fd.catch_vel, to) };
-            let su = if fd.relayed { SetUp::relay(fd.set_base, throwing::exchange_footwork_s(fd.catch_vel, to, fd.took_diving)) } else { SetUp::new(fd.set_base, turn, footwork).with_drift(drift) };
+            let su = if fd.relayed { SetUp::relay(fd.set_base, throwing::exchange_footwork_s(fd.catch_vel, to, fd.took_diving)) } else { SetUp::routine(fd.set_base, fd.set_quick, turn, footwork).with_drift(drift) };
             let release_at = option.ball_at.max(fd.up_at + su.earliest_s);
             (by, release_at, self.throw_speed(by, base_pos(1), su.hurry(release_at - fd.up_at)) * su.speed_mult(su.hurry(release_at - fd.up_at)))
         } else {
             let next = &self.f[option.receiver];
-            (option.receiver, option.ball_at + RELAY_TRANSFER_FRAC * next.a.transfer, THROW_EFFORT * next.a.arm)
+            (option.receiver, option.ball_at + RELAY_TRANSFER_FRAC * next.a.transfer_quick, THROW_EFFORT * next.a.arm)
         };
         let receiver = self.receiver_for(next_holder, 1);
         let arrives = release_at + throw_time(speed, (base_pos(1) - base_pos(option.base)).norm());
@@ -181,7 +181,7 @@ impl Sim<'_> {
             }
             None => (feed_face, Vec3::ZERO),
         };
-        let su = SetUp::pivot(throwing::pivot_s(pf.a.transfer), throwing::turn_extra_s(face, to_first, pf.a.throws), throwing::exchange_footwork_s(vel, to_first, false));
+        let su = SetUp::pivot(throwing::pivot_s(pf.a.transfer_quick), throwing::turn_extra_s(face, to_first, pf.a.throws), throwing::exchange_footwork_s(vel, to_first, false));
         t_bag + su.set_s
     }
 

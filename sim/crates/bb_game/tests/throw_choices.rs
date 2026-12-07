@@ -339,18 +339,20 @@ fn seed_1042_play_28_the_right_fielder_catches_the_fly() {
 /// who fields it drifting away from second with the second baseman 4 m from the bag and running
 /// to it. Main took the sure out at first (6-3, the runner to second): the shortstop believed
 /// the second baseman would get there as from a standing start. From the man's visible motion
-/// (agent-models §5.5, the receiver's estimate) he takes the lead runner, the force at second
-/// with time to spare (the note's counterfactual: 0.43 s). No double play: the second baseman
-/// takes the bag moving away from first.
+/// (agent-models §5.5, the receiver's estimate) he sees him at the bag well before his throw
+/// could be. Until 2026-12-07 he then took the force at second with 0.29 s to spare. With the
+/// infielders' measured exchange (0.93 s with time in hand; runner-race note §9) that force
+/// needs his hurried release, which costs arm, and is close (about 0.09 s); he takes the surer
+/// out at first. One out is made, and the force at second is weighed with the man where he is.
 #[test]
-fn seed_51001_play_66_the_shortstop_takes_the_lead_runner_at_second() {
+fn seed_51001_play_66_the_shortstop_reads_the_second_baseman_coming() {
     let (out, choices, _) = replay(include_str!("fixtures/a4/51001-66.json"));
-    assert_eq!((choices[0].action, choices[0].base), ("throw", 2), "{:#?}", choices[0]);
+    let second = choices[0].options.iter().find(|o| o.base == 2 && o.kind == "throw").expect("the force at second was weighed");
+    let (recv, direct) = (second.receiver_at.unwrap(), second.direct_at.unwrap());
+    assert!(recv + 0.2 < direct, "the second baseman seen at the bag at {recv:.2} s, the throw there at {direct:.2} s: {:#?}", choices[0]);
+    assert!(second.runner_at - second.ball_at > 0.0, "the force at second is an out to try: {second:#?}");
     let calls: Vec<_> = out.calls.iter().map(|c| (c.base, c.margin_s)).collect();
     assert_eq!(calls.len(), 1, "{calls:?}");
-    // 0.25 s since the rule-book infield (2026-12-04): the grounder crosses infield grass, not
-    // dirt, and comes to the shortstop later (0.29 s to spare; the note's counterfactual 0.43).
-    assert!(calls[0].0 == 2 && calls[0].1 > 0.25, "the force at second, with time to spare: {calls:?}");
 }
 
 /// Seed 51001 play 168, the owner's saved play (calibration note §1; frozen from main

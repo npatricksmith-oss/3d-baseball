@@ -26,7 +26,13 @@ pub struct FielderAttrs {
     pub arm: f64,
     /// Throw direction σ, rad.
     pub arm_sigma: f64,
+    /// Catch to release of a throw made with time in hand, before turn and footwork, s
+    /// (agent-models §5.5): his ordinary game exchange.
     pub transfer: f64,
+    /// His quickest catch to release with his usual footwork, s: what a hurried throw rushes
+    /// toward (`throwing::RUSH_MIN_FRAC` of it), and what the pivot, relay, flip and a
+    /// receiver's throw scale with.
+    pub transfer_quick: f64,
     pub tau_read: f64,
     /// Lateral read error at the start, m; depth error is `DEPTH_STRETCH` times larger.
     pub read_sigma0: f64,
@@ -131,7 +137,8 @@ impl FielderAttrs {
             hands: 0.0165,
             arm: arm_strength_50_mps(pos),
             arm_sigma: 1.2f64.to_radians(),
-            transfer: if outfield { 0.85 } else { 0.65 },
+            transfer: if outfield { 0.85 } else { bb_agents::throwing::INFIELD_SET_TRANSFER_50_S },
+            transfer_quick: if outfield { 0.85 } else { bb_agents::throwing::INFIELD_TRANSFER_50_S },
             tau_read: 0.6,
             read_sigma0: if outfield { 3.5 } else { 0.3 },
             read_vel_frac: crate::live::READ_VEL_FRAC,
@@ -155,6 +162,7 @@ impl FielderAttrs {
             arm: self.arm + arm_strength(strength) - ARM_STRENGTH_50_MPS,
             arm_sigma: arm_accuracy(accuracy),
             transfer: self.transfer * transfer_scale(transfer),
+            transfer_quick: self.transfer_quick * transfer_scale(transfer),
             ..self
         }
     }
