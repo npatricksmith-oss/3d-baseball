@@ -2430,7 +2430,8 @@ fn visible_target(r: &Runner, params: throwing::ChoiceParams) -> Option<u8> {
 }
 
 /// The base runner `r` is going for, as another runner expects it: the batter-runner, until
-/// he reaches first, runs for first (he must: OBR 5.05(a), 5.09(b)), whether or not he is yet
+/// he reaches first, runs for first (on a fair ball he is a runner, OBR 5.05(a)(1), and out if
+/// first base is tagged before he gets there, 5.09(a)(10)), whether or not he is yet
 /// out of the box and moving; any other runner, the base he is visibly heading for.
 fn expected_target(r: &Runner, params: throwing::ChoiceParams) -> Option<u8> {
     if r.start == 0 && r.s < BASE_L - params.on_bag_m && r.direction >= 0.0 {
@@ -13151,8 +13152,9 @@ mod tests {
 
     // A ball behind the runner on second at his first look, `RUNNER_CONTACT_REACT_S` after
     // contact: the batter is still at his box, finishing his swing and not yet moving at a
-    // visible speed (in games he is about 0.7 m behind the plate at 0.5 m/s then). The runner
-    // still knows the batter must run to first (OBR 5.05(a), 5.09(b)), so the defense's best
+    // visible speed (here at rest at his box; in games about 0.7 m behind the plate at 0.5 m/s
+    // then). The runner still knows the batter runs to first (OBR 5.05(a)(1), 5.09(a)(10)), so
+    // the defense's best
     // play is there and the ball reaches third only after it. Before 2026-12-07 he counted the
     // batter in only once he was past the plate and moving, so at his first look the straight
     // throw to third was his to beat, and he held on 27-37% of grounders to the first and
@@ -13179,6 +13181,43 @@ mod tests {
         let direct = tf + TYPICAL_TRANSFER + typical_throw_time(m::hypot(third.x - at.x, third.y - at.y), sim.cut_seen(None, at, 3));
         let expected = sim.pickup_time_to(1, 3, sim.t + 1.5, &path);
         assert!(at.x > 0.0 && at.y > RUBBER_Y_M && expected > direct + 0.5, "right side at ({:.1}, {:.1}): {expected:.2} s against the straight throw's {direct:.2} s", at.x, at.y);
+    }
+
+    // The other side of `expected_target` (review 2026-12-07 P3-3): a batter-runner the runner
+    // has seen put out, or one already standing on first, is no play at first, so with the ball
+    // still to be fielded behind him the straight throw to third is his to beat.
+    #[test]
+    fn a_runner_on_second_does_not_count_on_a_batter_who_is_out_or_on_first() {
+        const R: AgentId = 8;
+        let fx = fixture(&[(R, 2)]);
+        let inp = input(&fx, vec![
+            RunnerIn { id: fx.st.batter, base: 0, speed: 8.2, tau_s: RUNNER_TAU },
+            RunnerIn { id: R, base: 2, speed: 8.2, tau_s: RUNNER_TAU },
+        ]);
+        let case = |set: &dyn Fn(&mut Runner)| {
+            let mut st = fx.st.clone();
+            let mut sim = new_sim(&inp, &mut st);
+            sim.t = inp.t_contact + RUNNER_CONTACT_REACT_S;
+            set(&mut sim.r[0]);
+            (sim.r[1].s, sim.r[1].v, sim.r[1].direction) = (2.0 * BASE_L + 5.7, 3.0, 1.0);
+            let r = fx.env.ball.radius;
+            let to = Vec3::new(10.0, 36.0, 0.0);
+            let v = to * (25.0 / to.norm());
+            let path = batted_path_dt(&fx.env, &fx.field, BallState { r: Vec3::new(0.0, 0.6, r), v, w: Vec3::ZERO }, sim.t, AGENT_DT, |_, _| (0.0, 0.0));
+            let (tf, at) = sim.believed_field_intercept(&path).expect("an infielder fields it");
+            let third = base_pos(3);
+            let direct = tf + TYPICAL_TRANSFER + typical_throw_time(m::hypot(third.x - at.x, third.y - at.y), sim.cut_seen(None, at, 3));
+            (sim.pickup_time_to(1, 3, sim.t + 1.5, &path), direct)
+        };
+        let (with_batter, direct) = case(&|_| {});
+        assert!(with_batter > direct + 0.5, "batter in his box: {with_batter:.2} s against {direct:.2} s");
+        for (name, set) in [
+            ("put out", &(|b: &mut Runner| b.out = true) as &dyn Fn(&mut Runner)),
+            ("standing on first", &|b: &mut Runner| (b.s, b.v) = (BASE_L, 0.0)),
+        ] {
+            let (t, direct) = case(set);
+            assert!((t - direct).abs() < 1e-9, "batter {name}: {t:.2} s against the straight throw's {direct:.2} s");
+        }
     }
 
     // A fielder already running keeps his speed into a replan. At 6 m/s he covers 3.27 m in
