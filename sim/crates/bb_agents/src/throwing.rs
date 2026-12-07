@@ -35,15 +35,17 @@ pub fn transfer_scale(grade: f64) -> f64 {
 }
 
 /// The quickest a throw can be let go, as a fraction of the normal catch-to-release for that
-/// throw (`Transfer` and turn) [E, unsourced as a floor]: 1, so a hurried throw skips only the
-/// footwork (the plant), never the exchange itself (agent-models §5.5). Chosen 2026-12-07 because
-/// an average fielder cannot make a long throw (36 m across the diamond) without a step. Not a
-/// sourced floor: Kita, Yamamoto & Maeda 2014 (*Int. J. Sport Health Sci.* 12:17–23, Table 1)
-/// measured infielders' quickest catch-to-release *with* their usual hop and stride,
-/// 0.640 ± 0.068 s (hop 0.075 s and stride 0.197 s inside it), which is the set exchange
-/// (`Transfer` 0.65 s), not a throw that skips them (Opus review 2026-12-07 P1-1). It was 0.6
-/// [E, unsourced] (docs/calibration/2026-12-07-hurried-release.md).
-pub const RUSH_MIN_FRAC: f64 = 1.0;
+/// throw (`Transfer` and turn) [E, inferred]: he skips his hop and keeps his stride (owner,
+/// 2026-12-07). Kita, Yamamoto & Maeda 2014 (*Int. J. Sport Health Sci.* 12:17–23, Table 1):
+/// 14 infielders' quickest catch-to-release with their usual footwork, 0.640 ± 0.068 s, of
+/// which the hop takes 0.075 s and the stride 0.197 s; without the hop, 0.565 s, 0.88 of it
+/// (our inference from the phases, not a measured throw). Of the same size as Statcast's
+/// quickest single exchanges, 0.57–0.62 s (catchers' steal throws, MLB.com 2016; Báez's
+/// backhand 0.60 s, MLB.com 2020). It was 0.6 [E, unsourced] (0.39 s for an average
+/// infielder: nearly hop and stride both skipped, by the same phases 0.37 s or more), and a
+/// first baseman so threw out at third a runner from second on 15% of hard balls at him (MLB
+/// 0.3%); 1 for a few hours on 2026-12-07 (docs/calibration/2026-12-07-hurried-release.md).
+pub const RUSH_MIN_FRAC: f64 = 0.88;
 
 /// Speed for accuracy on a set throw (agent-models §5.5): the lowest effort a fielder throws
 /// at, as a fraction of his arm. Freeston, Adams and Rooney (2014; docs/calibration/
@@ -491,15 +493,14 @@ mod tests {
     #[test]
     fn hurry_runs_from_the_earliest_release_to_set() {
         let s = SetUp::new(0.65, 0.0, 0.2);
-        assert!(close(s.earliest_s, 0.65) && close(s.set_s, 0.85) && s.off_balance);
-        assert!(close(s.hurry(0.65), 1.0) && close(s.hurry(0.85), 0.0) && close(s.hurry(0.75), 0.5));
+        assert!(close(s.earliest_s, 0.572) && close(s.set_s, 0.85) && s.off_balance);
+        assert!(close(s.hurry(0.572), 1.0) && close(s.hurry(0.85), 0.0) && close(s.hurry(0.711), 0.5));
         assert!(close(s.hurry(0.1), 1.0) && close(s.hurry(2.0), 0.0));
         assert!(close(s.sigma_mult(1.0), 3.0) && close(s.speed_mult(1.0), 0.82));
         assert!(close(s.sigma_mult(0.5), 2.0) && close(s.speed_mult(0.5), 0.91));
-        // On balance he owes no footwork, so he has nothing to skip: his earliest release is his
-        // set one (the exchange itself cannot be cut, `RUSH_MIN_FRAC`).
+        // On balance: only the rush terms.
         let b = SetUp::new(0.65, 0.0, 0.0);
-        assert!(close(b.set_s, 0.65) && close(b.earliest_s, 0.65) && !b.off_balance && close(b.hurry(0.65), 0.0));
+        assert!(close(b.set_s, 0.65) && !b.off_balance);
         assert!(close(b.sigma_mult(1.0), 2.0) && close(b.speed_mult(1.0), 0.90));
         assert!(close(b.sigma_mult(0.0), 1.0) && close(b.speed_mult(0.0), 1.0));
     }
@@ -507,17 +508,17 @@ mod tests {
     // agent-models §5.5, the drift term (Q32): how off balance a hurried release is follows the
     // off-line speed still unbraked then, at the braking limit since he had the ball, as a
     // share of the free speed his transfer absorbs (`PLANT_FREE_MPS`, 3.2 m/s). Transfer 0.65 s,
-    // earliest 0.65 s: from 7 m/s off the line he still carries 7 − 4.75·0.65 = 3.91 m/s at the
-    // earliest release (fully off balance); from 4.5 m/s, 1.41 m/s (a little under half); set,
-    // none. Unknown drift (a dive) counts in full.
+    // earliest 0.572 s: from 7 m/s off the line he still carries 7 − 4.75·0.572 = 4.28 m/s at the
+    // earliest release (fully off balance, as the old rule had every footwork); from 4.5 m/s,
+    // 1.78 m/s (a little over half); set, none. Unknown drift (a dive) counts in full.
     #[test]
     fn the_drift_term_follows_the_unbraked_speed() {
         let to = Vec3::new(30.0, 0.0, 0.0);
         let fast = SetUp::new(0.65, 0.0, footwork_s(Vec3::new(0.0, 7.0, 0.0), to, false)).with_drift(7.0);
         assert!(close(fast.off_weight(1.0), 1.0) && close(fast.sigma_mult(1.0), 3.0));
         let slow = SetUp::new(0.65, 0.0, footwork_s(Vec3::new(0.0, 4.5, 0.0), to, false)).with_drift(4.5);
-        let w = (4.5 - BRAKE_MPS2 * 0.65) / PLANT_FREE_MPS;
-        assert!(slow.off_balance && (slow.off_weight(1.0) - w).abs() < 1e-9 && (w - 0.442).abs() < 0.01, "{w}");
+        let w = (4.5 - BRAKE_MPS2 * 0.572) / PLANT_FREE_MPS;
+        assert!(slow.off_balance && (slow.off_weight(1.0) - w).abs() < 1e-9 && (w - 0.557).abs() < 0.01, "{w}");
         assert!(close(slow.sigma_mult(1.0), 2.0 + w) && close(slow.speed_mult(1.0), 1.0 - 0.10 - 0.08 * w));
         assert_eq!((slow.off_weight(0.0), fast.off_weight(0.0)), (0.0, 0.0));
         let dive = SetUp::new(0.65, 0.0, footwork_s(Vec3::ZERO, to, true));
@@ -527,10 +528,9 @@ mod tests {
     // A sourced check of the hurry rule with the drift term (approach note §3): Báez's backhand
     // deep in the hole (Statcast, MLB.com 2020, read) was let go 0.60 s after he had it at 81.0
     // mph, against his 88.3 mph max-effort arm (92%). An elite `Transfer` (grade 70: 0.65 s ×
-    // 1.08⁻² = 0.557 s), moving away from first at 4–5 m/s, let go at 0.60 s, keeps 86–89% of
-    // his arm under the rule (with `RUSH_MIN_FRAC` 1, 0.60 s is near his earliest release, so
-    // nearly the whole hurry cost: 3–6 points under the play; with 0.6 it was 88–91%). The
-    // speed losses (`RUSH_SPEED_LOSS`, `OFF_SPEED_LOSS`) are unsourced and are left as they are.
+    // 1.08⁻² = 0.557 s), moving away from first at 4–5 m/s, let go at 0.60 s, keeps 88–93% of
+    // his arm under the rule (RUSH_MIN_FRAC 0.88; 91–96% with the old 0.6, review 2026-12-07
+    // P2-1): within a few points of the play.
     #[test]
     fn the_hurry_rule_matches_a_measured_backhand_exchange() {
         let to = Vec3::new(30.0, -10.0, 0.0);
@@ -539,18 +539,18 @@ mod tests {
             let vel = to.normalized() * -away;
             let su = SetUp::new(base, 0.0, footwork_s(vel, to, false)).with_drift(off_line_mps(vel, to));
             let kept = su.speed_mult(su.hurry(0.60));
-            assert!((kept - 81.0 / 88.3).abs() < 0.06, "moving away at {away} m/s he keeps {kept:.3} of his arm");
+            assert!((kept - 81.0 / 88.3).abs() < 0.05, "moving away at {away} m/s he keeps {kept:.3} of his arm");
         }
     }
 
     // agent-models §5.5, all three terms together: set = Transfer + turn + footwork, and he can
-    // let go from RUSH_MIN_FRAC (1) of Transfer + turn: hurrying skips only the footwork.
+    // let go from RUSH_MIN_FRAC (0.88) of Transfer + turn (the footwork is not part of it).
     // Transfer 0.65 s:
     //   off his throwing shoulder (+0.12) and moving away at 5 m/s (plant ≈ 1.47·(5 − v_f)/7 by
-    //     §5.3's stop, v_f the free speed): set ≈ 0.65+0.12+plant, earliest = 0.77;
-    //     at 0.8 s hurry = (set−0.8)/plant;
+    //     §5.3's stop, v_f the free speed): set ≈ 0.65+0.12+plant, earliest = 0.88·0.77 = 0.6776;
+    //     at 0.7 s hurry = (set−0.7)/(set−0.6776);
     //   off his glove shoulder (−0.12) after a dive (+0.3): set = 0.65−0.12+0.3 = 0.83,
-    //     earliest = 0.53; half way (0.68 s) hurry 0.5: speed 1−0.5·0.18 = 0.91,
+    //     earliest = 0.88·0.53 = 0.4664; half way hurry 0.5: speed 1−0.5·0.18 = 0.91,
     //     direction σ ×(1+0.5·2) = 2.
     #[test]
     fn set_up_adds_transfer_turn_and_footwork() {
@@ -558,15 +558,15 @@ mod tests {
         let a = SetUp::new(0.65, 0.12, footwork_s(Vec3::new(-5.0, 0.0, 0.0), to, false));
         // The plant from 5 m/s away, by §5.3's stop (1.47 s from 7 m/s) beyond the free speed.
         let plant = 1.47 * (5.0 - PLANT_FREE_MPS) / 7.0;
-        assert!((a.set_s - (0.77 + plant)).abs() < 0.005 && close(a.earliest_s, 0.77) && a.off_balance);
-        assert!((a.hurry(0.8) - (plant - 0.03) / plant).abs() < 0.005);
+        assert!((a.set_s - (0.77 + plant)).abs() < 0.005 && close(a.earliest_s, 0.6776) && a.off_balance);
+        assert!((a.hurry(0.7) - (0.07 + plant) / (0.0924 + plant)).abs() < 0.005);
         let b = SetUp::new(0.65, -0.12, footwork_s(Vec3::ZERO, to, true));
-        assert!(close(b.set_s, 0.83) && close(b.earliest_s, 0.53) && b.off_balance);
-        let mid = 0.5 * (0.53 + 0.83);
+        assert!(close(b.set_s, 0.83) && close(b.earliest_s, 0.4664) && b.off_balance);
+        let mid = 0.5 * (0.4664 + 0.83);
         assert!(close(b.hurry(mid), 0.5) && close(b.speed_mult(0.5), 0.91) && close(b.sigma_mult(0.5), 2.0));
         // A fielder taking a throw already facing his target needs 0.7 of the transfer and
-        // no turn (§5.5): 0.7 · 0.65 = 0.455 s, and that is also his earliest, on balance.
+        // no turn (§5.5): 0.7 · 0.65 = 0.455 s, earliest 0.4004, on balance.
         let c = SetUp::new(0.7 * 0.65, 0.0, 0.0);
-        assert!(close(c.set_s, 0.455) && close(c.earliest_s, 0.455) && !c.off_balance);
+        assert!(close(c.set_s, 0.455) && close(c.earliest_s, 0.4004) && !c.off_balance);
     }
 }
