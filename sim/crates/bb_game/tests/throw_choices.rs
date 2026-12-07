@@ -1382,8 +1382,11 @@ fn an_infielder_lays_out_for_a_catchable_pop_up() {
 #[test]
 fn the_pitcher_lays_out_at_a_chopper_up_the_middle() {
     // (Struck 50° down, was 64°, since the measured ground bounce, physics-spec §9.2,
-    // 2026-12-02: the steep chopper's first hop now leaves it too slow to need a dive.)
-    let (dive, _, out) = dive_and_first_ground(&steered(include_str!("fixtures/a4/290-242.json"), -50.0), 1);
+    // 2026-12-02: the steep chopper's first hop now leaves it too slow to need a dive. And 10%
+    // slower since the dive's lunge takes 0.5 s, not 0.3 s (goalkeepers, Monteiro et al. 2022;
+    // 2026-12-07): at full speed the ball is by before he, recovering from his delivery until
+    // 0.7 s, can lay out, at every angle from 30° to 64° down.)
+    let (dive, _, out) = dive_and_first_ground(&harder(&steered(include_str!("fixtures/a4/290-242.json"), -50.0), 0.9), 1);
     println!("seed 290 play 242: pitcher's dive {dive:?}, secured {:?}", out.secured);
     assert!(dive.is_some(), "the pitcher stayed up; dives {:?}", out.dives);
 }

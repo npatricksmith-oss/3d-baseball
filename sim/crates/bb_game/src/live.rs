@@ -11961,7 +11961,7 @@ mod tests {
         let mut st = fx.st.clone();
         let mut sim = new_sim(&inp, &mut st);
         sim.f[CF].pos = Vec3::new(0.0, 80.0, 0.0);
-        loose_ball(&mut sim, 1.5, Vec3::new(-3.0, 80.0 - pass_m, 0.04), Vec3::new(6.0, 0.0, 0.0));
+        loose_ball(&mut sim, 1.5, Vec3::new(-11.0, 80.0 - pass_m, 0.04), Vec3::new(6.0, 0.0, 0.0));
         sim.f[CF].role = Role::Chase;
         sim.f[CF].dove = true;
         sim.f[CF].ready_at = 1.0 + DIVE_GETUP_S;
@@ -12083,8 +12083,8 @@ mod tests {
     // read tells him late that he cannot take it standing, too late for the lunge) and keeps
     // it by him (caught, or knocked down below 8 m/s) on most.
     /// The centre fielder (all fielders average, his hands `hands`) standing at (0, 80) and
-    /// chasing a 20 m/s grounder that crosses in front of him `pass_m` away, 0.5 s after it
-    /// appears at 1.5 s, on play `play` (its own reads and glove draws). Runs 1.5 s of world
+    /// chasing a 20 m/s grounder that crosses in front of him `pass_m` away, 0.55 s after it
+    /// appears at 1.5 s (0.5 s until the dive's lunge took 0.5 s, 2026-12-07), on play `play` (its own reads and glove draws). Runs 1.5 s of world
     /// ticks; returns the sim and where the ball would be then had nobody touched it.
     fn grounder_past_cf(play: u32, hands: f64, pass_m: f64) -> (Sim<'static>, Vec3) {
         let fx: &'static Fixture = Box::leak(Box::new(fixture(&[])));
@@ -12096,7 +12096,7 @@ mod tests {
         let st: &'static mut RulesState = Box::leak(Box::new(fx.st.clone()));
         let mut sim = new_sim(inp, st);
         sim.f[CF].pos = Vec3::new(0.0, 80.0, 0.0);
-        loose_ball(&mut sim, 1.5, Vec3::new(-10.0, 80.0 - pass_m, 0.04), Vec3::new(20.0, 0.0, 0.0));
+        loose_ball(&mut sim, 1.5, Vec3::new(-11.0, 80.0 - pass_m, 0.04), Vec3::new(20.0, 0.0, 0.0));
         let Ball::Free { path, .. } = &sim.ball else { unreachable!() };
         let unplayed = path.at(1.5 + 90.0 * DT).0;
         sim.f[CF].role = Role::Chase;
@@ -12121,8 +12121,10 @@ mod tests {
             assert!(m::hypot(unplayed.x - from.x, unplayed.y - from.y) > 15.0, "fixture: the unplayed ball at ({:.1}, {:.1})", unplayed.x, unplayed.y);
             kept += usize::from(matches!(sim.ball, Ball::Held { .. }) || matches!(sim.ball, Ball::Free { .. }) && m::hypot(b.x - from.x, b.y - from.y) < 8.0);
         }
-        // Measured 17 dives and 16 kept (the one miss rolls on).
-        assert!(dove >= 14 && kept >= 13, "dove {dove} and kept it by him {kept} of 20");
+        // Measured 12 dives and 11 kept (the one miss rolls on). With the 0.3 s lunge it was 17
+        // and 16: a 1.3 m layout now takes 0.43 s, so on the plays where his first reads are
+        // slow to say "only a dive gets this" the ball is by before he can lay out.
+        assert!(dove >= 10 && kept >= 9, "dove {dove} and kept it by him {kept} of 20");
     }
 
     /// The centre fielder (average) at rest at (0, 80), a liner with no spin in the air at
@@ -22161,16 +22163,16 @@ mod tests {
 
     // The dive read (§5.3: "every 0.1 s, with the ball within 15 m, he asks whether going
     // for it gains him anything, and the answer has to have held without a break"). A ball
-    // 2.2 m away needs 1.2 m of the lunge; seen 0.6 s ahead he dives (a_dive_needs_its_lunge
+    // 2.2 m away needs 1.2 m of the lunge; seen 0.7 s ahead he dives (a_dive_needs_its_lunge
     // _time). If one of his reads (0.1 s apart) says he has it on his feet, the clock
     // restarts and the lunge is too late: no dive.
     #[test]
     fn a_dive_read_that_changes_resets_the_lunge() {
-        let held = crossing_with_mind_change(2.2, 0.6, None, 1e9, 8.0, false);
+        let held = crossing_with_mind_change(2.2, 0.7, None, 1e9, 8.0, false);
         assert_eq!(held.out.dives.len(), 1, "control: he dives");
-        // The read flips once the ball is within 4.5 m (0.4 s on): the real ball is by him
-        // 0.2 s later, too late to lay out 1.2 m (0.4 s) from the restart.
-        let flipped = crossing_with_mind_change(2.2, 0.6, None, 4.5, 8.0, true);
+        // The read flips once the ball is within 7 m (0.37 s on): the real ball is by him
+        // 0.33 s later, too late to lay out 1.2 m (0.4 s) from the restart.
+        let flipped = crossing_with_mind_change(2.2, 0.7, None, 7.0, 8.0, true);
         assert!(flipped.out.dives.is_empty(), "dived after a break in his read: {:?}", flipped.out.dives);
     }
 
