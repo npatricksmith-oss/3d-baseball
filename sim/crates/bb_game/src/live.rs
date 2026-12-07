@@ -8284,14 +8284,16 @@ impl<'a> Sim<'a> {
                         };
                         let q = exit.unwrap_or(p);
                         // Over the outfield fence the path ends as the ball clears. For the
-                        // picture of the play, fly it on to where it comes down.
+                        // picture of the play, fly it on to where it comes down. (Over any
+                        // other wall the path has already taken it down into the seats; which
+                        // wall is judged where it left, as `over_the_wall` does: beside a
+                        // pole the seats it lands in are nearer the fence than their own wall.)
                         if self.inp.record
+                            && self.inp.field.ball_clearance(q.x, q.y, r).kind == bb_physics::ground::WallKind::Fence
                             && let Some(bb_physics::ground::Segment::Flight { tr, .. }) = path.segments.last()
                         {
                             let k = tr.last();
-                            if self.inp.field.ball_clearance(k.s.r.x, k.s.r.y, r).kind == bb_physics::ground::WallKind::Fence {
-                                self.out.beyond = Some(bb_physics::ground::beyond_the_fence(self.inp.env, k.s, k.t));
-                            }
+                            self.out.beyond = Some(bb_physics::ground::beyond_the_fence(self.inp.env, k.s, k.t));
                         }
                         facts.push(Input::BallTouched { t: path.t_end().max(floor), what: Touch::OutOfPlay { x: q.x, y: q.y, z: q.z, in_flight } });
                     }

@@ -87,9 +87,10 @@ fn a_home_run_ball_flies_on_past_the_fence_to_where_it_comes_down() {
     let field = bb_physics::ground::Field::default();
     let r = 0.036_888;
     let (mut homers, mut clean) = (0, 0);
-    let mut off_a_glove = 0;
-    // Seed 147's play 72 is a home run off a glove reaching over the wall (review P3-2): its
-    // flight on starts where the glove met it, 5 m from where the marker has it leaving.
+    let mut by_the_pole = 0;
+    // Seed 147's play 72 is a home run that leaves over the low wall on the foul side of the
+    // right-field pole, part of it over fair ground (review P3-2): its own track already takes
+    // it down into the seats there, and it gets no flight on.
     for seed in (0..80u64).chain([147]) {
         if homers >= 8 && seed != 147 {
             continue;
@@ -100,13 +101,19 @@ fn a_home_run_ball_flies_on_past_the_fence_to_where_it_comes_down() {
                 continue;
             }
             homers += 1;
-            off_a_glove += s.facts.iter().any(|f| matches!(f, bb_rules::Input::BallTouched { what: bb_rules::Touch::Fielder { .. }, .. })) as u32;
             let at = format!("seed {seed} play {}", s.play);
             let bytes = bb_game::timeline::encode(&s, &g.st, &g.rosters);
             let tl = flatbuffers::root::<bb_schema::tl::PlayTimeline>(&bytes).unwrap();
             let dead = tl.markers().unwrap().iter().find(|m| m.kind() == bb_schema::tl::MarkerKind::BallDead).expect("a home run's BallDead marker");
             let (t_dead, p_dead) = (dead.t(), dead.p().unwrap());
             let segs = tl.ball().unwrap().segments().unwrap();
+            // Over the fence, or over another wall beside a pole: by where it left the field.
+            let over_fence = field.ball_clearance(p_dead.x() as f64, p_dead.y() as f64, r).kind == bb_physics::ground::WallKind::Fence;
+            assert_eq!(segs.len(), if over_fence { 3 } else { 2 }, "{at}: the pitch, the batted ball, and a flight on only over the fence");
+            if !over_fence {
+                by_the_pole += 1;
+                continue;
+            }
             let last = segs.get(segs.len() - 1).knots().unwrap();
             let (k0, k1) = (last.get(0), last.get(last.len() - 1));
             // It starts where and when the ball's own track ended (no jump on screen), still
@@ -143,7 +150,7 @@ fn a_home_run_ball_flies_on_past_the_fence_to_where_it_comes_down() {
             }
         }
     }
-    assert!(homers >= 5 && clean >= 5 && off_a_glove >= 1, "{homers} home runs, {clean} that touched nothing, {off_a_glove} off a glove");
+    assert!(homers >= 5 && clean >= 5 && by_the_pole >= 1, "{homers} home runs, {clean} that touched nothing, {by_the_pole} over the wall beside a pole");
 }
 
 /// The ball at time `t` as a client reads it (`bb_ffi::bb_timeline_sample`): the last segment

@@ -755,8 +755,9 @@ private:
 	bool bHrDown = false;
 	float HrDownAt[3] = { 0.f, 0.f, 0.f };
 	/** The play time of the cut to the trot; below 0 until the ball has cleared the wall. It
-	 *  is dead_s + HrLingerS, or dead_s itself for a play saved before 2026-12-06, whose
-	 *  ball track stops at the fence (nothing to stay on). */
+	 *  is dead_s + HrLingerS, or dead_s itself when the ball's track stops there: a play saved
+	 *  before 2026-12-06, or a home run over the low wall beside a pole, which is dead only
+	 *  once it is down in the seats (the camera has followed it all the way). */
 	float HrCutAt = -1.f;
 	/** The trot's view: from beyond center field, looking in at the diamond, wide enough for
 	 *  all four bases (Unreal field of view, degrees). */

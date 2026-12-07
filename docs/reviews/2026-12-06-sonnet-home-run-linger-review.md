@@ -106,4 +106,14 @@ My own run, with recording on and then off (a copy of the tree with a throwaway 
 
 ## Resolution
 
-Open.
+Closed 2026-12-06 by the Coordinator. Fixes in the commit "Home run camera, review fixes"; no second review (small, test-covered).
+
+- **P2-1 fixed.** `recording_does_not_change_the_game` (`bb_game/tests/determinism.rs`) now compares recorded and unrecorded digests on four seeds, three of them with a home run in the first three pitches, and requires that the recorded games flew balls on past the fence. The ledger row says the 600 digests are unrecorded and that the argument is the mechanism plus that test and the reviewer's run.
+- **Found while fixing P3-1 and P3-2:** seed 147's play 72 and the 25 "fouls over the fence" are not balls off a glove or over the fence. They leave over the low wall on the foul side of a pole (the home run with part of the ball over fair ground), where the path already takes them down into the seats; the code judged the wall at the path's end, where the fence is the nearest piece, and flew them on again from the seats' level. `live.rs` now judges it where the ball left the field, as `over_the_wall` does, so these have no extra flight; the test requires that for seed 147 and a third ball segment only over the fence. The camera cuts at once on such a home run (it has followed the ball down already).
+- **P3-1 fixed.** The timeline writes the extra segment, and lengthens the play for it, on a home run only (`BallDead` reason `HomeRun`); a foul or a bounding ball over the fence keeps its old track. `PlayViz.beyond` still holds the flight for any ball over the fence; its comment and physics-spec §9.5 say so, data-formats says home run.
+- **P3-2 fixed.** The test checks the hand-over against the last knot of the ball's own track; the marker's place is checked only for a ball that touched nothing. Seed 147 is always run (see above).
+- **P3-3 fixed.** An old save is told by the ball not moving in the 0.15 s after `dead_s` (two samples of the track), not by its distance from `dead_at`.
+- **P3-4 fixed in part.** The ball rests on the land's own level (0.3 m under the field's) when it comes down on the walk or past the stands, where the shadow already was. The land there is drawn at that level, so the shadow was right.
+- **P3-5 fixed.** The landing spot is found by halving between the last frame and this one. At ten times speed seed 63's ball comes down at (72.9, 83.4, 3.3), against (73.0, 83.5, 3.3) at normal speed.
+- **P3-6 for the owner.** Reported to him: the camera joins the trot about 2 s in.
+- Not done: the pens' end walls are not in `BeyondFence` (a ball that would hit one passes through it for a frame or two; small).
