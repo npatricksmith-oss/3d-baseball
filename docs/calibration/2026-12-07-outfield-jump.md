@@ -1,0 +1,81 @@
+# Outfielders' jump: when he starts to run (2026-12-07)
+
+Thread "Fix outfielders' slow start on fly balls", branch `claude/project-thread-kbvf7e` from main `9c41cec`. Lead from the reach-and-dive note (branch `claude/project-thread-ri54w4`, §3): the sim's outfielders covered less ground toward the ball in the first 3 s than MLB's.
+
+## 1. Result
+
+- The sim's outfielder started his run 0.35 s after contact. Statcast's Outfielder Jump split says MLB outfielders get going about 0.2 s sooner. With a start 0.15 s after contact (`play::OF_REACTION_S`), the sim matches all four parts of the split and the in-play top speed (§3).
+- A quicker push (acceleration time constant 0.85 or 0.76 s instead of 1.0) or more top speed does not fit: it makes the second 1.5 s too long while the first 1.5 s stays short (§3).
+- In 600 games: runs 4.03 → 3.83 [4.01 → 3.85]; line-drive hits .656 → .633 [.643 → .619] (MLB about .68); fly-ball hits .096 → .085 [.095 → .091] (MLB about .13) (§5). The air-ball hit rates were already under MLB's and move further away.
+- So a second cause remains: on balls with 4.4 s or more from the pitch to coming down, the sim's outfielders already caught balls further away than MLB's do, and now catch them 3–12 ft further (§4). Not found yet.
+
+## 2. Sources
+
+- **MLB jump split.** Baseball Savant, Outfielder Jump leaderboard, 2022–2025, every outfielder (`min=1`); the page's own data, which holds each part in absolute feet (script `analysis/statcast/of_jump_league.py`, values in `analysis/statcast/data/of_jump_league.json`). Plays of 90% catch probability or less. Definitions (Sportradar's Statcast field definitions; FanGraphs, "Learning From Statcast's Outfield Jump Metrics"): reaction = ground covered in the first 1.5 s after the pitch's release, any direction; burst = ground covered from 1.5 to 3.0 s; route = ground covered less ground gained toward the ball in 3 s; jump = ground gained toward the ball in 3 s. Play-weighted league values:
+
+  | Year | Plays | Reaction ft | Burst ft | Route ft | Jump ft | Best 1-s speed on the play, ft/s (outs / not) |
+  |---|---|---|---|---|---|---|
+  | 2022 | 7,115 | 6.4 | 29.3 | 2.6 | 33.2 | 23.7 (24.2 / 23.3) |
+  | 2023 | 7,118 | 6.3 | 29.5 | 2.7 | 33.1 | 23.7 (24.2 / 23.3) |
+  | 2024 | 7,202 | 6.6 | 29.8 | 2.8 | 33.6 | 23.8 (24.5 / 23.3) |
+  | 2025 | 7,417 | 6.8 | 29.8 | 2.9 | 33.7 | 23.9 (24.4 / 23.5) |
+
+  The speed column (`f_sprint_speed_all2star`) is not documented; it is read here as Statcast's sprint speed (best 1-s window) on those plays, and it splits by outs as that reading expects. Its use below is a cross-check only.
+- **First move in play.** A pitcher's first move 0.18 s after contact (Breen 1967, field study, as cited by Russell, Penn State); catching-arm EMG onset 0.202 ± 0.046 s after contact in play, visible motion about 0.05 s later (Lyu, Smith & Smith 2025, Sports Eng., slow-pitch pitchers; already the source of the infield 0.25 s).
+- **First move in a lab** (does not fit the game; reported for completeness). Oudejans, Michaels & Bakker 1997, J. Sports Sci. 15:587 (read): experienced outfielders' first foot movement 313–368 ms after a launcher's ball became visible in a gym, with no batter, no pitch and no sound of contact (Table 2). Their head turned the right way 503–562 ms after (Table 3). A game gives the fielder the pitch, the swing and the sound, which a launcher does not.
+
+## 3. The sim against the split
+
+Probe: `cargo run --release -p bb_game --example of_jump -- <first seed> <games>`, analysed by `analysis/statcast/of_jump.py` (nearest outfielder at the release; balls in cells MLB catches 90% or less, from the catch grid of the reach-and-dive note). 150 games each (seeds 0–74 and 1000–1074; about 800 balls, SE of the jump about 0.3 ft).
+
+| Build | Reaction ft | Burst ft | Route ft | Jump ft | Best 1-s speed ft/s |
+|---|---|---|---|---|---|
+| MLB 2022–2025 | 6.5 | 29.6 | 2.8 | 33.5 | 23.8 |
+| main (start 0.35 s, τ 1.0) | 5.1 | 28.7 | 2.7 | 31.1 | 23.9 |
+| start 0.25 s | 5.7 | 28.9 | 2.8 | 31.8 | 23.9 |
+| start 0.20 s | 6.1 | 29.1 | 2.7 | 32.5 | 23.9 |
+| **start 0.15 s (built)** | **6.6** | **29.4** | **2.8** | **33.3** | **23.9** |
+| start 0.35 s, τ 0.85 s | 5.7 | 30.5 | 2.6 | 33.6 | 24.5 |
+| start 0.35 s, τ 0.76 s (runners' value) | 6.2 | 31.6 | 2.6 | 35.1 | 24.8 |
+
+- The ratio of burst to reaction does not depend on top speed. A later start raises it; a quicker push lowers it only with a burst that is too long. MLB's ratio (4.6) needs the earlier start.
+- Each 0.1 s of earlier start gains less than a pure sprint would (0.7 ft of jump, not 1.3): on about a quarter of these balls the first read sends him a little off line and he slows and turns before 1.5 s. Route stays at MLB's 2.8 ft.
+- With his speed law (top speed 8.2 m/s, τ 1.0 s) his first 5 cm of movement comes about 0.11 s after the push starts, so a start of 0.15 s shows as a first move about 0.26 s after contact, as the in-play sources in §2. The sim's start is a step to full push, so the parameter is earlier than the visible first move.
+- The first look at the ball also comes at 0.15 s, so his first read has seen the ball for less time. The route did not grow.
+
+## 4. Catch rate by distance and time (Statcast catch grid)
+
+Same probe and grid as the reach-and-dive note §3 (`catch_grid` example, `analysis/statcast/catch_grid.py`), 300 games, seeds 1000–1299. Distance at which half the balls are caught, sim minus MLB, ft:
+
+| Time from the pitch to coming down, s | 3.0 | 3.2 | 3.4 | 3.6 | 3.8 | 4.0 | 4.2 | 4.4 | 4.6 | 4.8 | 5.0 | 5.2 | 5.4 |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| main | −2.7 | −4.0 | −4.3 | −4.8 | +0.3 | +1.1 | −3.4 | +0.3 | +0.7 | +6.7 | +6.3 | +3.1 | +5.4 |
+| start 0.15 s | −1.7 | −1.1 | −0.6 | −0.3 | −0.8 | +1.8 | +2.6 | +4.1 | +5.6 | +2.7 | +10.3 | +9.3 | +12.2 |
+
+Ring around MLB's half-caught line, −10 to 0 ft: MLB .754, main .765, start 0.15 s .835; 0 to +10 ft: MLB .251, main .226, now .361.
+
+**Reading.** The quick balls now match. The long ones were already caught further out than in MLB and now more so. The sim's in-play top speed matches MLB's (§3), so the excess is not his top speed. Leads: his read of a high fly is too good late in its flight, the reach and dive on the run, or the grid's distance (MLB's is to where the catch is made on the best route, about 3 ft short of where a high fly lands). Not checked here.
+
+## 5. Game-level numbers
+
+Standard run (ledger), main `9c41cec` → branch `e645c8c`, seed 0 [seed 1000]:
+
+| Measure | main | start 0.15 s |
+|---|---|---|
+| Runs per team-game | 4.03 [4.01] | 3.83 [3.85] |
+| K% | 19.3 [19.1] | 19.5 [19.3] |
+| BB% | 11.8 [11.8] | 11.7 [12.0] |
+| HR/PA | 2.33% [2.15%] | 2.11% [2.25%] |
+| Reached on ball in play | 32.6% [32.7%] | 32.3% [32.2%] |
+| Line drive hits (MLB about .68) | .656 [.643] | .633 [.619] |
+| Fly ball hits (MLB about .13) | .096 [.095] | .085 [.091] |
+| Ground ball hits (MLB about .24) | .287 [.296] | .298 [.289] |
+| Rules warnings | none | none |
+
+HR/PA moves both ways by seed (noise; the outfielders do not reach over the wall more). Ground balls are within noise.
+
+## 6. Open
+
+- The second cause on long flies (§4). Until it is found, the start fix alone takes the air-ball hit rates further below MLB.
+- Infielders start their push 0.25 s after contact, so their first visible move is about 0.33 s (τ 0.7 s). Not checked against a measurement here.
+- The interim outfielder values were fitted together in 2026-11-11 (start 0.35 s, top speed 8.2 m/s, read error 3.5 m at 30 m) to line-drive and fly-ball hit rates. The top speed now has a check (in-play best 1-s speed matches); the read error does not.

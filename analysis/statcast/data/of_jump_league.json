@@ -1,0 +1,62 @@
+{
+ "2022": {
+  "players": 240,
+  "plays": 7115,
+  "outs": 3377,
+  "f_reaction_distance": 6.44,
+  "f_burst_distance": 29.33,
+  "f_routing_distance": 2.58,
+  "f_bootup_distance": 33.19,
+  "f_sprint_speed_all2star": 23.69,
+  "avg_opportunity_time": 4.21,
+  "outs_f_sprint_speed": 24.16,
+  "safe_f_sprint_speed": 23.27,
+  "outs_f_bootup_distance": 34.71,
+  "safe_f_bootup_distance": 31.75
+ },
+ "2023": {
+  "players": 231,
+  "plays": 7118,
+  "outs": 3362,
+  "f_reaction_distance": 6.32,
+  "f_burst_distance": 29.49,
+  "f_routing_distance": 2.67,
+  "f_bootup_distance": 33.14,
+  "f_sprint_speed_all2star": 23.7,
+  "avg_opportunity_time": 4.21,
+  "outs_f_sprint_speed": 24.21,
+  "safe_f_sprint_speed": 23.25,
+  "outs_f_bootup_distance": 34.71,
+  "safe_f_bootup_distance": 31.68
+ },
+ "2024": {
+  "players": 213,
+  "plays": 7202,
+  "outs": 3395,
+  "f_reaction_distance": 6.61,
+  "f_burst_distance": 29.76,
+  "f_routing_distance": 2.76,
+  "f_bootup_distance": 33.61,
+  "f_sprint_speed_all2star": 23.84,
+  "avg_opportunity_time": 4.21,
+  "outs_f_sprint_speed": 24.48,
+  "safe_f_sprint_speed": 23.27,
+  "outs_f_bootup_distance": 35.35,
+  "safe_f_bootup_distance": 31.98
+ },
+ "2025": {
+  "players": 234,
+  "plays": 7417,
+  "outs": 3564,
+  "f_reaction_distance": 6.8,
+  "f_burst_distance": 29.84,
+  "f_routing_distance": 2.9,
+  "f_bootup_distance": 33.74,
+  "f_sprint_speed_all2star": 23.89,
+  "avg_opportunity_time": 4.18,
+  "outs_f_sprint_speed": 24.36,
+  "safe_f_sprint_speed": 23.44,
+  "outs_f_bootup_distance": 35.36,
+  "safe_f_bootup_distance": 32.17
+ }
+}
