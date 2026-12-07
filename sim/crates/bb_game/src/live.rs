@@ -65,8 +65,8 @@ const STRETCH_COST_S: f64 = 0.3;
 /// multiplier at full extension [E, unsourced] (agent-models §5.4). No measurement of a
 /// hand's error at full stretch was found. With it right fielders catch 68% of the flies they
 /// dive for against SIS's average right fielder's 54% (about 30 dives in 300 games, so about
-/// 1.5 standard errors; note §2). The glove's error nearly doubles 1 cm past the reach (k_dive
-/// applies to a stretch on his feet): not physical, left for an owner decision (review P2-4).
+/// 1.5 standard errors; note §2). A stretch on his feet takes its share in step with how far
+/// past his reach he leans (owner, 2026-12-07; review P2-4): no jump at the reach.
 const K_EXTEND: f64 = 1.5;
 /// An outfielder has nobody behind him: he leaves his feet only when he gives himself at
 /// least this chance of the ball [E]; otherwise he plays it on his feet (agent-models §5.3).
@@ -3790,11 +3790,30 @@ fn run_time_to(field: &Field, fd: &Fielder, goal: Vec3, reach: f64) -> f64 {
 /// ball's flight (López-Moliner, Brenner, Louw & Smeets 2010, Exp Brain Res 206:409, the
 /// cumulative Gaussian [`VIEW_NEED_S`], [`VIEW_SPREAD_S`]), and MLB outfielders muff flies and
 /// liners at the same rate at every exit speed (2024: 0.2–0.35% from under 80 to over 100 mph;
-/// docs/calibration/2026-12-05-glove-muffs.md). k_reach = 0.3 [E, unsourced]. Off his feet or
-/// off balance (`extending`) the glove is harder to place (k_dive 1.0 [E, unsourced]), more so
-/// the further out (`K_EXTEND`); no lab measure of either was found (2026-12-07 note §4).
-fn glove_sigma_mult(view: f64, horiz: f64, extending: bool) -> f64 {
-    1.0 + K_VIEW * phi((VIEW_NEED_S - view) / VIEW_SPREAD_S) + 0.3 * (horiz / (REACH + DIVE)).min(1.0) + if extending { 1.0 + K_EXTEND * ((horiz - REACH) / DIVE).clamp(0.0, 1.0) } else { 0.0 }
+/// docs/calibration/2026-12-05-glove-muffs.md). k_reach = 0.3 [E, unsourced]. Off his feet
+/// the glove is harder to place (k_dive 1.0 [E, unsourced]), more so the further out
+/// (`K_EXTEND`); no lab measure of either was found (2026-12-07 note §4). A stretch on his feet
+/// takes that cost in step with how far past his reach he leans (none at the reach, a dive's
+/// at the stretch's limit), so the glove's error has no jump at the reach.
+fn glove_sigma_mult(view: f64, horiz: f64, take: Take) -> f64 {
+    let off_feet = 1.0 + K_EXTEND * ((horiz - REACH) / DIVE).clamp(0.0, 1.0);
+    let balance = match take {
+        Take::Standing => 0.0,
+        // On his feet he leans into it bit by bit: none at his reach, as much as a dive that
+        // far at the stretch's limit (owner, 2026-12-07: no jump 1 cm past the reach).
+        Take::Stretch => off_feet * ((horiz - REACH) / STRETCH).clamp(0.0, 1.0),
+        Take::Dive => off_feet,
+    };
+    1.0 + K_VIEW * phi((VIEW_NEED_S - view) / VIEW_SPREAD_S) + 0.3 * (horiz / (REACH + DIVE)).min(1.0) + balance
+}
+
+/// How the glove gets to the ball (agent-models §5.3–5.4): within his reach, on his feet
+/// leaning past it (`STRETCH`), or off his feet (`DIVE`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Take {
+    Standing,
+    Stretch,
+    Dive,
 }
 
 /// The velocity of a ball in the air after it meets a glove that does not hold it (agent-models
@@ -7993,7 +8012,7 @@ impl<'a> Sim<'a> {
                 if dive && i >= 6 && !fd.will_dive.get() {
                     let Some((q, view)) = fd.belief.as_ref().map(|p| (p.at(self.t).0, self.view_time(self.t))) else { continue };
                     let h = m::hypot(q.x - fd.pos.x, q.y - fd.pos.y);
-                    let sg = fd.a.hands * glove_sigma_mult(view, h, true);
+                    let sg = fd.a.hands * glove_sigma_mult(view, h, Take::Dive);
                     let r = if self.ball_still_up() { POCKET } else { RIM };
                     if 1.0 - m::exp(-0.5 * (r / sg) * (r / sg)) < OF_DIVE_MIN_P {
                         continue;
@@ -8023,7 +8042,7 @@ impl<'a> Sim<'a> {
             if !(standing || extending.is_some()) {
                 continue;
             }
-            let sg = fd.a.hands * glove_sigma_mult(self.view_time(self.t), horiz, extending.is_some());
+            let sg = fd.a.hands * glove_sigma_mult(self.view_time(self.t), horiz, match extending { Some(true) => Take::Dive, Some(false) => Take::Stretch, None => Take::Standing });
             let mut r = rng(self.inp.seed, self.inp.play, fd.id, Purpose::GlovePlacement, fd.attempts);
             let (ex, ez) = (r.truncated_normal(4.0), r.truncated_normal(4.0));
             let d = sg * m::hypot(ex, ez);
@@ -8269,7 +8288,7 @@ impl<'a> Sim<'a> {
         };
         let (bd, vd) = p.at(td);
         let vh = Vec3::new(vd.x, vd.y, 0.0);
-        let sg = fd.a.hands * glove_sigma_mult(self.expected_view(p, td), h, true);
+        let sg = fd.a.hands * glove_sigma_mult(self.expected_view(p, td), h, Take::Dive);
         let within = |r: f64| 1.0 - m::exp(-0.5 * (r / sg) * (r / sg));
         let (p_catch, p_rim) = (within(POCKET), within(RIM));
         // He lands with his glove at the ball, his body an arm's reach short of it, and is
@@ -12339,13 +12358,28 @@ mod tests {
     #[test]
     fn a_liner_he_has_watched_is_gloved_as_often_as_mlb_outfielders_glove_them() {
         let hands = FielderAttrs::average(CF).hands;
-        let miss = |view: f64, h: f64| m::exp(-0.5 * (POCKET / (hands * glove_sigma_mult(view, h, false))).powi(2));
+        let miss = |view: f64, h: f64| m::exp(-0.5 * (POCKET / (hands * glove_sigma_mult(view, h, Take::Standing))).powi(2));
         // A liner at him after a 2 s flight, taken half a metre to his side.
         let liner = miss(2.0, 0.5);
         assert!(liner < 0.007, "a watched liner missed {:.2}% (MLB 0.35%, 95% bound about 0.7%)", 100.0 * liner);
         // A short hop seen for 0.05 s, and the midpoint of the catchers' need.
         let hop = miss(0.05, 0.5);
         assert!(hop > 3.0 * liner, "short hop {:.2}% against {:.2}%", 100.0 * hop, 100.0 * liner);
+    }
+
+    // A fielder who leans 1 cm past his reach is not suddenly a worse catcher than 1 cm inside
+    // it (owner, 2026-12-07; reach-and-dive review P2-4): the clean-catch chance on a watched
+    // ball changes by under a point across the reach, falls as he leans further, and at the
+    // stretch's limit is no better than a dive that far.
+    #[test]
+    fn a_stretch_just_past_the_reach_is_gloved_about_as_well_as_a_take_just_inside_it() {
+        let hands = FielderAttrs::average(CF).hands;
+        let caught = |h: f64, take: Take| 1.0 - m::exp(-0.5 * (POCKET / (hands * glove_sigma_mult(2.0, h, take))).powi(2));
+        let (inside, past) = (caught(REACH - 0.01, Take::Standing), caught(REACH + 0.01, Take::Stretch));
+        assert!((inside - past).abs() < 0.01, "inside {:.3}, just past {:.3}", inside, past);
+        let leaning = [0.1, 0.2, 0.3, 0.4].map(|x| caught(REACH + x, Take::Stretch));
+        assert!(leaning.windows(2).all(|w| w[1] < w[0]) && leaning[0] < past, "{leaning:?}");
+        assert!(caught(REACH + STRETCH, Take::Stretch) <= caught(REACH + STRETCH, Take::Dive) + 1e-12);
     }
 
     // The ground side of `OF_DIVE_MIN_P` (review P3-1): at a 20 m/s grounder passing 2.4 m
@@ -12356,7 +12390,7 @@ mod tests {
     #[test]
     fn an_outfielder_with_poor_hands_stays_up_for_a_grounder_he_would_rarely_glove() {
         let rim_chance = |hands: f64, h: f64| {
-            let sg = hands * glove_sigma_mult(1.0, h, true);
+            let sg = hands * glove_sigma_mult(1.0, h, Take::Dive);
             1.0 - m::exp(-0.5 * (RIM / sg) * (RIM / sg))
         };
         let average = FielderAttrs::average(CF).hands;
@@ -17836,7 +17870,7 @@ mod tests {
         sim.f[0].pos = Vec3::new(bp.x, bp.y, 0.0);
         let mut r = rng(inp.seed, inp.play, sim.f[0].id, Purpose::GlovePlacement, sim.f[0].attempts);
         let (ex, ez) = (r.truncated_normal(4.0), r.truncated_normal(4.0));
-        sim.f[0].a.hands = 0.5 * (POCKET + RIM) / (glove_sigma_mult(sim.view_time(sim.t), 0.0, false) * m::hypot(ex, ez));
+        sim.f[0].a.hands = 0.5 * (POCKET + RIM) / (glove_sigma_mult(sim.view_time(sim.t), 0.0, Take::Standing) * m::hypot(ex, ez));
         sim.try_captures();
         assert_eq!(sim.f[0].attempts, 1, "a glove attempt");
         let second = match &sim.ball {
@@ -17912,7 +17946,7 @@ mod tests {
             let mut r = rng(inp.seed, inp.play, sim.f[CF].id, Purpose::GlovePlacement, sim.f[CF].attempts);
             let (ex, ez) = (r.truncated_normal(4.0), r.truncated_normal(4.0));
             let d = POCKET + frac * (RIM - POCKET);
-            sim.f[CF].a.hands = d / (glove_sigma_mult(sim.view_time(sim.t), 0.0, false) * m::hypot(ex, ez));
+            sim.f[CF].a.hands = d / (glove_sigma_mult(sim.view_time(sim.t), 0.0, Take::Standing) * m::hypot(ex, ez));
             sim.try_captures();
             assert_eq!(sim.f[CF].attempts, 1, "{what}: a glove attempt");
             assert!(!caught(&sim), "{what}: not held");
