@@ -43,7 +43,7 @@ bb_agents    players/managers (no bb_world!): pitcher, throwing, motor (executio
 bb_schema    generated FlatBuffers code, event-log container, BLAKE3 digest chain
 bb_world     true world: pitch resolution against the swing
 bb_rules     rules engine: pure step function over facts; scenarios/**/*.toml corpus
-bb_game      orchestrator: cage, plate appearances (pa.rs), live-ball plays (live.rs; play.rs still holds shared types such as FielderAttrs, RunnerIn, base_pos), games, rosters, event log, timelines
+bb_game      orchestrator: cage, plate appearances (pa.rs), live-ball plays (live.rs; play.rs holds shared types such as FielderAttrs, RunnerIn, base_pos), games, rosters, event log, timelines
 bb_stats     statistics as pure functions of the event log
 bb_ffi       C ABI for engine clients (include/bb_ffi.h)
 bb_cli       `sim-cli` lab binary

@@ -20,7 +20,7 @@ Branch `claude/project-thread-ri54w4` from main `edeb66a`. Task (coordinator, fo
 | `DIVE_LUNGE_S`: time to lay out the dive | **0.3 → 0.5 s** | same | 1.44–1.68 m at 2.84–3.18 m/s average, from the low point of the push to the top of the dive: 0.51–0.53 s |
 
 Limits:
-- **The goalkeeper source covers a dive from a set stance to the side only** (Opus review P2-1). About two dives in three in the game are by a fielder running at 5–6 m/s at a ball within 30° of his run (OF 72 of 136, IF and P 319 of 472, seeds 1000–1299). For those the source does not apply: the sim runs him at full speed to the capture and adds up to 1.5 m (mean 0.73 m), while a real diver on the run moves ballistically at about his running speed, his hand about 0.96 m ahead of his centre of mass (Ficklin, head-first slides; his centre of mass 7.63 m/s against 8.42 running through). The window measured starts after the keepers' sink, so for a set fielder 0.5 s is at the short end; the sim's linear growth of the extension from the first read gives short, late dives a little too much. Modelling the dive relative to his motion is a task (TASKS).
+- **The goalkeeper source covers a dive from a set stance to the side only** (Opus review P2-1). About two dives in three in the game are by a fielder running at 5–6 m/s at a ball within 30° of his run (OF 72 of 136, IF and P 319 of 472, seeds 1000–1299). For those the source does not apply: the sim runs him at full speed to the capture and adds up to 1.5 m (mean 0.73 m), while a real diver on the run moves ballistically at about his running speed, his hand about 0.96 m ahead of his centre of mass (Ficklin, head-first slides; his centre of mass 7.63 m/s against 8.42 running through). The window measured starts after the keepers' sink, so for a set fielder 0.5 s is at the short end; the sim's linear growth of the extension from the first read gives short, late dives a little too much. Modelling the dive relative to his motion is a task (§5).
 - The stretch's source is a forward lean, feet fixed, arm at shoulder height (another measure: 0.2076 of height, 0.39 m at 1.86 m; Age 2015, PMC4312309). To the side the lean is about 0.8 of that (PMC6686713), and a moving fielder can also take a lunge step, which the test does not allow (review P3-2).
 - The reach is a circle round the body, the same at every height. At a ball at the knees a standing man reaches less far; there he bends or stretches, which the stretch covers.
 - Not sourced and not changed: `STRETCH_COST_S` (0.3 s off balance after a stretch), `DIVE_GETUP_S` (1.5 s), `DIVE_MAX_Z` (1.2 m), `OF_DIVE_MIN_P` (0.5).
@@ -67,8 +67,10 @@ Dives (`dive_probe`, 300 games from seed 1000): 2.2 → 2.0 a game, 51 → 53% c
 
 ## 5. Open after the review
 
-- **Dive on the run** (P2-1): the extension past his run should come from the push across his line of motion; along it, only the laid-out reach at low height. TASKS.
-- **The client draws a 0.3 s fall** (P2-2: `BbDirector.h` and `BbPose.h` `DiveFallS`): to follow `DIVE_LUNGE_S` on the laptop, checked with `-BbDiveShots`. The cloud cannot build the client. TASKS.
+These leads are recorded here, not in TASKS.md, which is at its size cap.
+
+- **Dive on the run** (P2-1): the extension past his run should come from the push across his line of motion; along it, only the laid-out reach at low height.
+- **The client draws a 0.3 s fall** (P2-2: `BbDirector.h` and `BbPose.h` `DiveFallS`): to follow `DIVE_LUNGE_S` on the laptop, checked with `-BbDiveShots`. The cloud cannot build the client.
 - **The glove's step at the reach** (P2-4, pre-existing): a lean of 1 cm drops a clean catch from 99.5% to 77%. A continuous term (the extension fraction alone, from the reach) is the physical form; it moves games, so it is an owner decision.
-- **The pitcher's 0.7 s recovery** (P3-4, `PITCHER_RECOVER_S`, unsourced) now holds his dives back. TASKS.
+- **The pitcher's 0.7 s recovery** (P3-4, `PITCHER_RECOVER_S`, unsourced) now holds his dives back.
 - The probe counts catches by anyone; Savant may count outfielders only (P2-3). Infielders' catches past the line hide part of the short-time shortfall.
