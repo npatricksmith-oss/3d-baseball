@@ -524,7 +524,7 @@ The glove moves toward the predicted ball position at capture time, limited by a
 At the capture instant, the glove pocket center has a Gaussian error in the plane perpendicular to the ball's velocity (purpose `GlovePlacement`):
 
 ```
-σ_g = σ_hands · (1 + k_view·Φ((t_need − t_view)/s_view) + k_reach·reach_frac + k_dive·diving)
+σ_g = σ_hands · (1 + k_view·Φ((t_need − t_view)/s_view) + k_reach·reach_frac + off_balance)
       · F_composure · K_hands
 ```
 
@@ -533,8 +533,7 @@ At the capture instant, the glove pocket center has a Gaussian error in the plan
 | `σ_hands` | glove σ per axis at a ball watched all the way, on his feet; the `Hands` rating | 0.0165 m for a grade-50 fielder [E, fitted: outfielders' muffs on flies and liners, below] |
 | `t_view` | how long the ball has been on its final path at the capture: since it left the bat, a glove or a hand, or last touched the ground or a wall, s | `Φ` the standard normal CDF; `t_need` = 0.186 s, `s_view` = 0.111 s (López-Moliner et al. 2010, below); k_view = 0.7 [E, fitted: infield ground balls, below] |
 | `reach_frac` | fraction of maximum reach used (arm plus dive) | k_reach = 0.3 [E, unsourced] |
-| `diving` | 1 if diving | k_dive = 1.0 [E, unsourced] |
-| extension (built 2026-11-13) | off his feet or stretching: how far past reach the glove is, as a fraction of the 1.5 m dive | `K_EXTEND` = 1.5 [E, unsourced: no lab measure of a hand's error at full stretch was found (2026-12-07); checked against SIS dive catch rates, §5.3], added with k_dive; a stretch counts as `diving` = 1 |
+| `off_balance` | diving: k_dive + `K_EXTEND`·ext, with ext how far past reach the glove is as a fraction of the 1.5 m dive. Stretching on his feet: the same, times how far past reach he leans as a fraction of `STRETCH` (0 at the reach, a dive's value at the stretch's limit; owner 2026-12-07, so there is no jump at the reach: a watched ball 1 cm past it is caught clean 99.3%, at the limit 63%). Standing: 0 | k_dive = 1.0, `K_EXTEND` = 1.5 [E, unsourced: no lab measure of a hand's error at full stretch was found (2026-12-07); checked against SIS dive catch rates, §5.3] |
 
 **Outcome (pure geometry):** with `d` the distance from ball center to pocket center in that plane:
 - `d ≤ r_pocket` (0.06 m [E]): **catch**.

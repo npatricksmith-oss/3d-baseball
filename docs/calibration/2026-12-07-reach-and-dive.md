@@ -5,7 +5,7 @@ Branch `claude/project-thread-ri54w4` from main `edeb66a`. Task (coordinator, fo
 ## 1. Result
 
 - **Three of the four distances have a source and keep their values:** the reach on his feet (1.0 m), the stretch on his feet (0.4 m) and the dive (1.5 m). **The dive's time has a source and changes: 0.3 s → 0.5 s** (`DIVE_LUNGE_S`).
-- **The glove's error when he is stretched out has no source** (k_reach 0.3, k_dive 1.0, `K_EXTEND` 1.5). No lab measure of hand error at full stretch was found. They stay as they are, marked unsourced. With them, right fielders catch 68% of the flies they dive for; SIS's average right fielder catches 54% (about 30 such dives in 300 games: about 1.5 standard errors, not a match). The error nearly doubles 1 cm past the reach, which is not physical (review P2-4; §5).
+- **The glove's error when he is stretched out has no source** (k_reach 0.3, k_dive 1.0, `K_EXTEND` 1.5). No lab measure of hand error at full stretch was found. They stay as they are, marked unsourced. With them, right fielders catch 68% of the flies they dive for; SIS's average right fielder catches 54% (about 30 such dives in 300 games: about 1.5 standard errors, not a match). The error nearly doubled 1 cm past the reach, which is not physical (review P2-4); fixed after the merge (owner, 2026-12-07; §6).
 - **MLB check, catch rate by distance and time (Statcast, 413,725 balls):** where there is about 4 s from the pitch to the ball coming down, the sim's outfielders catch half the balls at the same distance as MLB's, within 1 ft. On quicker liners (3.2–3.6 s) they fall 3–4 ft short; on longer flies (4.4–5.2 s) they get 2–5 ft further. This checks the standing reach and the running, not the dive: few catches near the line are dives, and the check does not move with the lunge (review P2-3). On liners Statcast's distance to the catch point and the sim's to the landing point differ by 5–13 ft, so the short rows do not show the cause. The better evidence on the running is the jump: Statcast's outfielders cover 33.6 ft toward the ball in the first 3 s after the pitch, the sim's 29.6 ft.
 - **Full games** (standard run, seed sets 0 [1000]): runs 3.83 → 3.84 [3.81 → 3.83]; dives 2.2 → 2.0 a game (`dive_probe`, seeds 1000–1299; SIS-based estimate 2 to 3). Same games within noise.
 
@@ -71,6 +71,17 @@ These leads are recorded here, not in TASKS.md, which is at its size cap.
 
 - **Dive on the run** (P2-1): the extension past his run should come from the push across his line of motion; along it, only the laid-out reach at low height.
 - **The client draws a 0.3 s fall** (P2-2: `BbDirector.h` and `BbPose.h` `DiveFallS`): to follow `DIVE_LUNGE_S` on the laptop, checked with `-BbDiveShots`. The cloud cannot build the client.
-- **The glove's step at the reach** (P2-4, pre-existing): a lean of 1 cm drops a clean catch from 99.5% to 77%. A continuous term (the extension fraction alone, from the reach) is the physical form; it moves games, so it is an owner decision.
+- **The glove's step at the reach** (P2-4, pre-existing): a lean of 1 cm dropped a clean catch from 99.5% to 77%. Owner chose to fix it after the merge (2026-12-07): §6.
 - **The pitcher's 0.7 s recovery** (P3-4, `PITCHER_RECOVER_S`, unsourced) now holds his dives back.
 - The probe counts catches by anyone; Savant may count outfielders only (P2-3). Infielders' catches past the line hide part of the short-time shortfall.
+
+## 6. No jump in the glove's error at the reach (owner, 2026-12-07)
+
+**Before.** A fielder who leaned past his reach on his feet took the whole off-balance cost of a dive at once: on a ball he had watched, 1 cm past the reach his clean-catch chance fell from 99.5% to 77%.
+
+**Now.** On his feet he takes that cost bit by bit as he leans out: none at the reach, the cost of a dive that far at the stretch's limit (0.4 m past). Clean-catch chance on a watched ball: 99.3% 1 cm past, 89% 0.2 m past, 63% at the limit (as before there). Dives are not changed. The size of the cost is still unsourced (§2); only its shape changed. Test: `a_stretch_just_past_the_reach_is_gloved_about_as_well_as_a_take_just_inside_it`.
+
+**Measured** (main `3968f15` → `e270a475`, same seeds):
+- Standard run: runs 4.03 → 3.92 [4.03 → 4.01]; reached on BIP 32.6 → 32.2% [32.8 → 32.7%]; FB hit .096 → .090 [.094 → .089]. The seed-0 fall is about the size of run-to-run noise for 300 games; the other set does not move.
+- Dives (`dive_probe`, seeds 1000–1299): 2.1 a game, 54% caught, both. Right fielders' dives at flies 68 → 69% caught (SIS 54%): unchanged, as expected.
+- Statcast catch-rate check (`catch_grid`, 600 games): catches made by a stretch 131 → 150; ring just inside MLB's half-caught line .774 → .784 (MLB .754), just outside .258 → .265 (MLB .251); half-caught distances move under 1 ft except noise at 5.2 s and later. Within noise of the old figures.

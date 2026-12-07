@@ -88,13 +88,13 @@ fn a_home_run_ball_flies_on_past_the_fence_to_where_it_comes_down() {
     let r = 0.036_888;
     let (mut homers, mut clean) = (0, 0);
     let mut by_the_pole = 0;
-    // Seed 88's play 265 is a home run that leaves over a wall beside a pole, not the fence
+    // Seed 573's play 252 is a home run that leaves over a wall beside a pole, not the fence
     // (review P3-2): its own track already takes it down into the seats there, and it gets no
-    // flight on. (It was seed 147's play 72, then seed 535's play 83, until the hurried-release
-    // and the measured-exchange changes of 2026-12-07 changed the games; `examples/pole_hr_scan`
-    // finds one.)
-    for seed in (0..80u64).chain([88]) {
-        if homers >= 8 && seed != 88 {
+    // flight on. (It was seed 147's play 72, then seed 535's play 83, then seed 88's play 265,
+    // until the hurried-release, measured-exchange and stretch-glove changes of 2026-12-07
+    // changed the games; `examples/pole_hr_scan` finds one.)
+    for seed in (0..80u64).chain([573]) {
+        if homers >= 8 && seed != 573 {
             continue;
         }
         let mut g = Game::new(seed, true);
