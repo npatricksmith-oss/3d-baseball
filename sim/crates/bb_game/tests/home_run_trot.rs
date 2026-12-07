@@ -88,11 +88,12 @@ fn a_home_run_ball_flies_on_past_the_fence_to_where_it_comes_down() {
     let r = 0.036_888;
     let (mut homers, mut clean) = (0, 0);
     let mut by_the_pole = 0;
-    // Seed 147's play 72 is a home run that leaves over the low wall on the foul side of the
-    // right-field pole, part of it over fair ground (review P3-2): its own track already takes
-    // it down into the seats there, and it gets no flight on.
-    for seed in (0..80u64).chain([147]) {
-        if homers >= 8 && seed != 147 {
+    // Seed 535's play 83 is a home run that leaves over a wall beside a pole, not the fence
+    // (review P3-2): its own track already takes it down into the seats there, and it gets no
+    // flight on. (It was seed 147's play 72 until the hurried-release change of 2026-12-07
+    // changed the games; seeds 100–534 have none.)
+    for seed in (0..80u64).chain([535]) {
+        if homers >= 8 && seed != 535 {
             continue;
         }
         let mut g = Game::new(seed, true);
