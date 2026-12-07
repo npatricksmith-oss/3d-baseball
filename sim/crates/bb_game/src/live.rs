@@ -21815,15 +21815,28 @@ mod tests {
         assert_eq!(sim.out.hurry, vec![(0.0, false)]);
     }
 
-    // With only a tenth of a second in hand at his quickest, he lets go as early as he can, and
-    // no sooner: on balance, 0.572 s (review 2026-12-07 P3-3: the floor in a game play).
+    // On balance, with only a tenth of a second in hand at his quickest, he does not let go
+    // before his earliest, 0.572 s (review 2026-12-07 P3-3: the floor in a game play), and here
+    // not before he is set: rushing from 0.65 to 0.572 s saves 0.078 s, and the 10% of his arm
+    // it costs loses about as much on a 33 m throw, so it does not get the ball there sooner
+    // (`HURRY_GAIN_MIN_S`). Moving away, he owes a plant and does hurry (below).
+    #[test]
+    fn a_fielder_on_balance_short_of_time_waits_for_his_exchange() {
+        let (sim, after) = shortstop_to_first(eta_for_margin(0.10, false), Vec3::ZERO);
+        assert!(after >= 0.88 * 0.65 - 1e-9 && after < 0.65 + DT + 1e-9, "let go after {after:.3} s");
+        assert_eq!(sim.out.hurry, vec![(0.0, false)]);
+    }
+
+    // Moving away at 7 m/s, with only a tenth of a second in hand at his quickest, he skips his
+    // plant and hop and lets go as early as he can: 0.572 s.
     #[test]
     fn a_fielder_short_of_time_hurries_his_throw() {
-        let (sim, after) = shortstop_to_first(eta_for_margin(0.10, false), Vec3::ZERO);
+        let away = (Vec3::new(-8.0, 38.0, 0.0) - base_pos(1)).normalized() * 7.0;
+        let (sim, after) = shortstop_to_first(eta_for_margin(0.10, true), away);
         let earliest = 0.88 * 0.65;
         assert!(after >= earliest - 1e-9 && after < earliest + DT + 1e-9, "let go after {after:.3} s");
         let (hurry, off) = sim.out.hurry[0];
-        assert!(hurry > 0.93 && !off, "hurry {hurry:.2}");
+        assert!(hurry > 0.93 && off, "hurry {hurry:.2}");
     }
 
     // In between he uses the time he has. On balance his hurry spans only 0.572–0.65 s, so the
@@ -21854,9 +21867,11 @@ mod tests {
         assert_eq!(sim.out.hurry, vec![(0.0, true)]);
     }
 
-    // The same hurried throw on balance and off it draws the same noise (same seed, play,
-    // thrower and throw number), so the two differ exactly by the model's factors: fully
-    // hurried, speed 0.90 against 0.82 of his arm, and direction error ×2 against ×3.
+    // The same throw on balance and hurried off balance draws the same noise (same seed, play,
+    // thrower and throw number), so the two differ exactly by the model's factors. On balance a
+    // rush does not pay here (see `a_fielder_on_balance_short_of_time_waits_for_his_exchange`),
+    // so he throws set (hurry 0: full arm, direction error ×1); off balance, fully hurried, 0.82
+    // of his arm and ×3.
     #[test]
     fn an_off_balance_hurried_throw_is_slower_and_wilder() {
         let from = Vec3::new(-8.0, 38.0, 0.0);
@@ -21866,7 +21881,7 @@ mod tests {
         let thrown = |off: bool| {
             let (sim, after) = shortstop_to_first(eta_for_margin(0.05, off), if off { away } else { Vec3::ZERO });
             let (hurry, was_off) = sim.out.hurry[0];
-            assert!(was_off == off && after < 0.88 * 0.65 + DT + 1e-9, "after {after:.3}");
+            assert!(was_off == off && after < if off { 0.88 * 0.65 } else { 0.65 } + DT + 1e-9, "after {after:.3}");
             let (_, v) = sim.ball_at(sim.t);
             // Signed angle off the line from his hand to the bag.
             let line = base_pos(1) - throw_release_point(from, base_pos(1), bb_observe::Hand::Right);
@@ -21874,7 +21889,7 @@ mod tests {
             (hurry, v.norm(), yaw)
         };
         let ((h_on, v_on, yaw_on), (h_off, v_off, yaw_off)) = (thrown(false), thrown(true));
-        // Each let go on the first tick after his earliest, a shade under full hurry.
+        // Off balance he let go on the first tick after his earliest, a shade under full hurry.
         let speed = |h: f64, loss: f64| 1.0 - h * loss;
         assert!((v_off / v_on - speed(h_off, 0.18) / speed(h_on, 0.10)).abs() < 1e-9, "speeds {v_on:.2} and {v_off:.2}");
         assert!((yaw_off / yaw_on - (1.0 + 2.0 * h_off) / (1.0 + h_on)).abs() < 1e-6, "errors {yaw_on:.5} and {yaw_off:.5}");
