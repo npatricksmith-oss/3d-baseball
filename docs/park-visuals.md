@@ -87,6 +87,7 @@ Client only; nothing in the sim changed. Everything is placed by rule from the e
 
 - **Walls.** Every wall's face toward the field is now exactly on the sim's boundary, with its thickness behind (before, the walls were centred on the line, so a ball at the wall sank 15 cm into the padding).
 - **Outfield wall.** Padding, with a yellow line along the top at the sim's height: over it is a home run.
+  What stands beyond it is not in the sim. `FBbGround::BeyondFence` gives the height of its top at a point (walk, bank, benches, batter's eye, bullpen and its wall), from the same dimensions the shapes are built with; the director uses it to stop a home run ball where it comes down (2026-12-06).
 - **Distance figures,** in feet, white block figures painted in code: at each line (the pole's distance, 330), in each alley (the fence's distance where the figure stands, 381) and at centre (400).
 - **Foul poles** carry a screen on the fair side: a ladder of rungs from above the fence to the top.
 - **Batter's eye.** A dark matt wall 11 m high behind the fence, 8° either side of dead centre.

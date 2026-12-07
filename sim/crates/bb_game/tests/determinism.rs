@@ -27,10 +27,18 @@ fn game_log_reads_back_and_verifies() {
 #[test]
 fn recording_does_not_change_the_game() {
     // data-formats §5.5: visualization recording must never change sim behavior.
-    let plain = simulate_game(9);
-    let recorded = bb_game::game::simulate_game_with(9, true);
-    assert_eq!(plain.digest, recorded.digest);
-    assert!(!recorded.viz.is_empty());
+    // Seeds 63, 64 and 92 each have a home run among their first three pitches: a recorded
+    // play flies that ball on past the fence (`PlayViz::beyond`), which an unrecorded one
+    // never computes.
+    let mut beyond = 0;
+    for seed in [9, 63, 64, 92] {
+        let plain = simulate_game(seed);
+        let recorded = bb_game::game::simulate_game_with(seed, true);
+        assert_eq!(plain.digest, recorded.digest, "seed {seed}");
+        assert!(!recorded.viz.is_empty());
+        beyond += recorded.viz.iter().filter(|v| v.beyond.is_some()).count();
+    }
+    assert!(beyond >= 3, "{beyond} balls flown on past the fence");
 }
 
 #[test]

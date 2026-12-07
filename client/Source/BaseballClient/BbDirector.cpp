@@ -809,6 +809,8 @@ void ABbDirector::BeginPlayback(FBbPlay&& Play)
 	bBallDead = false;
 	bDeadCut = false;
 	bHomeRunCut = false;
+	bHrDown = false;
+	HrCutAt = -1.f;
 	bFoulOut = false;
 	CallsLogged = 0;
 	if (!Current.bValid)
@@ -873,6 +875,8 @@ void ABbDirector::ShowReplay(int32 Index)
 	bBallDead = false;
 	bDeadCut = false;
 	bHomeRunCut = false;
+	bHrDown = false;
+	HrCutAt = -1.f;
 	CallsLogged = 0;
 	bRush = false;
 	BbFrame Start;
@@ -905,6 +909,8 @@ void ABbDirector::RestartSavedPlay()
 	bBallDead = false;
 	bDeadCut = false;
 	bHomeRunCut = false;
+	bHrDown = false;
+	HrCutAt = -1.f;
 	CallsLogged = 0;
 	bRush = false;
 	BbFrame Start;
@@ -4295,7 +4301,10 @@ void ABbDirector::UpdateCamera(const BbFrame& Frame, float DeltaSeconds)
 void ABbDirector::PlaceBallShadow(const BbFrame& Frame, bool bShown)
 {
 	// Just above the drawn ground (which rises at the mound), below anything else.
-	const float GroundM = (float)Park->GroundZ(Frame.ball[0], Frame.ball[1]);
+	// A home run ball past the fence: on what stands there (not on the batter's eye, a wall).
+	const bool bBeyond = bHomeRun && !bReset && PlayTime >= Current.Info.dead_s;
+	const float GroundM = (float)(bBeyond ? Park->BeyondFenceZ(Frame.ball[0], Frame.ball[1]) : Park->GroundZ(Frame.ball[0], Frame.ball[1]));
+	bShown = bShown && GroundM < 8.f;
 	const FVector At = ToUE(Frame.ball[0], Frame.ball[1], GroundM + 0.012);
 	const FVector Look = At - Camera->GetActorLocation();
 	const float DistM = Look.Size() / 100.f;
@@ -4900,9 +4909,58 @@ void ABbDirector::Tick(float DeltaSeconds)
 			bBallDead = true;
 			UE_LOG(LogBb, Display, TEXT("BB_DEAD wall=%.2f play=%u t=%.2f reason=%u at=(%.1f, %.1f)"), Wall, Current.Info.play_index, Current.Info.dead_s, Current.Info.dead_reason, Current.Info.dead_at[0], Current.Info.dead_at[1]);
 		}
-		// A home run (A16): once the ball is over the wall the camera cuts to center field to
-		// watch the trot, the ball is gone, and the card goes up.
-		if (bHomeRun && !bHomeRunCut && PlayTime >= Current.Info.dead_s)
+		// A home run (A16): the camera stays on the ball over the wall and down into what stands
+		// beyond it (the park's seats are not in the sim, so the timeline flies the ball on to
+		// the field's level under them). It lies where it comes down; the batter's eye is a
+		// wall, and a ball that reaches it is gone from sight.
+		if (bHomeRun && !bReset && bHave && PlayTime >= Current.Info.dead_s)
+		{
+			if (HrCutAt < 0.f)
+			{
+				// Does the ball's track go on past the wall? (A play saved before 2026-12-06
+				// holds the ball where its track ended.)
+				BbFrame Then, Later;
+				const bool bFlies = Sim->Sample(Current, Current.Info.dead_s, Then) && Sim->Sample(Current, Current.Info.dead_s + 0.15f, Later)
+					&& FVector::Dist(FVector(Later.ball[0], Later.ball[1], Later.ball[2]), FVector(Then.ball[0], Then.ball[1], Then.ball[2])) > 0.05;
+				HrCutAt = Current.Info.dead_s + (bFlies ? HrLingerS : 0.f);
+			}
+			// Down: at or under the top of what stands there (the field's level at least: the
+			// timeline's flight ends there, over the lower land outside the park).
+			const auto Down = [this](const BbFrame& F) { return F.ball[2] - 0.037f <= FMath::Max(0.f, (float)Park->BeyondFenceZ(F.ball[0], F.ball[1])) + 0.01f; };
+			if (!bHrDown && Down(Frame))
+			{
+				// Where it first was, between the last frame and this one (at several times
+				// speed a frame is metres of flight, and this one may be deep in the bank).
+				float Lo = FMath::Max(Current.Info.dead_s, T - SimDt), Hi = T;
+				BbFrame At = Frame, Mid;
+				for (int32 K = 0; K < 10 && Hi - Lo > 1e-3f; ++K)
+				{
+					const float M = 0.5f * (Lo + Hi);
+					if (SampleDrawn(Current, M, Mid) && Down(Mid))
+					{
+						Hi = M;
+						At = Mid;
+					}
+					else
+					{
+						Lo = M;
+					}
+				}
+				bHrDown = true;
+				HrDownAt[0] = At.ball[0];
+				HrDownAt[1] = At.ball[1];
+				HrDownAt[2] = (float)Park->BeyondFenceZ(At.ball[0], At.ball[1]) + 0.037f;
+				UE_LOG(LogBb, Display, TEXT("BB_HR_DOWN wall=%.2f play=%u t=%.2f after_wall=%.2f at=(%.1f, %.1f, %.1f)"), Wall, Current.Info.play_index, Hi, Hi - Current.Info.dead_s, HrDownAt[0], HrDownAt[1], HrDownAt[2]);
+			}
+			if (bHrDown)
+			{
+				FMemory::Memcpy(Frame.ball, HrDownAt, sizeof(HrDownAt));
+				bBallShown = bBallShown && HrDownAt[2] < 8.f;
+			}
+		}
+		// HrLingerS after it cleared the wall the camera cuts to center field to watch the trot,
+		// and the card goes up.
+		if (bHomeRun && !bHomeRunCut && HrCutAt >= 0.f && PlayTime >= HrCutAt)
 		{
 			bHomeRunCut = true;
 			const int32 Runs = Before.top ? Current.Info.away_runs - Before.away_runs : Current.Info.home_runs - Before.home_runs;
@@ -4910,7 +4968,7 @@ void ABbDirector::Tick(float DeltaSeconds)
 			HrKind = Kinds[FMath::Clamp(Runs, 0, 4)];
 			HrName = Sim->FamilyName(Current.Info.batter).ToUpper();
 			HrLine = FString::Printf(TEXT("%d ft     %d mph"), FMath::RoundToInt(Current.Info.projected_distance_m / 0.3048f), FMath::RoundToInt(Current.Info.exit_velocity_mps * 2.2369363f));
-			UE_LOG(LogBb, Display, TEXT("BB_HR wall=%.2f play=%u t=%.2f trot_end=%.2f card=\"%s / %s / %s\""), Wall, Current.Info.play_index, Current.Info.dead_s, Current.Info.duration_s, *HrName, *HrLine, *HrKind);
+			UE_LOG(LogBb, Display, TEXT("BB_HR wall=%.2f play=%u t=%.2f trot_end=%.2f card=\"%s / %s / %s\""), Wall, Current.Info.play_index, HrCutAt, Current.Info.duration_s, *HrName, *HrLine, *HrKind);
 		}
 		if ((bBallDead || bHomeRunCut) && !bReset)
 		{
@@ -5684,7 +5742,7 @@ void ABbDirector::Tick(float DeltaSeconds)
 			Hud->HomeRunLine = HrLine;
 			Hud->HomeRunKind = HrKind;
 			Hud->HomeRunSide = Before.top ? 0 : 1;
-			Hud->HomeRunAlpha = bHomeRunCut && !bReset ? FMath::Clamp((PlayTime - In.dead_s) / 0.4f, 0.f, 1.f) : 0.f;
+			Hud->HomeRunAlpha = bHomeRunCut && !bReset ? FMath::Clamp((PlayTime - HrCutAt) / 0.4f, 0.f, 1.f) : 0.f;
 			// The call appears when a viewer would know it: at the umpire's call if the pitch
 			// was not hit, at the end of the play if it was (the sim says when: call_s), and
 			// never before the umpire has signalled the last out (strike three).

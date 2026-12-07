@@ -1390,6 +1390,59 @@ namespace
 	}
 }
 
+double FBbGround::BeyondFence(double X, double Y) const
+{
+	if (Inside(X, Y) >= 0.f)
+	{
+		return 0.0;
+	}
+	// The nearest piece of the fence, and how far out from it the point is.
+	const int32 N = Desc.n_wall;
+	int32 Piece = -1;
+	double Out = 1e9;
+	for (int32 I = 0; I < N; ++I)
+	{
+		if (Desc.wall[I].kind != 0)
+		{
+			continue;
+		}
+		const FVector2D A(Desc.wall[I].from[0], Desc.wall[I].from[1]), B(Desc.wall[(I + 1) % N].from[0], Desc.wall[(I + 1) % N].from[1]);
+		const FVector2D P(X, Y);
+		const double D = FMath::Sqrt(FMath::PointDistToSegmentSquared(FVector(P, 0.0), FVector(A, 0.0), FVector(B, 0.0)));
+		if (D < Out)
+		{
+			Out = D;
+			Piece = I;
+		}
+	}
+	if (Piece < 0)
+	{
+		return LandZ;
+	}
+	if (Behind[Piece] == Eye)
+	{
+		// The batter's eye is a wall; whatever reaches its face below its top stops there
+		// (taken as solid for a few metres behind, so a fast ball cannot step through it).
+		return Out < EyeBack - 0.2 ? LandZ : Out < EyeBack + 4.0 ? EyeHigh : LandZ;
+	}
+	if (Behind[Piece] == Pen)
+	{
+		return Out < PenDeep ? 0.0 : Out < PenDeep + WallThick ? (double)Desc.fence_height_m : LandZ;
+	}
+	const bool bLeft = Desc.wall[Piece].from[0] + Desc.wall[(Piece + 1) % N].from[0] < 0.0;
+	const double In = Out - OutWalk;
+	if (In < 0.0)
+	{
+		return LandZ;
+	}
+	if (bLeft)
+	{
+		return In < BermRun ? BermFoot + (BermTop - BermFoot) * In / BermRun : In < BermRun + BermPath ? BermTop : LandZ;
+	}
+	const int32 Row = FMath::FloorToInt32(In / BenchRun);
+	return Row < BenchRows ? BenchFoot + Row * BenchRise : In < BenchRows * BenchRun + BenchWalk + RailThick ? BenchFoot + BenchRows * BenchRise : LandZ;
+}
+
 /** A place for one of the crowd: the middle of what is sat on (sim frame) and the height of
  *  its top; Out is behind the sitter. Slope: the ground's rise per metre toward Out (the
  *  bank; 0 on a seat). Want: a place of twice the Want fills about twice as soon. */

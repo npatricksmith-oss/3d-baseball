@@ -56,6 +56,11 @@ struct FBbGround
 	FLinearColor Color(double X, double Y) const;
 	/** Signed distance to the park's boundary (positive inside the field), m. */
 	float Inside(double X, double Y) const;
+	/** The top of what is drawn at a point outside the outfield fence (the walk, the grass
+	 *  bank, the benches, the batter's eye, a bullpen and its wall), m above the field; the
+	 *  land's own level past all of it, and 0 inside the field. A home run ball comes down
+	 *  there. None of it is in the sim. */
+	double BeyondFence(double X, double Y) const;
 
 	BbPark Desc;
 	/** The square that holds the whole park, on a 2 m grid. */
@@ -94,6 +99,8 @@ public:
 	void Build(const BbPark& Desc);
 	/** Height of the drawn ground above the sim's flat field at a point, m (0 before Build). */
 	double GroundZ(double X, double Y) const { return Ground ? Ground->Height(X, Y) : 0.0; }
+	/** The top of what stands at a point outside the outfield fence, m (FBbGround::BeyondFence). */
+	double BeyondFenceZ(double X, double Y) const { return Ground ? Ground->BeyondFence(X, Y) : 0.0; }
 	/** A step inside the dugout of a side (+1 first base, -1 third base): where a player
 	 *  walking off disappears under the roof. */
 	FVector2D DugoutDoor(double Side) const;

@@ -742,8 +742,23 @@ private:
 	bool bFoulOut = false;
 	/** How long the field is shown after a foul into the seats before the next pitch, s. */
 	static constexpr float FoulOutHoldS = 1.0f;
-	/** The ball is over the wall: the camera is in center field and the card is up. */
+	/** A home run: the camera has left the ball, is in center field for the trot, and the card
+	 *  is up. HrLingerS after the ball cleared the wall. */
 	bool bHomeRunCut = false;
+	/** The camera stays on a home run ball this long after it clears the wall, s (owner,
+	 *  2026-12-05: "linger on the ball for a bit (2-3 seconds) after it goes over the wall").
+	 *  The timeline carries the ball on to where it comes down beyond the fence. */
+	static constexpr float HrLingerS = 2.5f;
+	/** The home run ball has come down in what stands beyond the fence (ABbPark::BeyondFenceZ)
+	 *  at HrDownAt (sim frame, m): it lies there (gone from sight if that is the batter's eye,
+	 *  a wall) and the camera holds on the spot. */
+	bool bHrDown = false;
+	float HrDownAt[3] = { 0.f, 0.f, 0.f };
+	/** The play time of the cut to the trot; below 0 until the ball has cleared the wall. It
+	 *  is dead_s + HrLingerS, or dead_s itself when the ball's track stops there: a play saved
+	 *  before 2026-12-06, or a home run over the low wall beside a pole, which is dead only
+	 *  once it is down in the seats (the camera has followed it all the way). */
+	float HrCutAt = -1.f;
 	/** The trot's view: from beyond center field, looking in at the diamond, wide enough for
 	 *  all four bases (Unreal field of view, degrees). */
 	static constexpr float HrViewFov = 30.f;

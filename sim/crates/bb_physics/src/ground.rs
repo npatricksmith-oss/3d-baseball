@@ -343,6 +343,14 @@ pub fn over_the_wall(env: &FlightEnv, field: &Field, s: BallState, t: f64) -> Ba
     BallPath { segments: vec![Segment::Flight { tr, end: SegmentEnd::OverFence { fair } }], bounces: vec![], walls: vec![] }
 }
 
+/// The flight of a ball in state `s` at time `t` that has just cleared the outfield fence, on
+/// to where it comes down at the field's level beyond it (nothing beyond the fence is
+/// modelled). The ball is dead as it clears (physics-spec §9.5), so no play reads this: it
+/// is the picture of a home run after the wall.
+pub fn beyond_the_fence(env: &FlightEnv, s: BallState, t: f64) -> Trajectory {
+    into_the_stands(env, s, t, DT_BATTED, 0.0)
+}
+
 /// Fly a ball that has left the field over a wall until it comes down into the seats (to
 /// the wall top's height) or a dugout, or `t_max` passes.
 fn into_the_stands(env: &FlightEnv, s: BallState, t: f64, dt: f64, top: f64) -> Trajectory {
