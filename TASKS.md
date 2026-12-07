@@ -52,11 +52,11 @@ One `sim/crates/bb_game/src/live.rs` job at a time. Each job gets a ledger row a
 - [ ] Runner 7 m past second turns back on a throw and is tagged (note §7).
 - [ ] The batter-runner's turn: none on a ball in the air (if it drops he has run through). [Review](docs/reviews/2026-12-01-opus-batter-turn-review.md) P3-1: "ball down" lacks the call reaction time.
 - [ ] **The runner's read at third of a charging outfielder's throw home is ~0.2 s slow** ([note §2a](docs/calibration/2026-11-23-two-out-send.md#2a-the-runners-read-of-the-throw-home-review-p2-1)): he times it from the fielder's spot at his look (he lets go 2–3 m nearer) to the plate. If fixed, refit `send_two_out_z`. `runner_timing`'s benchmark is 0.28 s slow. All 7 corner outs at right.
-- [ ] Retouch belief pessimistic: 8 in 600 games thought lost won diving (note §6).
-- [~] **R2** ([note](docs/calibration/2026-12-06-caught-runners.md) §5): holds too often (1B/2B/P). Cutoff-throw outs after fly outs fixed, branch sbiziv ([note](docs/calibration/2026-12-06-cutoff-throw-read.md)).
-- [ ] The coach's read and send for a ball behind the runner (Q10 a). Model early-departure decisions on caught flies, slides around tags, a turn decision before the bag, and an overrun redirected after an overthrow.
+- [ ] Retouch belief pessimistic: 8/600 games thought lost won diving (note §6).
+- [~] **R2** ([note](docs/calibration/2026-12-06-caught-runners.md) §5): holds too often on balls to 1B/2B/P.
+- [ ] The coach's read and send for a ball behind the runner (Q10 a). Model early departures on caught flies, slides round tags, a turn before the bag, an overrun redirected after an overthrow.
 - [~] **Rundown (Q11)** merged 880683f ([note §5](docs/calibration/2026-12-06-rundown.md#5-open)). Left: trailing runners never advance (MLB 21/43); 2 points of a review.
-- [ ] A runner stops dead on a base he holds, at 8 m/s (braked only going back). A runner put out short of the bag leaves the picture, so there is no slide into a tag.
+- [ ] A runner stops dead on a base he holds, at 8 m/s (braked only going back). A runner out short of the bag leaves the picture: no slide into a tag.
 - [ ] First to home on a double ([note](docs/calibration/2026-12-03-first-home-on-double.md)): 0–1 out 16–21% vs 29–32%; held runner waits for the landing (§4).
 - [ ] **Pop-up spin flip** (glove-muffs P3-1): 7 m short.
 - [ ] Scorer: batter out for passing before a fly is caught is scored a single (review 2026-12-03 P2-1); check OBR 9.05, 5.09(b)(9).
