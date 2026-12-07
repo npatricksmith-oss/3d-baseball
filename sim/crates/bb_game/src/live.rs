@@ -35,18 +35,23 @@ pub(crate) const REACH: f64 = 1.0;
 /// [`REACH`] for diagnostics.
 pub const REACH_M: f64 = REACH;
 /// How far past [`REACH`] a dive gets the glove, m [E, sourced]: how far the body's centre
-/// of mass travels sideways in a dive. Six goalkeepers diving at a ball 3.5 m to the side
-/// moved it 1.30–1.58 m (Monteiro et al. 2022, Sci Rep 12:18493, mediolateral
-/// displacement by rule and side). Note §2.
+/// of mass travels sideways in a dive from a set stance. Six goalkeepers diving at a ball
+/// 3.5 m to the side moved it 1.36–1.54 m on average (Monteiro et al. 2022, Sci Rep
+/// 12:18493, mediolateral displacement by rule and by side, the paper's text). Most dives in
+/// the game are forward on the run, where this does not apply (Opus review 2026-12-07
+/// P2-1; TASKS). Note §2.
 const DIVE: f64 = 1.5;
 const DIVE_MAX_Z: f64 = 1.2;
 pub const DIVE_GETUP_S: f64 = 1.5;
 /// A dive's lunge: the body travels until the glove is at the ball, at most [`DIVE`], over
 /// this long, then lies there, s [E, sourced]. Monteiro et al. 2022: the goalkeepers' centre
 /// of mass went 1.44–1.68 m from the low point of the push to the top of the dive at 2.84–3.18
-/// m/s on average, 0.51–0.53 s. (It was 0.3 s, unsourced, until 2026-12-07.) Their keepers
-/// started from a set stance; a fielder diving on the run is already moving, which the
-/// running model carries, so the lunge is only the dive's own extension. Note §2.
+/// m/s on average, 0.51–0.53 s. (It was 0.3 s, unsourced, until 2026-12-07.) The source is a
+/// dive from a set stance to the side. About two dives in three in the game are by a
+/// fielder running at 5–6 m/s at a ball nearly straight ahead; for those it does not apply:
+/// a real diver on the run gets about his standing reach ahead of his centre of mass (0.96 m
+/// in head-first slides, Ficklin et al. 2016) and his push adds little forward speed (Opus
+/// review 2026-12-07 P2-1; TASKS). Note §2.
 pub const DIVE_LUNGE_S: f64 = 0.5;
 /// A stretch on his feet: how far past his reach a fielder on the move can get his glove
 /// without going to the ground, m [E, sourced], and what it costs him before he can throw (he
@@ -58,8 +63,10 @@ const STRETCH: f64 = 0.4;
 const STRETCH_COST_S: f64 = 0.3;
 /// How much harder the glove is to place the further he is laid out: added to the glove σ
 /// multiplier at full extension [E, unsourced] (agent-models §5.4). No measurement of a
-/// hand's error at full stretch was found; with it outfielders catch about 60% of the flies
-/// they dive for (SIS: the average right fielder 54%; note §2).
+/// hand's error at full stretch was found. With it right fielders catch 68% of the flies they
+/// dive for against SIS's average right fielder's 54% (about 30 dives in 300 games, so about
+/// 1.5 standard errors; note §2). The glove's error nearly doubles 1 cm past the reach (k_dive
+/// applies to a stretch on his feet): not physical, left for an owner decision (review P2-4).
 const K_EXTEND: f64 = 1.5;
 /// An outfielder has nobody behind him: he leaves his feet only when he gives himself at
 /// least this chance of the ball [E]; otherwise he plays it on his feet (agent-models §5.3).
@@ -12039,13 +12046,14 @@ mod tests {
         assert!(secured_at(&early).is_some());
     }
 
-    // The dive's lunge is as fast as measured dives: six goalkeepers' centres of mass went
-    // 1.44–1.68 m at 2.84–3.18 m/s on average, from the low point of the push to the top of
-    // the dive (Monteiro et al. 2022, Sci Rep 12:18493), and moved 1.30–1.58 m sideways.
+    // A source pin, not a test of behaviour (that is `a_dive_needs_its_lunge_time`): the dive's
+    // constants lie in the measured ranges. Six goalkeepers' centres of mass went 1.44–1.68 m
+    // at 2.84–3.18 m/s on average, from the low point of the push to the top of the dive, and
+    // 1.36–1.54 m sideways on average (Monteiro et al. 2022, Sci Rep 12:18493, the text).
     #[test]
     fn the_dive_lays_out_as_far_and_as_fast_as_measured_goalkeepers() {
         assert!((2.84..=3.18).contains(&(DIVE / DIVE_LUNGE_S)), "{} m/s", DIVE / DIVE_LUNGE_S);
-        assert!((1.30..=1.58).contains(&DIVE), "{DIVE} m");
+        assert!((1.36..=1.54).contains(&DIVE), "{DIVE} m");
     }
 
     // An outfielder has nobody behind him: for a low liner still in the air at nearly full
