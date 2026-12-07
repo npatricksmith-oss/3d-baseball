@@ -104,6 +104,9 @@ fn replay_with(text: &str, params: bb_agents::throwing::ChoiceParams) -> (LiveOu
         tag_up: Default::default(), advance: Default::default(),
     };
     let (out, choices) = capture(|| simulate_live(&inp, &mut st));
+    // The "decide" records (the table at the first moment a holder could let the ball go,
+    // owner Q119) are for the choice probes; these tests read the actions taken.
+    let choices = choices.into_iter().filter(|c| c.action != "decide").collect();
     (out, choices, st)
 }
 
