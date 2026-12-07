@@ -97,6 +97,8 @@ Standard run (ledger), seed 0 [seed 1000]. First build: main `9c41cec` → branc
 
 The two seed sets fall by 0.14 and 0.34 runs; the mean of the two (−0.24) is the figure to quote. The reviewer's trial of the same fix gave 3.88 [3.67].
 
+**With main `55537eb` taken in** (the stretch-glove fix), `55537eb` → `612c96f`: runs 3.92 → 3.80 [4.01 → 3.70]; LD hit .653 → .638 [.646 → .618]; FB hit .090 → .082 [.089 → .078]; GB hit .285 → .286 [.296 → .287]; K% 19.2 [19.2]; BB% 11.9 [12.1]; no rules warnings. Jump split 7.0 / 29.8 / 2.8 / 33.9 ft.
+
 First build:
 
 | Measure | main | start 0.15 s |
@@ -122,7 +124,7 @@ Full suite on `e645c8c`: 11 failed, all from the quicker start; every other test
 - **A corner man out on the cutoff home keeps it** (seed 13 play 227): the staff now reads that ball (first down 77 m out, 9 m left of centre) a little to the left and sends the third baseman, not the first baseman. The test now takes either corner man; he keeps the job to the throw.
 - **The set-up behind a fly, nobody on** (`live.rs`): he now drifts in under the ball and takes it at 1.8 m/s, not under 1.5 m/s. The bound is now the crow hop's 3 m/s (no set-up), the speed that defines one.
 - **The batter-runner rounding first on a fly still in the air** (`live.rs`): the left fielder now takes the old fixture's fly (43 m/s, 27°, 22° toward left) at the wall; the fixture is now 44 m/s, 25°, 18°, off the wall 0.4 s after the batter reaches first.
-- **The home run past a pole** (`tests/home_run_trot.rs`): with main taken in and the fix, seed 88 play 265 is one again, as on main.
+- **The home run past a pole** (`tests/home_run_trot.rs`): with main `55537eb` (pole sample seed 573 play 252) taken in, that play is no longer one; seed 88 play 265 is one again. Full suite on `612c96f` with this re-pin: 646 pass.
 - **Other uses of `reaction` not measured** (review P3-3): when a chaser sees a teammate has caught the ball (now 0.2 s sooner for outfielders), a receiver's first read of a throw, and the earliest lunge. Tag-ups, relays, backups and outfield assists were not measured; the standard run has no rules warnings.
 
 ## 7. Open
