@@ -115,4 +115,14 @@ With the query in the script header (2024 regular season, ground balls, two out,
 
 ## Resolution
 
-Open.
+Author thread, 2026-12-07, on `d7ecba3` (note [2026-12-07-two-out-force.md](../calibration/2026-12-07-two-out-force.md) rewritten).
+
+- **P2-1 fixed.** The choice is a latch (`two_out_decided`, cleared at each catch). It is set at the first tick with `since >= earliest_s`, or when he sets off carrying the ball, and the "decide" record is written there. Test `with_two_out_the_choice_made_holds_while_he_gets_set` (held choice kept while the margin shrinks; tick-by-tick weighing goes to first; dropped when the runner jumps 6 m nearer).
+- **P2-2 fixed.** A carry takes the same test as a throw (0.5 s in hand, 0.3 s sooner). Second basemen at 0° now take second 82% (MLB 45%), at 5° 57% (68%). Still a step, not MLB's slope; recorded in the note §6. The weighted 2B figure is now reported with its coverage (68%) and its cancelling errors.
+- **P2-3 fixed by scope.** The rule covers only the force at second. Bases loaded: pitcher home 1% (MLB 13, main 0), third baseman on third 27% (MLB 15, main 29). Recorded as unfitted in the note and the spec.
+- **P2-4 fixed.** Measured on 2,000 games (eight sets of 250) with the spread by set: third baseman 29% (20–35; MLB 36), second baseman 30% (22–36; 15), shortstop 60% (52–65; 57).
+- **P3-1 fixed.** The note's table now has the runner-on-first-only counts (same as the reviewer's); the first table did not take out plays with other runners on.
+- **P3-2.** With the rule only on the force at second, the order is not strict only with two forces on; this, and the dependence on the batter being listed first, is now in the code comment.
+- **P3-3 fixed** (the test above).
+- **P3-4.** observations wording corrected (second basemen named); iso flip for the pick added; spec sentence corrected; the refit-on-start/exchange-change note is in the spec and note. The `throw_choice_probe` count of "decide" records: deferred (diagnostics only).
+- **Gelfius quote.** Situation "2nd – 3", as shown in the book's preview on its AbeBooks listing (URL in the note), read 2026-12-07.
