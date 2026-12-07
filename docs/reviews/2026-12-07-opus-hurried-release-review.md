@@ -192,4 +192,17 @@ The old live test `a_fielder_short_of_time_hurries_his_throw` checked the on-bal
 
 ## Resolution
 
-Open.
+Author's fixes (2026-12-07). The change was already on main (`863cf36`, owner "merge what's been done. Test after"); the fixes are on main.
+
+- **P1-1 fixed.** The owner chose (2026-12-07 05:43 UTC) the floor the phases of Kita's Table 1 give: `RUSH_MIN_FRAC` = 0.88, the hop skipped and the stride kept (0.572 s), labelled [E, inferred] in the doc comment, agent-models §5.5 and the note §6, not "sourced". Measured: the same games as 1 within the sets' spread (note §6).
+- **P2-1 partly fixed.** With 0.88 the on-balance hurry exists again (it does not pay on the 33 m throw to first; the hurry tests use a man moving away), and the Báez check passes at its old tolerance 0.05 (kept 0.931 / 0.904 / 0.884 at 4 / 4.5 / 5 m/s; measured 0.917). Its comment gives the right old range (91–96%). Charging the rush loss only for what is skipped is deferred: the speed and direction losses are unsourced, and a source is needed first.
+- **P2-2 fixed.** The review's figures are in the note §1 and §6 and in the ledger rows, with the force-out rate at second (43.0 → 41.0%, MLB 49.6%) named as away from MLB. The gap was there before (43.0%): put in TASKS as its own item.
+- **P2-3 fixed.** The note §5 and TASKS now name the race (the runner's break from his shuffle and his speed-up, the throw across) as the next step, not a delay.
+- **P2-4 fixed.** Ledger GB hit seed 1000 is .269 → .275 (and .276 with 0.88), with the fielder's-choice line.
+- **P3-1 fixed.** The comments are right again with 0.88 (there is a rush); `QUICK_RETURN_S` is 0.40 s.
+- **P3-2 fixed** by the value: with 0.88 the on-balance rush terms are reachable again.
+- **P3-3 fixed.** New test `a_fielder_on_balance_short_of_time_waits_for_his_exchange`: the on-balance shortstop with 0.1 s in hand lets go no sooner than 0.572 s, and here at his set 0.65 s, since the rush would not get the ball there sooner.
+- **P3-4 deferred** (TASKS not changed; the fixture is cheap to move).
+
+No re-review: the value is the review's option (b), and the fix is a constant and the tests' arithmetic, with the tests run (full suite on `10c78ec`: 640 passed, 2 failed, the two rewritten hurry tests; fixed and re-run, they pass).
+

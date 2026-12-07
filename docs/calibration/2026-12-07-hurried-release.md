@@ -1,6 +1,6 @@
 # A hurried throw cannot cut the exchange (2026-12-07)
 
-Branch `claude/project-thread-e9th0j` from main `303edfe`. Task: the next step of the [right-side grounders note](2026-12-07-right-side-grounders.md) §3 (review 2026-12-07 P2-1): on a hard ground ball right at the first baseman, with a runner on second, first and third open and 0–1 out, the runner went at once and was put out at third on 15% of those plays (MLB 2024: 0.3%).
+Branch `claude/project-thread-e9th0j` from main `303edfe`. **Final value `RUSH_MIN_FRAC` = 0.88 (§6); §1–§5 describe the first build with 1.** Task: the next step of the [right-side grounders note](2026-12-07-right-side-grounders.md) §3 (review 2026-12-07 P2-1): on a hard ground ball right at the first baseman, with a runner on second, first and third open and 0–1 out, the runner went at once and was put out at third on 15% of those plays (MLB 2024: 0.3%).
 
 ## 1. Result
 
@@ -49,4 +49,8 @@ His lead does not explain the outs. At contact he is 5.7 m off second moving tow
 
 ## 6. Review and the owner's choice
 
-Opus review 2026-12-07 ([review](../reviews/2026-12-07-opus-hurried-release-review.md)): P1-1 (the source is the set throw, not a floor), P2-1 (the same release costs more), P2-2 (the force at second moves away from MLB), P2-3 (the next step), P2-4 (ledger GB hit on seed 1000). The change was already on main (`863cf36`, owner "merge what's been done. Test after"). Asked the owner (2026-12-07): a floor of 0.88 (the hop skipped, about 0.57 s; recommended), keep 1 marked unsourced, or go back to 0.6.
+Opus review 2026-12-07 ([review](../reviews/2026-12-07-opus-hurried-release-review.md)): P1-1 (the source is the set throw, not a floor), P2-1 (the same release costs more), P2-2 (the force at second moves away from MLB), P2-3 (the next step), P2-4 (ledger GB hit on seed 1000). The value 1 was already on main (`863cf36`, owner "merge what's been done. Test after"). The owner chose (2026-12-07 05:43 UTC) the floor the table's phases give: **`RUSH_MIN_FRAC` = 0.88**, the hop skipped and the stride kept (0.572 s for an average infielder), an inference, not a measured throw.
+
+Measured with 0.88 (`10c78ec`, 600 games; same games as the trial): out at third on balls to the first baseman 7% (MLB 0.3%; before this work 15%), shortstop 4%, pitcher 12%; forced out at second on infield grounders 41.0% (43.0% before, 1: 40.9%; MLB 49.6%); runners put out ahead 145, force outs on runners 2,538; double plays 11.1% of chances (seed 0); runs 3.83 [3.81]; GB hit .276 [.276]; GB fielder's choice .069 [.069]. So 0.88 and 1 give the same games within the sets' spread: the change from the old 0.6 is what moves them. The force-out gap at second was there before (43.0 against 49.6%): a separate fault (TASKS).
+
+With 0.88 the on-balance hurry exists again (0.572–0.65 s). On a 33 m throw to first it does not pay (0.078 s saved, about as much lost to the 10% slower throw), so an on-balance shortstop short of time waits for his set exchange (new test), and the hurry tests use a man moving away. The Báez check keeps 88–93% of his arm (measured 92%) at its old tolerance, 0.05 (P2-1). The hurry cost is not split by what is skipped; at the earliest release he pays the full rush loss, though he keeps his stride (P2-1's deeper point, deferred: the losses are unsourced).
