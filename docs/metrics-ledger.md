@@ -29,7 +29,7 @@ Numbers are only comparable within one seed set and game count. The standard set
 
 ## 1. Where the numbers stand
 
-*Update 2026-12-07 (outfielders start 0.15 s after contact, fitted to Statcast's jump split, after its review, with main `55537eb` taken in; branch, not merged): runs 3.92 → 3.80 [4.01 → 3.70]; LD hit .638 [.618]; FB hit .082 [.078]. See the newest row in §3.*
+*Update 2026-12-07 (outfielders start 0.15 s after contact, fitted to Statcast's jump split, after its review, with main `55537eb` taken in; merged to main 2026-12-07, owner OK): runs 3.92 → 3.80 [4.01 → 3.70]; LD hit .638 [.618]; FB hit .082 [.078]. See the newest row in §3.*
 
 *Update 2026-12-07 (infielders' exchange with time in hand 0.93 s, from MLB video and Statcast; branch, not merged): runs 3.83 → 4.03 [3.81 → 4.01]; GB hit .287 [.296]; double plays 11.1% of chances; runner from second out at third on balls to first 5.7 → 1.1% (MLB 0.3%). See the newest row in §3.*
 *Update 2026-12-07 (reach, stretch and dive sourced; the dive's lunge 0.3 → 0.5 s): runs 3.83 → 3.84 [3.81 → 3.83]; dives 2.2 → 2.0 a game. See the newest row in §3.*
