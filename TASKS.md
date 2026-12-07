@@ -29,7 +29,7 @@ Status: `[ ]` not started · `[~]` partly done · `[?]` needs an owner decision
 
 ## Owner's items first (2026-12-05)
 
-- [ ] **Owner's nine saved plays, seed 67906** (12-06; his words in observations.md), in order: 10 RF circles to a fly; 17 runner slides back to first; 36, 50 to explain; 31 upright throws; 22 stretch carries 1B off the bag; 25 pause after the catch; 23 camera not smooth, zoom-back.
+- [ ] **Owner's nine saved plays, seed 67906** (observations.md), in order: 10 RF circles to a fly; 17 slide back to first; 36, 50 to explain; 31 upright throws; 22 stretch carries 1B off the bag; 25 pause after the catch; 23 camera, zoom-back.
 - Built 2026-12-06, not yet watched: wall catch (25424/106), ball shadow, the stretch, bat to the plate, home run camera. Left: thrower and runners time a force to the bag, not the stretch (0.06 s); nobody on deck; [wall-catch](docs/reviews/2026-12-06-codex-wall-catch-review.md) and [stretch](docs/reviews/2026-12-06-codex-stretch-review.md) review P3s.
 
 ---
