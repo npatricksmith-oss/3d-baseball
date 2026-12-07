@@ -23223,6 +23223,32 @@ mod tests {
         panic!("no double play attempt: {:?}", sim.ball);
     }
 
+    // Moved from the old lab simulator (`play::simulate_play`, removed 2026-12-07): the
+    // alignment follows the batter's side through the live play. A sharp grounder at +37°
+    // runs straight at the left-handed batter's Standard first baseman (+37.6°, Savant) and
+    // well inside the right-handed batter's (+29.6°).
+    #[test]
+    fn the_live_play_honors_the_batters_side() {
+        let run = |bats: bb_observe::Hand| {
+            let fx = fixture(&[]);
+            let mut st = fx.st.clone();
+            let mut inp = input(&fx, vec![RunnerIn { id: fx.st.batter, base: 0, speed: 8.2, tau_s: bb_agents::running::LEAGUE_TAU_S }]);
+            inp.ball = BallState { r: Vec3::new(0.0, 0.5, 0.5), v: Vec3::new(26.5, 35.0, -3.5), w: Vec3::ZERO };
+            inp.bats = bats;
+            if bats == bb_observe::Hand::Left {
+                inp.batter_box.x = -inp.batter_box.x;
+            }
+            let out = simulate_live(&inp, &mut st);
+            *out.secured.first().expect("the grounder is fielded")
+        };
+        let (tr, ar) = run(bb_observe::Hand::Right);
+        let (tl, al) = run(bb_observe::Hand::Left);
+        // Against the left-hander the first baseman stands in the ball's path and fields it
+        // himself, sooner than anyone fields it against the right-hander.
+        assert_eq!(al, 0x0183, "LHB: the 1B fields it: R=({tr:.3},{ar:#x}) L=({tl:.3},{al:#x})");
+        assert!(tl + 0.05 < tr, "LHB: fielded sooner than against RHB: R=({tr:.3},{ar:#x}) L=({tl:.3},{al:#x})");
+    }
+
     #[test]
     fn first_baseman_plays_standard_depth_when_second_is_occupied() {
         for bats in [bb_observe::Hand::Right, bb_observe::Hand::Left] {

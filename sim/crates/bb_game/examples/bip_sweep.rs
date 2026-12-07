@@ -1,5 +1,8 @@
-//! Diagnostics: outcome of synthetic batted balls by launch angle, bases empty.
-use bb_game::play::{FielderAttrs, PlayInput, RunnerIn, simulate_play};
+//! Diagnostics: outcome of synthetic batted balls by launch angle, bases empty, through the
+//! live play (`live::simulate_live`, the routine games use; average fielders, no pitch or
+//! swing seen, so nobody leans at contact).
+use bb_game::live::{LiveInput, simulate_live};
+use bb_game::play::{FielderAttrs, RunnerIn};
 use bb_math::units::{DEG, MPH, RPM};
 use bb_math::{Vec3, m};
 use bb_physics::ground::Field;
@@ -24,19 +27,20 @@ fn main() {
                 step(&mut st, &Input::StartGame);
                 step(&mut st, &Input::PitchDelivered { t: 0.0 });
                 step(&mut st, &Input::BatContact { t: 0.45 });
-                let out = simulate_play(&PlayInput { env: &env, field: &field, ball, t_contact: 0.45, runners: vec![RunnerIn { id: 1, base: 0, speed: 8.2, tau_s: bb_agents::running::LEAGUE_TAU_S }], outs: 0, bats: bb_observe::Hand::Right, fielders, fattrs, seed: 1, play: (la * 100.0 + sp * 10.0 + ev) as u32 });
-                let mut evs = Vec::new();
-                for f in &out.facts {
-                    if let Input::GloveSecured { t, .. } = f { secured += 1; tsec += t; }
-                    evs.extend(step(&mut st, f));
+                let batter = st.batter;
+                let out = simulate_live(&LiveInput { env: &env, field: &field, ball, t_contact: 0.45, runners: vec![RunnerIn { id: batter, base: 0, speed: 8.2, tau_s: bb_agents::running::LEAGUE_TAU_S }], fielders, fattrs, batter_box: Vec3::new(-0.95, 0.30, 0.0), bats: bb_observe::Hand::Right, pitch_x: None, bat_yaw: None, swing_lead: None, seed: 1, play: (la * 100.0 + sp * 10.0 + ev) as u32, record: false, runner_start: Default::default(), tag_up: Default::default(), advance: Default::default() }, &mut st);
+                if let Some(&(t, _)) = out.secured.first() {
+                    secured += 1;
+                    tsec += t;
                 }
+                let evs = &out.events;
                 if evs.iter().any(|e| matches!(e, Event::Catch { .. })) { caught += 1; }
                 n += 1;
-                let is_out = evs.iter().any(|e| matches!(e, Event::RunnerOut { runner: 1, .. }));
+                let is_out = evs.iter().any(|e| matches!(e, Event::RunnerOut { runner, .. } if *runner == batter));
                 if is_out { outs += 1; }
                 if std::env::var("BB_GB").is_ok() && la <= 0.0 {
-                    let who = out.facts.iter().find_map(|f| if let Input::GloveSecured { fielder, t, .. } = f { Some((fielder & 0x7F, *t)) } else { None });
-                    let first = out.facts.iter().find_map(|f| if let Input::BaseTouched { agent: 1, base: 1, t, .. } = f { Some(*t) } else { None });
+                    let who = out.secured.first().map(|&(t, fielder)| (fielder & 0x7F, t));
+                    let first = out.facts.iter().find_map(|f| if let Input::BaseTouched { agent, base: 1, t, .. } = f && *agent == batter { Some(*t) } else { None });
                     let force1 = out.facts.iter().find_map(|f| if let Input::BaseTouched { base: 1, holding_ball: true, t, .. } = f { Some(*t) } else { None });
                     println!("  LA {la} spray {sp:+} EV {ev}: out {is_out} secured by {:?} batter@1B {:?} ball@1B {:?}", who, first, force1);
                 }
