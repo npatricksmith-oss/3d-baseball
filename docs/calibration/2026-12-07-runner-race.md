@@ -101,13 +101,13 @@ Method: 2024 regular-season infield outs and double plays from Savant's pitch da
 | Routine throw to first | SS Schuemann, 60 mph slow roller (hurried) | 0.57 |
 | Routine throw to first | 3B Berti, 59 mph | 1.2 |
 | Double-play pivot at second | 2024-04-11, SS Witt (feed Loftin 2B) | 0.40 |
-| Double-play pivot at second | 2024-09-07 clip | 0.45 |
+| Double-play pivot at second | 2024-09-07 clip (low feed; catch 2.85–2.97) | 0.45–0.55 |
 | Double-play pivot at second | 2024-07-19 clip | 0.42 |
 | Double-play pivot at second | 2024-05-20 clip | 0.32 |
 | Double-play pivot at second | clip D11 (receipt unclear) | about 0.6 |
 
-Routine throws: mean 0.94 s, middle 0.95 s (n = 5; the quick one is a hurried slow roller). Pivots: middle 0.42 s (n = 5). The routine figure agrees with Statcast's 2016 average for second basemen (1.2 s, §8), which mixes pivots in and counts the whole assist.
+Routine throws: mean 0.94 s, middle 0.95 s (n = 5; the quick one is a hurried slow roller). Pivots: middle about 0.45 s (n = 5). **The pivot catch is the weak point:** the ball is often hidden in the camera's pan, so the catch frame can be late; a second look at one clip moved it 0.1 s. Coaching sources give 0.7–0.9 s for a pro pivot and one unverified page gives 1.3–1.5 s from the catch at second to the ball at first (about 0.55–0.75 s to the release) ([baseballtips.com](https://baseballtips.com/infield-training-techniques/mastering-second-base-double-play-pivots-feeds/), [battingleadoff.com](https://battingleadoff.com/how-to-play-shortstop-in-baseball/)). So the pivot figure is not firm enough to change the game. The routine figure agrees with Statcast's 2016 average for second basemen (1.2 s, §8), which mixes pivots in and counts the whole assist.
 
 The sim (`exchange_probe`, 150 games, mean / middle): fielded grounders, shortstop 0.72 / 0.67 s, third baseman 0.73 / 0.67, second baseman 0.78 / 0.68; pivots (ball received from a teammate), second baseman 0.73 / 0.70, shortstop 0.84 / 0.85.
 
-**Result.** The two kinds are wrong in opposite directions: the sim's routine throw leaves about 0.25 s too soon, and its pivot about 0.3–0.4 s too late. Both come from one figure: the pivot clock is a fraction (0.7) of the set exchange, plus turn and footwork, so the trial in §8 that slowed the routine throw also slowed the pivot and lost the double plays. A fix needs the two set apart: the routine set exchange near 0.95 s and the pivot near 0.42 s, each from these times.
+**Result.** The two kinds are wrong in opposite directions: the sim's routine throw leaves about 0.25 s too soon, and its pivot about 0.3–0.4 s too late. Both come from one figure: the pivot clock is a fraction (0.7) of the set exchange, plus turn and footwork, so the trial in §8 that slowed the routine throw also slowed the pivot and lost the double plays. A fix needs the two set apart. The routine throw near 0.95 s has two sources (this video and Statcast 2016); the pivot has only five uncertain clips, so it stays where it is (0.7–0.85 s, inside the coaching range) until it is measured better.
