@@ -9,7 +9,7 @@ fn main() {
     let a: Vec<String> = std::env::args().skip(1).collect();
     let first: u64 = a.first().and_then(|s| s.parse().ok()).unwrap_or(0);
     let games: u64 = a.get(1).and_then(|s| s.parse().ok()).unwrap_or(300);
-    println!("seed,play,opp_s,dist_ft,contact_s,caught,reaction_ft,burst_ft,jump_ft,path15_ft,path30_ft,move_s,vmax3_fps,v15_fps,catcher_is_of,lateral_ft,depth_ft,sprint1s_fps");
+    println!("seed,play,opp_s,dist_ft,contact_s,caught,reaction_ft,burst_ft,jump_ft,path15_ft,path30_ft,move_s,vmax3_fps,v15_fps,catcher_is_of,lateral_ft,depth_ft,sprint1s_fps,path_all_ft,end_gap_ft,disp_end_ft");
     for seed in first..first + games {
         let mut g = bb_game::game::Game::new(seed, true);
         while let Some(step) = g.step_pitch() {
@@ -84,10 +84,22 @@ fn main() {
                 sprint = sprint.max(l);
                 t0 += 0.04;
             }
+            // The whole run, release to the ball coming down: ground covered, and where he
+            // ended against the ball's spot.
+            let (mut path_all, mut q) = (0.0, pos_at(t_rel));
+            let nn = ((t_down - t_rel) / 0.02).ceil() as usize;
+            for k in 1..=nn {
+                let p = pos_at((t_rel + 0.02 * k as f64).min(t_down));
+                path_all += fd(p, q);
+                q = p;
+            }
+            let pe = pos_at(t_down);
+            let end_gap = (pe.x - dx).hypot(pe.y - dy) / 0.3048;
+            let disp_end = fd(pe, at);
             let caught = step.rules_events.iter().any(|e| matches!(e, bb_rules::Event::Catch { .. }));
             let catcher_of = step.viz.secured.first().is_some_and(|s| (7..=9).contains(&(s.1 & 0x7F)));
             println!(
-                "{seed},{},{:.3},{:.1},{:.3},{},{reaction:.2},{burst:.2},{jump:.2},{l15:.2},{l30:.2},{moved:.3},{vmax:.2},{v15:.2},{},{:.1},{:.1},{sprint:.2}",
+                "{seed},{},{:.3},{:.1},{:.3},{},{reaction:.2},{burst:.2},{jump:.2},{l15:.2},{l30:.2},{moved:.3},{vmax:.2},{v15:.2},{},{:.1},{:.1},{sprint:.2},{path_all:.1},{end_gap:.1},{disp_end:.1}",
                 step.play, t_down - t_rel, dist / 0.3048, t_contact - t_rel, caught as u8, catcher_of as u8, lat / 0.3048, depth / 0.3048
             );
         }

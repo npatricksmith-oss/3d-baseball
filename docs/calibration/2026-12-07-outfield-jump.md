@@ -7,7 +7,8 @@ Thread "Fix outfielders' slow start on fly balls", branch `claude/project-thread
 - The sim's outfielder started his run 0.35 s after contact. Statcast's Outfielder Jump split says MLB outfielders get going about 0.2 s sooner. With a start 0.15 s after contact (`play::OF_REACTION_S`), the sim matches all four parts of the split and the in-play top speed (§3).
 - A quicker push (acceleration time constant 0.85 or 0.76 s instead of 1.0) or more top speed does not fit: it makes the second 1.5 s too long while the first 1.5 s stays short (§3).
 - In 600 games: runs 4.03 → 3.83 [4.01 → 3.85]; line-drive hits .656 → .633 [.643 → .619] (MLB about .68); fly-ball hits .096 → .085 [.095 → .091] (MLB about .13) (§5). The air-ball hit rates were already under MLB's and move further away.
-- So a second cause remains: on balls with 4.4 s or more from the pitch to coming down, the sim's outfielders already caught balls further away than MLB's do, and now catch them 3–12 ft further (§4). Not found yet.
+- On Statcast's catch grid, with the catches by infielders taken out, the sim's outfielders now catch half the balls within 1–2 ft of MLB's distance on quick balls (3.0–3.8 s; main was 3–5 ft short) and 2–6 ft further out on long ones (4.4–5.2 s; main within 1 ft). About 3 ft of that is the grid's own distance: MLB's is to where the catch is made, the sim's to where the ball lands (§4). So the outfielders' running now fits; no second cause in their running was found.
+- The air-ball hit rates were under MLB's before this change and the outfielders' running is not why. Leads: where the batted balls go (batting code, owned by the desktop session), and infielders catching shallow flies (8% of air balls past 45 m; §4).
 
 ## 2. Sources
 
@@ -54,7 +55,16 @@ Same probe and grid as the reach-and-dive note §3 (`catch_grid` example, `analy
 
 Ring around MLB's half-caught line, −10 to 0 ft: MLB .754, main .765, start 0.15 s .835; 0 to +10 ft: MLB .251, main .226, now .361.
 
-**Reading.** The quick balls now match. The long ones were already caught further out than in MLB and now more so. The sim's in-play top speed matches MLB's (§3), so the excess is not his top speed. Leads: his read of a high fly is too good late in its flight, the reach and dive on the run, or the grid's distance (MLB's is to where the catch is made on the best route, about 3 ft short of where a high fly lands). Not checked here.
+**With the infielders' catches taken out.** Of these air balls past 45 m, infielders caught 8% (515 of 6,460 on main; mostly the shortstop and second baseman going out on shallow flies). Savant's grid is an outfielder measure and may leave them out (reach-and-dive note §3). Counting only balls an outfielder caught or nobody did:
+
+| Time, s | 3.0 | 3.2 | 3.4 | 3.6 | 3.8 | 4.0 | 4.2 | 4.4 | 4.6 | 4.8 | 5.0 | 5.2 | 5.4 |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| main | −2.7 | −4.0 | −4.5 | −4.8 | −0.5 | +0.7 | −3.4 | −0.2 | +0.3 | +3.5 | +1.3 | −0.5 | −1.1 |
+| start 0.15 s | −1.7 | −1.1 | −0.9 | −0.3 | −1.1 | +1.2 | +1.8 | +2.4 | +3.0 | +1.8 | +5.4 | +6.2 | +2.1 |
+
+**Reading.** The quick balls now match. On the long ones the sim's outfielders are 2–6 ft further out than MLB's. About 3 ft of that is expected from the grid itself: Statcast's distance is to where the catch is made on the best route, the sim's to where the ball lands, and for a high fly the two differ by about 3 ft (reach-and-dive note §3). On main the long balls matched, which with that offset means they were about 3 ft short too, as the jump says. The sim's in-play top speed matches MLB's (§3). So no second cause in the outfielders' running is shown. The fit windows hold 100–170 balls each and the 50% line moves 1–2 ft between neighbouring windows.
+
+**The infielders on shallow flies.** Infielders catch balls far from every outfielder (more than 10 ft past MLB's line) 5–15% of the time in the sim against about 1% in MLB. If Savant's set includes such balls, the sim's infielders reach too far out on shallow flies. Not checked here.
 
 ## 5. Game-level numbers
 
@@ -76,6 +86,6 @@ HR/PA moves both ways by seed (noise; the outfielders do not reach over the wall
 
 ## 6. Open
 
-- The second cause on long flies (§4). Until it is found, the start fix alone takes the air-ball hit rates further below MLB.
+- The air-ball hit rates (fly balls .085–.091 against MLB's about .13, liners .62–.63 against .68). The outfielders' running fits Statcast now, so the gap lies elsewhere: where the balls go (spray and the mix of speed and launch, batting code) or the infielders on shallow flies (§4).
 - Infielders start their push 0.25 s after contact, so their first visible move is about 0.33 s (τ 0.7 s). Not checked against a measurement here.
 - The interim outfielder values were fitted together in 2026-11-11 (start 0.35 s, top speed 8.2 m/s, read error 3.5 m at 30 m) to line-drive and fly-ball hit rates. The top speed now has a check (in-play best 1-s speed matches); the read error does not.
