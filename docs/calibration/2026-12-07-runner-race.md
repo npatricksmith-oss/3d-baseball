@@ -1,0 +1,66 @@
+# The runner's race from a lead: break, speed-up and lead against Statcast (2026-12-07)
+
+Branch `claude/project-thread-8o3w1n` from main `edeb66a`. Task: the next step of the [hurried-release note](2026-12-07-hurried-release.md) §5 (review P2-3): a runner on second is put out at third on 7% of hard ground balls to the first baseman (MLB 2024 0.3%), and the review asked whether his break from the shuffle or his speed-up is too slow. Also: a forced runner from first is put out at second on 41% of infield ground balls (MLB 49.6%). **No game change in this note.**
+
+## 1. Result
+
+- **Speed-up from rest is right.** Statcast's 2024 90-ft running splits (533 players) against the sim's runner at the same top speed: equal within 0.05 s at every mark from 5 ft to 90 ft (§2). `LEAGUE_TAU_S` 0.76 s stays; the 2026-11-15 note's "refit τ to the 90-ft splits" is done and needs no change.
+- **The break is not late.** On ground balls with a runner on second (0–1 out, first open), the sim's runner turns from the shuffle into his run a median 0.30 s after contact on balls to the first baseman, 0.28–0.43 s by fielder (§3). The one traced play the review used (seed 79 play 325) is not typical. 0.25 s is the infielders' own reaction; a quicker break has no source.
+- **The lead is close.** Statcast 2024 lead distances: the sim's mean lead at the release is 0.5 ft short off first and 0.7 ft short off second; its mean primary lead is 0.9 and 1.2 ft long; the two together put him 0.1–0.2 m short at the release (§4). Worth about 0.02 s in the race to third. Not changed.
+- **So the 7% is on the throw side**, not the runner's: the first baseman's catch, turn and throw across, or his choice to throw there (§5).
+- **The force at second is a two-out throw choice.** With 0–1 out the sim puts the forced runner from first out at second on 66.7% of infield ground balls, MLB 66.1%. With two out, 5.9% against MLB 23.5%: the sim's fielders take the batter at first where MLB fielders take the force at second (shortstop 9% vs 48%, third baseman 0% vs 27%). That is the whole 41% vs 49.6% gap (§6).
+
+## 2. Speed-up from rest: Statcast 90-ft splits
+
+`analysis/statcast/runner_start_and_leads.py` (Savant leaderboards read 2026-12-07). The 90-ft splits clock starts at the batter's first move toward first, not at contact: the split-90 time is about 0.4 s under the same players' home-to-first, and the gap follows Savant's `seconds_decoil` (correlation 0.98 over 533 players); each run is scaled to 90 ft (MLB glossary, "90-foot Running Splits"). So it is a 90-ft dash from a standing start: the sim's v = v_max(1 − e^(−t/τ)), τ 0.76 s, from rest. Seconds from the first move, MLB / sim at the group's mean sprint speed:
+
+| Sprint speed, ft/s | 5 ft | 10 ft | 20 ft | 30 ft | 45 ft | 60 ft | 90 ft |
+|---|---|---|---|---|---|---|---|
+| 26–27 (106 players, mean 26.5) | 0.56 / 0.61 | 0.88 / 0.91 | 1.39 / 1.39 | 1.83 / 1.82 | 2.44 / 2.42 | 3.00 / 3.01 | 4.12 / 4.15 |
+| 27–28 (156, mean 27.5) | 0.55 / 0.59 | 0.87 / 0.89 | 1.37 / 1.36 | 1.80 / 1.78 | 2.38 / 2.36 | 2.93 / 2.93 | 4.01 / 4.03 |
+| 28–29 (131, mean 28.4) | 0.55 / 0.58 | 0.86 / 0.87 | 1.35 / 1.33 | 1.77 / 1.74 | 2.34 / 2.31 | 2.88 / 2.85 | 3.93 / 3.92 |
+
+The sim is 0.03–0.05 s slow over the first 5 ft and within 0.03 s from 20 ft on. A runner in the shuffle at 3 m/s is on the same curve 0.35 s in, so his speed-up from the shuffle is this one.
+
+## 3. When the runner on second breaks
+
+`examples/r2_break_probe.rs` (`caught_probe` with one more line: first bounce and the first tick in which his goal is third), seed set 0, 300 games, runner on second, first open, 0–1 out, infield ground ball. Seconds after contact, medians:
+
+| First fielder | Plays | First bounce | Break |
+|---|---|---|---|
+| Pitcher | 37 | 0.03 | 0.28 |
+| First baseman | 47 | 0.05 | 0.30 (10–90%: 0.27–0.40) |
+| Second baseman | 47 | 0.10 | 0.33 |
+| Third baseman | 61 | 0.05 | 0.43 |
+| Shortstop | 73 | 0.08 | 0.41 |
+
+He looks at `RUNNER_CONTACT_REACT_S` (0.25 s), or 0.25 s after a bounce that comes before his look, and goes on the right side at once.
+
+## 4. Leads
+
+Savant basestealing leaderboard 2024, mean over runners weighted by their opportunities. The sim's mean is over every pitch with a runner on in 60 games (`examples/lead_mix.rs`, seed set 0), with its situational leads (big with two out and off first when not held, close late and for slow runners):
+
+| | Primary, MLB / sim | At the release, MLB / sim |
+|---|---|---|
+| Off first | 10.36 / 11.22 ft | 13.62 / 13.16 ft |
+| Off second | 13.14 / 14.30 ft | 16.94 / 16.24 ft |
+
+The sim's normal lead equals the 2015 average primary lead, but its situational mix makes the mean about 1 ft longer; its shuffle gains 1.9 ft by the release, MLB's runners 3.3–3.8 ft. A fix would shorten the normal leads by about 1 ft and make the shuffle reach its speed at the release (gain 3.1 ft): the runner then stands 0.1–0.2 m farther off at the release and about 0.3 m farther at contact. Small; left for a later change with the shuffle's shape.
+
+## 5. Runner on second, ball to the first baseman
+
+600 games (`caught_probe`, sets 0 and 1000), 0–1 out, first open: advances 87.4%, stays 6.9%, put out ahead 5.7% (MLB 92.8 / 7.0 / 0.3). Four of the five outs come on balls the first baseman has within 1.2 s of contact (0.83–1.17 s); the runner goes on balls he has later. Candidates, none measured yet: the sim's first baseman's arm is the Savant leaderboard's displayed 79.3 mph (`ARM_MEAN_MPH`), but the 2023–2026 per-player means of first basemen's throws are 74.0–75.7 mph (`arm_1b`, players with 50+ throws, primary position first base; 2026: 75.7); his release after a turn to third; and whether MLB first basemen try this throw at all (Retrosheet 2024: one runner put out at third by a first baseman after a throw to him at first all season).
+
+## 6. Forced runner from first, infield ground ball
+
+Same 600 games against Retrosheet 2024 (`analysis/retrosheet/runners_on_bip.py`), put out at second / advanced / held (with two out "held" is mostly the batter out at first to end the inning):
+
+| | MLB 2024 | Sim |
+|---|---|---|
+| 0–1 out | 66.1 / 33.0 / 0.7 | 66.7 / 30.0 / 3.1 |
+| 2 out | 23.5 / 11.8 / 64.5 | 5.9 / 9.6 / 84.4 |
+| 2 out, shortstop | 47.7 / 13.6 / 38.5 | 9.4 / 13.3 / 77.3 |
+| 2 out, third baseman | 27.4 / 14.0 / 58.4 | 0 / 10.4 / 89.6 |
+| 2 out, second baseman | 13.3 / 8.7 / 77.7 | 16.1 / 8.5 / 75.1 |
+
+The runner is not slow (0–1 out matches). With two out the fielder chooses first where MLB fielders choose the force at second when they are near second or moving toward it. Also: the sim has about 50% more forced-runner chances per game than MLB (2,907 against 1,928 at 0–1 out per 600 games): more runners on first and more ground balls; not looked at here.
