@@ -4961,7 +4961,9 @@ impl<'a> Sim<'a> {
     /// his first look, with look `n`'s own draws. Going on, a catch he is sure of sends him back
     /// to tag up, a close one pulls him up into a hold he can get back from, and otherwise he
     /// keeps going and looks again. Holding partway, a catch he is sure of sends him back to
-    /// tag up if he can be on the bag before it; otherwise he holds and looks again. Tagging up,
+    /// tag up if he can be on the bag before it; a ball he reads as dropping (a score at or
+    /// below his advance cut-off) ends the hold, and he decides as at contact; otherwise he
+    /// holds and looks again. Tagging up,
     /// a ball he reads as dropping (a score at or below his advance cut-off) frees him to decide
     /// as at contact; otherwise he stays and looks again. Once the ball is seen to come down or
     /// be touched, or he has stopped going on, holding or tagging up, he stops looking.
@@ -5015,6 +5017,24 @@ impl<'a> Sim<'a> {
                 // Still in doubt: the hold again from this look, farther as the ball carries
                 // deeper, nearer (or back to tag up) as the catch comes closer (§6.3).
                 self.set_catch_hold(k, &paths);
+            } else {
+                // He reads it dropping: the hold is over, and he decides as at contact, from
+                // where he is, with this look's projection for the pickup race (agent-models
+                // §6.3, "He keeps watching while it is up", 2026-12-07). Going on, he keeps
+                // looking as a runner going on: a catch he then reads pulls him back. Before, he
+                // waited for the ball to come down, and on a liner into the gap he stood
+                // 10-15 m off first for a second or more after he knew it was a hit.
+                let pred = look.project(self.inp.field, [0.0; 4]);
+                let r = &mut self.r[k];
+                r.hold_s = None;
+                r.hold_from = None;
+                self.runner_decide_with_contact(k, self.r[k].start, Some(&pred));
+                // If that keeps him at his base, he goes back to it tagging and looks again,
+                // as at his first look.
+                let r = &mut self.r[k];
+                if r.goal <= r.start {
+                    r.tag_up = true;
+                }
             }
             self.r[k].fly_look = next;
             return;
@@ -19272,6 +19292,56 @@ mod tests {
         let (close, big) = (start_lead(LeadSize::Close), start_lead(LeadSize::Big));
         let want = primary_lead_m(1, LeadSize::Big) - primary_lead_m(1, LeadSize::Close);
         assert!((big - close - want).abs() < 0.02, "close {close:.3} m, big {big:.3} m off first; the sizes differ by {want:.3} m");
+    }
+
+    // A runner holding partway on a liner into the left-center gap, who then reads it dropping,
+    // runs at once (agent-models §6.3, "He keeps watching while it is up", 2026-12-07): when it
+    // lands he is already near full speed toward second, not creeping in his hold. Before, the
+    // hold ended only when he saw the ball come down (game seed 80 play 81: 11 m off first,
+    // standing, for 1.7 s after his look read 0.05).
+    #[test]
+    fn a_runner_holding_partway_runs_once_he_reads_the_liner_dropping() {
+        const R: AgentId = 0x0007;
+        let mut fx = fixture(&[(R, 1)]);
+        fx.st.outs = 1;
+        let homes = home_positions_for(bb_observe::Hand::Right, true, false, 1);
+        let gap = (Vec3::new(homes[6].x, homes[6].y, 0.0) + Vec3::new(homes[7].x, homes[7].y, 0.0)).normalized();
+        let (speed, la) = (44.0, f64::to_radians(17.0));
+        let ball = typical_ball(&fx.env, Vec3::new(0.0, 0.5, 1.0), gap * (speed * m::cos(la)) + Vec3::new(0.0, 0.0, speed * m::sin(la)));
+        let (mut dropped, mut held, mut running) = (0, 0, 0);
+        let mut seen = Vec::new();
+        for key in 0..24u64 {
+            let mut inp = input(&fx, vec![
+                RunnerIn { id: fx.st.batter, base: 0, speed: 8.2, tau_s: RUNNER_TAU },
+                RunnerIn { id: R, base: 1, speed: 8.2, tau_s: RUNNER_TAU },
+            ]);
+            inp.ball = ball;
+            inp.seed = key;
+            let mut st = fx.st.clone();
+            let out = simulate_live(&LiveInput { record: true, ..inp }, &mut st);
+            let first_touch = out.facts.iter().find_map(|f| match f {
+                Input::BallTouched { t, what: Touch::Ground { .. } } => Some((*t, true)),
+                Input::GloveSecured { t, .. } => Some((*t, false)),
+                _ => None,
+            });
+            let Some((t_down, true)) = first_touch else { continue };
+            dropped += 1;
+            let track = &out.actors.iter().find(|(id, _)| *id == R).unwrap().1;
+            let speed_at = |t: f64| {
+                let w = track.windows(2).find(|w| w[1].0 >= t).unwrap();
+                (w[1].1 - w[0].1).norm() / (w[1].0 - w[0].0)
+            };
+            // He held: slower than a run somewhere in the first second and a half.
+            if (1..=6).any(|i| speed_at(inp.t_contact + 0.25 * i as f64) < 4.0) {
+                held += 1;
+                let v = speed_at(t_down);
+                seen.push(v);
+                running += u32::from(v > 6.0);
+            }
+        }
+        assert!(dropped >= 20, "the liner dropped in {dropped} of 24");
+        assert!(held >= 12, "he held partway on only {held} of {dropped} drops");
+        assert_eq!(running, held, "speed at the landing on the drops he held on: {seen:.1?}");
     }
 
     // A runner holding partway while a fly is in the air creeps out at a shuffle's pace and
