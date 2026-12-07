@@ -1,6 +1,7 @@
 //! Diagnostics: outcome of synthetic batted balls by launch angle, bases empty, through the
 //! live play (`live::simulate_live`, the routine games use; average fielders, no pitch or
-//! swing seen, so nobody leans at contact).
+//! swing seen, so nobody leans at contact). `secured` counts the first fielding of each ball
+//! only (before 2026-12-07 the old lab simulator counted every catch, throws included).
 use bb_game::live::{LiveInput, simulate_live};
 use bb_game::play::{FielderAttrs, RunnerIn};
 use bb_math::units::{DEG, MPH, RPM};
