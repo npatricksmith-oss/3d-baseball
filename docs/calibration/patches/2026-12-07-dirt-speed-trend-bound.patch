@@ -1,0 +1,13 @@
+diff --git a/sim/crates/bb_physics/src/ground.rs b/sim/crates/bb_physics/src/ground.rs
+index 8f568d2..c5d7f78 100644
+--- a/sim/crates/bb_physics/src/ground.rs
++++ b/sim/crates/bb_physics/src/ground.rs
+@@ -466,6 +466,8 @@ pub fn bounce(env: &FlightEnv, s: BallState, surf: &Surface, tilt: (f64, f64)) -
+             // Ploughing (physics-spec §9.2): the tangential velocity and the spin lose the same
+             // fraction, so a ball that left rolling still rolls.
+             let keep = (1.0 - surf.plough * cn).clamp(0.0, 1.0);
++            // TRIAL (bound only): Brosnan 2007 Table 4 dirt speed trend imposed below 40.2 m/s.
++            let keep = if surf.plough == PLOUGH_DIRT && std::env::var("BB_DIRT_TREND").is_ok() { keep * (s.v.norm() / 40.2).min(1.0).powf(0.587) } else { keep };
+             let vn = n * out.b1.v.dot(n);
+             let v = vn + (out.b1.v - vn) * keep;
+             BallState { r: Vec3::new(s.r.x, s.r.y, env.ball.radius), v, w: out.b1.w * keep }
