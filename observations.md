@@ -181,4 +181,12 @@ Fielding:
 
 # Added 2026-12-06
 
-- [ ] Seed 67906, play 10: "the right fielder seemed to circle around instead of going to where the ball would likely fall" *Saved play kept (2026-12-06); not looked at yet. On the task list after the home run item.*
+- [ ] Seed 67906, play 10: "the right fielder seemed to circle around instead of going to where the ball would likely fall" *Saved play kept (2026-12-06); not looked at yet. Next on the task list.*
+- [ ] Seed 67906, play 17: "runner slid back into first for no reason" *Saved play kept (2026-12-06); not looked at yet.*
+- [ ] Seed 67906, play 22: "would like to see the first baseman's stretch momentum take him off first base from time to time, especfially on a close play. First baseman stretches far to recieve the ball, then steps toward his momentum." *Saved play kept (2026-12-06); not built.*
+- [ ] Seed 67906, play 23: "the camera does not track the play smoothly" *Saved play kept (2026-12-06); not looked at yet.*
+- [ ] Seed 67906, play 23: "the zoom back (during throw to infield) should only zoom far enought to see the lead runner" *Saved play kept (2026-12-06); not built.*
+- [ ] Seed 67906, play 25: "there is a prolongued unnatural pause after a pitch is caught by the catcher. It should be smooth, with each player moving independently" *Saved play kept (2026-12-06); not looked at yet.*
+- [ ] Seed 67906, play 31: "Fielders seem to be standing upright when throwing" *Saved play kept (2026-12-06); not looked at yet.*
+- [ ] Seed 67906, play 36: "Need explanation what happened on this play with the ball along the 3rd base line." *Saved play kept (2026-12-06); not looked at yet: you are owed an explanation.*
+- [ ] Seed 67906, play 50: "need explanation about what happened on this play with the centerfielder missing the ball. Is this natural?" *Saved play kept (2026-12-06); not looked at yet: you are owed an explanation.*

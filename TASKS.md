@@ -1,6 +1,6 @@
 # Task List
 
-**Last updated:** 2026-12-06 (home run camera merged; the right fielder's route is next)
+**Last updated:** 2026-12-06 (home run camera merged)
 
 What is next and what is open. Other files hold the rest:
 
@@ -19,7 +19,7 @@ Status: `[ ]` not started · `[~]` partly done · `[?]` needs an owner decision
 
 **State.** Main: home run camera, rundown and caught runners (cloud, `880683f`), wall catch, ball shadow, stretch, bat to the plate; crossing belief honest ([note §40](docs/calibration/2026-12-01-plate-discipline-remeasure.md)). Runs 3.71 [3.64]; K 19.2%, BB 11.9% before the runner merge.
 
-**Next, in order.** First the owner's items below (the right fielder's route). Then: he still swings halfway 4.5 cm nearer the plate than MLB at every count (chases 18%, MLB 28; K 3 low, BB 3.5 high; §40). Leads: an edge swing's and a called strike's worth to him (§31); what an MLB hitter knows at commit. Not explained (§40): why his line to the crossing moves swinging strikeouts; HR/PA +0.2. Deferred: he over-believes "strike" 1–3 points; movement errors linked across–height; strike-belief test by pitcher hand; type-read review P3-3, P3-6; anchor review P3-4; `ANCHOR` unsourced (§39); spin likelihood (§38); integer-tick sampler; heart-swing test; check-swing stop; `CURVE_WEBER` 0.15/0.40.
+**Next, in order.** First the owner's items below. Then: he still swings halfway 4.5 cm nearer the plate than MLB at every count (chases 18%, MLB 28; K 3 low, BB 3.5 high; §40). Leads: an edge swing's and a called strike's worth to him (§31); what an MLB hitter knows at commit. Not explained (§40): why his line to the crossing moves swinging strikeouts; HR/PA +0.2. Deferred: he over-believes "strike" 1–3 points; movement errors linked across–height; strike-belief test by pitcher hand; type-read review P3-3, P3-6; anchor review P3-4; `ANCHOR` unsourced (§39); spin likelihood (§38); integer-tick sampler; heart-swing test; check-swing stop; `CURVE_WEBER` 0.15/0.40.
 - **Delivery:** rebuilt 12-01; owner to watch.
 - Swing motion: per-batter stance, style; no strip frame of recovery, check swing.
 
@@ -29,8 +29,8 @@ Status: `[ ]` not started · `[~]` partly done · `[?]` needs an owner decision
 
 ## Owner's items first (2026-12-05)
 
-- [ ] **Right fielder circles round to a fly** (saved play 67906/10): check his route and landing read. Sim.
-- Built 2026-12-06, not yet watched: wall catch (25424/106), ball shadow, the stretch, bat to the plate, home run camera (2.5 s on the ball past the wall; no bounce in the seats). Left: thrower and runners time a force to the bag, not the stretch (0.06 s); nobody on deck; [wall-catch](docs/reviews/2026-12-06-codex-wall-catch-review.md) and [stretch](docs/reviews/2026-12-06-codex-stretch-review.md) review P3s.
+- [ ] **Owner's nine saved plays, seed 67906** (12-06; his words in observations.md), in order: 10 RF circles to a fly; 17 runner slides back to first; 36, 50 to explain; 31 upright throws; 22 stretch carries 1B off the bag; 25 pause after the catch; 23 camera not smooth, zoom-back.
+- Built 2026-12-06, not yet watched: wall catch (25424/106), ball shadow, the stretch, bat to the plate, home run camera. Left: thrower and runners time a force to the bag, not the stretch (0.06 s); nobody on deck; [wall-catch](docs/reviews/2026-12-06-codex-wall-catch-review.md) and [stretch](docs/reviews/2026-12-06-codex-stretch-review.md) review P3s.
 
 ---
 
