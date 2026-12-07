@@ -64,3 +64,17 @@ Same 600 games against Retrosheet 2024 (`analysis/retrosheet/runners_on_bip.py`)
 | 2 out, second baseman | 13.3 / 8.7 / 77.7 | 16.1 / 8.5 / 75.1 |
 
 The runner is not slow (0–1 out matches). With two out the fielder chooses first where MLB fielders choose the force at second when they are near second or moving toward it. Also: the sim has about 50% more forced-runner chances per game than MLB (2,907 against 1,928 at 0–1 out per 600 games): more runners on first and more ground balls; not looked at here.
+
+## 7. Why the fielders take first with two out
+
+`examples/two_out_force_probe.rs` (150 games, seed set 0): with two out and a runner on first, an infielder's first choice and his own margins for the two outs. Every infielder believes both outs sure on most of these plays (shortstop 87 of 145), and then takes the batter at first 73 times out of 87. The cause is the rule for a tie: the value of an out is the square of its believed chance times its weight; with two out every out weighs the same and a chance saturates at 1 for a margin over about 0.5 s, so the two tie, and the tie goes to the larger margin, which is nearly always first (the batter is the farther runner from his base). The force at second's ball usually gets there sooner.
+
+What MLB fielders do (Retrosheet 2024, `analysis/retrosheet/throw_choice_two_out.py`; first throw on an infield ground ball with a runner on first, two out; to first / force at second, with the error rate on each):
+
+| Fielder | To first | Force at second |
+|---|---|---|
+| Second baseman | 1,020 (0.2% errors) | 95 (5.0%) |
+| Third baseman | 603 (2.4%) | 320 (0.6%) |
+| Shortstop | 527 (0.9%) | 543 (2.7%) |
+
+A rule of "the out that comes sooner" when both are sure would give, on the same plays: shortstop 62% to second (MLB 51%), third baseman about 40% (35%), but second baseman 34% (9%), first baseman 17% (about 1%) and pitcher 12% (about 1%). The errors do not explain MLB's choice either: the shortstop's feed fails more often than his throw to first. So no rule found yet has a source; the choice needs the owner (Q115).
