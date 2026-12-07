@@ -11961,7 +11961,7 @@ mod tests {
         let mut st = fx.st.clone();
         let mut sim = new_sim(&inp, &mut st);
         sim.f[CF].pos = Vec3::new(0.0, 80.0, 0.0);
-        loose_ball(&mut sim, 1.5, Vec3::new(-11.0, 80.0 - pass_m, 0.04), Vec3::new(6.0, 0.0, 0.0));
+        loose_ball(&mut sim, 1.5, Vec3::new(-3.0, 80.0 - pass_m, 0.04), Vec3::new(6.0, 0.0, 0.0));
         sim.f[CF].role = Role::Chase;
         sim.f[CF].dove = true;
         sim.f[CF].ready_at = 1.0 + DIVE_GETUP_S;
