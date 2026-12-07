@@ -88,3 +88,26 @@ By Retrosheet's hit location (two out, runner on first; share of first throws th
 **The exchange.** Statcast measured a second baseman's exchange (ball into the glove to the release) on plays where the batter was out and he had the assist, regular grounders and double-play pivots together: Major League average 1.2 s in 2016, the quickest of 68 second basemen 1.02 s (Pedroia), the slowest above 1.4 s ([MLB.com, Petriello, 2016-11-21](https://www.mlb.com/news/verlander-and-buxton-lead-2016-statcast-team-c209343802)); the quickest infielder in 2015 averaged 1.11 s (Goins; [MLB.com 2016 preview](https://www.mlb.com/news/2016-mlb-preview-30-statcast-stats-on-30-teams-c169652110)). The sim on the same plays (`exchange_probe`, 150 games): second baseman 0.78 s mean (0.68 median), shortstop 0.72, third baseman 0.73, first baseman 1.36, pitcher 0.82. **The sim's infielders let the ball go about 0.45 s sooner than the MLB average and sooner than the quickest MLB second baseman's season average.** Their set exchange, 0.65 s, is the quickest a player managed in the lab (Kita 2014), used as his ordinary exchange.
 
 **Trial (not kept):** infielders' set exchange 1.2 s, the hurried floor kept at 0.565 s (`RUSH_MIN_FRAC` 0.47). Second baseman's game exchange then 1.26 s (MLB 1.2). 300 games, seed set 0, before → trial (MLB): runner on second put out at third on balls to the first baseman 4.3 → 0% (0.3); he stays 8.5 → 15.6% (7.0); two-out force at second 5.1 → 4.4% (23.5); 0–1-out force 67.3 → 61.3% (66.1); infield plays with two or more outs 7.1 → 2.0% of ground balls; runs 3.83 → 4.18; GB hit .276 → .298. Every pivot and relay scales with the set exchange, so double plays nearly vanish. So the whole slow-down is not the fix: the exchange needs its own figures by kind of play (a routine throw with time in hand, a hurried one, a pivot, a flip) before it can change.
+
+## 9. MLB exchange timed from video, by kind of play (owner Q116 A)
+
+Method: 2024 regular-season infield outs and double plays from Savant's pitch data, matched to MLB highlight clips (`analysis/video/find_if_clips.py`), frame strips at 1/30 s around the fielder (`analysis/video/multi.py`, clips 59.94 fps). Catch = first frame the ball is in the glove; release = first frame the arm is through with the ball gone. Each time is good to about ±0.05 s; a clip is skipped where the camera is too wide to see the glove. Highlight clips favour notable plays, so this is not a random sample.
+
+| Kind | Clip (2024) | Catch → release (s) |
+|---|---|---|
+| Routine throw to first, 2 out | SS De La Cruz, 82 mph grounder behind second | 1.07 |
+| Routine throw to first | 3B R. Lewis, 102 mph, charging | 0.95 |
+| Routine throw to first | 3B Barger | 0.89 |
+| Routine throw to first | SS Schuemann, 60 mph slow roller (hurried) | 0.57 |
+| Routine throw to first | 3B Berti, 59 mph | 1.2 |
+| Double-play pivot at second | 2024-04-11, SS Witt (feed Loftin 2B) | 0.40 |
+| Double-play pivot at second | 2024-09-07 clip | 0.45 |
+| Double-play pivot at second | 2024-07-19 clip | 0.42 |
+| Double-play pivot at second | 2024-05-20 clip | 0.32 |
+| Double-play pivot at second | clip D11 (receipt unclear) | about 0.6 |
+
+Routine throws: mean 0.94 s, middle 0.95 s (n = 5; the quick one is a hurried slow roller). Pivots: middle 0.42 s (n = 5). The routine figure agrees with Statcast's 2016 average for second basemen (1.2 s, §8), which mixes pivots in and counts the whole assist.
+
+The sim (`exchange_probe`, 150 games, mean / middle): fielded grounders, shortstop 0.72 / 0.67 s, third baseman 0.73 / 0.67, second baseman 0.78 / 0.68; pivots (ball received from a teammate), second baseman 0.73 / 0.70, shortstop 0.84 / 0.85.
+
+**Result.** The two kinds are wrong in opposite directions: the sim's routine throw leaves about 0.25 s too soon, and its pivot about 0.3–0.4 s too late. Both come from one figure: the pivot clock is a fraction (0.7) of the set exchange, plus turn and footwork, so the trial in §8 that slowed the routine throw also slowed the pivot and lost the double plays. A fix needs the two set apart: the routine set exchange near 0.95 s and the pivot near 0.42 s, each from these times.
