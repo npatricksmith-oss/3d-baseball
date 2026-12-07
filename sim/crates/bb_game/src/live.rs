@@ -178,9 +178,10 @@ const TAG_HOPELESS_P: f64 = 0.1;
 const RELAY_READ_S: f64 = 0.6;
 /// A runner's belief of how soon the man taking a throw at the base he stands on can have
 /// it on its way to his next base, s: that man's quickest, a hurried release
-/// (`throwing::RUSH_MIN_FRAC`) of a grade-50 infielder's set exchange on a bag (0.7 of
-/// `INFIELD_TRANSFER_50_S`, as `RELAY_TRANSFER_FRAC`): 0.27 s. League knowledge of the
-/// fielders' own model; no new parameter (agent-models §6.4, a quick return throw).
+/// (`throwing::RUSH_MIN_FRAC`, 1: hurrying skips only footwork) of a grade-50 infielder's set
+/// exchange on a bag (0.7 of `INFIELD_TRANSFER_50_S`, as `RELAY_TRANSFER_FRAC`): 0.455 s (0.27 s
+/// before the hurry floor was sourced, 2026-12-07). League knowledge of the fielders' own
+/// model; no new parameter (agent-models §6.4, a quick return throw).
 const QUICK_RETURN_S: f64 = throwing::RUSH_MIN_FRAC * RELAY_TRANSFER_FRAC * throwing::INFIELD_TRANSFER_50_S;
 /// A runner's belief of what a cut costs: how much later than a straight throw the ball
 /// reaches his base when the throw was sent to another base and the cutoff man takes it on
@@ -21795,17 +21796,26 @@ mod tests {
     }
 
     /// The batter's time to first that leaves the shortstop of [`shortstop_to_first`]
-    /// `margin_s` in hand if he lets go as early as he can, on balance or not.
+    /// `margin_s` in hand if he lets go as early as he can (his exchange, 0.65 s: hurrying
+    /// skips only footwork, `RUSH_MIN_FRAC`): fully hurried and off balance, or on balance,
+    /// where his earliest release is his set one at full arm.
     fn eta_for_margin(margin_s: f64, off_balance: bool) -> f64 {
         let d = (base_pos(1) - Vec3::new(-8.0, 38.0, 0.0)).norm();
         // The shortstop's arm: Statcast's 86.1 mph × 0.44704 = 38.490 m/s (agent-models §10).
-        let v = 38.490 * if off_balance { 0.82 } else { 0.90 };
-        0.6 * 0.65 + throw_time(v, d) + 0.05 + margin_s
+        let v = 38.490 * if off_balance { 0.82 } else { 1.0 };
+        0.65 + throw_time(v, d) + 0.05 + margin_s
     }
 
-    // Owner backlog A3, agent-models §5.5. An average infielder's catch-to-release is 0.65 s;
-    // the earliest he can let go is 0.6 of it, 0.39 s. With three seconds on the runner he
-    // gets set and throws at 0.65 s, unhurried.
+    /// Moving away from first at this speed he owes a plant that he can skip by hurrying, and
+    /// at his earliest release he still carries more than the free speed (7 − 4.75 × 0.65 =
+    /// 3.9 m/s against 3.2): fully off balance.
+    fn away_from_first(speed: f64) -> Vec3 {
+        (Vec3::new(-8.0, 38.0, 0.0) - base_pos(1)).normalized() * speed
+    }
+
+    // Owner backlog A3, agent-models §5.5. An average infielder's catch-to-release is 0.65 s,
+    // and he cannot let go sooner (`RUSH_MIN_FRAC`): a hurry skips only footwork. With three
+    // seconds on the runner he gets set and throws at 0.65 s, unhurried.
     #[test]
     fn a_fielder_with_time_gets_set_before_he_throws() {
         let (sim, after) = shortstop_to_first(3.0, Vec3::ZERO);
@@ -21813,25 +21823,27 @@ mod tests {
         assert_eq!(sim.out.hurry, vec![(0.0, false)]);
     }
 
-    // With only a tenth of a second in hand at his quickest, he lets go as early as he can.
+    // Moving away, with only a tenth of a second in hand at his quickest, he skips his plant
+    // and lets go as early as he can: at his exchange, 0.65 s, not at his set time.
     #[test]
     fn a_fielder_short_of_time_hurries_his_throw() {
-        let (sim, after) = shortstop_to_first(eta_for_margin(0.10, false), Vec3::ZERO);
-        assert!(after >= 0.39 - 1e-9 && after < 0.39 + DT + 1e-9, "let go after {after:.3} s");
+        let (sim, after) = shortstop_to_first(eta_for_margin(0.10, true), away_from_first(7.0));
+        assert!(after >= 0.65 - 1e-9 && after < 0.65 + DT + 1e-9, "let go after {after:.3} s");
         let (hurry, off) = sim.out.hurry[0];
-        assert!(hurry > 0.93 && !off, "hurry {hurry:.2}");
+        assert!(hurry > 0.85 && off, "hurry {hurry:.2}");
     }
 
-    // In between he uses the time he has: 0.35 s in hand at his quickest, 0.25 s kept, so
-    // he has a tenth to spend. Waiting also gives him his arm back (a set throw of 33 m
-    // gets there about 0.1 s sooner than a fully hurried one), so each 0.1 s he waits
-    // costs him only about half of it: he lets go some 0.2 s after his earliest, mostly set.
+    // In between he uses the time he has: moving away, 0.35 s in hand at his quickest, 0.25 s
+    // kept, so he has a tenth to spend. Waiting also gives him his arm back (a set throw of
+    // 33 m gets there about 0.1 s sooner than a fully hurried one off balance), so each 0.1 s
+    // he waits costs him only part of it: he lets go after his earliest and before he is set.
     #[test]
     fn a_fielder_uses_the_time_he_has() {
-        let (sim, after) = shortstop_to_first(eta_for_margin(0.35, false), Vec3::ZERO);
-        assert!(after > 0.39 + 0.11 && after < 0.65 - 0.03, "let go after {after:.3} s");
+        let (sim, after) = shortstop_to_first(eta_for_margin(0.35, true), away_from_first(7.0));
+        let set = 0.65 + law_stop_s(7.0) - law_stop_s(throwing::PLANT_FREE_MPS);
         let hurry = sim.out.hurry[0].0;
-        assert!(hurry > 0.1 && hurry < 0.6, "hurry {hurry:.2}");
+        assert!(after > 0.65 + 0.11 && after < set - 0.03, "let go after {after:.3} s, set at {set:.3}, hurry {hurry:.2}");
+        assert!(hurry > 0.05 && hurry < 0.9, "hurry {hurry:.2}");
     }
 
     // Taking the ball moving away from first at 5 m/s he must stop before he plants (agent-
@@ -21847,19 +21859,20 @@ mod tests {
         assert_eq!(sim.out.hurry, vec![(0.0, true)]);
     }
 
-    // The same hurried throw on balance and off it draws the same noise (same seed, play,
-    // thrower and throw number), so the two differ exactly by the model's factors: fully
-    // hurried, speed 0.90 against 0.82 of his arm, and direction error ×2 against ×3.
+    // The same throw on balance and hurried off balance draws the same noise (same seed, play,
+    // thrower and throw number), so the two differ exactly by the model's factors. On balance
+    // he has no footwork to skip, so his quickest throw is set (hurry 0: full arm, direction
+    // error ×1); off balance and fully hurried, 0.82 of his arm and ×3.
     #[test]
     fn an_off_balance_hurried_throw_is_slower_and_wilder() {
         let from = Vec3::new(-8.0, 38.0, 0.0);
-        // Moving away at 6 m/s he still carries more than the free speed at his earliest
+        // Moving away at 7 m/s he still carries more than the free speed at his earliest
         // release, so he is fully off balance (the drift term's weight is 1).
-        let away = (from - base_pos(1)).normalized() * 6.0;
+        let away = (from - base_pos(1)).normalized() * 7.0;
         let thrown = |off: bool| {
             let (sim, after) = shortstop_to_first(eta_for_margin(0.05, off), if off { away } else { Vec3::ZERO });
             let (hurry, was_off) = sim.out.hurry[0];
-            assert!(was_off == off && after < 0.39 + DT + 1e-9, "after {after:.3}");
+            assert!(was_off == off && after < 0.65 + DT + 1e-9, "after {after:.3}");
             let (_, v) = sim.ball_at(sim.t);
             // Signed angle off the line from his hand to the bag.
             let line = base_pos(1) - throw_release_point(from, base_pos(1), bb_observe::Hand::Right);
