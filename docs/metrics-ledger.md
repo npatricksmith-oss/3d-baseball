@@ -31,7 +31,7 @@ Numbers are only comparable within one seed set and game count. The standard set
 
 *Update 2026-12-07 (infielders' exchange with time in hand 0.93 s, from MLB video and Statcast; branch, not merged): runs 3.83 → 4.03 [3.81 → 4.01]; GB hit .287 [.296]; double plays 11.1% of chances; runner from second out at third on balls to first 5.7 → 1.1% (MLB 0.3%). See the newest row in §3.*
 *Update 2026-12-07 (reach, stretch and dive sourced; the dive's lunge 0.3 → 0.5 s): runs 3.83 → 3.84 [3.81 → 3.83]; dives 2.2 → 2.0 a game. See the newest row in §3.*
-*Update 2026-12-07 (no jump in the glove's error at the reach; branch, not merged): runs 4.03 → 3.92 [4.03 → 4.01], within noise; catches by a stretch 131 → 150 in 600 games. See the newest row in §3.*
+*Update 2026-12-07 (no jump in the glove's error at the reach; merged to main 2026-12-07, owner OK): runs 4.03 → 3.92 [4.03 → 4.01], within noise; catches by a stretch 131 → 150 in 600 games. See the newest row in §3.*
 
 *Update 2026-12-07 (hurried release: the fielder skips his hop, `RUSH_MIN_FRAC` 0.6 → 0.88 over two rows): runs 3.76 → 3.83 [3.71 → 3.81]; K% 19.4 [19.2]; BB% 11.7 [11.9]; GB hit .276 [.269 → .276]; double plays 11.4 → 11.1% of chances; forced out at second 43.0 → 41.0% (MLB 49.6%). See the two newest rows in §3.*
 
