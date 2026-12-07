@@ -2429,6 +2429,16 @@ fn visible_target(r: &Runner, params: throwing::ChoiceParams) -> Option<u8> {
     params.runner_target(r.s, r.direction * r.v, BASE_L)
 }
 
+/// The base runner `r` is going for, as another runner expects it: the batter-runner, until
+/// he reaches first, runs for first (he must: OBR 5.05(a), 5.09(b)), whether or not he is yet
+/// out of the box and moving; any other runner, the base he is visibly heading for.
+fn expected_target(r: &Runner, params: throwing::ChoiceParams) -> Option<u8> {
+    if r.start == 0 && r.s < BASE_L - params.on_bag_m && r.direction >= 0.0 {
+        return Some(1);
+    }
+    visible_target(r, params)
+}
+
 /// Position on the base path at distance `s` from home.
 /// How far up the first-base line the batter joins it from his box, m [E].
 const BOX_EXIT_M: f64 = 4.0;
@@ -8794,7 +8804,7 @@ impl<'a> Sim<'a> {
             if j == k || self.runner_sees_out(k, o) || o.scored || o.overrun != OverrunPhase::None {
                 continue;
             }
-            let Some(base) = visible_target(o, params) else { continue };
+            let Some(base) = expected_target(o, params) else { continue };
             if base == b {
                 continue;
             }
@@ -13137,6 +13147,38 @@ mod tests {
         assert!(at.x < 0.0 && (left - direct).abs() < 1e-9, "left side at ({:.1}, {:.1}): {left:.2} s against the straight throw's {direct:.2} s", at.x, at.y);
         let (right, direct, at) = pickup(1.0);
         assert!(at.x > 0.0 && at.y > RUBBER_Y_M && right > direct + 0.5, "right side at ({:.1}, {:.1}): {right:.2} s against the straight throw's {direct:.2} s", at.x, at.y);
+    }
+
+    // A ball behind the runner on second at his first look, `RUNNER_CONTACT_REACT_S` after
+    // contact: the batter is still at his box, finishing his swing and not yet moving at a
+    // visible speed (in games he is about 0.7 m behind the plate at 0.5 m/s then). The runner
+    // still knows the batter must run to first (OBR 5.05(a), 5.09(b)), so the defense's best
+    // play is there and the ball reaches third only after it. Before 2026-12-07 he counted the
+    // batter in only once he was past the plate and moving, so at his first look the straight
+    // throw to third was his to beat, and he held on 27-37% of grounders to the first and
+    // second basemen (MLB 2024: 1-3%; right-side note).
+    #[test]
+    fn a_runner_on_second_counts_on_the_batter_running_from_his_box() {
+        const R: AgentId = 8;
+        let fx = fixture(&[(R, 2)]);
+        let inp = input(&fx, vec![
+            RunnerIn { id: fx.st.batter, base: 0, speed: 8.2, tau_s: RUNNER_TAU },
+            RunnerIn { id: R, base: 2, speed: 8.2, tau_s: RUNNER_TAU },
+        ]);
+        let mut st = fx.st.clone();
+        let mut sim = new_sim(&inp, &mut st);
+        sim.t = inp.t_contact + RUNNER_CONTACT_REACT_S;
+        assert!(sim.r[0].s < 0.0 && sim.r[0].v < 0.5, "the batter starts in his box, at rest: s {:.2}, v {:.2}", sim.r[0].s, sim.r[0].v);
+        (sim.r[1].s, sim.r[1].v, sim.r[1].direction) = (2.0 * BASE_L + 5.7, 3.0, 1.0);
+        let r = fx.env.ball.radius;
+        let to = Vec3::new(10.0, 36.0, 0.0);
+        let v = to * (25.0 / to.norm());
+        let path = batted_path_dt(&fx.env, &fx.field, BallState { r: Vec3::new(0.0, 0.6, r), v, w: Vec3::ZERO }, sim.t, AGENT_DT, |_, _| (0.0, 0.0));
+        let (tf, at) = sim.believed_field_intercept(&path).expect("an infielder fields it");
+        let third = base_pos(3);
+        let direct = tf + TYPICAL_TRANSFER + typical_throw_time(m::hypot(third.x - at.x, third.y - at.y), sim.cut_seen(None, at, 3));
+        let expected = sim.pickup_time_to(1, 3, sim.t + 1.5, &path);
+        assert!(at.x > 0.0 && at.y > RUBBER_Y_M && expected > direct + 0.5, "right side at ({:.1}, {:.1}): {expected:.2} s against the straight throw's {direct:.2} s", at.x, at.y);
     }
 
     // A fielder already running keeps his speed into a replan. At 6 m/s he covers 3.27 m in
