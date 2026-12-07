@@ -10383,6 +10383,10 @@ impl<'a> Sim<'a> {
         if since < su.earliest_s {
             return;
         }
+        // DIAG (two-out choice): the table as he first can let the ball go.
+        if since < su.earliest_s + DT - 1e-9 {
+            self.trace_choice(by, "decide", b, through, best, &options);
+        }
         if since < su.set_s {
             // A force with a second out behind it that he would try (a force continuation): the
             // feed is a race for that one too, so he lets it go as soon as that gets it there
