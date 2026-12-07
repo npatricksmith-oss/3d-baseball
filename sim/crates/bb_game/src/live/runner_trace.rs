@@ -38,7 +38,20 @@ pub struct BaseLook {
     pub ball_thrown: bool,
 }
 
+/// A catch look at a ball on its first flight (agent-models §6.3): his catch score, the
+/// score the same look gives with no read error drawn (his doubt kept), and his state.
+#[derive(Clone, Copy, Debug)]
+pub struct FlyLook {
+    pub runner: u16,
+    pub t: f64,
+    pub score: f64,
+    pub clean_score: f64,
+    /// 0 first look, 1 holding partway, 2 going on, 3 tagging up.
+    pub state: u8,
+}
+
 thread_local! {
+    static FLY: RefCell<Vec<FlyLook>> = const { RefCell::new(Vec::new()) };
     static ON: Cell<bool> = const { Cell::new(false) };
     static TICKS: RefCell<Vec<Tick>> = const { RefCell::new(Vec::new()) };
     static LOOKS: RefCell<Vec<BaseLook>> = const { RefCell::new(Vec::new()) };
@@ -50,6 +63,15 @@ pub(super) fn enabled() -> bool {
 
 pub(super) fn push(tick: Tick) {
     TICKS.with_borrow_mut(|ticks| ticks.push(tick));
+}
+
+pub(super) fn push_fly(look: FlyLook) {
+    FLY.with_borrow_mut(|looks| looks.push(look));
+}
+
+/// The catch looks recorded since the last call (only while a capture is on).
+pub fn take_fly_looks() -> Vec<FlyLook> {
+    FLY.with_borrow_mut(core::mem::take)
 }
 
 pub(super) fn push_look(look: BaseLook) {
@@ -72,6 +94,7 @@ pub fn capture_with_looks<T>(f: impl FnOnce() -> T) -> (T, Vec<Tick>, Vec<BaseLo
             ON.with(|on| on.set(false));
             TICKS.with_borrow_mut(Vec::clear);
             LOOKS.with_borrow_mut(Vec::clear);
+            FLY.with_borrow_mut(Vec::clear);
         }
     }
     let _guard = Guard;

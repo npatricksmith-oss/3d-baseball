@@ -4739,6 +4739,27 @@ impl<'a> Sim<'a> {
         paths.iter().flatten().map(|read| read.score).sum::<f64>() / paths.len() as f64
     }
 
+    /// Records a catch look for the opt-in runner trace: his score and the score the same look
+    /// gives with no read error drawn.
+    fn trace_fly_look(&self, k: usize, score: f64, state: u8) {
+        if !runner_trace::enabled() {
+            return;
+        }
+        let mut clean = ContactLook {
+            motion: self.ball_at(self.t),
+            from: self.runner_pos(&self.r[k]),
+            t: self.t,
+            view: (self.t - self.inp.t_contact).max(0.0),
+            contact_since: self.public_contact_since(),
+            rolling: seen_rolling(self.ball_at(self.t), self.inp.env.ball.radius),
+            seen: None,
+            axis: None,
+        };
+        clean = clean.with_seen(self.r[k].catch_look.filter(|prev| clean.contact_since.is_some_and(|now| now > prev.since)));
+        let clean_score = Self::catch_score(&self.runner_catch_paths(clean));
+        runner_trace::push_fly(runner_trace::FlyLook { runner: self.r[k].id, t: self.t - self.inp.t_contact, score, clean_score, state });
+    }
+
     #[cfg(test)]
     fn runner_catch_probability(&self, pred: &BallPath) -> f64 {
         self.runner_catch_read(pred).map_or(0.0, |read| read.score)
@@ -4862,6 +4883,7 @@ impl<'a> Sim<'a> {
         self.r[k].catch_look = look.kept();
         let paths = self.runner_catch_paths(look);
         let score = Self::catch_score(&paths);
+        self.trace_fly_look(k, score, 0);
         if score >= self.tag_confidence(k) && self.tag_is_hopeless(k, &paths) {
             // A catch, but a tag-up gains nothing: partway, as far as he can get back from
             // (agent-models §6.3), and he keeps watching.
@@ -4996,6 +5018,7 @@ impl<'a> Sim<'a> {
         let paths = self.runner_catch_paths(look);
         let score = Self::catch_score(&paths);
         let next = Some((self.t + RUNNER_FLY_LOOK_S, n + 1));
+        self.trace_fly_look(k, score, if tagging { 3 } else if holding { 1 } else { 2 });
         if tagging {
             self.r[k].fly_look = next;
             if score <= 1.0 - RUNNER_CATCH_CONFIDENCE {
