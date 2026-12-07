@@ -145,6 +145,7 @@ Check the code again before starting one.
 - [ ] **R11:** Audit OBR citations and interpretations, including three-batter minimum at inning boundaries, mound visits, the infielder definition on throw awards and walk-off base credit.
 - [ ] Compare the flight coefficients to the current Trajectory Calculator spreadsheet, including total vs transverse spin in drag (physics-spec §4.2).
 - [ ] Source the wood-bat COR by contact station and impact speed, baseball inertia factor, and turf/dirt bounce and rolling parameters (physics-spec §2, §8.2, §9.1).
+  - Dirt first-bounce pace against speed checked 2026-12-07 (note calibration/2026-12-07-dirt-pace-speed.md): one field only, no law fits it, no game effect; law kept. Open: skin bounces under 15° and dirt rolling are unmeasured.
 - [ ] Validate the existing A10 undercut spin sweep against published measurements over its offset range (physics-spec §14.2).
 - [ ] Add lighter/longer and heavier/end-loaded stock bats and revisit the typical 34-inch bat mass (physics-spec §6).
 - [ ] Revisit tangential restitution between 34 and 65 m/s if direct measurements become available (physics-spec §8.2.1).
