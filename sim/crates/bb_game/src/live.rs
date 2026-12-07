@@ -2074,6 +2074,10 @@ struct Fielder {
     /// (review 2026-12-06 P1-1): his own memory, held while he keeps the ball and the runner
     /// stays caught, so that his own step off a base does not take the play's worth away.
     rundown_value: Option<(usize, f64)>,
+    /// With two out, the out he chose between the routine one at first and a force elsewhere
+    /// (runner, base), at the first moment he could let the ball go (owner Q119): he keeps it
+    /// while he gets set, as long as it stays a play. Cleared when he takes the ball.
+    two_out_pick: Option<(usize, u8)>,
 }
 
 #[derive(Clone, Debug)]
@@ -8087,6 +8091,7 @@ impl<'a> Sim<'a> {
                 fd.set_quick = fd.a.transfer_quick;
                 fd.catch_vel = fd.vel;
                 fd.catch_seen_vel = fd.vel;
+                fd.two_out_pick = None;
                 fd.catch_heading = Some(toward(fd.vel).or(toward(-bv)).unwrap_or(Vec3::new(-fd.pos.x, -fd.pos.y, 0.0)));
                 fd.catch_received_throw = receiver.is_some();
                 fd.catch_shown_relay = receiver.is_some() && shown_relay;
@@ -10278,7 +10283,32 @@ impl<'a> Sim<'a> {
         // Equal values (p_out saturates to 1.0 for a second or more in hand, and with two out
         // every out weighs the same) go to the carry, which has no throw to miss, then to the
         // larger margin.
+        // With two out every out ends the inning, and the batter's out at first is the routine
+        // one: the first baseman is set on his bag. With it sure, a force elsewhere is taken
+        // only when it is clearly the easier out (owner Q119, 2026-12-07; agent-models §5.6):
+        // a sure carry against a throw, or this much time in hand there and the ball there this
+        // much sooner (`two_out_force_sure_s`, `two_out_force_sooner_s`); a sure carry to first
+        // keeps first. Before, the near-tie of two sure outs went to the larger margin, nearly
+        // always first: the force at second 1% of the time against MLB's 24%.
+        let two_out = self.st.outs >= 2;
+        let margin = |o: &holder::HolderOption| o.runner_at - o.ball_at;
+        let batter_k = self.r.iter().position(|r| r.start == 0);
+        let routine = move |o: &holder::HolderOption| two_out && o.base == 1 && Some(o.runner) == batter_k && margin(o) >= SAFE_MARGIN_S;
+        let force_elsewhere = |o: &holder::HolderOption| two_out && o.force && o.base > 1;
+        let force_wins = |x: &holder::HolderOption, f: &holder::HolderOption| {
+            if x.carry != f.carry {
+                x.carry && margin(x) >= SAFE_MARGIN_S
+            } else {
+                margin(x) >= fd.a.throw_choice.two_out_force_sure_s && x.ball_at + fd.a.throw_choice.two_out_force_sooner_s <= f.ball_at
+            }
+        };
         let better = |o: &holder::HolderOption, cur: &holder::HolderOption| {
+            if routine(cur) && force_elsewhere(o) {
+                return force_wins(o, cur);
+            }
+            if routine(o) && force_elsewhere(cur) {
+                return !force_wins(cur, o);
+            }
             if (o.value - cur.value).abs() > 1e-9 {
                 o.value > cur.value
             } else if o.carry != cur.carry {
@@ -10290,6 +10320,19 @@ impl<'a> Sim<'a> {
         let gate = |o: &holder::HolderOption| if fd.pivot && o.base == 1 && !o.carry && self.dp_turn_risk_free() { PIVOT_MIN_P } else { RACE_MIN_P };
         let best = options.iter().enumerate().filter(|(_, o)| o.p_out > gate(o))
             .fold(None, |best: Option<usize>, (i, o)| if best.is_none_or(|j| better(o, &options[j])) { Some(i) } else { best });
+        // The choice between the routine out and a force, once made, holds while he gets set
+        // (owner Q119): the times he chose on change as he waits, a real fielder's mind does
+        // not. Only while that out is still a play and the best is the other of the pair.
+        let best = match (self.f[by].two_out_pick, best) {
+            (Some((k, b)), Some(i)) if (routine(&options[i]) || force_elsewhere(&options[i])) && (options[i].runner, options[i].base) != (k, b) => options
+                .iter()
+                .enumerate()
+                .filter(|(_, o)| o.runner == k && o.base == b && o.carry == options[i].carry && o.p_out > gate(o) && (routine(o) || force_elsewhere(o)))
+                .map(|(j, _)| j)
+                .next()
+                .or(Some(i)),
+            _ => best,
+        };
         if let Some((k, lo, value)) = rundown
             && best.is_none_or(|i| options[i].value < value)
         {
@@ -10383,8 +10426,13 @@ impl<'a> Sim<'a> {
         if since < su.earliest_s {
             return;
         }
-        // DIAG (two-out choice): the table as he first can let the ball go.
+        // The table as he first can let the ball go: his two-out choice is made here (owner
+        // Q119; the "decide" trace record is for the choice probes).
         if since < su.earliest_s + DT - 1e-9 {
+            if best.is_some_and(|i| routine(&options[i]) || force_elsewhere(&options[i])) && options.iter().any(|o| routine(o)) && options.iter().any(|o| force_elsewhere(o)) {
+                let o = options[best.unwrap()];
+                self.f[by].two_out_pick = Some((o.runner, o.base));
+            }
             self.trace_choice(by, "decide", b, through, best, &options);
         }
         if since < su.set_s {
@@ -11274,6 +11322,7 @@ fn new_sim<'a>(inp: &'a LiveInput<'a>, st: &'a mut RulesState) -> Sim<'a> {
                 jog_in: false,
                 chase_runner: false,
                 rundown_value: None,
+                two_out_pick: None,
             }
         })
         .collect();
@@ -22705,6 +22754,52 @@ mod tests {
         assert!(first.p_out > 0.999 && step.p_out > 0.999, "fixture: both sure ({} and {})", first.p_out, step.p_out);
         sim.holder_act();
         assert!(matches!(sim.ball, Ball::Held { by: SS }) && sim.f[SS].carry_to == Some(2), "he steps on second: {:?} carry {:?}", sim.ball, sim.f[SS].carry_to);
+    }
+
+    /// Owner Q119 (2026-12-07): with two out the shortstop, set, 12 m from second at a deep
+    /// spot, the batter-runner 2.6 s from first and the runner from first `lead` s from second.
+    /// Returns his first throw's base and both options as he believed them then.
+    fn two_out_short_throw(lead: f64) -> (u8, holder::HolderOption, holder::HolderOption) {
+        const SS: usize = 5;
+        let fx = fixture(&[(5, 1)]);
+        let inp = input(&fx, vec![RunnerIn { id: fx.st.batter, base: 0, speed: 8.2, tau_s: bb_agents::running::LEAGUE_TAU_S }, RunnerIn { id: 5, base: 1, speed: 8.2, tau_s: bb_agents::running::LEAGUE_TAU_S }]);
+        let mut st = fx.st.clone();
+        st.outs = 2;
+        let mut sim = new_sim(&inp, &mut st);
+        sim.t = 3.0;
+        held_at(&mut sim, SS, base_pos(2) + Vec3::new(-10.0, 6.0, 0.0));
+        sim.f[2].pos = base_pos(1);
+        sim.f[3].pos = base_pos(2);
+        let to_first = (base_pos(1) - sim.f[SS].pos).normalized();
+        let fd = &mut sim.f[SS];
+        // Set long ago, square to first: no turn, no footwork, no hurry.
+        (fd.up_at, fd.set_base, fd.set_quick, fd.face, fd.catch_vel) = (1.0, fd.a.transfer, fd.a.transfer_quick, Some(to_first), Vec3::ZERO);
+        (sim.r[0].s, sim.r[0].v, sim.r[0].goal) = (BASE_L - 8.2 * 2.6, 8.2, 1);
+        (sim.r[1].s, sim.r[1].v, sim.r[1].goal) = (2.0 * BASE_L - 8.2 * lead, 8.2, 2);
+        let opts = sim.holder_options(SS);
+        let first = *opts.iter().find(|o| !o.carry && o.base == 1).expect("a throw to first");
+        let second = *opts.iter().find(|o| !o.carry && o.base == 2).expect("a throw to second");
+        sim.holder_act();
+        let Ball::Thrown { to_base, .. } = sim.ball else { panic!("no throw: {:?}", sim.ball) };
+        (to_base, first, second)
+    }
+
+    /// Owner Q119: with two out and both outs sure, a force at second that is clearly the
+    /// easier out (time in hand there and the ball there well before it would be at first) is
+    /// taken; one only just sure goes to the routine out at first. MLB shortstops took second
+    /// on 55% of these chances in 2024 (Statcast), 78% from a deep spot (Retrosheet); the sim
+    /// took it on 1% before, the tie going to first's larger margin.
+    #[test]
+    fn with_two_out_the_force_at_second_is_taken_only_when_clearly_easier() {
+        let (base, first, second) = two_out_short_throw(1.2);
+        let m = |o: &holder::HolderOption| o.runner_at - o.ball_at;
+        assert!(m(&first) > 1.0 && m(&second) >= 0.5, "fixture: both sure, second by 0.5 s ({:.2}, {:.2})", m(&first), m(&second));
+        assert!(second.ball_at + 0.3 <= first.ball_at, "fixture: second 0.3 s sooner ({:.2} vs {:.2})", second.ball_at, first.ball_at);
+        assert!(m(&first) > m(&second), "fixture: first has more in hand (the old rule took it)");
+        assert_eq!(base, 2, "the clearly easier force at second");
+        let (base, first, second) = two_out_short_throw(0.75);
+        assert!(m(&second) > SAFE_MARGIN_S && m(&second) < 0.5 && m(&first) > 1.0, "fixture: second only just sure ({:.2})", m(&second));
+        assert_eq!(base, 1, "the routine out at first");
     }
 
     /// Gemini A4 review P2-3: the cutoff lines up for the base the lead runner threatens now.

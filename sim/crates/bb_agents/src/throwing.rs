@@ -114,11 +114,20 @@ pub struct ChoiceParams {
     pub carry_max_m: f64,
     pub tag_reach_m: f64,
     pub continuation_weight: f64,
+    /// With two out, the batter's out at first sure, a force at another base is taken only
+    /// when it is clearly the easier out (owner Q119, 2026-12-07): this much time in hand
+    /// there, s [E, fitted]...
+    pub two_out_force_sure_s: f64,
+    /// ...and the ball there this much sooner than at first, s [E, fitted]. Both fitted to
+    /// Statcast 2024's first-throw choice by fielder with two out and a runner on first
+    /// (docs/calibration/2026-12-07-two-out-force.md); the form is the coaching rule "the
+    /// easiest throw; most coaches go to first, the more routine throw" (Gelfius 2012).
+    pub two_out_force_sooner_s: f64,
 }
 
 impl Default for ChoiceParams {
     fn default() -> Self {
-        Self { moving_mps: 0.5, on_bag_m: 0.05, carry_max_m: 8.0, tag_reach_m: 1.2, continuation_weight: 1.0 }
+        Self { moving_mps: 0.5, on_bag_m: 0.05, carry_max_m: 8.0, tag_reach_m: 1.2, continuation_weight: 1.0, two_out_force_sure_s: 0.5, two_out_force_sooner_s: 0.3 }
     }
 }
 
