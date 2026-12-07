@@ -24,20 +24,49 @@ mod holder;
 
 const DT: f64 = 1.0 / 60.0;
 const REPLAN_S: f64 = 0.4;
+/// How far from his body's centre a fielder's glove takes the ball on his feet, m [E,
+/// sourced]: half the arm span of a man of a big-league height. ANSUR II (US Army 2012
+/// survey, public male file), the 544 men 1.83–1.93 m tall (mean 1.86 m): span 1.920 m
+/// (SD 0.056), so 0.96 m from the body's midline to the fingertips; a ball in the glove's
+/// web is taken at about the fingertips. Head-first slides agree: the hand touches the base
+/// 0.96 ± 0.09 m ahead of the body's centre of mass (Ficklin, Dapena & Brunfeldt 2016,
+/// J Sport Health Sci 5:361, Table 1). docs/calibration/2026-12-07-reach-and-dive.md §2.
 pub(crate) const REACH: f64 = 1.0;
+/// [`REACH`] for diagnostics.
+pub const REACH_M: f64 = REACH;
+/// How far past [`REACH`] a dive gets the glove, m [E, sourced]: how far the body's centre
+/// of mass travels sideways in a dive from a set stance. Six goalkeepers diving at a ball
+/// 3.5 m to the side moved it 1.36–1.54 m on average (Monteiro et al. 2022, Sci Rep
+/// 12:18493, mediolateral displacement by rule and by side, the paper's text). Most dives in
+/// the game are forward on the run, where this does not apply (Opus review 2026-12-07
+/// P2-1; reach-and-dive note §5). Note §2.
 const DIVE: f64 = 1.5;
 const DIVE_MAX_Z: f64 = 1.2;
 pub const DIVE_GETUP_S: f64 = 1.5;
 /// A dive's lunge: the body travels until the glove is at the ball, at most [`DIVE`], over
-/// this long [E] (a layout dive covers 1.5 m in about 0.3 s), then lies there.
-pub const DIVE_LUNGE_S: f64 = 0.3;
+/// this long, then lies there, s [E, sourced]. Monteiro et al. 2022: the goalkeepers' centre
+/// of mass went 1.44–1.68 m from the low point of the push to the top of the dive at 2.84–3.18
+/// m/s on average, 0.51–0.53 s. (It was 0.3 s, unsourced, until 2026-12-07.) The source is a
+/// dive from a set stance to the side. About two dives in three in the game are by a
+/// fielder running at 5–6 m/s at a ball nearly straight ahead; for those it does not apply:
+/// a real diver on the run gets about his standing reach ahead of his centre of mass (0.96 m
+/// in head-first slides, Ficklin et al. 2016) and his push adds little forward speed (Opus
+/// review 2026-12-07 P2-1; reach-and-dive note §5). Note §2.
+pub const DIVE_LUNGE_S: f64 = 0.5;
 /// A stretch on his feet: how far past his reach a fielder on the move can get his glove
-/// without going to the ground, m [E], and what it costs him before he can throw (he is
-/// off balance: agent-models §5.5), s [E].
+/// without going to the ground, m [E, sourced], and what it costs him before he can throw (he
+/// is off balance: agent-models §5.5), s [E, unsourced]. The stretch is the lean the
+/// functional-reach test measures: how far past his arm's length a man reaches forward with
+/// his feet fixed, about 0.42 m for men of 20–40 (Duncan, Weiner, Chandler & Studenski 1990,
+/// J Gerontol 45:M192; the age norm as the clinical references give it). Note §2.
 const STRETCH: f64 = 0.4;
 const STRETCH_COST_S: f64 = 0.3;
 /// How much harder the glove is to place the further he is laid out: added to the glove σ
-/// multiplier at full extension [E] (agent-models §5.4).
+/// multiplier at full extension [E, unsourced] (agent-models §5.4). No measurement of a
+/// hand's error at full stretch was found. With it right fielders catch 68% of the flies they
+/// dive for against SIS's average right fielder's 54% (about 30 dives in 300 games, so about
+/// 1.5 standard errors; note §2). The glove's error nearly doubles 1 cm past the reach (k_dive
+/// applies to a stretch on his feet): not physical, left for an owner decision (review P2-4).
 const K_EXTEND: f64 = 1.5;
 /// An outfielder has nobody behind him: he leaves his feet only when he gives himself at
 /// least this chance of the ball [E]; otherwise he plays it on his feet (agent-models §5.3).
@@ -3761,8 +3790,9 @@ fn run_time_to(field: &Field, fd: &Fielder, goal: Vec3, reach: f64) -> f64 {
 /// ball's flight (López-Moliner, Brenner, Louw & Smeets 2010, Exp Brain Res 206:409, the
 /// cumulative Gaussian [`VIEW_NEED_S`], [`VIEW_SPREAD_S`]), and MLB outfielders muff flies and
 /// liners at the same rate at every exit speed (2024: 0.2–0.35% from under 80 to over 100 mph;
-/// docs/calibration/2026-12-05-glove-muffs.md). k_reach = 0.3 [E]. Off his feet or off
-/// balance (`extending`) the glove is harder to place, more so the further out (`K_EXTEND`).
+/// docs/calibration/2026-12-05-glove-muffs.md). k_reach = 0.3 [E, unsourced]. Off his feet or
+/// off balance (`extending`) the glove is harder to place (k_dive 1.0 [E, unsourced]), more so
+/// the further out (`K_EXTEND`); no lab measure of either was found (2026-12-07 note §4).
 fn glove_sigma_mult(view: f64, horiz: f64, extending: bool) -> f64 {
     1.0 + K_VIEW * phi((VIEW_NEED_S - view) / VIEW_SPREAD_S) + 0.3 * (horiz / (REACH + DIVE)).min(1.0) + if extending { 1.0 + K_EXTEND * ((horiz - REACH) / DIVE).clamp(0.0, 1.0) } else { 0.0 }
 }
@@ -12042,15 +12072,26 @@ mod tests {
         assert!((sim.f[CF].ready_at - (t + transfer + 0.3)).abs() < 1e-9, "secured {t:.3}, ready {:.3}, transfer {transfer:.2}", sim.f[CF].ready_at);
     }
 
-    // The body takes 0.3 s to lay out 1.5 m. A ball passing 2.2 m away needs 1.2 m of that,
-    // 0.24 s: seen 0.15 s ahead it goes by; seen 0.4 s ahead he gets there.
+    // The body takes 0.5 s to lay out 1.5 m (goalkeepers, Monteiro et al. 2022). A ball
+    // passing 2.2 m away needs 1.2 m of that, 0.4 s: seen 0.3 s ahead it goes by; seen 0.6 s
+    // ahead he gets there.
     #[test]
     fn a_dive_needs_its_lunge_time() {
-        let (late, _) = crossing_ball(CF, 2.2, 0.15, 1.5, true);
-        assert!(late.out.dives.is_empty() && secured_at(&late).is_none(), "laid out 1.2 m in 0.15 s: {:?}", late.out.dives);
-        let (early, _) = crossing_ball(CF, 2.2, 0.4, 1.5, true);
-        assert_eq!(early.out.dives.len(), 1, "with 0.4 s he should dive");
+        let (late, _) = crossing_ball(CF, 2.2, 0.3, 1.5, true);
+        assert!(late.out.dives.is_empty() && secured_at(&late).is_none(), "laid out 1.2 m in 0.3 s: {:?}", late.out.dives);
+        let (early, _) = crossing_ball(CF, 2.2, 0.6, 1.5, true);
+        assert_eq!(early.out.dives.len(), 1, "with 0.6 s he should dive");
         assert!(secured_at(&early).is_some());
+    }
+
+    // A source pin, not a test of behaviour (that is `a_dive_needs_its_lunge_time`): the dive's
+    // constants lie in the measured ranges. Six goalkeepers' centres of mass went 1.44–1.68 m
+    // at 2.84–3.18 m/s on average, from the low point of the push to the top of the dive, and
+    // 1.36–1.54 m sideways on average (Monteiro et al. 2022, Sci Rep 12:18493, the text).
+    #[test]
+    fn the_dive_lays_out_as_far_and_as_fast_as_measured_goalkeepers() {
+        assert!((2.84..=3.18).contains(&(DIVE / DIVE_LUNGE_S)), "{} m/s", DIVE / DIVE_LUNGE_S);
+        assert!((1.36..=1.54).contains(&DIVE), "{DIVE} m");
     }
 
     // An outfielder has nobody behind him: for a low liner still in the air at nearly full
@@ -12088,8 +12129,8 @@ mod tests {
     // read tells him late that he cannot take it standing, too late for the lunge) and keeps
     // it by him (caught, or knocked down below 8 m/s) on most.
     /// The centre fielder (all fielders average, his hands `hands`) standing at (0, 80) and
-    /// chasing a 20 m/s grounder that crosses in front of him `pass_m` away, 0.5 s after it
-    /// appears at 1.5 s, on play `play` (its own reads and glove draws). Runs 1.5 s of world
+    /// chasing a 20 m/s grounder that crosses in front of him `pass_m` away, 0.55 s after it
+    /// appears at 1.5 s (0.5 s until the dive's lunge took 0.5 s, 2026-12-07), on play `play` (its own reads and glove draws). Runs 1.5 s of world
     /// ticks; returns the sim and where the ball would be then had nobody touched it.
     fn grounder_past_cf(play: u32, hands: f64, pass_m: f64) -> (Sim<'static>, Vec3) {
         let fx: &'static Fixture = Box::leak(Box::new(fixture(&[])));
@@ -12101,7 +12142,7 @@ mod tests {
         let st: &'static mut RulesState = Box::leak(Box::new(fx.st.clone()));
         let mut sim = new_sim(inp, st);
         sim.f[CF].pos = Vec3::new(0.0, 80.0, 0.0);
-        loose_ball(&mut sim, 1.5, Vec3::new(-10.0, 80.0 - pass_m, 0.04), Vec3::new(20.0, 0.0, 0.0));
+        loose_ball(&mut sim, 1.5, Vec3::new(-11.0, 80.0 - pass_m, 0.04), Vec3::new(20.0, 0.0, 0.0));
         let Ball::Free { path, .. } = &sim.ball else { unreachable!() };
         let unplayed = path.at(1.5 + 90.0 * DT).0;
         sim.f[CF].role = Role::Chase;
@@ -12126,8 +12167,10 @@ mod tests {
             assert!(m::hypot(unplayed.x - from.x, unplayed.y - from.y) > 15.0, "fixture: the unplayed ball at ({:.1}, {:.1})", unplayed.x, unplayed.y);
             kept += usize::from(matches!(sim.ball, Ball::Held { .. }) || matches!(sim.ball, Ball::Free { .. }) && m::hypot(b.x - from.x, b.y - from.y) < 8.0);
         }
-        // Measured 17 dives and 16 kept (the one miss rolls on).
-        assert!(dove >= 14 && kept >= 13, "dove {dove} and kept it by him {kept} of 20");
+        // Measured 12 dives and 11 kept (the one miss rolls on). With the 0.3 s lunge it was 17
+        // and 16: a 1.3 m layout now takes 0.43 s, so on the plays where his first reads are
+        // slow to say "only a dive gets this" the ball is by before he can lay out.
+        assert!(dove >= 10 && kept >= 9, "dove {dove} and kept it by him {kept} of 20");
     }
 
     /// The centre fielder (average) at rest at (0, 80), a liner with no spin in the air at
@@ -12296,7 +12339,7 @@ mod tests {
     // The other side of the same rule: an average outfielder stays on his feet for a grounder
     // he can take with a stretch (1.3 m), one beyond any dive (2.8 m: reach 1.0 m and a
     // 1.5 m layout), and one passing 2.2 m away seen too late to lay out 1.2 m (0.15 s
-    // ahead, against the 0.24 s it takes).
+    // ahead, against the 0.4 s it takes).
     #[test]
     fn an_outfielder_stays_up_for_a_grounder_he_can_take_on_his_feet_or_cannot_reach() {
         let (stretch, _) = crossing_ball(CF, 1.3, 0.5, 1.5, false);
@@ -22218,16 +22261,16 @@ mod tests {
 
     // The dive read (§5.3: "every 0.1 s, with the ball within 15 m, he asks whether going
     // for it gains him anything, and the answer has to have held without a break"). A ball
-    // 2.2 m away needs 1.2 m of the lunge; seen 0.4 s ahead he dives (a_dive_needs_its_lunge
+    // 2.2 m away needs 1.2 m of the lunge; seen 0.7 s ahead he dives (a_dive_needs_its_lunge
     // _time). If one of his reads (0.1 s apart) says he has it on his feet, the clock
     // restarts and the lunge is too late: no dive.
     #[test]
     fn a_dive_read_that_changes_resets_the_lunge() {
-        let held = crossing_with_mind_change(2.2, 0.4, None, 1e9, 8.0, false);
+        let held = crossing_with_mind_change(2.2, 0.7, None, 1e9, 8.0, false);
         assert_eq!(held.out.dives.len(), 1, "control: he dives");
-        // The read flips once the ball is within 4.5 m (0.2 s on): the real ball is by him
-        // 0.2 s later, too late to lay out 1.2 m (0.24 s) from the restart.
-        let flipped = crossing_with_mind_change(2.2, 0.4, None, 4.5, 8.0, true);
+        // The read flips once the ball is within 7 m (0.37 s on): the real ball is by him
+        // 0.33 s later, too late to lay out 1.2 m (0.4 s) from the restart.
+        let flipped = crossing_with_mind_change(2.2, 0.7, None, 7.0, 8.0, true);
         assert!(flipped.out.dives.is_empty(), "dived after a break in his read: {:?}", flipped.out.dives);
     }
 

@@ -1343,7 +1343,8 @@ mod tests {
                     assert_eq!((d.end_in_s, d.touched, d.hand_from, d.hand_to), (0.0, 0, [0.0; 2], [0.0; 2]));
                     let n = d.dir[0].hypot(d.dir[1]);
                     assert!(n == 0.0 || (n - 1.0).abs() < 1e-4, "dive direction {:?}", d.dir);
-                    if d.since_s > 0.45 && d.up_in_s > 0.1 {
+                    // Lying still from 0.15 s after his lunge ends.
+                    if d.since_s > bb_game::live::DIVE_LUNGE_S as f32 + 0.15 && d.up_in_s > 0.1 {
                         match lying.iter().find(|l| l.0 == d.agent) {
                             Some(l) => assert!((a.pos[0] - l.1[0]).hypot(a.pos[1] - l.1[1]) < 1e-3, "play {} at {t:.2} s: {:#x} moved while down", info.play_index, d.agent),
                             None => lying.push((d.agent, a.pos)),

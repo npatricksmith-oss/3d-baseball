@@ -52,7 +52,7 @@ fn main() {
                     if let (Some(b), Some(p)) = (body, ball) {
                         gap = (b.x - p[1]).hypot(b.y - p[2]);
                     }
-                    how = if dove { "dive" } else if gap > 1.0 + 1e-6 { "stretch" } else { "stand" };
+                    how = if dove { "dive" } else if gap > bb_game::live::REACH_M + 1e-6 { "stretch" } else { "stand" };
                 }
             }
             let dove = step.viz.dives.iter().any(|d| d.1 == of);
