@@ -118,7 +118,8 @@ pub fn arm_strength_50_mps(pos: usize) -> f64 {
     if pos >= 6 { statcast / (1.0 + TOP_HALF_Z * bb_agents::motor::ThrowNoise::SPEED_REL) } else { statcast }
 }
 
-/// An average outfielder's reaction, s [E, fitted to Statcast's Outfielder Jump split]: see
+/// An average outfielder's reaction, s [E, fitted to Statcast's Outfielder Jump split; includes
+/// his anticipation from the pitch, the swing and the sound]: see
 /// [`FielderAttrs::average`] and docs/calibration/2026-12-07-outfield-jump.md.
 pub const OF_REACTION_S: f64 = 0.15;
 
@@ -134,11 +135,13 @@ impl FielderAttrs {
             a_lat: 7.0,
             // From contact to the start of his push, s [E]. Outfield: fitted to Statcast's
             // Outfielder Jump split (league 2022-2025: 6.5 ft in the first 1.5 s after the
-            // pitch's release, 29.6 ft in the next 1.5 s, jump 33.5 ft): with 0.15 all three
-            // and his in-play top speed match; a quicker push (τ) or a higher top speed makes
-            // the second 1.5 s too long. With his speed law his first visible movement (5 cm)
-            // comes about 0.26 s after contact, as a fielder's first move in play (0.18 s,
-            // Breen 1967; 0.25 s, Lyu, Smith & Smith 2025). Was 0.35 (interim, 2026-11-11).
+            // pitch's release, 29.6 ft in the next 1.5 s, jump 33.5 ft): with 0.15 the reaction,
+            // burst, route, jump and his in-play top speed match when the two windows meet at
+            // 1.5 s; read as 0-1.5 s and 1.6-3.0 s, a quicker push is not excluded (Opus review
+            // P2-1). A fitted value that carries his anticipation from the pitch, the swing and
+            // the sound: 0.05-0.1 s quicker than the one outfielder measurement (first foot
+            // movement 313-368 ms off a launcher, Oudejans, Michaels & Bakker 1997, i.e. a push
+            // at about 0.20-0.26 s by his speed law). Was 0.35 (interim, 2026-11-11).
             // docs/calibration/2026-12-07-outfield-jump.md.
             reaction: if outfield { OF_REACTION_S } else { 0.25 },
             // Glove σ per axis at a ball he has watched all the way, on his feet, m [E,
