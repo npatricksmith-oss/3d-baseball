@@ -21,13 +21,14 @@ fn vec3(v: &Value) -> Vec3 {
 
 /// The outfielders' start before 2026-12-07 (0.35 s after contact; now
 /// `bb_game::play::OF_REACTION_S`, fitted to Statcast's Outfielder Jump split,
-/// docs/calibration/2026-12-07-outfield-jump.md). Some frozen plays below test the infielders'
-/// jobs while an outfielder goes for the ball, and their premise (a deep ball both relay men are
-/// out on, a runner already past second at the throw, a fly falling in front of the right
-/// fielder) holds only at the outfielder's old pace: with the quicker start he reaches those
-/// balls sooner and the situation they were frozen for no longer arises. Those tests replay
-/// with the old start ([`old_of_start`]); what they check is the infielders' jobs, not the
-/// outfielder.
+/// docs/calibration/2026-12-07-outfield-jump.md). Three frozen plays below test the infielders'
+/// jobs while an outfielder goes for the ball, and their premise (a runner already past second
+/// at the throw, a relay man added for a ball past the outfielders, a throw past the double
+/// cut) holds only at the outfielder's old pace: with the quicker start he reaches those balls
+/// sooner and the situation they were frozen for no longer arises in that play. Those tests
+/// replay with the old start ([`old_of_start`]); what they check is the infielders' jobs, not
+/// the outfielder. To be re-frozen from plays of the new games (Opus outfield-jump review
+/// P3-4; TASKS.md).
 const OLD_OF_REACTION_S: f64 = 0.35;
 
 thread_local! {
@@ -350,7 +351,6 @@ fn seed_136_play_13_the_second_baseman_does_not_let_the_grounder_by() {
 
 #[test]
 fn seed_207_play_66_the_left_fielder_catches_the_pop_up() {
-    let _old = old_of_start();
     // Agent-models §5.5, the set-up behind a fly (Opus approach review P2-2): a pop-up to
     // shallow left, a runner on third, one out. On `af5825d` the left fielder chose
     // the set-up on his first read, headed for a spot behind a catch point his read had wrong,
@@ -912,7 +912,6 @@ fn seed_5_play_60_a_liner_into_the_dirt_with_a_runner_on_third_gets_the_singles_
 /// after the ball came down, and first stood open while he did. Fails on `445ef2c` (the same).
 #[test]
 fn seed_5_play_149_a_fly_falling_in_front_of_the_right_fielder_gets_the_singles_jobs_while_it_is_up() {
-    let _old = old_of_start();
     check_risp_air_single(include_str!("fixtures/a4/5-149.json"), "seed 5 play 149", 47.4, 80.0);
 }
 
@@ -1057,14 +1056,17 @@ fn a_corner_man_out_on_the_cutoff_home_keeps_it_when_the_lead_runner_scores() {
     let text = include_str!("fixtures/a4/13-227.json");
     let (out, ticks) = replay_jobs(text);
     let &(t_throw, _) = out.released.first().expect("the premise: the outfielder throws");
-    let t_out = ticks.iter().find(|k| k.job[2] == 24).expect("the premise: the first baseman goes out on the cutoff home").t;
+    // The first baseman on main before 2026-12-07; since the outfielders' quicker start the
+    // staff's first assignment reads this ball (first down 77 m out, 9 m left of centre) a
+    // little to the left and sends the third baseman. Either corner man must keep the job.
+    let (t_out, c) = ticks.iter().find_map(|k| [2, 4].into_iter().find(|&c| k.job[c] == 24).map(|c| (k.t, c))).expect("the premise: a corner man goes out on the cutoff home");
     // The runner from third (the batter's track comes first, then the runners in base order: first,
     // then third) crosses the plate before the throw.
     let scored = out.actors[11].1.iter().any(|(t, p)| *t < t_throw && p.x.hypot(p.y) < 1.0);
     assert!(scored, "the premise: the runner from third scores before the throw at {t_throw:.2} s");
     for k in ticks.iter().filter(|k| k.t >= t_out && k.t < t_throw) {
-        assert_eq!(k.job[2], 24, "the first baseman off the cutoff home at {:.2} s: {:?}", k.t, k.job);
-        assert!((0..6).all(|i| i == 2 || !(20..30).contains(&k.job[i])), "another man out on a cutoff at {:.2} s: {:?}", k.t, k.job);
+        assert_eq!(k.job[c], 24, "the corner man off the cutoff home at {:.2} s: {:?}", k.t, k.job);
+        assert!((0..6).all(|i| i == c || !(20..30).contains(&k.job[i])), "another man out on a cutoff at {:.2} s: {:?}", k.t, k.job);
     }
 }
 
@@ -1090,7 +1092,6 @@ fn a_corner_man_out_on_the_cutoff_home_keeps_it_when_the_lead_runner_scores() {
 /// `7622093`.
 #[test]
 fn the_relay_man_keeps_the_job_through_the_outfielders_pickup() {
-    let _old = old_of_start();
     // (Seed 63 play 211 turned 2° since the measured ground bounce, physics-spec §9.2,
     // 2026-12-02: as played no middle infielder is on the relay home at the pickup.)
     let p211 = turned(include_str!("fixtures/a4/63-211.json"), 2.0, None);
@@ -1127,7 +1128,6 @@ fn the_relay_man_keeps_the_job_through_the_outfielders_pickup() {
 /// one tick), someone covers second. Fails without the change (seed 13 play 224 at 1.59 s).
 #[test]
 fn a_deep_ball_with_the_first_baseman_and_shortstop_out_has_second_covered() {
-    let _old = old_of_start();
     for (label, text) in [("seed 13 play 224", include_str!("fixtures/a4/13-224.json")), ("seed 93 play 113", include_str!("fixtures/a4/93-113.json"))] {
         check_base_covered_while_out(text, label, [2, 5], 2);
     }
@@ -1165,7 +1165,6 @@ fn check_base_covered_while_out(text: &str, label: &str, men: [usize; 2], base: 
 /// (A, B, A, B). Fails without the change (seed 107 play 40, third open at 1.40 s).
 #[test]
 fn the_pitcher_keeps_third_while_the_third_baseman_and_shortstop_are_out() {
-    let _old = old_of_start();
     check_base_covered_while_out(include_str!("fixtures/a4/107-40.json"), "seed 107 play 40", [4, 5], 3);
     for (label, text) in [("seed 107 play 40", include_str!("fixtures/a4/107-40.json")), ("seed 109 play 209", include_str!("fixtures/a4/109-209.json"))] {
         let (out, ticks) = replay_jobs(text);
@@ -1432,5 +1431,6 @@ fn the_pitcher_lays_out_at_a_chopper_up_the_middle() {
     println!("seed 290 play 242: pitcher's dive {dive:?}, secured {:?}", out.secured);
     assert!(dive.is_some(), "the pitcher stayed up; dives {:?}", out.dives);
 }
+
 
 
