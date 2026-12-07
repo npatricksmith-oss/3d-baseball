@@ -118,6 +118,10 @@ pub fn arm_strength_50_mps(pos: usize) -> f64 {
     if pos >= 6 { statcast / (1.0 + TOP_HALF_Z * bb_agents::motor::ThrowNoise::SPEED_REL) } else { statcast }
 }
 
+/// An average outfielder's reaction, s [E, fitted to Statcast's Outfielder Jump split]: see
+/// [`FielderAttrs::average`] and docs/calibration/2026-12-07-outfield-jump.md.
+pub const OF_REACTION_S: f64 = 0.15;
+
 impl FielderAttrs {
     pub fn average(pos: usize) -> Self {
         // `pos` is the zero-based index used everywhere (P0 C1 1B2 2B3 3B4 SS5 LF6 CF7 RF8).
@@ -128,8 +132,15 @@ impl FielderAttrs {
             // Infielders start from an athletic ready position: a quicker first step [E].
             tau_a: if outfield { 1.0 } else { 0.7 },
             a_lat: 7.0,
-            // An outfielder needs longer to read a ball off the bat before his first step [E].
-            reaction: if outfield { 0.35 } else { 0.25 },
+            // From contact to the start of his push, s [E]. Outfield: fitted to Statcast's
+            // Outfielder Jump split (league 2022-2025: 6.5 ft in the first 1.5 s after the
+            // pitch's release, 29.6 ft in the next 1.5 s, jump 33.5 ft): with 0.15 all three
+            // and his in-play top speed match; a quicker push (τ) or a higher top speed makes
+            // the second 1.5 s too long. With his speed law his first visible movement (5 cm)
+            // comes about 0.26 s after contact, as a fielder's first move in play (0.18 s,
+            // Breen 1967; 0.25 s, Lyu, Smith & Smith 2025). Was 0.35 (interim, 2026-11-11).
+            // docs/calibration/2026-12-07-outfield-jump.md.
+            reaction: if outfield { OF_REACTION_S } else { 0.25 },
             // Glove σ per axis at a ball he has watched all the way, on his feet, m [E,
             // fitted]: outfielders then miss the pocket on 0.2% of flies and liners they reach
             // on their feet, as MLB 2024 outfielders muffed 0.21% of the flies and liners they
