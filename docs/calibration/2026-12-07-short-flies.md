@@ -48,3 +48,7 @@ Thread "Check outfielder positioning by batter", third step (owner, 2026-12-07: 
 - **Clips:** `analysis/video/find_bloop_clips.py` matched 2024 bloopers (launch 20–50°, 140–260 ft) with MLB highlight clips: 894 clips, of which 76 are infield catches (most titled "over-the-shoulder", "sliding" or "running catch"). Clips not kept (MLB property).
 - **Timing tried on three** (744799 ab 2, 744963 ab 8, 745035 ab 31): contact from the frames and the audio crack, catch from frame strips. The broadcast cuts from the centre-field camera to a high camera at contact, follows the ball with zoom and pans, and often loses the fielder or the ball near the catch; one clip seems to show the catch on a second camera angle. Contact to catch came out 0.8–1.1 s shorter than the ball's flight in two clips and 0.7 s longer in the third, so these reads are off by more than the effect being measured (the oracle's flight for 66–70 mph at 39–48° is 4.4–5.0 s, and barely depends on spin: 4.8–5.0 s from 1,000 to 5,000 rpm at 48°).
 - **Conclusion:** highlight video cannot time an infielder's turn and run back to the needed ±0.1 s at reasonable cost: the fielder is seldom in frame from contact, and the cuts hide where time is lost. No game change.
+
+## 6. Parked (owner, 2026-12-07)
+
+The owner parked this as a known gap: sim infielders catch about twice MLB's share of bloopers (balls 175–250 ft, launch 25–40°), with no sourced fix. (Not added to TASKS.md: it is at its size cap.)
