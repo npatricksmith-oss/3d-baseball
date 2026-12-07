@@ -1,4 +1,4 @@
-# Copy of runners_on_bip.py (2026-12-07) with one table more: infielder ground balls with a runner on first, by fielder and outs, the first throw (to first or the force at second) and the errors on it. Usage: python3 -I throw_choice_two_out.py <dir> <out.json>
+# Copy of runners_on_bip.py (2026-12-07) with two tables more: infielder ground balls with a runner on first, by fielder and outs, the first throw (to first, or the force at second) with its errors; and with two out by Retrosheet hit location. Usage: python3 -I throw_choice_two_out.py <dir> <out.json>
 # Retrosheet event files: what each runner on base does on a ball in play (2026-12-06).
 # Usage: python3 -I runners_on_bip.py <dir with *.EVA/*.EVN> <out.json>
 # Event files: Chadwick mirror, raw.githubusercontent.com/chadwickbureau/retrosheet/master/seasons/2024/.
@@ -9,7 +9,7 @@ import sys, glob, re, collections
 files = sorted(glob.glob(sys.argv[1] + '/*.EV*'))
 B = {'B': 0, '1': 1, '2': 2, '3': 3, 'H': 4}
 games = 0
-C = collections.Counter(); T=collections.Counter()
+C = collections.Counter(); T=collections.Counter(); L=collections.Counter()
 def parse_adv(a):
     m = re.match(r'([B123])([-X])([123H])(.*)', a)
     if not m: return None
@@ -100,11 +100,13 @@ for f in files:
             if re.match(rf'^{p}3$',head): k='first_ok'
             elif re.match(rf'^E{p}$',head) and 'TH' in mods: k='first_err'
             elif head=='E3': k='first_err_catch'
-            elif re.match(r'^\d\d\(1\)',head): k='second_ok'
+            elif re.match(r'^\d\d?\(1\)',head): k='second_ok'
             elif head.startswith('FC') and re.search(r'1-2\((\d)?E[46]|1X2\((\d)?E[46]',adv): k='second_err'
             elif head.startswith('FC'): k='fc_other'
             else: k='other:'+head[:3]
             T[(p,ob,k)]+=1
+            loc=next((m for m in mods if re.match(r'^G[0-9]',m)),'G?')
+            L[(p,ob,loc,k)]+=1
         # update state
         nb = {1: False, 2: False, 3: False}
         for s in (0, 1, 2, 3):
@@ -121,6 +123,13 @@ for p in '456':
     row={k[2]:v for k,v in T.items() if k[0]==p and k[1]==ob}
     n=sum(row.values()); fo=row.get('first_ok',0); fe=row.get('first_err',0)+row.get('first_err_catch',0); so=row.get('second_ok',0); se=row.get('second_err',0)
     print(p,ob,'n',n,'first ok %d err %d (%.2f%%)'%(fo,fe,100*fe/max(1,fo+fe)),'second ok %d err %d (%.2f%%)'%(so,se,100*se/max(1,so+se)),'fc_other',row.get('fc_other',0))
+
+for p in '456':
+  locs=sorted({k[2] for k in L if k[0]==p and k[1]==2})
+  for loc in locs:
+    row={k[3]:v for k,v in L.items() if k[0]==p and k[1]==2 and k[2]==loc}
+    f=row.get('first_ok',0)+row.get('first_err',0)+row.get('first_err_catch',0); s2=row.get('second_ok',0)+row.get('second_err',0)
+    if f+s2>=15: print('2out',p,loc,'first',f,'second',s2,'share2 %.2f'%(s2/(f+s2)))
 print('games', games)
 import json
 out = {'games': games, 'counts': {'|'.join(map(str, k)): v for k, v in C.items()}}

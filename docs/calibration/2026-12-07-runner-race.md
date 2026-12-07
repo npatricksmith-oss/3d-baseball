@@ -73,8 +73,18 @@ What MLB fielders do (Retrosheet 2024, `analysis/retrosheet/throw_choice_two_out
 
 | Fielder | To first | Force at second |
 |---|---|---|
-| Second baseman | 1,020 (0.2% errors) | 95 (5.0%) |
-| Third baseman | 603 (2.4%) | 320 (0.6%) |
-| Shortstop | 527 (0.9%) | 543 (2.7%) |
+| Second baseman | 1,020 (0.2% errors) | 177 (2.8%) |
+| Third baseman | 603 (2.4%) | 321 (0.6%) |
+| Shortstop | 527 (0.9%) | 654 (2.2%) |
 
-A rule of "the out that comes sooner" when both are sure would give, on the same plays: shortstop 62% to second (MLB 51%), third baseman about 40% (35%), but second baseman 34% (9%), first baseman 17% (about 1%) and pitcher 12% (about 1%). The errors do not explain MLB's choice either: the shortstop's feed fails more often than his throw to first. So no rule found yet has a source; the choice needs the owner (Q115).
+(Counts the unassisted force, such as `6(1)`, as a force at second.)
+
+A rule of "the out that comes sooner" when both are sure would give, on the same plays: shortstop 62% to second (MLB 55%), third baseman about 40% (35%), but second baseman 34% (15%), first baseman 17% (about 1%) and pitcher 12% (about 1%). The errors do not explain MLB's choice either: the shortstop's feed fails more often than his throw to first. So no rule found yet has a source; the choice needs the owner (Q115).
+
+## 8. Where MLB fielders take second with two out, and the exchange time
+
+By Retrosheet's hit location (two out, runner on first; share of first throws that go to second): shortstop deep (`G6D`, `G6+`) 77–79%, normal (`G6`) 60%, up the middle (`G6M`) 59%, in the hole (`G56`) 37%, shallow (`G6S`) 17%; third baseman in the hole 45%, at the line 24%, shallow 16–29%; second baseman near the bag (`G4M`) 58%, normal (`G4`) 24%, toward first (`G34`) 4%. So MLB fielders take second when the ball takes them toward it or deep, and first when they come in or move toward first.
+
+**The exchange.** Statcast measured a second baseman's exchange (ball into the glove to the release) on plays where the batter was out and he had the assist, regular grounders and double-play pivots together: Major League average 1.2 s in 2016, the quickest of 68 second basemen 1.02 s (Pedroia), the slowest above 1.4 s ([MLB.com, Petriello, 2016-11-21](https://www.mlb.com/news/verlander-and-buxton-lead-2016-statcast-team-c209343802)); the quickest infielder in 2015 averaged 1.11 s (Goins; [MLB.com 2016 preview](https://www.mlb.com/news/2016-mlb-preview-30-statcast-stats-on-30-teams-c169652110)). The sim on the same plays (`exchange_probe`, 150 games): second baseman 0.78 s mean (0.68 median), shortstop 0.72, third baseman 0.73, first baseman 1.36, pitcher 0.82. **The sim's infielders let the ball go about 0.45 s sooner than the MLB average and sooner than the quickest MLB second baseman's season average.** Their set exchange, 0.65 s, is the quickest a player managed in the lab (Kita 2014), used as his ordinary exchange.
+
+**Trial (not kept):** infielders' set exchange 1.2 s, the hurried floor kept at 0.565 s (`RUSH_MIN_FRAC` 0.47). Second baseman's game exchange then 1.26 s (MLB 1.2). 300 games, seed set 0, before → trial (MLB): runner on second put out at third on balls to the first baseman 4.3 → 0% (0.3); he stays 8.5 → 15.6% (7.0); two-out force at second 5.1 → 4.4% (23.5); 0–1-out force 67.3 → 61.3% (66.1); infield plays with two or more outs 7.1 → 2.0% of ground balls; runs 3.83 → 4.18; GB hit .276 → .298. Every pivot and relay scales with the set exchange, so double plays nearly vanish. So the whole slow-down is not the fix: the exchange needs its own figures by kind of play (a routine throw with time in hand, a hurried one, a pivot, a flip) before it can change.
