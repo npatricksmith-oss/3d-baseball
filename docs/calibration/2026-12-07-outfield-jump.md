@@ -84,7 +84,17 @@ Standard run (ledger), main `9c41cec` → branch `e645c8c`, seed 0 [seed 1000]:
 
 HR/PA moves both ways by seed (noise; the outfielders do not reach over the wall more). Ground balls are within noise.
 
-## 6. Open
+## 6. Tests the quicker start moved
+
+Full suite on `e645c8c`: 11 failed, all from the quicker start; every other test passed.
+
+- **Eight frozen plays in `tests/throw_choices.rs`** test the infielders' jobs while an outfielder goes for the ball (relay and cutoff men, covers). With the quicker start the outfielder reaches those balls sooner, so five no longer meet their premise (a deep ball both relay men are out on, a runner past second at the throw, the pitcher covering third) and two take a different arrangement. All eight pass with the old start, so they now replay with it (`old_of_start`; the infielders' jobs are what they check). Under the new start those situations still arise in games; the standard run has no rules warnings.
+- **Seed 207 play 66, the left fielder's pop-up** (same file, also on the old start). With the quicker start he gets in early, stops about 1 m short of where it comes down (the margin of his doubt) and the ball meets his glove at full reach: a muff. On the old start he caught it. One play; the catch grid does not show a loss of catches. For the review.
+- **The set-up behind a fly, nobody on** (`live.rs`): he now drifts in under the ball and takes it at 1.8 m/s, not under 1.5 m/s. The bound is now the crow hop's 3 m/s (no set-up), the speed that defines one.
+- **The batter-runner rounding first on a fly still in the air** (`live.rs`): the left fielder now takes the old fixture's fly (43 m/s, 27°, 22° toward left) at the wall; the fixture is now 44 m/s, 25°, 18°, off the wall 0.4 s after the batter reaches first.
+- **The home run past a pole** (`tests/home_run_trot.rs`): the games changed; seed 573 play 252 (`examples/pole_hr_scan`).
+
+## 7. Open
 
 - The air-ball hit rates (fly balls .085–.091 against MLB's about .13, liners .62–.63 against .68). The outfielders' running fits Statcast now, so the gap lies elsewhere: where the balls go (spray and the mix of speed and launch, batting code) or the infielders on shallow flies (§4).
 - Infielders start their push 0.25 s after contact, so their first visible move is about 0.33 s (τ 0.7 s). Not checked against a measurement here.

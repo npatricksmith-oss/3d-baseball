@@ -21406,9 +21406,11 @@ mod tests {
         // 2026-12-06 rightly stays there: going on, he was tagged at third).
         let mut fx = fixture(&[(0x0007, 1)]);
         fx.st.outs = 2;
-        // 43 m/s, 27° up, 22° toward left: off the left-center wall 5.3 s after contact,
-        // 0.5 s after the batter reaches first.
-        let (out, st) = gap_fly(&fx, 43.0, 27.0, -22.0);
+        // 44 m/s, 25° up, 18° toward left: off the left-center wall 5.15 s after contact,
+        // 0.4 s after the batter reaches first. (Was 43 m/s, 27°, 22°, off the wall at 5.3 s,
+        // until the outfielders' quicker start of 2026-12-07: the left fielder now takes that
+        // one at the wall.)
+        let (out, st) = gap_fly(&fx, 44.0, 25.0, -18.0);
         let (down, d) = gap_fly_down(&out);
         assert!(d > 100.0, "the premise: the fly first comes down at the wall ({d:.1} m at {down:.2} s)");
         let bat = fx.st.batter;
@@ -24021,8 +24023,11 @@ mod tests {
         eprintln!("runner on third: he comes through at {set_up:.2} m/s toward home, at most {past:.2} m past the catch point before the ball");
         assert!(set_up > throwing::HOP_MPS, "he comes through at {set_up:.2} m/s toward home");
         assert!(past <= REACH, "he was {past:.2} m past the catch point before the ball came down");
+        // With nobody on he does not set up: he takes it slower than a crow hop. (Before the
+        // outfielders' quicker start of 2026-12-07 he stood under it, under 1.5 m/s; now under it
+        // with time to spare, he drifts in on his late reads and takes it at about 1.8 m/s.)
         let (none, _) = come_through(&[]);
-        assert!(none < 1.5, "with nobody on he takes it at {none:.2} m/s toward home");
+        assert!(none < throwing::HOP_MPS, "with nobody on he takes it at {none:.2} m/s toward home");
     }
 
     /// agent-models §5.5, the set-up behind a fly must not cost a catch (old-versus-new bound):

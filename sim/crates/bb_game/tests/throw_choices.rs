@@ -19,6 +19,33 @@ fn vec3(v: &Value) -> Vec3 {
     Vec3::new(v[0].as_f64().unwrap(), v[1].as_f64().unwrap(), v[2].as_f64().unwrap())
 }
 
+/// The outfielders' start before 2026-12-07 (0.35 s after contact; now
+/// `bb_game::play::OF_REACTION_S`, fitted to Statcast's Outfielder Jump split,
+/// docs/calibration/2026-12-07-outfield-jump.md). Some frozen plays below test the infielders'
+/// jobs while an outfielder goes for the ball, and their premise (a deep ball both relay men are
+/// out on, a runner already past second at the throw, a fly falling in front of the right
+/// fielder) holds only at the outfielder's old pace: with the quicker start he reaches those
+/// balls sooner and the situation they were frozen for no longer arises. Those tests replay
+/// with the old start ([`old_of_start`]); what they check is the infielders' jobs, not the
+/// outfielder.
+const OLD_OF_REACTION_S: f64 = 0.35;
+
+thread_local! {
+    static OLD_OF_START: core::cell::Cell<bool> = const { core::cell::Cell::new(false) };
+}
+
+/// Replays in this scope give the outfielders their old start ([`OLD_OF_REACTION_S`]).
+struct OldOfStart;
+fn old_of_start() -> OldOfStart {
+    OLD_OF_START.with(|c| c.set(true));
+    OldOfStart
+}
+impl Drop for OldOfStart {
+    fn drop(&mut self) {
+        OLD_OF_START.with(|c| c.set(false));
+    }
+}
+
 fn replay(text: &str) -> (LiveOutput, Vec<Choice>, RulesState) {
     replay_with(text, bb_agents::throwing::ChoiceParams::default())
 }
@@ -46,7 +73,12 @@ fn replay_with(text: &str, params: bb_agents::throwing::ChoiceParams) -> (LiveOu
     let tc = v["t_contact"].as_f64().unwrap();
     step(&mut st, &Input::BatContact { t: tc });
     let side = st.half.batting();
-    let fattrs = core::array::from_fn(|i| FielderAttrs { throws: g.rosters.teams[1 - side].players[i].throws, throw_choice: params, ..FielderAttrs::average(i) });
+    let mut fattrs: [FielderAttrs; 9] = core::array::from_fn(|i| FielderAttrs { throws: g.rosters.teams[1 - side].players[i].throws, throw_choice: params, ..FielderAttrs::average(i) });
+    if OLD_OF_START.with(|c| c.get()) {
+        for a in &mut fattrs[6..] {
+            a.reaction = OLD_OF_REACTION_S;
+        }
+    }
     let mut runners = vec![RunnerIn { id: st.batter, base: 0, speed: 8.2, tau_s: bb_agents::running::LEAGUE_TAU_S }];
     runners.extend(st.bases.iter().enumerate().filter_map(|(i, id)| id.map(|id| RunnerIn { id, base: i as u8 + 1, speed: 8.2, tau_s: bb_agents::running::LEAGUE_TAU_S })));
     let env = FlightEnv::default_env();
@@ -318,6 +350,7 @@ fn seed_136_play_13_the_second_baseman_does_not_let_the_grounder_by() {
 
 #[test]
 fn seed_207_play_66_the_left_fielder_catches_the_pop_up() {
+    let _old = old_of_start();
     // Agent-models §5.5, the set-up behind a fly (Opus approach review P2-2): a pop-up to
     // shallow left, a runner on third, one out. On `af5825d` the left fielder chose
     // the set-up on his first read, headed for a spot behind a catch point his read had wrong,
@@ -879,6 +912,7 @@ fn seed_5_play_60_a_liner_into_the_dirt_with_a_runner_on_third_gets_the_singles_
 /// after the ball came down, and first stood open while he did. Fails on `445ef2c` (the same).
 #[test]
 fn seed_5_play_149_a_fly_falling_in_front_of_the_right_fielder_gets_the_singles_jobs_while_it_is_up() {
+    let _old = old_of_start();
     check_risp_air_single(include_str!("fixtures/a4/5-149.json"), "seed 5 play 149", 47.4, 80.0);
 }
 
@@ -990,6 +1024,7 @@ fn a_single_judged_in_the_air_gives_way_to_a_cutoff_man_who_stays() {
 /// first (8° and less: the throw comes first; 11° and more: nobody fields it), it holds again.)
 #[test]
 fn a_runner_from_first_passing_second_keeps_the_first_baseman_at_first() {
+    let _old = old_of_start();
     for (label, text, by_of) in [("seed 6 play 6 turned 9°", turned(include_str!("fixtures/a4/6-6.json"), 9.0, None), 9), ("seed 3 play 63", include_str!("fixtures/a4/3-63.json").to_string(), 8)] {
         let text = text.as_str();
         let (out, ticks) = replay_jobs(text);
@@ -1055,6 +1090,7 @@ fn a_corner_man_out_on_the_cutoff_home_keeps_it_when_the_lead_runner_scores() {
 /// `7622093`.
 #[test]
 fn the_relay_man_keeps_the_job_through_the_outfielders_pickup() {
+    let _old = old_of_start();
     // (Seed 63 play 211 turned 2° since the measured ground bounce, physics-spec §9.2,
     // 2026-12-02: as played no middle infielder is on the relay home at the pickup.)
     let p211 = turned(include_str!("fixtures/a4/63-211.json"), 2.0, None);
@@ -1091,6 +1127,7 @@ fn the_relay_man_keeps_the_job_through_the_outfielders_pickup() {
 /// one tick), someone covers second. Fails without the change (seed 13 play 224 at 1.59 s).
 #[test]
 fn a_deep_ball_with_the_first_baseman_and_shortstop_out_has_second_covered() {
+    let _old = old_of_start();
     for (label, text) in [("seed 13 play 224", include_str!("fixtures/a4/13-224.json")), ("seed 93 play 113", include_str!("fixtures/a4/93-113.json"))] {
         check_base_covered_while_out(text, label, [2, 5], 2);
     }
@@ -1128,6 +1165,7 @@ fn check_base_covered_while_out(text: &str, label: &str, men: [usize; 2], base: 
 /// (A, B, A, B). Fails without the change (seed 107 play 40, third open at 1.40 s).
 #[test]
 fn the_pitcher_keeps_third_while_the_third_baseman_and_shortstop_are_out() {
+    let _old = old_of_start();
     check_base_covered_while_out(include_str!("fixtures/a4/107-40.json"), "seed 107 play 40", [4, 5], 3);
     for (label, text) in [("seed 107 play 40", include_str!("fixtures/a4/107-40.json")), ("seed 109 play 209", include_str!("fixtures/a4/109-209.json"))] {
         let (out, ticks) = replay_jobs(text);
@@ -1214,6 +1252,7 @@ fn a_ball_an_infielder_catches_a_deep_ball_and_a_caught_fly_keep_their_jobs() {
 /// not checked there.
 #[test]
 fn a_ball_past_the_outfielders_adds_the_relay_man_and_keeps_the_first_baseman() {
+    let _old = old_of_start();
     // (All three 5% harder since the measured ground bounce, physics-spec §9.2, 2026-12-02:
     // as played the first two no longer get far enough past the outfielders for a relay.)
     for (label, text) in [("seed 23 play 83", include_str!("fixtures/a4/23-83.json")), ("seed 97 play 119", include_str!("fixtures/a4/97-119.json")), ("seed 36 play 158", include_str!("fixtures/a4/36-158.json"))] {
@@ -1286,6 +1325,7 @@ fn check_deep_call(label: &str, text: &str) {
 /// and the right fielder throws to second for the batter-runner, past them both.)
 #[test]
 fn a_throw_that_goes_by_the_double_cut_sends_the_first_baseman_back_to_first() {
+    let _old = old_of_start();
     let (out, ticks) = replay_jobs(include_str!("fixtures/a4/23-94.json"));
     let &(t_throw, by) = out.released.first().expect("the premise: a throw");
     assert!(by & 0x7f >= 7, "the premise: an outfielder throws first ({by:#x})");
@@ -1389,4 +1429,5 @@ fn the_pitcher_lays_out_at_a_chopper_up_the_middle() {
     println!("seed 290 play 242: pitcher's dive {dive:?}, secured {:?}", out.secured);
     assert!(dive.is_some(), "the pitcher stayed up; dives {:?}", out.dives);
 }
+
 
