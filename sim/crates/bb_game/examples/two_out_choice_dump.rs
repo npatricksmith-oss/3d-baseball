@@ -1,5 +1,5 @@
 //! Diagnostic (two-out force at second): one JSON line per play with two out, a runner on first
-//! only and an infielder's first throw or carry: his spot, the ball's exit speed, his believed
+//! (`bases`: bit 0 first, 1 second, 2 third) and an infielder's first throw or carry: his spot, the ball's exit speed, his believed
 //! options for the force at second and for the batter at first, and what he took. For
 //! comparing choice rules offline against Statcast (analysis/statcast/two_out_choice.py).
 //! `-- [games] [set]`.
@@ -16,7 +16,7 @@ fn main() {
             let (outs, b) = (g.st.outs, g.st.bases);
             let (step, choices) = capture(|| g.step_pitch());
             let Some(step) = step else { break };
-            if outs != 2 || b[0].is_none() || b[1].is_some() || b[2].is_some() {
+            if outs != 2 || b[0].is_none() {
                 continue;
             }
             let Some(path) = step.batted.as_ref() else { continue };
@@ -38,8 +38,8 @@ fn main() {
                 }).unwrap_or("null".to_string())
             };
             println!(
-                "{{\"seed\":{seed},\"play\":{},\"pos\":{pos},\"x\":{:.2},\"y\":{:.2},\"t\":{:.3},\"ev\":{:.2},\"took\":{},\"action\":\"{}\",\"t1\":{},\"t2\":{},\"c1\":{},\"c2\":{}}}",
-                step.play, c.from.x, c.from.y, c.t, ev, t.base, c.action, opt(1, false), opt(2, false), opt(1, true), opt(2, true)
+                "{{\"seed\":{seed},\"bases\":{},\"play\":{},\"pos\":{pos},\"x\":{:.2},\"y\":{:.2},\"t\":{:.3},\"ev\":{:.2},\"took\":{},\"action\":\"{}\",\"t1\":{},\"t2\":{},\"c1\":{},\"c2\":{}}}",
+                (b[0].is_some() as u8) | ((b[1].is_some() as u8) << 1) | ((b[2].is_some() as u8) << 2), step.play, c.from.x, c.from.y, c.t, ev, t.base, c.action, opt(1, false), opt(2, false), opt(1, true), opt(2, true)
             );
         }
     }
