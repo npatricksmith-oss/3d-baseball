@@ -35,3 +35,24 @@ New opt-in trace (`runner_trace::FlyLook`, recorded at every catch look with the
 
 - The race home on doubles with a runner going on contact: the ball's retrieval at the wall, the relay and the throw home, against a sourced time (none found yet: Statcast has no relay or first-to-home times).
 - The hold on flies (6% against 25%) and liners: how far and how fast he goes while holding, and the 0.5 s look interval (`RUNNER_FLY_LOOK_S`, unsourced).
+
+## 4. The race home (owner Q121 A): it is the mix of balls, not the race
+
+`examples/double_race_probe` (1,200 games, doubles with only a runner on first): the sim's doubles are fielded a median 115 m from home, 5.6 s after contact; the outfielder lets go 1.0 s later, the relay man has it at 8.7 s, and the runner from first scoring is home at 10.5 s.
+
+MLB 2024 by where the double was fielded (Statcast hit coordinates, distance = 2.5 ft per unit from home; the sim uses its first secure):
+
+| Fielded | 0–1 out MLB share, scored | Sim share, scored | 2 out MLB share, scored | Sim share, scored |
+|---|---|---|---|---|
+| under 80 m | 20%, 18% | 2%, 0% | 19%, 32% | 3%, 14% |
+| 80–95 m | 23%, 27% | 4%, 0% | 26%, 36% | 6%, 33% |
+| 95–105 m | 20%, 31% | 21%, 9% | 23%, 44% | 19%, 10% |
+| 105–115 m | 21%, 38% | 22%, 22% | 20%, 62% | 18%, 62% |
+| 115 m+ | 15%, 35% | 50%, 37% | 12%, 76% | 54%, 86% |
+
+- **Half of the sim's doubles are balls fielded at the wall, 115 m or more (MLB 12–15%), and almost none are fielded short of 95 m (MLB 43–45%).** At the same depth, a two-out runner scores about as often as MLB's (105–115 m: 62% both). So the high two-out rate is the mix: the sim's doubles are the easy ones to score on.
+- **Short doubles are missing.** Bases empty, share of singles plus doubles that are doubles, by where fielded: MLB (May and July 2024) 13% at 60–80 m and 16% at 80–95 m; sim 2% and 4%. And at 115 m+ the sim fields 11% of its singles plus doubles, MLB 4%.
+- **The batter-runner is thrown out more, not less.** Batter out stretching a hit, per team-game: MLB (May and July 2024, play text) 0.058 (0.048 at second after a single, 0.010 at third after a double); sim 0.090 (`runner_rates`, seed 0). So on balls in front of the outfielders the ball reaches second too soon for him: he is not too timid.
+- **The outfielder still gets to those balls early.** Sim contact to secure on singles fielded 60–95 m, within 30° of center: 3.0–3.1 s (ground balls and liners alike). MLB video, straight-in singles to center and right: 3.54 s median (14 plays, [OF throw video note](2026-12-02-of-throw-video.md) §1). The gap of about 0.45 s is the same one Q88 found (0.6 s before the ground bounce was fitted).
+
+**Reading.** The runner from first's race home is not too easy. The sim makes the wrong doubles: too many balls reach the wall, and balls in front of the outfielders are reached about 0.45 s too soon, so batters seldom stretch them into doubles (and are thrown out when they try). Both are on the ball's and the outfielder's side (batting spray and depth, the outfielders' range and pickup), not the runners'.
