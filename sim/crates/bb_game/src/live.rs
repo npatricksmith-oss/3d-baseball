@@ -10317,12 +10317,14 @@ impl<'a> Sim<'a> {
             return;
         }
         if since < su.set_s {
-            // A force with a second out possible behind it (a force continuation): the feed is
-            // a race for that one too, so he lets it go as soon as that gets it there sooner,
-            // however much time he has on the lead runner (as for its effort, below). MLB
-            // fielders' feeds to second go wrong more often than their throws to first (2024,
-            // docs/calibration/2026-12-07-runner-race.md §7): the quick feed's price.
-            let feed = best.is_some_and(|i| options[i].continuation.is_some());
+            // A force with a second out behind it that he would try (a force continuation): the
+            // feed is a race for that one too, so he lets it go as soon as that gets it there
+            // sooner, however much time he has on the lead runner (as for its effort, below).
+            // Only for a second out that would be tried (the value rule's gate: Opus
+            // measured-exchange review P2-1); with that out hopeless he takes the sure lead out
+            // with a set throw.
+            let gate = if self.dp_turn_risk_free() { PIVOT_MIN_P } else { RACE_MIN_P };
+            let feed = best.is_some_and(|i| options[i].continuation.is_some_and(|c| c.0 > gate));
             let hurry = match margins {
                 Some((now, set)) => (feed || (set < SAFE_MARGIN_S && now <= SAFE_MARGIN_S)) && now > set + HURRY_GAIN_MIN_S,
                 None => false,
@@ -10653,7 +10655,11 @@ impl<'a> Sim<'a> {
         }
         let to = tgt - fd.pos;
         let turn = fd.face.map(|f| throwing::turn_extra_s(f, to, fd.a.throws)).unwrap_or(0.0);
-        let snap = SetUp::routine(fd.set_base, fd.set_quick, turn, throwing::footwork_s(fd.catch_vel, to, false));
+        // The snap he would make instead: his quick set throw with his usual footwork (his quick
+        // exchange, `set_quick`), not his unhurried one with time in hand; a near force is a
+        // race (Opus measured-exchange review P1-1: timed at 0.93 s, the flip won every feed
+        // inside 12 m, as no infielder flips one).
+        let snap = SetUp::new(fd.set_quick, turn, throwing::footwork_s(fd.catch_vel, to, false));
         let gain = throwing::momentum_gain_mps(fd.catch_vel, to);
         let snap_at = snap.set_s + throw_time(THROW_EFFORT * fd.a.arm + gain, d);
         let flip_at = FLIP_S_50 * fd.a.transfer_quick / throwing::INFIELD_TRANSFER_50_S + throwing::exchange_footwork_s(fd.catch_vel, to, false) + throw_time(FLIP_MPS, d);
@@ -10898,7 +10904,9 @@ impl<'a> Sim<'a> {
     /// stretch), then set for the throw, with his known `Transfer` (0.7 of it for a throw he
     /// took; `pivot_s` for a feed at second with the force on there), the turn from the way he
     /// faced taking it and the plant from how he was moving (both seen), then the throw's flight
-    /// at his known arm. The holder's own set-up clock and his choice are his.
+    /// at his known arm; a feed with a double play visibly on at the holder's earliest release
+    /// (`dp_feed_seen`: he cannot see whether the holder rates that second out worth a hurry).
+    /// The holder's own set-up clock and his choice are his.
     fn feed_seen(&self, by: usize, b: u8) -> f64 {
         let h = &self.f[by];
         let to = base_pos(b) - h.pos;
@@ -21798,6 +21806,53 @@ mod tests {
     /// the sim and how long after he had the ball he let go.
     fn shortstop_to_first(eta_s: f64, catch_vel: Vec3) -> (Sim<'static>, f64) {
         shortstop_to_first_by(eta_s, catch_vel, bb_observe::Hand::Right)
+    }
+
+    /// A shortstop 17 m from second with the ball, one out, a runner from first `r1_s` m along his
+    /// line and the batter `batter_s` m from home, both running full speed; his second baseman
+    /// on the bag. Steps until he throws; returns the base, how long after he had the ball he
+    /// let go, and its hurry.
+    fn shortstop_feed(r1_s: f64, batter_s: f64) -> (u8, f64, f64) {
+        const SS: usize = 5;
+        let fx: &'static Fixture = Box::leak(Box::new(fixture(&[(5, 1)])));
+        let runners = vec![RunnerIn { id: fx.st.batter, base: 0, speed: 8.2, tau_s: bb_agents::running::LEAGUE_TAU_S }, RunnerIn { id: 5, base: 1, speed: 8.2, tau_s: bb_agents::running::LEAGUE_TAU_S }];
+        let inp: &'static LiveInput<'static> = Box::leak(Box::new(input(fx, runners)));
+        let st: &'static mut RulesState = Box::leak(Box::new(fx.st.clone()));
+        st.outs = 1;
+        let mut sim = new_sim(inp, st);
+        sim.t = 1.0;
+        held_at(&mut sim, SS, Vec3::new(-12.0, 51.0, 0.0));
+        sim.f[3].pos = base_pos(2);
+        let fd = &mut sim.f[SS];
+        (fd.up_at, fd.set_base, fd.set_quick, fd.face, fd.catch_vel) = (1.0, fd.a.transfer, fd.a.transfer_quick, None, Vec3::ZERO);
+        (sim.r[0].s, sim.r[0].v, sim.r[0].goal) = (batter_s, 8.2, 1);
+        (sim.r[1].s, sim.r[1].v, sim.r[1].goal) = (r1_s, 8.2, 2);
+        for _ in 0..120 {
+            sim.holder_act();
+            if let Ball::Thrown { to_base, .. } = sim.ball {
+                return (to_base, sim.t - 1.0, sim.out.hurry.last().map_or(0.0, |h| h.0));
+            }
+            for r in sim.r.iter_mut() {
+                r.s += 8.2 * DT;
+            }
+            sim.t += DT;
+        }
+        panic!("no throw");
+    }
+
+    // Opus measured-exchange review P2-1 (agent-models §5.5, the double-play feed): with the
+    // runner from first far from second, the force there is sure either way. With the batter
+    // just out of the box the double play is on, so the feed goes as soon as he can let it go
+    // (hurried, before his 0.93 s set time); with the batter nearly at first that second out
+    // is hopeless, so he gets set and throws a good one.
+    #[test]
+    fn a_double_play_feed_hurries_only_for_a_second_out_worth_trying() {
+        let (base, after, hurry) = shortstop_feed(BASE_L + 2.0, 3.0);
+        assert_eq!(base, 2);
+        assert!(after < throwing::INFIELD_SET_TRANSFER_50_S - 0.1 && hurry > 0.3, "double play on: let go after {after:.3} s, hurry {hurry:.2}");
+        let (base, after, hurry) = shortstop_feed(BASE_L + 2.0, BASE_L - 3.0);
+        assert_eq!(base, 2);
+        assert!(after >= throwing::INFIELD_SET_TRANSFER_50_S - 1e-9 && hurry == 0.0, "no double play: let go after {after:.3} s, hurry {hurry:.2}");
     }
 
     /// [`shortstop_to_first`] for a shortstop who throws with `hand`.

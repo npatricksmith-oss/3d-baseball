@@ -94,8 +94,10 @@ fn seed_23_play_109_takes_a_sure_lead_force_instead_of_automatic_first() {
     assert!(first.options.iter().any(|o| o.base == 1 && o.kind == "carry" && o.force), "carry first was compared: {first:#?}");
     let chosen = &first.options[first.selected_option.unwrap()];
     assert!(chosen.force && chosen.base >= 2, "{first:#?}");
-    // §5.6 note's "sure" screen: at least 0.25 s in hand on the first out.
-    assert!(chosen.runner_at - chosen.ball_at >= 0.25, "{chosen:#?}");
+    // §5.6 note's "sure" screen: about two of his timing σ in hand on the first out (0.25 s
+    // until the measured infield exchange of 2026-12-07 made the first baseman's feed home
+    // about 0.01 s later; 0.245 s, p 0.98).
+    assert!(chosen.runner_at - chosen.ball_at >= 0.24 && chosen.p_out.unwrap() > 0.95, "{chosen:#?}");
     // The feed home has a force at first behind it, so it goes at full effort however
     // unlikely the first baseman reads that second out (here p 0.11; Opus infield-fixes
     // review P2-1: easing it to 0.85 cost the catcher 0.18 s and the double play), and the
@@ -339,20 +341,18 @@ fn seed_1042_play_28_the_right_fielder_catches_the_fly() {
 /// who fields it drifting away from second with the second baseman 4 m from the bag and running
 /// to it. Main took the sure out at first (6-3, the runner to second): the shortstop believed
 /// the second baseman would get there as from a standing start. From the man's visible motion
-/// (agent-models §5.5, the receiver's estimate) he sees him at the bag well before his throw
-/// could be. Until 2026-12-07 he then took the force at second with 0.29 s to spare. With the
-/// infielders' measured exchange (0.93 s with time in hand; runner-race note §9) that force
-/// needs his hurried release, which costs arm, and is close (about 0.09 s); he takes the surer
-/// out at first. One out is made, and the force at second is weighed with the man where he is.
+/// (agent-models §5.5, the receiver's estimate) he takes the lead runner, the force at second
+/// with time to spare (the note's counterfactual: 0.43 s). No double play: the second baseman
+/// takes the bag moving away from first.
 #[test]
-fn seed_51001_play_66_the_shortstop_reads_the_second_baseman_coming() {
+fn seed_51001_play_66_the_shortstop_takes_the_lead_runner_at_second() {
     let (out, choices, _) = replay(include_str!("fixtures/a4/51001-66.json"));
-    let second = choices[0].options.iter().find(|o| o.base == 2 && o.kind == "throw").expect("the force at second was weighed");
-    let (recv, direct) = (second.receiver_at.unwrap(), second.direct_at.unwrap());
-    assert!(recv + 0.2 < direct, "the second baseman seen at the bag at {recv:.2} s, the throw there at {direct:.2} s: {:#?}", choices[0]);
-    assert!(second.runner_at - second.ball_at > 0.0, "the force at second is an out to try: {second:#?}");
+    assert_eq!((choices[0].action, choices[0].base), ("throw", 2), "{:#?}", choices[0]);
     let calls: Vec<_> = out.calls.iter().map(|c| (c.base, c.margin_s)).collect();
     assert_eq!(calls.len(), 1, "{calls:?}");
+    // 0.25 s since the rule-book infield (2026-12-04): the grounder crosses infield grass, not
+    // dirt, and comes to the shortstop later (0.29 s to spare; the note's counterfactual 0.43).
+    assert!(calls[0].0 == 2 && calls[0].1 > 0.25, "the force at second, with time to spare: {calls:?}");
 }
 
 /// Seed 51001 play 168, the owner's saved play (calibration note §1; frozen from main

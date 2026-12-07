@@ -245,7 +245,10 @@ pub const INFIELD_TRANSFER_50_S: f64 = 0.65;
 /// 2016, second basemen's exchange on assists 1.2 s average, quickest season 1.02 s
 /// (docs/calibration/2026-12-07-runner-race.md §8–9). Set so the game's middle exchange on
 /// fielded grounders, turn and footwork included, is about 0.95 s. It was the lab quickest
-/// (0.65 s), and infielders threw about 0.25 s sooner than MLB's.
+/// (0.65 s), and infielders threw about 0.25 s sooner than MLB's. [E, partly sourced, likely
+/// low]: Statcast's 1.2 s mixes in pivots, which are quicker, so MLB's fielded exchange is above
+/// it (Opus measured-exchange review P2-2). Pitchers, catchers and first basemen use it
+/// unmeasured.
 pub const INFIELD_SET_TRANSFER_50_S: f64 = 0.93;
 /// What the runner from first's slide costs the pivot man (A6, not built): time, s, and a
 /// multiplier on his throw's direction σ. The game supplies zero slide clearance (TASKS.md, A6).
