@@ -44,3 +44,21 @@ for p,bins in ((4,lambda o:int(ang(o)//5)*5),(6,lambda o:int(o['ev']*2.237//10)*
     t=choose(o,0.3,0.5)
     if t in (1,2): T[bins(o)][t-1]+=1
   print(p,[(k,a+b,f"{100*b/(a+b):.0f}") for k,(a,b) in sorted(T.items()) if a+b>=5])
+# The rule as built in live.rs (clean form): with the batter's out at first sure (margin >= 0.25 s),
+# a force elsewhere is taken only if it is a sure carry against a throw to first, or its margin is
+# >= SURE and its ball gets there >= SOONER sooner; a carry to first that is sure keeps first.
+def built(o,X=0.3,SURE=0.5,SAFE=0.25):
+  r=opts(o)
+  if 1 not in r or 2 not in r: return o['took']
+  m={b:r[b]['runner_at']-r[b]['ball_at'] for b in r}
+  if m[1]<SAFE: return max(r,key=lambda b:m[b])
+  f,x=r[1],r[2]
+  fc=o['c1'] is not None and f is o['c1']; xc=o['c2'] is not None and x is o['c2']
+  if xc and not fc and m[2]>=SAFE: return 2
+  if fc and not xc: return 1
+  return 2 if (m[2]>=SURE and x['ball_at']+X<=f['ball_at']) else 1
+T=collections.defaultdict(lambda:[0,0])
+for o in L:
+  t=built(o)
+  if t in (1,2): T[o['pos']][t-1]+=1
+print('built',{p:(round(100*b/(a+b)),a+b) for p,(a,b) in sorted(T.items())})
