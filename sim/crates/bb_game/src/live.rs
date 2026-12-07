@@ -628,6 +628,19 @@ impl ContactLook {
     }
 }
 
+/// Whether a runner's projection of a ball comes down in play: its first touch, ground or wall,
+/// is over fair ground (`Field::fair`). A ball he projects into the stands, over the fence or
+/// down in foul ground does not (agent-models §6.3; review 2026-12-07 P1-1).
+fn reads_down_fair(pred: &BallPath) -> bool {
+    let ground = pred.first_bounce();
+    let wall = pred.walls.first().copied();
+    let first = match (ground, wall) {
+        (Some(g), Some(w)) => Some(if g.0 <= w.0 { g } else { w }),
+        (g, w) => g.or(w),
+    };
+    first.is_some_and(|(_, x, y)| Field::fair(x, y))
+}
+
 /// One observed path's best catch, with its time and appeal origin paired.
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct CatchRead {
@@ -4962,8 +4975,9 @@ impl<'a> Sim<'a> {
     /// to tag up, a close one pulls him up into a hold he can get back from, and otherwise he
     /// keeps going and looks again. Holding partway, a catch he is sure of sends him back to
     /// tag up if he can be on the bag before it; a ball he reads as dropping (a score at or
-    /// below his advance cut-off) ends the hold, and he decides as at contact; otherwise he
-    /// holds and looks again. Tagging up,
+    /// below his advance cut-off) with his projection coming down in fair ground ends the
+    /// hold, and he decides as at contact (staying put, he keeps the hold); otherwise he holds
+    /// and looks again. Tagging up,
     /// a ball he reads as dropping (a score at or below his advance cut-off) frees him to decide
     /// as at contact; otherwise he stays and looks again. Once the ball is seen to come down or
     /// be touched, or he has stopped going on, holding or tagging up, he stops looking.
@@ -5017,23 +5031,27 @@ impl<'a> Sim<'a> {
                 // Still in doubt: the hold again from this look, farther as the ball carries
                 // deeper, nearer (or back to tag up) as the catch comes closer (§6.3).
                 self.set_catch_hold(k, &paths);
-            } else {
-                // He reads it dropping: the hold is over, and he decides as at contact, from
-                // where he is, with this look's projection for the pickup race (agent-models
-                // §6.3, "He keeps watching while it is up", 2026-12-07). Going on, he keeps
-                // looking as a runner going on: a catch he then reads pulls him back. Before, he
-                // waited for the ball to come down, and on a liner into the gap he stood
-                // 10-15 m off first for a second or more after he knew it was a hit.
-                let pred = look.project(self.inp.field, [0.0; 4]);
+            } else if let Some(pred) = Some(look.project(self.inp.field, [0.0; 4])).filter(reads_down_fair) {
+                // He reads it dropping in fair ground: the hold is over, and he decides as at
+                // contact, from where he is, with this look's projection for the pickup race
+                // (agent-models §6.3, "He keeps watching while it is up", 2026-12-07). Going on,
+                // he keeps looking as a runner going on: a catch he then reads pulls him back.
+                // Before, he waited for the ball to come down, and on a liner into the gap he
+                // stood 10-15 m off first for a second or more after he knew it was a hit. A ball
+                // he reads going foul or out of the park gains him nothing by going (it is dead
+                // where it lands), so he keeps his hold (review 2026-12-07 P1-1: 70% of the holds
+                // the rule first ended were on foul flies, and some runners were doubled off on
+                // pop-ups the catcher caught).
+                let (hold_s, hold_from, goal) = (self.r[k].hold_s, self.r[k].hold_from, self.r[k].goal);
                 let r = &mut self.r[k];
                 r.hold_s = None;
                 r.hold_from = None;
                 self.runner_decide_with_contact(k, self.r[k].start, Some(&pred));
-                // If that keeps him at his base, he goes back to it tagging and looks again,
-                // as at his first look.
+                // If that keeps him at his base he keeps his hold and looks again: he reads no
+                // catch, so a tag-up is worth nothing to him (review P3-1).
                 let r = &mut self.r[k];
                 if r.goal <= r.start {
-                    r.tag_up = true;
+                    (r.hold_s, r.hold_from, r.goal) = (hold_s, hold_from, goal);
                 }
             }
             self.r[k].fly_look = next;
@@ -18919,6 +18937,49 @@ mod tests {
         let start = lead_s(1) + 4.0;
         assert!(!under_tag && under_bag.is_none() && under_hold.is_some_and(|h| h > start + 2.0), "fielder under it: tag-up {under_tag}, on the bag at {under_bag:?}, hold {:?} m off", under_hold.map(|h| h - BASE_L));
         assert!(!away_tag && away_hold.is_none() && away_s > start + 10.0, "nobody near it: tag-up {away_tag}, hold {away_hold:?}, {:.1} m off first", away_s - BASE_L);
+    }
+
+    // Review 2026-12-07 P1-1: a runner holding partway on a fly that goes foul keeps his hold,
+    // whatever his catch read: going gains him nothing on a ball that is dead where it lands.
+    // Two foul flies with nobody near them: a high one down the right-field line that comes
+    // down in foul ground, and one into the stands behind first. On both his looks read no
+    // catch; he stays within his hold until it comes down.
+    #[test]
+    fn a_runner_holding_partway_does_not_run_on_a_foul_fly() {
+        const R: AgentId = 7;
+        let mut fx = fixture(&[(R, 1)]);
+        fx.st.outs = 1;
+        for (dir_deg, speed, la_deg) in [(50.0f64, 34.0, 45.0), (70.0, 38.0, 35.0)] {
+            let (d, la) = (dir_deg.to_radians(), f64::to_radians(la_deg));
+            // Angle from the +Y axis toward +X: beyond 45° is foul on the first-base side.
+            let v = Vec3::new(m::sin(d) * m::cos(la), m::cos(d) * m::cos(la), m::sin(la)) * speed;
+            let ball = typical_ball(&fx.env, Vec3::new(0.0, 0.5, 1.0), v);
+            let path = batted_path(&fx.env, &fx.field, ball, 0.0, |_, _| (0.0, 0.0));
+            let t_down = path.first_bounce().map(|b| b.0).into_iter().chain(path.walls.first().map(|w| w.0)).fold(path.t_end(), f64::min);
+            assert!(!reads_down_fair(&path), "{dir_deg}°: the true path comes down fair");
+            let mut inp = input(&fx, vec![RunnerIn { id: R, base: 1, speed: 8.2, tau_s: RUNNER_TAU }]);
+            inp.ball = ball;
+            let mut st = fx.st.clone();
+            let mut sim = new_sim(&inp, &mut st);
+            for fd in &mut sim.f {
+                fd.pos = Vec3::new(-70.0, 30.0, 0.0);
+                fd.vel = Vec3::ZERO;
+            }
+            sim.start_runners();
+            sim.r[0].reading_contact = false;
+            sim.t = inp.t_contact + RUNNER_READ_DELAY_S;
+            let hold = lead_s(1) + 4.0;
+            sim.r[0].hold_s = Some(hold);
+            sim.r[0].goal = 2;
+            sim.r[0].fly_look = Some((sim.t, 0));
+            let mut farthest = sim.r[0].s;
+            while sim.t < inp.t_contact + t_down.min(6.0) {
+                sim.move_runners();
+                sim.t += DT;
+                farthest = farthest.max(sim.r[0].s);
+            }
+            assert!(sim.r[0].hold_s.is_some() && farthest <= hold + 0.5, "{dir_deg}°: hold {:?}, {:.1} m off first at most (hold {:.1})", sim.r[0].hold_s, farthest - BASE_L, hold - BASE_L);
+        }
     }
 
     /// Catch-read fixes review P1-1: a runner's relook at a loose ball sees its motion now,
