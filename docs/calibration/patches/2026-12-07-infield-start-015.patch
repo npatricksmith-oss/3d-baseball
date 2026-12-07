@@ -1,0 +1,13 @@
+diff --git a/sim/crates/bb_game/src/play.rs b/sim/crates/bb_game/src/play.rs
+index 4e01452..a6c0873 100644
+--- a/sim/crates/bb_game/src/play.rs
++++ b/sim/crates/bb_game/src/play.rs
+@@ -143,7 +143,7 @@ impl FielderAttrs {
+             // movement 313-368 ms off a launcher, Oudejans, Michaels & Bakker 1997, i.e. a push
+             // at about 0.20-0.26 s by his speed law). Was 0.35 (interim, 2026-11-11).
+             // docs/calibration/2026-12-07-outfield-jump.md.
+-            reaction: if outfield { OF_REACTION_S } else { 0.25 },
++            reaction: if outfield { OF_REACTION_S } else { 0.15 },
+             // Glove σ per axis at a ball he has watched all the way, on his feet, m [E,
+             // fitted]: outfielders then miss the pocket on 0.2% of flies and liners they reach
+             // on their feet, as MLB 2024 outfielders muffed 0.21% of the flies and liners they
