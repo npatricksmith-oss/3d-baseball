@@ -177,8 +177,8 @@ const TAG_HOPELESS_P: f64 = 0.1;
 /// own throw to another leaves, s [E].
 const RELAY_READ_S: f64 = 0.6;
 /// A runner's belief of how soon the man taking a throw at the base he stands on can have
-/// it on its way to his next base, s: that man's quickest, a hurried release
-/// (`throwing::RUSH_MIN_FRAC`, 1: hurrying skips only footwork) of a grade-50 infielder's set
+/// it on its way to his next base, s: that man's quickest, `throwing::RUSH_MIN_FRAC` (now 1, so
+/// his set exchange: hurrying skips only footwork, and on a bag he owes none) of a grade-50 infielder's set
 /// exchange on a bag (0.7 of `INFIELD_TRANSFER_50_S`, as `RELAY_TRANSFER_FRAC`): 0.455 s (0.27 s
 /// before the hurry floor was sourced, 2026-12-07). League knowledge of the fielders' own
 /// model; no new parameter (agent-models §6.4, a quick return throw).
@@ -19669,7 +19669,7 @@ mod tests {
 
     /// The world's quickest the ball can be at home with the tag on after the man at `at`
     /// (fielder `j`) has it at `t_at`: his exchange (a man on the bag rushing his set
-    /// exchange, `RUSH_MIN_FRAC` of it; a relay man's whole exchange off it, which has no early
+    /// exchange at its quickest, `RUSH_MIN_FRAC` of it (1: his set exchange); a relay man's whole exchange off it, which has no early
     /// release), his throw at his own arm by the throw physics, and the catcher's tag. No
     /// turn and no footwork: a lower bound.
     fn quickest_home_with_tag(sim: &Sim, j: usize, at: Vec3, t_at: f64, relay: bool) -> f64 {
@@ -19779,8 +19779,9 @@ mod tests {
             assert!(look_at_throw(&mut sim, 1), "he looks at the throw");
             // The world through the man taking it at second, facing the throw as it comes
             // (the world's set-up: his set exchange on a bag and the turn to third, which he
-            // can rush to `RUSH_MIN_FRAC` of): his throw at his own arm by the throw physics
-            // and the third baseman's tag. Quickest when he rushes it, latest when he is set.
+            // can rush to `RUSH_MIN_FRAC` of; with it at 1 the two are equal): his throw at his own
+            // arm by the throw physics and the third baseman's tag. Quickest when he rushes it,
+            // latest when he is set.
             let fd = &sim.f[3];
             let turn = throwing::turn_extra_s(from - base_pos(2), base_pos(3) - base_pos(2), fd.a.throws);
             let set = RELAY_TRANSFER_FRAC * fd.a.transfer + turn;

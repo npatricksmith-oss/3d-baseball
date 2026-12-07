@@ -35,16 +35,14 @@ pub fn transfer_scale(grade: f64) -> f64 {
 }
 
 /// The quickest a throw can be let go, as a fraction of the normal catch-to-release for that
-/// throw (`Transfer` and turn): 1, so a hurried throw skips only the footwork (the plant), never
-/// the exchange itself (agent-models §5.5). Source: infielders fielding a rolled grounder and
-/// throwing "as quickly as possible", best of five tries each, took 0.640 ± 0.068 s from catch
-/// to release (Kita, Yamamoto & Maeda 2014, *Int. J. Sport Health Sci.* 12:17–23, Table 1; 12
-/// college and 2 professional infielders, 300 Hz video), which is the grade-50 infield
-/// `Transfer` (0.65 s). The quickest single exchanges Statcast has shown are of the same size:
-/// Báez's backhand, 0.60 s (MLB.com 2020), and catchers' throws on steals, league mean 0.73 s,
-/// fastest single plays 0.57–0.62 s (MLB.com 2016, 2018). It was 0.6 [E, unsourced], which let
-/// an average infielder go in 0.39 s, faster than any of these (docs/calibration/
-/// 2026-12-07-hurried-release.md).
+/// throw (`Transfer` and turn) [E, unsourced as a floor]: 1, so a hurried throw skips only the
+/// footwork (the plant), never the exchange itself (agent-models §5.5). Chosen 2026-12-07 because
+/// an average fielder cannot make a long throw (36 m across the diamond) without a step. Not a
+/// sourced floor: Kita, Yamamoto & Maeda 2014 (*Int. J. Sport Health Sci.* 12:17–23, Table 1)
+/// measured infielders' quickest catch-to-release *with* their usual hop and stride,
+/// 0.640 ± 0.068 s (hop 0.075 s and stride 0.197 s inside it), which is the set exchange
+/// (`Transfer` 0.65 s), not a throw that skips them (Opus review 2026-12-07 P1-1). It was 0.6
+/// [E, unsourced] (docs/calibration/2026-12-07-hurried-release.md).
 pub const RUSH_MIN_FRAC: f64 = 1.0;
 
 /// Speed for accuracy on a set throw (agent-models §5.5): the lowest effort a fielder throws

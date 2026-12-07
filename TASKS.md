@@ -44,7 +44,7 @@ One `sim/crates/bb_game/src/live.rs` job at a time. Each job gets a ledger row a
   - Double-offs on 25–50° flies: 0 per 300 games (MLB about 4; fresh relook noise; [fly-read review](docs/reviews/2026-11-19-opus-fly-read-review.md) P3-5). Long liners read 20–40 m off late ([note](docs/calibration/2026-11-19-fly-read.md#open)).
   - Open, diagnosed 2026-11-23 ([note](docs/calibration/2026-11-23-runner-start-open.md)): two-out sends: Q38 (merged). Dive back: Q39 (merged, below). Late-flight read and tag-up relook merged ([note](docs/calibration/2026-11-23-late-catch-read.md); open: its §6): second to home, 0–1 out, 43.1% → 46.0% (MLB 49.1%).
   - Deferred P3s left (runner-start note §5): runner-timing P3-1, P3-2.
-- [~] **R2 grounders** ([note](docs/calibration/2026-12-07-hurried-release.md) §5): hurry floor sourced (1B outs at 3rd 15 → 8%); next: runner reads a hard ball at 1B as through.
+- [~] **R2 grounders** ([note](docs/calibration/2026-12-07-hurried-release.md) §5): hurry floor 1 merged (1B outs at 3rd 15 → 8%), value with owner; next: runner's break and speed-up.
 - [ ] Base relook (§6.4; ledger row 2026-11-23): his look at a throw 0.5 s in misplaces it along his line of sight (σ capped only by the distance flown; the one out in 600 games). `RELAY_READ_S` 0.6 s vs the 0.28–0.47 s rushed return. Held runners start from rest.
 - [ ] Infield arms vs Statcast's top 5%/1% (note §9; measure their competitive share first). LF now under SS (review P3-2).
 - [ ] OF full effort on 58% of throws, MLB ≤20% (review P3-3).
