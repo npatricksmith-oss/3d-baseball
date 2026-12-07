@@ -56,3 +56,5 @@ The sim catches too many short flies (bloopers in front of the outfielders) and 
 - Cause of the low fly-ball hit rate: the sim's flies go too much to center and the opposite-field gap and too little to the corners (batting). With MLB's spray the fielders as built would give about MLB's rate (MLB mix with sim rates by speed, angle and spray: .139, but only half of MLB's balls fall in cells the sim fills).
 - Fielding leads (no change made): too many bloopers caught (200–275 ft, .136 vs .203) and too many medium flies dropped (275–350 ft, .037 vs .011); a per-batter outfield shade is the first thing to check.
 - `sim-cli`'s printed liner target ".68" should read ".63" (2024, launch 10–25°).
+
+**Correction (2026-12-07, [outfield-positioning note](2026-12-07-outfield-positioning.md) §5):** the spray comparisons above set the sim's launch direction against Savant's caught-or-fielded direction. Sim flies curve about 6° toward the opposite field in the air. By landing direction, sim flies go too much to the opposite field (not to center), medium flies match MLB, and the sim's fielders catch too many short and deep flies: about 40% of the gap is fielding.
