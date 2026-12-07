@@ -1,0 +1,41 @@
+diff --git a/sim/crates/bb_game/src/play.rs b/sim/crates/bb_game/src/play.rs
+index 4e01452..91882ca 100644
+--- a/sim/crates/bb_game/src/play.rs
++++ b/sim/crates/bb_game/src/play.rs
+@@ -294,6 +294,12 @@ pub const SAVANT_INFIELD_LHB_DP: [(f64, f64); 4] = [
+     (148.8, -5.7),  // SS
+ ];
+ 
++/// TRIAL (2026-12-07, outfield positioning): league-average MLB outfield starting positions
++/// `(depth_ft, angle_deg)` for `(LF, CF, RF)` by batter side, Baseball Savant Fielder
++/// Positioning 2024 (`firstBase=0&shift=0&attempts=1`, PA-weighted Cartesian means).
++pub const SAVANT_OUTFIELD_RHB: [(f64, f64); 3] = [(302.7, -26.2), (322.5, 1.7), (291.2, 28.1)];
++pub const SAVANT_OUTFIELD_LHB: [(f64, f64); 3] = [(290.2, -28.8), (320.9, -2.1), (300.8, 25.8)];
++
+ const fn max_savant_depth_m() -> f64 {
+     let tables = [SAVANT_INFIELD_RHB_STANDARD, SAVANT_INFIELD_RHB_DP, SAVANT_INFIELD_LHB_STANDARD, SAVANT_INFIELD_LHB_DP];
+     let mut max_ft = 0.0;
+@@ -341,6 +347,10 @@ pub fn home_positions_for(bats: bb_observe::Hand, runner_on_first: bool, runner_
+     if align == InfieldAlignment::DoublePlay && runner_on_second {
+         inf[0] = std[0];
+     }
++    let of = match bats {
++        bb_observe::Hand::Right => SAVANT_OUTFIELD_RHB,
++        bb_observe::Hand::Left => SAVANT_OUTFIELD_LHB,
++    };
+     [
+         polar_m(60.0, 0.0),          // P
+         Vec3::new(0.0, -0.9, 0.0),   // C
+@@ -348,9 +358,9 @@ pub fn home_positions_for(bats: bb_observe::Hand, runner_on_first: bool, runner_
+         polar_m(inf[1].0, inf[1].1), // 2B
+         polar_m(inf[2].0, inf[2].1), // 3B
+         polar_m(inf[3].0, inf[3].1), // SS
+-        polar_m(290.0, -30.0),       // LF
+-        polar_m(320.0, 0.0),         // CF
+-        polar_m(290.0, 30.0),        // RF
++        polar_m(of[0].0, of[0].1),   // LF
++        polar_m(of[1].0, of[1].1),   // CF
++        polar_m(of[2].0, of[2].1),   // RF
+     ]
+ }
+ 
