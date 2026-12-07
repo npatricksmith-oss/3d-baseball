@@ -34,8 +34,8 @@ pub fn transfer_scale(grade: f64) -> f64 {
     ratio_from_grade(grade, 1.0, TRANSFER_RHO)
 }
 
-/// The quickest a throw can be let go, as a fraction of the normal catch-to-release for that
-/// throw (`Transfer` and turn) [E, inferred]: he skips his hop and keeps his stride (owner,
+/// The quickest a throw can be let go, as a fraction of his quickest catch-to-release with his
+/// usual footwork for that throw (`transfer_quick` and turn; `SetUp::routine`) [E, inferred]: he skips his hop and keeps his stride (owner,
 /// 2026-12-07). Kita, Yamamoto & Maeda 2014 (*Int. J. Sport Health Sci.* 12:17–23, Table 1):
 /// 14 infielders' quickest catch-to-release with their usual footwork, 0.640 ± 0.068 s, of
 /// which the hop takes 0.075 s and the stride 0.197 s; without the hop, 0.565 s, 0.88 of it
@@ -235,9 +235,21 @@ pub fn momentum_gain_mps(vel: Vec3, to_target: Vec3) -> f64 {
 /// `Transfer` grade it is 0.69 s at grade 70, near the one measured elite pivot (J.J. Hardy,
 /// 0.67 s, FanGraphs 2014). No split by pivot man or feed type is known.
 pub const PIVOT_S_50: f64 = 0.80;
-/// An infielder's `Transfer` at grade 50, s (`bb_game::play::FielderAttrs::average`): the
-/// pivot time scales with his own `Transfer` against this.
+/// An infielder's quickest catch-to-release with his usual footwork at grade 50, s
+/// (`FielderAttrs::transfer_quick`): the quickest of Kita, Yamamoto & Maeda 2014 (0.640 s). The
+/// pivot, relay and flip times scale with his own quick exchange against this.
 pub const INFIELD_TRANSFER_50_S: f64 = 0.65;
+/// An infielder's catch-to-release on a throw with time in hand at grade 50, before turn and
+/// footwork, s (`FielderAttrs::transfer`). Measured: 2024 MLB video, routine throws to first by
+/// shortstops and third basemen, catch to release 0.95 s middle (0.57–1.2, n = 5); Statcast
+/// 2016, second basemen's exchange on assists 1.2 s average, quickest season 1.02 s
+/// (docs/calibration/2026-12-07-runner-race.md §8–9). Set so the game's middle exchange on
+/// fielded grounders, turn and footwork included, is about 0.95 s. It was the lab quickest
+/// (0.65 s), and infielders threw about 0.25 s sooner than MLB's. [E, partly sourced, likely
+/// low]: Statcast's 1.2 s mixes in pivots, which are quicker, so MLB's fielded exchange is above
+/// it (Opus measured-exchange review P2-2). Pitchers, catchers and first basemen use it
+/// unmeasured.
+pub const INFIELD_SET_TRANSFER_50_S: f64 = 0.93;
 /// What the runner from first's slide costs the pivot man (A6, not built): time, s, and a
 /// multiplier on his throw's direction σ. The game supplies zero slide clearance (TASKS.md, A6).
 pub const PIVOT_SLIDE_DELAY_S: f64 = 0.0;
@@ -281,8 +293,16 @@ impl SetUp {
     /// `base_s`: his catch-to-release for this kind of throw; `turn_s` from
     /// [`turn_extra_s`]; `footwork_s` from [`footwork_s`].
     pub fn new(base_s: f64, turn_s: f64, footwork_s: f64) -> Self {
+        Self::routine(base_s, base_s, turn_s, footwork_s)
+    }
+
+    /// A throw whose ordinary catch-to-release `base_s` is slower than his quickest with his
+    /// usual footwork, `quick_s` (a fielded ball with time in hand): set at `base_s + turn +
+    /// footwork`, earliest [`RUSH_MIN_FRAC`] of `quick_s + turn` (he skips his hop).
+    pub fn routine(base_s: f64, quick_s: f64, turn_s: f64, footwork_s: f64) -> Self {
         let normal = (base_s + turn_s).max(0.0);
-        Self { earliest_s: RUSH_MIN_FRAC * normal, set_s: normal + footwork_s, off_balance: footwork_s > 0.0, drift_mps: f64::INFINITY }
+        let quick = (quick_s.min(base_s) + turn_s).max(0.0);
+        Self { earliest_s: RUSH_MIN_FRAC * quick, set_s: normal + footwork_s, off_balance: footwork_s > 0.0, drift_mps: f64::INFINITY }
     }
 
     /// The same set-up for a man who took the ball moving `off_line` m/s off the line to his

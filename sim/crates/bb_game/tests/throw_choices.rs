@@ -94,8 +94,10 @@ fn seed_23_play_109_takes_a_sure_lead_force_instead_of_automatic_first() {
     assert!(first.options.iter().any(|o| o.base == 1 && o.kind == "carry" && o.force), "carry first was compared: {first:#?}");
     let chosen = &first.options[first.selected_option.unwrap()];
     assert!(chosen.force && chosen.base >= 2, "{first:#?}");
-    // §5.6 note's "sure" screen: at least 0.25 s in hand on the first out.
-    assert!(chosen.runner_at - chosen.ball_at >= 0.25, "{chosen:#?}");
+    // §5.6 note's "sure" screen: about two of his timing σ in hand on the first out (0.25 s
+    // until the measured infield exchange of 2026-12-07 made the first baseman's feed home
+    // about 0.01 s later; 0.245 s, p 0.98).
+    assert!(chosen.runner_at - chosen.ball_at >= 0.24 && chosen.p_out.unwrap() > 0.95, "{chosen:#?}");
     // The feed home has a force at first behind it, so it goes at full effort however
     // unlikely the first baseman reads that second out (here p 0.11; Opus infield-fixes
     // review P2-1: easing it to 0.85 cost the catcher 0.18 s and the double play), and the
