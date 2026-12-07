@@ -18875,7 +18875,8 @@ mod tests {
     // against the throw from there, so he does not go back to stand on the bag: he goes as far
     // as he can still get back from (owner's saved play seed 58186 play 100, 2026-11-30),
     // which is farther than the hold he started with; he was sent back to tag up until then.
-    // With nobody near it he keeps his hold.
+    // With nobody near it he reads it dropping and goes on past his hold (2026-12-07; until
+    // then he kept the hold until the ball came down).
     #[test]
     fn a_runner_holding_partway_on_a_sure_catch_he_cannot_tag_on_goes_as_far_as_he_can_get_back() {
         const R: AgentId = 7;
@@ -18912,12 +18913,12 @@ mod tests {
                     on_bag_at = Some(sim.t);
                 }
             }
-            seen.push((sim.r[0].tag_up, sim.r[0].hold_s, on_bag_at));
+            seen.push((sim.r[0].tag_up, sim.r[0].hold_s, on_bag_at, sim.r[0].s));
         }
-        let ((under_tag, under_hold, under_bag), (away_tag, away_hold, _)) = (seen[0], seen[1]);
+        let ((under_tag, under_hold, under_bag, _), (away_tag, away_hold, _, away_s)) = (seen[0], seen[1]);
         let start = lead_s(1) + 4.0;
         assert!(!under_tag && under_bag.is_none() && under_hold.is_some_and(|h| h > start + 2.0), "fielder under it: tag-up {under_tag}, on the bag at {under_bag:?}, hold {:?} m off", under_hold.map(|h| h - BASE_L));
-        assert!(!away_tag && away_hold.is_some(), "nobody near it: tag-up {away_tag}, hold {away_hold:?}");
+        assert!(!away_tag && away_hold.is_none() && away_s > start + 10.0, "nobody near it: tag-up {away_tag}, hold {away_hold:?}, {:.1} m off first", away_s - BASE_L);
     }
 
     /// Catch-read fixes review P1-1: a runner's relook at a loose ball sees its motion now,
