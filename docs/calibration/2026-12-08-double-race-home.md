@@ -52,5 +52,22 @@ takes the ball moving 3.4 m/s (ground balls), 3.8 (liners), 4.4 (flies). By run 
 sprint to the spot (32 m from a 0.15 s start: about 5.1 s) with no time to gather the ball. On video the
 MLB fielders are near a stop and low when they take a ball in the corner.
 
-Next: measure from the clips how fast MLB outfielders still move in the last second before a corner
-pickup (body height as the scale), and whether they reach full speed on these runs.
+## 5. MLB gather on video
+
+Fine strips (0.1 s steps, time from contact by audio onset) of five bases-empty corner doubles in §2:
+
+| clip | arrives near ball | low / glove down | secures | arrive to secure |
+|------|------------------:|-----------------:|--------:|-----------------:|
+| c7   | 6.1 s | crouch | 6.6 s | ~0.5 s |
+| c15  | 6.2 s | 6.5-7.0 s | 6.9-7.0 s | ~0.7 s |
+| c0   | 5.8 s (slows) | 5.9-6.2 s | 6.1-6.2 s | ~0.3 s |
+| c2   | set low at wall from 5.6 s, waits | | 6.1-6.2 s | (waits for ball) |
+| c5   | stands near line 4.6-5.2 s, waits | | | (waits for ball) |
+
+In every clip where the fielder runs to the ball, he is near a stop and low when he gloves it, and
+the slow-down and gather take about 0.3-0.7 s after he reaches the ball's path. The sim takes the
+ball at 3-4 m/s with no gather. This gather is most of the 0.7 s gap in §2. In two clips the fielder
+is set and waits for the ball: there the pickup time is the ball's time, not the fielder's.
+
+No published measure of an outfielder's gather time or pickup speed was found (coaching texts only).
+The five clips are the only source; the sample is small and the times are read by eye (±0.1 s).
