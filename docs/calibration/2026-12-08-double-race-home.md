@@ -166,3 +166,25 @@ In the 3 clean pickups (Hoerner, O'Hoppe, Duran) MLB is +0.2 to +0.4 s, close to
 clips. So the large part of the gap is on balls that reach the wall. The earlier wall-roll trial
 (§3) changed nothing, so the next lead is how the sim's fielder plays a ball that comes off the wall
 (where he waits, how the ball comes back, and whether he gets it too soon).
+
+## 9. The runner's real path round a base (2026-12-08, WIP `0bd89c9`)
+
+Owner: runners must round the bases, not run point to point. Built on the branch: the runner runs a
+path that swings out before the bag, crosses it on a quarter circle, and comes back; the path is
+longer than the line, and on each bend he is held to the speed his grip allows, braking in time.
+Plans time him by the same legs. Measure: a league runner's home to third less home to first
+(contact to touch, through first for the second), the probe `probe_home_to_third_less_home_to_first`;
+main gives 7.58 s (the fit of §8 in the extra-base note, 7.41 s in games).
+
+**Grip on a bend, sourced.** Sprinters on flat bends: radius 1 m 2.99 m/s, 6 m 5.66 m/s (Chang &
+Kram 2007, J Exp Biol 210:971, as reported by [Tandfonline 2023](https://www.tandfonline.com/doi/full/10.1080/02640414.2023.2225026));
+17.2 m 8.21 m/s against 9.12 m/s straight ([Diaz, Alcantara & Grabowski 2024](https://pmc.ncbi.nlm.nih.gov/articles/PMC11093109/)).
+Sideways acceleration falls as the runner nears his top speed: about g·(1.2 − 0.9·v/v_top) fits all
+three (0.91 g, 0.54 g, 0.40 g). The sim's fielders use a fixed 7 m/s² (0.71 g, unsourced).
+
+**Result.** No path through the bag lets a league runner (8.2 m/s) match Statcast with the sourced
+grip: the best found is 8.2 s (analysis/running/base_path_time.py; MLB-matched target 7.58). With the
+fielders' 7 m/s² it matches when the runner stays wide between two bases he rounds (out about 2-3.5 m,
+7.0-7.3 s); returning to the line between bases it is 7.8 s at best. So either MLB runners hold a
+bend much better than lab sprinters (cleats on dirt; not sourced), or Statcast's times count something
+else. Owner decision needed.
