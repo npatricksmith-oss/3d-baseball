@@ -1,0 +1,58 @@
+diff --git a/sim/crates/bb_game/src/live.rs b/sim/crates/bb_game/src/live.rs
+index 9dd0ec1..9451e3b 100644
+--- a/sim/crates/bb_game/src/live.rs
++++ b/sim/crates/bb_game/src/live.rs
+@@ -96,6 +96,27 @@ fn pitcher_glove_reaches(pos: Vec3, b: Vec3, since: f64, reaction: f64) -> bool
+     let g0 = Vec3::new(pos.x, pos.y, PITCHER_GLOVE_Z);
+     (b - g0).norm() <= GLOVE_SPEED_MPS * (since - reaction).max(0.0)
+ }
++/// How much a hurried hand widens the glove's error (agent-models §5.4): the multiplier on
++/// σ against the mean speed the pitcher's glove needs, from his chest when his reaction ends
++/// to the ball, m/s. From Mazyn, Montagne, Savelsbergh & Lenoir 2006 (Motor Control 10:143,
++/// Table 2): nine screened catchers, one hand, from arms at the side to above the shoulder
++/// (about 0.78 m); balls caught out of 20 fell 19.9, 18.4, 17.3, 15.3, 13.3, 11.4 as the hand's
++/// movement time fell 618, 512, 445, 392, 355, 335 ms. Each rate taken as a two-axis normal
++/// error against a fixed target (P = 1 − exp(−½(R/σ)²)) gives σ relative to the 618 ms row.
++const HURRY_MULT: [(f64, f64); 6] = [(1.26, 1.0), (1.52, 1.45), (1.75, 1.63), (1.99, 1.91), (2.20, 2.20), (2.33, 2.51)];
++
++fn hurry_mult(v: f64) -> f64 {
++    if v <= HURRY_MULT[0].0 {
++        return 1.0;
++    }
++    for w in HURRY_MULT.windows(2) {
++        if v <= w[1].0 {
++            return w[0].1 + (w[1].1 - w[0].1) * (v - w[0].0) / (w[1].0 - w[0].0);
++        }
++    }
++    HURRY_MULT[5].1
++}
++
+ /// How often a chaser near the ball asks himself whether he must dive, s, and how near, m.
+ const DIVE_READ_S: f64 = 0.1;
+ const DIVE_READ_M: f64 = 15.0;
+@@ -8099,7 +8120,15 @@ impl<'a> Sim<'a> {
+             if !(standing || extending.is_some()) {
+                 continue;
+             }
+-            let sg = fd.a.hands * glove_sigma_mult(self.view_time(self.t), horiz, match extending { Some(true) => Take::Dive, Some(false) => Take::Stretch, None => Take::Standing });
++            let mut sg = fd.a.hands * glove_sigma_mult(self.view_time(self.t), horiz, match extending { Some(true) => Take::Dive, Some(false) => Take::Stretch, None => Take::Standing });
++            if i == 0 && receiver.is_none() {
++                // The pitcher's glove, hurried from his chest to the ball (`HURRY_MULT`).
++                let left = self.t - self.inp.t_contact - fd.a.reaction;
++                let g0 = Vec3::new(fd.pos.x, fd.pos.y, PITCHER_GLOVE_Z);
++                if left > 0.0 {
++                    sg *= hurry_mult((b - g0).norm() / left);
++                }
++            }
+             let mut r = rng(self.inp.seed, self.inp.play, fd.id, Purpose::GlovePlacement, fd.attempts);
+             let (ex, ez) = (r.truncated_normal(4.0), r.truncated_normal(4.0));
+             let d = sg * m::hypot(ex, ez);
+@@ -8214,7 +8243,7 @@ impl<'a> Sim<'a> {
+                 // and be caught again, or glance on and fall. A ball on the ground, or a
+                 // throw, keeps the older knock-down: a fraction of its speed in a direction
+                 // pushed by the miss, popped up at 1 m/s (what `dive_pays` plans with).
+-                let in_flight = receiver.is_none() && matches!(self.ball, Ball::Free { .. }) && self.no_catch_at.is_none() && self.caught_at.is_none();
++                let in_flight = receiver.is_none() && matches!(self.ball, Ball::Free { .. }) && (self.no_catch_at.is_none() || std::env::var_os("TRIAL_GB_DEFL").is_some()) && self.caught_at.is_none();
+                 let nv = if in_flight {
+                     glove_deflection(bv, ex, ez, d)
+                 } else {

@@ -86,3 +86,21 @@ Measurement only. No game change. Main `19cb21b`. Branch `claude/project-thread-
 
 - **Reading.** On hard balls at the pitcher, a third end with no out in MLB: he knocks the ball down, it deflects off him, or it goes past his glove. In the sim nearly every hard ball at him is caught clean and turned. On slow balls the MLB "no out" share is also about twice the sim's, and the MLB pitcher goes to first more often (§4, §7).
 - **Next lead.** The pitcher's glove on balls hit at him (clean catch, knockdown, deflection), with a source for how often a pitcher, just off his follow-through, catches a hard comebacker clean. Not built.
+
+## 9. The pitcher's glove on balls hit at him (owner chose "study pitcher's glove on comebackers", 2026-12-08)
+
+- **MLB 2024** (Savant weekly ground-ball CSVs, non-bunt, first touch by the pitcher, all base states; `des` text "deflected by pitcher"): out 85.7 / 86.4 / 84.6 / 77.7%, single after a deflection to another fielder 1.8 / 4.6 / 9.7 / 14.6%, other single 7.7 / 4.9 / 4.0 / 4.9%, error 4.8 / 4.1 / 1.7 / 2.8% for under 70 / 70–85 / 85–95 / 95+ mph. With a runner on first and 0–1 out, deflected singles are 13% (85–95) and 20% (95+).
+- **Sim** (`examples/p_touch_probe.rs`, 600 games, seeds 0–299 and 1000–1299): of the balls the pitcher touches first, he secures 95 / 97.5 / 99 / 100% clean and **none** goes on to another fielder. Untouched balls that pass within 0.3 m of his body: 0–10 per band (no body collision in the sim; worth at most ~5% at 95+).
+- **Share of ground balls the pitcher touches first:**
+
+| Exit speed | MLB 2024 | Sim |
+|---|---|---|
+| under 70 mph | 24.3% | 27.3% |
+| 70–85 | 5.8% | 12.0% |
+| 85–95 | 2.9% | 8.2% |
+| 95+ | 2.7% | 3.4% |
+
+  So at 70–95 mph the sim's pitcher gets two to three times as many balls. Earlier work found the sim sends about twice as many grounders up the middle as MLB (pitcher-ground-balls note §7): batting, not fielding.
+- **Source for a hurried hand.** Mazyn, Montagne, Savelsbergh & Lenoir 2006 (*Motor Control* 10:143, read in full; the source of the sim's 2.3 m/s glove limit): screened catchers caught 19.9, 18.4, 17.3, 15.3, 13.3, 11.4 of 20 balls as the hand's movement time fell from 618 to 335 ms. The sim takes the speed limit from the fastest row but gives no loss of accuracy near it.
+- **Trial (not kept; `docs/calibration/patches/2026-12-08-pitcher-hurried-glove.patch`):** the pitcher's glove error multiplied by the Mazyn rate for the glove speed his catch needs (1.0 at ≤1.26 m/s to 2.5 at 2.33 m/s). Bobbles 0–5% → 6–11% by band, but most stay at his feet and he still gets the out. With ground-ball rim touches also as a collision (`glove_deflection`, as for balls in the air): about 1% go on to another fielder. Double plays per opportunity 11.6 / 12.1% → 11.5 / 12.0% (seeds 0 / 1000); pitcher's DP rate 49.8 → 47.4%.
+- **Reading.** The pitcher's glove is a small part of the excess. What is left: (1) more balls reach the pitcher at 70–95 mph (ball direction, batting); (2) higher conversion at every speed (sim pitcher-secured 42 / 50 / 55 / 78% against MLB 19 / 32 / 46 / 39%), largest on slow balls, where MLB pitchers go to first more often (§4, §7).
