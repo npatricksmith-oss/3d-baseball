@@ -755,6 +755,53 @@ mod tests {
         assert!(toward_2b(45.0, 2.5) && !toward_2b(45.0, 4.0) && toward_2b(45.0, -10.0));
     }
 
+    /// A ball rolling without slipping straight into the padding (physics-spec §9.4): its
+    /// speed back out is the padding's restitution times its speed in, and its forward roll
+    /// lifts it up the wall. For a solid sphere (I = 0.4·m·R²) with enough grip the contact
+    /// stops slipping when the lift is k/(1+k) = 2/7 of its speed in (the rolling-sphere
+    /// result, worked by hand from the impulse on the contact point, not from the solver).
+    #[test]
+    fn a_ball_rolling_into_the_wall_comes_back_and_climbs() {
+        let f = Field::default();
+        let r = crate::ball::BallParams::default().radius;
+        let fence = f.fence_at(0.0);
+        let v = 9.0;
+        let s = BallState { r: Vec3::new(0.0, fence - r, r), v: Vec3::new(0.0, v, 0.0), w: Vec3::Z.cross(Vec3::new(0.0, v, 0.0)) * (1.0 / r) };
+        let (c, w) = wall_contact(&f, s, r);
+        assert_eq!(w.kind, WallKind::Fence);
+        let WallContact::Carom(o) = c else { panic!("below the top: a carom") };
+        // Straight at centre the fence's inward normal is −Y.
+        assert!((o.v.y + f.wall_e * v).abs() < 1e-9, "back out at e·v: {:.4}", -o.v.y);
+        assert!((o.v.z - v * 2.0 / 7.0).abs() < 1e-6, "lift {:.4} m/s, expected 2/7 of {v}", o.v.z);
+        assert!(o.v.x.abs() < 1e-12);
+        // μ(1+e) = 0.675 > 2/7: it grips, so the lift is the no-slip value, not the friction cap.
+        assert!(f.wall_mu * (1.0 + f.wall_e) > 2.0 / 7.0);
+    }
+
+    /// A grounder rolled at the fence: it meets the wall when its own rolling law says (its
+    /// distance from v·t − ½·μ_r·g·t², not slowed early to die there), touches it once, and comes
+    /// to rest in front of it inside the field.
+    #[test]
+    fn a_grounder_meets_the_wall_on_its_rolling_law_and_rests_in_front_of_it() {
+        let env = FlightEnv::default_env();
+        let f = Field::default();
+        let r = env.ball.radius;
+        let fence = f.fence_at(0.0);
+        let (y0, v0) = (fence - 20.0, 12.0);
+        let p = batted_path(&env, &f, BallState { r: Vec3::new(0.0, y0, r), v: Vec3::new(0.0, v0, 0.0), w: Vec3::new(-v0 / r, 0.0, 0.0) }, 0.0, |_, _| (0.0, 0.0));
+        assert_eq!(p.walls.len(), 1, "one wall touch: {:?}", p.walls);
+        // On outfield grass the whole way: d = v0·t − ½·a·t², d = 20 m less the ball's radius.
+        let a = GRASS.mu_r * G;
+        let d = 20.0 - r;
+        let t_law = (v0 - (v0 * v0 - 2.0 * a * d).sqrt()) / a;
+        // The ball starts on the ground: its first touch is a tiny drop to the roll.
+        assert!((p.walls[0].0 - t_law).abs() < 0.02, "meets the wall at {:.3} s, law {:.3} s", p.walls[0].0, t_law);
+        assert_eq!(p.end(), SegmentEnd::Rest);
+        let (rest, _) = p.at(p.t_end());
+        let back = fence - rest.y;
+        assert!(back > 0.05 && back < 5.0, "rests {back:.2} m in front of the wall");
+    }
+
     #[test]
     fn a13_rolling_stops_at_predicted_distance() {
         let env = FlightEnv::default_env();

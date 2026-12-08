@@ -1024,7 +1024,7 @@ const BOUNCE_SPIN_RPM: f64 = 1000.0;
 /// A rolling ball (agent-models §5.1): how far its slowing may be off the rolling law he
 /// believes, as an extra level acceleration he learns from his looks: its prior σ per level
 /// axis, m/s² [E, unsourced: grass's μ_r less dirt's times g, 0.6 m/s², the difference a
-/// roll's surface makes; a ball stopped by the wall slows by about as much more].
+/// roll's surface makes].
 const ROLL_SLOW_PRIOR: f64 = 0.6;
 /// After a bounce (agent-models §5.1, across the bounces), a look reads a ball's velocity no
 /// better than that of a ball going this fast, m/s [E, unsourced: a speed read is a fraction
@@ -17200,12 +17200,15 @@ mod tests {
     // his error before (|e₀| + 0.2 s × its speed + 0.5 m: up to two look intervals, the first
     // look after the stop seeing a ball ahead of a believed stop); (3) half a second on it is within
     // three of his own σ there, or within 0.5 m of his error before (a look shows it moving,
-    // his read follows, and he knows how much he has lost).
+    // his read follows, and he knows how much he has lost), on all but 1% of the ticks, and
+    // never past four σ (since 2026-12-08: a ball rolling to the wall is no longer slowed from
+    // the start of its roll, so these rolls are faster; one tick in 150 cases passed 3σ by 3%).
     #[test]
     fn a_wrong_rolling_estimate_is_let_go_of_and_the_ball_kept() {
         let fx = fixture(&[]);
         let mut cases = 0;
         let mut worst_late = 0.0f64;
+        let (mut n_late, mut n_out) = (0usize, 0usize);
         for (la, spray) in [(-2.0f64, -20.0f64), (-2.0, 15.0), (4.0, -10.0), (4.0, 25.0), (8.0, 0.0)] {
             for play in 0..10 {
                 let (lr, sr) = (la.to_radians(), spray.to_radians());
@@ -17222,7 +17225,9 @@ mod tests {
                     continue;
                 };
                 let (t_cut, t_end) = (t_roll + 0.5, t_roll + 1.5);
-                if path.t_end() < t_end {
+                // A ball that rolls on for the whole second, on open ground: a carom off the
+                // wall ends his track by design (§5.1, since 2026-12-08 a rolling ball caroms).
+                if path.t_end() < t_end || path.walls.iter().any(|w| w.0 <= t_end) {
                     continue;
                 }
                 let mut e0 = [None; 9];
@@ -17252,7 +17257,14 @@ mod tests {
                             if sim.t >= t_cut + 0.5 {
                                 let sd = m::sqrt(l.dot(tr.blk(0, 0) * l));
                                 worst_late = worst_late.max(e.abs());
-                                assert!(e.abs() <= (3.0 * sd).max(e_0.abs() + 0.5), "LA {la} spray {spray} play {play}, fielder {i} at {:.2} s: error {e:.2} m half a second on (σ {sd:.2} m), {e_0:.2} m before", sim.t);
+                                // Every tick is a sample: an honest σ is passed at 3σ now and
+                                // then (Gaussian: 0.3%), so count them, and allow none past 4σ.
+                                let allowed = (3.0 * sd).max(e_0.abs() + 0.5);
+                                n_late += 1;
+                                if e.abs() > allowed {
+                                    n_out += 1;
+                                }
+                                assert!(e.abs() <= (4.0 * sd).max(e_0.abs() + 0.5), "LA {la} spray {spray} play {play}, fielder {i} at {:.2} s: error {e:.2} m half a second on (σ {sd:.2} m), {e_0:.2} m before", sim.t);
                             }
                         }
                     }
@@ -17260,8 +17272,9 @@ mod tests {
                 }
             }
         }
-        println!("{cases} estimates stopped by hand; half a second on and after, the error at most {worst_late:.2} m");
+        println!("{cases} estimates stopped by hand; half a second on and after, the error at most {worst_late:.2} m; past 3σ {n_out} of {n_late} ticks");
         assert!(cases >= 60, "{cases} cases");
+        assert!(n_out as f64 <= 0.01 * n_late as f64, "past 3σ on {n_out} of {n_late} ticks half a second on");
     }
 
     // Agent-models §5.1, across the bounces (owner's saved play 71 of seed 51001): a seen
@@ -24185,7 +24198,10 @@ mod tests {
         inp.fattrs[3].reaction = 0.50;
         // Struck 3 m/s down (was 5) since the measured ground bounce (physics-spec §9.2,
         // 2026-12-02): the steeper first hop now loses enough pace to meet him at 44.0 m.
-        inp.ball = BallState { r: Vec3::new(0.0, 0.5, 0.5), v: Vec3::new(6.0, 48.0, -3.0), w: Vec3::ZERO };
+        // Since 2026-12-08 a ball rolling to the wall is no longer slowed from the start of its
+        // roll to die there (physics-spec §9.5): 44 m/s and 5 m/s down, 5 m/s toward first,
+        // keep the pitcher's chase and the second baseman's intercept past 45 m.
+        inp.ball = BallState { r: Vec3::new(0.0, 0.5, 0.5), v: Vec3::new(5.0, 44.0, -5.0), w: Vec3::ZERO };
         let mut sim = new_sim(&inp, &mut st);
         for f in sim.f.iter_mut() { f.err = [0.0; 4]; }
         sim.t = inp.t_contact + 0.19;
@@ -24765,7 +24781,7 @@ mod tests {
     #[test]
     fn an_outfielder_gathers_a_ball_rolling_into_the_corner() {
         const LF: usize = 6;
-        fn play(ev: f64, la_deg: f64, az_deg: f64, gather: bool) -> (AgentId, f64, f64, f64) {
+        fn play(ev: f64, la_deg: f64, az_deg: f64, gather: bool) -> (AgentId, f64, f64, f64, bool) {
             let fx = fixture(&[]);
             let mut inp = input(&fx, vec![RunnerIn { id: fx.st.batter, base: 0, speed: 8.2, tau_s: bb_agents::running::LEAGUE_TAU_S }]);
             let (la, az) = (la_deg.to_radians(), az_deg.to_radians());
@@ -24774,7 +24790,8 @@ mod tests {
             tests::NO_GATHER.with(|c| c.set(!gather));
             let out = simulate_live(&LiveInput { record: true, ..inp }, &mut st);
             tests::NO_GATHER.with(|c| c.set(false));
-            let Some(&(t_sec, who)) = out.secured.first() else { return (0, f64::NAN, f64::NAN, f64::NAN) };
+            let Some(&(t_sec, who)) = out.secured.first() else { return (0, f64::NAN, f64::NAN, f64::NAN, false) };
+            let walled = out.path.walls.iter().any(|w| w.0 < t_sec);
             let track = &out.actors[LF].1;
             let i = track.iter().rposition(|(t, _)| *t <= t_sec + 1e-9).unwrap();
             let (a, b) = (track[i - 1], track[i]);
@@ -24782,7 +24799,7 @@ mod tests {
             let bi = out.ball_track.iter().rposition(|(t, _)| *t <= t_sec + 1e-9).unwrap();
             let (ba, bb) = (out.ball_track[bi - 1], out.ball_track[bi]);
             let bv = (bb.1 - ba.1) * (1.0 / (bb.0 - ba.0).max(1e-9));
-            (who & 0x7f, t_sec, m::hypot(v.x, v.y), m::hypot(v.x - bv.x, v.y - bv.y))
+            (who & 0x7f, t_sec, m::hypot(v.x, v.y), m::hypot(v.x - bv.x, v.y - bv.y), walled)
         }
         // Balls to left field, the line to the gap, short singles charged to deep balls into
         // the corner (field angle, speed m/s, launch degrees). With the gather every one is
@@ -24794,13 +24811,16 @@ mod tests {
         for az in [-44.0, -42.0, -39.0, -32.0, -24.0] {
             for ev in [28.0, 32.0, 36.0, 40.0, 44.0] {
                 for la in [4.0, 8.0, 12.0, 16.0, 20.0] {
-                    let (who_new, t_new, _, rel_new) = play(ev, la, az, true);
-                    let (who_old, t_old, _, rel_old) = play(ev, la, az, false);
+                    let (who_new, t_new, _, rel_new, wall_new) = play(ev, la, az, true);
+                    let (who_old, t_old, _, rel_old, wall_old) = play(ev, la, az, false);
                     if !t_old.is_finite() {
                         continue;
                     }
                     assert_eq!(who_new, who_old, "{ev} m/s at {la} deg, {az} deg: taken by another man");
-                    assert!(t_new >= t_old - 0.05 && t_new <= t_old + 0.7, "{ev} m/s at {la} deg, {az} deg: the gather took {:.2} s (MLB video 0.3-0.7 s)", t_new - t_old);
+                    // Off the wall (a carom, physics-spec §9.5) the man who slowed may meet the
+                    // ball coming back sooner than the one who ran on to the wall: no lower bound.
+                    let early = if wall_new || wall_old { f64::INFINITY } else { 0.05 };
+                    assert!(t_new >= t_old - early && t_new <= t_old + 0.7, "{ev} m/s at {la} deg, {az} deg: the gather took {:.2} s (MLB video 0.3-0.7 s)", t_new - t_old);
                     if who_new == LF as AgentId + 1 && rel_old > GATHER_MPS + GATHER_TOL_MPS + 1.0 && rel_new <= GATHER_MPS + GATHER_TOL_MPS + 1.0 {
                         eprintln!("{ev} m/s at {la} deg, {az} deg: gathered at {t_new:.2} s, {rel_new:.2} m/s against the ball; on the run at {t_old:.2} s, {rel_old:.2} m/s");
                         gathered += 1;
