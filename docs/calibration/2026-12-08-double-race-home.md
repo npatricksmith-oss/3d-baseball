@@ -132,3 +132,37 @@ the path the runner really runs, with his times refitted to Statcast.
 
 Left: time the MLB pickups on the runner-on-first clips (§1; 180 found). If they match the sim, the
 gap in §2 is the bases-empty fielders not running all out, and the sim's all-out run is right.
+
+## 8. Runner-on-first clips (2026-12-08)
+
+Clips: MLB 2024 highlight clips of doubles with a runner on first who scored (§1 list, `/tmp/dv`),
+corner balls (at least 35° off center), contact from the bat sound, frames every 0.25 s. Of 14
+corner clips, 9 show the pickup; 5 cut away to the runners. Pickup = ball held in the glove or bare
+hand, read to about ±0.15 s.
+
+| Clip | Ball (mph, deg, fielded m) | MLB pickup | Sim, matched median (n) |
+|---|---|---:|---:|
+| Freeman, LF | 94.8, 30, 99 (off the wall, came back) | 7.2 s | 5.02 (3) |
+| Hoerner, LF | 81, 21, 86 | 5.6 | 5.19 (16) |
+| Chisholm, RF | 96.2, 13, 92 (off the wall) | 5.9 | 5.18 (30) |
+| O'Hoppe, LF | 106.5, 14, 97 | 5.4 | 5.09 (30) |
+| Urías, LF | 103.2, 20, 95 (to the wall) | 6.1 | 5.13 (23) |
+| Bleday, RF | 102, 5, 98 (rolling along the line) | 6.75 | 5.01 (14) |
+| Heim, LF | 91.5, 16, 90 (off the wall) | 6.6 | 5.22 (23) |
+| Duran, LF | 93.5, 14, 98 | 5.4 | 5.23 (35) |
+| Lukes, LF | 88.9, 17, 86 (at the wall, juggled) | 6.5 | 5.17 (13) |
+
+Sim match: doubles fielded by an outfielder at least 30° off center, exit speed within 5 mph, launch
+within 5°, fielded point within 8 m (`examples/secure_all`, 600 games on the gather build).
+
+MLB median 6.1 s, sim 5.15 s: the MLB fielder holds the ball about 0.9 s later (range +0.2 to +2.2).
+This is more than the bases-empty clips (+0.45 s after the gather), so the bases-empty fielders were
+not slower for lack of hustle. But these clips are biased: they are plays where the runner scored,
+and a slow pickup helps him score. So +0.9 s is an upper bound for all such doubles.
+
+What the clips show: in 6 of 9 the ball reaches the wall or the corner and the fielder plays it off
+the wall or chases the carom (Freeman, Chisholm, Urías, Heim, Lukes, Bleday's ball along the line).
+In the 3 clean pickups (Hoerner, O'Hoppe, Duran) MLB is +0.2 to +0.4 s, close to the bases-empty
+clips. So the large part of the gap is on balls that reach the wall. The earlier wall-roll trial
+(§4) changed nothing, so the next lead is how the sim's fielder plays a ball that comes off the wall
+(where he waits, how the ball comes back, and whether he gets it too soon).
