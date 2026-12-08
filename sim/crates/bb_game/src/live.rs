@@ -5261,13 +5261,15 @@ impl<'a> Sim<'a> {
         self.assign_among((0..9).collect());
     }
 
-    /// An outfielder who reacts before the staff's first assignment (agent-models §5.7): he
-    /// reads the ball, makes his call and, if he decides to go for it, goes. Any other decision
-    /// waits for the assignment, which also gives out the cover, relay and backup jobs when
-    /// the first infielder or battery man has reacted. (Before 2026-12-07 everyone's first
-    /// decision came at the quickest reaction on the field; with the outfielders' start at
-    /// 0.15 s that had the infielders decide 0.1 s before they could see the ball: Opus
-    /// outfield-jump review P1-1.)
+    /// A fielder who reacts before the staff's first assignment (agent-models §5.7; with
+    /// average men the outfielders and the infielders at 0.15 s): he reads the ball, makes his
+    /// call and, if he decides to go for it, goes. Any other decision (covering second,
+    /// staying with first) waits for the assignment, which also gives out the cover, relay and
+    /// backup jobs once every infielder and the battery have reacted. (Before 2026-12-07
+    /// everyone's first decision came at the quickest reaction on the field; with the
+    /// outfielders' start at 0.15 s that had the infielders decide 0.1 s before they could see
+    /// the ball: Opus outfield-jump review P1-1. Infielders were added 2026-12-08, when their
+    /// start moved to 0.15 s and the battery's stayed at 0.25 s.)
     fn first_read_alone(&mut self, i: usize) {
         self.read(i);
         let fd = &self.f[i];
@@ -11504,11 +11506,12 @@ fn simulate_live_inner(inp: &LiveInput, st: &mut RulesState) -> LiveOutput {
         }
     }
     // Fielders and runners have separate reaction clocks. The staff's first assignment (every
-    // man's read and decision, then the cover, relay and backup tables) waits for the first
-    // infielder or battery man to react; an outfielder who reacts sooner reads the ball and,
-    // if he decides to go for it, goes at his own reaction ([`Sim::first_read_alone`];
-    // agent-models §5.7; Opus outfield-jump review P1-1).
-    let react = inp.fattrs[..6].iter().map(|a| a.reaction).fold(f64::INFINITY, f64::min);
+    // man's read and decision, then the cover, relay and backup tables) waits until every
+    // infielder and the battery have reacted, so nobody decides a job before he can see the
+    // ball; a fielder who reacts sooner reads the ball and, if he decides to go for it, goes
+    // at his own reaction ([`Sim::first_read_alone`]; agent-models §5.7; Opus outfield-jump
+    // review P1-1; infield start 2026-12-08).
+    let react = inp.fattrs[..6].iter().map(|a| a.reaction).fold(f64::NEG_INFINITY, f64::max);
     let mut early_read = [false; 9];
     let mut assigned = false;
     let mut runners_started = false;
@@ -11535,7 +11538,7 @@ fn simulate_live_inner(inp: &LiveInput, st: &mut RulesState) -> LiveOutput {
             sim.take_looks();
         }
         if !assigned && sim.t < t_c + react {
-            for i in 6..9 {
+            for i in 0..9 {
                 if !early_read[i] && sim.t >= t_c + inp.fattrs[i].reaction {
                     sim.first_read_alone(i);
                     early_read[i] = true;
