@@ -71,3 +71,42 @@ is set and waits for the ball: there the pickup time is the ball's time, not the
 
 No published measure of an outfielder's gather time or pickup speed was found (coaching texts only).
 The five clips are the only source; the sample is small and the times are read by eye (±0.1 s).
+
+## 6. The gather, built (branch `claude/project-thread-g6pnrh`)
+
+Owner chose "measure it on MLB video" (2026-12-08); §5 is that measure. Built from it (agent-models §5.2,
+`live.rs` `GATHER_MPS` and `gather_step`):
+
+- An outfielder chasing a ball on the ground that is slower than 5 m/s and not coming at him (more than
+  45° off straight at him) slows as he nears it: his speed is at most the ball's speed away from him
+  plus √(1.5² + 2·4.75·(d − 1 m)), d his distance to it. So he is at about 1.5 m/s against the ball when it
+  is in his reach (`GATHER_MPS` 1.5 m/s [E, video §5: near a stop]).
+- If the ball comes within 3 m of him moving away from him (more than 100° off) or at rest, he takes it
+  only when his glove meets it at no more than 2 m/s against the ball. A ball that comes at him or
+  passes beside him he may still take on the run. (A first build held back every gathered ball; on a
+  ball passing beside him the fielder ran past it and came back, 1.4-1.8 s lost.)
+- The plan, teammates and runners do not know the gather (they see it as it happens).
+
+Tried and not kept: the gather inside the fielder's own plan (his approach, §5.2). Most deep pickups
+were planned with no approach at all (no braked take found in time: a fast ball cut off in its path,
+or a late read), so it changed little (+0.1 s).
+
+Effect, 600 games (seeds 0-599), main `19cb21b` → branch:
+
+| | main | gather |
+|---|---:|---:|
+| Corner pickups (80-105 m, ≥35°): fielder's speed at the take, median | 3.8 m/s | 2.8 m/s |
+| same, time of the pickup, median | 5.10 s | 5.25 s |
+| 12 MLB clips (§2) minus matched sim, median / mean | +0.46 / +0.65 s | +0.44 / +0.52 s |
+| Runner from first scores on a double | 27.5% | 29.7% (MLB 38.1) |
+| 1st to 3rd on a single | 22.3% | 22.1% |
+| Standard run, runs a team-game | 3.47 [3.50] | 3.46 [3.54] |
+
+The runner-from-first share moves about one standard error (n ≈ 540). The gather is real on video, but it
+explains only about 0.15 s of the 0.5-0.7 s gap. What is left:
+
+- In two of the five clips the fielder is set and waits for the ball (§5): there the ball, not the
+  fielder, sets the time. In the others he reaches the ball's path at 5.8-6.2 s; the sim's fielder
+  takes it at about 5.3 s after a 29-33 m run. So he also gets there later than the sim's sprint.
+- The clips are bases-empty doubles: with nobody on, a fielder may not run all out. With a runner on
+  first he would. This may make the MLB times too late for the runner-on-first play.
