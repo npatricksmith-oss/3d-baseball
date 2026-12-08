@@ -1202,10 +1202,18 @@ const RUNNER_A_LAT: f64 = 7.0;
 /// runs, longer than the line and turned only as hard as his legs allow, so that a league
 /// runner's home-to-third time is what it was.
 const ROUND_RADIUS_M: f64 = 7.5;
-/// How fast a runner comes through a base he rounds only to decide there whether to go on (his
-/// goal, the ball out; the batter-runner's turn), m/s [E: the speed through the bag of the
-/// curve fitted to Statcast before the runner ran a real path, √(7 × 3.2); agent-models §6.2].
-const DECIDE_ROUND_MPS: f64 = 4.73;
+/// The radius of a runner's turn at a bag he did not swing out for, m [E, unfitted: the radius
+/// fitted to Statcast before the runner ran a real path (extra-base note §8)]: rounding his goal
+/// only to decide there whether to go on (the batter's turn too) he comes through it no faster
+/// than this turn allows, so that he can still stop or turn back; and coming in straight to stop
+/// on a bag (racing a throw, the ball in the infield) and then going on, he leaves it no faster
+/// (agent-models §6.2). Its check: first to third, 7.92 s from contact (Statcast 2016).
+const TIGHT_TURN_RADIUS_M: f64 = 3.2;
+
+/// The speed of the tight turn, m/s: √(a_lat·r) (agent-models §5.3, §6.2).
+fn tight_turn_speed() -> f64 {
+    m::sqrt(RUNNER_A_LAT * TIGHT_TURN_RADIUS_M)
+}
 
 /// The radius of the two bends of his swing out before a base he rounds and back in after it,
 /// m [E, unsourced: no measurement of the swing was found]. The swing takes him
@@ -10159,10 +10167,12 @@ impl<'a> Sim<'a> {
             let goal_s = self.hold_goal(k).or(self.r[k].turn_s).unwrap_or(self.r[k].goal as f64 * BASE_L);
             // A batter-runner rounds first (agent-models §6.2) when the ball is beyond the
             // infield and down, as for his turn; otherwise he runs through it.
-            let ball_out = {
+            // For his path round a bag (agent-models §6.2): the ball beyond the infield, down
+            // or still in the air (Opus base-path review P1-1: with a fly still up he ran
+            // straight in and turned a right angle at full speed).
+            let ball_deep = {
                 let p = self.ball_at(self.t).0;
-                let in_flight = matches!(self.ball, Ball::Free { .. }) && self.no_catch_at.is_none();
-                m::hypot(p.x, p.y) > INFIELD_BREAK_R && !in_flight
+                m::hypot(p.x, p.y) > INFIELD_BREAK_R
             };
             let thrown_to = match self.ball {
                 Ball::Thrown { to_base, .. } => Some(to_base),
@@ -10208,7 +10218,15 @@ impl<'a> Sim<'a> {
             let prev = r.s;
             let (nxt, stop_speed) = if stopping {
                 let creep = if r.hold_s.is_some() { r.vmax.min(HOLD_CREEP_MPS) } else { r.vmax };
-                step_to_stop(prev, r.direction * r.v, goal_s, creep, tau)
+                let (nxt, v) = step_to_stop(prev, r.direction * r.v, goal_s, creep, tau);
+                // On his path his coordinate moves 1/lam as fast as he runs (review P3-2).
+                match r.round_bag {
+                    Some(b) if (nxt - goal_s).abs() > 1e-9 => {
+                        let lam = round_path().lam(prev - b as f64 * BASE_L, r.wide_in, false);
+                        (prev + (nxt - prev) / lam, v)
+                    }
+                    _ => (nxt, v),
+                }
             } else {
                 // For a running arrival, keep his crossing speed. If turning, brake in the
                 // old direction until he stops, then accelerate toward the new goal.
@@ -10224,9 +10242,9 @@ impl<'a> Sim<'a> {
                 // `BRAKE` to the turn's speed by the bag. Racing a throw, or on a ball in the
                 // infield, he runs straight in (the batter-runner through first).
                 let nb = (prev / BASE_L + 1e-9).floor() as i64 + 1;
-                let rounds = (nb as u8) < r.goal || (nb as u8 == r.goal && ball_out && thrown_to != Some(r.goal));
+                let rounds = (nb as u8) < r.goal || (nb as u8 == r.goal && ball_deep && thrown_to != Some(r.goal));
                 let goal = r.goal;
-                let rounds_at = |b: u8| b < goal || (b == goal && ball_out && thrown_to != Some(goal));
+                let rounds_at = |b: u8| b < goal || (b == goal && ball_deep && thrown_to != Some(goal));
                 let rp = round_path();
                 let mut lam = 1.0;
                 if signed > 0.0 && r.overrun == OverrunPhase::None {
@@ -10271,7 +10289,7 @@ impl<'a> Sim<'a> {
                             Some(b) if b == nb as u8 => rp.run_len(u, 0.0, r.wide_in, false),
                             _ => -u,
                         };
-                        cap = cap.min(m::sqrt(DECIDE_ROUND_MPS * DECIDE_ROUND_MPS + 2.0 * BRAKE * d.max(0.0)));
+                        cap = cap.min(m::sqrt(tight_turn_speed() * tight_turn_speed() + 2.0 * BRAKE * d.max(0.0)));
                     }
                     if signed > cap {
                         signed = cap.max(r.v - BRAKE * DT).min(signed);
@@ -10373,6 +10391,11 @@ impl<'a> Sim<'a> {
                     self.runner_decide(k, b);
                     let turn = if turn_ball && self.r[k].start == 0 && b == 1 && mdir > 0.0 && self.r[k].goal == 1 { self.turn_depth(k) } else { None };
                     let r = &mut self.r[k];
+                    // Came in straight to stop on the bag, not on his path, and now going on: he
+                    // turns tight at the bag (Opus base-path review P1-1).
+                    if mdir > 0.0 && r.goal > b && r.round_bag != Some(b) {
+                        r.v = r.v.min(tight_turn_speed());
+                    }
                     // A batter-runner stopping at first runs through it (agent-models §6.2), unless
                     // the ball is out beyond the infield: then he rounds the bag and stops on his
                     // turn, still able to go on (when second clears, or on what he sees next) or
@@ -10399,6 +10422,12 @@ impl<'a> Sim<'a> {
                 r.v = 0.0;
                 r.set_start = None;
                 r.turned_back = None;
+                // At rest on a bag he leaves his path round it: going on later he starts from
+                // the bag along the line (Opus base-path review P2-1). At rest short of it
+                // (a turn, a hold) he stays where he is drawn.
+                if r.round_bag.is_some_and(|b| (r.s - b as f64 * BASE_L).abs() < 1e-6) {
+                    r.round_bag = None;
+                }
             }
         }
     }
@@ -22072,9 +22101,8 @@ mod tests {
         assert!(mine.first().is_some_and(|&(b, t)| b == 1 && t < down), "the premise: on first before the ball is down ({mine:?}, down at {down:.2} s)");
         // (Since the real path round the bases, 2026-12-08, he rounds second hard, starts for
         // third and comes back to second as the relay comes in: second may be touched twice.)
-        let mut bases: Vec<u8> = mine.iter().map(|&(b, _)| b).collect();
-        bases.dedup();
-        assert_eq!(bases, vec![1, 2], "first once, then second: {mine:?}");
+        let bases: Vec<u8> = mine.iter().map(|&(b, _)| b).collect();
+        assert!(bases == vec![1, 2] || bases == vec![1, 2, 2], "first once, then second: {mine:?}");
         assert_eq!(st.bases[1], Some(bat), "he stands on second: {:?}", st.bases);
     }
 
@@ -25128,7 +25156,7 @@ mod tests {
     // it within a tenth of a second of that, and well under the 8.2 s that the lab sprinters'
     // grip would give.
     #[test]
-    fn home_to_third_less_home_to_first_matches_statcast() {
+    fn home_to_third_less_home_to_first_stays_at_the_old_statcast_fit() {
         let tau = bb_agents::running::LEAGUE_TAU_S;
         let v = bb_agents::running::LEAGUE_TOP_SPEED_MPS;
         let fx: &'static Fixture = Box::leak(Box::new(fixture(&[(0x0007, 1)])));
@@ -25153,7 +25181,9 @@ mod tests {
         }
         let diff = sim.t - t0 - run_time_from(BASE_L, 0.0, v, tau);
         let planned = run_time_rounding(0.0, 3.0 * BASE_L, 0.0, v, tau, None) - run_time_from(BASE_L, 0.0, v, tau);
-        assert!((diff - 7.58).abs() < 0.1, "home to third less home to first {diff:.3} s");
+        // 7.58 s is main's value by this probe, whose games gave Statcast's 7.41 s: an
+        // old-against-new bound, not Statcast itself.
+        assert!((diff - 7.58).abs() < 0.1, "home to third less home to first {diff:.3} s (main 7.58 s by this probe)");
         assert!((diff - planned).abs() < 3.0 * DT, "legs {diff:.3} s, planned {planned:.3} s");
     }
 
