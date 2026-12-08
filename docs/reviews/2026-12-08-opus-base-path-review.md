@@ -91,5 +91,7 @@ Author (Coordinator thread "Find why doubles land too deep"), 2026-12-08, commit
 - **P2-4 fixed in the wording.** `DECIDE_ROUND_MPS` replaced by `TIGHT_TURN_RADIUS_M` [E, unfitted], its check named (first to third, Statcast 7.92 s; in games now 7.64 s).
 - **P3-1** covered by the P1-1 fix (the late decider turns at the tight turn's speed at most). **P3-2 fixed** (a stopping runner on the path moves 1/λ in his coordinate). **P3-3, P3-4 deferred** (drawn only; no tag found affected). **P3-5 fixed** (test renamed to say it is the old fit; the touches are first, second, or first, second, second).
 - Tests changed by the new runs: the batter's track is checked on the line only up to his swing; the hair-short step runs at 4.5 m/s (under the tight turn); the two-out runner rounding third may take up to 0.25 s more; the spin-belief test uses 96 games (its 25°/85 mph cell of 37 balls fell to 1601 rpm by chance; `examples/batted_spin` over games 0–95 gives 1975 against the table's 1955).
+- The pole home run of `home_run_trot.rs` moved again (games changed): now seed 696 play 174, added to the test's seeds.
+- Full tests after the fixes: 651 pass.
 - After the fixes: runs 3.35 [3.41] (main 3.46 [3.52]); 600 games: first to home on a double 20.4% (main 28.6), first to third 21.3% (21.8), second to home 54.9% (56.6), triples 33 (63). Note §11. No re-review (owner's merge decision first).
 

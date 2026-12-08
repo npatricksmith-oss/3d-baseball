@@ -91,11 +91,13 @@ fn a_home_run_ball_flies_on_past_the_fence_to_where_it_comes_down() {
     // Seed 1's play 82 is a home run that leaves over a wall beside a pole, not the fence
     // (review P3-2): its own track already takes it down into the seats there, and it gets no
     // flight on. (It was seed 147's play 72, then seed 535's play 83, then seed 88's play 265,
-    // then seed 573's play 252, then seed 88's play 265 again, then seed 610's play 90, until
-    // the infielders' quicker start of 2026-12-08 changed the games; `examples/pole_hr_scan`
-    // finds one.)
-    for seed in 0..80u64 {
-        if homers >= 8 && seed > 1 {
+    // then seed 573's play 252, then seed 88's play 265 again, then seed 610's play 90, then
+    // seed 1's play 82 after the infielders' quicker start of 2026-12-08, until the runners'
+    // path round the bases changed the games; `examples/pole_hr_scan` finds one: now seed
+    // 696's play 174, the first in seeds 0-895.)
+    const POLE_SEED: u64 = 696;
+    for seed in (0..80u64).chain([POLE_SEED]) {
+        if homers >= 8 && seed != POLE_SEED {
             continue;
         }
         let mut g = Game::new(seed, true);
