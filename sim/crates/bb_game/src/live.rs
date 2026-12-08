@@ -1202,64 +1202,6 @@ const RUNNER_A_LAT: f64 = 7.0;
 /// round the bag on a curve; before this he went round it at full speed.
 const ROUND_RADIUS_M: f64 = 3.2;
 
-/// How far before (and after) a base he rounds the runner's drawn path leaves the straight
-/// line through the bags, m [E, coaching: start the curve about 10 ft (Fatherly, citing Don
-/// Simon) to 10 m before the bag; no measurement found] (agent-models §6.2).
-const WIDE_SPAN_M: f64 = 6.0;
-/// How fast his drawn curve blends in or out, per second [E]: at most about 2 m/s sideways at
-/// the curve's widest (0.94 m off the line).
-const WIDE_RATE: f64 = 2.0;
-
-/// The drawn curve round base `k` (1-3) at `u` m along the path from it (negative before),
-/// in the bag's frame: `x` along the line into the bag, `y` along the line out of it. A circle
-/// of `ROUND_RADIUS_M` through the bag, turning him through the right angle, tangent to the
-/// incoming line's direction `ROUND_RADIUS_M`·(1 − 1/√2) = 0.94 m outside it and the outgoing
-/// one's as far outside that; before and after it he swings out to it and back in over
-/// `WIDE_SPAN_M` (a smooth step). The time he takes is the path coordinate's: the curve's speed
-/// limit through the bag (`round_speed`) is fitted with it, and the drawn way is about 0.5 m
-/// longer per base than the straight one (agent-models §6.2).
-fn round_curve(u: f64) -> (f64, f64) {
-    let r = ROUND_RADIUS_M;
-    let a = r * core::f64::consts::FRAC_1_SQRT_2;
-    let h = r - a;
-    let smooth = |x: f64| {
-        let x = x.clamp(0.0, 1.0);
-        x * x * (3.0 - 2.0 * x)
-    };
-    if u <= -a {
-        (u, -h * smooth((u + WIDE_SPAN_M) / (WIDE_SPAN_M - a)))
-    } else if u >= a {
-        (h * smooth((WIDE_SPAN_M - u) / (WIDE_SPAN_M - a)), u)
-    } else {
-        // From −90° to 0° about the centre (−a, a) as u goes from −a to a: the bag at −45°.
-        let phi = (-0.5 + 0.5 * (u + a) / (2.0 * a)) * core::f64::consts::PI;
-        (-a + r * m::cos(phi), a + r * m::sin(phi))
-    }
-}
-
-/// The drawn offset of a runner at path coordinate `s` from the straight line through the bags,
-/// at curve weight `wide` (agent-models §6.2): the nearest base 1-3 within `WIDE_SPAN_M`.
-fn round_offset(s: f64, wide: f64) -> Vec3 {
-    if wide <= 0.0 {
-        return Vec3::ZERO;
-    }
-    let k = (s / BASE_L).round();
-    if !(1.0..=3.0).contains(&k) {
-        return Vec3::ZERO;
-    }
-    let u = s - k * BASE_L;
-    if u.abs() >= WIDE_SPAN_M {
-        return Vec3::ZERO;
-    }
-    let kb = k as u8;
-    let bag = base_pos(kb);
-    let din = (bag - base_pos(kb - 1)).normalized();
-    let dout = (base_pos(kb + 1) - bag).normalized();
-    let (x, y) = round_curve(u);
-    let straight = path_pos(s);
-    (bag + din * x + dout * y - straight) * wide
-}
-
 /// The most speed a runner can carry through a base he rounds, m/s: the turn law's
 /// √(a_lat·r) (agent-models §5.3, §6.2).
 fn round_speed() -> f64 {
@@ -2252,10 +2194,6 @@ struct Runner {
     /// the bag down the first-base line he is, m (his `s` stays at first meanwhile).
     overrun: OverrunPhase,
     over_m: f64,
-    /// How far into his curve round the nearest base he is drawn (agent-models §6.2, rounding
-    /// a base): 0 on the straight line through the bags, 1 on the full curve. It moves toward 1
-    /// while he is going on past that base and toward 0 otherwise, at most `WIDE_RATE` a second.
-    wide: f64,
     /// He has chosen to dive back into this base on his return (agent-models §6.4, "Diving
     /// back"): no braking onto it. Cleared when his goal changes.
     dive_to: Option<u8>,
@@ -9807,14 +9745,6 @@ impl<'a> Sim<'a> {
     }
 
     fn move_runners(&mut self) {
-        // His drawn curve round the nearest base (agent-models §6.2): in while he is going on
-        // past it, out otherwise.
-        for r in self.r.iter_mut() {
-            let k = (r.s / BASE_L).round();
-            let past = (1.0..=3.0).contains(&k) && r.direction > 0.0 && r.goal as f64 > k && r.overrun == OverrunPhase::None && !r.out;
-            let want = if past { 1.0 } else { 0.0 };
-            r.wide = if want > r.wide { (r.wide + WIDE_RATE * DT).min(want) } else { (r.wide - WIDE_RATE * DT).max(want) };
-        }
         for k in 0..self.r.len() {
             // A runner who has touched home is done, unless the catch is still to be seen: his
             // run is only pending until then (day-fixes review #1).
@@ -11313,7 +11243,7 @@ impl<'a> Sim<'a> {
             let (b, s0) = (Vec3::new(b.x, b.y, 0.0), batter_start_s(b));
             b + (path_pos(BOX_EXIT_M) - b) * ((r.s - s0) / (BOX_EXIT_M - s0)).clamp(0.0, 1.0)
         } else {
-            runner_path_pos(r.start, r.s) + round_offset(r.s, r.wide)
+            runner_path_pos(r.start, r.s)
         }
     }
 
@@ -11556,7 +11486,6 @@ fn new_sim<'a>(inp: &'a LiveInput<'a>, st: &'a mut RulesState) -> Sim<'a> {
             catch_look: None,
             throw_watch: None,
             overrun: OverrunPhase::None,
-            wide: 0.0,
             over_m: 0.0,
             dive_to: None,
             dive: None,
@@ -24438,36 +24367,6 @@ mod tests {
         assert!(throwing::footwork_s(v0, to(p0), false) > 0.05, "going straight he owes a plant: {off0:.2} m/s off the line");
         assert!(off1 <= throwing::PLANT_FREE_MPS + BRAKE * 0.1, "with the approach he takes it at {off1:.2} m/s off the line");
         assert!(t1 >= t0 && r1 <= r0 + 1e-9, "taken {t0:.2} → {t1:.2} s, let go {r0:.2} → {r1:.2} s");
-    }
-
-    /// agent-models §6.2, rounding a base: the drawn curve is continuous, passes over the bag,
-    /// lies outside the diamond on both sides of it (the swing out, then the turn), is never
-    /// more than the circle's 0.94 m off the line, and its step per metre of path stays close to a
-    /// metre (no jump in the drawn runner).
-    #[test]
-    fn a_runner_rounding_a_base_swings_out_and_crosses_the_bag() {
-        let h = ROUND_RADIUS_M * (1.0 - core::f64::consts::FRAC_1_SQRT_2);
-        for k in 1..=3u8 {
-            let s0 = k as f64 * BASE_L;
-            let at_bag = path_pos(s0) + round_offset(s0, 1.0);
-            assert!((at_bag - base_pos(k)).norm() < 1e-9, "base {k}: the curve passes {:.3} m off the bag", (at_bag - base_pos(k)).norm());
-            let mut prev = path_pos(s0 - WIDE_SPAN_M - 0.5) + round_offset(s0 - WIDE_SPAN_M - 0.5, 1.0);
-            let mut widest: f64 = 0.0;
-            let mut u = -WIDE_SPAN_M - 0.49;
-            while u <= WIDE_SPAN_M + 0.5 {
-                let p = path_pos(s0 + u) + round_offset(s0 + u, 1.0);
-                let step = (p - prev).norm();
-                assert!(step < 0.01 * 1.6, "base {k}, {u:.2} m: a step of {step:.4} m for 0.01 m of path");
-                // Outside the diamond: the offset never points toward its centre.
-                let off = round_offset(s0 + u, 1.0);
-                let inward = (base_pos(2) * 0.5 - base_pos(k)).normalized();
-                assert!(off.dot(inward) <= 1e-9, "base {k}, {u:.2} m: the curve cuts inside the diamond");
-                widest = widest.max(off.norm());
-                prev = p;
-                u += 0.01;
-            }
-            assert!(widest <= h + 1e-9 && widest > 0.9 * h, "base {k}: widest {widest:.3} m off the line (circle {h:.3})");
-        }
     }
 
     /// agent-models §5.2, the gather (double-race note §5): on MLB video an outfielder who runs
