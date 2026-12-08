@@ -5265,21 +5265,36 @@ impl<'a> Sim<'a> {
         self.assign_among((0..9).collect());
     }
 
-    /// An outfielder who reacts before the staff's first assignment (agent-models §5.7): he
-    /// reads the ball, makes his call and, if he decides to go for it, goes. Any other decision
-    /// waits for the assignment, which also gives out the cover, relay and backup jobs when
-    /// the first infielder or battery man has reacted. (Before 2026-12-07 everyone's first
-    /// decision came at the quickest reaction on the field; with the outfielders' start at
-    /// 0.15 s that had the infielders decide 0.1 s before they could see the ball: Opus
-    /// outfield-jump review P1-1.)
+    /// A fielder who reacts before the staff's first assignment (agent-models §5.7; with
+    /// average men the outfielders and the infielders at 0.15 s): he reads the ball, makes his
+    /// call and, if he decides to go for it, goes; a middle infielder who reads his partner
+    /// fielding a ground ball goes to cover second, and a first baseman whom the ground-ball
+    /// rule leaves at first goes to his bag (infield-start review P2-1). Any other job waits
+    /// for the assignment, which also gives out the cover, relay and backup jobs once every
+    /// infielder and the battery have reacted. (Before 2026-12-07
+    /// everyone's first decision came at the quickest reaction on the field; with the
+    /// outfielders' start at 0.15 s that had the infielders decide 0.1 s before they could see
+    /// the ball: Opus outfield-jump review P1-1. Infielders were added 2026-12-08, when their
+    /// start moved to 0.15 s and the battery's stayed at 0.25 s.)
     fn first_read_alone(&mut self, i: usize) {
         self.read(i);
         let fd = &self.f[i];
         let bias = if i >= 6 { -0.15 } else { 0.0 };
         let call = self.call_value(i, fd.belief.as_ref().expect("just read"), fd.t_int, fd.int_pt, bias).0;
         self.f[i].call = call;
-        if self.decide(i) == Decision::Go {
-            self.apply(i, Decision::Go);
+        match self.decide(i) {
+            d @ (Decision::Go | Decision::CoverSecond) => self.apply(i, d),
+            // The first baseman whom the ground-ball rule sends back to his bag goes there now.
+            Decision::Stay if i == 2 && self.grounder_break(2, None) == Some(false) => {
+                let fd = &mut self.f[2];
+                if fd.role != Role::Cover(1) {
+                    go_idle(fd);
+                    fd.role = Role::Cover(1);
+                    fd.target = base_pos(1);
+                }
+                fd.peel = None;
+            }
+            _ => {}
         }
     }
 
@@ -11403,6 +11418,10 @@ thread_local! { static ISO_HOOK: std::cell::RefCell<Option<IsoHook>> = const { s
 // man privately leaves or takes the cutoff job (Codex third review P1-1).
 #[cfg(test)]
 thread_local! { static ISO_REVERT_GATE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) }; }
+/// The isolation harness's names for fielder `i`'s read before the staff's first assignment.
+#[cfg(test)]
+const FIRST_READ_ALONE_STEPS: [&str; 9] = ["first_read_alone_0", "first_read_alone_1", "first_read_alone_2", "first_read_alone_3", "first_read_alone_4", "first_read_alone_5", "first_read_alone_6", "first_read_alone_7", "first_read_alone_8"];
+
 #[cfg(test)]
 fn iso_check(sim: &Sim<'_>, step: &'static str) {
     // The hook is taken out while it runs: steps it runs on its forks reach their own hooks
@@ -11494,6 +11513,7 @@ impl<'a> Sim<'a> {
             "through_jobs" => self.through_jobs(),
             "deep_jobs" => self.deep_jobs(),
             "rundown_jobs" => self.rundown_jobs(),
+            _ if let Some(i) = FIRST_READ_ALONE_STEPS.iter().position(|&n| n == step) => self.first_read_alone(i),
             _ => unreachable!("{step}"),
         }
     }
@@ -11511,11 +11531,12 @@ fn simulate_live_inner(inp: &LiveInput, st: &mut RulesState) -> LiveOutput {
         }
     }
     // Fielders and runners have separate reaction clocks. The staff's first assignment (every
-    // man's read and decision, then the cover, relay and backup tables) waits for the first
-    // infielder or battery man to react; an outfielder who reacts sooner reads the ball and,
-    // if he decides to go for it, goes at his own reaction ([`Sim::first_read_alone`];
-    // agent-models §5.7; Opus outfield-jump review P1-1).
-    let react = inp.fattrs[..6].iter().map(|a| a.reaction).fold(f64::INFINITY, f64::min);
+    // man's read and decision, then the cover, relay and backup tables) waits until every
+    // infielder and the battery have reacted, so none of them decides a job before he can see
+    // the ball (an outfielder slower than all six still would); a fielder who reacts sooner reads the ball and, if he decides to go for it, goes
+    // at his own reaction ([`Sim::first_read_alone`]; agent-models §5.7; Opus outfield-jump
+    // review P1-1; infield start 2026-12-08).
+    let react = inp.fattrs[..6].iter().map(|a| a.reaction).fold(f64::NEG_INFINITY, f64::max);
     let mut early_read = [false; 9];
     let mut assigned = false;
     let mut runners_started = false;
@@ -11542,8 +11563,10 @@ fn simulate_live_inner(inp: &LiveInput, st: &mut RulesState) -> LiveOutput {
             sim.take_looks();
         }
         if !assigned && sim.t < t_c + react {
-            for i in 6..9 {
+            for i in 0..9 {
                 if !early_read[i] && sim.t >= t_c + inp.fattrs[i].reaction {
+                    #[cfg(test)]
+                    iso_check(&sim, FIRST_READ_ALONE_STEPS[i]);
                     sim.first_read_alone(i);
                     early_read[i] = true;
                 }
@@ -13261,7 +13284,9 @@ mod tests {
     // A hard grounder passing 2 m to an infielder's side is his to field where it passes: from
     // a standing start he covers 1.46 m by then (run_dist with his reaction time) and needs
     // 1.3 m. The window is 0.05 s of ball travel, shorter than the scan's step, so the answer
-    // must not depend on where the scan's samples fall.
+    // must not depend on where the scan's samples fall. The figures are for a 0.25 s reaction,
+    // so the test keeps it; with the average infielder's 0.15 s (2026-12-08) he has time to step
+    // in and meets the ball about 1.5 m in front of his depth on some phases.
     #[test]
     fn intercept_finds_a_grounder_passing_between_scan_samples() {
         let fx = fixture(&[]);
@@ -13274,6 +13299,7 @@ mod tests {
             let dt = 0.01 * phase as f64;
             sim.t = inp.t_contact + dt;
             sim.f[SS].pos = Vec3::new(2.0, 30.0, 0.0);
+            sim.f[SS].a.reaction = 0.25;
             let path = grounder(&fx, sim.t, 5.0 + 30.0 * dt);
             let (t_int, at) = sim.intercept(SS, &path);
             assert!((at.y - 30.0).abs() < 1.5 && t_int - inp.t_contact < 0.95, "phase {phase}: intercept at y {:.1}, +{:.2} s", at.y, t_int - inp.t_contact);
@@ -13945,8 +13971,9 @@ mod tests {
     // reaction time, while a slower fielder is still carried by his jump. What he believes he
     // has to spare on a fly must not depend on whether he works it out then or at his own
     // gate, from where he actually is: nothing new has been read in between. Centre fielder,
-    // 0.6 s reaction, leaning toward left field at full speed; the call is first made at the
-    // infielders' 0.25 s, so planning must account for the remaining 0.35 s of his jump.
+    // 0.6 s reaction, leaning toward left field at full speed; planning here is done at the
+    // quickest reaction among the nine (0.15 s since the infield start, 2026-12-08; it was
+    // the infielders' 0.25 s), so it must account for the rest of his jump.
     #[test]
     fn plans_before_the_gate_count_the_rest_of_the_jump() {
         let fx = fixture(&[]);
@@ -13978,7 +14005,7 @@ mod tests {
     // state is the one the movement step reaches at the first tick at or after the gate, so
     // its start time must be that tick, not the gate itself. Centre fielder, 0.607 s
     // reaction (gate 1.007 s, first tick at or after it 61/60 s), leaning toward left field
-    // at full speed; the call is first made at the infielders' 0.25 s. Expected values come
+    // at full speed; planning is done at the quickest reaction among the nine. Expected values come
     // from stepping the real movement up to his gate: his position, velocity and the clock
     // there. A fly he would reach at that spot 0.305 s after his gate is 0.295 s after that
     // tick, inside `CALL_SLACK_S`, so neither estimate yields a confident call.

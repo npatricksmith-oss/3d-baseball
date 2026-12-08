@@ -48,8 +48,35 @@ fn old_of_spots() -> [Vec3; 3] {
     [p(290.0, -30.0), p(320.0, 0.0), p(290.0, 30.0)]
 }
 
+/// The infielders' start before 2026-12-08 (0.25 s after contact; now
+/// `bb_game::play::IF_REACTION_S`, 0.15 s, Kasai et al. 1970,
+/// docs/calibration/2026-12-07-infield-start.md §6). With the quicker start, nine tests here no
+/// longer get the situation their plays were frozen for: an infielder now gets to balls an
+/// outfielder fielded (seed 3 play 63, seed 9 play 9), the first read comes at another tick and
+/// so with another reading error (seed 106 play 191: the third baseman's first read has the
+/// foul pop 11 m short, and he is too far to lay out when it comes down), or a near tie in who
+/// goes for an uncalled ball turns (seed 51001 play 102: the second baseman, not the centre
+/// fielder, goes by the shared order at the first hearing, then gives it up). Those tests
+/// replay with the old start ([`old_if_start`]); with it each play is the one main played, as
+/// the staff's first assignment comes at 0.25 s either way. To be re-frozen from plays of the
+/// new games, with the three of [`OLD_OF_REACTION_S`].
+const OLD_IF_REACTION_S: f64 = 0.25;
+
 thread_local! {
     static OLD_OF_START: core::cell::Cell<bool> = const { core::cell::Cell::new(false) };
+    static OLD_IF_START: core::cell::Cell<bool> = const { core::cell::Cell::new(false) };
+}
+
+/// Replays in this scope give the infielders their old start ([`OLD_IF_REACTION_S`]).
+struct OldIfStart;
+fn old_if_start() -> OldIfStart {
+    OLD_IF_START.with(|c| c.set(true));
+    OldIfStart
+}
+impl Drop for OldIfStart {
+    fn drop(&mut self) {
+        OLD_IF_START.with(|c| c.set(false));
+    }
 }
 
 /// Replays in this scope give the outfielders their old start ([`OLD_OF_REACTION_S`]).
@@ -95,6 +122,11 @@ fn replay_with(text: &str, params: bb_agents::throwing::ChoiceParams) -> (LiveOu
     if OLD_OF_START.with(|c| c.get()) {
         for a in &mut fattrs[6..] {
             a.reaction = OLD_OF_REACTION_S;
+        }
+    }
+    if OLD_IF_START.with(|c| c.get()) {
+        for a in &mut fattrs[2..6] {
+            a.reaction = OLD_IF_REACTION_S;
         }
     }
     let mut runners = vec![RunnerIn { id: st.batter, base: 0, speed: 8.2, tau_s: bb_agents::running::LEAGUE_TAU_S }];
@@ -164,6 +196,7 @@ fn seed_23_play_109_takes_a_sure_lead_force_instead_of_automatic_first() {
 
 #[test]
 fn seed_13_play_140_takes_a_sure_lead_force_instead_of_automatic_first() {
+    let _old_if = old_if_start();
     // Tied sixth, loaded, one out. Main's proximity shortcut (frozen 9fdeec1) carried the
     // ball to first, which took the force off every other base, and the go-ahead run
     // scored. The holder must weigh the lead forces. (Dropped with the Savant alignment,
@@ -552,6 +585,7 @@ fn check_ground_single_jobs(text: &str, out_man: usize, cover_man: usize, fielde
 /// shortstop covers second.
 #[test]
 fn seed_51001_play_102_the_second_baseman_goes_out_as_the_cutoff_and_the_shortstop_covers() {
+    let _old_if = old_if_start();
     check_ground_single_jobs(include_str!("fixtures/a4/51001-102.json"), 3, 5, 8);
 }
 
@@ -761,6 +795,7 @@ fn fielded_in_front(out: &LiveOutput) -> bool {
 /// with the pitcher behind home.
 #[test]
 fn seed_9_play_9_a_single_to_left_centre_with_a_runner_on_second_gets_the_standard_jobs() {
+    let _old_if = old_if_start();
     // (Struck 10° down and turned 1°, was 49° down, since the measured ground bounce: the
     // steep chopper now dies on the infield; physics-spec §9.2, 2026-12-02. Turned 2° since
     // the rule-book infield, 2026-12-04: over the infield grass the 1° ball is the shortstop's;
@@ -786,6 +821,7 @@ fn seed_9_play_9_a_single_to_left_centre_with_a_runner_on_second_gets_the_standa
 /// of centre.)
 #[test]
 fn a_ground_single_with_a_runner_in_scoring_position_gives_every_infielder_his_job() {
+    let _old_if = old_if_start();
     let p102 = with_bases(include_str!("fixtures/a4/51001-102.json"), [None, Some(ON_FIRST), None]);
     let mut variants: Vec<(String, String)> = Vec::new();
     for turn in -30..=30 {
@@ -929,6 +965,7 @@ fn seed_5_play_60_a_liner_into_the_dirt_with_a_runner_on_third_gets_the_singles_
 /// after the ball came down, and first stood open while he did. Fails on `445ef2c` (the same).
 #[test]
 fn seed_5_play_149_a_fly_falling_in_front_of_the_right_fielder_gets_the_singles_jobs_while_it_is_up() {
+    let _old_if = old_if_start();
     check_risp_air_single(include_str!("fixtures/a4/5-149.json"), "seed 5 play 149", 47.4, 80.0);
 }
 
@@ -1040,6 +1077,7 @@ fn a_single_judged_in_the_air_gives_way_to_a_cutoff_man_who_stays() {
 /// first (8° and less: the throw comes first; 11° and more: nobody fields it), it holds again.)
 #[test]
 fn a_runner_from_first_passing_second_keeps_the_first_baseman_at_first() {
+    let _old_if = old_if_start();
     let _old = old_of_start();
     for (label, text, by_of) in [("seed 6 play 6 turned 9°", turned(include_str!("fixtures/a4/6-6.json"), 9.0, None), 9), ("seed 3 play 63", include_str!("fixtures/a4/3-63.json").to_string(), 8)] {
         let text = text.as_str();
@@ -1109,6 +1147,7 @@ fn a_corner_man_out_on_the_cutoff_home_keeps_it_when_the_lead_runner_scores() {
 /// `7622093`.
 #[test]
 fn the_relay_man_keeps_the_job_through_the_outfielders_pickup() {
+    let _old_if = old_if_start();
     // (Seed 63 play 211 turned 2° since the measured ground bounce, physics-spec §9.2,
     // 2026-12-02: as played no middle infielder is on the relay home at the pickup.)
     let p211 = turned(include_str!("fixtures/a4/63-211.json"), 2.0, None);
@@ -1182,6 +1221,7 @@ fn check_base_covered_while_out(text: &str, label: &str, men: [usize; 2], base: 
 /// (A, B, A, B). Fails without the change (seed 107 play 40, third open at 1.40 s).
 #[test]
 fn the_pitcher_keeps_third_while_the_third_baseman_and_shortstop_are_out() {
+    let _old_if = old_if_start();
     check_base_covered_while_out(include_str!("fixtures/a4/107-40.json"), "seed 107 play 40", [4, 5], 3);
     for (label, text) in [("seed 107 play 40", include_str!("fixtures/a4/107-40.json")), ("seed 109 play 209", include_str!("fixtures/a4/109-209.json"))] {
         let (out, ticks) = replay_jobs(text);
@@ -1426,6 +1466,7 @@ fn dive_and_first_ground(text: &str, pos: u16) -> (Option<f64>, f64, LiveOutput)
 /// reaches him; second review Resolution.)
 #[test]
 fn an_infielder_lays_out_for_a_catchable_pop_up() {
+    let _old_if = old_if_start();
     for (label, text, pos) in [("seed 106 play 191, the third baseman", include_str!("fixtures/a4/106-191.json"), 5)] {
         let (dive, ground, out) = dive_and_first_ground(text, pos);
         println!("{label}: dive {dive:?}, first down {ground:.2} s, secured {:?}", out.secured);

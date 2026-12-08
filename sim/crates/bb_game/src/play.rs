@@ -123,6 +123,18 @@ pub fn arm_strength_50_mps(pos: usize) -> f64 {
 /// [`FielderAttrs::average`] and docs/calibration/2026-12-07-outfield-jump.md.
 pub const OF_REACTION_S: f64 = 0.15;
 
+/// An average infielder's (1B, 2B, 3B, SS) reaction, s [E, sourced]: skilled infielders at
+/// shortstop, live batting, started to push on a force plate 0.102-0.169 s after contact (mean
+/// 0.140 s, 7 college players; novices 0.259 s), Kasai, Tawa, Eda & Matsunaga 1970, Taiikugaku
+/// Kenkyu 14(4). Statcast's published "first step" times on six 2015 infield plays (0.05-0.245
+/// s, highlight plays) agree in direction. docs/calibration/2026-12-07-infield-start.md.
+pub const IF_REACTION_S: f64 = 0.15;
+
+/// The pitcher's and the catcher's reaction, s [E]: the pitcher is finishing his delivery
+/// (catching-arm EMG onset 0.202 s after contact, visible motion about 0.05 s later, Lyu, Smith
+/// & Smith 2025); the catcher keeps the same value until a source says otherwise.
+pub const BATTERY_REACTION_S: f64 = 0.25;
+
 impl FielderAttrs {
     pub fn average(pos: usize) -> Self {
         // `pos` is the zero-based index used everywhere (P0 C1 1B2 2B3 3B4 SS5 LF6 CF7 RF8).
@@ -142,8 +154,13 @@ impl FielderAttrs {
             // the sound: 0.05-0.1 s quicker than the one outfielder measurement (first foot
             // movement 313-368 ms off a launcher, Oudejans, Michaels & Bakker 1997, i.e. a push
             // at about 0.20-0.26 s by his speed law). Was 0.35 (interim, 2026-11-11).
-            // docs/calibration/2026-12-07-outfield-jump.md.
-            reaction: if outfield { OF_REACTION_S } else { 0.25 },
+            // docs/calibration/2026-12-07-outfield-jump.md. Infield: [`IF_REACTION_S`] (Kasai
+            // et al. 1970); battery: [`BATTERY_REACTION_S`].
+            reaction: match pos {
+                0 | 1 => BATTERY_REACTION_S,
+                2..=5 => IF_REACTION_S,
+                _ => OF_REACTION_S,
+            },
             // Glove σ per axis at a ball he has watched all the way, on his feet, m [E,
             // fitted]: outfielders then miss the pocket on 0.2% of flies and liners they reach
             // on their feet, as MLB 2024 outfielders muffed 0.21% of the flies and liners they
