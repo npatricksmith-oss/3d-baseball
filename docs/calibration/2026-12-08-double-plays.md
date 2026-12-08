@@ -38,6 +38,8 @@ Measurement only. No game change. Main `19cb21b`. Branch `claude/project-thread-
 
 ## 5. The chops on video, and where they come down (owner chose "time MLB chops on video", 2026-12-08)
 
+*Corrected by §7: the distances from `hc` below are wrong for pitcher plays, and the spin is not shown to be too high.*
+
 - **Clips.** `analysis/video/find_chop_clips.py`: 2024 non-bunt ground balls first fielded by the pitcher, under 80 mph and steeper than −25°, matched to MLB highlight clips: 154 clips, 24 with a runner on first and 0–1 out. Contact from the bat's sound (`onset.py`), checked against the pitcher's follow-through and the batter's swing in the frames (`multi.py`).
 - **Catch times (three clips with the pitcher in view at the catch):** 0.9 s (79 mph, −58°), about 0.9 s (77 mph, −48°, bare hand), about 1.35 s (49 mph, −65°). The sim's pitcher takes these chops at a median 1.30 s. So the catch is not earlier in the sim. What differs is where and how: in every clip the MLB pitcher comes in hard toward the plate and takes the ball on the grass in front of the mound, moving away from second. Two of the three went to first.
 - **Where steep chops are fielded (outs by infielders, all 2024, median distance from the plate):**
