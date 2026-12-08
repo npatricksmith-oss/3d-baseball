@@ -164,5 +164,5 @@ What the clips show: in 6 of 9 the ball reaches the wall or the corner and the f
 the wall or chases the carom (Freeman, Chisholm, Urías, Heim, Lukes, Bleday's ball along the line).
 In the 3 clean pickups (Hoerner, O'Hoppe, Duran) MLB is +0.2 to +0.4 s, close to the bases-empty
 clips. So the large part of the gap is on balls that reach the wall. The earlier wall-roll trial
-(§4) changed nothing, so the next lead is how the sim's fielder plays a ball that comes off the wall
+(§3) changed nothing, so the next lead is how the sim's fielder plays a ball that comes off the wall
 (where he waits, how the ball comes back, and whether he gets it too soon).
