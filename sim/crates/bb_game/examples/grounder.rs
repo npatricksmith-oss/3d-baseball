@@ -20,7 +20,7 @@ fn main() {
     step(&mut st, &Input::StartGame);
     step(&mut st, &Input::PitchDelivered { t: 0.0 });
     step(&mut st, &Input::BatContact { t: 0.45 });
-    let out = simulate_live(&LiveInput { env: &env, field: &field, ball, t_contact: 0.45, runners: vec![RunnerIn { id: st.batter, base: 0, speed: 8.2, tau_s: bb_agents::running::LEAGUE_TAU_S }], fielders, fattrs, batter_box: Vec3::new(-0.95, 0.30, 0.0), bats: bb_observe::Hand::Right, pitch_x: None, bat_yaw: None, swing_lead: None, seed: 1, play: 5, record: false, runner_start: Default::default(), tag_up: Default::default(), advance: Default::default() }, &mut st);
+    let out = simulate_live(&LiveInput { env: &env, field: &field, ball, t_contact: 0.45, runners: vec![RunnerIn { id: st.batter, base: 0, speed: 8.2, tau_s: bb_agents::running::LEAGUE_TAU_S }], fielders, fattrs, batter_box: Vec3::new(-0.95, 0.30, 0.0), bats: bb_observe::Hand::Right, pitch_x: None, bat_yaw: None, swing_lead: None, seed: 1, play: 5, record: false, runner_start: Default::default(), tag_up: Default::default(), advance: Default::default(), of_home: None }, &mut st);
     for t in [0.6, 0.8, 1.0, 1.2, 1.5, 2.0, 3.0] {
         let (p, v) = out.path.at(t);
         println!("t {t:.1}: ball ({:6.1},{:6.1},{:4.2}) speed {:4.1}", p.x, p.y, p.z, v.norm());

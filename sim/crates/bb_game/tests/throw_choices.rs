@@ -31,6 +31,23 @@ fn vec3(v: &Value) -> Vec3 {
 /// P3-4; note §7).
 const OLD_OF_REACTION_S: f64 = 0.35;
 
+/// The outfielders' spots before 2026-12-07 (LF 290 ft / -30°, CF 320 ft / 0°, RF 290 ft / +30°,
+/// for both batter sides; now Savant's league-average spots, `play::SAVANT_OUTFIELD_RHB` / `_LHB`,
+/// docs/calibration/2026-12-07-short-doubles.md). Every play here was frozen with them, so every
+/// replay starts the outfielders there ([`old_of_spots`]): with the new spots eight of these plays no longer
+/// reach the situation they were frozen for. Most check the infielders' jobs and throws; three
+/// (seed 155 play 23, seed 207 play 66, seed 264 play 109) check an outfielder's set-up or catch
+/// as frozen from those spots. The review traced three of the eight (seed 23 play 94, seed 11
+/// play 203, seed 207 play 66): changed premises or one-tick shifts, no fault hidden by the old
+/// spots (docs/reviews/2026-12-08-opus-short-doubles-review.md P3-2).
+fn old_of_spots() -> [Vec3; 3] {
+    let p = |d_ft: f64, deg: f64| {
+        let (d, a) = (d_ft * 0.3048, deg.to_radians());
+        Vec3::new(d * bb_math::m::sin(a), d * bb_math::m::cos(a), 0.0)
+    };
+    [p(290.0, -30.0), p(320.0, 0.0), p(290.0, 30.0)]
+}
+
 thread_local! {
     static OLD_OF_START: core::cell::Cell<bool> = const { core::cell::Cell::new(false) };
 }
@@ -101,7 +118,7 @@ fn replay_with(text: &str, params: bb_agents::throwing::ChoiceParams) -> (LiveOu
         play: v["play"].as_u64().unwrap() as u32,
         record: true,
         runner_start: Default::default(),
-        tag_up: Default::default(), advance: Default::default(),
+        tag_up: Default::default(), advance: Default::default(), of_home: Some(old_of_spots()),
     };
     let (out, choices) = capture(|| simulate_live(&inp, &mut st));
     (out, choices, st)

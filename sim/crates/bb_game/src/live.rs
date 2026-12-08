@@ -2227,6 +2227,10 @@ pub struct LiveInput<'a> {
     pub tag_up: bb_agents::running::TagUpParams,
     /// How runners weigh a race against the run value of the base (agent-models §6.3).
     pub advance: bb_agents::running::AdvanceParams,
+    /// The outfielders' (LF, CF, RF) starting spots in place of the league-average Savant spots
+    /// (`play::home_positions_for`). `None` in games; set only by frozen-play replays that
+    /// were frozen with the old spots (tests/throw_choices.rs).
+    pub of_home: Option<[Vec3; 3]>,
 }
 
 /// Physical throw facts retained for the scorer, not passed to an agent.
@@ -11243,7 +11247,10 @@ fn new_sim<'a>(inp: &'a LiveInput<'a>, st: &'a mut RulesState) -> Sim<'a> {
         let mut r = rng(seed, play, 0x0200, Purpose::SurfaceBounce, k);
         (surf.roughness * r.truncated_normal(4.0), surf.roughness * r.truncated_normal(4.0))
     });
-    let home = home_positions_for(inp.bats, st.bases[0].is_some(), st.bases[1].is_some(), st.outs);
+    let mut home = home_positions_for(inp.bats, st.bases[0].is_some(), st.bases[1].is_some(), st.outs);
+    if let Some(of) = inp.of_home {
+        home[6..].copy_from_slice(&of);
+    }
     let f: Vec<Fielder> = (0..9)
         .map(|i| {
             let mut r = rng(seed, play, inp.fielders[i], Purpose::FielderPerception, 0);
@@ -11895,7 +11902,7 @@ mod tests {
             play: 3,
             record: false,
             runner_start: Default::default(),
-            tag_up: Default::default(), advance: Default::default(),
+            tag_up: Default::default(), advance: Default::default(), of_home: None,
         }
     }
 
@@ -15659,7 +15666,7 @@ mod tests {
         assert_eq!(sim.f[B2].role, Role::Chase);
         assert_ne!(sim.f[RF].role, Role::Chase, "the infielder has called it");
         // A fly hit at the centre fielder he has only to wait for: he calls it at once.
-        let inp = hit(&fx, Vec3::new(0.0, 31.1, 22.0));
+        let inp = hit(&fx, Vec3::new(0.95, 32.02, 22.66));
         let mut st = fx.st.clone();
         let mut sim = new_sim(&inp, &mut st);
         at_first_read(&mut sim);
@@ -15672,18 +15679,20 @@ mod tests {
     }
 
     // A fly into the right-center gap that the centre and right fielders both believe they
-    // can run down, neither surely at first look: both go for it. A second and a half on, the
+    // can run down, neither surely at first look (landing moved with the Savant outfield spots,
+    // 2026-12-07: the centre fielder now stands 2.9 m toward right field, so the old landing was
+    // only 25.4 m from him and he was sure at once; the new one is about 30 and 31.5 m from the two): both go for it. A second and a half on, the
     // centre fielder's read has firmed up enough to call it, and the right fielder peels off.
     #[test]
     fn until_someone_is_sure_everyone_who_can_catch_it_goes() {
         const RF: usize = 8;
         let fx = fixture(&[]);
-        let inp = hit(&fx, Vec3::new(8.89, 33.58, 25.28));
+        let inp = hit(&fx, Vec3::new(9.96, 34.34, 26.02));
         let mut st = fx.st.clone();
         let mut sim = new_sim(&inp, &mut st);
         at_first_read(&mut sim);
         let land = landing(&sim);
-        assert!((land - Vec3::new(27.5, 104.5, 0.0)).norm() < 3.0, "lands at {land:?}");
+        assert!((land - Vec3::new(31.2, 107.9, 0.0)).norm() < 3.0, "lands at {land:?}");
         assert_eq!((tier(&sim, CF), tier(&sim, RF)), (1, 1), "neither is sure yet");
         sim.assign();
         for i in [CF, RF] {
@@ -19153,7 +19162,8 @@ mod tests {
     // liners that outfielders caught, because the catch belief took the runner's look at the
     // ball as exact. Two liners straight at the left fielder with the contact model's
     // typical spin (`typical_ball`; speeds raised from 38 and 44 m/s when the belief gained the
-    // side and gyro spin's drag, 2026-11-19, to keep the landings), one sinking about 11 m in
+    // side and gyro spin's drag, 2026-11-19, and from 39.8 and 46.4 m/s when the left fielder
+    // moved to his Savant spot, 2026-12-07, to keep the landings), one sinking about 11 m in
     // front of where he stands and one carrying about 17 m past him: he catches most of them
     // over 24 perception keys (23 and 17 on 2026-11-19; the deep one 18 or more before). The
     // runner may not be doubled off on any.
@@ -19164,7 +19174,7 @@ mod tests {
         fx.st.outs = 1;
         let lf = home_positions_for(bb_observe::Hand::Right, true, false, 1)[6];
         let h = Vec3::new(lf.x, lf.y, 0.0).normalized();
-        for (speed, la_deg, beyond) in [(39.8, 16.0, -11.5), (46.4, 18.0, 16.9)] {
+        for (speed, la_deg, beyond) in [(41.04, 16.0, -11.5), (47.49, 18.0, 16.9)] {
             let la = f64::to_radians(la_deg);
             let ball = typical_ball(&fx.env, Vec3::new(0.0, 0.5, 1.0), h * (speed * m::cos(la)) + Vec3::new(0.0, 0.0, speed * m::sin(la)));
             let (_, x, y) = batted_path(&fx.env, &fx.field, ball, 0.4, |_, _| (0.0, 0.0)).first_bounce().unwrap();
