@@ -212,3 +212,37 @@ at 3 m/s to third, deciding there, 7.33 → 7.47 s; on to home 10.98 → 11.00 s
 deciding there, 8.03 → 8.17 s. Statcast's first to third, 7.92 s from contact (extra-base note §7.2),
 is above both; the runner's one-bag time moves toward it, so this is not taken as a fault. The gap to
 MLB stays on the ball's side (§8: pickups of balls that reach the wall).
+
+## 11. After the review (Opus, [review file](../reviews/2026-12-08-opus-base-path-review.md); `3b44239`, `b4db550`)
+
+The review found that most runners who went on past a bag did not use the path: with the ball still
+in the air they ran straight in, decided at the bag, and turned a right angle at full speed (about
+five times a game). Fixed: a runner takes the path when the ball is beyond the infield in the air
+too; a runner who came in straight to stop on a bag and then goes on leaves it no faster than a tight
+turn (√(7 × 3.2) = 4.73 m/s, the old fit's radius, now marked unfitted); a runner at rest on a bag
+leaves the path. In 300 games (review probe `examples/turns`) no runner now turns at a bag faster
+than 7.3 m/s (before the fix 927 at second, 594 at third).
+
+Runner times in games (300 games, review probe `examples/base_times`, seconds from contact; main from
+the review's 600 games):
+
+| Run | Main | Path, after fixes | Statcast 2016 |
+|---|---:|---:|---:|
+| Batter to second on a double | 8.12 | 8.52 | |
+| Batter to third on a triple | 11.63 | 12.25 (17 triples) | 12.01 |
+| First to third on a single | 7.35 | 7.64 | 7.92 |
+| First to home on a double | 10.95 | 11.45 | |
+
+| 600 games, seeds 0-599 (`extra_base_rates -- 600 0`) | main | path, after fixes | MLB |
+|---|---:|---:|---:|
+| First to third on a single | 21.8% | 510/2390 = 21.3% | 30.9% |
+| Second to home on a single | 56.6% | 627/1143 = 54.9% | 61.7% |
+| First to home on a double | 28.6% | 104/510 = 20.4% | 38.1% |
+| Doubles / triples | 1726 / 63 | 1596 / 33 | |
+| Standard run, runs a team-game, seed 0 [1000] | 3.46 [3.52] | 3.35 [3.41] | |
+
+Reading: the runners now round every base on a path they can run, and their times are close to
+Statcast's (first to third 0.3 s quick, home to third 0.2 s slow on few triples). But the race on
+extra bases moves away from MLB: the runner's side is now about right, so the gap is on the
+fielders' side (§8: pickups of balls that reach the wall) or in the runner's choices.
+`ROUND_RADIUS_M` stays at the probe fit (7.5 m). Owner decision needed for the merge.
