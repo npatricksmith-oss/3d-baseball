@@ -23654,9 +23654,11 @@ mod tests {
     }
 
     /// Where the caution does not act (review 2026-12-08 P3-4, P2-1): with ~0.5 s in hand at
-    /// second, the pitcher still takes the force there with two out (every out ends the inning;
-    /// the two-out choice is its own rule), when the batter is sure to be safe at first (no
-    /// other play), and with a runner on second as well (the base state it was not fitted on).
+    /// second, the pitcher still takes the force there when the batter is sure to be safe at
+    /// first (no other play), and with a runner on second as well (the base state it was not
+    /// fitted on) the value rule decides as before. (With two out the rule is off by its own
+    /// condition; there the value rule's tie between two sure outs already goes to first, so a
+    /// test could not tell the two apart.)
     #[test]
     fn the_pitchers_caution_at_second_acts_only_with_a_play_at_first_and_first_only_on() {
         let lead = 1.2;
