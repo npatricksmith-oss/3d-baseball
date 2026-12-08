@@ -110,3 +110,25 @@ explains only about 0.15 s of the 0.5-0.7 s gap. What is left:
   takes it at about 5.3 s after a 29-33 m run. So he also gets there later than the sim's sprint.
 - The clips are bases-empty doubles: with nobody on, a fielder may not run all out. With a runner on
   first he would. This may make the MLB times too late for the runner-on-first play.
+
+## 7. After the review (Opus, [review file](../reviews/2026-12-08-opus-gather-review.md))
+
+The review found that the take-hold of §6 made outfielders run over a single that died in front of
+them, cross a ball rolling beside them, or circle a ball at rest (36 pickups more than 1 s late in
+600 games, up to 2.7 s). Fixed: the hold applies only to a ball he was already gathering (not one he
+charged), moving away or at rest, and only if he can still brake for it; it is judged on his speed
+onto the ball along its line, not his whole motion against it; he does not round a ball he gathers.
+Paired against main (same seed, play and batted ball, 30,355 balls in play, `examples/secure_all`):
+pickups more than 1 s later 36 → 1 (a second baseman's play, not a gather), more than 0.5 s later 8.
+
+With the faults gone the gather is small: corner pickups (80-105 m, ≥35°) median 5.10 → 5.17 s
+(fielder's speed at the take 3.8 → 3.6 m/s); runner from first scores on a double 27.5 → 28.6%
+(600 games; MLB 38.1). Owner chose to merge it as it is (2026-12-08).
+
+The drawn curve round the bases (commits `7f8b1d3`, `0b79b09`) is taken out of this branch: it turned
+2-4 times harder than a runner's legs allow, moved him faster than his legs on the curve, and was
+not drawn when he rounds his goal base and decides there (review P2-2, P2-3). It will be rebuilt as
+the path the runner really runs, with his times refitted to Statcast.
+
+Left: time the MLB pickups on the runner-on-first clips (§1; 180 found). If they match the sim, the
+gap in §2 is the bases-empty fielders not running all out, and the sim's all-out run is right.
