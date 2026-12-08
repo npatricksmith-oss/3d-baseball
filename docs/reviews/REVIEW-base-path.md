@@ -4,7 +4,7 @@ Reviewer: Opus, high effort (a sim change that alters games). You wrote none of 
 
 ## What to review
 
-Repository `npatricksmith-oss/3d-baseball`, branch `claude/project-thread-g6pnrh` (head `6581fb0` or later), against main `7919f24`: `git diff 7919f24...origin/claude/project-thread-g6pnrh -- sim`. Read `AGENTS.md` (invariants: determinism, agents never see world state, no outcome rolls, no fudge factors, no tautological tests) and `docs/cloud.md` (`cargo test --workspace --release --no-fail-fast` takes ~15 min; run it in the background). Note: `docs/calibration/2026-12-08-double-race-home.md` §9-§10.
+Repository `npatricksmith-oss/3d-baseball`, branch `claude/project-thread-g6pnrh` (head `a512a90` or later), against main `7919f24`: `git diff 7919f24...origin/claude/project-thread-g6pnrh -- sim`. Read `AGENTS.md` (invariants: determinism, agents never see world state, no outcome rolls, no fudge factors, no tautological tests) and `docs/cloud.md` (`cargo test --workspace --release --no-fail-fast` takes ~15 min; run it in the background). Note: `docs/calibration/2026-12-08-double-race-home.md` §9-§10.
 
 Background. Owner (2026-12-08): "make sure runners are rounding the bases and not just going from point to point." Before, a runner rounding a bag was only held to 4.7 m/s through it (√(7 × 3.2), fitted to Statcast home to third less home to first, 7.41 s) and drawn on the straight line. A drawn-only curve was reverted after the last review (it turned 13-27 m/s² and was not drawn at the goal base). Owner chose (card, 2026-12-08): build a real path and fit the turn to MLB times, though lab sprint data (Chang & Kram 2007; Diaz et al. 2024) show less grip near top speed (with that grip no path matched Statcast: 8.2 s against 7.58 s).
 
