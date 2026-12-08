@@ -23,6 +23,8 @@ Status: `[ ]` not started · `[~]` partly done · `[?]` needs an owner decision
 - **Delivery:** rebuilt 12-01; owner to watch.
 - Swing motion: per-batter stance, style; no strip frame of recovery, check swing.
 
+**Infield start (2026-12-08, branch `claude/project-thread-tqb0lu`, not merged, review pending):** infielders push 0.15 s after contact (Kasai 1970); GB hit .278 → .249, runs 3.75 → 3.49. Nine frozen plays replay with the old start; re-freeze them ([note §6](docs/calibration/2026-12-07-infield-start.md)).
+
 **Open (ledger §5):** double plays 13% (MLB 9.8%).
 
 ---
