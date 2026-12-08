@@ -1195,27 +1195,138 @@ const BRAKE: f64 = throwing::BRAKE_MPS2;
 const RUNNER_A_LAT: f64 = 7.0;
 /// The radius of the curve a runner takes round a base he goes on past, m [E, fitted]
 /// (agent-models §6.2, rounding a base; owner Q88, 2026-12-02): with `RUNNER_A_LAT` it
-/// holds him to √(a_lat·r) = 4.7 m/s through the bag. Fitted to Statcast's 2016 league
-/// averages (MLB.com; docs/calibration/2026-12-01-extra-base-race.md §7.2–§8): home to third
-/// 12.01 s less home to first 4.6 s, 7.41 s for a run that rounds first and second (the sim:
-/// 7.40 s at 3.2 m, 7.31 s at 3.8 m, 6.71 s with no curve). A real runner swings out and comes
-/// round the bag on a curve; before this he went round it at full speed.
-const ROUND_RADIUS_M: f64 = 3.2;
+/// holds him to √(a_lat·r) through the quarter circle that crosses the bag. Fitted to
+/// Statcast's 2016 league averages (MLB.com; docs/calibration/2026-12-01-extra-base-race.md
+/// §7.2–§8): home to third 12.01 s less home to first 4.6 s, 7.41 s for a run that rounds first
+/// and second. Refitted (2026-12-08, double-race note §9) when the curve became the path he
+/// runs, longer than the line and turned only as hard as his legs allow, so that a league
+/// runner's home-to-third time is what it was.
+const ROUND_RADIUS_M: f64 = 7.0;
+/// The radius of the two bends of his swing out before a base he rounds and back in after it,
+/// m [E, unsourced: no measurement of the swing was found; at `RUNNER_A_LAT` a league-fast
+/// runner, 8.2 m/s, takes it without slowing]. The swing takes him `ROUND_RADIUS_M`·(1 − 1/√2)
+/// outside the line, where the quarter circle through the bag starts (agent-models §6.2).
+const SWING_RADIUS_M: f64 = 10.0;
+
+/// The path a runner runs round a base (agent-models §6.2, rounding a base), in the bag's
+/// frame: `x` along the line into the bag, `y` along the line out of it, the bag at the
+/// origin. From the line `w` before the bag he bends out (radius `big_r`, through `phi`) and
+/// back (the same), which puts him `h` outside the line heading along it; a quarter circle of
+/// radius `r` through the bag turns him; then he bends out and back in onto the next line `w`
+/// past the bag, the mirror image. `len` is the whole path's length, `lam` its length per metre
+/// of the straight line it replaces (his path coordinate moves `1/lam` as fast as he runs).
+struct RoundPath {
+    r: f64,
+    a: f64,
+    big_r: f64,
+    phi: f64,
+    w: f64,
+    arc: f64,
+    len: f64,
+    lam: f64,
+}
+
+fn round_path() -> RoundPath {
+    let r = ROUND_RADIUS_M;
+    let a = r * core::f64::consts::FRAC_1_SQRT_2;
+    let h = r - a;
+    let big_r = SWING_RADIUS_M;
+    let phi = m::acos(1.0 - h / (2.0 * big_r));
+    let w = a + 2.0 * big_r * m::sin(phi);
+    let arc = big_r * phi;
+    let len = 4.0 * arc + r * core::f64::consts::FRAC_PI_2;
+    RoundPath { r, a, big_r, phi, w, arc, len, lam: len / (2.0 * w) }
+}
+
+impl RoundPath {
+    /// Where he is, `l` metres along the path, in the bag's frame.
+    fn at(&self, l: f64) -> (f64, f64) {
+        let l = l.clamp(0.0, self.len);
+        if l > 0.5 * self.len {
+            // The second half is the first's mirror image in the bisector: (x, y) → (−y, −x).
+            let (x, y) = self.at(self.len - l);
+            return (-y, -x);
+        }
+        let (rr, phi) = (self.big_r, self.phi);
+        if l <= self.arc {
+            let th = l / rr;
+            (-self.w + rr * m::sin(th), -rr + rr * m::cos(th))
+        } else if l <= 2.0 * self.arc {
+            let p1 = (-self.w + rr * m::sin(phi), -rr * (1.0 - m::cos(phi)));
+            let c2 = (p1.0 + rr * m::sin(phi), p1.1 + rr * m::cos(phi));
+            let q = phi - (l - self.arc) / rr;
+            (c2.0 - rr * m::sin(q), c2.1 - rr * m::cos(q))
+        } else {
+            let q = -core::f64::consts::FRAC_PI_2 + (l - 2.0 * self.arc) / self.r;
+            (-self.a + self.r * m::cos(q), self.a + self.r * m::sin(q))
+        }
+    }
+
+    /// The most speed he may have at path coordinate `u` from the bag (negative before it) and
+    /// still take every bend ahead within `RUNNER_A_LAT`, braking at no more than `BRAKE`
+    /// (agent-models §5.3, the turn law), m/s; infinite past the path's end.
+    fn cap(&self, u: f64, v_max: f64) -> f64 {
+        if u >= self.w {
+            return f64::INFINITY;
+        }
+        // Along the path: before it, on the straight line.
+        let l = if u < -self.w { u + self.w } else { (u + self.w) * self.lam };
+        let (v_big, v_r) = (bend_speed(self.big_r, v_max), bend_speed(self.r, v_max));
+        let quarter = self.r * core::f64::consts::FRAC_PI_2;
+        let bends = [(0.0, self.arc, v_big), (self.arc, 2.0 * self.arc, v_big), (2.0 * self.arc, 2.0 * self.arc + quarter, v_r), (2.0 * self.arc + quarter, self.len - self.arc, v_big), (self.len - self.arc, self.len, v_big)];
+        let mut cap = f64::INFINITY;
+        for (from, to, v) in bends {
+            if l < to {
+                cap = cap.min(m::sqrt(v * v + 2.0 * BRAKE * (from - l).max(0.0)));
+            }
+        }
+        cap
+    }
+}
+
+/// The fastest a runner with top speed `v_max` can run a bend of `radius`, m/s: his sideways
+/// grip falls as he runs nearer his top speed, a_lat = g·(BEND_A0 − BEND_A1·v/v_max) [E,
+/// fitted to sprint data: Chang & Kram 2007, J Exp Biol 210:971, 1-6 m radii, and Diaz,
+/// Alcantara & Grabowski 2024, J Exp Biol 227:jeb246649, 17.2 m; double-race note §9]
+/// (agent-models §6.2), never more than `v_max`.
+fn bend_speed(radius: f64, v_max: f64) -> f64 {
+    let g = 9.80665;
+    let (k, b) = (1.0 / radius, BEND_A1 * g / v_max);
+    // v²·k + b·v − A0·g = 0.
+    ((-b + m::sqrt(b * b + 4.0 * k * BEND_A0 * g)) / (2.0 * k)).min(v_max)
+}
+const BEND_A0: f64 = 1.2;
+const BEND_A1: f64 = 0.9;
 
 /// The most speed a runner can carry through a base he rounds, m/s: the turn law's
 /// √(a_lat·r) (agent-models §5.3, §6.2).
+#[cfg(test)]
 fn round_speed() -> f64 {
     m::sqrt(RUNNER_A_LAT * ROUND_RADIUS_M)
 }
 
+/// One tick of a runner's legs going forward on a base he rounds (agent-models §6.2): the
+/// speed law, held to the path's cap (`RoundPath::cap`) braking at no more than `BRAKE`; the
+/// path coordinate moves `1/lam` as fast as he runs while he is on the curved path. `u` is his
+/// coordinate from the bag, `v` his speed; returns the new `(u, v)`.
+fn round_tick(rp: &RoundPath, u: f64, v: f64, v_max: f64, tau: f64) -> (f64, f64) {
+    let mut nv = v + (v_max - v) * (DT / tau);
+    let cap = rp.cap(u, v_max);
+    if nv > cap {
+        nv = cap.max(v - BRAKE * DT).min(nv);
+    }
+    let lam = if u.abs() < rp.w { rp.lam } else { 1.0 };
+    (u + nv * DT / lam, nv)
+}
+
 /// How long a runner at path coordinate `s`, moving forward at `v0` (negative: away), with top
 /// speed `v_max` and time constant `tau`, takes to reach coordinate `to`, rounding each bag in
-/// between, s (agent-models §6.2): the law his legs run in `move_runners`. On each leg the speed
-/// law until he meets the curve's cap `sqrt(v_r² + 2·BRAKE·d)`, then braking at [`BRAKE`] to
-/// `v_r` at the bag; after the last bag, [`run_time_from`]. A runner already inside a braking
-/// zone pays only what is left of it.
-fn run_time_rounding(s: f64, to: f64, v0: f64, v_max: f64, tau: f64) -> f64 {
-    let vr = round_speed();
+/// between on its path, s (agent-models §6.2): the law his legs run in `move_runners`. The
+/// straight runs by the speed law, until the path's cap ([`RoundPath::cap`]) binds or the path
+/// starts; on the path his legs' own ticks ([`round_tick`]). `on_path`: he is already on the
+/// path past the bag behind him (`Runner::round_bag`), and runs the rest of it.
+fn run_time_rounding(s: f64, to: f64, v0: f64, v_max: f64, tau: f64, on_path: bool) -> f64 {
+    let rp = round_path();
     let (mut at, mut v, mut t) = (s, v0, 0.0);
     if v < 0.0 {
         // Stop first (as `run_dist_from`), giving ground.
@@ -1226,31 +1337,45 @@ fn run_time_rounding(s: f64, to: f64, v0: f64, v_max: f64, tau: f64) -> f64 {
     v = v.min(v_max);
     for b in 1..=3u8 {
         let bs = b as f64 * BASE_L;
-        if !(bs > at + 1e-6 && bs < to - 1e-6) {
+        let ahead = bs > at + 1e-6;
+        let behind = on_path && bs <= at + 1e-6 && at < bs + rp.w;
+        if !((ahead || behind) && bs < to - 1e-6) {
             continue;
         }
-        let cap = |x: f64| m::sqrt(vr * vr + 2.0 * BRAKE * (bs - x).max(0.0));
-        let speed = |tt: f64| v_max - (v_max - v) * m::exp(-tt / tau);
-        let t_straight = run_time_from(bs - at, v, v_max, tau);
-        if speed(t_straight) <= vr {
-            (t, at, v) = (t + t_straight, bs, speed(t_straight));
-            continue;
+        // The straight run up to where the cap binds or the path starts, whichever is first.
+        let zone = bs - rp.w;
+        if at < zone {
+            let speed = |tt: f64| v_max - (v_max - v) * m::exp(-tt / tau);
+            let t_zone = run_time_from(zone - at, v, v_max, tau);
+            let t_meet = if v >= rp.cap(at - bs, v_max) {
+                0.0
+            } else if speed(t_zone) <= rp.cap(zone - bs, v_max) {
+                t_zone
+            } else {
+                let (mut lo, mut hi) = (0.0, t_zone);
+                for _ in 0..50 {
+                    let mid = 0.5 * (lo + hi);
+                    if speed(mid) < rp.cap(at + run_dist_from(mid, v, v_max, tau) - bs, v_max) { lo = mid } else { hi = mid }
+                }
+                hi
+            };
+            (t, at, v) = (t + t_meet, (at + run_dist_from(t_meet, v, v_max, tau)).min(zone), speed(t_meet));
         }
-        let (t_meet, v_meet) = if v >= cap(at) {
-            (0.0, v)
-        } else {
-            let (mut lo, mut hi) = (0.0, t_straight);
-            for _ in 0..50 {
-                let mid = 0.5 * (lo + hi);
-                if speed(mid) < cap(at + run_dist_from(mid, v, v_max, tau)) { lo = mid } else { hi = mid }
+        // His ticks to the end of the path or to `to`.
+        let end = (bs + rp.w).min(to);
+        let mut u = at - bs;
+        while bs + u < end {
+            let (nu, nv) = round_tick(&rp, u, v, v_max, tau);
+            if bs + nu >= end {
+                t += DT * (end - bs - u) / (nu - u);
+                u = end - bs;
+                v = nv;
+                break;
             }
-            (hi, speed(hi))
-        };
-        // From the meeting point he brakes at BRAKE: down the cap to v_r, or (above it) to
-        // whatever speed he still has at the bag.
-        let d_left = (bs - at - run_dist_from(t_meet, v, v_max, tau)).max(0.0);
-        let v_bag = m::sqrt((v_meet * v_meet - 2.0 * BRAKE * d_left).max(vr * vr));
-        (t, at, v) = (t + t_meet + (v_meet - v_bag) / BRAKE, bs, v_bag);
+            (u, v) = (nu, nv);
+            t += DT;
+        }
+        at = bs + u;
     }
     t + run_time_from((to - at).max(0.0), v, v_max, tau)
 }
@@ -2194,6 +2319,11 @@ struct Runner {
     /// the bag down the first-base line he is, m (his `s` stays at first meanwhile).
     overrun: OverrunPhase,
     over_m: f64,
+    /// The base whose curved path he is on (agent-models §6.2, rounding a base): set as he
+    /// comes within `RoundPath::w` of a bag he means to go on past, cleared once he is that far
+    /// from it again. On it he is drawn on the path and his coordinate moves `1/lam` as fast as
+    /// he runs; past the bag he is held to the rest of its bends.
+    round_bag: Option<u8>,
     /// He has chosen to dive back into this base on his return (agent-models §6.4, "Diving
     /// back"): no braking onto it. Cleared when his goal changes.
     dive_to: Option<u8>,
@@ -2929,7 +3059,7 @@ fn runner_eta_to(s: f64, base: u8, v_now: f64) -> f64 {
     if to <= s {
         return runner_eta(s - to, v_now);
     }
-    run_time_rounding(s, to, v_now.min(TYPICAL_RUNNER_SPEED), TYPICAL_RUNNER_SPEED, RUNNER_TAU)
+    run_time_rounding(s, to, v_now.min(TYPICAL_RUNNER_SPEED), TYPICAL_RUNNER_SPEED, RUNNER_TAU, false)
 }
 
 /// Where the backup of a throw from `from` to `base` stands: on the line of the throw,
@@ -5015,7 +5145,7 @@ impl<'a> Sim<'a> {
                 if b > 4 {
                     break;
                 }
-                let at = t0 + run_time_rounding(s, b as f64 * BASE_L, v0, r.vmax, r.tau);
+                let at = t0 + run_time_rounding(s, b as f64 * BASE_L, v0, r.vmax, r.tau, s == r.s && r.round_bag.is_some());
                 let v = self.advance_values(k, b - 1, at);
                 let v = if b == next { v } else { bb_agents::running::AdvanceValues { hold: self.advance_values(k, start, at).hold, ..v } };
                 value = value.max(best(chance(self.pickup_time_to(k, b, at, pred) + tag_b - at), &v));
@@ -9240,7 +9370,7 @@ impl<'a> Sim<'a> {
     /// cannot stop at it (agent-models §6.2, the turn).
     fn base_uncleared_ahead(&self, k: usize, b: u8) -> bool {
         let r = &self.r[k];
-        let mine = run_time_rounding(r.s, b as f64 * BASE_L, (r.direction * r.v).max(0.0), r.vmax, r.tau);
+        let mine = run_time_rounding(r.s, b as f64 * BASE_L, (r.direction * r.v).max(0.0), r.vmax, r.tau, r.round_bag.is_some());
         self.r.iter().any(|o| {
             // A runner ahead visibly running on through the base clears it for him if he will
             // be past it `FOLLOW_GAP_S` before this runner could be there: on his way home
@@ -10039,15 +10169,35 @@ impl<'a> Sim<'a> {
                 // infield, he runs straight in (the batter-runner through first).
                 let nb = (prev / BASE_L + 1e-9).floor() as i64 + 1;
                 let rounds = (nb as u8) < r.goal || (nb as u8 == r.goal && ball_out && thrown_to != Some(r.goal));
-                if signed > 0.0 && (1..=3).contains(&nb) && rounds {
-                    let d = (nb as f64 * BASE_L - prev).max(0.0);
-                    let vr = round_speed();
-                    let cap = m::sqrt(vr * vr + 2.0 * BRAKE * d);
+                let rp = round_path();
+                if signed > 0.0 && (1..=3).contains(&nb) && r.overrun == OverrunPhase::None {
+                    let u = prev - nb as f64 * BASE_L;
+                    // He takes the path round the bag from where it starts; a runner who
+                    // decides to go on later runs the line and turns at the bag.
+                    if rounds && r.round_bag.is_none() && u >= -rp.w && u < -rp.w + 0.3 {
+                        r.round_bag = Some(nb as u8);
+                    }
+                }
+                let mut lam = 1.0;
+                if signed > 0.0 {
+                    let mut cap = f64::INFINITY;
+                    if (1..=3).contains(&nb) && (rounds || r.round_bag == Some(nb as u8)) {
+                        cap = rp.cap(prev - nb as f64 * BASE_L, r.vmax);
+                    }
+                    if let Some(b) = r.round_bag {
+                        let u = prev - b as f64 * BASE_L;
+                        if u > 0.0 {
+                            cap = cap.min(rp.cap(u, r.vmax));
+                        }
+                        if u.abs() < rp.w {
+                            lam = rp.lam;
+                        }
+                    }
                     if signed > cap {
                         signed = cap.max(r.v - BRAKE * DT).min(signed);
                     }
                 }
-                (prev + signed * DT, signed)
+                (prev + signed * DT / lam, signed)
             };
             // A stop that ends within rounding of a bag ends on it, so that the arrival below
             // runs (review 2026-12-06 P3-2; the branch above is the fallback).
@@ -10078,6 +10228,11 @@ impl<'a> Sim<'a> {
             // Leaving a base.
             let left = (1..=3u8).find(|&b| nxt != prev && (prev - b as f64 * BASE_L).abs() < 1e-9);
             r.s = if !stopping && mdir == dir && crossed(r.goal) { goal_s } else { nxt };
+            if let Some(b) = r.round_bag
+                && ((r.s - b as f64 * BASE_L).abs() >= round_path().w || r.out || r.overrun != OverrunPhase::None)
+            {
+                r.round_bag = None;
+            }
             let id = r.id;
             if let Some(b) = left {
                 self.emit(Input::BaseLeft { t: self.t, agent: id, base: b });
@@ -11242,6 +11397,20 @@ impl<'a> Sim<'a> {
             let b = self.inp.batter_box;
             let (b, s0) = (Vec3::new(b.x, b.y, 0.0), batter_start_s(b));
             b + (path_pos(BOX_EXIT_M) - b) * ((r.s - s0) / (BOX_EXIT_M - s0)).clamp(0.0, 1.0)
+        } else if let Some(b) = r.round_bag
+            && (1..=3).contains(&b)
+        {
+            // On the path round the bag (agent-models §6.2).
+            let rp = round_path();
+            let u = r.s - b as f64 * BASE_L;
+            if u.abs() >= rp.w {
+                return runner_path_pos(r.start, r.s);
+            }
+            let bag = base_pos(b);
+            let din = (bag - base_pos(b - 1)).normalized();
+            let dout = (base_pos(b + 1) - bag).normalized();
+            let (x, y) = rp.at((u + rp.w) * rp.lam);
+            bag + din * x + dout * y
         } else {
             runner_path_pos(r.start, r.s)
         }
@@ -11487,6 +11656,7 @@ fn new_sim<'a>(inp: &'a LiveInput<'a>, st: &'a mut RulesState) -> Sim<'a> {
             throw_watch: None,
             overrun: OverrunPhase::None,
             over_m: 0.0,
+            round_bag: None,
             dive_to: None,
             dive: None,
             turn_s: None,
@@ -24820,7 +24990,7 @@ mod tests {
     /// fielder holding the ball deep (nothing new for him to look at), stepped until he is
     /// past `until` or stops: (the time taken, his speed as he crossed second, the hardest
     /// slowing of any step).
-    fn run_round_second(s0: f64, v: f64, goal: u8, until: f64) -> (f64, f64, f64, (f64, f64)) {
+    fn run_round_second(s0: f64, v: f64, goal: u8, until: f64) -> (f64, f64, f64, (f64, f64, bool)) {
         let fx: &'static Fixture = Box::leak(Box::new(fixture(&[(0x0007, 1)])));
         let inp = input(fx, vec![RunnerIn { id: fx.st.batter, base: 0, speed: 8.2, tau_s: bb_agents::running::LEAGUE_TAU_S }, RunnerIn { id: 0x0007, base: 1, speed: 8.2, tau_s: bb_agents::running::LEAGUE_TAU_S }]);
         let inp: &'static LiveInput<'static> = Box::leak(Box::new(inp));
@@ -24845,7 +25015,46 @@ mod tests {
                 break;
             }
         }
-        (sim.t - t0, at_second, hardest, (sim.r[1].s, sim.r[1].v))
+        (sim.t - t0, at_second, hardest, (sim.r[1].s, sim.r[1].v, sim.r[1].round_bag.is_some()))
+    }
+
+    /// Probe (not a check): home to third less home to first for a league runner, the
+    /// Statcast fit of the curve (extra-base-race note §7.2: 7.41 s).
+    #[test]
+    #[ignore]
+    fn probe_home_to_third_less_home_to_first() {
+        let tau = bb_agents::running::LEAGUE_TAU_S;
+        let v = bb_agents::running::LEAGUE_TOP_SPEED_MPS;
+        let fx: &'static Fixture = Box::leak(Box::new(fixture(&[(0x0007, 1)])));
+        let inp = input(fx, vec![RunnerIn { id: fx.st.batter, base: 0, speed: v, tau_s: tau }, RunnerIn { id: 0x0007, base: 1, speed: v, tau_s: tau }]);
+        let inp: &'static LiveInput<'static> = Box::leak(Box::new(inp));
+        let st: &'static mut RulesState = Box::leak(Box::new(fx.st.clone()));
+        let mut sim = new_sim(inp, st);
+        sim.t = 4.0;
+        sim.r[0].out = true;
+        held_at(&mut sim, 5, Vec3::new(-8.0, 25.0, 0.0));
+        let r = &mut sim.r[1];
+        (r.s, r.v, r.direction, r.goal, r.hold_s, r.reading_contact) = (0.0, 0.0, 1.0, 3, None, false);
+        let t0 = sim.t;
+        let mut t_first = f64::NAN;
+        for _ in 0..2000 {
+            sim.r[1].looked = (sim.out.secured.len(), sim.out.released.len());
+            let s = sim.r[1].s;
+            sim.move_runners();
+            sim.t += DT;
+            if s < BASE_L && sim.r[1].s >= BASE_L {
+                t_first = sim.t - t0;
+            }
+            if sim.r[1].s >= 3.0 * BASE_L - 1e-9 {
+                break;
+            }
+        }
+        let t3 = sim.t - t0;
+        let through = run_time_from(BASE_L, 0.0, v, tau);
+        let planned = run_time_rounding(0.0, 3.0 * BASE_L, 0.0, v, tau, false);
+        let rp = round_path();
+        println!("w {:.2} lam {:.4}", rp.w, rp.lam);
+        println!("v {v} tau {tau}: legs to third {t3:.3} s (first at {t_first:.3}), through first {through:.3}, diff {:.3}; planned {planned:.3}", t3 - through);
     }
 
     // Owner Q88 (agent-models §6.2, rounding a base): a runner going on past second comes
@@ -24879,8 +25088,8 @@ mod tests {
         let s0 = 2.0 * BASE_L - 15.0;
         let (t_all, _, _, _) = run_round_second(s0, 8.2, 3, end);
         for short in [8.0, 4.0, 3.0, 2.0, 1.0, 0.5, 0.0] {
-            let (t_to, _, _, (s, v)) = run_round_second(s0, 8.2, 3, 2.0 * BASE_L - short);
-            let planned = run_time_rounding(s, end, v, 8.2, tau);
+            let (t_to, _, _, (s, v, on_path)) = run_round_second(s0, 8.2, 3, 2.0 * BASE_L - short);
+            let planned = run_time_rounding(s, end, v, 8.2, tau, on_path);
             let legs = t_all - t_to;
             assert!((legs - planned).abs() < 3.0 * DT, "{short} m short of second at {v:.2} m/s: legs {legs:.3} s, planned {planned:.3} s");
         }
