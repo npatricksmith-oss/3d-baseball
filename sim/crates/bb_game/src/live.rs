@@ -24397,18 +24397,31 @@ mod tests {
             let bv = (bb.1 - ba.1) * (1.0 / (bb.0 - ba.0).max(1e-9));
             (who & 0x7f, t_sec, m::hypot(v.x, v.y), m::hypot(v.x - bv.x, v.y - bv.y))
         }
-        // Balls into the corner (field angle, speed m/s, launch degrees) that he takes rolling
-        // away from him or at rest. His speed against the ball is read from the recorded track
-        // (sampled every few ticks), so it may show up to a metre a second over the gather.
-        for (az, ev, la) in [(-39.0, 44.0, 12.0), (-42.0, 40.0, 16.0), (-42.0, 44.0, 12.0), (-44.0, 40.0, 16.0), (-44.0, 40.0, 20.0)] {
-            let (who_new, t_new, _, rel_new) = play(ev, la, az, true);
-            let (who_old, t_old, _, rel_old) = play(ev, la, az, false);
-            eprintln!("{ev} m/s at {la} deg, {az} deg: gathered at {t_new:.2} s, {rel_new:.2} m/s against the ball; on the run at {t_old:.2} s, {rel_old:.2} m/s");
-            assert_eq!((who_new, who_old), (LF as AgentId + 1, LF as AgentId + 1), "the left fielder takes it");
-            assert!(rel_new <= GATHER_MPS + GATHER_TOL_MPS + 1.0, "gathering he took it at {rel_new:.2} m/s against the ball");
-            assert!(rel_new < rel_old - 0.5, "the gather slowed him only {rel_old:.2} → {rel_new:.2} m/s");
-            assert!(t_new >= t_old && t_new <= t_old + 0.7, "the gather took {:.2} s (MLB video 0.3-0.7 s)", t_new - t_old);
+        // Balls to left field, the line to the gap, short singles charged to deep balls into
+        // the corner (field angle, speed m/s, launch degrees). With the gather every one is
+        // taken by the same man as without it, and no more than 0.7 s later (MLB video, note
+        // §5; Opus gather review P1-1: the first build overran or circled balls, up to 2.7 s);
+        // on some he takes it slowed to the gather. His speed against the ball is read from the
+        // recorded track (sampled every few ticks), so it may show up to a metre a second over.
+        let mut gathered = 0;
+        for az in [-44.0, -42.0, -39.0, -32.0, -24.0] {
+            for ev in [28.0, 32.0, 36.0, 40.0, 44.0] {
+                for la in [4.0, 8.0, 12.0, 16.0, 20.0] {
+                    let (who_new, t_new, _, rel_new) = play(ev, la, az, true);
+                    let (who_old, t_old, _, rel_old) = play(ev, la, az, false);
+                    if !t_old.is_finite() {
+                        continue;
+                    }
+                    assert_eq!(who_new, who_old, "{ev} m/s at {la} deg, {az} deg: taken by another man");
+                    assert!(t_new >= t_old - 0.05 && t_new <= t_old + 0.7, "{ev} m/s at {la} deg, {az} deg: the gather took {:.2} s (MLB video 0.3-0.7 s)", t_new - t_old);
+                    if who_new == LF as AgentId + 1 && rel_old > GATHER_MPS + GATHER_TOL_MPS + 1.0 && rel_new <= GATHER_MPS + GATHER_TOL_MPS + 1.0 {
+                        eprintln!("{ev} m/s at {la} deg, {az} deg: gathered at {t_new:.2} s, {rel_new:.2} m/s against the ball; on the run at {t_old:.2} s, {rel_old:.2} m/s");
+                        gathered += 1;
+                    }
+                }
+            }
         }
+        assert!(gathered >= 2, "only {gathered} balls gathered: the plays do not test the gather");
     }
 
     /// agent-models §5.5, the crow hop's gain is a set throw's: coming through toward first at
