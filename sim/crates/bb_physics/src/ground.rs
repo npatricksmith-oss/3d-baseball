@@ -76,6 +76,8 @@ pub struct Field {
     pub dirt_radius: f64,
     /// Wall padding restitution [E] (physics-spec §9.4).
     pub wall_e: f64,
+    /// Wall padding friction μ [E] (physics-spec §9.4).
+    pub wall_mu: f64,
     /// Home (rear apex) to the backstop, m (physics-spec §9.5, B).
     pub backstop_m: f64,
     /// The foul-territory walls stand this far off the foul lines, m (§9.5, C).
@@ -108,6 +110,7 @@ impl Default for Field {
             wall_height: 8.0 * FT,
             dirt_radius: 95.0 * FT,
             wall_e: 0.35,
+            wall_mu: 0.5,
             backstop_m: 60.0 * FT,
             foul_clear_m: 50.0 * FT,
             foul_taper_m: 100.0 * FT,
@@ -322,15 +325,25 @@ pub fn wall_contact(field: &Field, s: BallState, r: f64) -> (WallContact, WallAt
         return (WallContact::Out, w);
     }
     let e = if w.kind == WallKind::Fence { field.wall_e } else { field.foul_wall_e };
-    // Reverse the normal component of velocity and scale it by the wall's restitution.
     let n = w.inward;
-    let vn = s.v.dot(n);
-    let v = if vn < 0.0 { s.v - n * ((1.0 + e) * vn) } else { s.v };
     // Step the ball back inside so it does not re-trigger (at the crossing the clearance is
     // zero to the event tolerance).
     let r_in = s.r + n * 0.01;
+    if WALL_FRICTION {
+        // §8's solver against the immovable wall (physics-spec §9.4: padding e_n, μ).
+        let bp = crate::ball::BallParams::default();
+        let ball = Body { inv_mass: 1.0 / bp.mass, inv_inertia: sphere_inv_inertia(bp.inertia()), v: s.v, w: s.w, r: n * -r };
+        if let Ok(out) = resolve(ball, Body::immovable(Vec3::ZERO), n, Material { e_n: e, e_t: 0.0, mu: field.wall_mu }) {
+            return (WallContact::Carom(BallState { r: r_in, v: out.b1.v, w: out.b1.w }), w);
+        }
+    }
+    // Reverse the normal component of velocity and scale it by the wall's restitution.
+    let vn = s.v.dot(n);
+    let v = if vn < 0.0 { s.v - n * ((1.0 + e) * vn) } else { s.v };
     (WallContact::Carom(BallState { r: r_in, v, w: s.w * 0.5 }), w)
 }
+/// Trial switch: wall contact with friction and spin (§9.4) and rolling caroms.
+pub const WALL_FRICTION: bool = true;
 
 /// The path of a ball in state `s` at time `t` that has just gone over a wall or into a dugout
 /// (see [`wall_contact`]): on into the seats or the dugout for a foul-territory wall, ending
@@ -560,6 +573,11 @@ pub fn roll_from(field: &Field, r0: Vec3, vh: Vec3, less: f64, t: f64, r: f64) -
                     segs.push(Segment::Flight { tr: Trajectory::single(t + hi, BallState { r: pos(hi), v: v_in, w: Vec3::ZERO }), end: SegmentEnd::OverFence { fair: Field::fair(p.x, p.y) } });
                     return segs;
                 }
+                if WALL_FRICTION {
+                    // Roll on to the wall at its own law's speed; the caller caroms it there.
+                    segs.push(Segment::Roll { t0: t, r0, v0: vh, decel, drag, t_stop: t + lo });
+                    return segs;
+                }
                 // Treat the stop as abrupt: model the roll as slowing by its own law plus an even
                 // extra slowing that brings it to rest there.
                 let d = (p - r0).norm();
@@ -641,6 +659,24 @@ pub fn batted_path_dt(env: &FlightEnv, field: &Field, s0: BallState, t0: f64, dt
                     // Roll (physics-spec §9.2): constrained to the surface, decelerating at μ_r·g.
                     let vh = Vec3::new(nb.v.x, nb.v.y, 0.0);
                     segs.extend(roll_from(field, Vec3::new(nb.r.x, nb.r.y, r), vh, 0.0, t, r));
+                    // A roll that ends at the wall still moving: it caroms off it (§9.4).
+                    if let Some(&Segment::Roll { t0: rt0, r0: rr0, v0: rv0, decel: rd, drag: rdr, t_stop: rts }) = segs.last() {
+                        let (d, sp) = roll_at(rv0.norm(), rd, rdr, rts - rt0);
+                        let dir = rv0.normalized();
+                        let p = rr0 + dir * d;
+                        if WALL_FRICTION && sp > REST_SPEED && field.ball_clearance(p.x, p.y, r).dist < 1e-3 {
+                            let v = dir * sp;
+                            let st = BallState { r: Vec3::new(p.x, p.y, r), v, w: Vec3::Z.cross(v) * (1.0 / r) };
+                            if let (WallContact::Carom(ns), _) = wall_contact(field, st, r) {
+                                walls.push((rts, p.x, p.y));
+                                s = ns;
+                                s.r.z = s.r.z.max(r + 1e-3);
+                                if s.v.z.abs() < 1e-6 { s.v.z = -1e-3; }
+                                t = rts;
+                                continue;
+                            }
+                        }
+                    }
                     return BallPath { segments: segs, bounces, walls };
                 }
                 s = nb;
