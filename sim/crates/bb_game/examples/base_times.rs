@@ -1,4 +1,4 @@
-//! Review probe (not committed): runners' times from contact to the touch of a base, by scorer's hit.
+//! Review probe (Opus base-path review, 2026-12-08): runners' times from contact to the touch of a base, by scorer's hit.
 use bb_game::{game::Game,play::FielderAttrs};
 use bb_rules::Input;
 use bb_stats::scorer::{score_play,Outcome,DEFAULT_CHOICE_MARGIN_S};

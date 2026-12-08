@@ -13356,11 +13356,12 @@ mod tests {
             sim.t = 6.0;
             sim.r[0].out = true;
             let s0 = 2.0 * BASE_L - if pass == 0 { 5.0 } else { step + 5e-7 };
-            (sim.r[1].s, sim.r[1].v, sim.r[1].direction, sim.r[1].goal, sim.r[1].hold_s) = (s0, 4.9, 1.0, 2, None);
+            // 4.5 m/s, under the tight turn's 4.73 he may round his goal at (agent-models §6.2).
+            (sim.r[1].s, sim.r[1].v, sim.r[1].direction, sim.r[1].goal, sim.r[1].hold_s) = (s0, 4.5, 1.0, 2, None);
             sim.move_runners();
             if pass == 0 {
                 step = sim.r[1].s - s0;
-                assert!(step > 0.05 && step < 0.12, "one step at 4.9 m/s: {step}");
+                assert!(step > 0.05 && step < 0.12, "one step at 4.5 m/s: {step}");
                 continue;
             }
             let touch = sim.out.facts.iter().find_map(|f| match f {
@@ -16320,9 +16321,13 @@ mod tests {
         // interval to 757 against the table's 758, while `examples/batted_spin.rs` over games 0–95
         // gives 719 rpm for the same cell (n 274).
         const MEDIAN_CI_Z: f64 = 3.42;
+        // 96 games, not 48 (2026-12-08): with no contact-model change (runners' path round the
+        // bases changed the games' flow) the 25°/85 mph cell's 37 balls in games 100–147 had a
+        // median of 1601 rpm against the table's 1955, while `examples/batted_spin.rs` over
+        // games 0–95 gives 1975 rpm (n 124). Cells of about 40 balls were too noisy.
         // [LA 15, 25, 35, 45][EV 75, 85, 95, 105]: (backspin rpm, carry miss m).
         let mut cells: Vec<Vec<Vec<(f64, f64)>>> = vec![vec![Vec::new(); 4]; 4];
-        for seed in 100..148 {
+        for seed in 100..196 {
             let mut g = crate::game::Game::new(seed, false);
             while let Some(step) = g.step_pitch() {
                 let (Some((ev, la, _)), Some(path)) = (step.record.batted, &step.batted) else { continue };
@@ -21102,8 +21107,10 @@ mod tests {
         // shuffle has him 1.56 m farther at 3 m/s at contact (0.4 s). He coasts 0.75 m through
         // his 0.25 s reaction, then runs the 20.422 m left from 3 m/s: v = 8.2 − 5.2·e^(−t/0.76)
         // covers it when 8.2·t − 5.2·0.76·(1 − e^(−t/0.76)) = 20.422, at t = 2.963 s.
+        // With the ball deep he rounds third to decide there (agent-models §6.2), no faster than
+        // the tight turn: that costs him up to about 0.2 s against running straight in.
         let t = touched_third(2).expect("he runs");
-        assert!((t - (0.25 + 2.963)).abs() < 0.05, "third {t:.2} s after contact");
+        assert!(t > 0.25 + 2.963 - 0.05 && t < 0.25 + 2.963 + 0.25, "third {t:.2} s after contact");
         assert!(touched_third(0).is_none());
     }
 
@@ -22225,8 +22232,10 @@ mod tests {
         let track = &out.actors.iter().find(|(id, _)| *id == fx.st.batter).unwrap().1;
         let p0 = track[0].1;
         assert!((p0 - Vec3::new(-0.95, 0.30, 0.0)).norm() < 0.05, "starts at {p0:?}");
-        // Past his first few strides he is on the line from home to first (x = y).
-        let on_line: Vec<_> = track.iter().filter(|(_, p)| p.x > 4.0 && p.x < 19.0 && p.y < 19.0).collect();
+        // Past his first few strides he is on the line from home to first (x = y), until he
+        // swings out to round first (agent-models §6.2: the ball is deep).
+        let swing = (BASE_L - round_path().w) * core::f64::consts::FRAC_1_SQRT_2;
+        let on_line: Vec<_> = track.iter().filter(|(_, p)| p.x > 4.0 && p.x < swing && p.y < swing).collect();
         assert!(!on_line.is_empty());
         assert!(on_line.iter().all(|(_, p)| (p.x - p.y).abs() < 1e-9), "{on_line:?}");
         // And no step along the way is longer than a sprinter covers in 0.1 s.

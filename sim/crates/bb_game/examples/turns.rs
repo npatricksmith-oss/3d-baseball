@@ -1,4 +1,4 @@
-//! Review probe (not committed): runners who go on past a bag: on the curved path or not, and how fast.
+//! Review probe (Opus base-path review, 2026-12-08): runners who go on past a bag: on the curved path or not, and how fast.
 use bb_game::{game::Game,play::{FielderAttrs,base_pos},live::runner_trace};
 use bb_math::Vec3;
 const L: f64 = 27.432;
