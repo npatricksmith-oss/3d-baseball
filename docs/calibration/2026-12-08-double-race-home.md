@@ -1,0 +1,56 @@
+# Runner from first on a double: the outfielder's pickup in the corner (2026-12-08)
+
+Owner (2026-12-08, merge of the [short doubles](2026-12-07-short-doubles.md) change): fix the runner from
+first next. After the merge he scores on a double 26% of the time (MLB 38%), and only 0-9% on doubles
+fielded 80-105 m (MLB 27-31%). Work in progress; no game change yet.
+
+## 1. The runner is not the cause
+
+MLB highlight clips (statsapi game content, as in [OF throw video](2026-12-02-of-throw-video.md); finder
+`analysis/video/find_double_depth_clips.py`): 2024 doubles with a runner on first only, fielded 80-105 m:
+683 plays, 180 clips in 400 games (almost all of them the runner scoring). Runner from first at home,
+seconds after contact (contact from the bat crack, `onset.py`; frames `multi.py`), 0-1 out:
+about 9.0, 10.0, 10.4, 10.7, 11.0, 12.0, 12.0 (7 plays; median about 10.7). Sim scorers (`double_race_probe`,
+600 games): 11.6 s (0 out), 11.1 s (1 out), 10.5 s (2 out). No clear runner fault.
+
+## 2. The outfielder picks the ball up about 0.7 s later in MLB
+
+Bases-empty doubles (no bias toward the runner scoring; finder with `empty`): 25 clips in 300 games.
+Pickup = ball in the glove, read at 0.25 s steps (± about 0.15 s), seconds after contact:
+
+| Clip | EV / LA | Fielded m / angle | Run from Savant spot | MLB pickup | Sim, same kind of double |
+|---|---|---|---|---|---|
+| 0 | 90 / 13 | 88 / -46 | 31.9 m | 6.1 | 5.04 |
+| 1 | 107 / 15 | 90 / +41 | 23.9 | 4.7 | 5.23 |
+| 2 | 91 / 25 | 99 / +43 | 29.8 | 6.2 | 5.22 |
+| 3 | 96 / 18 | 92 / +14 | 21.4 | 6.7 (dive missed) | 5.50 |
+| 5 | 90 / 23 | 93 / -37 | 17.6 | 5.6 | 5.27 |
+| 7 | 95 / 13 | 87 / -47 | 32.7 | 6.6 | 5.11 |
+| 9 | 112 / 10 | 101 / +10 | 21.4 | 5.4 | 5.48 |
+| 12 | 108 / 19 | 97 / -46 | 32.4 | 5.4 | 5.12 |
+| 13 | 95 / 24 | 95 / +43 | 24.0 | 6.2 (dive missed) | 5.17 |
+| 14 | 109 / 16 | 96 / -43 | 28.4 | 5.1 | 5.13 |
+| 15 | 104 / 15 | 102 / -45 | 33.5 | 6.9 | 5.12 |
+| 17 | 94 / 15 | 97 / +12 | 23.9 | 4.8 | 4.38 |
+
+Sim: bases-empty doubles (`examples/batter_race_probe`, 600 games, main 6b6ed02) within 6 mph, 6°, 10 m and
+12° of the MLB ball. MLB minus sim: median +0.70 s, mean +0.66 s (12 plays). Scripts kept in /tmp only
+(`matchpick2.py`); the clip list and times are above.
+
+## 3. Not the wall
+
+A ball rolling into the fence stops dead at it in the sim (physics-spec §9.5, skeleton). Trial: it caroms
+like a ball in the air (normal speed × 0.35, tangential speed kept). Corner doubles' pickup 5.12 → 5.15 s.
+Not the cause; reverted.
+
+## 4. Where the sim gains: the run and the gather
+
+`examples/corner_pickup_probe` (600 games): doubles fielded 80-105 m, 35° or more from centre. The
+corner man runs 28 m (median) at up to 8.0 m/s, is above 6 m/s until 0.5-0.6 s before the pickup, and
+takes the ball moving 3.4 m/s (ground balls), 3.8 (liners), 4.4 (flies). By run length: 25-29 m 5.05 s,
+29-33 m 5.32 s. MLB at 30-33 m: 5.4, 6.1, 6.2, 6.6, 6.9 s (median 6.2). The sim is about an all-out
+sprint to the spot (32 m from a 0.15 s start: about 5.1 s) with no time to gather the ball. On video the
+MLB fielders are near a stop and low when they take a ball in the corner.
+
+Next: measure from the clips how fast MLB outfielders still move in the last second before a corner
+pickup (body height as the scale), and whether they reach full speed on these runs.
