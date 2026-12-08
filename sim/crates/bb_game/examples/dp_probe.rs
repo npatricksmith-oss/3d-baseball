@@ -53,12 +53,13 @@ fn main() {
         let mut g = Game::new(seed, true);
         loop {
             let (outs0, on_first, any_on) = (g.st.outs, g.st.bases[0].is_some(), g.st.bases.iter().any(|b| b.is_some()));
+            let r1 = g.st.bases[0];
             let Some(step) = g.step_pitch() else { break };
             let pa_end = step.rules_events.iter().any(|e| matches!(e, Event::PlateAppearanceEnded { .. }));
             if pa_end && on_first && outs0 < 2 {
                 pa_opp += 1;
             }
-            let Some((_, la, _)) = step.record.batted else { continue };
+            let Some((ev_b, la, spray_b)) = step.record.batted else { continue };
             let fair = step.rules_events.iter().any(|e| matches!(e, Event::FairFoulDecided { fair: true }));
             let caught = step.rules_events.iter().any(|e| matches!(e, Event::Catch { .. }));
             if !fair && !caught {
@@ -116,6 +117,53 @@ fn main() {
             }
             chances += 1;
             let dp = outs.len() >= 2;
+            if std::env::var_os("DP_ROWS").is_some() {
+                let f0 = step.viz.secured.first().map(|x| x.1 & 0x7f).unwrap_or(0);
+                let t0 = step.viz.secured.first().map(|x| x.0 - tc).unwrap_or(-1.0);
+                let r1_2 = step.facts.iter().find_map(|f| match *f {
+                    Input::BaseTouched { t, agent, base: 2, holding_ball: false } if Some(agent) == r1 => Some(t - tc),
+                    _ => None,
+                }).unwrap_or(-1.0);
+                let (s, r) = (&step.viz.secured, &step.viz.released);
+                let tm = |v: Option<&(f64, u16)>| v.map(|x| format!("{:.3}:{}", x.0 - tc, POS[(x.1 & 0x7f) as usize])).unwrap_or("-".into());
+                println!("TIM {} {} r1@2 {:.3} bat@1 {:.3} sec {} {} {} rel {} {}", POS[f0 as usize], dp as u8, r1_2, bat_first.map(|t| t - tc).unwrap_or(-1.0), tm(s.first()), tm(s.get(1)), tm(s.get(2)), tm(r.first()), tm(r.get(1)));
+                let sp = step.viz.secured.first().and_then(|&(t, id)| step.viz.actors.iter().find(|(a, _)| *a == id).and_then(|(_, tr)| tr.iter().min_by(|x, y| (x.0 - t).abs().total_cmp(&(y.0 - t).abs())).map(|p| p.1)));
+                // His ground velocity at the catch, from the track samples around it.
+                let vel = step.viz.secured.first().and_then(|&(t, id)| step.viz.actors.iter().find(|(a, _)| *a == id).and_then(|(_, tr)| {
+                    let a = tr.iter().filter(|x| x.0 <= t - 0.05).last()?;
+                    let b = tr.iter().find(|x| x.0 >= t)?;
+                    Some((b.1 - a.1) * (1.0 / (b.0 - a.0).max(1e-3)))
+                }));
+                if f0 == 1 && std::env::var_os("DP_BOUNCE").is_some() {
+                    let mut bs = String::new();
+                    let mut spin = 0.0;
+                    if let Some(p) = &step.batted {
+                        for (bt, x, y) in p.bounces.iter().take(3) {
+                            bs += &format!(" ({:.2}s {:.1}m)", bt - tc, x.hypot(*y));
+                        }
+                        if let Some(bb_physics::ground::Segment::Flight { tr, .. }) = p.segments.first() {
+                            spin = tr.first().s.w.x / bb_math::units::RPM;
+                        }
+                    }
+                    let sp = step.viz.secured.first().and_then(|&(t, id)| step.viz.actors.iter().find(|(a, _)| *a == id).and_then(|(_, tr)| tr.iter().min_by(|x, y| (x.0 - t).abs().total_cmp(&(y.0 - t).abs())).map(|p| p.1)));
+                    let bp = step.batted.as_ref().map(|p| p.at(tc + t0).0);
+                    println!("BNC {:.1} {:.1} spinx {:.0} t0 {:.2} ball {:?} fielder {:?}{}", ev_b / 0.44704, la.to_degrees(), spin, t0, bp.map(|r| (r.x.hypot(r.y) * 10.0).round() / 10.0 ), sp.map(|r| (r.x.hypot(r.y) * 10.0).round() / 10.0), bs);
+                }
+                if let (Some(p), Some(v)) = (sp, vel) { println!("POS {} {} {:.1} {:.1} {:.1} {:.3} {:.2} {:.2} {:.1}", POS[f0 as usize], dp as u8, ev_b / 0.44704, p.x, p.y, t0, v.x, v.y, la.to_degrees()); }
+                // First fielder to touch the ball (Statcast's hit_location counts this one, a
+                // deflection included): the fielder nearest the first glove-or-body touch.
+                let ft = step.facts.iter().find_map(|f| match *f {
+                    Input::BallTouched { t, what: bb_rules::Touch::Fielder { x, y, .. } } => Some((t, x, y)),
+                    _ => None,
+                }).and_then(|(t, x, y)| {
+                    step.viz.actors.iter().filter(|(id, _)| *id & 0x80 != 0).filter_map(|(id, tr)| {
+                        let p = tr.iter().min_by(|a, b| (a.0 - t).abs().total_cmp(&(b.0 - t).abs()))?.1;
+                        Some(((p.x - x).hypot(p.y - y), *id & 0x7f))
+                    }).min_by(|a, b| a.0.total_cmp(&b.0)).map(|(_, id)| id)
+                }).unwrap_or(0);
+                println!("FT {}", POS[ft as usize]);
+                println!("ROW {seed} {} {} {:.1} {:.1} {:.1} {} {:.3} {} {:?}", step.play, POS[f0 as usize], ev_b / 0.44704, la.to_degrees(), spray_b.to_degrees(), dp as u8, t0, outs0, outs.iter().map(|o| (o.2, o.0 == step.batter)).collect::<Vec<_>>());
+            }
             gidp += dp as u64;
             let s = &step.viz.secured;
             let r = &step.viz.released;

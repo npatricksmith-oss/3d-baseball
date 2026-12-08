@@ -454,27 +454,24 @@ fn seed_51001_play_168_the_covering_shortstop_turns_the_double_play() {
 }
 
 /// Seed 12 play 105 (Opus dp-cover review P1-1; frozen from the branch at `37bec49`): one out,
-/// a runner on first, a comebacker to the pitcher, who waits for the second baseman coming
-/// across to second from the first-base side. Released to arrive as the man came within 1.5 m
-/// of the bag, the feed passed him 1.75 m away and rolled into centre field (the runner took
-/// third). Held until it reaches the bag `RECEIVE_MARGIN_S` after he can take it there
-/// (agent-models §5.5), the throw is taken by the man it was thrown to, at second.
-/// Re-pinned 2026-12-06 at 0.7 of the ball's speed (76 → 53 mph): since the pitcher's glove
-/// starts at his chest after his delivery (agent-models §5.4), the 76 mph comebacker gets by
-/// him (MLB pitchers field 6% of 70–80 mph ground balls) and the play no longer has a feed.
+/// a runner on first, a comebacker to the pitcher (re-pinned 2026-12-06 at 0.7 of the ball's
+/// speed, 76 → 53 mph, when the pitcher's glove came to start at his chest). Until 2026-12-08
+/// he fed second to the second baseman coming across from the first-base side; that feed's
+/// timing (held until it reaches the bag `RECEIVE_MARGIN_S` after the man can take it there)
+/// is tested in `live.rs`, `a_feed_held_for_a_cover_coming_across_is_taken_by_him`. Since
+/// the pitcher's caution at second (owner 2026-12-08, agent-models §5.6, double-plays note
+/// §12: with 0–1 out he goes to second only with 0.7 s in hand), he sees about 0.66 s in hand
+/// there and takes the batter at first, as MLB pitchers did on about half such balls.
 #[test]
-fn seed_12_play_105_the_pitchers_feed_is_taken_by_the_covering_second_baseman() {
+fn seed_12_play_105_the_pitcher_with_under_0_7_s_at_second_takes_the_batter() {
     let (out, choices, _) = replay(&harder(include_str!("fixtures/a4/12-105.json"), 0.7));
-    let feed = choices.iter().find(|c| c.holder & 0x7f == 1 && c.action == "throw").expect("the pitcher throws");
-    assert_eq!(feed.base, 2, "{feed:#?}");
-    let receiver = feed.options[feed.selected_option.unwrap()].receiver.expect("a receiver");
-    let next = out.facts.iter().find_map(|f| match f {
-        Input::GloveSecured { t, fielder, x, y } if *t > feed.t => Some((*fielder, *x, *y)),
-        _ => None,
-    });
-    let (who, x, y) = next.expect("someone takes the throw");
-    assert_eq!(who, receiver, "the feed was taken by {who} at ({x:.1}, {y:.1}), not by the receiver {receiver}");
-    assert!((x * x + (y - 38.795).powi(2)).sqrt() < 3.0, "taken at ({x:.1}, {y:.1}), not at second");
+    let first = choices.iter().find(|c| c.holder & 0x7f == 1 && c.action == "throw").expect("the pitcher throws");
+    let second = first.options.iter().find(|o| o.base == 2 && o.kind == "throw").expect("a throw to second weighed");
+    let m = second.runner_at - second.ball_at;
+    assert!(m > 0.25 && m < 0.7, "the force at second was in hand by {m:.2} s");
+    assert_eq!(first.base, 1, "{first:#?}");
+    let calls: Vec<_> = out.calls.iter().map(|c| (c.base, c.margin_s)).collect();
+    assert!(calls.first().is_some_and(|c| c.0 == 1 && c.1 > 0.0), "the batter out at first: {calls:?}");
 }
 
 /// The fixture mirrored across the line from home through second (x → −x): the ball, its spin
