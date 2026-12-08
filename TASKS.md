@@ -1,6 +1,6 @@
 # Task List
 
-**Last updated:** 2026-12-06
+**Last updated:** 2026-12-08
 
 What is next and what is open. Other files hold the rest:
 
@@ -29,7 +29,7 @@ Status: `[ ]` not started · `[~]` partly done · `[?]` needs an owner decision
 
 ## Owner's items first (2026-12-05)
 
-- [ ] **Owner's nine saved plays, seed 67906** (observations.md), in order: 10 RF circles to a fly; 17 slide back to first; 36, 50 to explain; 31 upright throws; 22 stretch carries 1B off the bag; 25 pause after the catch; 23 camera, zoom-back.
+- [ ] **Owner's saved plays** (observations.md). 67906: 10 RF route; 17 slide back; 36, 50 to explain; 31 upright throws; 22 stretch; 25 pause; 23 camera. 7855: rules first: 235 fair?, 86 foul tip; sim 141, 26, 28, 113 infield; 83 coach's stop/go; 44, 91, 92, 64, 153, 3, 198; client 103, 58, 6 bat; 9, 2, 42, 54.
 - Built 2026-12-06, not yet watched: wall catch (25424/106), ball shadow, the stretch, bat to the plate, home run camera. Left: thrower and runners time a force to the bag, not the stretch (0.06 s); nobody on deck; [wall-catch](docs/reviews/2026-12-06-codex-wall-catch-review.md) and [stretch](docs/reviews/2026-12-06-codex-stretch-review.md) review P3s.
 
 ---
@@ -61,7 +61,7 @@ One `sim/crates/bb_game/src/live.rs` job at a time. Each job gets a ledger row a
 - [ ] **Pop-up spin flip** (glove-muffs P3-1): 7 m short.
 - [ ] Scorer: batter out for passing before a fly is caught is scored a single (review 2026-12-03 P2-1); check OBR 9.05, 5.09(b)(9).
 - [ ] Owner's saved plays 65, 67, 68, 156 and "round first on a throw to the cutoff" (observations.md): going halfway on a fly, running through first, rounding first.
-- Waiting for ratings: per-runner caution and speed; τ refit to Statcast 90-ft splits (league top speed is 8.2 m/s; 27.0 ft/s is 8.23); the left/right home-to-first gap (0.17 s against 0.09 s).
+- Waiting for ratings: per-runner caution and speed; τ refit to Statcast 90-ft splits (top speed 8.2 m/s); the left/right home-to-first gap (0.17 s against 0.09 s).
 
 ### 2. Fielding
 
@@ -72,7 +72,7 @@ One `sim/crates/bb_game/src/live.rs` job at a time. Each job gets a ledger row a
 - [ ] **Depth read follow-ups** ([note](docs/calibration/2026-11-24-depth-read.md) §7): the cue in the track's looks, the call's doubt, the runners' reads, a ball off a wall in the air; eye-height bob.
 - [ ] The rim's push is in fixed world axes (always toward home), not §5.4's collision; it slows outfield knock-downs ([review](docs/reviews/2026-11-23-rev-of-dive-of-ground-dive-review.md) P3-3).
 - [ ] **Bounce-track review, deferred** ([review](docs/reviews/2026-11-21-opus-bounce-track-review.md)). P3-1: `BOUNCE_SPIN_RPM` 1,000 rpm is unsourced and small for mis-hits (topspin read as backspin); source it from the contact model's spin spread about the typical-spin table (`examples/batted_spin.rs`), then recount the hop let-gos. P3-3: outfielders' error²/σ² about 1.4–1.6 after the bounce (the in-flight read's own over-confidence), and over 40% of their errors grow just after the bounce though the RMS falls. P3-4: roll drift on both level axes (review). Pre-existing: a read of a ball at rest on the wall can put it beyond the wall.
-- [ ] **The misplay on a ball still in the air** ([Fable review](docs/reviews/2026-11-17-fable-of-grounder-backup-review.md) P2-1). The outfield grounder rule (`outfielder_to_reconsider`) is shut while the ball is up and is looked at only when a call changes. In seed 43 play 74, all three outfielders leave a low fly that lands at (18, 57) and the second baseman goes; right field goes only at the 2.47 s recall and fields it at the wall. Suggested: open the gate for a ball in the air whose public first bounce is beyond `INFIELD_BREAK_R`, and look at it again when the ball comes down. Own branch, own ledger row.
+- [ ] **The misplay on a ball still in the air** ([Fable review](docs/reviews/2026-11-17-fable-of-grounder-backup-review.md) P2-1). The outfield grounder rule (`outfielder_to_reconsider`) is shut while the ball is up and is looked at only when a call changes. In seed 43 play 74, all three outfielders leave a low fly that lands at (18, 57) and the second baseman goes; right field goes only at the 2.47 s recall and fields it at the wall. Suggested: open the gate for a ball in the air whose public first bounce is beyond `INFIELD_BREAK_R`, and look at it again when the ball comes down.
 - [ ] A fixture test for that rule's positive case (review P3-3): a hard grounder through the hole; exactly one outfielder (the first by `publicly_before`) chases.
 - [ ] **Throw choice between near-certain options.** Seed 5 play 201: the first baseman, one metre from the bag with the ball, tosses to the pitcher. Two near-certain outs differ by more than the 1e-9 tie threshold (the carry preference in `sim/crates/bb_game/src/live.rs`), so tiny differences decide. Owner's saved play seed 47638 play 0 (no throw from first to the pitcher covering) goes with it.
 - [ ] **"Seen him break"** (owner approved 2026-11-14; not built). A fielder sees a teammate start to move sooner than he hears his call. Move it in agent-models §5.7 from Proposed to decided; the time to notice is a named [E] parameter sourced from motion-onset data. Test case: seed 91689 play 5, where the centre and right fielders each pull up and the ball drops between them (`BB_DEBUG_COMM=1`, `cargo run -p bb_game --example trace_play -- 91689 5`).
@@ -102,7 +102,7 @@ One `sim/crates/bb_game/src/live.rs` job at a time. Each job gets a ledger row a
 
 ### 4. Batting and scoring
 
-- Runs 3.81 [3.60], about 0.6 low. Errors (A17), steals and wild pitches are not in the game.
+- Runs low. Errors (A17), steals and wild pitches are not in the game.
 - [ ] **Foul share: the spray experiment** (owner 2026-11-13; **unparked, Q95 A: next**, [note §6, §9](docs/calibration/2026-12-01-plate-discipline-remeasure.md)). 31% of contact (MLB 51%). Collision ≈ lab (§6.6). Read [the foul-share note, sections 5–8](docs/calibration/2026-11-13-foul-measures.md#5-what-this-means) and its Codex reviews first.
   - Ruled out or weak then: well-timed steep contact; the fair/foul call; mid-swing correction (23.7 → 26.1% even with no limits); bat angle alone.
   - The open hypothesis then: the swing holds the ball's spray too close to its attack direction (MLB contact at attack direction 12–20° fouls 54%, the sim's 8–12%). This is close to the direction gap in item 4 above.
@@ -191,7 +191,7 @@ Check the code again before starting one.
 - [ ] B3. Game settings screen, with team selection [W6].
 - [~] B4. Player and team statistics [W11]: box score and batting lines exist; no statistics screens.
 - [ ] B5. "Fielder's choice" is used too freely (`classify_bip` in `sim/crates/bb_game/src/game.rs`, after OBR 9.05). Audit a few hundred such plays, fix with the errors work, and make the text say what happened.
-- [ ] C1. Better crowds: today's sits still. C2. Player development and aging [W7], M7. C3. Post-game highlights (disk retention of timelines, D9).
+- [ ] C1. Better crowds: today's sits still. C2. Player development and aging [W7], M7; [research](docs/research/franchise-and-player-development.md). C3. Post-game highlights (disk retention of timelines, D9).
 
 ### Looks, later
 

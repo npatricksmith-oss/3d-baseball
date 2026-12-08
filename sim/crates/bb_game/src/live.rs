@@ -1055,6 +1055,30 @@ const SETUP_THROUGH_MPS: f64 = 4.0;
 const APPROACH_LOOK_S: f64 = 1.5;
 const APPROACH_STEP_S: f64 = 0.04;
 const APPROACH_GAIN_S: f64 = 0.01;
+/// The gather (agent-models §5.2; double-race note §5): an outfielder takes a slow ball on the
+/// ground that is not coming at him (rolling away, across, or at rest) only once he has
+/// slowed so that his glove meets it at no more than this, m/s [E, MLB video: near a stop and
+/// low at the glove, 0.3-0.7 s from reaching the ball's path to the secure on corner doubles].
+pub const GATHER_MPS: f64 = 1.5;
+/// How much faster than [`GATHER_MPS`] the braking (by the tick) may still have him when the
+/// ball is in reach, m/s [E].
+const GATHER_TOL_MPS: f64 = 0.5;
+/// A ball moving away from him by more than this (the angle between its motion and the line
+/// from it to him) he gathers, degrees [E]; one coming at him or passing beside him he may
+/// take on the run (a gather that started on a ball passing beside him let it by him).
+const GATHER_AWAY_DEG: f64 = 100.0;
+/// A ball slower than this is at rest for the gather, m/s [E].
+const GATHER_STILL_MPS: f64 = 0.5;
+/// A ball within this of straight at him he charges and may take on the run, degrees [E].
+const GATHER_CHARGE_DEG: f64 = 45.0;
+/// Only a ball slower than this is gathered, m/s [E]: a faster one he cuts off in its path.
+const GATHER_BALL_MAX_MPS: f64 = 5.0;
+/// How the ball comes within this of him decides whether he must be down to the gather to
+/// take it (`gather_away`), m [E]: about two strides.
+const GATHER_NEAR_M: f64 = 3.0;
+/// He gathers a ball he sees within this of him, m [E]: past his braking distance from full
+/// speed to the gather (about 7 m) and the ball's way meanwhile.
+const GATHER_SEE_M: f64 = 10.0;
 /// Rounding the ball (agent-models §5.2; owner's Q33, 2026-11-19): how far behind the take
 /// point, away from the base he rounds it for, the point he comes through it from, m [E,
 /// unsourced: coaching's "just a couple steps so I can get a little bit around the baseball",
@@ -1933,6 +1957,12 @@ struct Approach {
 #[derive(Clone, Debug)]
 struct Fielder {
     id: AgentId,
+    /// The ball he is gathering this tick (agent-models §5.2, the gather): where it is and how
+    /// it moves, seen directly. `None`: no gather.
+    gather: Option<(Vec3, Vec3)>,
+    /// Whether the ball was moving away from him (or at rest) when it came within
+    /// `GATHER_NEAR_M` of him on this gather; `None` while it is farther (agent-models §5.2).
+    gather_away: Option<bool>,
     /// His approach to a ball he takes on the ground (agent-models §5.2, the approach).
     /// `None`: he runs at his intercept as fast as he can.
     approach: Option<Approach>,
@@ -3905,6 +3935,59 @@ fn lunge_land(field: &Field, from: Vec3, b: Vec3) -> Vec3 {
     ok
 }
 
+/// Whether a fielder at `pos` gathers the ball at `b` moving `bv` (agent-models §5.2, the
+/// gather): a ball slower than `GATHER_BALL_MAX_MPS` and not coming at him within
+/// `GATHER_CHARGE_DEG` (a ball coming at him he charges and may take on the run).
+fn gathers(pos: Vec3, b: Vec3, bv: Vec3) -> bool {
+    let bh = Vec3::new(bv.x, bv.y, 0.0);
+    let to = Vec3::new(pos.x - b.x, pos.y - b.y, 0.0);
+    let s = bh.norm();
+    s < GATHER_BALL_MAX_MPS && to.dot(bh) <= m::cos(GATHER_CHARGE_DEG.to_radians()) * to.norm() * s
+}
+
+/// Whether the ball at `b` moving `bv` is moving away from a man at `pos` (by more than
+/// `GATHER_AWAY_DEG`) or at rest: then he must be down to the gather to take it. A ball
+/// passing beside him he may still take as it passes, gathered or not (a gather that held
+/// that one back had him past it and coming back).
+fn gather_away(pos: Vec3, b: Vec3, bv: Vec3) -> bool {
+    let bh = Vec3::new(bv.x, bv.y, 0.0);
+    let to = Vec3::new(pos.x - b.x, pos.y - b.y, 0.0);
+    let s = bh.norm();
+    s < GATHER_STILL_MPS || to.dot(bh) <= m::cos(GATHER_AWAY_DEG.to_radians()) * to.norm() * s
+}
+
+/// A gathering man's speed onto the ball (agent-models §5.2): his motion against the ball's
+/// along its line of motion (from him to it, for a ball at rest). Moving across it while level
+/// with it is not closing on it (Opus gather review P1-1, case 2).
+fn gather_closing(pos: Vec3, vel: Vec3, b: Vec3, bv: Vec3) -> f64 {
+    let bh = Vec3::new(bv.x, bv.y, 0.0);
+    let u = if bh.norm() >= GATHER_STILL_MPS { bh.normalized() } else { Vec3::new(b.x - pos.x, b.y - pos.y, 0.0).normalized() };
+    (vel.x - bv.x) * u.x + (vel.y - bv.y) * u.y
+}
+
+/// The gather's hold on a movement step (agent-models §5.2): gathering a ball, his speed is at
+/// most the ball's speed away from him plus √(`GATHER_MPS`² + 2·`BRAKE`·(d − `REACH`)), d his
+/// distance to it, so that it is in his reach as he is down to the gather; above it he brakes
+/// at `BRAKE`, keeping his heading.
+fn gather_step(fd: &Fielder, (p, v): (Vec3, Vec3)) -> (Vec3, Vec3) {
+    let Some((b, bv)) = fd.gather else { return (p, v) };
+    // A ball he charged and that died in front of him he takes on the run.
+    if fd.gather_away == Some(false) {
+        return (p, v);
+    }
+    let to = Vec3::new(b.x - fd.pos.x, b.y - fd.pos.y, 0.0);
+    let d = to.norm();
+    let away = if d > 1e-9 { (bv.x * to.x + bv.y * to.y) / d } else { 0.0 };
+    let cap = away.max(0.0) + m::sqrt(GATHER_MPS * GATHER_MPS + 2.0 * BRAKE * (d - REACH).max(0.0));
+    let speed = v.norm();
+    if speed <= cap {
+        return (p, v);
+    }
+    let keep = cap.max(fd.vel.norm() - BRAKE * DT).min(speed);
+    let v2 = v * (keep / speed);
+    (fd.pos + v2 * DT, v2)
+}
+
 fn fielder_step(fd: &Fielder, t: f64, t_contact: f64) -> (Vec3, Vec3) {
     if fd.dove && t < fd.ready_at {
         // Down from a dive: the lunge carries him toward the ball, then he lies still.
@@ -3951,7 +4034,9 @@ fn fielder_step(fd: &Fielder, t: f64, t_contact: f64) -> (Vec3, Vec3) {
         Some(ap) if fd.role == Role::Chase => (ap.t_ball, ap.arrive),
         _ => (fd.t_int, f64::INFINITY),
     };
-    if let Some(u) = fd.approach.filter(|_| fd.role == Role::Chase).and_then(|ap| ap.round) {
+    // Gathering a ball (agent-models §5.2) he goes straight at it, not round it: rounded, the
+    // gather's speed cap held him circling a ball at rest (Opus gather review P1-1, case 3).
+    if let Some(u) = fd.approach.filter(|_| fd.role == Role::Chase && fd.gather.is_none()).and_then(|ap| ap.round) {
         // Rounding the ball (agent-models §5.2): he runs at the point `ROUND_M` behind the take
         // point, away from the base, slowing to what his lateral acceleration allows for the
         // turn there; within his turning radius of it (or once he is nearer the take point along
@@ -7880,11 +7965,37 @@ impl<'a> Sim<'a> {
         self.cover_feeds();
         let (t, t_contact) = (self.t, self.inp.t_contact);
         let field = self.inp.field;
+        #[cfg(test)]
+        let no_gather = tests::NO_GATHER.with(|c| c.get());
+        #[cfg(not(test))]
+        let no_gather = false;
+        let loose = !no_gather && matches!(self.ball, Ball::Free { .. }) && !self.ball_still_up();
+        let (b, bv) = self.ball_at(t);
+        for (i, fd) in self.f.iter_mut().enumerate() {
+            let d = m::hypot(b.x - fd.pos.x, b.y - fd.pos.y);
+            let was = fd.gather.is_some();
+            let keep = loose && i >= 6 && fd.role == Role::Chase && !fd.dove && d <= GATHER_SEE_M && gathers(fd.pos, b, bv);
+            fd.gather = keep.then_some((b, bv));
+            // How the ball comes within `GATHER_NEAR_M` decides whether he must be down to the
+            // gather to take it: only a ball he was already gathering (not one he charged that
+            // died in front of him), moving away from him or at rest, and only if he can still
+            // brake to the gather in the way left; otherwise he takes it on the run (Opus gather
+            // review P1-1).
+            fd.gather_away = match (keep && d <= GATHER_NEAR_M, fd.gather_away) {
+                (false, _) => None,
+                (true, Some(w)) => Some(w),
+                (true, None) => {
+                    let close = gather_closing(fd.pos, fd.vel, b, bv);
+                    let v_ok = GATHER_MPS + GATHER_TOL_MPS;
+                    Some(was && gather_away(fd.pos, b, bv) && close * close - v_ok * v_ok <= 2.0 * BRAKE * (d - REACH).max(0.0))
+                }
+            };
+        }
         for fd in self.f.iter_mut() {
             if fd.dove && t >= fd.ready_at {
                 fd.dove = false; // recovered
             }
-            (fd.pos, fd.vel) = fielder_step(fd, t, t_contact);
+            (fd.pos, fd.vel) = gather_step(fd, fielder_step(fd, t, t_contact));
             (fd.pos, fd.vel) = wall_rule(field, fd.pos, fd.vel);
             // An approach is a chaser's: one who stops chasing drops it, so that a later chase
             // on the same line does not start "coming through" (Opus approach review P3-6).
@@ -7995,6 +8106,11 @@ impl<'a> Sim<'a> {
             }
             if b.z < 0.0 {
                 continue; // never capture a ball below the surface
+            }
+            // Gathering a ball (agent-models §5.2), he takes it only once his glove meets it
+            // gently: his motion against the ball's no more than the gather's speed.
+            if receiver.is_none() && fd.gather.is_some() && fd.gather_away == Some(true) && gather_closing(fd.pos, fd.vel, b, bv) > GATHER_MPS + GATHER_TOL_MPS {
+                continue;
             }
             // Nobody gets the glove farther past a wall than [`OVER_WALL_REACH_M`], standing,
             // stretching or diving: his body stops at the wall and cannot go through it. The
@@ -11315,6 +11431,8 @@ fn new_sim<'a>(inp: &'a LiveInput<'a>, st: &'a mut RulesState) -> Sim<'a> {
                 catch_heading: None,
                 catch_seen_vel: Vec3::ZERO,
                 approach: None,
+                gather: None,
+                gather_away: None,
                 setup: 0,
                 catch_received_throw: false,
                 catch_shown_relay: false,
@@ -11793,6 +11911,9 @@ mod tests {
         pub(super) static NO_APPROACH: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
         /// Test switch: the approach without rounding the ball (agent-models §5.2).
         pub(super) static NO_ROUND: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+        /// Test switch: outfielders take a slow ball on the run (the gather of agent-models
+        /// §5.2 off), for old-versus-new comparisons.
+        pub(super) static NO_GATHER: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     }
     use crate::play::home_positions;
     use bb_math::units::MPH;
@@ -24246,6 +24367,61 @@ mod tests {
         assert!(throwing::footwork_s(v0, to(p0), false) > 0.05, "going straight he owes a plant: {off0:.2} m/s off the line");
         assert!(off1 <= throwing::PLANT_FREE_MPS + BRAKE * 0.1, "with the approach he takes it at {off1:.2} m/s off the line");
         assert!(t1 >= t0 && r1 <= r0 + 1e-9, "taken {t0:.2} → {t1:.2} s, let go {r0:.2} → {r1:.2} s");
+    }
+
+    /// agent-models §5.2, the gather (double-race note §5): on MLB video an outfielder who runs
+    /// down a ball in the corner is nearly stopped and low when he gloves it. Liners down the
+    /// left-field line that the left fielder takes on the ground, rolling slowly away from or
+    /// across him: with the gather his glove meets the ball at no more than `GATHER_MPS` plus
+    /// the braking's tolerance; without it (old-versus-new) he scoops at least one of them on
+    /// the run, faster than that. He still takes every one of them himself.
+    #[test]
+    fn an_outfielder_gathers_a_ball_rolling_into_the_corner() {
+        const LF: usize = 6;
+        fn play(ev: f64, la_deg: f64, az_deg: f64, gather: bool) -> (AgentId, f64, f64, f64) {
+            let fx = fixture(&[]);
+            let mut inp = input(&fx, vec![RunnerIn { id: fx.st.batter, base: 0, speed: 8.2, tau_s: bb_agents::running::LEAGUE_TAU_S }]);
+            let (la, az) = (la_deg.to_radians(), az_deg.to_radians());
+            inp.ball = BallState { r: Vec3::new(0.0, 0.5, 1.0), v: Vec3::new(m::sin(az) * m::cos(la), m::cos(az) * m::cos(la), m::sin(la)) * ev, w: Vec3::new(bb_math::units::rpm_to_radps(1500.0) * m::cos(az), -bb_math::units::rpm_to_radps(1500.0) * m::sin(az), 0.0) };
+            let mut st = fx.st.clone();
+            tests::NO_GATHER.with(|c| c.set(!gather));
+            let out = simulate_live(&LiveInput { record: true, ..inp }, &mut st);
+            tests::NO_GATHER.with(|c| c.set(false));
+            let Some(&(t_sec, who)) = out.secured.first() else { return (0, f64::NAN, f64::NAN, f64::NAN) };
+            let track = &out.actors[LF].1;
+            let i = track.iter().rposition(|(t, _)| *t <= t_sec + 1e-9).unwrap();
+            let (a, b) = (track[i - 1], track[i]);
+            let v = (b.1 - a.1) * (1.0 / (b.0 - a.0));
+            let bi = out.ball_track.iter().rposition(|(t, _)| *t <= t_sec + 1e-9).unwrap();
+            let (ba, bb) = (out.ball_track[bi - 1], out.ball_track[bi]);
+            let bv = (bb.1 - ba.1) * (1.0 / (bb.0 - ba.0).max(1e-9));
+            (who & 0x7f, t_sec, m::hypot(v.x, v.y), m::hypot(v.x - bv.x, v.y - bv.y))
+        }
+        // Balls to left field, the line to the gap, short singles charged to deep balls into
+        // the corner (field angle, speed m/s, launch degrees). With the gather every one is
+        // taken by the same man as without it, and no more than 0.7 s later (MLB video, note
+        // §5; Opus gather review P1-1: the first build overran or circled balls, up to 2.7 s);
+        // on some he takes it slowed to the gather. His speed against the ball is read from the
+        // recorded track (sampled every few ticks), so it may show up to a metre a second over.
+        let mut gathered = 0;
+        for az in [-44.0, -42.0, -39.0, -32.0, -24.0] {
+            for ev in [28.0, 32.0, 36.0, 40.0, 44.0] {
+                for la in [4.0, 8.0, 12.0, 16.0, 20.0] {
+                    let (who_new, t_new, _, rel_new) = play(ev, la, az, true);
+                    let (who_old, t_old, _, rel_old) = play(ev, la, az, false);
+                    if !t_old.is_finite() {
+                        continue;
+                    }
+                    assert_eq!(who_new, who_old, "{ev} m/s at {la} deg, {az} deg: taken by another man");
+                    assert!(t_new >= t_old - 0.05 && t_new <= t_old + 0.7, "{ev} m/s at {la} deg, {az} deg: the gather took {:.2} s (MLB video 0.3-0.7 s)", t_new - t_old);
+                    if who_new == LF as AgentId + 1 && rel_old > GATHER_MPS + GATHER_TOL_MPS + 1.0 && rel_new <= GATHER_MPS + GATHER_TOL_MPS + 1.0 {
+                        eprintln!("{ev} m/s at {la} deg, {az} deg: gathered at {t_new:.2} s, {rel_new:.2} m/s against the ball; on the run at {t_old:.2} s, {rel_old:.2} m/s");
+                        gathered += 1;
+                    }
+                }
+            }
+        }
+        assert!(gathered >= 2, "only {gathered} balls gathered: the plays do not test the gather");
     }
 
     /// agent-models §5.5, the crow hop's gain is a set throw's: coming through toward first at

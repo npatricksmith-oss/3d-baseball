@@ -1,0 +1,134 @@
+# Runner from first on a double: the outfielder's pickup in the corner (2026-12-08)
+
+Owner (2026-12-08, merge of the [short doubles](2026-12-07-short-doubles.md) change): fix the runner from
+first next. After the merge he scores on a double 26% of the time (MLB 38%), and only 0-9% on doubles
+fielded 80-105 m (MLB 27-31%). Work in progress; no game change yet.
+
+## 1. The runner is not the cause
+
+MLB highlight clips (statsapi game content, as in [OF throw video](2026-12-02-of-throw-video.md); finder
+`analysis/video/find_double_depth_clips.py`): 2024 doubles with a runner on first only, fielded 80-105 m:
+683 plays, 180 clips in 400 games (almost all of them the runner scoring). Runner from first at home,
+seconds after contact (contact from the bat crack, `onset.py`; frames `multi.py`), 0-1 out:
+about 9.0, 10.0, 10.4, 10.7, 11.0, 12.0, 12.0 (7 plays; median about 10.7). Sim scorers (`double_race_probe`,
+600 games): 11.6 s (0 out), 11.1 s (1 out), 10.5 s (2 out). No clear runner fault.
+
+## 2. The outfielder picks the ball up about 0.7 s later in MLB
+
+Bases-empty doubles (no bias toward the runner scoring; finder with `empty`): 25 clips in 300 games.
+Pickup = ball in the glove, read at 0.25 s steps (± about 0.15 s), seconds after contact:
+
+| Clip | EV / LA | Fielded m / angle | Run from Savant spot | MLB pickup | Sim, same kind of double |
+|---|---|---|---|---|---|
+| 0 | 90 / 13 | 88 / -46 | 31.9 m | 6.1 | 5.04 |
+| 1 | 107 / 15 | 90 / +41 | 23.9 | 4.7 | 5.23 |
+| 2 | 91 / 25 | 99 / +43 | 29.8 | 6.2 | 5.22 |
+| 3 | 96 / 18 | 92 / +14 | 21.4 | 6.7 (dive missed) | 5.50 |
+| 5 | 90 / 23 | 93 / -37 | 17.6 | 5.6 | 5.27 |
+| 7 | 95 / 13 | 87 / -47 | 32.7 | 6.6 | 5.11 |
+| 9 | 112 / 10 | 101 / +10 | 21.4 | 5.4 | 5.48 |
+| 12 | 108 / 19 | 97 / -46 | 32.4 | 5.4 | 5.12 |
+| 13 | 95 / 24 | 95 / +43 | 24.0 | 6.2 (dive missed) | 5.17 |
+| 14 | 109 / 16 | 96 / -43 | 28.4 | 5.1 | 5.13 |
+| 15 | 104 / 15 | 102 / -45 | 33.5 | 6.9 | 5.12 |
+| 17 | 94 / 15 | 97 / +12 | 23.9 | 4.8 | 4.38 |
+
+Sim: bases-empty doubles (`examples/batter_race_probe`, 600 games, main 6b6ed02) within 6 mph, 6°, 10 m and
+12° of the MLB ball. MLB minus sim: median +0.70 s, mean +0.66 s (12 plays). Scripts kept in /tmp only
+(`matchpick2.py`); the clip list and times are above.
+
+## 3. Not the wall
+
+A ball rolling into the fence stops dead at it in the sim (physics-spec §9.5, skeleton). Trial: it caroms
+like a ball in the air (normal speed × 0.35, tangential speed kept). Corner doubles' pickup 5.12 → 5.15 s.
+Not the cause; reverted.
+
+## 4. Where the sim gains: the run and the gather
+
+`examples/corner_pickup_probe` (600 games): doubles fielded 80-105 m, 35° or more from centre. The
+corner man runs 28 m (median) at up to 8.0 m/s, is above 6 m/s until 0.5-0.6 s before the pickup, and
+takes the ball moving 3.4 m/s (ground balls), 3.8 (liners), 4.4 (flies). By run length: 25-29 m 5.05 s,
+29-33 m 5.32 s. MLB at 30-33 m: 5.4, 6.1, 6.2, 6.6, 6.9 s (median 6.2). The sim is about an all-out
+sprint to the spot (32 m from a 0.15 s start: about 5.1 s) with no time to gather the ball. On video the
+MLB fielders are near a stop and low when they take a ball in the corner.
+
+## 5. MLB gather on video
+
+Fine strips (0.1 s steps, time from contact by audio onset) of five bases-empty corner doubles in §2:
+
+| clip | arrives near ball | low / glove down | secures | arrive to secure |
+|------|------------------:|-----------------:|--------:|-----------------:|
+| c7   | 6.1 s | crouch | 6.6 s | ~0.5 s |
+| c15  | 6.2 s | 6.5-7.0 s | 6.9-7.0 s | ~0.7 s |
+| c0   | 5.8 s (slows) | 5.9-6.2 s | 6.1-6.2 s | ~0.3 s |
+| c2   | set low at wall from 5.6 s, waits | | 6.1-6.2 s | (waits for ball) |
+| c5   | stands near line 4.6-5.2 s, waits | | | (waits for ball) |
+
+In every clip where the fielder runs to the ball, he is near a stop and low when he gloves it, and
+the slow-down and gather take about 0.3-0.7 s after he reaches the ball's path. The sim takes the
+ball at 3-4 m/s with no gather. This gather is most of the 0.7 s gap in §2. In two clips the fielder
+is set and waits for the ball: there the pickup time is the ball's time, not the fielder's.
+
+No published measure of an outfielder's gather time or pickup speed was found (coaching texts only).
+The five clips are the only source; the sample is small and the times are read by eye (±0.1 s).
+
+## 6. The gather, built (branch `claude/project-thread-g6pnrh`)
+
+Owner chose "measure it on MLB video" (2026-12-08); §5 is that measure. Built from it (agent-models §5.2,
+`live.rs` `GATHER_MPS` and `gather_step`):
+
+- An outfielder chasing a ball on the ground that is slower than 5 m/s and not coming at him (more than
+  45° off straight at him) slows as he nears it: his speed is at most the ball's speed away from him
+  plus √(1.5² + 2·4.75·(d − 1 m)), d his distance to it. So he is at about 1.5 m/s against the ball when it
+  is in his reach (`GATHER_MPS` 1.5 m/s [E, video §5: near a stop]).
+- If the ball comes within 3 m of him moving away from him (more than 100° off) or at rest, he takes it
+  only when his glove meets it at no more than 2 m/s against the ball. A ball that comes at him or
+  passes beside him he may still take on the run. (A first build held back every gathered ball; on a
+  ball passing beside him the fielder ran past it and came back, 1.4-1.8 s lost.)
+- The plan, teammates and runners do not know the gather (they see it as it happens).
+
+Tried and not kept: the gather inside the fielder's own plan (his approach, §5.2). Most deep pickups
+were planned with no approach at all (no braked take found in time: a fast ball cut off in its path,
+or a late read), so it changed little (+0.1 s).
+
+Effect, 600 games (seeds 0-599), main `19cb21b` → branch:
+
+| | main | gather |
+|---|---:|---:|
+| Corner pickups (80-105 m, ≥35°): fielder's speed at the take, median | 3.8 m/s | 2.8 m/s |
+| same, time of the pickup, median | 5.10 s | 5.25 s |
+| 12 MLB clips (§2) minus matched sim, median / mean | +0.46 / +0.65 s | +0.44 / +0.52 s |
+| Runner from first scores on a double | 27.5% | 29.7% (MLB 38.1) |
+| 1st to 3rd on a single | 22.3% | 22.1% |
+| Standard run, runs a team-game | 3.47 [3.50] | 3.46 [3.54] |
+
+The runner-from-first share moves about one standard error (n ≈ 540). The gather is real on video, but it
+explains only about 0.15 s of the 0.5-0.7 s gap. What is left:
+
+- In two of the five clips the fielder is set and waits for the ball (§5): there the ball, not the
+  fielder, sets the time. In the others he reaches the ball's path at 5.8-6.2 s; the sim's fielder
+  takes it at about 5.3 s after a 29-33 m run. So he also gets there later than the sim's sprint.
+- The clips are bases-empty doubles: with nobody on, a fielder may not run all out. With a runner on
+  first he would. This may make the MLB times too late for the runner-on-first play.
+
+## 7. After the review (Opus, [review file](../reviews/2026-12-08-opus-gather-review.md))
+
+The review found that the take-hold of §6 made outfielders run over a single that died in front of
+them, cross a ball rolling beside them, or circle a ball at rest (36 pickups more than 1 s late in
+600 games, up to 2.7 s). Fixed: the hold applies only to a ball he was already gathering (not one he
+charged), moving away or at rest, and only if he can still brake for it; it is judged on his speed
+onto the ball along its line, not his whole motion against it; he does not round a ball he gathers.
+Paired against main (same seed, play and batted ball, 30,355 balls in play, `examples/secure_all`):
+pickups more than 1 s later 36 → 1 (a second baseman's play, not a gather), more than 0.5 s later 8.
+
+With the faults gone the gather is small: corner pickups (80-105 m, ≥35°) median 5.10 → 5.17 s
+(fielder's speed at the take 3.8 → 3.6 m/s); runner from first scores on a double 27.5 → 28.6%
+(600 games; MLB 38.1). Owner chose to merge it as it is (2026-12-08).
+
+The drawn curve round the bases (commits `7f8b1d3`, `0b79b09`) is taken out of this branch: it turned
+2-4 times harder than a runner's legs allow, moved him faster than his legs on the curve, and was
+not drawn when he rounds his goal base and decides there (review P2-2, P2-3). It will be rebuilt as
+the path the runner really runs, with his times refitted to Statcast.
+
+Left: time the MLB pickups on the runner-on-first clips (§1; 180 found). If they match the sim, the
+gap in §2 is the bases-empty fielders not running all out, and the sim's all-out run is right.
