@@ -190,3 +190,29 @@ Fielding:
 - [ ] Seed 67906, play 31: "Fielders seem to be standing upright when throwing" *Saved play kept (2026-12-06); not looked at yet.*
 - [ ] Seed 67906, play 36: "Need explanation what happened on this play with the ball along the 3rd base line." *Saved play kept (2026-12-06); not looked at yet: you are owed an explanation.*
 - [ ] Seed 67906, play 50: "need explanation about what happened on this play with the centerfielder missing the ball. Is this natural?" *Saved play kept (2026-12-06); not looked at yet: you are owed an explanation.*
+
+# Added 2026-12-08
+
+Game seed 7855, played on the build of 2026-12-08 (`19cb21b8`).
+
+- [ ] Seed 7855, play 2: "zoom this camera view in closer to batter/pitcher matchup." *Saved play kept (2026-12-08); not looked at yet.*
+- [ ] Seed 7855, play 3: "After this ball hits foul, let 3 seconds pass. The ball continues along its trajectory, the fielder slows down and gradually stops. The umpire keeps his hands up. If runners are on base, they slow down to a gradual stop." *Saved play kept (2026-12-08); not looked at yet.*
+- [ ] Seed 7855, play 6: "the batter begins walking to first base after a walk. He should drop the bat naturally off to the side away from the catcher (about 5 feet toward his dugout) onto the ground." *Saved play kept (2026-12-08); not looked at yet.*
+- [ ] Seed 7855, play 9: "there's too long of an unnatural pause before the catcher throws the ball back to the pitcher." *Saved play kept (2026-12-08); not looked at yet.*
+- [ ] Seed 7855, play 26: "2nd baseman should have called off the other fielders to catch the ball." *Saved play kept (2026-12-08); not looked at yet.*
+- [ ] Seed 7855, play 28: "same issue. 2nd baseman should call off other fielders." *Saved play kept (2026-12-08); not looked at yet.*
+- [ ] Seed 7855, play 42: "zoom in 2x further on the outfield zooms." *Saved play kept (2026-12-08); not looked at yet.*
+- [ ] Seed 7855, play 44: "A. Camera jumped from player to player during the ball's roll to the outfield. B. Unclear why the outfielder throws to third base." *Saved play kept (2026-12-08); not looked at yet.*
+- [ ] Seed 7855, play 54: "in the "zone" pitch display, balls should be blue, strikes red, and balls in play green." *Saved play kept (2026-12-08); not looked at yet.*
+- [ ] Seed 7855, play 58: "batter carried bat down the 1st base line. He should drop it at home base when hit." *Saved play kept (2026-12-08); not looked at yet.*
+- [ ] Seed 7855, play 64: "the first baseman's momentum should take him towards the thrower after he stretches." *Saved play kept (2026-12-08); not looked at yet.*
+- [ ] Seed 7855, play 83: "1. Have the umpire call  safe as soon as he sees the runner is safe. 2. Have the Third base coach decide if the runner should "go". The coach needs to signal stop or go. The runner should decide to listen to the coach or not." *Saved play kept (2026-12-08); not looked at yet.*
+- [ ] Seed 7855, play 86: "looks like the batter swung and foul tipped the ball on the third strike but the catcher caught it? If so, the umpire should make a "foul tip" then "out" signal." *Saved play kept (2026-12-08); a rulebook check: needs no decision from you.*
+- [ ] Seed 7855, play 91: "runners should lead off more as the pitch is pitched." *Saved play kept (2026-12-08); not looked at yet.*
+- [ ] Seed 7855, play 92: "batters should ses the pitcher begin his motion home then lead off more." *Saved play kept (2026-12-08); not looked at yet.*
+- [ ] Seed 7855, play 103: "better walks up to home base with bat in hand then it unnaturallly appears in the initial batting position. It should be in the batters hands the whole time." *Saved play kept (2026-12-08); not looked at yet.*
+- [ ] Seed 7855, play 113: "the runner on 1st runs toward second at full speed then stops in his tracks once the ball gets there. He should be sliding into second to break up the double play, causing the 2nd baseman to need to come away off the bag after he touches it for the out." *Saved play kept (2026-12-08); not looked at yet.*
+- [ ] Seed 7855, play 141: "In this situation, The second baseman would have stepped on 2nd base for the force out and thrown to first for the double play." *Saved play kept (2026-12-08); not looked at yet.*
+- [ ] Seed 7855, play 153: "need more realist stretch (longer) on close plays." *Saved play kept (2026-12-08); not looked at yet.*
+- [ ] Seed 7855, play 198: "runners and players should not just stop immediately. Let them continue motion in the a natural way after the third out." *Saved play kept (2026-12-08); not looked at yet.*
+- [ ] Seed 7855, play 235: "verify foul ball rules. Ball may have been fair because it was in fair territory as it crossed 3rd base." *Saved play kept (2026-12-08); a rulebook check: needs no decision from you.*
