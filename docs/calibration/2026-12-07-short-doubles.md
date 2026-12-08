@@ -30,14 +30,15 @@ and by 0-2 m on outs. So they are where the ball was fielded, not where it lande
 ## 2. Sim against MLB by type and direction (main, 1,200 games, `examples/bip_double_probe`)
 
 Doubles per ball in play (`analysis/statcast/doubles_by_direction.py`; MLB direction = fielded point,
-sim = landing point):
+sim = landing point; MLB hits fielded past 46° kept in the line band, review P2-1 — the first version
+dropped them and with them 17% of MLB's doubles):
 
 | | MLB share of BIP | sim | MLB 2B per BIP | sim |
 |---|---|---|---|---|
-| GB line (≥30°) | .170 | .103 | .043 | .020 |
-| LD line | .068 | .058 | .263 | .189 |
-| LD mid (15-30°) | .078 | .066 | .151 | .239 |
-| LD centre | .083 | .062 | .128 | .170 |
+| GB line (≥30°) | .173 | .103 | .063 | .020 |
+| LD line | .074 | .058 | .327 | .189 |
+| LD mid (15-30°) | .077 | .066 | .151 | .239 |
+| LD centre | .082 | .062 | .128 | .170 |
 
 Two parts: too few balls go down the lines (batting spray, known: [fly-ball hits](2026-12-07-fly-ball-hits.md),
 pitcher-ground-balls §7), and those that do become doubles less often, while balls in the gaps become
@@ -62,14 +63,15 @@ Line liners (10-25°), extra-base hits per ball by carry (`analysis/statcast/lin
 
 | carry | MLB | sim old spots | sim MLB spots |
 |---|---|---|---|
-| 30-50 m | .06 | .02 | .12 |
-| 50-65 m | .25 | .06 | .23 |
-| 65-80 m | .27 | .21 | .40 |
-| 80-95 m | .31 | .35 | .46 |
-| 95-110 m | .43 | .21 | .35 |
+| 30-50 m | .15 | .02 | .12 |
+| 50-65 m | .35 | .06 | .23 |
+| 65-80 m | .35 | .21 | .40 |
+| 80-95 m | .36 | .35 | .46 |
+| 95-110 m | .44 | .21 | .35 |
 
-Doubles per BIP by direction: GB line .020 → .055 (MLB .043), LD line .189 → .331 (.263), LD mid .239 → .159
-(.151), LD centre .170 → .149 (.128). All doubles per BIP .056 → .057 (MLB .059).
+Doubles per BIP by direction: GB line .020 → .055 (MLB .063), LD line .189 → .331 (.327), LD mid .239 → .159
+(.151), LD centre .170 → .149 (.128). All doubles per BIP .056 → .057 (MLB .070, review P2-1). The review's
+new seeds (2000-2599) give the same picture.
 
 Doubles by fielded depth:
 
@@ -79,8 +81,10 @@ Doubles by fielded depth:
 | sim old spots | .05 | .07 | .21 | .19 | .48 |
 | sim MLB spots | .05 | .16 | .31 | .12 | .35 |
 
-The corner liners 65-95 m now overshoot MLB; the sim still has too few of them (spray), so the doubles
-total is right. Per-batter shading is small (depth sd 3-5 ft, 1-1.5°) and is not modelled. MLB
+At the lines the sim now matches MLB. The sim still makes about 15% too few doubles (.057-.059 against
+.070): too few balls go to the lines (spray, batting code). Line liners landing 80-95 m now fall in more
+often than in MLB (.62 against .49), near the corner man's depth; the sim's spray differs from MLB's, and
+MLB's spots fit MLB's spray, so this is not a reason to move the spots. Per-batter shading is small (depth sd 3-5 ft, 1-1.5°) and is not modelled. MLB
 outfielders also move with runners and outs; not modelled (one table by batter side).
 
 ## 4. Build
@@ -99,7 +103,14 @@ Standard run (300 games each, before main `4df987f` + docs → after):
 | HR/PA | 2.38 → 2.23% | 2.19 → 2.24% |
 | GB / LD / FB hit | .284 / .651 / .085 → .278 / .629 / .082 | .287 / .632 / .082 → .285 / .621 / .090 |
 
-MLB 2024 LD hit is .628 (not sim-cli's .68: fly-ball hits note).
+MLB 2024 LD hit is .628 (not sim-cli's .68: fly-ball hits note). Review seeds 2000 and 3000: runs 3.85 → 3.84,
+3.97 → 3.80; mean change over four sets about −0.11.
+
+Where the runs go (review P2-2): all three outfielders now stand nearer the gaps, and deep balls into the
+gaps (95-125 m, 15-30°) fall in .17 of the time (MLB .24; before .29). Mid liners 110-125 m give extra
+bases .57 (MLB .81). Before, the gaps were a little too open and the lines far too closed, and the two
+errors offset. The fault is the known excess of deep catches ([in and back](2026-12-07-outfield-in-and-back.md):
+straight back +9 points over the Statcast grid, deep +14), now exposed.
 
 Runner rates (`runner_rates`, 600 games from seed 0): batter out stretching 0.091 → 0.062 per team-game (MLB 0.058);
 first to third on a single 19.9 → 22.7% (MLB 31.7); first to home on a double 36.9 → 26.2% (MLB 38.1), by outs
@@ -117,6 +128,9 @@ First to home on a double falls because more doubles are now short ones. By wher
 | MLB spots | 3%, 0 | 11%, 0 | 32%, 13% | 10%, 5% | 43%, 28% |
 
 On doubles fielded short of 105 m the runner from first scores about half as often as in MLB (samples small).
+Review seeds 2000-2599: 42.4% → 25.8% (MLB 38.1), two out 63 → 39% (MLB 52). On doubles fielded 80-105 m the
+outfielder has the ball at about 5.2 s and lets it go at 6.2 s, the relay man has it at 8.1-8.4 s; the
+runner at third at 7.3 s stops. Owner merged anyway (2026-12-08) and asked for this fix next.
 This is the same early pickup: on singles fielded 60-95 m the sim outfielder secures at 3.0-3.1 s, MLB video
 3.54 s ([OF throw video](2026-12-02-of-throw-video.md) §1; Q88 found it on grounders, the ball's speed loss on
 the grass). Next lead: time MLB outfielders' pickups on corner doubles from highlight video

@@ -15674,8 +15674,8 @@ mod tests {
 
     // A fly into the right-center gap that the centre and right fielders both believe they
     // can run down, neither surely at first look (landing moved with the Savant outfield spots,
-    // 2026-12-07: about 30 and 31.5 m from them; at 28 m the centre fielder, now going more
-    // straight back, is sure at once): both go for it. A second and a half on, the
+    // 2026-12-07: the centre fielder now stands 2.9 m toward right field, so the old landing was
+    // only 25.4 m from him and he was sure at once; the new one is about 30 and 31.5 m from the two): both go for it. A second and a half on, the
     // centre fielder's read has firmed up enough to call it, and the right fielder peels off.
     #[test]
     fn until_someone_is_sure_everyone_who_can_catch_it_goes() {

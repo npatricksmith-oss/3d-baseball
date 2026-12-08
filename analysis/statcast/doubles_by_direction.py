@@ -6,6 +6,10 @@ import csv,glob,math,collections,sys
 def ang(x,y): return math.degrees(math.atan2(x-125.42,198.27-y))
 def typ(la): return 'GB' if la<10 else 'LD' if la<25 else 'FB' if la<50 else 'PU'
 def band(a): a=abs(a); return 'line' if a>=30 else 'mid' if a>=15 else 'center'
+# Review P2-1 (2026-12-08): an MLB hit fielded past 46 deg (rolled into the corner, picked up in foul
+# ground) and 30 m or more from home stays in, in the line band; other balls past 46 deg are left out.
+def corner_keep(r,x,y):
+    return r['events'] in ('single','double','triple') and 2.5*0.3048*math.hypot(x-125.42,198.27-y)>=30
 M=collections.defaultdict(lambda:[0,0,0])  # bip, hits(1B+2B), doubles
 for f in sorted(glob.glob('/tmp/bip/bip_*.csv')):
     for r in csv.DictReader(open(f,encoding='utf-8-sig')):
@@ -14,7 +18,9 @@ for f in sorted(glob.glob('/tmp/bip/bip_*.csv')):
         try: x=float(r['hc_x']);y=float(r['hc_y']);la=float(r['launch_angle'])
         except: continue
         a=ang(x,y)
-        if abs(a)>46: continue
+        if abs(a)>46:
+            if not corner_keep(r,x,y): continue
+            a=45.0 if a>0 else -45.0
         k=(typ(la),band(a)); M[k][0]+=1; M[k][1]+=e in('single','double'); M[k][2]+=e=='double'
 S=collections.defaultdict(lambda:[0,0,0])
 for f in sys.argv[1:]:

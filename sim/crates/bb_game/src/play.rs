@@ -312,10 +312,14 @@ const fn max_savant_depth_m() -> f64 {
 }
 
 /// League-average MLB outfield starting positions `(depth_ft, angle_deg)` for `(LF, CF, RF)`
-/// by batter side. Source: Baseball Savant Fielder Positioning, `season=2024`, per-batter
-/// outfield positions (`type=player_at_bat`, `attempts=1`), PA-weighted Cartesian means over all
-/// batters (docs/calibration/2026-12-07-outfield-positioning.md; data
-/// analysis/statcast/data/of_positions_by_batter_2024.json). Angles + toward first base.
+/// by batter side. Source: Baseball Savant Fielder Positioning, `season=2024`, league query
+/// `type=player&firstBase=0&shift=0&attempts=1` (bases empty, not shaded; n 53,775 vs RHB,
+/// 19,287 vs LHB), PA-weighted Cartesian means of `avg_norm_start_pos_x/y`; the per-batter
+/// data (all base states) gives the same spots within 1.5 ft and 0.4°
+/// (docs/calibration/2026-12-07-outfield-positioning.md; data
+/// analysis/statcast/data/of_positions_by_batter_2024.json, `league_by_hand_position_data`).
+/// With runners in scoring position MLB outfielders stand 2-3 ft shallower. Angles + toward
+/// first base.
 /// Per-batter shading is small (depth sd 3-5 ft, 1-1.5 deg) and is not modelled
 /// (docs/calibration/2026-12-07-short-doubles.md).
 pub const SAVANT_OUTFIELD_RHB: [(f64, f64); 3] = [(302.7, -26.2), (322.5, 1.7), (291.2, 28.1)];

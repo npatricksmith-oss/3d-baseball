@@ -35,8 +35,11 @@ const OLD_OF_REACTION_S: f64 = 0.35;
 /// for both batter sides; now Savant's league-average spots, `play::SAVANT_OUTFIELD_RHB` / `_LHB`,
 /// docs/calibration/2026-12-07-short-doubles.md). Every play here was frozen with them, so every
 /// replay starts the outfielders there ([`old_of_spots`]): with the new spots eight of these plays no longer
-/// reach the situation they were frozen for. What they check is the infielders' jobs and
-/// throws, not where the outfielders stand.
+/// reach the situation they were frozen for. Most check the infielders' jobs and throws; three
+/// (seed 155 play 23, seed 207 play 66, seed 264 play 109) check an outfielder's set-up or catch
+/// as frozen from those spots. The review traced three of the eight (seed 23 play 94, seed 11
+/// play 203, seed 207 play 66): changed premises or one-tick shifts, no fault hidden by the old
+/// spots (docs/reviews/2026-12-08-opus-short-doubles-review.md P3-2).
 fn old_of_spots() -> [Vec3; 3] {
     let p = |d_ft: f64, deg: f64| {
         let (d, a) = (d_ft * 0.3048, deg.to_radians());

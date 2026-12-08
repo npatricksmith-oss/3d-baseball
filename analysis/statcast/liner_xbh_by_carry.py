@@ -7,6 +7,10 @@ def bb(d):
     for i,(lo,hi) in enumerate(B):
         if lo<=d<hi: return i
 def bandf(a): return 'line' if abs(a)>=30 else 'mid' if abs(a)>=15 else 'ctr'
+# Review P2-1 (2026-12-08): an MLB hit fielded past 46 deg (rolled into the corner, picked up in foul
+# ground) and 30 m or more from home stays in, in the line band; other balls past 46 deg are left out.
+def corner_keep(r,x,y):
+    return r['events'] in ('single','double','triple') and 2.5*0.3048*math.hypot(x-125.42,198.27-y)>=30
 M=collections.defaultdict(lambda:[0,0,0]); S=collections.defaultdict(lambda:[0,0,0])
 for f in sorted(glob.glob('/tmp/bip/bip_*.csv')):
     for r in csv.DictReader(open(f,encoding='utf-8-sig')):
@@ -16,7 +20,10 @@ for f in sorted(glob.glob('/tmp/bip/bip_*.csv')):
         except: continue
         if not 10<=la<25: continue
         a=ang(x,y); i=bb(d)
-        if i is None or abs(a)>46: continue
+        if i is None: continue
+        if abs(a)>46:
+            if not corner_keep(r,x,y): continue
+            a=45.0 if a>0 else -45.0
         k=(bandf(a),i); M[k][0]+=1; M[k][1]+=e in('single','double','triple'); M[k][2]+=e in('double','triple')
 for f in sys.argv[1:]:
     for r in csv.DictReader(open(f)):
