@@ -13257,7 +13257,9 @@ mod tests {
     // A hard grounder passing 2 m to an infielder's side is his to field where it passes: from
     // a standing start he covers 1.46 m by then (run_dist with his reaction time) and needs
     // 1.3 m. The window is 0.05 s of ball travel, shorter than the scan's step, so the answer
-    // must not depend on where the scan's samples fall.
+    // must not depend on where the scan's samples fall. The figures are for a 0.25 s reaction,
+    // so the test keeps it; with the average infielder's 0.15 s (2026-12-08) he has time to step
+    // in and meets the ball about 1.5 m in front of his depth on some phases.
     #[test]
     fn intercept_finds_a_grounder_passing_between_scan_samples() {
         let fx = fixture(&[]);
@@ -13270,6 +13272,7 @@ mod tests {
             let dt = 0.01 * phase as f64;
             sim.t = inp.t_contact + dt;
             sim.f[SS].pos = Vec3::new(2.0, 30.0, 0.0);
+            sim.f[SS].a.reaction = 0.25;
             let path = grounder(&fx, sim.t, 5.0 + 30.0 * dt);
             let (t_int, at) = sim.intercept(SS, &path);
             assert!((at.y - 30.0).abs() < 1.5 && t_int - inp.t_contact < 0.95, "phase {phase}: intercept at y {:.1}, +{:.2} s", at.y, t_int - inp.t_contact);
