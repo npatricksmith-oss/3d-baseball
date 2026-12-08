@@ -1,8 +1,6 @@
 # Find MLB highlight clips of 2024 doubles fielded 88 m or more from home and 25 deg or more off
 # centre (any base state), for timing the outfielder's pickup of balls at the wall
 # (docs/calibration/2026-12-08-wall-balls.md). Usage: python3 -I find_wall_double_clips.py <bip dir> <max games> <out.csv>
-# Usage: python3 -I find_double_depth_clips.py <bip dir> <max games> <out.csv> [empty]
-# With 'empty': doubles with the bases empty instead (pickup times not biased toward the runner scoring).
 import csv, glob, json, math, urllib.request, random, sys, concurrent.futures as cf
 EMPTY = len(sys.argv) > 4 and sys.argv[4] == 'empty'
 rows = []

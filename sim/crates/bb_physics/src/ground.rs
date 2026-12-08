@@ -329,21 +329,42 @@ pub fn wall_contact(field: &Field, s: BallState, r: f64) -> (WallContact, WallAt
     // Step the ball back inside so it does not re-trigger (at the crossing the clearance is
     // zero to the event tolerance).
     let r_in = s.r + n * 0.01;
-    if WALL_FRICTION {
-        // §8's solver against the immovable wall (physics-spec §9.4: padding e_n, μ).
-        let bp = crate::ball::BallParams::default();
-        let ball = Body { inv_mass: 1.0 / bp.mass, inv_inertia: sphere_inv_inertia(bp.inertia()), v: s.v, w: s.w, r: n * -r };
-        if let Ok(out) = resolve(ball, Body::immovable(Vec3::ZERO), n, Material { e_n: e, e_t: 0.0, mu: field.wall_mu }) {
-            return (WallContact::Carom(BallState { r: r_in, v: out.b1.v, w: out.b1.w }), w);
-        }
+    // §8's solver against the immovable wall (physics-spec §9.4): the padding's restitution
+    // and friction act on the ball's velocity and spin. (The ball's mass and inertia are the
+    // standard ball's: `r` is its radius.)
+    let bp = crate::ball::BallParams::default();
+    let ball = Body { inv_mass: 1.0 / bp.mass, inv_inertia: sphere_inv_inertia(bp.inertia()), v: s.v, w: s.w, r: n * -r };
+    match resolve(ball, Body::immovable(Vec3::ZERO), n, Material { e_n: e, e_t: 0.0, mu: field.wall_mu }) {
+        Ok(out) => (WallContact::Carom(BallState { r: r_in, v: out.b1.v, w: out.b1.w }), w),
+        // Moving out of the wall already (no impact): on as it is.
+        Err(_) => (WallContact::Carom(BallState { r: r_in, ..s }), w),
     }
-    // Reverse the normal component of velocity and scale it by the wall's restitution.
-    let vn = s.v.dot(n);
-    let v = if vn < 0.0 { s.v - n * ((1.0 + e) * vn) } else { s.v };
-    (WallContact::Carom(BallState { r: r_in, v, w: s.w * 0.5 }), w)
 }
-/// Trial switch: wall contact with friction and spin (§9.4) and rolling caroms.
-pub const WALL_FRICTION: bool = true;
+
+/// A roll that ends at the wall still moving (as [`roll_from`] leaves it): the ball's state
+/// as it meets the wall, rolling without slipping, and the time; None for a roll that stops
+/// short of it.
+pub fn roll_into_wall(field: &Field, segs: &[Segment], r: f64) -> Option<(BallState, f64)> {
+    let &Segment::Roll { t0, r0, v0, decel, drag, t_stop } = segs.last()? else { return None };
+    let (d, sp) = roll_at(v0.norm(), decel, drag, t_stop - t0);
+    let dir = v0.normalized();
+    let p = r0 + dir * d;
+    if sp <= REST_SPEED || field.ball_clearance(p.x, p.y, r).dist >= 1e-3 {
+        return None;
+    }
+    let v = dir * sp;
+    Some((BallState { r: Vec3::new(p.x, p.y, r), v, w: Vec3::Z.cross(v) * (1.0 / r) }, t_stop))
+}
+
+/// A ball off the wall (a carom state from [`wall_contact`]) set to go on from there: just
+/// above the ground if it is down there, so that flight finds the ground.
+fn off_the_wall(mut s: BallState, r: f64) -> BallState {
+    s.r.z = s.r.z.max(r + 1e-3);
+    if s.r.z <= r + 1e-3 && s.v.z.abs() < 1e-6 {
+        s.v.z = -1e-3;
+    }
+    s
+}
 
 /// The path of a ball in state `s` at time `t` that has just gone over a wall or into a dugout
 /// (see [`wall_contact`]): on into the seats or the dugout for a foul-territory wall, ending
@@ -521,8 +542,9 @@ pub fn roll_stop_time(v0: f64, decel: f64, drag: f64) -> f64 {
 /// its segments. It slows at μ_r·g + drag·v of the surface under it (physics-spec §9.2),
 /// switching laws where it crosses from dirt to grass or back, less `less` (m/s², along it: a
 /// fielder's learned correction to the law; 0 for the world), never below a tenth of the law's
-/// constant part. A rolling ball stops at the wall; one rolling into a dugout leaves the field
-/// (§9.5).
+/// constant part. A rolling ball that reaches the wall ends its last segment there, still
+/// moving: [`batted_path`] caroms it (§9.4, [`roll_into_wall`]); a fielder's prediction from
+/// this alone has it stop dead there. One rolling into a dugout leaves the field (§9.5).
 pub fn roll_from(field: &Field, r0: Vec3, vh: Vec3, less: f64, t: f64, r: f64) -> Vec<Segment> {
     let mut segs = Vec::new();
     let (mut r0, mut vh, mut t) = (r0, vh, t);
@@ -573,21 +595,9 @@ pub fn roll_from(field: &Field, r0: Vec3, vh: Vec3, less: f64, t: f64, r: f64) -
                     segs.push(Segment::Flight { tr: Trajectory::single(t + hi, BallState { r: pos(hi), v: v_in, w: Vec3::ZERO }), end: SegmentEnd::OverFence { fair: Field::fair(p.x, p.y) } });
                     return segs;
                 }
-                if WALL_FRICTION {
-                    // Roll on to the wall at its own law's speed; the caller caroms it there.
-                    segs.push(Segment::Roll { t0: t, r0, v0: vh, decel, drag, t_stop: t + lo });
-                    return segs;
-                }
-                // Treat the stop as abrupt: model the roll as slowing by its own law plus an even
-                // extra slowing that brings it to rest there.
-                let d = (p - r0).norm();
-                let reach = |a: f64| roll_at(sp, a, drag, roll_stop_time(sp, a, drag)).0;
-                let (mut lo2, mut hi2) = (decel, decel.max(sp * sp / (2.0 * d.max(1e-6))) + 1.0);
-                for _ in 0..60 {
-                    let mid = 0.5 * (lo2 + hi2);
-                    if reach(mid) > d { lo2 = mid } else { hi2 = mid }
-                }
-                segs.push(Segment::Roll { t0: t, r0, v0: vh, decel: hi2, drag, t_stop: t + roll_stop_time(sp, hi2, drag) });
+                // Roll on to the wall at its own law's speed: the caller caroms it there
+                // (physics-spec §9.4; [`roll_into_wall`]).
+                segs.push(Segment::Roll { t0: t, r0, v0: vh, decel, drag, t_stop: t + lo });
                 return segs;
             }
             (_, Some(e)) => {
@@ -660,22 +670,13 @@ pub fn batted_path_dt(env: &FlightEnv, field: &Field, s0: BallState, t0: f64, dt
                     let vh = Vec3::new(nb.v.x, nb.v.y, 0.0);
                     segs.extend(roll_from(field, Vec3::new(nb.r.x, nb.r.y, r), vh, 0.0, t, r));
                     // A roll that ends at the wall still moving: it caroms off it (§9.4).
-                    if let Some(&Segment::Roll { t0: rt0, r0: rr0, v0: rv0, decel: rd, drag: rdr, t_stop: rts }) = segs.last() {
-                        let (d, sp) = roll_at(rv0.norm(), rd, rdr, rts - rt0);
-                        let dir = rv0.normalized();
-                        let p = rr0 + dir * d;
-                        if WALL_FRICTION && sp > REST_SPEED && field.ball_clearance(p.x, p.y, r).dist < 1e-3 {
-                            let v = dir * sp;
-                            let st = BallState { r: Vec3::new(p.x, p.y, r), v, w: Vec3::Z.cross(v) * (1.0 / r) };
-                            if let (WallContact::Carom(ns), _) = wall_contact(field, st, r) {
-                                walls.push((rts, p.x, p.y));
-                                s = ns;
-                                s.r.z = s.r.z.max(r + 1e-3);
-                                if s.v.z.abs() < 1e-6 { s.v.z = -1e-3; }
-                                t = rts;
-                                continue;
-                            }
-                        }
+                    if let Some((st, tw)) = roll_into_wall(field, &segs, r)
+                        && let (WallContact::Carom(ns), _) = wall_contact(field, st, r)
+                    {
+                        walls.push((tw, st.r.x, st.r.y));
+                        s = off_the_wall(ns, r);
+                        t = tw;
+                        continue;
                     }
                     return BallPath { segments: segs, bounces, walls };
                 }
