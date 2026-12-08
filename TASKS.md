@@ -23,7 +23,7 @@ Status: `[ ]` not started · `[~]` partly done · `[?]` needs an owner decision
 - **Delivery:** rebuilt 12-01; owner to watch.
 - Swing motion: per-batter stance, style; no strip frame of recovery, check swing.
 
-**Open (ledger §5):** double plays 13% (MLB 9.8%).
+**Open (ledger §5):** double plays 11.9% (MLB 9.8%); pitcher with 1st+2nd throws to 3rd 65% (MLB 4%), [note §13](docs/calibration/2026-12-08-double-plays.md).
 
 ---
 
@@ -98,7 +98,6 @@ One `sim/crates/bb_game/src/live.rs` job at a time. Each job gets a ledger row a
 - [ ] **A single with a runner on third** (relay hand-overs note §5): the runner from third scores, so the standard throw goes to third (runner on first, shortstop cutting) or second; the game lines up for home until he scores.
 - [ ] **Relay leftovers** (relay hand-overs note §5): two men on one bag >0.5 s on 3 plays from item 6's gate (39/145, 95/176, 111/74); a corner man out before any infielder goes for the ball (117/38); the pitcher follows the third baseman between the cutoff home and third (93/183).
 - [ ] **Do fielders or runners start moving before contact on screen?** The camera cuts after contact (saved play 112); nobody checked the timeline's fielders and runners against `contact_s` (sim side).
-- [ ] **The pitcher's throws with first and second, 0–1 out** (pitcher-caution review 2026-12-08 P2-1; [double-plays note](docs/calibration/2026-12-08-double-plays.md) §13): he throws to third on 63–65% (MLB 2024 4%), to second 19–29% (MLB 52%). Likely the third baseman at the bag or the value rule's weight for third; not traced. Also deferred from that review: P3-2 (no whole-game frozen play of a pitcher's feed to second now; re-pin seed 12-105 with more time or find a new seed), P3-3 (`other_play` could prefer a doubtful play over the force; not seen in 1,800 games).
 - [ ] **Infield judgment on the double play:** when to go for two, by score, inning, outs, runner speed and set-up (agent-models §5). Third basemen convert 48% of DP grounders (real 38%). Play 89: since Q77 the pivot man throws down to p 0.1 when nothing else can run; double plays 12.0% (MLB 9.8%).
 
 ### 4. Batting and scoring

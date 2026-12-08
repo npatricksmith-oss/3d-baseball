@@ -88,10 +88,10 @@ Seed 12 play 105 was the one frozen whole-game play in which the pitcher fed sec
 
 Coordinator, 2026-12-08 (branch `claude/project-thread-pk3clp`, fixes `9880bbd` and after):
 
-- **P2-1 fixed** as recommended (a): the rule acts only with no runner who started on second (`r2_on` in `holder_act`; spec §5.6 and the constant's comment say so). With first and second the value rule decides as before. Test `the_pitchers_caution_at_second_acts_only_with_a_play_at_first_and_first_only_on` checks it. The old throw-to-third gap with first and second (63–65% vs MLB 4%) is a new TASKS item.
+- **P2-1 fixed** as recommended (a): the rule acts only with no runner who started on second (`r2_on` in `holder_act`; spec §5.6 and the constant's comment say so). With first and second the value rule decides as before. Test `the_pitchers_caution_at_second_acts_only_with_a_play_at_first_and_first_only_on` checks it. The old throw-to-third gap with first and second (63–65% vs MLB 4%) is now in TASKS "Open" (P3-2, P3-3 in note §13).
 - **P2-2 accepted:** note §13, the ledger row and the report to the owner lead with "the pitcher now chooses like MLB pitchers; the double-play rate does not change". The reviewer's larger-sample shares (43/66/56/60/73%) replace §12's small-sample 95+ figure in §13.
 - **P3-1 fixed:** the helper and its tests moved above the feed test's doc comment.
-- **P3-2 deferred** (TASKS): no whole-game frozen pitcher feed to second; the release timing stays covered by `a_feed_held_for_a_cover_coming_across_is_taken_by_him`.
-- **P3-3 deferred** (TASKS): not seen in 1,800 games.
+- **P3-2 deferred** (note §13): no whole-game frozen pitcher feed to second; the release timing stays covered by `a_feed_held_for_a_cover_coming_across_is_taken_by_him`.
+- **P3-3 deferred** (note §13): not seen in 1,800 games.
 - **P3-4 fixed in part:** the no-other-play case is tested. The two-out case is not asserted: there the value rule's tie already sends him to first, so a test could not tell the rule from the old behaviour; the condition `outs < 2` is in the code.
 - After the fixes (300 games): runs 3.44 [3.50]; DP per opportunity 11.7% [12.0%]; pitcher's DP per chance 44.8% [46.2%]. Small re-review skipped (test-covered, narrows the rule's scope).
