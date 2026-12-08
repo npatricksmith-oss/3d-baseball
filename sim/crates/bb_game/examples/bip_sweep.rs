@@ -29,7 +29,7 @@ fn main() {
                 step(&mut st, &Input::PitchDelivered { t: 0.0 });
                 step(&mut st, &Input::BatContact { t: 0.45 });
                 let batter = st.batter;
-                let out = simulate_live(&LiveInput { env: &env, field: &field, ball, t_contact: 0.45, runners: vec![RunnerIn { id: batter, base: 0, speed: 8.2, tau_s: bb_agents::running::LEAGUE_TAU_S }], fielders, fattrs, batter_box: Vec3::new(-0.95, 0.30, 0.0), bats: bb_observe::Hand::Right, pitch_x: None, bat_yaw: None, swing_lead: None, seed: 1, play: (la * 100.0 + sp * 10.0 + ev) as u32, record: false, runner_start: Default::default(), tag_up: Default::default(), advance: Default::default() }, &mut st);
+                let out = simulate_live(&LiveInput { env: &env, field: &field, ball, t_contact: 0.45, runners: vec![RunnerIn { id: batter, base: 0, speed: 8.2, tau_s: bb_agents::running::LEAGUE_TAU_S }], fielders, fattrs, batter_box: Vec3::new(-0.95, 0.30, 0.0), bats: bb_observe::Hand::Right, pitch_x: None, bat_yaw: None, swing_lead: None, seed: 1, play: (la * 100.0 + sp * 10.0 + ev) as u32, record: false, runner_start: Default::default(), tag_up: Default::default(), advance: Default::default(), of_home: None }, &mut st);
                 if let Some(&(t, _)) = out.secured.first() {
                     secured += 1;
                     tsec += t;

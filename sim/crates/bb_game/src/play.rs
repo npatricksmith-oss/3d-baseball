@@ -311,6 +311,17 @@ const fn max_savant_depth_m() -> f64 {
     max_ft * 0.3048
 }
 
+/// League-average MLB outfield starting positions `(depth_ft, angle_deg)` for `(LF, CF, RF)`
+/// by batter side. Source: Baseball Savant Fielder Positioning, `season=2024`, per-batter
+/// outfield positions (`type=player_at_bat`, `attempts=1`), PA-weighted Cartesian means over all
+/// batters (docs/calibration/2026-12-07-outfield-positioning.md; data
+/// analysis/statcast/data/of_positions_by_batter_2024.json). Angles + toward first base.
+/// Per-batter shading is small (depth sd 3-5 ft, 1-1.5 deg) and is not modelled
+/// (docs/calibration/2026-12-07-short-doubles.md).
+pub const SAVANT_OUTFIELD_RHB: [(f64, f64); 3] = [(302.7, -26.2), (322.5, 1.7), (291.2, 28.1)];
+/// As [`SAVANT_OUTFIELD_RHB`], for a left-handed batter.
+pub const SAVANT_OUTFIELD_LHB: [(f64, f64); 3] = [(290.2, -28.8), (320.9, -2.1), (300.8, 25.8)];
+
 /// Deepest pre-pitch infield position across all Savant 2024 alignments, m (2B vs RHB:
 /// 152.9 ft = 46.60 m).
 pub const MAX_INFIELD_DEPTH_M: f64 = max_savant_depth_m();
@@ -341,6 +352,10 @@ pub fn home_positions_for(bats: bb_observe::Hand, runner_on_first: bool, runner_
     if align == InfieldAlignment::DoublePlay && runner_on_second {
         inf[0] = std[0];
     }
+    let of = match bats {
+        bb_observe::Hand::Right => SAVANT_OUTFIELD_RHB,
+        bb_observe::Hand::Left => SAVANT_OUTFIELD_LHB,
+    };
     [
         polar_m(60.0, 0.0),          // P
         Vec3::new(0.0, -0.9, 0.0),   // C
@@ -348,9 +363,9 @@ pub fn home_positions_for(bats: bb_observe::Hand, runner_on_first: bool, runner_
         polar_m(inf[1].0, inf[1].1), // 2B
         polar_m(inf[2].0, inf[2].1), // 3B
         polar_m(inf[3].0, inf[3].1), // SS
-        polar_m(290.0, -30.0),       // LF
-        polar_m(320.0, 0.0),         // CF
-        polar_m(290.0, 30.0),        // RF
+        polar_m(of[0].0, of[0].1),   // LF
+        polar_m(of[1].0, of[1].1),   // CF
+        polar_m(of[2].0, of[2].1),   // RF
     ]
 }
 
@@ -563,11 +578,25 @@ mod attr_tests {
         for i in 2..=5 {
             assert!(rhb[i].x < lhb[i].x, "infielder {i} pull shade: rhb x {} vs lhb x {}", rhb[i].x, lhb[i].x);
         }
-        // P, C, and outfield positions stay identical across batter side and base state.
+        // P and C stay identical across batter side and base state; the outfielders change with
+        // the batter's side only. Outfield spots worked by hand from Savant 2024 (ft, deg):
+        //   RHB LF (302.7, -26.2) CF (322.5, +1.7) RF (291.2, +28.1)
+        //   LHB LF (290.2, -28.8) CF (320.9, -2.1) RF (300.8, +25.8)
         let lhb_dp = home_positions_for(bb_observe::Hand::Left, true, false, 1);
-        for i in [0, 1, 6, 7, 8] {
+        for i in [0, 1] {
             assert_eq!(rhb[i], lhb[i]);
             assert_eq!(rhb[i], lhb_dp[i]);
+        }
+        for i in [6, 7, 8] {
+            assert_eq!(lhb[i], lhb_dp[i]);
+        }
+        let want_of = [
+            (&rhb, 6, -40.7346, 82.7837), (&rhb, 7, 2.9161, 98.2547), (&rhb, 8, 41.8060, 78.2956),
+            (&lhb, 6, -42.6125, 77.5119), (&lhb, 7, -3.5841, 97.7446), (&lhb, 8, 39.9037, 82.5447),
+        ];
+        for (pos, i, wx, wy) in want_of {
+            assert!((pos[i].x - wx).abs() < 1e-3 && (pos[i].y - wy).abs() < 1e-3 && pos[i].z == 0.0,
+                "outfield pos {i}: ({:.4}, {:.4}), want ({wx:.4}, {wy:.4})", pos[i].x, pos[i].y);
         }
         // MAX_INFIELD_DEPTH_M matches 2B RHB Standard (152.9 ft = 46.60392 m).
         assert!((MAX_INFIELD_DEPTH_M - 152.9 * 0.3048).abs() < 1e-9);
