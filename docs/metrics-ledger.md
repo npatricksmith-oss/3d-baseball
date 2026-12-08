@@ -260,6 +260,12 @@ The "5.48" at the top of the last block is a coincidence of two samples: the div
 
 Hit rates are per ball in play of that type. "Seed 5" and "seed 2" mean `sim-cli games --seed` with 1,024 games unless a row says otherwise.
 
+### 2026-12-08 (300 games each at `--seed 0` and `--seed 1000`)
+
+| Task | Commit | What changed | Numbers (before → after) | Cause | Open |
+|---|---|---|---|---|---|
+| **Pitcher takes the force at second only with 0.7 s in hand (owner 2026-12-08, fitted)** ([note](calibration/2026-12-08-double-plays.md) §10–12) | main `7919f24` → `claude/project-thread-pk3clp` (not merged; review pending) | With 0–1 out the pitcher throws for the force at second only with at least `P_FORCE_SECOND_SURE_S` 0.7 s in hand (fitted to MLB 2024 choices, runner on first only); otherwise first | Runs 3.46 → 3.44 [3.52 → 3.50]; PA/team-game 38.1 [38.4]; K% 19.4 [19.4]; BB% 11.7 [12.0]; HR/PA 2.19 → 2.18% [2.29 → 2.27%]; reached on BIP 29.8 → 29.4% [30.0 → 29.8%]; GB hit .250 → .249 [.253]; GB FC .056 → .052 [.062 → .057]; LD hit .626 → .627 [.609 → .610]; FB hit .080 [.083 → .085]. `dp_probe`: DP per opportunity 11.7 → 12.0% [12.1 → 11.7%]; pitcher's DP per chance 50.5 → 44.8% [49.8 → 45.9%] | Pitcher's throws to second (runner on first only) 82–100% → 39–81% by exit speed (MLB 38–81%); fewer forces, a few more outs at first | DP excess (11.9 vs MLB 9.8%) mostly ground-ball share (batting) and the pitcher's clean catches (§9) |
+
 ### 2026-12-07 (300 games each at `--seed 0` and `--seed 1000`)
 
 | Task | Commit | What changed | Numbers (before → after) | Cause | Open |
