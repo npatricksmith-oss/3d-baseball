@@ -122,7 +122,23 @@ who knows exactly how every ball comes off every part of the wall is better than
 | Corner/gap doubles, pickup deciles 10/50/90%, s | 4.72 / 5.18 / 5.67 | 4.65 / 5.20 / 6.67 |
 | same, share at 6.0 s or later | 4.7% | 23.2% |
 
-RESULTS_TABLE
+600 games, seeds 0-599 (`examples/extra_base_rates -- 600 0`), main `d3af1b0` → branch:
+
+| | main | wall built | MLB |
+|---|---:|---:|---:|
+| Runner from first scores on a double | 105/509 = 20.6% | 156/601 = 26.0% | 38.1% |
+| First to third on a single | 503/2368 = 21.2% | 474/2266 = 20.9% | 30.9% |
+| Second to home on a single | 627/1144 = 54.8% | 625/1152 = 54.3% | 61.7% |
+| Singles / doubles / triples / home runs | 6015 / 1596 / 35 / 1045 | 5853 / 1897 / 48 / 1040 | |
+| Doubles per team-game | 1.33 | 1.58 | 1.64 (2024) |
+
+Standard run (300 games, seeds 0 [1000]): runs 3.32 → 3.47 [3.41 → 3.56]; K% 19.5 → 19.4 [19.4 → 19.5];
+reached on BIP 29.3 → 29.6% [29.5 → 30.1%]; GB hit .250 → .252 [.254 → .255]; LD .628 → .637
+[.609 → .622]; FB .075 → .079 [.080 → .082]; no rules warnings.
+
+Reading: about 300 singles in 600 games become doubles, the runner from first scores on a double
+more often (+5.4 points, about two standard errors), and doubles per game come to about the MLB rate.
+The runner's rate is still 12 points under MLB.
 
 ## 6. Open
 
