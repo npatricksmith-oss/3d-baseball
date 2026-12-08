@@ -66,3 +66,24 @@ The quicker start takes about 0.03 off the ground-ball hit rate and brings it ne
 - Pitcher and catcher: keep 0.25 s until a source says otherwise. The job pick then comes at 0.15 s, from the infielders, which also removes the special case the outfield-jump review P1 needed (the outfielders reading alone before the job pick).
 - Tests: expect frozen plays to move, as with the outfield start. A full test run, a standard run and an Opus review, as for any change that can alter a game.
 - Open: whether the start should depend on the ball (Kasai's experts started later on balls straight at them). Not built; no size is sourced.
+
+## 6. Built (2026-12-08, thread "Fix infielders' late start on batted balls", branch `claude/project-thread-tqb0lu`)
+
+- **Change.** `play::IF_REACTION_S` = 0.15 s for 1B, 2B, 3B and SS (Kasai et al. 1970, §2). `play::BATTERY_REACTION_S` = 0.25 s for the pitcher and the catcher (unchanged). Outfielders keep `OF_REACTION_S` = 0.15 s.
+- **When each man first decides (the outfield-jump review's P1-1, carried on).** The staff's first assignment (everyone's read and decision, then the cover, relay and backup tables) now waits until every infielder and the battery have reacted, the latest of the six, not the first: with the infielders at 0.15 s, the first would have had the pitcher and the catcher decide 0.1 s before they could see the ball. A man who reacts sooner (now the infielders as well as the outfielders) reads the ball at his own reaction and, if he decides to go for it, goes then; any other decision (a middle infielder covering second, a first baseman staying with his bag) waits for the assignment, 0.1 s later for average men. Spec agent-models §5.7. The trial in §4 had instead moved the whole assignment, pitcher and catcher included, to 0.15 s.
+- **Open.** With ratings, the assignment waits for the slowest of the six, so one slow man would delay everyone's cover jobs; a cover decision at each man's own reaction would remove that. Kasai's experts started later on balls straight at them; not built.
+- **Tests.** One lab test (a grounder passing between the intercept scan's samples) keeps the 0.25 s reaction its figures are for: at 0.15 s the shortstop steps in and meets the ball 1.5 m in front of his depth.
+
+Standard run, 300 games each, seeds 0 [1000], main `4df987f` → branch `788382e`:
+
+| Measure | Main | Branch | MLB |
+|---|---|---|---|
+| Runs per team-game | 4.01 [3.85] | 3.48 [3.52] | about 4.4 |
+| Reached on ball in play | 32.4% [31.9%] | 30.0% [30.2%] | |
+| Ground-ball hits | .284 [.287] | .251 [.252] | about .24 |
+| Liner hits | .651 [.632] | .625 [.631] | about .68 |
+| Fly-ball hits | .085 [.082] | .085 [.083] | about .13 |
+| K% / BB% | 19.2 / 12.0 [19.2 / 12.1] | 19.2 / 11.9 [19.5 / 12.0] | |
+| Rules warnings | none | none | |
+
+Ground-ball hits fall by .033 [.035] to within about .01 of MLB's. Runs fall by about 0.4 a game, as in the §4 trial; the runs that are missing against MLB are on air balls and in the batted-ball direction (pitcher ground-ball note §7, fly-ball hits), not on ground balls.
