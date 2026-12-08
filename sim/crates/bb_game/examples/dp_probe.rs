@@ -150,6 +150,18 @@ fn main() {
                     println!("BNC {:.1} {:.1} spinx {:.0} t0 {:.2} ball {:?} fielder {:?}{}", ev_b / 0.44704, la.to_degrees(), spin, t0, bp.map(|r| (r.x.hypot(r.y) * 10.0).round() / 10.0 ), sp.map(|r| (r.x.hypot(r.y) * 10.0).round() / 10.0), bs);
                 }
                 if let (Some(p), Some(v)) = (sp, vel) { println!("POS {} {} {:.1} {:.1} {:.1} {:.3} {:.2} {:.2} {:.1}", POS[f0 as usize], dp as u8, ev_b / 0.44704, p.x, p.y, t0, v.x, v.y, la.to_degrees()); }
+                // First fielder to touch the ball (Statcast's hit_location counts this one, a
+                // deflection included): the fielder nearest the first glove-or-body touch.
+                let ft = step.facts.iter().find_map(|f| match *f {
+                    Input::BallTouched { t, what: bb_rules::Touch::Fielder { x, y, .. } } => Some((t, x, y)),
+                    _ => None,
+                }).and_then(|(t, x, y)| {
+                    step.viz.actors.iter().filter(|(id, _)| *id & 0x80 != 0).filter_map(|(id, tr)| {
+                        let p = tr.iter().min_by(|a, b| (a.0 - t).abs().total_cmp(&(b.0 - t).abs()))?.1;
+                        Some(((p.x - x).hypot(p.y - y), *id & 0x7f))
+                    }).min_by(|a, b| a.0.total_cmp(&b.0)).map(|(_, id)| id)
+                }).unwrap_or(0);
+                println!("FT {}", POS[ft as usize]);
                 println!("ROW {seed} {} {} {:.1} {:.1} {:.1} {} {:.3} {} {:?}", step.play, POS[f0 as usize], ev_b / 0.44704, la.to_degrees(), spray_b.to_degrees(), dp as u8, t0, outs0, outs.iter().map(|o| (o.2, o.0 == step.batter)).collect::<Vec<_>>());
             }
             gidp += dp as u64;

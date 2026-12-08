@@ -70,3 +70,19 @@ Measurement only. No game change. Main `19cb21b`. Branch `claude/project-thread-
 - **The same balls in the sim's ball physics** (`examples/chop_pass.rs`, the clip's exit speed and launch, topspin 0–9,000 rpm): to be at 14–15 m in 0.8–1.2 s, these balls need thousands of rpm of topspin; with little spin they never get there (55 mph −67°: with 3,000 rpm the ball reaches 13 m only after 1.65 s, on the ground). The two high balls are higher in MLB than even 9,000 rpm gives here. So **the sim's spin on chops is not shown to be too high, and §5's "carry twice too far" was wrong.** The cause of that error: Statcast's `hc_x/hc_y` put pitcher-fielded balls about 4–6 m nearer the plate than the video shows; it is a drawing coordinate, not a measured spot.
 - **Where the pitcher stands.** The sim's pitcher is at 60 ft (18.3 m) at contact; MLB pitchers release the ball at 54.0 ft on average (Statcast 2024 `release_pos_y`, 52,993 pitches; extension 6.5 ft) and finish their stride there. A trial with the pitcher at 54 ft (not kept): his conversion 50.3% (was 50%), double plays per opportunity 11.6–11.7%. No change.
 - **What is left.** The MLB pitcher meets these balls moving in toward the plate and goes to first more often; the sim's pitcher meets them at the mound at about the same time and turns two. Still not traced: his catch-to-release to second and his choice of base. Five of the clips are pitcher-started double plays (`find_chop_clips.py` rows 7, 8, 37, 48, 74) and can be timed for that.
+
+## 8. The pitcher's throw to second on video (owner chose "time the pitcher's throw on video", 2026-12-08)
+
+- **Clips.** `analysis/video/find_p2_clips.py`: 2024 ground balls first fielded by the pitcher and thrown to second, runner on first, 0–1 out, matched to MLB highlight clips: 30 clips. Two had the pitcher in view from catch to release (most cut away or replay).
+- **Times.** Clip d09 (hard comebacker): catch to release about 0.75–0.8 s, release about 1.15 s after contact. Clip d16: release about 1.4 s after contact. The sim's pitcher feeds to second release at about 1.8–1.9 s after contact (`dp_probe`, TIM lines). **So the sim's pitcher is not quicker than MLB; his throw is not the cause.** Two clips only: weak.
+- **First touch, not first secure.** Statcast `hit_location` names the first fielder to touch the ball. The probe counted the fielder who secured it. With the probe changed to count the first touch (FT line, 600 games, seeds 0 and 1000): pitcher first-touch share 10.9%, and **no play** where the pitcher touched first and another fielder secured the ball. The sim's pitcher does not knock down or deflect balls.
+
+| Exit speed | MLB 2024 pitcher: DP / no out | Sim pitcher: DP / no out |
+|---|---|---|
+| under 70 mph | 18.9% / 18.0% | 44.5% / 9.8% |
+| 70–85 mph | 32.0% / 15.6% | 50.0% / 12.0% |
+| 85–95 mph | 45.9% / 23.0% | 55.2% / 10.4% |
+| 95+ mph | 39.2% / 32.9% | 76.3% / 5.3% |
+
+- **Reading.** On hard balls at the pitcher, a third end with no out in MLB: he knocks the ball down, it deflects off him, or it goes past his glove. In the sim nearly every hard ball at him is caught clean and turned. On slow balls the MLB "no out" share is also about twice the sim's, and the MLB pitcher goes to first more often (§4, §7).
+- **Next lead.** The pitcher's glove on balls hit at him (clean catch, knockdown, deflection), with a source for how often a pitcher, just off his follow-through, catches a hard comebacker clean. Not built.
