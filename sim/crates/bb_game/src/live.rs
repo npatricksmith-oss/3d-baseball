@@ -285,6 +285,16 @@ const THROW_EFFORT: f64 = 1.0;
 /// set before he throws; with less he lets it go early, as early as keeps this much, s [E]
 /// (about two of his timing σ, agent-models §5.5).
 const SAFE_MARGIN_S: f64 = 0.25;
+/// With fewer than two out, the time in hand the pitcher needs at second to throw there for
+/// the force, s [E, fitted] (owner, 2026-12-08: "build a fitted rule for the pitcher"; double-
+/// plays note §12). With less he takes the batter at first. MLB 2024 pitchers with a runner on
+/// first only threw to second on 38 / 59 / 63 / 72 / 81% of their throws (under 60 / 60–70 /
+/// 70–85 / 85–95 / 95+ mph), the sim's value rule on 82–100%: it counts a quarter second as a
+/// sure out. No source gives the pitcher's caution or this time; one value is fitted to all
+/// five speed bands together (the shape across them is not fitted). His tries at second
+/// convert as MLB's do, so only how often he tries is changed. Infielders are not changed:
+/// as a group they already match MLB's choice with 0–1 out.
+const P_FORCE_SECOND_SURE_S: f64 = 0.7;
 /// Hurrying must buy at least this much to be worth it, s.
 const HURRY_GAIN_MIN_S: f64 = 0.01;
 /// A fielder running, or a ball coming, faster than this sets which way he faces as he
@@ -10461,7 +10471,11 @@ impl<'a> Sim<'a> {
             }
         };
         let gate = |o: &holder::HolderOption| if fd.pivot && o.base == 1 && !o.carry && self.dp_turn_risk_free() { PIVOT_MIN_P } else { RACE_MIN_P };
-        let best = options.iter().enumerate().filter(|(_, o)| o.p_out > gate(o))
+        // The pitcher's caution at second (`P_FORCE_SECOND_SURE_S`): with fewer than two out a
+        // throw for the force there needs that much time in hand, while another play is on.
+        let careful = |o: &holder::HolderOption| by == 0 && self.st.outs < 2 && o.force && o.base == 2 && !o.carry && o.runner_at - o.ball_at < P_FORCE_SECOND_SURE_S;
+        let other_play = options.iter().any(|o| o.p_out > gate(o) && !careful(o));
+        let best = options.iter().enumerate().filter(|(_, o)| o.p_out > gate(o) && !(other_play && careful(o)))
             .fold(None, |best: Option<usize>, (i, o)| if best.is_none_or(|j| better(o, &options[j])) { Some(i) } else { best });
         if let Some((k, lo, value)) = rundown
             && best.is_none_or(|i| options[i].value < value)
@@ -23587,6 +23601,55 @@ mod tests {
     /// the release rule lets go reaches the bag `RECEIVE_MARGIN_S` after that and is taken by
     /// him, at the bag. (Released to arrive as the man came within reach, the feed passed a
     /// man crossing from the side out of his reach: seed 12 play 105.)
+    /// The pitcher's caution at second (owner 2026-12-08, `P_FORCE_SECOND_SURE_S`; double-plays
+    /// note §12): none out, the pitcher set at the front of the mound with the ball, first and
+    /// second covered, the batter 2.6 s from first and the runner from first `lead` s from
+    /// second. Returns the base of the first throw by `holder` and the force's margin as he
+    /// believed it.
+    fn careful_throw(holder: usize, lead: f64) -> (u8, f64) {
+        let fx = fixture(&[(5, 1)]);
+        let inp = input(&fx, vec![RunnerIn { id: fx.st.batter, base: 0, speed: 8.2, tau_s: bb_agents::running::LEAGUE_TAU_S }, RunnerIn { id: 5, base: 1, speed: 8.2, tau_s: bb_agents::running::LEAGUE_TAU_S }]);
+        let mut st = fx.st.clone();
+        let mut sim = new_sim(&inp, &mut st);
+        sim.t = 3.0;
+        held_at(&mut sim, holder, Vec3::new(0.7, 16.0, 0.0));
+        sim.f[2].pos = base_pos(1);
+        sim.f[5].pos = base_pos(2);
+        let fd = &mut sim.f[holder];
+        // Set long ago, no hurry, no turn left to make.
+        (fd.up_at, fd.set_base, fd.set_quick, fd.face, fd.catch_vel) = (1.0, fd.a.transfer, fd.a.transfer_quick, None, Vec3::ZERO);
+        let (b, r1) = (sim.r.iter().position(|r| r.start == 0).unwrap(), sim.r.iter().position(|r| r.start == 1).unwrap());
+        (sim.r[b].s, sim.r[b].v, sim.r[b].goal, sim.r[b].direction) = (BASE_L - 8.2 * 2.6, 8.2, 1, 1.0);
+        (sim.r[r1].s, sim.r[r1].v, sim.r[r1].goal, sim.r[r1].direction) = (2.0 * BASE_L - 8.2 * lead, 8.2, 2, 1.0);
+        let second = *sim.holder_options(holder).iter().find(|o| !o.carry && o.base == 2).expect("a throw to second");
+        sim.holder_act();
+        let Ball::Thrown { to_base, .. } = sim.ball else { panic!("lead {lead}: no throw: {:?}", sim.ball) };
+        (to_base, second.runner_at - second.ball_at)
+    }
+
+    /// MLB 2024 pitchers with a runner on first only took the batter at first on about half of
+    /// the slow grounders they threw on, where the value rule counts any lead over a quarter
+    /// second as a sure force (note §10–12). Against the same play by a second baseman standing
+    /// there, whose choice is unchanged: with about 0.4 s in hand at second the pitcher takes
+    /// the batter and the second baseman the force; with a second in hand both take the force.
+    #[test]
+    fn the_pitcher_takes_the_force_at_second_only_with_time_in_hand() {
+        let mut seen = (false, false);
+        for lead in [1.0, 1.2, 1.4, 1.6, 1.8, 2.0, 2.2, 2.4, 2.6] {
+            let (pb, m) = careful_throw(0, lead);
+            let (sb, _) = careful_throw(3, lead);
+            if m > SAFE_MARGIN_S && m < 0.5 {
+                assert_eq!((pb, sb), (1, 2), "lead {lead}: margin {m:.2} s: the pitcher to first, an infielder to second");
+                seen.0 = true;
+            }
+            if m > 1.0 {
+                assert_eq!((pb, sb), (2, 2), "lead {lead}: margin {m:.2} s: both to second");
+                seen.1 = true;
+            }
+        }
+        assert!(seen.0 && seen.1, "the leads covered both cases: {seen:?}");
+    }
+
     #[test]
     fn a_feed_held_for_a_cover_coming_across_is_taken_by_him() {
         const P: usize = 0;
