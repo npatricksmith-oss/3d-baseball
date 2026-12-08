@@ -936,7 +936,10 @@ mod tests {
     }
 
     /// A ball driven straight into the first-base stands wall below its top comes back with
-    /// 0.35 of its normal speed, its speed along the wall kept (§9.5); over the top it is out.
+    /// 0.35 of its normal speed (§9.5); with no spin, the padding's grip leaves it 5/7 of its
+    /// speed along the wall (a solid sphere, I = 0.4·m·R², that stops slipping on the wall:
+    /// Δv = v·k/(1+k), worked by hand; μ(1+e)·20 = 13.5 m/s of grip is enough); over the top
+    /// it is out.
     #[test]
     fn stands_wall_carom_and_over_the_top() {
         let f = Field::default();
@@ -950,7 +953,7 @@ mod tests {
         let (hit, w) = wall_contact(&f, st, r);
         assert_eq!(w.kind, WallKind::Side);
         let WallContact::Carom(out) = hit else { panic!("below the 4-ft top it caroms") };
-        assert!((out.v.dot(n_out) + 7.0).abs() < 1e-9 && (out.v.dot(along) - 5.0).abs() < 1e-9, "{:?}", out.v);
+        assert!((out.v.dot(n_out) + 7.0).abs() < 1e-9 && (out.v.dot(along) - 5.0 * 5.0 / 7.0).abs() < 1e-9, "{:?}", out.v);
         let high = BallState { r: p + Vec3::new(0.0, 0.0, 4.0 * FT), ..st };
         assert_eq!(wall_contact(&f, high, r).0, WallContact::Out);
     }

@@ -949,10 +949,15 @@ fn check_risp_air_single(text: &str, label: &str, down_from: f64, down_to: f64) 
 /// job at the first call, then went out as a deep ball's relay man toward home (the fielding
 /// point was the centre fielder's feet, 92 m out) until it came down, and only then went to
 /// first while the first baseman went out on the cutoff home. Fails on `445ef2c` (the second
-/// baseman on a relay while it is up).
+/// baseman on a relay while it is up). Re-pinned 2026-12-08 at 0.93 of the ball's speed (105 →
+/// 98 mph; first down 41 m, the centre fielder takes it 87 m out): since a ball rolling to the
+/// wall is no longer slowed from the start of its roll (physics-spec §9.5), at 105 mph the
+/// second baseman reads the centre fielder's pickup past `RELAY_DEEP_M` while it is up and goes
+/// out as its relay man for 0.3 s, by the deep-ball rule for a ball in the air (it is taken
+/// 89 m out); at 0.97 still 0.1 s, at 0.95 and below not.
 #[test]
 fn seed_5_play_60_a_liner_into_the_dirt_with_a_runner_on_third_gets_the_singles_jobs_while_it_is_up() {
-    check_risp_air_single(include_str!("fixtures/a4/5-60.json"), "seed 5 play 60", 0.0, 47.4);
+    check_risp_air_single(&harder(include_str!("fixtures/a4/5-60.json"), 0.93), "seed 5 play 60", 0.0, 47.4);
 }
 
 /// Seed 5 play 149 (frozen from `445ef2c`; case (a), the shallow outfield): fifth inning, two
@@ -1486,6 +1491,7 @@ fn the_pitcher_lays_out_at_a_chopper_up_the_middle() {
     println!("seed 290 play 242: pitcher's dive {dive:?}, secured {:?}", out.secured);
     assert!(dive.is_some(), "the pitcher stayed up; dives {:?}", out.dives);
 }
+
 
 
 
