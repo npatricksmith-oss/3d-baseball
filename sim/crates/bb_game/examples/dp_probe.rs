@@ -128,7 +128,28 @@ fn main() {
                 let tm = |v: Option<&(f64, u16)>| v.map(|x| format!("{:.3}:{}", x.0 - tc, POS[(x.1 & 0x7f) as usize])).unwrap_or("-".into());
                 println!("TIM {} {} r1@2 {:.3} bat@1 {:.3} sec {} {} {} rel {} {}", POS[f0 as usize], dp as u8, r1_2, bat_first.map(|t| t - tc).unwrap_or(-1.0), tm(s.first()), tm(s.get(1)), tm(s.get(2)), tm(r.first()), tm(r.get(1)));
                 let sp = step.viz.secured.first().and_then(|&(t, id)| step.viz.actors.iter().find(|(a, _)| *a == id).and_then(|(_, tr)| tr.iter().min_by(|x, y| (x.0 - t).abs().total_cmp(&(y.0 - t).abs())).map(|p| p.1)));
-                if let Some(p) = sp { println!("POS {} {} {:.1} {:.1} {:.1} {:.3}", POS[f0 as usize], dp as u8, ev_b / 0.44704, p.x, p.y, t0); }
+                // His ground velocity at the catch, from the track samples around it.
+                let vel = step.viz.secured.first().and_then(|&(t, id)| step.viz.actors.iter().find(|(a, _)| *a == id).and_then(|(_, tr)| {
+                    let a = tr.iter().filter(|x| x.0 <= t - 0.05).last()?;
+                    let b = tr.iter().find(|x| x.0 >= t)?;
+                    Some((b.1 - a.1) * (1.0 / (b.0 - a.0).max(1e-3)))
+                }));
+                if f0 == 1 && std::env::var_os("DP_BOUNCE").is_some() {
+                    let mut bs = String::new();
+                    let mut spin = 0.0;
+                    if let Some(p) = &step.batted {
+                        for (bt, x, y) in p.bounces.iter().take(3) {
+                            bs += &format!(" ({:.2}s {:.1}m)", bt - tc, x.hypot(*y));
+                        }
+                        if let Some(bb_physics::ground::Segment::Flight { tr, .. }) = p.segments.first() {
+                            spin = tr.first().s.w.x / bb_math::units::RPM;
+                        }
+                    }
+                    let sp = step.viz.secured.first().and_then(|&(t, id)| step.viz.actors.iter().find(|(a, _)| *a == id).and_then(|(_, tr)| tr.iter().min_by(|x, y| (x.0 - t).abs().total_cmp(&(y.0 - t).abs())).map(|p| p.1)));
+                    let bp = step.batted.as_ref().map(|p| p.at(tc + t0).0);
+                    println!("BNC {:.1} {:.1} spinx {:.0} t0 {:.2} ball {:?} fielder {:?}{}", ev_b / 0.44704, la.to_degrees(), spin, t0, bp.map(|r| (r.x.hypot(r.y) * 10.0).round() / 10.0 ), sp.map(|r| (r.x.hypot(r.y) * 10.0).round() / 10.0), bs);
+                }
+                if let (Some(p), Some(v)) = (sp, vel) { println!("POS {} {} {:.1} {:.1} {:.1} {:.3} {:.2} {:.2} {:.1}", POS[f0 as usize], dp as u8, ev_b / 0.44704, p.x, p.y, t0, v.x, v.y, la.to_degrees()); }
                 println!("ROW {seed} {} {} {:.1} {:.1} {:.1} {} {:.3} {} {:?}", step.play, POS[f0 as usize], ev_b / 0.44704, la.to_degrees(), spray_b.to_degrees(), dp as u8, t0, outs0, outs.iter().map(|o| (o.2, o.0 == step.batter)).collect::<Vec<_>>());
             }
             gidp += dp as u64;

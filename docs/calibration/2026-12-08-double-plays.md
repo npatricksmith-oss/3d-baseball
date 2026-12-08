@@ -35,3 +35,21 @@ Measurement only. No game change. Main `19cb21b`. Branch `claude/project-thread-
 
 - `examples/dp_probe.rs`, `DP_ROWS=1`: one ROW/TIM/POS line per chance (fielder, exit speed, launch, spray, outs, times, where secured).
 - `analysis/statcast/dp_by_fielder.py`, `dp_outcomes.py`, `sim_dp_outcomes.py`. Data: Savant weekly ground-ball CSVs for 2024, as in `pitcher_gb_by_speed.py`.
+
+## 5. The chops on video, and where they come down (owner chose "time MLB chops on video", 2026-12-08)
+
+- **Clips.** `analysis/video/find_chop_clips.py`: 2024 non-bunt ground balls first fielded by the pitcher, under 80 mph and steeper than −25°, matched to MLB highlight clips: 154 clips, 24 with a runner on first and 0–1 out. Contact from the bat's sound (`onset.py`), checked against the pitcher's follow-through and the batter's swing in the frames (`multi.py`).
+- **Catch times (three clips with the pitcher in view at the catch):** 0.9 s (79 mph, −58°), about 0.9 s (77 mph, −48°, bare hand), about 1.35 s (49 mph, −65°). The sim's pitcher takes these chops at a median 1.30 s. So the catch is not earlier in the sim. What differs is where and how: in every clip the MLB pitcher comes in hard toward the plate and takes the ball on the grass in front of the mound, moving away from second. Two of the three went to first.
+- **Where steep chops are fielded (outs by infielders, all 2024, median distance from the plate):**
+
+| Exit speed, launch | MLB 2024 (`hc`) | Sim |
+|---|---|---|
+| under 65 mph, steeper than −55° | 8.2 m (pitcher 68%, catcher 22%) | 19.6 m (pitcher 67%) |
+| 65–80 mph, steeper than −55° | 12.9 m | 19.8 m |
+| under 65 mph, −55° to −35° | 20.1 m | 27.2 m |
+| shallower than −35° (all speeds) | 30–37 m | 30–39 m |
+
+  Only the steep chops differ. MLB's `hc` puts pitcher-fielded balls a few metres short (§2), but not 11 m, and MLB catchers field a fifth of these balls: they die near the plate.
+- **Why the sim's chops carry: their topspin.** The sim's contact gives these balls 7,000–11,000 rpm of topspin (`dp_probe`, `DP_BOUNCE=1`). On the bounce off the dirt in front of the plate, that spin drives the ball forward, and its first hop comes down at 15–20 m, on the mound. With the same ground physics and little spin, the hop comes down at 9–12 m (`examples/chop_bounce.rs`: 60 mph, −60°, down to glove height at 9.5 m with no spin, 13.0 m with 4,500 rpm). So the pitcher stands on the mound and the ball comes to him, while in MLB he must charge in and take it moving toward the plate.
+- **Source needed.** No measurement of the spin of a steeply topped ball was found in this search (spin by launch angle from TrackMan/Hawk-Eye is not public below 0°; Nathan's lab work on spin and undercut was not reached). The dirt's bounce at steep angles is also unsourced (Pennbounce stops at 35°, physics-spec §9.2).
+- **Owner:** the spin of a batted ball comes from the bat-ball collision, which is batting code. Not changed here.
