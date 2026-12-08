@@ -53,12 +53,13 @@ fn main() {
         let mut g = Game::new(seed, true);
         loop {
             let (outs0, on_first, any_on) = (g.st.outs, g.st.bases[0].is_some(), g.st.bases.iter().any(|b| b.is_some()));
+            let r1 = g.st.bases[0];
             let Some(step) = g.step_pitch() else { break };
             let pa_end = step.rules_events.iter().any(|e| matches!(e, Event::PlateAppearanceEnded { .. }));
             if pa_end && on_first && outs0 < 2 {
                 pa_opp += 1;
             }
-            let Some((_, la, _)) = step.record.batted else { continue };
+            let Some((ev_b, la, spray_b)) = step.record.batted else { continue };
             let fair = step.rules_events.iter().any(|e| matches!(e, Event::FairFoulDecided { fair: true }));
             let caught = step.rules_events.iter().any(|e| matches!(e, Event::Catch { .. }));
             if !fair && !caught {
@@ -116,6 +117,20 @@ fn main() {
             }
             chances += 1;
             let dp = outs.len() >= 2;
+            if std::env::var_os("DP_ROWS").is_some() {
+                let f0 = step.viz.secured.first().map(|x| x.1 & 0x7f).unwrap_or(0);
+                let t0 = step.viz.secured.first().map(|x| x.0 - tc).unwrap_or(-1.0);
+                let r1_2 = step.facts.iter().find_map(|f| match *f {
+                    Input::BaseTouched { t, agent, base: 2, holding_ball: false } if Some(agent) == r1 => Some(t - tc),
+                    _ => None,
+                }).unwrap_or(-1.0);
+                let (s, r) = (&step.viz.secured, &step.viz.released);
+                let tm = |v: Option<&(f64, u16)>| v.map(|x| format!("{:.3}:{}", x.0 - tc, POS[(x.1 & 0x7f) as usize])).unwrap_or("-".into());
+                println!("TIM {} {} r1@2 {:.3} bat@1 {:.3} sec {} {} {} rel {} {}", POS[f0 as usize], dp as u8, r1_2, bat_first.map(|t| t - tc).unwrap_or(-1.0), tm(s.first()), tm(s.get(1)), tm(s.get(2)), tm(r.first()), tm(r.get(1)));
+                let sp = step.viz.secured.first().and_then(|&(t, id)| step.viz.actors.iter().find(|(a, _)| *a == id).and_then(|(_, tr)| tr.iter().min_by(|x, y| (x.0 - t).abs().total_cmp(&(y.0 - t).abs())).map(|p| p.1)));
+                if let Some(p) = sp { println!("POS {} {} {:.1} {:.1} {:.1} {:.3}", POS[f0 as usize], dp as u8, ev_b / 0.44704, p.x, p.y, t0); }
+                println!("ROW {seed} {} {} {:.1} {:.1} {:.1} {} {:.3} {} {:?}", step.play, POS[f0 as usize], ev_b / 0.44704, la.to_degrees(), spray_b.to_degrees(), dp as u8, t0, outs0, outs.iter().map(|o| (o.2, o.0 == step.batter)).collect::<Vec<_>>());
+            }
             gidp += dp as u64;
             let s = &step.viz.secured;
             let r = &step.viz.released;
