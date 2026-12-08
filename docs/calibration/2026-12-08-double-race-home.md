@@ -188,3 +188,27 @@ fielders' 7 m/s² it matches when the runner stays wide between two bases he rou
 7.0-7.3 s); returning to the line between bases it is 7.8 s at best. So either MLB runners hold a
 bend much better than lab sprinters (cleats on dirt; not sourced), or Statcast's times count something
 else. Owner decision needed.
+
+## 10. As built: the wide path, fitted to Statcast (2026-12-08, `6581fb0`)
+
+Owner chose "fit the turn to MLB times" (card, 2026-12-08). Built: the path of §9 with the fielders'
+grip (7 m/s²), a quarter circle of 7.5 m through the bag (fitted), swing bends of 12 m [E], 2.2 m
+out at the widest, starting 15.3 m before the bag. Between two bags he rounds he stays wide. A
+runner who rounds his goal only to decide there comes through it at no more than 4.73 m/s (the old
+fit's turn speed). Plans run the same legs. Home to third less home to first: 7.60 s (main 7.58).
+
+| 600 games, seeds 0-599 (`extra_base_rates -- 600 0`) | main `7919f24` | path | MLB |
+|---|---:|---:|---:|
+| First to third on a single | 499/2287 = 21.8% | 537/2398 = 22.4% | 30.9% |
+| Second to home on a single | 632/1116 = 56.6% | 644/1146 = 56.2% | 61.7% |
+| First to home on a double | 156/545 = 28.6% | 126/529 = 23.8% | 38.1% |
+| Singles / doubles / triples | 5846 / 1726 / 63 | 6007 / 1667 / 40 | |
+| Standard run, runs a team-game, seed 0 [1000] | 3.46 [3.52] | 3.42 [3.42] | |
+
+Why first to home on a double falls: on a run that rounds two bags (the fit) the path costs what the
+old speed limit did, but on a run that rounds one bag and decides at the next (the usual double, with
+the runner's goal third) the path's extra length at second is not paid back: probe from a 3.5 m lead
+at 3 m/s to third, deciding there, 7.33 → 7.47 s; on to home 10.98 → 11.00 s. The batter to second,
+deciding there, 8.03 → 8.17 s. Statcast's first to third, 7.92 s from contact (extra-base note §7.2),
+is above both; the runner's one-bag time moves toward it, so this is not taken as a fault. The gap to
+MLB stays on the ball's side (§8: pickups of balls that reach the wall).
