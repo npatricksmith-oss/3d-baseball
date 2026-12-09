@@ -116,3 +116,40 @@ The changes are within run-to-run noise (about ±1 point on first to third). Str
 | q01 | 71.2, −4° | 278 ft | 4.40 | 3.58 at 230 ft |
 
 At the same exit velocity, launch angle and depth, the MLB ball reaches the outfielder 0.5–1.4 s later in five of six plays (q09 by about 0.5 s, allowing for its shallower pickup). So the gap is on the ball's way through the infield and onto the grass, as §7 said, now with launch angle held equal. The lab bounce data (§9–§10) do not show a faster bounce. What is left without a source is how a fast, low ball slows in grass: the sim's hard grounder hops three times in the first 20–35 m and then "rolls" at 25–30 m/s at a constant 0.28 g; a ball whose lower part runs through the grass blades at that speed may lose much more. No measurement of that was found (searches of turf literature: ball-roll tests are at 2–5 m/s).
+
+## 12. Remeasured on main `d3af1b0` (2026-12-09)
+
+Since §11: outfielders' and infielders' start (0.15 s), curved base paths, corner gather, the measured infield exchange. `runner_timing` (600 games; its one-throw-per-release check removed, since a release can now come without a throw choice of its own) against Savant 2024 singles (April–September, same script):
+
+| Took third | MLB 2024 | Sim |
+|---|---:|---:|
+| All outfield singles | 34% (5,042) | 28% (1,290) |
+| LF / CF / RF | 17 / 37 / 46% | 22 / 27 / 33% |
+| CF straight in | 21% | 3% |
+| RF straight in / toward CF | 32 / 45% | 7 / 22% |
+| RF toward the line, LF toward the line | 63, 20% | 75, 32% |
+
+Straight-in races, sim median (benchmark throw): CF grounders secured 3.03 s, liners 2.96 s; RF 2.90 / 3.15 s; held runner would lose by 0.7–1.0 s. The actual catch-to-release on these plays is 0.98–1.05 s when the runner holds (MLB video, of-throw-video §1: 1.01 s), so the benchmark's 0.85 s overstates the margin by about 0.15 s; the exchange is not the gap.
+
+**Trial: the bounce fitted to the survey's MLB fields only** (Brosnan & McNitt 2005, Tables 1 and 9: MLB skinned 0.539, mean of 4; MLB turf 0.430, mean of 2; the fit uses all fields, 0.562 / 0.479). Ploughing p 0.0114 (dirt) and 0.0218 (grass); pooled 0.61/0.44 rad check 0.813 against 0.822 measured (passes). Straight-in grounders secured 0.07 s later; first to third 28% unchanged, straight in CF 1%, RF 6%. Not kept: no effect.
+
+**Skid-to-roll.** When a hopping ball is switched to rolling (`ROLL_VZ`), its horizontal speed is kept and its spin is set to rolling. A sphere that still slips at that moment (up to 12 m/s at the contact point for 100–105 mph grounders at −3° to +2°, `skid_probe`) should first slide at the surface's friction μ·g and end rolling at v − (2/7)·slip (I = 0.4·m·r²). Worked by hand for 100 mph at −3°: about 0.09 s later at 250 ft. A physics error, but too small to be the gap.
+
+So the cause stands as in §7 and §11: the MLB ground ball reaches the outfielder 0.5–1.4 s later at the same exit speed, launch and depth, and no measurement of how a fast, low ball slows over grass has been found. Liners straight in are short by a similar margin with a smaller pickup gap (about 0.2–0.3 s, of-throw-video §3), so part of the liner gap is not yet traced.
+
+## 13. Skid to roll built (2026-12-09)
+
+Built on the branch as physics-spec §9.2 "Skid to roll" (commit `a4742e5`). `kstate_roll` part 2 (straight-in grounders, 1,500 rpm topspin): reaching 250 ft 0.00–0.14 s later (100 mph at −3°: 2.73 → 2.82 s; 80 mph at −3°: 3.60 → 3.74 s; balls already rolling when they land, +7°, unchanged). `runner_timing`, 600 games: first to third 28 → 27% (noise), straight in CF 3%, RF 9%; straight-in grounders secured 3.03 → 3.07 s (CF), 2.90 → 2.97 s (RF). Standard run in the ledger. It corrects the physics; it does not close the gap.
+
+## 14. How much the unsourced sliding friction moves the result (2026-12-09, Opus review P2-1)
+
+The slide's friction is the bounce μ (0.45 grass, 0.55 dirt), an unsourced placeholder. Scratch builds with only the slide's μ scaled (not kept):
+
+| Slide μ | Runs seed 0 [1000] | GB hit | LD hit | 100 mph at −3°, to 250 ft | 80 mph at −3° |
+|---|---:|---:|---:|---:|---:|
+| no slide (main) | 3.32 [3.41] | .250 [.254] | .628 [.609] | 2.73 s | 3.60 s |
+| ×0.7 | 3.34 [3.42] | .252 [.254] | .624 [.603] | 2.76 | 3.68 |
+| ×1.0 (branch) | 3.28 [3.41] | .251 [.252] | .623 [.607] | 2.82 | 3.74 |
+| ×1.3 | 3.29 [3.37] | .252 [.247] | .624 [.609] | 2.86 | 3.78 |
+
+Every game measure stays within 300-game noise across the range; a straight-in grounder's arrival moves by ±0.04–0.06 s. The value matters little for games today.

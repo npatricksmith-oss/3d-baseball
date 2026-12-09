@@ -260,6 +260,12 @@ The "5.48" at the top of the last block is a coincidence of two samples: the div
 
 Hit rates are per ball in play of that type. "Seed 5" and "seed 2" mean `sim-cli games --seed` with 1,024 games unless a row says otherwise.
 
+### 2026-12-09 (300 games each at `--seed 0` and `--seed 1000`)
+
+| Task | Commit | What changed | Numbers (before → after) | Cause | Open |
+|---|---|---|---|---|---|
+| **A grounder slides before it rolls (first to third, Q88 follow-up)** ([note](calibration/2026-12-03-first-to-third-by-spray.md) §12–13) | main `d3af1b0` → `claude/project-thread-7gi6p8` `4b32b59` (slide `a4742e5`; players do not foresee it, `4b32b59`; 654 tests pass). Not merged | A ball switched to rolling that still slips forward first slides at the bounce friction μ·g until it rolls (physics-spec §9.2 "Skid to roll"); before, it kept its full speed and its spin was set to rolling | Runs 3.32 → 3.28 [3.41 → 3.41]; GB hit .250 → .251 [.254 → .252]; LD hit .628 → .623 [.609 → .607]; K% 19.5 → 19.6 [19.4]; BB% 11.8 [12.0]; first to third on OF singles (`runner_timing`, 600 games) 28 → 28% (MLB 2024 34%). (At `a4742e5`, with players foreseeing the slide: runs 3.23 [3.38], GB hit .246 [.248].) | Hard low grounders reach the outfield 0.05–0.14 s later and infielders a little later too; no measure moves past noise | Review pending. The main first-to-third gap (ground balls 0.6–0.9 s early at the outfielder) is unchanged and unsourced |
+
 ### 2026-12-08 (300 games each at `--seed 0` and `--seed 1000`)
 
 | Task | Commit | What changed | Numbers (before → after) | Cause | Open |

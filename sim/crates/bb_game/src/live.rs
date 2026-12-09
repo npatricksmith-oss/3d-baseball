@@ -7,7 +7,7 @@
 //! follows the assignments in agent-models §5.7.
 
 use bb_math::{KeyedRng, Mat3, Purpose, RngKey, Vec3, m};
-use bb_physics::ground::{BallPath, Field, SegmentEnd, WallContact, batted_path, batted_path_dt, over_the_wall, wall_contact};
+use bb_physics::ground::{BallPath, Field, SegmentEnd, WallContact, batted_path, batted_path_dt, believed_path, over_the_wall, wall_contact};
 use bb_physics::throw::{THROW_MAX_ELEV, THROW_SPIN_RPM, ThrowTable, cut_elev, fly_throw, fly_throw_in, solve_throw, throw_state};
 use bb_physics::{BallState, FlightEnv, Trajectory};
 use bb_rules::{AgentId, Event, Input, OutKind, PlayState, ReleaseKind, RulesState, RunnerPosition, Touch, step};
@@ -636,7 +636,7 @@ impl ContactLook {
         // the eight error points are this look's own errors, not a different curve).
         let w = self.axis.map_or(w, |axis| axis * w.norm());
         let (r, v) = on_or_above_ground((r, v), self.rolling, env.ball.radius);
-        batted_path_dt(&env, field, BallState { r, v, w }, self.t, AGENT_DT, |_, _| (0.0, 0.0))
+        believed_path(&env, field, BallState { r, v, w }, self.t, AGENT_DT, |_, _| (0.0, 0.0))
     }
 }
 
@@ -3667,7 +3667,7 @@ pub fn read_prediction_g(env: &FlightEnv, field: &Field, truth: (Vec3, Vec3), t:
         pe += gain * (position_from_plate(&env, p0, ve, w, s) - pe);
     }
     let (pe, ve) = on_or_above_ground((pe, ve), seen_rolling(truth, env.ball.radius), env.ball.radius);
-    batted_path_dt(&env, field, BallState { r: pe, v: ve, w }, t, AGENT_DT, |_, _| (0.0, 0.0))
+    believed_path(&env, field, BallState { r: pe, v: ve, w }, t, AGENT_DT, |_, _| (0.0, 0.0))
 }
 
 /// How much farther toward the batter's pull side than his average a ball is hit, by where
@@ -4708,7 +4708,7 @@ impl<'a> Sim<'a> {
         // On a hop, the spin his bounce law left it with.
         let w = if phase == Phase::Hop { spin } else { w };
         let (r, v) = on_or_above_ground((r, v), false, radius);
-        batted_path_dt(&FlightEnv { extra: a, ..env }, self.inp.field, BallState { r, v, w }, self.t, AGENT_DT, |_, _| (0.0, 0.0))
+        believed_path(&FlightEnv { extra: a, ..env }, self.inp.field, BallState { r, v, w }, self.t, AGENT_DT, |_, _| (0.0, 0.0))
     }
 
     /// The bounces (`false`) and wall caroms (`true`) of the free ball after `after` up to now,
@@ -6128,7 +6128,7 @@ impl<'a> Sim<'a> {
     fn public_path(&self) -> BallPath {
         let (b, v) = self.ball_at(self.t);
         let (env, w) = believed_flight(self.inp.env, v, self.off_bat().map(|x| x.0));
-        batted_path_dt(&env, self.inp.field, BallState { r: b, v, w }, self.t, AGENT_DT, |_, _| (0.0, 0.0))
+        believed_path(&env, self.inp.field, BallState { r: b, v, w }, self.t, AGENT_DT, |_, _| (0.0, 0.0))
     }
 
     /// Who goes for a loose ball that every fielder has left to another (agent-models §5.7;
@@ -8693,7 +8693,7 @@ impl<'a> Sim<'a> {
             }
         };
         let r0 = Vec3::new(bd.x, bd.y, self.inp.env.ball.radius + 0.01);
-        let knocked = batted_path(self.inp.env, self.inp.field, BallState { r: r0, v: vh * RIM_KEEP, w: Vec3::ZERO }, td, |_, _| (0.0, 0.0));
+        let knocked = believed_path(self.inp.env, self.inp.field, BallState { r: r0, v: vh * RIM_KEEP, w: Vec3::ZERO }, td, bb_physics::flight::DT_BATTED, |_, _| (0.0, 0.0));
         let expected = p_catch * up + (p_rim - p_catch) * have(&knocked) + (1.0 - p_rim) * have(p);
         expected < ts
     }
@@ -12356,9 +12356,16 @@ mod tests {
     }
 
     /// Put a free ball at `r` with velocity `v` at time `t`, with nobody assigned to it.
+    /// A ball set loose at `r` moving `v`; one within 1 cm of the ground moving level is
+    /// rolling (its spin set to roll, ω = ẑ × v / r), as the grounders these fixtures stand for
+    /// are, so it does not first slide (physics-spec §9.2, skid to roll). Any other ball has no
+    /// spin.
     fn loose_ball(sim: &mut Sim, t: f64, r: Vec3, v: Vec3) {
         sim.t = t;
-        sim.set_free(BallState { r, v, w: Vec3::ZERO });
+        let radius = sim.inp.env.ball.radius;
+        let rolling = r.z < radius + 0.01 && v.z.abs() < 1e-9;
+        let w = if rolling { Vec3::new(0.0, 0.0, 1.0).cross(v) / radius } else { Vec3::ZERO };
+        sim.set_free(BallState { r, v, w });
         for fd in sim.f.iter_mut() {
             fd.role = Role::Idle;
             fd.target = fd.pos;
@@ -15483,8 +15490,11 @@ mod tests {
             let d = from.norm();
             let (w, b) = (world(from, Vec3::ZERO, cut_spot(d), v), direct_time(v, d, Cut::Relay));
             // 0.04 s since the rule-book infield (the relay's throw bounces across surface edges;
-            // 0.034 s at 300 ft); the plain throw does not reach.
-            assert!((w - b).abs() < 0.04, "home from {ft} ft past the relay man at {v}: world {w:.3} s, belief {b:.3} s");
+            // 0.034 s at 300 ft); the plain throw does not reach. 0.06 s since the bounced throw
+            // slides before it rolls (2026-12-09, physics-spec §9.2): 0.054 s at 300 ft. Over
+            // 270-330 ft at 34-40 m/s the table misses the world by up to 0.076 s now and did
+            // by up to 0.088 s before (its 5-m steps against surface edges; not new).
+            assert!((w - b).abs() < 0.06, "home from {ft} ft past the relay man at {v}: world {w:.3} s, belief {b:.3} s");
         }
     }
 
@@ -17199,7 +17209,9 @@ mod tests {
     // Agent-models §5.1, the gate (Opus bounce-track review P2-1, P3-2). A fielder whose
     // rolling estimate has gone wrong keeps the ball: grounders and low liners to the outfield
     // over a grid of directions, 10 plays of draws each, every outfielder tracking it. Half a
-    // second after the ball begins to roll, each estimate is told the ball has stopped (its
+    // second after the ball reaches the ground to stay (the first roll segment, which since
+    // 2026-12-09 is the slide's start for a ball still slipping, physics-spec §9.2), each
+    // estimate is told the ball has stopped (its
     // velocity zero and sure, as a rolling estimate that stopped itself early is), while the
     // ball rolls on. Against where the ball truly is, along his line of sight: (1) he keeps his
     // track (no fall to the snapshot read, which before put a ball at rest at the wall 19 m
