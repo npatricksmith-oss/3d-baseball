@@ -1227,6 +1227,18 @@ fn tight_turn_speed() -> f64 {
     m::sqrt(RUNNER_A_LAT * TIGHT_TURN_RADIUS_M)
 }
 
+/// The most speed a runner off the path may have at coordinate `u` from a bag he goes on past
+/// (he runs the line and turns at the bag) and still make that turn: the tight turn by the bag,
+/// braking at no more than `BRAKE` before it; infinite once past it (agent-models §6.2; Opus
+/// decide-before-bag review P1-1: off the path he took the bag as a square corner at 7.25 m/s).
+fn tight_cap(u: f64) -> f64 {
+    if u >= 0.0 {
+        return f64::INFINITY;
+    }
+    let vt = tight_turn_speed();
+    m::sqrt(vt * vt + 2.0 * BRAKE * -u)
+}
+
 /// The radius of the two bends of his swing out before a base he rounds and back in after it,
 /// m [E, unsourced: no measurement of the swing was found]. The swing takes him
 /// `ROUND_RADIUS_M`·(1 − 1/√2) outside the line, where the quarter circle through the bag
@@ -1353,7 +1365,8 @@ fn round_tick(rp: &RoundPath, u: f64, v: f64, v_max: f64, tau: f64, wide: (bool,
     let mut nv = v + (v_max - v) * (DT / tau);
     // Held to the bends from where the tick ends too, so that he never enters one faster.
     let ahead = u + nv * DT / if on_path { rp.lam(u, wide.0, wide.1) } else { 1.0 };
-    let cap = rp.cap(u, wide.0, wide.1).min(rp.cap(ahead, wide.0, wide.1));
+    // Off the path he turns tight at the bag (`tight_cap`).
+    let cap = if on_path { rp.cap(u, wide.0, wide.1).min(rp.cap(ahead, wide.0, wide.1)) } else { tight_cap(u).min(tight_cap(ahead)) };
     if nv > cap {
         nv = cap.max(v - BRAKE * DT).min(nv);
     }
@@ -1391,8 +1404,8 @@ fn run_time_rounding(s: f64, to: f64, v0: f64, v_max: f64, tau: f64, path: Optio
             None => wide_prev.is_some(),
         };
         let wide_out = b < 3 && ((b + 1) as f64) * BASE_L < to - 1e-6;
-        // Already past where the swing starts, off the path: he runs the line and turns at the
-        // bag (as his legs do), held to the bends' speed up to it.
+        // Already past where the swing starts, off the path: he runs the line and turns tight
+        // at the bag (as his legs do, `tight_cap`).
         let on_path = mine.is_some() || wide_in || at <= bs - rp.w + 0.3;
         let wide_out = wide_out && on_path;
         let wide = (wide_in, wide_out);
@@ -4998,12 +5011,21 @@ impl<'a> Sim<'a> {
         // rest starts from rest. Before (2026-12-09, docs/calibration/2026-12-09-decide-before-
         // bag.md) every fielder started from rest: a runner nearing second read a ball rolling
         // a few metres past a charging outfielder as going to the wall.
+        // A ball is fielded where a fielder plausibly gets to it, by his catch read's own test
+        // and doubts (`runner_catch_read`: the glove's reach `RUNNER_CATCH_SIGMA_M`, the
+        // fielder's speed `FIELDER_SPEED_SPREAD_MPS`; plausible at `RUNNER_CATCH_CONFIDENCE`).
+        // With one central point (Opus decide-before-bag review P2-1) his read of a ball 1 m off
+        // in his look at 60 m had it roll past the outfielder about to glove it, 3-5 s late.
         let reaches = |t: f64, b: Vec3| {
+            let dt = t - self.t;
             self.f.iter().any(|fd| {
                 let to = Vec3::new(b.x - fd.pos.x, b.y - fd.pos.y, 0.0);
-                let d = to.norm() - REACH;
-                let v0 = if to.norm() > 1e-6 { (fd.vel.x * to.x + fd.vel.y * to.y) / to.norm() } else { 0.0 };
-                d <= 0.0 || run_dist_from(t - self.t, v0, TYPICAL_SPEED, 0.9) >= d
+                let d = to.norm();
+                let v0 = if d > 1e-6 { (fd.vel.x * to.x + fd.vel.y * to.y) / d } else { 0.0 };
+                let typical = run_dist_from(dt, v0, TYPICAL_SPEED, 0.9);
+                let speed_m = run_dist_from(dt, v0, TYPICAL_SPEED + FIELDER_SPEED_SPREAD_MPS, 0.9) - typical;
+                let sigma = m::sqrt(RUNNER_CATCH_SIGMA_M * RUNNER_CATCH_SIGMA_M + speed_m * speed_m);
+                phi((REACH + typical - d) / sigma) >= 1.0 - RUNNER_CATCH_CONFIDENCE
             })
         };
         let mut t = self.t + 0.05;
@@ -5019,9 +5041,12 @@ impl<'a> Sim<'a> {
         // get to it there (before, a flat second after it stopped, whoever it was).
         let (rest, _) = pred.at(end);
         let rest = Vec3::new(rest.x, rest.y, 0.0);
+        if beyond_reach_over_wall(self.inp.field, rest) > 0.0 {
+            return None;
+        }
         let mut t = end.max(self.t + 0.05);
         while t <= end + 10.0 {
-            if beyond_reach_over_wall(self.inp.field, rest) <= 0.0 && reaches(t, rest) {
+            if reaches(t, rest) {
                 return Some((t, rest));
             }
             t += DT;
@@ -9592,7 +9617,9 @@ impl<'a> Sim<'a> {
             return;
         }
         let vt = tight_turn_speed();
-        if r.v <= vt {
+        // A runner ahead not yet clear of the next base: he decides on the bag, as before
+        // (review P3-3: the look set him waiting while still running).
+        if r.v <= vt || self.base_uncleared_ahead(k, g + 1) {
             return;
         }
         let u = r.s - g as f64 * BASE_L;
@@ -9633,9 +9660,9 @@ impl<'a> Sim<'a> {
         let t_run = match r.set_start {
             // Going from a tag-up: the same start his legs will run (§6.4).
             Some(leave) => tag_up_time(self.inp.tag_up, (leave - self.t).max(0.0), d_run, r.vmax, r.tau),
-            // Coming round a bag on his path (his look before it), by the path he will run
-            // round it: the same legs (agent-models §6.2, `run_time_rounding`).
-            None if r.direction > 0.0 && r.round_bag.is_some() && r.s < at_base as f64 * BASE_L => {
+            // Coming to a bag (his look before it), by the way he will run round it, on the
+            // path or turning tight off it: the same legs (agent-models §6.2, `run_time_rounding`).
+            None if r.direction > 0.0 && r.v > 0.0 && r.s < at_base as f64 * BASE_L => {
                 run_time_rounding(r.s, next as f64 * BASE_L, r.v, r.vmax, r.tau, r.round_bag.map(|b| (b, r.wide_in)))
             }
             // From his own speed now, by the law his legs run (a runner arriving at a base
@@ -9864,7 +9891,9 @@ impl<'a> Sim<'a> {
         // moving that way; moving the other way the time includes the stop, as the movement
         // step makes him brake (`run_time_from`, the same laws and `BRAKE`).
         let v_fwd = r.direction * r.v;
-        let t_on = run_time_from(d_on, v_fwd, r.vmax, r.tau);
+        // Going on, by the rest of the path round the bag behind him if he is on it (review
+        // P3-7): the same legs.
+        let t_on = if v_fwd > 0.0 { run_time_rounding(r.s, next as f64 * BASE_L, v_fwd, r.vmax, r.tau, r.round_bag.map(|b| (b, r.wide_in))) } else { run_time_from(d_on, v_fwd, r.vmax, r.tau) };
         let t_back = run_time_to_stop(d_back, -v_fwd, r.vmax, r.tau);
         // Unforced, he must beat the tag at either base, not only the ball.
         let tag_s = self.inp.tag_up.typical_tag_s;
@@ -10369,9 +10398,11 @@ impl<'a> Sim<'a> {
                             lam = rp.lam(u, r.wide_in, false);
                             rp.cap(u, r.wide_in, false).min(rp.cap(u + signed * DT / lam, r.wide_in, false))
                         }
+                        // Off the path (too late for its swing): he runs the line and turns
+                        // tight at the bag (Opus decide-before-bag review P1-1).
                         None if (1..=3).contains(&nb) && rounds => {
                             let u = prev - nb as f64 * BASE_L;
-                            rp.cap(u, false, false).min(rp.cap(u + signed * DT, false, false))
+                            tight_cap(u).min(tight_cap(u + signed * DT))
                         }
                         None => f64::INFINITY,
                     };
@@ -10522,6 +10553,8 @@ impl<'a> Sim<'a> {
                 if r.round_bag.is_some_and(|b| (r.s - b as f64 * BASE_L).abs() < 1e-6) {
                     r.round_bag = None;
                 }
+                // At rest he may look before the next bag again (review P3-4).
+                r.early_look = None;
             }
         }
     }

@@ -37,6 +37,7 @@ fn base_xy(base: u8) -> bb_math::Vec3 {
         1 => bb_math::Vec3::new(h, h, 0.0),
         2 => bb_math::Vec3::new(0.0, 2.0 * h, 0.0),
         3 => bb_math::Vec3::new(-h, h, 0.0),
+        // Home (0 and 4).
         _ => bb_math::Vec3::ZERO,
     }
 }
@@ -86,7 +87,19 @@ fn every_out_is_called_promptly_and_close_plays_at_once() {
                             // the line (agent-models §6.2). Seed 5 play 90 since 2026-12-09: the
                             // batter back from his turn at first, tagged 0.57 m short of the bag
                             // by the margin, drawn 2.2 m from it.
-                            assert!((d - c.margin_s * 8.2).abs() < 1.5 + 2.2, "seed {seed} play {}: runner {d:.2} m from base {} but margin {:.2} s", s.play, c.base, c.margin_s);
+                            // Off the line only when drawn off it (review P3-1): his distance from
+                            // the nearest base line through the bag.
+                            let b = base_xy(c.base);
+                            let off_line = [base_xy(c.base - 1), base_xy(c.base + 1)]
+                                .into_iter()
+                                .map(|o| {
+                                    let u = (o - b).normalized();
+                                    let w = p - b;
+                                    (w - u * w.dot(u)).norm()
+                                })
+                                .fold(f64::INFINITY, f64::min);
+                            let width = if off_line > 0.05 { 2.2 } else { 0.0 };
+                            assert!((d - c.margin_s * 8.2).abs() < 1.5 + width, "seed {seed} play {}: runner {d:.2} m from base {} but margin {:.2} s", s.play, c.base, c.margin_s);
                             checked_margin += 1;
                         }
                     }
