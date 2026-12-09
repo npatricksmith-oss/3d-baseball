@@ -60,4 +60,11 @@ Runner rates (`examples/runner_rates`, 600 games, seed 0, main → branch):
 | Tag from third, 0 / 1 out | 84 / 81% | 84 / 80% | 75–80% |
 | Outs after a catch, per team-game | 0.037 | 0.041 | |
 
+1,800 games (seeds 0–1799): runner from first scores on a double 30.4 → 32.0% (out 2.9 → 2.9%), by outs 16.7 / 21.2 / 44.7 → 19.7 / 24.4 / 44.0%; tag from third 0 / 1 out 76.0 / 79.0 → 76.7 / 78.2%; outs after a catch 0.030 → 0.034 per team-game.
+
 Standard run: runs 3.37 [3.48] → 3.44 [3.46].
+
+## 5. Tests
+
+- `LATE_READ_RAIL_FLOOR` 0.4 → 0.25. Three balls at the railing (two foul flies at the seats, the 77° pop-up turned 10°; spins far from typical) read 0.26–0.28 for a second or two in mid-flight. He holds partway on them; he never reads them as dropping (cut-off 0.2).
+- `tests/partway_hold.rs`: the pinned play (seed 0 play 69) now gives back 1.89 m once (bar 1.5): one real change of read larger than `HOLD_BAND_M`. Over games he rocks less than on main (300 games, held runners giving back over 1.5 m: main 7%, branch 6%, branch without the band 11%). The test now counts over 40 games: under 9.5% (6.8% with the band, 12% without).
