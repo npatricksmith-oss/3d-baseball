@@ -191,7 +191,6 @@ Check the code again before starting one.
 - [ ] B3. Game settings screen, with team selection [W6].
 - [~] B4. Player and team statistics [W11]: box score and batting lines exist; no statistics screens.
 - [ ] B5. "Fielder's choice" is used too freely (`classify_bip` in `sim/crates/bb_game/src/game.rs`, after OBR 9.05). Audit a few hundred such plays, fix with the errors work, and make the text say what happened.
-- [?] **Sound effects (owner, 2026-12-09; M8 audio, PLAN §12).** The client has no sound. Wanted: bat on ball, mitt and glove, bounces, umpire calls, crowd. The timeline markers already give each moment. Research and sources: [docs/research/sound-effects.md](docs/research/sound-effects.md). **Q123 open:** where the sounds come from. Seed Audio (ByteDance) is not offered in the United States, needs speech in every prompt, and its licence for a sold game is unclear. Recommended: bat, glove and bounce sounds made in C++ from the physics; crowd and umpire clips from a paid generator or a free library, kept out of the public repository.
 - [ ] C1. Better crowds: today's sits still. C2. Player development and aging [W7], M7; [research](docs/research/franchise-and-player-development.md). C3. Post-game highlights (disk retention of timelines, D9).
 
 ### Looks, later
@@ -214,10 +213,9 @@ Check the code again before starting one.
 - [ ] M6 policy and calibration: manager personalities, full tactic set, fatigue and bullpen use bands; define elapsed-time gaps for warm-up and fatigue (data-formats §2.2).
 - [ ] M6 explanations and replay: implement belief snapshots and explanation facts, then settle highlight retention and fact importance (data-formats §5.1, §5.5–§5.6).
 - [ ] **M7** League and season. Generate more parks and add a run-factor check (0.85–1.15) for each.
-- [ ] **M8** Presentation polish. Revisit the RAM upgrade before this.
+- [ ] **M8** Presentation polish, sound (Q123). RAM upgrade first.
 
-
-Exit gates are in [PLAN.md §14](PLAN.md#14-roadmap).
+Exit gates: [PLAN.md §14](PLAN.md#14-roadmap).
 
 ---
 
