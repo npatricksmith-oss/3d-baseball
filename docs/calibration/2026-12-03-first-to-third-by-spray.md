@@ -140,3 +140,16 @@ So the cause stands as in §7 and §11: the MLB ground ball reaches the outfield
 ## 13. Skid to roll built (2026-12-09)
 
 Built on the branch as physics-spec §9.2 "Skid to roll" (commit `a4742e5`). `kstate_roll` part 2 (straight-in grounders, 1,500 rpm topspin): reaching 250 ft 0.00–0.14 s later (100 mph at −3°: 2.73 → 2.82 s; 80 mph at −3°: 3.60 → 3.74 s; balls already rolling when they land, +7°, unchanged). `runner_timing`, 600 games: first to third 28 → 27% (noise), straight in CF 3%, RF 9%; straight-in grounders secured 3.03 → 3.07 s (CF), 2.90 → 2.97 s (RF). Standard run in the ledger. It corrects the physics; it does not close the gap.
+
+## 14. How much the unsourced sliding friction moves the result (2026-12-09, Opus review P2-1)
+
+The slide's friction is the bounce μ (0.45 grass, 0.55 dirt), an unsourced placeholder. Scratch builds with only the slide's μ scaled (not kept):
+
+| Slide μ | Runs seed 0 [1000] | GB hit | LD hit | 100 mph at −3°, to 250 ft | 80 mph at −3° |
+|---|---:|---:|---:|---:|---:|
+| no slide (main) | 3.32 [3.41] | .250 [.254] | .628 [.609] | 2.73 s | 3.60 s |
+| ×0.7 | 3.34 [3.42] | .252 [.254] | .624 [.603] | 2.76 | 3.68 |
+| ×1.0 (branch) | 3.28 [3.41] | .251 [.252] | .623 [.607] | 2.82 | 3.74 |
+| ×1.3 | 3.29 [3.37] | .252 [.247] | .624 [.609] | 2.86 | 3.78 |
+
+Every game measure stays within 300-game noise across the range; a straight-in grounder's arrival moves by ±0.04–0.06 s. The value matters little for games today.

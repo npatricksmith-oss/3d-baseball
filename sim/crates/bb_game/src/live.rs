@@ -17202,7 +17202,9 @@ mod tests {
     // Agent-models §5.1, the gate (Opus bounce-track review P2-1, P3-2). A fielder whose
     // rolling estimate has gone wrong keeps the ball: grounders and low liners to the outfield
     // over a grid of directions, 10 plays of draws each, every outfielder tracking it. Half a
-    // second after the ball begins to roll, each estimate is told the ball has stopped (its
+    // second after the ball reaches the ground to stay (the first roll segment, which since
+    // 2026-12-09 is the slide's start for a ball still slipping, physics-spec §9.2), each
+    // estimate is told the ball has stopped (its
     // velocity zero and sure, as a rolling estimate that stopped itself early is), while the
     // ball rolls on. Against where the ball truly is, along his line of sight: (1) he keeps his
     // track (no fall to the snapshot read, which before put a ball at rest at the wall 19 m
