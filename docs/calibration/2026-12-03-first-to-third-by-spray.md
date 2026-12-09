@@ -116,3 +116,23 @@ The changes are within run-to-run noise (about ±1 point on first to third). Str
 | q01 | 71.2, −4° | 278 ft | 4.40 | 3.58 at 230 ft |
 
 At the same exit velocity, launch angle and depth, the MLB ball reaches the outfielder 0.5–1.4 s later in five of six plays (q09 by about 0.5 s, allowing for its shallower pickup). So the gap is on the ball's way through the infield and onto the grass, as §7 said, now with launch angle held equal. The lab bounce data (§9–§10) do not show a faster bounce. What is left without a source is how a fast, low ball slows in grass: the sim's hard grounder hops three times in the first 20–35 m and then "rolls" at 25–30 m/s at a constant 0.28 g; a ball whose lower part runs through the grass blades at that speed may lose much more. No measurement of that was found (searches of turf literature: ball-roll tests are at 2–5 m/s).
+
+## 12. Remeasured on main `d3af1b0` (2026-12-09)
+
+Since §11: outfielders' and infielders' start (0.15 s), curved base paths, corner gather, the measured infield exchange. `runner_timing` (600 games; its one-throw-per-release check removed, since a release can now come without a throw choice of its own) against Savant 2024 singles (April–September, same script):
+
+| Took third | MLB 2024 | Sim |
+|---|---:|---:|
+| All outfield singles | 34% (5,042) | 28% (1,290) |
+| LF / CF / RF | 17 / 37 / 46% | 22 / 27 / 33% |
+| CF straight in | 21% | 3% |
+| RF straight in / toward CF | 32 / 45% | 7 / 22% |
+| RF toward the line, LF toward the line | 63, 20% | 75, 32% |
+
+Straight-in races, sim median (benchmark throw): CF grounders secured 3.03 s, liners 2.96 s; RF 2.90 / 3.15 s; held runner would lose by 0.7–1.0 s. The actual catch-to-release on these plays is 0.98–1.05 s when the runner holds (MLB video, of-throw-video §1: 1.01 s), so the benchmark's 0.85 s overstates the margin by about 0.15 s; the exchange is not the gap.
+
+**Trial: the bounce fitted to the survey's MLB fields only** (Brosnan & McNitt 2005, Tables 1 and 9: MLB skinned 0.539, mean of 4; MLB turf 0.430, mean of 2; the fit uses all fields, 0.562 / 0.479). Ploughing p 0.0114 (dirt) and 0.0218 (grass); pooled 0.61/0.44 rad check 0.813 against 0.822 measured (passes). Straight-in grounders secured 0.07 s later; first to third 28% unchanged, straight in CF 1%, RF 6%. Not kept: no effect.
+
+**Skid-to-roll.** When a hopping ball is switched to rolling (`ROLL_VZ`), its horizontal speed is kept and its spin is set to rolling. A sphere that still slips at that moment (up to 12 m/s at the contact point for 100–105 mph grounders at −3° to +2°, `skid_probe`) should first slide at the surface's friction μ·g and end rolling at v − (2/7)·slip (I = 0.4·m·r²). Worked by hand for 100 mph at −3°: about 0.09 s later at 250 ft. A physics error, but too small to be the gap.
+
+So the cause stands as in §7 and §11: the MLB ground ball reaches the outfielder 0.5–1.4 s later at the same exit speed, launch and depth, and no measurement of how a fast, low ball slows over grass has been found. Liners straight in are short by a similar margin with a smaller pickup gap (about 0.2–0.3 s, of-throw-video §3), so part of the liner gap is not yet traced.

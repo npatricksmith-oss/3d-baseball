@@ -313,7 +313,11 @@ fn row(
         .iter()
         .filter(|c| matches!(c.action, "throw" | "return") && c.t >= secure)
         .collect();
-    assert_eq!(throws.len(), step.viz.released.len());
+    // A release can come without a throw choice of its own (e.g. a rundown flip); only the
+    // first throw after the secure is used here.
+    if throws.len() != step.viz.released.len() {
+        eprintln!("note: {} throw choices, {} releases", throws.len(), step.viz.released.len());
+    }
     let first_throw = throws.first();
     let (release, first_cutoff, speed) = first_throw.map_or((None, None, None), |c| {
         (Some(c.t), Some(c.through), release_speed(step, c.t))
