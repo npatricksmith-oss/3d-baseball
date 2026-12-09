@@ -56,3 +56,21 @@ Standard run, main `544df38` → branch `58f7fa0`, seeds 0–299 [1000–1299]: 
 No P1. **P2-1 (fixed):** at each look the runner works out his hold again from a fresh noisy read, and the hold moved about 0.8 m from look to look by noise alone. Running to each one at full speed, he rocked back and forth (runner from first on flies, two or more changes of direction while the ball is up: 21% on main, 45% on the first build). Now a later look's hold within `HOLD_BAND_M` = 1.0 m [E, unsourced] of his target leaves it where it is: 25% (the reviewer's probe), doubled off after a catch 13 → 8 of 600 games. Test `tests/partway_hold.rs`. **P2-2 (open):** held runners now leave the hold about 13 m off first, past where the curve round second starts (12.4 m), so 57% take second at the tight turn (4.7 m/s; 27% on main). A late join to the curve, a smaller swing that fits the ground left, is the fix; it changes every rounding runner, so it is a task of its own. **P2-3 (open, not caused here):** with none out the runner sent home from third is out on about a quarter of sends (12% on main; MLB about 6% of all sends); this change gives that rule more close races. **Q5 (advice):** the first look's catch score is the mean of eight read paths, not a chance; flies it scores 0.5–0.8 are caught 89–95% of the time, and 59% of doubles read above 0.2 at the first look. Calibrating it (and refitting the 0.2/0.8 cut-offs fitted on 2026-11-19 with this score) is the lever for the rest of the gap.
 
 After the fixes (`933a68b`): 657 tests pass. Standard run: runs 3.36 → 3.37 [3.46 → 3.48], the rest within noise (ledger row). `runner_rates` 1,800 games: runner from first scores on a double 27.5 → 30.4% (out 2.6 → 2.9%), by outs 13.0 / 14.6 / 44.7 → 17 / 21 / 45%; outs after a catch 0.032 → 0.030 per team-game. Held runners at second 4.83 → 4.22 s after contact (the MLB clip of a held runner: about 4.3 s).
+
+## 7. The turn at second (owner chose "fix the turn at second first")
+
+The review's P2-2: held runners now leave their spot about 13 m off first, past where the full swing round second starts, so 57% run the line and turn at the bag at the tight turn's 4.7 m/s, against 27% on main.
+
+**Built and measured** (`f25c645`, reverted in `3cba562`): a runner who means to go on once he is past the full swing's start takes a shorter swing from where he is: the same 2.2 m out, its two bends as tight as the ground left needs (bend radius ((l/2)² + (h/2)²)/h), down to bends as tight as the tight turn (about 10 m out), within his grip; legs, drawing and `run_time_rounding` alike. A test checked the drawn path (through the bag, never inside the diamond, sideways acceleration within 7 m/s²). Held runners through second: tight turns 57% → 28%, at second 4.22 → 4.32 s after contact. `runner_rates`, 1,800 games: runner from first scores on a double 30.4 → 29.5%; first to third 23.1 → 21.8%; second to home 57.7 → 55.1%; two-out runner from first home 45 → 43%. Every extra-base rate fell, away from MLB.
+
+**Why.** The tight turn does not cost time. A runner's time from where he is to where the path rejoins the next line (league runner, top 8.2 m/s):
+
+| Starts, m before the bag, at m/s | Late swing | Full path | Line and tight turn |
+|---|---:|---:|---:|
+| 15, 3 | 4.61 s | 4.60 s | 4.58 s |
+| 14, 3 | 4.48 | 4.46 | 4.44 |
+| 14, 6 | 4.23 | 4.22 | 4.19 |
+| 12, 7 | 4.12 | 3.88 | 3.87 |
+| 11, 8 | 4.07 | 3.70 | 3.68 |
+
+The line and tight turn is as fast as the full path and faster than any late swing, because it is charged no extra length: it is drawn as a square corner at the bag. A rule that let the runner take the faster of the two would almost never choose the swing. So the slower speed through second does not make these runners later home; it shows only as a square corner on screen. The real fault is that the tight turn is too cheap: a 3.2 m turn that touches the bag needs a small swing about 0.9 m out and some extra length. Pricing it right would make it slower, not faster, so it cannot close the gap to MLB. The late swing is not kept.
