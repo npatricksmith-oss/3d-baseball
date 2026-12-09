@@ -19226,10 +19226,15 @@ mod tests {
         out
     }
 
-    /// The least noise-free read of a catch at the railing in the late-read tests: the build
-    /// gives 0.43 at the least (2026-11-23); before review P3-5 the floor was the advance
-    /// cut-off, 0.2, which would have let a regression to a hold pass.
-    const LATE_READ_RAIL_FLOOR: f64 = 0.4;
+    /// The least noise-free read of a catch at the railing in the late-read tests: above the
+    /// advance cut-off (0.2), so he never reads a railing catch as a drop. It was 0.4 from
+    /// 2026-11-23 (review P3-5; the build gave 0.43 at the least) while his curve doubt was the
+    /// outfielders' wide prior. With the curve doubt fitted to the real spread (2026-12-09,
+    /// docs/calibration/2026-12-09-catch-read-curve.md) three of the railing balls (two foul
+    /// flies at the seats and the 77° pop-up turned 10°, all far from the typical spin) read
+    /// 0.26-0.28 for a second or two mid-flight: he holds partway on them, then reads the
+    /// catch late in the flight.
+    const LATE_READ_RAIL_FLOOR: f64 = 0.25;
 
     /// The named plays of the late-catch note, as launched in the games (contact point,
     /// velocity m/s, spin rad/s), with the base of the runner traced and the fielder who caught
@@ -19434,8 +19439,8 @@ mod tests {
 
     // Review P3-5, the wall's side: the named balls that come down 5 m or more into the foul
     // seats, the fielder who caught the original standing at the railing in front of where it
-    // comes down. Early on the curve he cannot see could still bring it back (½·`CURVE_PRIOR`·t²
-    // is 19 m with 3.6 s to go), but over its last 1.5 s (looks at most 0.3 s before it comes
+    // comes down. Early on the curve he cannot see could still bring it back
+    // (`runner_curve_spread`), but over its last 1.5 s (looks at most 0.3 s before it comes
     // down) he reads it at his advance cut-off or below.
     #[test]
     fn a_runner_watching_a_ball_into_the_seats_reads_no_catch() {
