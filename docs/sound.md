@@ -1,0 +1,53 @@
+# Sound
+
+**Status (2026-12-09):** first build on branch `claude/project-thread-7q0vp6`, written in a cloud session with no Unreal Engine: not yet compiled or heard in the game. Owner ruling Q123 (2026-12-09): physical sounds are made in code from the play's speeds; voice clips stay outside the public repository. Background and sources: [research/sound-effects.md](research/sound-effects.md).
+
+## 1. Physical sounds (made in code)
+
+`client/Source/BaseballClient/BbSoundSynth.h` makes each sound from numbers the timeline already holds. It is plain C++ with no Unreal code, so `client/Tools/sound/build.sh` compiles it, runs its checks and writes a listening set of WAV files (to `client/Saved/SoundPreview/`).
+
+| Sound | When | Made from | What changes it |
+| :-- | :-- | :-- | :-- |
+| Bat on ball | contact (`contact_s`) | where the ball met the bat (from the timeline's bat and ball at contact), exit speed, pitch speed | A hit in the sweet zone gives the sharp "crack"; off the end or in on the hands the bat's bending modes ring (duller, buzzing). Louder the harder the two meet. A foul tip is a quiet tick. |
+| Catcher's mitt | each catch by the catcher | the ball's speed into the mitt | A fastball "pops"; a slow ball thuds. |
+| Fielder's glove | each other catch | the ball's speed into the glove | Softer than the mitt. |
+| Ball on the ground | each bounce found in the ball's path | its speed, grass or dirt (where it lands) | |
+| Ball on the wall | where the ball turns back in the air beyond 60 m | its speed | A padded thump. |
+| Slide | each drawn slide (from 0.42 s before the bag) | | The body going down, a dirt scrape, the foot on the bag. |
+
+**The bat's physics.** A wood bat's first bending mode is at about 150–170 Hz and its second at 350–750 Hz; the sweet zone, 12.7–17.8 cm (5–7 in) from the barrel end, lies between the two modes' nodes, so a hit there hardly sets the bat ringing (Russell, [Acoustics of Baseball Bats](https://www.acs.psu.edu/drussell/bats/papers/AcousticsToday_Winter2017_Russell.pdf), Acoustics Today, Winter 2017). The synth uses a free–free beam's mode shapes; its nodes for a 34 in bat (11.4 cm and 19.4 cm) bracket Russell's sweet zone (a check in `sound_tool`). The third and fourth mode frequencies, all decay times, the crack's band and every loudness curve are set by ear [E].
+
+## 2. When each sound plays
+
+`ABbDirector::NoteSounds` lists the pitch's sounds when it comes up (after the catches, the umpires' signals and the slides). Each frame plays the sounds whose time the play has just passed. Nothing plays while paused, when the play runs faster than 2x, or when it jumps (a replay starts the count again from where it is). `-BbNoSound` turns sound off; `-BbVolume=0.5` sets the level. The unattended picture and timing checks (`-RenderOffscreen`, the strips) have no sound.
+
+Fielders' calls: on a ball caught in the air at least 2.5 s after contact, the man who takes it calls for it (1.2 s after contact, or 2.2 s before the catch if later), and the nearest other fielder within 20 m of the catch, and not much further from it than the caller, answers 0.45 s later. This is the client's choice: the sim's own calls between fielders are not in the timeline.
+
+## 3. Voice clips (kept outside the repository)
+
+The client reads every WAV file under the client's `Sounds` folder (client/Sounds, made by you; or the folder given by `-BbSounds=<dir>`) at start. That folder is in `.gitignore`. A clip missing is silent. Several takes of one line are `name.wav`, `name_1.wav`, `name_2.wav`, …; one is picked for each call, the same one on a replay. WAV: 16- or 24-bit PCM or 32-bit float, any rate, mono or stereo (mixed to mono). Trim silence at the start: a clip plays the moment the call is made.
+
+| File | Line (suggested) | When |
+| :-- | :-- | :-- |
+| `umpire/strike.wav` | "Strike!" / "Steee-rike!" | a called or swinging strike, a foul tip, not strike three |
+| `umpire/strike_three.wav` | "Strike three!" / "Yer out!" | a strikeout (falls back to `strike`) |
+| `umpire/ball.wav` | "Ball." | a ball (also the fallback for the next five) |
+| `umpire/ball_low.wav` | "No, down low." / "Down." | a ball that missed most below the zone |
+| `umpire/ball_high.wav` | "Up." / "High." | most above it |
+| `umpire/ball_inside.wav` | "Inside." | most toward the batter |
+| `umpire/ball_outside.wav` | "Outside." / "Off the plate." | most away from the batter |
+| `umpire/ball_four.wav` | "Ball four. Take your base." | a walk |
+| `umpire/hit_by_pitch.wav` | "He's hit! Take your base." | a hit batter |
+| `umpire/out.wav` | "Out!" / "He's out!" | every out at a base or a caught fly |
+| `umpire/safe.wav` | "Safe!" | a play on a runner who was not out |
+| `umpire/foul.wav` | "Foul ball!" | a foul ball, as it is called |
+| `fielder/i_got_it.wav` | "I got it! I got it!" / "Mine!" | the fielder taking a long fly or pop-up |
+| `fielder/take_it.wav` | "Take it!" / "You!" | the man he calls off |
+
+A phone recording works: speak each line two or three times, cut each take into its own file, and convert, e.g. `ffmpeg -i strike.m4a -ac 1 -ar 48000 umpire/strike.wav`.
+
+## 4. Not done yet
+
+- Crowd: a bed of crowd noise and its reactions to the play (PLAN §12: "crowd reacting to leverage").
+- The bat's whoosh on a miss, the ball off the backstop, a broken bat, the catcher's throw back to the pitcher.
+- Sound for the warning track (the wall's ground is grass in the bounce sounds).

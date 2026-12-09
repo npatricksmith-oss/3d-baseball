@@ -1,6 +1,6 @@
 # Sound effects: what the game needs and where the sounds can come from
 
-**Date:** 2026-12-09. **Status:** research only; no sound is built. **Q123 ruled 2026-12-09 (owner chose the recommendation in §5):** bat, glove, mitt and bounce sounds made in C++ from the physics; crowd and umpire clips kept outside the public repository, loaded if present.
+**Date:** 2026-12-09. **Status:** research only; no sound is built. **Q123 ruled 2026-12-09 (owner chose the recommendation in §5):** bat, glove, mitt and bounce sounds made in C++ from the physics; crowd and umpire clips kept outside the public repository, loaded if present. The build: [../sound.md](../sound.md).
 
 ## 1. What the game has now
 
