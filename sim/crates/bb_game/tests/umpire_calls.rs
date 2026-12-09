@@ -80,7 +80,13 @@ fn every_out_is_called_promptly_and_close_plays_at_once() {
                             // is where the margin measures him: seed 0 play 17, the batter caught
                             // returning to first, was recorded at second until 2026-11-15.)
                             let d = (p - base_xy(c.base)).norm();
-                            assert!((d - c.margin_s * 8.2).abs() < 1.5, "seed {seed} play {}: runner {d:.2} m from base {} but margin {:.2} s", s.play, c.base, c.margin_s);
+                            // A runner who rounded a bag is drawn on his curve, up to
+                            // 7.5 × (1 − 1/√2) = 2.2 m wide of the line, and cutting back in to
+                            // the bag on a blend that ends at it; his margin counts the way along
+                            // the line (agent-models §6.2). Seed 5 play 90 since 2026-12-09: the
+                            // batter back from his turn at first, tagged 0.57 m short of the bag
+                            // by the margin, drawn 2.2 m from it.
+                            assert!((d - c.margin_s * 8.2).abs() < 1.5 + 2.2, "seed {seed} play {}: runner {d:.2} m from base {} but margin {:.2} s", s.play, c.base, c.margin_s);
                             checked_margin += 1;
                         }
                     }

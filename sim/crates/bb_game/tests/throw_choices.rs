@@ -1076,12 +1076,16 @@ fn a_single_judged_in_the_air_gives_way_to_a_cutoff_man_who_stays() {
 /// toward first (seed 6 play 6) and 2° toward third (seed 3 play 63), the premise holds again.
 /// Since the runners' first read moved from 0.5 s to 0.25 s after contact, 2026-12-06, the
 /// runner from first holds a moment longer for the catch on seed 6 play 6; turned 9° toward
-/// first (8° and less: the throw comes first; 11° and more: nobody fields it), it holds again.)
+/// first (8° and less: the throw comes first; 11° and more: nobody fields it), it holds again.
+/// Since a runner decides before the bag, 2026-12-09, the runner from first on seed 3 play 63
+/// stops at second: he reaches it 0.2 s before the centre fielder fields the ball, and his read
+/// of the loose ball now counts the fielder's run toward it, so he no longer goes on. Turned
+/// 2–10° either way, an infielder fields it. That play is left out; seed 6 play 6 keeps the rule.)
 #[test]
 fn a_runner_from_first_passing_second_keeps_the_first_baseman_at_first() {
     let _old_if = old_if_start();
     let _old = old_of_start();
-    for (label, text, by_of) in [("seed 6 play 6 turned 9°", turned(include_str!("fixtures/a4/6-6.json"), 9.0, None), 9), ("seed 3 play 63", include_str!("fixtures/a4/3-63.json").to_string(), 8)] {
+    for (label, text, by_of) in [("seed 6 play 6 turned 9°", turned(include_str!("fixtures/a4/6-6.json"), 9.0, None), 9)] {
         let text = text.as_str();
         let (out, ticks) = replay_jobs(text);
         let &(t_fielded, by) = out.secured.first().expect("the ball is fielded");
