@@ -3030,6 +3030,8 @@ void ABbDirector::NoteSounds()
 	{
 		return;
 	}
+	// For the check that sounds end (docs/sound.md §2): near 0 between pitches.
+	UE_LOG(LogBb, Log, TEXT("BB_SOUND_PLAYING play=%u playing=%d"), Current.Info.play_index, Audio->NumPlaying());
 	const BbPlayInfo& Info = Current.Info;
 	const float End = Info.duration_s;
 	const uint64 Base = ((uint64)Info.play_index << 16) ^ 0x5bd1e995ull;
@@ -3081,7 +3083,6 @@ void ABbDirector::NoteSounds()
 		C.B = 0.9f * Info.release_speed_mps;
 		C.C = 0.15f;
 		C.D = 0.86f;
-		C.bFlag = Info.pitch_call == 5;
 		if (SampleDrawn(Current, FMath::Max(0.f, Info.contact_s - 0.5f * SimTickS), F) && F.has_bat)
 		{
 			const FVector Knob(F.bat_knob[0], F.bat_knob[1], F.bat_knob[2]), Tip(F.bat_tip[0], F.bat_tip[1], F.bat_tip[2]), Ball(F.ball[0], F.ball[1], F.ball[2]);
@@ -3118,29 +3119,68 @@ void ABbDirector::NoteSounds()
 		SoundCues.Add(C);
 	}
 
-	// The ball on the ground and against the wall, from its path: a bounce where it was coming
-	// down and goes up again near the ground, the wall where it turns back in the air.
+	// The ball on the ground and against the walls, from its path (sampled each sim step):
+	// a bounce where it was coming down and goes up again, at the moment its incoming line
+	// reaches the ground; a wall where it is within reach of one of the park's wall pieces and
+	// its run along the ground turns back or loses half its speed.
 	{
 		const BbPark& Field = Sim->Park();
-		const double Mound = Field.rubber_m > 1.0 ? Field.rubber_m : 18.44;
-		auto Surface = [&](double X, double Y)
+		// The infield dirt, as bb_physics::ground::Field::dirt_at has it (its constants, feet
+		// converted): the home circle, the mound, the cut-outs round the bases, the base paths,
+		// and in fair ground the skin out to the grass line.
+		auto Dirt = [&](double X, double Y)
 		{
-			const double U = (X + Y) / UE_SQRT_2, V = (Y - X) / UE_SQRT_2; // along the first- and third-base lines
-			if (FVector2D(X, Y - Mound).Size() < 2.74 || FVector2D(X, Y).Size() < 3.96)
+			constexpr double Ft = 0.3048, Line = 90.0 * Ft, HomeC = 8.5 / 12.0 * Ft, HomeR = 13.0 * Ft, MoundC = 59.0 * Ft, MoundR = 9.0 * Ft;
+			constexpr double CutR = 13.0 * Ft, PathHalf = 3.0 * Ft, GrassIn = 3.0 * Ft, GrassIn1B = 2.0 * Ft, PlateC = 60.75 * Ft;
+			const double Bl = Line / UE_SQRT_2;
+			auto Near = [&](double Cx, double Cy, double R) { return FVector2D(X - Cx, Y - Cy).Size() < R; };
+			if (Near(0.0, HomeC, HomeR) || Near(0.0, MoundC, MoundR) || Near(Bl, Bl, CutR) || Near(0.0, 2.0 * Bl, CutR) || Near(-Bl, Bl, CutR))
 			{
-				return 1; // the mound, the circle round home
+				return true;
 			}
-			if (U > 0.9 && U < 26.5 && V > 0.9 && V < 26.5)
+			const double U = (Y + X) / UE_SQRT_2, W = (Y - X) / UE_SQRT_2;
+			auto On = [&](double A) { return A >= -PathHalf && A <= Line + PathHalf; };
+			if ((W >= -PathHalf && W <= GrassIn1B && On(U)) || (FMath::Abs(U) <= PathHalf && On(W)) || (FMath::Abs(U - Line) <= PathHalf && On(W)) || (FMath::Abs(W - Line) <= PathHalf && On(U)))
 			{
-				return 0; // the infield grass
+				return true;
 			}
-			return FVector2D(X, Y - Mound).Size() < Field.dirt_radius_m ? 1 : 0;
+			if (Y < FMath::Abs(X))
+			{
+				return false;
+			}
+			const bool bInnerGrass = W > GrassIn1B && U > GrassIn && U < Line - GrassIn && W < Line - GrassIn;
+			return !bInnerGrass && FVector2D(X, Y - PlateC).Size() < Field.dirt_radius_m;
 		};
+		// How far the point is from the nearest wall piece (the closed loop of the park's
+		// boundary, bb_ffi.h BbPark), m, and that piece's top.
+		auto WallGap = [&](double X, double Y, double& Top)
+		{
+			double Best = 1e9;
+			const uint32 N = FMath::Min<uint32>(Field.n_wall, BB_PARK_MAX_WALL);
+			for (uint32 I = 0; I < N; ++I)
+			{
+				if (Field.wall[I].top_m <= 0.f)
+				{
+					continue; // a dugout's opening: no wall there
+				}
+				const FVector2D A(Field.wall[I].from[0], Field.wall[I].from[1]), B(Field.wall[(I + 1) % N].from[0], Field.wall[(I + 1) % N].from[1]);
+				const FVector2D D = B - A;
+				const double S = D.SizeSquared() > 0.0 ? FMath::Clamp(FVector2D::DotProduct(FVector2D(X, Y) - A, D) / D.SizeSquared(), 0.0, 1.0) : 0.0;
+				const double G = (FVector2D(X, Y) - (A + S * D)).Size();
+				if (G < Best)
+				{
+					Best = G;
+					Top = Field.wall[I].top_m;
+				}
+			}
+			return Best;
+		};
+		constexpr double BallR = 0.0366;
 		const float Step = SimTickS;
 		const float From = bContact ? Info.contact_s + 0.04f : 0.3f;
 		FVector P0 = FVector::ZeroVector, P1 = FVector::ZeroVector;
-		bool bHave0 = false, bHave1 = false;
-		bool bHeld1 = true;
+		bool bHave0 = false, bHave1 = false, bHeld0 = true, bHeld1 = true;
+		float LastWall = -1.f;
 		int32 Salt = 300;
 		for (float T = From; T <= End; T += Step)
 		{
@@ -3151,28 +3191,35 @@ void ABbDirector::NoteSounds()
 			}
 			const FVector P(F.ball[0], F.ball[1], F.ball[2]);
 			const bool bHeld = F.holder >= 0;
-			if (bHave0 && bHave1 && !bHeld && !bHeld1)
+			if (bHave0 && bHave1 && !bHeld && !bHeld1 && !bHeld0)
 			{
 				const FVector VIn = (P1 - P0) / Step, VOut = (P - P1) / Step;
 				const FVector2D HIn(VIn.X, VIn.Y), HOut(VOut.X, VOut.Y);
-				if (P1.Z < 0.3 && VIn.Z < -1.0 && VOut.Z > 0.2 * -VIn.Z)
+				// The ground: down, then up, low enough that the turn was the ground's.
+				if (VIn.Z < -1.0 && VOut.Z > 0.0 && FMath::Min(P0.Z, P1.Z) < 0.6)
 				{
-					FBbSoundCue C = Cue(T - Step, EBbSound::Bounce, ToUE(P1.X, P1.Y, P1.Z), Salt++);
+					// When the incoming line reaches the ground (no earlier than the step before).
+					const double Back = FMath::Clamp((P1.Z - BallR) / -VIn.Z, 0.0, (double)Step);
+					const FVector Hit = P1 - VIn * Back;
+					FBbSoundCue C = Cue(T - Step - (float)Back, EBbSound::Bounce, ToUE(Hit.X, Hit.Y, BallR), Salt++);
 					C.A = (float)VIn.Size();
-					C.Surface = Surface(P1.X, P1.Y);
+					C.Surface = Dirt(Hit.X, Hit.Y) ? 1 : 0;
 					SoundCues.Add(C);
 				}
-				else if (P1.Z > 0.3 && HIn.Size() > 3.0 && FVector2D::DotProduct(HIn, HOut) < 0.0 && P1.Size() > 60.0)
+				double Top = 0.0;
+				const double Gap = WallGap(P1.X, P1.Y, Top);
+				if (HIn.Size() > 2.0 && Gap < 1.0 && P1.Z < Top + 0.5 && T - LastWall > 0.3f
+					&& (FVector2D::DotProduct(HIn, HOut) < 0.0 || HOut.Size() < 0.5 * HIn.Size()))
 				{
 					FBbSoundCue C = Cue(T - Step, EBbSound::Bounce, ToUE(P1.X, P1.Y, P1.Z), Salt++);
 					C.A = (float)HIn.Size();
 					C.Surface = 2;
 					SoundCues.Add(C);
+					LastWall = T;
 				}
 			}
-			P0 = P1; bHave0 = bHave1;
-			P1 = P; bHave1 = true;
-			bHeld1 = bHeld;
+			P0 = P1; bHave0 = bHave1; bHeld0 = bHeld1;
+			P1 = P; bHave1 = true; bHeld1 = bHeld;
 		}
 	}
 
@@ -4949,6 +4996,7 @@ void ABbDirector::Tick(float DeltaSeconds)
 				SoundT = PlayTime;
 			}
 			const float Rate = bRush ? FMath::Max(Speed, RushSpeed) : Speed;
+			Audio->Prune();
 			if (PlayTime > SoundT && PlayTime - SoundT <= SoundJumpS && Rate <= SoundMaxSpeed && !bReset)
 			{
 				Audio->PlayBetween(SoundCues, SoundT, PlayTime);

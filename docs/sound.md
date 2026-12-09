@@ -11,15 +11,15 @@
 | Bat on ball | contact (`contact_s`) | where the ball met the bat (from the timeline's bat and ball at contact), exit speed, pitch speed | A hit in the sweet zone gives the sharp "crack"; off the end or in on the hands the bat's bending modes ring (duller, buzzing). Louder the harder the two meet. A foul tip is a quiet tick. |
 | Catcher's mitt | each catch by the catcher | the ball's speed into the mitt | A fastball "pops"; a slow ball thuds. |
 | Fielder's glove | each other catch | the ball's speed into the glove | Softer than the mitt. |
-| Ball on the ground | each bounce found in the ball's path | its speed, grass or dirt (where it lands) | |
-| Ball on the wall | where the ball turns back in the air beyond 60 m | its speed | A padded thump. |
+| Ball on the ground | each bounce found in the ball's path (down, then up; timed where its incoming line meets the ground) | its speed, grass or dirt (the sim's own infield dirt, `bb_physics::ground::Field::dirt_at`, copied) | |
+| Ball on a wall | within 1 m of one of the park's wall pieces (fence, side walls, backstop) and its run turns back or halves | its speed | A padded thump. |
 | Slide | each drawn slide (from 0.42 s before the bag) | | The body going down, a dirt scrape, the foot on the bag. |
 
-**The bat's physics.** A wood bat's first bending mode is at about 150–170 Hz and its second at 350–750 Hz; the sweet zone, 12.7–17.8 cm (5–7 in) from the barrel end, lies between the two modes' nodes, so a hit there hardly sets the bat ringing (Russell, [Acoustics of Baseball Bats](https://www.acs.psu.edu/drussell/bats/papers/AcousticsToday_Winter2017_Russell.pdf), Acoustics Today, Winter 2017). The synth uses a free–free beam's mode shapes; its nodes for a 34 in bat (11.4 cm and 19.4 cm) bracket Russell's sweet zone (a check in `sound_tool`). The third and fourth mode frequencies, all decay times, the crack's band and every loudness curve are set by ear [E].
+**The bat's physics.** A wood bat's first bending mode is at about 150–170 Hz and its second at 350–750 Hz; the sweet zone, 12.7–17.8 cm (5–7 in) from the barrel end, lies between the two modes' nodes, so a hit there hardly sets the bat ringing (Russell, [Acoustics of Baseball Bats](https://www.acs.psu.edu/drussell/bats/papers/AcousticsToday_Winter2017_Russell.pdf), Acoustics Today, Winter 2017). The synth uses a free–free beam's mode shapes; its nodes for a 34 in bat (11.4 cm and 19.4 cm) bracket Russell's sweet zone (a check in `sound_tool`). The tool's other checks test only that each sound moves the right way (louder when faster, brighter on the sweet spot, a fast pitch pops), not that it matches a recording. The third and fourth mode frequencies, all decay times, the crack's band and every loudness curve are set by ear [E].
 
 ## 2. When each sound plays
 
-`ABbDirector::NoteSounds` lists the pitch's sounds when it comes up (after the catches, the umpires' signals and the slides). Each frame plays the sounds whose time the play has just passed. Nothing plays while paused, when the play runs faster than 2x, or when it jumps (a replay starts the count again from where it is). `-BbNoSound` turns sound off; `-BbVolume=0.5` sets the level. The unattended picture and timing checks (`-RenderOffscreen`, the strips) have no sound.
+`ABbDirector::NoteSounds` lists the pitch's sounds when it comes up (after the catches, the umpires' signals and the slides). Each frame plays the sounds whose time the play has just passed. Nothing plays while paused, when the play runs faster than 2x, or when it jumps more than 0.5 s (a replay starts the count again from where it is). Each sound is stopped once its length has passed, and at most 48 play at once (the oldest stops); the log line `BB_SOUND_PLAYING` at each pitch shows how many are playing, which should be near 0. `-BbNoSound` turns sound off; `-BbVolume=0.5` sets the level. The unattended picture and timing checks (`-RenderOffscreen`, the strips) have no sound.
 
 Fielders' calls: on a ball caught in the air at least 2.5 s after contact, the man who takes it calls for it (1.2 s after contact, or 2.2 s before the catch if later), and the nearest other fielder within 20 m of the catch, and not much further from it than the caller, answers 0.45 s later. This is the client's choice: the sim's own calls between fielders are not in the timeline.
 
@@ -51,3 +51,4 @@ A phone recording works: speak each line two or three times, cut each take into 
 - Crowd: a bed of crowd noise and its reactions to the play (PLAN §12: "crowd reacting to leverage").
 - The bat's whoosh on a miss, the ball off the backstop, a broken bat, the catcher's throw back to the pitcher.
 - Sound for the warning track (the wall's ground is grass in the bounce sounds).
+- The bounce and wall sounds are found from the ball's path, not from the sim's own contacts; a sim export of its ground and wall contacts would remove the guess (review 2026-12-09 P2-2).

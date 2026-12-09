@@ -65,9 +65,37 @@ int32 UBbAudio::NumClips() const
 	return N;
 }
 
+void UBbAudio::Prune()
+{
+	const double Now = FPlatformTime::Seconds();
+	for (int32 I = Playing.Num() - 1; I >= 0; --I)
+	{
+		UAudioComponent* C = Playing[I];
+		// (Kept until its length has passed whatever IsPlaying says: a sound just started may
+		// not show as playing yet.)
+		if (!C || Now >= StopAt[I])
+		{
+			if (C)
+			{
+				C->Stop();
+			}
+			Playing.RemoveAt(I);
+			StopAt.RemoveAt(I);
+		}
+	}
+	while (Playing.Num() > MaxPlaying)
+	{
+		if (UAudioComponent* C = Playing[0])
+		{
+			C->Stop();
+		}
+		Playing.RemoveAt(0);
+		StopAt.RemoveAt(0);
+	}
+}
+
 void UBbAudio::PlayBetween(const TArray<FBbSoundCue>& Cues, float From, float To)
 {
-	Playing.RemoveAll([](const TObjectPtr<UAudioComponent>& C) { return !C || !C->IsPlaying(); });
 	for (const FBbSoundCue& Cue : Cues)
 	{
 		if (Cue.T > From && Cue.T <= To)
@@ -140,5 +168,7 @@ void UBbAudio::PlaySamples(const std::vector<float>& Samples, int32 Rate, const 
 	if (C)
 	{
 		Playing.Add(C);
+		StopAt.Add(FPlatformTime::Seconds() + Wave->Duration + 0.1);
+		Prune();
 	}
 }

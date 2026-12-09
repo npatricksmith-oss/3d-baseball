@@ -418,9 +418,9 @@ private:
 	float SoundT = 0.f;
 	uint32 SoundPlay = MAX_uint32;
 	/** No sound when the play runs faster than this (the speed keys), or jumps further than
-	 *  SoundJumpS in one frame (a replay, a skip to the next pitch). */
+	 *  SoundJumpS in one frame (a skip; a long frame, such as a hitch, still plays its sounds). */
 	static constexpr float SoundMaxSpeed = 2.f;
-	static constexpr float SoundJumpS = 0.25f;
+	static constexpr float SoundJumpS = 0.5f;
 	/** A fielder calls for a ball in the air at least this long, s, and a man within this of
 	 *  where it is taken (and not much further from it than the caller) answers, cm. */
 	static constexpr float CallMinHangS = 2.5f;

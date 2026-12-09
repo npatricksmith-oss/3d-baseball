@@ -49,6 +49,11 @@ public:
 	float Volume = 1.f;
 	/** How many voice clips were found. */
 	int32 NumClips() const;
+	/** Stops each sound once its length has passed (a procedural wave may not end by itself)
+	 *  and the oldest above MaxPlaying. Call every frame. */
+	void Prune();
+	int32 NumPlaying() const { return Playing.Num(); }
+	static constexpr int32 MaxPlaying = 48;
 
 private:
 	void Play(const FBbSoundCue& Cue);
@@ -60,4 +65,6 @@ private:
 	/** The sounds now playing, kept from the garbage collector until they end. */
 	UPROPERTY()
 	TArray<TObjectPtr<UAudioComponent>> Playing;
+	/** When each of Playing is to stop (real time, s, FPlatformTime::Seconds). */
+	TArray<double> StopAt;
 };
