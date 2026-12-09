@@ -4690,6 +4690,13 @@ impl<'a> Sim<'a> {
         let radius = self.inp.env.ball.radius;
         if phase == Phase::Roll {
             let vh = Vec3::new(v.x, v.y, 0.0);
+            // He knows the wall as in every other read of the ball (physics-spec §9.5): a roll
+            // that reaches it comes off it (Opus wall-balls review P1-1).
+            if vh.norm() > 0.0 {
+                let mut p = bb_physics::ground::roll_path(self.inp.env, self.inp.field, Vec3::new(r.x, r.y, radius), vh, roll_less, self.t, AGENT_DT);
+                p.bounces.insert(0, (self.t, r.x, r.y));
+                return p;
+            }
             let segments = if vh.norm() > 0.0 {
                 bb_physics::ground::roll_from(self.inp.field, Vec3::new(r.x, r.y, radius), vh, roll_less, self.t, radius)
             } else {
@@ -8899,7 +8906,7 @@ impl<'a> Sim<'a> {
             if at_wall {
                 // The throw reached a wall in the air (physics-spec §9.5): off it, or over it
                 // and out of play.
-                match wall_contact(self.inp.field, s, self.inp.env.ball.radius) {
+                match wall_contact(self.inp.field, s, &self.inp.env.ball) {
                     (WallContact::Out, _) => {
                         // A throw over the wall is dead as it crosses. Its flight into the
                         // seats is for playback only.
@@ -24828,7 +24835,10 @@ mod tests {
                 }
             }
         }
-        assert!(gathered >= 2, "only {gathered} balls gathered: the plays do not test the gather");
+        // Since he foresees the carom (wall-balls review P1) he meets most balls that reach the
+        // wall coming back off it, toward him, where there is nothing to gather; of these plays
+        // one is still a ball he runs down rolling away (was 3 when he read a dead stop).
+        assert!(gathered >= 1, "no ball gathered: the plays do not test the gather");
     }
 
     /// agent-models §5.5, the crow hop's gain is a set throw's: coming through toward first at

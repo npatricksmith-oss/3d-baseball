@@ -103,46 +103,71 @@ track by the wall in the Willi Castro clip).
   caroms by the same solver: it comes back at 0.35 of its speed into the wall, its forward roll
   lifts it 2/7 of that speed up the wall (a short hop), and along the wall it keeps most of its speed.
   Then it bounces and rolls by the usual laws.
-- **The fielder** is unchanged: his prediction of a rolling ball (`fly_estimate` through `roll_from`)
-  has it stop dead at the wall, and a wall touch ends his track, after which he reads the ball by the
-  snapshot read (agent-models §5.1, *A wall carom*). He does not foresee how it comes off; he sees it.
-
-Tried and not kept: the fielder's prediction of a rolling ball includes the exact carom
-(`roll_path`, trial). The slow pickups vanish (corner and gap doubles 88 m+ at 6.0 s or later: 3.8%;
-matched clips 3%, MLB 21%), and the runner from first scores on a double 19.7% (600 games). A fielder
-who knows exactly how every ball comes off every part of the wall is better than the MLB clips show.
+- **The fielder** (first build, `e758220`): his prediction of a rolling ball (`fly_estimate` through
+  `roll_from`) had it stop dead at the wall. A wall touch ends his track, after which he reads the
+  ball by the snapshot read (agent-models §5.1, *A wall carom*).
+- **The fielder after the review** (2026-12-09, Opus review P1): the first build was not one belief.
+  Only his read of a ball already rolling had it stop dead; his read of a ball in the air, the
+  snapshot read and the runners' reads all foresaw the exact carom. So he ran to a spot the ball
+  never stopped at, while the runners knew where it went. Now his rolling read also caroms the ball
+  (`ground::roll_path`), and every read is the same belief. The slow pickups of the first build were
+  this error, so most of the first build's gain is gone (§5).
+- **A ball held at the wall** (review P2-1): a ball that meets a wall again within 0.05 s of its last
+  carom stops there (`WALL_HOLD_S` [E]). Along the curved fence the first build caromed up to 40
+  times in 0.1 s and could end its path still moving; the review's stress probe (58,476 paths) now
+  ends every path at rest or out of play.
+- **Wall contact uses the ball's own size and weight** (review P3-2), not a fixed radius.
 
 ## 5. Effect
 
 `wall_balls`, 300 games: doubles and triples fielded 88 m or more, 30° or more off centre:
 
-| | main | wall built |
-|---|---:|---:|
-| Doubles in 300 games (fielded 70 m+) | 807 | 974 |
-| Corner/gap doubles, pickup deciles 10/50/90%, s | 4.72 / 5.18 / 5.67 | 4.65 / 5.20 / 6.67 |
-| same, share at 6.0 s or later | 4.7% | 23.2% |
+| | main | first build | after review |
+|---|---:|---:|---:|
+| Doubles in 300 games (fielded 70 m+) | 807 | 974 | 873 |
+| Corner/gap doubles and triples, pickup deciles 10/50/90%, s | 4.72 / 5.18 / 5.70 | 4.67 / 5.20 / 6.68 | 4.65 / 5.07 / 5.55 |
+| same, share at 6.0 s or later | 4.6% | 21.7% | 3.6% |
+
+(Recomputed 2026-12-09 from the saved CSVs, doubles and triples together; the first figures here,
+4.7% and 23.2%, used a slightly different cut.)
 
 600 games, seeds 0-599 (`examples/extra_base_rates -- 600 0`), main `d3af1b0` → branch:
 
-| | main | wall built | MLB |
-|---|---:|---:|---:|
-| Runner from first scores on a double | 105/509 = 20.6% | 156/601 = 26.0% | 38.1% |
-| First to third on a single | 503/2368 = 21.2% | 474/2266 = 20.9% | 30.9% |
-| Second to home on a single | 627/1144 = 54.8% | 625/1152 = 54.3% | 61.7% |
-| Singles / doubles / triples / home runs | 6015 / 1596 / 35 / 1045 | 5853 / 1897 / 48 / 1040 | |
-| Doubles per team-game | 1.33 | 1.58 | 1.64 (2024) |
+| | main | first build | after review | MLB |
+|---|---:|---:|---:|---:|
+| Runner from first scores on a double | 105/509 = 20.6% | 156/601 = 26.0% | 109/557 = 19.6% | 38.1% |
+| First to third on a single | 503/2368 = 21.2% | 474/2266 = 20.9% | 544/2371 = 22.9% | 30.9% |
+| Second to home on a single | 627/1144 = 54.8% | 625/1152 = 54.3% | 654/1175 = 55.7% | 61.7% |
+| Singles / doubles / triples / home runs | 6015 / 1596 / 35 / 1045 | 5853 / 1897 / 48 / 1040 | 5987 / 1750 / 58 / 1032 | |
+| Doubles per team-game | 1.33 | 1.58 | 1.46 | 1.64 (2024) |
 
-Standard run (300 games, seeds 0 [1000]): runs 3.32 → 3.47 [3.41 → 3.56]; K% 19.5 → 19.4 [19.4 → 19.5];
-reached on BIP 29.3 → 29.6% [29.5 → 30.1%]; GB hit .250 → .252 [.254 → .255]; LD .628 → .637
-[.609 → .622]; FB .075 → .079 [.080 → .082]; no rules warnings.
+Standard run (300 games, seeds 0 [1000]), main → after review: runs 3.32 → 3.42 [3.41 → 3.39];
+K% 19.5 → 19.4 [19.4 → 19.6]; reached on BIP 29.3 → 29.8% [29.5 → 30.0%]; GB hit .250 → .251
+[.254 → .253]; LD .628 → .641 [.609 → .623]; FB .075 → .082 [.080 → .082]; no rules warnings.
+(First build: runs 3.47 [3.56].)
 
-Reading: about 300 singles in 600 games become doubles, the runner from first scores on a double
-more often (+5.4 points, about two standard errors), and doubles per game come to about the MLB rate.
-The runner's rate is still 12 points under MLB.
+Reading: with one belief, about 150 singles in 600 games become doubles (balls that roll to the wall
+now come off it, and a fielder who ran to the wall must turn), and triples rise. The runner from first
+on a double is back at main's rate (19.6%, within noise of 20.6%): the first build's +5.4 points came
+from the fielder's wrong read, not from the wall. So the wall is not the cause of the 18-point gap to
+MLB on that play. The first-to-third rate rises 1.7 points (about one standard error).
+
+**The slow-pickup tail (review P2-3).** MLB's 21% at 6.0 s or later rests on 4 of 19 clips, three of
+them timed at exactly 6.0 s; with 19 clips the share fits anything from about 5% to 25%. The sim's
+3.6% is at the low edge of that, so the tail is not a firm gap.
 
 ## 6. Open
 
 - Wall padding e_n and μ have no source; the warning track is not built (its surface would slow a
   ball before the wall, physics-spec §9.1 has a placeholder row).
-- How well a real outfielder foresees a carom is not measured: the built fielder foresees none of a
-  rolling ball's carom and fits the slow tail of 19 clips better than one who foresees it exactly.
+- How well a real outfielder foresees a carom is not measured. He now foresees it from his own
+  estimate of the roll (same belief as his other reads); a fielder who misjudges caroms would need a
+  sourced error, not a dead stop.
+- Hard caroms depend on the missing warning track and on rolling speeds: 25% of rolling balls meet
+  the wall at 17 m/s or more (review P2-2). A ball rolling at 20-35 m/s into the left-field taper can
+  climb it and go over fair (stress probe only, none in 300 games; review P3-3).
+- The deep-ball relay rule reads the outfielder's distance while the ball is still in the air
+  (review P3-1): compare with his spot before the pitch, and then restore the 105 mph fixture in
+  `throw_choices` (seed 5 play 60, re-pinned at 0.93).
+- The runner from first on a double (19.6% vs MLB 38.1%) needs another cause: the runner's choices,
+  or how fast balls reach the corner.
