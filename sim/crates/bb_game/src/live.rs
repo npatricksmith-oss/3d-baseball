@@ -1254,6 +1254,12 @@ const SWING_RADIUS_M: f64 = 12.0;
 /// from a base he rounded before (`wide_in`) he is already `h` out and skips the swing out;
 /// going on wide to round the next base too (`wide_out`) he skips the swing back. On each
 /// stretch he runs `lam` metres for each metre of his coordinate.
+/// A runner who means to go on past a bag only once he is already past where the full swing
+/// starts (`RoundPath::w`), a held runner leaving his partway spot or one deciding late, takes
+/// a shorter swing out that starts where he is: the same `h` out, its two bends as tight as
+/// that ground needs (Opus partway-run review 2026-12-09 P2-2; owner's choice). The `*_in`
+/// fields are the swing into the bag, the plain ones the full swing (and the swing back out,
+/// which is always full).
 struct RoundPath {
     r: f64,
     a: f64,
@@ -1264,6 +1270,11 @@ struct RoundPath {
     arc: f64,
     lam_s: f64,
     lam_c: f64,
+    big_r_in: f64,
+    phi_in: f64,
+    w_in: f64,
+    arc_in: f64,
+    lam_s_in: f64,
 }
 
 fn round_path() -> RoundPath {
@@ -1274,15 +1285,43 @@ fn round_path() -> RoundPath {
     let phi = m::acos(1.0 - h / (2.0 * big_r));
     let ls = 2.0 * big_r * m::sin(phi);
     let arc = big_r * phi;
-    RoundPath { r, a, h, big_r, phi, w: a + ls, arc, lam_s: 2.0 * arc / ls, lam_c: r * core::f64::consts::FRAC_PI_2 / (2.0 * a) }
+    let w = a + ls;
+    let lam_s = 2.0 * arc / ls;
+    RoundPath { r, a, h, big_r, phi, w, arc, lam_s, lam_c: r * core::f64::consts::FRAC_PI_2 / (2.0 * a), big_r_in: big_r, phi_in: phi, w_in: w, arc_in: arc, lam_s_in: lam_s }
+}
+
+/// The path round a bag for a runner whose swing in starts `w_in` before it (`Runner::swing_w`):
+/// the full path when that is the full swing's start, otherwise a swing whose two bends, each
+/// taking him `h/2` out over half of the `w_in − a` metres, have the radius that ground gives.
+fn round_path_in(w_in: f64) -> RoundPath {
+    let mut rp = round_path();
+    if w_in == rp.w {
+        return rp;
+    }
+    let ls = w_in - rp.a;
+    rp.phi_in = 2.0 * m::atan2(rp.h, ls);
+    rp.big_r_in = ((0.5 * ls) * (0.5 * ls) + (0.5 * rp.h) * (0.5 * rp.h)) / rp.h;
+    rp.arc_in = rp.big_r_in * rp.phi_in;
+    rp.w_in = w_in;
+    rp.lam_s_in = 2.0 * rp.arc_in / ls;
+    rp
+}
+
+/// The shortest swing in a runner past the full swing's start may still take, m: the one
+/// whose bends are as tight as the tight turn (`TIGHT_TURN_RADIUS_M`); nearer the bag he runs
+/// the line and turns tight at it (`tight_cap`). From R = ((l/2)² + (h/2)²)/h.
+fn late_swing_min_w() -> f64 {
+    let rp = round_path();
+    rp.a + 2.0 * m::sqrt(TIGHT_TURN_RADIUS_M * rp.h - 0.25 * rp.h * rp.h)
 }
 
 impl RoundPath {
     /// His stretches about the bag: (from u, to u, metres run per metre of u, bend radius).
     fn stretches(&self, wide_in: bool, wide_out: bool) -> [(f64, f64, f64, f64); 5] {
         let mid = 0.5 * (self.w + self.a);
+        let mid_in = 0.5 * (self.w_in + self.a);
         let none = (0.0, 0.0, 1.0, f64::INFINITY);
-        let s_in = if wide_in { [none, none] } else { [(-self.w, -mid, self.lam_s, self.big_r), (-mid, -self.a, self.lam_s, self.big_r)] };
+        let s_in = if wide_in { [none, none] } else { [(-self.w_in, -mid_in, self.lam_s_in, self.big_r_in), (-mid_in, -self.a, self.lam_s_in, self.big_r_in)] };
         let s_out = if wide_out { [none, none] } else { [(self.a, mid, self.lam_s, self.big_r), (mid, self.w, self.lam_s, self.big_r)] };
         [s_in[0], s_in[1], (-self.a, self.a, self.lam_c, self.r), s_out[0], s_out[1]]
     }
@@ -1308,10 +1347,17 @@ impl RoundPath {
     /// Where he is at coordinate `u`, in the bag's frame.
     fn at(&self, u: f64, wide_in: bool, wide_out: bool) -> (f64, f64) {
         if u > self.a {
-            // The way out is the way in's mirror image in the bisector: (x, y) → (−y, −x).
-            let (x, y) = self.at(-u, wide_out, wide_in);
+            // The way out is the full swing in's mirror image in the bisector: (x, y) → (−y, −x).
+            let (x, y) = self.at_in(-u, wide_out, (self.w, self.big_r, self.phi, self.arc, self.lam_s));
             return (-y, -x);
         }
+        self.at_in(u, wide_in, (self.w_in, self.big_r_in, self.phi_in, self.arc_in, self.lam_s_in))
+    }
+
+    /// `at` up to the end of the quarter circle's first half, with the swing in `sw` (its start,
+    /// bend radius, bend angle, bend length and metres per metre of `u`).
+    fn at_in(&self, u: f64, wide_in: bool, sw: (f64, f64, f64, f64, f64)) -> (f64, f64) {
+        let (w, big_r, phi, arc, lam_s) = sw;
         if u >= -self.a {
             let q = -core::f64::consts::FRAC_PI_2 + (u + self.a) / (2.0 * self.a) * core::f64::consts::FRAC_PI_2;
             return (-self.a + self.r * m::cos(q), self.a + self.r * m::sin(q));
@@ -1319,18 +1365,18 @@ impl RoundPath {
         if wide_in {
             return (u, -self.h);
         }
-        if u <= -self.w {
+        if u <= -w {
             return (u, 0.0);
         }
-        let l = (u + self.w) * self.lam_s;
-        let (rr, phi) = (self.big_r, self.phi);
-        if l <= self.arc {
+        let l = (u + w) * lam_s;
+        let (rr, phi) = (big_r, phi);
+        if l <= arc {
             let th = l / rr;
-            (-self.w + rr * m::sin(th), -rr + rr * m::cos(th))
+            (-w + rr * m::sin(th), -rr + rr * m::cos(th))
         } else {
-            let p1 = (-self.w + rr * m::sin(phi), -rr * (1.0 - m::cos(phi)));
+            let p1 = (-w + rr * m::sin(phi), -rr * (1.0 - m::cos(phi)));
             let c2 = (p1.0 + rr * m::sin(phi), p1.1 + rr * m::cos(phi));
-            let q = phi - (l - self.arc) / rr;
+            let q = phi - (l - arc) / rr;
             (c2.0 - rr * m::sin(q), c2.1 - rr * m::cos(q))
         }
     }
@@ -1380,9 +1426,9 @@ fn round_tick(rp: &RoundPath, u: f64, v: f64, v_max: f64, tau: f64, wide: (bool,
 /// wide between two bags he rounds. The straight runs by the speed law, until the path's cap
 /// ([`RoundPath::cap`]) binds or the bends start; round the bag his legs' own ticks
 /// ([`round_tick`]). `path`: the bag whose path he is on now and whether he came to it wide
-/// (`Runner::round_bag`, `Runner::wide_in`).
-fn run_time_rounding(s: f64, to: f64, v0: f64, v_max: f64, tau: f64, path: Option<(u8, bool)>) -> f64 {
-    let rp = round_path();
+/// (`Runner::round_bag`, `Runner::wide_in`, `Runner::swing_w`).
+fn run_time_rounding(s: f64, to: f64, v0: f64, v_max: f64, tau: f64, path: Option<(u8, bool, f64)>) -> f64 {
+    let full = round_path();
     let (mut at, mut v, mut t) = (s, v0, 0.0);
     if v < 0.0 {
         // Stop first (as `run_dist_from`), giving ground.
@@ -1396,21 +1442,28 @@ fn run_time_rounding(s: f64, to: f64, v0: f64, v_max: f64, tau: f64, path: Optio
         let bs = b as f64 * BASE_L;
         let mine = path.filter(|p| p.0 == b);
         let ahead = bs > at + 1e-6;
-        if !((ahead || (mine.is_some() && at < bs + rp.w)) && bs < to - 1e-6) {
+        if !((ahead || (mine.is_some() && at < bs + full.w)) && bs < to - 1e-6) {
             continue;
         }
         let wide_in = match mine {
-            Some((_, w)) => w,
+            Some((_, w, _)) => w,
             None => wide_prev.is_some(),
         };
         let wide_out = b < 3 && ((b + 1) as f64) * BASE_L < to - 1e-6;
-        // Already past where the swing starts, off the path: he runs the line and turns tight
-        // at the bag (as his legs do, `tight_cap`).
-        let on_path = mine.is_some() || wide_in || at <= bs - rp.w + 0.3;
+        // Already past where the full swing starts, he takes a shorter one from where he is
+        // (as his legs do, `round_path_in`); nearer the bag than the shortest, he runs the line
+        // and turns tight at the bag (`tight_cap`).
+        let late = mine.is_none() && !wide_in && at > bs - full.w + 0.3 && at <= bs - late_swing_min_w();
+        let rp = match mine {
+            Some((_, _, w)) => round_path_in(w),
+            None if late => round_path_in(bs - at),
+            None => round_path(),
+        };
+        let on_path = mine.is_some() || wide_in || late || at <= bs - rp.w + 0.3;
         let wide_out = wide_out && on_path;
         let wide = (wide_in, wide_out);
         // The straight run up to where the cap binds or the bends start, whichever is first.
-        let zone = bs - if wide_in { rp.a } else { rp.w };
+        let zone = bs - if wide_in { rp.a } else { rp.w_in };
         if at < zone {
             let speed = |tt: f64| v_max - (v_max - v) * m::exp(-tt / tau);
             let t_zone = run_time_from(zone - at, v, v_max, tau);
@@ -1450,10 +1503,10 @@ fn run_time_rounding(s: f64, to: f64, v0: f64, v_max: f64, tau: f64, path: Optio
 
 /// Where a runner at path coordinate `s` on base `b`'s path is (agent-models §6.2), or `None`
 /// off its reach.
-fn round_pos(b: u8, wide_in: bool, s: f64) -> Option<Vec3> {
-    let rp = round_path();
+fn round_pos(b: u8, wide_in: bool, swing_w: f64, s: f64) -> Option<Vec3> {
+    let rp = round_path_in(swing_w);
     let u = s - b as f64 * BASE_L;
-    let from = if wide_in { -(BASE_L - rp.a) } else { -rp.w };
+    let from = if wide_in { -(BASE_L - rp.a) } else { -rp.w_in };
     if !(1..=3).contains(&b) || u < from || u >= rp.w {
         return None;
     }
@@ -2410,6 +2463,9 @@ struct Runner {
     round_bag: Option<u8>,
     /// He came to `round_bag`'s path wide from the base before, which he rounded too.
     wide_in: bool,
+    /// Where his swing in to `round_bag` started, m before the bag: `RoundPath::w`, or less
+    /// when he took the path late (`round_path_in`).
+    swing_w: f64,
     /// Cutting in from his path to a bag at `.1` (path coordinate), from `.0` where he was
     /// `.2` off the line: drawn off the line in proportion to what is left.
     blend: Option<(f64, f64, Vec3)>,
@@ -5277,7 +5333,7 @@ impl<'a> Sim<'a> {
                 if b > 4 {
                     break;
                 }
-                let at = t0 + run_time_rounding(s, b as f64 * BASE_L, v0, r.vmax, r.tau, if s == r.s { r.round_bag.map(|b| (b, r.wide_in)) } else { None });
+                let at = t0 + run_time_rounding(s, b as f64 * BASE_L, v0, r.vmax, r.tau, if s == r.s { r.round_bag.map(|b| (b, r.wide_in, r.swing_w)) } else { None });
                 let v = self.advance_values(k, b - 1, at);
                 let v = if b == next { v } else { bb_agents::running::AdvanceValues { hold: self.advance_values(k, start, at).hold, ..v } };
                 value = value.max(best(chance(self.pickup_time_to(k, b, at, pred) + tag_b - at), &v));
@@ -9509,7 +9565,7 @@ impl<'a> Sim<'a> {
     /// cannot stop at it (agent-models §6.2, the turn).
     fn base_uncleared_ahead(&self, k: usize, b: u8) -> bool {
         let r = &self.r[k];
-        let mine = run_time_rounding(r.s, b as f64 * BASE_L, (r.direction * r.v).max(0.0), r.vmax, r.tau, r.round_bag.map(|b| (b, r.wide_in)));
+        let mine = run_time_rounding(r.s, b as f64 * BASE_L, (r.direction * r.v).max(0.0), r.vmax, r.tau, r.round_bag.map(|b| (b, r.wide_in, r.swing_w)));
         self.r.iter().any(|o| {
             // A runner ahead visibly running on through the base clears it for him if he will
             // be past it `FOLLOW_GAP_S` before this runner could be there: on his way home
@@ -9634,7 +9690,7 @@ impl<'a> Sim<'a> {
             return;
         }
         let d = match r.round_bag {
-            Some(b) if b == g => round_path().run_len(u, 0.0, r.wide_in, false),
+            Some(b) if b == g => round_path_in(r.swing_w).run_len(u, 0.0, r.wide_in, false),
             _ => -u,
         };
         // Where the tight turn's cap starts to hold him, with two ticks to spare.
@@ -9670,7 +9726,7 @@ impl<'a> Sim<'a> {
             // Coming to a bag (his look before it), by the way he will run round it, on the
             // path or turning tight off it: the same legs (agent-models §6.2, `run_time_rounding`).
             None if r.direction > 0.0 && r.v > 0.0 && r.s < at_base as f64 * BASE_L => {
-                run_time_rounding(r.s, next as f64 * BASE_L, r.v, r.vmax, r.tau, r.round_bag.map(|b| (b, r.wide_in)))
+                run_time_rounding(r.s, next as f64 * BASE_L, r.v, r.vmax, r.tau, r.round_bag.map(|b| (b, r.wide_in, r.swing_w)))
             }
             // From his own speed now, by the law his legs run (a runner arriving at a base
             // at speed carries it on; standing, it is a start from rest).
@@ -9900,7 +9956,7 @@ impl<'a> Sim<'a> {
         let v_fwd = r.direction * r.v;
         // Going on, by the rest of the path round the bag behind him if he is on it (review
         // P3-7): the same legs.
-        let t_on = if v_fwd > 0.0 { run_time_rounding(r.s, next as f64 * BASE_L, v_fwd, r.vmax, r.tau, r.round_bag.map(|b| (b, r.wide_in))) } else { run_time_from(d_on, v_fwd, r.vmax, r.tau) };
+        let t_on = if v_fwd > 0.0 { run_time_rounding(r.s, next as f64 * BASE_L, v_fwd, r.vmax, r.tau, r.round_bag.map(|b| (b, r.wide_in, r.swing_w))) } else { run_time_from(d_on, v_fwd, r.vmax, r.tau) };
         let t_back = run_time_to_stop(d_back, -v_fwd, r.vmax, r.tau);
         // Unforced, he must beat the tag at either base, not only the ball.
         let tag_s = self.inp.tag_up.typical_tag_s;
@@ -10354,7 +10410,7 @@ impl<'a> Sim<'a> {
                 // On his path his coordinate moves 1/lam as fast as he runs (review P3-2).
                 match r.round_bag {
                     Some(b) if (nxt - goal_s).abs() > 1e-9 => {
-                        let lam = round_path().lam(prev - b as f64 * BASE_L, r.wide_in, false);
+                        let lam = round_path_in(r.swing_w).lam(prev - b as f64 * BASE_L, r.wide_in, false);
                         (prev + (nxt - prev) / lam, v)
                     }
                     _ => (nxt, v),
@@ -10377,30 +10433,35 @@ impl<'a> Sim<'a> {
                 let rounds = (nb as u8) < r.goal || (nb as u8 == r.goal && ball_deep && thrown_to != Some(r.goal));
                 let goal = r.goal;
                 let rounds_at = |b: u8| b < goal || (b == goal && ball_deep && thrown_to != Some(goal));
-                let rp = round_path();
+                let full = round_path();
                 let mut lam = 1.0;
                 if signed > 0.0 && r.overrun == OverrunPhase::None {
-                    // He takes the path round the bag from where its swing starts; a runner who
-                    // decides to go on later runs the line and turns at the bag.
+                    // He takes the path round the bag from where its swing starts. A runner who
+                    // decides to go on later takes a shorter swing from where he is, while there
+                    // is room for one (`late_swing_min_w`); nearer, he runs the line and turns
+                    // at the bag.
                     if r.round_bag.is_none() && r.blend.is_none() && (1..=3).contains(&nb) && rounds {
                         let u = prev - nb as f64 * BASE_L;
-                        if u >= -rp.w && u < -rp.w + 0.3 {
-                            (r.round_bag, r.wide_in) = (Some(nb as u8), false);
+                        if u >= -full.w && u < -full.w + 0.3 {
+                            (r.round_bag, r.wide_in, r.swing_w) = (Some(nb as u8), false, full.w);
+                        } else if u >= -full.w + 0.3 && u <= -late_swing_min_w() {
+                            (r.round_bag, r.wide_in, r.swing_w) = (Some(nb as u8), false, -u);
                         }
                     }
                     if let Some(b) = r.round_bag {
                         let u = prev - b as f64 * BASE_L;
                         // Round the bag and going on past the next one too: he stays wide.
-                        if u >= rp.a && b < 3 && rounds_at(b + 1) {
-                            (r.round_bag, r.wide_in) = (Some(b + 1), true);
-                        } else if r.wide_in && u < -rp.a && !rounds_at(b) {
+                        if u >= full.a && b < 3 && rounds_at(b + 1) {
+                            (r.round_bag, r.wide_in, r.swing_w) = (Some(b + 1), true, full.w);
+                        } else if r.wide_in && u < -full.a && !rounds_at(b) {
                             // Wide, and now stopping at the bag: he cuts in to it.
-                            let off = round_pos(b, true, prev).map_or(Vec3::ZERO, |p| p - path_pos(prev));
+                            let off = round_pos(b, true, r.swing_w, prev).map_or(Vec3::ZERO, |p| p - path_pos(prev));
                             (r.round_bag, r.blend) = (None, Some((prev, b as f64 * BASE_L, off)));
                         }
                     }
                     // Held to the bends from where the tick ends too, so that he never enters
                     // one faster.
+                    let rp = round_path_in(r.swing_w);
                     let mut cap = match r.round_bag {
                         Some(b) => {
                             let u = prev - b as f64 * BASE_L;
@@ -10465,7 +10526,7 @@ impl<'a> Sim<'a> {
                     r.round_bag = None;
                 } else if mdir < 0.0 {
                     // Turning back on the path: he cuts in to the bag behind him.
-                    let off = round_pos(b, r.wide_in, prev).map_or(Vec3::ZERO, |p| p - path_pos(prev));
+                    let off = round_pos(b, r.wide_in, r.swing_w, prev).map_or(Vec3::ZERO, |p| p - path_pos(prev));
                     let target = ((r.s - 1e-9) / BASE_L).floor() * BASE_L;
                     (r.round_bag, r.blend) = (None, Some((prev, target, off)));
                 }
@@ -11662,7 +11723,7 @@ impl<'a> Sim<'a> {
         } else if let Some((from, target, off)) = r.blend {
             // Cutting in from his path to a bag (agent-models §6.2).
             runner_path_pos(r.start, r.s) + off * ((target - r.s) / (target - from)).clamp(0.0, 1.0)
-        } else if let Some(p) = r.round_bag.and_then(|b| round_pos(b, r.wide_in, r.s)) {
+        } else if let Some(p) = r.round_bag.and_then(|b| round_pos(b, r.wide_in, r.swing_w, r.s)) {
             p
         } else {
             runner_path_pos(r.start, r.s)
@@ -11911,6 +11972,7 @@ fn new_sim<'a>(inp: &'a LiveInput<'a>, st: &'a mut RulesState) -> Sim<'a> {
             over_m: 0.0,
             round_bag: None,
             wide_in: false,
+            swing_w: round_path().w,
             blend: None,
             dive_to: None,
             dive: None,
@@ -25380,7 +25442,7 @@ mod tests {
     /// fielder holding the ball deep (nothing new for him to look at), stepped until he is
     /// past `until` or stops: (the time taken, his speed as he crossed second, the hardest
     /// slowing of any step).
-    fn run_round_second(s0: f64, v: f64, goal: u8, until: f64) -> (f64, f64, f64, (f64, f64, Option<(u8, bool)>)) {
+    fn run_round_second(s0: f64, v: f64, goal: u8, until: f64) -> (f64, f64, f64, (f64, f64, Option<(u8, bool, f64)>)) {
         let fx: &'static Fixture = Box::leak(Box::new(fixture(&[(0x0007, 1)])));
         let inp = input(fx, vec![RunnerIn { id: fx.st.batter, base: 0, speed: 8.2, tau_s: bb_agents::running::LEAGUE_TAU_S }, RunnerIn { id: 0x0007, base: 1, speed: 8.2, tau_s: bb_agents::running::LEAGUE_TAU_S }]);
         let inp: &'static LiveInput<'static> = Box::leak(Box::new(inp));
@@ -25405,7 +25467,7 @@ mod tests {
                 break;
             }
         }
-        (sim.t - t0, at_second, hardest, (sim.r[1].s, sim.r[1].v, sim.r[1].round_bag.map(|b| (b, sim.r[1].wide_in))))
+        (sim.t - t0, at_second, hardest, (sim.r[1].s, sim.r[1].v, sim.r[1].round_bag.map(|b| (b, sim.r[1].wide_in, sim.r[1].swing_w))))
     }
 
     // Owner Q88 (agent-models §6.2, rounding a base; real path 2026-12-08, double-race note §9):
@@ -25420,7 +25482,7 @@ mod tests {
         let (t, at_second, hardest, (_, _, path)) = run_round_second(BASE_L, 8.2, 3, end);
         assert!(at_second <= vr + 2.0 * BRAKE * DT + 1e-9, "through second (the speed he carried into the crossing tick) at {at_second:.2} m/s, the bend's {vr:.2}");
         assert!(hardest <= BRAKE + 1e-6, "slowed at {hardest:.2} m/s²");
-        assert_eq!(path, Some((3, true)), "wide on to third");
+        assert_eq!(path, Some((3, true, rp.w)), "wide on to third");
         let straight = run_time_from(end - BASE_L, 8.2, 8.2, bb_agents::running::LEAGUE_TAU_S);
         assert!(t > straight + 0.05, "the curve cost {:.3} s", t - straight);
     }
@@ -25470,9 +25532,10 @@ mod tests {
     fn a_runner_rounding_a_bag_takes_the_time_planned_for_him_from_anywhere() {
         let tau = bb_agents::running::LEAGUE_TAU_S;
         // On home, rounding second and third: from before his swing at second (he takes the
-        // path, wide on to third) and from inside it (he runs the line and turns at the bag).
+        // path, wide on to third), from inside it (a shorter swing from where he is) and from
+        // nearer than the shortest swing (he runs the line and turns at the bag).
         let end = 3.0 * BASE_L + 1.0;
-        for s0 in [2.0 * BASE_L - 22.0, 2.0 * BASE_L - 14.0] {
+        for s0 in [2.0 * BASE_L - 22.0, 2.0 * BASE_L - 14.0, 2.0 * BASE_L - 12.0, 2.0 * BASE_L - 8.0] {
             let (t_all, _, _, _) = run_round_second(s0, 8.2, 4, end);
             for short in [12.0, 8.0, 4.0, 3.0, 2.0, 1.0, 0.5, 0.0, -3.0, -10.0] {
                 if 2.0 * BASE_L - short <= s0 {
@@ -25543,6 +25606,66 @@ mod tests {
             hardest = hardest.max(lat);
         }
         assert!(hardest <= RUNNER_A_LAT * 1.05, "sideways at {hardest:.2} m/s²");
+    }
+
+    // Opus partway-run review 2026-12-09 P2-2 (owner chose the fix): a runner who goes on from
+    // past where the full swing starts, as a held runner leaving his spot 13-14 m off first,
+    // takes a shorter swing from where he is: drawn through the bag, never inside the diamond,
+    // the same width out, never turning harder than his grip, and through second faster than
+    // the tight turn he took there before (4.73 m/s), as the bends that ground allows let him.
+    #[test]
+    fn a_runner_going_on_late_takes_a_shorter_swing_within_his_grip() {
+        let fx: &'static Fixture = Box::leak(Box::new(fixture(&[(0x0007, 1)])));
+        let tau = bb_agents::running::LEAGUE_TAU_S;
+        let inp = input(fx, vec![RunnerIn { id: fx.st.batter, base: 0, speed: 8.2, tau_s: tau }, RunnerIn { id: 0x0007, base: 1, speed: 8.2, tau_s: tau }]);
+        let inp: &'static LiveInput<'static> = Box::leak(Box::new(inp));
+        let st: &'static mut RulesState = Box::leak(Box::new(fx.st.clone()));
+        let mut sim = new_sim(inp, st);
+        sim.t = 4.0;
+        sim.r[0].out = true;
+        held_at(&mut sim, 6, Vec3::new(-75.0, 75.0, 0.0));
+        let rp = round_path();
+        let r = &mut sim.r[1];
+        // 13.5 m off first, going on at a jog: past the full swing's start (12.4 m off first).
+        (r.s, r.v, r.direction, r.goal, r.hold_s, r.reading_contact) = (BASE_L + 13.5, 3.0, 1.0, 3, None, false);
+        assert!(2.0 * BASE_L - r.s < rp.w, "past the full swing's start");
+        let mut pts = vec![sim.runner_pos(&sim.r[1])];
+        let mut through = f64::NAN;
+        for _ in 0..600 {
+            sim.r[1].looked = (sim.out.secured.len(), sim.out.released.len());
+            let (s, v) = (sim.r[1].s, sim.r[1].v);
+            sim.move_runners();
+            sim.t += DT;
+            if s < 2.0 * BASE_L && sim.r[1].s >= 2.0 * BASE_L {
+                through = v;
+            }
+            pts.push(sim.runner_pos(&sim.r[1]));
+            if sim.r[1].s >= 2.0 * BASE_L + rp.w {
+                break;
+            }
+        }
+        let near = pts.iter().map(|p| (*p - base_pos(2)).norm()).fold(f64::INFINITY, f64::min);
+        assert!(near < 0.1, "passes {near:.3} m from second");
+        let centre = base_pos(2) * 0.5;
+        let line = (base_pos(1) - centre).norm();
+        let mut widest: f64 = 0.0;
+        for p in &pts {
+            let q = Vec3::new(p.x - centre.x, p.y - centre.y, 0.0);
+            let s_line = q.x.abs() + q.y.abs();
+            widest = widest.max((s_line - line) * core::f64::consts::FRAC_1_SQRT_2);
+            assert!(s_line >= line - 0.01, "inside the diamond at ({:.2}, {:.2})", p.x, p.y);
+        }
+        assert!(widest > 0.9 * rp.h && widest < rp.h + 0.05, "widest {widest:.2} m out, the circle's {:.2}", rp.h);
+        let mut hardest: f64 = 0.0;
+        for w in pts.windows(3) {
+            let v1 = (w[1] - w[0]) / DT;
+            let v2 = (w[2] - w[1]) / DT;
+            let a = (v2 - v1) / DT;
+            let t = (v1 + v2).normalized();
+            hardest = hardest.max((a - t * a.dot(t)).norm());
+        }
+        assert!(hardest <= RUNNER_A_LAT * 1.05, "sideways at {hardest:.2} m/s²");
+        assert!(through > tight_turn_speed() + 1.0, "through second at {through:.2} m/s");
     }
 
     // The path slows him only from where his swing starts: before that he runs at full speed.
