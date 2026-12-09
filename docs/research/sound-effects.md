@@ -1,6 +1,6 @@
 # Sound effects: what the game needs and where the sounds can come from
 
-**Date:** 2026-12-09. **Status:** research only; no sound is built. Owner decision Q123 is open (TASKS.md, owner backlog "Sound effects").
+**Date:** 2026-12-09. **Status:** research only; no sound is built. **Q123 ruled 2026-12-09 (owner chose the recommendation in §5):** bat, glove, mitt and bounce sounds made in C++ from the physics; crowd and umpire clips kept outside the public repository, loaded if present.
 
 ## 1. What the game has now
 
@@ -38,7 +38,7 @@
 - **Sonniss GDC bundles (free).** Professional recorded libraries. Licence: commercial use in games, no attribution, but you may not "distribute, publish, sub-license or otherwise supply the sound effects as sound effects to any other person". [Sonniss licence](https://sonniss.com/gdc-bundle-license). So the files must stay out of the public repository.
 - **Make the sound in C++ from the physics.** A bat crack, a glove pop and a ball bounce are short impact sounds. A small synthesizer (a few decaying tones plus a noise burst) can take exit speed, sweet-spot distance and ball speed from the timeline. This meets PLAN §12, keeps the "no binary assets" rule, and costs nothing. It needs listening and tuning. Crowd and umpire voices are hard to make this way.
 
-## 5. Recommendation (Q123)
+## 5. Recommendation (Q123, chosen by the owner 2026-12-09)
 
 - Bat, glove, mitt and bounce sounds: make them in C++ from the physics.
 - Crowd and umpire voices: generated or recorded clips, kept outside the public repository (a private folder or a private asset store), loaded by the client if present, silent if absent.
