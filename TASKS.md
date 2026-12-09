@@ -23,7 +23,7 @@ Status: `[ ]` not started · `[~]` partly done · `[?]` needs an owner decision
 - **Delivery:** rebuilt 12-01; owner to watch.
 - Swing motion: per-batter stance, style; no strip frame of recovery, check swing.
 
-**Open (ledger §5):** DP 11.9% (MLB 9.8%); P 1st+2nd to 3rd 65%, MLB 4%: parked 12-08. c5rcl8 P3-2,5 open. Partway run (c5rcl8, not merged): late join to curve at 2nd, 0-out send home too bold, calibrate first catch score.
+**Open (ledger §5):** DP 11.9% (MLB 9.8%); P 1st+2nd to 3rd 65%, MLB 4%: parked 12-08. c5rcl8 P3-2,5 open.
 
 ---
 
