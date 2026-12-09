@@ -194,11 +194,6 @@ const SAMPLE_EVERY_TICKS: u64 = 2;
 /// m [E] (agent-models §6.3; owner's saved play seed 58186 play 100, 2026-11-30: until then he
 /// stopped 5 m past his lead whatever the ball).
 const HOLD_SHORT_M: f64 = 4.5;
-/// How fast a runner holding partway creeps out toward his hold, m/s [E]: the shuffle's speed
-/// (Q27, `ShuffleParams::speed_mps`). He is watching the ball and keeping his way back, not
-/// running out to a point and braking at it; a faster approach showed as a surge and stop at
-/// every look (review 2026-11-30 P3-2, play 100).
-const HOLD_CREEP_MPS: f64 = 3.0;
 /// A runner on first or second who reads a catch but whose chance of taking the next base on a
 /// tag-up is under this goes partway instead of standing on the bag [E] (agent-models §6.3).
 const TAG_HOPELESS_P: f64 = 0.1;
@@ -10340,8 +10335,10 @@ impl<'a> Sim<'a> {
             let tau = if r.set_start.is_some() { r.tau * tag.tau_gain } else { r.tau };
             let prev = r.s;
             let (nxt, stop_speed) = if stopping {
-                let creep = if r.hold_s.is_some() { r.vmax.min(HOLD_CREEP_MPS) } else { r.vmax };
-                let (nxt, v) = step_to_stop(prev, r.direction * r.v, goal_s, creep, tau);
+                // A runner going partway runs out to his hold on his own legs (2026-12-09: he
+                // crept at a shuffle's 3 m/s until then; MLB clips show runners from first
+                // running from contact on balls to the gaps, partway-run note §3).
+                let (nxt, v) = step_to_stop(prev, r.direction * r.v, goal_s, r.vmax, tau);
                 // On his path his coordinate moves 1/lam as fast as he runs (review P3-2).
                 match r.round_bag {
                     Some(b) if (nxt - goal_s).abs() > 1e-9 => {
@@ -20011,11 +20008,15 @@ mod tests {
         assert_eq!(running, held, "speed at the landing on the drops he held on: {seen:.1?}");
     }
 
-    // A runner holding partway while a fly is in the air creeps out at a shuffle's pace and
-    // does not surge and stop at each of his looks (review 2026-11-30 P3-2, play 100): once he
-    // has settled into it, his speed does not fall to a stop and pick up again.
+    // A runner holding partway while a fly is in the air runs out to his hold and does not
+    // surge and stop at each of his looks (review 2026-11-30 P3-2, play 100): once he has
+    // settled into it, his speed does not fall to a stop and pick up again. He runs, not
+    // shuffles: on this deep fly he is past halfway to second 2 s after contact (coaches send
+    // him "halfway" on a fly with fewer than two out; MLB 2024 clips have runners from first
+    // 9-12 m off the bag 0.6-1.0 s after contact on balls to the gaps: partway-run note §2-3).
+    // Creeping at a shuffle's 3 m/s, as until 2026-12-09, he was 10.4 m off first then.
     #[test]
-    fn a_runner_holding_partway_on_a_fly_moves_without_stop_and_go() {
+    fn a_runner_holding_partway_on_a_fly_runs_out_without_stop_and_go() {
         const R: AgentId = 0x0007;
         let fx = fixture(&[(R, 1)]);
         let inp = input(&fx, vec![RunnerIn { id: fx.st.batter, base: 0, speed: 8.2, tau_s: bb_agents::running::LEAGUE_TAU_S }, RunnerIn { id: R, base: 1, speed: 8.2, tau_s: bb_agents::running::LEAGUE_TAU_S }]);
@@ -20029,10 +20030,9 @@ mod tests {
         let t_down = t_down.expect("the ball comes down");
         let speeds: Vec<(f64, f64)> = track.windows(2).filter(|w| w[0].0 >= inp.t_contact + 0.5 && w[1].0 <= t_down - 0.5).map(|w| (w[0].0, (w[1].1 - w[0].1).norm() / (w[1].0 - w[0].0))).collect();
         assert!(speeds.len() >= 5, "only {} samples while holding", speeds.len());
-        // Never faster than a creep while he holds.
-        for (t, v) in &speeds {
-            assert!(*v <= HOLD_CREEP_MPS + 0.2, "{v:.2} m/s at +{:.2} s while holding", t - inp.t_contact);
-        }
+        assert!(t_down > inp.t_contact + 3.0, "fly was up for {:.1} s", t_down - inp.t_contact);
+        let off = track.iter().filter(|(t, _)| *t <= inp.t_contact + 2.0).map(|(_, p)| (*p - base_pos(1)).norm()).last().unwrap();
+        assert!(off >= 0.5 * BASE_L, "{off:.1} m off first 2 s after contact");
         // A surge is a drop to a near stop after he was moving, then moving again.
         let stopped_between_moves = (1..speeds.len().saturating_sub(1)).any(|i| speeds[i].1 < 0.5 && speeds[..i].iter().any(|s| s.1 > 2.0) && speeds[i + 1..].iter().any(|s| s.1 > 2.0));
         assert!(!stopped_between_moves, "stop and go while holding: {speeds:?}");

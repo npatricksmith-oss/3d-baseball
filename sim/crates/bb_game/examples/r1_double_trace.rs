@@ -23,7 +23,7 @@ fn main() {
                     if bases[1].is_some() || bases[2].is_some() { continue; }
                     let Some(r) = st.scorer_ruling else { continue };
                     if r.outcome != Outcome::Hit(hit) { continue; }
-                    let Some((ev, la, _spray)) = st.record.batted else { continue };
+                    let Some((ev, la, spray)) = st.record.batted else { continue };
                     let f = &st.facts;
                     let t_c = f.iter().find_map(|x| match *x { Input::BatContact { t } => Some(t), _ => None }).unwrap_or(0.0);
                     let down = f.iter().find_map(|x| match *x { Input::BallTouched { t, what: Touch::Ground { .. } | Touch::Wall { .. } } => Some(t - t_c), _ => None }).unwrap_or(f64::NAN);
@@ -52,15 +52,16 @@ fn main() {
                         }
                     }
                     let ball3 = f.iter().find_map(|x| match *x { Input::GloveSecured { t, x, y, .. } if (x - bb_game::play::base_pos(3).x).hypot(y - bb_game::play::base_pos(3).y) < 3.0 => Some(t - t_c), _ => None }).unwrap_or(f64::NAN);
+                    let air = tk.iter().filter(|t| t.cause == runner_trace::Cause::Air).last().map_or((0.0, f64::NAN), |t| (t.t - t0, t.s / L));
                     let s0 = secs.first().copied().unwrap_or((f64::NAN, f64::NAN));
-                    out.push(format!("{seed},{},{outs},{ev:.1},{:.1},{down:.2},{:.2},{:.1},{g3t:.2},{g3s:.2},{g4t:.2},{g4s:.2},{c2t:.2},{c2v:.2},{c3t:.2},{c3v:.2},{c4t:.2},{vmax:.2},{:.2},{:.2},{end},{out_base},{ball3:.2},{r1}",
-                        st.play, la.to_degrees(), s0.0, s0.1, s_at(2.0), s_at(4.0)));
+                    out.push(format!("{seed},{},{outs},{ev:.1},{:.1},{down:.2},{:.2},{:.1},{g3t:.2},{g3s:.2},{g4t:.2},{g4s:.2},{c2t:.2},{c2v:.2},{c3t:.2},{c3v:.2},{c4t:.2},{vmax:.2},{:.2},{:.2},{end},{out_base},{ball3:.2},{r1},{:.2},{:.2},{spray:.1}",
+                        st.play, la.to_degrees(), s0.0, s0.1, s_at(2.0), s_at(4.0), air.0, air.1));
                 }
             }
             out
         })).collect();
         hs.into_iter().flat_map(|h| h.join().unwrap()).collect()
     });
-    println!("seed,play,outs,ev,la,down,sec1,sec1_m,g3t,g3s,g4t,g4s,c2t,c2v,c3t,c3v,c4t,vmax,s2,s4,end,out_base,ball3,r1");
+    println!("seed,play,outs,ev,la,down,sec1,sec1_m,g3t,g3s,g4t,g4s,c2t,c2v,c3t,c3v,c4t,vmax,s2,s4,end,out_base,ball3,r1,air_t,air_s,spray");
     for r in rows { println!("{r}"); }
 }
