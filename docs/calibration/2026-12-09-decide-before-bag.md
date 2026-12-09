@@ -100,3 +100,30 @@ was the premise of.
   note); the read now shows that.
 - First to third is put out 2.6% (MLB 1.1%): looks made before the outfielder has the ball. The
   runner's read of a loose ball has no spread of its own beyond the race's 0.20 s.
+
+## 5. After the review (Opus, [review file](../reviews/2026-12-09-opus-decide-before-bag-review.md); `0a4d244`)
+
+- **P1-1 fixed.** Most runners who went on after the look were off the path (the ball went deep
+  after the swing start) and took the bag as a square corner at 7.25 m/s. Off the path he now turns
+  tight at the bag (`tight_cap`, 4.73 m/s), in his legs and in `run_time_rounding`; his decision at
+  the look is timed by `run_time_rounding` whether he is on the path or not, and his look again
+  between bases (`runner_relook`) is timed on the path too (P3-7).
+- **P2-1 fixed.** The pickup read now takes the first point a fielder plausibly gets to, by the
+  catch read's own doubts and plausibility (glove 0.30 m, speed spread 0.45 m/s, 80%), so a ball
+  about 1 m off in his look no longer rolls past the outfielder in his read.
+- P3-1 (umpire allowance only when drawn off the line), P3-3 (no look while the next base is not
+  clear), P3-4 (the look resets at rest on a bag), P3-6 (the over-the-wall check once) fixed.
+  P3-2 (a replacement play for the `throw_choices` fixture) and P3-5 (two draws at one bag)
+  deferred to TASKS.
+
+600 games after the fixes (seeds 0–599; main → final): first to third 22.1 → 23.4%, put out
+1.5% (MLB 30.9, 1.1); second to home 55.8 → 58.4%, put out 1.7% (61.5, 1.8); runner from first
+home on a double 18.9 → 28.1%, put out 2.1% (39.1, 2.6); doubles 1701 → 1537, triples 52 → 32;
+tagged out on hits a team-game: batter 0.057, other runners 0.049 (MLB 0.061, 0.050). Doubles with
+only a runner on first, by outs 0 / 1 / 2: 15 / 16 / 46% (MLB 29 / 32 / 52). Times (medians):
+runner from first home on a double 11.10 s, first to third 7.42 s, home to third 12.17 s.
+Standard run: runs 3.39 → 3.36 [3.43 → 3.46]. 656 tests pass.
+
+Doubles fall about 10% in all. The review measured the new read against the true pickup for the
+batter coming to first: median +0.02 s (old read +0.42 s, hopeful). The rest of the doubles gap
+(2B per 1B 0.25, MLB 0.31) is not this read; the lead is the outfielders' early pickup (Q88).
