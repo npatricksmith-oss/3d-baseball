@@ -598,6 +598,45 @@ pub fn roll_from(field: &Field, r0: Vec3, vh: Vec3, less: f64, t: f64, r: f64) -
     segs
 }
 
+/// The slide of a ball that reaches the ground still slipping (physics-spec §9.2, "Skid to
+/// roll"). Coulomb friction μ·g of the surface it lands on acts against the contact point's
+/// slip; for a sphere with I = k·m·r² the slip falls at (1 + 1/k)·μ·g while the ball itself
+/// slows at μ·g, so it ends rolling at v − slip/(1 + 1/k) (5/7 of the slip kept for k = 0.4).
+/// Only the slip along the ball's path is used (a roll segment is straight; the sideways part,
+/// from sidespin, is dropped as before), and only a ball spinning too slowly for its speed
+/// slides here; one with more topspin than rolling needs starts rolling at once. The slide keeps
+/// the friction of the surface it starts on. It returns None (roll at once) when the ball would
+/// leave the field during the slide; the roll then handles the wall.
+pub fn skid(field: &Field, env: &FlightEnv, r0: Vec3, vh: Vec3, w: Vec3, surf: &Surface, t: f64) -> Option<(Segment, Vec3, Vec3, f64)> {
+    let sp = vh.norm();
+    if sp <= REST_SPEED {
+        return None;
+    }
+    let dir = vh / sp;
+    let rad = env.ball.radius;
+    // Contact point velocity: v + ω × (−r·ẑ).
+    let contact = vh + w.cross(Vec3::new(0.0, 0.0, -rad));
+    let slip = contact.dot(dir);
+    if slip <= 1e-6 {
+        return None;
+    }
+    let k = env.ball.inertia() / (env.ball.mass * rad * rad);
+    let decel = surf.mu * G;
+    let t_s = slip / ((1.0 + 1.0 / k) * decel);
+    let t_s = t_s.min(sp / decel);
+    let (d, v) = roll_at(sp, decel, 0.0, t_s);
+    // Stay in the field all the way along the slide.
+    let n = ((d / ROLL_PROBE_M).ceil() as usize).max(1);
+    for i in 1..=n {
+        let p = r0 + dir * (d * i as f64 / n as f64);
+        if field.ball_clearance(p.x, p.y, rad).dist < 0.0 {
+            return None;
+        }
+    }
+    let seg = Segment::Roll { t0: t, r0, v0: vh, decel, drag: 0.0, t_stop: t + t_s };
+    Some((seg, r0 + dir * d, dir * v, t + t_s))
+}
+
 /// Fly a fair/foul batted ball over the field: flights, bounces, wall caroms, and the final
 /// roll. `tilts` supplies one roughness tilt per bounce (index = bounce number).
 pub fn batted_path(env: &FlightEnv, field: &Field, s0: BallState, t0: f64, tilts: impl FnMut(u32, &Surface) -> (f64, f64)) -> BallPath {
@@ -638,9 +677,16 @@ pub fn batted_path_dt(env: &FlightEnv, field: &Field, s0: BallState, t0: f64, dt
                 let nb = bounce(env, last.s, &surf, tilts(k, &surf));
                 t = last.t;
                 if nb.v.z < ROLL_VZ {
-                    // Roll (physics-spec §9.2): constrained to the surface, decelerating at μ_r·g.
-                    let vh = Vec3::new(nb.v.x, nb.v.y, 0.0);
-                    segs.extend(roll_from(field, Vec3::new(nb.r.x, nb.r.y, r), vh, 0.0, t, r));
+                    // Roll (physics-spec §9.2): constrained to the surface, decelerating at μ_r·g,
+                    // after the slide that brings a still-slipping ball to rolling.
+                    let r0 = Vec3::new(nb.r.x, nb.r.y, r);
+                    let mut vh = Vec3::new(nb.v.x, nb.v.y, 0.0);
+                    let (mut r0, mut t_roll) = (r0, t);
+                    if let Some((seg, r1, v1, t1)) = skid(field, env, r0, vh, nb.w, &surf, t) {
+                        segs.push(seg);
+                        (r0, vh, t_roll) = (r1, v1, t1);
+                    }
+                    segs.extend(roll_from(field, r0, vh, 0.0, t_roll, r));
                     return BallPath { segments: segs, bounces, walls };
                 }
                 s = nb;
@@ -716,6 +762,28 @@ mod tests {
             at(fx + ux * d + nx * inward, fy + uy * d + ny * inward)
         };
         assert!(toward_2b(45.0, 2.5) && !toward_2b(45.0, 4.0) && toward_2b(45.0, -10.0));
+    }
+
+    /// A spinless ball sliding onto level ground: textbook rigid-body mechanics (a solid sphere,
+    /// I = 2/5·m·r², under Coulomb friction) says it starts to roll at 5/7 of its speed after
+    /// sliding for 2·v/(7·μ·g), whatever μ is. A ball already rolling does not slide.
+    #[test]
+    fn a_sliding_ball_rolls_at_five_sevenths_of_its_speed() {
+        let env = FlightEnv::default_env();
+        let field = Field::default();
+        let r0 = Vec3::new(0.0, 60.0, env.ball.radius);
+        let v = Vec3::new(0.0, 20.0, 0.0);
+        let surf = field.surface_at(r0.x, r0.y);
+        let (seg, r1, v1, t1) = skid(&field, &env, r0, v, Vec3::ZERO, &surf, 1.0).expect("slides");
+        assert!((v1.y - 20.0 * 5.0 / 7.0).abs() < 1e-9 && v1.x.abs() < 1e-12, "{v1:?}");
+        let t_s = 2.0 * 20.0 / (7.0 * surf.mu * G);
+        assert!((t1 - 1.0 - t_s).abs() < 1e-9);
+        // Constant friction: the distance is the mean speed times the time.
+        assert!((r1.y - 60.0 - 0.5 * (20.0 + v1.y) * t_s).abs() < 1e-9);
+        assert!(matches!(seg, Segment::Roll { t0, .. } if t0 == 1.0));
+        // Already rolling (ω = n̂ × v / r with n̂ = +z): no slide.
+        let w_roll = Vec3::new(0.0, 0.0, 1.0).cross(v) / env.ball.radius;
+        assert!(skid(&field, &env, r0, v, w_roll, &surf, 1.0).is_none());
     }
 
     #[test]
