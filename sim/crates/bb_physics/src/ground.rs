@@ -645,7 +645,20 @@ pub fn batted_path(env: &FlightEnv, field: &Field, s0: BallState, t0: f64, tilts
 
 /// [`batted_path`] with an explicit flight step (agents' internal predictions use a coarser
 /// step than the world).
-pub fn batted_path_dt(env: &FlightEnv, field: &Field, s0: BallState, t0: f64, dt: f64, mut tilts: impl FnMut(u32, &Surface) -> (f64, f64)) -> BallPath {
+pub fn batted_path_dt(env: &FlightEnv, field: &Field, s0: BallState, t0: f64, dt: f64, tilts: impl FnMut(u32, &Surface) -> (f64, f64)) -> BallPath {
+    path_dt(env, field, s0, t0, dt, true, tilts)
+}
+
+/// A player's own prediction of a ball's path ([`batted_path_dt`] as he believes it goes): the
+/// same physics, except that he does not foresee the slide of a ball that reaches the ground
+/// still slipping (physics-spec §9.2, skid to roll). The slip cannot be seen; he expects the
+/// ball to roll on at the speed he sees and corrects from his next looks, as before the slide
+/// was built (agent-models §5.1).
+pub fn believed_path(env: &FlightEnv, field: &Field, s0: BallState, t0: f64, dt: f64, tilts: impl FnMut(u32, &Surface) -> (f64, f64)) -> BallPath {
+    path_dt(env, field, s0, t0, dt, false, tilts)
+}
+
+fn path_dt(env: &FlightEnv, field: &Field, s0: BallState, t0: f64, dt: f64, slides: bool, mut tilts: impl FnMut(u32, &Surface) -> (f64, f64)) -> BallPath {
     let mut segs = Vec::new();
     let mut bounces = Vec::new();
     let mut walls = Vec::new();
@@ -682,7 +695,7 @@ pub fn batted_path_dt(env: &FlightEnv, field: &Field, s0: BallState, t0: f64, dt
                     let r0 = Vec3::new(nb.r.x, nb.r.y, r);
                     let mut vh = Vec3::new(nb.v.x, nb.v.y, 0.0);
                     let (mut r0, mut t_roll) = (r0, t);
-                    if let Some((seg, r1, v1, t1)) = skid(field, env, r0, vh, nb.w, &surf, t) {
+                    if let Some((seg, r1, v1, t1)) = skid(field, env, r0, vh, nb.w, &surf, t).filter(|_| slides) {
                         segs.push(seg);
                         (r0, vh, t_roll) = (r1, v1, t1);
                     }
