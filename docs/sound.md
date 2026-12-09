@@ -25,6 +25,8 @@ Fielders' calls: on a ball caught in the air at least 2.5 s after contact, the m
 
 ## 3. Voice clips (kept outside the repository)
 
+Owner, 2026-12-09: voices are left for later. The game is silent where a clip is missing, so nothing changes until clips are added.
+
 The client reads every WAV file under the client's `Sounds` folder (client/Sounds, made by you; or the folder given by `-BbSounds=<dir>`) at start. That folder is in `.gitignore`. A clip missing is silent. Several takes of one line are `name.wav`, `name_1.wav`, `name_2.wav`, …; one is picked for each call, the same one on a replay. WAV: 16- or 24-bit PCM or 32-bit float, any rate, mono or stereo (mixed to mono). Trim silence at the start: a clip plays the moment the call is made.
 
 | File | Line (suggested) | When |
