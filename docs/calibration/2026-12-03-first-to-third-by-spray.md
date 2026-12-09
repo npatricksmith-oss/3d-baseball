@@ -136,3 +136,7 @@ Straight-in races, sim median (benchmark throw): CF grounders secured 3.03 s, li
 **Skid-to-roll.** When a hopping ball is switched to rolling (`ROLL_VZ`), its horizontal speed is kept and its spin is set to rolling. A sphere that still slips at that moment (up to 12 m/s at the contact point for 100–105 mph grounders at −3° to +2°, `skid_probe`) should first slide at the surface's friction μ·g and end rolling at v − (2/7)·slip (I = 0.4·m·r²). Worked by hand for 100 mph at −3°: about 0.09 s later at 250 ft. A physics error, but too small to be the gap.
 
 So the cause stands as in §7 and §11: the MLB ground ball reaches the outfielder 0.5–1.4 s later at the same exit speed, launch and depth, and no measurement of how a fast, low ball slows over grass has been found. Liners straight in are short by a similar margin with a smaller pickup gap (about 0.2–0.3 s, of-throw-video §3), so part of the liner gap is not yet traced.
+
+## 13. Skid to roll built (2026-12-09)
+
+Built on the branch as physics-spec §9.2 "Skid to roll" (commit `a4742e5`). `kstate_roll` part 2 (straight-in grounders, 1,500 rpm topspin): reaching 250 ft 0.00–0.14 s later (100 mph at −3°: 2.73 → 2.82 s; 80 mph at −3°: 3.60 → 3.74 s; balls already rolling when they land, +7°, unchanged). `runner_timing`, 600 games: first to third 28 → 27% (noise), straight in CF 3%, RF 9%; straight-in grounders secured 3.03 → 3.07 s (CF), 2.90 → 2.97 s (RF). Standard run in the ledger. It corrects the physics; it does not close the gap.
