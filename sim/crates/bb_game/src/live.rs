@@ -194,6 +194,11 @@ const SAMPLE_EVERY_TICKS: u64 = 2;
 /// m [E] (agent-models §6.3; owner's saved play seed 58186 play 100, 2026-11-30: until then he
 /// stopped 5 m past his lead whatever the ball).
 const HOLD_SHORT_M: f64 = 4.5;
+/// How far a later look's hold must differ from the hold he is going to before he moves it, m
+/// [E, unsourced]: about the look-to-look spread of the hold from read noise alone (median
+/// 0.8 m on outfield flies; Opus partway-run review 2026-12-09 P2-1). Within it he stays on his
+/// spot and watches; running to each noisy hold at full speed rocked him back and forth.
+const HOLD_BAND_M: f64 = 1.0;
 /// A runner on first or second who reads a catch but whose chance of taking the next base on a
 /// tag-up is under this goes partway instead of standing on the bag [E] (agent-models §6.3).
 const TAG_HOPELESS_P: f64 = 0.1;
@@ -2365,7 +2370,7 @@ struct Runner {
     hold_s: Option<f64>,
     /// Where his stopping point was, and since when, when a later look moved the hold: he moves
     /// his target from there to `hold_s` over one look interval rather than braking to the old
-    /// point first, so a hold that creeps out as the ball carries is a smooth run, not a surge
+    /// point first, so a hold that moves out as the ball carries is a smooth run, not a surge
     /// per look (review 2026-11-30 P3-2).
     hold_from: Option<(f64, f64)>,
     /// The timing-error draw of the latest advance decision (standard normal; diagnostics).
@@ -5458,6 +5463,13 @@ impl<'a> Sim<'a> {
 
     fn set_catch_hold(&mut self, k: usize, paths: &[Option<CatchRead>]) {
         let hold = self.catch_hold_s(k, paths);
+        // A hold that moved by less than his reads' own look-to-look noise leaves him where he
+        // is going (`HOLD_BAND_M`).
+        if let (Some(new), Some(old)) = (hold, self.r[k].hold_s) {
+            if (new - old).abs() <= HOLD_BAND_M {
+                return;
+            }
+        }
         let from = self.hold_goal(k);
         self.r[k].hold_from = from.zip(hold).map(|(f, _)| (f, self.t));
         self.r[k].hold_s = hold;
@@ -10335,9 +10347,9 @@ impl<'a> Sim<'a> {
             let tau = if r.set_start.is_some() { r.tau * tag.tau_gain } else { r.tau };
             let prev = r.s;
             let (nxt, stop_speed) = if stopping {
-                // A runner going partway runs out to his hold on his own legs (2026-12-09: he
-                // crept at a shuffle's 3 m/s until then; MLB clips show runners from first
-                // running from contact on balls to the gaps, partway-run note §3).
+                // A runner going partway runs out to his hold on his own legs, as his hold check
+                // (`catch_hold_s`) plans it (2026-12-09: he crept at a shuffle's 3 m/s until
+                // then, unsourced for this; partway-run note §3).
                 let (nxt, v) = step_to_stop(prev, r.direction * r.v, goal_s, r.vmax, tau);
                 // On his path his coordinate moves 1/lam as fast as he runs (review P3-2).
                 match r.round_bag {
@@ -20012,9 +20024,9 @@ mod tests {
     // surge and stop at each of his looks (review 2026-11-30 P3-2, play 100): once he has
     // settled into it, his speed does not fall to a stop and pick up again. He runs, not
     // shuffles: on this deep fly he is past halfway to second 2 s after contact (coaches send
-    // him "halfway" on a fly with fewer than two out; MLB 2024 clips have runners from first
-    // 9-12 m off the bag 0.6-1.0 s after contact on balls to the gaps: partway-run note §2-3).
-    // Creeping at a shuffle's 3 m/s, as until 2026-12-09, he was 10.4 m off first then.
+    // him "halfway" on a fly with fewer than two out; partway-run note §2). Creeping at a
+    // shuffle's 3 m/s, as until 2026-12-09, he was 10.4 m off first then. That he does not rock
+    // back and forth with each look is `tests/partway_hold.rs`.
     #[test]
     fn a_runner_holding_partway_on_a_fly_runs_out_without_stop_and_go() {
         const R: AgentId = 0x0007;
@@ -20033,6 +20045,16 @@ mod tests {
         assert!(t_down > inp.t_contact + 3.0, "fly was up for {:.1} s", t_down - inp.t_contact);
         let off = track.iter().filter(|(t, _)| *t <= inp.t_contact + 2.0).map(|(_, p)| (*p - base_pos(1)).norm()).last().unwrap();
         assert!(off >= 0.5 * BASE_L, "{off:.1} m off first 2 s after contact");
+        // He is holding in that window: never closer to second than his hold allows.
+        for (t, p) in track.iter().filter(|(t, _)| *t >= inp.t_contact + 0.5 && *t <= t_down - 0.5) {
+            assert!((*p - base_pos(1)).norm() <= BASE_L - HOLD_SHORT_M + 0.05, "past his hold at +{:.2} s", t - inp.t_contact);
+        }
+        // Nor does he rock: no move back toward first faster than 1 m/s between two moves out
+        // (Opus partway-run review 2026-12-09 P2-1: he ran to each noisy hold).
+        let along = (base_pos(2) - base_pos(1)).normalized();
+        let signed: Vec<f64> = track.windows(2).filter(|w| w[0].0 >= inp.t_contact + 0.5 && w[1].0 <= t_down - 0.5).map(|w| (w[1].1 - w[0].1).dot(along) / (w[1].0 - w[0].0)).collect();
+        let rocked = (1..signed.len()).any(|i| signed[i] < -1.0 && signed[..i].iter().any(|&v| v > 1.0) && signed[i + 1..].iter().any(|&v| v > 1.0));
+        assert!(!rocked, "back and forth while holding: {signed:.1?}");
         // A surge is a drop to a near stop after he was moving, then moving again.
         let stopped_between_moves = (1..speeds.len().saturating_sub(1)).any(|i| speeds[i].1 < 0.5 && speeds[..i].iter().any(|s| s.1 > 2.0) && speeds[i + 1..].iter().any(|s| s.1 > 2.0));
         assert!(!stopped_between_moves, "stop and go while holding: {speeds:?}");
