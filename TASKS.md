@@ -191,6 +191,7 @@ Check the code again before starting one.
 - [ ] B3. Game settings screen, with team selection [W6].
 - [~] B4. Player and team statistics [W11]: box score and batting lines exist; no statistics screens.
 - [ ] B5. "Fielder's choice" is used too freely (`classify_bip` in `sim/crates/bb_game/src/game.rs`, after OBR 9.05). Audit a few hundred such plays, fix with the errors work, and make the text say what happened.
+- [?] **Sound effects (owner, 2026-12-09; M8 audio, PLAN §12).** The client has no sound. Wanted: bat on ball, mitt and glove, bounces, umpire calls, crowd. The timeline markers already give each moment. Research and sources: [docs/research/sound-effects.md](docs/research/sound-effects.md). **Q123 open:** where the sounds come from. Seed Audio (ByteDance) is not offered in the United States, needs speech in every prompt, and its licence for a sold game is unclear. Recommended: bat, glove and bounce sounds made in C++ from the physics; crowd and umpire clips from a paid generator or a free library, kept out of the public repository.
 - [ ] C1. Better crowds: today's sits still. C2. Player development and aging [W7], M7; [research](docs/research/franchise-and-player-development.md). C3. Post-game highlights (disk retention of timelines, D9).
 
 ### Looks, later
