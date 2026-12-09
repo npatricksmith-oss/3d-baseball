@@ -1221,12 +1221,6 @@ const ROUND_RADIUS_M: f64 = 7.5;
 /// on a bag (racing a throw, the ball in the infield) and then going on, he leaves it no faster
 /// (agent-models §6.2). Its check: first to third, 7.92 s from contact (Statcast 2016).
 const TIGHT_TURN_RADIUS_M: f64 = 3.2;
-/// Trial switch for the look before the bag.
-const EARLY_LOOK: bool = true;
-const EARLY_RT: bool = true;
-const BELIEF_MOTION: bool = true;
-const BELIEF_EXTRA: f64 = STRETCH;
-thread_local! { static DIAG_EARLY: std::cell::Cell<bool> = const { std::cell::Cell::new(false) }; }
 
 /// The speed of the tight turn, m/s: √(a_lat·r) (agent-models §5.3, §6.2).
 fn tight_turn_speed() -> f64 {
@@ -4995,17 +4989,20 @@ impl<'a> Sim<'a> {
             .then_some((self.t - self.inp.t_contact).max(0.0))
     }
 
-    /// Earliest pickup on the runner's own projection using typical fielder speed.
+    /// Earliest pickup on the runner's own projection using typical fielder speed
+    /// (agent-models §6.3, "the ball's time"): a fielder he sees running keeps the speed he has
+    /// toward the spot, as in his catch read (`runner_catch_read`).
     fn believed_field_intercept(&self, pred: &BallPath) -> Option<(f64, Vec3)> {
         // A fielder he sees already running keeps the speed he has toward the ball's spot
-        // (the same legs law from his speed now, `run_dist_from`); one at rest starts from rest.
+        // (the same legs law from his speed now, `run_dist_from`), as in his catch read; one at
+        // rest starts from rest. Before (2026-12-09, docs/calibration/2026-12-09-decide-before-
+        // bag.md) every fielder started from rest: a runner nearing second read a ball rolling
+        // a few metres past a charging outfielder as going to the wall.
         let reaches = |t: f64, b: Vec3| {
             self.f.iter().any(|fd| {
                 let to = Vec3::new(b.x - fd.pos.x, b.y - fd.pos.y, 0.0);
-                // Racing the ball, he counts on the fielder's stretch and dive too: a ball he
-                // can reach that way is one he may field (agent-models §6.3).
-                let d = to.norm() - if BELIEF_MOTION { REACH + BELIEF_EXTRA } else { REACH };
-                let v0 = if BELIEF_MOTION && to.norm() > 1e-6 { (fd.vel.x * to.x + fd.vel.y * to.y) / to.norm() } else { 0.0 };
+                let d = to.norm() - REACH;
+                let v0 = if to.norm() > 1e-6 { (fd.vel.x * to.x + fd.vel.y * to.y) / to.norm() } else { 0.0 };
                 d <= 0.0 || run_dist_from(t - self.t, v0, TYPICAL_SPEED, 0.9) >= d
             })
         };
@@ -5020,16 +5017,14 @@ impl<'a> Sim<'a> {
         }
         // The ball comes to rest out of every fielder's reach in time: the first of them to
         // get to it there (before, a flat second after it stopped, whoever it was).
-        if BELIEF_MOTION {
-            let (rest, _) = pred.at(end);
-            let rest = Vec3::new(rest.x, rest.y, 0.0);
-            let mut t = end.max(self.t + 0.05);
-            while t <= end + 10.0 {
-                if beyond_reach_over_wall(self.inp.field, rest) <= 0.0 && reaches(t, rest) {
-                    return Some((t, rest));
-                }
-                t += DT;
+        let (rest, _) = pred.at(end);
+        let rest = Vec3::new(rest.x, rest.y, 0.0);
+        let mut t = end.max(self.t + 0.05);
+        while t <= end + 10.0 {
+            if beyond_reach_over_wall(self.inp.field, rest) <= 0.0 && reaches(t, rest) {
+                return Some((t, rest));
             }
+            t += DT;
         }
         None
     }
@@ -9254,17 +9249,6 @@ impl<'a> Sim<'a> {
             let (rest, _) = pred.at(end);
             (end + 1.0, rest)
         });
-        if DIAG_EARLY.with(|c| c.get()) && std::env::var_os("BB_EARLY_DIAG").is_some() {
-            let found = self.believed_field_intercept(pred).is_some();
-            let (b0, v0) = pred.at(self.t);
-            for dt in [0.1, 0.3, 0.5, 0.8, 1.2] {
-                let (b, _) = pred.at(self.t + dt);
-                let (bt, _) = self.ball_at(self.t + dt);
-                let best = self.f.iter().map(|fd| (m::hypot(b.x - fd.pos.x, b.y - fd.pos.y), fd.pos, fd.vel)).fold((1e9, Vec3::ZERO, Vec3::ZERO), |a, x| if x.0 < a.0 { x } else { a });
-                eprintln!("  dt {dt} pred ({:.1},{:.1},{:.2}) true ({:.1},{:.1},{:.2}) nearest F d {:.1} pos ({:.1},{:.1}) vel ({:.1},{:.1})", b.x, b.y, b.z, bt.x, bt.y, bt.z, best.0, best.1.x, best.1.y, best.2.x, best.2.y);
-            }
-            eprintln!("PICK,{},{},{},{:.3},{:.3},{:.3},{},{:.1},{:.1},{:.1},{:.1},{:.1}", self.inp.seed, self.inp.play, self.r[k].id, self.t, tf, end, found, at.x, at.y, b0.x, b0.y, m::hypot(v0.x, v0.y));
-        }
         self.with_expected_play(k, b, my_at, at, &|base| {
             let target = base_pos(base);
             tf + TYPICAL_TRANSFER + typical_throw_time(m::hypot(target.x - at.x, target.y - at.y), self.cut_seen(None, at, base))
@@ -9582,14 +9566,15 @@ impl<'a> Sim<'a> {
         v.weighted(run_weight(self.st.inning, runs(bat) - runs(1 - bat)))
     }
 
-    /// Coming round his goal to decide there (the ball beyond the infield, no throw to it),
-    /// the runner decides where he must start to slow for it, not at the bag
-    /// (agent-models §6.2): from there he can still stop on the bag, or go on round it at
-    /// the speed of the path. Deciding at the bag he came through it at the tight turn's speed.
+    /// Coming round his goal, second or third, to decide there (the ball beyond the infield,
+    /// no throw to it), the runner decides where he must start to slow for it, not at the bag
+    /// (agent-models §6.2, the look before the bag): from there he can still stop on the bag,
+    /// or go on round it at the speed of the path. Deciding only at the bag, he came through
+    /// it at the tight turn's speed and lost about 0.4 s a bag
+    /// (docs/calibration/2026-12-09-decide-before-bag.md). Told no, he comes on to the bag and
+    /// looks again there. Not at first: the batter has his turn there (§6.2), and a look
+    /// before first sent him for second too often.
     fn runner_look_before_bag(&mut self, k: usize) {
-        if !EARLY_LOOK {
-            return;
-        }
         let ball_deep = {
             let p = self.ball_at(self.t).0;
             m::hypot(p.x, p.y) > INFIELD_BREAK_R
@@ -9623,9 +9608,7 @@ impl<'a> Sim<'a> {
             return;
         }
         self.r[k].early_look = Some(g);
-        DIAG_EARLY.with(|c| c.set(true));
         self.runner_decide(k, g);
-        DIAG_EARLY.with(|c| c.set(false));
     }
 
     fn runner_decide(&mut self, k: usize, at_base: u8) {
@@ -9650,13 +9633,13 @@ impl<'a> Sim<'a> {
         let t_run = match r.set_start {
             // Going from a tag-up: the same start his legs will run (§6.4).
             Some(leave) => tag_up_time(self.inp.tag_up, (leave - self.t).max(0.0), d_run, r.vmax, r.tau),
-            // From his own speed now, by the law his legs run (a runner arriving at a base
-            // at speed carries it on; standing, it is a start from rest).
             // Coming round a bag on his path (his look before it), by the path he will run
             // round it: the same legs (agent-models §6.2, `run_time_rounding`).
-            None if EARLY_RT && r.direction > 0.0 && r.round_bag.is_some() && r.s < at_base as f64 * BASE_L => {
+            None if r.direction > 0.0 && r.round_bag.is_some() && r.s < at_base as f64 * BASE_L => {
                 run_time_rounding(r.s, next as f64 * BASE_L, r.v, r.vmax, r.tau, r.round_bag.map(|b| (b, r.wide_in)))
             }
+            // From his own speed now, by the law his legs run (a runner arriving at a base
+            // at speed carries it on; standing, it is a start from rest).
             None => run_time_from(d_run, r.direction * r.v, r.vmax, r.tau),
         };
         let tag_s = self.race_tag_s(k, at_base);
@@ -9675,10 +9658,6 @@ impl<'a> Sim<'a> {
         // With two out the coach's send home has its own caution (`send_two_out_z`, Q38 (a)).
         let adv = self.inp.advance.for_decision(self.r[k].start, next, self.runner_outs(k));
         let go = !blocked && (must || adv.goes(t_ball - (self.t + t_run) + noise, &self.advance_values(k, at_base, self.t + t_run)));
-        if DIAG_EARLY.with(|c| c.get()) && std::env::var_os("BB_EARLY_DIAG").is_some() {
-            let kind = match self.ball { Ball::Held { .. } => "held", Ball::Thrown { .. } => "thrown", Ball::Free { .. } => "free" };
-            eprintln!("EARLY,{},{},{},{},{:.3},{:.3},{:.3},{:.3},{},{}", self.inp.seed, self.inp.play, self.r[k].id, next, self.t, t_run, t_ball, noise, go, kind);
-        }
         let r = &mut self.r[k];
         r.last_timing_draw = draw;
         r.waiting = blocked;
