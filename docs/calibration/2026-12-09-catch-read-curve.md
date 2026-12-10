@@ -68,3 +68,25 @@ Standard run: runs 3.37 [3.48] → 3.44 [3.46].
 
 - `LATE_READ_RAIL_FLOOR` 0.4 → 0.25. Three balls at the railing (two foul flies at the seats, the 77° pop-up turned 10°; spins far from typical) read 0.26–0.28 for a second or two in mid-flight. He holds partway on them; he never reads them as dropping (cut-off 0.2).
 - `tests/partway_hold.rs`: the pinned play (seed 0 play 69) now gives back 1.89 m once (bar 1.5): one real change of read larger than `HOLD_BAND_M`. Over games he rocks less than on main (300 games, held runners giving back over 1.5 m: main 7%, branch 6%, branch without the band 11%). The test now counts over 40 games: under 9.5% (6.8% with the band, 12% without).
+
+## 6. Review fixes (2026-12-10)
+
+Opus review: [file](../reviews/2026-12-09-opus-catch-read-curve-review.md). No P1.
+
+- **P2-3, balls that leave the field.** The first fit dropped every look at a ball that did not come down in the field (about half the flies and pop-ups). The probe now also keeps: a ball that left the field, measured where it really was when his projection came down; a projection that left the field, measured where it was when the ball really came down. Refit, 300 games seed 0 (2,218 first looks, 12,566 later): first look along / across 4.0 / 2.2, 5.8 / 6.4, 6.2 / 10.4, 5.4 / 13.1, 3.9 / 13.2, 3.1 / 13.7 m at 1–6 s; axis seen 0.5 / 0.7, 1.1 / 1.9, 1.4 / 3.5, 1.4 / 4.7, 1.5 / 5.8, 1.1 / 7.4 m. Carry doubt over long flights rises most (2.5 → 3.9 m at 5 s).
+- **P2-2 (a), liners.** The side part of the curve doubt (across the line from the fielder to the point) was not counted: a liner's side curve can carry it away from a fielder on its line. `reach_chance` now takes the chance that the ball is inside the fielder's reach over both directions (three-point quadrature over the side error). Leads (b) the runner's model of the fielder (stretch, dive, turn back; also P2-4, three new doubled-off runners from first on flies in 1,200 games) and (c) the liner carry bias stay open.
+- **P3-2.** The rocking test also counts runners who move back twice or more: 1.0% with `HOLD_BAND_M`, 4.5% without (40 games); bar 2.5%.
+- **P3-3.** The railing reads did not rise with the refit (least 0.26, 0.27, 0.28: two foul flies at the seats and the turned 77° pop-up, all spins far from typical). The floor stays 0.25.
+- **P3-1** (one table for all ball types; pop-ups get about twice their side doubt) deferred: pop-ups are near-sure catches either way.
+
+Calibration on held-out games (300 games seed 1000), balls in the field only, Brier:
+
+| | First look: liners | fly balls | pop-ups | all | Later looks: all |
+|---|---:|---:|---:|---:|---:|
+| Main | 0.162 | 0.154 | 0.116 | 0.150 | 0.073 |
+| First build | 0.173 | 0.079 | 0.024 | 0.106 | 0.040 |
+| After fixes | 0.156 | 0.079 | 0.028 | 0.099 | 0.040 |
+
+First look, after fixes: liners read 0.80–0.95 caught 62% (n 81), read 0.95+ now 1 ball (was 28 at 64%); fly balls read 0.65–0.80 / 0.80–0.95 / 0.95+ caught 87 / 93 / 97%.
+
+`runner_rates` 1,800 games, main → after fixes: runner from first scores on a double 30.4 → 31.9% (out 2.9 → 3.2%), by outs 16.7 / 21.2 / 44.7 → 20.3 / 23.8 / 44.4%; first to third 23.1 → 23.3%; second to home 57.7 → 58.2%; tag from third 0 / 1 out 76.0 / 79.0 → 75.3 / 77.9%; outs after a catch 0.030 → 0.036 per team-game (review: 0.031 → 0.034 on 1,200 games is within noise; the new kind, doubled off from first on a fly, is P2-4). Standard run: runs 3.37 → 3.42 [3.48 → 3.46]. 657 tests pass.
