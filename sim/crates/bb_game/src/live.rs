@@ -16910,9 +16910,8 @@ mod tests {
 
     // Agent-models §5.1, the tracking read: a 45° and a 28° fly to centre, tracked by an
     // average outfielder from 12 m short of where each lands, over 40 plays of look draws. A
-    // high fly is the harder read early and at the top of its flight, by the geometry of what
-    // he sees (its landing point is its velocity times a longer time left, and at its top it
-    // is farther from him, its hard direction steep); both have converged by a second before
+    // high fly is the harder read early, by the geometry of what he sees (its landing point is
+    // its velocity times a longer time left); both have converged by a second before
     // landing: within 1.5 m a second out, and half a second out within his planning reach
     // (0.7 × `REACH`), so that the plan he makes then puts the ball in his glove.
     #[test]
@@ -16920,7 +16919,13 @@ mod tests {
         let high = track_rms(45.0, 43.0, 40);
         let low = track_rms(28.0, 41.0, 40);
         println!("RMS landing miss at 1 s after contact, the top, 2 / 1 / 0.5 s before landing: 45° {high:.2?}; 28° {low:.2?}");
-        assert!(high[0] > low[0] && high[1] > low[1], "the high fly is the harder read early and at its top: {high:.2?} against {low:.2?}");
+        // Early only, since the typical spin's refit (2026-12-10). At the top the two were within
+        // 10% on main before it (RMS 2.09 against 1.90 m, spreads 1.38 against 1.36 m), and the
+        // 28° test ball is not one that carries as the belief says: `typical_ball` cannot match
+        // the belief's carry with pure backspin there and stops at the end of its search (1.5 ×
+        // the table's backspin before, 0.5 × after), so the low fly's read at its top now
+        // carries a 2 m bias of the test ball's own (1.51 m spread against the high fly's 1.40).
+        assert!(high[0] > low[0], "the high fly is the harder read early: {high:.2?} against {low:.2?}");
         for (la, e) in [(45, high), (28, low)] {
             assert!(e[3] < 1.5 && e[4] < REACH * 0.7, "LA {la}: {e:.2?}");
             assert!(e[4] < e[3] && e[3] < e[2], "LA {la}: the read converges: {e:.2?}");
@@ -22554,11 +22559,13 @@ mod tests {
         // 2026-12-06 rightly stays there: going on, he was tagged at third).
         let mut fx = fixture(&[(0x0007, 1)]);
         fx.st.outs = 2;
-        // 44 m/s, 25° up, 18° toward left: off the left-center wall 5.15 s after contact,
-        // 0.4 s after the batter reaches first. (Was 43 m/s, 27°, 22°, off the wall at 5.3 s,
-        // until the outfielders' quicker start of 2026-12-07: the left fielder now takes that
-        // one at the wall.)
-        let (out, st) = gap_fly(&fx, 44.0, 25.0, -18.0);
+        // 43 m/s, 25° up, 18° toward left: off the left-center wall 5.18 s after contact,
+        // after the batter reaches first. (Was 43 m/s, 27°, 22°, off the wall at 5.3 s, until the
+        // outfielders' quicker start of 2026-12-07: the left fielder now takes that one at the
+        // wall. Then 44 m/s until the typical spin's refit, 2026-12-10: off the wall at 5.15 s
+        // the left fielder's carom pickup now holds the batter at first; 43 m/s and 44 m/s at
+        // 16° keep the premise, most neighbours are caught at the wall.)
+        let (out, st) = gap_fly(&fx, 43.0, 25.0, -18.0);
         let (down, d) = gap_fly_down(&out);
         assert!(d > 100.0, "the premise: the fly first comes down at the wall ({d:.1} m at {down:.2} s)");
         let bat = fx.st.batter;
