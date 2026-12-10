@@ -12658,6 +12658,29 @@ mod tests {
         }
     }
 
+    /// Where and how fast a grounder on the outfield grass must start so that it passes the
+    /// point `d` metres along its way at the time and speed it did before the air's drag acted
+    /// on a rolling ball (2026-12-10, physics-spec §9.2): then it rolled `from` at `v` slowing
+    /// at μ_r·g alone. These fixtures were set up for that crossing (a lead of `d`/|v| s, its
+    /// pass speed); the start moves back and speeds up to keep it. Integrated backward in time
+    /// under the world's law, μ_r·g + `roll_air`·v².
+    fn matched_start(sim: &Sim, from: Vec3, v: Vec3, d: f64) -> (Vec3, Vec3) {
+        let (a0, air) = (bb_physics::ground::GRASS.mu_r * bb_math::units::G, bb_physics::ground::roll_air(sim.inp.env));
+        let s = v.norm();
+        let dir = v * (1.0 / s);
+        let t_old = (s - m::sqrt(s * s - 2.0 * a0 * d)) / a0;
+        let (mut vb, mut back) = (s - a0 * t_old, 0.0);
+        let n = 20_000;
+        let h = t_old / n as f64;
+        for _ in 0..n {
+            let k = |v: f64| a0 + air * v * v;
+            let v_mid = vb + 0.5 * h * k(vb);
+            back += h * v_mid;
+            vb += h * k(v_mid);
+        }
+        (from + dir * (d - back), dir * vb)
+    }
+
     /// The world part of a tick, as in `simulate_live_inner` (no planning, no holder).
     fn world_tick(sim: &mut Sim) {
         sim.ball_facts();
@@ -12885,7 +12908,12 @@ mod tests {
         let st: &'static mut RulesState = Box::leak(Box::new(fx.st.clone()));
         let mut sim = new_sim(inp, st);
         sim.f[i].pos = Vec3::new(0.0, 80.0, 0.0);
-        loose_ball(&mut sim, t0, Vec3::new(-20.0 * lead_s, 80.0 - pass_m, z0), Vec3::new(20.0, 0.0, vz));
+        let (r0, v0) = if z0 < 0.05 && vz == 0.0 {
+            matched_start(&sim, Vec3::new(-20.0 * lead_s, 80.0 - pass_m, z0), Vec3::new(20.0, 0.0, 0.0), 20.0 * lead_s)
+        } else {
+            (Vec3::new(-20.0 * lead_s, 80.0 - pass_m, z0), Vec3::new(20.0, 0.0, vz))
+        };
+        loose_ball(&mut sim, t0, r0, v0);
         sim.f[i].role = Role::Chase;
         sim.f[i].belief = Some(sim.predict(i));
         for _ in 0..48 {
@@ -12981,7 +13009,8 @@ mod tests {
         let st: &'static mut RulesState = Box::leak(Box::new(fx.st.clone()));
         let mut sim = new_sim(inp, st);
         sim.f[CF].pos = Vec3::new(0.0, 80.0, 0.0);
-        loose_ball(&mut sim, 1.5, Vec3::new(-11.0, 80.0 - pass_m, 0.04), Vec3::new(20.0, 0.0, 0.0));
+        let (r0, v0) = matched_start(&sim, Vec3::new(-11.0, 80.0 - pass_m, 0.04), Vec3::new(20.0, 0.0, 0.0), 11.0);
+        loose_ball(&mut sim, 1.5, r0, v0);
         let Ball::Free { path, .. } = &sim.ball else { unreachable!() };
         let unplayed = path.at(1.5 + 90.0 * DT).0;
         sim.f[CF].role = Role::Chase;
@@ -13090,7 +13119,10 @@ mod tests {
     // P3-2; a charge of the get-up from the dive point alone would send him). At 14 m/s his
     // standing take is 4 s away and the dive pays. (Speeds 10.5 → 10.3 m/s on 2026-11-24, when
     // his read of this ball became exact: at 10.5 the standing take is 2.19 s, out of the
-    // window.)
+    // window.) 10.3 → 10.8 m/s on 2026-12-10, when the air's drag began to act on a rolling
+    // ball (physics-spec §9.2): at 10.3 the ball now slows enough that his standing take
+    // (1.79 s) comes before a catch's get-up; at 10.8 it is 2.03 s, inside the window. The
+    // far ball 14 → 15 m/s the same day (at 14 his standing take is now 3.47 s away).
     #[test]
     fn a_dive_at_a_ground_ball_pays_only_when_its_expected_cost_beats_his_standing_take() {
         let near = grounder_beside_cf(10.0);
@@ -13100,13 +13132,13 @@ mod tests {
         assert!(dive.is_some() && ts > DIVE_GETUP_S && ts < 2.7, "fixture: standing take {ts:.2} s away, beyond the get-up");
         assert!(near.dive_gains(CF, DIVE_GETUP_S), "fixture: the get-up alone lets him go");
         assert!(!near.dive_pays(CF), "he dove at a ball he would have on his feet {ts:.2} s from now");
-        let mid = grounder_beside_cf(10.3);
+        let mid = grounder_beside_cf(10.8);
         let p = mid.f[CF].belief.clone().unwrap();
         let (stand, dive) = mid.intercept_scan(CF, &p);
         let (ts, td) = (stand.expect("fixture: a standing take").0 - mid.t, dive.expect("fixture: a dive point").0 - mid.t);
         assert!(ts > td + DIVE_GETUP_S && ts < td + DIVE_GETUP_S + 0.3, "fixture: standing take {ts:.2} s, a catch up at {:.2} s", td + DIVE_GETUP_S);
         assert!(!mid.dive_pays(CF), "he dove though a knock-down or a miss would leave him later than his standing take {ts:.2} s");
-        let far = grounder_beside_cf(14.0);
+        let far = grounder_beside_cf(15.0);
         let p = far.f[CF].belief.clone().unwrap();
         let ts = far.intercept_scan(CF, &p).0.expect("fixture: a standing take").0 - far.t;
         assert!(ts > 3.5 && far.dive_pays(CF), "standing take {ts:.2} s away: the dive should pay");
@@ -13995,10 +14027,12 @@ mod tests {
         assert!(caught(&sim), "facts: {:?}", sim.out.facts);
     }
 
-    /// A grounder rolling up the middle line (x = 0) at 30 m/s from `y0` at the sim's time.
+    /// A grounder set down on the middle line (x = 0) at 35.5 m/s from `y0` at the sim's time.
+    /// (30 m/s until 2026-12-10: with the air's drag on a ball on the ground, physics-spec
+    /// §9.2, 35.5 m/s keeps its arrival at y = 30 from y = 5 at 0.83 s.)
     fn grounder(fx: &Fixture, t: f64, y0: f64) -> BallPath {
         let r = fx.env.ball.radius;
-        batted_path_dt(&fx.env, &fx.field, BallState { r: Vec3::new(0.0, y0, r), v: Vec3::new(0.0, 30.0, 0.0), w: Vec3::ZERO }, t, AGENT_DT, |_, _| (0.0, 0.0))
+        batted_path_dt(&fx.env, &fx.field, BallState { r: Vec3::new(0.0, y0, r), v: Vec3::new(0.0, 35.5, 0.0), w: Vec3::ZERO }, t, AGENT_DT, |_, _| (0.0, 0.0))
     }
 
     const SS: usize = 5;
@@ -14022,7 +14056,7 @@ mod tests {
             sim.t = inp.t_contact + dt;
             sim.f[SS].pos = Vec3::new(2.0, 30.0, 0.0);
             sim.f[SS].a.reaction = 0.25;
-            let path = grounder(&fx, sim.t, 5.0 + 30.0 * dt);
+            let path = grounder(&fx, sim.t, 5.0 + 35.5 * dt);
             let (t_int, at) = sim.intercept(SS, &path);
             assert!((at.y - 30.0).abs() < 1.5 && t_int - inp.t_contact < 0.95, "phase {phase}: intercept at y {:.1}, +{:.2} s", at.y, t_int - inp.t_contact);
         }
@@ -14048,7 +14082,7 @@ mod tests {
                 fd.vel = Vec3::ZERO;
             }
             sim.f[0].pos = Vec3::new(0.8, 18.4, 0.0);
-            let path = grounder(&fx, sim.t, 5.0 + 30.0 * dt);
+            let path = grounder(&fx, sim.t, 5.0 + 35.5 * dt);
             let (_, at) = sim.believed_field_intercept(&path).unwrap_or_else(|| panic!("phase {phase}: no fielder found"));
             assert!(at.y > 14.0 && at.y < 19.5, "phase {phase}: read fielded at y {:.1}", at.y);
         }
@@ -15778,8 +15812,11 @@ mod tests {
             // 0.034 s at 300 ft); the plain throw does not reach. 0.06 s since the bounced throw
             // slides before it rolls (2026-12-09, physics-spec §9.2): 0.054 s at 300 ft. Over
             // 270-330 ft at 34-40 m/s the table misses the world by up to 0.076 s now and did
-            // by up to 0.088 s before (its 5-m steps against surface edges; not new).
-            assert!((w - b).abs() < 0.06, "home from {ft} ft past the relay man at {v}: world {w:.3} s, belief {b:.3} s");
+            // by up to 0.088 s before (its 5-m steps against surface edges; not new). 0.09 s
+            // since the air's drag on a ball on the ground (2026-12-10, §9.2): 0.087 s at 300 ft;
+            // over 270-330 ft at 34-40 m/s the worst is now 0.106 s (290 ft at 34 m/s), the
+            // table's 5-m and 2-m/s steps against where the relayed throw bounces.
+            assert!((w - b).abs() < 0.09, "home from {ft} ft past the relay man at {v}: world {w:.3} s, belief {b:.3} s");
         }
     }
 
@@ -23323,7 +23360,8 @@ mod tests {
         loose_ball(&mut sim, t0, at + Vec3::new(0.0, easy_from_m, 0.04), Vec3::new(0.0, -10.0, 0.0));
         let Ball::Free { path: easy, .. } = &sim.ball else { unreachable!() };
         let easy = easy.clone();
-        loose_ball(&mut sim, t0, Vec3::new(-20.0 * lead_s, 80.0 - pass_m, 0.04), Vec3::new(20.0, 0.0, 0.0));
+        let (r0, v0) = matched_start(&sim, Vec3::new(-20.0 * lead_s, 80.0 - pass_m, 0.04), Vec3::new(20.0, 0.0, 0.0), 20.0 * lead_s);
+        loose_ball(&mut sim, t0, r0, v0);
         sim.f[CF].role = Role::Chase;
         sim.f[CF].belief = Some(sim.predict(CF));
         let mut swapped = !swap;
@@ -24618,8 +24656,10 @@ mod tests {
         // 2026-12-02): the steeper first hop now loses enough pace to meet him at 44.0 m.
         // Since 2026-12-08 a ball rolling to the wall is no longer slowed from the start of its
         // roll to die there (physics-spec §9.5): 44 m/s and 5 m/s down, 5 m/s toward first,
-        // keep the pitcher's chase and the second baseman's intercept past 45 m.
-        inp.ball = BallState { r: Vec3::new(0.0, 0.5, 0.5), v: Vec3::new(5.0, 44.0, -5.0), w: Vec3::ZERO };
+        // keep the pitcher's chase and the second baseman's intercept past 45 m. Since
+        // 2026-12-10 the air also slows the ball on the ground (§9.2): 48 m/s and 3 m/s down
+        // (intercept 45.9 m; at 44 and 5 down it fell to 44.4 m).
+        inp.ball = BallState { r: Vec3::new(0.0, 0.5, 0.5), v: Vec3::new(5.0, 48.0, -3.0), w: Vec3::ZERO };
         let mut sim = new_sim(&inp, &mut st);
         for f in sim.f.iter_mut() { f.err = [0.0; 4]; }
         sim.t = inp.t_contact + 0.19;
