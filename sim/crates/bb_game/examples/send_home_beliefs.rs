@@ -30,7 +30,9 @@ fn main() {
                         let mode = std::env::var("PICK").unwrap_or_default();
                         let pre: Vec<_> = dec.iter().filter(|d| d.runner == id && d.next == 4 && !(d.ball == 1 && d.holder == 1)).collect();
                         // PICK=first: his first decision to go home (else the last before the catcher has the ball).
-                        let Some(d) = (if mode == "first" { pre.iter().find(|d| d.go).or(pre.last()).copied() } else { pre.last().copied() }) else { continue };
+                        // PICK=before3: his last decision before he reaches third (the look while rounding it).
+                        let t3 = ticks.iter().filter(|t| t.runner == id).collect::<Vec<_>>().windows(2).find(|w| w[0].s < 3.0 * L - 0.3 && w[1].s >= 3.0 * L - 0.3).map_or(f64::NAN, |w| w[1].t);
+                        let Some(d) = (if mode == "first" { pre.iter().find(|d| d.go).or(pre.last()).copied() } else if mode == "before3" { pre.iter().filter(|d| d.t < t3).last().copied() } else { pre.last().copied() }) else { continue };
                         let mut end = start as i32;
                         for e in &st.rules_events {
                             match *e {
