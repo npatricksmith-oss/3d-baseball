@@ -1414,6 +1414,7 @@ fn double_cut_passed(text: &str) {
     let before = ticks.iter().rev().find(|k| k.t < t_throw).expect("a tick before the release");
     assert_eq!(before.job[2], 24, "the premise: the first baseman out on the double cut at the release: {:?}", before.job);
     assert!(!before.job.contains(&11), "the premise: nobody covers first at the release: {:?}", before.job);
+    assert!(before.job[3] == 24 || before.job[5] == 24, "the premise: a middle infielder is the relay man ahead of him (a double cut): {:?}", before.job);
     let (t_caught, x, y) = out
         .facts
         .iter()
