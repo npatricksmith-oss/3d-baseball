@@ -48,7 +48,7 @@ Calibration on held-out games (300 games from seed 1000), Brier score (lower is 
 
 At first look he now reads 1,086 of 3,211 balls as 0.8 or more (84% caught) and 1,251 as 0.2 or less (1% caught, as before). The middle band shrinks from 2,225 balls (49% caught) to 874 (24% caught).
 
-Left: at first look he is now too sure. Fly balls read 0.65–0.80 are caught 45%, line drives read 0.95 or more 64%. Likely parts: the line-drive carry bias above, and his model of the fielder (a straight run at typical speed from now, with no jump or route), which the old wide curve doubt hid. Later looks are near calibrated.
+*Corrected after the review (2026-12-10, P2-1):* the first version of this line said he is now too sure on fly balls (read 0.65–0.80, caught 45%). That count took home runs and fouls into the stands as "not caught". With only the balls that stay in the field, fly balls read 0.65–0.80 are caught 82%, 0.80–0.95 90%, 0.95+ 96%; pop-ups 95–99%. In the field, first-look Brier main 0.150 → 0.105. The gap was liners (read 0.80+ caught 64%); see §6.
 
 Runner rates (`examples/runner_rates`, 600 games, seed 0, main → branch):
 

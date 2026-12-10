@@ -239,17 +239,35 @@ const RUNNER_CATCH_READ_POINT: f64 = 2.0;
 /// Statcast sprint speeds spread about 1.5 ft/s about the league's 27 ft/s.
 const FIELDER_SPEED_SPREAD_MPS: f64 = 0.45;
 /// How far a ball's landing spot strays from a runner's projection of it with the typical
-/// spin (agent-models §6.3, "The curve he cannot see"), by the flight time left to it (knots
-/// at 0, 1, …, 6 s, held past 6 s): [along the ball's line from home, across it], m, root
-/// mean square. Before he has seen the spin axis (his first look) and once he has
-/// (`ContactLook::axis`). Fitted to the sim's own flight physics, as `PLATE_SPIN_M` was: the
-/// true ball state at each runner look, flown on with his typical spin, against where the
-/// ball came down (300 games, docs/calibration/2026-12-09-catch-read-curve.md). It replaces
+/// spin (agent-models §6.3, "His doubts"), by the flight time left to it (knots at 0, 1, …,
+/// 6 s, held past 6 s): [along the ball's line from home, across it], m, root mean square.
+/// Before he has seen the spin axis (his first look) and once he has (`ContactLook::axis`).
+/// Fitted to the sim's own flight physics, as `PLATE_SPIN_M` was: the true ball state at each
+/// runner look, flown on with his typical spin, against where the ball came down; for a ball
+/// that left the field, where it really was when his projection came down, and for a
+/// projection that left the field, where it was when the ball came down (review 2026-12-10
+/// P2-3; 300 games, docs/calibration/2026-12-09-catch-read-curve.md §6). It replaces
 /// ½·`CURVE_PRIOR`·t², the outfielders' allowance, which is 2-5 times too wide over a
 /// fly's last seconds and had him read balls caught 9 times in 10 as near coin flips [E].
-const RUNNER_CURVE_FIRST_M: [[f64; 2]; 7] = [[0.0, 0.0], [4.2, 1.8], [5.6, 6.2], [5.3, 9.8], [3.8, 13.0], [2.5, 12.0], [1.8, 11.6]];
+const RUNNER_CURVE_FIRST_M: [[f64; 2]; 7] = [[0.0, 0.0], [4.0, 2.2], [5.8, 6.4], [6.2, 10.4], [5.4, 13.1], [3.9, 13.2], [3.1, 13.7]];
 /// [`RUNNER_CURVE_FIRST_M`] once he has seen the spin axis [E].
-const RUNNER_CURVE_SEEN_M: [[f64; 2]; 7] = [[0.0, 0.0], [0.5, 0.6], [1.1, 1.9], [1.4, 3.4], [1.3, 4.6], [1.3, 5.6], [1.1, 6.6]];
+const RUNNER_CURVE_SEEN_M: [[f64; 2]; 7] = [[0.0, 0.0], [0.5, 0.7], [1.1, 1.9], [1.4, 3.5], [1.4, 4.7], [1.5, 5.8], [1.1, 7.4]];
+
+/// The chance that a ball `d` m from a fielder, doubted by `toward` m (σ) along the line to him
+/// and `side` m across it, is within `reach` m of him (agent-models §6.3, "His doubts"): over the
+/// side error by three-point Gauss-Hermite quadrature (weights 1/6, 2/3, 1/6 at −√3, 0, √3 σ),
+/// and for each the normal chance along the line of being inside the reach's chord there.
+fn reach_chance(reach: f64, d: f64, toward: f64, side: f64) -> f64 {
+    let along = |e: f64| {
+        let half = m::sqrt((reach * reach - e * e).max(0.0));
+        if half <= 0.0 {
+            return 0.0;
+        }
+        (phi((half - d) / toward) - phi((-half - d) / toward)).max(0.0)
+    };
+    let k = m::sqrt(3.0) * side;
+    (along(-k) + 4.0 * along(0.0) + along(k)) / 6.0
+}
 
 /// [`RUNNER_CURVE_FIRST_M`] or [`RUNNER_CURVE_SEEN_M`] at `flight` seconds, linear between knots.
 fn runner_curve_spread(seen_axis: bool, flight: f64) -> [f64; 2] {
@@ -5124,9 +5142,10 @@ impl<'a> Sim<'a> {
     /// over the run) and about the ball's curve from the spin he cannot see
     /// ([`runner_curve_spread`]: along and across the ball's line, by the flight left to its
     /// first touch, before or after he has seen the axis, `seen_axis`; growing as the square of
-    /// the time to the point, as a steady push does, and weighed in the direction that counts:
-    /// from the fielder to the point, or across the wall). The tightest of the height, horizontal and wall margins sets the score, treating
-    /// residual glove reach in them as one error; the wall margin (how far inside the glove's
+    /// the time to the point, as a steady push does). Toward the fielder it adds to the glove
+    /// and speed doubts; across his line it can carry the ball out of his reach to the side
+    /// ([`reach_chance`]); across the wall it sets the wall margin. The least of the horizontal chance
+    /// and the chances of the height and wall margins sets the score; the wall margin (how far inside the glove's
     /// reach over the wall the point is) is in the glove and curve spread, so a point he
     /// projects a little into the seats is not out of the question (agent-models §6.3).
     fn runner_catch_read(&self, pred: &BallPath, seen_axis: bool) -> Option<CatchRead> {
@@ -5154,7 +5173,7 @@ impl<'a> Sim<'a> {
             let wall_curve = curve_in(Vec3::new(wall_at.inward.x, wall_at.inward.y, 0.0).normalized(), grow);
             let wall_margin = (clearance + OVER_WALL_REACH_M) / m::sqrt(RUNNER_CATCH_SIGMA_M * RUNNER_CATCH_SIGMA_M + wall_curve * wall_curve);
             let height_margin = (catch_ceiling_at_clearance(clearance) - b.z) / RUNNER_CATCH_SIGMA_M;
-            let mut horizontal_margin = f64::NEG_INFINITY;
+            let mut horizontal = 0.0f64;
             for fd in &self.f {
                 let to = Vec3::new(b.x - fd.pos.x, b.y - fd.pos.y, 0.0);
                 let d = m::hypot(to.x, to.y);
@@ -5166,11 +5185,14 @@ impl<'a> Sim<'a> {
                 let typical = travel(TYPICAL_SPEED);
                 // The run is linear in top speed, so this is its exact spread.
                 let speed_m = travel(TYPICAL_SPEED + FIELDER_SPEED_SPREAD_MPS) - typical;
-                let curve_m = if d > 1e-9 { curve_in(to * (1.0 / d), grow) } else { grow * m::sqrt(0.5 * (along_m * along_m + across_m * across_m)) };
-                let sigma = m::sqrt(RUNNER_CATCH_SIGMA_M * RUNNER_CATCH_SIGMA_M + speed_m * speed_m + curve_m * curve_m);
-                horizontal_margin = horizontal_margin.max((REACH + typical - d) / sigma);
+                // The curve doubt toward the fielder and across that (review 2026-12-10 P2-2:
+                // a liner's side curve can carry it away from a fielder standing on its line).
+                let u = if d > 1e-9 { to * (1.0 / d) } else { line };
+                let toward = curve_in(u, grow);
+                let side = curve_in(Vec3::new(-u.y, u.x, 0.0), grow);
+                horizontal = horizontal.max(reach_chance(REACH + typical, d, m::sqrt(RUNNER_CATCH_SIGMA_M * RUNNER_CATCH_SIGMA_M + speed_m * speed_m + toward * toward), side));
             }
-            let score = phi(horizontal_margin.min(height_margin).min(wall_margin));
+            let score = horizontal.min(phi(height_margin.min(wall_margin)));
             if score > 0.0 && best.is_none_or(|read| score > read.score) {
                 best = Some(CatchRead { score, t, at: Vec3::new(b.x, b.y, 0.0) });
             }
