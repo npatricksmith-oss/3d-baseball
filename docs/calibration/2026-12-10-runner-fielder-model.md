@@ -56,3 +56,15 @@ Standard run: runs 3.42 → 3.40 [3.46 → 3.49]. 657 tests pass.
 ## 5. Not done: the liner carry error
 
 At first look his typical-spin projection carries liners 2.4–3.4 m too far on average (catch-read note §2; review P2-2). The typical spin comes from `believed_flight`, which the fielders' reads share, so a fix changes fielders too. A likely cause, not checked: lift does not grow in step with spin, so the lift of the mean spin is larger than the mean lift. It is a separate task.
+
+## 6. Review fixes (2026-12-10)
+
+Opus review: [file](../reviews/2026-12-10-opus-runner-fielder-model-review.md). No P1.
+
+- **P2-1.** The start delay held back infielders too. The grid has no infielders; an infielder on a liner has no depth read to make. On low liners (5–16°) at an infielder the runner read the catch below 0.2 at his first look, broke and was doubled off (review: 17 new outs, 5 gone, on paired plays). Now the delay is for outfielders only (`OUTFIELDER_FIRST`); the route spread stays for all.
+- **P2-2.** The fit's range (opportunity 3.0 s and more) is named in the constant's doc; outfield liners that come down sooner are an extrapolation (review: their first-look read improves).
+- **P3-1, P3-2.** At later looks he runs the fielder from his seen state with no wait (spec); the fit is at the landing point, the code at the best point on the path (under 1 m more generous). Noted, no change.
+- **P3-3.** Doc comments and spec: the catch read names the start and route; the loose-ball read leaves them out on purpose.
+- **P3-4.** New test `a_runners_model_of_an_outfielder_matches_statcast_half_caught_distances`: with a still outfielder, the model's even-chance distance is Statcast's half-caught distance within 1.5 ft at 3.4–5.0 s (the old model was 5–7 ft too far).
+
+After the fixes: 658 tests pass. Standard run 3.42 → 3.39 [3.46 → 3.46]. Outs after a catch (`catch_outs`, 1,200 games): main 89, first build 99, now 80 (liners from first 38 → 34, from second 40 → 38). Review's trial of the same fix: first-look Brier all 0.096 (main 0.099), liners 0.146 (0.156). `runner_rates` 1,800 games, main → now: runner from first scores on a double 31.9 → 31.6% (out 3.2 → 3.0%), by outs 20.3 / 23.8 / 44.4 → 19.7 / 23.8 / 45.0%; first to third 23.3 → 23.3%; second to home 58.2 → 58.3%; tag from third 0 / 1 out 75.3 / 77.9 → 74.4 / 77.1%; outs after a catch 0.036 → 0.034 per team-game.
