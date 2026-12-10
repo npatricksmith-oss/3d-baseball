@@ -1849,7 +1849,8 @@ impl Track {
         self.w = bb_physics::ground::bounce(env, BallState { r: on, v, w }, &surf, (0.0, 0.0)).w;
         self.phase = if rolls { Phase::Roll } else { Phase::Hop };
         if rolls {
-            // The world's rolling law: μ_r·g + drag·v of the surface under it (physics-spec §9.2).
+            // The world's rolling law: μ_r·g + drag·v of the surface under it and the air's drag
+            // (physics-spec §9.2).
             self.roll_field = Some(*field);
             for k in 6..8 {
                 self.p[k][k] = ROLL_SLOW_PRIOR * ROLL_SLOW_PRIOR;
@@ -1880,7 +1881,7 @@ impl Track {
     /// ([`Track::roll_to`]).
     fn run_to(&self, env: &FlightEnv, t: f64, t_contact: f64) -> Track {
         if self.phase == Phase::Roll {
-            return self.roll_to(t);
+            return self.roll_to(env, t);
         }
         let mut tr = *self;
         while t - tr.t > 1e-9 {
@@ -1926,12 +1927,13 @@ impl Track {
     }
 
     /// A rolling ball's estimate run on to `t` (agent-models §5.1, rolling): slowing along its
-    /// way by the world's rolling law (μ_r·g + drag·v of the surface under it, physics-spec
-    /// §9.2; he does not foresee a stop at the wall), less the learned extra acceleration along it ([`roll_slowing`]), until it stops; no
+    /// way by the world's rolling law (μ_r·g + drag·v of the surface under it and the air's
+    /// drag, physics-spec §9.2; he does not foresee a stop at the wall), less the learned extra acceleration along it ([`roll_slowing`]), until it stops; no
     /// gravity. P by the step's Jacobian in the level position, velocity and learned
     /// acceleration (central differences: a ball that stops within a step no longer moves with
     /// them), the learned acceleration drifting as white noise of intensity `ROLL_DRIFT`.
-    fn roll_to(&self, t: f64) -> Track {
+    fn roll_to(&self, env: &FlightEnv, t: f64) -> Track {
+        let air = bb_physics::ground::roll_air(env);
         // The level state: x, y, vx, vy, ax, ay.
         const IX: [usize; 6] = [0, 1, 3, 4, 6, 7];
         let mut tr = *self;
@@ -1944,9 +1946,9 @@ impl Track {
             }
             let surf = tr.roll_field.map_or(bb_physics::ground::GRASS, |f| f.surface_at(s[0], s[1]));
             let decel = roll_slowing(surf.mu_r * bb_math::units::G, v, a);
-            let go = h.min(bb_physics::ground::roll_stop_time(sp, decel, surf.drag));
+            let go = h.min(bb_physics::ground::roll_stop_time(sp, decel, surf.drag, air));
             let dir = v * (1.0 / sp);
-            let (d, vs) = bb_physics::ground::roll_at(sp, decel, surf.drag, go);
+            let (d, vs) = bb_physics::ground::roll_at(sp, decel, surf.drag, air, go);
             let vn = dir * vs;
             [s[0] + dir.x * d, s[1] + dir.y * d, vn.x, vn.y, s[4], s[5]]
         };
@@ -4787,9 +4789,9 @@ impl<'a> Sim<'a> {
                 return p;
             }
             let segments = if vh.norm() > 0.0 {
-                bb_physics::ground::roll_from(self.inp.field, Vec3::new(r.x, r.y, radius), vh, roll_less, self.t, radius)
+                bb_physics::ground::roll_from(self.inp.field, Vec3::new(r.x, r.y, radius), vh, roll_less, self.t, radius, bb_physics::ground::roll_air(self.inp.env))
             } else {
-                vec![bb_physics::ground::Segment::Roll { t0: self.t, r0: Vec3::new(r.x, r.y, radius), v0: Vec3::ZERO, decel: 1.0, drag: 0.0, t_stop: self.t }]
+                vec![bb_physics::ground::Segment::Roll { t0: self.t, r0: Vec3::new(r.x, r.y, radius), v0: Vec3::ZERO, decel: 1.0, drag: 0.0, air: 0.0, t_stop: self.t }]
             };
             return BallPath { segments, bounces: vec![(self.t, r.x, r.y)], walls: Vec::new() };
         }

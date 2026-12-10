@@ -19,7 +19,7 @@ fn main() {
             let mut t = 0.0;
             while t < path.t_end() && path.at(t).0.y - start.y < 30.5 { t += 0.001; }
             println!("K-State h {h} la {la:5.1}: t30.5 {t:.3} s");
-            if std::env::var("SEG").is_ok() { for sg in &path.segments { match sg { Segment::Roll { t0, r0, v0, decel, drag, t_stop } => println!("  roll t0 {t0:.2} y {:.1} v {:.1} decel {decel:.2} drag {drag} stop {t_stop:.2}", r0.y, v0.norm()), Segment::Flight { tr, .. } => println!("  flight {:.2}-{:.2} y {:.1}-{:.1}", tr.first().t, tr.last().t, tr.first().s.r.y, tr.last().s.r.y) } } }
+            if std::env::var("SEG").is_ok() { for sg in &path.segments { match sg { Segment::Roll { t0, r0, v0, decel, drag, air, t_stop } => println!("  roll t0 {t0:.2} y {:.1} v {:.1} decel {decel:.2} drag {drag} air {air:.5} stop {t_stop:.2}", r0.y, v0.norm()), Segment::Flight { tr, .. } => println!("  flight {:.2}-{:.2} y {:.1}-{:.1}", tr.first().t, tr.last().t, tr.first().s.r.y, tr.last().s.r.y) } } }
         }
     }
     for ev in [80.0, 90.0, 100.0, 105.0] {
