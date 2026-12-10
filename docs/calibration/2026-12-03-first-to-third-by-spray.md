@@ -153,3 +153,34 @@ The slide's friction is the bounce μ (0.45 grass, 0.55 dirt), an unsourced plac
 | ×1.3 | 3.29 [3.37] | .252 [.247] | .624 [.609] | 2.86 | 3.78 |
 
 Every game measure stays within 300-game noise across the range; a straight-in grounder's arrival moves by ±0.04–0.06 s. The value matters little for games today.
+
+## 15. Air drag on a ball on the ground (2026-12-10)
+
+Branch `claude/project-thread-72o8a1`, from main `ca56564`. **Cause found:** a ball rolling or sliding on the ground had no air drag in the game. In flight the air takes ρ·A·C_D·v²/(2·m); on the ground the roll used only μ_r·g (0.28 g on grass) and the slide only μ·g. For a grounder rolling at 28 m/s the air is worth another 2–4 m/s², as much as the surface's law or more, and it falls with the square of speed, so it slows hard grounders much more than soft ones: the shape that a law linear in speed could not give (§7). Built as physics-spec §9.2 "Air drag on a rolling or sliding ball": C_D 0.45 (the flight model's own drag law at a rolling ball's spin; smooth-sphere data 0.44–0.52), divided by 1 + 0.4 for a rolling ball (the ground must also slow its spin). Tests: closed-form roll and slide against a step-by-step integration.
+
+**Straight-in grounders, one ball each** (`roll_air_check`, `kstate_roll` part 2; no bounce noise, 1,500 rpm topspin), time to the depth where MLB's outfielder fielded it (§11):
+
+| Play | EV, launch, depth | MLB pickup | Before | With air drag |
+|---|---|---:|---:|---:|
+| q09 | 108.5 mph, 3°, 215 ft | 2.88 s | 2.02 s | 2.15 s |
+| p26 | 101.2, 4°, 254 | 3.57 | 2.78 | 3.07 |
+| p30 | 101.4, −1°, 228 | 3.80 | 2.37 | 2.72 |
+| p11 | 96.8, −13°, 249 | 4.50 | 3.53 | 4.13 |
+| q19 | 81.1, −19°, 219 | 4.25 | 4.14 | 4.96 |
+| q01 | 71.2, −4°, 278 | 4.40 | 5.72 | stops at 236 ft |
+
+Hard grounders now arrive 0.1–0.6 s later; MLB's are still 0.4–1.1 s later than the sim's. The two soft ones were already slower than MLB and are now slower still (q01's Statcast depth is doubtful: of-throw-video §4 says its hit coordinates would need a 119 mph throw). So the shape has moved the right way at the top and the wrong way at the bottom: the constant μ_r 0.28, fitted at M4 to a 110 m roll with no air, is now too high for slow balls (a ball rolling from 25 m/s now stops in 74 m instead of 77 m; from 15 m/s 35 instead of 43 m). μ_r has no source (physics-spec §9.1); it is not changed here. K-State (§4), 31.3 m/s over 30.5 m on fescue: 1.14–1.64 s (before 1.14–1.57 s), measured 1.77–2.08 s.
+
+**Games** (600, seeds 0 and 1000; `runner_timing` with the same Savant 2024 singles as §12):
+
+| | Before (`ca56564`) | With air drag |
+|---|---:|---:|
+| Runs per team-game | 3.38 [3.52] | 3.23 [3.52] |
+| GB hit rate | .249 [.248] | .243 [.239] |
+| First to third, all OF singles (MLB 34%) | 30% | 29% |
+| CF / RF straight in (MLB 21 / 32%) | 3 / 13% | 4 / 10% |
+| Straight-in CF grounders secured, 100+ / 90–100 mph | 2.95 / 3.20 s | 3.15 / 3.48 s |
+| Straight-in RF grounders secured, 100+ / 90–100 mph | 2.68 / 2.92 s | 2.93 / 3.30 s |
+| Held runner's margin (benchmark throw), CF / RF 100+ mph GB | 0.86 / 0.81 s | 0.78 / 0.70 s |
+
+Outfielders now meet straight-in grounders 0.2–0.4 s later and 5–8 ft shallower (they charge more). The held runner would still lose the race by 0.3–0.8 s, so first to third does not move past noise. This change corrects a physics error and closes about a third to a half of the pickup gap; it does not close the first-to-third gap. What is left on hard grounders is still 0.4–1.1 s with no measurement behind it (§11: the infield bounces and how a fast ball runs through grass blades).
