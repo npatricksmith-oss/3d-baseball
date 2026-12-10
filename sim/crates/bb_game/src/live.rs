@@ -9093,6 +9093,13 @@ impl<'a> Sim<'a> {
         // that base visibly stands on its line (`known_job`), short of where it comes down. Any
         // other throw he reads as before, so a noisy read of an ordinary throw that comes down
         // short does not make him bolder (Opus catch-throw re-review P2-1).
+        // Two men can stand on the line with that job: the relay man out in the outfield and
+        // the cutoff man near the bag. The throw is to the one it comes down at, the nearest
+        // to where he reads it coming down (2026-12-10: the first by fielder number, the
+        // cutoff man at first base, made a runner on third read an outfielder's throw to his
+        // relay man 50 m out as a throw through to the plate on the hop, the ball home 2–3 s
+        // later than it came; with none out a quarter of the runners sent home on doubles were
+        // put out; note `docs/calibration/2026-12-10-send-home.md`).
         let cutoff_in_it = |b: u8| {
             let bp = base_pos(b);
             let line = Vec3::new(bp.x - p0.x, bp.y - p0.y, 0.0);
@@ -9100,11 +9107,16 @@ impl<'a> Sim<'a> {
             if len <= 1e-9 {
                 return None;
             }
-            (0..9).find(|&j| {
-                let q = self.f[j].pos;
-                let along = ((q.x - p0.x) * line.x + (q.y - p0.y) * line.y) / len;
-                self.known_job(j).0 == Role::Relay(b) && along > 0.0 && along < len && ((q.x - p0.x) * line.y - (q.y - p0.y) * line.x).abs() / len < CUT_LINE_M
-            })
+            (0..9)
+                .filter(|&j| {
+                    let q = self.f[j].pos;
+                    let along = ((q.x - p0.x) * line.x + (q.y - p0.y) * line.y) / len;
+                    self.known_job(j).0 == Role::Relay(b) && along > 0.0 && along < len && ((q.x - p0.x) * line.y - (q.y - p0.y) * line.x).abs() / len < CUT_LINE_M
+                })
+                .min_by(|&a, &c| {
+                    let d = |j: usize| m::hypot(self.f[j].pos.x - q_down.x, self.f[j].pos.y - q_down.y);
+                    d(a).total_cmp(&d(c)).then(a.cmp(&c))
+                })
         };
         let cut_man = match (down, on_line) {
             (Some(_), Some(b)) if m::hypot(base_pos(b).x - q_down.x, base_pos(b).y - q_down.y) > LOW_THROW_READ_M && !to_a_man => cutoff_in_it(b).map(|c| (b, c)),
@@ -9692,6 +9704,9 @@ impl<'a> Sim<'a> {
         // With two out the coach's send home has its own caution (`send_two_out_z`, Q38 (a)).
         let adv = self.inp.advance.for_decision(self.r[k].start, next, self.runner_outs(k));
         let go = !blocked && (must || adv.goes(t_ball - (self.t + t_run) + noise, &self.advance_values(k, at_base, self.t + t_run)));
+        if runner_trace::enabled() {
+            runner_trace::push_decision(self.trace_decision(k, next, t_ball, self.t + t_run, noise, go, false));
+        }
         let r = &mut self.r[k];
         r.last_timing_draw = draw;
         r.waiting = blocked;
@@ -9918,6 +9933,9 @@ impl<'a> Sim<'a> {
         let caution_on = adv.for_decision(start, next, self.runner_outs(k)).caution_z;
         let (go_on, go_back) = (adv.p_safe(m_on) > 0.5, adv.p_safe(m_back) > 0.5);
         let prefers_on = adv.chooses_between(m_on, m_back, &self.advance_values(k, from, self.t + t_on.min(t_back)), caution_on, adv.caution_z);
+        if runner_trace::enabled() {
+            runner_trace::push_decision(self.trace_decision(k, next, ball_on + tag_s + tag_extra_at(next), self.t + t_on, noise, prefers_on, true));
+        }
         // Safe at neither: he goes for the base he has the better margin at, as he sees it,
         // however small, unless a fielder stands on it with the ball; if he is beaten there he
         // is in a rundown (§6.4, "The rundown"). Before 2026-12-06, with both chances under 5%
@@ -10036,6 +10054,23 @@ impl<'a> Sim<'a> {
             runner_trace::push_look(runner_trace::BaseLook { runner: id, t, base: b, went: r.goal > b, waiting: r.waiting, ball_thrown: matches!(self.ball, Ball::Thrown { .. }) });
         }
         true
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn trace_decision(&self, k: usize, next: u8, t_ball: f64, t_self: f64, noise: f64, go: bool, between: bool) -> runner_trace::Decision {
+        let (ball, holder) = match self.ball {
+            Ball::Free { .. } => (0, 255),
+            Ball::Held { by } => (1, by as u8),
+            Ball::Thrown { .. } => (2, 255),
+        };
+        let (read_dest, read_arrive, read_relay, true_to, true_relay, true_receiver) = match &self.ball {
+            Ball::Thrown { to_base, relay, receiver, .. } => {
+                let rd = self.thrown_read(k, 2 * self.r[k].decisions + 1);
+                (rd.dest, rd.t_arrive, rd.relay.is_some(), *to_base, *relay, *receiver as u8)
+            }
+            _ => (0, f64::NAN, false, 0, false, 255),
+        };
+        runner_trace::Decision { runner: self.r[k].id, t: self.t, next, t_ball, t_self, noise, go, ball, holder, between, read_dest, read_arrive, read_relay, true_to, true_relay, true_receiver }
     }
 
     fn trace_runner(&self, k: usize) {
@@ -15829,6 +15864,60 @@ mod tests {
         let deep = sim.project_runner_throw(s0.r, s0.v, Some(k2));
         assert_eq!(deep.relay.map(|p| (p.x, p.y)), Some((0.0, 45.0)), "a throw to the relay man, read as going {} at {:.2} s", deep.dest, deep.t_arrive - sim.t);
         assert!((deep.t_arrive - at_relay).abs() <= 0.05, "timed to the relay man at {:.2} s, the throw reaches him at {:.2} s", deep.t_arrive - sim.t, at_relay - sim.t);
+    }
+
+    /// A double to left-centre with a runner on third deciding on home (2026-12-10, send-home
+    /// note): the outfielder throws chest-high to his relay man 45 m out on the line home, and
+    /// the cutoff man for home stands on the same line near the plate. The runner's read of a
+    /// throw 90 m away is off in depth; here it comes down 5 m past the relay man (more than a
+    /// receiver's reach). He still reads it as a throw to the relay man, the man it comes down
+    /// at, timed to where the throw's own flight reaches him, not as a throw through the cutoff
+    /// man to the plate on the hop. Before, the cutoff man was chosen by fielder number (first
+    /// baseman before the shortstop) and the ball home was read 2–3 s late.
+    #[test]
+    fn a_long_read_of_a_throw_to_the_relay_man_is_not_read_as_through_the_cutoff_man() {
+        const R3: AgentId = 0x0008;
+        let fx = fixture(&[(R3, 3)]);
+        let lt = bb_agents::running::LEAGUE_TAU_S;
+        let inp = input(&fx, vec![RunnerIn { id: fx.st.batter, base: 0, speed: 8.2, tau_s: lt }, RunnerIn { id: R3, base: 3, speed: 8.2, tau_s: lt }]);
+        let mut st = fx.st.clone();
+        let mut sim = new_sim(&inp, &mut st);
+        sim.t = 7.0;
+        let from = Vec3::new(-30.0, 85.0, THROW_RELEASE_Z);
+        let home_dir = Vec3::new(30.0, -85.0, 0.0).normalized();
+        let len = m::hypot(from.x, from.y);
+        let on_line = |d_home: f64| Vec3::new(-home_dir.x * d_home, -home_dir.y * d_home, 0.0);
+        const B1: usize = 2;
+        const SS: usize = 5;
+        let (relay_at, cut_at) = (on_line(45.0), on_line(CUTOFF_M));
+        for (j, at) in [(B1, cut_at), (SS, relay_at)] {
+            sim.f[j].role = Role::Relay(4);
+            sim.f[j].pos = at;
+            sim.f[j].target = at;
+        }
+        jobs_become_known(&mut sim);
+        let v = 37.0;
+        let el = solve_throw(&fx.env, THROW_RELEASE_Z, THROW_CATCH_Z, len - 45.0, v).unwrap().elev;
+        let s0 = throw_state(from, home_dir, v, el);
+        let tr = bb_physics::throw::fly_throw(&fx.env, s0, sim.t, 6.0);
+        let to_relay = |r: Vec3| m::hypot(r.x - from.x, r.y - from.y) >= len - 45.0;
+        let at_relay = tr.knots.windows(2).find(|w| !to_relay(w[0].s.r) && to_relay(w[1].s.r)).map(|w| w[1].t).expect("the throw reaches the relay man");
+        // His read: the same throw a little quicker than it is (his depth error), so it comes
+        // down past the relay man by more than a receiver's reach.
+        let k3 = sim.r.iter().position(|r| r.id == R3).unwrap();
+        (sim.r[k3].s, sim.r[k3].goal, sim.r[k3].v) = (3.0 * BASE_L, 3, 0.0);
+        let quick = BallState { v: s0.v * 1.06, ..s0 };
+        let read = sim.project_runner_throw(quick.r, quick.v, Some(k3));
+        let qt = bb_physics::throw::fly_throw(&fx.env, quick, sim.t, 6.0);
+        let q = qt.knots.windows(2).find(|w| w[0].s.r.z > THROW_CATCH_Z && w[1].s.r.z <= THROW_CATCH_Z && w[1].s.v.z < 0.0).map(|w| w[1].s.r).expect("the read comes down");
+        let past = m::hypot(q.x - from.x, q.y - from.y) - (len - 45.0);
+        assert!(past > LOW_THROW_MAN_M && m::hypot(q.x, q.y) > LOW_THROW_READ_M + CUTOFF_M, "the read comes down {past:.1} m past the relay man");
+        assert_eq!(read.relay.map(|p| (p.x, p.y)), Some((relay_at.x, relay_at.y)), "read as going {} at {:.2} s", read.dest, read.t_arrive - sim.t);
+        assert!((read.t_arrive - at_relay).abs() <= 0.25, "timed to the relay man at {:.2} s, the throw reaches him at {:.2} s", read.t_arrive - sim.t, at_relay - sim.t);
+        // Home: the relay man's sourced exchange and his throw on, well before the hop.
+        let home = read.time_to(4) - read.t_arrive;
+        let expect = throwing::RELAY_S_50 + typical_throw_time(45.0, Cut::No);
+        assert!((home - expect).abs() < 1e-9, "{home:.3} vs {expect:.3}");
     }
 
     /// agent-models §5.5, the relay man's exchange: on the throw home from the wall above, with
