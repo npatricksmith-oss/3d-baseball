@@ -49,6 +49,8 @@ Outs after a catch (`catch_outs`, review probe, 1,200 games seed 0, main → bra
 
 Standard run: runs 3.42 → 3.40 [3.46 → 3.49]. 657 tests pass.
 
+`runner_rates` 1,800 games (seeds 0–1799), main → branch: runner from first scores on a double 31.9 → 31.9% (out 3.2 → 2.8%), by outs 20.3 / 23.8 / 44.4 → 20.0 / 24.0 / 45.0%; first to third 23.3 → 23.6%; second to home 58.2 → 59.0%; tag from third 0 / 1 out 75.3 / 77.9 → 74.0 / 77.5%; outs after a catch 0.036 → 0.039 per team-game. The game hardly moves: the change is to how sure he is, not to how often he is right in the end.
+
 `runner_rates` 600 games seed 0: runner from first scores on a double 32.9 → 33.3% (out 3.9 → 3.3%); first to third 23.5 → 23.9%; second to home 58.6 → 59.3%; outs after a catch 0.043 → 0.048 per team-game.
 
 ## 5. Not done: the liner carry error
