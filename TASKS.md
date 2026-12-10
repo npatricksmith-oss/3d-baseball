@@ -213,10 +213,9 @@ Check the code again before starting one.
 - [ ] M6 policy and calibration: manager personalities, full tactic set, fatigue and bullpen use bands; define elapsed-time gaps for warm-up and fatigue (data-formats §2.2).
 - [ ] M6 explanations and replay: implement belief snapshots and explanation facts, then settle highlight retention and fact importance (data-formats §5.1, §5.5–§5.6).
 - [ ] **M7** League and season. Generate more parks and add a run-factor check (0.85–1.15) for each.
-- [ ] **M8** Presentation polish. Revisit the RAM upgrade before this.
+- [ ] **M8** Presentation polish, sound (Q123 ruled). RAM upgrade first.
 
-
-Exit gates are in [PLAN.md §14](PLAN.md#14-roadmap).
+Exit gates: [PLAN.md §14](PLAN.md#14-roadmap).
 
 ---
 

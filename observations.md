@@ -216,3 +216,7 @@ Game seed 7855, played on the build of 2026-12-08 (`19cb21b8`).
 - [ ] Seed 7855, play 153: "need more realist stretch (longer) on close plays." *Saved play kept (2026-12-08); not looked at yet.*
 - [ ] Seed 7855, play 198: "runners and players should not just stop immediately. Let them continue motion in the a natural way after the third out." *Saved play kept (2026-12-08); not looked at yet.*
 - [ ] Seed 7855, play 235: "verify foul ball rules. Ball may have been fair because it was in fair territory as it crossed 3rd base." *Saved play kept (2026-12-08); a rulebook check: needs no decision from you.*
+
+# Added 2026-12-09
+
+- [ ] Prepare game sound effects; check into Seed audio. *Checked 2026-12-09: the game has no sound yet, but it already knows the moment of every bat hit, catch, bounce and umpire call. Seed Audio is not sold in the United States, and it must have speech in every clip, so it fits umpire calls but not a bat crack. You chose (Q123, 2026-12-09): bat, glove and bounce sounds made in code from the real ball speeds; crowd and umpire clips kept outside the public repository. Not built yet. Detail in docs/research/sound-effects.md.*
