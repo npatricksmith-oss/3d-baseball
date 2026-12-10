@@ -1145,6 +1145,7 @@ fn a_corner_man_out_on_the_cutoff_home_keeps_it_when_the_lead_runner_scores() {
 /// - seed 63 play 211, two out, a runner on second: a liner to left first down at 52 m, fielded
 ///   80.2 m out; the left fielder stepped in to throw, and inside 80 m the shortstop gave way to
 ///   the third baseman 0.85 s before the throw.
+///   (Left out since 2026-12-10; see the test.)
 ///
 /// From the pickup to the outfielder's throw, the middle infielder on the relay home at the pickup
 /// keeps it, and nobody else goes out on a cutoff or relay. (Since the double cut, 2026-11-22, the
@@ -1154,10 +1155,19 @@ fn a_corner_man_out_on_the_cutoff_home_keeps_it_when_the_lead_runner_scores() {
 #[test]
 fn the_relay_man_keeps_the_job_through_the_outfielders_pickup() {
     let _old_if = old_if_start();
-    // (Seed 63 play 211 turned 2° since the measured ground bounce, physics-spec §9.2,
-    // 2026-12-02: as played no middle infielder is on the relay home at the pickup.)
-    let p211 = turned(include_str!("fixtures/a4/63-211.json"), 2.0, None);
-    for (label, text) in [("seed 23 play 94", include_str!("fixtures/a4/23-94.json")), ("seed 115 play 32", include_str!("fixtures/a4/115-32.json")), ("seed 63 play 211 turned 2°", p211.as_str())] {
+    // (Seed 63 play 211 was turned 2° from 2026-12-02, the measured ground bounce. Since the
+    // typical spin's refit, 2026-12-10, at every turn from −6° to 6° either an infielder takes
+    // the liner or the third baseman is already the relay man at the pickup, so it no longer
+    // has the premise and is left out; the other two plays keep it.)
+    for (label, text) in [("seed 23 play 94", include_str!("fixtures/a4/23-94.json")), ("seed 115 play 32", include_str!("fixtures/a4/115-32.json"))] {
+        relay_keeps_the_job(label, text);
+    }
+}
+
+/// The relay man home at the outfielder's pickup keeps the job until the throw, and nobody
+/// else goes out on a cutoff (`the_relay_man_keeps_the_job_through_the_outfielders_pickup`).
+fn relay_keeps_the_job(label: &str, text: &str) {
+    {
         let (out, ticks) = replay_jobs(text);
         let &(t_fielded, by) = out.secured.first().expect("the ball is fielded");
         assert!(by & 0x7f >= 7, "{label}: the premise, an outfielder fields it");
@@ -1388,11 +1398,22 @@ fn check_deep_call(label: &str, text: &str) {
 #[test]
 fn a_throw_that_goes_by_the_double_cut_sends_the_first_baseman_back_to_first() {
     let _old = old_of_start();
-    let (out, ticks) = replay_jobs(include_str!("fixtures/a4/23-94.json"));
+    // Turned −1° since the typical spin's refit (2026-12-10): as played the second baseman
+    // covers first at the release, so first is not empty (likewise at turns 1° to 6°; −1°, −2°,
+    // −4° and −6° keep the premise).
+    let text = turned(include_str!("fixtures/a4/23-94.json"), -1.0, None);
+    double_cut_passed(&text);
+}
+
+/// The play's premise (an outfielder's throw to second past the first baseman out on the
+/// double cut) and the check: from the release until the catch he is on his way back to first.
+fn double_cut_passed(text: &str) {
+    let (out, ticks) = replay_jobs(text);
     let &(t_throw, by) = out.released.first().expect("the premise: a throw");
     assert!(by & 0x7f >= 7, "the premise: an outfielder throws first ({by:#x})");
     let before = ticks.iter().rev().find(|k| k.t < t_throw).expect("a tick before the release");
     assert_eq!(before.job[2], 24, "the premise: the first baseman out on the double cut at the release: {:?}", before.job);
+    assert!(!before.job.contains(&11), "the premise: nobody covers first at the release: {:?}", before.job);
     let (t_caught, x, y) = out
         .facts
         .iter()
@@ -1495,6 +1516,7 @@ fn the_pitcher_lays_out_at_a_chopper_up_the_middle() {
     println!("seed 290 play 242: pitcher's dive {dive:?}, secured {:?}", out.secured);
     assert!(dive.is_some(), "the pitcher stayed up; dives {:?}", out.dives);
 }
+
 
 
 

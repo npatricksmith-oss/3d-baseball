@@ -19177,7 +19177,8 @@ mod tests {
         let mut fx = fixture(&[(R, 1)]);
         fx.st.outs = 1;
         let la = 33f64.to_radians();
-        let ball = typical_ball(&fx.env, Vec3::new(0.0, 0.5, 1.0), Vec3::new(0.0, 44.0 * m::cos(la), 44.0 * m::sin(la)));
+        // 43.5 m/s (44 until the typical spin's refit, 2026-12-10, which carried it to 115.0 m).
+        let ball = typical_ball(&fx.env, Vec3::new(0.0, 0.5, 1.0), Vec3::new(0.0, 43.5 * m::cos(la), 43.5 * m::sin(la)));
         let (t_land, lx, ly) = batted_path(&fx.env, &fx.field, ball, 0.0, |_, _| (0.0, 0.0)).first_bounce().expect("in the park");
         let land = Vec3::new(lx, ly, 0.0);
         assert!((95.0..115.0).contains(&ly), "lands at {land:?}");
@@ -25088,9 +25089,12 @@ mod tests {
         // on some he takes it slowed to the gather. His speed against the ball is read from the
         // recorded track (sampled every few ticks), so it may show up to a metre a second over.
         let mut gathered = 0;
+        // 14° added 2026-12-10 (typical spin refit): the left fielder's reads changed and the one
+        // ball he still ran down rolling away moved; on a grid of 1,134 plays (every 1–2° of field
+        // angle from −44° to −24°, 24–44 m/s, 2–20°) it is the only one, at 44 m/s, 14°, −44°.
         for az in [-44.0, -42.0, -39.0, -32.0, -24.0] {
             for ev in [28.0, 32.0, 36.0, 40.0, 44.0] {
-                for la in [4.0, 8.0, 12.0, 16.0, 20.0] {
+                for la in [4.0, 8.0, 12.0, 14.0, 16.0, 20.0] {
                     let (who_new, t_new, _, rel_new, wall_new) = play(ev, la, az, true);
                     let (who_old, t_old, _, rel_old, wall_old) = play(ev, la, az, false);
                     if !t_old.is_finite() {
@@ -26009,9 +26013,12 @@ mod tests {
 
     // The bias the believed launch removed (two-out wall doubles note §3): a liner flown by the
     // world with a spin of its own (the launch's typical backspin plus side spin the observer
-    // cannot see), read with no error 2 s after contact. He must place its launch within 3° of
+    // cannot see), read with no error 2 s after contact. He must place its launch within 3.5° of
     // the truth at every side spin; one back-flight from the gravity-drop guess (the belief
-    // before 2026-12-04, rebuilt here) put these launches 6–13° too flat.
+    // before 2026-12-04, rebuilt here) put these launches 6–13° too flat. (3° until the typical
+    // spin's refit, 2026-12-10: the refit's unseen-spin drag for 15–25° liners grew by about
+    // 1,000 rpm, more than this test ball's side spin carries, so he reads it 0.7–1.1° flat at
+    // no side spin and 1.6–3.2° flat at 3,000 rpm; the worst, 21° at 90 mph, 17.8°.)
     #[test]
     fn a_liner_read_in_mid_flight_is_given_its_launch_angle() {
         let env = *reference_env();
@@ -26031,7 +26038,7 @@ mod tests {
                 let env0 = FlightEnv { unseen_spin: spin_table(&SPIN_REST_RPM, gla, gev) * rpm, ..env };
                 let old = fly_back(&env0, st.v, w0, 2.0).v;
                 let la_old = m::atan2(old.z, m::hypot(old.x, old.y));
-                assert!((la_new - la).abs().to_degrees() < 3.0, "{la_deg}° side {side}: believed {:.1}°", la_new.to_degrees());
+                assert!((la_new - la).abs().to_degrees() < 3.5, "{la_deg}° side {side}: believed {:.1}°", la_new.to_degrees());
                 assert!((la - la_old).to_degrees() > 4.0, "{la_deg}° side {side}: the old belief gave {:.1}°", la_old.to_degrees());
             }
         }
