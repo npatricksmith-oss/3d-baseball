@@ -2,6 +2,7 @@
 //   client/Tools/sound/build.sh           compile, run the checks, write the listening set
 //   sound_tool check                       the checks only (exit 1 on a failure)
 //   sound_tool preview <dir>               WAV files of each sound across its range
+//   sound_tool kit-preview <kit> <dir>     the recorded kit (make_kit.py) as the game plays it
 #include "../../Source/BaseballClient/BbSoundSynth.h"
 
 #include <cstdio>
@@ -143,9 +144,84 @@ static void Preview(const std::string& Dir)
 	std::printf("wrote the listening set to %s\n", Dir.c_str());
 }
 
+static FClip ReadFile(const std::string& Path)
+{
+	FILE* F = std::fopen(Path.c_str(), "rb");
+	std::vector<uint8_t> Bytes;
+	if (F) { int C; while ((C = std::fgetc(F)) != EOF) Bytes.push_back((uint8_t)C); std::fclose(F); }
+	return Bytes.empty() ? FClip() : ReadWav(Bytes.data(), Bytes.size());
+}
+
+/** Takes of one recording in the kit: name_1.wav, name_2.wav, ... */
+static std::vector<FClip> Takes(const std::string& Kit, const std::string& Name)
+{
+	std::vector<FClip> Out;
+	for (int I = 1; I < 100; ++I)
+	{
+		FClip C = ReadFile(Kit + "/sfx/" + Name + "_" + std::to_string(I) + ".wav");
+		if (!C.Valid()) break;
+		Out.push_back(std::move(C));
+	}
+	return Out;
+}
+
+/** As the client plays a take (UBbAudio::PlayClip): picked by seed, scaled by the physics'
+ *  loudness, its pitch moved up to 3% (here by resampling). */
+static std::vector<float> AsPlayed(const std::vector<FClip>& Set, uint64_t Seed, double Gain)
+{
+	if (Set.empty()) return {};
+	const FClip& C = Set[Seed % Set.size()];
+	const double Pitch = 1.0 + 0.03 * ((int)((Seed >> 8) % 201) - 100) / 100.0;
+	const double Step = Pitch * C.Rate / SampleRate;
+	std::vector<float> Out;
+	for (double P = 0.0; P + 1.0 < C.Samples.size(); P += Step)
+	{
+		const size_t I = (size_t)P;
+		const double F = P - I;
+		Out.push_back((float)(Gain * (C.Samples[I] * (1.0 - F) + C.Samples[I + 1] * F)));
+	}
+	return Out;
+}
+
+/** The kit as the game would play it: the bat across speeds and places on the bat, the mitt
+ *  and gloves across speeds, and two plays heard from pitch to catch. */
+static void KitPreview(const std::string& Kit, const std::string& Dir)
+{
+	const auto Sweet = Takes(Kit, "bat_sweet"), Off = Takes(Kit, "bat_off"), Mitt = Takes(Kit, "mitt"), Glove = Takes(Kit, "glove");
+	std::printf("kit: %zu sweet, %zu off-centre bat takes; %zu mitt, %zu glove takes\n", Sweet.size(), Off.size(), Mitt.size(), Glove.size());
+	if (Sweet.empty() || Mitt.empty()) { std::printf("no kit at %s (run make_kit.py)\n", Kit.c_str()); return; }
+	auto Bat = [&](double Exit, double Pitch, double FromTip, uint64_t Seed)
+	{
+		const bool bOff = BatRing(FromTip, 0.864) > 0.5 && !Off.empty();
+		return AsPlayed(bOff ? Off : Sweet, Seed, BatGain(Exit, Pitch, false));
+	};
+	const struct { const char* Tag; double Exit, Pitch, FromTip; } Bats[] = {
+		{ "bat_1_barrel_105mph", 47.0, 40.0, 0.15 }, { "bat_2_barrel_90mph", 40.0, 40.0, 0.15 }, { "bat_3_barrel_70mph", 31.0, 38.0, 0.17 },
+		{ "bat_4_end_of_bat_75mph", 33.5, 40.0, 0.04 }, { "bat_5_jammed_65mph", 29.0, 40.0, 0.38 }, { "bat_7_bunt_30mph", 13.0, 38.0, 0.20 } };
+	for (const auto& B : Bats) WriteWav(Dir + "/" + B.Tag + ".wav", Bat(B.Exit, B.Pitch, B.FromTip, 1234567));
+	for (double V : { 43.0, 38.0, 33.0 })
+	{
+		char N[64]; std::snprintf(N, sizeof N, "/mitt_%.0fmph.wav", V / 0.44704);
+		WriteWav(Dir + N, AsPlayed(Mitt, 777, CatchGain(V, true)));
+	}
+	char N[64]; std::snprintf(N, sizeof N, "/glove_%.0fmph.wav", 25.0 / 0.44704);
+	WriteWav(Dir + N, AsPlayed(Glove, 888, CatchGain(25.0, false)));
+	// Plays: a fastball taken (mitt), then a hard grounder to short and the throw to first.
+	std::vector<float> Seq = Silence(4.0);
+	auto Put = [&](const std::vector<float>& S, double At) { for (size_t I = 0; I < S.size() && (size_t)(At * SampleRate) + I < Seq.size(); ++I) Seq[(size_t)(At * SampleRate) + I] += S[I]; };
+	Put(AsPlayed(Mitt, 31, CatchGain(41.0, true)), 0.3);
+	Put(Bat(43.0, 40.0, 0.16, 61), 1.5);
+	Put(Bounce(FBounce{ 30.0, 1, 62 }), 1.80); Put(Bounce(FBounce{ 24.0, 0, 63 }), 2.05);
+	Put(AsPlayed(Glove, 64, CatchGain(22.0, false)), 2.35);
+	Put(AsPlayed(Glove, 65, CatchGain(36.0, false)), 3.45);
+	WriteWav(Dir + "/sequence_pitch_then_grounder.wav", Seq);
+	std::printf("wrote the kit listening set to %s\n", Dir.c_str());
+}
+
 int main(int Argc, char** Argv)
 {
 	const std::string Cmd = Argc > 1 ? Argv[1] : "check";
 	if (Cmd == "preview") { Preview(Argc > 2 ? Argv[2] : "."); return 0; }
+	if (Cmd == "kit-preview") { KitPreview(Argc > 2 ? Argv[2] : "client/Sounds", Argc > 3 ? Argv[3] : "."); return 0; }
 	return RunChecks();
 }

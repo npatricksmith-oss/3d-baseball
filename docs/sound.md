@@ -1,6 +1,6 @@
 # Sound
 
-**Status (2026-12-09):** first build on branch `claude/project-thread-7q0vp6`, written in a cloud session with no Unreal Engine: not yet compiled or heard in the game. Owner ruling Q123 (2026-12-09): physical sounds are made in code from the play's speeds; voice clips stay outside the public repository. Background and sources: [research/sound-effects.md](research/sound-effects.md).
+**Status (2026-12-10):** recorded kit added (§1.1). **First status (2026-12-09):** first build on branch `claude/project-thread-7q0vp6`, written in a cloud session with no Unreal Engine: not yet compiled or heard in the game. Owner ruling Q123 (2026-12-09): physical sounds are made in code from the play's speeds; voice clips stay outside the public repository. Background and sources: [research/sound-effects.md](research/sound-effects.md).
 
 ## 1. Physical sounds (made in code)
 
@@ -16,6 +16,17 @@
 | Slide | each drawn slide (from 0.42 s before the bag) | | The body going down, a dirt scrape, the foot on the bag. |
 
 **The bat's physics.** A wood bat's first bending mode is at about 150–170 Hz and its second at 350–750 Hz; the sweet zone, 12.7–17.8 cm (5–7 in) from the barrel end, lies between the two modes' nodes, so a hit there hardly sets the bat ringing (Russell, [Acoustics of Baseball Bats](https://www.acs.psu.edu/drussell/bats/papers/AcousticsToday_Winter2017_Russell.pdf), Acoustics Today, Winter 2017). The synth uses a free–free beam's mode shapes; its nodes for a 34 in bat (11.4 cm and 19.4 cm) bracket Russell's sweet zone (a check in `sound_tool`). The tool's other checks test only that each sound moves the right way (louder when faster, brighter on the sweet spot, a fast pitch pops), not that it matches a recording. The third and fourth mode frequencies, all decay times, the crack's band and every loudness curve are set by ear [E].
+
+### 1.1 Recorded kit (owner, 2026-12-10: "too 8-bit, more realism")
+
+The code-made sounds were too plain to pass for real ones. The client now plays real recordings for the bat and the gloves, and keeps the code-made sound only where the kit has no recording (bounces, the wall and slides for now, and a foul tip's tick). The physics still decides which recording and how loud:
+
+- **Bat:** where the ball met the bat picks the set: in the sweet zone (the first two bending modes hardly excited, `BbSound::BatRing` ≤ 0.5) a take from `sfx/bat_sweet`, otherwise from `sfx/bat_off`. How hard the two met sets the loudness (`BatGain`).
+- **Mitt and gloves:** the catcher's catches play `sfx/mitt`, the others `sfx/glove`; the ball's speed sets the loudness (`CatchGain`).
+- Each take is picked by the play's seed (the same on a replay) and its pitch moved by up to 3%, so a repeat is not identical.
+- Optional sets the client also uses if present: `sfx/bat_tip`, `sfx/bounce_grass`, `sfx/bounce_dirt`, `sfx/wall`, `sfx/slide`.
+
+`client/Tools/sound/make_kit.py` builds the kit into `client/Sounds/sfx/` (kept out of the repository) from public-domain (CC0) recordings on Freesound, listed in the script with their links: 14 bat hits and 12 glove catches from the "Florentine Films SFX" set by martinimeniscus, a softball hit, and close-miked catches by keus92 and Josherman4. It cuts each into single takes, trims them, scales their peaks alike, and sorts the bat takes into the two sets by sound: the brighter, shorter-ringing half are the sweet set (a hit off the sweet spot makes the bat ring; Russell 2017), and the brighter half of the catches are the mitt's. It uses Freesound's MP3 previews; a free Freesound account gives the original files. `sound_tool kit-preview <kit> <dir>` writes the kit as the game plays it.
 
 ## 2. When each sound plays
 

@@ -131,6 +131,23 @@ namespace BbSound
 		return LengthM;
 	}
 
+	/** How hard bat and ball meet, roughly, m/s. */
+	inline double BatMeet(double ExitMps, double PitchMps) { return ExitMps + 0.5 * PitchMps; }
+	/** Loudness of the bat's sound, 0..1 (a foul tip is a quiet tick). */
+	inline double BatGain(double ExitMps, double PitchMps, bool bTip) { return bTip ? 0.18 : 0.15 + 0.85 * Loud(BatMeet(ExitMps, PitchMps), 75.0, 1.6); }
+	/** How much the bat rings for a hit at FromTipM, 0 in the sweet zone to 1 a hand's width
+	 *  off: the larger of the first two bending modes' shapes there. */
+	inline double BatRing(double FromTipM, double LengthM)
+	{
+		double Ring = 0.0;
+		for (int M = 0; M < 2; ++M) Ring = std::max(Ring, std::fabs(ModeShape(M, FromTipM, LengthM)));
+		return std::min(1.0, Ring / 0.6);
+	}
+	/** Loudness of a catch, a bounce, a slide, 0..1. */
+	inline double CatchGain(double BallMps, bool bMitt) { return (bMitt ? 0.25 : 0.15) + (bMitt ? 0.75 : 0.55) * Loud(BallMps, 42.0, 1.4); }
+	inline double BounceGain(double BallMps) { return 0.06 + 0.6 * Loud(BallMps, 40.0, 1.5); }
+	inline double SlideGain(double RunMps) { return 0.2 + 0.6 * Loud(RunMps, 8.0, 1.2); }
+
 	struct FBatHit
 	{
 		/** The ball's speed off the bat and the pitch's speed as it arrives, m/s. */
@@ -151,12 +168,9 @@ namespace BbSound
 	{
 		std::vector<float> Out = Silence(H.bTip ? 0.12 : 0.40);
 		FNoise N(H.Seed);
-		const double Meet = H.ExitMps + 0.5 * H.PitchMps; // how hard the two meet, roughly
-		const double Gain = H.bTip ? 0.18 : 0.15 + 0.85 * Loud(Meet, 75.0, 1.6);
-		// How far the impact is from the sweet zone's middle, 0 there to 1 a hand's width off.
-		double Ring = 0.0;
-		for (int M = 0; M < 2; ++M) Ring = std::max(Ring, std::fabs(ModeShape(M, H.FromTipM, H.LengthM)));
-		Ring = std::min(1.0, Ring / 0.6);
+		const double Meet = BatMeet(H.ExitMps, H.PitchMps);
+		const double Gain = BatGain(H.ExitMps, H.PitchMps, H.bTip);
+		const double Ring = BatRing(H.FromTipM, H.LengthM);
 		// The impact: a pressure pulse as long as the contact (about 0.7 ms), heard as a click,
 		// and the wood's own short crack above 1.5 kHz. Crisper the harder and the sweeter.
 		const double Crisp = (1.0 - 0.6 * Ring) * (0.4 + 0.6 * Loud(Meet, 75.0, 1.0));
@@ -202,7 +216,7 @@ namespace BbSound
 		std::vector<float> Out = Silence(0.22);
 		FNoise N(C.Seed);
 		const double Fast = Loud(C.BallMps, 42.0, 2.0); // 0 slow toss .. 1 a 94 mph fastball
-		const double Gain = (C.bMitt ? 0.25 : 0.15) + (C.bMitt ? 0.75 : 0.55) * Loud(C.BallMps, 42.0, 1.4);
+		const double Gain = CatchGain(C.BallMps, C.bMitt);
 		const double Slap = C.bMitt ? 1300.0 : 950.0;
 		AddNoise(Out, N, FBiquad(FBiquad::BandPass, Slap * (0.85 + 0.3 * Fast), 1.1), 0.006 + 0.006 * (1.0 - Fast), 2.6, 0.0, 0.0004, 2);
 		if (C.bMitt) AddNoise(Out, N, FBiquad(FBiquad::BandPass, 3200.0, 1.5), 0.0025, 3.0 * Fast * Fast, 0.0, 0.0002, 2);
@@ -227,7 +241,7 @@ namespace BbSound
 	{
 		std::vector<float> Out = Silence(B.Surface == 2 ? 0.30 : 0.15);
 		FNoise N(B.Seed);
-		const double Gain = 0.06 + 0.6 * Loud(B.BallMps, 40.0, 1.5);
+		const double Gain = BounceGain(B.BallMps);
 		if (B.Surface == 2)
 		{
 			AddMode(Out, 85.0, 0.060, 1.0, 0.0, 0.0, 0.002);
@@ -260,7 +274,7 @@ namespace BbSound
 		const double Len = std::clamp(S.LengthS, 0.2, 1.5);
 		std::vector<float> Out = Silence(Len + 0.25);
 		FNoise N(S.Seed);
-		const double Gain = 0.2 + 0.6 * Loud(S.RunMps, 8.0, 1.2);
+		const double Gain = SlideGain(S.RunMps);
 		AddMode(Out, 75.0, 0.060, 0.9, 0.0, 0.0, 0.004);
 		AddNoise(Out, N, FBiquad(FBiquad::LowPass, 300.0, 0.7), 0.050, 0.8, 0.0, 0.003, 2);
 		FBiquad Lo(FBiquad::LowPass, 3000.0, 0.7), Hi(FBiquad::HighPass, 250.0, 0.7), Grit(FBiquad::BandPass, 1500.0, 0.7);

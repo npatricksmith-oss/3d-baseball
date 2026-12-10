@@ -52,7 +52,7 @@ void UBbAudio::Init(const FString& Dir)
 		}
 		Clips.FindOrAdd(Name).Add(MoveTemp(Clip));
 	}
-	UE_LOG(LogBbAudio, Display, TEXT("BB_SOUND %d voice clips (%d names) from %s"), NumClips(), Clips.Num(), *Dir);
+	UE_LOG(LogBbAudio, Display, TEXT("BB_SOUND %d recorded takes (%d names) from %s"), NumClips(), Clips.Num(), *Dir);
 }
 
 int32 UBbAudio::NumClips() const
@@ -119,37 +119,66 @@ void UBbAudio::Play(const FBbSoundCue& Cue)
 		H.LengthM = Cue.D > 0.5f ? Cue.D : 0.86;
 		H.bTip = Cue.bFlag;
 		H.Seed = Cue.Seed;
-		PlaySamples(BatHit(H), SampleRate, Cue.At, 1.f);
+		// A recorded hit: the sweet-spot set where the bat hardly rings, the off-centre set
+		// where it does; as loud as the two met.
+		const float Gain = (float)BatGain(H.ExitMps, H.PitchMps, H.bTip);
+		const TCHAR* Set = H.bTip ? TEXT("sfx/bat_tip") : BatRing(H.FromTipM, H.LengthM) > 0.5 ? TEXT("sfx/bat_off") : TEXT("sfx/bat_sweet");
+		if (!PlayClip(Set, H.bTip ? FString() : FString(TEXT("sfx/bat_sweet")), Cue.Seed, Cue.At, Gain))
+		{
+			PlaySamples(BatHit(H), SampleRate, Cue.At, 1.f);
+		}
 		break;
 	}
 	case EBbSound::Mitt:
 	case EBbSound::Glove:
-		PlaySamples(Catch(FCatch{ Cue.A, Cue.Kind == EBbSound::Mitt, Cue.Seed }), SampleRate, Cue.At, 1.f);
-		break;
-	case EBbSound::Bounce:
-		PlaySamples(Bounce(FBounce{ Cue.A, Cue.Surface, Cue.Seed }), SampleRate, Cue.At, 1.f);
-		break;
-	case EBbSound::Slide:
-		PlaySamples(Slide(FSlide{ Cue.A, Cue.B, Cue.Seed }), SampleRate, Cue.At, 1.f);
-		break;
-	case EBbSound::Voice:
 	{
-		const TArray<FClip>* Takes = Clips.Find(Cue.Voice);
-		if (!Takes && !Cue.Fallback.IsEmpty())
+		const bool bMitt = Cue.Kind == EBbSound::Mitt;
+		if (!PlayClip(bMitt ? TEXT("sfx/mitt") : TEXT("sfx/glove"), bMitt ? TEXT("sfx/glove") : TEXT("sfx/mitt"), Cue.Seed, Cue.At, (float)CatchGain(Cue.A, bMitt)))
 		{
-			Takes = Clips.Find(Cue.Fallback);
-		}
-		if (Takes && Takes->Num() > 0)
-		{
-			const FClip& Clip = (*Takes)[(int32)(Cue.Seed % (uint64)Takes->Num())];
-			PlaySamples(Clip.Samples, Clip.Rate, Cue.At, 1.f);
+			PlaySamples(Catch(FCatch{ Cue.A, bMitt, Cue.Seed }), SampleRate, Cue.At, 1.f);
 		}
 		break;
 	}
+	case EBbSound::Bounce:
+	{
+		const TCHAR* Set = Cue.Surface == 2 ? TEXT("sfx/wall") : Cue.Surface == 1 ? TEXT("sfx/bounce_dirt") : TEXT("sfx/bounce_grass");
+		if (!PlayClip(Set, FString(), Cue.Seed, Cue.At, (float)BounceGain(Cue.A)))
+		{
+			PlaySamples(Bounce(FBounce{ Cue.A, Cue.Surface, Cue.Seed }), SampleRate, Cue.At, 1.f);
+		}
+		break;
+	}
+	case EBbSound::Slide:
+		if (!PlayClip(TEXT("sfx/slide"), FString(), Cue.Seed, Cue.At, (float)SlideGain(Cue.A)))
+		{
+			PlaySamples(Slide(FSlide{ Cue.A, Cue.B, Cue.Seed }), SampleRate, Cue.At, 1.f);
+		}
+		break;
+	case EBbSound::Voice:
+		PlayClip(Cue.Voice, Cue.Fallback, Cue.Seed, Cue.At, 1.f);
+		break;
 	}
 }
 
-void UBbAudio::PlaySamples(const std::vector<float>& Samples, int32 Rate, const FVector& At, float Gain)
+bool UBbAudio::PlayClip(const FString& Name, const FString& Fallback, uint64 Seed, const FVector& At, float Gain)
+{
+	const TArray<BbSound::FClip>* Takes = Clips.Find(Name);
+	if ((!Takes || Takes->Num() == 0) && !Fallback.IsEmpty())
+	{
+		Takes = Clips.Find(Fallback);
+	}
+	if (!Takes || Takes->Num() == 0)
+	{
+		return false;
+	}
+	const BbSound::FClip& Clip = (*Takes)[(int32)(Seed % (uint64)Takes->Num())];
+	// A small change of pitch, so the same take twice is not the same sound (±3%).
+	const float Pitch = 1.f + 0.03f * (float)((int32)((Seed >> 8) % 201) - 100) / 100.f;
+	PlaySamples(Clip.Samples, Clip.Rate, At, Gain, Pitch);
+	return true;
+}
+
+void UBbAudio::PlaySamples(const std::vector<float>& Samples, int32 Rate, const FVector& At, float Gain, float Pitch)
 {
 	UWorld* World = GetWorld() ? GetWorld() : (GetOuter() ? GetOuter()->GetWorld() : nullptr);
 	if (!World || Samples.empty() || Rate <= 0 || Volume <= 0.f)
@@ -164,11 +193,11 @@ void UBbAudio::PlaySamples(const std::vector<float>& Samples, int32 Rate, const 
 	Wave->SoundGroup = SOUNDGROUP_Default;
 	const std::vector<int16_t> Pcm = BbSound::ToPcm16(Samples);
 	Wave->QueueAudio(reinterpret_cast<const uint8*>(Pcm.data()), (int32)(Pcm.size() * sizeof(int16_t)));
-	UAudioComponent* C = UGameplayStatics::SpawnSoundAtLocation(World, Wave, At, FRotator::ZeroRotator, Volume * Gain, 1.f, 0.f, Attenuation, nullptr, true);
+	UAudioComponent* C = UGameplayStatics::SpawnSoundAtLocation(World, Wave, At, FRotator::ZeroRotator, Volume * Gain, Pitch, 0.f, Attenuation, nullptr, true);
 	if (C)
 	{
 		Playing.Add(C);
-		StopAt.Add(FPlatformTime::Seconds() + Wave->Duration + 0.1);
+		StopAt.Add(FPlatformTime::Seconds() + Wave->Duration / FMath::Max(Pitch, 0.5f) + 0.1);
 		Prune();
 	}
 }

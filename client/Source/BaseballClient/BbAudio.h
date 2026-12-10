@@ -1,6 +1,7 @@
 // The game's sounds (docs/sound.md; owner ruling Q123, 2026-12-09). The physical sounds (bat,
-// mitt, glove, bounce, slide) are made in code from the play's speeds (BbSoundSynth.h); the
-// voices (umpires, fielders) are WAV clips read from a folder outside the repository, and are
+// mitt, glove, bounce, slide) are real recordings where the kit has them (client/Sounds/sfx,
+// chosen and made louder or softer by the play's physics), otherwise made in code from the
+// play's speeds (BbSoundSynth.h); the voices (umpires, fielders) are WAV clips read from a folder outside the repository, and are
 // silent when it has none. Presentation only: nothing here is known to the sim.
 #pragma once
 
@@ -41,13 +42,13 @@ class UBbAudio : public UObject
 	GENERATED_BODY()
 
 public:
-	/** Reads the voice clips from Dir (docs/sound.md §3); logs what it found. */
+	/** Reads the recorded sounds and voice clips under Dir (docs/sound.md §1.1, §3); logs what it found. */
 	void Init(const FString& Dir);
 	/** Plays the cues whose time falls in (From, To]. */
 	void PlayBetween(const TArray<FBbSoundCue>& Cues, float From, float To);
 	/** Master volume, 0..1 (-BbVolume=). */
 	float Volume = 1.f;
-	/** How many voice clips were found. */
+	/** How many recordings were found. */
 	int32 NumClips() const;
 	/** Stops each sound once its length has passed (a procedural wave may not end by itself)
 	 *  and the oldest above MaxPlaying. Call every frame. */
@@ -57,8 +58,12 @@ public:
 
 private:
 	void Play(const FBbSoundCue& Cue);
-	void PlaySamples(const std::vector<float>& Samples, int32 Rate, const FVector& At, float Gain);
-	/** Voice clips by name: each name may have several takes (name.wav, name_1.wav, ...). */
+	/** Plays one take of the named recording (or of Fallback), picked by Seed; false if there
+	 *  is none, and the sound is then made in code. */
+	bool PlayClip(const FString& Name, const FString& Fallback, uint64 Seed, const FVector& At, float Gain);
+	void PlaySamples(const std::vector<float>& Samples, int32 Rate, const FVector& At, float Gain, float Pitch = 1.f);
+	/** Recordings by name ("sfx/bat_sweet", "umpire/strike"): each name may have several takes
+	 *  (name.wav, name_1.wav, ...). */
 	TMap<FString, TArray<BbSound::FClip>> Clips;
 	UPROPERTY()
 	TObjectPtr<USoundAttenuation> Attenuation;
