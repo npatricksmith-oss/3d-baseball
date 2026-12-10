@@ -940,7 +940,8 @@ mod tests {
     /// to rest in front of it inside the field.
     #[test]
     fn a_grounder_meets_the_wall_on_its_rolling_law_and_rests_in_front_of_it() {
-        let env = FlightEnv::default_env();
+        // In a vacuum, so the surface's law alone (the air's share is tested on its own).
+        let env = FlightEnv { rho: 0.0, ..FlightEnv::default_env() };
         let f = Field::default();
         let r = env.ball.radius;
         let fence = f.fence_at(0.0);
@@ -964,7 +965,8 @@ mod tests {
     /// sliding for 2·v/(7·μ·g), whatever μ is. A ball already rolling does not slide.
     #[test]
     fn a_sliding_ball_rolls_at_five_sevenths_of_its_speed() {
-        let env = FlightEnv::default_env();
+        // In a vacuum: the air's drag acts through the center and changes the result (next test).
+        let env = FlightEnv { rho: 0.0, ..FlightEnv::default_env() };
         let field = Field::default();
         let r0 = Vec3::new(0.0, 60.0, env.ball.radius);
         let v = Vec3::new(0.0, 20.0, 0.0);
@@ -979,6 +981,56 @@ mod tests {
         // Already rolling (ω = n̂ × v / r with n̂ = +z): no slide.
         let w_roll = Vec3::new(0.0, 0.0, 1.0).cross(v) / env.ball.radius;
         assert!(skid(&field, &env, r0, v, w_roll, &surf, 1.0).is_none());
+    }
+
+    /// The closed-form roll with the air's drag against a fine numerical integration of
+    /// dv/dt = −(decel + drag·v + air·v²) (independent of the tan/ln solution).
+    #[test]
+    fn the_roll_with_air_matches_a_numerical_integration() {
+        for (v0, decel, drag, air) in [(30.0, 2.75, 0.0, 0.0044), (12.0, 2.16, 0.0, 0.0044), (25.0, 2.75, 0.05, 0.0044)] {
+            let (mut v, mut x, mut t, h) = (v0, 0.0, 0.0, 1e-6);
+            let f = |v: f64| -(decel + drag * v + air * v * v);
+            let mut at_1s = None;
+            while v > 0.0 {
+                let (k1, k2) = (f(v), f(v + 0.5 * h * f(v)));
+                x += h * (v + 0.5 * h * k1);
+                v += h * k2;
+                t += h;
+                if at_1s.is_none() && t >= 1.0 {
+                    at_1s = Some((x, v));
+                }
+            }
+            let t_stop = roll_stop_time(v0, decel, drag, air);
+            assert!((t_stop - t).abs() < 1e-5, "stop {t_stop} vs {t}");
+            let (d, ve) = roll_at(v0, decel, drag, air, 100.0);
+            assert!((d - x).abs() < 1e-4 && ve == 0.0, "rest at {d} vs {x}");
+            let (x1, v1) = at_1s.unwrap();
+            let (d1, s1) = roll_at(v0, decel, drag, air, 1.0);
+            assert!((d1 - x1).abs() < 1e-4 && (s1 - v1).abs() < 1e-4, "1 s: {d1} {s1} vs {x1} {v1}");
+        }
+    }
+
+    /// A spinless ball sliding with the air's drag: integrated numerically (the ball slowed by
+    /// μ·g and the drag, its spin sped up by μ·g/k), the slip ends at the time and speed the
+    /// slide gives; the drag through the center leaves it below 5/7 of its speed.
+    #[test]
+    fn a_sliding_ball_with_air_matches_a_numerical_integration() {
+        let env = FlightEnv::default_env();
+        let field = Field::default();
+        let r0 = Vec3::new(0.0, 60.0, env.ball.radius);
+        let surf = field.surface_at(r0.x, r0.y);
+        let (_, r1, v1, t1) = skid(&field, &env, r0, Vec3::new(0.0, 25.0, 0.0), Vec3::ZERO, &surf, 0.0).expect("slides");
+        let c = env.rho * env.ball.area() * ROLL_CD / (2.0 * env.ball.mass);
+        let k = env.ball.inertia() / (env.ball.mass * env.ball.radius * env.ball.radius);
+        let (mut v, mut rw, mut x, mut t, h) = (25.0, 0.0, 0.0, 0.0, 1e-6);
+        while v - rw > 0.0 {
+            x += v * h;
+            v -= (surf.mu * G + c * v * v) * h;
+            rw += surf.mu * G / k * h;
+            t += h;
+        }
+        assert!((t1 - t).abs() < 1e-4 && (v1.y - v).abs() < 1e-3 && (r1.y - 60.0 - x).abs() < 1e-3, "{t1} {} {} vs {t} {v} {x}", v1.y, r1.y - 60.0);
+        assert!(v1.y < 25.0 * 5.0 / 7.0);
     }
 
     #[test]
