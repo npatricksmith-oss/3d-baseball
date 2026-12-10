@@ -9161,9 +9161,17 @@ impl<'a> Sim<'a> {
         // relay man 50 m out as a throw through to the plate on the hop, the ball home 2–3 s
         // later than it came; with none out a quarter of the runners sent home on doubles were
         // put out; note `docs/calibration/2026-12-10-send-home.md`).
+        // The line is from where he saw the throw leave the hand (he watched the man who held
+        // the ball: his look's error is capped by the way it has gone), not from his noisy
+        // look at it now, which can put the relay man off the line (Opus send-home review
+        // P2-1).
+        let release = match &self.ball {
+            Ball::Thrown { path, .. } => path.knots[0].s.r,
+            _ => p0,
+        };
         let cutoff_in_it = |b: u8| {
             let bp = base_pos(b);
-            let line = Vec3::new(bp.x - p0.x, bp.y - p0.y, 0.0);
+            let line = Vec3::new(bp.x - release.x, bp.y - release.y, 0.0);
             let len = line.norm();
             if len <= 1e-9 {
                 return None;
@@ -9171,14 +9179,39 @@ impl<'a> Sim<'a> {
             (0..9)
                 .filter(|&j| {
                     let q = self.f[j].pos;
-                    let along = ((q.x - p0.x) * line.x + (q.y - p0.y) * line.y) / len;
-                    self.known_job(j).0 == Role::Relay(b) && along > 0.0 && along < len && ((q.x - p0.x) * line.y - (q.y - p0.y) * line.x).abs() / len < CUT_LINE_M
+                    let along = ((q.x - release.x) * line.x + (q.y - release.y) * line.y) / len;
+                    self.known_job(j).0 == Role::Relay(b) && along > 0.0 && along < len && ((q.x - release.x) * line.y - (q.y - release.y) * line.x).abs() / len < CUT_LINE_M
                 })
                 .min_by(|&a, &c| {
                     let d = |j: usize| m::hypot(self.f[j].pos.x - q_down.x, self.f[j].pos.y - q_down.y);
                     d(a).total_cmp(&d(c)).then(a.cmp(&c))
                 })
         };
+        // A relay man lined up in the throw, out from his bag (not at its cutoff spot), is the
+        // man it goes to: the holder throws to the relay man lined up nearest him (the world's
+        // rule, `throw_race`), and the runner sees him out there with his arms up. So when the
+        // read comes down at him or past him, and not at the bag he relays to (a throw straight
+        // there over him), it is a throw to him, whatever bag is nearest where it comes down
+        // (Opus send-home review P2-2: a throw from centre to the relay man for the plate, a few
+        // metres behind second base, was read as a throw to second, and the ball home about
+        // 1 s early, so runners on third held on sends they had).
+        if down.is_some() && !to_a_man {
+            let along_of = |q: Vec3| m::hypot(q.x - release.x, q.y - release.y);
+            let first = (1..=4u8)
+                .flat_map(|b| self.lined_in_throw(None, release, b, false).into_iter().map(move |j| (j, b)))
+                .filter(|&(j, b)| m::hypot(self.f[j].pos.x - base_pos(b).x, self.f[j].pos.y - base_pos(b).y) > THROUGH_MAN_M)
+                .min_by(|&(a, _), &(c, _)| along_of(self.f[a].pos).total_cmp(&along_of(self.f[c].pos)).then(a.cmp(&c)));
+            if let Some((j, b)) = first
+                && along_of(q_down) >= along_of(self.f[j].pos) - LOW_THROW_READ_M
+                && m::hypot(base_pos(b).x - q_down.x, base_pos(b).y - q_down.y) > LOW_THROW_READ_M
+            {
+                let at = Vec3::new(self.f[j].pos.x, self.f[j].pos.y, 0.0);
+                let i_c = (0..=arrive).min_by(|&i, &k| m::hypot(track[i].1.x - at.x, track[i].1.y - at.y).total_cmp(&m::hypot(track[k].1.x - at.x, track[k].1.y - at.y)).then(i.cmp(&k))).unwrap_or(arrive);
+                let t_c = track[i_c].0;
+                track.truncate(i_c + 1);
+                return ThrownRead { dest: near(at).0, t_arrive: t_c, track, relay: Some(at), covers: self.seen_covers() };
+            }
+        }
         let cut_man = match (down, on_line) {
             (Some(_), Some(b)) if m::hypot(base_pos(b).x - q_down.x, base_pos(b).y - q_down.y) > LOW_THROW_READ_M && !to_a_man => cutoff_in_it(b).map(|c| (b, c)),
             _ => None,
@@ -15975,10 +16008,26 @@ mod tests {
         assert!(past > LOW_THROW_MAN_M && m::hypot(q.x, q.y) > LOW_THROW_READ_M + CUTOFF_M, "the read comes down {past:.1} m past the relay man");
         assert_eq!(read.relay.map(|p| (p.x, p.y)), Some((relay_at.x, relay_at.y)), "read as going {} at {:.2} s", read.dest, read.t_arrive - sim.t);
         assert!((read.t_arrive - at_relay).abs() <= 0.25, "timed to the relay man at {:.2} s, the throw reaches him at {:.2} s", read.t_arrive - sim.t, at_relay - sim.t);
-        // Home: the relay man's sourced exchange and his throw on, well before the hop.
-        let home = read.time_to(4) - read.t_arrive;
-        let expect = throwing::RELAY_S_50 + typical_throw_time(45.0, Cut::No);
-        assert!((home - expect).abs() < 1e-9, "{home:.3} vs {expect:.3}");
+        // From centre (Opus send-home review P2-2): the relay man for the plate stands on the
+        // line 4 m out from second base, and the cutoff man near the plate. A quick read comes
+        // down past the relay man, nearer second base than him. It is still a throw to the
+        // relay man (the holder throws to the relay man lined up nearest him), not a throw to
+        // second base and on from the bag.
+        let from = Vec3::new(0.0, 95.0, THROW_RELEASE_Z);
+        let d2 = base_pos(2).y;
+        let relay_at = Vec3::new(0.0, d2 + 4.0, 0.0);
+        for (j, at) in [(B1, Vec3::new(0.0, CUTOFF_M, 0.0)), (SS, relay_at)] {
+            sim.f[j].pos = at;
+            sim.f[j].target = at;
+        }
+        let el = solve_throw(&fx.env, THROW_RELEASE_Z, THROW_CATCH_Z, 95.0 - relay_at.y, v).unwrap().elev;
+        let s0 = throw_state(from, Vec3::new(0.0, -1.0, 0.0), v, el);
+        let quick = BallState { v: s0.v * 1.05, ..s0 };
+        let qt = bb_physics::throw::fly_throw(&fx.env, quick, sim.t, 6.0);
+        let q = qt.knots.windows(2).find(|w| w[0].s.r.z > THROW_CATCH_Z && w[1].s.r.z <= THROW_CATCH_Z && w[1].s.v.z < 0.0).map(|w| w[1].s.r).expect("the read comes down");
+        assert!(q.y < relay_at.y - LOW_THROW_MAN_M && (q.y - d2).abs() < (q.y - relay_at.y).abs(), "the read comes down at {:.1} m, second base {d2:.1}, relay man {:.1}", q.y, relay_at.y);
+        let read = sim.project_runner_throw(quick.r, quick.v, Some(k3));
+        assert_eq!(read.relay.map(|p| (p.x, p.y)), Some((relay_at.x, relay_at.y)), "read as going {} at {:.2} s", read.dest, read.t_arrive - sim.t);
     }
 
     /// agent-models §5.5, the relay man's exchange: on the throw home from the wall above, with
