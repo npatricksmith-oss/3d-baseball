@@ -93,6 +93,28 @@ fn main() {
             carry(&bb_physics::FlightEnv { unseen_spin: rest.max(0.0) / rpm, ..env }, BallState { r: x.0.r, v, w }) - d
         }).collect())
     };
+    // `BB_SPIN_CHECK=1`: only report the live tables' carry miss per cell (median and mean), no fit.
+    if std::env::var("BB_SPIN_CHECK").is_ok() {
+        println!("cell: n, live tables' carry miss median / mean (m)");
+        for k in 0..LA.len() {
+            for e in 0..EV.len() {
+                let c = &cells[k * EV.len() + e];
+                if c.is_empty() { continue; }
+                let misses: Vec<f64> = c.iter().zip(&truth[k * EV.len() + e]).map(|(x, d)| {
+                    let v = x.0.v;
+                    let h = Vec3::new(v.x, v.y, 0.0).normalized();
+                    let la = v.z.atan2(v.x.hypot(v.y));
+                    let back = bb_game::live::spin_table(&bb_game::live::SPIN_BACK_RPM, la, v.norm());
+                    let rest = bb_game::live::spin_table(&bb_game::live::SPIN_REST_RPM, la, v.norm());
+                    let w = Vec3::new(h.y, -h.x, 0.0) * (back / rpm);
+                    carry(&bb_physics::FlightEnv { unseen_spin: rest.max(0.0) / rpm, ..env }, BallState { r: x.0.r, v, w }) - d
+                }).collect();
+                let mean = misses.iter().sum::<f64>() / misses.len() as f64;
+                println!("LA {:+3} EV {:3}: n {:4}  median {:+.2}  mean {:+.2}", LA[k], EV[e], c.len(), median(misses.clone()), mean);
+            }
+        }
+        return;
+    }
     // Sweep until no cell moves by more than SETTLED_RPM (review 2026-11-19 P3-1: four sweeps
     // left a cell moving by 700 rpm), at most MAX_SWEEPS.
     const SETTLED_RPM: f64 = 50.0;

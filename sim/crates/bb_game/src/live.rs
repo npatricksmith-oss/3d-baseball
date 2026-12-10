@@ -3260,35 +3260,37 @@ fn go_idle(fd: &mut Fielder) {
 /// The typical spin of a batted ball, an observer's belief about the contact model (agent-
 /// models §5.1, "The unseen spin"), by launch angle (rows: 10° bins centred −25° … 55°) and
 /// exit speed (columns: 10 mph bins centred 65 … 105 mph; the outer columns take everything
-/// below 70 and from 100 up), rpm, from `examples/batted_spin.rs` (96 games, seeds 0–95,
-/// balls launched within the foul lines). `SPIN_BACK_RPM`: the median backspin.
-/// `SPIN_REST_RPM`: the side and gyro spin he cannot see, as a drag-only allowance
+/// below 70 and from 100 up), rpm, from `examples/batted_spin.rs` (400 games, seeds 200–599,
+/// outside the tests' seeds 100–195; balls launched within the foul lines). `SPIN_BACK_RPM`:
+/// the median backspin. `SPIN_REST_RPM`: the side and gyro spin he cannot see, as a drag-only allowance
 /// (`FlightEnv::unseen_spin`), fitted so each cell's balls carry as far as they truly do in the
-/// median; the fit sweeps all cells until none moves by 50 rpm (five sweeps on 2026-11-29,
-/// refitted for Swing v3, PLAN D23). Refit both when the contact model changes.
+/// median; the fit sweeps all cells until none moves by 50 rpm (five sweeps on 2026-12-10). The
+/// 2026-11-29 fit (96 games) had gone stale as the batted-ball mix changed: on new games it
+/// carried liners (15–25°) 1–3 m too far (docs/calibration/2026-12-10-typical-spin-refit.md).
+/// Refit both when the contact model changes; `BB_SPIN_CHECK=1` checks the live tables.
 const SPIN_LA_DEG: [f64; 9] = [-25.0, -15.0, -5.0, 5.0, 15.0, 25.0, 35.0, 45.0, 55.0];
 const SPIN_EV_MPH: [f64; 5] = [65.0, 75.0, 85.0, 95.0, 105.0];
 pub const SPIN_BACK_RPM: [[f64; 5]; 9] = [
-    [-6533.0, -5133.0, -4980.0, -4441.0, -4163.0],
-    [-2768.0, -3096.0, -3031.0, -2995.0, -2871.0],
-    [-1648.0, -1822.0, -1811.0, -1748.0, -1668.0],
-    [-328.0, -559.0, -699.0, -486.0, -469.0],
-    [809.0, 581.0, 685.0, 702.0, 758.0],
-    [1518.0, 1597.0, 1955.0, 1959.0, 1850.0],
-    [2948.0, 2799.0, 3079.0, 3132.0, 2888.0],
-    [3618.0, 3936.0, 4367.0, 4166.0, 4141.0],
-    [5693.0, 5641.0, 5700.0, 5389.0, 5714.0],
+    [-6086.0, -5328.0, -5018.0, -4468.0, -3998.0],
+    [-2700.0, -2926.0, -3006.0, -2910.0, -2667.0],
+    [-1561.0, -1953.0, -1845.0, -1653.0, -1584.0],
+    [-238.0, -735.0, -575.0, -489.0, -471.0],
+    [699.0, 513.0, 604.0, 714.0, 732.0],
+    [1789.0, 1653.0, 1824.0, 1880.0, 1792.0],
+    [2680.0, 2769.0, 3003.0, 3057.0, 2842.0],
+    [3504.0, 3914.0, 4270.0, 4155.0, 3938.0],
+    [5538.0, 6016.0, 5684.0, 5394.0, 5183.0],
 ];
 pub const SPIN_REST_RPM: [[f64; 5]; 9] = [
     [0.0, 0.0, 0.0, 0.0, 0.0],
     [0.0, 0.0, 0.0, 0.0, 0.0],
     [0.0, 0.0, 0.0, 0.0, 0.0],
-    [0.0, 3069.0, 0.0, 0.0, 0.0],
-    [8380.0, 4160.0, 4802.0, 3929.0, 3561.0],
-    [6974.0, 3396.0, 4187.0, 3992.0, 2577.0],
-    [5157.0, 3700.0, 4422.0, 2864.0, 2997.0],
-    [3322.0, 4447.0, 3900.0, 3134.0, 2223.0],
-    [0.0, 0.0, 0.0, 3083.0, 1425.0],
+    [0.0, 0.0, 0.0, 0.0, 0.0],
+    [6184.0, 5909.0, 4936.0, 5773.0, 3771.0],
+    [6151.0, 5368.0, 5271.0, 4055.0, 3008.0],
+    [3615.0, 3408.0, 5071.0, 3407.0, 2407.0],
+    [4361.0, 3852.0, 4521.0, 2586.0, 2100.0],
+    [0.0, 0.0, 0.0, 746.0, 2484.0],
 ];
 
 /// Bilinear look-up of a [`SPIN_LA_DEG`] × [`SPIN_EV_MPH`] table at launch angle `la` (rad)
