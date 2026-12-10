@@ -38,7 +38,38 @@ pub struct BaseLook {
     pub ball_thrown: bool,
 }
 
+/// A decision on the next base (diagnostic, 2026-12-10 send-home probe): what he believed.
+#[derive(Clone, Copy, Debug)]
+pub struct Decision {
+    pub runner: u16,
+    pub t: f64,
+    /// The base he decided on (4: home).
+    pub next: u8,
+    /// His believed time of the ball at that base, tag included, s (game clock).
+    pub t_ball: f64,
+    /// His believed arrival there, s (game clock).
+    pub t_self: f64,
+    /// His timing noise on this look, s.
+    pub noise: f64,
+    pub go: bool,
+    /// The ball: 0 free, 1 held, 2 thrown.
+    pub ball: u8,
+    /// The holder's position index (0–8) when held, else 255.
+    pub holder: u8,
+    /// Decided between bases (a relook), not at a look from or before a bag.
+    pub between: bool,
+    /// On a throw in the air: his read's base, its arrival there (game clock), whether he
+    /// read a relay man; the true throw's base, relay flag and receiver (index 0–8).
+    pub read_dest: u8,
+    pub read_arrive: f64,
+    pub read_relay: bool,
+    pub true_to: u8,
+    pub true_relay: bool,
+    pub true_receiver: u8,
+}
+
 thread_local! {
+    static DECISIONS: RefCell<Vec<Decision>> = const { RefCell::new(Vec::new()) };
     static ON: Cell<bool> = const { Cell::new(false) };
     static TICKS: RefCell<Vec<Tick>> = const { RefCell::new(Vec::new()) };
     static LOOKS: RefCell<Vec<BaseLook>> = const { RefCell::new(Vec::new()) };
@@ -50,6 +81,15 @@ pub(super) fn enabled() -> bool {
 
 pub(super) fn push(tick: Tick) {
     TICKS.with_borrow_mut(|ticks| ticks.push(tick));
+}
+
+pub(super) fn push_decision(d: Decision) {
+    DECISIONS.with_borrow_mut(|v| v.push(d));
+}
+
+/// The decisions recorded since the last call (only while a capture is on).
+pub fn take_decisions() -> Vec<Decision> {
+    DECISIONS.with_borrow_mut(core::mem::take)
 }
 
 pub(super) fn push_look(look: BaseLook) {
@@ -72,6 +112,7 @@ pub fn capture_with_looks<T>(f: impl FnOnce() -> T) -> (T, Vec<Tick>, Vec<BaseLo
             ON.with(|on| on.set(false));
             TICKS.with_borrow_mut(Vec::clear);
             LOOKS.with_borrow_mut(Vec::clear);
+            DECISIONS.with_borrow_mut(Vec::clear);
         }
     }
     let _guard = Guard;
