@@ -1,6 +1,6 @@
 # Typical batted-ball spin refit (2026-12-10)
 
-Branch `claude/project-thread-c5rcl8` from main `2500f5f`. Follows the runner-fielder-model note §5 ("Not done: the liner carry error").
+Branch `claude/project-thread-c5rcl8` from main `2500f5f` (main `ca56564` taken in before the final fit). Follows the runner-fielder-model note §5 ("Not done: the liner carry error"). **The live tables are the fair-ball refit of §8;** §2–§5 describe the first, all-launch fit.
 
 ## 1. What was wrong
 
@@ -85,3 +85,31 @@ All 658 tests ran; 653 passed. The five that failed are fixed plays or fixed bal
 
 - Flies 25–50° at the runner's first look read 1.3 m short on main and branch (§4).
 - The tables go stale as the games change. `BB_SPIN_CHECK=1` on seeds outside the fit is the check; a refit takes about 17 minutes for 400 games.
+
+## 8. Review fixes (2026-12-10)
+
+Opus review: [2026-12-10-opus-typical-spin-refit-review.md](../reviews/2026-12-10-opus-typical-spin-refit-review.md). No P1.
+
+**P2-1, fixed: fit on balls ruled fair only.** The ±45° launch filter let through 13–30% of balls that later curve foul. These have heavy side spin and the typical spin flies them 2–12 m too far, so the all-launch fit added drag to pay for them and read the fair 25–35° balls 1–3 m short (worse than main). `batted_spin.rs` now keeps only balls with `FairFoulDecided { fair: true }`; default seeds 200–600. Refit on games played on `cf71556` (this branch with main `ca56564` taken in; P3-1). The tables in §2–§5 above are the first, all-launch fit and are replaced. Unseen spin is lower where foul balls were many (25° at 85 mph 5,271 → 3,696 rpm; 35° at 85 mph 5,071 → 3,447).
+
+Check on seeds 1000–1399 (`BB_SPIN_CHECK=1`, now reported for fair and foul balls separately), median (mean), m:
+
+| Launch | 65 mph | 75 mph | 85 mph | 95 mph | 105 mph |
+|---|---|---|---|---|---|
+| 15° fair | −0.1 (+0.4) | +0.1 (+1.0) | +0.2 (+0.5) | −0.6 (−0.1) | +0.7 (+1.7) |
+| 25° fair | +0.0 (+0.4) | −0.3 (+0.4) | −0.2 (+0.8) | +0.1 (+1.1) | +0.2 (+1.2) |
+| 35° fair | +0.6 (+0.7) | +0.6 (+0.8) | +0.1 (+0.2) | +0.3 (+0.5) | −0.0 (+0.4) |
+| 45° fair | +0.1 (+0.2) | −0.0 (+0.1) | +0.0 (+0.0) | +0.2 (+0.3) | −0.3 (−0.1) |
+| 15–45° foul | +2.1 to +6.6 | | | | 25° at 95–105 mph +11 to +13 |
+
+Every fair cell within 0.7 m. The balls that end foul are read long, as the reviewer expected: an observer cannot tell at contact which ball will curve foul, and the fielders' doubt covers it.
+
+Games with the final tables (against main `ca56564`, the send-home fix merged): runs 3.38 → 3.44 [3.52 → 3.48]; PA/team-game 37.9 → 38.0 [38.5 → 38.6]; K% 19.8 → 19.7 [19.6 → 19.5]; BB% 11.9 → 12.0 [11.9 → 12.1]; HR/PA 2.16 → 2.21% [2.32 → 2.30%]; GB .250 → .248 [.249 → .251]; LD .625 → .632 [.619 → .609]; FB .080 → .081 [.091 → .091]; PU .003 → .005 [.004 → .004]; no rules warnings. Within noise. `runner_rates` 1,800 games: runner from first scores on a double 35.1% (out 1.4%), by outs 19.4 / 26.5 / 50.3; first to third 22.8%; second to home 57.4%; tag from third 0 / 1 out 72.9 / 76.8%; outs after a catch 0.035 per team-game (the rise from 31.6% before is the send-home fix on main, which this run includes).
+
+**P3 fixes.** P3-1: fit commit named (doc comment, here). P3-2: stale test comment and example default fixed. P3-3: the liner launch-angle test ball now has none, half and all of the table's unseen spin as side spin; the comment says the residual is lift turned sideways, which the drag-only belief does not show; bound 3.5° kept. P3-5: the double-cut premise also checks that a middle infielder is the relay man. Review Q4: the typical-spin test now uses fair balls and checks the 15° row pooled within 1 m (the old tables failed this on later games).
+
+**Two more fixed plays moved with the final tables:**
+- `the_batter_runner_rounds_first_on_a_fly_still_in_the_air`: at 44 m/s, 25°, 18° to left the ball is still off the wall at 5.15 s, but the left fielder's carom pickup now holds the batter at first. 43 m/s keeps the premise (as does 44 m/s at 16°; most neighbours are caught at the wall).
+- `the_tracking_read_is_harder_on_a_high_fly_early_and_converges_late`: the high fly is still the harder read early (RMS 9.1 against 7.7 m) and both converge; the "also harder at its top" check is dropped. On main it was close (2.09 against 1.90 m), and the 28° test ball does not carry as the belief says: the fixture `typical_ball` cannot match the belief's carry with pure backspin there and stops at the end of its search (1.5 × the table's backspin on main, 0.5 × now), so the low fly's read at its top carries a 2 m bias of the test ball's own. Flown with no look error, the branch's read of that ball from 1.5 s on is within 0.4 m (main 1.1–2.1 m).
+
+**Deferred:** P3-4 (find a relay play to left to replace seed 63 play 211), P3-6 (fit on 800 games), P3-7 (gather test has one play: scan a finer grid), P3-8 (refit the runner's curve-doubt tables against the new projection). Also: `typical_ball` cannot match the belief at 28° (above).
