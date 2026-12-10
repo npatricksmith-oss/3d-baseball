@@ -238,6 +238,46 @@ const RUNNER_CATCH_READ_POINT: f64 = 2.0;
 /// The spread of fielders' top speed about the typical speed a runner assumes, m/s [E]:
 /// Statcast sprint speeds spread about 1.5 ft/s about the league's 27 ft/s.
 const FIELDER_SPEED_SPREAD_MPS: f64 = 0.45;
+/// How far a ball's landing spot strays from a runner's projection of it with the typical
+/// spin (agent-models §6.3, "His doubts"), by the flight time left to it (knots at 0, 1, …,
+/// 6 s, held past 6 s): [along the ball's line from home, across it], m, root mean square.
+/// Before he has seen the spin axis (his first look) and once he has (`ContactLook::axis`).
+/// Fitted to the sim's own flight physics, as `PLATE_SPIN_M` was: the true ball state at each
+/// runner look, flown on with his typical spin, against where the ball came down; for a ball
+/// that left the field, where it really was when his projection came down, and for a
+/// projection that left the field, where it was when the ball came down (review 2026-12-10
+/// P2-3; 300 games, docs/calibration/2026-12-09-catch-read-curve.md §6). It replaces
+/// ½·`CURVE_PRIOR`·t², the outfielders' allowance, which is 2-5 times too wide over a
+/// fly's last seconds and had him read balls caught 9 times in 10 as near coin flips [E].
+const RUNNER_CURVE_FIRST_M: [[f64; 2]; 7] = [[0.0, 0.0], [4.0, 2.2], [5.8, 6.4], [6.2, 10.4], [5.4, 13.1], [3.9, 13.2], [3.1, 13.7]];
+/// [`RUNNER_CURVE_FIRST_M`] once he has seen the spin axis [E].
+const RUNNER_CURVE_SEEN_M: [[f64; 2]; 7] = [[0.0, 0.0], [0.5, 0.7], [1.1, 1.9], [1.4, 3.5], [1.4, 4.7], [1.5, 5.8], [1.1, 7.4]];
+
+/// The chance that a ball `d` m from a fielder, doubted by `toward` m (σ) along the line to him
+/// and `side` m across it, is within `reach` m of him (agent-models §6.3, "His doubts"): over the
+/// side error by three-point Gauss-Hermite quadrature (weights 1/6, 2/3, 1/6 at −√3, 0, √3 σ),
+/// and for each the normal chance along the line of being inside the reach's chord there.
+fn reach_chance(reach: f64, d: f64, toward: f64, side: f64) -> f64 {
+    let along = |e: f64| {
+        let half = m::sqrt((reach * reach - e * e).max(0.0));
+        if half <= 0.0 {
+            return 0.0;
+        }
+        (phi((half - d) / toward) - phi((-half - d) / toward)).max(0.0)
+    };
+    let k = m::sqrt(3.0) * side;
+    (along(-k) + 4.0 * along(0.0) + along(k)) / 6.0
+}
+
+/// [`RUNNER_CURVE_FIRST_M`] or [`RUNNER_CURVE_SEEN_M`] at `flight` seconds, linear between knots.
+fn runner_curve_spread(seen_axis: bool, flight: f64) -> [f64; 2] {
+    let table = if seen_axis { &RUNNER_CURVE_SEEN_M } else { &RUNNER_CURVE_FIRST_M };
+    let last = table.len() - 1;
+    let x = flight.clamp(0.0, last as f64);
+    let i = (x as usize).min(last - 1);
+    let f = x - i as f64;
+    [0, 1].map(|k| table[i][k] + f * (table[i + 1][k] - table[i][k]))
+}
 /// Confidence needed to commit to either outcome on the initial catch read [E]. Below
 /// 1 − this he goes: roughly the run-value break-even of a full start against a double-off
 /// from first (12% with none out, 18% with one; agent-models §6.3). The return side mirrors
@@ -5082,7 +5122,7 @@ impl<'a> Sim<'a> {
         core::array::from_fn(|i| {
             let mut error = [0.0; 4];
             error[i / 2] = [-RUNNER_CATCH_READ_POINT, RUNNER_CATCH_READ_POINT][i % 2];
-            self.runner_catch_read(&look.project(self.inp.field, error))
+            self.runner_catch_read(&look.project(self.inp.field, error), look.axis.is_some())
         })
     }
 
@@ -5092,31 +5132,48 @@ impl<'a> Sim<'a> {
 
     #[cfg(test)]
     fn runner_catch_probability(&self, pred: &BallPath) -> f64 {
-        self.runner_catch_read(pred).map_or(0.0, |read| read.score)
+        self.runner_catch_read(pred, false).map_or(0.0, |read| read.score)
     }
 
     /// The best catch chance over a projection's first flight, and where on the ground it
     /// is. At each point it is the chance a fielder's glove gets there, from visible fielder
     /// motion (his speed toward the point, at any distance), in spreads of his doubt about the
     /// glove (`RUNNER_CATCH_SIGMA_M`), about the fielder's speed (`FIELDER_SPEED_SPREAD_MPS`
-    /// over the run) and about the ball's curve from the spin he cannot see (`CURVE_PRIOR`).
-    /// The tightest of the height, horizontal and wall margins sets the score, treating
-    /// residual glove reach in them as one error; the wall margin (how far inside the glove's
+    /// over the run) and about the ball's curve from the spin he cannot see
+    /// ([`runner_curve_spread`]: along and across the ball's line, by the flight left to its
+    /// first touch, before or after he has seen the axis, `seen_axis`; growing as the square of
+    /// the time to the point, as a steady push does). Toward the fielder it adds to the glove
+    /// and speed doubts; across his line it can carry the ball out of his reach to the side
+    /// ([`reach_chance`]); across the wall it sets the wall margin. The least of the horizontal chance
+    /// and the chances of the height and wall margins sets the score; the wall margin (how far inside the glove's
     /// reach over the wall the point is) is in the glove and curve spread, so a point he
     /// projects a little into the seats is not out of the question (agent-models §6.3).
-    fn runner_catch_read(&self, pred: &BallPath) -> Option<CatchRead> {
+    fn runner_catch_read(&self, pred: &BallPath, seen_axis: bool) -> Option<CatchRead> {
         let ground = pred.first_bounce().map_or(f64::INFINITY, |(t, ..)| t);
         let wall = pred.walls.first().map_or(f64::INFINITY, |(t, ..)| *t);
+        let touch = ground.min(wall).min(pred.t_end());
+        let flight = (touch - self.t).max(DT);
+        let [along_m, across_m] = runner_curve_spread(seen_axis, flight);
+        let down = pred.at(touch).0;
+        let line = Vec3::new(down.x, down.y, 0.0).normalized();
+        // His curve doubt in direction `u` (horizontal, unit) at a point `grow` of the way
+        // (as the square of the time) to the ball's first touch.
+        let curve_in = |u: Vec3, grow: f64| {
+            let c = u.dot(line);
+            grow * m::sqrt(along_m * along_m * c * c + across_m * across_m * (1.0 - c * c).max(0.0))
+        };
         let mut best: Option<CatchRead> = None;
         let mut t = self.t;
         while t <= pred.t_end() && t < ground.min(wall) {
             let (b, _) = pred.at(t);
-            let clearance = self.inp.field.body_clearance(b.x, b.y, 0.0).dist;
+            let wall_at = self.inp.field.body_clearance(b.x, b.y, 0.0);
+            let clearance = wall_at.dist;
             let dt = t - self.t;
-            let curve_m = 0.5 * CURVE_PRIOR * dt * dt;
-            let wall_margin = (clearance + OVER_WALL_REACH_M) / m::sqrt(RUNNER_CATCH_SIGMA_M * RUNNER_CATCH_SIGMA_M + curve_m * curve_m);
+            let grow = (dt / flight) * (dt / flight);
+            let wall_curve = curve_in(Vec3::new(wall_at.inward.x, wall_at.inward.y, 0.0).normalized(), grow);
+            let wall_margin = (clearance + OVER_WALL_REACH_M) / m::sqrt(RUNNER_CATCH_SIGMA_M * RUNNER_CATCH_SIGMA_M + wall_curve * wall_curve);
             let height_margin = (catch_ceiling_at_clearance(clearance) - b.z) / RUNNER_CATCH_SIGMA_M;
-            let mut horizontal_margin = f64::NEG_INFINITY;
+            let mut horizontal = 0.0f64;
             for fd in &self.f {
                 let to = Vec3::new(b.x - fd.pos.x, b.y - fd.pos.y, 0.0);
                 let d = m::hypot(to.x, to.y);
@@ -5128,10 +5185,14 @@ impl<'a> Sim<'a> {
                 let typical = travel(TYPICAL_SPEED);
                 // The run is linear in top speed, so this is its exact spread.
                 let speed_m = travel(TYPICAL_SPEED + FIELDER_SPEED_SPREAD_MPS) - typical;
-                let sigma = m::sqrt(RUNNER_CATCH_SIGMA_M * RUNNER_CATCH_SIGMA_M + speed_m * speed_m + curve_m * curve_m);
-                horizontal_margin = horizontal_margin.max((REACH + typical - d) / sigma);
+                // The curve doubt toward the fielder and across that (review 2026-12-10 P2-2:
+                // a liner's side curve can carry it away from a fielder standing on its line).
+                let u = if d > 1e-9 { to * (1.0 / d) } else { line };
+                let toward = curve_in(u, grow);
+                let side = curve_in(Vec3::new(-u.y, u.x, 0.0), grow);
+                horizontal = horizontal.max(reach_chance(REACH + typical, d, m::sqrt(RUNNER_CATCH_SIGMA_M * RUNNER_CATCH_SIGMA_M + speed_m * speed_m + toward * toward), side));
             }
-            let score = phi(horizontal_margin.min(height_margin).min(wall_margin));
+            let score = horizontal.min(phi(height_margin.min(wall_margin)));
             if score > 0.0 && best.is_none_or(|read| score > read.score) {
                 best = Some(CatchRead { score, t, at: Vec3::new(b.x, b.y, 0.0) });
             }
@@ -19276,10 +19337,15 @@ mod tests {
         out
     }
 
-    /// The least noise-free read of a catch at the railing in the late-read tests: the build
-    /// gives 0.43 at the least (2026-11-23); before review P3-5 the floor was the advance
-    /// cut-off, 0.2, which would have let a regression to a hold pass.
-    const LATE_READ_RAIL_FLOOR: f64 = 0.4;
+    /// The least noise-free read of a catch at the railing in the late-read tests: above the
+    /// advance cut-off (0.2), so he never reads a railing catch as a drop. It was 0.4 from
+    /// 2026-11-23 (review P3-5; the build gave 0.43 at the least) while his curve doubt was the
+    /// outfielders' wide prior. With the curve doubt fitted to the real spread (2026-12-09,
+    /// docs/calibration/2026-12-09-catch-read-curve.md) three of the railing balls (two foul
+    /// flies at the seats and the 77° pop-up turned 10°, all far from the typical spin) read
+    /// 0.26-0.28 for a second or two mid-flight: he holds partway on them, then reads the
+    /// catch late in the flight.
+    const LATE_READ_RAIL_FLOOR: f64 = 0.25;
 
     /// The named plays of the late-catch note, as launched in the games (contact point,
     /// velocity m/s, spin rad/s), with the base of the runner traced and the fielder who caught
@@ -19484,8 +19550,8 @@ mod tests {
 
     // Review P3-5, the wall's side: the named balls that come down 5 m or more into the foul
     // seats, the fielder who caught the original standing at the railing in front of where it
-    // comes down. Early on the curve he cannot see could still bring it back (½·`CURVE_PRIOR`·t²
-    // is 19 m with 3.6 s to go), but over its last 1.5 s (looks at most 0.3 s before it comes
+    // comes down. Early on the curve he cannot see could still bring it back
+    // (`runner_curve_spread`), but over its last 1.5 s (looks at most 0.3 s before it comes
     // down) he reads it at his advance cut-off or below.
     #[test]
     fn a_runner_watching_a_ball_into_the_seats_reads_no_catch() {
@@ -19780,7 +19846,7 @@ mod tests {
         assert!((0.20..0.80).contains(&p), "close catch belief {p:.2}");
         sim.r[1].s = BASE_L + 0.8;
         sim.r[1].v = 0.0;
-        sim.set_catch_hold(1, &[sim.runner_catch_read(&seen)]);
+        sim.set_catch_hold(1, &[sim.runner_catch_read(&seen, false)]);
         let hold = sim.r[1].hold_s.expect("the close read keeps him partway");
         assert!(hold < 1.5 * BASE_L && !sim.r[1].tag_up);
         let start = sim.r[1].s;
