@@ -245,7 +245,12 @@ const FIELDER_SPEED_SPREAD_MPS: f64 = 0.45;
 /// analysis/statcast/data/catch_rate_grid.json, docs/calibration/2026-12-10-runner-fielder-
 /// model.md): his old model (a straight run at the typical speed from the moment he looked)
 /// put the distance at which half are caught 2-3 m too far out at 3-4.5 s [E, fitted].
+/// Fitted range: opportunity 3.0-7.5 s (about 2.6 s and more from contact); outfield liners
+/// that come down sooner are an extrapolation (review 2026-12-10 P2-2: their first-look read
+/// improves). Infielders are not held back (P2-1); the route spread applies to all.
 const RUNNER_FIELDER_START_S: f64 = 0.5;
+/// The fielder index of the left fielder; center and right follow (position numbers 7-9).
+const OUTFIELDER_FIRST: usize = 6;
 /// The spread of how far a fielder gets on his way to a ball (his jump, read and route), m
 /// per second of his run (σ), on top of his top speed's spread [E, fitted with
 /// [`RUNNER_FIELDER_START_S`]].
@@ -280,6 +285,21 @@ fn reach_chance(reach: f64, d: f64, toward: f64, side: f64) -> f64 {
     };
     let k = m::sqrt(3.0) * side;
     (along(-k) + 4.0 * along(0.0) + along(k)) / 6.0
+}
+
+/// How far a runner expects a fielder to get in `run_s` seconds of running from his seen speed
+/// `v0` toward the point (`None`: no direction, from rest), and the spread of that (σ, m): his
+/// top speed's (`FIELDER_SPEED_SPREAD_MPS`; the run is linear in top speed, so this is exact)
+/// and his jump, read and route's (`RUNNER_FIELDER_ROUTE_MPS`) together (agent-models §6.3).
+fn runner_fielder_run(run_s: f64, v0: Option<f64>) -> (f64, f64) {
+    let travel = |v_max: f64| match v0 {
+        Some(v0) => run_dist_from(run_s, v0, v_max, 0.9),
+        None => run_dist(run_s, v_max, 0.9),
+    };
+    let typical = travel(TYPICAL_SPEED);
+    let speed_m = travel(TYPICAL_SPEED + FIELDER_SPEED_SPREAD_MPS) - typical;
+    let route_m = RUNNER_FIELDER_ROUTE_MPS * run_s.max(0.0);
+    (typical, m::sqrt(speed_m * speed_m + route_m * route_m))
 }
 
 /// [`RUNNER_CURVE_FIRST_M`] or [`RUNNER_CURVE_SEEN_M`] at `flight` seconds, linear between knots.
@@ -5067,6 +5087,8 @@ impl<'a> Sim<'a> {
         // A ball is fielded where a fielder plausibly gets to it, by his catch read's own test
         // and doubts (`runner_catch_read`: the glove's reach `RUNNER_CATCH_SIGMA_M`, the
         // fielder's speed `FIELDER_SPEED_SPREAD_MPS`; plausible at `RUNNER_CATCH_CONFIDENCE`).
+        // The catch read's start delay and route spread (2026-12-10) are left out here: they
+        // are fitted to catches of balls in the air, not to pickups of a loose ball.
         // With one central point (Opus decide-before-bag review P2-1) his read of a ball 1 m off
         // in his look at 60 m had it roll past the outfielder about to glove it, 3-5 s late.
         let reaches = |t: f64, b: Vec3| {
@@ -5152,7 +5174,9 @@ impl<'a> Sim<'a> {
     /// is. At each point it is the chance a fielder's glove gets there, from visible fielder
     /// motion (his speed toward the point, at any distance), in spreads of his doubt about the
     /// glove (`RUNNER_CATCH_SIGMA_M`), about the fielder's speed (`FIELDER_SPEED_SPREAD_MPS`
-    /// over the run) and about the ball's curve from the spin he cannot see
+    /// over the run), about his jump, read and route (`RUNNER_FIELDER_ROUTE_MPS` over the run;
+    /// an outfielder's run counts only from `RUNNER_FIELDER_START_S` after contact) and about
+    /// the ball's curve from the spin he cannot see
     /// ([`runner_curve_spread`]: along and across the ball's line, by the flight left to its
     /// first touch, before or after he has seen the axis, `seen_axis`; growing as the square of
     /// the time to the point, as a steady push does). Toward the fielder it adds to the glove
@@ -5175,7 +5199,7 @@ impl<'a> Sim<'a> {
             let c = u.dot(line);
             grow * m::sqrt(along_m * along_m * c * c + across_m * across_m * (1.0 - c * c).max(0.0))
         };
-        // A fielder is not on his way before `RUNNER_FIELDER_START_S` after contact.
+        // An outfielder is not on his way before `RUNNER_FIELDER_START_S` after contact.
         let wait = self.public_contact_since().map_or(0.0, |since| (RUNNER_FIELDER_START_S - since).max(0.0));
         let mut best: Option<CatchRead> = None;
         let mut t = self.t;
@@ -5189,25 +5213,20 @@ impl<'a> Sim<'a> {
             let wall_margin = (clearance + OVER_WALL_REACH_M) / m::sqrt(RUNNER_CATCH_SIGMA_M * RUNNER_CATCH_SIGMA_M + wall_curve * wall_curve);
             let height_margin = (catch_ceiling_at_clearance(clearance) - b.z) / RUNNER_CATCH_SIGMA_M;
             let mut horizontal = 0.0f64;
-            for fd in &self.f {
+            for (i, fd) in self.f.iter().enumerate() {
                 let to = Vec3::new(b.x - fd.pos.x, b.y - fd.pos.y, 0.0);
                 let d = m::hypot(to.x, to.y);
                 let v0 = (d > 1e-9).then(|| fd.vel.dot(to) / d);
-                let run_s = dt - wait;
-                let travel = |v_max: f64| match v0 {
-                    Some(v0) => run_dist_from(run_s, v0, v_max, 0.9),
-                    None => run_dist(run_s, v_max, 0.9),
-                };
-                let typical = travel(TYPICAL_SPEED);
-                // The run is linear in top speed, so this is its exact spread.
-                let speed_m = travel(TYPICAL_SPEED + FIELDER_SPEED_SPREAD_MPS) - typical;
-                let route_m = RUNNER_FIELDER_ROUTE_MPS * run_s.max(0.0);
+                // The start is fitted to outfielders (review 2026-12-10 P2-1): an infielder on a
+                // liner has no depth read to make and is on his way at once.
+                let run_s = dt - if i >= OUTFIELDER_FIRST { wait } else { 0.0 };
+                let (typical, run_spread) = runner_fielder_run(run_s, v0);
                 // The curve doubt toward the fielder and across that (review 2026-12-10 P2-2:
                 // a liner's side curve can carry it away from a fielder standing on its line).
                 let u = if d > 1e-9 { to * (1.0 / d) } else { line };
                 let toward = curve_in(u, grow);
                 let side = curve_in(Vec3::new(-u.y, u.x, 0.0), grow);
-                horizontal = horizontal.max(reach_chance(REACH + typical, d, m::sqrt(RUNNER_CATCH_SIGMA_M * RUNNER_CATCH_SIGMA_M + speed_m * speed_m + route_m * route_m + toward * toward), side));
+                horizontal = horizontal.max(reach_chance(REACH + typical, d, m::sqrt(RUNNER_CATCH_SIGMA_M * RUNNER_CATCH_SIGMA_M + run_spread * run_spread + toward * toward), side));
             }
             let score = horizontal.min(phi(height_margin.min(wall_margin)));
             if score > 0.0 && best.is_none_or(|read| score > read.score) {
@@ -19190,6 +19209,32 @@ mod tests {
         assert!(under_pulled && under_v <= 0.0, "fielder under it: still going at {under_s:.1} m, {under_v:.1} m/s");
         assert!(!away_pulled, "nobody near it: he pulled up at {away_s:.1} m");
         assert!(under_s < away_s - 5.0, "{under_s:.1} m against {away_s:.1} m");
+    }
+
+    // The runner's model of an outfielder against MLB (review 2026-12-10 P3-4): for a still
+    // outfielder and a ball coming down at a known spot, the distance at which the runner's model
+    // gives an even chance is Statcast's half-caught distance (outfield catch rates by
+    // opportunity time, pitch release to landing, 0.4 s bands, interpolated between 5 ft bins;
+    // analysis/statcast/data/catch_rate_grid.json) within 1.5 ft. A 0.42 s pitch flight. The
+    // old model (a straight run from his first look, 0.25 s after contact) was 5-7 ft too far.
+    #[test]
+    fn a_runners_model_of_an_outfielder_matches_statcast_half_caught_distances() {
+        const PITCH_FLIGHT_S: f64 = 0.42;
+        const FT: f64 = 0.3048;
+        // (band centre, s; MLB half-caught distance, ft)
+        for (opportunity, mlb_ft) in [(3.4, 45.2), (3.8, 55.7), (4.2, 65.8), (4.6, 76.1), (5.0, 86.7)] {
+            let run_s = opportunity - PITCH_FLIGHT_S - RUNNER_FIELDER_START_S;
+            let (typical, spread) = runner_fielder_run(run_s, None);
+            let sigma = m::sqrt(RUNNER_CATCH_SIGMA_M * RUNNER_CATCH_SIGMA_M + spread * spread);
+            // Bisect for the even chance.
+            let (mut lo, mut hi) = (0.0, 60.0);
+            for _ in 0..60 {
+                let mid = 0.5 * (lo + hi);
+                if reach_chance(REACH + typical, mid, sigma, 0.0) >= 0.5 { lo = mid } else { hi = mid }
+            }
+            let model_ft = lo / FT;
+            assert!((model_ft - mlb_ft).abs() <= 1.5, "{opportunity} s: model {model_ft:.1} ft, MLB {mlb_ft} ft");
+        }
     }
 
     /// The late-flight catch read (agent-models §6.3; docs/calibration/2026-11-23-late-catch-
