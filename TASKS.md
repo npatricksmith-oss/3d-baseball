@@ -51,7 +51,6 @@ One `sim/crates/bb_game/src/live.rs` job at a time. Each job gets a ledger row a
 - [ ] **Q88 race (parked).** [Note §11–14](docs/calibration/2026-12-03-first-to-third-by-spray.md): 1st→3rd 28% (MLB 34). Skid review P3-6/7 open.
 - [ ] Runner 7 m past second turns back on a throw and is tagged (note §7).
 - [ ] The batter-runner's turn: none on a ball in the air (if it drops he has run through). [Review](docs/reviews/2026-12-01-opus-batter-turn-review.md) P3-1: "ball down" lacks the call reaction time.
-- [ ] Send-home review P3-4 ([review](docs/reviews/2026-12-10-opus-send-home-review.md)): a runner from second's first look at a loose ball reads the ball home 3–8 s late at 1 out; later looks stop him at third, no outs.
 - [ ] **The runner's read at third of a charging outfielder's throw home is ~0.2 s slow** ([note §2a](docs/calibration/2026-11-23-two-out-send.md#2a-the-runners-read-of-the-throw-home-review-p2-1)): he times it from the fielder's spot at his look (he lets go 2–3 m nearer) to the plate. If fixed, refit `send_two_out_z`. `runner_timing`'s benchmark is 0.28 s slow. All 7 corner outs at right.
 - [ ] Retouch belief pessimistic: 8/600 games thought lost won diving (note §6).
 - [~] **R2** ([note](docs/calibration/2026-12-06-caught-runners.md) §5): holds too often on balls to 1B/2B/P.

@@ -80,4 +80,4 @@ Fixed in `1b4dcdb` (author thread, 2026-12-10); no re-review (small, test-covere
 - **P3-1 fixed.** The restating check is dropped; the test now also covers P2-2 (a relay man 4 m out from second, a read coming down nearer second): it fails without the fix ("read as going 2").
 - **P3-2 fixed.** agent-models §6.4 (a throw to the relay man) states both rules.
 - **P3-3 fixed.** Ledger row and note §5.1, §6 give the figures on the merged head.
-- **P3-4 deferred** (not this change; no outs): TASKS line.
+- **P3-4 deferred** (not this change; no outs): in the ledger row's Open column (TASKS.md is at its size cap).
