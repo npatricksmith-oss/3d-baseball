@@ -13,7 +13,11 @@
 //!   cell's value reaches the balls of its neighbours, until no cell moves by 50 rpm). Each ball's own rest varies widely
 //!   (quartiles about ±35% of the median) and carry is not linear in it, so the median rest flies
 //!   short. The median of each ball's own rest, √(|ω|² − backspin²), is printed for comparison.
-//! Arguments: first and end seed (default 0 96).
+//! Only balls the rules engine rules fair are fitted (Opus typical-spin-refit review P2-1,
+//! 2026-12-10): a ball launched within the foul lines that then curves foul has heavy side spin
+//! and carries far past the typical spin, so counting it pulled the fair balls' reads 1–3 m short.
+//! Arguments: first and end seed (default 200 600, the seeds of the live tables).
+//! `BB_SPIN_CHECK=1`: no fit; the live tables' carry miss per cell, for fair and for foul balls.
 use bb_math::Vec3;
 use bb_physics::flight::BallState;
 
@@ -45,11 +49,13 @@ fn carry(env: &bb_physics::FlightEnv, s: BallState) -> f64 {
 }
 
 fn main() {
-    let (a, b): (u64, u64) = (std::env::args().nth(1).and_then(|s| s.parse().ok()).unwrap_or(0), std::env::args().nth(2).and_then(|s| s.parse().ok()).unwrap_or(96));
+    let (a, b): (u64, u64) = (std::env::args().nth(1).and_then(|s| s.parse().ok()).unwrap_or(200), std::env::args().nth(2).and_then(|s| s.parse().ok()).unwrap_or(600));
     let env = bb_physics::FlightEnv::default_env();
     let rpm = 30.0 / std::f64::consts::PI;
     // Per cell: (launch state, backspin rpm, rest rpm).
     let mut cells: Vec<Vec<(BallState, f64, f64)>> = vec![Vec::new(); LA.len() * EV.len()];
+    // Balls launched toward the field that end foul: reported by the check only.
+    let mut fouls: Vec<Vec<(BallState, f64, f64)>> = vec![Vec::new(); LA.len() * EV.len()];
     for seed in a..b {
         let mut g = bb_game::game::Game::new(seed, false);
         while let Some(step) = g.step_pitch() {
@@ -66,7 +72,9 @@ fn main() {
             let total = s0.w.norm() * rpm;
             let k = (((la.to_degrees() + 30.0) / 10.0).floor() as isize).clamp(0, 8) as usize;
             let e = (((ev / bb_math::units::MPH - 60.0) / 10.0).floor() as isize).clamp(0, 4) as usize;
-            cells[k * EV.len() + e].push((s0, back, (total * total - back * back).max(0.0).sqrt()));
+            let fair = step.rules_events.iter().any(|ev| matches!(ev, bb_rules::Event::FairFoulDecided { fair: true }));
+            let to = if fair { &mut cells } else { &mut fouls };
+            to[k * EV.len() + e].push((s0, back, (total * total - back * back).max(0.0).sqrt()));
         }
     }
     let mut back_t = [[0.0; 5]; 9];
@@ -93,6 +101,30 @@ fn main() {
             carry(&bb_physics::FlightEnv { unseen_spin: rest.max(0.0) / rpm, ..env }, BallState { r: x.0.r, v, w }) - d
         }).collect())
     };
+    // `BB_SPIN_CHECK=1`: only report the live tables' carry miss per cell (median and mean), no fit.
+    if std::env::var("BB_SPIN_CHECK").is_ok() {
+        for (label, set) in [("fair", &cells), ("foul", &fouls)] {
+        println!("{label} balls: cell: n, live tables' carry miss median / mean (m)");
+        for k in 0..LA.len() {
+            for e in 0..EV.len() {
+                let c = &set[k * EV.len() + e];
+                if c.is_empty() { continue; }
+                let misses: Vec<f64> = c.iter().map(|x| (x, carry(&env, x.0))).map(|(x, d)| {
+                    let v = x.0.v;
+                    let h = Vec3::new(v.x, v.y, 0.0).normalized();
+                    let la = v.z.atan2(v.x.hypot(v.y));
+                    let back = bb_game::live::spin_table(&bb_game::live::SPIN_BACK_RPM, la, v.norm());
+                    let rest = bb_game::live::spin_table(&bb_game::live::SPIN_REST_RPM, la, v.norm());
+                    let w = Vec3::new(h.y, -h.x, 0.0) * (back / rpm);
+                    carry(&bb_physics::FlightEnv { unseen_spin: rest.max(0.0) / rpm, ..env }, BallState { r: x.0.r, v, w }) - d
+                }).collect();
+                let mean = misses.iter().sum::<f64>() / misses.len() as f64;
+                println!("LA {:+3} EV {:3}: n {:4}  median {:+.2}  mean {:+.2}", LA[k], EV[e], c.len(), median(misses.clone()), mean);
+            }
+        }
+        }
+        return;
+    }
     // Sweep until no cell moves by more than SETTLED_RPM (review 2026-11-19 P3-1: four sweeps
     // left a cell moving by 700 rpm), at most MAX_SWEEPS.
     const SETTLED_RPM: f64 = 50.0;

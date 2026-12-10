@@ -3260,35 +3260,39 @@ fn go_idle(fd: &mut Fielder) {
 /// The typical spin of a batted ball, an observer's belief about the contact model (agent-
 /// models §5.1, "The unseen spin"), by launch angle (rows: 10° bins centred −25° … 55°) and
 /// exit speed (columns: 10 mph bins centred 65 … 105 mph; the outer columns take everything
-/// below 70 and from 100 up), rpm, from `examples/batted_spin.rs` (96 games, seeds 0–95,
-/// balls launched within the foul lines). `SPIN_BACK_RPM`: the median backspin.
-/// `SPIN_REST_RPM`: the side and gyro spin he cannot see, as a drag-only allowance
+/// below 70 and from 100 up), rpm, from `examples/batted_spin.rs` (400 games, seeds 200–599,
+/// outside the tests' seeds 100–195, played on `cf71556`; balls launched within the foul lines
+/// and ruled fair: a ball that curves foul has heavy side spin and would pull the fair balls'
+/// reads short, Opus typical-spin-refit review P2-1). `SPIN_BACK_RPM`:
+/// the median backspin. `SPIN_REST_RPM`: the side and gyro spin he cannot see, as a drag-only allowance
 /// (`FlightEnv::unseen_spin`), fitted so each cell's balls carry as far as they truly do in the
-/// median; the fit sweeps all cells until none moves by 50 rpm (five sweeps on 2026-11-29,
-/// refitted for Swing v3, PLAN D23). Refit both when the contact model changes.
+/// median; the fit sweeps all cells until none moves by 50 rpm (five sweeps on 2026-12-10). The
+/// 2026-11-29 fit (96 games) had gone stale as the batted-ball mix changed: on new games it
+/// carried liners (15–25°) 1–3 m too far (docs/calibration/2026-12-10-typical-spin-refit.md).
+/// Refit both when the contact model changes; `BB_SPIN_CHECK=1` checks the live tables.
 const SPIN_LA_DEG: [f64; 9] = [-25.0, -15.0, -5.0, 5.0, 15.0, 25.0, 35.0, 45.0, 55.0];
 const SPIN_EV_MPH: [f64; 5] = [65.0, 75.0, 85.0, 95.0, 105.0];
 pub const SPIN_BACK_RPM: [[f64; 5]; 9] = [
-    [-6533.0, -5133.0, -4980.0, -4441.0, -4163.0],
-    [-2768.0, -3096.0, -3031.0, -2995.0, -2871.0],
-    [-1648.0, -1822.0, -1811.0, -1748.0, -1668.0],
-    [-328.0, -559.0, -699.0, -486.0, -469.0],
-    [809.0, 581.0, 685.0, 702.0, 758.0],
-    [1518.0, 1597.0, 1955.0, 1959.0, 1850.0],
-    [2948.0, 2799.0, 3079.0, 3132.0, 2888.0],
-    [3618.0, 3936.0, 4367.0, 4166.0, 4141.0],
-    [5693.0, 5641.0, 5700.0, 5389.0, 5714.0],
+    [-6053.0, -5339.0, -5006.0, -4492.0, -3998.0],
+    [-2713.0, -2962.0, -3044.0, -2911.0, -2680.0],
+    [-1547.0, -1963.0, -1802.0, -1637.0, -1599.0],
+    [-341.0, -738.0, -596.0, -515.0, -480.0],
+    [680.0, 495.0, 551.0, 618.0, 699.0],
+    [1730.0, 1574.0, 1739.0, 1811.0, 1778.0],
+    [2669.0, 2654.0, 2874.0, 3009.0, 2825.0],
+    [3571.0, 3863.0, 4243.0, 4148.0, 3950.0],
+    [5619.0, 6218.0, 5845.0, 5395.0, 5199.0],
 ];
 pub const SPIN_REST_RPM: [[f64; 5]; 9] = [
     [0.0, 0.0, 0.0, 0.0, 0.0],
     [0.0, 0.0, 0.0, 0.0, 0.0],
     [0.0, 0.0, 0.0, 0.0, 0.0],
-    [0.0, 3069.0, 0.0, 0.0, 0.0],
-    [8380.0, 4160.0, 4802.0, 3929.0, 3561.0],
-    [6974.0, 3396.0, 4187.0, 3992.0, 2577.0],
-    [5157.0, 3700.0, 4422.0, 2864.0, 2997.0],
-    [3322.0, 4447.0, 3900.0, 3134.0, 2223.0],
-    [0.0, 0.0, 0.0, 3083.0, 1425.0],
+    [0.0, 0.0, 0.0, 0.0, 0.0],
+    [5519.0, 5079.0, 4459.0, 4531.0, 3429.0],
+    [5160.0, 4550.0, 3696.0, 3196.0, 2798.0],
+    [3335.0, 3098.0, 3447.0, 2957.0, 2418.0],
+    [3240.0, 2626.0, 2910.0, 2399.0, 2008.0],
+    [0.0, 0.0, 0.0, 894.0, 3218.0],
 ];
 
 /// Bilinear look-up of a [`SPIN_LA_DEG`] × [`SPIN_EV_MPH`] table at launch angle `la` (rad)
@@ -16664,8 +16668,8 @@ mod tests {
     }
 
     // Agent-models §5.1: the typical spin is a belief about the contact model and must follow
-    // it. On the balls launched toward the field in 24 games outside the tables' fitting sample
-    // (seeds 100–123; the tables are fitted on 0–95), in each launch-angle × exit-speed cell
+    // it. On the balls launched toward the field and ruled fair in 96 games outside the tables'
+    // fitting sample (seeds 100–195; the tables are fitted on fair balls of seeds 200–599), in each launch-angle × exit-speed cell
     // of the liner and fly-ball rows (15°, 25°, 35°, 45°; 70 mph and up) with at least 30 balls:
     // - the median backspin against `SPIN_BACK_RPM` at the cell: within 15%. In the 15° row,
     //   whose backspin is about 600 rpm, the table must lie inside the cell's 99% confidence
@@ -16677,7 +16681,7 @@ mod tests {
     //   24 seeds, 174 on 48), while 15% of the table is under 100 rpm and a fixed 300 rpm
     //   missed. With the interval every liner cell on 24 and on 48 seeds (100–147) contains
     //   the table, so the table itself is consistent with the games; the carry misses below
-    //   (+0.8 to +1.6 m in that row) are the belief's real check there. The rows from 25° up
+    //   (+0.8 to +1.6 m in that row with the 2026-11-29 tables) are the belief's real check there. The rows from 25° up
     //   have quartile spreads of about 15% of the median and keep the 15% rule (the worst
     //   on 48 seeds: 25° at 75 mph, 13% off on 28 balls), failing only when the table is also
     //   outside the median's 99% interval: on 2026-11-21 a change that touched no batted ball
@@ -16723,7 +16727,8 @@ mod tests {
                 let Some(bb_physics::ground::Segment::Flight { tr, .. }) = path.segments.first() else { continue };
                 let s0 = tr.first().s;
                 let (deg, mph) = (la.to_degrees(), ev / MPH);
-                if m::atan2(s0.v.x, s0.v.y).abs() > core::f64::consts::FRAC_PI_4 || !(10.0..50.0).contains(&deg) || mph < 70.0 {
+                let fair = step.rules_events.iter().any(|e| matches!(e, bb_rules::Event::FairFoulDecided { fair: true }));
+                if !fair || m::atan2(s0.v.x, s0.v.y).abs() > core::f64::consts::FRAC_PI_4 || !(10.0..50.0).contains(&deg) || mph < 70.0 {
                     continue;
                 }
                 let h = Vec3::new(s0.v.x, s0.v.y, 0.0).normalized();
@@ -16767,6 +16772,13 @@ mod tests {
             }
         }
         assert!(checked >= 8, "only {checked} cells with 30 balls");
+        // The 15° row pooled over its speeds, within 1 m (Opus typical-spin-refit review Q4: the
+        // per-cell bounds passed while the 2026-11-29 tables, gone stale, carried this row
+        // +1.7 m too far over 400 later games; the pooled median's sampling error is about
+        // 0.33 m on these 96 games).
+        let liners = median(cells[0].iter().flatten().map(|x| x.1).collect());
+        println!("15° row pooled: carry miss {liners:+.2} m");
+        assert!(liners.abs() < 1.0, "the belief carries 10–20° liners {liners:+.2} m against the truth");
         let all = median(pooled);
         println!("all checked cells: carry miss {all:+.2} m");
         assert!(all.abs() < 1.0, "the belief carries {all:+.2} m against the truth over the checked cells");
@@ -16898,9 +16910,8 @@ mod tests {
 
     // Agent-models §5.1, the tracking read: a 45° and a 28° fly to centre, tracked by an
     // average outfielder from 12 m short of where each lands, over 40 plays of look draws. A
-    // high fly is the harder read early and at the top of its flight, by the geometry of what
-    // he sees (its landing point is its velocity times a longer time left, and at its top it
-    // is farther from him, its hard direction steep); both have converged by a second before
+    // high fly is the harder read early, by the geometry of what he sees (its landing point is
+    // its velocity times a longer time left); both have converged by a second before
     // landing: within 1.5 m a second out, and half a second out within his planning reach
     // (0.7 × `REACH`), so that the plan he makes then puts the ball in his glove.
     #[test]
@@ -16908,7 +16919,13 @@ mod tests {
         let high = track_rms(45.0, 43.0, 40);
         let low = track_rms(28.0, 41.0, 40);
         println!("RMS landing miss at 1 s after contact, the top, 2 / 1 / 0.5 s before landing: 45° {high:.2?}; 28° {low:.2?}");
-        assert!(high[0] > low[0] && high[1] > low[1], "the high fly is the harder read early and at its top: {high:.2?} against {low:.2?}");
+        // Early only, since the typical spin's refit (2026-12-10). At the top the two were within
+        // 10% on main before it (RMS 2.09 against 1.90 m, spreads 1.38 against 1.36 m), and the
+        // 28° test ball is not one that carries as the belief says: `typical_ball` cannot match
+        // the belief's carry with pure backspin there and stops at the end of its search (1.5 ×
+        // the table's backspin before, 0.5 × after), so the low fly's read at its top now
+        // carries a 2 m bias of the test ball's own (1.51 m spread against the high fly's 1.40).
+        assert!(high[0] > low[0], "the high fly is the harder read early: {high:.2?} against {low:.2?}");
         for (la, e) in [(45, high), (28, low)] {
             assert!(e[3] < 1.5 && e[4] < REACH * 0.7, "LA {la}: {e:.2?}");
             assert!(e[4] < e[3] && e[3] < e[2], "LA {la}: the read converges: {e:.2?}");
@@ -19313,7 +19330,8 @@ mod tests {
         let mut fx = fixture(&[(R, 1)]);
         fx.st.outs = 1;
         let la = 33f64.to_radians();
-        let ball = typical_ball(&fx.env, Vec3::new(0.0, 0.5, 1.0), Vec3::new(0.0, 44.0 * m::cos(la), 44.0 * m::sin(la)));
+        // 43.5 m/s (44 until the typical spin's refit, 2026-12-10, which carried it to 115.0 m).
+        let ball = typical_ball(&fx.env, Vec3::new(0.0, 0.5, 1.0), Vec3::new(0.0, 43.5 * m::cos(la), 43.5 * m::sin(la)));
         let (t_land, lx, ly) = batted_path(&fx.env, &fx.field, ball, 0.0, |_, _| (0.0, 0.0)).first_bounce().expect("in the park");
         let land = Vec3::new(lx, ly, 0.0);
         assert!((95.0..115.0).contains(&ly), "lands at {land:?}");
@@ -22541,11 +22559,13 @@ mod tests {
         // 2026-12-06 rightly stays there: going on, he was tagged at third).
         let mut fx = fixture(&[(0x0007, 1)]);
         fx.st.outs = 2;
-        // 44 m/s, 25° up, 18° toward left: off the left-center wall 5.15 s after contact,
-        // 0.4 s after the batter reaches first. (Was 43 m/s, 27°, 22°, off the wall at 5.3 s,
-        // until the outfielders' quicker start of 2026-12-07: the left fielder now takes that
-        // one at the wall.)
-        let (out, st) = gap_fly(&fx, 44.0, 25.0, -18.0);
+        // 43 m/s, 25° up, 18° toward left: off the left-center wall 5.18 s after contact,
+        // after the batter reaches first. (Was 43 m/s, 27°, 22°, off the wall at 5.3 s, until the
+        // outfielders' quicker start of 2026-12-07: the left fielder now takes that one at the
+        // wall. Then 44 m/s until the typical spin's refit, 2026-12-10: off the wall at 5.15 s
+        // the left fielder's carom pickup now holds the batter at first; 43 m/s and 44 m/s at
+        // 16° keep the premise, most neighbours are caught at the wall.)
+        let (out, st) = gap_fly(&fx, 43.0, 25.0, -18.0);
         let (down, d) = gap_fly_down(&out);
         assert!(d > 100.0, "the premise: the fly first comes down at the wall ({d:.1} m at {down:.2} s)");
         let bat = fx.st.batter;
@@ -25224,9 +25244,12 @@ mod tests {
         // on some he takes it slowed to the gather. His speed against the ball is read from the
         // recorded track (sampled every few ticks), so it may show up to a metre a second over.
         let mut gathered = 0;
+        // 14° added 2026-12-10 (typical spin refit): the left fielder's reads changed and the one
+        // ball he still ran down rolling away moved; on a grid of 1,134 plays (every 1–2° of field
+        // angle from −44° to −24°, 24–44 m/s, 2–20°) it is the only one, at 44 m/s, 14°, −44°.
         for az in [-44.0, -42.0, -39.0, -32.0, -24.0] {
             for ev in [28.0, 32.0, 36.0, 40.0, 44.0] {
-                for la in [4.0, 8.0, 12.0, 16.0, 20.0] {
+                for la in [4.0, 8.0, 12.0, 14.0, 16.0, 20.0] {
                     let (who_new, t_new, _, rel_new, wall_new) = play(ev, la, az, true);
                     let (who_old, t_old, _, rel_old, wall_old) = play(ev, la, az, false);
                     if !t_old.is_finite() {
@@ -26145,17 +26168,22 @@ mod tests {
 
     // The bias the believed launch removed (two-out wall doubles note §3): a liner flown by the
     // world with a spin of its own (the launch's typical backspin plus side spin the observer
-    // cannot see), read with no error 2 s after contact. He must place its launch within 3° of
-    // the truth at every side spin; one back-flight from the gravity-drop guess (the belief
-    // before 2026-12-04, rebuilt here) put these launches 6–13° too flat.
+    // cannot see: none, half and all of the table's unseen spin, as side spin), read with no
+    // error 2 s after contact. He must place its launch within 3.5° of the truth; one
+    // back-flight from the gravity-drop guess (the belief before 2026-12-04, rebuilt here) put
+    // these launches 6–13° too flat. What is left is the lift that real side spin turns
+    // sideways, which his drag-only unseen spin does not show: the same spin put along the
+    // flight (gyro, his own model) reads within 0.2° (Opus typical-spin-refit review P3-3).
+    // (Until 2026-12-10 the side spin was a fixed 0–3,000 rpm and the bound 3°.)
     #[test]
     fn a_liner_read_in_mid_flight_is_given_its_launch_angle() {
         let env = *reference_env();
         let rpm = core::f64::consts::PI / 30.0;
         for &(la_deg, mph) in &[(14.0, 98.0), (17.0, 94.0), (21.0, 90.0)] {
-            for side in [0.0f64, 1500.0, 3000.0] {
+            for share in [0.0f64, 0.5, 1.0] {
                 let (la, ev) = (f64::to_radians(la_deg), mph * bb_math::units::MPH);
                 let back = spin_table(&SPIN_BACK_RPM, la, ev);
+                let side = share * spin_table(&SPIN_REST_RPM, la, ev);
                 let mut st = BallState { r: Vec3::new(0.0, 0.0, 0.9), v: Vec3::new(0.0, ev * m::cos(la), ev * m::sin(la)), w: Vec3::new(back * rpm, 0.0, side * rpm) };
                 for _ in 0..200 {
                     st = env.step(&st, 0.01);
@@ -26167,8 +26195,8 @@ mod tests {
                 let env0 = FlightEnv { unseen_spin: spin_table(&SPIN_REST_RPM, gla, gev) * rpm, ..env };
                 let old = fly_back(&env0, st.v, w0, 2.0).v;
                 let la_old = m::atan2(old.z, m::hypot(old.x, old.y));
-                assert!((la_new - la).abs().to_degrees() < 3.0, "{la_deg}° side {side}: believed {:.1}°", la_new.to_degrees());
-                assert!((la - la_old).to_degrees() > 4.0, "{la_deg}° side {side}: the old belief gave {:.1}°", la_old.to_degrees());
+                assert!((la_new - la).abs().to_degrees() < 3.5, "{la_deg}° side {side:.0}: believed {:.1}°", la_new.to_degrees());
+                assert!((la - la_old).to_degrees() > 4.0, "{la_deg}° side {side:.0}: the old belief gave {:.1}°", la_old.to_degrees());
             }
         }
     }
