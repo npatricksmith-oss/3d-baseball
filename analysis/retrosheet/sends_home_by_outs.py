@@ -107,7 +107,7 @@ for fn in sorted(glob.glob(sys.argv[1]+'/*.EV*')):
             dst=moves.get('1','1')
             outs=cur_outs
             dl='line' if re.search(r'(^|/)(7L|9L|5L|3L)',ev) or 'L' in depth[1:2] or depth.startswith(('7L','9L')) else ('gap' if re.match(r'^(78|89)',depth) else 'other')
-            for kk in [('outs',outs),('fld',fld),('typ',typ),('loc',dl),('on2',bases[2]),('outs-fld',(outs,fld)),('all',0)]:
+            for kk in [('outs',outs),('fld',fld),('typ',typ),('loc',dl),('on2',bases[2]),('outs-fld',(outs,fld)),('outs-typ',(outs,typ)),('outs-loc',(outs,dl)),('all',0)]:
                 r3[kk][0]+=1; r3[kk][1]+= dst=='H'; r3[kk][2]+= dst=='O'
         if not any(bases.values()):
             if is_single: emp[cur_outs][0]+=1
@@ -128,4 +128,4 @@ def show(name,d):
         o,sc,ou=d[k]
         if o: print(' ',k,d[k],'%.1f%%'%(100*sc/o),'%.1f%%'%(100*ou/max(1,sc+ou)))
 show('second to home on OF singles',s2)
-show('first to home on doubles',{k:v for k,v in r3.items() if k[0] in ('outs','outs-fld','all','on2')})
+show('first to home on doubles',{k:v for k,v in r3.items() if k[0] in ('outs','outs-typ','outs-loc','all','on2')})
