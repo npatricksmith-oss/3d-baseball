@@ -1,0 +1,33 @@
+diff --git a/sim/crates/bb_agents/src/batter.rs b/sim/crates/bb_agents/src/batter.rs
+index b66f576..46b0ca0 100644
+--- a/sim/crates/bb_agents/src/batter.rs
++++ b/sim/crates/bb_agents/src/batter.rs
+@@ -862,7 +862,9 @@ pub fn decide(post: &[Component], doubt: &[Component], aim: Component, count: Co
+         p_contact += c.w * pc;
+     }
+     let pt = disc.distort(ps);
+-    let ev_take = pt * (values::after_strike(count) - v0) + (1.0 - pt) * (values::after_ball(count) - v0);
++    let bk: f64 = std::env::var("BB_BALLK").ok().map(|v| v.parse().unwrap()).unwrap_or(1.0);
++    let ev_take = pt * (values::after_strike(count) - v0) + (1.0 - pt) * bk * (values::after_ball(count) - v0);
++    let threshold = threshold - std::env::var("BB_SWBONUS").ok().map(|v| v.parse::<f64>().unwrap()).unwrap_or(0.0);
+     let heart = aim.mean.x.abs() < HALF_WIDTH + ball_r - SIT_INSET && (aim.mean.y - mid_z).abs() < half_h + ball_r - SIT_INSET;
+     Decision { swing: ev_swing - ev_take > threshold, aim, p_strike: ps, p_strike_perceived: pt, ev_swing, ev_take, p_contact, heart }
+ }
+diff --git a/sim/crates/bb_game/src/pa.rs b/sim/crates/bb_game/src/pa.rs
+index dd5dfac..aff235f 100644
+--- a/sim/crates/bb_game/src/pa.rs
++++ b/sim/crates/bb_game/src/pa.rs
+@@ -606,7 +606,12 @@ pub fn simulate_pitch_ctx(mu: &Matchup, sc: &Scouting, count: Count, seed: u64,
+ 
+     // ---- Perception (agent-models §3.2–§3.3). Observations are built here from the true
+     // flight plus noise; the batter only ever receives the noisy values.
+-    let pc = &mu.perception;
++    let mut pc_probe = mu.perception;
++    if let Ok(v) = std::env::var("BB_PERS") { pc_probe.persistent_share = v.parse().unwrap(); }
++    if let Ok(v) = std::env::var("BB_SANG") { pc_probe.sigma_ang *= v.parse::<f64>().unwrap(); }
++    if let Ok(v) = std::env::var("BB_SPIN") { pc_probe.sigma_s0 *= v.parse::<f64>().unwrap(); }
++    if let Ok(v) = std::env::var("BB_LAT") { pc_probe.latency = v.parse().unwrap(); }
++    let pc = &pc_probe;
+     // The perception scale multiplies the angle, spin and release noises, not the time-to-arrival
+     // Weber fraction: that one stays at its sourced size (trained observers 0.05–0.13, Landwehr et
+     // al. 2013 Table 1; owner Q95, plate-discipline note §9).

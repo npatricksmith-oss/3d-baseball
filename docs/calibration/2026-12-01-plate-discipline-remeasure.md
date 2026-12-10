@@ -884,3 +884,27 @@ Tests: `bb_game/tests/strike_belief.rs`, 16 games on seeds 4000–4015: his stri
 **A stuck runner the re-measure turned up** (not this change's doing: the running code is the same). Seed 1000003052 play 31: a runner's step into second ended 0.85 µm short of the bag; the code took "within a micrometre" as arrived and stopped him with no touch reported, the rules had him between bases and the play ran to its 40 s timeout. Now a running step that ends within a micrometre short of his base is on it, and reports the touch on that step at his running speed (`live.rs` `move_runners`; test `a_step_ending_a_hair_short_of_the_bag_still_touches_it`, which fails without it).
 
 **Still open.** With an honest belief he still swings halfway about 4.5 cm nearer the plate than MLB at every count and chases 18% (MLB 28); K 3 low and BB 3.5 high. What is left is not in what he believes about the crossing. Not looked at: what a called strike and a swing at an edge pitch are worth to him in the weighing (agent-models §3.4; §31), and how much less than this an MLB hitter knows at his commit (his doubt is honest here; its size is the perception knob's). Also open: why the chord moves his swings and misses; the one to three points he now over-believes "strike"; the across–height link of a type's movement errors (review: ±0.78 for a four-seam; his doubt takes the two as independent); the spin likelihood (§38).
+
+## 41. Edge swings on main `ca56564`: not in what he sees (2026-12-10, thread "Fix batter swings at zone edges")
+
+Re-measure on main `ca56564` (all desktop batting work through §40 is in it). `value_parts_probe 100 0`, `swing_curve_probe 60 0`, `run_env_diag 60 0`.
+
+**Where he stands.** Heart swings match MLB at every count (§19), and at 0-2 every band matches. Off the heart he swings too little everywhere else, most with balls in the count: shadow out / chase, sim (MLB): 0-0 18.8 / 4.6 (26.6 / 12.9); 1-0 16.3 / 2.4 (35.0 / 18.8); 1-1 27.1 / 8.3 (49.3 / 27.2); 2-2 42.4 / 17.8 (72.1 / 41.5); 3-2 32.3 / 9.0 (64.0 / 38.3). Swing curve halfway at 0 / 1 / 2 strikes −2.1 / +1.1 / +4.3 cm (MLB +3.2 / +4.3 / +10.2), width 10.7 / 12.4 / 18.3 cm (MLB 18.2 / 15.8 / 18.3). By type halfway FF +2.7, SL +1.8, CU +3.2, CH +2.5 (MLB +5.5 / +9.9 / +9.2 / +9.6). Z-Swing 62.3 (MLB 67.8), O-Swing 18.3 (28.5), K 19.8, BB 11.9, runs 3.18 (60 games). His strike belief is honest by its own bins (0.35 → 0.34, 0.55 → 0.51).
+
+**Counterfactuals on what he sees** (probe-only [patch](patches/2026-12-10-edge-swing-probe.patch), 40 games seed 0; halfway at 0 / 1 / 2 strikes, plateau at 0 strikes):
+
+| Trial | Halfway (cm) | Width 0 str | Plateau 0 str |
+|---|---|---|---|
+| As now | −2.5 / +1.6 / +5.0 | 10.9 | 56 |
+| Angle noise ×2 | −1.1 / +2.7 / +4.2 | 14.8 | 48 |
+| Persistent share of angle noise 0.1 → 0.5 | −1.4 / +0.8 / +3.8 | 13.2 | 51 |
+| Decision delay 0.15 → 0.25 s | +1.9 / +0.9 / −3.0 | 16.4 | 19 |
+| Spin cue noise ×2 / ×4 (type read) | −0.3 / +1.0 / +2.8; −0.2 / +1.7 / +5.6 | 13.7; 10.5 | 55; 52 |
+
+More blur widens the curve but does not move its middle out: an honest batter who sees less only swings less (his believed contact falls). A worse spin read hardly changes his type read at commit (the path tells the types apart) and does not add chases.
+
+**MLB batters lose runs on these swings** (MLB values, `/mnt/project-files/reviews/contact_value_by_count_mlb.txt`, swing − take by band): shadow out 0-0 −0.056, 1-1 −0.077, 2-2 −0.122, 3-2 −0.318; chase −0.07 to −0.44. Selection would make swings look better, not worse. So a batter who weighs each pitch for runs with the right values takes these pitches; the sim's values agree with MLB's (2-2: strikeout −0.245 vs MLB whiff −0.227; contact he even rates a little high). Yee & Deshpande 2023 (arXiv 2305.05752): MLB batters make the run-best choice about 70% of the time.
+
+**Value trials** (probe patch, 40 games; swing % shadow out / chase): a swing bonus of 0.02 runs: 0-0 24.9 / 8.0, 1-1 41.0 / 11.3, 3-2 38.0 / 5.5; 0.04: 0-0 32.9 / 14.0, 1-1 48.9 / 18.7, 3-2 43.1 / 7.5 (heart and 0-2 go above MLB); a ball's gain counted at half: 0-0 21.9 / 5.6, 1-1 38.1 / 10.2, 3-2 40.0 / 13.9. Each brings shadow swings toward MLB; none brings the chase band (8.5–25.5 cm off) near MLB at 3-2 or 2-2.
+
+**Reading.** What is left is not in his eyes but in what an edge swing is worth to him: real batters swing at borderline pitches more than their run value pays. That reopens owner Q112 (honest batter, no lean) and is put to the owner as Q124.
