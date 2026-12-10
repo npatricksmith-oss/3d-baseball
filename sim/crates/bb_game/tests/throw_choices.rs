@@ -583,15 +583,22 @@ fn check_ground_single_jobs(text: &str, out_man: usize, cover_man: usize, fielde
 #[test]
 fn seed_51001_play_102_the_second_baseman_goes_out_as_the_cutoff_and_the_shortstop_covers() {
     let _old_if = old_if_start();
-    check_ground_single_jobs(include_str!("fixtures/a4/51001-102.json"), 3, 5, 8);
+    check_ground_single_jobs(&harder(include_str!("fixtures/a4/51001-102.json"), PLAY_102_HARDER), 3, 5, 8);
 }
+
+/// Play 102 struck this much harder since the air's drag began to act on a ball on the ground
+/// (physics-spec §9.2, 2026-12-10): as struck (98 mph) the slower roll now lets the second
+/// baseman reach it, and the play is no longer a single through the infield.
+const PLAY_102_HARDER: f64 = 1.10;
 
 /// The mirror image of play 102, on the shortstop's side (a right-handed batter): the shortstop
 /// goes out and the second baseman covers second. Turned 3° toward the middle (spray −11° to
 /// −8°): the exact mirror bounces differently and the shortstop fields it in the infield.
+/// Turned 4° since the air's drag on a ball on the ground (2026-12-10; struck `PLAY_102_HARDER`
+/// as play 102): at 3° the shortstop now gets to it.
 #[test]
 fn mirrored_play_102_the_shortstop_goes_out_and_the_second_baseman_covers() {
-    check_ground_single_jobs(&mirrored(include_str!("fixtures/a4/51001-102.json"), 3.0), 5, 3, 8);
+    check_ground_single_jobs(&mirrored(&harder(include_str!("fixtures/a4/51001-102.json"), PLAY_102_HARDER), 4.0), 5, 3, 8);
 }
 
 
@@ -797,7 +804,9 @@ fn seed_9_play_9_a_single_to_left_centre_with_a_runner_on_second_gets_the_standa
     // steep chopper now dies on the infield; physics-spec §9.2, 2026-12-02. Turned 2° since
     // the rule-book infield, 2026-12-04: over the infield grass the 1° ball is the shortstop's;
     // at 2° the centre fielder takes it for every steer from 4° to 14° down.)
-    let by = check_risp_single_jobs(&steered(&turned(include_str!("fixtures/a4/9-9.json"), 2.0, None), -10.0), "seed 9 play 9");
+    // Steered 12° down, was 10°, since the air's drag on a ball on the ground (2026-12-10): at
+    // 10° the shortstop now gets to it; the centre fielder takes it at 6° and 12°.
+    let by = check_risp_single_jobs(&steered(&turned(include_str!("fixtures/a4/9-9.json"), 2.0, None), -12.0), "seed 9 play 9");
     assert_eq!(by, 8, "the premise: the centre fielder fields it");
 }
 
@@ -819,7 +828,7 @@ fn seed_9_play_9_a_single_to_left_centre_with_a_runner_on_second_gets_the_standa
 #[test]
 fn a_ground_single_with_a_runner_in_scoring_position_gives_every_infielder_his_job() {
     let _old_if = old_if_start();
-    let p102 = with_bases(include_str!("fixtures/a4/51001-102.json"), [None, Some(ON_FIRST), None]);
+    let p102 = with_bases(&harder(include_str!("fixtures/a4/51001-102.json"), PLAY_102_HARDER), [None, Some(ON_FIRST), None]);
     let mut variants: Vec<(String, String)> = Vec::new();
     for turn in -30..=30 {
         variants.push((format!("play 102, turn {turn}"), turned(&p102, f64::from(turn), None)));
@@ -1495,6 +1504,8 @@ fn the_pitcher_lays_out_at_a_chopper_up_the_middle() {
     println!("seed 290 play 242: pitcher's dive {dive:?}, secured {:?}", out.secured);
     assert!(dive.is_some(), "the pitcher stayed up; dives {:?}", out.dives);
 }
+
+
 
 
 
