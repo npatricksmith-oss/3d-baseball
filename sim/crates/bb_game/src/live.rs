@@ -3015,6 +3015,13 @@ fn dive_can_change(margin_s: f64) -> bool {
     margin_s > -DIVE_SAVE_S && margin_s < DIVE_CLOSE_S
 }
 
+/// Whether a runner `rem` m past a base, moving toward it at `v_back` m/s (negative if moving
+/// away), still has room to brake onto the bag standing up without overshooting.
+fn can_brake_to_base(rem: f64, v_back: f64) -> bool {
+    let v = v_back.max(0.0);
+    rem >= v * v / (2.0 * BRAKE) + 0.05
+}
+
 /// One runner's dive back, for the timeline (agent-models §6.4, "Diving back"; data-formats
 /// §5.4), recorded at take-off (review P2-2).
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -10088,6 +10095,7 @@ impl<'a> Sim<'a> {
             let held_at = |b: u8| matches!(self.ball, Ball::Held { by } if (self.f[by].pos - base_pos(b)).norm() <= RECEIVE_REACH);
             if (m_back > m_on && !held_at(from)) || held_at(next) { from } else { next }
         };
+        let jogging_in = self.holder_jogging_in();
         let r = &mut self.r[k];
         r.last_timing_draw = draw;
         // Trapped (he believes he reaches neither base safely), he turns round only so often
@@ -10107,15 +10115,14 @@ impl<'a> Sim<'a> {
         // Going back on a close race, he dives into the bag rather than brake onto it
         // (agent-models §6.4, "Diving back": his margin there by this look, braking included),
         // whether this look turned him back or he stays committed to the way back.
-        // Once chosen, a dive stands while he keeps going back (review P3-1: diving is never
-        // slower, and a runner inside his braking distance would otherwise overshoot his bag);
-        // a new one only on a race the dive can change (P2-1: beaten by more than the dive
-        // saves, he brakes and is caught short, the rundown's stand-in).
+        // Once inside his braking distance, a chosen dive stands while he keeps going back so he
+        // does not overshoot his bag (review P3-1); while he still has room to brake, a safe
+        // later look or a holder visibly jogging the ball in cancels the dive (owner's 67906/17).
         // A decision ends his turn at first: he goes on to second or back to the bag.
         r.turn_s = None;
         r.turn_blocked = false;
-        let keep = r.dive_to == Some(from);
-        r.dive_to = (r.goal == from && from >= 1 && (keep || dive_can_change(m_back))).then_some(from);
+        let must_keep = r.dive_to == Some(from) && !can_brake_to_base(d_back, -v_fwd);
+        r.dive_to = (r.goal == from && from >= 1 && (must_keep || (!jogging_in && dive_can_change(m_back)))).then_some(from);
         true
     }
 
@@ -10444,9 +10451,14 @@ impl<'a> Sim<'a> {
             }
             self.trace_runner(k);
             // Diving back into the base behind him (agent-models §6.4): no braking onto it. The
-            // choice lapses with any change of goal; it is made for the bag right behind him.
+            // choice lapses with any change of goal, or before take-off if the holder is visibly
+            // jogging the ball in and the runner still has room to brake (owner's 67906/17).
+            let jogging_in = self.holder_jogging_in();
             let r = &self.r[k];
-            if r.dive_to.is_some_and(|b| b != r.goal) || r.hold_s.is_some() || r.tag_up || r.set_start.is_some() {
+            let cancel_no_threat = jogging_in
+                && r.dive.is_none()
+                && r.dive_to.is_some_and(|b| can_brake_to_base(r.s - b as f64 * BASE_L, -(r.direction * r.v)));
+            if r.dive_to.is_some_and(|b| b != r.goal) || r.hold_s.is_some() || r.tag_up || r.set_start.is_some() || cancel_no_threat {
                 self.r[k].dive_to = None;
             }
             let r = &self.r[k];
@@ -10843,6 +10855,11 @@ impl<'a> Sim<'a> {
         }
     }
 
+    /// Whether the fielder holding the ball is visibly jogging it back to the pitcher (no play).
+    fn holder_jogging_in(&self) -> bool {
+        matches!(self.ball, Ball::Held { by } if self.f[by].jog_in)
+    }
+
     /// Runner `k`, coming back to retouch after a catch, dives if braking could lose him the race
     /// (margin under `DIVE_CLOSE_S`), however far he believes himself beaten: on an appeal he
     /// has no rundown, so his quickest arrival is his only chance (agent-models §6.4, "When";
@@ -10851,6 +10868,9 @@ impl<'a> Sim<'a> {
     /// sees the call (no tag: the appeal is a touch of the base; the partway hold's belief,
     /// `catch_hold_s`). Agent-models §6.4, "Diving back".
     fn retouch_dive(&mut self, k: usize) {
+        if self.holder_jogging_in() {
+            return;
+        }
         let r = &self.r[k];
         let b = r.start;
         let bs = b as f64 * BASE_L;
@@ -25845,17 +25865,51 @@ mod tests {
         assert!((t - free).abs() < 2.0 * DT, "{t:.3} s against {free:.3} s at full speed");
     }
 
-    // Review P3-1: a dive chosen on a close look stands when a later look keeps him going back
-    // with time to spare (the left fielder deep: about 1.4 s), since diving is never slower and
-    // a runner inside his braking distance would otherwise carry past his bag.
+    // Review P3-1 + owner's 67906/17: a dive chosen on a close look stands when the runner is
+    // already inside his braking distance (at 3 m/s, v²/(2*BRAKE) ≈ 0.92 m > 0.8 m) so he does
+    // not overshoot his bag; while he still has room to brake (3.5 m > 0.92 m), a later safe
+    // look (the left fielder deep: about 1.4 s) cancels the dive so he brakes in standing up.
     #[test]
     fn a_chosen_dive_stands_while_he_keeps_going_back() {
         let far = Vec3::new(-70.0, 60.0, 0.0);
-        let kept = coming_back_to_second(3.5, far, 0, Some(2));
-        assert_eq!((kept.r[1].goal, kept.r[1].dive_to), (2, Some(2)));
+        let inside = coming_back_to_second(0.8, far, 0, Some(2));
+        assert_eq!((inside.r[1].goal, inside.r[1].dive_to), (2, Some(2)));
+        let outside = coming_back_to_second(3.5, far, 0, Some(2));
+        assert_eq!((outside.r[1].goal, outside.r[1].dive_to), (2, None));
         // The same look with no dive chosen before does not choose one.
         let fresh = coming_back_to_second(3.5, far, 0, None);
         assert_eq!((fresh.r[1].goal, fresh.r[1].dive_to), (2, None));
+    }
+
+    // Owner's 67906/17: a runner returning to his base does not dive headfirst once the fielder
+    // holding the ball is visibly jogging it back to the pitcher (no play), provided he still
+    // has room to brake onto the bag standing up.
+    #[test]
+    fn a_runner_does_not_dive_when_holder_jogs_in() {
+        let fx = fixture(&[(0x0007, 1)]);
+        let inp = input(&fx, vec![RunnerIn { id: fx.st.batter, base: 0, speed: 8.2, tau_s: bb_agents::running::LEAGUE_TAU_S }, RunnerIn { id: 0x0007, base: 1, speed: 8.2, tau_s: bb_agents::running::LEAGUE_TAU_S }]);
+        let mut st = fx.st.clone();
+        let mut sim = new_sim(&inp, &mut st);
+        sim.t = 6.3;
+        sim.r[0].out = true;
+        // Batter-runner 4 m past first at rest, previously committed to a dive back when SS
+        // caught the cutoff throw, while SS is now jogging the ball in toward the mound.
+        let r = &mut sim.r[1];
+        (r.s, r.v, r.direction, r.goal, r.hold_s, r.dive_to) = (BASE_L + 4.0, 0.0, -1.0, 1, None, Some(1));
+        held_at(&mut sim, 5, Vec3::new(-8.4, 50.0, 0.0));
+        sim.f[5].jog_in = true;
+        sim.out.secured.push((5.65, sim.f[5].id));
+        sim.r[1].looked = (1, 0);
+        for _ in 0..300 {
+            sim.move_runners();
+            sim.t += DT;
+            if (sim.r[1].s - BASE_L).abs() < 1e-6 && sim.r[1].v == 0.0 {
+                break;
+            }
+        }
+        assert!((sim.r[1].s - BASE_L).abs() < 1e-6 && sim.r[1].v == 0.0);
+        assert!(sim.r[1].dive_to.is_none());
+        assert!(sim.out.runner_dives.is_empty(), "should brake in standing up, not dive: {:?}", sim.out.runner_dives);
     }
 
     // Review P2-2: a dive that ends in the air has its record. The third baseman on the bag can

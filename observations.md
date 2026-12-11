@@ -182,7 +182,7 @@ Fielding:
 # Added 2026-12-06
 
 - [ ] Seed 67906, play 10: "the right fielder seemed to circle around instead of going to where the ball would likely fall" *Saved play kept (2026-12-06); not looked at yet. Next on the task list.*
-- [ ] Seed 67906, play 17: "runner slid back into first for no reason" *Saved play kept (2026-12-06); not looked at yet.*
+- [x] Seed 67906, play 17: "runner slid back into first for no reason" *Fixed 2026-12-10 (`work/dive-back-no-threat`): a runner returning to a base no longer dives headfirst once the fielder holding the ball is visibly jogging it back to the pitcher, or when a later look (such as a throw going to another base, as in play 50) shows him safe with room left to brake onto the bag standing up. Across 100 games, total dive-backs fell from 626 to 328 (no-throw dives after the last catch 373 → 102, non-retouch dives 141 → 49). You have not watched it yet.*
 - [ ] Seed 67906, play 22: "would like to see the first baseman's stretch momentum take him off first base from time to time, especfially on a close play. First baseman stretches far to recieve the ball, then steps toward his momentum." *Saved play kept (2026-12-06); not built.*
 - [ ] Seed 67906, play 23: "the camera does not track the play smoothly" *Saved play kept (2026-12-06); not looked at yet.*
 - [ ] Seed 67906, play 23: "the zoom back (during throw to infield) should only zoom far enought to see the lead runner" *Saved play kept (2026-12-06); not built.*
