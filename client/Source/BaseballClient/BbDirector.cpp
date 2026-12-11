@@ -4054,11 +4054,16 @@ void ABbDirector::PoseFigure(int32 Slot, const BbActor& A, const BbFrame& Frame,
 			Gait = In.PlannedMps < 2.5f ? 1 : 2;
 		}
 	}
-	else if ((bShuffle || (bTurnWithSteps && bShuffleClips && St.SpeedCm < 250.f)) && St.SpeedCm >= 40.f && Move.SizeSquared2D() > 1e-4)
+	else if (bTurnWithSteps && SimDt <= 1e-5f && St.Gait >= 0)
 	{
-		// A lead or an outfielder opening up: step in the direction his feet travel.
+		Gait = St.Gait;
+	}
+	else if ((bShuffle || (bTurnWithSteps && bShuffleClips)) && St.SpeedCm >= 40.f && Move.SizeSquared2D() > 1e-4)
+	{
+		// Keep stepping back or sideways until his shoulders come round to his run.
 		const float Rel = FRotator::NormalizeAxis(Move.Rotation().Yaw - St.Yaw);
-		Gait = FMath::Abs(Rel) < 45.f ? 1 : (FMath::Abs(Rel) > 135.f ? 3 : (Rel > 0.f ? 5 : 4));
+		const int32 Forward = bTurnWithSteps && St.SpeedCm >= 250.f ? 2 : 1;
+		Gait = FMath::Abs(Rel) < 45.f ? Forward : (FMath::Abs(Rel) > 135.f ? 3 : (Rel > 0.f ? 5 : 4));
 	}
 	else
 	{
