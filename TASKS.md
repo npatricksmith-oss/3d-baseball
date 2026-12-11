@@ -1,6 +1,6 @@
 # Task List
 
-**Last updated:** 2026-12-08
+**Last updated:** 2026-12-11
 
 What is next and what is open. Other files hold the rest:
 
@@ -15,11 +15,11 @@ Status: `[ ]` not started · `[~]` partly done · `[?]` needs an owner decision
 
 ---
 
-## Resume here (2026-12-06)
+## Resume here (2026-12-11)
 
-**State.** Main: outfielders' start (12-07), home run camera, rundown and caught runners, wall catch, ball shadow, stretch, bat to the plate; crossing belief honest ([note §40](docs/calibration/2026-12-01-plate-discipline-remeasure.md)). Runs 3.44 [3.50] (12-08).
+**State.** Main: spin + drag flight tracking (`work/rf-fly-route`, 67906/10), popup call priority (7855/26, 28), dive-back fix (67906/17). Runs 3.25 [3.36]; FB hit .059 [.065], LD .598 [.604] (cleaner routes exposed underlying air-ball catch excess).
 
-**Next, in order.** First the owner's items below. Then: he still swings halfway 4.5 cm nearer the plate than MLB at every count (chases 18%, MLB 28; K 3 low, BB 3.5 high; §40). Leads: an edge swing's and a called strike's worth to him (§31); what an MLB hitter knows at commit. Not explained (§40): why his line to the crossing moves swinging strikeouts; HR/PA +0.2. Deferred: he over-believes "strike" 1–3 points; movement errors linked across–height; strike-belief test by pitcher hand; type-read review P3-3, P3-6; anchor review P3-4; `ANCHOR` unsourced (§39); spin likelihood (§38); integer-tick sampler; heart-swing test; check-swing stop; `CURVE_WEBER` 0.15/0.40.
+**Next, in order.** First the owner's items below (next sim item: 7855/141, diagnosed). Then: refit outfielder read noise / air-ball catch excess if desired, and batting discipline (still swings halfway 4.5 cm nearer the plate than MLB; chases 18% vs 28, K 3 low, BB 3.5 high; [note §40](docs/calibration/2026-12-01-plate-discipline-remeasure.md)).
 - **Delivery:** rebuilt 12-01; owner to watch.
 - Swing motion: per-batter stance, style; no strip frame of recovery, check swing.
 
@@ -27,9 +27,9 @@ Status: `[ ]` not started · `[~]` partly done · `[?]` needs an owner decision
 
 ---
 
-## Owner's items first (2026-12-05)
+## Owner's items first (2026-12-11)
 
-- [ ] **Owner's saved plays** (observations.md). 67906: 10 RF route; 31 upright throws; 22 stretch; 25 pause; 23 camera. 7855: sim 141 (diagnosed), 113 infield; 83 coach's stop/go; 44, 91, 92, 64, 153, 3, 198; client 103, 58, 6 bat; 9, 2, 42, 54.
+- [ ] **Owner's saved plays** (observations.md). 67906: 31 upright throws; 22 stretch; 25 pause; 23 camera. 7855: sim 141 (diagnosed), 113 infield; 83 coach's stop/go; 44, 91, 92, 64, 153, 3, 198; client 103, 58, 6 bat; 9, 2, 42, 54.
 - Built 2026-12-06, not yet watched: wall catch (25424/106), ball shadow, the stretch, bat to the plate, home run camera. Left: thrower and runners time a force to the bag, not the stretch (0.06 s); nobody on deck; [wall-catch](docs/reviews/2026-12-06-codex-wall-catch-review.md) and [stretch](docs/reviews/2026-12-06-codex-stretch-review.md) review P3s.
 
 ---

@@ -29,6 +29,8 @@ Numbers are only comparable within one seed set and game count. The standard set
 
 ## 1. Where the numbers stand
 
+*Update 2026-12-11 (track extra spin Δω and drag ΔC_D in flight instead of constant extra acceleration, owner's 67906/10, `work/rf-fly-route`): runs 3.43 → 3.25 [3.50 → 3.36]; LD hit .632 → .598 [.610 → .604]; FB hit .082 → .059 [.091 → .065]; PU .005 → .000 [.004 → .001]; no rules warnings. Cleaner outfield routes expose the underlying air-ball catch excess previously masked by circling detours. See the newest row in §3.*
+
 *Update 2026-12-10 (a runner reads an outfielder's throw to the relay man as a throw to him; merged to main, owner OK): runs 3.39 → 3.38 [3.46 → 3.52]; runner from first sent home on a double put out per send 19 / 12 / 5% → 7 / 6 / 5% by outs (MLB 5 / 7 / 6%). See the newest row in §3.*
 
 *Update 2026-12-08 (infielders start 0.15 s after contact, cover men too after the review; merged to main 2026-12-08, owner OK): runs 3.75 → 3.47 [3.86 → 3.50]; GB hit .278 → .251 [.285 → .254] (MLB about .24). See the newest row in §3.*
@@ -261,6 +263,12 @@ The "5.48" at the top of the last block is a coincidence of two samples: the div
 ## 3. The rows
 
 Hit rates are per ball in play of that type. "Seed 5" and "seed 2" mean `sim-cli games --seed` with 1,024 games unless a row says otherwise.
+
+### 2026-12-11 (300 games each at `--seed 0` and `--seed 1000`)
+
+| Task | Commit | What changed | Numbers (before → after) | Cause | Open |
+|---|---|---|---|---|---|
+| **Track extra spin Δω and drag ΔC_D in flight instead of constant extra acceleration (owner's 67906/10)** | main `de822ed` → `work/rf-fly-route` (`1fbfcde`..`1f469e8`; [review](reviews/2026-12-11-rf-fly-route-review.md); all core crates + `bb_game` lib and integration tests pass) | Replaced the tracking filter's constant Cartesian extra acceleration (`CURVE_PRIOR` 3 m/s², `FlightEnv::extra`) with a 14-state EKF tracking extra spin Δω (`SPIN_PRIOR_RPM` 1,800 rpm, 3×3 `spin_accel_jac`) and extra drag coefficient ΔC_D (`CD_PRIOR` 0.05, analytical `drag_accel_jac`), with `unseen_spin` reduced in quadrature by \|Δω\| so drag is not double-counted; rolling phase unchanged with ΔC_D pinned to 0 | Against main `de822ed` on `--seed 0` [`--seed 1000`], 300 games each: runs 3.43 → 3.25 [3.50 → 3.36]; PA/team-game 38.0 → 38.5 [38.6 → 38.5]; pitches/game 281 → 284 [285 → 284]; K% 19.6 → 19.6 [19.5 → 19.3]; BB% 12.0 → 11.8 [12.1 → 12.1]; HR/PA 2.19 → 2.26% [2.30 → 2.18%]; reached on BIP 29.6 → 28.7% [30.0 → 29.0%]; GB .248 → .246 [.251 → .249]; LD .632 → .598 [.610 → .604]; FB .082 → .059 [.091 → .065]; PU .005 → .000 [.004 → .001]; no rules warnings on either set. On owner's 67906/10, RF peak lateral detour drops from 8.45 m to 3.86 m | Because Magnus acceleration ∝ ω × v reverses its vertical-velocity term past the apex, learning a constant lateral acceleration during the climb caused outfielders to chase phantom +60 m hooks and circle back; tracking Δω reverses Magnus past the apex so outfielders run cleaner routes | **Exposed:** cleaner routes drop FB hits by ~.024 and LD hits by ~.020 (runs −0.16), exposing the underlying routine-fly / deep-catch excess previously masked by circling detours (candidate for future read-noise / deep-catch calibration). Review P3-2/3/4 deferred |
 
 ### 2026-12-10 (300 games each at `--seed 0` and `--seed 1000`)
 
