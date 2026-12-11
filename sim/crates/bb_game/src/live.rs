@@ -1078,9 +1078,8 @@ const GROUND_START_Z_M: f64 = 0.3;
 const LOOK_SCALE: f64 = 0.2;
 /// What his flight model may be missing on a ball's first flight, as an extra spin vector Δω
 /// he can learn on top of the typical spin (`believed_flight`, agent-models §5.1): its prior σ
-/// per axis, rpm [E, sourced from the sim's own contact model: across 100 games of batted balls
-/// with launch ≥ 10° at 0.5 s, the RMS of (ω_true − ω_bel) is ~3,200–4,350 rpm per axis].
-const SPIN_PRIOR_RPM: f64 = 3800.0;
+/// per axis, rpm [E, sourced from the sim's own contact model for fair balls in flight].
+const SPIN_PRIOR_RPM: f64 = 1800.0;
 const SPIN_PRIOR_RADPS: f64 = SPIN_PRIOR_RPM * core::f64::consts::PI / 30.0;
 /// Small drift of the learned extra spin over flight (white noise intensity per axis,
 /// (rad/s)²/s): the true spin decays smoothly with `tau100`, while `believed_flight`'s base
@@ -1089,9 +1088,9 @@ const SPIN_DRIFT: f64 = (0.15 * SPIN_PRIOR_RADPS) * (0.15 * SPIN_PRIOR_RADPS) / 
 /// Finite-difference step for the spin-to-acceleration Jacobian ∂a/∂ω, rad/s [E, numerical].
 const SPIN_JAC_RADPS: f64 = 1.0;
 /// Prior σ of the extra drag coefficient ΔC_D in flight (agent-models §5.1): spin-dependent
-/// drag (`cdspin` = 0.0292 per 1,000 rpm) across ~2,700 rpm of unseen total-spin spread,
-/// dimensionless [E, sourced from AeroParams::cdspin and the contact model's spin spread].
-const CD_PRIOR: f64 = 0.08;
+/// drag (`cdspin` = 0.0292 per 1,000 rpm) across ~1,800 rpm of unseen total-spin spread,
+/// dimensionless [E, sourced from AeroParams::cdspin and the contact model's fair-ball spin spread].
+const CD_PRIOR: f64 = 0.05;
 /// Small drift of ΔC_D over flight (white noise intensity, 1/s): 15% of the prior over 6 s [E].
 const CD_DRIFT: f64 = (0.15 * CD_PRIOR) * (0.15 * CD_PRIOR) / 6.0;
 /// How well he knows where the ball was hit (he saw it), σ per axis, m [E].
@@ -22960,13 +22959,11 @@ mod tests {
         // 2026-12-06 rightly stays there: going on, he was tagged at third).
         let mut fx = fixture(&[(0x0007, 1)]);
         fx.st.outs = 2;
-        // 43 m/s, 25° up, 18° toward left: off the left-center wall 5.18 s after contact,
-        // after the batter reaches first. (Was 43 m/s, 27°, 22°, off the wall at 5.3 s, until the
-        // outfielders' quicker start of 2026-12-07: the left fielder now takes that one at the
-        // wall. Then 44 m/s until the typical spin's refit, 2026-12-10: off the wall at 5.15 s
-        // the left fielder's carom pickup now holds the batter at first; 43 m/s and 44 m/s at
-        // 16° keep the premise, most neighbours are caught at the wall.)
-        let (out, st) = gap_fly(&fx, 43.0, 25.0, -18.0);
+        // 44 m/s, 25° up, 16° toward left: off the left-center wall after the batter reaches
+        // first. (Was 43 m/s, 27°, 22° until 2026-12-07; 44 m/s until 2026-12-10; 43 m/s at
+        // 18° until spin-state tracking of 2026-12-11, when the cleaner outfield route lets LF
+        // catch 43 m/s at 18° at the wall.)
+        let (out, st) = gap_fly(&fx, 44.0, 25.0, -16.0);
         let (down, d) = gap_fly_down(&out);
         assert!(d > 100.0, "the premise: the fly first comes down at the wall ({d:.1} m at {down:.2} s)");
         let bat = fx.st.batter;
@@ -25709,7 +25706,7 @@ mod tests {
             let mut runners = vec![RunnerIn { id: fx.st.batter, base: 0, speed: 8.2, tau_s: bb_agents::running::LEAGUE_TAU_S }];
             runners.extend(on.iter().map(|&(id, base)| RunnerIn { id, base, speed: 8.2, tau_s: bb_agents::running::LEAGUE_TAU_S }));
             let mut inp = input(&fx, runners);
-            inp.ball = BallState { r: Vec3::new(0.0, 0.5, 1.0), v: Vec3::new(0.0, 24.0, 28.0), w: Vec3::new(bb_math::units::rpm_to_radps(2500.0), 0.0, 0.0) };
+            inp.ball = typical_ball(&fx.env, Vec3::new(0.0, 0.5, 1.0), Vec3::new(0.0, 24.0, 28.0));
             let mut st = fx.st.clone();
             let out = simulate_live(&LiveInput { record: true, ..inp }, &mut st);
             let (t_catch, who) = out.secured[0];
@@ -25726,9 +25723,7 @@ mod tests {
         eprintln!("runner on third: he comes through at {set_up:.2} m/s toward home, at most {past:.2} m past the catch point before the ball");
         assert!(set_up > throwing::HOP_MPS, "he comes through at {set_up:.2} m/s toward home");
         assert!(past <= REACH, "he was {past:.2} m past the catch point before the ball came down");
-        // With nobody on he does not set up: he takes it slower than a crow hop. (Before the
-        // outfielders' quicker start of 2026-12-07 he stood under it, under 1.5 m/s; now under it
-        // with time to spare, he drifts in on his late reads and takes it at about 1.8 m/s.)
+        // With nobody on he does not set up: he takes it slower than a crow hop.
         let (none, _) = come_through(&[]);
         assert!(none < throwing::HOP_MPS, "with nobody on he takes it at {none:.2} m/s toward home");
     }
