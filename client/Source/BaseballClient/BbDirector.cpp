@@ -3350,6 +3350,9 @@ void ABbDirector::PoseFigure(int32 Slot, const BbActor& A, const BbFrame& Frame,
 	// pitch; the batter stands side-on to the pitcher). Between pitches it comes from the
 	// planned path, so he turns before he sets off rather than after.
 	const FVector Move = Foot - St.Pos;
+	const int32 Position = A.agent & 0x7F;
+	const bool bFielder = (A.agent & 0x80) != 0;
+	const bool bOutfieldApproach = bFielder && Position >= 7 && Position <= 9 && In.bPending && !In.bStaged;
 	float WantYaw = St.Yaw;
 	if (In.bStaged)
 	{
@@ -3358,6 +3361,15 @@ void ABbDirector::PoseFigure(int32 Slot, const BbActor& A, const BbFrame& Frame,
 	else if (In.bLeading && bShuffleClips)
 	{
 		WantYaw = YawToPlate(Foot);
+	}
+	else if (bOutfieldApproach)
+	{
+		// Let him open his shoulders with his steps. While planted he keeps watching
+		// from his ready stance, even when the eventual catch is behind him.
+		if (St.SpeedCm >= 40.f && Move.SizeSquared2D() > 1e-4)
+		{
+			WantYaw = Move.Rotation().Yaw;
+		}
 	}
 	else if (In.bPending && St.SpeedCm < PendingRunCmps)
 	{
@@ -3381,8 +3393,6 @@ void ABbDirector::PoseFigure(int32 Slot, const BbActor& A, const BbFrame& Frame,
 	// Baseball motions, driven by play time so they hold their place when paused or sped up.
 	// A player walking off makes none.
 	const bool bMotions = !In.bExiting;
-	const bool bFielder = (A.agent & 0x80) != 0;
-	const int32 Position = A.agent & 0x7F;
 	const bool bStill = St.SpeedCm < 40.f;
 	const UAnimSequence* Manual = nullptr;
 	float ClipTime = 0.f;
@@ -3591,7 +3601,12 @@ void ABbDirector::PoseFigure(int32 Slot, const BbActor& A, const BbFrame& Frame,
 		bMirror = St.Motion == 3 ? Bn.bLeftBox : St.Motion >= 6 ? false : bLefty;
 	}
 	// Turns ease on play time, so a pause holds them and fast playback keeps up.
-	St.Yaw = FMath::RInterpTo(FRotator(0, St.Yaw, 0), FRotator(0, WantYaw, 0), SimDt, Manual || (St.Motion == 4 && In.bThrow) || (St.MotionW > 0.f && St.Motion >= 5) ? 18.f : TurnRate).Yaw;
+	const float EasedYaw = FMath::RInterpTo(FRotator(0, St.Yaw, 0), FRotator(0, WantYaw, 0), SimDt, Manual || (St.Motion == 4 && In.bThrow) || (St.MotionW > 0.f && St.Motion >= 5) ? 18.f : TurnRate).Yaw;
+	const bool bTurnWithSteps = bOutfieldApproach && !Manual && !bSettle && !In.bThrow
+		&& (St.MotionW <= 0.f || St.Motion == 4);
+	St.Yaw = bTurnWithSteps
+		? FMath::FixedTurn(St.Yaw, EasedYaw, Move.Size2D() * OutfieldTurnDegPerCm)
+		: EasedYaw;
 	St.Pos = Foot;
 	// A dive lays him out: tipped forward from the feet over DiveFallS, coming down onto the
 	// turf as he lands (late, so he is in the air first), flat until he gets up.
@@ -4033,9 +4048,9 @@ void ABbDirector::PoseFigure(int32 Slot, const BbActor& A, const BbFrame& Frame,
 			Gait = In.PlannedMps < 2.5f ? 1 : 2;
 		}
 	}
-	else if (bShuffle && St.SpeedCm >= 40.f && Move.SizeSquared2D() > 1e-4)
+	else if ((bShuffle || (bTurnWithSteps && bShuffleClips && St.SpeedCm < 250.f)) && St.SpeedCm >= 40.f && Move.SizeSquared2D() > 1e-4)
 	{
-		// A runner's lead: the step clip for the way he is moving relative to where he faces.
+		// A lead or an outfielder opening up: step in the direction his feet travel.
 		const float Rel = FRotator::NormalizeAxis(Move.Rotation().Yaw - St.Yaw);
 		Gait = FMath::Abs(Rel) < 45.f ? 1 : (FMath::Abs(Rel) > 135.f ? 3 : (Rel > 0.f ? 5 : 4));
 	}
@@ -5241,7 +5256,7 @@ void ABbDirector::Tick(float DeltaSeconds)
 						}
 						// A ball he is still to take: the first, if the play has begun in earnest.
 						float PendingT = 0.f;
-						if (Current.Info.contact_s >= 0.f && PlayTime >= Current.Info.contact_s + PendingAfterS)
+						if (Current.Info.contact_s >= 0.f && PlayTime >= Current.Info.contact_s + (((A.agent & 0x7F) >= 7 && (A.agent & 0x7F) <= 9) ? 0.f : PendingAfterS))
 						{
 							for (const FCatchNote& N : Catches)
 							{

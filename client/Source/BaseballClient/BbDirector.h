@@ -342,6 +342,8 @@ private:
 	 *  when the sim has him react) and follows his own heading only at a run, cm/s. */
 	static constexpr float PendingAfterS = 0.3f;
 	static constexpr float PendingRunCmps = 250.f;
+	/** Maximum body turn per centimetre of an outfielder’s approach (90 degrees in 1.5 m). */
+	static constexpr float OutfieldTurnDegPerCm = 0.6f;
 
 	/** A throw in the current timeline, as soon as any sampled frame shows it coming. */
 	struct FThrowNote
