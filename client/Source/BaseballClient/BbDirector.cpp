@@ -844,22 +844,9 @@ void ABbDirector::BeginPlayback(FBbPlay&& Play)
 	{
 		PurgeExits(Start);
 	}
-	// A ball in play gets a moment at the end; a taken pitch moves on quickly.
-	HoldAfter = Current.Info.exit_velocity_mps > 0.f ? 2.5f : 0.7f;
-	// A home run: the timeline has the batter and runners trot round to home after the ball
-	// clears the fence (bb_game::timeline); the view holds a moment after the last one scores.
 	bHomeRun = Current.Info.dead_reason == 2;
-	if (bHomeRun)
-	{
-		HoldAfter = HrHoldS;
-	}
-	// A foul into the seats: a moment on the field, then straight to everyone set for the next
-	// pitch, with no walk back (owner's play, seed 3647 play 62).
 	bFoulOut = Current.Info.dead_reason == 4;
-	if (bFoulOut)
-	{
-		HoldAfter = FoulOutHoldS;
-	}
+	HoldAfter = EndHoldSeconds();
 }
 
 void ABbDirector::ShowReplay(int32 Index)
@@ -892,7 +879,7 @@ void ABbDirector::ShowReplay(int32 Index)
 	}
 	bHomeRun = Current.Info.dead_reason == 2;
 	bFoulOut = Current.Info.dead_reason == 4;
-	HoldAfter = bHomeRun ? HrHoldS : bFoulOut ? FoulOutHoldS : Current.Info.exit_velocity_mps > 0.f ? 2.5f : 0.7f;
+	HoldAfter = EndHoldSeconds();
 	UE_LOG(LogBb, Display, TEXT("BB_REPLAY show play=%u live=%d kept=%d"), Current.Info.play_index, bLive ? 1 : 0, History.Num());
 }
 
@@ -926,7 +913,7 @@ void ABbDirector::RestartSavedPlay()
 	}
 	bHomeRun = Current.Info.dead_reason == 2;
 	bFoulOut = Current.Info.dead_reason == 4;
-	HoldAfter = bHomeRun ? HrHoldS : bFoulOut ? FoulOutHoldS : Current.Info.exit_velocity_mps > 0.f ? 2.5f : 0.7f;
+	HoldAfter = EndHoldSeconds();
 	UE_LOG(LogBb, Display, TEXT("BB_SAVED_PLAY play=%u seed=%llu"), Current.Info.play_index, SeedShown);
 }
 
@@ -1947,6 +1934,7 @@ void ABbDirector::NoteBat(const FBbPlay& Play, FBatNote& Out) const
 
 void ABbDirector::NotePitch()
 {
+	Return.Release = -1.f;
 	PitchEndT = -1.f;
 	CrouchUntil = 0.6f;
 	NoteBat(Current, BatNote);
@@ -2130,8 +2118,73 @@ void ABbDirector::NotePitch()
 			PitchEndT = T;
 			PitchEndAt = End;
 			CrouchUntil = T + ReceiveHoldS;
+			PlanCatcherReturn(Last);
 			break;
 		}
+	}
+}
+
+float ABbDirector::EndHoldSeconds() const
+{
+	if (Return.Release >= 0.f)
+	{
+		// Finish both the runner track and the pitcher's reception.
+		return FMath::Max(0.f, Return.Release + Return.Flight + GloveInS - Current.Info.duration_s);
+	}
+	return bHomeRun ? HrHoldS : bFoulOut ? FoulOutHoldS : Current.Info.exit_velocity_mps > 0.f ? 2.5f : 0.7f;
+}
+
+FVector ABbDirector::FCatcherReturn::BallAt(float T) const
+{
+	const float U = FMath::Clamp((T - Release) / Flight, 0.f, 1.f);
+	return FMath::Lerp(Hand, Glove, U) + FVector(0, 0, 4.9 * Flight * Flight * U * (1.f - U));
+}
+
+void ABbDirector::PlanCatcherReturn(const BbFrame& Last)
+{
+	const BbPlayInfo& Info = Current.Info;
+	// Only an ordinary ball or strike with the at-bat continuing. A play on a runner,
+	// an award, or a change of sides still uses the actual end of that play.
+	if (Info.pitch_call < 1 || Info.pitch_call > 3 || (!Info.balls && !Info.strikes)
+		|| Info.n_calls || Before.bases != Info.bases || !Throws.IsEmpty())
+	{
+		return;
+	}
+	const BbActor* Catcher = nullptr;
+	const BbActor* Pitcher = nullptr;
+	for (uint32 I = 0; I < Last.n_actors; ++I)
+	{
+		const BbActor& A = Last.actors[I];
+		if ((A.agent & 0xff) == 0x82) Catcher = &A;
+		if ((A.agent & 0xff) == 0x81) Pitcher = &A;
+	}
+	if (!Catcher || !Pitcher) return;
+
+	constexpr float GatherS = 0.20f;
+	CrouchUntil = PitchEndT + GatherS;
+	Return.Release = CrouchUntil + ThrowReleaseS;
+	Return.Catcher = Catcher->agent;
+	Return.Pitcher = Pitcher->agent;
+	const float ArmSide = Sim->ThrowsLeft(Catcher->agent) ? -0.35f : 0.35f;
+	Return.Hand = FVector(Catcher->pos[0] + ArmSide, Catcher->pos[1], 1.8);
+	Return.Glove = FVector(Pitcher->pos[0], Pitcher->pos[1], 1.4 + Park->GroundZ(Pitcher->pos[0], Pitcher->pos[1]));
+	Return.Flight = FMath::Clamp(float((Return.Glove - Return.Hand).Size()) / ResetThrowMps, 0.35f, 2.5f);
+
+	FThrowNote& Throw = Throws.AddDefaulted_GetRef();
+	Throw.Agent = Return.Catcher;
+	Throw.ReleaseAt = Return.Release;
+	Throw.bFrom = true;
+	Throw.From = ToUE(Return.Hand.X, Return.Hand.Y, Return.Hand.Z);
+	FCatchNote& Catch = Catches.AddDefaulted_GetRef();
+	Catch.Agent = Return.Pitcher;
+	Catch.T = Return.Release + Return.Flight;
+	Catch.At = ToUE(Return.Glove.X, Return.Glove.Y, Return.Glove.Z);
+	const FVector Prev = Return.BallAt(Catch.T - SimTickS);
+	Catch.Prev = ToUE(Prev.X, Prev.Y, Prev.Z);
+	Throw.Yaw = (Catch.At - Throw.From).Rotation().Yaw;
+	if (bStagingLog)
+	{
+		UE_LOG(LogBb, Display, TEXT("BB_PITCH_RETURN play=%u mitt=%.3f release=%.3f arrival=%.3f"), Info.play_index, PitchEndT, Return.Release, Catch.T);
 	}
 }
 
@@ -2551,7 +2604,7 @@ bool ABbDirector::StartReset(const FBbPlay& Next)
 	ResetThrowFirstClip = -1.f;
 	ResetBallFrom = FVector(From.ball[0], From.ball[1], From.ball[2]);
 	ResetBallTo = Pitcher ? FVector(Pitcher->pos[0], Pitcher->pos[1], 1.4) : FVector(0.0, Sim->Park().rubber_m, 1.4);
-	if (!bSideChange && Pitcher)
+	if (!bSideChange && Pitcher && Return.Release < 0.f)
 	{
 		int32 Thrower = -1;
 		for (int32 I = 0; I < Movers.Num(); ++I)
@@ -4914,6 +4967,22 @@ void ABbDirector::Tick(float DeltaSeconds)
 		else
 		{
 			bHave = SampleDrawn(Current, T, Frame);
+			if (bHave && Return.Release >= 0.f && PlayTime >= CrouchUntil)
+			{
+				if (PlayTime < Return.Release)
+				{
+					Frame.holder = Return.Catcher;
+				}
+				else
+				{
+					const FVector BallPos = Return.BallAt(PlayTime);
+					Frame.ball[0] = BallPos.X;
+					Frame.ball[1] = BallPos.Y;
+					Frame.ball[2] = BallPos.Z;
+					bBallShown = PlayTime < Return.Release + Return.Flight;
+					Frame.holder = bBallShown ? -1 : Return.Pitcher;
+				}
+			}
 			// Throws coming up, from every frame since the last one drawn.
 			NoteThrows(ThrowsSampledTo, T);
 			ThrowsSampledTo = FMath::Max(ThrowsSampledTo, T);
