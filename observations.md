@@ -4,7 +4,7 @@ The owner's list of what he has seen and wants, with where each stands. The lett
 
 `[x]` done · `[~]` partly done (the note says what is left) · `[ ]` not started
 
-**Last updated:** 2026-12-05
+**Last updated:** 2026-12-10
 
 # Added 2026-11-16
 
@@ -181,15 +181,15 @@ Fielding:
 
 # Added 2026-12-06
 
-- [ ] Seed 67906, play 10: "the right fielder seemed to circle around instead of going to where the ball would likely fall" *Saved play kept (2026-12-06); not looked at yet. Next on the task list.*
-- [ ] Seed 67906, play 17: "runner slid back into first for no reason" *Saved play kept (2026-12-06); not looked at yet.*
+- [ ] Seed 67906, play 10: "the right fielder seemed to circle around instead of going to where the ball would likely fall" *Diagnosed 2026-12-10: on a deep fly to right-center (103 mph, 40°), RF starts left (`x`: 44.2 → 43.3 m), swings wide right (`x` → 52.5 m), then curves back left to catch it at `(50.5, 98.8)`. Needs sim fix (blocked on crates.io in this VM).*
+- [ ] Seed 67906, play 17: "runner slid back into first for no reason" *Diagnosed 2026-12-10: real bug (also happens on play 50). After rounding first on a single to left, the batter-runner dives head-first back into first 1.35 s after the shortstop already caught the cutoff throw and started jogging toward the mound. Cause: dive-back triggers from a hypothetical throw margin even when no throw to first is coming. Needs sim fix.*
 - [ ] Seed 67906, play 22: "would like to see the first baseman's stretch momentum take him off first base from time to time, especfially on a close play. First baseman stretches far to recieve the ball, then steps toward his momentum." *Saved play kept (2026-12-06); not built.*
 - [ ] Seed 67906, play 23: "the camera does not track the play smoothly" *Saved play kept (2026-12-06); not looked at yet.*
 - [ ] Seed 67906, play 23: "the zoom back (during throw to infield) should only zoom far enought to see the lead runner" *Saved play kept (2026-12-06); not built.*
 - [ ] Seed 67906, play 25: "there is a prolongued unnatural pause after a pitch is caught by the catcher. It should be smooth, with each player moving independently" *Saved play kept (2026-12-06); not looked at yet.*
 - [ ] Seed 67906, play 31: "Fielders seem to be standing upright when throwing" *Saved play kept (2026-12-06); not looked at yet.*
-- [ ] Seed 67906, play 36: "Need explanation what happened on this play with the ball along the 3rd base line." *Saved play kept (2026-12-06); not looked at yet: you are owed an explanation.*
-- [ ] Seed 67906, play 50: "need explanation about what happened on this play with the centerfielder missing the ball. Is this natural?" *Saved play kept (2026-12-06); not looked at yet: you are owed an explanation.*
+- [x] Seed 67906, play 36: "Need explanation what happened on this play with the ball along the 3rd base line." *Explained 2026-12-10: the 85 mph grounder bounced twice in fair ground and crossed third base on the fair side (about 6 inches fair on its third bounce just past the bag), which locks it in as a fair ball under the rules even though it then curved foul. It deflected off the third baseman's glove into foul ground and rolled 2 m away; by the time he picked it up (3.1 s), the batter was nearly at first, so he held the ball and jogged it in.*
+- [x] Seed 67906, play 50: "need explanation about what happened on this play with the centerfielder missing the ball. Is this natural?" *Explained 2026-12-10: the 102 mph grounder up the middle was still rolling 51 mph when the charging center fielder got his glove on it and knocked it down, slowing it to 15 mph and deflecting it 6.5 m deeper into left-center. He had to chase it down and held the batter to a single (runner from first to third). Physically natural as a bobble/knockdown on a hard grounder, though there is no bobble animation or error scoring yet. (The batter-runner also did the same unnecessary dive-back into first as play 17.)*
 
 # Added 2026-12-08
 
@@ -199,23 +199,23 @@ Game seed 7855, played on the build of 2026-12-08 (`19cb21b8`).
 - [ ] Seed 7855, play 3: "After this ball hits foul, let 3 seconds pass. The ball continues along its trajectory, the fielder slows down and gradually stops. The umpire keeps his hands up. If runners are on base, they slow down to a gradual stop." *Saved play kept (2026-12-08); not looked at yet.*
 - [ ] Seed 7855, play 6: "the batter begins walking to first base after a walk. He should drop the bat naturally off to the side away from the catcher (about 5 feet toward his dugout) onto the ground." *Saved play kept (2026-12-08); not looked at yet.*
 - [ ] Seed 7855, play 9: "there's too long of an unnatural pause before the catcher throws the ball back to the pitcher." *Saved play kept (2026-12-08); not looked at yet.*
-- [ ] Seed 7855, play 26: "2nd baseman should have called off the other fielders to catch the ball." *Saved play kept (2026-12-08); not looked at yet.*
-- [ ] Seed 7855, play 28: "same issue. 2nd baseman should call off other fielders." *Saved play kept (2026-12-08); not looked at yet.*
+- [ ] Seed 7855, play 26: "2nd baseman should have called off the other fielders to catch the ball." *Saved play kept (2026-12-08); same calling-priority issue as play 28.*
+- [ ] Seed 7855, play 28: "same issue. 2nd baseman should call off other fielders." *Diagnosed 2026-12-10: on a pop-up in the second baseman's area, 2B gets almost underneath it 2 s early and then peels off to second base while SS sprints 25 m across the infield to catch it, because SS's calling priority overrides 2B regardless of distance. Needs sim fix.*
 - [ ] Seed 7855, play 42: "zoom in 2x further on the outfield zooms." *Saved play kept (2026-12-08); not looked at yet.*
 - [ ] Seed 7855, play 44: "A. Camera jumped from player to player during the ball's roll to the outfield. B. Unclear why the outfielder throws to third base." *Saved play kept (2026-12-08); not looked at yet.*
 - [ ] Seed 7855, play 54: "in the "zone" pitch display, balls should be blue, strikes red, and balls in play green." *Saved play kept (2026-12-08); not looked at yet.*
 - [ ] Seed 7855, play 58: "batter carried bat down the 1st base line. He should drop it at home base when hit." *Saved play kept (2026-12-08); not looked at yet.*
 - [ ] Seed 7855, play 64: "the first baseman's momentum should take him towards the thrower after he stretches." *Saved play kept (2026-12-08); not looked at yet.*
 - [ ] Seed 7855, play 83: "1. Have the umpire call  safe as soon as he sees the runner is safe. 2. Have the Third base coach decide if the runner should "go". The coach needs to signal stop or go. The runner should decide to listen to the coach or not." *Saved play kept (2026-12-08); not looked at yet.*
-- [ ] Seed 7855, play 86: "looks like the batter swung and foul tipped the ball on the third strike but the catcher caught it? If so, the umpire should make a "foul tip" then "out" signal." *Saved play kept (2026-12-08); a rulebook check: needs no decision from you.*
+- [x] Seed 7855, play 86: "looks like the batter swung and foul tipped the ball on the third strike but the catcher caught it? If so, the umpire should make a "foul tip" then "out" signal." *Checked 2026-12-10: there was no bat contact on this pitch — it was a plain swinging strikeout on a low pitch caught just off the dirt (4 cm high). Caught foul tips are not modeled in the sim yet (all backward contact is currently a foul ball); when they are added, the foul-tip + out umpire signal will be wired too.*
 - [ ] Seed 7855, play 91: "runners should lead off more as the pitch is pitched." *Saved play kept (2026-12-08); not looked at yet.*
 - [ ] Seed 7855, play 92: "batters should ses the pitcher begin his motion home then lead off more." *Saved play kept (2026-12-08); not looked at yet.*
 - [ ] Seed 7855, play 103: "better walks up to home base with bat in hand then it unnaturallly appears in the initial batting position. It should be in the batters hands the whole time." *Saved play kept (2026-12-08); not looked at yet.*
 - [ ] Seed 7855, play 113: "the runner on 1st runs toward second at full speed then stops in his tracks once the ball gets there. He should be sliding into second to break up the double play, causing the 2nd baseman to need to come away off the bag after he touches it for the out." *Saved play kept (2026-12-08); not looked at yet.*
-- [ ] Seed 7855, play 141: "In this situation, The second baseman would have stepped on 2nd base for the force out and thrown to first for the double play." *Saved play kept (2026-12-08); not looked at yet.*
+- [ ] Seed 7855, play 141: "In this situation, The second baseman would have stepped on 2nd base for the force out and thrown to first for the double play." *Diagnosed 2026-12-10: with runners on 1st and 2nd, SS fielded the grounder 4.6 m from 2nd base, ran to within 0.8 m of the bag, stopped, and threw to 3rd for a single force out instead of stepping on 2nd and throwing to 1st for the double play. Needs sim fix.*
 - [ ] Seed 7855, play 153: "need more realist stretch (longer) on close plays." *Saved play kept (2026-12-08); not looked at yet.*
 - [ ] Seed 7855, play 198: "runners and players should not just stop immediately. Let them continue motion in the a natural way after the third out." *Saved play kept (2026-12-08); not looked at yet.*
-- [ ] Seed 7855, play 235: "verify foul ball rules. Ball may have been fair because it was in fair territory as it crossed 3rd base." *Saved play kept (2026-12-08); a rulebook check: needs no decision from you.*
+- [x] Seed 7855, play 235: "verify foul ball rules. Ball may have been fair because it was in fair territory as it crossed 3rd base." *Checked 2026-12-10: the foul call is right by the rulebook. It was a fly ball that passed third base 3.9 m (13 ft) in the air over fair territory, curved foul in flight, and first hit the ground 41 ft past third base and 2.2 ft in foul ground. The "passes the bag fair" rule applies only to a bounding ball that already hit the ground before the bag; a fly ball landing beyond third base is judged where it first touches.*
 
 # Added 2026-12-09
 
