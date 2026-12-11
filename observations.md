@@ -215,7 +215,7 @@ Game seed 7855, played on the build of 2026-12-08 (`19cb21b8`).
 - [ ] Seed 7855, play 141: "In this situation, The second baseman would have stepped on 2nd base for the force out and thrown to first for the double play." *Saved play kept (2026-12-08); not looked at yet.*
 - [ ] Seed 7855, play 153: "need more realist stretch (longer) on close plays." *Saved play kept (2026-12-08); not looked at yet.*
 - [ ] Seed 7855, play 198: "runners and players should not just stop immediately. Let them continue motion in the a natural way after the third out." *Saved play kept (2026-12-08); not looked at yet.*
-- [ ] Seed 7855, play 235: "verify foul ball rules. Ball may have been fair because it was in fair territory as it crossed 3rd base." *Saved play kept (2026-12-08); a rulebook check: needs no decision from you.*
+- [x] Seed 7855, play 235: "verify foul ball rules. Ball may have been fair because it was in fair territory as it crossed 3rd base." *Correct foul call. The saved flight passed third 0.70 m fair and 3.91 m high. It first landed untouched 12.63 m beyond third and 0.67 m foul. For a fly landing beyond the bag, the first touch decides. [MLB foul-ball rule](https://www.mlb.com/glossary/rules/foul-ball).*
 
 # Added 2026-12-09
 
