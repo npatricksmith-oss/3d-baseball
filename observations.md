@@ -181,7 +181,7 @@ Fielding:
 
 # Added 2026-12-06
 
-- [x] Seed 67906, play 10: "the right fielder seemed to circle around instead of going to where the ball would likely fall" *Traced the saved build headlessly, 2026-12-10. Castro first read the fly 24 m toward the wrong spot, then yielded to the center fielder’s call 0.55 s after contact. He resumed the chase at 0.95 s when he heard the call withdrawn. His new target took him toward the right-field line before later looks brought him back. He ran 26.8 m to a catch 23.2 m from his start, 6.23 s after contact. The turn followed the calls and his changing read; no sim fix needed on this play.*
+- [~] Seed 67906, play 10: "the right fielder seemed to circle around instead of going to where the ball would likely fall" *Clarified 2026-12-10: the issue is the figure spinning almost in place on his first step. In the saved sim track Castro is still 0.30 s after contact and has moved only 0.12 m by 0.50 s. Playback starts turning him from the plate toward his eventual catch at 0.30 s, before his feet carry him there. Later he yields to center and resumes the chase; those turns are accounted for. Open: correct the figure’s initial turn.*
 - [ ] Seed 67906, play 17: "runner slid back into first for no reason" *Saved play kept (2026-12-06); not looked at yet.*
 - [ ] Seed 67906, play 22: "would like to see the first baseman's stretch momentum take him off first base from time to time, especfially on a close play. First baseman stretches far to recieve the ball, then steps toward his momentum." *Saved play kept (2026-12-06); not built.*
 - [ ] Seed 67906, play 23: "the camera does not track the play smoothly" *Saved play kept (2026-12-06); not looked at yet.*
