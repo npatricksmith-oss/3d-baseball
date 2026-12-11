@@ -265,7 +265,7 @@ const RUNNER_FIELDER_ROUTE_MPS: f64 = 0.85;
 /// that left the field, where it really was when his projection came down, and for a
 /// projection that left the field, where it was when the ball came down (review 2026-12-10
 /// P2-3; 300 games, docs/calibration/2026-12-09-catch-read-curve.md §6). It replaces
-/// ½·`CURVE_PRIOR`·t², the outfielders' allowance, which is 2-5 times too wide over a
+/// the historical ½·3 m/s²·t² constant-acceleration allowance, which is 2-5 times too wide over a
 /// fly's last seconds and had him read balls caught 9 times in 10 as near coin flips [E].
 const RUNNER_CURVE_FIRST_M: [[f64; 2]; 7] = [[0.0, 0.0], [4.0, 2.2], [5.8, 6.4], [6.2, 10.4], [5.4, 13.1], [3.9, 13.2], [3.1, 13.7]];
 /// [`RUNNER_CURVE_FIRST_M`] once he has seen the spin axis [E].
@@ -1822,10 +1822,11 @@ impl Track {
     /// believes it goes (his bounce law on the surface under his estimate, the spin he believes
     /// it has, no tilt), its covariance through the law's Jacobian in the incoming velocity
     /// plus what he cannot foresee of a bounce (the surface's tilt σ, `BOUNCE_SPIN_RPM`); the
-    /// learned acceleration back at its prior; his persistent error carried; the spin his law
-    /// leaves it with kept for the next bounce (`w`). `first`: the ball's first bounce (it
-    /// comes off its first flight with the typical spin); `rolls`: he sees it roll from here,
-    /// and the rolling law is set (`roll_field`).
+    /// extra spin `Δω` and extra drag `ΔC_D` back at their hop priors (or rolling deceleration
+    /// prior with `ΔC_D = 0` if rolling); his persistent error carried; the spin his law leaves
+    /// it with kept for the next bounce (`w`). `first`: the ball's first bounce (it comes off its
+    /// first flight with the typical spin plus the learned `Δω`); `rolls`: he sees it roll from
+    /// here, and the rolling law is set (`roll_field`).
     fn bounce(&mut self, env: &FlightEnv, field: &Field, t_contact: f64, first: bool, rolls: bool) {
         let radius = env.ball.radius;
         // (1) On the ground at the touch: a measurement of the height.
@@ -2099,7 +2100,7 @@ impl Track {
     fn see(&mut self, look: &Look, z: Vec3) -> Result<(), f64> {
         let (r, v, b) = (self.x[0], self.x[1], self.b);
         let (zhat, rm) = look.expect(r, v, b);
-        // H, 3 × TN (the learned acceleration does not enter a look).
+        // H, 3 × TN (extra spin / rolling deceleration and ΔC_D do not enter a look).
         let mut h = [[0.0; TN]; 3];
         let unit = [Vec3::new(1.0, 0.0, 0.0), Vec3::new(0.0, 1.0, 0.0), Vec3::new(0.0, 0.0, 1.0)];
         for k in 0..3 {
@@ -2156,9 +2157,10 @@ impl Track {
     /// let go. That block is taken again from the look `z` itself, uncorrelated with the rest,
     /// its variance per axis the look's squared error `e2` (so the look explains it again; the
     /// look's own σ, which scales with the speed, is then worked out at the speed it shows), and
-    /// the learned acceleration goes back to its prior; a velocity let go also widens the
-    /// position by what it may have carried it wrong since his last look (`e2`·`LOOK_S`²). Then
-    /// the look is taken again. On the ground only the level components move.
+    /// the extra spin `Δω` and `ΔC_D` (or rolling deceleration on the ground) go back to their
+    /// priors; a velocity let go also widens the position by what it may have carried it wrong
+    /// since his last look (`e2`·`LOOK_S`²). Then the look is taken again. On the ground only
+    /// the level components move.
     fn let_go(&mut self, vel: bool, e2: f64, z: Vec3) {
         let level = if self.phase == Phase::Roll { 2 } else { 3 };
         let base = if vel { 3 } else { 0 };
@@ -4881,10 +4883,11 @@ impl<'a> Sim<'a> {
     }
 
     /// A ball believed at `r` going `v` now, flown on with the observer's own physics, the
-    /// spin he believes for it in its phase (as the snapshot read is flown) and the extra
-    /// acceleration `a` he has learned his model is missing. Never from below the ground
-    /// (agent-models §5.1). A rolling ball rolls on from where he believes it is, slowing by
-    /// the world's rolling law less `roll_less` along it (`bb_physics::ground::roll_from`).
+    /// spin he believes for it in its phase (as the snapshot read is flown) plus the extra
+    /// spin `a` (Δω, rad/s) and extra drag coefficient `dcd` (ΔC_D) he has learned his flight
+    /// model is missing. Never from below the ground (agent-models §5.1). A rolling ball rolls
+    /// on from where he believes it is, slowing by the world's rolling law less `roll_less`
+    /// along it (`bb_physics::ground::roll_from`).
     fn fly_estimate(&self, r: Vec3, v: Vec3, a: Vec3, dcd: f64, phase: Phase, roll_less: f64, spin: Vec3) -> BallPath {
         let radius = self.inp.env.ball.radius;
         if phase == Phase::Roll {
@@ -17493,35 +17496,39 @@ mod tests {
         assert_eq!(plans[0], plans[1]);
     }
 
-    // Agent-models §5.1, the tracking read's doubt (Codex tracking-read review P2-1): a belief
-    // whose only uncertainty is the learned acceleration, one m/s² per axis, has the doubt that
-    // acceleration's effect on the landing point gives: per axis, a ±1 m/s² change flown with
-    // his own physics moves the landing point along his line of sight by what the doubt adds.
+    // Agent-models §5.1, the tracking read's doubt (Codex tracking-read review P2-1; updated
+    // for spin + drag tracking, review 2026-12-11 P2-1): a belief whose only uncertainty is the
+    // learned extra spin Δω (at `SPIN_PRIOR_RADPS` per axis) or extra drag ΔC_D (at `CD_PRIOR`)
+    // has the doubt that change's effect on the landing point gives: flown with his own physics,
+    // a ±1σ change moves the landing point along his line of sight by what the doubt adds.
     #[test]
-    fn a_tracked_doubt_carries_the_learned_acceleration() {
+    fn a_tracked_doubt_carries_the_learned_spin_and_drag() {
         let fx = fixture(&[]);
         let r = 45f64.to_radians();
         let inp = hit(&fx, Vec3::new(0.0, 43.0 * m::cos(r), 43.0 * m::sin(r)));
         let mut st = fx.st.clone();
         let mut sim = new_sim(&inp, &mut st);
-        sim.t = inp.t_contact + 2.0;
+        sim.t = inp.t_contact + 1.5;
         let (b, bv) = sim.ball_at(sim.t);
-        let from = Vec3::new(0.0, 85.0, 0.0);
+        let from = Vec3::new(25.0, 85.0, 0.0);
         let bare = Track { looks: 1, next_look: sim.t + LOOK_S, ..Track::new(sim.ball_gen, sim.t, [b, bv, Vec3::ZERO], [[Mat3::ZERO; 3]; 3]) };
         let d0 = sim.track_doubt(&bare, from);
         let los = Vec3::new(b.x - from.x, b.y - from.y, 0.0).normalized();
-        let land = |acc: Vec3| {
-            let p = sim.fly_estimate(b, bv, acc, 0.0, Phase::First, 0.0, Vec3::ZERO);
+        let land = |dw: Vec3, dcd: f64| {
+            let p = sim.fly_estimate(b, bv, dw, dcd, Phase::First, 0.0, Vec3::ZERO);
             let (_, x, y) = p.first_bounce().unwrap();
             Vec3::new(x, y, 0.0).dot(los)
         };
+        let mut max_spin_shift: f64 = 0.0;
         for k in 0..3 {
             let mut e = [0.0; 3];
             e[k] = 1.0;
             let unit = Vec3::new(e[0], e[1], e[2]);
-            let shift = (land(unit) - land(unit * -1.0)) / 2.0;
+            let delta = unit * SPIN_PRIOR_RADPS;
+            let shift = (land(delta, 0.0) - land(delta * -1.0, 0.0)) / 2.0;
+            max_spin_shift = max_spin_shift.max(shift.abs());
             let mut tr = bare;
-            let uu = Mat3::outer(unit, unit);
+            let uu = Mat3::outer(delta, delta);
             for (a_, row) in uu.r.iter().enumerate() {
                 for (c, &x) in row.iter().enumerate() {
                     tr.p[6 + a_][6 + c] = x;
@@ -17529,11 +17536,24 @@ mod tests {
             }
             let d = sim.track_doubt(&tr, from);
             let added = m::sqrt((d * d - d0 * d0).max(0.0));
-            // Across his line of sight (axis 0 here) the shift is zero by symmetry and the doubt
-            // adds about 3 cm through the believed spin's turn with the velocity (0.029 m before
-            // 2026-12-04, 0.030 m after the believed launch): the floor is 4.5 cm.
-            assert!((added - shift.abs()).abs() < 0.15 * shift.abs().max(0.3), "axis {k}: the doubt adds {added:.3} m, a ±1 m/s² change moves the landing {shift:.3} m");
+            assert!(
+                (added - shift.abs()).abs() < 0.15 * shift.abs().max(0.3),
+                "dw axis {k}: the doubt adds {added:.3} m, a ±1σ Δω change moves the landing {shift:.3} m"
+            );
         }
+        assert!(max_spin_shift > 1.0, "premise: ±1σ Δω moves the landing point materially ({max_spin_shift:.3} m)");
+
+        // Extra drag ΔC_D at ±CD_PRIOR.
+        let cd_shift = (land(Vec3::ZERO, CD_PRIOR) - land(Vec3::ZERO, -CD_PRIOR)) / 2.0;
+        assert!(cd_shift.abs() > 0.5, "premise: ±1σ ΔC_D moves the landing point materially ({cd_shift:.3} m)");
+        let mut tr = bare;
+        tr.p[TD][TD] = CD_PRIOR * CD_PRIOR;
+        let d_cd = sim.track_doubt(&tr, from);
+        let added_cd = m::sqrt((d_cd * d_cd - d0 * d0).max(0.0));
+        assert!(
+            (added_cd - cd_shift.abs()).abs() < 0.15 * cd_shift.abs().max(0.3),
+            "dcd: the doubt adds {added_cd:.3} m, a ±1σ ΔC_D change moves the landing {cd_shift:.3} m"
+        );
     }
 
     // Agent-models §5.1, the tracking read's doubt against the spread of his reads. Sample
