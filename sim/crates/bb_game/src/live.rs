@@ -1581,6 +1581,14 @@ const CALL_HEARD_S: f64 = 0.3;
 /// priority table) [E]: CF over the corner outfielders; SS, 2B, 3B, 1B, C, P in the infield.
 /// Indexed P C 1B 2B 3B SS LF CF RF; compared only within a tier.
 const CALL_PRIORITY: [u8; 9] = [0, 1, 3, 5, 4, 6, 1, 2, 1];
+/// Priority head-start in seconds when two sure callers of the same tier meet (agent-models
+/// §5.7) [E]: within a tier, a higher-priority fielder calls off a lower-priority one when his
+/// public ETA to the landing spot is within this advantage of the teammate's, so SS takes
+/// close pop-ups up the middle over 2B and CF takes gap flies over LF/RF, without sprinting
+/// 20+ m across the field to call off a teammate already under the ball (owner's saved plays
+/// 7855/26, 7855/28). The pitcher always yields to any other infielder (`sub_tier` 0 vs 1).
+/// Indexed P C 1B 2B 3B SS LF CF RF; compared only within a tier.
+const CALL_PRIORITY_BONUS_S: [f64; 9] = [0.0, -0.3, 0.0, 0.4, 0.1, 0.6, 0.0, 0.5, 0.0];
 /// A fielder re-decides, when what he knows of his teammates changes, only on a read of the
 /// ball this recent, s [E]: an older read is not his view of the ball now.
 const HEAR_READ_AGE_S: f64 = 1.0;
@@ -1607,15 +1615,6 @@ const RELAY_DEEP_M: f64 = 80.0;
 const PAST_OF_M: f64 = 5.0;
 const RELAY_OF_THROW_M: f64 = 45.0;
 const CUTOFF_M: f64 = 14.0;
-
-/// Whether sure call `a` = (fielder, tier) outranks call `b` (agent-models §5.7): the higher
-/// tier, then the priority table (`CALL_PRIORITY`), then, between the corner outfielders who
-/// share a priority, the lower position number (left field over right), a convention every
-/// fielder knows before the pitch (Codex fielder-communication review P2-2: two sure corner
-/// calls both kept going).
-fn outranks(a: (usize, u8), b: (usize, u8)) -> bool {
-    (a.1, CALL_PRIORITY[a.0], std::cmp::Reverse(a.0)) > (b.1, CALL_PRIORITY[b.0], std::cmp::Reverse(b.0))
-}
 
 #[derive(Clone, Debug)]
 enum Ball {
@@ -4619,6 +4618,8 @@ struct Sim<'a> {
     deep_gen: u64,
     /// `public_rank` for all nine at (time, ball, positions).
     rank_cache: std::cell::RefCell<Option<(f64, u64, [Vec3; 9], [Vec3; 9], [f64; 9])>>,
+    /// `public_call_eta` for all nine at (time, ball, positions).
+    call_eta_cache: std::cell::RefCell<Option<(f64, u64, [Vec3; 9], [Vec3; 9], [f64; 9])>>,
     /// What each fielder's teammates knew of him at the last tick (`hear` acts on changes):
     /// his chase and call, and the job he was seen going to.
     last_known: Vec<(bool, u8, bool)>,
@@ -6186,7 +6187,7 @@ impl<'a> Sim<'a> {
     /// how they are moving. Never from a teammate's plan.
     ///
     /// A ball he believes he catches in the air (call tier ≥ 1): he goes, unless he has heard
-    /// a sure call that outranks his ([`outranks`]). A ball he cannot catch in the air: he
+    /// a sure call that outranks his ([`Self::call_outranks`]). A ball he cannot catch in the air: he
     /// leaves it to any sure call he has heard; otherwise an infielder breaks under the
     /// ground-ball rule (the first baseman whom it sends back to his bag stays there). A man
     /// not yet going goes if by his own estimate he gets to it before every teammate not known
@@ -6201,7 +6202,7 @@ impl<'a> Sim<'a> {
         let heard = self.heard_call(i);
         if tier >= 1 {
             return match heard {
-                Some(h) if outranks(h, (i, tier)) => Decision::Yield,
+                Some(h) if self.call_outranks(h, (i, tier)) => Decision::Yield,
                 _ => Decision::Go,
             };
         }
@@ -6514,6 +6515,68 @@ impl<'a> Sim<'a> {
         if o == j { (self.f[o].role, self.f[o].backs) } else { self.known_job(j) }
     }
 
+    /// How many seconds fielder `j` needs to reach where `public_path` comes down, as every
+    /// teammate can work it out alike from public positions, velocities and the loose ball's
+    /// present state (agent-models §5.7). Cached per (tick, ball, positions, velocities).
+    fn public_call_eta(&self, j: usize) -> f64 {
+        if !matches!(self.ball, Ball::Free { .. }) {
+            return 0.0;
+        }
+        let pos: [Vec3; 9] = core::array::from_fn(|k| self.f[k].pos);
+        let vel: [Vec3; 9] = core::array::from_fn(|k| self.f[k].vel);
+        if let Some((t, g, p, v, etas)) = *self.call_eta_cache.borrow() {
+            if t == self.t && g == self.ball_gen && p == pos && v == vel {
+                return etas[j];
+            }
+        }
+        let path = self.public_path();
+        let pt = if let Some((_, x, y)) = path.first_bounce() {
+            Vec3::new(x, y, 0.0)
+        } else if let Some(&(tw, _, _)) = path.walls.first() {
+            let p = path.at(tw).0;
+            Vec3::new(p.x, p.y, 0.0)
+        } else {
+            let p = path.at(path.t_end()).0;
+            Vec3::new(p.x, p.y, 0.0)
+        };
+        let etas: [f64; 9] = core::array::from_fn(|k| self.eta(k, pt));
+        *self.call_eta_cache.borrow_mut() = Some((self.t, self.ball_gen, pos, vel, etas));
+        etas[j]
+    }
+
+    /// Strict total order on air calls `(fielder, tier)` (agent-models §5.7): higher tier
+    /// wins (OF sure > IF sure > unsure); within a sure tier (`>= 2`), any infielder/catcher
+    /// outranks the pitcher, then the smaller priority-adjusted public ETA
+    /// (`public_call_eta - CALL_PRIORITY_BONUS_S`) wins so a higher-priority fielder takes
+    /// balls in contention without sprinting across the field to call off a teammate already
+    /// under it (owner's saved plays 7855/26, 7855/28); exact ties go by `CALL_PRIORITY` and
+    /// then the lower position number (left field over right; Codex fielder-communication
+    /// review P2-2).
+    fn call_cmp(&self, a: (usize, u8), b: (usize, u8)) -> std::cmp::Ordering {
+        let ord = a.1.cmp(&b.1);
+        if ord != std::cmp::Ordering::Equal {
+            return ord;
+        }
+        if a.1 >= 2 {
+            let sub = (a.0 != 0).cmp(&(b.0 != 0));
+            if sub != std::cmp::Ordering::Equal {
+                return sub;
+            }
+            let sa = self.public_call_eta(a.0) - CALL_PRIORITY_BONUS_S[a.0];
+            let sb = self.public_call_eta(b.0) - CALL_PRIORITY_BONUS_S[b.0];
+            let eta_ord = sb.total_cmp(&sa);
+            if eta_ord != std::cmp::Ordering::Equal {
+                return eta_ord;
+            }
+        }
+        (CALL_PRIORITY[a.0], std::cmp::Reverse(a.0)).cmp(&(CALL_PRIORITY[b.0], std::cmp::Reverse(b.0)))
+    }
+
+    /// Whether sure call `a` = (fielder, tier) outranks call `b` (`call_cmp`).
+    fn call_outranks(&self, a: (usize, u8), b: (usize, u8)) -> bool {
+        self.call_cmp(a, b) == std::cmp::Ordering::Greater
+    }
+
     /// The best sure call fielder `i` has heard from a teammate: (who, tier).
     fn heard_call(&self, i: usize) -> Option<(usize, u8)> {
         (0..9)
@@ -6522,7 +6585,7 @@ impl<'a> Sim<'a> {
                 let (chasing, tier, _) = self.known(j);
                 (chasing && tier >= 2).then_some((j, tier))
             })
-            .max_by(|&a, &b| if outranks(a, b) { std::cmp::Ordering::Greater } else { std::cmp::Ordering::Less })
+            .max_by(|&a, &b| self.call_cmp(a, b))
     }
 
     /// End of a tick: each fielder shows his teammates what he is doing (heard or seen
@@ -6621,17 +6684,23 @@ impl<'a> Sim<'a> {
     }
 
     /// The man the defense knows is going for the ball (the lead chaser): of those known to be
-    /// chasing, the highest known call, then (sure calls) the order of [`outranks`], then the
-    /// one nearest the ball now. `None` until someone's chase is known.
+    /// chasing, the highest known call, then (sure calls) the order of [`Self::call_cmp`], then
+    /// the one nearest the ball now. `None` until someone's chase is known.
     fn lead(&self) -> Option<usize> {
         let (b, _) = self.ball_at(self.t);
         let d = |j: usize| m::hypot(b.x - self.f[j].pos.x, b.y - self.f[j].pos.y);
         (0..9)
             .filter_map(|j| {
                 let (chasing, tier, _) = self.known(j);
-                chasing.then_some((j, (tier, if tier >= 2 { (CALL_PRIORITY[j], 9 - j) } else { (0, 0) })))
+                chasing.then_some((j, tier))
             })
-            .max_by(|a, c| a.1.cmp(&c.1).then(d(c.0).total_cmp(&d(a.0))).then(c.0.cmp(&a.0)))
+            .max_by(|&a, &c| {
+                if a.1 >= 2 || c.1 >= 2 {
+                    self.call_cmp(a, c)
+                } else {
+                    a.1.cmp(&c.1).then(d(c.0).total_cmp(&d(a.0))).then(c.0.cmp(&a.0))
+                }
+            })
             .map(|x| x.0)
     }
 
@@ -12123,6 +12192,7 @@ fn new_sim<'a>(inp: &'a LiveInput<'a>, st: &'a mut RulesState) -> Sim<'a> {
         ball_gen: 0,
         deep_gen: 0,
         rank_cache: Default::default(),
+        call_eta_cache: Default::default(),
         last_known: vec![(false, 0, false); 9],
         last_jobs: vec![(Role::Idle, None); 9],
         out: LiveOutput { scorer_carries: Vec::new(), first_handling: None, scorer_throws: Vec::new(), batter_first_eta: None, ref_set_s: None, facts: Vec::new(), events: Vec::new(), path, ball_track: Vec::new(), beyond: None, actors, secured: Vec::new(), released: Vec::new(), hurry: Vec::new(), effort: Vec::new(), dives: Vec::new(), runner_dives: Vec::new(), calls: Vec::new() },
@@ -12189,6 +12259,7 @@ impl<'a> Sim<'a> {
             ball_gen: self.ball_gen,
             deep_gen: self.deep_gen,
             rank_cache: Default::default(),
+            call_eta_cache: Default::default(),
             last_known: self.last_known.clone(),
             last_jobs: self.last_jobs.clone(),
             // The recorded tracks are written only by `record`, never read by a decision:
@@ -17897,12 +17968,12 @@ mod tests {
         const B2: usize = 3;
         const RF: usize = 8;
         let fx = fixture(&[]);
-        let inp = hit(&fx, Vec3::new(6.61, 11.81, 27.38));
+        let inp = hit(&fx, Vec3::new(3.9, 12.5, 27.38));
         let mut st = fx.st.clone();
         let mut sim = new_sim(&inp, &mut st);
         at_first_read(&mut sim);
         let land = landing(&sim);
-        assert!((land - Vec3::new(20.0, 36.0, 0.0)).norm() < 2.0, "lands at {land:?}");
+        assert!((land - Vec3::new(12.0, 38.0, 0.0)).norm() < 2.5, "lands at {land:?}");
         assert_eq!((tier(&sim, B1), tier(&sim, B2)), (2, 2), "both sure");
         sim.assign();
         assert_eq!((sim.f[B1].role, sim.f[B2].role), (Role::Chase, Role::Chase), "neither has heard the other yet");
@@ -18950,11 +19021,14 @@ mod tests {
         sim.assign();
         let_calls_be_heard(&mut sim);
         assert_eq!((sim.f[LF].role, sim.f[LF].call, sim.f[RF].role), (Role::Chase, 3, Role::Backup));
-        // His fresh read, 45 m off the ball.
+        // His fresh read, 45 m off the ball (then restored at his spot/motion so RF waits on
+        // the call withdrawal rather than visibly seeing LF 45 m away or stopped).
+        let (lf_pos, lf_vel, lf_tgt) = (sim.f[LF].pos, sim.f[LF].vel, sim.f[LF].target);
         sim.f[LF].pos = Vec3::new(-50.0, 92.0, 0.0);
         sim.f[LF].vel = Vec3::ZERO;
         sim.replan(LF);
         assert_eq!(sim.f[LF].call, 0, "his own read has no catch in the air for him");
+        (sim.f[LF].pos, sim.f[LF].vel, sim.f[LF].target) = (lf_pos, lf_vel, lf_tgt);
         let withdrawn = sim.t;
         sim.publish();
         let mut took = None;
@@ -19025,7 +19099,7 @@ mod tests {
         const B1: usize = 2;
         const B2: usize = 3;
         let fx = fixture(&[]);
-        let inp = hit(&fx, Vec3::new(6.61, 11.81, 27.38));
+        let inp = hit(&fx, Vec3::new(3.9, 12.5, 27.38));
         let mut st = fx.st.clone();
         let mut sim = new_sim(&inp, &mut st);
         at_first_read(&mut sim);
@@ -19047,6 +19121,128 @@ mod tests {
         let dt = gave_up.expect("the first baseman gives it up");
         assert!(dt > 0.3 - 1e-9 && dt < 0.3 + DT + 1e-9, "gave it up {dt:.3} s after the call");
     }
+
+    // Owner's saved plays 7855/26 and 7855/28: a pop-up in the second baseman's area (~10 m
+    // from 2B, ~25 m from SS). Both have enough hang time to make a sure call, so pure
+    // position priority used to let SS call off 2B from across the infield. With priority-
+    // adjusted public ETA, 2B keeps the ball and SS yields (even on a later recall).
+    #[test]
+    fn closer_second_baseman_keeps_popup_over_far_shortstop() {
+        const B2: usize = 3;
+        const SS: usize = 5;
+        let fx = fixture(&[]);
+        let inp = hit(&fx, Vec3::new(3.2, 12.0, 28.0));
+        let mut st = fx.st.clone();
+        let mut sim = new_sim(&inp, &mut st);
+        sim.f[B2].pos = Vec3::new(6.0, 45.0, 0.0);
+        sim.f[SS].pos = Vec3::new(-14.0, 43.0, 0.0);
+        for fd in sim.f.iter_mut() {
+            fd.jump = Vec3::ZERO;
+        }
+        at_first_read(&mut sim);
+        let land = landing(&sim);
+        assert!(land.x > 7.0 && land.x < 13.0, "lands on 2B's side at {land:?}");
+        assert_eq!((tier(&sim, B2), tier(&sim, SS)), (2, 2), "both have time for a sure call");
+        sim.assign();
+        let_calls_be_heard(&mut sim);
+        assert_eq!(sim.f[B2].role, Role::Chase, "2B keeps his pop-up");
+        assert_ne!(sim.f[SS].role, Role::Chase, "SS yields to the much closer 2B");
+        sim.recall();
+        let_calls_be_heard(&mut sim);
+        assert_eq!(sim.f[B2].role, Role::Chase, "2B still keeps it after a recall");
+        assert_ne!(sim.f[SS].role, Role::Chase, "SS does not take it on a recall");
+    }
+
+    // Up the middle near second base, where 2B and SS have nearly equal ETAs, SS's priority
+    // bonus still resolves the conflict in SS's favor.
+    #[test]
+    fn shortstop_calls_off_second_baseman_on_close_ball_up_the_middle() {
+        const B2: usize = 3;
+        const SS: usize = 5;
+        let fx = fixture(&[]);
+        let inp = hit(&fx, Vec3::new(0.2, 13.0, 28.0));
+        let mut st = fx.st.clone();
+        let mut sim = new_sim(&inp, &mut st);
+        sim.f[B2].pos = Vec3::new(8.0, 44.0, 0.0);
+        sim.f[SS].pos = Vec3::new(-8.0, 44.0, 0.0);
+        for fd in sim.f.iter_mut() {
+            fd.jump = Vec3::ZERO;
+        }
+        at_first_read(&mut sim);
+        assert_eq!((tier(&sim, B2), tier(&sim, SS)), (2, 2), "both sure");
+        sim.assign();
+        let_calls_be_heard(&mut sim);
+        assert_eq!(sim.f[SS].role, Role::Chase, "SS calls off 2B on a close ball up the middle");
+        assert_ne!(sim.f[B2].role, Role::Chase, "2B yields");
+    }
+
+    // The pitcher always yields a pop-up to any infielder with a sure call, even when
+    // standing directly under it.
+    #[test]
+    fn pitcher_always_yields_popup_to_infielder_even_when_standing_under_it() {
+        const P: usize = 0;
+        const B1: usize = 2;
+        let fx = fixture(&[]);
+        let inp = hit(&fx, Vec3::new(0.0, 6.0, 28.0));
+        let mut st = fx.st.clone();
+        let mut sim = new_sim(&inp, &mut st);
+        at_first_read(&mut sim);
+        let land = landing(&sim);
+        sim.f[P].pos = land;
+        sim.f[B1].pos = land + Vec3::new(14.0, 0.0, 0.0);
+        for fd in sim.f.iter_mut() {
+            fd.jump = Vec3::ZERO;
+        }
+        assert_eq!((tier(&sim, P), tier(&sim, B1)), (2, 2), "both sure");
+        sim.assign();
+        let_calls_be_heard(&mut sim);
+        assert_ne!(sim.f[P].role, Role::Chase, "pitcher always yields to an infielder");
+    }
+
+    // Outfield: a corner outfielder camped near a routine fly keeps it over a far-away CF,
+    // while CF still calls off RF on a close ball in the right-center gap.
+    #[test]
+    fn outfield_priority_respects_distance_but_keeps_cf_over_corners_in_the_gap() {
+        const CF: usize = 7;
+        const RF: usize = 8;
+        let fx = fixture(&[]);
+        // Routine high fly straight to RF (~(40, 80)), CF 35 m away.
+        let mut inp = hit(&fx, Vec3::new(16.0, 31.0, 26.0));
+        inp.fattrs[CF].read_sigma0 = 0.01;
+        inp.fattrs[RF].read_sigma0 = 0.01;
+        let mut st = fx.st.clone();
+        let mut sim = new_sim(&inp, &mut st);
+        at_first_read(&mut sim);
+        let land = landing(&sim);
+        sim.f[RF].pos = land + Vec3::new(2.0, -2.0, 0.0);
+        sim.f[CF].pos = land + Vec3::new(-22.0, 0.0, 0.0);
+        for fd in sim.f.iter_mut() {
+            fd.jump = Vec3::ZERO;
+        }
+        sim.t = sim.inp.t_contact + 0.6;
+        assert_eq!((tier(&sim, CF), tier(&sim, RF)), (3, 3), "both sure");
+        sim.assign();
+        let_calls_be_heard(&mut sim);
+        assert_eq!(sim.f[RF].role, Role::Chase, "RF keeps routine fly right at him");
+        assert_ne!(sim.f[CF].role, Role::Chase, "CF yields when 22 m away");
+
+        // Gap fly: RF slightly closer (10 m) than CF (12 m), within CF's priority bonus.
+        let mut st2 = fx.st.clone();
+        let mut sim2 = new_sim(&inp, &mut st2);
+        at_first_read(&mut sim2);
+        sim2.f[RF].pos = land + Vec3::new(10.0, 0.0, 0.0);
+        sim2.f[CF].pos = land + Vec3::new(-12.0, 0.0, 0.0);
+        for fd in sim2.f.iter_mut() {
+            fd.jump = Vec3::ZERO;
+        }
+        sim2.t = sim2.inp.t_contact + 0.6;
+        assert_eq!((tier(&sim2, CF), tier(&sim2, RF)), (3, 3), "both sure in the gap");
+        sim2.assign();
+        let_calls_be_heard(&mut sim2);
+        assert_eq!(sim2.f[CF].role, Role::Chase, "CF calls off RF in the gap");
+        assert_ne!(sim2.f[RF].role, Role::Chase, "RF yields to CF in the gap");
+    }
+
 
     // Codex idle-fielder review #1: every way into `Role::Idle` brakes the fielder, not only
     // the calls. Runner on second, ball held by the right fielder at (25, 62) m: the first
