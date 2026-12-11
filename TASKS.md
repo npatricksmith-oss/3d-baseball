@@ -29,7 +29,7 @@ Status: `[ ]` not started · `[~]` partly done · `[?]` needs an owner decision
 
 ## Owner's items first (2026-12-05)
 
-- [ ] **Owner's saved plays** (observations.md). 67906: 10 RF pivot; 17 slide back; 36, 50 to explain; 31 upright throws; 22 stretch; 25 pause; 23 camera. 7855: rules first: 86 foul tip; sim 141, 26, 28, 113 infield; 83 coach's stop/go; 44, 91, 92, 64, 153, 3, 198; client 103, 58, 6 bat; 9, 2, 42, 54.
+- [ ] **Owner's saved plays** (observations.md). 67906: 10 RF pivot fixed, to watch; 17 slide back; 36, 50 to explain; 31 upright throws; 22 stretch; 25 pause; 23 camera. 7855: rules first: 86 foul tip; sim 141, 26, 28, 113 infield; 83 coach's stop/go; 44, 91, 92, 64, 153, 3, 198; client 103, 58, 6 bat; 9, 2, 42, 54.
 - Built 2026-12-06, not yet watched: wall catch (25424/106), ball shadow, the stretch, bat to the plate, home run camera. Left: thrower and runners time a force to the bag, not the stretch (0.06 s); nobody on deck; [wall-catch](docs/reviews/2026-12-06-codex-wall-catch-review.md) and [stretch](docs/reviews/2026-12-06-codex-stretch-review.md) review P3s.
 
 ---

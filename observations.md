@@ -181,7 +181,7 @@ Fielding:
 
 # Added 2026-12-06
 
-- [~] Seed 67906, play 10: "the right fielder seemed to circle around instead of going to where the ball would likely fall" *Clarified 2026-12-10: the issue is the figure spinning almost in place on his first step. In the saved sim track Castro is still 0.30 s after contact and has moved only 0.12 m by 0.50 s. Playback starts turning him from the plate toward his eventual catch at 0.30 s, before his feet carry him there. Later he yields to center and resumes the chase; those turns are accounted for. Open: correct the figure’s initial turn.*
+- [~] Seed 67906, play 10: "the right fielder seemed to circle around instead of going to where the ball would likely fall" *Clarified 2026-12-10: the issue is the figure spinning almost in place on his first step. In the saved sim track Castro is still 0.30 s after contact and has moved only 0.12 m by 0.50 s. Playback starts turning him from the plate toward his eventual catch at 0.30 s, before his feet carry him there. Later he yields to center and resumes the chase; those turns are accounted for. Playback now turns Castro with his moving feet. At 60 fps his first 12 cm produce a 5° turn (was 156°). Left: you have not watched the corrected motion yet.*
 - [ ] Seed 67906, play 17: "runner slid back into first for no reason" *Saved play kept (2026-12-06); not looked at yet.*
 - [ ] Seed 67906, play 22: "would like to see the first baseman's stretch momentum take him off first base from time to time, especfially on a close play. First baseman stretches far to recieve the ball, then steps toward his momentum." *Saved play kept (2026-12-06); not built.*
 - [ ] Seed 67906, play 23: "the camera does not track the play smoothly" *Saved play kept (2026-12-06); not looked at yet.*

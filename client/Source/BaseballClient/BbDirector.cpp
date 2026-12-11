@@ -62,6 +62,12 @@ using BbFrameConv::ToUE;
 namespace
 {
 	const int32 MaxActors = BB_MAX_ACTORS;
+	bool IsOutfielder(uint16 Agent)
+	{
+		const int32 Position = Agent & 0x7F;
+		return (Agent & 0x80) != 0 && Position >= 7 && Position <= 9;
+	}
+
 	/** Where an Unreal-frame figure at Foot looks to face the plate. */
 	float YawToPlate(const FVector& Foot)
 	{
@@ -3352,7 +3358,7 @@ void ABbDirector::PoseFigure(int32 Slot, const BbActor& A, const BbFrame& Frame,
 	const FVector Move = Foot - St.Pos;
 	const int32 Position = A.agent & 0x7F;
 	const bool bFielder = (A.agent & 0x80) != 0;
-	const bool bOutfieldApproach = bFielder && Position >= 7 && Position <= 9 && In.bPending && !In.bStaged;
+	const bool bOutfieldApproach = IsOutfielder(A.agent) && In.bPending && !In.bStaged;
 	float WantYaw = St.Yaw;
 	if (In.bStaged)
 	{
@@ -5256,7 +5262,8 @@ void ABbDirector::Tick(float DeltaSeconds)
 						}
 						// A ball he is still to take: the first, if the play has begun in earnest.
 						float PendingT = 0.f;
-						if (Current.Info.contact_s >= 0.f && PlayTime >= Current.Info.contact_s + (((A.agent & 0x7F) >= 7 && (A.agent & 0x7F) <= 9) ? 0.f : PendingAfterS))
+						const float ApproachDelay = IsOutfielder(A.agent) ? 0.f : PendingAfterS;
+						if (Current.Info.contact_s >= 0.f && PlayTime >= Current.Info.contact_s + ApproachDelay)
 						{
 							for (const FCatchNote& N : Catches)
 							{
