@@ -4429,16 +4429,16 @@ void ABbDirector::UpdateCamera(const BbFrame& Frame, float DeltaSeconds)
 	const float BackWant = bOnBall ? 1.f - FMath::SmoothStep(HomeCamBackFullM, HomeCamBackFromM, Frame.ball[1]) : 0.f;
 	const bool bCut = Want != ShownCam || (bGone && !bDeadCut);
 	// A throw in from the outfield with anyone on the bases: known from this frame alone (the
-	// ball has just left an outfielder's hand; who is on the bases now). The view goes back
-	// to the wide one from then, until an outfielder has the ball again. A frame's holder
+	// ball has just left an outfielder's hand; who is on the bases now). The view includes
+	// the lead runner from then, until an outfielder has the ball again. A frame's holder
 	// gives the ball up only at a throw's release (bb_timeline_sample), so this is a throw.
 	const auto IsOutfielder = [](int32 Agent) { return Agent >= 0 && (Agent & 0x80) != 0 && (Agent & 0x7F) >= 7 && (Agent & 0x7F) <= 9; };
 	if (!bOnBall || bCut)
 	{
 		CamLastHolder = -1;
 		bCamThrowIn = false;
-		CamOpen = 0.f;
 	}
+	const BbActor* Lead = bOnBall ? BbBaseMap::LeadRunner(Frame, Sim->Park(), Current.Info, Before.outs, PlayTime) : nullptr;
 	if (bOnBall)
 	{
 		if (Frame.holder >= 0)
@@ -4448,14 +4448,13 @@ void ABbDirector::UpdateCamera(const BbFrame& Frame, float DeltaSeconds)
 		}
 		else if (!bCamThrowIn && IsOutfielder(CamLastHolder))
 		{
-			bCamThrowIn = BbBaseMap::AnyOnBases(Frame, Current.Info, Before.outs, PlayTime);
+			bCamThrowIn = Lead != nullptr;
 			// Asked once, as the ball leaves his hand.
 			CamLastHolder = -1;
 		}
 	}
-	CamOpen = FMath::FInterpConstantTo(CamOpen, bCamThrowIn ? 1.f : 0.f, DeltaSeconds, 1.f / HomeCamThrowOpenS);
-	const float Open = FMath::SmoothStep(0.f, 1.f, CamOpen);
-	const float Out = bOnBall ? FMath::SmoothStep(HomeCamOutFromM, HomeCamOutFullM, (float)BallM.Size()) * (1.f - Open) : 0.f;
+	const BbActor* Focus = bCamThrowIn ? Lead : nullptr;
+	const float Out = Focus ? 1.f : (bOnBall ? FMath::SmoothStep(HomeCamOutFromM, HomeCamOutFullM, (float)BallM.Size()) : 0.f);
 	if (bCut)
 	{
 		// A cut, not a pan: from the long lens in center field, or back from the seats.
@@ -4475,11 +4474,7 @@ void ABbDirector::UpdateCamera(const BbFrame& Frame, float DeltaSeconds)
 	float WantFov = HomeCamWideFov;
 	if (bOnBall)
 	{
-		// The wide view turns toward the ball as far as it would for one at the edge of the
-		// infield dirt, and no farther for a throw still deep in the outfield: the bases stay
-		// in the picture.
-		const FVector2D NearM = BallM * FMath::Lerp(1.f, FMath::Min(1.f, HomeCamOutFromM / FMath::Max((float)BallM.Size(), 1.f)), Open);
-		Target = FMath::Lerp(WideLook, ToUE(NearM.X, NearM.Y, FMath::Min(Frame.ball[2], 15.f) * 0.5f), HomeCamInfieldFollow);
+		Target = FMath::Lerp(WideLook, ToUE(BallM.X, BallM.Y, FMath::Min(Frame.ball[2], 15.f) * 0.5f), HomeCamInfieldFollow);
 		// The plate (the sim frame's origin) stays HomeCamPlatePadDeg above the bottom edge
 		// of the wide picture, which is 9/16 as tall as it is wide.
 		const FRotator ToTarget = (Target - Eye).Rotation();
@@ -4498,8 +4493,7 @@ void ABbDirector::UpdateCamera(const BbFrame& Frame, float DeltaSeconds)
 			float Tight = FMath::RadiansToDegrees(2.f * FMath::Atan2(HomeCamOutViewM * 50.f, (float)ToBall.Size()));
 			FVector OutLook = Eye + ToBall;
 			double BestM = 1e9;
-			int32 Best = -1;
-			for (uint32 I = 0; I < Frame.n_actors && I < BB_MAX_ACTORS; ++I)
+			for (uint32 I = 0; !(bCamThrowIn && Lead) && I < Frame.n_actors && I < BB_MAX_ACTORS; ++I)
 			{
 				const BbActor& A = Frame.actors[I];
 				const int32 Pos = A.agent & 0x7F;
@@ -4507,14 +4501,14 @@ void ABbDirector::UpdateCamera(const BbFrame& Frame, float DeltaSeconds)
 				if ((A.agent & 0x80) != 0 && Pos >= 7 && Pos <= 9 && D < BestM)
 				{
 					BestM = D;
-					Best = (int32)I;
+					Focus = &A;
 				}
 			}
-			if (Best >= 0)
+			if (Focus)
 			{
 				// The angle between the two, across the picture and up and down it (which is
 				// 9/16 as tall), with room to spare; the look point is in the middle of it.
-				const BbActor& A = Frame.actors[Best];
+				const BbActor& A = *Focus;
 				const FRotator Rb = ToBall.Rotation(), Rf = (ToUE(A.pos[0], A.pos[1], 1.0) - Eye).Rotation();
 				const float Across = FMath::FindDeltaAngleDegrees(Rb.Yaw, Rf.Yaw);
 				const float Up = FMath::FindDeltaAngleDegrees(Rb.Pitch, Rf.Pitch);
@@ -4524,18 +4518,25 @@ void ABbDirector::UpdateCamera(const BbFrame& Frame, float DeltaSeconds)
 			Tight = FMath::Clamp(Tight, HomeCamTightFov, HomeCamWideFov);
 			// Between the two lenses by ratio, so the zoom is even to the eye.
 			WantFov = HomeCamWideFov * FMath::Pow(Tight / HomeCamWideFov, Out);
-			Target = FMath::Lerp(Target, OutLook, Out);
+			Target = Eye + 1000.0 * FMath::Lerp((Target - Eye).GetSafeNormal(), (OutLook - Eye).GetSafeNormal(), Out);
 		}
 	}
 	if (bCut)
 	{
 		CamLook = Target;
+		CamPanVel = FVector::ZeroVector;
 		CamZoomVel = 0.f;
 		C->SetFieldOfView(WantFov);
 	}
 	else
 	{
-		CamLook = FMath::VInterpTo(CamLook, Target, DeltaSeconds, 4.f);
+		// Damp the sight line. A change of subject preserves the current pan velocity.
+		const FVector Aim = (Target - Eye).GetSafeNormal();
+		const FVector PanOff = (CamLook - Eye).GetSafeNormal() - Aim;
+		const FVector PanCarry = (CamPanVel + HomeCamPanRate * PanOff) * DeltaSeconds;
+		const float PanDecay = FMath::Exp(-HomeCamPanRate * DeltaSeconds);
+		CamPanVel = (CamPanVel - HomeCamPanRate * PanCarry) * PanDecay;
+		CamLook = Eye + (Aim + (PanOff + PanCarry) * PanDecay) * 1000.0;
 		// The lens eases off and eases in (a critically damped spring on the ratio of the
 		// two lenses, stepped exactly), so a throw leaving the outfielder's hand does not
 		// snap the picture open.

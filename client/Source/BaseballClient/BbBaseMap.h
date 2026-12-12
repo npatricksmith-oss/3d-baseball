@@ -114,24 +114,30 @@ namespace BbBaseMap
 		return Called;
 	}
 
-	/** Whether anyone is on the bases at play time T of a play that began with OutsBefore outs,
-	 *  from the sampled frame F alone and the calls made so far (nothing of how the play ends):
-	 *  false once the third out has been called. */
-	inline bool AnyOnBases(const BbFrame& F, const BbPlayInfo& Info, int32 OutsBefore, float T)
+	/** The live runner farthest along the diamond, using only calls made by T. */
+	inline const BbActor* LeadRunner(const BbFrame& F, const BbPark& Park, const BbPlayInfo& Info, int32 OutsBefore, float T)
 	{
 		const int32 Called = CalledBy(Info, T);
 		if (OutsBefore + Called >= 3)
 		{
-			return false;
+			return nullptr;
 		}
+		const BbActor* Lead = nullptr;
+		float Best = -1.f;
 		for (uint32 I = 0; I < F.n_actors && I < BB_MAX_ACTORS; ++I)
 		{
-			if (OnBases(F.actors[I], Info, Called))
+			const BbActor& A = F.actors[I];
+			if (OnBases(A, Info, Called))
 			{
-				return true;
+				const float Progress = PathProgress(A.pos[0], A.pos[1], Park);
+				if (Progress > Best)
+				{
+					Best = Progress;
+					Lead = &A;
+				}
 			}
 		}
-		return false;
+		return Lead;
 	}
 
 	/** The map at play time T from the sampled frame F, for a play whose summary is Info and

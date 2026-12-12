@@ -730,18 +730,14 @@ private:
 	 *  about 2.5 / rate seconds). Close at the normal opening rate so a shallow fly
 	 *  reaches the closer view before the throw. Throws with runners open faster. */
 	static constexpr float HomeCamZoomInRate = 2.6f, HomeCamZoomOutRate = 2.6f;
-	/** A throw in from the outfield with anyone on the bases (owner, 2026-12-05): from the
-	 *  moment it leaves the outfielder's hand the view goes back to the wide one, without
-	 *  waiting for the ball to come in, over HomeCamThrowOpenS and at this quicker rate, so
-	 *  the runners are in the picture while the throw is in the air. */
-	static constexpr float HomeCamThrowOutRate = 5.f, HomeCamThrowOpenS = 0.4f;
+	/** Spring rates in inverse seconds. Open faster to pick up the lead runner. */
+	static constexpr float HomeCamThrowOutRate = 6.f, HomeCamPanRate = 8.f;
+	FVector CamPanVel = FVector::ZeroVector;
 	/** The last fielder to hold the ball in this play (his agent id), or -1. */
 	int32 CamLastHolder = -1;
 	/** An outfielder's throw has left his hand with someone on the bases, and no outfielder
 	 *  has had the ball since. */
 	bool bCamThrowIn = false;
-	/** How far the view has gone back to the wide one for that throw, 0 to 1. */
-	float CamOpen = 0.f;
 	/** How fast the lens is now changing: the rate of change of the logarithm of its angle, 1/s. */
 	float CamZoomVel = 0.f;
 	/** How far back toward HomeCamFarAtM the camera now is, 0 to 1. */
