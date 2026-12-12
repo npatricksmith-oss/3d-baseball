@@ -195,7 +195,7 @@ Fielding:
 
 Game seed 7855, played on the build of 2026-12-08 (`19cb21b8`).
 
-- [ ] Seed 7855, play 2: "zoom this camera view in closer to batter/pitcher matchup." *Saved play kept (2026-12-08); not looked at yet.*
+- [x] Seed 7855, play 2: "zoom this camera view in closer to batter/pitcher matchup." *Done 2026-12-11. Both players appear about 70% larger from center field. The view after contact stays wide.*
 - [ ] Seed 7855, play 3: "After this ball hits foul, let 3 seconds pass. The ball continues along its trajectory, the fielder slows down and gradually stops. The umpire keeps his hands up. If runners are on base, they slow down to a gradual stop." *Saved play kept (2026-12-08); not looked at yet.*
 - [ ] Seed 7855, play 6: "the batter begins walking to first base after a walk. He should drop the bat naturally off to the side away from the catcher (about 5 feet toward his dugout) onto the ground." *Saved play kept (2026-12-08); not looked at yet.*
 - [ ] Seed 7855, play 9: "there's too long of an unnatural pause before the catcher throws the ball back to the pitcher." *Saved play kept (2026-12-08); not looked at yet.*
