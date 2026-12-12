@@ -634,12 +634,18 @@ private:
 		 *  from check swings for the client-side follow-through wrap. */
 		float PeakTurnDeg = 0.f;
 		FVector EndKnob = FVector::ZeroVector, EndTip = FVector::ZeroVector;
+		/** After the recorded motion, when the departing batter lets go. */
+		float DropT = -1.f;
+		bool bWalk = false;
+		FVector DropKnob = FVector::ZeroVector, DropTip = FVector::ZeroVector;
 		/** Time and Unreal-frame ball position where the batter's eyes stay locked through
 		 *  contact and early extension before lifting to follow the batted ball. */
 		float ContactLookT = -1.f;
 		FVector ContactLookAt = FVector::ZeroVector;
 	};
 	FBatNote BatNote, NextBatNote;
+	void LooseBat(double Elapsed, FVector& Knob, FVector& Tip) const;
+	static constexpr float LowerBatS = 0.24f;
 	void NoteBat(const FBbPlay& Play, FBatNote& Out) const;
 	/** A sim point in the batter's own frame (BbMotion::FSwingIn), cm, without the figure. */
 	static FVector BatterFrame(const float P[3], const FBatNote& N);

@@ -1948,6 +1948,36 @@ void ABbDirector::NotePitch()
 	PitchEndT = -1.f;
 	CrouchUntil = 0.6f;
 	NoteBat(Current, BatNote);
+	// Only a batter actually leaving the box discards the bat. A foul may
+	// send him running too. Leave the recorded swing intact through its finish.
+	const bool bWalk = Current.Info.pitch_call == 1 && Before.balls == 3;
+	const bool bHitAway = Current.Info.exit_velocity_mps > 0.f && Current.Info.contact_s >= 0.f
+		&& Current.Info.pitch_call != 5 && BatNote.EndT >= Current.Info.contact_s;
+	BbFrame Last;
+	if (BatNote.bBat && !bSwingViewer && !bSwingStrip && (bHitAway || bWalk)
+		&& Sim->Sample(Current, Current.Info.duration_s, Last))
+	{
+		for (uint32 I = 0; I < Last.n_actors; ++I)
+		{
+			const BbActor& A = Last.actors[I];
+			if (A.agent != Current.Info.batter || FVector2D::DistSquared(BatNote.Spot, FVector2D(A.pos[0], A.pos[1])) < 0.25)
+			{
+				continue;
+			}
+			BatNote.bWalk = bWalk;
+			BatNote.DropT = bWalk ? Current.Info.call_s + 0.32f : BatNote.EndT;
+			BatNote.DropKnob = BatNote.EndKnob;
+			BatNote.DropTip = BatNote.EndTip;
+			if (bWalk)
+			{
+				// Lower the handle forward and in toward the plate before letting go.
+				const double Side = BatNote.bLeftBox ? 1.0 : -1.0;
+				BatNote.DropKnob = FVector(15, Side * 54, 103);
+				BatNote.DropTip = BatNote.DropKnob + FVector(0.76, -Side * 0.50, 0.42).GetSafeNormal() * BatLenCm;
+			}
+			break;
+		}
+	}
 	MotionStrip = -1;
 	SwingStripKind = -1;
 	if (bSwingStrip && Current.bValid && BatNote.bBat)
@@ -3251,6 +3281,40 @@ void ABbDirector::PlaceDiver(ASkeletalMeshActor* F, const FVector& Foot, float Y
 	F->SetActorLocationAndRotation(Foot - Ahead * (DiveBodyBackCm * S) + FVector(0, 0, LiftCm), Facing * Tip);
 }
 
+// A loose bat has no gameplay contacts. Sample its flight and first skip
+// directly from play time so pausing or seeking needs no animation history.
+void ABbDirector::LooseBat(double Elapsed, FVector& Knob, FVector& Tip) const
+{
+	constexpr double Balance = 0.64; // fraction from the knob toward the heavier barrel
+	constexpr double Gravity = 981.0; // cm/s²
+	const FVector Start = FMath::Lerp(BatNote.DropKnob, BatNote.DropTip, Balance);
+	const FVector Axis = BatNote.DropTip - BatNote.DropKnob;
+	const double Length = Axis.Size();
+	const double Side = BatNote.bWalk ? (Current.Info.top ? -1.0 : 1.0) : (BatNote.bLeftBox ? 1.0 : -1.0);
+	// Lie in foul ground, clear of the catcher and the line to first.
+	const FVector Landing(BatNote.bWalk ? 20.0 : -18.0, Side * 152.4, 0);
+	const double KnobR = 2.6 * BbLook::BatThick, BarrelR = 3.3 * BbLook::BatThick;
+	const double Floor = FMath::Lerp(KnobR, BarrelR, Balance);
+	const double Vz = BatNote.bWalk ? 55.0 : -35.0;
+	const double Flight = (Vz + FMath::Sqrt(Vz * Vz + 2 * Gravity * (Start.Z - Floor))) / Gravity;
+	const double Air = FMath::Min(Elapsed, Flight);
+	const double Skip = (Gravity * Flight - Vz) * 0.14;
+	const double Bounce = FMath::Clamp(Elapsed - Flight, 0.0, 2 * Skip / Gravity);
+	const double Slide = FMath::Clamp((Elapsed - Flight) / 0.30, 0.0, 1.0);
+	const FVector Drift = (Landing - Start).GetSafeNormal2D();
+	FVector Center = FMath::Lerp(Start, Landing - Drift * 12, Air / Flight) + Drift * (12 * Slide * (2 - Slide));
+	Center.Z = Air < Flight ? Start.Z + Vz * Air - 0.5 * Gravity * Air * Air
+		: Floor + Bounce * (Skip - 0.5 * Gravity * Bounce);
+	// Finish with both ends supported by their different radii.
+	const double Rise = BarrelR - KnobR;
+	FVector Flat = Axis.GetSafeNormal2D(1e-6, FVector::ForwardVector) * FMath::Sqrt(Length * Length - Rise * Rise);
+	Flat.Z = Rise;
+	const FVector Along = FQuat::Slerp(FQuat::Identity, FQuat::FindBetweenNormals(Axis / Length, Flat / Length),
+		Air / Flight).RotateVector(Axis);
+	Knob = Center - Balance * Along;
+	Tip = Knob + Along;
+}
+
 void ABbDirector::PlaceBat(const FVector& Knob, const FVector& Tip)
 {
 	// Either shape's long axis is its local Z: the cylinder's middle is its origin, the
@@ -3824,7 +3888,14 @@ void ABbDirector::PoseFigure(int32 Slot, const BbActor& A, const BbFrame& Frame,
 					OutKnob = Base.TransformPosition(K);
 					OutTip = OutKnob + Base.TransformVector(Axis).GetSafeNormal() * BatLenCm;
 				};
-				if (!bBatSim && !bReset && Bn.bSwing && PlayTime > Bn.EndT)
+				if (!bReset && Bn.bWalk && PlayTime >= Bn.DropT - LowerBatS)
+				{
+					const double U = FMath::SmoothStep(Bn.DropT - LowerBatS, Bn.DropT, PlayTime);
+					BatKnob = FMath::Lerp(Bn.StanceKnob, Bn.DropKnob, U);
+					const FVector Axis = FMath::Lerp(Bn.StanceTip - Bn.StanceKnob, Bn.DropTip - Bn.DropKnob, U);
+					BatTip = BatKnob + Axis.GetSafeNormal() * BatLenCm;
+				}
+				else if (!bBatSim && !bReset && Bn.bSwing && PlayTime > Bn.EndT)
 				{
 					// Swing v3 (PLAN D23): the sim's continuous 3D bat track already carries the
 					// bat all the way to this batter's own finish pose at Bn.EndT. Hold that
@@ -5452,8 +5523,7 @@ void ABbDirector::Tick(float DeltaSeconds)
 			}
 			if (Skel.Ok())
 			{
-				// The bat is drawn while someone holds it, and through the swing wherever the
-				// sim has it. A batter who has left the plate has dropped it.
+				// The loose bat is drawn separately from the fading grip pose.
 				bool bShowBat = bBatHeld || (bBatSim && (BatNote.bSwing || PlayTime < 0.5f));
 				if (!bBatHeld && BatCarrier >= 0 && Figures.IsValidIndex(BatCarrier) && !Figures[BatCarrier]->IsHidden())
 				{
@@ -5469,6 +5539,18 @@ void ABbDirector::Tick(float DeltaSeconds)
 					if (bStagingLog && FMath::Fmod(ResetTime, 0.25f) < DeltaSeconds)
 					{
 						UE_LOG(LogBb, Display, TEXT("BB_BATCARRY after_play=%u agent=0x%03x reset_t=%.2f knob=(%.0f, %.0f, %.0f) tip_z=%.0f cm"), Current.Info.play_index, BatHolder, ResetTime, BatKnob.X, BatKnob.Y, BatKnob.Z, BatTip.Z);
+					}
+				}
+				if (!bReset && BatNote.DropT >= 0.f && PlayTime >= BatNote.DropT)
+				{
+					const double Dt = PlayTime - BatNote.DropT;
+					LooseBat(Dt, BatKnob, BatTip);
+					bBatHeld = false;
+					bShowBat = true;
+					if (bStagingLog && Dt <= 2.0)
+					{
+						UE_LOG(LogBb, Display, TEXT("BB_BATDROP play=%u walk=%d t=%.4f dt=%.4f knob=%.2f,%.2f,%.2f tip=%.2f,%.2f,%.2f"),
+							Current.Info.play_index, BatNote.bWalk ? 1 : 0, PlayTime, Dt, BatKnob.X, BatKnob.Y, BatKnob.Z, BatTip.X, BatTip.Y, BatTip.Z);
 					}
 				}
 				Bat->SetActorHiddenInGame(!bShowBat);
