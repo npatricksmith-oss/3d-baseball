@@ -29,6 +29,8 @@ Numbers are only comparable within one seed set and game count. The standard set
 
 ## 1. Where the numbers stand
 
+*Local candidate 2026-12-12 (third-base advice, 7855/83, `1923b07`). Fresh baseline against `9434897` gives runs 3.33 → 3.34 [3.39 → 3.39], reached on BIP 28.9 → 29.1% [28.9 → 29.0%]. Both sets had no rules warnings. See §3 for the comparison and outstanding test.*
+
 *Update 2026-12-11 (unify carrier double-play continuation and post-touch plant, owner's 7855/141 and dp-cover review P2-2, `work/carry-dp-choice`): runs 3.33 → 3.33 [3.38 → 3.42]; GB hit .252 → .253 [.255 → .253]; LD .607 → .603 [.599 → .602]; FB .058 → .059 [.063 → .062]; no rules warnings. See the newest row in §3.*
 
 *Update 2026-12-11 (low-speed >135° fielder reversals brake straight to a stop at `BRAKE` instead of spinning in a circle, `work/fielder-first-step-spin`): runs 3.25 → 3.33 [3.36 → 3.38]; GB hit .246 → .252 [.249 → .255]; LD .598 → .607 [.604 → .599]; FB .059 → .058 [.065 → .063]; no rules warnings. See the newest row in §3.*
@@ -267,6 +269,12 @@ The "5.48" at the top of the last block is a coincidence of two samples: the div
 ## 3. The rows
 
 Hit rates are per ball in play of that type. "Seed 5" and "seed 2" mean `sim-cli games --seed` with 1,024 games unless a row says otherwise.
+
+### 2026-12-12 (300 games each at `--seed 0` and `--seed 1000`)
+
+| Task | Commit | What changed | Numbers (before → after) | Cause | Open |
+|---|---|---|---|---|---|
+| **Third-base advice and runner choice, 7855/83** ([note](calibration/2026-12-12-third-coach.md)) | `9434897` → `coach/third-7855-83` sim `1923b07` | Independent stop/go on discretionary third-to-home looks. Runner weighs the sign and can override it. Early third look uses his observed throw destination. | Seed 0 [1000], runs/team-game 3.33 → 3.34 [3.39 → 3.39], PA/team-game 38.4 → 38.4 [38.4 → 38.4], pitches/game 283 → 283 [283 → 283], K% 19.3 → 19.4 [19.3 → 19.3], BB% 11.8 → 11.8 [12.1 → 12.1], HR/PA 2.30 → 2.30% [2.26 → 2.26%], reached on BIP 28.9 → 29.1% [28.9 → 29.0%], GB .252 → .253 [.252 → .254], LD .602 → .605 [.601 → .600], FB .057 → .058 [.063 → .064], PU .000 → .000 [.001 → .001]. No rules warnings on any run. | Advice can change a close runner decision, altering subsequent game flow. Individual aggregate shifts have not been attributed to specific plays. | Local only. See §4 for fielding sample issue and baseline differences. |
 
 ### 2026-12-11 (300 games each at `--seed 0` and `--seed 1000`)
 
@@ -624,6 +632,8 @@ Runs per game were not printed until late in the day; the early rows have PA per
 ## 4. Hidden factors found so far
 
 Cases where one thing masked another. These are the pattern to look for when a number is off.
+
+**2026-12-12, third-base advice.** The fresh `9434897` baseline differed from the previous ledger entry even before edits (including seed 1000 runs 3.39 versus 3.42). Cause unexplained. Both builds used the same local Rust toolchain and release CLI without the optional Rerun viewer. The fly-ball read test draws its inputs from live games 0–23 and failed on the candidate. See the [play note](calibration/2026-12-12-third-coach.md) for the independent baseline check. No fielding calibration changed.
 
 1. **A bug that lowered scoring looked like progress.** Runs fell 5.6 → 5.08 when runners began reading from observations; the drop was trailing runners running into outs at held bases. Fixing it restored 5.64 (`0c2585d` → `3fd7757`).
 2. **A fit made on top of a bug.** Outfielder values were set while three planner bugs cost fielders time (`82dbdf7`), then refitted when left field turned out to be using infielder values (`2c1d4ef`). Three sets of values in one day.
