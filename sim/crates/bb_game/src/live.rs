@@ -11370,13 +11370,13 @@ impl<'a> Sim<'a> {
             if self.t < fd.up_at {
                 return;
             }
-            let leg = self.f[i].pos;
+            let b = match self.seen(by, i).0 { Role::Relay(b) => b, _ => 2 };
+            let effort = self.no_play_effort();
+            let leg = self.return_aim(by, i, b, effort);
             if self.t - fd.up_at < self.set_up_for(by, leg).set_s {
                 return;
             }
-            let b = match self.seen(by, i).0 { Role::Relay(b) => b, _ => 2 };
             self.trace_choice(by, "return", b, true, None, &options);
-            let effort = self.no_play_effort();
             self.throw_to(by, leg, b, i, true, effort);
             if let Some(fact) = self.out.scorer_throws.last_mut() { fact.attempted_out = false; fact.runner = 0; }
             return;
@@ -11785,6 +11785,24 @@ impl<'a> Sim<'a> {
     /// take a base on it, so full effort; with every runner standing, the floor.
     fn no_play_effort(&self) -> f64 {
         if self.r.iter().any(|r| !r.out && !r.scored && (r.overrun != OverrunPhase::None || r.v > SEEN_MOVING_MPS)) { 1.0 } else { throwing::EFFORT_MIN }
+    }
+
+    /// On a routine return, lead the cutoff man by the progress he can make during
+    /// the flight. Use his visible motion toward the shared relay spot, never his
+    /// private target. Once there he is expected to stop.
+    fn return_aim(&self, by: usize, i: usize, b: u8, effort: f64) -> Vec3 {
+        let from = self.f[by].pos;
+        let pos = self.f[i].pos;
+        let to_spot = Self::relay_spot(from, b, self.deep_ball(from)) - pos;
+        let closing = self.f[i].vel.dot(to_spot);
+        if closing <= 0.0 {
+            return pos;
+        }
+        let flight = throw_time(effort * self.throw_speed(by, pos, 0.0), (from - pos).norm());
+        if !flight.is_finite() {
+            return pos;
+        }
+        pos + to_spot * (closing * flight / to_spot.dot(to_spot)).min(1.0)
     }
 
     /// The cutoff man an outfielder holding the ball with no play throws to (owner Q76): a man he
@@ -26741,6 +26759,50 @@ mod tests {
             sim.t += DT;
         }
         assert!(matches!(sim.ball, Ball::Thrown { receiver, relay: true, .. } if receiver == relay), "to the cutoff man ({relay}): {:?}", sim.ball);
+    }
+
+    // Saved seed 7855 play 44 (19cb21b8). Recreate the release geometry rather
+    // than stepping today's game, which now reaches a different play at pitch 44.
+    #[test]
+    fn a_routine_return_leads_the_moving_cutoff() {
+        let fx = fixture(&[]);
+        let mut inp = input(&fx, vec![d24_batter(&fx)]);
+        inp.seed = 7855;
+        inp.play = 44;
+        let mut st = fx.st.clone();
+        let mut sim = new_sim(&inp, &mut st);
+        sim.t = 6.505;
+        (sim.r[0].s, sim.r[0].v, sim.r[0].goal) = (BASE_L, 0.0, 1);
+        let from = Vec3::new(17.9, 94.7, 0.0);
+        let pos = Vec3::new(-1.459, 48.688, 0.0);
+        sim.deep_gen = sim.ball_gen + 1;
+        held_at(&mut sim, CF, from);
+        known_doing(&mut sim, SS, Role::Relay(3));
+        sim.f[SS].pos = pos;
+        sim.f[SS].target = base_pos(1); // private plan must not affect the throw
+        let spot = Sim::relay_spot(from, 3, true);
+        let velocity = Vec3::new(-0.823, 7.316, 0.0);
+        for v in [Vec3::ZERO, velocity * -1.0] {
+            sim.f[SS].vel = v;
+            assert_eq!(sim.return_aim(CF, SS, 3, 1.0), pos);
+        }
+        sim.f[SS].vel = velocity * 0.1;
+        let partial = sim.return_aim(CF, SS, 3, 1.0);
+        assert!((partial - pos).norm() > 0.0 && (partial - pos).norm() < (spot - pos).norm());
+        sim.f[SS].vel = velocity;
+        sim.holder_act();
+        assert!(matches!(sim.ball, Ball::Thrown { receiver: SS, relay: true, aim, .. }
+            if (aim - spot).norm() < 1e-6), "expected a lead to {spot:?}");
+        for _ in 0..180 {
+            sim.move_fielders();
+            sim.t += DT;
+            sim.update_thrown();
+            sim.try_captures();
+            if !matches!(sim.ball, Ball::Thrown { .. }) {
+                break;
+            }
+        }
+        assert!(matches!(sim.ball, Ball::Held { by: SS }), "the shortstop should catch the return");
     }
 
     // Owner Q79 (play 97): a second baseman with the ball on the grass and no play (the batter
