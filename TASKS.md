@@ -17,6 +17,8 @@ Status: `[ ]` not started · `[~]` partly done · `[?]` needs an owner decision
 
 ## Resume here (2026-12-12)
 
+**Branding exploration.** [Test the two shortlisted names separately from the cover art](docs/research/branding.md). No title chosen.
+
 **State.** Unified carrier double-play continuation and post-touch plant (`work/carry-dp-choice`, 7855/141 and dp-cover P2-2): a fielder carrying to second no longer charges a phantom 0.80 s catch-and-transfer pivot after the touch, and both world and estimate charge the stride/throw plus away-from-first braking and turn. Runs 3.33 [3.42]; GB .253 [.253], LD .603 [.602], FB .059 [.062]. Earlier today: bat drops on contact and walks (7855/58, 6), first-step turns (7855/26), low-speed reversal straight-stop, spin + drag flight tracking (67906/10), popup call priority (7855/26, 28), dive-back fix (67906/17).
 
 **Next, in order.** First the owner's items below (next sim items: 7855/113 infield slide/break-up, 83 coach's stop/go, 44 throw to third). Then: refit outfielder read noise / air-ball catch excess if desired, and batting discipline (still swings halfway 4.5 cm nearer the plate than MLB; chases 18% vs 28, K 3 low, BB 3.5 high; [note §40](docs/calibration/2026-12-01-plate-discipline-remeasure.md)).
