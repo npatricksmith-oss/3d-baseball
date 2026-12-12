@@ -4352,6 +4352,23 @@ void ABbDirector::UpdateCamera(const BbFrame& Frame, float DeltaSeconds)
 {
 	UCameraComponent* C = Camera->GetCameraComponent();
 	const FVector BallUE = ToUE(Frame.ball);
+	// Once the ball has left the field and is dead the camera stops following it: the wide
+	// view from behind home on the whole field (A10). Behind home (mode 1) a home run does
+	// the same.
+	const bool bGone = bBallDead || bHomeRunCut;
+	const bool bOnBall = bBallInPlay && !bGone;
+	// Track possession even in other views so a cut back during the throw
+	// still frames the lead runner. Only a release clears a live holder.
+	const auto IsOutfielder = [](int32 Agent) { return Agent >= 0 && (Agent & 0x80) != 0 && (Agent & 0x7F) >= 7 && (Agent & 0x7F) <= 9; };
+	const bool bRelease = bOnBall && Frame.holder < 0 && IsOutfielder(CamLastHolder);
+	CamLastHolder = bOnBall ? Frame.holder : -1;
+	if (!bOnBall || IsOutfielder(CamLastHolder))
+	{
+		bCamThrowIn = false;
+	}
+	const BbActor* Lead = (bRelease || bCamThrowIn)
+		? BbBaseMap::LeadRunner(Frame, Sim->Park(), Current.Info, Before.outs, PlayTime) : nullptr;
+	bCamThrowIn = Lead != nullptr;
 	if (bFixedCam)
 	{
 		Camera->SetActorLocationAndRotation(FixedCamAt, (FixedCamLook - FixedCamAt).Rotation());
@@ -4402,11 +4419,6 @@ void ABbDirector::UpdateCamera(const BbFrame& Frame, float DeltaSeconds)
 		return;
 	}
 	const bool bFollow = bBallInPlay || CameraMode == 1;
-	// Once the ball has left the field and is dead the camera stops following it: the wide
-	// view from behind home on the whole field (A10). Behind home (mode 1) a home run does
-	// the same.
-	const bool bGone = bBallDead || bHomeRunCut;
-	const bool bOnBall = bBallInPlay && !bGone;
 	const int32 Want = bFollow ? 1 : 0;
 	if (!bFollow)
 	{
@@ -4428,32 +4440,7 @@ void ABbDirector::UpdateCamera(const BbFrame& Frame, float DeltaSeconds)
 	const FVector2D BallM(Frame.ball[0], Frame.ball[1]);
 	const float BackWant = bOnBall ? 1.f - FMath::SmoothStep(HomeCamBackFullM, HomeCamBackFromM, Frame.ball[1]) : 0.f;
 	const bool bCut = Want != ShownCam || (bGone && !bDeadCut);
-	// A throw in from the outfield with anyone on the bases: known from this frame alone (the
-	// ball has just left an outfielder's hand; who is on the bases now). The view includes
-	// the lead runner from then, until an outfielder has the ball again. A frame's holder
-	// gives the ball up only at a throw's release (bb_timeline_sample), so this is a throw.
-	const auto IsOutfielder = [](int32 Agent) { return Agent >= 0 && (Agent & 0x80) != 0 && (Agent & 0x7F) >= 7 && (Agent & 0x7F) <= 9; };
-	if (!bOnBall || bCut)
-	{
-		CamLastHolder = -1;
-		bCamThrowIn = false;
-	}
-	const BbActor* Lead = bOnBall ? BbBaseMap::LeadRunner(Frame, Sim->Park(), Current.Info, Before.outs, PlayTime) : nullptr;
-	if (bOnBall)
-	{
-		if (Frame.holder >= 0)
-		{
-			CamLastHolder = Frame.holder;
-			bCamThrowIn &= !IsOutfielder(Frame.holder);
-		}
-		else if (!bCamThrowIn && IsOutfielder(CamLastHolder))
-		{
-			bCamThrowIn = Lead != nullptr;
-			// Asked once, as the ball leaves his hand.
-			CamLastHolder = -1;
-		}
-	}
-	const BbActor* Focus = bCamThrowIn ? Lead : nullptr;
+	const BbActor* Focus = Lead;
 	const float Out = Focus ? 1.f : (bOnBall ? FMath::SmoothStep(HomeCamOutFromM, HomeCamOutFullM, (float)BallM.Size()) : 0.f);
 	if (bCut)
 	{
@@ -4493,7 +4480,7 @@ void ABbDirector::UpdateCamera(const BbFrame& Frame, float DeltaSeconds)
 			float Tight = FMath::RadiansToDegrees(2.f * FMath::Atan2(HomeCamOutViewM * 50.f, (float)ToBall.Size()));
 			FVector OutLook = Eye + ToBall;
 			double BestM = 1e9;
-			for (uint32 I = 0; !(bCamThrowIn && Lead) && I < Frame.n_actors && I < BB_MAX_ACTORS; ++I)
+			for (uint32 I = 0; !Lead && I < Frame.n_actors && I < BB_MAX_ACTORS; ++I)
 			{
 				const BbActor& A = Frame.actors[I];
 				const int32 Pos = A.agent & 0x7F;

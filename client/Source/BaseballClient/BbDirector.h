@@ -733,9 +733,9 @@ private:
 	/** Spring rates in inverse seconds. Open faster to pick up the lead runner. */
 	static constexpr float HomeCamThrowOutRate = 6.f, HomeCamPanRate = 8.f;
 	FVector CamPanVel = FVector::ZeroVector;
-	/** The last fielder to hold the ball in this play (his agent id), or -1. */
+	/** The previous frame’s holder (his agent id), or -1. */
 	int32 CamLastHolder = -1;
-	/** An outfielder's throw has left his hand with someone on the bases, and no outfielder
+	/** An outfielder has thrown in, a runner remains live, and no outfielder
 	 *  has had the ball since. */
 	bool bCamThrowIn = false;
 	/** How fast the lens is now changing: the rate of change of the logarithm of its angle, 1/s. */
