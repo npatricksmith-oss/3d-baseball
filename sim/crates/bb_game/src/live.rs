@@ -11307,6 +11307,7 @@ impl<'a> Sim<'a> {
         if let Some((k, lo, value)) = rundown
             && best.is_none_or(|i| options[i].value < value)
         {
+            self.f[by].carry_touch = None;
             self.f[by].rundown_value = Some((k, value));
             self.rundown_act(by, k, lo);
             return;
@@ -11320,6 +11321,7 @@ impl<'a> Sim<'a> {
                     self.trace_choice(by, "carry", o.base, false, Some(i), &options);
                     self.f[by].target = base_pos(o.base);
                     self.f[by].carry_to = Some(o.base);
+                    self.f[by].carry_touch = None;
                     // Scorer evidence (rules-spec §10.2): he is carrying the ball to put a runner out.
                     if !self.out.scorer_carries.iter().any(|c| c.fielder == fd.id && c.base == o.base) {
                         let batter_goal = self.r.iter().find(|r| r.start == 0).map(|r| r.goal).unwrap_or(0);
@@ -11354,6 +11356,7 @@ impl<'a> Sim<'a> {
             // so a runner who breaks gives him a play. He takes it toward the mound, where the
             // pitcher goes back to (not after a pitcher still out backing up a base).
             self.abandon_carry(by);
+            self.f[by].carry_touch = None;
             if fd.pivot_wait_bag {
                 end_pivot_wait(&mut self.f[by]);
             }
@@ -11368,6 +11371,7 @@ impl<'a> Sim<'a> {
             (2, self.throw_race(by, 2).through, None, 0)
         } else {
             self.abandon_carry(by);
+            self.f[by].carry_touch = None;
             return;
         };
         // A pivot man who took the feed off the bag and now throws rather than carry it to the
