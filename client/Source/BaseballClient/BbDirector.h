@@ -703,7 +703,7 @@ private:
 	static constexpr float HomeCamOutFromM = 45.f, HomeCamOutFullM = 75.f;
 	/** At full zoom a player fills about a seventh of the frame height. Halve the
 	 *  target width and minimum angle together for twice the previous magnification
-	 *  (seed 7855, play 42). Room for both the ball and fielder still takes priority. */
+	 *  once settled. Room for both the ball and fielder still takes priority. */
 	static constexpr float HomeCamOutViewM = 22.f;
 	static constexpr float HomeCamTightFov = 9.f;
 	/** The ball and the nearest outfielder both stay in the picture, the look point half-way
@@ -711,9 +711,9 @@ private:
 	 *  HomeCamKeepPadDeg each side. */
 	static constexpr float HomeCamKeepShare = 1.3f, HomeCamKeepPadDeg = 2.f;
 	/** How fast the lens follows (the spring's rate, 1/s; it is most of the way there after
-	 *  about 2.5 / rate seconds): slowly in, a little quicker out so that the bases are in
-	 *  the picture by the time a throw reaches them. */
-	static constexpr float HomeCamZoomInRate = 1.8f, HomeCamZoomOutRate = 2.6f;
+	 *  about 2.5 / rate seconds). Close at the normal opening rate so a shallow fly
+	 *  reaches the closer view before the throw. Throws with runners open faster. */
+	static constexpr float HomeCamZoomInRate = 2.6f, HomeCamZoomOutRate = 2.6f;
 	/** A throw in from the outfield with anyone on the bases (owner, 2026-12-05): from the
 	 *  moment it leaves the outfielder's hand the view goes back to the wide one, without
 	 *  waiting for the ball to come in, over HomeCamThrowOpenS and at this quicker rate, so
