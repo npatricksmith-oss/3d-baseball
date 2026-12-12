@@ -15,7 +15,20 @@ if len({h[0] for h in hitters}) != len(hitters):
 if len(hitters) < 18:
     print(f"Captured {len(hitters)} hitters with full swings. Others had no qualifying swing.")
 magick = ["magick", "montage"] if shutil.which("magick") else ["montage"]
-for angle in ("side", "pitcher", "catcher", "top"):
+# Check actual poses before making sheets. No two hitters should share the
+# same stance and kick, and the front foot must be down by the plant.
+signatures = set()
+for batter, style, left, play in hitters:
+    poses = re.findall(rf"BB_LINEUP_POSE batter={batter} frame=(\d) width=([-\d.]+) open=([-\d.]+) lift=([-\d.]+)", log)
+    if [p[0] for p in poses] != list("01234"):
+        raise SystemExit(f"Incomplete motion on play {play}")
+    if abs(float(poses[0][3])) > .1 or float(poses[1][3]) < 1 or abs(float(poses[2][3])) > .1:
+        raise SystemExit(f"Check lead foot on play {play}")
+    signature = poses[0][1:3] + (poses[1][3],)
+    if signature in signatures:
+        raise SystemExit(f"Repeated stance and lift on play {play}")
+    signatures.add(signature)
+for angle in ("side", "pitcher", "catcher", "top", "broadcast"):
     for club, side in enumerate(("away", "home")):
         order = sorted((h for h in hitters if int(h[0]) >> 8 == club), key=lambda h: int(h[0]))
         if not order:

@@ -4114,6 +4114,12 @@ void ABbDirector::PoseFigure(int32 Slot, const BbActor& A, const BbFrame& Frame,
 						FVector Hold[2], Wrist[2];
 						Skel.Solve(S, Reach, Local, Hold, Wrist);
 						auto Yaw = [](const FVector& F) { return FMath::RadiansToDegrees(FMath::Atan2(F.Y, -F.X)); };
+						if (bSwingLineup)
+						{
+							UE_LOG(LogBb, Display, TEXT("BB_LINEUP_POSE batter=%u frame=%d width=%.1f open=%.1f lift=%.1f"),
+								Current.Info.batter, SwingStripFrame, S.Ankle[0].Y - S.Ankle[1].Y, S.Ankle[0].X,
+								S.Ankle[0].Z - Skel.AnkleCm() - GroundOwn.Height(S.Ankle[0].X, S.Ankle[0].Y));
+						}
 						const FVector Hd = 0.5 * (Reach.At[0] + Reach.At[1]);
 						UE_LOG(LogBb, Display, TEXT("BB_SWINGPOSE kind=%d t=%.3f hands_deg=%.1f hands=(%.0f,%.0f,%.0f) bat_az=%.0f bat_el=%.0f hip=%.1f chest=%.1f pelvis=(%.1f,%.1f,%.1f) shift=(%.1f,%.1f,%.1f) knee_front=%.0f knee_rear=%.0f elbow_lead=%.0f elbow_rear=%.0f leg_short=(%.1f,%.1f) lean=%.1f"),
 							SwingStripKind, PlayTime, BbMotion::HandsDeg(Sw.Knob, Sw.Tip), Hd.X, Hd.Y, Hd.Z,
@@ -5052,9 +5058,9 @@ void ABbDirector::Tick(float DeltaSeconds)
 		if (bSwingStrip && !bReset && Current.bValid && SwingStripKind >= 0)
 		{
 			static const TCHAR* Kinds[] = { TEXT("hit"), TEXT("whiff"), TEXT("take"), TEXT("check") };
-			static const TCHAR* Angles[] = { TEXT("side"), TEXT("pitcher"), TEXT("catcher"), TEXT("top") };
+			static const TCHAR* Angles[] = { TEXT("side"), TEXT("pitcher"), TEXT("catcher"), TEXT("top"), TEXT("broadcast") };
 			const float Landmarks[] = { -0.30f, 0.055f, 0.21f, BatNote.ContactLookT, BatNote.EndT };
-			if (SwingStripAngle == 4)
+			if (SwingStripAngle == (bSwingLineup ? 5 : 4))
 			{
 				const float TakeEnd = (PitchEndT >= 0.f ? PitchEndT : 0.45f) + 0.22f;
 				const float EndAt = SwingStripKind == 2 ? TakeEnd
@@ -5309,7 +5315,9 @@ void ABbDirector::Tick(float DeltaSeconds)
 					constexpr float TLoadPeak  =  0.22f; // matches sim PRE_SWING_LOAD_S
 					constexpr float TCommit    =  0.22f; // Q42 early hip initiation (post-load)
 					BatLoad = FMath::SmoothStep(TLoadStart, TLoadPeak, PlayTime) * (1.f - FMath::SmoothStep(RecoverT, RecoverT + 0.45f, PlayTime));
-					BatStride = FMath::SmoothStep(TFootOff, TFootDown, PlayTime) * (1.f - FMath::SmoothStep(RecoverT, RecoverT + 0.55f, PlayTime));
+					// A longer wrap takes a little longer to step back from.
+					const float StepBackS = 0.55f + 0.006f * BatNote.Style.WrapDeg;
+					BatStride = FMath::SmoothStep(TFootOff, TFootDown, PlayTime) * (1.f - FMath::SmoothStep(RecoverT, RecoverT + StepBackS, PlayTime));
 					BatLift = (PlayTime > TFootOff && PlayTime < TFootDown) ? FMath::Sin(PI * FMath::SmoothStep(TFootOff, TFootDown, PlayTime)) : 0.f;
 					BatPlant = FMath::SmoothStep(TFootDown, TCommit + 0.05f, PlayTime) * (1.f - FMath::SmoothStep(RecoverT, RecoverT + 0.50f, PlayTime));
 					// Q42: hips begin opening after load peak on every pitch, and hold up cleanly
@@ -5842,6 +5850,11 @@ void ABbDirector::Tick(float DeltaSeconds)
 				Camera->SetActorLocationAndRotation(Eye, (Look - Eye).Rotation());
 				Camera->GetCameraComponent()->SetFieldOfView(Fov);
 				ShownCam = -1;
+			}
+			else if (bSwingLineup && !bReset && SwingStripKind >= 0 && SwingStripCamAngle == 4)
+			{
+				SetPitchCamera();
+				Camera->SetActorRotation((CamLook - Camera->GetActorLocation()).Rotation());
 			}
 			else if (bSwingStrip && !bReset && SwingStripKind >= 0)
 			{

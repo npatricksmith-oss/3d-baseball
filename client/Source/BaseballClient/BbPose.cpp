@@ -716,7 +716,10 @@ FBbStick BbMotion::Swing(const FSwingIn& In, const FBbSkeleton& Skel, const FBbM
 	const double U = FMath::Max(0.0, (double)In.Clock) / Tempo;
 	const double After = FMath::Max(0.0, (double)In.Clock) - Tempo;
 	const FBattingStyle& Style = In.Style;
-	const double Set = (1.0 - Step) * (1.0 - Rest);
+	// Feet keep their own starting spots even between pitches. Only the
+	// upper-body pose relaxes as he lowers the bat.
+	const double Feet = 1.0 - Step;
+	const double Set = Feet * (1.0 - Rest);
 	const double Drive = W * Smooth(0.0, 0.50, U);
 	const double HipGo = W * Smooth(0.0, 1.0, U);
 	const double ChestGo = Smooth(0.10 + .006 * Style.CoilDeg, 1.05, U);
@@ -753,7 +756,7 @@ FBbStick BbMotion::Swing(const FSwingIn& In, const FBbSkeleton& Skel, const FBbM
 	//      firmed front leg through extension and finish (higher and the foot falls short).
 	const double PelvisX = 6.0 + 1.0 * Coil - 1.0 * Plant - 3.0 * Brace - 3.0 * Far + 2.0 * PostWrap;
 	const double PelvisY = Rock - .35 * Gather - 2.0 - 6.0 * Load + 16.0 * Step + 2.0 * Plant + 4.0 * Drive + 7.0 * Through + 1.0 * PostWrap;
-	const double PelvisZ = 86.0 + Style.RiseCm * Set + 0.5 * Rock - 2.5 * Load - 5.0 * Step - 1.5 * Plant
+	const double PelvisZ = 86.0 + Style.RiseCm * Feet + 0.5 * Rock - 2.5 * Load - 5.0 * Step - 1.5 * Plant
 		+ 2.6 * Brace + 2.6 * Through - 0.5 * PostWrap - 2.5 * Low;
 	S.Pelvis = { PelvisX, PelvisY, PelvisZ };
 
@@ -807,14 +810,17 @@ FBbStick BbMotion::Swing(const FSwingIn& In, const FBbSkeleton& Skel, const FBbM
 	//    - Contact, extension & finish: the lead knee firms toward contact (about 15 deg bent
 	//      at contact) and then straightens against the block through extension; lead foot
 	//      opens smoothly after contact.
-	const double LeadFootOpen = .65 * Style.OpenCm * Set + 24.0 * Step + 32.0 * FMath::Clamp(0.45 * Ext + 0.55 * PostWrap, 0.0, 1.0);
+	const double LeadFootOpen = .65 * Style.OpenCm * Feet + 24.0 * Step + 32.0 * FMath::Clamp(0.45 * Ext + 0.55 * PostWrap, 0.0, 1.0);
 	// Meet the same braced landing from different starting widths. A high
 	// kick tucks back toward the rear leg before the foot strides out.
+	// On the way back, pick the foot up just enough to step back into the
+	// box. Lift is nonzero throughout the outward stride, including the tap.
+	const double ReturnLift = Lift == 0. ? (6. + .12 * Style.WrapDeg) * 4. * Step * Feet : 0.;
 	const double Tuck = FMath::Max(0., Style.LiftCm - 15.) * Lift;
-	S.Ankle[L] = { Style.OpenCm * Set - 8.5 * Step + 3.0 * Lift,
-		28.0 + (Style.WidthCm - 62.) * Set + 36.0 * Step - .6 * Tuck, Style.LiftCm * Lift };
+	S.Ankle[L] = { Style.OpenCm * Feet - 8.5 * Step + 3.0 * Lift,
+		28.0 + (Style.WidthCm - 62.) * Feet + 36.0 * Step - .6 * Tuck, Style.LiftCm * Lift + ReturnLift };
 	S.Toe[L] = Dir(LeadFootOpen - 12.0 * Lift, -0.32 * Lift);
-	S.Knee[L] = Dir(.45 * Style.OpenCm * Set + 14.0 * Step - 18.0 * Lift - .6 * Tuck + 28.0 * Brace + 22.0 * PostWrap, 0.35 * Lift);
+	S.Knee[L] = Dir(.45 * Style.OpenCm * Feet + 14.0 * Step - 18.0 * Lift - .6 * Tuck + 28.0 * Brace + 22.0 * PostWrap, 0.35 * Lift);
 
 	// 6. Head & eyes (Fortenbaugh [4]):
 	//    - Quiet after foot plant, eyes locked on pitcher then ball, and held down on the contact
