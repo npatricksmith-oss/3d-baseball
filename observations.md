@@ -201,7 +201,7 @@ Game seed 7855, played on the build of 2026-12-08 (`19cb21b8`).
 - [ ] Seed 7855, play 9: "there's too long of an unnatural pause before the catcher throws the ball back to the pitcher." *Saved play kept (2026-12-08); not looked at yet.*
 - [ ] Seed 7855, play 26: "2nd baseman should have called off the other fielders to catch the ball." *Saved play kept (2026-12-08); not looked at yet.*
 - [ ] Seed 7855, play 28: "same issue. 2nd baseman should call off other fielders." *Saved play kept (2026-12-08); not looked at yet.*
-- [ ] Seed 7855, play 42: "zoom in 2x further on the outfield zooms." *Saved play kept (2026-12-08); not looked at yet.*
+- [x] Seed 7855, play 42: "zoom in 2x further on the outfield zooms." *Done 2026-12-11. The closest view on this play is now twice as close (36.5° to 18.7°). It opens again on the throw to show the runners.*
 - [ ] Seed 7855, play 44: "A. Camera jumped from player to player during the ball's roll to the outfield. B. Unclear why the outfielder throws to third base." *Saved play kept (2026-12-08); not looked at yet.*
 - [ ] Seed 7855, play 54: "in the "zone" pitch display, balls should be blue, strikes red, and balls in play green." *Saved play kept (2026-12-08); not looked at yet.*
 - [ ] Seed 7855, play 58: "batter carried bat down the 1st base line. He should drop it at home base when hit." *Saved play kept (2026-12-08); not looked at yet.*
