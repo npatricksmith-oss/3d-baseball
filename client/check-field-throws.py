@@ -1,4 +1,4 @@
-"""Check a -BbStagingLog replay of saved seed 67906 play 31 at 60 fps.
+"""Check a -BbStagingLog replay of saved seed 67906 play 31 at 30 or 60 fps.
 
 Pass client/Saved/Logs/BaseballClient.log as the only argument.
 """
@@ -38,6 +38,13 @@ def check(log):
                 or float(plant[-1]["t"]) < 0.02 or min(bend) < 10
                 or max(float(p["front_short_cm"]) for p in plant) > 0.5):
             sys.exit(f"{agent} front leg lost its plant: {bend}")
+        # Catch a snap even if both endpoints stay bent. Allow 12 degrees
+        # per 60 Hz frame and scale for actual sample intervals.
+        for a, b in zip(plant, plant[1:]):
+            dt = float(b["t"]) - float(a["t"])
+            change = abs(float(b["front_knee_deg"]) - float(a["front_knee_deg"]))
+            if dt > 0.045 or change > 720 * dt + 1:
+                sys.exit(f"{agent} discontinuous plant: {a}, {b}")
         print(f"{agent} shoulder lead {lead} cm, follow-through {follow['lead_cm']} cm")
 
 
