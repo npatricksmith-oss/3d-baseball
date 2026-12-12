@@ -72,6 +72,7 @@ key = (game_seed: u64, play_index: u32, agent_id: u16, purpose: u16, sub_index: 
 | `SwingEffort` | 14 | The swing's effort: its sweet-spot speed relative to the batter's `BatSpeed`, one truncated-normal draw per swing (agent-models §3.6 v2, 2026-11-14) |
 | `RosterAbilities` | 15 | A generated player's abilities (§2.4 step 5; owner ruling D19, 2026-11-14). Like `RosterHands`, drawn before the first pitch |
 | `FielderLook` | 16 | A fielder's look at a batted ball on its first flight (agent-models §5.1, the tracking read, 2026-11-15): six truncated normals per look (position along, across horizontal, across vertical; then velocity the same), `sub_index` = the look's number |
+| `ThirdCoach` | 18 | Third-base read keyed by advised runner and nearest 60 Hz tick in play time. Four truncated normals for ball motion and one for timing. |
 
 The game seed is `derive(season_seed, game_id)` (PLAN §4.2). Because the RNG is counter-based, **no RNG state is ever saved**. Snapshots (§7) need only the seed and the indices.
 
@@ -417,7 +418,7 @@ These make causal explanations possible (PLAN §10.3). They are **beliefs**, sto
 | `PitcherIntent` | Before release | Chosen type and target, the top alternatives with believed values, the pitcher's model of the batter's prior (`PitchCraft` output) |
 | `FielderRead` | 20–50 Hz re-plan steps, from reaction to capture or give-up | Estimated landing/intercept point and σ, planned route target, assigned role (primary, backup, cover, cutoff) |
 | `ThrowDecision` | At transfer | Chosen target, believed P(out) per option |
-| `RunnerDecision` | Each decision point | Option (advance, hold, tag, go back), believed arrival margin versus throw, base-coach signal |
+| `RunnerDecision` | Recorded third-base advice and choice | At `t` the sign is available and the runner decides. Both `coach_signal` and final `option` use 1 for stop, 2 for go and 0 for absent. `margin_s` is the runner’s noisy lead over the tag before advice. Older timelines can omit beliefs. |
 | `ManagerNote` | Between plays | AI manager's believed win probability and the reason for a move (for the human's opponent) |
 
 Storage: the full `BatterBelief` series is about 40 steps × up to 6 hypotheses × 40 bytes ≈ 10 KB. Acceptable for watched plays. Background games never build timelines, so belief recording costs nothing there. **The recorder is a no-op unless a timeline is requested**, and recording must never change sim behavior (tested by digest equality with recording on and off).

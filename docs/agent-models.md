@@ -836,7 +836,7 @@ advance if  P̂(safe) · ΔRE_safe + (1 − P̂(safe)) · ΔRE_out  >  ΔRE_hold
 
 - `t̂_self` uses the runner's own speed (known accurately). `t̂_ball` comes from observing the fielder and the ball, with noise from `BaserunningIQ`.
 - `θ_aggr` comes from the team's running-aggressiveness setting.
-- **Base coaches** make the send-or-hold call at third (and at second when the runner cannot see the ball), with a team coach perception σ [E, average] and the same rule. The runner follows the coach.
+- **Third-base coach (7855/83, 2026-12-12).** On a discretionary home decision approaching or holding third, the coach reads the ball independently from third, judges the runner by visible progress and speed with typical legs, and applies the same run-value rule. The runner receives only stop or go on that look. He weighs the sign by one spread of his own race [E] in the indicated direction and chooses again. He can override either sign. The [headless trace and limits](calibration/2026-12-12-third-coach.md) cover this first implementation. Advice at second remains a proposal.
 - **Fly balls:** the runner estimates P(catch) from the fielder's position and the ball (own estimate). High P(catch) → return and tag up; uncertain → go partway and brake into the hold using the return approach law (§6.4); a likely hit → run.
 - **Batter-runner** always runs; rounding first depends on the same rule.
 
