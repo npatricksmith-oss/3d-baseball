@@ -167,8 +167,12 @@ public:
 	/** Whether his pieces throw shadows. A man under a dugout's roof needs none, and they are
 	 *  a good part of what a figure costs to draw. */
 	void SetShadows(bool bCast);
+	/** Null returns the cage to its original head socket transform. */
+	void PlaceMask(const FVector* Center, FQuat Rotation = FQuat::Identity);
 
 private:
+	int32 MaskIndex = INDEX_NONE;
+	bool bMaskOff = false;
 	void Apply();
 	void ApplyKit();
 

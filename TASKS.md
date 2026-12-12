@@ -196,7 +196,7 @@ Check the code again before starting one.
 
 ### Looks, later
 
-- [ ] Names that follow nationality; the catcher tossing his mask on a pop foul (saved play 40); a tag shown being made; the first baseman's "I got it" (159); a runner's athletic stance (65).
+- [ ] Names that follow nationality; a tag shown being made; the first baseman's "I got it" (159); a runner's athletic stance (65).
 - [ ] Park polish: night lighting, per-team colours, moving flags, aisle/front railings, pole-end gaps, lattice towers, turf grain and sharper distant shadows, more detailed trees/sign lettering, and crowd standing, concourse motion and reactions.
 - [ ] Figure and kit polish: shirt hem, finger and glove shapes, catcher’s cage mask, first-base mitt, batting gloves and shin guard.
 - [ ] Pitch/batting staging: pitcher’s target and signs, catcher’s return from the crouch, foot placement after motions, carrying and dropping the bat, grip, swing recovery, and distinct check-swing and bunt poses.

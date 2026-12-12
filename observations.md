@@ -114,7 +114,7 @@ Covering and calling:
 - [x] Seed 65147, play 10 (saved 2026-11-17 20:29). "Right fielder completely misjudged a roller to the outfield." *The centre and right fielders each left it to the other. Right field now takes the chase at the first hearing and cuts it off at 5.08 s. Since 2026-11-24 he also reads the roller's distance within 5 m (it was 32 m off): a ball on the grass is judged by its angle below his eyes.*
 
 Catcher:
-- [ ] 40. On a pop foul the catcher takes his mask off and tosses it aside (for the look only).
+- [x] 40. On a pop foul the catcher takes his mask off and tosses it aside (for the look only). Rendered on seed 8, play 93 (2026-12-12).
 
 # Saved plays, 2026-11-20 night (seed 51001)
 

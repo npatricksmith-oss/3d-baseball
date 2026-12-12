@@ -238,6 +238,9 @@ private:
 	FVector PitchEndAt = FVector::ZeroVector;
 	float PitchEndT = -1.f;
 	float CrouchUntil = 0.6f;
+	bool bMaskToss = false;
+	FVector MaskRelease = FVector::ZeroVector;
+	FVector MaskOut = FVector::ZeroVector;
 	void NotePitch();
 	/** The catcher holds the ball he caught this long before he comes up, s. */
 	static constexpr float ReceiveHoldS = 0.7f;

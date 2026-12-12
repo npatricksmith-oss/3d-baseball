@@ -1950,6 +1950,7 @@ void ABbDirector::NoteBat(const FBbPlay& Play, FBatNote& Out) const
 void ABbDirector::NotePitch()
 {
 	Return.Release = -1.f;
+	bMaskToss = false;
 	PitchEndT = -1.f;
 	CrouchUntil = 0.6f;
 	NoteBat(Current, BatNote);
@@ -2143,6 +2144,16 @@ void ABbDirector::NotePitch()
 	{
 		// Hit: the mitt goes to where the pitch was heading, and he is up at once.
 		CrouchUntil = Contact + 0.12f;
+		// Read the flight, including caught fouls (which are scored as outs).
+		// A second out, a high ball still near home is the catcher's to pursue.
+		BbFrame Pop;
+		if (Current.Info.duration_s >= Contact + 1.f && SampleDrawn(Current, Contact + 1.f, Pop)
+			&& Pop.holder < 0 && Pop.ball[2] > 5.f && Pop.ball[1] < FMath::Abs(Pop.ball[0])
+			&& FVector2D(Pop.ball[0], Pop.ball[1]).Size() < 7.0)
+		{
+			bMaskToss = true;
+			MaskOut = FVector::ZeroVector;
+		}
 		const float Ta = FMath::Max(Contact - 0.03f, 0.f), Tb = FMath::Max(Contact - 0.004f, 0.f);
 		BbFrame A, B;
 		if (Tb > Ta && SampleDrawn(Current, Ta, A) && SampleDrawn(Current, Tb, B) && B.ball[1] < A.ball[1] - 1e-3f)
@@ -3657,6 +3668,9 @@ void ABbDirector::PoseFigure(int32 Slot, const BbActor& A, const BbFrame& Frame,
 	// The coded motions are right-handed, so a left-handed fielder is shown in a mirror the
 	// whole time he is out there (his glove then sits on the hand the viewer expects).
 	bool bMirror = Coded && bFielder && bLefty;
+	const float MaskT = bMaskToss && !bReset && Position == 2 && bFielder && Coded
+		? PlayTime - Current.Info.contact_s : -1.f;
+	constexpr float Grip = 0.39f, MaskReleaseS = 0.65f, FollowEnd = 1.05f;
 	int32 Motion = 0;
 	float MotionT = St.MotionT;
 	const bool bSetUp = bReset && In.bStaged && !In.bMoving && ResetDuration - ResetTime < SetLeadS;
@@ -3688,7 +3702,7 @@ void ABbDirector::PoseFigure(int32 Slot, const BbActor& A, const BbFrame& Frame,
 		}
 		// A throw to make, a ball to take, the ball in his hands, or the ready position (the
 		// catcher's crouch takes the pitch itself).
-		if (In.bThrow || (Motion != 2 && In.bCatch) || (Motion == 0 && (In.bHolds || bReadyNow)))
+		if (In.bThrow || (Motion != 2 && In.bCatch) || (Motion == 0 && (In.bHolds || bReadyNow || (MaskT >= 0.12f && MaskT < FollowEnd))))
 		{
 			Motion = 4;
 		}
@@ -3884,6 +3898,10 @@ void ABbDirector::PoseFigure(int32 Slot, const BbActor& A, const BbFrame& Frame,
 	if (Dressed)
 	{
 		// Who he is: his club's uniform, his number, his own height and build.
+		if (MaskT < Grip)
+		{
+			Dressed->PlaceMask(nullptr);
+		}
 		Dressed->Dress(Sim ? Sim->Player(A.agent) : nullptr, A.agent >> 8);
 		Dressed->SetMirror(bMirror);
 		Dressed->SetRole(!bFielder ? EBbRole::Batter : Position == 2 ? EBbRole::Catcher : EBbRole::Fielder);
@@ -3896,6 +3914,38 @@ void ABbDirector::PoseFigure(int32 Slot, const BbActor& A, const BbFrame& Frame,
 		{
 			F->SetActorScale3D(FVector(WantX, Scale.Y, Scale.Z));
 		}
+	}
+	if (Dressed && MaskT >= MaskReleaseS)
+	{
+		// Advance by replay time, even after the arm has blended back to the run.
+		if (MaskOut.IsZero())
+		{
+			// A seek can skip the whole hand motion.
+			MaskOut = FVector(0, bLefty ? -1 : 1, 0);
+			FVector Origin(-100, 0, 0);
+			BbFrame AtRelease;
+			if (SampleDrawn(Current, Current.Info.contact_s + MaskReleaseS, AtRelease))
+			{
+				for (uint32 I = 0; I < AtRelease.n_actors; ++I)
+				{
+					if (AtRelease.actors[I].agent == A.agent)
+					{
+						Origin = ToUE(AtRelease.actors[I].pos);
+						break;
+					}
+				}
+			}
+			MaskRelease = Origin + FVector(0, 0, 170) + MaskOut * 55;
+		}
+		// Centimetres, with a small second arc after the first impact.
+		const double Floor = 10.0;
+		const double Fall = (110 + FMath::Sqrt(12100 + 1962 * FMath::Max(0.0, MaskRelease.Z - Floor))) / 981;
+		const double T = FMath::Min(double(MaskT - MaskReleaseS), Fall + 0.2);
+		const double Air = FMath::Min(T, Fall), Bounce = T - Air;
+		FVector Center = MaskRelease + MaskOut * (320 * Air + 90 * Bounce);
+		Center.Z += Air * (110 - 490.5 * Air) + 490.5 * Bounce * (0.2 - Bounce);
+		const FQuat Spin(MaskOut ^ FVector::UpVector, 12 * Air + 4 * Bounce);
+		Dressed->PlaceMask(&Center, Spin * FQuat::FindBetweenNormals(FVector(0, bLefty ? 1 : -1, 0), MaskOut));
 	}
 	if (bMirror)
 	{
@@ -4039,6 +4089,18 @@ void ABbDirector::PoseFigure(int32 Slot, const BbActor& A, const BbFrame& Frame,
 				Coded->LowerWeight = Fi.Lower;
 				FVector Landing = FVector::ZeroVector;
 				S = BbMotion::Field(Fi, Skel, GroundOwn, Reach, Pocket, Landing);
+				if (MaskT >= 0.f && MaskT < FollowEnd)
+				{
+					// Bare hand to the chin, pull forward clear of the brim, flick out.
+					const float W = FMath::SmoothStep(0.16f, Grip, MaskT) * (1.f - FMath::SmoothStep(MaskReleaseS + 0.04f, FollowEnd, MaskT));
+					const float LiftMask = FMath::SmoothStep(Grip, 0.53f, MaskT);
+					const float Flick = FMath::SmoothStep(0.50f, 0.75f, MaskT);
+					const FVector Hand(13 - 53 * Flick, 15 + 20 * LiftMask - 24 * Flick, 12 + 8 * LiftMask + 8 * Flick);
+					S.Wrist[1] = FMath::Lerp(S.Wrist[1], Hand, W);
+					S.Elbow[1] = FMath::Lerp(S.Elbow[1], FVector(-1, 0.3, -1), W);
+					S.Fingers[1] = FMath::Lerp(S.Fingers[1], FVector(0.3, 0.5, 1), W);
+					Reach.Weight[1] *= 1.f - W;
+				}
 				if (Fi.StepT >= 0.5f && Fi.Lower >= 1.f)
 				{
 					const FVector Step = Own.TransformVector(Landing);
@@ -4215,6 +4277,13 @@ void ABbDirector::PoseFigure(int32 Slot, const BbActor& A, const BbFrame& Frame,
 			}
 			FVector Hold[2], Wrist[2];
 			Skel.Solve(S, Reach, Coded->PoseLocal, Hold, Wrist);
+			if (Dressed && MaskT >= Grip && MaskT < MaskReleaseS)
+			{
+				const FVector Center = Own.TransformPosition(Wrist[1] + FVector(2, 3, 7));
+				Dressed->PlaceMask(&Center, FacingQ);
+				MaskRelease = Center;
+				MaskOut = Own.TransformVector(FVector(-1, 0, 0)).GetSafeNormal();
+			}
 			if (In.bToPlate && St.Motion == 3 && MotionShown < 1.f)
 			{
 				// Keep the full pose as the IK target. Only the rendered bat follows

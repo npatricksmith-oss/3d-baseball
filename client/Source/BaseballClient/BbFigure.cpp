@@ -481,6 +481,10 @@ void ABbFigure::Build(UBbFigureShop* InShop)
 		C->SetupAttachment(Driver, P.Bone);
 		C->RegisterComponent();
 		C->SetRelativeTransform(P.OnBone);
+		if (P.Cloth == EBbCloth::Mask && P.Bone == TEXT("head"))
+		{
+			MaskIndex = Parts.Num();
+		}
 		Parts.Add(C);
 	}
 	ChestPaint = Shop->NewChest(this);
@@ -533,6 +537,28 @@ void ABbFigure::SetRole(EBbRole InRole)
 		Role = InRole;
 		ApplyKit();
 	}
+}
+
+void ABbFigure::PlaceMask(const FVector* Center, FQuat Rotation)
+{
+	if (MaskIndex == INDEX_NONE || (!Center && !bMaskOff))
+	{
+		return;
+	}
+	UStaticMeshComponent* Cage = Parts[MaskIndex];
+	if (bMaskOff != (Center != nullptr))
+	{
+		bMaskOff = Center != nullptr;
+		Cage->SetAbsolute(bMaskOff, bMaskOff, bMaskOff);
+	}
+	if (!Center)
+	{
+		Cage->SetRelativeTransform(Shop->Pieces()[MaskIndex].OnBone);
+		return;
+	}
+	// The mesh origin is at the head joint. Spin about the cage itself.
+	const FVector Offset = Cage->GetStaticMesh()->GetBounds().Origin * Height;
+	Cage->SetWorldTransform(FTransform(Rotation, *Center - Rotation.RotateVector(Offset), FVector(Height)));
 }
 
 void ABbFigure::ApplyKit()
