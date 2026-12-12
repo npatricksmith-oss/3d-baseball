@@ -21,7 +21,7 @@ Status: `[ ]` not started · `[~]` partly done · `[?]` needs an owner decision
 
 **Next, in order.** First the owner's items below (next sim items: 7855/113 infield slide/break-up, 83 coach's stop/go, 44 throw to third). Then: refit outfielder read noise / air-ball catch excess if desired, and batting discipline (still swings halfway 4.5 cm nearer the plate than MLB; chases 18% vs 28, K 3 low, BB 3.5 high; [note §40](docs/calibration/2026-12-01-plate-discipline-remeasure.md)).
 - **Delivery:** new follow-through 12-11; owner to watch. 67906/31 knee fixed, watch late bend (review P3s).
-- Swing motion: per-batter stance and style. Use seed 7 with `-BbSwingStrip` and `python3 client/check-swing-strip.py` to check the return from full and checked misses. Watch play 169: hips open to 49° while the bat stays by the shoulder (viewer reports 0.7° of hand turn). Check the body timing against the load before changing the pose.
+- Swing motion (`work/hitter-styles`): independent review pending before merge (no herdr or hc in this session). Owner to watch `bin/swing-viewer.sh 7` and the comparison sheets from `bin/swing-viewer.sh 7 --lineup`. Seed 7 play 169 now stays loaded through 300 ms.
 
 **Open (ledger §5):** DP 11.9% (MLB 9.8%); P 1st+2nd to 3rd 65%, MLB 4%: parked 12-08. c5rcl8 P3-2,5 open.
 
@@ -171,7 +171,6 @@ Check the code again before starting one.
 
 ### Priority A, not done
 
-- [ ] **Batting stances (owner, 2026-11-22; was L3 [W3]).** Each player his own stance, swing style and follow-through: variations of core stances, none quite alike (Rose, Strawberry, Carter). Client work.
 - [~] **A4. Throw choices from the outs and the runners.** Built with review fixes; more cases are items 2 and 3 above.
 - [~] **A5. Dives.** Rate and motion are in. Left: every dive is head-first straight at the ball.
 - [~] **A6. Slides.** Client only: a runner slides feet-first when a play is being made on him. The sim has no slide (agent-models §6.2); see item 1 above for the dead stop.

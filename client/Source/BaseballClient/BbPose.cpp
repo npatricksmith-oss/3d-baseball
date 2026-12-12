@@ -757,7 +757,7 @@ FBbStick BbMotion::Swing(const FSwingIn& In, const FBbSkeleton& Skel, const FBbM
 	const double PelvisX = 6.0 + 1.0 * Coil - 1.0 * Plant - 3.0 * Brace - 3.0 * Far + 2.0 * PostWrap;
 	const double PelvisY = Rock - .35 * Gather - 2.0 - 6.0 * Load + 16.0 * Step + 2.0 * Plant + 4.0 * Drive + 7.0 * Through + 1.0 * PostWrap;
 	const double PelvisZ = 86.0 + Style.RiseCm * Feet + 0.5 * Rock - 2.5 * Load - 5.0 * Step - 1.5 * Plant
-		+ 2.6 * Brace + 2.6 * Through - 0.5 * PostWrap - 2.5 * Low;
+		+ 2.6 * Brace + 1.8 * Through - 0.5 * PostWrap - 2.5 * Low;
 	S.Pelvis = { PelvisX, PelvisY, PelvisZ };
 
 	// 2. Pelvis & upper-trunk turn (Fortenbaugh [4] kinematic sequence, Q42):
@@ -783,7 +783,10 @@ FBbStick BbMotion::Swing(const FSwingIn& In, const FBbSkeleton& Skel, const FBbM
 	//    - Backward spine tilt begins as the hips fire (so the rear shoulder works under in the
 	//      slot), peaks ~14-15 deg behind the front hip at contact, and HOLDS positive (~10 deg
 	//      back) through arm extension before easing gently to ~5 deg back in the finish.
-	const double PlateBend = Style.Bend * Set + 0.30 + 0.06 * Step * (1.0 - Brace) + 0.08 * Brace + 0.14 * Low + 0.10 * Far + 0.06 * Ext * (1.0 - PostWrap) - 0.22 * PostWrap;
+	// When the hands wrap well past the front shoulder, let the trunk
+	// straighten toward them. Otherwise arm IK lifts the planted foot.
+	const double WideWrap = PostWrap * Smooth(18.0, 35.0, Hands.X);
+	const double PlateBend = Style.Bend * Set + 0.30 + 0.06 * Step * (1.0 - Brace) + 0.08 * Brace + 0.14 * Low + 0.10 * Far + 0.06 * Ext * (1.0 - PostWrap) - 0.22 * PostWrap - 0.22 * WideWrap;
 	const double BackTilt = .004 * Finish + 0.04 * Load + (0.10 * Drive + 0.16 * Brace) * (1.0 - 0.25 * Ext) * (1.0 - 0.60 * PostWrap);
 	S.ChestUp = FVector(-PlateBend, -BackTilt, 0.94).GetSafeNormal();
 	{

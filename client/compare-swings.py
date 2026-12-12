@@ -17,6 +17,9 @@ if len(hitters) < 18:
 magick = ["magick", "montage"] if shutil.which("magick") else ["montage"]
 # Check actual poses before making sheets. No two hitters should share the
 # same stance and kick, and the front foot must be down by the plant.
+reach = re.findall(r"BB_SWINGPOSE .*?leg_short=\(([\d.]+),([\d.]+)\)", log)
+if len(reach) != 5 * len(hitters) or any(max(float(a), float(b)) > 1 for a, b in reach):
+    raise SystemExit("Check foot placement in the lineup poses")
 signatures = set()
 for batter, style, left, play in hitters:
     poses = re.findall(rf"BB_LINEUP_POSE batter={batter} frame=(\d) width=([-\d.]+) open=([-\d.]+) lift=([-\d.]+)", log)

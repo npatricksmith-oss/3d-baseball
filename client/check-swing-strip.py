@@ -19,6 +19,11 @@ for index, kind in enumerate(("hit", "whiff", "take", "check")):
     if not start or not done:
         raise SystemExit(f"Missing {kind} strip")
     times = [round(float(t) * 1000) for t in re.findall(rf"BB_SWINGPOSE kind={index} t=(-?[\d.]+)", log)]
+    # The old finish pulled the lead foot 2.8 cm off its mark. Allow
+    # the sub-centimetre solver residual of the braced reference pose.
+    reach = re.findall(rf"BB_SWINGPOSE kind={index} .*?leg_short=\(([\d.]+),([\d.]+)\)", log)
+    if len(reach) != len(times) or any(max(float(a), float(b)) > 1 for a, b in reach):
+        raise SystemExit(f"Check foot placement during {kind}")
     samples = list(range(-300, -300 + 10 * int(done[1]), 10))
     # On contact the batter can switch to running after the recorded finish.
     # Keep checking all four images even when the batting pose no longer applies.
