@@ -220,3 +220,7 @@ Game seed 7855, played on the build of 2026-12-08 (`19cb21b8`).
 # Added 2026-12-09
 
 - [ ] Prepare game sound effects; check into Seed audio. *Checked 2026-12-09: the game has no sound yet, but it already knows the moment of every bat hit, catch, bounce and umpire call. Seed Audio is not sold in the United States, and it must have speech in every clip, so it fits umpire calls but not a bat crack. You chose (Q123, 2026-12-09): bat, glove and bounce sounds made in code from the real ball speeds; crowd and umpire clips kept outside the public repository. Not built yet. Detail in docs/research/sound-effects.md.*
+
+# Added 2026-12-11
+
+- [x] Fielders look like they are spinning in place right away after contact ("They should rarely spin - let's fix this."). *Fixed 2026-12-11 (`work/fielder-first-step-spin`): when a fielder's target flipped behind him right after contact (from a wrong first step or an early role change), the movement code applied full sideways turning acceleration at the same time as braking, driving him around a tight circular loop instead of stopping. Fielders moving slowly whose target flips well behind them (>135°, up to about 6.7 mph) now brake straight to a stop and push off directly toward the new spot. Note: the Unreal client's own facing band-aid (`PendingAfterS = 0.3 s`) was left untouched in this cloud session and can be tightened on the laptop if any slow shuffle still turns too eagerly. You have not watched it yet.*
