@@ -12,6 +12,17 @@ pub struct CoachAdvice {
     pub margin_s: f64,
 }
 
+/// Public playback evidence. The opt-in decision trace also has world-side
+/// diagnostics, which must stay out of the recorded beliefs.
+#[derive(Clone, Copy, Debug)]
+pub struct HomeDecision {
+    pub runner: AgentId,
+    pub advice: CoachAdvice,
+    pub margin_s: f64,
+    pub own_go: bool,
+    pub go: bool,
+}
+
 /// A sign can sway a close read by one perceived race spread [E]. A runner
 /// whose own choice survives that much contrary evidence waves it off.
 pub(super) fn listen(adv: AdvanceParams, values: &AdvanceValues, margin: f64, sign: bool) -> bool {

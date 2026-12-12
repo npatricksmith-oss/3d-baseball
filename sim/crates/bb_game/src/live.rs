@@ -22,7 +22,7 @@ pub mod choice_trace;
 pub mod runner_trace;
 mod holder;
 mod third_coach;
-pub use third_coach::CoachAdvice;
+pub use third_coach::{CoachAdvice, HomeDecision};
 
 const DT: f64 = 1.0 / 60.0;
 const REPLAN_S: f64 = 0.4;
@@ -2689,7 +2689,7 @@ pub struct ScorerCarryFact { pub fielder: AgentId, pub t: f64, pub base: u8, pub
 
 #[derive(Clone)]
 pub struct LiveOutput {
-    pub home_decisions: Vec<runner_trace::Decision>,
+    pub home_decisions: Vec<HomeDecision>,
     pub scorer_carries: Vec<ScorerCarryFact>,
     /// First glove contact with the batted ball, including a deflection.
     pub first_handling: Option<(f64, AgentId)>,
@@ -10013,7 +10013,7 @@ impl<'a> Sim<'a> {
         };
         let r = &self.r[k];
         let g = r.goal;
-        if !(2..=3).contains(&g) || r.early_look == Some(g) || !ball_deep || thrown_to == Some(g) {
+        if !(2..=3).contains(&g) || r.early_look == Some(g) || !ball_deep || (g == 2 && thrown_to == Some(2)) {
             return;
         }
         if r.out || r.scored || r.hold_s.is_some() || r.turn_s.is_some() || r.tag_up || r.retouch || r.waiting || r.set_start.is_some() || r.rundown.is_some() || r.overrun != OverrunPhase::None || r.direction < 0.0 {
@@ -10035,6 +10035,11 @@ impl<'a> Sim<'a> {
         };
         // Where the tight turn's cap starts to hold him, with two ticks to spare.
         if d > (r.v * r.v - vt * vt) / (2.0 * BRAKE) + 2.0 * r.v * DT {
+            return;
+        }
+        // At third, even the opportunity for a sign must not disclose a throw's
+        // private target. Use the same observed throw as the impending decision.
+        if g == 3 && thrown_to.is_some() && self.thrown_read(k, 2 * (r.decisions + 1) + 1).dest == 3 {
             return;
         }
         self.r[k].early_look = Some(g);
@@ -10096,16 +10101,14 @@ impl<'a> Sim<'a> {
             && !r.tag_up && !r.retouch && r.set_start.is_none())
             .then(|| self.third_advice(k, adv));
         let go = advice.map_or(own_go, |a| third_coach::listen(adv, &values, margin, a.go));
-        if runner_trace::enabled() || (self.inp.record && advice.is_some()) {
+        if self.inp.record && let Some(sign) = advice {
+            self.out.home_decisions.push(HomeDecision { runner: r.id, advice: sign, margin_s: margin, own_go, go });
+        }
+        if runner_trace::enabled() {
             let mut d = self.trace_decision(k, next, t_ball, self.t + t_run, noise, go, false);
             d.own_go = own_go;
             d.advice = advice;
-            if self.inp.record && advice.is_some() {
-                self.out.home_decisions.push(d);
-            }
-            if runner_trace::enabled() {
-                runner_trace::push_decision(d);
-            }
+            runner_trace::push_decision(d);
         }
         let r = &mut self.r[k];
         r.last_timing_draw = draw;

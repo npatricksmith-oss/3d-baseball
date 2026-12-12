@@ -11,10 +11,10 @@ fn main() {
         println!("first bounce {:?}", path.first_bounce());
         let v = &step.viz;
         for d in &v.home_decisions {
-            let Some(a) = d.advice else { continue };
+            let a = d.advice;
             let sign = |go| if go { "go" } else { "stop" };
-            println!("third coach runner={} available={:.3} sign={} coach_margin={:+.3} decision={:.3} own={} runner_margin={:+.3} final={} {}",
-                d.runner, a.available_at, sign(a.go), a.margin_s, d.t, sign(d.own_go), d.t_ball - d.t_self + d.noise,
+            println!("third coach runner={} available={:.3} sign={} coach_margin={:+.3} own={} runner_margin={:+.3} final={} {}",
+                d.runner, a.available_at, sign(a.go), a.margin_s, sign(d.own_go), d.margin_s,
                 sign(d.go), if d.go == a.go { "follow" } else { "override" });
         }
         for (t, p) in v.batted.iter().step_by(15).map(|s| (s[0], [s[1], s[2], s[3]])) {

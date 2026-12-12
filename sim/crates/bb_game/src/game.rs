@@ -139,7 +139,7 @@ pub fn classify_bip(batter: bb_rules::AgentId, events: &[Event], facts: &[Input]
 /// One pitch's paths for visualization: samples are (t, x, y, z) in play time.
 #[derive(Clone, Debug, Default)]
 pub struct PlayViz {
-    pub home_decisions: Vec<crate::live::runner_trace::Decision>,
+    pub home_decisions: Vec<crate::live::HomeDecision>,
     pub play: u32,
     pub label: String,
     pub pitch: Vec<[f64; 4]>,

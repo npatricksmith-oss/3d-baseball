@@ -482,9 +482,9 @@ pub fn encode(step: &PitchStep, st: &RulesState, rosters: &crate::roster::Roster
     } else {
         let decisions: Vec<_> = step.viz.home_decisions.iter().map(|d| {
             tl::RunnerDecision::create(&mut fbb, &tl::RunnerDecisionArgs {
-                agent: d.runner, t: d.t as f32, option: 1 + u8::from(d.go),
-                margin_s: (d.t_ball - d.t_self + d.noise) as f32,
-                coach_signal: d.advice.map_or(0, |a| 1 + u8::from(a.go)),
+                agent: d.runner, t: d.advice.available_at as f32, option: 1 + u8::from(d.go),
+                margin_s: d.margin_s as f32,
+                coach_signal: 1 + u8::from(d.advice.go),
             })
         }).collect();
         let runners = Some(fbb.create_vector(&decisions));
