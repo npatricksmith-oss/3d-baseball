@@ -1226,6 +1226,9 @@ FBbStick BbMotion::Field(const FFieldIn& In, const FBbSkeleton& Skel, const FBbM
 					// the forearm, so the solver need not drag the hips after it.
 					const FVector Side(U.Y, -U.X, 0.0);
 					const FVector Forward = T.ChestFwd.GetSafeNormal();
+					// Open the hips with the shoulders, bringing the rear hip
+					// over the bag and the lead hip over the planted heel.
+					T.PelvisFwd = U - Side * (1.5 * Smooth(90.0, 120.0, D));
 					T.ChestUp = FVector::CrossProduct(Side, Forward);
 					T.ChestFwd = Forward - Side * 1.5;
 					const FVector Shoulder = T.Pelvis + T.ChestUp * 45.0;
