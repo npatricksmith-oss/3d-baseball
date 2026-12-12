@@ -102,6 +102,8 @@ public:
 	 *  (0 straight). 0 left, 1 right. */
 	struct FSolveNote
 	{
+		/** Solved joints in figure space for the delivery strip. */
+		FVector Elbow[2], Hip[2], Knee[2];
 		FVector Shift = FVector::ZeroVector;
 		double KneeDeg[2]{ 0, 0 }, ElbowDeg[2]{ 0, 0 };
 		/** How far each foot falls short of where the pose wants it (the leg is too short), cm. */
@@ -130,7 +132,9 @@ namespace BbMotion
 	 *  Right-handed; a left-hander is the same shown in a mirror. Positions are from the
 	 *  pitcher's place on the rubber. */
 	FBbStick Delivery(float T, const FBbSkeleton& Skel, const FBbMotionGround& Ground);
-	/** How much of the sim's release point the throwing hand takes at T: all of it at 0. */
+	/** Hand target relative to release, cm. Zero as the ball leaves. */
+	FVector DeliverySweep(float T);
+	/** Weight of this moving target, full at release. */
 	float DeliveryReach(float T);
 	/** Where the figure's own origin has got to at T, from the rubber (he finishes down the
 	 *  mound, and stands there afterwards). */

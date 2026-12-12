@@ -245,6 +245,7 @@ void FBbSkeleton::Solve(const FBbStick& S, const FBbReach& Reach, TArray<FTransf
 				TurnA[0][Sd] = FQuat::FindBetweenNormals(Dc.RotateVector(B.Along), (Mid[0][Sd] - Shoulder).GetSafeNormal()) * Dc;
 				Cs[I] = FTransform(TurnA[0][Sd] * Ref, Shoulder);
 				Note.ElbowDeg[Sd] = BendDeg(Shoulder, Mid[0][Sd], End[0][Sd]);
+				Note.Elbow[Sd] = Mid[0][Sd];
 				break;
 			}
 			case LowerArm0:
@@ -276,6 +277,8 @@ void FBbSkeleton::Solve(const FBbStick& S, const FBbReach& Reach, TArray<FTransf
 				TurnA[1][Sd] = FQuat::FindBetweenNormals(Dp.RotateVector(B.Along), (Mid[1][Sd] - Hip).GetSafeNormal()) * Dp;
 				Cs[I] = FTransform(TurnA[1][Sd] * Ref, Hip);
 				Note.KneeDeg[Sd] = BendDeg(Hip, Mid[1][Sd], End[1][Sd]);
+				Note.Hip[Sd] = Hip;
+				Note.Knee[Sd] = Mid[1][Sd];
 				Note.LegShort[Sd] = (S.Ankle[Sd] - End[1][Sd]).Size();
 				break;
 			}
@@ -516,16 +519,19 @@ namespace
 
 		// The throwing arm. Hands together at the chest, up a little with the knee, down to
 		// the belt; they break at -0.46; the hand goes down past the back hip, back and up with
-		// the elbow leading; the forearm is up as the front foot lands; it lays back as the
+		// the elbow leading. Sweep behind the elbow (negative chest Y) as the wrist rises
+		// past elbow height so the two-bone bend never flips sides. The forearm is up as the front foot lands; it lays back as the
 		// chest turns (-0.045) and comes over the top to release; then long down and across to
 		// the outside of the front knee, the elbow bending as it slows, and loose.
 		D.Wrist[R](T0, 15, 22, -23)(Go, 15, 22, -23)(-0.84f, 16, 20, -15)(-0.66f, 15, 21, -22)(-0.50f, 14, 20, -32)
-			(-0.43f, 7, 13, -45)(-0.36f, -6, -2, -52)(-0.30f, -24, -16, -42)(-0.23f, -37, -20, -20)(-0.17f, -35, -14, 13)
-			(-0.11f, -31, -16, 18)(-0.045f, -30, -20, 4)(-0.022f, -34, 12, 30)(0.f, -36, 28, 30)(0.03f, -19, 43, 1)
+			(-0.43f, 7, 13, -45)(-0.36f, -6, -2, -50)(-0.30f, -20, -20, -42)
+			(-0.26f, -25, -32, -30)(-0.23f, -29, -36, -13)(-0.20f, -32, -31, 4)(-0.17f, -34, -20, 15)
+			(-0.11f, -31, -16, 18)(-0.045f, -30, -20, 4)(-0.022f, -32, -8, 22)(0.f, -36, 28, 30)(0.03f, -19, 43, 1)
 			(0.08f, 3, 36, -25)(0.14f, 27, 27, -33)(0.22f, 21, 21, -42)(0.34f, -5, 13, -51)(0.46f, -16, 15, -39)(T1, 6, 24, -28);
 		D.Elbow[R](T0, -4, 2, -27)(Go, -4, 2, -27)(-0.84f, -5, 0, -27)(-0.50f, -6, -3, -27)(-0.43f, 0, 3, -27.5)
-			(-0.36f, -4, -4, -27)(-0.30f, -15, -16, -16)(-0.23f, -22, -17, 0)(-0.17f, -27, -7, -6)(-0.11f, -27, -3, -5)
-			(-0.045f, -27, 6, -3)(-0.022f, -25, 12, 5)(0.f, -20, 14, 14)(0.03f, -17, 19, -10)(0.08f, -12, 15, -20)
+			(-0.36f, -6, -7, -26)(-0.30f, -16, -12, -19)
+			(-0.26f, -21, -11, -14)(-0.23f, -24, -9, -10)(-0.20f, -26, -7, -8)(-0.17f, -27, -5, -7)(-0.11f, -27, -3, -5)
+			(-0.045f, -27, 6, -3)(-0.022f, -25, 13, 1)(0.f, -20, 14, 14)(0.03f, -17, 19, -10)(0.08f, -12, 15, -20)
 			(0.14f, 6, 14, -23)(0.22f, 4, 8, -26)(0.34f, -6, 0, -27)(0.46f, -13, -6, -24)(T1, -6, 0, -27);
 		// The glove arm. Out toward the plate after the break, the elbow down; the chest comes
 		// round to the glove, which ends tucked at the left side of the chest.
@@ -551,17 +557,18 @@ namespace
 			(0.f, -0.1, 0.45, -0.9)(0.08f, -0.05, -0.2, -1)(0.20f, -0.15, -1, -0.08)(0.28f, -0.65, -0.78, 0)
 			(0.36f, -0.95, -0.16, -0.35)(0.44f, -0.63, 0.58, -0.54)(0.50f, -0.3, 0.92, -0.32)
 			(0.56f, -0.15, 1, 0)(T1, -0.15, 1, 0);
-		// The front leg. The knee comes up above the belt, the shin hanging under it; then the
+		// The front leg. Coil the knee just past the hip toward second, above the belt,
+		// the shin hanging under it. Keep the ankle clear of the standing leg. Then the
 		// foot comes down beside the back leg while the hips move off toward the plate, and only
 		// then goes out, low over the dirt, the side of the foot leading; it lands a little
 		// closed and stays where it lands.
-		D.Ankle[L](T0, -16, 42, 0)(Go, -16, 42, 0)(-1.02f, -20, 41, 10)(-0.93f, -30, 36, 34)(-0.84f, -38, 30, 48)(-0.70f, -32, 38, 38)
-			(-0.58f, -24, 50, 22)(-0.48f, -19, 66, 11)(-0.38f, -16, 90, 7)(-0.28f, -14, 116, 6)(-0.21f, -13, 133, 3)
+		D.Ankle[L](T0, -16, 42, 0)(Go, -16, 42, 0)(-1.02f, -22, 35, 13)(-0.93f, -37, 20, 42)(-0.84f, -47, 11, 60)(-0.70f, -40, 17, 46)
+			(-0.58f, -30, 32, 24)(-0.48f, -22, 53, 11)(-0.38f, -16, 83, 7)(-0.28f, -14, 116, 6)(-0.21f, -13, 133, 3)
 			(-0.17f, -13, 140, 0)(T1, -13, 140, 0);
-		D.Knee[L](T0, -1, 0, 0)(Go, -1, 0, 0)(-1.02f, -0.9, 0.2, 0.3)(-0.84f, -0.85, 0.5, 0.17)(-0.70f, -0.8, 0.5, 0.3)
-			(-0.58f, -0.75, 0.6, 0.25)(-0.48f, -0.6, 0.75, 0.25)(-0.38f, -0.45, 0.85, 0.3)(-0.28f, -0.3, 0.95, 0.3)
+		D.Knee[L](T0, -1, 0, 0)(Go, -1, 0, 0)(-1.02f, -1, 0.03, 0.3)(-0.84f, -1, -0.20, 0.3)(-0.70f, -1, -0.08, 0.3)
+			(-0.58f, -0.95, 0.24, 0.25)(-0.48f, -0.75, 0.60, 0.25)(-0.38f, -0.45, 0.85, 0.3)(-0.28f, -0.3, 0.95, 0.3)
 			(-0.17f, -0.1, 1, 0.3)(0.f, 0, 1, 0.25)(T1, 0.1, 1, 0.1);
-		D.Toe[L](T0, -1, 0, 0)(Go, -1, 0, 0)(-1.02f, -0.95, 0, -0.3)(-0.84f, -0.75, 0.3, -0.6)(-0.58f, -0.9, 0.3, -0.3)
+		D.Toe[L](T0, -1, 0, 0)(Go, -1, 0, 0)(-1.02f, -0.95, 0, -0.3)(-0.84f, -0.85, -0.12, -0.6)(-0.58f, -0.9, 0.3, -0.3)
 			(-0.48f, -0.95, 0.3, -0.1)(-0.28f, -0.8, 0.6, 0)(-0.17f, -0.3, 0.95, 0)(0.20f, -0.3, 0.95, 0)(T1, -0.05, 1, 0);
 		return D;
 	}
@@ -587,6 +594,16 @@ FBbStick BbMotion::Delivery(float T, const FBbSkeleton& Skel, const FBbMotionGro
 	}
 	Stand(S, Skel, Ground);
 	return S;
+}
+
+FVector BbMotion::DeliverySweep(float T)
+{
+	// Local hand travel per 10 ms of playback. A stationary IK target brakes
+	// the ball before release. Carry it through zero, rounding down and
+	// across as the wrist rolls over. Only used during the short reach blend.
+	const double Steps = T / 0.010;
+	const double After = FMath::Max(0.0, Steps);
+	return FVector(0, 21, -3) * Steps + FVector(9, -5, -7) * (After * After);
 }
 
 float BbMotion::DeliveryReach(float T)

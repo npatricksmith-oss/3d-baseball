@@ -4,7 +4,7 @@ The owner's list of what he has seen and wants, with where each stands. The lett
 
 `[x]` done · `[~]` partly done (the note says what is left) · `[ ]` not started
 
-**Last updated:** 2026-12-11
+**Last updated:** 2026-12-12
 
 # Added 2026-11-16
 
@@ -166,6 +166,9 @@ Fielding:
 - [x] 97. when runner is already safe on a base and there is an infield hit, MLB players will not make an unnecessary throw. They will run/walk/jog the ball back toward the infield to give it to the pitcher while making sure the runners stay *Done 2026-12-01: he trots it in toward the mound and still throws if a runner breaks.*
 
 # The pitching motion, 2026-12-01
+
+- [x] Work on the pitching motion. Look at various pitchers online and compare with our current motion. Improve it so it's fluid, realistic, and a good baseline for individual pitching styles which will be worked on later. *The throwing elbow now circles smoothly and the hand moves through release.*
+- [x] also check to see if the lifted knee should come back toward the 2nd base a bit more. *At peak lift the knee now comes about 8 cm behind the lead hip toward second.*
 
 - [~] agy just completed a session to modify the pitching motion. it's a bit lackluster. Make the pitcher more realistic and more fluid. for example, the front leg goes immediately toward home plate. The hips never rotate until release. There's more but I bet you can figure it out. *Rebuilt 2026-12-01 from your four videos: the foot comes down beside the back leg before it goes out, the hips open before the front foot lands and the chest follows, the arm no longer holds a pose, the back leg swings round and lands. Updated 2026-12-11 from MLB footage: the throwing arm swings back as the trailing heel swings high and wide. Left: you have not watched it yet; the stride is a little short (78% of his height) and the back foot lands sooner than a real pitcher's.*
 

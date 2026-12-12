@@ -3909,6 +3909,10 @@ void ABbDirector::PoseFigure(int32 Slot, const BbActor& A, const BbFrame& Frame,
 				// The hand to the sim's release point as the ball goes.
 				Reach.At[1] = Own.InverseTransformPosition(PitchFrom);
 				Reach.Weight[1] = bReset ? 0.f : BbMotion::DeliveryReach(St.MotionT);
+				if (Reach.Weight[1] > 0.f)
+				{
+					Reach.At[1] += BbMotion::DeliverySweep(St.MotionT);
+				}
 				Reach.Past[1] = BbMotion::BallInHandCm;
 			}
 			else if (St.Motion == 4)
@@ -4225,17 +4229,26 @@ void ABbDirector::PoseFigure(int32 Slot, const BbActor& A, const BbFrame& Frame,
 				if (LoggedPitchFrame != PitchStripFrame)
 				{
 					LoggedPitchFrame = PitchStripFrame;
+					// Compare solved points in the rubber frame as the figure moves.
+					auto FromRubber = [&](const FVector& P)
+					{
+						const FVector V = Base.InverseTransformPosition(Own.TransformPosition(P));
+						return FString::Printf(TEXT("(%.2f,%.2f,%.2f)"), V.X, V.Y, V.Z);
+					};
 					auto YawDeg = [](const FVector& F) { return FMath::RadiansToDegrees(FMath::Atan2(F.Y, -F.X)); };
+					const FVector Release = Own.InverseTransformPosition(PitchFrom);
 					const double HipDeg = YawDeg(S.PelvisFwd);
 					const double ChestDeg = YawDeg(S.ChestFwd);
-					UE_LOG(LogBb, Display, TEXT("BB_PITCHPOSE t=%.3f left=%d hip=%.1f chest=%.1f sep=%.1f pelvis=(%.1f,%.1f,%.1f) shift=(%.1f,%.1f,%.1f) knee_lead=%.0f knee_rear=%.0f elbow_glove=%.0f elbow_throw=%.0f leg_short=(%.1f,%.1f) reach_w=%.2f hand_off=%.1f shown=%.2f rel=(%.1f,%.1f,%.1f) ankle_z=(%.1f,%.1f)"),
+					UE_LOG(LogBb, Display, TEXT("BB_PITCHPOSE t=%.3f left=%d hip=%.1f chest=%.1f sep=%.1f pelvis=(%.1f,%.1f,%.1f) shift=(%.1f,%.1f,%.1f) knee_lead=%.0f knee_rear=%.0f elbow_glove=%.0f elbow_throw=%.0f leg_short=(%.1f,%.1f) reach_w=%.2f hand_off=%.1f shown=%.2f rel=(%.1f,%.1f,%.1f) ankle_z=(%.1f,%.1f) lead_hip=%s lead_knee=%s throw_elbow=%s hold=%s"),
 						PlayTime, bLefty ? 1 : 0, HipDeg, ChestDeg, FMath::FindDeltaAngleDegrees(ChestDeg, HipDeg),
 						S.Pelvis.X, S.Pelvis.Y, S.Pelvis.Z,
 						Skel.Note.Shift.X, Skel.Note.Shift.Y, Skel.Note.Shift.Z,
 						Skel.Note.KneeDeg[0], Skel.Note.KneeDeg[1], Skel.Note.ElbowDeg[0], Skel.Note.ElbowDeg[1],
 						Skel.Note.LegShort[0], Skel.Note.LegShort[1], Reach.Weight[1],
 						(Own.TransformPosition(Hold[1]) - PitchFrom).Size(), MotionShown,
-						Reach.At[1].X, Reach.At[1].Y, Reach.At[1].Z, S.Ankle[0].Z, S.Ankle[1].Z);
+						Release.X, Release.Y, Release.Z,
+						S.Ankle[0].Z, S.Ankle[1].Z, *FromRubber(Skel.Note.Hip[0]), *FromRubber(Skel.Note.Knee[0]),
+						*FromRubber(Skel.Note.Elbow[1]), *FromRubber(Hold[1]));
 				}
 			}
 			if (bStagingLog && St.Motion == 1 && !bReset && PlayTime == 0.f)
