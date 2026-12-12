@@ -411,7 +411,6 @@ A procedural world generator (league, divisions, schedule, **parametric ballpark
 ```text
 3D Baseball/
 ├── PLAN.md                         # this file
-├── CLAUDE.md                       # invariants + conventions for AI agents (M0)
 ├── docs/
 │   ├── physics-spec.md             # equations, parameters + citations, golden cases
 │   ├── agent-models.md             # perception, swing, decisions, learned beliefs
@@ -445,7 +444,6 @@ The `bb_agents` ↛ `bb_world` dependency rule makes D1's belief/world split a *
 ## 16. AI-Driven Development Workflow
 
 - **Every change must be checkable headlessly:** unit, golden, property, and snapshot tests; CLI distribution reports; scripted Unreal screenshots for visual checks.
-- **`CLAUDE.md`** holds the invariants (D1–D4, §4), units and frames, the Unreal usage rules (§3.4), and testing expectations. Every AI session loads it.
 - **[TASKS.md](TASKS.md) is the live to-do list.** Update it at the end of every work session.
 - **This decision log is binding.** Reopening a decided item requires the owner.
 - **Specs before code** for the risky subsystems (§19). Implementation then follows the spec, and tests come from the spec's golden cases.
@@ -475,4 +473,3 @@ See [TASKS.md](TASKS.md) for pending decisions and checks.
 ## 19. Specifications
 
 - [Physics](docs/physics-spec.md), [data formats](docs/data-formats.md), [agent models](docs/agent-models.md), [calibration targets](docs/calibration-targets.md), and [rules](docs/rules-spec.md).
-- [CLAUDE.md](CLAUDE.md) covers repository invariants, conventions and workflow.
