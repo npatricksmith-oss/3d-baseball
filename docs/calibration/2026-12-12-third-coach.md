@@ -26,3 +26,14 @@ The saved play's MD5 is `87bc73acbcac8e977241d7194708febe`. It has no recorded b
 | Shortstop receives | 8.807 | −0.848 | Stop | −0.803 | Stop | Stop |
 
 Two runs of the release trace matched byte for byte. This example shows agreement. Separate tests force disagreement through controlled reads and check the actual runner goals over a range of fielding depths and speeds. The game fixture checks advice, serialization and recording parity without requiring a score or hold.
+
+## Verification and local checkpoint
+
+The release simulation at `1923b07` and baseline `9434897` used Cargo 1.100.1, the same lockfile and no optional Rerun viewer. The standard CLI ran 300 games for each seed argument on each build. The [ledger](../metrics-ledger.md) records every required measure. All four runs reported zero rules warnings. The local trace is in `/tmp/coach83/play83.log` and the four local reports are `/tmp/coach83/{base,post}-{0,1000}.log`. The later `2ae34df` adds only a test.
+
+- Four focused unit tests passed, including the private-state check and both outcomes on disagreement with both signs in actual runner goals. The play-83 timeline and recording test passed.
+- `cargo test --offline --locked -p bb_game --test third_coach --test determinism --test crate_graph --no-fail-fast` passed all nine tests (1 + 6 + 2).
+- `cargo test --offline --locked -p bb_game --lib` as part of the regression run gave 383 passed, 4 ignored and one failure. Both fielding isolation checks passed.
+- The failing `a_poor_reader_misses_more_flies_than_a_good_one` draws fly balls from games 0–23. On pristine `9434897`, 43 balls × 4 draws gave grade 20 171 catches and grade 80 172. The candidate selected 42 balls × 4 draws and both grades caught 168. The standalone rerun confirmed the tie. In temporary archives outside the branch, printing each qualifying baseline ball's velocity and spin and substituting those 43 inputs into the candidate test with the same fixed origin, fielders, four draws and assertion restored 171 versus 172. This isolates sample dependence. The branch keeps the fielding test and fielding model unchanged.
+
+**Resume** on `coach/third-7855-83`. Run `cd sim && cargo test --locked -p bb_game --lib a_poor_reader_misses_more_flies_than_a_good_one -- --nocapture` to reproduce the open failure. Ask Nathan whether to pin a stable fly-ball sample separately. Review the same-tick sign and one-spread weight before wider use. No client or umpire work is included.
