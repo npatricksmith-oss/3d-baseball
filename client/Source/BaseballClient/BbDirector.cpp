@@ -3357,6 +3357,13 @@ void ABbDirector::PoseFigure(int32 Slot, const BbActor& A, const BbFrame& Frame,
 	const int32 Position = A.agent & 0x7F;
 	const bool bFielder = (A.agent & 0x80) != 0;
 	const bool bOutfieldApproach = IsOutfielder(A.agent) && In.bPending && !In.bStaged;
+	// Everyone reacts to the batted ball, including men covering a bag or
+	// backing up the catch. Stop at first possession, before any relay.
+	const bool bFirstMove = bFielder && Position >= 3 && Position <= 9 && !In.bStaged && !bReset
+		&& Current.Info.exit_velocity_mps > 0.f && Current.Info.contact_s >= 0.f
+		&& PlayTime >= Current.Info.contact_s + PendingAfterS
+		&& (Catches.IsEmpty() || PlayTime < Catches[0].T)
+		&& (Current.Info.dead_s < 0.f || PlayTime < Current.Info.dead_s);
 	float WantYaw = St.Yaw;
 	if (In.bStaged)
 	{
@@ -3366,7 +3373,7 @@ void ABbDirector::PoseFigure(int32 Slot, const BbActor& A, const BbFrame& Frame,
 	{
 		WantYaw = YawToPlate(Foot);
 	}
-	else if (bOutfieldApproach)
+	else if (bOutfieldApproach || (bFirstMove && (!In.bPending || St.SpeedCm < 40.f)))
 	{
 		// Let him open his shoulders with his steps. While planted he keeps watching
 		// from his ready stance, even when the eventual catch is behind him.
@@ -3609,10 +3616,10 @@ void ABbDirector::PoseFigure(int32 Slot, const BbActor& A, const BbFrame& Frame,
 	// Turns ease on play time, so a pause holds them and fast playback keeps up.
 	const float PreviousYaw = St.Yaw;
 	const float EasedYaw = FMath::RInterpTo(FRotator(0, St.Yaw, 0), FRotator(0, WantYaw, 0), SimDt, Manual || (St.Motion == 4 && In.bThrow) || (St.MotionW > 0.f && St.Motion >= 5) ? 18.f : TurnRate).Yaw;
-	const bool bTurnWithSteps = bOutfieldApproach && !Manual && !bSettle && !In.bThrow
+	const bool bTurnWithSteps = (bOutfieldApproach || bFirstMove) && !Manual && !bSettle && !In.bThrow
 		&& (St.MotionW <= 0.f || St.Motion == 4);
 	St.Yaw = bTurnWithSteps
-		? FMath::FixedTurn(St.Yaw, EasedYaw, Move.Size2D() * OutfieldTurnDegPerCm)
+		? FMath::FixedTurn(St.Yaw, EasedYaw, Move.Size2D() * FieldTurnDegPerCm)
 		: EasedYaw;
 	St.Pos = Foot;
 	// A dive lays him out: tipped forward from the feet over DiveFallS, coming down onto the
