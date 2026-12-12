@@ -108,6 +108,8 @@ public:
 		double LegShort[2]{ 0, 0 };
 		/** How far the trunk was leaned for the arms to reach (FBbReach::Lean), degrees. */
 		double LeanDeg = 0.0;
+		/** Shoulder midpoint ahead of the pelvis along the throw direction, cm. */
+		double ShoulderLead = 0.0;
 	};
 	mutable FSolveNote Note;
 	double LegCm() const { return Thigh + Calf; }

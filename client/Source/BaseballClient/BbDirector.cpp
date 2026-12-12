@@ -3929,6 +3929,12 @@ void ABbDirector::PoseFigure(int32 Slot, const BbActor& A, const BbFrame& Frame,
 			}
 			FVector Hold[2], Wrist[2];
 			Skel.Solve(S, Reach, Coded->PoseLocal, Hold, Wrist);
+			if (bStagingLog && St.Motion == 4 && In.bThrow && !bReset)
+			{
+				UE_LOG(LogBb, Display, TEXT("BB_FIELDTHROW play=%u agent=0x%03x t=%.3f quick=%.2f lead_cm=%.1f front_knee_deg=%.1f front_short_cm=%.1f shown=%.2f"),
+					Current.Info.play_index, A.agent, In.ThrowT, In.ThrowQuick, Skel.Note.ShoulderLead,
+					Skel.Note.KneeDeg[0], Skel.Note.LegShort[0], MotionShown);
+			}
 			if (St.Motion == 4)
 			{
 				// The ball he has: in the glove's pocket as he takes it, then in his hand.

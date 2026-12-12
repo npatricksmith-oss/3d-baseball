@@ -297,6 +297,7 @@ void FBbSkeleton::Solve(const FBbStick& S, const FBbReach& Reach, TArray<FTransf
 		// (Not far, and not far down: a man reaching does not sit down to do it. For a batter
 		// with Lean > 0, never sink the pelvis to reach or the braced front knee buckles.)
 		Shift.Z = FMath::Max(Shift.Z, Lean > 0.0 ? -0.5 : -14.0);
+		Note.ShoulderLead = ShoulderMid.Y - PelvisAt.Y;
 		Shift = Shift.GetClampedToMaxSize(24.0);
 		if (Shift.IsNearlyZero(0.01))
 		{
