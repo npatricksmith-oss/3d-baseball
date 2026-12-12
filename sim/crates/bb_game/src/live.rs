@@ -4643,10 +4643,24 @@ fn step_toward(pos: Vec3, vel: Vec3, target: Vec3, a: &FielderAttrs, early: bool
     }
     // Speeding up in his direction of motion follows the speed law; slowing (braking at most
     // `BRAKE`) and turning (at most `a_lat`) take what the change needs, up to those limits.
+    // When the target is behind his current velocity (`u < 0`), decompose in the target frame
+    // `(dir, w)` as `closed_gap` does: brake the across-target velocity `w` at `BRAKE` so it
+    // shrinks to zero while reversing `u` toward `dir` (stopping cleanly instead of kicking
+    // sideways at `a_lat` into a circular spin).
     let delta = dir * want - vel;
     let speed = vel.norm();
     let acc = if speed < 1e-6 {
         delta * (1.0 / a.tau_a)
+    } else if vel.dot(dir) < 0.0 {
+        let u = vel.dot(dir);
+        let w_vec = vel - dir * u;
+        let w = w_vec.norm();
+        // Matches `closed_gap`'s target-frame turning law (BRAKE when w = 0, a_lat when w > 0).
+        let a_u = if w > 1e-6 { a.a_lat } else { BRAKE };
+        let du = want - u;
+        let acc_u = if du >= 0.0 { a_u.min(du / DT) } else { -(BRAKE.min(-du / DT)) };
+        let acc_w = if w < 1e-12 { Vec3::ZERO } else { w_vec * -(BRAKE.min(w / DT) / w) };
+        dir * acc_u + acc_w
     } else {
         let vh = vel * (1.0 / speed);
         let dpar = delta.dot(vh);
@@ -15034,6 +15048,58 @@ mod tests {
         assert!((took - expect).abs() < 0.05, "took {took:.3} s, expected {expect:.3} s");
         assert!((run_time_from(5.0, -7.0, a.speed, a.tau_a) - expect).abs() < 1e-6);
         assert!((farthest - 49.0 / 9.5).abs() < 0.1, "carried {farthest:.2} m");
+    }
+
+    // Owner observation (2026-12-11): a fielder moving at 2.5 m/s whose target flips behind him
+    // (150° off his heading) brakes his sideways drift monotonically to zero and reverses cleanly
+    // instead of kicking sideways at `a_lat` into a tight circular spin (before this fix, the
+    // heading swept continuously through ~150° while speed stayed above 1.1 m/s).
+    #[test]
+    fn a_fielder_reversing_direction_does_not_spin_in_a_circle() {
+        let a = FielderAttrs::average(CF);
+        let mut pos = Vec3::ZERO;
+        let mut vel = Vec3::new(0.0, 2.5, 0.0);
+        let target = Vec3::new(-3.0, -5.0, 0.0); // ~149° off +Y
+        let mut min_speed = f64::INFINITY;
+        let mut prev_yaw: Option<f64> = None;
+        let mut max_arc_deg: f64 = 0.0;
+        let mut cur_arc_deg: f64 = 0.0;
+        let mut reached_s = f64::NAN;
+        let dir0 = target.normalized();
+        let mut prev_w = (vel - dir0 * vel.dot(dir0)).norm();
+        for k in 1..=300 {
+            (pos, vel) = step_toward(pos, vel, target, &a, false, 0.0, f64::INFINITY);
+            let spd = vel.norm();
+            min_speed = min_speed.min(spd);
+            let to = target - pos;
+            if to.norm() > 0.5 && vel.dot(to) < 0.0 {
+                let d_now = to.normalized();
+                let w_now = (vel - d_now * vel.dot(d_now)).norm();
+                assert!(w_now <= prev_w + 0.05, "step {k}: across-target drift grew ({prev_w:.3} -> {w_now:.3} m/s)");
+                prev_w = w_now;
+            }
+            if spd > 0.9 {
+                let yaw = m::atan2(vel.y, vel.x);
+                if let Some(py) = prev_yaw {
+                    let mut d = (yaw - py).to_degrees();
+                    while d > 180.0 { d -= 360.0; }
+                    while d < -180.0 { d += 360.0; }
+                    cur_arc_deg += d.abs();
+                    max_arc_deg = max_arc_deg.max(cur_arc_deg);
+                }
+                prev_yaw = Some(yaw);
+            } else if spd < 0.5 {
+                prev_yaw = None;
+                cur_arc_deg = 0.0;
+            }
+            if (target - pos).norm() <= REACH {
+                reached_s = k as f64 * DT;
+                break;
+            }
+        }
+        assert!(reached_s < 2.0, "reached target promptly ({reached_s:.2} s)");
+        assert!(min_speed < 0.5, "slowed through a plant/stop during 149° reversal (min_speed={min_speed:.2} m/s)");
+        assert!(max_arc_deg < 45.0, "no continuous spin arc while moving > 0.9 m/s (max_arc={max_arc_deg:.1}°)");
     }
 
     // agent-models §5.3: a fielder at 7 m/s whose target swings 90° carries on the old way
