@@ -360,12 +360,10 @@ void ABbDirector::BeginPlay()
 	BallShadow->SetActorHiddenInGame(true);
 	Bat->SetActorHiddenInGame(true);
 
-	Camera = GetWorld()->SpawnActor<ACameraActor>(ToUE(-9, 136, 16), FRotator::ZeroRotator);
-	ShownCam = 0;
-	Camera->GetCameraComponent()->SetFieldOfView(PitchCamFov);
+	Camera = GetWorld()->SpawnActor<ACameraActor>();
+	SetPitchCamera();
 	Camera->GetCameraComponent()->bConstrainAspectRatio = false;
 	// Exposure and the grade are the park's, for every camera (ABbPark::BuildLights).
-	CamLook = ToUE(0, 6, 1.0);
 	Camera->SetActorRotation((CamLook - Camera->GetActorLocation()).Rotation());
 	if (APlayerController* PC = GetWorld()->GetFirstPlayerController())
 	{
@@ -4114,6 +4112,14 @@ void ABbDirector::PoseFigure(int32 Slot, const BbActor& A, const BbFrame& Frame,
 	}
 }
 
+void ABbDirector::SetPitchCamera()
+{
+	ShownCam = 0;
+	Camera->SetActorLocation(ToUE(-9, 136, 16));
+	CamLook = ToUE(0, 6, 1.0);
+	Camera->GetCameraComponent()->SetFieldOfView(PitchCamFov);
+}
+
 void ABbDirector::UpdateCamera(const BbFrame& Frame, float DeltaSeconds)
 {
 	UCameraComponent* C = Camera->GetCameraComponent();
@@ -4178,10 +4184,7 @@ void ABbDirector::UpdateCamera(const BbFrame& Frame, float DeltaSeconds)
 	{
 		if (Want != ShownCam)
 		{
-			ShownCam = Want;
-			Camera->SetActorLocation(ToUE(-9, 136, 16));
-			CamLook = ToUE(0, 6, 1.0);
-			C->SetFieldOfView(PitchCamFov);
+			SetPitchCamera();
 		}
 		Camera->SetActorRotation((CamLook - Camera->GetActorLocation()).Rotation());
 		return;
