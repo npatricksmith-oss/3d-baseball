@@ -506,7 +506,8 @@ void ABbDirector::BeginPlay()
 	}
 	bStagingLog = FParse::Param(Cmd, TEXT("BbStagingLog"));
 	bMotionShots = FParse::Param(Cmd, TEXT("BbMotionShots"));
-	bSwingStrip = FParse::Param(Cmd, TEXT("BbSwingStrip"));
+	bSwingLineup = FParse::Param(Cmd, TEXT("BbSwingLineup"));
+	bSwingStrip = bSwingLineup || FParse::Param(Cmd, TEXT("BbSwingStrip"));
 	if (bSwingStrip)
 	{
 		Speed = FMath::Max(Speed, 8.f);
@@ -1994,9 +1995,18 @@ void ABbDirector::NotePitch()
 		// Use the same hand-turn distinction as the swing viewer. Contact takes priority.
 		const int32 Kind = !BatNote.bSwing ? 2 : bHit ? 0 : BatNote.PeakTurnDeg < 65.f ? 3 : 1;
 		// A walk or hit by pitch sends him to first before he can recover.
-		if (!bSwingStripDone[Kind] && !bWalk && Current.Info.pitch_call != 7)
+		const bool bWanted = bSwingLineup
+			? BatNote.PeakTurnDeg >= 65.f && !LineupSeen.Contains(Current.Info.batter)
+			: !bSwingStripDone[Kind];
+		if (bWanted && !bWalk && Current.Info.pitch_call != 7)
 		{
 			SwingStripKind = Kind;
+			if (bSwingLineup)
+			{
+				LineupSeen.Add(Current.Info.batter);
+				UE_LOG(LogBb, Display, TEXT("BB_LINEUP batter=%u style=%s left=%d play=%u"),
+					Current.Info.batter, BatNote.Style.Name, BatNote.bLeftBox, Current.Info.play_index);
+			}
 		}
 		if (SwingStripKind >= 0)
 		{
@@ -5043,6 +5053,7 @@ void ABbDirector::Tick(float DeltaSeconds)
 		{
 			static const TCHAR* Kinds[] = { TEXT("hit"), TEXT("whiff"), TEXT("take"), TEXT("check") };
 			static const TCHAR* Angles[] = { TEXT("side"), TEXT("pitcher"), TEXT("catcher"), TEXT("top") };
+			const float Landmarks[] = { -0.30f, 0.055f, 0.21f, BatNote.ContactLookT, BatNote.EndT };
 			if (SwingStripAngle == 4)
 			{
 				const float TakeEnd = (PitchEndT >= 0.f ? PitchEndT : 0.45f) + 0.22f;
@@ -5051,17 +5062,20 @@ void ABbDirector::Tick(float DeltaSeconds)
 					: BatNote.EndT + (SwingStripKind == 1 ? BatHoldS : 0.f) + BatReturnS;
 				SwingStripAngle = 0;
 				++SwingStripFrame;
-				if (SwingStripT >= EndAt)
+				if (bSwingLineup ? SwingStripFrame >= UE_ARRAY_COUNT(Landmarks) : SwingStripT >= EndAt)
 				{
 					UE_LOG(LogBb, Display, TEXT("BB_SWINGSTRIP done kind=%s frames=%d"), Kinds[SwingStripKind], SwingStripFrame);
 					bSwingStripDone[SwingStripKind] = true;
 					SwingStripKind = -1;
-					if (bSwingStripDone[0] && bSwingStripDone[1] && bSwingStripDone[2] && bSwingStripDone[3])
+					if (bSwingLineup ? LineupSeen.Num() == 18 : bSwingStripDone[0] && bSwingStripDone[1] && bSwingStripDone[2] && bSwingStripDone[3])
 					{
 						BenchSeconds = FMath::Max(BenchSeconds, (float)Wall + 1.5f);
 					}
 				}
-				SwingStripT = (SwingStripFrame - 30) * 0.01f;
+				else
+				{
+					SwingStripT = bSwingLineup ? Landmarks[SwingStripFrame] : (SwingStripFrame - 30) * 0.01f;
+				}
 			}
 			SwingStripCamAngle = SwingStripAngle;
 			if (SwingStripKind >= 0 && PlayTime >= SwingStripT)
@@ -5072,7 +5086,8 @@ void ABbDirector::Tick(float DeltaSeconds)
 					const int32 Ms = (SwingStripFrame - 30) * 10;
 					const FString MsTag = Ms < 0 ? FString::Printf(TEXT("m%03d"), -Ms) : FString::Printf(TEXT("p%03d"), Ms);
 					const FString Name = FPaths::Combine(FPaths::ProjectSavedDir(), TEXT("Shots"),
-						FString::Printf(TEXT("swingstrip_%s_%s_%03d_%sms.png"), Kinds[SwingStripKind], Angles[SwingStripAngle], SwingStripFrame, *MsTag));
+						bSwingLineup ? FString::Printf(TEXT("lineup_%u_%s_%d.png"), Current.Info.batter, Angles[SwingStripAngle], SwingStripFrame)
+						: FString::Printf(TEXT("swingstrip_%s_%s_%03d_%sms.png"), Kinds[SwingStripKind], Angles[SwingStripAngle], SwingStripFrame, *MsTag));
 					FScreenshotRequest::RequestScreenshot(Name, false, false);
 					SwingStripSettle = 0;
 					++SwingStripAngle;
@@ -6037,14 +6052,14 @@ void ABbDirector::Tick(float DeltaSeconds)
 					: (In.contact_s >= 0.f ? TEXT("CONTACT") : (BatNote.PeakTurnDeg < 65.f ? TEXT("CHECK SWING") : TEXT("WHIFF")));
 				const int32 Ms = FMath::RoundToInt(PlayTime * 1000.f);
 				const FString MsStr = Ms >= 0 ? FString::Printf(TEXT("+%03d ms"), Ms) : FString::Printf(TEXT("-%03d ms"), -Ms);
-				Hud->Replay = FString::Printf(TEXT("SWING VIEWER  |  %s  |  t = %s  |  %.2fx%s  |  Play #%u (%s %s)  |  %s"),
+				Hud->Replay = FString::Printf(TEXT("SWING VIEWER  |  %s  |  t = %s  |  %.2fx%s  |  Play #%u (%s %s)  |  %s  |  %s"),
 					AngleNames[FMath::Clamp(SwingViewerAngle, 0, 3)],
 					*MsStr,
 					Speed,
 					bPaused ? TEXT(" [PAUSED]") : TEXT(""),
 					In.play_index,
 					BatNote.bLeftBox ? TEXT("LHB") : TEXT("RHB"),
-					KindStr,
+					KindStr, BatNote.Style.Name,
 					bSwingViewerTakes ? TEXT("SWINGS + TAKES") : TEXT("SWINGS ONLY"));
 				Hud->HomeRunAlpha = 0.f;
 				Hud->SavedCommentTitle.Reset();
@@ -6628,7 +6643,7 @@ void ABbDirector::Finish()
 	}
 	BenchSeconds = 0.f;
 	ShotsLeft = 0;
-	if (bSwingStrip)
+	if (bSwingStrip && !bSwingLineup)
 	{
 		for (int32 Kind = 0; Kind < 4; ++Kind)
 		{

@@ -995,6 +995,9 @@ private:
 	bool bStagingLog = false;
 	/** -BbSwingStrip: 10 ms multi-angle capture of contact, full miss, take and checked miss. */
 	bool bSwingStrip = false;
+	/** Comparison mode samples each hitter's first full swing at five landmarks. */
+	bool bSwingLineup = false;
+	TSet<uint16> LineupSeen;
 	bool bSwingStripDone[4] = {};
 	int32 SwingStripKind = -1; // 0 hit, 1 whiff, 2 take, 3 check
 	int32 SwingStripAngle = 0; // 0 side, 1 pitcher, 2 catcher, 3 top

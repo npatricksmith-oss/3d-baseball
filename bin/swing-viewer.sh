@@ -21,4 +21,10 @@ else
   SEED="$1"
   shift
 fi
+# --lineup saves both batting orders side by side at five swing landmarks.
+if [[ "${1:-}" == --lineup ]]; then
+  shift
+  "$HERE/../client/run.sh" "$SEED" -RenderOffscreen -BbSwingLineup "$@"
+  exec python3 "$HERE/../client/compare-swings.py"
+fi
 exec "$HERE/../client/run.sh" "$SEED" -BbSwingViewer "$@"
