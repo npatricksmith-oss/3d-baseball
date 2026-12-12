@@ -562,6 +562,37 @@ mod tests {
         a.1 + (b.1 - a.1) * ((t - a.0) / (b.0 - a.0).max(1e-9))
     }
 
+    #[test]
+    fn close_force_at_second_finishes_the_slide_only_in_playback() {
+        use bb_rules::{Event, Input, OutKind};
+        let mut game = Game::new(7855, true);
+        let step = std::iter::from_fn(|| game.step_pitch()).find(|s| s.play == 113).unwrap();
+        let [call] = step.calls.as_slice() else { panic!("expected one out") };
+        assert!(step.rules_events.iter().any(|e| matches!(e,
+            Event::RunnerOut { runner: 260, base: 2, kind: OutKind::Force })));
+        assert_eq!(call.runner, 260);
+        assert!((call.t_out - 3.5486).abs() < 0.001);
+        assert!(step.facts.iter().any(|f| matches!(f,
+            Input::BaseTouched { t, agent: 261, base: 1, holding_ball: false } if (*t - 4.8153).abs() < 0.001)));
+        assert!(!step.facts.iter().any(|f| matches!(f, Input::BaseTouched { agent: 260, base: 2, .. })));
+        assert!(matches!(step.viz.released.as_slice(), [(_, 133)]));
+        let bag = crate::play::base_pos(2);
+        let bytes = encode(&step, &game.st, &game.rosters);
+        let live = &step.viz.actors.iter().find(|a| a.0 == call.runner).unwrap().1;
+        assert!((live.last().unwrap().1 - bag).norm() > 3.0);
+        let timeline = flatbuffers::root::<tl::PlayTimeline>(&bytes).unwrap();
+        let actor = timeline.actors().unwrap().iter().find(|a| a.agent() == call.runner).unwrap();
+        let track: Vec<_> = actor.root().unwrap().iter().map(|k| {
+            (k.t() as f64, Vec3::new(k.p().x() as f64, k.p().y() as f64, k.p().z() as f64))
+        }).collect();
+        assert!(track.windows(2).all(|w| w[0].0 < w[1].0));
+        assert!((at(&track, call.t_out) - call.at).norm() < 0.001);
+        // NoteSlides checks arrival every 20 ms and measures the preceding 200 ms.
+        let arrival = (178..210).map(|k| k as f64 * 0.02).find(|&t| (at(&track, t) - bag).norm() <= 0.04).unwrap();
+        assert!((at(&track, arrival - 0.1) - at(&track, arrival - 0.3)).norm() / 0.2 >= 5.0);
+        assert!((at(&track, arrival + 0.2) - bag).norm() < 0.001);
+    }
+
     // The owner's causality rule (agent-models §6.1; saved plays seed 58186 78 and 94): a
     // runner's motion before contact cannot depend on whether the pitch is hit. The same game
     // is played twice to the same pitch; in the second the batter's swing is made wild (the
