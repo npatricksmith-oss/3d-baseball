@@ -456,6 +456,7 @@ private:
 		FVector2D From = FVector2D::ZeroVector; // sim frame, metres
 		FVector2D To = FVector2D::ZeroVector;
 		float Depart = 0.f;
+		bool bFinishLead = false; // follow the recorded shuffle for the first ResetLeadLeft seconds
 		/** Cruising speed; he speeds up to it and slows from it at ResetAccelMps2. */
 		float SpeedMps = 0.f;
 	};
@@ -497,6 +498,8 @@ private:
 	bool bReset = false;
 	float ResetTime = 0.f;
 	float ResetDuration = 0.f;
+	/** Seconds of the runners' recorded shuffle still to play when the return begins. */
+	float ResetLeadLeft = 0.f;
 	// The cut at a change of sides (owner, 2026-11-14; to be a game setting): the jog off and
 	// on takes 23-27 s, so the picture stays for SideCutLeadS while the sides start off, fades
 	// to black over SideCutFadeS, skips the middle of the jog, holds the between-innings card

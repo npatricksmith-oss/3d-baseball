@@ -2449,6 +2449,9 @@ bool ABbDirector::StartReset(const FBbPlay& Next)
 	{
 		return false;
 	}
+	// StartReset can overlap the tail of a routine pitch. From still names the endpoints
+	// so any change from today's lead to the next one starts where the sim leaves him.
+	ResetLeadLeft = FMath::Max(0.f, Current.Info.duration_s - PlayTime);
 	NoteBat(Next, NextBatNote);
 	auto Find = [](const BbFrame& F, uint16 Agent) -> const BbActor*
 	{
@@ -2537,6 +2540,11 @@ bool ABbDirector::StartReset(const FBbPlay& Next)
 		// Someone already on the field with a real way to go turns toward it before he sets
 		// off; a short move is a shuffle and needs no turn.
 		M.Depart = bTurns && Dist >= ShuffleMaxM ? ResetTurnS : 0.f;
+		M.bFinishLead = ResetLeadLeft > 0.f && !(M.Agent & 0x80) && M.Agent != Current.Info.batter;
+		if (M.bFinishLead)
+		{
+			M.Depart += ResetLeadLeft;
+		}
 		Movers.Add(M);
 		CarryFigure(Old, I, A.agent);
 	}
@@ -2626,8 +2634,8 @@ bool ABbDirector::StartReset(const FBbPlay& Next)
 	bSideCutJumped = false;
 	if (bStagingLog)
 	{
-		UE_LOG(LogBb, Display, TEXT("BB_RESET play=%u side_change=%d staying=%d leaving=%d duration=%.2f throw_at=%.2f"),
-			Next.Info.play_index, bSideChange ? 1 : 0, Movers.Num(), Leaving, ResetDuration, ResetThrower >= 0 ? ResetThrowAt : -1.f);
+		UE_LOG(LogBb, Display, TEXT("BB_RESET play=%u side_change=%d staying=%d leaving=%d duration=%.2f throw_at=%.2f lead_left=%.3f"),
+			Next.Info.play_index, bSideChange ? 1 : 0, Movers.Num(), Leaving, ResetDuration, ResetThrower >= 0 ? ResetThrowAt : -1.f, ResetLeadLeft);
 	}
 	return true;
 }
@@ -2820,6 +2828,8 @@ void ABbDirector::ResetFrame(float T, BbFrame& Out, bool& bBallShown) const
 	Out.n_actors = Movers.Num();
 	Out.holder = -1;
 	Out.release_in_s = -1.f;
+	BbFrame Leads;
+	const bool bLeads = T < ResetLeadLeft && Sim->Sample(Current, Current.Info.duration_s - ResetLeadLeft + T, Leads);
 	for (int32 I = 0; I < Movers.Num(); ++I)
 	{
 		const FResetMover& M = Movers[I];
@@ -2830,6 +2840,18 @@ void ABbDirector::ResetFrame(float T, BbFrame& Out, bool& bBallShown) const
 		Out.actors[I].agent = M.Agent;
 		Out.actors[I].pos[0] = P.X;
 		Out.actors[I].pos[1] = P.Y;
+		if (bLeads && M.bFinishLead)
+		{
+			// Reset slots follow the next pitch. Match by player, never by slot.
+			for (uint32 J = 0; J < Leads.n_actors; ++J)
+			{
+				if (Leads.actors[J].agent == M.Agent)
+				{
+					Out.actors[I] = Leads.actors[J];
+					break;
+				}
+			}
+		}
 	}
 	FVector B = ResetBallTo;
 	bBallShown = false;
@@ -5240,7 +5262,14 @@ void ABbDirector::Tick(float DeltaSeconds)
 					}
 					if (bShow && bReset && I < Movers.Num())
 					{
-						In = StagedInput(Movers[I], ResetTime);
+						if (Movers[I].bFinishLead && ResetTime < ResetLeadLeft)
+						{
+							In.bLeading = true;
+						}
+						else
+						{
+							In = StagedInput(Movers[I], ResetTime);
+						}
 						In.bToPlate = NextBatNote.bBat && (Movers[I].Agent & 0x80) == 0 && FVector2D::DistSquared(Movers[I].To, NextBatNote.Spot) < 0.04;
 						if (ResetThrower >= 0 && I != ResetThrower && (A.agent & 0xFF) == 0x81)
 						{
@@ -6200,6 +6229,13 @@ void ABbDirector::Tick(float DeltaSeconds)
 			bReplay = false;
 			UE_LOG(LogBb, Display, TEXT("BB_REPLAY end play=%u"), Current.Info.play_index);
 		}
+		// The runner's return to his primary lead can extend a taken pitch by several
+		// seconds. Let the catcher throw during it. Keep plate appearances that ended,
+		// contact, and replays on their original clock.
+		const uint8 Call = Current.Info.pitch_call;
+		const bool bCountContinues = (Call == 1 && Before.balls < 3) || ((Call == 2 || Call == 3) && Before.strikes < 2);
+		const float ResetAt = !bReplay && bCountContinues && PitchEndT >= 0.f && Current.Info.contact_s < 0.f
+			? CrouchUntil : Current.Info.duration_s + HoldAfter;
 		if (bSwingViewer)
 		{
 			// Handoff and looping handled above; never run walk-back resets in swing-viewer mode.
@@ -6243,7 +6279,7 @@ void ABbDirector::Tick(float DeltaSeconds)
 				NextPlay = FBbPlay();
 			}
 		}
-		else if (PlayTime >= Current.Info.duration_s + HoldAfter && NextPlay.bValid && !bSaveOpen)
+		else if (PlayTime >= ResetAt && NextPlay.bValid && !bSaveOpen)
 		{
 			// The next pitch was already in hand when a replay began: stage the walk to it again.
 			if (!bFoulOut && StartReset(NextPlay))
@@ -6257,7 +6293,7 @@ void ABbDirector::Tick(float DeltaSeconds)
 				NextPlay = FBbPlay();
 			}
 		}
-		else if (PlayTime >= Current.Info.duration_s + HoldAfter && bPending && Pending.IsReady() && !bSaveOpen)
+		else if (PlayTime >= ResetAt && bPending && Pending.IsReady() && !bSaveOpen)
 		{
 			FBbPlay Next = Pending.Get();
 			bPending = false;
