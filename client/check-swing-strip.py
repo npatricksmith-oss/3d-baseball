@@ -9,6 +9,12 @@ if "BB_RESULT" not in log:
 
 for index, kind in enumerate(("hit", "whiff", "take", "check")):
     start = re.search(rf"BB_SWINGSTRIP start kind={index} .*? end=([-\d.]+) peak_turn=([\d.]+)", log)
+    if start and "play=169 " in start[0] and kind == "check":
+        # The bat is still loaded at 300 ms. The hips may lead, but mustn't
+        # have made a half swing while the hands are at the shoulder.
+        early = re.search(r"BB_SWINGPOSE kind=3 t=0.300 .*? hip=([-\d.]+)", log)
+        if not early or float(early[1]) > 15:
+            raise SystemExit("Early check opened during the load")
     done = re.search(rf"BB_SWINGSTRIP done kind={kind} frames=(\d+)", log)
     if not start or not done:
         raise SystemExit(f"Missing {kind} strip")

@@ -1833,6 +1833,7 @@ void ABbDirector::NoteBat(const FBbPlay& Play, FBatNote& Out) const
 	// real swing from a gentle pre-swing load by barrel angular speed (> 5 rad/s) or pitch call.
 	// (The bat's track runs on past the play's end on a swing and a miss: the play ends at the
 	// catch, the swing at its finish. Read all of it, or he stops with his arms out.)
+	constexpr float LoadEndS = 0.22f;
 	const float Until = 1.5f;
 	const bool bCallSwing = Play.Info.contact_s >= 0.f || Play.Info.pitch_call == 3 || Play.Info.pitch_call == 4 || Play.Info.pitch_call == 5 || Play.Info.pitch_call == 6;
 	float FirstFastT = -1.f, MaxAngRate = 0.f, MaxAngRateT = 0.f, LastMove = 0.f;
@@ -1852,12 +1853,14 @@ void ABbDirector::NoteBat(const FBbPlay& Play, FBatNote& Out) const
 		const FVector Ax = (Tip - K).GetSafeNormal();
 		const float AngRate = FMath::Acos(FMath::Clamp((float)(Ax | PrevAx), -1.f, 1.f)) / 0.005f;
 		const bool bMoved = (K - ToUE(Prev.bat_knob)).SizeSquared() > 1e-4 || (Tip - ToUE(Prev.bat_tip)).SizeSquared() > 1e-4;
-		if (AngRate > MaxAngRate)
+		// A steep stance can turn faster than 5 rad/s during the universal load
+		// (seed 7, play 169). Search for launch only after PRE_SWING_LOAD_S.
+		if (T > LoadEndS && AngRate > MaxAngRate)
 		{
 			MaxAngRate = AngRate;
 			MaxAngRateT = T;
 		}
-		if (FirstFastT < 0.f && AngRate > 5.0f)
+		if (T > LoadEndS && FirstFastT < 0.f && AngRate > 5.0f)
 		{
 			FirstFastT = T - 0.005f;
 		}
@@ -1921,7 +1924,7 @@ void ABbDirector::NoteBat(const FBbPlay& Play, FBatNote& Out) const
 			// (Still: this sample and the one before it. The track is in 5 ms steps, and one
 			// step read twice shows as a moment of no motion.)
 			const bool bStill = Sm.AngRate < 0.25f && (I == 0 || Samples[I - 1].AngRate < 0.25f);
-			if (bStill || Sm.T < Out.StartT - 0.13f || Sm.T < 0.20f)
+			if (bStill || Sm.T < Out.StartT - 0.13f || Sm.T < LoadEndS)
 			{
 				break;
 			}
