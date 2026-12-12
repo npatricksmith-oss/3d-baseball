@@ -2315,8 +2315,8 @@ void ABbDirector::NoteCatches()
 			break;
 		}
 	}
-	// Only step off first on a final reception. If the sim still has him moving
-	// (for example, carrying the ball to the bag) follow that track instead.
+	// A final throw to a man set on first. The sim can start his shuffle
+	// off the bag after the catch. Keep the plant fixed as his root moves.
 	if (!Catches.IsEmpty())
 	{
 		FCatchNote& Last = Catches.Last();
@@ -2325,20 +2325,21 @@ void ABbDirector::NoteCatches()
 			SampleDrawn(Current, Last.T, Take) && SampleDrawn(Current, End, Finish) &&
 			Finish.holder == Last.Agent)
 		{
-			for (uint32 I = 0; I < Take.n_actors; ++I)
+			const BbPark& Pk = Sim->Park();
+			const FVector2D First(Pk.bases[0][0], Pk.bases[0][1]);
+			auto FromFirst = [&](const BbFrame& F)
 			{
-				if (Take.actors[I].agent != Last.Agent)
+				for (uint32 I = 0; I < F.n_actors; ++I)
 				{
-					continue;
-				}
-				for (uint32 J = 0; J < Finish.n_actors; ++J)
-				{
-					if (Finish.actors[J].agent == Last.Agent)
+					const BbActor& A = F.actors[I];
+					if (A.agent == Last.Agent)
 					{
-						Last.bFinishFirst = (ToUE(Take.actors[I].pos) - ToUE(Finish.actors[J].pos)).Size2D() < 5.0;
+						return FVector2D::Distance(First, FVector2D(A.pos[0], A.pos[1]));
 					}
 				}
-			}
+				return TNumericLimits<double>::Max();
+			};
+			Last.bFinishFirst = FromFirst(Take) < 0.05 && FromFirst(Finish) <= BagStandM;
 		}
 	}
 	// Which throws are quick tosses: a short feed to the next man to take the ball.
@@ -3904,10 +3905,11 @@ void ABbDirector::PoseFigure(int32 Slot, const BbActor& A, const BbFrame& Frame,
 				{
 					Fi.GloveAt = Own.InverseTransformPosition(In.CatchAt);
 					Fi.Glove = FMath::SmoothStep(-GloveOutS, -GloveThereS, In.CatchDt) * (1.f - FMath::SmoothStep(GloveStayS, GloveInS, In.CatchDt));
-					if (In.bBag && St.SpeedCm < BagStillCmps)
+					if (In.bBag && St.SpeedCm < (In.bFinishFirst && In.CatchDt > 0.f ? SettleMaxCmps : BagStillCmps))
 					{
 						Fi.BagAt = Own.InverseTransformPosition(In.BagAt);
 						Fi.Bag = 1.f;
+						Fi.bFinalFirst = In.bFinishFirst;
 						if (In.bFinishFirst && In.bHolds)
 						{
 							Fi.StepT = In.CatchDt;
@@ -3958,10 +3960,11 @@ void ABbDirector::PoseFigure(int32 Slot, const BbActor& A, const BbFrame& Frame,
 				// One over his head he leaves his feet for.
 				Fi.Lower = FMath::Max3(Fi.Lower, Fi.Glove * (1.f - FMath::SmoothStep(45.f, 95.f, (float)Fi.GloveAt.Z)), Fi.Glove * FMath::SmoothStep(0.f, 8.f, (float)BbMotion::JumpForCm(Fi.GloveAt.Z)));
 				Coded->LowerWeight = Fi.Lower;
-				S = BbMotion::Field(Fi, Skel, GroundOwn, Reach, Pocket);
+				FVector Landing = FVector::ZeroVector;
+				S = BbMotion::Field(Fi, Skel, GroundOwn, Reach, Pocket, Landing);
 				if (Fi.StepT >= 0.5f && Fi.Lower >= 1.f)
 				{
-					const FVector Step = Own.TransformVector(S.Ankle[0] - FBbStick{}.Ankle[0]);
+					const FVector Step = Own.TransformVector(Landing);
 					St.BagStepM = FVector2D(Step.Y, Step.X) / 100.0;
 				}
 			}

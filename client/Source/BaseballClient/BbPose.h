@@ -226,6 +226,7 @@ namespace BbMotion
 		float Bag = 0.f;
 		/** Seconds after a final long reach at first, negative for no step through. */
 		float StepT = -1.f;
+		bool bFinalFirst = false;
 		/** He has the ball: hands together in front of him. */
 		float Carry = 0.f;
 		/** The throw, toward +Y: seconds from the sim's release, and how much of it shows. */
@@ -248,7 +249,7 @@ namespace BbMotion
 	 *  the throw. OutReach puts the glove's pocket on GloveAt; the caller adds the throwing
 	 *  hand's reach to the sim's release point (ThrowReach). OutPocket: which way the glove's
 	 *  fingers point, the ball sitting BallInMittCm that way from the wrist. */
-	FBbStick Field(const FFieldIn& In, const FBbSkeleton& Skel, const FBbMotionGround& Ground, FBbReach& OutReach, FVector& OutPocket);
+	FBbStick Field(const FFieldIn& In, const FBbSkeleton& Skel, const FBbMotionGround& Ground, FBbReach& OutReach, FVector& OutPocket, FVector& OutLanding);
 	/** How much of the sim's release point the throwing hand takes at T: all of it at 0. */
 	float ThrowReach(float T);
 	/** How far he rises on his toes (feet still down) for a ball just beyond his reach, cm. */

@@ -1096,7 +1096,7 @@ namespace
 	}
 }
 
-FBbStick BbMotion::Field(const FFieldIn& In, const FBbSkeleton& Skel, const FBbMotionGround& Ground, FBbReach& OutReach, FVector& OutPocket)
+FBbStick BbMotion::Field(const FFieldIn& In, const FBbSkeleton& Skel, const FBbMotionGround& Ground, FBbReach& OutReach, FVector& OutPocket, FVector& OutLanding)
 {
 	const int32 L = 0, R = 1;
 	// Standing easy, and down and set as the pitch is thrown: feet wide, knees bent, the
@@ -1195,6 +1195,12 @@ FBbStick BbMotion::Field(const FFieldIn& In, const FBbSkeleton& Skel, const FBbM
 			const FVector2D FromBag(In.GloveAt.X - In.BagAt.X, In.GloveAt.Y - In.BagAt.Y);
 			const double D = FromBag.Size();
 			Stretch = FMath::Clamp((double)In.Bag, 0.0, 1.0) * Smooth(BagStretchFromCm, BagStretchFromCm + 50.0, D) * (1.0 - Smooth(180.0, 235.0, In.GloveAt.Z));
+			if (In.bFinalFirst)
+			{
+				// Even a high throw across first needs a stride. Keep him
+				// upright and leave jumping receptions to the regular pose.
+				Stretch = FMath::Max(Stretch, Smooth(50.0, 75.0, D) * (1.0 - Smooth(180.0, 225.0, In.GloveAt.Z)));
+			}
 			if (Stretch > 0.0)
 			{
 				const FVector U(FromBag.X / D, FromBag.Y / D, 0.0);
@@ -1257,12 +1263,13 @@ FBbStick BbMotion::Field(const FFieldIn& In, const FBbSkeleton& Skel, const FBbM
 		OutReach.Weight[L] = (float)(FMath::Clamp((double)In.Glove, 0.0, 1.0) * (1.0 - Throw));
 		const FBbStick Standing = S;
 		S = Mix(S, G, Smooth(0.0, 1.0, In.Glove));
-		if (In.StepT >= 0.f && Stretch >= 1.0 && (In.GloveAt - In.BagAt).Size2D() >= 160.0)
+		if (In.StepT >= 0.f && Stretch >= 1.0 && (In.GloveAt - In.BagAt).Size2D() >= 120.0)
 		{
 			// He already secured the throw. Keep the lead shoe planted, lift the
 			// trailing foot off the bag and bring it up alongside. The hands still
 			// close together on the ordinary transfer clock.
 			const FVector Step = G.Ankle[L] - Standing.Ankle[L];
+			OutLanding = Step;
 			const double Lift = Smooth(0.10, 0.48, In.StepT);
 			const double Rise = Smooth(0.10, 0.50, In.StepT);
 			S.Ankle[L] = G.Ankle[L];
