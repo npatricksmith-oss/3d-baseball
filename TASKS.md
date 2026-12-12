@@ -30,6 +30,7 @@ Status: `[ ]` not started · `[~]` partly done · `[?]` needs an owner decision
 ## Owner's items first (2026-12-11)
 
 - [ ] **Owner's saved plays** (observations.md). 67906: 31 upright throws; 22 stretch; 25 pause; 23 camera. 7855: sim 141 (diagnosed), 113 infield; 83 coach's stop/go; 44, 91, 92, 64, 153, 3, 198; client 103, 58, 6 bat; 9, 2, 42, 54.
+- [ ] **Client fielder early-spin facing** (observations.md, 2026-12-11; laptop session): `BbDirector.cpp` `PendingAfterS` is still `0.3 s` (fielders start at `0.15 s`) and only locks facing for the one catching fielder, so other fielders can still turn on slow early shuffles (`>0.9 m/s`).
 - Built 2026-12-06, not yet watched: wall catch (25424/106), ball shadow, the stretch, bat to the plate, home run camera. Left: thrower and runners time a force to the bag, not the stretch (0.06 s); nobody on deck; [wall-catch](docs/reviews/2026-12-06-codex-wall-catch-review.md) and [stretch](docs/reviews/2026-12-06-codex-stretch-review.md) review P3s.
 
 ---
