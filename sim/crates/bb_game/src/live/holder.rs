@@ -57,7 +57,7 @@ impl Sim<'_> {
         let cut = self.cut_seen(Some(by), fd.pos, base);
         let release = |target: Vec3, at: f64| {
             let su = self.set_up_for(by, target);
-            let t = at.max(fd.up_at + su.earliest_s);
+            let t = at.max(fd.up_at + su.earliest_s).max(self.carry_touch_ready(by, target));
             (t, self.throw_speed(by, target, su.hurry(t - fd.up_at)) * su.speed_mult(su.hurry(t - fd.up_at)))
         };
         // With a cutoff man in the throw it must pass him low enough to be cut (agent-models
@@ -87,7 +87,7 @@ impl Sim<'_> {
             v + miss_via < d + miss_direct
         });
         let leg = if through { self.f[relay.unwrap()].pos } else { base_pos(base) };
-        let at_set = (fd.up_at + self.set_up_for(by, leg).set_s).max(self.t);
+        let at_set = (fd.up_at + self.set_up_for(by, leg).set_s).max(self.carry_touch_ready(by, leg)).max(self.t);
         let receiver = self.receiver_for(by, base);
         // When the man covering a force base gets there: he crosses it unless he is early for
         // the throw by *his* belief of it (agent-models §5.3, §5.5), which the holder works out
@@ -124,16 +124,34 @@ impl Sim<'_> {
             return None;
         }
         let runner_at = self.t + runner_eta(BASE_L - batter.s, batter.v);
-        let (next_holder, release_at, speed) = if option.base == 2 {
-            // A double-play pivot at second, by the same model as the world's (agent-models
-            // §5.5), from what the holder sees.
+        let (next_holder, release_at, speed) = if option.carry && !fd.pivot_wait_bag {
+            // A carrier who fielded the ball keeps his original setup clock while running to
+            // the bag and owes only the plant and turn from his motion at the touch (no fresh
+            // pivot or catch-to-release transfer; agent-models §5.5–§5.6, dp-cover review P2-2).
+            let bag = base_pos(option.base);
+            let to = base_pos(1) - bag;
+            let turn = fd.face.map(|face| throwing::turn_extra_s(face, to, fd.a.throws)).unwrap_or(0.0);
+            let footwork = throwing::footwork_s(fd.catch_vel, to, fd.took_diving);
+            let drift = if fd.took_diving { f64::INFINITY } else { throwing::off_line_mps(fd.catch_vel, to) };
+            let su = if fd.relayed { SetUp::relay(fd.set_base, throwing::exchange_footwork_s(fd.catch_vel, to, fd.took_diving)) } else { SetUp::routine(fd.set_base, fd.set_quick, turn, footwork).with_drift(drift) };
+            let vel_at_bag = if (bag - fd.pos).norm() < BAG_TOUCH_M {
+                fd.vel
+            } else {
+                Vec3::new(bag.x - fd.pos.x, bag.y - fd.pos.y, 0.0).normalized() * m::sqrt(2.0 * BRAKE * BAG_TOUCH_M)
+            };
+            let post_touch = carry_touch_extra_s(vel_at_bag, fd.face, to, fd.a.throws);
+            let release_at = (option.ball_at + post_touch).max(fd.up_at + su.earliest_s);
+            (by, release_at, self.throw_speed(by, base_pos(1), su.hurry(release_at - fd.up_at)) * su.speed_mult(su.hurry(release_at - fd.up_at)))
+        } else if option.base == 2 {
+            // A double-play pivot at second (a thrown feed, or a feed receiver stepping onto
+            // second to start his pivot), by the same model as the world's (agent-models §5.5).
             let pivot = if option.carry { by } else { option.receiver };
             let pf = &self.f[pivot];
             let bag = base_pos(2);
             let approach = Vec3::new(bag.x - pf.pos.x, bag.y - pf.pos.y, 0.0).normalized();
             // He gets the bag at the later of the feed's arrival and his own arrival there, by
-            // the movement he will make (`cover_reach`, timed to this feed); a carrier brakes
-            // onto it at √(2·BRAKE·0.6 m) at the touch radius.
+            // the movement he will make (`cover_reach`, timed to this feed); a feed receiver
+            // stepping onto it brakes at √(2·BRAKE·BAG_TOUCH_M) at the touch radius.
             let (t_bag, arriving) = if (bag - pf.pos).norm() < BAG_TOUCH_M {
                 (option.ball_at, None)
             } else if option.carry {
@@ -143,15 +161,6 @@ impl Sim<'_> {
                 (option.ball_at.max(t_touch), (t_touch + 0.3 >= option.ball_at).then_some(v_touch))
             };
             (pivot, self.pivot_release(pivot, fd.pos, t_bag, arriving), THROW_EFFORT * pf.a.arm)
-        } else if option.carry {
-            // The carrier still has the same setup clock after touching the bag.
-            let to = base_pos(1) - base_pos(option.base);
-            let turn = fd.face.map(|face| throwing::turn_extra_s(face, to, fd.a.throws)).unwrap_or(0.0);
-            let footwork = throwing::footwork_s(fd.catch_vel, to, fd.took_diving);
-            let drift = if fd.took_diving { f64::INFINITY } else { throwing::off_line_mps(fd.catch_vel, to) };
-            let su = if fd.relayed { SetUp::relay(fd.set_base, throwing::exchange_footwork_s(fd.catch_vel, to, fd.took_diving)) } else { SetUp::routine(fd.set_base, fd.set_quick, turn, footwork).with_drift(drift) };
-            let release_at = option.ball_at.max(fd.up_at + su.earliest_s);
-            (by, release_at, self.throw_speed(by, base_pos(1), su.hurry(release_at - fd.up_at)) * su.speed_mult(su.hurry(release_at - fd.up_at)))
         } else {
             let next = &self.f[option.receiver];
             (option.receiver, option.ball_at + RELAY_TRANSFER_FRAC * next.a.transfer_quick, THROW_EFFORT * next.a.arm)

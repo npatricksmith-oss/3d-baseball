@@ -2474,6 +2474,10 @@ struct Fielder {
     /// The bag he is carrying the ball to (agent-models §5.5 A4), so that abandoning the
     /// carry for a throw or for no play brakes him instead of leaving him running at it.
     carry_to: Option<u8>,
+    /// The carrier's force-bag touch (`(t, vel, face)`), so his throw on to the next base
+    /// owes the plant and turn from his motion at the bag without a fresh transfer (dp-cover
+    /// review P2-2).
+    carry_touch: Option<(f64, Vec3, Option<Vec3>)>,
     /// Holding the ball and waiting on a teammate to get to the bag he means to throw to: the
     /// base and the man he calls to it (agent-models §5.7). Private until published; the man
     /// acts on it only when he hears it (`Sim::heed_requests`).
@@ -2960,6 +2964,25 @@ fn end_pivot_wait(f: &mut Fielder) {
 /// second, agent-models §5.5); a throw to third or home is an ordinary throw.
 fn pivot_throw(fd: &Fielder, tgt: Vec3) -> bool {
     fd.pivot && (tgt - base_pos(1)).norm() < 5.0
+}
+
+/// Time for a carrier who already has the ball in hand to stride, cock his arm and release
+/// a throw after touching a force base, before any braking away from the target or extra
+/// turn, s (agent-models §5.5–§5.6) [E, biomechanics: ~0.15–0.18 s plant-to-release plus
+/// ~0.08–0.10 s stride off the bag].
+const CARRY_THROW_S: f64 = 0.25;
+
+/// Extra time a carrier who has just touched a force base owes before releasing a throw
+/// along `to_target`, beyond his original catch-to-release clock (agent-models §5.5–§5.6,
+/// dp-cover review P2-2): he already transferred the ball while running to the bag, so he
+/// owes no fresh catch-to-release transfer (`pivot_s` or `transfer`), only the stride and
+/// throw (`CARRY_THROW_S`), braking any velocity away from the next base
+/// (`away_mps / BRAKE_MPS2`), and any positive turn from his running heading.
+fn carry_touch_extra_s(vel: Vec3, face: Option<Vec3>, to_target: Vec3, throws: bb_observe::Hand) -> f64 {
+    let plant = throwing::away_mps(vel, to_target) / throwing::BRAKE_MPS2;
+    let heading = (m::hypot(vel.x, vel.y) > PIVOT_FACE_MIN_MPS).then(|| Vec3::new(vel.x, vel.y, 0.0)).or(face);
+    let turn = heading.map(|f| throwing::turn_extra_s(f, to_target, throws).max(0.0)).unwrap_or(0.0);
+    CARRY_THROW_S + plant + turn
 }
 
 /// Distance covered toward a goal in time `t` by a fielder whose velocity has the component
@@ -8862,6 +8885,7 @@ impl<'a> Sim<'a> {
                 // back at the spot he planned (which a running catch has carried him past).
                 fd.target = stop_point(fd);
                 fd.carry_to = None;
+                fd.carry_touch = None;
                 (fd.pivot, fd.pivot_wait_bag, fd.relayed) = (false, false, false);
                 // No longer racing the ball: he brakes onto that spot.
                 fd.t_int = f64::INFINITY;
@@ -11226,6 +11250,9 @@ impl<'a> Sim<'a> {
                 let pending = self.r.iter().enumerate().any(|(k, r)| !r.out && !r.scored && self.forced(k) && r.start + 1 == base && r.s < base as f64 * BASE_L - 0.1)
                     || self.r.iter().any(|r| !r.out && r.start == base && r.s > base as f64 * BASE_L + 0.1);
                 if pending && !self.out.facts.iter().any(|f| matches!(f, Input::BaseTouched { agent, base: bb, holding_ball: true, .. } if *agent == fd.id && *bb == base)) {
+                    if self.f[by].carry_to == Some(base) && !self.f[by].pivot {
+                        self.f[by].carry_touch = Some((self.t, fd.vel, fd.face));
+                    }
                     self.emit(Input::BaseTouched { t: self.t, agent: fd.id, base, holding_ball: true });
                     if self.done {
                         return;
@@ -11367,7 +11394,7 @@ impl<'a> Sim<'a> {
         // there sooner (not when it would wait for the man covering the bag anyway).
         let su = self.set_up_for(by, leg);
         let since = self.t - fd.up_at;
-        if since < su.earliest_s {
+        if since < su.earliest_s || self.t < self.carry_touch_ready(by, leg) {
             return;
         }
         if since < su.set_s {
@@ -11752,6 +11779,16 @@ impl<'a> Sim<'a> {
         }
     }
 
+    /// Earliest release time imposed by a carrier's force touch on a bag before throwing to
+    /// `tgt` (agent-models §5.5–§5.6): `NEG_INFINITY` when he has not just carried to a bag.
+    fn carry_touch_ready(&self, by: usize, tgt: Vec3) -> f64 {
+        let fd = &self.f[by];
+        match fd.carry_touch {
+            Some((t_touch, vel, face)) => t_touch + carry_touch_extra_s(vel, face, tgt - fd.pos, fd.a.throws),
+            None => f64::NEG_INFINITY,
+        }
+    }
+
     /// Fielder `by`'s set-up for a throw to ground point `tgt` with the ball he holds: the
     /// turn from the way he faced taking it, and the footwork he owes if he took it moving
     /// away or diving (agent-models §5.5).
@@ -11865,6 +11902,7 @@ impl<'a> Sim<'a> {
         let mut r = rng(self.inp.seed, self.inp.play, fd.id, Purpose::ThrowExecution, fd.throws);
         self.f[by].throws += 1;
         self.f[by].jog_in = false;
+        self.f[by].carry_touch = None;
         let su = self.set_up_for(by, tgt);
         let hurry = su.hurry(self.t - fd.up_at);
         // Aim with the thrower's own throw physics (drag and backspin, agent-models §5.5);
@@ -12258,6 +12296,7 @@ fn new_sim<'a>(inp: &'a LiveInput<'a>, st: &'a mut RulesState) -> Sim<'a> {
                 backs: None,
                 peel: None,
                 carry_to: None,
+                carry_touch: None,
                 asks: None,
                 pivot: false,
                 pivot_wait_bag: false,
@@ -18549,7 +18588,7 @@ mod tests {
             (f.pos, f.vel, f.jump, f.role, f.target, f.next_plan, f.err, f.attempts, f.blocked_until, f.ready_at, f.dove, f.lunge),
             (f.t_int, f.int_pt, f.read_at, f.read_ball, f.call, f.shown.clone(), f.last_close_read, f.must_dive_since, f.last_dive_read, f.will_dive.get(), f.throws, f.up_at),
             (f.set_base, f.face, f.catch_vel, f.took_diving, f.catch_stretched, f.backs, f.peel, f.carry_to, f.asks, f.pivot, f.pivot_wait_bag, f.relayed),
-            (f.through.get(), f.air.get(), f.stays.get(), f.cut.get(), f.deep_conv, f.bag_set_since, f.set_quick),
+            (f.through.get(), f.air.get(), f.stays.get(), f.cut.get(), f.deep_conv, f.bag_set_since, f.set_quick, f.carry_touch),
             f.belief.as_ref().map(|p| (p.at(sim.t), p.at(p.t_end()), p.t_end())),
         )
     }
@@ -18681,6 +18720,7 @@ mod tests {
         v.push(("cut".into(), Box::new(move |f: &mut Fielder| f.cut.set(if f.cut.get().0 == gen1 { (0, 0, 0.0) } else { (gen1, 2, f64::NEG_INFINITY) }))));
         v.push(("jump".into(), Box::new(|f: &mut Fielder| f.jump = f.jump + Vec3::new(3.0, -3.0, 0.0))));
         v.push(("carry_to".into(), Box::new(|f: &mut Fielder| f.carry_to = if f.carry_to.is_some() { None } else { Some(4) })));
+        v.push(("carry_touch".into(), Box::new(|f: &mut Fielder| f.carry_touch = if f.carry_touch.is_some() { None } else { Some((10.0, Vec3::new(-4.0, 0.0, 0.0), None)) })));
         v.push(("set_base".into(), Box::new(|f: &mut Fielder| f.set_base += 1.0)));
         v.push(("set_quick".into(), Box::new(|f: &mut Fielder| f.set_quick += 1.0)));
         v.push(("up_at".into(), Box::new(|f: &mut Fielder| f.up_at += 0.5)));
@@ -25402,18 +25442,150 @@ mod tests {
         let (p2, ball_at_1) = carry3.continuation.expect("carry at 3B must use carrier post-touch continuation");
         assert!(p2 > 0.3, "expected continuation throw to 1B, p2={p2}");
         // The carrier has held the ball for a second before the carry, so he is set when he
-        // touches third and throws at once at full speed, the first baseman being on
-        // his bag: the ball reaches first one flight of the 38.8 m throw (+0.05 s handling)
-        // after the touch. A receiver's catch-to-release (0.7 × transfer, the non-carry
-        // branch) would add about 0.45 s (Opus infield-fixes review P3-1: the old bound,
-        // touch + 0.5 s, held for either branch).
+        // touches third and owes only the post-touch stride/throw (`CARRY_THROW_S`, no away
+        // velocity and glove shoulder already open to first) before the 38.8 m flight (+0.05 s
+        // handling) — still well sooner than a receiver's catch-to-release (0.7 × transfer ≈
+        // 0.45 s).
         let fd = &sim.f[B3];
         assert!(carry3.ball_at - fd.up_at > fd.a.transfer + 0.2, "setup: he is set before the touch");
         let flight = throw_time(THROW_EFFORT * fd.a.arm, (base_pos(1) - base_pos(3)).norm());
-        let expect = carry3.ball_at + flight + 0.05;
+        let expect = carry3.ball_at + CARRY_THROW_S + flight + 0.05;
         assert!((ball_at_1 - expect).abs() < 0.02, "ball at first {ball_at_1:.3}, expected {expect:.3} (touch {:.3}, flight {flight:.3})", carry3.ball_at);
-        assert!(RELAY_TRANSFER_FRAC * fd.a.transfer_quick > 0.3, "the branches are told apart");
+        assert!(RELAY_TRANSFER_FRAC * fd.a.transfer_quick > CARRY_THROW_S + 0.15, "the branches are told apart");
         assert!(carry3.value > carry3.p_out * carry3.p_out * carry3.weight, "the continuation is counted: {carry3:#?}");
+    }
+
+    /// Owner's saved play 7855/141: one out, runners on first and second, shortstop fields a
+    /// grounder ~5 m from second while 2B is away and 3B covers third. Because carrying to
+    /// second does not owe a fresh 0.80 s catch-and-transfer pivot after the touch, the
+    /// shortstop steps on second himself and throws to first for the inning-ending 6U-3
+    /// double play instead of throwing to third for a single force out.
+    #[test]
+    fn carrier_at_second_with_runners_on_1st_and_2nd_turns_unassisted_dp_instead_of_throwing_to_third() {
+        const SS: usize = 5;
+        const B1: usize = 2;
+        const B2: usize = 3;
+        const B3: usize = 4;
+        let mut fx = fixture(&[(5, 1), (6, 2)]);
+        fx.st.outs = 1;
+        let mut st = fx.st.clone();
+        let inp = input(&fx, vec![
+            RunnerIn { id: fx.st.batter, base: 0, speed: 8.2, tau_s: bb_agents::running::LEAGUE_TAU_S },
+            RunnerIn { id: 5, base: 1, speed: 8.2, tau_s: bb_agents::running::LEAGUE_TAU_S },
+            RunnerIn { id: 6, base: 2, speed: 8.2, tau_s: bb_agents::running::LEAGUE_TAU_S },
+        ]);
+        let mut sim = new_sim(&inp, &mut st);
+        sim.t = inp.t_contact + 1.25;
+        let ss_id = sim.f[SS].id;
+        sim.emit(Input::BallTouched { t: inp.t_contact + 0.8, what: Touch::Ground { x: -3.5, y: 30.0 } });
+        sim.emit(Input::GloveSecured { t: sim.t, fielder: ss_id, x: -4.7, y: 40.7 });
+        for fd in sim.f.iter_mut() {
+            (fd.vel, fd.role) = (Vec3::ZERO, Role::Idle);
+            fd.target = fd.pos;
+        }
+        held_at(&mut sim, SS, Vec3::new(-4.7, 40.7, 0.0));
+        (sim.f[SS].up_at, sim.f[SS].ready_at) = (sim.t, sim.t);
+        (sim.f[B1].role, sim.f[B1].pos, sim.f[B1].target) = (Role::Cover(1), base_pos(1), base_pos(1));
+        (sim.f[B3].role, sim.f[B3].pos, sim.f[B3].target) = (Role::Cover(3), Vec3::new(-17.0, 27.0, 0.0), base_pos(3));
+        // 2B is still 11 m away from second base.
+        (sim.f[B2].role, sim.f[B2].pos, sim.f[B2].target) = (Role::Cover(2), Vec3::new(11.0, 41.0, 0.0), base_pos(2));
+        (sim.r[0].s, sim.r[0].v, sim.r[0].goal, sim.r[0].direction) = (4.5, 6.1, 1, 1.0);
+        (sim.r[1].s, sim.r[1].v, sim.r[1].goal, sim.r[1].direction) = (BASE_L + 8.4, 4.2, 2, 1.0);
+        (sim.r[2].s, sim.r[2].v, sim.r[2].goal, sim.r[2].direction) = (2.0 * BASE_L + 8.7, 4.2, 3, 1.0);
+
+        sim.holder_act();
+        assert_eq!(sim.f[SS].carry_to, Some(2), "SS must carry to 2nd for the DP rather than throw to 3rd");
+
+        let mut touched_2 = false;
+        let mut threw_to_1 = false;
+        for _ in 0..300 {
+            sim.holder_act();
+            if !touched_2 && sim.r[1].out {
+                touched_2 = true;
+            }
+            if let Ball::Thrown { to_base: 1, .. } = sim.ball {
+                threw_to_1 = true;
+                break;
+            }
+            for k in 0..3 {
+                if !sim.r[k].out {
+                    let goal = sim.r[k].goal as f64 * BASE_L;
+                    sim.r[k].s = (sim.r[k].s + 7.5 * DT).min(goal);
+                }
+            }
+            world_tick(&mut sim);
+        }
+        assert!(touched_2, "SS must step on 2nd to force R1");
+        assert!(threw_to_1, "SS must throw on to 1st to complete the 6U-3 double play");
+    }
+
+    /// Opus dp-cover review P2-2: a carrier running away from first to touch second (4U-3)
+    /// must brake his away momentum before releasing to first, taking measurably longer
+    /// after the touch than a shortstop carrying toward first (6U-3), and the holder's
+    /// continuation estimate must match the world's post-touch release.
+    #[test]
+    fn carrier_running_away_from_first_plants_after_touching_second() {
+        const B1: usize = 2;
+        const B2: usize = 3;
+        const SS: usize = 5;
+        let run_case = |fielder: usize, start_pos: Vec3| -> (f64, f64, f64) {
+            let fx = fixture(&[(5, 1)]);
+            let inp = input(&fx, vec![
+                RunnerIn { id: fx.st.batter, base: 0, speed: 8.2, tau_s: bb_agents::running::LEAGUE_TAU_S },
+                RunnerIn { id: 5, base: 1, speed: 8.2, tau_s: bb_agents::running::LEAGUE_TAU_S },
+            ]);
+            let mut st = fx.st.clone();
+            let mut sim = new_sim(&inp, &mut st);
+            sim.t = 2.0;
+            let fid = sim.f[fielder].id;
+            sim.emit(Input::BallTouched { t: 0.6, what: Touch::Ground { x: start_pos.x, y: start_pos.y - 4.0 } });
+            sim.emit(Input::GloveSecured { t: 1.0, fielder: fid, x: start_pos.x, y: start_pos.y });
+            for fd in sim.f.iter_mut() {
+                (fd.vel, fd.role) = (Vec3::ZERO, Role::Idle);
+                fd.target = fd.pos;
+            }
+            held_at(&mut sim, fielder, start_pos);
+            (sim.f[fielder].up_at, sim.f[fielder].ready_at, sim.f[fielder].face, sim.f[fielder].catch_vel) = (1.0, 1.0, None, Vec3::ZERO);
+            (sim.f[B1].role, sim.f[B1].pos, sim.f[B1].target) = (Role::Cover(1), base_pos(1), base_pos(1));
+            let (b, r1) = (sim.r.iter().position(|r| r.start == 0).unwrap(), sim.r.iter().position(|r| r.start == 1).unwrap());
+            (sim.r[b].s, sim.r[b].v, sim.r[b].goal, sim.r[b].direction) = (BASE_L - 8.2 * 3.2, 8.2, 1, 1.0);
+            (sim.r[r1].s, sim.r[r1].v, sim.r[r1].goal, sim.r[r1].direction) = (BASE_L + 10.0, 8.2, 2, 1.0);
+
+            let carry2 = sim.holder_options(fielder).into_iter().find(|o| o.base == 2 && o.carry).expect("carry option");
+            let est_touch = carry2.ball_at;
+            let est_second = carry2.continuation.expect("carry continuation").1;
+            let mut touched_at = f64::NAN;
+            let mut released_at = f64::NAN;
+            for _ in 0..400 {
+                sim.holder_act();
+                if touched_at.is_nan() && sim.r[r1].out {
+                    touched_at = sim.t;
+                }
+                if released_at.is_nan() && matches!(sim.ball, Ball::Thrown { to_base: 1, .. }) {
+                    assert!(!touched_at.is_nan(), "must touch 2nd before throwing to 1st");
+                    released_at = sim.t;
+                }
+                if !released_at.is_nan() && matches!(sim.ball, Ball::Held { by } if by == B1) {
+                    return (released_at - touched_at, sim.t + 0.05 - touched_at, est_second - est_touch);
+                }
+                for k in [b, r1] {
+                    if !sim.r[k].out {
+                        let goal = sim.r[k].goal as f64 * BASE_L;
+                        sim.r[k].s = (sim.r[k].s + 8.2 * DT).min(goal);
+                    }
+                }
+                world_tick(&mut sim);
+            }
+            panic!("fielder {fielder} never completed throw to 1st");
+        };
+
+        // 2B runs (-1, 0) away from 1st; SS runs (+0.92, -0.39) toward 1st.
+        let (b2_delay, b2_world_dt, b2_est_dt) = run_case(B2, Vec3::new(4.0, 38.8, 0.0));
+        let (ss_delay, ss_world_dt, ss_est_dt) = run_case(SS, Vec3::new(-3.7, 40.4, 0.0));
+        assert!(b2_delay > ss_delay + 0.15, "4U-3 running away from 1st must plant longer than 6U-3 toward 1st: 2B={b2_delay:.3}s SS={ss_delay:.3}s");
+        assert!(b2_delay < 0.70 && ss_delay < 0.40, "neither owes a fresh 0.80 s pivot: 2B={b2_delay:.3}s SS={ss_delay:.3}s");
+        assert!((b2_world_dt - b2_est_dt).abs() < 0.15, "4U-3 post-touch estimate vs world: est={b2_est_dt:.3} world={b2_world_dt:.3}");
+        assert!((ss_world_dt - ss_est_dt).abs() < 0.15, "6U-3 post-touch estimate vs world: est={ss_est_dt:.3} world={ss_world_dt:.3}");
     }
 
     /// The first baseman's own read of where he would field the ball (his intercept, before
