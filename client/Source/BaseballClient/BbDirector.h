@@ -1002,6 +1002,7 @@ private:
 	int32 SwingStripKind = -1; // 0 hit, 1 whiff, 2 take, 3 check
 	int32 SwingStripAngle = 0; // 0 side, 1 pitcher, 2 catcher, 3 top
 	int32 SwingStripFrame = 0;
+	int32 SwingStripLoggedFrame = -1;
 	int32 SwingStripSettle = 0;
 	float SwingStripT = 0.f;
 	/** -BbPitchStrip: multi-angle capture of the pitcher's full delivery (side3b, front, side1b, top)

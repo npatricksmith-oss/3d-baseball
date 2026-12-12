@@ -1,4 +1,4 @@
-"""Check a completed seed 7 -BbSwingStrip run in client/Saved."""
+"""Check a completed -BbSwingStrip run with all four outcomes in client/Saved."""
 import re
 from pathlib import Path
 
@@ -9,7 +9,13 @@ if "BB_RESULT" not in log:
 
 for index, kind in enumerate(("hit", "whiff", "take", "check")):
     start = re.search(rf"BB_SWINGSTRIP start kind={index} .*? end=([-\d.]+) peak_turn=([\d.]+)", log)
-    if start and "play=169 " in start[0] and kind == "check":
+    launch = re.search(r" begin=([-\d.]+) ", start[0]) if start else None
+    if not launch:
+        raise SystemExit(f"Missing {kind} launch timing")
+    begin = float(launch[1])
+    if (kind == "take" and begin != -1) or (kind != "take" and begin < 0.22):
+        raise SystemExit(f"Unexpected {kind} launch during the shared load")
+    if kind == "check" and begin > 0.300:
         # The bat is still loaded at 300 ms. The hips may lead, but mustn't
         # have made a half swing while the hands are at the shoulder.
         early = re.search(r"BB_SWINGPOSE kind=3 t=0.300 .*? hip=([-\d.]+)", log)

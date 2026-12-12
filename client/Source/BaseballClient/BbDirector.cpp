@@ -2020,6 +2020,7 @@ void ABbDirector::NotePitch()
 			SwingStripT = -0.30f;
 			SwingStripAngle = 0;
 			SwingStripFrame = 0;
+			SwingStripLoggedFrame = -1;
 			SwingStripSettle = 0;
 			UE_LOG(LogBb, Display, TEXT("BB_SWINGSTRIP start kind=%d play=%u left=%d begin=%.3f tempo=%.3f launch=%.3f contact=%.3f end=%.3f peak_turn=%.1f"),
 				SwingStripKind, Current.Info.play_index, BatNote.bLeftBox ? 1 : 0, BatNote.BeginT, BatNote.TempoS, BatNote.LaunchT, Current.Info.contact_s, BatNote.EndT, BatNote.PeakTurnDeg);
@@ -4112,11 +4113,9 @@ void ABbDirector::PoseFigure(int32 Slot, const BbActor& A, const BbFrame& Frame,
 				{
 					// -BbSwingStrip: one line of the body's numbers per captured moment, so the
 					// order of the swing (legs, hips, chest, hands) can be read as well as seen.
-					static int32 LoggedKind = -1, LoggedFrame = -1;
-					if (LoggedKind != SwingStripKind || LoggedFrame != SwingStripFrame)
+					if (SwingStripLoggedFrame != SwingStripFrame)
 					{
-						LoggedKind = SwingStripKind;
-						LoggedFrame = SwingStripFrame;
+						SwingStripLoggedFrame = SwingStripFrame;
 						TArray<FTransform> Local;
 						FVector Hold[2], Wrist[2];
 						Skel.Solve(S, Reach, Local, Hold, Wrist);
