@@ -321,6 +321,8 @@ void ABbDirector::BeginPlay()
 		C->SetAnimInstanceClass(UBbPoseAnim::StaticClass());
 		// The director poses the figures; they work their bones out after it has.
 		C->AddTickPrerequisiteActor(this);
+		C->RegisterOnBoneTransformsFinalizedDelegate(
+			FOnBoneTransformsFinalizedMultiCast::FDelegate::CreateUObject(this, &ABbDirector::PlaceCarriedBat, I));
 		// Animate even when a figure is small or briefly off screen: the camera cuts often.
 		C->VisibilityBasedAnimTickOption = EVisibilityBasedAnimTickOption::AlwaysTickPoseAndRefreshBones;
 		F->SetActorHiddenInGame(true);
@@ -2551,7 +2553,12 @@ bool ABbDirector::StartReset(const FBbPlay& Next)
 	float Longest = 0.f;
 	for (const FResetMover& M : Movers)
 	{
-		Longest = FMath::Max(Longest, M.Depart + TravelSeconds((M.To - M.From).Size(), M.SpeedMps, ResetAccelMps2));
+		// If the batter arrives last, he still needs time to take his grip before
+		// the next pitch starts with the bat already in its simulated stance.
+		const float Dist = (M.To - M.From).Size();
+		const bool bArriving = Dist >= 1e-3f && NextBatNote.bBat && (M.Agent & 0x80) == 0
+			&& FVector2D::DistSquared(M.To, NextBatNote.Spot) < 0.04;
+		Longest = FMath::Max(Longest, M.Depart + TravelSeconds(Dist, M.SpeedMps, ResetAccelMps2) + (bArriving ? SetLeadS : 0.f));
 	}
 	// Then whoever is leaving (the retired batter, a runner who scored, the side going in):
 	// they walk to their dugout in figures of their own, through the reset and on into the
@@ -3353,6 +3360,33 @@ void ABbDirector::PlaceBat(const FVector& Knob, const FVector& Tip)
 	}
 }
 
+// The walk and the coded stance blend in bone space. Follow the actual blended
+// wrist after animation, including the frame in which the idle clip replaces the walk.
+void ABbDirector::PlaceCarriedBat(int32 Slot)
+{
+	if (Slot != BatCarrier || !Figures.IsValidIndex(Slot) || Figures[Slot]->IsHidden() || !Bat)
+	{
+		return;
+	}
+	const FTransform Body = Figures[Slot]->GetActorTransform();
+	const FVector Down = Body.TransformVector(CarryAxis).GetSafeNormal();
+	const FVector Wrist = Figures[Slot]->GetSkeletalMeshComponent()->GetSocketLocation(TEXT("hand_r"));
+	FVector Axis = Down;
+	if (CarryLift > 0.0)
+	{
+		const FQuat Raise = FQuat::FindBetweenNormals(Down, (BatTip - BatKnob).GetSafeNormal());
+		Axis = FQuat::Slerp(FQuat::Identity, Raise, CarryLift).RotateVector(Down);
+	}
+	const double Grip = FMath::Lerp(CarryGripCm, BbMotion::GripHighCm * FMath::Abs(Body.GetScale3D().Z), CarryLift);
+	const FVector Knob = Wrist + CarryGripOffset * CarryLift - Axis * Grip;
+	PlaceBat(Knob, Knob + Axis * BatLenCm);
+	if (bStagingLog && (CarryLift > 0.0 || FMath::Fmod(ResetTime, 0.25f) < GetWorld()->GetDeltaSeconds()))
+	{
+		UE_LOG(LogBb, Display, TEXT("BB_BATCARRY agent=0x%03x reset_t=%.3f lift=%.3f knob=(%.1f, %.1f, %.1f) tip_z=%.1f cm"),
+			FigureState[Slot].Agent, ResetTime, CarryLift, Knob.X, Knob.Y, Knob.Z, Knob.Z + Axis.Z * BatLenCm);
+	}
+}
+
 void ABbDirector::ArrangeFigureShot(int32 Step)
 {
 	// A row along the line from second base to centre field, on the outfield grass. The sun
@@ -3561,7 +3595,10 @@ void ABbDirector::PoseFigure(int32 Slot, const BbActor& A, const BbFrame& Frame,
 	// On his way to the plate he has his bat in his hand (placed once the figures are drawn).
 	if (Coded && bMotions && bReset && In.bToPlate && Motion != 3)
 	{
+		// Mirror for the batting side throughout, so the same hand stays on top.
+		bMirror = Bn.bLeftBox;
 		BatCarrier = Slot;
+		CarryLift = 0.0;
 	}
 	// A runner sliding into a base.
 	if (Coded && bMotions && !bFielder && In.bSlide && !bReset)
@@ -4043,6 +4080,14 @@ void ABbDirector::PoseFigure(int32 Slot, const BbActor& A, const BbFrame& Frame,
 			}
 			FVector Hold[2], Wrist[2];
 			Skel.Solve(S, Reach, Coded->PoseLocal, Hold, Wrist);
+			if (In.bToPlate && St.Motion == 3 && MotionShown < 1.f)
+			{
+				// Keep the full pose as the IK target. Only the rendered bat follows
+				// the wrist, sliding down the handle as the second hand joins it.
+				BatCarrier = Slot;
+				CarryLift = MotionShown;
+				CarryGripOffset = Own.TransformVector(Reach.At[1] - Wrist[1]);
+			}
 			if (bStagingLog && St.Motion == 4 && In.bThrow && !bReset)
 			{
 				UE_LOG(LogBb, Display, TEXT("BB_FIELDTHROW play=%u agent=0x%03x t=%.3f quick=%.2f lead_cm=%.1f front_knee_deg=%.1f front_short_cm=%.1f shown=%.2f legs=%.2f speed_cmps=%.1f"),
@@ -4501,6 +4546,7 @@ void ABbDirector::PlaceBallShadow(const BbFrame& Frame, bool bShown)
 
 void ABbDirector::Tick(float DeltaSeconds)
 {
+	BatCarrier = -1;
 	Super::Tick(DeltaSeconds);
 	Wall += DeltaSeconds;
 	++Frames;
@@ -5157,7 +5203,6 @@ void ABbDirector::Tick(float DeltaSeconds)
 			// his hands and moving or waiting to: through the stance and the swing. After the
 			// swing, and between pitches, it is the batter's own to carry (PoseFigure).
 			bBatHeld = false;
-			BatCarrier = -1;
 			bBatSim = !bReset && Frame.has_bat != 0 && (!BatNote.bSwing || PlayTime <= BatNote.EndT);
 			if (bBatSim)
 			{
@@ -5554,22 +5599,8 @@ void ABbDirector::Tick(float DeltaSeconds)
 			{
 				// The loose bat is drawn separately from the fading grip pose.
 				bool bShowBat = bBatHeld || (bBatSim && (BatNote.bSwing || PlayTime < 0.5f));
-				if (!bBatHeld && BatCarrier >= 0 && Figures.IsValidIndex(BatCarrier) && !Figures[BatCarrier]->IsHidden())
-				{
-					// Coming up to bat: the bat in his hand as his arm swings. (A left-handed
-					// thrower is drawn in a mirror, so the right bone is his left hand.) When he
-					// stands in, it comes up to his shoulder from here (PoseFigure).
-					const FTransform Body = Figures[BatCarrier]->GetActorTransform();
-					const FVector Axis = Body.TransformVectorNoScale(FVector(CarryAxis.X * FMath::Sign(Body.GetScale3D().X), CarryAxis.Y, CarryAxis.Z)).GetSafeNormal();
-					BatKnob = Figures[BatCarrier]->GetSkeletalMeshComponent()->GetSocketLocation(TEXT("hand_r")) - Axis * CarryGripCm;
-					BatTip = BatKnob + Axis * BatLenCm;
-					BatHolder = FigureState[BatCarrier].Agent;
-					bBatHeld = bShowBat = true;
-					if (bStagingLog && FMath::Fmod(ResetTime, 0.25f) < DeltaSeconds)
-					{
-						UE_LOG(LogBb, Display, TEXT("BB_BATCARRY after_play=%u agent=0x%03x reset_t=%.2f knob=(%.0f, %.0f, %.0f) tip_z=%.0f cm"), Current.Info.play_index, BatHolder, ResetTime, BatKnob.X, BatKnob.Y, BatKnob.Z, BatTip.Z);
-					}
-				}
+				// The carry is drawn after this frame's bones finish blending.
+				bShowBat |= BatCarrier >= 0;
 				if (!bReset && BatNote.DropT >= 0.f && PlayTime >= BatNote.DropT)
 				{
 					const double Dt = PlayTime - BatNote.DropT;
@@ -5583,7 +5614,7 @@ void ABbDirector::Tick(float DeltaSeconds)
 					}
 				}
 				Bat->SetActorHiddenInGame(!bShowBat);
-				if (bShowBat)
+				if (bShowBat && BatCarrier < 0)
 				{
 					PlaceBat(BatKnob, BatTip);
 				}
