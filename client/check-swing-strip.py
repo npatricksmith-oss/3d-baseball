@@ -13,7 +13,13 @@ for index, kind in enumerate(("hit", "whiff", "take", "check")):
     if not start or not done:
         raise SystemExit(f"Missing {kind} strip")
     times = [round(float(t) * 1000) for t in re.findall(rf"BB_SWINGPOSE kind={index} t=(-?[\d.]+)", log)]
-    if not times or times != list(range(-300, -300 + 10 * int(done[1]), 10)):
+    samples = list(range(-300, -300 + 10 * int(done[1]), 10))
+    # On contact the batter can switch to running after the recorded finish.
+    # Keep checking all four images even when the batting pose no longer applies.
+    if kind == "hit":
+        if not times or times[-1] < round(float(start[1]) * 1000) or times != samples[:len(times)]:
+            raise SystemExit("Incomplete contact through the swing finish")
+    elif not times or times != samples:
         raise SystemExit(f"Missing or misaligned {kind} poses")
     if kind in ("whiff", "check"):
         if (float(start[2]) < 65) != (kind == "check"):
@@ -23,11 +29,11 @@ for index, kind in enumerate(("hit", "whiff", "take", "check")):
         expected = 990 if kind == "whiff" else 750
         if not expected <= recovery <= expected + 10:
             raise SystemExit(f"{kind} stopped {recovery} ms after the bat track")
-    for frame, t in enumerate(times):
+    for frame, t in enumerate(samples):
         tag = f"m{-t:03}" if t < 0 else f"p{t:03}"
         for angle in ("side", "pitcher", "catcher", "top"):
             path = saved / "Shots" / f"swingstrip_{kind}_{angle}_{frame:03}_{tag}ms.png"
             with path.open("rb") as f:
                 if f.read(8) != b"\x89PNG\r\n\x1a\n":
                     raise SystemExit(f"Invalid screenshot {path}")
-    print(f"{kind}: {len(times)} poses × 4 views through {times[-1]} ms")
+    print(f"{kind}: {len(times)} poses, {len(samples)} samples × 4 views through {samples[-1]} ms")
