@@ -1204,19 +1204,34 @@ FBbStick BbMotion::Field(const FFieldIn& In, const FBbSkeleton& Skel, const FBbM
 			if (Stretch > 0.0)
 			{
 				const FVector U(FromBag.X / D, FromBag.Y / D, 0.0);
-				const FVector Rear = FVector(In.BagAt.X, In.BagAt.Y, 0.0) + U * BagToeCm;
+				// On first the heel can use the near edge of the 18-inch bag.
+				const double Plant = In.bFinalFirst ? 22.0 : BagToeCm;
+				const FVector Rear = FVector(In.BagAt.X, In.BagAt.Y, 0.0) + U * Plant;
 				// How much of the full stretch the ball asks for, from his back foot.
 				const double Long = FMath::Clamp((D - BagToeCm - 100.0) / 95.0, 0.0, 1.0);
 				const double Out = 15.0 + 63.0 * Long;
 				// The back leg nearly straight from the bag to the hip.
 				const double Leg = 0.97 * Skel.LegCm();
-				const double Hip = BagHighCm + Skel.AnkleCm() + FMath::Sqrt(FMath::Max(Leg * Leg - Out * Out, 0.0));
+				const double RearHip = BagHighCm + Skel.AnkleCm() + FMath::Sqrt(FMath::Max(Leg * Leg - Out * Out, 0.0));
+				const double Hip = In.bFinalFirst ? FMath::Min(RearHip, Skel.AnkleCm() + FMath::Sqrt(Leg * Leg - 42.0 * 42.0 - 64.0)) : RearHip;
 				FBbStick T = G;
 				T.Pelvis = Rear + U * Out + FVector(0.0, 0.0, FMath::Max(Hip, 44.0));
 				T.PelvisFwd = U;
 				T.PelvisUp = FVector(0, 0, 1) + U * (0.25 * Long);
 				T.ChestUp = FVector(0, 0, 1) + U * (0.25 + 0.75 * Long);
 				T.ChestFwd = U + FVector(0, 0, -0.2 - 0.5 * Long);
+				if (In.bFinalFirst)
+				{
+					// Turn the glove shoulder toward the throw and reach along
+					// the forearm, so the solver need not drag the hips after it.
+					const FVector Side(U.Y, -U.X, 0.0);
+					const FVector Forward = T.ChestFwd.GetSafeNormal();
+					T.ChestUp = FVector::CrossProduct(Side, Forward);
+					T.ChestFwd = Forward - Side * 1.5;
+					const FVector Shoulder = T.Pelvis + T.ChestUp * 45.0;
+					Point = FMath::Lerp(Point, (In.GloveAt - Shoulder).GetSafeNormal(), Stretch).GetSafeNormal();
+					G.Fingers[L] = T.Fingers[L] = OutPocket = Point;
+				}
 				T.Ankle[R] = FVector(Rear.X, Rear.Y, BagHighCm);
 				T.Toe[R] = U;
 				T.Knee[R] = U * 0.4 + FVector(0, 0, -1);
