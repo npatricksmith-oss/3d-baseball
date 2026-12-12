@@ -3425,7 +3425,9 @@ void ABbDirector::PoseFigure(int32 Slot, const BbActor& A, const BbFrame& Frame,
 	// A man settling under a ball or stepping to a throw, short of a run, squares up to it:
 	// he faces the ball and his feet are the pose's. (At a run he takes it going away.)
 	const bool bSettle = In.bCatch && In.CatchDt < 0.15f && St.SpeedCm < SettleMaxCmps;
-	St.Lower = FMath::FInterpConstantTo(St.Lower, (St.SpeedCm < 60.f || bSettle) && !(In.bStaged && In.bMoving) ? 1.f : 0.f, SimDt, 1.f / 0.25f);
+	constexpr float StandCmps = 60.f;
+	constexpr float LegBlendS = 0.25f;
+	St.Lower = FMath::FInterpConstantTo(St.Lower, (St.SpeedCm < StandCmps || bSettle) && !(In.bStaged && In.bMoving) ? 1.f : 0.f, SimDt, 1.f / LegBlendS);
 	if (Coded && bMotions && bFielder && In.DiveSince < 0.f)
 	{
 		if (Position == 1 && !bReset && PlayTime < BbMotion::DeliveryEndS)
@@ -3750,7 +3752,11 @@ void ABbDirector::PoseFigure(int32 Slot, const BbActor& A, const BbFrame& Frame,
 					// before the walk switches to idle and changes the hip height under him.
 					if (!In.bStaged)
 					{
-						const float Plant = 1.f - FMath::SmoothStep(60.f, SettleMaxCmps, St.SpeedCm);
+						const float Slow = 1.f - FMath::SmoothStep(StandCmps, SettleMaxCmps, St.SpeedCm);
+						// Load on the stride, then give the legs back to the walk at
+						// the normal blend rate as soon as the ball leaves his hand.
+						const float Load = FMath::SmoothStep(-0.32f, -0.14f, In.ThrowT);
+						const float Plant = Slow * Load * (1.f - FMath::Clamp(In.ThrowT / LegBlendS, 0.f, 1.f));
 						Fi.Lower = FMath::Max(Fi.Lower, Fi.Throw * (1.f - Fi.Quick) * Plant);
 					}
 					if (In.bThrowFrom)

@@ -45,6 +45,12 @@ def check(log):
             change = abs(float(b["front_knee_deg"]) - float(a["front_knee_deg"]))
             if dt > 0.045 or change > 720 * dt + 1:
                 sys.exit(f"{agent} discontinuous plant: {a}, {b}")
+        if agent == "0x184":
+            # He steps away after the relay. By 0.30 s the walk must be
+            # carrying the legs again, as in the original replay.
+            step = min(poses, key=lambda p: abs(float(p["t"]) - 0.30))
+            if abs(float(step["t"]) - 0.30) > 0.03 or float(step["legs"]) > 0.25:
+                sys.exit(f"Relay man held the plant into his walk: {step}")
         print(f"{agent} shoulder lead {lead} cm, follow-through {follow['lead_cm']} cm")
 
 
