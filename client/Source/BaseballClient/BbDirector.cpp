@@ -1953,13 +1953,13 @@ void ABbDirector::NotePitch()
 	const bool bWalk = Current.Info.pitch_call == 1 && Before.balls == 3;
 	const bool bHitAway = Current.Info.exit_velocity_mps > 0.f && Current.Info.contact_s >= 0.f
 		&& Current.Info.pitch_call != 5 && BatNote.EndT >= Current.Info.contact_s;
-	BbFrame Last;
+	BbFrame Departure;
 	if (BatNote.bBat && !bSwingViewer && !bSwingStrip && (bHitAway || bWalk)
-		&& Sim->Sample(Current, Current.Info.duration_s, Last))
+		&& Sim->Sample(Current, Current.Info.duration_s, Departure))
 	{
-		for (uint32 I = 0; I < Last.n_actors; ++I)
+		for (uint32 I = 0; I < Departure.n_actors; ++I)
 		{
-			const BbActor& A = Last.actors[I];
+			const BbActor& A = Departure.actors[I];
 			if (A.agent != Current.Info.batter || FVector2D::DistSquared(BatNote.Spot, FVector2D(A.pos[0], A.pos[1])) < 0.25)
 			{
 				continue;
