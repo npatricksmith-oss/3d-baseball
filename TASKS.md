@@ -1,6 +1,6 @@
 # Task List
 
-**Last updated:** 2026-12-11
+**Last updated:** 2026-12-12
 
 What is next and open:
 
@@ -15,7 +15,7 @@ Status: `[ ]` not started · `[~]` partly done · `[?]` needs an owner decision
 
 ---
 
-## Resume here (2026-12-11)
+## Resume here (2026-12-12)
 
 **State.** Unified carrier double-play continuation and post-touch plant (`work/carry-dp-choice`, 7855/141 and dp-cover P2-2): a fielder carrying to second no longer charges a phantom 0.80 s catch-and-transfer pivot after the touch, and both world and estimate charge the stride/throw plus away-from-first braking and turn. Runs 3.33 [3.42]; GB .253 [.253], LD .603 [.602], FB .059 [.062]. Earlier today: bat drops on contact and walks (7855/58, 6), first-step turns (7855/26), low-speed reversal straight-stop, spin + drag flight tracking (67906/10), popup call priority (7855/26, 28), dive-back fix (67906/17).
 
@@ -29,7 +29,7 @@ Status: `[ ]` not started · `[~]` partly done · `[?]` needs an owner decision
 
 ## Owner's items first (2026-12-11)
 
-- [ ] **Owner's saved plays** (observations.md). 67906: 22 stretch; 25 pause; 23 camera. 7855: sim 113 infield; 83 coach's stop/go; 44, 91, 92, 64, 153, 3, 198; client 103 bat; 9, 54. Bat drop follow-up: hit-by-pitch reaction, reset cleanup, malformed finish poses (bat-drop review).
+- [ ] **Owner's saved plays** (observations.md). 67906: 22 stretch; 25 pause; 23 camera. 7855: sim 113 infield; 83 coach's stop/go; 44, 91, 92, 64, 153, 3, 198; client 103 bat; 9. Bat drop follow-up: hit-by-pitch reaction, reset cleanup, malformed finish poses (bat-drop review).
 - Built 2026-12-06, not yet watched: wall catch (25424/106), ball shadow, the stretch, bat to the plate, home run camera. Left: thrower and runners time a force to the bag, not the stretch (0.06 s); nobody on deck; [wall-catch](docs/reviews/2026-12-06-codex-wall-catch-review.md) and [stretch](docs/reviews/2026-12-06-codex-stretch-review.md) review P3s.
 
 ---

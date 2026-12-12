@@ -595,10 +595,10 @@ namespace
 		switch (Call)
 		{
 		case 1: return BbLook::HudBall;
-		case 2: return BbLook::HudClose;
+		case 2: case 3: return BbLook::HudClose; // called or swinging strike
+		case 4: case 5: return BbLook::HudGold; // foul or foul tip
 		case 6: return BbLook::HudInPlay;
-		case 7: return BbLook::HudDim;
-		default: return BbLook::HudGold; // swinging strike, foul, foul tip
+		default: return BbLook::HudDim; // hit batter or unknown
 		}
 	}
 
@@ -649,7 +649,7 @@ void BbHud::DrawZone(ABbHUD& Hud, float S, const FBbZoneInfo& Zone)
 	}
 	// The key.
 	struct FKeyItem { uint8 Call; const TCHAR* Name; };
-	static const FKeyItem Keys[4] = { { 1, TEXT("Ball") }, { 2, TEXT("Called strike") }, { 3, TEXT("Swing, foul") }, { 6, TEXT("In play") } };
+	static const FKeyItem Keys[4] = { { 1, TEXT("Ball") }, { 2, TEXT("Strike") }, { 4, TEXT("Foul") }, { 6, TEXT("In play") } };
 	for (int32 I = 0; I < 4; ++I)
 	{
 		const float KX = X0 + ZonePad + (I % 2) * (W - 2.f * ZonePad) * 0.5f;

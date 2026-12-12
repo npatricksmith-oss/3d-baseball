@@ -204,7 +204,7 @@ Game seed 7855, played on the build of 2026-12-08 (`19cb21b8`).
 - [x] Seed 7855, play 28: "same issue. 2nd baseman should call off other fielders." *Fixed 2026-12-11 (`work/popup-call-priority`): see play 26 above.*
 - [x] Seed 7855, play 42: "zoom in 2x further on the outfield zooms." *Done 2026-12-11. The closest view on this play is now twice as close (36.5° to 18.7°). It opens again on the throw to show the runners.*
 - [ ] Seed 7855, play 44: "A. Camera jumped from player to player during the ball's roll to the outfield. B. Unclear why the outfielder throws to third base." *Saved play kept (2026-12-08); not looked at yet.*
-- [ ] Seed 7855, play 54: "in the "zone" pitch display, balls should be blue, strikes red, and balls in play green." *Saved play kept (2026-12-08); not looked at yet.*
+- [x] Seed 7855, play 54: "in the "zone" pitch display, balls should be blue, strikes red, and balls in play green." *2026-12-12. Both called and swinging strikes are red. Fouls stay gold.*
 - [x] Seed 7855, play 58: "batter carried bat down the 1st base line. He should drop it at home base when hit." *Done 2026-12-11. He lets go at the end of the swing, even on this foul he runs out. The bat stays by the box as he heads to first.*
 - [ ] Seed 7855, play 64: "the first baseman's momentum should take him towards the thrower after he stretches." *Saved play kept (2026-12-08); not looked at yet.*
 - [ ] Seed 7855, play 83: "1. Have the umpire call  safe as soon as he sees the runner is safe. 2. Have the Third base coach decide if the runner should "go". The coach needs to signal stop or go. The runner should decide to listen to the coach or not." *Saved play kept (2026-12-08); not looked at yet.*
