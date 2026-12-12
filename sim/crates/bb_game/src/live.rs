@@ -17592,32 +17592,30 @@ mod tests {
     // harder, running end of the plays of docs/calibration/2026-11-15-outfield-read.md), each
     // played with four sets of read draws: an outfield of grade 20 catches fewer than one of
     // grade 80. Perfect hands (`input`), so only the read differs. The balls are batted balls
-    // from games 0–23 and carry their simulated spins.
+    // from games 0–23 on 9434897, launch angle 25–60 degrees. Freeze their
+    // velocity and spin so unrelated changes to game progression cannot replace
+    // the sample. Keep checking the flight geometry at the original contact point.
     #[test]
     fn a_poor_reader_misses_more_flies_than_a_good_one() {
         let fx = fixture(&[]);
         let home = home_positions();
+        let inputs = include!("../tests/fixtures/read_flies.rs");
         let mut flies = Vec::new();
-        for seed in 0..24 {
-            let mut g = crate::game::Game::new(seed, false);
-            while let Some(step) = g.step_pitch() {
-                let (Some((_, la, _)), Some(path)) = (step.record.batted, &step.batted) else { continue };
-                let Some(bb_physics::ground::Segment::Flight { tr, .. }) = path.segments.first() else { continue };
-                if !(25.0..60.0).contains(&la.to_degrees()) {
-                    continue;
-                }
-                let ball = BallState { r: Vec3::new(0.0, 0.5, 1.0), ..tr.first().s };
-                let mut inp = hit(&fx, ball.v);
-                inp.ball = ball;
-                let mut st = fx.st.clone();
-                let sim = new_sim(&inp, &mut st);
-                let Ball::Free { path, .. } = &sim.ball else { unreachable!() };
-                let Some((t, x, y)) = path.first_bounce() else { continue };
-                let near = (6..9).map(|i| m::hypot(home[i].x - x, home[i].y - y)).fold(f64::INFINITY, f64::min);
-                if t - inp.t_contact >= 3.5 && (18.0..28.0).contains(&near) && path.walls.is_empty() {
-                    flies.push(ball);
-                }
-            }
+        for ([vx, vy, vz], [wx, wy, wz]) in inputs {
+            let ball = BallState {
+                r: Vec3::new(0.0, 0.5, 1.0),
+                v: Vec3::new(vx, vy, vz),
+                w: Vec3::new(wx, wy, wz),
+            };
+            let mut inp = hit(&fx, ball.v);
+            inp.ball = ball;
+            let mut st = fx.st.clone();
+            let sim = new_sim(&inp, &mut st);
+            let Ball::Free { path, .. } = &sim.ball else { unreachable!() };
+            let (t, x, y) = path.first_bounce().expect("fly lands in the park");
+            let near = (6..9).map(|i| m::hypot(home[i].x - x, home[i].y - y)).fold(f64::INFINITY, f64::min);
+            assert!(t - inp.t_contact >= 3.5 && (18.0..28.0).contains(&near) && path.walls.is_empty());
+            flies.push(ball);
         }
         assert!(flies.len() >= 40, "{} flies", flies.len());
         let catches = |grade: f64| {
