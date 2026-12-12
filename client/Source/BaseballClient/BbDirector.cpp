@@ -1985,17 +1985,11 @@ void ABbDirector::NotePitch()
 	if (bSwingStrip && Current.bValid && BatNote.bBat)
 	{
 		const bool bHit = Current.Info.contact_s >= 0.f;
-		if (BatNote.bSwing && bHit && !bSwingStripDone[0])
+		// Use the same hand-turn distinction as the swing viewer. Contact takes priority.
+		const int32 Kind = !BatNote.bSwing ? 2 : bHit ? 0 : BatNote.PeakTurnDeg < 65.f ? 3 : 1;
+		if (!bSwingStripDone[Kind])
 		{
-			SwingStripKind = 0;
-		}
-		else if (BatNote.bSwing && !bHit && !bSwingStripDone[1])
-		{
-			SwingStripKind = 1;
-		}
-		else if (!BatNote.bSwing && !bSwingStripDone[2])
-		{
-			SwingStripKind = 2;
+			SwingStripKind = Kind;
 		}
 		if (SwingStripKind >= 0)
 		{
@@ -4089,7 +4083,7 @@ void ABbDirector::PoseFigure(int32 Slot, const BbActor& A, const BbFrame& Frame,
 						: FMath::Min(CheckClockShare * (FMath::Min(PlayTime, Bn.EndT) - Bn.BeginT), CheckClockMost * Bn.TempoS);
 				}
 				S = BbMotion::Swing(Sw, Skel, Ground, Reach);
-				if (bSwingStrip && !bReset && SwingStripKind >= 0)
+				if (bSwingStrip && !bReset && SwingStripKind >= 0 && PlayTime == SwingStripT)
 				{
 					// -BbSwingStrip: one line of the body's numbers per captured moment, so the
 					// order of the swing (legs, hips, chest, hands) can be read as well as seen.
@@ -5034,51 +5028,48 @@ void ABbDirector::Tick(float DeltaSeconds)
 				}
 			}
 		}
-		// -BbSwingStrip: 10 ms multi-angle capture (side, pitcher, top) of first hit, whiff, and take.
-		int32 SwingStripCamAngle = SwingStripAngle;
+		// Advance only after the top view has rendered. The camera, actor visibility and
+		// pose log below all need the same kind and frame as the screenshot request.
 		if (bSwingStrip && !bReset && Current.bValid && SwingStripKind >= 0)
 		{
-			const float TakeEnd = (PitchEndT >= 0.f ? PitchEndT : 0.45f) + 0.22f;
-			const float SwingEnd = BatNote.EndT + (BatNote.PeakTurnDeg >= 65.f ? 0.14f : 0.12f);
-			const float EndAt = FMath::Min(SwingStripKind < 2 ? SwingEnd : TakeEnd, Current.Info.duration_s + HoldAfter - 0.05f);
-			if (PlayTime >= SwingStripT)
+			static const TCHAR* Kinds[] = { TEXT("hit"), TEXT("whiff"), TEXT("take"), TEXT("check") };
+			static const TCHAR* Angles[] = { TEXT("side"), TEXT("pitcher"), TEXT("catcher"), TEXT("top") };
+			if (SwingStripAngle == 4)
+			{
+				const float TakeEnd = (PitchEndT >= 0.f ? PitchEndT : 0.45f) + 0.22f;
+				const float EndAt = SwingStripKind == 2 ? TakeEnd
+					: SwingStripKind == 0 ? BatNote.EndT + (BatNote.PeakTurnDeg >= 65.f ? 0.14f : 0.12f)
+					: BatNote.EndT + (SwingStripKind == 1 ? BatHoldS : 0.f) + BatReturnS;
+				SwingStripAngle = 0;
+				++SwingStripFrame;
+				if (SwingStripT >= EndAt)
+				{
+					UE_LOG(LogBb, Display, TEXT("BB_SWINGSTRIP done kind=%s frames=%d"), Kinds[SwingStripKind], SwingStripFrame);
+					bSwingStripDone[SwingStripKind] = true;
+					SwingStripKind = -1;
+					if (bSwingStripDone[0] && bSwingStripDone[1] && bSwingStripDone[2] && bSwingStripDone[3])
+					{
+						BenchSeconds = FMath::Max(BenchSeconds, (float)Wall + 1.5f);
+					}
+				}
+				SwingStripT = (SwingStripFrame - 30) * 0.01f;
+			}
+			if (SwingStripKind >= 0 && PlayTime >= SwingStripT)
 			{
 				PlayTime = SwingStripT;
-				if (SwingStripSettle == 0)
+				if (++SwingStripSettle == 2)
 				{
-					SwingStripSettle = 1;
-				}
-				else
-				{
-					static const TCHAR* Kinds[3] = { TEXT("hit"), TEXT("whiff"), TEXT("take") };
-					static const TCHAR* Angles[4] = { TEXT("side"), TEXT("pitcher"), TEXT("catcher"), TEXT("top") };
-					const int32 Ms = FMath::RoundToInt(SwingStripT * 1000.f);
+					const int32 Ms = (SwingStripFrame - 30) * 10;
 					const FString MsTag = Ms < 0 ? FString::Printf(TEXT("m%03d"), -Ms) : FString::Printf(TEXT("p%03d"), Ms);
 					const FString Name = FPaths::Combine(FPaths::ProjectSavedDir(), TEXT("Shots"),
 						FString::Printf(TEXT("swingstrip_%s_%s_%03d_%sms.png"), Kinds[SwingStripKind], Angles[SwingStripAngle], SwingStripFrame, *MsTag));
 					FScreenshotRequest::RequestScreenshot(Name, false, false);
-					// Keep camera on the just-requested angle for this rendered frame.
-					SwingStripCamAngle = SwingStripAngle;
 					SwingStripSettle = 0;
-					if (++SwingStripAngle >= 4)
-					{
-						SwingStripAngle = 0;
-						SwingStripT += 0.01f;
-						++SwingStripFrame;
-						if (SwingStripT > EndAt)
-						{
-							UE_LOG(LogBb, Display, TEXT("BB_SWINGSTRIP done kind=%s frames=%d"), Kinds[SwingStripKind], SwingStripFrame);
-							bSwingStripDone[SwingStripKind] = true;
-							SwingStripKind = -1;
-							if (bSwingStripDone[0] && bSwingStripDone[1] && bSwingStripDone[2])
-							{
-								BenchSeconds = FMath::Max(BenchSeconds, (float)Wall + 1.5f);
-							}
-						}
-					}
+					++SwingStripAngle;
 				}
 			}
 		}
+		const int32 SwingStripCamAngle = SwingStripAngle - (SwingStripSettle == 0 ? 1 : 0);
 		// -BbSlideShots, -BbDiveShots: the play held on each of the slide's or the dive's
 		// moments (NoteSlides lists them) and photographed.
 		if (!bReset && Current.bValid && ExtraShotNext < ExtraShots.Num())
@@ -6316,8 +6307,9 @@ void ABbDirector::Tick(float DeltaSeconds)
 		const bool bCountContinues = (Call == 1 && Before.balls < 3) || ((Call == 2 || Call == 3) && Before.strikes < 2);
 		const float ResetAt = !bReplay && bCountContinues && PitchEndT >= 0.f && Current.Info.contact_s < 0.f
 			? CrouchUntil : Current.Info.duration_s + HoldAfter;
-		if (bSwingViewer)
+		if (bSwingViewer || (bSwingStrip && SwingStripKind >= 0))
 		{
+			// Hold the pitch until all four views of the last sample are captured.
 			// Handoff and looping handled above; never run walk-back resets in swing-viewer mode.
 		}
 		else if (bReplay && ReplayIdx < History.Num())
@@ -6500,7 +6492,7 @@ void ABbDirector::Tick(float DeltaSeconds)
 	// A game that has ended leaves the final box up: an unattended run waits for it to settle
 	// (BoxHoldS) before it quits; a player quits with Esc or Q.
 	const bool bBoxSettled = !bBoxFinal || BoxFinalTime >= BoxHoldS;
-	if ((BenchSeconds > 0.f && Wall >= BenchSeconds) || (bGameOver && bBoxSettled && (ShotsLeft > 0 || BenchSeconds > 0.f)))
+	if ((BenchSeconds > 0.f && Wall >= BenchSeconds) || (bGameOver && bBoxSettled && (bSwingStrip || ShotsLeft > 0 || BenchSeconds > 0.f)))
 	{
 		Finish();
 	}

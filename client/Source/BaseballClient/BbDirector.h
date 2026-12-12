@@ -992,10 +992,10 @@ private:
 	double WorstFrame = 0.0;
 	int32 PlaysShown = 0;
 	bool bStagingLog = false;
-	/** -BbSwingStrip: 10 ms multi-angle capture of first hit, whiff, and take (side, pitcher, top). */
+	/** -BbSwingStrip: 10 ms multi-angle capture of contact, full miss, take and checked miss. */
 	bool bSwingStrip = false;
-	bool bSwingStripDone[3] = { false, false, false };
-	int32 SwingStripKind = -1; // 0 hit, 1 whiff, 2 take
+	bool bSwingStripDone[4] = {};
+	int32 SwingStripKind = -1; // 0 hit, 1 whiff, 2 take, 3 check
 	int32 SwingStripAngle = 0; // 0 side, 1 pitcher, 2 catcher, 3 top
 	int32 SwingStripFrame = 0;
 	int32 SwingStripSettle = 0;
