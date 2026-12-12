@@ -5822,34 +5822,34 @@ void ABbDirector::Tick(float DeltaSeconds)
 			}
 			else if (bSwingStrip && !bReset && SwingStripKind >= 0)
 			{
-				// Four angles on the batter, the same rig as -BbSwingViewer: 0 open side, 1 pitcher's view,
+				// Four angles on the batter, wider than -BbSwingViewer to include feet and barrel: 0 open side, 1 pitcher's view,
 				// 2 behind the catcher, 3 overhead.
 				const double Side = BatNote.bLeftBox ? 1.0 : -1.0;
 				FVector Eye, Look;
-				float Fov = 42.f;
+				float Fov = 58.f;
 				if (SwingStripCamAngle == 0)
 				{
 					Eye = ToUE(-Side * 3.55, 0.30, 1.12);
 					Look = ToUE(BatNote.Spot.X * 0.65, BatNote.Spot.Y + 0.14, 0.96);
-					Fov = 42.f;
+					Fov = 58.f;
 				}
 				else if (SwingStripCamAngle == 1)
 				{
 					Eye = ToUE(-Side * 0.85, 4.90, 1.32);
 					Look = ToUE(BatNote.Spot.X * 0.55, BatNote.Spot.Y + 0.10, 0.96);
-					Fov = 36.f;
+					Fov = 52.f;
 				}
 				else if (SwingStripCamAngle == 2)
 				{
 					Eye = ToUE(BatNote.Spot.X * 0.80, -4.55, 1.65);
 					Look = ToUE(BatNote.Spot.X * 0.50, BatNote.Spot.Y + 0.18, 0.96);
-					Fov = 44.f;
+					Fov = 60.f;
 				}
 				else
 				{
 					Eye = ToUE(BatNote.Spot.X - Side * 0.45, BatNote.Spot.Y - 0.25, 4.30);
 					Look = ToUE(BatNote.Spot.X * 0.55, BatNote.Spot.Y + 0.18, 0.90);
-					Fov = 42.f;
+					Fov = 58.f;
 				}
 				Camera->SetActorLocationAndRotation(Eye, (Look - Eye).Rotation());
 				Camera->GetCameraComponent()->SetFieldOfView(Fov);

@@ -51,11 +51,12 @@ Current `BbMotion::Swing` was authored before `docs/research/` was restored. Rew
   ```bash
   ~/UnrealEngine/5.8.4/Engine/Build/BatchFiles/Linux/Build.sh BaseballClientEditor Linux Development -project="/home/natex/Projects/3D Baseball/client/BaseballClient.uproject"
   ```
-- **Headless 10 ms 3-angle swing capture + hand-to-handle check:**
+- **Headless 10 ms 4-angle swing capture + hand-to-handle check:**
   ```bash
   rm -f "client/Saved/Shots/swingstrip_"*.png
   taskset -c 0-7 nice client/run.sh 7 -RenderOffscreen -BbSwingStrip -BbStagingLog
+  python3 client/check-swing-strip.py
   ```
-  Verify `BB_SWING` shows `low_off=0.0 high_off=0.0 cm` on every contact, and visually inspect contact sheets across all 3 angles (`side`, `pitcher`, `top`).
+  Verify `BB_SWING` shows `low_off=0.0 high_off=0.0 cm` on every contact, and visually inspect contact sheets across all 4 angles (`side`, `pitcher`, `catcher`, `top`).
 - **Live check in Unreal:** `client/run.sh 7 -BbCamera=3` (press `C` for `batter overhead`, `-` for `0.25x` slow-mo, `R` to replay).
 - **Docs check:** `python3 bin/check-docs.py`

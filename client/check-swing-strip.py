@@ -8,7 +8,7 @@ if "BB_RESULT" not in log:
     raise SystemExit("Incomplete run")
 
 for index, kind in enumerate(("hit", "whiff", "take", "check")):
-    start = re.search(rf"BB_SWINGSTRIP start kind={index} .*? end=([\d.]+) peak_turn=([\d.]+)", log)
+    start = re.search(rf"BB_SWINGSTRIP start kind={index} .*? end=([-\d.]+) peak_turn=([\d.]+)", log)
     done = re.search(rf"BB_SWINGSTRIP done kind={kind} frames=(\d+)", log)
     if not start or not done:
         raise SystemExit(f"Missing {kind} strip")
