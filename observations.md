@@ -187,7 +187,7 @@ Fielding:
 - [ ] Seed 67906, play 23: "the camera does not track the play smoothly" *Saved play kept (2026-12-06); not looked at yet.*
 - [ ] Seed 67906, play 23: "the zoom back (during throw to infield) should only zoom far enought to see the lead runner" *Saved play kept (2026-12-06); not built.*
 - [ ] Seed 67906, play 25: "there is a prolongued unnatural pause after a pitch is caught by the catcher. It should be smooth, with each player moving independently" *Saved play kept (2026-12-06); not looked at yet.*
-- [ ] Seed 67906, play 31: "Fielders seem to be standing upright when throwing" *Saved play kept (2026-12-06); not looked at yet.*
+- [x] Seed 67906, play 31: "Fielders seem to be standing upright when throwing" *Done 2026-12-11. Both infielders lean over the front leg through release. The shoulders lead the hips by 9.5 and 11.7 cm at release, up from 2.4 and 1.9 cm.*
 - [ ] Seed 67906, play 36: "Need explanation what happened on this play with the ball along the 3rd base line." *Saved play kept (2026-12-06); not looked at yet: you are owed an explanation.*
 - [ ] Seed 67906, play 50: "need explanation about what happened on this play with the centerfielder missing the ball. Is this natural?" *Saved play kept (2026-12-06); not looked at yet: you are owed an explanation.*
 

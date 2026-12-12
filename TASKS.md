@@ -17,7 +17,7 @@ Status: `[ ]` not started · `[~]` partly done · `[?]` needs an owner decision
 
 ## Resume here (2026-12-11)
 
-**State.** Main: outfielders' start (12-07), home run camera, rundown and caught runners, wall catch, ball shadow, stretch, bat to the plate; crossing belief honest ([note §40](docs/calibration/2026-12-01-plate-discipline-remeasure.md)). Runs 3.44 [3.50] (12-08).
+**State.** Main: outfielders' start (12-07), home run camera, rundown and caught runners, wall catch, ball shadow, stretch, bat to the plate, fielder throws; crossing belief honest ([note §40](docs/calibration/2026-12-01-plate-discipline-remeasure.md)). Runs 3.44 [3.50] (12-08).
 
 **Next, in order.** First the owner's items below. Then: he still swings halfway 4.5 cm nearer the plate than MLB at every count (chases 18%, MLB 28; K 3 low, BB 3.5 high; §40). Leads: an edge swing's and a called strike's worth to him (§31); what an MLB hitter knows at commit. Not explained (§40): why his line to the crossing moves swinging strikeouts; HR/PA +0.2. Deferred: he over-believes "strike" 1–3 points; movement errors linked across–height; strike-belief test by pitcher hand; type-read review P3-3, P3-6; anchor review P3-4; `ANCHOR` unsourced (§39); spin likelihood (§38); integer-tick sampler; heart-swing test; check-swing stop; `CURVE_WEBER` 0.15/0.40.
 - **Delivery:** new follow-through 12-11; owner to watch.
@@ -29,7 +29,7 @@ Status: `[ ]` not started · `[~]` partly done · `[?]` needs an owner decision
 
 ## Owner's items first (2026-12-05)
 
-- [ ] **Owner's saved plays** (observations.md). 67906: 10 RF pivot fixed; watch catch turn; 17 slide back; 36, 50 to explain; 31 upright throws; 22 stretch; 25 pause; 23 camera. 7855: rules first: 86 foul tip; sim 141, 26, 28, 113 infield; 83 coach's stop/go; 44, 91, 92, 64, 153, 3, 198; client 103, 58, 6 bat; 9, 54.
+- [ ] **Owner's saved plays** (observations.md). 67906: 10 RF pivot fixed; watch catch turn; 17 slide back; 36, 50 to explain; 22 stretch; 25 pause; 23 camera. 7855: rules first: 86 foul tip; sim 141, 26, 28, 113 infield; 83 coach's stop/go; 44, 91, 92, 64, 153, 3, 198; client 103, 58, 6 bat; 9, 54.
 - Built 2026-12-06, not yet watched: wall catch (25424/106), ball shadow, the stretch, bat to the plate, home run camera. Left: thrower and runners time a force to the bag, not the stretch (0.06 s); nobody on deck; [wall-catch](docs/reviews/2026-12-06-codex-wall-catch-review.md) and [stretch](docs/reviews/2026-12-06-codex-stretch-review.md) review P3s.
 
 ---
