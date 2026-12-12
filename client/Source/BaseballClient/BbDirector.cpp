@@ -1987,7 +1987,8 @@ void ABbDirector::NotePitch()
 		const bool bHit = Current.Info.contact_s >= 0.f;
 		// Use the same hand-turn distinction as the swing viewer. Contact takes priority.
 		const int32 Kind = !BatNote.bSwing ? 2 : bHit ? 0 : BatNote.PeakTurnDeg < 65.f ? 3 : 1;
-		if (!bSwingStripDone[Kind])
+		// A walk or hit by pitch sends him to first before he can recover.
+		if (!bSwingStripDone[Kind] && !bWalk && Current.Info.pitch_call != 7)
 		{
 			SwingStripKind = Kind;
 		}
@@ -5030,6 +5031,7 @@ void ABbDirector::Tick(float DeltaSeconds)
 		}
 		// Advance only after the top view has rendered. The camera, actor visibility and
 		// pose log below all need the same kind and frame as the screenshot request.
+		int32 SwingStripCamAngle = 0;
 		if (bSwingStrip && !bReset && Current.bValid && SwingStripKind >= 0)
 		{
 			static const TCHAR* Kinds[] = { TEXT("hit"), TEXT("whiff"), TEXT("take"), TEXT("check") };
@@ -5054,6 +5056,7 @@ void ABbDirector::Tick(float DeltaSeconds)
 				}
 				SwingStripT = (SwingStripFrame - 30) * 0.01f;
 			}
+			SwingStripCamAngle = SwingStripAngle;
 			if (SwingStripKind >= 0 && PlayTime >= SwingStripT)
 			{
 				PlayTime = SwingStripT;
@@ -5069,7 +5072,6 @@ void ABbDirector::Tick(float DeltaSeconds)
 				}
 			}
 		}
-		const int32 SwingStripCamAngle = SwingStripAngle - (SwingStripSettle == 0 ? 1 : 0);
 		// -BbSlideShots, -BbDiveShots: the play held on each of the slide's or the dive's
 		// moments (NoteSlides lists them) and photographed.
 		if (!bReset && Current.bValid && ExtraShotNext < ExtraShots.Num())
@@ -6618,6 +6620,16 @@ void ABbDirector::Finish()
 	}
 	BenchSeconds = 0.f;
 	ShotsLeft = 0;
+	if (bSwingStrip)
+	{
+		for (int32 Kind = 0; Kind < 4; ++Kind)
+		{
+			if (!bSwingStripDone[Kind])
+			{
+				UE_LOG(LogBb, Warning, TEXT("BB_SWINGSTRIP missing kind=%d"), Kind);
+			}
+		}
+	}
 	FPlatformMisc::RequestExit(false);
 }
 
