@@ -929,9 +929,10 @@ namespace
 		Add(-0.12f, [&](FBbStick& S)
 		{
 			S.Pelvis = { -1, -4, 84 };
-			S.PelvisFwd = { -0.75, 0.65, 0 };
+			S.PelvisFwd = { -0.75, 0.65, -0.05 };
+			S.PelvisUp = { 0, 0.08, 1 };
 			S.ChestFwd = { -1, 0.15, 0 };
-			S.ChestUp = { 0, -0.08, 1 };
+			S.ChestUp = { 0, 0.08, 1 };
 			S.HeadFwd = { -0.1, 1, 0 };
 			S.Wrist[R] = { -26, -6, 26 };
 			S.Elbow[R] = { -1, -0.2, -1 };
@@ -948,9 +949,9 @@ namespace
 		Add(-0.04f, [&](FBbStick& S)
 		{
 			S.Pelvis = { -2, 6, 84 };
-			S.PelvisFwd = { -0.1, 1, 0 };
-			S.ChestFwd = { -0.35, 1, -0.1 };
-			S.ChestUp = { 0.08, 0.1, 1 };
+			S.PelvisFwd = { -0.1, 1, -0.16 };
+			S.ChestFwd = { -0.35, 1, -0.21 };
+			S.ChestUp = { 0.08, 0.26, 1 };
 			S.HeadFwd = { 0, 1, 0 };
 			S.Wrist[R] = { -27, -20, 16 };
 			S.Elbow[R] = { -1, 0.5, -0.5 };
@@ -967,9 +968,9 @@ namespace
 		Add(0.f, [&](FBbStick& S)
 		{
 			S.Pelvis = { -2, 12, 85 };
-			S.PelvisFwd = { 0.15, 1, 0 };
-			S.ChestFwd = { 0.35, 1, -0.3 };
-			S.ChestUp = { 0.2, 0.25, 1 };
+			S.PelvisFwd = { 0.15, 1, -0.25 };
+			S.ChestFwd = { 0.35, 1, -0.51 };
+			S.ChestUp = { 0.2, 0.44, 1 };
 			S.HeadFwd = { 0, 1, -0.05 };
 			S.HeadUp = { 0.12, 0.05, 1 };
 			S.Wrist[R] = { -38, 22, 28 };
@@ -987,9 +988,9 @@ namespace
 		Add(0.18f, [&](FBbStick& S)
 		{
 			S.Pelvis = { -2, 18, 86 };
-			S.PelvisFwd = { 0.4, 1, 0 };
-			S.ChestFwd = { 0.6, 0.8, -0.6 };
-			S.ChestUp = { 0.15, 0.5, 0.9 };
+			S.PelvisFwd = { 0.4, 1, -0.40 };
+			S.ChestFwd = { 0.6, 0.8, -0.82 };
+			S.ChestUp = { 0.15, 0.82, 0.9 };
 			S.HeadFwd = { 0, 1, -0.1 };
 			S.Wrist[R] = { 28, 30, -34 };
 			S.Elbow[R] = { -0.6, 0.2, -1 };
