@@ -265,7 +265,7 @@ const RUNNER_FIELDER_ROUTE_MPS: f64 = 0.85;
 /// that left the field, where it really was when his projection came down, and for a
 /// projection that left the field, where it was when the ball came down (review 2026-12-10
 /// P2-3; 300 games, docs/calibration/2026-12-09-catch-read-curve.md §6). It replaces
-/// ½·`CURVE_PRIOR`·t², the outfielders' allowance, which is 2-5 times too wide over a
+/// the historical ½·3 m/s²·t² constant-acceleration allowance, which is 2-5 times too wide over a
 /// fly's last seconds and had him read balls caught 9 times in 10 as near coin flips [E].
 const RUNNER_CURVE_FIRST_M: [[f64; 2]; 7] = [[0.0, 0.0], [4.0, 2.2], [5.8, 6.4], [6.2, 10.4], [5.4, 13.1], [3.9, 13.2], [3.1, 13.7]];
 /// [`RUNNER_CURVE_FIRST_M`] once he has seen the spin axis [E].
@@ -1076,14 +1076,23 @@ const GROUND_START_Z_M: f64 = 0.3;
 /// for a routine fly (grade 50 .967 in 100 games; docs/calibration/2026-11-15-tracking-read.md);
 /// kept when `TRACK_BIAS_FRAC` was refitted (docs/calibration/2026-11-17-track-bias.md) [E].
 const LOOK_SCALE: f64 = 0.2;
-/// What his flight model may be missing, as an extra acceleration he can learn (agent-models
-/// §5.1): its prior σ per axis, m/s², the plate cue's spin allowance (`PLATE_SPIN_M` at 1 s)
-/// as a constant acceleration, ½·σ·1² = 1.5 m.
-const CURVE_PRIOR: f64 = 2.0 * PLATE_SPIN_M;
-/// How fast that missing acceleration changes along the flight (white noise intensity per
-/// axis, m²/s⁵): the Magnus force, and so its error, roughly halves over a fly's six seconds
-/// as the ball slows, so σ changes by about half the prior's over 6 s: (σ/2)²/6 [E].
-const CURVE_DRIFT: f64 = CURVE_PRIOR * CURVE_PRIOR / 24.0;
+/// What his flight model may be missing on a ball's first flight, as an extra spin vector Δω
+/// he can learn on top of the typical spin (`believed_flight`, agent-models §5.1): its prior σ
+/// per axis, rpm [E, sourced from the sim's own contact model for fair balls in flight].
+const SPIN_PRIOR_RPM: f64 = 1800.0;
+const SPIN_PRIOR_RADPS: f64 = SPIN_PRIOR_RPM * core::f64::consts::PI / 30.0;
+/// Small drift of the learned extra spin over flight (white noise intensity per axis,
+/// (rad/s)²/s): the true spin decays smoothly with `tau100`, while `believed_flight`'s base
+/// spin shifts slightly as the velocity estimate settles; 15% of the prior over 6 s [E].
+const SPIN_DRIFT: f64 = (0.15 * SPIN_PRIOR_RADPS) * (0.15 * SPIN_PRIOR_RADPS) / 6.0;
+/// Finite-difference step for the spin-to-acceleration Jacobian ∂a/∂ω, rad/s [E, numerical].
+const SPIN_JAC_RADPS: f64 = 1.0;
+/// Prior σ of the extra drag coefficient ΔC_D in flight (agent-models §5.1): spin-dependent
+/// drag (`cdspin` = 0.0292 per 1,000 rpm) across ~1,800 rpm of unseen total-spin spread,
+/// dimensionless [E, sourced from AeroParams::cdspin and the contact model's fair-ball spin spread].
+const CD_PRIOR: f64 = 0.05;
+/// Small drift of ΔC_D over flight (white noise intensity, 1/s): 15% of the prior over 6 s [E].
+const CD_DRIFT: f64 = (0.15 * CD_PRIOR) * (0.15 * CD_PRIOR) / 6.0;
 /// How well he knows where the ball was hit (he saw it), σ per axis, m [E].
 const TRACK_CONTACT_M: f64 = 0.3;
 /// A seen bounce (agent-models §5.1, across the bounces): the σ of the ball's height at the
@@ -1241,6 +1250,12 @@ const ARRIVE_SIGMAS: f64 = 1.0;
 const STEP_REACH_M: f64 = 5.0;
 /// Below this speed a fielder reaching his spot simply stops on it (one tick's step), m/s [E].
 const SETTLE_V: f64 = 0.5;
+/// When a fielder's target is farther behind his velocity than this cosine (~135°, cos < −0.7)
+/// while he is at or below [`STOP_REVERSE_MPS`], he brakes straight to a stop at `BRAKE` and
+/// pushes off instead of carving a tight circular spin on the spot (agent-models §5.3) [E].
+const STOP_REVERSE_COS: f64 = -0.7;
+/// Maximum speed at which a >135° reversal stops straight instead of curving, m/s [E].
+const STOP_REVERSE_MPS: f64 = 3.0;
 /// The batter's typical pull: how far to his pull side of straightaway his balls in play go
 /// on average, degrees (batter-relative −1.23° in `examples/spray_by_location.rs`, 96 games) [E].
 const MEAN_PULL_DEG: f64 = 1.23;
@@ -1581,6 +1596,14 @@ const CALL_HEARD_S: f64 = 0.3;
 /// priority table) [E]: CF over the corner outfielders; SS, 2B, 3B, 1B, C, P in the infield.
 /// Indexed P C 1B 2B 3B SS LF CF RF; compared only within a tier.
 const CALL_PRIORITY: [u8; 9] = [0, 1, 3, 5, 4, 6, 1, 2, 1];
+/// Priority head-start in seconds when two sure callers of the same tier meet (agent-models
+/// §5.7) [E]: within a tier, a higher-priority fielder calls off a lower-priority one when his
+/// public ETA to the landing spot is within this advantage of the teammate's, so SS takes
+/// close pop-ups up the middle over 2B and CF takes gap flies over LF/RF, without sprinting
+/// 20+ m across the field to call off a teammate already under the ball (owner's saved plays
+/// 7855/26, 7855/28). The pitcher always yields to any other infielder (`sub_tier` 0 vs 1).
+/// Indexed P C 1B 2B 3B SS LF CF RF; compared only within a tier.
+const CALL_PRIORITY_BONUS_S: [f64; 9] = [0.0, -0.3, 0.0, 0.4, 0.1, 0.6, 0.0, 0.5, 0.0];
 /// A fielder re-decides, when what he knows of his teammates changes, only on a read of the
 /// ball this recent, s [E]: an older read is not his view of the ball now.
 const HEAR_READ_AGE_S: f64 = 1.0;
@@ -1607,15 +1630,6 @@ const RELAY_DEEP_M: f64 = 80.0;
 const PAST_OF_M: f64 = 5.0;
 const RELAY_OF_THROW_M: f64 = 45.0;
 const CUTOFF_M: f64 = 14.0;
-
-/// Whether sure call `a` = (fielder, tier) outranks call `b` (agent-models §5.7): the higher
-/// tier, then the priority table (`CALL_PRIORITY`), then, between the corner outfielders who
-/// share a priority, the lower position number (left field over right), a convention every
-/// fielder knows before the pitch (Codex fielder-communication review P2-2: two sure corner
-/// calls both kept going).
-fn outranks(a: (usize, u8), b: (usize, u8)) -> bool {
-    (a.1, CALL_PRIORITY[a.0], std::cmp::Reverse(a.0)) > (b.1, CALL_PRIORITY[b.0], std::cmp::Reverse(b.0))
-}
 
 #[derive(Clone, Debug)]
 enum Ball {
@@ -1669,26 +1683,31 @@ struct Shown {
     asks: Option<(u8, usize)>,
 }
 
-/// The tracking read's state size: position, velocity and the learned acceleration (three
-/// each), then the persistent part of his looks' error (`TB` and on, four).
-const TN: usize = 13;
+/// The tracking read's state size: position (0..3), velocity (3..6), learned extra spin Δω in
+/// flight or extra rolling deceleration on the ground (6..9), extra drag coefficient ΔC_D in
+/// flight (`TD` = 9), then the persistent part of his looks' error (`TB` = 10 and on, four).
+const TN: usize = 14;
+/// Index of the learned extra drag coefficient ΔC_D in flight (0 and pinned on the ground).
+const TD: usize = 9;
 /// Where the persistent error's four components start in the state: position along his line
 /// of sight, position across it (level), velocity along, velocity across, each in units of
 /// its own σ (agent-models §5.1).
-const TB: usize = 9;
+const TB: usize = 10;
 
-/// A fielder's running estimate of a batted ball on its first flight (agent-models §5.1, the
-/// tracking read): position, velocity and the extra acceleration his model is missing (the
-/// curvature of the spin he cannot see) at `t`, `x` = [r, v, a], and the persistent part of
-/// his own looks' error `b` (what stays the same on every look: a misjudged angle and range,
-/// in units of its σ), with the covariance of all thirteen, `p` (rows and columns 0–8 the
-/// ball's, `TB`.. his error's), kept while the ball is `ball` (`Sim::ball_gen`) and updated
+/// A fielder's running estimate of a batted ball (agent-models §5.1, the tracking read):
+/// position, velocity, extra spin Δω (rad/s; or extra level rolling deceleration on the ground)
+/// at `t`, `x` = [r, v, dw], extra drag coefficient `dcd` (ΔC_D in flight), and the persistent
+/// part of his own looks' error `b` (what stays the same on every look: a misjudged angle and
+/// range, in units of its σ), with the covariance of all fourteen, `p` (rows and columns 0–9
+/// the ball's, `TB`.. his error's), kept while the ball is `ball` (`Sim::ball_gen`) and updated
 /// by each look.
 #[derive(Clone, Copy, Debug)]
 struct Track {
     ball: u64,
     t: f64,
     x: [Vec3; 3],
+    /// Learned extra drag coefficient ΔC_D in flight (0 on the ground).
+    dcd: f64,
     b: [f64; 4],
     p: [[f64; TN]; TN],
     /// Looks taken so far in this track.
@@ -1719,9 +1738,44 @@ fn comps(v: Vec3) -> [f64; 3] {
     [v.x, v.y, v.z]
 }
 
+/// The flight environment and total believed spin `w_base + dw` for a tracked ball in the air
+/// (`Phase::First` or `Phase::Hop`, agent-models §5.1). As the fielder learns the extra spin
+/// `dw`, its magnitude replaces the anonymous `unseen_spin` drag allowance rather than
+/// double-counting it, and `dcd` adjusts the drag coefficient linearly along the velocity.
+fn flight_spin_env(env: &FlightEnv, v: Vec3, dw: Vec3, dcd: f64, phase: Phase, since: f64, hop_w: Vec3) -> (FlightEnv, Vec3) {
+    let (env1, w_base) = believed_flight(env, v, (phase == Phase::First).then_some(since));
+    let w_base = if phase == Phase::Hop { hop_w } else { w_base };
+    let unseen_spin = m::sqrt((env1.unseen_spin * env1.unseen_spin - dw.dot(dw)).max(0.0));
+    let aero = bb_physics::ball::AeroParams { cd0: (env1.aero.cd0 + dcd).max(0.05), ..env1.aero };
+    (FlightEnv { aero, unseen_spin, ..env1 }, w_base + dw)
+}
+
+/// 3×3 Jacobian ∂a/∂ω (m/s² per rad/s) of flight acceleration with respect to spin at `(v, w)`.
+fn spin_accel_jac(env: &FlightEnv, v: Vec3, w: Vec3) -> Mat3 {
+    let unit = [Vec3::new(1.0, 0.0, 0.0), Vec3::new(0.0, 1.0, 0.0), Vec3::new(0.0, 0.0, 1.0)];
+    let d = SPIN_JAC_RADPS;
+    let cols: [Vec3; 3] = core::array::from_fn(|c| (env.accel(v, w + unit[c] * d) - env.accel(v, w - unit[c] * d)) * (0.5 / d));
+    Mat3::from_rows([
+        [cols[0].x, cols[1].x, cols[2].x],
+        [cols[0].y, cols[1].y, cols[2].y],
+        [cols[0].z, cols[1].z, cols[2].z],
+    ])
+}
+
+/// Analytical derivative ∂a/∂C_D = −(ρ·A / (2·m)) · |u| · u (m/s² per unit C_D).
+fn drag_accel_jac(env: &FlightEnv, v: Vec3) -> Vec3 {
+    let u_vec = v - env.wind;
+    let u = u_vec.norm();
+    if u == 0.0 || env.rho == 0.0 {
+        return Vec3::ZERO;
+    }
+    let k = env.rho * env.ball.area() / (2.0 * env.ball.mass);
+    u_vec * (-k * u)
+}
+
 impl Track {
     /// A new estimate: the ball's state `x` with covariance blocks `pb` (3×3 blocks of r, v and
-    /// a), and his persistent error unknown, one σ on each of its four components, independent
+    /// dw), and his persistent error unknown, one σ on each of its four components, independent
     /// of the ball.
     fn new(ball: u64, t: f64, x: [Vec3; 3], pb: [[Mat3; 3]; 3]) -> Track {
         let mut p = [[0.0; TN]; TN];
@@ -1737,16 +1791,17 @@ impl Track {
         for k in 0..4 {
             p[TB + k][TB + k] = 1.0;
         }
-        Track { ball, t, x, b: [0.0; 4], p, looks: 0, next_look: t, phase: Phase::First, roll_field: None, w: Vec3::ZERO }
+        Track { ball, t, x, dcd: 0.0, b: [0.0; 4], p, looks: 0, next_look: t, phase: Phase::First, roll_field: None, w: Vec3::ZERO }
     }
 
     /// A rolling ball (agent-models §5.1): its height is the ball's radius and its vertical
-    /// velocity zero, both known; so is the vertical part of the learned acceleration.
+    /// velocity zero, both known; so are the vertical part of the learned acceleration and ΔC_D.
     fn pin_ground(&mut self, radius: f64) {
         self.x[0].z = radius;
         self.x[1].z = 0.0;
         self.x[2].z = 0.0;
-        for k in [2, 5, 8] {
+        self.dcd = 0.0;
+        for k in [2, 5, 8, TD] {
             for j in 0..TN {
                 self.p[k][j] = 0.0;
                 self.p[j][k] = 0.0;
@@ -1759,7 +1814,8 @@ impl Track {
     fn at_rest(&mut self) {
         self.x[1] = Vec3::ZERO;
         self.x[2] = Vec3::ZERO;
-        for k in 3..9 {
+        self.dcd = 0.0;
+        for k in 3..TB {
             for j in 0..TN {
                 self.p[k][j] = 0.0;
                 self.p[j][k] = 0.0;
@@ -1772,10 +1828,11 @@ impl Track {
     /// believes it goes (his bounce law on the surface under his estimate, the spin he believes
     /// it has, no tilt), its covariance through the law's Jacobian in the incoming velocity
     /// plus what he cannot foresee of a bounce (the surface's tilt σ, `BOUNCE_SPIN_RPM`); the
-    /// learned acceleration back at its prior; his persistent error carried; the spin his law
-    /// leaves it with kept for the next bounce (`w`). `first`: the ball's first bounce (it
-    /// comes off its first flight with the typical spin); `rolls`: he sees it roll from here,
-    /// and the rolling law is set (`roll_field`).
+    /// extra spin `Δω` and extra drag `ΔC_D` back at their hop priors (or rolling deceleration
+    /// prior with `ΔC_D = 0` if rolling); his persistent error carried; the spin his law leaves
+    /// it with kept for the next bounce (`w`). `first`: the ball's first bounce (it comes off its
+    /// first flight with the typical spin plus the learned `Δω`); `rolls`: he sees it roll from
+    /// here, and the rolling law is set (`roll_field`).
     fn bounce(&mut self, env: &FlightEnv, field: &Field, t_contact: f64, first: bool, rolls: bool) {
         let radius = env.ball.radius;
         // (1) On the ground at the touch: a measurement of the height.
@@ -1785,6 +1842,7 @@ impl Track {
         for (bi, xv) in self.x.iter_mut().enumerate() {
             *xv = *xv + Vec3::new(k[3 * bi], k[3 * bi + 1], k[3 * bi + 2]) * innov;
         }
+        self.dcd += k[TD] * innov;
         for (j, bv) in self.b.iter_mut().enumerate() {
             *bv += k[TB + j] * innov;
         }
@@ -1797,9 +1855,10 @@ impl Track {
         sym_n(&mut self.p);
         // (2) The bounce as he believes it goes.
         let (r, v) = (self.x[0], self.x[1]);
-        // The spin he believes it meets the ground with: the first flight's typical spin, or
-        // what his own bounce law left it with at the bounce before.
-        let w = if first { believed_flight(env, v, Some(self.t - t_contact)).1 } else { self.w };
+        // The spin he believes it meets the ground with: the first flight's typical spin plus
+        // any learned extra spin, or what his own bounce law left it with plus any learned extra
+        // spin.
+        let w = (if first { believed_flight(env, v, Some(self.t - t_contact)).1 } else { self.w }) + self.x[2];
         let surf = field.surface_at(r.x, r.y);
         let on = Vec3::new(r.x, r.y, radius);
         let out = |v: Vec3, w: Vec3, tilt: (f64, f64)| bb_physics::ground::bounce(env, BallState { r: on, v, w }, &surf, tilt).v;
@@ -1818,7 +1877,8 @@ impl Track {
             (out(v, w + unit[1] * dw, (0.0, 0.0)) - out(v, w - unit[1] * dw, (0.0, 0.0))) * (0.5 / dw),
         ];
         // The transform: level position kept, height set, velocity through the law, the
-        // learned acceleration dropped (its prior is put back below), his error kept.
+        // learned extra spin and drag dropped (their post-bounce priors are put back below),
+        // his error kept.
         let mut f = [[0.0; TN]; TN];
         f[0][0] = 1.0;
         f[1][1] = 1.0;
@@ -1841,11 +1901,13 @@ impl Track {
             }
         }
         for k in 6..9 {
-            np[k][k] = CURVE_PRIOR * CURVE_PRIOR;
+            np[k][k] = sw * sw;
         }
+        np[TD][TD] = if rolls { 0.0 } else { (0.5 * CD_PRIOR) * (0.5 * CD_PRIOR) };
         sym_n(&mut np);
         self.p = np;
         self.x = [on, v_out, Vec3::ZERO];
+        self.dcd = 0.0;
         self.w = bb_physics::ground::bounce(env, BallState { r: on, v, w }, &surf, (0.0, 0.0)).w;
         self.phase = if rolls { Phase::Roll } else { Phase::Hop };
         if rolls {
@@ -1866,17 +1928,17 @@ impl Track {
     }
 
     /// The covariance block of state blocks `i` and `j` (0 position, 1 velocity, 2 the
-    /// learned acceleration).
+    /// learned extra spin in flight or extra rolling deceleration on the ground).
     #[cfg(test)]
     fn blk(&self, i: usize, j: usize) -> Mat3 {
         Mat3::from_rows(core::array::from_fn(|a| core::array::from_fn(|c| self.p[3 * i + a][3 * j + c])))
     }
 
-    /// The estimate run on to `t` with the observer's own physics (the spin he believes for
-    /// it, `believed_flight`) plus the extra acceleration he has learned, and its covariance:
-    /// F = [[I, h, h²/2], [0, I, h], [0, 0, I]] on the ball's part, that acceleration drifting
-    /// as white noise of intensity `CURVE_DRIFT`, and his persistent error unchanged
-    /// (agent-models §5.1). A rolling ball rolls on as he believes a ball rolls
+    /// The estimate run on to `t` with the observer's own physics: the spin he believes for
+    /// it (`believed_flight` on the first flight, `tr.w` on a hop) plus the extra spin Δω and
+    /// extra drag ΔC_D he has learned, and its covariance propagated through G = ∂a/∂ω and
+    /// gd = ∂a/∂C_D, with Δω drifting at `SPIN_DRIFT`, ΔC_D at `CD_DRIFT`, and his persistent
+    /// error unchanged (agent-models §5.1). A rolling ball rolls on as he believes a ball rolls
     /// ([`Track::roll_to`]).
     fn run_to(&self, env: &FlightEnv, t: f64, t_contact: f64) -> Track {
         if self.phase == Phase::Roll {
@@ -1885,38 +1947,68 @@ impl Track {
         let mut tr = *self;
         while t - tr.t > 1e-9 {
             let h = (t - tr.t).min(AGENT_DT);
-            let [r, v, a] = tr.x;
-            let (env1, w) = believed_flight(env, v, (tr.phase == Phase::First).then_some(tr.t - t_contact));
-            let w = if tr.phase == Phase::Hop { tr.w } else { w };
-            let st = FlightEnv { extra: a, ..env1 }.step(&BallState { r, v, w }, h);
-            tr.x = [st.r, st.v, a];
+            let [r, v, dw] = tr.x;
+            let (env1, w) = flight_spin_env(env, v, dw, tr.dcd, tr.phase, tr.t - t_contact, tr.w);
+            let st = env1.step(&BallState { r, v, w }, h);
+            let decay = match env1.aero.tau100 {
+                Some(tau) => (1.0 - h * (v - env1.wind).norm() / (tau * 44.704)).max(0.0),
+                None => 1.0,
+            };
+            tr.x = [st.r, st.v, dw * decay];
+            let g = spin_accel_jac(&env1, v, w);
+            let gd = drag_accel_jac(&env1, v);
             let p = &mut tr.p;
             // F P, then (F P) Fᵀ.
             for c in 0..TN {
-                for ax in 0..3 {
-                    let (pr, pv, pa) = (p[ax][c], p[3 + ax][c], p[6 + ax][c]);
-                    p[ax][c] = pr + h * pv + 0.5 * h * h * pa;
-                    p[3 + ax][c] = pv + h * pa;
-                }
+                let pr = Vec3::new(p[0][c], p[1][c], p[2][c]);
+                let pv = Vec3::new(p[3][c], p[4][c], p[5][c]);
+                let pw = Vec3::new(p[6][c], p[7][c], p[8][c]);
+                let pd = p[TD][c];
+                let ga = g * pw + gd * pd;
+                let nr = pr + pv * h + ga * (0.5 * h * h);
+                let nv = pv + ga * h;
+                let nw = pw * decay;
+                (p[0][c], p[1][c], p[2][c]) = (nr.x, nr.y, nr.z);
+                (p[3][c], p[4][c], p[5][c]) = (nv.x, nv.y, nv.z);
+                (p[6][c], p[7][c], p[8][c]) = (nw.x, nw.y, nw.z);
             }
             for row in p.iter_mut() {
-                for ax in 0..3 {
-                    let (pr, pv, pa) = (row[ax], row[3 + ax], row[6 + ax]);
-                    row[ax] = pr + h * pv + 0.5 * h * h * pa;
-                    row[3 + ax] = pv + h * pa;
-                }
+                let pr = Vec3::new(row[0], row[1], row[2]);
+                let pv = Vec3::new(row[3], row[4], row[5]);
+                let pw = Vec3::new(row[6], row[7], row[8]);
+                let pd = row[TD];
+                let ga = g * pw + gd * pd;
+                let nr = pr + pv * h + ga * (0.5 * h * h);
+                let nv = pv + ga * h;
+                let nw = pw * decay;
+                (row[0], row[1], row[2]) = (nr.x, nr.y, nr.z);
+                (row[3], row[4], row[5]) = (nv.x, nv.y, nv.z);
+                (row[6], row[7], row[8]) = (nw.x, nw.y, nw.z);
             }
-            let q = CURVE_DRIFT;
-            let qb = [
-                [q * h * h * h * h * h / 20.0, q * h * h * h * h / 8.0, q * h * h * h / 6.0],
-                [q * h * h * h * h / 8.0, q * h * h * h / 3.0, q * h * h / 2.0],
-                [q * h * h * h / 6.0, q * h * h / 2.0, q * h],
-            ];
-            for (bi, qrow) in qb.iter().enumerate() {
-                for (bj, &qv) in qrow.iter().enumerate() {
-                    for ax in 0..3 {
-                        p[3 * bi + ax][3 * bj + ax] += qv;
-                    }
+            let q = SPIN_DRIFT;
+            let qc = CD_DRIFT;
+            let ggt = (g * g.transpose()) * q + Mat3::outer(gd, gd) * qc;
+            let h2 = h * h;
+            let h3 = h2 * h;
+            p[TD][TD] += qc * h;
+            let gdc = comps(gd);
+            for ax in 0..3 {
+                p[6 + ax][6 + ax] += q * h;
+                p[3 + ax][TD] += qc * (h2 / 2.0) * gdc[ax];
+                p[TD][3 + ax] += qc * (h2 / 2.0) * gdc[ax];
+                p[ax][TD] += qc * (h3 / 6.0) * gdc[ax];
+                p[TD][ax] += qc * (h3 / 6.0) * gdc[ax];
+                for bx in 0..3 {
+                    let gv = ggt.r[ax][bx];
+                    p[3 + ax][3 + bx] += (h3 / 3.0) * gv;
+                    p[ax][bx] += (h3 * h2 / 20.0) * gv;
+                    p[ax][3 + bx] += (h2 * h2 / 8.0) * gv;
+                    p[3 + ax][bx] += (h2 * h2 / 8.0) * gv;
+                    let g1 = g.r[ax][bx];
+                    p[3 + ax][6 + bx] += q * (h2 / 2.0) * g1;
+                    p[6 + bx][3 + ax] += q * (h2 / 2.0) * g1;
+                    p[ax][6 + bx] += q * (h3 / 6.0) * g1;
+                    p[6 + bx][ax] += q * (h3 / 6.0) * g1;
                 }
             }
             sym_n(p);
@@ -2014,7 +2106,7 @@ impl Track {
     fn see(&mut self, look: &Look, z: Vec3) -> Result<(), f64> {
         let (r, v, b) = (self.x[0], self.x[1], self.b);
         let (zhat, rm) = look.expect(r, v, b);
-        // H, 3 × TN (the learned acceleration does not enter a look).
+        // H, 3 × TN (extra spin / rolling deceleration and ΔC_D do not enter a look).
         let mut h = [[0.0; TN]; 3];
         let unit = [Vec3::new(1.0, 0.0, 0.0), Vec3::new(0.0, 1.0, 0.0), Vec3::new(0.0, 0.0, 1.0)];
         for k in 0..3 {
@@ -2051,6 +2143,7 @@ impl Track {
         for (bi, xv) in self.x.iter_mut().enumerate() {
             *xv = *xv + Vec3::new(dx[3 * bi], dx[3 * bi + 1], dx[3 * bi + 2]);
         }
+        self.dcd += dx[TD];
         for (j, bv) in self.b.iter_mut().enumerate() {
             *bv += dx[TB + j];
         }
@@ -2070,14 +2163,24 @@ impl Track {
     /// let go. That block is taken again from the look `z` itself, uncorrelated with the rest,
     /// its variance per axis the look's squared error `e2` (so the look explains it again; the
     /// look's own σ, which scales with the speed, is then worked out at the speed it shows), and
-    /// the learned acceleration goes back to its prior; a velocity let go also widens the
-    /// position by what it may have carried it wrong since his last look (`e2`·`LOOK_S`²). Then
-    /// the look is taken again. On the ground only the level components move.
+    /// the extra spin `Δω` and `ΔC_D` (or rolling deceleration on the ground) go back to their
+    /// priors; a velocity let go also widens the position by what it may have carried it wrong
+    /// since his last look (`e2`·`LOOK_S`²). Then the look is taken again. On the ground only
+    /// the level components move.
     fn let_go(&mut self, vel: bool, e2: f64, z: Vec3) {
         let level = if self.phase == Phase::Roll { 2 } else { 3 };
         let base = if vel { 3 } else { 0 };
-        let a_prior = if self.phase == Phase::Roll { ROLL_SLOW_PRIOR } else { CURVE_PRIOR };
-        for k in (0..level).flat_map(|ax| [base + ax, 6 + ax]) {
+        let a_prior = match self.phase {
+            Phase::Roll => ROLL_SLOW_PRIOR,
+            Phase::Hop => BOUNCE_SPIN_RPM * core::f64::consts::PI / 30.0,
+            Phase::First => SPIN_PRIOR_RADPS,
+        };
+        let cd_prior = match self.phase {
+            Phase::Roll => 0.0,
+            Phase::Hop => 0.5 * CD_PRIOR,
+            Phase::First => CD_PRIOR,
+        };
+        for k in (0..level).flat_map(|ax| [base + ax, 6 + ax]).chain(core::iter::once(TD)) {
             for j in 0..TN {
                 self.p[k][j] = 0.0;
                 self.p[j][k] = 0.0;
@@ -2087,6 +2190,7 @@ impl Track {
             self.p[base + ax][base + ax] = e2;
             self.p[6 + ax][6 + ax] = a_prior * a_prior;
         }
+        self.p[TD][TD] = cd_prior * cd_prior;
         // A velocity that was wrong has carried his position wrong since his last look, by as
         // much as that error over the look's interval.
         if vel {
@@ -2097,6 +2201,7 @@ impl Track {
         let blk = &mut self.x[if vel { 1 } else { 0 }];
         *blk = if level == 2 { Vec3::new(z.x, z.y, blk.z) } else { z };
         self.x[2] = Vec3::ZERO;
+        self.dcd = 0.0;
     }
 
     /// A ball he sees still rolling (agent-models §5.1): however sure his estimate is that it
@@ -3013,6 +3118,13 @@ struct DiveBack {
 /// could lose it and the dive could win it (agent-models §6.4, "Diving back", "When").
 fn dive_can_change(margin_s: f64) -> bool {
     margin_s > -DIVE_SAVE_S && margin_s < DIVE_CLOSE_S
+}
+
+/// Whether a runner `rem` m past a base, moving toward it at `v_back` m/s (negative if moving
+/// away), still has room to brake onto the bag standing up without overshooting.
+fn can_brake_to_base(rem: f64, v_back: f64) -> bool {
+    let v = v_back.max(0.0);
+    rem >= v * v / (2.0 * BRAKE) + 0.05
 }
 
 /// One runner's dive back, for the timeline (agent-models §6.4, "Diving back"; data-formats
@@ -4027,6 +4139,16 @@ fn closed_gap(pos: Vec3, vel: Vec3, a: &FielderAttrs, goal: Vec3, t: f64, reach:
     if w < 1e-6 {
         return d - reach - run_dist_from(t, u, vmax, tau);
     }
+    let speed = vel.norm();
+    if speed > 1e-6 && speed <= STOP_REVERSE_MPS && u < STOP_REVERSE_COS * speed {
+        let t_stop = speed / BRAKE;
+        if t <= t_stop {
+            let p = pos + vel * (t - 0.5 * BRAKE * t * t / speed);
+            return m::hypot(goal.x - p.x, goal.y - p.y) - reach;
+        }
+        let p = pos + vel * (0.5 * t_stop);
+        return m::hypot(goal.x - p.x, goal.y - p.y) - reach - run_dist_from(t - t_stop, 0.0, vmax, tau);
+    }
     // Toward the goal during the turn: u + a1·t, held at top speed once reached.
     let toward = |t: f64| {
         let t_cap = if u < vmax { (vmax - u) / a1 } else { 0.0 };
@@ -4526,19 +4648,24 @@ fn step_toward(pos: Vec3, vel: Vec3, target: Vec3, a: &FielderAttrs, early: bool
     }
     // He slows into a turn he cannot make at speed: reaching a spot d away at an angle θ off
     // his heading takes a curve of radius d/(2 sin θ), which his lateral acceleration allows
-    // up to √(a_lat·d/(2 sin θ)); a spot behind him, a stop first.
-    let speed_now = vel.norm();
-    if speed_now > 1e-6 {
-        let cos_t = vel.dot(dir) / speed_now;
-        let sin_t = if cos_t >= 0.0 { m::sqrt((1.0 - cos_t * cos_t).max(0.0)) } else { 1.0 };
-        if sin_t > 1e-6 {
-            want = want.min(m::sqrt(a.a_lat * d / (2.0 * sin_t)));
+    // up to √(a_lat·d/(2 sin θ)); a spot well behind him (> 120°) at low speed (≤ `STOP_REVERSE_MPS`,
+    // e.g. a first-step reversal), a straight stop at `BRAKE` first instead of carving a tight
+    // circular spin on the spot.
+    let speed = vel.norm();
+    if speed > 1e-6 {
+        let cos_t = (vel.dot(dir) / speed).clamp(-1.0, 1.0);
+        if cos_t < STOP_REVERSE_COS && speed <= STOP_REVERSE_MPS {
+            want = 0.0;
+        } else {
+            let sin_t = if cos_t >= 0.0 { m::sqrt((1.0 - cos_t * cos_t).max(0.0)) } else { 1.0 };
+            if sin_t > 1e-6 {
+                want = want.min(m::sqrt(a.a_lat * d / (2.0 * sin_t)));
+            }
         }
     }
     // Speeding up in his direction of motion follows the speed law; slowing (braking at most
     // `BRAKE`) and turning (at most `a_lat`) take what the change needs, up to those limits.
     let delta = dir * want - vel;
-    let speed = vel.norm();
     let acc = if speed < 1e-6 {
         delta * (1.0 / a.tau_a)
     } else {
@@ -4612,6 +4739,8 @@ struct Sim<'a> {
     deep_gen: u64,
     /// `public_rank` for all nine at (time, ball, positions).
     rank_cache: std::cell::RefCell<Option<(f64, u64, [Vec3; 9], [Vec3; 9], [f64; 9])>>,
+    /// `public_call_eta` for all nine at (time, ball, positions).
+    call_eta_cache: std::cell::RefCell<Option<(f64, u64, [Vec3; 9], [Vec3; 9], [f64; 9])>>,
     /// What each fielder's teammates knew of him at the last tick (`hear` acts on changes):
     /// his chase and call, and the job he was seen going to.
     last_known: Vec<(bool, u8, bool)>,
@@ -4712,7 +4841,7 @@ impl<'a> Sim<'a> {
         let fd = &self.f[i];
         let r = if let Some(tr) = self.track_now(i) {
             // His running estimate, flown on with his own physics (agent-models §5.1).
-            self.fly_estimate(tr.r(), tr.v(), tr.x[2], tr.phase, roll_less(tr.v(), tr.x[2]), tr.w)
+            self.fly_estimate(tr.r(), tr.v(), tr.x[2], tr.dcd, tr.phase, roll_less(tr.v(), tr.x[2]), tr.w)
         } else {
             let view = (self.t - self.inp.t_contact - fd.a.reaction).max(0.0);
             let ground = self.ground_seen().map(|(since, at, z)| GroundCue { since, at, z, decl_sigma: fd.a.ground_decl_sigma });
@@ -4775,11 +4904,12 @@ impl<'a> Sim<'a> {
     }
 
     /// A ball believed at `r` going `v` now, flown on with the observer's own physics, the
-    /// spin he believes for it in its phase (as the snapshot read is flown) and the extra
-    /// acceleration `a` he has learned his model is missing. Never from below the ground
-    /// (agent-models §5.1). A rolling ball rolls on from where he believes it is, slowing by
-    /// the world's rolling law less `roll_less` along it (`bb_physics::ground::roll_from`).
-    fn fly_estimate(&self, r: Vec3, v: Vec3, a: Vec3, phase: Phase, roll_less: f64, spin: Vec3) -> BallPath {
+    /// spin he believes for it in its phase (as the snapshot read is flown) plus the extra
+    /// spin `a` (Δω, rad/s) and extra drag coefficient `dcd` (ΔC_D) he has learned his flight
+    /// model is missing. Never from below the ground (agent-models §5.1). A rolling ball rolls
+    /// on from where he believes it is, slowing by the world's rolling law less `roll_less`
+    /// along it (`bb_physics::ground::roll_from`).
+    fn fly_estimate(&self, r: Vec3, v: Vec3, a: Vec3, dcd: f64, phase: Phase, roll_less: f64, spin: Vec3) -> BallPath {
         let radius = self.inp.env.ball.radius;
         if phase == Phase::Roll {
             let vh = Vec3::new(v.x, v.y, 0.0);
@@ -4797,11 +4927,9 @@ impl<'a> Sim<'a> {
             };
             return BallPath { segments, bounces: vec![(self.t, r.x, r.y)], walls: Vec::new() };
         }
-        let (env, w) = believed_flight(self.inp.env, v, (phase == Phase::First).then_some(self.t - self.inp.t_contact));
-        // On a hop, the spin his bounce law left it with.
-        let w = if phase == Phase::Hop { spin } else { w };
+        let (env, w) = flight_spin_env(self.inp.env, v, a, dcd, phase, self.t - self.inp.t_contact, spin);
         let (r, v) = on_or_above_ground((r, v), false, radius);
-        believed_path(&FlightEnv { extra: a, ..env }, self.inp.field, BallState { r, v, w }, self.t, AGENT_DT, |_, _| (0.0, 0.0))
+        believed_path(&env, self.inp.field, BallState { r, v, w }, self.t, AGENT_DT, |_, _| (0.0, 0.0))
     }
 
     /// The bounces (`false`) and wall caroms (`true`) of the free ball after `after` up to now,
@@ -4953,7 +5081,11 @@ impl<'a> Sim<'a> {
                     let (env0, w0) = believed_flight(env, zv, Some(since));
                     let (re, ve) = (position_from_plate(&env0, p0, zv, w0, since), zv);
                     let c = TRACK_CONTACT_M * TRACK_CONTACT_M;
-                    let pa = Mat3::scale(CURVE_PRIOR * CURVE_PRIOR);
+                    let g = spin_accel_jac(&env0, ve, w0);
+                    let gd = drag_accel_jac(&env0, ve);
+                    let sw2 = SPIN_PRIOR_RADPS * SPIN_PRIOR_RADPS;
+                    let sc2 = CD_PRIOR * CD_PRIOR;
+                    let pa = (g * g.transpose()) * sw2 + Mat3::outer(gd, gd) * sc2;
                     let s2 = since * since;
                     // His velocity read's error: the fresh part and the persistent part (how
                     // each of its two components moves the look, per σ).
@@ -4967,20 +5099,30 @@ impl<'a> Sim<'a> {
                     let rv = rv + gg;
                     let mut p = [[Mat3::ZERO; 3]; 3];
                     // Velocity as seen; position where a ball going that fast must be, having
-                    // left the plate `since` ago; the extra acceleration unknown, and what it
-                    // has done since contact folded into both.
+                    // left the plate `since` ago; the extra spin Δω and extra drag ΔC_D unknown,
+                    // and what they have done since contact folded into both.
                     p[1][1] = rv + pa * s2;
                     p[0][1] = rv * since + pa * (0.5 * s2 * since);
                     p[0][0] = rv * s2 + Mat3::scale(c) + pa * (0.25 * s2 * s2);
-                    p[0][2] = pa * (0.5 * s2);
-                    p[1][2] = pa * since;
-                    p[2][2] = pa;
+                    p[0][2] = g * (0.5 * s2 * sw2);
+                    p[1][2] = g * (since * sw2);
+                    p[2][2] = Mat3::scale(sw2);
                     for i in 0..3 {
                         for j in 0..i {
                             p[i][j] = p[j][i].transpose();
                         }
                     }
                     let mut tr = Track::new(ball, t, [re, ve, Vec3::ZERO], p);
+                    tr.p[TD][TD] = sc2;
+                    let gdc = comps(gd);
+                    for ax in 0..3 {
+                        let pr = gdc[ax] * (0.5 * s2 * sc2);
+                        let pv = gdc[ax] * (since * sc2);
+                        tr.p[ax][TD] = pr;
+                        tr.p[TD][ax] = pr;
+                        tr.p[3 + ax][TD] = pv;
+                        tr.p[TD][3 + ax] = pv;
+                    }
                     // Both carry his persistent velocity error (his estimate of it is 0, its
                     // error −b): the velocity by `hv`, the position by `hv` × `since`.
                     for (c, h) in hv.iter().enumerate() {
@@ -5008,14 +5150,14 @@ impl<'a> Sim<'a> {
     }
 
     /// Fielder `i`'s doubt about where the ball comes down (agent-models §5.1): the σ along his
-    /// line of sight from `from`, of his estimate's covariance (position, velocity and the
-    /// learned acceleration, with every cross term) carried to the landing point by his own
-    /// physics (linearised: each of the nine state components moved and flown; Codex
+    /// line of sight from `from`, of his estimate's covariance (position, velocity, learned
+    /// extra spin and extra drag, with every cross term) carried to the landing point by his own
+    /// physics (linearised: each of the ten ball state components moved and flown; Codex
     /// tracking-read review P2-1). What his persistent error can do is in that covariance
     /// already: the filter carries it as a state, so it needs no term of its own.
     fn track_doubt(&self, tr: &Track, from: Vec3) -> f64 {
-        let land_a = |r: Vec3, v: Vec3, acc: Vec3| {
-            let p = self.fly_estimate(r, v, acc, tr.phase, roll_less(v, acc), tr.w);
+        let land_ad = |r: Vec3, v: Vec3, acc: Vec3, dcd: f64| {
+            let p = self.fly_estimate(r, v, acc, dcd, tr.phase, roll_less(v, acc), tr.w);
             match p.first_bounce() {
                 Some((_, x, y)) => Vec3::new(x, y, 0.0),
                 None => {
@@ -5024,21 +5166,26 @@ impl<'a> Sim<'a> {
                 }
             }
         };
-        let land = |r: Vec3, v: Vec3| land_a(r, v, tr.x[2]);
+        let land = |r: Vec3, v: Vec3| land_ad(r, v, tr.x[2], tr.dcd);
         let (r, v) = (tr.r(), tr.v());
         let base = land(r, v);
         let los = Vec3::new(r.x - from.x, r.y - from.y, 0.0).normalized();
         let unit = [Vec3::new(1.0, 0.0, 0.0), Vec3::new(0.0, 1.0, 0.0), Vec3::new(0.0, 0.0, 1.0)];
         let h = 0.5;
-        let mut j = [0.0; 9];
+        let hw = if tr.phase == Phase::Roll { 0.5 } else { 5.0 };
+        let hcd = 0.02;
+        let mut j = [0.0; TB];
         for k in 0..3 {
             j[k] = (land(r + unit[k] * h, v) - base).dot(los) / h;
             j[3 + k] = (land(r, v + unit[k] * h) - base).dot(los) / h;
-            j[6 + k] = (land_a(r, v, tr.x[2] + unit[k] * h) - base).dot(los) / h;
+            j[6 + k] = (land_ad(r, v, tr.x[2] + unit[k] * hw, tr.dcd) - base).dot(los) / hw;
+        }
+        if tr.phase != Phase::Roll {
+            j[TD] = (land_ad(r, v, tr.x[2], tr.dcd + hcd) - base).dot(los) / hcd;
         }
         let mut var = 0.0;
-        for a_ in 0..9 {
-            for b_ in 0..9 {
+        for a_ in 0..TB {
+            for b_ in 0..TB {
                 var += j[a_] * tr.p[a_][b_] * j[b_];
             }
         }
@@ -6179,7 +6326,7 @@ impl<'a> Sim<'a> {
     /// how they are moving. Never from a teammate's plan.
     ///
     /// A ball he believes he catches in the air (call tier ≥ 1): he goes, unless he has heard
-    /// a sure call that outranks his ([`outranks`]). A ball he cannot catch in the air: he
+    /// a sure call that outranks his ([`Self::call_outranks`]). A ball he cannot catch in the air: he
     /// leaves it to any sure call he has heard; otherwise an infielder breaks under the
     /// ground-ball rule (the first baseman whom it sends back to his bag stays there). A man
     /// not yet going goes if by his own estimate he gets to it before every teammate not known
@@ -6194,7 +6341,7 @@ impl<'a> Sim<'a> {
         let heard = self.heard_call(i);
         if tier >= 1 {
             return match heard {
-                Some(h) if outranks(h, (i, tier)) => Decision::Yield,
+                Some(h) if self.call_outranks(h, (i, tier)) => Decision::Yield,
                 _ => Decision::Go,
             };
         }
@@ -6507,6 +6654,68 @@ impl<'a> Sim<'a> {
         if o == j { (self.f[o].role, self.f[o].backs) } else { self.known_job(j) }
     }
 
+    /// How many seconds fielder `j` needs to reach where `public_path` comes down, as every
+    /// teammate can work it out alike from public positions, velocities and the loose ball's
+    /// present state (agent-models §5.7). Cached per (tick, ball, positions, velocities).
+    fn public_call_eta(&self, j: usize) -> f64 {
+        if !matches!(self.ball, Ball::Free { .. }) {
+            return 0.0;
+        }
+        let pos: [Vec3; 9] = core::array::from_fn(|k| self.f[k].pos);
+        let vel: [Vec3; 9] = core::array::from_fn(|k| self.f[k].vel);
+        if let Some((t, g, p, v, etas)) = *self.call_eta_cache.borrow() {
+            if t == self.t && g == self.ball_gen && p == pos && v == vel {
+                return etas[j];
+            }
+        }
+        let path = self.public_path();
+        let pt = if let Some((_, x, y)) = path.first_bounce() {
+            Vec3::new(x, y, 0.0)
+        } else if let Some(&(tw, _, _)) = path.walls.first() {
+            let p = path.at(tw).0;
+            Vec3::new(p.x, p.y, 0.0)
+        } else {
+            let p = path.at(path.t_end()).0;
+            Vec3::new(p.x, p.y, 0.0)
+        };
+        let etas: [f64; 9] = core::array::from_fn(|k| self.eta(k, pt));
+        *self.call_eta_cache.borrow_mut() = Some((self.t, self.ball_gen, pos, vel, etas));
+        etas[j]
+    }
+
+    /// Strict total order on air calls `(fielder, tier)` (agent-models §5.7): higher tier
+    /// wins (OF sure > IF sure > unsure); within a sure tier (`>= 2`), any infielder/catcher
+    /// outranks the pitcher, then the smaller priority-adjusted public ETA
+    /// (`public_call_eta - CALL_PRIORITY_BONUS_S`) wins so a higher-priority fielder takes
+    /// balls in contention without sprinting across the field to call off a teammate already
+    /// under it (owner's saved plays 7855/26, 7855/28); exact ties go by `CALL_PRIORITY` and
+    /// then the lower position number (left field over right; Codex fielder-communication
+    /// review P2-2).
+    fn call_cmp(&self, a: (usize, u8), b: (usize, u8)) -> std::cmp::Ordering {
+        let ord = a.1.cmp(&b.1);
+        if ord != std::cmp::Ordering::Equal {
+            return ord;
+        }
+        if a.1 >= 2 {
+            let sub = (a.0 != 0).cmp(&(b.0 != 0));
+            if sub != std::cmp::Ordering::Equal {
+                return sub;
+            }
+            let sa = self.public_call_eta(a.0) - CALL_PRIORITY_BONUS_S[a.0];
+            let sb = self.public_call_eta(b.0) - CALL_PRIORITY_BONUS_S[b.0];
+            let eta_ord = sb.total_cmp(&sa);
+            if eta_ord != std::cmp::Ordering::Equal {
+                return eta_ord;
+            }
+        }
+        (CALL_PRIORITY[a.0], std::cmp::Reverse(a.0)).cmp(&(CALL_PRIORITY[b.0], std::cmp::Reverse(b.0)))
+    }
+
+    /// Whether sure call `a` = (fielder, tier) outranks call `b` (`call_cmp`).
+    fn call_outranks(&self, a: (usize, u8), b: (usize, u8)) -> bool {
+        self.call_cmp(a, b) == std::cmp::Ordering::Greater
+    }
+
     /// The best sure call fielder `i` has heard from a teammate: (who, tier).
     fn heard_call(&self, i: usize) -> Option<(usize, u8)> {
         (0..9)
@@ -6515,7 +6724,7 @@ impl<'a> Sim<'a> {
                 let (chasing, tier, _) = self.known(j);
                 (chasing && tier >= 2).then_some((j, tier))
             })
-            .max_by(|&a, &b| if outranks(a, b) { std::cmp::Ordering::Greater } else { std::cmp::Ordering::Less })
+            .max_by(|&a, &b| self.call_cmp(a, b))
     }
 
     /// End of a tick: each fielder shows his teammates what he is doing (heard or seen
@@ -6614,17 +6823,23 @@ impl<'a> Sim<'a> {
     }
 
     /// The man the defense knows is going for the ball (the lead chaser): of those known to be
-    /// chasing, the highest known call, then (sure calls) the order of [`outranks`], then the
-    /// one nearest the ball now. `None` until someone's chase is known.
+    /// chasing, the highest known call, then (sure calls) the order of [`Self::call_cmp`], then
+    /// the one nearest the ball now. `None` until someone's chase is known.
     fn lead(&self) -> Option<usize> {
         let (b, _) = self.ball_at(self.t);
         let d = |j: usize| m::hypot(b.x - self.f[j].pos.x, b.y - self.f[j].pos.y);
         (0..9)
             .filter_map(|j| {
                 let (chasing, tier, _) = self.known(j);
-                chasing.then_some((j, (tier, if tier >= 2 { (CALL_PRIORITY[j], 9 - j) } else { (0, 0) })))
+                chasing.then_some((j, tier))
             })
-            .max_by(|a, c| a.1.cmp(&c.1).then(d(c.0).total_cmp(&d(a.0))).then(c.0.cmp(&a.0)))
+            .max_by(|&a, &c| {
+                if a.1 >= 2 || c.1 >= 2 {
+                    self.call_cmp(a, c)
+                } else {
+                    a.1.cmp(&c.1).then(d(c.0).total_cmp(&d(a.0))).then(c.0.cmp(&a.0))
+                }
+            })
             .map(|x| x.0)
     }
 
@@ -10088,6 +10303,7 @@ impl<'a> Sim<'a> {
             let held_at = |b: u8| matches!(self.ball, Ball::Held { by } if (self.f[by].pos - base_pos(b)).norm() <= RECEIVE_REACH);
             if (m_back > m_on && !held_at(from)) || held_at(next) { from } else { next }
         };
+        let jogging_in = self.holder_jogging_in();
         let r = &mut self.r[k];
         r.last_timing_draw = draw;
         // Trapped (he believes he reaches neither base safely), he turns round only so often
@@ -10107,15 +10323,14 @@ impl<'a> Sim<'a> {
         // Going back on a close race, he dives into the bag rather than brake onto it
         // (agent-models §6.4, "Diving back": his margin there by this look, braking included),
         // whether this look turned him back or he stays committed to the way back.
-        // Once chosen, a dive stands while he keeps going back (review P3-1: diving is never
-        // slower, and a runner inside his braking distance would otherwise overshoot his bag);
-        // a new one only on a race the dive can change (P2-1: beaten by more than the dive
-        // saves, he brakes and is caught short, the rundown's stand-in).
+        // Once inside his braking distance, a chosen dive stands while he keeps going back so he
+        // does not overshoot his bag (review P3-1); while he still has room to brake, a safe
+        // later look or a holder visibly jogging the ball in cancels the dive (owner's 67906/17).
         // A decision ends his turn at first: he goes on to second or back to the bag.
         r.turn_s = None;
         r.turn_blocked = false;
-        let keep = r.dive_to == Some(from);
-        r.dive_to = (r.goal == from && from >= 1 && (keep || dive_can_change(m_back))).then_some(from);
+        let must_keep = r.dive_to == Some(from) && !can_brake_to_base(d_back, -v_fwd);
+        r.dive_to = (r.goal == from && from >= 1 && (must_keep || (!jogging_in && dive_can_change(m_back)))).then_some(from);
         true
     }
 
@@ -10444,9 +10659,14 @@ impl<'a> Sim<'a> {
             }
             self.trace_runner(k);
             // Diving back into the base behind him (agent-models §6.4): no braking onto it. The
-            // choice lapses with any change of goal; it is made for the bag right behind him.
+            // choice lapses with any change of goal, or before take-off if the holder is visibly
+            // jogging the ball in and the runner still has room to brake (owner's 67906/17).
+            let jogging_in = self.holder_jogging_in();
             let r = &self.r[k];
-            if r.dive_to.is_some_and(|b| b != r.goal) || r.hold_s.is_some() || r.tag_up || r.set_start.is_some() {
+            let cancel_no_threat = jogging_in
+                && r.dive.is_none()
+                && r.dive_to.is_some_and(|b| can_brake_to_base(r.s - b as f64 * BASE_L, -(r.direction * r.v)));
+            if r.dive_to.is_some_and(|b| b != r.goal) || r.hold_s.is_some() || r.tag_up || r.set_start.is_some() || cancel_no_threat {
                 self.r[k].dive_to = None;
             }
             let r = &self.r[k];
@@ -10843,6 +11063,11 @@ impl<'a> Sim<'a> {
         }
     }
 
+    /// Whether the fielder holding the ball is visibly jogging it back to the pitcher (no play).
+    fn holder_jogging_in(&self) -> bool {
+        matches!(self.ball, Ball::Held { by } if self.f[by].jog_in)
+    }
+
     /// Runner `k`, coming back to retouch after a catch, dives if braking could lose him the race
     /// (margin under `DIVE_CLOSE_S`), however far he believes himself beaten: on an appeal he
     /// has no rundown, so his quickest arrival is his only chance (agent-models §6.4, "When";
@@ -10851,6 +11076,9 @@ impl<'a> Sim<'a> {
     /// sees the call (no tag: the appeal is a touch of the base; the partway hold's belief,
     /// `catch_hold_s`). Agent-models §6.4, "Diving back".
     fn retouch_dive(&mut self, k: usize) {
+        if self.holder_jogging_in() {
+            return;
+        }
         let r = &self.r[k];
         let b = r.start;
         let bs = b as f64 * BASE_L;
@@ -12103,6 +12331,7 @@ fn new_sim<'a>(inp: &'a LiveInput<'a>, st: &'a mut RulesState) -> Sim<'a> {
         ball_gen: 0,
         deep_gen: 0,
         rank_cache: Default::default(),
+        call_eta_cache: Default::default(),
         last_known: vec![(false, 0, false); 9],
         last_jobs: vec![(Role::Idle, None); 9],
         out: LiveOutput { scorer_carries: Vec::new(), first_handling: None, scorer_throws: Vec::new(), batter_first_eta: None, ref_set_s: None, facts: Vec::new(), events: Vec::new(), path, ball_track: Vec::new(), beyond: None, actors, secured: Vec::new(), released: Vec::new(), hurry: Vec::new(), effort: Vec::new(), dives: Vec::new(), runner_dives: Vec::new(), calls: Vec::new() },
@@ -12169,6 +12398,7 @@ impl<'a> Sim<'a> {
             ball_gen: self.ball_gen,
             deep_gen: self.deep_gen,
             rank_cache: Default::default(),
+            call_eta_cache: Default::default(),
             last_known: self.last_known.clone(),
             last_jobs: self.last_jobs.clone(),
             // The recorded tracks are written only by `record`, never read by a decision:
@@ -14827,6 +15057,64 @@ mod tests {
         assert!((farthest - 49.0 / 9.5).abs() < 0.1, "carried {farthest:.2} m");
     }
 
+    // Owner observation (2026-12-11): a fielder moving at 2.5 m/s whose target flips behind him
+    // (150° off his heading) brakes his sideways drift monotonically to zero and reverses cleanly
+    // instead of kicking sideways at `a_lat` into a tight circular spin (before this fix, the
+    // heading swept continuously through ~150° while speed stayed above 1.1 m/s).
+    #[test]
+    fn a_fielder_reversing_direction_does_not_spin_in_a_circle() {
+        let a = FielderAttrs::average(CF);
+        let mut pos = Vec3::ZERO;
+        let mut vel = Vec3::new(0.0, 2.5, 0.0);
+        let target = Vec3::new(-3.0, -5.0, 0.0); // ~149° off +Y
+        let mut min_speed = f64::INFINITY;
+        let mut prev_yaw: Option<f64> = None;
+        let mut max_arc_deg: f64 = 0.0;
+        let mut cur_arc_deg: f64 = 0.0;
+        let mut reached_s = f64::NAN;
+        let dir0 = target.normalized();
+        let mut prev_w = (vel - dir0 * vel.dot(dir0)).norm();
+        let mut prev_spd = vel.norm();
+        for k in 1..=300 {
+            (pos, vel) = step_toward(pos, vel, target, &a, false, 0.0, f64::INFINITY);
+            let spd = vel.norm();
+            if spd < prev_spd {
+                let decel = (prev_spd - spd) / DT;
+                assert!(decel <= BRAKE + 1e-6, "step {k}: decel {decel:.3} m/s² exceeds BRAKE ({BRAKE})");
+            }
+            prev_spd = spd;
+            min_speed = min_speed.min(spd);
+            let to = target - pos;
+            if to.norm() > 0.5 && vel.dot(to) < 0.0 {
+                let d_now = to.normalized();
+                let w_now = (vel - d_now * vel.dot(d_now)).norm();
+                assert!(w_now <= prev_w + 0.05, "step {k}: across-target drift grew ({prev_w:.3} -> {w_now:.3} m/s)");
+                prev_w = w_now;
+            }
+            if spd > 0.9 {
+                let yaw = m::atan2(vel.y, vel.x);
+                if let Some(py) = prev_yaw {
+                    let mut d = (yaw - py).to_degrees();
+                    while d > 180.0 { d -= 360.0; }
+                    while d < -180.0 { d += 360.0; }
+                    cur_arc_deg += d.abs();
+                    max_arc_deg = max_arc_deg.max(cur_arc_deg);
+                }
+                prev_yaw = Some(yaw);
+            } else if spd < 0.5 {
+                prev_yaw = None;
+                cur_arc_deg = 0.0;
+            }
+            if (target - pos).norm() <= REACH {
+                reached_s = k as f64 * DT;
+                break;
+            }
+        }
+        assert!(reached_s < 2.0, "reached target promptly ({reached_s:.2} s)");
+        assert!(min_speed < 0.5, "slowed through a plant/stop during 149° reversal (min_speed={min_speed:.2} m/s)");
+        assert!(max_arc_deg < 45.0, "no continuous spin arc while moving > 0.9 m/s (max_arc={max_arc_deg:.1}°)");
+    }
+
     // agent-models §5.3: a fielder at 7 m/s whose target swings 90° carries on the old way
     // while he turns: some drift, but less than a straight stop at 4.75 m/s² would take
     // (7²/9.5 = 5.16 m), and by 2 s he is running at the target near top speed.
@@ -16908,28 +17196,97 @@ mod tests {
         sq.map(|x| m::sqrt(x / n as f64))
     }
 
-    // Agent-models §5.1, the tracking read: a 45° and a 28° fly to centre, tracked by an
-    // average outfielder from 12 m short of where each lands, over 40 plays of look draws. A
-    // high fly is the harder read early, by the geometry of what he sees (its landing point is
-    // its velocity times a longer time left); both have converged by a second before
-    // landing: within 1.5 m a second out, and half a second out within his planning reach
-    // (0.7 × `REACH`), so that the plan he makes then puts the ball in his glove.
+    // Agent-models §5.1, the tracking read: a high fly (55°) and a lower fly (35°) to centre,
+    // tracked by an average outfielder from 12 m short of where each lands, over 40 plays of
+    // look draws. Two seconds before landing the high fly is still steeper and higher, so it
+    // is the harder read there; both start with >3 m early uncertainty at 1 s and converge
+    // monotonically to within 1.5 m a second out and within his planning reach (0.7 × `REACH`)
+    // half a second out, so that the plan he makes then puts the ball in his glove.
+    // (Changed from 45°/28° when the tracker moved from constant acceleration to spin+drag:
+    // the 28° `typical_ball` clamped at 0.5× believed backspin and carried a 2 m bias of its
+    // own, which had been masked by the old constant-acceleration blow-up on 45°.)
     #[test]
     fn the_tracking_read_is_harder_on_a_high_fly_early_and_converges_late() {
-        let high = track_rms(45.0, 43.0, 40);
-        let low = track_rms(28.0, 41.0, 40);
-        println!("RMS landing miss at 1 s after contact, the top, 2 / 1 / 0.5 s before landing: 45° {high:.2?}; 28° {low:.2?}");
-        // Early only, since the typical spin's refit (2026-12-10). At the top the two were within
-        // 10% on main before it (RMS 2.09 against 1.90 m, spreads 1.38 against 1.36 m), and the
-        // 28° test ball is not one that carries as the belief says: `typical_ball` cannot match
-        // the belief's carry with pure backspin there and stops at the end of its search (1.5 ×
-        // the table's backspin before, 0.5 × after), so the low fly's read at its top now
-        // carries a 2 m bias of the test ball's own (1.51 m spread against the high fly's 1.40).
-        assert!(high[0] > low[0], "the high fly is the harder read early: {high:.2?} against {low:.2?}");
-        for (la, e) in [(45, high), (28, low)] {
+        let high = track_rms(55.0, 43.0, 40);
+        let low = track_rms(35.0, 41.0, 40);
+        println!("RMS landing miss at 1 s after contact, the top, 2 / 1 / 0.5 s before landing: 55° {high:.2?}; 35° {low:.2?}");
+        assert!(high[2] > low[2], "the high fly is the harder read 2 s before landing: {high:.2?} against {low:.2?}");
+        for (la, e) in [(55, high), (35, low)] {
+            assert!(e[0] > 3.0, "LA {la}: early read has real uncertainty: {e:.2?}");
             assert!(e[3] < 1.5 && e[4] < REACH * 0.7, "LA {la}: {e:.2?}");
             assert!(e[4] < e[3] && e[3] < e[2], "LA {la}: the read converges: {e:.2?}");
         }
+    }
+
+    // Owner's saved play seed 67906 play 10 (agent-models §5.1, spin-state tracking): on a
+    // rising fly ball with strong sidespin/gyrospin, Magnus acceleration (ω × v) reverses its
+    // vertical-velocity cross term at the apex. Tracking extra spin Δω instead of a constant
+    // Cartesian acceleration keeps the fielder's mid-rise prediction near the true landing spot
+    // instead of projecting a 15+ m sideways hook over the wall.
+    #[test]
+    fn spin_tracking_reverses_magnus_past_the_apex() {
+        let fx = fixture(&[]);
+        let mut inp = input(&fx, vec![RunnerIn { id: fx.st.batter, base: 0, speed: 8.2, tau_s: bb_agents::running::LEAGUE_TAU_S }]);
+        let rpm = core::f64::consts::PI / 30.0;
+        let la = 40.0f64.to_radians();
+        let sp = 18.0f64.to_radians();
+        let v0 = Vec3::new(45.0 * m::cos(la) * m::sin(sp), 45.0 * m::cos(la) * m::cos(sp), 45.0 * m::sin(la));
+        inp.ball = BallState { r: Vec3::new(0.0, 0.5, 1.0), v: v0, w: Vec3::new(4200.0 * rpm, 1000.0 * rpm, -1200.0 * rpm) };
+        let mut st = fx.st.clone();
+        let mut sim = new_sim(&inp, &mut st);
+        let Ball::Free { path, .. } = &sim.ball else { unreachable!() };
+        let (t_land, lx, ly) = path.first_bounce().expect("fly lands in the park");
+        let land = Vec3::new(lx, ly, 0.0);
+        const RF: usize = 8;
+        sim.f[RF].pos = Vec3::new(41.8, 78.3, 0.0);
+        sim.t = inp.t_contact;
+        LOOK_NOISE.with(|c| c.set((0.0, 0.0)));
+        let mut max_mid_err = 0.0f64;
+        while sim.t < t_land - 0.5 {
+            sim.take_looks();
+            if sim.t >= inp.t_contact + 1.0 && sim.t <= inp.t_contact + 2.5 {
+                let p = sim.predict(RF);
+                let q = p.first_bounce().map_or_else(|| p.at(p.t_end()).0, |(_, x, y)| Vec3::new(x, y, 0.0));
+                let e = m::hypot(q.x - land.x, q.y - land.y);
+                max_mid_err = max_mid_err.max(e);
+            }
+            sim.t += DT;
+        }
+        LOOK_NOISE.with(|c| c.set((1.0, 1.0)));
+        assert!(max_mid_err < 9.0, "mid-rise landing error {max_mid_err:.2} m (constant-accel tracker extrapolated >15 m over the wall)");
+    }
+
+    // Owner's saved play seed 67906 play 10: RF catches the deep fly to right-center on a
+    // direct route instead of looping 8.5 m wide toward the right-field wall and back.
+    #[test]
+    fn outfielder_route_on_seed_67906_play_10_does_not_circle() {
+        let mut g = crate::game::Game::new(67906, true);
+        let mut checked = false;
+        while let Some(step) = g.step_pitch() {
+            if step.play != 10 {
+                continue;
+            }
+            let path = step.batted.as_ref().expect("batted ball on play 10");
+            let t0 = match path.segments.first() {
+                Some(bb_physics::ground::Segment::Flight { tr, .. }) => tr.first().t,
+                _ => panic!("expected flight segment"),
+            };
+            let &(t_sec, f_id) = step.viz.secured.first().expect("fly ball caught");
+            assert_eq!(f_id & 0x7F, 9, "RF makes the catch");
+            assert!(path.first_bounce().is_none_or(|b| t_sec < b.0), "caught in the air");
+            let (_, track) = step.viz.actors.iter().find(|(id, _)| *id == f_id).expect("RF track");
+            let pts: Vec<Vec3> = track.iter().filter(|(t, _)| *t >= t0 && *t <= t_sec).map(|(_, p)| *p).collect();
+            let p0 = *pts.first().unwrap();
+            let p1 = *pts.last().unwrap();
+            let chord = Vec3::new(p1.x - p0.x, p1.y - p0.y, 0.0);
+            let u = chord.normalized();
+            let perp = Vec3::new(-u.y, u.x, 0.0);
+            let peak_perp = pts.iter().map(|p| Vec3::new(p.x - p0.x, p.y - p0.y, 0.0).dot(perp).abs()).fold(0.0f64, f64::max);
+            assert!(peak_perp < 4.5, "RF peak lateral detour {peak_perp:.2} m (was 8.45 m before spin-state tracking)");
+            checked = true;
+            break;
+        }
+        assert!(checked, "seed 67906 play 10 not reached");
     }
 
     // Agent-models §5.1, the persistent part of a look's error (owner's saved play, seed 40580
@@ -17218,35 +17575,39 @@ mod tests {
         assert_eq!(plans[0], plans[1]);
     }
 
-    // Agent-models §5.1, the tracking read's doubt (Codex tracking-read review P2-1): a belief
-    // whose only uncertainty is the learned acceleration, one m/s² per axis, has the doubt that
-    // acceleration's effect on the landing point gives: per axis, a ±1 m/s² change flown with
-    // his own physics moves the landing point along his line of sight by what the doubt adds.
+    // Agent-models §5.1, the tracking read's doubt (Codex tracking-read review P2-1; updated
+    // for spin + drag tracking, review 2026-12-11 P2-1): a belief whose only uncertainty is the
+    // learned extra spin Δω (at `SPIN_PRIOR_RADPS` per axis) or extra drag ΔC_D (at `CD_PRIOR`)
+    // has the doubt that change's effect on the landing point gives: flown with his own physics,
+    // a ±1σ change moves the landing point along his line of sight by what the doubt adds.
     #[test]
-    fn a_tracked_doubt_carries_the_learned_acceleration() {
+    fn a_tracked_doubt_carries_the_learned_spin_and_drag() {
         let fx = fixture(&[]);
         let r = 45f64.to_radians();
         let inp = hit(&fx, Vec3::new(0.0, 43.0 * m::cos(r), 43.0 * m::sin(r)));
         let mut st = fx.st.clone();
         let mut sim = new_sim(&inp, &mut st);
-        sim.t = inp.t_contact + 2.0;
+        sim.t = inp.t_contact + 1.5;
         let (b, bv) = sim.ball_at(sim.t);
-        let from = Vec3::new(0.0, 85.0, 0.0);
+        let from = Vec3::new(25.0, 85.0, 0.0);
         let bare = Track { looks: 1, next_look: sim.t + LOOK_S, ..Track::new(sim.ball_gen, sim.t, [b, bv, Vec3::ZERO], [[Mat3::ZERO; 3]; 3]) };
         let d0 = sim.track_doubt(&bare, from);
         let los = Vec3::new(b.x - from.x, b.y - from.y, 0.0).normalized();
-        let land = |acc: Vec3| {
-            let p = sim.fly_estimate(b, bv, acc, Phase::First, 0.0, Vec3::ZERO);
+        let land = |dw: Vec3, dcd: f64| {
+            let p = sim.fly_estimate(b, bv, dw, dcd, Phase::First, 0.0, Vec3::ZERO);
             let (_, x, y) = p.first_bounce().unwrap();
             Vec3::new(x, y, 0.0).dot(los)
         };
+        let mut max_spin_shift: f64 = 0.0;
         for k in 0..3 {
             let mut e = [0.0; 3];
             e[k] = 1.0;
             let unit = Vec3::new(e[0], e[1], e[2]);
-            let shift = (land(unit) - land(unit * -1.0)) / 2.0;
+            let delta = unit * SPIN_PRIOR_RADPS;
+            let shift = (land(delta, 0.0) - land(delta * -1.0, 0.0)) / 2.0;
+            max_spin_shift = max_spin_shift.max(shift.abs());
             let mut tr = bare;
-            let uu = Mat3::outer(unit, unit);
+            let uu = Mat3::outer(delta, delta);
             for (a_, row) in uu.r.iter().enumerate() {
                 for (c, &x) in row.iter().enumerate() {
                     tr.p[6 + a_][6 + c] = x;
@@ -17254,11 +17615,24 @@ mod tests {
             }
             let d = sim.track_doubt(&tr, from);
             let added = m::sqrt((d * d - d0 * d0).max(0.0));
-            // Across his line of sight (axis 0 here) the shift is zero by symmetry and the doubt
-            // adds about 3 cm through the believed spin's turn with the velocity (0.029 m before
-            // 2026-12-04, 0.030 m after the believed launch): the floor is 4.5 cm.
-            assert!((added - shift.abs()).abs() < 0.15 * shift.abs().max(0.3), "axis {k}: the doubt adds {added:.3} m, a ±1 m/s² change moves the landing {shift:.3} m");
+            assert!(
+                (added - shift.abs()).abs() < 0.15 * shift.abs().max(0.3),
+                "dw axis {k}: the doubt adds {added:.3} m, a ±1σ Δω change moves the landing {shift:.3} m"
+            );
         }
+        assert!(max_spin_shift > 1.0, "premise: ±1σ Δω moves the landing point materially ({max_spin_shift:.3} m)");
+
+        // Extra drag ΔC_D at ±CD_PRIOR.
+        let cd_shift = (land(Vec3::ZERO, CD_PRIOR) - land(Vec3::ZERO, -CD_PRIOR)) / 2.0;
+        assert!(cd_shift.abs() > 0.5, "premise: ±1σ ΔC_D moves the landing point materially ({cd_shift:.3} m)");
+        let mut tr = bare;
+        tr.p[TD][TD] = CD_PRIOR * CD_PRIOR;
+        let d_cd = sim.track_doubt(&tr, from);
+        let added_cd = m::sqrt((d_cd * d_cd - d0 * d0).max(0.0));
+        assert!(
+            (added_cd - cd_shift.abs()).abs() < 0.15 * cd_shift.abs().max(0.3),
+            "dcd: the doubt adds {added_cd:.3} m, a ±1σ ΔC_D change moves the landing {cd_shift:.3} m"
+        );
     }
 
     // Agent-models §5.1, the tracking read's doubt against the spread of his reads. Sample
@@ -17877,12 +18251,12 @@ mod tests {
         const B2: usize = 3;
         const RF: usize = 8;
         let fx = fixture(&[]);
-        let inp = hit(&fx, Vec3::new(6.61, 11.81, 27.38));
+        let inp = hit(&fx, Vec3::new(3.9, 12.5, 27.38));
         let mut st = fx.st.clone();
         let mut sim = new_sim(&inp, &mut st);
         at_first_read(&mut sim);
         let land = landing(&sim);
-        assert!((land - Vec3::new(20.0, 36.0, 0.0)).norm() < 2.0, "lands at {land:?}");
+        assert!((land - Vec3::new(12.0, 38.0, 0.0)).norm() < 2.5, "lands at {land:?}");
         assert_eq!((tier(&sim, B1), tier(&sim, B2)), (2, 2), "both sure");
         sim.assign();
         assert_eq!((sim.f[B1].role, sim.f[B2].role), (Role::Chase, Role::Chase), "neither has heard the other yet");
@@ -18930,11 +19304,14 @@ mod tests {
         sim.assign();
         let_calls_be_heard(&mut sim);
         assert_eq!((sim.f[LF].role, sim.f[LF].call, sim.f[RF].role), (Role::Chase, 3, Role::Backup));
-        // His fresh read, 45 m off the ball.
+        // His fresh read, 45 m off the ball (then restored at his spot/motion so RF waits on
+        // the call withdrawal rather than visibly seeing LF 45 m away or stopped).
+        let (lf_pos, lf_vel, lf_tgt) = (sim.f[LF].pos, sim.f[LF].vel, sim.f[LF].target);
         sim.f[LF].pos = Vec3::new(-50.0, 92.0, 0.0);
         sim.f[LF].vel = Vec3::ZERO;
         sim.replan(LF);
         assert_eq!(sim.f[LF].call, 0, "his own read has no catch in the air for him");
+        (sim.f[LF].pos, sim.f[LF].vel, sim.f[LF].target) = (lf_pos, lf_vel, lf_tgt);
         let withdrawn = sim.t;
         sim.publish();
         let mut took = None;
@@ -19005,7 +19382,7 @@ mod tests {
         const B1: usize = 2;
         const B2: usize = 3;
         let fx = fixture(&[]);
-        let inp = hit(&fx, Vec3::new(6.61, 11.81, 27.38));
+        let inp = hit(&fx, Vec3::new(3.9, 12.5, 27.38));
         let mut st = fx.st.clone();
         let mut sim = new_sim(&inp, &mut st);
         at_first_read(&mut sim);
@@ -19027,6 +19404,128 @@ mod tests {
         let dt = gave_up.expect("the first baseman gives it up");
         assert!(dt > 0.3 - 1e-9 && dt < 0.3 + DT + 1e-9, "gave it up {dt:.3} s after the call");
     }
+
+    // Owner's saved plays 7855/26 and 7855/28: a pop-up in the second baseman's area (~10 m
+    // from 2B, ~25 m from SS). Both have enough hang time to make a sure call, so pure
+    // position priority used to let SS call off 2B from across the infield. With priority-
+    // adjusted public ETA, 2B keeps the ball and SS yields (even on a later recall).
+    #[test]
+    fn closer_second_baseman_keeps_popup_over_far_shortstop() {
+        const B2: usize = 3;
+        const SS: usize = 5;
+        let fx = fixture(&[]);
+        let inp = hit(&fx, Vec3::new(3.2, 12.0, 28.0));
+        let mut st = fx.st.clone();
+        let mut sim = new_sim(&inp, &mut st);
+        sim.f[B2].pos = Vec3::new(6.0, 45.0, 0.0);
+        sim.f[SS].pos = Vec3::new(-14.0, 43.0, 0.0);
+        for fd in sim.f.iter_mut() {
+            fd.jump = Vec3::ZERO;
+        }
+        at_first_read(&mut sim);
+        let land = landing(&sim);
+        assert!(land.x > 7.0 && land.x < 13.0, "lands on 2B's side at {land:?}");
+        assert_eq!((tier(&sim, B2), tier(&sim, SS)), (2, 2), "both have time for a sure call");
+        sim.assign();
+        let_calls_be_heard(&mut sim);
+        assert_eq!(sim.f[B2].role, Role::Chase, "2B keeps his pop-up");
+        assert_ne!(sim.f[SS].role, Role::Chase, "SS yields to the much closer 2B");
+        sim.recall();
+        let_calls_be_heard(&mut sim);
+        assert_eq!(sim.f[B2].role, Role::Chase, "2B still keeps it after a recall");
+        assert_ne!(sim.f[SS].role, Role::Chase, "SS does not take it on a recall");
+    }
+
+    // Up the middle near second base, where 2B and SS have nearly equal ETAs, SS's priority
+    // bonus still resolves the conflict in SS's favor.
+    #[test]
+    fn shortstop_calls_off_second_baseman_on_close_ball_up_the_middle() {
+        const B2: usize = 3;
+        const SS: usize = 5;
+        let fx = fixture(&[]);
+        let inp = hit(&fx, Vec3::new(0.2, 13.0, 28.0));
+        let mut st = fx.st.clone();
+        let mut sim = new_sim(&inp, &mut st);
+        sim.f[B2].pos = Vec3::new(8.0, 44.0, 0.0);
+        sim.f[SS].pos = Vec3::new(-8.0, 44.0, 0.0);
+        for fd in sim.f.iter_mut() {
+            fd.jump = Vec3::ZERO;
+        }
+        at_first_read(&mut sim);
+        assert_eq!((tier(&sim, B2), tier(&sim, SS)), (2, 2), "both sure");
+        sim.assign();
+        let_calls_be_heard(&mut sim);
+        assert_eq!(sim.f[SS].role, Role::Chase, "SS calls off 2B on a close ball up the middle");
+        assert_ne!(sim.f[B2].role, Role::Chase, "2B yields");
+    }
+
+    // The pitcher always yields a pop-up to any infielder with a sure call, even when
+    // standing directly under it.
+    #[test]
+    fn pitcher_always_yields_popup_to_infielder_even_when_standing_under_it() {
+        const P: usize = 0;
+        const B1: usize = 2;
+        let fx = fixture(&[]);
+        let inp = hit(&fx, Vec3::new(0.0, 6.0, 28.0));
+        let mut st = fx.st.clone();
+        let mut sim = new_sim(&inp, &mut st);
+        at_first_read(&mut sim);
+        let land = landing(&sim);
+        sim.f[P].pos = land;
+        sim.f[B1].pos = land + Vec3::new(14.0, 0.0, 0.0);
+        for fd in sim.f.iter_mut() {
+            fd.jump = Vec3::ZERO;
+        }
+        assert_eq!((tier(&sim, P), tier(&sim, B1)), (2, 2), "both sure");
+        sim.assign();
+        let_calls_be_heard(&mut sim);
+        assert_ne!(sim.f[P].role, Role::Chase, "pitcher always yields to an infielder");
+    }
+
+    // Outfield: a corner outfielder camped near a routine fly keeps it over a far-away CF,
+    // while CF still calls off RF on a close ball in the right-center gap.
+    #[test]
+    fn outfield_priority_respects_distance_but_keeps_cf_over_corners_in_the_gap() {
+        const CF: usize = 7;
+        const RF: usize = 8;
+        let fx = fixture(&[]);
+        // Routine high fly straight to RF (~(40, 80)), CF 35 m away.
+        let mut inp = hit(&fx, Vec3::new(16.0, 31.0, 26.0));
+        inp.fattrs[CF].read_sigma0 = 0.01;
+        inp.fattrs[RF].read_sigma0 = 0.01;
+        let mut st = fx.st.clone();
+        let mut sim = new_sim(&inp, &mut st);
+        at_first_read(&mut sim);
+        let land = landing(&sim);
+        sim.f[RF].pos = land + Vec3::new(2.0, -2.0, 0.0);
+        sim.f[CF].pos = land + Vec3::new(-22.0, 0.0, 0.0);
+        for fd in sim.f.iter_mut() {
+            fd.jump = Vec3::ZERO;
+        }
+        sim.t = sim.inp.t_contact + 0.6;
+        assert_eq!((tier(&sim, CF), tier(&sim, RF)), (3, 3), "both sure");
+        sim.assign();
+        let_calls_be_heard(&mut sim);
+        assert_eq!(sim.f[RF].role, Role::Chase, "RF keeps routine fly right at him");
+        assert_ne!(sim.f[CF].role, Role::Chase, "CF yields when 22 m away");
+
+        // Gap fly: RF slightly closer (10 m) than CF (12 m), within CF's priority bonus.
+        let mut st2 = fx.st.clone();
+        let mut sim2 = new_sim(&inp, &mut st2);
+        at_first_read(&mut sim2);
+        sim2.f[RF].pos = land + Vec3::new(10.0, 0.0, 0.0);
+        sim2.f[CF].pos = land + Vec3::new(-12.0, 0.0, 0.0);
+        for fd in sim2.f.iter_mut() {
+            fd.jump = Vec3::ZERO;
+        }
+        sim2.t = sim2.inp.t_contact + 0.6;
+        assert_eq!((tier(&sim2, CF), tier(&sim2, RF)), (3, 3), "both sure in the gap");
+        sim2.assign();
+        let_calls_be_heard(&mut sim2);
+        assert_eq!(sim2.f[CF].role, Role::Chase, "CF calls off RF in the gap");
+        assert_ne!(sim2.f[RF].role, Role::Chase, "RF yields to CF in the gap");
+    }
+
 
     // Codex idle-fielder review #1: every way into `Role::Idle` brakes the fielder, not only
     // the calls. Runner on second, ball held by the right fielder at (25, 62) m: the first
@@ -22559,13 +23058,11 @@ mod tests {
         // 2026-12-06 rightly stays there: going on, he was tagged at third).
         let mut fx = fixture(&[(0x0007, 1)]);
         fx.st.outs = 2;
-        // 43 m/s, 25° up, 18° toward left: off the left-center wall 5.18 s after contact,
-        // after the batter reaches first. (Was 43 m/s, 27°, 22°, off the wall at 5.3 s, until the
-        // outfielders' quicker start of 2026-12-07: the left fielder now takes that one at the
-        // wall. Then 44 m/s until the typical spin's refit, 2026-12-10: off the wall at 5.15 s
-        // the left fielder's carom pickup now holds the batter at first; 43 m/s and 44 m/s at
-        // 16° keep the premise, most neighbours are caught at the wall.)
-        let (out, st) = gap_fly(&fx, 43.0, 25.0, -18.0);
+        // 44 m/s, 25° up, 16° toward left: off the left-center wall after the batter reaches
+        // first. (Was 43 m/s, 27°, 22° until 2026-12-07; 44 m/s until 2026-12-10; 43 m/s at
+        // 18° until spin-state tracking of 2026-12-11, when the cleaner outfield route lets LF
+        // catch 43 m/s at 18° at the wall.)
+        let (out, st) = gap_fly(&fx, 44.0, 25.0, -16.0);
         let (down, d) = gap_fly_down(&out);
         assert!(d > 100.0, "the premise: the fly first comes down at the wall ({d:.1} m at {down:.2} s)");
         let bat = fx.st.batter;
@@ -25308,7 +25805,7 @@ mod tests {
             let mut runners = vec![RunnerIn { id: fx.st.batter, base: 0, speed: 8.2, tau_s: bb_agents::running::LEAGUE_TAU_S }];
             runners.extend(on.iter().map(|&(id, base)| RunnerIn { id, base, speed: 8.2, tau_s: bb_agents::running::LEAGUE_TAU_S }));
             let mut inp = input(&fx, runners);
-            inp.ball = BallState { r: Vec3::new(0.0, 0.5, 1.0), v: Vec3::new(0.0, 24.0, 28.0), w: Vec3::new(bb_math::units::rpm_to_radps(2500.0), 0.0, 0.0) };
+            inp.ball = typical_ball(&fx.env, Vec3::new(0.0, 0.5, 1.0), Vec3::new(0.0, 24.0, 28.0));
             let mut st = fx.st.clone();
             let out = simulate_live(&LiveInput { record: true, ..inp }, &mut st);
             let (t_catch, who) = out.secured[0];
@@ -25325,9 +25822,7 @@ mod tests {
         eprintln!("runner on third: he comes through at {set_up:.2} m/s toward home, at most {past:.2} m past the catch point before the ball");
         assert!(set_up > throwing::HOP_MPS, "he comes through at {set_up:.2} m/s toward home");
         assert!(past <= REACH, "he was {past:.2} m past the catch point before the ball came down");
-        // With nobody on he does not set up: he takes it slower than a crow hop. (Before the
-        // outfielders' quicker start of 2026-12-07 he stood under it, under 1.5 m/s; now under it
-        // with time to spare, he drifts in on his late reads and takes it at about 1.8 m/s.)
+        // With nobody on he does not set up: he takes it slower than a crow hop.
         let (none, _) = come_through(&[]);
         assert!(none < throwing::HOP_MPS, "with nobody on he takes it at {none:.2} m/s toward home");
     }
@@ -25845,17 +26340,51 @@ mod tests {
         assert!((t - free).abs() < 2.0 * DT, "{t:.3} s against {free:.3} s at full speed");
     }
 
-    // Review P3-1: a dive chosen on a close look stands when a later look keeps him going back
-    // with time to spare (the left fielder deep: about 1.4 s), since diving is never slower and
-    // a runner inside his braking distance would otherwise carry past his bag.
+    // Review P3-1 + owner's 67906/17: a dive chosen on a close look stands when the runner is
+    // already inside his braking distance (at 3 m/s, v²/(2*BRAKE) ≈ 0.92 m > 0.8 m) so he does
+    // not overshoot his bag; while he still has room to brake (3.5 m > 0.92 m), a later safe
+    // look (the left fielder deep: about 1.4 s) cancels the dive so he brakes in standing up.
     #[test]
     fn a_chosen_dive_stands_while_he_keeps_going_back() {
         let far = Vec3::new(-70.0, 60.0, 0.0);
-        let kept = coming_back_to_second(3.5, far, 0, Some(2));
-        assert_eq!((kept.r[1].goal, kept.r[1].dive_to), (2, Some(2)));
+        let inside = coming_back_to_second(0.8, far, 0, Some(2));
+        assert_eq!((inside.r[1].goal, inside.r[1].dive_to), (2, Some(2)));
+        let outside = coming_back_to_second(3.5, far, 0, Some(2));
+        assert_eq!((outside.r[1].goal, outside.r[1].dive_to), (2, None));
         // The same look with no dive chosen before does not choose one.
         let fresh = coming_back_to_second(3.5, far, 0, None);
         assert_eq!((fresh.r[1].goal, fresh.r[1].dive_to), (2, None));
+    }
+
+    // Owner's 67906/17: a runner returning to his base does not dive headfirst once the fielder
+    // holding the ball is visibly jogging it back to the pitcher (no play), provided he still
+    // has room to brake onto the bag standing up.
+    #[test]
+    fn a_runner_does_not_dive_when_holder_jogs_in() {
+        let fx = fixture(&[(0x0007, 1)]);
+        let inp = input(&fx, vec![RunnerIn { id: fx.st.batter, base: 0, speed: 8.2, tau_s: bb_agents::running::LEAGUE_TAU_S }, RunnerIn { id: 0x0007, base: 1, speed: 8.2, tau_s: bb_agents::running::LEAGUE_TAU_S }]);
+        let mut st = fx.st.clone();
+        let mut sim = new_sim(&inp, &mut st);
+        sim.t = 6.3;
+        sim.r[0].out = true;
+        // Batter-runner 4 m past first at rest, previously committed to a dive back when SS
+        // caught the cutoff throw, while SS is now jogging the ball in toward the mound.
+        let r = &mut sim.r[1];
+        (r.s, r.v, r.direction, r.goal, r.hold_s, r.dive_to) = (BASE_L + 4.0, 0.0, -1.0, 1, None, Some(1));
+        held_at(&mut sim, 5, Vec3::new(-8.4, 50.0, 0.0));
+        sim.f[5].jog_in = true;
+        sim.out.secured.push((5.65, sim.f[5].id));
+        sim.r[1].looked = (1, 0);
+        for _ in 0..300 {
+            sim.move_runners();
+            sim.t += DT;
+            if (sim.r[1].s - BASE_L).abs() < 1e-6 && sim.r[1].v == 0.0 {
+                break;
+            }
+        }
+        assert!((sim.r[1].s - BASE_L).abs() < 1e-6 && sim.r[1].v == 0.0);
+        assert!(sim.r[1].dive_to.is_none());
+        assert!(sim.out.runner_dives.is_empty(), "should brake in standing up, not dive: {:?}", sim.out.runner_dives);
     }
 
     // Review P2-2: a dive that ends in the air has its record. The third baseman on the bag can

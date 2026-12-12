@@ -17,19 +17,20 @@ Status: `[ ]` not started · `[~]` partly done · `[?]` needs an owner decision
 
 ## Resume here (2026-12-11)
 
-**State.** Main: full throws lean forward. 67906/31 knee fixed, watch late bend (review P3s, clarify local +Y); crossing belief honest ([note §40](docs/calibration/2026-12-01-plate-discipline-remeasure.md)). Runs 3.44 [3.50] (12-08).
+**State.** Main: low-speed fielder reversal straight-stop (`work/fielder-first-step-spin`), spin + drag flight tracking (`work/rf-fly-route`, 67906/10), popup call priority (7855/26, 28), dive-back fix (67906/17). Runs 3.33 [3.38]; GB .252 [.255], LD .607 [.599], FB .058 [.063].
 
-**Next, in order.** First the owner's items below. Then: he still swings halfway 4.5 cm nearer the plate than MLB at every count (chases 18%, MLB 28; K 3 low, BB 3.5 high; §40). Leads: an edge swing's and a called strike's worth to him (§31); what an MLB hitter knows at commit. Not explained (§40): why his line to the crossing moves swinging strikeouts; HR/PA +0.2. Deferred: he over-believes "strike" 1–3 points; movement errors linked across–height; strike-belief test by pitcher hand; type-read review P3-3, P3-6; anchor review P3-4; `ANCHOR` unsourced (§39); spin likelihood (§38); integer-tick sampler; heart-swing test; check-swing stop; `CURVE_WEBER` 0.15/0.40.
-- **Delivery:** new follow-through 12-11; owner to watch.
+**Next, in order.** First the owner's items below (next sim item: 7855/141, diagnosed). Then: refit outfielder read noise / air-ball catch excess if desired, and batting discipline (still swings halfway 4.5 cm nearer the plate than MLB; chases 18% vs 28, K 3 low, BB 3.5 high; [note §40](docs/calibration/2026-12-01-plate-discipline-remeasure.md)).
+- **Delivery:** new follow-through 12-11; owner to watch. 67906/31 knee fixed, watch late bend (review P3s).
 - Swing motion: per-batter stance, style; no strip frame of recovery, check swing.
 
 **Open (ledger §5):** DP 11.9% (MLB 9.8%); P 1st+2nd to 3rd 65%, MLB 4%: parked 12-08. c5rcl8 P3-2,5 open.
 
 ---
 
-## Owner's items first (2026-12-05)
+## Owner's items first (2026-12-11)
 
-- [ ] **Owner's saved plays** (observations.md). 67906: 10 RF pivot fixed; watch catch turn; 17 slide back; 36, 50 to explain; 22 stretch; 25 pause; 23 camera. 7855: rules first: 86 foul tip; sim 141, 26, 28, 113 infield; 83 coach's stop/go; 44, 91, 92, 64, 153, 3, 198; client 103, 58, 6 bat; 9, 54.
+- [ ] **Owner's saved plays** (observations.md). 67906: 22 stretch; 25 pause; 23 camera. 7855: sim 141 (diagnosed), 113 infield; 83 coach's stop/go; 44, 91, 92, 64, 153, 3, 198; client 103, 58, 6 bat; 9, 54.
+- [ ] **Early turns after contact** (observations.md). Outfielders now turn with their steps on approach. Check the 0.30 s infield delay against the 0.15 s start and prevent spins by non-catching fielders shuffling slowly.
 - Built 2026-12-06, not yet watched: wall catch (25424/106), ball shadow, the stretch, bat to the plate, home run camera. Left: thrower and runners time a force to the bag, not the stretch (0.06 s); nobody on deck; [wall-catch](docs/reviews/2026-12-06-codex-wall-catch-review.md) and [stretch](docs/reviews/2026-12-06-codex-stretch-review.md) review P3s.
 
 ---

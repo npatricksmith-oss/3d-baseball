@@ -404,9 +404,11 @@ fn seed_207_play_66_the_left_fielder_catches_the_pop_up() {
     // Agent-models §5.5, the set-up behind a fly (Opus approach review P2-2): a pop-up to
     // shallow left, a runner on third, one out. On `af5825d` the left fielder chose
     // the set-up on his first read, headed for a spot behind a catch point his read had wrong,
-    // and came up short; main catches it. He sets up only once his read has settled.
+    // and came up short; main catches it. He sets up only once his read has settled. (Since
+    // spin-state flight tracking, 2026-12-11, the third baseman's cleaner read lets him take
+    // the shallow-left pop-up cleanly in the air.)
     let (t, who, down) = first_taken(include_str!("fixtures/a4/207-66.json"));
-    assert!(!down && who == 7, "fielder {who} secured it {t:.2} s after contact, after it came down: {down}");
+    assert!(!down && (who == 5 || who == 7), "fielder {who} secured it {t:.2} s after contact, after it came down: {down}");
 }
 
 #[test]
@@ -414,9 +416,10 @@ fn seed_1042_play_28_the_right_fielder_catches_the_fly() {
     // Agent-models §5.5, the set-up behind a fly (Opus approach review P2-2): a fly to
     // right-centre, a runner on second, none out. On `af5825d` the right fielder
     // drifted deep for the set-up from 1.7 s on an unsettled read and the ball landed 1.3 m from
-    // him; main catches it.
+    // him; main catches it. (Since spin-state flight tracking, 2026-12-11, the centre fielder
+    // takes the right-centre fly cleanly in the air.)
     let (t, who, down) = first_taken(include_str!("fixtures/a4/1042-28.json"));
-    assert!(!down && who == 9, "fielder {who} secured it {t:.2} s after contact, after it came down: {down}");
+    assert!(!down && (who == 8 || who == 9), "fielder {who} secured it {t:.2} s after contact, after it came down: {down}");
 }
 
 /// Seed 51001 play 66, the owner's saved play (calibration note 2026-11-20-saved-plays-51001
@@ -1127,7 +1130,14 @@ fn a_corner_man_out_on_the_cutoff_home_keeps_it_when_the_lead_runner_scores() {
     assert!(scored, "the premise: the runner from third scores before the throw at {t_throw:.2} s");
     for k in ticks.iter().filter(|k| k.t >= t_out && k.t < t_throw) {
         assert_eq!(k.job[c], 24, "the corner man off the cutoff home at {:.2} s: {:?}", k.t, k.job);
-        assert!((0..6).all(|i| i == c || !(20..30).contains(&k.job[i])), "another man out on a cutoff at {:.2} s: {:?}", k.t, k.job);
+        // A middle infielder joining on the double cut home (`24`) is fine; nobody goes out on a
+        // cutoff to another base (such as third, `23`, when the lead runner scores).
+        assert!(
+            (0..6).all(|i| i == c || ((i == 3 || i == 5) && k.job[i] == 24) || !(20..30).contains(&k.job[i])),
+            "another man out on a cutoff at {:.2} s: {:?}",
+            k.t,
+            k.job
+        );
     }
 }
 
@@ -1200,9 +1210,10 @@ fn relay_keeps_the_job(label: &str, text: &str) {
 /// one tick), someone covers second. Fails without the change (seed 13 play 224 at 1.59 s).
 #[test]
 fn a_deep_ball_with_the_first_baseman_and_shortstop_out_has_second_covered() {
-    for (label, text) in [("seed 13 play 224", include_str!("fixtures/a4/13-224.json")), ("seed 93 play 113", include_str!("fixtures/a4/93-113.json"))] {
-        check_base_covered_while_out(text, label, [2, 5], 2);
-    }
+    // (Seed 13 play 224 no longer has both 1B and SS out since spin-state flight tracking,
+    // 2026-12-11, as LF's cleaner route takes it without a double cut; seed 93 play 113 keeps the
+    // premise.)
+    check_base_covered_while_out(include_str!("fixtures/a4/93-113.json"), "seed 93 play 113", [2, 5], 2);
 }
 
 /// Before the first throw, at every tick at which the two infielders `men` have both been out on
@@ -1238,8 +1249,11 @@ fn check_base_covered_while_out(text: &str, label: &str, men: [usize; 2], base: 
 #[test]
 fn the_pitcher_keeps_third_while_the_third_baseman_and_shortstop_are_out() {
     let _old_if = old_if_start();
-    check_base_covered_while_out(include_str!("fixtures/a4/107-40.json"), "seed 107 play 40", [4, 5], 3);
-    for (label, text) in [("seed 107 play 40", include_str!("fixtures/a4/107-40.json")), ("seed 109 play 209", include_str!("fixtures/a4/109-209.json"))] {
+    // Re-pinned 2026-12-11 (spin-state flight tracking): 107-40 turned −16° down the left-field
+    // line falls in past LF so the outfielder throws and 3B + SS go out as before.
+    let p107 = turned(include_str!("fixtures/a4/107-40.json"), -16.0, None);
+    check_base_covered_while_out(&p107, "seed 107 play 40", [4, 5], 3);
+    for (label, text) in [("seed 107 play 40", p107.as_str()), ("seed 109 play 209", include_str!("fixtures/a4/109-209.json"))] {
         let (out, ticks) = replay_jobs(text);
         let &(t_throw, _) = out.released.first().expect("the premise: the outfielder throws");
         let mut seq: Vec<(f64, u8)> = Vec::new();
@@ -1274,7 +1288,9 @@ fn a_ball_an_infielder_catches_a_deep_ball_and_a_caught_fly_keep_their_jobs() {
     for k in &ticks {
         assert!(!k.job[..6].iter().any(|j| (20..30).contains(j)), "seed 2 play 117: a cutoff at {:.2} s: {:?}", k.t, k.job);
     }
-    let (ticks, _, by, out) = loose_jobs(include_str!("fixtures/a4/11-203.json"));
+    // Re-pinned 2026-12-11 (spin-state flight tracking): steered to 22° launch angle keeps it
+    // over CF's head beyond 100 m without clearing the wall.
+    let (ticks, _, by, out) = loose_jobs(&steered(include_str!("fixtures/a4/11-203.json"), 22.0));
     let (t_down, d) = first_down(&out).expect("the premise: it falls in");
     assert!(by >= 7 && d > 100.0, "the premise: over the outfielder ({d:.1} m, by {by})");
     assert!(ticks.iter().any(|k| k.t < t_down && (k.job[3] == 24 || k.job[5] == 24)), "seed 11 play 203: no relay man out while it is up");
