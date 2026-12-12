@@ -15,6 +15,29 @@ use flatbuffers::FlatBufferBuilder;
 
 use crate::game::PitchStep;
 
+/// Mirror the client's slide entry speed and lead time (NoteSlides, SlideStartS).
+/// A distant force or a runner checking up should not pull him onto the bag.
+fn finish_slide_at_second(track: &mut Vec<(f64, Vec3)>, call: &crate::umpire::OutCall) {
+    let [.., (prior_t, prior), (last_t, last)] = track.as_slice() else { return };
+    let bag = crate::play::base_pos(2);
+    let speed = ((bag - *prior).norm() - (bag - *last).norm()) / (last_t - prior_t);
+    let remaining = bag - call.at;
+    let distance = remaining.norm();
+    if speed < 5.0 || distance > speed * 0.42 || distance < 0.04 || *last_t > call.t_out {
+        return;
+    }
+    if (*last_t as f32) < call.t_out as f32 {
+        track.push((call.t_out, call.at));
+    }
+    // Shed half the approach speed in the dirt [E], then brace against the bag.
+    // Sample the constant deceleration so linear playback keeps the entry speed.
+    let duration = distance / (0.75 * speed);
+    for i in 1..=6 {
+        let u = f64::from(i) / 6.0;
+        track.push((call.t_out + duration * u, call.at + remaining * (u * (4.0 - u) / 3.0)));
+    }
+}
+
 fn v3f(v: Vec3) -> Vec3f {
     Vec3f::new(v.x as f32, v.y as f32, v.z as f32)
 }
@@ -243,6 +266,16 @@ pub fn encode(step: &PitchStep, st: &RulesState, rosters: &crate::roster::Roster
             track.push((d.t_up, if d.touched { d.hand_end } else { last_p }));
             t_end = t_end.max(d.t_up);
         }
+    }
+    // A runner already committed to sliding into second carries through the force.
+    // Extend only the copied presentation track. The live runner stays retired and
+    // the umpire's position and time still describe the actual out.
+    for event in &step.rules_events {
+        let bb_rules::Event::RunnerOut { runner, base: 2, kind: bb_rules::OutKind::Force } = event else { continue };
+        let Some(call) = step.calls.iter().find(|c| c.runner == *runner && c.base == 2) else { continue };
+        let Some((_, track)) = tracks.iter_mut().find(|(id, _)| id == runner) else { continue };
+        finish_slide_at_second(track, call);
+        t_end = t_end.max(track.last().unwrap().0);
     }
     // The play is not over for a viewer until the umpire has signalled its last out.
     t_end = step.calls.iter().map(|c| c.t_call()).fold(t_end, f64::max);
