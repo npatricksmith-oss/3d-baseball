@@ -3607,6 +3607,7 @@ void ABbDirector::PoseFigure(int32 Slot, const BbActor& A, const BbFrame& Frame,
 		bMirror = St.Motion == 3 ? Bn.bLeftBox : St.Motion >= 6 ? false : bLefty;
 	}
 	// Turns ease on play time, so a pause holds them and fast playback keeps up.
+	const float PreviousYaw = St.Yaw;
 	const float EasedYaw = FMath::RInterpTo(FRotator(0, St.Yaw, 0), FRotator(0, WantYaw, 0), SimDt, Manual || (St.Motion == 4 && In.bThrow) || (St.MotionW > 0.f && St.Motion >= 5) ? 18.f : TurnRate).Yaw;
 	const bool bTurnWithSteps = bOutfieldApproach && !Manual && !bSettle && !In.bThrow
 		&& (St.MotionW <= 0.f || St.Motion == 4);
@@ -4085,6 +4086,13 @@ void ABbDirector::PoseFigure(int32 Slot, const BbActor& A, const BbFrame& Frame,
 	else
 	{
 		Gait = St.SpeedCm < 40.f ? 0 : (St.SpeedCm < 250.f ? 1 : 2);
+	}
+	if (bStagingLog && !bReset && bFielder && Position >= 3 && Position <= 9 && Current.Info.contact_s >= 0.f
+		&& PlayTime >= Current.Info.contact_s && PlayTime <= Current.Info.contact_s + 1.5f)
+	{
+		UE_LOG(LogBb, Display, TEXT("BB_FIRSTSTEP play=%u pos=%d t=%.4f step_cm=%.3f turn_deg=%.3f speed_cmps=%.1f gait=%d pending=%d settle=%d"),
+			Current.Info.play_index, Position, PlayTime - Current.Info.contact_s, Move.Size2D(),
+			FRotator::NormalizeAxis(St.Yaw - PreviousYaw), St.SpeedCm, Gait, In.bPending ? 1 : 0, bSettle ? 1 : 0);
 	}
 	// A pitcher going back up to the rubber backs up the mound, watching the plate.
 	if (bStepBack && Gait == 0 && AnimWalkBack)
