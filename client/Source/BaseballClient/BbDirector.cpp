@@ -1,5 +1,6 @@
 #include "BbDirector.h"
 #include "BbBaseMap.h"
+#include "BbDeliveryLeads.h"
 #include <limits>
 #include "BbFigure.h"
 #include "BbFrame.h"
@@ -5449,6 +5450,8 @@ void ABbDirector::Tick(float DeltaSeconds)
 				}
 				BatLook = (BatLook.IsZero() || bSwingStrip) ? See : FMath::VInterpTo(BatLook, See, SimDt, 12.f);
 			}
+			const FBbDeliveryLeads DeliveryLeads(PlayTime, bReset, Current.Info.batter,
+				[this](float LeadTime, BbFrame& Out) { return Sim->Sample(Current, LeadTime, Out); });
 			// Slots below MaxActors show the frame's actors; the rest, players walking off.
 			const int32 Pool = Bodies.Num();
 			const bool bFigure = Figures.Num() == Pool;
@@ -5462,7 +5465,7 @@ void ABbDirector::Tick(float DeltaSeconds)
 					bShow = I < (int32)Frame.n_actors;
 					if (bShow)
 					{
-						A = Frame.actors[I];
+						A = DeliveryLeads.Actor(Frame.actors[I]);
 						// The swing's strip and viewer look at the batter alone: the catcher is
 						// not drawn, or he stands up into the side camera's view of a ball hit.
 						if ((bSwingViewer || (bSwingStrip && SwingStripKind >= 0)) && BatNote.bBat && (A.agent & 0x80) != 0
