@@ -30,6 +30,14 @@ def check(log):
                 and float(at["shown"]) >= 0.95 and float(at["front_short_cm"]) <= 1
                 and float(releases[0]["hand_off"]) <= 1):
             sys.exit(f"{agent} failed: {at}, {follow}, {releases[0]}")
+        # The third baseman used to lock his knee twice between plant and
+        # release, losing 20 degrees of flexion in one frame on the second lock.
+        plant = [p for p in poses if -0.14 <= float(p["t"]) <= 0.05]
+        bend = [float(p["front_knee_deg"]) for p in plant]
+        if (len(plant) < 5 or float(plant[0]["t"]) > -0.10
+                or float(plant[-1]["t"]) < 0.02 or min(bend) < 10
+                or max(float(p["front_short_cm"]) for p in plant) > 0.5):
+            sys.exit(f"{agent} front leg lost its plant: {bend}")
         print(f"{agent} shoulder lead {lead} cm, follow-through {follow['lead_cm']} cm")
 
 

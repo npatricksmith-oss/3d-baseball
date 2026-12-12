@@ -3746,6 +3746,13 @@ void ABbDirector::PoseFigure(int32 Slot, const BbActor& A, const BbFrame& Frame,
 						// A quick one: the throw waits for the ball to be in the glove.
 						Fi.Throw *= FMath::SmoothStep(0.04f, 0.2f, In.CatchDt);
 					}
+					// A full throw has its own stride. As he slows, plant on that leg
+					// before the walk switches to idle and changes the hip height under him.
+					if (!In.bStaged)
+					{
+						const float Plant = 1.f - FMath::SmoothStep(60.f, SettleMaxCmps, St.SpeedCm);
+						Fi.Lower = FMath::Max(Fi.Lower, Fi.Throw * (1.f - Fi.Quick) * Plant);
+					}
 					if (In.bThrowFrom)
 					{
 						Reach.At[1] = Own.InverseTransformPosition(In.ThrowFrom);
@@ -3931,9 +3938,9 @@ void ABbDirector::PoseFigure(int32 Slot, const BbActor& A, const BbFrame& Frame,
 			Skel.Solve(S, Reach, Coded->PoseLocal, Hold, Wrist);
 			if (bStagingLog && St.Motion == 4 && In.bThrow && !bReset)
 			{
-				UE_LOG(LogBb, Display, TEXT("BB_FIELDTHROW play=%u agent=0x%03x t=%.3f quick=%.2f lead_cm=%.1f front_knee_deg=%.1f front_short_cm=%.1f shown=%.2f"),
+				UE_LOG(LogBb, Display, TEXT("BB_FIELDTHROW play=%u agent=0x%03x t=%.3f quick=%.2f lead_cm=%.1f front_knee_deg=%.1f front_short_cm=%.1f shown=%.2f legs=%.2f speed_cmps=%.1f"),
 					Current.Info.play_index, A.agent, In.ThrowT, In.ThrowQuick, Skel.Note.ShoulderLead,
-					Skel.Note.KneeDeg[0], Skel.Note.LegShort[0], MotionShown);
+					Skel.Note.KneeDeg[0], Skel.Note.LegShort[0], MotionShown, Coded->LowerWeight, St.SpeedCm);
 			}
 			if (St.Motion == 4)
 			{
@@ -3957,7 +3964,7 @@ void ABbDirector::PoseFigure(int32 Slot, const BbActor& A, const BbFrame& Frame,
 					// The first sampled frame at or after the release (not float equality).
 					LetGoLogged.Add(Current.Info.play_index << 12 | A.agent);
 					UE_LOG(LogBb, Display, TEXT("BB_LETGO play=%u agent=0x%03x after_release_s=%.3f staged=%d left=%d hand_off=%.1f cm lower=%.2f shown=%.2f point=(%.0f, %.0f, %.0f) cm his frame, weight=%.2f yaw_off=%.0f deg"), Current.Info.play_index, A.agent, In.ThrowT, bReset ? 1 : 0, bLefty ? 1 : 0,
-						(Own.TransformPosition(Hold[1]) - In.ThrowFrom).Size(), St.Lower, MotionShown, Reach.At[1].X, Reach.At[1].Y, Reach.At[1].Z, Reach.Weight[1], FRotator::NormalizeAxis(St.Yaw - In.ThrowYaw));
+						(Own.TransformPosition(Hold[1]) - In.ThrowFrom).Size(), Coded->LowerWeight, MotionShown, Reach.At[1].X, Reach.At[1].Y, Reach.At[1].Z, Reach.Weight[1], FRotator::NormalizeAxis(St.Yaw - In.ThrowYaw));
 				}
 			}
 			if (St.Motion == 5)
