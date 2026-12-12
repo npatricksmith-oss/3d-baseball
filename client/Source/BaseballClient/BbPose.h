@@ -150,12 +150,22 @@ namespace BbMotion
 	constexpr double BallInHandCm = 9.0;
 	constexpr double BallInMittCm = 14.0;
 
+	/** Visual offsets in the right-handed batter frame. The bat and strike zone stay in the sim. */
+	struct FBattingStyle
+	{
+		const TCHAR* Name = TEXT("Balanced");
+		double WidthCm = 62, OpenCm = 0, RiseCm = 0, LiftCm = 22;
+		double Bend = 0, CoilDeg = 0, WrapDeg = 0, RockCm = 1, Elbow = 0;
+	};
+	FBattingStyle BattingStyle(uint32 PlayerId, const FVector& Knob, const FVector& Tip);
+
 	/** What the batter's pose is made from (player-visuals §9). Everything is in his own
 	 *  frame as he is shown at the plate: facing the pitcher (+Y), the plate on his right
 	 *  (-X), standing on the sim's spot for him. That is a right-handed batter; a left-handed
 	 *  one is the same shown in a mirror. */
 	struct FSwingIn
 	{
+		FBattingStyle Style;
 		/** The bat he is holding: the sim's while the sim has one, cm. */
 		FVector Knob = FVector::ZeroVector, Tip = FVector(0, 0, 1);
 		/** What he is watching. */

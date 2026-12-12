@@ -1826,6 +1826,9 @@ void ABbDirector::NoteBat(const FBbPlay& Play, FBatNote& Out) const
 		return;
 	}
 	Out.bLeftBox = Out.Spot.X > 0.0;
+	const BbPlayer* Hitter = Sim->Player(Play.Info.batter);
+	Out.Style = BbMotion::BattingStyle(Hitter ? Hitter->player_id : Play.Info.batter,
+		BatterFrame(F0.bat_knob, Out), BatterFrame(F0.bat_tip, Out));
 	Out.StanceKnob = Out.EndKnob = ToUE(F0.bat_knob);
 	Out.StanceTip = Out.EndTip = ToUE(F0.bat_tip);
 	// The swing, if there is one (PLAN D23 / Q42): the sim's bat track runs continuously from
@@ -4064,6 +4067,7 @@ void ABbDirector::PoseFigure(int32 Slot, const BbActor& A, const BbFrame& Frame,
 				BatHolder = A.agent;
 				bBatHeld = true;
 				BbMotion::FSwingIn Sw;
+				Sw.Style = Bn.Style;
 				Sw.Knob = Own.InverseTransformPosition(BatKnob);
 				Sw.Tip = Own.InverseTransformPosition(BatTip);
 				Sw.Look = Own.InverseTransformPosition(BatLook);
@@ -5300,7 +5304,8 @@ void ABbDirector::Tick(float DeltaSeconds)
 					const float HoldUpAt = BatNote.bSwing ? FMath::Min(PlayTime, BatNote.BeginT) : PlayTime;
 					BatEarlyOpen = FMath::SmoothStep(TCommit, TCommit + 0.09f, PlayTime) * (1.f - FMath::SmoothStep(0.42f, 0.62f, HoldUpAt))
 						* (BatNote.bSwing ? 1.f - FMath::SmoothStep(RecoverT, RecoverT + 0.45f, PlayTime) : 1.f);
-					BatWaggle = PlayTime < TLoadStart ? PlayTime * 2.8f : 0.f;
+					// Keep rocking into the gather, fading out without a snap at load start.
+					BatWaggle = PlayTime * (2.5f + 0.55f * BatNote.Style.RockCm);
 					BatRest = FMath::SmoothStep(RecoverT + 0.15f, RecoverT + 0.65f, PlayTime);
 				}
 				else

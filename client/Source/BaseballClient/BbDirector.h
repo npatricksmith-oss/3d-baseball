@@ -627,6 +627,7 @@ private:
 		 *  left-handed batter: shown in a mirror). */
 		FVector2D Spot = FVector2D::ZeroVector;
 		bool bLeftBox = false;
+		BbMotion::FBattingStyle Style;
 		FVector StanceKnob = FVector::ZeroVector, StanceTip = FVector::ZeroVector;
 		bool bSwing = false;
 		float StartT = -1.f, LaunchT = -1.f, EndT = -1.f;

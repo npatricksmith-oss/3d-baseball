@@ -648,6 +648,36 @@ double BbMotion::HandsDeg(const FVector& Knob, const FVector& Tip)
 	return FMath::RadiansToDegrees(FMath::Atan2(H.Y, -H.X));
 }
 
+BbMotion::FBattingStyle BbMotion::BattingStyle(uint32 PlayerId, const FVector& Knob, const FVector& Tip)
+{
+	// Shared starting shapes, then continuous adjustments from the actual static grip
+	// and barrel. No lineup slot, pitch, clock or random draw enters a player's style.
+	static constexpr FBattingStyle Families[] = {
+		//             width  open  rise lift   bend  coil wrap rock elbow
+		{TEXT("Crouch"), 73,    3,  -10, 12,   .13,   4,  -7, 1.4, -.08},
+		{TEXT("Tall"),   49,   -2,    3, 24,  -.10,  -3,   7,  .7,  .12},
+		{TEXT("Wide"),   85,   -4,   -6,  5,   .04,  -2,  -5,  .5,  .04},
+		{TEXT("Open"),   66,   26,   -2, 19,  -.03,   5,   6, 1.8,  .10},
+		{TEXT("Closed"), 61,  -17,   -1, 15,   .03,   6,   3,  .9, -.04},
+		{TEXT("Compact"),76,    2,   -4,  8,   .06,  -4,  -9,  .4, -.14},
+		{TEXT("Kick"),   54,   10,    0, 37,  -.04,   3,   9, 2.0,  .06},
+		{TEXT("Balanced"),62,   0,    0, 22,     0,   0,   0, 1.0,    0},
+	};
+	FBattingStyle Style = Families[(PlayerId * 5u) % UE_ARRAY_COUNT(Families)];
+	const double High = FMath::Clamp((Knob.Z - 135.) / 10., -1., 1.);
+	const double Upright = FMath::Clamp(((Tip - Knob).GetSafeNormal().Z - .83) / .14, -1., 1.);
+	const double Reach = FMath::Clamp((-Knob.X - 27.) / 6., -1., 1.);
+	Style.WidthCm += 4 * Reach;
+	Style.OpenCm += 5 * Upright;
+	Style.RiseCm += 1.5 * High;
+	Style.LiftCm *= 1 + .12 * Upright;
+	Style.Bend -= .04 * High;
+	Style.CoilDeg += 2 * Reach;
+	Style.WrapDeg += 3 * Upright;
+	Style.Elbow += .08 * High;
+	return Style;
+}
+
 FBbStick BbMotion::Swing(const FSwingIn& In, const FBbSkeleton& Skel, const FBbMotionGround& Ground, FBbReach& OutReach)
 {
 	const int32 L = 0, R = 1;
@@ -685,9 +715,11 @@ FBbStick BbMotion::Swing(const FSwingIn& In, const FBbSkeleton& Skel, const FBbM
 	const double Tempo = FMath::Clamp((double)In.Tempo, 0.10, 0.24);
 	const double U = FMath::Max(0.0, (double)In.Clock) / Tempo;
 	const double After = FMath::Max(0.0, (double)In.Clock) - Tempo;
+	const FBattingStyle& Style = In.Style;
+	const double Set = (1.0 - Step) * (1.0 - Rest);
 	const double Drive = W * Smooth(0.0, 0.50, U);
 	const double HipGo = W * Smooth(0.0, 1.0, U);
-	const double ChestGo = Smooth(0.10, 1.05, U);
+	const double ChestGo = Smooth(0.10 + .006 * Style.CoilDeg, 1.05, U);
 	const double Brace = W * Smooth(0.35, 1.0, U);
 	const double Ext = W * Smooth(-0.01, 0.06, After);
 	const double Through = W * Smooth(-0.02, 0.07, After);
@@ -702,7 +734,9 @@ FBbStick BbMotion::Swing(const FSwingIn& In, const FBbSkeleton& Skel, const FBbM
 	const double Low = (1.0 - Smooth(82.0, 118.0, Hands.Z)) * Reaching;
 
 	// Subtle stance breathing / rhythm before load begins.
-	const double IdleBreath = (In.Waggle != 0.f) ? FMath::Sin((double)In.Waggle) * (1.0 - W) * (1.0 - Rest) : 0.0;
+	const double Rock = Style.RockCm * FMath::Sin((double)In.Waggle) * (1.0 - Load) * Set;
+	const double Gather = Style.CoilDeg * Coil * (1.0 - Plant);
+	const double Finish = Style.WrapDeg * PostWrap;
 
 	FBbStick S;
 
@@ -718,8 +752,8 @@ FBbStick BbMotion::Swing(const FSwingIn& In, const FBbSkeleton& Skel, const FBbM
 	//      77 cm in the load, 79 cm at contact (front knee ~15 deg bent), and 81 cm over the
 	//      firmed front leg through extension and finish (higher and the foot falls short).
 	const double PelvisX = 6.0 + 1.0 * Coil - 1.0 * Plant - 3.0 * Brace - 3.0 * Far + 2.0 * PostWrap;
-	const double PelvisY = -2.0 - 6.0 * Load + 16.0 * Step + 2.0 * Plant + 4.0 * Drive + 7.0 * Through + 1.0 * PostWrap;
-	const double PelvisZ = 86.0 + 0.5 * IdleBreath - 2.5 * Load - 5.0 * Step - 1.5 * Plant
+	const double PelvisY = Rock - .35 * Gather - 2.0 - 6.0 * Load + 16.0 * Step + 2.0 * Plant + 4.0 * Drive + 7.0 * Through + 1.0 * PostWrap;
+	const double PelvisZ = 86.0 + Style.RiseCm * Set + 0.5 * Rock - 2.5 * Load - 5.0 * Step - 1.5 * Plant
 		+ 2.6 * Brace + 2.6 * Through - 0.5 * PostWrap - 2.5 * Low;
 	S.Pelvis = { PelvisX, PelvisY, PelvisZ };
 
@@ -729,14 +763,14 @@ FBbStick BbMotion::Swing(const FSwingIn& In, const FBbSkeleton& Skel, const FBbM
 	//      while the chest resists; held up cleanly on a take.
 	//    - Swing: the hips carry on from there to 77 deg at U = 1, the chest to 75 deg, the
 	//      hips ahead by about 20 deg mid-swing.
-	//    - After that the hips slow (77 -> 95 deg) and the chest carries smoothly on to 135 deg
+	//    - After that the hips slow (77 -> 95 deg) and the chest carries smoothly on to about 135 deg
 	//      on the swing's own clock (monotonic, zero snap or wrap reversal).
-	const double HipPre = FMath::Lerp(-6.0, -2.0, Rest) - 15.0 * Load + 18.0 * EarlyOpen;
+	const double HipPre = .45 * Style.OpenCm * Set - .5 * Gather + FMath::Lerp(-6.0, -2.0, Rest) - 15.0 * Load + 18.0 * EarlyOpen;
 	const double Hip = HipPre + 80.0 * HipGo + 18.0 * W * Smooth(0.0, 0.16, After);
-	const double ChestPre = FMath::Lerp(-10.0, -4.0, Rest) - 12.0 * Load + 4.0 * EarlyOpen;
+	const double ChestPre = .30 * Style.OpenCm * Set - Gather + FMath::Lerp(-10.0, -4.0, Rest) - 12.0 * Load + 4.0 * EarlyOpen;
 	// (The chest's own carry-on starts a little before U = 1 and ramps monotonically to the
-	// 135 deg finish on the swing clock, so it never snaps or reverses when the hands wrap.)
-	const double ChestAdd = 93.0 * ChestGo + 60.0 * Smooth(-0.03, 0.14, After);
+	// individual finish on the swing clock, so it never snaps or reverses when the hands wrap.)
+	const double ChestAdd = 93.0 * ChestGo + (60.0 + Style.WrapDeg) * Smooth(-0.03, 0.14, After);
 	const double Chest = ChestPre + W * ChestAdd;
 	S.PelvisFwd = Dir(Hip, 0.0);
 
@@ -746,8 +780,8 @@ FBbStick BbMotion::Swing(const FSwingIn& In, const FBbSkeleton& Skel, const FBbM
 	//    - Backward spine tilt begins as the hips fire (so the rear shoulder works under in the
 	//      slot), peaks ~14-15 deg behind the front hip at contact, and HOLDS positive (~10 deg
 	//      back) through arm extension before easing gently to ~5 deg back in the finish.
-	const double PlateBend = 0.30 + 0.06 * Step * (1.0 - Brace) + 0.08 * Brace + 0.14 * Low + 0.10 * Far + 0.06 * Ext * (1.0 - PostWrap) - 0.22 * PostWrap;
-	const double BackTilt = 0.04 * Load + (0.10 * Drive + 0.16 * Brace) * (1.0 - 0.25 * Ext) * (1.0 - 0.60 * PostWrap);
+	const double PlateBend = Style.Bend * Set + 0.30 + 0.06 * Step * (1.0 - Brace) + 0.08 * Brace + 0.14 * Low + 0.10 * Far + 0.06 * Ext * (1.0 - PostWrap) - 0.22 * PostWrap;
+	const double BackTilt = .004 * Finish + 0.04 * Load + (0.10 * Drive + 0.16 * Brace) * (1.0 - 0.25 * Ext) * (1.0 - 0.60 * PostWrap);
 	S.ChestUp = FVector(-PlateBend, -BackTilt, 0.94).GetSafeNormal();
 	{
 		const FVector ChestHoriz = Dir(Chest, 0.0);
@@ -760,12 +794,12 @@ FBbStick BbMotion::Swing(const FSwingIn& In, const FBbSkeleton& Skel, const FBbM
 	//    is bent in an L under the hip, and through extension the rear foot drags smoothly
 	//    forward behind the rotating hips instead of locking straight.
 	const double RearDrive = FMath::Clamp(Drive + 0.25 * PostWrap, 0.0, 1.0);
-	S.Ankle[R] = { 1.5 * Coil - 3.0 * Brace, -34.0 + 4.0 * Brace + 10.0 * Through + 2.0 * PostWrap, 3.5 * Drive + 7.0 * Brace + 1.5 * PostWrap };
-	S.Toe[R] = Dir(0.85 * FMath::Max(0.0, Hip) - 6.0 * (1.0 - RearDrive), -0.25 * Drive - 0.45 * Brace - 0.15 * PostWrap);
+	S.Ankle[R] = { 1.5 * Coil - 3.0 * Brace, -34.0 + 4.0 * Brace + 10.0 * Through + 2.0 * PostWrap + .35 * Finish, 3.5 * Drive + 7.0 * Brace + 1.5 * PostWrap };
+	S.Toe[R] = Dir(Finish + 0.85 * FMath::Max(0.0, Hip) - 6.0 * (1.0 - RearDrive), -0.25 * Drive - 0.45 * Brace - 0.15 * PostWrap);
 	S.Knee[R] = Dir(0.90 * Hip, -0.15 * Drive - 0.35 * Brace - 0.15 * PostWrap);
 
 	// 5. Front leg (L) (Fortenbaugh [4] & Welch [3]):
-	//    - Stance: 62 cm ankle-to-ankle (-34..+28 cm), knees flexed ~45 deg.
+	//    - Balanced reference: 62 cm ankle-to-ankle (-34..+28 cm), knees flexed ~45 deg.
 	//    - Wide athletic stride: lifts cleanly (22 cm) with subtle inward gather, travels +36 cm
 	//      forward (98 cm ankle-to-ankle, read by eye off one slow-motion clip: docs/research/
 	//      swing/13-betts-clip-stance.md; not a measured base), lands CLOSED (-8.5 cm toward
@@ -773,10 +807,14 @@ FBbStick BbMotion::Swing(const FSwingIn& In, const FBbSkeleton& Skel, const FBbM
 	//    - Contact, extension & finish: the lead knee firms toward contact (about 15 deg bent
 	//      at contact) and then straightens against the block through extension; lead foot
 	//      opens smoothly after contact.
-	const double LeadFootOpen = 24.0 * Step + 32.0 * FMath::Clamp(0.45 * Ext + 0.55 * PostWrap, 0.0, 1.0);
-	S.Ankle[L] = { -8.5 * Step + 3.0 * Lift, 28.0 + 36.0 * Step, 22.0 * Lift };
+	const double LeadFootOpen = .65 * Style.OpenCm * Set + 24.0 * Step + 32.0 * FMath::Clamp(0.45 * Ext + 0.55 * PostWrap, 0.0, 1.0);
+	// Meet the same braced landing from different starting widths. A high
+	// kick tucks back toward the rear leg before the foot strides out.
+	const double Tuck = FMath::Max(0., Style.LiftCm - 15.) * Lift;
+	S.Ankle[L] = { Style.OpenCm * Set - 8.5 * Step + 3.0 * Lift,
+		28.0 + (Style.WidthCm - 62.) * Set + 36.0 * Step - .6 * Tuck, Style.LiftCm * Lift };
 	S.Toe[L] = Dir(LeadFootOpen - 12.0 * Lift, -0.32 * Lift);
-	S.Knee[L] = Dir(14.0 * Step - 18.0 * Lift + 28.0 * Brace + 22.0 * PostWrap, 0.35 * Lift);
+	S.Knee[L] = Dir(.45 * Style.OpenCm * Set + 14.0 * Step - 18.0 * Lift - .6 * Tuck + 28.0 * Brace + 22.0 * PostWrap, 0.35 * Lift);
 
 	// 6. Head & eyes (Fortenbaugh [4]):
 	//    - Quiet after foot plant, eyes locked on pitcher then ball, and held down on the contact
@@ -821,7 +859,7 @@ FBbStick BbMotion::Swing(const FSwingIn& In, const FBbSkeleton& Skel, const FBbM
 
 	// Back elbow stays relaxed out/down below shoulder height in stance & load (air gap off the
 	// ribs without chicken-winging), then slots cleanly down/forward in front of the trail hip.
-	const FVector ElbowRStance(-0.55, 0.10, -0.82);
+	const FVector ElbowRStance(-0.55 - Style.Elbow, 0.10, -0.82 + Style.Elbow);
 	const FVector ElbowRSlot(-0.15, 0.70, -0.95);
 	const FVector ElbowRExt(-0.28, 0.90, -0.45);
 	const FVector ElbowRFinish(-0.22, 0.95, -0.32);
