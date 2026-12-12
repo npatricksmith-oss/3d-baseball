@@ -109,6 +109,19 @@ private:
 	/** The strike-zone box is up (Z turns it off and on; hud.md step 3). */
 	bool bZoneOn = true;
 	float HoldAfter = 0.f;
+	float EndHoldSeconds() const;
+	// A routine pitch can be returned while the runners are still moving.
+	struct FCatcherReturn
+	{
+		float Release = -1.f;
+		float Flight = 0.f;
+		uint16 Catcher = 0;
+		uint16 Pitcher = 0;
+		FVector Hand, Glove; // sim frame, metres
+		FVector BallAt(float T) const;
+	};
+	FCatcherReturn Return;
+	void PlanCatcherReturn(const BbFrame& Last);
 	/** The scoreboard as the current play started (the previous play's result). During a
 	 *  play the outs on it advance as the umpire calls each one. */
 	BbPlayInfo Before{};
