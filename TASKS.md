@@ -21,7 +21,7 @@ Status: `[ ]` not started · `[~]` partly done · `[?]` needs an owner decision
 
 **Next, in order.** First the owner's items below (next sim items: 7855/113 infield slide/break-up, 83 coach's stop/go, 44 throw to third). Then: refit outfielder read noise / air-ball catch excess if desired, and batting discipline (still swings halfway 4.5 cm nearer the plate than MLB; chases 18% vs 28, K 3 low, BB 3.5 high; [note §40](docs/calibration/2026-12-01-plate-discipline-remeasure.md)).
 - **Delivery:** new follow-through 12-11; owner to watch. 67906/31 knee fixed, watch late bend (review P3s).
-- Swing motion (`work/hitter-styles`): independent review still open (herdr and hc unavailable at merge time). Owner to watch `bin/swing-viewer.sh 7` and the comparison sheets from `bin/swing-viewer.sh 7 --lineup`. Seed 7 play 169 now stays loaded through 300 ms.
+- Swing motion ([Neon review](docs/reviews/2026-12-12-hitter-styles-review.md) resolved). Owner to watch `bin/swing-viewer.sh 7` and the comparison sheets from `bin/swing-viewer.sh 7 --lineup`. Seed 7 play 169 now stays loaded through 300 ms.
 
 **Open (ledger §5):** DP 11.9% (MLB 9.8%); P 1st+2nd to 3rd 65%, MLB 4%: parked 12-08. c5rcl8 P3-2,5 open.
 
