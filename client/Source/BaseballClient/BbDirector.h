@@ -701,11 +701,11 @@ private:
 	/** The outfield, for the zoom: none of it with the ball this far from home or nearer
 	 *  (about where the infield dirt ends), all of it from the second distance out, m. */
 	static constexpr float HomeCamOutFromM = 45.f, HomeCamOutFullM = 75.f;
-	/** Zoomed in, the picture is this wide where the ball is, m (a player then stands about
-	 *  a fourteenth of its height), and no lens is longer than HomeCamTightFov. Half the zoom
-	 *  it first had (owner, 2026-12-05; it was 22 m across and 9 degrees). */
-	static constexpr float HomeCamOutViewM = 44.f;
-	static constexpr float HomeCamTightFov = 18.f;
+	/** At full zoom a player fills about a seventh of the frame height. Halve the
+	 *  target width and minimum angle together for twice the previous magnification
+	 *  (seed 7855, play 42). Room for both the ball and fielder still takes priority. */
+	static constexpr float HomeCamOutViewM = 22.f;
+	static constexpr float HomeCamTightFov = 9.f;
 	/** The ball and the nearest outfielder both stay in the picture, the look point half-way
 	 *  between them: the lens is at least this many times the angle between the two, plus
 	 *  HomeCamKeepPadDeg each side. */
