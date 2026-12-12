@@ -224,6 +224,8 @@ namespace BbMotion
 		 *  down and leans after his glove. */
 		FVector BagAt = FVector::ZeroVector;
 		float Bag = 0.f;
+		/** Seconds after a final long reach at first, negative for no step through. */
+		float StepT = -1.f;
 		/** He has the ball: hands together in front of him. */
 		float Carry = 0.f;
 		/** The throw, toward +Y: seconds from the sim's release, and how much of it shows. */

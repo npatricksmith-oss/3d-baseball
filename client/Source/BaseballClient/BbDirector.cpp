@@ -2315,6 +2315,32 @@ void ABbDirector::NoteCatches()
 			break;
 		}
 	}
+	// Only step off first on a final reception. If the sim still has him moving
+	// (for example, carrying the ball to the bag) follow that track instead.
+	if (!Catches.IsEmpty())
+	{
+		FCatchNote& Last = Catches.Last();
+		BbFrame Take, Finish;
+		if (Last.bThrown && (Last.Agent & 0xff) == 0x83 &&
+			SampleDrawn(Current, Last.T, Take) && SampleDrawn(Current, End, Finish) &&
+			Finish.holder == Last.Agent)
+		{
+			for (uint32 I = 0; I < Take.n_actors; ++I)
+			{
+				if (Take.actors[I].agent != Last.Agent)
+				{
+					continue;
+				}
+				for (uint32 J = 0; J < Finish.n_actors; ++J)
+				{
+					if (Finish.actors[J].agent == Last.Agent)
+					{
+						Last.bFinishFirst = (ToUE(Take.actors[I].pos) - ToUE(Finish.actors[J].pos)).Size2D() < 5.0;
+					}
+				}
+			}
+		}
+	}
 	// Which throws are quick tosses: a short feed to the next man to take the ball.
 	for (FThrowNote& Tn : Throws)
 	{
@@ -2454,6 +2480,20 @@ bool ABbDirector::StartReset(const FBbPlay& Next)
 	// StartReset can overlap the tail of a routine pitch. From still names the endpoints
 	// so any change from today's lead to the next one starts where the sim leaves him.
 	ResetLeadLeft = FMath::Max(0.f, Current.Info.duration_s - PlayTime);
+	// Start both a return walk and a change-of-sides exit where his feet landed.
+	for (uint32 I = 0; I < From.n_actors; ++I)
+	{
+		BbActor& A = From.actors[I];
+		for (const FFigureState& St : FigureState)
+		{
+			if (A.agent == From.holder && St.Agent == A.agent)
+			{
+				A.pos[0] += St.BagStepM.X;
+				A.pos[1] += St.BagStepM.Y;
+				break;
+			}
+		}
+	}
 	NoteBat(Next, NextBatNote);
 	auto Find = [](const BbFrame& F, uint16 Agent) -> const BbActor*
 	{
@@ -3439,6 +3479,7 @@ void ABbDirector::PoseFigure(int32 Slot, const BbActor& A, const BbFrame& Frame,
 	ASkeletalMeshActor* F = Figures[Slot];
 	USkeletalMeshComponent* C = F->GetSkeletalMeshComponent();
 	FFigureState& St = FigureState[Slot];
+	St.BagStepM = FVector2D::ZeroVector;
 	const FVector Foot = ToUE(A.pos);
 	const float PathYaw = ToUE(In.Dir.X, In.Dir.Y, 0.0).Rotation().Yaw;
 	// Speed from how far he moved in sim time. A new agent in this slot, or a jump of
@@ -3551,7 +3592,7 @@ void ABbDirector::PoseFigure(int32 Slot, const BbActor& A, const BbFrame& Frame,
 	St.Carry = FMath::FInterpConstantTo(St.Carry, In.bHolds ? 1.f : 0.f, SimDt, 1.f / 0.2f);
 	// A man settling under a ball or stepping to a throw, short of a run, squares up to it:
 	// he faces the ball and his feet are the pose's. (At a run he takes it going away.)
-	const bool bSettle = In.bCatch && In.CatchDt < 0.15f && St.SpeedCm < SettleMaxCmps;
+	const bool bSettle = In.bCatch && (In.CatchDt < 0.15f || (In.bBag && In.bFinishFirst)) && St.SpeedCm < SettleMaxCmps;
 	constexpr float StandCmps = 60.f;
 	constexpr float LegBlendS = 0.25f;
 	St.Lower = FMath::FInterpConstantTo(St.Lower, (St.SpeedCm < StandCmps || bSettle) && !(In.bStaged && In.bMoving) ? 1.f : 0.f, SimDt, 1.f / LegBlendS);
@@ -3867,6 +3908,10 @@ void ABbDirector::PoseFigure(int32 Slot, const BbActor& A, const BbFrame& Frame,
 					{
 						Fi.BagAt = Own.InverseTransformPosition(In.BagAt);
 						Fi.Bag = 1.f;
+						if (In.bFinishFirst && In.bHolds)
+						{
+							Fi.StepT = In.CatchDt;
+						}
 					}
 				}
 				if (In.bThrow)
@@ -3914,6 +3959,11 @@ void ABbDirector::PoseFigure(int32 Slot, const BbActor& A, const BbFrame& Frame,
 				Fi.Lower = FMath::Max3(Fi.Lower, Fi.Glove * (1.f - FMath::SmoothStep(45.f, 95.f, (float)Fi.GloveAt.Z)), Fi.Glove * FMath::SmoothStep(0.f, 8.f, (float)BbMotion::JumpForCm(Fi.GloveAt.Z)));
 				Coded->LowerWeight = Fi.Lower;
 				S = BbMotion::Field(Fi, Skel, GroundOwn, Reach, Pocket);
+				if (Fi.StepT >= 0.5f && Fi.Lower >= 1.f)
+				{
+					const FVector Step = Own.TransformVector(S.Ankle[0] - FBbStick{}.Ankle[0]);
+					St.BagStepM = FVector2D(Step.Y, Step.X) / 100.0;
+				}
 			}
 			else if (St.Motion == 5)
 			{
@@ -4087,6 +4137,12 @@ void ABbDirector::PoseFigure(int32 Slot, const BbActor& A, const BbFrame& Frame,
 				BatCarrier = Slot;
 				CarryLift = MotionShown;
 				CarryGripOffset = Own.TransformVector(Reach.At[1] - Wrist[1]);
+			}
+			if (bStagingLog && St.Motion == 4 && In.bBag && In.bFinishFirst && In.CatchDt >= 0.f && In.CatchDt <= 0.6f)
+			{
+				UE_LOG(LogBb, Display, TEXT("BB_BAGSTEP play=%u agent=0x%03x t=%.3f lead_short_cm=%.1f rear_short_cm=%.1f rear_z_cm=%.1f step_m=%.2f"),
+					Current.Info.play_index, A.agent, In.CatchDt, Skel.Note.LegShort[0], Skel.Note.LegShort[1],
+					S.Ankle[1].Z - Skel.AnkleCm(), St.BagStepM.Size());
 			}
 			if (bStagingLog && St.Motion == 4 && In.bThrow && !bReset)
 			{
@@ -5467,12 +5523,13 @@ void ABbDirector::Tick(float DeltaSeconds)
 						for (const FCatchNote& N : Catches)
 						{
 							const float Dt = PlayTime - N.T;
-							if (N.Agent == A.agent && Dt >= -0.45f && Dt <= GloveInS + 0.03f && (!In.bCatch || FMath::Abs(Dt) < FMath::Abs(In.CatchDt)))
+							if (N.Agent == A.agent && Dt >= -0.45f && (Dt <= GloveInS + 0.03f || N.bFinishFirst) && (!In.bCatch || FMath::Abs(Dt) < FMath::Abs(In.CatchDt)))
 							{
 								In.bCatch = true;
 								In.CatchDt = Dt;
 								In.CatchAt = N.At;
 								bThrownCatch = N.bThrown;
+								In.bFinishFirst = N.bFinishFirst;
 							}
 						}
 						// On a base as he takes a throw: his foot stays on the bag (the stretch).
@@ -5492,6 +5549,7 @@ void ABbDirector::Tick(float DeltaSeconds)
 								if (FVector2D::Distance(Marks[K], FVector2D(A.pos[0], A.pos[1])) <= BagStandM)
 								{
 									In.bBag = true;
+									In.bFinishFirst = In.bFinishFirst && K == 1;
 									In.BagAt = ToUE(Drawn[K].X, Drawn[K].Y, 0.0);
 								}
 							}

@@ -202,6 +202,8 @@ private:
 		 *  carry him off it (the pitcher finishes down the mound, the catcher sits back of
 		 *  his spot), and he steps back in his own time. */
 		FVector2D Off = FVector2D::ZeroVector;
+		/** Where a step through first left him for the reset, relative to his sim position. */
+		FVector2D BagStepM = FVector2D::ZeroVector;
 		/** The ball in his hand (or glove) when the pose has it: the pitcher's before he lets
 		 *  go, a fielder's from the catch to the throw. */
 		bool bHand = false;
@@ -283,6 +285,7 @@ private:
 		/** He stands on a base as he takes it (within BagStandM of it): where the bag is. A
 		 *  ball taken well out from the bag is stretched for (BbMotion::FFieldIn::Bag). */
 		bool bBag = false;
+		bool bFinishFirst = false;
 		FVector BagAt = FVector::ZeroVector;
 		/** He is to take a batted ball later in this play (not yet reached it): where. He
 		 *  turns to face that spot rather than to the wander of a slow first step. */
@@ -381,6 +384,7 @@ private:
 		FVector Prev = FVector::ZeroVector;
 		/** It was thrown to him (someone held it before). */
 		bool bThrown = false;
+		bool bFinishFirst = false;
 	};
 	TArray<FCatchNote> Catches;
 	void NoteCatches();

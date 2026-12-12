@@ -1133,7 +1133,7 @@ FBbStick BbMotion::Field(const FFieldIn& In, const FBbSkeleton& Skel, const FBbM
 	// chest to it, and steps toward one that is away from him with the foot on that side.
 	OutPocket = FVector(0, 0.3, 1).GetSafeNormal();
 	const double Throw = FMath::Clamp((double)In.Throw, 0.0, 1.0);
-	if (In.Glove > 0.f)
+	if (In.Glove > 0.f || In.StepT >= 0.f)
 	{
 		// The sim has many a ball caught over the man's own feet. He takes it in front of
 		// him: he gives ground until it is a forearm ahead of his middle.
@@ -1214,7 +1214,11 @@ FBbStick BbMotion::Field(const FFieldIn& In, const FBbSkeleton& Skel, const FBbM
 				T.Ankle[R] = FVector(Rear.X, Rear.Y, BagHighCm);
 				T.Toe[R] = U;
 				T.Knee[R] = U * 0.4 + FVector(0, 0, -1);
-				T.Ankle[L] = Rear + U * (Out + 42.0) + FVector(-U.Y, U.X, 0.0) * 8.0;
+				// As the hips lower, use the available length of the lead leg. Keep a
+				// little flex in that knee to take the weight after the catch.
+				const double Rise = T.Pelvis.Z - Skel.AnkleCm();
+				const double Lead = FMath::Sqrt(FMath::Max(0.0, Leg * Leg - Rise * Rise - 64.0));
+				T.Ankle[L] = Rear + U * (Out + FMath::Clamp(Lead, 42.0, 42.0 + 22.0 * Long)) + FVector(U.Y, -U.X, 0.0) * 8.0;
 				T.Toe[L] = U;
 				T.Knee[L] = U + FVector(0, 0, 0.3);
 				T.Wrist[L] = { 0, 52, 4 };
@@ -1251,7 +1255,28 @@ FBbStick BbMotion::Field(const FFieldIn& In, const FBbSkeleton& Skel, const FBbM
 		}
 		OutReach.At[L] = In.GloveAt - Point * BallInMittCm;
 		OutReach.Weight[L] = (float)(FMath::Clamp((double)In.Glove, 0.0, 1.0) * (1.0 - Throw));
+		const FBbStick Standing = S;
 		S = Mix(S, G, Smooth(0.0, 1.0, In.Glove));
+		if (In.StepT >= 0.f && Stretch >= 1.0 && (In.GloveAt - In.BagAt).Size2D() >= 160.0)
+		{
+			// He already secured the throw. Keep the lead shoe planted, lift the
+			// trailing foot off the bag and bring it up alongside. The hands still
+			// close together on the ordinary transfer clock.
+			const FVector Step = G.Ankle[L] - Standing.Ankle[L];
+			const double Lift = Smooth(0.10, 0.48, In.StepT);
+			const double Rise = Smooth(0.10, 0.50, In.StepT);
+			S.Ankle[L] = G.Ankle[L];
+			S.Ankle[R] = FMath::Lerp(G.Ankle[R], Standing.Ankle[R] + Step, Lift);
+			S.Ankle[R].Z += 14.0 * 4.0 * Lift * (1.0 - Lift);
+			S.Pelvis = FMath::Lerp(G.Pelvis, Standing.Pelvis + Step, Rise);
+			S.PelvisUp = FMath::Lerp(G.PelvisUp, Standing.PelvisUp, Rise);
+			S.PelvisFwd = FMath::Lerp(G.PelvisFwd, Standing.PelvisFwd, Rise);
+			for (int32 Side = 0; Side < 2; ++Side)
+			{
+				S.Knee[Side] = FMath::Lerp(G.Knee[Side], Standing.Knee[Side], Lift);
+				S.Toe[Side] = FMath::Lerp(G.Toe[Side], Standing.Toe[Side], Lift);
+			}
+		}
 	}
 	if (Throw > 0.0)
 	{
