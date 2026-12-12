@@ -362,7 +362,7 @@ void ABbDirector::BeginPlay()
 
 	Camera = GetWorld()->SpawnActor<ACameraActor>(ToUE(-9, 136, 16), FRotator::ZeroRotator);
 	ShownCam = 0;
-	Camera->GetCameraComponent()->SetFieldOfView(8.5f);
+	Camera->GetCameraComponent()->SetFieldOfView(PitchCamFov);
 	Camera->GetCameraComponent()->bConstrainAspectRatio = false;
 	// Exposure and the grade are the park's, for every camera (ABbPark::BuildLights).
 	CamLook = ToUE(0, 6, 1.0);
@@ -4181,7 +4181,7 @@ void ABbDirector::UpdateCamera(const BbFrame& Frame, float DeltaSeconds)
 			ShownCam = Want;
 			Camera->SetActorLocation(ToUE(-9, 136, 16));
 			CamLook = ToUE(0, 6, 1.0);
-			C->SetFieldOfView(8.5f);
+			C->SetFieldOfView(PitchCamFov);
 		}
 		Camera->SetActorRotation((CamLook - Camera->GetActorLocation()).Rotation());
 		return;

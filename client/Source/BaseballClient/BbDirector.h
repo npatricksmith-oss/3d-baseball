@@ -671,6 +671,10 @@ private:
 	TObjectPtr<ACameraActor> Camera;
 
 	FVector CamLook = FVector::ZeroVector;
+	// Center-field pitch view, both at startup and on the cut back from a play.
+	// At 16:9 the frame spans 5.9 m vertically at the rubber and 6.7 m at home.
+	static constexpr float PitchCamFov = 5.f;
+
 	// The view from behind home (owner, 2026-12-05): close above and behind the plate umpire,
 	// inside the backstop's net, wide enough for the plate and all four bases. A ball hit to
 	// the outfield is zoomed in on slowly, to see the outfielder play it, and the view opens
