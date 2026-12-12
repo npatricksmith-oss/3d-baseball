@@ -20992,6 +20992,41 @@ mod tests {
     }
 
     #[test]
+    fn third_coach_disagreement_reaches_the_actual_runner_goal() {
+        // Vary only visible fielding depth and the runner's legs. The same sign
+        // can change a close call or be waved off on a clear one.
+        let fx = fixture(&[(7, 1)]);
+        let inp = input(&fx, vec![RunnerIn { id: 7, base: 1, speed: 8.2, tau_s: RUNNER_TAU }]);
+        let mut st = fx.st.clone();
+        let mut sim = new_sim(&inp, &mut st);
+        sim.t = 5.0;
+        sim.ball = Ball::Held { by: CF };
+        sim.secured_at = sim.t;
+        sim.r[0].s = 3.0 * BASE_L;
+        sim.r[0].v = 5.0;
+        let mut seen = [[false; 2]; 2];
+        for depth in 40..=120 {
+            sim.f[CF].pos = Vec3::new(0.0, depth as f64, 0.0);
+            for speed in [6.0, 7.0, 8.0, 9.0, 10.0] {
+                sim.r[0].vmax = speed;
+                sim.r[0].goal = 3;
+                sim.r[0].decisions = 0;
+                let (trace, _) = runner_trace::capture(|| {
+                    sim.runner_decide(0, 3);
+                    runner_trace::take_decisions()
+                });
+                let d = trace[0];
+                assert_eq!(sim.r[0].goal, if d.go { 4 } else { 3 });
+                let sign = d.advice.unwrap().go;
+                if sign != d.own_go {
+                    seen[sign as usize][(sign == d.go) as usize] = true;
+                }
+            }
+        }
+        assert_eq!(seen, [[true; 2]; 2], "both follow and override on each sign");
+    }
+
+    #[test]
     fn third_coach_cannot_read_intentions_or_the_runners_estimate() {
         let fx = fixture(&[(7, 1)]);
         let inp = input(&fx, vec![RunnerIn { id: 7, base: 1, speed: 8.2, tau_s: RUNNER_TAU }]);
