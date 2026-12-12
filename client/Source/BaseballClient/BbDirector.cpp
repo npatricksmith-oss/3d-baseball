@@ -507,6 +507,13 @@ void ABbDirector::BeginPlay()
 	bStagingLog = FParse::Param(Cmd, TEXT("BbStagingLog"));
 	bMotionShots = FParse::Param(Cmd, TEXT("BbMotionShots"));
 	bSwingLineup = FParse::Param(Cmd, TEXT("BbSwingLineup"));
+	if (bSwingLineup)
+	{
+		// The comparison tool rejects files left over from an earlier capture.
+		const FDateTime Now = FDateTime::UtcNow();
+		const int64 StartMs = Now.ToUnixTimestamp() * 1000 + Now.GetMillisecond();
+		UE_LOG(LogBb, Display, TEXT("BB_LINEUP_START unix_ms=%lld"), (long long)StartMs);
+	}
 	bSwingStrip = bSwingLineup || FParse::Param(Cmd, TEXT("BbSwingStrip"));
 	if (bSwingStrip)
 	{
@@ -4088,7 +4095,7 @@ void ABbDirector::PoseFigure(int32 Slot, const BbActor& A, const BbFrame& Frame,
 				Sw.Plant = BatPlant;
 				Sw.EarlyOpen = BatEarlyOpen;
 				Sw.Follow = BatFollow;
-				Sw.Waggle = BatWaggle;
+				Sw.Rock = BatRock;
 				Sw.Rest = BatRest;
 				// The body's clock: from when he begins to swing, at his own tempo. A checked
 				// swing's clock runs slow and stops with the bat, and never gets past
@@ -5327,8 +5334,15 @@ void ABbDirector::Tick(float DeltaSeconds)
 					const float HoldUpAt = BatNote.bSwing ? FMath::Min(PlayTime, BatNote.BeginT) : PlayTime;
 					BatEarlyOpen = FMath::SmoothStep(TCommit, TCommit + 0.09f, PlayTime) * (1.f - FMath::SmoothStep(0.42f, 0.62f, HoldUpAt))
 						* (BatNote.bSwing ? 1.f - FMath::SmoothStep(RecoverT, RecoverT + 0.45f, PlayTime) : 1.f);
-					// Keep rocking into the gather, fading out without a snap at load start.
-					BatWaggle = PlayTime * (2.5f + 0.55f * BatNote.Style.RockCm);
+					// Reset leaves the hitter still. Ease in the amplitude, not the
+					// phase, so his rhythm stays on the pitch clock even when seeking.
+					const float RockIn = FMath::SmoothStep(-PreRoll, -PreRoll + 0.25f, PlayTime);
+					BatRock = RockIn * FMath::Sin(PlayTime * (2.5f + 0.55f * BatNote.Style.RockCm));
+					if (bStagingLog && PlayTime < -PreRoll + 0.30f)
+					{
+						UE_LOG(LogBb, Display, TEXT("BB_STANCE play=%u elapsed=%.4f rock_cm=%.5f"),
+							Current.Info.play_index, PlayTime + PreRoll, BatRock * BatNote.Style.RockCm);
+					}
 					BatRest = FMath::SmoothStep(RecoverT + 0.15f, RecoverT + 0.65f, PlayTime);
 				}
 				else
@@ -5340,7 +5354,7 @@ void ABbDirector::Tick(float DeltaSeconds)
 					BatPlant = FMath::FInterpConstantTo(BatPlant, 0.f, SimDt, 2.f);
 					BatEarlyOpen = FMath::FInterpConstantTo(BatEarlyOpen, 0.f, SimDt, 3.f);
 					BatLift = 0.f;
-					BatWaggle = 0.f;
+					BatRock = 0.f;
 					BatRest = FMath::FInterpConstantTo(BatRest, ResetDuration - ResetTime >= SetLeadS ? 1.f : 0.f, SimDt, 2.f);
 				}
 				// His eyes: on the pitcher, then on the ball; on a swing, hold down on the contact

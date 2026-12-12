@@ -24,7 +24,8 @@ fi
 # --lineup saves both batting orders side by side at five swing landmarks.
 if [[ "${1:-}" == --lineup ]]; then
   shift
+  started=$(python3 -c 'import time; print(time.time_ns() // 1_000_000)')
   "$HERE/../client/run.sh" "$SEED" -RenderOffscreen -BbSwingLineup "$@"
-  exec python3 "$HERE/../client/compare-swings.py"
+  exec python3 "$HERE/../client/compare-swings.py" --since-ms "$started"
 fi
 exec "$HERE/../client/run.sh" "$SEED" -BbSwingViewer "$@"

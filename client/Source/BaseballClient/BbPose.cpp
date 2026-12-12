@@ -737,7 +737,7 @@ FBbStick BbMotion::Swing(const FSwingIn& In, const FBbSkeleton& Skel, const FBbM
 	const double Low = (1.0 - Smooth(82.0, 118.0, Hands.Z)) * Reaching;
 
 	// Subtle stance breathing / rhythm before load begins.
-	const double Rock = Style.RockCm * FMath::Sin((double)In.Waggle) * (1.0 - Load) * Set;
+	const double Rock = Style.RockCm * In.Rock * (1.0 - Load) * Set;
 	const double Gather = Style.CoilDeg * Coil * (1.0 - Plant);
 	const double Finish = Style.WrapDeg * PostWrap;
 

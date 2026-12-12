@@ -192,8 +192,8 @@ namespace BbMotion
 		float EarlyOpen = 0.f;
 		/** High-wrap follow-through past the sim's bat end, 0 extension to 1 wrapped finish. */
 		float Follow = 0.f;
-		/** Subtle stance breathing/rhythm phase (rad); 0 once loading or resting. */
-		float Waggle = 0.f;
+		/** Signed stance rhythm, −1 to 1, eased in from rest at pitch start. */
+		float Rock = 0.f;
 		/** 0 in the stance, 1 at ease between pitches. */
 		float Rest = 0.f;
 	};

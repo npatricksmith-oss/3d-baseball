@@ -674,7 +674,7 @@ private:
 	static constexpr double CarryGripCm = 30.0;
 	static inline const FVector CarryAxis = FVector(-0.10, 0.80, -0.59);
 	/** Batter kinematic phase scalars (FSwingIn) and eased eye target. */
-	float BatSwingW = 0.f, BatLoad = 0.f, BatLift = 0.f, BatStride = 0.f, BatPlant = 0.f, BatEarlyOpen = 0.f, BatFollow = 0.f, BatWaggle = 0.f, BatRest = 1.f;
+	float BatSwingW = 0.f, BatLoad = 0.f, BatLift = 0.f, BatStride = 0.f, BatPlant = 0.f, BatEarlyOpen = 0.f, BatFollow = 0.f, BatRock = 0.f, BatRest = 1.f;
 	FVector BatLook = FVector::ZeroVector;
 	/** A checked swing's body clock (BbMotion::FSwingIn::Clock): the share of the bat's own
 	 *  time it runs at, and the most of a swing's tempo it ever reaches. */

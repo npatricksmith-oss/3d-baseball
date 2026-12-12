@@ -1,12 +1,21 @@
 """Build side-by-side sheets from the most recent -BbSwingLineup run."""
+import argparse
 from pathlib import Path
 import re
 import shutil
 import subprocess
 
+parser = argparse.ArgumentParser(description=__doc__)
+parser.add_argument("--since-ms", type=int, default=0, help="Earliest acceptable run start in Unix milliseconds")
+args = parser.parse_args()
 saved = Path(__file__).resolve().parent / "Saved"
 shots = saved / "Shots"
 log = (saved / "Logs/BaseballClient.log").read_text(errors="replace")
+starts = re.findall(r"BB_LINEUP_START unix_ms=(\d+)", log)
+if len(starts) != 1 or int(starts[0]) < args.since_ms:
+    raise SystemExit("Missing or stale lineup run")
+start_ns = int(starts[0]) * 1_000_000
+captures = set(re.findall(r'Tracing Screenshot "(lineup_\w+)" taken with size:', log))
 hitters = re.findall(r"BB_LINEUP batter=(\d+) style=(\w+) left=(\d) play=(\d+)", log)
 if not hitters or "BB_RESULT" not in log or log.count("BB_SWINGSTRIP done") != len(hitters):
     raise SystemExit("Missing or incomplete -BbSwingLineup run")
@@ -31,7 +40,17 @@ for batter, style, left, play in hitters:
     if signature in signatures:
         raise SystemExit(f"Repeated stance and lift on play {play}")
     signatures.add(signature)
-for angle in ("side", "pitcher", "catcher", "top", "broadcast"):
+# Validate the whole run before replacing even the first comparison sheet.
+angles = ("side", "pitcher", "catcher", "top", "broadcast")
+for batter, _, _, play in hitters:
+    for angle in angles:
+        for frame in range(5):
+            path = shots / f"lineup_{batter}_{angle}_{frame}.png"
+            if path.stem not in captures or not path.is_file():
+                raise SystemExit(f"Missing capture for play {play} at {path}")
+            if path.stat().st_mtime_ns < start_ns:
+                raise SystemExit(f"Stale capture for play {play} at {path}")
+for angle in angles:
     for club, side in enumerate(("away", "home")):
         order = sorted((h for h in hitters if int(h[0]) >> 8 == club), key=lambda h: int(h[0]))
         if not order:
@@ -40,8 +59,6 @@ for angle in ("side", "pitcher", "catcher", "top", "broadcast"):
         for frame, phase in enumerate(("Stance", "Lift", "Plant", "Contact zone", "Finish")):
             for batter, style, left, play in order:
                 path = shots / f"lineup_{batter}_{angle}_{frame}.png"
-                if not path.is_file() or path.stem not in log:
-                    raise SystemExit(f"Missing capture for play {play} at {path}")
                 label = f"{phase}   {style}   {'L' if left == '1' else 'R'}   #{play}"
                 args.extend(["-label", label, str(path)])
         out = shots / f"lineup_{side}_{angle}.jpg"
