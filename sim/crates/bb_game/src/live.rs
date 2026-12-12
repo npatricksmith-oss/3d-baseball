@@ -21,6 +21,8 @@ use crate::play::{FielderAttrs, RunnerIn, base_pos, home_positions_for, run_dist
 pub mod choice_trace;
 pub mod runner_trace;
 mod holder;
+mod third_coach;
+pub use third_coach::CoachAdvice;
 
 const DT: f64 = 1.0 / 60.0;
 const REPLAN_S: f64 = 0.4;
@@ -2687,6 +2689,7 @@ pub struct ScorerCarryFact { pub fielder: AgentId, pub t: f64, pub base: u8, pub
 
 #[derive(Clone)]
 pub struct LiveOutput {
+    pub home_decisions: Vec<runner_trace::Decision>,
     pub scorer_carries: Vec<ScorerCarryFact>,
     /// First glove contact with the batted ball, including a deflection.
     pub first_handling: Option<(f64, AgentId)>,
@@ -5310,9 +5313,16 @@ impl<'a> Sim<'a> {
 
     /// One look at the loose ball, with the four draws of sub-index `sub`.
     fn observe_ball(&self, k: usize, sub: u32) -> ContactLook {
+        let look = self.ball_look_from(self.runner_pos(&self.r[k]), self.runner_ball_errors(k, sub));
+        // His catch looks count only on the same first flight, and before this one.
+        let seen = self.r[k].catch_look.filter(|prev| look.contact_since.is_some_and(|now| now > prev.since));
+        look.with_seen(seen)
+    }
+
+    fn ball_look_from(&self, from: Vec3, errors: [f64; 4]) -> ContactLook {
         let mut look = ContactLook {
             motion: self.ball_at(self.t),
-            from: self.runner_pos(&self.r[k]),
+            from,
             t: self.t,
             view: (self.t - self.inp.t_contact).max(0.0),
             contact_since: self.public_contact_since(),
@@ -5321,10 +5331,8 @@ impl<'a> Sim<'a> {
             axis: None,
         };
         let (los, sp, sv) = look.scales(look.motion);
-        look.motion = noisy_ball_motion(look.motion, los, sp, sv, self.runner_ball_errors(k, sub));
-        // His catch looks count only on the same first flight, and before this one.
-        let seen = self.r[k].catch_look.filter(|prev| look.contact_since.is_some_and(|now| now > prev.since));
-        look.with_seen(seen)
+        look.motion = noisy_ball_motion(look.motion, los, sp, sv, errors);
+        look
     }
 
     fn runner_catch_paths(&self, look: ContactLook) -> [Option<CatchRead>; 8] {
@@ -9339,8 +9347,11 @@ impl<'a> Sim<'a> {
     }
 
     fn runner_throw_observation(&self, k: usize, sub: u32) -> (Vec3, Vec3) {
+        self.throw_observation_from(self.runner_pos(&self.r[k]), self.runner_ball_errors(k, sub))
+    }
+
+    fn throw_observation_from(&self, from: Vec3, errors: [f64; 4]) -> (Vec3, Vec3) {
         let truth = self.ball_at(self.t);
-        let from = self.runner_pos(&self.r[k]);
         let to = Vec3::new(truth.0.x - from.x, truth.0.y - from.y, 0.0);
         let view = self.out.released.last().map_or(0.0, |(t, _)| (self.t - t).max(0.0));
         let shrink = read_shrink(truth, view, RUNNER_READ_TAU_S, None);
@@ -9357,7 +9368,7 @@ impl<'a> Sim<'a> {
         };
         let sp = (RUNNER_READ_SIGMA0 * (to.norm().max(1.0) / READ_REF_DIST) * shrink).min(travelled / DEPTH_STRETCH);
         let sv = READ_VEL_FRAC * truth.1.norm() * shrink;
-        noisy_ball_motion(truth, to.normalized(), sp, sv, self.runner_ball_errors(k, sub))
+        noisy_ball_motion(truth, to.normalized(), sp, sv, errors)
     }
 
     /// Project only the observed motion, with a typical throw's spin and drag. `reader`: the
@@ -10076,9 +10087,25 @@ impl<'a> Sim<'a> {
         // His margin by his read, weighed against what the base is worth (§6.3).
         // With two out the coach's send home has its own caution (`send_two_out_z`, Q38 (a)).
         let adv = self.inp.advance.for_decision(self.r[k].start, next, self.runner_outs(k));
-        let go = !blocked && (must || adv.goes(t_ball - (self.t + t_run) + noise, &self.advance_values(k, at_base, self.t + t_run)));
-        if runner_trace::enabled() {
-            runner_trace::push_decision(self.trace_decision(k, next, t_ball, self.t + t_run, noise, go, false));
+        let margin = t_ball - (self.t + t_run) + noise;
+        let values = self.advance_values(k, at_base, self.t + t_run);
+        let own_go = !blocked && (must || adv.goes(margin, &values));
+        // A discretionary look approaching or holding third. Leave contact reads,
+        // tag-ups, mandatory advances and between-base reversals alone.
+        let advice = (next == 4 && !blocked && !must && contact.is_none()
+            && !r.tag_up && !r.retouch && r.set_start.is_none())
+            .then(|| self.third_advice(k, adv));
+        let go = advice.map_or(own_go, |a| third_coach::listen(adv, &values, margin, a.go));
+        if runner_trace::enabled() || (self.inp.record && advice.is_some()) {
+            let mut d = self.trace_decision(k, next, t_ball, self.t + t_run, noise, go, false);
+            d.own_go = own_go;
+            d.advice = advice;
+            if self.inp.record && advice.is_some() {
+                self.out.home_decisions.push(d);
+            }
+            if runner_trace::enabled() {
+                runner_trace::push_decision(d);
+            }
         }
         let r = &mut self.r[k];
         r.last_timing_draw = draw;
@@ -10443,7 +10470,7 @@ impl<'a> Sim<'a> {
             }
             _ => (0, f64::NAN, false, 0, false, 255),
         };
-        runner_trace::Decision { runner: self.r[k].id, t: self.t, next, t_ball, t_self, noise, go, ball, holder, between, read_dest, read_arrive, read_relay, true_to, true_relay, true_receiver }
+        runner_trace::Decision { runner: self.r[k].id, t: self.t, next, t_ball, t_self, noise, own_go: go, go, advice: None, ball, holder, between, read_dest, read_arrive, read_relay, true_to, true_relay, true_receiver }
     }
 
     fn trace_runner(&self, k: usize) {
@@ -12377,7 +12404,7 @@ fn new_sim<'a>(inp: &'a LiveInput<'a>, st: &'a mut RulesState) -> Sim<'a> {
         call_eta_cache: Default::default(),
         last_known: vec![(false, 0, false); 9],
         last_jobs: vec![(Role::Idle, None); 9],
-        out: LiveOutput { scorer_carries: Vec::new(), first_handling: None, scorer_throws: Vec::new(), batter_first_eta: None, ref_set_s: None, facts: Vec::new(), events: Vec::new(), path, ball_track: Vec::new(), beyond: None, actors, secured: Vec::new(), released: Vec::new(), hurry: Vec::new(), effort: Vec::new(), dives: Vec::new(), runner_dives: Vec::new(), calls: Vec::new() },
+        out: LiveOutput { home_decisions: Vec::new(), scorer_carries: Vec::new(), first_handling: None, scorer_throws: Vec::new(), batter_first_eta: None, ref_set_s: None, facts: Vec::new(), events: Vec::new(), path, ball_track: Vec::new(), beyond: None, actors, secured: Vec::new(), released: Vec::new(), hurry: Vec::new(), effort: Vec::new(), dives: Vec::new(), runner_dives: Vec::new(), calls: Vec::new() },
         bounce_k: 1000,
         done: false,
         last_fact_t: t_c,
@@ -12449,6 +12476,7 @@ impl<'a> Sim<'a> {
             out: {
                 let o = &self.out;
                 LiveOutput {
+                    home_decisions: Vec::new(),
                     scorer_carries: o.scorer_carries.clone(),
                     first_handling: o.first_handling,
                     batter_first_eta: o.batter_first_eta,
@@ -20958,6 +20986,38 @@ mod tests {
     fn project_fixture_throw(sim: &Sim) -> ThrownRead {
         let (p, v) = sim.ball_at(sim.t);
         sim.project_runner_throw(p, v, None)
+    }
+
+    #[test]
+    fn third_coach_cannot_read_intentions_or_the_runners_estimate() {
+        let fx = fixture(&[(7, 1)]);
+        let inp = input(&fx, vec![RunnerIn { id: 7, base: 1, speed: 8.2, tau_s: RUNNER_TAU }]);
+        let mut st = fx.st.clone();
+        let mut sim = new_sim(&inp, &mut st);
+        let adv = inp.advance;
+        sim.r[0].s = 3.0 * BASE_L;
+        throw_to_base(&mut sim, Vec3::new(0.0, 80.0, 0.0), 2, 40.0);
+        sim.t += 0.4;
+        let first = sim.third_advice(0, adv);
+        if let Ball::Thrown { to_base, relay, receiver, aim, .. } = &mut sim.ball {
+            *to_base = 4;
+            *relay = true;
+            *receiver = 1;
+            *aim = base_pos(4);
+        }
+        sim.r[0].last_timing_draw = 3.0;
+        sim.r[0].decisions += 7;
+        sim.r[0].goal = 4;
+        sim.r[0].vmax += 1.0;
+        assert_eq!(first, sim.third_advice(0, adv));
+
+        sim.ball = Ball::Held { by: CF };
+        sim.f[CF].pos = base_pos(4);
+        let close = sim.third_advice(0, adv);
+        sim.f[CF].ready_at = sim.t + 10.0;
+        assert_eq!(close, sim.third_advice(0, adv));
+        sim.f[CF].pos = Vec3::new(0.0, 115.0, 0.0);
+        assert!(sim.third_advice(0, adv).margin_s > close.margin_s);
     }
 
     #[test]

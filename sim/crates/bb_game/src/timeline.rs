@@ -475,9 +475,25 @@ pub fn encode(step: &PitchStep, st: &RulesState, rosters: &crate::roster::Roster
     let duration = beyond.map_or(t_end, |tr| t_end.max(tr.last().t)) as f32;
     let text = crate::describe::describe_scored(rec.call, rec.batted.map(|b| b.1.to_degrees()), &step.rules_events, &step.facts, Some(rosters), step.scorer_ruling);
     let summary = fbb.create_string(&text);
+    // The sign is available at the decision tick. Both codes use 1 stop,
+    // 2 go, leaving zero for absent information in older timelines.
+    let beliefs = if step.viz.home_decisions.is_empty() {
+        None
+    } else {
+        let decisions: Vec<_> = step.viz.home_decisions.iter().map(|d| {
+            tl::RunnerDecision::create(&mut fbb, &tl::RunnerDecisionArgs {
+                agent: d.runner, t: d.t as f32, option: 1 + u8::from(d.go),
+                margin_s: (d.t_ball - d.t_self + d.noise) as f32,
+                coach_signal: d.advice.map_or(0, |a| 1 + u8::from(a.go)),
+            })
+        }).collect();
+        let runners = Some(fbb.create_vector(&decisions));
+        Some(tl::Beliefs::create(&mut fbb, &tl::BeliefsArgs { runners, ..Default::default() }))
+    };
     let root = tl::PlayTimeline::create(
         &mut fbb,
         &tl::PlayTimelineArgs {
+            beliefs,
             play_index: step.play,
             duration_s: duration,
             ball: Some(ball),

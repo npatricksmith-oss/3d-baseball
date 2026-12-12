@@ -49,6 +49,8 @@ pub enum Purpose {
     /// A generated batter's stance, launch barrel setup, and follow-through style (PLAN D23,
     /// agent-models §3.6, 2026-11-29): drawn before the first pitch, like `RosterAbilities`.
     RosterStance = 17,
+    /// Third-base coach observation, keyed by the advised runner and simulation tick.
+    ThirdCoach = 18,
 }
 
 /// The full key of one random stream.

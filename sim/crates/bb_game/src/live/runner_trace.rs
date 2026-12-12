@@ -51,7 +51,10 @@ pub struct Decision {
     pub t_self: f64,
     /// His timing noise on this look, s.
     pub noise: f64,
+    /// Choice before the sign, and the final decision.
+    pub own_go: bool,
     pub go: bool,
+    pub advice: Option<super::CoachAdvice>,
     /// The ball: 0 free, 1 held, 2 thrown.
     pub ball: u8,
     /// The holder's position index (0–8) when held, else 255.
