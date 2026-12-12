@@ -1,6 +1,6 @@
 # Task List
 
-**Last updated:** 2026-12-08
+**Last updated:** 2026-12-11
 
 What is next and open:
 
@@ -15,12 +15,12 @@ Status: `[ ]` not started · `[~]` partly done · `[?]` needs an owner decision
 
 ---
 
-## Resume here (2026-12-06)
+## Resume here (2026-12-11)
 
 **State.** Main: outfielders' start (12-07), home run camera, rundown and caught runners, wall catch, ball shadow, stretch, bat to the plate; crossing belief honest ([note §40](docs/calibration/2026-12-01-plate-discipline-remeasure.md)). Runs 3.44 [3.50] (12-08).
 
 **Next, in order.** First the owner's items below. Then: he still swings halfway 4.5 cm nearer the plate than MLB at every count (chases 18%, MLB 28; K 3 low, BB 3.5 high; §40). Leads: an edge swing's and a called strike's worth to him (§31); what an MLB hitter knows at commit. Not explained (§40): why his line to the crossing moves swinging strikeouts; HR/PA +0.2. Deferred: he over-believes "strike" 1–3 points; movement errors linked across–height; strike-belief test by pitcher hand; type-read review P3-3, P3-6; anchor review P3-4; `ANCHOR` unsourced (§39); spin likelihood (§38); integer-tick sampler; heart-swing test; check-swing stop; `CURVE_WEBER` 0.15/0.40.
-- **Delivery:** rebuilt 12-01; owner to watch.
+- **Delivery:** new follow-through 12-11; owner to watch.
 - Swing motion: per-batter stance, style; no strip frame of recovery, check swing.
 
 **Open (ledger §5):** DP 11.9% (MLB 9.8%); P 1st+2nd to 3rd 65%, MLB 4%: parked 12-08. c5rcl8 P3-2,5 open.
