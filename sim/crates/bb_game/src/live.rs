@@ -1250,6 +1250,12 @@ const ARRIVE_SIGMAS: f64 = 1.0;
 const STEP_REACH_M: f64 = 5.0;
 /// Below this speed a fielder reaching his spot simply stops on it (one tick's step), m/s [E].
 const SETTLE_V: f64 = 0.5;
+/// When a fielder's target is farther behind his velocity than this cosine (~135°, cos < −0.7)
+/// while he is at or below [`STOP_REVERSE_MPS`], he brakes straight to a stop at `BRAKE` and
+/// pushes off instead of carving a tight circular spin on the spot (agent-models §5.3) [E].
+const STOP_REVERSE_COS: f64 = -0.7;
+/// Maximum speed at which a >135° reversal stops straight instead of curving, m/s [E].
+const STOP_REVERSE_MPS: f64 = 3.0;
 /// The batter's typical pull: how far to his pull side of straightaway his balls in play go
 /// on average, degrees (batter-relative −1.23° in `examples/spray_by_location.rs`, 96 games) [E].
 const MEAN_PULL_DEG: f64 = 1.23;
@@ -4133,6 +4139,16 @@ fn closed_gap(pos: Vec3, vel: Vec3, a: &FielderAttrs, goal: Vec3, t: f64, reach:
     if w < 1e-6 {
         return d - reach - run_dist_from(t, u, vmax, tau);
     }
+    let speed = vel.norm();
+    if speed > 1e-6 && speed <= STOP_REVERSE_MPS && u < STOP_REVERSE_COS * speed {
+        let t_stop = speed / BRAKE;
+        if t <= t_stop {
+            let p = pos + vel * (t - 0.5 * BRAKE * t * t / speed);
+            return m::hypot(goal.x - p.x, goal.y - p.y) - reach;
+        }
+        let p = pos + vel * (0.5 * t_stop);
+        return m::hypot(goal.x - p.x, goal.y - p.y) - reach - run_dist_from(t - t_stop, 0.0, vmax, tau);
+    }
     // Toward the goal during the turn: u + a1·t, held at top speed once reached.
     let toward = |t: f64| {
         let t_cap = if u < vmax { (vmax - u) / a1 } else { 0.0 };
@@ -4632,35 +4648,26 @@ fn step_toward(pos: Vec3, vel: Vec3, target: Vec3, a: &FielderAttrs, early: bool
     }
     // He slows into a turn he cannot make at speed: reaching a spot d away at an angle θ off
     // his heading takes a curve of radius d/(2 sin θ), which his lateral acceleration allows
-    // up to √(a_lat·d/(2 sin θ)); a spot behind him, a stop first.
-    let speed_now = vel.norm();
-    if speed_now > 1e-6 {
-        let cos_t = vel.dot(dir) / speed_now;
-        let sin_t = if cos_t >= 0.0 { m::sqrt((1.0 - cos_t * cos_t).max(0.0)) } else { 1.0 };
-        if sin_t > 1e-6 {
-            want = want.min(m::sqrt(a.a_lat * d / (2.0 * sin_t)));
+    // up to √(a_lat·d/(2 sin θ)); a spot well behind him (> 120°) at low speed (≤ `STOP_REVERSE_MPS`,
+    // e.g. a first-step reversal), a straight stop at `BRAKE` first instead of carving a tight
+    // circular spin on the spot.
+    let speed = vel.norm();
+    if speed > 1e-6 {
+        let cos_t = (vel.dot(dir) / speed).clamp(-1.0, 1.0);
+        if cos_t < STOP_REVERSE_COS && speed <= STOP_REVERSE_MPS {
+            want = 0.0;
+        } else {
+            let sin_t = if cos_t >= 0.0 { m::sqrt((1.0 - cos_t * cos_t).max(0.0)) } else { 1.0 };
+            if sin_t > 1e-6 {
+                want = want.min(m::sqrt(a.a_lat * d / (2.0 * sin_t)));
+            }
         }
     }
     // Speeding up in his direction of motion follows the speed law; slowing (braking at most
     // `BRAKE`) and turning (at most `a_lat`) take what the change needs, up to those limits.
-    // When the target is behind his current velocity (`u < 0`), decompose in the target frame
-    // `(dir, w)` as `closed_gap` does: brake the across-target velocity `w` at `BRAKE` so it
-    // shrinks to zero while reversing `u` toward `dir` (stopping cleanly instead of kicking
-    // sideways at `a_lat` into a circular spin).
     let delta = dir * want - vel;
-    let speed = vel.norm();
     let acc = if speed < 1e-6 {
         delta * (1.0 / a.tau_a)
-    } else if vel.dot(dir) < 0.0 {
-        let u = vel.dot(dir);
-        let w_vec = vel - dir * u;
-        let w = w_vec.norm();
-        // Matches `closed_gap`'s target-frame turning law (BRAKE when w = 0, a_lat when w > 0).
-        let a_u = if w > 1e-6 { a.a_lat } else { BRAKE };
-        let du = want - u;
-        let acc_u = if du >= 0.0 { a_u.min(du / DT) } else { -(BRAKE.min(-du / DT)) };
-        let acc_w = if w < 1e-12 { Vec3::ZERO } else { w_vec * -(BRAKE.min(w / DT) / w) };
-        dir * acc_u + acc_w
     } else {
         let vh = vel * (1.0 / speed);
         let dpar = delta.dot(vh);
@@ -15067,9 +15074,15 @@ mod tests {
         let mut reached_s = f64::NAN;
         let dir0 = target.normalized();
         let mut prev_w = (vel - dir0 * vel.dot(dir0)).norm();
+        let mut prev_spd = vel.norm();
         for k in 1..=300 {
             (pos, vel) = step_toward(pos, vel, target, &a, false, 0.0, f64::INFINITY);
             let spd = vel.norm();
+            if spd < prev_spd {
+                let decel = (prev_spd - spd) / DT;
+                assert!(decel <= BRAKE + 1e-6, "step {k}: decel {decel:.3} m/s² exceeds BRAKE ({BRAKE})");
+            }
+            prev_spd = spd;
             min_speed = min_speed.min(spd);
             let to = target - pos;
             if to.norm() > 0.5 && vel.dot(to) < 0.0 {
