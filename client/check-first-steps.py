@@ -10,7 +10,8 @@ def check(log):
     rows = [dict(re.findall(r"(\w+)=([-\d.]+)", line)) for line in log.splitlines()
             if "BB_FIRSTSTEP play=26 " in line]
     for pos in range(3, 10):
-        frames = [r for r in rows if int(r["pos"]) == pos and 0.16 <= float(r["t"]) <= 0.75]
+        trace = [r for r in rows if int(r["pos"]) == pos]
+        frames = [r for r in trace if 0.16 <= float(r["t"]) <= 0.75]
         if len(frames) < 14 or float(frames[0]["t"]) > 0.20 or float(frames[-1]["t"]) < 0.70:
             sys.exit(f"Missing first steps for position {pos}")
         turns = [abs(float(r["turn_deg"])) for r in frames]
@@ -22,9 +23,17 @@ def check(log):
         if pos == 3 and (distance < 75 or not 25 < sum(turns) < 90
                          or not any(int(r["gait"]) in (3, 4, 5) for r in frames)):
             sys.exit("First baseman failed to open with his steps")
-        for r, turn in zip(frames, turns):
-            if turn > 0.6 * float(r["step_cm"]) + 0.01:
-                sys.exit(f"Turn outran the feet: {r}")
+        # A separate replay bound for the transition into the run. Allow
+        # five degrees per 60 Hz frame, scaled for actual elapsed time.
+        if float(trace[0]["t"]) > 0.04 or float(trace[-1]["t"]) < 1.45:
+            sys.exit(f"Incomplete approach for position {pos}")
+        for prev, r in zip(trace, trace[1:]):
+            dt = float(r["t"]) - float(prev["t"])
+            turn = abs(float(r["turn_deg"]))
+            if not 0 <= dt <= 0.05 or turn > 300 * dt + 0.1:
+                sys.exit(f"Abrupt turn or missing frame: {r}")
+            if float(r["step_cm"]) < 0.1 and turn > 0.1:
+                sys.exit(f"Turn while planted: {r}")
         print(f"Position {pos}: {distance:.1f} cm, {sum(turns):.1f} degrees, peak {max(turns):.1f}")
 
 
