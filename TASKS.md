@@ -17,7 +17,7 @@ Status: `[ ]` not started · `[~]` partly done · `[?]` needs an owner decision
 
 ## Resume here (2026-12-11)
 
-**State.** First-step turns fixed on coverage and infield approaches (7855/26). Main: low-speed fielder reversal straight-stop (`work/fielder-first-step-spin`), spin + drag flight tracking (`work/rf-fly-route`, 67906/10), popup call priority (7855/26, 28), dive-back fix (67906/17). Runs 3.33 [3.38]; GB .252 [.255], LD .607 [.599], FB .058 [.063].
+**State.** Bat drops on contact and walks (7855/58 and 6). First-step turns fixed on coverage and infield approaches (7855/26). Main: low-speed fielder reversal straight-stop (`work/fielder-first-step-spin`), spin + drag flight tracking (`work/rf-fly-route`, 67906/10), popup call priority (7855/26, 28), dive-back fix (67906/17). Runs 3.33 [3.38]; GB .252 [.255], LD .607 [.599], FB .058 [.063].
 
 **Next, in order.** First the owner's items below (next sim item: 7855/141, diagnosed). Then: refit outfielder read noise / air-ball catch excess if desired, and batting discipline (still swings halfway 4.5 cm nearer the plate than MLB; chases 18% vs 28, K 3 low, BB 3.5 high; [note §40](docs/calibration/2026-12-01-plate-discipline-remeasure.md)).
 - **Delivery:** new follow-through 12-11; owner to watch. 67906/31 knee fixed, watch late bend (review P3s).
@@ -29,7 +29,7 @@ Status: `[ ]` not started · `[~]` partly done · `[?]` needs an owner decision
 
 ## Owner's items first (2026-12-11)
 
-- [ ] **Owner's saved plays** (observations.md). 67906: 22 stretch; 25 pause; 23 camera. 7855: sim 141 (diagnosed), 113 infield; 83 coach's stop/go; 44, 91, 92, 64, 153, 3, 198; client 103, 58, 6 bat; 9, 54.
+- [ ] **Owner's saved plays** (observations.md). 67906: 22 stretch; 25 pause; 23 camera. 7855: sim 141 (diagnosed), 113 infield; 83 coach's stop/go; 44, 91, 92, 64, 153, 3, 198; client 103 bat; 9, 54. Bat drop follow-up: hit-by-pitch reaction, reset cleanup, malformed finish poses (bat-drop review).
 - Built 2026-12-06, not yet watched: wall catch (25424/106), ball shadow, the stretch, bat to the plate, home run camera. Left: thrower and runners time a force to the bag, not the stretch (0.06 s); nobody on deck; [wall-catch](docs/reviews/2026-12-06-codex-wall-catch-review.md) and [stretch](docs/reviews/2026-12-06-codex-stretch-review.md) review P3s.
 
 ---
