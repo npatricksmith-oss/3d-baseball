@@ -4,7 +4,7 @@
 **Status:** Design, ready to build. Nothing here is implemented yet.
 **Parent:** [PLAN.md](../PLAN.md) §1, §3.1, §4, §11, §14 (M7), §15 · **Siblings:** [data-formats.md](data-formats.md), [agent-models.md](agent-models.md), [calibration-targets.md](calibration-targets.md)
 
-This is the single source for the league layer, the crate `bb_league`. It replaces the two earlier league designs. Readers are the AI agents who build it and Nathan, who decides. Where this file and PLAN.md disagree, PLAN.md wins. Tags follow the repo: **[E]** estimate (a named, configurable parameter), **[C]** choice the owner may revisit. Every number is a starting value to tune unless tied to a decision L1 to L21.
+This is the single source for the league layer, the crate `bb_league`. It replaces the two earlier league designs. Readers are the AI agents who build it and Nathan, who decides. Where this file and PLAN.md disagree, PLAN.md wins. Tags follow the repo: **[E]** estimate (a named, configurable parameter), **[C]** choice the owner may revisit. Every number is a starting value to tune unless tied to a decision L1 to L27.
 
 ---
 
@@ -19,7 +19,7 @@ This is the single source for the league layer, the crate `bb_league`. It replac
 5. **L5.** Nathan is manager and GM of one club, with an auto (assistant GM) switch per front-office job. No firing.
 6. **L6.** An equal $100M hard cap on all contracts, big league and farm. No revenue ledger.
 7. **L7.** Cutting a player: half of what he is still owed stays on the cap, over the remaining years. He enters the free-agent pool.
-8. **L8.** Rookie contract: 3 years at the minimum salary, starting at his first big-league arrival. A guard against gaming the start is proposed in section 13 only.
+8. **L8.** Rookie contract: 3 years at the minimum salary, starting at his first big-league arrival (guard: L22).
 9. **L9.** Potential is a blueprint fixed at creation, no rolls after. Development once, at season's end. Playing time moves young players along it.
 10. **L10.** Fog: measurables exact, skills and potential as ranges, fixed per-team error, a league option to turn fog off.
 11. **L11.** Trades, version 1: players only, with Shop Player, "What would it take?" and rejection reasons. Retention and picks later; picks only after a greedy-trader test passes.
@@ -33,12 +33,18 @@ This is the single source for the league layer, the crate `bb_league`. It replac
 19. **L19.** Later: Training Focus (deterministic, auto by default) and staff departments paid from the cap.
 20. **L20.** Build starts with the player generator alone, tested against the playability envelope.
 21. **L21.** A way to save the league state (section 9).
+22. **L22.** Rookie-clock guard: if he has not debuted, his 3 years start by themselves when he begins his 4th season in the organization.
+23. **L23.** A player sent down cannot be recalled for 10 league days.
+24. **L24.** No forced retirement by age: players retire only by the decline rules of section 5.4.
+25. **L25.** Minimum salary $0.5M. No re-sign discount: a player asks his own club the same as the market (the Loyal trait still applies).
+26. **L26.** A live managed game resumes at the last completed pitch.
+27. **L27.** The tuning defaults of section 13 item 4 stand (trade deadline at game 121, undrafted prospects discarded, re-sign as one turn, playing-time floor 60%, full farm development credit). The cut-and-re-sign bar is added only if the all-CPU test shows abuse.
 
 ### 1.2 Version 1 and later
 
 Version 1 is everything in sections 2 to 9, awards, and text/CLI screens. Later: Unreal screens (L18), Training Focus and staff departments (L19), salary retention, then draft-pick trades (only after the greedy-trader test passes with picks, L11; exit condition of B8), injuries (D18), an All-Star game.
 
-**PLAN update.** Decisions L1 to L21 are to be added to PLAN §1 as D-entries (the log now ends at D26, so the next free number is D27), and PLAN §11 and M7 updated to point at this document. (`StanceStyle` is D23, Swing v3; that reference stays.)
+**PLAN update.** Decisions L1 to L27 are recorded in PLAN §1 as D27, which points here, and PLAN §11 and M7 point at this document. (`StanceStyle` is D23, Swing v3; that reference stays.)
 
 ### 1.3 Three rules that shape everything
 
@@ -240,7 +246,7 @@ Constants per family [E, estimates, not sourced measurements]: `A` is the age th
 
 ### 5.4 Retirement
 
-No retirement roll. A player retires if: (1) he is unsigned for a full season; (2) he is 35 or older, his contract ends, and his Value is below a typical farm player's; or (3) he is 41 or older, at O2 [E]. **A retirement voids any contract years left, with no dead money** [C]; the cap room returns at once. A drafted player who has not debuted holds an unclocked deal that renews each season at the minimum until his debut (section 6.3).
+No retirement roll. A player retires if (1) he is unsigned for a full season; or (2) he is 35 or older, his contract ends, and his Value is below a typical farm player's [E]. There is no age limit (L24). **A retirement voids any contract years left, with no dead money** [C]; the cap room returns at once. A drafted player who has not debuted holds an unclocked deal that renews each season at the minimum until his debut (section 6.3).
 
 ### 5.5 Staying level over decades
 
@@ -279,17 +285,17 @@ The starting league is year 21 of a history nobody watched, built with the same 
 1. A drafted player signs automatically at the minimum salary.
 2. **His 3 contract years start at his big-league debut:** the first game day he is on the active 26. The debut season is year 1 in full, whatever the date. Years 2 and 3 follow.
 3. Before debut he is paid the minimum and no clock runs (`clock_start_season` on the contract is empty). The unclocked deal is one year long and renews at the minimum each season until he debuts. If he is cut before debut, dead money is half of that one year. After year 3 he goes to O3, then the market.
-4. A club can delay a ready prospect's clock by keeping him down. Guards are proposed in section 13, item 1, not built.
+4. **Guard (L22):** if he has not debuted, his clock starts by itself at the start of his 4th season in the organization (counting his draft season as season 1), whether or not he is on the active 26.
 
 ### 6.4 Cutting a player (L7)
 
 1. Any club may cut any player at any time. He enters the free-agent pool.
 2. **Half of what he is still owed stays on the cap**, charged in each year it was owed. Owed means every contract year not yet finished, the current one included. A mid-season cut halves the current-year charge and leaves 50% of each later year.
-3. Dead money is stored by year (`dead_money`). A club could cut an overpaid veteran and re-sign him at a lower ask; this is left open (section 13, item 7).
+3. Dead money is stored by year (`dead_money`). A club could cut an overpaid veteran and re-sign him at a lower ask; the bar against it is added only if the all-CPU test shows abuse (L27).
 
 ### 6.5 Re-sign step (O3)
 
-1. Each club sees its own expiring players. Each asks **10% less from his own club** than from the market [E]; a Loyal player asks another 10% less.
+1. Each club sees its own expiring players. Each asks his own club the same as the market (no re-sign discount, L25); a Loyal player asks 10% less.
 2. One turn each: yes or no, at his ask and a length up to his maximum. A "no" sends him to the pool, where his old club competes like any other.
 3. The assistant does it when the switch is on (L5).
 
@@ -439,7 +445,7 @@ No table holds a wall-clock value or a build stamp except `meta`, `schema_migrat
 
 ### 9.7 Resuming a live managed game
 
-**Recommendation: resume at the last completed pitch.** Nathan quits in the sixth inning, even mid-plate-appearance, and returns to the same decision point. Resuming at the day barrier would throw away his decisions. `bb_game_save` works only at a decision point (data-formats §6.4, §7.1), and the sim stops at one before every play.
+**Decision (L26): resume at the last completed pitch.** Nathan quits in the sixth inning, even mid-plate-appearance, and returns to the same decision point. Resuming at the day barrier would throw away his decisions. `bb_game_save` works only at a decision point (data-formats §6.4, §7.1), and the sim stops at one before every play.
 
 1. **Stored.** The single `live_game` row holds the game id, `GameConfig`, the ordered command log, the completed play count, per-play digests so far, and the `SaveState` blob. It is rewritten at every decision point, in its own small transaction. Cost [E]: tens of KB, about 290 writes a game; B2 measures it.
 2. **Resume.** Restore from `SaveState`, check the digest chain, continue from the next pitch.
@@ -527,7 +533,7 @@ With 780 big-leaguers nobody learns names, so the screens do the remembering: ra
 
 ## 12. Build order
 
-Build steps are named B0 to B9 so they do not collide with decisions L1 to L21. Each step is tested from the command line. From B2 on, **every step's season test also runs a save-and-reload variant**, so everything built later is exercised through saving. All sit inside PLAN M7.
+Build steps are named B0 to B9 so they do not collide with decisions L1 to L27. Each step is tested from the command line. From B2 on, **every step's season test also runs a save-and-reload variant**, so everything built later is exercised through saving. All sit inside PLAN M7.
 
 1. **B0: Player generator.** Section 4, blueprints, aging, the bootstrap and snake draft. *Test:* section 4.4. Settles `Discipline` above 50.
 2. **B1: First bare season.** Teams and parks, schedule generator and validator, bootstrap rosters, automatic lineups, load hand-off, parallel day runner, standings, leaderboards, 8-team playoffs, a CLI. No money, moves or farm. *Test:* validator on 20 seeds; a season plays; two runs from one seed match; ms per game and bytes per log measured.
@@ -546,11 +552,11 @@ Build steps are named B0 to B9 so they do not collide with decisions L1 to L21. 
 
 Not settled by Nathan's decisions. Recommendations are mine.
 
-1. **A guard for the rookie clock (L8).** Keeping a ready prospect down delays his clock. Options: (A) no guard, as decided; (B) the clock starts by itself when he begins his 5th season in the organization; (C) at most 8 unstarted-clock players per club; (D) the clock starts at a set age. **Recommend B**: one number, easy to show on the player card. Nothing is built until Nathan says so.
+1. *(Settled: L22.)*
 2. **Log retention (L17).** (A) One file, keep everything; (B) drop logs older than N seasons, keeping box scores and season lines; (C) logs in a sibling file. **Recommend A until the first measured season (B2),** then A or C.
 3. **Schedule build risk (L3).** The 2-3-4 game mix is harder to build than all 3-game series. (A) Generate with the validator and retry; (B) fall back to an all-3-game template (60, 60 and 42 games, 14 of 15 interleague clubs). **Recommend A**, and ask Nathan before taking B.
-4. **Tuning choices where the two designs differed.** Playing-time floor 60% (this spec) or 50%; farm play earns full development credit (this spec) or 80%; re-sign as one turn (this spec) or a 3-round window; minimum salary $0.5M (this spec) or $1M, which would make a full organization cost $46M; trade deadline at game 121 (this spec) or about 108; undrafted prospects discarded (this spec) or kept a season as free agents. **Recommend this spec's choice in each case.**
-5. **Live-game resume point:** last completed pitch (recommended) or the day barrier. Confirm.
+4. *(Settled: L27.)*
+5. *(Settled: L26.)*
 6. **`Discipline` above grade 50:** cap the parameters (agent-models §10) or change the mapping. **Recommend the cap,** decided in B0.
-7. **Rules added beyond Nathan's decisions.** Both designs agreed on these, but he has not ruled: the 10-day recall wait, retirement at 41, the 10% re-sign discount, voiding a retiree's contract with no dead money, role-shape limits (section 3.1), and the cut-and-re-sign loophole (a club cuts an overpaid veteran and re-signs him cheaper). Option for the loophole: bar a club from re-signing a player it cut for one season. **Recommend keeping the first five and adding the bar only if the all-CPU test shows abuse.**
+7. **Rules both designs added that Nathan has not ruled on:** voiding a retiree's contract with no dead money, and the role-shape limits (section 3.1). The 10-day wait (L23), age retirement (L24, removed), the re-sign discount (L25, removed) and the cut-and-re-sign bar (L27) are settled.
 8. **Award formulas, the Hall of Fame bar, trait set and all names** are placeholders to settle at B8.
