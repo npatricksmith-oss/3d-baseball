@@ -153,3 +153,76 @@ The slide's friction is the bounce μ (0.45 grass, 0.55 dirt), an unsourced plac
 | ×1.3 | 3.29 [3.37] | .252 [.247] | .624 [.609] | 2.86 | 3.78 |
 
 Every game measure stays within 300-game noise across the range; a straight-in grounder's arrival moves by ±0.04–0.06 s. The value matters little for games today.
+
+## 15. Air drag on a ball on the ground (2026-12-10)
+
+Branch `claude/project-thread-72o8a1`, from main `ca56564`. **Cause found:** a ball rolling or sliding on the ground had no air drag in the game. In flight the air takes ρ·A·C_D·v²/(2·m); on the ground the roll used only μ_r·g (0.28 g on grass) and the slide only μ·g. For a grounder rolling at 28 m/s the air is worth another 4.4 m/s² (6.2 m/s² while it slides; *corrected 2026-12-13, review P2-2: first version said 2–4 m/s²*), as much as the surface's law or more, and it falls with the square of speed, so it slows hard grounders much more than soft ones: the shape that a law linear in speed could not give (§7). Built as physics-spec §9.2 "Air drag on a rolling or sliding ball": C_D 0.45 (the flight model's own drag law at a rolling ball's spin; smooth-sphere data 0.44–0.52), divided by 1 + 0.4 for a rolling ball (the ground must also slow its spin). Tests: closed-form roll and slide against a step-by-step integration.
+
+**Straight-in grounders, one ball each** (`roll_air_check`, `kstate_roll` part 2; no bounce noise, 1,500 rpm topspin), time to the depth where MLB's outfielder fielded it (§11):
+
+| Play | EV, launch, depth | MLB pickup | Before | With air drag |
+|---|---|---:|---:|---:|
+| q09 | 108.5 mph, 3°, 215 ft | 2.88 s | 2.02 s | 2.15 s |
+| p26 | 101.2, 4°, 254 | 3.57 | 2.78 | 3.07 |
+| p30 | 101.4, −1°, 228 | 3.80 | 2.37 | 2.72 |
+| p11 | 96.8, −13°, 249 | 4.50 | 3.53 | 4.13 |
+| q19 | 81.1, −19°, 219 | 4.25 | 4.14 | 4.96 |
+| q01 | 71.2, −4°, 278 | 4.40 | 5.72 | stops at 236 ft |
+
+Hard grounders now arrive 0.1–0.6 s later; MLB's are still 0.4–1.1 s later than the sim's. The two soft ones were already slower than MLB and are now slower still (q01's Statcast depth is doubtful: of-throw-video §4 says its hit coordinates would need a 119 mph throw). So the shape has moved the right way at the top and the wrong way at the bottom: the constant μ_r 0.28, fitted at M4 to a 110 m roll with no air, is now too high for slow balls (on open grass a ball rolling from 25 m/s now stops in 73 m instead of 114 m, and from 15 m/s in 34 m instead of 41 m; *corrected 2026-12-13 after the Opus review P2-2: the first version said 77 → 74 m, but that ball met the wall*). μ_r has no source (physics-spec §9.1); it is not changed here. K-State (§4), 31.3 m/s over 30.5 m on fescue: 1.14–1.64 s (before 1.14–1.57 s), measured 1.77–2.08 s.
+
+**Games** (600, seeds 0 and 1000; `runner_timing` with the same Savant 2024 singles as §12):
+
+| | Before (`ca56564`) | With air drag |
+|---|---:|---:|
+| Runs per team-game | 3.38 [3.52] | 3.23 [3.52] |
+| GB hit rate | .249 [.248] | .243 [.239] |
+| First to third, all OF singles (MLB 34%) | 30% | 29% |
+| CF / RF straight in (MLB 21 / 32%) | 3 / 13% | 4 / 10% |
+| Straight-in CF grounders secured, 100+ / 90–100 mph | 2.95 / 3.20 s | 3.15 / 3.48 s |
+| Straight-in RF grounders secured, 100+ / 90–100 mph | 2.68 / 2.92 s | 2.93 / 3.30 s |
+| Held runner's margin (benchmark throw), CF / RF 100+ mph GB | 0.86 / 0.81 s | 0.78 / 0.70 s |
+
+Outfielders now meet straight-in grounders 0.2–0.4 s later and 5–8 ft shallower (they charge more). The held runner would still lose the race by 0.3–0.8 s, so first to third does not move past noise. This change corrects a physics error and closes about a third to a half of the pickup gap; it does not close the first-to-third gap. What is left on hard grounders is still 0.4–1.1 s with no measurement behind it (§11: the infield bounces and how a fast ball runs through grass blades).
+
+## 16. Grass rolling resistance refitted with the air's drag on (2026-12-13)
+
+Branch `claude/project-thread-nj4cc3` (the §15 branch rebased on main `d6fbb72`). Opus review of §15 ([file](../reviews/2026-12-10-opus-roll-air-drag-review.md)): physics right, but μ_r = 0.28 on grass was set at M4 only so that a 25 m/s grounder rolls about 110 m with **no air**; with the air's drag that roll fell to 73 m and ground-ball doubles fell by two thirds.
+
+**Sources looked for.** No measurement exists of a baseball's rolling loss on grass at game speed (searched turf-science work: Penn State's PennBounce and surveys measure bounce pace only; K-State's 2017 trial, §4, times a machine ball from "insertion into the machine", so its feed delay and launch are unknown, and it is 1-inch tall fescue, not an MLB outfield). What exists is slow rolls of other balls on grass, where the air is small and the constant term is all:
+
+| Source | Ball, grass | Speed | Deceleration | As μ_r (decel / g) |
+|---|---|---|---|---|
+| Baker 1990, ASTM STP 1073 ("Standards for the playing quality of artificial turf for association football"), British natural pitches | soccer ball | ramp, 2.5–3.2 m/s | 0.45–1.5 m/s² (90% of pitches) | 0.05–0.15 |
+| Stimpmeter definition, 10-ft green | golf ball, ~3 mm | 1.83 m/s | 0.55 m/s² | 0.06 |
+| MLB video, q19 (81 mph, −19°, 219 ft, 4.25 s; slowest ball, rolls most of its way) | baseball, MLB grass | to 10 m/s | (fit below) | 0.06–0.10 |
+
+A baseball sits deeper in 1–1.5-inch outfield grass (Camden Yards 1¼ in.; Twins ⅞–1 in.) than a soccer ball does, so a value toward the top of the soccer range is reasonable; that is a judgment, not a measurement. The other video balls do not constrain μ_r: the three hard ones are 0.5–1.1 s early whatever μ_r is (their gap is in the infield hops, §11), and the soft ones disagree with each other (p09, 73 mph 8°, 276 ft at 4.65 s and q01, 71 mph −4°, 278 ft at 4.40 s say soft balls run far; q00, 73 mph 10°, 179 ft at ~4.1 s says they run short; Statcast's fielded spots are doubtful for soft balls).
+
+**One-ball check** (`roll_air_check`, C_D 0.45), time to MLB's fielded depth:
+
+| μ_r | q09 (2.88) | p26 (3.57) | p30 (3.80) | p11 (4.50) | q19 (4.25) | q01 (4.40) | 25 / 15 m/s roll on open grass |
+|---|---:|---:|---:|---:|---:|---:|---|
+| 0.28 | 2.15 | 3.07 | 2.72 | 4.13 | 4.96 | stops 236 ft | 73 / 34 m |
+| 0.14 | 2.13 | 2.96 | 2.66 | 3.82 | 4.41 | 6.58 | 113 / 58 m |
+| 0.10 | 2.12 | 2.93 | 2.65 | 3.75 | 4.32 | 6.08 | 136 / 74 m |
+| 0.06 | 2.12 | 2.91 | 2.63 | 3.70 | 4.25 | 5.76 | 174 / 102 m |
+
+**Chosen: μ_r = 0.10 on grass** [E, range 0.05–0.15]. Dirt stays 0.22 (also unsourced; not in this task).
+
+**Games** (standard run, 300 games at seeds 0 [1000]; doubles from `extra_base_rates`, 600 games from seed 0; ground-ball doubles from `wall_balls`, 300 games, hits secured past 70 m, launch below 10°):
+
+| | main `d6fbb72` (no air on the ground) | air drag, μ_r 0.28 | 0.14 | **0.10** | MLB 2024 |
+|---|---:|---:|---:|---:|---:|
+| Runs per team-game | 3.33 [3.37] | 3.10 [3.33] | 3.21 [3.34] | 3.17 [3.16] | 4.39 |
+| GB hit rate | .254 [.253] | .244 [.245] | .241 [.241] | .239 [.238] | ≈.24 |
+| Doubles per team-game | 1.25 | 1.03 | 1.15 | 1.21 | 1.60 |
+| Triples per team-game | 0.013 | 0.012 | 0.013 | 0.023 | 0.14 |
+| Ground-ball doubles (300 games) | 157 | 50 | 93 | 111 | |
+| Hits that reached the wall rolling | 117 | 70 | 74 | 81 | |
+| First to third on a single (taken) | 22.2% | 21.9% | 20.6% | 20.8% | 34% |
+| First to home on a double (taken) | 26.8% | 29.9% | 29.0% | 31.0% | 39% |
+
+K%, BB%, HR/PA and PA move by no more than noise in any column; no rules warnings. With μ_r 0.10 the air's drag costs 3% of doubles instead of 18%, and about 70% of the ground-ball doubles come back. Runs at seed 1000 fall 0.2 against main, about the sets' spread; seed 0 by 0.16. Fewer GB hits with a lower μ_r: a quicker ball reaches the infielders sooner, so fewer beat the throw. MLB 2024 doubles and triples: Baseball-Reference league batting.
+
+**Open.** The hard-grounder gap (0.5–1.1 s early) is in the infield hops and is not touched by μ_r. A sourced measure of grass rolling loss for a baseball at 10–30 m/s would replace the judgment above; a ramp test with a baseball on an MLB outfield, or timed roll-outs from MLB video of balls that die in the outfield, would do it.

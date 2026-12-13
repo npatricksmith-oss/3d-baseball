@@ -28,13 +28,18 @@ pub struct Surface {
     pub drag: f64,
 }
 
-// Rolling resistance [E]: 0.22 on dirt and 0.28 on grass give a 25 m/s grounder about
-// 110 m of roll. These values differ from physics-spec §9.1 (metrics ledger §5).
+// Rolling resistance [E]. Dirt 0.22: set at M4 so a 25 m/s grounder rolls about 110 m with no
+// air (physics-spec §9.1, metrics ledger §5). Grass 0.10 (2026-12-13; was 0.28, set the same
+// way before the air's drag on a rolling ball existed): no measurement exists for a baseball on
+// grass at game speed; slow-roll turf data give 0.05–0.15 (soccer ball on natural pitches,
+// 0.45–1.5 m/s², Baker 1990, ASTM STP 1073; golf ball on a 10-ft Stimpmeter green: 1.83 m/s over 3.05 m, about 0.06), and
+// the slowest MLB grounder timed from video (q19) fits about 0.06–0.10 (first-to-third note §16).
+// With the air's drag a 25 m/s roll on open grass now goes about 136 m.
 // Ploughing [E], fitted to Brosnan & McNitt's survey of 15 skinned infields and 9 turf
 // fields (Penn State 2005 report, Tables 1 and 9): a ball at 40.2 m/s striking at 25° leaves
 // at 0.562 (dirt) and 0.479 (grass) of its speed (physics-spec §9.2).
 pub const DIRT: Surface = Surface { e_ref: 0.50, k_s: 0.03, mu: 0.55, mu_r: 0.22, roughness: 0.026, plough: PLOUGH_DIRT, drag: 0.0 };
-pub const GRASS: Surface = Surface { e_ref: 0.45, k_s: 0.03, mu: 0.45, mu_r: 0.28, roughness: 0.010, plough: PLOUGH_GRASS, drag: DRAG_GRASS };
+pub const GRASS: Surface = Surface { e_ref: 0.45, k_s: 0.03, mu: 0.45, mu_r: 0.10, roughness: 0.010, plough: PLOUGH_GRASS, drag: DRAG_GRASS };
 pub const PLOUGH_DIRT: f64 = 0.0092;
 pub const PLOUGH_GRASS: f64 = 0.0173;
 /// Grass rolling drag, 1/s [E] (physics-spec §9.2). 0 (off): a fit to MLB outfielders' video
@@ -344,8 +349,8 @@ pub fn wall_contact(field: &Field, s: BallState, ball: &crate::ball::BallParams)
 /// as it meets the wall, rolling without slipping, and the time; None for a roll that stops
 /// short of it.
 pub fn roll_into_wall(field: &Field, segs: &[Segment], r: f64) -> Option<(BallState, f64)> {
-    let &Segment::Roll { t0, r0, v0, decel, drag, t_stop } = segs.last()? else { return None };
-    let (d, sp) = roll_at(v0.norm(), decel, drag, t_stop - t0);
+    let &Segment::Roll { t0, r0, v0, decel, drag, air, t_stop } = segs.last()? else { return None };
+    let (d, sp) = roll_at(v0.norm(), decel, drag, air, t_stop - t0);
     let dir = v0.normalized();
     let p = r0 + dir * d;
     if sp <= REST_SPEED || field.ball_clearance(p.x, p.y, r).dist >= 1e-3 {
@@ -377,7 +382,7 @@ fn carom_or_hold(mut ns: BallState, t: f64, last: f64) -> BallState {
 /// the wall as the world's path does (Opus wall-balls review P1-1).
 pub fn roll_path(env: &FlightEnv, field: &Field, r0: Vec3, vh: Vec3, less: f64, t: f64, dt: f64) -> BallPath {
     let r = env.ball.radius;
-    let mut segments = roll_from(field, r0, vh, less, t, r);
+    let mut segments = roll_from(field, r0, vh, less, t, r, roll_air(env));
     let mut bounces = Vec::new();
     let mut walls = Vec::new();
     if let Some((st, tw)) = roll_into_wall(field, &segments, r)
@@ -450,7 +455,7 @@ pub enum Segment {
     Flight { tr: Trajectory, end: SegmentEnd },
     /// Rolling on the ground from `r0` with velocity `v0` (horizontal) at `t0`, slowing at
     /// `decel + drag·v` until rest at `t_stop` (or until the next segment takes over).
-    Roll { t0: f64, r0: Vec3, v0: Vec3, decel: f64, drag: f64, t_stop: f64 },
+    Roll { t0: f64, r0: Vec3, v0: Vec3, decel: f64, drag: f64, air: f64, t_stop: f64 },
 }
 
 /// The world's full path of a batted ball until it rests, leaves the field, or times out.
@@ -487,9 +492,9 @@ impl BallPath {
                         return tr.at(t);
                     }
                 }
-                Segment::Roll { t0, r0, v0, decel, drag, t_stop } => {
+                Segment::Roll { t0, r0, v0, decel, drag, air, t_stop } => {
                     if t <= *t_stop {
-                        let (s, v) = roll_at(v0.norm(), *decel, *drag, (t - t0).max(0.0));
+                        let (s, v) = roll_at(v0.norm(), *decel, *drag, *air, (t - t0).max(0.0));
                         let dir = v0.normalized();
                         return (*r0 + dir * s, dir * v);
                     }
@@ -498,8 +503,8 @@ impl BallPath {
         }
         match self.segments.last() {
             Some(Segment::Flight { tr, .. }) => (tr.last().s.r, tr.last().s.v),
-            Some(Segment::Roll { t0, r0, v0, decel, drag, t_stop }) => {
-                let (s, _) = roll_at(v0.norm(), *decel, *drag, t_stop - t0);
+            Some(Segment::Roll { t0, r0, v0, decel, drag, air, t_stop }) => {
+                let (s, _) = roll_at(v0.norm(), *decel, *drag, *air, t_stop - t0);
                 (*r0 + v0.normalized() * s, Vec3::ZERO)
             }
             None => (Vec3::ZERO, Vec3::ZERO),
@@ -551,10 +556,42 @@ pub const ROLL_PROBE_M: f64 = 0.3;
 /// Below this speed a rolling ball is at rest, m/s.
 pub const REST_SPEED: f64 = 0.05;
 
-/// Distance and speed after `dt` of a roll from speed `v0` slowing at `decel + drag·v`
-/// (physics-spec §9.2), clamped at rest.
-pub fn roll_at(v0: f64, decel: f64, drag: f64, dt: f64) -> (f64, f64) {
-    let dt = dt.clamp(0.0, roll_stop_time(v0, decel, drag));
+/// Air drag on a rolling ball, 1/m (physics-spec §9.2, "Air drag on a rolling ball"): a ball
+/// rolling at `v` slows by `roll_air(env)·v²` from the air, on top of the surface's law. The
+/// drag force ρ·A·C_D·v²/2 acts through the ball's center; the ground's friction must also
+/// slow its spin to keep it rolling, so the ball slows at F/(m + I/r²) (5/7 of F/m for a solid
+/// sphere, I = 0.4·m·r²). C_D is `ROLL_CD`.
+pub fn roll_air(env: &FlightEnv) -> f64 {
+    let b = &env.ball;
+    let k = b.inertia() / (b.mass * b.radius * b.radius);
+    env.rho * b.area() * ROLL_CD / (2.0 * b.mass * (1.0 + k))
+}
+
+/// Air drag on a sliding ball, 1/m: as [`roll_air`] without the spin's share (while it slips,
+/// the ground's friction is fixed at μ·g and the drag slows the ball itself, F/m).
+pub fn slide_air(env: &FlightEnv) -> f64 {
+    let b = &env.ball;
+    env.rho * b.area() * ROLL_CD / (2.0 * b.mass)
+}
+
+/// Drag coefficient of a baseball rolling on the ground [E] (physics-spec §9.2). A rolling
+/// ball spins at ω = v/r (spin factor rω/v = 1). The flight model's own law, C_D = 0.3008 +
+/// 0.0292 per 1000 rpm (Nathan's trajectory calculator, physics-spec §4.2), gives 0.41 at
+/// 15 m/s and 0.52 at 28 m/s with rolling spin; 0.45 is its value at 20 m/s. A smooth sphere
+/// below the drag crisis has 0.44–0.52 (Achenbach 1972; Kim, Choi, Park & Yoo 2014, J. Fluid
+/// Mech. 754 R2: 0.52 at Re 0.6–2.6×10⁵). The ground's effect on the flow is not modelled.
+pub const ROLL_CD: f64 = 0.45;
+
+/// Distance and speed after `dt` of a roll from speed `v0` slowing at `decel + drag·v +
+/// air·v²` (physics-spec §9.2), clamped at rest. With both `drag` and `air` above zero, the
+/// law needs `decel > drag²/(4·air)` (the world's `drag` is 0).
+pub fn roll_at(v0: f64, decel: f64, drag: f64, air: f64, dt: f64) -> (f64, f64) {
+    let dt = dt.clamp(0.0, roll_stop_time(v0, decel, drag, air));
+    if air > 0.0 {
+        let (q, w, s, th0) = air_law(v0, decel, drag, air);
+        let th = th0 - w * dt;
+        return (m::ln(m::cos(th) / m::cos(th0)) / air - s * dt, (q * m::tan(th) - s).max(0.0));
+    }
     if drag <= 0.0 {
         return (v0 * dt - 0.5 * decel * dt * dt, (v0 - decel * dt).max(0.0));
     }
@@ -563,10 +600,26 @@ pub fn roll_at(v0: f64, decel: f64, drag: f64, dt: f64) -> (f64, f64) {
     (k * (1.0 - e) / drag - decel / drag * dt, (k * e - decel / drag).max(0.0))
 }
 
-/// Time for a roll from speed `v0` slowing at `decel + drag·v` to come to rest, s.
-pub fn roll_stop_time(v0: f64, decel: f64, drag: f64) -> f64 {
+/// The law `decel + drag·v + air·v²` written for u = v + s (s = drag/(2·air)):
+/// du/dt = −air·(u² + q²), so u = q·tan(θ0 − w·t) with w = air·q. Returns (q, w, s, θ0).
+fn air_law(v0: f64, decel: f64, drag: f64, air: f64) -> (f64, f64, f64, f64) {
+    let s = drag / (2.0 * air);
+    // The tan form needs decel > drag²/(4·air); past it the law is c·(u² − p²) (review P3-1).
+    debug_assert!(decel > air * s * s, "air_law: drag {drag} too large for decel {decel}, air {air}");
+    let a = (decel - air * s * s).max(1e-12);
+    let q = m::sqrt(a / air);
+    let w = m::sqrt(a * air);
+    (q, w, s, m::atan2(v0 + s, q))
+}
+
+/// Time for a roll from speed `v0` slowing at `decel + drag·v + air·v²` to come to rest, s.
+pub fn roll_stop_time(v0: f64, decel: f64, drag: f64, air: f64) -> f64 {
     if v0 <= 0.0 {
         return 0.0;
+    }
+    if air > 0.0 {
+        let (q, w, s, th0) = air_law(v0, decel, drag, air);
+        return (th0 - m::atan2(s, q)) / w;
     }
     if drag <= 0.0 {
         return v0 / decel;
@@ -581,7 +634,7 @@ pub fn roll_stop_time(v0: f64, decel: f64, drag: f64) -> f64 {
 /// constant part. A rolling ball that reaches the wall ends its last segment there, still
 /// moving: [`batted_path`] caroms it (§9.4, [`roll_into_wall`]); a fielder's prediction from
 /// this alone has it stop dead there. One rolling into a dugout leaves the field (§9.5).
-pub fn roll_from(field: &Field, r0: Vec3, vh: Vec3, less: f64, t: f64, r: f64) -> Vec<Segment> {
+pub fn roll_from(field: &Field, r0: Vec3, vh: Vec3, less: f64, t: f64, r: f64, air: f64) -> Vec<Segment> {
     let mut segs = Vec::new();
     let (mut r0, mut vh, mut t) = (r0, vh, t);
     for _ in 0..16 {
@@ -591,15 +644,15 @@ pub fn roll_from(field: &Field, r0: Vec3, vh: Vec3, less: f64, t: f64, r: f64) -
         let drag = surf.drag;
         let sp = vh.norm();
         let dir = vh.normalized();
-        let t_rest = roll_stop_time(sp, decel, drag);
-        let pos = |dt: f64| r0 + dir * roll_at(sp, decel, drag, dt).0;
+        let t_rest = roll_stop_time(sp, decel, drag, air);
+        let pos = |dt: f64| r0 + dir * roll_at(sp, decel, drag, air, dt).0;
         let beyond = |p: Vec3| field.ball_clearance(p.x, p.y, r).dist < 0.0;
         let grass = |p: Vec3| !field.dirt_at(p.x, p.y);
         let on_grass = grass(r0);
         // Where it leaves this surface or the field, whichever is first: sampled at equal
         // steps of time, at most twice `ROLL_PROBE_M` of path apart (less than a base path's
         // width), then bisected.
-        let reach = roll_at(sp, decel, drag, t_rest).0;
+        let reach = roll_at(sp, decel, drag, air, t_rest).0;
         let first_exit = |stop: &dyn Fn(Vec3) -> bool| -> Option<f64> {
             let n = ((reach / ROLL_PROBE_M).ceil() as usize).clamp(64, 2000);
             let mut prev = 0.0;
@@ -626,20 +679,20 @@ pub fn roll_from(field: &Field, r0: Vec3, vh: Vec3, less: f64, t: f64, r: f64) -
                 let p = pos(lo);
                 let w = field.ball_clearance(pos(hi).x, pos(hi).y, r);
                 if field.wall_top(&w) <= 0.0 {
-                    let v_in = dir * roll_at(sp, decel, drag, hi).1;
-                    segs.push(Segment::Roll { t0: t, r0, v0: vh, decel, drag, t_stop: t + hi });
+                    let v_in = dir * roll_at(sp, decel, drag, air, hi).1;
+                    segs.push(Segment::Roll { t0: t, r0, v0: vh, decel, drag, air, t_stop: t + hi });
                     segs.push(Segment::Flight { tr: Trajectory::single(t + hi, BallState { r: pos(hi), v: v_in, w: Vec3::ZERO }), end: SegmentEnd::OverFence { fair: Field::fair(p.x, p.y) } });
                     return segs;
                 }
                 // Roll on to the wall at its own law's speed: the caller caroms it there
                 // (physics-spec §9.4; [`roll_into_wall`]).
-                segs.push(Segment::Roll { t0: t, r0, v0: vh, decel, drag, t_stop: t + lo });
+                segs.push(Segment::Roll { t0: t, r0, v0: vh, decel, drag, air, t_stop: t + lo });
                 return segs;
             }
             (_, Some(e)) => {
                 // Onto the other surface: its law from there (§9.2, surface transitions).
-                let (d, v) = roll_at(sp, decel, drag, e);
-                segs.push(Segment::Roll { t0: t, r0, v0: vh, decel, drag, t_stop: t + e });
+                let (d, v) = roll_at(sp, decel, drag, air, e);
+                segs.push(Segment::Roll { t0: t, r0, v0: vh, decel, drag, air, t_stop: t + e });
                 r0 = r0 + dir * d;
                 vh = dir * v;
                 t += e;
@@ -648,7 +701,7 @@ pub fn roll_from(field: &Field, r0: Vec3, vh: Vec3, less: f64, t: f64, r: f64) -
                 }
             }
             _ => {
-                segs.push(Segment::Roll { t0: t, r0, v0: vh, decel, drag, t_stop: t + t_rest });
+                segs.push(Segment::Roll { t0: t, r0, v0: vh, decel, drag, air, t_stop: t + t_rest });
                 return segs;
             }
         }
@@ -658,7 +711,7 @@ pub fn roll_from(field: &Field, r0: Vec3, vh: Vec3, less: f64, t: f64, r: f64) -
     let surf = field.surface_at(r0.x, r0.y);
     let law = surf.mu_r * G;
     let decel = (law - less).max(0.1 * law);
-    segs.push(Segment::Roll { t0: t, r0, v0: vh, decel, drag: surf.drag, t_stop: t + roll_stop_time(vh.norm(), decel, surf.drag) });
+    segs.push(Segment::Roll { t0: t, r0, v0: vh, decel, drag: surf.drag, air, t_stop: t + roll_stop_time(vh.norm(), decel, surf.drag, air) });
     segs
 }
 
@@ -686,9 +739,22 @@ pub fn skid(field: &Field, env: &FlightEnv, r0: Vec3, vh: Vec3, w: Vec3, surf: &
     }
     let k = env.ball.inertia() / (env.ball.mass * rad * rad);
     let decel = surf.mu * G;
-    let t_s = slip / ((1.0 + 1.0 / k) * decel);
-    let t_s = t_s.min(sp / decel);
-    let (d, v) = roll_at(sp, decel, 0.0, t_s);
+    // The air slows the ball too (`slide_air`), not its spin: the slip ends sooner. Its end is
+    // found by bisection (the slip falls monotonically), within the slide without air.
+    let air = slide_air(env);
+    let slip_at = |dt: f64| roll_at(sp, decel, 0.0, air, dt).1 - (sp - slip) - decel * dt / k;
+    let t_max = (slip / ((1.0 + 1.0 / k) * decel)).min(roll_stop_time(sp, decel, 0.0, air));
+    let t_s = if slip_at(t_max) >= 0.0 {
+        t_max
+    } else {
+        let (mut lo, mut hi) = (0.0, t_max);
+        for _ in 0..60 {
+            let mid = 0.5 * (lo + hi);
+            if slip_at(mid) > 0.0 { lo = mid } else { hi = mid }
+        }
+        hi
+    };
+    let (d, v) = roll_at(sp, decel, 0.0, air, t_s);
     // Stay in the field all the way along the slide.
     let n = ((d / ROLL_PROBE_M).ceil() as usize).max(1);
     for i in 1..=n {
@@ -697,7 +763,7 @@ pub fn skid(field: &Field, env: &FlightEnv, r0: Vec3, vh: Vec3, w: Vec3, surf: &
             return None;
         }
     }
-    let seg = Segment::Roll { t0: t, r0, v0: vh, decel, drag: 0.0, t_stop: t + t_s };
+    let seg = Segment::Roll { t0: t, r0, v0: vh, decel, drag: 0.0, air, t_stop: t + t_s };
     Some((seg, r0 + dir * d, dir * v, t + t_s))
 }
 
@@ -764,7 +830,7 @@ fn path_dt(env: &FlightEnv, field: &Field, s0: BallState, t0: f64, dt: f64, slid
                         segs.push(seg);
                         (r0, vh, t_roll) = (r1, v1, t1);
                     }
-                    segs.extend(roll_from(field, r0, vh, 0.0, t_roll, r));
+                    segs.extend(roll_from(field, r0, vh, 0.0, t_roll, r, roll_air(env)));
                     // A roll that ends at the wall still moving: it caroms off it (§9.4).
                     if let Some((st, tw)) = roll_into_wall(field, &segs, r)
                         && let (WallContact::Carom(ns), _) = wall_contact(field, st, &env.ball)
@@ -881,7 +947,8 @@ mod tests {
     /// to rest in front of it inside the field.
     #[test]
     fn a_grounder_meets_the_wall_on_its_rolling_law_and_rests_in_front_of_it() {
-        let env = FlightEnv::default_env();
+        // In a vacuum, so the surface's law alone (the air's share is tested on its own).
+        let env = FlightEnv { rho: 0.0, ..FlightEnv::default_env() };
         let f = Field::default();
         let r = env.ball.radius;
         let fence = f.fence_at(0.0);
@@ -905,7 +972,8 @@ mod tests {
     /// sliding for 2·v/(7·μ·g), whatever μ is. A ball already rolling does not slide.
     #[test]
     fn a_sliding_ball_rolls_at_five_sevenths_of_its_speed() {
-        let env = FlightEnv::default_env();
+        // In a vacuum: the air's drag acts through the center and changes the result (next test).
+        let env = FlightEnv { rho: 0.0, ..FlightEnv::default_env() };
         let field = Field::default();
         let r0 = Vec3::new(0.0, 60.0, env.ball.radius);
         let v = Vec3::new(0.0, 20.0, 0.0);
@@ -922,11 +990,61 @@ mod tests {
         assert!(skid(&field, &env, r0, v, w_roll, &surf, 1.0).is_none());
     }
 
+    /// The closed-form roll with the air's drag against a fine numerical integration of
+    /// dv/dt = −(decel + drag·v + air·v²) (independent of the tan/ln solution).
+    #[test]
+    fn the_roll_with_air_matches_a_numerical_integration() {
+        for (v0, decel, drag, air) in [(30.0, 2.75, 0.0, 0.0044), (12.0, 2.16, 0.0, 0.0044), (25.0, 2.75, 0.05, 0.0044)] {
+            let (mut v, mut x, mut t, h) = (v0, 0.0, 0.0, 1e-6);
+            let f = |v: f64| -(decel + drag * v + air * v * v);
+            let mut at_1s = None;
+            while v > 0.0 {
+                let (k1, k2) = (f(v), f(v + 0.5 * h * f(v)));
+                x += h * (v + 0.5 * h * k1);
+                v += h * k2;
+                t += h;
+                if at_1s.is_none() && t >= 1.0 {
+                    at_1s = Some((x, v));
+                }
+            }
+            let t_stop = roll_stop_time(v0, decel, drag, air);
+            assert!((t_stop - t).abs() < 1e-5, "stop {t_stop} vs {t}");
+            let (d, ve) = roll_at(v0, decel, drag, air, 100.0);
+            assert!((d - x).abs() < 1e-4 && ve == 0.0, "rest at {d} vs {x}");
+            let (x1, v1) = at_1s.unwrap();
+            let (d1, s1) = roll_at(v0, decel, drag, air, 1.0);
+            assert!((d1 - x1).abs() < 1e-4 && (s1 - v1).abs() < 1e-4, "1 s: {d1} {s1} vs {x1} {v1}");
+        }
+    }
+
+    /// A spinless ball sliding with the air's drag: integrated numerically (the ball slowed by
+    /// μ·g and the drag, its spin sped up by μ·g/k), the slip ends at the time and speed the
+    /// slide gives; the drag through the center leaves it below 5/7 of its speed.
+    #[test]
+    fn a_sliding_ball_with_air_matches_a_numerical_integration() {
+        let env = FlightEnv::default_env();
+        let field = Field::default();
+        let r0 = Vec3::new(0.0, 60.0, env.ball.radius);
+        let surf = field.surface_at(r0.x, r0.y);
+        let (_, r1, v1, t1) = skid(&field, &env, r0, Vec3::new(0.0, 25.0, 0.0), Vec3::ZERO, &surf, 0.0).expect("slides");
+        let c = env.rho * env.ball.area() * ROLL_CD / (2.0 * env.ball.mass);
+        let k = env.ball.inertia() / (env.ball.mass * env.ball.radius * env.ball.radius);
+        let (mut v, mut rw, mut x, mut t, h) = (25.0, 0.0, 0.0, 0.0, 1e-6);
+        while v - rw > 0.0 {
+            x += v * h;
+            v -= (surf.mu * G + c * v * v) * h;
+            rw += surf.mu * G / k * h;
+            t += h;
+        }
+        assert!((t1 - t).abs() < 1e-4 && (v1.y - v).abs() < 1e-3 && (r1.y - 60.0 - x).abs() < 1e-3, "{t1} {} {} vs {t} {v} {x}", v1.y, r1.y - 60.0);
+        assert!(v1.y < 25.0 * 5.0 / 7.0);
+    }
+
     #[test]
     fn a13_rolling_stops_at_predicted_distance() {
         let env = FlightEnv::default_env();
         let p = BallPath {
-            segments: vec![Segment::Roll { t0: 1.0, r0: Vec3::new(0.0, 10.0, 0.037), v0: Vec3::new(0.0, 5.0, 0.0), decel: 0.09 * G, drag: 0.0, t_stop: 1.0 + 5.0 / (0.09 * G) }],
+            segments: vec![Segment::Roll { t0: 1.0, r0: Vec3::new(0.0, 10.0, 0.037), v0: Vec3::new(0.0, 5.0, 0.0), decel: 0.09 * G, drag: 0.0, air: 0.0, t_stop: 1.0 + 5.0 / (0.09 * G) }],
             bounces: vec![],
             walls: vec![],
         };
