@@ -2157,8 +2157,10 @@ void FBbPoseProxy::PreUpdate(UAnimInstance* InAnimInstance, float DeltaSeconds)
 	if (Next.Agent != Stride.Agent || Next.Gait != Stride.Gait || Next.Time < Stride.Time
 		|| Next.Time - Stride.Time > 0.10f || !Next.World.GetScale3D().Equals(Stride.World.GetScale3D(), 0.001))
 	{
-		for (FContact& Contact : Contacts) Contact.bDown = false;
+		for (FContact& Contact : Contacts) Contact = FContact{};
 	}
+	Travel = Next.World.InverseTransformVector(Next.World.GetLocation() - Stride.World.GetLocation()).GetSafeNormal2D();
+	FrameSeconds = Next.Time - Stride.Time;
 	Stride = Next;
 	Weight = Anim->PoseWeight;
 	LowerWeight = Anim->LowerWeight;
@@ -2225,9 +2227,9 @@ void FBbPoseProxy::GroundStride(FPoseContext& Output)
 	// Pin the forefoot during support. The ankle can still roll over the
 	// toes, and the foot is free as soon as the clip begins to lift it.
 	const double Clip = 1.0 - Weight * LowerWeight;
-	if (!Stride.Gait || Clip < 0.5)
+	if (!Stride.Gait || Clip <= 0.001)
 	{
-		for (FContact& Contact : Contacts) Contact.bDown = false;
+		for (FContact& Contact : Contacts) Contact = FContact{};
 		return;
 	}
 	const FBoneContainer& Bones = Output.Pose.GetBoneContainer();
@@ -2250,6 +2252,17 @@ void FBbPoseProxy::GroundStride(FPoseContext& Output)
 		const FVector Raw = Shoe.TransformPosition(Stride.Stud[Side]);
 		const FVector World = Stride.World.TransformPosition(Raw);
 		FContact& Contact = Contacts[Side];
+		// A shuffle or a short walk can brush the ground mid-swing. The
+		// supporting foot moves back relative to the hips. If the shoe is
+		// overtaking them, give it clearance until it comes back to plant.
+		const double Ahead = Stride.Gait != 2 && Contact.bPrevious && FrameSeconds > 1e-5
+			? ((Raw - Contact.Previous) | Travel) / FrameSeconds : 0.0;
+		Contact.Previous = Raw;
+		Contact.bPrevious = true;
+		const double Clearance = 4.0 * Smooth(20.0, 110.0, Ahead);
+		// When the authored legs still dominate, correct penetration only.
+		// A new support phase belongs to the walk once it takes over.
+		const bool bPassing = Clearance > 0.0 || Clip < 0.5;
 		const bool bNew = !Contact.bDown;
 		// The walk clips barely lift the toe compared with a sprint.
 		// Release their anchor early enough to plant the next step.
@@ -2259,19 +2272,24 @@ void FBbPoseProxy::GroundStride(FPoseContext& Output)
 			Contact.bDown = false;
 			continue;
 		}
-		if (bNew)
+		if (bPassing)
+		{
+			Contact.bDown = false;
+			if (Raw.Z >= Clearance) continue;
+		}
+		else if (bNew)
 		{
 			if (Raw.Z > 1.8) continue;
 			Contact.Ground = World;
 			Contact.bDown = true;
 		}
-		FVector Goal = Stride.World.InverseTransformPosition(Contact.Ground);
-		Goal.Z = 0;
+		FVector Goal = bPassing ? Raw : Stride.World.InverseTransformPosition(Contact.Ground);
+		Goal.Z = Clearance;
 		// Keep one anchor per stance. Blend it away at toe-off or when
 		// an abrupt path change would pull the hip too far past the foot.
 		const double Error = FVector::Dist2D(World, Contact.Ground);
-		const double Pin = Smooth(0.5, 1.0, Clip) * (1.0 - Smooth(1.4, Off, Raw.Z))
-			* (1.0 - Smooth(25.0, 50.0, Error));
+		const double Pin = Smooth(0.5, 1.0, Clip) * (bPassing ? 1.0 :
+			(1.0 - Smooth(1.4, Off, Raw.Z)) * (1.0 - Smooth(25.0, 50.0, Error)));
 		const FVector Hip = UpperLeg.GetLocation(), Knee = LowerLeg.GetLocation(), Ankle = Shoe.GetLocation();
 		const FVector Direction = (Ankle - Hip).GetSafeNormal();
 		const FVector Pole = Knee - Hip - Direction * ((Knee - Hip) | Direction);
@@ -2279,7 +2297,10 @@ void FBbPoseProxy::GroundStride(FPoseContext& Output)
 		// past the stud, raise the heel just enough to avoid reaching
 		// the leg limit. Solve the hip-ankle-stud triangle for that roll.
 		const double A = (Hip - Knee).Size(), B = (Knee - Ankle).Size();
-		const FVector Target = FMath::Lerp(Raw, Goal, Pin);
+		FVector Target = FMath::Lerp(Raw, Goal, Pin);
+		// Blending bent and extended legs can put the toe below the
+		// surface even if both source poses individually clear it.
+		Target.Z = FMath::Max(Target.Z, Clearance * Smooth(0.0, 1.0, Clip));
 		const FVector Span = Target - Hip, Sole = Raw - Ankle;
 		const double Length = A + B - 0.35;
 		FQuat Roll = FQuat::Identity;
@@ -2306,6 +2327,12 @@ void FBbPoseProxy::GroundStride(FPoseContext& Output)
 		{
 			const FTransform Solved = Output.Pose[Foot] * (Output.Pose[Calf] * (Output.Pose[Thigh] * Base));
 			const FVector Stud = Stride.World.TransformPosition(Solved.TransformPosition(Stride.Stud[Side]));
+			if (bPassing)
+			{
+				UE_LOG(LogBbPose, Display, TEXT("BB_CLEARANCE agent=0x%03x side=%d gait=%d t=%.3f speed=%.2f raw=%.2f height=%.2f"),
+					Stride.Agent, Side, Stride.Gait, Stride.Time, Ahead, Raw.Z, Solved.TransformPosition(Stride.Stud[Side]).Z);
+				continue;
+			}
 			UE_LOG(LogBbPose, Display, TEXT("BB_STUD agent=0x%03x side=%d gait=%d t=%.3f start=%d height=%.2f pin=%.2f raw=%.2f drift=%.2f"),
 				Stride.Agent, Side, Stride.Gait, Stride.Time, bNew, Raw.Z, Pin, FVector::Dist2D(World, Contact.Ground), FVector::Dist2D(Stud, Contact.Ground));
 		}

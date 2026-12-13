@@ -379,9 +379,13 @@ struct FBbPoseProxy : public FAnimSingleNodeInstanceProxy
 	struct FContact
 	{
 		FVector Ground = FVector::ZeroVector;
+		FVector Previous = FVector::ZeroVector;
 		bool bDown = false;
+		bool bPrevious = false;
 	};
 	FContact Contacts[2];
+	FVector Travel = FVector::ZeroVector;
+	double FrameSeconds = 0;
 	void GroundStride(FPoseContext& Output);
 
 	TArray<FTransform> Local;

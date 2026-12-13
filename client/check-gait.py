@@ -10,11 +10,19 @@ def check(path):
     if not re.search(r"BB_SAVED_PLAY loaded seed=7855 play=(44|113) ", log):
         sys.exit("Expected saved 7855/44 or 7855/113")
     groups = {"fielders": [], "runners": []}
+    swing = []
     for line in log.splitlines():
+        if "BB_CLEARANCE " in line:
+            p = dict(re.findall(r"(\w+)=([-\w.]+)", line.split("BB_CLEARANCE ")[1]))
+            if float(p["speed"]) >= 110 and float(p["raw"]) <= 1.8:
+                swing.append(float(p["height"]))
         if "BB_STUD " not in line:
             continue
         p = dict(re.findall(r"(\w+)=([-\w.]+)", line.split("BB_STUD ")[1]))
         groups["fielders" if int(p["agent"], 16) & 128 else "runners"].append(p)
+    if len(swing) < 10 or min(swing) < -.1 or statistics.median(swing) < 3:
+        sys.exit(f"Swing foot failed to clear the ground: {len(swing)} samples, min {min(swing, default=0)}")
+    print(f"passing foot: {len(swing)} samples, median clearance {statistics.median(swing):.2f} cm")
     for name, frames in groups.items():
         # Include turning, walking and shuffling as well as forward sprints.
         # Blends at landing and toe-off are deliberately not fixed.
