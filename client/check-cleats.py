@@ -102,13 +102,15 @@ def check(path):
         for start, end in ((-.43, -.32), (.105, .28)):
             if not any(start <= p["t"] <= end and p["z"] >= 5 for p in rows):
                 sys.exit(f"{agent} never lifted the stride shoe between {start} and {end}")
+        # A planted shoe is read at the cleats under the ball of the foot (cx, cy, cz):
+        # they stay where they are while the heel comes up off the ground.
         for side, start, end in (("r", -0.27, -0.14), ("", -0.075, 0.09)):
             stance = [p for p in rows if start <= p["t"] <= end]
             if len(stance) < 3 or stance[-1]["t"] - stance[0]["t"] < 0.06:
                 sys.exit(f"Missing stance for {agent} at {start}")
-            xy = [(p[side+"x"], p[side+"y"]) for p in stance]
+            xy = [(p[side+"cx"], p[side+"cy"]) for p in stance]
             drift = max(math.dist(a, b) for a in xy for b in xy)
-            height = max(abs(p[side+"z"]) for p in stance)
+            height = max(abs(p[side+"cz"]) for p in stance)
             print(play, agent, side or "front", f"drift {drift:.2f} cm, height {height:.2f} cm")
             if drift > 1 or height > 1:
                 sys.exit(f"Lost stance at {start} in {path}")

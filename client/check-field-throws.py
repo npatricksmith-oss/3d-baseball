@@ -48,7 +48,12 @@ def check(log):
         load = min(drive, key=lambda p: abs(float(p["t"]) + .215))
         push = min(drive, key=lambda p: abs(float(p["t"]) + .075))
         let_go = min(drive, key=lambda p: abs(float(p["t"])))
-        if (float(load["rear_bend"]) - float(push["rear_bend"]) < 20
+        # The knee's opening is taken from its deepest bend to the release, not between
+        # the load and push instants: with the heel let up off the ground the knee goes
+        # on bending after the load (the hips are still coming over the foot) and opens
+        # in the last tenth of a second.
+        deepest = max(float(p["rear_bend"]) for p in drive if -.25 <= float(p["t"]) <= -.075)
+        if (deepest - float(let_go["rear_bend"]) < 20
                 or float(let_go["hips"]) - float(load["hips"]) < 25
                 or float(let_go["hip_z"]) - float(load["hip_z"]) < 6):
             sys.exit(f"{agent} missing drive through the throw")

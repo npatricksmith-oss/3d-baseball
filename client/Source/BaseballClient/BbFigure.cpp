@@ -559,17 +559,32 @@ bool UBbFigureShop::Init(USkeletalMesh* Skeleton, ABbPark* InPark)
 				const double AxisZ = Ankle.Z - Drop * Z;
 				return FBbRing{ Z, Rx, TopCm * 0.5, AxisZ - TopCm * 0.5 };
 			};
-			TArray<FBbRing> R;
+			// A ring standing from Low to High off the ground: the rounded ends the two halves
+			// of the shoe hide inside each other where it bends.
+			auto Inner = [&](double Z, double Rx, double Low, double High)
+			{
+				const double Half = 0.5 * (High - Low);
+				return FBbRing{ Z, Rx, Half, Ankle.Z - Drop * Z - Low - Half };
+			};
+			// In two halves, so that it bends at the ball of the foot as a shoe does: the back
+			// rides on the foot, the front on the toes, and the front stays flat on the ground
+			// while the heel comes up.
+			TArray<FBbRing> R, Front;
 			FBbRing Heel = Ring(-5.5, 0, 5.0);
 			Heel.Ry = 0;
 			R.Add(Heel);
 			R.Add(Ring(-5.0, 3.2, 6.5));
 			R.Add(Ring(0.0, 4.4, Ankle.Z + 1.5));
 			R.Add(Ring(L, 5.0, Ball.Z + 3.5));
-			R.Add(Ring(L + 4.0, 4.3, 4.4));
+			R.Add(Inner(L + 1.6, 4.1, 0.4, Ball.Z + 3.0));
+			R.Add(Inner(L + 2.4, 0, 1.6, 1.6));
+			Front.Add(Inner(L - 2.4, 0, 1.6, 1.6));
+			Front.Add(Inner(L - 1.6, 4.1, 0.4, Ball.Z + 3.0));
+			Front.Add(Ring(L, 5.0, Ball.Z + 3.5));
+			Front.Add(Ring(L + 4.0, 4.3, 4.4));
 			FBbRing Toe = Ring(L + 6.0, 0, 3.0);
 			Toe.Ry = 0;
-			R.Add(Toe);
+			Front.Add(Toe);
 			// Low molded studs and a raised lace crossing. Use the foot's
 			// sloping frame, keeping the tips at turf height in the flat pose.
 			for (double Z : {-2.0, 2.0, L - 3, L + 1})
@@ -577,7 +592,7 @@ bool UBbFigureShop::Init(USkeletalMesh* Skeleton, ABbPark* InPark)
 				const double Bottom = (Ankle.Z - Drop * Z) / FMath::Sqrt(1 - Drop * Drop);
 				for (double X : {-2.7, 2.7})
 				{
-					Rod(R, FVector(X, Bottom - 2.3, Z), FVector(X, Bottom - 0.15, Z), 0.84, 0.54);
+					Rod(Z > L ? Front : R, FVector(X, Bottom - 2.3, Z), FVector(X, Bottom - 0.15, Z), 0.84, 0.54);
 				}
 			}
 			TArray<FBbRing> Laces;
@@ -590,6 +605,7 @@ bool UBbFigureShop::Init(USkeletalMesh* Skeleton, ABbPark* InPark)
 			}
 			Add(FString(TEXT("foot")) + S, Ankle, Along, Laces, EBbCloth::Pants, false, 6);
 			Add(FString(TEXT("foot")) + S, Ankle, Along, R, EBbCloth::Shoe, false, 12);
+			Add(FString(TEXT("ball")) + S, Ankle, Along, Front, EBbCloth::Shoe, false, 12);
 		}
 	}
 

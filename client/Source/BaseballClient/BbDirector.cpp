@@ -3995,6 +3995,7 @@ void ABbDirector::PoseFigure(int32 Slot, const BbActor& A, const BbFrame& Frame,
 		for (int32 Side = 0; Side < 2; ++Side)
 		{
 			Coded->Stride.Foot[Side] = Skel.FootBone(Side);
+			Coded->Stride.Ball[Side] = Skel.BallBone(Side);
 			Coded->Stride.Stud[Side] = Skel.Stud(Side);
 		}
 	}
@@ -4659,7 +4660,9 @@ void ABbDirector::PoseFigure(int32 Slot, const BbActor& A, const BbFrame& Frame,
 					for (int Side = 0; Side < 2; ++Side)
 					{
 						S.Knee[Side] = FMath::Lerp(S.Knee[Side], Heading, Run * StepWeight * 0.8);
-						S.Toe[Side] = FMath::Lerp(S.Toe[Side], Heading, Run * StepWeight);
+						// (The front shoe keeps its line for as long as it is down: it turns
+						// back to the run as it steps out, not while its cleats are in the dirt.)
+						S.Toe[Side] = FMath::Lerp(S.Toe[Side], Heading, Run * (Side == 0 ? Enter * (1 - StepOut) : (double)StepWeight));
 					}
 					// Roll the rear cleat around its toe before it leaves the
 					// dirt. The rotating ankle must travel with the heel.
@@ -4674,7 +4677,9 @@ void ABbDirector::PoseFigure(int32 Slot, const BbActor& A, const BbFrame& Frame,
 					const FVector Pivot = ToeDir * (ToeReach * (1 - Cs) + Skel.AnkleCm() * Sn)
 						+ FVector::UpVector * (ToeReach * Sn - Skel.AnkleCm() * (1 - Cs));
 					S.Ankle[1] += Pivot * (1 - Pass);
-					const double Contact = FMath::SmoothStep(-0.31, -0.25, T) * (1 - FMath::SmoothStep(0.04, 0.145, T));
+					// (The shoe has turned to its line by the time it comes down at -0.285: its
+					// cleats do not swing round in the dirt after it.)
+					const double Contact = FMath::SmoothStep(-0.40, -0.29, T) * (1 - FMath::SmoothStep(0.04, 0.145, T));
 					S.Toe[1] = FMath::Lerp(S.Toe[1], ToeDir * Cs - FVector::UpVector * Sn, Contact);
 				}
 				if (PickupWeight > 0.0)
@@ -5135,13 +5140,13 @@ void ABbDirector::PoseFigure(int32 Slot, const BbActor& A, const BbFrame& Frame,
 					// (The wrists and elbows from their shoulders, in the chest's own frame.)
 					const FVector ArmL = Skel.Note.ChestTurn.UnrotateVector(Skel.Note.Wrist[0] - Skel.Note.Shoulder[0]), ArmR = Skel.Note.ChestTurn.UnrotateVector(Skel.Note.Wrist[1] - Skel.Note.Shoulder[1]);
 					const FVector BendL = Skel.Note.ChestTurn.UnrotateVector(Skel.Note.Elbow[0] - Skel.Note.Shoulder[0]), BendR = Skel.Note.ChestTurn.UnrotateVector(Skel.Note.Elbow[1] - Skel.Note.Shoulder[1]);
-					UE_LOG(LogBb, Display, TEXT("BB_MOVE play=%u agent=0x%03x t=%.3f catch_dt=%.3f throw_t=%.3f hips_mps=%.2f hips_mps2=%.0f chest_mps=%.2f chest_mps2=%.0f glove_mps=%.2f glove_mps2=%.0f hand_mps=%.2f hand_mps2=%.0f hip_z=%.1f lower=%.2f spot_mps2=%.0f shift_cm=%.1f pose=(%.1f,%.1f,%.1f) pushed=%.1f/%.1f swung=%.0f eased=%.0f clip_z=%.1f lag=%.2f arm_l=(%.0f,%.0f,%.0f) arm_r=(%.0f,%.0f,%.0f) elbow_l=(%.0f,%.0f,%.0f) elbow_r=(%.0f,%.0f,%.0f)"),
+					UE_LOG(LogBb, Display, TEXT("BB_MOVE play=%u agent=0x%03x t=%.3f catch_dt=%.3f throw_t=%.3f hips_mps=%.2f hips_mps2=%.0f chest_mps=%.2f chest_mps2=%.0f glove_mps=%.2f glove_mps2=%.0f hand_mps=%.2f hand_mps2=%.0f hip_z=%.1f lower=%.2f spot_mps2=%.0f shift_cm=%.1f pose=(%.1f,%.1f,%.1f) pushed=%.1f/%.1f swung=%.0f eased=%.0f clip_z=%.1f lag=%.2f arm_l=(%.0f,%.0f,%.0f) arm_r=(%.0f,%.0f,%.0f) elbow_l=(%.0f,%.0f,%.0f) elbow_r=(%.0f,%.0f,%.0f) heel=(%.0f,%.0f)"),
 						Current.Info.play_index, A.agent, PlayTime, In.bCatch ? In.CatchDt : -9.f, In.bThrow ? In.ThrowT : -9.f,
 						Mps[0], Mps2[0], Mps[1], Mps2[1], Mps[2], Mps2[2], Mps[3], Mps2[3], Skel.Note.PelvisAt.Z, Coded->LowerWeight,
 						Mps2[4], Skel.Note.Shift.Size(), S.Pelvis.X, S.Pelvis.Y, S.Pelvis.Z, Skel.Note.Pushed[0], Skel.Note.Pushed[1],
 						Skel.Note.ElbowSwung[0], Skel.Note.WristEased[0],
 						Coded->bClipPelvis ? Coded->ClipPelvis.GetLocation().Z : -1.0, St.HipLag,
-						ArmL.X, ArmL.Y, ArmL.Z, ArmR.X, ArmR.Y, ArmR.Z, BendL.X, BendL.Y, BendL.Z, BendR.X, BendR.Y, BendR.Z);
+						ArmL.X, ArmL.Y, ArmL.Z, ArmR.X, ArmR.Y, ArmR.Z, BendL.X, BendL.Y, BendL.Z, BendR.X, BendR.Y, BendR.Z, Skel.Note.HeelUp[0], Skel.Note.HeelUp[1]);
 				}
 				else
 				{
@@ -5182,12 +5187,14 @@ void ABbDirector::PoseFigure(int32 Slot, const BbActor& A, const BbFrame& Frame,
 			if (bStagingLog && St.Motion == 4 && In.Pickup && FMath::Abs(In.CatchDt) <= 0.16f)
 			{
 				const int32 Down = In.Pickup->SupportFoot;
-				const FVector Shoe = Own.TransformPosition(Skel.Note.Ankle[Down]);
-				UE_LOG(LogBb, Display, TEXT("BB_PICKUP play=%u agent=0x%03x t=%.3f down=%d x=%.2f y=%.2f z=%.2f swing=%.2f short_cm=%.2f knee=%.2f hips=%.2f lead=%.2f trail=%.2f"),
+				// (The planted shoe at the cleats under the ball of the foot: they stay where
+				// they are while the heel comes up. The free foot at its ankle.)
+				const FVector Shoe = Own.TransformPosition(Skel.Note.Stud[Down]);
+				UE_LOG(LogBb, Display, TEXT("BB_PICKUP play=%u agent=0x%03x t=%.3f down=%d x=%.2f y=%.2f z=%.2f swing=%.2f short_cm=%.2f knee=%.2f hips=%.2f lead=%.2f trail=%.2f heel_deg=%.0f"),
 					Current.Info.play_index, A.agent, In.CatchDt, Down, Shoe.X, Shoe.Y,
-					Skel.Note.Ankle[Down].Z - Skel.AnkleCm(), Skel.Note.Ankle[1 - Down].Z - Skel.AnkleCm(), Skel.Note.LegShort[Down],
+					Skel.Note.Stud[Down].Z, Skel.Note.Ankle[1 - Down].Z - Skel.AnkleCm(), Skel.Note.LegShort[Down],
 					FMath::Min(Skel.Note.Knee[0].Z, Skel.Note.Knee[1].Z), S.Pelvis.Z + Skel.Note.Shift.Z,
-					Skel.Note.Knee[Down].Y - S.Pelvis.Y - Skel.Note.Shift.Y, Skel.Note.Knee[1 - Down].Y - S.Pelvis.Y - Skel.Note.Shift.Y);
+					Skel.Note.Knee[Down].Y - S.Pelvis.Y - Skel.Note.Shift.Y, Skel.Note.Knee[1 - Down].Y - S.Pelvis.Y - Skel.Note.Shift.Y, Skel.Note.HeelUp[Down]);
 			}
 			if (bStagingLog && St.Motion == 4 && In.bThrow && !bReset)
 			{
@@ -5200,9 +5207,14 @@ void ABbDirector::PoseFigure(int32 Slot, const BbActor& A, const BbFrame& Frame,
 					UE_LOG(LogBb, Display, TEXT("BB_DRIVE play=%u agent=0x%03x t=%.3f hop=%d hips=%.2f front=%.2f rear=%.2f hip_z=%.2f rear_bend=%.2f"),
 						Current.Info.play_index, A.agent, In.ThrowT, In.Steps->bHop, (Hips - In.Steps->Gather) | Axis,
 						(Front - In.Steps->Gather) | Axis, (Rear - In.Steps->Gather) | Axis, Hips.Z, Skel.Note.KneeDeg[1]);
-					UE_LOG(LogBb, Display, TEXT("BB_CLEATS play=%u agent=0x%03x t=%.3f hop=%d flip=%d run=%.2f x=%.2f y=%.2f z=%.2f rx=%.2f ry=%.2f rz=%.2f"),
+					// (x, y, z and rx, ry, rz: the front and rear ankles, z above where a flat
+					// foot has it. cx.. and rcx..: the cleats under the ball of each foot, which
+					// stay where they are in a stance while the heel comes up.)
+					const FVector FrontStud = Own.TransformPosition(Skel.Note.Stud[0]), RearStud = Own.TransformPosition(Skel.Note.Stud[1]);
+					UE_LOG(LogBb, Display, TEXT("BB_CLEATS play=%u agent=0x%03x t=%.3f hop=%d flip=%d run=%.2f x=%.2f y=%.2f z=%.2f rx=%.2f ry=%.2f rz=%.2f cx=%.2f cy=%.2f cz=%.2f rcx=%.2f rcy=%.2f rcz=%.2f heel_deg=%.0f rheel_deg=%.0f"),
 						Current.Info.play_index, A.agent, In.ThrowT, In.Steps->bHop, In.Steps->bFlip, In.Steps->Run,
-						Front.X, Front.Y, Skel.Note.Ankle[0].Z - Skel.AnkleCm(), Rear.X, Rear.Y, Skel.Note.Ankle[1].Z - Skel.AnkleCm());
+						Front.X, Front.Y, Skel.Note.Ankle[0].Z - Skel.AnkleCm(), Rear.X, Rear.Y, Skel.Note.Ankle[1].Z - Skel.AnkleCm(),
+						FrontStud.X, FrontStud.Y, Skel.Note.Stud[0].Z, RearStud.X, RearStud.Y, Skel.Note.Stud[1].Z, Skel.Note.HeelUp[0], Skel.Note.HeelUp[1]);
 				}
 				UE_LOG(LogBb, Display, TEXT("BB_FIELDTHROW play=%u agent=0x%03x t=%.3f quick=%.2f lead_cm=%.1f front_knee_deg=%.1f front_short_cm=%.1f shown=%.2f legs=%.2f speed_cmps=%.1f"),
 					Current.Info.play_index, A.agent, In.ThrowT, In.ThrowQuick, Skel.Note.ShoulderLead,

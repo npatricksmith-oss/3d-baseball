@@ -9,6 +9,12 @@ DEFINE_LOG_CATEGORY_STATIC(LogBbPose, Log, All);
 
 namespace
 {
+	/** The cleats under the ball of the foot are this far ahead of the ankle, cm. */
+	constexpr double StudAheadCm = 14.0;
+	/** The least angle between the foot and the shin, degrees: a shin leaning 38 degrees over
+	 *  a foot with weight on it. And the most a heel is let up to keep to it. */
+	constexpr double AnkleLeastDeg = 52.0, HeelMostDeg = 60.0;
+
 	/** The turn that takes the mannequin as it was made (facing +Y, standing along +Z) to
 	 *  facing Fwd and standing as nearly along Up as that allows. */
 	FQuat Facing(const FVector& Fwd, const FVector& Up)
@@ -126,6 +132,7 @@ bool FBbSkeleton::Init(const USkeletalMesh* Mesh)
 		const int32 Hip = Mark(FString(TEXT("thigh")) + S, Thigh0, Side, 0.f, FString(TEXT("calf")) + S);
 		const int32 Shin = Mark(FString(TEXT("calf")) + S, Calf0, Side, 0.f, FString(TEXT("foot")) + S);
 		const int32 Foot = Mark(FString(TEXT("foot")) + S, Foot0, Side, 0.f, FString());
+		BallIndices[Side] = Mark(FString(TEXT("ball")) + S, Ball0, Side, 0.f, FString());
 		if (!bAll)
 		{
 			return false;
@@ -136,7 +143,7 @@ bool FBbSkeleton::Init(const USkeletalMesh* Mesh)
 		ThighIndices[Side] = Hip;
 		// Ball of the shoe on level ground, in the foot bone's own frame.
 		const FVector Ankle = Bones[Foot].Ref.GetLocation();
-		Studs[Side] = Bones[Foot].Ref.InverseTransformPosition(FVector(Ankle.X, Ankle.Y + 14, 0));
+		Studs[Side] = Bones[Foot].Ref.InverseTransformPosition(FVector(Ankle.X, Ankle.Y + StudAheadCm, 0));
 		if (Side == 0)
 		{
 			UpperArm = (Bones[Lower].Ref.GetLocation() - Bones[Upper].Ref.GetLocation()).Size();
@@ -245,8 +252,10 @@ void FBbSkeleton::Solve(const FBbStick& S, const FBbReach& Reach, TArray<FTransf
 		FVector Mid[2][2], End[2][2], Point[2], Toe[2], PoleUsed[2];
 		FQuat TurnA[2][2], TurnB[2][2];
 		// The legs first: the arms have to keep out of them. A man's knee points where his
-		// foot does, give or take. (His feet stay exactly where the pose plants them.)
+		// foot does, give or take. (The ball of each foot stays exactly where the pose plants
+		// it; the heel comes up when the ankle will bend no farther.)
 		FVector HipAt[2], AnkleWant[2];
+		FQuat HeelRoll[2] = { FQuat::Identity, FQuat::Identity };
 		for (int32 Sd = 0; Sd < 2; ++Sd)
 		{
 			const FTransform Root(Dp * Bones[PelvisIndex].Ref.GetRotation(), PelvisAt);
@@ -277,6 +286,44 @@ void FBbSkeleton::Solve(const FBbStick& S, const FBbReach& Reach, TArray<FTransf
 					break;
 				}
 				TwoBone(HipAt[Sd], AnkleWant[Sd], Thigh, Calf, Pole, Mid[1][Sd], End[1][Sd]);
+			}
+			Note.HeelUp[Sd] = 0.0;
+			if (bBody)
+			{
+				// The ankle: with weight on the foot the shin leans over it about 38 degrees
+				// and no more (docs/research/body/12-trunk-bending-and-feet.md, D1). Past
+				// that the heel comes up: the foot rolls about the cleats under its ball,
+				// which stay where they are, and the leg is solved again to the ankle's new
+				// place. Each turn of the loop rolls by what the ankle is still short. (Never
+				// more than half again what the flat foot was short: a heel coming up bends
+				// the knee, which leans the shin, which asks for more heel, and with the leg
+				// nearly straight a few degrees short would turn into twenty and back again
+				// from one frame to the next.)
+				const FVector Flat = Toe[Sd];
+				const FVector Sole = (FVector::UpVector - Flat * Flat.Z).GetSafeNormal(1e-6, FVector::UpVector);
+				const FVector Across = (Sole ^ Flat).GetSafeNormal();
+				const FVector Cleats = S.Ankle[Sd] + Flat * StudAheadCm - Sole * AnkleZ;
+				// (Half a degree inside the limit, so that what is left of the loop's last step
+				// does not leave the ankle a hair past it.)
+				const double Least = FMath::DegreesToRadians(AnkleLeastDeg + 0.5), Most = FMath::DegreesToRadians(HeelMostDeg);
+				double Roll = 0.0, Cap = 0.0;
+				for (int32 K = 0; K < 8 && !Across.IsNearlyZero(); ++K)
+				{
+					const FVector Shin = (End[1][Sd] - Mid[1][Sd]).GetSafeNormal(1e-6, FVector(0, 0, -1));
+					const double Lack = Least - Between(-Shin, Toe[Sd]);
+					Cap = K == 0 ? FMath::Min(Most, 1.5 * FMath::Max(Lack, 0.0)) : Cap;
+					const double Next = FMath::Clamp(Roll + Lack, 0.0, Cap);
+					if (FMath::Abs(Next - Roll) < 0.002)
+					{
+						break;
+					}
+					Roll = Next;
+					HeelRoll[Sd] = FQuat(Across, Roll);
+					Toe[Sd] = HeelRoll[Sd].RotateVector(Flat);
+					AnkleWant[Sd] = Cleats + HeelRoll[Sd].RotateVector(S.Ankle[Sd] - Cleats);
+					TwoBone(HipAt[Sd], AnkleWant[Sd], Thigh, Calf, Pole, Mid[1][Sd], End[1][Sd]);
+				}
+				Note.HeelUp[Sd] = FMath::RadiansToDegrees(Roll);
 			}
 		}
 		// What an arm has to keep out of: the trunk (an oval about the spine, wider than it
@@ -711,8 +758,12 @@ void FBbSkeleton::Solve(const FBbStick& S, const FBbReach& Reach, TArray<FTransf
 				{
 					const FVector Flat = Toe[B.Side];
 					const FVector Up = (FVector::UpVector - Flat * Flat.Z).GetSafeNormal(1e-6, FVector::UpVector);
-					Note.Stud[B.Side] = End[1][B.Side] + Flat * 14.0 - Up * AnkleZ;
+					Note.Stud[B.Side] = End[1][B.Side] + Flat * StudAheadCm - Up * AnkleZ;
 				}
+				break;
+			case Ball0:
+				// The front of the shoe stays flat on the ground while the heel is up.
+				Cs[I] = FTransform(HeelRoll[B.Side].Inverse() * Fk.GetRotation(), Fk.GetLocation());
 				break;
 			default:
 				Cs[I] = Fk;
@@ -978,7 +1029,7 @@ FBbSkeleton::FBodyNote FBbSkeleton::BodyCheck() const
 		// The foot against the shin, and the toe against the way the knee points.
 		const FVector Shin = (Note.Ankle[Sd] - Note.Knee[Sd]).GetSafeNormal(1e-6, FVector(0, 0, -1));
 		Out.Ankle[Sd] = Deg(-(Shin | Note.Toe[Sd]));
-		PastBy(60.0 - Out.Ankle[Sd], TEXT("ankle_up"), Sd);
+		PastBy(AnkleLeastDeg - Out.Ankle[Sd], TEXT("ankle_up"), Sd);
 		PastBy(Out.Ankle[Sd] - 145.0, TEXT("ankle_down"), Sd);
 		const FVector ThighDir = (Note.Knee[Sd] - Note.Hip[Sd]).GetSafeNormal(1e-6, FVector(0, 0, -1));
 		FVector KneeFwd = ThighDir - Shin;
@@ -3057,6 +3108,13 @@ void FBbPoseProxy::GroundStride(FPoseContext& Output)
 		Output.Pose[Thigh].SetRotation((Base.GetRotation().Inverse() * U).GetNormalized());
 		Output.Pose[Calf].SetRotation((U.Inverse() * L).GetNormalized());
 		Output.Pose[Foot].SetRotation((L.Inverse() * Roll * Shoe.GetRotation()).GetNormalized());
+		// The front of the shoe stays as the clip has it while the heel rolls up behind it.
+		const auto Ball = Stride.Ball[Side] != INDEX_NONE ? Bones.MakeCompactPoseIndex(FMeshPoseBoneIndex(Stride.Ball[Side])) : FCompactPoseBoneIndex(INDEX_NONE);
+		if (Ball.GetInt() != INDEX_NONE)
+		{
+			const FQuat Was = Shoe.GetRotation() * Output.Pose[Ball].GetRotation();
+			Output.Pose[Ball].SetRotation(((Roll * Shoe.GetRotation()).Inverse() * Was).GetNormalized());
+		}
 		if (Stride.bLog)
 		{
 			const FTransform Solved = Output.Pose[Foot] * (Output.Pose[Calf] * (Output.Pose[Thigh] * Base));

@@ -96,12 +96,14 @@ struct FBbSkeleton
 	TArray<bool> UpperBones() const;
 	int32 PelvisBone() const { return PelvisIndex; }
 	int32 FootBone(int32 Side) const { return FootIndices[Side]; }
+	/** The joint at the ball of the foot: the front of the shoe bends there. */
+	int32 BallBone(int32 Side) const { return BallIndices[Side]; }
 	FVector Stud(int32 Side) const { return Studs[Side]; }
 	/** Which way hips face and stand, given the pelvis bone's transform in the figure's frame. */
 	void PelvisFacing(const FTransform& Bone, FVector& OutFwd, FVector& OutUp) const;
 
 private:
-	enum ERole : uint8 { Free, Pelvis, Spine, Neck, Head, UpperArm0, LowerArm0, Hand0, Thigh0, Calf0, Foot0 };
+	enum ERole : uint8 { Free, Pelvis, Spine, Neck, Head, UpperArm0, LowerArm0, Hand0, Thigh0, Calf0, Foot0, Ball0 };
 	struct FBone
 	{
 		int32 Parent = INDEX_NONE;
@@ -116,7 +118,7 @@ private:
 	TArray<FBone> Bones;
 	double UpperArm = 27.0, ForeArm = 27.0, Thigh = 43.0, Calf = 42.0, AnkleZ = 8.0;
 	int32 PelvisIndex = INDEX_NONE, SpineTopIndex = INDEX_NONE;
-	int32 FootIndices[2] = { INDEX_NONE, INDEX_NONE }, ThighIndices[2] = { INDEX_NONE, INDEX_NONE };
+	int32 FootIndices[2] = { INDEX_NONE, INDEX_NONE }, BallIndices[2] = { INDEX_NONE, INDEX_NONE }, ThighIndices[2] = { INDEX_NONE, INDEX_NONE };
 	FVector Studs[2], PalmAxis[2];
 	bool bOk = false;
 
@@ -146,6 +148,9 @@ public:
 		/** The cleats under the ball of each foot: where a planted shoe stays put while its
 		 *  heel comes up. */
 		FVector Stud[2];
+		/** How far each heel was let up off the ground because the ankle would bend no
+		 *  farther, degrees (0: the foot as the pose has it). */
+		double HeelUp[2]{ 0, 0 };
 		/** What the body's own limits changed: how far a wrist was moved to keep an arm out of
 		 *  the trunk or a leg, cm; how far the hand was brought round toward the forearm and
 		 *  the elbow swung for the palm, degrees. */
@@ -429,7 +434,7 @@ namespace BbMotion
  * No park, actor or component access is needed on an animation worker. */
 struct FBbStride
 {
-	int32 Foot[2] = { INDEX_NONE, INDEX_NONE };
+	int32 Foot[2] = { INDEX_NONE, INDEX_NONE }, Ball[2] = { INDEX_NONE, INDEX_NONE };
 	FVector Stud[2] = { FVector::ZeroVector, FVector::ZeroVector };
 	FTransform World = FTransform::Identity;
 	int32 Agent = INDEX_NONE, Gait = 0;
