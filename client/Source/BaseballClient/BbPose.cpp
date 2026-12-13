@@ -218,7 +218,7 @@ void FBbSkeleton::Solve(const FBbStick& S, const FBbReach& Reach, TArray<FTransf
 					Want = FMath::Lerp(Want, At, (double)W);
 					To = At - Shoulder;
 					const double Short = To.Size() - 0.97 * (UpperArm + ForeArm);
-					if (Pass < Passes - 1 && Short > 0.0)
+					if (Pass < Passes - 1 && Short > 0.0 && !(Reach.bTransfer && Sd == 1))
 					{
 						const FVector Need = To.GetSafeNormal() * Short * W;
 						// Combine two-arm reach shortfalls without double-counting along a shared
@@ -1341,6 +1341,9 @@ FBbStick BbMotion::Field(const FFieldIn& In, const FBbSkeleton& Skel, const FBbM
 				G.Ankle[R].Z += Off;
 			}
 		}
+		// Roll the pocket upright as the glove comes back to the chest.
+		OutPocket = FMath::Lerp(FVector(0, 0.3, 1).GetSafeNormal(), Point, (double)In.Glove).GetSafeNormal();
+		G.Fingers[L] = OutPocket;
 		OutReach.At[L] = In.GloveAt - Point * BallInMittCm;
 		OutReach.Weight[L] = (float)(FMath::Clamp((double)In.Glove, 0.0, 1.0) * (1.0 - Throw));
 		const FBbStick Standing = S;
@@ -1370,6 +1373,14 @@ FBbStick BbMotion::Field(const FFieldIn& In, const FBbSkeleton& Skel, const FBbM
 	if (Throw > 0.0)
 	{
 		FBbStick Th = Through(ThrowKeys(), In.ThrowT);
+		// Ease into ground contact without the neighbouring airborne keys
+		// carrying the shoe past the plant. Step out only after the arm crosses.
+		if (In.ThrowT >= -0.27f)
+		{
+			const double Stride = Smooth(-0.27, -0.12, In.ThrowT);
+			Th.Ankle[L] = FMath::Lerp(FVector(-4, -6, 12), FVector(0, 34, 0), Stride);
+			Th.Ankle[L].X += 10.0 * Smooth(0.18, ThrowEndS, In.ThrowT);
+		}
 		const double Quick = FMath::Clamp((double)In.Quick, 0.0, 1.0);
 		if (Quick > 0.0)
 		{

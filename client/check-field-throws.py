@@ -16,6 +16,13 @@ def check(log):
             return [dict(re.findall(r"(\w+)=([-\d.]+)", line.split(marker)[1]))
                     for line in log.splitlines() if marker in line]
 
+        # During the handoff the grip should meet the moving pocket.
+        # The 0.15 phase window spans just over one frame at 30 fps.
+        gaps = [float(p["gap_cm"]) for p in rows("TRANSFER")
+                if 0.9 <= float(p["phase"]) <= 1.05]
+        if not gaps or max(gaps) > 2:
+            sys.exit(f"{agent} missed the glove pocket during transfer: {gaps}")
+        print(f"{agent} maximum handoff gap {max(gaps)} cm")
         poses = rows("FIELDTHROW")
         releases = rows("LETGO")
         if not releases or not poses:

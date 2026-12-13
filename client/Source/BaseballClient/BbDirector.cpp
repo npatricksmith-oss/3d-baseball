@@ -4048,10 +4048,15 @@ void ABbDirector::PoseFigure(int32 Slot, const BbActor& A, const BbFrame& Frame,
 					Fi.ThrowT = In.ThrowT;
 					Fi.Quick = In.ThrowQuick;
 					Fi.Throw = FMath::SmoothStep(BbMotion::ThrowStartS, BbMotion::ThrowStartS + 0.15f, In.ThrowT) * (1.f - FMath::SmoothStep(BbMotion::ThrowEndS - 0.2f, BbMotion::ThrowEndS, In.ThrowT));
-					if (In.bCatch && In.CatchDt > -0.05f)
+					if (In.bCatch && In.CatchDt < 0.2f && In.ThrowT <= 0.f)
 					{
 						// A quick one: the throw waits for the ball to be in the glove.
-						Fi.Throw *= FMath::SmoothStep(0.04f, 0.2f, In.CatchDt);
+						const float UntilRelease = In.CatchDt - In.ThrowT;
+						if (UntilRelease > 0.f)
+						{
+							const float Gather = FMath::Min(0.2f, UntilRelease * 0.65f);
+							Fi.Throw *= FMath::SmoothStep(Gather * 0.2f, Gather, In.CatchDt);
+						}
 					}
 					// A full throw has its own stride. As he slows, plant on that leg
 					// before the walk switches to idle and changes the hip height under him.
@@ -4073,7 +4078,7 @@ void ABbDirector::PoseFigure(int32 Slot, const BbActor& A, const BbFrame& Frame,
 					}
 				}
 				// His eyes: on the ball until he has it, then on where it is to go.
-				Fi.Look = In.bHolds || In.bThrow || bReset ? FVector(0.0, 1500.0, 150.0) : Own.InverseTransformPosition(ToUE(Frame.ball));
+				Fi.Look = In.bHolds || (In.bThrow && !In.bCatch) || bReset ? FVector(0.0, 1500.0, 150.0) : Own.InverseTransformPosition(ToUE(Frame.ball));
 				if (Coded->bClipPelvis)
 				{
 					Fi.ClipPelvis = Coded->ClipPelvis.GetLocation();
@@ -4276,7 +4281,37 @@ void ABbDirector::PoseFigure(int32 Slot, const BbActor& A, const BbFrame& Frame,
 				}
 			}
 			FVector Hold[2], Wrist[2];
+			// A short exchange has to finish before the release reach starts.
+			// Half the throw window also keeps the clock continuous as it opens.
+			float ToHand = 1.f;
+			float Meet = 0.f;
+			float Phase = 0.f;
+			if (St.Motion == 4 && In.bCatch && In.bHolds && In.CatchDt >= 0.f)
+			{
+				const float Normal = -0.5f * BbMotion::ThrowStartS;
+				const float Exchange = In.bThrow ? FMath::Clamp((In.CatchDt - In.ThrowT) * 0.5f, 0.01f, Normal) : Normal;
+				Phase = In.CatchDt / Exchange;
+				ToHand = FMath::SmoothStep(0.9f, 1.05f, Phase);
+				Meet = FMath::SmoothStep(0.5f, 0.9f, Phase) * (1.f - FMath::SmoothStep(1.05f, 1.5f, Phase));
+				// Keep the mitt close to the chest until the bare hand has the ball,
+				// even when the stride and torso turn are already under way.
+				S.Wrist[0] = FMath::Lerp(S.Wrist[0], FVector(-15, 25, -26), (double)Meet);
+			}
 			Skel.Solve(S, Reach, Coded->PoseLocal, Hold, Wrist);
+			if (Meet > 0.f && Reach.Weight[1] == 0.f)
+			{
+				// Follow the solved pocket without moving the receiving shoulder.
+				Reach.At[1] = Wrist[0] + Pocket * BbMotion::BallInMittCm;
+				Reach.Weight[1] = Meet;
+				Reach.Past[1] = BbMotion::BallInHandCm;
+				Reach.bTransfer = true;
+				Skel.Solve(S, Reach, Coded->PoseLocal, Hold, Wrist);
+				if (bStagingLog)
+				{
+					UE_LOG(LogBb, Display, TEXT("BB_TRANSFER play=%u agent=0x%03x phase=%.3f gap_cm=%.2f"),
+						Current.Info.play_index, A.agent, Phase, FVector::Dist(Wrist[0] + Pocket * BbMotion::BallInMittCm, Hold[1]));
+				}
+			}
 			if (Dressed && MaskT >= Grip && MaskT < MaskReleaseS)
 			{
 				const FVector Center = Own.TransformPosition(Wrist[1] + FVector(2, 3, 7));
@@ -4310,7 +4345,6 @@ void ABbDirector::PoseFigure(int32 Slot, const BbActor& A, const BbFrame& Frame,
 				const FVector InGlove = Wrist[0] + Pocket * BbMotion::BallInMittCm;
 				if (In.bHolds && MotionShown >= 0.5f)
 				{
-					const float ToHand = In.bCatch && In.CatchDt >= 0.f ? FMath::SmoothStep(GloveStayS, GloveInS - 0.04f, In.CatchDt) : 1.f;
 					St.bHand = true;
 					St.Hand = Own.TransformPosition(FMath::Lerp(InGlove, Hold[1], (double)ToHand));
 				}

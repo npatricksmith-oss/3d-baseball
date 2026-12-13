@@ -57,6 +57,8 @@ struct FBbReach
 	 *  moves (a pitcher, a catcher, a fielder). The batter leans: his feet are planted, and a
 	 *  hitter's arms go out after the ball from the shoulders, not by stepping after it. */
 	float Lean = 0.f;
+	/** The free hand follows the mitt without pulling the body away from the catch. */
+	bool bTransfer = false;
 };
 
 /** The mannequin's joints as the solver needs them, read once from its skeleton. */
