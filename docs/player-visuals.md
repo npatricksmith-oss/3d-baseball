@@ -1,5 +1,7 @@
 # Player visuals: figures, motions, kit
 
+[Watch the 26-second fielding review](media/motion-review-4.mp4) for the ground-ball approach (0:00), the rise into a relay (0:07), the running throw (0:12), a high catch (0:18) and a close view of the glove turning for the handoff (0:23). Clip numbers refer to the previous review.
+
 [Watch the 35-second lower-body and glove review](media/motion-review-3.mp4) for right- and left-handed crow hops (0:00), a running catch into a hop (0:09), a relay (0:15), a throw on the run (0:20), the pitching stride (0:25) and both glove hands (0:31).
 
 [Watch the earlier 33-second throwing and glove review](media/motion-review-2.mp4) for the windup, both throwing sides, finger wrap (0:17), glove transfer (0:21), crow hop (0:23) and running throw (0:27).
