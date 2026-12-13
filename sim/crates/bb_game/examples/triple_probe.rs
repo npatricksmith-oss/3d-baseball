@@ -48,6 +48,14 @@ fn main() {
                     let ball3 = f.iter().find_map(|x| match *x { Input::GloveSecured { t, x, y, .. } if (x + 19.4).hypot(y - 19.4) < 3.5 => Some(t - t_c), _ => None }).unwrap_or(f64::NAN);
                     let fd = d3.first().map_or(String::from(",,,"), |d| format!("{:.2},{:.2},{:.2},{}", d.t - t_c, d.t_ball - t_c, d.t_self - t_c, d.ball));
                     let bout = st.rules_events.iter().any(|e| matches!(*e, bb_rules::Event::RunnerOut { runner, .. } if runner == bid)) as u8;
+                    let (v_in, v_out, wall_to_sec) = match (&st.batted, f.iter().find_map(|x| match *x { Input::BallTouched { what: bb_rules::Touch::Wall { x, y }, .. } => Some((x, y)), _ => None }), f.iter().find_map(|x| match *x { Input::GloveSecured { x, y, .. } => Some((x, y)), _ => None })) {
+                        (Some(p), Some(_), sec) if !p.walls.is_empty() => {
+                            let (tw, wx, wy) = p.walls[0];
+                            let h = |v: bb_math::Vec3| v.x.hypot(v.y);
+                            (h(p.at(tw - 0.02).1), h(p.at(tw + 0.1).1), sec.map_or(f64::NAN, |(sx, sy)| (sx - wx).hypot(sy - wy)))
+                        }
+                        _ => (f64::NAN, f64::NAN, f64::NAN),
+                    };
                     let chain: Vec<String> = f.iter().filter_map(|x| match *x { Input::GloveSecured { t, x, y, .. } => Some(format!("S{:.2}@{:.0}/{:.0}", t - t_c, x, y)), Input::BallReleasedFromGlove { t, .. } => Some(format!("R{:.2}", t - t_c)), _ => None }).collect();
                     let chain = chain.join(" ");
                     let best = d3.iter().map(|d| d.t_ball - d.t_self + d.noise).fold(f64::NEG_INFINITY, f64::max);
@@ -55,7 +63,7 @@ fn main() {
                         let s_dec = tk.iter().find(|t| t.t >= d.t).map_or(f64::NAN, |t| t.s / L);
                         (d.t - t_c, s_dec, d.t_ball - t_c, d.t_self - t_c, d.noise, d.ball, d.between as u8)
                     });
-                    out.push(format!("{seed},{},{outs},{},{hit},{:.1},{:.1},{:.1},{hang:.2},{land:.1},{},{sec_t:.2},{sec_d:.1},{},{anygo},{best:.3},{dt:.2},{ds:.2},{db:.2},{dsf:.2},{dn:.3},{dball},{dbetw},{at2:.2},{at3:.2},{ball3:.2},{fd},{bout},{chain},{wall_t:.2}",
+                    out.push(format!("{seed},{},{outs},{},{hit},{:.1},{:.1},{:.1},{hang:.2},{land:.1},{},{sec_t:.2},{sec_d:.1},{},{anygo},{best:.3},{dt:.2},{ds:.2},{db:.2},{dsf:.2},{dn:.3},{dball},{dbetw},{at2:.2},{at3:.2},{ball3:.2},{fd},{bout},{chain},{wall_t:.2},{v_in:.1},{v_out:.1},{wall_to_sec:.1}",
                         st.play, bases[0].is_some() as u8 + 2 * bases[1].is_some() as u8 + 4 * bases[2].is_some() as u8, ev * 2.23694, la.to_degrees(), spray.to_degrees(), wall as u8, d3.len()));
                 }
             }
@@ -63,6 +71,6 @@ fn main() {
         })).collect();
         hs.into_iter().flat_map(|h| h.join().unwrap()).collect()
     });
-    println!("seed,play,outs,bases,hit,ev_mph,la,spray,hang,land,wall,sec_t,sec_d,n3,anygo,best_margin,t_dec,s_dec,ball3_belief,self3_belief,noise,ball,between,at2,at3,ball3_true,f_t,f_ball,f_self,f_state,bout,chain,wall_t");
+    println!("seed,play,outs,bases,hit,ev_mph,la,spray,hang,land,wall,sec_t,sec_d,n3,anygo,best_margin,t_dec,s_dec,ball3_belief,self3_belief,noise,ball,between,at2,at3,ball3_true,f_t,f_ball,f_self,f_state,bout,chain,wall_t,v_in,v_out,wall_to_sec");
     for r in rows { println!("{r}"); }
 }
