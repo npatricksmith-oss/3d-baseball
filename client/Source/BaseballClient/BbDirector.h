@@ -59,6 +59,8 @@ class UMaterialInterface;
  *               first animation phase as BB_RESET / BB_EXIT / BB_THROW, a BB_STAGING summary, and
  *               the view from behind home on a ball in play as BB_CAM, four times a second of play, and the
  *               size on screen of the shadow of a ball in the air as BB_SHADOW, ten times a second)
+ *               -BbStiffBody (fielders drawn without their joints' ranges or keeping arms out of the
+ *               body; with -BbStagingLog, BB_BODY and BB_MOVE show what that costs)
  *               -BbRushAt=<s> (press Enter once, that many seconds in; logs BB_RUSH)
  *               -BbReplayAt=<s> (press R twice that many seconds in, F six seconds later; logs BB_REPLAY)
  *               -BbSaveAt=<s> (press S that many seconds in and Save a second later; logs BB_SAVE)
@@ -221,6 +223,18 @@ private:
 		 *  go, a fielder's from the catch to the throw. */
 		bool bHand = false;
 		FVector Hand = FVector::ZeroVector;
+		/** For -BbStagingLog's BB_MOVE: where his hips, the middle of his shoulders and his
+		 *  wrists were on the field at the last frame logged, how fast each was going, and when. */
+		/** A fielder's hips have mass. Hip and HipVel are where they are carried and how fast
+		 *  (his own frame, cm and cm/s); HipWas is where the pose alone had them last frame,
+		 *  HipT when that was. HipLag is 0..1 for how far off the pose they are drawn (for the
+		 *  animation node). */
+		FVector Hip = FVector::ZeroVector, HipVel = FVector::ZeroVector, HipWas = FVector::ZeroVector;
+		float HipT = -1e9f, HipLag = 0.f;
+		bool bHipReset = false;
+		FVector Was[5], WasVel[5];
+		float WasT = -1e9f;
+		int32 WasFrames = 0;
 	};
 	/** The mannequin's joints, for the coded motions. */
 	FBbSkeleton Skel;
@@ -517,6 +531,9 @@ private:
 	static constexpr float GloveThereS = 0.04f;
 	static constexpr float GloveStayS = 0.10f;
 	static constexpr float GloveInS = 0.32f;
+	/** How long after a catch the catch is still his business: the hands finish their exchange
+	 *  (1.65 of its longest, 0.26 s) before the throw's own pose has them. */
+	static constexpr float CatchDoneS = 0.46f;
 	/** Slower than this as the ball arrives, he turns to face it; faster, he takes it on
 	 *  the run, facing where he runs, cm/s. */
 	static constexpr float SettleMaxCmps = 300.f;
@@ -1068,6 +1085,8 @@ private:
 	double WorstFrame = 0.0;
 	int32 PlaysShown = 0;
 	bool bStagingLog = false;
+	/** -BbStiffBody: draw the fielders without the body's own limits (FBbReach::bBody), to compare. */
+	bool bStiffBody = false;
 	bool bFootLog = false;
 	/** -BbSwingStrip: 10 ms multi-angle capture of contact, full miss, take and checked miss. */
 	bool bSwingStrip = false;

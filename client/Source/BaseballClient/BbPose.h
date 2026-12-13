@@ -63,6 +63,20 @@ struct FBbReach
 	bool bScoop = false;
 	/** Orient the open pocket toward the incoming ball around the wrist axis. */
 	FVector Palm = FVector::ZeroVector;
+	/** How much of that the glove hand has taken up: 0 the hand as the forearm carries it. */
+	float PalmWeight = 1.f;
+	/** The glove's reach is for a ball this far along its fingers from the wrist, cm (0: the
+	 *  reach is for the wrist itself). When the wrist cannot bend as far as the pose asks,
+	 *  the fingers come round toward the forearm and the wrist moves to keep the pocket on
+	 *  the ball. */
+	float PocketCm = 0.f;
+	/** A ball on the ground: the hips go no lower than this for it, cm. */
+	float HipFloor = 25.f;
+	/** Keep the joints to a man's range and the arms out of the trunk, legs and head. */
+	bool bBody = false;
+	/** 0..1: the glove is holding its pocket open to the bare hand, which is coming in for
+	 *  the ball. The pocket stays turned as Palm asks, as it does for a catch. */
+	float Handoff = 0.f;
 };
 
 /** The mannequin's joints as the solver needs them, read once from its skeleton. */
@@ -101,8 +115,8 @@ private:
 	};
 	TArray<FBone> Bones;
 	double UpperArm = 27.0, ForeArm = 27.0, Thigh = 43.0, Calf = 42.0, AnkleZ = 8.0;
-	int32 PelvisIndex = INDEX_NONE;
-	int32 FootIndices[2] = { INDEX_NONE, INDEX_NONE };
+	int32 PelvisIndex = INDEX_NONE, SpineTopIndex = INDEX_NONE;
+	int32 FootIndices[2] = { INDEX_NONE, INDEX_NONE }, ThighIndices[2] = { INDEX_NONE, INDEX_NONE };
 	FVector Studs[2], PalmAxis[2];
 	bool bOk = false;
 
@@ -125,9 +139,55 @@ public:
 		double GloveLean = 0.0;
 		FVector Shoulder[2];
 		FVector Palm = FVector::ZeroVector;
+		/** For the body check: the wrists, where the fingers point and the palms face, the
+		 *  pelvis joint, the base of the neck and of the skull, and the turns of the hips,
+		 *  chest and head, all in the figure's frame. */
+		FVector Wrist[2], Fingers[2], PalmOut[2], Toe[2];
+		/** The cleats under the ball of each foot: where a planted shoe stays put while its
+		 *  heel comes up. */
+		FVector Stud[2];
+		/** What the body's own limits changed: how far a wrist was moved to keep an arm out of
+		 *  the trunk or a leg, cm; how far the hand was brought round toward the forearm and
+		 *  the elbow swung for the palm, degrees. */
+		double Pushed[2]{ 0, 0 }, WristEased[2]{ 0, 0 }, ElbowSwung[2]{ 0, 0 };
+		FVector PelvisAt = FVector::ZeroVector, Neck = FVector::ZeroVector, Head = FVector::ZeroVector;
+		FQuat PelvisTurn = FQuat::Identity, ChestTurn = FQuat::Identity, HeadTurn = FQuat::Identity;
 	};
 	mutable FSolveNote Note;
 	double LegCm() const { return Thigh + Calf; }
+
+	/** The parts of the body that take up room: none may pass through another. */
+	enum EPart : int32 { Trunk, Skull, ThighL, ThighR, ShinL, ShinR, FootL, FootR, UpperL, UpperR, ForeL, ForeR, Glove, BareHand, NumParts };
+	static const TCHAR* PartName(int32 Part);
+	/** What the last Solve left wrong with the body (player-visuals §10, "The body check"):
+	 *  how far two parts that are not joined overlap, and each joint against what a man's
+	 *  joint can do. Angles in degrees. 0 left, 1 right. */
+	struct FBodyNote
+	{
+		/** The deepest overlap, cm (0: none), and between which parts. */
+		double Overlap = 0.0;
+		int32 PartA = INDEX_NONE, PartB = INDEX_NONE;
+		/** The hand against the forearm (0 straight on), and the palm against the way the
+		 *  forearm can turn it (0 thumb up; past 90 it cannot go). */
+		double Wrist[2]{ 0, 0 }, Forearm[2]{ 0, 0 };
+		/** The upper arm behind the line of the shoulders, across the chest, and turned
+		 *  about itself (+ outward, as an arm laid back to throw; - inward). */
+		double ArmBack[2]{ 0, 0 }, ArmAcross[2]{ 0, 0 }, ArmTurn[2]{ 0, 0 };
+		/** The thigh in front of the hips (- behind), and out to the side (- across). */
+		double HipFlex[2]{ 0, 0 }, HipOut[2]{ 0, 0 };
+		/** The foot against the shin (90 standing; less with the knee over the toe), and
+		 *  the toe against the way the knee points. */
+		double Ankle[2]{ 90, 90 }, ToeTurn[2]{ 0, 0 };
+		/** The chest against the hips: turned, bent forward (- back), bent to the side. */
+		double SpineTurn = 0.0, SpineBend = 0.0, SpineSide = 0.0;
+		/** The head against the chest. */
+		double NeckTurn = 0.0;
+		/** How many joints are past their range, and the worst of them by how much. */
+		int32 Past = 0;
+		double PastDeg = 0.0;
+		FString PastWhat;
+	};
+	FBodyNote BodyCheck() const;
 };
 
 /** What a motion needs to know about where the figure stands. */

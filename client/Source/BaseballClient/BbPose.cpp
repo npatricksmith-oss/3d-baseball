@@ -112,7 +112,7 @@ bool FBbSkeleton::Init(const USkeletalMesh* Mesh)
 	PelvisIndex = Mark(TEXT("pelvis"), Pelvis, 0, 0.f, FString());
 	for (int32 K = 1; K <= 5; ++K)
 	{
-		Mark(FString::Printf(TEXT("spine_%02d"), K), Spine, 0, K / 5.f, FString());
+		SpineTopIndex = Mark(FString::Printf(TEXT("spine_%02d"), K), Spine, 0, K / 5.f, FString());
 	}
 	Mark(TEXT("neck_01"), Neck, 0, 1.f / 3.f, FString());
 	Mark(TEXT("neck_02"), Neck, 0, 2.f / 3.f, FString());
@@ -133,6 +133,7 @@ bool FBbSkeleton::Init(const USkeletalMesh* Mesh)
 		PalmAxis[Side] = FBbHandFrame::FromRef(Ref, S, Bones[Hand].Ref.GetLocation(), Bones[Hand].Along,
 			[&](int32 I) { return Bones[I].Ref.GetLocation(); }).Palm;
 		FootIndices[Side] = Foot;
+		ThighIndices[Side] = Hip;
 		// Ball of the shoe on level ground, in the foot bone's own frame.
 		const FVector Ankle = Bones[Foot].Ref.GetLocation();
 		Studs[Side] = Bones[Foot].Ref.InverseTransformPosition(FVector(Ankle.X, Ankle.Y + 14, 0));
@@ -169,34 +170,155 @@ void FBbSkeleton::PelvisFacing(const FTransform& Bone, FVector& OutFwd, FVector&
 	OutUp = D.RotateVector(FVector(0, 0, 1));
 }
 
+namespace
+{
+	/** How far the upper arm is turned about itself, degrees: carry the hanging arm's
+	 *  forward-pointing forearm round with the upper arm by the shortest way, and see how far
+	 *  the forearm is turned from it. Positive is the forearm swung away from the body's middle. */
+	double ArmTurnDeg(const FQuat& Chest, const FVector& Shoulder, const FVector& Elbow, const FVector& Wrist, int32 Sd)
+	{
+		const FVector U = Chest.UnrotateVector((Elbow - Shoulder).GetSafeNormal(1e-6, FVector(0, 0, -1)));
+		const FVector F = Chest.UnrotateVector((Wrist - Elbow).GetSafeNormal(1e-6, U));
+		const FVector Rest = FQuat::FindBetweenNormals(FVector(0, 0, -1), U).RotateVector(FVector(0, 1, 0));
+		const FVector Now = (F - U * (F | U)).GetSafeNormal(1e-6, Rest);
+		return FMath::RadiansToDegrees(FMath::Atan2((Rest ^ Now) | U, Rest | Now)) * (Sd == 0 ? 1.0 : -1.0);
+	}
+}
+
 void FBbSkeleton::Solve(const FBbStick& S, const FBbReach& Reach, TArray<FTransform>& OutLocal, FVector OutHold[2], FVector OutWrist[2]) const
 {
 	const int32 N = Bones.Num();
 	OutLocal.SetNum(N);
 	TArray<FTransform, TInlineAllocator<128>> Cs;
 	Cs.SetNum(N);
-	const FQuat Dp = Facing(S.PelvisFwd, S.PelvisUp), Dh = Facing(S.HeadFwd, S.HeadUp);
-	FQuat Dc = Facing(S.ChestFwd, S.ChestUp);
+	const FQuat Dh = Facing(S.HeadFwd, S.HeadUp);
+	FQuat Dp = Facing(S.PelvisFwd, S.PelvisUp), Dc = Facing(S.ChestFwd, S.ChestUp);
 	FVector PelvisAt = S.Pelvis;
 	Note = FSolveNote();
+	const bool bBody = Reach.bBody;
 	auto BendDeg = [](const FVector& A, const FVector& Mid, const FVector& B)
 	{
 		return FMath::RadiansToDegrees(FMath::Acos(FMath::Clamp((Mid - A).GetSafeNormal() | (B - Mid).GetSafeNormal(), -1.0, 1.0)));
+	};
+	auto Between = [](const FVector& A, const FVector& B)
+	{
+		return FMath::Acos(FMath::Clamp(A | B, -1.0, 1.0));
+	};
+	// A unit vector turned toward another by no more than an angle.
+	auto Toward = [&](const FVector& A, const FVector& B, double Most)
+	{
+		const double Angle = Between(A, B);
+		if (Angle <= Most || Angle < 1e-4)
+		{
+			return B;
+		}
+		const FVector Axis = (A ^ B).GetSafeNormal();
+		return Axis.IsNearlyZero() ? A : FQuat(Axis, Most).RotateVector(A);
 	};
 	// Twice over: the first pass finds how far short an arm falls of a point it must reach,
 	// and the second moves the whole body that far (the legs take it up). With a lean
 	// (FBbReach::Lean) three times: the trunk is leaned for its share after the first, what is
 	// still short after the second moves the body, and the third is the pose.
 	const double Lean = FMath::Clamp((double)Reach.Lean, 0.0, 1.0);
-	const int32 Passes = Lean > 0.0 || Reach.bScoop ? 3 : 2;
+	// (A ball on the ground gets one more: the hips keep to the height a fielder holds if the
+	// glove can get there, and go lower only when nothing else will put it on the ball.)
+	const int32 Passes = Reach.bScoop && bBody ? 4 : Lean > 0.0 || Reach.bScoop ? 3 : 2;
 	FVector ShoulderMid = FVector::ZeroVector;
 	for (int32 Pass = 0; Pass < Passes; ++Pass)
 	{
 		FVector Shift = FVector::ZeroVector;
 		ShoulderMid = FVector::ZeroVector;
 		// The limbs' joints and turns, found at the first bone of each and used by the rest.
-		FVector Mid[2][2], End[2][2];
+		FVector Mid[2][2], End[2][2], Point[2], Toe[2], PoleUsed[2];
 		FQuat TurnA[2][2], TurnB[2][2];
+		// The legs first: the arms have to keep out of them. A man's knee points where his
+		// foot does, give or take. (His feet stay exactly where the pose plants them.)
+		FVector HipAt[2], AnkleWant[2];
+		for (int32 Sd = 0; Sd < 2; ++Sd)
+		{
+			const FTransform Root(Dp * Bones[PelvisIndex].Ref.GetRotation(), PelvisAt);
+			HipAt[Sd] = (Bones[ThighIndices[Sd]].RefLocal * Root).GetLocation();
+			FVector Pole = S.Knee[Sd];
+			Toe[Sd] = S.Toe[Sd].GetSafeNormal(1e-6, FVector(0, 1, 0));
+			AnkleWant[Sd] = S.Ankle[Sd];
+			TwoBone(HipAt[Sd], AnkleWant[Sd], Thigh, Calf, Pole, Mid[1][Sd], End[1][Sd]);
+			for (int32 K = 0; K < 2 && bBody; ++K)
+			{
+				const FVector Leg = (End[1][Sd] - HipAt[Sd]).GetSafeNormal(1e-6, FVector(0, 0, -1));
+				bool bAgain = false;
+				// The knee toward the toe.
+				const FVector KneeOut = (Mid[1][Sd] - HipAt[Sd]) - Leg * ((Mid[1][Sd] - HipAt[Sd]) | Leg);
+				const FVector ToeOut = Toe[Sd] - Leg * (Toe[Sd] | Leg);
+				if (KneeOut.SizeSquared() > 16.0 && ToeOut.SizeSquared() > 0.09)
+				{
+					const FVector From = KneeOut.GetSafeNormal(), To = ToeOut.GetSafeNormal();
+					const double Off = Between(From, To) - FMath::DegreesToRadians(48.0);
+					if (Off > 0.005)
+					{
+						Pole = FQuat((From ^ To).GetSafeNormal(1e-6, Leg), Off).RotateVector(From);
+						bAgain = true;
+					}
+				}
+				if (!bAgain)
+				{
+					break;
+				}
+				TwoBone(HipAt[Sd], AnkleWant[Sd], Thigh, Calf, Pole, Mid[1][Sd], End[1][Sd]);
+			}
+		}
+		// What an arm has to keep out of: the trunk (an oval about the spine, wider than it
+		// is deep, turned with the hips below and the chest above), the legs and the head.
+		FVector TrunkLow = PelvisAt, TrunkUp(0, 0, 1);
+		double TrunkTall = 50.0;
+		FVector SkullAt = FVector::ZeroVector;
+		bool bTrunk = false;
+		auto Deepest = [&](const FVector& X, double R, FVector& OutAway)
+		{
+			double Most = -1e3;
+			auto Rod = [&](const FVector& A, const FVector& B, double RA, double RB)
+			{
+				const FVector AB = B - A;
+				const double L2 = AB.SizeSquared();
+				const double U = L2 > 1e-6 ? FMath::Clamp(((X - A) | AB) / L2, 0.0, 1.0) : 0.0;
+				const FVector V = X - (A + AB * U);
+				const double Far = V.Size();
+				const double Depth = FMath::Lerp(RA, RB, U) + R - Far;
+				if (Depth > Most)
+				{
+					Most = Depth;
+					OutAway = Far > 1e-3 ? V / Far : FVector(0, 1, 0);
+				}
+			};
+			if (bTrunk)
+			{
+				const FVector V = X - TrunkLow;
+				const double H = (V | TrunkUp) / TrunkTall;
+				if (H > 0.02 && H < 0.96)
+				{
+					const FQuat Turn = FQuat::Slerp(Dp, Dc, FMath::SmoothStep(0.2, 0.8, H));
+					FVector Side = Turn.RotateVector(FVector(1, 0, 0));
+					Side = (Side - TrunkUp * (Side | TrunkUp)).GetSafeNormal(1e-6, FVector(1, 0, 0));
+					const FVector Front = TrunkUp ^ Side;
+					const double Wide = 15.4 + R, Deep = 10.6 + R;
+					const double Ax = (V | Side) / Wide, Ay = (V | Front) / Deep;
+					// (The ends are rounded off, so a hand below the belt is let by.)
+					const double Cap = FMath::Min(FMath::SmoothStep(0.02, 0.14, H), 1.0);
+					const double Depth = (1.0 - FMath::Sqrt(Ax * Ax + Ay * Ay)) * Deep * Cap;
+					if (Depth > Most)
+					{
+						Most = Depth;
+						OutAway = (Side * (Ax / Wide) + Front * (Ay / Deep)).GetSafeNormal(1e-9, Front);
+					}
+				}
+				Rod(SkullAt, SkullAt, 9.3, 9.3);
+			}
+			for (int32 Leg = 0; Leg < 2; ++Leg)
+			{
+				Rod(HipAt[Leg], Mid[1][Leg], 9.4, 6.9);
+				Rod(Mid[1][Leg], End[1][Leg], 6.3, 4.6);
+			}
+			return Most;
+		};
 		for (int32 I = 0; I < N; ++I)
 		{
 			const FBone& B = Bones[I];
@@ -209,10 +331,27 @@ void FBbSkeleton::Solve(const FBbStick& S, const FBbReach& Reach, TArray<FTransf
 				break;
 			case Spine:
 				Cs[I] = FTransform(FQuat::Slerp(Dp, Dc, B.Share) * Ref, Fk.GetLocation());
+				if (I == SpineTopIndex)
+				{
+					const FVector Top = Fk.GetLocation() + Dc.RotateVector(FVector(0, 0, 9));
+					TrunkLow = PelvisAt - Dp.RotateVector(FVector(0, 0, 5));
+					TrunkTall = FMath::Max((Top - TrunkLow).Size(), 1.0);
+					TrunkUp = (Top - TrunkLow) / TrunkTall;
+					SkullAt = Top + Dc.RotateVector(FVector(0, 0, 7)) + Dh.RotateVector(FVector(0, 1.5, 11));
+					bTrunk = true;
+				}
 				break;
 			case Neck:
 			case Head:
 				Cs[I] = FTransform(FQuat::Slerp(Dc, Dh, B.Share) * Ref, Fk.GetLocation());
+				if (B.Role == Head)
+				{
+					Note.Head = Fk.GetLocation();
+				}
+				else if (B.Share < 0.5f)
+				{
+					Note.Neck = Fk.GetLocation();
+				}
 				break;
 			case UpperArm0:
 			{
@@ -220,19 +359,36 @@ void FBbSkeleton::Solve(const FBbStick& S, const FBbReach& Reach, TArray<FTransf
 				const FVector Shoulder = Fk.GetLocation();
 				ShoulderMid += 0.5 * Shoulder;
 				Note.Shoulder[Sd] = Shoulder;
-				FVector Want = Shoulder + Dc.RotateVector(S.Wrist[Sd]);
+				const FVector Posed = Shoulder + Dc.RotateVector(S.Wrist[Sd]);
+				FVector Want = Posed;
+				FVector Pole = Dc.RotateVector(S.Elbow[Sd]);
 				const float W = Reach.Weight[Sd];
 				const bool bExchange = Reach.bTransfer && Sd == 1;
+				// The glove's pocket on a ball: the wrist is the pocket's length back along the
+				// fingers, wherever they come to point.
+				const bool bPocket = Sd == 0 && W > 0.f && Reach.PocketCm > 0.f && !S.Fingers[0].IsNearlyZero();
+				const FVector Asked = S.Fingers[Sd].GetSafeNormal();
+				const FVector BallAt = bPocket ? Reach.At[0] + Asked * Reach.PocketCm : FVector::ZeroVector;
+				FVector Fingers = Asked;
+				auto Aim = [&]()
+				{
+					Want = Posed;
+					if (W > 0.f && !bExchange)
+					{
+						const FVector Target = bPocket ? BallAt - Fingers * Reach.PocketCm : Reach.At[Sd];
+						const FVector To = Target - Shoulder;
+						Want = FMath::Lerp(Posed, Target - To.GetSafeNormal() * Reach.Past[Sd], (double)W);
+					}
+				};
+				Aim();
 				if (W > 0.f && !bExchange)
 				{
-					FVector To = Reach.At[Sd] - Shoulder;
-					const FVector At = Reach.At[Sd] - To.GetSafeNormal() * Reach.Past[Sd];
-					Want = FMath::Lerp(Want, At, (double)W);
-					To = At - Shoulder;
-					const double Short = To.Size() - 0.97 * (UpperArm + ForeArm);
+					const FVector To = Want - Shoulder;
+					const FVector Full = (bPocket ? BallAt - Fingers * Reach.PocketCm : Reach.At[Sd]) - Shoulder;
+					const double Short = (Full.Size() - Reach.Past[Sd]) - 0.97 * (UpperArm + ForeArm);
 					if (Pass < Passes - 1 && Short > 0.0)
 					{
-						const FVector Need = To.GetSafeNormal() * Short * W;
+						const FVector Need = Full.GetSafeNormal() * Short * W;
 						// Combine two-arm reach shortfalls without double-counting along a shared
 						// axis (e.g. both hands reaching out front on a swing), while preserving
 						// exact single-arm behavior for pitching, catching, and fielding.
@@ -245,23 +401,191 @@ void FBbSkeleton::Solve(const FBbStick& S, const FBbReach& Reach, TArray<FTransf
 						Shift.Z = MergeAxis(Shift.Z, Need.Z);
 					}
 				}
-				TwoBone(Shoulder, Want, UpperArm, ForeArm, Dc.RotateVector(S.Elbow[Sd]), Mid[0][Sd], End[0][Sd]);
+				TwoBone(Shoulder, Want, UpperArm, ForeArm, Pole, Mid[0][Sd], End[0][Sd]);
 				if (bExchange)
 				{
 					// Enter and withdraw through the opening. Keep the wrist a
 					// hand length outside the pocket even with the elbow folded.
 					const FVector Outside = Reach.At[Sd] + Reach.Palm * (Reach.Past[Sd] + 10. * (1 - W));
-					TwoBone(Shoulder, FMath::Lerp(Want, Outside, double(W)), UpperArm, ForeArm,
-						Dc.RotateVector(S.Elbow[Sd]), Mid[0][Sd], End[0][Sd]);
+					Want = FMath::Lerp(Want, Outside, double(W));
+					TwoBone(Shoulder, Want, UpperArm, ForeArm, Pole, Mid[0][Sd], End[0][Sd]);
 				}
 				// What he holds sits on along the forearm, which is not the line from the
 				// shoulder when the elbow is bent: the wrist is moved until it is on the point.
 				for (int32 K = 0; K < 3 && !bExchange && W > 0.f && Reach.Past[Sd] > 0.f; ++K)
 				{
 					const FVector At = Reach.At[Sd] - (End[0][Sd] - Mid[0][Sd]).GetSafeNormal() * Reach.Past[Sd];
-					Want = FMath::Lerp(Shoulder + Dc.RotateVector(S.Wrist[Sd]), At, (double)W);
-					TwoBone(Shoulder, Want, UpperArm, ForeArm, Dc.RotateVector(S.Elbow[Sd]), Mid[0][Sd], End[0][Sd]);
+					Want = FMath::Lerp(Posed, At, (double)W);
+					TwoBone(Shoulder, Want, UpperArm, ForeArm, Pole, Mid[0][Sd], End[0][Sd]);
 				}
+				// How much of the pose's hand shows: its fingers' length is its weight, so a
+				// hand easing into a catch turns from where the forearm carries it.
+				const double Hand = bExchange ? 0.0 : FMath::Min(S.Fingers[Sd].Size(), 1.0) * (Sd == 0 && !Reach.Palm.IsNearlyZero() ? FMath::Clamp((double)Reach.PalmWeight, 0.0, 1.0) : 1.0);
+				const bool bPalm = Sd == 0 && !Reach.Palm.IsNearlyZero() && Hand > 0.0;
+				if (bBody && bPalm)
+				{
+					// The forearm turns the palm a quarter turn either way from thumb up and no
+					// more; past that the elbow swings round, as a man's does for a backhand.
+					const FVector Line = (End[0][Sd] - Shoulder).GetSafeNormal(1e-6, FVector(0, 1, 0));
+					const FVector Face = Reach.Palm - Line * (Reach.Palm | Line);
+					const FVector Now = Pole - Line * (Pole | Line);
+					if (Face.SizeSquared() > 0.12 && Now.SizeSquared() > 1e-4)
+					{
+						const FVector Best = (Face.GetSafeNormal() ^ Line).GetSafeNormal();
+						const FVector From = Now.GetSafeNormal();
+						double Off = (Between(From, Best) - FMath::DegreesToRadians(78.0)) * Hand * FMath::SmoothStep(0.12, 0.5, Face.SizeSquared());
+						if (Off > 0.005)
+						{
+							// (As far as the shoulder turns the arm in or out, and no farther: what
+							// is left the palm goes without.)
+							const FVector Axis = (From ^ Best).GetSafeNormal(1e-6, Line);
+							const FVector PoleWas = Pole;
+							for (int32 K = 0; K < 5; ++K)
+							{
+								Pole = FQuat(Axis, Off).RotateVector(From);
+								TwoBone(Shoulder, Want, UpperArm, ForeArm, Pole, Mid[0][Sd], End[0][Sd]);
+								const double Turn = ArmTurnDeg(Dc, Shoulder, Mid[0][Sd], End[0][Sd], Sd);
+								if (Turn > -92.0 && Turn < 172.0)
+								{
+									break;
+								}
+								Off *= 0.6;
+								if (K == 4)
+								{
+									Off = 0.0;
+									Pole = PoleWas;
+									TwoBone(Shoulder, Want, UpperArm, ForeArm, Pole, Mid[0][Sd], End[0][Sd]);
+								}
+							}
+							Note.ElbowSwung[Sd] = FMath::RadiansToDegrees(Off);
+						}
+					}
+				}
+				// The wrist bends about 65 degrees: fingers asked to point farther from the
+				// forearm than that come round toward it, in the palm's own plane first so
+				// that the pocket stays open to the ball.
+				auto Ease = [&]()
+				{
+					const FVector Fore = (End[0][Sd] - Mid[0][Sd]).GetSafeNormal(1e-6, FVector(0, 0, -1));
+					FVector Out = Hand > 0.0 ? FMath::Lerp(Fore, Asked, Hand).GetSafeNormal(1e-6, Fore) : Fore;
+					if (bBody && Hand > 0.0)
+					{
+						const double Most = FMath::DegreesToRadians(65.0);
+						if (Between(Fore, Out) > Most)
+						{
+							// Straight toward the forearm is the least the hand has to give.
+							const FVector Least = Toward(Fore, Out, Most);
+							FVector Open = Least;
+							const FVector Flat = bPalm ? Fore - Reach.Palm * (Fore | Reach.Palm) : FVector::ZeroVector;
+							if (Flat.SizeSquared() > 0.25)
+							{
+								// Or round in the palm's own plane, which keeps the pocket square
+								// to the ball: taken when it costs little more.
+								const FVector Near = Flat.GetSafeNormal();
+								const FVector Axis = (Out ^ Near).GetSafeNormal();
+								const double All = Between(Out, Near);
+								if (!Axis.IsNearlyZero() && Between(Fore, Near) < Most)
+								{
+									double Lo = 0.0, Hi = All;
+									for (int32 K = 0; K < 8; ++K)
+									{
+										const double Try = 0.5 * (Lo + Hi);
+										(Between(Fore, FQuat(Axis, Try).RotateVector(Out)) > Most ? Lo : Hi) = Try;
+									}
+									Open = FQuat(Axis, Hi).RotateVector(Out);
+								}
+							}
+							const bool bRound = Flat.SizeSquared() > 0.25 && Between(Fore, Open) <= Most + 0.01;
+							const FVector Eased = bRound && Between(Open, Out) < Between(Least, Out) + FMath::DegreesToRadians(15.0) ? Open : Least;
+							// With the glove on a ball the pocket stays square to it (invariant 4):
+							// the fingers come round in its plane, or are left as the pose has them.
+							const double Catching = Sd == 0 ? FMath::SmoothStep(0.5, 0.95, (double)FMath::Max(W, Reach.Handoff)) : 0.0;
+							const FVector Held = bRound ? Open : Out;
+							Out = Catching <= 0.0 ? Eased : FQuat::Slerp(FQuat::Identity, FQuat::FindBetweenNormals(Eased, Held), Catching).RotateVector(Eased);
+						}
+					}
+					return Out;
+				};
+				Fingers = Ease();
+				for (int32 K = 0; K < 3 && bPocket && bBody; ++K)
+				{
+					if (Between(Fingers, Asked) < 0.01)
+					{
+						break;
+					}
+					Aim();
+					TwoBone(Shoulder, Want, UpperArm, ForeArm, Pole, Mid[0][Sd], End[0][Sd]);
+					Fingers = Ease();
+				}
+				Note.WristEased[Sd] = Hand > 0.0 ? FMath::RadiansToDegrees(Between(Fingers, FMath::Lerp((End[0][Sd] - Mid[0][Sd]).GetSafeNormal(1e-6, FVector(0, 0, -1)), Asked, Hand).GetSafeNormal(1e-6, Asked))) : 0.0;
+				if (bBody && bTrunk)
+				{
+					// Nothing of the arm inside the trunk, a leg or the head. A hand that is
+					// free to be anywhere is moved out the nearest way; the elbow of an arm
+					// whose hand has somewhere to be swings clear.
+					const double Free = bExchange ? 0.0 : 1.0 - FMath::Clamp(2.0 * (double)W, 0.0, 1.0);
+					const double PadR = Sd == 0 ? 7.5 : 3.6, PadAt = Sd == 0 ? 11.0 : 6.0;
+					for (int32 K = 0; K < 4; ++K)
+					{
+						bool bMoved = false;
+						FVector Away;
+						if (Free > 0.0)
+						{
+							const FVector Fore = End[0][Sd] - Mid[0][Sd];
+							const FVector Spots[4] = { End[0][Sd] + Fingers * PadAt, End[0][Sd], Mid[0][Sd] + Fore * 0.55, Mid[0][Sd] };
+							const double Radii[4] = { PadR, 3.3, 3.9, 4.6 }, Gain[4] = { 1.0, 1.0, 1.6, 1.2 };
+							FVector Push = FVector::ZeroVector;
+							for (int32 J = 0; J < 4; ++J)
+							{
+								const double Depth = Deepest(Spots[J], Radii[J], Away);
+								if (Depth > 0.0)
+								{
+									Push += Away * ((Depth + 0.3) * Gain[J] * Free);
+								}
+							}
+							if (!Push.IsNearlyZero(0.05))
+							{
+								Push = Push.GetClampedToMaxSize(12.0);
+								Want += Push;
+								Note.Pushed[Sd] += Push.Size();
+								bMoved = true;
+							}
+						}
+						{
+							const FVector Line = (End[0][Sd] - Shoulder).GetSafeNormal(1e-6, FVector(0, 1, 0));
+							const FVector Upper = Mid[0][Sd] - Shoulder, Fore = End[0][Sd] - Mid[0][Sd];
+							const FVector Spots[3] = { Mid[0][Sd], Shoulder + Upper * 0.7, Mid[0][Sd] + Fore * 0.3 };
+							const double Radii[3] = { 4.6, 5.0, 4.2 };
+							const double Out = FMath::Max((Mid[0][Sd] - Shoulder - Line * ((Mid[0][Sd] - Shoulder) | Line)).Size(), 6.0);
+							FVector Swing = FVector::ZeroVector;
+							for (int32 J = 0; J < 3; ++J)
+							{
+								const double Depth = Deepest(Spots[J], Radii[J], Away);
+								if (Depth > 0.0)
+								{
+									Swing += (Away - Line * (Away | Line)) * ((Depth + 0.3) / Out);
+								}
+							}
+							if (!Swing.IsNearlyZero(0.005))
+							{
+								const FVector Now = (Pole - Line * (Pole | Line)).GetSafeNormal(1e-6, Away);
+								Pole = (Now + Swing.GetClampedToMaxSize(0.7)).GetSafeNormal(1e-6, Now);
+								bMoved = true;
+							}
+						}
+						if (!bMoved)
+						{
+							break;
+						}
+						TwoBone(Shoulder, Want, UpperArm, ForeArm, Pole, Mid[0][Sd], End[0][Sd]);
+						if (!bPocket)
+						{
+							Fingers = Ease();
+						}
+					}
+				}
+				Point[Sd] = Fingers;
+				PoleUsed[Sd] = Pole;
 				TurnA[0][Sd] = FQuat::FindBetweenNormals(Dc.RotateVector(B.Along), (Mid[0][Sd] - Shoulder).GetSafeNormal()) * Dc;
 				Cs[I] = FTransform(TurnA[0][Sd] * Ref, Shoulder);
 				Note.ElbowDeg[Sd] = BendDeg(Shoulder, Mid[0][Sd], End[0][Sd]);
@@ -283,19 +607,59 @@ void FBbSkeleton::Solve(const FBbStick& S, const FBbReach& Reach, TArray<FTransf
 				// pose. Even at a neutral wrist that differs from the ulna.
 				const FVector Fore = (End[0][Sd] - Mid[0][Sd]).GetSafeNormal();
 				const bool bTaking = Sd == 1 && Reach.bTransfer;
-				const FVector Point = bTaking ? FMath::Lerp(Fore, -Reach.Palm, double(Reach.Weight[1])).GetSafeNormal(1e-6, Fore)
-					: S.Fingers[Sd].GetSafeNormal(1e-6, Fore);
-				Turn = FQuat::FindBetweenNormals(Turn.RotateVector(B.Along), Point) * Turn;
+				FVector Aimed = bTaking ? FMath::Lerp(Fore, -Reach.Palm, double(Reach.Weight[1])).GetSafeNormal(1e-6, Fore) : Point[Sd];
+				Turn = FQuat::FindBetweenNormals(Turn.RotateVector(B.Along), Aimed) * Turn;
+				// Which way the palm faces. Left alone, a forearm carries the hand thumb up:
+				// the palm faces across the elbow's hinge, toward the body's middle. A glove
+				// held to a ball faces it, as far as the forearm can turn (the elbow has
+				// already swung round for the rest).
+				const FVector Upper = (Mid[0][Sd] - Note.Shoulder[Sd]).GetSafeNormal();
+				FVector Hinge = Upper ^ Fore;
+				if (Hinge.SizeSquared() < 0.01)
+				{
+					Hinge = (bBody ? PoleUsed[Sd] : Dc.RotateVector(S.Elbow[Sd])) ^ Fore;
+				}
+				const FVector Thumb = (Hinge.GetSafeNormal(1e-6, FVector(1, 0, 0)) * (Sd == 0 ? -1.0 : 1.0));
+				const FVector Rest = FVector::VectorPlaneProject(Thumb, Aimed).GetSafeNormal();
+				const FVector From = Turn.RotateVector(PalmAxis[Sd]);
+				FVector To = Rest;
 				if (Sd == 0 && !Reach.Palm.IsNearlyZero())
 				{
-					const FVector From = Turn.RotateVector(PalmAxis[Sd]);
-					const FVector To = FVector::VectorPlaneProject(Reach.Palm, Point).GetSafeNormal();
-					const double Roll = FMath::Atan2((From ^ To) | Point, From | To);
-					Turn = FQuat(Point, Roll) * Turn;
+					const FVector Face = FVector::VectorPlaneProject(Reach.Palm, Aimed).GetSafeNormal();
+					const double Weight = FMath::Clamp((double)Reach.PalmWeight, 0.0, 1.0) * FMath::Min(S.Fingers[0].Size(), 1.0);
+					if (!bBody)
+					{
+						To = Face;
+					}
+					else if (!Face.IsNearlyZero() && !Rest.IsNearlyZero())
+					{
+						// (A straight arm turns as one piece from the shoulder, and farther.)
+						// With the glove on a ball the pocket faces it squarely (invariant 4); the
+						// elbow has already come round as far as the shoulder lets it.
+						const double Most = FMath::DegreesToRadians(FMath::Lerp(FMath::Lerp(150.0, 98.0, FMath::SmoothStep(8.0, 35.0, Note.ElbowDeg[Sd])), 180.0,
+							FMath::SmoothStep(0.5, 0.95, (double)FMath::Max(Reach.Weight[0], Reach.Handoff))));
+						To = Toward(Rest, Face, FMath::Min(Most, Between(Rest, Face) * Weight));
+					}
+					else if (!Face.IsNearlyZero())
+					{
+						To = Face;
+					}
+				}
+				else if (!bBody)
+				{
+					To = FVector::ZeroVector;
+				}
+				if (!To.IsNearlyZero())
+				{
+					const double Roll = FMath::Atan2((From ^ To) | Aimed, From | To);
+					Turn = FQuat(Aimed, Roll) * Turn;
 				}
 				Cs[I] = FTransform(Turn * Ref, End[0][Sd]);
 				OutWrist[Sd] = End[0][Sd];
-				OutHold[Sd] = End[0][Sd] + (bTaking ? Point : Fore) * BbMotion::BallInHandCm;
+				Note.Wrist[Sd] = End[0][Sd];
+				Note.Fingers[Sd] = Turn.RotateVector(B.Along);
+				Note.PalmOut[Sd] = Turn.RotateVector(PalmAxis[Sd]);
+				OutHold[Sd] = End[0][Sd] + (bTaking ? Aimed : Fore) * BbMotion::BallInHandCm;
 				if (Sd == 0)
 				{
 					Note.Palm = Turn.RotateVector(PalmAxis[Sd]);
@@ -305,15 +669,14 @@ void FBbSkeleton::Solve(const FBbStick& S, const FBbReach& Reach, TArray<FTransf
 			case Thigh0:
 			{
 				const int32 Sd = B.Side;
-				const FVector Hip = Fk.GetLocation();
-				TwoBone(Hip, S.Ankle[Sd], Thigh, Calf, S.Knee[Sd], Mid[1][Sd], End[1][Sd]);
+				const FVector Hip = HipAt[Sd];
 				TurnA[1][Sd] = FQuat::FindBetweenNormals(Dp.RotateVector(B.Along), (Mid[1][Sd] - Hip).GetSafeNormal()) * Dp;
 				Cs[I] = FTransform(TurnA[1][Sd] * Ref, Hip);
 				Note.KneeDeg[Sd] = BendDeg(Hip, Mid[1][Sd], End[1][Sd]);
 				Note.Hip[Sd] = Hip;
 				Note.Knee[Sd] = Mid[1][Sd];
 				Note.Ankle[Sd] = End[1][Sd];
-				Note.LegShort[Sd] = (S.Ankle[Sd] - End[1][Sd]).Size();
+				Note.LegShort[Sd] = (AnkleWant[Sd] - End[1][Sd]).Size();
 				break;
 			}
 			case Calf0:
@@ -324,7 +687,13 @@ void FBbSkeleton::Solve(const FBbStick& S, const FBbReach& Reach, TArray<FTransf
 				break;
 			}
 			case Foot0:
-				Cs[I] = FTransform(Facing(S.Toe[B.Side], FVector(0, 0, 1)) * Ref, End[1][B.Side]);
+				Cs[I] = FTransform(Facing(Toe[B.Side], FVector(0, 0, 1)) * Ref, End[1][B.Side]);
+				Note.Toe[B.Side] = Toe[B.Side];
+				{
+					const FVector Flat = Toe[B.Side];
+					const FVector Up = (FVector::UpVector - Flat * Flat.Z).GetSafeNormal(1e-6, FVector::UpVector);
+					Note.Stud[B.Side] = End[1][B.Side] + Flat * 14.0 - Up * AnkleZ;
+				}
 				break;
 			default:
 				Cs[I] = Fk;
@@ -333,12 +702,14 @@ void FBbSkeleton::Solve(const FBbStick& S, const FBbReach& Reach, TArray<FTransf
 		}
 		// (Not far, and not far down: a man reaching does not sit down to do it. For a batter
 		// with Lean > 0, never sink the pelvis to reach or the braced front knee buckles.)
+		const FVector ShortBy = Shift.GetClampedToMaxSize(40.0);
 		Shift.Z = FMath::Max(Shift.Z, Lean > 0.0 ? -0.5 : -14.0);
 		if (Reach.bScoop)
 		{
-			// Leave room to bend the knees on a wide short hop. Take the
-			// remaining reach by tipping the glove shoulder over the ball.
-			Shift.Z = FMath::Max(Shift.Z, FMath::Min(0.0, 25.0 - PelvisAt.Z));
+			// A ball on the ground is reached by folding at the hips, the back flat, and
+			// by getting the hips down only as far as an infielder does.
+			const double Floor = bBody && Pass < 2 ? (double)Reach.HipFloor : 25.0;
+			Shift.Z = FMath::Max(Shift.Z, FMath::Min(0.0, Floor - PelvisAt.Z));
 		}
 		Note.ShoulderLead = ShoulderMid.Y - PelvisAt.Y;
 		Note.GloveLean = ShoulderMid.X - PelvisAt.X;
@@ -349,9 +720,20 @@ void FBbSkeleton::Solve(const FBbStick& S, const FBbReach& Reach, TArray<FTransf
 		}
 		if (Pass == 0 && Reach.bScoop)
 		{
+			// The fold first, and the hips with it for half as much: what is still short
+			// after that, the next pass moves the body for.
 			const FVector Arm = ShoulderMid - PelvisAt;
-			const FQuat Tip = FQuat::FindBetweenVectors(Arm, Arm + Shift);
-			Dc = FQuat::Slerp(FQuat::Identity, Tip, FMath::Min(1.0, 0.35 / FMath::Max(0.001, Tip.GetAngle()))) * Dc;
+			const FQuat Tip = FQuat::FindBetweenVectors(Arm, Arm + (bBody ? ShortBy : Shift * 1.5));
+			const double Angle = Tip.GetAngle();
+			if (Angle > 1e-3)
+			{
+				// (Never the shoulders below the hips: a fielder's back is flat, his head up.)
+				const double Room = FMath::Max(0.0, FMath::Asin(FMath::Clamp(Arm.GetSafeNormal().Z, -1.0, 1.0)) - 0.04);
+				const FQuat Fold = FQuat::Slerp(FQuat::Identity, Tip, FMath::Min3(1.0, 0.75 / Angle, Room / Angle));
+				Dc = Fold * Dc;
+				Dp = FQuat::Slerp(FQuat::Identity, Fold, 0.4) * Dp;
+			}
+			continue;
 		}
 		else if (Pass == 0 && Lean > 0.0)
 		{
@@ -373,11 +755,241 @@ void FBbSkeleton::Solve(const FBbStick& S, const FBbReach& Reach, TArray<FTransf
 		PelvisAt += Shift;
 		Note.Shift += Shift;
 	}
+	Note.PelvisAt = PelvisAt;
+	Note.PelvisTurn = Dp;
+	Note.ChestTurn = Dc;
+	Note.HeadTurn = Dh;
 	for (int32 I = 0; I < N; ++I)
 	{
 		OutLocal[I] = Bones[I].Parent >= 0 ? Cs[I].GetRelativeTransform(Cs[Bones[I].Parent]) : Cs[I];
 		OutLocal[I].NormalizeRotation();
 	}
+}
+
+const TCHAR* FBbSkeleton::PartName(int32 Part)
+{
+	static const TCHAR* Names[NumParts] = { TEXT("trunk"), TEXT("head"), TEXT("thigh_l"), TEXT("thigh_r"), TEXT("shin_l"), TEXT("shin_r"),
+		TEXT("foot_l"), TEXT("foot_r"), TEXT("upper_l"), TEXT("upper_r"), TEXT("fore_l"), TEXT("fore_r"), TEXT("glove"), TEXT("hand") };
+	return Part >= 0 && Part < NumParts ? Names[Part] : TEXT("none");
+}
+
+FBbSkeleton::FBodyNote FBbSkeleton::BodyCheck() const
+{
+	// The figure's own sizes (BbFigure.cpp): a rod from A to B, RA thick at A and RB at B.
+	// A sphere is a rod with both ends at one point.
+	struct FRod
+	{
+		FVector A, B;
+		double RA, RB;
+	};
+	FRod Rods[NumParts];
+	const FVector HeadUp = Note.HeadTurn.RotateVector(FVector(0, 0, 1)), HeadFwd = Note.HeadTurn.RotateVector(FVector(0, 1, 0));
+	const FVector Skull = Note.Head + HeadUp * 9.0 + HeadFwd * 1.5;
+	Rods[EPart::Skull] = { Skull, Skull, 9.3, 9.3 };
+	for (int32 Sd = 0; Sd < 2; ++Sd)
+	{
+		Rods[ThighL + Sd] = { Note.Hip[Sd], Note.Knee[Sd], 9.4, 6.9 };
+		Rods[ShinL + Sd] = { Note.Knee[Sd], Note.Ankle[Sd], 6.3, 4.6 };
+		Rods[FootL + Sd] = { Note.Ankle[Sd] - FVector(0, 0, 3), Note.Ankle[Sd] - FVector(0, 0, 3) + Note.Toe[Sd] * 15.0, 4.2, 3.6 };
+		Rods[UpperL + Sd] = { Note.Shoulder[Sd], Note.Elbow[Sd], 5.6, 4.4 };
+		Rods[ForeL + Sd] = { Note.Elbow[Sd], Note.Wrist[Sd], 4.4, 3.1 };
+	}
+	// The glove is a pad about the pocket; the bare hand a fist's worth past the wrist.
+	const FVector Pad = Note.Wrist[0] + Note.Fingers[0] * 11.0;
+	Rods[Glove] = { Pad, Pad, 7.5, 7.5 };
+	Rods[BareHand] = { Note.Wrist[1] + Note.Fingers[1] * 3.0, Note.Wrist[1] + Note.Fingers[1] * 9.0, 3.6, 3.2 };
+	FBodyNote Out;
+	auto Deeper = [&](double Depth, int32 A, int32 B)
+	{
+		if (Depth > Out.Overlap)
+		{
+			Out.Overlap = Depth;
+			Out.PartA = A;
+			Out.PartB = B;
+		}
+	};
+	auto Pair = [&](int32 A, int32 B, double FromA = 0.0, double FromB = 0.0)
+	{
+		// (From: leave out this share of the rod at its first end, where it joins a neighbour.)
+		const FRod& P = Rods[A];
+		const FRod& Q = Rods[B];
+		const FVector PA = FMath::Lerp(P.A, P.B, FromA), QA = FMath::Lerp(Q.A, Q.B, FromB);
+		FVector OnP, OnQ;
+		FMath::SegmentDistToSegmentSafe(PA, P.B, QA, Q.B, OnP, OnQ);
+		const double LP = (P.B - P.A).Size(), LQ = (Q.B - Q.A).Size();
+		const double RP = FMath::Lerp(P.RA, P.RB, LP > 1e-3 ? (OnP - P.A).Size() / LP : 0.0);
+		const double RQ = FMath::Lerp(Q.RA, Q.RB, LQ > 1e-3 ? (OnQ - Q.A).Size() / LQ : 0.0);
+		Deeper(RP + RQ - (OnP - OnQ).Size(), A, B);
+	};
+	// The trunk is wider than it is deep: an oval about the line from the hips to the neck,
+	// turned with the hips below and the chest above.
+	const FVector Low = Note.PelvisAt - Note.PelvisTurn.RotateVector(FVector(0, 0, 1)) * 5.0;
+	const FVector Spine = Note.Neck - Low;
+	const double Tall = FMath::Max(Spine.Size(), 1.0);
+	const FVector Up = Spine / Tall;
+	auto Against = [&](int32 Part, double From)
+	{
+		const FRod& P = Rods[Part];
+		for (int32 K = 0; K <= 6; ++K)
+		{
+			const double U = FMath::Lerp(From, 1.0, K / 6.0);
+			const FVector X = FMath::Lerp(P.A, P.B, U) - Low;
+			const double R = FMath::Lerp(P.RA, P.RB, U);
+			const double H = (X | Up) / Tall;
+			if (H < 0.08 || H > 0.97)
+			{
+				continue;
+			}
+			const FQuat Turn = FQuat::Slerp(Note.PelvisTurn, Note.ChestTurn, FMath::SmoothStep(0.2, 0.8, H));
+			FVector Side = Turn.RotateVector(FVector(1, 0, 0));
+			Side = (Side - Up * (Side | Up)).GetSafeNormal(1e-6, FVector(1, 0, 0));
+			const FVector Front = Up ^ Side;
+			const double Wide = 15.4 + R, Deep = 10.6 + R;
+			const double D = FMath::Sqrt(FMath::Square((X | Side) / Wide) + FMath::Square((X | Front) / Deep));
+			Deeper((1.0 - D) * Deep, Trunk, Part);
+		}
+	};
+	for (int32 Sd = 0; Sd < 2; ++Sd)
+	{
+		const int32 Other = 1 - Sd;
+		// An arm against the trunk, the head and the legs. (The upper arm joins the trunk
+		// at the shoulder: only its far half is looked at.)
+		Against(UpperL + Sd, 0.6);
+		Against(ForeL + Sd, 0.0);
+		Against(ShinL + Sd, 0.0);
+		Against(ThighL + Sd, 0.7);
+		Pair(ForeL + Sd, EPart::Skull);
+		for (int32 Leg = 0; Leg < 2; ++Leg)
+		{
+			Pair(ForeL + Sd, ThighL + Leg);
+			Pair(ForeL + Sd, ShinL + Leg);
+			Pair(UpperL + Sd, ThighL + Leg, 0.5, 0.3);
+			Pair(Sd == 0 ? Glove : BareHand, ThighL + Leg);
+			Pair(Sd == 0 ? Glove : BareHand, ShinL + Leg);
+			Pair(EPart::Skull, ThighL + Leg, 0.0, 0.4);
+			Pair(EPart::Skull, ShinL + Leg);
+		}
+		Pair(ForeL + Sd, UpperL + Other, 0.0, 0.3);
+		// One leg against the other. (The thighs meet at the hips.)
+		Pair(ShinL + Sd, ThighL + Other, 0.0, 0.5);
+		Pair(FootL + Sd, ShinL + Other);
+		Pair(FootL + Sd, ThighL + Other, 0.0, 0.4);
+	}
+	Against(Glove, 0.0);
+	Against(BareHand, 0.0);
+	Pair(Glove, EPart::Skull);
+	Pair(BareHand, EPart::Skull);
+	Pair(Glove, ForeR);
+	Pair(Glove, UpperR, 0.0, 0.3);
+	Pair(BareHand, UpperL, 0.0, 0.3);
+	Pair(ForeL, ForeR, 0.25, 0.25);
+	Pair(ThighL, ThighR, 0.55, 0.55);
+	Pair(ShinL, ShinR);
+	Pair(FootL, FootR);
+	Out.Overlap = FMath::Max(Out.Overlap, 0.0);
+
+	// The joints, each against what a man's joint can do.
+	auto Deg = [](double Cos) { return FMath::RadiansToDegrees(FMath::Acos(FMath::Clamp(Cos, -1.0, 1.0))); };
+	auto PastBy = [&](double By, const TCHAR* What, int32 Sd)
+	{
+		if (By > 0.0)
+		{
+			++Out.Past;
+			if (By > Out.PastDeg)
+			{
+				Out.PastDeg = By;
+				Out.PastWhat = Sd < 0 ? FString(What) : FString::Printf(TEXT("%s_%s"), What, Sd == 0 ? TEXT("l") : TEXT("r"));
+			}
+		}
+	};
+	for (int32 Sd = 0; Sd < 2; ++Sd)
+	{
+		// Out from the body on this side, in the figure's left-right sense.
+		const double Outward = Sd == 0 ? 1.0 : -1.0;
+		const FVector UpperDir = (Note.Elbow[Sd] - Note.Shoulder[Sd]).GetSafeNormal(1e-6, FVector(0, 0, -1));
+		const FVector ForeDir = (Note.Wrist[Sd] - Note.Elbow[Sd]).GetSafeNormal(1e-6, UpperDir);
+		// The wrist bends about 70 degrees either way and half that to the side.
+		Out.Wrist[Sd] = Deg(ForeDir | Note.Fingers[Sd]);
+		PastBy(Out.Wrist[Sd] - 70.0, TEXT("wrist"), Sd);
+		// The forearm turns the palm a quarter turn either way from thumb up. With the
+		// elbow bent the hinge is across the arm; the palm of a thumb-up hand faces along it.
+		const FVector Hinge = UpperDir ^ ForeDir;
+		if (Note.ElbowDeg[Sd] > 35.0 && Hinge.SizeSquared() > 1e-6)
+		{
+			const FVector In = Hinge.GetSafeNormal() * (Sd == 0 ? -1.0 : 1.0);
+			const FVector Palm = (Note.PalmOut[Sd] - ForeDir * (Note.PalmOut[Sd] | ForeDir)).GetSafeNormal(1e-6, In);
+			Out.Forearm[Sd] = Deg(Palm | In);
+			PastBy(Out.Forearm[Sd] - 95.0, TEXT("forearm"), Sd);
+		}
+		// The upper arm in the chest's frame: across, forward, up.
+		const FVector U = Note.ChestTurn.UnrotateVector(UpperDir);
+		const double Lateral = U.X * Outward;
+		Out.ArmBack[Sd] = FMath::RadiansToDegrees(FMath::Asin(FMath::Clamp(-U.Y, -1.0, 1.0)));
+		Out.ArmAcross[Sd] = FMath::RadiansToDegrees(FMath::Atan2(-Lateral, FMath::Max(U.Y, 0.0)));
+		// Behind him it goes about 50 degrees with the arm down and less with it raised.
+		PastBy(Out.ArmBack[Sd] - FMath::Lerp(55.0, 40.0, FMath::Clamp(U.Z + 0.5, 0.0, 1.0)), TEXT("arm_back"), Sd);
+		// Across the chest the elbow reaches about the far nipple.
+		if (U.Y > 0.0 || Lateral < 0.0)
+		{
+			PastBy(Out.ArmAcross[Sd] - 50.0, TEXT("arm_across"), Sd);
+		}
+		// Turned about itself: carry the hanging arm's forward-pointing forearm round with
+		// the upper arm by the shortest way, and see how far the forearm is turned from it.
+		if (Note.ElbowDeg[Sd] > 25.0)
+		{
+			const FQuat Swing = FQuat::FindBetweenNormals(FVector(0, 0, -1), U);
+			const FVector Rest = Swing.RotateVector(FVector(0, 1, 0));
+			const FVector F = Note.ChestTurn.UnrotateVector(ForeDir);
+			const FVector Now = (F - U * (F | U)).GetSafeNormal(1e-6, Rest);
+			// Outward is the forearm swinging away from the middle of the body.
+			Out.ArmTurn[Sd] = FMath::RadiansToDegrees(FMath::Atan2((Rest ^ Now) | U, Rest | Now)) * Outward;
+			PastBy(Out.ArmTurn[Sd] - 175.0, TEXT("arm_turn_out"), Sd);
+			PastBy(-Out.ArmTurn[Sd] - 95.0, TEXT("arm_turn_in"), Sd);
+		}
+		PastBy(Note.ElbowDeg[Sd] - 150.0, TEXT("elbow"), Sd);
+		// The thigh in the hips' frame.
+		const FVector T = Note.PelvisTurn.UnrotateVector((Note.Knee[Sd] - Note.Hip[Sd]).GetSafeNormal(1e-6, FVector(0, 0, -1)));
+		Out.HipFlex[Sd] = FMath::RadiansToDegrees(FMath::Atan2(T.Y, -T.Z));
+		Out.HipOut[Sd] = FMath::RadiansToDegrees(FMath::Asin(FMath::Clamp(T.X * Outward, -1.0, 1.0)));
+		PastBy(Out.HipFlex[Sd] - 125.0, TEXT("hip_flex"), Sd);
+		PastBy(-Out.HipFlex[Sd] - 30.0, TEXT("hip_back"), Sd);
+		PastBy(Out.HipOut[Sd] - 55.0, TEXT("hip_out"), Sd);
+		PastBy(-Out.HipOut[Sd] - 30.0, TEXT("hip_across"), Sd);
+		PastBy(Note.KneeDeg[Sd] - 150.0, TEXT("knee"), Sd);
+		// The foot against the shin, and the toe against the way the knee points.
+		const FVector Shin = (Note.Ankle[Sd] - Note.Knee[Sd]).GetSafeNormal(1e-6, FVector(0, 0, -1));
+		Out.Ankle[Sd] = Deg(-(Shin | Note.Toe[Sd]));
+		PastBy(60.0 - Out.Ankle[Sd], TEXT("ankle_up"), Sd);
+		PastBy(Out.Ankle[Sd] - 145.0, TEXT("ankle_down"), Sd);
+		const FVector ThighDir = (Note.Knee[Sd] - Note.Hip[Sd]).GetSafeNormal(1e-6, FVector(0, 0, -1));
+		FVector KneeFwd = ThighDir - Shin;
+		KneeFwd = KneeFwd - Shin * (KneeFwd | Shin);
+		const FVector ToeFlat = Note.Toe[Sd] - Shin * (Note.Toe[Sd] | Shin);
+		if (Note.KneeDeg[Sd] > 20.0 && KneeFwd.Normalize() && ToeFlat.SizeSquared() > 0.04)
+		{
+			Out.ToeTurn[Sd] = Deg(KneeFwd | ToeFlat.GetSafeNormal());
+			PastBy(Out.ToeTurn[Sd] - 55.0, TEXT("toe_turn"), Sd);
+		}
+	}
+	// The chest against the hips.
+	{
+		const FQuat Rel = Note.PelvisTurn.Inverse() * Note.ChestTurn;
+		const FVector Fwd = Rel.RotateVector(FVector(0, 1, 0)), UpC = Rel.RotateVector(FVector(0, 0, 1));
+		Out.SpineBend = FMath::RadiansToDegrees(FMath::Atan2(UpC.Y, UpC.Z));
+		Out.SpineSide = FMath::RadiansToDegrees(FMath::Asin(FMath::Clamp(UpC.X, -1.0, 1.0)));
+		// The turn about the spine, with the bend taken out.
+		const FQuat Unbend = FQuat::FindBetweenNormals(UpC, FVector(0, 0, 1));
+		const FVector Flat = Unbend.RotateVector(Fwd);
+		Out.SpineTurn = FMath::RadiansToDegrees(FMath::Atan2(-Flat.X, Flat.Y));
+		PastBy(FMath::Abs(Out.SpineTurn) - 55.0, TEXT("spine_turn"), -1);
+		PastBy(Out.SpineBend - 80.0, TEXT("spine_bend"), -1);
+		PastBy(-Out.SpineBend - 30.0, TEXT("spine_back"), -1);
+		PastBy(FMath::Abs(Out.SpineSide) - 40.0, TEXT("spine_side"), -1);
+		const FVector HeadIn = Note.ChestTurn.UnrotateVector(HeadFwd);
+		Out.NeckTurn = Deg(HeadIn.Y);
+		PastBy(Out.NeckTurn - 85.0, TEXT("neck"), -1);
+	}
+	return Out;
 }
 
 namespace
@@ -1298,18 +1910,17 @@ FBbStick BbMotion::Field(const FFieldIn& In, const FBbSkeleton& Skel, const FBbM
 		FBbStick G;
 		// (One over his head he goes up for: BbMotion::JumpForCm.)
 		const double Jump = JumpForCm(In.GloveAt.Z);
-		G.Pelvis = { Dir.X * 18.0 * Far, 2.0 + Dir.Y * 18.0 * Far - 14.0 * Low, 96.0 - 58.0 * Low - 4.0 * Far + Jump };
-		G.ChestFwd = FVector(Dir.X * 0.6, 0.6 + Dir.Y * 0.6, -0.15 - 1.7 * Low + 0.3 * High);
-		G.ChestUp = FVector(Dir.X * 0.3 * Far, 0.2 + 1.0 * Low + Dir.Y * 0.3 * Far, 1.0);
-		if (In.bCharging)
-		{
-			// Keep the hips off the heels. Fold from the waist instead of
-			// dropping onto the back knee while the free foot swings through.
-			G.Pelvis.Z += 18.0 * Low;
-			G.PelvisFwd.Z = -1.65 * Low;
-			G.PelvisUp.Y = 1.65 * Low;
-			G.ChestFwd.Z -= 1.35 * Low;
-		}
+		// For a ball on the ground his hips come down about to his knees and no lower, and go
+		// back behind his heels; he folds at them until his back is flat and his shoulders are
+		// over the ball, the glove out in front of his face (Vizquel, Kikuchi, Sakamoto and a
+		// Baltimore shortstop in slow motion, player-visuals §10). On the run he stays higher.
+		const double HipLow = In.bCharging ? 33.0 : 36.0;
+		G.Pelvis = { Dir.X * 18.0 * Far, 2.0 + Dir.Y * 18.0 * Far - (In.bCharging ? 17.0 : 22.0) * Low, 96.0 - HipLow * Low - 4.0 * Far + Jump };
+		G.ChestFwd = FMath::Lerp(FVector(Dir.X * 0.6, 0.6 + Dir.Y * 0.6, -0.15 + 0.3 * High), FVector(0.0, 0.16, -1.0), Low);
+		G.ChestUp = FMath::Lerp(FVector(Dir.X * 0.3 * Far, 0.2 + Dir.Y * 0.3 * Far, 1.0), FVector(0.0, 1.0, 0.16), Low);
+		G.PelvisFwd = FVector(0.0, 1.0, -2.4 * Low);
+		G.PelvisUp = FVector(0.0, 2.4 * Low, 1.0);
+		OutReach.HipFloor = float(96.0 - HipLow - 6.0);
 		// Reach across the body with the glove shoulder. The hips stay
 		// more open to the next step, with the spine taking the difference.
 		const double Across = FMath::Clamp(-In.GloveAt.X / 45., -1., 1.);
@@ -1320,18 +1931,21 @@ FBbStick BbMotion::Field(const FFieldIn& In, const FBbSkeleton& Skel, const FBbM
 		G.PelvisUp = HipTurn.RotateVector(G.PelvisUp);
 		G.ChestFwd = ShoulderTurn.RotateVector(G.ChestFwd);
 		G.ChestUp = ShoulderTurn.RotateVector(G.ChestUp);
-		const double Wide = 14.0 + 14.0 * Low;
-		G.Ankle[L] = { Wide, 0, Jump };
-		G.Ankle[R] = { -Wide, -4, Jump };
+		// (A wide base for a low one, the glove-side foot a little ahead.)
+		const double Wide = 14.0 + 21.0 * Low;
+		G.Ankle[L] = { Wide, 5.0 * Low, Jump };
+		G.Ankle[R] = { -Wide, -4 - 4.0 * Low, Jump };
 		if (Jump > 0.0)
 		{
 			G.Toe[L] = G.Toe[R] = FVector(0.0, 1.0, -FMath::Min(Jump / 15.0, 1.2));
 		}
+		G.Toe[L].X += 0.3 * Low;
+		G.Toe[R].X -= 0.3 * Low;
 		const int32 Near = Dir.X >= 0.0 ? L : R;
 		G.Ankle[Near] += FVector(Dir.X, Dir.Y, 0.0) * (45.0 * Far);
 		G.Toe[Near] = FVector(Dir.X * Far, 1.0 - Far + Dir.Y * Far, 0.0).GetSafeNormal(1e-6, FVector(0, 1, 0));
-		G.Knee[L] = { 0.3, 1, 0 };
-		G.Knee[R] = { -0.3, 1, 0 };
+		G.Knee[L] = { 0.3 + 0.3 * Low, 1, 0 };
+		G.Knee[R] = { -0.3 - 0.3 * Low, 1, 0 };
 		G.Knee[Near] = FMath::Lerp(G.Knee[Near], FVector(Dir.X, Dir.Y, 0.0), 0.7 * Far);
 		G.Wrist[L] = { -4, 34, -20 };
 		G.Elbow[L] = { 1, -0.2, -0.8 };
@@ -1340,12 +1954,16 @@ FBbStick BbMotion::Field(const FFieldIn& In, const FBbSkeleton& Skel, const FBbM
 		G.Ankle[R].Y -= Back;
 		// The bare hand beside the glove for a ball in front of him, out of the way otherwise.
 		const double Two = (1.0 - Far) * (1.0 - High);
-		G.Wrist[R] = FMath::Lerp(FVector(-6, 6, -50), FVector(4, 30, -28 - 14 * Low), Two);
+		// (Bent over a ground ball, "in front of the chest" is toward the ground: the bare hand
+		// rides just above and beside the glove, ready to cover the ball.)
+		G.Wrist[R] = FMath::Lerp(FVector(-6, 6, -50), FMath::Lerp(FVector(4, 30, -28), FVector(-7, 37, 3), Low), Two);
 		if (In.bCharging)
 		{
-			G.Wrist[R] = Facing(G.ChestFwd, G.ChestUp).UnrotateVector(FVector(3, 5, -39));
+			// On the run the bare hand hangs ahead of that hip, the elbow behind it, ready to
+			// come to the glove: not parked on the hip with the elbow in the air.
+			G.Wrist[R] = Facing(G.ChestFwd, G.ChestUp).UnrotateVector(FVector(-5, 17, -45));
 		}
-		G.Elbow[R] = { -1, -0.3, -0.5 };
+		G.Elbow[R] = In.bCharging ? Facing(G.ChestFwd, G.ChestUp).UnrotateVector(FVector(-0.5, -1, 0.1)) : FVector(-1, -0.3, -0.5);
 		// The glove's fingers point away from his middle: up above the belt, down below it,
 		// out to the side for a wide one.
 		const FVector From(In.GloveAt.X, 0.0, In.GloveAt.Z - 100.0);
@@ -1446,7 +2064,7 @@ FBbStick BbMotion::Field(const FFieldIn& In, const FBbSkeleton& Skel, const FBbM
 			{
 				const FVector Go = Need.GetSafeNormal() * FMath::Min(Short, 90.0);
 				const double Up = FMath::Max(Go.Z, 0.0), Down = FMath::Max(-Go.Z, 0.0);
-				G.Pelvis += FVector(Go.X, Go.Y, Up - FMath::Min(Down, FMath::Max(G.Pelvis.Z - (In.bCharging ? 51.0 : 34.0), 0.0)));
+				G.Pelvis += FVector(Go.X, Go.Y, Up - FMath::Min(Down, FMath::Max(G.Pelvis.Z - (96.0 - HipLow - 4.0), 0.0)));
 				G.Ankle[Near] += FVector(Go.X, Go.Y, 0.0);
 				// He rises on his toes for a little of it, before his feet leave the ground:
 				// a ball within a stretch of his reach is not a jump (the owner's play 83).
@@ -1458,6 +2076,7 @@ FBbStick BbMotion::Field(const FFieldIn& In, const FBbSkeleton& Skel, const FBbM
 		OutPocket = Point;
 		G.Fingers[L] = OutPocket;
 		OutReach.At[L] = In.GloveAt - Point * BallInMittCm;
+		OutReach.PocketCm = BallInMittCm;
 		OutReach.Weight[L] = (float)(FMath::Clamp((double)In.Glove, 0.0, 1.0) * (1.0 - Throw));
 		OutReach.bScoop = In.GloveAt.Z < 45.0 && In.Bag == 0.f;
 		const FBbStick Standing = S;
@@ -1966,6 +2585,7 @@ FBbStick BbMotion::Dive(float Since, float UpIn, const FVector& GloveAt, float G
 		S.Fingers[L] = FMath::Lerp(S.Fingers[L], Point, W);
 		OutReach.At[L] = GloveAt - Point * BallInMittCm;
 		OutReach.Weight[L] = (float)W;
+		OutReach.PocketCm = BallInMittCm;
 		// A ball farther off than his arm: he is that much farther on his way to it (the
 		// sim has the ball in his glove first and his body travelling after).
 		const double Lean = FMath::Clamp(GloveAt.Y - 100.0, 0.0, 60.0) * W;

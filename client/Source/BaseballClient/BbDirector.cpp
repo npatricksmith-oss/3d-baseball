@@ -506,6 +506,7 @@ void ABbDirector::BeginPlay()
 		bSideCut = Cut != 0;
 	}
 	bStagingLog = FParse::Param(Cmd, TEXT("BbStagingLog"));
+	bStiffBody = FParse::Param(Cmd, TEXT("BbStiffBody"));
 	bFootLog = FParse::Param(Cmd, TEXT("BbFootLog"));
 	bMotionShots = FParse::Param(Cmd, TEXT("BbMotionShots"));
 	bSwingLineup = FParse::Param(Cmd, TEXT("BbSwingLineup"));
@@ -2441,12 +2442,14 @@ void ABbDirector::NoteCatches()
 					}
 					const FVector BallOffset = N.At - N.Center;
 					const double Side = (BallOffset | Across) < -8.0 ? -1.0 : 1.0;
-					const double Wide = FMath::Clamp(FMath::Abs(BallOffset | Across) * 0.5, 18.0, 36.0);
-					const double Depth = FMath::Clamp((BallOffset | Along) - 28.0, -42.0, 30.0);
+					// A wide base, and the ball out in front of the toes where he can see it
+					// into the glove: not between his feet (Vizquel, Sakamoto, Kikuchi).
+					const double Wide = FMath::Clamp(FMath::Abs(BallOffset | Across) * 0.5 + 12.0, 30.0, 42.0);
+					const double Depth = FMath::Clamp((BallOffset | Along) - 48.0, -58.0, 30.0);
 					N.SupportFoot = Side > 0 ? 0 : 1;
 					N.Support = N.Center + Across * (Wide * Side) + Along * Depth;
-					N.PreviousStep -= Across * (17 * Side);
-					N.NextStep -= Across * (17 * Side);
+					N.PreviousStep -= Across * (24 * Side);
+					N.NextStep -= Across * (24 * Side);
 				}
 				Catches.Add(N);
 				if (bStagingLog)
@@ -4981,7 +4984,79 @@ void ABbDirector::PoseFigure(int32 Slot, const BbActor& A, const BbFrame& Frame,
 			{
 				Dressed->SetGrip(Close, Curl);
 			}
+			// A fielder's joints keep to a man's range and his arms stay out of his body.
+			const bool bLimits = !bStiffBody && (St.Motion == 4 || St.Motion == 5);
+			Reach.bBody = bLimits;
+			Reach.Handoff = Reach.Weight[1] == 0.f && !Reach.Palm.IsNearlyZero() ? Meet : 0.f;
 			Skel.Solve(S, Reach, Coded->PoseLocal, Hold, Wrist);
+			St.HipLag = 0.f;
+			if (bLimits && St.Motion == 4)
+			{
+				// His hips have mass. They follow where the pose has them, at the pose's own
+				// speed, but are never pulled harder than about eight g: where the pose would
+				// (the legs handed back to the run in a tenth of a second, a reach let go,
+				// one pose's weight switched for another's) they keep the speed they had and
+				// are brought round over the next few frames, never more than a hand's width
+				// off. The glove and the throwing hand still go where the sim has the ball:
+				// the arms take up the difference, and only if they cannot does the body move
+				// for them. A planted leg is never stretched for it.
+				const FVector Want = Skel.Note.PelvisAt;
+				const float Clock = bReset ? ResetTime : PlayTime;
+				const float Dt = Clock - St.HipT;
+				if (Dt <= 0.f || Dt > 0.05f || St.bHipReset != bReset || MotionShown < 0.02f)
+				{
+					St.Hip = Want;
+					St.HipVel = FVector::ZeroVector;
+				}
+				else
+				{
+					const FVector WantVel = (Want - St.HipWas) / Dt;
+					const int32 Steps = FMath::Max(1, FMath::CeilToInt32(Dt / 0.004f));
+					const double H = Dt / Steps, Rate = 30.0, Most = 8000.0, Far = 8.0;
+					for (int32 K = 0; K < Steps; ++K)
+					{
+						const FVector Now = FMath::Lerp(St.HipWas, Want, double(K + 1) / Steps);
+						const FVector Pull = ((Now - St.Hip) * (Rate * Rate) + (WantVel - St.HipVel) * (2.0 * Rate)).GetClampedToMaxSize(Most);
+						St.HipVel += Pull * H;
+						St.Hip += St.HipVel * H;
+					}
+					const FVector Gap = St.Hip - Want;
+					if (Gap.SizeSquared() > Far * Far)
+					{
+						St.Hip = Want + Gap.GetClampedToMaxSize(Far);
+						St.HipVel = WantVel;
+					}
+				}
+				St.HipWas = Want;
+				St.HipT = Clock;
+				St.bHipReset = bReset;
+				const FVector Off = St.Hip - Want;
+				if (Off.SizeSquared() > 0.01)
+				{
+					// (As much of it as leaves both legs able to reach their shoes. What the
+					// solver moves the body for a reach, it works out again from there.)
+					const FVector Posed = S.Pelvis;
+					const double Short = FMath::Max(Skel.Note.LegShort[0], Skel.Note.LegShort[1]);
+					double Part = 1.0;
+					for (int32 K = 0; K < 4; ++K)
+					{
+						Part = K < 3 ? Part : 0.0;
+						S.Pelvis = Posed + Off * Part;
+						Skel.Solve(S, Reach, Coded->PoseLocal, Hold, Wrist);
+						if (K == 3 || FMath::Max(Skel.Note.LegShort[0], Skel.Note.LegShort[1]) <= Short + 0.3)
+						{
+							break;
+						}
+						Part *= 0.5;
+					}
+					St.HipLag = (float)(FMath::SmoothStep(0.1, 0.6, Off.Size()) * FMath::Min(1.0, Part * 4.0));
+				}
+			}
+			if (bLimits)
+			{
+				// The ball rides where the glove's fingers came to point.
+				Pocket = Skel.Note.Fingers[0];
+			}
 			if (Meet > 0.f && Reach.Weight[1] == 0.f && !Reach.Palm.IsNearlyZero())
 			{
 				// Follow the solved pocket without moving the receiving shoulder.
@@ -4990,6 +5065,10 @@ void ABbDirector::PoseFigure(int32 Slot, const BbActor& A, const BbFrame& Frame,
 				Reach.Past[1] = BbMotion::BallInHandCm;
 				Reach.bTransfer = true;
 				Skel.Solve(S, Reach, Coded->PoseLocal, Hold, Wrist);
+				if (bLimits)
+				{
+					Pocket = Skel.Note.Fingers[0];
+				}
 				if (bStagingLog)
 				{
 					const FVector PocketAt = Wrist[0] + Pocket * BbMotion::BallInMittCm;
@@ -5022,6 +5101,53 @@ void ABbDirector::PoseFigure(int32 Slot, const BbActor& A, const BbFrame& Frame,
 			{
 				UE_LOG(LogBb, Display, TEXT("BB_GRIP play=%u agent=0x%03x t=%.3f close=%.3f curl=%.3f transfer=%.3f"),
 					Current.Info.play_index, A.agent, PlayTime, Close, Curl, ToHand);
+			}
+			if (bStagingLog && !bReset && MotionShown > 0.5f && (St.Motion == 1 || St.Motion == 4))
+			{
+				// The body check: parts passing through one another and joints past their range.
+				const FBbSkeleton::FBodyNote Body = Skel.BodyCheck();
+				if (Body.Overlap > 1.5 || Body.Past > 0)
+				{
+					UE_LOG(LogBb, Display, TEXT("BB_BODY play=%u agent=0x%03x t=%.3f motion=%d catch_dt=%.3f throw_t=%.3f overlap_cm=%.1f parts=%s/%s past=%d worst=%s by=%.0f lower=%.2f"),
+						Current.Info.play_index, A.agent, PlayTime, St.Motion, In.bCatch ? In.CatchDt : -9.f, In.bThrow ? In.ThrowT : -9.f,
+						Body.Overlap, FBbSkeleton::PartName(Body.PartA), FBbSkeleton::PartName(Body.PartB), Body.Past,
+						Body.Past > 0 ? *Body.PastWhat : TEXT("none"), Body.PastDeg, Coded->LowerWeight);
+				}
+			}
+			if (bStagingLog && !bReset && St.Motion == 4 && (In.bCatch || In.bThrow))
+			{
+				// How the heavy parts move on the field: a body does not change its speed at once.
+				const FVector Now[5] = { Own.TransformPosition(Skel.Note.PelvisAt), Own.TransformPosition(0.5 * (Skel.Note.Shoulder[0] + Skel.Note.Shoulder[1])),
+					Own.TransformPosition(Wrist[0]), Own.TransformPosition(Wrist[1]), Own.GetLocation() };
+				const float Dt = PlayTime - St.WasT;
+				if (Dt > 0.004f && Dt < 0.05f)
+				{
+					FVector Vel[5];
+					double Mps[5], Mps2[5];
+					for (int32 K = 0; K < 5; ++K)
+					{
+						Vel[K] = (Now[K] - St.Was[K]) / Dt;
+						Mps[K] = Vel[K].Size() / 100.0;
+						Mps2[K] = St.WasFrames > 0 ? (Vel[K] - St.WasVel[K]).Size() / Dt / 100.0 : 0.0;
+						St.WasVel[K] = Vel[K];
+					}
+					++St.WasFrames;
+					UE_LOG(LogBb, Display, TEXT("BB_MOVE play=%u agent=0x%03x t=%.3f catch_dt=%.3f throw_t=%.3f hips_mps=%.2f hips_mps2=%.0f chest_mps=%.2f chest_mps2=%.0f glove_mps=%.2f glove_mps2=%.0f hand_mps=%.2f hand_mps2=%.0f hip_z=%.1f lower=%.2f spot_mps2=%.0f shift_cm=%.1f pose=(%.1f,%.1f,%.1f) pushed=%.1f/%.1f swung=%.0f eased=%.0f clip_z=%.1f lag=%.2f"),
+						Current.Info.play_index, A.agent, PlayTime, In.bCatch ? In.CatchDt : -9.f, In.bThrow ? In.ThrowT : -9.f,
+						Mps[0], Mps2[0], Mps[1], Mps2[1], Mps[2], Mps2[2], Mps[3], Mps2[3], Skel.Note.PelvisAt.Z, Coded->LowerWeight,
+						Mps2[4], Skel.Note.Shift.Size(), S.Pelvis.X, S.Pelvis.Y, S.Pelvis.Z, Skel.Note.Pushed[0], Skel.Note.Pushed[1],
+						Skel.Note.ElbowSwung[0], Skel.Note.WristEased[0],
+						Coded->bClipPelvis ? Coded->ClipPelvis.GetLocation().Z : -1.0, St.HipLag);
+				}
+				else
+				{
+					St.WasFrames = 0;
+				}
+				for (int32 K = 0; K < 5; ++K)
+				{
+					St.Was[K] = Now[K];
+				}
+				St.WasT = PlayTime;
 			}
 			if ((bStagingLog || bPitchStripActive) && !bReset && (St.Motion == 1 || (St.Motion == 4 && In.bThrow)))
 			{
@@ -5266,6 +5392,8 @@ void ABbDirector::PoseFigure(int32 Slot, const BbActor& A, const BbFrame& Frame,
 		// supply their own ground contacts. Only correct the gait clips.
 		Coded->Stride.SolvedPelvis = St.Motion == 4 && In.bCatch
 			? FMath::SmoothStep(-0.32f, -0.12f, In.CatchDt) * (1 - FMath::SmoothStep(0.245f, 0.35f, In.CatchDt)) : 0.f;
+		// (Hips being carried to where the clip has them are the pose's until they arrive.)
+		Coded->Stride.SolvedPelvis = FMath::Max(Coded->Stride.SolvedPelvis, St.Motion == 4 ? St.HipLag : 0.f);
 		Coded->Stride.Agent = A.agent;
 		Coded->Stride.World = C->GetComponentTransform();
 		Coded->Stride.Time = bReset ? ResetTime : PlayTime;
@@ -6369,7 +6497,7 @@ void ABbDirector::Tick(float DeltaSeconds)
 						{
 							// The pitcher takes the ball thrown back to him.
 							const float Dt = ResetTime - (ResetThrowAt + ResetFlight);
-							if (Dt >= -0.45f && Dt <= GloveInS + 0.03f)
+							if (Dt >= -0.45f && Dt <= CatchDoneS)
 							{
 								In.bCatch = true;
 								In.CatchDt = Dt;
@@ -6520,7 +6648,7 @@ void ABbDirector::Tick(float DeltaSeconds)
 							// Get the glove out of the sprint arm swing a stride
 							// before a scoop, without reaching early for a fly.
 							const float Prepare = N.SupportFoot != INDEX_NONE ? 0.65f : 0.45f;
-							if (N.Agent == A.agent && Dt >= -Prepare && (Dt <= GloveInS + 0.03f || N.bFinishFirst) && (!In.bCatch || FMath::Abs(Dt) < FMath::Abs(In.CatchDt)))
+							if (N.Agent == A.agent && Dt >= -Prepare && (Dt <= CatchDoneS || N.bFinishFirst) && (!In.bCatch || FMath::Abs(Dt) < FMath::Abs(In.CatchDt)))
 							{
 								In.bCatch = true;
 								In.CatchDt = Dt;
