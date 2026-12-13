@@ -40,6 +40,18 @@ def check(log):
         if not gaps or max(gaps) > 2:
             sys.exit(f"{agent} missed the glove pocket during transfer: {gaps}")
         print(f"{agent} maximum handoff gap {max(gaps)} cm")
+        # The hips must drive forward as the rear leg extends. A planted
+        # shoe alone also passes for a throw made entirely with the arm.
+        drive = rows("DRIVE")
+        if not drive:
+            sys.exit(f"Missing lower-body samples for {agent}")
+        load = min(drive, key=lambda p: abs(float(p["t"]) + .215))
+        push = min(drive, key=lambda p: abs(float(p["t"]) + .075))
+        let_go = min(drive, key=lambda p: abs(float(p["t"])))
+        if (float(load["rear_bend"]) - float(push["rear_bend"]) < 20
+                or float(let_go["hips"]) - float(load["hips"]) < 25
+                or float(let_go["hip_z"]) - float(load["hip_z"]) < 6):
+            sys.exit(f"{agent} missing drive through the throw")
         poses = rows("FIELDTHROW")
         releases = rows("LETGO")
         if not releases or not poses:

@@ -387,8 +387,16 @@ private:
 		 *  QuickNearCm or less to the next man to take the ball, none from QuickFarCm. */
 		float Quick = 0.f;
 		// World positions on his recorded route, independent of frame rate and yaw.
-		FVector Gather, Drive, Plant, Recover;
+		FVector Gather, Drive, Plant, ReleaseFoot, Recover;
 		bool bSteps = false, bHop = false, bFlip = false;
+		// The replay records the release over the original fielding spot.
+		// Carry the visible release with the stride and rejoin the flight
+		// before the receiver reaches for the ball.
+		FVector Advance = FVector::ZeroVector;
+		FVector RunOut = FVector::ZeroVector; // Body offset at the end of the step.
+		static constexpr double HopCm = 155.; // Gather to ball at release.
+		static constexpr double HopTravelCm = 130.; // Gather to hips after follow-through.
+		float RejoinAt = 0.f;
 		float Run = 0.f;
 	};
 	TArray<FThrowNote> Throws;
