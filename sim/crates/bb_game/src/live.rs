@@ -4273,7 +4273,8 @@ fn closed_gap(pos: Vec3, vel: Vec3, a: &FielderAttrs, goal: Vec3, t: f64, reach:
         let u = vel.dot(to) / d;
         (u, (vel - to * (u / d)).norm())
     };
-    let (vmax, tau, a1) = (a.speed, a.tau_a, a.a_lat);
+    let vmax = if d < 1e-9 { a.speed } else { a.speed - back_loss(a, pos, to * (1.0 / d)) };
+    let (tau, a1) = (a.tau_a, a.a_lat);
     if w < 1e-6 {
         return d - reach - run_dist_from(t, u, vmax, tau);
     }
@@ -4300,6 +4301,25 @@ fn closed_gap(pos: Vec3, vel: Vec3, a: &FielderAttrs, goal: Vec3, t: f64, reach:
     let u_end = (u + a1 * t_turn).min(vmax.max(u));
     let left = m::hypot((d - toward(t_turn)).max(0.0), w * w / (2.0 * BRAKE));
     left - reach - run_dist_from(t - t_turn, u_end, vmax, tau)
+}
+
+/// Straight back starts this far off the line from home through him, and the full loss is
+/// reached this far in (degrees; Statcast's "going back" is ±30° about straight back, and no
+/// other direction differs; the 15° edge keeps his top speed continuous) [E, edge].
+const BACK_FULL_DEG: f64 = 30.0;
+const BACK_EDGE_DEG: f64 = 45.0;
+
+/// The top speed a fielder at `pos` loses running along `dir` (level unit vector): his
+/// [`FielderAttrs::back_slow`] within `BACK_FULL_DEG` of straight away from home plate, none
+/// past `BACK_EDGE_DEG`, linear in the cosine between (agent-models §5.3, "going back").
+pub(crate) fn back_loss(a: &FielderAttrs, pos: Vec3, dir: Vec3) -> f64 {
+    let r = m::hypot(pos.x, pos.y);
+    if a.back_slow == 0.0 || r < 1e-6 {
+        return 0.0;
+    }
+    let cos = (dir.x * pos.x + dir.y * pos.y) / r;
+    let (c_full, c_edge) = (BACK_FULL_DEG.to_radians().cos(), BACK_EDGE_DEG.to_radians().cos());
+    a.back_slow * ((cos - c_edge) / (c_full - c_edge)).clamp(0.0, 1.0)
 }
 
 /// The fastest a fielder may come at a wall `dist` away (his body's clearance), m/s: what he
@@ -4775,7 +4795,8 @@ fn step_toward(pos: Vec3, vel: Vec3, target: Vec3, a: &FielderAttrs, early: bool
         return (pos + vel * DT, vel);
     }
     let dir = to * (1.0 / d);
-    let mut want = if early { a.speed.min(m::sqrt(2.0 * BRAKE * (d - margin).max(0.0))) } else { a.speed };
+    let top = a.speed - back_loss(a, pos, dir);
+    let mut want = if early { top.min(m::sqrt(2.0 * BRAKE * (d - margin).max(0.0))) } else { top };
     if arrive.is_finite() {
         // He takes the ball as it comes within the reach he plans with (`REACH` × 0.7, as the
         // plan times the take), so he is down to `arrive` there. (Braked to it at his full
@@ -13601,6 +13622,9 @@ mod tests {
     // 2026-12-13, grass rolling resistance 0.28 → 0.10 (physics-spec §9.1): the ball now rolls
     // much farther, so the same premises need slower balls: near 10 → 8.0 m/s (standing take
     // 1.81 s; at 10 it is 3.49 s, past the window), mid 10.8 → 8.2, far 15 → 11 (4.41 s).
+    // 2026-12-13, outfielders 1 ft/s slower going straight back (agent-models §5.3): he chases
+    // this ball going back, so mid 8.2 → 8.1 m/s (at 8.2 the standing take, 2.17 s, is at the
+    // window's far edge).
     #[test]
     fn a_dive_at_a_ground_ball_pays_only_when_its_expected_cost_beats_his_standing_take() {
         let near = grounder_beside_cf(8.0);
@@ -13610,7 +13634,7 @@ mod tests {
         assert!(dive.is_some() && ts > DIVE_GETUP_S && ts < 2.7, "fixture: standing take {ts:.2} s away, beyond the get-up");
         assert!(near.dive_gains(CF, DIVE_GETUP_S), "fixture: the get-up alone lets him go");
         assert!(!near.dive_pays(CF), "he dove at a ball he would have on his feet {ts:.2} s from now");
-        let mid = grounder_beside_cf(8.2);
+        let mid = grounder_beside_cf(8.1);
         let p = mid.f[CF].belief.clone().unwrap();
         let (stand, dive) = mid.intercept_scan(CF, &p);
         let (ts, td) = (stand.expect("fixture: a standing take").0 - mid.t, dive.expect("fixture: a dive point").0 - mid.t);

@@ -55,6 +55,13 @@ pub struct FielderAttrs {
     /// How hard he commits to his read before he has seen the ball off the bat (1: as the
     /// odds justify; 0: he waits, no jump), [E].
     pub jump_gain: f64,
+    /// Top speed he loses running straight back (away from home plate), m/s (agent-models
+    /// §5.3, "going back"): he turns and runs with his head turned back to the ball.
+    /// Outfielders: Statcast's 1 ft/s (Tango, MLB.com 2017, "Catch Probability updated to
+    /// include direction": catch rates going back, ±30° about straight back, match the other
+    /// directions' with the fielder one foot per second slower; no other direction differs).
+    /// Infielders 0 [E: not measured].
+    pub back_slow: f64,
     /// The hand he throws with; his glove is on the other (not graded).
     pub throws: bb_observe::Hand,
     /// Configurable A4 option/observation thresholds [E] (agent-models §5.5–5.7).
@@ -142,6 +149,10 @@ pub const IF_REACTION_S: f64 = 0.15;
 /// & Smith 2025); the catcher keeps the same value until a source says otherwise.
 pub const BATTERY_REACTION_S: f64 = 0.25;
 
+/// An outfielder's top-speed loss going straight back, m/s: Statcast's one foot per second
+/// ([`FielderAttrs::back_slow`]; docs/calibration/2026-12-13-too-few-doubles.md).
+pub const BACK_SLOW_OF_MPS: f64 = 0.3048;
+
 impl FielderAttrs {
     pub fn average(pos: usize) -> Self {
         // `pos` is the zero-based index used everywhere (P0 C1 1B2 2B3 3B4 SS5 LF6 CF7 RF8).
@@ -188,6 +199,7 @@ impl FielderAttrs {
             swing_sigma: bat_read_sigma(BAT_READ_TIME_SIGMA_50_S),
             lead_sigma: LEAD_READ_TIME_SIGMA_50_S,
             jump_gain: 1.0,
+            back_slow: if outfield { BACK_SLOW_OF_MPS } else { 0.0 },
             throws: bb_observe::Hand::Right,
             throw_choice: bb_agents::throwing::ChoiceParams::default(),
             tag_apply_s: 0.25,

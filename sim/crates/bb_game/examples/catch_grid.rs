@@ -13,7 +13,7 @@ fn main() {
     let a: Vec<String> = std::env::args().skip(1).collect();
     let first: u64 = a.first().and_then(|s| s.parse().ok()).unwrap_or(0);
     let games: u64 = a.get(1).and_then(|s| s.parse().ok()).unwrap_or(300);
-    println!("seed,play,opp_s,dist_ft,hang_s,caught,catcher,how,gap_m,dove,wall_first,jump_ft,dir_deg,carry_ft,of_pos");
+    println!("seed,play,opp_s,dist_ft,hang_s,caught,catcher,how,gap_m,dove,wall_first,jump_ft,dir_deg,carry_ft,of_pos,catch_z,fence_gap_ft");
     for seed in first..first + games {
         let mut g = bb_game::game::Game::new(seed, true);
         while let Some(step) = g.step_pitch() {
@@ -41,7 +41,7 @@ fn main() {
             };
             let dist_ft = (at.x - dx).hypot(at.y - dy) / 0.3048;
             let catch = step.rules_events.iter().find_map(|e| if let Event::Catch { fielder } = e { Some(*fielder) } else { None });
-            let (mut how, mut gap, mut catcher) = ("", f64::NAN, 0u16);
+            let (mut how, mut gap, mut catcher, mut catch_z) = ("", f64::NAN, 0u16, f64::NAN);
             if let Some(fid) = catch {
                 if let Some(&(ts, who)) = step.viz.secured.first() {
                     catcher = who & 0x7F;
@@ -51,6 +51,7 @@ fn main() {
                     let ball = step.viz.batted.iter().rev().find(|s| s[0] <= ts + 1e-9);
                     if let (Some(b), Some(p)) = (body, ball) {
                         gap = (b.x - p[1]).hypot(b.y - p[2]);
+                        catch_z = p[3];
                     }
                     how = if dove { "dive" } else if gap > bb_game::live::REACH_M + 1e-6 { "stretch" } else { "stand" };
                 }
@@ -68,8 +69,11 @@ fn main() {
                 bb_math::m::atan2(hx * by - hy * bx, hx * bx + hy * by).to_degrees().abs()
             };
             let carry_ft = dx.hypot(dy) / 0.3048;
+            // Projected landing (or wall touch) less the fence at that field angle, ft (2026-12-13:
+            // Statcast's wall ball is within 8 ft of the wall).
+            let fence_gap_ft = (dx.hypot(dy) - bb_physics::ground::Field::default().fence_at(bb_math::m::atan2(dx, dy))) / 0.3048;
             println!(
-                "{seed},{},{:.3},{dist_ft:.1},{:.3},{},{catcher},{how},{gap:.3},{},{},{jump_ft:.1},{dir_deg:.1},{carry_ft:.1},{}",
+                "{seed},{},{:.3},{dist_ft:.1},{:.3},{},{catcher},{how},{gap:.3},{},{},{jump_ft:.1},{dir_deg:.1},{carry_ft:.1},{},{catch_z:.3},{fence_gap_ft:.1}",
                 step.play,
                 t_down - t_rel,
                 t_down - t_contact,
