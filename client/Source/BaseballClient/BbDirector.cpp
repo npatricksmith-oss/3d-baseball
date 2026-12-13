@@ -2610,6 +2610,14 @@ bool ABbDirector::StartReset(const FBbPlay& Next)
 	for (uint32 I = 0; I < From.n_actors; ++I)
 	{
 		BbActor& A = From.actors[I];
+		for (const FSlideNote& N : Slides)
+		{
+			if (N.Agent == A.agent && N.FrozenAt >= 0.f)
+			{
+				A.pos[0] = N.At.Y / 100.0;
+				A.pos[1] = N.At.X / 100.0;
+			}
+		}
 		for (const FFigureState& St : FigureState)
 		{
 			if (A.agent == From.holder && St.Agent == A.agent)
@@ -3244,6 +3252,7 @@ void ABbDirector::NoteSlides()
 	// everyone's place every tenth of a second, so a runner who runs into a base and stops
 	// shows as full speed up to one of those moments and still from it.
 	Slides.Reset();
+	Stops.Reset();
 	ExtraShots.Reset();
 	ExtraShotNext = 0;
 	ShotDiver = -1;
@@ -3336,7 +3345,7 @@ void ABbDirector::NoteSlides()
 				{
 					UE_LOG(LogBb, Display, TEXT("BB_SLIDE play=%u agent=0x%03x base=%d t=%.2f of %.2f s in=%.1f m/s play_on_him=%d slides=%d"), Current.Info.play_index, Agent, B + 2, T, End, Mps, bPlay ? 1 : 0, bSlide ? 1 : 0);
 				}
-				if (bSlide)
+				if (bSlide || (B < 2 && !bPlay && !bDivingBack && Mps >= 3.0))
 				{
 					FSlideNote N;
 					N.Agent = Agent;
@@ -3344,9 +3353,71 @@ void ABbDirector::NoteSlides()
 					N.Base = B + 2;
 					N.Yaw = ToUE(Prior.X - Earlier.X, Prior.Y - Earlier.Y, 0.0).Rotation().Yaw;
 					N.At = ToUE(Bags[B].X, Bags[B].Y, 0.0);
-					Slides.Add(N);
+					N.Speed = Mps;
+					(bSlide ? Slides : Stops).Add(N);
 				}
 			}
+		}
+	}
+	// A close force can stop the recorded runner before he reaches the
+	// base. Require a sustained stop, a straight approach and a nearby
+	// out call. Never extend a rundown, retreat or a dive back.
+	for (uint32 C = 0; C < Current.Info.n_calls; ++C)
+	{
+		const BbCall& Call = Current.Info.calls[C];
+		if (Call.base < 2 || Call.base > 4 || Call.margin_s > 0.55f
+			|| Slides.ContainsByPredicate([&](const FSlideNote& N) { return N.Agent == Call.runner && N.Base == Call.base; }))
+		{
+			continue;
+		}
+		const FVector2D Bag = Bags[Call.base - 2];
+		const int32 First = FMath::Max(12, FMath::FloorToInt((Call.t_s - 1.f) / Step));
+		for (int32 K = First; K + 8 < Seen.Num() && K * Step <= Call.t_s + 0.1f; ++K)
+		{
+			FVector2D P, After, Prev, Earlier, Last;
+			if (!Find(K, Call.runner, P) || !Find(K + 8, Call.runner, After) || (P - After).Size() > 0.015
+				|| !Find(K - 2, Call.runner, Prev) || !Find(K - 12, Call.runner, Earlier)
+				|| !Find(Seen.Num() - 1, Call.runner, Last) || (P - Last).Size() > 0.03)
+			{
+				continue;
+			}
+			const FVector2D ToBag = Bag - P;
+			const double Distance = ToBag.Size(), EntryMps = (Prev - Earlier).Size() / (10 * Step);
+			if (EntryMps < SlideMinMps || Distance < 0.15 || Distance > FMath::Min(4.5, EntryMps * 0.55)
+				|| FVector2D::DotProduct((Prev - Earlier).GetSafeNormal(), ToBag.GetSafeNormal()) < 0.98)
+			{
+				continue;
+			}
+			bool bDive = false;
+			for (int32 J = K - 12; J <= K + 8; ++J)
+			{
+				for (uint32 D = 0; D < Seen[J].n_dives; ++D)
+				{
+					bDive |= Seen[J].dives[D].agent == Call.runner;
+				}
+			}
+			if (bDive) break;
+			FSlideNote N;
+			N.Agent = Call.runner;
+			N.Base = Call.base;
+			N.At = ToUE(Bag.X, Bag.Y, 0.0);
+			N.Yaw = ToUE(ToBag.X, ToBag.Y, 0.0).Rotation().Yaw;
+			N.Speed = EntryMps;
+			N.Frozen = P;
+			N.FrozenAt = K * Step;
+			// Lose speed over the final stretch, with a continuous entry
+			// velocity and zero velocity as the toe reaches the bag.
+			N.T = N.FrozenAt + 1.35 * Distance / EntryMps;
+			if (N.T <= End)
+			{
+				Slides.Add(N);
+				if (bStagingLog)
+				{
+					UE_LOG(LogBb, Display, TEXT("BB_FORCE_SLIDE play=%u agent=0x%03x base=%d freeze=%.3f touch=%.3f gap_m=%.2f mps=%.2f"),
+						Current.Info.play_index, N.Agent, N.Base, N.FrozenAt, N.T, Distance, EntryMps);
+				}
+			}
+			break;
 		}
 	}
 	// The batter at first: a throw taken at the bag about when he gets there, and no out.
@@ -3771,9 +3842,9 @@ void ABbDirector::PoseFigure(int32 Slot, const BbActor& A, const BbFrame& Frame,
 		CarryLift = 0.0;
 	}
 	// A runner sliding into a base.
-	if (Coded && bMotions && !bFielder && In.bSlide && !bReset)
+	if (Coded && bMotions && !bFielder && (In.bSlide || In.bBrake) && !bReset)
 	{
-		Motion = 6;
+		Motion = In.bSlide ? 6 : 8;
 		MotionT = In.SlideT;
 	}
 	// A runner diving back to a bag, as the sim has it (player-visuals §11).
@@ -3879,9 +3950,9 @@ void ABbDirector::PoseFigure(int32 Slot, const BbActor& A, const BbFrame& Frame,
 			// He faces the way he dove.
 			WantYaw = In.DiveSince >= 0.f && In.bDiveDir ? In.DiveYaw : St.Yaw;
 		}
-		else if (St.Motion == 6)
+		else if (St.Motion == 6 || St.Motion == 8)
 		{
-			WantYaw = In.bSlide ? In.SlideYaw : St.Yaw;
+			WantYaw = In.bSlide || In.bBrake ? In.SlideYaw : St.Yaw;
 		}
 		else if (St.Motion == 7)
 		{
@@ -4229,6 +4300,11 @@ void ABbDirector::PoseFigure(int32 Slot, const BbActor& A, const BbFrame& Frame,
 				const bool bDown = In.DiveSince >= 0.f;
 				S = BbMotion::Dive(bDown ? In.DiveSince : 9.f, bDown ? In.DiveUpIn : 0.f, GloveAt, Glove, Own.InverseTransformPosition(ToUE(Frame.ball)), Skel, GroundOwn, Reach, Pocket);
 			}
+			else if (St.Motion == 8)
+			{
+				const FVector Bag = In.bBrake ? Own.InverseTransformPosition(In.StopAt) : FVector::ZeroVector;
+				S = BbMotion::Brake(St.MotionT, Bag, In.ArrivalMps, Skel, GroundOwn);
+			}
 			else if (St.Motion == 6)
 			{
 				S = BbMotion::Slide(St.MotionT, Skel, GroundOwn);
@@ -4435,6 +4511,12 @@ void ABbDirector::PoseFigure(int32 Slot, const BbActor& A, const BbFrame& Frame,
 				UE_LOG(LogBb, Display, TEXT("BB_BAGSTEP play=%u agent=0x%03x t=%.3f lead_short_cm=%.1f rear_short_cm=%.1f rear_z_cm=%.1f step_m=%.2f"),
 					Current.Info.play_index, A.agent, In.CatchDt, Skel.Note.LegShort[0], Skel.Note.LegShort[1],
 					S.Ankle[1].Z - Skel.AnkleCm(), St.BagStepM.Size());
+			}
+			if (bStagingLog && (In.bSlide || In.bBrake))
+			{
+				const FVector Shoe = Own.TransformPosition(Skel.Note.Ankle[1]);
+				UE_LOG(LogBb, Display, TEXT("BB_ARRIVE play=%u agent=0x%03x t=%.3f slide=%d x=%.2f y=%.2f foot_x=%.2f foot_y=%.2f short_cm=%.2f hip_z=%.2f"),
+					Current.Info.play_index, A.agent, St.MotionT, In.bSlide, A.pos[0], A.pos[1], Shoe.X, Shoe.Y, Skel.Note.LegShort[1], S.Pelvis.Z);
 			}
 			if (bStagingLog && St.Motion == 4 && In.bThrow && !bReset)
 			{
@@ -5883,9 +5965,29 @@ void ABbDirector::Tick(float DeltaSeconds)
 							}
 						}
 					}
+					for (const FSlideNote& N : Stops)
+					{
+						const float Tt = PlayTime - N.T;
+						if (bShow && !bReset && N.Agent == A.agent && Tt >= -0.32f && Tt <= 0.62f)
+						{
+							In.bBrake = true;
+							In.SlideT = Tt;
+							In.SlideYaw = N.Yaw;
+							In.StopAt = N.At;
+							In.ArrivalMps = N.Speed;
+						}
+					}
 					for (const FSlideNote& N : Slides)
 					{
 						const float Tt = PlayTime - N.T;
+						if (bShow && !bReset && N.Agent == A.agent && N.FrozenAt >= 0.f && PlayTime >= N.FrozenAt)
+						{
+							const double U = FMath::Clamp((PlayTime - N.FrozenAt) / (N.T - N.FrozenAt), 0.f, 1.f);
+							const double Travel = U * (1.35 + U * (0.30 - 0.65 * U));
+							const FVector2D P = FMath::Lerp(N.Frozen, FVector2D(N.At.Y, N.At.X) / 100.0, Travel);
+							A.pos[0] = P.X;
+							A.pos[1] = P.Y;
+						}
 						if (bShow && !bReset && N.Agent == A.agent && Tt >= BbMotion::SlideStartS && Tt <= BbMotion::SlideEndS)
 						{
 							In.bSlide = true;

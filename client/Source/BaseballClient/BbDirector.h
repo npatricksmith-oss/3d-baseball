@@ -203,7 +203,7 @@ private:
 		const UAnimSequence* Manual = nullptr;
 		// A coded motion (BbPose.h): which (0 none, 1 the delivery, 2 the catcher's crouch,
 		// 3 the batter at the plate, 4 a fielder's ready, catch and throw, 5 a dive, 6 a
-		// slide), how much of it shows over the clip, and the motion's moment last shown.
+		// slide, 7 a dive back, 8 a braking step), how much of it shows over the clip, and the motion's moment last shown.
 		int32 Motion = 0;
 		float MotionW = 0.f;
 		float MotionT = 0.f;
@@ -329,6 +329,9 @@ private:
 		float DiveBackYaw = 0.f;
 		/** A runner's slide: seconds from his arrival at the bag, and which way he came. */
 		bool bSlide = false;
+		bool bBrake = false;
+		FVector StopAt = FVector::ZeroVector;
+		float ArrivalMps = 0.f;
 		float SlideT = 0.f;
 		float SlideYaw = 0.f;
 	};
@@ -422,7 +425,12 @@ private:
 		float Yaw = 0.f; // Unreal yaw of his run into it
 		int32 Base = 0;  // 2, 3 or 4 (home)
 		FVector At = FVector::ZeroVector;
+		// For a close force with a frozen track, continue only the drawing.
+		float FrozenAt = -1.f;
+		FVector2D Frozen = FVector2D::ZeroVector;
+		float Speed = 0.f;
 	};
+	TArray<FSlideNote> Stops;
 	TArray<FSlideNote> Slides;
 	void NoteSlides();
 	/** The umpires, the base coaches and the benches (player-visuals §12), and the calls of

@@ -298,6 +298,8 @@ namespace BbMotion
 	 *  under, the right foot out in front for the bag, sits there a moment and stands up on
 	 *  it. The figure faces the way he ran; its origin is the sim's place for him, which is
 	 *  his leading foot once he is down. */
+	/** Carry the hips through two braking steps while holding the bag with the right foot. */
+	FBbStick Brake(float T, FVector Bag, double Speed, const FBbSkeleton& Skel, const FBbMotionGround& Ground);
 	FBbStick Slide(float T, const FBbSkeleton& Skel, const FBbMotionGround& Ground);
 	/** The slide's first and last moments, s from his arrival. */
 	constexpr float SlideStartS = -0.42f;

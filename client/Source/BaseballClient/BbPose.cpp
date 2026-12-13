@@ -1838,9 +1838,52 @@ FBbStick BbMotion::Dive(float Since, float UpIn, const FVector& GloveAt, float G
 	return S;
 }
 
+FBbStick BbMotion::Brake(float T, FVector Bag, double Speed, const FBbSkeleton& Skel, const FBbMotionGround& Ground)
+{
+	FBbStick S;
+	Bag.Z = 0;
+	// Final running step lands ahead of the hips. Absorb the stop with
+	// flexed knees, then step around the planted foot to regain balance.
+	const double Effort = Smooth(3.0, 8.0, Speed);
+	const double Reach = Smooth(-0.24, -0.025, T);
+	const double Swing = Smooth(-0.125, 0.19, T);
+	const double Settle = Smooth(0.12, 0.60, T);
+	const double Load = Smooth(-0.28, -0.035, T) * (1 - Settle);
+	const double Over = Smooth(-0.08, 0.21, T) * (1 - Settle);
+	const double Trail = FMath::Min(0.17 * Speed * 100, 145.0);
+	// Over a symmetric braking interval, integrate a linear ramp from
+	// approach speed to zero. Subtract the timeline's instantaneous stop.
+	const double BrakeS = 0.16;
+	const double Remaining = FMath::Max(0.0, BrakeS - FMath::Abs(double(T)));
+	const double Lag = 100 * Speed * Remaining * Remaining / (4 * BrakeS);
+	S.Ankle[1] = FMath::Lerp(FVector(-11, -26, 12), Bag + FVector(-9, -8, 0), Reach);
+	S.Ankle[1].Z += 12 * 4 * Reach * (1 - Reach);
+	S.Ankle[0] = Bag + FMath::Lerp(FVector(11, -Trail, 0), FVector(19, 12 + 14 * Effort, 0), Swing);
+	S.Ankle[0].Z += (13 + 10 * Effort) * 4 * Swing * (1 - Swing);
+	S.Pelvis = FVector(-4 * Load + 6 * Over, -Lag + 12 * Over, 91 - (12 + 5 * Effort) * Load);
+	S.PelvisFwd = FVector(-0.18 * Load + 0.35 * Over, 1, 0);
+	S.ChestUp = FVector(-0.08 * Load, -0.18 * Load + 0.44 * Over, 1);
+	S.ChestFwd = FVector(0.20 * Load - 0.34 * Over, 1, -S.ChestUp.Y);
+	S.HeadFwd = FVector(0, 1, -0.35 * Load);
+	S.Knee[0] = FVector(0.35, 1, 0.1);
+	S.Knee[1] = FVector(-0.1, 1, 0.25);
+	S.Wrist[0] = FVector(7 + 24 * Load, 28 * Load - 40 * Over, -46 + 20 * Load);
+	S.Wrist[1] = FVector(-7 - 24 * Load, -20 * Load + 45 * Over, -46 + 22 * Load);
+	Stand(S, Skel, Ground);
+	return S;
+}
+
 FBbStick BbMotion::Slide(float T, const FBbSkeleton& Skel, const FBbMotionGround& Ground)
 {
 	FBbStick S = Through(SlideKeys(), T);
+	// Once the heel touches the bag, use that leg as the fixed support
+	// while the tucked foot comes out under him. Avoid spline overshoot.
+	if (T >= 0.f)
+	{
+		const double StandUp = Smooth(0.42, 1.12, T);
+		S.Ankle[1] = FMath::Lerp(FVector(-6, 14, 5), FVector(-6, 14, 0), StandUp);
+		S.Ankle[0].Z += 9 * FMath::Sin(PI * Smooth(0.45, 0.85, T));
+	}
 	Stand(S, Skel, Ground);
 	return S;
 }
