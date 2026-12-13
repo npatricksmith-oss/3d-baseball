@@ -436,8 +436,9 @@ private:
 		float FrozenAt = -1.f;
 		FVector2D Frozen = FVector2D::ZeroVector;
 		float Speed = 0.f;
-		// An idle cover sharing the base with a stopping runner.
+		// An idle cover or the last receiver stepping off after a force.
 		uint16 Cover = 0xffff;
+		float ClearAt = 0.f;
 		FVector2D Clear = FVector2D::ZeroVector;
 	};
 	/** A runner scoring without a play on him brakes beyond home. Keep

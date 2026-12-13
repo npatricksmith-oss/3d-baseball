@@ -39,6 +39,9 @@ def check(filename):
     if "loaded seed=7855 play=113 " in log:
         if "BB_FORCE_SLIDE play=113 agent=0x104 base=2" not in log:
             sys.exit("Missing continuation on the force at second")
+        lane = [float(v) for v in re.findall(r"BB_FORCE_CLEAR play=113 base=2 agent=0x084 .*?lane=([.0-9]+)", log)]
+        if len(lane) < 3 or max(lane) < .75 or min(lane) < .40:
+            sys.exit(f"Receiver walked through the restored slide: {lane}")
         samples = rows["0x104"]
         touch = min(samples, key=lambda p: abs(p["t"]))
         if not touch["slide"] or abs(touch["t"]) > .04 or touch["hip_z"] > 25:

@@ -3306,6 +3306,28 @@ void ABbDirector::ArrangeCrewShot(int32 Step)
 
 void ABbDirector::ClearForRunner(BbActor& A, float Time) const
 {
+	for (const FSlideNote& N : Slides)
+	{
+		if (N.Cover != A.agent || Time <= N.ClearAt)
+		{
+			continue;
+		}
+		const FVector2D Bag(N.At.Y / 100.0, N.At.X / 100.0);
+		const FVector2D Pos(A.pos[0], A.pos[1]);
+		const double Distance = (Pos - Bag).Size();
+		// Follow the recorded departure. Step across the running line
+		// only after he leaves the bag, then rejoin his walk.
+		const double Step = FMath::SmoothStep(N.ClearAt, N.T, Time)
+			* FMath::SmoothStep(0.01, 0.13, Distance) * (1.0 - FMath::SmoothStep(0.85, 2.5, Distance));
+		const FVector2D Drawn = Pos + N.Clear * Step;
+		A.pos[0] = Drawn.X;
+		A.pos[1] = Drawn.Y;
+		if (bStagingLog && FMath::Abs(Time - N.T) < 0.12f)
+		{
+			UE_LOG(LogBb, Display, TEXT("BB_FORCE_CLEAR play=%u base=%d agent=0x%03x t=%.3f lane=%.3f"),
+				Current.Info.play_index, N.Base, A.agent, Time - N.T, (Drawn - Bag) | N.Clear.GetSafeNormal());
+		}
+	}
 	for (const FSlideNote& N : Stops)
 	{
 		if (N.Cover != A.agent || Time <= N.T - 0.85f)
@@ -3530,6 +3552,30 @@ void ABbDirector::NoteSlides()
 			N.T = N.FrozenAt + 1.35 * Distance / EntryMps;
 			if (N.T <= End)
 			{
+				// If the last receiver has made the force and his walk
+				// crosses the restored slide, carry him around the runner.
+				// Never change an approach to the catch or a relay throw.
+				if (N.Base < 4 && !Catches.IsEmpty())
+				{
+					const FCatchNote& Taken = Catches.Last();
+					FVector2D Take, Leave;
+					const FVector2D Along = ToBag.GetSafeNormal();
+					const FVector2D Across(-Along.Y, Along.X);
+					if (Taken.bThrown && Taken.T + 0.25f < N.T && N.T - Taken.T < 0.8f
+						&& !Throws.ContainsByPredicate([&](const FThrowNote& R) { return R.Agent == Taken.Agent && R.ReleaseAt > Taken.T; })
+						&& Find(FMath::RoundToInt(Taken.T / Step), Taken.Agent, Take) && (Take - Bag).Size() < 0.2
+						&& Find(FMath::RoundToInt(N.T / Step), Taken.Agent, Leave))
+					{
+						const FVector2D Away = Leave - Bag;
+						const double Side = Away | Across;
+						if ((Away | Along) < -0.10 && (Away | Along) > -1.25 && FMath::Abs(Side) < 0.70)
+						{
+							N.Cover = Taken.Agent;
+							N.ClearAt = Taken.T + 0.08f;
+							N.Clear = Across * ((Side < 0 ? -1.0 : 1.0) * FMath::Min(0.55, 0.85 - FMath::Abs(Side)));
+						}
+					}
+				}
 				Slides.Add(N);
 				if (bStagingLog)
 				{
@@ -6233,7 +6279,7 @@ void ABbDirector::Tick(float DeltaSeconds)
 							In.SlideYaw = N.Yaw;
 						}
 					}
-					if (bShow && !bReset && (A.agent & 0x80) != 0 && Frame.holder != A.agent)
+					if (bShow && !bReset && (A.agent & 0x80) != 0)
 					{
 						ClearForRunner(A, PlayTime);
 					}
