@@ -311,7 +311,7 @@ bool UBbFigureShop::Init(USkeletalMesh* Skeleton, ABbPark* InPark)
 	}
 	{
 		const double L = (Spine4 - Spine1).Size();
-		Add(TEXT("spine_02"), Spine1, Spine4 - Spine1, { { -3, 0, 0, 0 }, { -3, 14.8, 10.0, 0 }, { 2, 15.3, 10.5, 0 }, { 3.4, 16.1, 11.1, 0 }, { 5, 15.6, 10.8, 0 }, { L * 0.5, 15.2, 10.6, 0 }, { L + 2, 15.0, 10.3, 0 }, { L + 2, 0, 0, 0 } }, EBbCloth::Jersey, true, 16);
+		Add(TEXT("spine_02"), Spine1, Spine4 - Spine1, { { -3, 0, 0, 0 }, { -3, 14.8, 10.0, 0 }, { 2.6, 14.9, 10.1, 0 }, { 3.8, 15.9, 10.9, 0 }, { 6, 15.7, 10.8, 0 }, { L * 0.5, 15.9, 11, 0 }, { L + 2, 15.0, 10.3, 0 }, { L + 2, 0, 0, 0 } }, EBbCloth::Jersey, true, 16);
 	}
 	{
 		const double L = (Neck - Spine3).Size();
@@ -355,6 +355,17 @@ bool UBbFigureShop::Init(USkeletalMesh* Skeleton, ABbPark* InPark)
 		Add(TEXT("spine_04"), Spine3, Neck - Spine3,
 			{ { -17, 0, 0, Oy }, { -17, 9.0, 2.4, Oy }, { -9, 13.0, 3.0, Oy }, { L * 0.5, 15.0, 3.3, Oy }, { L * 0.8, 13.0, 3.0, Oy }, { L * 0.96, 7.0, 2.4, Oy }, { L * 0.96, 0, 0, Oy } },
 			EBbCloth::Gear, true, 16, EBbWear::Catcher);
+		TArray<FBbRing> Pads;
+		for (double Side : {-1., 1.})
+		{
+			Rod(Pads, FVector(Side * 9, Fwd * 11, 28), FVector(Side * 15, Fwd * 3, 36), 3.7);
+			for (int Row = 0; Row < 6; ++Row)
+			{
+				const double Z = -10 + Row * 6;
+				Rod(Pads, FVector(Side * 1.8, Fwd * 12.6, Z), FVector(Side * (10 + Row * 0.5), Fwd * 10.8, Z + 1.6), 2.7, 2.4);
+			}
+		}
+		Add(TEXT("spine_04"), Spine3, Neck - Spine3, Pads, EBbCloth::Gear, true, 10, EBbWear::Catcher);
 	}
 	for (const TCHAR* S : { TEXT("_l"), TEXT("_r") })
 	{
@@ -398,6 +409,33 @@ bool UBbFigureShop::Init(USkeletalMesh* Skeleton, ABbPark* InPark)
 		Add(FString(TEXT("hand")) + S, Wrist, Reach, Hand, EBbCloth::Skin, false, 10);
 		Add(FString(TEXT("hand")) + S, Wrist, Reach, Glove, EBbCloth::Leather, false, 12,
 			S[1] == TEXT('l') ? EBbWear::GloveL : EBbWear::GloveR);
+		// The first baseman scoops with one long, curved finger pad
+		// opposite a separate thumb. Ladder webbing closes the gap.
+		TArray<FBbRing> First = Egg(11, 4.4, 9.8, 13.5, -Side, -0.91, 1);
+		Rod(First, FVector(0, -6 * Side, 6), FVector(1, -8 * Side, 20), 4.2, 4.5);
+		Rod(First, FVector(1, -8 * Side, 20), FVector(4, -3 * Side, 26), 4.5, 3.7);
+		Rod(First, FVector(4, -3 * Side, 26), FVector(5, 4 * Side, 25), 3.7, 3);
+		Rod(First, FVector(0, 5 * Side, 4), FVector(5, 10 * Side, 19), 4.3, 3.5);
+		for (int K = 0; K < 4; ++K)
+		{
+			Rod(First, FVector(2, 2 * Side, 18 + 2 * K), FVector(4, 10 * Side, 15 + 2 * K), 1.15);
+		}
+		Parts.Last().FirstMitt = Meshes.Num();
+		Lathe(First, 12);
+		// The catcher has a round, padded rim and a recessed pocket.
+		TArray<FBbRing> Mitt = Egg(11, 4.8, 12, 13, 0, -0.94, 1);
+		for (int K = 0; K < 12; ++K)
+		{
+			auto Rim = [&](int J)
+			{
+				const double Angle = PI * J / 6;
+				return FVector(3.2, Side * 10.5 * FMath::Cos(Angle), 12 + 10.5 * FMath::Sin(Angle));
+			};
+			Rod(Mitt, Rim(K), Rim(K + 1), 3.6);
+		}
+		Rod(Mitt, FVector(3, Side * 6, 4), FVector(6, Side * 9, 15), 4.7, 4.1);
+		Parts.Last().CatchMitt = Meshes.Num();
+		Lathe(Mitt, 12);
 		// The leg: trousers to the knee, the sock, the shoe.
 		Add(FString(TEXT("thigh")) + S, Hip, Knee - Hip, Tube(0.0, (Knee - Hip).Size(), 9.8, 6.9, true, true), EBbCloth::Pants, true, 14);
 		Add(FString(TEXT("calf")) + S, Knee, Ankle - Knee, Tube(0.0, (Ankle - Knee).Size(), 6.3, 4.6, true, true), EBbCloth::Socks, true, 12);
@@ -621,6 +659,8 @@ void ABbFigure::Dress(const BbPlayer* Player, int32 InSide)
 	const int32 Skin = Rng.RandHelper(UE_ARRAY_COUNT(BbLook::Skin)), Hair = Rng.RandHelper(BbLook::HairTones);
 	Height = Player ? FMath::Lerp(BbLook::HeightMinCm, BbLook::HeightMaxCm, HeightU) / (float)Shop->StandingCm() : 187.f / (float)Shop->StandingCm();
 	const float Build = Player ? FMath::Lerp(BbLook::BuildMin, BbLook::BuildMax, BuildU) : 1.f;
+	const float Shoulders = Player ? Rng.FRandRange(0.96f, 1.08f) : 1.f;
+	const float Legs = Player ? Rng.FRandRange(0.97f, 1.08f) : 1.f;
 	BareHandPaint = Shop->PaintFor(EBbCloth::Skin, Side, Skin, Hair);
 	const TArray<FBbPiece>& Pieces = Shop->Pieces();
 	for (int32 I = 0; I < Parts.Num(); ++I)
@@ -634,7 +674,12 @@ void ABbFigure::Dress(const BbPlayer* Player, int32 InSide)
 		{
 			Parts[I]->SetMaterial(0, Shop->PaintFor(P.Cloth, Side, Skin, Hair));
 		}
-		Parts[I]->SetRelativeScale3D(P.bBuild ? FVector(Build, Build, 1.f) : FVector::OneVector);
+		// Keep the joint lengths and the ball contacts unchanged. A
+		// broader shoulder line need not mean a thicker waist or legs.
+		const bool bTop = P.Cloth == EBbCloth::Chest || P.Bone == TEXT("upperarm_l") || P.Bone == TEXT("upperarm_r");
+		const bool bLeg = P.Bone == TEXT("thigh_l") || P.Bone == TEXT("thigh_r");
+		const float Width = Build * (bTop ? Shoulders : bLeg ? Legs : 1.f);
+		Parts[I]->SetRelativeScale3D(P.bBuild ? FVector(Width, Build, 1.f) : FVector::OneVector);
 	}
 	Apply();
 	ApplyKit();
@@ -705,9 +750,7 @@ void ABbFigure::ApplyKit()
 		Parts[I]->SetVisibility(bWorn);
 		if (Pieces[I].Cloth == EBbCloth::Leather)
 		{
-			const FVector Size = Role == EBbRole::FirstBaseman ? FVector(1.08, 1.11, 1.21)
-				: Role == EBbRole::Catcher ? FVector(1.36, 1.32, 1.02) : FVector::OneVector;
-			Parts[I]->SetRelativeScale3D(Size);
+			Parts[I]->SetStaticMesh(Shop->MeshOf(Pieces[I], Role));
 		}
 	}
 }

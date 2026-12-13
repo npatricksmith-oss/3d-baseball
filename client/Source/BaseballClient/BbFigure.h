@@ -92,6 +92,7 @@ struct FBbPiece
 	/** Thicker on a heavier man. */
 	bool bBuild;
 	int32 Mesh;
+	int32 FirstMitt = INDEX_NONE, CatchMitt = INDEX_NONE;
 	EBbWear Wear = EBbWear::Always;
 };
 
@@ -106,7 +107,12 @@ public:
 	/** False (with a warning logged) if the skeleton lacks a bone the figure needs. */
 	bool Init(USkeletalMesh* Skeleton, ABbPark* InPark);
 	const TArray<FBbPiece>& Pieces() const { return Parts; }
-	UStaticMesh* MeshOf(const FBbPiece& P) const { return Meshes[P.Mesh]; }
+	UStaticMesh* MeshOf(const FBbPiece& P, EBbRole Role = EBbRole::Plain) const
+	{
+		if (Role == EBbRole::FirstBaseman && P.FirstMitt != INDEX_NONE) return Meshes[P.FirstMitt];
+		if (Role == EBbRole::Catcher && P.CatchMitt != INDEX_NONE) return Meshes[P.CatchMitt];
+		return Meshes[P.Mesh];
+	}
 	/** The paint for a piece of a side's uniform (0 away, 1 home) on a body. */
 	UMaterialInstanceDynamic* PaintFor(EBbCloth Cloth, int32 Side, int32 Skin, int32 Hair) const;
 	/** The chest's picture: Number 0 leaves the back plain. bMirror: for a figure shown in a

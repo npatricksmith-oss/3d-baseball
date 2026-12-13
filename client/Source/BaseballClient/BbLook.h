@@ -233,8 +233,6 @@ namespace BbLook
 	/** A glove, cm: half its thickness (palm to back), half its width, half its length. Larger
 	 *  than life (a real one is about 30 long), as the ball and the bat are drawn. */
 	inline const float GloveThickCm = 4.0f, GloveWideCm = 9.0f, GloveLongCm = 13.0f;
-	/** The catcher's mitt against a fielder's glove. */
-	inline const float MittScale = 1.18f;
 	/** The bat is drawn this much thicker than real so that the swing reads from the stands. */
 	inline const float BatThick = 1.35f;
 	/** Players' skin tones are the crowd's (Skin); their hair is the crowd's first three Heads. */
