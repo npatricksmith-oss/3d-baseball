@@ -226,3 +226,7 @@ A baseball sits deeper in 1–1.5-inch outfield grass (Camden Yards 1¼ in.; Twi
 K%, BB%, HR/PA and PA move by no more than noise in any column; no rules warnings. With μ_r 0.10 the air's drag costs 3% of doubles instead of 18%, and about 70% of the ground-ball doubles come back. Runs at seed 1000 fall 0.2 against main, about the sets' spread; seed 0 by 0.16. Fewer GB hits with a lower μ_r: a quicker ball reaches the infielders sooner, so fewer beat the throw. MLB 2024 doubles and triples: Baseball-Reference league batting.
 
 **Open.** The hard-grounder gap (0.5–1.1 s early) is in the infield hops and is not touched by μ_r. A sourced measure of grass rolling loss for a baseball at 10–30 m/s would replace the judgment above; a ramp test with a baseball on an MLB outfield, or timed roll-outs from MLB video of balls that die in the outfield, would do it.
+
+## 17. Hard grounders remeasured with a random video sample (2026-12-13)
+
+[2026-12-13-hard-grounder-pickup.md](2026-12-13-hard-grounder-pickup.md): 24 ground-ball singles to CF/RF timed from clips drawn at random (any base state). On main `21448dd` the MLB outfielder picks the ball up about 0.3 s later than the game's at the same exit speed and launch (median +0.37 s; smaller with the 10 plays cut before the pickup), not 0.5–1.1 s. The first touch of the ground matches Statcast. No game change: no source, and a speed-dependent grass loss that closes the rest makes soft grounders too slow.
