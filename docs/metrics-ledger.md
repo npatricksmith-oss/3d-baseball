@@ -30,6 +30,7 @@ Numbers are only comparable within one seed set and game count. The standard set
 ## 1. Where the numbers stand
 
 *Update 2026-12-13 (runner's catch read counts a fielder's dive in its last half second, `claude/project-thread-ofs082`): runs 3.31 → 3.28 [3.43 → 3.42]; outfield double-offs 17 → 9 in 1,200 games (MLB about 17). See the newest row in §3.*
+
 *Update 2026-12-13 (catcher's throw to second; runner alone on first sent on 3-2 with fewer than two out, `claude/project-thread-lou1h5`): runs 3.32 → 3.37 [3.43 → 3.42]; strikeouts with the runner thrown out 34% (MLB 40%). See the newest row in §3.*
 
 *Update 2026-12-13 (runners go with the pitch on a full count with two out, `claude/project-thread-mcoqzb`, merged with main `31f6d70`): runs 3.31 → 3.32 [3.42 → 3.43]; first to third 26 → 27% (MLB 34). See the newest row in §3.*
