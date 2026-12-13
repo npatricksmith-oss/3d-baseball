@@ -66,6 +66,7 @@ On quick balls the excess goes. On balls in the air 4.2 s and more, a 4–8 ft e
 - `an_outfielder_gathers_a_ball_rolling_into_the_corner`: the one ball he ran down rolling away (44 m/s, 14°, −44°) is now met another way. On a grid of 4,620 plays the only one left is 42 m/s, 10°, −44°; added to the test's grid.
 - `a_runner_is_not_doubled_off_on_liners_the_left_fielder_reaches`: the short liner (41.04 m/s) had come to land 12.4 m in front of the left fielder, who now takes 17 of 24 at the end of his run; the runner was doubled off on 2. Now 41.5 m/s, landing 11.0 m in front as the test says (17 caught, none doubled off). **Open:** the runner's catch read on liners that come down in under 3 s, outside the range its fielder model was fitted on (runner-fielder-model note, review P2-2).
 - `a_runner_on_third_keeps_his_tag_up_on_a_deep_fly`: on seed 17 the left fielder now catches at the end of his run, and the runner on third pushes off one tick (1/60 s) before the glove closes, still on the bag (he scores; no appeal). The test now counts a departure in the last tick as on the bag. **Open:** a runner on third should go on a ball he sees down, not on one he reads dropping.
+- Full suite on the merge with main `21448dd`: 666 pass, 1 fails: `throw_choices::a_ground_single_with_a_runner_in_scoring_position_gives_every_infielder_his_job` (play 102 turned 20°: the second baseman 0.32 s without a job, limit 0.31). It fails the same way on main `21448dd` without this change, with the outfielders at 0.15 s too; not from this work.
 - In games the runners' outs going back after outfield catches with 0–1 out barely move (`caught_probe`, 300 games): 5 of 1,339 runners on main, 7 of 1,311 with the refit.
 
 ## 7. Standard run (300 games per set)
@@ -80,3 +81,5 @@ On quick balls the excess goes. On balls in the air 4.2 s and more, a 4–8 ft e
 | PA/team-game, pitches/game | 38.4, 283 [38.4, 283] | 38.2, 281 [38.7, 285] |
 
 Rules warnings: none in any set.
+
+**On the merge with main `21448dd`** (grass rolling resistance refit, merged the same day): runs 3.17 → 3.31 [3.16 → 3.42]; GB / LD / FB hit .239 / .611 / .062 → .245 / .626 / .065 [.238 / .597 / .059 → .246 / .613 / .077]; reached on BIP 28.1 → 28.9% [28.2 → 29.5%]; no rules warnings.
