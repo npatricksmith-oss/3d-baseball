@@ -13449,22 +13449,25 @@ mod tests {
     // ball (physics-spec §9.2): at 10.3 the ball now slows enough that his standing take
     // (1.79 s) comes before a catch's get-up; at 10.8 it is 2.03 s, inside the window. The
     // far ball 14 → 15 m/s the same day (at 14 his standing take is now 3.47 s away).
+    // 2026-12-13, grass rolling resistance 0.28 → 0.10 (physics-spec §9.1): the ball now rolls
+    // much farther, so the same premises need slower balls: near 10 → 8.0 m/s (standing take
+    // 1.81 s; at 10 it is 3.49 s, past the window), mid 10.8 → 8.2, far 15 → 11 (4.41 s).
     #[test]
     fn a_dive_at_a_ground_ball_pays_only_when_its_expected_cost_beats_his_standing_take() {
-        let near = grounder_beside_cf(10.0);
+        let near = grounder_beside_cf(8.0);
         let p = near.f[CF].belief.clone().unwrap();
         let (stand, dive) = near.intercept_scan(CF, &p);
         let ts = stand.expect("fixture: a standing take").0 - near.t;
         assert!(dive.is_some() && ts > DIVE_GETUP_S && ts < 2.7, "fixture: standing take {ts:.2} s away, beyond the get-up");
         assert!(near.dive_gains(CF, DIVE_GETUP_S), "fixture: the get-up alone lets him go");
         assert!(!near.dive_pays(CF), "he dove at a ball he would have on his feet {ts:.2} s from now");
-        let mid = grounder_beside_cf(10.8);
+        let mid = grounder_beside_cf(8.2);
         let p = mid.f[CF].belief.clone().unwrap();
         let (stand, dive) = mid.intercept_scan(CF, &p);
         let (ts, td) = (stand.expect("fixture: a standing take").0 - mid.t, dive.expect("fixture: a dive point").0 - mid.t);
         assert!(ts > td + DIVE_GETUP_S && ts < td + DIVE_GETUP_S + 0.3, "fixture: standing take {ts:.2} s, a catch up at {:.2} s", td + DIVE_GETUP_S);
         assert!(!mid.dive_pays(CF), "he dove though a knock-down or a miss would leave him later than his standing take {ts:.2} s");
-        let far = grounder_beside_cf(15.0);
+        let far = grounder_beside_cf(11.0);
         let p = far.f[CF].belief.clone().unwrap();
         let ts = far.intercept_scan(CF, &p).0.expect("fixture: a standing take").0 - far.t;
         assert!(ts > 3.5 && far.dive_pays(CF), "standing take {ts:.2} s away: the dive should pay");
@@ -13476,6 +13479,8 @@ mod tests {
     // can reach it on his feet. With no standing take and no dive to price, the resting-point
     // take stands for it: less than a catch's get-up away, so he stays up (before, no standing
     // take let him go at once, and the capture would lay him out at it if it came near).
+    // 2026-12-13, grass rolling resistance 0.28 → 0.10: 3.2 m/s now rolls 3 s, so the ball starts
+    // at 5.2 m off (y 85.0) at 1.0 m/s and comes to rest 1.15 s on, 5.7 m from him.
     #[test]
     fn nobody_lays_out_at_a_ball_coming_to_rest_out_of_his_reach() {
         let fx: &'static Fixture = Box::leak(Box::new(fixture(&[])));
@@ -13485,7 +13490,7 @@ mod tests {
         let st: &'static mut RulesState = Box::leak(Box::new(fx.st.clone()));
         let mut sim = new_sim(inp, st);
         sim.f[CF].pos = Vec3::new(0.0, 80.0, 0.0);
-        loose_ball(&mut sim, 1.5, Vec3::new(1.5, 83.2, 0.04), Vec3::new(0.0, 3.2, 0.0));
+        loose_ball(&mut sim, 1.5, Vec3::new(1.5, 85.0, 0.04), Vec3::new(0.0, 1.0, 0.0));
         sim.f[CF].err = [0.0; 4];
         sim.f[CF].role = Role::Chase;
         sim.f[CF].belief = Some(sim.predict(CF));
@@ -17653,7 +17658,9 @@ mod tests {
             let Ball::Free { path, .. } = &sim.ball else { unreachable!() };
             let (t, x, y) = path.first_bounce().expect("fly lands in the park");
             let near = (6..9).map(|i| m::hypot(home[i].x - x, home[i].y - y)).fold(f64::INFINITY, f64::min);
-            assert!(t - inp.t_contact >= 3.5 && (18.0..28.0).contains(&near) && path.walls.is_empty());
+            // No wall before it lands (since 2026-12-13, grass rolling resistance 0.28 → 0.10, some
+            // of these flies roll on to the wall after the bounce; a catch is all this test counts).
+            assert!(t - inp.t_contact >= 3.5 && (18.0..28.0).contains(&near) && path.walls.iter().all(|w| w.0 > t));
             flies.push(ball);
         }
         assert!(flies.len() >= 40, "{} flies", flies.len());
@@ -25333,8 +25340,10 @@ mod tests {
         // roll to die there (physics-spec §9.5): 44 m/s and 5 m/s down, 5 m/s toward first,
         // keep the pitcher's chase and the second baseman's intercept past 45 m. Since
         // 2026-12-10 the air also slows the ball on the ground (§9.2): 48 m/s and 3 m/s down
-        // (intercept 45.9 m; at 44 and 5 down it fell to 44.4 m).
-        inp.ball = BallState { r: Vec3::new(0.0, 0.5, 0.5), v: Vec3::new(5.0, 48.0, -3.0), w: Vec3::ZERO };
+        // (intercept 45.9 m; at 44 and 5 down it fell to 44.4 m). Since 2026-12-13 (grass rolling
+        // resistance 0.28 → 0.10) the ball at 5 m/s toward first runs past the pitcher: 3 m/s
+        // toward first and 5 m/s down keep his chase (intercept 46.0 m).
+        inp.ball = BallState { r: Vec3::new(0.0, 0.5, 0.5), v: Vec3::new(3.0, 48.0, -5.0), w: Vec3::ZERO };
         let mut sim = new_sim(&inp, &mut st);
         for f in sim.f.iter_mut() { f.err = [0.0; 4]; }
         sim.t = inp.t_contact + 0.19;
