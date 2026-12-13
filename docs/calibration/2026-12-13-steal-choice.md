@@ -56,3 +56,22 @@ The sim's runner goes when his chance, one spread of doubt taken off, beats the 
 4. Later: pickoff throws (Melville et al.'s pickoff-by-lead model), steals by count.
 
 Check after the build: success against attempt rate (§3) and the by-speed table (steal tag note §4), with the note that MLB's spread inside a speed group is steal skill, which the baseline does not have.
+
+## 6. Measured: what attention to the runner costs the pitcher (Statcast 2024)
+
+Statcast pitch data, 2024 regular season, fastballs (FF, SI), 261,125 pitches with bases empty or a runner on first alone; runner's sprint speed from the 2024 sprint-speed leaderboard. Each pitch is compared with its own pitcher's mean for that pitch type. Script `analysis/statcast/quick_delivery_cost.py`.
+
+| Runner on first (sprint, ft/s) | Pitches | Release speed | Called balls | Batter's run value / pitch |
+|---|---:|---:|---:|---:|
+| bases empty | 191,565 | +0.01 mph | −0.0 pt | −0.0017 ± 0.0005 |
+| under 26.5 | 15,225 | +0.02 mph | −1.1 pt | −0.0031 ± 0.0018 |
+| 26.5–27.5 | 17,222 | +0.01 mph | −0.5 pt | −0.0000 ± 0.0017 |
+| 27.5–28.5 | 16,796 | −0.12 mph | +0.6 pt | +0.0021 ± 0.0018 |
+| 28.5–29.5 | 9,138 | −0.08 mph | +1.2 pt | +0.0015 ± 0.0023 |
+| 29.5 and over | 3,673 | −0.10 mph | +2.4 pt | +0.0044 ± 0.0036 |
+
+(Run value excludes steals and pickoffs. Bases empty and runner on first have different run tables, so compare the runner rows with each other.)
+
+- With the same pitchers, the faster the runner on first, the more balls the pitcher throws: 3.5 points more against the fastest runners than the slowest. Fastball speed falls by only about 0.1 mph. The batter gains about 0.004–0.007 runs per pitch against the fastest runners' pitchers, compared with the slowest (noisy, about 2 spreads).
+- This is the cost of the defense's attention to a steal threat, in the same direction as Turocy's batter gain (§2). It is a whole-defense figure (quick deliveries, pitchouts, holds, and a held first baseman), and it may include some effect of who bats behind a fast runner (top of the order).
+- The quick delivery itself costs almost no speed (agrees with the Tokai study). Its cost is in control: more balls.
