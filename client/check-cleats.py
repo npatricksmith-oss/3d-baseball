@@ -79,6 +79,19 @@ def check(path):
             check_hop(log, agent, play, hips[agent])
             if not any(p["hop"] and p["z"] > 2 and p["rz"] > 2 for p in rows):
                 sys.exit("No airborne replacement step before long throw")
+        if (play, agent) in ((89, "0x086"), (112, "0x189")):
+            # A chest-high catch used to drag the glove a metre behind
+            # a running fielder before the transfer to his throwing hand.
+            catch = re.search(rf"BB_CATCH play={play} agent={agent} .*?lower=([.0-9]+)", log)
+            if not catch or float(catch[1]) > .2:
+                sys.exit(f"{agent} stopped running to take a chest-high ball")
+            exchanges = [(float(phase), float(gap), float(forward))
+                         for phase, gap, forward in re.findall(
+                             rf"BB_TRANSFER play={play} agent={agent} phase=([.0-9]+) "
+                             r"gap_cm=([.0-9]+) pocket_y=([-.0-9]+)", log)]
+            gaps = [gap for phase, gap, _ in exchanges if .9 <= phase <= 1.05]
+            if not gaps or max(gaps) > 1 or any(y < -15 for phase, _, y in exchanges if phase <= 1.05):
+                sys.exit(f"{agent} lost the running catch during transfer: {exchanges}")
         if play == 89 and agent == "0x086" and rows[0]["run"] < 0.9:
             sys.exit("Shortstop did not throw on the move")
         # The old pose held a flat shoe as the stance moved beneath it.

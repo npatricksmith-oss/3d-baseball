@@ -2399,7 +2399,12 @@ void ABbDirector::NoteCatches()
 				FVector BeforeTake, AtTake;
 				const bool bRoute = SampleFoot(N.Agent, Hi - 0.2f, BeforeTake) && SampleFoot(N.Agent, Hi, AtTake);
 				const double Mps = bRoute ? FVector::Dist2D(AtTake, BeforeTake) / 20.0 : -1.0;
-				if (!N.bThrown && N.At.Z < 45 && Mps >= 1.5 && (N.Agent & 0x7f) >= 3
+				N.bRunningCatch = !N.bThrown && Mps >= 1.5 && (N.Agent & 0x7f) >= 3;
+				if (N.bRunningCatch)
+				{
+					N.Center = AtTake;
+				}
+				if (N.bRunningCatch && N.At.Z < 45
 					&& SampleFoot(N.Agent, Hi - 0.14f, N.PreviousStep) && SampleFoot(N.Agent, Hi + 0.14f, N.NextStep))
 				{
 					// Field the ball ahead of the shoe. Take it off the glove
@@ -2411,7 +2416,6 @@ void ABbDirector::NoteCatches()
 					const double Wide = FMath::Clamp(FMath::Abs(BallOffset | Across) * 0.5, 18.0, 36.0);
 					const double Depth = FMath::Clamp((BallOffset | Along) - 28.0, -42.0, 30.0);
 					N.SupportFoot = Side > 0 ? 0 : 1;
-					N.Center = AtTake;
 					N.Support = AtTake + Across * (Wide * Side) + Along * Depth;
 					N.PreviousStep -= Across * (17 * Side);
 					N.NextStep -= Across * (17 * Side);
@@ -4365,7 +4369,7 @@ void ABbDirector::PoseFigure(int32 Slot, const BbActor& A, const BbFrame& Frame,
 			{
 				// A fielder (player-visuals §10): ready, the glove to the ball where the sim
 				// has it caught, the ball brought in to his hand, the throw with the hand on
-				// the sim's release point as the ball goes.
+				// the visible release point as the ball goes.
 				BbMotion::FFieldIn Fi;
 				Fi.Ready = St.Ready;
 				Fi.Carry = St.Carry;
@@ -4874,8 +4878,8 @@ void ABbDirector::PoseFigure(int32 Slot, const BbActor& A, const BbFrame& Frame,
 				Skel.Solve(S, Reach, Coded->PoseLocal, Hold, Wrist);
 				if (bStagingLog)
 				{
-					UE_LOG(LogBb, Display, TEXT("BB_TRANSFER play=%u agent=0x%03x phase=%.3f gap_cm=%.2f"),
-						Current.Info.play_index, A.agent, Phase, FVector::Dist(Wrist[0] + Pocket * BbMotion::BallInMittCm, Hold[1]));
+					UE_LOG(LogBb, Display, TEXT("BB_TRANSFER play=%u agent=0x%03x phase=%.3f gap_cm=%.2f pocket_y=%.2f"),
+						Current.Info.play_index, A.agent, Phase, FVector::Dist(Wrist[0] + Pocket * BbMotion::BallInMittCm, Hold[1]), Reach.At[1].Y);
 				}
 			}
 			if (Dressed && MaskT >= Grip && MaskT < MaskReleaseS)
@@ -5700,6 +5704,7 @@ void ABbDirector::Tick(float DeltaSeconds)
 			bRush = true;
 			UE_LOG(LogBb, Display, TEXT("BB_RUSH on play=%u play_time=%.2f reset=%d"), Current.Info.play_index, PlayTime, bReset ? 1 : 0);
 		}
+		const float BeforeStep = PlayTime;
 		float SimDt = bPaused ? 0.f : DeltaSeconds * (bRush ? FMath::Max(Speed, RushSpeed) : Speed);
 		if (bSavedPlay)
 		{
@@ -5931,6 +5936,13 @@ void ABbDirector::Tick(float DeltaSeconds)
 					BenchSeconds = FMath::Max(BenchSeconds, (float)Wall + 2.f);
 				}
 			}
+		}
+		// A review frame can advance 20 ms during a 50 ms render tick.
+		// Use the distance actually covered in play time for the gait
+		// and contact blends, or a running catch turns into a standing one.
+		if (!bReset && FielderShotAgent >= 0)
+		{
+			SimDt = FMath::Max(0.f, PlayTime - BeforeStep);
 		}
 		const float T = FMath::Clamp(PlayTime, 0.f, Current.Info.duration_s);
 		BbFrame Frame;
@@ -6385,6 +6397,13 @@ void ABbDirector::Tick(float DeltaSeconds)
 								In.CatchDt = Dt;
 								In.CatchAt = N.At;
 								In.Pickup = N.SupportFoot != INDEX_NONE ? &N : nullptr;
+								// Keep the interception fixed until the catch. Afterward
+								// the glove moves with the run, even on a chest-high ball.
+								// Ground pickups apply this in their own footwork solve.
+								if (N.bRunningCatch && !In.Pickup && Dt > 0.f && Frame.holder == (int32)A.agent)
+								{
+									In.CatchAt += (ToUE(A.pos) - N.Center) * FMath::SmoothStep(0.f, 0.055f, Dt);
+								}
 								bThrownCatch = N.bThrown;
 								In.bFinishFirst = N.bFinishFirst;
 							}

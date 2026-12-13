@@ -420,10 +420,13 @@ private:
 		FVector Prev = FVector::ZeroVector;
 		/** It was thrown to him (someone held it before). */
 		bool bThrown = false;
+		// Once secured, a running catch travels with the fielder.
+		bool bRunningCatch = false;
+		FVector Center = FVector::ZeroVector;
 		// Low ball on the move. One shoe is down through the pickup,
 		// the other comes past it on the recorded line of approach.
 		int32 SupportFoot = INDEX_NONE;
-		FVector Center, Support, PreviousStep, NextStep;
+		FVector Support, PreviousStep, NextStep;
 		bool bFinishFirst = false;
 	};
 	TArray<FCatchNote> Catches;
