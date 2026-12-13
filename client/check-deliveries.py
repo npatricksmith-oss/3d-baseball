@@ -42,6 +42,15 @@ def check(path):
         sys.exit(f"Rubber contact lost on {play}: {max(pivot, key=lambda p:p['short_cm'])}")
     if frame(-.84)["lift"] < 50 or abs(frame(0)["lead"] - 148) > 2:
         sys.exit(f"Stride changed on {play}")
+    # Release height and player scale vary across saved plays. Check the
+    # resulting extension, including for mirrored deliveries.
+    pitch = [dict(re.findall(r"(\w+)=([-.\d]+)", line))
+             for line in log.splitlines() if "BB_POWER " in line and "pitch=1 " in line]
+    release = next((p for p in pitch if float(p["t"]) == 0), None)
+    if not release or float(release["arm"]) < 60 or float(release["forward"]) < 30:
+        sys.exit(f"Short pitching arm on {play}: {release}")
+    if not any(.08 <= float(p["t"]) <= .18 and float(p["lean"]) > 16 for p in pitch):
+        sys.exit(f"No glove-side finish on {play}")
     print(play, "windup" if windup else "stretch", "rubber and stride checked")
     return windup
 

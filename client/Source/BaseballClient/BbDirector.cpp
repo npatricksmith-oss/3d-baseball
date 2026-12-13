@@ -4360,6 +4360,7 @@ void ABbDirector::PoseFigure(int32 Slot, const BbActor& A, const BbFrame& Frame,
 				{
 					Fi.ThrowT = In.ThrowT;
 					Fi.Quick = In.ThrowQuick;
+					Fi.bSteps = In.Steps != nullptr;
 					Fi.bFlip = In.Steps && In.Steps->bFlip;
 					Fi.Throw = FMath::SmoothStep(BbMotion::ThrowStartS, BbMotion::ThrowStartS + 0.15f, In.ThrowT) * (1.f - FMath::SmoothStep(BbMotion::ThrowEndS - 0.2f, BbMotion::ThrowEndS, In.ThrowT));
 					if (In.bCatch && In.CatchDt < 0.2f && In.ThrowT <= 0.f)
@@ -4440,7 +4441,7 @@ void ABbDirector::PoseFigure(int32 Slot, const BbActor& A, const BbFrame& Frame,
 				Coded->LowerWeight = Fi.Lower;
 				FVector Landing = FVector::ZeroVector;
 				S = BbMotion::Field(Fi, Skel, GroundOwn, Reach, Pocket, Landing);
-				if (StepWeight > 0.f)
+				if (In.Steps && In.ThrowT < 0.28f)
 				{
 					const FThrowNote& Plan = *In.Steps;
 					const double T = In.ThrowT, Run = Plan.Run, Short = Plan.Quick;
@@ -4453,7 +4454,7 @@ void ABbDirector::PoseFigure(int32 Slot, const BbActor& A, const BbFrame& Frame,
 					// behind it for a full arm and a forward-moving shoulder.
 					// Keep the offset constant on the field through both plants.
 					const double FullDepth = FMath::Lerp(59., 75., FMath::SmoothStep(150., 174., Plan.From.Z - Plan.Plant.Z));
-					const double DriveDepth = Plan.bFlip ? 0.0 : FMath::Lerp(FullDepth, 46., Short);
+					const double DriveDepth = Plan.bFlip ? 0.0 : FMath::Lerp(FullDepth, 51., Short);
 					const FVector SetBack = FRotator(0, Plan.Yaw, 0).Vector() * (DriveDepth * FMath::Abs(Scale.Z));
 					auto Anchor = [&](FVector Track, double Across, double Along)
 					{
@@ -4471,18 +4472,28 @@ void ABbDirector::PoseFigure(int32 Slot, const BbActor& A, const BbFrame& Frame,
 					// At speed the first contact must be under the moving
 					// hips. A shoe left at the start of the gather could be a
 					// metre behind him before the free leg came through.
-					const FVector Push = Anchor(FMath::Lerp(Plan.Gather, Plan.Drive, 0.52 * Run), 10, -2);
+					const FVector Push = Anchor(FMath::Lerp(Plan.Gather, Plan.Drive, 0.52 * Run) + SetBack * 0.65, 10, -2);
 					const FVector Brace = Anchor(Plan.Plant, 10 * Compact, 42 - 32 * Compact);
+					const FVector Depth = Own.InverseTransformVector(SetBack);
 					FVector Front = FMath::Lerp(Push, Brace, Stride);
-					Front.Z += (12 + 7 * Hop) * 4 * Stride * (1 - Stride);
+					// Fold the lead knee in under the hips before striding out.
+					Front -= Depth * (0.43 * 4 * Stride * (1 - Stride));
+					Front.Z += (17 + 5 * Hop) * 4 * Stride * (1 - Stride);
 					const double Replace = FMath::SmoothStep(-0.44, -0.285, T);
-					const FVector Back = Anchor(Plan.Drive, -3 - 8 * Compact, -40 + 32 * Compact + 12 * Run + 8 * Hop);
-					const FVector Next = Anchor(Plan.Recover, -17, 12 + 10 * Run);
-					const double Pass = FMath::SmoothStep(-0.12, 0.22 - 0.06 * Run, T);
-					FVector Rear = FMath::Lerp(FMath::Lerp(Anchor(Plan.Gather, -15, -18), Back, Replace), Next, Pass);
-					Rear.Z += (5 + 10 * Hop) * 4 * Replace * (1 - Replace) + 16 * 4 * Pass * (1 - Pass);
-					S.Ankle[0] = FMath::Lerp(S.Ankle[0], Front, double(StepWeight));
-					S.Ankle[1] = FMath::Lerp(S.Ankle[1], Rear, double(StepWeight));
+					const FVector Back = Anchor(Plan.Drive, -3 - 8 * Compact, -30 + 22 * Compact + 12 * Run + 8 * Hop);
+					const FVector Next = Anchor(Plan.Recover + SetBack, -14, 10 * Run);
+					const double Pass = FMath::SmoothStep(-0.045 - 0.04 * Compact, 0.155 - 0.05 * Run, T);
+					FVector Rear = FMath::Lerp(FMath::Lerp(Anchor(Plan.Gather + SetBack, -15, -18), Back, Replace), Next, Pass);
+					Rear.Z += (10 + 5 * Hop) * 4 * Replace * (1 - Replace) + 20 * 4 * Pass * (1 - Pass);
+					// Keep the brace down until the rear foot has passed it.
+					// Lift through the step back into the gait, including when
+					// the first animation frame happens to be a flat foot.
+					const double Enter = FMath::SmoothStep(-0.45, -0.32, T);
+					const double StepOut = FMath::SmoothStep(0.155 - 0.05 * Run, 0.28 - 0.09 * Run, T);
+					S.Ankle[0] = FMath::Lerp(S.Ankle[0], Front, Enter * (1 - StepOut));
+					S.Ankle[0].Z += 8 * 4 * Enter * (1 - Enter) + 14 * 4 * StepOut * (1 - StepOut);
+					const double RearWeight = T < 0.05 ? StepWeight : 1.0 - FMath::SmoothStep(0.05, 0.155 - 0.05 * Run, T);
+					S.Ankle[1] = FMath::Lerp(S.Ankle[1], Rear, RearWeight);
 					// Rise off the push foot, absorb the landing on the drive
 					// leg and carry the trunk over the stride foot at release.
 					const double Air = FMath::Clamp((T + 0.39) / 0.105, 0.0, 1.0);
@@ -4490,7 +4501,11 @@ void ABbDirector::PoseFigure(int32 Slot, const BbActor& A, const BbFrame& Frame,
 					S.Pelvis.Z += StepWeight * (Hop * (1.35 * 4 * Air * (1 - Air) - 5 * Load) - 4 * Compact - 4 * Run * Load);
 					S.Pelvis.Y *= 1 - 0.6 * Compact * StepWeight;
 					S.Pelvis.Y += StepWeight * Hop * (-14 + 18 * Replace);
-					S.Pelvis -= Own.InverseTransformVector(SetBack) * StepWeight;
+					// Load progressively over the drive cleat. A rapid blend
+					// of the entire stance would pull both feet backwards.
+					const double Sink = FMath::SmoothStep(-0.43, -0.215, T) * (1 - FMath::SmoothStep(-0.215, -0.12, T));
+					S.Pelvis.Z -= Sink * (6 + 3 * Run);
+					S.Pelvis -= Depth * (StepWeight * FMath::SmoothStep(-0.45, -0.20, T));
 					const FVector Route = Own.InverseTransformVector(Target.TransformVector(FVector(0, 1, 0))).GetSafeNormal2D();
 					const double Turn = FMath::Clamp(FMath::Atan2(Route.X, Route.Y), -1.35, 1.35);
 					const FVector Heading(FMath::Sin(Turn), FMath::Cos(Turn), 0);
@@ -4521,14 +4536,14 @@ void ABbDirector::PoseFigure(int32 Slot, const BbActor& A, const BbFrame& Frame,
 					// straight ahead can fold under him on a trailing step.
 					for (int Side = 0; Side < 2; ++Side)
 					{
-						const FVector Bend(Side == 0 ? 0.65 : -0.65, 1.0, 0.7);
+						const FVector Bend(Side == 0 ? 1.1 : -1.1, 0.8, 1.65);
 						S.Knee[Side] = FMath::Lerp(S.Knee[Side], Bend, PickupWeight);
 					}
 					const FVector Line = Own.InverseTransformVector(N.NextStep - N.PreviousStep).GetSafeNormal2D();
 					if (!Line.IsNearlyZero())
 					{
 						S.Toe[Down] = FMath::Lerp(S.Toe[Down], Line, PickupWeight);
-						S.Knee[Down] = FMath::Lerp(S.Knee[Down], Line, PickupWeight * 0.5);
+						S.Knee[Down] = FMath::Lerp(S.Knee[Down], Line, PickupWeight * 0.32);
 					}
 				}
 				if (MaskT >= 0.f && MaskT < FollowEnd)
@@ -4760,7 +4775,7 @@ void ABbDirector::PoseFigure(int32 Slot, const BbActor& A, const BbFrame& Frame,
 			}
 			else if (St.Motion == 4 || St.Motion == 5)
 			{
-				if (In.bCatch && In.CatchDt < GloveInS && (St.Motion == 5 || Phase < 1.5f))
+				if (In.bCatch && ((St.Motion == 5 && In.bHolds) || (In.CatchDt < GloveInS && Phase < 1.5f)))
 				{
 					Reach.Palm = FVector(0, 1, 0);
 					S.Fingers[0] = Pocket;
@@ -6825,10 +6840,12 @@ void ABbDirector::Tick(float DeltaSeconds)
 						const FVector Out = FVector(P.X, P.Y, 0.0).GetSafeNormal();
 						const FVector Right(Out.Y, -Out.X, 0.0);
 						const FVector Dir = FielderShotSide == 0 ? -Out : FielderShotSide == 1 ? Right : FielderShotSide == 2 ? -Right : Out;
-						// Angles 4 and 5 follow the ball for pocket and grip checks.
-						const bool bDetail = FielderShotSide == 4 || FielderShotSide == 5;
+						// Angles 4 through 6 follow the ball for pocket and grip checks.
+						const bool bDetail = FielderShotSide >= 4 && FielderShotSide <= 6;
 						const FVector Look = bDetail ? Ball->GetActorLocation() : P + FVector(0, 0, bRunner ? 80.f : 100.f);
-						const FVector Eye = bDetail ? Look + Right * (FielderShotSide == 4 ? 100 : -100) - Out * 60 + FVector(0, 0, 32)
+						const FVector DetailOffset = FielderShotSide == 6 ? -Out * 116 + FVector(0, 0, 24)
+							: Right * (FielderShotSide == 4 ? 100 : -100) - Out * 60 + FVector(0, 0, 32);
+						const FVector Eye = bDetail ? Look + DetailOffset
 							: P + Dir * (bTrack ? 825.f : 650.f) + FVector(0, 0, bRunner ? 185.f : 130.f);
 						Camera->SetActorLocationAndRotation(Eye, (Look - Eye).Rotation());
 						Camera->GetCameraComponent()->SetFieldOfView(bDetail ? 29.f : 40.f);

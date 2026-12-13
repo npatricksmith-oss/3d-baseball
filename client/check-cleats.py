@@ -37,7 +37,12 @@ def check(path):
                 sys.exit("No airborne replacement step before long throw")
         if play == 89 and agent == "0x086" and rows[0]["run"] < 0.9:
             sys.exit("Shortstop did not throw on the move")
-        for side, start, end in (("r", -0.27, -0.14), ("", -0.075, 0.045)):
+        # The old pose held a flat shoe as the stance moved beneath it.
+        # Check the steps into and out of the brace as well as contact.
+        for start, end in ((-.43, -.32), (.105, .28)):
+            if not any(start <= p["t"] <= end and p["z"] >= 5 for p in rows):
+                sys.exit(f"{agent} never lifted the stride shoe between {start} and {end}")
+        for side, start, end in (("r", -0.27, -0.14), ("", -0.075, 0.09)):
             stance = [p for p in rows if start <= p["t"] <= end]
             if len(stance) < 3 or stance[-1]["t"] - stance[0]["t"] < 0.06:
                 sys.exit(f"Missing stance for {agent} at {start}")

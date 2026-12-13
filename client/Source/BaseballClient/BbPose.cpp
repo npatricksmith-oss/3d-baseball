@@ -1502,7 +1502,21 @@ FBbStick BbMotion::Field(const FFieldIn& In, const FBbSkeleton& Skel, const FBbM
 			Th.Pelvis.Z -= 6 * W;
 			Th.ChestUp.Y += 0.15 * W;
 		}
+		// The trunk follows the arm over the braced leg. Rotate in the
+		// target frame so mirroring carries the finish to the other side.
+		const double Spill = Smooth(-0.04, 0.12, In.ThrowT) * (1 - Smooth(0.12, 0.39, In.ThrowT));
+		const FQuat Follow(FVector(0, 1, 0), Spill * (1 - Quick) * 0.24);
+		Th.ChestUp = Follow.RotateVector(Th.ChestUp);
+		Th.ChestFwd = Follow.RotateVector(Th.ChestFwd);
 		Th.Pelvis.Z -= In.ThrowSink * (1.0 - Quick);
+		if (In.bSteps && In.ThrowT >= 0.05f)
+		{
+			// The recovery step lands in the ready stance. Blending back
+			// to the final throw key would slide the foot a second time.
+			Th.Ankle[L] = S.Ankle[L];
+			Th.Ankle[R] = S.Ankle[R];
+			Th.Pelvis.Y = FMath::Lerp(Th.Pelvis.Y, S.Pelvis.Y, Smooth(0.12, 0.31, In.ThrowT));
+		}
 		S = Mix(S, Th, Throw);
 	}
 	// On the run the hips are the clip's, and the trunk is built on them.

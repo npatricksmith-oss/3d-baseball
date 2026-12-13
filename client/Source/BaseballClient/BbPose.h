@@ -267,6 +267,8 @@ namespace BbMotion
 		float Quick = 0.f;
 		bool bCharging = false;
 		bool bFlip = false;
+		/** The director supplies planted steps in field coordinates. */
+		bool bSteps = false;
 		/** What he is watching. */
 		FVector Look = FVector(0, 1000, 150);
 		/** How much the legs and hips are the pose's (1, standing) or the clip's (0, running);
