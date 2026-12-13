@@ -1,0 +1,281 @@
+//! The catcher's throw on a steal (agent-models §4 "Throwing on steals", §6.1 "Going on the
+//! pitch"; rules-spec §8): a runner who left his base with a pitch that was not put in play
+//! races the catcher's throw to the base ahead and the cover man's tag.
+//!
+//! One play, start to end, from the parts the rest of the sim already uses: the runner's
+//! steal start and his legs (`ShuffleParams::go_at`), the catcher's exchange (Statcast), his
+//! throw under drag and spin with its execution noise (`bb_physics::throw`,
+//! `bb_agents::motor::execute_throw`), the cover man's run to the bag
+//! (`play::run_dist`/`run_time`) and his catch-and-tag (`FielderAttrs::tag_apply_s`, his
+//! `tag_reach_m`). The race decides nothing by itself: it yields the facts (`TagContact` or
+//! `BaseTouched`) and the rules engine judges them.
+
+use crate::play::{FielderAttrs, base_pos, run_dist, run_time};
+
+/// Base path, m (90 ft).
+const BASE_L: f64 = 27.432;
+use bb_math::{KeyedRng, Purpose, RngKey, Vec3, m};
+use bb_physics::flight::FlightEnv;
+use bb_physics::throw::{THROW_MAX_ELEV, fly_throw, solve_throw, throw_state};
+use bb_rules::AgentId;
+
+/// A grade-50 catcher's exchange on a steal, glove to release, s [S]: Statcast Catcher
+/// Throwing leaderboard, 2026 stolen-base attempts, mean over 72 catchers weighted by
+/// attempts 0.6425 s (`analysis/statcast/catcher_throwing.py`); the 2024 Pop Time
+/// leaderboard gives 0.657 s on throws to second and third. Scaled by his `Transfer` grade
+/// like any fielder's.
+pub const CATCHER_EXCHANGE_50_S: f64 = 0.64;
+/// σ of one catcher's exchange from throw to throw, s [E, from Statcast spreads]: one
+/// attempt's pop time varies by 0.085 s (2026 attempts) and catchers' means by 0.056 s, so
+/// one catcher's pop varies by about 0.064 s, of which the throw's 3% speed noise makes
+/// about 0.038 s; the rest, 0.05 s, is his exchange.
+pub const CATCHER_EXCHANGE_SIGMA_S: f64 = 0.05;
+/// Height at the bag the catcher aims his throw, m [E]: knee-high on the bag, where the tag
+/// goes down on a sliding runner.
+pub const STEAL_THROW_Z: f64 = 0.5;
+/// A throw arriving farther than this from the bag gets past the cover man, m [E]: his
+/// receiving reach (`live::RECEIVE_REACH`, 1.5 m) plus about a step and a half he has time
+/// for while the ball is in the air. The runner is then safe (taking another base on the
+/// loose ball is not built).
+pub const STEAL_WILD_M: f64 = 3.0;
+/// The runner is safe once his leading foot is this close to the bag, m: the live play's
+/// `ON_BAG_TAG_M`, the same rule a tag at a base uses there.
+pub const ON_BAG_M: f64 = 0.3;
+
+/// Everything the race needs, as it stands when the catcher has the ball.
+pub struct StealInput<'a> {
+    pub env: &'a FlightEnv,
+    pub seed: u64,
+    pub play: u32,
+    pub catcher: AgentId,
+    pub catcher_attrs: FielderAttrs,
+    pub catcher_pos: Vec3,
+    /// The man who covers the base ahead, and where he stands before the pitch.
+    pub cover: AgentId,
+    pub cover_attrs: FielderAttrs,
+    pub cover_pos: Vec3,
+    pub runner: AgentId,
+    /// The base he left (1 or 2).
+    pub from: u8,
+    /// His primary lead, as base-path coordinate from home, m.
+    pub primary_s: f64,
+    pub v_max: f64,
+    pub tau: f64,
+    pub shuffle: bb_agents::running::ShuffleParams,
+    /// When the catcher has the pitch in his glove, s from the release.
+    pub t_catch: f64,
+    /// When the cover man knows the pitch was not hit and breaks for the bag, s.
+    pub t_cover_go: f64,
+}
+
+/// How the race came out, with what a viewer and the lab need.
+#[derive(Clone, Debug, PartialEq)]
+pub struct StealRace {
+    pub runner: AgentId,
+    pub from: u8,
+    pub safe: bool,
+    /// When his foot reaches the bag (he is safe from then on), s.
+    pub t_touch: f64,
+    /// When the cover man can first put the tag down at the bag, s (∞: the throw got by).
+    pub t_tag: f64,
+    pub exchange_s: f64,
+    pub t_release: f64,
+    pub release_speed: f64,
+    /// When the cover man has the ball, and where, s and m.
+    pub t_receive: f64,
+    pub receive_at: Vec3,
+    /// How far from the bag the throw arrived, m (horizontal).
+    pub off_m: f64,
+    /// When the cover man reaches the bag, s.
+    pub t_cover_bag: f64,
+    /// Statcast's pop time: catcher's catch to the cover man's catch, s.
+    pub pop_s: f64,
+    /// Statcast's runner distance from the base ahead as the catcher catches the pitch, ft.
+    pub dist_at_catch_ft: f64,
+    /// The thrown ball, every 0.01 s from the release to the catch: (t, position).
+    pub ball: Vec<(f64, Vec3)>,
+    /// The cover man's run: (t, position).
+    pub cover_track: Vec<(f64, Vec3)>,
+}
+
+impl StealRace {
+    /// The rules facts the race yields: the runner's touch, or the tag before it.
+    pub fn facts(&self, fielder: AgentId) -> Vec<bb_rules::Input> {
+        if self.safe {
+            vec![bb_rules::Input::BaseTouched { t: self.t_touch, agent: self.runner, base: self.from + 1, holding_ball: false }]
+        } else {
+            vec![bb_rules::Input::TagContact { t: self.t_tag, fielder, runner: self.runner, holding_ball: true }]
+        }
+    }
+}
+
+/// The runner's path coordinate at `t` (s from the release), going with the pitch.
+fn runner_s(inp: &StealInput, t: f64) -> f64 {
+    inp.primary_s + inp.shuffle.go_at(t, inp.v_max, inp.tau).0
+}
+
+/// Run the race (agent-models §4, §6.1; rules-spec §8).
+pub fn race(inp: &StealInput) -> StealRace {
+    let bag = base_pos(inp.from + 1);
+    // The runner's touch: his foot within `ON_BAG_M` of the bag, at his own speed law.
+    let goal = (inp.from + 1) as f64 * BASE_L - ON_BAG_M;
+    let (mut lo, mut hi) = (inp.shuffle.steal_go_s, inp.shuffle.steal_go_s + 20.0);
+    for _ in 0..60 {
+        let mid = 0.5 * (lo + hi);
+        if runner_s(inp, mid) >= goal { hi = mid } else { lo = mid }
+    }
+    let t_touch = hi;
+    let dist_at_catch_ft = ((inp.from + 1) as f64 * BASE_L - runner_s(inp, inp.t_catch)) / 0.3048;
+
+    // The catcher: his exchange, then a full-effort throw at the bag, knee-high.
+    let mut r = KeyedRng::new(RngKey { game_seed: inp.seed, play_index: inp.play, agent_id: inp.catcher, purpose: Purpose::ThrowExecution, sub_index: 0 });
+    let scale = inp.catcher_attrs.transfer / bb_agents::throwing::INFIELD_SET_TRANSFER_50_S;
+    let exchange_s = (CATCHER_EXCHANGE_50_S * scale + CATCHER_EXCHANGE_SIGMA_S * r.truncated_normal(bb_agents::motor::TRUNC_SIGMA)).max(0.3);
+    let t_release = inp.t_catch + exchange_s;
+    let tgt = Vec3::new(bag.x, bag.y, STEAL_THROW_Z);
+    let r0 = crate::live::throw_release_point(inp.catcher_pos, tgt, inp.catcher_attrs.throws);
+    let d = m::hypot(tgt.x - r0.x, tgt.y - r0.y);
+    let v_aim = inp.catcher_attrs.arm;
+    let elev = solve_throw(inp.env, r0.z, STEAL_THROW_Z, d, v_aim).map(|s| s.elev).unwrap_or(THROW_MAX_ELEV);
+    let ex = bb_agents::motor::execute_throw(v_aim, &bb_agents::motor::ThrowNoise::new(inp.catcher_attrs.arm_sigma), &mut r);
+    let h = Vec3::new(tgt.x - r0.x, tgt.y - r0.y, 0.0).normalized().rotate(Vec3::Z, ex.yaw_err);
+    let tr = fly_throw(inp.env, throw_state(r0, h, ex.speed, elev), t_release, t_release + 5.0);
+    // Where it passes the bag: its nearest point to the bag over the ground (or where it
+    // lands, if short).
+    let mut best = (f64::INFINITY, t_release, r0);
+    let mut ball = Vec::new();
+    let mut t = t_release;
+    let t_end = tr.last().t;
+    while t <= t_end + 1e-9 {
+        let (p, _) = tr.at(t.min(t_end));
+        ball.push((t.min(t_end), p));
+        let dh = m::hypot(p.x - bag.x, p.y - bag.y);
+        if dh < best.0 {
+            best = (dh, t.min(t_end), p);
+        } else if dh > best.0 + 0.5 {
+            break;
+        }
+        t += 0.005;
+    }
+    let (off_m, t_ball, at_bag) = best;
+    ball.retain(|k| k.0 <= t_ball + 1e-9);
+
+    // The cover man: from his spot to the bag, leaving when he knows the pitch was not hit.
+    let ca = &inp.cover_attrs;
+    let to_bag = Vec3::new(bag.x - inp.cover_pos.x, bag.y - inp.cover_pos.y, 0.0);
+    let d_cover = to_bag.norm();
+    let t_cover_bag = inp.t_cover_go + run_time(d_cover, ca.speed, ca.tau_a);
+    let mut cover_track = vec![(inp.t_cover_go, inp.cover_pos)];
+    let mut tc = inp.t_cover_go + 0.05;
+    while tc < t_cover_bag {
+        let s = run_dist(tc - inp.t_cover_go, ca.speed, ca.tau_a).min(d_cover);
+        cover_track.push((tc, inp.cover_pos + to_bag.normalized() * s));
+        tc += 0.05;
+    }
+    cover_track.push((t_cover_bag, Vec3::new(bag.x, bag.y, 0.0)));
+
+    // His catch, then the tag at the bag's front edge toward the runner: `tag_apply_s` for a
+    // ball within his tag reach of it, and a step for the rest.
+    let wild = off_m > STEAL_WILD_M;
+    let t_receive = t_ball.max(t_cover_bag);
+    let toward_runner = (base_pos(inp.from) - bag).normalized();
+    let tag_pt = Vec3::new(bag.x, bag.y, 0.1) + toward_runner * 0.2;
+    let glove = (at_bag - tag_pt).norm();
+    let step = (glove - ca.throw_choice.tag_reach_m).max(0.0);
+    let t_tag = if wild { f64::INFINITY } else { t_receive + ca.tag_apply_s + if step > 0.0 { run_time(step, ca.speed, ca.tau_a) } else { 0.0 } };
+    let safe = t_touch <= t_tag;
+    StealRace {
+        runner: inp.runner,
+        from: inp.from,
+        safe,
+        t_touch,
+        t_tag,
+        exchange_s,
+        t_release,
+        release_speed: ex.speed,
+        t_receive,
+        receive_at: at_bag,
+        off_m,
+        t_cover_bag,
+        pop_s: t_ball - inp.t_catch,
+        dist_at_catch_ft,
+        ball,
+        cover_track,
+    }
+}
+
+/// Who covers second on a steal [C, convention]: the second baseman with a right-handed batter
+/// up, the shortstop with a left-handed one (the man on the batter's pull side stays home).
+/// Zero-based position index (2B 3, SS 5).
+pub fn second_base_cover(bats: bb_observe::Hand) -> usize {
+    match bats {
+        bb_observe::Hand::Right => 3,
+        bb_observe::Hand::Left => 5,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn input(env: &FlightEnv, seed: u64, play: u32, bats: bb_observe::Hand, v_max: f64) -> StealInput<'_> {
+        let home = crate::play::home_positions_for(bats, true, false, 0);
+        let c = second_base_cover(bats);
+        let sh = bb_agents::running::ShuffleParams::default();
+        StealInput {
+            env,
+            seed,
+            play,
+            catcher: 0x0182,
+            catcher_attrs: FielderAttrs::average(1),
+            catcher_pos: home[1],
+            cover: 0x0181 + c as u16,
+            cover_attrs: FielderAttrs::average(c),
+            cover_pos: home[c],
+            runner: 0x0003,
+            from: 1,
+            primary_s: crate::live::primary_s(1, bb_agents::running::LeadSize::Normal),
+            v_max,
+            tau: bb_agents::running::LEAGUE_TAU_S,
+            shuffle: sh,
+            t_catch: 0.43,
+            t_cover_go: 0.43 + crate::play::IF_REACTION_S,
+        }
+    }
+
+    // The catcher's parts are Statcast's: exchange 0.64 s, flight about 1.27 s at about 80
+    // mph, pop about 1.91 s (2026 attempts).
+    #[test]
+    fn the_catchers_pop_time_is_statcasts() {
+        let env = FlightEnv::default_env();
+        let n = 400;
+        let (mut pop, mut exch, mut flight, mut speed) = (0.0, 0.0, 0.0, 0.0);
+        for play in 0..n {
+            let r = race(&input(&env, 7, play, bb_observe::Hand::Right, 8.69));
+            pop += r.pop_s;
+            exch += r.exchange_s;
+            flight += r.pop_s - r.exchange_s;
+            speed += r.release_speed;
+        }
+        let k = n as f64;
+        let (pop, exch, flight, mph) = (pop / k, exch / k, flight / k, bb_math::units::mps_to_mph(speed / k));
+        eprintln!("pop {pop:.3} exchange {exch:.3} flight {flight:.3} release {mph:.1} mph");
+        assert!((exch - 0.6425).abs() < 0.01, "exchange {exch:.3}");
+        assert!((mph - 79.7).abs() < 0.5, "release {mph:.1} mph");
+        assert!((flight - 1.2655).abs() < 0.08, "flight {flight:.3}");
+        assert!((pop - 1.908).abs() < 0.08, "pop {pop:.3}");
+    }
+
+    // A base stealer of Statcast's speed is where Statcast's are when the catcher catches, and
+    // the cover man is at the bag before the ball.
+    #[test]
+    fn the_runner_and_the_cover_man_are_where_they_should_be() {
+        let env = FlightEnv::default_env();
+        for bats in [bb_observe::Hand::Right, bb_observe::Hand::Left] {
+            let r = race(&input(&env, 7, 1, bats, 28.5 * 0.3048));
+            assert!((r.dist_at_catch_ft - 54.67).abs() < 1.5, "{:.1} ft at the catch", r.dist_at_catch_ft);
+            assert!(r.t_cover_bag < r.t_receive + 1e-9 && r.t_cover_bag < r.t_release + 1.2, "cover at {:.2}, ball at {:.2}", r.t_cover_bag, r.t_receive);
+            assert!(r.t_touch > r.t_release && r.t_touch < 0.43 + 2.5, "touch at {:.2}", r.t_touch);
+        }
+    }
+}

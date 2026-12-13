@@ -197,7 +197,7 @@ pub fn write_pitch(w: &mut LogWriter, play: u32, pitcher: u16, rec: &PitchRecord
                     items.push((0.0, EventBody::PitchResult, x.as_union_value()));
                 }
                 RE::RunnerAdvanced { runner, from, to, cause } => {
-                    let cause = match cause { bb_rules::AdvanceCause::Walk => ev::AdvanceCause::Walk, bb_rules::AdvanceCause::HitByPitch => ev::AdvanceCause::HitByPitch, bb_rules::AdvanceCause::Award => ev::AdvanceCause::Award, bb_rules::AdvanceCause::OnPlay => ev::AdvanceCause::Unknown };
+                    let cause = match cause { bb_rules::AdvanceCause::Walk => ev::AdvanceCause::Walk, bb_rules::AdvanceCause::HitByPitch => ev::AdvanceCause::HitByPitch, bb_rules::AdvanceCause::Award => ev::AdvanceCause::Award, bb_rules::AdvanceCause::OnPlay => ev::AdvanceCause::Unknown, bb_rules::AdvanceCause::Steal => ev::AdvanceCause::Steal };
                     let x = ev::RunnerAdvanced::create(fbb, &ev::RunnerAdvancedArgs { runner: *runner, from_base: *from, to_base: *to, cause, ..Default::default() });
                     items.push((0.0, EventBody::RunnerAdvanced, x.as_union_value()));
                 }

@@ -903,19 +903,24 @@ pub struct RunnerStartParams {
 }
 
 /// What each runner does on this pitch (agent-models §6.1, "Going on the pitch"), by base
-/// (index 0 unused), from the rules state before the pitch: the outs, the count and whether
-/// he is forced (`bb_agents::running::on_the_pitch`).
-pub fn pitch_moves(st: &RulesState) -> [bb_agents::running::OnThePitch; 4] {
+/// (index 0 unused), from the rules state before the pitch: the outs, the count, whether he
+/// is forced and whether he is alone on first (`bb_agents::running::on_the_pitch`), with the
+/// manager's draw for this pitch (`Purpose::AgentPolicy`, the runner's id, sub-index
+/// [`SEND_DRAW_SUB`]; game `seed`, pitch `play`).
+pub fn pitch_moves(st: &RulesState, seed: u64, play: u32) -> [bb_agents::running::OnThePitch; 4] {
     let mut out = [bb_agents::running::OnThePitch::Shuffle; 4];
+    let first_alone = st.bases == [st.bases[0], None, None] && st.bases[0].is_some();
     for base in 1..=3u8 {
-        if st.bases[base as usize - 1].is_none() {
-            continue;
-        }
+        let Some(id) = st.bases[base as usize - 1] else { continue };
         let forced = st.bases[..base as usize].iter().all(|b| b.is_some());
-        out[base as usize] = bb_agents::running::on_the_pitch(st.outs, st.balls, st.strikes, forced);
+        let u = rng(seed, play, id, Purpose::AgentPolicy, SEND_DRAW_SUB).uniform();
+        out[base as usize] = bb_agents::running::on_the_pitch(st.outs, st.balls, st.strikes, forced, first_alone && base == 1, u);
     }
     out
 }
+
+/// Sub-index of the manager's send draw in a runner's `AgentPolicy` stream (`pitch_moves`).
+pub const SEND_DRAW_SUB: u32 = 1;
 
 /// Each runner's choice of primary lead before the pitch (agent-models §6.1), by base (index 0
 /// unused), from what he knows: the rules state before the pitch (outs, bases, inning, score),
@@ -955,7 +960,7 @@ pub fn primary_s(base: u8, size: bb_agents::running::LeadSize) -> f64 {
 /// release), every 0.02 s and at `t_end` (agent-models §6.1). It depends on nothing but the
 /// time and what he chose before the pitch.
 pub fn shuffle_track(base: u8, primary: f64, sh: &bb_agents::running::ShuffleParams, on: bb_agents::running::OnThePitch, v_max: f64, t_end: f64) -> Vec<(f64, Vec3)> {
-    let t0 = sh.t_go();
+    let t0 = sh.first_step(on);
     let mut out = vec![(t0, runner_path_pos(base, primary))];
     let mut i = 1;
     loop {
@@ -12234,7 +12239,7 @@ impl<'a> Sim<'a> {
             let runners = &self.inp.runners;
             lead_sizes(self.st, self.inp.bats, |id| runners.iter().find(|x| x.id == id).map(|x| x.speed).unwrap_or(bb_agents::running::LEAGUE_TOP_SPEED_MPS))
         });
-        let going = self.inp.runner_start.going.unwrap_or_else(|| pitch_moves(self.st));
+        let going = self.inp.runner_start.going.unwrap_or_else(|| pitch_moves(self.st, self.inp.seed, self.inp.play));
         let contact = self.inp.t_contact;
         for (k, r) in self.r.iter_mut().enumerate() {
             r.goal = r.start + 1;

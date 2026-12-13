@@ -230,18 +230,35 @@ pub enum OnThePitch {
     Go,
 }
 
+/// Share of 3-2 pitches on which a manager sends the runner on first, with first base alone
+/// taken, by outs (0, 1) [S]: Retrosheet 2024 pitch strings (`>`, a runner going on the pitch;
+/// `analysis/retrosheet/going_on_the_pitch.py`): 25% of 1,555 pitches with none out, 28% of
+/// 1,951 with one. A manager's choice, drawn per pitch at the measured rate: it is an input of
+/// the play (who goes), not a result the race is fitted to (agent-models §6.1).
+pub const FULL_COUNT_SEND: [f64; 2] = [0.25, 0.28];
+
 /// Whether a runner goes with the pitch (agent-models §6.1, "Going on the pitch"), from what
-/// everyone knows before it: the outs, the count, and whether he is forced (every base behind
-/// him is taken). A rule, no draw. With two out and a full count a forced runner loses nothing
-/// by going: strike three ends the inning, ball four sends him on anyway, a foul sends him
-/// back, and a ball in play forces him on. Retrosheet 2024 (`>` in the pitch strings,
-/// `analysis/retrosheet/going_on_the_pitch.py`): with two out at 3-2 the runner on first goes
-/// on 94% of pitches with first base alone taken, 84% with first and second, 80% loaded; at
-/// any other count 0–5%. With fewer than two out he goes on 25–28% of 3-2 pitches (a
-/// manager's choice; strike three then leaves him stealing, which needs the catcher's throw:
-/// not built).
-pub fn on_the_pitch(outs: u8, balls: u8, strikes: u8, forced: bool) -> OnThePitch {
-    if forced && outs >= 2 && balls >= 3 && strikes >= 2 { OnThePitch::Go } else { OnThePitch::Shuffle }
+/// everyone knows before it: the outs, the count, whether he is forced (every base behind
+/// him is taken) and whether he is alone on first. With two out and a full count a forced
+/// runner loses nothing by going: strike three ends the inning, ball four sends him on anyway,
+/// a foul sends him back, and a ball in play forces him on. Retrosheet 2024 (`>` in the pitch
+/// strings, `analysis/retrosheet/going_on_the_pitch.py`): with two out at 3-2 the runner on
+/// first goes on 94% of pitches with first base alone taken, 84% with first and second, 80%
+/// loaded; at any other count 0–5%. With fewer than two out the manager sends the runner
+/// alone on first on [`FULL_COUNT_SEND`] of 3-2 pitches (`u`: his uniform draw for this
+/// pitch); strike three then leaves him stealing against the catcher's throw. Not sent from
+/// other bases with fewer than two out (first and third 11–23% in 2024, the catcher's choice
+/// there not built).
+pub fn on_the_pitch(outs: u8, balls: u8, strikes: u8, forced: bool, first_alone: bool, u: f64) -> OnThePitch {
+    if balls >= 3 && strikes >= 2 {
+        if forced && outs >= 2 {
+            return OnThePitch::Go;
+        }
+        if first_alone && outs < 2 && u < FULL_COUNT_SEND[outs as usize] {
+            return OnThePitch::Go;
+        }
+    }
+    OnThePitch::Shuffle
 }
 
 /// What a runner knows before the pitch when he takes his lead.
@@ -341,11 +358,21 @@ pub struct ShuffleParams {
     pub take_react_s: f64,
     /// His walk back to his primary lead after a pitch that is not hit, m/s [E].
     pub return_mps: f64,
+    /// Going with the pitch (a steal), his first step, s from the release [E, fitted]:
+    /// −1.10 s, the drawn delivery's first move (the set ends at −1.10 s, the leg lift begins by
+    /// −1.02 s): a base stealer times the pitcher's first move and goes with it. With his
+    /// primary lead (10.2 ft) and his ordinary start (τ 0.76 s) at a stealer's speed (28.5
+    /// ft/s), this puts him 64.9 ft from second at the release and 54.8 ft at the plate (0.43
+    /// s later), against Statcast's 64.55 and 54.67 ft for 2026 stolen-base attempts
+    /// (Catcher Throwing leaderboard, `analysis/statcast/catcher_throwing.py`; fitted to the
+    /// first, the second a check). With the shuffle's start (−0.64 s) he was 9 ft short of
+    /// them at the release.
+    pub steal_go_s: f64,
 }
 
 impl Default for ShuffleParams {
     fn default() -> Self {
-        Self { commit_s: 0.84, jump_s: 0.20, hop_s: 0.40, speed_mps: 3.0, take_react_s: 0.20, return_mps: 2.0 }
+        Self { commit_s: 0.84, jump_s: 0.20, hop_s: 0.40, speed_mps: 3.0, take_react_s: 0.20, return_mps: 2.0, steal_go_s: -1.10 }
     }
 }
 
@@ -373,16 +400,24 @@ impl ShuffleParams {
     }
 
     /// Ground gained past the primary lead and speed, `t` s after the release, for a runner
-    /// going with the pitch (`OnThePitch::Go`): at rest before his first step (`t_go`, the
-    /// shuffle's), then his ordinary start from rest toward the next base,
+    /// going with the pitch (`OnThePitch::Go`): at rest before his first step (`steal_go_s`,
+    /// the pitcher's first move), then his ordinary start from rest toward the next base,
     /// v = v_max(1 − e^(−u/τ)) (§6.4; the live play's legs).
     pub fn go_at(&self, t: f64, v_max: f64, tau: f64) -> (f64, f64) {
-        let u = t - self.t_go();
+        let u = t - self.steal_go_s;
         if u <= 0.0 {
             return (0.0, 0.0);
         }
         let e = bb_math::m::exp(-u / tau);
         (v_max * (u - tau * (1.0 - e)), v_max * (1.0 - e))
+    }
+
+    /// His first step on this pitch, s from the release: the shuffle's, or going, the steal's.
+    pub fn first_step(&self, on: OnThePitch) -> f64 {
+        match on {
+            OnThePitch::Shuffle => self.t_go(),
+            OnThePitch::Go => self.steal_go_s,
+        }
     }
 
     /// `at` or `go_at`, by what he does on this pitch.
@@ -533,20 +568,42 @@ mod lead_tests {
     // pitches; at other counts, with fewer out, or unforced, at most a few percent.
     #[test]
     fn a_forced_runner_goes_on_a_full_count_with_two_out() {
-        assert_eq!(on_the_pitch(2, 3, 2, true), OnThePitch::Go);
-        assert_eq!(on_the_pitch(2, 3, 2, false), OnThePitch::Shuffle);
-        assert_eq!(on_the_pitch(1, 3, 2, true), OnThePitch::Shuffle);
-        assert_eq!(on_the_pitch(2, 2, 2, true), OnThePitch::Shuffle);
-        assert_eq!(on_the_pitch(2, 3, 1, true), OnThePitch::Shuffle);
+        for u in [0.01, 0.99] {
+            assert_eq!(on_the_pitch(2, 3, 2, true, true, u), OnThePitch::Go);
+            assert_eq!(on_the_pitch(2, 3, 2, false, false, u), OnThePitch::Shuffle);
+            assert_eq!(on_the_pitch(2, 2, 2, true, true, u), OnThePitch::Shuffle);
+            assert_eq!(on_the_pitch(2, 3, 1, true, true, u), OnThePitch::Shuffle);
+        }
+        // With fewer out the manager sends the runner alone on first on about a quarter of
+        // full-count pitches, and nobody else.
+        assert_eq!(on_the_pitch(1, 3, 2, true, true, 0.2), OnThePitch::Go);
+        assert_eq!(on_the_pitch(1, 3, 2, true, true, 0.3), OnThePitch::Shuffle);
+        assert_eq!(on_the_pitch(0, 3, 2, true, true, 0.24), OnThePitch::Go);
+        assert_eq!(on_the_pitch(0, 3, 2, true, true, 0.26), OnThePitch::Shuffle);
+        assert_eq!(on_the_pitch(1, 3, 2, true, false, 0.01), OnThePitch::Shuffle);
+        assert_eq!(on_the_pitch(1, 2, 2, true, true, 0.01), OnThePitch::Shuffle);
     }
 
-    // Going, he starts with the shuffle's first step and runs as his legs do from rest: by
+    // Going, he is where Statcast's base stealers are: at the release about 64.5 ft from
+    // second, at the plate about 54.7 ft (Catcher Throwing, 2026 attempts), at their speed
+    // (28.5 ft/s) and the tracked primary lead.
+    #[test]
+    fn going_puts_him_where_base_stealers_are() {
+        let sh = ShuffleParams::default();
+        let ft = 0.3048;
+        let (v, lead) = (28.5 * ft, primary_lead_m(1, LeadSize::Normal));
+        let from_second = |t: f64| (90.0 * ft - lead - sh.go_at(t, v, LEAGUE_TAU_S).0) / ft;
+        assert!((from_second(0.0) - 64.55).abs() < 1.0, "{:.2} ft at the release", from_second(0.0));
+        assert!((from_second(0.43) - 54.67).abs() < 1.0, "{:.2} ft at the plate", from_second(0.43));
+    }
+
+    // Going, he starts with the pitcher's first move and runs as his legs do from rest: by
     // contact on a typical pitch he is well past where the shuffle would have him, and moving at
     // a run.
     #[test]
     fn going_on_the_pitch_is_a_run_from_the_first_step() {
         let sh = ShuffleParams::default();
-        assert_eq!(sh.go_at(sh.t_go(), LEAGUE_TOP_SPEED_MPS, LEAGUE_TAU_S), (0.0, 0.0));
+        assert_eq!(sh.go_at(sh.steal_go_s, LEAGUE_TOP_SPEED_MPS, LEAGUE_TAU_S), (0.0, 0.0));
         let (s, v) = sh.go_at(0.42, LEAGUE_TOP_SPEED_MPS, LEAGUE_TAU_S);
         let (s_sh, v_sh) = sh.at(0.42);
         assert!(s > s_sh + 1.5 && v > 2.0 * v_sh, "going {s:.2} m at {v:.2} m/s; shuffle {s_sh:.2} at {v_sh:.2}");

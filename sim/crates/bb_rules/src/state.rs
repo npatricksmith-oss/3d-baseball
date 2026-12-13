@@ -85,6 +85,22 @@ pub enum PlayState {
     Pitch(PitchState),
     /// A batted ball is live.
     Live(LivePlay),
+    /// A pitch not put in play, with runners who left their bases on it still running for the
+    /// next one (a steal, or going with the pitch): the ball is live in the catcher's hands
+    /// (rules-spec §8).
+    Steal(StealPlay),
+}
+
+/// Runners stealing on a pitch that was not put in play (rules-spec §8): each is safe when he
+/// touches the base ahead (`BaseTouched`), out when tagged off a base by a fielder holding the
+/// ball (`TagContact`), and stays when he touches the base he left.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct StealPlay {
+    /// The runner from each base (index = base − 1) still running.
+    pub runners: [Option<AgentId>; 3],
+    /// The pitch ended the plate appearance (a strikeout); the next one starts when the steal
+    /// is settled, unless the inning ends first.
+    pub pa_over: bool,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -95,6 +111,9 @@ pub struct PitchState {
     pub contact: bool,
     /// The pitch touched the batter; judged once the swing measurement is in (§4.4).
     pub hit_body: bool,
+    /// The runner on each base (index = base − 1) left it for the next one with the pitch
+    /// (`BaseLeft` while the pitch is being judged; rules-spec §8).
+    pub left: [bool; 3],
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -186,6 +205,8 @@ pub enum AdvanceCause {
     HitByPitch,
     Award,
     OnPlay,
+    /// A stolen base: he reached the next base on a pitch not put in play (rules-spec §8).
+    Steal,
 }
 
 #[derive(Clone, Debug, PartialEq)]
