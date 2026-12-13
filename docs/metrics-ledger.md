@@ -29,6 +29,8 @@ Numbers are only comparable within one seed set and game count. The standard set
 
 ## 1. Where the numbers stand
 
+*Update 2026-12-13 (outfielder's start refitted to Statcast's jump, 0.15 → 0.20 s): runs 3.33 → 3.45 [3.37 → 3.47]; LD .605 → .628 [.601 → .611]; FB .058 → .068 [.063 → .077]; no rules warnings. See the newest row in §3.*
+
 *Local candidate 2026-12-12 (third-base advice, 7855/83, `1923b07`). Fresh baseline against `9434897` gives runs 3.33 → 3.34 [3.39 → 3.39], reached on BIP 28.9 → 29.1% [28.9 → 29.0%]. Both sets had no rules warnings. See §3 for the comparison and outstanding test.*
 
 *Update 2026-12-11 (unify carrier double-play continuation and post-touch plant, owner's 7855/141 and dp-cover review P2-2, `work/carry-dp-choice`): runs 3.33 → 3.33 [3.38 → 3.42]; GB hit .252 → .253 [.255 → .253]; LD .607 → .603 [.599 → .602]; FB .058 → .059 [.063 → .062]; no rules warnings. See the newest row in §3.*
@@ -269,6 +271,12 @@ The "5.48" at the top of the last block is a coincidence of two samples: the div
 ## 3. The rows
 
 Hit rates are per ball in play of that type. "Seed 5" and "seed 2" mean `sim-cli games --seed` with 1,024 games unless a row says otherwise.
+
+### 2026-12-13 (300 games each at `--seed 0` and `--seed 1000`)
+
+| Task | Commit | What changed | Numbers (before → after) | Cause | Open |
+|---|---|---|---|---|---|
+| **Outfielder's start refitted to Statcast's jump with the spin-and-drag read** ([note](calibration/2026-12-13-outfield-start-refit.md)) | main `d6fbb72` → `claude/project-thread-1tox0l` | `play::OF_REACTION_S` 0.15 → 0.20 s: refitted to the Outfielder Jump split, which the 2026-12-11 tracking read had moved to 35.6 ft (MLB 33.5); at 0.20 s 6.2 / 29.6 / 2.2 / 33.6 ft | Runs 3.33 → 3.45 [3.37 → 3.47]; PA/team-game 38.4 → 38.2 [38.4 → 38.7]; pitches/game 283 → 281 [283 → 285]; K% 19.3 → 19.3 [19.3 → 19.6]; BB% 11.8 → 12.0 [12.1 → 12.0]; HR/PA 2.29 → 2.21% [2.26 → 2.22%]; reached on BIP 29.1 → 29.7% [29.0 → 29.6%]; GB/LD/FB/PU .254/.605/.058/.000 → .255/.628/.068/.002 [.253/.601/.063/.001 → .251/.611/.077/.002]; no rules warnings. `fly_hits` (600 games): flies 25–50° .061 → .073 (MLB .129; MLB rates on the sim's balls .081) | The cleaner read lets him commit sooner; the start fitted on the old read no longer matched the split. Bisected: `89d75ef6` 33.7 ft, `fbca9418` 35.4 ft | Deep flies (350–420 ft) caught .863 vs MLB .744; short flies 150–250 ft caught too often; sim flies carry 7–11 ft farther than MLB at the same exit speed and angle (batting spin) |
 
 ### 2026-12-12 (300 games each at `--seed 0` and `--seed 1000`)
 

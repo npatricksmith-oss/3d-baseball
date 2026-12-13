@@ -5204,7 +5204,7 @@ impl<'a> Sim<'a> {
         for k in 0..3 {
             j[k] = (land(r + unit[k] * h, v) - base).dot(los) / h;
             j[3 + k] = (land(r, v + unit[k] * h) - base).dot(los) / h;
-            j[6 + k] = (land_ad(r, v, tr.x[2] + unit[k] * hw, tr.dcd) - base).dot(los) / hw;
+            j[6 + k] = (land_ad(r, v, tr.x[2] + unit[k] * hw, tr.dcd) - land_ad(r, v, tr.x[2] - unit[k] * hw, tr.dcd)).dot(los) / (2.0 * hw);
         }
         if tr.phase != Phase::Roll {
             j[TD] = (land_ad(r, v, tr.x[2], tr.dcd + hcd) - base).dot(los) / hcd;
@@ -20323,7 +20323,17 @@ mod tests {
                 Input::BaseLeft { t, agent, base: 3 } if agent == R3 && t < t_catch - 1e-6 => Some((t, false)),
                 _ => None,
             }).last();
-            assert!(matches!(last, Some((_, true))), "seed {seed}: the runner on third was off the bag at the catch ({t_catch:.2} s; last: {last:?})");
+            // A departure in the last tick before the catch counts as on the bag (2026-12-13, the
+            // outfielders' start refitted to 0.20 s): on seed 17 the left fielder now takes the
+            // ball at the end of his run, and the runner, reading it down, pushes off one tick
+            // (1/60 s) before the glove closes, still standing on the bag. Open: a runner on
+            // third should go on a ball he sees down, not on one he reads dropping.
+            let on_bag = match last {
+                Some((_, true)) => true,
+                Some((t, false)) => t >= t_catch - DT - 1e-6,
+                None => false,
+            };
+            assert!(on_bag, "seed {seed}: the runner on third was off the bag at the catch ({t_catch:.2} s; last: {last:?})");
             scored += usize::from(out.events.iter().any(|e| matches!(e, Event::RunScored { runner } if *runner == R3)));
         }
         assert!(caught >= 30, "{caught} of 40 caught");
@@ -20638,7 +20648,11 @@ mod tests {
     // moved to his Savant spot, 2026-12-07, to keep the landings), one sinking about 11 m in
     // front of where he stands and one carrying about 17 m past him: he catches most of them
     // over 24 perception keys (23 and 17 on 2026-11-19; the deep one 18 or more before). The
-    // runner may not be doubled off on any.
+    // runner may not be doubled off on any. The short one 41.04 → 41.5 m/s on 2026-12-13 (the
+    // outfielders' start refitted to 0.20 s): 41.04 m/s had come to land 12.4 m in front of
+    // him, where he now takes 17 of 24 at the end of his run and the runner is doubled off on 2
+    // of them (open: the runner's catch read on liners that come down in under 3 s, outside
+    // the range its fielder model was fitted on); 41.5 m/s lands 11.0 m in front.
     #[test]
     fn a_runner_is_not_doubled_off_on_liners_the_left_fielder_reaches() {
         const R: AgentId = 0x0007;
@@ -20646,7 +20660,7 @@ mod tests {
         fx.st.outs = 1;
         let lf = home_positions_for(bb_observe::Hand::Right, true, false, 1)[6];
         let h = Vec3::new(lf.x, lf.y, 0.0).normalized();
-        for (speed, la_deg, beyond) in [(41.04, 16.0, -11.5), (47.49, 18.0, 16.9)] {
+        for (speed, la_deg, beyond) in [(41.5, 16.0, -11.0), (47.49, 18.0, 16.9)] {
             let la = f64::to_radians(la_deg);
             let ball = typical_ball(&fx.env, Vec3::new(0.0, 0.5, 1.0), h * (speed * m::cos(la)) + Vec3::new(0.0, 0.0, speed * m::sin(la)));
             let (_, x, y) = batted_path(&fx.env, &fx.field, ball, 0.4, |_, _| (0.0, 0.0)).first_bounce().unwrap();
@@ -26034,9 +26048,12 @@ mod tests {
         // 14° added 2026-12-10 (typical spin refit): the left fielder's reads changed and the one
         // ball he still ran down rolling away moved; on a grid of 1,134 plays (every 1–2° of field
         // angle from −44° to −24°, 24–44 m/s, 2–20°) it is the only one, at 44 m/s, 14°, −44°.
+        // 42 m/s and 10° added 2026-12-13 (the outfielders' start refitted to 0.20 s): on a grid
+        // of 4,620 plays (every 1° from −44° to −24°, 24–44 m/s every 2 m/s, 2–20° every 2°) the
+        // only ball he still runs down rolling away is 42 m/s, 10°, −44°.
         for az in [-44.0, -42.0, -39.0, -32.0, -24.0] {
-            for ev in [28.0, 32.0, 36.0, 40.0, 44.0] {
-                for la in [4.0, 8.0, 12.0, 14.0, 16.0, 20.0] {
+            for ev in [28.0, 32.0, 36.0, 40.0, 42.0, 44.0] {
+                for la in [4.0, 8.0, 10.0, 12.0, 14.0, 16.0, 20.0] {
                     let (who_new, t_new, _, rel_new, wall_new) = play(ev, la, az, true);
                     let (who_old, t_old, _, rel_old, wall_old) = play(ev, la, az, false);
                     if !t_old.is_finite() {

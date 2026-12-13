@@ -120,8 +120,9 @@ pub fn arm_strength_50_mps(pos: usize) -> f64 {
 
 /// An average outfielder's reaction, s [E, fitted to Statcast's Outfielder Jump split; includes
 /// his anticipation from the pitch, the swing and the sound]: see
-/// [`FielderAttrs::average`] and docs/calibration/2026-12-07-outfield-jump.md.
-pub const OF_REACTION_S: f64 = 0.15;
+/// [`FielderAttrs::average`], docs/calibration/2026-12-07-outfield-jump.md and
+/// docs/calibration/2026-12-13-outfield-start-refit.md.
+pub const OF_REACTION_S: f64 = 0.20;
 
 /// An average infielder's (1B, 2B, 3B, SS) reaction, s [E, sourced]: skilled infielders at
 /// shortstop, live batting, started to push on a force plate 0.102-0.169 s after contact (mean
@@ -147,13 +148,16 @@ impl FielderAttrs {
             a_lat: 7.0,
             // From contact to the start of his push, s [E]. Outfield: fitted to Statcast's
             // Outfielder Jump split (league 2022-2025: 6.5 ft in the first 1.5 s after the
-            // pitch's release, 29.6 ft in the next 1.5 s, jump 33.5 ft): with 0.15 the reaction,
+            // pitch's release, 29.6 ft in the next 1.5 s, jump 33.5 ft): with 0.20 the reaction,
             // burst, route, jump and his in-play top speed match when the two windows meet at
-            // 1.5 s; read as 0-1.5 s and 1.6-3.0 s, a quicker push is not excluded (Opus review
-            // P2-1). A fitted value that carries his anticipation from the pitch, the swing and
-            // the sound: 0.05-0.1 s quicker than the one outfielder measurement (first foot
-            // movement 313-368 ms off a launcher, Oudejans, Michaels & Bakker 1997, i.e. a push
-            // at about 0.20-0.26 s by his speed law). Was 0.35 (interim, 2026-11-11).
+            // 1.5 s (6.2 / 29.6 / 2.2 / 33.6 ft, 300 games); read as 0-1.5 s and 1.6-3.0 s, a
+            // quicker push is not excluded (Opus review P2-1). A fitted value that carries his
+            // anticipation from the pitch, the swing and the sound: at the near end of the one
+            // outfielder measurement (first foot movement 313-368 ms off a launcher, Oudejans,
+            // Michaels & Bakker 1997, i.e. a push at about 0.20-0.26 s by his speed law). Was
+            // 0.35 (interim, 2026-11-11), then 0.15 (2026-12-07, fitted with the old
+            // constant-acceleration read); refitted 2026-12-13 because the spin-and-drag tracking
+            // read of 2026-12-11 lets him commit sooner (jump 35.6 ft at 0.15).
             // docs/calibration/2026-12-07-outfield-jump.md. Infield: [`IF_REACTION_S`] (Kasai
             // et al. 1970); battery: [`BATTERY_REACTION_S`].
             reaction: match pos {
