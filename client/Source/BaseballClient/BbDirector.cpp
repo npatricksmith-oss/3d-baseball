@@ -2333,6 +2333,22 @@ void ABbDirector::NoteCatches()
 		return;
 	}
 	const float End = Current.Info.duration_s;
+	auto SampleFoot = [&](uint16 Agent, float Time, FVector& Out)
+	{
+		BbFrame F;
+		if (SampleDrawn(Current, FMath::Clamp(Time, 0.f, End), F))
+		{
+			for (uint32 I = 0; I < F.n_actors; ++I)
+			{
+				if (F.actors[I].agent == Agent)
+				{
+					Out = ToUE(F.actors[I].pos);
+					return true;
+				}
+			}
+		}
+		return false;
+	};
 	int32 Prev = -1, LastHolder = -1;
 	float PrevT = 0.f;
 	for (float T = 0.f;; T += 0.02f)
@@ -2379,21 +2395,28 @@ void ABbDirector::NoteCatches()
 				N.At = N.Prev + (N.Prev - ToUE(Two.ball));
 				N.At.Z = FMath::Max(N.At.Z, 4.0);
 				N.bThrown = LastHolder >= 0;
+				FVector BeforeTake, AtTake;
+				const bool bRoute = SampleFoot(N.Agent, Hi - 0.2f, BeforeTake) && SampleFoot(N.Agent, Hi, AtTake);
+				const double Mps = bRoute ? FVector::Dist2D(AtTake, BeforeTake) / 20.0 : -1.0;
+				if (!N.bThrown && N.At.Z < 45 && Mps >= 1.5 && (N.Agent & 0x7f) >= 3
+					&& SampleFoot(N.Agent, Hi - 0.14f, N.PreviousStep) && SampleFoot(N.Agent, Hi + 0.14f, N.NextStep))
+				{
+					// Field the ball ahead of the shoe. Take it off the glove
+					// foot in front, or over the other knee on the backhand.
+					const FVector Along = (AtTake - BeforeTake).GetSafeNormal2D();
+					const FVector Across = FVector(Along.Y, -Along.X, 0) * (Sim->ThrowsLeft(N.Agent) ? -1.0 : 1.0);
+					const FVector BallOffset = N.At - AtTake;
+					const double Side = (BallOffset | Across) < -8.0 ? -1.0 : 1.0;
+					const double Wide = FMath::Clamp(FMath::Abs(BallOffset | Across) * 0.5, 18.0, 36.0);
+					const double Depth = FMath::Clamp((BallOffset | Along) - 28.0, -42.0, 30.0);
+					N.SupportFoot = Side > 0 ? 0 : 1;
+					N.Support = AtTake + Across * (Wide * Side) + Along * Depth;
+					N.PreviousStep -= Across * (17 * Side);
+					N.NextStep -= Across * (17 * Side);
+				}
 				Catches.Add(N);
 				if (bStagingLog)
 				{
-					// The man's run speed over the 0.2 s before he takes it, from the timeline.
-					BbFrame S0, S1;
-					float Mps = -1.f;
-					if (SampleDrawn(Current, Lo - 0.2f, S0) && SampleDrawn(Current, Lo, S1))
-					{
-						for (uint32 I0 = 0; I0 < S0.n_actors; ++I0)
-							for (uint32 I1 = 0; I1 < S1.n_actors; ++I1)
-								if (S0.actors[I0].agent == F.holder && S1.actors[I1].agent == F.holder)
-								{
-									Mps = FVector2D(S1.actors[I1].pos[0] - S0.actors[I0].pos[0], S1.actors[I1].pos[1] - S0.actors[I0].pos[1]).Size() / 0.2f;
-								}
-					}
 					UE_LOG(LogBb, Display, TEXT("BB_CATCHRUN play=%u agent=0x%03x t=%.2f run_mps=%.2f thrown=%d ball_z_cm=%.0f"), Current.Info.play_index, N.Agent, Hi, Mps, N.bThrown ? 1 : 0, N.At.Z);
 				}
 			}
@@ -2470,25 +2493,11 @@ void ABbDirector::NoteCatches()
 		}
 		// Anchor each stance to the actual route. A running feed can cross the
 		// target line sideways, so a forward-speed estimate alone will skate.
-		auto SampleFoot = [&](float Offset, FVector& Out)
-		{
-			BbFrame F;
-			if (SampleDrawn(Current, Tn.ReleaseAt + Offset, F))
-			{
-				for (uint32 I = 0; I < F.n_actors; ++I)
-				{
-					if (F.actors[I].agent == Tn.Agent)
-					{
-						Out = ToUE(F.actors[I].pos);
-						return true;
-					}
-				}
-			}
-			return false;
-		};
 		Tn.bSteps = Tn.bFrom && (Tn.Agent & 0x7f) >= 3
-			&& SampleFoot(-0.43f, Tn.Gather) && SampleFoot(-0.215f, Tn.Drive)
-			&& SampleFoot(-0.025f, Tn.Plant) && SampleFoot(0.17f, Tn.Recover);
+			&& SampleFoot(Tn.Agent, Tn.ReleaseAt - 0.43f, Tn.Gather)
+			&& SampleFoot(Tn.Agent, Tn.ReleaseAt - 0.215f, Tn.Drive)
+			&& SampleFoot(Tn.Agent, Tn.ReleaseAt - 0.025f, Tn.Plant)
+			&& SampleFoot(Tn.Agent, Tn.ReleaseAt + 0.17f, Tn.Recover);
 		if (Tn.bSteps)
 		{
 			Tn.Run = FMath::SmoothStep(80.f, 260.f, float((Tn.Plant - Tn.Drive).Size2D() / 0.19));
@@ -4283,6 +4292,19 @@ void ABbDirector::PoseFigure(int32 Slot, const BbActor& A, const BbFrame& Frame,
 					StepWeight = FMath::SmoothStep(-0.45f, -0.32f, T) * (1.f - FMath::SmoothStep(0.05f, End, T));
 					Fi.Lower = FMath::Max(Fi.Lower, StepWeight);
 				}
+				double PickupWeight = 0.0;
+				if (In.Pickup)
+				{
+					PickupWeight = FMath::SmoothStep(-0.19f, -0.07f, In.CatchDt)
+						* (1.f - FMath::SmoothStep(0.065f, 0.19f, In.CatchDt));
+					// On a fast exchange the push leg takes over without waiting
+					// for a second full running stride.
+					if (In.Steps)
+					{
+						PickupWeight *= 1.f - FMath::SmoothStep(-0.40f, -0.28f, In.ThrowT);
+					}
+					Fi.Lower = FMath::Max(Fi.Lower, float(PickupWeight));
+				}
 				Coded->LowerWeight = Fi.Lower;
 				FVector Landing = FVector::ZeroVector;
 				S = BbMotion::Field(Fi, Skel, GroundOwn, Reach, Pocket, Landing);
@@ -4335,6 +4357,29 @@ void ABbDirector::PoseFigure(int32 Slot, const BbActor& A, const BbFrame& Frame,
 					{
 						S.Knee[Side] = FMath::Lerp(S.Knee[Side], Heading, Run * StepWeight * 0.8);
 						S.Toe[Side] = FMath::Lerp(S.Toe[Side], Heading, Run * StepWeight);
+					}
+				}
+				if (PickupWeight > 0.0)
+				{
+					const FCatchNote& N = *In.Pickup;
+					const int32 Down = N.SupportFoot, Free = 1 - Down;
+					auto Sole = [&](const FVector& Spot)
+					{
+						FVector Local = Own.InverseTransformPosition(Spot);
+						Local.Z = GroundOwn.Height(Local.X, Local.Y) + Skel.AnkleCm();
+						return Local;
+					};
+					const double Pass = FMath::SmoothStep(-0.125f, 0.125f, In.CatchDt);
+					FVector Swing = FMath::Lerp(Sole(N.PreviousStep), Sole(N.NextStep), Pass);
+					Swing.Z += 15 * 4 * Pass * (1 - Pass);
+					S.Ankle[Free] = FMath::Lerp(S.Ankle[Free], Swing, PickupWeight);
+					S.Ankle[Down] = FMath::Lerp(S.Ankle[Down], Sole(N.Support), PickupWeight);
+					S.Ankle[Down].Z += 7 * 4 * PickupWeight * (1 - PickupWeight);
+					const FVector Line = Own.InverseTransformVector(N.NextStep - N.PreviousStep).GetSafeNormal2D();
+					if (!Line.IsNearlyZero())
+					{
+						S.Toe[Down] = FMath::Lerp(S.Toe[Down], Line, PickupWeight);
+						S.Knee[Down] = FMath::Lerp(S.Knee[Down], Line, PickupWeight * 0.5);
 					}
 				}
 				if (MaskT >= 0.f && MaskT < FollowEnd)
@@ -4544,6 +4589,9 @@ void ABbDirector::PoseFigure(int32 Slot, const BbActor& A, const BbFrame& Frame,
 				// Keep the mitt close to the chest until the bare hand has the ball,
 				// even when the stride and torso turn are already under way.
 				S.Wrist[0] = FMath::Lerp(S.Wrist[0], FVector(-15, 25, -26), (double)Meet);
+				// After a running pickup the old interception point can already
+				// be a metre behind him. Let it go as he brings the mitt in.
+				Reach.Weight[0] *= 1.f - FMath::SmoothStep(0.5f, 0.9f, Phase);
 			}
 			Skel.Solve(S, Reach, Coded->PoseLocal, Hold, Wrist);
 			if (Meet > 0.f && Reach.Weight[1] == 0.f)
@@ -4596,6 +4644,14 @@ void ABbDirector::PoseFigure(int32 Slot, const BbActor& A, const BbFrame& Frame,
 				const FVector Shoe = Own.TransformPosition(Skel.Note.Ankle[1]);
 				UE_LOG(LogBb, Display, TEXT("BB_ARRIVE play=%u agent=0x%03x t=%.3f slide=%d x=%.2f y=%.2f foot_x=%.2f foot_y=%.2f short_cm=%.2f hip_z=%.2f"),
 					Current.Info.play_index, A.agent, St.MotionT, In.bSlide, A.pos[0], A.pos[1], Shoe.X, Shoe.Y, Skel.Note.LegShort[1], S.Pelvis.Z);
+			}
+			if (bStagingLog && St.Motion == 4 && In.Pickup && FMath::Abs(In.CatchDt) <= 0.16f)
+			{
+				const int32 Down = In.Pickup->SupportFoot;
+				const FVector Shoe = Own.TransformPosition(Skel.Note.Ankle[Down]);
+				UE_LOG(LogBb, Display, TEXT("BB_PICKUP play=%u agent=0x%03x t=%.3f down=%d x=%.2f y=%.2f z=%.2f swing=%.2f short_cm=%.2f"),
+					Current.Info.play_index, A.agent, In.CatchDt, Down, Shoe.X, Shoe.Y,
+					Skel.Note.Ankle[Down].Z - Skel.AnkleCm(), Skel.Note.Ankle[1 - Down].Z - Skel.AnkleCm(), Skel.Note.LegShort[Down]);
 			}
 			if (bStagingLog && St.Motion == 4 && In.bThrow && !bReset)
 			{
@@ -6032,6 +6088,7 @@ void ABbDirector::Tick(float DeltaSeconds)
 								In.bCatch = true;
 								In.CatchDt = Dt;
 								In.CatchAt = N.At;
+								In.Pickup = N.SupportFoot != INDEX_NONE ? &N : nullptr;
 								bThrownCatch = N.bThrown;
 								In.bFinishFirst = N.bFinishFirst;
 							}

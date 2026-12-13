@@ -59,6 +59,8 @@ struct FBbReach
 	float Lean = 0.f;
 	/** The free hand follows the mitt without pulling the body away from the catch. */
 	bool bTransfer = false;
+	/** Tip the torso over a low pickup when arm reach alone falls short. */
+	bool bScoop = false;
 };
 
 /** The mannequin's joints as the solver needs them, read once from its skeleton. */

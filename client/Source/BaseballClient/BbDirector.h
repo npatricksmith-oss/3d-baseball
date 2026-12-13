@@ -267,6 +267,7 @@ private:
 	 *  a throw whose release time is known (so its clip phase never depends on which frames
 	 *  happened to be drawn). */
 	struct FThrowNote;
+	struct FCatchNote;
 	struct FPoseInput
 	{
 		/** Between pitches: posed from the planned move, not from measured speed. */
@@ -296,6 +297,7 @@ private:
 		FVector ThrowFrom = FVector::ZeroVector;
 		float ThrowQuick = 0.f;
 		const FThrowNote* Steps = nullptr;
+		const FCatchNote* Pickup = nullptr;
 		/** A catch of his near in time: seconds since it (negative before), and where the
 		 *  ball is as he takes it. */
 		bool bCatch = false;
@@ -410,6 +412,10 @@ private:
 		FVector Prev = FVector::ZeroVector;
 		/** It was thrown to him (someone held it before). */
 		bool bThrown = false;
+		// Low ball on the move. One shoe is down through the pickup,
+		// the other comes past it on the recorded line of approach.
+		int32 SupportFoot = INDEX_NONE;
+		FVector Support, PreviousStep, NextStep;
 		bool bFinishFirst = false;
 	};
 	TArray<FCatchNote> Catches;

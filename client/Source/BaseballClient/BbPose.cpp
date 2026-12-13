@@ -33,7 +33,10 @@ namespace
 			D = FVector(0, 0, -1);
 			L = 1e-3;
 		}
-		D /= L;
+		else
+		{
+			D /= L;
+		}
 		const double Lc = FMath::Clamp(L, FMath::Abs(A - B) + 0.5, A + B - 0.05);
 		const double X = (A * A - B * B + Lc * Lc) / (2.0 * Lc);
 		const double H = FMath::Sqrt(FMath::Max(0.0, A * A - X * X));
@@ -182,7 +185,7 @@ void FBbSkeleton::Solve(const FBbStick& S, const FBbReach& Reach, TArray<FTransf
 	// (FBbReach::Lean) three times: the trunk is leaned for its share after the first, what is
 	// still short after the second moves the body, and the third is the pose.
 	const double Lean = FMath::Clamp((double)Reach.Lean, 0.0, 1.0);
-	const int32 Passes = Lean > 0.0 ? 3 : 2;
+	const int32 Passes = Lean > 0.0 || Reach.bScoop ? 3 : 2;
 	FVector ShoulderMid = FVector::ZeroVector;
 	for (int32 Pass = 0; Pass < Passes; ++Pass)
 	{
@@ -215,14 +218,15 @@ void FBbSkeleton::Solve(const FBbStick& S, const FBbReach& Reach, TArray<FTransf
 				ShoulderMid += 0.5 * Shoulder;
 				FVector Want = Shoulder + Dc.RotateVector(S.Wrist[Sd]);
 				const float W = Reach.Weight[Sd];
-				if (W > 0.f)
+				const bool bExchange = Reach.bTransfer && Sd == 1;
+				if (W > 0.f && !bExchange)
 				{
 					FVector To = Reach.At[Sd] - Shoulder;
 					const FVector At = Reach.At[Sd] - To.GetSafeNormal() * Reach.Past[Sd];
 					Want = FMath::Lerp(Want, At, (double)W);
 					To = At - Shoulder;
 					const double Short = To.Size() - 0.97 * (UpperArm + ForeArm);
-					if (Pass < Passes - 1 && Short > 0.0 && !(Reach.bTransfer && Sd == 1))
+					if (Pass < Passes - 1 && Short > 0.0)
 					{
 						const FVector Need = To.GetSafeNormal() * Short * W;
 						// Combine two-arm reach shortfalls without double-counting along a shared
@@ -238,9 +242,20 @@ void FBbSkeleton::Solve(const FBbStick& S, const FBbReach& Reach, TArray<FTransf
 					}
 				}
 				TwoBone(Shoulder, Want, UpperArm, ForeArm, Dc.RotateVector(S.Elbow[Sd]), Mid[0][Sd], End[0][Sd]);
+				if (bExchange)
+				{
+					// At a handoff the elbow is deeply bent. Solve to the ball
+					// as an extension of the forearm and recover the wrist along
+					// that line. Iterating the wrist offset can oscillate here.
+					const double Past = Reach.Past[Sd];
+					const FVector Grip = End[0][Sd] + (End[0][Sd] - Mid[0][Sd]).GetSafeNormal() * Past;
+					TwoBone(Shoulder, FMath::Lerp(Grip, Reach.At[Sd], double(W)), UpperArm, ForeArm + Past,
+						Dc.RotateVector(S.Elbow[Sd]), Mid[0][Sd], End[0][Sd]);
+					End[0][Sd] -= (End[0][Sd] - Mid[0][Sd]).GetSafeNormal() * Past;
+				}
 				// What he holds sits on along the forearm, which is not the line from the
 				// shoulder when the elbow is bent: the wrist is moved until it is on the point.
-				for (int32 K = 0; K < 3 && W > 0.f && Reach.Past[Sd] > 0.f; ++K)
+				for (int32 K = 0; K < 3 && !bExchange && W > 0.f && Reach.Past[Sd] > 0.f; ++K)
 				{
 					const FVector At = Reach.At[Sd] - (End[0][Sd] - Mid[0][Sd]).GetSafeNormal() * Reach.Past[Sd];
 					Want = FMath::Lerp(Shoulder + Dc.RotateVector(S.Wrist[Sd]), At, (double)W);
@@ -305,13 +320,25 @@ void FBbSkeleton::Solve(const FBbStick& S, const FBbReach& Reach, TArray<FTransf
 		// (Not far, and not far down: a man reaching does not sit down to do it. For a batter
 		// with Lean > 0, never sink the pelvis to reach or the braced front knee buckles.)
 		Shift.Z = FMath::Max(Shift.Z, Lean > 0.0 ? -0.5 : -14.0);
+		if (Reach.bScoop)
+		{
+			// Leave room to bend the knees on a wide short hop. Take the
+			// remaining reach by tipping the glove shoulder over the ball.
+			Shift.Z = FMath::Max(Shift.Z, FMath::Min(0.0, 25.0 - PelvisAt.Z));
+		}
 		Note.ShoulderLead = ShoulderMid.Y - PelvisAt.Y;
 		Shift = Shift.GetClampedToMaxSize(24.0);
 		if (Shift.IsNearlyZero(0.01))
 		{
 			break;
 		}
-		if (Pass == 0 && Lean > 0.0)
+		if (Pass == 0 && Reach.bScoop)
+		{
+			const FVector Arm = ShoulderMid - PelvisAt;
+			const FQuat Tip = FQuat::FindBetweenVectors(Arm, Arm + Shift);
+			Dc = FQuat::Slerp(FQuat::Identity, Tip, FMath::Min(1.0, 0.35 / FMath::Max(0.001, Tip.GetAngle()))) * Dc;
+		}
+		else if (Pass == 0 && Lean > 0.0)
 		{
 			// The trunk's share: tip the chest over toward the hands (level only, and not far),
 			// about the hips. The spine takes the turn bone by bone, so the shoulders go a
@@ -1379,6 +1406,7 @@ FBbStick BbMotion::Field(const FFieldIn& In, const FBbSkeleton& Skel, const FBbM
 		G.Fingers[L] = OutPocket;
 		OutReach.At[L] = In.GloveAt - Point * BallInMittCm;
 		OutReach.Weight[L] = (float)(FMath::Clamp((double)In.Glove, 0.0, 1.0) * (1.0 - Throw));
+		OutReach.bScoop = In.GloveAt.Z < 45.0 && In.Bag == 0.f;
 		const FBbStick Standing = S;
 		S = Mix(S, G, Smooth(0.0, 1.0, In.Glove));
 		if (In.StepT >= 0.f && Stretch >= 1.0 && (In.GloveAt - In.BagAt).Size2D() >= 120.0)
