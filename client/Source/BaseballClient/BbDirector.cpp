@@ -4454,7 +4454,7 @@ void ABbDirector::PoseFigure(int32 Slot, const BbActor& A, const BbFrame& Frame,
 						// Lower the glove in front of the moving body. Reaching
 						// for the fixed intercept too early yanks it out of stride.
 						Fi.GloveAt = Own.InverseTransformVector(In.CatchAt - In.Pickup->Center);
-						Fi.Glove = FMath::SmoothStep(-GloveOutS, -0.055f, In.CatchDt)
+						Fi.Glove = FMath::SmoothStep(-0.44f, -0.055f, In.CatchDt)
 							* (1.f - FMath::SmoothStep(0.005f, 0.295f, In.CatchDt));
 						Fi.bCharging = true;
 					}
@@ -4690,11 +4690,11 @@ void ABbDirector::PoseFigure(int32 Slot, const BbActor& A, const BbFrame& Frame,
 					S.Ankle[Free] = FMath::Lerp(S.Ankle[Free], Swing, PickupWeight);
 					S.Ankle[Down] = FMath::Lerp(S.Ankle[Down], Sole(N.Support), PickupWeight);
 					S.Ankle[Down].Z += 7 * 4 * PickupWeight * (1 - PickupWeight);
-					// Open the thighs as he hinges forward. A knee pointed
-					// straight ahead can fold under him on a trailing step.
+					// Open the thighs but keep both knees ahead. An upward
+					// pole can flip the trailing knee behind the bent hip.
 					for (int Side = 0; Side < 2; ++Side)
 					{
-						const FVector Bend(Side == 0 ? 1.1 : -1.1, 0.8, 1.65);
+						const FVector Bend(Side == 0 ? 0.9 : -0.9, 1., 0.12);
 						S.Knee[Side] = FMath::Lerp(S.Knee[Side], Bend, PickupWeight);
 					}
 					const FVector Line = Own.InverseTransformVector(N.NextStep - N.PreviousStep).GetSafeNormal2D();
@@ -5053,10 +5053,11 @@ void ABbDirector::PoseFigure(int32 Slot, const BbActor& A, const BbFrame& Frame,
 			{
 				const int32 Down = In.Pickup->SupportFoot;
 				const FVector Shoe = Own.TransformPosition(Skel.Note.Ankle[Down]);
-				UE_LOG(LogBb, Display, TEXT("BB_PICKUP play=%u agent=0x%03x t=%.3f down=%d x=%.2f y=%.2f z=%.2f swing=%.2f short_cm=%.2f knee=%.2f hips=%.2f"),
+				UE_LOG(LogBb, Display, TEXT("BB_PICKUP play=%u agent=0x%03x t=%.3f down=%d x=%.2f y=%.2f z=%.2f swing=%.2f short_cm=%.2f knee=%.2f hips=%.2f lead=%.2f trail=%.2f"),
 					Current.Info.play_index, A.agent, In.CatchDt, Down, Shoe.X, Shoe.Y,
 					Skel.Note.Ankle[Down].Z - Skel.AnkleCm(), Skel.Note.Ankle[1 - Down].Z - Skel.AnkleCm(), Skel.Note.LegShort[Down],
-					FMath::Min(Skel.Note.Knee[0].Z, Skel.Note.Knee[1].Z), S.Pelvis.Z + Skel.Note.Shift.Z);
+					FMath::Min(Skel.Note.Knee[0].Z, Skel.Note.Knee[1].Z), S.Pelvis.Z + Skel.Note.Shift.Z,
+					Skel.Note.Knee[Down].Y - S.Pelvis.Y - Skel.Note.Shift.Y, Skel.Note.Knee[1 - Down].Y - S.Pelvis.Y - Skel.Note.Shift.Y);
 			}
 			if (bStagingLog && St.Motion == 4 && In.bThrow && !bReset)
 			{
@@ -6516,7 +6517,10 @@ void ABbDirector::Tick(float DeltaSeconds)
 						for (const FCatchNote& N : Catches)
 						{
 							const float Dt = PlayTime - N.T;
-							if (N.Agent == A.agent && Dt >= -0.45f && (Dt <= GloveInS + 0.03f || N.bFinishFirst) && (!In.bCatch || FMath::Abs(Dt) < FMath::Abs(In.CatchDt)))
+							// Get the glove out of the sprint arm swing a stride
+							// before a scoop, without reaching early for a fly.
+							const float Prepare = N.SupportFoot != INDEX_NONE ? 0.65f : 0.45f;
+							if (N.Agent == A.agent && Dt >= -Prepare && (Dt <= GloveInS + 0.03f || N.bFinishFirst) && (!In.bCatch || FMath::Abs(Dt) < FMath::Abs(In.CatchDt)))
 							{
 								In.bCatch = true;
 								In.CatchDt = Dt;

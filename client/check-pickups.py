@@ -1,6 +1,6 @@
 """Check a charging pickup and handoff in -BbStagingLog at 30 or 60 fps.
 
-Use 67906/31, 7855/113, 7855/44, 7855/153 and the low feed. Include
+Use 67906/31, 7855/113, 7855/44, 51001/112, 58186/89, 67906/17 and the low feed. Include
 58186/83 to test a stationary fielder receiving a wide short hop.
 """
 from collections import defaultdict
@@ -44,6 +44,8 @@ def check(path):
             sys.exit(f"Lost the free step or changed feet at the catch: {touch}")
         if min(p["knee"] for p in stance) < 8 or touch["hips"] < 30:
             sys.exit(f"Knee or hip grounded during pickup: {touch}")
+        if min(touch["lead"], touch["trail"]) <= 0:
+            sys.exit(f"Knee folded behind the hips at contact: {touch}")
         spread = max(math.dist((a["x"], a["y"]), (b["x"], b["y"])) for a in stance for b in stance)
         height = max(abs(p["z"]) for p in stance)
         print(int(touch["play"]), agent, f"foot {int(touch['down'])}, drift {spread:.2f} cm, "
