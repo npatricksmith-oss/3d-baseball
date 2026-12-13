@@ -1,0 +1,30 @@
+diff --git a/sim/crates/bb_game/src/live.rs b/sim/crates/bb_game/src/live.rs
+index 192b58f..f41ab62 100644
+--- a/sim/crates/bb_game/src/live.rs
++++ b/sim/crates/bb_game/src/live.rs
+@@ -10292,6 +10292,7 @@ impl<'a> Sim<'a> {
+             && !r.tag_up && !r.retouch && r.set_start.is_none())
+             .then(|| self.third_advice(k, adv));
+         let go = advice.map_or(own_go, |a| third_coach::listen(adv, &values, margin, a.go));
++        let go = if std::env::var_os("FORCE_TRIPLE").is_some() && self.r[k].start == 0 && next == 3 { true } else { go };
+         if self.inp.record && let Some(sign) = advice {
+             self.out.home_decisions.push(HomeDecision { runner: r.id, advice: sign, margin_s: margin, own_go, go });
+         }
+@@ -10539,7 +10540,7 @@ impl<'a> Sim<'a> {
+         // The base behind him is no refuge once a runner who started behind him stands on it
+         // or has passed it (two on a base; the force is off, but he is not alone on the path).
+         let crowded = self.return_crowded(k, from);
+-        let goal = if crowded {
++        let goal = if crowded || (std::env::var_os("FORCE_TRIPLE").is_some() && start == 0 && next == 3) {
+             next
+         } else if go_on || go_back {
+             if prefers_on { next } else { from }
+@@ -10670,7 +10671,7 @@ impl<'a> Sim<'a> {
+     fn trace_runner(&self, k: usize) {
+         use runner_trace::{Cause, Tick};
+         let r = &self.r[k];
+-        if !runner_trace::enabled() || r.start == 0 {
++        if !runner_trace::enabled() || (r.start == 0 && std::env::var_os("FORCE_TRIPLE").is_none()) {
+             return;
+         }
+         let ball_down = self.no_catch_at.is_some();

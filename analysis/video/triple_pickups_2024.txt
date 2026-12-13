@@ -1,0 +1,12 @@
+# MLB 2024 triples, bases empty, highlight clips (find_triple_clips.py /tmp/sv 400 clips.csv empty; random.seed(13) shuffle, first 24).
+# Contact from bat sound (onset.py); frames every 0.25 s (multi.py). Times from contact, s, +-0.15-0.25.
+# clip batter            ball (mph, deg, fielded m, fielder)  pickup  notes
+c00 Carroll              105.9 19 110 CF                       6.25    ball in CF corner; batter at 3rd ~10.75, tag play (challenged)
+c01 Duran                86.7  27 103 RF                       6.75    batter at 2nd ~7.5, slide at 3rd ~11.0
+c04 Buxton               107.0 14 116 CF                       7.1     slide at 3rd ~10.25
+c05 Reynolds             101.7 43 108 RF                       8.1     OF leaps at wall ~6.3, misses; ball off wall, picked up 1.8 s later
+c07 Rafaela              97.3  16 95  LF                       6.6     ball rolling in the corner from ~4.0; throw ~7.75
+c08 Ramos                103.7 23 111 RF                       7.4     ball past the OF at ~5.75; second OF picks up
+c09 De La Cruz           112.9 14 96  RF                       7.0     RF corner
+c16 Siri                 103.9 27 126 CF                       >=7.6   off the 400 ft wall ~5.9, rolls back past the CF
+# Not timed (pickup out of view or cut): c02 c03 c06 c10-c15 c17-c23.
