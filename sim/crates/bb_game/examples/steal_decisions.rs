@@ -25,6 +25,9 @@ struct C {
     runs: u64,
     games: u64,
     margin: Vec<f64>,
+    dist: Vec<f64>,
+    gain: Vec<f64>,
+    rows: Vec<String>,
 }
 
 fn run(seeds: std::ops::Range<u64>) -> C {
@@ -50,7 +53,7 @@ fn run(seeds: std::ops::Range<u64>) -> C {
         let r = g.finish();
         c.runs += (r.runs[0] + r.runs[1]) as u64;
         c.games += 1;
-        for (_, s) in &r.steals { c.margin.push(s.t_tag - s.t_touch); }
+        for (_, s) in &r.steals { c.margin.push(s.t_tag - s.t_touch); c.dist.push(s.dist_at_catch_ft); c.gain.push(s.gain_at_catch_ft); c.rows.push(format!("{:.3},{:.4},{}", s.dist_at_catch_ft, s.pop_s, !s.safe as u8)); }
     }
     c
 }
@@ -69,7 +72,7 @@ fn main() {
     let mut t = C::default();
     for p in parts {
         for o in 0..3 { t.opp[o] += p.opp[o]; t.att[o] += p.att[o]; t.sb[o] += p.sb[o]; t.cs[o] += p.cs[o]; }
-        t.full_sends += p.full_sends; t.runs += p.runs; t.games += p.games; t.margin.extend(p.margin);
+        t.full_sends += p.full_sends; t.runs += p.runs; t.games += p.games; t.margin.extend(p.margin); t.dist.extend(p.dist); t.gain.extend(p.gain); t.rows.extend(p.rows);
     }
     println!("{} games, runners {ft:.1} ft/s; runs/team-game {:.2}", t.games, t.runs as f64 / (2.0 * t.games as f64));
     let (mut o_, mut a_, mut s_, mut c_) = (0, 0, 0, 0);
@@ -78,4 +81,14 @@ fn main() {
         o_ += t.opp[o]; a_ += t.att[o]; s_ += t.sb[o]; c_ += t.cs[o];
     }
     println!("  all : opportunities {o_:6} ({:.1}/game)  attempts {a_:5} ({:.2}%, {:.2}/game)  safe {:.1}%; 3-2 sends {}", o_ as f64 / t.games as f64, 100.0 * a_ as f64 / o_.max(1) as f64, a_ as f64 / t.games as f64, 100.0 * s_ as f64 / (s_ + c_).max(1) as f64, t.full_sends);
+    let n = t.dist.len().max(1) as f64;
+    let m = t.dist.iter().sum::<f64>() / n;
+    let sd = (t.dist.iter().map(|x| (x - m) * (x - m)).sum::<f64>() / n).sqrt();
+    println!("  every steal race (3-2 sends too): {} races, runner's distance from second at the catch {m:.2} ft, sd {sd:.2} ft", t.dist.len());
+    let mg = t.gain.iter().sum::<f64>() / n;
+    let sg = (t.gain.iter().map(|x| (x - mg) * (x - mg)).sum::<f64>() / n).sqrt();
+    println!("  ground gained past the primary lead by the catch {mg:.2} ft, sd {sg:.2} ft (MLB timing part about 2.5 ft)");
+    if let Ok(path) = std::env::var("STEAL_ROWS") {
+        std::fs::write(path, format!("dist,pop,cs\n{}\n", t.rows.join("\n"))).unwrap();
+    }
 }

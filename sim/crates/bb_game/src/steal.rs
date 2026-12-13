@@ -105,6 +105,8 @@ pub struct StealRace {
     pub pop_s: f64,
     /// Statcast's runner distance from the base ahead as the catcher catches the pitch, ft.
     pub dist_at_catch_ft: f64,
+    /// Ground he gained past his primary lead by the catch, ft.
+    pub gain_at_catch_ft: f64,
     /// The thrown ball, every 0.01 s from the release to the catch: (t, position).
     pub ball: Vec<(f64, Vec3)>,
     /// The cover man's run: (t, position).
@@ -215,6 +217,7 @@ pub fn race(inp: &StealInput) -> StealRace {
         t_cover_bag,
         pop_s: t_ball - inp.t_catch,
         dist_at_catch_ft,
+        gain_at_catch_ft: (runner_s(inp, inp.t_catch) - inp.primary_s) / 0.3048,
         ball,
         cover_track,
     }
