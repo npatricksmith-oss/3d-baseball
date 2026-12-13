@@ -41,6 +41,19 @@ pub const STEAL_WILD_M: f64 = 3.0;
 /// The runner is safe once his leading foot is this close to the bag, m: the live play's
 /// `ON_BAG_TAG_M`, the same rule a tag at a base uses there.
 pub const ON_BAG_M: f64 = 0.3;
+/// How much later a sliding runner touches the bag than one running through it, s [S]:
+/// Ficklin, Dapena & Brunfeldt (2016, J Sport Health Sci 5:356, PMC6188574), nine Division I
+/// players stealing second from a 13 ft lead over 22.9 m: run through (toe past the front of
+/// the base) 3.28 s, head-first slide (first contact) 3.33 s, feet-first 3.40 s. Head-first
+/// first, then feet-first.
+pub const SLIDE_EXTRA_S: [f64; 2] = [0.05, 0.12];
+/// Share of slides into second that go head-first [S]: Sports Info Solutions 2024, every
+/// tracked slide into second, 30% head-first, 68% feet-first, 2% other (taken as feet-first).
+/// Drawn per attempt; the sim's runners have no slide of their own yet.
+pub const HEAD_FIRST_SHARE: f64 = 0.30;
+
+/// Sub-index of the slide draw in a stealing runner's `AgentPolicy` stream.
+pub const SLIDE_DRAW_SUB: u32 = 2;
 
 /// Everything the race needs, as it stands when the catcher has the ball.
 pub struct StealInput<'a> {
@@ -124,7 +137,10 @@ pub fn race(inp: &StealInput) -> StealRace {
         let mid = 0.5 * (lo + hi);
         if runner_s(inp, mid) >= goal { hi = mid } else { lo = mid }
     }
-    let t_touch = hi;
+    // He slides into the bag, which costs him time against running through it.
+    let mut rs = KeyedRng::new(RngKey { game_seed: inp.seed, play_index: inp.play, agent_id: inp.runner, purpose: Purpose::AgentPolicy, sub_index: SLIDE_DRAW_SUB });
+    let head_first = rs.uniform() < HEAD_FIRST_SHARE;
+    let t_touch = hi + SLIDE_EXTRA_S[if head_first { 0 } else { 1 }];
     let dist_at_catch_ft = ((inp.from + 1) as f64 * BASE_L - runner_s(inp, inp.t_catch)) / 0.3048;
 
     // The catcher: his exchange, then a full-effort throw at the bag, knee-high.

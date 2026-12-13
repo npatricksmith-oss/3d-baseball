@@ -4,10 +4,18 @@
 //! strikeout how often the catcher's throw got him (MLB: 62 of 156, 39.7%). Also the race's
 //! parts as Statcast measures them (runner distance from second at the catch, pop time).
 //!
-//! cargo run --release -p bb_game --example steal_rates [games] [first seed]
+//! cargo run --release -p bb_game --example steal_rates [games] [first seed] [runner speed ft/s]
+//! (default: the league's; Retrosheet 2024 runners sent on 3-2 average 27.7 ft/s, Statcast
+//! sprint speed: analysis/retrosheet/runner_speed_of_senders.py)
 use bb_agents::running::OnThePitch;
 use bb_game::game::Game;
 use bb_rules::{AdvanceCause, Event, PaResult};
+use std::sync::atomic::{AtomicU64, Ordering};
+
+static SPEED_BITS: AtomicU64 = AtomicU64::new(0);
+fn speed(_id: bb_rules::AgentId) -> f64 {
+    f64::from_bits(SPEED_BITS.load(Ordering::Relaxed))
+}
 
 #[derive(Default, Clone)]
 struct C {
@@ -28,7 +36,7 @@ struct C {
 fn run(seeds: std::ops::Range<u64>) -> C {
     let mut c = C::default();
     for seed in seeds {
-        let mut g = Game::new(seed, false);
+        let mut g = Game::new(seed, false).with_runner_speed(speed);
         loop {
             let st = g.st.clone();
             let moves = g.pitch_moves();
@@ -64,6 +72,8 @@ fn main() {
     let a: Vec<String> = std::env::args().collect();
     let n: u64 = a.get(1).map(|x| x.parse().unwrap()).unwrap_or(300);
     let s0: u64 = a.get(2).map(|x| x.parse().unwrap()).unwrap_or(0);
+    let ft: Option<f64> = a.get(3).map(|x| x.parse().unwrap());
+    SPEED_BITS.store(ft.map(|f| f * 0.3048).unwrap_or(bb_agents::running::LEAGUE_TOP_SPEED_MPS).to_bits(), Ordering::Relaxed);
     const THREADS: u64 = 4;
     let parts: Vec<C> = std::thread::scope(|sc| {
         let hs: Vec<_> = (0..THREADS).map(|i| sc.spawn(move || run(s0 + n * i / THREADS..s0 + n * (i + 1) / THREADS))).collect();

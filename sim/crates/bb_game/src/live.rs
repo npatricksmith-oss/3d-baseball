@@ -878,13 +878,17 @@ pub struct RunnerStartParams {
     pub going: Option<[bb_agents::running::OnThePitch; 4]>,
 }
 
-/// What each runner does on this pitch (agent-models §6.1, "Going on the pitch"), by base
-/// (index 0 unused), from the rules state before the pitch: the outs, the count, whether he
-/// is forced and whether he is alone on first (`bb_agents::running::on_the_pitch`), with the
-/// manager's draw for this pitch (`Purpose::AgentPolicy`, the runner's id, sub-index
-/// [`SEND_DRAW_SUB`]; game `seed`, pitch `play`).
-pub fn pitch_moves(st: &RulesState, seed: u64, play: u32) -> [bb_agents::running::OnThePitch; 4] {
-    let mut out = [bb_agents::running::OnThePitch::Shuffle; 4];
+/// What each runner does on this pitch (agent-models §6.1, "Going on the pitch", "The
+/// steal"), by base (index 0 unused), from the rules state before the pitch: the outs, the
+/// count, whether he is forced and whether he is alone on first
+/// (`bb_agents::running::on_the_pitch`), with the manager's draw for this pitch
+/// (`Purpose::AgentPolicy`, the runner's id, sub-index [`SEND_DRAW_SUB`]; game `seed`, pitch
+/// `play`). Otherwise the runner on first with second and third open makes his own steal
+/// decision (`bb_agents::running::steals`) from his primary lead (`leads`), his own speed
+/// (`speed_of`) and his misread of the catcher's arm, drawn once a game ([`steal_arm_misread`]).
+pub fn pitch_moves(st: &RulesState, seed: u64, play: u32, leads: &[bb_agents::running::LeadSize; 4], speed_of: impl Fn(AgentId) -> f64) -> [bb_agents::running::OnThePitch; 4] {
+    use bb_agents::running::{OnThePitch, StealParams, steals};
+    let mut out = [OnThePitch::Shuffle; 4];
     let first_alone = st.bases == [st.bases[0], None, None] && st.bases[0].is_some();
     for base in 1..=3u8 {
         let Some(id) = st.bases[base as usize - 1] else { continue };
@@ -892,8 +896,33 @@ pub fn pitch_moves(st: &RulesState, seed: u64, play: u32) -> [bb_agents::running
         let u = rng(seed, play, id, Purpose::AgentPolicy, SEND_DRAW_SUB).uniform();
         out[base as usize] = bb_agents::running::on_the_pitch(st.outs, st.balls, st.strikes, forced, first_alone && base == 1, u);
     }
+    if let (Some(id), OnThePitch::Shuffle) = (st.bases[0], out[1]) {
+        let bases = st.bases.iter().enumerate().fold(0u8, |b, (i, r)| if r.is_some() { b | 1 << i } else { b });
+        let sp = StealParams::default();
+        let sh = bb_agents::running::ShuffleParams::default();
+        let lead = bb_agents::running::primary_lead_m(1, leads[1]);
+        let margin = sp.margin_s(sh.steal_go_s, lead, speed_of(id), bb_agents::running::LEAGUE_TAU_S, steal_arm_misread(st, seed, id));
+        let bat = if st.half == bb_rules::Half::Top { 0 } else { 1 };
+        let runs = |side: usize| st.runs_by_inning[side].iter().map(|&x| x as i32).sum::<i32>();
+        if steals(margin, bases, st.outs, st.inning, runs(bat) - runs(1 - bat), &bb_agents::running::AdvanceParams::default()) {
+            out[1] = OnThePitch::Go;
+        }
+    }
     out
 }
+
+/// A runner's misread of the fielding team's catcher's arm, mph (agent-models §6.1, "The
+/// steal"): drawn once a game for each runner and catcher (`Purpose::AgentPolicy`, the
+/// runner's id, sub-index [`ARM_MISREAD_SUB`], play index `u32::MAX` less the fielding
+/// side), σ `StealParams::arm_misread_mph`.
+pub fn steal_arm_misread(st: &RulesState, seed: u64, runner: AgentId) -> f64 {
+    let fside = if st.half == bb_rules::Half::Top { 1 } else { 0 };
+    let sigma = bb_agents::running::StealParams::default().arm_misread_mph;
+    sigma * rng(seed, u32::MAX - fside, runner, Purpose::AgentPolicy, ARM_MISREAD_SUB).truncated_normal(bb_agents::motor::TRUNC_SIGMA)
+}
+
+/// Sub-index of a runner's once-a-game misread of the catcher's arm (`steal_arm_misread`).
+pub const ARM_MISREAD_SUB: u32 = 3;
 
 /// Sub-index of the manager's send draw in a runner's `AgentPolicy` stream (`pitch_moves`).
 pub const SEND_DRAW_SUB: u32 = 1;
@@ -12215,7 +12244,10 @@ impl<'a> Sim<'a> {
             let runners = &self.inp.runners;
             lead_sizes(self.st, self.inp.bats, |id| runners.iter().find(|x| x.id == id).map(|x| x.speed).unwrap_or(bb_agents::running::LEAGUE_TOP_SPEED_MPS))
         });
-        let going = self.inp.runner_start.going.unwrap_or_else(|| pitch_moves(self.st, self.inp.seed, self.inp.play));
+        let going = self.inp.runner_start.going.unwrap_or_else(|| {
+            let runners = &self.inp.runners;
+            pitch_moves(self.st, self.inp.seed, self.inp.play, &sizes, |id| runners.iter().find(|x| x.id == id).map(|x| x.speed).unwrap_or(bb_agents::running::LEAGUE_TOP_SPEED_MPS))
+        });
         let contact = self.inp.t_contact;
         for (k, r) in self.r.iter_mut().enumerate() {
             r.goal = r.start + 1;

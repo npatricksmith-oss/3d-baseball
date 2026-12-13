@@ -261,6 +261,104 @@ pub fn on_the_pitch(outs: u8, balls: u8, strikes: u8, forced: bool, first_alone:
     OnThePitch::Shuffle
 }
 
+/// What a runner on first believes of a steal of second, before the pitch (agent-models §6.1,
+/// "The steal"). He judges the race as he judges any other (§6.3, the pinned model): his own
+/// run he knows well; the battery's side he takes from typical values, with the catcher's arm
+/// misread; he goes when his chance, one spread of doubt taken off, beats the run table's
+/// break-even (`AdvanceParams::goes`). Every value here is a belief; the race itself is
+/// `bb_game::steal::race`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct StealParams {
+    /// The pitch's flight from the release to the catcher's glove he expects, s [E]: a
+    /// typical fastball's (about 0.43 s at 93 mph; the sim's own pitches, `steal` tests). With
+    /// his start at the pitcher's first move (`ShuffleParams::steal_go_s`) this is the
+    /// pitcher's time to the plate as he reckons it.
+    pub pitch_flight_s: f64,
+    /// The catcher's exchange he expects, s [S]: Statcast's league mean, 0.64 s
+    /// (`bb_game::steal::CATCHER_EXCHANGE_50_S`).
+    pub exchange_s: f64,
+    /// The throw's flight to second he expects, s [S]: Statcast's league mean, 1.27 s at the
+    /// league's 79.7 mph arm (Catcher Throwing, 2026).
+    pub throw_flight_s: f64,
+    /// The league's catcher arm, mph [S] (Statcast, 79.7 mph).
+    pub arm_mph: f64,
+    /// σ of his misread of this catcher's arm, mph [E]: the pinned model's 2.5 mph misread of
+    /// a fielder's arm (`docs/calibration/2026-12-01` runner decision; memory "pinned
+    /// topics"). Drawn once a game for each runner.
+    pub arm_misread_mph: f64,
+    /// The cover man's catch-to-tag he expects, s [E]: what it is on a typical steal throw
+    /// in the sim's own race, 0.32 s (the 0.25 s tag, `FielderAttrs::tag_apply_s`, plus a step
+    /// on throws that arrive beyond his tag reach; `examples/steal_race_table`). A runner knows
+    /// the typical outcome of the race he has run many times, not its parts; with the quoted
+    /// 0.25 s alone his margin was 0.06 s short of the race's own (`examples/steal_chance`).
+    pub tag_s: f64,
+    /// What his slide costs him against running through the bag, s [S]: Ficklin, Dapena &
+    /// Brunfeldt 2016 (head-first +0.05 s, feet-first +0.12 s) at Sports Info Solutions' 2024
+    /// mix into second (30% head-first): 0.10 s.
+    pub slide_s: f64,
+    /// His foot is on the bag this far short of its centre, m (the live play's 0.3 m).
+    pub on_bag_m: f64,
+}
+
+impl Default for StealParams {
+    fn default() -> Self {
+        Self { pitch_flight_s: 0.43, exchange_s: 0.64, throw_flight_s: 1.27, arm_mph: 79.7, arm_misread_mph: 2.5, tag_s: 0.32, slide_s: 0.10, on_bag_m: 0.3 }
+    }
+}
+
+/// Base path, m (90 ft).
+const BASE_PATH_M: f64 = 27.432;
+
+impl StealParams {
+    /// His time from his first step to his foot on second, s: from his primary lead `lead_m`
+    /// off first, his ordinary start (`ShuffleParams::go_at`, top speed `v_max`, time constant
+    /// `tau`), and his slide. He knows his own legs.
+    pub fn run_s(&self, lead_m: f64, v_max: f64, tau: f64) -> f64 {
+        let d = BASE_PATH_M - lead_m - self.on_bag_m;
+        let dist = |u: f64| v_max * (u - tau * (1.0 - bb_math::m::exp(-u / tau)));
+        let (mut lo, mut hi) = (0.0, 20.0);
+        for _ in 0..60 {
+            let mid = 0.5 * (lo + hi);
+            if dist(mid) >= d { hi = mid } else { lo = mid }
+        }
+        hi + self.slide_s
+    }
+
+    /// The ball's time from his first step to the tag at second as he believes it, s: the
+    /// pitcher's time from his first move to the plate (`-go_s`, the start he times, plus the
+    /// pitch's flight), the catcher's exchange and throw (the throw's flight scaled by the arm
+    /// as he misreads it, `arm_err_mph`), and the tag.
+    pub fn ball_s(&self, go_s: f64, arm_err_mph: f64) -> f64 {
+        let arm = (self.arm_mph + arm_err_mph).max(50.0);
+        -go_s + self.pitch_flight_s + self.exchange_s + self.throw_flight_s * self.arm_mph / arm + self.tag_s
+    }
+
+    /// His believed margin, s (positive: he believes he beats the tag).
+    pub fn margin_s(&self, go_s: f64, lead_m: f64, v_max: f64, tau: f64, arm_err_mph: f64) -> f64 {
+        self.ball_s(go_s, arm_err_mph) - self.run_s(lead_m, v_max, tau)
+    }
+}
+
+/// What a steal of second is worth to a runner on first (bases `bases`, bit 0 first, with
+/// `outs`): staying, safe at second, out (agent-models §6.3's run table). Runners on second
+/// or third do not move.
+pub fn steal_values(bases: u8, outs: u8) -> AdvanceValues {
+    let rest = bases & !1;
+    AdvanceValues { hold: run_expectancy(bases, outs), safe: run_expectancy(rest | 2, outs), out: run_expectancy(rest, outs + 1) }
+}
+
+/// Whether the runner on first steals second on this pitch (agent-models §6.1, "The steal"):
+/// second and third open (with a man on third the catcher's choice to throw is not built),
+/// his believed margin `margin_s` (`StealParams::margin_s`), the run table's
+/// values weighted by the scoreboard (`run_weight`), and his caution (`AdvanceParams::goes`:
+/// he goes when his chance, one spread of doubt taken off, beats the break-even).
+pub fn steals(margin_s: f64, bases: u8, outs: u8, inning: u8, score_margin: i32, adv: &AdvanceParams) -> bool {
+    if bases & 1 == 0 || bases & 6 != 0 || outs >= 3 {
+        return false;
+    }
+    adv.goes(margin_s, &steal_values(bases, outs).weighted(run_weight(inning, score_margin)))
+}
+
 /// What a runner knows before the pitch when he takes his lead.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct LeadSituation {
@@ -600,6 +698,25 @@ mod lead_tests {
     // Going, he starts with the pitcher's first move and runs as his legs do from rest: by
     // contact on a typical pitch he is well past where the shuffle would have him, and moving at
     // a run.
+    #[test]
+    fn a_steal_is_judged_against_the_run_tables_break_even() {
+        // Break-even for a steal of second with first alone: about 72% at none out.
+        let v = steal_values(0b001, 0);
+        assert!((v.break_even() - 0.724).abs() < 0.01, "{:.3}", v.break_even());
+        let sp = StealParams::default();
+        let sh = ShuffleParams::default();
+        let adv = AdvanceParams::default();
+        let m = |ft: f64, size: LeadSize| sp.margin_s(sh.steal_go_s, primary_lead_m(1, size), ft * 0.3048, LEAGUE_TAU_S, 0.0);
+        // A league-average runner does not go against an average battery; a 30 ft/s one does.
+        assert!(!steals(m(27.0, LeadSize::Big), 0b001, 2, 1, 0, &adv));
+        assert!(steals(m(30.0, LeadSize::Big), 0b001, 2, 1, 0, &adv));
+        // Never with second or third taken.
+        assert!(!steals(m(30.0, LeadSize::Big), 0b011, 2, 1, 0, &adv));
+        assert!(!steals(m(30.0, LeadSize::Big), 0b101, 2, 1, 0, &adv));
+        // The slide is in his own time.
+        assert!((sp.run_s(3.1, 8.2, LEAGUE_TAU_S) - StealParams { slide_s: 0.0, ..sp }.run_s(3.1, 8.2, LEAGUE_TAU_S) - 0.10).abs() < 1e-9);
+    }
+
     #[test]
     fn going_on_the_pitch_is_a_run_from_the_first_step() {
         let sh = ShuffleParams::default();
