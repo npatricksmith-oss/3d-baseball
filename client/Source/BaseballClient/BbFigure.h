@@ -53,6 +53,7 @@ enum class EBbWear : uint8
 	/** A glove on the bone of that name's hand. */
 	GloveL,
 	GloveR,
+	LegGuard,
 };
 
 /** What a figure is on the field to do, which decides his kit. */
@@ -62,10 +63,12 @@ enum class EBbRole : uint8
 	Plain,
 	/** Cap and glove. */
 	Fielder,
+	FirstBaseman,
 	/** Helmet, mask, chest protector, shin guards, a larger glove. */
 	Catcher,
 	/** A batter or runner: helmet, bare hands. */
 	Batter,
+	Hitter,
 	/** The umpire behind the plate: a cap and a mask. */
 	PlateUmpire,
 };
@@ -75,6 +78,9 @@ enum class EBbRole : uint8
 struct FBbRing
 {
 	double Z, Rx, Ry, Oy;
+	double Ox = 0.0;
+	// Section orientation for the wires of a cage, laces and fingers.
+	FQuat Plane = FQuat::Identity;
 };
 
 /** A piece as every figure has it: its mesh, the bone it rides on and where it sits there. */
@@ -171,6 +177,8 @@ public:
 	void PlaceMask(const FVector* Center, FQuat Rotation = FQuat::Identity);
 
 private:
+	UPROPERTY()
+	TObjectPtr<UMaterialInstanceDynamic> BareHandPaint;
 	int32 MaskIndex = INDEX_NONE;
 	bool bMaskOff = false;
 	void Apply();

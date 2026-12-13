@@ -3664,7 +3664,7 @@ void ABbDirector::ArrangeFigureShot(int32 Step)
 		{
 			Dressed->Dress(&P, P.side);
 			Dressed->SetMirror(Step == 5 || Step == 7);
-			Dressed->SetRole(bKitBat ? EBbRole::Batter : !bKitField ? EBbRole::Plain : P.position == 2 ? EBbRole::Catcher : EBbRole::Fielder);
+			Dressed->SetRole(bKitBat ? EBbRole::Hitter : !bKitField ? EBbRole::Plain : P.position == 2 ? EBbRole::Catcher : P.position == 3 ? EBbRole::FirstBaseman : EBbRole::Fielder);
 		}
 		const double Y = Y0 + Gap * I;
 		const float Yaw = bTurn ? -90.f + 45.f * I : (Step == 2 || Step == 3 || Step == 7 ? 90.f : -90.f);
@@ -4029,7 +4029,8 @@ void ABbDirector::PoseFigure(int32 Slot, const BbActor& A, const BbFrame& Frame,
 		}
 		Dressed->Dress(Sim ? Sim->Player(A.agent) : nullptr, A.agent >> 8);
 		Dressed->SetMirror(bMirror);
-		Dressed->SetRole(!bFielder ? EBbRole::Batter : Position == 2 ? EBbRole::Catcher : EBbRole::Fielder);
+		Dressed->SetRole(!bFielder ? (St.Motion == 3 ? EBbRole::Hitter : EBbRole::Batter)
+				: Position == 2 ? EBbRole::Catcher : Position == 3 ? EBbRole::FirstBaseman : EBbRole::Fielder);
 	}
 	else
 	{
