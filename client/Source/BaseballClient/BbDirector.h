@@ -1024,6 +1024,7 @@ private:
 	double WorstFrame = 0.0;
 	int32 PlaysShown = 0;
 	bool bStagingLog = false;
+	bool bFootLog = false;
 	/** -BbSwingStrip: 10 ms multi-angle capture of contact, full miss, take and checked miss. */
 	bool bSwingStrip = false;
 	/** Comparison mode samples each hitter's first full swing at five landmarks. */

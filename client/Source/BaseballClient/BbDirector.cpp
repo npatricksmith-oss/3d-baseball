@@ -506,6 +506,7 @@ void ABbDirector::BeginPlay()
 		bSideCut = Cut != 0;
 	}
 	bStagingLog = FParse::Param(Cmd, TEXT("BbStagingLog"));
+	bFootLog = FParse::Param(Cmd, TEXT("BbFootLog"));
 	bMotionShots = FParse::Param(Cmd, TEXT("BbMotionShots"));
 	bSwingLineup = FParse::Param(Cmd, TEXT("BbSwingLineup"));
 	if (bSwingLineup)
@@ -3789,6 +3790,11 @@ void ABbDirector::PoseFigure(int32 Slot, const BbActor& A, const BbFrame& Frame,
 	{
 		Coded->UpperBones = Skel.UpperBones();
 		Coded->PelvisBone = Skel.PelvisBone();
+		for (int32 Side = 0; Side < 2; ++Side)
+		{
+			Coded->Stride.Foot[Side] = Skel.FootBone(Side);
+			Coded->Stride.Stud[Side] = Skel.Stud(Side);
+		}
 	}
 	// The coded motions are right-handed, so a left-handed fielder is shown in a mirror the
 	// whole time he is out there (his glove then sits on the hand the viewer expects).
@@ -4721,16 +4727,26 @@ void ABbDirector::PoseFigure(int32 Slot, const BbActor& A, const BbFrame& Frame,
 		St.Gait = Gait;
 		PlayClip(C, Clips[Gait], true);
 	}
-	// The jog clip covers JogClipMps; the walk clips are played as covering about 2.3 m/s
-	// (their root bones travel 3.0 m/s, but the walk was not retuned with the jog). Play
-	// faster for a sprint, slower for a step.
+	// Match the distance covered by a cycle to the scaled leg length.
+	// Walk and shuffle clips travel 3 m per second at native speed.
 	if (!Manual)
 	{
-		const float Floor = In.bStaged ? 0.4f : 0.6f;
-		const float Rate = Gait == 0 ? 1.f : FMath::Clamp((bStepBack ? StepBackCmps : St.SpeedCm) / (Gait == 2 ? JogClipMps * 100.f : 230.f), Floor, 1.9f);
+		const float Floor = Gait == 2 ? 0.45f : 0.20f;
+		const float ClipSpeed = (Gait == 2 ? JogClipMps * 100.f : 300.f) * FMath::Max(0.5f, float(FMath::Abs(Scale.Z)));
+		const float Rate = Gait == 0 ? 1.f : FMath::Clamp((bStepBack ? StepBackCmps : St.SpeedCm) / ClipSpeed, Floor, 1.9f);
 		C->SetPlayRate(SimDt <= 1e-5f ? 0.f : Rate * (SimDt / FMath::Max(DeltaSeconds, 1e-5f)));
 	}
 
+	if (Coded)
+	{
+		// The authored slides, dives, deliveries and fielding plants
+		// supply their own ground contacts. Only correct the gait clips.
+		Coded->Stride.Agent = A.agent;
+		Coded->Stride.World = C->GetComponentTransform();
+		Coded->Stride.Time = bReset ? ResetTime : PlayTime;
+		Coded->Stride.Gait = !Manual && (St.Motion == 0 || St.Motion == 4) ? Gait : 0;
+		Coded->Stride.bLog = bFootLog && !bReset;
+	}
 	// The bare mannequin (-BbMannequin): home white, away blue; fielders a shade apart from
 	// batters and runners.
 	const bool bHome = (A.agent >> 8) != 0;

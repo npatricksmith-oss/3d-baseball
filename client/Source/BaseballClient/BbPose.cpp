@@ -126,6 +126,10 @@ bool FBbSkeleton::Init(const USkeletalMesh* Mesh)
 		{
 			return false;
 		}
+		FootIndices[Side] = Foot;
+		// Ball of the shoe on level ground, in the foot bone's own frame.
+		const FVector Ankle = Bones[Foot].Ref.GetLocation();
+		Studs[Side] = Bones[Foot].Ref.InverseTransformPosition(FVector(Ankle.X, Ankle.Y + 14, 0));
 		if (Side == 0)
 		{
 			UpperArm = (Bones[Lower].Ref.GetLocation() - Bones[Upper].Ref.GetLocation()).Size();
@@ -2121,6 +2125,13 @@ void FBbPoseProxy::PreUpdate(UAnimInstance* InAnimInstance, float DeltaSeconds)
 	UBbPoseAnim* Anim = CastChecked<UBbPoseAnim>(InAnimInstance);
 	Anim->ClipPelvis = ClipPelvis;
 	Anim->bClipPelvis = bClipPelvis;
+	const FBbStride& Next = Anim->Stride;
+	if (Next.Agent != Stride.Agent || Next.Gait != Stride.Gait || Next.Time < Stride.Time
+		|| Next.Time - Stride.Time > 0.10f || !Next.World.GetScale3D().Equals(Stride.World.GetScale3D(), 0.001))
+	{
+		for (FContact& Contact : Contacts) Contact.bDown = false;
+	}
+	Stride = Next;
 	Weight = Anim->PoseWeight;
 	LowerWeight = Anim->LowerWeight;
 	PelvisBone = Anim->PelvisBone;
@@ -2177,7 +2188,100 @@ bool FBbPoseProxy::Evaluate(FPoseContext& Output)
 			}
 		}
 	}
+	GroundStride(Output);
 	return bDone;
+}
+
+void FBbPoseProxy::GroundStride(FPoseContext& Output)
+{
+	// Pin the forefoot during support. The ankle can still roll over the
+	// toes, and the foot is free as soon as the clip begins to lift it.
+	const double Clip = 1.0 - Weight * LowerWeight;
+	if (!Stride.Gait || Clip < 0.5)
+	{
+		for (FContact& Contact : Contacts) Contact.bDown = false;
+		return;
+	}
+	const FBoneContainer& Bones = Output.Pose.GetBoneContainer();
+	for (int32 Side = 0; Side < 2; ++Side)
+	{
+		if (Stride.Foot[Side] == INDEX_NONE) continue;
+		const auto Foot = Bones.MakeCompactPoseIndex(FMeshPoseBoneIndex(Stride.Foot[Side]));
+		if (Foot.GetInt() == INDEX_NONE) continue;
+		const auto Calf = Bones.GetParentBoneIndex(Foot);
+		const auto Thigh = Bones.GetParentBoneIndex(Calf);
+		auto Parent = Bones.GetParentBoneIndex(Thigh);
+		FTransform Base = FTransform::Identity;
+		for (; Parent.GetInt() != INDEX_NONE; Parent = Bones.GetParentBoneIndex(Parent))
+		{
+			Base = Base * Output.Pose[Parent];
+		}
+		const FTransform UpperLeg = Output.Pose[Thigh] * Base;
+		const FTransform LowerLeg = Output.Pose[Calf] * UpperLeg;
+		const FTransform Shoe = Output.Pose[Foot] * LowerLeg;
+		const FVector Raw = Shoe.TransformPosition(Stride.Stud[Side]);
+		const FVector World = Stride.World.TransformPosition(Raw);
+		FContact& Contact = Contacts[Side];
+		const bool bNew = !Contact.bDown;
+		// The walk clips barely lift the toe compared with a sprint.
+		// Release their anchor early enough to plant the next step.
+		const double Off = Stride.Gait == 2 ? 8.0 : 4.0;
+		if (Raw.Z > Off || Raw.Z < -12)
+		{
+			Contact.bDown = false;
+			continue;
+		}
+		if (bNew)
+		{
+			if (Raw.Z > 1.8) continue;
+			Contact.Ground = World;
+			Contact.bDown = true;
+		}
+		FVector Goal = Stride.World.InverseTransformPosition(Contact.Ground);
+		Goal.Z = 0;
+		// Keep one anchor per stance. Blend it away at toe-off or when
+		// an abrupt path change would pull the hip too far past the foot.
+		const double Error = FVector::Dist2D(World, Contact.Ground);
+		const double Pin = Smooth(0.5, 1.0, Clip) * (1.0 - Smooth(1.4, Off, Raw.Z))
+			* (1.0 - Smooth(25.0, 50.0, Error));
+		const FVector Hip = UpperLeg.GetLocation(), Knee = LowerLeg.GetLocation(), Ankle = Shoe.GetLocation();
+		const FVector Direction = (Ankle - Hip).GetSafeNormal();
+		const FVector Pole = Knee - Hip - Direction * ((Knee - Hip) | Direction);
+		// A runner pushes off the ball of the foot. As the hip travels
+		// past the stud, raise the heel just enough to avoid reaching
+		// the leg limit. Solve the hip-ankle-stud triangle for that roll.
+		const double A = (Hip - Knee).Size(), B = (Knee - Ankle).Size();
+		const FVector Target = FMath::Lerp(Raw, Goal, Pin);
+		const FVector Span = Target - Hip, Sole = Raw - Ankle;
+		const double Length = A + B - 0.35;
+		FQuat Roll = FQuat::Identity;
+		if ((Span - Sole).SizeSquared() > Length * Length && Pin > 0.0)
+		{
+			const double Den = FMath::Max(1.0, Span.Size() * Sole.Size());
+			const double Angle = FMath::Acos((Span | Sole) / Den);
+			const double Limit = FMath::Acos((Span.SizeSquared() + Sole.SizeSquared() - Length * Length) / (2 * Den));
+			const FVector Axis = (Sole ^ Span).GetSafeNormal();
+			if (!Axis.IsNearlyZero())
+			{
+				Roll = FQuat(Axis, FMath::Clamp(Angle - Limit, 0.0, 0.75 * Pin));
+			}
+		}
+		FVector Bend, End;
+		TwoBone(Hip, Target - Roll.RotateVector(Sole), A, B, Pole, Bend, End);
+		// Apply the component-space rotations back in each parent's frame.
+		const FQuat U = FQuat::FindBetweenVectors(Knee - Hip, Bend - Hip) * UpperLeg.GetRotation();
+		const FQuat L = FQuat::FindBetweenVectors(Ankle - Knee, End - Bend) * LowerLeg.GetRotation();
+		Output.Pose[Thigh].SetRotation((Base.GetRotation().Inverse() * U).GetNormalized());
+		Output.Pose[Calf].SetRotation((U.Inverse() * L).GetNormalized());
+		Output.Pose[Foot].SetRotation((L.Inverse() * Roll * Shoe.GetRotation()).GetNormalized());
+		if (Stride.bLog)
+		{
+			const FTransform Solved = Output.Pose[Foot] * (Output.Pose[Calf] * (Output.Pose[Thigh] * Base));
+			const FVector Stud = Stride.World.TransformPosition(Solved.TransformPosition(Stride.Stud[Side]));
+			UE_LOG(LogBbPose, Display, TEXT("BB_STUD agent=0x%03x side=%d gait=%d t=%.3f start=%d height=%.2f pin=%.2f raw=%.2f drift=%.2f"),
+				Stride.Agent, Side, Stride.Gait, Stride.Time, bNew, Raw.Z, Pin, FVector::Dist2D(World, Contact.Ground), FVector::Dist2D(Stud, Contact.Ground));
+		}
+	}
 }
 
 FAnimInstanceProxy* UBbPoseAnim::CreateAnimInstanceProxy()

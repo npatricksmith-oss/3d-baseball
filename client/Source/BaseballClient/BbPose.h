@@ -77,6 +77,8 @@ struct FBbSkeleton
 	 *  only the upper ones over the clip, so the legs keep running (UBbPoseAnim::LowerWeight). */
 	TArray<bool> UpperBones() const;
 	int32 PelvisBone() const { return PelvisIndex; }
+	int32 FootBone(int32 Side) const { return FootIndices[Side]; }
+	FVector Stud(int32 Side) const { return Studs[Side]; }
 	/** Which way hips face and stand, given the pelvis bone's transform in the figure's frame. */
 	void PelvisFacing(const FTransform& Bone, FVector& OutFwd, FVector& OutUp) const;
 
@@ -96,6 +98,8 @@ private:
 	TArray<FBone> Bones;
 	double UpperArm = 27.0, ForeArm = 27.0, Thigh = 43.0, Calf = 42.0, AnkleZ = 8.0;
 	int32 PelvisIndex = INDEX_NONE;
+	int32 FootIndices[2] = { INDEX_NONE, INDEX_NONE };
+	FVector Studs[2];
 	bool bOk = false;
 
 public:
@@ -350,12 +354,33 @@ namespace BbMotion
 	FBbStick Seated(int32 Variant, double SeatCm, const FVector& Look, const FBbSkeleton& Skel);
 }
 
+/** Grounding data captured on the game thread for the final animation pass.
+ * No park, actor or component access is needed on an animation worker. */
+struct FBbStride
+{
+	int32 Foot[2] = { INDEX_NONE, INDEX_NONE };
+	FVector Stud[2] = { FVector::ZeroVector, FVector::ZeroVector };
+	FTransform World = FTransform::Identity;
+	int32 Agent = INDEX_NONE, Gait = 0;
+	float Time = 0.f;
+	bool bLog = false;
+};
+
 /** The single-clip player with a pose laid over it. */
 struct FBbPoseProxy : public FAnimSingleNodeInstanceProxy
 {
 	FBbPoseProxy(UAnimInstance* In) : FAnimSingleNodeInstanceProxy(In) {}
 	virtual void PreUpdate(UAnimInstance* InAnimInstance, float DeltaSeconds) override;
 	virtual bool Evaluate(FPoseContext& Output) override;
+
+	FBbStride Stride;
+	struct FContact
+	{
+		FVector Ground = FVector::ZeroVector;
+		bool bDown = false;
+	};
+	FContact Contacts[2];
+	void GroundStride(FPoseContext& Output);
 
 	TArray<FTransform> Local;
 	TArray<bool> Upper;
@@ -375,6 +400,7 @@ class UBbPoseAnim : public UAnimSingleNodeInstance
 public:
 	/** Bone transforms (each relative to its parent, by the mesh's bone index) to lay over
 	 *  the clip, and how much: 0 the clip alone, 1 the pose alone. */
+	FBbStride Stride;
 	TArray<FTransform> PoseLocal;
 	float PoseWeight = 0.f;
 	/** How much of the pose the hips and legs take, as a share of PoseWeight: 1 the whole
