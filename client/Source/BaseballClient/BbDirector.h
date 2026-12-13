@@ -436,6 +436,9 @@ private:
 		float FrozenAt = -1.f;
 		FVector2D Frozen = FVector2D::ZeroVector;
 		float Speed = 0.f;
+		// An idle cover sharing the base with a stopping runner.
+		uint16 Cover = 0xffff;
+		FVector2D Clear = FVector2D::ZeroVector;
 	};
 	/** A runner scoring without a play on him brakes beyond home. Keep
 	 * the same motion on the exit clock if the pitch ends mid-stride. */
@@ -453,6 +456,7 @@ private:
 	TArray<FSlideNote> Stops;
 	TArray<FSlideNote> Slides;
 	void NoteSlides();
+	void ClearForRunner(BbActor& A, float Time) const;
 	/** The umpires, the base coaches and the benches (player-visuals §12), and the calls of
 	 *  the pitch now shown for the umpires to signal: strikes, fouls and outs from the sim's
 	 *  record (NoteSignals), and "safe" where a play was made on a runner who was not out

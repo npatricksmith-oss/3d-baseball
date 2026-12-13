@@ -2635,6 +2635,7 @@ bool ABbDirector::StartReset(const FBbPlay& Next)
 	for (uint32 I = 0; I < From.n_actors; ++I)
 	{
 		BbActor& A = From.actors[I];
+		ClearForRunner(A, PlayTime);
 		for (const FSlideNote& N : Slides)
 		{
 			if (N.Agent == A.agent && N.FrozenAt >= 0.f)
@@ -3303,6 +3304,30 @@ void ABbDirector::ArrangeCrewShot(int32 Step)
 	ShownCam = -1;
 }
 
+void ABbDirector::ClearForRunner(BbActor& A, float Time) const
+{
+	for (const FSlideNote& N : Stops)
+	{
+		if (N.Cover != A.agent || Time <= N.T - 0.85f)
+		{
+			continue;
+		}
+		const FVector2D Bag(N.At.Y / 100.0, N.At.X / 100.0);
+		const FVector2D Pos(A.pos[0], A.pos[1]);
+		const double Distance = (Pos - Bag).Size();
+		const double Step = FMath::SmoothStep(-0.85f, -0.12f, Time - N.T)
+			* (1.0 - FMath::SmoothStep(0.35, 2.6, Distance));
+		const FVector2D Drawn = Pos + N.Clear * Step;
+		A.pos[0] = Drawn.X;
+		A.pos[1] = Drawn.Y;
+		if (bStagingLog && Time >= N.T && Time < N.T + 0.50f)
+		{
+			UE_LOG(LogBb, Display, TEXT("BB_COVER_STEP play=%u base=%d agent=0x%03x t=%.3f distance=%.3f"),
+				Current.Info.play_index, N.Base, A.agent, Time - N.T, (Drawn - Bag).Size());
+		}
+	}
+}
+
 void ABbDirector::NoteSlides()
 {
 	// The whole pitch again (after NoteCatches: the ball's takers are known). The timeline has
@@ -3427,6 +3452,28 @@ void ABbDirector::NoteSlides()
 					N.Yaw = ToUE(Prior.X - Earlier.X, Prior.Y - Earlier.Y, 0.0).Rotation().Yaw;
 					N.At = ToUE(Bags[B].X, Bags[B].Y, 0.0);
 					N.Speed = Mps;
+					// With no play here the cover can wait beside the bag.
+					// Some timelines park both men exactly on its centre. Keep
+					// the ball carrier, receivers and throwers on their routes.
+					if (!bSlide)
+					{
+						for (uint32 J = 0; J < F.n_actors; ++J)
+						{
+							const BbActor& Cover = F.actors[J];
+							if ((Cover.agent & 0x80) == 0 || Cover.agent == F.holder
+								|| FVector2D::Distance(FVector2D(Cover.pos[0], Cover.pos[1]), Bags[B]) > 0.25
+								|| Catches.ContainsByPredicate([&](const FCatchNote& C) { return C.Agent == Cover.agent && C.T >= T - 1.f; })
+								|| Throws.ContainsByPredicate([&](const FThrowNote& R) { return R.Agent == Cover.agent && R.ReleaseAt >= T - 1.f; }))
+							{
+								continue;
+							}
+							const FVector2D Along = (Prior - Earlier).GetSafeNormal();
+							const FVector2D Across(-Along.Y, Along.X);
+							N.Cover = Cover.agent;
+							N.Clear = Across * ((Across | Bags[B]) > 0 ? -0.95 : 0.95);
+							break;
+						}
+					}
 					(bSlide ? Slides : Stops).Add(N);
 				}
 			}
@@ -6185,6 +6232,10 @@ void ABbDirector::Tick(float DeltaSeconds)
 							In.SlideT = Tt;
 							In.SlideYaw = N.Yaw;
 						}
+					}
+					if (bShow && !bReset && (A.agent & 0x80) != 0 && Frame.holder != A.agent)
+					{
+						ClearForRunner(A, PlayTime);
 					}
 					In.bHolds = bShow && Frame.holder == (int32)A.agent;
 				}

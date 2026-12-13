@@ -17,6 +17,11 @@ def check(filename):
         if "BB_ARRIVE " in line:
             r = dict(re.findall(r"(\w+)=([-\w.]+)", line.split("BB_ARRIVE ")[1]))
             rows[r.pop("agent")].append({k: float(v) for k, v in r.items()})
+    if "loaded seed=51001 play=112 " in log:
+        room = [float(v) for v in re.findall(r"BB_COVER_STEP play=112 base=3 agent=0x185 .*?distance=([.0-9]+)", log)]
+        if len(room) < 5 or min(room) < .80:
+            sys.exit("Third baseman is crowding the uncontested stop on 51001/112")
+        print(f"Cover waits {min(room):.2f} m from third")
     if "loaded seed=7855 play=44 " in log:
         if not scores["0x009"] or scores["0x009"][0]["speed"] < 7:
             sys.exit("Missing run through home on 7855/44")
