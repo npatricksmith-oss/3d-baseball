@@ -52,8 +52,10 @@ def check(log):
         sys.exit("Ball cut through the rear thigh on the hand break")
     if min(float(power[t]["forward"]) for t in range(-310, -169, 10)) > -42:
         sys.exit("Short arm draw")
-    if float(power[-170]["rear"]) > 25:
-        sys.exit("Drive leg still sitting at plant")
+    if float(power[-360]["rear"]) < 75 or float(power[-170]["rear"]) > 25:
+        sys.exit("Missing load and extension off the rubber")
+    if float(poses[-250]["knee_lead"]) < 40:
+        sys.exit("Lead knee unfolded too early in the stride")
     if float(power[0]["arm"]) < 60 or float(power[0]["forward"]) < 32:
         sys.exit("Short release")
     if float(power[100]["lean"]) < 16:

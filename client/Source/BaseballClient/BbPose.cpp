@@ -541,13 +541,13 @@ namespace
 		// down the whole way to the plant, lowest as the front foot lands; up a little as the
 		// front leg firms; over the front foot in the follow-through.
 		D.Pelvis(T0, -16, 21, 91)(Go, -16, 21, 91)(-0.98f, -16, 13, 92)(-0.84f, -16, 8, 93)(-0.70f, -16, 15, 91)
-			(-0.56f, -16, 27, 85)(-0.44f, -16, 40, 77)(-0.36f, -16, 50, 72)(-0.28f, -16, 64, 66.5)(-0.22f, -17, 77, 63.5)
-			(-0.17f, -17, 88, 62)(-0.10f, -18, 100, 65)(-0.045f, -19, 109, 72)(0.f, -20, 116, 76)(0.08f, -15, 128, 79)
+			(-0.56f, -16, 25, 84)(-0.44f, -16, 35, 73)(-0.36f, -16, 45, 65)(-0.28f, -16, 61, 61)(-0.22f, -17, 76, 59)
+			(-0.17f, -17, 89, 60)(-0.10f, -18, 101, 65)(-0.045f, -19, 109, 72)(0.f, -20, 116, 76)(0.08f, -15, 128, 79)
 			(0.20f, -9, 137, 79)(0.36f, -11, 141, 80)(0.50f, -17, 142, 79)(T1, -22, 141, 76);
 		// The hips: coiled away from the plate at the top of the lift, closed down the slope,
 		// opening from just before the front foot lands, square to the plate well before release.
-		D.Hips(T0, 0, 0, 0)(Go, 0, 0, 0)(-0.84f, -18, 0, -2)(-0.60f, -16, 0, -4)(-0.42f, -9, 0, -6)(-0.30f, 3, 0, -6)
-			(-0.22f, 26, 0, -3)(-0.17f, 42, 2, 0)(-0.12f, 66, 4, 2)(-0.08f, 84, 6, 4)(-0.045f, 92, 8, 5)(0.f, 98, 14, 6)
+		D.Hips(T0, 0, 0, 0)(Go, 0, 0, 0)(-0.84f, -18, 0, -2)(-0.60f, -16, 0, -4)(-0.42f, -9, 0, -6)(-0.30f, -4, 0, -8)
+			(-0.22f, 22, 0, -5)(-0.17f, 45, 2, 0)(-0.12f, 73, 4, 4)(-0.08f, 84, 6, 4)(-0.045f, 92, 8, 5)(0.f, 98, 14, 6)
 			(0.08f, 108, 24, 5)(0.20f, 118, 34, 2)(0.36f, 106, 24, 0)(0.50f, 94, 14, 0)(T1, 90, 10, 0);
 		// The chest: turned a little further away than the hips, the front shoulder up and the
 		// weight back through the stride, still closed when the front foot lands; then round
@@ -590,7 +590,7 @@ namespace
 		// -0.3 the knee turns in toward the plate and the heel comes up as the hips open; the toe
 		// drags forward to release; the heel rises behind the bent knee, then sweeps wide as the trunk
 		// comes up. Turn the toe through the outside of the arc, avoiding a flip at the peak.
-		D.Ankle[R](T0, -16, 0, 0)(-0.30f, -16, 0, 0)(-0.24f, -16, 3, 3)(-0.17f, -16, 9, 8)(-0.10f, -17, 29, 10)(-0.045f, -18, 48, 11)
+		D.Ankle[R](T0, -16, 0, 0)(-0.30f, -16, 0, 0)(-0.24f, -16, 2, 4)(-0.17f, -16, 9, 8)(-0.135f, -16.5, 20, 10)(-0.10f, -17, 30, 11)(-0.045f, -18, 48, 11)
 			(0.f, -19, 64, 13)(0.08f, -24, 71, 40)(0.18f, -37, 76, 83)(0.24f, -52, 86, 92)
 			(0.32f, -66, 101, 81)(0.40f, -69, 121, 54)(0.48f, -58, 135, 24)
 			(0.56f, -44, 141, 0)(T1, -44, 141, 0);
@@ -607,7 +607,7 @@ namespace
 		// then goes out, low over the dirt, the side of the foot leading; it lands a little
 		// closed and stays where it lands.
 		D.Ankle[L](T0, -16, 42, 0)(Go, -16, 42, 0)(-1.02f, -22, 35, 13)(-0.93f, -37, 20, 42)(-0.84f, -47, 11, 60)(-0.70f, -40, 17, 46)
-			(-0.58f, -30, 32, 24)(-0.48f, -22, 53, 11)(-0.38f, -16, 83, 7)(-0.28f, -14, 121, 6)(-0.21f, -13, 141, 3)
+			(-0.58f, -30, 32, 24)(-0.48f, -22, 47, 17)(-0.38f, -16, 76, 13)(-0.28f, -14, 115, 11)(-0.21f, -13, 140, 5)
 			(-0.17f, -13, 148, 0)(T1, -13, 148, 0);
 		D.Knee[L](T0, -1, 0, 0)(Go, -1, 0, 0)(-1.02f, -1, 0.03, 0.3)(-0.84f, -1, -0.20, 0.3)(-0.70f, -1, -0.08, 0.3)
 			(-0.58f, -0.95, 0.24, 0.25)(-0.48f, -0.75, 0.60, 0.25)(-0.38f, -0.45, 0.85, 0.3)(-0.28f, -0.3, 0.95, 0.3)
@@ -1072,7 +1072,7 @@ namespace
 		Add(-0.12f, [&](FBbStick& S)
 		{
 			S.Pelvis = { -1, -4, 84 };
-			S.PelvisFwd = { -0.75, 0.65, -0.05 };
+			S.PelvisFwd = { -0.58, 0.82, -0.05 };
 			S.PelvisUp = { 0, 0.08, 1 };
 			S.ChestFwd = { -1, 0.15, 0 };
 			S.ChestUp = { 0, 0.08, 1 };
@@ -1092,7 +1092,7 @@ namespace
 		Add(-0.04f, [&](FBbStick& S)
 		{
 			S.Pelvis = { -2, 6, 84 };
-			S.PelvisFwd = { -0.1, 1, -0.16 };
+			S.PelvisFwd = { 0.08, 1, -0.16 };
 			S.ChestFwd = { -0.35, 1, -0.21 };
 			S.ChestUp = { 0.08, 0.26, 1 };
 			S.HeadFwd = { 0, 1, 0 };
@@ -1111,7 +1111,7 @@ namespace
 		Add(0.f, [&](FBbStick& S)
 		{
 			S.Pelvis = { -2, 12, 85 };
-			S.PelvisFwd = { 0.15, 1, -0.25 };
+			S.PelvisFwd = { 0.29, 1, -0.25 };
 			S.ChestFwd = { 0.35, 1, -0.51 };
 			S.ChestUp = { 0.32, 0.51, 1 };
 			S.HeadFwd = { 0, 1, -0.05 };
