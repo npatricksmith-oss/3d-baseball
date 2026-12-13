@@ -139,7 +139,7 @@ namespace BbMotion
 	 *  each part of the body on keys of its own (FDeliveryTracks in BbPose.cpp says what he does).
 	 *  Right-handed; a left-hander is the same shown in a mirror. Positions are from the
 	 *  pitcher's place on the rubber. */
-	FBbStick Delivery(float T, const FBbSkeleton& Skel, const FBbMotionGround& Ground, bool bWindup);
+	FBbStick Delivery(float T, const FBbSkeleton& Skel, const FBbMotionGround& Ground, bool bWindup, double RubberY);
 	/** Hand target relative to release, cm. Zero as the ball leaves. */
 	FVector DeliverySweep(float T);
 	/** Weight of this moving target, full at release. */

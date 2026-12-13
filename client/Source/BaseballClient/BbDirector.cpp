@@ -4201,7 +4201,8 @@ void ABbDirector::PoseFigure(int32 Slot, const BbActor& A, const BbFrame& Frame,
 			if (St.Motion == 1)
 			{
 				const bool bWindup = bReset ? St.MotionT == BbMotion::WindupStartS : PreRoll > -BbMotion::DeliveryStartS;
-				S = BbMotion::Delivery(St.MotionT, Skel, Ground, bWindup);
+				const double RubberY = Base.InverseTransformPosition(ToUE(0.0, Sim->Park().rubber_m, 0.0)).Y;
+				S = BbMotion::Delivery(St.MotionT, Skel, Ground, bWindup, RubberY);
 				// The hand to the sim's release point as the ball goes.
 				Reach.At[1] = Own.InverseTransformPosition(PitchFrom);
 				Reach.Weight[1] = bReset ? 0.f : BbMotion::DeliveryReach(St.MotionT);
@@ -4657,8 +4658,10 @@ void ABbDirector::PoseFigure(int32 Slot, const BbActor& A, const BbFrame& Frame,
 				// tracking the pitcher's hips down the slope.
 				auto AtRubber = [&](FVector Joint) { return Base.InverseTransformPosition(Own.TransformPosition(Joint)); };
 				const FVector Lead = AtRubber(Skel.Note.Ankle[0]);
-				UE_LOG(LogBb, Display, TEXT("BB_MOUND play=%u t=%.3f rear=%.2f lead=%.2f lift=%.2f hip=%.2f wrist=%.2f short_cm=%.2f"),
-					Current.Info.play_index, St.MotionT, AtRubber(Skel.Note.Ankle[1]).Y, Lead.Y,
+				const FVector Edge = ToUE(0.0, Sim->Park().rubber_m, 0.0);
+				const double Gap = Edge.X - Own.TransformPosition(Skel.Note.Ankle[1]).X;
+				UE_LOG(LogBb, Display, TEXT("BB_MOUND play=%u t=%.3f rear=%.2f rubber=%.2f lead=%.2f lift=%.2f hip=%.2f wrist=%.2f short_cm=%.2f"),
+					Current.Info.play_index, St.MotionT, Gap, Base.InverseTransformPosition(Edge).Y, Lead.Y,
 					Lead.Z - Skel.AnkleCm() - Ground.Height(Lead.X, Lead.Y), AtRubber(S.Pelvis).Y, AtRubber(Wrist[1]).Z, Skel.Note.LegShort[1]);
 			}
 			if (bStagingLog && (In.bSlide || In.bBrake))

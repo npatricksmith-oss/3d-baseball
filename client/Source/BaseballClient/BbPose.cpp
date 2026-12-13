@@ -606,7 +606,7 @@ namespace
 	}
 }
 
-FBbStick BbMotion::Delivery(float T, const FBbSkeleton& Skel, const FBbMotionGround& Ground, bool bWindup)
+FBbStick BbMotion::Delivery(float T, const FBbSkeleton& Skel, const FBbMotionGround& Ground, bool bWindup, double RubberY)
 {
 	const FDeliveryTracks& D = DeliveryTracks();
 	FBbStick S;
@@ -652,6 +652,13 @@ FBbStick BbMotion::Delivery(float T, const FBbSkeleton& Skel, const FBbMotionGro
 			S.Elbow[Side] = FMath::Lerp(S.Elbow[Side], FVector(Side ? -14 : 14, 12, -16), Hands);
 		}
 	}
+	// The timeline places the pitcher a little in front of the rubber.
+	// Set against the real edge. Ease the offset out of the lead foot
+	// in flight and keep the drive shoe there until it rolls off.
+	const double Drive = RubberY * (1.0 - Smooth(-0.30, -0.12, T));
+	S.Ankle[1].Y += Drive;
+	S.Pelvis.Y += Drive;
+	S.Ankle[0].Y += RubberY * (1.0 - Smooth(-0.50, -0.17, T));
 	Stand(S, Skel, Ground);
 	return S;
 }

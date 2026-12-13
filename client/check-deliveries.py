@@ -30,12 +30,14 @@ def check(path):
         return sample
 
     set_pos = frame(-1.35)
+    if "rubber" not in set_pos:
+        sys.exit("Expected measurements against the rubber in field coordinates")
     if windup:
-        if frame(-2.0)["lead"] < -2 or set_pos["lead"] > -14 or set_pos["wrist"] < frame(-2.0)["wrist"] + 22:
+        if frame(-2.0)["lead"] - set_pos["rubber"] < -2 or set_pos["lead"] - set_pos["rubber"] > -14 or set_pos["wrist"] < frame(-2.0)["wrist"] + 22:
             sys.exit(f"Missing rocker or hand lift on {play}")
-    elif set_pos["lead"] < 38:
+    elif set_pos["lead"] - set_pos["rubber"] < 38:
         sys.exit(f"Stretch lost its set on {play}")
-    pivot = [p for p in rows if p["t"] < -.4]
+    pivot = [p for p in rows if p["t"] < -.31]
     if max(abs(p["rear"]) for p in pivot) > 1 or max(p["short_cm"] for p in pivot) > 1:
         sys.exit(f"Rubber contact lost on {play}: {max(pivot, key=lambda p:p['short_cm'])}")
     if frame(-.84)["lift"] < 50 or abs(frame(0)["lead"] - 140) > 2:
