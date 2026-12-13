@@ -1,4 +1,4 @@
-"""Inspect -BbStagingLog from saved 7855/113 or an uncontested stop."""
+"""Inspect -BbStagingLog from 7855/113, 7855/44 or an uncontested stop."""
 import math
 import re
 import sys
@@ -9,11 +9,27 @@ from pathlib import Path
 def check(filename):
     log = Path(filename).read_text(errors="replace")
     rows = defaultdict(list)
+    scores = defaultdict(list)
     for line in log.splitlines():
+        if "BB_SCORE_STEP " in line:
+            r = dict(re.findall(r"(\w+)=([-\w.]+)", line.split("BB_SCORE_STEP ")[1]))
+            scores[r.pop("agent")].append({k: float(v) for k, v in r.items()})
         if "BB_ARRIVE " in line:
             r = dict(re.findall(r"(\w+)=([-\w.]+)", line.split("BB_ARRIVE ")[1]))
             rows[r.pop("agent")].append({k: float(v) for k, v in r.items()})
-    if not rows:
+    if "loaded seed=7855 play=44 " in log:
+        if not scores["0x009"] or scores["0x009"][0]["speed"] < 7:
+            sys.exit("Missing run through home on 7855/44")
+    for agent, samples in scores.items():
+        v = samples[0]["speed"]
+        if samples[0]["t"] > .06 or samples[-1]["t"] < v / 4:
+            sys.exit(f"Incomplete run through home for {agent}")
+        for p in samples:
+            t = min(p["t"], v / 4)
+            if abs(p["along"] - t * (v - 2 * t)) > .01:
+                sys.exit(f"Broken run through plate for {agent} at {p}")
+        print(agent, f"through plate at {v:.2f} m/s, stops after {samples[-1]['along']:.2f} m")
+    if not rows and not scores:
         sys.exit("No arrivals")
     if "loaded seed=7855 play=113 " in log:
         if "BB_FORCE_SLIDE play=113 agent=0x104 base=2" not in log:

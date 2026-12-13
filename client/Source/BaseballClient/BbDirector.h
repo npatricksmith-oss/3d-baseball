@@ -431,6 +431,19 @@ private:
 		FVector2D Frozen = FVector2D::ZeroVector;
 		float Speed = 0.f;
 	};
+	/** A runner scoring without a play on him brakes beyond home. Keep
+	 * the same motion on the exit clock if the pitch ends mid-stride. */
+	struct FPlateFinish
+	{
+		uint16 Agent = 0;
+		float Touch = 0.f, EntryMps = 0.f;
+		FVector2D Along = FVector2D::ZeroVector;
+		double Lane = 0;
+		// The same braking rate as a protected overrun of first.
+		float Duration() const { return EntryMps / 4.f; }
+		FVector2D At(float Now) const;
+	};
+	TArray<FPlateFinish> PlateFinishes;
 	TArray<FSlideNote> Stops;
 	TArray<FSlideNote> Slides;
 	void NoteSlides();
@@ -491,6 +504,7 @@ private:
 		FVector2D From = FVector2D::ZeroVector; // sim frame, metres
 		FVector2D To = FVector2D::ZeroVector;
 		float Depart = 0.f;
+		FPlateFinish Finish;
 		bool bFinishLead = false; // follow the recorded shuffle for the first ResetLeadLeft seconds
 		/** Cruising speed; he speeds up to it and slows from it at ResetAccelMps2. */
 		float SpeedMps = 0.f;

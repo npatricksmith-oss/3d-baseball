@@ -2835,12 +2835,33 @@ bool ABbDirector::StartReset(const FBbPlay& Next)
 	return true;
 }
 
+FVector2D ABbDirector::FPlateFinish::At(float Now) const
+{
+	const double T = FMath::Clamp(Now - Touch, 0.f, Duration());
+	const double S = EntryMps * T - 2 * T * T;
+	// Fan out past the catcher when two runs come home on one play.
+	const double U = FMath::SmoothStep(0.0, 1.0, T / FMath::Max(0.1f, Duration()));
+	return Along * S + FVector2D(-Along.Y, Along.X) * (Lane * U);
+}
+
 float ABbDirector::AddExit(const TArray<FFigureState>& Old, uint16 Agent, const FVector2D& From, bool bJog)
 {
 	FResetMover M;
 	M.Agent = Agent;
 	M.From = From;
 	M.To = Dugout(Agent);
+	float Coast = 0.f;
+	for (const FPlateFinish& N : PlateFinishes)
+	{
+		if (N.Agent == Agent && PlayTime >= N.Touch)
+		{
+			M.Finish = N;
+			M.Finish.Touch += ExitClock - PlayTime;
+			Coast = FMath::Max(0.f, N.Touch + N.Duration() - PlayTime);
+			M.From = N.At(N.Touch + N.Duration());
+			break;
+		}
+	}
 	const float Dist = (M.To - M.From).Size();
 	M.SpeedMps = Dist < ResetWalkWithinM ? ResetWalkMps : ResetJogMps;
 	if (bJog)
@@ -2851,7 +2872,7 @@ float ABbDirector::AddExit(const TArray<FFigureState>& Old, uint16 Agent, const 
 	{
 		M.SpeedMps = FMath::Max(M.SpeedMps, SpeedFor(Dist, ResetMaxSeconds, ResetAccelMps2, ResetHurryMps));
 	}
-	M.Depart = ExitClock + (Dist >= ShuffleMaxM ? ResetTurnS : 0.f);
+	M.Depart = ExitClock + Coast + (Dist >= ShuffleMaxM ? ResetTurnS : 0.f);
 	int32 Slot = Exits.IndexOfByPredicate([](const FExitSlot& X) { return !X.bActive; });
 	if (Slot == INDEX_NONE)
 	{
@@ -2877,6 +2898,10 @@ float ABbDirector::AddExit(const TArray<FFigureState>& Old, uint16 Agent, const 
 
 FVector2D ABbDirector::ExitAt(const FResetMover& M) const
 {
+	if (M.Finish.EntryMps > 0.f && ExitClock < M.Finish.Touch + M.Finish.Duration())
+	{
+		return M.Finish.At(ExitClock);
+	}
 	const FVector2D Path = M.To - M.From;
 	const double Dist = Path.Size();
 	if (Dist <= 1e-3)
@@ -2931,6 +2956,13 @@ ABbDirector::FPoseInput ABbDirector::StagedInput(const FResetMover& M, float T) 
 {
 	FPoseInput In;
 	In.bStaged = true;
+	if (M.Finish.EntryMps > 0.f && T < M.Finish.Touch + M.Finish.Duration())
+	{
+		In.Dir = M.Finish.Along;
+		In.bMoving = In.bFacePath = true;
+		In.PlannedMps = FMath::Max(0.f, M.Finish.EntryMps - 4.f * (T - M.Finish.Touch));
+		return In;
+	}
 	const FVector2D Path = M.To - M.From;
 	const float Dist = Path.Size();
 	if (Dist < 1e-3f)
@@ -3267,6 +3299,7 @@ void ABbDirector::NoteSlides()
 	// shows as full speed up to one of those moments and still from it.
 	Slides.Reset();
 	Stops.Reset();
+	PlateFinishes.Reset();
 	ExtraShots.Reset();
 	ExtraShotNext = 0;
 	ShotDiver = -1;
@@ -3358,6 +3391,21 @@ void ABbDirector::NoteSlides()
 				if (bStagingLog)
 				{
 					UE_LOG(LogBb, Display, TEXT("BB_SLIDE play=%u agent=0x%03x base=%d t=%.2f of %.2f s in=%.1f m/s play_on_him=%d slides=%d"), Current.Info.play_index, Agent, B + 2, T, End, Mps, bPlay ? 1 : 0, bSlide ? 1 : 0);
+				}
+				if (B == 2 && !bPlay && !bDivingBack && Mps >= 3.0)
+				{
+					FVector2D Last;
+					if (Find(Seen.Num() - 1, Agent, Last) && Last.Size() < 0.05
+						&& !PlateFinishes.ContainsByPredicate([&](const FPlateFinish& N) { return N.Agent == Agent; }))
+					{
+						FPlateFinish N;
+						N.Agent = Agent;
+						N.Touch = T;
+						N.EntryMps = FMath::Min(10.0, Mps);
+						N.Along = (Prior - Earlier).GetSafeNormal();
+						N.Lane = PlateFinishes.Num() * 1.3;
+						PlateFinishes.Add(N);
+					}
 				}
 				if (bSlide || (B < 2 && !bPlay && !bDivingBack && Mps >= 3.0))
 				{
@@ -5303,7 +5351,12 @@ void ABbDirector::Tick(float DeltaSeconds)
 		float SimDt = bPaused ? 0.f : DeltaSeconds * (bRush ? FMath::Max(Speed, RushSpeed) : Speed);
 		if (bSavedPlay)
 		{
-			const float EndHold = Current.Info.duration_s + HoldAfter;
+			// Single-play viewing has no walk to the dugout to finish this step.
+			float EndHold = Current.Info.duration_s + HoldAfter;
+			for (const FPlateFinish& N : PlateFinishes)
+			{
+				EndHold = FMath::Max(EndHold, N.Touch + N.Duration() + 0.25f);
+			}
 			const float NextT = FMath::Min(PlayTime + SimDt, EndHold);
 			SimDt = FMath::Max(0.f, NextT - PlayTime);
 			PlayTime = NextT;
@@ -6003,6 +6056,20 @@ void ABbDirector::Tick(float DeltaSeconds)
 									In.bFinishFirst = In.bFinishFirst && K == 1;
 									In.BagAt = ToUE(Drawn[K].X, Drawn[K].Y, 0.0);
 								}
+							}
+						}
+					}
+					for (const FPlateFinish& N : PlateFinishes)
+					{
+						if (bShow && !bReset && N.Agent == A.agent && PlayTime >= N.Touch)
+						{
+							const FVector2D P = N.At(PlayTime);
+							A.pos[0] = P.X;
+							A.pos[1] = P.Y;
+							if (bStagingLog && PlayTime - N.Touch < N.Duration() + 0.15f)
+							{
+								UE_LOG(LogBb, Display, TEXT("BB_SCORE_STEP play=%u agent=0x%03x t=%.3f speed=%.3f along=%.3f"),
+									Current.Info.play_index, N.Agent, PlayTime - N.Touch, N.EntryMps, FVector2D::DotProduct(P, N.Along));
 							}
 						}
 					}
