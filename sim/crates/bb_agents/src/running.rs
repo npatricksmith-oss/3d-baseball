@@ -287,8 +287,9 @@ pub struct StealParams {
     /// topics"). Drawn once a game for each runner.
     pub arm_misread_mph: f64,
     /// The cover man's catch-to-tag he expects, s [E]: what it is on a typical steal throw
-    /// in the sim's own race, 0.32 s (the 0.25 s tag, `FielderAttrs::tag_apply_s`, plus a step
-    /// on throws that arrive beyond his tag reach; `examples/steal_race_table`). A runner knows
+    /// in the sim's own race, 0.42 s (the glove's sweep from the catch to the tag point, a pick
+    /// on throws in the dirt and a step on throws beyond his tag reach, `steal::TAG_SWEEP_S_PER_M`;
+    /// `examples/steal_race_table`; 0.32 s before the sweep, 2026-12-13). A runner knows
     /// the typical outcome of the race he has run many times, not its parts; with the quoted
     /// 0.25 s alone his margin was 0.06 s short of the race's own (`examples/steal_chance`).
     pub tag_s: f64,
@@ -318,7 +319,7 @@ pub struct StealParams {
 
 impl Default for StealParams {
     fn default() -> Self {
-        Self { pitch_flight_s: 0.43, exchange_s: 0.64, throw_flight_s: 1.27, arm_mph: 79.7, arm_misread_mph: 2.5, tag_s: 0.32, slide_s: 0.10, on_bag_m: 0.3, delivery_sigma_s: 0.025, jump_sigma_s: 0.09 }
+        Self { pitch_flight_s: 0.43, exchange_s: 0.64, throw_flight_s: 1.27, arm_mph: 79.7, arm_misread_mph: 2.5, tag_s: 0.42, slide_s: 0.10, on_bag_m: 0.3, delivery_sigma_s: 0.025, jump_sigma_s: 0.09 }
     }
 }
 
