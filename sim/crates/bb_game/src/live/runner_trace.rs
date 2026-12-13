@@ -71,7 +71,18 @@ pub struct Decision {
     pub true_receiver: u8,
 }
 
+/// A catch look at a ball in the air (diagnostic, 2026-12-13 catch-read probe): his catch
+/// score on this look (look 0 is his first, at contact).
+#[derive(Clone, Copy, Debug)]
+pub struct CatchLook {
+    pub runner: u16,
+    pub t: f64,
+    pub look: u32,
+    pub score: f64,
+}
+
 thread_local! {
+    static CATCH_LOOKS: RefCell<Vec<CatchLook>> = const { RefCell::new(Vec::new()) };
     static DECISIONS: RefCell<Vec<Decision>> = const { RefCell::new(Vec::new()) };
     static ON: Cell<bool> = const { Cell::new(false) };
     static TICKS: RefCell<Vec<Tick>> = const { RefCell::new(Vec::new()) };
@@ -88,6 +99,15 @@ pub(super) fn push(tick: Tick) {
 
 pub(super) fn push_decision(d: Decision) {
     DECISIONS.with_borrow_mut(|v| v.push(d));
+}
+
+pub(super) fn push_catch_look(c: CatchLook) {
+    CATCH_LOOKS.with_borrow_mut(|v| v.push(c));
+}
+
+/// The catch looks recorded since the last call (only while a capture is on).
+pub fn take_catch_looks() -> Vec<CatchLook> {
+    CATCH_LOOKS.with_borrow_mut(core::mem::take)
 }
 
 /// The decisions recorded since the last call (only while a capture is on).
@@ -116,6 +136,7 @@ pub fn capture_with_looks<T>(f: impl FnOnce() -> T) -> (T, Vec<Tick>, Vec<BaseLo
             TICKS.with_borrow_mut(Vec::clear);
             LOOKS.with_borrow_mut(Vec::clear);
             DECISIONS.with_borrow_mut(Vec::clear);
+            CATCH_LOOKS.with_borrow_mut(Vec::clear);
         }
     }
     let _guard = Guard;

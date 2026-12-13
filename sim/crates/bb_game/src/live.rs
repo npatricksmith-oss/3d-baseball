@@ -283,6 +283,28 @@ const RUNNER_CURVE_FIRST_M: [[f64; 2]; 7] = [[0.0, 0.0], [4.0, 2.2], [5.8, 6.4],
 /// [`RUNNER_CURVE_FIRST_M`] once he has seen the spin axis [E].
 const RUNNER_CURVE_SEEN_M: [[f64; 2]; 7] = [[0.0, 0.0], [0.5, 0.7], [1.1, 1.9], [1.4, 3.5], [1.4, 4.7], [1.5, 5.8], [1.1, 7.4]];
 
+/// A runner's read errors on a look at a ball on its first flight, in σ of each error axis
+/// (agent-models §6.3, "He keeps watching while it is up"), given his previous catch look's
+/// errors and view time (`prev`), this look's view time `view` (s since contact) and this
+/// look's fresh unit draws `fresh`. His read's σ shrinks as 1/√(1 + view/τ)
+/// (`RUNNER_READ_TAU_S`, [`read_shrink`]): the σ of an average over what he has seen, a prior
+/// worth τ of viewing plus all his viewing since contact. His errors are that average's too: the
+/// error he carried, weighed by the viewing behind it, plus the new viewing's own error, over
+/// the viewing in all, so a look keeps most of the last one's error and the read settles as
+/// he watches. Each axis stays at unit σ. Until 2026-12-13 each look drew its errors afresh,
+/// and his catch score swung by up to 0.6 from one look to the next on the same ball
+/// (docs/calibration/2026-12-13-runner-catch-track.md).
+fn running_read_errors(prev: Option<([f64; 4], f64)>, view: f64, fresh: [f64; 4]) -> [f64; 4] {
+    match prev {
+        Some((err, at)) => {
+            let (before, new) = (RUNNER_READ_TAU_S + at.max(0.0), (view - at).max(0.0));
+            let all = before + new;
+            core::array::from_fn(|i| (err[i] * m::sqrt(before) + fresh[i] * m::sqrt(new)) / m::sqrt(all))
+        }
+        None => fresh,
+    }
+}
+
 /// The chance that a ball `d` m from a fielder, doubted by `toward` m (σ) along the line to him
 /// and `side` m across it, is within `reach` m of him (agent-models §6.3, "His doubts"): over the
 /// side error by three-point Gauss-Hermite quadrature (weights 1/6, 2/3, 1/6 at −√3, 0, √3 σ),
@@ -601,6 +623,8 @@ struct ContactLook {
     /// The spin axis he has seen (`seen_axis`), worked out once for the look and used by each
     /// of its projections; set with [`ContactLook::with_seen`].
     axis: Option<Vec3>,
+    /// This look's read error, in σ of each error axis (kept for his next look).
+    err: [f64; 4],
 }
 
 /// What a runner keeps of his catch looks at a ball on its first flight (agent-models §6.3,
@@ -614,6 +638,11 @@ struct SeenLook {
     cov: Mat3,
     normal: Mat3,
     rhs: Vec3,
+    /// His read's error on his latest catch look, in σ of each of the four error axes, and that
+    /// look's view time, s: what his running estimate carries into the next look
+    /// ([`running_read_errors`]).
+    err: [f64; 4],
+    err_view: f64,
 }
 
 /// The spread of a batted ball's spin size about the typical spin he flies (`SPIN_BACK_RPM`),
@@ -687,11 +716,12 @@ impl ContactLook {
     fn kept(self) -> Option<SeenLook> {
         let since = self.contact_since?;
         let (normal, rhs) = self.fit_sums()?;
+        let (err, err_view) = (self.err, self.view);
         Some(match self.seen {
-            Some(first) => SeenLook { normal, rhs, ..first },
+            Some(first) => SeenLook { normal, rhs, err, err_view, ..first },
             None => {
                 let (v, cov) = self.velocity_read();
-                SeenLook { since, v, cov, normal, rhs }
+                SeenLook { since, v, cov, normal, rhs, err, err_view }
             }
         })
     }
@@ -5366,10 +5396,12 @@ impl<'a> Sim<'a> {
 
     /// One look at the loose ball, with the four draws of sub-index `sub`.
     fn observe_ball(&self, k: usize, sub: u32) -> ContactLook {
-        let look = self.ball_look_from(self.runner_pos(&self.r[k]), self.runner_ball_errors(k, sub));
         // His catch looks count only on the same first flight, and before this one.
-        let seen = self.r[k].catch_look.filter(|prev| look.contact_since.is_some_and(|now| now > prev.since));
-        look.with_seen(seen)
+        let now = self.public_contact_since();
+        let seen = self.r[k].catch_look.filter(|prev| now.is_some_and(|now| now > prev.since));
+        let view = (self.t - self.inp.t_contact).max(0.0);
+        let errors = running_read_errors(seen.map(|prev| (prev.err, prev.err_view)), view, self.runner_ball_errors(k, sub));
+        self.ball_look_from(self.runner_pos(&self.r[k]), errors).with_seen(seen)
     }
 
     fn ball_look_from(&self, from: Vec3, errors: [f64; 4]) -> ContactLook {
@@ -5382,9 +5414,11 @@ impl<'a> Sim<'a> {
             rolling: seen_rolling(self.ball_at(self.t), self.inp.env.ball.radius),
             seen: None,
             axis: None,
+            err: [0.0; 4],
         };
         let (los, sp, sv) = look.scales(look.motion);
         look.motion = noisy_ball_motion(look.motion, los, sp, sv, errors);
+        look.err = errors;
         look
     }
 
@@ -5394,6 +5428,12 @@ impl<'a> Sim<'a> {
             error[i / 2] = [-RUNNER_CATCH_READ_POINT, RUNNER_CATCH_READ_POINT][i % 2];
             self.runner_catch_read(&look.project(self.inp.field, error), look.axis.is_some())
         })
+    }
+
+    fn trace_catch_look(&self, k: usize, look: u32, score: f64) {
+        if runner_trace::enabled() {
+            runner_trace::push_catch_look(runner_trace::CatchLook { runner: self.r[k].id, t: self.t, look, score });
+        }
     }
 
     fn catch_score(paths: &[Option<CatchRead>; 8]) -> f64 {
@@ -5545,6 +5585,7 @@ impl<'a> Sim<'a> {
         self.r[k].catch_look = look.kept();
         let paths = self.runner_catch_paths(look);
         let score = Self::catch_score(&paths);
+        self.trace_catch_look(k, 0, score);
         if score >= self.tag_confidence(k) && self.tag_is_hopeless(k, &paths) {
             // A catch, but a tag-up gains nothing: partway, as far as he can get back from
             // (agent-models §6.3), and he keeps watching.
@@ -5678,6 +5719,7 @@ impl<'a> Sim<'a> {
         self.r[k].catch_look = look.kept();
         let paths = self.runner_catch_paths(look);
         let score = Self::catch_score(&paths);
+        self.trace_catch_look(k, n + 1, score);
         let next = Some((self.t + RUNNER_FLY_LOOK_S, n + 1));
         if tagging {
             self.r[k].fly_look = next;
@@ -17310,7 +17352,7 @@ mod tests {
                     continue;
                 }
                 let t = tr.first().t + RUNNER_CONTACT_REACT_S;
-                let look = ContactLook { motion: path.at(t), from: base_pos(2), t, view: RUNNER_CONTACT_REACT_S, contact_since: Some(RUNNER_CONTACT_REACT_S), rolling: false, seen: None, axis: None };
+                let look = ContactLook { motion: path.at(t), from: base_pos(2), t, view: RUNNER_CONTACT_REACT_S, contact_since: Some(RUNNER_CONTACT_REACT_S), rolling: false, seen: None, axis: None, err: [0.0; 4] };
                 let read = look.project(&field, [0.0; 4]);
                 match read.first_bounce() {
                     Some((_, rx, ry)) => miss.push(m::hypot(rx, ry) - truth),
@@ -17988,7 +18030,7 @@ mod tests {
                     let what = format!("{p:?} from {d} m, draws {err:?}");
                     let snap = read_prediction_k(&env, &field, (p, v), 2.0, from, a.read_sigma0, a.read_vel_frac, a.tau_read, 0.5, err, None);
                     assert_meets_the_ground(&snap, radius, &format!("snapshot read, {what}"));
-                    let look = ContactLook { motion: (p, v), from, t: 2.0, view: 1.5, contact_since: None, rolling, seen: None, axis: None };
+                    let look = ContactLook { motion: (p, v), from, t: 2.0, view: 1.5, contact_since: None, rolling, seen: None, axis: None, err: [0.0; 4] };
                     assert_meets_the_ground(&look.project(&field, err), radius, &format!("runner's look, {what}"));
                 }
             }
@@ -19997,6 +20039,7 @@ mod tests {
             rolling: false,
             seen: None,
             axis: None,
+            err: [0.0; 4],
         };
         for fd in &mut sim.f {
             fd.pos = Vec3::new(-70.0, 30.0, 0.0);
@@ -20063,7 +20106,7 @@ mod tests {
             sim.r[0].reading_contact = false;
             sim.t = inp.t_contact + RUNNER_READ_DELAY_S;
             let (p, v) = sim.ball_at(sim.t);
-            let look = ContactLook { motion: (p, v * 1.12), from: sim.runner_pos(&sim.r[0]), t: sim.t, view: RUNNER_READ_DELAY_S, contact_since: Some(RUNNER_READ_DELAY_S), rolling: false, seen: None, axis: None };
+            let look = ContactLook { motion: (p, v * 1.12), from: sim.runner_pos(&sim.r[0]), t: sim.t, view: RUNNER_READ_DELAY_S, contact_since: Some(RUNNER_READ_DELAY_S), rolling: false, seen: None, axis: None, err: [0.0; 4] };
             assert!(look.project(inp.field, [0.0; 4]).first_bounce().is_none(), "he reads it over the fence");
             sim.read_contact(0, look);
             assert!(sim.r[0].goal == 2 && sim.r[0].fly_look.is_some(), "he goes at his first look");
@@ -20156,7 +20199,7 @@ mod tests {
             }
             (sim.f[who].pos, sim.f[who].vel) = place(t - inp.t_contact, t_land - inp.t_contact, land);
             let since = t - inp.t_contact;
-            let look = ContactLook { motion: sim.ball_at(t), from: sim.runner_pos(&sim.r[0]), t, view: since, contact_since: Some(since), rolling: false, seen: None, axis: None }.with_seen(seen);
+            let look = ContactLook { motion: sim.ball_at(t), from: sim.runner_pos(&sim.r[0]), t, view: since, contact_since: Some(since), rolling: false, seen: None, axis: None, err: [0.0; 4] }.with_seen(seen);
             out.push((since, Sim::catch_score(&sim.runner_catch_paths(look))));
             seen = look.kept();
             t += RUNNER_FLY_LOOK_S;
@@ -20314,7 +20357,7 @@ mod tests {
             let mut seen = None;
             let mut t = t1;
             while t < t_land - 0.3 {
-                let mut look = ContactLook { motion: path.at(t), from, t, view: t, contact_since: Some(t), rolling: false, seen: None, axis: None };
+                let mut look = ContactLook { motion: path.at(t), from, t, view: t, contact_since: Some(t), rolling: false, seen: None, axis: None, err: [0.0; 4] };
                 let (los, sp, sv) = look.scales(look.motion);
                 look.motion = noisy_ball_motion(look.motion, los, sp, sv, [g.n(), g.n(), g.n(), g.n()]);
                 let look = look.with_seen(seen);
