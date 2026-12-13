@@ -5049,7 +5049,7 @@ void ABbDirector::PoseFigure(int32 Slot, const BbActor& A, const BbFrame& Frame,
 						}
 						Part *= 0.5;
 					}
-					St.HipLag = (float)(FMath::SmoothStep(0.1, 0.6, Off.Size()) * FMath::Min(1.0, Part * 4.0));
+					St.HipLag = (float)(FMath::SmoothStep(0.5, 2.0, Off.Size()) * FMath::Min(1.0, Part * 4.0));
 				}
 			}
 			if (bLimits)
@@ -5132,12 +5132,16 @@ void ABbDirector::PoseFigure(int32 Slot, const BbActor& A, const BbFrame& Frame,
 						St.WasVel[K] = Vel[K];
 					}
 					++St.WasFrames;
-					UE_LOG(LogBb, Display, TEXT("BB_MOVE play=%u agent=0x%03x t=%.3f catch_dt=%.3f throw_t=%.3f hips_mps=%.2f hips_mps2=%.0f chest_mps=%.2f chest_mps2=%.0f glove_mps=%.2f glove_mps2=%.0f hand_mps=%.2f hand_mps2=%.0f hip_z=%.1f lower=%.2f spot_mps2=%.0f shift_cm=%.1f pose=(%.1f,%.1f,%.1f) pushed=%.1f/%.1f swung=%.0f eased=%.0f clip_z=%.1f lag=%.2f"),
+					// (The wrists and elbows from their shoulders, in the chest's own frame.)
+					const FVector ArmL = Skel.Note.ChestTurn.UnrotateVector(Skel.Note.Wrist[0] - Skel.Note.Shoulder[0]), ArmR = Skel.Note.ChestTurn.UnrotateVector(Skel.Note.Wrist[1] - Skel.Note.Shoulder[1]);
+					const FVector BendL = Skel.Note.ChestTurn.UnrotateVector(Skel.Note.Elbow[0] - Skel.Note.Shoulder[0]), BendR = Skel.Note.ChestTurn.UnrotateVector(Skel.Note.Elbow[1] - Skel.Note.Shoulder[1]);
+					UE_LOG(LogBb, Display, TEXT("BB_MOVE play=%u agent=0x%03x t=%.3f catch_dt=%.3f throw_t=%.3f hips_mps=%.2f hips_mps2=%.0f chest_mps=%.2f chest_mps2=%.0f glove_mps=%.2f glove_mps2=%.0f hand_mps=%.2f hand_mps2=%.0f hip_z=%.1f lower=%.2f spot_mps2=%.0f shift_cm=%.1f pose=(%.1f,%.1f,%.1f) pushed=%.1f/%.1f swung=%.0f eased=%.0f clip_z=%.1f lag=%.2f arm_l=(%.0f,%.0f,%.0f) arm_r=(%.0f,%.0f,%.0f) elbow_l=(%.0f,%.0f,%.0f) elbow_r=(%.0f,%.0f,%.0f)"),
 						Current.Info.play_index, A.agent, PlayTime, In.bCatch ? In.CatchDt : -9.f, In.bThrow ? In.ThrowT : -9.f,
 						Mps[0], Mps2[0], Mps[1], Mps2[1], Mps[2], Mps2[2], Mps[3], Mps2[3], Skel.Note.PelvisAt.Z, Coded->LowerWeight,
 						Mps2[4], Skel.Note.Shift.Size(), S.Pelvis.X, S.Pelvis.Y, S.Pelvis.Z, Skel.Note.Pushed[0], Skel.Note.Pushed[1],
 						Skel.Note.ElbowSwung[0], Skel.Note.WristEased[0],
-						Coded->bClipPelvis ? Coded->ClipPelvis.GetLocation().Z : -1.0, St.HipLag);
+						Coded->bClipPelvis ? Coded->ClipPelvis.GetLocation().Z : -1.0, St.HipLag,
+						ArmL.X, ArmL.Y, ArmL.Z, ArmR.X, ArmR.Y, ArmR.Z, BendL.X, BendL.Y, BendL.Z, BendR.X, BendR.Y, BendR.Z);
 				}
 				else
 				{
