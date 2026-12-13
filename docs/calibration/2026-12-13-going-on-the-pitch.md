@@ -70,3 +70,20 @@ The going runner gains about 0.3–0.4 s; on his plays the race is still the sim
 - Going with the pitch with fewer than two out needs the steal's catcher throw.
 
 Count script (Statcast, by count and outs): the same reading of `des` as `first_to_third_spray.py`, grouped by `balls`, `strikes`, `outs_when_up`.
+
+## 6. One out on grounders: not a decision fault (2026-12-13, later)
+
+Thread "Fix one-out first-to-third on grounders", main `a6d81fb`. `runner_timing`, 1,200 games (default seeds 0–299 and 1000–1299, plus 2000–2599). Runner on first, ground-ball single to the outfield:
+
+| Outs | Chances | Took third | Went (of eligible) | Put out | Median margin (benchmark) |
+|---|---:|---:|---:|---:|---:|
+| 0 | 470 | 21.5% | 35% | 6 | 0.48 s |
+| 1 | 659 | 19.9% | 32% | 8 | 0.49 s |
+| 2 | 646 | 29.7% | 42% | 11 | 0.29 s |
+| MLB 2024 (§1) | | 30 / 32 / 36% | | | |
+
+The two 600-game halves give 0/1 out 23.5/20.0% and 19.7/19.8%. The 26 vs 18% of §1 was sampling: with 200–330 chances a cell, one half's 95% interval is about ±5 points. With 1,200 games the sim's 0 and 1 out agree within 1.6 ± 2.5 points, as MLB's do (30 vs 32%).
+
+The run values agree. The runner's table (`RUN_EXPECTANCY`) is Clemens's 2021–24 matrix (FanGraphs, 29 May 2025), checked again today. Break-even chance of being safe for first to third on a single, batter on first: 0 out (1.51 − 0.54)/(1.82 − 0.54) = 0.76; 1 out (0.94 − 0.23)/(1.19 − 0.23) = 0.74; 2 out 0.46/0.51 = 0.90. One out is slightly the easier choice, so there is no reason in the values for the one-out runner to go less often, and he does not.
+
+No game change. The gap is the same at every number of out (sim about 10 points low), so it is the race of §5 (singles straight in at CF and RF about 0.5 s too quick for the ball), not the weighing.
