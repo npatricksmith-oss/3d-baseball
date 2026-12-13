@@ -503,7 +503,8 @@ mod attr_tests {
     // = 39.599).
     #[test]
     fn arm_strength_follows_the_published_positional_means() {
-        let want = [36.0, 36.0, 35.450, 35.361, 37.954, 38.490, 38.158, 39.118, 39.599];
+        // Catcher: Statcast Catcher Throwing, 79.7 mph on steal attempts (`CATCHER_ARM_MPH`).
+        let want = [36.0, 35.629, 35.450, 35.361, 37.954, 38.490, 38.158, 39.118, 39.599];
         for (i, w) in want.iter().enumerate() {
             let a = FielderAttrs::average(i).arm;
             assert!((a - w).abs() < 5e-4, "position {i}: {a:.4} m/s, want {w}");
