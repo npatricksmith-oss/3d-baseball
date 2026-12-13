@@ -11,6 +11,11 @@ def check(path):
         sys.exit("Missing delivery selection")
     play, bases, wind, lead = m.groups()
     windup = wind == "1"
+    # On these inning-ending outs, looking at the result of the pitch
+    # used to hide runners who were on base at the start of the play.
+    if any(f"loaded seed={seed} play={index} " in log for seed, index in
+           ((67906, 31), (67906, 22), (7855, 198))) and (windup or not int(bases)):
+        sys.exit(f"Lost the runners before the third out on play {play}")
     if windup != (int(bases) == 0) or float(lead) != (2.30 if windup else 1.40):
         sys.exit(f"Unexpected delivery {m.groups()}")
     rows = [{k: float(v) for k, v in re.findall(r"(\w+)=([-.\d]+)", line)}

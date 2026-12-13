@@ -761,8 +761,9 @@ void ABbDirector::RequestNext()
 
 void ABbDirector::StartPitchClock()
 {
-	// The board still shows the last outs during a change of sides.
-	const bool bEmpty = (Before.bases & 7) == 0 || Before.inning != Current.Info.inning || Before.top != Current.Info.top;
+	// Current.Info already includes the result of this pitch. A third
+	// out on this play must not erase the runners before the delivery.
+	const bool bEmpty = (Before.bases & 7) == 0;
 	PreRoll = bEmpty ? -BbMotion::WindupStartS : -BbMotion::DeliveryStartS;
 	PlayTime = bSwingViewer ? -0.35f : -PreRoll;
 	if (bStagingLog)
