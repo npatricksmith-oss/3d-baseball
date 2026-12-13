@@ -6608,15 +6608,16 @@ void ABbDirector::Tick(float DeltaSeconds)
 				{
 					if (Frame.actors[I].agent == FielderShotAgent)
 					{
-						// A runner can finish a slide beyond his last recorded
-						// location. Keep the diagnostic camera with the figure.
+						// Follow the drawn motion on a slide or a pitching stride.
+						// Both move beyond the recorded actor's position.
 						const bool bRunner = (FielderShotAgent & 0x80) == 0;
-						const FVector P = bRunner && Figures.IsValidIndex(I) ? Figures[I]->GetActorLocation() : ToUE(Frame.actors[I].pos);
+						const bool bTrack = bRunner || (FielderShotAgent & 0xff) == 0x81;
+						const FVector P = bTrack && Figures.IsValidIndex(I) ? Figures[I]->GetActorLocation() : ToUE(Frame.actors[I].pos);
 						// Out is away from home plate; the sides are about that line.
 						const FVector Out = FVector(P.X, P.Y, 0.0).GetSafeNormal();
 						const FVector Right(Out.Y, -Out.X, 0.0);
 						const FVector Dir = FielderShotSide == 0 ? -Out : FielderShotSide == 1 ? Right : FielderShotSide == 2 ? -Right : Out;
-						const FVector Eye = P + Dir * (bRunner ? 825.f : 650.f) + FVector(0, 0, bRunner ? 185.f : 130.f);
+						const FVector Eye = P + Dir * (bTrack ? 825.f : 650.f) + FVector(0, 0, bRunner ? 185.f : 130.f);
 						Camera->SetActorLocationAndRotation(Eye, (P + FVector(0, 0, bRunner ? 80.f : 100.f) - Eye).Rotation());
 						Camera->GetCameraComponent()->SetFieldOfView(40.f);
 						ShownCam = -1;
