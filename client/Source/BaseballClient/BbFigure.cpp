@@ -1,5 +1,6 @@
 #include "BbFigure.h"
 #include "BbLook.h"
+#include "BbPose.h"
 #include "BbPark.h"
 #include "BbText.h"
 #include "Components/SkeletalMeshComponent.h"
@@ -132,6 +133,112 @@ namespace
 		}
 		return R;
 	}
+	// Local +Z runs from wrist to knuckles, +X out of the palm. The grip
+	// centre is the very same point used for the exchange and release IK.
+	constexpr int32 CurlSteps = 8;
+
+	TArray<FBbRing> HandShape(double Side, double Curl)
+	{
+		const double Z = BbMotion::BallInHandCm;
+		TArray<FBbRing> R = Egg(4.2, 2.45, 4.1, 5.6, 0);
+		for (FBbRing& Row : R)
+		{
+			Row.Ox = -Curl * FMath::Clamp(0.62 * Row.Z, 0., 4.5);
+		}
+		auto Bend = [=](FVector Open, FVector Closed)
+		{
+			FVector P = FMath::Lerp(Open, Closed, Curl);
+			P.Y *= Side;
+			return P;
+		};
+		for (int Digit = 0; Digit < 4; ++Digit)
+		{
+			// Two fingertips over the crown, ring and little fingers
+			// curled more tightly around the outside of the ball.
+			const double Y = (1.5 - Digit) * 1.85;
+			const double Length = 16.4 - FMath::Abs(Digit - 1) * 1.15;
+			const double Lane = 1.28 - Digit * 1.8;
+			const double Radius = FMath::Sqrt(4.74 * 4.74 - Lane * Lane);
+			auto Around = [&](double Angle)
+			{
+				return FVector(-Radius * FMath::Cos(Angle), Lane, Z + Radius * FMath::Sin(Angle));
+			};
+			const FVector Base = Bend({0, Y, 7}, {-4.4, Y, 7.4});
+			const FVector Middle = Bend({0.3, Y * 1.08, Length - 4.6}, Around(0.53));
+			const FVector End = Bend({1.1, Y * 1.11, Length - 2.1}, Around(1.29));
+			const FVector Tip = Bend({2.3, Y * 1.1, Length}, Around(1.95 + 0.16 * Digit));
+			Rod(R, Base, Middle, 1.06, 1.0);
+			Rod(R, Middle, End, 1.0, 0.92);
+			Rod(R, End, Tip, 0.92, 0.81);
+		}
+		const FVector Thenar = Bend({0, 2.6, 3}, {-1.7, 2.5, 2.6});
+		const FVector Joint = Bend({2, 4.6, 6.5}, {1.9, 3.2, Z - 3.6});
+		const FVector Pad = Bend({3.6, 5.2, 9.8}, {4.4, 0.9, Z - 1.5});
+		Rod(R, Thenar, Joint, 1.85, 1.33);
+		Rod(R, Joint, Pad, 1.34, 1.09);
+		return R;
+	}
+
+	TArray<FBbRing> GloveShape(double Side, double Close, EBbRole Type)
+	{
+		const bool bRound = Type == EBbRole::Catcher;
+		const bool bLong = Type == EBbRole::FirstBaseman;
+		const double Z = BbMotion::BallInMittCm;
+		// A low heel and a dished back leave the pocket hollow. The
+		// thumb and outer finger roll up opposite sides of the ball.
+		TArray<FBbRing> R = Egg(4.8, BbLook::GloveThickCm, 7.1, 5.8, 0);
+		for (FBbRing& Row : R)
+		{
+			Row.Ox = -0.3 * Row.Z;
+		}
+		auto P = [=](double X, double Y, double H) { return FVector(X, Side * Y, H); };
+		auto Fold = [=](FVector Open, FVector Shut)
+		{
+			return FMath::Lerp(Open, Shut, Close);
+		};
+		const double Span = bRound ? 10.6 : BbLook::GloveWideCm;
+		const double Height = bLong ? 27. : bRound ? 22. : 2 * BbLook::GloveLongCm - 2;
+		const double Pad = bRound ? 3.7 : bLong ? 3.25 : 2.55;
+		const FVector Hinge = P(-1, 5, 5);
+		const FVector Joint = Fold(P(-0.8, Span, Z - 2), P(2, 7, Z - 2));
+		const FVector Thumb = Fold(P(2, Span + 1, Z + 5), P(6, 2.6, Z + 3));
+		Rod(R, Hinge, Joint, 3.9, 3.75);
+		Rod(R, Joint, Thumb, 3.8, 3.05);
+		FVector Prev, Index;
+		for (int I = 0; I < 4; ++I)
+		{
+			const double U = I / 3.;
+			const double Y = FMath::Lerp(3., -Span, U);
+			const FVector Root = P(-3, 2 - 7 * U, 6);
+			const FVector Mid = Fold(P(-6.6 + 5.5 * U * U, Y, Z), P(-6.7 + 9 * U * U, 2 - 9 * U, Z));
+			const double H = Height - (bRound ? 6 : 4) * U * U;
+			const FVector Tip = Fold(P(-2 + 4 * U, Y, H), P(2 + 4 * U, 1 - 3.6 * U, H - 2.2));
+			Rod(R, Root, Mid, 3, Pad);
+			Rod(R, Mid, Tip, Pad, Pad - 0.35);
+			if (I == 0)
+			{
+				Index = Tip;
+			}
+			else
+			{
+				// A joined scoop on the first-base mitt and a thick rolled
+				// rim on the catcher's mitt. Separate laced stalls elsewhere.
+				Rod(R, Prev, Tip, bRound ? 3.6 : bLong ? 2.9 : 0.75);
+			}
+			Prev = Tip;
+		}
+		// Recessed web and its ladder laces hinge with both pads.
+		const FVector Web = Fold(P(-5, 6, Z), P(-5, 4.2, Z));
+		Rod(R, P(-4, 3, 7), Web, 2.7);
+		Rod(R, Web, Index, 2.1);
+		Rod(R, Index, Thumb, bRound ? 3.3 : 1.25);
+		for (double U : {0.22, 0.47, 0.72})
+		{
+			Rod(R, FMath::Lerp(Web, Index, U), FMath::Lerp(Joint, Thumb, U), 0.86);
+		}
+		return R;
+	}
+
 }
 
 UStaticMesh* UBbFigureShop::Lathe(const TArray<FBbRing>& Rings, int32 Sides)
@@ -389,53 +496,26 @@ bool UBbFigureShop::Init(USkeletalMesh* Skeleton, ABbPark* InPark)
 		const FVector HandY = (HandZ ^ HandX).GetSafeNormal();
 		const int32 Thumb = Ref.FindBoneIndex(FName(*(FString(TEXT("thumb_02")) + S)));
 		const double Side = Thumb != INDEX_NONE && ((Cs[Thumb].GetLocation() - Wrist) | HandY) < 0 ? -1 : 1;
-		TArray<FBbRing> Hand = Egg(4.4, 2.65, 4.0, 5.9, 0);
-		TArray<FBbRing> Glove = Egg(8.7, BbLook::GloveThickCm, BbLook::GloveWideCm, BbLook::GloveLongCm * 0.82, 0, -0.88, 1);
-		for (int Digit = 0; Digit < 4; ++Digit)
+		// Cache the bends once per skeleton. A catch only swaps the two
+		// visible meshes, never rebuilds geometry during a play.
+		const FString HandBone = FString(TEXT("hand")) + S;
+		Add(HandBone, Wrist, Reach, HandShape(Side, 0), EBbCloth::Skin, false, 10);
+		Parts.Last().bHand = true;
+		for (int K = 1; K <= CurlSteps; ++K)
 		{
-			const double Across = Side * (1.5 - Digit);
-			const double Len = 15.6 - FMath::Abs(Digit - 1) * 1.15;
-			Rod(Hand, FVector(0, 1.7 * Across, 7), FVector(0.8, 1.86 * Across, Len - 2.3), 1.08, 0.85);
-			Rod(Hand, FVector(0.8, 1.86 * Across, Len - 2.3), FVector(1.8, 1.82 * Across, Len), 0.85, 0.72);
-			Rod(Glove, FVector(-1.8, Across * 3.2 - Side, 10), FVector(0.8, Across * 4.25 - Side, Len + 7), 2.55, 2.06);
+			Lathe(HandShape(Side, double(K) / CurlSteps), 10);
 		}
-		Rod(Hand, FVector(0, Side * 2.6, 3), FVector(2.6, Side * 4.6, 9), 1.6, 1.1);
-		Rod(Glove, FVector(0, Side * 5, 5), FVector(3, Side * 10, 17), 3.9, 2.7);
-		// Web between the thumb and index stall, open at the top.
-		for (double Z : {14., 17., 19.})
-		{
-			Rod(Glove, FVector(0, Side * 4, Z + 1), FVector(2, Side * 9, Z - 2), 1.15);
-		}
-		Add(FString(TEXT("hand")) + S, Wrist, Reach, Hand, EBbCloth::Skin, false, 10);
-		Add(FString(TEXT("hand")) + S, Wrist, Reach, Glove, EBbCloth::Leather, false, 12,
+		Add(HandBone, Wrist, Reach, GloveShape(Side, 0, EBbRole::Fielder), EBbCloth::Leather, false, 12,
 			S[1] == TEXT('l') ? EBbWear::GloveL : EBbWear::GloveR);
-		// The first baseman scoops with one long, curved finger pad
-		// opposite a separate thumb. Ladder webbing closes the gap.
-		TArray<FBbRing> First = Egg(11, 4.4, 9.8, 13.5, -Side, -0.91, 1);
-		Rod(First, FVector(0, -6 * Side, 6), FVector(1, -8 * Side, 20), 4.2, 4.5);
-		Rod(First, FVector(1, -8 * Side, 20), FVector(4, -3 * Side, 26), 4.5, 3.7);
-		Rod(First, FVector(4, -3 * Side, 26), FVector(5, 4 * Side, 25), 3.7, 3);
-		Rod(First, FVector(0, 5 * Side, 4), FVector(5, 10 * Side, 19), 4.3, 3.5);
-		for (int K = 0; K < 4; ++K)
+		for (EBbRole Type : {EBbRole::Fielder, EBbRole::FirstBaseman, EBbRole::Catcher})
 		{
-			Rod(First, FVector(2, 2 * Side, 18 + 2 * K), FVector(4, 10 * Side, 15 + 2 * K), 1.15);
-		}
-		Parts.Last().FirstMitt = Meshes.Num();
-		Lathe(First, 12);
-		// The catcher has a round, padded rim and a recessed pocket.
-		TArray<FBbRing> Mitt = Egg(11, 4.8, 12, 13, 0, -0.94, 1);
-		for (int K = 0; K < 12; ++K)
-		{
-			auto Rim = [&](int J)
+			if (Type == EBbRole::FirstBaseman) Parts.Last().FirstMitt = Meshes.Num();
+			if (Type == EBbRole::Catcher) Parts.Last().CatchMitt = Meshes.Num();
+			for (int K = Type == EBbRole::Fielder ? 1 : 0; K <= CurlSteps; ++K)
 			{
-				const double Angle = PI * J / 6;
-				return FVector(3.2, Side * 10.5 * FMath::Cos(Angle), 12 + 10.5 * FMath::Sin(Angle));
-			};
-			Rod(Mitt, Rim(K), Rim(K + 1), 3.6);
+				Lathe(GloveShape(Side, double(K) / CurlSteps, Type), 12);
+			}
 		}
-		Rod(Mitt, FVector(3, Side * 6, 4), FVector(6, Side * 9, 15), 4.7, 4.1);
-		Parts.Last().CatchMitt = Meshes.Num();
-		Lathe(Mitt, 12);
 		// The leg: trousers to the knee, the sock, the shoe.
 		Add(FString(TEXT("thigh")) + S, Hip, Knee - Hip, Tube(0.0, (Knee - Hip).Size(), 9.8, 6.9, true, true), EBbCloth::Pants, true, 14);
 		Add(FString(TEXT("calf")) + S, Knee, Ankle - Knee, Tube(0.0, (Ankle - Knee).Size(), 6.3, 4.6, true, true), EBbCloth::Socks, true, 12);
@@ -716,6 +796,28 @@ void ABbFigure::PlaceMask(const FVector* Center, FQuat Rotation)
 	Cage->SetWorldTransform(FTransform(Rotation, *Center - Rotation.RotateVector(Offset), FVector(Height)));
 }
 
+void ABbFigure::SetGrip(float Glove, float Hand)
+{
+	const int32 Close = FMath::Clamp(FMath::RoundToInt(Glove * CurlSteps), 0, CurlSteps);
+	const int32 Curl = FMath::Clamp(FMath::RoundToInt(Hand * CurlSteps), 0, CurlSteps);
+	if (Close != MittBend || Curl != HandBend)
+	{
+		MittBend = Close;
+		HandBend = Curl;
+		ApplyGrip();
+	}
+}
+
+void ABbFigure::ApplyGrip()
+{
+	if (MittIndex != INDEX_NONE && HandIndex != INDEX_NONE)
+	{
+		const auto& Pieces = Shop->Pieces();
+		Parts[MittIndex]->SetStaticMesh(Shop->MeshOf(Pieces[MittIndex], Role, MittBend));
+		Parts[HandIndex]->SetStaticMesh(Shop->MeshOf(Pieces[HandIndex], Role, HandBend));
+	}
+}
+
 void ABbFigure::ApplyKit()
 {
 	if (!Shop)
@@ -728,11 +830,16 @@ void ABbFigure::ApplyKit()
 	// The glove goes on the hand he does not throw with. In a mirror the bones' left is the
 	// viewer's right, so it changes bones to stay on the same hand.
 	const bool bOnLeftBone = bThrowsLeft == bMirrored;
+	MittIndex = HandIndex = INDEX_NONE;
 	const TArray<FBbPiece>& Pieces = Shop->Pieces();
 	for (int32 I = 0; I < Parts.Num(); ++I)
 	{
-		if (Pieces[I].Cloth == EBbCloth::Skin && (Pieces[I].Bone == TEXT("hand_l") || Pieces[I].Bone == TEXT("hand_r")))
+		if (Pieces[I].bHand)
 		{
+			const bool bInside = bGlove && ((Pieces[I].Bone == TEXT("hand_l")) == bOnLeftBone);
+			Parts[I]->SetVisibility(!bInside);
+			if (bGlove && !bInside) HandIndex = I;
+			else Parts[I]->SetStaticMesh(Shop->MeshOf(Pieces[I]));
 			Parts[I]->SetMaterial(0, Role == EBbRole::Hitter ? Shop->PaintFor(EBbCloth::Gear, Side, 0, 0) : BareHandPaint.Get());
 		}
 		bool bWorn = true;
@@ -748,11 +855,12 @@ void ABbFigure::ApplyKit()
 		case EBbWear::GloveR: bWorn = bGlove && !bOnLeftBone; break;
 		}
 		Parts[I]->SetVisibility(bWorn);
-		if (Pieces[I].Cloth == EBbCloth::Leather)
+		if (bWorn && Pieces[I].FirstMitt != INDEX_NONE)
 		{
-			Parts[I]->SetStaticMesh(Shop->MeshOf(Pieces[I], Role));
+			MittIndex = I;
 		}
 	}
+	ApplyGrip();
 }
 
 void ABbFigure::SetShadows(bool bCast)

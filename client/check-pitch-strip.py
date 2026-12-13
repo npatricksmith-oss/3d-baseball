@@ -7,7 +7,11 @@ import sys
 
 def check(log):
     poses = {}
+    power = {}
     for line in log.splitlines():
+        if "BB_POWER " in line and "pitch=1 " in line:
+            data = dict(re.findall(r"(\w+)=([^ ]+)", line))
+            power[round(1000 * float(data["t"]))] = data
         if "BB_PITCHPOSE " not in line:
             continue
         fields = dict(re.findall(r"(\w+)=([^ ]+)", line))
@@ -40,6 +44,20 @@ def check(log):
     for t in (-20, -10, 0):
         if point(t, "hold")[1] - point(t - 10, "hold")[1] < 10:
             sys.exit(f"Hand stalled before release at {t} ms")
+    # Measure relative to the throwing shoulder, independent of camera
+    # angle or where the actor origin travels after the stride.
+    if not set(poses).issubset(power):
+        sys.exit("Missing shoulder and ball measurements")
+    if min(float(power[t]["thigh"]) for t in range(-500, -249, 10)) < 15:
+        sys.exit("Ball cut through the rear thigh on the hand break")
+    if min(float(power[t]["forward"]) for t in range(-310, -169, 10)) > -42:
+        sys.exit("Short arm draw")
+    if float(power[-170]["rear"]) > 25:
+        sys.exit("Drive leg still sitting at plant")
+    if float(power[0]["arm"]) < 60 or float(power[0]["forward"]) < 32:
+        sys.exit("Short release")
+    if float(power[100]["lean"]) < 16:
+        sys.exit("Missing glove-side follow-through")
     print("Delivery passed from lift through recovery")
 
 

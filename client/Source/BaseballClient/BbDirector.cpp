@@ -4267,6 +4267,10 @@ void ABbDirector::PoseFigure(int32 Slot, const BbActor& A, const BbFrame& Frame,
 	At.Z += 100.0 * (Park->GroundZ(At.Y / 100.0, At.X / 100.0) - GroundAtFoot);
 	PlaceDiver(F, At, St.Yaw, Tilt, Lift);
 	St.bHand = false;
+	if (Dressed && (!Coded || MotionShown <= 0.f || St.Motion == 0))
+	{
+		Dressed->SetGrip(0.f, 0.f);
+	}
 	if (Coded)
 	{
 		Coded->PoseWeight = 0.f;
@@ -4296,6 +4300,19 @@ void ABbDirector::PoseFigure(int32 Slot, const BbActor& A, const BbFrame& Frame,
 				const bool bWindup = bReset ? St.MotionT == BbMotion::WindupStartS : PreRoll > -BbMotion::DeliveryStartS;
 				const double RubberY = Base.InverseTransformPosition(ToUE(0.0, Sim->Park().rubber_m, 0.0)).Y;
 				S = BbMotion::Delivery(St.MotionT, Skel, Ground, bWindup, RubberY);
+				// A low slot or a tall pitcher brings the release point inside
+				// the arm circle. Move over the brace toward the glove side
+				// gradually, sized from the unassisted shoulder at release.
+				const double Block = FMath::SmoothStep(-0.16f, 0.f, St.MotionT) * (1 - FMath::SmoothStep(0.03f, 0.25f, St.MotionT));
+				if (!bReset && Block > 0)
+				{
+					FVector GripAt[2], JointAt[2];
+					Skel.Solve(BbMotion::Delivery(0.f, Skel, Ground, bWindup, RubberY), FBbReach{}, Coded->PoseLocal, GripAt, JointAt);
+					const FVector Arm = Base.InverseTransformPosition(PitchFrom) - Skel.Note.Shoulder[1];
+					const double Span = Skel.ArmCm() * 0.95 + BbMotion::BallInHandCm;
+					const double Across = FMath::Sqrt(FMath::Max(0., Span * Span - Arm.Y * Arm.Y - Arm.Z * Arm.Z));
+					S.Pelvis.X += Block * FMath::Clamp(Across + Arm.X, 0., 11.);
+				}
 				// The hand to the sim's release point as the ball goes.
 				Reach.At[1] = Own.InverseTransformPosition(PitchFrom);
 				Reach.Weight[1] = bReset ? 0.f : BbMotion::DeliveryReach(St.MotionT);
@@ -4370,8 +4387,17 @@ void ABbDirector::PoseFigure(int32 Slot, const BbActor& A, const BbFrame& Frame,
 					{
 						Reach.At[1] = Own.InverseTransformPosition(In.ThrowFrom);
 						Reach.Weight[1] = BbMotion::ThrowReach(In.ThrowT) * Fi.Throw;
-						Reach.Past[1] = BbMotion::BallInHandCm;
 						Fi.ThrowSink = (float)FMath::Clamp(168.0 - Reach.At[1].Z, 0.0, 30.0);
+						// Carry the hand through the release instead of braking at a
+						// fixed point for the last several frames.
+						if (Reach.Weight[1] > 0 && !Fi.bFlip)
+						{
+							const double Dt = FMath::Min(0.f, In.ThrowT);
+							const double HandSpeed = FMath::Lerp(1350., 600., double(Fi.Quick));
+							Reach.At[1].Y += HandSpeed * Dt;
+							Reach.At[1].Z -= 0.16 * HandSpeed * Dt;
+						}
+						Reach.Past[1] = BbMotion::BallInHandCm;
 					}
 				}
 				// His eyes: on the ball until he has it, then on where it is to go.
@@ -4423,9 +4449,15 @@ void ABbDirector::PoseFigure(int32 Slot, const BbActor& A, const BbFrame& Frame,
 					const float Path = (Plan.Plant - Plan.Drive).Rotation().Yaw;
 					const float StepYaw = Plan.Yaw + FRotator::NormalizeAxis(Path - Plan.Yaw) * Run;
 					const FTransform Target(FQuat(FRotator(0.f, StepYaw - 90.f, 0.f)), FVector::ZeroVector, Scale);
+					// The recorded release is near the actor origin. Leave room
+					// behind it for a full arm and a forward-moving shoulder.
+					// Keep the offset constant on the field through both plants.
+					const double FullDepth = FMath::Lerp(59., 75., FMath::SmoothStep(150., 174., Plan.From.Z - Plan.Plant.Z));
+					const double DriveDepth = Plan.bFlip ? 0.0 : FMath::Lerp(FullDepth, 46., Short);
+					const FVector SetBack = FRotator(0, Plan.Yaw, 0).Vector() * (DriveDepth * FMath::Abs(Scale.Z));
 					auto Anchor = [&](FVector Track, double Across, double Along)
 					{
-						FVector V = Own.InverseTransformPosition(Track + Target.TransformVector(FVector(Across, Along, 0)));
+						FVector V = Own.InverseTransformPosition(Track - SetBack + Target.TransformVector(FVector(Across, Along, 0)));
 						V.Z = GroundOwn.Height(V.X, V.Y) + Skel.AnkleCm();
 						return V;
 					};
@@ -4440,11 +4472,11 @@ void ABbDirector::PoseFigure(int32 Slot, const BbActor& A, const BbFrame& Frame,
 					// hips. A shoe left at the start of the gather could be a
 					// metre behind him before the free leg came through.
 					const FVector Push = Anchor(FMath::Lerp(Plan.Gather, Plan.Drive, 0.52 * Run), 10, -2);
-					const FVector Brace = Anchor(Plan.Plant, 10 * Compact, 34 - 24 * Compact);
+					const FVector Brace = Anchor(Plan.Plant, 10 * Compact, 42 - 32 * Compact);
 					FVector Front = FMath::Lerp(Push, Brace, Stride);
 					Front.Z += (12 + 7 * Hop) * 4 * Stride * (1 - Stride);
 					const double Replace = FMath::SmoothStep(-0.44, -0.285, T);
-					const FVector Back = Anchor(Plan.Drive, -3 - 8 * Compact, -36 + 28 * Compact + 12 * Run + 8 * Hop);
+					const FVector Back = Anchor(Plan.Drive, -3 - 8 * Compact, -40 + 32 * Compact + 12 * Run + 8 * Hop);
 					const FVector Next = Anchor(Plan.Recover, -17, 12 + 10 * Run);
 					const double Pass = FMath::SmoothStep(-0.12, 0.22 - 0.06 * Run, T);
 					FVector Rear = FMath::Lerp(FMath::Lerp(Anchor(Plan.Gather, -15, -18), Back, Replace), Next, Pass);
@@ -4458,6 +4490,7 @@ void ABbDirector::PoseFigure(int32 Slot, const BbActor& A, const BbFrame& Frame,
 					S.Pelvis.Z += StepWeight * (Hop * (1.35 * 4 * Air * (1 - Air) - 5 * Load) - 4 * Compact - 4 * Run * Load);
 					S.Pelvis.Y *= 1 - 0.6 * Compact * StepWeight;
 					S.Pelvis.Y += StepWeight * Hop * (-14 + 18 * Replace);
+					S.Pelvis -= Own.InverseTransformVector(SetBack) * StepWeight;
 					const FVector Route = Own.InverseTransformVector(Target.TransformVector(FVector(0, 1, 0))).GetSafeNormal2D();
 					const double Turn = FMath::Clamp(FMath::Atan2(Route.X, Route.Y), -1.35, 1.35);
 					const FVector Heading(FMath::Sin(Turn), FMath::Cos(Turn), 0);
@@ -4709,6 +4742,45 @@ void ABbDirector::PoseFigure(int32 Slot, const BbActor& A, const BbFrame& Frame,
 				// be a metre behind him. Let it go as he brings the mitt in.
 				Reach.Weight[0] *= 1.f - FMath::SmoothStep(0.5f, 0.9f, Phase);
 			}
+			// Close around the incoming ball first. Open the glove as the
+			// throwing fingers take over, then unroll them through release.
+			float Close = 0.f, Curl = 0.f;
+			if (St.Motion == 1)
+			{
+				Curl = 1.f - FMath::SmoothStep(-0.008f, 0.045f, St.MotionT);
+				Close = 0.65f * (1.f - FMath::SmoothStep(-0.56f, -0.43f, St.MotionT));
+			}
+			else if (St.Motion == 2)
+			{
+				Reach.Palm = FVector(0, 1, 0);
+				if (!bReset && PitchEndT >= 0.f && Current.Info.contact_s < 0.f)
+				{
+					Close = FMath::SmoothStep(0.f, 0.065f, PlayTime - PitchEndT);
+				}
+			}
+			else if (St.Motion == 4 || St.Motion == 5)
+			{
+				if (In.bCatch && In.CatchDt < GloveInS && (St.Motion == 5 || Phase < 1.5f))
+				{
+					Reach.Palm = FVector(0, 1, 0);
+					S.Fingers[0] = Pocket;
+					Close = FMath::SmoothStep(0.f, 0.055f, In.CatchDt) *
+						(1.f - FMath::SmoothStep(0.60f, 1.12f, Phase));
+				}
+				if (St.Motion == 4 && (In.bHolds || (In.bThrow && In.ThrowT >= 0.f)))
+				{
+					const float Grasp = In.bCatch && In.bHolds ? FMath::SmoothStep(0.73f, 1.03f, Phase) : 1.f;
+					Curl = Grasp * (In.bThrow ? 1.f - FMath::SmoothStep(-0.008f, 0.045f, In.ThrowT) : 1.f);
+				}
+			}
+			if (Curl > 0.f)
+			{
+				S.Fingers[1] = FVector::ZeroVector;
+			}
+			if (Dressed)
+			{
+				Dressed->SetGrip(Close, Curl);
+			}
 			Skel.Solve(S, Reach, Coded->PoseLocal, Hold, Wrist);
 			if (Meet > 0.f && Reach.Weight[1] == 0.f)
 			{
@@ -4744,6 +4816,19 @@ void ABbDirector::PoseFigure(int32 Slot, const BbActor& A, const BbFrame& Frame,
 				UE_LOG(LogBb, Display, TEXT("BB_BAGSTEP play=%u agent=0x%03x t=%.3f lead_short_cm=%.1f rear_short_cm=%.1f rear_z_cm=%.1f step_m=%.2f"),
 					Current.Info.play_index, A.agent, In.CatchDt, Skel.Note.LegShort[0], Skel.Note.LegShort[1],
 					S.Ankle[1].Z - Skel.AnkleCm(), St.BagStepM.Size());
+			}
+			if (bStagingLog && !bReset && (Close > 0.f || Curl > 0.f))
+			{
+				UE_LOG(LogBb, Display, TEXT("BB_GRIP play=%u agent=0x%03x t=%.3f close=%.3f curl=%.3f transfer=%.3f"),
+					Current.Info.play_index, A.agent, PlayTime, Close, Curl, ToHand);
+			}
+			if ((bStagingLog || bPitchStripActive) && !bReset && (St.Motion == 1 || (St.Motion == 4 && In.bThrow)))
+			{
+				const FVector Arm = Hold[1] - Skel.Note.Shoulder[1];
+				UE_LOG(LogBb, Display, TEXT("BB_POWER play=%u agent=0x%03x pitch=%d t=%.3f left=%d lean=%.2f arm=%.2f forward=%.2f bend=%.1f rear=%.1f thigh=%.2f"),
+					Current.Info.play_index, A.agent, St.Motion == 1, St.Motion == 1 ? St.MotionT : In.ThrowT, bLefty,
+					Skel.Note.GloveLean, Arm.Size(), Arm.Y, Skel.Note.ElbowDeg[1], Skel.Note.KneeDeg[1],
+					FMath::PointDistToSegment(Hold[1], Skel.Note.Hip[1], Skel.Note.Knee[1]));
 			}
 			if (bStagingLog && St.Motion == 1 && !bReset)
 			{
@@ -6470,6 +6555,32 @@ void ABbDirector::Tick(float DeltaSeconds)
 				HeldBlend = 0.f;
 			}
 			BallAt += HeldOffset * HeldBlend;
+			// The broadcast enlargement would put the leather through the
+			// fingers. Restore physical diameter before the ball reaches a
+			// pocket, then ease out over the first part of free flight.
+			float Flight = bInHand ? 0.f : bReset ? 1.f : FMath::SmoothStep(0.f, 0.12f, PlayTime);
+			if (!bReset && !bInHand)
+			{
+				for (const FThrowNote& N : Throws)
+				{
+					if (PlayTime >= N.ReleaseAt)
+					{
+						Flight = FMath::Min(Flight, FMath::SmoothStep(0.f, 0.12f, PlayTime - N.ReleaseAt));
+					}
+				}
+				for (const FCatchNote& N : Catches)
+				{
+					if (PlayTime <= N.T)
+					{
+						Flight = FMath::Min(Flight, FMath::SmoothStep(0.f, 0.12f, N.T - PlayTime));
+					}
+				}
+				if (PitchEndT >= 0.f && PlayTime <= PitchEndT && Current.Info.contact_s < 0.f)
+				{
+					Flight = FMath::Min(Flight, FMath::SmoothStep(0.f, 0.12f, PitchEndT - PlayTime));
+				}
+			}
+			Ball->SetActorScale3D(FVector(FMath::Lerp(BallRealM, BallDrawnM, Flight)));
 			Ball->SetActorLocation(BallAt);
 			Ball->SetActorHiddenInGame(!bBallShown);
 			// Through the wind-up the ball is in the pitcher's hand, where his pose has it.
@@ -6714,9 +6825,13 @@ void ABbDirector::Tick(float DeltaSeconds)
 						const FVector Out = FVector(P.X, P.Y, 0.0).GetSafeNormal();
 						const FVector Right(Out.Y, -Out.X, 0.0);
 						const FVector Dir = FielderShotSide == 0 ? -Out : FielderShotSide == 1 ? Right : FielderShotSide == 2 ? -Right : Out;
-						const FVector Eye = P + Dir * (bTrack ? 825.f : 650.f) + FVector(0, 0, bRunner ? 185.f : 130.f);
-						Camera->SetActorLocationAndRotation(Eye, (P + FVector(0, 0, bRunner ? 80.f : 100.f) - Eye).Rotation());
-						Camera->GetCameraComponent()->SetFieldOfView(40.f);
+						// Angles 4 and 5 follow the ball for pocket and grip checks.
+						const bool bDetail = FielderShotSide == 4 || FielderShotSide == 5;
+						const FVector Look = bDetail ? Ball->GetActorLocation() : P + FVector(0, 0, bRunner ? 80.f : 100.f);
+						const FVector Eye = bDetail ? Look + Right * (FielderShotSide == 4 ? 100 : -100) - Out * 60 + FVector(0, 0, 32)
+							: P + Dir * (bTrack ? 825.f : 650.f) + FVector(0, 0, bRunner ? 185.f : 130.f);
+						Camera->SetActorLocationAndRotation(Eye, (Look - Eye).Rotation());
+						Camera->GetCameraComponent()->SetFieldOfView(bDetail ? 29.f : 40.f);
 						ShownCam = -1;
 					}
 				}

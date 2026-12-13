@@ -61,6 +61,8 @@ struct FBbReach
 	bool bTransfer = false;
 	/** Tip the torso over a low pickup when arm reach alone falls short. */
 	bool bScoop = false;
+	/** Orient the open pocket toward the incoming ball around the wrist axis. */
+	FVector Palm = FVector::ZeroVector;
 };
 
 /** The mannequin's joints as the solver needs them, read once from its skeleton. */
@@ -120,6 +122,8 @@ public:
 		double LeanDeg = 0.0;
 		/** Shoulder midpoint ahead of the pelvis along the throw direction, cm. */
 		double ShoulderLead = 0.0;
+		double GloveLean = 0.0;
+		FVector Shoulder[2];
 	};
 	mutable FSolveNote Note;
 	double LegCm() const { return Thigh + Calf; }

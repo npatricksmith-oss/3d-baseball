@@ -40,7 +40,7 @@ def check(path):
     pivot = [p for p in rows if p["t"] < -.31]
     if max(abs(p["rear"]) for p in pivot) > 1 or max(p["short_cm"] for p in pivot) > 1:
         sys.exit(f"Rubber contact lost on {play}: {max(pivot, key=lambda p:p['short_cm'])}")
-    if frame(-.84)["lift"] < 50 or abs(frame(0)["lead"] - 140) > 2:
+    if frame(-.84)["lift"] < 50 or abs(frame(0)["lead"] - 148) > 2:
         sys.exit(f"Stride changed on {play}")
     print(play, "windup" if windup else "stretch", "rubber and stride checked")
     return windup

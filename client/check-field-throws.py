@@ -16,6 +16,23 @@ def check(log):
             return [dict(re.findall(r"(\w+)=([-\d.]+)", line.split(marker)[1]))
                     for line in log.splitlines() if marker in line]
 
+        # The visible glove closes before the bare hand takes possession.
+        grips = rows("GRIP")
+        closed = [i for i, p in enumerate(grips) if float(p["close"]) > .95
+                  and float(p["curl"]) < .05 and float(p["transfer"]) == 0]
+        carried = [i for i, p in enumerate(grips) if float(p["curl"]) > .95
+                   and float(p["close"]) < .05 and float(p["transfer"]) == 1]
+        if not closed or not carried or max(closed) >= min(carried):
+            sys.exit(f"{agent} missed glove closure or finger wrap")
+        power = rows("POWER")
+        release = next((p for p in power if float(p["t"]) == 0), None)
+        if not release or float(release["arm"]) < 58 or float(release["forward"]) < 34:
+            sys.exit(f"{agent} arm folded at release: {release}")
+        if not any(-.26 <= float(p["t"]) <= -.10 and float(p["forward"]) < -38 for p in power):
+            sys.exit(f"{agent} cut the backswing short")
+        if not any(.08 <= float(p["t"]) <= .19 and float(p["lean"]) > 5 for p in power):
+            sys.exit(f"{agent} missing glove-side finish")
+
         # During the handoff the grip should meet the moving pocket.
         # The 0.15 phase window spans just over one frame at 30 fps.
         gaps = [float(p["gap_cm"]) for p in rows("TRANSFER")

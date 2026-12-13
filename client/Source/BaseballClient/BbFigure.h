@@ -91,6 +91,7 @@ struct FBbPiece
 	EBbCloth Cloth;
 	/** Thicker on a heavier man. */
 	bool bBuild;
+	bool bHand = false;
 	int32 Mesh;
 	int32 FirstMitt = INDEX_NONE, CatchMitt = INDEX_NONE;
 	EBbWear Wear = EBbWear::Always;
@@ -107,11 +108,11 @@ public:
 	/** False (with a warning logged) if the skeleton lacks a bone the figure needs. */
 	bool Init(USkeletalMesh* Skeleton, ABbPark* InPark);
 	const TArray<FBbPiece>& Pieces() const { return Parts; }
-	UStaticMesh* MeshOf(const FBbPiece& P, EBbRole Role = EBbRole::Plain) const
+	UStaticMesh* MeshOf(const FBbPiece& P, EBbRole Role = EBbRole::Plain, int32 Bend = 0) const
 	{
-		if (Role == EBbRole::FirstBaseman && P.FirstMitt != INDEX_NONE) return Meshes[P.FirstMitt];
-		if (Role == EBbRole::Catcher && P.CatchMitt != INDEX_NONE) return Meshes[P.CatchMitt];
-		return Meshes[P.Mesh];
+		if (Role == EBbRole::FirstBaseman && P.FirstMitt != INDEX_NONE) return Meshes[P.FirstMitt + Bend];
+		if (Role == EBbRole::Catcher && P.CatchMitt != INDEX_NONE) return Meshes[P.CatchMitt + Bend];
+		return Meshes[P.Mesh + Bend];
 	}
 	/** The paint for a piece of a side's uniform (0 away, 1 home) on a body. */
 	UMaterialInstanceDynamic* PaintFor(EBbCloth Cloth, int32 Side, int32 Skin, int32 Hair) const;
@@ -173,6 +174,7 @@ public:
 	/** His kit for what he is doing (docs/player-visuals.md, step 2). The glove goes on the
 	 *  hand he does not throw with, as the viewer sees it, mirror or no mirror. */
 	void SetRole(EBbRole InRole);
+	void SetGrip(float Glove, float Hand);
 	/** Shown in a mirror across his own facing (a left-hander's motion from a right-handed
 	 *  one). The lettering is repainted so that it does not read backwards. */
 	void SetMirror(bool bMirror);
@@ -189,6 +191,9 @@ private:
 	bool bMaskOff = false;
 	void Apply();
 	void ApplyKit();
+	void ApplyGrip();
+	int32 MittIndex = INDEX_NONE, HandIndex = INDEX_NONE;
+	int32 MittBend = 0, HandBend = 0;
 
 	UPROPERTY()
 	TObjectPtr<UBbFigureShop> Shop;

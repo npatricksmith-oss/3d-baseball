@@ -216,6 +216,7 @@ void FBbSkeleton::Solve(const FBbStick& S, const FBbReach& Reach, TArray<FTransf
 				const int32 Sd = B.Side;
 				const FVector Shoulder = Fk.GetLocation();
 				ShoulderMid += 0.5 * Shoulder;
+				Note.Shoulder[Sd] = Shoulder;
 				FVector Want = Shoulder + Dc.RotateVector(S.Wrist[Sd]);
 				const float W = Reach.Weight[Sd];
 				const bool bExchange = Reach.bTransfer && Sd == 1;
@@ -278,14 +279,22 @@ void FBbSkeleton::Solve(const FBbStick& S, const FBbReach& Reach, TArray<FTransf
 			{
 				const int32 Sd = B.Side;
 				FQuat Turn = TurnB[0][Sd];
-				FVector Point = S.Fingers[Sd];
-				if (Point.Normalize())
+				// The hand mesh points along the middle knuckle in the bind
+				// pose. Even at a neutral wrist that differs from the ulna.
+				const FVector Fore = (End[0][Sd] - Mid[0][Sd]).GetSafeNormal();
+				const FVector Point = S.Fingers[Sd].GetSafeNormal(1e-6, Fore);
+				Turn = FQuat::FindBetweenNormals(Turn.RotateVector(B.Along), Point) * Turn;
+				if (Sd == 0 && !Reach.Palm.IsNearlyZero())
 				{
-					Turn = FQuat::FindBetweenNormals(Turn.RotateVector(B.Along), Point) * Turn;
+					const FVector Axis = FMath::Abs(B.Along.X) > FMath::Sqrt(0.95) ? FVector(0, 1, 0) : FVector(1, 0, 0);
+					const FVector From = FVector::VectorPlaneProject(Turn.RotateVector(Axis), Point).GetSafeNormal();
+					const FVector To = FVector::VectorPlaneProject(Reach.Palm, Point).GetSafeNormal();
+					const double Roll = FMath::Atan2((From ^ To) | Point, From | To);
+					Turn = FQuat(Point, Roll) * Turn;
 				}
 				Cs[I] = FTransform(Turn * Ref, End[0][Sd]);
 				OutWrist[Sd] = End[0][Sd];
-				OutHold[Sd] = End[0][Sd] + (End[0][Sd] - Mid[0][Sd]).GetSafeNormal() * BbMotion::BallInHandCm;
+				OutHold[Sd] = End[0][Sd] + Fore * BbMotion::BallInHandCm;
 				break;
 			}
 			case Thigh0:
@@ -327,6 +336,7 @@ void FBbSkeleton::Solve(const FBbStick& S, const FBbReach& Reach, TArray<FTransf
 			Shift.Z = FMath::Max(Shift.Z, FMath::Min(0.0, 25.0 - PelvisAt.Z));
 		}
 		Note.ShoulderLead = ShoulderMid.Y - PelvisAt.Y;
+		Note.GloveLean = ShoulderMid.X - PelvisAt.X;
 		Shift = Shift.GetClampedToMaxSize(24.0);
 		if (Shift.IsNearlyZero(0.01))
 		{
@@ -529,9 +539,9 @@ namespace
 		// down the whole way to the plant, lowest as the front foot lands; up a little as the
 		// front leg firms; over the front foot in the follow-through.
 		D.Pelvis(T0, -16, 21, 91)(Go, -16, 21, 91)(-0.98f, -16, 13, 92)(-0.84f, -16, 8, 93)(-0.70f, -16, 15, 91)
-			(-0.56f, -16, 27, 85)(-0.44f, -16, 40, 77)(-0.36f, -16, 50, 72)(-0.28f, -16, 63, 66.5)(-0.22f, -17, 75, 63.5)
-			(-0.17f, -17, 86, 62)(-0.10f, -18, 98, 64)(-0.045f, -19, 108, 71)(0.f, -20, 116, 78.5)(0.08f, -20, 124, 80)
-			(0.20f, -20, 131, 81)(0.36f, -22, 134, 80)(0.50f, -26, 135, 78)(T1, -29, 134, 76);
+			(-0.56f, -16, 27, 85)(-0.44f, -16, 40, 77)(-0.36f, -16, 50, 72)(-0.28f, -16, 64, 66.5)(-0.22f, -17, 77, 63.5)
+			(-0.17f, -17, 88, 62)(-0.10f, -18, 100, 65)(-0.045f, -19, 109, 72)(0.f, -20, 116, 76)(0.08f, -15, 128, 79)
+			(0.20f, -9, 137, 79)(0.36f, -11, 141, 80)(0.50f, -17, 142, 79)(T1, -22, 141, 76);
 		// The hips: coiled away from the plate at the top of the lift, closed down the slope,
 		// opening from just before the front foot lands, square to the plate well before release.
 		D.Hips(T0, 0, 0, 0)(Go, 0, 0, 0)(-0.84f, -18, 0, -2)(-0.60f, -16, 0, -4)(-0.42f, -9, 0, -6)(-0.30f, 3, 0, -6)
@@ -542,8 +552,8 @@ namespace
 		// after the hips, over the front leg and toward the glove side at release, folding on
 		// down and round in the follow-through.
 		D.Chest(T0, 0, 4, 0)(Go, 0, 4, 0)(-0.84f, -24, 3, -3)(-0.60f, -22, 2, -6)(-0.42f, -16, 0, -9)(-0.30f, -11, 0, -10)
-			(-0.22f, -6, 0, -9)(-0.17f, -1, 2, -6)(-0.12f, 20, 6, 0)(-0.08f, 52, 12, 4)(-0.045f, 82, 22, 8)(0.f, 104, 34, 10)
-			(0.08f, 128, 50, 10)(0.20f, 148, 68, 6)(0.36f, 126, 54, 3)(0.50f, 100, 34, 0)(T1, 90, 24, 0);
+			(-0.22f, -6, 0, -9)(-0.17f, -1, 2, -6)(-0.12f, 20, 6, 0)(-0.08f, 52, 12, 4)(-0.045f, 82, 22, 11)(0.f, 104, 35, 16)
+			(0.08f, 128, 52, 23)(0.20f, 148, 67, 20)(0.36f, 126, 54, 13)(0.50f, 100, 34, 0)(T1, 90, 24, 0);
 		// His eyes stay on the plate.
 		D.HeadFwd(T0, -0.20, 1, -0.04)(Go, -0.20, 1, -0.04)(-0.84f, -0.15, 1, -0.04)(-0.30f, -0.08, 1, -0.05)(0.f, 0, 1, -0.10)
 			(0.20f, 0.05, 1, -0.20)(0.40f, 0.03, 1, -0.10)(T1, 0, 1, -0.05);
@@ -556,19 +566,19 @@ namespace
 		// chest turns (-0.045) and comes over the top to release; then long down and across to
 		// the outside of the front knee, the elbow bending as it slows, and loose.
 		D.Wrist[R](T0, 15, 22, -23)(Go, 15, 22, -23)(-0.84f, 16, 20, -15)(-0.66f, 15, 21, -22)(-0.50f, 14, 20, -32)
-			(-0.43f, 7, 13, -45)(-0.36f, -6, -2, -50)(-0.30f, -20, -20, -42)
-			(-0.26f, -25, -32, -30)(-0.23f, -29, -36, -13)(-0.20f, -32, -31, 4)(-0.17f, -34, -20, 15)
-			(-0.11f, -31, -16, 18)(-0.045f, -30, -20, 4)(-0.022f, -32, -8, 22)(0.f, -36, 28, 30)(0.03f, -19, 43, 1)
-			(0.08f, 3, 36, -25)(0.14f, 27, 27, -33)(0.22f, 21, 21, -42)(0.34f, -5, 13, -51)(0.46f, -16, 15, -39)(T1, 6, 24, -28);
-		D.Elbow[R](T0, -4, 2, -27)(Go, -4, 2, -27)(-0.84f, -5, 0, -27)(-0.50f, -6, -3, -27)(-0.43f, 0, 3, -27.5)
-			(-0.36f, -6, -7, -26)(-0.30f, -16, -12, -19)
-			(-0.26f, -21, -11, -14)(-0.23f, -24, -9, -10)(-0.20f, -26, -7, -8)(-0.17f, -27, -5, -7)(-0.11f, -27, -3, -5)
+			(-0.43f, -7, 23, -43)(-0.36f, -30, 12, -42)(-0.30f, -41, -8, -32)
+			(-0.26f, -41, -21, -26)(-0.23f, -43, -25, -10)(-0.20f, -42, -24, 6)(-0.17f, -38, -19, 19)
+			(-0.11f, -32, -20, 21)(-0.045f, -31, -26, 6)(-0.022f, -32, -8, 22)(0.f, -36, 28, 30)(0.03f, -18, 51, 1)
+			(0.08f, 7, 45, -27)(0.14f, 32, 27, -33)(0.22f, 21, 21, -42)(0.34f, -5, 13, -51)(0.46f, -16, 15, -39)(T1, 6, 24, -28);
+		D.Elbow[R](T0, -4, 2, -27)(Go, -4, 2, -27)(-0.84f, -5, 0, -27)(-0.50f, -6, -3, -27)(-0.43f, -14, 2, -23)
+			(-0.36f, -22, -2, -16)(-0.30f, -26, 1, -10)
+			(-0.26f, -26, 1, -9)(-0.23f, -24, -4, -10)(-0.20f, -26, -7, -8)(-0.17f, -27, -5, -7)(-0.11f, -27, -3, -5)
 			(-0.045f, -27, 6, -3)(-0.022f, -25, 13, 1)(0.f, -20, 14, 14)(0.03f, -17, 19, -10)(0.08f, -12, 15, -20)
 			(0.14f, 6, 14, -23)(0.22f, 4, 8, -26)(0.34f, -6, 0, -27)(0.46f, -13, -6, -24)(T1, -6, 0, -27);
 		// The glove arm. Out toward the plate after the break, the elbow down; the chest comes
 		// round to the glove, which ends tucked at the left side of the chest.
 		D.Wrist[L](T0, -14, 24, -23)(Go, -14, 24, -23)(-0.84f, -15, 22, -15)(-0.66f, -14, 23, -22)(-0.50f, -13, 22, -31)
-			(-0.42f, -2, 26, -28)(-0.34f, 26, 18, -14)(-0.26f, 46, 8, -4)(-0.17f, 44, 12, 0)(-0.12f, 26, 26, -10)
+			(-0.42f, -2, 26, -28)(-0.34f, 26, 18, -14)(-0.26f, 52, 8, -4)(-0.17f, 50, 12, 0)(-0.12f, 26, 26, -10)
 			(-0.08f, 13, 22, -19)(-0.045f, 8, 18, -22)(0.f, 8, 14, -22)(0.08f, 4, 20, -22)(0.20f, 2, 24, -20)(0.44f, -2, 22, -28)(T1, -4, 26, -26);
 		D.Elbow[L](T0, 4, 2, -27)(Go, 4, 2, -27)(-0.84f, 5, 0, -27)(-0.50f, 6, -3, -27)(-0.42f, 10, 2, -26)
 			(-0.34f, 15, 3, -23)(-0.26f, 25, -2, -12)(-0.17f, 26, 0, -10)(-0.12f, 22, 0, -17)(-0.08f, 20, -8, -18)
@@ -579,9 +589,9 @@ namespace
 		// drags forward to release; the heel rises behind the bent knee, then sweeps wide as the trunk
 		// comes up. Turn the toe through the outside of the arc, avoiding a flip at the peak.
 		D.Ankle[R](T0, -16, 0, 0)(-0.30f, -16, 0, 0)(-0.24f, -16, 3, 3)(-0.17f, -16, 9, 8)(-0.10f, -17, 29, 10)(-0.045f, -18, 48, 11)
-			(0.f, -19, 64, 13)(0.08f, -23, 71, 36)(0.18f, -32, 70, 76)(0.24f, -44, 74, 86)
-			(0.32f, -60, 86, 78)(0.40f, -67, 104, 54)(0.48f, -59, 122, 24)
-			(0.56f, -46, 132, 0)(T1, -46, 132, 0);
+			(0.f, -19, 64, 13)(0.08f, -24, 71, 40)(0.18f, -37, 76, 83)(0.24f, -52, 86, 92)
+			(0.32f, -66, 101, 81)(0.40f, -69, 121, 54)(0.48f, -58, 135, 24)
+			(0.56f, -44, 141, 0)(T1, -44, 141, 0);
 		D.Knee[R](T0, -1, 0, 0)(-0.84f, -1, 0, 0)(-0.56f, -1, 0.3, 0)(-0.32f, -0.7, 0.7, 0)(-0.24f, -0.5, 0.8, -0.2)
 			(-0.17f, -0.25, 0.9, -0.4)(-0.10f, -0.1, 0.8, -0.6)(0.f, 0, 0.7, -0.7)(0.08f, 0, 0.4, -0.9)(0.20f, 0, 0.3, -1)
 			(0.32f, -0.4, 0.6, -0.85)(0.42f, -0.55, 1, -0.25)(0.52f, -0.3, 1, 0.2)(T1, -0.2, 1, 0.1);
@@ -595,8 +605,8 @@ namespace
 		// then goes out, low over the dirt, the side of the foot leading; it lands a little
 		// closed and stays where it lands.
 		D.Ankle[L](T0, -16, 42, 0)(Go, -16, 42, 0)(-1.02f, -22, 35, 13)(-0.93f, -37, 20, 42)(-0.84f, -47, 11, 60)(-0.70f, -40, 17, 46)
-			(-0.58f, -30, 32, 24)(-0.48f, -22, 53, 11)(-0.38f, -16, 83, 7)(-0.28f, -14, 116, 6)(-0.21f, -13, 133, 3)
-			(-0.17f, -13, 140, 0)(T1, -13, 140, 0);
+			(-0.58f, -30, 32, 24)(-0.48f, -22, 53, 11)(-0.38f, -16, 83, 7)(-0.28f, -14, 121, 6)(-0.21f, -13, 141, 3)
+			(-0.17f, -13, 148, 0)(T1, -13, 148, 0);
 		D.Knee[L](T0, -1, 0, 0)(Go, -1, 0, 0)(-1.02f, -1, 0.03, 0.3)(-0.84f, -1, -0.20, 0.3)(-0.70f, -1, -0.08, 0.3)
 			(-0.58f, -0.95, 0.24, 0.25)(-0.48f, -0.75, 0.60, 0.25)(-0.38f, -0.45, 0.85, 0.3)(-0.28f, -0.3, 0.95, 0.3)
 			(-0.17f, -0.1, 1, 0.3)(0.f, 0, 1, 0.25)(T1, 0.1, 1, 0.1);
@@ -685,7 +695,7 @@ FVector2D BbMotion::DeliveryTravel(float T)
 {
 	// To where the finish stands him (its pelvis), over the stride and the follow-through,
 	// while the pose alone is shown.
-	return FVector2D(-29.0, 134.0) * Smooth(-0.55, 0.35, T);
+	return FVector2D(-22.0, 141.0) * Smooth(-0.55, 0.35, T);
 }
 
 FBbStick BbMotion::Crouch(const FVector& MittAt, const FBbSkeleton& Skel, const FBbMotionGround& Ground, FBbReach& OutReach)
@@ -1045,9 +1055,9 @@ namespace
 			S.ChestFwd = { -1, 0, -0.05 };
 			S.ChestUp = { 0, -0.1, 1 };
 			S.HeadFwd = { -0.3, 1, 0 };
-			S.Wrist[R] = { -16, -4, -44 };
+			S.Wrist[R] = { -36, -10, -37 };
 			S.Elbow[R] = { -1, -0.5, 0.1 };
-			S.Wrist[L] = { 32, 16, -10 };
+			S.Wrist[L] = { 46, 14, -10 };
 			S.Elbow[L] = { 0.3, -0.3, -1 };
 			S.Ankle[R] = { -2, -40, 0 };
 			S.Knee[R] = { -0.9, 0.4, 0 };
@@ -1065,9 +1075,9 @@ namespace
 			S.ChestFwd = { -1, 0.15, 0 };
 			S.ChestUp = { 0, 0.08, 1 };
 			S.HeadFwd = { -0.1, 1, 0 };
-			S.Wrist[R] = { -26, -6, 26 };
+			S.Wrist[R] = { -40, -14, 24 };
 			S.Elbow[R] = { -1, -0.2, -1 };
-			S.Wrist[L] = { 30, 18, -10 };
+			S.Wrist[L] = { 43, 15, -10 };
 			S.Elbow[L] = { 0.3, -0.3, -1 };
 			S.Ankle[R] = { 0, -40, 2 };
 			S.Knee[R] = { -0.5, 1, -0.2 };
@@ -1084,7 +1094,7 @@ namespace
 			S.ChestFwd = { -0.35, 1, -0.21 };
 			S.ChestUp = { 0.08, 0.26, 1 };
 			S.HeadFwd = { 0, 1, 0 };
-			S.Wrist[R] = { -27, -20, 16 };
+			S.Wrist[R] = { -33, -27, 17 };
 			S.Elbow[R] = { -1, 0.5, -0.5 };
 			S.Wrist[L] = { 8, 18, -24 };
 			S.Elbow[L] = { 1, -0.3, -0.6 };
@@ -1101,10 +1111,10 @@ namespace
 			S.Pelvis = { -2, 12, 85 };
 			S.PelvisFwd = { 0.15, 1, -0.25 };
 			S.ChestFwd = { 0.35, 1, -0.51 };
-			S.ChestUp = { 0.2, 0.44, 1 };
+			S.ChestUp = { 0.32, 0.51, 1 };
 			S.HeadFwd = { 0, 1, -0.05 };
 			S.HeadUp = { 0.12, 0.05, 1 };
-			S.Wrist[R] = { -38, 22, 28 };
+			S.Wrist[R] = { -31, 32, 30 };
 			S.Elbow[R] = { -1, -0.2, -0.6 };
 			S.Wrist[L] = { 6, 16, -26 };
 			S.Elbow[L] = { 1, -0.3, -0.6 };
@@ -1118,12 +1128,12 @@ namespace
 		// The follow-through: the arm down across him, the back leg coming through.
 		Add(0.18f, [&](FBbStick& S)
 		{
-			S.Pelvis = { -2, 18, 86 };
+			S.Pelvis = { 7, 25, 87 };
 			S.PelvisFwd = { 0.4, 1, -0.40 };
 			S.ChestFwd = { 0.6, 0.8, -0.82 };
-			S.ChestUp = { 0.15, 0.82, 0.9 };
+			S.ChestUp = { 0.52, 0.9, 0.9 };
 			S.HeadFwd = { 0, 1, -0.1 };
-			S.Wrist[R] = { 28, 30, -34 };
+			S.Wrist[R] = { 32, 29, -31 };
 			S.Elbow[R] = { -0.6, 0.2, -1 };
 			S.Wrist[L] = { 10, 10, -24 };
 			S.Elbow[L] = { 1, -0.3, -0.6 };
@@ -1450,6 +1460,9 @@ FBbStick BbMotion::Field(const FFieldIn& In, const FBbSkeleton& Skel, const FBbM
 	if (Throw > 0.0)
 	{
 		FBbStick Th = Through(ThrowKeys(), In.ThrowT);
+		// Stay long through pronation before the hand crosses the belt.
+		const double Whip = Smooth(0., 0.052, In.ThrowT) * (1 - Smooth(0.052, 0.16, In.ThrowT));
+		Th.Wrist[R] = FMath::Lerp(Th.Wrist[R], FVector(-14, 51, -9), Whip);
 		// Ease into ground contact without the neighbouring airborne keys
 		// carrying the shoe past the plant. Step out only after the arm crosses.
 		if (In.ThrowT >= -0.27f)
@@ -1462,6 +1475,19 @@ FBbStick BbMotion::Field(const FFieldIn& In, const FBbSkeleton& Skel, const FBbM
 		if (Quick > 0.0)
 		{
 			Th = Mix(Th, Through(QuickKeys(), In.ThrowT), Quick);
+		}
+		if (Quick > 0.0 && !In.bFlip)
+		{
+			// A running feed has time for a short draw behind the ear,
+			// but no full arm circle or across-the-body recovery step.
+			const double Draw = Quick * Smooth(-0.27, -0.135, In.ThrowT) * (1 - Smooth(-0.135, -0.035, In.ThrowT));
+			Th.Wrist[R] = FMath::Lerp(Th.Wrist[R], FVector(-20, -19, 23), Draw);
+			Th.Elbow[R] = FMath::Lerp(Th.Elbow[R], FVector(-1, -0.25, -0.6), Draw);
+			const double Follow = Quick * Smooth(-0.09, 0.04, In.ThrowT) * (1 - Smooth(0.10, 0.34, In.ThrowT));
+			Th.Wrist[R] = FMath::Lerp(Th.Wrist[R], FVector(-4, 50, 12), Whip * Quick);
+			Th.ChestUp.X += 0.24 * Follow;
+			Th.ChestFwd.X += 0.13 * Follow;
+			Th.ChestFwd.Z -= 0.18 * Follow;
 		}
 		if (In.bFlip)
 		{
@@ -1971,7 +1997,7 @@ double BbMotion::JumpForCm(double BallZ)
 
 float BbMotion::ThrowReach(float T)
 {
-	return (float)(Smooth(-0.11, -0.01, T) * (1.0 - Smooth(0.0, 0.07, T)));
+	return (float)(Smooth(-0.055, -0.003, T) * (1.0 - Smooth(0.0, 0.023, T)));
 }
 
 namespace
