@@ -52,6 +52,28 @@ pub const SLIDE_EXTRA_S: [f64; 2] = [0.05, 0.12];
 /// Drawn per attempt; the sim's runners have no slide of their own yet.
 pub const HEAD_FIRST_SHARE: f64 = 0.30;
 
+/// The cover man's catch-to-tag on a steal is the time to bring the ball in his glove from
+/// where he caught it down to the runner's tag point: a floor plus a sweep time for each metre
+/// of glove travel. Lund, Ficklin & Reilly-Boccia, "Temporal description of the stolen base
+/// in high school softball" (The Sport Journal; 300 Hz video, six throw regions, one-way
+/// ANOVA F(5,95) = 17.5): received to ball-in-glove on the ground at the base's runner side,
+/// 0.21 s for throws below the waist on the runner's side, 0.40 s for throws above the waist,
+/// 0.45 s in the dirt, 0.50 s on the far side; 0.33 s on average. Above the waist against
+/// below is about 0.85 m more glove travel for 0.19 s more: [`TAG_SWEEP_S_PER_M`] 0.22 s/m.
+/// The ideal throw still moves the glove about 0.25 m, so the floor is 0.21 − 0.25 × 0.22 ≈
+/// 0.155 s for that study's players. [S, one study, young players]
+pub const TAG_SWEEP_S_PER_M: f64 = 0.22;
+/// The floor of the catch-to-tag above, for a fielder whose `tag_apply_s` is the typical
+/// [`TYPICAL_TAG_APPLY_S`]; a fielder's own floor scales with his `tag_apply_s`. [S] (see
+/// [`TAG_SWEEP_S_PER_M`])
+pub const TAG_FLOOR_S: f64 = 0.155;
+/// The typical fielder's `tag_apply_s` (`FielderAttrs::average`), s.
+pub const TYPICAL_TAG_APPLY_S: f64 = 0.25;
+/// A throw that hits the ground before the bag must be picked off the hop before the tag:
+/// the softball study's throws in the dirt took 0.45 s against 0.21 s for the ideal ones,
+/// 0.24 s more. [S]
+pub const TAG_DIRT_EXTRA_S: f64 = 0.24;
+
 /// Sub-index of the slide draw in a stealing runner's `AgentPolicy` stream.
 pub const SLIDE_DRAW_SUB: u32 = 2;
 
@@ -199,8 +221,16 @@ pub fn race(inp: &StealInput) -> StealRace {
     let toward_runner = (base_pos(inp.from) - bag).normalized();
     let tag_pt = Vec3::new(bag.x, bag.y, 0.1) + toward_runner * 0.2;
     let glove = (at_bag - tag_pt).norm();
-    let step = (glove - ca.throw_choice.tag_reach_m).max(0.0);
-    let t_tag = if wild { f64::INFINITY } else { t_receive + ca.tag_apply_s + if step > 0.0 { run_time(step, ca.speed, ca.tau_a) } else { 0.0 } };
+    let reach = ca.throw_choice.tag_reach_m;
+    let step = (glove - reach).max(0.0);
+    // The glove's sweep from the catch to the tag point (within his reach), a pick of a
+    // throw that hit the ground short of the bag, and a step for a ball beyond his reach.
+    let short = at_bag.z < 0.05 && off_m > 0.0;
+    let tag_s = TAG_FLOOR_S * ca.tag_apply_s / TYPICAL_TAG_APPLY_S
+        + TAG_SWEEP_S_PER_M * glove.min(reach)
+        + if short { TAG_DIRT_EXTRA_S } else { 0.0 }
+        + if step > 0.0 { run_time(step, ca.speed, ca.tau_a) } else { 0.0 };
+    let t_tag = if wild { f64::INFINITY } else { t_receive + tag_s };
     let safe = t_touch <= t_tag;
     StealRace {
         runner: inp.runner,
@@ -283,6 +313,31 @@ mod tests {
         assert!((mph - 79.7).abs() < 0.5, "release {mph:.1} mph");
         assert!((flight - 1.2655).abs() < 0.08, "flight {flight:.3}");
         assert!((pop - 1.908).abs() < 0.08, "pop {pop:.3}");
+    }
+
+    // The catch-to-tag spreads with where the throw arrives (Lund, Ficklin & Reilly-Boccia):
+    // a throw near the tag point is tagged in about the study's 0.21 s, a high or wide one
+    // later, and the spread is about the 0.12 s Suzuki et al. (2019) measured.
+    #[test]
+    fn the_tag_takes_longer_the_farther_the_glove_must_travel() {
+        let env = FlightEnv::default_env();
+        let (mut near, mut far, mut all) = (Vec::new(), Vec::new(), Vec::new());
+        for play in 0..600 {
+            let r = race(&input(&env, 7, play, bb_observe::Hand::Right, 8.69));
+            if !r.t_tag.is_finite() { continue; }
+            let tag = r.t_tag - r.t_receive;
+            let bag = base_pos(2);
+            let tag_pt = Vec3::new(bag.x, bag.y, 0.1) + (base_pos(1) - bag).normalized() * 0.2;
+            let d = (r.receive_at - tag_pt).norm();
+            if d < 0.4 && r.receive_at.z > 0.05 { near.push(tag) } else if d > 1.0 { far.push(tag) }
+            all.push(tag);
+        }
+        let mean = |v: &Vec<f64>| v.iter().sum::<f64>() / v.len() as f64;
+        let sd = { let m = mean(&all); (all.iter().map(|x| (x - m).powi(2)).sum::<f64>() / all.len() as f64).sqrt() };
+        eprintln!("near {:.3} ({}), far {:.3} ({}), all {:.3} sd {sd:.3}", mean(&near), near.len(), mean(&far), far.len(), mean(&all));
+        assert!(!near.is_empty() && (mean(&near) - 0.21).abs() < 0.03, "near {:.3}", mean(&near));
+        assert!(mean(&far) > mean(&near) + 0.15);
+        assert!(sd > 0.10 && sd < 0.25, "sd {sd:.3}");
     }
 
     // A base stealer of Statcast's speed is where Statcast's are when the catcher catches, and
