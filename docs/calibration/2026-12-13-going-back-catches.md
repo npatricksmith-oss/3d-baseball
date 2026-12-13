@@ -67,3 +67,10 @@ About 6 ft/s would be needed. Statcast's own figure is 1 ft/s; nothing sources a
 ## 8. Effect if fixed
 
 Straight-back excess ≈ 0.09 × 440 balls per 200 games ≈ 0.1 catches a team-game, about .010 of fly-ball hit rate (MLB .129, main ≈ .065–.073).
+
+## 9. Search for the turn (2026-12-13, after the coordinator chose "source the turn, then build")
+
+- **Expert outfielders do not start later going back.** Oudejans, Michaels & Bakker 1997 (*J Sports Sci* 15:587, Tables 2–3; balls from a launcher, flight 3 s or less, landing 2–12 m in front or behind): experts' first foot movement 313–359 ms to balls behind, 357–368 ms to balls in front; head movement 503–562 against 518–541 ms. Experts made 1 forward false start in 180 trials on balls behind (non-experts 48%). So a delay at the start of a straight-back run is not supported for skilled fielders.
+- **Turn-and-run timing.** No study found that times a 180° turn-and-sprint from a set stance against a 90° one. The nearest: a 90° turn added about 0.12 s over 9.1 m against a straight sprint (Dysterheft et al. 2013, as summarised; not read in full); netball 180° turn from a static start (turn and re-acceleration about 23% of a short test). Even 0.2 s at full speed is about 5 ft, against the 12–15 ft the sim lacks, and Statcast finds no difference between coming in (no turn) and side runs (a 90° turn).
+- **A confound in the comparison, partly.** The MLB grid mixes wall balls (much harder, Statcast's 2018 wall adjustment) with the rest, and the 2017 direction study came before that adjustment. The sim side of §3 leaves wall balls out. If a fifth of MLB's mid-band straight-back balls were wall balls caught almost never, MLB's non-wall rate there would be about .72, still far under the sim's 1.00. So this explains part, not all.
+- **Result: no source found for a going-back cost large enough. Nothing built.** The remaining candidate is the catch of a ball coming down from behind over his head (the sim lets him take it at his body as on any run); no measurement of it was found.
