@@ -32,7 +32,6 @@ Status: `[ ]` not started · `[~]` partly done · `[?]` needs an owner decision
 ## Owner's items first (2026-12-11)
 
 - [ ] **Owner's saved plays** (observations.md). 67906: 25 pause. 7855: sim 113 infield; 83 coach's stop/go; 44, 91, 92, 3, 198. Bat drop follow-up: hit-by-pitch reaction, reset cleanup, malformed finish poses (bat-drop review).
-- Built 2026-12-13, not yet watched: fielders keep to a man's joint range and stay out of their own bodies, hips carried with weight, a real ground-ball crouch, the throw's finish ([player-visuals §10](docs/player-visuals.md)). Left: ankles past range in the crouch (heel stays down), the crow hop's deep landing, the pitcher's forearm through his trunk.
 - Built 2026-12-06, not yet watched: wall catch (25424/106), ball shadow, the stretch, bat to the plate, home run camera. Left: thrower and runners time a force to the bag, not the stretch (0.06 s); nobody on deck; [wall-catch](docs/reviews/2026-12-06-codex-wall-catch-review.md) and [stretch](docs/reviews/2026-12-06-codex-stretch-review.md) review P3s.
 
 ---
