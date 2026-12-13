@@ -1070,7 +1070,12 @@ mod tests {
         // `min(t_decide_swing, t_decide_take)`.
         let mut all_swings: std::collections::BTreeMap<u16, Vec<(Vec<u8>, f32)>> = std::collections::BTreeMap::new();
         let mut all_takes: std::collections::BTreeMap<u16, Vec<(Vec<u8>, f32)>> = std::collections::BTreeMap::new();
-        while let Some(step) = game.step_pitch() {
+        loop {
+            // A forced runner with two out and a full count goes with the pitch (agent-models
+            // §6.1): his run is not a shuffle, so the shuffle's bound below is not his.
+            let going = bb_game::live::pitch_moves(&game.st);
+            let runners_going: Vec<u16> = game.st.bases.iter().enumerate().filter(|(i, b)| b.is_some() && going[i + 1] == bb_agents::running::OnThePitch::Go).map(|(_, b)| b.unwrap()).collect();
+            let Some(step) = game.step_pitch() else { break };
             let bytes = bb_game::timeline::encode(&step, &game.st, &game.rosters);
             let (p, len) = (bytes.as_ptr(), bytes.len());
             let rec = &step.record;
@@ -1123,7 +1128,7 @@ mod tests {
                             if a.agent == step.batter {
                                 let d = (a.pos[0] - b.pos[0]).hypot(a.pos[1] - b.pos[1]);
                                 assert!(d < 0.01 && a.yaw == b.yaw, "{text}: the batter has moved {d:.2} m or turned to {} at {t:.2} s, before the call at {t_call:.2} s", a.yaw);
-                            } else if t > 0.0 {
+                            } else if t > 0.0 && !runners_going.contains(&a.agent) {
                                 let step_m = (a.pos[0] - q.pos[0]).hypot(a.pos[1] - q.pos[1]);
                                 assert!(step_m <= shuffle * 0.02 + 1e-3, "{text}: runner {:#x} at {:.1} m/s at {t:.2} s, before the call", a.agent, step_m / 0.02);
                                 // Never coming back toward where he was at the release.

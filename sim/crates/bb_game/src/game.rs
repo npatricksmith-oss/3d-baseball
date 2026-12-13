@@ -369,6 +369,9 @@ impl Game {
         let shuffle = self.runner_start.shuffle;
         let leads = self.runner_start.sizes.unwrap_or_else(|| crate::live::lead_sizes(st, mu.batter.bats, self.runner_speed));
         let primary = |base: u8| crate::live::primary_s(base, leads[base as usize]);
+        // And what each does on the pitch: shuffle, or go with it (a forced runner, two out,
+        // full count), from the same state before the pitch.
+        let going = crate::live::pitch_moves(st);
         if record {
             let fside = 1 - side as u16;
             let home = crate::play::home_positions_for(mu.batter.bats, st.bases[0].is_some(), st.bases[1].is_some(), st.outs);
@@ -449,7 +452,7 @@ impl Game {
             // forward (world truth, read with each fielder's error, agent-models §5.10).
             let swing_lead = rec.swing.map(|s| t_plate - s.t_start());
             let out = crate::live::simulate_live(
-                &crate::live::LiveInput { env: &mu.env, field: &self.field, ball, t_contact: t_c, runners, fielders, fattrs: self.fattrs[fside as usize], batter_box: { let p = mu.template.pivot(&mu.batter); bb_math::Vec3::new(p.x, p.y, 0.0) }, bats: mu.batter.bats, pitch_x: rec.plate.map(|p| p.x).or(Some(ball.r.x)), bat_yaw, swing_lead, seed, play, record, runner_start: crate::live::RunnerStartParams { sizes: Some(leads), shuffle }, tag_up: Default::default(), advance: self.advance, of_home: None },
+                &crate::live::LiveInput { env: &mu.env, field: &self.field, ball, t_contact: t_c, runners, fielders, fattrs: self.fattrs[fside as usize], batter_box: { let p = mu.template.pivot(&mu.batter); bb_math::Vec3::new(p.x, p.y, 0.0) }, bats: mu.batter.bats, pitch_x: rec.plate.map(|p| p.x).or(Some(ball.r.x)), bat_yaw, swing_lead, seed, play, record, runner_start: crate::live::RunnerStartParams { sizes: Some(leads), shuffle, going: Some(going) }, tag_up: Default::default(), advance: self.advance, of_home: None },
                 st,
             );
             let first_touch = out.facts.iter().find_map(|f| match f {
@@ -535,7 +538,7 @@ impl Game {
                 let Some(id) = *r else { continue };
                 let base = i as u8 + 1;
                 let awarded = self.pending_rules.iter().any(|e| matches!(e, Event::RunnerAdvanced { runner, cause: bb_rules::AdvanceCause::Walk | bb_rules::AdvanceCause::HitByPitch, .. } if *runner == id));
-                viz.actors.push((id, crate::live::take_track(base, primary(base), &shuffle, t_seen, !awarded)));
+                viz.actors.push((id, crate::live::take_track(base, primary(base), &shuffle, going[base as usize], (self.runner_speed)(id), t_seen, !awarded)));
             }
         }
         if record {

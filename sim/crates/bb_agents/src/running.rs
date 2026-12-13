@@ -221,11 +221,27 @@ pub enum LeadSize {
     Big,
 }
 
-/// What a runner does on this pitch beyond his lead. Only the shuffle today; the steal adds
-/// the choice to go (agent-models §6.1, "Going on the pitch").
+/// What a runner does on this pitch beyond his lead (agent-models §6.1, "Going on the
+/// pitch"): the shuffle, or a run for the next base from his first step. The steal adds a
+/// choice to go with fewer than two out.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum OnThePitch {
     Shuffle,
+    Go,
+}
+
+/// Whether a runner goes with the pitch (agent-models §6.1, "Going on the pitch"), from what
+/// everyone knows before it: the outs, the count, and whether he is forced (every base behind
+/// him is taken). A rule, no draw. With two out and a full count a forced runner loses nothing
+/// by going: strike three ends the inning, ball four sends him on anyway, a foul sends him
+/// back, and a ball in play forces him on. Retrosheet 2024 (`>` in the pitch strings,
+/// `analysis/retrosheet/going_on_the_pitch.py`): with two out at 3-2 the runner on first goes
+/// on 94% of pitches with first base alone taken, 84% with first and second, 80% loaded; at
+/// any other count 0–5%. With fewer than two out he goes on 25–28% of 3-2 pitches (a
+/// manager's choice; strike three then leaves him stealing, which needs the catcher's throw:
+/// not built).
+pub fn on_the_pitch(outs: u8, balls: u8, strikes: u8, forced: bool) -> OnThePitch {
+    if forced && outs >= 2 && balls >= 3 && strikes >= 2 { OnThePitch::Go } else { OnThePitch::Shuffle }
 }
 
 /// What a runner knows before the pitch when he takes his lead.
@@ -353,6 +369,27 @@ impl ShuffleParams {
             (0.5 * a * u * u, a * u)
         } else {
             (0.5 * self.speed_mps * ramp + self.speed_mps * (t - self.hop_s), self.speed_mps)
+        }
+    }
+
+    /// Ground gained past the primary lead and speed, `t` s after the release, for a runner
+    /// going with the pitch (`OnThePitch::Go`): at rest before his first step (`t_go`, the
+    /// shuffle's), then his ordinary start from rest toward the next base,
+    /// v = v_max(1 − e^(−u/τ)) (§6.4; the live play's legs).
+    pub fn go_at(&self, t: f64, v_max: f64, tau: f64) -> (f64, f64) {
+        let u = t - self.t_go();
+        if u <= 0.0 {
+            return (0.0, 0.0);
+        }
+        let e = bb_math::m::exp(-u / tau);
+        (v_max * (u - tau * (1.0 - e)), v_max * (1.0 - e))
+    }
+
+    /// `at` or `go_at`, by what he does on this pitch.
+    pub fn motion(&self, on: OnThePitch, t: f64, v_max: f64, tau: f64) -> (f64, f64) {
+        match on {
+            OnThePitch::Shuffle => self.at(t),
+            OnThePitch::Go => self.go_at(t, v_max, tau),
         }
     }
 }
@@ -490,6 +527,30 @@ mod lead_tests {
         }
         let (gain, _) = sh.at(sh.hop_s);
         assert!(gain > 1.0 && gain < 2.5, "{gain} m by the plate");
+    }
+
+    // Retrosheet 2024: with two out and a full count the forced runner goes on 80–94% of
+    // pitches; at other counts, with fewer out, or unforced, at most a few percent.
+    #[test]
+    fn a_forced_runner_goes_on_a_full_count_with_two_out() {
+        assert_eq!(on_the_pitch(2, 3, 2, true), OnThePitch::Go);
+        assert_eq!(on_the_pitch(2, 3, 2, false), OnThePitch::Shuffle);
+        assert_eq!(on_the_pitch(1, 3, 2, true), OnThePitch::Shuffle);
+        assert_eq!(on_the_pitch(2, 2, 2, true), OnThePitch::Shuffle);
+        assert_eq!(on_the_pitch(2, 3, 1, true), OnThePitch::Shuffle);
+    }
+
+    // Going, he starts with the shuffle's first step and runs as his legs do from rest: by
+    // contact on a typical pitch he is well past where the shuffle would have him, and moving at
+    // a run.
+    #[test]
+    fn going_on_the_pitch_is_a_run_from_the_first_step() {
+        let sh = ShuffleParams::default();
+        assert_eq!(sh.go_at(sh.t_go(), LEAGUE_TOP_SPEED_MPS, LEAGUE_TAU_S), (0.0, 0.0));
+        let (s, v) = sh.go_at(0.42, LEAGUE_TOP_SPEED_MPS, LEAGUE_TAU_S);
+        let (s_sh, v_sh) = sh.at(0.42);
+        assert!(s > s_sh + 1.5 && v > 2.0 * v_sh, "going {s:.2} m at {v:.2} m/s; shuffle {s_sh:.2} at {v_sh:.2}");
+        assert!(v < LEAGUE_TOP_SPEED_MPS);
     }
 
     fn situation() -> LeadSituation {
