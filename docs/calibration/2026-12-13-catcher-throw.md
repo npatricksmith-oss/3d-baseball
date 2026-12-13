@@ -68,7 +68,7 @@ The thrown-out rate on strikeouts is the race's outcome and was not fitted. The 
 
 **Standard run** (300 games per set): runs 3.32 → 3.37 [3.43 → 3.42]; K% 19.4 → 19.3 [19.5 → 19.4]; BB% 11.9 → 11.9 [11.9 → 11.9]; HR/PA 2.14 → 2.16% [2.27 → 2.25%]; GB .245 → .247, LD .626 → .626, FB .065 → .068 at seed 0; no rules warnings. The change is within the two sets' spread.
 
-**Tests:** full suite passes except `throw_choices::a_ground_single_with_a_runner_in_scoring_position_gives_every_infielder_his_job`, which fails on main `9734498` too. New: `bb_rules/tests/steal.rs` (4), `steal::tests` (2), `running::lead_tests::going_puts_him_where_base_stealers_are`.
+**Tests:** full suite passes except `throw_choices::a_ground_single_with_a_runner_in_scoring_position_gives_every_infielder_his_job`, which failed on main `9734498` too; after merging main `104f8ea` (its fix) it passes, with the steal, timeline, rules, agents and FFI tests. New: `bb_rules/tests/steal.rs` (4), `steal::tests` (2), `running::lead_tests::going_puts_him_where_base_stealers_are`.
 
 ## 5. Open
 

@@ -7670,9 +7670,22 @@ impl<'a> Sim<'a> {
     /// job his own working of the tables then gives him (`take_own_job`): a base, or for the
     /// pitcher the backup of home. His own schedule: he watches the ball go through; his
     /// teammates learn his job `CALL_HEARD_S` later.
+    ///
+    /// He judges from his own read of the ball now, not from the one he had when he last went
+    /// for it: an infielder with no job keeps watching the loose ball and reads it again on the
+    /// same clock as a chaser (`read`, `REPLAN_S`). (On the grass-roll merge `21448dd`, play 102
+    /// turned 20° toward first: the second baseman gave the ball up to the first baseman at
+    /// 1.41 s and kept that read, his take 44 m out, inside the infield, until the first
+    /// baseman's cutoff call reached him at 2.34 s; the ball had gone by him at 2.0 s.)
     fn through_jobs(&mut self) {
         if !matches!(self.ball, Ball::Free { .. }) {
             return;
+        }
+        for i in [0, 2, 3, 4, 5] {
+            let fd = &self.f[i];
+            if fd.role == Role::Idle && fd.read_ball == self.ball_gen && fd.belief.is_some() && self.t >= fd.next_plan {
+                self.read(i);
+            }
         }
         for i in 0..6 {
             if self.f[i].role == Role::Idle && self.home_cutoff_by_convention(i).is_some() {
