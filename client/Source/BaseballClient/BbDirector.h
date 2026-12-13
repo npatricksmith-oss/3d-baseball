@@ -241,6 +241,7 @@ private:
 	bool bMaskToss = false;
 	FVector MaskRelease = FVector::ZeroVector;
 	FVector MaskOut = FVector::ZeroVector;
+	void StartPitchClock();
 	void NotePitch();
 	/** The catcher holds the ball he caught this long before he comes up, s. */
 	static constexpr float ReceiveHoldS = 0.7f;

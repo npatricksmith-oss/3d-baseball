@@ -758,6 +758,19 @@ void ABbDirector::RequestNext()
 	bPending = true;
 }
 
+void ABbDirector::StartPitchClock()
+{
+	// The board still shows the last outs during a change of sides.
+	const bool bEmpty = (Before.bases & 7) == 0 || Before.inning != Current.Info.inning || Before.top != Current.Info.top;
+	PreRoll = bEmpty ? -BbMotion::WindupStartS : -BbMotion::DeliveryStartS;
+	PlayTime = bSwingViewer ? -0.35f : -PreRoll;
+	if (bStagingLog)
+	{
+		UE_LOG(LogBb, Display, TEXT("BB_DELIVERY play=%u bases=%u windup=%d preroll=%.2f"),
+			Current.Info.play_index, Before.bases & 7, bEmpty, PreRoll);
+	}
+}
+
 void ABbDirector::BeginPlayback(FBbPlay&& Play)
 {
 	// The next pitch is ready: a skip asked for with Enter ends here.
@@ -812,7 +825,7 @@ void ABbDirector::BeginPlayback(FBbPlay&& Play)
 	Current = MoveTemp(Play);
 	// Each pitch opens with the wind-up: play time runs from −PreRoll to the release at 0.
 	// In -BbSwingViewer, start right before the pre-swing load (-0.35 s) with zero wind-up wait.
-	PlayTime = bSwingViewer ? -0.35f : -PreRoll;
+	StartPitchClock();
 	MotionShotNext = 0;
 	NotePitch();
 	if (bSwingViewer)
@@ -867,7 +880,7 @@ void ABbDirector::ShowReplay(int32 Index)
 	// The pitch from its wind-up, as BeginPlayback starts one.
 	Throws.Reset();
 	ThrowsSampledTo = -1.f;
-	PlayTime = bSwingViewer ? -0.35f : -PreRoll;
+	StartPitchClock();
 	NotePitch();
 	if (bSwingViewer)
 	{
@@ -901,7 +914,7 @@ void ABbDirector::RestartSavedPlay()
 	Before = SavedBefore;
 	Throws.Reset();
 	ThrowsSampledTo = -1.f;
-	PlayTime = bSwingViewer ? -0.35f : -PreRoll;
+	StartPitchClock();
 	NotePitch();
 	if (bSwingViewer)
 	{
@@ -3806,7 +3819,7 @@ void ABbDirector::PoseFigure(int32 Slot, const BbActor& A, const BbFrame& Frame,
 		else if (Position == 1 && bSetUp && St.Off.IsNearlyZero(2.0))
 		{
 			Motion = 1;
-			MotionT = BbMotion::DeliveryStartS;
+			MotionT = (Current.Info.bases & 7) == 0 || Current.Info.outs >= 3 ? BbMotion::WindupStartS : BbMotion::DeliveryStartS;
 		}
 		else if (Position == 2 && bStill && (bSetUp || (!bReset && PlayTime < CrouchUntil)))
 		{
@@ -4121,7 +4134,8 @@ void ABbDirector::PoseFigure(int32 Slot, const BbActor& A, const BbFrame& Frame,
 			FBbStick S;
 			if (St.Motion == 1)
 			{
-				S = BbMotion::Delivery(St.MotionT, Skel, Ground);
+				const bool bWindup = bReset ? St.MotionT == BbMotion::WindupStartS : PreRoll > -BbMotion::DeliveryStartS;
+				S = BbMotion::Delivery(St.MotionT, Skel, Ground, bWindup);
 				// The hand to the sim's release point as the ball goes.
 				Reach.At[1] = Own.InverseTransformPosition(PitchFrom);
 				Reach.Weight[1] = bReset ? 0.f : BbMotion::DeliveryReach(St.MotionT);
@@ -4511,6 +4525,16 @@ void ABbDirector::PoseFigure(int32 Slot, const BbActor& A, const BbFrame& Frame,
 				UE_LOG(LogBb, Display, TEXT("BB_BAGSTEP play=%u agent=0x%03x t=%.3f lead_short_cm=%.1f rear_short_cm=%.1f rear_z_cm=%.1f step_m=%.2f"),
 					Current.Info.play_index, A.agent, In.CatchDt, Skel.Note.LegShort[0], Skel.Note.LegShort[1],
 					S.Ankle[1].Z - Skel.AnkleCm(), St.BagStepM.Size());
+			}
+			if (bStagingLog && St.Motion == 1 && !bReset)
+			{
+				// Measure from the rubber even after the figure origin starts
+				// tracking the pitcher's hips down the slope.
+				auto AtRubber = [&](FVector Joint) { return Base.InverseTransformPosition(Own.TransformPosition(Joint)); };
+				const FVector Lead = AtRubber(Skel.Note.Ankle[0]);
+				UE_LOG(LogBb, Display, TEXT("BB_MOUND play=%u t=%.3f rear=%.2f lead=%.2f lift=%.2f hip=%.2f wrist=%.2f short_cm=%.2f"),
+					Current.Info.play_index, St.MotionT, AtRubber(Skel.Note.Ankle[1]).Y, Lead.Y,
+					Lead.Z - Skel.AnkleCm() - Ground.Height(Lead.X, Lead.Y), AtRubber(S.Pelvis).Y, AtRubber(Wrist[1]).Z, Skel.Note.LegShort[1]);
 			}
 			if (bStagingLog && (In.bSlide || In.bBrake))
 			{

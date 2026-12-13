@@ -133,7 +133,7 @@ namespace BbMotion
 	 *  each part of the body on keys of its own (FDeliveryTracks in BbPose.cpp says what he does).
 	 *  Right-handed; a left-hander is the same shown in a mirror. Positions are from the
 	 *  pitcher's place on the rubber. */
-	FBbStick Delivery(float T, const FBbSkeleton& Skel, const FBbMotionGround& Ground);
+	FBbStick Delivery(float T, const FBbSkeleton& Skel, const FBbMotionGround& Ground, bool bWindup);
 	/** Hand target relative to release, cm. Zero as the ball leaves. */
 	FVector DeliverySweep(float T);
 	/** Weight of this moving target, full at release. */
@@ -143,6 +143,7 @@ namespace BbMotion
 	FVector2D DeliveryTravel(float T);
 	/** The delivery's first and last moments, s from release. */
 	constexpr float DeliveryStartS = -1.4f;
+	constexpr float WindupStartS = -2.30f;
 	constexpr float DeliveryEndS = 0.6f;
 
 	/** The catcher's crouch. MittAt: where the ball is to be received, in the figure's frame.

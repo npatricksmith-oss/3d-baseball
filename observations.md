@@ -58,7 +58,7 @@ Fielding and throwing:
 - [x] A. Some batters are switch hitters. They switch sides of the plate based on the handedness of the pitcher.
 
 # Pitching
-- [~] A. Pitchers stretch vs windup. *The pitcher is drawn delivering from the stretch on every pitch; no windup yet, and the sim has one delivery time for both.* References: [Am J Sports Med 2024](https://journals.sagepub.com/doi/abs/10.1177/03635465241247543), [Umpire Bible: pitching positions](https://umpirebible.com/pitching-positions/), and a web search for "pitching stretch vs windup visualization".
+- [~] A. Pitchers stretch vs windup. *2026-12-12: Empty bases now show a 2.30 s windup with a rocker step and pivot. With runners he uses the 1.40 s stretch. The sim still has one delivery time for both.* References: [Am J Sports Med 2024](https://journals.sagepub.com/doi/abs/10.1177/03635465241247543), [Umpire Bible: pitching positions](https://umpirebible.com/pitching-positions/), and a web search for "pitching stretch vs windup visualization".
 
 # Fielding
 - [x] A. Implement baseball gloves on players along with their team uniforms.

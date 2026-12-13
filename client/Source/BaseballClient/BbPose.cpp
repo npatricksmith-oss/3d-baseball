@@ -575,7 +575,7 @@ namespace
 	}
 }
 
-FBbStick BbMotion::Delivery(float T, const FBbSkeleton& Skel, const FBbMotionGround& Ground)
+FBbStick BbMotion::Delivery(float T, const FBbSkeleton& Skel, const FBbMotionGround& Ground, bool bWindup)
 {
 	const FDeliveryTracks& D = DeliveryTracks();
 	FBbStick S;
@@ -592,6 +592,34 @@ FBbStick BbMotion::Delivery(float T, const FBbSkeleton& Skel, const FBbMotionGro
 		S.Ankle[Sd] = D.Ankle[Sd].At(T);
 		S.Knee[Sd] = D.Knee[Sd].At(T);
 		S.Toe[Sd] = D.Toe[Sd].At(T);
+	}
+	if (bWindup && T < -0.84f)
+	{
+		// Face the plate, rock back with the glove foot, then turn on
+		// the rubber. Keep the rear ankle fixed as the cleat pivots.
+		const double Rock = Smooth(-2.02, -1.61, T);
+		const double Pivot = Smooth(-1.67, -1.21, T);
+		const double Rise = Smooth(-1.29, -0.84, T);
+		const double Hands = Smooth(-2.01, -1.45, T) * (1.0 - Smooth(-1.45, -0.88, T));
+		const double Face = 1.0 - Pivot;
+		const double Back = Rock * (1.0 - Rise);
+		S.Pelvis = FMath::Lerp(FVector(-3 - 13 * Pivot + 5 * Back, 2 - 12 * Back, 90 - 4 * Back), S.Pelvis, Rise);
+		const double HipsTurn = 90 * Face + Rise * Hips.X;
+		Aim(HipsTurn, HipsTurn, Rise * Hips.Y, Rise * Hips.Z, S.PelvisFwd, S.PelvisUp);
+		Aim(90 * (1.0 - Smooth(-1.59, -1.12, T)) + Rise * Chest.X, HipsTurn,
+			4 - 7 * Hands, Rise * Chest.Z, S.ChestFwd, S.ChestUp);
+		S.Toe[1] = S.Knee[1] = FVector(-Pivot, Face, 0).GetSafeNormal();
+		S.Ankle[0] = FMath::Lerp(FVector(11 + 4 * Rock, 1 - 26 * Rock, 8 * 4 * Rock * (1 - Rock)), S.Ankle[0], Rise);
+		S.Ankle[0].Z += 11 * 4 * Rise * (1 - Rise);
+		S.Toe[0] = FMath::Lerp(FVector(0, 1, 0), S.Toe[0], Rise);
+		S.Knee[0] = FMath::Lerp(FVector(0.18, 1, 0), S.Knee[0], Rise);
+		for (int Side = 0; Side < 2; ++Side)
+		{
+			// Bring the joined hands to the brow, then back down as the
+			// knee comes up. The same hand break and release serve both.
+			S.Wrist[Side] += FVector(0, 6, 39) * Hands;
+			S.Elbow[Side] = FMath::Lerp(S.Elbow[Side], FVector(Side ? -14 : 14, 12, -16), Hands);
+		}
 	}
 	Stand(S, Skel, Ground);
 	return S;
