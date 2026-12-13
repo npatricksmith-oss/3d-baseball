@@ -1,4 +1,5 @@
 #include "BbFigure.h"
+#include "BbHand.h"
 #include "BbLook.h"
 #include "BbPose.h"
 #include "BbPark.h"
@@ -362,17 +363,16 @@ bool UBbFigureShop::Init(USkeletalMesh* Skeleton, ABbPark* InPark)
 		}
 		return Cs[I].GetLocation();
 	};
-	auto Add = [&](const FString& Bone, const FVector& From, const FVector& Axis, const TArray<FBbRing>& Rings, EBbCloth Cloth, bool bBuild, int32 Sides = 14, EBbWear Wear = EBbWear::Always)
+	auto Add = [&](const FString& Bone, const FVector& From, const FVector& Axis, const TArray<FBbRing>& Rings, EBbCloth Cloth, bool bBuild, int32 Sides = 14, EBbWear Wear = EBbWear::Always, const FVector& CrossAxis = FVector(1, 0, 0))
 	{
 		const int32 I = Ref.FindBoneIndex(FName(*Bone));
 		if (I == INDEX_NONE)
 		{
 			return;
 		}
-		// The piece's own frame: Z along it, X across the body as nearly as can be, Y the
-		// third (the front, for a piece that stands upright).
+		// Most pieces take X across the body. Hands supply the palm normal.
 		const FVector Z = Axis.GetSafeNormal();
-		FVector X = FVector(1, 0, 0) - Z * Z.X;
+		FVector X = FVector::VectorPlaneProject(CrossAxis, Z);
 		if (X.SizeSquared() < 0.05)
 		{
 			X = FVector(0, 1, 0) - Z * Z.Y;
@@ -489,24 +489,34 @@ bool UBbFigureShop::Init(USkeletalMesh* Skeleton, ABbPark* InPark)
 		Add(FString(TEXT("lowerarm")) + S, Elbow, Wrist - Elbow, Tube(0.0, Fore, 4.5, 3.1, true, true), EBbCloth::Skin, true, 12);
 		const int32 Knuckle = Ref.FindBoneIndex(FName(*(FString(TEXT("middle_01")) + S)));
 		const FVector Reach = Knuckle != INDEX_NONE ? Cs[Knuckle].GetLocation() - Wrist : Wrist - Elbow;
-		// Build the thumb on the same side as the mannequin's thumb
-		// in the hand's local frame, before any left-handed mirror.
-		const FVector HandZ = Reach.GetSafeNormal();
-		const FVector HandX = FMath::Abs(HandZ.X) > 0.975 ? FVector(0, 1, 0) : FVector(1, 0, 0);
-		const FVector HandY = (HandZ ^ HandX).GetSafeNormal();
-		const int32 Thumb = Ref.FindBoneIndex(FName(*(FString(TEXT("thumb_02")) + S)));
-		const double Side = Thumb != INDEX_NONE && ((Cs[Thumb].GetLocation() - Wrist) | HandY) < 0 ? -1 : 1;
+		const FBbHandFrame Frame = FBbHandFrame::FromRef(Ref, S, Wrist, Reach,
+			[&](int32 I) { return Cs[I].GetLocation(); });
+		const double Side = Frame.ThumbSide;
 		// Cache the bends once per skeleton. A catch only swaps the two
 		// visible meshes, never rebuilds geometry during a play.
 		const FString HandBone = FString(TEXT("hand")) + S;
-		Add(HandBone, Wrist, Reach, HandShape(Side, 0), EBbCloth::Skin, false, 10);
+		Add(HandBone, Wrist, Reach, HandShape(Side, 0), EBbCloth::Skin, false, 10, EBbWear::Always, Frame.Palm);
 		Parts.Last().bHand = true;
 		for (int K = 1; K <= CurlSteps; ++K)
 		{
 			Lathe(HandShape(Side, double(K) / CurlSteps), 10);
 		}
 		Add(HandBone, Wrist, Reach, GloveShape(Side, 0, EBbRole::Fielder), EBbCloth::Leather, false, 12,
-			S[1] == TEXT('l') ? EBbWear::GloveL : EBbWear::GloveR);
+			S[1] == TEXT('l') ? EBbWear::GloveL : EBbWear::GloveR, Frame.Palm);
+		// Check the assembled piece against the mannequin's independent
+		// thumb joint. This also catches a reversed mount on a new rig.
+		const int32 Thumb = Ref.FindBoneIndex(FName(*(FString(TEXT("thumb_02")) + S)));
+		if (Thumb != INDEX_NONE)
+		{
+			const FTransform Glove = Parts.Last().OnBone * Cs[Ref.FindBoneIndex(FName(*HandBone))];
+			const FVector ThumbAt = Glove.InverseTransformPosition(Cs[Thumb].GetLocation());
+			ensureMsgf(ThumbAt.Y * Side > 0., TEXT("Glove thumb reversed on %s"), *HandBone);
+			if (FParse::Param(FCommandLine::Get(), TEXT("BbStagingLog")))
+			{
+				UE_LOG(LogBbFigure, Display, TEXT("BB_HAND bone=%s thumb_side=%.0f thumb_y=%.2f palm=%s"),
+					*HandBone, Side, ThumbAt.Y, *Frame.Palm.ToCompactString());
+			}
+		}
 		for (EBbRole Type : {EBbRole::Fielder, EBbRole::FirstBaseman, EBbRole::Catcher})
 		{
 			if (Type == EBbRole::FirstBaseman) Parts.Last().FirstMitt = Meshes.Num();

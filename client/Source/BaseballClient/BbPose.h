@@ -103,7 +103,7 @@ private:
 	double UpperArm = 27.0, ForeArm = 27.0, Thigh = 43.0, Calf = 42.0, AnkleZ = 8.0;
 	int32 PelvisIndex = INDEX_NONE;
 	int32 FootIndices[2] = { INDEX_NONE, INDEX_NONE };
-	FVector Studs[2];
+	FVector Studs[2], PalmAxis[2];
 	bool bOk = false;
 
 public:

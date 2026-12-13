@@ -1,4 +1,5 @@
 #include "BbPose.h"
+#include "BbHand.h"
 #include "Animation/AnimNodeBase.h"
 #include "BonePose.h"
 #include "Engine/SkeletalMesh.h"
@@ -129,6 +130,8 @@ bool FBbSkeleton::Init(const USkeletalMesh* Mesh)
 		{
 			return false;
 		}
+		PalmAxis[Side] = FBbHandFrame::FromRef(Ref, S, Bones[Hand].Ref.GetLocation(), Bones[Hand].Along,
+			[&](int32 I) { return Bones[I].Ref.GetLocation(); }).Palm;
 		FootIndices[Side] = Foot;
 		// Ball of the shoe on level ground, in the foot bone's own frame.
 		const FVector Ankle = Bones[Foot].Ref.GetLocation();
@@ -286,8 +289,7 @@ void FBbSkeleton::Solve(const FBbStick& S, const FBbReach& Reach, TArray<FTransf
 				Turn = FQuat::FindBetweenNormals(Turn.RotateVector(B.Along), Point) * Turn;
 				if (Sd == 0 && !Reach.Palm.IsNearlyZero())
 				{
-					const FVector Axis = FMath::Abs(B.Along.X) > FMath::Sqrt(0.95) ? FVector(0, 1, 0) : FVector(1, 0, 0);
-					const FVector From = FVector::VectorPlaneProject(Turn.RotateVector(Axis), Point).GetSafeNormal();
+					const FVector From = Turn.RotateVector(PalmAxis[Sd]);
 					const FVector To = FVector::VectorPlaneProject(Reach.Palm, Point).GetSafeNormal();
 					const double Roll = FMath::Atan2((From ^ To) | Point, From | To);
 					Turn = FQuat(Point, Roll) * Turn;
