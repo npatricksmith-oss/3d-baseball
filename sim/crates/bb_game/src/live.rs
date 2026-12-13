@@ -873,6 +873,24 @@ pub struct RunnerStartParams {
     /// (`lead_sizes`).
     pub sizes: Option<[bb_agents::running::LeadSize; 4]>,
     pub shuffle: bb_agents::running::ShuffleParams,
+    /// What each base's runner does on the pitch (shuffle or go); `None`: each decides from
+    /// the rules state before the pitch (`pitch_moves`).
+    pub going: Option<[bb_agents::running::OnThePitch; 4]>,
+}
+
+/// What each runner does on this pitch (agent-models §6.1, "Going on the pitch"), by base
+/// (index 0 unused), from the rules state before the pitch: the outs, the count and whether
+/// he is forced (`bb_agents::running::on_the_pitch`).
+pub fn pitch_moves(st: &RulesState) -> [bb_agents::running::OnThePitch; 4] {
+    let mut out = [bb_agents::running::OnThePitch::Shuffle; 4];
+    for base in 1..=3u8 {
+        if st.bases[base as usize - 1].is_none() {
+            continue;
+        }
+        let forced = st.bases[..base as usize].iter().all(|b| b.is_some());
+        out[base as usize] = bb_agents::running::on_the_pitch(st.outs, st.balls, st.strikes, forced);
+    }
+    out
 }
 
 /// Each runner's choice of primary lead before the pitch (agent-models §6.1), by base (index 0
@@ -908,10 +926,11 @@ pub fn primary_s(base: u8, size: bb_agents::running::LeadSize) -> f64 {
     base as f64 * BASE_L + bb_agents::running::primary_lead_m(base, size)
 }
 
-/// A runner's track from his primary lead through the shuffle, from his first step to `t_end`
-/// (s from the release), every 0.02 s and at `t_end` (agent-models §6.1). The same on every
-/// pitch: it depends on nothing but the time.
-pub fn shuffle_track(base: u8, primary: f64, sh: &bb_agents::running::ShuffleParams, t_end: f64) -> Vec<(f64, Vec3)> {
+/// A runner's track from his primary lead through the shuffle (or his run, going with the
+/// pitch: `on`, with his top speed `v_max`), from his first step to `t_end` (s from the
+/// release), every 0.02 s and at `t_end` (agent-models §6.1). It depends on nothing but the
+/// time and what he chose before the pitch.
+pub fn shuffle_track(base: u8, primary: f64, sh: &bb_agents::running::ShuffleParams, on: bb_agents::running::OnThePitch, v_max: f64, t_end: f64) -> Vec<(f64, Vec3)> {
     let t0 = sh.t_go();
     let mut out = vec![(t0, runner_path_pos(base, primary))];
     let mut i = 1;
@@ -920,11 +939,11 @@ pub fn shuffle_track(base: u8, primary: f64, sh: &bb_agents::running::ShufflePar
         if t >= t_end - 1e-9 {
             break;
         }
-        out.push((t, runner_path_pos(base, primary + sh.at(t).0)));
+        out.push((t, runner_path_pos(base, primary + sh.motion(on, t, v_max, RUNNER_TAU).0)));
         i += 1;
     }
     if t_end > t0 {
-        out.push((t_end, runner_path_pos(base, primary + sh.at(t_end).0)));
+        out.push((t_end, runner_path_pos(base, primary + sh.motion(on, t_end, v_max, RUNNER_TAU).0)));
     }
     out
 }
@@ -934,9 +953,9 @@ pub fn shuffle_track(base: u8, primary: f64, sh: &bb_agents::running::ShufflePar
 /// (or the ball dead) and has reacted, then braking at `BRAKE` to a stop and, unless he
 /// stays (`back` false: a base is awarded to him on the call), the walk back to his primary
 /// lead at the shuffle's `return_mps`.
-pub fn take_track(base: u8, primary: f64, sh: &bb_agents::running::ShuffleParams, t_seen: f64, back: bool) -> Vec<(f64, Vec3)> {
-    let mut out = shuffle_track(base, primary, sh, t_seen);
-    let (gain, v) = sh.at(t_seen);
+pub fn take_track(base: u8, primary: f64, sh: &bb_agents::running::ShuffleParams, on: bb_agents::running::OnThePitch, v_max: f64, t_seen: f64, back: bool) -> Vec<(f64, Vec3)> {
+    let mut out = shuffle_track(base, primary, sh, on, v_max, t_seen);
+    let (gain, v) = sh.motion(on, t_seen, v_max, RUNNER_TAU);
     let (mut t, mut s, mut v) = (t_seen, primary + gain, v);
     while v > 0.0 {
         let dt = (v / BRAKE).min(0.02);
@@ -2551,6 +2570,9 @@ struct Runner {
     waiting: bool,
     /// Coasting at the secondary lead's speed while picking up the contact cue.
     reading_contact: bool,
+    /// He went with the pitch (agent-models §6.1): already running at contact, he keeps
+    /// accelerating while he reads the ball instead of coasting.
+    went_on_pitch: bool,
     /// Waiting partway to the next base (base-path distance) to see whether a ball in the
     /// air is caught.
     hold_s: Option<f64>,
@@ -10613,7 +10635,14 @@ impl<'a> Sim<'a> {
             if self.r[k].reading_contact {
                 self.trace_runner(k);
                 let r = &mut self.r[k];
-                r.s += r.v * DT;
+                if r.went_on_pitch {
+                    // His legs carry on from rest as they began (v = v_max(1 − e^(−u/τ))).
+                    let v1 = r.vmax - (r.vmax - r.v) * m::exp(-DT / r.tau);
+                    r.s += 0.5 * (r.v + v1) * DT;
+                    r.v = v1;
+                } else {
+                    r.s += r.v * DT;
+                }
                 continue;
             }
             if self.r[k].overrun != OverrunPhase::None {
@@ -12181,20 +12210,23 @@ impl<'a> Sim<'a> {
             let runners = &self.inp.runners;
             lead_sizes(self.st, self.inp.bats, |id| runners.iter().find(|x| x.id == id).map(|x| x.speed).unwrap_or(bb_agents::running::LEAGUE_TOP_SPEED_MPS))
         });
+        let going = self.inp.runner_start.going.unwrap_or_else(|| pitch_moves(self.st));
         let contact = self.inp.t_contact;
-        let (gain, v) = sh.at(contact);
         for (k, r) in self.r.iter_mut().enumerate() {
             r.goal = r.start + 1;
             if r.start == 0 {
                 continue;
             }
+            let on = going[r.start as usize];
+            let (gain, v) = sh.motion(on, contact, r.vmax, r.tau);
             let primary = primary_s(r.start, sizes[r.start as usize]);
             r.s = primary + gain;
             r.v = v.min(r.vmax);
             r.hold_s = None;
             r.reading_contact = true;
+            r.went_on_pitch = on == bb_agents::running::OnThePitch::Go;
             if self.inp.record {
-                let mut track = shuffle_track(r.start, primary, &sh, contact);
+                let mut track = shuffle_track(r.start, primary, &sh, on, r.vmax, contact);
                 // The live play records him from contact on.
                 track.retain(|&(t, _)| t < contact - 1e-9);
                 self.out.actors[9 + k].1 = track;
@@ -12399,6 +12431,7 @@ fn new_sim<'a>(inp: &'a LiveInput<'a>, st: &'a mut RulesState) -> Sim<'a> {
             retouch: false,
             waiting: false,
             reading_contact: false,
+            went_on_pitch: false,
             hold_s: if x.base == 0 { None } else { Some(lead_s(x.base)) },
             hold_from: None,
             last_timing_draw: 0.0,

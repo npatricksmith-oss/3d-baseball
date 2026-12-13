@@ -679,16 +679,22 @@ mod tests {
 
     // A runner's lead is a shuffle, never a run, before the ball is hit (owner's play 78: "he
     // must scoot realistically and not break for home"), and it shows on every pitch: on a
-    // pitch that is not hit he stops and goes back to his lead.
+    // pitch that is not hit he stops and goes back to his lead. The one exception is a forced
+    // runner with two out and a full count, who goes with the pitch (agent-models §6.1).
     #[test]
     fn a_runner_shuffles_on_every_pitch_and_never_breaks_before_contact() {
         let sh = bb_agents::running::ShuffleParams::default();
-        let (mut takes, mut hits) = (0, 0);
+        let (mut takes, mut hits, mut goes) = (0, 0, 0);
         // Games from seed 3 on until enough pitches with runners on (how many a game has moves
         // with the batting; three games is ample).
         'games: for seed in 3..6 {
         let mut game = Game::new(seed, true);
-        while let Some(step) = game.step_pitch() {
+        loop {
+            // What each runner chose before the pitch: a forced runner with two out and a full
+            // count goes with it (agent-models §6.1, "Going on the pitch"); checked apart.
+            let going = crate::live::pitch_moves(&game.st);
+            let bases = game.st.bases;
+            let Some(step) = game.step_pitch() else { break };
             let bytes = encode(&step, &game.st, &game.rosters);
             let timeline = flatbuffers::root::<tl::PlayTimeline>(&bytes).unwrap();
             let t_c = step.record.contact_state.map(|c| c.0);
@@ -709,6 +715,15 @@ mod tests {
                 let first_move = knots.windows(2).find(|w| (w[1].1 - w[0].1).norm() > 1e-6).map(|w| w[0].0);
                 assert!((knots[0].1 - *standing).norm() < 1e-3, "play {}: the track starts off his lead", step.play);
                 assert!(first_move.is_some_and(|t| t >= -sh.commit_s + 0.1), "play {}: he moved at {first_move:?} s", step.play);
+                let base = bases.iter().position(|b| *b == Some(*id)).map(|i| i + 1).unwrap();
+                if going[base] == bb_agents::running::OnThePitch::Go {
+                    // Going, he is at a run by the time the pitch reaches the plate.
+                    let t_plate = step.pitch_flight.last().t.min(t_c.unwrap_or(f64::INFINITY));
+                    let fast = knots.windows(2).filter(|w| w[1].0 <= t_plate + 1e-4).any(|w| (w[1].1 - w[0].1).norm() / (w[1].0 - w[0].0) > 2.0 * sh.speed_mps);
+                    assert!(fast, "play {}: going with the pitch, he never ran", step.play);
+                    goes += 1;
+                    continue;
+                }
                 // Never faster than a shuffle before contact, or on a pitch not hit at all (a
                 // third of a runner's top speed, 8.2 m/s), until the umpire's call of a base
                 // awarded to him (a walk), after which he jogs to it.
@@ -736,7 +751,7 @@ mod tests {
             }
         }
         }
-        assert!(takes > 40 && hits > 15, "{takes} takes, {hits} hits");
+        assert!(takes > 40 && hits > 15, "{takes} takes, {hits} hits ({goes} going with the pitch)");
     }
 
     // A walk or a hit batter with runners on: the batter and the forced runners go 0.4 s after
