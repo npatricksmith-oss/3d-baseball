@@ -2396,6 +2396,23 @@ void ABbDirector::NoteCatches()
 				N.At = N.Prev + (N.Prev - ToUE(Two.ball));
 				N.At.Z = FMath::Max(N.At.Z, 4.0);
 				N.bThrown = LastHolder >= 0;
+				N.Incoming = (ToUE(Two.ball) - N.Prev).GetSafeNormal();
+				// Some timelines interpolate toward the 1.2 m holding point
+				// before ownership changes. Read two earlier, free samples.
+				BbFrame Three;
+				if (!N.bThrown && Lo > 3 * SimTickS && SampleDrawn(Current, Lo - 3 * SimTickS, Three) && Three.holder < 0)
+				{
+					const FVector A = ToUE(Three.ball), B = ToUE(Two.ball);
+					N.Incoming = (A - B).GetSafeNormal();
+					if (A.Z <= 12 && B.Z <= 12 && FMath::Abs(A.Z - B.Z) < 1.5)
+					{
+						N.bRoll = true;
+						N.RollFrom = B;
+						N.RollTime = Lo - 2 * SimTickS;
+						N.RollVelocity = (B - A) / SimTickS;
+						N.At = N.RollAt(Hi);
+					}
+				}
 				FVector BeforeTake, AtTake;
 				const bool bRoute = SampleFoot(N.Agent, Hi - 0.2f, BeforeTake) && SampleFoot(N.Agent, Hi, AtTake);
 				const double Mps = bRoute ? FVector::Dist2D(AtTake, BeforeTake) / 20.0 : -1.0;
@@ -2411,12 +2428,23 @@ void ABbDirector::NoteCatches()
 					// foot in front, or over the other knee on the backhand.
 					const FVector Along = (AtTake - BeforeTake).GetSafeNormal2D();
 					const FVector Across = FVector(Along.Y, -Along.X, 0) * (Sim->ThrowsLeft(N.Agent) ? -1.0 : 1.0);
-					const FVector BallOffset = N.At - AtTake;
+					if (N.bRoll)
+					{
+						// Move the stance, never the incoming grounder.
+						const double SideAt = (N.At - AtTake) | Across;
+						const FVector Lead = AtTake + Along * 38. + Across * (SideAt < -8 ? -24. : 24.);
+						const FVector Delta = (N.At - Lead).GetClampedToMaxSize2D(65.);
+						N.StanceShift = FVector(Delta.X, Delta.Y, 0.);
+						N.Center += N.StanceShift;
+						N.PreviousStep += N.StanceShift;
+						N.NextStep += N.StanceShift;
+					}
+					const FVector BallOffset = N.At - N.Center;
 					const double Side = (BallOffset | Across) < -8.0 ? -1.0 : 1.0;
 					const double Wide = FMath::Clamp(FMath::Abs(BallOffset | Across) * 0.5, 18.0, 36.0);
 					const double Depth = FMath::Clamp((BallOffset | Along) - 28.0, -42.0, 30.0);
 					N.SupportFoot = Side > 0 ? 0 : 1;
-					N.Support = AtTake + Across * (Wide * Side) + Along * Depth;
+					N.Support = N.Center + Across * (Wide * Side) + Along * Depth;
 					N.PreviousStep -= Across * (17 * Side);
 					N.NextStep -= Across * (17 * Side);
 				}
@@ -4152,6 +4180,18 @@ void ABbDirector::PoseFigure(int32 Slot, const BbActor& A, const BbFrame& Frame,
 		{
 			WantYaw = St.Motion == 3 ? ToUE(0.0, 1.0, 0.0).Rotation().Yaw : YawToPlate(Foot);
 		}
+		else if (In.Pickup)
+		{
+			// Stay on the approach through the scoop. Turn as he rises,
+			// leaving time for the shoulders to come round after the hips.
+			const FVector Line = In.Pickup->Center - In.Pickup->PreviousStep;
+			WantYaw = Line.Rotation().Yaw;
+			if (In.bThrow)
+			{
+				const float End = FMath::Clamp(In.CatchDt - In.ThrowT - 0.12f, 0.22f, 0.38f);
+				WantYaw += FRotator::NormalizeAxis(In.ThrowYaw - WantYaw) * FMath::SmoothStep(0.075f, End, In.CatchDt);
+			}
+		}
 		else if (In.bThrow)
 		{
 			// He turns to throw where the ball is going.
@@ -4175,6 +4215,14 @@ void ABbDirector::PoseFigure(int32 Slot, const BbActor& A, const BbFrame& Frame,
 	St.Yaw = bTurnWithSteps
 		? FMath::FixedTurn(St.Yaw, EasedYaw, Move.Size2D() * FieldTurnDegPerCm)
 		: EasedYaw;
+	// A relay can reverse the heading. A turn proportional to the
+	// whole remaining angle snaps the torso around in the first frame.
+	if (St.Motion == 4 && SimDt > 0 && (In.bCatch || In.bThrow))
+	{
+		const float Delta = FMath::Abs(FRotator::NormalizeAxis(In.ThrowYaw - PreviousYaw));
+		const float Rate = In.bThrow ? FMath::Max(490.f, Delta / FMath::Max(0.09f, -In.ThrowT - 0.13f)) : 410.f;
+		St.Yaw = FMath::FixedTurn(PreviousYaw, St.Yaw, Rate * SimDt);
+	}
 	St.Pos = Foot;
 	// A dive lays him out: tipped forward from the feet over DiveFallS, coming down onto the
 	// turf as he lands (late, so he is in the air first), flat until he gets up.
@@ -4306,6 +4354,11 @@ void ABbDirector::PoseFigure(int32 Slot, const BbActor& A, const BbFrame& Frame,
 		St.Motion = 0;
 	}
 	FVector At = Foot + FVector(St.Off.X, St.Off.Y, 0.0);
+	if (In.Pickup)
+	{
+		const double Set = FMath::SmoothStep(-0.45f, -0.025f, In.CatchDt) * (1.f - FMath::SmoothStep(0.065f, 0.345f, In.CatchDt));
+		At += In.Pickup->StanceShift * Set;
+	}
 	const double GroundAtFoot = Park->GroundZ(A.pos[0], A.pos[1]);
 	At.Z += 100.0 * (Park->GroundZ(At.Y / 100.0, At.X / 100.0) - GroundAtFoot);
 	PlaceDiver(F, At, St.Yaw, Tilt, Lift);
@@ -4377,15 +4430,15 @@ void ABbDirector::PoseFigure(int32 Slot, const BbActor& A, const BbFrame& Frame,
 				if (In.bCatch)
 				{
 					Fi.GloveAt = Own.InverseTransformPosition(In.CatchAt);
+					Fi.Incoming = Own.InverseTransformVector(In.Incoming).GetSafeNormal();
 					Fi.Glove = FMath::SmoothStep(-GloveOutS, -GloveThereS, In.CatchDt) * (1.f - FMath::SmoothStep(GloveStayS, GloveInS, In.CatchDt));
 					if (In.Pickup)
 					{
-						// The ball is on his glove after the touch. Keeping it at
-						// the old spot drags a charging fielder back into a squat.
-						const double Carry = FMath::SmoothStep(0.f, 0.055f, In.CatchDt);
-						Fi.GloveAt = Own.InverseTransformPosition(In.CatchAt + (At - In.Pickup->Center) * Carry);
-						Fi.Glove = FMath::SmoothStep(-GloveOutS, -GloveThereS, In.CatchDt)
-							* (1.f - FMath::SmoothStep(0.025f, 0.25f, In.CatchDt));
+						// Lower the glove in front of the moving body. Reaching
+						// for the fixed intercept too early yanks it out of stride.
+						Fi.GloveAt = Own.InverseTransformVector(In.CatchAt - In.Pickup->Center);
+						Fi.Glove = FMath::SmoothStep(-GloveOutS, -0.055f, In.CatchDt)
+							* (1.f - FMath::SmoothStep(0.005f, 0.295f, In.CatchDt));
 						Fi.bCharging = true;
 					}
 					if (In.bBag && St.SpeedCm < (In.bFinishFirst && In.CatchDt > 0.f ? SettleMaxCmps : BagStillCmps))
@@ -4427,6 +4480,13 @@ void ABbDirector::PoseFigure(int32 Slot, const BbActor& A, const BbFrame& Frame,
 						const float Plant = Slow * Load * (1.f - FMath::Clamp(In.ThrowT / LegBlendS, 0.f, 1.f));
 						Fi.Lower = FMath::Max(Fi.Lower, Fi.Throw * (1.f - Fi.Quick) * Plant);
 					}
+					// Lift the ball out of the scoop before coiling for the
+					// throw. A rushed underhand flip has less time to gather.
+					if (In.Pickup && In.ThrowT < 0.f)
+					{
+						const float Window = FMath::Min(0.32f, 0.58f * (In.CatchDt - In.ThrowT));
+						Fi.Throw *= FMath::SmoothStep(Window * 0.46f, Window, In.CatchDt);
+					}
 					if (In.bThrowFrom)
 					{
 						Reach.At[1] = Own.InverseTransformPosition(In.ThrowFrom);
@@ -4446,6 +4506,16 @@ void ABbDirector::PoseFigure(int32 Slot, const BbActor& A, const BbFrame& Frame,
 				}
 				// His eyes: on the ball until he has it, then on where it is to go.
 				Fi.Look = In.bHolds || (In.bThrow && !In.bCatch) || bReset ? FVector(0.0, 1500.0, 150.0) : Own.InverseTransformPosition(ToUE(Frame.ball));
+				if (In.Pickup && In.CatchDt < 0.f)
+				{
+					Fi.Look = FMath::Lerp(Fi.Look, Fi.GloveAt, double(FMath::SmoothStep(-0.145f, -0.036f, In.CatchDt)));
+				}
+				else if (In.bCatch && In.bHolds && In.CatchDt >= 0.f)
+				{
+					// Keep the eyes on the pocket through the pickup. Look up
+					// over the next step rather than snapping upright at touch.
+					Fi.Look = FMath::Lerp(Fi.GloveAt, FVector(0, 175, 145), double(FMath::SmoothStep(0.04f, 0.245f, In.CatchDt)));
+				}
 				if (Coded->bClipPelvis)
 				{
 					Fi.ClipPelvis = Coded->ClipPelvis.GetLocation();
@@ -4457,7 +4527,7 @@ void ABbDirector::PoseFigure(int32 Slot, const BbActor& A, const BbFrame& Frame,
 				}
 				// A low ball taken on the run: he gets down to it, legs and all.
 				// One over his head he leaves his feet for.
-				Fi.Lower = FMath::Max3(Fi.Lower, Fi.Glove * (1.f - FMath::SmoothStep(45.f, 95.f, (float)Fi.GloveAt.Z)), Fi.Glove * FMath::SmoothStep(0.f, 8.f, (float)BbMotion::JumpForCm(Fi.GloveAt.Z)));
+				Fi.Lower = FMath::Max3(Fi.Lower, (Fi.bCharging ? 0.f : Fi.Glove) * (1.f - FMath::SmoothStep(45.f, 95.f, (float)Fi.GloveAt.Z)), Fi.Glove * FMath::SmoothStep(0.f, 8.f, (float)BbMotion::JumpForCm(Fi.GloveAt.Z)));
 				float StepWeight = 0.f;
 				if (In.Steps)
 				{
@@ -4471,8 +4541,8 @@ void ABbDirector::PoseFigure(int32 Slot, const BbActor& A, const BbFrame& Frame,
 				double PickupWeight = 0.0;
 				if (In.Pickup)
 				{
-					PickupWeight = FMath::SmoothStep(-0.19f, -0.07f, In.CatchDt)
-						* (1.f - FMath::SmoothStep(0.065f, 0.19f, In.CatchDt));
+					PickupWeight = FMath::SmoothStep(-0.225f, -0.07f, In.CatchDt)
+						* (1.f - FMath::SmoothStep(0.065f, 0.245f, In.CatchDt));
 					// On a fast exchange the push leg takes over without waiting
 					// for a second full running stride.
 					if (In.Steps)
@@ -4816,17 +4886,22 @@ void ABbDirector::PoseFigure(int32 Slot, const BbActor& A, const BbFrame& Frame,
 			float Phase = 0.f;
 			if (St.Motion == 4 && In.bCatch && In.bHolds && In.CatchDt >= 0.f)
 			{
-				const float Normal = -0.5f * BbMotion::ThrowStartS;
+				const float Normal = In.Pickup ? 0.26f : -0.5f * BbMotion::ThrowStartS;
 				const float Exchange = In.bThrow ? FMath::Clamp((In.CatchDt - In.ThrowT) * 0.5f, 0.01f, Normal) : Normal;
 				Phase = In.CatchDt / Exchange;
 				ToHand = FMath::SmoothStep(0.9f, 1.05f, Phase);
 				Meet = FMath::SmoothStep(0.5f, 0.9f, Phase) * (1.f - FMath::SmoothStep(1.05f, 1.5f, Phase));
 				// Keep the mitt close to the chest until the bare hand has the ball,
 				// even when the stride and torso turn are already under way.
-				S.Wrist[0] = FMath::Lerp(S.Wrist[0], FVector(-15, 25, -26), (double)Meet);
+				const double Gather = FMath::SmoothStep(0.32f, 0.85f, Phase) * (1 - FMath::SmoothStep(1.1f, 1.5f, Phase));
+				S.Wrist[0] = FMath::Lerp(S.Wrist[0], FVector(-12, 29, -28), Gather);
+				// Keep the throwing hand to its own side until the glove
+				// presents the pocket. Separate again as the ball comes out.
+				S.Wrist[1] = FMath::Lerp(S.Wrist[1], FVector(4, 22, -13), FMath::SmoothStep(0., 0.37, double(Phase)) *
+					(1 - FMath::SmoothStep(1.25, 1.65, double(Phase))));
 				// After a running pickup the old interception point can already
 				// be a metre behind him. Let it go as he brings the mitt in.
-				Reach.Weight[0] *= 1.f - FMath::SmoothStep(0.5f, 0.9f, Phase);
+				Reach.Weight[0] *= 1.f - FMath::SmoothStep(0.13f, 0.83f, Phase);
 			}
 			// Close around the incoming ball first. Open the glove as the
 			// throwing fingers take over, then unroll them through release.
@@ -4846,12 +4921,34 @@ void ABbDirector::PoseFigure(int32 Slot, const BbActor& A, const BbFrame& Frame,
 			}
 			else if (St.Motion == 4 || St.Motion == 5)
 			{
-				if (In.bCatch && ((St.Motion == 5 && In.bHolds) || (In.CatchDt < GloveInS && Phase < 1.5f)))
+				if (St.Motion == 4 && In.bHolds && !In.bThrow)
 				{
-					Reach.Palm = FVector(0, 1, 0);
-					S.Fingers[0] = Pocket;
+					Reach.Palm = FVector(-1, -0.48, 0.24).GetSafeNormal();
+				}
+				if (In.bCatch && ((St.Motion == 5 && In.bHolds) || (In.CatchDt < GloveInS + 0.03f && Phase < 1.5f)))
+				{
+					// Keep the pocket open to the flight through impact. Turn
+					// the whole hand (palm and fingers together) before entry.
+					const FVector Normal = Own.InverseTransformVector(In.Incoming).GetSafeNormal(1e-6, FVector(0, 1, 0));
+					const FQuat Receive = FRotationMatrix::MakeFromXZ(Normal, Pocket).ToQuat();
+					const FQuat Present = FRotationMatrix::MakeFromXZ(FVector(-1, -0.48, 0.24), FVector::UpVector).ToQuat();
+					const double Roll = FMath::SmoothStep(0.19f, 0.83f, Phase);
+					const FQuat Hand = FQuat::Slerp(Receive, Present, Roll);
+					Reach.Palm = Hand.GetAxisX();
+					Pocket = S.Fingers[0] = Hand.GetAxisZ();
+					if (In.Pickup && In.bHolds && Phase <= 1.f)
+					{
+						// Describe the lift at the pocket, not at the wrist.
+						// The wrist circles the ball as the fingers turn up.
+						const double PocketLift = FMath::SmoothStep(0., 1., double(Phase));
+						const FVector Low = Own.InverseTransformVector(In.CatchAt - In.Pickup->Center);
+						const FVector Cradle(9, 25, 112);
+						const FVector AtPocket = FMath::Lerp(Low, Cradle, PocketLift) + FVector(0, 9, 0) * (4 * PocketLift * (1 - PocketLift));
+						Reach.At[0] = AtPocket - Pocket * BbMotion::BallInMittCm;
+						Reach.Weight[0] = 1.f - FMath::SmoothStep(0.60f, 1.f, Phase);
+					}
 					Close = FMath::SmoothStep(0.f, 0.055f, In.CatchDt) *
-						(1.f - FMath::SmoothStep(0.60f, 1.12f, Phase));
+						(1.f - FMath::SmoothStep(0.49f, 0.86f, Phase));
 				}
 				if (St.Motion == 4 && (In.bHolds || (In.bThrow && In.ThrowT >= 0.f)))
 				{
@@ -4868,7 +4965,7 @@ void ABbDirector::PoseFigure(int32 Slot, const BbActor& A, const BbFrame& Frame,
 				Dressed->SetGrip(Close, Curl);
 			}
 			Skel.Solve(S, Reach, Coded->PoseLocal, Hold, Wrist);
-			if (Meet > 0.f && Reach.Weight[1] == 0.f)
+			if (Meet > 0.f && Reach.Weight[1] == 0.f && !Reach.Palm.IsNearlyZero())
 			{
 				// Follow the solved pocket without moving the receiving shoulder.
 				Reach.At[1] = Wrist[0] + Pocket * BbMotion::BallInMittCm;
@@ -4878,8 +4975,9 @@ void ABbDirector::PoseFigure(int32 Slot, const BbActor& A, const BbFrame& Frame,
 				Skel.Solve(S, Reach, Coded->PoseLocal, Hold, Wrist);
 				if (bStagingLog)
 				{
-					UE_LOG(LogBb, Display, TEXT("BB_TRANSFER play=%u agent=0x%03x phase=%.3f gap_cm=%.2f pocket_y=%.2f"),
-						Current.Info.play_index, A.agent, Phase, FVector::Dist(Wrist[0] + Pocket * BbMotion::BallInMittCm, Hold[1]), Reach.At[1].Y);
+					const FVector PocketAt = Wrist[0] + Pocket * BbMotion::BallInMittCm;
+					UE_LOG(LogBb, Display, TEXT("BB_TRANSFER play=%u agent=0x%03x phase=%.3f gap_cm=%.2f pocket_y=%.2f outside=%.2f open=%.2f"),
+						Current.Info.play_index, A.agent, Phase, FVector::Dist(PocketAt, Hold[1]), PocketAt.Y, (Wrist[1] - PocketAt) | Skel.Note.Palm, 1 - Close);
 				}
 			}
 			if (Dressed && MaskT >= Grip && MaskT < MaskReleaseS)
@@ -4966,6 +5064,14 @@ void ABbDirector::PoseFigure(int32 Slot, const BbActor& A, const BbFrame& Frame,
 			{
 				// The ball he has: in the glove's pocket as he takes it, then in his hand.
 				const FVector InGlove = Wrist[0] + Pocket * BbMotion::BallInMittCm;
+				if (bStagingLog && In.bCatch && !bReset && In.CatchDt >= -0.21f && In.CatchDt < 0.32f)
+				{
+					const FVector Intercept = In.Pickup && In.Pickup->bRoll ? In.Pickup->RollAt(In.Pickup->T) : In.CatchAt;
+					const FVector Face = Own.TransformVector(Skel.Note.Palm).GetSafeNormal();
+					UE_LOG(LogBb, Display, TEXT("BB_RECEPTION play=%u agent=0x%03x t=%.3f facing=%.3f fingers=%.3f close=%.3f x=%.2f y=%.2f z=%.2f hips=%.1f chest=%.1f yaw=%.1f line_cm=%.2f"),
+						Current.Info.play_index, A.agent, In.CatchDt, Face | In.Incoming, Own.TransformVector(Pocket).GetSafeNormal() | In.Incoming,
+						Close, InGlove.X, InGlove.Y, InGlove.Z, S.PelvisFwd.Rotation().Yaw, S.ChestFwd.Rotation().Yaw, St.Yaw, FVector::Dist(Own.TransformPosition(InGlove), Intercept));
+				}
 				if (In.bHolds && MotionShown >= 0.5f)
 				{
 					St.bHand = true;
@@ -5140,6 +5246,8 @@ void ABbDirector::PoseFigure(int32 Slot, const BbActor& A, const BbFrame& Frame,
 	{
 		// The authored slides, dives, deliveries and fielding plants
 		// supply their own ground contacts. Only correct the gait clips.
+		Coded->Stride.SolvedPelvis = St.Motion == 4 && In.bCatch
+			? FMath::SmoothStep(-0.32f, -0.12f, In.CatchDt) * (1 - FMath::SmoothStep(0.245f, 0.35f, In.CatchDt)) : 0.f;
 		Coded->Stride.Agent = A.agent;
 		Coded->Stride.World = C->GetComponentTransform();
 		Coded->Stride.Time = bReset ? ResetTime : PlayTime;
@@ -6396,6 +6504,7 @@ void ABbDirector::Tick(float DeltaSeconds)
 								In.bCatch = true;
 								In.CatchDt = Dt;
 								In.CatchAt = N.At;
+								In.Incoming = N.Incoming;
 								In.Pickup = N.SupportFoot != INDEX_NONE ? &N : nullptr;
 								// Keep the interception fixed until the catch. Afterward
 								// the glove moves with the run, even on a chest-high ball.
@@ -6641,7 +6750,11 @@ void ABbDirector::Tick(float DeltaSeconds)
 				// The last step into a glove, on the ball's own line (FCatchNote::Prev).
 				for (const FCatchNote& N : Catches)
 				{
-					if (PlayTime > N.T - SimTickS && PlayTime < N.T)
+					if (N.bRoll && PlayTime >= N.RollTime && PlayTime < N.T)
+					{
+						BallAt = N.RollAt(PlayTime);
+					}
+					else if (PlayTime > N.T - SimTickS && PlayTime < N.T)
 					{
 						BallAt = FMath::Lerp(N.Prev, N.At, (double)((PlayTime - (N.T - SimTickS)) / SimTickS));
 					}

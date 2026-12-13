@@ -124,6 +124,7 @@ public:
 		double ShoulderLead = 0.0;
 		double GloveLean = 0.0;
 		FVector Shoulder[2];
+		FVector Palm = FVector::ZeroVector;
 	};
 	mutable FSolveNote Note;
 	double LegCm() const { return Thigh + Calf; }
@@ -244,6 +245,7 @@ namespace BbMotion
 		/** The glove to the ball: where the ball is to be caught, and how much of the reach is
 		 *  on (1 as the ball arrives). */
 		FVector GloveAt = FVector(0, 40, 110);
+		FVector Incoming = FVector::ZeroVector;
 		float Glove = 0.f;
 		/** A foot on a bag as he takes a throw (agent-models §5.8): where the bag is, and how
 		 *  much of it is on. For a ball well out from the bag he stretches to it: the foot of
@@ -371,6 +373,8 @@ struct FBbStride
 	FVector Stud[2] = { FVector::ZeroVector, FVector::ZeroVector };
 	FTransform World = FTransform::Identity;
 	int32 Agent = INDEX_NONE, Gait = 0;
+	// Field() has already mixed the running hips into the receiving pose.
+	float SolvedPelvis = 0.f;
 	float Time = 0.f;
 	bool bLog = false;
 };

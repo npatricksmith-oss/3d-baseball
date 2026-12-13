@@ -303,6 +303,7 @@ private:
 		bool bCatch = false;
 		float CatchDt = 0.f;
 		FVector CatchAt = FVector::ZeroVector;
+		FVector Incoming = FVector::ZeroVector; // From the pocket toward the incoming ball.
 		/** He stands on a base as he takes it (within BagStandM of it): where the bag is. A
 		 *  ball taken well out from the bag is stretched for (BbMotion::FFieldIn::Bag). */
 		bool bBag = false;
@@ -418,6 +419,13 @@ private:
 		 *  jumps to the sim's holding point over his feet, so the drawn ball is carried on
 		 *  along its own line into the glove instead. */
 		FVector Prev = FVector::ZeroVector;
+		FVector Incoming = FVector::ZeroVector;
+		// Two uncontaminated samples of a roller, before the transition to possession.
+		FVector RollFrom = FVector::ZeroVector, RollVelocity = FVector::ZeroVector;
+		float RollTime = 0.f;
+		FVector RollAt(float Time) const { return RollFrom + RollVelocity * (Time - RollTime); }
+		FVector StanceShift = FVector::ZeroVector;
+		bool bRoll = false;
 		/** It was thrown to him (someone held it before). */
 		bool bThrown = false;
 		// Once secured, a running catch travels with the fielder.

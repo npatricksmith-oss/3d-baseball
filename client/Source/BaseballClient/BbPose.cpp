@@ -248,14 +248,11 @@ void FBbSkeleton::Solve(const FBbStick& S, const FBbReach& Reach, TArray<FTransf
 				TwoBone(Shoulder, Want, UpperArm, ForeArm, Dc.RotateVector(S.Elbow[Sd]), Mid[0][Sd], End[0][Sd]);
 				if (bExchange)
 				{
-					// At a handoff the elbow is deeply bent. Solve to the ball
-					// as an extension of the forearm and recover the wrist along
-					// that line. Iterating the wrist offset can oscillate here.
-					const double Past = Reach.Past[Sd];
-					const FVector Grip = End[0][Sd] + (End[0][Sd] - Mid[0][Sd]).GetSafeNormal() * Past;
-					TwoBone(Shoulder, FMath::Lerp(Grip, Reach.At[Sd], double(W)), UpperArm, ForeArm + Past,
+					// Enter and withdraw through the opening. Keep the wrist a
+					// hand length outside the pocket even with the elbow folded.
+					const FVector Outside = Reach.At[Sd] + Reach.Palm * (Reach.Past[Sd] + 10. * (1 - W));
+					TwoBone(Shoulder, FMath::Lerp(Want, Outside, double(W)), UpperArm, ForeArm,
 						Dc.RotateVector(S.Elbow[Sd]), Mid[0][Sd], End[0][Sd]);
-					End[0][Sd] -= (End[0][Sd] - Mid[0][Sd]).GetSafeNormal() * Past;
 				}
 				// What he holds sits on along the forearm, which is not the line from the
 				// shoulder when the elbow is bent: the wrist is moved until it is on the point.
@@ -285,7 +282,9 @@ void FBbSkeleton::Solve(const FBbStick& S, const FBbReach& Reach, TArray<FTransf
 				// The hand mesh points along the middle knuckle in the bind
 				// pose. Even at a neutral wrist that differs from the ulna.
 				const FVector Fore = (End[0][Sd] - Mid[0][Sd]).GetSafeNormal();
-				const FVector Point = S.Fingers[Sd].GetSafeNormal(1e-6, Fore);
+				const bool bTaking = Sd == 1 && Reach.bTransfer;
+				const FVector Point = bTaking ? FMath::Lerp(Fore, -Reach.Palm, double(Reach.Weight[1])).GetSafeNormal(1e-6, Fore)
+					: S.Fingers[Sd].GetSafeNormal(1e-6, Fore);
 				Turn = FQuat::FindBetweenNormals(Turn.RotateVector(B.Along), Point) * Turn;
 				if (Sd == 0 && !Reach.Palm.IsNearlyZero())
 				{
@@ -296,7 +295,11 @@ void FBbSkeleton::Solve(const FBbStick& S, const FBbReach& Reach, TArray<FTransf
 				}
 				Cs[I] = FTransform(Turn * Ref, End[0][Sd]);
 				OutWrist[Sd] = End[0][Sd];
-				OutHold[Sd] = End[0][Sd] + Fore * BbMotion::BallInHandCm;
+				OutHold[Sd] = End[0][Sd] + (bTaking ? Point : Fore) * BbMotion::BallInHandCm;
+				if (Sd == 0)
+				{
+					Note.Palm = Turn.RotateVector(PalmAxis[Sd]);
+				}
 				break;
 			}
 			case Thigh0:
@@ -1266,8 +1269,11 @@ FBbStick BbMotion::Field(const FFieldIn& In, const FBbSkeleton& Skel, const FBbM
 	{
 		FBbStick Has;
 		Has.ChestFwd = { 0, 1, -0.08 };
-		Has.Wrist[R] = { 15, 25, -26 };
-		Has.Wrist[L] = { -15, 25, -26 };
+		// Leave the leather on the glove side once the bare hand
+		// withdraws. The ready-to-throw grip needs its own space.
+		Has.Wrist[R] = { 6, 25, -19 };
+		Has.Wrist[L] = { -6, 29, -32 };
+		Has.Fingers[L] = { 0.2, 0.1, 1 };
 		Has.Elbow[R] = { -1, -0.2, -0.6 };
 		Has.Elbow[L] = { 1, -0.2, -0.6 };
 		S = Mix(S, Has, FMath::Clamp((double)In.Carry, 0.0, 1.0));
@@ -1300,10 +1306,20 @@ FBbStick BbMotion::Field(const FFieldIn& In, const FBbSkeleton& Skel, const FBbM
 			// Keep the hips off the heels. Fold from the waist instead of
 			// dropping onto the back knee while the free foot swings through.
 			G.Pelvis.Z += 18.0 * Low;
-			G.PelvisFwd.Z = -1.1 * Low;
-			G.PelvisUp.Y = 1.1 * Low;
-			G.ChestFwd.Z -= 0.65 * Low;
+			G.PelvisFwd.Z = -1.65 * Low;
+			G.PelvisUp.Y = 1.65 * Low;
+			G.ChestFwd.Z -= 1.35 * Low;
 		}
+		// Reach across the body with the glove shoulder. The hips stay
+		// more open to the next step, with the spine taking the difference.
+		const double Across = FMath::Clamp(-In.GloveAt.X / 45., -1., 1.);
+		const double ReachTurn = 0.22 + 0.12 * Low + 0.12 * Across;
+		const FQuat HipTurn(FVector::UpVector, -0.4 * ReachTurn);
+		const FQuat ShoulderTurn(FVector::UpVector, ReachTurn);
+		G.PelvisFwd = HipTurn.RotateVector(G.PelvisFwd);
+		G.PelvisUp = HipTurn.RotateVector(G.PelvisUp);
+		G.ChestFwd = ShoulderTurn.RotateVector(G.ChestFwd);
+		G.ChestUp = ShoulderTurn.RotateVector(G.ChestUp);
 		const double Wide = 14.0 + 14.0 * Low;
 		G.Ankle[L] = { Wide, 0, Jump };
 		G.Ankle[R] = { -Wide, -4, Jump };
@@ -1325,6 +1341,10 @@ FBbStick BbMotion::Field(const FFieldIn& In, const FBbSkeleton& Skel, const FBbM
 		// The bare hand beside the glove for a ball in front of him, out of the way otherwise.
 		const double Two = (1.0 - Far) * (1.0 - High);
 		G.Wrist[R] = FMath::Lerp(FVector(-6, 6, -50), FVector(4, 30, -28 - 14 * Low), Two);
+		if (In.bCharging)
+		{
+			G.Wrist[R] = Facing(G.ChestFwd, G.ChestUp).UnrotateVector(FVector(3, 5, -39));
+		}
 		G.Elbow[R] = { -1, -0.3, -0.5 };
 		// The glove's fingers point away from his middle: up above the belt, down below it,
 		// out to the side for a wide one.
@@ -1409,6 +1429,12 @@ FBbStick BbMotion::Field(const FFieldIn& In, const FBbSkeleton& Skel, const FBbM
 				OutReach.Lean = FMath::Max(OutReach.Lean, (float)Stretch);
 			}
 		}
+		// The palm normal, not the finger axis, faces the arriving ball.
+		// Work in figure space so the actor mirror handles either hand.
+		OutReach.Palm = In.Incoming.GetSafeNormal(1e-6, FVector(0, 1, 0));
+		Point = FVector::VectorPlaneProject(Point, OutReach.Palm).GetSafeNormal(1e-6,
+			FVector::VectorPlaneProject(FVector::UpVector, OutReach.Palm).GetSafeNormal(1e-6, FVector(0, 1, 0)));
+		G.Fingers[L] = Point;
 		// What the bend, the turn and the step leave short, the whole of him makes up: he
 		// lunges at one away from him, gets down to one on the ground, leaves his feet for
 		// one overhead. (Not from a stretch at a bag: his foot stays on it.)
@@ -1429,14 +1455,13 @@ FBbStick BbMotion::Field(const FFieldIn& In, const FBbSkeleton& Skel, const FBbM
 				G.Ankle[R].Z += Off;
 			}
 		}
-		// Roll the pocket upright as the glove comes back to the chest.
-		OutPocket = FMath::Lerp(FVector(0, 0.3, 1).GetSafeNormal(), Point, (double)In.Glove).GetSafeNormal();
+		OutPocket = Point;
 		G.Fingers[L] = OutPocket;
 		OutReach.At[L] = In.GloveAt - Point * BallInMittCm;
 		OutReach.Weight[L] = (float)(FMath::Clamp((double)In.Glove, 0.0, 1.0) * (1.0 - Throw));
 		OutReach.bScoop = In.GloveAt.Z < 45.0 && In.Bag == 0.f;
 		const FBbStick Standing = S;
-		S = Mix(S, G, Smooth(0.0, 1.0, In.Glove));
+		S = Mix(S, G, In.bCharging ? In.Glove : Smooth(0.0, 1.0, In.Glove));
 		if (In.StepT >= 0.f && Stretch >= 1.0 && (In.GloveAt - In.BagAt).Size2D() >= 120.0)
 		{
 			// He already secured the throw. Keep the lead shoe planted, lift the
@@ -2261,7 +2286,10 @@ bool FBbPoseProxy::Evaluate(FPoseContext& Output)
 			const int32 M = Container.MakeMeshPoseIndex(I).GetInt();
 			if (Local.IsValidIndex(M))
 			{
-				const float W = Upper.IsValidIndex(M) && !Upper[M] ? Weight * LowerWeight : Weight;
+				// Blending the pelvis with the clip a second time raises
+				// the rendered glove above the ball as the fielder stands up.
+				const float Lower = M == PelvisBone ? FMath::Lerp(LowerWeight, 1.f, Stride.SolvedPelvis) : LowerWeight;
+				const float W = Upper.IsValidIndex(M) && !Upper[M] ? Weight * Lower : Weight;
 				FTransform& Bone = Output.Pose[I];
 				if (W >= 1.f)
 				{
@@ -2325,7 +2353,7 @@ void FBbPoseProxy::GroundStride(FPoseContext& Output)
 		// The walk clips barely lift the toe compared with a sprint.
 		// Release their anchor early enough to plant the next step.
 		const double Off = Stride.Gait == 2 ? 8.0 : 4.0;
-		if (Raw.Z > Off || Raw.Z < -12)
+		if (Raw.Z > Off || (Raw.Z < -12 && Stride.SolvedPelvis <= 0.f))
 		{
 			Contact.bDown = false;
 			continue;
@@ -2359,6 +2387,10 @@ void FBbPoseProxy::GroundStride(FPoseContext& Output)
 		// Blending bent and extended legs can put the toe below the
 		// surface even if both source poses individually clear it.
 		Target.Z = FMath::Max(Target.Z, Clearance * Smooth(0.0, 1.0, Clip));
+		if (Stride.SolvedPelvis > 0.f)
+		{
+			Target.Z = FMath::Max(Target.Z, Raw.Z - Ankle.Z + 7.5);
+		}
 		const FVector Span = Target - Hip, Sole = Raw - Ankle;
 		const double Length = A + B - 0.35;
 		FQuat Roll = FQuat::Identity;
