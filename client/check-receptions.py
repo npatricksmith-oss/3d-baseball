@@ -19,10 +19,15 @@ def check(path):
             samples[play, agent][tag].append({
                 k: float(v) for k, v in re.findall(r"(\w+)=([-\d.]+)", rest)
             })
-    expected = {(51001, 112): "0x189", (58186, 89): "0x086",
-                (67906, 31): "0x185", (7855, 26): "0x086"}
+    grounders = {(51001, 112): "0x189", (58186, 89): "0x086", (67906, 31): "0x185",
+                 (7855, 113): "0x085", (7855, 44): "0x188", (58186, 28): "0x184",
+                 (67906, 17): "0x087"}
+    expected = {**grounders, (7855, 26): "0x086"}
+    rollers = set()
     for seed, play in re.findall(r"loaded seed=(\d+) play=(\d+)", log):
         target = expected.get((int(seed), int(play)))
+        if (int(seed), int(play)) in grounders:
+            rollers.add((play, target))
         if target and not samples[play, target]["RECEPTION"]:
             sys.exit(f"{seed}/{play} missing reception for {target}")
     checked = 0
@@ -42,8 +47,8 @@ def check(path):
             sys.exit(f"{name} pointed fingertips into the arrival: {catch}")
         if any(p["close"] > .05 for p in poses if p["t"] <= 0) or at(.07)["close"] < .9:
             sys.exit(f"{name} must close after contact")
-        if (play, agent) in {("112", "0x189"), ("89", "0x086"), ("31", "0x185")}:
-            if catch["line_cm"] > 1:
+        if (play, agent) in rollers:
+            if catch["line_cm"] > 1 or any(p["line_cm"] > 1 for p in poses if p["t"] == 0):
                 sys.exit(f"{name} missed the incoming grounder: {catch}")
             if not group["PICKUP"] or catch["y"] < 20 or catch["z"] > 12 or at(-.10)["z"] > 25:
                 sys.exit(f"{name} did not field low and in front: {catch}")

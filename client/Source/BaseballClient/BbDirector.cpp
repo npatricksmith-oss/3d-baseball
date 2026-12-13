@@ -4197,6 +4197,20 @@ void ABbDirector::PoseFigure(int32 Slot, const BbActor& A, const BbFrame& Frame,
 			// He turns to throw where the ball is going.
 			WantYaw = In.ThrowYaw;
 		}
+		else if (!bReset && In.bHolds && !In.bCatch && IsOutfielder(A.agent))
+		{
+			// When he has time after the exchange, open toward the
+			// target on the gather step, before replacing the lead foot.
+			for (const FThrowNote& Throw : Throws)
+			{
+				const float Until = Throw.ReleaseAt - PlayTime;
+				if (Throw.Agent == A.agent && Throw.bHop && Until > 0.f && Until <= 0.67f)
+				{
+					WantYaw = Throw.Yaw;
+					break;
+				}
+			}
+		}
 		else if (bSettle && In.CatchDt < 0.f && (ToUE(Frame.ball) - Foot).SizeSquared2D() > 900.0)
 		{
 			WantYaw = (ToUE(Frame.ball) - Foot).Rotation().Yaw;
@@ -4217,7 +4231,7 @@ void ABbDirector::PoseFigure(int32 Slot, const BbActor& A, const BbFrame& Frame,
 		: EasedYaw;
 	// A relay can reverse the heading. A turn proportional to the
 	// whole remaining angle snaps the torso around in the first frame.
-	if (St.Motion == 4 && SimDt > 0 && (In.bCatch || In.bThrow))
+	if (St.Motion == 4 && SimDt > 0 && (In.bCatch || In.bThrow || (In.bHolds && !bReset)))
 	{
 		const float Delta = FMath::Abs(FRotator::NormalizeAxis(In.ThrowYaw - PreviousYaw));
 		const float Rate = In.bThrow ? FMath::Max(490.f, Delta / FMath::Max(0.09f, -In.ThrowT - 0.13f)) : 410.f;
@@ -4356,7 +4370,10 @@ void ABbDirector::PoseFigure(int32 Slot, const BbActor& A, const BbFrame& Frame,
 	FVector At = Foot + FVector(St.Off.X, St.Off.Y, 0.0);
 	if (In.Pickup)
 	{
-		const double Set = FMath::SmoothStep(-0.45f, -0.025f, In.CatchDt) * (1.f - FMath::SmoothStep(0.065f, 0.345f, In.CatchDt));
+		// The throw's drive foot has its own world-space plant. Return
+		// the hips to that route before the rear knee runs out of reach.
+		const float Exit = In.Steps ? FMath::Clamp(In.CatchDt - In.ThrowT - 0.28f, 0.16f, 0.345f) : 0.345f;
+		const double Set = FMath::SmoothStep(-0.45f, -0.025f, In.CatchDt) * (1.f - FMath::SmoothStep(0.065f, Exit, In.CatchDt));
 		At += In.Pickup->StanceShift * Set;
 	}
 	const double GroundAtFoot = Park->GroundZ(A.pos[0], A.pos[1]);
