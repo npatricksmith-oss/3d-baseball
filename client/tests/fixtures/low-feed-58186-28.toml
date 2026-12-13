@@ -1,0 +1,12 @@
+# Generated with bb_game_advance at 660dac9e for the underhand feed regression.
+seed = 58186
+play = 28
+commit = "660dac9e"
+timeline = "low-feed-58186-28.timeline"
+inning = 1
+half = "top"
+outs = 1
+count = "2-2"
+score = "away 2, home 0"
+bases = 7
+timeline_md5 = "cb32315f6d50c0b72f50c8e4d4658f08"

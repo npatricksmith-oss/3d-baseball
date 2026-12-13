@@ -18,6 +18,12 @@ def check(path):
         sys.exit(f"No contacts in {path}")
     for agent, rows in by_throw.items():
         play = int(rows[0]["play"])
+        if play == 28 and agent == "0x184":
+            if not rows[0]["flip"] or "from_z_cm=89" not in log:
+                sys.exit("Low force feed was not an underhand flip")
+            release = re.search(r"BB_LETGO play=28 agent=0x184 .*?hand_off=([.0-9]+)", log)
+            if not release or float(release[1]) > 1:
+                sys.exit("Lost low feed at release")
         if play == 44 and agent == "0x188":
             if not any(p["hop"] and p["z"] > 2 and p["rz"] > 2 for p in rows):
                 sys.exit("No airborne replacement step before long throw")
