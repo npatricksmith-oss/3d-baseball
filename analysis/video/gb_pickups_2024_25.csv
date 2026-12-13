@@ -1,0 +1,35 @@
+id,game_pk,ab,ev,la,statcast_ft,pickup_s,quality,note
+c00,776996,15,101.4,-2,259,3.58,coarse,cut 0.05 s after
+c03,778007,8,100.9,4,279,4.0,coarse,ball near fielder from 3.2; may be bobble
+c06,745549,55,100.5,5,203,3.2,coarse,contact from frames (+0.80 after audio)
+c08,746047,60,104.0,-4,276,4.07,fine,
+c11,777827,46,110.4,-8,281,4.0,fine,
+c12,776926,77,99.9,3,184,3.5,coarse,far camera
+c13,747177,36,110.1,5,256,3.6,coarse,far camera
+c15,777783,18,106.7,5,278,3.65,coarse,
+c17,778027,74,104.2,-10,238,3.38,fine,
+c18,777945,23,104.9,-4,232,3.25,fine,
+c19,776655,16,104.0,4,281,3.5,coarse,
+c20,745134,79,101.6,-6,268,3.50,fine,
+c22,776935,41,98.7,-5,290,3.20,fine,
+c24,777943,5,102.0,5,197,3.50,fine,
+c27,746044,28,102.1,3,123,3.2,coarse,Statcast depth wrong
+c28,746284,22,109.6,-5,228,3.88,fine,
+d00,746208,27,88.3,-1,253,4.25,coarse,
+d01,745884,67,91.1,-8,233,4.35,coarse,
+d02,746311,78,88.4,2,247,4.0,coarse,cut 0.25 s after
+d03,777725,56,85.0,0,225,3.3,coarse,
+d09,745225,51,94.5,2,236,3.7,coarse,
+d10,744833,68,84.2,1,249,4.6,coarse,
+d12,777233,57,91.6,3,232,3.8,coarse,
+d16,745301,59,92.0,2,235,4.0,coarse,
+c01,777864,60,101.2,-4,278,>3.2,cut,camera cut before pickup
+c02,777719,72,111.0,-4,297,>2.9,cut,camera cut before pickup
+c04,778090,70,105.8,-2,227,>3.1,cut,camera cut before pickup
+c05,746027,60,100.2,1,266,>2.75,cut,camera cut before pickup
+c09,746881,32,98.1,4,219,>3.2,cut,camera cut before pickup
+c14,746271,18,101.5,-6,228,>2.9,cut,camera cut before pickup
+c16,747177,17,102.6,-1,253,>2.9,cut,camera cut before pickup
+c21,776664,45,99.9,0,166,>3.3,cut,camera cut before pickup
+c25,745101,19,110.4,1,293,>2.9,cut,camera cut before pickup
+d07,777131,34,81.7,-6,232,>3.75,cut,camera cut before pickup
