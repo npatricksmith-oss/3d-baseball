@@ -320,6 +320,7 @@ On an uncaught foul, every runner returns to the base occupied at the time of th
 
 Designed fully in M5. Fixed now:
 - A **stolen-base attempt** is a runner leaving their base toward the next one with the pitcher's commitment to the plate (or earlier) and no batted ball. The rules engine records attempts from `BaseLeft` timing; scoring is §10.4.
+- *Built 2026-12-13 (`PlayState::Steal`):* a `BaseLeft` from a runner's own base while the pitch is being judged marks him as leaving with the pitch (`PitchState::left`). If the pitch is not put in play, is not a foul, and does not award him the base (ball four or a hit batter with him forced), he is still running when the call is made: the play becomes `Steal`. He is safe on a `BaseTouched` of the base ahead (`RunnerAdvanced`, cause `Steal`), out on a `TagContact` by a fielder holding the ball (`RunnerOut`, kind `Tag`, at the base ahead), and stays on a `BaseTouched` of the base he left or at a `PlayEndCheck`. A pitch that ended the plate appearance (strike three) holds the next one until the steal is settled; a third out on the steal ends the half, and a plate appearance the pitch did not end continues (its batter leads off the next inning).
 - **Balks** are judged only from discrete pitcher-motion facts (`PitcherOnRubber`, a pickoff feint flag, a stop in the set position). The pitcher agent never balks by accident in v1; balks exist only if the M5 pickoff model can produce illegal motions.
 - **Pickoffs** are tags (§5.5).
 

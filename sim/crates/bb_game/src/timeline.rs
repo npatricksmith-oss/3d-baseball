@@ -190,7 +190,7 @@ pub fn encode(step: &PitchStep, st: &RulesState, rosters: &crate::roster::Roster
     let t_after = if step.batted.is_none() { t_pitch_end } else { t_end } + 0.4;
     for e in &step.rules_events {
         let bb_rules::Event::RunnerAdvanced { runner, from, to, cause } = e else { continue };
-        if *cause == bb_rules::AdvanceCause::OnPlay || to <= from {
+        if matches!(cause, bb_rules::AdvanceCause::OnPlay | bb_rules::AdvanceCause::Steal) || to <= from {
             continue;
         }
         let t_jog = match cause {
@@ -692,7 +692,7 @@ mod tests {
         loop {
             // What each runner chose before the pitch: a forced runner with two out and a full
             // count goes with it (agent-models §6.1, "Going on the pitch"); checked apart.
-            let going = crate::live::pitch_moves(&game.st);
+            let going = game.pitch_moves();
             let bases = game.st.bases;
             let Some(step) = game.step_pitch() else { break };
             let bytes = encode(&step, &game.st, &game.rosters);
@@ -711,11 +711,13 @@ mod tests {
                     .map(|k| (k.t() as f64, bb_math::Vec3::new(k.p().x() as f64, k.p().y() as f64, k.p().z() as f64)))
                     .collect();
                 assert!(knots.windows(2).all(|w| w[1].0 > w[0].0), "play {}: knots out of order", step.play);
-                // He stands at his lead until after the pitcher has committed to the plate.
+                // He stands at his lead until after the pitcher has committed to the plate, or,
+                // going with the pitch, until the pitcher's first move.
                 let first_move = knots.windows(2).find(|w| (w[1].1 - w[0].1).norm() > 1e-6).map(|w| w[0].0);
                 assert!((knots[0].1 - *standing).norm() < 1e-3, "play {}: the track starts off his lead", step.play);
-                assert!(first_move.is_some_and(|t| t >= -sh.commit_s + 0.1), "play {}: he moved at {first_move:?} s", step.play);
                 let base = bases.iter().position(|b| *b == Some(*id)).map(|i| i + 1).unwrap();
+                let earliest = if going[base] == bb_agents::running::OnThePitch::Go { sh.steal_go_s - 1e-6 } else { -sh.commit_s + 0.1 };
+                assert!(first_move.is_some_and(|t| t >= earliest), "play {}: he moved at {first_move:?} s", step.play);
                 if going[base] == bb_agents::running::OnThePitch::Go {
                     // Going, he is at a run by the time the pitch reaches the plate.
                     let t_plate = step.pitch_flight.last().t.min(t_c.unwrap_or(f64::INFINITY));

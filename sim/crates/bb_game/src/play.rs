@@ -88,11 +88,17 @@ pub fn tag_extra_at(base: u8) -> f64 {
 /// leaderboard (Baseball Savant, 2026 as displayed; docs/calibration/2026-11-14-sources.md),
 /// which is each player's mean over his max-effort throws (the top 1% at first base, 5% for other infielders, 10% for outfielders), at the
 /// release point. Indexed P0 C1 1B2 2B3 3B4 SS5 LF6 CF7 RF8. `None`: the leaderboard has no
-/// pitcher, and catchers are on a separate one, so those two keep [`ARM_UNSOURCED_MPS`]. For an
+/// pitcher (he keeps [`ARM_UNSOURCED_MPS`]), and catchers are on a separate one ([`CATCHER_ARM_MPH`]). For an
 /// infielder the conversion is only the unit change; an outfielder's full-effort mean sits under
 /// it ([`arm_strength_50_mps`]; agent-models §10, "Arm strength by position").
-pub const ARM_MEAN_MPH: [Option<f64>; 9] = [None, None, Some(79.3), Some(79.1), Some(84.9), Some(86.1), Some(87.4), Some(89.6), Some(90.7)];
-/// `ArmStrength` of a pitcher or catcher at grade 50, m/s [E]: the infield value used before
+pub const ARM_MEAN_MPH: [Option<f64>; 9] = [None, Some(CATCHER_ARM_MPH), Some(79.3), Some(79.1), Some(84.9), Some(86.1), Some(87.4), Some(89.6), Some(90.7)];
+/// A grade-50 catcher's `ArmStrength`, mph [S]: the mean release speed of his throws on
+/// stolen-base attempts, Statcast Catcher Throwing leaderboard 2026, 72 catchers weighted by
+/// attempts, 79.7 mph (`analysis/statcast/catcher_throwing.py`). A throw on a steal is his
+/// full-effort throw, so its mean is his `ArmStrength` itself (the Pop Time leaderboard's
+/// "max effort" figure, his hardest throws only, is 82.6 mph for 2024).
+pub const CATCHER_ARM_MPH: f64 = 79.7;
+/// `ArmStrength` of a pitcher at grade 50 (and of a catcher before [`CATCHER_ARM_MPH`]), m/s [E]: the infield value used before
 /// the positional means, with no measured replacement.
 pub const ARM_UNSOURCED_MPS: f64 = 36.0;
 

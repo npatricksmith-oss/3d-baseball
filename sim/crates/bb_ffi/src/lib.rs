@@ -1073,7 +1073,7 @@ mod tests {
         loop {
             // A forced runner with two out and a full count goes with the pitch (agent-models
             // §6.1): his run is not a shuffle, so the shuffle's bound below is not his.
-            let going = bb_game::live::pitch_moves(&game.st);
+            let going = game.pitch_moves();
             let runners_going: Vec<u16> = game.st.bases.iter().enumerate().filter(|(i, b)| b.is_some() && going[i + 1] == bb_agents::running::OnThePitch::Go).map(|(_, b)| b.unwrap()).collect();
             let Some(step) = game.step_pitch() else { break };
             let bytes = bb_game::timeline::encode(&step, &game.st, &game.rosters);
