@@ -1,5 +1,7 @@
 # Player visuals: figures, motions, kit
 
+[Watch the 25-second motion review](media/motion-review.mp4) for fielding, throwing, baserunning and pitching at half speed.
+
 **Status:** plan agreed with the owner 2026-11-15 (seven questions, Q15–Q21, all as recommended; §1). All seven steps are built (§6–§12): the figure, the kit, the delivery and the catcher, the swing, throws and catches in the field, the slide and the dive, and the other people. The plan is complete. This is the second part of the graphics stage, after [the park](park-visuals.md) and before [the HUD](hud.md).
 
 ## 1. Decisions (owner, 2026-11-15)
