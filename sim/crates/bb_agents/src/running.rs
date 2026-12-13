@@ -298,11 +298,27 @@ pub struct StealParams {
     pub slide_s: f64,
     /// His foot is on the bag this far short of its centre, m (the live play's 0.3 m).
     pub on_bag_m: f64,
+    /// σ of the pitcher's time from his first move to the release, from pitch to pitch, s
+    /// [S, weak]: Thorburn (Baseball Prospectus, "Raising Aces: Police and Thieves", 2014)
+    /// times stretch deliveries, leg lift to foot strike, by stopwatch from video: one
+    /// pitcher's pitches fall within a 0.05 s range (1.00–1.05, 0.85–0.90, 0.60–0.65 s), the
+    /// stopwatch's error included; pitchers who mix a slide step and a lift spread 0.10–0.20 s.
+    /// An average pitcher's σ is taken as half the common range, 0.025 s. Pitchers' own mean
+    /// times differ far more (0.60–1.05 s) but that is player variety (ratings, later).
+    pub delivery_sigma_s: f64,
+    /// σ of the runner's start against the pitcher's first move, from pitch to pitch, s
+    /// [E, fitted to Statcast]: so that the sim's steal attempts spread in the ground the
+    /// runner gains by the catch as MLB's do. Statcast Catcher Throwing, 2023–26, 9,114
+    /// attempts: the runner's distance from second at the catch varies by 3.04 ft; his lead
+    /// (about 1.5 ft) and his speed (1.07 ft/s, about 0.9 ft) taken out, his timing leaves
+    /// about 2.5 ft, which 0.09 s gives (with the delivery spread and the pitches' own
+    /// flight times; note `docs/calibration/2026-12-13-runner-jump.md`).
+    pub jump_sigma_s: f64,
 }
 
 impl Default for StealParams {
     fn default() -> Self {
-        Self { pitch_flight_s: 0.43, exchange_s: 0.64, throw_flight_s: 1.27, arm_mph: 79.7, arm_misread_mph: 2.5, tag_s: 0.32, slide_s: 0.10, on_bag_m: 0.3 }
+        Self { pitch_flight_s: 0.43, exchange_s: 0.64, throw_flight_s: 1.27, arm_mph: 79.7, arm_misread_mph: 2.5, tag_s: 0.32, slide_s: 0.10, on_bag_m: 0.3, delivery_sigma_s: 0.025, jump_sigma_s: 0.09 }
     }
 }
 

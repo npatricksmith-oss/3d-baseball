@@ -376,6 +376,10 @@ impl Game {
         // full count; the runner alone on first sent on a full count with fewer out), from the
         // same state before the pitch.
         let going = crate::live::pitch_moves(st, seed, play, &leads, self.runner_speed);
+        // Each runner's first step if he goes: the pitcher's first move on this pitch and his
+        // timing of it.
+        let steal_go = crate::live::steal_starts(st, seed, play);
+        let shuffle_of = |base: u8| bb_agents::running::ShuffleParams { steal_go_s: steal_go[base as usize], ..shuffle };
         if record {
             let fside = 1 - side as u16;
             let home = crate::play::home_positions_for(mu.batter.bats, st.bases[0].is_some(), st.bases[1].is_some(), st.outs);
@@ -405,7 +409,7 @@ impl Game {
         for (i, r) in bases_before.iter().enumerate() {
             if let Some(id) = *r {
                 if going[i + 1] == bb_agents::running::OnThePitch::Go {
-                    facts.push(Input::BaseLeft { t: shuffle.steal_go_s, agent: id, base: i as u8 + 1 });
+                    facts.push(Input::BaseLeft { t: steal_go[i + 1], agent: id, base: i as u8 + 1 });
                 }
             }
         }
@@ -479,7 +483,7 @@ impl Game {
                     primary_s: primary(from),
                     v_max: (self.runner_speed)(id),
                     tau: bb_agents::running::LEAGUE_TAU_S,
-                    shuffle,
+                    shuffle: shuffle_of(from),
                     t_catch: t_plate,
                     t_cover_go: t_plate + crate::play::IF_REACTION_S,
                 });
@@ -534,7 +538,7 @@ impl Game {
             // forward (world truth, read with each fielder's error, agent-models §5.10).
             let swing_lead = rec.swing.map(|s| t_plate - s.t_start());
             let out = crate::live::simulate_live(
-                &crate::live::LiveInput { env: &mu.env, field: &self.field, ball, t_contact: t_c, runners, fielders, fattrs: self.fattrs[fside as usize], batter_box: { let p = mu.template.pivot(&mu.batter); bb_math::Vec3::new(p.x, p.y, 0.0) }, bats: mu.batter.bats, pitch_x: rec.plate.map(|p| p.x).or(Some(ball.r.x)), bat_yaw, swing_lead, seed, play, record, runner_start: crate::live::RunnerStartParams { sizes: Some(leads), shuffle, going: Some(going) }, tag_up: Default::default(), advance: self.advance, of_home: None },
+                &crate::live::LiveInput { env: &mu.env, field: &self.field, ball, t_contact: t_c, runners, fielders, fattrs: self.fattrs[fside as usize], batter_box: { let p = mu.template.pivot(&mu.batter); bb_math::Vec3::new(p.x, p.y, 0.0) }, bats: mu.batter.bats, pitch_x: rec.plate.map(|p| p.x).or(Some(ball.r.x)), bat_yaw, swing_lead, seed, play, record, runner_start: crate::live::RunnerStartParams { sizes: Some(leads), shuffle, going: Some(going), steal_go: Some(steal_go) }, tag_up: Default::default(), advance: self.advance, of_home: None },
                 st,
             );
             let first_touch = out.facts.iter().find_map(|f| match f {
@@ -623,13 +627,13 @@ impl Game {
                 if let Some(race) = steal_races.iter().find(|r| r.runner == id) {
                     // Stealing: his run on to the bag, or to where the tag met him.
                     let t_stop = if race.safe { race.t_touch } else { race.t_tag };
-                    let mut track = crate::live::shuffle_track(base, primary(base), &shuffle, going[base as usize], (self.runner_speed)(id), t_stop);
+                    let mut track = crate::live::shuffle_track(base, primary(base), &shuffle_of(base), going[base as usize], (self.runner_speed)(id), t_stop);
                     let last = track.last().unwrap().1;
                     track.push((t_stop + 0.6, last));
                     viz.actors.push((id, track));
                     continue;
                 }
-                viz.actors.push((id, crate::live::take_track(base, primary(base), &shuffle, going[base as usize], (self.runner_speed)(id), t_seen, !awarded)));
+                viz.actors.push((id, crate::live::take_track(base, primary(base), &shuffle_of(base), going[base as usize], (self.runner_speed)(id), t_seen, !awarded)));
             }
         }
         if record {

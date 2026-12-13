@@ -716,7 +716,14 @@ mod tests {
                 let first_move = knots.windows(2).find(|w| (w[1].1 - w[0].1).norm() > 1e-6).map(|w| w[0].0);
                 assert!((knots[0].1 - *standing).norm() < 1e-3, "play {}: the track starts off his lead", step.play);
                 let base = bases.iter().position(|b| *b == Some(*id)).map(|i| i + 1).unwrap();
-                let earliest = if going[base] == bb_agents::running::OnThePitch::Go { sh.steal_go_s - 1e-6 } else { -sh.commit_s + 0.1 };
+                let earliest = if going[base] == bb_agents::running::OnThePitch::Go {
+                    // The pitcher's first move and the runner's timing of it vary from pitch to
+                    // pitch (`live::steal_starts`), each within its truncated spread.
+                    let sp = bb_agents::running::StealParams::default();
+                    sh.steal_go_s - bb_agents::motor::TRUNC_SIGMA * (sp.delivery_sigma_s + sp.jump_sigma_s) - 1e-6
+                } else {
+                    -sh.commit_s + 0.1
+                };
                 assert!(first_move.is_some_and(|t| t >= earliest), "play {}: he moved at {first_move:?} s", step.play);
                 if going[base] == bb_agents::running::OnThePitch::Go {
                     // Going, he is at a run by the time the pitch reaches the plate.

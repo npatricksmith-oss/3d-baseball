@@ -930,6 +930,9 @@ pub struct RunnerStartParams {
     /// What each base's runner does on the pitch (shuffle or go); `None`: each decides from
     /// the rules state before the pitch (`pitch_moves`).
     pub going: Option<[bb_agents::running::OnThePitch; 4]>,
+    /// Each base's runner's first step if he goes with this pitch, s from the release (index 0
+    /// unused); `None`: from the pitch's draws (`steal_starts`).
+    pub steal_go: Option<[f64; 4]>,
 }
 
 /// What each runner does on this pitch (agent-models §6.1, "Going on the pitch", "The
@@ -955,6 +958,10 @@ pub fn pitch_moves(st: &RulesState, seed: u64, play: u32, leads: &[bb_agents::ru
         let sp = StealParams::default();
         let sh = bb_agents::running::ShuffleParams::default();
         let lead = bb_agents::running::primary_lead_m(1, leads[1]);
+        // He decides before the pitch, on the typical delivery and his typical jump: neither
+        // this pitch's delivery time nor his jump on it (`steal_starts`) is known to him yet
+        // (note 2026-12-13-runner-jump §4: deciding on a felt jump gave 3–5 times MLB's
+        // attempts).
         let margin = sp.margin_s(sh.steal_go_s, lead, speed_of(id), bb_agents::running::LEAGUE_TAU_S, steal_arm_misread(st, seed, id));
         let bat = if st.half == bb_rules::Half::Top { 0 } else { 1 };
         let runs = |side: usize| st.runs_by_inning[side].iter().map(|&x| x as i32).sum::<i32>();
@@ -964,6 +971,32 @@ pub fn pitch_moves(st: &RulesState, seed: u64, play: u32, leads: &[bb_agents::ru
     }
     out
 }
+
+/// The steal starts on this pitch (agent-models §6.1, "The steal"): each base's runner's first
+/// step if he goes with the pitch, s from the release (index 0 unused). The pitcher's first
+/// move comes `ShuffleParams::steal_go_s` before the release, give or take his pitch-to-pitch
+/// spread (`StealParams::delivery_sigma_s`; `Purpose::AgentPolicy`, the pitcher's id,
+/// sub-index [`DELIVERY_SUB`]), and each runner times that move with his own error
+/// (`jump_sigma_s`; his id, [`JUMP_SUB`]; positive: late).
+pub fn steal_starts(st: &RulesState, seed: u64, play: u32) -> [f64; 4] {
+    let sp = bb_agents::running::StealParams::default();
+    let sh = bb_agents::running::ShuffleParams::default();
+    let k = bb_agents::motor::TRUNC_SIGMA;
+    let fside: u16 = if st.half == bb_rules::Half::Top { 1 } else { 0 };
+    let pitcher = (fside << 8) | 0x80 | 1;
+    let slow = sp.delivery_sigma_s * rng(seed, play, pitcher, Purpose::AgentPolicy, DELIVERY_SUB).truncated_normal(k);
+    let mut start = [sh.steal_go_s - slow; 4];
+    for base in 1..=3usize {
+        let Some(id) = st.bases[base - 1] else { continue };
+        start[base] += sp.jump_sigma_s * rng(seed, play, id, Purpose::AgentPolicy, JUMP_SUB).truncated_normal(k);
+    }
+    start
+}
+
+/// Sub-index of the pitcher's delivery-time draw in his `AgentPolicy` stream (`steal_starts`).
+pub const DELIVERY_SUB: u32 = 4;
+/// Sub-index of a runner's jump draw in his `AgentPolicy` stream (`steal_starts`).
+pub const JUMP_SUB: u32 = 4;
 
 /// A runner's misread of the fielding team's catcher's arm, mph (agent-models §6.1, "The
 /// steal"): drawn once a game for each runner and catcher (`Purpose::AgentPolicy`, the
@@ -12335,6 +12368,7 @@ impl<'a> Sim<'a> {
             let runners = &self.inp.runners;
             pitch_moves(self.st, self.inp.seed, self.inp.play, &sizes, |id| runners.iter().find(|x| x.id == id).map(|x| x.speed).unwrap_or(bb_agents::running::LEAGUE_TOP_SPEED_MPS))
         });
+        let steal_go = self.inp.runner_start.steal_go.unwrap_or_else(|| steal_starts(self.st, self.inp.seed, self.inp.play));
         let contact = self.inp.t_contact;
         for (k, r) in self.r.iter_mut().enumerate() {
             r.goal = r.start + 1;
@@ -12342,6 +12376,7 @@ impl<'a> Sim<'a> {
                 continue;
             }
             let on = going[r.start as usize];
+            let sh = bb_agents::running::ShuffleParams { steal_go_s: steal_go[r.start as usize], ..sh };
             let (gain, v) = sh.motion(on, contact, r.vmax, r.tau);
             let primary = primary_s(r.start, sizes[r.start as usize]);
             r.s = primary + gain;
