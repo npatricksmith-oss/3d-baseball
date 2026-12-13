@@ -28,9 +28,9 @@ Running:
 
 Fielding and throwing:
 - [ ] After an out from deep outfield, throws should hit a cutoff person.
-- [~] A. When fielding on the run, fielders should plant their foot before the throw, otherwise a throwing penalty. *The sim already makes a throw slower and wilder when his feet are not under him; the motion does not show a plant yet, and how often they skip it is your saved plays 56, 107, 142, 32 below.*
+- [~] A. When fielding on the run, fielders should plant their foot before the throw, otherwise a throwing penalty. *The sim already makes a throw slower and wilder when his feet are not under him; the motion now shows a drive step and plant (2026-12-12). How often they skip it is your saved plays 56, 107, 142, 32 below.*
 - [ ] B. Throwing across the body means a slight throwing penalty.
-- [ ] C. A good throw is plant or step, then throw. *(The throwing motion.)*
+- [x] C. A good throw is plant or step, then throw. *2026-12-12: Set throws plant on the lead leg, running feeds step along the route, and long outfield throws with time to set add a crow hop. Replay checks cover 67906/31, 58186/89, 7855/44 and 113.*
 - [~] D. Throws from deep in the outfield would generally not be exactly on target every time. Throws move fielders off the base, and may hit the ground or force the fielder to move. *Throws already scatter by the thrower's accuracy, receivers leave the bag or take a hop when they must, and a short throw bounces. Whether the scatter is as large as real outfield throws is unchecked.*
 
 # General
@@ -159,7 +159,7 @@ Fielding:
 - [~] 83. the outfielder who will make the play seems to circle and spin unrealistically for a second before moving towards the ball landing zone. *Partly 2026-11-30: he no longer spins on screen (he faces where he will catch it); his steps still wander a little because the game's own route loops, which is a later game-code job.*
 - [~] 83. the outfielder had to jump up to catch an easy fly ball. This would be unrealistic. with no one on base he would lazily and easily catch the ball. *Partly 2026-11-30: he rises on his toes instead of jumping; the game still has him catch it at the top of his reach instead of at chest height, a later game-code job.*
 - [~] 86. 2nd basemen gives up on the play too soon. *Partly 2026-12-01 (your Q84): middle infielders no longer lean toward second at contact on almost every ball; he leans only where his reads point. Left: an infielder still stops dead when he judges the ball just past his dive ("keep after it", a later job).*
-- [~] 89. animation for the throwing on the run doesn't seem right. SS would scoop up the ball and quickly toss to the 2nd basemen for an double play attempt *Partly 2026-12-01: the game now flips a short feed underhand, low and soft, and sooner. Left: the figure still draws it as a snap throw (laptop work).*
+- [~] 89. animation for the throwing on the run doesn't seem right. SS would scoop up the ball and quickly toss to the 2nd basemen for an double play attempt *Partly 2026-12-01: the game now flips a short feed underhand, low and soft, and sooner. Updated 2026-12-12: the figure follows a low release underhand. The saved 58186/89 timeline has a 1.80 m release and now shows the shortstop stepping through the high feed. A live low flip still needs visual review.*
 - [x] 89. 2nd baseman doesn't attempt a throw for double play. maybe he decided the runner is too fast?? But the ball was hit fast enough and in a location where real MLB players would go for double play. *Done 2026-12-01: on a close double play that risks nothing he now throws on a much smaller chance (10%, was 30%).*
 - [x] 89. Right fielder should come in towards the infield directly to back up throw from SS to 2B. That's his job on infield plays like this. *Done 2026-12-01.*
 - [x] 89. Pitcher freezes then backs up throw from SS to 2B when he should backup throw to 1B (though the throw never comes.) *Done 2026-12-01: with runners on he backs up first from the first call.*

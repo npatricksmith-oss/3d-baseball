@@ -105,7 +105,7 @@ public:
 	struct FSolveNote
 	{
 		/** Solved joints in figure space for the delivery strip. */
-		FVector Elbow[2], Hip[2], Knee[2];
+		FVector Elbow[2], Hip[2], Knee[2], Ankle[2];
 		FVector Shift = FVector::ZeroVector;
 		double KneeDeg[2]{ 0, 0 }, ElbowDeg[2]{ 0, 0 };
 		/** How far each foot falls short of where the pose wants it (the leg is too short), cm. */
@@ -254,6 +254,7 @@ namespace BbMotion
 		 *  from the chest, square to the target, no turn side on or wind-up): 0 the full
 		 *  throw to 1 the toss. */
 		float Quick = 0.f;
+		bool bFlip = false;
 		/** What he is watching. */
 		FVector Look = FVector(0, 1000, 150);
 		/** How much the legs and hips are the pose's (1, standing) or the clip's (0, running);

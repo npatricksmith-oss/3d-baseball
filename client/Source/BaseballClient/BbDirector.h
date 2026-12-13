@@ -265,6 +265,7 @@ private:
 	/** What PoseFigure knows beyond the frame: the client's own plan for a staged move, and
 	 *  a throw whose release time is known (so its clip phase never depends on which frames
 	 *  happened to be drawn). */
+	struct FThrowNote;
 	struct FPoseInput
 	{
 		/** Between pitches: posed from the planned move, not from measured speed. */
@@ -293,6 +294,7 @@ private:
 		bool bThrowFrom = false;
 		FVector ThrowFrom = FVector::ZeroVector;
 		float ThrowQuick = 0.f;
+		const FThrowNote* Steps = nullptr;
 		/** A catch of his near in time: seconds since it (negative before), and where the
 		 *  ball is as he takes it. */
 		bool bCatch = false;
@@ -378,6 +380,10 @@ private:
 		/** How much of a quick toss it is (BbMotion::FFieldIn::Quick): 1 for a feed of
 		 *  QuickNearCm or less to the next man to take the ball, none from QuickFarCm. */
 		float Quick = 0.f;
+		// World positions on his recorded route, independent of frame rate and yaw.
+		FVector Gather, Drive, Plant, Recover;
+		bool bSteps = false, bHop = false, bFlip = false;
+		float Run = 0.f;
 	};
 	TArray<FThrowNote> Throws;
 	static constexpr float QuickNearCm = 1200.f;

@@ -279,6 +279,7 @@ void FBbSkeleton::Solve(const FBbStick& S, const FBbReach& Reach, TArray<FTransf
 				Note.KneeDeg[Sd] = BendDeg(Hip, Mid[1][Sd], End[1][Sd]);
 				Note.Hip[Sd] = Hip;
 				Note.Knee[Sd] = Mid[1][Sd];
+				Note.Ankle[Sd] = End[1][Sd];
 				Note.LegShort[Sd] = (S.Ankle[Sd] - End[1][Sd]).Size();
 				break;
 			}
@@ -1385,6 +1386,19 @@ FBbStick BbMotion::Field(const FFieldIn& In, const FBbSkeleton& Skel, const FBbM
 		if (Quick > 0.0)
 		{
 			Th = Mix(Th, Through(QuickKeys(), In.ThrowT), Quick);
+		}
+		if (In.bFlip)
+		{
+			// Low force feed: pendulum from behind the thigh through the
+			// recorded waist-high release. Finish palm up toward the receiver.
+			const double T = In.ThrowT;
+			const double Swing = Smooth(-0.18, 0.15, T);
+			const double W = Smooth(-0.38, -0.16, T) * (1 - Smooth(0.15, 0.40, T));
+			Th.Wrist[R] = FMath::Lerp(Th.Wrist[R], FVector(-6, -26 + 80 * Swing, -51 + 42 * Swing * Swing), W);
+			Th.Elbow[R] = FMath::Lerp(Th.Elbow[R], FVector(-0.4, -1, -0.3), W);
+			Th.Fingers[R] = FVector(0, 1, 0.5) * W;
+			Th.Pelvis.Z -= 6 * W;
+			Th.ChestUp.Y += 0.15 * W;
 		}
 		Th.Pelvis.Z -= In.ThrowSink * (1.0 - Quick);
 		S = Mix(S, Th, Throw);
