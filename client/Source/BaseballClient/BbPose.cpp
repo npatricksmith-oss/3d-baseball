@@ -1276,6 +1276,15 @@ FBbStick BbMotion::Field(const FFieldIn& In, const FBbSkeleton& Skel, const FBbM
 		G.Pelvis = { Dir.X * 18.0 * Far, 2.0 + Dir.Y * 18.0 * Far - 14.0 * Low, 96.0 - 58.0 * Low - 4.0 * Far + Jump };
 		G.ChestFwd = FVector(Dir.X * 0.6, 0.6 + Dir.Y * 0.6, -0.15 - 1.7 * Low + 0.3 * High);
 		G.ChestUp = FVector(Dir.X * 0.3 * Far, 0.2 + 1.0 * Low + Dir.Y * 0.3 * Far, 1.0);
+		if (In.bCharging)
+		{
+			// Keep the hips off the heels. Fold from the waist instead of
+			// dropping onto the back knee while the free foot swings through.
+			G.Pelvis.Z += 18.0 * Low;
+			G.PelvisFwd.Z = -1.1 * Low;
+			G.PelvisUp.Y = 1.1 * Low;
+			G.ChestFwd.Z -= 0.65 * Low;
+		}
 		const double Wide = 14.0 + 14.0 * Low;
 		G.Ankle[L] = { Wide, 0, Jump };
 		G.Ankle[R] = { -Wide, -4, Jump };
@@ -1392,7 +1401,7 @@ FBbStick BbMotion::Field(const FFieldIn& In, const FBbSkeleton& Skel, const FBbM
 			{
 				const FVector Go = Need.GetSafeNormal() * FMath::Min(Short, 90.0);
 				const double Up = FMath::Max(Go.Z, 0.0), Down = FMath::Max(-Go.Z, 0.0);
-				G.Pelvis += FVector(Go.X, Go.Y, Up - FMath::Min(Down, FMath::Max(G.Pelvis.Z - 34.0, 0.0)));
+				G.Pelvis += FVector(Go.X, Go.Y, Up - FMath::Min(Down, FMath::Max(G.Pelvis.Z - (In.bCharging ? 51.0 : 34.0), 0.0)));
 				G.Ankle[Near] += FVector(Go.X, Go.Y, 0.0);
 				// He rises on his toes for a little of it, before his feet leave the ground:
 				// a ball within a stretch of his reach is not a jump (the owner's play 83).

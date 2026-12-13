@@ -42,6 +42,8 @@ def check(path):
         touch = min(stance, key=lambda p: abs(p["t"]))
         if touch["swing"] < 8 or any(p["down"] != touch["down"] for p in stance):
             sys.exit(f"Lost the free step or changed feet at the catch: {touch}")
+        if min(p["knee"] for p in stance) < 8 or touch["hips"] < 30:
+            sys.exit(f"Knee or hip grounded during pickup: {touch}")
         spread = max(math.dist((a["x"], a["y"]), (b["x"], b["y"])) for a in stance for b in stance)
         height = max(abs(p["z"]) for p in stance)
         print(int(touch["play"]), agent, f"foot {int(touch['down'])}, drift {spread:.2f} cm, "

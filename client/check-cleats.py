@@ -22,6 +22,14 @@ def check(path):
             if not rows[0]["flip"] or "from_z_cm=89" not in log:
                 sys.exit("Low force feed was not an underhand flip")
             release = re.search(r"BB_LETGO play=28 agent=0x184 .*?hand_off=([.0-9]+)", log)
+            gather = []
+            for line in log.splitlines():
+                if "BB_FIELDTHROW play=28 agent=0x184 " in line:
+                    r = dict(re.findall(r"(\w+)=([-\w.]+)", line.split("BB_FIELDTHROW ")[1]))
+                    if -.40 <= float(r["t"]) <= -.12:
+                        gather.append(float(r["front_short_cm"]))
+            if not gather or max(gather) > 2:
+                sys.exit(f"Lead leg overextended before the running feed: {gather}")
             if not release or float(release[1]) > 1:
                 sys.exit("Lost low feed at release")
         if play == 44 and agent == "0x188":

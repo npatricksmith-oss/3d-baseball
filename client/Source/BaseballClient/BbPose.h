@@ -261,6 +261,7 @@ namespace BbMotion
 		 *  from the chest, square to the target, no turn side on or wind-up): 0 the full
 		 *  throw to 1 the toss. */
 		float Quick = 0.f;
+		bool bCharging = false;
 		bool bFlip = false;
 		/** What he is watching. */
 		FVector Look = FVector(0, 1000, 150);

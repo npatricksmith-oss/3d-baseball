@@ -415,7 +415,7 @@ private:
 		// Low ball on the move. One shoe is down through the pickup,
 		// the other comes past it on the recorded line of approach.
 		int32 SupportFoot = INDEX_NONE;
-		FVector Support, PreviousStep, NextStep;
+		FVector Center, Support, PreviousStep, NextStep;
 		bool bFinishFirst = false;
 	};
 	TArray<FCatchNote> Catches;

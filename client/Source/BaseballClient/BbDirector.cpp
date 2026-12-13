@@ -2411,6 +2411,7 @@ void ABbDirector::NoteCatches()
 					const double Wide = FMath::Clamp(FMath::Abs(BallOffset | Across) * 0.5, 18.0, 36.0);
 					const double Depth = FMath::Clamp((BallOffset | Along) - 28.0, -42.0, 30.0);
 					N.SupportFoot = Side > 0 ? 0 : 1;
+					N.Center = AtTake;
 					N.Support = AtTake + Across * (Wide * Side) + Along * Depth;
 					N.PreviousStep -= Across * (17 * Side);
 					N.NextStep -= Across * (17 * Side);
@@ -4223,6 +4224,16 @@ void ABbDirector::PoseFigure(int32 Slot, const BbActor& A, const BbFrame& Frame,
 				{
 					Fi.GloveAt = Own.InverseTransformPosition(In.CatchAt);
 					Fi.Glove = FMath::SmoothStep(-GloveOutS, -GloveThereS, In.CatchDt) * (1.f - FMath::SmoothStep(GloveStayS, GloveInS, In.CatchDt));
+					if (In.Pickup)
+					{
+						// The ball is on his glove after the touch. Keeping it at
+						// the old spot drags a charging fielder back into a squat.
+						const double Carry = FMath::SmoothStep(0.f, 0.055f, In.CatchDt);
+						Fi.GloveAt = Own.InverseTransformPosition(In.CatchAt + (At - In.Pickup->Center) * Carry);
+						Fi.Glove = FMath::SmoothStep(-GloveOutS, -GloveThereS, In.CatchDt)
+							* (1.f - FMath::SmoothStep(0.025f, 0.25f, In.CatchDt));
+						Fi.bCharging = true;
+					}
 					if (In.bBag && St.SpeedCm < (In.bFinishFirst && In.CatchDt > 0.f ? SettleMaxCmps : BagStillCmps))
 					{
 						Fi.BagAt = Own.InverseTransformPosition(In.BagAt);
@@ -4331,7 +4342,10 @@ void ABbDirector::PoseFigure(int32 Slot, const BbActor& A, const BbFrame& Frame,
 					const double Start = Plan.bHop ? -0.39 : -0.29;
 					const double Land = -0.12 + 0.04 * Compact;
 					const double Stride = FMath::SmoothStep(Start, Land, T);
-					const FVector Push = Anchor(Plan.Gather, 10, -2);
+					// At speed the first contact must be under the moving
+					// hips. A shoe left at the start of the gather could be a
+					// metre behind him before the free leg came through.
+					const FVector Push = Anchor(FMath::Lerp(Plan.Gather, Plan.Drive, 0.52 * Run), 10, -2);
 					const FVector Brace = Anchor(Plan.Plant, 10 * Compact, 34 - 24 * Compact);
 					FVector Front = FMath::Lerp(Push, Brace, Stride);
 					Front.Z += (12 + 7 * Hop) * 4 * Stride * (1 - Stride);
@@ -4376,6 +4390,13 @@ void ABbDirector::PoseFigure(int32 Slot, const BbActor& A, const BbFrame& Frame,
 					S.Ankle[Free] = FMath::Lerp(S.Ankle[Free], Swing, PickupWeight);
 					S.Ankle[Down] = FMath::Lerp(S.Ankle[Down], Sole(N.Support), PickupWeight);
 					S.Ankle[Down].Z += 7 * 4 * PickupWeight * (1 - PickupWeight);
+					// Open the thighs as he hinges forward. A knee pointed
+					// straight ahead can fold under him on a trailing step.
+					for (int Side = 0; Side < 2; ++Side)
+					{
+						const FVector Bend(Side == 0 ? 0.65 : -0.65, 1.0, 0.7);
+						S.Knee[Side] = FMath::Lerp(S.Knee[Side], Bend, PickupWeight);
+					}
 					const FVector Line = Own.InverseTransformVector(N.NextStep - N.PreviousStep).GetSafeNormal2D();
 					if (!Line.IsNearlyZero())
 					{
@@ -4650,9 +4671,10 @@ void ABbDirector::PoseFigure(int32 Slot, const BbActor& A, const BbFrame& Frame,
 			{
 				const int32 Down = In.Pickup->SupportFoot;
 				const FVector Shoe = Own.TransformPosition(Skel.Note.Ankle[Down]);
-				UE_LOG(LogBb, Display, TEXT("BB_PICKUP play=%u agent=0x%03x t=%.3f down=%d x=%.2f y=%.2f z=%.2f swing=%.2f short_cm=%.2f"),
+				UE_LOG(LogBb, Display, TEXT("BB_PICKUP play=%u agent=0x%03x t=%.3f down=%d x=%.2f y=%.2f z=%.2f swing=%.2f short_cm=%.2f knee=%.2f hips=%.2f"),
 					Current.Info.play_index, A.agent, In.CatchDt, Down, Shoe.X, Shoe.Y,
-					Skel.Note.Ankle[Down].Z - Skel.AnkleCm(), Skel.Note.Ankle[1 - Down].Z - Skel.AnkleCm(), Skel.Note.LegShort[Down]);
+					Skel.Note.Ankle[Down].Z - Skel.AnkleCm(), Skel.Note.Ankle[1 - Down].Z - Skel.AnkleCm(), Skel.Note.LegShort[Down],
+					FMath::Min(Skel.Note.Knee[0].Z, Skel.Note.Knee[1].Z), S.Pelvis.Z + Skel.Note.Shift.Z);
 			}
 			if (bStagingLog && St.Motion == 4 && In.bThrow && !bReset)
 			{
@@ -6583,13 +6605,16 @@ void ABbDirector::Tick(float DeltaSeconds)
 				{
 					if (Frame.actors[I].agent == FielderShotAgent)
 					{
-						const FVector P = ToUE(Frame.actors[I].pos);
+						// A runner can finish a slide beyond his last recorded
+						// location. Keep the diagnostic camera with the figure.
+						const bool bRunner = (FielderShotAgent & 0x80) == 0;
+						const FVector P = bRunner && Figures.IsValidIndex(I) ? Figures[I]->GetActorLocation() : ToUE(Frame.actors[I].pos);
 						// Out is away from home plate; the sides are about that line.
 						const FVector Out = FVector(P.X, P.Y, 0.0).GetSafeNormal();
 						const FVector Right(Out.Y, -Out.X, 0.0);
 						const FVector Dir = FielderShotSide == 0 ? -Out : FielderShotSide == 1 ? Right : FielderShotSide == 2 ? -Right : Out;
-						const FVector Eye = P + Dir * 650.f + FVector(0, 0, 130.f);
-						Camera->SetActorLocationAndRotation(Eye, (P + FVector(0, 0, 100.f) - Eye).Rotation());
+						const FVector Eye = P + Dir * (bRunner ? 825.f : 650.f) + FVector(0, 0, bRunner ? 185.f : 130.f);
+						Camera->SetActorLocationAndRotation(Eye, (P + FVector(0, 0, bRunner ? 80.f : 100.f) - Eye).Rotation());
 						Camera->GetCameraComponent()->SetFieldOfView(40.f);
 						ShownCam = -1;
 					}
