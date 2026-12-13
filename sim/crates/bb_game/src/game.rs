@@ -375,7 +375,7 @@ impl Game {
         // And what each does on the pitch: shuffle, or go with it (a forced runner, two out,
         // full count; the runner alone on first sent on a full count with fewer out), from the
         // same state before the pitch.
-        let going = crate::live::pitch_moves(st, seed, play);
+        let going = crate::live::pitch_moves(st, seed, play, &leads, self.runner_speed);
         if record {
             let fside = 1 - side as u16;
             let home = crate::play::home_positions_for(mu.batter.bats, st.bases[0].is_some(), st.bases[1].is_some(), st.outs);
@@ -693,7 +693,10 @@ impl Game {
     /// What each runner will do on the next pitch (`live::pitch_moves` for this game and
     /// pitch), for tests and viewers that check a pitch against the runners' choices.
     pub fn pitch_moves(&self) -> [bb_agents::running::OnThePitch; 4] {
-        crate::live::pitch_moves(&self.st, self.seed, self.play)
+        let side = self.st.half.batting();
+        let bats = self.mus[self.mu_ix[side][self.st.next_up[side]]].batter.bats;
+        let leads = self.runner_start.sizes.unwrap_or_else(|| crate::live::lead_sizes(&self.st, bats, self.runner_speed));
+        crate::live::pitch_moves(&self.st, self.seed, self.play, &leads, self.runner_speed)
     }
 
     /// Close the log and tally the result from the rules events (event sourcing, PLAN §4.3).
