@@ -28,13 +28,18 @@ pub struct Surface {
     pub drag: f64,
 }
 
-// Rolling resistance [E]: 0.22 on dirt and 0.28 on grass give a 25 m/s grounder about
-// 110 m of roll. These values differ from physics-spec §9.1 (metrics ledger §5).
+// Rolling resistance [E]. Dirt 0.22: set at M4 so a 25 m/s grounder rolls about 110 m with no
+// air (physics-spec §9.1, metrics ledger §5). Grass 0.10 (2026-12-13; was 0.28, set the same
+// way before the air's drag on a rolling ball existed): no measurement exists for a baseball on
+// grass at game speed; slow-roll turf data give 0.05–0.15 (soccer ball on natural pitches,
+// 0.45–1.5 m/s², Baker 1990, ASTM STP 1073; golf ball on a 10-ft Stimpmeter green: 1.83 m/s over 3.05 m, about 0.06), and
+// the slowest MLB grounder timed from video (q19) fits about 0.06–0.10 (first-to-third note §16).
+// With the air's drag a 25 m/s roll on open grass now goes about 136 m.
 // Ploughing [E], fitted to Brosnan & McNitt's survey of 15 skinned infields and 9 turf
 // fields (Penn State 2005 report, Tables 1 and 9): a ball at 40.2 m/s striking at 25° leaves
 // at 0.562 (dirt) and 0.479 (grass) of its speed (physics-spec §9.2).
 pub const DIRT: Surface = Surface { e_ref: 0.50, k_s: 0.03, mu: 0.55, mu_r: 0.22, roughness: 0.026, plough: PLOUGH_DIRT, drag: 0.0 };
-pub const GRASS: Surface = Surface { e_ref: 0.45, k_s: 0.03, mu: 0.45, mu_r: 0.28, roughness: 0.010, plough: PLOUGH_GRASS, drag: DRAG_GRASS };
+pub const GRASS: Surface = Surface { e_ref: 0.45, k_s: 0.03, mu: 0.45, mu_r: 0.10, roughness: 0.010, plough: PLOUGH_GRASS, drag: DRAG_GRASS };
 pub const PLOUGH_DIRT: f64 = 0.0092;
 pub const PLOUGH_GRASS: f64 = 0.0173;
 /// Grass rolling drag, 1/s [E] (physics-spec §9.2). 0 (off): a fit to MLB outfielders' video
@@ -599,6 +604,8 @@ pub fn roll_at(v0: f64, decel: f64, drag: f64, air: f64, dt: f64) -> (f64, f64) 
 /// du/dt = −air·(u² + q²), so u = q·tan(θ0 − w·t) with w = air·q. Returns (q, w, s, θ0).
 fn air_law(v0: f64, decel: f64, drag: f64, air: f64) -> (f64, f64, f64, f64) {
     let s = drag / (2.0 * air);
+    // The tan form needs decel > drag²/(4·air); past it the law is c·(u² − p²) (review P3-1).
+    debug_assert!(decel > air * s * s, "air_law: drag {drag} too large for decel {decel}, air {air}");
     let a = (decel - air * s * s).max(1e-12);
     let q = m::sqrt(a / air);
     let w = m::sqrt(a * air);
