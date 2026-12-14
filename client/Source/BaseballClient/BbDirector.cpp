@@ -83,11 +83,11 @@ namespace
 		C->Play(bLoop);
 	}
 
+	/** At first the batter can run through. The 0.5 m proximity check can precede his
+	 *  touch, so keep a delay there. SafePlayS is the window for a throw to first. */
+	const float FirstSafeDelayS = 0.3f, SafePlayS = 1.2f;
 	/** Where the catcher takes a pitch, from the rear point of the plate, m (the sim ends a
 	 *  taken pitch there), and where he holds his mitt for a target. */
-	/** An umpire calls a runner safe this long after he is at the bag; a throw taken at first
-	 *  within this long of the batter's getting there is a play on him. */
-	const float SafeCallS = 0.3f, SafePlayS = 1.2f;
 	const float MittPlaneY = -1.2f;
 	const float MittTargetZ = 0.55f;
 
@@ -3811,7 +3811,9 @@ void ABbDirector::NoteSlides()
 				}
 				if (bPlay && !bOutThere)
 				{
-					Signals.Add(FBbSignal{ T + SafeCallS, B == 0 ? 2 : B == 1 ? 3 : 0, BbMotion::ESignal::Safe, Bags[B] });
+					// Start the gesture and voice on the touch. The last sample may be
+					// clamped to the end of the play between two 20 ms steps.
+					Signals.Add(FBbSignal{ FMath::Min(T, End), B == 0 ? 2 : B == 1 ? 3 : 0, BbMotion::ESignal::Safe, Bags[B] });
 				}
 				if (bStagingLog)
 				{
@@ -3975,7 +3977,7 @@ void ABbDirector::NoteSlides()
 				}
 				if (bPlay)
 				{
-					Signals.Add(FBbSignal{ T + SafeCallS, 1, BbMotion::ESignal::Safe, First });
+					Signals.Add(FBbSignal{ T + FirstSafeDelayS, 1, BbMotion::ESignal::Safe, First });
 				}
 				break;
 			}
