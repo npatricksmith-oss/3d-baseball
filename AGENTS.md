@@ -21,4 +21,4 @@ This repository is worked on concurrently across multiple cloud agent environmen
    - Put `#<N>` in your commit messages.
    - After your first push, open a **draft** PR targeting `main` whose description includes `Fixes #<N>`, so the work shows up on the issue while it is in progress. Keep pushing to the same branch, then mark the PR ready for review when you're done.
    - If your environment can't open a PR, say so in your final report and give the branch name, so someone can open it for you.
-7. **Who merges.** Only threads in Nathan's claude.ai "3D Baseball" project may merge their own PRs to `main` (his standing OK, 2026-12-13). Every other agent (laptop Claude Code, Codex, cloud runs, Antigravity) never merges: Nathan merges.
+7. **Who merges.** Don't merge a PR unless Nathan, or Rocky (his assistant), tells you to merge that PR (Nathan, 2026-12-14). Threads in his claude.ai "3D Baseball" project keep their standing OK to merge their own PRs (2026-12-13).
