@@ -134,8 +134,11 @@ const VIEW_SPREAD_S: f64 = 0.111;
 /// 300 games, where MLB 2024 charged infielders a fielding error on 1.45% of the ground balls
 /// they fielded (docs/calibration/2026-12-05-glove-muffs.md).
 const K_VIEW: f64 = 0.7;
-/// The diver's estimate of how much speed a knock-down keeps along its path [E].
-/// The actual deflection depends on where the ball strikes the rim (agent-models §5.4).
+/// The diver's estimate of how much speed a knock-down keeps along its path [E]. A belief
+/// only, not the physics: in `glove_deflection` the share kept along the path is
+/// 1.15·sin² − 0.15 (sin = (d − POCKET)/(RIM − POCKET)), about 0.23 averaged over a uniform
+/// sin; the ball comes back toward him when sin < 0.36, and the push across the path can be
+/// as large as what it keeps along it (agent-models §5.4). Recalibrate from that function.
 const BELIEVED_RIM_KEEP: f64 = 0.3;
 /// Normal restitution of a ball off a glove that does not hold it (physics-spec §9.4) [E].
 const GLOVE_E_N: f64 = 0.15;
@@ -9298,8 +9301,11 @@ impl<'a> Sim<'a> {
         // the batted ball came down. A fly still up has its own catch looks.
         // Ordinary bounces along the same path never come through here.
         if matches!(self.ball, Ball::Thrown { .. }) || (self.out.first_handling.is_some() && (self.no_catch_at.is_some() || self.caught())) {
+            // A second loose ball before he has looked keeps the earlier look: the ball has
+            // been visibly loose since then.
+            let due = self.t + RUNNER_CONTACT_REACT_S;
             for runner in &mut self.r {
-                runner.loose_look_at = Some(self.t + RUNNER_CONTACT_REACT_S);
+                runner.loose_look_at = Some(runner.loose_look_at.map_or(due, |a| a.min(due)));
             }
         }
         let (seed, play) = (self.inp.seed, self.inp.play);
@@ -19666,6 +19672,24 @@ mod tests {
             sim.move_runners();
             assert!(sim.r[2].s > 3.0 * BASE_L);
         }
+    }
+
+    // Two loose balls in a row (a one-hop throw then rimmed, or two fielders bobbling in
+    // turn): the runner's look stays due from the first, when the ball first got loose.
+    #[test]
+    fn a_second_loose_ball_keeps_the_earlier_look() {
+        let fx = fixture(&[]);
+        let inp = input(&fx, vec![RunnerIn { id: fx.st.batter, base: 0, speed: 8.2, tau_s: RUNNER_TAU }]);
+        let mut st = fx.st.clone();
+        let mut sim = new_sim(&inp, &mut st);
+        sim.out.first_handling = Some((1.5, 0x0006));
+        sim.no_catch_at = Some(1.0);
+        let at = Vec3::new(5.0, 30.0, fx.env.ball.radius);
+        loose_ball(&mut sim, 2.0, at, Vec3::Y * 5.0);
+        let first = sim.r[0].loose_look_at;
+        assert_eq!(first, Some(2.0 + RUNNER_CONTACT_REACT_S));
+        loose_ball(&mut sim, 2.1, at + Vec3::Y * 0.5, Vec3::X * 5.0);
+        assert_eq!(sim.r[0].loose_look_at, first);
     }
 
     // A ball off a glove that does not hold it (agent-models §5.4, physics-spec §9.4): the
