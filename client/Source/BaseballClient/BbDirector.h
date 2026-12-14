@@ -835,9 +835,9 @@ private:
 	 *  once settled. Room for both the ball and fielder still takes priority. */
 	static constexpr float HomeCamOutViewM = 22.f;
 	static constexpr float HomeCamTightFov = 9.f;
-	/** The ball and the nearest outfielder both stay in the picture, the look point half-way
-	 *  between them: the lens is at least this many times the angle between the two, plus
-	 *  HomeCamKeepPadDeg each side. */
+	/** Center on the angular bounds of the ball and nearest outfielder, allowing room
+	 *  for another fielder at a similar distance. The lens spans at least this share of
+	 *  those bounds, plus HomeCamKeepPadDeg each side. */
 	static constexpr float HomeCamKeepShare = 1.3f, HomeCamKeepPadDeg = 2.f;
 	/** How fast the lens follows (the spring's rate, 1/s; it is most of the way there after
 	 *  about 2.5 / rate seconds). Close at the normal opening rate so a shallow fly
