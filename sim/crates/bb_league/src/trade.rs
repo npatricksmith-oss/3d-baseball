@@ -101,14 +101,32 @@ pub struct TradeConfig {
     /// never gets less true worth than its own prices say. With the spec's half alone, a
     /// trader with his own club's scouting gained in all four test leagues ($0.4M to $4.3M
     /// in three weeks): each "yes" tells him where a club reads its own player too low.
-    /// With the fog on the CPU clubs make no trade with each other under either rule
-    /// (`measure_trades`, league-spec §12.1 B7).
+    /// With both at 1 between CPU clubs, the CPU clubs make no trade with each other
+    /// (`measure_trades`, league-spec §12.1 B7): see `cpu_offer_care`.
     pub sell_high: f64,
+    /// Fog pricing between two CPU clubs in their weekly trades (§7.4 item 6), as a share
+    /// of `buy_low` and `sell_high`: how careful the club that makes the offer is, and how
+    /// careful the club that answers it is (1: as careful as with any offer; 0: the center
+    /// of its ranges). **Build rule [C], not in the spec: one quarter each.**
+    ///
+    /// Why: full care on both sides stops every trade between CPU clubs (a club's low end
+    /// of a player is far below the other club's high end of him). The care is there to
+    /// stop a trader who asks for every trade and takes the "yes" answers that a club's
+    /// scouting errors give him. A CPU club does not do that: it weighs three ideas a week.
+    /// An offer from outside the weekly job (Nathan's offers, "What would it take?", "Shop
+    /// Player") goes to [`Floor::answer`] on the league's floor and is answered with full
+    /// care, so the greedy-trader result does not change.
+    ///
+    /// Measured before opening day in three 30-club leagues (`measure_trades`): at 1 no
+    /// trade; at 1/4, 1 to 8 trades and then none (the fog off gave 3); at 0.15, 19 to 36;
+    /// at 0, about 12 a week with no end (clubs trade on their scouting errors).
+    pub cpu_offer_care: f64,
+    pub cpu_answer_care: f64,
 }
 
 impl Default for TradeConfig {
     fn default() -> Self {
-        Self { max_players: 3, margin: 0.10, close: 0.10, depth_weight: 0.5, ideas_per_week: 3, week_days: 7, deadline_share: 138.0 / 185.0, contracts: 46, min_kind: 21, lean: 0.5, hole_bonus: 0.15, plain_floor: 0.10, buy_low: 1.0, sell_high: 1.0 }
+        Self { max_players: 3, margin: 0.10, close: 0.10, depth_weight: 0.5, ideas_per_week: 3, week_days: 7, deadline_share: 138.0 / 185.0, contracts: 46, min_kind: 21, lean: 0.5, hole_bonus: 0.15, plain_floor: 0.10, buy_low: 1.0, sell_high: 1.0, cpu_offer_care: 0.25, cpu_answer_care: 0.25 }
     }
 }
 
@@ -545,15 +563,21 @@ impl<'a> Floor<'a> {
     /// `to` that `to` would give for him and that is worth the most to `from`. Returns the
     /// offer and what it is to `from`.
     pub fn best_swap(&self, from: TeamId, player: PlayerId, to: TeamId) -> Option<(Offer, Side)> {
+        self.best_swap_with(self, from, player, to)
+    }
+
+    /// [`Floor::best_swap`] when the club that answers prices on its own floor, `answers`
+    /// (the same moment, with its own care in the fog). `self` is the floor of `from`.
+    pub fn best_swap_with(&self, answers: &Floor, from: TeamId, player: PlayerId, to: TeamId) -> Option<(Offer, Side)> {
         // `to` gives nobody worth more to it than what it gets: a cheap first cut.
-        let ceiling = self.worth(to, player);
+        let ceiling = answers.worth(to, player);
         let mut best: Option<(Offer, Side)> = None;
         for back in &self.clubs[to as usize] {
-            if self.worth(to, *back) * (1.0 + self.cfg.margin) > ceiling {
+            if answers.worth(to, *back) * (1.0 + self.cfg.margin) > ceiling {
                 continue;
             }
             let o = Offer { a: from, b: to, a_gives: vec![player], b_gives: vec![*back] };
-            if self.answer(to, &o) != Verdict::Yes {
+            if answers.answer(to, &o) != Verdict::Yes {
                 continue;
             }
             let s = self.side(from, &o.a_gives, &o.b_gives);
@@ -586,10 +610,16 @@ impl<'a> Floor<'a> {
     /// The trade club `t` would make this week, if any: for each idea, the best offer among
     /// the other clubs (`open`: those that have not traded this week) that is a yes for both.
     pub fn cpu_trade(&self, t: TeamId, open: &[bool]) -> Option<Offer> {
+        self.cpu_trade_with(self, t, open)
+    }
+
+    /// [`Floor::cpu_trade`] when the clubs that answer price on their own floor, `answers`.
+    /// `self` is the floor of the club that makes the offer.
+    pub fn cpu_trade_with(&self, answers: &Floor, t: TeamId, open: &[bool]) -> Option<Offer> {
         let mut best: Option<(Offer, f64)> = None;
         for player in self.ideas(t) {
             for to in (0..self.clubs.len() as TeamId).filter(|x| *x != t && open[*x as usize]) {
-                let Some((o, s)) = self.best_swap(t, player, to) else { continue };
+                let Some((o, s)) = self.best_swap_with(answers, t, player, to) else { continue };
                 if self.answer(t, &o) == Verdict::Yes && best.as_ref().is_none_or(|(_, b)| s.get - s.give > *b) {
                     best = Some((o, s.get - s.give));
                 }
@@ -647,8 +677,13 @@ impl League {
     }
 
     pub(crate) fn floor_with<'a>(&'a self, lens: Lens<'a>) -> Floor<'a> {
+        self.floor_of(lens, &self.trade_cfg)
+    }
+
+    /// The trading floor of this moment under the trade numbers `cfg`.
+    pub(crate) fn floor_of<'a>(&'a self, lens: Lens<'a>, cfg: &'a TradeConfig) -> Floor<'a> {
         let left = if self.schedule.days == 0 { 1.0 } else { 1.0 - (self.day.min(self.schedule.days) as f64 / self.schedule.days as f64) };
-        Floor::new(lens, &self.clubs, &self.books, &self.gms, self.season, left, &ValueModel::first(), &GenConfig::default(), &self.money, &self.gm_cfg, &self.trade_cfg)
+        Floor::new(lens, &self.clubs, &self.books, &self.gms, self.season, left, &ValueModel::first(), &GenConfig::default(), &self.money, &self.gm_cfg, cfg)
     }
 
     /// §7.4 item 2: trades are open from before opening day to the deadline. (The winter
@@ -776,7 +811,11 @@ impl League {
             if !open[t as usize] {
                 continue;
             }
-            let Some(o) = self.floor().cpu_trade(t, &open) else { continue };
+            let cfg = self.trade_cfg;
+            let care = |share: f64| TradeConfig { buy_low: cfg.buy_low * share, sell_high: cfg.sell_high * share, ..cfg };
+            let (offers, answers) = (care(cfg.cpu_offer_care), care(cfg.cpu_answer_care));
+            let offer = self.floor_of(self.lens(), &offers).cpu_trade_with(&self.floor_of(self.lens(), &answers), t, &open);
+            let Some(o) = offer else { continue };
             if let Ok(rec) = self.trade(&o) {
                 open[o.a as usize] = false;
                 open[o.b as usize] = false;
@@ -971,6 +1010,41 @@ mod tests {
         assert!(surplus < 1.5 * crate::money::MILLION as f64, "the greedy trader gained {:.2}M in {trades} trades", surplus / 100.0);
     }
 
+    /// §7.4 item 6 with the fog on (build rule [C], `TradeConfig::cpu_offer_care`): with full
+    /// care on both sides the CPU clubs of a 30-club league make no trade; with a quarter of
+    /// the care they trade, and the trades stop by themselves (they do not trade back and
+    /// forth on their scouting errors). Every club stays whole. An offer from outside the
+    /// weekly job is still answered with full care.
+    #[test]
+    fn with_the_fog_on_cpu_clubs_trade_a_little_and_then_stop() {
+        let mut careful = League::new(8, 30, 162).unwrap();
+        assert!(careful.fog.on);
+        careful.trade_cfg.cpu_offer_care = 1.0;
+        careful.trade_cfg.cpu_answer_care = 1.0;
+        assert!(careful.cpu_trades().is_empty(), "full care on both sides gave a trade");
+        let mut l = League::new(8, 30, 162).unwrap();
+        assert_eq!((l.trade_cfg.cpu_offer_care, l.trade_cfg.cpu_answer_care, l.trade_cfg.buy_low, l.trade_cfg.sell_high), (0.25, 0.25, 1.0, 1.0));
+        let mut per_week = Vec::new();
+        for _ in 0..8 {
+            let made = l.cpu_trades();
+            for r in &made {
+                // The same trade back is not a yes for the club that answered: no round trip.
+                let back = Offer { a: r.offer.b, b: r.offer.a, a_gives: r.offer.a_gives.clone(), b_gives: r.offer.b_gives.clone() };
+                assert_ne!(l.floor().answer(back.b, &back), Verdict::Yes);
+            }
+            per_week.push(made.len());
+        }
+        println!("CPU trades a week with the fog on: {per_week:?}");
+        let total: usize = per_week.iter().sum();
+        assert!((1..=20).contains(&total), "{per_week:?}");
+        assert_eq!(per_week[6..], [0, 0], "the trades did not stop: {per_week:?}");
+        for (t, club) in l.clubs.iter().enumerate() {
+            assert_eq!(club.len(), 46);
+            assert!(l.books.payroll(t as TeamId, club, 1) <= l.money.cap);
+            assert!(l.levels_whole(t as TeamId));
+        }
+    }
+
     /// The B7 test "the bot re-passes with fog on" (§7.6 item 2), without games, in four
     /// leagues. The clubs see the players through their scouting. One trader has his own
     /// club's scouting (he takes the center of each range); one knows the truth. Each asks
@@ -1129,6 +1203,8 @@ mod tests {
             l.trade_cfg.plain_floor = floor;
             l.trade_cfg.buy_low = num("BUYLOW", d.buy_low);
             l.trade_cfg.sell_high = num("SELLHIGH", d.sell_high);
+            l.trade_cfg.cpu_offer_care = num("OFFERCARE", d.cpu_offer_care);
+            l.trade_cfg.cpu_answer_care = num("ANSWERCARE", d.cpu_answer_care);
             // Modes as the first winter would pick them (a new league starts all Balanced).
             if num("MODES", 1.0) > 0.0 {
                 let model = ValueModel::first();
@@ -1145,9 +1221,18 @@ mod tests {
         let mut l = make();
         set(&mut l);
         let start = worths(&l);
+        let (mut sides, mut last) = (Vec::new(), start.clone());
         let per_week: Vec<usize> = (0..weeks)
             .map(|_| {
                 let made = l.cpu_trades();
+                // A club makes at most one trade a week: its change this week is the trade's.
+                let now = worths(&l);
+                for r in &made {
+                    for t in [r.offer.a as usize, r.offer.b as usize] {
+                        sides.push((now[t] - last[t]) / 100.0);
+                    }
+                }
+                last = now;
                 let f = l.true_floor();
                 for r in &made {
                     let show = |ids: &[PlayerId]| ids.iter().map(|id| format!("{:?} {} {:.0}", f.lens.player(*id).role, f.lens.player(*id).age(f.season), f.plain(0, *id))).collect::<Vec<_>>().join(", ");
@@ -1159,9 +1244,13 @@ mod tests {
         let end = worths(&l);
         let gain: f64 = end.iter().zip(&start).map(|(e, s)| e - s).sum::<f64>() / 100.0;
         let losers = end.iter().zip(&start).filter(|(e, s)| e < s).count();
+        sides.sort_by(|a, b| a.total_cmp(b));
+        if !sides.is_empty() {
+            println!("  trade sides (true roster worth, $M): {} gained, {} lost; worst {:+.1}, median {:+.1}, best {:+.1}; lost more than 1M: {}", sides.iter().filter(|x| **x >= 0.0).count(), sides.iter().filter(|x| **x < 0.0).count(), sides[0], sides[sides.len() / 2], sides[sides.len() - 1], sides.iter().filter(|x| **x < -1.0).count());
+        }
         println!("seed {seed} clubs {clubs} fog {} buy_low {} sell_high {} lean {lean} hole {hole} floor {floor}, {weeks} weeks: CPU trades a week {per_week:?}, all clubs' true roster worth {gain:+.1}M, {losers} clubs lower", l.fog.on, l.trade_cfg.buy_low, l.trade_cfg.sell_high);
         // The greedy trader: with the truth, and with his own club's scouting.
-        for knows_truth in [true, false] {
+        for knows_truth in [true, false].into_iter().filter(|_| num("GREEDY", 1.0) > 0.0) {
             let mut l = make();
             set(&mut l);
             let start = worths(&l);

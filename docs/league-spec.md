@@ -732,13 +732,14 @@ Module `scout`. Save table `exposure`; league option `fog` in `league_config`.
 4. **Fog off (item 7)** is set when the league is made (`League::with_fog`) and saved. Every reading is then the truth, for every club.
 5. **Fog pricing in trades (7.5 item 4).** A club prices a player it would get at the low end of its range.
    - *Build rule [C], not in the spec:* **a club also prices a player of its own at the high end of its range.** The truth is inside every range, so a club then never gets less true worth than its own prices say. With the buying half alone, a trader with his own club's scouting gained in all four test leagues ($0.4M to $4.3M in three weeks). The cause: he can ask for every trade, and each "yes" shows him where a club reads its own player too low.
+   - *Build rule [C], not in the spec, 2026-12-14:* **between two CPU clubs in their weekly trades (7.4 item 6), each club uses one quarter of this care** (`TradeConfig::cpu_offer_care`, `cpu_answer_care`): it prices a player it would get a quarter of the way down its range, and a player of its own a quarter of the way up. Full care on both sides stops every trade between CPU clubs (see the results). The care is there against a trader who asks for every trade and takes the "yes" answers that scouting errors give him. A CPU club does not do that: it weighs three ideas a week. Every offer from outside the weekly job (Nathan's offers, "What would it take?", "Shop Player") is answered with full care, as before, so the greedy-trader results below do not change.
 6. **Command:** `sim-cli league scout --file F [--team N] --of M` prints a club's reports.
 
 B7 results (2026-12-14):
 
 - Tests: the truth is inside every range, for 5 views of every player; a report is fixed (same question, same answer; two clubs differ); more playing time narrows the range and moves the center toward the truth; **a reload changes no report**; the general managers' source names no true attribute. All 64 league tests pass. The 50-offseason test of B5 now runs with the fog on and passes: every club is under the cap with 46 contracts in every year.
 - **The greedy trader with the fog on (7.6 item 2), without games,** in four 12-club leagues, three weeks each. With his own club's scouting he lost in all four ($0.3M to $11.8M). A trader who knows the truth made 2 trades in the four leagues and gained $1.0M in all.
-- **With the fog on, CPU clubs make no trade with each other.** 30 clubs, seed 7, three weeks before opening day:
+- **With full care on both sides, CPU clubs make no trade with each other.** 30 clubs, seed 7, three weeks before opening day (in this table the trader gets the same pricing as the CPU clubs):
 
 | A club prices a player it buys / a player of its own | CPU trades | Trader with his own scouting | Trader who knows the truth |
 |---|---|---|---|
@@ -750,9 +751,22 @@ B7 results (2026-12-14):
 
   With no fog pricing the clubs trade on their scouts' errors: 36 trades in three weeks, and 7 clubs lose true worth. In four 12-club leagues the halfway rule let the trader with his own scouting gain in three ($3.9M, $25.0M, $4.9M; one loss of $11.1M).
 
-- Three seasons of an 8-club, 30-game league from a save with the fog on (seed 3): 765 games with the farm league, two offseasons, the save verifies. No trade in any of the three seasons. Payrolls for season 3: $60.7M to $95.3M.
+- Three seasons of an 8-club, 30-game league from a save with the fog on (seed 3), with full care between CPU clubs: 765 games with the farm league, two offseasons, the save verifies. No trade in any of the three seasons. Payrolls for season 3: $60.7M to $95.3M.
+- **Care between CPU clubs (the build rule of item 5), without games.** Three 30-club leagues (seeds 7, 8, 9), 12 weeks before opening day. The trader is not in this table: his offers get full care in every row.
 
-**B7 open (owner):** with the fog on, safe pricing stops all trades between CPU clubs (7.4 item 6 wants them). The choice is on a decision card of 2026-12-14.
+| Care of the club that offers / that answers | CPU trades (seeds 7, 8, 9) | When they stop | Sides that gained true worth |
+|---|---|---|---|
+| full / full | 0 (seed 7; seed 8 in one week) | | |
+| half / half | 0 (seed 7) | | |
+| a quarter / a quarter (built) | 4, 8, 1 | after 1 to 3 weeks | 15 of 26 |
+| 0.15 / 0.15 | 19, 36, 30 | after 5 to 8 weeks | 101 of 170 |
+| none / a third | 19, 34, 10 | after 3 to 7 weeks | 80 of 126 |
+| none / none | about 12 a week (seed 7) | they do not stop | |
+
+  With no care the clubs trade on their scouting errors and never stop. With a quarter the count is near the count with the fog off (3 trades in 30 clubs, B6). With a quarter of the care the worst loss of a trade side is $3.5M to $4.0M of true worth, and the clubs' true roster worth goes up in all ($3M to $14M a league).
+- **The same rule with games** (seed 3, 8 clubs, 30 games, three seasons from a save): 4 trades in season 1, none in seasons 2 and 3; 766 games; the save verifies.
+
+**B7, owner's choice 2026-12-14 (decision card):** "Look for a better rule first" for trades between CPU clubs with the fog on. The result is the build rule of item 5 (a quarter of the care between CPU clubs). **Open (owner):** confirm the rule and its number. **Open:** in a league that has played a season, CPU clubs still trade seldom (the B6 open item); the fog is no longer the cause.
 
 Not built in B7: the automatic lineup, the active 26 and the startup draft still read true values (they are the league's own code, not `gm`); a relief pitcher gets no playing time until the game has a bullpen (M6), so his range stays wide; difficulty as scouting quality (7.2 item 2); Nathan's report screens (B9); a screen rule for a potential shown below the present grade.
 
