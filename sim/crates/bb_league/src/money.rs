@@ -14,9 +14,11 @@
 //! history, §5.6 item 1). The fitted Value of §7.1 can remove it.
 
 use crate::bootstrap::{Person, replacement_levels};
-use crate::player::{PlayerId, TeamId, Traits};
+use crate::player::{Enc, PlayerId, TeamId, Traits};
 use crate::role::ROLE_COUNT;
+use crate::stream::{Seeds, index, rng};
 use crate::value::ValueModel;
+use bb_math::Purpose;
 use std::collections::BTreeMap;
 
 /// Whole units of $10,000.
@@ -42,7 +44,7 @@ pub struct Band {
 }
 
 /// The money rules [E where the spec says so].
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct MoneyConfig {
     /// §6.1: the hard cap of each club.
     pub cap: Money,
@@ -54,7 +56,7 @@ pub struct MoneyConfig {
     pub offseason_contracts: u32,
     /// §6.7 item 2: the scale, version `scale_version`.
     pub scale_version: u32,
-    pub bands: Vec<Band>,
+    pub bands: [Band; 4],
     /// §6.6 item 6: a trait moves the club's ask by this share.
     pub trait_step: f64,
     /// §6.6 item 3: an unsigned player's ask falls by this share after each round.
@@ -81,7 +83,7 @@ impl Default for MoneyConfig {
             contracts: 46,
             offseason_contracts: 51,
             scale_version: 1,
-            bands: vec![
+            bands: [
                 Band { first: 1.0, last: 30.0, top: m(15.0), bottom: m(15.0) },
                 Band { first: 31.0, last: 150.0, top: m(10.0), bottom: m(5.0) },
                 Band { first: 151.0, last: 375.0, top: m(4.0), bottom: m(2.0) },
@@ -250,9 +252,36 @@ pub enum MoneyError {
 pub struct Books {
     pub contracts: BTreeMap<PlayerId, Contract>,
     pub dead: BTreeMap<(TeamId, i32), Money>,
+    /// What each free agent in the pool asks now, before his traits (§6.6 item 4: any club
+    /// can sign him at his last ask).
+    pub asks: BTreeMap<PlayerId, Money>,
 }
 
 impl Books {
+    /// Canonical bytes, for the league's digest.
+    pub fn encode(&self, e: &mut Enc) {
+        e.u32(self.contracts.len() as u32);
+        for (id, c) in &self.contracts {
+            e.u32(*id);
+            e.u32(c.salary);
+            e.i32(c.first);
+            e.u8(c.years);
+            e.u8(c.rookie as u8);
+            e.i32(c.clock_start.unwrap_or(i32::MIN));
+        }
+        e.u32(self.dead.len() as u32);
+        for ((t, season), m) in &self.dead {
+            e.u16(*t);
+            e.i32(*season);
+            e.u32(*m);
+        }
+        e.u32(self.asks.len() as u32);
+        for (id, m) in &self.asks {
+            e.u32(*id);
+            e.u32(*m);
+        }
+    }
+
     /// What `club`'s contracts and dead money charge its cap in `season` (§6.1 item 1). A
     /// contract year counts in full (item 3).
     pub fn payroll(&self, team: TeamId, club: &[PlayerId], season: i32) -> Money {
@@ -366,9 +395,102 @@ impl Market {
     }
 }
 
+/// The facet of a startup contract's length draw in the `Bootstrap` stream (subject: the
+/// player).
+const STARTUP_LENGTH_FACET: u16 = 1;
+/// Virtual classes that hold rookie deals at startup (§5.6 item 5).
+pub const STARTUP_ROOKIE_CLASSES: i32 = 3;
+
+/// §5.6 item 5: the contracts of a new league in `season`. Salary by rank price; length
+/// staggered from 1 to the player's maximum; the three youngest classes hold rookie deals,
+/// clocked for those on the opening-day active 26.
+///
+/// **Build rule [C]:** §5.6 item 6 says every club must be cap-legal, and rank prices alone
+/// do not make it so (the scale is 90% of the cap total, and clubs differ). A club over the
+/// cap has its veterans' salaries scaled down by one common factor (to $0.1M, never under
+/// the least salary), then $0.1M at a time off its highest salary until it is legal.
+pub fn startup_books(seeds: &Seeds, people: &BTreeMap<PlayerId, Person>, clubs: &[Vec<PlayerId>], active: &[Vec<PlayerId>], season: i32, model: &ValueModel, cfg: &MoneyConfig) -> Books {
+    let market = Market::new(people, clubs.len() as u16, model, cfg);
+    let mut books = Books::default();
+    for (t, club) in clubs.iter().enumerate() {
+        for id in club {
+            let p = &people[id].player;
+            let c = if p.class_season > season - STARTUP_ROOKIE_CLASSES {
+                let mut c = Contract::rookie(season, cfg);
+                if active[t].contains(id) {
+                    c.start_clock(season, cfg);
+                }
+                c
+            } else {
+                let most = cfg.max_years(p.age(season)) as usize;
+                let years = 1 + index(&mut rng(seeds.stream(), Purpose::Bootstrap, *id, STARTUP_LENGTH_FACET, 0), most) as u8;
+                Contract::new(market.ask(*id, cfg), season, years)
+            };
+            books.contracts.insert(*id, c);
+        }
+        let over = |b: &Books| b.payroll(t as TeamId, club, season).saturating_sub(cfg.cap);
+        if over(&books) > 0 {
+            let (vets, rest): (Vec<PlayerId>, Vec<PlayerId>) = club.iter().partition(|id| !books.contracts[id].rookie);
+            let fixed: Money = rest.iter().map(|id| books.contracts[id].salary).sum();
+            let vet_sum: Money = vets.iter().map(|id| books.contracts[id].salary).sum();
+            let k = (cfg.cap - fixed) as f64 / vet_sum as f64;
+            for id in &vets {
+                let c = books.contracts.get_mut(id).expect("signed above");
+                c.salary = ((((c.salary as f64 * k) / STEP as f64).floor() as Money) * STEP).max(cfg.min_salary);
+            }
+            while over(&books) > 0 {
+                let top = *vets.iter().max_by_key(|id| (books.contracts[*id].salary, core::cmp::Reverse(**id))).expect("a club over the cap has veterans");
+                books.contracts.get_mut(&top).expect("signed above").salary -= STEP;
+            }
+        }
+    }
+    books
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_new_league_has_legal_contracts() {
+        use crate::season::League;
+        for (clubs, games) in [(30u16, 162u16), (8, 20)] {
+            let lg = League::new(11, clubs, games).unwrap();
+            let cfg = lg.money;
+            let model = ValueModel::first();
+            let market = Market::new(&lg.people, clubs, &model, &cfg);
+            let mut pay = Vec::new();
+            let (mut rookies, mut clocked, mut lengths) = (0, 0, [0u32; 6]);
+            for (t, club) in lg.clubs.iter().enumerate() {
+                assert_eq!(club.len(), 46);
+                for id in club {
+                    let c = lg.books.contracts[id];
+                    let p = &lg.people[id].player;
+                    assert!(c.pays(1) && (cfg.min_salary..=cfg.max_salary).contains(&c.salary) && c.salary % STEP == 0);
+                    if c.rookie {
+                        rookies += 1;
+                        assert!(p.class_season >= -1 && c.salary == cfg.min_salary);
+                        assert_eq!(c.clock_start.is_some(), lg.active[t].contains(id));
+                        clocked += c.clock_start.is_some() as u32;
+                    } else {
+                        assert!(c.years <= cfg.max_years(p.age(1)) && c.salary <= market.ask(*id, &cfg));
+                        lengths[c.years as usize] += 1;
+                    }
+                }
+                let total = lg.books.payroll(t as TeamId, club, 1);
+                assert!(total <= cfg.cap, "club {t}: {}", show(total));
+                pay.push(total);
+            }
+            // Free agents have no contract.
+            assert!(lg.free_agents.iter().all(|id| !lg.books.contracts.contains_key(id)));
+            assert_eq!(lg.books.contracts.len(), clubs as usize * 46);
+            pay.sort();
+            println!("{clubs} clubs: payroll {} to {}, median {}; rookie deals {rookies} ({clocked} clocked); lengths 1-5: {:?}", show(pay[0]), show(*pay.last().unwrap()), show(pay[pay.len() / 2]), &lengths[1..]);
+            // Lengths are staggered: every length is in use.
+            assert!(lengths[1..].iter().all(|n| *n > 0));
+            assert_eq!(lg.books, League::new(11, clubs, games).unwrap().books);
+        }
+    }
 
     #[test]
     fn the_scale_sums_to_about_ninety_percent_of_the_cap() {

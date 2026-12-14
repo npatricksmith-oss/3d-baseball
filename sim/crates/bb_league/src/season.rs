@@ -247,6 +247,14 @@ pub struct League {
     pub games_each: u16,
     /// The finished seasons, oldest first.
     pub history: Vec<crate::offseason::SeasonSummary>,
+    /// Contracts and dead money (league-spec §6), and the money rules they follow.
+    pub books: crate::money::Books,
+    pub money: crate::money::MoneyConfig,
+    /// Each club's general manager (league-spec §7.3).
+    pub gms: Vec<crate::gm::Gm>,
+    /// The rookies whose clocks started on the last day played, for the save to take. Not
+    /// part of the league's state.
+    pub debuts: Vec<PlayerId>,
 }
 
 /// A game to play.
@@ -310,7 +318,14 @@ impl League {
         let active: Vec<Vec<PlayerId>> = club_ids.iter().zip(&lineups).map(|(c, l)| auto_active(&s.people, c, l, &model, season)).collect();
         let n = clubs as usize;
         let farm = Farm::new(&seeds, season, schedule.days, &s.people, &club_ids, &active, &model)?;
+        let money = crate::money::MoneyConfig::default();
+        let books = crate::money::startup_books(&seeds, &s.people, &club_ids, &active, season, &model, &money);
+        let gms = crate::gm::personalities(seeds.stream(), clubs).into_iter().map(|personality| crate::gm::Gm { personality, mode: crate::gm::Mode::Balanced }).collect();
         Ok(League {
+            books,
+            money,
+            gms,
+            debuts: Vec::new(),
             farm,
             return_day: BTreeMap::new(),
             seeds,
@@ -436,6 +451,15 @@ impl League {
             return false;
         }
         let day = self.day + 1;
+        // A rookie on an active 26 on a game day has made his debut: his three contract
+        // years start with this season (league-spec §6.3 item 2).
+        self.debuts.clear();
+        for id in self.active.iter().flatten() {
+            if let Some(c) = self.books.contracts.get_mut(id).filter(|c| c.unclocked()) {
+                c.start_clock(self.season, &self.money);
+                self.debuts.push(*id);
+            }
+        }
         // The day's big-league games, then its farm games: one batch, merged in id order.
         let games: Vec<(u32, TeamId, TeamId)> = self.schedule.games_on(day).iter().chain(self.farm.schedule.games_on(day)).map(|g| (g.game_id, g.away, g.home)).collect();
         let jobs = self.jobs(day, &games, false);
@@ -693,6 +717,11 @@ impl League {
             e.u16(g.runs[0]);
             e.u16(g.runs[1]);
             e.bytes(&g.digest);
+        }
+        self.books.encode(&mut e);
+        for g in &self.gms {
+            e.u8(g.personality as u8);
+            e.u8(g.mode as u8);
         }
         e.digest()
     }

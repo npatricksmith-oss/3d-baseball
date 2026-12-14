@@ -7,6 +7,7 @@ pub mod attr;
 pub mod develop;
 pub mod farm;
 pub mod generate;
+pub mod gm;
 pub mod names;
 pub mod offseason;
 pub mod player;

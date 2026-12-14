@@ -1,0 +1,347 @@
+//! The clubs' general managers (league-spec §7.2, §7.3; L28): one shared logic, a mode a club
+//! picks from where it stands, and a personality fixed at league creation.
+//!
+//! A general manager turns a player into dollars on the market's own scale
+//! ([`Market::dollars`]): part his Value now, part the Value the public aging curve gives
+//! him later, above his role's level. His mode sets the two parts (§7.3 item 1). His
+//! personality is a small set of fixed multipliers [E] on that one logic (§7.3 item 4): it
+//! changes what he likes and how he spends, never the rules, the cap or what he can see.
+//!
+//! **Fair play (§7.2).** A general manager is to read scouting views only. The fog is build
+//! step B7; until then the public view is the truth, as in the startup history.
+
+use crate::attr::{ATTR_COUNT, Attr};
+use crate::bootstrap::Person;
+use crate::develop::public_projection;
+use crate::generate::GenConfig;
+use crate::money::{Market, Money, MoneyConfig};
+use crate::player::{PlayerId, TeamId};
+use crate::role::{CLUB_SHAPE, Role};
+use crate::stream::{index, rng};
+use crate::value::ValueModel;
+use bb_math::Purpose;
+use std::collections::BTreeMap;
+
+/// §7.3 item 1. **Append-only** (saved by number).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[repr(u8)]
+pub enum Mode {
+    Contender = 0,
+    Balanced = 1,
+    Rebuilder = 2,
+}
+
+impl Mode {
+    pub const ALL: [Mode; 3] = [Mode::Contender, Mode::Balanced, Mode::Rebuilder];
+    pub fn name(self) -> &'static str {
+        ["Contender", "Balanced", "Rebuilder"][self as usize]
+    }
+}
+
+/// §7.3 item 4 (L28). **Append-only** (saved by number).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[repr(u8)]
+pub enum Personality {
+    Balanced = 0,
+    BigSpender = 1,
+    Cheapskate = 2,
+    YouthBuilder = 3,
+    VeteranBuilder = 4,
+    PitchingFirst = 5,
+    SpeedFirst = 6,
+    PowerFirst = 7,
+}
+
+impl Personality {
+    pub const ALL: [Personality; 8] =
+        [Personality::Balanced, Personality::BigSpender, Personality::Cheapskate, Personality::YouthBuilder, Personality::VeteranBuilder, Personality::PitchingFirst, Personality::SpeedFirst, Personality::PowerFirst];
+    pub fn name(self) -> &'static str {
+        ["Balanced", "Big spender", "Cheapskate", "Youth builder", "Veteran builder", "Pitching first", "Speed first", "Power first"][self as usize]
+    }
+}
+
+/// One club's general manager.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Gm {
+    pub personality: Personality,
+    pub mode: Mode,
+}
+
+/// The general managers' numbers [E].
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct GmConfig {
+    /// §7.3 item 1: how much of a player's worth is his Value now, by mode (Contender,
+    /// Balanced, Rebuilder).
+    pub now_weight: [f64; 3],
+    /// The age his future Value is taken at (two years on if he is older).
+    pub project_to_age: i32,
+    /// The clubs of a league that are Contenders (the best by roster Value) and Rebuilders
+    /// (the worst): this share each.
+    pub mode_share: f64,
+    /// Youth builder: this much less weight on now. Veteran builder: this much more, and
+    /// this discount on players under `young_age`.
+    pub age_shift: f64,
+    pub young_discount: f64,
+    pub young_age: i32,
+    /// Pitching, speed and power first: this much more for the players they like; "top"
+    /// sprint speed and bat speed start at this grade.
+    pub lean: f64,
+    pub top_grade: f64,
+    /// Big spender: offers this much above the ask. Cheapskate: keeps his payroll under this
+    /// share of the cap.
+    pub overpay: f64,
+    pub cheap_cap: f64,
+    /// A player who would be the club's best at his role is worth this much more; one who
+    /// would not make its places at his role, this much less (§7.5 item 3).
+    pub hole_bonus: f64,
+    pub redundant_cut: f64,
+    /// A contract runs on while his projected dollars stay at or above this share of his ask.
+    pub years_floor: f64,
+    /// Every general manager keeps this much of the cap free [C]: the cut-down can force a
+    /// club to cut drafted players of a role it has too many of and to sign others in their
+    /// place, and that must never break the cap.
+    pub cushion: Money,
+}
+
+impl Default for GmConfig {
+    fn default() -> Self {
+        Self { now_weight: [0.70, 0.50, 0.25], project_to_age: 27, mode_share: 1.0 / 3.0, age_shift: 0.15, young_discount: 0.15, young_age: 25, lean: 0.15, top_grade: 60.0, overpay: 0.10, cheap_cap: 0.80, hole_bonus: 0.15, redundant_cut: 0.40, years_floor: 0.8, cushion: 150 }
+    }
+}
+
+/// Each club's personality, drawn once at league creation (stream `GmPersonality`, subject:
+/// the club).
+pub fn personalities(stream_seed: u64, teams: u16) -> Vec<Personality> {
+    (0..teams).map(|t| Personality::ALL[index(&mut rng(stream_seed, Purpose::GmPersonality, t as u32, 0, 0), Personality::ALL.len())]).collect()
+}
+
+/// A view of a player's grades `years` seasons on, by the public aging curve.
+fn projected(p: &Person, season: i32, years: i32, generator: &GenConfig) -> [f64; ATTR_COUNT] {
+    let role = p.player.role;
+    let age = p.player.age(season);
+    let now = p.attrs.grades(role);
+    core::array::from_fn(|i| if Attr::ALL[i].applies(role) { public_projection(Attr::ALL[i], now[i], age, age + years, &generator.gap_mean) } else { 0.0 })
+}
+
+/// A player's Value above his role's level in `season + years`, on the public aging curve.
+pub fn score_in(p: &Person, season: i32, years: i32, market: &Market, generator: &GenConfig, model: &ValueModel) -> f64 {
+    let role = p.player.role;
+    let grades = if years == 0 { p.attrs.grades(role) } else { projected(p, season, years, generator) };
+    model.value(role, &grades, p.player.arsenal.len()) - market.levels[role.index()]
+}
+
+/// What the offseason's general managers work with.
+pub struct Desk<'a> {
+    pub market: &'a Market,
+    pub generator: &'a GenConfig,
+    pub model: &'a ValueModel,
+    pub money: &'a MoneyConfig,
+    pub cfg: &'a GmConfig,
+    /// The season the contracts are for.
+    pub season: i32,
+}
+
+impl Gm {
+    /// How much of a player's worth is his Value now.
+    pub fn now_weight(&self, cfg: &GmConfig) -> f64 {
+        let w = cfg.now_weight[self.mode as usize];
+        match self.personality {
+            Personality::YouthBuilder => (w - cfg.age_shift).max(0.0),
+            Personality::VeteranBuilder => (w + cfg.age_shift).min(1.0),
+            _ => w,
+        }
+    }
+
+    /// The money rules as this general manager uses them: his own cap is the league's less
+    /// the cushion, and a Cheapskate's is lower still.
+    pub fn budget(&self, money: &MoneyConfig, cfg: &GmConfig) -> MoneyConfig {
+        let mut m = *money;
+        if self.personality == Personality::Cheapskate {
+            m.cap = (money.cap as f64 * cfg.cheap_cap).round() as Money;
+        }
+        m.cap -= cfg.cushion.min(m.cap);
+        m
+    }
+
+    /// His multiplier for a player he likes or does not.
+    pub fn liking(&self, p: &Person, season: i32, cfg: &GmConfig) -> f64 {
+        let role = p.player.role;
+        let top = |a: Attr| p.attrs.grade(a, role) >= cfg.top_grade;
+        match self.personality {
+            Personality::PitchingFirst if role.is_pitcher() => 1.0 + cfg.lean,
+            Personality::SpeedFirst if !role.is_pitcher() && top(Attr::Speed) => 1.0 + cfg.lean,
+            Personality::PowerFirst if !role.is_pitcher() && top(Attr::BatSpeed) => 1.0 + cfg.lean,
+            Personality::VeteranBuilder if p.player.age(season) < cfg.young_age => 1.0 - cfg.young_discount,
+            _ => 1.0,
+        }
+    }
+
+    /// A player's worth to him as a member of his club, above the role's level: part his
+    /// Value now and part his Value later on the public aging curve (§7.3 item 1). It ranks
+    /// the players of a club: who makes its places, and who is cut.
+    pub fn worth(&self, p: &Person, d: &Desk) -> f64 {
+        let age = p.player.age(d.season);
+        let ahead = (d.cfg.project_to_age - age).max(2);
+        let w = self.now_weight(d.cfg);
+        w * score_in(p, d.season, 0, d.market, d.generator, d.model) + (1.0 - w) * score_in(p, d.season, ahead, d.market, d.generator, d.model)
+    }
+
+    /// What each season of a contract from `d.season` is worth to him in dollars on the
+    /// market's scale, for as many seasons as the player's age allows: the market's price
+    /// of the Value the public aging curve gives him that season, times his liking.
+    pub fn yearly(&self, p: &Person, d: &Desk) -> Vec<f64> {
+        let like = self.liking(p, d.season, d.cfg);
+        (0..d.money.max_years(p.player.age(d.season)) as i32).map(|k| d.market.dollars(score_in(p, d.season, k, d.market, d.generator, d.model), d.money) as f64 * like).collect()
+    }
+
+    /// What a season of a contract of `years` seasons is worth to him: the first season
+    /// counts with his mode's weight on now, the later seasons share the rest. A one-season
+    /// contract is worth its season.
+    pub fn per_season(&self, yearly: &[f64], years: u8, cfg: &GmConfig) -> f64 {
+        let n = (years as usize).clamp(1, yearly.len());
+        if n == 1 {
+            return yearly[0];
+        }
+        let w = self.now_weight(cfg);
+        w * yearly[0] + (1.0 - w) * yearly[1..n].iter().sum::<f64>() / (n - 1) as f64
+    }
+
+    /// Would he give this player `salary` for `years` seasons? The contract's worth a season,
+    /// with the club's need for him, must cover the salary; and a contract runs on only while
+    /// the player's last season is still worth `years_floor` of it.
+    pub fn accepts(&self, yearly: &[f64], years: u8, salary: Money, need: f64, cfg: &GmConfig) -> bool {
+        let n = years as usize;
+        n >= 1 && n <= yearly.len() && (n == 1 || yearly[n - 1] >= cfg.years_floor * salary as f64) && self.per_season(yearly, years, cfg) * need >= salary as f64
+    }
+
+    /// The salary he offers a free agent who asks `ask` of his club.
+    pub fn offer(&self, ask: Money, d: &Desk) -> Money {
+        if self.personality == Personality::BigSpender { d.money.salary(ask as f64 * (1.0 + d.cfg.overpay)) } else { ask }
+    }
+}
+
+/// How a club's need changes a player's worth to it (§7.5 item 3): more when he would be its
+/// best at his role, less when he would not make its places at that role. `value` is his
+/// worth to the general manager and `at_role` the worth of the club's players of his role,
+/// best first.
+pub fn need(value: f64, role: Role, at_role: &[f64], cfg: &GmConfig) -> f64 {
+    let places = CLUB_SHAPE[role.index()] as usize;
+    if at_role.first().is_none_or(|best| value > *best) {
+        1.0 + cfg.hole_bonus
+    } else if at_role.len() >= places && value <= at_role[places - 1] {
+        1.0 - cfg.redundant_cut
+    } else {
+        1.0
+    }
+}
+
+/// §7.3 item 1: each club's mode from its roster's Value against its league. A club's
+/// strength is the sum of its 26 best scores (Value above the role's level). The best
+/// `mode_share` of a league are Contenders and the worst are Rebuilders.
+pub fn pick_modes(people: &BTreeMap<PlayerId, Person>, clubs: &[Vec<PlayerId>], leagues: &[u8], market: &Market, model: &ValueModel, cfg: &GmConfig) -> Vec<Mode> {
+    let strength: Vec<f64> = clubs
+        .iter()
+        .map(|club| {
+            let mut s: Vec<f64> = club.iter().map(|id| people[id].value(model) - market.levels[people[id].player.role.index()]).collect();
+            s.sort_by(|a, b| b.total_cmp(a));
+            s.iter().take(26).sum()
+        })
+        .collect();
+    let mut modes = vec![Mode::Balanced; clubs.len()];
+    let mut ids: Vec<u8> = leagues.to_vec();
+    ids.sort_unstable();
+    ids.dedup();
+    for lg in ids {
+        let mut members: Vec<TeamId> = (0..clubs.len() as TeamId).filter(|t| leagues[*t as usize] == lg).collect();
+        members.sort_by(|a, b| strength[*b as usize].total_cmp(&strength[*a as usize]).then(a.cmp(b)));
+        let k = (members.len() as f64 * cfg.mode_share).floor() as usize;
+        for t in members.iter().take(k) {
+            modes[*t as usize] = Mode::Contender;
+        }
+        for t in members.iter().rev().take(k) {
+            modes[*t as usize] = Mode::Rebuilder;
+        }
+    }
+    modes
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::bootstrap::{BootConfig, startup};
+    use crate::develop::DevConfig;
+    use crate::stream::Seeds;
+
+    #[test]
+    fn personalities_repeat_and_differ() {
+        let a = personalities(Seeds::new(5).stream(), 30);
+        assert_eq!(a, personalities(Seeds::new(5).stream(), 30));
+        assert_ne!(a, personalities(Seeds::new(6).stream(), 30));
+        let kinds: std::collections::BTreeSet<_> = a.iter().collect();
+        assert!(kinds.len() >= 6, "{kinds:?}");
+    }
+
+    #[test]
+    fn mode_and_personality_change_what_a_player_is_worth() {
+        let seeds = Seeds::new(21);
+        let (model, generator, money, cfg) = (ValueModel::first(), GenConfig::default(), MoneyConfig::default(), GmConfig::default());
+        let s = startup(&seeds, 30, 1, &BootConfig::for_teams(30), &generator, &DevConfig::default(), &model);
+        let clubs: Vec<Vec<PlayerId>> = s.clubs.iter().map(|c| c.iter().map(|p| p.player).collect()).collect();
+        let market = Market::new(&s.people, 30, &model, &money);
+        let d = Desk { market: &market, generator: &generator, model: &model, money: &money, cfg: &cfg, season: 1 };
+        let gm = |personality, mode| Gm { personality, mode };
+        let rostered: Vec<&Person> = clubs.iter().flatten().map(|id| &s.people[id]).collect();
+        // A young player with a rising curve and an old one, both with real asks.
+        // (Asks in the middle of the scale: the top band is flat.)
+        let mid = |p: &&&Person| (2 * crate::money::MILLION..=8 * crate::money::MILLION).contains(&market.ask(p.player.id, &money));
+        let young = rostered.iter().filter(|p| p.player.age(1) <= 22).filter(mid).max_by(|a, b| a.value(&model).total_cmp(&b.value(&model))).expect("a young regular");
+        let old = rostered.iter().filter(|p| p.player.age(1) >= 33).filter(mid).max_by(|a, b| a.value(&model).total_cmp(&b.value(&model))).expect("an old regular");
+        let (c, b, r) = (gm(Personality::Balanced, Mode::Contender), gm(Personality::Balanced, Mode::Balanced), gm(Personality::Balanced, Mode::Rebuilder));
+        // As a member of the club, the young player is worth more to the rebuilder and the
+        // old one to the contender.
+        assert!(r.worth(young, &d) > b.worth(young, &d) && b.worth(young, &d) > c.worth(young, &d), "young");
+        assert!(c.worth(old, &d) > b.worth(old, &d) && b.worth(old, &d) > r.worth(old, &d), "old");
+        // A one-season contract is worth the player's ask to every mode.
+        let (ya, oa) = (market.ask(young.player.id, &money), market.ask(old.player.id, &money));
+        let (yy, oy) = (b.yearly(young, &d), b.yearly(old, &d));
+        assert_eq!((yy.len(), oy.len()), (5, 2));
+        for g in [c, b, r] {
+            assert_eq!(g.per_season(&oy, 1, &cfg), oa as f64);
+            assert!(g.accepts(&oy, 1, oa, 1.0, &cfg) && !g.accepts(&oy, 1, oa + crate::money::STEP, 1.0, &cfg));
+        }
+        // The young player's later seasons are worth more than his ask, the old one's less:
+        // the young one gets the long contract, and the rebuilder pays the most for it.
+        assert!(yy[4] > ya as f64 && oy[1] < oa as f64, "{yy:?} {oy:?}");
+        assert!(b.accepts(&yy, 5, ya, 1.0, &cfg) && !b.accepts(&oy, 2, oa, 1.0, &cfg));
+        assert!(r.per_season(&yy, 5, &cfg) > c.per_season(&yy, 5, &cfg));
+        // Need: a redundant player is not worth his ask; a hole pays above it.
+        assert!(!b.accepts(&oy, 1, oa, 1.0 - cfg.redundant_cut, &cfg) && b.accepts(&oy, 1, money.salary(oa as f64 * 1.1), 1.0 + cfg.hole_bonus, &cfg));
+        // Personalities.
+        let pitcher = rostered.iter().find(|p| p.player.role == Role::SP && market.ask(p.player.id, &money) >= 3 * crate::money::MILLION).unwrap();
+        let first = |g: Gm, p: &Person| g.yearly(p, &d)[0];
+        assert!((first(gm(Personality::PitchingFirst, Mode::Balanced), pitcher) / first(b, pitcher) - 1.15).abs() < 1e-9);
+        assert_eq!(first(gm(Personality::PitchingFirst, Mode::Balanced), young) == first(b, young), !young.player.role.is_pitcher());
+        assert!(first(gm(Personality::VeteranBuilder, Mode::Balanced), young) < first(b, young));
+        assert!(gm(Personality::YouthBuilder, Mode::Balanced).worth(young, &d) > b.worth(young, &d));
+        assert!(gm(Personality::VeteranBuilder, Mode::Balanced).worth(old, &d) > b.worth(old, &d));
+        assert_eq!(gm(Personality::BigSpender, Mode::Balanced).offer(ya, &d), money.salary(ya as f64 * 1.1));
+        assert_eq!(gm(Personality::Cheapskate, Mode::Balanced).offer(ya, &d), ya);
+        assert_eq!(gm(Personality::Cheapskate, Mode::Balanced).budget(&money, &cfg).cap, 80 * crate::money::MILLION - cfg.cushion);
+        assert_eq!(b.budget(&money, &cfg).cap, money.cap - cfg.cushion);
+
+        // Need: the best at a role is worth more, a player below the club's places is worth less.
+        assert_eq!(need(5.0, Role::C, &[4.0, 3.0, 2.0, 1.0], &cfg), 1.15);
+        assert_eq!(need(2.5, Role::C, &[4.0, 3.0, 2.0, 1.0], &cfg), 1.0);
+        assert_eq!(need(0.5, Role::C, &[4.0, 3.0, 2.0, 1.0], &cfg), 0.6);
+        assert_eq!(need(0.5, Role::C, &[4.0, 3.0], &cfg), 1.0);
+        assert_eq!(need(0.5, Role::C, &[], &cfg), 1.15);
+
+        // Modes: a third of each league are contenders and a third rebuilders.
+        let leagues: Vec<u8> = (0..30).map(|t| (t / 15) as u8).collect();
+        let modes = pick_modes(&s.people, &clubs, &leagues, &market, &model, &cfg);
+        for lg in 0..2u8 {
+            let of = |m: Mode| (0..30).filter(|t| leagues[*t] == lg && modes[*t] == m).count();
+            assert_eq!((of(Mode::Contender), of(Mode::Balanced), of(Mode::Rebuilder)), (5, 5, 5));
+        }
+    }
+}

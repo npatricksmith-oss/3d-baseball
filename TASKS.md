@@ -31,7 +31,7 @@ Status: `[ ]` not started · `[~]` partly done · `[?]` needs an owner decision
 
 ## League build (owner priority, 2026-12-14)
 
-Branch `claude/project-thread-wjke6j`, not merged: Astra and Neon review first. State, limits and what waits for PLAN M6: [league-spec §12.1](docs/league-spec.md#121-build-state). B0 is built; B1 to B4 are built in part (`sim-cli league startup | gate | more | schedule | season | new | advance | status | verify`).
+Branch `claude/project-thread-wjke6j`, not merged: Astra and Neon review first. State, limits and what waits for PLAN M6: [league-spec §12.1](docs/league-spec.md#121-build-state). B0 is built; B1 to B5 are built in part (`sim-cli league startup | gate | more | schedule | season | new | advance | status | verify`).
 
 - [?] Owner to confirm the build choices in league-spec §5.6 (40 start classes, selection by role) and §2.2 (rival rule, four series in a row).
 - [ ] B0 gate: runs 3.37 a team game is under the 3.5 floor, as the average-player game is (3.30); not a league fault ([note](docs/calibration/2026-12-14-league-b0-gate.md)).
@@ -40,7 +40,10 @@ Branch `claude/project-thread-wjke6j`, not merged: Astra and Neon review first. 
 - [ ] B3 left: O1 refit of Value weights and awards; six separate offseason phases; long tests with games (a full season is about 30 minutes here). Interim rules in §12.1: every rostered player grows as a full-time player; no money; one GM rule.
 - [ ] B3 open: rostered players settle one year younger than at startup (the startup history keeps by Value now, clubs keep by worth). Use the clubs' rule in the startup history, or accept.
 - [ ] B4 left: load and fatigue across days, bullpen roles (both M6), the CPU GM's daily call-up job, roster moves in the day digest. Built: farm schedule, farm games, real playing time for hitters, call-ups with the ten-day rule.
-- [ ] Next (owner, 2026-12-14: continue in the spec's order): B5 Value, contracts and free agency.
+- [ ] B5 left: O1 refit of the Value weights; moves inside a season (cuts, pool signings, daily call-ups, deadline mode); Nathan's own re-sign and free-agent turns; `transaction` table; 50 seasons with games. Built: money rules, cap, dead money, rookie clock, asks by rank, startup contracts, CPU general managers (3 modes, 8 personalities), re-sign, five-round free agency with traits, cut-down under the cap, save tables.
+- [?] B5 build rules for the owner to confirm (league-spec §12.1 B5): rank by Value above the role's level; the cap check keeps room for every free place at the least salary; each general manager keeps $1.5M free; one third of a league are Contenders and one third Rebuilders; personalities drawn with equal chance.
+- [ ] B5 open: rostered players are about 1.5 years younger than at startup (same cause as the B3 open item).
+- [ ] Next: B6 trades (CPU trade logic, the three aids, rejection reasons, the greedy-trader test).
 
 ---
 

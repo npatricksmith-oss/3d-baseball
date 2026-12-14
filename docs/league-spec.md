@@ -656,6 +656,34 @@ B4 results (2026-12-14): with real playing time for hitters the 50-offseason tes
 
 Not built in B4: the load record and fatigue across days (3.3; PLAN M6), bullpen roles and alignment in the standing orders, the CPU GM's daily call-up job (nothing changes inside a season until there are injuries or fatigue), roster moves in the day digest (they are written to the save log only), watching or managing a farm game (B9), the measured time of a season with farm games.
 
+**B5, built in part.**
+
+Modules `money` (the rule book), `gm` (the general managers) and the money steps of `offseason`. Save tables `contract`, `dead_money`, `pool_ask`, `gm_state`.
+
+1. **Money rules (section 6).** Money is counted in units of $10,000, so a salary in $0.1M steps and half of it are exact. `Books` holds every rostered player's contract, each club's dead money by season and each free agent's present ask. A cut leaves half of each contract season from the present one on (6.4). A contract that paid its last season ends at O3; an unclocked rookie deal renews at the least salary.
+2. **Rookie clock (6.3, L22).** A rookie on an active 26 on a game day starts his three years that day (the day runner does it, and the save stores it with the day). The clock starts by itself at the start of his fourth season.
+3. **Asks by rank (6.7).** The bands of 6.7 item 2 are built as written. The scale test passes: the asks of ranks 1 to 1,380 sum to 91% of the cap total. A league of another size keeps each band's share of the league.
+   - *Build rule [C]:* the rank is by **Value above the replacement level of the player's role**, not by plain Value, for the reason of 5.6 item 1 (the first Value weights do not put pitchers and hitters on one scale).
+4. **Startup contracts (5.6 item 5).** Salary by rank price, length drawn from 1 to the player's maximum, rookie deals for the three youngest classes (clocked for those on the opening-day 26). With 30 clubs (seed 11) the payrolls are $82.6M to $91.4M, so every club is legal. *Build rule [C]:* a club over the cap would have its veterans' salaries scaled down; no club needed it.
+5. **The cap can never break.** A club may add a contract only if its cap holds in each season of the contract **with every free place filled at the least salary** (46 places; 51 in a season whose draft is still to come). *Build rules [C]:* each general manager also keeps $1.5M free and never signs a pitcher or a hitter beyond the 25 the role shape allows, because the cut-down can force a club to cut drafted players of one kind and sign others.
+6. **General managers (7.3, L28).** One logic for all clubs. Mode: the best third of each league by roster Value are Contenders, the worst third Rebuilders (picked at O3; the deadline pick waits for trades). Personality: one of the eight of 7.3 item 4, drawn at league creation with equal chance, saved in `gm_state`. The numbers are those of 7.3 [E].
+   - A player's **worth in his club** is part his Value now and part his Value at 27 on the public aging curve (70/50/25% now by mode; a Youth builder 15 points less now, a Veteran builder 15 more). It decides who makes the club and who is cut.
+   - A **contract's worth** is the market price of the Value the public curve gives the player in each contract season. A one-season contract is worth the player's own ask. A longer one weighs the first season by the mode's "now" share. So a young player gets long offers and an old player short ones, and a Rebuilder pays most for the young.
+   - Need (7.5 item 3): +15% for a player who would be the club's best at his role, -40% for one who would not make its places at that role.
+7. **Offseason with money (2.3).** O3: each club says yes or no to each of its players whose contract ended, at his ask of his own club. O4: a drafted player signs a rookie deal. O5: five rounds; a club offers to the players worth their ask to it, most surplus first, at most one of a role a round, and only what it can pay if all say yes; players are resolved in order of rank and take the most total money, then the higher salary, then the club their traits like, then a draw. O6: cuts make dead money; a club with a free place signs from the pool at the player's last ask for one season. A retired player's contract ends with no dead money (open item 7).
+8. **Traits (6.6 item 6)** change the ask a club sees, as written. Winner uses the club's record in the season just played.
+
+B5 results (2026-12-14):
+
+- 50 offseasons of 30 clubs with no games (the B3 test, now with money): **every club is under the cap and holds 46 contracts in every year.** About 300 contracts end a year; clubs re-sign 230 to 310 and 60 to 100 players go to the market; 40 to 55 sign in the five rounds. In the five winters looked at (every tenth), no player in the top 375 by rank stayed unsigned, and at most 12 of the top 780. About 120 players are unsigned at the end of a winter; most are marginal players near 28 years old.
+- Payroll is steady: the median club is at $71M to $78M, the highest at $97M to $99M, the lowest at $37M to $53M (Cheapskates and Rebuilders). Dead money is $32M to $42M a year in the whole league (a little over 1% of the cap total). Cuts are 70 to 100 a year; 23 to 35 of them are players drafted that winter (five winters looked at).
+- The league level did not move: fastball 42.2 to 42.4 m/s, bat speed 32.1 to 32.4 m/s, sprint 8.00 to 8.03 m/s.
+- Three seasons of an 8-club, 20-game league from a save (seed 3): 499 games, two offseasons, the save verifies. Payrolls for season 3: $54.7M to $97.1M.
+
+**B5 open (owner):** the rostered players are now about 1.5 years younger than at startup (26.4 to 27.1 against 28.3; it was one year before money). The cause is the same as in B3: the startup history keeps players by Value now, the general managers keep them by worth, which counts the future.
+
+Not built in B5: the O1 refit of the Value weights from the season's games (7.1; the first weights are still in use); moves inside a season (cuts, signings from the pool, the daily call-up job, the mode pick at the deadline); Nathan's own re-sign and free-agent turns (all 30 clubs are CPU clubs so far); the `transaction` table and contract changes in the day digest chain (they are in the full-state digest); the source-scan test of 7.2 (with the fog, B7); the 50-season test with games (the payroll test above has no games).
+
 **B0 exit gate (section 4.4):** results in [docs/calibration/2026-12-14-league-b0-gate.md](calibration/2026-12-14-league-b0-gate.md).
 
 **Not built, and what waits for it.**

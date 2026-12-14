@@ -494,7 +494,10 @@ fn season(a: SeasonArgs) {
         let lv = s.level;
         println!("  champion {}; {:.2} runs, K {:.1}%, BB {:.1}%, HR {:.2}; rostered: age {:.2}, fastball {:.1} mph, bat {:.1} mph, sprint {:.2} ft/s", s.champion.map_or("none".to_string(), |c| l.teams[c as usize].name()), s.runs_per_team_game, s.k_pct, s.bb_pct, s.hr_per_team_game, lv.mean_age, lv.fastball_mps * 2.236936, lv.bat_speed_mps * 2.236936, lv.sprint_mps * 3.28084);
         match l.offseason(&cfg) {
-            Ok(rep) => println!("  offseason: {} retired ({} unsigned, {} old), {} drafted, {} cut, {} signed, {} free agents", rep.retired_unsigned.len() + rep.retired_old.len(), rep.retired_unsigned.len(), rep.retired_old.len(), rep.drafted.len(), rep.cut.len(), rep.signed.len(), l.free_agents.len()),
+            Ok(rep) => {
+                println!("  offseason: {} retired ({} unsigned, {} old), {} drafted, {} cut, {} signed, {} free agents", rep.retired_unsigned.len() + rep.retired_old.len(), rep.retired_unsigned.len(), rep.retired_old.len(), rep.drafted.len(), rep.cut.len(), rep.signed.len(), l.free_agents.len());
+                println!("{}", money_line(&l, &rep));
+            }
             Err(e) => {
                 println!("no schedule for season {}: {e:?}", l.season + 1);
                 break;
@@ -505,6 +508,28 @@ fn season(a: SeasonArgs) {
 }
 
 /// Standings, league rates, leaders and playoffs of a league as it stands.
+/// The money of an offseason in one line (league-spec §6): the contracts that ended, the
+/// market, and the clubs' payrolls for the new season.
+fn money_line(l: &bb_league::season::League, rep: &bb_league::offseason::OffseasonReport) -> String {
+    use bb_league::money::show;
+    let mut pay: Vec<u32> = l.clubs.iter().enumerate().map(|(t, c)| l.books.payroll(t as u16, c, l.season)).collect();
+    pay.sort_unstable();
+    format!(
+        "  money: {} contracts ended ({} re-signed, {} to the market); free agency signed {} in rounds and {} after; cuts left {} of dead money; payroll for season {}: {} lowest, {} median, {} highest (cap {})",
+        rep.resigned.len() + rep.released.len(),
+        rep.resigned.len(),
+        rep.released.len(),
+        rep.fa_signed.len(),
+        rep.signed.len(),
+        show(rep.dead_money),
+        l.season,
+        show(pay[0]),
+        show(pay[pay.len() / 2]),
+        show(pay[pay.len() - 1]),
+        show(l.money.cap)
+    )
+}
+
 fn print_league(l: &bb_league::season::League) {
     println!("\nStandings");
     for (lg, dv, clubs) in l.standings() {
@@ -554,6 +579,11 @@ fn print_league(l: &bb_league::season::League) {
             println!("  Champion: {}", l.teams[c as usize].name());
         }
     }
+    println!("\nClubs: payroll for season {} (cap {}), contracts, general manager", l.season, bb_league::money::show(l.money.cap));
+    for (t, club) in l.clubs.iter().enumerate() {
+        let dead = l.books.dead.get(&(t as u16, l.season)).copied().unwrap_or(0);
+        println!("  {:<26}{:>8}  (dead {:>6})  {:>2} contracts  {} / {}", l.teams[t].name(), bb_league::money::show(l.books.payroll(t as u16, club, l.season)), bb_league::money::show(dead), club.len(), l.gms[t].personality.name(), l.gms[t].mode.name());
+    }
     println!("\nseason digest {}", &l.digest().to_hex()[..16]);
 }
 
@@ -587,7 +617,10 @@ fn advance(a: AdvanceArgs) {
             }
             let s = l.summary();
             match save.offseason(&mut l, &cfg) {
-                Ok(rep) => println!("season {} over: champion {}; {:.2} runs a team a game. Offseason: {} retired, {} drafted, {} cut, {} signed", s.season, s.champion.map_or("none".to_string(), |c| l.teams[c as usize].name()), s.runs_per_team_game, rep.retired_unsigned.len() + rep.retired_old.len(), rep.drafted.len(), rep.cut.len(), rep.signed.len()),
+                Ok(rep) => {
+                    println!("season {} over: champion {}; {:.2} runs a team a game. Offseason: {} retired, {} drafted, {} cut, {} signed", s.season, s.champion.map_or("none".to_string(), |c| l.teams[c as usize].name()), s.runs_per_team_game, rep.retired_unsigned.len() + rep.retired_old.len(), rep.drafted.len(), rep.cut.len(), rep.signed.len());
+                    println!("{}", money_line(&l, &rep));
+                }
                 Err(e) => return println!("{e}"),
             }
         }

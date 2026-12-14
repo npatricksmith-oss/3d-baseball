@@ -9,12 +9,21 @@
 //! - **O2 retirement** (§5.4). A player who was unsigned for the whole season retires. A
 //!   player who will be 35 or older and whose Value is below a typical farm player of his
 //!   role retires.
+//! - **O3 re-sign** (§6.5). Contracts that paid their last season end. Each club says yes or
+//!   no to each of its own players, at his ask of his own club; a "no" sends him to the market.
 //! - **O4 draft** (§5.1). A class of nine players a club is made; five rounds, the same order
 //!   every round, worst record first and the champion last. A club takes the player with the
-//!   most worth above his role's level in the class. Undrafted players are discarded.
-//! - **O6 cut-down.** Every club cuts its lowest players to 46, and keeps at least 21 pitchers
-//!   and 21 hitters (§3.1 item 2). A club that is short (retirements) signs the best of the
-//!   cut players into its free places. The players nobody signs are next season's free agents.
+//!   most worth above his role's level in the class. A drafted player signs a rookie deal
+//!   (§6.3). Undrafted players are discarded.
+//! - **O5 free agency** (§6.6). Five rounds of offers; players are resolved in order of
+//!   public Value rank and take the most total money. An unsigned player's ask falls 10%.
+//! - **O6 cut-down.** Every club cuts its lowest players (by its general manager's worth) to
+//!   46, and keeps at least 21 pitchers and 21 hitters (§3.1 item 2); a cut leaves dead money
+//!   (§6.4). A club with a free place signs from the pool at the player's last ask. The
+//!   players nobody signs are next season's free agents.
+//!
+//! The cap holds at every step: a contract is added only through [`Books::can_add`], which
+//! keeps room for every free place at the least salary.
 //!
 //! **Interim rules, until the steps that replace them are built.**
 //!
@@ -22,11 +31,11 @@
 //!   (§5.2 item 2). The game has no substitutions or bullpen (PLAN M6), so a club's pitchers
 //!   outside its two rotations cannot pitch; until then a rostered pitcher's share is never
 //!   below [`OffConfig::pitcher_floor`] (1). A free agent did not play: his share is 0.
-//! - *No money* (B5): there are no contracts, so O3 (re-sign) and O5 (free agency) are the
-//!   cut-down's "sign into a free place" only, and "his contract ends" in §5.4 is ignored.
-//! - *One GM* (B5, B6, L28): every club uses the same worth: half his Value now and half the
-//!   Value the public aging curve gives him at 27 (or two years on, if he is older), on true
-//!   attributes. Modes, personalities and the scouting fog come later.
+//! - *All clubs are CPU clubs*: the owner's own turns in O3 and O5 come with the front-office
+//!   screens. The draft board is the same for every club ([`worth`]); the general managers'
+//!   modes and personalities ([`crate::gm`]) decide contracts and cuts.
+//! - *First Value weights*: the O1 refit (§7.1) and the scouting fog (B7) are not built; the
+//!   public view is the truth.
 
 use crate::attr::ATTR_COUNT;
 use crate::bootstrap::{Person, role_quota, typical_farm_rank};
@@ -34,15 +43,18 @@ use crate::codec::{Dec, DecodeError};
 use crate::develop::{DevConfig, develop, public_projection, scheduled};
 use crate::farm::Farm;
 use crate::generate::{GenConfig, generate};
+use crate::gm::{Desk, Gm, GmConfig, need, pick_modes};
 use crate::lineup::{auto_active, auto_lineup_of};
+use crate::money::{Books, ClubView, Contract, Market, Money, MoneyConfig};
 use crate::names::NameSet;
 use crate::player::{Enc, PlayerId, TeamId};
 use crate::role::{CLUB_SHAPE, ROLE_COUNT, Role};
 use crate::schedule::{ScheduleError, full_season, small_season};
 use crate::season::{ClubRecord, League, Stats};
-use crate::stream::Seeds;
+use crate::stream::{Seeds, rng};
 use crate::value::ValueModel;
-use std::collections::BTreeMap;
+use bb_math::Purpose;
+use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct OffConfig {
@@ -82,7 +94,43 @@ pub struct OffseasonReport {
     pub drafted: Vec<(TeamId, PlayerId)>,
     pub discarded: u32,
     pub cut: Vec<(TeamId, PlayerId)>,
+    /// Signed from the pool into a free place after the cut-down, at his last ask.
     pub signed: Vec<(TeamId, PlayerId)>,
+    /// O3: a club kept a player whose contract ended.
+    pub resigned: Vec<(TeamId, PlayerId)>,
+    /// O3: a club let a player whose contract ended go to the market.
+    pub released: Vec<(TeamId, PlayerId)>,
+    /// O5: club, player and the round (from 0) he signed in.
+    pub fa_signed: Vec<(TeamId, PlayerId, u8)>,
+    /// The dead money the cut-down made.
+    pub dead_money: Money,
+}
+
+/// The clubs' front offices in an offseason: the books, each club's general manager and
+/// what the season just played showed.
+pub struct Front<'a> {
+    pub books: &'a mut Books,
+    pub gms: &'a mut [Gm],
+    /// Each club's share of games won in the season just played (none: no games).
+    pub win_pct: &'a [Option<f64>],
+    /// Each club's league.
+    pub leagues: &'a [u8],
+    pub money: &'a MoneyConfig,
+    pub gm_cfg: &'a GmConfig,
+}
+
+/// A club may hold one more player of this kind (pitcher or hitter): it stays at or under
+/// the most the role shape allows (§3.1 item 2), so the cut-down never has to cut him.
+fn kind_fits(people: &BTreeMap<PlayerId, Person>, club: &[PlayerId], pitcher: bool, cfg: &OffConfig) -> bool {
+    let most = cfg.club_size - cfg.min_kind.min(cfg.club_size / 2);
+    club.iter().filter(|id| people[*id].player.role.is_pitcher() == pitcher).count() < most
+}
+
+/// The worth to their general manager of a club's players of one role, best first.
+fn at_role(people: &BTreeMap<PlayerId, Person>, club: &[PlayerId], role: Role, gm: &Gm, desk: &Desk) -> Vec<f64> {
+    let mut v: Vec<f64> = club.iter().filter(|id| people[*id].player.role == role).map(|id| gm.worth(&people[id], desk)).collect();
+    v.sort_by(|a, b| b.total_cmp(a));
+    v
 }
 
 /// One finished season, kept for the history page and the "level league" check (§5.5).
@@ -204,6 +252,7 @@ pub fn turn_over(
     generator: &GenConfig,
     dev: &DevConfig,
     model: &ValueModel,
+    front: &mut Front,
 ) -> OffseasonReport {
     let mut rep = OffseasonReport::default();
     let next = season + 1;
@@ -218,6 +267,7 @@ pub fn turn_over(
     // O2: retirement.
     for id in free_agents.drain(..) {
         people.remove(&id);
+        front.books.asks.remove(&id);
         rep.retired_unsigned.push(id);
     }
     let mut by_role: Vec<Vec<(PlayerId, f64)>> = vec![Vec::new(); ROLE_COUNT];
@@ -234,7 +284,61 @@ pub fn turn_over(
         for id in leaving {
             club.retain(|x| *x != id);
             people.remove(&id);
+            front.books.contracts.remove(&id);
             rep.retired_old.push((t as TeamId, id));
+        }
+    }
+
+    // O3: contracts that paid their last season end; each club says yes or no to its own
+    // players, one turn each, at the player's ask of his own club (§6.5).
+    let money = front.money;
+    let ended: BTreeSet<PlayerId> = front.books.expire(next, &|id| people[&id].player.class_season, money).into_iter().collect();
+    let market = Market::new(people, teams as u16, model, money);
+    let rank: BTreeMap<PlayerId, usize> = market.order.iter().enumerate().map(|(i, (id, _))| (*id, i)).collect();
+    for (g, m) in front.gms.iter_mut().zip(pick_modes(people, clubs, front.leagues, &market, model, front.gm_cfg)) {
+        g.mode = m;
+    }
+    let desk = Desk { market: &market, generator, model, money, cfg: front.gm_cfg, season: next };
+    let (places, draft_places) = (cfg.club_size as u32, cfg.club_size as u32 + cfg.draft_rounds);
+    let view = |people: &BTreeMap<PlayerId, Person>, club: &[PlayerId], t: usize, id: PlayerId, last_club: &BTreeMap<PlayerId, TeamId>| {
+        let p = &people[&id];
+        let mine = p.value(model);
+        ClubView {
+            win_pct: front.win_pct[t],
+            own_club: last_club.get(&id) == Some(&(t as TeamId)),
+            better_at_position: club.iter().any(|x| *x != id && people[x].player.role == p.player.role && people[x].value(model) > mine),
+        }
+    };
+    let mut pool: Vec<PlayerId> = Vec::new();
+    let mut last_club: BTreeMap<PlayerId, TeamId> = BTreeMap::new();
+    for t in 0..teams {
+        let mut expiring: Vec<PlayerId> = clubs[t].iter().copied().filter(|id| ended.contains(id)).collect();
+        expiring.sort_by_key(|id| rank[id]);
+        clubs[t].retain(|id| !ended.contains(id));
+        for id in &expiring {
+            last_club.insert(*id, t as TeamId);
+        }
+        let gm = front.gms[t];
+        let budget = gm.budget(money, front.gm_cfg);
+        for id in expiring {
+            let p = &people[&id];
+            let ask = money.club_ask(market.ask(id, money), p.player.traits, &view(people, &clubs[t], t, id, &last_club));
+            let want = need(gm.worth(p, &desk), p.player.role, &at_role(people, &clubs[t], p.player.role, &gm, &desk), front.gm_cfg);
+            let yearly = gm.yearly(p, &desk);
+            // The longest contract he would give and can pay for. The draft is still to come:
+            // room for 51 at the least salary.
+            let years = (1..=yearly.len() as u8).rev().find(|y| gm.accepts(&yearly, *y, ask, want, front.gm_cfg) && front.books.can_add(t as TeamId, &clubs[t], ask, next, *y, places, draft_places, &budget).is_ok());
+            match years {
+                Some(years) if kind_fits(people, &clubs[t], p.player.role.is_pitcher(), cfg) => {
+                    front.books.sign(id, Contract::new(ask, next, years)).expect("his contract ended");
+                    clubs[t].push(id);
+                    rep.resigned.push((t as TeamId, id));
+                }
+                _ => {
+                    pool.push(id);
+                    rep.released.push((t as TeamId, id));
+                }
+            }
         }
     }
 
@@ -265,12 +369,77 @@ pub fn turn_over(
             let Some((id, _)) = board.next() else { break 'draft };
             people.insert(id, class.remove(&id).expect("on the board"));
             clubs[*t as usize].push(id);
+            front.books.sign(id, Contract::rookie(next, money)).expect("a new player");
             rep.drafted.push((*t, id));
         }
     }
     rep.discarded = class.len() as u32;
 
-    // O6: the cut-down, then the short clubs sign from the players cut.
+    // O5: free agency (§6.6). Each round every club may offer; then the players are resolved
+    // in order of public Value rank. A club offers to the players worth their ask to it, the
+    // most surplus first, at most one of a role a round, and only what it can pay for if all
+    // say yes.
+    pool.sort_by_key(|id| rank[id]);
+    for round in 0..money.fa_rounds {
+        let mut offers: BTreeMap<PlayerId, Vec<(TeamId, Money, u8, Money)>> = BTreeMap::new();
+        for t in draft_order {
+            let t = *t as usize;
+            let gm = front.gms[t];
+            let budget = gm.budget(money, front.gm_cfg);
+            let by_role: Vec<Vec<f64>> = Role::ALL.iter().map(|r| at_role(people, &clubs[t], *r, &gm, &desk)).collect();
+            let mut wanted: Vec<(f64, PlayerId, Money, Money, Vec<f64>, f64)> = Vec::new();
+            for id in &pool {
+                let p = &people[id];
+                let ask = money.club_ask(money.dropped(market.ask(*id, money), round), p.player.traits, &view(people, &clubs[t], t, *id, &last_club));
+                let salary = gm.offer(ask, &desk);
+                let want = need(gm.worth(p, &desk), p.player.role, &by_role[p.player.role.index()], front.gm_cfg);
+                let yearly = gm.yearly(p, &desk);
+                // His best contract's surplus orders the club's offers.
+                let surplus = (1..=yearly.len() as u8).filter(|y| gm.accepts(&yearly, *y, salary, want, front.gm_cfg)).map(|y| (gm.per_season(&yearly, y, front.gm_cfg) * want - salary as f64) * y as f64).fold(f64::NEG_INFINITY, f64::max);
+                if surplus > f64::NEG_INFINITY {
+                    wanted.push((surplus, *id, salary, ask, yearly, want));
+                }
+            }
+            wanted.sort_by(|a, b| b.0.total_cmp(&a.0).then(a.1.cmp(&b.1)));
+            let mut trial = front.books.clone();
+            let mut held = clubs[t].clone();
+            let mut roles = [false; ROLE_COUNT];
+            for (_, id, salary, ask, yearly, want) in wanted {
+                let p = &people[&id];
+                if roles[p.player.role.index()] || !kind_fits(people, &held, p.player.role.is_pitcher(), cfg) {
+                    continue;
+                }
+                let years = (1..=yearly.len() as u8).rev().find(|y| gm.accepts(&yearly, *y, salary, want, front.gm_cfg) && trial.can_add(t as TeamId, &held, salary, next, *y, draft_places, places, &budget).is_ok());
+                if let Some(years) = years {
+                    trial.sign(id, Contract::new(salary, next, years)).expect("a free agent");
+                    held.push(id);
+                    roles[p.player.role.index()] = true;
+                    offers.entry(id).or_default().push((t as TeamId, salary, years, ask));
+                }
+            }
+        }
+        let mut asked: Vec<PlayerId> = offers.keys().copied().collect();
+        asked.sort_by_key(|id| rank[id]);
+        for id in asked {
+            // The most total money; then the higher salary; then the club his traits like
+            // (the lower ask); then the draw (§6.6 item 2). An offer the club can no longer
+            // pay for is void.
+            let best = offers[&id]
+                .iter()
+                .filter(|(t, _, _, _)| kind_fits(people, &clubs[*t as usize], people[&id].player.role.is_pitcher(), cfg))
+                .filter(|(t, salary, years, _)| front.books.can_add(*t, &clubs[*t as usize], *salary, next, *years, draft_places, places, &front.gms[*t as usize].budget(money, front.gm_cfg)).is_ok())
+                .map(|(t, salary, years, ask)| ((*salary as u64 * *years as u64, *salary, core::cmp::Reverse(*ask)), rng(seeds.stream(), Purpose::TieBreak, id, *t, (next as u32) * 8 + round).uniform(), *t, *salary, *years))
+                .max_by(|a, b| a.0.cmp(&b.0).then(a.1.total_cmp(&b.1)).then(b.2.cmp(&a.2)));
+            if let Some((_, _, t, salary, years)) = best {
+                front.books.sign(id, Contract::new(salary, next, years)).expect("a free agent");
+                clubs[t as usize].push(id);
+                pool.retain(|x| *x != id);
+                rep.fa_signed.push((t, id, round as u8));
+            }
+        }
+    }
+
+    // O6: the cut-down, then the short clubs sign from the pool.
     let mut by_role: Vec<Vec<f64>> = vec![Vec::new(); ROLE_COUNT];
     for id in clubs.iter().flatten() {
         by_role[people[id].player.role.index()].push(w(&people[id]));
@@ -285,8 +454,9 @@ pub fn turn_over(
     let (size, min_kind) = (cfg.club_size, cfg.min_kind.min(cfg.club_size / 2));
     let max_kind = size - min_kind;
     let pitchers_of = |club: &[PlayerId], people: &BTreeMap<PlayerId, Person>| club.iter().filter(|id| people[*id].player.role.is_pitcher()).count();
-    let mut pool: Vec<PlayerId> = Vec::new();
     for (t, club) in clubs.iter_mut().enumerate() {
+        // Each general manager cuts by his own worth of his players.
+        let mine: BTreeMap<PlayerId, f64> = club.iter().map(|id| (*id, front.gms[t].worth(&people[id], &desk))).collect();
         loop {
             let pitchers = pitchers_of(club, people);
             let hitters = club.len() - pitchers;
@@ -309,11 +479,13 @@ pub fn turn_over(
                         kind.map_or(if pitcher { pitchers > min_kind } else { hitters > min_kind }, |k| pitcher == k)
                     })
                     .filter(|id| !guard || count(people[id].player.role) > min_of(people[id].player.role))
-                    .min_by(|a, b| score[a].total_cmp(&score[b]).then(b.cmp(a)))
+                    .min_by(|a, b| mine[a].total_cmp(&mine[b]).then(b.cmp(a)))
             };
             let id = lowest(kind, true).or_else(|| lowest(kind, false)).expect("a club over its size has players");
             club.retain(|x| *x != id);
             pool.push(id);
+            last_club.insert(id, t as TeamId);
+            rep.dead_money += front.books.cut(t as TeamId, id, next).expect("a rostered player has a contract");
             rep.cut.push((t as TeamId, id));
         }
     }
@@ -336,12 +508,17 @@ pub fn turn_over(
             } else {
                 None
             };
+            // He signs for one season at his last ask (§6.6 item 4), if the club can pay it.
+            let last_ask = |id: PlayerId| money.club_ask(money.dropped(market.ask(id, money), money.fa_rounds), people[&id].player.traits, &view(people, club, *t as usize, id, &last_club));
             let fits = |id: &PlayerId| {
                 let pitcher = people[id].player.role.is_pitcher();
-                must.map_or(if pitcher { pitchers < max_kind } else { hitters < max_kind }, |k| pitcher == k)
+                must.map_or(if pitcher { pitchers < max_kind } else { hitters < max_kind }, |k| pitcher == k) && front.books.can_add(*t, club, last_ask(*id), next, 1, places, places, money).is_ok()
             };
-            let at = pool.iter().position(fits).unwrap_or(0);
-            let id = pool.remove(at);
+            let Some(at) = pool.iter().position(fits) else { continue };
+            let id = pool[at];
+            let salary = last_ask(id);
+            pool.remove(at);
+            front.books.sign(id, Contract::new(salary, next, 1)).expect("a free agent");
             club.push(id);
             rep.signed.push((*t, id));
             any = true;
@@ -350,6 +527,8 @@ pub fn turn_over(
             break;
         }
     }
+    // The players nobody signed ask their last price all season.
+    front.books.asks = pool.iter().map(|id| (*id, money.dropped(market.ask(*id, money), money.fa_rounds))).collect();
     *free_agents = pool;
     rep
 }
@@ -446,7 +625,11 @@ impl League {
         let summary = self.summary();
         let shares = self.shares(cfg);
         let order = self.draft_order();
-        let rep = turn_over(&mut self.people, &mut self.clubs, &mut self.free_agents, &mut self.next_player_id, &self.seeds, self.season, &|id| shares.get(&id).copied().unwrap_or(0.0), &order, cfg, &GenConfig::default(), &DevConfig::default(), &model);
+        let win_pct: Vec<Option<f64>> = self.records.iter().map(|r| (r.w + r.l > 0).then(|| r.pct())).collect();
+        let leagues: Vec<u8> = self.teams.iter().map(|t| t.league).collect();
+        let money = self.money;
+        let mut front = Front { books: &mut self.books, gms: &mut self.gms, win_pct: &win_pct, leagues: &leagues, money: &money, gm_cfg: &GmConfig::default() };
+        let rep = turn_over(&mut self.people, &mut self.clubs, &mut self.free_agents, &mut self.next_player_id, &self.seeds, self.season, &|id| shares.get(&id).copied().unwrap_or(0.0), &order, cfg, &GenConfig::default(), &DevConfig::default(), &model, &mut front);
         self.history.push(summary);
         self.season += 1;
         let n = self.teams.len() as u16;
@@ -494,6 +677,13 @@ mod tests {
         let start = level(&people, &clubs, 1, &model);
         let mut levels = vec![start];
         let mut flows = Vec::new();
+        // Money: startup contracts, a general manager a club, no games (no winners or losers).
+        let (money, gm_cfg) = (MoneyConfig::default(), GmConfig::default());
+        let mut gms: Vec<Gm> = crate::gm::personalities(seeds.stream(), teams).into_iter().map(|personality| Gm { personality, mode: crate::gm::Mode::Balanced }).collect();
+        let leagues: Vec<u8> = (0..teams).map(|t| (t / 15) as u8).collect();
+        let win_pct = vec![None; teams as usize];
+        let mut books: Option<Books> = None;
+        let mut pay_rows = Vec::new();
         for season in 1..=50 {
             let lineups: Vec<_> = clubs.iter().map(|c| auto_lineup_of(&people, c, &model).unwrap()).collect();
             let active: Vec<Vec<PlayerId>> = clubs.iter().zip(&lineups).map(|(c, l)| auto_active(&people, c, l, &model, season)).collect();
@@ -505,9 +695,29 @@ mod tests {
                 assert!(f.order.iter().chain(&f.rotation).all(|id| !a.contains(id)), "a farm player is on the active roster");
             }
             let share = |id: PlayerId| if pitchers.contains(&id) || regulars.contains(&id) { 1.0 } else { 0.0 };
-            let rep = turn_over(&mut people, &mut clubs, &mut free_agents, &mut next_id, &seeds, season, &share, &order, &cfg, &generator, &dev, &model);
+            let books = books.get_or_insert_with(|| crate::money::startup_books(&seeds, &people, &clubs, &active, 1, &model, &money));
+            // A debut: a rookie on the active 26 starts his clock (§6.3 item 2).
+            for id in active.iter().flatten() {
+                books.contracts.get_mut(id).expect("a rostered player has a contract").start_clock(season, &money);
+            }
+            let mut front = Front { books, gms: &mut gms, win_pct: &win_pct, leagues: &leagues, money: &money, gm_cfg: &gm_cfg };
+            let rep = turn_over(&mut people, &mut clubs, &mut free_agents, &mut next_id, &seeds, season, &share, &order, &cfg, &generator, &dev, &model, &mut front);
             assert_eq!(rep.drafted.len(), 150);
             assert_eq!(rep.discarded, 120);
+            // Money: every club is legal in the season to come, every rostered player has a
+            // contract that pays in it, and no free agent has one.
+            let mut pay: Vec<Money> = Vec::new();
+            for (t, club) in clubs.iter().enumerate() {
+                let total = books.payroll(t as TeamId, club, season + 1);
+                assert!(total <= money.cap, "season {season}, club {t}: {}", crate::money::show(total));
+                assert!(club.iter().all(|id| books.contracts.get(id).is_some_and(|c| c.pays(season + 1))), "season {season}, club {t}: a player with no contract");
+                pay.push(total);
+            }
+            assert_eq!(books.contracts.len(), 46 * teams as usize);
+            assert!(free_agents.iter().all(|id| !books.contracts.contains_key(id) && books.asks.contains_key(id)));
+            pay.sort_unstable();
+            let dead: Money = (0..teams).map(|t| books.dead.get(&(t, season + 1)).copied().unwrap_or(0)).sum();
+            pay_rows.push((season + 1, pay[0], pay[15], pay[29], dead, rep.resigned.len(), rep.released.len(), rep.fa_signed.len(), rep.signed.len(), rep.cut.len(), free_agents.len()));
             for (t, club) in clubs.iter().enumerate() {
                 assert_eq!(club.len(), 46, "season {season}, club {t}");
                 let pitchers = club.iter().filter(|id| people[*id].player.role.is_pitcher()).count();
@@ -521,6 +731,15 @@ mod tests {
             flows.push(rep.retired_unsigned.len() + rep.retired_old.len());
             levels.push(level(&people, &clubs, season + 1, &model));
         }
+        for (y, lo, mid, hi, dead, re, out, fa, pool, cut, left) in pay_rows.iter().step_by(5).chain(pay_rows.last()) {
+            println!("season {y:2}: payroll {} / {} / {}  dead {}  re-signed {re} to market {out} signed in rounds {fa} from the pool {pool} cut {cut} unsigned {left}", crate::money::show(*lo), crate::money::show(*mid), crate::money::show(*hi), crate::money::show(*dead));
+        }
+        // Payroll is steady (the B5 test): the median club of the last 20 years is where it
+        // was in the 20 years before, and clubs use most of the cap.
+        let med = |range: std::ops::Range<usize>| pay_rows[range.clone()].iter().map(|r| r.2 as f64).sum::<f64>() / range.len() as f64;
+        let (early, late_pay) = (med(10..30), med(30..50));
+        assert!((early - late_pay).abs() < 0.05 * money.cap as f64, "median payroll {early} then {late_pay}");
+        assert!(late_pay > 0.6 * money.cap as f64, "median payroll {late_pay}");
         let late: f64 = flows[10..].iter().sum::<usize>() as f64 / 40.0;
         assert!((140.0..=160.0).contains(&late), "{late} leave a year, 150 enter");
         for (y, l) in levels.iter().enumerate().step_by(5) {
@@ -535,7 +754,10 @@ mod tests {
             ("fastball", &|l| l.fastball_mps, 0.06, 0.20, 0.25),
             ("bat speed", &|l| l.bat_speed_mps, 0.10, 0.20, 0.25),
             ("sprint", &|l| l.sprint_mps, 0.02, 0.05, 0.06),
-            ("age", &|l| l.mean_age, 0.3, 0.6, 1.5),
+            // With money the clubs settle about 1.5 years younger than the startup (league-spec
+            // §12.1, B5 open item): the startup keeps players by Value now, the general
+            // managers by worth, which counts the future.
+            ("age", &|l| l.mean_age, 0.3, 0.6, 2.0),
         ];
         for (name, f, trend, band, from_start) in checks {
             let (early, late, all) = (mean(10..=30, f), mean(31..=50, f), mean(10..=50, f));
@@ -572,6 +794,15 @@ mod tests {
             assert!(!sat.is_empty() && sat.iter().all(|id| shares[*id] == 0.0));
             assert!(club.iter().filter(|id| l.people[*id].player.role.is_pitcher()).all(|id| shares[id] == 1.0));
         }
+        // Money: a rookie who was on an active 26 on a game day has a running clock; one who
+        // stayed on the farm has not.
+        for (c, club) in l.clubs.iter().enumerate() {
+            for id in club {
+                let k = l.books.contracts[id];
+                assert!(!k.rookie || k.clock_start.is_some() == l.active[c].contains(id), "rookie {id}: {k:?}");
+            }
+            assert!(l.books.payroll(c as TeamId, club, 1) <= l.money.cap);
+        }
         let champion = l.playoffs.as_ref().unwrap().champion.unwrap();
         let order = l.draft_order();
         // Every club once; the champion picks last.
@@ -595,7 +826,13 @@ mod tests {
             assert!(line.order.iter().chain(&line.rotation).all(|id| club.contains(id) && l.people.contains_key(id)));
             assert_eq!(l.active[c].len(), crate::lineup::ACTIVE);
             assert!(l.active[c].iter().all(|id| club.contains(id)));
+            // Every player has a contract for season 2 and the club is under the cap.
+            assert!(club.iter().all(|id| l.books.contracts[id].pays(2)));
+            assert!(l.books.payroll(c as TeamId, club, 2) <= l.money.cap);
         }
+        assert_eq!(l.books.contracts.len(), 4 * 46);
+        assert!(rep.drafted.iter().all(|(_, id)| !l.people.contains_key(id) || !l.clubs.iter().flatten().any(|x| x == id) || l.books.contracts[id].rookie));
+        assert!(!rep.resigned.is_empty() && l.free_agents.iter().all(|id| l.books.asks.contains_key(id)));
         l.play_out(4);
         assert!(l.season_over());
         assert_ne!(l.digest(), first_digest);
@@ -615,12 +852,29 @@ mod tests {
             let mut clubs: Vec<Vec<PlayerId>> = s.clubs.iter().map(|c| c.iter().map(|p| p.player).collect()).collect();
             let (mut fa, mut next) = (s.free_agents, s.next_player_id);
             let order: Vec<TeamId> = (0..teams).rev().collect();
-            let rep = turn_over(&mut people, &mut clubs, &mut fa, &mut next, &seeds, 1, &|_| 1.0, &order, &cfg, &generator, &dev, &model);
-            (people, clubs, fa, next, rep)
+            let (money, gm_cfg) = (MoneyConfig::default(), GmConfig::default());
+            let lineups: Vec<_> = clubs.iter().map(|c| auto_lineup_of(&people, c, &model).unwrap()).collect();
+            let active: Vec<Vec<PlayerId>> = clubs.iter().zip(&lineups).map(|(c, l)| auto_active(&people, c, l, &model, 1)).collect();
+            let mut books = crate::money::startup_books(&seeds, &people, &clubs, &active, 1, &model, &money);
+            let mut gms: Vec<Gm> = crate::gm::personalities(seeds.stream(), teams).into_iter().map(|personality| Gm { personality, mode: crate::gm::Mode::Balanced }).collect();
+            let leagues: Vec<u8> = (0..teams).map(|t| (t % 2) as u8).collect();
+            let win_pct: Vec<Option<f64>> = (0..teams).map(|t| Some(0.35 + 0.06 * t as f64)).collect();
+            let mut front = Front { books: &mut books, gms: &mut gms, win_pct: &win_pct, leagues: &leagues, money: &money, gm_cfg: &gm_cfg };
+            let rep = turn_over(&mut people, &mut clubs, &mut fa, &mut next, &seeds, 1, &|_| 1.0, &order, &cfg, &generator, &dev, &model, &mut front);
+            (people, clubs, fa, next, rep, books, gms)
         };
         let (a, b) = (run(), run());
         assert_eq!(a.0, b.0);
         assert_eq!((&a.1, &a.2, a.3, &a.4), (&b.1, &b.2, b.3, &b.4));
+        assert_eq!((&a.5, &a.6), (&b.5, &b.6));
+        // The market worked: contracts ended, some players were kept, some changed clubs.
+        let rep = &a.4;
+        assert!(!rep.resigned.is_empty() && !rep.released.is_empty() && !rep.fa_signed.is_empty(), "{} {} {}", rep.resigned.len(), rep.released.len(), rep.fa_signed.len());
+        for (t, club) in a.1.iter().enumerate() {
+            assert_eq!(club.len(), 46);
+            assert!(a.5.payroll(t as TeamId, club, 2) <= MoneyConfig::default().cap);
+        }
+        assert!(a.6.iter().any(|g| g.mode != crate::gm::Mode::Balanced));
         // The first pick went to the first club of the order.
         assert_eq!(a.4.drafted[0].0, teams - 1);
         let young = a.0.values().find(|p| p.player.age(2) <= 20).unwrap();

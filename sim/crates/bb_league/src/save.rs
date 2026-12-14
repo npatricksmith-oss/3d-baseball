@@ -199,12 +199,23 @@ CREATE TABLE game_log (
 );
 CREATE TABLE day_commit (season INTEGER NOT NULL, day INTEGER NOT NULL, digest BLOB NOT NULL, chain BLOB NOT NULL, PRIMARY KEY (season, day));
 CREATE TABLE season_history (season INTEGER PRIMARY KEY, summary BLOB NOT NULL);
+CREATE TABLE contract (
+    player_id INTEGER PRIMARY KEY REFERENCES player(id),
+    salary INTEGER NOT NULL,
+    first_season INTEGER NOT NULL,
+    years INTEGER NOT NULL,
+    rookie INTEGER NOT NULL,
+    clock_start_season INTEGER
+) WITHOUT ROWID;
+CREATE TABLE dead_money (team_id INTEGER NOT NULL REFERENCES team(id), season INTEGER NOT NULL, amount INTEGER NOT NULL, PRIMARY KEY (team_id, season)) WITHOUT ROWID;
+CREATE TABLE pool_ask (player_id INTEGER PRIMARY KEY REFERENCES player(id), ask INTEGER NOT NULL) WITHOUT ROWID;
+CREATE TABLE gm_state (team_id INTEGER PRIMARY KEY REFERENCES team(id), personality INTEGER NOT NULL, mode INTEGER NOT NULL) WITHOUT ROWID;
 ";
 
 /// The tables of the full-state digest, in hashing order (§9.8 item 1: every table but
 /// `meta`, `schema_migrations` and `save_log`).
-const DIGEST_TABLES: [&str; 16] =
-    ["league_config", "league_state", "team", "player", "player_blueprint", "player_attr", "roster_slot", "team_orders", "schedule_series", "schedule_game", "schedule_info", "playoff_series", "game_result", "game_log", "day_commit", "season_history"];
+const DIGEST_TABLES: [&str; 20] =
+    ["league_config", "league_state", "team", "player", "player_blueprint", "player_attr", "roster_slot", "team_orders", "schedule_series", "schedule_game", "schedule_info", "playoff_series", "game_result", "game_log", "day_commit", "season_history", "contract", "dead_money", "pool_ask", "gm_state"];
 
 /// An open league save.
 pub struct Save {
@@ -329,6 +340,52 @@ fn write_rosters(tx: &rusqlite::Transaction, league: &League) -> Result<(), Save
     Ok(())
 }
 
+/// Contracts, dead money, the pool's asks and the general managers: replaces what is stored.
+fn write_books(tx: &rusqlite::Transaction, league: &League) -> Result<(), SaveError> {
+    tx.execute_batch("DELETE FROM contract; DELETE FROM dead_money; DELETE FROM pool_ask; DELETE FROM gm_state;")?;
+    for (id, c) in &league.books.contracts {
+        tx.execute("INSERT INTO contract VALUES (?1, ?2, ?3, ?4, ?5, ?6)", params![id, c.salary, c.first, c.years, c.rookie, c.clock_start])?;
+    }
+    for ((team, season), amount) in &league.books.dead {
+        tx.execute("INSERT INTO dead_money VALUES (?1, ?2, ?3)", params![team, season, amount])?;
+    }
+    for (id, ask) in &league.books.asks {
+        tx.execute("INSERT INTO pool_ask VALUES (?1, ?2)", params![id, ask])?;
+    }
+    for (t, g) in league.gms.iter().enumerate() {
+        tx.execute("INSERT INTO gm_state VALUES (?1, ?2, ?3)", params![t as i64, g.personality as u8, g.mode as u8])?;
+    }
+    Ok(())
+}
+
+fn read_books(conn: &Connection, teams: usize) -> Result<(crate::money::Books, Vec<crate::gm::Gm>), SaveError> {
+    use crate::gm::{Gm, Mode, Personality};
+    use crate::money::{Books, Contract};
+    let mut books = Books::default();
+    for row in conn.prepare("SELECT player_id, salary, first_season, years, rookie, clock_start_season FROM contract")?.query_map([], |r| Ok((r.get::<_, PlayerId>(0)?, Contract { salary: r.get(1)?, first: r.get(2)?, years: r.get(3)?, rookie: r.get(4)?, clock_start: r.get(5)? })))? {
+        let (id, c) = row?;
+        books.contracts.insert(id, c);
+    }
+    for row in conn.prepare("SELECT team_id, season, amount FROM dead_money")?.query_map([], |r| Ok(((r.get::<_, TeamId>(0)?, r.get::<_, i32>(1)?), r.get::<_, u32>(2)?)))? {
+        let (k, v) = row?;
+        books.dead.insert(k, v);
+    }
+    for row in conn.prepare("SELECT player_id, ask FROM pool_ask")?.query_map([], |r| Ok((r.get::<_, PlayerId>(0)?, r.get::<_, u32>(1)?)))? {
+        let (k, v) = row?;
+        books.asks.insert(k, v);
+    }
+    let mut gms = Vec::new();
+    for row in conn.prepare("SELECT personality, mode FROM gm_state ORDER BY team_id")?.query_map([], |r| Ok((r.get::<_, u8>(0)?, r.get::<_, u8>(1)?)))? {
+        let (p, m) = row?;
+        let (Some(personality), Some(mode)) = (Personality::ALL.get(p as usize), Mode::ALL.get(m as usize)) else { return Err(SaveError::Damaged(format!("general manager {p}/{m}"))) };
+        gms.push(Gm { personality: *personality, mode: *mode });
+    }
+    if gms.len() != teams {
+        return Err(SaveError::Damaged(format!("{teams} clubs, {} general managers", gms.len())));
+    }
+    Ok((books, gms))
+}
+
 /// A season's schedule at one level. Farm series ids, like farm game ids, start at
 /// `FARM_GAME_ID_BASE`.
 fn write_schedule(tx: &rusqlite::Transaction, s: &Schedule, farm: bool) -> Result<(), SaveError> {
@@ -415,6 +472,7 @@ impl Save {
             insert_person(&tx, p)?;
         }
         write_rosters(&tx, league)?;
+        write_books(&tx, league)?;
         write_schedule(&tx, &league.schedule, false)?;
         write_schedule(&tx, &league.farm.schedule, true)?;
         // The first link of the chain: the players the league starts with.
@@ -488,7 +546,12 @@ impl Save {
         let schedule = read_schedule(&conn, season, n as u16, false)?;
         // The farm clubs' lineups follow from the rosters (they are automatic so far).
         let farm = Farm { schedule: read_schedule(&conn, season, n as u16, true)?, lineups: farm_lineups(&people, &clubs, &active, &crate::value::ValueModel::first()), turn: vec![0; n], games: Vec::new(), records: vec![ClubRecord::default(); n], stats: Stats::default() };
+        let (books, gms) = read_books(&conn, n)?;
         let mut league = League {
+            books,
+            money: crate::money::MoneyConfig::default(),
+            debuts: Vec::new(),
+            gms,
             farm,
             return_day,
             seeds,
@@ -592,6 +655,11 @@ impl Save {
                 )?;
             }
         }
+        // The rookies who made their debut today (league-spec §6.3 item 2).
+        for id in std::mem::take(&mut league.debuts) {
+            let c = league.books.contracts[&id];
+            tx.execute("UPDATE contract SET first_season = ?2, years = ?3, clock_start_season = ?4 WHERE player_id = ?1", params![id, c.first, c.years, c.clock_start])?;
+        }
         let p = league.playoffs.as_ref();
         tx.execute("UPDATE league_state SET day = ?1, playoff_stage = ?2, playoff_round_start = ?3, champion = ?4 WHERE id = 1", params![league.day, p.map_or(0, |p| p.stage), p.map_or(0, |p| p.round_start as i64), p.and_then(|p| p.champion)])?;
         tx.execute("INSERT INTO day_commit VALUES (?1, ?2, ?3, ?4)", params![league.season, league.day, &digest[..], &chain[..]])?;
@@ -626,6 +694,7 @@ impl Save {
             }
         }
         write_rosters(&tx, league)?;
+        write_books(&tx, league)?;
         write_schedule(&tx, &league.schedule, false)?;
         write_schedule(&tx, &league.farm.schedule, true)?;
         tx.execute("UPDATE league_state SET season = ?1, day = 0, playoff_stage = 0, playoff_round_start = 0, champion = NULL, next_player_id = ?2 WHERE id = 1", params![league.season, league.next_player_id])?;
