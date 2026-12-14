@@ -436,10 +436,16 @@ fn off_the_wall(mut s: BallState, r: f64) -> BallState {
 /// (see [`wall_contact`]): on into the seats or the dugout for a foul-territory wall, ending
 /// at once at the fence. It ends `OverFence`.
 pub fn over_the_wall(env: &FlightEnv, field: &Field, s: BallState, t: f64) -> BallPath {
+    over_the_wall_dt(env, field, s, t, DT_BATTED)
+}
+
+/// [`over_the_wall`] with the flight's step `dt`: a believed path that starts beyond a wall
+/// flies on at the believer's own step, as one that crosses the wall does.
+fn over_the_wall_dt(env: &FlightEnv, field: &Field, s: BallState, t: f64, dt: f64) -> BallPath {
     let r = env.ball.radius;
     let w = field.ball_clearance(s.r.x, s.r.y, r);
     let fair = Field::fair_in_air(s.r.x, s.r.y, r);
-    let tr = if w.kind == WallKind::Fence { Trajectory::single(t, s) } else { into_the_stands(env, s, t, DT_BATTED, field.landing_top(&w, s.r.z, r)) };
+    let tr = if w.kind == WallKind::Fence { Trajectory::single(t, s) } else { into_the_stands(env, s, t, dt, field.landing_top(&w, s.r.z, r)) };
     BallPath { segments: vec![Segment::Flight { tr, end: SegmentEnd::OverFence { fair } }], bounces: vec![], walls: vec![] }
 }
 
@@ -850,7 +856,7 @@ fn path_dt(env: &FlightEnv, field: &Field, s0: BallState, t0: f64, dt: f64, slid
     // Starting outside the field (a ball knocked off a glove reaching over a wall): it is out
     // of play from there (Gemini play-area review P2-4).
     if field.ball_clearance(s.r.x, s.r.y, r).dist < 0.0 {
-        return over_the_wall(env, field, s, t);
+        return over_the_wall_dt(env, field, s, t, dt);
     }
     let mut last_wall = f64::NEG_INFINITY;
     for k in 0..40u32 {
