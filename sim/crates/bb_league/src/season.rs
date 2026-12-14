@@ -255,6 +255,13 @@ pub struct League {
     /// The rookies whose clocks started on the last day played, for the save to take. Not
     /// part of the league's state.
     pub debuts: Vec<PlayerId>,
+    /// The general managers' and the trade rules' numbers.
+    pub gm_cfg: crate::gm::GmConfig,
+    pub trade_cfg: crate::trade::TradeConfig,
+    /// The trades of this season, in order; and those made since the last day was saved
+    /// (for the save to take; not part of the league's state).
+    pub trades: Vec<crate::trade::TradeRecord>,
+    pub day_trades: Vec<crate::trade::TradeRecord>,
 }
 
 /// A game to play.
@@ -326,6 +333,10 @@ impl League {
             money,
             gms,
             debuts: Vec::new(),
+            gm_cfg: crate::gm::GmConfig::default(),
+            trade_cfg: crate::trade::TradeConfig::default(),
+            trades: Vec::new(),
+            day_trades: Vec::new(),
             farm,
             return_day: BTreeMap::new(),
             seeds,
@@ -451,6 +462,10 @@ impl League {
             return false;
         }
         let day = self.day + 1;
+        // Once a week up to the deadline the CPU clubs trade (league-spec §7.4 item 6).
+        if self.day % self.trade_cfg.week_days.max(1) == 0 && self.trade_window_open() {
+            self.cpu_trades();
+        }
         // A rookie on an active 26 on a game day has made his debut: his three contract
         // years start with this season (league-spec §6.3 item 2).
         self.debuts.clear();
@@ -719,6 +734,8 @@ impl League {
             e.bytes(&g.digest);
         }
         self.books.encode(&mut e);
+        e.u32(self.trades.len() as u32);
+        self.trades.iter().for_each(|t| t.encode(&mut e));
         for g in &self.gms {
             e.u8(g.personality as u8);
             e.u8(g.mode as u8);

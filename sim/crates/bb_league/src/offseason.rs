@@ -648,6 +648,8 @@ impl League {
         self.post = Stats::default();
         self.playoffs = None;
         self.day_logs.clear();
+        self.trades.clear();
+        self.day_trades.clear();
         Ok(rep)
     }
 }

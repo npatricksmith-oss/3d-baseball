@@ -18,6 +18,7 @@ pub mod schedule;
 pub mod season;
 pub mod stream;
 pub mod teams;
+pub mod trade;
 pub mod bootstrap;
 pub mod codec;
 pub mod game_spec;

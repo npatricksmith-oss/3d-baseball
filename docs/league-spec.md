@@ -684,6 +684,43 @@ B5 results (2026-12-14):
 
 Not built in B5: the O1 refit of the Value weights from the season's games (7.1; the first weights are still in use); moves inside a season (cuts, signings from the pool, the daily call-up job, the mode pick at the deadline); Nathan's own re-sign and free-agent turns (all 30 clubs are CPU clubs so far); the `transaction` table and contract changes in the day digest chain (they are in the full-state digest); the source-scan test of 7.2 (with the fog, B7); the 50-season test with games (the payroll test above has no games).
 
+**B6, built in part.**
+
+Module `trade`. Save table `trade`.
+
+1. **Rules (7.4 item 1).** Players only, at most three a side. After the trade each club has at most 46 contracts, can still fill the role shape (at least 21 pitchers and 21 hitters), and is under the cap in every season of the contracts it takes, with each free place filled at the least salary. Contracts and rookie clocks go with the players.
+   - *Build rule [C]:* a club that gets more players than it sends cuts down to 46 at once (half the contract stays as dead money, 6.4). A club that sends more than it gets signs a free agent at once, at his present ask, for the season. Without this rule no two-for-one trade is legal, because every club holds 46 contracts.
+2. **A player's worth in a trade (7.1 item 4).** The market price of his Value in each season his contract still runs (public aging curve), less his salary. The present season counts for the share of it still to play. A bad contract has negative worth.
+3. **How a club judges a trade (7.5).**
+   - *Displacement (7.5 item 2).* A club's roster is worth the talent in its places. The places of its 26 count in full, the rest of its role shape counts one half, a player beyond the shape counts nothing, and every contract's cost counts. Talent and cost are counted above the least salary. So a player who comes in is worth what he adds over the player he pushes out.
+   - *The 10% margin (7.5 item 1).* A club says yes only when its roster gets at least 10% more than it loses. What it gets must also be 10% more than the own worth of the players it sends (worth with no roster round them), so a club does not give a surplus player away. A round trip loses (tested).
+   - *Need (7.5 item 3).* A player who fills a glaring hole counts 15% more. A club has a glaring hole at a role when it has fewer players of a regular's price there than regulars.
+   - *Repeat asks (7.5 item 5).* The answer depends only on the league's state. The same offer on the same day gets the same answer.
+4. **The three aids (7.4 item 3).** The verdict (Yes, Close, No) with one sentence; "What would it take?" (the player of yours worth the least to you that makes it a yes, or none); "Shop Player" (up to four real offers, each one a trade the other club says yes to).
+5. **Rejection reasons (7.4 item 4).** Not enough value, no cap room, no roster place, role shape, already deep at that position, bad contract, outside the window.
+6. **CPU clubs trade with each other (7.4 item 6).** Once a week from before opening day to the deadline (day 138 of 185, the same share in a small league). A club weighs at most three ideas: the players it can best do without. A club makes at most one trade a week. The trade must be a yes for both clubs.
+7. **Save.** A trade is one transaction: the two rosters, the lineups, the contracts, the dead money and one row in `trade`. Trades are in the full-state digest and the league digest. `Save::trade` makes a trade by hand (for Nathan's screen later).
+
+B6 build rules [C], for the owner to confirm:
+
+- **The -40% for a redundant player (7.5 item 3) is not applied on top.** Displacement already gives a player with no place almost nothing.
+- **A club's mode and its general manager's liking count at half strength in a trade** (`lean`). A general manager's liking is applied to a player's worth (talent less contract), not to his talent before cost.
+- **A limit on what need, mode and liking can cost a club.** The true worth a club gets (every season counted the same, nobody's liking) must be no more than 10% below the true worth it sends. So no trade costs a CPU club more than a tenth of what it sends.
+- **A cut is not a gain of a trade.** The cut of a bad contract can help a club (half of the contract goes away), but the club can make that cut with no trade, so a trade gets no credit for it.
+- **The places that count in full** are the 26: 5 starters, 8 relievers, 2 catchers, 1 at first base, third base and left field, 2 at the other positions.
+
+B6 results (2026-12-14):
+
+- **The greedy trader (7.6 item 2), without games.** He is one club. Each week he asks each other club for the trade that gains him the most true worth: every one-for-one trade, and every two-for-one trade for one of that club's ten best players. In a 30-club league (seed 7, eight weeks before opening day) **no club said yes to a trade that gained him anything.** In a 12-club league (seed 7, three weeks) he made 2 trades and gained $0.8M of worth on $34.0M of worth received (2.4%). The limit above keeps his gain under 10% of what he receives in any trade.
+- The stronger trader found two faults, now corrected. (a) A club counted the gain of its own cut as a gain of the trade: he sent two bad contracts for one good player and gained $13.6M in 22 trades. (b) A club that likes pitchers and had a hole gave a $12.6M player for $9.3M of worth.
+- **CPU clubs make few trades.** 30 clubs, eight weeks before opening day: 3 trades (2 in week one, 1 in week two, then none). Each one helped both clubs: the rosters gained $10.9M of true worth in all and no roster lost worth. Each trade was a swap of two players paid about their worth, where each club got a player for a place it had not filled.
+- Three seasons of an 8-club, 30-game league from a save (seed 3): 762 games with the farm league, two offseasons, the save verifies. One trade in the third season.
+- Tests: 4 trade tests and one save test (trades are saved, reloaded, and the reloaded league plays the same next day). All 59 league tests pass.
+
+**B6 open (owner):** CPU clubs trade seldom. The cause is the safe rules: both clubs must gain 10% in their own view, and neither may lose much true worth. More trades need looser rules (a larger share of mode and liking, or a larger limit), and then a greedy trader gains more.
+
+Not built in B6: the 10-season greedy-trader test with games and the win-rate rule of 7.6 item 2 (the test here has no games); the 50-season all-CPU test with games (7.6 item 1); the mode pick at the deadline (7.3 item 1); the winter trade window (7.4 item 2: it needs the separate offseason phases); "already answered this week" and the one offer a week to Nathan (7.4 item 6: all clubs are CPU clubs so far); fog pricing (7.5 item 4, with B7); the source-scan test of 7.2 item 1 (with B7); trades in the day digest chain.
+
 **B0 exit gate (section 4.4):** results in [docs/calibration/2026-12-14-league-b0-gate.md](calibration/2026-12-14-league-b0-gate.md).
 
 **Not built, and what waits for it.**

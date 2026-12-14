@@ -209,13 +209,14 @@ CREATE TABLE contract (
 ) WITHOUT ROWID;
 CREATE TABLE dead_money (team_id INTEGER NOT NULL REFERENCES team(id), season INTEGER NOT NULL, amount INTEGER NOT NULL, PRIMARY KEY (team_id, season)) WITHOUT ROWID;
 CREATE TABLE pool_ask (player_id INTEGER PRIMARY KEY REFERENCES player(id), ask INTEGER NOT NULL) WITHOUT ROWID;
+CREATE TABLE trade (season INTEGER NOT NULL, ord INTEGER NOT NULL, day INTEGER NOT NULL, team_a INTEGER NOT NULL, team_b INTEGER NOT NULL, a_gives TEXT NOT NULL, b_gives TEXT NOT NULL, cut TEXT NOT NULL, signed TEXT NOT NULL, PRIMARY KEY (season, ord)) WITHOUT ROWID;
 CREATE TABLE gm_state (team_id INTEGER PRIMARY KEY REFERENCES team(id), personality INTEGER NOT NULL, mode INTEGER NOT NULL) WITHOUT ROWID;
 ";
 
 /// The tables of the full-state digest, in hashing order (§9.8 item 1: every table but
 /// `meta`, `schema_migrations` and `save_log`).
-const DIGEST_TABLES: [&str; 20] =
-    ["league_config", "league_state", "team", "player", "player_blueprint", "player_attr", "roster_slot", "team_orders", "schedule_series", "schedule_game", "schedule_info", "playoff_series", "game_result", "game_log", "day_commit", "season_history", "contract", "dead_money", "pool_ask", "gm_state"];
+const DIGEST_TABLES: [&str; 21] =
+    ["league_config", "league_state", "team", "player", "player_blueprint", "player_attr", "roster_slot", "team_orders", "schedule_series", "schedule_game", "schedule_info", "playoff_series", "game_result", "game_log", "day_commit", "season_history", "contract", "dead_money", "pool_ask", "gm_state", "trade"];
 
 /// An open league save.
 pub struct Save {
@@ -356,6 +357,58 @@ fn write_books(tx: &rusqlite::Transaction, league: &League) -> Result<(), SaveEr
         tx.execute("INSERT INTO gm_state VALUES (?1, ?2, ?3)", params![t as i64, g.personality as u8, g.mode as u8])?;
     }
     Ok(())
+}
+
+fn ids_text(ids: &[PlayerId]) -> String {
+    ids.iter().map(|id| id.to_string()).collect::<Vec<_>>().join(",")
+}
+
+fn pairs_text(v: &[(TeamId, PlayerId)]) -> String {
+    v.iter().map(|(t, id)| format!("{t}:{id}")).collect::<Vec<_>>().join(",")
+}
+
+fn ids_from(text: &str) -> Result<Vec<PlayerId>, SaveError> {
+    text.split(',').filter(|x| !x.is_empty()).map(|x| x.parse().map_err(|_| SaveError::Damaged(format!("trade list {text}")))).collect()
+}
+
+fn pairs_from(text: &str) -> Result<Vec<(TeamId, PlayerId)>, SaveError> {
+    text.split(',')
+        .filter(|x| !x.is_empty())
+        .map(|x| {
+            let bad = || SaveError::Damaged(format!("trade list {text}"));
+            let (t, id) = x.split_once(':').ok_or_else(bad)?;
+            Ok((t.parse().map_err(|_| bad())?, id.parse().map_err(|_| bad())?))
+        })
+        .collect()
+}
+
+/// The trades made since the last commit: the new rosters, the books and one row a trade.
+fn write_trades(tx: &rusqlite::Transaction, league: &mut League) -> Result<(), SaveError> {
+    let new = std::mem::take(&mut league.day_trades);
+    if new.is_empty() {
+        return Ok(());
+    }
+    write_rosters(tx, league)?;
+    write_books(tx, league)?;
+    let first = league.trades.len() - new.len();
+    for (i, t) in new.iter().enumerate() {
+        tx.execute(
+            "INSERT INTO trade VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+            params![league.season, (first + i) as i64, t.day, t.offer.a, t.offer.b, ids_text(&t.offer.a_gives), ids_text(&t.offer.b_gives), pairs_text(&t.cut), pairs_text(&t.signed)],
+        )?;
+    }
+    Ok(())
+}
+
+fn read_trades(conn: &Connection, season: i32) -> Result<Vec<crate::trade::TradeRecord>, SaveError> {
+    let mut out = Vec::new();
+    let mut q = conn.prepare("SELECT day, team_a, team_b, a_gives, b_gives, cut, signed FROM trade WHERE season = ?1 ORDER BY ord")?;
+    let rows = q.query_map(params![season], |r| Ok((r.get::<_, u16>(0)?, r.get::<_, TeamId>(1)?, r.get::<_, TeamId>(2)?, r.get::<_, String>(3)?, r.get::<_, String>(4)?, r.get::<_, String>(5)?, r.get::<_, String>(6)?)))?;
+    for row in rows {
+        let (day, a, b, ag, bg, cut, signed) = row?;
+        out.push(crate::trade::TradeRecord { day, offer: crate::trade::Offer { a, b, a_gives: ids_from(&ag)?, b_gives: ids_from(&bg)? }, cut: pairs_from(&cut)?, signed: pairs_from(&signed)? });
+    }
+    Ok(out)
 }
 
 fn read_books(conn: &Connection, teams: usize) -> Result<(crate::money::Books, Vec<crate::gm::Gm>), SaveError> {
@@ -551,6 +604,10 @@ impl Save {
             books,
             money: crate::money::MoneyConfig::default(),
             debuts: Vec::new(),
+            gm_cfg: crate::gm::GmConfig::default(),
+            trade_cfg: crate::trade::TradeConfig::default(),
+            trades: read_trades(&conn, season)?,
+            day_trades: Vec::new(),
             gms,
             farm,
             return_day,
@@ -655,6 +712,8 @@ impl Save {
                 )?;
             }
         }
+        // The week's trades were made before the day's games (league-spec §7.4 item 6).
+        write_trades(&tx, league)?;
         // The rookies who made their debut today (league-spec §6.3 item 2).
         for id in std::mem::take(&mut league.debuts) {
             let c = league.books.contracts[&id];
@@ -716,6 +775,19 @@ impl Save {
         tx.execute("INSERT INTO save_log (at, what) VALUES (datetime('now'), ?1)", params![format!("season {} day {}: club {club} called up player {up} for player {down}", league.season, league.day)])?;
         tx.commit()?;
         Ok(Ok(()))
+    }
+
+    /// Make a trade and commit it ([`League::trade`]). A refused trade writes nothing.
+    pub fn trade(&mut self, league: &mut League, offer: &crate::trade::Offer) -> Result<Result<crate::trade::TradeRecord, crate::trade::Reject>, SaveError> {
+        let rec = match league.trade(offer) {
+            Ok(rec) => rec,
+            Err(e) => return Ok(Err(e)),
+        };
+        let tx = self.conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        write_trades(&tx, league)?;
+        tx.execute("INSERT INTO save_log (at, what) VALUES (datetime('now'), ?1)", params![format!("season {} day {}: clubs {} and {} traded", league.season, league.day, offer.a, offer.b)])?;
+        tx.commit()?;
+        Ok(Ok(rec))
     }
 
     /// The digest chain at the last committed day.
@@ -1039,6 +1111,48 @@ mod tests {
         assert_eq!(l.return_day, league.return_day);
         assert_eq!(l.return_day.get(&down), Some(&11));
         assert_eq!(save.verify().unwrap().faults, Vec::<String>::new());
+    }
+
+    /// Trades are saved (league-spec §7.4): the CPU clubs' trades of the first week, made
+    /// in the day runner, and a two-for-one trade made by hand with its cut and its
+    /// signing. The file is closed and opened; what was rebuilt is what was in memory.
+    #[test]
+    fn trades_are_saved() {
+        let path = temp("trade");
+        let mut league = League::new(7, 12, 12).unwrap();
+        let mut save = Save::create(&path, &league).unwrap();
+        assert!(save.advance_day(&mut league, 4).unwrap());
+        let cpu = league.trades.len();
+        assert!(cpu > 0, "the CPU clubs made no trade in the first week");
+        // Club 0 sends its two cheapest pitchers for club 1's cheapest.
+        let cheap = |l: &League, t: usize, n: usize| {
+            let mut v: Vec<PlayerId> = l.clubs[t].iter().copied().filter(|id| l.people[id].player.role.is_pitcher()).collect();
+            v.sort_by_key(|id| (l.books.contracts[id].salary, *id));
+            v.truncate(n);
+            v
+        };
+        let offer = crate::trade::Offer { a: 0, b: 1, a_gives: cheap(&league, 0, 2), b_gives: cheap(&league, 1, 1) };
+        let rec = save.trade(&mut league, &offer).unwrap().unwrap();
+        assert_eq!((rec.cut.len(), rec.signed.len()), (1, 1));
+        assert_eq!(league.trades.len(), cpu + 1);
+        // A trade that is not legal writes nothing.
+        let chain = save.state_digest().unwrap();
+        assert!(save.trade(&mut league, &offer).unwrap().is_err());
+        assert_eq!(save.state_digest().unwrap(), chain);
+        save.close().unwrap();
+        let (mut save, mut l) = Save::open(&path).unwrap();
+        assert_eq!(l.trades, league.trades);
+        assert_eq!(l.clubs, league.clubs);
+        assert_eq!(l.active, league.active);
+        assert_eq!(l.lineups, league.lineups);
+        assert_eq!(l.free_agents, league.free_agents);
+        assert_eq!(l.farm, league.farm);
+        assert_eq!(l.digest(), league.digest());
+        assert_eq!(save.verify().unwrap().faults, Vec::<String>::new());
+        // The two leagues play the same next day.
+        assert!(save.advance_day(&mut l, 4).unwrap());
+        assert!(league.play_day(4));
+        assert_eq!(l.digest(), league.digest());
     }
 
     /// Damage is found: a changed result breaks the day's digest, a changed log breaks the

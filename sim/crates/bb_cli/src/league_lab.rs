@@ -493,8 +493,10 @@ fn season(a: SeasonArgs) {
         let s = l.summary();
         let lv = s.level;
         println!("  champion {}; {:.2} runs, K {:.1}%, BB {:.1}%, HR {:.2}; rostered: age {:.2}, fastball {:.1} mph, bat {:.1} mph, sprint {:.2} ft/s", s.champion.map_or("none".to_string(), |c| l.teams[c as usize].name()), s.runs_per_team_game, s.k_pct, s.bb_pct, s.hr_per_team_game, lv.mean_age, lv.fastball_mps * 2.236936, lv.bat_speed_mps * 2.236936, lv.sprint_mps * 3.28084);
+        let trades = l.trades.len();
         match l.offseason(&cfg) {
             Ok(rep) => {
+                println!("  trades: {trades}");
                 println!("  offseason: {} retired ({} unsigned, {} old), {} drafted, {} cut, {} signed, {} free agents", rep.retired_unsigned.len() + rep.retired_old.len(), rep.retired_unsigned.len(), rep.retired_old.len(), rep.drafted.len(), rep.cut.len(), rep.signed.len(), l.free_agents.len());
                 println!("{}", money_line(&l, &rep));
             }
@@ -584,6 +586,23 @@ fn print_league(l: &bb_league::season::League) {
         let dead = l.books.dead.get(&(t as u16, l.season)).copied().unwrap_or(0);
         println!("  {:<26}{:>8}  (dead {:>6})  {:>2} contracts  {} / {}", l.teams[t].name(), bb_league::money::show(l.books.payroll(t as u16, club, l.season)), bb_league::money::show(dead), club.len(), l.gms[t].personality.name(), l.gms[t].mode.name());
     }
+    // Trades of this season (league-spec §7.4). A player cut or signed to keep a club at 46
+    // contracts is named after the trade.
+    println!("\nTrades this season: {}{}", l.trades.len(), if l.trade_window_open() { "" } else { " (the window is closed)" });
+    let name = |id: &u32| {
+        let p = &l.people[id].player;
+        format!("{} ({:?}, {})", p.full_name(), p.role, p.age(l.season))
+    };
+    let names = |ids: &[u32]| ids.iter().map(name).collect::<Vec<_>>().join(", ");
+    for r in &l.trades {
+        let (a, b) = (r.offer.a as usize, r.offer.b as usize);
+        println!("  day {:>3}: {} send {} to {} for {}", r.day, l.teams[a].abbr, names(&r.offer.a_gives), l.teams[b].abbr, names(&r.offer.b_gives));
+        for (what, list) in [("cut", &r.cut), ("signed", &r.signed)] {
+            for (t, id) in list {
+                println!("           {} {what} {}", l.teams[*t as usize].abbr, name(id));
+            }
+        }
+    }
     println!("\nseason digest {}", &l.digest().to_hex()[..16]);
 }
 
@@ -616,8 +635,10 @@ fn advance(a: AdvanceArgs) {
                 break;
             }
             let s = l.summary();
+            let trades = l.trades.len();
             match save.offseason(&mut l, &cfg) {
                 Ok(rep) => {
+                    println!("season {}: {trades} trades", s.season);
                     println!("season {} over: champion {}; {:.2} runs a team a game. Offseason: {} retired, {} drafted, {} cut, {} signed", s.season, s.champion.map_or("none".to_string(), |c| l.teams[c as usize].name()), s.runs_per_team_game, rep.retired_unsigned.len() + rep.retired_old.len(), rep.drafted.len(), rep.cut.len(), rep.signed.len());
                     println!("{}", money_line(&l, &rep));
                 }
