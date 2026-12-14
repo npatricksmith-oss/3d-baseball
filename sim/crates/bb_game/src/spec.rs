@@ -1,0 +1,285 @@
+//! A game between given players (league-spec §10.2 item 1; PLAN D10).
+//!
+//! A game made from a seed alone draws its own two nines (data-formats §2.4): only `BatSpeed`
+//! varies and the pitcher bats. A league game is made from a [`GameSpec`] instead: each player
+//! comes with his whole set of abilities in the game's own physical parameters, and a side may
+//! have a designated hitter. The play itself is the same code either way (D3): the spec only
+//! says who is on the field.
+//!
+//! Not yet in a spec, because the game has no mechanism for it yet (PLAN M6): substitutions
+//! and the bench, pitcher fatigue (one pitcher throws the whole game), a park other than the
+//! reference park, and standing orders.
+
+use crate::game::{Game, GameResult, RunnerSpeeds};
+use crate::pa::{ArsenalPitch, Knobs, Matchup, scouting_for_pa, standard_arsenal};
+use crate::play::FielderAttrs;
+use crate::roster::{Player, Rosters, TeamRoster};
+use bb_agents::batter::{Discipline, Perception, Scouting};
+use bb_agents::pitcher::PitcherAttrs;
+use bb_agents::swing::BatterAttrs;
+use bb_physics::ground::Field;
+use bb_rules::{Input, RulesState, step};
+
+/// One player as a game takes him: who he is and everything he can do, in the game's
+/// parameters. Every part is his own; the game reads the parts his job in this game needs.
+#[derive(Clone, Debug)]
+pub struct PlayerSpec {
+    /// Identity, hands, the position he plays (1–9, or 10 for the designated hitter) and his
+    /// place in the batting order (1–9, or 0 for a pitcher who does not bat).
+    pub who: Player,
+    /// His swing (`bats` is set by the game: the side he takes against the opposing pitcher).
+    pub batter: BatterAttrs,
+    /// His eyes and his judgment at the plate.
+    pub perception: Perception,
+    pub discipline: Discipline,
+    /// His arm on the mound and his pitches (an empty arsenal: the standard one).
+    pub pitcher: PitcherAttrs,
+    pub arsenal: Vec<ArsenalPitch>,
+    /// How he fields at the position he plays in this game.
+    pub fielder: FielderAttrs,
+    /// His top running speed on the bases, m/s, and the time constant of his acceleration, s.
+    pub run_speed: f64,
+    pub run_tau: f64,
+}
+
+/// One side: its nine fielders by position (index = position − 1) and its designated hitter,
+/// if it uses one.
+#[derive(Clone, Debug)]
+pub struct TeamSpec {
+    pub name: String,
+    pub fielders: [PlayerSpec; 9],
+    pub dh: Option<PlayerSpec>,
+}
+
+impl TeamSpec {
+    fn all(&self) -> impl Iterator<Item = &PlayerSpec> {
+        self.fielders.iter().chain(self.dh.iter())
+    }
+
+    /// The batter in batting slot `slot` (0–8).
+    fn batter(&self, slot: usize) -> &PlayerSpec {
+        self.all().find(|p| p.who.batting_order as usize == slot + 1).expect("every batting slot is filled")
+    }
+}
+
+/// Both sides: index 0 away, 1 home.
+#[derive(Clone, Debug)]
+pub struct GameSpec {
+    pub teams: [TeamSpec; 2],
+}
+
+/// Why a spec cannot be played.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SpecError {
+    /// A side's positions or batting slots are not each filled once (`TeamRoster::is_legal`).
+    IllegalLineup { side: u8 },
+    /// A player appears twice in the game.
+    DuplicatePlayer { player_id: u32 },
+}
+
+impl GameSpec {
+    /// The rosters this spec describes.
+    pub fn rosters(&self) -> Rosters {
+        let team = |side: usize| {
+            let t = &self.teams[side];
+            TeamRoster { side: side as u8, name: t.name.clone().into(), players: core::array::from_fn(|i| t.fielders[i].who.clone()), dh: t.dh.as_ref().map(|d| d.who.clone()) }
+        };
+        Rosters { teams: [team(0), team(1)] }
+    }
+
+    pub fn check(&self) -> Result<(), SpecError> {
+        let r = self.rosters();
+        for (side, t) in r.teams.iter().enumerate() {
+            if !t.is_legal() {
+                return Err(SpecError::IllegalLineup { side: side as u8 });
+            }
+        }
+        let mut ids: Vec<u32> = r.teams.iter().flat_map(|t| t.all().map(|p| p.player_id)).collect();
+        ids.sort_unstable();
+        if let Some(w) = ids.windows(2).find(|w| w[0] == w[1]) {
+            return Err(SpecError::DuplicatePlayer { player_id: w[0] });
+        }
+        Ok(())
+    }
+}
+
+impl Game {
+    /// The game between the players of `spec`, with this seed. Each batter faces the other
+    /// side's pitcher with his own abilities; each fielder and runner has his own.
+    pub fn from_spec(seed: u64, record: bool, spec: &GameSpec) -> Result<Game, SpecError> {
+        spec.check()?;
+        let rosters = spec.rosters();
+        let mut mus: Vec<Matchup> = Vec::with_capacity(18);
+        let mu_ix: [[usize; 9]; 2] = core::array::from_fn(|side| {
+            let pit = &spec.teams[1 - side].fielders[0];
+            let throws = pit.who.throws;
+            let arsenal = if pit.arsenal.is_empty() { standard_arsenal() } else { pit.arsenal.clone() };
+            core::array::from_fn(|slot| {
+                let b = spec.teams[side].batter(slot);
+                let batter = BatterAttrs { bats: b.who.bats.against(throws), ..b.batter.clone() };
+                mus.push(Matchup::of(PitcherAttrs { throws, ..pit.pitcher.clone() }, arsenal.clone(), batter, b.perception, b.discipline, Knobs::calibrated_m3()));
+                mus.len() - 1
+            })
+        });
+        let mut st = RulesState::new(rosters.lineups(), bb_rules::RulesOptions::default());
+        let log = step(&mut st, &Input::StartGame);
+        let sc: Vec<Vec<Scouting>> = (0..2u32).map(|side| (0..9u32).map(|slot| scouting_for_pa(&mus[mu_ix[side as usize][slot as usize]], seed, 9_000_000 + side * 100 + slot).into_owned()).collect()).collect();
+        let bs = (0..2).map(|side| (0..9).map(|slot| crate::pa::break_doubt(&mus[mu_ix[side][slot]], &sc[side][slot])).collect()).collect();
+        let fattrs = core::array::from_fn(|side| core::array::from_fn(|i| FielderAttrs { throws: spec.teams[side].fielders[i].who.throws, ..spec.teams[side].fielders[i].fielder }));
+        let speeds = core::array::from_fn(|side| {
+            core::array::from_fn(|slot| {
+                let b = spec.teams[side].batter(slot);
+                (b.run_speed, b.run_tau)
+            })
+        });
+        Ok(Game {
+            field: Field::default(),
+            res: GameResult { complete: true, ..Default::default() },
+            pending_rules: log.clone(),
+            log,
+            writer: bb_schema::log::LogWriter::new(&crate::eventlog::header(seed, &rosters)),
+            rosters,
+            sc,
+            bs,
+            fattrs,
+            runner_start: Default::default(),
+            runner_speed: RunnerSpeeds::Table(speeds),
+            advance: Default::default(),
+            play: 0,
+            prev: None,
+            last_v: None,
+            last_batter: 0,
+            seed,
+            record,
+            st,
+            mus,
+            mu_ix,
+        })
+    }
+}
+
+/// Play the whole game of `spec` with no timeline (a headless run, league-spec §10.2 item 4).
+pub fn simulate_spec(seed: u64, spec: &GameSpec) -> Result<GameResult, SpecError> {
+    let mut g = Game::from_spec(seed, false, spec)?;
+    while g.step_pitch().is_some() {}
+    Ok(g.finish())
+}
+
+/// The spec of the average game: both sides are the seed-only game's rosters (data-formats
+/// §2.4) with every player at grade 50 and the pitcher batting. A game from it differs from
+/// `Game::with_population(seed, _, &Population::average())` in nothing; a lab and test seam.
+pub fn average_spec(seed: u64) -> GameSpec {
+    let rosters = Rosters::generate(seed);
+    let team = |side: usize| {
+        let t = &rosters.teams[side];
+        TeamSpec {
+            name: t.name.to_string(),
+            fielders: core::array::from_fn(|i| {
+                let who = t.players[i].clone();
+                PlayerSpec {
+                    batter: BatterAttrs::average_rhb(),
+                    perception: Perception::default(),
+                    discipline: Discipline::default(),
+                    pitcher: PitcherAttrs { throws: who.throws, ..PitcherAttrs::average_rhp() },
+                    arsenal: Vec::new(),
+                    fielder: FielderAttrs { throws: who.throws, ..FielderAttrs::average(i) },
+                    run_speed: bb_agents::running::LEAGUE_TOP_SPEED_MPS,
+                    run_tau: bb_agents::running::LEAGUE_TAU_S,
+                    who,
+                }
+            }),
+            dh: None,
+        }
+    };
+    GameSpec { teams: [team(0), team(1)] }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::population::Population;
+
+    fn play(mut g: Game) -> GameResult {
+        while g.step_pitch().is_some() {}
+        g.finish()
+    }
+
+    /// The spec path adds nothing of its own: the average spec plays the very game the
+    /// seed-only path plays with an average population, digest for digest (D3: one simulation).
+    #[test]
+    fn the_average_spec_is_the_seed_only_average_game() {
+        for seed in [3u64, 41] {
+            let a = simulate_spec(seed, &average_spec(seed)).unwrap();
+            let b = play(Game::with_population(seed, false, &Population::average()));
+            assert_eq!(a.digest, b.digest, "seed {seed}");
+            assert_eq!(a.runs, b.runs);
+        }
+    }
+
+    /// A designated hitter bats and does not field; the pitcher fields and does not bat. The
+    /// log's roster carries all ten, and the box score has the DH's line and the pitcher's name.
+    #[test]
+    fn a_designated_hitter_bats_for_the_pitcher() {
+        let seed = 5;
+        let mut spec = average_spec(seed);
+        for (side, t) in spec.teams.iter_mut().enumerate() {
+            let slot = t.fielders[0].who.batting_order;
+            t.fielders[0].who.batting_order = 0;
+            let mut dh = t.fielders[2].clone();
+            dh.who = Player { player_id: 100 + side as u32, given: "Dee", family: if side == 0 { "Aitch" } else { "Hitter" }, number: 99, position: 10, batting_order: slot, ..dh.who };
+            t.dh = Some(dh);
+        }
+        assert_eq!(spec.check(), Ok(()));
+        let g = Game::from_spec(seed, false, &spec).unwrap();
+        // The DH's batting id finds him; the pitcher has no batting id.
+        let dh_id = g.rosters.teams[0].bat_agent(g.rosters.teams[0].dh.as_ref().unwrap());
+        assert_eq!(g.rosters.player(dh_id).unwrap().family, "Aitch");
+        assert_eq!(g.rosters.player(0x0000), None);
+        assert_eq!(g.rosters.player(0x0081).unwrap().position, 1);
+        let r = play(g);
+        assert!(r.complete && r.warnings.is_empty());
+        let b = bb_stats::box_score(&r.log).unwrap();
+        for side in 0..2 {
+            assert_eq!(b.batting[side].len(), 9);
+            assert!(b.batting[side].iter().all(|l| l.position != 1), "the pitcher has a batting line");
+            let dh = b.batting[side].iter().find(|l| l.position == 10).expect("the DH bats");
+            assert!(dh.pa >= 3 && dh.player_id == 100 + side as u32);
+            assert_eq!(b.pitching[side].len(), 1);
+            assert!(!b.pitching[side][0].name.is_empty() && b.pitching[side][0].player_id != 0);
+        }
+    }
+
+    #[test]
+    fn a_bad_lineup_is_refused() {
+        let mut spec = average_spec(1);
+        spec.teams[1].fielders[3].who.batting_order = spec.teams[1].fielders[4].who.batting_order;
+        assert_eq!(spec.check(), Err(SpecError::IllegalLineup { side: 1 }));
+        let mut spec = average_spec(1);
+        spec.teams[1].fielders[3].who.player_id = spec.teams[0].fielders[3].who.player_id;
+        assert_eq!(spec.check(), Err(SpecError::DuplicatePlayer { player_id: 4 }));
+        // A pitcher who does not bat needs a designated hitter.
+        let mut spec = average_spec(1);
+        spec.teams[0].fielders[0].who.batting_order = 0;
+        assert_eq!(spec.check(), Err(SpecError::IllegalLineup { side: 0 }));
+    }
+
+    /// Each player's own abilities reach the play: a side of fast runners with strong bats
+    /// outscores the same side at average over many games, and nothing else differs.
+    #[test]
+    fn a_better_side_scores_more() {
+        let (mut base, mut better) = (0u32, 0u32);
+        for seed in 0..24u64 {
+            let spec = average_spec(seed);
+            base += simulate_spec(seed, &spec).unwrap().runs[0] as u32;
+            let mut strong = spec.clone();
+            for p in strong.teams[0].fielders.iter_mut() {
+                p.batter.bat_speed += 2.5;
+                p.perception.sigma_ang *= 0.7;
+                p.perception.weber *= 0.7;
+                p.run_speed += 0.5;
+            }
+            better += simulate_spec(seed, &strong).unwrap().runs[0] as u32;
+        }
+        assert!(better > base + 20, "strong side {better} runs, average side {base}");
+    }
+}

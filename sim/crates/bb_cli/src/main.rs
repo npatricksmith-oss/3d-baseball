@@ -3,6 +3,7 @@
 mod arch_lab;
 mod cage_lab;
 mod game_lab;
+mod league_lab;
 mod pa_lab;
 mod pitch_lab;
 mod sens_lab;
@@ -40,6 +41,8 @@ enum Cmd {
     Game(game_lab::GameArgs),
     /// Many games in parallel: run environment and rule warnings (M4 walking skeleton).
     Games(game_lab::GamesArgs),
+    /// The league layer: startup history, rosters, schedule (league-spec; M7).
+    League(league_lab::LeagueArgs),
 }
 
 fn main() {
@@ -55,5 +58,6 @@ fn main() {
         Cmd::Archetypes(a) => arch_lab::run(a),
         Cmd::Game(a) => game_lab::game(a),
         Cmd::Games(a) => game_lab::games(a),
+        Cmd::League(a) => league_lab::run(a),
     }
 }

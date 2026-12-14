@@ -27,8 +27,7 @@ pub fn header(game_seed: u64, rosters: &Rosters) -> Vec<u8> {
     let teams = [0, 1].map(|s| {
         let t = &rosters.teams[s];
         let entries: Vec<_> = t
-            .players
-            .iter()
+            .all()
             .map(|p| {
                 let name = fbb.create_string(&p.full_name());
                 let family = fbb.create_string(p.family);
@@ -52,7 +51,7 @@ pub fn header(game_seed: u64, rosters: &Rosters) -> Vec<u8> {
             })
             .collect();
         let roster = fbb.create_vector(&entries);
-        let name = fbb.create_string(t.name);
+        let name = fbb.create_string(&t.name);
         let pitcher = t.players.iter().find(|p| p.position == 1).map(|p| t.field_agent(p)).unwrap_or(0);
         cfg::TeamConfig::create(&mut fbb, &cfg::TeamConfigArgs { name: Some(name), roster: Some(roster), starting_pitcher: pitcher, ..Default::default() })
     });

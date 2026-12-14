@@ -9,6 +9,7 @@ pub mod pa;
 pub mod play;
 pub mod population;
 pub mod roster;
+pub mod spec;
 pub mod steal;
 pub mod timeline;
 pub mod umpire;

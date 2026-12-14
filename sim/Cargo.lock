@@ -484,6 +484,7 @@ version = "0.1.0"
 dependencies = [
  "bb_agents",
  "bb_game",
+ "bb_league",
  "bb_math",
  "bb_observe",
  "bb_physics",
