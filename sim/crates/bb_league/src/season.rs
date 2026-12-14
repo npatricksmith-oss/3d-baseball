@@ -17,11 +17,11 @@
 use crate::bootstrap::{BootConfig, Person, startup};
 use crate::develop::DevConfig;
 use crate::generate::GenConfig;
-use crate::farm::{Farm, is_farm};
+use crate::farm::Farm;
 use crate::lineup::{Lineup, auto_active, auto_lineup_of};
 use crate::player::{Enc, PlayerId, TeamId};
 use crate::runner::par_map;
-use crate::schedule::{Schedule, ScheduleError, full_season, small_season};
+use crate::schedule::{FARM_N, PLAYOFF_N, REGULAR_N_MAX, Schedule, ScheduleError, full_season, game_id, is_farm, small_season};
 use crate::stream::{Seeds, rng};
 use crate::teams::{Team, default_teams, small_teams};
 use crate::value::ValueModel;
@@ -283,7 +283,23 @@ struct Job {
 struct Played {
     record: GameRecord,
     log: Vec<u8>,
+    /// False: the game stopped at the game's inning budget with no winner.
+    complete: bool,
 }
+
+/// Why a league day could not be played. The league is as it was before the day.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DayError {
+    /// This game did not end inside the game's inning budget (`bb_game`'s `MAX_INNINGS`, an
+    /// operational limit and not a baseball rule), or ended level. It has no winner, so no
+    /// result of the day went into the books.
+    Incomplete { game_id: u32 },
+    /// The playoffs have more games than there are playoff game ids (league-spec §4.5).
+    TooManyGames,
+}
+
+/// The largest league the club list has names for.
+pub const MOST_CLUBS: u16 = 30;
 
 /// The batting and pitching lines of one game, read from its log (D9). `starters` and `runs`
 /// are away, home.
@@ -301,9 +317,10 @@ pub fn lines_from_log(log: &[u8], starters: [PlayerId; 2], runs: [u16; 2]) -> Re
     let outs = |batting_side: usize| b.outs_by_half.iter().skip(batting_side).step_by(2).sum::<u32>();
     let pit = core::array::from_fn(|side| {
         let faced = &b.teams[1 - side];
-        let won = runs[side] > runs[1 - side];
+        // A level score has no winner and no loser (such a game is never merged: `DayError`).
+        let (won, lost) = (runs[side] > runs[1 - side], runs[side] < runs[1 - side]);
         let pitches = b.pitching[side].iter().map(|p| p.pitches).sum();
-        (starters[side], PitchStat { g: 1, w: won as u32, l: !won as u32, outs: outs(1 - side), bf: faced.pa, h: faced.h, runs: faced.runs, bb: faced.bb, k: faced.k, hr: faced.hr, hbp: faced.hbp, pitches })
+        (starters[side], PitchStat { g: 1, w: won as u32, l: lost as u32, outs: outs(1 - side), bf: faced.pa, h: faced.h, runs: faced.runs, bb: faced.bb, k: faced.k, hr: faced.hr, hbp: faced.hbp, pitches })
     });
     Ok((bat, pit))
 }
@@ -353,6 +370,13 @@ impl League {
     /// A new league with the fog's numbers given (league-spec §8 item 7: the fog off is a
     /// league option, set when the league is made).
     pub fn with_fog(league_seed: u64, clubs: u16, games: u16, fog: crate::scout::FogConfig) -> Result<League, ScheduleError> {
+        // The club list has 30 names, and a season's games must fit the game ids of one level.
+        if clubs > MOST_CLUBS {
+            return Err(ScheduleError::TooManyClubs { most: MOST_CLUBS });
+        }
+        if clubs as u32 * games as u32 / 2 > REGULAR_N_MAX {
+            return Err(ScheduleError::TooManyGames { games: clubs as u32 * games as u32 / 2, most: REGULAR_N_MAX });
+        }
         let seeds = Seeds::new(league_seed);
         let model = ValueModel::first();
         let season = 1;
@@ -368,7 +392,7 @@ impl League {
         let lineups: Vec<Lineup> = club_ids.iter().map(|c| auto_lineup_of(&s.people, c, &model).expect("a startup club has a lineup")).collect();
         let active: Vec<Vec<PlayerId>> = club_ids.iter().zip(&lineups).map(|(c, l)| auto_active(&s.people, c, l, &model, season)).collect();
         let n = clubs as usize;
-        let farm = Farm::new(&seeds, season, schedule.days, &s.people, &club_ids, &active, &model)?;
+        let farm = Farm::new(&seeds, season, schedule.days, crate::farm::farm_lineups(&s.people, &club_ids, &active, &model).expect("a startup club has a farm side"))?;
         let money = crate::money::MoneyConfig::default();
         let exposure = crate::scout::startup_exposure(&s.people, &active, season);
         let books = crate::money::startup_books(&seeds, &crate::scout::Lens::new(&s.people, &club_ids, exposure.clone(), seeds.stream(), fog, season), &club_ids, &active, season, &model, &money);
@@ -421,12 +445,12 @@ impl League {
             let name = self.teams[club as usize].name();
             if farm { self.farm.lineups[club as usize].team_spec(&format!("{name} farm"), &self.people, starter) } else { self.lineups[club as usize].team_spec(&name, &self.people, starter) }
         };
-        GameSpec { teams: [side(j.away, j.starters[0]), side(j.home, j.starters[1])] }
+        GameSpec { teams: [side(j.away, j.starters[0]), side(j.home, j.starters[1])], game_id: j.game_id }
     }
 
     fn play_one(&self, j: &Job) -> Played {
         let r = simulate_spec(self.seeds.game(self.season as u32, j.game_id), &self.spec(j)).expect("an automatic lineup is legal");
-        Played { record: GameRecord { game_id: j.game_id, day: j.day, home: j.home, away: j.away, runs: r.runs, innings: r.innings, starters: j.starters, playoff: j.playoff, digest: r.digest, log_bytes: r.log.len() as u32 }, log: r.log }
+        Played { complete: r.complete && r.runs[0] != r.runs[1], record: GameRecord { game_id: j.game_id, day: j.day, home: j.home, away: j.away, runs: r.runs, innings: r.innings, starters: j.starters, playoff: j.playoff, digest: r.digest, log_bytes: r.log.len() as u32 }, log: r.log }
     }
 
     /// A job for each of these games (away, home), with each club's next starter.
@@ -493,24 +517,59 @@ impl League {
         Ok(())
     }
 
-    /// Play these games in parallel and merge them in order (the day barrier).
-    fn play(&mut self, jobs: &[Job], threads: usize) {
+    /// Play these games in parallel and merge them in order (the day barrier). A game with
+    /// no winner stops the day before any result is merged.
+    fn play(&mut self, jobs: &[Job], threads: usize) -> Result<(), DayError> {
         let played = par_map(jobs, threads, |j| self.play_one(j));
+        self.take_in(played)
+    }
+
+    /// Put the day's played games in the books, all of them or none.
+    fn take_in(&mut self, played: Vec<Played>) -> Result<(), DayError> {
+        if let Some(p) = played.iter().find(|p| !p.complete) {
+            return Err(DayError::Incomplete { game_id: p.record.game_id });
+        }
         self.day_logs.clear();
         for p in played {
             self.merge(p.record, &p.log).expect("a finished game has a readable log");
             self.day_logs.push((p.record.game_id, p.log));
         }
+        Ok(())
+    }
+
+    /// Do one step on a copy and keep the copy only if the step worked: an error leaves the
+    /// league as it was.
+    fn whole<T>(&mut self, step: impl FnOnce(&mut League) -> Result<T, DayError>) -> Result<T, DayError> {
+        // The last day's logs are not state: they are not copied.
+        let logs = std::mem::take(&mut self.day_logs);
+        let mut next = self.clone();
+        match step(&mut next) {
+            Ok(out) => {
+                if next.day_logs.is_empty() {
+                    next.day_logs = logs;
+                }
+                *self = next;
+                Ok(out)
+            }
+            Err(e) => {
+                self.day_logs = logs;
+                Err(e)
+            }
+        }
     }
 
     /// Play the next league day of the regular season. `false`: the season is over.
-    pub fn play_day(&mut self, threads: usize) -> bool {
+    pub fn play_day(&mut self, threads: usize) -> Result<bool, DayError> {
         if self.regular_season_over() {
-            return false;
+            return Ok(false);
         }
+        self.whole(|l| l.regular_day(threads))
+    }
+
+    fn regular_day(&mut self, threads: usize) -> Result<bool, DayError> {
         let day = self.day + 1;
         // Once a week up to the deadline the CPU clubs trade (league-spec §7.4 item 6).
-        if self.day % self.trade_cfg.week_days.max(1) == 0 && self.trade_window_open() {
+        if self.day.is_multiple_of(self.trade_cfg.week_days.max(1)) && self.trade_window_open() {
             self.cpu_trades();
         }
         // A rookie on an active 26 on a game day has made his debut: his three contract
@@ -525,9 +584,9 @@ impl League {
         // The day's big-league games, then its farm games: one batch, merged in id order.
         let games: Vec<(u32, TeamId, TeamId)> = self.schedule.games_on(day).iter().chain(self.farm.schedule.games_on(day)).map(|g| (g.game_id, g.away, g.home)).collect();
         let jobs = self.jobs(day, &games, false);
-        self.play(&jobs, threads);
+        self.play(&jobs, threads)?;
         self.day = day;
-        true
+        Ok(true)
     }
 
     /// These clubs in standings order, best first (league-spec §2.4 item 2): by share of
@@ -676,32 +735,39 @@ impl League {
     /// (1 v 4, 2 v 3), League Championship best of seven, and with two leagues a Championship
     /// best of seven. One game a day in every open series, in parallel; one off day before
     /// each round. `false`: the playoffs are over (or the regular season is not).
-    pub fn play_playoff_day(&mut self, threads: usize) -> bool {
+    pub fn play_playoff_day(&mut self, threads: usize) -> Result<bool, DayError> {
         if !self.regular_season_over() || self.playoffs.as_ref().is_some_and(|p| p.champion.is_some()) {
-            return false;
+            return Ok(false);
         }
+        self.whole(|l| l.playoff_day(threads))
+    }
+
+    fn playoff_day(&mut self, threads: usize) -> Result<bool, DayError> {
         let round_over = self.playoffs.as_ref().is_none_or(|p| p.series[p.round_start..].iter().all(|s| s.over()));
         if round_over {
             if !self.next_playoff_round() {
-                return false;
+                return Ok(false);
             }
             // One off day before the round.
             self.day += 1;
         }
         let p = self.playoffs.as_ref().unwrap();
         let open: Vec<usize> = (p.round_start..p.series.len()).filter(|i| !p.series[*i].over()).collect();
-        let mut next_game_id = self.games.last().map_or(0, |g| g.game_id).max(self.schedule.games.len() as u32) + 1;
+        // Playoff games are numbered from 10,000 in the order they are played (league-spec §4.5).
+        let first_n = PLAYOFF_N + self.games.iter().filter(|g| g.playoff).count() as u32;
+        if first_n + open.len() as u32 > FARM_N {
+            return Err(DayError::TooManyGames);
+        }
         let mut games = Vec::new();
-        for i in &open {
+        for (n, i) in (first_n..).zip(&open) {
             let s = &p.series[*i];
             let k = s.wins[0] + s.wins[1];
             let (home, away) = if PlayoffSeries::high_hosts(k) { (s.high, s.low) } else { (s.low, s.high) };
-            games.push((next_game_id, away, home));
-            next_game_id += 1;
+            games.push((game_id(self.season, n), away, home));
         }
         self.day += 1;
         let jobs = self.jobs(self.day, &games, true);
-        self.play(&jobs, threads);
+        self.play(&jobs, threads)?;
         let n = self.games.len();
         for (k, i) in open.iter().enumerate() {
             let g = self.games[n - open.len() + k];
@@ -719,23 +785,26 @@ impl League {
                 self.playoffs.as_mut().unwrap().champion = c;
             }
         }
-        true
+        Ok(true)
     }
 
-    /// Play the next day of the season, regular or playoff. `false`: the season is over.
-    pub fn advance_day(&mut self, threads: usize) -> bool {
-        self.play_day(threads) || self.play_playoff_day(threads)
+    /// Play the next day of the season, regular or playoff. `false`: the season is over. An
+    /// error leaves the league as it was before the day.
+    pub fn advance_day(&mut self, threads: usize) -> Result<bool, DayError> {
+        Ok(self.play_day(threads)? || self.play_playoff_day(threads)?)
     }
 
     /// Play the playoffs to the champion.
-    pub fn play_playoffs(&mut self, threads: usize) {
+    pub fn play_playoffs(&mut self, threads: usize) -> Result<(), DayError> {
         assert!(self.regular_season_over(), "the regular season is not over");
-        while self.play_playoff_day(threads) {}
+        while self.play_playoff_day(threads)? {}
+        Ok(())
     }
 
     /// Play everything that is left of the season and the playoffs.
-    pub fn play_out(&mut self, threads: usize) {
-        while self.advance_day(threads) {}
+    pub fn play_out(&mut self, threads: usize) -> Result<(), DayError> {
+        while self.advance_day(threads)? {}
+        Ok(())
     }
 
     /// Canonical digest of what has been played: "two runs from one seed match".
@@ -808,13 +877,13 @@ mod tests {
         // One run on one thread to the end of the regular season; one on four threads through
         // the playoffs. The regular seasons must match.
         let mut b = League::new(11, 4, 6).unwrap();
-        while b.play_day(1) {}
+        while b.play_day(1).unwrap() {}
         let mut a = League::new(11, 4, 6).unwrap();
-        while a.play_day(4) {}
+        while a.play_day(4).unwrap() {}
         assert_eq!(a.digest(), b.digest());
         assert_eq!(a.games, b.games);
         assert_eq!(a.stats, b.stats);
-        a.play_playoffs(4);
+        a.play_playoffs(4).unwrap();
         let regular: Vec<&GameRecord> = a.games.iter().filter(|g| !g.playoff).collect();
         assert_eq!(regular.len(), 12);
         // Every club played six games; wins equal losses; runs scored equal runs allowed.
@@ -846,12 +915,59 @@ mod tests {
         assert!(p.series.iter().all(|s| s.over() && s.games.len() >= s.need() as usize && s.games.len() <= s.best_of as usize));
         assert_eq!(p.champion, p.series[2].winner());
         assert_eq!(a.games.iter().filter(|g| g.playoff).count(), p.series.iter().map(|s| s.games.len()).sum::<usize>());
-        // Game ids are unique and playoff ids follow the schedule's.
-        let mut ids: Vec<u32> = a.games.iter().map(|g| g.game_id).collect();
-        ids.dedup();
-        assert_eq!(ids, (1..=a.games.len() as u32).collect::<Vec<_>>());
+        // Game ids (league-spec §4.5): the season, then 1, 2, 3, … in the regular season and
+        // 10,000, 10,001, … in the playoffs. Each game's log names its game.
+        let ids: Vec<u32> = a.games.iter().map(|g| g.game_id).collect();
+        let playoff_games = a.games.len() as u32 - 12;
+        assert_eq!(ids, (1..=12).chain(PLAYOFF_N..PLAYOFF_N + playoff_games).map(|n| 100_000 + n).collect::<Vec<_>>());
+        assert!(a.games.iter().all(|g| g.playoff == crate::schedule::is_playoff(g.game_id) && !is_farm(g.game_id)));
+        assert!(a.farm.games.iter().all(|g| is_farm(g.game_id) && crate::schedule::game_season(g.game_id) == 1));
+        for (id, log) in &a.day_logs {
+            assert_eq!(bb_schema::log::read(log).unwrap().header.game_id(), *id);
+        }
         // Playoff games do not change the regular-season books.
         assert!(a.post.bat.values().map(|b| b.pa).sum::<u32>() > 0);
+    }
+
+    /// GitHub issues 8 (item 9) and 11 (item 5): a game that stopped at the game's inning
+    /// budget has no winner. The day is refused before any result is merged, the league is
+    /// as it was before the day, and no pitcher of a level game gets a win or a loss.
+    #[test]
+    fn a_game_with_no_winner_changes_nothing() {
+        let mut l = League::new(5, 2, 3).unwrap();
+        let before = (l.digest(), l.turn.clone(), l.records.clone(), l.day);
+        let g = l.schedule.games[0];
+        let job = l.clone().jobs(1, &[(g.game_id, g.away, g.home)], false)[0];
+        let mut p = l.play_one(&job);
+        assert!(p.complete && p.record.runs[0] != p.record.runs[1]);
+        let (log, starters) = (p.log.clone(), p.record.starters);
+        p.complete = false;
+        // The whole day step: the turn counters move, the games are played, one has no winner.
+        let r = l.whole(|x| {
+            x.jobs(1, &[(g.game_id, g.away, g.home)], false);
+            x.day = 1;
+            x.take_in(vec![p]).map(|_| true)
+        });
+        assert_eq!(r, Err(DayError::Incomplete { game_id: g.game_id }));
+        assert_eq!((l.digest(), l.turn.clone(), l.records.clone(), l.day), before);
+        assert!(l.games.is_empty() && l.stats.pit.is_empty() && l.day_logs.is_empty());
+        // A level score gives no pitcher a win or a loss; a real score gives one of each.
+        let (_, level) = lines_from_log(&log, starters, [3, 3]).unwrap();
+        assert_eq!((level[0].1.w, level[0].1.l, level[1].1.w, level[1].1.l), (0, 0, 0, 0));
+        let (_, real) = lines_from_log(&log, starters, [2, 5]).unwrap();
+        assert_eq!((real[0].1.w, real[0].1.l, real[1].1.w, real[1].1.l), (0, 1, 1, 0));
+        // The same day played for real is taken in.
+        assert_eq!(l.play_day(2), Ok(true));
+        assert_eq!((l.day, l.games.len()), (1, 1));
+    }
+
+    /// GitHub issue 8, item 6: the club list has 30 names. A larger league is refused
+    /// before anything is made; so is a season with more games than one level has ids for.
+    #[test]
+    fn a_league_too_large_is_refused() {
+        assert_eq!(League::new(1, 32, 3).err(), Some(ScheduleError::TooManyClubs { most: 30 }));
+        assert_eq!(League::new(1, 30, 700).err(), Some(ScheduleError::TooManyGames { games: 10_500, most: 9_999 }));
+        assert_eq!(League::new(1, 3, 6).err(), Some(ScheduleError::OddTeams));
     }
 
     #[test]

@@ -196,6 +196,43 @@ mod tests {
         }
     }
 
+    /// agent-models §10 (GitHub issue 11, item 1): no generated player has a value outside
+    /// its physical limits at 18, in his career or far into his decline, whether he plays or
+    /// sits. A share stays in 0 to 1; a speed, a length, a count or a rate is never below 0.
+    #[test]
+    fn no_value_leaves_its_physical_limits_at_any_age() {
+        use crate::attr::limits;
+        let cfg = DevConfig::default();
+        let (mut young_at_limit, mut old_at_limit) = (0, 0);
+        for id in 1..=3000 {
+            let (role, bp) = sample(id);
+            for share in [1.0, 0.0] {
+                let mut a = scheduled(role, &bp, 18);
+                for age in 18..=45 {
+                    for attr in Attr::ALL {
+                        if !attr.applies(role) || attr.gen_family().is_none() {
+                            continue;
+                        }
+                        let v = a.get(attr);
+                        assert!(v.is_finite() && v >= 0.0, "id {id} age {age} {}: {v}", attr.name());
+                        if let Some((lo, hi)) = limits(attr, role) {
+                            assert!((lo..=hi).contains(&v), "id {id} age {age} {}: {v}", attr.name());
+                            young_at_limit += (age == 18 && v == lo) as u32;
+                            old_at_limit += (age >= 38 && v == lo) as u32;
+                        }
+                    }
+                    // The stored first value is the schedule's, and it is inside the limits too.
+                    if age == 18 {
+                        assert_eq!(a, scheduled(role, &bp, 18));
+                    }
+                    develop(role, &bp, &mut a, age, share, &cfg);
+                }
+            }
+        }
+        // The sample holds the cases of the issue: players at a limit at 18 and after 38.
+        assert!(young_at_limit > 0 && old_at_limit > 0, "{young_at_limit} at a limit at 18, {old_at_limit} after 38");
+    }
+
     /// The playing-time rule (§5.2): a young player who sat gets 60% of the climb, the
     /// shortfall stays for good, and decline ignores playing time.
     #[test]

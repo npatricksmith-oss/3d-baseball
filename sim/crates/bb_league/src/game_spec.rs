@@ -164,7 +164,6 @@ pub fn player_spec(p: &Person, position: u8, batting_order: u8, number: u8) -> P
 mod tests {
     use super::*;
     use crate::attr::value_of;
-    use crate::develop::DevConfig;
     use crate::generate::{GenConfig, generate};
     use crate::names::NameSet;
     use crate::stream::Seeds;
@@ -178,7 +177,6 @@ mod tests {
             let g = generate(seeds.stream(), id, 1, &cfg, &mut names);
             if g.player.role == role {
                 let attrs = crate::develop::scheduled(role, &g.blueprint, 27);
-                let _ = DevConfig::default();
                 return Person { player: g.player, blueprint: g.blueprint, attrs };
             }
             id += 1;

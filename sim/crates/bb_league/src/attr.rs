@@ -279,15 +279,44 @@ pub fn scale(attr: Attr, role: Role) -> Scale {
     }
 }
 
-/// The physical value of a grade.
-pub fn value_of(attr: Attr, role: Role, grade: f64) -> f64 {
-    match scale(attr, role) {
-        Scale::Linear { mu, sigma } | Scale::Style { mu, sigma } => mu + sigma * (grade - 50.0) / 10.0,
-        Scale::Ratio { v50, rho } => v50 * m::pow(rho, -(grade - 50.0) / 10.0),
+/// The physical limits of a graded attribute, or `None` for one that has none.
+///
+/// A "less is better" value (a noise, a time) is a ratio scale: it is above zero at every
+/// grade and needs no limit. A "more is better" value is a straight line in the grade and
+/// leaves its physical range at a low enough grade (a young player well below a low peak, an
+/// old player far into his decline). `PitchCraft` and `Composure` are shares, 0 to 1
+/// (agent-models §10: "bounded quantities clamp to [0, 1]"); every other such value is a
+/// speed, a length, a count or a rate and is never below zero.
+pub fn limits(attr: Attr, role: Role) -> Option<(f64, f64)> {
+    match (attr, scale(attr, role)) {
+        (Attr::PitchCraft | Attr::Composure, _) => Some((0.0, 1.0)),
+        (_, Scale::Linear { .. }) => Some((0.0, f64::INFINITY)),
+        _ => None,
     }
 }
 
-/// The grade of a physical value (not clamped; a display clamps to 20–80).
+/// The grades at which `attr` reaches its physical limits: (lowest, highest).
+pub fn grade_limits(attr: Attr, role: Role) -> Option<(f64, f64)> {
+    let (lo, hi) = limits(attr, role)?;
+    let Scale::Linear { mu, sigma } = scale(attr, role) else { return None };
+    Some((50.0 + 10.0 * (lo - mu) / sigma, if hi.is_finite() { 50.0 + 10.0 * (hi - mu) / sigma } else { f64::INFINITY }))
+}
+
+/// The physical value of a grade, inside the attribute's physical limits ([`limits`]): a
+/// grade past a limit gives the limit.
+pub fn value_of(attr: Attr, role: Role, grade: f64) -> f64 {
+    let v = match scale(attr, role) {
+        Scale::Linear { mu, sigma } | Scale::Style { mu, sigma } => mu + sigma * (grade - 50.0) / 10.0,
+        Scale::Ratio { v50, rho } => v50 * m::pow(rho, -(grade - 50.0) / 10.0),
+    };
+    match limits(attr, role) {
+        Some((lo, hi)) => v.clamp(lo, hi),
+        None => v,
+    }
+}
+
+/// The grade of a physical value (a display clamps to 20–80). It is the inverse of
+/// [`value_of`] between the attribute's limits.
 pub fn grade_of(attr: Attr, role: Role, value: f64) -> f64 {
     match scale(attr, role) {
         Scale::Linear { mu, sigma } | Scale::Style { mu, sigma } => 50.0 + 10.0 * (value - mu) / sigma,
@@ -352,6 +381,32 @@ mod tests {
                 }
             }
         }
+    }
+
+    /// agent-models §10: a share stays in 0 to 1, and no "more is better" value is below
+    /// zero, at any grade. A grade past a limit gives the limit.
+    #[test]
+    fn a_value_never_leaves_its_physical_limits() {
+        for a in Attr::ALL {
+            for role in [Role::SP, Role::RP, Role::SS] {
+                for g in [-60.0, -10.0, 0.0, 10.0, 16.0, 20.0, 50.0, 80.0, 84.0, 120.0] {
+                    let v = value_of(a, role, g);
+                    assert!(v.is_finite(), "{} at grade {g}", a.name());
+                    if let Some((lo, hi)) = limits(a, role) {
+                        assert!((lo..=hi).contains(&v), "{} at grade {g}: {v}", a.name());
+                    }
+                    if !matches!(scale(a, role), Scale::Style { .. }) {
+                        assert!(v >= 0.0, "{} at grade {g}: {v}", a.name());
+                    }
+                }
+            }
+        }
+        assert_eq!(value_of(Attr::PitchCraft, Role::SP, 0.0), 0.0);
+        assert_eq!(value_of(Attr::Composure, Role::SS, 95.0), 1.0);
+        assert_eq!(value_of(Attr::Stamina, Role::RP, -5.0), 0.0);
+        let (lo, hi) = grade_limits(Attr::PitchCraft, Role::SP).unwrap();
+        assert!((lo - 50.0 / 3.0).abs() < 1e-9 && (hi - 250.0 / 3.0).abs() < 1e-9);
+        assert_eq!(grade_limits(Attr::Command, Role::SP), None);
     }
 
     #[test]

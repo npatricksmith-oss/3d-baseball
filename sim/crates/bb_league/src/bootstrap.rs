@@ -201,8 +201,10 @@ pub fn history(seeds: &Seeds, teams: u16, first_season: i32, cfg: &BootConfig, g
                 pros.push(*id);
             }
         }
+        // A set: the class is tested player by player (GitHub issue #11 item 9).
+        let kept: std::collections::BTreeSet<PlayerId> = pros.iter().copied().collect();
         for (id, p) in class {
-            if pros.contains(&id) {
+            if kept.contains(&id) {
                 pool.insert(id, p);
             } else {
                 names.remove(&(p.player.given, p.player.family));
@@ -268,10 +270,10 @@ pub fn snake_draft(order: &[u16], candidates: &[(PlayerId, Role, f64)], shape: &
             let best_of = |roles: &mut dyn Iterator<Item = Role>, queues: &Vec<VecDeque<(PlayerId, f64)>>| -> Option<Role> {
                 let mut best: Option<(Role, PlayerId, f64)> = None;
                 for r in roles {
-                    if let Some(&(id, v)) = queues[r.index()].front() {
-                        if best.is_none_or(|(_, bid, bv)| v > bv || (v == bv && id < bid)) {
-                            best = Some((r, id, v));
-                        }
+                    if let Some(&(id, v)) = queues[r.index()].front()
+                        && best.is_none_or(|(_, bid, bv)| v > bv || (v == bv && id < bid))
+                    {
+                        best = Some((r, id, v));
                     }
                 }
                 best.map(|b| b.0)

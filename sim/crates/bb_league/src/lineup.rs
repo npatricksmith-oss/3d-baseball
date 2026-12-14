@@ -239,7 +239,39 @@ mod tests {
             assert!(farm.iter().filter(|id| !s.people[**id].player.role.is_pitcher()).count() >= 8);
             sides.push(l.team_spec(&format!("Club {t}"), &s.people, l.starter(t)));
         }
-        let spec = GameSpec { teams: [sides[0].clone(), sides[1].clone()] };
+        let spec = GameSpec { teams: [sides[0].clone(), sides[1].clone()], game_id: 0 };
         assert_eq!(spec.check(), Ok(()));
+    }
+
+    /// League-spec §3.1 item 4 (GitHub issue 11, test 4): a farm club with eight hitters has
+    /// nobody left to bat for the pitcher, so its best-hitting spare pitcher is the DH. A
+    /// real game between two such clubs plays to the end, and he gets his plate appearances.
+    #[test]
+    fn a_short_farm_club_plays_a_real_game_with_a_pitcher_as_dh() {
+        let model = ValueModel::first();
+        let s = startup(&Seeds::new(9), 2, 1, &BootConfig::for_teams(2), &GenConfig::default(), &DevConfig::default(), &model);
+        let mut sides = Vec::new();
+        let mut dhs = Vec::new();
+        for (t, club) in s.clubs.iter().enumerate() {
+            let pitcher = |id: &PlayerId| s.people[id].player.role.is_pitcher();
+            let ids: Vec<PlayerId> = club.iter().map(|p| p.player).collect();
+            // Eight hitters and twelve pitchers: the smallest farm club of hitters.
+            let short: Vec<PlayerId> = ids.iter().copied().filter(|id| !pitcher(id)).take(8).chain(ids.iter().copied().filter(pitcher).take(12)).collect();
+            let l = auto_lineup_of(&s.people, &short, &model).expect("eight hitters and twelve pitchers field a side");
+            assert!(l.field.iter().all(|id| !pitcher(id)));
+            assert!(pitcher(&l.dh) && !l.rotation.contains(&l.dh), "club {t}: the DH is {:?}", s.people[&l.dh].player.role);
+            assert!(l.order.contains(&l.dh));
+            dhs.push(l.dh);
+            sides.push(l.team_spec(&format!("Club {t} farm"), &s.people, l.starter(0)));
+        }
+        let spec = GameSpec { teams: [sides[0].clone(), sides[1].clone()], game_id: 150_000 };
+        let r = bb_game::spec::simulate_spec(77, &spec).expect("a legal side");
+        assert!(r.complete && r.runs[0] != r.runs[1]);
+        let b = bb_stats::box_score(&r.log).unwrap();
+        for (side, dh) in dhs.iter().enumerate() {
+            let line = b.batting[side].iter().find(|x| x.player_id == *dh).expect("the DH is in the box score");
+            assert!(line.pa >= 2, "the DH came to bat {} times", line.pa);
+        }
+        assert_eq!(bb_schema::log::read(&r.log).unwrap().header.game_id(), 150_000);
     }
 }

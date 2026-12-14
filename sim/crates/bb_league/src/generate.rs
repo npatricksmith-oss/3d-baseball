@@ -21,7 +21,7 @@
 //! | `PlayerIdentity` | 3 | arsenal: how many pitches, then each pick |
 //! | `PlayerIdentity` | 4 | stance (`StanceStyle::sample`) |
 
-use crate::attr::{ATTR_COUNT, AgeFamily, Attr, Attrs, GenFamily, Scale, scale, value_of};
+use crate::attr::{ATTR_COUNT, AgeFamily, Attr, Attrs, GenFamily, Scale, grade_limits, grade_of, scale, value_of};
 use crate::names::{NameSet, draw_name};
 use crate::player::{Archetype, Blueprint, Pitch, Player, PlayerId, Traits};
 use crate::role::{ROLE_COUNT, Role};
@@ -344,7 +344,12 @@ pub fn generate(stream: u64, id: PlayerId, class_season: i32, cfg: &GenConfig, t
             AgeFamily::Mind => cfg.gap_mean[2],
             AgeFamily::Seeing => cfg.gap_mean[3],
         };
-        gap[attr.index()] = mean * (cfg.gap_k.0 + (cfg.gap_k.1 - cfg.gap_k.0) * u);
+        let drawn = mean * (cfg.gap_k.0 + (cfg.gap_k.1 - cfg.gap_k.0) * u);
+        // He cannot start below the attribute's physical limit (`attr::limits`): his gap is at
+        // most the distance from his peak down to the limit [C]. The career formula then never
+        // meets the limit on the way up, so a regular still arrives at his peak exactly.
+        let room = grade_limits(attr, role).map_or(f64::INFINITY, |(lowest, _)| (grade_of(attr, role, peak.get(attr)) - lowest).max(0.0));
+        gap[attr.index()] = drawn.min(room);
     }
     let bloom = (cfg.bloom_sigma * rng(stream, Purpose::PlayerBlueprint, id, 0x100, 0).truncated_normal(cfg.z_trunc)).clamp(-cfg.bloom_max, cfg.bloom_max);
     let longevity = (1.0 + cfg.longevity_sigma * rng(stream, Purpose::PlayerBlueprint, id, 0x101, 0).truncated_normal(cfg.z_trunc)).clamp(cfg.longevity_range.0, cfg.longevity_range.1);
@@ -425,7 +430,9 @@ mod tests {
         let h = blake3::hash(&bytes(&class(2026, 270)));
         assert_eq!(h.to_hex().as_str(), PINNED_CLASS_DIGEST, "the generator's output changed");
     }
-    const PINNED_CLASS_DIGEST: &str = "577645af9cd2e9f3a109ed8e35bf140fd4a00d92cc3906e9870f391c8545def0";
+    // 2026-12-14 (GitHub issue 11, item 1): values stay inside their physical limits, and a
+    // gap is at most the room above the limit. Was 577645af…5def0.
+    const PINNED_CLASS_DIGEST: &str = "850a3cd01659fc9d10aef0d357c2c16c419bea7314e82cdf1f3fe91ba75753b0";
 
     /// §4.1 steps 1–3, 8: role, age, hand and trait shares.
     #[test]
@@ -576,8 +583,10 @@ mod tests {
                 let gap = bp.gap[attr.index()];
                 match attr.age_family() {
                     Some(f) if attr.applies(role) => {
+                        // In the k range, or cut to the room above the attribute's physical limit.
                         let mean = cfg.gap_mean[f as usize];
-                        assert!(gap >= 0.6 * mean - 1e-9 && gap <= 1.4 * mean + 1e-9, "{} gap {gap}", attr.name());
+                        let room = grade_limits(attr, role).map_or(f64::INFINITY, |(lowest, _)| grade_of(attr, role, bp.peak.get(attr)) - lowest);
+                        assert!(gap <= 1.4 * mean + 1e-9 && (gap >= 0.6 * mean - 1e-9 || (gap - room).abs() < 1e-9), "{} gap {gap}", attr.name());
                     }
                     _ => assert_eq!(gap, 0.0),
                 }

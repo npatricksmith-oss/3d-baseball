@@ -15,30 +15,23 @@
 //! - *When.* Farm round `r` starts on league day `floor(r × days / series) + 1` and lasts
 //!   three days.
 //!
-//! Farm game ids start at [`FARM_GAME_ID_BASE`], so one id names one game of the season at
-//! either level and the two levels' game seeds differ.
+//! A farm game's number in its season starts at [`FARM_N`] (league-spec §4.5), so one id names
+//! one game of the season at either level and the two levels' game seeds differ.
 
 use crate::bootstrap::Person;
 use crate::lineup::{ACTIVE, Lineup, auto_lineup_of};
 use crate::player::{PlayerId, TeamId};
-use crate::schedule::{Schedule, ScheduleError, ScheduledGame, Series};
+pub use crate::schedule::is_farm;
+use crate::schedule::{FARM_N, FARM_N_MAX, Schedule, ScheduleError, ScheduledGame, Series, game_id};
 use crate::season::{ClubRecord, GameRecord, League, Stats};
 use crate::stream::{Seeds, rng, shuffle};
 use crate::value::ValueModel;
 use bb_math::Purpose;
 use std::collections::BTreeMap;
 
-/// Farm game ids (and farm series ids in a save) start here. A season has far fewer
-/// big-league games, playoffs counted.
-pub const FARM_GAME_ID_BASE: u32 = 100_000;
 /// Farm series a club plays at full size (league-spec §3.2 item 2) [E].
 pub const FARM_SERIES: u16 = 20;
 pub const FARM_SERIES_GAMES: u8 = 3;
-
-/// Is this the id of a farm game?
-pub fn is_farm(game_id: u32) -> bool {
-    game_id >= FARM_GAME_ID_BASE
-}
 
 /// The farm series a club plays in a season of `league_days`: 20, or as many (an even
 /// number) as fit in a short test season.
@@ -77,7 +70,7 @@ fn orient(n: usize, edges: &[(usize, usize)]) -> Vec<bool> {
 /// The farm schedule of `season`: `series_each` three-game series for each of `teams` clubs
 /// inside `league_days`. The same league seed, season and sizes give the same schedule.
 pub fn farm_season(teams: u16, series_each: u16, league_days: u16, seeds: &Seeds, season: i32) -> Result<Schedule, ScheduleError> {
-    if teams < 2 || teams % 2 != 0 {
+    if teams < 2 || !teams.is_multiple_of(2) {
         return Err(ScheduleError::OddTeams);
     }
     let n = teams as usize;
@@ -111,7 +104,10 @@ pub fn farm_season(teams: u16, series_each: u16, league_days: u16, seeds: &Seeds
     let mut games: Vec<ScheduledGame> = series.iter().enumerate().flat_map(|(i, s)| (0..s.games as u16).map(move |g| ScheduledGame { game_id: 0, day: s.first_day + g, home: s.home, away: s.away, series: i as u32 })).collect();
     games.sort_by_key(|g| (g.day, g.home));
     for (i, g) in games.iter_mut().enumerate() {
-        g.game_id = FARM_GAME_ID_BASE + i as u32 + 1;
+        g.game_id = game_id(season, FARM_N + i as u32);
+    }
+    if games.len() as u32 > FARM_N_MAX - FARM_N + 1 {
+        return Err(ScheduleError::TooManyGames { games: games.len() as u32, most: FARM_N_MAX - FARM_N + 1 });
     }
     let s = Schedule { season, teams, days: league_days, rounds: k as u16, attempt: 0, series, games };
     match validate_farm(&s, teams, k as u16, league_days) {
@@ -164,20 +160,47 @@ pub fn validate_farm(s: &Schedule, teams: u16, series_each: u16, league_days: u1
             f.push(format!("farm round {r} is not a perfect matching"));
         }
     }
-    let mut by_day = std::collections::BTreeSet::new();
-    let mut ids = std::collections::BTreeSet::new();
-    for g in &s.games {
-        if !is_farm(g.game_id) || !ids.insert(g.game_id) {
+    if s.days != league_days {
+        f.push(format!("the farm season has {} days, the league's has {league_days}", s.days));
+    }
+    // The game list is the series, game by game: made again from the series and compared,
+    // game for game (id, day, site, series). A game moved to a day past the season, to the
+    // other park or to another series is found here.
+    let mut want: Vec<ScheduledGame> = s.series.iter().enumerate().flat_map(|(i, x)| (0..x.games as u16).map(move |k| ScheduledGame { game_id: 0, day: x.first_day + k, home: x.home, away: x.away, series: i as u32 })).collect();
+    want.sort_by_key(|g| (g.day, g.home));
+    for (i, g) in want.iter_mut().enumerate() {
+        g.game_id = game_id(s.season, FARM_N + i as u32);
+    }
+    if s.games.len() != want.len() {
+        f.push(format!("{} farm games for {} series ({} games)", s.games.len(), s.series.len(), want.len()));
+    }
+    for (i, g) in s.games.iter().enumerate() {
+        if !is_farm(g.game_id) {
             f.push(format!("farm game id {}", g.game_id));
         }
+        if g.day < 1 || g.day > league_days {
+            f.push(format!("farm game {} is on day {}, outside the season", g.game_id, g.day));
+        }
+        if want.get(i).is_some_and(|w| w != g) {
+            f.push(format!("farm game {} is not the game its series gives (day {}, club {} at club {})", g.game_id, g.day, g.away, g.home));
+        }
+    }
+    let mut by_day = std::collections::BTreeSet::new();
+    let (mut played, mut hosted) = (vec![0u32; n], vec![0u32; n]);
+    for g in s.games.iter().filter(|g| (g.home as usize) < n && (g.away as usize) < n) {
         for c in [g.home, g.away] {
+            played[c as usize] += 1;
             if !by_day.insert((g.day, c)) {
                 f.push(format!("farm club {c} plays twice on day {}", g.day));
             }
         }
+        hosted[g.home as usize] += 1;
     }
-    if s.games.len() != s.series.len() * FARM_SERIES_GAMES as usize {
-        f.push(format!("{} farm games for {} series", s.games.len(), s.series.len()));
+    let each = series_each as u32 * FARM_SERIES_GAMES as u32;
+    for c in 0..n {
+        if played[c] != each || hosted[c] * 2 != each {
+            f.push(format!("farm club {c}: {} games, {} at home; want {each}, half at home", played[c], hosted[c]));
+        }
     }
     if f.is_empty() { Ok(()) } else { Err(f) }
 }
@@ -196,23 +219,27 @@ pub struct Farm {
 }
 
 /// Each farm club's automatic lineup: the club's players who are not on its active roster.
-pub fn farm_lineups(people: &BTreeMap<PlayerId, Person>, clubs: &[Vec<PlayerId>], active: &[Vec<PlayerId>], model: &ValueModel) -> Vec<Lineup> {
+/// `Err`: this club's farm cannot field a side and a rotation (a farm club has at least eight
+/// hitters and eight pitchers, league-spec §3.1 item 2).
+pub fn farm_lineups(people: &BTreeMap<PlayerId, Person>, clubs: &[Vec<PlayerId>], active: &[Vec<PlayerId>], model: &ValueModel) -> Result<Vec<Lineup>, TeamId> {
     clubs
         .iter()
         .zip(active)
-        .map(|(club, on)| {
+        .enumerate()
+        .map(|(t, (club, on))| {
             let farm: Vec<PlayerId> = club.iter().copied().filter(|id| !on.contains(id)).collect();
-            auto_lineup_of(people, &farm, model).expect("a farm club has eight hitters and eight pitchers (league-spec §3.1 item 2)")
+            auto_lineup_of(people, &farm, model).ok_or(t as TeamId)
         })
         .collect()
 }
 
 impl Farm {
-    /// The farm league of a season about to start.
-    pub fn new(seeds: &Seeds, season: i32, league_days: u16, people: &BTreeMap<PlayerId, Person>, clubs: &[Vec<PlayerId>], active: &[Vec<PlayerId>], model: &ValueModel) -> Result<Farm, ScheduleError> {
-        let n = clubs.len();
+    /// The farm league of a season about to start, with each farm club's lineup
+    /// ([`farm_lineups`]).
+    pub fn new(seeds: &Seeds, season: i32, league_days: u16, lineups: Vec<Lineup>) -> Result<Farm, ScheduleError> {
+        let n = lineups.len();
         let schedule = farm_season(n as u16, farm_series_for(league_days), league_days, seeds, season)?;
-        Ok(Farm { schedule, lineups: farm_lineups(people, clubs, active, model), turn: vec![0; n], games: Vec::new(), records: vec![ClubRecord::default(); n], stats: Stats::default() })
+        Ok(Farm { schedule, lineups, turn: vec![0; n], games: Vec::new(), records: vec![ClubRecord::default(); n], stats: Stats::default() })
     }
 }
 
@@ -231,6 +258,8 @@ pub enum MoveError {
     NotOnFarm,
     /// The player to send down is not on this club's active roster.
     NotActive,
+    /// The season and the playoffs are over: the rosters are the offseason's to change.
+    SeasonOver,
     /// He was sent down less than ten league days ago; he may come back on `day`.
     TooSoon { day: u16 },
     /// The active roster would not have 11 to 15 pitchers and 11 to 15 hitters.
@@ -240,6 +269,18 @@ pub enum MoveError {
 }
 
 impl League {
+    /// Does this club have its shape at both levels (league-spec §3.1 items 1 and 2)? 26
+    /// active players, 11 to 15 of them pitchers and 11 to 15 hitters, and a farm club with at
+    /// least eight pitchers and eight hitters.
+    pub fn levels_whole(&self, club: TeamId) -> bool {
+        let pitcher = |id: &PlayerId| self.people[id].player.role.is_pitcher();
+        let active = &self.active[club as usize];
+        let farm = self.farm_players(club);
+        let (ap, fp) = (active.iter().filter(|id| pitcher(id)).count(), farm.iter().filter(|id| pitcher(id)).count());
+        let in_band = |n: usize| (ACTIVE_KIND.0..=ACTIVE_KIND.1).contains(&n);
+        active.len() == ACTIVE && in_band(ap) && in_band(active.len() - ap) && fp >= FARM_KIND_MIN && farm.len() - fp >= FARM_KIND_MIN
+    }
+
     /// A club's players who are not on its active roster: its farm club.
     pub fn farm_players(&self, club: TeamId) -> Vec<PlayerId> {
         let on = &self.active[club as usize];
@@ -254,6 +295,9 @@ impl League {
         let c = club as usize;
         if c >= self.clubs.len() {
             return Err(MoveError::NoSuchClub);
+        }
+        if self.season_over() {
+            return Err(MoveError::SeasonOver);
         }
         if !self.active[c].contains(&down) {
             return Err(MoveError::NotActive);
@@ -371,5 +415,32 @@ mod tests {
             assert_eq!(s.games.len(), teams as usize * k as usize * 3 / 2);
         }
         assert_eq!(farm_season(4, 0, 2, &Seeds::new(3), 1).unwrap().games.len(), 0);
+    }
+
+    /// GitHub issue 8, item 7: the validator compares every game with its series and the
+    /// season's days. A game moved past the last day, to the other park or to another day,
+    /// a game left out and a wrong id are all refused.
+    #[test]
+    fn the_farm_validator_refuses_a_game_that_does_not_fit_its_series() {
+        let good = farm_season(30, FARM_SERIES, 185, &Seeds::new(1), 1).unwrap();
+        assert_eq!(validate_farm(&good, 30, 20, 185), Ok(()));
+        let refused = |change: &dyn Fn(&mut Schedule)| {
+            let mut s = good.clone();
+            change(&mut s);
+            validate_farm(&s, 30, 20, 185).expect_err("a changed farm schedule passed")
+        };
+        // The reviewer's case: the last game of the season moved to day 186.
+        let last = good.games.len() - 1;
+        assert!(good.games[last].day <= 185);
+        let f = refused(&|s| s.games[last].day = 186);
+        assert!(f.iter().any(|x| x.contains("outside the season")) && f.iter().any(|x| x.contains("not the game its series gives")), "{f:?}");
+        // The other park; another day inside the season; a game gone; a big-league id.
+        assert!(refused(&|s| { let g = &mut s.games[10]; (g.home, g.away) = (g.away, g.home); }).iter().any(|x| x.contains("not the game its series gives")));
+        assert!(refused(&|s| s.games[10].day += 40).iter().any(|x| x.contains("not the game its series gives")));
+        assert!(!refused(&|s| { s.games.pop(); }).is_empty());
+        assert!(refused(&|s| s.games[0].game_id = 100_001).iter().any(|x| x.contains("farm game id")));
+        // A series that ends after the season, and a season of another length.
+        assert!(refused(&|s| s.series[0].first_day = 184).iter().any(|x| x.contains("outside the season")));
+        assert!(validate_farm(&good, 30, 20, 180).is_err());
     }
 }

@@ -34,7 +34,10 @@
 //!   rotate); its four-game series is in one of six four-day league rounds. In a four-day round
 //!   a three-game series has an off day at the end.
 //! - *Home and away* come from fixed orientations of each opponent graph, and everything is
-//!   reversed in odd seasons.
+//!   reversed in odd seasons, but the two series of a seven-game pair: that pair has seven
+//!   games in two seasons that follow each other, and its four-game host changes between them
+//!   by the plan itself [C]. A club keeps its slot for the life of the league
+//!   (`league_slots`), so these are rules of the real clubs.
 //! - *Order and days.* The order of the 52 rounds is drawn from the `ScheduleBuild` stream so
 //!   that no two clubs meet in rounds next to each other and no club has more than
 //!   [`MAX_SAME_VENUE`] series in a row at home or away. Twenty league-wide off days go between
@@ -63,6 +66,40 @@ pub const LEAGUE_OFF_DAYS: usize = 20;
 /// The generator gives up after this many attempts.
 pub const MAX_ATTEMPTS: u32 = 20_000;
 
+/// Game ids (league-spec §4.5): `season × 100,000 + n`. A regular-season game of the big
+/// league has `n` from 1 in schedule order; a playoff game 10,000 to 10,999; a farm game
+/// 50,000 to 59,999. One id names one game of one season at one level.
+pub const GAME_ID_SEASON: u32 = 100_000;
+pub const REGULAR_N_MAX: u32 = 9_999;
+pub const PLAYOFF_N: u32 = 10_000;
+pub const FARM_N: u32 = 50_000;
+pub const FARM_N_MAX: u32 = 59_999;
+
+/// The id of game `n` of `season`.
+pub fn game_id(season: i32, n: u32) -> u32 {
+    season as u32 * GAME_ID_SEASON + n
+}
+
+/// A game's number inside its season.
+pub fn game_n(game_id: u32) -> u32 {
+    game_id % GAME_ID_SEASON
+}
+
+/// The season a game id names.
+pub fn game_season(game_id: u32) -> i32 {
+    (game_id / GAME_ID_SEASON) as i32
+}
+
+/// Is this the id of a farm game?
+pub fn is_farm(game_id: u32) -> bool {
+    (FARM_N..=FARM_N_MAX).contains(&game_n(game_id))
+}
+
+/// Is this the id of a playoff game?
+pub fn is_playoff(game_id: u32) -> bool {
+    (PLAYOFF_N..FARM_N).contains(&game_n(game_id))
+}
+
 /// One series: `games` games on consecutive days from `first_day`, all at `home`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Series {
@@ -76,8 +113,8 @@ pub struct Series {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ScheduledGame {
-    /// From 1, in order of day and then home club. The game's seed is
-    /// `derive(season_seed, game_id)`.
+    /// [`game_id`]`(season, n)`, `n` from 1 in order of day and then home club. The game's
+    /// seed is `derive(season_seed, game_id)`.
     pub game_id: u32,
     pub day: u16,
     pub home: TeamId,
@@ -112,6 +149,10 @@ pub enum ScheduleError {
     NoneFound,
     /// A small league needs an even number of clubs, at least two.
     OddTeams,
+    /// The league has names for at most this many clubs.
+    TooManyClubs { most: u16 },
+    /// A season has more games than there are game ids for one level (league-spec §4.5).
+    TooManyGames { games: u32, most: u32 },
 }
 
 impl Schedule {
@@ -148,12 +189,12 @@ impl Schedule {
         &self.games[lo..hi]
     }
 
-    /// Fill `games` from `series`: ids from 1 by day, then home club.
+    /// Fill `games` from `series`: numbers from 1 by day, then home club.
     fn list_games(&mut self) {
         let mut games: Vec<ScheduledGame> = self.series.iter().enumerate().flat_map(|(i, s)| (0..s.games as u16).map(move |k| ScheduledGame { game_id: 0, day: s.first_day + k, home: s.home, away: s.away, series: i as u32 })).collect();
         games.sort_by_key(|g| (g.day, g.home));
         for (i, g) in games.iter_mut().enumerate() {
-            g.game_id = i as u32 + 1;
+            g.game_id = game_id(self.season, i as u32 + 1);
         }
         self.games = games;
     }
@@ -224,6 +265,8 @@ fn full_rounds(slot: &[[[TeamId; 5]; 3]; 2], s: usize, flip: bool) -> Vec<RoundP
     for c in 1..=4usize {
         for a in 0..5usize {
             let mut meets = Vec::with_capacity(15);
+            // `block` and `league` are also arguments of the plan, not only indexes.
+            #[allow(clippy::needless_range_loop)]
             for block in 0..3 {
                 for league in 0..2 {
                     // The club left over in this division.
@@ -276,15 +319,16 @@ fn full_rounds(slot: &[[[TeamId; 5]; 3]; 2], s: usize, flip: bool) -> Vec<RoundP
                     for i in 0..5 {
                         let j = (i + q) % 5;
                         // A seven-game pair: places differ by s (block x hosts the four-game
-                        // series) or by s + 1 (block y hosts it). Each hosts once.
-                        let x_hosts = if q == s % 5 {
-                            g == 0
-                        } else if q == (s + 1) % 5 {
-                            g == 0
-                        } else {
-                            (i + q + g) % 2 == 0
-                        };
-                        meets.push(meet(slot[league][x][i], slot[league][y][j], x_hosts != flip, if long { 4 } else { 3 }));
+                        // series) or by s + 1 (block y hosts it); the pair's other series is
+                        // at the other park. A club then hosts the four games of one of its
+                        // two seven-game clubs in each division. These two series are not
+                        // reversed by the season: a pair has seven games in two seasons that
+                        // follow each other (differ by s + 1, then by s), so the four-game
+                        // host changes from the one to the other without it, and would not
+                        // with it. A six-game pair has a series at each park every season.
+                        let seven = q == s % 5 || q == (s + 1) % 5;
+                        let x_hosts = if seven { g == 0 } else { ((i + q + g) % 2 == 0) != flip };
+                        meets.push(meet(slot[league][x][i], slot[league][y][j], x_hosts, if long { 4 } else { 3 }));
                     }
                 }
                 for i in 0..5 {
@@ -361,28 +405,41 @@ fn lay_out(season: i32, teams: u16, attempt: u32, rounds: &[RoundPlan], order: &
     s
 }
 
-/// The 162-game schedule of `season` for a full-size league (league-spec §2.2). The same
-/// league seed, season and clubs give the same schedule.
-pub fn full_season(teams: &[Team], seeds: &Seeds, season: i32) -> Result<Schedule, ScheduleError> {
+/// Each club's slot for the life of the league: the blocks and the places inside each block
+/// are drawn once from the league seed and never again. The yearly rules are rules of slots
+/// (everything reverses in odd seasons; the seven-game clubs rotate with the season number),
+/// so a club must keep its slot for them to be rules of clubs.
+fn league_slots(teams: &[Team], seeds: &Seeds) -> Result<[[[TeamId; 5]; 3]; 2], ScheduleError> {
     let base = slots(teams)?;
-    let s = season.rem_euclid(5) as usize;
-    let flip = season.rem_euclid(2) == 1;
-    for attempt in 0..MAX_ATTEMPTS {
-        let mut r = rng(seeds.stream(), Purpose::ScheduleBuild, season as u32, 0, attempt);
-        // Relabel: the blocks, and the places inside each block.
-        let mut blocks = [0usize, 1, 2];
-        shuffle(&mut r, &mut blocks);
-        let mut slot = [[[0; 5]; 3]; 2];
-        for b in 0..3 {
-            let mut places = [0usize, 1, 2, 3, 4];
-            shuffle(&mut r, &mut places);
-            for i in 0..5 {
-                for league in 0..2 {
-                    slot[league][b][i] = base[league][blocks[b]][places[i]];
-                }
+    let mut r = rng(seeds.stream(), Purpose::ScheduleBuild, 0, 3, 0);
+    let mut blocks = [0usize, 1, 2];
+    shuffle(&mut r, &mut blocks);
+    let mut slot = [[[0; 5]; 3]; 2];
+    for b in 0..3 {
+        let mut places = [0usize, 1, 2, 3, 4];
+        shuffle(&mut r, &mut places);
+        for i in 0..5 {
+            for league in 0..2 {
+                slot[league][b][i] = base[league][blocks[b]][places[i]];
             }
         }
-        let rounds = full_rounds(&slot, s, flip);
+    }
+    Ok(slot)
+}
+
+/// The 162-game schedule of `season` for a full-size league (league-spec §2.2). The same
+/// league seed, season and clubs give the same schedule. A club keeps its slot from season
+/// to season ([`league_slots`]): each year every home and away of the plan reverses and the
+/// seven-game clubs rotate, for the real clubs.
+pub fn full_season(teams: &[Team], seeds: &Seeds, season: i32) -> Result<Schedule, ScheduleError> {
+    let slot = league_slots(teams, seeds)?;
+    let s = season.rem_euclid(5) as usize;
+    let flip = season.rem_euclid(2) == 1;
+    // The season's plan is fixed by the slots and the season number; only the order of the
+    // rounds is drawn, attempt by attempt.
+    let rounds = full_rounds(&slot, s, flip);
+    for attempt in 0..MAX_ATTEMPTS {
+        let mut r = rng(seeds.stream(), Purpose::ScheduleBuild, season as u32, 0, attempt);
         let Some(order) = order_rounds(&rounds, 30, &mut r) else { continue };
         let schedule = lay_out(season, 30, attempt, &rounds, &order, LEAGUE_OFF_DAYS);
         if validate_full(&schedule, teams).is_ok() {
@@ -397,7 +454,7 @@ pub fn full_season(teams: &[Team], seeds: &Seeds, season: i32) -> Result<Schedul
 /// round is two or four games long when `games` is not a multiple of three. An off day
 /// follows every second round.
 pub fn small_season(teams: u16, games: u16, seeds: &Seeds, season: i32) -> Result<Schedule, ScheduleError> {
-    if teams < 2 || teams % 2 != 0 {
+    if teams < 2 || !teams.is_multiple_of(2) {
         return Err(ScheduleError::OddTeams);
     }
     let n = teams as usize;
@@ -425,7 +482,7 @@ pub fn small_season(teams: u16, games: u16, seeds: &Seeds, season: i32) -> Resul
                 .map(|p| {
                     let (a, b) = (at(p), at(n - 1 - p));
                     // The fixed club alternates; the others take turns by place.
-                    let a_hosts = if p == 0 { turn % 2 == 0 } else { p % 2 == 0 };
+                    let a_hosts = if p == 0 { turn.is_multiple_of(2) } else { p.is_multiple_of(2) };
                     meet(a, b, (a_hosts != (lap % 2 == 1)) != flip, *len)
                 })
                 .collect();
@@ -471,8 +528,8 @@ fn validate_common(s: &Schedule, teams: usize, series_len: std::ops::RangeInclus
         }
     }
     for (i, g) in s.games.iter().enumerate() {
-        if g.game_id != i as u32 + 1 {
-            faults.push(format!("game ids are not 1, 2, 3, … in order (place {i} has id {})", g.game_id));
+        if g.game_id != game_id(s.season, i as u32 + 1) || i as u32 >= REGULAR_N_MAX {
+            faults.push(format!("game ids are not the season's 1, 2, 3, … in order (place {i} has id {})", g.game_id));
         }
         if i > 0 && (s.games[i - 1].day, s.games[i - 1].home) >= (g.day, g.home) {
             faults.push(format!("game {} is out of order (day, then home club)", g.game_id));
@@ -504,10 +561,10 @@ fn validate_common(s: &Schedule, teams: usize, series_len: std::ops::RangeInclus
             faults.push(format!("series {i} has {} of its {} games", per_series[i], x.games));
         }
     }
-    for c in 0..teams {
+    for (c, club_days) in plays.iter().enumerate().take(teams) {
         let mut run = 0;
-        for d in 1..=days {
-            if plays[c][d] {
+        for played in &club_days[1..=days] {
+            if *played {
                 run += 1;
                 t.longest_run[c] = t.longest_run[c].max(run);
             } else {
@@ -722,14 +779,84 @@ mod tests {
         assert_eq!(validate_full(&b, &teams), Ok(()));
         assert_eq!(seven(&a).len(), 60);
         assert_ne!(seven(&a), seven(&b), "the seven-game clubs did not rotate");
-        // The plan with fixed labels: every home and away reverses.
+        // The plan with fixed labels: every home and away reverses, but the two series of a
+        // seven-game pair (whose four-game host changes with the rotation).
         let slot = slots(&teams).unwrap();
         let (p, q) = (full_rounds(&slot, 0, false), full_rounds(&slot, 0, true));
+        let sevens = seven(&lay_out(1, 30, 0, &p, &(0..p.len()).collect::<Vec<_>>(), LEAGUE_OFF_DAYS));
+        assert_eq!(sevens.len(), 60);
+        let mut kept = 0;
         for (x, y) in p.iter().zip(&q) {
             for (m, k) in x.meets.iter().zip(&y.meets) {
-                assert_eq!((m.home, m.away, m.games), (k.away, k.home, k.games));
+                if sevens.contains(&pair_code(m.home, m.away)) {
+                    assert_eq!((m.home, m.away, m.games), (k.home, k.away, k.games));
+                    kept += 1;
+                } else {
+                    assert_eq!((m.home, m.away, m.games), (k.away, k.home, k.games));
+                }
             }
         }
+        assert_eq!(kept, 120);
+    }
+
+    /// GitHub issue 8, item 3: the yearly rules hold for the real clubs, in the schedules as
+    /// generated. Over five seasons of one league: a pair of different leagues that are not
+    /// rivals plays its one series at the other park each year; a division pair changes its
+    /// seven-and-six split of home games each year; a pair of one league and different
+    /// divisions has seven games in two seasons of the five and six in the other three; and
+    /// a club's opponents and its game ids are the season's.
+    #[test]
+    fn the_yearly_rules_hold_for_the_real_clubs() {
+        let teams = default_teams();
+        let seeds = Seeds::new(1);
+        let years: Vec<Schedule> = (1..=5).map(|y| full_season(&teams, &seeds, y).unwrap()).collect();
+        // (games, games at the lower-numbered club) of each pair, each year.
+        let tally: Vec<std::collections::BTreeMap<(TeamId, TeamId), (u32, u32)>> = years
+            .iter()
+            .map(|s| {
+                let mut m: std::collections::BTreeMap<(TeamId, TeamId), (u32, u32)> = Default::default();
+                for g in &s.games {
+                    let e = m.entry(pair_code(g.home, g.away)).or_default();
+                    e.0 += 1;
+                    e.1 += (g.home == g.home.min(g.away)) as u32;
+                }
+                m
+            })
+            .collect();
+        let (mut inter, mut division, mut league) = (0, 0, 0);
+        for a in &teams {
+            for b in teams.iter().filter(|b| b.id > a.id) {
+                let of: Vec<(u32, u32)> = tally.iter().map(|m| m[&(a.id, b.id)]).collect();
+                if a.league != b.league && a.rival != b.id {
+                    inter += 1;
+                    assert!(of.iter().all(|x| x.0 == 3 && (x.1 == 0 || x.1 == 3)), "{} v {}: {of:?}", a.abbr, b.abbr);
+                    assert!(of.windows(2).all(|w| w[0].1 != w[1].1), "{} v {} played at one park two years in a row: {of:?}", a.abbr, b.abbr);
+                } else if a.league != b.league {
+                    assert!(of.iter().all(|x| *x == (4, 2)), "rivals {} v {}: {of:?}", a.abbr, b.abbr);
+                } else if a.division == b.division {
+                    division += 1;
+                    assert!(of.iter().all(|x| x.0 == 13 && (x.1 == 6 || x.1 == 7)), "{} v {}: {of:?}", a.abbr, b.abbr);
+                    assert!(of.windows(2).all(|w| w[0].1 != w[1].1), "{} v {}: the same club had seven home games two years in a row: {of:?}", a.abbr, b.abbr);
+                } else {
+                    league += 1;
+                    let sevens = of.iter().filter(|x| x.0 == 7).count();
+                    assert!(of.iter().all(|x| x.0 == 6 || x.0 == 7) && sevens == 2, "{} v {}: seven games in {sevens} of five seasons: {of:?}", a.abbr, b.abbr);
+                    // Six games: three at each park. Seven: four at one park, and over the
+                    // two seven-game seasons each club has the four once.
+                    assert!(of.iter().filter(|x| x.0 == 6).all(|x| x.1 == 3));
+                    let fours: Vec<u32> = of.iter().filter(|x| x.0 == 7).map(|x| x.1).collect();
+                    assert!(fours == [3, 4] || fours == [4, 3], "{} v {}: {of:?}", a.abbr, b.abbr);
+                }
+            }
+        }
+        assert_eq!((inter, division, league), (210, 60, 150));
+        // Game ids are the season's (league-spec §4.5): season × 100,000 + 1, 2, 3, …
+        for (y, s) in years.iter().enumerate() {
+            assert_eq!(validate_full(s, &teams), Ok(()));
+            assert!(s.games.iter().enumerate().all(|(i, g)| g.game_id == (y as u32 + 1) * 100_000 + i as u32 + 1 && !is_farm(g.game_id) && !is_playoff(g.game_id)));
+        }
+        assert!(is_farm(game_id(3, FARM_N)) && is_farm(game_id(3, FARM_N_MAX)) && !is_farm(game_id(3, PLAYOFF_N)));
+        assert!(is_playoff(game_id(3, PLAYOFF_N)) && !is_playoff(game_id(3, REGULAR_N_MAX)) && game_season(game_id(3, 7)) == 3 && game_n(game_id(3, 7)) == 7);
     }
 
     /// The validator is the specification: it refuses schedules that break a rule.

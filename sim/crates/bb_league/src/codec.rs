@@ -56,15 +56,37 @@ impl<'a> Dec<'a> {
     }
 }
 
+/// A name that is not in the name pools can be this long, in bytes.
+pub const MAX_OWN_NAME: usize = 48;
+/// The program keeps at most this many different names that are not in the name pools.
+pub const MAX_OWN_NAMES: usize = 4096;
+
 /// The program's own copy of a name: the name pools' text when the name is from a pool
-/// (every generated name is), else a copy kept for the life of the program.
-pub fn intern(s: &str) -> &'static str {
+/// (every generated name is), else one copy kept for the life of the program. A save that was
+/// changed by hand cannot make the program keep text without limit: such a name is kept
+/// once, its length has a limit, and so has the count of such names.
+pub fn intern(s: &str) -> Result<&'static str, DecodeError> {
+    use std::collections::BTreeSet;
+    use std::sync::{Mutex, OnceLock};
     for pool in &NAME_POOLS {
         if let Some(x) = pool.given.iter().chain(pool.family.iter()).find(|x| **x == s) {
-            return x;
+            return Ok(x);
         }
     }
-    Box::leak(s.to_string().into_boxed_str())
+    static OWN: OnceLock<Mutex<BTreeSet<&'static str>>> = OnceLock::new();
+    let mut own = OWN.get_or_init(Default::default).lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(x) = own.get(s) {
+        return Ok(x);
+    }
+    if s.len() > MAX_OWN_NAME {
+        return Err(DecodeError("a name is too long"));
+    }
+    if own.len() >= MAX_OWN_NAMES {
+        return Err(DecodeError("too many names that are not in the name pools"));
+    }
+    let kept: &'static str = Box::leak(s.to_string().into_boxed_str());
+    own.insert(kept);
+    Ok(kept)
 }
 
 fn hand(c: u8) -> Result<Hand, DecodeError> {
@@ -93,8 +115,8 @@ impl Player {
             4 => NameOrigin::Korean,
             _ => return Err(DecodeError("a name-origin code")),
         };
-        let given = intern(d.str()?);
-        let family = intern(d.str()?);
+        let given = intern(d.str()?)?;
+        let family = intern(d.str()?)?;
         let number = d.u8()?;
         let throws = hand(d.u8()?)?;
         let bats = match d.u8()? {
@@ -195,6 +217,11 @@ mod tests {
             // A cut-off copy is refused, never half read.
             assert!(Person::decode(&mut Dec::new(&e.0[..e.0.len() - 1])).is_err());
         }
-        assert_eq!(intern("Nobody Has This Name"), "Nobody Has This Name");
+        // A name from outside the pools is kept once (the same text both times), and a name
+        // that is too long is refused (GitHub issue #11 item 9).
+        let (first, again) = (intern("Nobody Has This Name").unwrap(), intern("Nobody Has This Name").unwrap());
+        assert_eq!(first, "Nobody Has This Name");
+        assert!(std::ptr::eq(first, again));
+        assert!(intern(&"x".repeat(MAX_OWN_NAME + 1)).is_err());
     }
 }

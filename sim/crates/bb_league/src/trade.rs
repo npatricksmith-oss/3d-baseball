@@ -887,8 +887,8 @@ mod tests {
         // "What would it take?": an offer that is short becomes a yes with the player named,
         // and he is the one worth least to the proposer among those that do it.
         let mut named = 0;
-        for i in 0..46 {
-            let short = o(vec![best_a[20]], vec![best_b[i]]);
+        for asked in best_b.iter().take(46) {
+            let short = o(vec![best_a[20]], vec![*asked]);
             if f.legal(&short).is_err() || f.answer(b, &short) == Verdict::Yes {
                 continue;
             }

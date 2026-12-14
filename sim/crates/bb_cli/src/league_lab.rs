@@ -234,7 +234,7 @@ fn startup_report(a: StartupArgs) {
     println!("club total Value: min {:.0}, max {:.0}", totals.iter().cloned().fold(f64::MAX, f64::min), totals.iter().cloned().fold(f64::MIN, f64::max));
     if let Some(c) = a.club {
         println!("\nclub {c} (draft slot {}):", s.draft_order.iter().position(|t| *t as usize == c).map_or(0, |i| i + 1));
-        println!("{:>5} {:<4}{:<4}{:<22}{:>4} {:<4}{:>7}  {}", "pick", "slot", "role", "name", "age", "B/T", "Value", "type, traits");
+        println!("{:>5} {:<4}{:<4}{:<22}{:>4} {:<4}{:>7}  type, traits", "pick", "slot", "role", "name", "age", "B/T", "Value");
         for p in &s.clubs[c] {
             let x = &s.people[&p.player];
             let bt = format!("{}/{}", match x.player.bats { bb_observe::Bats::Left => "L", bb_observe::Bats::Right => "R", bb_observe::Bats::Switch => "S" }, if x.player.throws == bb_observe::Hand::Left { "L" } else { "R" });
@@ -334,7 +334,7 @@ fn gate(a: GateArgs) {
     let jobs = lab_games(&lineups, a.games);
     let n_threads = threads(a.threads);
     let rs = par_map(&jobs, n_threads, |j| {
-        let spec = bb_game::spec::GameSpec { teams: [lineups[j.away].team_spec(&format!("Club {}", j.away), &s.people, j.starters[0]), lineups[j.home].team_spec(&format!("Club {}", j.home), &s.people, j.starters[1])] };
+        let spec = bb_game::spec::GameSpec { teams: [lineups[j.away].team_spec(&format!("Club {}", j.away), &s.people, j.starters[0]), lineups[j.home].team_spec(&format!("Club {}", j.home), &s.people, j.starters[1])], game_id: 0 };
         Summary::of(&bb_game::spec::simulate_spec(seeds.game(1, j.game_id), &spec).expect("a legal lineup"))
     });
     let n = rs.len() as f64;
@@ -407,7 +407,8 @@ fn more(a: MoreArgs) {
                 };
                 let all: Vec<(usize, bool)> = (0..9).map(|i| (i, false)).chain([(0, true)]).collect();
                 for (i, is_dh) in all {
-                    let slot = if is_dh { away.dh.as_mut().unwrap() } else { &mut away.fielders[i] };
+                    // A side with no DH has nobody in that place: the pitcher bats.
+                    let Some(slot) = (if is_dh { away.dh.as_mut() } else { Some(&mut away.fielders[i]) }) else { continue };
                     let better = bb_league::game_spec::player_spec(&raised(slot.who.player_id), slot.who.position, slot.who.batting_order, slot.who.number);
                     match who {
                         0 => {
@@ -422,7 +423,7 @@ fn more(a: MoreArgs) {
                     }
                 }
             }
-            let spec = bb_game::spec::GameSpec { teams: [away, lineups[j.home].team_spec("Home", &s.people, j.starters[1])] };
+            let spec = bb_game::spec::GameSpec { teams: [away, lineups[j.home].team_spec("Home", &s.people, j.starters[1])], game_id: 0 };
             let r = bb_game::spec::simulate_spec(seeds.game(1, j.game_id), &spec).expect("a legal lineup");
             r.runs[0] as f64 - r.runs[1] as f64
         })
@@ -499,13 +500,28 @@ fn season(a: SeasonArgs) {
     let cfg = bb_league::offseason::OffConfig::default();
     for n in 1..=a.seasons.max(1) {
         let t1 = std::time::Instant::now();
-        match a.days {
-            Some(d) if a.seasons <= 1 => while l.day < d && l.play_day(n_threads) {},
+        let done = match a.days {
+            // The day count is checked before a day is played: "--days 0" plays nothing.
+            Some(d) if a.seasons <= 1 => loop {
+                if l.day >= d {
+                    break Ok(());
+                }
+                match l.play_day(n_threads) {
+                    Ok(true) => {}
+                    Ok(false) => break Ok(()),
+                    Err(e) => break Err(e),
+                }
+            },
             _ => l.play_out(n_threads),
+        };
+        if let Err(e) = done {
+            println!("season {} stopped after league day {}: {e:?}", l.season, l.day);
+            break;
         }
         let el = t1.elapsed().as_secs_f64();
-        let played = l.games.len().max(1) as f64;
-        println!("season {}: played {} games to league day {} in {:.0} s on {} threads: {:.0} ms a game on one core; mean log {:.0} bytes", l.season, l.games.len(), l.day, el, n_threads, el * 1e3 * n_threads as f64 / played, l.games.iter().map(|g| g.log_bytes as f64).sum::<f64>() / played);
+        // The time is for every game played: the farm league's games run in the same batches.
+        let played = (l.games.len() + l.farm.games.len()).max(1) as f64;
+        println!("season {}: played {} games and {} farm games to league day {} in {:.0} s on {} threads: {:.0} ms a game on one core; mean log {:.0} bytes", l.season, l.games.len(), l.farm.games.len(), l.day, el, n_threads, el * 1e3 * n_threads as f64 / played, l.games.iter().chain(&l.farm.games).map(|g| g.log_bytes as f64).sum::<f64>() / played);
         if n == a.seasons.max(1) {
             break;
         }
@@ -516,16 +532,32 @@ fn season(a: SeasonArgs) {
         match l.offseason(&cfg) {
             Ok(rep) => {
                 println!("  trades: {trades}");
-                println!("  offseason: {} retired ({} unsigned, {} old), {} drafted, {} cut, {} signed, {} free agents", rep.retired_unsigned.len() + rep.retired_old.len(), rep.retired_unsigned.len(), rep.retired_old.len(), rep.drafted.len(), rep.cut.len(), rep.signed.len(), l.free_agents.len());
+                println!("  offseason: {} retired ({} unsigned, {} old), {} drafted, {} cut, {} signed ({} of them undrafted players of the class), {} free agents", rep.retired_unsigned.len() + rep.retired_old.len(), rep.retired_unsigned.len(), rep.retired_old.len(), rep.drafted.len(), rep.cut.len(), rep.signed.len() + rep.undrafted.len(), rep.undrafted.len(), l.free_agents.len());
                 println!("{}", money_line(&l, &rep));
             }
             Err(e) => {
-                println!("no schedule for season {}: {e:?}", l.season + 1);
+                println!("the offseason after season {} was refused: {e:?}", l.season);
                 break;
             }
         }
     }
     print_league(&l);
+}
+
+/// One playoff series as it stands: "beat" only when a club has clinched; before that, who
+/// leads or that the series is level.
+fn series_line(s: &bb_league::season::PlayoffSeries, name: &dyn Fn(u16) -> String) -> String {
+    let (hi, lo) = (s.wins[0].max(s.wins[1]), s.wins[0].min(s.wins[1]));
+    let games = |n: u8| if n == 1 { "1 game".to_string() } else { format!("{n} games") };
+    match s.winner() {
+        Some(w) => format!("{} beat {}, {} to {}", name(w), name(if w == s.high { s.low } else { s.high }), games(hi), lo),
+        None if hi == 0 => format!("{} v {}, best of {}, not started", name(s.high), name(s.low), s.best_of),
+        None if hi == lo => format!("{} and {} are level, {} each (best of {})", name(s.high), name(s.low), games(hi), s.best_of),
+        None => {
+            let (ahead, behind) = if s.wins[0] > s.wins[1] { (s.high, s.low) } else { (s.low, s.high) };
+            format!("{} lead {}, {} to {} (best of {})", name(ahead), name(behind), games(hi), lo, s.best_of)
+        }
+    }
 }
 
 /// Standings, league rates, leaders and playoffs of a league as it stands.
@@ -593,8 +625,7 @@ fn print_league(l: &bb_league::season::League) {
     if let Some(p) = &l.playoffs {
         println!("\nPlayoffs");
         for s in &p.series {
-            let (w, lo) = if s.wins[0] > s.wins[1] { (s.high, s.low) } else { (s.low, s.high) };
-            println!("  {}: {} beat {}, {} games to {}", s.name, l.teams[w as usize].name(), l.teams[lo as usize].name(), s.wins[0].max(s.wins[1]), s.wins[0].min(s.wins[1]));
+            println!("  {}: {}", s.name, series_line(s, &|c| l.teams[c as usize].name()));
         }
         if let Some(c) = p.champion {
             println!("  Champion: {}", l.teams[c as usize].name());
@@ -650,7 +681,8 @@ fn advance(a: AdvanceArgs) {
     let (mut played, mut finished) = (0usize, 0u32);
     loop {
         if l.season_over() {
-            if finished >= a.seasons.max(1) {
+            // No day to play: the offseason is not run either ("--days 0" changes nothing).
+            if left == 0 || finished >= a.seasons.max(1) {
                 break;
             }
             let s = l.summary();
@@ -658,18 +690,19 @@ fn advance(a: AdvanceArgs) {
             match save.offseason(&mut l, &cfg) {
                 Ok(rep) => {
                     println!("season {}: {trades} trades", s.season);
-                    println!("season {} over: champion {}; {:.2} runs a team a game. Offseason: {} retired, {} drafted, {} cut, {} signed", s.season, s.champion.map_or("none".to_string(), |c| l.teams[c as usize].name()), s.runs_per_team_game, rep.retired_unsigned.len() + rep.retired_old.len(), rep.drafted.len(), rep.cut.len(), rep.signed.len());
+                    println!("season {} over: champion {}; {:.2} runs a team a game. Offseason: {} retired, {} drafted, {} cut, {} signed", s.season, s.champion.map_or("none".to_string(), |c| l.teams[c as usize].name()), s.runs_per_team_game, rep.retired_unsigned.len() + rep.retired_old.len(), rep.drafted.len(), rep.cut.len(), rep.signed.len() + rep.undrafted.len());
                     println!("{}", money_line(&l, &rep));
                 }
                 Err(e) => return println!("{e}"),
             }
         }
         while left > 0 {
-            let before = l.games.len();
+            // Every game of the day is counted, the farm league's too.
+            let before = l.games.len() + l.farm.games.len();
             match save.advance_day(&mut l, n_threads) {
                 Ok(true) => {
                     left -= 1;
-                    played += l.games.len() - before;
+                    played += l.games.len() + l.farm.games.len() - before;
                 }
                 Ok(false) => break,
                 Err(e) => return println!("{e}"),
@@ -684,7 +717,7 @@ fn advance(a: AdvanceArgs) {
         }
     }
     let el = t0.elapsed().as_secs_f64();
-    println!("season {} day {} to season {} day {}: {} games in {:.0} s on {} threads ({:.0} ms a game on one core)", from.0, from.1, l.season, l.day, played, el, n_threads, el * 1e3 * n_threads as f64 / played.max(1) as f64);
+    println!("season {} day {} to season {} day {}: {} games (farm games counted) in {:.0} s on {} threads ({:.0} ms a game on one core)", from.0, from.1, l.season, l.day, played, el, n_threads, el * 1e3 * n_threads as f64 / played.max(1) as f64);
     print_league(&l);
     println!("\nseason digest {}; day chain {}", &l.digest().to_hex()[..16], save.chain().iter().take(8).map(|b| format!("{b:02x}")).collect::<String>());
 }
@@ -742,5 +775,60 @@ fn verify(a: FileArgs) {
             println!("time {:.1} s", t0.elapsed().as_secs_f64());
         }
         Err(e) => println!("{e}"),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use bb_league::save::Save;
+    use bb_league::season::{League, PlayoffSeries};
+
+    fn series(wins: [u8; 2]) -> PlayoffSeries {
+        PlayoffSeries { name: "Championship".to_string(), high: 4, low: 9, best_of: 7, wins, games: Vec::new() }
+    }
+
+    /// GitHub issue #8 item 8: "beat" is said only of a series that a club has won.
+    #[test]
+    fn a_series_line_says_beat_only_after_a_clinch() {
+        let name = |t: u16| format!("T{t}");
+        let s = series([0, 0]);
+        let need = s.best_of / 2 + 1;
+        assert!(series_line(&s, &name).ends_with("not started"));
+        if need >= 2 {
+            let level = series_line(&series([1, 1]), &name);
+            assert!(level.contains("are level") && !level.contains("beat"), "{level}");
+            let lead = series_line(&series([0, 1]), &name);
+            assert!(lead.starts_with(&format!("T{} lead T{}", s.low, s.high)) && !lead.contains("beat"), "{lead}");
+        }
+        let won = series_line(&series([need, 0]), &name);
+        assert!(won.starts_with(&format!("T{} beat T{}", s.high, s.low)), "{won}");
+    }
+
+    /// GitHub issue #11 item 8: "--days 0" on a finished season must not run the offseason.
+    #[test]
+    fn advance_with_no_days_changes_nothing() {
+        let dir = std::env::temp_dir().join(format!("bb_cli_days0_{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("small.bbl");
+        let _ = std::fs::remove_file(&file);
+        let l = League::new(3, 2, 3).unwrap();
+        Save::create(&file, &l).unwrap();
+        advance(AdvanceArgs { file: file.clone(), days: None, seasons: 1, threads: Some(2) });
+        let (save, done) = Save::open(&file).unwrap();
+        assert!(done.season_over() && done.season == 1);
+        let before = save.state_digest().unwrap();
+        drop(save);
+        advance(AdvanceArgs { file: file.clone(), days: Some(0), seasons: 1, threads: Some(2) });
+        let (save, after) = Save::open(&file).unwrap();
+        assert_eq!(after.season, 1, "the offseason ran with no day asked for");
+        assert_eq!(save.state_digest().unwrap(), before);
+        assert!(save.verify().unwrap().faults.is_empty());
+        drop(save);
+        // With days asked for, the offseason runs and the next season starts.
+        advance(AdvanceArgs { file: file.clone(), days: Some(1), seasons: 2, threads: Some(2) });
+        let (_, next) = Save::open(&file).unwrap();
+        assert_eq!((next.season, next.day), (2, 1));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

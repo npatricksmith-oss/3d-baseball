@@ -135,13 +135,13 @@ impl MoneyConfig {
     /// Each trait that applies moves the ask one step down or up.
     pub fn club_ask(&self, ask: Money, traits: Traits, view: &ClubView) -> Money {
         let mut k = 1.0;
-        if traits.has(Traits::WINNER) {
-            if let Some(pct) = view.win_pct {
-                if pct >= self.winner_pct {
-                    k *= 1.0 - self.trait_step;
-                } else if pct <= self.loser_pct {
-                    k *= 1.0 + self.trait_step;
-                }
+        if traits.has(Traits::WINNER)
+            && let Some(pct) = view.win_pct
+        {
+            if pct >= self.winner_pct {
+                k *= 1.0 - self.trait_step;
+            } else if pct <= self.loser_pct {
+                k *= 1.0 + self.trait_step;
             }
         }
         if traits.has(Traits::LOYAL) && view.own_club {
@@ -472,7 +472,7 @@ mod tests {
                 for id in club {
                     let c = lg.books.contracts[id];
                     let p = &lg.people[id].player;
-                    assert!(c.pays(1) && (cfg.min_salary..=cfg.max_salary).contains(&c.salary) && c.salary % STEP == 0);
+                    assert!(c.pays(1) && (cfg.min_salary..=cfg.max_salary).contains(&c.salary) && c.salary.is_multiple_of(STEP));
                     if c.rookie {
                         rookies += 1;
                         assert!(p.class_season >= -1 && c.salary == cfg.min_salary);

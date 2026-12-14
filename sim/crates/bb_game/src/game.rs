@@ -199,6 +199,8 @@ pub fn runner_speed_mps(_id: bb_rules::AgentId) -> f64 {
 
 /// Where a game's runners get their speed: one function for all (a seed-only game, labs), or
 /// each player's own values by batting slot (a game built from player specs, `crate::spec`).
+// One a game, read in place: the table is not worth a box.
+#[allow(clippy::large_enum_variant)]
 #[derive(Clone, Copy, Debug)]
 pub(crate) enum RunnerSpeeds {
     Of(fn(bb_rules::AgentId) -> f64),
@@ -302,7 +304,7 @@ impl Game {
             res: GameResult { complete: true, ..Default::default() },
             pending_rules: log.clone(),
             log,
-            writer: bb_schema::log::LogWriter::new(&crate::eventlog::header(seed, &rosters)),
+            writer: bb_schema::log::LogWriter::new(&crate::eventlog::header(seed, 0, &rosters)),
             rosters,
             sc,
             bs,

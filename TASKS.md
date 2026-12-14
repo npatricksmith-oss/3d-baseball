@@ -49,6 +49,8 @@ Branch `claude/project-thread-wjke6j`, not merged: Astra and Neon review first. 
 - [ ] B7 left: the automatic lineup, the active 26 and the startup draft still read true values; difficulty as scouting quality; report screens (B9). Built: reports (exact measured values, ranges, potential, fixed error by club), playing time, own draft boards, general managers read reports only (source-scan test), fog off as a league option, fog pricing in trades, save, `sim-cli league scout`.
 - [?] B7 build rules for the owner to confirm (league-spec §12.1 B7): a club prices a player of its own at the high end of its range (the spec has only the low end for a player it buys); playing time of the players of a new league.
 - [?] B7 open, on a decision card: with the fog on, CPU clubs make no trade with each other.
+- [x] Review of B0 to B4 (GitHub issues #8 and #11): corrected 2026-12-14, list in league-spec §12.1 "Review of B0 to B4". Second review by Astra and Neon to follow.
+- [?] Build rules from the review for the owner to confirm (same list, items 4, 5 and 7): the gap at 18 is capped by the room above the physical limit; each club keeps its schedule slot and a seven-game pair is not reversed by season; a club that the pool cannot fill signs undrafted players of the class.
 - [ ] Next: B8 awards, history, Hall of Fame, news.
 
 ---

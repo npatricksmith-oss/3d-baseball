@@ -11,8 +11,9 @@ use crate::pa::PitchRecord;
 use crate::roster::Rosters;
 
 /// The log header: producer, seed, and the game's configuration, which today is its rosters
-/// (data-formats §2.4, §4.1). The header is outside the digest (§4.4).
-pub fn header(game_seed: u64, rosters: &Rosters) -> Vec<u8> {
+/// (data-formats §2.4, §4.1). The header is outside the digest (§4.4). `game_id` names the
+/// game in its league (league-spec §4.5); 0 for a game that is not a league game.
+pub fn header(game_seed: u64, game_id: u32, rosters: &Rosters) -> Vec<u8> {
     use bb_schema::cfg;
     let mut fbb = FlatBufferBuilder::new();
     let hand = |h: bb_observe::Hand| match h {
@@ -61,7 +62,7 @@ pub fn header(game_seed: u64, rosters: &Rosters) -> Vec<u8> {
         &mut fbb,
         &ProducerInfoArgs { schema_major: bb_schema::SCHEMA_MAJOR, schema_minor: bb_schema::SCHEMA_MINOR, sim_version: Some(sv), ..Default::default() },
     );
-    let h = ev::LogHeader::create(&mut fbb, &ev::LogHeaderArgs { producer: Some(p), game_id: 0, game_seed, config: Some(config) });
+    let h = ev::LogHeader::create(&mut fbb, &ev::LogHeaderArgs { producer: Some(p), game_id, game_seed, config: Some(config) });
     fbb.finish_size_prefixed(h, Some(log::HEADER_ID));
     fbb.finished_data().to_vec()
 }

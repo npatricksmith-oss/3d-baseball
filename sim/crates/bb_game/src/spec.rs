@@ -66,6 +66,9 @@ impl TeamSpec {
 #[derive(Clone, Debug)]
 pub struct GameSpec {
     pub teams: [TeamSpec; 2],
+    /// The game's id in its league, for the log header (league-spec §4.5); 0 for a game
+    /// that is not a league game. It is not part of the game's seed or digest.
+    pub game_id: u32,
 }
 
 /// Why a spec cannot be played.
@@ -137,7 +140,7 @@ impl Game {
             res: GameResult { complete: true, ..Default::default() },
             pending_rules: log.clone(),
             log,
-            writer: bb_schema::log::LogWriter::new(&crate::eventlog::header(seed, &rosters)),
+            writer: bb_schema::log::LogWriter::new(&crate::eventlog::header(seed, spec.game_id, &rosters)),
             rosters,
             sc,
             bs,
@@ -191,7 +194,7 @@ pub fn average_spec(seed: u64) -> GameSpec {
             dh: None,
         }
     };
-    GameSpec { teams: [team(0), team(1)] }
+    GameSpec { teams: [team(0), team(1)], game_id: 0 }
 }
 
 #[cfg(test)]
