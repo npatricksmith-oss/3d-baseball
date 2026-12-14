@@ -15,6 +15,21 @@ if [ ! -f "$HERE/Content/Characters/Mannequins/Meshes/SKM_Manny_Simple.uasset" ]
   cp -r "$UE/Templates/TemplateResources/High/Characters/Content/Mannequins" "$HERE/Content/Characters/"
 fi
 "$UE/Engine/Build/BatchFiles/Linux/Build.sh" BaseballClientEditor Linux Development -project="$HERE/BaseballClient.uproject"
+# Optional BASE 05. Author the native skeletal asset only on first use or change.
+for arg in "$@"; do
+  if [[ "$arg" == -BbBasePitcher ]]; then
+    SRC="$HERE/Build/BasePitcher"
+    DST="$HERE/Content/BasePitcher"
+    if [[ ! -f "$DST/BASE05.uasset" || ! -f "$DST/M_Larks.uasset" || ! -f "$DST/Larks.uasset" ||
+          "$SRC/BASE05.fbx" -nt "$DST/BASE05.uasset" || "$SRC/Larks.png" -nt "$DST/Larks.uasset" ||
+          "$SRC/import_base.py" -nt "$DST/M_Larks.uasset" ]]; then
+      "$UE/Engine/Binaries/Linux/UnrealEditor" "$HERE/BaseballClient.uproject" \
+        -run=pythonscript -script="$SRC/import_base.py" -EnablePlugins=PythonScriptPlugin,EditorScriptingUtilities \
+        -unattended -nosplash -NullRHI -NoSound -NoP4 -ExecCmds="Interchange.FeatureFlags.Import.FBX 0"
+      test -s "$DST/BASE05.uasset" && test -s "$DST/Larks.uasset" && test -s "$DST/M_Larks.uasset" || exit 1
+    fi
+  fi
+done
 if [ -z "${1:-}" ] || [[ "${1:-}" == -* ]]; then
   SEED=7
 else

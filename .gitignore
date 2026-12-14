@@ -33,3 +33,6 @@ __pycache__/
 /.claude/worker-status/
 # Voice clips for the game (docs/sound.md §3): kept out of the public repository.
 /client/Sounds/
+
+# Generated from client/Build/BasePitcher by the editor commandlet
+/client/Content/BasePitcher/

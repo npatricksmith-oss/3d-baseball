@@ -9,6 +9,7 @@
 #include "bb_ffi.h"
 #include "BbFigure.generated.h"
 
+class UPoseableMeshComponent;
 class ABbPark;
 class UStaticMesh;
 class UStaticMeshComponent;
@@ -175,6 +176,7 @@ public:
 	 *  hand he does not throw with, as the viewer sees it, mirror or no mirror. */
 	void SetRole(EBbRole InRole);
 	void SetGrip(float Glove, float Hand);
+	void SetBasePitcher(bool bPitcher);
 	/** Shown in a mirror across his own facing (a left-hander's motion from a right-handed
 	 *  one). The lettering is repainted so that it does not read backwards. */
 	void SetMirror(bool bMirror);
@@ -191,6 +193,14 @@ private:
 	bool bMaskOff = false;
 	void Apply();
 	void ApplyKit();
+	void SyncBasePitcher();
+	bool InitBasePitcher();
+	bool bBaseActive = false, bBaseTried = false;
+	float BaseCurl = 0.f, BaseClose = 0.f;
+	UPROPERTY()
+	TObjectPtr<UPoseableMeshComponent> BaseSkin;
+	TArray<FTransform> BaseBind, DriverBind;
+	TArray<int32> DriverIndices;
 	void ApplyGrip();
 	int32 MittIndex = INDEX_NONE, HandIndex = INDEX_NONE;
 	int32 MittBend = 0, HandBend = 0;
