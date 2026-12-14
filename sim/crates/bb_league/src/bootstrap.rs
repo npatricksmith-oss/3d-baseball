@@ -140,7 +140,7 @@ pub fn role_quota(total: u32) -> [u32; ROLE_COUNT] {
 
 /// A typical farm player's place among the rostered players of his role: the middle of the
 /// farm ranks (the active players are the first 26 of every 46).
-fn typical_farm_rank(rostered: usize) -> usize {
+pub(crate) fn typical_farm_rank(rostered: usize) -> usize {
     rostered * (26 + 46) / (2 * 46)
 }
 

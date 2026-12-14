@@ -55,7 +55,7 @@ fn the_log_header_carries_the_rosters() {
     let rosters = Rosters::generate(seed);
     for (side, team) in [cfg.away().unwrap(), cfg.home().unwrap()].into_iter().enumerate() {
         let want = &rosters.teams[side];
-        assert_eq!(team.name(), Some(want.name));
+        assert_eq!(team.name(), Some(&*want.name));
         assert_eq!(team.starting_pitcher(), ((side as u16) << 8) | 0x81);
         let entries = team.roster().unwrap();
         assert_eq!(entries.len(), 9);

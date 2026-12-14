@@ -235,6 +235,12 @@ pub struct League {
     /// The logs of the games of the last day played (game id, log), for the save to take.
     /// Not part of the league's state.
     pub day_logs: Vec<(u32, Vec<u8>)>,
+    /// The id the next new player gets. Ids are never used again.
+    pub next_player_id: PlayerId,
+    /// Games each club plays in a regular season (162, or fewer in a small league).
+    pub games_each: u16,
+    /// The finished seasons, oldest first.
+    pub history: Vec<crate::offseason::SeasonSummary>,
 }
 
 /// A game to play.
@@ -316,6 +322,9 @@ impl League {
             post: Stats::default(),
             playoffs: None,
             day_logs: Vec::new(),
+            next_player_id: s.next_player_id,
+            games_each: games,
+            history: Vec::new(),
         })
     }
 

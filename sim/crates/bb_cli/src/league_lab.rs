@@ -94,6 +94,9 @@ pub struct SeasonArgs {
     /// Stop after this league day (default: play the season and the playoffs).
     #[arg(long)]
     days: Option<u16>,
+    /// Seasons to play, with an offseason between them (build step B3).
+    #[arg(long, default_value_t = 1)]
+    seasons: u32,
     #[arg(long)]
     threads: Option<usize>,
 }
@@ -471,16 +474,30 @@ fn season(a: SeasonArgs) {
         }
     };
     println!("league seed {}: {} clubs, {} games on the schedule over {} days; set up in {:.1} s", a.seed, l.teams.len(), l.schedule.games.len(), l.schedule.days, t0.elapsed().as_secs_f64());
-    let t1 = std::time::Instant::now();
-    match a.days {
-        Some(d) => {
-            while l.day < d && l.play_day(n_threads) {}
+    let cfg = bb_league::offseason::OffConfig::default();
+    for n in 1..=a.seasons.max(1) {
+        let t1 = std::time::Instant::now();
+        match a.days {
+            Some(d) if a.seasons <= 1 => while l.day < d && l.play_day(n_threads) {},
+            _ => l.play_out(n_threads),
         }
-        None => l.play_out(n_threads),
+        let el = t1.elapsed().as_secs_f64();
+        let played = l.games.len().max(1) as f64;
+        println!("season {}: played {} games to league day {} in {:.0} s on {} threads: {:.0} ms a game on one core; mean log {:.0} bytes", l.season, l.games.len(), l.day, el, n_threads, el * 1e3 * n_threads as f64 / played, l.games.iter().map(|g| g.log_bytes as f64).sum::<f64>() / played);
+        if n == a.seasons.max(1) {
+            break;
+        }
+        let s = l.summary();
+        let lv = s.level;
+        println!("  champion {}; {:.2} runs, K {:.1}%, BB {:.1}%, HR {:.2}; rostered: age {:.2}, fastball {:.1} mph, bat {:.1} mph, sprint {:.2} ft/s", s.champion.map_or("none".to_string(), |c| l.teams[c as usize].name()), s.runs_per_team_game, s.k_pct, s.bb_pct, s.hr_per_team_game, lv.mean_age, lv.fastball_mps * 2.236936, lv.bat_speed_mps * 2.236936, lv.sprint_mps * 3.28084);
+        match l.offseason(&cfg) {
+            Ok(rep) => println!("  offseason: {} retired ({} unsigned, {} old), {} drafted, {} cut, {} signed, {} free agents", rep.retired_unsigned.len() + rep.retired_old.len(), rep.retired_unsigned.len(), rep.retired_old.len(), rep.drafted.len(), rep.cut.len(), rep.signed.len(), l.free_agents.len()),
+            Err(e) => {
+                println!("no schedule for season {}: {e:?}", l.season + 1);
+                break;
+            }
+        }
     }
-    let el = t1.elapsed().as_secs_f64();
-    let played = l.games.len().max(1) as f64;
-    println!("played {} games to league day {} in {:.0} s on {} threads: {:.0} ms a game on one core; mean log {:.0} bytes", l.games.len(), l.day, el, n_threads, el * 1e3 * n_threads as f64 / played, l.games.iter().map(|g| g.log_bytes as f64).sum::<f64>() / played);
     print_league(&l);
 }
 

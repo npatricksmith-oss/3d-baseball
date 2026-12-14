@@ -287,8 +287,8 @@ impl Save {
         tx.execute("INSERT INTO meta VALUES ('schema_version', ?1)", params![SCHEMA_VERSION.to_string()])?;
         tx.execute("INSERT INTO schema_migrations VALUES (?1, datetime('now'))", params![SCHEMA_VERSION])?;
         tx.execute("INSERT INTO save_log (at, what) VALUES (datetime('now'), 'created')", [])?;
-        let games_each = if league.teams.is_empty() { 0 } else { league.schedule.games.len() * 2 / league.teams.len() };
-        for (k, v) in [("league_seed_low", (league.seeds.league_seed & 0xFFFF_FFFF) as i64), ("league_seed_high", (league.seeds.league_seed >> 32) as i64), ("clubs", league.teams.len() as i64), ("games", games_each as i64)] {
+        // `next_player_id` moves only in the offseason, which the save does not hold yet (B3).
+        for (k, v) in [("league_seed_low", (league.seeds.league_seed & 0xFFFF_FFFF) as i64), ("league_seed_high", (league.seeds.league_seed >> 32) as i64), ("clubs", league.teams.len() as i64), ("games", league.games_each as i64), ("next_player_id", league.next_player_id as i64)] {
             tx.execute("INSERT INTO league_config VALUES (?1, ?2)", params![k, v])?;
         }
         tx.execute("INSERT INTO league_state VALUES (1, ?1, 0, 0, 0, NULL)", params![league.season])?;
@@ -427,6 +427,9 @@ impl Save {
             post: Stats::default(),
             playoffs: None,
             day_logs: Vec::new(),
+            next_player_id: config("next_player_id")? as PlayerId,
+            games_each: config("games")? as u16,
+            history: Vec::new(),
         };
         // Derived state: replay the books from the results and the logs (D9).
         {

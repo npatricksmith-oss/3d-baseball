@@ -56,6 +56,21 @@ pub fn yearly_decline(attr: Attr, e: f64) -> f64 {
     }
 }
 
+/// The public aging curve (league-spec §7.1 item 4): the grade a typical player who has
+/// `grade` at `age` has at `at_age`. It uses the family's mean gap and climb with no Bloom
+/// and Longevity 1, never the player's own blueprint, so a GM may use it on a scouting view.
+/// `gap_mean` is indexed by aging family (body, skill, mind, seeing).
+pub fn public_projection(attr: Attr, grade: f64, age: i32, at_age: i32, gap_mean: &[f64; 4]) -> f64 {
+    let Some(family) = attr.age_family() else { return grade };
+    let gap = gap_mean[family as usize];
+    let mut g = grade;
+    for y in age..at_age {
+        let x = y as f64;
+        g += gap * (climb_progress(attr, x + 1.0, 0.0) - climb_progress(attr, x, 0.0)) - yearly_decline(attr, x + 1.0);
+    }
+    g
+}
+
 /// The playing-time rule (§5.2 item 1.4; L27: floor 60%).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct DevConfig {
