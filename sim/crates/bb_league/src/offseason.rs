@@ -44,6 +44,7 @@ use crate::develop::{DevConfig, develop, public_projection, scheduled};
 use crate::farm::Farm;
 use crate::generate::{GenConfig, generate};
 use crate::gm::{Desk, Gm, GmConfig, need, pick_modes};
+use crate::scout::{Exposure, FogConfig, Lens, PUBLIC, View};
 use crate::lineup::{auto_active, auto_lineup_of};
 use crate::money::{Books, ClubView, Contract, Market, Money, MoneyConfig};
 use crate::names::NameSet;
@@ -117,6 +118,9 @@ pub struct Front<'a> {
     pub leagues: &'a [u8],
     pub money: &'a MoneyConfig,
     pub gm_cfg: &'a GmConfig,
+    /// The scouting fog (league-spec §8) and each player's playing time to this winter.
+    pub fog: FogConfig,
+    pub exposure: &'a BTreeMap<PlayerId, Exposure>,
 }
 
 /// A club may hold one more player of this kind (pitcher or hitter): it stays at or under
@@ -127,8 +131,8 @@ fn kind_fits(people: &BTreeMap<PlayerId, Person>, club: &[PlayerId], pitcher: bo
 }
 
 /// The worth to their general manager of a club's players of one role, best first.
-fn at_role(people: &BTreeMap<PlayerId, Person>, club: &[PlayerId], role: Role, gm: &Gm, desk: &Desk) -> Vec<f64> {
-    let mut v: Vec<f64> = club.iter().filter(|id| people[*id].player.role == role).map(|id| gm.worth(&people[id], desk)).collect();
+fn at_role(lens: &Lens, t: TeamId, club: &[PlayerId], role: Role, gm: &Gm, desk: &Desk) -> Vec<f64> {
+    let mut v: Vec<f64> = club.iter().filter(|id| lens.player(**id).role == role).map(|id| gm.worth(&lens.view(t, *id), desk)).collect();
     v.sort_by(|a, b| b.total_cmp(a));
     v
 }
@@ -215,13 +219,21 @@ pub fn level(people: &BTreeMap<PlayerId, Person>, clubs: &[Vec<PlayerId>], seaso
 /// A player's worth to a club for `season`: part his Value now, part the Value the public
 /// aging curve gives him later (module header). Runs a season against an average regular.
 pub fn worth(p: &Person, season: i32, cfg: &OffConfig, generator: &GenConfig, model: &ValueModel) -> f64 {
-    let role = p.player.role;
-    let age = p.player.age(season);
-    let now = p.attrs.grades(role);
+    worth_at(&p.player, &p.attrs.grades(p.player.role), season, cfg, generator, model)
+}
+
+/// The same as a club's scouts read him.
+pub fn worth_of(v: &View, season: i32, cfg: &OffConfig, generator: &GenConfig, model: &ValueModel) -> f64 {
+    worth_at(v.player, &v.grades, season, cfg, generator, model)
+}
+
+fn worth_at(player: &crate::player::Player, now: &[f64; ATTR_COUNT], season: i32, cfg: &OffConfig, generator: &GenConfig, model: &ValueModel) -> f64 {
+    let role = player.role;
+    let age = player.age(season);
     let at = cfg.project_to_age.max(age + 2);
     let later: [f64; ATTR_COUNT] = core::array::from_fn(|i| if crate::attr::Attr::ALL[i].applies(role) { public_projection(crate::attr::Attr::ALL[i], now[i], age, at, &generator.gap_mean) } else { 0.0 });
-    let pitches = p.player.arsenal.len();
-    cfg.now_weight * model.value(role, &now, pitches) + (1.0 - cfg.now_weight) * model.value(role, &later, pitches)
+    let pitches = player.arsenal.len();
+    cfg.now_weight * model.value(role, now, pitches) + (1.0 - cfg.now_weight) * model.value(role, &later, pitches)
 }
 
 /// The fewest players of a role a club keeps through the cut-down, so it can field a side
@@ -293,9 +305,11 @@ pub fn turn_over(
     // players, one turn each, at the player's ask of his own club (§6.5).
     let money = front.money;
     let ended: BTreeSet<PlayerId> = front.books.expire(next, &|id| people[&id].player.class_season, money).into_iter().collect();
-    let market = Market::new(people, teams as u16, model, money);
+    // From here the general managers judge players through their clubs' scouting (§7.2).
+    let lens = Lens::new(people, clubs, front.exposure.clone(), seeds.stream(), front.fog, next);
+    let market = Market::new(&lens, teams as u16, model, money);
     let rank: BTreeMap<PlayerId, usize> = market.order.iter().enumerate().map(|(i, (id, _))| (*id, i)).collect();
-    for (g, m) in front.gms.iter_mut().zip(pick_modes(people, clubs, front.leagues, &market, model, front.gm_cfg)) {
+    for (g, m) in front.gms.iter_mut().zip(pick_modes(&lens, clubs, front.leagues, &market, model, front.gm_cfg)) {
         g.mode = m;
     }
     let desk = Desk { market: &market, generator, model, money, cfg: front.gm_cfg, season: next };
@@ -323,8 +337,9 @@ pub fn turn_over(
         for id in expiring {
             let p = &people[&id];
             let ask = money.club_ask(market.ask(id, money), p.player.traits, &view(people, &clubs[t], t, id, &last_club));
-            let want = need(gm.worth(p, &desk), p.player.role, &at_role(people, &clubs[t], p.player.role, &gm, &desk), front.gm_cfg);
-            let yearly = gm.yearly(p, &desk);
+            let seen = lens.view(t as TeamId, id);
+            let want = need(gm.worth(&seen, &desk), p.player.role, &at_role(&lens, t as TeamId, &clubs[t], p.player.role, &gm, &desk), front.gm_cfg);
+            let yearly = gm.yearly(&seen, &desk);
             // The longest contract he would give and can pay for. The draft is still to come:
             // room for 51 at the least salary.
             let years = (1..=yearly.len() as u8).rev().find(|y| gm.accepts(&yearly, *y, ask, want, front.gm_cfg) && front.books.can_add(t as TeamId, &clubs[t], ask, next, *y, places, draft_places, &budget).is_ok());
@@ -351,27 +366,42 @@ pub fn turn_over(
         let attrs = scheduled(g.player.role, &g.blueprint, g.player.draft_age as i32);
         class.insert(g.player.id, Person { player: g.player, blueprint: g.blueprint, attrs });
     }
-    let w = |p: &Person| worth(p, next, cfg, generator, model);
-    // A role's level in the class: the worth of the last player of that role who would be
-    // taken if the picks followed the club shape.
-    let quota = role_quota(cfg.draft_rounds * teams as u32);
-    let mut class_level = [0.0; ROLE_COUNT];
-    for r in 0..ROLE_COUNT {
-        let mut v: Vec<f64> = class.values().filter(|p| p.player.role.index() == r).map(&w).collect();
-        v.sort_by(|a, b| b.total_cmp(a));
-        class_level[r] = v.get((quota[r] as usize).saturating_sub(1)).or(v.last()).copied().unwrap_or(0.0);
-    }
-    let mut board: Vec<(PlayerId, f64)> = class.values().map(|p| (p.player.id, w(p) - class_level[p.player.role.index()])).collect();
-    board.sort_by(|a, b| b.1.total_cmp(&a.1).then(a.0.cmp(&b.0)));
-    let mut board = board.into_iter();
-    'draft: for _ in 0..cfg.draft_rounds {
-        for t in draft_order {
-            let Some((id, _)) = board.next() else { break 'draft };
-            people.insert(id, class.remove(&id).expect("on the board"));
-            clubs[*t as usize].push(id);
-            front.books.sign(id, Contract::rookie(next, money)).expect("a new player");
-            rep.drafted.push((*t, id));
+    // Each club has its own board: its scouts' reading of each prospect (§7.3 item 3, §8).
+    // A role's level in the class is public: the worth of the last player of that role who
+    // would be taken if the picks followed the club shape.
+    let picks: Vec<(TeamId, PlayerId)> = {
+        let class_lens = Lens::new(&class, &[], BTreeMap::new(), seeds.stream(), front.fog, next);
+        let seen = |t: TeamId, id: PlayerId| worth_of(&class_lens.view(t, id), next, cfg, generator, model);
+        let quota = role_quota(cfg.draft_rounds * teams as u32);
+        let mut class_level = [0.0; ROLE_COUNT];
+        for r in 0..ROLE_COUNT {
+            let mut v: Vec<f64> = class.values().filter(|p| p.player.role.index() == r).map(|p| seen(PUBLIC, p.player.id)).collect();
+            v.sort_by(|a, b| b.total_cmp(a));
+            class_level[r] = v.get((quota[r] as usize).saturating_sub(1)).or(v.last()).copied().unwrap_or(0.0);
         }
+        let boards: Vec<Vec<PlayerId>> = (0..teams as TeamId)
+            .map(|t| {
+                let mut board: Vec<(PlayerId, f64)> = class.values().map(|p| (p.player.id, seen(t, p.player.id) - class_level[p.player.role.index()])).collect();
+                board.sort_by(|a, b| b.1.total_cmp(&a.1).then(a.0.cmp(&b.0)));
+                board.into_iter().map(|x| x.0).collect()
+            })
+            .collect();
+        let mut taken: BTreeSet<PlayerId> = BTreeSet::new();
+        let mut picks = Vec::new();
+        'draft: for _ in 0..cfg.draft_rounds {
+            for t in draft_order {
+                let Some(id) = boards[*t as usize].iter().copied().find(|id| !taken.contains(id)) else { break 'draft };
+                taken.insert(id);
+                picks.push((*t, id));
+            }
+        }
+        picks
+    };
+    for (t, id) in picks {
+        people.insert(id, class.remove(&id).expect("on the board"));
+        clubs[t as usize].push(id);
+        front.books.sign(id, Contract::rookie(next, money)).expect("a new player");
+        rep.drafted.push((t, id));
     }
     rep.discarded = class.len() as u32;
 
@@ -380,20 +410,22 @@ pub fn turn_over(
     // most surplus first, at most one of a role a round, and only what it can pay for if all
     // say yes.
     pool.sort_by_key(|id| rank[id]);
+    let lens = Lens::new(people, clubs, front.exposure.clone(), seeds.stream(), front.fog, next);
     for round in 0..money.fa_rounds {
         let mut offers: BTreeMap<PlayerId, Vec<(TeamId, Money, u8, Money)>> = BTreeMap::new();
         for t in draft_order {
             let t = *t as usize;
             let gm = front.gms[t];
             let budget = gm.budget(money, front.gm_cfg);
-            let by_role: Vec<Vec<f64>> = Role::ALL.iter().map(|r| at_role(people, &clubs[t], *r, &gm, &desk)).collect();
+            let by_role: Vec<Vec<f64>> = Role::ALL.iter().map(|r| at_role(&lens, t as TeamId, &clubs[t], *r, &gm, &desk)).collect();
             let mut wanted: Vec<(f64, PlayerId, Money, Money, Vec<f64>, f64)> = Vec::new();
             for id in &pool {
                 let p = &people[id];
                 let ask = money.club_ask(money.dropped(market.ask(*id, money), round), p.player.traits, &view(people, &clubs[t], t, *id, &last_club));
                 let salary = gm.offer(ask, &desk);
-                let want = need(gm.worth(p, &desk), p.player.role, &by_role[p.player.role.index()], front.gm_cfg);
-                let yearly = gm.yearly(p, &desk);
+                let seen = lens.view(t as TeamId, *id);
+                let want = need(gm.worth(&seen, &desk), p.player.role, &by_role[p.player.role.index()], front.gm_cfg);
+                let yearly = gm.yearly(&seen, &desk);
                 // His best contract's surplus orders the club's offers.
                 let surplus = (1..=yearly.len() as u8).filter(|y| gm.accepts(&yearly, *y, salary, want, front.gm_cfg)).map(|y| (gm.per_season(&yearly, y, front.gm_cfg) * want - salary as f64) * y as f64).fold(f64::NEG_INFINITY, f64::max);
                 if surplus > f64::NEG_INFINITY {
@@ -439,24 +471,26 @@ pub fn turn_over(
         }
     }
 
-    // O6: the cut-down, then the short clubs sign from the pool.
+    // O6: the cut-down, then the short clubs sign from the pool (the pool's order is by the
+    // public view).
+    let w = |id: PlayerId| worth_of(&lens.view(PUBLIC, id), next, cfg, generator, model);
     let mut by_role: Vec<Vec<f64>> = vec![Vec::new(); ROLE_COUNT];
     for id in clubs.iter().flatten() {
-        by_role[people[id].player.role.index()].push(w(&people[id]));
+        by_role[people[id].player.role.index()].push(w(*id));
     }
     let mut repl = [0.0; ROLE_COUNT];
     for (r, v) in by_role.iter_mut().enumerate() {
         v.sort_by(|a, b| b.total_cmp(a));
         repl[r] = v.get((CLUB_SHAPE[r] as usize * teams).saturating_sub(1)).or(v.last()).copied().unwrap_or(0.0);
     }
-    let score: BTreeMap<PlayerId, f64> = people.values().map(|p| (p.player.id, w(p) - repl[p.player.role.index()])).collect();
+    let score: BTreeMap<PlayerId, f64> = people.values().map(|p| (p.player.id, w(p.player.id) - repl[p.player.role.index()])).collect();
     // §3.1 item 2: at least `min_kind` pitchers and `min_kind` hitters among the club's players.
     let (size, min_kind) = (cfg.club_size, cfg.min_kind.min(cfg.club_size / 2));
     let max_kind = size - min_kind;
     let pitchers_of = |club: &[PlayerId], people: &BTreeMap<PlayerId, Person>| club.iter().filter(|id| people[*id].player.role.is_pitcher()).count();
     for (t, club) in clubs.iter_mut().enumerate() {
         // Each general manager cuts by his own worth of his players.
-        let mine: BTreeMap<PlayerId, f64> = club.iter().map(|id| (*id, front.gms[t].worth(&people[id], &desk))).collect();
+        let mine: BTreeMap<PlayerId, f64> = club.iter().map(|id| (*id, front.gms[t].worth(&lens.view(t as TeamId, *id), &desk))).collect();
         loop {
             let pitchers = pitchers_of(club, people);
             let hitters = club.len() - pitchers;
@@ -628,8 +662,16 @@ impl League {
         let win_pct: Vec<Option<f64>> = self.records.iter().map(|r| (r.w + r.l > 0).then(|| r.pct())).collect();
         let leagues: Vec<u8> = self.teams.iter().map(|t| t.league).collect();
         let money = self.money;
-        let mut front = Front { books: &mut self.books, gms: &mut self.gms, win_pct: &win_pct, leagues: &leagues, money: &money, gm_cfg: &GmConfig::default() };
+        // The season's playing time goes on each player's record before the clubs judge him.
+        for (id, e) in self.played() {
+            let x = self.exposure.entry(id).or_default();
+            *x = x.plus(e);
+        }
+        let exposure = std::mem::take(&mut self.exposure);
+        let mut front = Front { books: &mut self.books, gms: &mut self.gms, win_pct: &win_pct, leagues: &leagues, money: &money, gm_cfg: &GmConfig::default(), fog: self.fog, exposure: &exposure };
         let rep = turn_over(&mut self.people, &mut self.clubs, &mut self.free_agents, &mut self.next_player_id, &self.seeds, self.season, &|id| shares.get(&id).copied().unwrap_or(0.0), &order, cfg, &GenConfig::default(), &DevConfig::default(), &model, &mut front);
+        self.exposure = exposure;
+        self.exposure.retain(|id, _| self.people.contains_key(id));
         self.history.push(summary);
         self.season += 1;
         let n = self.teams.len() as u16;
@@ -684,6 +726,10 @@ mod tests {
         let mut gms: Vec<Gm> = crate::gm::personalities(seeds.stream(), teams).into_iter().map(|personality| Gm { personality, mode: crate::gm::Mode::Balanced }).collect();
         let leagues: Vec<u8> = (0..teams).map(|t| (t / 15) as u8).collect();
         let win_pct = vec![None; teams as usize];
+        // The scouting fog is on. Playing time: a full big-league season a year on an active
+        // roster, a full farm season off it.
+        let fog = FogConfig::default();
+        let mut exposure: BTreeMap<PlayerId, Exposure> = BTreeMap::new();
         let mut books: Option<Books> = None;
         let mut pay_rows = Vec::new();
         for season in 1..=50 {
@@ -697,12 +743,20 @@ mod tests {
                 assert!(f.order.iter().chain(&f.rotation).all(|id| !a.contains(id)), "a farm player is on the active roster");
             }
             let share = |id: PlayerId| if pitchers.contains(&id) || regulars.contains(&id) { 1.0 } else { 0.0 };
-            let books = books.get_or_insert_with(|| crate::money::startup_books(&seeds, &people, &clubs, &active, 1, &model, &money));
+            if exposure.is_empty() {
+                exposure = crate::scout::startup_exposure(&people, &active, season);
+            }
+            let books = books.get_or_insert_with(|| crate::money::startup_books(&seeds, &Lens::new(&people, &clubs, exposure.clone(), seeds.stream(), fog, 1), &clubs, &active, 1, &model, &money));
+            let on_active: BTreeSet<PlayerId> = active.iter().flatten().copied().collect();
+            for id in clubs.iter().flatten() {
+                let x = exposure.entry(*id).or_default();
+                *x = x.plus(if on_active.contains(id) { Exposure { farm: 0, big: 1000 } } else { Exposure { farm: 1000, big: 0 } });
+            }
             // A debut: a rookie on the active 26 starts his clock (§6.3 item 2).
             for id in active.iter().flatten() {
                 books.contracts.get_mut(id).expect("a rostered player has a contract").start_clock(season, &money);
             }
-            let mut front = Front { books, gms: &mut gms, win_pct: &win_pct, leagues: &leagues, money: &money, gm_cfg: &gm_cfg };
+            let mut front = Front { books, gms: &mut gms, win_pct: &win_pct, leagues: &leagues, money: &money, gm_cfg: &gm_cfg, fog, exposure: &exposure };
             let rep = turn_over(&mut people, &mut clubs, &mut free_agents, &mut next_id, &seeds, season, &share, &order, &cfg, &generator, &dev, &model, &mut front);
             assert_eq!(rep.drafted.len(), 150);
             assert_eq!(rep.discarded, 120);
@@ -857,11 +911,11 @@ mod tests {
             let (money, gm_cfg) = (MoneyConfig::default(), GmConfig::default());
             let lineups: Vec<_> = clubs.iter().map(|c| auto_lineup_of(&people, c, &model).unwrap()).collect();
             let active: Vec<Vec<PlayerId>> = clubs.iter().zip(&lineups).map(|(c, l)| auto_active(&people, c, l, &model, 1)).collect();
-            let mut books = crate::money::startup_books(&seeds, &people, &clubs, &active, 1, &model, &money);
+            let mut books = crate::money::startup_books(&seeds, &Lens::truth(&people, 1), &clubs, &active, 1, &model, &money);
             let mut gms: Vec<Gm> = crate::gm::personalities(seeds.stream(), teams).into_iter().map(|personality| Gm { personality, mode: crate::gm::Mode::Balanced }).collect();
             let leagues: Vec<u8> = (0..teams).map(|t| (t % 2) as u8).collect();
             let win_pct: Vec<Option<f64>> = (0..teams).map(|t| Some(0.35 + 0.06 * t as f64)).collect();
-            let mut front = Front { books: &mut books, gms: &mut gms, win_pct: &win_pct, leagues: &leagues, money: &money, gm_cfg: &gm_cfg };
+            let mut front = Front { books: &mut books, gms: &mut gms, win_pct: &win_pct, leagues: &leagues, money: &money, gm_cfg: &gm_cfg, fog: FogConfig::off(), exposure: &BTreeMap::new() };
             let rep = turn_over(&mut people, &mut clubs, &mut fa, &mut next, &seeds, 1, &|_| 1.0, &order, &cfg, &generator, &dev, &model, &mut front);
             (people, clubs, fa, next, rep, books, gms)
         };

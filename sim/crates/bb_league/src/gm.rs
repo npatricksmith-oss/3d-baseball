@@ -11,16 +11,15 @@
 //! step B7; until then the public view is the truth, as in the startup history.
 
 use crate::attr::{ATTR_COUNT, Attr};
-use crate::bootstrap::Person;
 use crate::develop::public_projection;
 use crate::generate::GenConfig;
 use crate::money::{Market, Money, MoneyConfig};
-use crate::player::{PlayerId, TeamId};
+use crate::player::{Player, PlayerId, TeamId};
+use crate::scout::{Lens, PUBLIC, View};
 use crate::role::{CLUB_SHAPE, Role};
 use crate::stream::{index, rng};
 use crate::value::ValueModel;
 use bb_math::Purpose;
-use std::collections::BTreeMap;
 
 /// §7.3 item 1. **Append-only** (saved by number).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -116,18 +115,22 @@ pub fn personalities(stream_seed: u64, teams: u16) -> Vec<Personality> {
 }
 
 /// A view of a player's grades `years` seasons on, by the public aging curve.
-fn projected(p: &Person, season: i32, years: i32, generator: &GenConfig) -> [f64; ATTR_COUNT] {
-    let role = p.player.role;
-    let age = p.player.age(season);
-    let now = p.attrs.grades(role);
+fn projected(player: &Player, now: &[f64; ATTR_COUNT], season: i32, years: i32, generator: &GenConfig) -> [f64; ATTR_COUNT] {
+    let role = player.role;
+    let age = player.age(season);
     core::array::from_fn(|i| if Attr::ALL[i].applies(role) { public_projection(Attr::ALL[i], now[i], age, age + years, &generator.gap_mean) } else { 0.0 })
 }
 
 /// A player's Value above his role's level in `season + years`, on the public aging curve.
-pub fn score_in(p: &Person, season: i32, years: i32, market: &Market, generator: &GenConfig, model: &ValueModel) -> f64 {
-    let role = p.player.role;
-    let grades = if years == 0 { p.attrs.grades(role) } else { projected(p, season, years, generator) };
-    model.value(role, &grades, p.player.arsenal.len()) - market.levels[role.index()]
+pub fn score_in(v: &View, season: i32, years: i32, market: &Market, generator: &GenConfig, model: &ValueModel) -> f64 {
+    score_of(v.player, &v.grades, season, years, market, generator, model)
+}
+
+/// The same for given grades of his (a club's reading of him, or the low end of it).
+pub fn score_of(player: &Player, grades: &[f64; ATTR_COUNT], season: i32, years: i32, market: &Market, generator: &GenConfig, model: &ValueModel) -> f64 {
+    let role = player.role;
+    let grades = if years == 0 { *grades } else { projected(player, grades, season, years, generator) };
+    model.value(role, &grades, player.arsenal.len()) - market.levels[role.index()]
 }
 
 /// What the offseason's general managers work with.
@@ -164,9 +167,9 @@ impl Gm {
     }
 
     /// His multiplier for a player he likes or does not.
-    pub fn liking(&self, p: &Person, season: i32, cfg: &GmConfig) -> f64 {
+    pub fn liking(&self, p: &View, season: i32, cfg: &GmConfig) -> f64 {
         let role = p.player.role;
-        let top = |a: Attr| p.attrs.grade(a, role) >= cfg.top_grade;
+        let top = |a: Attr| p.grades[a.index()] >= cfg.top_grade;
         match self.personality {
             Personality::PitchingFirst if role.is_pitcher() => 1.0 + cfg.lean,
             Personality::SpeedFirst if !role.is_pitcher() && top(Attr::Speed) => 1.0 + cfg.lean,
@@ -179,7 +182,7 @@ impl Gm {
     /// A player's worth to him as a member of his club, above the role's level: part his
     /// Value now and part his Value later on the public aging curve (§7.3 item 1). It ranks
     /// the players of a club: who makes its places, and who is cut.
-    pub fn worth(&self, p: &Person, d: &Desk) -> f64 {
+    pub fn worth(&self, p: &View, d: &Desk) -> f64 {
         let age = p.player.age(d.season);
         let ahead = (d.cfg.project_to_age - age).max(2);
         let w = self.now_weight(d.cfg);
@@ -189,7 +192,7 @@ impl Gm {
     /// What each season of a contract from `d.season` is worth to him in dollars on the
     /// market's scale, for as many seasons as the player's age allows: the market's price
     /// of the Value the public aging curve gives him that season, times his liking.
-    pub fn yearly(&self, p: &Person, d: &Desk) -> Vec<f64> {
+    pub fn yearly(&self, p: &View, d: &Desk) -> Vec<f64> {
         let like = self.liking(p, d.season, d.cfg);
         (0..d.money.max_years(p.player.age(d.season)) as i32).map(|k| d.market.dollars(score_in(p, d.season, k, d.market, d.generator, d.model), d.money) as f64 * like).collect()
     }
@@ -238,11 +241,11 @@ pub fn need(value: f64, role: Role, at_role: &[f64], cfg: &GmConfig) -> f64 {
 /// §7.3 item 1: each club's mode from its roster's Value against its league. A club's
 /// strength is the sum of its 26 best scores (Value above the role's level). The best
 /// `mode_share` of a league are Contenders and the worst are Rebuilders.
-pub fn pick_modes(people: &BTreeMap<PlayerId, Person>, clubs: &[Vec<PlayerId>], leagues: &[u8], market: &Market, model: &ValueModel, cfg: &GmConfig) -> Vec<Mode> {
+pub fn pick_modes(lens: &Lens, clubs: &[Vec<PlayerId>], leagues: &[u8], market: &Market, model: &ValueModel, cfg: &GmConfig) -> Vec<Mode> {
     let strength: Vec<f64> = clubs
         .iter()
         .map(|club| {
-            let mut s: Vec<f64> = club.iter().map(|id| people[id].value(model) - market.levels[people[id].player.role.index()]).collect();
+            let mut s: Vec<f64> = club.iter().map(|id| lens.view(PUBLIC, *id).value(model) - market.levels[lens.player(*id).role.index()]).collect();
             s.sort_by(|a, b| b.total_cmp(a));
             s.iter().take(26).sum()
         })
@@ -268,6 +271,7 @@ pub fn pick_modes(people: &BTreeMap<PlayerId, Person>, clubs: &[Vec<PlayerId>], 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::bootstrap::Person;
     use crate::bootstrap::{BootConfig, startup};
     use crate::develop::DevConfig;
     use crate::stream::Seeds;
@@ -287,7 +291,9 @@ mod tests {
         let (model, generator, money, cfg) = (ValueModel::first(), GenConfig::default(), MoneyConfig::default(), GmConfig::default());
         let s = startup(&seeds, 30, 1, &BootConfig::for_teams(30), &generator, &DevConfig::default(), &model);
         let clubs: Vec<Vec<PlayerId>> = s.clubs.iter().map(|c| c.iter().map(|p| p.player).collect()).collect();
-        let market = Market::new(&s.people, 30, &model, &money);
+        let lens = Lens::truth(&s.people, 1);
+        let see = |p: &Person| lens.view(0, p.player.id);
+        let market = Market::new(&lens, 30, &model, &money);
         let d = Desk { market: &market, generator: &generator, model: &model, money: &money, cfg: &cfg, season: 1 };
         let gm = |personality, mode| Gm { personality, mode };
         let rostered: Vec<&Person> = clubs.iter().flatten().map(|id| &s.people[id]).collect();
@@ -299,11 +305,11 @@ mod tests {
         let (c, b, r) = (gm(Personality::Balanced, Mode::Contender), gm(Personality::Balanced, Mode::Balanced), gm(Personality::Balanced, Mode::Rebuilder));
         // As a member of the club, the young player is worth more to the rebuilder and the
         // old one to the contender.
-        assert!(r.worth(young, &d) > b.worth(young, &d) && b.worth(young, &d) > c.worth(young, &d), "young");
-        assert!(c.worth(old, &d) > b.worth(old, &d) && b.worth(old, &d) > r.worth(old, &d), "old");
+        assert!(r.worth(&see(young), &d) > b.worth(&see(young), &d) && b.worth(&see(young), &d) > c.worth(&see(young), &d), "young");
+        assert!(c.worth(&see(old), &d) > b.worth(&see(old), &d) && b.worth(&see(old), &d) > r.worth(&see(old), &d), "old");
         // A one-season contract is worth the player's ask to every mode.
         let (ya, oa) = (market.ask(young.player.id, &money), market.ask(old.player.id, &money));
-        let (yy, oy) = (b.yearly(young, &d), b.yearly(old, &d));
+        let (yy, oy) = (b.yearly(&see(young), &d), b.yearly(&see(old), &d));
         assert_eq!((yy.len(), oy.len()), (5, 2));
         for g in [c, b, r] {
             assert_eq!(g.per_season(&oy, 1, &cfg), oa as f64);
@@ -318,12 +324,12 @@ mod tests {
         assert!(!b.accepts(&oy, 1, oa, 1.0 - cfg.redundant_cut, &cfg) && b.accepts(&oy, 1, money.salary(oa as f64 * 1.1), 1.0 + cfg.hole_bonus, &cfg));
         // Personalities.
         let pitcher = rostered.iter().find(|p| p.player.role == Role::SP && market.ask(p.player.id, &money) >= 3 * crate::money::MILLION).unwrap();
-        let first = |g: Gm, p: &Person| g.yearly(p, &d)[0];
+        let first = |g: Gm, p: &Person| g.yearly(&see(p), &d)[0];
         assert!((first(gm(Personality::PitchingFirst, Mode::Balanced), pitcher) / first(b, pitcher) - 1.15).abs() < 1e-9);
         assert_eq!(first(gm(Personality::PitchingFirst, Mode::Balanced), young) == first(b, young), !young.player.role.is_pitcher());
         assert!(first(gm(Personality::VeteranBuilder, Mode::Balanced), young) < first(b, young));
-        assert!(gm(Personality::YouthBuilder, Mode::Balanced).worth(young, &d) > b.worth(young, &d));
-        assert!(gm(Personality::VeteranBuilder, Mode::Balanced).worth(old, &d) > b.worth(old, &d));
+        assert!(gm(Personality::YouthBuilder, Mode::Balanced).worth(&see(young), &d) > b.worth(&see(young), &d));
+        assert!(gm(Personality::VeteranBuilder, Mode::Balanced).worth(&see(old), &d) > b.worth(&see(old), &d));
         assert_eq!(gm(Personality::BigSpender, Mode::Balanced).offer(ya, &d), money.salary(ya as f64 * 1.1));
         assert_eq!(gm(Personality::Cheapskate, Mode::Balanced).offer(ya, &d), ya);
         assert_eq!(gm(Personality::Cheapskate, Mode::Balanced).budget(&money, &cfg).cap, 80 * crate::money::MILLION - cfg.cushion);
@@ -338,7 +344,7 @@ mod tests {
 
         // Modes: a third of each league are contenders and a third rebuilders.
         let leagues: Vec<u8> = (0..30).map(|t| (t / 15) as u8).collect();
-        let modes = pick_modes(&s.people, &clubs, &leagues, &market, &model, &cfg);
+        let modes = pick_modes(&Lens::truth(&s.people, 1), &clubs, &leagues, &market, &model, &cfg);
         for lg in 0..2u8 {
             let of = |m: Mode| (0..30).filter(|t| leagues[*t] == lg && modes[*t] == m).count();
             assert_eq!((of(Mode::Contender), of(Mode::Balanced), of(Mode::Rebuilder)), (5, 5, 5));

@@ -43,10 +43,13 @@ Branch `claude/project-thread-wjke6j`, not merged: Astra and Neon review first. 
 - [ ] B5 left: O1 refit of the Value weights; moves inside a season (cuts, pool signings, daily call-ups, deadline mode); Nathan's own re-sign and free-agent turns; `transaction` table; 50 seasons with games. Built: money rules, cap, dead money, rookie clock, asks by rank, startup contracts, CPU general managers (3 modes, 8 personalities), re-sign, five-round free agency with traits, cut-down under the cap, save tables.
 - [?] B5 build rules for the owner to confirm (league-spec §12.1 B5): rank by Value above the role's level; the cap check keeps room for every free place at the least salary; each general manager keeps $1.5M free; one third of a league are Contenders and one third Rebuilders; personalities drawn with equal chance.
 - [ ] B5 open: rostered players are about 1.5 years younger than at startup (same cause as the B3 open item).
-- [ ] B6 left: the 10-season greedy-trader test and the 50-season all-CPU test with games; the mode pick at the deadline; the winter trade window; one offer a week to Nathan; fog pricing (B7). Built: trade rules, worth, the other club's answer with a reason, "What would it take?", "Shop Player", weekly CPU trades, save. A greedy trader without games gains $0 (30 clubs) and $0.8M (12 clubs).
+- [ ] B6 left: the 10-season greedy-trader test and the 50-season all-CPU test with games; the mode pick at the deadline; the winter trade window; one offer a week to Nathan. Built: trade rules, worth, the other club's answer with a reason, "What would it take?", "Shop Player", weekly CPU trades, save. A greedy trader without games gains $0 (30 clubs) and $0.8M (12 clubs).
 - [?] B6 build rules for the owner to confirm (league-spec §12.1 B6): displacement in place of the -40%; mode and liking at half strength in a trade; a club never loses more than 10% of the true worth it sends; a club's own cut is not a gain of a trade; uneven trades cut down or sign at once.
 - [ ] B6 open: CPU clubs trade seldom (3 trades in 30 clubs before opening day, then none). More trades need looser rules, and then a greedy trader gains more.
-- [ ] Next: B7 scouting fog.
+- [ ] B7 left: the automatic lineup, the active 26 and the startup draft still read true values; difficulty as scouting quality; report screens (B9). Built: reports (exact measured values, ranges, potential, fixed error by club), playing time, own draft boards, general managers read reports only (source-scan test), fog off as a league option, fog pricing in trades, save, `sim-cli league scout`.
+- [?] B7 build rules for the owner to confirm (league-spec §12.1 B7): a club prices a player of its own at the high end of its range (the spec has only the low end for a player it buys); playing time of the players of a new league.
+- [?] B7 open, on a decision card: with the fog on, CPU clubs make no trade with each other.
+- [ ] Next: B8 awards, history, Hall of Fame, news.
 
 ---
 

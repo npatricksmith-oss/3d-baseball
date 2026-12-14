@@ -15,6 +15,7 @@ pub mod role;
 pub mod runner;
 pub mod save;
 pub mod schedule;
+pub mod scout;
 pub mod season;
 pub mod stream;
 pub mod teams;

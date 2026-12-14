@@ -13,9 +13,9 @@
 //! Value weights do not put pitchers and hitters on one scale (the same rule as the startup
 //! history, §5.6 item 1). The fitted Value of §7.1 can remove it.
 
-use crate::bootstrap::{Person, replacement_levels};
 use crate::player::{Enc, PlayerId, TeamId, Traits};
-use crate::role::ROLE_COUNT;
+use crate::role::{CLUB_SHAPE, ROLE_COUNT};
+use crate::scout::{Lens, PUBLIC};
 use crate::stream::{Seeds, index, rng};
 use crate::value::ValueModel;
 use bb_math::Purpose;
@@ -372,11 +372,17 @@ pub struct Market {
 }
 
 impl Market {
-    /// Rank `people` (the rostered players and the pool). The public view is the truth until
-    /// the scouting fog is built (B7).
-    pub fn new(people: &BTreeMap<PlayerId, Person>, teams: u16, model: &ValueModel, cfg: &MoneyConfig) -> Market {
-        let levels = replacement_levels(people.values(), teams, model);
-        let mut order: Vec<(PlayerId, f64)> = people.values().map(|p| (p.player.id, p.value(model) - levels[p.player.role.index()])).collect();
+    /// Rank the lens's players (the rostered players and the pool) on the public view
+    /// (§6.7 item 1).
+    pub fn new(lens: &Lens, teams: u16, model: &ValueModel, cfg: &MoneyConfig) -> Market {
+        let values: Vec<(PlayerId, usize, f64)> = lens.players().map(|p| (p.id, p.role.index(), lens.view(PUBLIC, p.id).value(model))).collect();
+        // The replacement level of a role: the Value of its last rostered player.
+        let levels: [f64; ROLE_COUNT] = core::array::from_fn(|r| {
+            let mut v: Vec<f64> = values.iter().filter(|x| x.1 == r).map(|x| x.2).collect();
+            v.sort_by(|a, b| b.total_cmp(a));
+            v.get((CLUB_SHAPE[r] as usize * teams as usize).saturating_sub(1)).or(v.last()).copied().unwrap_or(0.0)
+        });
+        let mut order: Vec<(PlayerId, f64)> = values.iter().map(|(id, r, v)| (*id, v - levels[*r])).collect();
         order.sort_by(|a, b| b.1.total_cmp(&a.1).then(a.0.cmp(&b.0)));
         let asks = order.iter().enumerate().map(|(i, (id, _))| (*id, cfg.ask_at_rank(i + 1, teams))).collect();
         Market { teams, levels, order, asks }
@@ -409,12 +415,12 @@ pub const STARTUP_ROOKIE_CLASSES: i32 = 3;
 /// do not make it so (the scale is 90% of the cap total, and clubs differ). A club over the
 /// cap has its veterans' salaries scaled down by one common factor (to $0.1M, never under
 /// the least salary), then $0.1M at a time off its highest salary until it is legal.
-pub fn startup_books(seeds: &Seeds, people: &BTreeMap<PlayerId, Person>, clubs: &[Vec<PlayerId>], active: &[Vec<PlayerId>], season: i32, model: &ValueModel, cfg: &MoneyConfig) -> Books {
-    let market = Market::new(people, clubs.len() as u16, model, cfg);
+pub fn startup_books(seeds: &Seeds, lens: &Lens, clubs: &[Vec<PlayerId>], active: &[Vec<PlayerId>], season: i32, model: &ValueModel, cfg: &MoneyConfig) -> Books {
+    let market = Market::new(lens, clubs.len() as u16, model, cfg);
     let mut books = Books::default();
     for (t, club) in clubs.iter().enumerate() {
         for id in club {
-            let p = &people[id].player;
+            let p = lens.player(*id);
             let c = if p.class_season > season - STARTUP_ROOKIE_CLASSES {
                 let mut c = Contract::rookie(season, cfg);
                 if active[t].contains(id) {
@@ -458,7 +464,7 @@ mod tests {
             let lg = League::new(11, clubs, games).unwrap();
             let cfg = lg.money;
             let model = ValueModel::first();
-            let market = Market::new(&lg.people, clubs, &model, &cfg);
+            let market = Market::new(&lg.lens(), clubs, &model, &cfg);
             let mut pay = Vec::new();
             let (mut rookies, mut clocked, mut lengths) = (0, 0, [0u32; 6]);
             for (t, club) in lg.clubs.iter().enumerate() {

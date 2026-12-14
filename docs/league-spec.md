@@ -719,7 +719,42 @@ B6 results (2026-12-14):
 
 **B6 open (owner):** CPU clubs trade seldom. The cause is the safe rules: both clubs must gain 10% in their own view, and neither may lose much true worth. More trades need looser rules (a larger share of mode and liking, or a larger limit), and then a greedy trader gains more.
 
-Not built in B6: the 10-season greedy-trader test with games and the win-rate rule of 7.6 item 2 (the test here has no games); the 50-season all-CPU test with games (7.6 item 1); the mode pick at the deadline (7.3 item 1); the winter trade window (7.4 item 2: it needs the separate offseason phases); "already answered this week" and the one offer a week to Nathan (7.4 item 6: all clubs are CPU clubs so far); fog pricing (7.5 item 4, with B7); the source-scan test of 7.2 item 1 (with B7); trades in the day digest chain.
+Not built in B6: the 10-season greedy-trader test with games and the win-rate rule of 7.6 item 2 (the test here has no games); the 50-season all-CPU test with games (7.6 item 1); the mode pick at the deadline (7.3 item 1); the winter trade window (7.4 item 2: it needs the separate offseason phases); "already answered this week" and the one offer a week to Nathan (7.4 item 6: all clubs are CPU clubs so far); trades in the day digest chain. (Fog pricing and the source-scan test came with B7.)
+
+**B7, built in part.**
+
+Module `scout`. Save table `exposure`; league option `fog` in `league_config`.
+
+1. **Reports (section 8).** A club's reading of a grade is a center and a half-width. The measured attributes of item 1 are exact. The half-widths are those of item 2 (10, 7, 4, 3), and a club's own organization is 40% sharper. The center is the truth plus a fixed error of at most 90% of the half-width (stream `ScoutError`, keyed by club, player and attribute), so the truth is always inside the range. Potential is a range for every attribute, measured ones included: 15 points at 18, 3 at the attribute's public peak age. The public view (club 0xFFFF) has the big-league width for every player.
+2. **Playing time.** The range narrows with a player's plate appearances or outs against a full season's (3.1 plate appearances or 3 outs for each game of his club's schedule), at each level. Seasons before the present one are stored (`exposure`, in thousandths of a full season); the present season is counted from the stats. A report is never stored.
+   - *Build rule [C]:* the players of a new league have no stats. Each has one professional season for each season since his draft class: the first is a full farm season, and on an opening-day active 26 each season after the second is a full big-league season.
+3. **General managers read reports only (7.2 item 1).** `gm` and `trade` get a player only as a `View` from a `Lens`. A test scans their source and fails if either names a type or a field that holds a true attribute. The asking prices come from the public view (6.7 item 1). Re-sign, free agency and the cut-down use the club's own reports. **Each club has its own draft board** (its scouts' reading of each prospect, half-width 10).
+4. **Fog off (item 7)** is set when the league is made (`League::with_fog`) and saved. Every reading is then the truth, for every club.
+5. **Fog pricing in trades (7.5 item 4).** A club prices a player it would get at the low end of its range.
+   - *Build rule [C], not in the spec:* **a club also prices a player of its own at the high end of its range.** The truth is inside every range, so a club then never gets less true worth than its own prices say. With the buying half alone, a trader with his own club's scouting gained in all four test leagues ($0.4M to $4.3M in three weeks). The cause: he can ask for every trade, and each "yes" shows him where a club reads its own player too low.
+6. **Command:** `sim-cli league scout --file F [--team N] --of M` prints a club's reports.
+
+B7 results (2026-12-14):
+
+- Tests: the truth is inside every range, for 5 views of every player; a report is fixed (same question, same answer; two clubs differ); more playing time narrows the range and moves the center toward the truth; **a reload changes no report**; the general managers' source names no true attribute. All 64 league tests pass. The 50-offseason test of B5 now runs with the fog on and passes: every club is under the cap with 46 contracts in every year.
+- **The greedy trader with the fog on (7.6 item 2), without games,** in four 12-club leagues, three weeks each. With his own club's scouting he lost in all four ($0.3M to $11.8M). A trader who knows the truth made 2 trades in the four leagues and gained $1.0M in all.
+- **With the fog on, CPU clubs make no trade with each other.** 30 clubs, seed 7, three weeks before opening day:
+
+| A club prices a player it buys / a player of its own | CPU trades | Trader with his own scouting | Trader who knows the truth |
+|---|---|---|---|
+| at the center / at the center (no fog pricing) | 36 | +$119.2M | +$233.6M |
+| a quarter down / at the center | 16 | +$36.6M | +$89.0M |
+| halfway down / at the center | 3 | -$15.7M | +$33.8M |
+| at the low end / at the center (the spec) | 0 | -$13.0M | +$5.8M |
+| at the low end / at the high end (built) | 0 | -$1.2M | $0 |
+
+  With no fog pricing the clubs trade on their scouts' errors: 36 trades in three weeks, and 7 clubs lose true worth. In four 12-club leagues the halfway rule let the trader with his own scouting gain in three ($3.9M, $25.0M, $4.9M; one loss of $11.1M).
+
+- Three seasons of an 8-club, 30-game league from a save with the fog on (seed 3): 765 games with the farm league, two offseasons, the save verifies. No trade in any of the three seasons. Payrolls for season 3: $60.7M to $95.3M.
+
+**B7 open (owner):** with the fog on, safe pricing stops all trades between CPU clubs (7.4 item 6 wants them). The choice is on a decision card of 2026-12-14.
+
+Not built in B7: the automatic lineup, the active 26 and the startup draft still read true values (they are the league's own code, not `gm`); a relief pitcher gets no playing time until the game has a bullpen (M6), so his range stays wide; difficulty as scouting quality (7.2 item 2); Nathan's report screens (B9); a screen rule for a potential shown below the present grade.
 
 **B0 exit gate (section 4.4):** results in [docs/calibration/2026-12-14-league-b0-gate.md](calibration/2026-12-14-league-b0-gate.md).
 

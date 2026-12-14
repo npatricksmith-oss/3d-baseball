@@ -211,12 +211,15 @@ CREATE TABLE dead_money (team_id INTEGER NOT NULL REFERENCES team(id), season IN
 CREATE TABLE pool_ask (player_id INTEGER PRIMARY KEY REFERENCES player(id), ask INTEGER NOT NULL) WITHOUT ROWID;
 CREATE TABLE trade (season INTEGER NOT NULL, ord INTEGER NOT NULL, day INTEGER NOT NULL, team_a INTEGER NOT NULL, team_b INTEGER NOT NULL, a_gives TEXT NOT NULL, b_gives TEXT NOT NULL, cut TEXT NOT NULL, signed TEXT NOT NULL, PRIMARY KEY (season, ord)) WITHOUT ROWID;
 CREATE TABLE gm_state (team_id INTEGER PRIMARY KEY REFERENCES team(id), personality INTEGER NOT NULL, mode INTEGER NOT NULL) WITHOUT ROWID;
+-- League-spec section 8: each player's playing time before the present season, in thousandths of a full
+-- season. A scouting report is derived from it; no report is stored.
+CREATE TABLE exposure (player_id INTEGER PRIMARY KEY REFERENCES player(id), farm INTEGER NOT NULL, big INTEGER NOT NULL) WITHOUT ROWID;
 ";
 
 /// The tables of the full-state digest, in hashing order (§9.8 item 1: every table but
 /// `meta`, `schema_migrations` and `save_log`).
-const DIGEST_TABLES: [&str; 21] =
-    ["league_config", "league_state", "team", "player", "player_blueprint", "player_attr", "roster_slot", "team_orders", "schedule_series", "schedule_game", "schedule_info", "playoff_series", "game_result", "game_log", "day_commit", "season_history", "contract", "dead_money", "pool_ask", "gm_state", "trade"];
+const DIGEST_TABLES: [&str; 22] =
+    ["league_config", "league_state", "team", "player", "player_blueprint", "player_attr", "roster_slot", "team_orders", "schedule_series", "schedule_game", "schedule_info", "playoff_series", "game_result", "game_log", "day_commit", "season_history", "contract", "dead_money", "pool_ask", "gm_state", "trade", "exposure"];
 
 /// An open league save.
 pub struct Save {
@@ -343,7 +346,10 @@ fn write_rosters(tx: &rusqlite::Transaction, league: &League) -> Result<(), Save
 
 /// Contracts, dead money, the pool's asks and the general managers: replaces what is stored.
 fn write_books(tx: &rusqlite::Transaction, league: &League) -> Result<(), SaveError> {
-    tx.execute_batch("DELETE FROM contract; DELETE FROM dead_money; DELETE FROM pool_ask; DELETE FROM gm_state;")?;
+    tx.execute_batch("DELETE FROM contract; DELETE FROM dead_money; DELETE FROM pool_ask; DELETE FROM gm_state; DELETE FROM exposure;")?;
+    for (id, e) in &league.exposure {
+        tx.execute("INSERT INTO exposure VALUES (?1, ?2, ?3)", params![id, e.farm, e.big])?;
+    }
     for (id, c) in &league.books.contracts {
         tx.execute("INSERT INTO contract VALUES (?1, ?2, ?3, ?4, ?5, ?6)", params![id, c.salary, c.first, c.years, c.rookie, c.clock_start])?;
     }
@@ -514,7 +520,7 @@ impl Save {
         tx.execute("INSERT INTO meta VALUES ('schema_version', ?1)", params![SCHEMA_VERSION.to_string()])?;
         tx.execute("INSERT INTO schema_migrations VALUES (?1, datetime('now'))", params![SCHEMA_VERSION])?;
         tx.execute("INSERT INTO save_log (at, what) VALUES (datetime('now'), 'created')", [])?;
-        for (k, v) in [("league_seed_low", (league.seeds.league_seed & 0xFFFF_FFFF) as i64), ("league_seed_high", (league.seeds.league_seed >> 32) as i64), ("clubs", league.teams.len() as i64), ("games", league.games_each as i64)] {
+        for (k, v) in [("league_seed_low", (league.seeds.league_seed & 0xFFFF_FFFF) as i64), ("league_seed_high", (league.seeds.league_seed >> 32) as i64), ("clubs", league.teams.len() as i64), ("games", league.games_each as i64), ("fog", league.fog.on as i64)] {
             tx.execute("INSERT INTO league_config VALUES (?1, ?2)", params![k, v])?;
         }
         tx.execute("INSERT INTO league_state VALUES (1, ?1, 0, 0, 0, NULL, ?2)", params![league.season, league.next_player_id])?;
@@ -600,7 +606,18 @@ impl Save {
         // The farm clubs' lineups follow from the rosters (they are automatic so far).
         let farm = Farm { schedule: read_schedule(&conn, season, n as u16, true)?, lineups: farm_lineups(&people, &clubs, &active, &crate::value::ValueModel::first()), turn: vec![0; n], games: Vec::new(), records: vec![ClubRecord::default(); n], stats: Stats::default() };
         let (books, gms) = read_books(&conn, n)?;
+        let mut exposure = BTreeMap::new();
+        {
+            let mut q = conn.prepare("SELECT player_id, farm, big FROM exposure ORDER BY player_id")?;
+            for row in q.query_map([], |r| Ok((r.get::<_, PlayerId>(0)?, crate::scout::Exposure { farm: r.get(1)?, big: r.get(2)? })))? {
+                let (id, e) = row?;
+                exposure.insert(id, e);
+            }
+        }
+        let fog = crate::scout::FogConfig { on: config("fog")? != 0, ..Default::default() };
         let mut league = League {
+            fog,
+            exposure,
             books,
             money: crate::money::MoneyConfig::default(),
             debuts: Vec::new(),
@@ -1119,7 +1136,7 @@ mod tests {
     #[test]
     fn trades_are_saved() {
         let path = temp("trade");
-        let mut league = League::new(7, 12, 12).unwrap();
+        let mut league = League::with_fog(7, 12, 12, crate::scout::FogConfig::off()).unwrap();
         let mut save = Save::create(&path, &league).unwrap();
         assert!(save.advance_day(&mut league, 4).unwrap());
         let cpu = league.trades.len();
@@ -1141,6 +1158,7 @@ mod tests {
         assert_eq!(save.state_digest().unwrap(), chain);
         save.close().unwrap();
         let (mut save, mut l) = Save::open(&path).unwrap();
+        assert!(!l.fog.on);
         assert_eq!(l.trades, league.trades);
         assert_eq!(l.clubs, league.clubs);
         assert_eq!(l.active, league.active);
@@ -1153,6 +1171,39 @@ mod tests {
         assert!(save.advance_day(&mut l, 4).unwrap());
         assert!(league.play_day(4));
         assert_eq!(l.digest(), league.digest());
+    }
+
+    /// The B7 test "reload changes nothing" (league-spec §8 item 5): after a close and an
+    /// open every club's report on every player is the same, range and center. Nothing of a
+    /// report is stored; the playing time it follows is.
+    #[test]
+    fn scouting_reports_are_the_same_after_a_reload() {
+        use crate::attr::Attr;
+        let path = temp("scout");
+        let mut league = League::new(6, 2, 3).unwrap();
+        let mut save = Save::create(&path, &league).unwrap();
+        assert!(save.advance_day(&mut league, 4).unwrap());
+        assert!(save.advance_day(&mut league, 4).unwrap());
+        save.close().unwrap();
+        let (_, l) = Save::open(&path).unwrap();
+        assert!(l.fog.on && l.fog == league.fog);
+        assert_eq!(l.exposure, league.exposure);
+        assert!(!l.exposure.is_empty());
+        let (a, b) = (league.lens(), l.lens());
+        let mut ranges = 0;
+        for id in league.people.keys() {
+            for team in [0, 1, crate::scout::PUBLIC] {
+                for attr in Attr::ALL {
+                    assert_eq!(a.reading(team, *id, attr), b.reading(team, *id, attr));
+                    assert_eq!(a.potential(team, *id, attr), b.potential(team, *id, attr));
+                    ranges += (a.reading(team, *id, attr).half > 0.0) as u32;
+                }
+            }
+        }
+        assert!(ranges > 1000);
+        // Two days of games have narrowed the range of a player who played.
+        let before = crate::scout::Lens::new(&league.people, &league.clubs, league.exposure.clone(), league.seeds.stream(), league.fog, 1);
+        assert!(league.people.keys().any(|id| a.reading(1, *id, Attr::Command).half < before.reading(1, *id, Attr::Command).half));
     }
 
     /// Damage is found: a changed result breaks the day's digest, a changed log breaks the

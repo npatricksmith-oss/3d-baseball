@@ -262,6 +262,10 @@ pub struct League {
     /// (for the save to take; not part of the league's state).
     pub trades: Vec<crate::trade::TradeRecord>,
     pub day_trades: Vec<crate::trade::TradeRecord>,
+    /// The scouting fog (league-spec §8): its numbers (`on`: the league option of item 7),
+    /// and each player's playing time before this season, in thousandths of a full season.
+    pub fog: crate::scout::FogConfig,
+    pub exposure: BTreeMap<PlayerId, crate::scout::Exposure>,
 }
 
 /// A game to play.
@@ -305,10 +309,50 @@ pub fn lines_from_log(log: &[u8], starters: [PlayerId; 2], runs: [u16; 2]) -> Re
 }
 
 impl League {
+    /// Each player's playing time in this season so far, at each level (league-spec §8 item
+    /// 2): his plate appearances or outs against a full season's.
+    pub fn played(&self) -> BTreeMap<PlayerId, crate::scout::Exposure> {
+        let teams = self.teams.len().max(1);
+        let farm_games = (2 * self.farm.schedule.games.len() / teams) as u32;
+        let mut out: BTreeMap<PlayerId, crate::scout::Exposure> = BTreeMap::new();
+        for (stats, games, big) in [(&self.stats, self.games_each as u32, true), (&self.farm.stats, farm_games, false)] {
+            let ids: std::collections::BTreeSet<PlayerId> = stats.bat.keys().chain(stats.pit.keys()).copied().collect();
+            for id in ids {
+                let share = self.fog.share(stats.bat.get(&id).map_or(0, |b| b.pa), stats.pit.get(&id).map_or(0, |p| p.outs), games);
+                let e = out.entry(id).or_default();
+                if big { e.big = share } else { e.farm = share }
+            }
+        }
+        out
+    }
+
+    /// The clubs' scouting at this moment (league-spec §8). The general managers see the
+    /// players only through it.
+    pub fn lens(&self) -> crate::scout::Lens<'_> {
+        let mut exposure = self.exposure.clone();
+        for (id, e) in self.played() {
+            let x = exposure.entry(id).or_default();
+            *x = x.plus(e);
+        }
+        crate::scout::Lens::new(&self.people, &self.clubs, exposure, self.seeds.stream(), self.fog, self.season)
+    }
+
+    /// The trading floor with the truth in place of the scouting reports: the measure of
+    /// who won a trade (league-spec §7.6 item 2). No general manager gets it.
+    pub fn true_floor(&self) -> crate::trade::Floor<'_> {
+        self.floor_with(crate::scout::Lens::truth(&self.people, self.season))
+    }
+
     /// A new league in its first season: the startup history and draft, automatic lineups
     /// and the schedule. Thirty clubs play the 162-game schedule; another (even) number plays
     /// `games` games each as a small test league (league-spec §2.1 item 1).
     pub fn new(league_seed: u64, clubs: u16, games: u16) -> Result<League, ScheduleError> {
+        Self::with_fog(league_seed, clubs, games, crate::scout::FogConfig::default())
+    }
+
+    /// A new league with the fog's numbers given (league-spec §8 item 7: the fog off is a
+    /// league option, set when the league is made).
+    pub fn with_fog(league_seed: u64, clubs: u16, games: u16, fog: crate::scout::FogConfig) -> Result<League, ScheduleError> {
         let seeds = Seeds::new(league_seed);
         let model = ValueModel::first();
         let season = 1;
@@ -326,9 +370,12 @@ impl League {
         let n = clubs as usize;
         let farm = Farm::new(&seeds, season, schedule.days, &s.people, &club_ids, &active, &model)?;
         let money = crate::money::MoneyConfig::default();
-        let books = crate::money::startup_books(&seeds, &s.people, &club_ids, &active, season, &model, &money);
+        let exposure = crate::scout::startup_exposure(&s.people, &active, season);
+        let books = crate::money::startup_books(&seeds, &crate::scout::Lens::new(&s.people, &club_ids, exposure.clone(), seeds.stream(), fog, season), &club_ids, &active, season, &model, &money);
         let gms = crate::gm::personalities(seeds.stream(), clubs).into_iter().map(|personality| crate::gm::Gm { personality, mode: crate::gm::Mode::Balanced }).collect();
         Ok(League {
+            fog,
+            exposure,
             books,
             money,
             gms,
@@ -739,6 +786,12 @@ impl League {
         for g in &self.gms {
             e.u8(g.personality as u8);
             e.u8(g.mode as u8);
+        }
+        e.u8(self.fog.on as u8);
+        for (id, x) in &self.exposure {
+            e.u32(*id);
+            e.u32(x.farm);
+            e.u32(x.big);
         }
         e.digest()
     }

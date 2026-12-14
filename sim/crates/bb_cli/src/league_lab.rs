@@ -38,6 +38,9 @@ enum LeagueCmd {
     Status(FileArgs),
     /// Check a save: SQLite's checks, every log against its digest, the digest chain.
     Verify(FileArgs),
+    /// Print one club's scouting reports on the players of a club (league-spec §8; build
+    /// step B7): each grade with its range, and the potential.
+    Scout(ScoutArgs),
 }
 
 #[derive(Args)]
@@ -71,6 +74,21 @@ pub struct AdvanceArgs {
 pub struct FileArgs {
     #[arg(long)]
     file: std::path::PathBuf,
+}
+
+#[derive(Args)]
+pub struct ScoutArgs {
+    #[arg(long)]
+    file: std::path::PathBuf,
+    /// The club whose scouts report (a number from 0; leave out for the public view).
+    #[arg(long)]
+    team: Option<u16>,
+    /// The club whose players are shown.
+    #[arg(long, default_value_t = 0)]
+    of: u16,
+    /// How many players to show (the club's best by the report first).
+    #[arg(long, default_value_t = 12)]
+    players: usize,
 }
 
 #[derive(Args)]
@@ -161,6 +179,7 @@ pub fn run(a: LeagueArgs) {
         LeagueCmd::Advance(x) => advance(x),
         LeagueCmd::Status(x) => status(x),
         LeagueCmd::Verify(x) => verify(x),
+        LeagueCmd::Scout(x) => scout(x),
     }
 }
 
@@ -678,6 +697,33 @@ fn status(a: FileArgs) {
             println!("\nseason digest {}; day chain {}", &l.digest().to_hex()[..16], save.chain().iter().take(8).map(|b| format!("{b:02x}")).collect::<String>());
         }
         Err(e) => println!("{e}"),
+    }
+}
+
+/// One club's scouting reports on another club's players.
+fn scout(a: ScoutArgs) {
+    use bb_league::attr::Attr;
+    let (_, l) = match bb_league::save::Save::open(&a.file) {
+        Ok(x) => x,
+        Err(e) => return println!("{e}"),
+    };
+    let Some(club) = l.clubs.get(a.of as usize) else { return println!("no club {}", a.of) };
+    let team = a.team.unwrap_or(bb_league::scout::PUBLIC);
+    if a.team.is_some_and(|t| t as usize >= l.teams.len()) {
+        return println!("no club {team}");
+    }
+    let (lens, model) = (l.lens(), ValueModel::first());
+    let who = if team == bb_league::scout::PUBLIC { "the public view".to_string() } else { format!("the scouts of {}", l.teams[team as usize].name()) };
+    println!("{} as {who} see them (fog {}). A grade is shown as center (low-high); a measured value is exact.", l.teams[a.of as usize].name(), if l.fog.on { "on" } else { "off" });
+    let mut ids: Vec<u32> = club.clone();
+    ids.sort_by(|x, y| lens.view(team, *y).value(&model).total_cmp(&lens.view(team, *x).value(&model)).then(x.cmp(y)));
+    for id in ids.iter().take(a.players) {
+        let p = lens.player(*id);
+        let shown: &[Attr] = if p.role.is_pitcher() { &[Attr::ArmSpeed, Attr::Command, Attr::PitchCraft, Attr::Stamina] } else { &[Attr::BatSpeed, Attr::Speed, Attr::BatControl, Attr::Vision, Attr::Discipline, Attr::Hands] };
+        println!("  {:<22} {:?}, {}", p.full_name(), p.role, p.age(l.season));
+        for attr in shown {
+            println!("    {:<12} now {:<12} potential {}", attr.name(), lens.reading(team, *id, *attr).show(), lens.potential(team, *id, *attr).show());
+        }
     }
 }
 
