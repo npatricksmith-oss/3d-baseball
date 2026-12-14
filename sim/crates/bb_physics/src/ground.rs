@@ -261,6 +261,26 @@ impl Field {
         [fence, back, side, taper]
     }
 
+    /// A lower bound of the least distance [`Field::pieces_for`] gives at (x, y), at a fraction
+    /// of its cost (no fence angle): the fence is taken at its nearest distance over all
+    /// angles, the other pieces as they are, less a margin (1 µm) far above the rounding of
+    /// either form. For a caller that needs the exact distance only near a wall: where this
+    /// bound already answers its question, the exact value would answer it the same way.
+    pub fn clearance_at_least(&self, x: f64, y: f64, r_wall: f64, r_fence: f64) -> f64 {
+        let r2 = core::f64::consts::SQRT_2;
+        let xa = x.abs();
+        let s = (xa + y) / r2;
+        let c = (xa - y) / r2;
+        let fence = self.fence_cf.min(self.fence_lf).min(self.fence_rf) - m::sqrt(x * x + y * y) - r_fence;
+        let back = y + self.backstop_m - r_wall;
+        let side = self.foul_clear_m - c - r_wall;
+        let s_pole = if x < 0.0 { self.fence_lf } else { self.fence_rf };
+        let k = self.foul_clear_m / (s_pole - self.foul_taper_m);
+        let taper_d = (k * (s_pole - s) - c) / m::sqrt(1.0 + k * k) - r_wall;
+        let taper = if -c > taper_d { -c } else { taper_d };
+        fence.min(back).min(side).min(taper) - 1e-6
+    }
+
     /// The boundary piece a ball of radius `r` centered at (x, y) is nearest to touching, and
     /// its clearance (≥ 0 inside the field). A ball meets a wall when its center comes within
     /// `r` of the plane. The outfield fence measures clearance from the ball's center to
@@ -646,32 +666,43 @@ pub fn roll_from(field: &Field, r0: Vec3, vh: Vec3, less: f64, t: f64, r: f64, a
         let dir = vh.normalized();
         let t_rest = roll_stop_time(sp, decel, drag, air);
         let pos = |dt: f64| r0 + dir * roll_at(sp, decel, drag, air, dt).0;
-        let beyond = |p: Vec3| field.ball_clearance(p.x, p.y, r).dist < 0.0;
+        // (The cheap bound first: inside it, the exact clearance is positive too.)
+        let beyond = |p: Vec3| field.clearance_at_least(p.x, p.y, r, 0.0) <= 0.0 && field.ball_clearance(p.x, p.y, r).dist < 0.0;
         let grass = |p: Vec3| !field.dirt_at(p.x, p.y);
         let on_grass = grass(r0);
         // Where it leaves this surface or the field, whichever is first: sampled at equal
         // steps of time, at most twice `ROLL_PROBE_M` of path apart (less than a base path's
         // width), then bisected.
         let reach = roll_at(sp, decel, drag, air, t_rest).0;
-        let first_exit = |stop: &dyn Fn(Vec3) -> bool| -> Option<f64> {
-            let n = ((reach / ROLL_PROBE_M).ceil() as usize).clamp(64, 2000);
-            let mut prev = 0.0;
-            for i in 1..=n {
-                let dt = t_rest * i as f64 / n as f64;
-                if stop(pos(dt)) {
-                    let (mut lo, mut hi) = (prev, dt);
-                    for _ in 0..40 {
-                        let mid = 0.5 * (lo + hi);
-                        if stop(pos(mid)) { hi = mid } else { lo = mid }
-                    }
-                    return Some(hi);
-                }
-                prev = dt;
+        // One pass finds both exits: each probe point is used for the wall and for the edge.
+        // The pass ends at the first step where either is met; an exit that would be met only
+        // at a later step is later than the one found, and the choice below does not need it.
+        let bisect = |stop: &dyn Fn(Vec3) -> bool, lo: f64, hi: f64| -> f64 {
+            let (mut lo, mut hi) = (lo, hi);
+            for _ in 0..40 {
+                let mid = 0.5 * (lo + hi);
+                if stop(pos(mid)) { hi = mid } else { lo = mid }
             }
-            None
+            hi
         };
-        let wall = first_exit(&|p| beyond(p));
-        let edge = first_exit(&|p| grass(p) != on_grass);
+        let (mut wall, mut edge) = (None, None);
+        let n = ((reach / ROLL_PROBE_M).ceil() as usize).clamp(64, 2000);
+        let mut prev = 0.0;
+        for i in 1..=n {
+            let dt = t_rest * i as f64 / n as f64;
+            let p = pos(dt);
+            let (at_wall, at_edge) = (beyond(p), grass(p) != on_grass);
+            if at_wall {
+                wall = Some(bisect(&|p| beyond(p), prev, dt));
+            }
+            if at_edge {
+                edge = Some(bisect(&|p| grass(p) != on_grass, prev, dt));
+            }
+            if at_wall || at_edge {
+                break;
+            }
+            prev = dt;
+        }
         match (wall, edge) {
             (Some(hi), e) if e.is_none_or(|e| hi <= e) => {
                 // Rolling into a dugout, it leaves the field (physics-spec §9.5).
@@ -776,7 +807,7 @@ pub fn batted_path(env: &FlightEnv, field: &Field, s0: BallState, t0: f64, tilts
 /// [`batted_path`] with an explicit flight step (agents' internal predictions use a coarser
 /// step than the world).
 pub fn batted_path_dt(env: &FlightEnv, field: &Field, s0: BallState, t0: f64, dt: f64, tilts: impl FnMut(u32, &Surface) -> (f64, f64)) -> BallPath {
-    path_dt(env, field, s0, t0, dt, true, tilts)
+    path_dt(env, field, s0, t0, dt, true, false, tilts)
 }
 
 /// A player's own prediction of a ball's path ([`batted_path_dt`] as he believes it goes): the
@@ -785,10 +816,18 @@ pub fn batted_path_dt(env: &FlightEnv, field: &Field, s0: BallState, t0: f64, dt
 /// ball to roll on at the speed he sees and corrects from his next looks, as before the slide
 /// was built (agent-models §5.1).
 pub fn believed_path(env: &FlightEnv, field: &Field, s0: BallState, t0: f64, dt: f64, tilts: impl FnMut(u32, &Surface) -> (f64, f64)) -> BallPath {
-    path_dt(env, field, s0, t0, dt, false, tilts)
+    path_dt(env, field, s0, t0, dt, false, false, tilts)
 }
 
-fn path_dt(env: &FlightEnv, field: &Field, s0: BallState, t0: f64, dt: f64, slides: bool, mut tilts: impl FnMut(u32, &Surface) -> (f64, f64)) -> BallPath {
+/// [`believed_path`] with no roughness, stopped at the ball's first bounce: the same path up
+/// to there, bit for bit, without the later bounces and the roll. For a caller that needs
+/// only where the ball first comes down (`first_bounce`, or the path's end when it leaves
+/// the field first); it costs a fraction of the whole path.
+pub fn believed_path_to_first_bounce(env: &FlightEnv, field: &Field, s0: BallState, t0: f64, dt: f64) -> BallPath {
+    path_dt(env, field, s0, t0, dt, false, true, |_, _| (0.0, 0.0))
+}
+
+fn path_dt(env: &FlightEnv, field: &Field, s0: BallState, t0: f64, dt: f64, slides: bool, to_first_bounce: bool, mut tilts: impl FnMut(u32, &Surface) -> (f64, f64)) -> BallPath {
     let mut segs = Vec::new();
     let mut bounces = Vec::new();
     let mut walls = Vec::new();
@@ -818,6 +857,9 @@ fn path_dt(env: &FlightEnv, field: &Field, s0: BallState, t0: f64, dt: f64, slid
                 bounces.push((last.t, last.s.r.x, last.s.r.y));
                 let surf = field.surface_at(last.s.r.x, last.s.r.y);
                 segs.push(Segment::Flight { tr, end: SegmentEnd::Ground });
+                if to_first_bounce {
+                    return BallPath { segments: segs, bounces, walls };
+                }
                 let nb = bounce(env, last.s, &surf, tilts(k, &surf));
                 t = last.t;
                 if nb.v.z < ROLL_VZ {
