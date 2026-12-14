@@ -86,11 +86,23 @@ Check: 42 three-game, 8 four-game and 2 two-game series is 126 + 32 + 4 = 162 ga
 
 **Home games, 81 each:** division 26 (7 home against two rivals, 6 against two), six-game clubs 18, seven-game clubs 14, interleague 23 (7 three-game series plus one two-game). Orientations come from an Euler tour of each opponent graph (every vertex has even degree). Each season everything reverses and the four seven-game clubs rotate. Rivals stay fixed.
 
-**Build method [Proposed].** Treat the season as 52 rounds. In each round every team is in one series: a perfect matching of 30 teams. A league has 15 teams, so each round needs an odd number of interleague series. A round lasts 3 or 4 days: a four-game series needs a 4-day round, and a shorter series in a longer round gives both teams an off day. Several rounds are 4 days long (the league has 120 four-game series). About 20 league-wide off days go between rounds, giving 22 to 24 off days per team [E] over about 185 days, early April to late September.
+**Build method (built 2026-12-14, `bb_league::schedule`).** The season is 52 rounds. In each round every team is in one series: a perfect matching of 30 teams. A league has 15 teams, so each round needs an odd number of interleague series. The 52 rounds are:
+
+| Rounds | In each league | Interleague series in the round |
+| :--- | :--- | :--- |
+| 20 division rounds | each division plays two series and one club is left over | 3: the left-over clubs of a division play the left-over clubs of the division that holds their rivals |
+| 30 league rounds | two divisions play each other, club against club; the third is free | 5: the two free divisions play each other |
+| 2 rival rounds | none | 15: every club plays its rival, two games |
+
+A club is left over in four division rounds (it meets the four clubs of its rival's division that are not its rival) and its division is free in ten league rounds (it meets the ten clubs of the other two divisions): 14 interleague series, plus the rival twice. Five division rounds and six league rounds hold all 120 four-game series and are four days long; in them a three-game series has an off day at the end. The other 39 rounds are three days and the rival rounds two: 165 days of play. Twenty league-wide off days go between rounds, evenly, so the season is **185 days and every club has 23 off days**. The module header has the full design.
+
+- **Rivals must keep divisions together [C, build rule]:** the rivals of one division must all be in one division of the other league (any one). The data of section 2.1 does this. Rivals can be edited inside that rule; the generator refuses other pairings.
+- **Order of rounds:** drawn from `ScheduleBuild` so that no two clubs meet in rounds next to each other and no club has more than four series in a row at home or away [C]. Three in a row was tried and no order was found in 20,000 attempts for some seeds.
+- **Small leagues** (2.1 item 1) play a repeated round robin of three-game series (`small_season`).
 
 1. The generator is deterministic: stream `ScheduleBuild` plus an attempt number, first valid attempt wins.
-2. **The validator is the specification.** Valid means: 162 games and 81 home per team; exact counts per opponent group; never two games in a day; at most 13 days in a row [E]; 22 to 24 off days [E]; an odd interleague count in every round; balanced home and away per group.
-3. Tests: 20 seeds pass; one seed gives the same schedule hash everywhere. The schedule is stored once made and never recomputed.
+2. **The validator is the specification.** Valid means: 162 games and 81 home per team; exact counts per opponent group; never two games in a day; at most 13 days in a row [E]; 22 to 24 off days [E]; an odd interleague count in every round; balanced home and away per group. *Added in the build [C]:* the series lengths of each pair (3+3+3+4, 3+3, 3+4, 3, 2+2) with half hosted by each club; two seven-game clubs in each other division; one series for every club in every round; no two clubs in rounds next to each other; at most four series in a row at home or away.
+3. Tests: 20 seeds pass (the most attempts a seed needed was 35); one seed gives the same schedule hash everywhere. The schedule is stored once made and never recomputed. `sim-cli league schedule --seed N --club K` prints one.
 
 ### 2.3 Season phases
 
@@ -594,7 +606,7 @@ Not settled by Nathan's decisions. Recommendations are mine.
 
 1. *(Settled: L22.)*
 2. **Log retention (L17).** (A) One file, keep everything; (B) drop logs older than N seasons, keeping box scores and season lines; (C) logs in a sibling file. **Recommend A until the first measured season (B2),** then A or C.
-3. **Schedule build risk (L3).** The 2-3-4 game mix is harder to build than all 3-game series. (A) Generate with the validator and retry; (B) fall back to an all-3-game template (60, 60 and 42 games, 14 of 15 interleague clubs). **Recommend A**, and ask Nathan before taking B.
+3. *(Settled in B1, 2026-12-14: option A works. The 2-3-4 mix is built by construction and the order of rounds by retry; section 2.2.)*
 4. *(Settled: L27.)*
 5. *(Settled: L26.)*
 6. *(Settled in B0, 2026-12-14: the cap, section 4.3 item 2.)*

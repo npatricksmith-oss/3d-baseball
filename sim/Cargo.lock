@@ -532,6 +532,7 @@ dependencies = [
  "bb_game",
  "bb_math",
  "bb_observe",
+ "bb_stats",
  "blake3",
 ]
 

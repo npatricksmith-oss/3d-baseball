@@ -26,6 +26,38 @@ enum LeagueCmd {
     /// "More is never worse" with varied players (league-spec §4.4 item 3; PLAN §13.2): raise
     /// one attribute of one side and replay the same games.
     More(MoreArgs),
+    /// Make a season's schedule and check it (league-spec §2.2).
+    Schedule(ScheduleArgs),
+    /// Play a season and the playoffs (league-spec §2.3, §2.4; build step B1).
+    Season(SeasonArgs),
+}
+
+#[derive(Args)]
+pub struct ScheduleArgs {
+    #[arg(long, default_value_t = 1)]
+    seed: u64,
+    #[arg(long, default_value_t = 1)]
+    season: i32,
+    /// Print this club's schedule (index from 0).
+    #[arg(long)]
+    club: Option<u16>,
+}
+
+#[derive(Args)]
+pub struct SeasonArgs {
+    #[arg(long, default_value_t = 1)]
+    seed: u64,
+    /// Clubs: 30 plays the full 162-game schedule; another even number is a small test league.
+    #[arg(long, default_value_t = 30)]
+    teams: u16,
+    /// Games for each club (a small league).
+    #[arg(long, default_value_t = 162)]
+    games: u16,
+    /// Stop after this league day (default: play the season and the playoffs).
+    #[arg(long)]
+    days: Option<u16>,
+    #[arg(long)]
+    threads: Option<usize>,
 }
 
 #[derive(Args)]
@@ -79,6 +111,8 @@ pub fn run(a: LeagueArgs) {
         LeagueCmd::Startup(s) => startup_report(s),
         LeagueCmd::Gate(g) => gate(g),
         LeagueCmd::More(m) => more(m),
+        LeagueCmd::Schedule(x) => schedule(x),
+        LeagueCmd::Season(x) => season(x),
     }
 }
 
@@ -183,32 +217,10 @@ impl Summary {
     }
 }
 
-/// Run `f` over `jobs` on `threads` workers; the results are in job order whatever the timing.
-fn par_map<J: Sync, R: Send>(jobs: &[J], threads: usize, f: impl Fn(&J) -> R + Sync) -> Vec<R> {
-    let next = std::sync::atomic::AtomicUsize::new(0);
-    let mut out: Vec<(usize, R)> = std::thread::scope(|s| {
-        let hs: Vec<_> = (0..threads.max(1))
-            .map(|_| {
-                s.spawn(|| {
-                    let mut mine = Vec::new();
-                    loop {
-                        let i = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-                        if i >= jobs.len() {
-                            return mine;
-                        }
-                        mine.push((i, f(&jobs[i])));
-                    }
-                })
-            })
-            .collect();
-        hs.into_iter().flat_map(|h| h.join().unwrap()).collect()
-    });
-    out.sort_by_key(|x| x.0);
-    out.into_iter().map(|x| x.1).collect()
-}
+use bb_league::runner::par_map;
 
 fn threads(n: Option<usize>) -> usize {
-    n.unwrap_or_else(|| std::thread::available_parallelism().map_or(4, |x| x.get()))
+    n.unwrap_or_else(bb_league::runner::all_threads)
 }
 
 /// One lab game: who plays whom, and each side's starter.
@@ -375,4 +387,97 @@ fn more(a: MoreArgs) {
     }
     println!("{}", if worse == 0 { "no attribute made its side clearly worse" } else { "AT LEAST ONE ATTRIBUTE MADE ITS SIDE WORSE" });
     println!("time {:.0} s wall on {} threads", t0.elapsed().as_secs_f64(), n_threads);
+}
+
+fn schedule(a: ScheduleArgs) {
+    use bb_league::schedule::{full_season, validate_full};
+    let teams = bb_league::teams::default_teams();
+    let t0 = std::time::Instant::now();
+    let s = match full_season(&teams, &Seeds::new(a.seed), a.season) {
+        Ok(s) => s,
+        Err(e) => {
+            println!("no schedule: {e:?}");
+            return;
+        }
+    };
+    println!("league seed {}, season {}: {} games in {} series and {} rounds over {} days (attempt {}); hash {}", a.seed, a.season, s.games.len(), s.series.len(), s.rounds, s.days, s.attempt + 1, &s.digest().to_hex()[..16]);
+    match validate_full(&s, &teams) {
+        Ok(()) => println!("the validator passes it"),
+        Err(f) => println!("THE VALIDATOR FINDS {} FAULTS: {:?}", f.len(), &f[..f.len().min(10)]),
+    }
+    let by_len = |n: u8| s.series.iter().filter(|x| x.games == n).count();
+    println!("series of 2, 3 and 4 games: {}, {}, {}; busiest day {} games; days with no game {}", by_len(2), by_len(3), by_len(4), (1..=s.days).map(|d| s.games_on(d).len()).max().unwrap_or(0), (1..=s.days).filter(|d| s.games_on(*d).is_empty()).count());
+    if let Some(c) = a.club.filter(|c| (*c as usize) < teams.len()) {
+        println!("\n{}:", teams[c as usize].name());
+        for x in s.series.iter().filter(|x| x.home == c || x.away == c) {
+            let (at, other) = if x.home == c { ("v ", x.away) } else { ("at", x.home) };
+            println!("  days {:>3}–{:<3} {} {:<28} {} games", x.first_day, x.first_day + x.games as u16 - 1, at, teams[other as usize].name(), x.games);
+        }
+    }
+    println!("time {:.0} ms", t0.elapsed().as_secs_f64() * 1e3);
+}
+
+fn season(a: SeasonArgs) {
+    use bb_league::season::League;
+    let t0 = std::time::Instant::now();
+    let n_threads = threads(a.threads);
+    let mut l = match League::new(a.seed, a.teams, a.games) {
+        Ok(l) => l,
+        Err(e) => {
+            println!("no league: {e:?}");
+            return;
+        }
+    };
+    println!("league seed {}: {} clubs, {} games on the schedule over {} days; set up in {:.1} s", a.seed, l.teams.len(), l.schedule.games.len(), l.schedule.days, t0.elapsed().as_secs_f64());
+    let t1 = std::time::Instant::now();
+    match a.days {
+        Some(d) => {
+            while l.day < d && l.play_day(n_threads) {}
+        }
+        None => l.play_out(n_threads),
+    }
+    let el = t1.elapsed().as_secs_f64();
+    let played = l.games.len().max(1) as f64;
+    println!("played {} games to league day {} in {:.0} s on {} threads: {:.0} ms a game on one core; mean log {:.0} bytes", l.games.len(), l.day, el, n_threads, el * 1e3 * n_threads as f64 / played, l.games.iter().map(|g| g.log_bytes as f64).sum::<f64>() / played);
+    println!("\nStandings");
+    for (lg, dv, clubs) in l.standings() {
+        if l.teams.len() == 30 {
+            println!("{} {}", bb_league::teams::LEAGUE_NAMES[lg as usize], bb_league::teams::DIVISION_NAMES[dv as usize]);
+        }
+        println!("  {:<26}{:>4}{:>4}{:>7}{:>6}{:>6}{:>8}", "", "W", "L", "Pct", "RS", "RA", "Home");
+        for c in clubs {
+            let r = &l.records[c as usize];
+            println!("  {:<26}{:>4}{:>4}{:>7.3}{:>6}{:>6}{:>5}-{}", l.teams[c as usize].name(), r.w, r.l, r.pct(), r.rs, r.ra, r.home_w, r.home_l);
+        }
+    }
+    let games: u32 = l.records.iter().map(|r| r.w + r.l).sum::<u32>() / 2;
+    let (pa, k, bb, hr, runs) = l.stats.bat.values().fold((0u32, 0u32, 0u32, 0u32, 0u32), |x, b| (x.0 + b.pa, x.1 + b.k, x.2 + b.bb, x.3 + b.hr, x.4 + b.runs));
+    println!("\nLeague: {:.2} runs a team a game, K {:.1}%, BB {:.1}%, HR {:.2} a team a game, batting average {:.3}", runs as f64 / (2.0 * games.max(1) as f64), 100.0 * k as f64 / pa.max(1) as f64, 100.0 * bb as f64 / pa.max(1) as f64, hr as f64 / (2.0 * games.max(1) as f64), l.stats.bat.values().map(|b| b.h).sum::<u32>() as f64 / l.stats.bat.values().map(|b| b.ab).sum::<u32>().max(1) as f64);
+    let club_of: std::collections::BTreeMap<u32, usize> = l.clubs.iter().enumerate().flat_map(|(c, ids)| ids.iter().map(move |id| (*id, c))).collect();
+    let who = |id: &u32| format!("{} ({})", l.people[id].player.full_name(), l.teams[club_of[id]].abbr);
+    let team_games = l.records.iter().map(|r| r.w + r.l).max().unwrap_or(0);
+    let qualified: Vec<(&u32, &bb_league::season::BatStat)> = l.stats.bat.iter().filter(|(_, b)| b.pa as f64 >= 3.1 * team_games as f64).collect();
+    let top = |title: &str, mut v: Vec<(String, f64)>, digits: usize, least: bool| {
+        v.sort_by(|a, b| if least { a.1.total_cmp(&b.1) } else { b.1.total_cmp(&a.1) });
+        println!("  {title}: {}", v.iter().take(5).map(|(n, x)| format!("{n} {x:.digits$}")).collect::<Vec<_>>().join("; "));
+    };
+    println!("\nLeaders");
+    top("batting average", qualified.iter().map(|(id, b)| (who(id), b.avg())).collect(), 3, false);
+    top("home runs", l.stats.bat.iter().map(|(id, b)| (who(id), b.hr as f64)).collect(), 0, false);
+    top("runs batted in", l.stats.bat.iter().map(|(id, b)| (who(id), b.rbi as f64)).collect(), 0, false);
+    top("OPS", qualified.iter().map(|(id, b)| (who(id), b.ops())).collect(), 3, false);
+    top("wins", l.stats.pit.iter().map(|(id, p)| (who(id), p.w as f64)).collect(), 0, false);
+    top("strikeouts", l.stats.pit.iter().map(|(id, p)| (who(id), p.k as f64)).collect(), 0, false);
+    top("runs allowed per nine innings", l.stats.pit.iter().filter(|(_, p)| p.outs as f64 >= 3.0 * team_games as f64).map(|(id, p)| (who(id), p.ra9())).collect(), 2, true);
+    if let Some(p) = &l.playoffs {
+        println!("\nPlayoffs");
+        for s in &p.series {
+            let (w, lo) = if s.wins[0] > s.wins[1] { (s.high, s.low) } else { (s.low, s.high) };
+            println!("  {}: {} beat {}, {} games to {}", s.name, l.teams[w as usize].name(), l.teams[lo as usize].name(), s.wins[0].max(s.wins[1]), s.wins[0].min(s.wins[1]));
+        }
+        if let Some(c) = p.champion {
+            println!("  Champion: {}", l.teams[c as usize].name());
+        }
+    }
+    println!("\nseason digest {}", &l.digest().to_hex()[..16]);
 }
