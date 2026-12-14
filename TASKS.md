@@ -29,6 +29,17 @@ Status: `[ ]` not started · `[~]` partly done · `[?]` needs an owner decision
 
 ---
 
+## League build (owner priority, 2026-12-14)
+
+Branch `claude/project-thread-wjke6j`, not merged: Astra and Neon review first. State, limits and what waits for PLAN M6: [league-spec §12.1](docs/league-spec.md#121-build-state). B0 and the first part of B1 are built (`sim-cli league startup | gate | more | schedule | season`).
+
+- [?] Owner to confirm the build choices in league-spec §5.6 (40 start classes, selection by role) and §2.2 (rival rule, four series in a row).
+- [ ] B0 gate: runs 3.37 a team game is under the 3.5 floor, as the average-player game is (3.30); not a league fault ([note](docs/calibration/2026-12-14-league-b0-gate.md)).
+- [ ] B1 left: parks (the game takes only the reference park), load hand-off and the 26-man game (M6), physical leaderboards.
+- [ ] Next: B2 save and load, then B3 many seasons. A game costs about 3 s of one core here, so long-run tests need a small league or a faster game.
+
+---
+
 ## Owner's items first (2026-12-11)
 
 - [ ] **Owner's saved plays** (observations.md). 67906: 25 pause. 7855: sim 113 infield; 83 coach's stop/go; 44, 91, 92, 3, 198. Bat drop follow-up: hit-by-pitch reaction, reset cleanup, malformed finish poses (bat-drop review).

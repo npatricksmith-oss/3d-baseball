@@ -30,6 +30,44 @@ enum LeagueCmd {
     Schedule(ScheduleArgs),
     /// Play a season and the playoffs (league-spec §2.3, §2.4; build step B1).
     Season(SeasonArgs),
+    /// Make a new league and write it to a save file (league-spec §9; build step B2).
+    New(NewArgs),
+    /// Open a save, play league days and commit each one.
+    Advance(AdvanceArgs),
+    /// Open a save and print where the league stands.
+    Status(FileArgs),
+    /// Check a save: SQLite's checks, every log against its digest, the digest chain.
+    Verify(FileArgs),
+}
+
+#[derive(Args)]
+pub struct NewArgs {
+    /// The save file to make (`.bbl`).
+    #[arg(long)]
+    file: std::path::PathBuf,
+    #[arg(long, default_value_t = 1)]
+    seed: u64,
+    #[arg(long, default_value_t = 30)]
+    teams: u16,
+    #[arg(long, default_value_t = 162)]
+    games: u16,
+}
+
+#[derive(Args)]
+pub struct AdvanceArgs {
+    #[arg(long)]
+    file: std::path::PathBuf,
+    /// League days to play (default: to the end of the season and the playoffs).
+    #[arg(long)]
+    days: Option<u32>,
+    #[arg(long)]
+    threads: Option<usize>,
+}
+
+#[derive(Args)]
+pub struct FileArgs {
+    #[arg(long)]
+    file: std::path::PathBuf,
 }
 
 #[derive(Args)]
@@ -113,6 +151,10 @@ pub fn run(a: LeagueArgs) {
         LeagueCmd::More(m) => more(m),
         LeagueCmd::Schedule(x) => schedule(x),
         LeagueCmd::Season(x) => season(x),
+        LeagueCmd::New(x) => new_save(x),
+        LeagueCmd::Advance(x) => advance(x),
+        LeagueCmd::Status(x) => status(x),
+        LeagueCmd::Verify(x) => verify(x),
     }
 }
 
@@ -439,6 +481,11 @@ fn season(a: SeasonArgs) {
     let el = t1.elapsed().as_secs_f64();
     let played = l.games.len().max(1) as f64;
     println!("played {} games to league day {} in {:.0} s on {} threads: {:.0} ms a game on one core; mean log {:.0} bytes", l.games.len(), l.day, el, n_threads, el * 1e3 * n_threads as f64 / played, l.games.iter().map(|g| g.log_bytes as f64).sum::<f64>() / played);
+    print_league(&l);
+}
+
+/// Standings, league rates, leaders and playoffs of a league as it stands.
+fn print_league(l: &bb_league::season::League) {
     println!("\nStandings");
     for (lg, dv, clubs) in l.standings() {
         if l.teams.len() == 30 {
@@ -480,4 +527,68 @@ fn season(a: SeasonArgs) {
         }
     }
     println!("\nseason digest {}", &l.digest().to_hex()[..16]);
+}
+
+fn new_save(a: NewArgs) {
+    use bb_league::save::Save;
+    let l = match bb_league::season::League::new(a.seed, a.teams, a.games) {
+        Ok(l) => l,
+        Err(e) => return println!("no league: {e:?}"),
+    };
+    match Save::create(&a.file, &l) {
+        Ok(_) => println!("made {}: league seed {}, {} clubs, {} players, {} games on the schedule over {} days", a.file.display(), a.seed, l.teams.len(), l.people.len(), l.schedule.games.len(), l.schedule.days),
+        Err(e) => println!("{e}"),
+    }
+}
+
+fn advance(a: AdvanceArgs) {
+    use bb_league::save::Save;
+    let (mut save, mut l) = match Save::open(&a.file) {
+        Ok(x) => x,
+        Err(e) => return println!("{e}"),
+    };
+    let n_threads = threads(a.threads);
+    let (t0, from, games_before) = (std::time::Instant::now(), l.day, l.games.len());
+    let mut left = a.days.unwrap_or(u32::MAX);
+    while left > 0 {
+        match save.advance_day(&mut l, n_threads) {
+            Ok(true) => left -= 1,
+            Ok(false) => break,
+            Err(e) => return println!("{e}"),
+        }
+    }
+    let played = l.games.len() - games_before;
+    let el = t0.elapsed().as_secs_f64();
+    println!("league day {} to {}: {} games in {:.0} s on {} threads ({:.0} ms a game on one core)", from, l.day, played, el, n_threads, el * 1e3 * n_threads as f64 / played.max(1) as f64);
+    print_league(&l);
+    println!("\nseason digest {}; day chain {}", &l.digest().to_hex()[..16], save.chain().iter().take(8).map(|b| format!("{b:02x}")).collect::<String>());
+}
+
+fn status(a: FileArgs) {
+    match bb_league::save::Save::open(&a.file) {
+        Ok((save, l)) => {
+            println!("{}: season {}, league day {} of {}, {} games played{}", a.file.display(), l.season, l.day, l.schedule.days, l.games.len(), if l.playoffs.as_ref().is_some_and(|p| p.champion.is_some()) { ", season over" } else { "" });
+            print_league(&l);
+            println!("\nseason digest {}; day chain {}", &l.digest().to_hex()[..16], save.chain().iter().take(8).map(|b| format!("{b:02x}")).collect::<String>());
+        }
+        Err(e) => println!("{e}"),
+    }
+}
+
+fn verify(a: FileArgs) {
+    let t0 = std::time::Instant::now();
+    match bb_league::save::Save::open(&a.file).and_then(|(save, _)| Ok((save.verify()?, save.state_digest()?))) {
+        Ok((rep, digest)) => {
+            let size = std::fs::metadata(&a.file).map(|m| m.len()).unwrap_or(0);
+            println!("{}: {} games on {} days; logs {:.1} MB raw, {:.1} MB stored ({:.1} to 1); file {:.1} MB", a.file.display(), rep.games, rep.days, rep.log_bytes_raw as f64 / 1e6, rep.log_bytes_stored as f64 / 1e6, rep.log_bytes_raw as f64 / rep.log_bytes_stored.max(1) as f64, size as f64 / 1e6);
+            if rep.faults.is_empty() {
+                println!("the save is good; full-state digest {}", digest.iter().take(8).map(|b| format!("{b:02x}")).collect::<String>());
+            } else {
+                println!("THE SAVE HAS {} FAULTS:", rep.faults.len());
+                rep.faults.iter().take(20).for_each(|f| println!("  {f}"));
+            }
+            println!("time {:.1} s", t0.elapsed().as_secs_f64());
+        }
+        Err(e) => println!("{e}"),
+    }
 }

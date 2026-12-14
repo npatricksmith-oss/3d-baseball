@@ -197,7 +197,12 @@ impl PlayoffSeries {
 pub struct Playoffs {
     /// Each league's seeds, best first.
     pub field: Vec<Vec<TeamId>>,
+    /// Every series so far, in the order they were made.
     pub series: Vec<PlayoffSeries>,
+    /// Index in `series` of the first series of the round being played.
+    pub round_start: usize,
+    /// 1 Division Series, 2 League Championship, 3 Championship.
+    pub stage: u8,
     pub champion: Option<TeamId>,
 }
 
@@ -227,6 +232,9 @@ pub struct League {
     pub stats: Stats,
     pub post: Stats,
     pub playoffs: Option<Playoffs>,
+    /// The logs of the games of the last day played (game id, log), for the save to take.
+    /// Not part of the league's state.
+    pub day_logs: Vec<(u32, Vec<u8>)>,
 }
 
 /// A game to play.
@@ -243,8 +251,30 @@ struct Job {
 /// A played game with its lines, before the merge.
 struct Played {
     record: GameRecord,
-    bat: Vec<(PlayerId, BatStat)>,
-    pit: [(PlayerId, PitchStat); 2],
+    log: Vec<u8>,
+}
+
+/// The batting and pitching lines of one game, read from its log (D9). `starters` and `runs`
+/// are away, home.
+pub type Lines = (Vec<(PlayerId, BatStat)>, [(PlayerId, PitchStat); 2]);
+
+pub fn lines_from_log(log: &[u8], starters: [PlayerId; 2], runs: [u16; 2]) -> Result<Lines, bb_schema::log::LogError> {
+    let b = bb_stats::box_score(log)?;
+    let mut bat = Vec::with_capacity(18);
+    for side in 0..2 {
+        for l in &b.batting[side] {
+            bat.push((l.player_id, BatStat { g: 1, pa: l.pa, ab: l.ab, h: l.h, doubles: l.doubles, triples: l.triples, hr: l.hr, runs: l.runs, rbi: l.rbi, bb: l.bb, k: l.k, hbp: l.hbp, sf: l.sf }));
+        }
+    }
+    // The away side bats in the even half-innings; the home pitcher gets those outs.
+    let outs = |batting_side: usize| b.outs_by_half.iter().skip(batting_side).step_by(2).sum::<u32>();
+    let pit = core::array::from_fn(|side| {
+        let faced = &b.teams[1 - side];
+        let won = runs[side] > runs[1 - side];
+        let pitches = b.pitching[side].iter().map(|p| p.pitches).sum();
+        (starters[side], PitchStat { g: 1, w: won as u32, l: !won as u32, outs: outs(1 - side), bf: faced.pa, h: faced.h, runs: faced.runs, bb: faced.bb, k: faced.k, hr: faced.hr, hbp: faced.hbp, pitches })
+    });
+    Ok((bat, pit))
 }
 
 impl League {
@@ -285,6 +315,7 @@ impl League {
             stats: Stats::default(),
             post: Stats::default(),
             playoffs: None,
+            day_logs: Vec::new(),
         })
     }
 
@@ -300,22 +331,7 @@ impl League {
 
     fn play_one(&self, j: &Job) -> Played {
         let r = simulate_spec(self.seeds.game(self.season as u32, j.game_id), &self.spec(j)).expect("an automatic lineup is legal");
-        let b = bb_stats::box_score(&r.log).expect("a finished game has a readable log");
-        let mut bat = Vec::with_capacity(18);
-        for side in 0..2 {
-            for l in &b.batting[side] {
-                bat.push((l.player_id, BatStat { g: 1, pa: l.pa, ab: l.ab, h: l.h, doubles: l.doubles, triples: l.triples, hr: l.hr, runs: l.runs, rbi: l.rbi, bb: l.bb, k: l.k, hbp: l.hbp, sf: l.sf }));
-            }
-        }
-        // The away side bats in the even half-innings; the home pitcher gets those outs.
-        let outs = |batting_side: usize| b.outs_by_half.iter().skip(batting_side).step_by(2).sum::<u32>();
-        let pit = core::array::from_fn(|side| {
-            let faced = &b.teams[1 - side];
-            let won = r.runs[side] > r.runs[1 - side];
-            let pitches = b.pitching[side].iter().map(|p| p.pitches).sum();
-            (j.starters[side], PitchStat { g: 1, w: won as u32, l: !won as u32, outs: outs(1 - side), bf: faced.pa, h: faced.h, runs: faced.runs, bb: faced.bb, k: faced.k, hr: faced.hr, hbp: faced.hbp, pitches })
-        });
-        Played { record: GameRecord { game_id: j.game_id, day: j.day, home: j.home, away: j.away, runs: r.runs, innings: r.innings, starters: j.starters, playoff: j.playoff, digest: r.digest, log_bytes: r.log.len() as u32 }, bat, pit }
+        Played { record: GameRecord { game_id: j.game_id, day: j.day, home: j.home, away: j.away, runs: r.runs, innings: r.innings, starters: j.starters, playoff: j.playoff, digest: r.digest, log_bytes: r.log.len() as u32 }, log: r.log }
     }
 
     /// A job for each of these games (away, home), with each club's next starter.
@@ -333,33 +349,41 @@ impl League {
             .collect()
     }
 
+    /// Put one played game in the books: records, head-to-head wins, season lines.
+    pub fn merge(&mut self, g: GameRecord, log: &[u8]) -> Result<(), bb_schema::log::LogError> {
+        let (bat, pit) = lines_from_log(log, g.starters, g.runs)?;
+        let (a, h) = (g.away as usize, g.home as usize);
+        let home_won = g.runs[1] > g.runs[0];
+        if !g.playoff {
+            for (club, rs, ra, won, at_home) in [(a, g.runs[0], g.runs[1], !home_won, false), (h, g.runs[1], g.runs[0], home_won, true)] {
+                let r = &mut self.records[club];
+                r.rs += rs as u32;
+                r.ra += ra as u32;
+                r.w += won as u32;
+                r.l += !won as u32;
+                r.home_w += (at_home && won) as u32;
+                r.home_l += (at_home && !won) as u32;
+            }
+            if home_won { self.wins[h][a] += 1 } else { self.wins[a][h] += 1 }
+        }
+        let stats = if g.playoff { &mut self.post } else { &mut self.stats };
+        for (id, line) in &bat {
+            stats.bat.entry(*id).or_default().add(line);
+        }
+        for (id, line) in &pit {
+            stats.pit.entry(*id).or_default().add(line);
+        }
+        self.games.push(g);
+        Ok(())
+    }
+
     /// Play these games in parallel and merge them in order (the day barrier).
     fn play(&mut self, jobs: &[Job], threads: usize) {
         let played = par_map(jobs, threads, |j| self.play_one(j));
+        self.day_logs.clear();
         for p in played {
-            let g = p.record;
-            let (a, h) = (g.away as usize, g.home as usize);
-            let home_won = g.runs[1] > g.runs[0];
-            if !g.playoff {
-                for (club, rs, ra, won, at_home) in [(a, g.runs[0], g.runs[1], !home_won, false), (h, g.runs[1], g.runs[0], home_won, true)] {
-                    let r = &mut self.records[club];
-                    r.rs += rs as u32;
-                    r.ra += ra as u32;
-                    r.w += won as u32;
-                    r.l += !won as u32;
-                    r.home_w += (at_home && won) as u32;
-                    r.home_l += (at_home && !won) as u32;
-                }
-                if home_won { self.wins[h][a] += 1 } else { self.wins[a][h] += 1 }
-            }
-            let stats = if g.playoff { &mut self.post } else { &mut self.stats };
-            for (id, line) in &p.bat {
-                stats.bat.entry(*id).or_default().add(line);
-            }
-            for (id, line) in &p.pit {
-                stats.pit.entry(*id).or_default().add(line);
-            }
-            self.games.push(g);
+            self.merge(p.record, &p.log).expect("a finished game has a readable log");
+            self.day_logs.push((p.record.game_id, p.log));
         }
     }
 
@@ -457,97 +481,131 @@ impl League {
             .collect()
     }
 
-    /// Play one playoff round: one game a day in every series still open, in parallel.
-    fn play_round(&mut self, first: usize, next_game_id: &mut u32, threads: usize) {
-        // One off day before the round.
-        self.day += 1;
-        loop {
-            let open: Vec<usize> = (first..self.playoffs.as_ref().unwrap().series.len()).filter(|i| !self.playoffs.as_ref().unwrap().series[*i].over()).collect();
-            if open.is_empty() {
-                return;
-            }
-            self.day += 1;
-            let mut games = Vec::new();
-            for i in &open {
-                let s = &self.playoffs.as_ref().unwrap().series[*i];
-                let k = s.wins[0] + s.wins[1];
-                let (home, away) = if PlayoffSeries::high_hosts(k) { (s.high, s.low) } else { (s.low, s.high) };
-                games.push((*next_game_id, away, home));
-                *next_game_id += 1;
-            }
-            let jobs = self.jobs(self.day, &games, true);
-            self.play(&jobs, threads);
-            let n = self.games.len();
-            for (k, i) in open.iter().enumerate() {
-                let g = self.games[n - open.len() + k];
-                let s = &mut self.playoffs.as_mut().unwrap().series[*i];
-                let winner = if g.runs[1] > g.runs[0] { g.home } else { g.away };
-                s.wins[(winner != s.high) as usize] += 1;
-                s.games.push(g.game_id);
-            }
-        }
+    fn new_series(&self, name: String, high: TeamId, low: TeamId, best_of: u8) -> PlayoffSeries {
+        PlayoffSeries { name, high, low, best_of, wins: [0, 0], games: Vec::new() }
     }
 
-    /// Play the playoffs after the regular season (league-spec §2.4 item 1): Division Series
-    /// best of five (1 v 4, 2 v 3), League Championship best of seven, and with two leagues a
-    /// Championship best of seven. One game a day, one off day between rounds.
-    pub fn play_playoffs(&mut self, threads: usize) {
-        assert!(self.regular_season_over(), "the regular season is not over");
-        if self.playoffs.is_some() {
-            return;
-        }
-        let field = self.playoff_field();
-        self.playoffs = Some(Playoffs { field: field.clone(), series: Vec::new(), champion: None });
-        let mut next_game_id = self.schedule.games.len() as u32 + 1;
-        let league_name = |l: usize| if field.len() == 1 { "League".to_string() } else { crate::teams::LEAGUE_NAMES[l.min(1)].to_string() };
-        // The better seed of two clubs of one league.
-        let seeded = |f: &[TeamId], a: TeamId, b: TeamId| if f.iter().position(|x| *x == a) < f.iter().position(|x| *x == b) { (a, b) } else { (b, a) };
-        let mut finalists: Vec<(usize, TeamId, TeamId)> = Vec::new();
-        let first = 0;
-        for (l, f) in field.iter().enumerate() {
-            if f.len() >= 4 {
-                for (hi, lo) in [(0, 3), (1, 2)] {
-                    self.playoffs.as_mut().unwrap().series.push(PlayoffSeries { name: format!("{} Division Series", league_name(l)), high: f[hi], low: f[lo], best_of: 5, wins: [0, 0], games: Vec::new() });
+    fn league_name(&self, l: usize, leagues: usize) -> String {
+        if leagues == 1 { "League".to_string() } else { crate::teams::LEAGUE_NAMES[l.min(1)].to_string() }
+    }
+
+    /// Make the next playoff round's series from the round just finished (or the first
+    /// round). `false`: there is no next round; the champion is known.
+    fn next_playoff_round(&mut self) -> bool {
+        let Some(p) = self.playoffs.clone() else {
+            let field = self.playoff_field();
+            let n = field.len();
+            let mut series = Vec::new();
+            for (l, f) in field.iter().enumerate() {
+                if f.len() >= 4 {
+                    for (hi, lo) in [(0, 3), (1, 2)] {
+                        series.push(self.new_series(format!("{} Division Series", self.league_name(l, n)), f[hi], f[lo], 5));
+                    }
                 }
             }
-        }
-        if !self.playoffs.as_ref().unwrap().series.is_empty() {
-            self.play_round(first, &mut next_game_id, threads);
-        }
-        let mut done = 0;
-        for (l, f) in field.iter().enumerate() {
-            if f.len() >= 4 {
-                let w: Vec<TeamId> = self.playoffs.as_ref().unwrap().series[done..done + 2].iter().map(|s| s.winner().unwrap()).collect();
-                done += 2;
-                let (hi, lo) = seeded(f, w[0], w[1]);
-                finalists.push((l, hi, lo));
-            } else if f.len() >= 2 {
-                finalists.push((l, f[0], f[1]));
+            let stage = if series.is_empty() { 2 } else { 1 };
+            if series.is_empty() {
+                for (l, f) in field.iter().enumerate().filter(|(_, f)| f.len() >= 2) {
+                    series.push(self.new_series(format!("{} Championship Series", self.league_name(l, n)), f[0], f[1], 7));
+                }
+            }
+            self.playoffs = Some(Playoffs { field, series, round_start: 0, stage, champion: None });
+            return true;
+        };
+        let winners: Vec<TeamId> = p.series[p.round_start..].iter().map(|s| s.winner().expect("the round is over")).collect();
+        let n = p.field.len();
+        let mut next = Vec::new();
+        match p.stage {
+            1 => {
+                // Two Division Series in each league: their winners meet, the better seed at home.
+                for (l, pair) in winners.chunks(2).enumerate() {
+                    let f = &p.field[l];
+                    let seed = |c: TeamId| f.iter().position(|x| *x == c);
+                    let (hi, lo) = if seed(pair[0]) < seed(pair[1]) { (pair[0], pair[1]) } else { (pair[1], pair[0]) };
+                    next.push(self.new_series(format!("{} Championship Series", self.league_name(l, n)), hi, lo, 7));
+                }
+            }
+            2 if winners.len() == 2 => {
+                // Home field to the better regular-season record.
+                let order = self.standing_order(&winners);
+                next.push(self.new_series("Championship".to_string(), order[0], order[1], 7));
+            }
+            _ => {
+                self.playoffs.as_mut().unwrap().champion = winners.first().copied();
+                return false;
             }
         }
-        let second = self.playoffs.as_ref().unwrap().series.len();
-        for (l, hi, lo) in &finalists {
-            self.playoffs.as_mut().unwrap().series.push(PlayoffSeries { name: format!("{} Championship Series", league_name(*l)), high: *hi, low: *lo, best_of: 7, wins: [0, 0], games: Vec::new() });
+        let pl = self.playoffs.as_mut().unwrap();
+        pl.round_start = pl.series.len();
+        pl.series.extend(next);
+        pl.stage += 1;
+        true
+    }
+
+    /// Play the next playoff day (league-spec §2.4 item 1): Division Series best of five
+    /// (1 v 4, 2 v 3), League Championship best of seven, and with two leagues a Championship
+    /// best of seven. One game a day in every open series, in parallel; one off day before
+    /// each round. `false`: the playoffs are over (or the regular season is not).
+    pub fn play_playoff_day(&mut self, threads: usize) -> bool {
+        if !self.regular_season_over() || self.playoffs.as_ref().is_some_and(|p| p.champion.is_some()) {
+            return false;
         }
-        self.play_round(second, &mut next_game_id, threads);
-        let champs: Vec<TeamId> = self.playoffs.as_ref().unwrap().series[second..].iter().map(|s| s.winner().unwrap()).collect();
-        let champion = if champs.len() == 2 {
-            // Home field to the better regular-season record.
-            let order = self.standing_order(&champs);
-            let third = self.playoffs.as_ref().unwrap().series.len();
-            self.playoffs.as_mut().unwrap().series.push(PlayoffSeries { name: "Championship".to_string(), high: order[0], low: order[1], best_of: 7, wins: [0, 0], games: Vec::new() });
-            self.play_round(third, &mut next_game_id, threads);
-            self.playoffs.as_ref().unwrap().series[third].winner()
-        } else {
-            champs.first().copied()
-        };
-        self.playoffs.as_mut().unwrap().champion = champion;
+        let round_over = self.playoffs.as_ref().is_none_or(|p| p.series[p.round_start..].iter().all(|s| s.over()));
+        if round_over {
+            if !self.next_playoff_round() {
+                return false;
+            }
+            // One off day before the round.
+            self.day += 1;
+        }
+        let p = self.playoffs.as_ref().unwrap();
+        let open: Vec<usize> = (p.round_start..p.series.len()).filter(|i| !p.series[*i].over()).collect();
+        let mut next_game_id = self.games.last().map_or(0, |g| g.game_id).max(self.schedule.games.len() as u32) + 1;
+        let mut games = Vec::new();
+        for i in &open {
+            let s = &p.series[*i];
+            let k = s.wins[0] + s.wins[1];
+            let (home, away) = if PlayoffSeries::high_hosts(k) { (s.high, s.low) } else { (s.low, s.high) };
+            games.push((next_game_id, away, home));
+            next_game_id += 1;
+        }
+        self.day += 1;
+        let jobs = self.jobs(self.day, &games, true);
+        self.play(&jobs, threads);
+        let n = self.games.len();
+        for (k, i) in open.iter().enumerate() {
+            let g = self.games[n - open.len() + k];
+            let s = &mut self.playoffs.as_mut().unwrap().series[*i];
+            let winner = if g.runs[1] > g.runs[0] { g.home } else { g.away };
+            s.wins[(winner != s.high) as usize] += 1;
+            s.games.push(g.game_id);
+        }
+        // The last game of the last round names the champion at once.
+        let p = self.playoffs.as_ref().unwrap();
+        if p.series[p.round_start..].iter().all(|s| s.over()) {
+            let last_stage = p.stage == 3 || (p.stage == 2 && p.series.len() - p.round_start == 1);
+            if last_stage {
+                let c = p.series[p.round_start].winner();
+                self.playoffs.as_mut().unwrap().champion = c;
+            }
+        }
+        true
+    }
+
+    /// Play the next day of the season, regular or playoff. `false`: the season is over.
+    pub fn advance_day(&mut self, threads: usize) -> bool {
+        self.play_day(threads) || self.play_playoff_day(threads)
+    }
+
+    /// Play the playoffs to the champion.
+    pub fn play_playoffs(&mut self, threads: usize) {
+        assert!(self.regular_season_over(), "the regular season is not over");
+        while self.play_playoff_day(threads) {}
     }
 
     /// Play everything that is left of the season and the playoffs.
     pub fn play_out(&mut self, threads: usize) {
-        while self.play_day(threads) {}
-        self.play_playoffs(threads);
+        while self.advance_day(threads) {}
     }
 
     /// Canonical digest of what has been played: "two runs from one seed match".
