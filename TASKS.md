@@ -1,15 +1,10 @@
 # Task List
 
-**Last updated:** 2026-12-12
+**Last updated:** 2026-12-14
 
-What is next and open:
+[Design](PLAN.md) · [Owner’s checklist](observations.md) · [Metrics](docs/metrics-ledger.md) · [Archived handoffs](docs/archive/TASKS-history-2026-11.md)
 
-- [PLAN.md](PLAN.md): decisions and design.
-- [observations.md](observations.md): the owner's checklist, in his words. Tick his items there.
-- [docs/metrics-ledger.md](docs/metrics-ledger.md): the game's numbers and what moved them.
-- [docs/archive/TASKS-history-2026-11.md](docs/archive/TASKS-history-2026-11.md): every earlier handoff, verbatim. History only; nothing in it is a task.
-
-**Keeping this file short (2026-11-17):** a handoff *replaces* "Resume here". What a session finished goes in the commit message, the ledger and observations.md, not here. A done item is deleted, not ticked. Keep the file under about 30 KB.
+Replace “Resume here” at handoff. Remove completed tasks and record results in commits, the ledger and the owner’s checklist. Keep this file under 30 KB.
 
 Status: `[ ]` not started · `[~]` partly done · `[?]` needs an owner decision
 
@@ -19,7 +14,7 @@ Status: `[ ]` not started · `[~]` partly done · `[?]` needs an owner decision
 
 **Branding exploration.** [Test the two shortlisted names separately from the cover art](docs/research/branding.md). No title chosen.
 
-**State.** Unified carrier double-play continuation and post-touch plant (`work/carry-dp-choice`, 7855/141 and dp-cover P2-2): a fielder carrying to second no longer charges a phantom 0.80 s catch-and-transfer pivot after the touch, and both world and estimate charge the stride/throw plus away-from-first braking and turn. Runs 3.33 [3.42]; GB .253 [.253], LD .603 [.602], FB .059 [.062]. Earlier today: bat drops on contact and walks (7855/58, 6), first-step turns (7855/26), low-speed reversal straight-stop, spin + drag flight tracking (67906/10), popup call priority (7855/26, 28), dive-back fix (67906/17).
+**State.** Carrier double plays (7855/141, dp-cover P2-2): the fielder now plants and turns after touching second without a phantom 0.80 s transfer. Runs 3.33 [3.42], GB .253 [.253], LD .603 [.602], FB .059 [.062]. See [observations](observations.md) for the other 12-12 fixes.
 
 **Next, in order.** First the owner's items below (next sim items: 7855/113 infield slide/break-up, 83 coach's stop/go, 44 throw to third). Then: refit outfielder read noise / air-ball catch excess if desired, and batting discipline (still swings halfway 4.5 cm nearer the plate than MLB; chases 18% vs 28, K 3 low, BB 3.5 high; [note §40](docs/calibration/2026-12-01-plate-discipline-remeasure.md)).
 - **Delivery:** The lifted knee coils toward second, the elbow no longer flips and the hand moves through release. Seed 7 delivery strip passed. Owner requested merge with independent review still pending (no herdr or hc here). Owner to watch. 67906/31 knee fixed, watch late bend (review P3s).
@@ -32,7 +27,7 @@ Status: `[ ]` not started · `[~]` partly done · `[?]` needs an owner decision
 ## Owner's items first (2026-12-11)
 
 - [ ] **Delete two old branches on GitHub** (owner, 2026-12-14; the cloud proxy refuses branch deletes): `claude/project-thread-2mtnkd` (two-out force at second, f67927cb) and `claude/project-thread-tuicd7` (grounder and pull face-lead trial, e2feaa06). Not merged; owner chose to drop them.
-- [ ] **Owner's saved plays** (observations.md). 67906: 25 pause. 7855: sim 113 infield; 83 coach's stop/go; 44, 91, 92, 3, 198. Bat drop follow-up: hit-by-pitch reaction, reset cleanup, malformed finish poses (bat-drop review).
+- [ ] **Owner's saved plays** (observations.md). 7855: sim 113 infield; 83 coach's stop/go; 44, 91, 92, 3, 198. Bat drop follow-up: hit-by-pitch reaction, reset cleanup, malformed finish poses (bat-drop review).
 - Built 2026-12-06, not yet watched: wall catch (25424/106), ball shadow, the stretch, bat to the plate, home run camera. Left: thrower and runners time a force to the bag, not the stretch (0.06 s); nobody on deck; [wall-catch](docs/reviews/2026-12-06-codex-wall-catch-review.md) and [stretch](docs/reviews/2026-12-06-codex-stretch-review.md) review P3s.
 
 ---

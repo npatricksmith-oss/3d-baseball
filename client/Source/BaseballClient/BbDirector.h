@@ -5,6 +5,7 @@
 #include "Async/Future.h"
 #include "BbSim.h"
 #include "BbPose.h"
+#include "BbPitchReturn.h"
 #include "BbCrew.h"
 #include "BbAudio.h"
 #include "BbSavePlay.h"
@@ -114,10 +115,8 @@ private:
 	float HoldAfter = 0.f;
 	float EndHoldSeconds() const;
 	// A routine pitch can be returned while the runners are still moving.
-	struct FCatcherReturn
+	struct FCatcherReturn : FBbPitchReturnTiming
 	{
-		float Release = -1.f;
-		float Flight = 0.f;
 		uint16 Catcher = 0;
 		uint16 Pitcher = 0;
 		FVector Hand, Glove; // sim frame, metres

@@ -2217,7 +2217,7 @@ float ABbDirector::EndHoldSeconds() const
 	if (Return.Release >= 0.f)
 	{
 		// Finish both the runner track and the pitcher's reception.
-		return FMath::Max(0.f, Return.Release + Return.Flight + GloveInS - Current.Info.duration_s);
+		return FMath::Max(0.f, Return.Done - Current.Info.duration_s);
 	}
 	return bHomeRun ? HrHoldS : bFoulOut ? FoulOutHoldS : Current.Info.exit_velocity_mps > 0.f ? 2.5f : 0.7f;
 }
@@ -2233,8 +2233,7 @@ void ABbDirector::PlanCatcherReturn(const BbFrame& Last)
 	const BbPlayInfo& Info = Current.Info;
 	// Only an ordinary ball or strike with the at-bat continuing. A play on a runner,
 	// an award, or a change of sides still uses the actual end of that play.
-	if (Info.pitch_call < 1 || Info.pitch_call > 3 || (!Info.balls && !Info.strikes)
-		|| Info.n_calls || Before.bases != Info.bases || !Throws.IsEmpty())
+	if (!FBbPitchReturnTiming::Eligible(Info, Before, !Throws.IsEmpty()))
 	{
 		return;
 	}
@@ -2248,15 +2247,16 @@ void ABbDirector::PlanCatcherReturn(const BbFrame& Last)
 	}
 	if (!Catcher || !Pitcher) return;
 
-	constexpr float GatherS = 0.20f;
-	CrouchUntil = PitchEndT + GatherS;
-	Return.Release = CrouchUntil + ThrowReleaseS;
 	Return.Catcher = Catcher->agent;
 	Return.Pitcher = Pitcher->agent;
 	const float ArmSide = Sim->ThrowsLeft(Catcher->agent) ? -0.35f : 0.35f;
 	Return.Hand = FVector(Catcher->pos[0] + ArmSide, Catcher->pos[1], 1.8);
 	Return.Glove = FVector(Pitcher->pos[0], Pitcher->pos[1], 1.4 + Park->GroundZ(Pitcher->pos[0], Pitcher->pos[1]));
-	Return.Flight = FMath::Clamp(float((Return.Glove - Return.Hand).Size()) / ResetThrowMps, 0.35f, 2.5f);
+	const float Flight = FMath::Clamp(float((Return.Glove - Return.Hand).Size()) / ResetThrowMps, 0.35f, 2.5f);
+	// Let the crouch blend out before the throw blends in. Switching directly
+	// between the two coded poses drops the crouch in a single frame.
+	Return.Plan(PitchEndT, MotionBlendS, ThrowReleaseS, Flight, GloveInS);
+	CrouchUntil = Return.Rise;
 
 	FThrowNote& Throw = Throws.AddDefaulted_GetRef();
 	Throw.Agent = Return.Catcher;
@@ -2269,6 +2269,7 @@ void ABbDirector::PlanCatcherReturn(const BbFrame& Last)
 	Catch.At = ToUE(Return.Glove.X, Return.Glove.Y, Return.Glove.Z);
 	const FVector Prev = Return.BallAt(Catch.T - SimTickS);
 	Catch.Prev = ToUE(Prev.X, Prev.Y, Prev.Z);
+	Catch.Incoming = (Catch.Prev - Catch.At).GetSafeNormal();
 	Throw.Yaw = (Catch.At - Throw.From).Rotation().Yaw;
 	if (bStagingLog)
 	{
@@ -4645,6 +4646,9 @@ void ABbDirector::PoseFigure(int32 Slot, const BbActor& A, const BbFrame& Frame,
 	const FVector Scale = F->GetActorScale3D();
 	const FTransform Base(FacingQ, Foot, Scale);
 	auto OnGround = [&](const FVector2D& V) { return FVector2D(Base.TransformVector(FVector(V.X, V.Y, 0.0))); };
+	// Start back up the mound as the delivery ends, in time to receive
+	// the return even when the runner is still on his recorded track.
+	const bool bWalkingBack = bReset || (Return.Release >= 0.f && A.agent == Return.Pitcher && PlayTime >= BbMotion::DeliveryEndS);
 	if (St.Motion == 1 && Motion == 1 && !bReset)
 	{
 		St.Off = OnGround(BbMotion::DeliveryTravel(PlayTime));
@@ -4681,10 +4685,10 @@ void ABbDirector::PoseFigure(int32 Slot, const BbActor& A, const BbFrame& Frame,
 		// A slow first step must not pull a finishing fielder backwards.
 		const float Gather = Position >= 3 && St.Motion == 4 && !In.bCatch
 			? FMath::Min(GatherCmps, 0.35f * St.SpeedCm) : GatherCmps;
-		const float Rate = St.SpeedCm > 40.f || (St.Motion == 4 && Motion == 4) ? Gather : bReset ? StepBackCmps : 0.f;
+		const float Rate = St.SpeedCm > 40.f || (St.Motion == 4 && Motion == 4) ? Gather : bWalkingBack ? StepBackCmps : 0.f;
 		St.Off = FMath::Vector2DInterpConstantTo(St.Off, FVector2D::ZeroVector, SimDt, Rate);
 	}
-	const bool bStepBack = bReset && St.SpeedCm <= 40.f && bFielder && !St.Off.IsNearlyZero(1.0);
+	const bool bStepBack = bWalkingBack && St.SpeedCm <= 40.f && bFielder && !St.Off.IsNearlyZero(1.0);
 	if (St.MotionW <= 0.f && St.Off.IsNearlyZero(0.01))
 	{
 		St.Motion = 0;
@@ -6595,7 +6599,13 @@ void ABbDirector::Tick(float DeltaSeconds)
 			{
 				if (PlayTime < Return.Release)
 				{
-					Frame.holder = Return.Catcher;
+					// In the closed mitt while he rises. Show it again once the
+					// throwing hand has taken over from the glove.
+					bBallShown = PlayTime >= Return.ThrowStart + MotionBlendS * 0.5f;
+					if (PlayTime >= Return.ThrowStart)
+					{
+						Frame.holder = Return.Catcher;
+					}
 				}
 				else
 				{
@@ -7900,13 +7910,9 @@ void ABbDirector::Tick(float DeltaSeconds)
 			bReplay = false;
 			UE_LOG(LogBb, Display, TEXT("BB_REPLAY end play=%u"), Current.Info.play_index);
 		}
-		// The runner's return to his primary lead can extend a taken pitch by several
-		// seconds. Let the catcher throw during it. Keep plate appearances that ended,
-		// contact, and replays on their original clock.
-		const uint8 Call = Current.Info.pitch_call;
-		const bool bCountContinues = (Call == 1 && Before.balls < 3) || ((Call == 2 || Call == 3) && Before.strikes < 2);
-		const float ResetAt = !bReplay && bCountContinues && PitchEndT >= 0.f && Current.Info.contact_s < 0.f
-			? CrouchUntil : Current.Info.duration_s + HoldAfter;
+		// A planned return belongs to this pitch. StartReset deliberately
+		// skips its own throw in that case, so never cut this one short.
+		const float ResetAt = Return.ResetAt(Current.Info.duration_s + HoldAfter, bReplay);
 		if (bSwingViewer || (bSwingStrip && SwingStripKind >= 0))
 		{
 			// Hold the pitch until all four views of the last sample are captured.
@@ -7915,7 +7921,7 @@ void ABbDirector::Tick(float DeltaSeconds)
 		else if (bReplay && ReplayIdx < History.Num())
 		{
 			// A replayed pitch runs straight on into the next one.
-			if (PlayTime >= Current.Info.duration_s + HoldAfter)
+			if (PlayTime >= ResetAt)
 			{
 				ShowReplay(ReplayIdx + 1);
 			}
