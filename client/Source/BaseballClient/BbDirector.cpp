@@ -646,6 +646,15 @@ void ABbDirector::BeginPlay()
 		Crew->Init(this, Park, FigureShop, &Skel, FigureMesh, AnimIdle, *Started);
 		UE_LOG(LogBb, Display, TEXT("BB_CREW %d figures besides the players"), Crew->Num());
 	}
+	// The sounds (docs/sound.md): not in the unattended picture and timing checks.
+	if (!FParse::Param(Cmd, TEXT("BbNoSound")) && !FParse::Param(Cmd, TEXT("RenderOffscreen")) && !bSwingStrip && !bSwingViewer && !bPitchStrip)
+	{
+		FString SoundDir = FPaths::Combine(FPaths::ProjectDir(), TEXT("Sounds"));
+		FParse::Value(Cmd, TEXT("BbSounds="), SoundDir);
+		Audio = NewObject<UBbAudio>(this);
+		Audio->Init(FPaths::ConvertRelativePathToFull(SoundDir));
+		FParse::Value(Cmd, TEXT("BbVolume="), Audio->Volume);
+	}
 	if (Crew && FParse::Param(Cmd, TEXT("BbCrewShots")))
 	{
 		CrewShot = 0;
@@ -2080,6 +2089,7 @@ void ABbDirector::NotePitch()
 	NoteCatches();
 	NoteSignals();
 	NoteSlides();
+	NoteSounds();
 	if (Crew)
 	{
 		Crew->SetSignals(Signals);
@@ -2451,6 +2461,7 @@ void ABbDirector::NoteCatches()
 					N.PreviousStep -= Across * (24 * Side);
 					N.NextStep -= Across * (24 * Side);
 				}
+				N.Mps = (float)((N.Prev - ToUE(Two.ball)).Size() / SimTickS / 100.0);
 				Catches.Add(N);
 				if (bStagingLog)
 				{
@@ -3396,6 +3407,310 @@ void ABbDirector::ClearForRunner(BbActor& A, float Time) const
 		{
 			UE_LOG(LogBb, Display, TEXT("BB_COVER_STEP play=%u base=%d agent=0x%03x t=%.3f distance=%.3f"),
 				Current.Info.play_index, N.Base, A.agent, Time - N.T, (Drawn - Bag).Size());
+		}
+	}
+}
+
+void ABbDirector::NoteSounds()
+{
+	// Every sound of this pitch, read from its timeline when it comes up (docs/sound.md): the
+	// bat, the ball into gloves, its bounces and the wall, slides, the umpires' and the
+	// fielders' calls. Made only for listening: nothing here goes back to the sim.
+	SoundCues.Reset();
+	if (!Audio || !Sim || !Current.bValid)
+	{
+		return;
+	}
+	// For the check that sounds end (docs/sound.md §2): near 0 between pitches.
+	UE_LOG(LogBb, Log, TEXT("BB_SOUND_PLAYING play=%u playing=%d"), Current.Info.play_index, Audio->NumPlaying());
+	const BbPlayInfo& Info = Current.Info;
+	const float End = Info.duration_s;
+	const uint64 Base = ((uint64)Info.play_index << 16) ^ 0x5bd1e995ull;
+	auto Cue = [&](float T, EBbSound Kind, const FVector& At, uint64 Salt)
+	{
+		FBbSoundCue C;
+		C.T = T;
+		C.Kind = Kind;
+		C.At = At;
+		C.Seed = Base * 31ull + Salt;
+		return C;
+	};
+	auto Voice = [&](float T, const FVector& At, const TCHAR* Name, const TCHAR* Fallback, uint64 Salt)
+	{
+		FBbSoundCue C = Cue(T, EBbSound::Voice, At, Salt);
+		C.Voice = Name;
+		C.Fallback = Fallback ? Fallback : TEXT("");
+		SoundCues.Add(C);
+	};
+	auto Fielder = [](uint16 Agent) { return (Agent & 0x80) != 0 ? (int32)(Agent & 0x7F) : 0; };
+	auto Where = [&](float T, uint16 Agent, FVector& Out)
+	{
+		BbFrame F;
+		if (!SampleDrawn(Current, FMath::Clamp(T, 0.f, End), F))
+		{
+			return false;
+		}
+		for (uint32 I = 0; I < F.n_actors; ++I)
+		{
+			if (F.actors[I].agent == Agent)
+			{
+				Out = ToUE(F.actors[I].pos[0], F.actors[I].pos[1], 1.7);
+				return true;
+			}
+		}
+		return false;
+	};
+	const FVector Plate = ToUE(0.0, 0.0, 1.0);
+	const FVector PlateUmpire = ToUE(0.0, -2.4, 1.7);
+	const bool bContact = Info.contact_s >= 0.f;
+
+	// The bat: how hard the two met, and where on the bat (from the barrel end), from the
+	// timeline's bat and ball at contact. A foul tip is the sim's own call.
+	if (bContact)
+	{
+		BbFrame F;
+		FBbSoundCue C = Cue(Info.contact_s, EBbSound::Bat, Plate, 1);
+		C.A = Info.exit_velocity_mps;
+		C.B = 0.9f * Info.release_speed_mps;
+		C.C = 0.15f;
+		C.D = 0.86f;
+		if (SampleDrawn(Current, FMath::Max(0.f, Info.contact_s - 0.5f * SimTickS), F) && F.has_bat)
+		{
+			const FVector Knob(F.bat_knob[0], F.bat_knob[1], F.bat_knob[2]), Tip(F.bat_tip[0], F.bat_tip[1], F.bat_tip[2]), Ball(F.ball[0], F.ball[1], F.ball[2]);
+			const double Len = (Tip - Knob).Size();
+			if (Len > 0.5)
+			{
+				const double Along = FVector::DotProduct(Ball - Knob, (Tip - Knob) / Len);
+				C.C = (float)FMath::Clamp(Len - Along, 0.0, Len);
+				C.D = (float)Len;
+			}
+			C.At = ToUE(Ball.X, Ball.Y, Ball.Z);
+		}
+		SoundCues.Add(C);
+	}
+	else if (Info.pitch_call == 5)
+	{
+		// (A foul tip has no contact time: the ball goes on into the mitt.)
+		FBbSoundCue C = Cue(FMath::Max(0.f, Info.call_s - 0.01f), EBbSound::Bat, Plate, 1);
+		C.A = 0.9f * Info.release_speed_mps;
+		C.B = 0.9f * Info.release_speed_mps;
+		C.C = 0.15f;
+		C.D = 0.86f;
+		C.bFlag = true;
+		SoundCues.Add(C);
+	}
+
+	// The ball into a glove: the catcher's mitt pops, the others' gloves slap.
+	for (int32 K = 0; K < Catches.Num(); ++K)
+	{
+		const FCatchNote& N = Catches[K];
+		const bool bMitt = Fielder(N.Agent) == 2;
+		FBbSoundCue C = Cue(N.T, bMitt ? EBbSound::Mitt : EBbSound::Glove, N.At, 100 + K);
+		C.A = N.Mps > 1.f ? N.Mps : (bMitt ? 0.9f * Info.release_speed_mps : 20.f);
+		SoundCues.Add(C);
+	}
+
+	// The ball on the ground and against the walls, from its path (sampled each sim step):
+	// a bounce where it was coming down and goes up again, at the moment its incoming line
+	// reaches the ground; a wall where it is within reach of one of the park's wall pieces and
+	// its run along the ground turns back or loses half its speed.
+	{
+		const BbPark& Field = Sim->Park();
+		// The infield dirt, as bb_physics::ground::Field::dirt_at has it (its constants, feet
+		// converted): the home circle, the mound, the cut-outs round the bases, the base paths,
+		// and in fair ground the skin out to the grass line.
+		auto Dirt = [&](double X, double Y)
+		{
+			constexpr double Ft = 0.3048, Line = 90.0 * Ft, HomeC = 8.5 / 12.0 * Ft, HomeR = 13.0 * Ft, MoundC = 59.0 * Ft, MoundR = 9.0 * Ft;
+			constexpr double CutR = 13.0 * Ft, PathHalf = 3.0 * Ft, GrassIn = 3.0 * Ft, GrassIn1B = 2.0 * Ft, PlateC = 60.75 * Ft;
+			const double Bl = Line / UE_SQRT_2;
+			auto Near = [&](double Cx, double Cy, double R) { return FVector2D(X - Cx, Y - Cy).Size() < R; };
+			if (Near(0.0, HomeC, HomeR) || Near(0.0, MoundC, MoundR) || Near(Bl, Bl, CutR) || Near(0.0, 2.0 * Bl, CutR) || Near(-Bl, Bl, CutR))
+			{
+				return true;
+			}
+			const double U = (Y + X) / UE_SQRT_2, W = (Y - X) / UE_SQRT_2;
+			auto On = [&](double A) { return A >= -PathHalf && A <= Line + PathHalf; };
+			if ((W >= -PathHalf && W <= GrassIn1B && On(U)) || (FMath::Abs(U) <= PathHalf && On(W)) || (FMath::Abs(U - Line) <= PathHalf && On(W)) || (FMath::Abs(W - Line) <= PathHalf && On(U)))
+			{
+				return true;
+			}
+			if (Y < FMath::Abs(X))
+			{
+				return false;
+			}
+			const bool bInnerGrass = W > GrassIn1B && U > GrassIn && U < Line - GrassIn && W < Line - GrassIn;
+			return !bInnerGrass && FVector2D(X, Y - PlateC).Size() < Field.dirt_radius_m;
+		};
+		// How far the point is from the nearest wall piece (the closed loop of the park's
+		// boundary, bb_ffi.h BbPark), m, and that piece's top.
+		auto WallGap = [&](double X, double Y, double& Top)
+		{
+			double Best = 1e9;
+			const uint32 N = FMath::Min<uint32>(Field.n_wall, BB_PARK_MAX_WALL);
+			for (uint32 I = 0; I < N; ++I)
+			{
+				if (Field.wall[I].top_m <= 0.f)
+				{
+					continue; // a dugout's opening: no wall there
+				}
+				const FVector2D A(Field.wall[I].from[0], Field.wall[I].from[1]), B(Field.wall[(I + 1) % N].from[0], Field.wall[(I + 1) % N].from[1]);
+				const FVector2D D = B - A;
+				const double S = D.SizeSquared() > 0.0 ? FMath::Clamp(FVector2D::DotProduct(FVector2D(X, Y) - A, D) / D.SizeSquared(), 0.0, 1.0) : 0.0;
+				const double G = (FVector2D(X, Y) - (A + S * D)).Size();
+				if (G < Best)
+				{
+					Best = G;
+					Top = Field.wall[I].top_m;
+				}
+			}
+			return Best;
+		};
+		constexpr double BallR = 0.0366;
+		const float Step = SimTickS;
+		const float From = bContact ? Info.contact_s + 0.04f : 0.3f;
+		FVector P0 = FVector::ZeroVector, P1 = FVector::ZeroVector;
+		bool bHave0 = false, bHave1 = false, bHeld0 = true, bHeld1 = true;
+		float LastWall = -1.f;
+		int32 Salt = 300;
+		for (float T = From; T <= End; T += Step)
+		{
+			BbFrame F;
+			if (!SampleDrawn(Current, T, F))
+			{
+				break;
+			}
+			const FVector P(F.ball[0], F.ball[1], F.ball[2]);
+			const bool bHeld = F.holder >= 0;
+			if (bHave0 && bHave1 && !bHeld && !bHeld1 && !bHeld0)
+			{
+				const FVector VIn = (P1 - P0) / Step, VOut = (P - P1) / Step;
+				const FVector2D HIn(VIn.X, VIn.Y), HOut(VOut.X, VOut.Y);
+				// The ground: down, then up, low enough that the turn was the ground's.
+				if (VIn.Z < -1.0 && VOut.Z > 0.0 && FMath::Min(P0.Z, P1.Z) < 0.6)
+				{
+					// When the incoming line reaches the ground (no earlier than the step before).
+					const double Back = FMath::Clamp((P1.Z - BallR) / -VIn.Z, 0.0, (double)Step);
+					const FVector Hit = P1 - VIn * Back;
+					FBbSoundCue C = Cue(T - Step - (float)Back, EBbSound::Bounce, ToUE(Hit.X, Hit.Y, BallR), Salt++);
+					C.A = (float)VIn.Size();
+					C.Surface = Dirt(Hit.X, Hit.Y) ? 1 : 0;
+					SoundCues.Add(C);
+				}
+				double Top = 0.0;
+				const double Gap = WallGap(P1.X, P1.Y, Top);
+				if (HIn.Size() > 2.0 && Gap < 1.0 && P1.Z < Top + 0.5 && T - LastWall > 0.3f
+					&& (FVector2D::DotProduct(HIn, HOut) < 0.0 || HOut.Size() < 0.5 * HIn.Size()))
+				{
+					FBbSoundCue C = Cue(T - Step, EBbSound::Bounce, ToUE(P1.X, P1.Y, P1.Z), Salt++);
+					C.A = (float)HIn.Size();
+					C.Surface = 2;
+					SoundCues.Add(C);
+					LastWall = T;
+				}
+			}
+			P0 = P1; bHave0 = bHave1; bHeld0 = bHeld1;
+			P1 = P; bHave1 = true; bHeld1 = bHeld;
+		}
+	}
+
+	// Slides: he goes down a little before the bag and stops on it (BbMotion::SlideStartS).
+	for (int32 K = 0; K < Slides.Num(); ++K)
+	{
+		const FSlideNote& N = Slides[K];
+		FBbSoundCue C = Cue(FMath::Max(0.f, N.T + BbMotion::SlideStartS), EBbSound::Slide, N.At + FVector(0, 0, 30), 400 + K);
+		C.A = 7.5f;
+		C.B = -BbMotion::SlideStartS + 0.1f;
+		SoundCues.Add(C);
+	}
+
+	// The umpires: what they signal (NoteSignals, NoteSlides), and the plate umpire's balls.
+	const FString Words(UTF8_TO_TCHAR(Info.summary));
+	const double L = 27.432 / UE_SQRT_2;
+	auto UmpireAt = [&](int32 U)
+	{
+		switch (U)
+		{
+		case 1: return ToUE(L + 2.5, L + 4.0, 1.7);
+		case 2: return ToUE(-2.0, 2.0 * L + 3.0, 1.7);
+		case 3: return ToUE(-L - 2.5, L + 4.0, 1.7);
+		default: return PlateUmpire;
+		}
+	};
+	int32 VoiceSalt = 500;
+	for (const FBbSignal& S : Signals)
+	{
+		using BbMotion::ESignal;
+		const FVector At = UmpireAt(S.Umpire);
+		switch (S.Kind)
+		{
+		case ESignal::Strike:
+			Voice(S.T, At, Words.StartsWith(TEXT("Strikeout")) ? TEXT("umpire/strike_three") : TEXT("umpire/strike"), TEXT("umpire/strike"), VoiceSalt++);
+			break;
+		case ESignal::Out: Voice(S.T, At, TEXT("umpire/out"), nullptr, VoiceSalt++); break;
+		case ESignal::Safe: Voice(S.T, At, TEXT("umpire/safe"), nullptr, VoiceSalt++); break;
+		case ESignal::Foul: Voice(S.T, At, TEXT("umpire/foul"), nullptr, VoiceSalt++); break;
+		default: break;
+		}
+	}
+	if (!bContact && Info.pitch_call == 1 && Info.plate_crossed)
+	{
+		// Where it missed, the way the plate umpire says it: low, high, inside (toward the
+		// batter), outside. The ball touches the zone if any part of it does (OBR Definitions).
+		const double R = 0.0366;
+		const double Low = Info.zone_bottom_m - (Info.plate_z_m + R), High = (Info.plate_z_m - R) - Info.zone_top_m;
+		const double Wide = FMath::Abs(Info.plate_x_m) - R - Info.zone_half_width_m;
+		const bool bBatterOnFirstSide = BatNote.bBat ? BatNote.bLeftBox : false;
+		const bool bInside = (Info.plate_x_m > 0.0) == bBatterOnFirstSide;
+		const double Most = FMath::Max3(Low, High, Wide);
+		const TCHAR* Name = Words.StartsWith(TEXT("Walk")) ? TEXT("umpire/ball_four")
+			: Most <= 0.0 ? TEXT("umpire/ball") : Most == Low ? TEXT("umpire/ball_low") : Most == High ? TEXT("umpire/ball_high")
+			: bInside ? TEXT("umpire/ball_inside") : TEXT("umpire/ball_outside");
+		Voice(Info.call_s, PlateUmpire, Name, TEXT("umpire/ball"), VoiceSalt++);
+	}
+	else if (Info.pitch_call == 7)
+	{
+		Voice(Info.call_s, PlateUmpire, TEXT("umpire/hit_by_pitch"), nullptr, VoiceSalt++);
+	}
+
+	// The fielders: on a ball in the air long enough to call (docs/sound.md §2), the man who
+	// takes it calls for it, and a man near enough to have been going for it answers.
+	if (bContact)
+	{
+		for (int32 K = 0; K < Catches.Num(); ++K)
+		{
+			const FCatchNote& N = Catches[K];
+			bool bBounced = false;
+			for (const FBbSoundCue& C : SoundCues)
+			{
+				bBounced |= C.Kind == EBbSound::Bounce && C.T < N.T;
+			}
+			const float Hang = N.T - Info.contact_s;
+			if (N.bThrown || bBounced || Hang < CallMinHangS || N.At.Z < 30.0)
+			{
+				continue;
+			}
+			const float CallT = FMath::Min(FMath::Max(Info.contact_s + 1.2f, N.T - 2.2f), N.T - 0.8f);
+			FVector Caller;
+			if (!Where(CallT, N.Agent, Caller))
+			{
+				continue;
+			}
+			Voice(CallT, Caller, TEXT("fielder/i_got_it"), nullptr, 600 + K);
+			BbFrame F;
+			if (SampleDrawn(Current, CallT, F))
+			{
+				for (uint32 I = 0; I < F.n_actors; ++I)
+				{
+					const BbActor& A = F.actors[I];
+					const FVector P = ToUE(A.pos[0], A.pos[1], 1.7);
+					if (A.agent != N.Agent && Fielder(A.agent) >= 1 && FVector2D(P - N.At).Size() < CallNearCm && FVector2D(P - N.At).Size() < 2.0 * FVector2D(Caller - N.At).Size() + 500.0)
+					{
+						Voice(CallT + 0.45f, P, TEXT("fielder/take_it"), nullptr, 700 + K);
+						break;
+					}
+				}
+			}
 		}
 	}
 }
@@ -6026,6 +6341,24 @@ void ABbDirector::Tick(float DeltaSeconds)
 			{
 				PlayTime = HoldAt;
 			}
+		}
+		// The sounds whose moment this frame passed (docs/sound.md). A jump back (a replay) or a
+		// new pitch starts the count again from where the play now is; a jump forward or a fast
+		// run plays nothing.
+		if (Audio)
+		{
+			if (SoundPlay != Current.Info.play_index || PlayTime < SoundT)
+			{
+				SoundPlay = Current.Info.play_index;
+				SoundT = PlayTime;
+			}
+			const float Rate = bRush ? FMath::Max(Speed, RushSpeed) : Speed;
+			Audio->Prune();
+			if (PlayTime > SoundT && PlayTime - SoundT <= SoundJumpS && Rate <= SoundMaxSpeed && !bReset)
+			{
+				Audio->PlayBetween(SoundCues, SoundT, PlayTime);
+			}
+			SoundT = PlayTime;
 		}
 		// -BbMotionShots: the first pitch from beside the pitcher, the second from the plate,
 		// the third beside the catcher; then the batter: the first ball hit, the first swing

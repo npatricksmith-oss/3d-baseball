@@ -6,6 +6,7 @@
 #include "BbSim.h"
 #include "BbPose.h"
 #include "BbCrew.h"
+#include "BbAudio.h"
 #include "BbSavePlay.h"
 #include "BbDirector.generated.h"
 
@@ -450,6 +451,8 @@ private:
 		int32 SupportFoot = INDEX_NONE;
 		FVector Support, PreviousStep, NextStep;
 		bool bFinishFirst = false;
+		/** The ball's speed over the step before he takes it, m/s (the glove's sound). */
+		float Mps = 0.f;
 	};
 	TArray<FCatchNote> Catches;
 	void NoteCatches();
@@ -499,6 +502,24 @@ private:
 	TObjectPtr<UBbCrew> Crew;
 	TArray<FBbSignal> Signals;
 	void NoteSignals();
+	/** The sounds (docs/sound.md): the pitch's cues, read from its timeline as it comes up
+	 *  (NoteSounds, after the catches, signals and slides), and played as the play time passes
+	 *  them. Off with -BbNoSound and in the unattended picture and timing checks. */
+	UPROPERTY()
+	TObjectPtr<UBbAudio> Audio;
+	TArray<FBbSoundCue> SoundCues;
+	void NoteSounds();
+	/** The play time up to which this pitch's cues have been played, and the pitch. */
+	float SoundT = 0.f;
+	uint32 SoundPlay = MAX_uint32;
+	/** No sound when the play runs faster than this (the speed keys), or jumps further than
+	 *  SoundJumpS in one frame (a skip; a long frame, such as a hitch, still plays its sounds). */
+	static constexpr float SoundMaxSpeed = 2.f;
+	static constexpr float SoundJumpS = 0.5f;
+	/** A fielder calls for a ball in the air at least this long, s, and a man within this of
+	 *  where it is taken (and not much further from it than the caller) answers, cm. */
+	static constexpr float CallMinHangS = 2.5f;
+	static constexpr float CallNearCm = 2000.f;
 	/** -BbCrewShots: which picture is being taken, or -1, and what the crew is told for it. */
 	int32 CrewShot = -1;
 	FBbCrewTick CrewShotTick;
