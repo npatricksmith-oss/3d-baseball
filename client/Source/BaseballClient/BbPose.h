@@ -89,6 +89,7 @@ struct FBbSkeleton
 	void Solve(const FBbStick& S, const FBbReach& Reach, TArray<FTransform>& OutLocal, FVector OutHold[2], FVector OutWrist[2]) const;
 	/** The ankle joint's height when the foot is flat on the ground, cm. */
 	double AnkleCm() const { return AnkleZ; }
+	double UpperArmCm() const { return UpperArm; }
 	double ArmCm() const { return UpperArm + ForeArm; }
 	/** Which bones are the trunk, head and arms (the rest: the hips, the legs and the root),
 	 *  by the mesh's bone index; and which bone is the pelvis. A motion made on the run lays

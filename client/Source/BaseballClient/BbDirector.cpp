@@ -2044,7 +2044,8 @@ void ABbDirector::NotePitch()
 	if (bPitchStrip && Current.bValid && !bPitchStripDone && Current.Info.play_index >= 1)
 	{
 		bPitchStripActive = true;
-		PitchStripT = -1.10f;
+		// The full review includes the rock back and hand lift before the stride.
+		PitchStripT = FParse::Param(FCommandLine::Get(), TEXT("BbFullDelivery")) ? -PreRoll : -1.10f;
 		PitchStripAngle = 0;
 		PitchStripFrame = 0;
 		PitchStripSettle = 0;
@@ -4180,6 +4181,7 @@ void ABbDirector::ArrangeFigureShot(int32 Step)
 		const BbPlayer& P = ShotPlayers[bKitBat ? I : bKitField ? 9 + I : bTurn ? 9 : (Step % 2) * 9 + I];
 		if (ABbFigure* Dressed = FigureShop ? Cast<ABbFigure>(F) : nullptr)
 		{
+			Dressed->SetBasePitcher(false);
 			Dressed->Dress(&P, P.side);
 			Dressed->SetMirror(Step == 5 || Step == 7);
 			Dressed->SetRole(bKitBat ? EBbRole::Hitter : !bKitField ? EBbRole::Plain : P.position == 2 ? EBbRole::Catcher : P.position == 3 ? EBbRole::FirstBaseman : EBbRole::Fielder);
@@ -4587,6 +4589,7 @@ void ABbDirector::PoseFigure(int32 Slot, const BbActor& A, const BbFrame& Frame,
 		}
 		Dressed->Dress(Sim ? Sim->Player(A.agent) : nullptr, A.agent >> 8);
 		Dressed->SetMirror(bMirror);
+		Dressed->SetBasePitcher(bFielder && Position == 1);
 		Dressed->SetRole(!bFielder ? (St.Motion == 3 ? EBbRole::Hitter : EBbRole::Batter)
 				: Position == 2 ? EBbRole::Catcher : Position == 3 ? EBbRole::FirstBaseman : EBbRole::Fielder);
 	}

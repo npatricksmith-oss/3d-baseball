@@ -1,4 +1,5 @@
 #include "BbFigure.h"
+#include "Components/PoseableMeshComponent.h"
 #include "BbHand.h"
 #include "BbLook.h"
 #include "BbPose.h"
@@ -824,6 +825,8 @@ void ABbFigure::PlaceMask(const FVector* Center, FQuat Rotation)
 
 void ABbFigure::SetGrip(float Glove, float Hand)
 {
+	BaseCurl = Hand;
+	BaseClose = Glove;
 	const int32 Close = FMath::Clamp(FMath::RoundToInt(Glove * CurlSteps), 0, CurlSteps);
 	const int32 Curl = FMath::Clamp(FMath::RoundToInt(Hand * CurlSteps), 0, CurlSteps);
 	if (Close != MittBend || Curl != HandBend)
@@ -871,7 +874,7 @@ void ABbFigure::ApplyKit()
 		bool bWorn = true;
 		switch (Pieces[I].Wear)
 		{
-		case EBbWear::Always: continue;
+		case EBbWear::Always: bWorn = !Pieces[I].bHand || Parts[I]->IsVisible(); break;
 		case EBbWear::Cap: bWorn = !bHelmet; break;
 		case EBbWear::Helmet: bWorn = bHelmet; break;
 		case EBbWear::HelmetBill: bWorn = bBat; break;
@@ -880,7 +883,7 @@ void ABbFigure::ApplyKit()
 		case EBbWear::GloveL: bWorn = bGlove && bOnLeftBone; break;
 		case EBbWear::GloveR: bWorn = bGlove && !bOnLeftBone; break;
 		}
-		Parts[I]->SetVisibility(bWorn);
+		Parts[I]->SetVisibility(bWorn && (!bBaseActive || Pieces[I].FirstMitt != INDEX_NONE));
 		if (bWorn && Pieces[I].FirstMitt != INDEX_NONE)
 		{
 			MittIndex = I;
@@ -891,6 +894,7 @@ void ABbFigure::ApplyKit()
 
 void ABbFigure::SetShadows(bool bCast)
 {
+	if (BaseSkin) BaseSkin->SetCastShadow(bCast);
 	for (UStaticMeshComponent* C : Parts)
 	{
 		C->SetCastShadow(bCast);
