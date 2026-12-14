@@ -1,6 +1,6 @@
 """Compile the project's actual delivery tables, windup and two-bone solver."""
 
-import subprocess as sp
+import os, shlex, subprocess as sp
 from pathlib import Path
 
 src = Path("../../client/Source/BaseballClient")
@@ -24,10 +24,12 @@ code += (
         if "constexpr float" in l
         and any(k in l for k in ["DeliveryStartS", "WindupStartS", "DeliveryEndS"])
     )
-    + "FBbStick Delivery(float,const FBbSkeleton&,const FBbMotionGround&,bool,double);}\nnamespace {\n"
+    + "FBbStick Delivery(float,const FBbSkeleton&,const FBbMotionGround&,bool,double,bool);}\nnamespace {\n"
 )
 code += part(cpp, "void TwoBone(", "\n}") + "\n"
 code += part(cpp, "void Stand(FBbStick&", "FVector BbMotion::DeliverySweep")
 (p / "tracks.cpp").write_text(code + '\n#include "sample.h"\n')
-sp.run(["g++", "-std=c++17", "-O2", "-I.", f"-I{src}", p / "tracks.cpp", "-o", p / "sample"], check=True)
+# CXX may name another compiler, e.g. Unreal's bundled clang (see README).
+cxx = shlex.split(os.environ.get("CXX", "g++"))
+sp.run([*cxx, "-std=c++17", "-O2", "-I.", f"-I{src}", p / "tracks.cpp", "-o", p / "sample"], check=True)
 sp.run(["./sample"], cwd=p, check=True)

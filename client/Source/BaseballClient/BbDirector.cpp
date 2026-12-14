@@ -4734,7 +4734,10 @@ void ABbDirector::PoseFigure(int32 Slot, const BbActor& A, const BbFrame& Frame,
 			{
 				const bool bWindup = bReset ? St.MotionT == BbMotion::WindupStartS : PreRoll > -BbMotion::DeliveryStartS;
 				const double RubberY = Base.InverseTransformPosition(ToUE(0.0, Sim->Park().rubber_m, 0.0)).Y;
-				S = BbMotion::Delivery(St.MotionT, Skel, Ground, bWindup, RubberY);
+				// The BASE 05 pitcher (-BbBasePitcher) has an arm circle of his own; every
+				// other pitcher keeps the delivery he had before it.
+				const bool bBaseArm = Dressed && Dressed->IsBasePitcher();
+				S = BbMotion::Delivery(St.MotionT, Skel, Ground, bWindup, RubberY, bBaseArm);
 				// A low slot or a tall pitcher brings the release point inside
 				// the arm circle. Move over the brace toward the glove side
 				// gradually, sized from the unassisted shoulder at release.
@@ -4742,7 +4745,7 @@ void ABbDirector::PoseFigure(int32 Slot, const BbActor& A, const BbFrame& Frame,
 				if (!bReset && Block > 0)
 				{
 					FVector GripAt[2], JointAt[2];
-					Skel.Solve(BbMotion::Delivery(0.f, Skel, Ground, bWindup, RubberY), FBbReach{}, Coded->PoseLocal, GripAt, JointAt);
+					Skel.Solve(BbMotion::Delivery(0.f, Skel, Ground, bWindup, RubberY, bBaseArm), FBbReach{}, Coded->PoseLocal, GripAt, JointAt);
 					const FVector Arm = Base.InverseTransformPosition(PitchFrom) - Skel.Note.Shoulder[1];
 					const double Span = Skel.ArmCm() * 0.95 + BbMotion::BallInHandCm;
 					const double Across = FMath::Sqrt(FMath::Max(0., Span * Span - Arm.Y * Arm.Y - Arm.Z * Arm.Z));

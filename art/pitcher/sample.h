@@ -35,7 +35,7 @@ int main()
 		for (int i = wind ? -230 : -140; i <= 60; i++)
 		{
 			double t = i * .01;
-			FBbStick s = BbMotion::Delivery(t, skel, {}, wind, 0.);
+			FBbStick s = BbMotion::Delivery(t, skel, {}, wind, 0., true);  // the BASE 05 tracks
 			Pose m{};
 			m.Pelvis = s.Pelvis;
 			m.Hip = face(s.PelvisFwd, s.PelvisUp);

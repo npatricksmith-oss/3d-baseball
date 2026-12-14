@@ -177,6 +177,8 @@ public:
 	void SetRole(EBbRole InRole);
 	void SetGrip(float Glove, float Hand);
 	void SetBasePitcher(bool bPitcher);
+	/** Drawn as the BASE 05 pitcher now (-BbBasePitcher, the asset loaded, on the mound). */
+	bool IsBasePitcher() const { return bBaseActive; }
 	/** Shown in a mirror across his own facing (a left-hander's motion from a right-handed
 	 *  one). The lettering is repainted so that it does not read backwards. */
 	void SetMirror(bool bMirror);

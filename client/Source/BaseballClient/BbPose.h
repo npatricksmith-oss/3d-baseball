@@ -209,8 +209,10 @@ namespace BbMotion
 	/** The delivery from the stretch, by seconds from the sim's release (negative before):
 	 *  each part of the body on keys of its own (FDeliveryTracks in BbPose.cpp says what he does).
 	 *  Right-handed; a left-hander is the same shown in a mirror. Positions are from the
-	 *  pitcher's place on the rubber. */
-	FBbStick Delivery(float T, const FBbSkeleton& Skel, const FBbMotionGround& Ground, bool bWindup, double RubberY);
+	 *  pitcher's place on the rubber. bBase: the arm, trunk, head, glove and windup-ankle tracks
+	 *  made for the BASE 05 pitcher (-BbBasePitcher); false gives the delivery every pitcher had
+	 *  before it. */
+	FBbStick Delivery(float T, const FBbSkeleton& Skel, const FBbMotionGround& Ground, bool bWindup, double RubberY, bool bBase);
 	/** Hand target relative to release, cm. Zero as the ball leaves. */
 	FVector DeliverySweep(float T);
 	/** Weight of this moving target, full at release. */
