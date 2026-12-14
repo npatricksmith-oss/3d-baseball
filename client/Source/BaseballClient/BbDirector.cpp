@@ -3477,15 +3477,15 @@ void ABbDirector::NoteSounds()
 		C.D = 0.86f;
 		if (SampleDrawn(Current, FMath::Max(0.f, Info.contact_s - 0.5f * SimTickS), F) && F.has_bat)
 		{
-			const FVector Knob(F.bat_knob[0], F.bat_knob[1], F.bat_knob[2]), Tip(F.bat_tip[0], F.bat_tip[1], F.bat_tip[2]), Ball(F.ball[0], F.ball[1], F.ball[2]);
+			const FVector Knob(F.bat_knob[0], F.bat_knob[1], F.bat_knob[2]), Tip(F.bat_tip[0], F.bat_tip[1], F.bat_tip[2]), BallAt(F.ball[0], F.ball[1], F.ball[2]);
 			const double Len = (Tip - Knob).Size();
 			if (Len > 0.5)
 			{
-				const double Along = FVector::DotProduct(Ball - Knob, (Tip - Knob) / Len);
+				const double Along = FVector::DotProduct(BallAt - Knob, (Tip - Knob) / Len);
 				C.C = (float)FMath::Clamp(Len - Along, 0.0, Len);
 				C.D = (float)Len;
 			}
-			C.At = ToUE(Ball.X, Ball.Y, Ball.Z);
+			C.At = ToUE(BallAt.X, BallAt.Y, BallAt.Z);
 		}
 		SoundCues.Add(C);
 	}
