@@ -31,11 +31,12 @@
 
 use crate::attr::ATTR_COUNT;
 use crate::bootstrap::{Person, role_quota, typical_farm_rank};
+use crate::codec::{Dec, DecodeError};
 use crate::develop::{DevConfig, develop, public_projection, scheduled};
 use crate::generate::{GenConfig, generate};
 use crate::lineup::{auto_active, auto_lineup_of};
 use crate::names::NameSet;
-use crate::player::{PlayerId, TeamId};
+use crate::player::{Enc, PlayerId, TeamId};
 use crate::role::{CLUB_SHAPE, ROLE_COUNT, Role};
 use crate::schedule::{ScheduleError, full_season, small_season};
 use crate::season::{ClubRecord, League, Stats};
@@ -98,6 +99,40 @@ pub struct SeasonSummary {
     /// The rostered players in that season: how many, their mean age, and mean physical
     /// values (fastball m/s of pitchers; bat speed and sprint speed m/s of hitters).
     pub level: Level,
+}
+
+impl SeasonSummary {
+    pub fn encode(&self, e: &mut Enc) {
+        e.i32(self.season);
+        e.u16(self.champion.unwrap_or(TeamId::MAX));
+        e.u32(self.records.len() as u32);
+        for r in &self.records {
+            [r.w, r.l, r.rs, r.ra, r.home_w, r.home_l].into_iter().for_each(|v| e.u32(v));
+        }
+        e.u32(self.games);
+        let l = &self.level;
+        e.u32(l.rostered);
+        for v in [self.runs_per_team_game, self.k_pct, self.bb_pct, self.hr_per_team_game, l.mean_age, l.fastball_mps, l.bat_speed_mps, l.sprint_mps, l.hitter_value, l.pitcher_value] {
+            e.f64(v);
+        }
+    }
+
+    pub fn decode(d: &mut Dec) -> Result<SeasonSummary, DecodeError> {
+        let season = d.i32()?;
+        let champion = Some(d.u16()?).filter(|c| *c != TeamId::MAX);
+        let n = d.u32()?;
+        let mut records = Vec::new();
+        for _ in 0..n {
+            records.push(ClubRecord { w: d.u32()?, l: d.u32()?, rs: d.u32()?, ra: d.u32()?, home_w: d.u32()?, home_l: d.u32()? });
+        }
+        let games = d.u32()?;
+        let rostered = d.u32()?;
+        let mut f = [0.0; 10];
+        for v in f.iter_mut() {
+            *v = d.f64()?;
+        }
+        Ok(SeasonSummary { season, champion, records, games, runs_per_team_game: f[0], k_pct: f[1], bb_pct: f[2], hr_per_team_game: f[3], level: Level { rostered, mean_age: f[4], fastball_mps: f[5], bat_speed_mps: f[6], sprint_mps: f[7], hitter_value: f[8], pitcher_value: f[9] } })
+    }
 }
 
 /// The league's level on the fixed scale: means over the rostered players.

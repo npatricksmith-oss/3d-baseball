@@ -60,6 +60,9 @@ pub struct AdvanceArgs {
     /// League days to play (default: to the end of the season and the playoffs).
     #[arg(long)]
     days: Option<u32>,
+    /// Seasons to finish. A save whose season is over runs its offseason first (step B3).
+    #[arg(long, default_value_t = 1)]
+    seasons: u32,
     #[arg(long)]
     threads: Option<usize>,
 }
@@ -565,18 +568,42 @@ fn advance(a: AdvanceArgs) {
         Err(e) => return println!("{e}"),
     };
     let n_threads = threads(a.threads);
-    let (t0, from, games_before) = (std::time::Instant::now(), l.day, l.games.len());
+    let (t0, from) = (std::time::Instant::now(), (l.season, l.day));
+    let cfg = bb_league::offseason::OffConfig::default();
     let mut left = a.days.unwrap_or(u32::MAX);
-    while left > 0 {
-        match save.advance_day(&mut l, n_threads) {
-            Ok(true) => left -= 1,
-            Ok(false) => break,
-            Err(e) => return println!("{e}"),
+    let (mut played, mut finished) = (0usize, 0u32);
+    loop {
+        if l.season_over() {
+            if finished >= a.seasons.max(1) {
+                break;
+            }
+            let s = l.summary();
+            match save.offseason(&mut l, &cfg) {
+                Ok(rep) => println!("season {} over: champion {}; {:.2} runs a team a game. Offseason: {} retired, {} drafted, {} cut, {} signed", s.season, s.champion.map_or("none".to_string(), |c| l.teams[c as usize].name()), s.runs_per_team_game, rep.retired_unsigned.len() + rep.retired_old.len(), rep.drafted.len(), rep.cut.len(), rep.signed.len()),
+                Err(e) => return println!("{e}"),
+            }
+        }
+        while left > 0 {
+            let before = l.games.len();
+            match save.advance_day(&mut l, n_threads) {
+                Ok(true) => {
+                    left -= 1;
+                    played += l.games.len() - before;
+                }
+                Ok(false) => break,
+                Err(e) => return println!("{e}"),
+            }
+        }
+        if left == 0 || !l.season_over() {
+            break;
+        }
+        finished += 1;
+        if finished >= a.seasons.max(1) {
+            break;
         }
     }
-    let played = l.games.len() - games_before;
     let el = t0.elapsed().as_secs_f64();
-    println!("league day {} to {}: {} games in {:.0} s on {} threads ({:.0} ms a game on one core)", from, l.day, played, el, n_threads, el * 1e3 * n_threads as f64 / played.max(1) as f64);
+    println!("season {} day {} to season {} day {}: {} games in {:.0} s on {} threads ({:.0} ms a game on one core)", from.0, from.1, l.season, l.day, played, el, n_threads, el * 1e3 * n_threads as f64 / played.max(1) as f64);
     print_league(&l);
     println!("\nseason digest {}; day chain {}", &l.digest().to_hex()[..16], save.chain().iter().take(8).map(|b| format!("{b:02x}")).collect::<String>());
 }
