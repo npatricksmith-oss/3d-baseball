@@ -1,17 +1,14 @@
 # Task List
 
-**Last updated:** 2026-12-12
+**Last updated:** 2026-12-14
 
-What is next and open:
+**Branch `threejs`** · [Draft spec](docs/threejs-spec.md). Planning only. First milestone is replaying 10701/24.
 
-- [PLAN.md](PLAN.md): decisions and design.
-- [observations.md](observations.md): the owner's checklist, in his words. Tick his items there.
-- [docs/metrics-ledger.md](docs/metrics-ledger.md): the game's numbers and what moved them.
-- [docs/archive/TASKS-history-2026-11.md](docs/archive/TASKS-history-2026-11.md): every earlier handoff, verbatim. History only; nothing in it is a task.
+[Plan](PLAN.md) · [Owner checklist](observations.md) · [Ledger](docs/metrics-ledger.md) · [History only](docs/archive/TASKS-history-2026-11.md)
 
-**Keeping this file short (2026-11-17):** a handoff *replaces* "Resume here". What a session finished goes in the commit message, the ledger and observations.md, not here. A done item is deleted, not ticked. Keep the file under about 30 KB.
+Keep under 30 KB. Replace “Resume here” at handoff. Remove done items, tick the owner checklist and record results in the commit and ledger.
 
-Status: `[ ]` not started · `[~]` partly done · `[?]` needs an owner decision
+`[ ]` open · `[~]` partial · `[?]` owner decision
 
 ---
 
@@ -199,9 +196,7 @@ Check the code again before starting one.
 
 - [ ] Names that follow nationality; a tag shown being made; the first baseman's "I got it" (159); a runner's athletic stance (65).
 - [ ] Park polish: night lighting, per-team colours, moving flags, aisle/front railings, pole-end gaps, lattice towers, turf grain and sharper distant shadows, more detailed trees/sign lettering, and crowd standing, concourse motion and reactions.
-- [x] Figure and kit polish. Added the shirt hem, separate fingers, glove shapes, catcher’s cage and mitt, first-base mitt, batting gloves, shin guard and cleat detail. See [player visuals](docs/player-visuals.md).
 - [ ] Pitch/batting staging: pitcher’s target and signs, catcher’s return from the crouch, foot placement after motions, carrying and dropping the bat, grip, swing recovery, and distinct check-swing and bunt poses.
-- [x] Running throws, crow hops, exchanges after a pickup, the first baseman’s stretch, cleat contact, braking steps and close force slides. See [player visuals](docs/player-visuals.md) for the replay checks.
 - [ ] Remaining fielding and running visuals include matching jump and catch heights, relay-ready poses, receiving footwork at other bags, head-first slide variants, recovery, dive variants and head turns. Tags have tasks above.
 - [ ] Crew polish: coach and bench transitions and reactions, umpire movement, fair/time/infield-fly/home-run and third-strike signals, safe-call coverage and matching the result card’s timing. Recheck crew cost with frame-rate measurements if the figure budget changes.
 - [ ] Score displays: an "X" for the unplayed home half, errors in the line score, and full pitching lines via read-only exports.
