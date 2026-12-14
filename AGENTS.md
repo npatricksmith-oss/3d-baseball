@@ -16,3 +16,9 @@ This repository is worked on concurrently across multiple cloud agent environmen
    - Antigravity: `agy/<short-topic>`
 4. **Land changes via Pull Request only.** Push your feature branch and open a PR targeting `main` rather than merging locally into `main`.
 5. **Minimize merge conflicts on shared files.** Keep branches scoped and short-lived, and avoid unrelated edits to shared root trackers (`TASKS.md`, `PLAN.md`, `observations.md`) inside feature branches unless directly part of the task.
+6. **Link issue work to its issue with a draft PR.** When your task comes from a GitHub issue:
+   - Name the branch after it: `<agent>/issue-<N>-<short-topic>` (for example `codex/issue-12-bullpen-fatigue`).
+   - Put `#<N>` in your commit messages.
+   - After your first push, open a **draft** PR targeting `main` whose description includes `Fixes #<N>`, so the work shows up on the issue while it is in progress. Keep pushing to the same branch, then mark the PR ready for review when you're done.
+   - If your environment can't open a PR, say so in your final report and give the branch name, so someone can open it for you.
+   - Never merge your own PR. Nathan merges.
