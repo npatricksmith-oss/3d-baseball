@@ -452,9 +452,9 @@ The batter's running goal at an attempted throw to another base is recorded: ext
 chosen only afterward are provisionally treated as on the throw, whether the throw left before the batter touched first or after (9.06(b): a batter safe at first who takes second on a throw at another runner has a single; a goal of second already chosen at release stands). The before-first timing gate applies only to the hit-versus-fielder's-choice decision. A later throw to first that goes out of play, after his touch, awards bases but does not undo a hit he had earned; only a throw that left before his touch can supply his arrival (9.12(a)(1)). A sacrifice fly (9.08(d)) needs the catch by an outfielder or an infielder in the outfield, in foul territory as in fair. This is an observable
 heuristic, not a full counterfactual of how far he would have run absent the throw.
 
-**Error seam (provisional until A17).** The sim has no fielding errors, and the scorer rules
-none. The one place the sim already hands out bases for a bad act is a **thrown ball out of
-play** (§7.2). Its award is not a hit (OBR 5.06(b)(4)(G) gives the bases; 9.12 charges the
+**Official errors (A17, provisional).** The sim models bobbles and errant throws
+([agent-models §5.4](agent-models.md#54-capture)). The scorer still needs ordinary-effort
+evidence before it can charge an error. A **thrown ball out of play** awards bases (§7.2). Its award is not a hit (OBR 5.06(b)(4)(G) gives the bases; 9.12 charges the
 thrower). The batter's award is never part of a hit's value. If the throw that went out was at
 first and the reference throw would have retired him by `m_fc` or more, he is ruled
 `ReachedOnThrowAward` (an at-bat with no hit, no error charged yet, 9.12(a)(1)); if he would have

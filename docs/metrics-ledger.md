@@ -286,6 +286,14 @@ The "5.48" at the top of the last block is a coincidence of two samples: the div
 
 Hit rates are per ball in play of that type. "Seed 5" and "seed 2" mean `sim-cli games --seed` with 1,024 games unless a row says otherwise.
 
+### 2026-12-14 (A17 diagnostic, 24 games)
+
+| Task | Commit | What changed | Numbers (before → after) | Cause | Open |
+|---|---|---|---|---|---|
+| A17 physical misplays ([agent-models §5.4](agent-models.md#54-capture) and §6.4) | `e17ef210` → working tree | Grounders and throws deflect according to the glove contact. Runners take a fresh look after 0.25 s if the ball stays loose. | Across direct seeds 0–11 [1000–1011], runs/team-game 3.00 → 2.96 [2.33 → 2.25]. Across both sets, ground and throw rim contacts 24 + 2 → 26 + 3. Every ball recovered, mean time to next secure possession 2.46 → 2.09 s. Zero play timeouts either way. | The bounce can die close or escape. Of 14 contacts matched by seed, play and category on seeds 0–9, 10 recovered sooner. Throw on 6/38 took 2.88 → 0.90 s. Glancing contact on 9/259 took 0.52 → 3.83 s. The run change is unexplained. | The sample is too small for calibration. Official error attribution and the ordinary-effort reference play remain open. |
+
+Run `cargo run --release -p bb_game --example loose_ball_probe -- 0 12` from `sim/` and repeat with `1000 12`. These are direct game seeds. The standard CLI maps its second seed set differently. An independent recorded-game check on 0–9 passed the box score proof and matched final scores to the event logs on both builds.
+
 ### 2026-12-13 (300 games each at `--seed 0` and `--seed 1000`)
 
 | Task | Commit | What changed | Numbers (before → after) | Cause | Open |

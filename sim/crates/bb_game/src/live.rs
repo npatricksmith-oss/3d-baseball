@@ -134,9 +134,9 @@ const VIEW_SPREAD_S: f64 = 0.111;
 /// 300 games, where MLB 2024 charged infielders a fielding error on 1.45% of the ground balls
 /// they fielded (docs/calibration/2026-12-05-glove-muffs.md).
 const K_VIEW: f64 = 0.7;
-/// A ball off the glove's rim keeps this share of its velocity along its path, plus a push
-/// of 0.15 of its speed in a direction set by the miss (agent-models §5.4) [E].
-const RIM_KEEP: f64 = 0.3;
+/// The diver's estimate of how much speed a knock-down keeps along its path [E].
+/// The actual deflection depends on where the ball strikes the rim (agent-models §5.4).
+const BELIEVED_RIM_KEEP: f64 = 0.3;
 /// Normal restitution of a ball off a glove that does not hold it (physics-spec §9.4) [E].
 const GLOVE_E_N: f64 = 0.15;
 /// A ball this close to resting on the ground when a glove touches it is on the ground for the
@@ -2718,6 +2718,9 @@ struct Runner {
     /// How many times the ball had been secured and thrown when he last looked at the play
     /// (his last decision): a change is something new to see (agent-models §6.4).
     looked: (usize, usize),
+    /// Earliest fresh look at a bobble or a throw that got loose. A read of
+    /// the loose ball or a new possession supersedes it (agent-models §6.4).
+    loose_look_at: Option<f64>,
     /// He went at his first look on a ball in the air, or holds partway, and keeps watching it
     /// (agent-models §6.3, the in-flight relook): when he looks next, and that look's number.
     fly_look: Option<(f64, u32)>,
@@ -4475,7 +4478,7 @@ enum Take {
     Dive,
 }
 
-/// The velocity of a ball in the air after it meets a glove that does not hold it (agent-models
+/// The velocity of a ball after it meets a glove that does not hold it (agent-models
 /// §5.4, physics-spec §9.4): the collision of §8 against the glove taken as immovable and
 /// frictionless, with normal restitution [`GLOVE_E_N`]. `v` is the ball's velocity, `(ex, ez)`
 /// the glove's placement error on the two axes across the ball's path and `d` how far the
@@ -9120,6 +9123,9 @@ impl<'a> Sim<'a> {
                 }
                 let id = fd.id;
                 self.ball = Ball::Held { by: i };
+                for runner in &mut self.r {
+                    runner.loose_look_at = None;
+                }
                 self.secured_at = self.t;
                 self.taken = Some((self.t, b));
                 self.out.secured.push((self.t, id));
@@ -9133,26 +9139,20 @@ impl<'a> Sim<'a> {
                 self.emit(Input::GloveSecured { t: self.t, fielder: id, x: b.x, y: b.y });
                 return;
             } else if d <= RIM {
-                // Off the glove's rim. A batted ball that has not come down bounces off the
-                // glove as a collision (`glove_deflection`; agent-models §5.4): it may pop up
-                // and be caught again, or glance on and fall. A ball on the ground, or a
-                // throw, keeps the older knock-down: a fraction of its speed in a direction
-                // pushed by the miss, popped up at 1 m/s (what `dive_pays` plans with).
-                let in_flight = receiver.is_none() && matches!(self.ball, Ball::Free { .. }) && self.no_catch_at.is_none() && self.caught_at.is_none();
-                let nv = if in_flight {
-                    glove_deflection(bv, ex, ez, d)
-                } else {
-                    let push = Vec3::new(ex, -ez.abs(), ez).normalized();
-                    (bv * RIM_KEEP + push * (GLOVE_E_N * bv.norm())).reject(Vec3::Z) + Vec3::new(0.0, 0.0, 1.0)
-                };
+                // The same collision for a fly, a grounder and a throw. The miss
+                // is measured across the incoming path, independent of field axes.
+                let nv = glove_deflection(bv, ex, ez, d);
                 fd.blocked_until = self.t + 0.5;
                 // A batted ball off a glove is fair or foul by where it was touched (OBR "Fair
                 // Ball"; codex wall-catch review P2: it was judged by where it went next).
                 if receiver.is_none() && matches!(self.ball, Ball::Free { .. }) && self.caught_at.is_none() {
                     self.emit(Input::BallTouched { t: self.t, what: Touch::Fielder { x: b.x, y: b.y, on_ground: b.z <= self.inp.env.ball.radius + ON_GROUND_TOL_M } });
                 }
-                let s0 = BallState { r: Vec3::new(b.x, b.y, b.z.max(self.inp.env.ball.radius + 0.01)), v: nv, w: Vec3::ZERO };
-                self.set_free(s0);
+                // A resting ball stays put on a failed pickup. Otherwise leave
+                // from the contact point and let the surface resolve any hop.
+                if bv.norm() > 1e-9 || b.z > self.inp.env.ball.radius + 1e-6 {
+                    self.set_free(BallState { r: b, v: nv, w: Vec3::ZERO });
+                }
                 return;
             } else {
                 fd.blocked_until = self.t + 0.25;
@@ -9186,7 +9186,7 @@ impl<'a> Sim<'a> {
     /// the ground costs him"). A ball still in the air: as [`Self::dive_gains`] with the
     /// get-up. A ball on the ground: by his own read and his own hands, the expected time to
     /// have the ball after a dive (a catch: up after [`DIVE_GETUP_S`]; a knock-down: up, then
-    /// running to a ball that left his glove along its path at [`RIM_KEEP`] of its speed; a
+    /// running to a ball that left his glove along its path at [`BELIEVED_RIM_KEEP`] of its speed; a
     /// miss: up, then chasing the ball as it goes on), weighted by the chances that his glove
     /// is within the pocket, within the rim, or beyond, has to be earlier than his standing
     /// take (a take that misses the ball before it comes to rest: where it rests, at his top
@@ -9288,12 +9288,20 @@ impl<'a> Sim<'a> {
             }
         };
         let r0 = Vec3::new(bd.x, bd.y, self.inp.env.ball.radius + 0.01);
-        let knocked = believed_path(self.inp.env, self.inp.field, BallState { r: r0, v: vh * RIM_KEEP, w: Vec3::ZERO }, td, bb_physics::flight::DT_BATTED, |_, _| (0.0, 0.0));
+        let knocked = believed_path(self.inp.env, self.inp.field, BallState { r: r0, v: vh * BELIEVED_RIM_KEEP, w: Vec3::ZERO }, td, bb_physics::flight::DT_BATTED, |_, _| (0.0, 0.0));
         let expected = p_catch * up + (p_rim - p_catch) * have(&knocked) + (1.0 - p_rim) * have(p);
         expected < ts
     }
 
     fn set_free(&mut self, s0: BallState) {
+        // A throw that hits the ground or wall, or a visible bobble after
+        // the batted ball came down. A fly still up has its own catch looks.
+        // Ordinary bounces along the same path never come through here.
+        if matches!(self.ball, Ball::Thrown { .. }) || (self.out.first_handling.is_some() && (self.no_catch_at.is_some() || self.caught())) {
+            for runner in &mut self.r {
+                runner.loose_look_at = Some(self.t + RUNNER_CONTACT_REACT_S);
+            }
+        }
         let (seed, play) = (self.inp.seed, self.inp.play);
         let k0 = self.bounce_k;
         let path = batted_path(self.inp.env, self.inp.field, s0, self.t, |k, surf| {
@@ -10253,6 +10261,7 @@ impl<'a> Sim<'a> {
         // Every decision is a new look at the play: its own noise draws (data-formats §2.3).
         self.r[k].decisions += 1;
         self.r[k].looked = (self.out.secured.len(), self.out.released.len());
+        self.r[k].loose_look_at = None;
         let n = self.r[k].decisions;
         let r = &self.r[k];
         let d_run = (next as f64 * BASE_L - r.s).max(0.0);
@@ -10461,14 +10470,19 @@ impl<'a> Sim<'a> {
     }
 
     /// A runner between bases looks again when the play has changed under him: the ball
-    /// secured by a fielder, or a throw released, since he last looked (agent-models §6.4).
+    /// secured by a fielder, a throw released, or a ball loose long enough to see (§6.4).
     /// Between bases he races both ways; standing on a base he was holding, `base_relook`
     /// (a runner tagging up, waiting on one ahead of him, holding on a ball in the air, or
     /// coming back to retouch has his own rules). Returns whether he decided.
     fn runner_relook(&mut self, k: usize) -> bool {
         let seen = (self.out.secured.len(), self.out.released.len());
         let r = &self.r[k];
-        if r.looked == seen {
+        if let Some(at) = r.loose_look_at {
+            // An ordinary short hop is often fielded before he can react.
+            if self.t + 1e-9 < at {
+                return false;
+            }
+        } else if r.looked == seen {
             return false;
         }
         let nearest = (r.s / BASE_L).round();
@@ -10489,6 +10503,7 @@ impl<'a> Sim<'a> {
         }
         let (start, s_now) = (r.start, r.s);
         self.r[k].looked = seen;
+        self.r[k].loose_look_at = None;
         let from = (s_now / BASE_L).floor() as u8;
         let next = from + 1;
         // Forced to the next base, he has no choice (the force is on him as long as it is the
@@ -12598,6 +12613,7 @@ fn new_sim<'a>(inp: &'a LiveInput<'a>, st: &'a mut RulesState) -> Sim<'a> {
             off_base_at_catch: false,
             decisions: 0,
             looked: (0, 0),
+            loose_look_at: None,
             turns: 0,
             fly_look: None,
             catch_look: None,
@@ -18272,9 +18288,9 @@ mod tests {
             }
             let (b, bv) = path.at(t);
             sim.t = t;
-            // As the rim does (`collide`): most of its speed kept, popped up at 1 m/s.
-            let r0 = Vec3::new(b.x, b.y, b.z.max(inp.env.ball.radius + 0.01));
-            sim.set_free(BallState { r: r0, v: (bv * RIM_KEEP).reject(Vec3::Z) + Vec3::new(0.0, 0.0, 1.0), w: Vec3::ZERO });
+            // A low glove sends the ball up off the rim.
+            let r0 = b;
+            sim.set_free(BallState { r: r0, v: glove_deflection(bv, 1.0, -1.0, 0.08), w: Vec3::ZERO });
             let (seen_t, _, z) = sim.ground_seen().expect("a ball off the glove at the grass is seen on the ground");
             assert!(seen_t == 0.0 && (z - (r0.z - inp.env.ball.radius)).abs() < 1e-12, "{seen_t} s ago, {z} m up");
             let from = sim.f[of].pos;
@@ -19502,6 +19518,154 @@ mod tests {
         assert!((first - second).norm() > 10.0, "two different loose balls: {first:?} {second:?}");
         let pt = sim.f[CF].int_pt;
         assert!((Vec3::new(pt.x, pt.y, 0.0) - Vec3::new(second.x, second.y, 0.0)).norm() < (Vec3::new(pt.x, pt.y, 0.0) - Vec3::new(first.x, first.y, 0.0)).norm(), "his plan {pt:?} is for the first ball {first:?}, not the one off the rim {second:?}");
+    }
+
+    // A17. Force a known pocket miss through the ordinary keyed hand placement,
+    // on a ball passing the man's feet. Leave all subsequent attempts alone.
+    fn miss_pocket(sim: &mut Sim, i: usize, miss: f64) {
+        let fd = &sim.f[i];
+        let mut rng = rng(sim.inp.seed, sim.inp.play, fd.id, Purpose::GlovePlacement, fd.attempts);
+        let norm = m::hypot(rng.truncated_normal(4.0), rng.truncated_normal(4.0));
+        let sigma = glove_sigma_mult(sim.view_time(sim.t), 0.0, Take::Standing);
+        sim.f[i].a.hands = miss / (norm * sigma);
+        sim.try_captures();
+        sim.f[i].a.hands = 0.0;
+        assert_eq!(sim.f[i].attempts, 1);
+        assert!(sim.out.secured.is_empty());
+    }
+
+    #[test]
+    fn rim_deflections_follow_the_ball_and_a_failed_pickup_cannot_launch_a_resting_ball() {
+        let fx = fixture(&[]);
+        let inp = input(&fx, vec![RunnerIn { id: fx.st.batter, base: 0, speed: 8.2, tau_s: RUNNER_TAU }]);
+        let grounder = |v: Vec3| {
+            let mut st = fx.st.clone();
+            let mut sim = new_sim(&inp, &mut st);
+            sim.emit(Input::BallTouched { t: 0.7, what: Touch::Ground { x: 0.0, y: 6.0 } });
+            let at = sim.f[CF].pos + Vec3::Z * fx.env.ball.radius;
+            loose_ball(&mut sim, 3.0, at, v);
+            sim.f[CF].role = Role::Chase;
+            if v == Vec3::ZERO {
+                // Past the last bounce, so the ball is truly at rest.
+                let Ball::Free { path, .. } = &sim.ball else { unreachable!() };
+                sim.t = path.t_end() + 0.1;
+                sim.f[CF].pos = sim.ball_at(sim.t).0.reject(Vec3::Z);
+            }
+            let (p, before) = sim.ball_at(sim.t);
+            miss_pocket(&mut sim, CF, 0.09);
+            let (q, after) = sim.ball_at(sim.t);
+            assert!((p - q).norm() <= 0.0011, "no artificial lift: {p:?} to {q:?}");
+            assert!(after.norm() <= before.norm() + 1e-9);
+            if v == Vec3::ZERO {
+                assert_eq!(sim.ball_at(sim.t + 1.0), (p, Vec3::ZERO));
+                sim.t += 0.51;
+                sim.try_captures();
+                assert!(matches!(sim.ball, Ball::Held { by: CF }));
+            }
+            after
+        };
+        let east = grounder(Vec3::X * 12.0);
+        let north = grounder(Vec3::Y * 12.0);
+        assert!((north - Vec3::new(-east.y, east.x, east.z)).norm() < 1e-9);
+        assert_eq!(grounder(Vec3::ZERO), Vec3::ZERO);
+    }
+
+    #[test]
+    fn rimmed_throws_can_drop_close_or_glance_past_the_receiver() {
+        const B2: usize = 3;
+        let fx = fixture(&[]);
+        let inp = input(&fx, vec![RunnerIn { id: fx.st.batter, base: 0, speed: 8.2, tau_s: RUNNER_TAU }]);
+        for d in [POCKET + 1e-6, RIM - 1e-6] {
+            let mut st = fx.st.clone();
+            let mut sim = new_sim(&inp, &mut st);
+            sim.t = 2.0;
+            let at = base_pos(2);
+            sim.f[B2].pos = at;
+            sim.f[B2].vel = Vec3::ZERO;
+            aimed_throw(&mut sim, Vec3::new(0.0, 66.0, 0.0), at, 34.0);
+            let Ball::Thrown { path, .. } = &sim.ball else { unreachable!() };
+            sim.t = path.find(bb_physics::flight::Crossing::YBelow(at.y)).unwrap();
+            let (p, v) = sim.ball_at(sim.t);
+            sim.f[B2].pos = p.reject(Vec3::Z);
+            miss_pocket(&mut sim, B2, d);
+            assert!(!sim.done && matches!(sim.ball, Ball::Free { .. }));
+            let (q, w) = sim.ball_at(sim.t);
+            assert!((p - q).norm() < 1e-9);
+            if d < 0.09 {
+                assert!((w + v * 0.15).norm() < 0.001 * v.norm());
+            } else {
+                assert!((w - v).norm() < 0.01 * v.norm());
+            }
+        }
+    }
+
+    // A runner who already looked at a throw to second sees it get by
+    // into centre. A clean short hop is taken before his reaction time.
+    #[test]
+    fn a_loose_overthrow_gives_one_new_look_but_a_short_hop_does_not() {
+        const B2: usize = 3;
+        for wide in [true, false] {
+            let mut fx = fixture(&[(0x0006, 1), (0x0007, 3)]);
+            fx.st.outs = 1;
+            let inp = held_on_third_throw(&fx);
+            let mut st = fx.st.clone();
+            let mut sim = new_sim(&inp, &mut st);
+            sim.t = 5.0;
+            sim.emit(Input::BallTouched { t: 1.0, what: Touch::Ground { x: 0.0, y: 9.0 } });
+            let bag = base_pos(2);
+            (sim.r[2].s, sim.r[2].v, sim.r[2].goal, sim.r[2].hold_s) = (3.0 * BASE_L, 0.0, 3, None);
+            sim.f[B2].pos = bag;
+            sim.f[B2].role = Role::Cover(2);
+            let speed = 34.0;
+            let (height, distance) = if wide { (THROW_CATCH_Z, bag.y) } else { (fx.env.ball.radius, bag.y - 3.0) };
+            let elev = solve_throw(&fx.env, THROW_RELEASE_Z, height, distance, speed).unwrap().elev;
+            let v = bag + Vec3::X * if wide { 5.0 } else { 0.0 };
+            sim.launch_throw(throw_state(Vec3::Z * THROW_RELEASE_Z, v, speed, elev), bag, 2, B2, false);
+            sim.out.released.push((sim.t, sim.f[1].id));
+            sim.r[2].looked = (0, 1); // He held on the release.
+            let Ball::Thrown { path, .. } = &sim.ball else { unreachable!() };
+            let ground = path.last().t;
+            while sim.t + DT < ground {
+                sim.t += DT;
+                sim.update_thrown();
+                sim.try_captures();
+            }
+            sim.t = ground;
+            sim.update_thrown();
+            assert!(matches!(sim.ball, Ball::Free { .. }));
+            assert!(!sim.done);
+            if !wide {
+                // The receiver fields it on the bounce, before the runner
+                // has time to make a separate decision on a loose ball.
+                assert!(sim.r[2].loose_look_at.is_some());
+                while sim.t < ground + RUNNER_CONTACT_REACT_S {
+                    assert!(!sim.runner_relook(2));
+                    sim.try_captures();
+                    if matches!(sim.ball, Ball::Held { .. }) {
+                        break;
+                    }
+                    sim.t += DT;
+                }
+                assert!(matches!(sim.ball, Ball::Held { by: B2 }));
+                assert!(sim.r[2].loose_look_at.is_none());
+                assert!(sim.runner_relook(2), "he sees the secure catch");
+                assert_eq!(sim.r[2].goal, 3);
+                sim.t += 0.30;
+                assert!(!sim.runner_relook(2));
+                continue;
+            }
+            assert_eq!(sim.f[B2].attempts, 0);
+            assert!(matches!(sim.ball, Ball::Free { .. }));
+            sim.t += RUNNER_CONTACT_REACT_S - DT;
+            assert!(!sim.runner_relook(2));
+            sim.t += DT;
+            assert!(sim.runner_relook(2));
+            assert_eq!(sim.r[2].goal, 4, "the loose throw lets him try for home");
+            assert!(!sim.runner_relook(2));
+            sim.t += DT;
+            sim.move_runners();
+            assert!(sim.r[2].s > 3.0 * BASE_L);
+        }
     }
 
     // A ball off a glove that does not hold it (agent-models §5.4, physics-spec §9.4): the
