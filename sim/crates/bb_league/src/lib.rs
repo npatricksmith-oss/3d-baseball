@@ -10,5 +10,8 @@ pub mod names;
 pub mod player;
 pub mod role;
 pub mod stream;
+pub mod teams;
 pub mod bootstrap;
+pub mod game_spec;
+pub mod lineup;
 pub mod value;

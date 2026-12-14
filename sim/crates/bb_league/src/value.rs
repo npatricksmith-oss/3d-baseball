@@ -63,10 +63,25 @@ impl ValueModel {
         }
     }
 
+    /// The grade that counts: `Discipline` gives nothing above 50 (the cap of
+    /// [`crate::game_spec`]: a batter at 50 is already an honest judge of the zone).
+    fn counted(a: Attr, grade: f64) -> f64 {
+        if a == Attr::Discipline { grade.min(50.0) } else { grade }
+    }
+
+    /// What a hitter is worth with the bat alone, runs a season against an average bat: the
+    /// hitter weights of the attributes a swing and a take use. The automatic batting order
+    /// and the designated hitter use it ([`crate::lineup`]).
+    pub fn batting(&self, grades: &[f64; ATTR_COUNT]) -> f64 {
+        use Attr::*;
+        const BAT: [Attr; 8] = [BatSpeed, Vision, Timing, Discipline, BatControl, QuickHands, SpinRecognition, Adjustability];
+        self.hitter.iter().filter(|(a, _)| BAT.contains(a)).map(|(a, k)| k * (Self::counted(*a, grades[a.index()]) - 50.0) / 10.0).sum()
+    }
+
     /// A player's Value from a view of his grades (truth or a scouting view), runs a season
     /// against an average regular.
     pub fn value(&self, role: Role, grades: &[f64; ATTR_COUNT], pitches: usize) -> f64 {
-        let sum = |w: &[(Attr, f64)]| w.iter().map(|(a, k)| k * (grades[a.index()] - 50.0) / 10.0).sum::<f64>();
+        let sum = |w: &[(Attr, f64)]| w.iter().map(|(a, k)| k * (Self::counted(*a, grades[a.index()]) - 50.0) / 10.0).sum::<f64>();
         if role.is_pitcher() {
             let v = sum(&self.pitcher) + self.per_pitch * (pitches as f64 - 2.0).max(0.0);
             (if role == Role::RP { self.reliever_scale * v } else { v }) + self.role_adjust[role.index()]

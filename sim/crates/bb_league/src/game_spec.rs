@@ -1,0 +1,273 @@
+//! From a league player to the player a game takes (league-spec §10.2 item 1, §4.3).
+//!
+//! The league stores each attribute in the physical unit of agent-models §10. A game reads its
+//! own parameters (`bb_game::spec::PlayerSpec`). Most are the stored value itself. Where the
+//! game's grade-50 value differs by position (an infielder's first step, an outfielder's
+//! exchange, a glove fitted to muff rates), the player keeps his distance from the §10 anchor
+//! and the game's position value is the base: a grade-50 player is the game's average player
+//! at that position, exactly, and ten grade points are one §10 step from there.
+//!
+//! **`Discipline` above grade 50 is capped at honest** (league-spec §4.3 item 2, settled in
+//! B0 as recommended; agent-models §10): a batter below 50 blurs his strike judgment and leans
+//! to "strike"; a batter at 50 or above is an honest judge (`c_D` 1, `b_D` 0) and gains
+//! nothing more. Without the cap a high grade is overconfident and leans to "ball", which is
+//! not "more is never worse".
+//!
+//! **Not used by a game yet** (the game has no mechanism for them; PLAN M6 and later):
+//! `Stamina`, `Recovery`, `DeliveryTime`, `Blocking`, `JumpRead`, `BaserunningIQ`,
+//! `FieldingIQ`, `PitchCraft`, `Composure`, `Adaptation`, `TissueTolerance`, mass, and a
+//! penalty for a position he does not know.
+
+use crate::attr::{Attr, Attrs, Scale, scale};
+use crate::bootstrap::Person;
+use crate::role::Role;
+use bb_agents::batter::{DISCIPLINE_B50, DISCIPLINE_C50, Discipline, Perception};
+use bb_agents::pitcher::{PitchDef, PitcherAttrs};
+use bb_agents::running::{LEAGUE_TAU_S, LEAGUE_TOP_SPEED_MPS};
+use bb_agents::swing::BatterAttrs;
+use bb_game::pa::ArsenalPitch;
+use bb_game::play::FielderAttrs;
+use bb_game::roster::Player as GamePlayer;
+use bb_game::spec::PlayerSpec;
+
+/// `b_D` per 10 grade points below 50 (agent-models §10; `BatterGrades::apply`).
+pub const DISCIPLINE_B_PER_10: f64 = 0.25;
+
+fn anchor(a: Attr, role: Role) -> (f64, f64) {
+    match scale(a, role) {
+        Scale::Linear { mu, sigma } | Scale::Style { mu, sigma } => (mu, sigma),
+        Scale::Ratio { v50, rho } => (v50, rho),
+    }
+}
+
+/// His value on a base that differs from the §10 anchor: a linear attribute keeps its
+/// distance from the anchor, a ratio attribute keeps its ratio to it.
+fn on_base(attrs: &Attrs, a: Attr, role: Role, base: f64) -> f64 {
+    let v = attrs.get(a);
+    match scale(a, role) {
+        Scale::Linear { mu, .. } | Scale::Style { mu, .. } => base + (v - mu),
+        Scale::Ratio { v50, .. } => base * v / v50,
+    }
+}
+
+/// His strike judgment (the cap is in the module header).
+pub fn discipline(attrs: &Attrs, role: Role) -> Discipline {
+    let g = attrs.grade(Attr::Discipline, role).min(50.0);
+    let (mu, sigma) = anchor(Attr::Discipline, role);
+    debug_assert!(mu == DISCIPLINE_C50);
+    Discipline { c: mu + sigma * (g - 50.0) / 10.0, b: DISCIPLINE_B50 - DISCIPLINE_B_PER_10 * (g - 50.0) / 10.0 }
+}
+
+/// His swing. `bats` is set by the game for each pitcher he faces.
+pub fn batter(p: &Person) -> BatterAttrs {
+    let a = &p.attrs;
+    BatterAttrs {
+        bats: bb_observe::Hand::Right,
+        height: a.get(Attr::Height),
+        bat_speed: a.get(Attr::BatSpeed),
+        t_swing: a.get(Attr::QuickHands),
+        bat_control: a.get(Attr::BatControl),
+        timing: a.get(Attr::Timing),
+        adjustability: a.get(Attr::Adjustability).max(0.0),
+        stance: p.player.stance,
+    }
+}
+
+/// His eyes: `Vision` is the angular σ and, in the same ratio, the Weber fraction on time to
+/// arrival; `SpinRecognition` is the spin-cue σ and, in the same ratio, its sharpening time.
+pub fn perception(attrs: &Attrs, role: Role) -> Perception {
+    let d = Perception::default();
+    Perception {
+        sigma_ang: on_base(attrs, Attr::Vision, role, d.sigma_ang),
+        weber: on_base(attrs, Attr::Vision, role, d.weber),
+        sigma_s0: on_base(attrs, Attr::SpinRecognition, role, d.sigma_s0),
+        tau_s: on_base(attrs, Attr::SpinRecognition, role, d.tau_s),
+        ..d
+    }
+}
+
+/// His arm on the mound.
+pub fn pitcher(p: &Person) -> PitcherAttrs {
+    let a = &p.attrs;
+    PitcherAttrs {
+        throws: p.player.throws,
+        height: a.get(Attr::Height),
+        arm_speed: a.get(Attr::ArmSpeed),
+        spin_capacity: a.get(Attr::SpinCapacity),
+        command: a.get(Attr::Command),
+        extension: a.get(Attr::Extension),
+        arm_slot: a.get(Attr::ArmSlot),
+    }
+}
+
+/// His pitches as the game takes them (empty for a hitter: the game's standard arsenal).
+pub fn arsenal(p: &Person) -> Vec<ArsenalPitch> {
+    p.player.arsenal.iter().map(|x| ArsenalPitch { def: PitchDef::template(x.ty), usage: x.usage }).collect()
+}
+
+/// How he fields at position `pos` (zero-based: P0 C1 1B2 2B3 3B4 SS5 LF6 CF7 RF8).
+pub fn fielder(p: &Person, pos: usize) -> FielderAttrs {
+    let (a, role) = (&p.attrs, p.player.role);
+    let base = FielderAttrs::average(pos);
+    let f = FielderAttrs {
+        speed: on_base(a, Attr::Speed, role, base.speed),
+        tau_a: on_base(a, Attr::Acceleration, role, base.tau_a),
+        a_lat: on_base(a, Attr::Agility, role, base.a_lat),
+        reaction: on_base(a, Attr::Reaction, role, base.reaction),
+        hands: on_base(a, Attr::Hands, role, base.hands),
+        // His arm is his own at any position: the position means are in the generator.
+        arm: a.get(Attr::ArmStrength),
+        arm_sigma: a.get(Attr::ArmAccuracy),
+        transfer: on_base(a, Attr::Transfer, role, base.transfer),
+        transfer_quick: on_base(a, Attr::Transfer, role, base.transfer_quick),
+        throws: p.player.throws,
+        ..base
+    };
+    f.with_read(a.grade(Attr::ReadSkill, role)).with_anticipation(a.grade(Attr::Anticipation, role))
+}
+
+/// His top speed on the bases, m/s, and the time constant of his acceleration, s.
+pub fn running(attrs: &Attrs, role: Role) -> (f64, f64) {
+    (on_base(attrs, Attr::Speed, role, LEAGUE_TOP_SPEED_MPS), on_base(attrs, Attr::Acceleration, role, LEAGUE_TAU_S))
+}
+
+/// The whole player for one game: `position` is 1–9, or 10 for the designated hitter;
+/// `batting_order` is 1–9, or 0 for a pitcher who does not bat.
+pub fn player_spec(p: &Person, position: u8, batting_order: u8, number: u8) -> PlayerSpec {
+    let role = p.player.role;
+    let pos = if position == 10 { role.position() as usize - 1 } else { position as usize - 1 };
+    let (run_speed, run_tau) = running(&p.attrs, role);
+    PlayerSpec {
+        who: GamePlayer {
+            player_id: p.player.id,
+            given: p.player.given,
+            family: p.player.family,
+            origin: p.player.origin,
+            number,
+            position,
+            batting_order,
+            bats: p.player.bats,
+            throws: p.player.throws,
+        },
+        batter: batter(p),
+        perception: perception(&p.attrs, role),
+        discipline: discipline(&p.attrs, role),
+        pitcher: pitcher(p),
+        arsenal: arsenal(p),
+        fielder: fielder(p, pos),
+        run_speed,
+        run_tau,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::attr::value_of;
+    use crate::develop::DevConfig;
+    use crate::generate::{GenConfig, generate};
+    use crate::names::NameSet;
+    use crate::stream::Seeds;
+
+    fn someone(role: Role) -> Person {
+        let seeds = Seeds::new(9);
+        let mut names = NameSet::default();
+        let cfg = GenConfig::default();
+        let mut id = 1;
+        loop {
+            let g = generate(seeds.stream(), id, 1, &cfg, &mut names);
+            if g.player.role == role {
+                let attrs = crate::develop::scheduled(role, &g.blueprint, 27);
+                let _ = DevConfig::default();
+                return Person { player: g.player, blueprint: g.blueprint, attrs };
+            }
+            id += 1;
+        }
+    }
+
+    fn at_50(mut p: Person) -> Person {
+        let role = p.player.role;
+        for a in Attr::ALL {
+            if a.applies(role) && a != Attr::ArmStrength {
+                p.attrs.set(a, value_of(a, role, 50.0));
+            }
+        }
+        p
+    }
+
+    /// A grade-50 league player is the game's average player at his position: the league adds
+    /// no shift of its own (the seed-only game and the league game share one grade 50).
+    #[test]
+    fn a_grade_50_player_is_the_games_average_player() {
+        for role in Role::ALL {
+            let mut p = at_50(someone(role));
+            let pos = role.position() as usize - 1;
+            let base = FielderAttrs::average(pos);
+            p.attrs.set(Attr::ArmStrength, base.arm);
+            let s = player_spec(&p, role.position(), 1, 7);
+            let f = s.fielder;
+            for (x, y, what) in [
+                (f.speed, base.speed, "speed"),
+                (f.tau_a, base.tau_a, "tau_a"),
+                (f.a_lat, base.a_lat, "a_lat"),
+                (f.reaction, base.reaction, "reaction"),
+                (f.hands, base.hands, "hands"),
+                (f.arm, base.arm, "arm"),
+                (f.arm_sigma, base.arm_sigma, "arm_sigma"),
+                (f.transfer, base.transfer, "transfer"),
+                (f.transfer_quick, base.transfer_quick, "transfer_quick"),
+                (f.tau_read, base.tau_read, "tau_read"),
+                (f.read_sigma0, base.read_sigma0, "read_sigma0"),
+                (f.antic_sigma, base.antic_sigma, "antic_sigma"),
+                (f.swing_sigma, base.swing_sigma, "swing_sigma"),
+                (f.lead_sigma, base.lead_sigma, "lead_sigma"),
+            ] {
+                assert!((x - y).abs() < 1e-9 * y.abs().max(1.0), "{role:?} {what}: {x} vs {y}");
+            }
+            let b = BatterAttrs::average_rhb();
+            assert!((s.batter.bat_speed - b.bat_speed).abs() < 1e-12);
+            assert!((s.batter.t_swing - b.t_swing).abs() < 1e-12);
+            assert!((s.batter.bat_control - b.bat_control).abs() < 1e-12);
+            assert!((s.batter.timing - b.timing).abs() < 1e-12);
+            assert!((s.batter.adjustability - b.adjustability).abs() < 1e-12);
+            let d = Perception::default();
+            assert!((s.perception.sigma_ang - d.sigma_ang).abs() < 1e-12 && (s.perception.weber - d.weber).abs() < 1e-12);
+            assert!((s.perception.sigma_s0 - d.sigma_s0).abs() < 1e-12 && (s.perception.tau_s - d.tau_s).abs() < 1e-12);
+            assert_eq!(s.discipline, Discipline::default());
+            let m = PitcherAttrs::average_rhp();
+            assert!((s.pitcher.arm_speed - m.arm_speed).abs() < 1e-12 && (s.pitcher.command - m.command).abs() < 1e-12);
+            assert!((s.pitcher.spin_capacity - m.spin_capacity).abs() < 1e-12 && (s.pitcher.extension - m.extension).abs() < 1e-12);
+            assert!((s.run_speed - LEAGUE_TOP_SPEED_MPS).abs() < 1e-12 && (s.run_tau - LEAGUE_TAU_S).abs() < 1e-12);
+        }
+    }
+
+    /// Ten grade points move each game parameter the way that helps the player, and
+    /// `Discipline` stops helping at 50 (the cap).
+    #[test]
+    fn a_higher_grade_is_a_better_game_parameter() {
+        let p50 = at_50(someone(Role::CF));
+        let role = Role::CF;
+        let with = |a: Attr, g: f64| {
+            let mut p = p50.clone();
+            p.attrs.set(a, value_of(a, role, g));
+            player_spec(&p, 8, 1, 7)
+        };
+        let s0 = player_spec(&p50, 8, 1, 7);
+        assert!(with(Attr::Speed, 60.0).fielder.speed > s0.fielder.speed && with(Attr::Speed, 60.0).run_speed > s0.run_speed);
+        assert!(with(Attr::Acceleration, 60.0).fielder.tau_a < s0.fielder.tau_a && with(Attr::Acceleration, 60.0).run_tau < s0.run_tau);
+        assert!(with(Attr::Agility, 60.0).fielder.a_lat > s0.fielder.a_lat);
+        assert!(with(Attr::Reaction, 60.0).fielder.reaction < s0.fielder.reaction);
+        assert!(with(Attr::Hands, 60.0).fielder.hands < s0.fielder.hands);
+        assert!(with(Attr::ArmAccuracy, 60.0).fielder.arm_sigma < s0.fielder.arm_sigma);
+        assert!(with(Attr::Transfer, 60.0).fielder.transfer < s0.fielder.transfer);
+        assert!(with(Attr::ReadSkill, 60.0).fielder.read_sigma0 < s0.fielder.read_sigma0);
+        assert!(with(Attr::Anticipation, 60.0).fielder.antic_sigma < s0.fielder.antic_sigma);
+        assert!(with(Attr::Vision, 60.0).perception.sigma_ang < s0.perception.sigma_ang);
+        assert!(with(Attr::Vision, 60.0).perception.weber < s0.perception.weber);
+        assert!(with(Attr::SpinRecognition, 60.0).perception.sigma_s0 < s0.perception.sigma_s0);
+        // Discipline: below 50 blurs and leans to "strike"; at and above 50 honest.
+        let low = with(Attr::Discipline, 40.0).discipline;
+        assert!(low.c < 1.0 && low.b > 0.0);
+        assert_eq!(with(Attr::Discipline, 70.0).discipline, Discipline::default());
+    }
+}

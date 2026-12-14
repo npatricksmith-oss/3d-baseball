@@ -181,7 +181,7 @@ Nothing is rolled after this. "Potential" on screen is a scout's reading of the 
 ### 4.3 Anchors and calibration
 
 1. **Grade 50 is fixed** to agent-models §10 means and sigmas and never re-centered. A 60 means the same value in year 1 and year 30, so drift shows. The generator replaces the interim `BatSpeed` draw of data-formats §2.4 step 5 for league games, using the same anchors.
-2. **`Discipline` above 50** leans toward "ball" (agent-models §10). The proposed cap (`c_D` at 1, `b_D` at 0 above 50) must be settled in B0.
+2. **`Discipline` above 50 is capped at honest** (settled in B0, 2026-12-14, as recommended): a batter at grade 50 or above judges the zone honestly (`c_D` 1, `b_D` 0) and gains nothing more; below 50 he blurs and leans to "strike" (agent-models §10). The league's mapping to the game (`bb_league::game_spec`) and Value apply the cap. Without it a high grade leaned to "ball", which broke "more is never worse".
 3. **Anchors still missing.** Agent-models §10 has no row for `Recovery` or `tissue_tolerance`, and `Stamina` only for starters (95, sigma 12) and relievers (30, sigma 6), which the generator uses by role. B0 adds rows for the other two, with grade-50 values from the B1 fatigue model; until then they are drawn at sigma 10 grade points around a placeholder mean.
 4. **Playability envelope (PLAN §13.1).** A varied league will move runs, strikeouts and walks. Tuning happens only through these distributions.
 
@@ -256,9 +256,10 @@ New classes come from fixed physical targets. A long unattended run must keep le
 
 ### 5.6 Bootstrap and the startup draft (L16)
 
-The starting league is year 21 of a history nobody watched, built with the same career code.
+The starting league is the year after a history nobody watched, built with the same career code.
 
-1. Generate 20 virtual classes of about 270 (5,400 blueprints). Each class's top 150 by public Value turn pro.
+1. Generate **40** virtual classes of about 270 (10,800 blueprints). Each class's top 150 by public Value turn pro. *Build change, 2026-12-14 (L16 said about 20; owner to confirm):* with 20 classes the pool of 1,530 fills only in year 10, so the first ten classes never competed for a place and the league started with too many players aged 31 to 34. With 40 classes every live player has faced a full pool, and the age profile is smooth (most players 23 to 29). The cost is about 0.1 s.
+   - *Build rule [C], 2026-12-14:* every "best by Value" in this section is taken **within each role**, in the club shape of item 4 (the top 150 of a class, the 1,380 with full playing time, the pool of 1,530). The first Value weights do not put pitchers and hitters on one scale, and a plain "best by Value" filled the pool with pitchers (1,170 of 1,530). The snake draft picks by Value above the replacement level of the role. B5's fitted Value can remove this rule.
 2. Each virtual year, every pro ages once with the normal code, with assumed share 1.0 if his Value rank is in the top 1,380, else 0.6 [E]. Apply the retirement rules and cap the pool at the best 1,530 [E].
 3. The top 1,380 survivors go to clubs. The other 150 or so form the free-agent pool.
 4. **Snake draft:** 46 rounds of 30. Each club's shape is 23 pitchers and 23 hitters: 4 catchers, 2 first basemen, 3 second basemen, 3 third basemen, 3 shortstops, 2 left fielders, 3 center fielders and 3 right fielders. Each pick is the best Value available at a position still needed. Nathan's club is drafted the same way (a human startup draft is a later option).
@@ -558,6 +559,33 @@ Build steps are named B0 to B9 so they do not collide with decisions L1 to L28. 
 9. **B8: Finish.** Awards, history, Hall of Fame, news. *Exit condition for adding draft-pick trades (L11):* the greedy-trader test passes with picks enabled. Later items of L19 as Nathan decides.
 10. **B9: Unreal screens** (L18), after the rules pass.
 
+### 12.1 Build state
+
+*Updated 2026-12-14. Branch `claude/project-thread-wjke6j`, not merged (reviews by Astra and Neon first).*
+
+**B0, built.** Crate `bb_league`:
+
+| Part | Module | State |
+| :--- | :--- | :--- |
+| Attributes, fixed grade scale | `attr` | 36 attributes in physical units; anchors of agent-models §10 |
+| Random streams | `stream`, `bb_math::rng` | purposes 256 to 266; `derive(parent, child)` |
+| Generator (section 4.1) | `generate`, `names` | body, abilities with family links, archetype, traits, arsenal, unique names |
+| Blueprint and development (4.2, 5.2, 5.3) | `player`, `develop` | peak, gap at 18, bloom, longevity; year-end step with playing-time share |
+| Value (7.1) | `value` | first weights [E]; `Discipline` counts to 50 only |
+| Startup history and snake draft (5.6) | `bootstrap` | 40 classes, by-role selection (see 5.6) |
+| League player to game player (10.2 item 1) | `game_spec`, `bb_game::spec` | a game takes given players and a DH; a grade-50 league player is the game's average player at his position |
+| Automatic lineup (3.4 job 1) | `lineup` | best of each role by Value, DH, order by bat, five starters in turn |
+| CLI | `sim-cli league startup`, `gate`, `more` | the startup report and the two play tests of 4.4 |
+
+**B0 exit gate (section 4.4):** results in [docs/calibration/2026-12-14-league-b0-gate.md](calibration/2026-12-14-league-b0-gate.md).
+
+**Not built, and what waits for it.**
+
+1. **The game has no substitutions, bench, bullpen or fatigue** (PLAN M6; section 10.2 item 2). A league game today is nine fielders and a DH a side, and the starter pitches the whole game. Until M6: no relievers, no rest rule (3.3), no load hand-off, and `Stamina`, `Recovery` and `DeliveryTime` do nothing.
+2. **Attributes the game cannot use yet:** `Blocking`, `JumpRead`, `BaserunningIQ`, `FieldingIQ`, `PitchCraft`, `Composure`, `Adaptation`, `TissueTolerance`, mass, and a penalty for a position a player does not know.
+3. **Parks:** every game is in the reference park (2.1 item 3 waits for the park in `GameSpec`).
+4. **Measured cost of a game:** about 3 s on one core of the cloud machine (2026-12-14), against the 200 ms planned in 10.3. A 2,430-game season is about 30 minutes on 4 cores. The many-season tests of B3 to B6 need a faster game or a small league.
+
 ---
 
 ## 13. Open items
@@ -569,6 +597,6 @@ Not settled by Nathan's decisions. Recommendations are mine.
 3. **Schedule build risk (L3).** The 2-3-4 game mix is harder to build than all 3-game series. (A) Generate with the validator and retry; (B) fall back to an all-3-game template (60, 60 and 42 games, 14 of 15 interleague clubs). **Recommend A**, and ask Nathan before taking B.
 4. *(Settled: L27.)*
 5. *(Settled: L26.)*
-6. **`Discipline` above grade 50:** cap the parameters (agent-models §10) or change the mapping. **Recommend the cap,** decided in B0.
+6. *(Settled in B0, 2026-12-14: the cap, section 4.3 item 2.)*
 7. **Rules both designs added that Nathan has not ruled on:** voiding a retiree's contract with no dead money, and the role-shape limits (section 3.1). The 10-day wait (L23), age retirement (L24, removed), the re-sign discount (L25, removed) and the cut-and-re-sign bar (L27) are settled.
 8. **Award formulas, the Hall of Fame bar, trait set and all names** are placeholders to settle at B8.

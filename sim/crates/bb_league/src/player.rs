@@ -155,6 +155,13 @@ impl Enc {
         self.u32(s.len() as u32);
         self.0.extend_from_slice(s.as_bytes());
     }
+    pub fn bytes(&mut self, b: &[u8]) {
+        self.0.extend_from_slice(b);
+    }
+    /// BLAKE3 of everything written so far.
+    pub fn digest(&self) -> blake3::Hash {
+        blake3::hash(&self.0)
+    }
 }
 
 impl Default for Enc {
