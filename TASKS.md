@@ -1,15 +1,10 @@
 # Task List
 
-**Last updated:** 2026-12-12
+**Last updated:** 2026-12-14
 
-What is next and open:
+[Design](PLAN.md) · [Owner’s checklist](observations.md) · [Metrics](docs/metrics-ledger.md) · [Archived handoffs](docs/archive/TASKS-history-2026-11.md)
 
-- [PLAN.md](PLAN.md): decisions and design.
-- [observations.md](observations.md): the owner's checklist, in his words. Tick his items there.
-- [docs/metrics-ledger.md](docs/metrics-ledger.md): the game's numbers and what moved them.
-- [docs/archive/TASKS-history-2026-11.md](docs/archive/TASKS-history-2026-11.md): every earlier handoff, verbatim. History only; nothing in it is a task.
-
-**Keeping this file short (2026-11-17):** a handoff *replaces* "Resume here". What a session finished goes in the commit message, the ledger and observations.md, not here. A done item is deleted, not ticked. Keep the file under about 30 KB.
+Replace “Resume here” at handoff. Remove completed tasks and record results in commits, the ledger and the owner’s checklist. Keep this file under 30 KB.
 
 Status: `[ ]` not started · `[~]` partly done · `[?]` needs an owner decision
 
@@ -19,7 +14,7 @@ Status: `[ ]` not started · `[~]` partly done · `[?]` needs an owner decision
 
 **Branding exploration.** [Test the two shortlisted names separately from the cover art](docs/research/branding.md). No title chosen.
 
-**State.** Unified carrier double-play continuation and post-touch plant (`work/carry-dp-choice`, 7855/141 and dp-cover P2-2): a fielder carrying to second no longer charges a phantom 0.80 s catch-and-transfer pivot after the touch, and both world and estimate charge the stride/throw plus away-from-first braking and turn. Runs 3.33 [3.42]; GB .253 [.253], LD .603 [.602], FB .059 [.062]. Earlier today: bat drops on contact and walks (7855/58, 6), first-step turns (7855/26), low-speed reversal straight-stop, spin + drag flight tracking (67906/10), popup call priority (7855/26, 28), dive-back fix (67906/17).
+**State.** Carrier double plays (7855/141, dp-cover P2-2): the fielder now plants and turns after touching second without a phantom 0.80 s transfer. Runs 3.33 [3.42], GB .253 [.253], LD .603 [.602], FB .059 [.062]. See [observations](observations.md) for the other 12-12 fixes.
 
 **Next, in order.** First the owner's items below (next sim items: 7855/113 infield slide/break-up, 83 coach's stop/go, 44 throw to third). Then: refit outfielder read noise / air-ball catch excess if desired, and batting discipline (still swings halfway 4.5 cm nearer the plate than MLB; chases 18% vs 28, K 3 low, BB 3.5 high; [note §40](docs/calibration/2026-12-01-plate-discipline-remeasure.md)).
 - **Delivery:** The lifted knee coils toward second, the elbow no longer flips and the hand moves through release. Seed 7 delivery strip passed. Owner requested merge with independent review still pending (no herdr or hc here). Owner to watch. 67906/31 knee fixed, watch late bend (review P3s).
@@ -73,7 +68,6 @@ One `sim/crates/bb_game/src/live.rs` job at a time. Each job gets a ledger row a
 - [ ] A fielder who misses a catch stands still beside the dead ball for about a second before picking it up (approach review P3-7; seed 207 play 66; on main before the approach too; maybe the once-a-second recall).
 - [ ] Revisit the geometric routine-play gate using catch-probability bins (calibration-targets §4.6).
 - [ ] **Depth read follow-ups** ([note](docs/calibration/2026-11-24-depth-read.md) §7): the cue in the track's looks, the call's doubt, the runners' reads, a ball off a wall in the air; eye-height bob.
-- [ ] The rim's push is in fixed world axes (always toward home), not §5.4's collision; it slows outfield knock-downs ([review](docs/reviews/2026-11-23-rev-of-dive-of-ground-dive-review.md) P3-3).
 - [ ] **Bounce-track review, deferred** ([review](docs/reviews/2026-11-21-opus-bounce-track-review.md)). P3-1: `BOUNCE_SPIN_RPM` 1,000 rpm is unsourced and small for mis-hits (topspin read as backspin); source it from the contact model's spin spread about the typical-spin table (`examples/batted_spin.rs`), then recount the hop let-gos. P3-3: outfielders' error²/σ² about 1.4–1.6 after the bounce (the in-flight read's own over-confidence), and over 40% of their errors grow just after the bounce though the RMS falls. P3-4: roll drift on both level axes (review). Pre-existing: a read of a ball at rest on the wall can put it beyond the wall.
 - [ ] **The misplay on a ball still in the air** ([Fable review](docs/reviews/2026-11-17-fable-of-grounder-backup-review.md) P2-1). The outfield grounder rule (`outfielder_to_reconsider`) is shut while the ball is up and is looked at only when a call changes. In seed 43 play 74, all three outfielders leave a low fly that lands at (18, 57) and the second baseman goes; right field goes only at the 2.47 s recall and fields it at the wall. Suggested: open the gate for a ball in the air whose public first bounce is beyond `INFIELD_BREAK_R`, and look at it again when the ball comes down.
 - [ ] A fixture test for that rule's positive case (review P3-3): a hard grounder through the hole; exactly one outfielder (the first by `publicly_before`) chases.
@@ -105,7 +99,7 @@ One `sim/crates/bb_game/src/live.rs` job at a time. Each job gets a ledger row a
 
 ### 4. Batting and scoring
 
-- Runs low. Errors (A17), steals and wild pitches are not in the game.
+- Runs low. Official error rulings (A17), steals and wild pitches remain open.
 - [ ] **Foul share: the spray experiment** (owner 2026-11-13; **unparked, Q95 A: next**, [note §6, §9](docs/calibration/2026-12-01-plate-discipline-remeasure.md)). 31% of contact (MLB 51%). Collision ≈ lab (§6.6). Read [the foul-share note, sections 5–8](docs/calibration/2026-11-13-foul-measures.md#5-what-this-means) and its Codex reviews first.
   - Ruled out or weak then: well-timed steep contact; the fair/foul call; mid-swing correction (23.7 → 26.1% even with no limits); bat angle alone.
   - The open hypothesis then: the swing holds the ball's spray too close to its attack direction (MLB contact at attack direction 12–20° fouls 54%, the sim's 8–12%). This is close to the direction gap in item 4 above.
@@ -181,7 +175,7 @@ Check the code again before starting one.
 - [~] **A8. Leads; pickoffs.** Leads chosen before each pitch and the shuffle on every pitch are in (2026-11-30, agent-models §6.1). Missing: the pickoff and the steal (the next job; the seams are `OnThePitch` and `pickoff_belief`), the jump's noise.
 - [ ] **A9. Stolen bases** [W13]. Needs A7, A8, A6 and the catcher's throw (agent-models §4).
 - [ ] **A11. Wind and weather.** The flight model takes a wind vector (always zero) and an air density. Rain must act through physical causes (D1): a wet ball, wet ground; never a mistake rate.
-- [ ] **A17. Fielding errors** [W10], from physical causes only (a bobble, a bad throw; D1). Ties to the scorer's hit-or-error ruling (rules-spec §10). Do not use the read's noise as a stand-in for errors (owner, 2026-11-15).
+- [~] **A17. Fielding errors** [W10]. Glove deflections, bad throws and runners reacting to loose balls are in. The scorer still needs ordinary-effort evidence and attribution (rules-spec §10). Do not use read noise to simulate errors (D1, owner 2026-11-15).
 - [ ] Owner's throwing notes A–D in observations.md: plant before a throw on the run, a penalty across the body, how far outfield throws scatter (unchecked against real throws).
 
 **Agreed order for what is left** (owner, 2026-11-13): A17 errors; then A8 → A7 → A6 → A9 (leads and pickoffs, the stretch, slides, steals); then A11, wind first.
