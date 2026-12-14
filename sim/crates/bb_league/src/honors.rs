@@ -550,6 +550,39 @@ mod tests {
         assert!(l.records().iter().any(|r| r.title.starts_with("career score") && r.name == "Great Player" && r.value == 260.0));
     }
 
+    /// Two leagues: each league has its own twelve awards, and an award of a league goes to
+    /// a player of a club of that league, the best of them by the award's measure.
+    #[test]
+    fn each_league_has_its_own_awards() {
+        // Seed 2, four clubs.
+        let l = League::new(2, 4, 81).unwrap();
+        let cfg = HonorConfig::default();
+        let mut stats = Stats::default();
+        for id in l.clubs.iter().flatten() {
+            let k = *id % 17;
+            if l.people[id].player.role.is_pitcher() {
+                stats.pit.insert(*id, PitchStat { g: 20, outs: 300, runs: 30 + k, ..Default::default() });
+                stats.field.insert(*id, FieldStat { g: 20, chances: 300, plays: 10 + k % 5 });
+            } else {
+                stats.bat.insert(*id, bat(300, 60 + k, 12, 5 + k % 7, 25));
+                stats.field.insert(*id, FieldStat { g: 81, chances: 2000, plays: 150 + k });
+            }
+        }
+        let league_of = [0u8, 0, 1, 1];
+        let (lines, awards) = decide(1, &stats, &l.people, &l.clubs, &league_of, &BTreeMap::new(), 81, &cfg);
+        assert_eq!(awards.len(), 24);
+        for league in 0..2u8 {
+            let own: Vec<&Award> = awards.iter().filter(|a| a.league == league).collect();
+            assert_eq!(own.len(), 12);
+            assert_eq!(own.iter().filter(|a| a.kind == AwardKind::GoldGlove).count(), 9);
+            assert!(own.iter().all(|a| league_of[a.team as usize] == league && l.clubs[a.team as usize].contains(&a.player)));
+            let top = lines.iter().filter(|(_, x)| x.team != TeamId::MAX && league_of[x.team as usize] == league).map(|(_, x)| x.score).max().unwrap();
+            assert_eq!(own.iter().find(|a| a.kind == AwardKind::Mvp).unwrap().score, top);
+            let pitcher = own.iter().find(|a| a.kind == AwardKind::Pitcher).unwrap();
+            assert!(l.people[&pitcher.player].player.role.is_pitcher());
+        }
+    }
+
     /// The fielding lines of a real game: nine men a side in the field, each side's men saw
     /// the same balls in play, and the plays of a side are most of its outs on those balls.
     #[test]
