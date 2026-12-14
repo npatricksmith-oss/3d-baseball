@@ -628,7 +628,7 @@ Not built in B2: tables for things that do not exist yet (contracts, transaction
 
 Interim rules of B3 [C], each until the step that replaces it:
 
-1. **Playing time.** The game has no substitutions and there is no farm league, so 36 of a club's 46 cannot play. Until both exist a rostered player's playing-time share is 1 (as in the startup history) and a free agent's is 0.6. The real shares are computed from the season lines and take over when the floor is lowered (B4, PLAN M6).
+1. **Playing time** (changed by B4). A hitter's share is real: his plate appearances at the two levels (5.2 item 2). The game has no substitutions or bullpen, so a club's pitchers outside its two rotations cannot pitch: until PLAN M6 a rostered pitcher's share is 1. A free agent's share is 0.
 2. **No money** (B5). O3 and O5 do not exist. A club that is short after retirements signs the best cut players into its free places. "His contract ends" in 5.4 is ignored: a player of 35 or more below a typical farm player of his role retires.
 3. **One GM** (B5, B6, L28). Every club uses the same worth on true attributes. Modes, personalities and the fog come later.
 4. **One commit.** The six offseason steps are saved as one transaction, not six.
@@ -640,6 +640,21 @@ B3 tests and results (2026-12-14):
 - *Five seasons of an 8-club, 20-game league from a save file* (`league new`, `advance --seasons 5`, `verify`; seed 3): 470 games on 166 days and four offseasons; `verify` finds no fault. Runs a team a game by season: 3.39, 3.79, 3.56, 3.38, 3.41 (80 games a season, so the movement is sample noise). Logs: 160 kB a game raw, 58 kB stored (2.8 to 1); the file is 28.6 MB. At that size the 2,430 big-league games add about 140 MB a season, and the 3,363 games a year of 9.11 (with the farm league) about 195 MB: above 9.11's 110 to 170 MB, because a log is 160 kB, not 100 kB.
 
 Not built in B3: the O1 refit of Value weights and the awards; the many-season tests with games at the spec's size (20 small and 50 full seasons: a full season is about 30 minutes here, so 50 are about 25 hours); six separate offseason phases.
+
+**B4, built in part.**
+
+| Part | Module | State |
+| :--- | :--- | :--- |
+| Farm schedule and validator (3.2 items 2, 3) | `farm` | 20 three-game series a club from the circle rounds; home sites from an Euler tour; 20 seeds and 2 seasons pass. A short test season plays the series that fit |
+| Farm clubs and games (3.2 items 1, 4) | `farm`, `season` | a farm club is the club's players off its active 26; automatic lineup and five-man rotation; farm games run in the day's batch through the same game call; own records and stats. Farm game ids start at 100,000 |
+| Short farm clubs (3.1 items 2, 4) | `lineup` | a farm club with eight hitters uses the best bat of its spare pitchers; a club with fewer than five starters fills its rotation with other pitchers |
+| Playing time (5.2 item 2) | `offseason::shares` | the two levels added; hitters real, pitchers at the interim 1 |
+| Who is active (3.4 job 2) | `lineup::auto_active` | [C] places that do not play (bench, bullpen) go to players older than 25 first, so a young player who would sit plays on the farm |
+| Call-ups and send-downs (3.1 items 1 to 3) | `farm` (`League::swap_levels`), `save` | a swap keeps 26 active; 11 to 15 of each kind active, 8 of each on the farm; a player sent down stays down 10 league days; the move is written to the save when made |
+
+B4 results (2026-12-14): with real playing time for hitters the 50-offseason test still shows no trend. Hitters who sit grow less: in the years printed mean bat speed is 32.1 to 32.4 m/s and sprint speed 8.01 to 8.04 m/s (with every hitter at a full share: 32.2 to 32.4 and 8.03 to 8.06).
+
+Not built in B4: the load record and fatigue across days (3.3; PLAN M6), bullpen roles and alignment in the standing orders, the CPU GM's daily call-up job (nothing changes inside a season until there are injuries or fatigue), roster moves in the day digest (they are written to the save log only), watching or managing a farm game (B9), the measured time of a season with farm games.
 
 **B0 exit gate (section 4.4):** results in [docs/calibration/2026-12-14-league-b0-gate.md](calibration/2026-12-14-league-b0-gate.md).
 

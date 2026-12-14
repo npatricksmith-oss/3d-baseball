@@ -72,6 +72,21 @@ pub fn auto_lineup(club: &[Seen], model: &ValueModel) -> Option<Lineup> {
     let best = |pool: &[&Seen], score: &dyn Fn(&Seen) -> f64| -> Option<PlayerId> {
         pool.iter().max_by(|a, b| score(a).total_cmp(&score(b)).then(b.id.cmp(&a.id))).map(|s| s.id)
     };
+    // The rotation: the best starters, then the best other pitchers if there are fewer than
+    // five starters (a farm club).
+    let by_value = |v: &mut Vec<&Seen>| v.sort_by(|a, b| value(b).total_cmp(&value(a)).then(a.id.cmp(&b.id)));
+    let mut starters: Vec<&Seen> = club.iter().filter(|s| s.role == Role::SP).collect();
+    by_value(&mut starters);
+    starters.truncate(ROTATION);
+    let mut spare: Vec<&Seen> = club.iter().filter(|s| s.role.is_pitcher() && !starters.iter().any(|x| x.id == s.id)).collect();
+    by_value(&mut spare);
+    while starters.len() < ROTATION && !spare.is_empty() {
+        starters.push(spare.remove(0));
+    }
+    if starters.is_empty() {
+        return None;
+    }
+    let bat = |s: &Seen| model.batting(s.grades);
     let mut hitters: Vec<&Seen> = club.iter().filter(|s| !s.role.is_pitcher()).collect();
     let mut field = [0; 8];
     const FIELD: [Role; 8] = [Role::C, Role::B1, Role::B2, Role::B3, Role::SS, Role::LF, Role::CF, Role::RF];
@@ -86,25 +101,22 @@ pub fn auto_lineup(club: &[Seen], model: &ValueModel) -> Option<Lineup> {
             None => open.push(i),
         }
     }
-    for i in open {
-        let id = best(&hitters, &value)?;
-        field[i] = id;
+    // A place nobody of that role can take goes to the best hitter left; a club short of
+    // hitters (a farm club can have eight) uses the best bat among its spare pitchers
+    // (league-spec §3.1 item 4: anyone plays anywhere).
+    let mut next = |score: &dyn Fn(&Seen) -> f64| -> Option<PlayerId> {
+        let id = best(&hitters, score).or_else(|| best(&spare, &bat))?;
         hitters.retain(|s| s.id != id);
+        spare.retain(|s| s.id != id);
+        Some(id)
+    };
+    for i in open {
+        field[i] = next(&value)?;
     }
-    let bat = |s: &Seen| model.batting(s.grades);
-    let dh = best(&hitters, &bat)?;
+    let dh = next(&bat)?;
     let mut nine: Vec<&Seen> = club.iter().filter(|s| s.id == dh || field.contains(&s.id)).collect();
     nine.sort_by(|a, b| bat(b).total_cmp(&bat(a)).then(a.id.cmp(&b.id)));
     let order: [PlayerId; 9] = core::array::from_fn(|i| nine[i].id);
-    let mut starters: Vec<&Seen> = club.iter().filter(|s| s.role == Role::SP).collect();
-    if starters.is_empty() {
-        starters = club.iter().filter(|s| s.role.is_pitcher()).collect();
-    }
-    starters.sort_by(|a, b| value(b).total_cmp(&value(a)).then(a.id.cmp(&b.id)));
-    starters.truncate(ROTATION);
-    if starters.is_empty() {
-        return None;
-    }
     Some(Lineup { field, dh, order, rotation: starters.iter().map(|s| s.id).collect(), numbers: numbers(club.iter().map(|s| (s.id, s.number))) })
 }
 
@@ -127,15 +139,22 @@ pub fn auto_lineup_of(people: &BTreeMap<PlayerId, Person>, club: &[PlayerId], mo
 /// them are pitchers in the automatic choice [C] (the rule allows 11 to 15 of each kind).
 pub const ACTIVE: usize = 26;
 pub const ACTIVE_PITCHERS: usize = 13;
+/// To this age a player's growth depends on his playing time (league-spec §5.2 item 4).
+pub const GROWING_AGE: i32 = 25;
 
 /// The automatic active roster of a club with this lineup (league-spec §5.6 item 6: "its
 /// best by Value within the shape"): the nine of the lineup and the rotation; a second
 /// catcher; then the best pitchers and the best hitters left, to 13 of each. The rest of the
 /// club is its farm. Returned in id order.
-pub fn auto_active(people: &BTreeMap<PlayerId, Person>, club: &[PlayerId], lineup: &Lineup, model: &ValueModel) -> Vec<PlayerId> {
+///
+/// Places that do not play go to older players first [C]: a player of [`GROWING_AGE`] or
+/// younger who is not in the lineup or the rotation is taken last, so he plays on the farm
+/// and grows (league-spec §5.2 item 4). `season` gives the ages.
+pub fn auto_active(people: &BTreeMap<PlayerId, Person>, club: &[PlayerId], lineup: &Lineup, model: &ValueModel, season: i32) -> Vec<PlayerId> {
     let mut active: Vec<PlayerId> = lineup.field.iter().copied().chain([lineup.dh]).chain(lineup.rotation.iter().copied()).collect();
     let value = |id: &PlayerId| people[id].value(model);
-    let best_first = |ids: &mut Vec<PlayerId>| ids.sort_by(|a, b| value(b).total_cmp(&value(a)).then(a.cmp(b)));
+    let growing = |id: &PlayerId| people[id].player.age(season) <= GROWING_AGE;
+    let best_first = |ids: &mut Vec<PlayerId>| ids.sort_by(|a, b| growing(a).cmp(&growing(b)).then(value(b).total_cmp(&value(a))).then(a.cmp(b)));
     let catchers = |a: &[PlayerId]| a.iter().filter(|id| people[*id].player.role == Role::C).count();
     if catchers(&active) < 2 {
         let mut spare: Vec<PlayerId> = club.iter().copied().filter(|id| people[id].player.role == Role::C && !active.contains(id)).collect();
@@ -208,7 +227,7 @@ mod tests {
             assert!(l.order.windows(2).all(|w| bat(&w[0]) >= bat(&w[1])));
             assert_eq!(l.starter(0), l.starter(ROTATION));
             assert_ne!(l.starter(0), l.starter(1));
-            let active = auto_active(&s.people, &ids, &l, &model);
+            let active = auto_active(&s.people, &ids, &l, &model, 1);
             assert_eq!(active.len(), ACTIVE);
             assert_eq!(active.iter().filter(|id| s.people[*id].player.role.is_pitcher()).count(), ACTIVE_PITCHERS);
             assert!(active.iter().filter(|id| s.people[*id].player.role == Role::C).count() >= 2);

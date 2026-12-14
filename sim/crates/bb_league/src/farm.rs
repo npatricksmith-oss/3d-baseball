@@ -18,12 +18,15 @@
 //! Farm game ids start at [`FARM_GAME_ID_BASE`], so one id names one game of the season at
 //! either level and the two levels' game seeds differ.
 
-use crate::lineup::Lineup;
-use crate::player::TeamId;
+use crate::bootstrap::Person;
+use crate::lineup::{ACTIVE, Lineup, auto_lineup_of};
+use crate::player::{PlayerId, TeamId};
 use crate::schedule::{Schedule, ScheduleError, ScheduledGame, Series};
-use crate::season::{ClubRecord, GameRecord, Stats};
+use crate::season::{ClubRecord, GameRecord, League, Stats};
 use crate::stream::{Seeds, rng, shuffle};
+use crate::value::ValueModel;
 use bb_math::Purpose;
+use std::collections::BTreeMap;
 
 /// Farm game ids (and farm series ids in a save) start here. A season has far fewer
 /// big-league games, playoffs counted.
@@ -192,9 +195,151 @@ pub struct Farm {
     pub stats: Stats,
 }
 
+/// Each farm club's automatic lineup: the club's players who are not on its active roster.
+pub fn farm_lineups(people: &BTreeMap<PlayerId, Person>, clubs: &[Vec<PlayerId>], active: &[Vec<PlayerId>], model: &ValueModel) -> Vec<Lineup> {
+    clubs
+        .iter()
+        .zip(active)
+        .map(|(club, on)| {
+            let farm: Vec<PlayerId> = club.iter().copied().filter(|id| !on.contains(id)).collect();
+            auto_lineup_of(people, &farm, model).expect("a farm club has eight hitters and eight pitchers (league-spec §3.1 item 2)")
+        })
+        .collect()
+}
+
+impl Farm {
+    /// The farm league of a season about to start.
+    pub fn new(seeds: &Seeds, season: i32, league_days: u16, people: &BTreeMap<PlayerId, Person>, clubs: &[Vec<PlayerId>], active: &[Vec<PlayerId>], model: &ValueModel) -> Result<Farm, ScheduleError> {
+        let n = clubs.len();
+        let schedule = farm_season(n as u16, farm_series_for(league_days), league_days, seeds, season)?;
+        Ok(Farm { schedule, lineups: farm_lineups(people, clubs, active, model), turn: vec![0; n], games: Vec::new(), records: vec![ClubRecord::default(); n], stats: Stats::default() })
+    }
+}
+
+/// A player sent down may not come back for this many league days (league-spec §3.1 item 3) [E].
+pub const RECALL_DAYS: u16 = 10;
+/// The fewest and the most pitchers, and hitters, on an active roster, and the fewest of each
+/// on a farm club (league-spec §3.1 item 2).
+pub const ACTIVE_KIND: (usize, usize) = (11, 15);
+pub const FARM_KIND_MIN: usize = 8;
+
+/// Why a move between the active roster and the farm is refused.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MoveError {
+    NoSuchClub,
+    /// The player to call up is not on this club's farm.
+    NotOnFarm,
+    /// The player to send down is not on this club's active roster.
+    NotActive,
+    /// He was sent down less than ten league days ago; he may come back on `day`.
+    TooSoon { day: u16 },
+    /// The active roster would not have 11 to 15 pitchers and 11 to 15 hitters.
+    ActiveShape,
+    /// The farm club would have fewer than eight pitchers or eight hitters.
+    FarmShape,
+}
+
+impl League {
+    /// A club's players who are not on its active roster: its farm club.
+    pub fn farm_players(&self, club: TeamId) -> Vec<PlayerId> {
+        let on = &self.active[club as usize];
+        self.clubs[club as usize].iter().copied().filter(|id| !on.contains(id)).collect()
+    }
+
+    /// Call `up` from the farm into the active place of `down`, who goes to the farm
+    /// (league-spec §3.1 items 1 to 3): the active roster stays at 26, both levels keep their
+    /// shape, and a player sent down stays down for ten league days. The move is free and
+    /// takes effect for the next league day; both clubs' automatic lineups are made again.
+    pub fn swap_levels(&mut self, club: TeamId, up: PlayerId, down: PlayerId) -> Result<(), MoveError> {
+        let c = club as usize;
+        if c >= self.clubs.len() {
+            return Err(MoveError::NoSuchClub);
+        }
+        if !self.active[c].contains(&down) {
+            return Err(MoveError::NotActive);
+        }
+        if !self.clubs[c].contains(&up) || self.active[c].contains(&up) {
+            return Err(MoveError::NotOnFarm);
+        }
+        let next_day = self.day + 1;
+        if let Some(day) = self.return_day.get(&up).copied().filter(|d| *d > next_day) {
+            return Err(MoveError::TooSoon { day });
+        }
+        let pitcher = |id: &PlayerId| self.people[id].player.role.is_pitcher();
+        let mut active: Vec<PlayerId> = self.active[c].iter().copied().filter(|id| *id != down).chain([up]).collect();
+        active.sort_unstable();
+        let pitchers = active.iter().filter(|id| pitcher(id)).count();
+        let in_band = |n: usize| (ACTIVE_KIND.0..=ACTIVE_KIND.1).contains(&n);
+        if active.len() != ACTIVE || !in_band(pitchers) || !in_band(active.len() - pitchers) {
+            return Err(MoveError::ActiveShape);
+        }
+        let farm: Vec<PlayerId> = self.clubs[c].iter().copied().filter(|id| !active.contains(id)).collect();
+        let farm_pitchers = farm.iter().filter(|id| pitcher(id)).count();
+        if farm_pitchers < FARM_KIND_MIN || farm.len() - farm_pitchers < FARM_KIND_MIN {
+            return Err(MoveError::FarmShape);
+        }
+        let model = ValueModel::first();
+        let (Some(big), Some(small)) = (auto_lineup_of(&self.people, &active, &model), auto_lineup_of(&self.people, &farm, &model)) else { return Err(MoveError::ActiveShape) };
+        self.lineups[c] = big;
+        self.farm.lineups[c] = small;
+        self.active[c] = active;
+        self.return_day.remove(&up);
+        self.return_day.insert(down, next_day + RECALL_DAYS);
+        Ok(())
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// League-spec §3.1 items 1 to 3: a call-up is a swap that keeps 26 active players, the
+    /// shape of both levels and the ten-day rule; a refused move changes nothing.
+    #[test]
+    fn call_ups_keep_the_rules() {
+        let mut l = League::new(4, 2, 3).unwrap();
+        let pitcher = |l: &League, id: &PlayerId| l.people[id].player.role.is_pitcher();
+        let farm = l.farm_players(0);
+        assert_eq!((l.active[0].len(), farm.len()), (26, 20));
+        let farm_hitters: Vec<PlayerId> = farm.iter().copied().filter(|id| !pitcher(&l, id)).collect();
+        let active_hitters: Vec<PlayerId> = l.active[0].iter().copied().filter(|id| !pitcher(&l, id)).collect();
+        let active_pitchers: Vec<PlayerId> = l.active[0].iter().copied().filter(|id| pitcher(&l, id)).collect();
+        let (up, down) = (farm_hitters[0], l.lineups[0].order[8]);
+        assert_eq!(l.swap_levels(0, up, down), Ok(()));
+        assert_eq!(l.active[0].len(), 26);
+        assert!(l.active[0].contains(&up) && !l.active[0].contains(&down));
+        assert!(l.lineups[0].order.iter().chain(&l.lineups[0].rotation).all(|id| l.active[0].contains(id)));
+        assert!(l.farm.lineups[0].order.iter().chain(&l.farm.lineups[0].rotation).all(|id| !l.active[0].contains(id)));
+        assert!(!l.lineups[0].order.contains(&down));
+        // He was sent down before day 1: he may come back on day 11.
+        let other = *active_hitters.iter().find(|id| **id != down).unwrap();
+        assert_eq!(l.swap_levels(0, down, other), Err(MoveError::TooSoon { day: 11 }));
+        l.day = 9;
+        assert_eq!(l.swap_levels(0, down, other), Err(MoveError::TooSoon { day: 11 }));
+        l.day = 10;
+        assert_eq!(l.swap_levels(0, down, other), Ok(()));
+        assert_eq!(l.return_day.get(&other), Some(&21));
+        assert_eq!(l.return_day.get(&down), None);
+        // Refused moves.
+        let before = (l.active.clone(), l.lineups.clone(), l.farm.lineups.clone(), l.return_day.clone());
+        assert_eq!(l.swap_levels(9, up, down), Err(MoveError::NoSuchClub));
+        assert_eq!(l.swap_levels(0, up, down), Err(MoveError::NotOnFarm));
+        assert_eq!(l.swap_levels(0, farm_hitters[1], farm_hitters[2]), Err(MoveError::NotActive));
+        assert_eq!(l.swap_levels(0, l.farm_players(1)[0], down), Err(MoveError::NotOnFarm));
+        assert_eq!((l.active.clone(), l.lineups.clone(), l.farm.lineups.clone(), l.return_day.clone()), before);
+        // The shape: hitters for pitchers until a level would break its shape.
+        let mut moved = 0;
+        let last = loop {
+            match l.swap_levels(0, farm_hitters[1 + moved], active_pitchers[moved]) {
+                Ok(()) => moved += 1,
+                Err(e) => break e,
+            }
+        };
+        assert!(matches!(last, MoveError::ActiveShape | MoveError::FarmShape), "{last:?}");
+        assert!(moved <= 2);
+        let pitchers = l.active[0].iter().filter(|id| pitcher(&l, id)).count();
+        assert!((ACTIVE_KIND.0..=ACTIVE_KIND.1).contains(&pitchers) && l.active[0].len() == 26);
+    }
 
     /// League-spec §3.2 item 3: the full-size farm schedule passes its validator for 20
     /// seeds and two seasons, a seed gives one schedule, and small leagues work.

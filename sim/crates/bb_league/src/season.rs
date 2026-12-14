@@ -17,6 +17,7 @@
 use crate::bootstrap::{BootConfig, Person, startup};
 use crate::develop::DevConfig;
 use crate::generate::GenConfig;
+use crate::farm::{Farm, is_farm};
 use crate::lineup::{Lineup, auto_active, auto_lineup_of};
 use crate::player::{Enc, PlayerId, TeamId};
 use crate::runner::par_map;
@@ -235,6 +236,11 @@ pub struct League {
     /// The logs of the games of the last day played (game id, log), for the save to take.
     /// Not part of the league's state.
     pub day_logs: Vec<(u32, Vec<u8>)>,
+    /// The farm league (league-spec §3.2): each club's players off its active roster.
+    pub farm: Farm,
+    /// A player sent to the farm this season, and the first league day he may come back
+    /// (league-spec §3.1 item 3).
+    pub return_day: BTreeMap<PlayerId, u16>,
     /// The id the next new player gets. Ids are never used again.
     pub next_player_id: PlayerId,
     /// Games each club plays in a regular season (162, or fewer in a small league).
@@ -301,9 +307,12 @@ impl League {
         let s = startup(&seeds, clubs, season, &BootConfig::for_teams(clubs), &GenConfig::default(), &DevConfig::default(), &model);
         let club_ids: Vec<Vec<PlayerId>> = s.clubs.iter().map(|c| c.iter().map(|p| p.player).collect()).collect();
         let lineups: Vec<Lineup> = club_ids.iter().map(|c| auto_lineup_of(&s.people, c, &model).expect("a startup club has a lineup")).collect();
-        let active = club_ids.iter().zip(&lineups).map(|(c, l)| auto_active(&s.people, c, l, &model)).collect();
+        let active: Vec<Vec<PlayerId>> = club_ids.iter().zip(&lineups).map(|(c, l)| auto_active(&s.people, c, l, &model, season)).collect();
         let n = clubs as usize;
+        let farm = Farm::new(&seeds, season, schedule.days, &s.people, &club_ids, &active, &model)?;
         Ok(League {
+            farm,
+            return_day: BTreeMap::new(),
             seeds,
             season,
             teams,
@@ -334,7 +343,11 @@ impl League {
 
     /// The game's two sides as the game takes them: away, home.
     fn spec(&self, j: &Job) -> GameSpec {
-        let side = |club: TeamId, starter: PlayerId| self.lineups[club as usize].team_spec(&self.teams[club as usize].name(), &self.people, starter);
+        let farm = is_farm(j.game_id);
+        let side = |club: TeamId, starter: PlayerId| {
+            let name = self.teams[club as usize].name();
+            if farm { self.farm.lineups[club as usize].team_spec(&format!("{name} farm"), &self.people, starter) } else { self.lineups[club as usize].team_spec(&name, &self.people, starter) }
+        };
         GameSpec { teams: [side(j.away, j.starters[0]), side(j.home, j.starters[1])] }
     }
 
@@ -348,9 +361,10 @@ impl League {
         games
             .iter()
             .map(|(game_id, away, home)| {
+                let (lineups, turn) = if is_farm(*game_id) { (&self.farm.lineups, &mut self.farm.turn) } else { (&self.lineups, &mut self.turn) };
                 let starters = [*away, *home].map(|c| {
-                    let s = self.lineups[c as usize].starter(self.turn[c as usize] as usize);
-                    self.turn[c as usize] += 1;
+                    let s = lineups[c as usize].starter(turn[c as usize] as usize);
+                    turn[c as usize] += 1;
                     s
                 });
                 Job { game_id: *game_id, day, home: *home, away: *away, starters, playoff }
@@ -363,6 +377,26 @@ impl League {
         let (bat, pit) = lines_from_log(log, g.starters, g.runs)?;
         let (a, h) = (g.away as usize, g.home as usize);
         let home_won = g.runs[1] > g.runs[0];
+        if is_farm(g.game_id) {
+            // The farm league's own books (league-spec §3.2 item 1).
+            for (club, rs, ra, won, at_home) in [(a, g.runs[0], g.runs[1], !home_won, false), (h, g.runs[1], g.runs[0], home_won, true)] {
+                let r = &mut self.farm.records[club];
+                r.rs += rs as u32;
+                r.ra += ra as u32;
+                r.w += won as u32;
+                r.l += !won as u32;
+                r.home_w += (at_home && won) as u32;
+                r.home_l += (at_home && !won) as u32;
+            }
+            for (id, line) in &bat {
+                self.farm.stats.bat.entry(*id).or_default().add(line);
+            }
+            for (id, line) in &pit {
+                self.farm.stats.pit.entry(*id).or_default().add(line);
+            }
+            self.farm.games.push(g);
+            return Ok(());
+        }
         if !g.playoff {
             for (club, rs, ra, won, at_home) in [(a, g.runs[0], g.runs[1], !home_won, false), (h, g.runs[1], g.runs[0], home_won, true)] {
                 let r = &mut self.records[club];
@@ -402,7 +436,8 @@ impl League {
             return false;
         }
         let day = self.day + 1;
-        let games: Vec<(u32, TeamId, TeamId)> = self.schedule.games_on(day).iter().map(|g| (g.game_id, g.away, g.home)).collect();
+        // The day's big-league games, then its farm games: one batch, merged in id order.
+        let games: Vec<(u32, TeamId, TeamId)> = self.schedule.games_on(day).iter().chain(self.farm.schedule.games_on(day)).map(|g| (g.game_id, g.away, g.home)).collect();
         let jobs = self.jobs(day, &games, false);
         self.play(&jobs, threads);
         self.day = day;
@@ -650,6 +685,14 @@ impl League {
         }
         if let Some(p) = &self.playoffs {
             e.u16(p.champion.unwrap_or(TeamId::MAX));
+        }
+        e.bytes(self.farm.schedule.digest().as_bytes());
+        e.u32(self.farm.games.len() as u32);
+        for g in &self.farm.games {
+            e.u32(g.game_id);
+            e.u16(g.runs[0]);
+            e.u16(g.runs[1]);
+            e.bytes(&g.digest);
         }
         e.digest()
     }

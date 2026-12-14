@@ -536,6 +536,14 @@ fn print_league(l: &bb_league::season::League) {
     top("wins", l.stats.pit.iter().map(|(id, p)| (who(id), p.w as f64)).collect(), 0, false);
     top("strikeouts", l.stats.pit.iter().map(|(id, p)| (who(id), p.k as f64)).collect(), 0, false);
     top("runs allowed per nine innings", l.stats.pit.iter().filter(|(_, p)| p.outs as f64 >= 3.0 * team_games as f64).map(|(id, p)| (who(id), p.ra9())).collect(), 2, true);
+    if !l.farm.games.is_empty() {
+        let f = &l.farm;
+        let (pa, k, bb, runs) = f.stats.bat.values().fold((0u32, 0u32, 0u32, 0u32), |x, b| (x.0 + b.pa, x.1 + b.k, x.2 + b.bb, x.3 + b.runs));
+        let mut order: Vec<usize> = (0..f.records.len()).collect();
+        order.sort_by(|a, b| f.records[*b].pct().total_cmp(&f.records[*a].pct()).then(a.cmp(b)));
+        println!("\nFarm league: {} of {} games played; {:.2} runs a team a game, K {:.1}%, BB {:.1}%", f.games.len(), f.schedule.games.len(), runs as f64 / (2.0 * f.games.len() as f64), 100.0 * k as f64 / pa.max(1) as f64, 100.0 * bb as f64 / pa.max(1) as f64);
+        println!("  best records: {}", order.iter().take(5).map(|c| format!("{} {}-{}", l.teams[*c].abbr, f.records[*c].w, f.records[*c].l)).collect::<Vec<_>>().join("; "));
+    }
     if let Some(p) = &l.playoffs {
         println!("\nPlayoffs");
         for s in &p.series {
