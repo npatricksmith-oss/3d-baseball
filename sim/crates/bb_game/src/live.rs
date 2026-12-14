@@ -9151,10 +9151,13 @@ impl<'a> Sim<'a> {
                 if receiver.is_none() && matches!(self.ball, Ball::Free { .. }) && self.caught_at.is_none() {
                     self.emit(Input::BallTouched { t: self.t, what: Touch::Fielder { x: b.x, y: b.y, on_ground: b.z <= self.inp.env.ball.radius + ON_GROUND_TOL_M } });
                 }
-                // A resting ball stays put on a failed pickup. Otherwise leave
-                // from the contact point and let the surface resolve any hop.
+                // A resting ball stays put on a failed pickup, its path unchanged; the runners
+                // still see the fumble and get their look. Otherwise leave from the contact
+                // point and let the surface resolve any hop.
                 if bv.norm() > 1e-9 || b.z > self.inp.env.ball.radius + 1e-6 {
                     self.set_free(BallState { r: b, v: nv, w: Vec3::ZERO });
+                } else {
+                    self.schedule_loose_look();
                 }
                 return;
             } else {
@@ -9296,10 +9299,12 @@ impl<'a> Sim<'a> {
         expected < ts
     }
 
-    fn set_free(&mut self, s0: BallState) {
-        // A throw that hits the ground or wall, or a visible bobble after
-        // the batted ball came down. A fly still up has its own catch looks.
-        // Ordinary bounces along the same path never come through here.
+    /// Every runner gets a fresh look, `RUNNER_CONTACT_REACT_S` from now, at a ball that has
+    /// visibly got loose (agent-models §6.4): a throw that hits the ground or wall, or a
+    /// bobble after the batted ball came down, including a failed pickup of a ball at rest.
+    /// A fly still up has its own catch looks. Ordinary bounces along the same path never
+    /// come through here.
+    fn schedule_loose_look(&mut self) {
         if matches!(self.ball, Ball::Thrown { .. }) || (self.out.first_handling.is_some() && (self.no_catch_at.is_some() || self.caught())) {
             // A second loose ball before he has looked keeps the earlier look: the ball has
             // been visibly loose since then.
@@ -9308,6 +9313,10 @@ impl<'a> Sim<'a> {
                 runner.loose_look_at = Some(runner.loose_look_at.map_or(due, |a| a.min(due)));
             }
         }
+    }
+
+    fn set_free(&mut self, s0: BallState) {
+        self.schedule_loose_look();
         let (seed, play) = (self.inp.seed, self.inp.play);
         let k0 = self.bounce_k;
         let path = batted_path(self.inp.env, self.inp.field, s0, self.t, |k, surf| {
@@ -19672,6 +19681,38 @@ mod tests {
             sim.move_runners();
             assert!(sim.r[2].s > 3.0 * BASE_L);
         }
+    }
+
+    // A failed pickup of a ball at rest leaves its path alone, but the runners see the fumble
+    // and get a fresh look (owner, 2026-12-14: a rethink whenever the ball is loose).
+    #[test]
+    fn a_fumbled_resting_ball_gives_the_runners_a_look_without_moving_it() {
+        let fx = fixture(&[]);
+        let inp = input(&fx, vec![RunnerIn { id: fx.st.batter, base: 0, speed: 8.2, tau_s: RUNNER_TAU }]);
+        let mut st = fx.st.clone();
+        let mut sim = new_sim(&inp, &mut st);
+        sim.no_catch_at = Some(0.7);
+        let at = sim.f[CF].pos + Vec3::Z * fx.env.ball.radius;
+        loose_ball(&mut sim, 3.0, at, Vec3::ZERO);
+        sim.f[CF].role = Role::Chase;
+        let Ball::Free { path, .. } = &sim.ball else { unreachable!() };
+        sim.t = path.t_end() + 0.1;
+        sim.f[CF].pos = sim.ball_at(sim.t).0.reject(Vec3::Z);
+        // He is between home and first and has already had his look.
+        (sim.r[0].s, sim.r[0].v, sim.r[0].goal) = (10.0, 7.0, 1);
+        sim.r[0].looked = (sim.out.secured.len(), sim.out.released.len());
+        assert_eq!(sim.r[0].loose_look_at, None);
+        let (generation, rest, t0) = (sim.ball_gen, sim.ball_at(sim.t), sim.t);
+        miss_pocket(&mut sim, CF, 0.09);
+        assert_eq!(sim.ball_gen, generation, "the ball's path is not rebuilt");
+        assert_eq!(sim.ball_at(sim.t + 1.0), rest);
+        assert_eq!(sim.r[0].loose_look_at, Some(t0 + RUNNER_CONTACT_REACT_S));
+        sim.t = t0 + RUNNER_CONTACT_REACT_S - DT;
+        assert!(!sim.runner_relook(0));
+        assert!(sim.r[0].loose_look_at.is_some(), "too soon to have seen it");
+        sim.t = t0 + RUNNER_CONTACT_REACT_S;
+        sim.runner_relook(0);
+        assert_eq!(sim.r[0].loose_look_at, None, "he has taken his look");
     }
 
     // Two loose balls in a row (a one-hop throw then rimmed, or two fielders bobbling in
