@@ -75,3 +75,24 @@ Statcast pitch data, 2024 regular season, fastballs (FF, SI), 261,125 pitches wi
 - With the same pitchers, the faster the runner on first, the more balls the pitcher throws: 3.5 points more against the fastest runners than the slowest. Fastball speed falls by only about 0.1 mph. The batter gains about 0.004–0.007 runs per pitch against the fastest runners' pitchers, compared with the slowest (noisy, about 2 spreads).
 - This is the cost of the defense's attention to a steal threat, in the same direction as Turocy's batter gain (§2). It is a whole-defense figure (quick deliveries, pitchouts, holds, and a held first baseman), and it may include some effect of who bats behind a fast runner (top of the order).
 - The quick delivery itself costs almost no speed (agrees with the Tokai study). Its cost is in control: more balls.
+
+## 7. Build trial: the steal game with a quick delivery (branch only, NOT merged)
+
+Built on branch `claude/project-thread-7c6jbi` (owner chose "Build pitcher's answer", 2026-12-14):
+- `running::steal_mix`: a 2×2 game per pitch, runner (go / stay) against pitcher (normal / quick), solved for its equilibrium from the run table (Turocy's model). `StealParams::mix` gives the runner's chances against each delivery from his believed margin; steal caution 0 (§3).
+- `live::quick_delivery`: the pitcher draws a quick delivery at the game's share; `steal_starts` moves his first move 0.15 s closer to the release (Thorburn 2012); `game.rs` widens his release-angle spread by `QUICK_COMMAND_MULT`.
+- `examples/quick_cost`: forced quick on every runner-on-first pitch. Spread ×1.5: called balls 40.2% → 51.2%; ×1.25: 40.6% → 46.2% (+5.6 points). The runs a game are too noisy to give the cost (paired seeds drift apart). MLB 2024 (same Statcast fastballs as §6, runner on first alone): a ball is worth 0.079 runs more than the pitch's other outcomes, so +5.6 points of balls is about 0.0044 runs a pitch. MLB's whole batter gain against the fastest runners (§6) suggests about 0.008–0.012.
+- `examples/steal_decisions` (100 games a speed):
+
+| Runner (ft/s) | Cost (runs/pitch) | Attempts / opp | Safe | Quick deliveries | MLB attempts / safe |
+|---:|---:|---:|---:|---:|---:|
+| 30.0 | 0.0044 | 53.3% | 91.2% | 63% | ~5–7% / 84% |
+| 28.5 | 0.0044 | 17.4% | 78.6% | 57% | 3.4% / 80.3% |
+| 30.0 | 0.010 | 53.8% | 91.1% | 63% | |
+| 28.5 | 0.010 | 18.6% | 78.7% | 57% | |
+
+What this says:
+- **The success rate comes out right** (78.7% at 28.5 ft/s, MLB 80.3%): the pitcher's answer holds the runner near the break-even, as Turocy's model says.
+- **The attempts are 5–10 times MLB's.** A 0.15 s quick delivery is not enough answer to a fast runner: against it he is still above the break-even, so he goes on most pitches (at 0 out, 71% of pitches at 30 ft/s) and the pitcher is quick on most. The cost of the quick delivery does not change this (0.0044 and 0.010 give the same), because the game has no mixed answer when going beats staying against both deliveries.
+- So MLB's defense limits a fast runner with more than the slide step. Candidates, each with a source to find or a part to build: the pickoff threat on his lead (Melville et al. use a pickoff-by-lead model from MLB data; MLB pickoffs are 4% of attempts, §3), the time to the plate of a normal delivery (the sim's 1.10 s from first move to release was fitted to MLB attempts, which already include quick deliveries, so the normal delivery may be slower and the quick one quicker than modelled), and the fast runner's own run values (a fast runner on first already scores more often on hits, so second base is worth less to him than the league table says).
+- No tuning was done to hit MLB's attempt rate.
