@@ -8,6 +8,8 @@
 #include "Misc/CommandLine.h"
 #include "Misc/Parse.h"
 #include "ReferenceSkeleton.h"
+// The turn seen in a mirror across X, for BbBase::Mirror.
+static FQuat MirrorX(const FQuat& Q) { return FQuat(Q.X, -Q.Y, -Q.Z, Q.W); }
 #include "BbBaseRetarget.inl"
 
 namespace BbBase

@@ -20,6 +20,33 @@ inline FQuat Align(FQuat Parent, FVector Rest, FVector Goal)
 	return (FQuat::FindBetweenNormals(Parent.RotateVector(Rest.GetSafeNormal()), Goal.GetSafeNormal()) * Parent).GetNormalized();
 }
 
+/** The same pose in a mirror across the figure's own X (a left-hander made from a right-handed
+ *  motion): points X-flipped, sides swapped, turns reflected. A turn about a limb's own axis
+ *  (Roll, WristFlex) changes sign. MirrorX(FQuat) is the shim's or the follower's. */
+inline Pose Mirror(const Pose& S)
+{
+	auto Flip = [](const FVector& V) { return FVector(-V.X, V.Y, V.Z); };
+	Pose M = S;
+	M.Pelvis = Flip(S.Pelvis);
+	M.Hip = MirrorX(S.Hip);
+	M.Chest = MirrorX(S.Chest);
+	M.Head = MirrorX(S.Head);
+	for (int Side = 0; Side < 2; ++Side)
+	{
+		const int Other = 1 - Side;
+		M.Shoulder[Side] = Flip(S.Shoulder[Other]);
+		M.Elbow[Side] = Flip(S.Elbow[Other]);
+		M.Wrist[Side] = Flip(S.Wrist[Other]);
+		M.Knee[Side] = Flip(S.Knee[Other]);
+		M.Ankle[Side] = Flip(S.Ankle[Other]);
+		M.Foot[Side] = MirrorX(S.Foot[Other]);
+		M.Grip[Side] = S.Grip[Other];
+		M.Roll[Side] = -S.Roll[Other];
+		M.WristFlex[Side] = -S.WristFlex[Other];
+	}
+	return M;
+}
+
 inline void Retarget(const FVector* B, const Pose& S, Joint* J)
 {
 	J[0] = {FVector::ZeroVector, FQuat::Identity};
@@ -91,7 +118,12 @@ inline void Retarget(const FVector* B, const Pose& S, Joint* J)
 		const double Sign = Side ? -1. : 1.;
 		const FVector Along = (B[A+9]-B[A+3]).GetSafeNormal();
 		const FVector Across = ((Along ^ (B[A+11]-B[A+3])) ^ Along).GetSafeNormal();
-		const FVector ThumbAxis(-Sign*0.36835, 0.04873, -Sign*0.42844);
+		// The thumb turns about a fixed axis in bind space. A mirror across X reverses an axis of
+		// turn in Y and Z but keeps its X (it is an axial vector), so Y and Z take the side's sign
+		// and X does not. The right thumb (Sign -1) is the one the grip check measured. (Sign on
+		// X and Z turned the left thumb ~40 deg off: the right-hander's glove thumb and the
+		// left-hander's throwing thumb.)
+		const FVector ThumbAxis(0.36835, -Sign*0.04873, -Sign*0.42844);
 		Child(A+9, A+3, J[A+3].R * FQuat(Across, Sign*0.241*Grip));
 		Child(A+10, A+9, J[A+9].R * FQuat(Across, Sign*0.674*Grip));
 		Child(A+11, A+3, J[A+3].R * FQuat(ThumbAxis.GetSafeNormal(), -ThumbAxis.Size()*Grip));

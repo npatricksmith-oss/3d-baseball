@@ -168,6 +168,11 @@ struct FQuat
 	}
 };
 const FQuat FQuat::Identity{};
+// The turn seen in a mirror across X (the client's follower has its own for FQuat).
+inline FQuat MirrorX(FQuat q)
+{
+	return FQuat::make(FVector(q.v.X, -q.v.Y, -q.v.Z), q.w);
+}
 struct FBbSkeleton
 {
 	double upper, lower;

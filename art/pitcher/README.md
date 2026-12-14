@@ -45,6 +45,23 @@ bash art/pitcher/movie.sh
 
 The build uses Python 3, NumPy, SciPy, Pillow, g++ with C++17 and Blender 4.3. The movie adds ModernGL, EGL, FFmpeg and DejaVu Sans. Outputs go to `out/pitcher`. To render the side-by-side movie, run `python3 compare.py /path/to/uniform11/out/pitcher` from `art/pitcher` with a saved Uniform 11 build.
 
+Without Blender, `bash art/pitcher/check.sh` runs every check that does not need it: `prepare.py`, `sample.py`, `gear.py`, `audit.py`, `mirror_test.py` and `grip.py`. On a machine without g++ or NumPy (the owner's laptop), use Unreal's bundled clang and uv:
+
+```bash
+T=~/UnrealEngine/5.8.4/Engine/Extras/ThirdPartyNotUE/SDKs/HostLinux/Linux_x64/v26_clang-20.1.8-rockylinux8/x86_64-unknown-linux-gnu
+CXX="$T/bin/clang++ --sysroot=$T" uv run --no-project --with numpy --with scipy --with pillow bash art/pitcher/check.sh
+```
+
+### Mirror test (left-handed pitchers)
+
+A left-handed pitcher is drawn from the right-handed motion seen in a mirror (`BbBase::Mirror` in `BbBaseRetarget.inl`, the same function the client's follower uses). `mirror_test.py` builds `mirror_test.cpp` with the shim and, for each of the 492 sampled poses, retargets the pose and its mirror. Every joint, both thumbs included, must be the mirror of its partner: the point to 0.00001 mm and a 10 cm probe on each axis of its turn to the same. It prints one line per joint and fails if any joint is off. Run it after `sample.py` (which writes `out/pitcher/wind.pose` and `set.pose`):
+
+```bash
+cd art/pitcher && python3 sample.py && python3 mirror_test.py
+```
+
+The test cannot say which side is right. `grip.py` does that: it skins the mesh in Python and measures the ball against the bare throwing hand (verify_reload.py's grip test, -0.1 to +0.5 mm) and against the thumb's own skin (within 1 mm). It checks the right hand at the held preview poses and, from `mirror_test`'s output, the right hand and the left-handed mirror at release.
+
 The sampler compiles the delivery, windup and two-bone solver from the client sources. `audit.py` checks 291 windup and 201 stretch samples. Checks cover joint lengths, head rotation, rigid jaw weights, elbow bend and rotation, wrist angles, shoe support, lead-foot drift, release direction and clothing seams. Blender checks keyed joint positions and reimports the FBX to verify its bind pose, weights and UVs. On reload, it checks prop attachments and ball clearance through separation. At selected poses it also checks forearm and hand triangles against the torso, legs and mitt, and measures the grip against the surface of the ball.
 
 The evaluated athlete, Uniform 11 garment and Cedar Hollow mitt arrays are included. The optional pattern and mitt extraction scripts require their original authoring scenes. The underlying MakeHuman HM08 base and macro targets carry CC0 declarations. The Larks lettering uses DejaVu Serif Bold. See DejaVu-license.txt.

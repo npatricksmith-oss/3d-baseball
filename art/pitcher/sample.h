@@ -32,6 +32,8 @@ int main()
 	for (bool wind : {false, true})
 	{
 		std::ofstream file(wind ? "wind.bin" : "set.bin", std::ios::binary);
+		// The retarget inputs, for mirror_test.cpp (a raw BbBase::Pose per sample).
+		std::ofstream poses(wind ? "wind.pose" : "set.pose", std::ios::binary);
 		for (int i = wind ? -230 : -140; i <= 60; i++)
 		{
 			double t = i * .01;
@@ -112,6 +114,7 @@ int main()
 				}
 			}
 			Retarget(B, m, J);
+			poses.write((const char *)&m, sizeof m);
 			// Aim local hand axes at the pocket; keep the grip and thumb in hand space.
 			auto orient = [&](int hand, FVector dir, FVector ref, FVector aim, FVector pole) {
 				auto z = aim.GetSafeNormal();
