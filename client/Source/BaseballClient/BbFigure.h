@@ -16,6 +16,7 @@ class UStaticMeshComponent;
 class UMaterialInstanceDynamic;
 class UTexture2D;
 class USkeletalMesh;
+class UMaterialInterface;
 
 /** What a piece is dressed in. */
 enum class EBbCloth : uint8
@@ -127,8 +128,18 @@ public:
 	UStaticMesh* BatMesh() const { return Bat; }
 	UMaterialInstanceDynamic* BatPaint() const { return WoodPaint; }
 	static constexpr double BatCm = 86.0;
+	/** The BASE 05 pitcher's mesh and cloth (-BbBasePitcher), loaded with the shop as the level
+	 *  starts, so the first pitch does not stop to load them (review of PR 7, P2-2). Null without
+	 *  the switch or the imported asset. */
+	USkeletalMesh* BasePitcherMesh() const { return BaseMesh; }
+	UMaterialInterface* BasePitcherCloth() const { return BaseCloth; }
 
 private:
+	void LoadBasePitcher();
+	UPROPERTY()
+	TObjectPtr<USkeletalMesh> BaseMesh;
+	UPROPERTY()
+	TObjectPtr<UMaterialInterface> BaseCloth;
 	UStaticMesh* Lathe(const TArray<FBbRing>& Rings, int32 Sides);
 
 	UPROPERTY()

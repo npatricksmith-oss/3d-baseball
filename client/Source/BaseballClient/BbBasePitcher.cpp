@@ -33,11 +33,24 @@ static FTransform BindAt(const FReferenceSkeleton& Ref, int32 I)
 }
 }
 
+void UBbFigureShop::LoadBasePitcher()
+{
+	if (!FParse::Param(FCommandLine::Get(), TEXT("BbBasePitcher"))) return;
+	// The 90 MB mesh took ~1.7 s to load on the first pitch, and the play stood still meanwhile.
+	// Load it with the shop instead, before the first play starts.
+	const double Start = FPlatformTime::Seconds();
+	BaseMesh = LoadObject<USkeletalMesh>(nullptr, TEXT("/Game/BasePitcher/BASE05.BASE05"));
+	BaseCloth = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/BasePitcher/M_Larks.M_Larks"));
+	UE_LOG(LogTemp, Display, TEXT("BB_BASE05 loaded at level start in %.0f ms (mesh %s, cloth %s)"),
+		1000.0 * (FPlatformTime::Seconds() - Start), BaseMesh ? TEXT("ok") : TEXT("missing"), BaseCloth ? TEXT("ok") : TEXT("missing"));
+}
+
 bool ABbFigure::InitBasePitcher()
 {
+	const double Start = FPlatformTime::Seconds();
 	USkeletalMeshComponent* Driver = GetSkeletalMeshComponent();
-	USkeletalMesh* Asset = LoadObject<USkeletalMesh>(nullptr, TEXT("/Game/BasePitcher/BASE05.BASE05"));
-	UMaterialInterface* Cloth = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/BasePitcher/M_Larks.M_Larks"));
+	USkeletalMesh* Asset = Shop->BasePitcherMesh();
+	UMaterialInterface* Cloth = Shop->BasePitcherCloth();
 	if (!Asset || !Cloth || !Driver->GetSkeletalMeshAsset()) return false;
 	const auto& Ref = Asset->GetRefSkeleton();
 	const auto& Source = Driver->GetSkeletalMeshAsset()->GetRefSkeleton();
@@ -71,7 +84,7 @@ bool ABbFigure::InitBasePitcher()
 	BaseSkin->AddTickPrerequisiteComponent(Driver);
 	Driver->RegisterOnBoneTransformsFinalizedDelegate(
 		FOnBoneTransformsFinalizedMultiCast::FDelegate::CreateUObject(this, &ABbFigure::SyncBasePitcher));
-	UE_LOG(LogTemp, Display, TEXT("BB_BASE05 ready: %d joints"), BbBase::Count);
+	UE_LOG(LogTemp, Display, TEXT("BB_BASE05 ready: %d joints in %.0f ms"), BbBase::Count, 1000.0 * (FPlatformTime::Seconds() - Start));
 	return true;
 }
 
