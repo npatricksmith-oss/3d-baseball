@@ -1,7 +1,7 @@
 # League Specification (`bb_league`)
 
 **Last updated:** 2026-12-14
-**Status:** Build started 2026-12-14 (step B0, branch `claude/project-thread-wjke6j`). Build state: section 12.1.
+**Status:** Build started 2026-12-14 on branch `claude/project-thread-wjke6j` (not merged): B0 built, B1 and B2 built in part. Build state: section 12.1.
 **Parent:** [PLAN.md](../PLAN.md) §1, §3.1, §4, §11, §14 (M7), §15 · **Siblings:** [data-formats.md](data-formats.md), [agent-models.md](agent-models.md), [calibration-targets.md](calibration-targets.md)
 
 This is the single source for the league layer, the crate `bb_league`. It replaces the two earlier league designs. Readers are the AI agents who build it and Nathan, who decides. Where this file and PLAN.md disagree, PLAN.md wins. Tags follow the repo: **[E]** estimate (a named, configurable parameter), **[C]** choice the owner may revisit. Every number is a starting value to tune unless tied to a decision L1 to L28.
@@ -588,6 +588,33 @@ Build steps are named B0 to B9 so they do not collide with decisions L1 to L28. 
 | League player to game player (10.2 item 1) | `game_spec`, `bb_game::spec` | a game takes given players and a DH; a grade-50 league player is the game's average player at his position |
 | Automatic lineup (3.4 job 1) | `lineup` | best of each role by Value, DH, order by bat, five starters in turn |
 | CLI | `sim-cli league startup`, `gate`, `more` | the startup report and the two play tests of 4.4 |
+
+**B1, built in part.**
+
+| Part | Module | State |
+| :--- | :--- | :--- |
+| Clubs, divisions, rivals (2.1) | `teams` | the 30 clubs of 2.1 as data; small test leagues |
+| Schedule and validator (2.2) | `schedule` | 162 games by construction; 20 seeds pass; `small_season` for test leagues |
+| Automatic lineup, rotation, active 26 (3.1, 3.4) | `lineup` | one rule for every club; the farm is the other 20 |
+| Day runner (2.3) | `season`, `runner` | a day's games in parallel, merged in game-id order; stats from the logs |
+| Standings and tiebreaks (2.4) | `season` | head-to-head, run difference, keyed draw |
+| Playoffs (2.4, L4) | `season` | one day at a time; 2-2-1 and 2-2-1-1-1 |
+| CLI | `sim-cli league schedule`, `season` | a schedule; a season with standings, leaders and playoffs |
+
+Not built in B1: parks (the game takes only the reference park, and the park test of 2.1 item 4 is 30,000 games), the load hand-off and the 26-man game (they wait for PLAN M6), physical leaderboards.
+
+**B2, built in part.**
+
+| Part | Module | State |
+| :--- | :--- | :--- |
+| The save file (9.1 to 9.6) | `save` | one SQLite file; schema version 1; one transaction for each league day; open checks and resumes at the last committed day |
+| Stored and derived (9.2) | `save`, `codec` | stored: seed, clubs, each player's truth, rosters, lineups, schedule, results, compressed logs, playoff series. Rebuilt on open from results and logs: records, head-to-head, season lines |
+| Digest chain and full-state digest (9.8 item 1) | `save` | per day; `verify` recomputes it and checks every log against its digest |
+| `save_reload_equivalence` (9.8 item 2) | `save` tests | passes for the cut points that exist: a mid-season day and a playoff game day |
+| Copy and manual save (9.4) | `save` | SQLite online backup; WAL checkpoint |
+| CLI | `sim-cli league new`, `advance`, `status`, `verify` | |
+
+Not built in B2: tables for things that do not exist yet (contracts, transactions, load, GM state, belief tables, caches); the live-game checkpoint (9.7, needs the game's `SaveState`); migrations (one schema version so far); restore points; the crash test and the export commands.
 
 **B0 exit gate (section 4.4):** results in [docs/calibration/2026-12-14-league-b0-gate.md](calibration/2026-12-14-league-b0-gate.md).
 
