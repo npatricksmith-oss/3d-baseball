@@ -5,6 +5,7 @@
 
 pub mod attr;
 pub mod develop;
+pub mod farm;
 pub mod generate;
 pub mod names;
 pub mod offseason;
