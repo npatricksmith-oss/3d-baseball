@@ -31,12 +31,15 @@ Status: `[ ]` not started · `[~]` partly done · `[?]` needs an owner decision
 
 ## League build (owner priority, 2026-12-14)
 
-Branch `claude/project-thread-wjke6j`, not merged: Astra and Neon review first. State, limits and what waits for PLAN M6: [league-spec §12.1](docs/league-spec.md#121-build-state). B0 and the first part of B1 are built (`sim-cli league startup | gate | more | schedule | season`).
+Branch `claude/project-thread-wjke6j`, not merged: Astra and Neon review first. State, limits and what waits for PLAN M6: [league-spec §12.1](docs/league-spec.md#121-build-state). B0 is built; B1, B2 and B3 are built in part (`sim-cli league startup | gate | more | schedule | season | new | advance | status | verify`).
 
 - [?] Owner to confirm the build choices in league-spec §5.6 (40 start classes, selection by role) and §2.2 (rival rule, four series in a row).
 - [ ] B0 gate: runs 3.37 a team game is under the 3.5 floor, as the average-player game is (3.30); not a league fault ([note](docs/calibration/2026-12-14-league-b0-gate.md)).
 - [ ] B1 left: parks (the game takes only the reference park), load hand-off and the 26-man game (M6), physical leaderboards.
-- [ ] Next: B2 save and load, then B3 many seasons. A game costs about 3 s of one core here, so long-run tests need a small league or a faster game.
+- [ ] B2 left: live-game checkpoint (needs the game's `SaveState`), migrations, restore points, crash test, export commands.
+- [ ] B3 left: O1 refit of Value weights and awards; six separate offseason phases; long tests with games (a full season is about 30 minutes here). Interim rules in §12.1: every rostered player grows as a full-time player; no money; one GM rule.
+- [ ] B3 open: rostered players settle one year younger than at startup (the startup history keeps by Value now, clubs keep by worth). Use the clubs' rule in the startup history, or accept.
+- [ ] Next: B4 the farm (needs substitutions for real playing time), then B5 Value, contracts and free agency.
 
 ---
 

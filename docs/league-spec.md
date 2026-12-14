@@ -607,14 +607,39 @@ Not built in B1: parks (the game takes only the reference park, and the park tes
 
 | Part | Module | State |
 | :--- | :--- | :--- |
-| The save file (9.1 to 9.6) | `save` | one SQLite file; schema version 1; one transaction for each league day; open checks and resumes at the last committed day |
+| The save file (9.1 to 9.6) | `save` | one SQLite file; schema version 1; one transaction for each league day and one for the offseason; rows keyed by season, old seasons stay; open checks and resumes at the last committed day |
 | Stored and derived (9.2) | `save`, `codec` | stored: seed, clubs, each player's truth, rosters, lineups, schedule, results, compressed logs, playoff series. Rebuilt on open from results and logs: records, head-to-head, season lines |
-| Digest chain and full-state digest (9.8 item 1) | `save` | per day; `verify` recomputes it and checks every log against its digest |
+| Digest chain and full-state digest (9.8 item 1) | `save` | per day; day 0 of a season is the digest of its players; `verify` recomputes the chain, checks every log against its digest and the current players against day 0 |
 | `save_reload_equivalence` (9.8 item 2) | `save` tests | passes for the cut points that exist: a mid-season day and a playoff game day |
 | Copy and manual save (9.4) | `save` | SQLite online backup; WAL checkpoint |
 | CLI | `sim-cli league new`, `advance`, `status`, `verify` | |
 
 Not built in B2: tables for things that do not exist yet (contracts, transactions, load, GM state, belief tables, caches); the live-game checkpoint (9.7, needs the game's `SaveState`); migrations (one schema version so far); restore points; the crash test and the export commands.
+
+**B3, built in part.**
+
+| Part | Module | State |
+| :--- | :--- | :--- |
+| Offseason (2.3 item 4) | `offseason` | O1 development with the playing-time share; O2 retirement; O4 draft (a class of 9 a club, 5 rounds, the order of 5.1); O6 cut-down to 46 with at least 21 pitchers and 21 hitters (3.1). No rolls |
+| A club's worth of a player | `offseason::worth`, `develop::public_projection` | half his Value now, half his Value at 27 on the public aging curve [E]; one rule for every club |
+| Many seasons | `season`, `offseason` | `League::offseason` makes the next schedule, lineups and active 26; finished seasons are kept in `history` |
+| Save | `save` | `Save::offseason` commits the offseason in one transaction; a player who left keeps his rows and is marked |
+| CLI | `sim-cli league season --seasons N`, `advance --seasons N` | |
+
+Interim rules of B3 [C], each until the step that replaces it:
+
+1. **Playing time.** The game has no substitutions and there is no farm league, so 36 of a club's 46 cannot play. Until both exist a rostered player's playing-time share is 1 (as in the startup history) and a free agent's is 0.6. The real shares are computed from the season lines and take over when the floor is lowered (B4, PLAN M6).
+2. **No money** (B5). O3 and O5 do not exist. A club that is short after retirements signs the best cut players into its free places. "His contract ends" in 5.4 is ignored: a player of 35 or more below a typical farm player of his role retires.
+3. **One GM** (B5, B6, L28). Every club uses the same worth on true attributes. Modes, personalities and the fog come later.
+4. **One commit.** The six offseason steps are saved as one transaction, not six.
+
+B3 tests and results (2026-12-14):
+
+- *50 offseasons of the full-size league, players only (no games).* Every club stays at 46 with a lineup. 150 players enter each year and about 150 leave (144 to 166 in the years printed, every fifth year). From year 10 to year 50 there is no trend (the test compares years 10 to 30 with years 31 to 50 and holds every year in a band): in the years printed the mean fastball is 42.3 to 42.4 m/s (94.7 to 94.9 mph), bat speed 32.2 to 32.4 m/s, sprint speed 8.03 to 8.06 m/s, mean age 26.7 to 27.3. **The rostered players are one year younger than at startup** (28.3 falls to 27.2 in the first 10 years): the startup history keeps players by Value now, the clubs keep them by worth, which counts the future. Open: use the clubs' rule in the startup history, or accept the first 10 years' change.
+- *Two seasons of a 4-club league with games*, and the same from a save file that is closed and opened after the offseason: the league in the file equals the league in memory and plays the same next day.
+- *Five seasons of an 8-club, 20-game league from a save file* (`league new`, `advance --seasons 5`, `verify`; seed 3): 470 games on 166 days and four offseasons; `verify` finds no fault. Runs a team a game by season: 3.39, 3.79, 3.56, 3.38, 3.41 (80 games a season, so the movement is sample noise). Logs: 160 kB a game raw, 58 kB stored (2.8 to 1); the file is 28.6 MB. At that size the 2,430 big-league games add about 140 MB a season, and the 3,363 games a year of 9.11 (with the farm league) about 195 MB: above 9.11's 110 to 170 MB, because a log is 160 kB, not 100 kB.
+
+Not built in B3: the O1 refit of Value weights and the awards; the many-season tests with games at the spec's size (20 small and 50 full seasons: a full season is about 30 minutes here, so 50 are about 25 hours); six separate offseason phases.
 
 **B0 exit gate (section 4.4):** results in [docs/calibration/2026-12-14-league-b0-gate.md](calibration/2026-12-14-league-b0-gate.md).
 
