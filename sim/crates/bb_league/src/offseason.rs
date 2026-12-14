@@ -765,6 +765,11 @@ impl League {
         let win_pct: Vec<Option<f64>> = self.records.iter().map(|r| (r.w + r.l > 0).then(|| r.pct())).collect();
         let leagues: Vec<u8> = self.teams.iter().map(|t| t.league).collect();
         let money = self.money;
+        // O1: the awards of the season, and each player's line on his career (§2.3; before
+        // the season's playing time goes on the records: a rookie is judged on the time he
+        // had before it).
+        self.close_season_honors();
+        let before: Vec<(PlayerId, String, crate::role::Role)> = self.people.values().map(|p| (p.player.id, p.player.full_name(), p.player.role)).collect();
         // The season's playing time goes on each player's record before the clubs judge him.
         for (id, e) in self.played() {
             let x = self.exposure.entry(id).or_default();
@@ -775,6 +780,9 @@ impl League {
         let rep = turn_over(&mut self.people, &mut self.clubs, &mut self.free_agents, &mut self.next_player_id, &self.seeds, self.season, &|id| shares.get(&id).copied().unwrap_or(0.0), &order, cfg, &GenConfig::default(), &DevConfig::default(), &model, &mut front)?;
         self.exposure = exposure;
         self.exposure.retain(|id, _| self.people.contains_key(id));
+        // The players who left: their names stay, and the Hall of Fame takes the best.
+        let gone: Vec<_> = before.into_iter().filter(|(id, _, _)| !self.people.contains_key(id)).collect();
+        self.retire_honors(&gone, self.season);
         self.history.push(summary);
         self.season += 1;
         let n = self.teams.len() as u16;
@@ -987,6 +995,30 @@ mod tests {
         let before = l.next_player_id;
         let rep = l.offseason(&OffConfig::default()).unwrap();
         assert_eq!((l.season, l.day, l.games.len(), l.history.len()), (2, 0, 0, 1));
+        // B8: the awards of season 1 in each league, and a career line for each player who
+        // played. A Gold Glove winner was a regular at his position.
+        use crate::honors::AwardKind;
+        let leagues: BTreeSet<u8> = l.teams.iter().map(|t| t.league).collect();
+        for league in leagues {
+            let of = |kind: AwardKind| l.awards.iter().filter(|a| a.season == 1 && a.league == league && a.kind == kind).collect::<Vec<_>>();
+            assert_eq!((of(AwardKind::Mvp).len(), of(AwardKind::Pitcher).len(), of(AwardKind::Rookie).len()), (1, 1, 1));
+            let (mvp, pitcher) = (of(AwardKind::Mvp)[0], of(AwardKind::Pitcher)[0]);
+            assert!(mvp.score >= pitcher.score && pitcher.role.is_pitcher());
+            let gloves = of(AwardKind::GoldGlove);
+            assert_eq!(gloves.len(), 9, "league {league}");
+            for g in gloves {
+                assert_eq!(l.teams[g.team as usize].league, league);
+                let line = l.career[&g.player].iter().find(|x| x.season == 1).unwrap();
+                assert!(line.field.g >= if g.role.is_pitcher() { 1 } else { 3 }, "{g:?} {line:?}");
+            }
+        }
+        assert!(l.career.values().all(|lines| lines.len() == 1 && lines[0].season == 1));
+        assert!(l.career.len() >= 4 * 10);
+        assert_eq!(l.alumni.len(), rep.retired_unsigned.len() + rep.retired_old.len());
+        let news = l.news(None);
+        assert!(news[0].contains("are the champions") && news.iter().any(|n| n.contains("Most Valuable Player")), "{news:?}");
+        assert!(l.news(Some(champion)).len() < news.len());
+        assert!(l.records().len() >= 10);
         assert_eq!(l.history[0].champion, Some(champion));
         assert_eq!(l.history[0].games, 12);
         assert_eq!(rep.drafted.len(), 20);

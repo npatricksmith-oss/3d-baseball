@@ -119,10 +119,30 @@ impl PitchStat {
     }
 }
 
+/// A fielder's season line, from the logs (league-spec §2.4 item 3; `honors`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct FieldStat {
+    /// Games in the field.
+    pub g: u32,
+    /// Balls the other side put in play in those games (fair, or caught foul).
+    pub chances: u32,
+    /// Of those, the ones he was the first to handle and that put a runner out.
+    pub plays: u32,
+}
+
+impl FieldStat {
+    fn add(&mut self, o: &FieldStat) {
+        self.g += o.g;
+        self.chances += o.chances;
+        self.plays += o.plays;
+    }
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Stats {
     pub bat: BTreeMap<PlayerId, BatStat>,
     pub pit: BTreeMap<PlayerId, PitchStat>,
+    pub field: BTreeMap<PlayerId, FieldStat>,
 }
 
 /// A club's record.
@@ -266,6 +286,15 @@ pub struct League {
     /// and each player's playing time before this season, in thousandths of a full season.
     pub fog: crate::scout::FogConfig,
     pub exposure: BTreeMap<PlayerId, crate::scout::Exposure>,
+    /// Awards and history (league-spec §2.4 item 3; `honors`): each player's finished
+    /// big-league seasons, the awards of every season, the Hall of Fame, and the players
+    /// who left the league (their names stay for the history pages).
+    pub career: BTreeMap<PlayerId, Vec<crate::honors::SeasonLine>>,
+    pub awards: Vec<crate::honors::Award>,
+    pub hall: Vec<crate::honors::HallMember>,
+    pub alumni: BTreeMap<PlayerId, crate::honors::Alumnus>,
+    /// The awards' numbers.
+    pub honor_cfg: crate::honors::HonorConfig,
 }
 
 /// A game to play.
@@ -301,9 +330,9 @@ pub enum DayError {
 /// The largest league the club list has names for.
 pub const MOST_CLUBS: u16 = 30;
 
-/// The batting and pitching lines of one game, read from its log (D9). `starters` and `runs`
-/// are away, home.
-pub type Lines = (Vec<(PlayerId, BatStat)>, [(PlayerId, PitchStat); 2]);
+/// The batting, pitching and fielding lines of one game, read from its log (D9).
+/// `starters` and `runs` are away, home.
+pub type Lines = (Vec<(PlayerId, BatStat)>, [(PlayerId, PitchStat); 2], Vec<(PlayerId, FieldStat)>);
 
 pub fn lines_from_log(log: &[u8], starters: [PlayerId; 2], runs: [u16; 2]) -> Result<Lines, bb_schema::log::LogError> {
     let b = bb_stats::box_score(log)?;
@@ -322,7 +351,7 @@ pub fn lines_from_log(log: &[u8], starters: [PlayerId; 2], runs: [u16; 2]) -> Re
         let pitches = b.pitching[side].iter().map(|p| p.pitches).sum();
         (starters[side], PitchStat { g: 1, w: won as u32, l: lost as u32, outs: outs(1 - side), bf: faced.pa, h: faced.h, runs: faced.runs, bb: faced.bb, k: faced.k, hr: faced.hr, hbp: faced.hbp, pitches })
     });
-    Ok((bat, pit))
+    Ok((bat, pit, crate::honors::fielding_from_log(log)?))
 }
 
 impl League {
@@ -431,6 +460,11 @@ impl League {
             next_player_id: s.next_player_id,
             games_each: games,
             history: Vec::new(),
+            career: BTreeMap::new(),
+            awards: Vec::new(),
+            hall: Vec::new(),
+            alumni: BTreeMap::new(),
+            honor_cfg: crate::honors::HonorConfig::default(),
         })
     }
 
@@ -471,7 +505,7 @@ impl League {
 
     /// Put one played game in the books: records, head-to-head wins, season lines.
     pub fn merge(&mut self, g: GameRecord, log: &[u8]) -> Result<(), bb_schema::log::LogError> {
-        let (bat, pit) = lines_from_log(log, g.starters, g.runs)?;
+        let (bat, pit, field) = lines_from_log(log, g.starters, g.runs)?;
         let (a, h) = (g.away as usize, g.home as usize);
         let home_won = g.runs[1] > g.runs[0];
         if is_farm(g.game_id) {
@@ -490,6 +524,9 @@ impl League {
             }
             for (id, line) in &pit {
                 self.farm.stats.pit.entry(*id).or_default().add(line);
+            }
+            for (id, line) in &field {
+                self.farm.stats.field.entry(*id).or_default().add(line);
             }
             self.farm.games.push(g);
             return Ok(());
@@ -512,6 +549,9 @@ impl League {
         }
         for (id, line) in &pit {
             stats.pit.entry(*id).or_default().add(line);
+        }
+        for (id, line) in &field {
+            stats.field.entry(*id).or_default().add(line);
         }
         self.games.push(g);
         Ok(())
@@ -837,6 +877,12 @@ impl League {
                     e.u32(v);
                 }
             }
+            for (id, f) in &stats.field {
+                e.u32(*id);
+                for v in [f.g, f.chances, f.plays] {
+                    e.u32(v);
+                }
+            }
         }
         if let Some(p) = &self.playoffs {
             e.u16(p.champion.unwrap_or(TeamId::MAX));
@@ -856,6 +902,7 @@ impl League {
             e.u8(g.personality as u8);
             e.u8(g.mode as u8);
         }
+        self.encode_honors(&mut e);
         e.u8(self.fog.on as u8);
         for (id, x) in &self.exposure {
             e.u32(*id);
@@ -952,9 +999,9 @@ mod tests {
         assert_eq!((l.digest(), l.turn.clone(), l.records.clone(), l.day), before);
         assert!(l.games.is_empty() && l.stats.pit.is_empty() && l.day_logs.is_empty());
         // A level score gives no pitcher a win or a loss; a real score gives one of each.
-        let (_, level) = lines_from_log(&log, starters, [3, 3]).unwrap();
+        let (_, level, _) = lines_from_log(&log, starters, [3, 3]).unwrap();
         assert_eq!((level[0].1.w, level[0].1.l, level[1].1.w, level[1].1.l), (0, 0, 0, 0));
-        let (_, real) = lines_from_log(&log, starters, [2, 5]).unwrap();
+        let (_, real, _) = lines_from_log(&log, starters, [2, 5]).unwrap();
         assert_eq!((real[0].1.w, real[0].1.l, real[1].1.w, real[1].1.l), (0, 1, 1, 0));
         // The same day played for real is taken in.
         assert_eq!(l.play_day(2), Ok(true));

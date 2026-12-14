@@ -41,6 +41,18 @@ enum LeagueCmd {
     /// Print one club's scouting reports on the players of a club (league-spec §8; build
     /// step B7): each grade with its range, and the potential.
     Scout(ScoutArgs),
+    /// Print the history pages of a save (league-spec §2.4 item 3; build step B8): the
+    /// champions, the awards, the record book, the Hall of Fame and the news.
+    History(HistoryArgs),
+}
+
+#[derive(Args)]
+pub struct HistoryArgs {
+    #[arg(long)]
+    file: std::path::PathBuf,
+    /// Only the news that names this club (a number from 0; leave out for all the news).
+    #[arg(long)]
+    team: Option<u16>,
 }
 
 #[derive(Args)]
@@ -180,6 +192,49 @@ pub fn run(a: LeagueArgs) {
         LeagueCmd::Status(x) => status(x),
         LeagueCmd::Verify(x) => verify(x),
         LeagueCmd::Scout(x) => scout(x),
+        LeagueCmd::History(x) => history(x),
+    }
+}
+
+/// The history pages as text.
+fn history_text(l: &bb_league::season::League, team: Option<u16>) -> String {
+    use std::fmt::Write;
+    let mut out = String::new();
+    let club = |t: u16| l.teams.get(t as usize).map_or("no club".to_string(), |x| x.name());
+    let runs = |tenths: i32| format!("{:+.1}", tenths as f64 / 10.0);
+    let _ = writeln!(out, "Champions");
+    for h in &l.history {
+        let _ = writeln!(out, "  season {:>3}: {}", h.season, h.champion.map_or("none".to_string(), club));
+    }
+    let _ = writeln!(out, "\nAwards (the number is runs above a replacement player; for a Gold Glove, fielding runs above the average of the position)");
+    for a in &l.awards {
+        let _ = writeln!(out, "  season {:>3}, league {}: {:<22} {:<24} {:<24} {:>6}", a.season, a.league + 1, a.title(), l.name_of(a.player), club(a.team), runs(a.score));
+    }
+    let _ = writeln!(out, "\nRecord book (finished seasons)");
+    for r in l.records() {
+        let when = r.season.map_or(String::new(), |s| format!(", season {s}"));
+        let _ = writeln!(out, "  {:<52} {:>8.*}  {}{when}", r.title, r.digits, r.value, r.name);
+    }
+    let _ = writeln!(out, "\nHall of Fame (the bar is a career of {} runs above a replacement player)", l.hall_bar() / 10);
+    for h in &l.hall {
+        let role = l.alumni.get(&h.player).map_or("", |a| a.role.code());
+        let _ = writeln!(out, "  {:<24} {:<3} left after season {}, {} seasons, {} runs", l.name_of(h.player), role, h.inducted, h.seasons, runs(h.score));
+    }
+    if l.hall.is_empty() {
+        let _ = writeln!(out, "  no member yet");
+    }
+    let _ = writeln!(out, "\nNews{}", team.map_or(String::new(), |t| format!(" of the {}", club(t))));
+    for n in l.news(team) {
+        let _ = writeln!(out, "  {n}");
+    }
+    out
+}
+
+fn history(a: HistoryArgs) {
+    match bb_league::save::Save::open(&a.file) {
+        Ok((_, l)) if a.team.is_some_and(|t| t as usize >= l.teams.len()) => println!("no club {}", a.team.unwrap_or(0)),
+        Ok((_, l)) => print!("{}", history_text(&l, a.team)),
+        Err(e) => println!("{e}"),
     }
 }
 
@@ -829,6 +884,12 @@ mod tests {
         advance(AdvanceArgs { file: file.clone(), days: Some(1), seasons: 2, threads: Some(2) });
         let (_, next) = Save::open(&file).unwrap();
         assert_eq!((next.season, next.day), (2, 1));
+        // The history pages of the finished season print (build step B8).
+        let text = history_text(&next, None);
+        for part in ["Champions", "season   1:", "Most Valuable Player", "Gold Glove (SS)", "Record book", "home runs in a season", "Hall of Fame", "are the champions"] {
+            assert!(text.contains(part), "no {part:?} in:\n{text}");
+        }
+        assert!(history_text(&next, Some(0)).len() < text.len());
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

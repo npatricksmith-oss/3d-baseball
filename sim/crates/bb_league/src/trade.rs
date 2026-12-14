@@ -107,7 +107,8 @@ pub struct TradeConfig {
     /// Fog pricing between two CPU clubs in their weekly trades (§7.4 item 6), as a share
     /// of `buy_low` and `sell_high`: how careful the club that makes the offer is, and how
     /// careful the club that answers it is (1: as careful as with any offer; 0: the center
-    /// of its ranges). **Build rule [C], not in the spec: one quarter each.**
+    /// of its ranges). **Build rule, not in the spec: 0.15 each** (the owner's choice of
+    /// 2026-12-14, "Make CPU clubs trade more"; the first build had one quarter).
     ///
     /// Why: full care on both sides stops every trade between CPU clubs (a club's low end
     /// of a player is far below the other club's high end of him). The care is there to
@@ -126,7 +127,7 @@ pub struct TradeConfig {
 
 impl Default for TradeConfig {
     fn default() -> Self {
-        Self { max_players: 3, margin: 0.10, close: 0.10, depth_weight: 0.5, ideas_per_week: 3, week_days: 7, deadline_share: 138.0 / 185.0, contracts: 46, min_kind: 21, lean: 0.5, hole_bonus: 0.15, plain_floor: 0.10, buy_low: 1.0, sell_high: 1.0, cpu_offer_care: 0.25, cpu_answer_care: 0.25 }
+        Self { max_players: 3, margin: 0.10, close: 0.10, depth_weight: 0.5, ideas_per_week: 3, week_days: 7, deadline_share: 138.0 / 185.0, contracts: 46, min_kind: 21, lean: 0.5, hole_bonus: 0.15, plain_floor: 0.10, buy_low: 1.0, sell_high: 1.0, cpu_offer_care: 0.15, cpu_answer_care: 0.15 }
     }
 }
 
@@ -1011,21 +1012,21 @@ mod tests {
     }
 
     /// §7.4 item 6 with the fog on (build rule [C], `TradeConfig::cpu_offer_care`): with full
-    /// care on both sides the CPU clubs of a 30-club league make no trade; with a quarter of
-    /// the care they trade, and the trades stop by themselves (they do not trade back and
-    /// forth on their scouting errors). Every club stays whole. An offer from outside the
+    /// care on both sides the CPU clubs of a 30-club league make no trade; with 0.15 of the
+    /// care (the owner's choice) they trade, and the trades stop by themselves (they do not
+    /// trade back and forth on their scouting errors). Every club stays whole. An offer from outside the
     /// weekly job is still answered with full care.
     #[test]
-    fn with_the_fog_on_cpu_clubs_trade_a_little_and_then_stop() {
+    fn with_the_fog_on_cpu_clubs_trade_and_then_stop() {
         let mut careful = League::new(8, 30, 162).unwrap();
         assert!(careful.fog.on);
         careful.trade_cfg.cpu_offer_care = 1.0;
         careful.trade_cfg.cpu_answer_care = 1.0;
         assert!(careful.cpu_trades().is_empty(), "full care on both sides gave a trade");
         let mut l = League::new(8, 30, 162).unwrap();
-        assert_eq!((l.trade_cfg.cpu_offer_care, l.trade_cfg.cpu_answer_care, l.trade_cfg.buy_low, l.trade_cfg.sell_high), (0.25, 0.25, 1.0, 1.0));
+        assert_eq!((l.trade_cfg.cpu_offer_care, l.trade_cfg.cpu_answer_care, l.trade_cfg.buy_low, l.trade_cfg.sell_high), (0.15, 0.15, 1.0, 1.0));
         let mut per_week = Vec::new();
-        for _ in 0..8 {
+        for _ in 0..14 {
             let made = l.cpu_trades();
             for r in &made {
                 // The same trade back is not a yes for the club that answered: no round trip.
@@ -1036,8 +1037,8 @@ mod tests {
         }
         println!("CPU trades a week with the fog on: {per_week:?}");
         let total: usize = per_week.iter().sum();
-        assert!((1..=20).contains(&total), "{per_week:?}");
-        assert_eq!(per_week[6..], [0, 0], "the trades did not stop: {per_week:?}");
+        assert!((10..=60).contains(&total), "{per_week:?}");
+        assert_eq!(per_week[11..], [0, 0, 0], "the trades did not stop: {per_week:?}");
         for (t, club) in l.clubs.iter().enumerate() {
             assert_eq!(club.len(), 46);
             assert!(l.books.payroll(t as TeamId, club, 1) <= l.money.cap);

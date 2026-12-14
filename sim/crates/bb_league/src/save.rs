@@ -232,13 +232,18 @@ CREATE TABLE exposure (player_id INTEGER PRIMARY KEY REFERENCES player(id), farm
 -- One digest for each sealed table (its name), and one for each finished season's schedule, playoff
 -- series and trades ('season N'). Written by every commit; checked by verify.
 CREATE TABLE seal (part TEXT PRIMARY KEY, digest BLOB NOT NULL) WITHOUT ROWID;
+-- B8: the history pages (league-spec §2.4 item 3). A finished big-league season of a player
+-- (`line`: his batting, pitching and fielding numbers), the awards, the Hall of Fame.
+CREATE TABLE career_line (player_id INTEGER NOT NULL REFERENCES player(id), season INTEGER NOT NULL, team INTEGER NOT NULL, line BLOB NOT NULL, score INTEGER NOT NULL, PRIMARY KEY (player_id, season)) WITHOUT ROWID;
+CREATE TABLE award (season INTEGER NOT NULL, league INTEGER NOT NULL, kind INTEGER NOT NULL, role INTEGER NOT NULL, player_id INTEGER NOT NULL REFERENCES player(id), team INTEGER NOT NULL, score INTEGER NOT NULL, PRIMARY KEY (season, league, kind, role)) WITHOUT ROWID;
+CREATE TABLE hall_of_fame (player_id INTEGER PRIMARY KEY REFERENCES player(id), inducted INTEGER NOT NULL, seasons INTEGER NOT NULL, score INTEGER NOT NULL) WITHOUT ROWID;
 ";
 
 /// Farm series ids in a save start here (a season has far fewer big-league series).
 const FARM_SERIES_ID_BASE: u32 = 100_000;
 
 /// The sealed tables: every row of each is in the table's digest.
-const SEALED_WHOLE: [&str; 14] = ["league_config", "league_state", "team", "player", "player_blueprint", "player_attr", "roster_slot", "team_orders", "season_history", "contract", "dead_money", "pool_ask", "gm_state", "exposure"];
+const SEALED_WHOLE: [&str; 17] = ["league_config", "league_state", "team", "player", "player_blueprint", "player_attr", "roster_slot", "team_orders", "season_history", "contract", "dead_money", "pool_ask", "gm_state", "exposure", "career_line", "award", "hall_of_fame"];
 /// The sealed tables whose rows belong to a season (`season` is their first column). The
 /// current season's rows are sealed table by table; a finished season's rows are sealed
 /// together, once, when its offseason is committed.
@@ -247,8 +252,8 @@ const SEALED_BY_SEASON: [&str; 5] = ["schedule_series", "schedule_game", "schedu
 
 /// The tables of the full-state digest, in hashing order (§9.8 item 1: every table but
 /// `meta`, `schema_migrations` and `save_log`).
-const DIGEST_TABLES: [&str; 23] =
-    ["league_config", "league_state", "team", "player", "player_blueprint", "player_attr", "roster_slot", "team_orders", "schedule_series", "schedule_game", "schedule_info", "playoff_series", "game_result", "game_log", "day_commit", "season_history", "contract", "dead_money", "pool_ask", "gm_state", "trade", "exposure", "seal"];
+const DIGEST_TABLES: [&str; 26] =
+    ["league_config", "league_state", "team", "player", "player_blueprint", "player_attr", "roster_slot", "team_orders", "schedule_series", "schedule_game", "schedule_info", "playoff_series", "game_result", "game_log", "day_commit", "season_history", "contract", "dead_money", "pool_ask", "gm_state", "trade", "exposure", "career_line", "award", "hall_of_fame", "seal"];
 
 /// An open league save.
 pub struct Save {
@@ -363,6 +368,57 @@ fn insert_person(tx: &rusqlite::Transaction, p: &Person) -> Result<(), SaveError
     tx.execute("INSERT INTO player VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, NULL)", params![p.player.id, p.player.role as u8, p.player.given, p.player.family, p.player.class_season, p.player.draft_age, id.0])?;
     tx.execute("INSERT INTO player_blueprint VALUES (?1, ?2)", params![p.player.id, bp.0])?;
     tx.execute("INSERT INTO player_attr VALUES (?1, ?2)", params![p.player.id, at.0])?;
+    Ok(())
+}
+
+/// The history rows that the offseason after season `finished` made: that season's career
+/// lines and awards, and the new members of the Hall of Fame.
+fn write_honors(tx: &rusqlite::Transaction, league: &League, finished: i32) -> Result<(), SaveError> {
+    for (id, lines) in &league.career {
+        for l in lines.iter().filter(|l| l.season == finished) {
+            let mut e = Enc::new();
+            crate::honors::bat_fields(&l.bat).into_iter().chain(crate::honors::pit_fields(&l.pit)).chain([l.field.g, l.field.chances, l.field.plays]).for_each(|v| e.u32(v));
+            tx.execute("INSERT INTO career_line VALUES (?1, ?2, ?3, ?4, ?5)", params![id, l.season, l.team, e.0, l.score])?;
+        }
+    }
+    for a in league.awards.iter().filter(|a| a.season == finished) {
+        tx.execute("INSERT INTO award VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)", params![a.season, a.league, a.kind as u8, a.role as u8, a.player, a.team, a.score])?;
+    }
+    for h in league.hall.iter().filter(|h| h.inducted == finished) {
+        tx.execute("INSERT INTO hall_of_fame VALUES (?1, ?2, ?3, ?4)", params![h.player, h.inducted, h.seasons, h.score])?;
+    }
+    Ok(())
+}
+
+/// The history pages as stored: career lines, awards, the Hall of Fame, and the names of
+/// the players who left (from their `player` rows, which are never deleted).
+fn read_honors(conn: &Connection, league: &mut League) -> Result<(), SaveError> {
+    use crate::honors::{Alumnus, Award, AwardKind, HallMember, SeasonLine, bat_from, pit_from};
+    let role = |code: u8, what: &str| crate::role::Role::ALL.get(code as usize).copied().ok_or_else(|| SaveError::Damaged(format!("{what} has role code {code}")));
+    let mut q = conn.prepare("SELECT player_id, season, team, line, score FROM career_line ORDER BY player_id, season")?;
+    for row in q.query_map([], |r| Ok((r.get::<_, PlayerId>(0)?, r.get::<_, i32>(1)?, r.get::<_, TeamId>(2)?, r.get::<_, Vec<u8>>(3)?, r.get::<_, i32>(4)?)))? {
+        let (id, season, team, bytes, score) = row?;
+        let mut d = Dec::new(&bytes);
+        let v: Vec<u32> = (0..28).map(|_| d.u32()).collect::<Result<_, _>>()?;
+        d.done()?;
+        let field = crate::season::FieldStat { g: v[25], chances: v[26], plays: v[27] };
+        league.career.entry(id).or_default().push(SeasonLine { season, team, bat: bat_from(&v[..13]), pit: pit_from(&v[13..25]), field, score });
+    }
+    let mut q = conn.prepare("SELECT season, league, kind, role, player_id, team, score FROM award ORDER BY season, league, kind, role")?;
+    for row in q.query_map([], |r| Ok((r.get::<_, i32>(0)?, r.get::<_, u8>(1)?, r.get::<_, u8>(2)?, r.get::<_, u8>(3)?, r.get::<_, PlayerId>(4)?, r.get::<_, TeamId>(5)?, r.get::<_, i32>(6)?)))? {
+        let (season, lg, kind, r, player, team, score) = row?;
+        let kind = AwardKind::from_code(kind).ok_or_else(|| SaveError::Damaged(format!("an award of season {season} has kind code {kind}")))?;
+        league.awards.push(Award { season, league: lg, kind, role: role(r, "an award")?, player, team, score });
+    }
+    let mut q = conn.prepare("SELECT player_id, inducted, seasons, score FROM hall_of_fame ORDER BY inducted, player_id")?;
+    for row in q.query_map([], |r| Ok(HallMember { player: r.get(0)?, inducted: r.get(1)?, seasons: r.get(2)?, score: r.get(3)? }))? {
+        league.hall.push(row?);
+    }
+    let mut q = conn.prepare("SELECT id, role, given, family, left_season FROM player WHERE left_season IS NOT NULL ORDER BY id")?;
+    for row in q.query_map([], |r| Ok((r.get::<_, PlayerId>(0)?, r.get::<_, u8>(1)?, r.get::<_, String>(2)?, r.get::<_, String>(3)?, r.get::<_, i32>(4)?)))? {
+        let (id, r, given, family, last_season) = row?;
+        league.alumni.insert(id, Alumnus { name: format!("{given} {family}"), role: role(r, "a player")?, last_season });
+    }
     Ok(())
 }
 
@@ -810,7 +866,13 @@ impl Save {
             next_player_id,
             games_each: config("games")? as u16,
             history: Vec::new(),
+            career: BTreeMap::new(),
+            awards: Vec::new(),
+            hall: Vec::new(),
+            alumni: BTreeMap::new(),
+            honor_cfg: crate::honors::HonorConfig::default(),
         };
+        read_honors(&conn, &mut league)?;
         for row in conn.prepare("SELECT summary FROM season_history ORDER BY season")?.query_map([], |r| r.get::<_, Vec<u8>>(0))? {
             let bytes = row?;
             let mut d = Dec::new(&bytes);
@@ -949,6 +1011,7 @@ impl Save {
         write_books(&tx, league)?;
         write_schedule(&tx, &league.schedule, false)?;
         write_schedule(&tx, &league.farm.schedule, true)?;
+        write_honors(&tx, league, finished)?;
         tx.execute("UPDATE league_state SET season = ?1, day = 0, playoff_stage = 0, playoff_round_start = 0, champion = NULL, next_player_id = ?2 WHERE id = 1", params![league.season, league.next_player_id])?;
         tx.execute("INSERT INTO day_commit VALUES (?1, 0, ?2, ?3)", params![league.season, &digest[..], &chain[..]])?;
         tx.execute("INSERT INTO save_log (at, what) VALUES (datetime('now'), ?1)", params![format!("offseason after season {finished}")])?;
@@ -1565,6 +1628,9 @@ mod tests {
         assert_eq!((l.season, l.day, l.next_player_id, l.games_each), (2, league.day, league.next_player_id, 6));
         assert_eq!(l.history, league.history);
         assert_eq!(l.history.len(), 1);
+        // B8: the history pages come back as they were.
+        assert_eq!((&l.career, &l.awards, &l.hall, &l.alumni), (&league.career, &league.awards, &league.hall, &league.alumni));
+        assert!(!l.awards.is_empty() && !l.career.is_empty() && !l.alumni.is_empty());
         assert_eq!(l.people, league.people);
         assert_eq!(l.clubs, league.clubs);
         assert_eq!(l.free_agents, league.free_agents);
@@ -1590,6 +1656,11 @@ mod tests {
         assert!(left > 0);
         let rows: u32 = save.conn.query_row("SELECT COUNT(*) FROM player", [], |r| r.get(0)).unwrap();
         assert_eq!(rows as usize, l.people.len() + left as usize);
+        // A changed award is found.
+        save.conn.execute("UPDATE award SET score = score + 1 WHERE season = 1 AND league = 0 AND kind = 0", []).unwrap();
+        let f = save.verify().unwrap().faults;
+        assert!(f.iter().any(|x| x.contains("the table award")), "{f:?}");
+        save.conn.execute("UPDATE award SET score = score - 1 WHERE season = 1 AND league = 0 AND kind = 0", []).unwrap();
         // A changed player is found.
         save.conn.execute("UPDATE player_attr SET attrs = (SELECT attrs FROM player_attr ORDER BY player_id LIMIT 1) WHERE player_id = (SELECT MAX(id) FROM player)", []).unwrap();
         let f = save.verify().unwrap().faults;
