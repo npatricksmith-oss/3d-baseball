@@ -1,1 +1,12 @@
-//! Reserved for league generation (TASKS.md, B1).
+//! The league layer (PLAN §11, D27; docs/league-spec.md). Build step B0: the player
+//! generator, career blueprints, development and aging, the startup history and the startup
+//! draft. The league never invents a result (league-spec §1.3): this crate draws random
+//! numbers only at creation, for a scout's fixed error and for exact ties.
+
+pub mod attr;
+pub mod develop;
+pub mod generate;
+pub mod names;
+pub mod player;
+pub mod role;
+pub mod stream;

@@ -1,10 +1,10 @@
 # League Specification (`bb_league`)
 
-**Last updated:** 2026-12-12
-**Status:** Design, ready to build. Nothing here is implemented yet.
+**Last updated:** 2026-12-14
+**Status:** Build started 2026-12-14 (step B0, branch `claude/project-thread-wjke6j`). Build state: section 12.1.
 **Parent:** [PLAN.md](../PLAN.md) §1, §3.1, §4, §11, §14 (M7), §15 · **Siblings:** [data-formats.md](data-formats.md), [agent-models.md](agent-models.md), [calibration-targets.md](calibration-targets.md)
 
-This is the single source for the league layer, the crate `bb_league`. It replaces the two earlier league designs. Readers are the AI agents who build it and Nathan, who decides. Where this file and PLAN.md disagree, PLAN.md wins. Tags follow the repo: **[E]** estimate (a named, configurable parameter), **[C]** choice the owner may revisit. Every number is a starting value to tune unless tied to a decision L1 to L27.
+This is the single source for the league layer, the crate `bb_league`. It replaces the two earlier league designs. Readers are the AI agents who build it and Nathan, who decides. Where this file and PLAN.md disagree, PLAN.md wins. Tags follow the repo: **[E]** estimate (a named, configurable parameter), **[C]** choice the owner may revisit. Every number is a starting value to tune unless tied to a decision L1 to L28.
 
 ---
 
@@ -39,18 +39,20 @@ This is the single source for the league layer, the crate `bb_league`. It replac
 25. **L25.** Minimum salary $0.5M. No re-sign discount: a player asks his own club the same as the market (the Loyal trait still applies).
 26. **L26.** A live managed game resumes at the last completed pitch.
 27. **L27.** The tuning defaults of section 13 item 4 stand (trade deadline at game 121, undrafted prospects discarded, re-sign as one turn, playing-time floor 60%, full farm development credit). The cut-and-re-sign bar is added only if the all-CPU test shows abuse.
+28. **L28.** (2026-12-14) Each of the 29 CPU clubs has a general manager with his own personality, so the clubs do not all build the same way. Examples from Nathan: spends aggressively; builds with young players; builds with veterans; likes pitchers; likes fast players; likes home-run hitters; cheapskate (section 7.3).
 
 ### 1.2 Version 1 and later
 
 Version 1 is everything in sections 2 to 9, awards, and text/CLI screens. Later: Unreal screens (L18), Training Focus and staff departments (L19), salary retention, then draft-pick trades (only after the greedy-trader test passes with picks, L11; exit condition of B8), injuries (D18), an All-Star game.
 
-**PLAN update.** Decisions L1 to L27 are recorded in PLAN §1 as D27, which points here, and PLAN §11 and M7 point at this document. (`StanceStyle` is D23, Swing v3; that reference stays.)
+**PLAN update.** Decisions L1 to L28 are recorded in PLAN §1 as D27, which points here, and PLAN §11 and M7 point at this document. (`StanceStyle` is D23, Swing v3; that reference stays.)
 
-### 1.3 Three rules that shape everything
+### 1.3 Four rules that shape everything
 
 1. **One of everything inside each club:** one farm club, one draft, one contract type, one money number.
 2. **The league never invents a result.** Stats come from fully simulated games (D3, D9). Random numbers are drawn only at creation, for a scout's fixed error, and for exact ties (D1).
 3. **The 29 CPU teams run the same auto logic Nathan can switch on**, under the same cap, rules and fog.
+4. **Each CPU club's general manager has his own personality (L28).** The 29 clubs share one rule set and one code path (rule 3), but each GM weighs players, money and age in his own way (section 7.3), so the clubs decide independently and build different teams.
 
 ---
 
@@ -202,7 +204,7 @@ The key is `(game_seed u64, play_index u32, agent_id u16, purpose u16, sub_index
 1. `game_seed` = `derive(league_seed, 0x4C454147)`, a stream seed that cannot equal a game seed. `season_seed = derive(league_seed, season)` and `game_seed = derive(season_seed, game_id)` (PLAN §4.2).
 2. `play_index` is the subject (a `PlayerId`, `TeamId`, season or virtual year). `agent_id` is a facet (an attribute index, a `TeamId`, 0xFFFF for the public view, or a round). `sub_index` is the draw number.
 3. **`ScoutError` key:** `play_index` = `PlayerId`, `agent_id` = `TeamId` (0xFFFF is the public view), `sub_index` = attribute index. `derive(parent, child)` is the existing `bb_math` function that PLAN §4.2 uses for seeds; the league adds only the child values shown here.
-4. New purposes, **256 to 511 reserved for the league**, append-only, never reused (data-formats §2.3, §8): `PlayerFrame` 256 (role, age, origin, hands, body); `PlayerAbilities` 257; `PlayerBlueprint` 258 (gaps, Bloom, Longevity); `PlayerIdentity` 259 (names, number, traits, arsenal, stance); `ScoutError` 260; `ScheduleBuild` 261; `ParkCreate` 262; `TieBreak` 263; `Bootstrap` 264; `CpuTieBreak` 265.
+4. New purposes, **256 to 511 reserved for the league**, append-only, never reused (data-formats §2.3, §8): `PlayerFrame` 256 (role, age, origin, hands, body); `PlayerAbilities` 257; `PlayerBlueprint` 258 (gaps, Bloom, Longevity); `PlayerIdentity` 259 (names, number, traits, arsenal, stance); `ScoutError` 260; `ScheduleBuild` 261; `ParkCreate` 262; `TieBreak` 263; `Bootstrap` 264; `CpuTieBreak` 265; `GmPersonality` 266 (L28: `play_index` = TeamId).
 
 There is no stream for development, retirement, injury or morale (D1). **No RNG state is ever saved**; the generator is counter-based.
 
@@ -338,6 +340,16 @@ The starting league is year 21 of a history nobody watched, built with the same 
 1. At the start of free agency and at the deadline each CPU club picks a mode from its roster's Value against its league: **Contender** (70% now, 30% future), **Balanced** (50 and 50) or **Rebuilder** (25 and 75) [E].
 2. **Daily:** keep 5 starters, 7 or 8 relievers and 2 catchers; promote a farm player who clearly beats the big-leaguer; keep prospects under 22 down unless plainly better; obey the 10-day rule.
 3. **Free agency:** offer when Value covers the ask, weakest positions first, from round 1. **Draft:** best available on the club's board, with a small lean toward need.
+4. **GM personality (L28).** Each CPU club gets one personality at league creation (stream `GmPersonality`, section 4.6), stored in `gm_state` and shown on the club page. A personality is a small set of fixed multipliers [E] on the one shared GM logic; it changes what a GM likes and how he spends, never the rules, the cap, or what he can see (section 7.2). Starting set, from Nathan's list:
+   1. **Big spender:** uses up to the full cap and offers above a player's ask to win him.
+   2. **Cheapskate:** keeps payroll near 80% of the cap [E] and offers only at the ask.
+   3. **Youth builder:** counts future Value more (as a Rebuilder does), and plays prospects sooner.
+   4. **Veteran builder:** counts this season's Value more and discounts players under 25.
+   5. **Pitching first:** adds 15% [E] to his worth for pitchers.
+   6. **Speed first:** adds 15% [E] to his worth for hitters with top sprint speed.
+   7. **Power first:** adds 15% [E] to his worth for hitters with top bat speed.
+   8. **Balanced:** no lean.
+   Nathan's assistant GM (the auto switches) uses Balanced unless he picks another. The all-CPU and greedy-trader tests of section 7.6 run with personalities on.
 
 ### 7.4 Trades in version 1 (L11)
 
@@ -533,7 +545,7 @@ With 780 big-leaguers nobody learns names, so the screens do the remembering: ra
 
 ## 12. Build order
 
-Build steps are named B0 to B9 so they do not collide with decisions L1 to L27. Each step is tested from the command line. From B2 on, **every step's season test also runs a save-and-reload variant**, so everything built later is exercised through saving. All sit inside PLAN M7.
+Build steps are named B0 to B9 so they do not collide with decisions L1 to L28. Each step is tested from the command line. From B2 on, **every step's season test also runs a save-and-reload variant**, so everything built later is exercised through saving. All sit inside PLAN M7.
 
 1. **B0: Player generator.** Section 4, blueprints, aging, the bootstrap and snake draft. *Test:* section 4.4. Settles `Discipline` above 50.
 2. **B1: First bare season.** Teams and parks, schedule generator and validator, bootstrap rosters, automatic lineups, load hand-off, parallel day runner, standings, leaderboards, 8-team playoffs, a CLI. No money, moves or farm. *Test:* validator on 20 seeds; a season plays; two runs from one seed match; ms per game and bytes per log measured.

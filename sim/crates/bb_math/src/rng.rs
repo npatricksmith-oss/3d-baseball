@@ -51,6 +51,44 @@ pub enum Purpose {
     RosterStance = 17,
     /// Third-base coach observation, keyed by the advised runner and simulation tick.
     ThirdCoach = 18,
+    // 256 to 511 are reserved for the league layer (league-spec §4.6). In a league stream the
+    // key's `play_index` is the subject (a PlayerId, TeamId, season or virtual year), its
+    // `agent_id` a facet (an attribute index, a TeamId, 0xFFFF for the public view, a round)
+    // and `sub_index` the draw number. None of these is drawn inside a game.
+    /// A generated player's role, age, origin, hands and body (league-spec §4.1).
+    PlayerFrame = 256,
+    /// A generated player's peak abilities: family draws, own draws, archetype (§4.1).
+    PlayerAbilities = 257,
+    /// A generated player's career: gaps below his peak, Bloom, Longevity (§4.2).
+    PlayerBlueprint = 258,
+    /// A generated player's names, number, traits, arsenal and stance (§4.1).
+    PlayerIdentity = 259,
+    /// A scout's fixed error for (team, player, attribute) (§8).
+    ScoutError = 260,
+    /// The schedule generator (§2.2, §3.2).
+    ScheduleBuild = 261,
+    /// A club's generated park (§2.1).
+    ParkCreate = 262,
+    /// The keyed draw that orders an exact tie in a list (standings, draft order; §2.4).
+    TieBreak = 263,
+    /// The startup history and startup draft (§5.6).
+    Bootstrap = 264,
+    /// A CPU general manager's choice between equal options (§7).
+    CpuTieBreak = 265,
+    /// A CPU general manager's personality, drawn once at league creation (§7.3, L28).
+    GmPersonality = 266,
+}
+
+/// The tag in the counter of [`derive`]: "DERI".
+const DERIVE_TAG: u32 = 0x4445_5249;
+
+/// A child seed from a parent seed and a child number (PLAN §4.2, data-formats §2.3): the game
+/// seed is `derive(season_seed, game_id)`, the season seed `derive(league_seed, season)`. One
+/// Philox4x32-10 block keyed by the parent, with the child in the counter; a pure function, so
+/// no state is saved.
+pub fn derive(parent: u64, child: u64) -> u64 {
+    let out = philox4x32_10([child as u32, (child >> 32) as u32, DERIVE_TAG, 0], [parent as u32, (parent >> 32) as u32]);
+    ((out[1] as u64) << 32) | out[0] as u64
 }
 
 /// The full key of one random stream.
@@ -230,6 +268,19 @@ mod tests {
         let hi = word_to_open_unit(u64::MAX);
         assert!(lo > 0.0 && hi < 1.0, "{lo} {hi}");
         assert_eq!(hi, 1.0 - f64::EPSILON / 2.0); // the largest f64 below 1
+    }
+
+    /// `derive` is pinned: a change to it changes every league. The expected words are the
+    /// Philox block for counter [child lo, child hi, "DERI", 0] under the parent as key.
+    #[test]
+    fn derive_is_a_pure_keyed_function() {
+        let b = philox4x32_10([7, 0, 0x4445_5249, 0], [42, 0]);
+        assert_eq!(derive(42, 7), ((b[1] as u64) << 32) | b[0] as u64);
+        assert_eq!(derive(42, 7), derive(42, 7));
+        assert_ne!(derive(42, 7), derive(42, 8));
+        assert_ne!(derive(42, 7), derive(43, 7));
+        // A child above 32 bits uses the high counter word.
+        assert_ne!(derive(42, 7), derive(42, 7 | (1 << 32)));
     }
 
     #[test]
