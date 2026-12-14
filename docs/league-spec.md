@@ -765,8 +765,9 @@ B7 results (2026-12-14):
 
   With no care the clubs trade on their scouting errors and never stop. With a quarter the count is near the count with the fog off (3 trades in 30 clubs, B6). With a quarter of the care the worst loss of a trade side is $3.5M to $4.0M of true worth, and the clubs' true roster worth goes up in all ($3M to $14M a league).
 - **The same rule with games** (seed 3, 8 clubs, 30 games, three seasons from a save): 4 trades in season 1, none in seasons 2 and 3; 766 games; the save verifies.
+- **A 30-club league with games** (seed 5, 30 games a club, four seasons from a save): 9, 3, 3 and 3 trades in seasons 1 to 4; 3,650 games; the save verifies. The season is short (34 league days, so few trade weeks before the deadline); a 162-game season has about five times as many trade weeks and is not measured yet.
 
-**B7, owner's choice 2026-12-14 (decision card):** "Look for a better rule first" for trades between CPU clubs with the fog on. The result is the build rule of item 5 (a quarter of the care between CPU clubs). **Open (owner):** confirm the rule and its number. **Open:** in a league that has played a season, CPU clubs still trade seldom (the B6 open item); the fog is no longer the cause.
+**B7, owner's choice 2026-12-14 (decision card):** "Look for a better rule first" for trades between CPU clubs with the fog on. The result is the build rule of item 5 (a quarter of the care between CPU clubs). **Open (owner):** confirm the rule and its number. **Open:** CPU clubs still trade seldom (3 trades a short season in 30 clubs after the first; the B6 open item); the fog is no longer the cause.
 
 Not built in B7: the automatic lineup, the active 26 and the startup draft still read true values (they are the league's own code, not `gm`); a relief pitcher gets no playing time until the game has a bullpen (M6), so his range stays wide; difficulty as scouting quality (7.2 item 2); Nathan's report screens (B9); a screen rule for a potential shown below the present grade.
 
