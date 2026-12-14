@@ -315,12 +315,61 @@ pub struct StealParams {
     /// about 2.5 ft, which 0.09 s gives (with the delivery spread and the pitches' own
     /// flight times; note `docs/calibration/2026-12-13-runner-jump.md`).
     pub jump_sigma_s: f64,
+    /// How much sooner a quick delivery (a slide step) brings the pitch, s [S]: Thorburn
+    /// (Baseball Prospectus, "The slide step", 2012): 0.1–0.2 s against a normal stretch
+    /// delivery; the middle, 0.15 s. The pitcher's answer to a runner who threatens to steal
+    /// (note `docs/calibration/2026-12-13-steal-choice.md`).
+    pub quick_save_s: f64,
+    /// The quick delivery's cost in control: the pitcher's release-angle spread is this many
+    /// times his normal one [fitted to Statcast]: with the same pitchers, 2024 fastballs, the
+    /// pitcher throws 3.5 points more balls with the fastest runners on first than with the
+    /// slowest, at only 0.1 mph less (`analysis/statcast/quick_delivery_cost.py`); the sim's
+    /// quick-delivery rate against those runners turns that into a spread (note §7).
+    pub quick_command_mult: f64,
+    /// What a quick delivery gives the batter, runs a pitch [sim]: the run value of the wider
+    /// spread (`quick_command_mult`) on a pitch with a runner on first alone
+    /// (`examples/quick_cost`). Both sides know it, as they know the run table.
+    pub quick_cost_runs: f64,
+    /// The runner's caution on a steal, in spreads of his doubt [S]: none. In the steal the
+    /// defense answers the runner, so a runner who goes is held near the break-even
+    /// (Turocy 2014, Retrosheet 1974–2011); Statcast 2023–25 runners who go rarely are safe
+    /// 74–78%, at about the break-even, at every speed (note §3). The general runner's caution
+    /// (`AdvanceParams::caution_z`) stays for races on balls in play.
+    pub caution_z: f64,
 }
 
 impl Default for StealParams {
     fn default() -> Self {
-        Self { pitch_flight_s: 0.43, exchange_s: 0.64, throw_flight_s: 1.27, arm_mph: 79.7, arm_misread_mph: 2.5, tag_s: 0.42, slide_s: 0.10, on_bag_m: 0.3, delivery_sigma_s: 0.025, jump_sigma_s: 0.09 }
+        Self { pitch_flight_s: 0.43, exchange_s: 0.64, throw_flight_s: 1.27, arm_mph: 79.7, arm_misread_mph: 2.5, tag_s: 0.42, slide_s: 0.10, on_bag_m: 0.3, delivery_sigma_s: 0.025, jump_sigma_s: 0.09, quick_save_s: 0.15, quick_command_mult: QUICK_COMMAND_MULT, quick_cost_runs: QUICK_COST_RUNS, caution_z: 0.0 }
     }
+}
+
+/// See `StealParams::quick_command_mult`.
+pub const QUICK_COMMAND_MULT: f64 = 1.25;
+/// See `StealParams::quick_cost_runs`.
+pub const QUICK_COST_RUNS: f64 = 0.010;
+
+/// The steal as a game between the runner and the pitcher (agent-models §6.1, "The steal";
+/// Turocy 2014, an inspection game; Melville et al., "The Pitcher's Dilemma", SSAC): the
+/// runner goes or stays, the pitcher delivers normally or quickly, each without knowing the
+/// other's choice. `beta`, `rho`: the runner's chance against a normal and a quick delivery;
+/// `v`: the run table's values, the gain weighted by the scoreboard; `cost`: what a quick
+/// delivery gives the batter, runs (weighted as the gain). Returns the share of pitches on
+/// which the runner goes and the share on which the pitcher is quick, at the game's
+/// equilibrium: each mixes so that the other gains nothing by changing.
+pub fn steal_mix(beta: f64, rho: f64, v: &AdvanceValues, cost: f64) -> (f64, f64) {
+    let go = |p: f64| p * v.safe + (1.0 - p) * v.out - v.hold;
+    let (a, b, c) = (go(beta), go(rho), cost.max(0.0));
+    if a <= 0.0 {
+        // Against a normal delivery staying is better; against a quick one more so.
+        return (0.0, 0.0);
+    }
+    if b >= c {
+        // Going pays even against a quick delivery: he always goes, the pitcher is always quick.
+        return (1.0, 1.0);
+    }
+    let d = a - b + c;
+    (c / d, a / d)
 }
 
 /// Base path, m (90 ft).
@@ -353,6 +402,22 @@ impl StealParams {
     /// His believed margin, s (positive: he believes he beats the tag).
     pub fn margin_s(&self, go_s: f64, lead_m: f64, v_max: f64, tau: f64, arm_err_mph: f64) -> f64 {
         self.ball_s(go_s, arm_err_mph) - self.run_s(lead_m, v_max, tau)
+    }
+
+    /// The chances of the runner with believed margin `margin_s` against a normal and a quick
+    /// delivery, with his doubt `sigma_s` and the steal's caution.
+    pub fn chances(&self, margin_s: f64, sigma_s: f64) -> (f64, f64) {
+        (phi(margin_s / sigma_s - self.caution_z), phi((margin_s - self.quick_save_s) / sigma_s - self.caution_z))
+    }
+
+    /// [`steal_mix`] for a runner on first with believed margin `margin_s` against a normal
+    /// delivery (bases `bases`, `outs`, the scoreboard's `run_weight` `w`): (go, quick).
+    pub fn mix(&self, margin_s: f64, bases: u8, outs: u8, w: f64, adv: &AdvanceParams) -> (f64, f64) {
+        if bases & 1 == 0 || bases & 6 != 0 || outs >= 3 {
+            return (0.0, 0.0);
+        }
+        let (beta, rho) = self.chances(margin_s, adv.sigma_race_s);
+        steal_mix(beta, rho, &steal_values(bases, outs).weighted(w), w * self.quick_cost_runs)
     }
 }
 

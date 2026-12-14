@@ -944,7 +944,7 @@ pub struct RunnerStartParams {
 /// decision (`bb_agents::running::steals`) from his primary lead (`leads`), his own speed
 /// (`speed_of`) and his misread of the catcher's arm, drawn once a game ([`steal_arm_misread`]).
 pub fn pitch_moves(st: &RulesState, seed: u64, play: u32, leads: &[bb_agents::running::LeadSize; 4], speed_of: impl Fn(AgentId) -> f64) -> [bb_agents::running::OnThePitch; 4] {
-    use bb_agents::running::{OnThePitch, StealParams, steals};
+    use bb_agents::running::OnThePitch;
     let mut out = [OnThePitch::Shuffle; 4];
     let first_alone = st.bases == [st.bases[0], None, None] && st.bases[0].is_some();
     for base in 1..=3u8 {
@@ -954,38 +954,70 @@ pub fn pitch_moves(st: &RulesState, seed: u64, play: u32, leads: &[bb_agents::ru
         out[base as usize] = bb_agents::running::on_the_pitch(st.outs, st.balls, st.strikes, forced, first_alone && base == 1, u);
     }
     if let (Some(id), OnThePitch::Shuffle) = (st.bases[0], out[1]) {
-        let bases = st.bases.iter().enumerate().fold(0u8, |b, (i, r)| if r.is_some() { b | 1 << i } else { b });
-        let sp = StealParams::default();
-        let sh = bb_agents::running::ShuffleParams::default();
-        let lead = bb_agents::running::primary_lead_m(1, leads[1]);
         // He decides before the pitch, on the typical delivery and his typical jump: neither
-        // this pitch's delivery time nor his jump on it (`steal_starts`) is known to him yet
-        // (note 2026-12-13-runner-jump §4: deciding on a felt jump gave 3–5 times MLB's
-        // attempts).
-        let margin = sp.margin_s(sh.steal_go_s, lead, speed_of(id), bb_agents::running::LEAGUE_TAU_S, steal_arm_misread(st, seed, id));
-        let bat = if st.half == bb_rules::Half::Top { 0 } else { 1 };
-        let runs = |side: usize| st.runs_by_inning[side].iter().map(|&x| x as i32).sum::<i32>();
-        if steals(margin, bases, st.outs, st.inning, runs(bat) - runs(1 - bat), &bb_agents::running::AdvanceParams::default()) {
+        // this pitch's delivery nor his jump on it (`steal_starts`) is known to him yet (note
+        // 2026-12-13-runner-jump §4: deciding on a felt jump gave 3–5 times MLB's attempts).
+        // He mixes his attempts as the steal game asks (`StealParams::mix`).
+        let (go, _) = steal_mix_of(st, leads, &speed_of, id, steal_arm_misread(st, seed, id));
+        if rng(seed, play, id, Purpose::AgentPolicy, STEAL_MIX_SUB).uniform() < go {
             out[1] = OnThePitch::Go;
         }
     }
     out
 }
 
+/// The steal game for the runner on first (`bb_agents::running::StealParams::mix`) as one
+/// side sees it: his believed margin from his primary lead (`leads`), his speed (`speed_of`)
+/// and a misread of the catcher's arm (`arm_err_mph`; the pitcher's side reads it true).
+/// Returns (the share of pitches the runner goes, the share the pitcher is quick); (0, 0)
+/// when the runner on first is not alone.
+pub fn steal_mix_of(st: &RulesState, leads: &[bb_agents::running::LeadSize; 4], speed_of: &impl Fn(AgentId) -> f64, runner: AgentId, arm_err_mph: f64) -> (f64, f64) {
+    let sp = bb_agents::running::StealParams::default();
+    let sh = bb_agents::running::ShuffleParams::default();
+    let bases = st.bases.iter().enumerate().fold(0u8, |b, (i, r)| if r.is_some() { b | 1 << i } else { b });
+    let lead = bb_agents::running::primary_lead_m(1, leads[1]);
+    let margin = sp.margin_s(sh.steal_go_s, lead, speed_of(runner), bb_agents::running::LEAGUE_TAU_S, arm_err_mph);
+    let bat = if st.half == bb_rules::Half::Top { 0 } else { 1 };
+    let runs = |side: usize| st.runs_by_inning[side].iter().map(|&x| x as i32).sum::<i32>();
+    let w = bb_agents::running::run_weight(st.inning, runs(bat) - runs(1 - bat));
+    sp.mix(margin, bases, st.outs, w, &bb_agents::running::AdvanceParams::default())
+}
+
+/// Whether the pitcher uses a quick delivery (a slide step) on this pitch (agent-models §6.1,
+/// "The steal"): with the runner on first alone, at the steal game's share
+/// (`steal_mix_of`, the runner's speed and lead as the pitcher sees them), drawn per pitch
+/// (`Purpose::AgentPolicy`, the pitcher's id, sub-index [`QUICK_SUB`]).
+pub fn quick_delivery(st: &RulesState, seed: u64, play: u32, leads: &[bb_agents::running::LeadSize; 4], speed_of: impl Fn(AgentId) -> f64) -> bool {
+    let Some(id) = st.bases[0] else { return false };
+    let (_, quick) = steal_mix_of(st, leads, &speed_of, id, 0.0);
+    quick > 0.0 && rng(seed, play, pitcher_id(st), Purpose::AgentPolicy, QUICK_SUB).uniform() < quick
+}
+
+/// The fielding side's pitcher's id.
+fn pitcher_id(st: &RulesState) -> AgentId {
+    let fside: u16 = if st.half == bb_rules::Half::Top { 1 } else { 0 };
+    (fside << 8) | 0x80 | 1
+}
+
+/// Sub-index of the pitcher's quick-delivery draw in his `AgentPolicy` stream.
+pub const QUICK_SUB: u32 = 5;
+/// Sub-index of the runner's steal draw in his `AgentPolicy` stream (`pitch_moves`).
+pub const STEAL_MIX_SUB: u32 = 5;
+
 /// The steal starts on this pitch (agent-models §6.1, "The steal"): each base's runner's first
 /// step if he goes with the pitch, s from the release (index 0 unused). The pitcher's first
 /// move comes `ShuffleParams::steal_go_s` before the release, give or take his pitch-to-pitch
 /// spread (`StealParams::delivery_sigma_s`; `Purpose::AgentPolicy`, the pitcher's id,
 /// sub-index [`DELIVERY_SUB`]), and each runner times that move with his own error
-/// (`jump_sigma_s`; his id, [`JUMP_SUB`]; positive: late).
-pub fn steal_starts(st: &RulesState, seed: u64, play: u32) -> [f64; 4] {
+/// (`jump_sigma_s`; his id, [`JUMP_SUB`]; positive: late). A quick delivery (`quick`,
+/// [`quick_delivery`]) moves the first move `StealParams::quick_save_s` closer to the release.
+pub fn steal_starts(st: &RulesState, seed: u64, play: u32, quick: bool) -> [f64; 4] {
     let sp = bb_agents::running::StealParams::default();
     let sh = bb_agents::running::ShuffleParams::default();
     let k = bb_agents::motor::TRUNC_SIGMA;
-    let fside: u16 = if st.half == bb_rules::Half::Top { 1 } else { 0 };
-    let pitcher = (fside << 8) | 0x80 | 1;
-    let slow = sp.delivery_sigma_s * rng(seed, play, pitcher, Purpose::AgentPolicy, DELIVERY_SUB).truncated_normal(k);
-    let mut start = [sh.steal_go_s - slow; 4];
+    let slow = sp.delivery_sigma_s * rng(seed, play, pitcher_id(st), Purpose::AgentPolicy, DELIVERY_SUB).truncated_normal(k);
+    let quick_s = if quick { sp.quick_save_s } else { 0.0 };
+    let mut start = [sh.steal_go_s - slow + quick_s; 4];
     for base in 1..=3usize {
         let Some(id) = st.bases[base - 1] else { continue };
         start[base] += sp.jump_sigma_s * rng(seed, play, id, Purpose::AgentPolicy, JUMP_SUB).truncated_normal(k);
@@ -12347,7 +12379,11 @@ impl<'a> Sim<'a> {
             let runners = &self.inp.runners;
             pitch_moves(self.st, self.inp.seed, self.inp.play, &sizes, |id| runners.iter().find(|x| x.id == id).map(|x| x.speed).unwrap_or(bb_agents::running::LEAGUE_TOP_SPEED_MPS))
         });
-        let steal_go = self.inp.runner_start.steal_go.unwrap_or_else(|| steal_starts(self.st, self.inp.seed, self.inp.play));
+        let steal_go = self.inp.runner_start.steal_go.unwrap_or_else(|| {
+            let runners = &self.inp.runners;
+            let quick = quick_delivery(self.st, self.inp.seed, self.inp.play, &sizes, |id| runners.iter().find(|x| x.id == id).map(|x| x.speed).unwrap_or(bb_agents::running::LEAGUE_TOP_SPEED_MPS));
+            steal_starts(self.st, self.inp.seed, self.inp.play, quick)
+        });
         let contact = self.inp.t_contact;
         for (k, r) in self.r.iter_mut().enumerate() {
             r.goal = r.start + 1;

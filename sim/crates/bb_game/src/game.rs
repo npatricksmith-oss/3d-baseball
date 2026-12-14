@@ -46,6 +46,8 @@ pub struct GameResult {
     pub runs: [u16; 2],
     pub innings: u8,
     pub pitches: u32,
+    /// Pitches with a quick delivery (`live::quick_delivery`).
+    pub quick_pitches: u32,
     pub pa: u32,
     pub k: u32,
     pub bb: u32,
@@ -222,6 +224,9 @@ pub struct Game {
     /// Each runner's top speed, m/s: the one source for his lead choice and his `RunnerIn`.
     runner_speed: fn(bb_rules::AgentId) -> f64,
     advance: bb_agents::running::AdvanceParams,
+    /// Probes only: force the quick delivery on (`Some(true)`, every pitch with the runner on
+    /// first alone) or off; `None`: the pitcher's own choice.
+    pub quick_override: Option<bool>,
     play: u32,
     prev: Option<PitchType>,
     last_v: Option<f64>,
@@ -281,6 +286,7 @@ impl Game {
             runner_start: Default::default(),
             runner_speed: runner_speed_mps,
             advance: Default::default(),
+            quick_override: None,
             play: 0,
             prev: None,
             last_v: None,
@@ -358,12 +364,6 @@ impl Game {
             self.last_batter = st.batter;
         }
         let count = bb_observe::Count { balls: st.balls, strikes: st.strikes };
-        let rec = simulate_pitch_ctx(mu, &self.sc[side][slot], count, seed, play, &self.bs[side][slot], self.prev, self.last_v);
-        self.prev = Some(rec.read);
-        self.last_v = Some(rec.perceived_speed);
-        self.res.pitches += 1;
-        let mut viz = PlayViz { play, ..Default::default() };
-        let pitch_flight = bb_world::pitch::pitch_flight(&mu.env, rec.release);
         // Each runner's primary lead, chosen before the pitch from what he knows (agent-models
         // §6.1), once: the live play, if there is one, starts from these same leads (never a
         // second choice made after contact), so what a runner does up to contact cannot depend
@@ -373,12 +373,36 @@ impl Game {
         let leads = self.runner_start.sizes.unwrap_or_else(|| crate::live::lead_sizes(st, mu.batter.bats, self.runner_speed));
         let primary = |base: u8| crate::live::primary_s(base, leads[base as usize]);
         // And what each does on the pitch: shuffle, or go with it (a forced runner, two out,
-        // full count; the runner alone on first sent on a full count with fewer out), from the
-        // same state before the pitch.
+        // full count; the runner alone on first sent on a full count with fewer out; his own
+        // steal), from the same state before the pitch.
         let going = crate::live::pitch_moves(st, seed, play, &leads, self.runner_speed);
+        // The pitcher's answer, chosen as blindly: a quick delivery (agent-models §6.1, "The
+        // steal"), sooner to the plate and with less control.
+        let quick = match self.quick_override {
+            Some(q) => q && st.bases[0].is_some() && st.bases[1].is_none() && st.bases[2].is_none(),
+            None => crate::live::quick_delivery(st, seed, play, &leads, self.runner_speed),
+        };
+        let mu_quick;
+        let mu = if quick {
+            let mut m = mu.clone();
+            m.knobs.command *= bb_agents::running::StealParams::default().quick_command_mult;
+            mu_quick = m;
+            &mu_quick
+        } else {
+            mu
+        };
+        if quick {
+            self.res.quick_pitches += 1;
+        }
+        let rec = simulate_pitch_ctx(mu, &self.sc[side][slot], count, seed, play, &self.bs[side][slot], self.prev, self.last_v);
+        self.prev = Some(rec.read);
+        self.last_v = Some(rec.perceived_speed);
+        self.res.pitches += 1;
+        let mut viz = PlayViz { play, ..Default::default() };
+        let pitch_flight = bb_world::pitch::pitch_flight(&mu.env, rec.release);
         // Each runner's first step if he goes: the pitcher's first move on this pitch and his
         // timing of it.
-        let steal_go = crate::live::steal_starts(st, seed, play);
+        let steal_go = crate::live::steal_starts(st, seed, play, quick);
         let shuffle_of = |base: u8| bb_agents::running::ShuffleParams { steal_go_s: steal_go[base as usize], ..shuffle };
         if record {
             let fside = 1 - side as u16;

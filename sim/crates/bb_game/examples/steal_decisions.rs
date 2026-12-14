@@ -23,6 +23,7 @@ struct C {
     cs: [u32; 3],
     full_sends: u32,
     runs: u64,
+    quick: u64,
     games: u64,
     margin: Vec<f64>,
     dist: Vec<f64>,
@@ -52,6 +53,7 @@ fn run(seeds: std::ops::Range<u64>) -> C {
         }
         let r = g.finish();
         c.runs += (r.runs[0] + r.runs[1]) as u64;
+        c.quick += r.quick_pitches as u64;
         c.games += 1;
         for (_, s) in &r.steals { c.margin.push(s.t_tag - s.t_touch); c.dist.push(s.dist_at_catch_ft); c.gain.push(s.gain_at_catch_ft); c.rows.push(format!("{:.3},{:.4},{}", s.dist_at_catch_ft, s.pop_s, !s.safe as u8)); }
     }
@@ -72,7 +74,7 @@ fn main() {
     let mut t = C::default();
     for p in parts {
         for o in 0..3 { t.opp[o] += p.opp[o]; t.att[o] += p.att[o]; t.sb[o] += p.sb[o]; t.cs[o] += p.cs[o]; }
-        t.full_sends += p.full_sends; t.runs += p.runs; t.games += p.games; t.margin.extend(p.margin); t.dist.extend(p.dist); t.gain.extend(p.gain); t.rows.extend(p.rows);
+        t.full_sends += p.full_sends; t.runs += p.runs; t.quick += p.quick; t.games += p.games; t.margin.extend(p.margin); t.dist.extend(p.dist); t.gain.extend(p.gain); t.rows.extend(p.rows);
     }
     println!("{} games, runners {ft:.1} ft/s; runs/team-game {:.2}", t.games, t.runs as f64 / (2.0 * t.games as f64));
     let (mut o_, mut a_, mut s_, mut c_) = (0, 0, 0, 0);
@@ -81,6 +83,7 @@ fn main() {
         o_ += t.opp[o]; a_ += t.att[o]; s_ += t.sb[o]; c_ += t.cs[o];
     }
     println!("  all : opportunities {o_:6} ({:.1}/game)  attempts {a_:5} ({:.2}%, {:.2}/game)  safe {:.1}%; 3-2 sends {}", o_ as f64 / t.games as f64, 100.0 * a_ as f64 / o_.max(1) as f64, a_ as f64 / t.games as f64, 100.0 * s_ as f64 / (s_ + c_).max(1) as f64, t.full_sends);
+    println!("  quick deliveries: {:.1}% of opportunities", 100.0 * t.quick as f64 / o_.max(1) as f64);
     let n = t.dist.len().max(1) as f64;
     let m = t.dist.iter().sum::<f64>() / n;
     let sd = (t.dist.iter().map(|x| (x - m) * (x - m)).sum::<f64>() / n).sqrt();
