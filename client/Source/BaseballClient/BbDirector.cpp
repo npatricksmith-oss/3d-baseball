@@ -4702,6 +4702,10 @@ void ABbDirector::PoseFigure(int32 Slot, const BbActor& A, const BbFrame& Frame,
 	At.Z += 100.0 * (Park->GroundZ(At.Y / 100.0, At.X / 100.0) - GroundAtFoot);
 	PlaceDiver(F, At, St.Yaw, Tilt, Lift);
 	St.bHand = false;
+	if (Dressed)
+	{
+		Dressed->SetBaseDelivery(0.f, 0.f);
+	}
 	if (Dressed && (!Coded || MotionShown <= 0.f || St.Motion == 0))
 	{
 		Dressed->SetGrip(0.f, 0.f);
@@ -4738,6 +4742,10 @@ void ABbDirector::PoseFigure(int32 Slot, const BbActor& A, const BbFrame& Frame,
 				// other pitcher keeps the delivery he had before it.
 				const bool bBaseArm = Dressed && Dressed->IsBasePitcher();
 				S = BbMotion::Delivery(St.MotionT, Skel, Ground, bWindup, RubberY, bBaseArm);
+				if (bBaseArm)
+				{
+					Dressed->SetBaseDelivery(St.MotionT, MotionShown);
+				}
 				// A low slot or a tall pitcher brings the release point inside
 				// the arm circle. Move over the brace toward the glove side
 				// gradually, sized from the unassisted shoulder at release.
@@ -5640,6 +5648,10 @@ void ABbDirector::PoseFigure(int32 Slot, const BbActor& A, const BbFrame& Frame,
 			{
 				St.bHand = true;
 				St.Hand = Own.TransformPosition(Hold[1]);
+				if (Dressed)
+				{
+					Dressed->NoteBaseBall(St.Hand, Ball);
+				}
 			}
 		}
 	}

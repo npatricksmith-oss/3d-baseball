@@ -179,6 +179,13 @@ public:
 	void SetBasePitcher(bool bPitcher);
 	/** Drawn as the BASE 05 pitcher now (-BbBasePitcher, the asset loaded, on the mound). */
 	bool IsBasePitcher() const { return bBaseActive; }
+	/** The BASE 05 pitcher's delivery this frame: seconds from release and how much of the
+	 *  coded delivery is shown (0 when he is not delivering), for his hands (BbBase::DeliveryHands). */
+	void SetBaseDelivery(float T, float Weight) { BaseT = T; BaseWeight = Weight; }
+	/** The ball is in his hand this frame, put there (world) on the old figure's grip. Drawn
+	 *  as the BASE 05 pitcher, he moves it into his own fingers (BbBase::GripOffset) once his
+	 *  joints are placed this frame. */
+	void NoteBaseBall(const FVector& World, AActor* InBall);
 	/** Shown in a mirror across his own facing (a left-hander's motion from a right-handed
 	 *  one). The lettering is repainted so that it does not read backwards. */
 	void SetMirror(bool bMirror);
@@ -199,6 +206,10 @@ private:
 	bool InitBasePitcher();
 	bool bBaseActive = false, bBaseTried = false;
 	float BaseCurl = 0.f, BaseClose = 0.f;
+	float BaseT = 0.f, BaseWeight = 0.f;
+	FVector BaseBall = FVector::ZeroVector;
+	bool bBaseBall = false;
+	TWeakObjectPtr<AActor> BaseHeldBall;
 	UPROPERTY()
 	TObjectPtr<UPoseableMeshComponent> BaseSkin;
 	TArray<FTransform> BaseBind, DriverBind;

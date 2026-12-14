@@ -20,6 +20,62 @@ inline FQuat Align(FQuat Parent, FVector Rest, FVector Goal)
 	return (FQuat::FindBetweenNormals(Parent.RotateVector(Rest.GetSafeNormal()), Goal.GetSafeNormal()) * Parent).GetNormalized();
 }
 
+/** Where the ball sits in a hand: the centre of a 73.4 mm ball in the closed grip, from the
+ *  hand joint in bind space (the left hand's is the mirror). The game draws the held ball here
+ *  and the preview (sample.h, gear.py) carries it here. */
+inline FVector GripOffset(int Side)
+{
+	return FVector(Side ? -1.70668 : 1.70668, 2.61081, -11.52564);
+}
+
+/** BbPose.cpp's Smooth: 0 before A, 1 after B, eased between. */
+inline double Ease(double A, double B, double X)
+{
+	const double U = FMath::Clamp((X - A) / (B - A), 0.0, 1.0);
+	return U * U * (3.0 - 2.0 * U);
+}
+
+/** One number through keys, as BbPose.cpp's FTrack runs a curve through them (its X). */
+inline double Keyed(const float* T, const double* P, int N, float Time)
+{
+	if (Time <= T[0]) return P[0];
+	if (Time >= T[N-1]) return P[N-1];
+	auto Slope = [&](int I)
+	{
+		if (I <= 0 || I >= N-1 || FMath::Abs(P[I]-P[I-1]) <= 1e-6 || FMath::Abs(P[I]-P[I+1]) <= 1e-6) return 0.0;
+		return (P[I+1]-P[I-1]) / (double)(T[I+1]-T[I-1]);
+	};
+	int I = 0;
+	while (I+2 < N && Time > T[I+1]) ++I;
+	const double Dt = T[I+1]-T[I], U = (Time-T[I]) / Dt;
+	const double U2 = U*U, U3 = U2*U;
+	return P[I]*(2*U3-3*U2+1) + Slope(I)*((U3-2*U2+U)*Dt) + P[I+1]*(-2*U3+3*U2) + Slope(I+1)*((U3-U2)*Dt);
+}
+
+/** The hands through the delivery, T seconds from release, as the right-hander's driver has
+ *  them (side 1 throws; mirror afterwards for a left-hander). The throwing hand's grip opens
+ *  as the ball goes and relaxes after; the wrist flexes back at layback and snaps through
+ *  release; the palm follows the elbow through layback and rolls over as the arm slows; the
+ *  glove hand's fingers hold the glove until the hands break and its palm turns toward the
+ *  shoulder as it tucks. Weight blends from the pose as it was (0) to these hands (1).
+ *  The one source of these hands for the game's follower and for the preview the audit
+ *  checks (art/pitcher/sample.h). */
+inline void DeliveryHands(Pose& S, double T, double Weight)
+{
+	static const float FlexT[] = {-.18f, -.08f, -.05f, -.03f, -.015f, 0.f, .02f, .045f, .09f, .20f, .38f};
+	static const double FlexDeg[] = {0, -9, -17, -36, -43, -30, 7, 33, 17, 6, 0};
+	const double Flex = FMath::DegreesToRadians(Keyed(FlexT, FlexDeg, 11, (float)T));
+	const double Roll = .68 - .54*Ease(-.39, -.15, T) + 1.02*Ease(-.012, .07, T) - .93*Ease(.19, .5, T);
+	const double GloveRoll = -.55*Ease(-.42, -.26, T) + .64*Ease(-.19, -.06, T);
+	const double Grip = 1 - Ease(0., .043, T) + .19*Ease(.06, .22, T);
+	const double GloveGrip = .65*(1 - Ease(-.56, -.43, T));
+	S.WristFlex[1] = FMath::Lerp(S.WristFlex[1], Flex, Weight);
+	S.Roll[1] = FMath::Lerp(S.Roll[1], Roll, Weight);
+	S.Roll[0] = FMath::Lerp(S.Roll[0], GloveRoll, Weight);
+	S.Grip[1] = FMath::Lerp(S.Grip[1], Grip, Weight);
+	S.Grip[0] = FMath::Lerp(S.Grip[0], GloveGrip, Weight);
+}
+
 /** The same pose in a mirror across the figure's own X (a left-hander made from a right-handed
  *  motion): points X-flipped, sides swapped, turns reflected. A turn about a limb's own axis
  *  (Roll, WristFlex) changes sign. MirrorX(FQuat) is the shim's or the follower's. */
