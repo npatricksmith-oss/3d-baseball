@@ -1082,6 +1082,8 @@ PLAN §13.4: ≤ 200 ms per headless game on one core, ~300 pitches and ~70 ball
 | Rules, scoring, event log | 10 ms | ~20 ms | Remainder: game loop, event log, timelines |
 | **Total** | **≈ 170 ms** | **≈ 155–170 ms** | One thread, 259 pitches and 66 balls in play (seed 3); best of five runs, since timings vary widely with machine load. Within the 200 ms budget |
 
+**Measured 2026-12-14: about 1.9 s a game on one cloud core** (3.3 s before that day's speed work; same results). The live play after contact is 93% of it: fielders' looks at the ball (prediction, intercept and the doubt flights), their run-time estimates and the runners' catch reads, all built after the table above was measured. Profile, changes and the options for more speed: [game-speed note](calibration/2026-12-14-game-speed.md).
+
 M3 measures the real numbers with `criterion`. If a component exceeds its budget, cache or table it first; never simplify the model in a way that changes behavior without a decision-log entry.
 
 ---

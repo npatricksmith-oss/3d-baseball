@@ -663,7 +663,7 @@ Not built in B4: the load record and fatigue across days (3.3; PLAN M6), bullpen
 1. **The game has no substitutions, bench, bullpen or fatigue** (PLAN M6; section 10.2 item 2). A league game today is nine fielders and a DH a side, and the starter pitches the whole game. Until M6: no relievers, no rest rule (3.3), no load hand-off, and `Stamina`, `Recovery` and `DeliveryTime` do nothing.
 2. **Attributes the game cannot use yet:** `Blocking`, `JumpRead`, `BaserunningIQ`, `FieldingIQ`, `PitchCraft`, `Composure`, `Adaptation`, `TissueTolerance`, mass, and a penalty for a position a player does not know.
 3. **Parks:** every game is in the reference park (2.1 item 3 waits for the park in `GameSpec`).
-4. **Measured cost of a game:** about 3 s on one core of the cloud machine (2026-12-14), against the 200 ms planned in 10.3. A 2,430-game season is about 30 minutes on 4 cores. The many-season tests of B3 to B6 need a faster game or a small league.
+4. **Measured cost of a game:** about 1.9 s on one core of the cloud machine after the speed work of 2026-12-14 (3.3 s before; [note](calibration/2026-12-14-game-speed.md)), against the 200 ms planned in 10.3. A 2,430-game season is about 19 minutes on 4 cores, about 26 with the 900 farm games. The many-season tests of B3 to B6 still need a faster game or a small league.
 
 ---
 

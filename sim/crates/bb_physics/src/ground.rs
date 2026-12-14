@@ -262,16 +262,21 @@ impl Field {
     }
 
     /// A lower bound of the least distance [`Field::pieces_for`] gives at (x, y), at a fraction
-    /// of its cost (no fence angle): the fence is taken at its nearest distance over all
-    /// angles, the other pieces as they are, less a margin (1 µm) far above the rounding of
-    /// either form. For a caller that needs the exact distance only near a wall: where this
+    /// of its cost (no arctangent): the fence is taken at its nearest distance over the angles
+    /// the point can have, the other pieces as they are, less a margin (1 µm) far above the
+    /// rounding of either form. For a caller that needs the exact distance only near a wall: where this
     /// bound already answers its question, the exact value would answer it the same way.
     pub fn clearance_at_least(&self, x: f64, y: f64, r_wall: f64, r_fence: f64) -> f64 {
         let r2 = core::f64::consts::SQRT_2;
         let xa = x.abs();
         let s = (xa + y) / r2;
         let c = (xa - y) / r2;
-        let fence = self.fence_cf.min(self.fence_lf).min(self.fence_rf) - m::sqrt(x * x + y * y) - r_fence;
+        // The fence at this angle is no nearer than at the largest angle the point can have:
+        // |θ| ≤ |x| / y (atan u ≤ u), so s² of `fence_at` is at most q.
+        let side_fence = if x < 0.0 { self.fence_lf } else { self.fence_rf };
+        let q = if y > 0.0 { let u = xa / (y * core::f64::consts::FRAC_PI_4); (u * u).min(1.0) } else { 1.0 };
+        let fence_min = if side_fence < self.fence_cf { self.fence_cf + (side_fence - self.fence_cf) * q } else { self.fence_cf };
+        let fence = fence_min - m::sqrt(x * x + y * y) - r_fence;
         let back = y + self.backstop_m - r_wall;
         let side = self.foul_clear_m - c - r_wall;
         let s_pole = if x < 0.0 { self.fence_lf } else { self.fence_rf };
@@ -927,6 +932,27 @@ mod tests {
         let dir = Vec3::new(m::sin(sp) * m::cos(la), m::cos(sp) * m::cos(la), m::sin(la));
         let w = Vec3::new(m::cos(sp), -m::sin(sp), 0.0) * (rpm * RPM); // backspin about the horizontal ⟂
         BallState { r: Vec3::new(0.0, 0.5, 0.9), v: dir * v, w }
+    }
+
+    #[test]
+    /// The cheap clearance bound is never above the exact clearance, for a ball and for a
+    /// body, anywhere in and around the field; and it is close to it away from the fence.
+    fn the_cheap_clearance_bound_is_a_lower_bound() {
+        for f in [Field::default(), Field { fence_lf: 95.0, fence_rf: 128.0, fence_cf: 110.0, ..Field::default() }] {
+            let mut tight = 0;
+            for i in -80..=80 {
+                for j in -20..=70 {
+                    let (x, y) = (i as f64 * 1.93 + 0.011, j as f64 * 2.03 - 0.007);
+                    for (rw, rf) in [(0.0366, 0.0), (0.45, 0.45)] {
+                        let exact = f.pieces_for(x, y, rw, rf).iter().map(|w| w.dist).fold(f64::INFINITY, f64::min);
+                        let bound = f.clearance_at_least(x, y, rw, rf);
+                        assert!(bound < exact, "at ({x}, {y}): bound {bound}, exact {exact}");
+                        tight += (exact - bound < 1e-5) as u32;
+                    }
+                }
+            }
+            assert!(tight > 5_000, "{tight}");
+        }
     }
 
     #[test]
