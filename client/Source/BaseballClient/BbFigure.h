@@ -16,6 +16,7 @@ class UStaticMeshComponent;
 class UMaterialInstanceDynamic;
 class UTexture2D;
 class USkeletalMesh;
+class UMaterialInterface;
 
 /** What a piece is dressed in. */
 enum class EBbCloth : uint8
@@ -127,8 +128,18 @@ public:
 	UStaticMesh* BatMesh() const { return Bat; }
 	UMaterialInstanceDynamic* BatPaint() const { return WoodPaint; }
 	static constexpr double BatCm = 86.0;
+	/** The BASE 05 pitcher's mesh and cloth (-BbBasePitcher), loaded with the shop as the level
+	 *  starts, so the first pitch does not stop to load them (review of PR 7, P2-2). Null without
+	 *  the switch or the imported asset. */
+	USkeletalMesh* BasePitcherMesh() const { return BaseMesh; }
+	UMaterialInterface* BasePitcherCloth() const { return BaseCloth; }
 
 private:
+	void LoadBasePitcher();
+	UPROPERTY()
+	TObjectPtr<USkeletalMesh> BaseMesh;
+	UPROPERTY()
+	TObjectPtr<UMaterialInterface> BaseCloth;
 	UStaticMesh* Lathe(const TArray<FBbRing>& Rings, int32 Sides);
 
 	UPROPERTY()
@@ -177,6 +188,15 @@ public:
 	void SetRole(EBbRole InRole);
 	void SetGrip(float Glove, float Hand);
 	void SetBasePitcher(bool bPitcher);
+	/** Drawn as the BASE 05 pitcher now (-BbBasePitcher, the asset loaded, on the mound). */
+	bool IsBasePitcher() const { return bBaseActive; }
+	/** The BASE 05 pitcher's delivery this frame: seconds from release and how much of the
+	 *  coded delivery is shown (0 when he is not delivering), for his hands (BbBase::DeliveryHands). */
+	void SetBaseDelivery(float T, float Weight) { BaseT = T; BaseWeight = Weight; }
+	/** The ball is in his hand this frame, put there (world) on the old figure's grip. Drawn
+	 *  as the BASE 05 pitcher, he moves it into his own fingers (BbBase::GripOffset) once his
+	 *  joints are placed this frame. */
+	void NoteBaseBall(const FVector& World, AActor* InBall);
 	/** Shown in a mirror across his own facing (a left-hander's motion from a right-handed
 	 *  one). The lettering is repainted so that it does not read backwards. */
 	void SetMirror(bool bMirror);
@@ -197,6 +217,10 @@ private:
 	bool InitBasePitcher();
 	bool bBaseActive = false, bBaseTried = false;
 	float BaseCurl = 0.f, BaseClose = 0.f;
+	float BaseT = 0.f, BaseWeight = 0.f;
+	FVector BaseBall = FVector::ZeroVector;
+	bool bBaseBall = false;
+	TWeakObjectPtr<AActor> BaseHeldBall;
 	UPROPERTY()
 	TObjectPtr<UPoseableMeshComponent> BaseSkin;
 	TArray<FTransform> BaseBind, DriverBind;

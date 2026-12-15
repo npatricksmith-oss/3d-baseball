@@ -342,6 +342,7 @@ UStaticMesh* UBbFigureShop::Lathe(const TArray<FBbRing>& Rings, int32 Sides)
 bool UBbFigureShop::Init(USkeletalMesh* Skeleton, ABbPark* InPark)
 {
 	Park = InPark;
+	LoadBasePitcher();
 	const FReferenceSkeleton& Ref = Skeleton->GetRefSkeleton();
 	// Every joint where it is when the mannequin stands as it was made: in the mesh's own
 	// frame, cm, Z up, facing along Y.

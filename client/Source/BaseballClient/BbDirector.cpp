@@ -3477,15 +3477,15 @@ void ABbDirector::NoteSounds()
 		C.D = 0.86f;
 		if (SampleDrawn(Current, FMath::Max(0.f, Info.contact_s - 0.5f * SimTickS), F) && F.has_bat)
 		{
-			const FVector Knob(F.bat_knob[0], F.bat_knob[1], F.bat_knob[2]), Tip(F.bat_tip[0], F.bat_tip[1], F.bat_tip[2]), Ball(F.ball[0], F.ball[1], F.ball[2]);
+			const FVector Knob(F.bat_knob[0], F.bat_knob[1], F.bat_knob[2]), Tip(F.bat_tip[0], F.bat_tip[1], F.bat_tip[2]), BallAt(F.ball[0], F.ball[1], F.ball[2]);
 			const double Len = (Tip - Knob).Size();
 			if (Len > 0.5)
 			{
-				const double Along = FVector::DotProduct(Ball - Knob, (Tip - Knob) / Len);
+				const double Along = FVector::DotProduct(BallAt - Knob, (Tip - Knob) / Len);
 				C.C = (float)FMath::Clamp(Len - Along, 0.0, Len);
 				C.D = (float)Len;
 			}
-			C.At = ToUE(Ball.X, Ball.Y, Ball.Z);
+			C.At = ToUE(BallAt.X, BallAt.Y, BallAt.Z);
 		}
 		SoundCues.Add(C);
 	}
@@ -4702,6 +4702,10 @@ void ABbDirector::PoseFigure(int32 Slot, const BbActor& A, const BbFrame& Frame,
 	At.Z += 100.0 * (Park->GroundZ(At.Y / 100.0, At.X / 100.0) - GroundAtFoot);
 	PlaceDiver(F, At, St.Yaw, Tilt, Lift);
 	St.bHand = false;
+	if (Dressed)
+	{
+		Dressed->SetBaseDelivery(0.f, 0.f);
+	}
 	if (Dressed && (!Coded || MotionShown <= 0.f || St.Motion == 0))
 	{
 		Dressed->SetGrip(0.f, 0.f);
@@ -4734,7 +4738,14 @@ void ABbDirector::PoseFigure(int32 Slot, const BbActor& A, const BbFrame& Frame,
 			{
 				const bool bWindup = bReset ? St.MotionT == BbMotion::WindupStartS : PreRoll > -BbMotion::DeliveryStartS;
 				const double RubberY = Base.InverseTransformPosition(ToUE(0.0, Sim->Park().rubber_m, 0.0)).Y;
-				S = BbMotion::Delivery(St.MotionT, Skel, Ground, bWindup, RubberY);
+				// The BASE 05 pitcher (-BbBasePitcher) has an arm circle of his own; every
+				// other pitcher keeps the delivery he had before it.
+				const bool bBaseArm = Dressed && Dressed->IsBasePitcher();
+				S = BbMotion::Delivery(St.MotionT, Skel, Ground, bWindup, RubberY, bBaseArm);
+				if (bBaseArm)
+				{
+					Dressed->SetBaseDelivery(St.MotionT, MotionShown);
+				}
 				// A low slot or a tall pitcher brings the release point inside
 				// the arm circle. Move over the brace toward the glove side
 				// gradually, sized from the unassisted shoulder at release.
@@ -4742,7 +4753,7 @@ void ABbDirector::PoseFigure(int32 Slot, const BbActor& A, const BbFrame& Frame,
 				if (!bReset && Block > 0)
 				{
 					FVector GripAt[2], JointAt[2];
-					Skel.Solve(BbMotion::Delivery(0.f, Skel, Ground, bWindup, RubberY), FBbReach{}, Coded->PoseLocal, GripAt, JointAt);
+					Skel.Solve(BbMotion::Delivery(0.f, Skel, Ground, bWindup, RubberY, bBaseArm), FBbReach{}, Coded->PoseLocal, GripAt, JointAt);
 					const FVector Arm = Base.InverseTransformPosition(PitchFrom) - Skel.Note.Shoulder[1];
 					const double Span = Skel.ArmCm() * 0.95 + BbMotion::BallInHandCm;
 					const double Across = FMath::Sqrt(FMath::Max(0., Span * Span - Arm.Y * Arm.Y - Arm.Z * Arm.Z));
@@ -5637,6 +5648,10 @@ void ABbDirector::PoseFigure(int32 Slot, const BbActor& A, const BbFrame& Frame,
 			{
 				St.bHand = true;
 				St.Hand = Own.TransformPosition(Hold[1]);
+				if (Dressed)
+				{
+					Dressed->NoteBaseBall(St.Hand, Ball);
+				}
 			}
 		}
 	}

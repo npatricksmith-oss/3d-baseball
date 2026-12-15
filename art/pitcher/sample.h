@@ -13,7 +13,7 @@ int main()
 	std::ifstream in("bind.txt");
 	for (auto &b : B)
 		if (!(in >> b.X >> b.Y >> b.Z)) return 1;
-	const FVector grip(-1.70668, 2.61081, -11.52564);
+	const FVector grip = GripOffset(1);
 	std::ofstream("grip.txt") << grip.X << " " << grip.Y << " " << grip.Z;
 	std::vector<FVector> soles[2];
 	std::ifstream supports("soles.txt");
@@ -25,17 +25,16 @@ int main()
 		for (auto &v : sole)
 			if (!(supports >> v.X >> v.Y >> v.Z)) return 1;
 	}
-	FTrack flex;
-	flex(-.18f, 0, 0, 0)(-.08f, -9, 0, 0)(-.05f, -17, 0, 0)(-.03f, -36, 0, 0)(-.015f, -43, 0, 0)(
-	    0.f, -30, 0, 0)(.02f, 7, 0, 0)(.045f, 33, 0, 0)(.09f, 17, 0, 0)(.20f, 6, 0, 0)(.38f, 0, 0, 0);
 	const FBbSkeleton skel{(B[24] - B[23]).Size(), (B[25] - B[24]).Size()};
 	for (bool wind : {false, true})
 	{
 		std::ofstream file(wind ? "wind.bin" : "set.bin", std::ios::binary);
+		// The retarget inputs, for mirror_test.cpp (a raw BbBase::Pose per sample).
+		std::ofstream poses(wind ? "wind.pose" : "set.pose", std::ios::binary);
 		for (int i = wind ? -230 : -140; i <= 60; i++)
 		{
 			double t = i * .01;
-			FBbStick s = BbMotion::Delivery(t, skel, {}, wind, 0.);
+			FBbStick s = BbMotion::Delivery(t, skel, {}, wind, 0., true);  // the BASE 05 tracks
 			Pose m{};
 			m.Pelvis = s.Pelvis;
 			m.Hip = face(s.PelvisFwd, s.PelvisUp);
@@ -78,15 +77,9 @@ int main()
 				TwoBone(hip, s.Ankle[k], (B[a + 5] - B[a + 4]).Size(), (B[a + 6] - B[a + 5]).Size(),
 				        s.Knee[k], m.Knee[k], m.Ankle[k]);
 				m.Foot[k] = face(s.Toe[k], {0, 0, 1});
-				m.Grip[k] = k ? 1 - Smooth(0., .043, t) + .19 * Smooth(.06, .22, t)
-				              : .65 * (1 - Smooth(-.56, -.43, t));
 			}
-			// The palm follows the elbow through layback and rolls over as the
-			// arm decelerates. The glove turns toward the shoulder as it tucks.
-			m.WristFlex[1] = FMath::DegreesToRadians(flex.At(t).X);
-			m.Roll[1] =
-			    .68 - .54 * Smooth(-.39, -.15, t) + 1.02 * Smooth(-.012, .07, t) - .93 * Smooth(.19, .5, t);
-			m.Roll[0] = -.55 * Smooth(-.42, -.26, t) + .64 * Smooth(-.19, -.06, t);
+			// The grips, wrist flex and forearm roll: the game's follower uses the same.
+			DeliveryHands(m, t, 1.);
 			Joint J[Count];
 			// Resolve the contact height before the last leg solve. Keep the drive
 			// toe on the dirt until release, then let the rear foot come free.
@@ -112,6 +105,7 @@ int main()
 				}
 			}
 			Retarget(B, m, J);
+			poses.write((const char *)&m, sizeof m);
 			// Aim local hand axes at the pocket; keep the grip and thumb in hand space.
 			auto orient = [&](int hand, FVector dir, FVector ref, FVector aim, FVector pole) {
 				auto z = aim.GetSafeNormal();

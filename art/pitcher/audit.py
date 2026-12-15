@@ -1,5 +1,14 @@
-"""Repeatable checks for the review clips and the client rig contract."""
+"""Repeatable checks for the review clips and the client rig contract.
 
+    python3 audit.py                 # the preview (out/pitcher/wind.bin, set.bin from sample.py)
+    python3 audit.py --game LOG...   # what the game drew: a -BbBasePitcher -BbPitchStrip log
+
+The game and the preview pose BASE 05 with the same code (BbBaseRetarget.inl: DeliveryHands,
+Mirror, Retarget, GripOffset). --game reads the joints the game set on the skin and the ball
+where it drew it, then skins the mesh here (grip.py) and checks the ball in the fingers.
+"""
+
+import sys
 import numpy as np, re
 from pathlib import Path
 from scipy.spatial.transform import Rotation
@@ -112,6 +121,61 @@ def motion_checks(name, j, rot):
             assert gap.min() > -0.01 and abs(gap[supported]).max() < 0.1
     print(name, "PASS arm circle, release and planted cleats")
 
+
+GAME = sys.argv[2:] if sys.argv[1:2] == ["--game"] else None
+
+
+def game_checks(log):
+    """The joints and the held ball as the game drew them through one pitch strip."""
+    from grip import Skin, HELD, THUMB
+
+    skin = Skin()
+    text = Path(log).read_text(errors="replace")
+    bind = re.search(r"BB_BASE05 bind ([^\n]+)", text)
+    start = re.search(r"BB_PITCHSTRIP start play=\d+ left=(\d)", text)
+    assert bind and start, (log, "no BASE 05 pitch strip: run with -BbBasePitcher -BbPitchStrip")
+    # The game's bind is the preview's, so skinning its joints here is what it draws.
+    bind = np.array(bind.group(1).split(), float).reshape(34, 3)
+    assert abs(bind - B).max() < 0.01, ("game bind differs from bind.txt", abs(bind - B).max())
+    lefty = int(start.group(1))
+    poses = {}
+    pattern = r"BB_BASE05 pose t=(\S+) left=(\d) shown=(\S+) ball=(\S+) old_grip=(\S+) j=([^\n]+)"
+    for found in re.finditer(pattern, text[start.start() :]):
+        t, left, shown, ball, old, joints = found.groups()
+        poses[float(t)] = (int(left), float(shown), ball, old, np.array(joints.split(), float).reshape(34, 7))
+    times = sorted(poses)
+    assert len(times) > 150 and times[0] < -1 and times[-1] > 0.5, (log, "strip incomplete", len(times))
+    j = np.array([poses[t][4] for t in times])
+    assert np.isfinite(j).all() and abs(np.linalg.norm(j[:, :, 3:], axis=2) - 1).max() < 1e-4
+    assert all(poses[t][0] == lefty for t in times), "handedness changed in the strip"
+    side = 0 if lefty else 1
+    held = [t for t in times if poses[t][2] != "none" and poses[t][1] > 0.99]
+    released = [t for t in times if t >= 0 and poses[t][2] == "none"]
+    last = max(t for t in held if t < 0)
+    assert -0.03 <= last and released and min(released) <= 0.01, ("the ball not in hand up to release", last)
+
+    def ball(t, key=2):
+        return np.array(poses[t][key].split(","), float)
+
+    # From the hands' break to release (verify_reload.py's held tolerance; the thumb wraps it).
+    gaps = [skin.gap(poses[t][4], side, ball(t)) for t in held if t >= -0.46]
+    thumb = skin.thumb(poses[last][4], side, ball(last))
+    jump = np.linalg.norm(ball(last) - ball(last, 3))
+    hand = "left" if lefty else "right"
+    print(
+        f"game {hand}-handed: {len(times)} poses, ball held {len(gaps)} from the break; "
+        f"gap {min(gaps):.3f} to {max(gaps):.3f} cm, thumb at release {thumb:.3f} cm; "
+        f"{jump:.1f} cm from the old figure's grip"
+    )
+    assert HELD[0] < min(gaps) and max(gaps) < HELD[1], "ball not in the fingers"
+    assert thumb < THUMB, "thumb off the ball at release"
+    print(f"game {hand}-handed PASS ball in the fingers to release")
+
+
+if GAME:
+    for log in GAME:
+        game_checks(log)
+    sys.exit()
 
 for name, n in [("wind", 291), ("set", 201)]:
     j = np.fromfile(d / (name + ".bin")).reshape(n, len(B), 7)

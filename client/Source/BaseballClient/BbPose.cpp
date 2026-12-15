@@ -1212,13 +1212,10 @@ namespace
 		FTrack Ankle[2], Knee[2], Toe[2];
 	};
 
-	const FDeliveryTracks& DeliveryTracks()
+	/** bBase: the tracks made for the BASE 05 pitcher (-BbBasePitcher). Without it, the
+	 *  delivery every pitcher had before BASE 05, key for key. */
+	void BuildDeliveryTracks(FDeliveryTracks& D, bool bBase)
 	{
-		static FDeliveryTracks D;
-		if (D.Pelvis.T.Num() > 0)
-		{
-			return D;
-		}
 		const int32 L = 0, R = 1;
 		const float T0 = BbMotion::DeliveryStartS, T1 = BbMotion::DeliveryEndS;
 		// The set is held to -1.12 s (the pose is laid over the standing figure in the first 0.3 s).
@@ -1240,53 +1237,97 @@ namespace
 		// weight back through the stride, still closed when the front foot lands; then round
 		// after the hips, over the front leg and toward the glove side at release, folding on
 		// down and round in the follow-through.
-		D.Chest(T0, 0, 4, 0)(Go, 0, 4, 0)(-0.84f, -15, 3, -3)(-0.60f, -14, 2, -6)(-0.42f, -11, 0, -9)(-0.30f, -8, 0, -10)
-			(-0.22f, -6, 0, -9)(-0.17f, -1, 2, -6)(-0.12f, 20, 6, 0)(-0.08f, 52, 12, 4)(-0.045f, 82, 22, 11)(0.f, 104, 35, 16)
-			(0.08f, 128, 52, 23)(0.20f, 148, 67, 20)(0.36f, 126, 54, 13)(0.50f, 100, 34, 0)(T1, 90, 24, 0);
-		// Leave some of the look to the eyes. During the coil the chin travels
-		// with the front shoulder so the neck never has to turn past it.
-		D.HeadFwd(T0, -0.22, 1, -0.04)(Go, -0.22, 1, -0.04)(-0.84f, -0.51, 1, -0.04)
-			(-0.60f, -0.48, 1, -0.04)(-0.30f, -0.36, 1, -0.05)(-0.17f, -0.22, 1, -0.05)
-			(-0.08f, -0.04, 1, -0.06)(0.f, 0, 1, -0.10)
-			(0.20f, 0.19, 1, -0.26)(0.40f, 0.06, 1, -0.13)(T1, 0, 1, -0.05);
+		if (bBase)
+		{
+			D.Chest(T0, 0, 4, 0)(Go, 0, 4, 0)(-0.84f, -15, 3, -3)(-0.60f, -14, 2, -6)(-0.42f, -11, 0, -9)(-0.30f, -8, 0, -10)
+				(-0.22f, -6, 0, -9)(-0.17f, -1, 2, -6)(-0.12f, 20, 6, 0)(-0.08f, 52, 12, 4)(-0.045f, 82, 22, 11)(0.f, 104, 35, 16)
+				(0.08f, 128, 52, 23)(0.20f, 148, 67, 20)(0.36f, 126, 54, 13)(0.50f, 100, 34, 0)(T1, 90, 24, 0);
+			// Leave some of the look to the eyes. During the coil the chin travels
+			// with the front shoulder so the neck never has to turn past it.
+			D.HeadFwd(T0, -0.22, 1, -0.04)(Go, -0.22, 1, -0.04)(-0.84f, -0.51, 1, -0.04)
+				(-0.60f, -0.48, 1, -0.04)(-0.30f, -0.36, 1, -0.05)(-0.17f, -0.22, 1, -0.05)
+				(-0.08f, -0.04, 1, -0.06)(0.f, 0, 1, -0.10)
+				(0.20f, 0.19, 1, -0.26)(0.40f, 0.06, 1, -0.13)(T1, 0, 1, -0.05);
+		}
+		else
+		{
+			D.Chest(T0, 0, 4, 0)(Go, 0, 4, 0)(-0.84f, -24, 3, -3)(-0.60f, -22, 2, -6)(-0.42f, -16, 0, -9)(-0.30f, -11, 0, -10)
+				(-0.22f, -6, 0, -9)(-0.17f, -1, 2, -6)(-0.12f, 20, 6, 0)(-0.08f, 52, 12, 4)(-0.045f, 82, 22, 11)(0.f, 104, 35, 16)
+				(0.08f, 128, 52, 23)(0.20f, 148, 67, 20)(0.36f, 126, 54, 13)(0.50f, 100, 34, 0)(T1, 90, 24, 0);
+			// His eyes stay on the plate.
+			D.HeadFwd(T0, -0.20, 1, -0.04)(Go, -0.20, 1, -0.04)(-0.84f, -0.15, 1, -0.04)(-0.30f, -0.08, 1, -0.05)(0.f, 0, 1, -0.10)
+				(0.20f, 0.05, 1, -0.20)(0.40f, 0.03, 1, -0.10)(T1, 0, 1, -0.05);
+		}
 		D.HeadUp(T0, 0, 0, 1)(Go, 0, 0, 1)(-0.17f, 0, -0.05, 1)(0.f, 0.18, 0.12, 1)(0.20f, 0.10, 0.45, 1)(0.40f, 0.03, 0.15, 1)(T1, 0, 0, 1);
 
-		// Keep a hand target for the two-handed part of the delivery. On
-		// separation the elbow leads the hand down, out, then up. Give it
-		// room in front of the ribs on the way across and back down.
-		D.Wrist[R](T0, 15, 22, -23)(Go, 15, 22, -23)(-0.84f, 16, 20, -15)
-			(-0.66f, 15, 21, -22)(-0.50f, 14, 20, -32)(-0.43f, -7, 23, -43);
-		D.Elbow[R](T0, -4, 2, -27)(Go, -4, 2, -27)(-0.84f, -5, 0, -27)(-0.50f, -6, -3, -29)
-			(-0.43f, -12, -2, -27)(-0.36f, -19, -6, -22)(-0.29f, -24, -11, -14)
-			(-0.23f, -27, -11, -7)(-0.17f, -29, -7, -2)(-0.11f, -30, -4, -1)
-			(-0.06f, -30, 0, 0)(-0.04f, -29.6, 2.8, 3.2)(-0.02f, -28.2, 4.9, 8.7)
-			(-0.01f, -27.1, 6.5, 10.9)(0.f, -26.1, 8.9, 11.6)
-			(0.01f, -24.7, 14.2, 9.1)(0.02f, -21.5, 20.4, 4)(0.04f, -12, 26, -8)
-			(0.08f, -1, 23, -19)(0.14f, 6, 22, -21)(0.20f, 7, 23, -22)
-			(0.28f, 2, 19, -24)(0.36f, -7, 9, -28)(0.46f, -13, -3, -26)(T1, -9, 2, -27);
-		// Wind the shoulder outward continuously. Crossing the line of a
-		// wrist target with an independent elbow pole used to invert the
-		// bend here. Maximal layback follows the trunk turn, then extension
-		// and internal rotation carry the hand through release.
-		D.Arm(-0.50f, -42, 96, 0)(-0.43f, -44, 66, 0)(-0.36f, -35, 41, 0)
-			(-0.31f, -11, 33, 0)(-0.26f, 31, 43, 0)(-0.21f, 73, 65, 0)
-			(-0.17f, 100, 81, 0)(-0.11f, 123, 91, 0)(-0.07f, 151, 95, 0)
-			(-0.045f, 165, 96, 0)(-0.03f, 165, 90, 0)(-0.02f, 159, 79, 0)
-			(-0.01f, 146, 61, 0)(0.f, 115, 32, 0)(0.01f, 72, 23, 0)
-			(0.02f, 30, 21, 0)(0.03f, -6, 24, 0)(0.04f, -30, 29, 0)
-			(0.08f, -54, 38, 0)(0.15f, -74, 45, 0)(0.22f, -65, 50, 0)
-			// Keep the hand in front of the lead knee and give the thigh
-			// room to swing through before drawing the elbow back in.
-			(0.32f, -22, 48, 0)(0.46f, -5, 83, 0)(T1, -27, 97, 0);
-		// The glove arm. Out toward the plate after the break, the elbow down; the chest comes
-		// round to the glove, which ends tucked at the left side of the chest.
-		D.Wrist[L](T0, -14, 24, -23)(Go, -14, 24, -23)(-0.84f, -15, 22, -15)(-0.66f, -14, 23, -22)(-0.50f, -13, 22, -31)
-			(-0.42f, -2, 26, -28)(-0.34f, 26, 18, -14)(-0.26f, 52, 8, -4)(-0.17f, 50, 12, 0)(-0.12f, 26, 26, -10)
-			(-0.08f, 13, 22, -16)(-0.045f, 8, 18, -14)(0.f, 6, 14, -13)
-			(0.08f, 5, 14, -12)(0.20f, 4, 15, -12)(0.32f, 1, 19, -18)(0.44f, -2, 22, -28)(T1, -4, 26, -26);
-		D.Elbow[L](T0, 4, 2, -27)(Go, 4, 2, -27)(-0.84f, 5, 0, -27)(-0.50f, 6, -3, -27)(-0.42f, 10, 2, -26)
-			(-0.34f, 15, 3, -23)(-0.26f, 25, -2, -12)(-0.17f, 26, 0, -10)(-0.12f, 22, 0, -17)(-0.08f, 20, -8, -18)
-			(-0.045f, 16, -10, -21)(0.f, 13, -11, -23)(0.08f, 10, -9, -25)(0.20f, 10, -8, -25)(0.44f, 8, -2, -27)(T1, 6, 0, -27);
+		if (bBase)
+		{
+			// BASE 05 pitcher (-BbBasePitcher) only: the arm circle from upper-arm
+			// rotation and elbow bend (D.Arm, applied in Delivery()).
+			// Keep a hand target for the two-handed part of the delivery. On
+			// separation the elbow leads the hand down, out, then up. Give it
+			// room in front of the ribs on the way across and back down.
+			D.Wrist[R](T0, 15, 22, -23)(Go, 15, 22, -23)(-0.84f, 16, 20, -15)
+				(-0.66f, 15, 21, -22)(-0.50f, 14, 20, -32)(-0.43f, -7, 23, -43);
+			D.Elbow[R](T0, -4, 2, -27)(Go, -4, 2, -27)(-0.84f, -5, 0, -27)(-0.50f, -6, -3, -29)
+				(-0.43f, -12, -2, -27)(-0.36f, -19, -6, -22)(-0.29f, -24, -11, -14)
+				(-0.23f, -27, -11, -7)(-0.17f, -29, -7, -2)(-0.11f, -30, -4, -1)
+				(-0.06f, -30, 0, 0)(-0.04f, -29.6, 2.8, 3.2)(-0.02f, -28.2, 4.9, 8.7)
+				(-0.01f, -27.1, 6.5, 10.9)(0.f, -26.1, 8.9, 11.6)
+				(0.01f, -24.7, 14.2, 9.1)(0.02f, -21.5, 20.4, 4)(0.04f, -12, 26, -8)
+				(0.08f, -1, 23, -19)(0.14f, 6, 22, -21)(0.20f, 7, 23, -22)
+				(0.28f, 2, 19, -24)(0.36f, -7, 9, -28)(0.46f, -13, -3, -26)(T1, -9, 2, -27);
+			// Wind the shoulder outward continuously. Crossing the line of a
+			// wrist target with an independent elbow pole used to invert the
+			// bend here. Maximal layback follows the trunk turn, then extension
+			// and internal rotation carry the hand through release.
+			D.Arm(-0.50f, -42, 96, 0)(-0.43f, -44, 66, 0)(-0.36f, -35, 41, 0)
+				(-0.31f, -11, 33, 0)(-0.26f, 31, 43, 0)(-0.21f, 73, 65, 0)
+				(-0.17f, 100, 81, 0)(-0.11f, 123, 91, 0)(-0.07f, 151, 95, 0)
+				(-0.045f, 165, 96, 0)(-0.03f, 165, 90, 0)(-0.02f, 159, 79, 0)
+				(-0.01f, 146, 61, 0)(0.f, 115, 32, 0)(0.01f, 72, 23, 0)
+				(0.02f, 30, 21, 0)(0.03f, -6, 24, 0)(0.04f, -30, 29, 0)
+				(0.08f, -54, 38, 0)(0.15f, -74, 45, 0)(0.22f, -65, 50, 0)
+				// Keep the hand in front of the lead knee and give the thigh
+				// room to swing through before drawing the elbow back in.
+				(0.32f, -22, 48, 0)(0.46f, -5, 83, 0)(T1, -27, 97, 0);
+			// The glove arm. Out toward the plate after the break, the elbow down; the chest comes
+			// round to the glove, which ends tucked at the left side of the chest.
+			D.Wrist[L](T0, -14, 24, -23)(Go, -14, 24, -23)(-0.84f, -15, 22, -15)(-0.66f, -14, 23, -22)(-0.50f, -13, 22, -31)
+				(-0.42f, -2, 26, -28)(-0.34f, 26, 18, -14)(-0.26f, 52, 8, -4)(-0.17f, 50, 12, 0)(-0.12f, 26, 26, -10)
+				(-0.08f, 13, 22, -16)(-0.045f, 8, 18, -14)(0.f, 6, 14, -13)
+				(0.08f, 5, 14, -12)(0.20f, 4, 15, -12)(0.32f, 1, 19, -18)(0.44f, -2, 22, -28)(T1, -4, 26, -26);
+			D.Elbow[L](T0, 4, 2, -27)(Go, 4, 2, -27)(-0.84f, 5, 0, -27)(-0.50f, 6, -3, -27)(-0.42f, 10, 2, -26)
+				(-0.34f, 15, 3, -23)(-0.26f, 25, -2, -12)(-0.17f, 26, 0, -10)(-0.12f, 22, 0, -17)(-0.08f, 20, -8, -18)
+				(-0.045f, 16, -10, -21)(0.f, 13, -11, -23)(0.08f, 10, -9, -25)(0.20f, 10, -8, -25)(0.44f, 8, -2, -27)(T1, 6, 0, -27);
+		}
+		else
+		{
+			// The throwing arm. Hands together at the chest, up a little with the knee, down to
+			// the belt; they break at -0.46; the hand goes down past the back hip, back and up with
+			// the elbow leading. Sweep behind the elbow (negative chest Y) as the wrist rises
+			// past elbow height so the two-bone bend never flips sides. The forearm is up as the front foot lands; it lays back as the
+			// chest turns (-0.045) and comes over the top to release; then long down and across to
+			// the outside of the front knee, the elbow bending as it slows, and loose.
+			D.Wrist[R](T0, 15, 22, -23)(Go, 15, 22, -23)(-0.84f, 16, 20, -15)(-0.66f, 15, 21, -22)(-0.50f, 14, 20, -32)
+				(-0.43f, -7, 23, -43)(-0.36f, -30, 12, -42)(-0.30f, -41, -8, -32)
+				(-0.26f, -41, -21, -26)(-0.23f, -43, -25, -10)(-0.20f, -42, -24, 6)(-0.17f, -38, -19, 19)
+				(-0.11f, -32, -20, 21)(-0.045f, -31, -26, 6)(-0.022f, -32, -8, 22)(0.f, -36, 28, 30)(0.03f, -18, 51, 1)
+				(0.08f, 7, 45, -27)(0.14f, 32, 27, -33)(0.22f, 21, 21, -42)(0.34f, -5, 13, -51)(0.46f, -16, 15, -39)(T1, 6, 24, -28);
+			D.Elbow[R](T0, -4, 2, -27)(Go, -4, 2, -27)(-0.84f, -5, 0, -27)(-0.50f, -6, -3, -27)(-0.43f, -14, 2, -23)
+				(-0.36f, -22, -2, -16)(-0.30f, -26, 1, -10)
+				(-0.26f, -26, 1, -9)(-0.23f, -24, -4, -10)(-0.20f, -26, -7, -8)(-0.17f, -27, -5, -7)(-0.11f, -27, -3, -5)
+				(-0.045f, -27, 6, -3)(-0.022f, -25, 13, 1)(0.f, -20, 14, 14)(0.03f, -17, 19, -10)(0.08f, -12, 15, -20)
+				(0.14f, 6, 14, -23)(0.22f, 4, 8, -26)(0.34f, -6, 0, -27)(0.46f, -13, -6, -24)(T1, -6, 0, -27);
+			// The glove arm. Out toward the plate after the break, the elbow down; the chest comes
+			// round to the glove, which ends tucked at the left side of the chest.
+			D.Wrist[L](T0, -14, 24, -23)(Go, -14, 24, -23)(-0.84f, -15, 22, -15)(-0.66f, -14, 23, -22)(-0.50f, -13, 22, -31)
+				(-0.42f, -2, 26, -28)(-0.34f, 26, 18, -14)(-0.26f, 52, 8, -4)(-0.17f, 50, 12, 0)(-0.12f, 26, 26, -10)
+				(-0.08f, 13, 22, -19)(-0.045f, 8, 18, -22)(0.f, 8, 14, -22)(0.08f, 4, 20, -22)(0.20f, 2, 24, -20)(0.44f, -2, 22, -28)(T1, -4, 26, -26);
+			D.Elbow[L](T0, 4, 2, -27)(Go, 4, 2, -27)(-0.84f, 5, 0, -27)(-0.50f, 6, -3, -27)(-0.42f, 10, 2, -26)
+				(-0.34f, 15, 3, -23)(-0.26f, 25, -2, -12)(-0.17f, 26, 0, -10)(-0.12f, 22, 0, -17)(-0.08f, 20, -8, -18)
+				(-0.045f, 19, -11, -17)(0.f, 18, -12, -17)(0.08f, 15, 2, -23)(0.20f, 13, 6, -24)(0.44f, 8, -2, -27)(T1, 6, 0, -27);
+		}
 
 		// The back leg. On the rubber, the knee bending as he sits on it and then driving; from
 		// -0.3 the knee turns in toward the plate and the heel comes up as the hips open; the toe
@@ -1316,13 +1357,23 @@ namespace
 			(-0.17f, -0.1, 1, 0.3)(0.f, 0, 1, 0.25)(T1, 0.1, 1, 0.1);
 		D.Toe[L](T0, -1, 0, 0)(Go, -1, 0, 0)(-1.02f, -0.95, 0, -0.3)(-0.84f, -0.85, -0.12, -0.6)(-0.58f, -0.9, 0.3, -0.3)
 			(-0.48f, -0.95, 0.3, -0.1)(-0.28f, -0.8, 0.6, 0)(-0.17f, -0.3, 0.95, 0)(0.20f, -0.3, 0.95, 0)(T1, -0.05, 1, 0);
+	}
+
+	const FDeliveryTracks& DeliveryTracks(bool bBase)
+	{
+		static FDeliveryTracks Old, Base;
+		FDeliveryTracks& D = bBase ? Base : Old;
+		if (D.Pelvis.T.Num() == 0)
+		{
+			BuildDeliveryTracks(D, bBase);
+		}
 		return D;
 	}
 }
 
-FBbStick BbMotion::Delivery(float T, const FBbSkeleton& Skel, const FBbMotionGround& Ground, bool bWindup, double RubberY)
+FBbStick BbMotion::Delivery(float T, const FBbSkeleton& Skel, const FBbMotionGround& Ground, bool bWindup, double RubberY, bool bBase)
 {
-	const FDeliveryTracks& D = DeliveryTracks();
+	const FDeliveryTracks& D = DeliveryTracks(bBase);
 	FBbStick S;
 	S.Pelvis = D.Pelvis.At(T);
 	const FVector Hips = D.Hips.At(T), Chest = D.Chest.At(T);
@@ -1338,7 +1389,7 @@ FBbStick BbMotion::Delivery(float T, const FBbSkeleton& Skel, const FBbMotionGro
 		S.Knee[Sd] = D.Knee[Sd].At(T);
 		S.Toe[Sd] = D.Toe[Sd].At(T);
 	}
-	if (T > -0.50f)
+	if (bBase && T > -0.50f)
 	{
 		// Transport the flexion plane from the hanging arm, then turn it
 		// about the upper arm. Feed a reachable wrist and its matching elbow
@@ -1371,9 +1422,16 @@ FBbStick BbMotion::Delivery(float T, const FBbSkeleton& Skel, const FBbMotionGro
 		S.Toe[1] = S.Knee[1] = FVector(-Pivot, Face, 0).GetSafeNormal();
 		S.Ankle[0] = FMath::Lerp(FVector(11 + 4 * Rock, 1 - 26 * Rock, 8 * 4 * Rock * (1 - Rock)), S.Ankle[0], Rise);
 		S.Ankle[0].Z += 11 * 4 * Rise * (1 - Rise);
-		// Relax the lead ankle during the rock step and as the leg folds.
-		S.Toe[0] = FMath::Lerp(FVector(0, 1, -0.22 * Back), S.Toe[0], Rise);
-		S.Toe[0].Z -= 0.30 * 4 * Rise * (1 - Rise);
+		if (bBase)
+		{
+			// Relax the lead ankle during the rock step and as the leg folds.
+			S.Toe[0] = FMath::Lerp(FVector(0, 1, -0.22 * Back), S.Toe[0], Rise);
+			S.Toe[0].Z -= 0.30 * 4 * Rise * (1 - Rise);
+		}
+		else
+		{
+			S.Toe[0] = FMath::Lerp(FVector(0, 1, 0), S.Toe[0], Rise);
+		}
 		S.Knee[0] = FMath::Lerp(FVector(0.18, 1, 0), S.Knee[0], Rise);
 		for (int Side = 0; Side < 2; ++Side)
 		{

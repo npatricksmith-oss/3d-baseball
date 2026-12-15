@@ -8,6 +8,8 @@
 #include "Misc/CommandLine.h"
 #include "Misc/Parse.h"
 #include "ReferenceSkeleton.h"
+// The turn seen in a mirror across X, for BbBase::Mirror.
+static FQuat MirrorX(const FQuat& Q) { return FQuat(Q.X, -Q.Y, -Q.Z, Q.W); }
 #include "BbBaseRetarget.inl"
 
 namespace BbBase
@@ -31,11 +33,24 @@ static FTransform BindAt(const FReferenceSkeleton& Ref, int32 I)
 }
 }
 
+void UBbFigureShop::LoadBasePitcher()
+{
+	if (!FParse::Param(FCommandLine::Get(), TEXT("BbBasePitcher"))) return;
+	// The 90 MB mesh took ~1.7 s to load on the first pitch, and the play stood still meanwhile.
+	// Load it with the shop instead, before the first play starts.
+	const double Start = FPlatformTime::Seconds();
+	BaseMesh = LoadObject<USkeletalMesh>(nullptr, TEXT("/Game/BasePitcher/BASE05.BASE05"));
+	BaseCloth = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/BasePitcher/M_Larks.M_Larks"));
+	UE_LOG(LogTemp, Display, TEXT("BB_BASE05 loaded at level start in %.0f ms (mesh %s, cloth %s)"),
+		1000.0 * (FPlatformTime::Seconds() - Start), BaseMesh ? TEXT("ok") : TEXT("missing"), BaseCloth ? TEXT("ok") : TEXT("missing"));
+}
+
 bool ABbFigure::InitBasePitcher()
 {
+	const double Start = FPlatformTime::Seconds();
 	USkeletalMeshComponent* Driver = GetSkeletalMeshComponent();
-	USkeletalMesh* Asset = LoadObject<USkeletalMesh>(nullptr, TEXT("/Game/BasePitcher/BASE05.BASE05"));
-	UMaterialInterface* Cloth = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/BasePitcher/M_Larks.M_Larks"));
+	USkeletalMesh* Asset = Shop->BasePitcherMesh();
+	UMaterialInterface* Cloth = Shop->BasePitcherCloth();
 	if (!Asset || !Cloth || !Driver->GetSkeletalMeshAsset()) return false;
 	const auto& Ref = Asset->GetRefSkeleton();
 	const auto& Source = Driver->GetSkeletalMeshAsset()->GetRefSkeleton();
@@ -69,7 +84,7 @@ bool ABbFigure::InitBasePitcher()
 	BaseSkin->AddTickPrerequisiteComponent(Driver);
 	Driver->RegisterOnBoneTransformsFinalizedDelegate(
 		FOnBoneTransformsFinalizedMultiCast::FDelegate::CreateUObject(this, &ABbFigure::SyncBasePitcher));
-	UE_LOG(LogTemp, Display, TEXT("BB_BASE05 ready: %d joints"), BbBase::Count);
+	UE_LOG(LogTemp, Display, TEXT("BB_BASE05 ready: %d joints in %.0f ms"), BbBase::Count, 1000.0 * (FPlatformTime::Seconds() - Start));
 	return true;
 }
 
@@ -90,6 +105,16 @@ void ABbFigure::SetBasePitcher(bool bPitcher)
 	if (bBaseActive) SyncBasePitcher();
 }
 
+void ABbFigure::NoteBaseBall(const FVector& World, AActor* InBall)
+{
+	if (!bBaseActive || !BaseSkin) return;
+	// In the skin's own space, where the follower places the joints (its -1 X scale for a
+	// left-hander undoes the actor's mirror).
+	BaseBall = BaseSkin->GetComponentTransform().InverseTransformPosition(World);
+	BaseHeldBall = InBall;
+	bBaseBall = true;
+}
+
 void ABbFigure::SyncBasePitcher()
 {
 	if (!bBaseActive || !BaseSkin) return;
@@ -100,34 +125,33 @@ void ABbFigure::SyncBasePitcher()
 	// stitched name and number remain legible for a left-handed pitcher.
 	const FVector Scale(bMirrored ? -1. : 1., 1., 1.);
 	if (!BaseSkin->GetRelativeScale3D().Equals(Scale)) BaseSkin->SetRelativeScale3D(Scale);
-	auto Point = [&](int32 I)
-	{
-		FVector P = CS[DriverIndices[I]].GetLocation();
-		if (bMirrored) P.X *= -1.;
-		return P;
-	};
-	auto Turn = [&](int32 I)
-	{
-		FQuat Q = CS[DriverIndices[I]].GetRotation() * DriverBind[I].GetRotation().Inverse();
-		return bMirrored ? FQuat(Q.X, -Q.Y, -Q.Z, Q.W) : Q;
-	};
+	// The pose as the driver has it (a left-hander's is the right-handed motion), then the
+	// hands of the delivery, then the mirror: the preview (art/pitcher/sample.h) makes its
+	// hands with the same BbBase::DeliveryHands, and mirror_test checks BbBase::Mirror.
+	auto Point = [&](int32 I) { return CS[DriverIndices[I]].GetLocation(); };
+	auto Turn = [&](int32 I) { return CS[DriverIndices[I]].GetRotation() * DriverBind[I].GetRotation().Inverse(); };
 	BbBase::Pose S;
 	S.Pelvis = Point(1);
 	S.Hip = Turn(1);
 	S.Chest = Turn(6);
 	S.Head = Turn(9);
-	for (int32 SideIndex = 0; SideIndex < 2; ++SideIndex)
+	// The glove hand as drawn is the left unless he throws left; the driver's is the other
+	// one when he is shown in a mirror.
+	const int32 GloveSide = (bThrowsLeft ? 1 : 0) ^ (bMirrored ? 1 : 0);
+	for (int32 Sd = 0; Sd < 2; ++Sd)
 	{
-		const int32 Src = bMirrored ? 1-SideIndex : SideIndex;
-		const int32 I = 10 + Src * 12;
-		S.Shoulder[SideIndex] = Point(I+1);
-		S.Elbow[SideIndex] = Point(I+2);
-		S.Wrist[SideIndex] = Point(I+3);
-		S.Knee[SideIndex] = Point(I+5);
-		S.Ankle[SideIndex] = Point(I+6);
-		S.Foot[SideIndex] = Turn(I+6);
-		S.Grip[SideIndex] = (SideIndex == int32(bThrowsLeft)) ? BaseClose : BaseCurl;
+		const int32 I = 10 + Sd * 12;
+		S.Shoulder[Sd] = Point(I+1);
+		S.Elbow[Sd] = Point(I+2);
+		S.Wrist[Sd] = Point(I+3);
+		S.Knee[Sd] = Point(I+5);
+		S.Ankle[Sd] = Point(I+6);
+		S.Foot[Sd] = Turn(I+6);
+		S.Grip[Sd] = Sd == GloveSide ? BaseClose : BaseCurl;
 	}
+	// The delivery is right-handed in the driver (side 1 throws).
+	if (BaseWeight > 0.f && GloveSide == 0) BbBase::DeliveryHands(S, BaseT, BaseWeight);
+	if (bMirrored) S = BbBase::Mirror(S);
 	FVector Bind[BbBase::Count];
 	BbBase::Joint J[BbBase::Count];
 	for (int32 I = 0; I < BbBase::Count; ++I) Bind[I] = BaseBind[I].GetLocation();
@@ -145,6 +169,21 @@ void ABbFigure::SyncBasePitcher()
 		const FTransform Bone(J[I].R * BaseBind[I].GetRotation(), J[I].P);
 		BaseSkin->SetBoneTransformByName(BbBase::Names[I], Bone, EBoneSpaces::ComponentSpace);
 	}
+	// The old figure's hand holds the ball 9 cm from the wrist; BASE's longer fingers close
+	// on it 11.9 cm out (review of PR 7, P2-3: drawn on the old grip it sat 1.75 cm inside
+	// his palm and thumb at release). Draw it in his fingers, as the preview has it. The sim's
+	// release point is unchanged: the ball leaves from there the frame after.
+	const FVector OldGrip = BaseBall;
+	if (bBaseBall)
+	{
+		const int32 Throw = bThrowsLeft ? 0 : 1;
+		const int32 H = 13 + 12 * Throw;
+		BaseBall = J[H].P + J[H].R.RotateVector(BbBase::GripOffset(Throw));
+		if (AActor* Held = BaseHeldBall.Get())
+		{
+			Held->SetActorLocation(BaseSkin->GetComponentTransform().TransformPosition(BaseBall));
+		}
+	}
 	static const bool bAudit = FParse::Param(FCommandLine::Get(), TEXT("BbPitchStrip"));
 	if (bAudit)
 	{
@@ -155,5 +194,28 @@ void ABbFigure::SyncBasePitcher()
 			Error = FMath::Max(Error, FVector::Dist(Actual, J[I].P));
 		}
 		UE_LOG(LogTemp, Display, TEXT("BB_BASE05 anchors_cm=%.5f"), Error);
+		// What the game draws, for art/pitcher/audit.py --game: once the bind, then each
+		// delivery sample's joints (as the preview's wind.bin has them: x y z qx qy qz qw) and
+		// the ball where it is drawn in his hand (none after it goes), in the skin's space.
+		static bool bBindLogged = false;
+		if (!bBindLogged)
+		{
+			bBindLogged = true;
+			FString Line;
+			for (const FVector& P : Bind) Line += FString::Printf(TEXT(" %.4f %.4f %.4f"), P.X, P.Y, P.Z);
+			UE_LOG(LogTemp, Display, TEXT("BB_BASE05 bind%s"), *Line);
+		}
+		static float LoggedT = 1e9f;
+		if (BaseWeight > 0.f && BaseT != LoggedT)
+		{
+			LoggedT = BaseT;
+			FString Line;
+			for (const BbBase::Joint& Joint : J)
+				Line += FString::Printf(TEXT(" %.4f %.4f %.4f %.6f %.6f %.6f %.6f"), Joint.P.X, Joint.P.Y, Joint.P.Z, Joint.R.X, Joint.R.Y, Joint.R.Z, Joint.R.W);
+			auto Text = [&](const FVector& P) { return bBaseBall ? FString::Printf(TEXT("%.4f,%.4f,%.4f"), P.X, P.Y, P.Z) : FString(TEXT("none")); };
+			UE_LOG(LogTemp, Display, TEXT("BB_BASE05 pose t=%.3f left=%d shown=%.2f ball=%s old_grip=%s j=%s"), BaseT, bThrowsLeft ? 1 : 0, BaseWeight, *Text(BaseBall), *Text(OldGrip), *Line);
+		}
 	}
+	bBaseBall = false;
+	BaseHeldBall.Reset();
 }
