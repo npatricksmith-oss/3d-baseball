@@ -977,15 +977,20 @@ mod tests {
         assert!(l.farm.records.iter().all(|r| r.w + r.l == 6));
         assert!(l.farm.games.iter().all(|g| crate::farm::is_farm(g.game_id)));
         assert!(l.farm.stats.bat.keys().all(|id| !l.stats.bat.contains_key(id)), "a player batted at both levels with no move");
-        // Playing time: a regular at either level has a full share, a hitter on the bench has
-        // less than a regular (pinch hitting, M6), a pitcher has the interim floor.
+        // A regular at either level has a full share. A bench hitter can also
+        // reach two PA per game in a six-game season. Check the actual PA at
+        // both levels (§5.2 item 2). Pitchers have the interim floor.
         let shares = l.shares(&OffConfig::default());
         for (c, club) in l.clubs.iter().enumerate() {
             for id in l.lineups[c].order.iter().chain(&l.farm.lineups[c].order).filter(|id| !l.people[*id].player.role.is_pitcher()) {
                 assert!(shares[id] > 0.9, "regular {id}: {}", shares[id]);
             }
             let sat: Vec<&PlayerId> = club.iter().filter(|id| !l.people[*id].player.role.is_pitcher() && !l.lineups[c].order.contains(id) && !l.farm.lineups[c].order.contains(id)).collect();
-            assert!(!sat.is_empty() && sat.iter().all(|id| shares[*id] < 0.9), "{:?}", sat.iter().map(|id| shares[*id]).collect::<Vec<_>>());
+            assert!(!sat.is_empty());
+            for id in sat {
+                let pa = l.stats.bat.get(id).map_or(0, |b| b.pa) + l.farm.stats.bat.get(id).map_or(0, |b| b.pa);
+                assert_eq!(shares[id], (pa as f64 / 12.0).min(1.0), "bench hitter {id}, {pa} PA");
+            }
             assert!(club.iter().filter(|id| l.people[*id].player.role.is_pitcher()).all(|id| shares[id] == 1.0));
         }
         // Money: a rookie who was on an active 26 on a game day has a running clock; one who
