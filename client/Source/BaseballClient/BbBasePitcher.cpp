@@ -8,6 +8,7 @@
 #include "Misc/CommandLine.h"
 #include "Misc/Parse.h"
 #include "ReferenceSkeleton.h"
+#include "Rendering/SkeletalMeshRenderData.h"
 // The turn seen in a mirror across X, for BbBase::Mirror.
 static FQuat MirrorX(const FQuat& Q) { return FQuat(Q.X, -Q.Y, -Q.Z, Q.W); }
 #include "BbBaseRetarget.inl"
@@ -43,6 +44,12 @@ void UBbFigureShop::LoadBasePitcher()
 	BaseCloth = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/BasePitcher/M_Larks.M_Larks"));
 	UE_LOG(LogTemp, Display, TEXT("BB_BASE05 loaded at level start in %.0f ms (mesh %s, cloth %s)"),
 		1000.0 * (FPlatformTime::Seconds() - Start), BaseMesh ? TEXT("ok") : TEXT("missing"), BaseCloth ? TEXT("ok") : TEXT("missing"));
+	if (BaseMesh && FParse::Param(FCommandLine::Get(), TEXT("BbPitchStrip")))
+	{
+		if (const auto* Data = BaseMesh->GetResourceForRendering())
+			for (const auto& Level : Data->LODRenderData)
+				UE_LOG(LogTemp, Display, TEXT("BB_BASE05 triangles=%d"), Level.GetTotalFaces());
+	}
 }
 
 bool ABbFigure::InitBasePitcher()
@@ -76,10 +83,16 @@ bool ABbFigure::InitBasePitcher()
 
 	BaseSkin = NewObject<UPoseableMeshComponent>(this);
 	BaseSkin->SetupAttachment(Driver);
+	// The hidden mannequin supplies the pose, but its LOD thresholds are unrelated.
+	BaseSkin->bSyncAttachParentLOD = false;
 	BaseSkin->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 	BaseSkin->SetSkinnedAssetAndUpdate(Asset, true);
 	BaseSkin->SetMaterial(0, Cloth);
-	BaseSkin->SetBoundsScale(2.5f);
+	// import_base.py already allows for the stride along the skin's local Y.
+	BaseSkin->SetBoundsScale(1.2f);
+	// The strip's grip audit skins the original vertices. Forced LODs are one-based.
+	if (FParse::Param(FCommandLine::Get(), TEXT("BbPitchStrip")))
+		BaseSkin->SetForcedLOD(1);
 	BaseSkin->RegisterComponent();
 	BaseSkin->AddTickPrerequisiteComponent(Driver);
 	Driver->RegisterOnBoneTransformsFinalizedDelegate(
@@ -118,6 +131,10 @@ void ABbFigure::NoteBaseBall(const FVector& World, AActor* InBall)
 void ABbFigure::SyncBasePitcher()
 {
 	if (!bBaseActive || !BaseSkin) return;
+	static const bool bLogLOD = FParse::Param(FCommandLine::Get(), TEXT("BbStagingLog"));
+	if (bLogLOD)
+		UE_LOG(LogTemp, Display, TEXT("BB_BASE05 lod=%d screen=%.3f"), BaseSkin->GetPredictedLODLevel(),
+			2.f * FMath::Sqrt(BaseSkin->MaxDistanceFactor));
 	const auto& CS = GetSkeletalMeshComponent()->GetComponentSpaceTransforms();
 	for (int32 Index : DriverIndices)
 		if (Index != INDEX_NONE && !CS.IsValidIndex(Index)) return;

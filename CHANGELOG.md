@@ -2,6 +2,8 @@
 
 One line per merged pull request, newest first: date (US Eastern), PR number, what changed in plain words. Whoever merges a PR adds its line (see `AGENTS.md` rule 8).
 
+- 2026-12-14 · #24 · Ground-ball hits checked: the old .308 gap is gone (.241 vs .245 real); a note lists what is still off.
+- 2026-12-14 · #22 · Scoring: a batter out for passing a runner on a home run still gets a hit for the bases he reached (single, double or triple), as in the official rules.
 - 2026-12-14 · #15 · Scoring: a batter out for passing the runner ahead of him is scored an out, not a hit; fielders run the ball to the base themselves when that is the near-sure out.
 - 2026-12-14 · #18 · Old unmerged branches cleaned up: their notes, reviews and scripts saved into the project (docs/archive/branch-notes lists them), each branch kept as an archive tag.
 - 2026-12-14 · #16 · Agents must now document every change: a pull request form, commit messages that explain why, and this change log.
