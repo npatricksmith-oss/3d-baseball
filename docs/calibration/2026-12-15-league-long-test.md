@@ -80,7 +80,7 @@ No reliever ever pitched on 5 days in a row. 114 appearances is more than MLB's 
 
 ## Bug found and fixed
 
-**Starters on back-to-back days (6 in season 1; two more on three days' rest).** A club's starter was `rotation[turn mod 5]` with no look at rest. The rotation is rebuilt as rosters change (44 trades in season 1), so the order moves under the turn counter and the pitcher who started yesterday can come up again. Examples: a starter of 101 pitches on day 77 starting again on day 78; a starter traded from MIA on day 133 to CHG starting again on day 136. Fix (`season.rs`, `lineup.rs`): the pitcher in turn is skipped if he pitched within the last three days (`MIN_STARTER_GAP` = 4); if nobody is rested the one in turn starts. Test: `season::tests::a_starter_on_short_rest_is_skipped`. Season 2, which had only 9 trades, shows none, which fits the cause. A fresh run of the first 110 days with the fix is checked below.
+**Starters on back-to-back days (6 in season 1; two more on three days' rest).** A club's starter was `rotation[turn mod 5]` with no look at rest. The rotation is rebuilt as rosters change (44 trades in season 1), so the order moves under the turn counter and the pitcher who started yesterday can come up again. Examples: a starter of 101 pitches on day 77 starting again on day 78; a starter traded from MIA on day 133 to CHG starting again on day 136. Fix (`season.rs`, `lineup.rs`): the pitcher in turn is skipped if he pitched within the last three days (`MIN_STARTER_GAP` = 4); if nobody is rested the one in turn starts. Test: `season::tests::a_starter_on_short_rest_is_skipped`. Season 2, which had only 9 trades, shows none, which fits the cause. 
 
 ## Open problems, ranked
 
@@ -93,6 +93,10 @@ No reliever ever pitched on 5 days in a row. 114 appearances is more than MLB's 
 7. Per-game time is not recorded; only log size stands in for it.
 8. Traded or re-ranked rotations: the fix above skips a tired starter but does not re-order the rotation, so a skipped man waits a whole turn. A proper five-day plan (the manager picking the best rested starter) belongs with M6 policy.
 
-## Checks of the fix
+## Check of the fix
 
-See the end of this file.
+Same seed, first 110 league days, new binary: before the fix the same 110 days had 4 back-to-back starts and 7 starts on three days' rest or less; after, **0 and 0** (gaps of 4 days: 29, 5 days: 918, 6 days: 1,593). Box scores still agree with the season totals; league rates are unchanged (3.80 runs a team-game). The first check of this run used a binary built before the fix and showed the old problem; it was rebuilt and rerun.
+
+## Tests
+
+`cargo test --release --workspace` in `sim/` after the fix: 850 passed, 0 failed, 5 ignored (65 test binaries; 18 minutes).
