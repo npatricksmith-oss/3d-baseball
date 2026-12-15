@@ -29,6 +29,10 @@ static bool Flag(const Obj& O, const FString& K) { return O->GetBoolField(K); }
 static FString Int(int32 N) { return FString::FromInt(N); }
 static FString Val(const Obj& O, const FString& K) { return Int(Num(O,K)); }
 static FString Record(const Obj& T) { return Val(T,"wins") + TEXT(" - ") + Val(T,"losses"); }
+static FString Percentage(const Obj& T)
+{
+	return Num(T,"wins")+Num(T,"losses") ? FString::Printf(TEXT("%.3f"),T->GetNumberField(TEXT("pct"))) : TEXT("-");
+}
 static FString Money(int32 N) { return FString::Printf(TEXT("$%.2fM"), N / 100.0); }
 
 static List Rows(const Obj& O, const FString& K)
@@ -190,6 +194,10 @@ private:
 	int SortedTable=-1;
 	FString Hint;
 	int Shot=-1, WaitFrames=0;
+	bool CheckButtons=false;
+#if !UE_BUILD_SHIPPING
+	bool CheckNavigation();
+#endif
 	void OpenRoute(const FString& Slug);
 	void Capture();
 
@@ -228,6 +236,9 @@ Widget FBbOffice::Build()
 	FParse::Value(Cmd,TEXT("BbLeague="),File);
 	FParse::Value(Cmd,TEXT("BbClub="),Club);
 	if (FParse::Param(Cmd,TEXT("BbLeagueShots"))) Shot=0;
+#if !UE_BUILD_SHIPPING
+	CheckButtons=FParse::Param(Cmd,TEXT("BbLeagueCheck"));
+#endif
 	Message(TEXT("Opening league"),TEXT("Reading the saved standings and game logs"));
 	Pending = Async(EAsyncExecution::ThreadPool,[Reader=Source,File,Viewer=Club] { return Reader->Open(File,Viewer); });
 	return Paint(SNew(SScaleBox).Stretch(EStretch::ScaleToFit)
@@ -254,7 +265,7 @@ void FBbOffice::Tick()
 		const FString Why=Str(Result,"error");
 		UE_LOG(LogTemp, Error, TEXT("League: %s"),*Why);
 		Message(TEXT("Unable to read league"),Why);
-		if (Shot>=0) FPlatformMisc::RequestExitWithStatus(false,1);
+		if (Shot>=0 || CheckButtons) FPlatformMisc::RequestExitWithStatus(false,1);
 		return;
 	}
 	if (!Data)
@@ -272,6 +283,17 @@ void FBbOffice::Tick()
 		Box=Result;
 		Refresh();
 	}
+#if !UE_BUILD_SHIPPING
+	if (CheckButtons)
+	{
+		bool Passed=CheckNavigation();
+		if (!Passed || !Pending.IsValid())
+		{
+			UE_LOG(LogTemp, Display, TEXT("BB_LEAGUE_CHECK %s"),Passed ? TEXT("passed") : TEXT("failed"));
+			FPlatformMisc::RequestExitWithStatus(false,Passed ? 0 : 1);
+		}
+	}
+#endif
 }
 
 void FBbOffice::OpenRoute(const FString& Slug)
@@ -289,7 +311,8 @@ void FBbOffice::OpenRoute(const FString& Slug)
 	{
 		for (int I=Games.Num()-1; I>=0; --I)
 			if (InClub(Games[I]) && Flag(Games[I],"final") && !Flag(Games[I],"farm")) { ShowBox(Games[I]); return; }
-		Message(TEXT("No final yet"),TEXT("The first completed game will have a box score."));
+		View=1;
+		Refresh();
 		return;
 	}
 	Refresh();
@@ -568,7 +591,7 @@ void FBbOffice::Hub(Stack V)
 		auto A=Order[I];
 		const int Id=Num(A,"id");
 		Add(Right,Line({{Val(A,"rank"),0.45f,Dim},{Str(A,"name"),3,Id==Club ? Mint : White,true},
-			{Record(A),1.2f},{FString::Printf(TEXT("%.3f"),A->GetNumberField(TEXT("pct"))),1,Dim}},I,
+			{Record(A),1.2f},{Percentage(A),1,Dim}},I,
 			[this,Id]{SwitchClub(Id-Club);},Id==Club,41));
 	}
 	Add(Right,Button(TEXT("Full standings   >"),[this]{ Navigate(TEXT("Standings")); }),10);
@@ -624,9 +647,8 @@ void FBbOffice::Standings(Stack V)
 	{
 		auto T=Order[I];
 		int Id=Num(T,"id"), Diff=Num(T,"rs")-Num(T,"ra");
-		bool Played=Num(T,"wins")+Num(T,"losses")>0;
 		Add(V,Line({{Val(T,"rank"),0.5f,Dim},{Str(T,"name"),3.6f,Id==Club ? Mint : White,true},
-			{Val(T,"wins")},{Val(T,"losses")},{Played ? FString::Printf(TEXT("%.3f"),T->GetNumberField(TEXT("pct"))) : TEXT("-"),1,Gold},
+			{Val(T,"wins")},{Val(T,"losses")},{Percentage(T),1,Gold},
 			{I ? FString::Printf(TEXT("%.1f"),T->GetNumberField(TEXT("gb"))) : TEXT("-")},{Val(T,"rs")},{Val(T,"ra")},
 			{FString::Printf(TEXT("%+d"),Diff),1,Diff<0 ? Coral : Mint},{Str(T,"home"),1.3f},{Str(T,"road"),1.3f}},I,
 			[this,Id]{Club=Id; Navigate(TEXT("Roster"));},Id==Club));
@@ -948,3 +970,52 @@ void FBbOffice::History(Stack V)
 	if (Items.IsEmpty()) Add(V,Line({{View==3 ? "No players inducted yet." : "History appears after the first offseason."}},0));
 	Hint=TEXT("Completed seasons   /   Scores are in runs.   Gold Gloves use fielding runs at the awarded position.");
 }
+
+#if !UE_BUILD_SHIPPING
+// Exercise the same button delegates as a mouse click. Keep the button alive
+// until dispatch returns, since the callback can replace the entire page.
+static TSharedPtr<SButton> FindLeagueButton(Widget Node, const FString& Caption, TSharedPtr<SButton> Parent={})
+{
+	if (Node->GetType()==TEXT("SButton")) Parent=StaticCastSharedRef<SButton>(Node);
+	if (Parent && Node->GetType()==TEXT("STextBlock") &&
+		StaticCastSharedRef<STextBlock>(Node)->GetText().ToString()==Caption) return Parent;
+	FChildren* Children=Node->GetChildren();
+	for (int I=0; Children && I<Children->Num(); ++I)
+	{
+		if (auto Found=FindLeagueButton(Children->GetChildAt(I),Caption,Parent)) return Found;
+	}
+	return nullptr;
+}
+
+// client/league.sh roster -BbLeagueCheck on the sample. The box score completes
+// on a worker, so Tick resumes the second part after the response arrives.
+bool FBbOffice::CheckNavigation()
+{
+	auto Press=[this](const FString& Name)
+	{
+		auto Control=FindLeagueButton(Content,Name);
+		if (!Control)
+		{
+			UE_LOG(LogTemp, Error, TEXT("No button '%s' on %s"),*Name,*Screen);
+			return false;
+		}
+		Control->SimulateClick();
+		return true;
+	};
+	if (Game)
+	{
+		return Box && Rows(Box,"sides").Num()==2 && Press("Back") && !Detail() &&
+			Screen=="Schedule" && View==1 && Press("HUB") && Screen=="Hub";
+	}
+	const int Viewer=Num(Data,"viewer");
+	const auto* Leadoff=Players.FindByPredicate([Viewer](Obj P){return Num(P,"team")==Viewer && !Flag(P,"active") && BattingOrder(P)==1;});
+	return Screen=="Roster" && Press("Next") && Page==1 && Key(EKeys::PageUp) && Page==0 &&
+		Press("Farm") && View==1 && Leadoff && Press(Str(*Leadoff,"name")) && Player && !Flag(Player,"active") &&
+		Press("Back") && !Detail() && View==1 && Press(">") && Club!=Viewer &&
+		Num(Data,"viewer")==Viewer && Press("My club") && Club==Viewer &&
+		Press("STATS") && Press("OPS") && SortKey=="OPS" && !Ascending &&
+		Press("OPS") && Ascending && Press("Pitching") && SortKey=="K" &&
+		Press(TEXT("Only ")+Abbr(Club)) && ClubOnly && Press("SCHEDULE") && Press("Results") &&
+		Press("Box  >") && Pending.IsValid();
+}
+#endif

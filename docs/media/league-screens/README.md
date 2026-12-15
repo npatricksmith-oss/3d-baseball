@@ -27,6 +27,8 @@ The links below are screenshots. Each filename without `.png` also works as the 
 
 The player shortcut opens the leadoff hitter. The box shortcut opens the latest completed big-league game. To recapture all 21 views, run `client/league.sh hub -BbLeagueShots -RenderOffscreen -ForceRes -unattended -NoSound`. Unreal writes PNGs to `client/Saved/LeagueShots/` and exits.
 
+For a navigation check on the sample, run `client/league.sh roster -BbLeagueCheck -RenderOffscreen -unattended -NoSound`. The development build clicks through paging, a farm player's card, a club change, column sorting, a team filter and the latest box score. Look for `BB_LEAGUE_CHECK passed` and exit status zero. A new league without finals opens the empty results list when asked for a box score.
+
 ## How the data reaches the screen
 
 - The C++ UMG widget in `BbLeagueWidget.cpp` builds Slate controls and polls a worker. `BbLeagueSource.cpp` loads the same Rust library as exhibition play. It releases response bytes with `bb_blob_free` and closes the reader with `bb_league_close`.
