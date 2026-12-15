@@ -93,7 +93,9 @@ pub fn score_play_with_options(play: ev::PlayRecord<'_>, outs_before: u32, optio
             if outs_before < 2 && flyout && !run_ids.is_empty() && evidence.is_none() {
                 // Without the catch's place the scorer cannot tell a sacrifice fly (9.08(d)).
                 Outcome::Undetermined
-            } else if flyout || outs.iter().any(|o| o.runner() == batter && (o.kind() == ev::OutKind::Force || o.kind() == ev::OutKind::Strikeout)) {
+            } else if flyout || outs.iter().any(|o| o.runner() == batter && matches!(o.kind(), ev::OutKind::Force | ev::OutKind::Strikeout | ev::OutKind::Passing)) {
+                // A batter out for passing a preceding runner (5.09(b)(9)) never reached first
+                // safely (9.05(a)(1)), whether the fly was caught after or not.
                 Outcome::Out
             } else if let Some(evidence) = evidence {
                 let award = events.iter().filter_map(|e| e.body_as_runner_advanced()).find(|a| a.runner() == batter && a.cause() == ev::AdvanceCause::Award);

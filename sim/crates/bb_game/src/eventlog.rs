@@ -202,7 +202,7 @@ pub fn write_pitch(w: &mut LogWriter, play: u32, pitcher: u16, rec: &PitchRecord
                     items.push((0.0, EventBody::RunnerAdvanced, x.as_union_value()));
                 }
                 RE::RunnerOut { runner, base, kind } => {
-                    let x = ev::RunnerOut::create(fbb, &ev::RunnerOutArgs { runner: *runner, base: *base, kind: out_kind(*kind), ..Default::default() });
+                    let x = ev::RunnerOut::create(fbb, &ev::RunnerOutArgs { runner: *runner, base: *base, kind: if rules.iter().any(|e| matches!(e, RE::RunnerPassed { runner: r, .. } if r == runner)) { ev::OutKind::Passing } else { out_kind(*kind) }, ..Default::default() });
                     items.push((0.0, EventBody::RunnerOut, x.as_union_value()));
                 }
                 RE::RunScored { runner } => {

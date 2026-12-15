@@ -5,10 +5,10 @@ use super::*;
 #[deprecated(since = "2.0.0", note = "Use associated constants instead. This will no longer be generated in 2021.")]
 pub const ENUM_MIN_OUT_KIND: u8 = 0;
 #[deprecated(since = "2.0.0", note = "Use associated constants instead. This will no longer be generated in 2021.")]
-pub const ENUM_MAX_OUT_KIND: u8 = 9;
+pub const ENUM_MAX_OUT_KIND: u8 = 10;
 #[deprecated(since = "2.0.0", note = "Use associated constants instead. This will no longer be generated in 2021.")]
 #[allow(non_camel_case_types)]
-pub const ENUM_VALUES_OUT_KIND: [OutKind; 10] = [
+pub const ENUM_VALUES_OUT_KIND: [OutKind; 11] = [
   OutKind::Unknown,
   OutKind::Force,
   OutKind::Tag,
@@ -19,6 +19,7 @@ pub const ENUM_VALUES_OUT_KIND: [OutKind; 10] = [
   OutKind::InfieldFly,
   OutKind::RunnerHitByBattedBall,
   OutKind::LeftBaseEarly,
+  OutKind::Passing,
 ];
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Default)]
@@ -36,9 +37,10 @@ impl OutKind {
   pub const InfieldFly: Self = Self(7);
   pub const RunnerHitByBattedBall: Self = Self(8);
   pub const LeftBaseEarly: Self = Self(9);
+  pub const Passing: Self = Self(10);
 
   pub const ENUM_MIN: u8 = 0;
-  pub const ENUM_MAX: u8 = 9;
+  pub const ENUM_MAX: u8 = 10;
   pub const ENUM_VALUES: &'static [Self] = &[
     Self::Unknown,
     Self::Force,
@@ -50,6 +52,7 @@ impl OutKind {
     Self::InfieldFly,
     Self::RunnerHitByBattedBall,
     Self::LeftBaseEarly,
+    Self::Passing,
   ];
   /// Returns the variant's name or "" if unknown.
   pub fn variant_name(self) -> Option<&'static str> {
@@ -64,6 +67,7 @@ impl OutKind {
       Self::InfieldFly => Some("InfieldFly"),
       Self::RunnerHitByBattedBall => Some("RunnerHitByBattedBall"),
       Self::LeftBaseEarly => Some("LeftBaseEarly"),
+      Self::Passing => Some("Passing"),
       _ => None,
     }
   }

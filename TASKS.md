@@ -57,7 +57,6 @@ One `sim/crates/bb_game/src/live.rs` job at a time. Each job gets a ledger row a
 - [~] The client brakes a runner into an uncontested stop, carries a scorer through home and finishes close force slides. The sim still stops the runner at the base. Model the braking distance and slide during the play, including tags short of the bag.
 - [~] First home on a double: wrong mix of doubles, OF pickup 0.45 s early (Q122: OF thread; note §4 on branch gnvdcd).
 - [ ] **Pop-up spin flip** (glove-muffs P3-1): 7 m short.
-- [ ] Scorer: batter out for passing before a fly is caught is scored a single (review 2026-12-03 P2-1); check OBR 9.05, 5.09(b)(9).
 - [ ] Owner's saved plays 65, 67, 68, 156 and "round first on a throw to the cutoff" (observations.md): going halfway on a fly, running through first, rounding first.
 - Waiting for ratings: per-runner caution and speed; τ refit to Statcast 90-ft splits (top speed 8.2 m/s); the left/right home-to-first gap (0.17 s against 0.09 s).
 

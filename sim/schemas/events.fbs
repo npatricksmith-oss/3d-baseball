@@ -56,7 +56,8 @@ enum AdvanceCause : ubyte {
 
 enum OutKind : ubyte {
   Unknown = 0, Force = 1, Tag = 2, FlyOut = 3, Strikeout = 4, Appeal = 5, Interference = 6,
-  InfieldFly = 7, RunnerHitByBattedBall = 8, LeftBaseEarly = 9
+  InfieldFly = 7, RunnerHitByBattedBall = 8, LeftBaseEarly = 9,
+  Passing = 10  // out for passing a preceding runner (OBR 5.09(b)(9)); the engine logs it as Tag + RunnerPassed
 }
 
 enum HitKind : ubyte { Unknown = 0, Single = 1, Double = 2, Triple = 3, HomeRun = 4 }
