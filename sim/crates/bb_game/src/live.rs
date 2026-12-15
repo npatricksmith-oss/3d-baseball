@@ -321,7 +321,9 @@ fn reach_chance(reach: f64, d: f64, toward: f64, side: f64) -> f64 {
         (phi((half - d) / toward) - phi((-half - d) / toward)).max(0.0)
     };
     let k = m::sqrt(3.0) * side;
-    (along(-k) + 4.0 * along(0.0) + along(k)) / 6.0
+    // The two outer points have the same chord (only e² enters). Keep the sum's order.
+    let outer = along(k);
+    (outer + 4.0 * along(0.0) + outer) / 6.0
 }
 
 /// The chance a runner gives a fielder's glove of getting to a point `d` m away when he expects
@@ -755,7 +757,7 @@ impl ContactLook {
         (to.normalized(), sp, sv)
     }
 
-    fn project(self, field: &Field, err: [f64; 4]) -> BallPath {
+    fn projection_start(self, err: [f64; 4]) -> (FlightEnv, BallState) {
         let env = reference_env();
         let (los, sp, sv) = self.scales(self.motion);
         let (mut r, v) = noisy_ball_motion(self.motion, los, sp, sv, err);
@@ -768,7 +770,12 @@ impl ContactLook {
         // the eight error points are this look's own errors, not a different curve).
         let w = self.axis.map_or(w, |axis| axis * w.norm());
         let (r, v) = on_or_above_ground((r, v), self.rolling, env.ball.radius);
-        believed_path(&env, field, BallState { r, v, w }, self.t, AGENT_DT, |_, _| (0.0, 0.0))
+        (env, BallState { r, v, w })
+    }
+
+    fn project(self, field: &Field, err: [f64; 4]) -> BallPath {
+        let (env, ball) = self.projection_start(err);
+        believed_path(&env, field, ball, self.t, AGENT_DT, |_, _| (0.0, 0.0))
     }
 }
 
@@ -5530,7 +5537,11 @@ impl<'a> Sim<'a> {
         core::array::from_fn(|i| {
             let mut error = [0.0; 4];
             error[i / 2] = [-RUNNER_CATCH_READ_POINT, RUNNER_CATCH_READ_POINT][i % 2];
-            self.runner_catch_read(&look.project(self.inp.field, error), look.axis.is_some())
+            // A catch read ends at the first wall or ground touch. No later hop or roll
+            // can change the flight, including the position at that touch.
+            let (env, ball) = look.projection_start(error);
+            let path = believed_path_to_first_bounce(&env, self.inp.field, ball, look.t, AGENT_DT);
+            self.runner_catch_read(&path, look.axis.is_some())
         })
     }
 
@@ -5591,6 +5602,13 @@ impl<'a> Sim<'a> {
             let wall_curve = curve_in(Vec3::new(wall_at.inward.x, wall_at.inward.y, 0.0).normalized(), grow);
             let wall_margin = (clearance + OVER_WALL_REACH_M) / m::sqrt(RUNNER_CATCH_SIGMA_M * RUNNER_CATCH_SIGMA_M + wall_curve * wall_curve);
             let height_margin = (catch_ceiling_at_clearance(clearance) - b.z) / RUNNER_CATCH_SIGMA_M;
+            // The final score is capped by height and wall position. Ties keep the
+            // earlier catch, so only test the fielders if this point can improve it.
+            let cap = phi(height_margin.min(wall_margin));
+            if cap <= best.map_or(0.0, |read| read.score) {
+                t += DT;
+                continue;
+            }
             let mut horizontal = 0.0f64;
             for (i, fd) in self.f.iter().enumerate() {
                 let to = Vec3::new(b.x - fd.pos.x, b.y - fd.pos.y, 0.0);
@@ -5606,8 +5624,11 @@ impl<'a> Sim<'a> {
                 let toward = curve_in(u, grow);
                 let side = curve_in(Vec3::new(-u.y, u.x, 0.0), grow);
                 horizontal = horizontal.max(runner_reach_chance(typical, d, m::sqrt(RUNNER_CATCH_SIGMA_M * RUNNER_CATCH_SIGMA_M + run_spread * run_spread + toward * toward), side, dt <= DIVE_LUNGE_S && b.z <= DIVE_MAX_Z));
+                if horizontal >= cap {
+                    break;
+                }
             }
-            let score = horizontal.min(phi(height_margin.min(wall_margin)));
+            let score = horizontal.min(cap);
             if score > 0.0 && best.is_none_or(|read| score > read.score) {
                 best = Some(CatchRead { score, t, at: Vec3::new(b.x, b.y, 0.0) });
             }
@@ -20342,6 +20363,33 @@ mod tests {
         }).expect("a point just in front of the center-field fence");
         assert!(score(&mut sim, 60.0, 2.85) < 0.1);
         assert!(score(&mut sim, fence_y, 2.85) > 0.65);
+    }
+
+    #[test]
+    fn runner_catch_reads_match_full_paths() {
+        let fx = fixture(&[]);
+        let inp = input(&fx, Vec::new());
+        let mut st = fx.st.clone();
+        let sim = new_sim(&inp, &mut st);
+        for v in [Vec3::new(0.0, 24.0, 14.0), Vec3::new(0.0, 43.0, 21.0), Vec3::new(-28.0, 15.0, 5.0)] {
+            let look = ContactLook {
+                motion: (Vec3::new(0.0, 15.0, 4.0), v),
+                from: base_pos(1),
+                t: sim.t,
+                view: RUNNER_READ_DELAY_S,
+                contact_since: Some(RUNNER_READ_DELAY_S),
+                rolling: false,
+                seen: None,
+                axis: None,
+                err: [0.0; 4],
+            };
+            for (i, read) in sim.runner_catch_paths(look).into_iter().enumerate() {
+                let mut err = [0.0; 4];
+                err[i / 2] = [-RUNNER_CATCH_READ_POINT, RUNNER_CATCH_READ_POINT][i % 2];
+                let full = look.project(inp.field, err);
+                assert_eq!(read, sim.runner_catch_read(&full, false));
+            }
+        }
     }
 
     #[test]
