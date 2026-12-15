@@ -4256,9 +4256,9 @@ fn run_gap(field: &Field, fd: &Fielder, goal: Vec3, t: f64, reach: f64) -> f64 {
         if reached || tt >= t - 1e-12 {
             return left - reach;
         }
-        return closed_gap(pos, vel, &fd.a, goal, t - tt, reach);
+        return closed_gap(pos, vel, &fd.a, goal, reach)(t - tt);
     }
-    closed_gap(fd.pos, fd.vel, &fd.a, goal, t, reach)
+    closed_gap(fd.pos, fd.vel, &fd.a, goal, reach)(t)
 }
 
 /// The walls in a fielder's movement step (agent-models §5.3): he sees the wall and never comes
@@ -4314,11 +4314,14 @@ fn step_short(field: &Field, fd: &Fielder, goal: Vec3, reach: f64, t: f64) -> (f
 /// Whether [`run_gap`] steps the movement for this run (and [`wall_delay`] adds nothing: the
 /// walls are in the step): within `STEP_REACH_M`, moving.
 fn stepped_reach(fd: &Fielder, goal: Vec3) -> bool {
-    m::hypot(goal.x - fd.pos.x, goal.y - fd.pos.y) < STEP_REACH_M && fd.vel.norm() > 1e-6
+    let (dx, dy) = (goal.x - fd.pos.x, goal.y - fd.pos.y);
+    dx.abs() < STEP_REACH_M && dy.abs() < STEP_REACH_M
+        && fd.vel.norm() > 1e-6 && m::hypot(dx, dy) < STEP_REACH_M
 }
 
 /// [`run_gap`]'s closed form, from a body at `pos` moving `vel` with abilities `a`.
-fn closed_gap(pos: Vec3, vel: Vec3, a: &FielderAttrs, goal: Vec3, t: f64, reach: f64) -> f64 {
+/// Resolve the motion in the goal's frame once for all trial times in a run-time search.
+fn closed_gap(pos: Vec3, vel: Vec3, a: &FielderAttrs, goal: Vec3, reach: f64) -> impl Fn(f64) -> f64 {
     let to = Vec3::new(goal.x - pos.x, goal.y - pos.y, 0.0);
     let d = to.norm();
     let (u, w) = if d < 1e-9 { (0.0, vel.norm()) } else {
@@ -4327,32 +4330,34 @@ fn closed_gap(pos: Vec3, vel: Vec3, a: &FielderAttrs, goal: Vec3, t: f64, reach:
     };
     let vmax = if d < 1e-9 { a.speed } else { a.speed - back_loss(a, pos, to * (1.0 / d)) };
     let (tau, a1) = (a.tau_a, a.a_lat);
-    if w < 1e-6 {
-        return d - reach - run_dist_from(t, u, vmax, tau);
-    }
     let speed = vel.norm();
-    if speed > 1e-6 && speed <= STOP_REVERSE_MPS && u < STOP_REVERSE_COS * speed {
-        let t_stop = speed / BRAKE;
-        if t <= t_stop {
-            let p = pos + vel * (t - 0.5 * BRAKE * t * t / speed);
-            return m::hypot(goal.x - p.x, goal.y - p.y) - reach;
+    move |t| {
+        if w < 1e-6 {
+            return d - reach - run_dist_from(t, u, vmax, tau);
         }
-        let p = pos + vel * (0.5 * t_stop);
-        return m::hypot(goal.x - p.x, goal.y - p.y) - reach - run_dist_from(t - t_stop, 0.0, vmax, tau);
+        if speed > 1e-6 && speed <= STOP_REVERSE_MPS && u < STOP_REVERSE_COS * speed {
+            let t_stop = speed / BRAKE;
+            if t <= t_stop {
+                let p = pos + vel * (t - 0.5 * BRAKE * t * t / speed);
+                return m::hypot(goal.x - p.x, goal.y - p.y) - reach;
+            }
+            let p = pos + vel * (0.5 * t_stop);
+            return m::hypot(goal.x - p.x, goal.y - p.y) - reach - run_dist_from(t - t_stop, 0.0, vmax, tau);
+        }
+        // Toward the goal during the turn: u + a1·t, held at top speed once reached.
+        let toward = |t: f64| {
+            let t_cap = if u < vmax { (vmax - u) / a1 } else { 0.0 };
+            if t <= t_cap { u * t + 0.5 * a1 * t * t } else { u * t_cap + 0.5 * a1 * t_cap * t_cap + vmax.max(u) * (t - t_cap) }
+        };
+        let t_turn = w / BRAKE;
+        if t <= t_turn {
+            let across = w * t - 0.5 * BRAKE * t * t;
+            return m::hypot((d - toward(t)).max(0.0), across) - reach;
+        }
+        let u_end = (u + a1 * t_turn).min(vmax.max(u));
+        let left = m::hypot((d - toward(t_turn)).max(0.0), w * w / (2.0 * BRAKE));
+        left - reach - run_dist_from(t - t_turn, u_end, vmax, tau)
     }
-    // Toward the goal during the turn: u + a1·t, held at top speed once reached.
-    let toward = |t: f64| {
-        let t_cap = if u < vmax { (vmax - u) / a1 } else { 0.0 };
-        if t <= t_cap { u * t + 0.5 * a1 * t * t } else { u * t_cap + 0.5 * a1 * t_cap * t_cap + vmax.max(u) * (t - t_cap) }
-    };
-    let t_turn = w / BRAKE;
-    if t <= t_turn {
-        let across = w * t - 0.5 * BRAKE * t * t;
-        return m::hypot((d - toward(t)).max(0.0), across) - reach;
-    }
-    let u_end = (u + a1 * t_turn).min(vmax.max(u));
-    let left = m::hypot((d - toward(t_turn)).max(0.0), w * w / (2.0 * BRAKE));
-    left - reach - run_dist_from(t - t_turn, u_end, vmax, tau)
 }
 
 /// Straight back starts this far off the line from home through him, and the full loss is
@@ -4399,6 +4404,12 @@ fn wall_delay(field: &Field, fd: &Fielder, goal: Vec3, reach: f64) -> f64 {
     }
     let dir = to * (1.0 / d);
     let stand = Vec3::new(goal.x - dir.x * reach, goal.y - dir.y * reach, 0.0);
+    // Even a head-on run at top speed cannot cost time this far from a wall.
+    // Allow for rounding in the dot product of the two unit vectors.
+    let clear = field.clearance_at_least(stand.x, stand.y, BODY_R, BODY_R);
+    if fd.a.speed * fd.a.speed * (1.0 + 1e-9) < WALL_CONTACT_SPEED_MPS * WALL_CONTACT_SPEED_MPS + 2.0 * BRAKE * clear {
+        return 0.0;
+    }
     let w = field.body_clearance(stand.x, stand.y, BODY_R);
     let cos = -dir.dot(w.inward);
     if cos <= 0.0 {
@@ -4423,6 +4434,12 @@ fn catch_ceiling(field: &Field, p: Vec3) -> f64 {
     catch_ceiling_at_clearance(field.body_clearance(p.x, p.y, 0.0).dist)
 }
 
+/// Height and reach over a wall depend on the same clearance, for all nine gloves.
+fn catch_limit(field: &Field, b: Vec3) -> Option<f64> {
+    let clearance = field.body_clearance(b.x, b.y, 0.0).dist;
+    (-clearance - OVER_WALL_REACH_M <= 0.0).then(|| catch_ceiling_at_clearance(clearance))
+}
+
 fn catch_ceiling_at_clearance(clearance: f64) -> f64 {
     if clearance < WALL_CATCH_ZONE_M { WALL_CATCH_MAX_Z } else { CATCH_MAX_Z }
 }
@@ -4434,29 +4451,38 @@ fn catch_ceiling_at_clearance(clearance: f64) -> f64 {
 /// goal (he can be within reach, run on, and come back), so the first three seconds are
 /// scanned at `RUN_SCAN_S` before the bracket doubles (Codex tracking-read review P2-3).
 fn run_time_to(field: &Field, fd: &Fielder, goal: Vec3, reach: f64) -> f64 {
-    const RUN_SCAN_S: f64 = 0.05;
-    if run_gap(field, fd, goal, 0.0, reach) <= 0.0 {
+    let gap = closed_gap(fd.pos, fd.vel, &fd.a, goal, reach);
+    if gap(0.0) <= 0.0 {
         return 0.0;
     }
-    // A short run from motion: the first tick he is within reach, stepped.
-    if stepped_reach(fd, goal) {
-        let (tt, _, _, reached) = step_short(field, fd, goal, reach, STEP_REACH_CAP_S);
-        if reached {
-            return tt;
-        }
+    if !stepped_reach(fd, goal) {
+        return first_reach(|t| gap(t) > 0.0);
     }
+    // Every trial of a short run steps the same ticks. If none reaches the goal,
+    // all earlier samples missed and later trials share this exact end state.
+    let (tt, pos, vel, reached) = step_short(field, fd, goal, reach, STEP_REACH_CAP_S);
+    if reached {
+        return tt;
+    }
+    let after = closed_gap(pos, vel, &fd.a, goal, reach);
+    first_reach(|t| tt >= t - 1e-12 || after(t - tt) > 0.0)
+}
+
+/// Keep the scan and bisection on the original time grid even after a stepped start.
+fn first_reach(short: impl Fn(f64) -> bool) -> f64 {
+    const RUN_SCAN_S: f64 = 0.05;
     let (mut lo, mut hi) = (0.0, RUN_SCAN_S);
-    while run_gap(field, fd, goal, hi, reach) > 0.0 && hi < 3.0 {
+    while short(hi) && hi < 3.0 {
         lo = hi;
         hi += RUN_SCAN_S;
     }
-    while run_gap(field, fd, goal, hi, reach) > 0.0 && hi < 120.0 {
+    while short(hi) && hi < 120.0 {
         lo = hi;
         hi *= 2.0;
     }
     for _ in 0..40 {
         let mid = 0.5 * (lo + hi);
-        if run_gap(field, fd, goal, mid, reach) > 0.0 { lo = mid } else { hi = mid }
+        if short(mid) { lo = mid } else { hi = mid }
     }
     hi
 }
@@ -6089,7 +6115,8 @@ impl<'a> Sim<'a> {
                 }
                 // Players see the walls: no intercept past a wall, beyond his reach over it
                 // (Gemini play-area review P2-3).
-                if b.z > catch_ceiling(self.inp.field, b) || t < start || beyond_reach_over_wall(self.inp.field, b) > 0.0 {
+                if t < start || b.z > WALL_CATCH_MAX_Z || g > dive_extra
+                    || catch_limit(self.inp.field, b).is_none_or(|limit| b.z > limit) {
                     continue;
                 }
                 // Head for the ball's line itself, not the edge of reach.
@@ -6416,7 +6443,7 @@ impl<'a> Sim<'a> {
             let p = Vec3::new(b.x, b.y, 0.0);
             let each = (1..=4u8).filter(|&k| bases & 1 << k != 0);
             let passed = !first && coming && ball_passed_him(st.pos, p, bv);
-            let ok = !passed && b.z <= catch_ceiling(field, b) && beyond_reach_over_wall(field, b) <= 0.0;
+            let ok = !passed && catch_limit(field, b).is_some_and(|limit| b.z <= limit);
             // No take here can beat the best so far if even arriving set it would not (the throw's
             // length alone): skip the reach estimate.
             let hopeless = !first && best.is_some_and(|bb| t + each.clone().map(|k| (base_pos(k) - p).norm() / arm).fold(f64::INFINITY, f64::min) >= bb.0 - APPROACH_GAIN_S);
@@ -8917,7 +8944,7 @@ impl<'a> Sim<'a> {
         let zmax_at = |p: Vec3| catch_ceiling(field, p);
         // A force at second still to be made: a feed there is a double-play pivot (§5.5).
         let force_at_second = self.force_pending_at_second();
-        let zmax = zmax_at(b);
+        let Some(zmax) = catch_limit(field, b) else { return };
         // The receiver's stretch at his bag (agent-models §5.8): the bag and how far from it
         // his glove now reaches.
         let bag_stretch = self.bag_stretch();
@@ -8959,12 +8986,6 @@ impl<'a> Sim<'a> {
             // Gathering a ball (agent-models §5.2), he takes it only once his glove meets it
             // gently: his motion against the ball's no more than the gather's speed.
             if receiver.is_none() && fd.gather.is_some() && fd.gather_away == Some(true) && gather_closing(fd.pos, fd.vel, b, bv) > GATHER_MPS + GATHER_TOL_MPS {
-                continue;
-            }
-            // Nobody gets the glove farther past a wall than [`OVER_WALL_REACH_M`], standing,
-            // stretching or diving: his body stops at the wall and cannot go through it. The
-            // same limit the plan uses (`beyond_reach_over_wall`).
-            if beyond_reach_over_wall(self.inp.field, b) > 0.0 {
                 continue;
             }
             let horiz = m::hypot(b.x - fd.pos.x, b.y - fd.pos.y);
@@ -14841,6 +14862,38 @@ mod tests {
         }
         let (t_int, _) = sim.intercept(SS, &path);
         assert!(first.is_finite() && (t_int - first).abs() <= 0.03, "scan {t_int:.3} s, fine search {first:.3} s");
+    }
+
+    #[test]
+    fn run_time_matches_repeating_the_run_for_every_trial() {
+        let fx = fixture(&[]);
+        let inp = input(&fx, Vec::new());
+        let mut st = fx.st.clone();
+        let mut sim = new_sim(&inp, &mut st);
+        let fd = &mut sim.f[CF];
+        for y in [60.0, fx.field.fence_at(0.0) - BODY_R] {
+            fd.pos = Vec3::new(0.0, y, 0.0);
+            for vel in [Vec3::ZERO, Vec3::X * 5.0, Vec3::Y * -7.0, Vec3::new(1.0, 2.0, 0.0)] {
+                fd.vel = vel;
+                for d in [0.0, 0.5, 3.0, STEP_REACH_M, 25.0] {
+                    let goal = fd.pos + Vec3::Y * d;
+                    for reach in [0.0, REACH * 0.7] {
+                        let short = |t| run_gap(inp.field, fd, goal, t, reach) > 0.0;
+                        // A successful short run returns its first whole tick directly.
+                        // Only a miss at the cap goes on to the repeated trial search.
+                        let expected = if !short(0.0) {
+                            0.0
+                        } else if stepped_reach(fd, goal) {
+                            let (tt, _, _, reached) = step_short(inp.field, fd, goal, reach, STEP_REACH_CAP_S);
+                            if reached { tt } else { first_reach(short) }
+                        } else {
+                            first_reach(short)
+                        };
+                        assert_eq!(run_time_to(inp.field, fd, goal, reach), expected, "{y} {vel:?} {d} {reach}");
+                    }
+                }
+            }
+        }
     }
 
     // Gemini play-area recheck P2-1. A fielder sees the wall and knows he must slow for it
