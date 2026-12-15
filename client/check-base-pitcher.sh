@@ -6,6 +6,7 @@
 #    ball where it drew it, skinned here: the ball in the throwing hand's fingers from the
 #    hands' break to release, the thumb on it at release;
 #  - a movie of the right-hander's strip (Saved/Logs/BasePitcher-*.mp4).
+#  - automatic LOD selection in the normal TV view, without the strip's LOD0 override.
 # Every check runs; the summary at the end says which failed.
 #
 # Needs UE_ROOT (or ~/UnrealEngine/5.8.4), Python 3 with NumPy and SciPy, and out/pitcher from
@@ -58,6 +59,20 @@ for hand in right left; do
   if [[ $hand == right ]]; then python3 Build/BasePitcher/encode.py "$marker" Saved/Shots "${log%.log}.mp4" || echo "(no movie)"; fi
   rm -f "$marker"
 done
+tv_lod() {
+  local log="$here/Saved/Logs/BasePitcher-tv-$(date +%s).log"
+  ./run.sh 7 -BbBasePitcher -BbStagingLog -RenderOffscreen -unattended -NoSound \
+    -benchmark -fps=60 -BbBenchSeconds=1.5 -abslog="$log" || return 1
+  python3 - "$log" <<'PY'
+import re, sys
+from pathlib import Path
+levels = re.findall(r'BB_BASE05 lod=(\d+)', Path(sys.argv[1]).read_text(errors='replace'))
+# Allow for the render thread's first few frames before the screen size reaches the skin.
+if len(levels) < 30 or set(levels[-30:]) != {'2'}:
+    sys.exit('Expected stable LOD2 on the TV camera. Inspect ' + sys.argv[1])
+PY
+}
+check "TV camera selects LOD2" tv_lod
 if ((${#failed[@]})); then
   printf 'FAILED: %s\n' "${failed[@]}"
   exit 1

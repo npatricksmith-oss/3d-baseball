@@ -75,6 +75,10 @@ data.set_editor_property('normal_import_method', ue.FBXNormalImportMethod.FBXNIM
 mesh = ingest('BASE05.fbx', ui)
 if not isinstance(mesh, ue.SkeletalMesh):
     raise RuntimeError('Expected a skeletal mesh')
+# No physics asset. The bind only spans -13..25 cm along the stride (local Y),
+# but the seed 7 delivery spans -75..119. Extend just that axis before scaling.
+mesh.set_editor_property('negative_bounds_extension', ue.Vector(0, 60, 0))
+mesh.set_editor_property('positive_bounds_extension', ue.Vector(0, 90, 0))
 atlas = ingest('Larks.png')
 key = dest + '/M_Larks'
 if assets.does_asset_exist(key):

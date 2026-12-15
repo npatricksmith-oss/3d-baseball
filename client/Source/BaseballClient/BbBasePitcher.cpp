@@ -83,10 +83,13 @@ bool ABbFigure::InitBasePitcher()
 
 	BaseSkin = NewObject<UPoseableMeshComponent>(this);
 	BaseSkin->SetupAttachment(Driver);
+	// The hidden mannequin supplies the pose, but its LOD thresholds are unrelated.
+	BaseSkin->bSyncAttachParentLOD = false;
 	BaseSkin->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 	BaseSkin->SetSkinnedAssetAndUpdate(Asset, true);
 	BaseSkin->SetMaterial(0, Cloth);
-	BaseSkin->SetBoundsScale(2.5f);
+	// import_base.py already allows for the stride along the skin's local Y.
+	BaseSkin->SetBoundsScale(1.2f);
 	// The strip's grip audit skins the original vertices. Forced LODs are one-based.
 	if (FParse::Param(FCommandLine::Get(), TEXT("BbPitchStrip")))
 		BaseSkin->SetForcedLOD(1);
