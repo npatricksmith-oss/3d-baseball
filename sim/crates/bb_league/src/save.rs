@@ -1,0 +1,2110 @@
+//! A league save: one SQLite file (league-spec §9, L21; build step B2, first part).
+//!
+//! **What this part does.** A league is written to a `.bbl` file when it is made. Each league
+//! day, regular season or playoff, is played in memory and then written in one transaction
+//! (§9.5): the day's results, every game's event log (compressed), the playoff state, the
+//! league's position and the day's digest. A crash before the commit leaves the day before
+//! intact, and the lost day plays again the same way. Opening a file checks it and resumes at
+//! the last committed day (§9.6).
+//!
+//! **Truth is stored; what follows from truth is derived** (§9.1, D9). Stored: the seed and
+//! sizes, clubs, every player's truth (the canonical bytes the digests hash), who is on which
+//! club, each club's lineup and rotation, the schedule, the results and logs, the playoff
+//! series. Rebuilt on open from the results and the logs: records, head-to-head wins, season
+//! lines and each club's turn in its rotation.
+//!
+//! **The digest chain** (§9.8): `chain(day) = BLAKE3(chain(day before) ‖ day ‖ each game of
+//! the day in id order: every field of its result row ‖ playoff stage ‖ champion)`. Two runs
+//! agree until the first day that differs, and a result row changed in any field breaks its
+//! day's link.
+//!
+//! **The seal.** Every commit also stores one digest for each table that is not a result, a
+//! log or a chain link (the `seal` table; a finished season's schedule, playoff series and
+//! trades are sealed once, together). [`Save::verify`] makes the digests again: a table
+//! changed outside the game is named.
+//!
+//! **A failed write can be done again.** Every write ([`Save::advance_day`],
+//! [`Save::offseason`], [`Save::swap_levels`], [`Save::trade`]) is done on a copy of the
+//! league, and the caller's league becomes the copy only after the commit. When a write
+//! fails, the file and the league in memory are both as they were, and the same call can be
+//! made again.
+//!
+//! **Many seasons** (B3). Schedule, result, log, playoff and day rows are keyed by season, and
+//! old seasons stay in the file. The offseason is one commit ([`Save::offseason`]): the
+//! finished season's summary, each player's new attributes, the new players, who left, the
+//! rosters and the next schedule. A season's "day 0" link in the chain is the digest of the
+//! players it starts with.
+//!
+//! **Not here yet** (later parts of B2 and later steps): transactions, load records, belief
+//! tables and the `cache_*` tables (nothing of them exists); the live-game checkpoint (§9.7:
+//! the game's `SaveState` is PLAN M6 work); migrations (there is one schema version); the
+//! test that kills the process in a write (a write that fails is tested).
+
+use crate::bootstrap::Person;
+use crate::codec::{Dec, DecodeError};
+use crate::farm::{Farm, MoveError};
+use crate::lineup::Lineup;
+use crate::player::{Enc, PlayerId, TeamId};
+use crate::offseason::{OffConfig, OffError, OffseasonReport, SeasonSummary};
+use crate::schedule::{Schedule, ScheduledGame, Series, game_season, is_farm, is_playoff};
+use crate::season::{ClubRecord, DayError, GameRecord, League, Playoffs, PlayoffSeries, Stats};
+use crate::stream::Seeds;
+use crate::teams::Team;
+use rusqlite::{Connection, OpenFlags, OptionalExtension, TransactionBehavior, params};
+use std::collections::BTreeMap;
+use std::path::Path;
+
+/// "BBLG": marks a file as a league save (`PRAGMA application_id`).
+pub const APPLICATION_ID: i32 = 0x4242_4C47;
+/// The table layout's version (`PRAGMA user_version`, `meta.schema_version`).
+pub const SCHEMA_VERSION: i32 = 1;
+/// zstd level of a stored event log [E].
+pub const LOG_ZSTD_LEVEL: i32 = 9;
+
+#[derive(Debug)]
+pub enum SaveError {
+    Sqlite(rusqlite::Error),
+    Io(std::io::Error),
+    /// The file is not a league save.
+    NotALeagueFile,
+    /// The save was made by a newer build.
+    NewerSchema { found: i32, supported: i32 },
+    /// The save is older and there is no migration for it.
+    NeedsMigration { found: i32 },
+    /// The file is a league save but its contents do not hold together.
+    Damaged(String),
+    /// A league can be put in a new file only before its first game.
+    NotAtTheStart,
+    /// The offseason was refused; nothing was written.
+    Offseason(OffError),
+    /// The day could not be played; nothing was written.
+    Day(DayError),
+}
+
+impl From<rusqlite::Error> for SaveError {
+    fn from(e: rusqlite::Error) -> Self {
+        SaveError::Sqlite(e)
+    }
+}
+impl From<std::io::Error> for SaveError {
+    fn from(e: std::io::Error) -> Self {
+        SaveError::Io(e)
+    }
+}
+impl From<DecodeError> for SaveError {
+    fn from(e: DecodeError) -> Self {
+        SaveError::Damaged(e.0.to_string())
+    }
+}
+
+impl core::fmt::Display for SaveError {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        match self {
+            SaveError::Sqlite(e) => write!(f, "the save file could not be read or written: {e}"),
+            SaveError::Io(e) => write!(f, "file error: {e}"),
+            SaveError::NotALeagueFile => write!(f, "this file is not a league save"),
+            SaveError::NewerSchema { found, supported } => write!(f, "this save is from a newer version (layout {found}; this build reads up to {supported})"),
+            SaveError::NeedsMigration { found } => write!(f, "this save has the old layout {found} and must be migrated"),
+            SaveError::Damaged(why) => write!(f, "this save is damaged: {why}"),
+            SaveError::NotAtTheStart => write!(f, "a league can be put in a new file only before its first game"),
+            SaveError::Offseason(e) => write!(f, "the offseason was refused and nothing was written: {e:?}"),
+            SaveError::Day(e) => write!(f, "the day could not be played and nothing was written: {e:?}"),
+        }
+    }
+}
+
+const SCHEMA: &str = "
+CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL) WITHOUT ROWID;
+CREATE TABLE schema_migrations (version INTEGER PRIMARY KEY, applied TEXT NOT NULL);
+CREATE TABLE save_log (id INTEGER PRIMARY KEY AUTOINCREMENT, at TEXT NOT NULL, what TEXT NOT NULL);
+CREATE TABLE league_config (key TEXT PRIMARY KEY, value INTEGER NOT NULL) WITHOUT ROWID;
+CREATE TABLE league_state (
+    id INTEGER PRIMARY KEY CHECK (id = 1),
+    season INTEGER NOT NULL,
+    day INTEGER NOT NULL,
+    playoff_stage INTEGER NOT NULL,
+    playoff_round_start INTEGER NOT NULL,
+    champion INTEGER,
+    next_player_id INTEGER NOT NULL
+);
+CREATE TABLE team (
+    id INTEGER PRIMARY KEY,
+    city TEXT NOT NULL,
+    nickname TEXT NOT NULL,
+    abbr TEXT NOT NULL UNIQUE,
+    league INTEGER NOT NULL,
+    division INTEGER NOT NULL,
+    rival INTEGER NOT NULL REFERENCES team(id) DEFERRABLE INITIALLY DEFERRED
+);
+CREATE TABLE player (
+    id INTEGER PRIMARY KEY,
+    role INTEGER NOT NULL,
+    given TEXT NOT NULL,
+    family TEXT NOT NULL,
+    class_season INTEGER NOT NULL,
+    draft_age INTEGER NOT NULL,
+    identity BLOB NOT NULL,
+    left_season INTEGER
+);
+CREATE TABLE player_blueprint (player_id INTEGER PRIMARY KEY REFERENCES player(id), blueprint BLOB NOT NULL);
+CREATE TABLE player_attr (player_id INTEGER PRIMARY KEY REFERENCES player(id), attrs BLOB NOT NULL);
+CREATE TABLE roster_slot (
+    player_id INTEGER PRIMARY KEY REFERENCES player(id),
+    team_id INTEGER REFERENCES team(id),
+    level TEXT NOT NULL CHECK (level IN ('active', 'farm', 'pool')),
+    ord INTEGER NOT NULL,
+    return_day INTEGER
+);
+CREATE TABLE team_orders (team_id INTEGER PRIMARY KEY REFERENCES team(id), orders BLOB NOT NULL, farm_orders BLOB NOT NULL);
+CREATE TABLE schedule_series (
+    season INTEGER NOT NULL,
+    id INTEGER NOT NULL,
+    round INTEGER NOT NULL,
+    home INTEGER NOT NULL REFERENCES team(id),
+    away INTEGER NOT NULL REFERENCES team(id),
+    games INTEGER NOT NULL,
+    first_day INTEGER NOT NULL,
+    PRIMARY KEY (season, id)
+);
+CREATE TABLE schedule_game (
+    season INTEGER NOT NULL,
+    game_id INTEGER NOT NULL,
+    day INTEGER NOT NULL,
+    home INTEGER NOT NULL REFERENCES team(id),
+    away INTEGER NOT NULL REFERENCES team(id),
+    series_id INTEGER NOT NULL,
+    PRIMARY KEY (season, game_id),
+    FOREIGN KEY (season, series_id) REFERENCES schedule_series(season, id)
+);
+CREATE TABLE schedule_info (season INTEGER NOT NULL, farm INTEGER NOT NULL, days INTEGER NOT NULL, rounds INTEGER NOT NULL, attempt INTEGER NOT NULL, PRIMARY KEY (season, farm));
+CREATE TABLE playoff_series (
+    season INTEGER NOT NULL,
+    ord INTEGER NOT NULL,
+    name TEXT NOT NULL,
+    high INTEGER NOT NULL REFERENCES team(id),
+    low INTEGER NOT NULL REFERENCES team(id),
+    best_of INTEGER NOT NULL,
+    wins_high INTEGER NOT NULL,
+    wins_low INTEGER NOT NULL,
+    games TEXT NOT NULL,
+    PRIMARY KEY (season, ord)
+);
+CREATE TABLE game_result (
+    season INTEGER NOT NULL,
+    game_id INTEGER NOT NULL,
+    day INTEGER NOT NULL,
+    home INTEGER NOT NULL REFERENCES team(id),
+    away INTEGER NOT NULL REFERENCES team(id),
+    runs_away INTEGER NOT NULL,
+    runs_home INTEGER NOT NULL,
+    innings INTEGER NOT NULL,
+    starter_away INTEGER NOT NULL REFERENCES player(id),
+    starter_home INTEGER NOT NULL REFERENCES player(id),
+    playoff INTEGER NOT NULL,
+    digest BLOB NOT NULL,
+    log_bytes INTEGER NOT NULL,
+    PRIMARY KEY (season, game_id)
+);
+CREATE TABLE game_log (
+    season INTEGER NOT NULL,
+    game_id INTEGER NOT NULL,
+    log BLOB NOT NULL,
+    PRIMARY KEY (season, game_id),
+    FOREIGN KEY (season, game_id) REFERENCES game_result(season, game_id)
+);
+CREATE TABLE day_commit (season INTEGER NOT NULL, day INTEGER NOT NULL, digest BLOB NOT NULL, chain BLOB NOT NULL, PRIMARY KEY (season, day));
+CREATE TABLE season_history (season INTEGER PRIMARY KEY, summary BLOB NOT NULL);
+CREATE TABLE contract (
+    player_id INTEGER PRIMARY KEY REFERENCES player(id),
+    salary INTEGER NOT NULL,
+    first_season INTEGER NOT NULL,
+    years INTEGER NOT NULL,
+    rookie INTEGER NOT NULL,
+    clock_start_season INTEGER
+) WITHOUT ROWID;
+CREATE TABLE dead_money (team_id INTEGER NOT NULL REFERENCES team(id), season INTEGER NOT NULL, amount INTEGER NOT NULL, PRIMARY KEY (team_id, season)) WITHOUT ROWID;
+CREATE TABLE pool_ask (player_id INTEGER PRIMARY KEY REFERENCES player(id), ask INTEGER NOT NULL) WITHOUT ROWID;
+CREATE TABLE trade (season INTEGER NOT NULL, ord INTEGER NOT NULL, day INTEGER NOT NULL, team_a INTEGER NOT NULL, team_b INTEGER NOT NULL, a_gives TEXT NOT NULL, b_gives TEXT NOT NULL, cut TEXT NOT NULL, signed TEXT NOT NULL, PRIMARY KEY (season, ord)) WITHOUT ROWID;
+CREATE TABLE gm_state (team_id INTEGER PRIMARY KEY REFERENCES team(id), personality INTEGER NOT NULL, mode INTEGER NOT NULL) WITHOUT ROWID;
+-- League-spec section 8: each player's playing time before the present season, in thousandths of a full
+-- season. A scouting report is derived from it; no report is stored.
+CREATE TABLE exposure (player_id INTEGER PRIMARY KEY REFERENCES player(id), farm INTEGER NOT NULL, big INTEGER NOT NULL) WITHOUT ROWID;
+-- One digest for each sealed table (its name), and one for each finished season's schedule, playoff
+-- series and trades ('season N'). Written by every commit; checked by verify.
+CREATE TABLE seal (part TEXT PRIMARY KEY, digest BLOB NOT NULL) WITHOUT ROWID;
+-- B8: the history pages (league-spec §2.4 item 3). A finished big-league season of a player
+-- (`line`: his batting, pitching and fielding numbers), the awards, the Hall of Fame.
+CREATE TABLE career_line (player_id INTEGER NOT NULL REFERENCES player(id), season INTEGER NOT NULL, team INTEGER NOT NULL, line BLOB NOT NULL, score INTEGER NOT NULL, PRIMARY KEY (player_id, season)) WITHOUT ROWID;
+CREATE TABLE award (season INTEGER NOT NULL, league INTEGER NOT NULL, kind INTEGER NOT NULL, role INTEGER NOT NULL, player_id INTEGER NOT NULL REFERENCES player(id), team INTEGER NOT NULL, score INTEGER NOT NULL, PRIMARY KEY (season, league, kind, role)) WITHOUT ROWID;
+CREATE TABLE hall_of_fame (player_id INTEGER PRIMARY KEY REFERENCES player(id), inducted INTEGER NOT NULL, seasons INTEGER NOT NULL, score INTEGER NOT NULL) WITHOUT ROWID;
+";
+
+/// Farm series ids in a save start here (a season has far fewer big-league series).
+const FARM_SERIES_ID_BASE: u32 = 100_000;
+
+/// The sealed tables: every row of each is in the table's digest.
+const SEALED_WHOLE: [&str; 17] = ["league_config", "league_state", "team", "player", "player_blueprint", "player_attr", "roster_slot", "team_orders", "season_history", "contract", "dead_money", "pool_ask", "gm_state", "exposure", "career_line", "award", "hall_of_fame"];
+/// The sealed tables whose rows belong to a season (`season` is their first column). The
+/// current season's rows are sealed table by table; a finished season's rows are sealed
+/// together, once, when its offseason is committed.
+const SEALED_BY_SEASON: [&str; 5] = ["schedule_series", "schedule_game", "schedule_info", "playoff_series", "trade"];
+
+
+/// The tables of the full-state digest, in hashing order (§9.8 item 1: every table but
+/// `meta`, `schema_migrations` and `save_log`).
+const DIGEST_TABLES: [&str; 26] =
+    ["league_config", "league_state", "team", "player", "player_blueprint", "player_attr", "roster_slot", "team_orders", "schedule_series", "schedule_game", "schedule_info", "playoff_series", "game_result", "game_log", "day_commit", "season_history", "contract", "dead_money", "pool_ask", "gm_state", "trade", "exposure", "career_line", "award", "hall_of_fame", "seal"];
+
+/// An open league save.
+pub struct Save {
+    conn: Connection,
+    /// The digest chain at the last committed day (zeros before the first).
+    chain: [u8; 32],
+}
+
+/// What `verify` found (§9.10 item 2).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct VerifyReport {
+    pub games: u32,
+    pub days: u32,
+    pub log_bytes_raw: u64,
+    pub log_bytes_stored: u64,
+    /// Every fault found; empty when the save is good.
+    pub faults: Vec<String>,
+}
+
+fn lineup_bytes(l: &Lineup) -> Vec<u8> {
+    let mut e = Enc::new();
+    l.field.iter().for_each(|id| e.u32(*id));
+    e.u32(l.dh);
+    l.order.iter().for_each(|id| e.u32(*id));
+    e.u32(l.rotation.len() as u32);
+    l.rotation.iter().for_each(|id| e.u32(*id));
+    e.u32(l.numbers.len() as u32);
+    for (id, n) in &l.numbers {
+        e.u32(*id);
+        e.u8(*n);
+    }
+    e.0
+}
+
+fn lineup_from(b: &[u8]) -> Result<Lineup, DecodeError> {
+    let mut d = Dec::new(b);
+    let mut field = [0; 8];
+    for x in field.iter_mut() {
+        *x = d.u32()?;
+    }
+    let dh = d.u32()?;
+    let mut order = [0; 9];
+    for x in order.iter_mut() {
+        *x = d.u32()?;
+    }
+    let n = d.u32()?;
+    let rotation = (0..n).map(|_| d.u32()).collect::<Result<Vec<_>, _>>()?;
+    let n = d.u32()?;
+    let mut numbers = BTreeMap::new();
+    for _ in 0..n {
+        let id = d.u32()?;
+        numbers.insert(id, d.u8()?);
+    }
+    d.done()?;
+    Ok(Lineup { field, dh, order, rotation, numbers })
+}
+
+fn digest32(b: Vec<u8>) -> Result<[u8; 32], SaveError> {
+    b.try_into().map_err(|_| SaveError::Damaged("a digest is not 32 bytes".to_string()))
+}
+
+/// The digest of one day: its games in id order, every field of each result (the league is
+/// rebuilt from all of them), then where the playoffs stand.
+fn day_digest(prev: &[u8; 32], season: i32, day: u16, games: &[GameRecord], playoffs: Option<&Playoffs>) -> ([u8; 32], [u8; 32]) {
+    let mut e = Enc::new();
+    e.i32(season);
+    e.u16(day);
+    e.u32(games.len() as u32);
+    for g in games {
+        e.u32(g.game_id);
+        e.u16(g.day);
+        e.u16(g.home);
+        e.u16(g.away);
+        e.u16(g.runs[0]);
+        e.u16(g.runs[1]);
+        e.u8(g.innings);
+        e.u32(g.starters[0]);
+        e.u32(g.starters[1]);
+        e.u8(g.playoff as u8);
+        e.bytes(&g.digest);
+        e.u32(g.log_bytes);
+    }
+    e.u8(playoffs.map_or(0, |p| p.stage));
+    e.u16(playoffs.and_then(|p| p.champion).unwrap_or(TeamId::MAX));
+    let digest = *e.digest().as_bytes();
+    let mut c = Enc::new();
+    c.bytes(prev);
+    c.bytes(&digest);
+    (digest, *c.digest().as_bytes())
+}
+
+/// The digest of the players a season starts with (the "day 0" link of the chain): the
+/// season, the next free player id, and every player in the league in id order.
+fn people_digest(prev: &[u8; 32], season: i32, next_player_id: PlayerId, people: &BTreeMap<PlayerId, Person>) -> ([u8; 32], [u8; 32]) {
+    let mut e = Enc::new();
+    e.i32(season);
+    e.u32(next_player_id);
+    e.u32(people.len() as u32);
+    people.values().for_each(|p| p.encode(&mut e));
+    let digest = *e.digest().as_bytes();
+    let mut c = Enc::new();
+    c.bytes(prev);
+    c.bytes(&digest);
+    (digest, *c.digest().as_bytes())
+}
+
+fn insert_person(tx: &rusqlite::Transaction, p: &Person) -> Result<(), SaveError> {
+    let (mut id, mut bp, mut at) = (Enc::new(), Enc::new(), Enc::new());
+    p.player.encode(&mut id);
+    p.blueprint.encode(&mut bp);
+    p.attrs.encode(&mut at);
+    tx.execute("INSERT INTO player VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, NULL)", params![p.player.id, p.player.role as u8, p.player.given, p.player.family, p.player.class_season, p.player.draft_age, id.0])?;
+    tx.execute("INSERT INTO player_blueprint VALUES (?1, ?2)", params![p.player.id, bp.0])?;
+    tx.execute("INSERT INTO player_attr VALUES (?1, ?2)", params![p.player.id, at.0])?;
+    Ok(())
+}
+
+/// The history rows that the offseason after season `finished` made: that season's career
+/// lines and awards, and the new members of the Hall of Fame.
+fn write_honors(tx: &rusqlite::Transaction, league: &League, finished: i32) -> Result<(), SaveError> {
+    for (id, lines) in &league.career {
+        for l in lines.iter().filter(|l| l.season == finished) {
+            let mut e = Enc::new();
+            crate::honors::bat_fields(&l.bat).into_iter().chain(crate::honors::pit_fields(&l.pit)).chain([l.field.g, l.field.chances, l.field.plays]).for_each(|v| e.u32(v));
+            tx.execute("INSERT INTO career_line VALUES (?1, ?2, ?3, ?4, ?5)", params![id, l.season, l.team, e.0, l.score])?;
+        }
+    }
+    for a in league.awards.iter().filter(|a| a.season == finished) {
+        tx.execute("INSERT INTO award VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)", params![a.season, a.league, a.kind as u8, a.role as u8, a.player, a.team, a.score])?;
+    }
+    for h in league.hall.iter().filter(|h| h.inducted == finished) {
+        tx.execute("INSERT INTO hall_of_fame VALUES (?1, ?2, ?3, ?4)", params![h.player, h.inducted, h.seasons, h.score])?;
+    }
+    Ok(())
+}
+
+/// The history pages as stored: career lines, awards, the Hall of Fame, and the names of
+/// the players who left (from their `player` rows, which are never deleted).
+fn read_honors(conn: &Connection, league: &mut League) -> Result<(), SaveError> {
+    use crate::honors::{Alumnus, Award, AwardKind, HallMember, SeasonLine, bat_from, pit_from};
+    let role = |code: u8, what: &str| crate::role::Role::ALL.get(code as usize).copied().ok_or_else(|| SaveError::Damaged(format!("{what} has role code {code}")));
+    let mut q = conn.prepare("SELECT player_id, season, team, line, score FROM career_line ORDER BY player_id, season")?;
+    for row in q.query_map([], |r| Ok((r.get::<_, PlayerId>(0)?, r.get::<_, i32>(1)?, r.get::<_, TeamId>(2)?, r.get::<_, Vec<u8>>(3)?, r.get::<_, i32>(4)?)))? {
+        let (id, season, team, bytes, score) = row?;
+        let mut d = Dec::new(&bytes);
+        let v: Vec<u32> = (0..28).map(|_| d.u32()).collect::<Result<_, _>>()?;
+        d.done()?;
+        let field = crate::season::FieldStat { g: v[25], chances: v[26], plays: v[27] };
+        league.career.entry(id).or_default().push(SeasonLine { season, team, bat: bat_from(&v[..13]), pit: pit_from(&v[13..25]), field, score });
+    }
+    let mut q = conn.prepare("SELECT season, league, kind, role, player_id, team, score FROM award ORDER BY season, league, kind, role")?;
+    for row in q.query_map([], |r| Ok((r.get::<_, i32>(0)?, r.get::<_, u8>(1)?, r.get::<_, u8>(2)?, r.get::<_, u8>(3)?, r.get::<_, PlayerId>(4)?, r.get::<_, TeamId>(5)?, r.get::<_, i32>(6)?)))? {
+        let (season, lg, kind, r, player, team, score) = row?;
+        let kind = AwardKind::from_code(kind).ok_or_else(|| SaveError::Damaged(format!("an award of season {season} has kind code {kind}")))?;
+        league.awards.push(Award { season, league: lg, kind, role: role(r, "an award")?, player, team, score });
+    }
+    let mut q = conn.prepare("SELECT player_id, inducted, seasons, score FROM hall_of_fame ORDER BY inducted, player_id")?;
+    for row in q.query_map([], |r| Ok(HallMember { player: r.get(0)?, inducted: r.get(1)?, seasons: r.get(2)?, score: r.get(3)? }))? {
+        league.hall.push(row?);
+    }
+    let mut q = conn.prepare("SELECT id, role, given, family, left_season FROM player WHERE left_season IS NOT NULL ORDER BY id")?;
+    for row in q.query_map([], |r| Ok((r.get::<_, PlayerId>(0)?, r.get::<_, u8>(1)?, r.get::<_, String>(2)?, r.get::<_, String>(3)?, r.get::<_, i32>(4)?)))? {
+        let (id, r, given, family, last_season) = row?;
+        league.alumni.insert(id, Alumnus { name: format!("{given} {family}"), role: role(r, "a player")?, last_season });
+    }
+    Ok(())
+}
+
+/// Who is on which club, each club's orders, and the pool: replaces what is stored.
+fn write_rosters(tx: &rusqlite::Transaction, league: &League) -> Result<(), SaveError> {
+    tx.execute("DELETE FROM roster_slot", [])?;
+    for (t, club) in league.clubs.iter().enumerate() {
+        for (ord, id) in club.iter().enumerate() {
+            let level = if league.active[t].contains(id) { "active" } else { "farm" };
+            tx.execute("INSERT INTO roster_slot VALUES (?1, ?2, ?3, ?4, ?5)", params![id, t as i64, level, ord as i64, league.return_day.get(id)])?;
+        }
+        tx.execute("INSERT OR REPLACE INTO team_orders VALUES (?1, ?2, ?3)", params![t as i64, lineup_bytes(&league.lineups[t]), lineup_bytes(&league.farm.lineups[t])])?;
+    }
+    for (ord, id) in league.free_agents.iter().enumerate() {
+        tx.execute("INSERT INTO roster_slot VALUES (?1, NULL, 'pool', ?2, NULL)", params![id, ord as i64])?;
+    }
+    Ok(())
+}
+
+/// Contracts, dead money, the pool's asks and the general managers: replaces what is stored.
+fn write_books(tx: &rusqlite::Transaction, league: &League) -> Result<(), SaveError> {
+    tx.execute_batch("DELETE FROM contract; DELETE FROM dead_money; DELETE FROM pool_ask; DELETE FROM gm_state; DELETE FROM exposure;")?;
+    for (id, e) in &league.exposure {
+        tx.execute("INSERT INTO exposure VALUES (?1, ?2, ?3)", params![id, e.farm, e.big])?;
+    }
+    for (id, c) in &league.books.contracts {
+        tx.execute("INSERT INTO contract VALUES (?1, ?2, ?3, ?4, ?5, ?6)", params![id, c.salary, c.first, c.years, c.rookie, c.clock_start])?;
+    }
+    for ((team, season), amount) in &league.books.dead {
+        tx.execute("INSERT INTO dead_money VALUES (?1, ?2, ?3)", params![team, season, amount])?;
+    }
+    for (id, ask) in &league.books.asks {
+        tx.execute("INSERT INTO pool_ask VALUES (?1, ?2)", params![id, ask])?;
+    }
+    for (t, g) in league.gms.iter().enumerate() {
+        tx.execute("INSERT INTO gm_state VALUES (?1, ?2, ?3)", params![t as i64, g.personality as u8, g.mode as u8])?;
+    }
+    Ok(())
+}
+
+fn ids_text(ids: &[PlayerId]) -> String {
+    ids.iter().map(|id| id.to_string()).collect::<Vec<_>>().join(",")
+}
+
+fn pairs_text(v: &[(TeamId, PlayerId)]) -> String {
+    v.iter().map(|(t, id)| format!("{t}:{id}")).collect::<Vec<_>>().join(",")
+}
+
+fn ids_from(text: &str) -> Result<Vec<PlayerId>, SaveError> {
+    text.split(',').filter(|x| !x.is_empty()).map(|x| x.parse().map_err(|_| SaveError::Damaged(format!("trade list {text}")))).collect()
+}
+
+fn pairs_from(text: &str) -> Result<Vec<(TeamId, PlayerId)>, SaveError> {
+    text.split(',')
+        .filter(|x| !x.is_empty())
+        .map(|x| {
+            let bad = || SaveError::Damaged(format!("trade list {text}"));
+            let (t, id) = x.split_once(':').ok_or_else(bad)?;
+            Ok((t.parse().map_err(|_| bad())?, id.parse().map_err(|_| bad())?))
+        })
+        .collect()
+}
+
+/// The trades made since the last commit: the new rosters, the books and one row a trade.
+fn write_trades(tx: &rusqlite::Transaction, league: &mut League) -> Result<(), SaveError> {
+    let new = std::mem::take(&mut league.day_trades);
+    if new.is_empty() {
+        return Ok(());
+    }
+    write_rosters(tx, league)?;
+    write_books(tx, league)?;
+    let first = league.trades.len() - new.len();
+    for (i, t) in new.iter().enumerate() {
+        tx.execute(
+            "INSERT INTO trade VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+            params![league.season, (first + i) as i64, t.day, t.offer.a, t.offer.b, ids_text(&t.offer.a_gives), ids_text(&t.offer.b_gives), pairs_text(&t.cut), pairs_text(&t.signed)],
+        )?;
+    }
+    Ok(())
+}
+
+fn read_trades(conn: &Connection, season: i32) -> Result<Vec<crate::trade::TradeRecord>, SaveError> {
+    let mut out = Vec::new();
+    let mut q = conn.prepare("SELECT day, team_a, team_b, a_gives, b_gives, cut, signed FROM trade WHERE season = ?1 ORDER BY ord")?;
+    let rows = q.query_map(params![season], |r| Ok((r.get::<_, u16>(0)?, r.get::<_, TeamId>(1)?, r.get::<_, TeamId>(2)?, r.get::<_, String>(3)?, r.get::<_, String>(4)?, r.get::<_, String>(5)?, r.get::<_, String>(6)?)))?;
+    for row in rows {
+        let (day, a, b, ag, bg, cut, signed) = row?;
+        out.push(crate::trade::TradeRecord { day, offer: crate::trade::Offer { a, b, a_gives: ids_from(&ag)?, b_gives: ids_from(&bg)? }, cut: pairs_from(&cut)?, signed: pairs_from(&signed)? });
+    }
+    Ok(out)
+}
+
+fn read_books(conn: &Connection, teams: usize) -> Result<(crate::money::Books, Vec<crate::gm::Gm>), SaveError> {
+    use crate::gm::{Gm, Mode, Personality};
+    use crate::money::{Books, Contract};
+    let mut books = Books::default();
+    for row in conn.prepare("SELECT player_id, salary, first_season, years, rookie, clock_start_season FROM contract")?.query_map([], |r| Ok((r.get::<_, PlayerId>(0)?, Contract { salary: r.get(1)?, first: r.get(2)?, years: r.get(3)?, rookie: r.get(4)?, clock_start: r.get(5)? })))? {
+        let (id, c) = row?;
+        books.contracts.insert(id, c);
+    }
+    for row in conn.prepare("SELECT team_id, season, amount FROM dead_money")?.query_map([], |r| Ok(((r.get::<_, TeamId>(0)?, r.get::<_, i32>(1)?), r.get::<_, u32>(2)?)))? {
+        let (k, v) = row?;
+        books.dead.insert(k, v);
+    }
+    for row in conn.prepare("SELECT player_id, ask FROM pool_ask")?.query_map([], |r| Ok((r.get::<_, PlayerId>(0)?, r.get::<_, u32>(1)?)))? {
+        let (k, v) = row?;
+        books.asks.insert(k, v);
+    }
+    let mut gms = Vec::new();
+    for row in conn.prepare("SELECT personality, mode FROM gm_state ORDER BY team_id")?.query_map([], |r| Ok((r.get::<_, u8>(0)?, r.get::<_, u8>(1)?)))? {
+        let (p, m) = row?;
+        let (Some(personality), Some(mode)) = (Personality::ALL.get(p as usize), Mode::ALL.get(m as usize)) else { return Err(SaveError::Damaged(format!("general manager {p}/{m}"))) };
+        gms.push(Gm { personality: *personality, mode: *mode });
+    }
+    if gms.len() != teams {
+        return Err(SaveError::Damaged(format!("{teams} clubs, {} general managers", gms.len())));
+    }
+    Ok((books, gms))
+}
+
+/// A season's schedule at one level. Farm series ids start at `FARM_SERIES_ID_BASE`; a farm
+/// game is known by its id (league-spec §4.5).
+fn write_schedule(tx: &rusqlite::Transaction, s: &Schedule, farm: bool) -> Result<(), SaveError> {
+    let base = if farm { FARM_SERIES_ID_BASE as i64 } else { 0 };
+    tx.execute("INSERT INTO schedule_info VALUES (?1, ?2, ?3, ?4, ?5)", params![s.season, farm, s.days, s.rounds, s.attempt])?;
+    for (i, x) in s.series.iter().enumerate() {
+        tx.execute("INSERT INTO schedule_series VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)", params![s.season, base + i as i64, x.round, x.home, x.away, x.games, x.first_day])?;
+    }
+    for g in &s.games {
+        tx.execute("INSERT INTO schedule_game VALUES (?1, ?2, ?3, ?4, ?5, ?6)", params![s.season, g.game_id, g.day, g.home, g.away, base + g.series as i64])?;
+    }
+    Ok(())
+}
+
+fn read_schedule(conn: &Connection, season: i32, teams: u16, farm: bool) -> Result<Schedule, SaveError> {
+    let (lo, hi) = if farm { (FARM_SERIES_ID_BASE, u32::MAX) } else { (0, FARM_SERIES_ID_BASE - 1) };
+    let (days, rounds, attempt): (u16, u16, u32) = conn.query_row("SELECT days, rounds, attempt FROM schedule_info WHERE season = ?1 AND farm = ?2", params![season, farm], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?;
+    let series: Vec<Series> = conn
+        .prepare("SELECT round, home, away, games, first_day FROM schedule_series WHERE season = ?1 AND id BETWEEN ?2 AND ?3 ORDER BY id")?
+        .query_map(params![season, lo, hi], |r| Ok(Series { round: r.get(0)?, home: r.get(1)?, away: r.get(2)?, games: r.get(3)?, first_day: r.get(4)? }))?
+        .collect::<Result<_, _>>()?;
+    let games: Vec<ScheduledGame> = conn
+        .prepare("SELECT game_id, day, home, away, series_id FROM schedule_game WHERE season = ?1 AND series_id BETWEEN ?2 AND ?3 ORDER BY game_id")?
+        .query_map(params![season, lo, hi], |r| Ok(ScheduledGame { game_id: r.get(0)?, day: r.get(1)?, home: r.get(2)?, away: r.get(3)?, series: r.get::<_, u32>(4)? - lo }))?
+        .collect::<Result<_, _>>()?;
+    if let Some(g) = games.iter().find(|g| is_farm(g.game_id) != farm) {
+        return Err(SaveError::Damaged(format!("scheduled game {} is at the wrong level", g.game_id)));
+    }
+    Ok(Schedule { season, teams, days, rounds, attempt, series, games })
+}
+
+/// A season's playoff series in the order they were made: each with its place and, apart, its
+/// game list (`None`: the stored list cannot be read).
+type SeriesRow = (u32, PlayoffSeries, Option<Vec<u32>>);
+
+fn read_series(conn: &Connection, season: i32) -> Result<Vec<SeriesRow>, SaveError> {
+    let mut out = Vec::new();
+    let mut q = conn.prepare("SELECT ord, name, high, low, best_of, wins_high, wins_low, games FROM playoff_series WHERE season = ?1 ORDER BY ord")?;
+    let rows = q.query_map(params![season], |r| Ok((r.get::<_, u32>(0)?, PlayoffSeries { name: r.get(1)?, high: r.get(2)?, low: r.get(3)?, best_of: r.get(4)?, wins: [r.get(5)?, r.get(6)?], games: Vec::new() }, r.get::<_, String>(7)?)))?;
+    for row in rows {
+        let (ord, s, text) = row?;
+        let games: Option<Vec<u32>> = text.split(',').filter(|x| !x.is_empty()).map(|x| x.parse().ok()).collect();
+        out.push((ord, s, games));
+    }
+    Ok(out)
+}
+
+/// The players in the league (the ones who have not left).
+fn load_people(conn: &Connection) -> Result<BTreeMap<PlayerId, Person>, SaveError> {
+    let mut people = BTreeMap::new();
+    // A player with a missing row is reported by his id: he is never left out without a word
+    // (a roster or a lineup can still name him).
+    let mut q = conn.prepare("SELECT p.id, p.identity, b.blueprint, a.attrs FROM player p LEFT JOIN player_blueprint b ON b.player_id = p.id LEFT JOIN player_attr a ON a.player_id = p.id WHERE p.left_season IS NULL ORDER BY p.id")?;
+    let rows = q.query_map([], |r| Ok((r.get::<_, PlayerId>(0)?, r.get::<_, Vec<u8>>(1)?, r.get::<_, Option<Vec<u8>>>(2)?, r.get::<_, Option<Vec<u8>>>(3)?)))?;
+    for row in rows {
+        let (id, identity, blueprint, attrs) = row?;
+        let blueprint = blueprint.ok_or_else(|| SaveError::Damaged(format!("player {id} has no blueprint row")))?;
+        let attrs = attrs.ok_or_else(|| SaveError::Damaged(format!("player {id} has no attributes row")))?;
+        let (mut di, mut db, mut da) = (Dec::new(&identity), Dec::new(&blueprint), Dec::new(&attrs));
+        let person = Person { player: crate::player::Player::decode(&mut di)?, blueprint: crate::player::Blueprint::decode(&mut db)?, attrs: crate::attr::Attrs::decode(&mut da)? };
+        di.done()?;
+        db.done()?;
+        da.done()?;
+        if person.player.id != id {
+            return Err(SaveError::Damaged(format!("player row {id} holds player {}", person.player.id)));
+        }
+        people.insert(id, person);
+    }
+    Ok(people)
+}
+
+/// Add the rows a query gives to a digest: every column of every row, in the query's order.
+fn hash_rows(e: &mut Enc, conn: &Connection, sql: &str, season: Option<i32>) -> Result<(), SaveError> {
+    use rusqlite::types::ValueRef;
+    let mut q = conn.prepare(sql)?;
+    let columns = q.column_count();
+    let mut rows = match season {
+        Some(s) => q.query(params![s])?,
+        None => q.query([])?,
+    };
+    while let Some(r) = rows.next()? {
+        for c in 0..columns {
+            match r.get_ref(c)? {
+                ValueRef::Null => e.u8(0),
+                ValueRef::Integer(v) => {
+                    e.u8(1);
+                    e.u64(v as u64);
+                }
+                ValueRef::Real(v) => {
+                    e.u8(2);
+                    e.f64(v);
+                }
+                ValueRef::Text(t) => {
+                    e.u8(3);
+                    e.u32(t.len() as u32);
+                    e.bytes(t);
+                }
+                ValueRef::Blob(b) => {
+                    e.u8(4);
+                    e.u32(b.len() as u32);
+                    e.bytes(b);
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+/// The digest of one part of the seal: a whole table (its name), the rows of `season` of a
+/// season table (its name, with the season), or a finished season's rows of all the season
+/// tables together (`season N`).
+fn part_digest(conn: &Connection, part: &str, season: i32) -> Result<[u8; 32], SaveError> {
+    let mut e = Enc::new();
+    e.str(part);
+    if SEALED_WHOLE.contains(&part) {
+        hash_rows(&mut e, conn, &format!("SELECT * FROM {part} ORDER BY 1, 2"), None)?;
+    } else if SEALED_BY_SEASON.contains(&part) {
+        e.i32(season);
+        hash_rows(&mut e, conn, &format!("SELECT * FROM {part} WHERE season = ?1 ORDER BY 1, 2"), Some(season))?;
+    } else {
+        for table in SEALED_BY_SEASON {
+            e.str(table);
+            hash_rows(&mut e, conn, &format!("SELECT * FROM {table} WHERE season = ?1 ORDER BY 1, 2"), Some(season))?;
+        }
+    }
+    Ok(*e.digest().as_bytes())
+}
+
+fn season_part(season: i32) -> String {
+    format!("season {season}")
+}
+
+/// Seal the tables as they stand in this transaction: `season` is the league's season.
+fn seal(tx: &rusqlite::Transaction, season: i32) -> Result<(), SaveError> {
+    for part in SEALED_WHOLE.iter().chain(&SEALED_BY_SEASON) {
+        tx.execute("INSERT OR REPLACE INTO seal VALUES (?1, ?2)", params![part, &part_digest(tx, part, season)?[..]])?;
+    }
+    Ok(())
+}
+
+/// Read one lineup blob of a club and check that every player it names is one of `among`.
+fn club_lineup(bytes: &[u8], club: usize, among: &[PlayerId], what: &str) -> Result<Lineup, SaveError> {
+    let l = lineup_from(bytes)?;
+    if let Some(id) = l.field.iter().chain([&l.dh]).chain(&l.order).chain(&l.rotation).find(|id| !among.contains(id)) {
+        return Err(SaveError::Damaged(format!("club {club}'s {what} names player {id}, who is not one of its players at that level")));
+    }
+    if l.rotation.is_empty() {
+        return Err(SaveError::Damaged(format!("club {club}'s {what} has no starting pitcher")));
+    }
+    Ok(l)
+}
+
+impl Save {
+    fn configure(conn: &Connection) -> Result<(), SaveError> {
+        // §9.5: WAL, full sync, foreign keys, one writer.
+        conn.pragma_update(None, "journal_mode", "WAL")?;
+        conn.pragma_update(None, "synchronous", "FULL")?;
+        conn.pragma_update(None, "foreign_keys", "ON")?;
+        conn.pragma_update(None, "locking_mode", "EXCLUSIVE")?;
+        Ok(())
+    }
+
+    /// Write a new league to a new file. The league must not have played a game.
+    pub fn create(path: &Path, league: &League) -> Result<Save, SaveError> {
+        if league.day != 0 || !league.games.is_empty() {
+            return Err(SaveError::NotAtTheStart);
+        }
+        if path.exists() {
+            return Err(SaveError::Io(std::io::Error::new(std::io::ErrorKind::AlreadyExists, "the save file already exists")));
+        }
+        let mut conn = Connection::open(path)?;
+        conn.pragma_update(None, "application_id", APPLICATION_ID)?;
+        conn.pragma_update(None, "user_version", SCHEMA_VERSION)?;
+        Self::configure(&conn)?;
+        let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        tx.execute_batch(SCHEMA)?;
+        tx.execute("INSERT INTO meta VALUES ('schema_version', ?1)", params![SCHEMA_VERSION.to_string()])?;
+        tx.execute("INSERT INTO schema_migrations VALUES (?1, datetime('now'))", params![SCHEMA_VERSION])?;
+        tx.execute("INSERT INTO save_log (at, what) VALUES (datetime('now'), 'created')", [])?;
+        for (k, v) in [("league_seed_low", (league.seeds.league_seed & 0xFFFF_FFFF) as i64), ("league_seed_high", (league.seeds.league_seed >> 32) as i64), ("clubs", league.teams.len() as i64), ("games", league.games_each as i64), ("fog", league.fog.on as i64)] {
+            tx.execute("INSERT INTO league_config VALUES (?1, ?2)", params![k, v])?;
+        }
+        tx.execute("INSERT INTO league_state VALUES (1, ?1, 0, 0, 0, NULL, ?2)", params![league.season, league.next_player_id])?;
+        for t in &league.teams {
+            tx.execute("INSERT INTO team VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)", params![t.id, t.city, t.nickname, t.abbr, t.league, t.division, t.rival])?;
+        }
+        for p in league.people.values() {
+            insert_person(&tx, p)?;
+        }
+        write_rosters(&tx, league)?;
+        write_books(&tx, league)?;
+        write_schedule(&tx, &league.schedule, false)?;
+        write_schedule(&tx, &league.farm.schedule, true)?;
+        // The first link of the chain: the players the league starts with.
+        let (digest, chain) = people_digest(&[0; 32], league.season, league.next_player_id, &league.people);
+        tx.execute("INSERT INTO day_commit VALUES (?1, 0, ?2, ?3)", params![league.season, &digest[..], &chain[..]])?;
+        seal(&tx, league.season)?;
+        tx.commit()?;
+        Ok(Save { conn, chain })
+    }
+
+    /// Open a save, check it, and rebuild the league at its last committed day (§9.6).
+    pub fn open(path: &Path) -> Result<(Save, League), SaveError> {
+        if !path.exists() {
+            return Err(SaveError::Io(std::io::Error::new(std::io::ErrorKind::NotFound, "no such save file")));
+        }
+        // Read and write, and never make a file: a path that is not a save stays as it is.
+        let conn = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NO_MUTEX)?;
+        let app: i32 = conn.query_row("PRAGMA application_id", [], |r| r.get(0)).map_err(|_| SaveError::NotALeagueFile)?;
+        if app != APPLICATION_ID {
+            return Err(SaveError::NotALeagueFile);
+        }
+        let version: i32 = conn.query_row("PRAGMA user_version", [], |r| r.get(0))?;
+        if version > SCHEMA_VERSION {
+            return Err(SaveError::NewerSchema { found: version, supported: SCHEMA_VERSION });
+        }
+        if version < SCHEMA_VERSION {
+            return Err(SaveError::NeedsMigration { found: version });
+        }
+        Self::configure(&conn)?;
+        let check: String = conn.query_row("PRAGMA quick_check", [], |r| r.get(0))?;
+        if check != "ok" {
+            return Err(SaveError::Damaged(check));
+        }
+        let config = |key: &str| -> Result<i64, SaveError> { Ok(conn.query_row("SELECT value FROM league_config WHERE key = ?1", params![key], |r| r.get(0))?) };
+        let seeds = Seeds::new((config("league_seed_high")? as u64) << 32 | config("league_seed_low")? as u64);
+        let (season, day, stage, round_start, champion, next_player_id): (i32, u16, u8, u32, Option<TeamId>, PlayerId) =
+            conn.query_row("SELECT season, day, playoff_stage, playoff_round_start, champion, next_player_id FROM league_state WHERE id = 1", [], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?)))?;
+        let teams: Vec<Team> = conn
+            .prepare("SELECT id, city, nickname, abbr, league, division, rival FROM team ORDER BY id")?
+            .query_map([], |r| Ok(Team { id: r.get(0)?, city: r.get(1)?, nickname: r.get(2)?, abbr: r.get(3)?, league: r.get(4)?, division: r.get(5)?, rival: r.get(6)? }))?
+            .collect::<Result<_, _>>()?;
+        let n = teams.len();
+        let people = load_people(&conn)?;
+        let mut clubs = vec![Vec::new(); n];
+        let mut active = vec![Vec::new(); n];
+        let mut free_agents = Vec::new();
+        let mut return_day = BTreeMap::new();
+        {
+            let mut q = conn.prepare("SELECT player_id, team_id, level, return_day FROM roster_slot ORDER BY team_id, ord")?;
+            let rows = q.query_map([], |r| Ok((r.get::<_, PlayerId>(0)?, r.get::<_, Option<u32>>(1)?.map(|t| t as usize), r.get::<_, String>(2)?, r.get::<_, Option<u16>>(3)?)))?;
+            for row in rows {
+                let (id, team, level, back) = row?;
+                if let Some(day) = back {
+                    return_day.insert(id, day);
+                }
+                if !people.contains_key(&id) {
+                    return Err(SaveError::Damaged(format!("a roster slot names player {id}, who is not one of the league's players")));
+                }
+                match team {
+                    Some(t) if t < n => {
+                        clubs[t].push(id);
+                        if level == "active" {
+                            active[t].push(id);
+                        }
+                    }
+                    Some(t) => return Err(SaveError::Damaged(format!("a roster slot names club {t}"))),
+                    None => free_agents.push(id),
+                }
+            }
+        }
+        active.iter_mut().for_each(|a| a.sort_unstable());
+        // Each club's lineup at both levels, as stored: the orders are state (a club can set
+        // them), so they are never made again from the rosters.
+        let (mut lineups, mut farm_sides) = (Vec::with_capacity(n), Vec::with_capacity(n));
+        {
+            let mut q = conn.prepare("SELECT team_id, orders, farm_orders FROM team_orders ORDER BY team_id")?;
+            for row in q.query_map([], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, Vec<u8>>(1)?, r.get::<_, Vec<u8>>(2)?)))? {
+                let (t, big, small) = row?;
+                let c = lineups.len();
+                if t != c as i64 || c >= n {
+                    return Err(SaveError::Damaged(format!("the lineups are not one for each of the {n} clubs")));
+                }
+                let farm_players: Vec<PlayerId> = clubs[c].iter().copied().filter(|id| !active[c].contains(id)).collect();
+                lineups.push(club_lineup(&big, c, &active[c], "lineup")?);
+                farm_sides.push(club_lineup(&small, c, &farm_players, "farm lineup")?);
+            }
+        }
+        if lineups.len() != n {
+            return Err(SaveError::Damaged(format!("{} clubs, {} lineups", n, lineups.len())));
+        }
+        let schedule = read_schedule(&conn, season, n as u16, false)?;
+        let farm = Farm { schedule: read_schedule(&conn, season, n as u16, true)?, lineups: farm_sides, turn: vec![0; n], games: Vec::new(), records: vec![ClubRecord::default(); n], stats: Stats::default() };
+        let (books, gms) = read_books(&conn, n)?;
+        let mut exposure = BTreeMap::new();
+        {
+            let mut q = conn.prepare("SELECT player_id, farm, big FROM exposure ORDER BY player_id")?;
+            for row in q.query_map([], |r| Ok((r.get::<_, PlayerId>(0)?, crate::scout::Exposure { farm: r.get(1)?, big: r.get(2)? })))? {
+                let (id, e) = row?;
+                exposure.insert(id, e);
+            }
+        }
+        let fog = crate::scout::FogConfig { on: config("fog")? != 0, ..Default::default() };
+        let mut league = League {
+            fog,
+            exposure,
+            books,
+            money: crate::money::MoneyConfig::default(),
+            debuts: Vec::new(),
+            gm_cfg: crate::gm::GmConfig::default(),
+            trade_cfg: crate::trade::TradeConfig::default(),
+            trades: read_trades(&conn, season)?,
+            day_trades: Vec::new(),
+            gms,
+            farm,
+            return_day,
+            seeds,
+            season,
+            teams,
+            people,
+            clubs,
+            free_agents,
+            schedule,
+            lineups,
+            active,
+            turn: vec![0; n],
+            day: 0,
+            games: Vec::new(),
+            records: vec![ClubRecord::default(); n],
+            wins: vec![vec![0; n]; n],
+            stats: Stats::default(),
+            post: Stats::default(),
+            playoffs: None,
+            day_logs: Vec::new(),
+            next_player_id,
+            games_each: config("games")? as u16,
+            history: Vec::new(),
+            career: BTreeMap::new(),
+            awards: Vec::new(),
+            hall: Vec::new(),
+            alumni: BTreeMap::new(),
+            honor_cfg: crate::honors::HonorConfig::default(),
+        };
+        read_honors(&conn, &mut league)?;
+        for row in conn.prepare("SELECT summary FROM season_history ORDER BY season")?.query_map([], |r| r.get::<_, Vec<u8>>(0))? {
+            let bytes = row?;
+            let mut d = Dec::new(&bytes);
+            league.history.push(SeasonSummary::decode(&mut d)?);
+            d.done()?;
+        }
+        // Derived state: replay the books from the results and the logs (D9).
+        {
+            // Every result of the season, with its log or without: a result with no log is
+            // reported by its id, never left out of the books without a word.
+            let mut q = conn.prepare("SELECT r.game_id, r.day, r.home, r.away, r.runs_away, r.runs_home, r.innings, r.starter_away, r.starter_home, r.playoff, r.digest, r.log_bytes, l.log FROM game_result r LEFT JOIN game_log l ON l.season = r.season AND l.game_id = r.game_id WHERE r.season = ?1 ORDER BY r.game_id")?;
+            let rows = q.query_map(params![season], |r| {
+                Ok((GameRecord { game_id: r.get(0)?, day: r.get(1)?, home: r.get(2)?, away: r.get(3)?, runs: [r.get(4)?, r.get(5)?], innings: r.get(6)?, starters: [r.get(7)?, r.get(8)?], playoff: r.get(9)?, digest: [0; 32], log_bytes: r.get(11)? }, r.get::<_, Vec<u8>>(10)?, r.get::<_, Option<Vec<u8>>>(12)?))
+            })?;
+            for row in rows {
+                let (mut g, digest, stored) = row?;
+                g.digest = digest32(digest)?;
+                let stored = stored.ok_or_else(|| SaveError::Damaged(format!("game {} has no log", g.game_id)))?;
+                let log = zstd::decode_all(&stored[..]).map_err(|e| SaveError::Damaged(format!("the log of game {} does not unpack ({e})", g.game_id)))?;
+                if g.home as usize >= n || g.away as usize >= n || g.home == g.away {
+                    return Err(SaveError::Damaged(format!("game {} names a club that is not in the league", g.game_id)));
+                }
+                if g.runs[0] == g.runs[1] {
+                    return Err(SaveError::Damaged(format!("game {} has no winner", g.game_id)));
+                }
+                league.merge(g, &log).map_err(|e| SaveError::Damaged(format!("the log of game {}: {e:?}", g.game_id)))?;
+                let turn = if is_farm(g.game_id) { &mut league.farm.turn } else { &mut league.turn };
+                turn[g.home as usize] += 1;
+                turn[g.away as usize] += 1;
+            }
+        }
+        league.day = day;
+        let series = read_series(&conn, season)?.into_iter().map(|(ord, s, games)| Ok(PlayoffSeries { games: games.ok_or_else(|| SaveError::Damaged(format!("the game list of playoff series {ord} cannot be read")))?, ..s })).collect::<Result<Vec<PlayoffSeries>, SaveError>>()?;
+        if stage > 0 {
+            league.playoffs = Some(Playoffs { field: league.playoff_field(), series, round_start: round_start as usize, stage, champion });
+        }
+        let chain = match conn.query_row("SELECT chain FROM day_commit ORDER BY season DESC, day DESC LIMIT 1", [], |r| r.get::<_, Vec<u8>>(0)).optional()? {
+            Some(c) => digest32(c)?,
+            None => [0; 32],
+        };
+        Ok((Save { conn, chain }, league))
+    }
+
+    /// Play the league's next day and commit it: all of the day or none of it (§9.5).
+    /// `false`: the season and the playoffs are over; nothing was written.
+    ///
+    /// The day is played and written on a copy of the league; `league` becomes the copy only
+    /// after the commit. An error leaves the file and `league` as they were, so the same call
+    /// can be made again and gives the same day.
+    pub fn advance_day(&mut self, league: &mut League, threads: usize) -> Result<bool, SaveError> {
+        let mut next = league.clone();
+        let before = (next.games.len(), next.farm.games.len());
+        if !next.advance_day(threads).map_err(SaveError::Day)? {
+            return Ok(false);
+        }
+        self.commit_day(&mut next, before)?;
+        *league = next;
+        Ok(true)
+    }
+
+    /// Write the day the league has just played: its big-league games from index `first.0`
+    /// on, then its farm games from index `first.1` on (id order).
+    fn commit_day(&mut self, league: &mut League, first: (usize, usize)) -> Result<(), SaveError> {
+        let logs = std::mem::take(&mut league.day_logs);
+        let games: Vec<GameRecord> = league.games[first.0..].iter().chain(&league.farm.games[first.1..]).copied().collect();
+        let games = &games[..];
+        let (digest, chain) = day_digest(&self.chain, league.season, league.day, games, league.playoffs.as_ref());
+        let tx = self.conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        for g in games {
+            let log = &logs.iter().find(|(id, _)| *id == g.game_id).ok_or_else(|| SaveError::Damaged(format!("game {} has no log to save", g.game_id)))?.1;
+            tx.execute(
+                "INSERT INTO game_result VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)",
+                params![league.season, g.game_id, g.day, g.home, g.away, g.runs[0], g.runs[1], g.innings, g.starters[0], g.starters[1], g.playoff, &g.digest[..], g.log_bytes],
+            )?;
+            tx.execute("INSERT INTO game_log VALUES (?1, ?2, ?3)", params![league.season, g.game_id, zstd::encode_all(&log[..], LOG_ZSTD_LEVEL)?])?;
+        }
+        if let Some(p) = &league.playoffs {
+            for (ord, s) in p.series.iter().enumerate() {
+                let ids = s.games.iter().map(|g| g.to_string()).collect::<Vec<_>>().join(",");
+                tx.execute(
+                    "INSERT INTO playoff_series VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9) ON CONFLICT (season, ord) DO UPDATE SET wins_high = excluded.wins_high, wins_low = excluded.wins_low, games = excluded.games",
+                    params![league.season, ord as i64, s.name, s.high, s.low, s.best_of, s.wins[0], s.wins[1], ids],
+                )?;
+            }
+        }
+        // The week's trades were made before the day's games (league-spec §7.4 item 6).
+        write_trades(&tx, league)?;
+        // The rookies who made their debut today (league-spec §6.3 item 2).
+        for id in std::mem::take(&mut league.debuts) {
+            let c = league.books.contracts[&id];
+            tx.execute("UPDATE contract SET first_season = ?2, years = ?3, clock_start_season = ?4 WHERE player_id = ?1", params![id, c.first, c.years, c.clock_start])?;
+        }
+        let p = league.playoffs.as_ref();
+        tx.execute("UPDATE league_state SET day = ?1, playoff_stage = ?2, playoff_round_start = ?3, champion = ?4 WHERE id = 1", params![league.day, p.map_or(0, |p| p.stage), p.map_or(0, |p| p.round_start as i64), p.and_then(|p| p.champion)])?;
+        tx.execute("INSERT INTO day_commit VALUES (?1, ?2, ?3, ?4)", params![league.season, league.day, &digest[..], &chain[..]])?;
+        seal(&tx, league.season)?;
+        tx.commit()?;
+        self.chain = chain;
+        Ok(())
+    }
+
+    /// Run the offseason of a finished season and commit it: all of it or none (§9.5; the
+    /// six steps are one commit until they are separate phases). The finished season's
+    /// summary goes to `season_history`; its results and logs stay. A player who left keeps
+    /// his rows (old results name him) and is marked with the season he left after. An error
+    /// leaves the file and `league` as they were.
+    pub fn offseason(&mut self, league: &mut League, cfg: &OffConfig) -> Result<OffseasonReport, SaveError> {
+        let mut next = league.clone();
+        let rep = self.commit_offseason(&mut next, cfg)?;
+        *league = next;
+        Ok(rep)
+    }
+
+    fn commit_offseason(&mut self, league: &mut League, cfg: &OffConfig) -> Result<OffseasonReport, SaveError> {
+        let finished = league.season;
+        let rep = league.offseason(cfg).map_err(SaveError::Offseason)?;
+        let (digest, chain) = people_digest(&self.chain, league.season, league.next_player_id, &league.people);
+        let tx = self.conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let mut e = Enc::new();
+        league.history.last().expect("the offseason kept the season").encode(&mut e);
+        tx.execute("INSERT INTO season_history VALUES (?1, ?2)", params![finished, e.0])?;
+        for id in rep.retired_unsigned.iter().chain(rep.retired_old.iter().map(|x| &x.1)) {
+            tx.execute("UPDATE player SET left_season = ?1 WHERE id = ?2", params![finished, id])?;
+        }
+        let new: std::collections::BTreeSet<PlayerId> = rep.drafted.iter().chain(&rep.undrafted).map(|x| x.1).collect();
+        for p in league.people.values() {
+            if new.contains(&p.player.id) {
+                insert_person(&tx, p)?;
+            } else {
+                let mut at = Enc::new();
+                p.attrs.encode(&mut at);
+                tx.execute("UPDATE player_attr SET attrs = ?2 WHERE player_id = ?1", params![p.player.id, at.0])?;
+            }
+        }
+        write_rosters(&tx, league)?;
+        write_books(&tx, league)?;
+        write_schedule(&tx, &league.schedule, false)?;
+        write_schedule(&tx, &league.farm.schedule, true)?;
+        write_honors(&tx, league, finished)?;
+        tx.execute("UPDATE league_state SET season = ?1, day = 0, playoff_stage = 0, playoff_round_start = 0, champion = NULL, next_player_id = ?2 WHERE id = 1", params![league.season, league.next_player_id])?;
+        tx.execute("INSERT INTO day_commit VALUES (?1, 0, ?2, ?3)", params![league.season, &digest[..], &chain[..]])?;
+        tx.execute("INSERT INTO save_log (at, what) VALUES (datetime('now'), ?1)", params![format!("offseason after season {finished}")])?;
+        // The finished season's schedule, playoff series and trades are sealed for good.
+        tx.execute("INSERT INTO seal VALUES (?1, ?2)", params![season_part(finished), &part_digest(&tx, &season_part(finished), finished)?[..]])?;
+        seal(&tx, league.season)?;
+        tx.commit()?;
+        self.chain = chain;
+        Ok(rep)
+    }
+
+    /// Move `up` from the farm into the active place of `down` and commit it
+    /// ([`League::swap_levels`]). A refused move writes nothing.
+    /// An error leaves the file and `league` as they were.
+    pub fn swap_levels(&mut self, league: &mut League, club: TeamId, up: PlayerId, down: PlayerId) -> Result<Result<(), MoveError>, SaveError> {
+        let mut next = league.clone();
+        if let Err(e) = next.swap_levels(club, up, down) {
+            return Ok(Err(e));
+        }
+        let tx = self.conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        write_rosters(&tx, &next)?;
+        tx.execute("INSERT INTO save_log (at, what) VALUES (datetime('now'), ?1)", params![format!("season {} day {}: club {club} called up player {up} for player {down}", next.season, next.day)])?;
+        seal(&tx, next.season)?;
+        tx.commit()?;
+        *league = next;
+        Ok(Ok(()))
+    }
+
+    /// Make a trade and commit it ([`League::trade`]). A refused trade writes nothing.
+    /// An error leaves the file and `league` as they were.
+    pub fn trade(&mut self, league: &mut League, offer: &crate::trade::Offer) -> Result<Result<crate::trade::TradeRecord, crate::trade::Reject>, SaveError> {
+        let mut next = league.clone();
+        let rec = match next.trade(offer) {
+            Ok(rec) => rec,
+            Err(e) => return Ok(Err(e)),
+        };
+        let tx = self.conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        write_trades(&tx, &mut next)?;
+        tx.execute("INSERT INTO save_log (at, what) VALUES (datetime('now'), ?1)", params![format!("season {} day {}: clubs {} and {} traded", next.season, next.day, offer.a, offer.b)])?;
+        seal(&tx, next.season)?;
+        tx.commit()?;
+        *league = next;
+        Ok(Ok(rec))
+    }
+
+    /// The digest chain at the last committed day.
+    pub fn chain(&self) -> [u8; 32] {
+        self.chain
+    }
+
+    /// The full-state digest (§9.8 item 1): every table but `meta`, `schema_migrations` and
+    /// `save_log`, in a fixed order, rows sorted by their keys. Stored logs are hashed as
+    /// stored (compressed).
+    pub fn state_digest(&self) -> Result<[u8; 32], SaveError> {
+        let mut e = Enc::new();
+        for table in DIGEST_TABLES {
+            e.str(table);
+            hash_rows(&mut e, &self.conn, &format!("SELECT * FROM {table} ORDER BY 1, 2"), None)?;
+        }
+        Ok(*e.digest().as_bytes())
+    }
+
+    /// Check the whole save (§9.10 item 2). Every fault is named; a good save has none.
+    ///
+    /// - SQLite's own checks.
+    /// - **The tables against their seals**: every sealed table and every finished season.
+    /// - **Each result against its log**: the log's digest, length, game id and seed, and the
+    ///   score, the innings and the starting pitchers the log gives.
+    /// - **Each result against the schedule**: its day and its two clubs; a playoff game
+    ///   against its series (the clubs, the host of that game of the series).
+    /// - **The digest chain** from the first day, every field of every result in it.
+    /// - **Where the league stands against what is committed**: the season, the day (a
+    ///   regular-season day has a commit even when nobody plays; a playoff off day has
+    ///   none), the playoff stage, each series' wins and the champion.
+    /// - **The players and the rosters**: a player's columns against his stored identity,
+    ///   everyone on one club or in the pool, each club's lineups made of its own players.
+    pub fn verify(&self) -> Result<VerifyReport, SaveError> {
+        let conn = &self.conn;
+        let mut rep = VerifyReport::default();
+        let check: String = conn.query_row("PRAGMA integrity_check", [], |r| r.get(0))?;
+        if check != "ok" {
+            rep.faults.push(format!("integrity check: {check}"));
+        }
+        let broken: i64 = conn.prepare("PRAGMA foreign_key_check")?.query_map([], |_| Ok(()))?.count() as i64;
+        if broken > 0 {
+            rep.faults.push(format!("{broken} rows point at rows that do not exist"));
+        }
+        let (now, day_now, stage_now, round_start_now, champion_now, next_player_id): (i32, u16, u8, u32, Option<TeamId>, PlayerId) =
+            conn.query_row("SELECT season, day, playoff_stage, playoff_round_start, champion, next_player_id FROM league_state WHERE id = 1", [], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?)))?;
+
+        // The seals.
+        let sealed: BTreeMap<String, Vec<u8>> = conn.prepare("SELECT part, digest FROM seal")?.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<Result<_, _>>()?;
+        let seasons: Vec<i32> = conn.prepare("SELECT DISTINCT season FROM schedule_info UNION SELECT DISTINCT season FROM day_commit ORDER BY 1")?.query_map([], |r| r.get(0))?.collect::<Result<_, _>>()?;
+        let mut parts: Vec<(String, String)> = SEALED_WHOLE.iter().map(|t| (t.to_string(), format!("the table {t}"))).collect();
+        parts.extend(SEALED_BY_SEASON.iter().map(|t| (t.to_string(), format!("the table {t} of season {now}"))));
+        parts.extend(seasons.iter().filter(|s| **s < now).map(|s| (season_part(*s), format!("the schedule, the playoff series or the trades of season {s}"))));
+        for (part, what) in &parts {
+            let season = part.strip_prefix("season ").and_then(|s| s.parse().ok()).unwrap_or(now);
+            match sealed.get(part) {
+                None => rep.faults.push(format!("{what} has no seal")),
+                Some(d) if d[..] != part_digest(conn, part, season)?[..] => rep.faults.push(format!("{what} is not as the last commit sealed it")),
+                Some(_) => {}
+            }
+        }
+        for table in SEALED_BY_SEASON {
+            let later: i64 = conn.query_row(&format!("SELECT COUNT(*) FROM {table} WHERE season > ?1"), params![now], |r| r.get(0))?;
+            if later > 0 {
+                rep.faults.push(format!("the table {table} has {later} rows of a season after season {now}"));
+            }
+        }
+
+        // The league's sizes and its clubs.
+        let config: BTreeMap<String, i64> = conn.prepare("SELECT key, value FROM league_config")?.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<Result<_, _>>()?;
+        for key in ["league_seed_low", "league_seed_high", "clubs", "games", "fog"] {
+            if !config.contains_key(key) {
+                rep.faults.push(format!("the league's settings have no '{key}'"));
+            }
+        }
+        let seeds = match (config.get("league_seed_high"), config.get("league_seed_low")) {
+            (Some(hi), Some(lo)) => Some(Seeds::new((*hi as u64) << 32 | *lo as u64)),
+            _ => None,
+        };
+        let teams: Vec<(i64, i64)> = conn.prepare("SELECT id, rival FROM team ORDER BY id")?.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<Result<_, _>>()?;
+        let n = teams.len();
+        if config.get("clubs").is_some_and(|c| *c != n as i64) {
+            rep.faults.push(format!("the league's settings give {} clubs, the team table has {n}", config["clubs"]));
+        }
+        if teams.iter().enumerate().any(|(i, (id, rival))| *id != i as i64 || *rival < 0 || *rival >= n as i64) {
+            rep.faults.push("the clubs are not numbered from 0 with rivals among them".to_string());
+        }
+
+        // The players: the columns against the stored identity; who is in the league.
+        let mut living: std::collections::BTreeSet<PlayerId> = Default::default();
+        {
+            let mut q = conn.prepare("SELECT id, role, given, family, class_season, draft_age, identity, left_season FROM player ORDER BY id")?;
+            let rows = q.query_map([], |r| Ok((r.get::<_, PlayerId>(0)?, r.get::<_, u8>(1)?, r.get::<_, String>(2)?, r.get::<_, String>(3)?, r.get::<_, i32>(4)?, r.get::<_, u8>(5)?, r.get::<_, Vec<u8>>(6)?, r.get::<_, Option<i32>>(7)?)))?;
+            for row in rows {
+                let (id, role, given, family, class_season, draft_age, identity, left) = row?;
+                if left.is_none() {
+                    living.insert(id);
+                }
+                let mut d = Dec::new(&identity);
+                match crate::player::Player::decode(&mut d) {
+                    Ok(p) if (p.id, p.role as u8, p.given.to_string(), p.family.to_string(), p.class_season, p.draft_age) == (id, role, given, family, class_season, draft_age) => {}
+                    Ok(_) => rep.faults.push(format!("player {id}: his columns are not those of his stored identity")),
+                    Err(e) => rep.faults.push(format!("player {id}: his identity cannot be read ({})", e.0)),
+                }
+                if id >= next_player_id {
+                    rep.faults.push(format!("player {id} has an id at or above the next free id {next_player_id}"));
+                }
+            }
+        }
+
+        // The rosters and the lineups.
+        let mut on: Vec<(Vec<PlayerId>, Vec<PlayerId>)> = vec![Default::default(); n];
+        let mut placed: std::collections::BTreeSet<PlayerId> = Default::default();
+        {
+            let mut q = conn.prepare("SELECT player_id, team_id, level FROM roster_slot ORDER BY player_id")?;
+            for row in q.query_map([], |r| Ok((r.get::<_, PlayerId>(0)?, r.get::<_, Option<i64>>(1)?, r.get::<_, String>(2)?)))? {
+                let (id, team, level) = row?;
+                placed.insert(id);
+                if !living.contains(&id) {
+                    rep.faults.push(format!("a roster slot names player {id}, who is not one of the league's players"));
+                }
+                match team {
+                    Some(t) if (t as usize) < n && t >= 0 && level != "pool" => {
+                        let club = &mut on[t as usize];
+                        if level == "active" { club.0.push(id) } else { club.1.push(id) }
+                    }
+                    None if level == "pool" => {}
+                    _ => rep.faults.push(format!("player {id}: the roster slot's club and level do not fit")),
+                }
+            }
+        }
+        if let Some(id) = living.iter().find(|id| !placed.contains(id)) {
+            rep.faults.push(format!("player {id} is on no club and not in the pool ({} such players)", living.iter().filter(|id| !placed.contains(id)).count()));
+        }
+        for (t, (active, _)) in on.iter().enumerate() {
+            if active.len() != crate::lineup::ACTIVE {
+                rep.faults.push(format!("club {t} has {} players on its active roster, not {}", active.len(), crate::lineup::ACTIVE));
+            }
+        }
+        {
+            let mut q = conn.prepare("SELECT team_id, orders, farm_orders FROM team_orders ORDER BY team_id")?;
+            let mut count = 0;
+            for row in q.query_map([], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, Vec<u8>>(1)?, r.get::<_, Vec<u8>>(2)?)))? {
+                let (t, big, small) = row?;
+                count += 1;
+                let Some((active, farm)) = on.get(t as usize) else {
+                    rep.faults.push(format!("a lineup is for club {t}, which is not in the league"));
+                    continue;
+                };
+                for (bytes, among, what) in [(&big, active, "lineup"), (&small, farm, "farm lineup")] {
+                    if let Err(e) = club_lineup(bytes, t as usize, among, what) {
+                        rep.faults.push(e.to_string());
+                    }
+                }
+            }
+            if count != n {
+                rep.faults.push(format!("{n} clubs, {count} lineups"));
+            }
+        }
+
+        // The schedules and the playoff series of every season.
+        let schedule: BTreeMap<(i32, u32), (u16, TeamId, TeamId)> = conn.prepare("SELECT season, game_id, day, home, away FROM schedule_game")?.query_map([], |r| Ok(((r.get(0)?, r.get(1)?), (r.get(2)?, r.get(3)?, r.get(4)?))))?.collect::<Result<_, _>>()?;
+        let season_days: BTreeMap<i32, u16> = conn.prepare("SELECT season, days FROM schedule_info WHERE farm = 0")?.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<Result<_, _>>()?;
+        let mut series: BTreeMap<i32, Vec<SeriesRow>> = BTreeMap::new();
+        for s in &seasons {
+            series.insert(*s, read_series(conn, *s)?);
+        }
+        // Where each playoff game is in its series: (season, game) to (series, game number).
+        let mut in_series: BTreeMap<(i32, u32), (usize, u8)> = BTreeMap::new();
+        for (s, list) in &series {
+            for (i, (ord, _, games)) in list.iter().enumerate() {
+                match games {
+                    None => rep.faults.push(format!("season {s}: the game list of playoff series {ord} cannot be read")),
+                    Some(games) => {
+                        for (k, id) in games.iter().enumerate() {
+                            if in_series.insert((*s, *id), (i, k as u8)).is_some() {
+                                rep.faults.push(format!("season {s}: playoff game {id} is in two series"));
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // The results: each against its log, the schedule and its series.
+        let mut by_day: BTreeMap<(i32, u16), Vec<GameRecord>> = BTreeMap::new();
+        let mut results: BTreeMap<(i32, u32), GameRecord> = BTreeMap::new();
+        {
+            let mut q = conn.prepare("SELECT r.game_id, r.day, r.home, r.away, r.runs_away, r.runs_home, r.innings, r.starter_away, r.starter_home, r.playoff, r.digest, r.log_bytes, l.log, r.season FROM game_result r LEFT JOIN game_log l ON l.season = r.season AND l.game_id = r.game_id ORDER BY r.season, r.game_id")?;
+            let rows = q.query_map([], |r| {
+                Ok((GameRecord { game_id: r.get(0)?, day: r.get(1)?, home: r.get(2)?, away: r.get(3)?, runs: [r.get(4)?, r.get(5)?], innings: r.get(6)?, starters: [r.get(7)?, r.get(8)?], playoff: r.get(9)?, digest: [0; 32], log_bytes: r.get(11)? }, r.get::<_, Vec<u8>>(10)?, r.get::<_, Option<Vec<u8>>>(12)?, r.get::<_, i32>(13)?))
+            })?;
+            for row in rows {
+                let (mut g, digest, stored, season) = row?;
+                rep.games += 1;
+                g.digest = digest32(digest)?;
+                let id = g.game_id;
+                if game_season(id) != season {
+                    rep.faults.push(format!("game {id} is stored in season {season}"));
+                }
+                if is_playoff(id) != g.playoff {
+                    rep.faults.push(format!("game {id}: the playoff mark does not fit the game's id"));
+                }
+                if g.runs[0] == g.runs[1] {
+                    rep.faults.push(format!("game {id} has no winner ({} to {})", g.runs[0], g.runs[1]));
+                }
+                if g.playoff {
+                    match in_series.get(&(season, id)).and_then(|(i, k)| series[&season].get(*i).map(|x| (&x.1, *k))) {
+                        None => rep.faults.push(format!("playoff game {id} is in no series")),
+                        Some((s, k)) => {
+                            let (home, away) = if PlayoffSeries::high_hosts(k) { (s.high, s.low) } else { (s.low, s.high) };
+                            if (g.home, g.away) != (home, away) {
+                                rep.faults.push(format!("playoff game {id}: club {} at club {}, but game {} of its series is club {away} at club {home}", g.away, g.home, k + 1));
+                            }
+                        }
+                    }
+                } else {
+                    match schedule.get(&(season, id)) {
+                        None => rep.faults.push(format!("game {id} is not on the schedule")),
+                        Some((day, home, away)) => {
+                            if *day != g.day {
+                                rep.faults.push(format!("game {id}: played on day {}, the schedule has day {day}", g.day));
+                            }
+                            if (*home, *away) != (g.home, g.away) {
+                                rep.faults.push(format!("game {id}: club {} at club {}, the schedule has club {away} at club {home}", g.away, g.home));
+                            }
+                        }
+                    }
+                }
+                match stored {
+                    None => rep.faults.push(format!("game {id} has no log")),
+                    Some(stored) => {
+                        rep.log_bytes_stored += stored.len() as u64;
+                        match zstd::decode_all(&stored[..]) {
+                            Err(e) => rep.faults.push(format!("game {id}: the log does not unpack ({e})")),
+                            Ok(log) => {
+                                rep.log_bytes_raw += log.len() as u64;
+                                if log.len() as u64 != g.log_bytes as u64 {
+                                    rep.faults.push(format!("game {id}: the log has {} bytes, the result says {}", log.len(), g.log_bytes));
+                                }
+                                match bb_schema::log::read(&log) {
+                                    Err(e) => rep.faults.push(format!("game {id}: the log is damaged ({e:?})")),
+                                    Ok(v) if v.game_digest != g.digest => rep.faults.push(format!("game {id}: the log is not the game of the result")),
+                                    Ok(v) => {
+                                        if v.header.game_id() != id {
+                                            rep.faults.push(format!("game {id}: its log is the log of game {}", v.header.game_id()));
+                                        }
+                                        if seeds.as_ref().is_some_and(|s| s.game(season as u32, id) != v.header.game_seed()) {
+                                            rep.faults.push(format!("game {id}: the log's seed is not this game's seed"));
+                                        }
+                                        match bb_stats::box_score(&log) {
+                                            Err(e) => rep.faults.push(format!("game {id}: the log has no box score ({e:?})")),
+                                            Ok(b) => {
+                                                if [b.teams[0].runs, b.teams[1].runs] != [g.runs[0] as u32, g.runs[1] as u32] {
+                                                    rep.faults.push(format!("game {id}: the result is {} to {}, the log has {} to {}", g.runs[0], g.runs[1], b.teams[0].runs, b.teams[1].runs));
+                                                }
+                                                if b.innings != g.innings as u32 {
+                                                    rep.faults.push(format!("game {id}: the result has {} innings, the log has {}", g.innings, b.innings));
+                                                }
+                                                for (side, name) in ["away", "home"].iter().enumerate() {
+                                                    let pitched = b.pitching[side].first().map_or(0, |p| p.player_id);
+                                                    if pitched != g.starters[side] {
+                                                        rep.faults.push(format!("game {id}: the {name} starter is player {}, the log has player {pitched}", g.starters[side]));
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                results.insert((season, id), g);
+                by_day.entry((season, g.day)).or_default().push(g);
+            }
+        }
+        // Every game of a played day has a result, and no game of a day to come has one.
+        let mut missing: BTreeMap<i32, (u32, u32)> = BTreeMap::new();
+        for ((season, id), (day, _, _)) in &schedule {
+            let due = *season < now || (*season == now && *day <= day_now);
+            match (due, results.contains_key(&(*season, *id))) {
+                (true, false) => {
+                    let m = missing.entry(*season).or_insert((0, *id));
+                    m.0 += 1;
+                }
+                (false, true) => rep.faults.push(format!("game {id} has a result, but day {day} of season {season} is not played")),
+                _ => {}
+            }
+        }
+        for (season, (count, first)) in missing {
+            rep.faults.push(format!("season {season}: {count} games of played days have no result (the first is game {first})"));
+        }
+
+        // The playoff series: the wins are the results'.
+        for (s, list) in &series {
+            for (ord, row, games) in list {
+                let Some(games) = games else { continue };
+                let mut wins = [0u8; 2];
+                for id in games {
+                    match results.get(&(*s, *id)) {
+                        None => rep.faults.push(format!("season {s} playoff series {ord}: game {id} has no result")),
+                        Some(g) => {
+                            let winner = if g.runs[1] > g.runs[0] { g.home } else { g.away };
+                            wins[(winner != row.high) as usize] += 1;
+                        }
+                    }
+                }
+                let need = row.best_of / 2 + 1;
+                if wins != row.wins || wins[0] > need || wins[1] > need || !matches!(row.best_of, 5 | 7) {
+                    rep.faults.push(format!("season {s} playoff series {ord}: {} to {} stored, the results give {} to {} (best of {})", row.wins[0], row.wins[1], wins[0], wins[1], row.best_of));
+                }
+            }
+        }
+        // Where the playoffs stand, from the series: the stage, the round and the champion.
+        let stage_of = |s: &PlayoffSeries| if s.best_of == 5 { 1u8 } else if s.name == "Championship" { 3 } else { 2 };
+        let standing = |list: &[SeriesRow]| -> (u8, usize, Option<TeamId>) {
+            let Some((_, last, _)) = list.last() else { return (0, 0, None) };
+            let stage = stage_of(last);
+            let start = list.iter().position(|x| stage_of(&x.1) == stage).unwrap_or(0);
+            let round = &list[start..];
+            let last_round = stage == 3 || (stage == 2 && round.len() == 1);
+            let champion = if last_round && round.iter().all(|x| x.1.over()) { round[0].1.winner() } else { None };
+            (stage, start, champion)
+        };
+        let empty = Vec::new();
+        let (stage, start, champion) = standing(series.get(&now).unwrap_or(&empty));
+        if stage != stage_now || (stage > 0 && start != round_start_now as usize) {
+            rep.faults.push(format!("the league is at playoff stage {stage_now} (round from series {round_start_now}), the series give stage {stage} (round from series {start})"));
+        }
+        if champion != champion_now {
+            rep.faults.push(format!("the champion is {champion_now:?}, the series give {champion:?}"));
+        }
+        let past_champions: BTreeMap<i32, Option<TeamId>> = {
+            let mut out = BTreeMap::new();
+            for row in conn.prepare("SELECT season, summary FROM season_history")?.query_map([], |r| Ok((r.get::<_, i32>(0)?, r.get::<_, Vec<u8>>(1)?)))? {
+                let (s, bytes) = row?;
+                match SeasonSummary::decode(&mut Dec::new(&bytes)) {
+                    Ok(sum) => {
+                        if sum.champion != standing(series.get(&s).unwrap_or(&empty)).2 {
+                            rep.faults.push(format!("season {s}: the history has champion {:?}, the series give {:?}", sum.champion, standing(series.get(&s).unwrap_or(&empty)).2));
+                        }
+                        out.insert(s, sum.champion);
+                    }
+                    Err(e) => rep.faults.push(format!("season {s}: its summary cannot be read ({})", e.0)),
+                }
+            }
+            out
+        };
+        for s in seasons.iter().filter(|s| **s < now && !past_champions.contains_key(s)) {
+            rep.faults.push(format!("season {s} is finished but has no summary"));
+        }
+
+        // The chain: every link, and every day's results against its digest. Day 0 of a
+        // season is its players; the current season's can be made again from the player
+        // tables (a past season's players have changed since). The playoff stage of a past
+        // day is not stored by day, so a past day's digest must be one of the stages the
+        // playoffs can be in; the last day of a season must be where the league stands (the
+        // current season) or stood (a finished one: its champion).
+        let commits: Vec<(i32, u16, Vec<u8>, Vec<u8>)> = conn.prepare("SELECT season, day, digest, chain FROM day_commit ORDER BY season, day")?.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))?.collect::<Result<_, _>>()?;
+        let last_day: BTreeMap<i32, u16> = commits.iter().map(|c| (c.0, c.1)).collect();
+        let mut prev = [0u8; 32];
+        for (season, day, digest, chain) in &commits {
+            rep.days += (*day > 0) as u32;
+            let mut c = Enc::new();
+            c.bytes(&prev);
+            c.bytes(digest);
+            if c.digest().as_bytes()[..] != chain[..] {
+                rep.faults.push(format!("season {season} day {day}: the digest chain is broken"));
+            }
+            prev = digest32(chain.clone())?;
+            if *day == 0 {
+                if *season == now {
+                    match load_people(conn) {
+                        Ok(people) if people_digest(&[0; 32], now, next_player_id, &people).0[..] == digest[..] => {}
+                        Ok(_) => rep.faults.push(format!("season {season}: the players are not the ones the season started with")),
+                        Err(e) => rep.faults.push(format!("season {season}: the players cannot be read ({e})")),
+                    }
+                }
+                continue;
+            }
+            let games = by_day.remove(&(*season, *day)).unwrap_or_default();
+            let made_from = |stage: u8, champion: Option<TeamId>| day_digest(&[0; 32], *season, *day, &games, Some(&Playoffs { stage, champion, ..Default::default() })).0[..] == digest[..];
+            let last = last_day.get(season) == Some(day);
+            let fits = if last && *season == now {
+                made_from(stage_now, champion_now)
+            } else if last && past_champions.contains_key(season) {
+                (0..=3u8).any(|stage| made_from(stage, past_champions[season]))
+            } else {
+                let clubs: Vec<Option<TeamId>> = games.iter().flat_map(|g| [Some(g.home), Some(g.away)]).chain([None]).collect();
+                (0..=3u8).any(|stage| clubs.iter().any(|ch| made_from(stage, *ch)))
+            };
+            if !fits {
+                rep.faults.push(format!("season {season} day {day}: the results are not the ones the day's digest was made from"));
+            }
+        }
+        if let Some(((season, day), _)) = by_day.iter().next() {
+            rep.faults.push(format!("season {season} day {day} has results but no commit"));
+        }
+        if prev != self.chain {
+            rep.faults.push("the last chain digest is not the one in use".to_string());
+        }
+        // The committed history against where the league stands: every season has its first
+        // link; the league is in the last committed season, on its last committed day; every
+        // regular-season day up to there has a commit.
+        if commits.is_empty() {
+            rep.faults.push("the save has no committed day".to_string());
+        }
+        for s in &seasons {
+            if !commits.iter().any(|c| c.0 == *s && c.1 == 0) {
+                rep.faults.push(format!("season {s} has no first link in the chain (its day 0)"));
+            }
+            let Some(days) = season_days.get(s) else {
+                rep.faults.push(format!("season {s} has no schedule"));
+                continue;
+            };
+            let last = last_day.get(s).copied().unwrap_or(0);
+            if let Some(d) = (1..=last.min(*days)).find(|d| !commits.iter().any(|c| c.0 == *s && c.1 == *d)) {
+                rep.faults.push(format!("season {s} day {d} has no commit, but a later day has one"));
+            }
+            if *s < now && last < *days {
+                rep.faults.push(format!("season {s} is finished, but its last committed day is {last} of {days}"));
+            }
+        }
+        match commits.last() {
+            Some((season, day, _, _)) if (*season, *day) != (now, day_now) => rep.faults.push(format!("the league is at season {now} day {day_now}, the last committed day is season {season} day {day}")),
+            _ => {}
+        }
+        if stage_now == 0 && season_days.get(&now).is_some_and(|days| day_now > *days) {
+            rep.faults.push(format!("the league is on day {day_now}, after the regular season, with no playoffs"));
+        }
+        Ok(rep)
+    }
+
+    /// Write a full copy of the save to a new file with SQLite's online backup (§9.4 items
+    /// 5 and 6). Never copy an open save file by hand: the write-ahead log would be missed.
+    pub fn copy_to(&self, path: &Path) -> Result<(), SaveError> {
+        if path.exists() {
+            return Err(SaveError::Io(std::io::Error::new(std::io::ErrorKind::AlreadyExists, "the copy's file already exists")));
+        }
+        let mut to = Connection::open(path)?;
+        {
+            let b = rusqlite::backup::Backup::new(&self.conn, &mut to)?;
+            b.run_to_completion(256, std::time::Duration::ZERO, None)?;
+        }
+        to.execute("INSERT INTO save_log (at, what) VALUES (datetime('now'), 'copied from another save')", [])?;
+        Ok(())
+    }
+
+    /// Record a manual save: a full checkpoint of the write-ahead log (§9.4 item 4).
+    pub fn checkpoint(&self) -> Result<(), SaveError> {
+        self.conn.execute("INSERT INTO save_log (at, what) VALUES (datetime('now'), 'manual save')", [])?;
+        self.conn.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |_| Ok(()))?;
+        Ok(())
+    }
+
+    /// Close the file. Dropping the save closes it too; this reports an error.
+    pub fn close(self) -> Result<(), SaveError> {
+        self.conn.close().map_err(|(_, e)| SaveError::Sqlite(e))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn temp(name: &str) -> std::path::PathBuf {
+        let dir = std::env::temp_dir().join(format!("bbl-test-{}-{name}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir.join("league.bbl")
+    }
+
+    /// `save_reload_equivalence` (league-spec §9.8 item 2), the cut points that exist so far:
+    /// a mid-season day barrier and a playoff game. League A plays straight through in
+    /// memory. League B plays from a file that is closed and reopened at each cut. The books,
+    /// the day digests and the full-state digest must match.
+    #[test]
+    fn save_reload_equivalence() {
+        let threads = 4;
+        let mut a = League::new(8, 4, 6).unwrap();
+        a.play_out(threads).unwrap();
+
+        // B: closed and reopened after league day 3 and after the second playoff game day.
+        let path = temp("b");
+        let mut b_league = League::new(8, 4, 6).unwrap();
+        let mut save = Save::create(&path, &b_league).unwrap();
+        let mut playoff_days = 0;
+        let mut reopened = 0;
+        loop {
+            let cut = (b_league.day == 3 && b_league.playoffs.is_none()) || (playoff_days == 2 && reopened == 1);
+            if cut {
+                save.close().unwrap();
+                let (s, l) = Save::open(&path).unwrap();
+                // What was rebuilt from the file is what was in memory.
+                assert_eq!(l.games, b_league.games);
+                assert_eq!(l.records, b_league.records);
+                assert_eq!(l.wins, b_league.wins);
+                assert_eq!(l.stats, b_league.stats);
+                assert_eq!(l.post, b_league.post);
+                assert_eq!(l.turn, b_league.turn);
+                assert_eq!(l.farm, b_league.farm);
+                assert_eq!(l.playoffs, b_league.playoffs);
+                assert_eq!(l.people, b_league.people);
+                assert_eq!(l.lineups, b_league.lineups);
+                assert_eq!(l.active, b_league.active);
+                assert_eq!(l.clubs, b_league.clubs);
+                assert_eq!(l.free_agents, b_league.free_agents);
+                assert_eq!(l.schedule, b_league.schedule);
+                assert_eq!(l.teams, b_league.teams);
+                save = s;
+                b_league = l;
+                reopened += 1;
+            }
+            if !save.advance_day(&mut b_league, threads).unwrap() {
+                break;
+            }
+            playoff_days += b_league.playoffs.is_some() as u32;
+        }
+        assert_eq!(reopened, 2);
+        assert_eq!(b_league.digest(), a.digest());
+        assert_eq!(b_league.playoffs, a.playoffs);
+        assert!(a.playoffs.as_ref().unwrap().champion.is_some());
+
+        // C: the same league played from a file with no cut. Same chain, same state digest.
+        let path_c = temp("c");
+        let mut c_league = League::new(8, 4, 6).unwrap();
+        let mut c = Save::create(&path_c, &c_league).unwrap();
+        while c.advance_day(&mut c_league, threads).unwrap() {}
+        assert_eq!(c.chain(), save.chain());
+        assert_ne!(c.chain(), [0; 32]);
+        assert_eq!(c.state_digest().unwrap(), save.state_digest().unwrap());
+
+        // The finished save verifies, and a second "next day" writes nothing.
+        let rep = save.verify().unwrap();
+        assert_eq!(rep.faults, Vec::<String>::new());
+        assert_eq!(rep.games as usize, a.games.len() + a.farm.games.len());
+        assert!(!a.farm.games.is_empty());
+        assert_eq!(b_league.farm, a.farm);
+        assert!(rep.log_bytes_stored < rep.log_bytes_raw);
+        assert!(!save.advance_day(&mut b_league, threads).unwrap());
+
+        // A copy made with the online backup is a complete save.
+        let copy = path.with_file_name("copy.bbl");
+        save.checkpoint().unwrap();
+        save.copy_to(&copy).unwrap();
+        let (s2, l2) = Save::open(&copy).unwrap();
+        assert_eq!(l2.digest(), a.digest());
+        assert_eq!(s2.state_digest().unwrap(), save.state_digest().unwrap());
+        assert_eq!(s2.verify().unwrap().faults, Vec::<String>::new());
+    }
+
+    /// The B3 season test "with reload": a season, its offseason and the start of the next
+    /// season are played from a file; the file is closed and opened; what was rebuilt is what
+    /// was in memory, and it plays the same next day. Players who left keep their rows.
+    #[test]
+    fn a_save_holds_the_offseason_and_the_next_season() {
+        let threads = 4;
+        let path = temp("seasons");
+        let mut league = League::new(9, 4, 6).unwrap();
+        let mut save = Save::create(&path, &league).unwrap();
+        assert_eq!(save.verify().unwrap().faults, Vec::<String>::new());
+        while save.advance_day(&mut league, threads).unwrap() {}
+        let first_games = league.games.len() + league.farm.games.len();
+        let rep = save.offseason(&mut league, &OffConfig::default()).unwrap();
+        assert_eq!(rep.drafted.len(), 20);
+        assert!(save.advance_day(&mut league, threads).unwrap());
+        save.close().unwrap();
+
+        let (mut save, mut l) = Save::open(&path).unwrap();
+        assert_eq!((l.season, l.day, l.next_player_id, l.games_each), (2, league.day, league.next_player_id, 6));
+        assert_eq!(l.history, league.history);
+        assert_eq!(l.history.len(), 1);
+        // B8: the history pages come back as they were.
+        assert_eq!((&l.career, &l.awards, &l.hall, &l.alumni), (&league.career, &league.awards, &league.hall, &league.alumni));
+        assert!(!l.awards.is_empty() && !l.career.is_empty() && !l.alumni.is_empty());
+        assert_eq!(l.people, league.people);
+        assert_eq!(l.clubs, league.clubs);
+        assert_eq!(l.free_agents, league.free_agents);
+        assert_eq!(l.lineups, league.lineups);
+        assert_eq!(l.active, league.active);
+        assert_eq!(l.schedule, league.schedule);
+        assert_eq!(l.games, league.games);
+        assert_eq!(l.stats, league.stats);
+        assert_eq!(l.records, league.records);
+        assert_eq!(l.turn, league.turn);
+        // The next day from the file is the next day in memory.
+        assert!(league.advance_day(threads).unwrap());
+        assert!(save.advance_day(&mut l, threads).unwrap());
+        assert_eq!(l.digest(), league.digest());
+        assert_eq!(l.stats, league.stats);
+
+        let v = save.verify().unwrap();
+        assert_eq!(v.faults, Vec::<String>::new());
+        assert_eq!(v.games as usize, first_games + l.games.len() + l.farm.games.len());
+        assert_eq!(l.farm, league.farm);
+        let left: u32 = save.conn.query_row("SELECT COUNT(*) FROM player WHERE left_season = 1", [], |r| r.get(0)).unwrap();
+        assert_eq!(left as usize, rep.retired_unsigned.len() + rep.retired_old.len());
+        assert!(left > 0);
+        let rows: u32 = save.conn.query_row("SELECT COUNT(*) FROM player", [], |r| r.get(0)).unwrap();
+        assert_eq!(rows as usize, l.people.len() + left as usize);
+        // A changed award is found.
+        save.conn.execute("UPDATE award SET score = score + 1 WHERE season = 1 AND league = 0 AND kind = 0", []).unwrap();
+        let f = save.verify().unwrap().faults;
+        assert!(f.iter().any(|x| x.contains("the table award")), "{f:?}");
+        save.conn.execute("UPDATE award SET score = score - 1 WHERE season = 1 AND league = 0 AND kind = 0", []).unwrap();
+        // A changed player is found.
+        save.conn.execute("UPDATE player_attr SET attrs = (SELECT attrs FROM player_attr ORDER BY player_id LIMIT 1) WHERE player_id = (SELECT MAX(id) FROM player)", []).unwrap();
+        let f = save.verify().unwrap().faults;
+        assert!(f.iter().any(|x| x.contains("the players are not the ones")), "{f:?}");
+    }
+
+    /// A call-up is written when it is made: the file opens to the rosters, lineups and
+    /// return days in memory.
+    #[test]
+    fn a_roster_move_is_saved() {
+        let path = temp("move");
+        let mut league = League::new(6, 2, 3).unwrap();
+        let mut save = Save::create(&path, &league).unwrap();
+        let farm = league.farm_players(1);
+        let hitter = |id: &&PlayerId| !league.people[*id].player.role.is_pitcher();
+        let (up, down) = (*farm.iter().find(hitter).unwrap(), *league.active[1].iter().find(hitter).unwrap());
+        assert_eq!(save.swap_levels(&mut league, 1, up, down).unwrap(), Ok(()));
+        assert_eq!(save.swap_levels(&mut league, 1, up, down).unwrap(), Err(MoveError::NotActive));
+        save.close().unwrap();
+        let (save, l) = Save::open(&path).unwrap();
+        assert_eq!(l.active, league.active);
+        assert_eq!(l.clubs, league.clubs);
+        assert_eq!(l.lineups, league.lineups);
+        assert_eq!(l.farm, league.farm);
+        assert_eq!(l.return_day, league.return_day);
+        assert_eq!(l.return_day.get(&down), Some(&11));
+        assert_eq!(save.verify().unwrap().faults, Vec::<String>::new());
+    }
+
+    /// GitHub issue 11, test 4: a call-up in the season, with the file closed and opened on
+    /// the way. The player sent down may not come back for ten league days, and the file
+    /// keeps that day: he is refused through day 9 and comes back for day 11.
+    #[test]
+    fn a_player_sent_down_comes_back_after_ten_days_through_a_reload() {
+        let path = temp("recall");
+        let mut league = League::new(6, 2, 12).unwrap();
+        let mut save = Save::create(&path, &league).unwrap();
+        for _ in 0..2 {
+            assert!(save.advance_day(&mut league, 4).unwrap());
+        }
+        let hitter = |l: &League, id: &PlayerId| !l.people[id].player.role.is_pitcher();
+        let up = *league.farm_players(0).iter().find(|id| hitter(&league, id)).unwrap();
+        let down = *league.active[0].iter().find(|id| hitter(&league, id) && !league.lineups[0].order.contains(id)).unwrap();
+        // Sent down before day 3: he may come back for day 13.
+        assert_eq!(save.swap_levels(&mut league, 0, up, down).unwrap(), Ok(()));
+        assert_eq!(league.return_day.get(&down), Some(&13));
+        save.close().unwrap();
+        let (mut save, mut l) = Save::open(&path).unwrap();
+        assert_eq!((l.day, l.return_day.clone(), &l.active, &l.lineups, &l.farm.lineups), (2, league.return_day.clone(), &league.active, &league.lineups, &league.farm.lineups));
+        let other = *l.active[0].iter().find(|id| hitter(&l, id) && **id != up && !l.lineups[0].order.contains(id)).unwrap();
+        while l.day < 11 {
+            assert_eq!(save.swap_levels(&mut l, 0, down, other).unwrap(), Err(MoveError::TooSoon { day: 13 }), "day {}", l.day);
+            assert!(save.advance_day(&mut l, 4).unwrap());
+        }
+        save.close().unwrap();
+        let (mut save, mut l) = Save::open(&path).unwrap();
+        assert_eq!(save.swap_levels(&mut l, 0, down, other).unwrap(), Err(MoveError::TooSoon { day: 13 }));
+        assert!(save.advance_day(&mut l, 4).unwrap());
+        // Day 12 is played: the next day is day 13, and he may come back.
+        assert_eq!(l.day, 12);
+        assert_eq!(save.swap_levels(&mut l, 0, down, other).unwrap(), Ok(()));
+        assert!(l.active[0].contains(&down) && !l.active[0].contains(&other));
+        assert_eq!((l.return_day.get(&down), l.return_day.get(&other)), (None, Some(&23)));
+        assert_eq!(save.verify().unwrap().faults, Vec::<String>::new());
+    }
+
+    /// Make every insert into `table` fail, as a full disk or a lost file would.
+    fn break_writes(save: &Save, table: &str) {
+        save.conn.execute_batch(&format!("CREATE TEMP TRIGGER injected_failure BEFORE INSERT ON main.{table} BEGIN SELECT RAISE(ABORT, 'injected failure'); END;")).unwrap();
+    }
+
+    fn mend_writes(save: &Save) {
+        save.conn.execute_batch("DROP TRIGGER injected_failure;").unwrap();
+    }
+
+    /// GitHub issues 8 (item 1) and 11 (item 4): a write that fails changes nothing, in the
+    /// file or in the league in memory, and the same call made again gives what a run with
+    /// no failure gives. A failure is injected at each kind of write: a day (at its first
+    /// result and at its commit row), a call-up, a trade and the offseason.
+    #[test]
+    fn a_failed_write_can_be_done_again() {
+        let threads = 2;
+        let path = temp("retry");
+        let mut league = League::with_fog(1, 2, 3, crate::scout::FogConfig::off()).unwrap();
+        let mut save = Save::create(&path, &league).unwrap();
+        // The same league in a second file, where no write fails.
+        let clean_path = path.with_file_name("clean.bbl");
+        save.copy_to(&clean_path).unwrap();
+        let (mut clean_save, mut clean) = Save::open(&clean_path).unwrap();
+        let same = |save: &Save, league: &League, clean_save: &Save, clean: &League| {
+            assert_eq!(league.digest(), clean.digest());
+            assert_eq!((league.season, league.day, &league.active, &league.clubs, &league.lineups, &league.farm.lineups, &league.return_day), (clean.season, clean.day, &clean.active, &clean.clubs, &clean.lineups, &clean.farm.lineups, &clean.return_day));
+            assert_eq!(save.chain(), clean_save.chain());
+            assert_eq!(save.state_digest().unwrap(), clean_save.state_digest().unwrap());
+        };
+        let unchanged = |save: &Save, league: &League, before: &(blake3::Hash, [u8; 32], [u8; 32], League)| {
+            assert_eq!((league.digest(), save.chain(), save.state_digest().unwrap()), (before.0, before.1, before.2));
+            assert_eq!((league.season, league.day, &league.active, &league.clubs, &league.turn, &league.return_day, &league.people), (before.3.season, before.3.day, &before.3.active, &before.3.clubs, &before.3.turn, &before.3.return_day, &before.3.people));
+        };
+        let snap = |save: &Save, league: &League| (league.digest(), save.chain(), save.state_digest().unwrap(), league.clone());
+
+        // A day: the first result cannot be written. The reviewer's case: the second call
+        // must write day 1, not day 2.
+        for table in ["game_result", "day_commit"] {
+            let before = snap(&save, &league);
+            break_writes(&save, table);
+            assert!(matches!(save.advance_day(&mut league, threads), Err(SaveError::Sqlite(_))), "{table}");
+            unchanged(&save, &league, &before);
+            mend_writes(&save);
+            assert!(save.advance_day(&mut league, threads).unwrap());
+            assert!(clean_save.advance_day(&mut clean, threads).unwrap());
+            assert_eq!(league.day, before.3.day + 1);
+            same(&save, &league, &clean_save, &clean);
+        }
+        assert_eq!((league.day, league.games.len()), (2, 2));
+
+        // A call-up: the save's log line cannot be written.
+        let hitter = |id: &&PlayerId| !league.people[*id].player.role.is_pitcher();
+        let (up, down) = (*league.farm_players(1).iter().find(hitter).unwrap(), *league.active[1].iter().find(hitter).unwrap());
+        let before = snap(&save, &league);
+        break_writes(&save, "save_log");
+        assert!(matches!(save.swap_levels(&mut league, 1, up, down), Err(SaveError::Sqlite(_))));
+        unchanged(&save, &league, &before);
+        // The reviewer's case: the second call must not answer "not active".
+        mend_writes(&save);
+        assert_eq!(save.swap_levels(&mut league, 1, up, down).unwrap(), Ok(()));
+        assert_eq!(clean_save.swap_levels(&mut clean, 1, up, down).unwrap(), Ok(()));
+        same(&save, &league, &clean_save, &clean);
+
+        // A trade: its row cannot be written.
+        let cheap = |l: &League, t: usize| {
+            let mut v: Vec<PlayerId> = l.clubs[t].iter().copied().filter(|id| l.people[id].player.role.is_pitcher()).collect();
+            v.sort_by_key(|id| (l.books.contracts[id].salary, *id));
+            v
+        };
+        let offer = (0..8).flat_map(|i| (0..8).map(move |k| (i, k))).map(|(i, k)| crate::trade::Offer { a: 0, b: 1, a_gives: vec![cheap(&league, 0)[i]], b_gives: vec![cheap(&league, 1)[k]] }).find(|o| league.clone().trade(o).is_ok()).expect("no legal one-for-one trade of cheap pitchers");
+        let before = snap(&save, &league);
+        break_writes(&save, "trade");
+        assert!(matches!(save.trade(&mut league, &offer), Err(SaveError::Sqlite(_))));
+        unchanged(&save, &league, &before);
+        mend_writes(&save);
+        assert!(save.trade(&mut league, &offer).unwrap().is_ok());
+        assert!(clean_save.trade(&mut clean, &offer).unwrap().is_ok());
+        same(&save, &league, &clean_save, &clean);
+
+        // The offseason: the finished season's summary cannot be written.
+        while save.advance_day(&mut league, threads).unwrap() {}
+        while clean_save.advance_day(&mut clean, threads).unwrap() {}
+        same(&save, &league, &clean_save, &clean);
+        let before = snap(&save, &league);
+        break_writes(&save, "season_history");
+        assert!(matches!(save.offseason(&mut league, &OffConfig::default()), Err(SaveError::Sqlite(_))));
+        unchanged(&save, &league, &before);
+        assert!(league.season_over() && league.history.is_empty());
+        mend_writes(&save);
+        let rep = save.offseason(&mut league, &OffConfig::default()).unwrap();
+        assert_eq!(clean_save.offseason(&mut clean, &OffConfig::default()).unwrap(), rep);
+        assert_eq!((league.season, league.day), (2, 0));
+        same(&save, &league, &clean_save, &clean);
+        assert_eq!(save.verify().unwrap().faults, Vec::<String>::new());
+        // The file opens to the league in memory.
+        save.close().unwrap();
+        let (_, l) = Save::open(&path).unwrap();
+        assert_eq!((l.digest(), &l.people, &l.clubs, &l.farm.lineups), (league.digest(), &league.people, &league.clubs, &league.farm.lineups));
+    }
+
+    /// The faults `verify` finds after `change`, which is then undone with `undo`.
+    fn faults_after(save: &Save, change: &str, undo: &str) -> Vec<String> {
+        save.conn.execute_batch(change).unwrap();
+        let f = save.verify().unwrap().faults;
+        save.conn.execute_batch(undo).unwrap();
+        assert_eq!(save.verify().unwrap().faults, Vec::<String>::new(), "the change was not undone: {change}");
+        f
+    }
+
+    /// GitHub issues 8 (item 2) and 11 (item 3): a result row changed in any one field is
+    /// found, and the fault names the game and the field. Every field is in the day's digest
+    /// and is checked against the schedule or the log.
+    #[test]
+    fn verify_names_each_changed_field_of_a_result() {
+        let path = temp("fields");
+        let mut league = League::new(1, 2, 3).unwrap();
+        let mut save = Save::create(&path, &league).unwrap();
+        assert!(save.advance_day(&mut league, 2).unwrap());
+        assert_eq!(save.verify().unwrap().faults, Vec::<String>::new());
+        let g = league.games[0];
+        assert_eq!((g.game_id, league.games.len()), (100_001, 1));
+        save.conn.execute_batch("PRAGMA foreign_keys = OFF;").unwrap();
+        let day_fault = "season 1 day 1: the results are not the ones the day's digest was made from";
+        let cases: [(&str, &str, &str); 9] = [
+            ("home = away, away = home", "home = away, away = home", "game 100001: club"),
+            ("starter_away = starter_home, starter_home = starter_away", "starter_away = starter_home, starter_home = starter_away", "game 100001: the away starter is player"),
+            ("innings = 3", "innings = 9", "game 100001: the result has 3 innings"),
+            ("runs_home = runs_home + 1", "runs_home = runs_home - 1", "game 100001: the result is"),
+            ("runs_away = runs_away + 1", "runs_away = runs_away - 1", "game 100001: the result is"),
+            ("playoff = 1", "playoff = 0", "game 100001: the playoff mark does not fit"),
+            ("log_bytes = log_bytes + 1", "log_bytes = log_bytes - 1", "game 100001: the log has"),
+            ("day = 2", "day = 1", "game 100001: played on day 2, the schedule has day 1"),
+            ("digest = zeroblob(32)", "digest = (SELECT digest FROM keep)", "game 100001: the log is not the game of the result"),
+        ];
+        assert_eq!(g.innings, 9, "the test's game went to extra innings: pick another seed");
+        save.conn.execute_batch("CREATE TEMP TABLE keep AS SELECT digest FROM game_result WHERE game_id = 100001;").unwrap();
+        for (change, undo, want) in cases {
+            let f = faults_after(&save, &format!("UPDATE game_result SET {change} WHERE game_id = 100001;"), &format!("UPDATE game_result SET {undo} WHERE game_id = 100001;"));
+            assert!(f.iter().any(|x| x.starts_with(want)), "{change}: {f:?}");
+            assert!(f.iter().any(|x| x == day_fault), "{change} is not in the day's digest: {f:?}");
+        }
+        // The reviewer's case: the two clubs and their starters changed about, nine innings
+        // made three. The win would go to the other club.
+        let f = faults_after(
+            &save,
+            "UPDATE game_result SET home = away, away = home, starter_away = starter_home, starter_home = starter_away, innings = 3 WHERE game_id = 100001;",
+            "UPDATE game_result SET home = away, away = home, starter_away = starter_home, starter_home = starter_away, innings = 9 WHERE game_id = 100001;",
+        );
+        assert!(f.len() >= 4, "{f:?}");
+        // A game that is not on the schedule, and a scheduled game with no result.
+        let f = faults_after(&save, "UPDATE game_result SET game_id = 100009 WHERE game_id = 100001; UPDATE game_log SET game_id = 100009 WHERE game_id = 100001;", "UPDATE game_result SET game_id = 100001 WHERE game_id = 100009; UPDATE game_log SET game_id = 100001 WHERE game_id = 100009;");
+        assert!(f.iter().any(|x| x == "game 100009 is not on the schedule") && f.iter().any(|x| x.contains("1 games of played days have no result (the first is game 100001)")) && f.iter().any(|x| x.contains("its log is the log of game 100001")), "{f:?}");
+        // The log of another game of the same clubs.
+        assert!(save.advance_day(&mut league, 2).unwrap());
+        let f = faults_after(&save, "CREATE TEMP TABLE keep_log AS SELECT log FROM game_log WHERE game_id = 100001; UPDATE game_log SET log = (SELECT log FROM game_log WHERE game_id = 100002) WHERE game_id = 100001;", "UPDATE game_log SET log = (SELECT log FROM keep_log) WHERE game_id = 100001;");
+        assert!(f.iter().any(|x| x == "game 100001: the log is not the game of the result"), "{f:?}");
+    }
+
+    /// GitHub issues 8 (item 2) and 11 (item 3): where the league stands is checked against
+    /// what is committed, a missing chain link is found, and a sealed table changed outside
+    /// the game is named.
+    #[test]
+    fn verify_checks_the_state_and_every_sealed_table() {
+        let path = temp("state");
+        let league = League::new(1, 2, 3).unwrap();
+        let save = Save::create(&path, &league).unwrap();
+        assert_eq!(save.verify().unwrap().faults, Vec::<String>::new());
+        save.conn.execute_batch("PRAGMA foreign_keys = OFF;").unwrap();
+        let has = |f: &[String], want: &str| f.iter().any(|x| x.contains(want));
+        // The reviewer's case: day 1 in a file with no committed day.
+        let f = faults_after(&save, "UPDATE league_state SET day = 1;", "UPDATE league_state SET day = 0;");
+        assert!(has(&f, "the league is at season 1 day 1, the last committed day is season 1 day 0") && has(&f, "the table league_state is not as the last commit sealed it"), "{f:?}");
+        // The reviewer's case: no chain link at all, and a changed player.
+        save.conn.execute_batch("CREATE TEMP TABLE keep_commit AS SELECT * FROM day_commit; CREATE TEMP TABLE keep_attr AS SELECT * FROM player_attr;").unwrap();
+        let f = faults_after(
+            &save,
+            "DELETE FROM day_commit; UPDATE player_attr SET attrs = (SELECT attrs FROM player_attr ORDER BY player_id LIMIT 1) WHERE player_id = (SELECT MAX(id) FROM player);",
+            "INSERT INTO day_commit SELECT * FROM keep_commit; DELETE FROM player_attr; INSERT INTO player_attr SELECT * FROM keep_attr;",
+        );
+        assert!(has(&f, "the save has no committed day") && has(&f, "season 1 has no first link in the chain") && has(&f, "the last chain digest is not the one in use") && has(&f, "the table player_attr is not as the last commit sealed it"), "{f:?}");
+        // Each sealed table, changed in one row.
+        let changes: [(&str, &str, &str, &str); 12] = [
+            ("roster_slot", "UPDATE roster_slot SET level = 'farm' WHERE player_id = (SELECT MIN(player_id) FROM roster_slot WHERE level = 'active');", "", "has 25 players on its active roster"),
+            ("team_orders", "UPDATE team_orders SET orders = (SELECT orders FROM team_orders WHERE team_id = 1) WHERE team_id = 0;", "", "club 0's lineup names player"),
+            ("team_orders", "UPDATE team_orders SET farm_orders = orders WHERE team_id = 0;", "", "club 0's farm lineup names player"),
+            ("schedule_game", "UPDATE schedule_game SET day = day + 1 WHERE game_id = 100003;", "", ""),
+            ("schedule_series", "UPDATE schedule_series SET games = 4 WHERE id = 0;", "", ""),
+            ("schedule_info", "UPDATE schedule_info SET days = days + 1 WHERE farm = 0;", "", ""),
+            ("team", "UPDATE team SET city = 'Elsewhere' WHERE id = 0;", "", ""),
+            ("league_config", "UPDATE league_config SET value = 99 WHERE key = 'clubs';", "", "the league's settings give 99 clubs, the team table has 2"),
+            ("player", "UPDATE player SET family = 'Changed' WHERE id = (SELECT MIN(id) FROM player);", "", "his columns are not those of his stored identity"),
+            ("contract", "UPDATE contract SET salary = salary + 1 WHERE player_id = (SELECT MIN(player_id) FROM contract);", "", ""),
+            ("gm_state", "UPDATE gm_state SET mode = (mode + 1) % 3 WHERE team_id = 0;", "", ""),
+            ("exposure", "UPDATE exposure SET big = big + 1 WHERE player_id = (SELECT MIN(player_id) FROM exposure);", "", ""),
+        ];
+        for (table, change, _, also) in changes {
+            save.conn.execute_batch(&format!("CREATE TEMP TABLE keep_x AS SELECT * FROM {table};")).unwrap();
+            let f = faults_after(&save, change, &format!("DELETE FROM {table}; INSERT INTO {table} SELECT * FROM keep_x; DROP TABLE keep_x;"));
+            assert!(has(&f, &format!("the table {table}")) && has(&f, "is not as the last commit sealed it"), "{table}: {f:?}");
+            assert!(also.is_empty() || has(&f, also), "{table}: {f:?}");
+        }
+        // A seal taken away is a fault too.
+        save.conn.execute_batch("CREATE TEMP TABLE keep_seal AS SELECT * FROM seal;").unwrap();
+        let f = faults_after(&save, "DELETE FROM seal WHERE part = 'team';", "DELETE FROM seal; INSERT INTO seal SELECT * FROM keep_seal;");
+        assert!(has(&f, "the table team has no seal"), "{f:?}");
+    }
+
+    /// GitHub issues 8 (items 2 and 4) and 11 (items 3 and 7): the playoff state is checked
+    /// against the series and the results; a game list that cannot be read, a player with no
+    /// attributes row and a result with no log are reported by name when the file is opened,
+    /// before anything is rebuilt; and no call-up is made after the season.
+    #[test]
+    fn the_playoffs_and_missing_rows_are_checked() {
+        let path = temp("playoffs");
+        let mut league = League::new(1, 2, 3).unwrap();
+        // A farm rotation set by hand: the orders are state, and the file keeps them.
+        league.farm.lineups[1].rotation.rotate_left(2);
+        let mut save = Save::create(&path, &league).unwrap();
+        while save.advance_day(&mut league, 2).unwrap() {}
+        let champion = league.playoffs.as_ref().unwrap().champion.unwrap();
+        assert_eq!(save.verify().unwrap().faults, Vec::<String>::new());
+        // The season is over: the rosters are the offseason's.
+        let (up, down) = (league.farm_players(0)[0], league.active[0][0]);
+        assert_eq!(save.swap_levels(&mut league, 0, up, down).unwrap(), Err(MoveError::SeasonOver));
+        save.conn.execute_batch("PRAGMA foreign_keys = OFF;").unwrap();
+        let has = |f: &[String], want: &str| f.iter().any(|x| x.contains(want));
+        let f = faults_after(&save, "UPDATE playoff_series SET wins_high = wins_high + 1;", "UPDATE playoff_series SET wins_high = wins_high - 1;");
+        assert!(has(&f, "season 1 playoff series 0:") && has(&f, "the results give") && has(&f, "the table playoff_series of season 1 is not as the last commit sealed it"), "{f:?}");
+        let f = faults_after(&save, &format!("UPDATE league_state SET champion = {};", 1 - champion), &format!("UPDATE league_state SET champion = {champion};"));
+        assert!(has(&f, "the champion is") && has(&f, "the results are not the ones the day's digest was made from"), "{f:?}");
+        let f = faults_after(&save, "UPDATE league_state SET playoff_stage = 3;", "UPDATE league_state SET playoff_stage = 2;");
+        assert!(has(&f, "the league is at playoff stage 3"), "{f:?}");
+        // A playoff game moved to the other park.
+        let id: u32 = save.conn.query_row("SELECT MIN(game_id) FROM game_result WHERE playoff = 1", [], |r| r.get(0)).unwrap();
+        assert_eq!(id, 110_000);
+        let f = faults_after(&save, "UPDATE game_result SET home = away, away = home WHERE game_id = 110000;", "UPDATE game_result SET home = away, away = home WHERE game_id = 110000;");
+        assert!(has(&f, "playoff game 110000: club") && has(&f, "but game 1 of its series is"), "{f:?}");
+        // A game list that cannot be read: a fault for verify, and the file does not open.
+        save.conn.execute_batch("CREATE TEMP TABLE keep_games AS SELECT games FROM playoff_series;").unwrap();
+        let f = faults_after(&save, "UPDATE playoff_series SET games = games || ',x7';", "UPDATE playoff_series SET games = (SELECT games FROM keep_games);");
+        assert!(has(&f, "season 1: the game list of playoff series 0 cannot be read"), "{f:?}");
+        save.close().unwrap();
+
+        // Each kind of damage on its own copy of the file: opening names what is missing.
+        let (save, l) = Save::open(&path).unwrap();
+        assert_eq!(l.farm.lineups, league.farm.lineups);
+        assert_ne!(l.farm.lineups[1].rotation, crate::farm::farm_lineups(&l.people, &l.clubs, &l.active, &crate::value::ValueModel::first()).unwrap()[1].rotation);
+        let farm_player = l.farm.lineups[0].order[0];
+        let damaged = |name: &str, change: &str| -> String {
+            let copy = path.with_file_name(name);
+            save.copy_to(&copy).unwrap();
+            let raw = Connection::open(&copy).unwrap();
+            raw.execute_batch(change).unwrap();
+            drop(raw);
+            match Save::open(&copy) {
+                Err(SaveError::Damaged(why)) => why,
+                Err(e) => panic!("{name}: {e}"),
+                Ok(_) => panic!("{name}: the damaged file opened"),
+            }
+        };
+        assert_eq!(damaged("no-attr.bbl", &format!("DELETE FROM player_attr WHERE player_id = {farm_player};")), format!("player {farm_player} has no attributes row"));
+        assert_eq!(damaged("no-blueprint.bbl", &format!("DELETE FROM player_blueprint WHERE player_id = {farm_player};")), format!("player {farm_player} has no blueprint row"));
+        assert_eq!(damaged("no-log.bbl", "DELETE FROM game_log WHERE game_id = 100002;"), "game 100002 has no log");
+        assert_eq!(damaged("games.bbl", "UPDATE playoff_series SET games = 'x';"), "the game list of playoff series 0 cannot be read");
+        assert_eq!(damaged("tie.bbl", "UPDATE game_result SET runs_home = runs_away WHERE game_id = 100001;"), "game 100001 has no winner");
+        assert!(damaged("slot.bbl", &format!("PRAGMA foreign_keys = OFF; UPDATE player SET left_season = 1 WHERE id = {farm_player};")).contains(&format!("names player {farm_player}")));
+        // A file that is not there is not made.
+        let missing = path.with_file_name("missing.bbl");
+        assert!(Save::open(&missing).is_err() && !missing.exists());
+    }
+
+    /// Trades are saved (league-spec §7.4): the CPU clubs' trades of the first week, made
+    /// in the day runner, and a two-for-one trade made by hand with its cut and its
+    /// signing. The file is closed and opened; what was rebuilt is what was in memory.
+    #[test]
+    fn trades_are_saved() {
+        let path = temp("trade");
+        let mut league = League::with_fog(7, 12, 12, crate::scout::FogConfig::off()).unwrap();
+        let mut save = Save::create(&path, &league).unwrap();
+        assert!(save.advance_day(&mut league, 4).unwrap());
+        let cpu = league.trades.len();
+        assert!(cpu > 0, "the CPU clubs made no trade in the first week");
+        // Club 0 sends its two cheapest pitchers for club 1's cheapest.
+        let cheap = |l: &League, t: usize, n: usize| {
+            let mut v: Vec<PlayerId> = l.clubs[t].iter().copied().filter(|id| l.people[id].player.role.is_pitcher()).collect();
+            v.sort_by_key(|id| (l.books.contracts[id].salary, *id));
+            v.truncate(n);
+            v
+        };
+        let offer = crate::trade::Offer { a: 0, b: 1, a_gives: cheap(&league, 0, 2), b_gives: cheap(&league, 1, 1) };
+        let rec = save.trade(&mut league, &offer).unwrap().unwrap();
+        assert_eq!((rec.cut.len(), rec.signed.len()), (1, 1));
+        assert_eq!(league.trades.len(), cpu + 1);
+        // A trade that is not legal writes nothing.
+        let chain = save.state_digest().unwrap();
+        assert!(save.trade(&mut league, &offer).unwrap().is_err());
+        assert_eq!(save.state_digest().unwrap(), chain);
+        save.close().unwrap();
+        let (mut save, mut l) = Save::open(&path).unwrap();
+        assert!(!l.fog.on);
+        assert_eq!(l.trades, league.trades);
+        assert_eq!(l.clubs, league.clubs);
+        assert_eq!(l.active, league.active);
+        assert_eq!(l.lineups, league.lineups);
+        assert_eq!(l.free_agents, league.free_agents);
+        assert_eq!(l.farm, league.farm);
+        assert_eq!(l.digest(), league.digest());
+        assert_eq!(save.verify().unwrap().faults, Vec::<String>::new());
+        // The two leagues play the same next day.
+        assert!(save.advance_day(&mut l, 4).unwrap());
+        assert!(league.play_day(4).unwrap());
+        assert_eq!(l.digest(), league.digest());
+    }
+
+    /// The B7 test "reload changes nothing" (league-spec §8 item 5): after a close and an
+    /// open every club's report on every player is the same, range and center. Nothing of a
+    /// report is stored; the playing time it follows is.
+    #[test]
+    fn scouting_reports_are_the_same_after_a_reload() {
+        use crate::attr::Attr;
+        let path = temp("scout");
+        let mut league = League::new(6, 2, 3).unwrap();
+        let mut save = Save::create(&path, &league).unwrap();
+        assert!(save.advance_day(&mut league, 4).unwrap());
+        assert!(save.advance_day(&mut league, 4).unwrap());
+        save.close().unwrap();
+        let (_, l) = Save::open(&path).unwrap();
+        assert!(l.fog.on && l.fog == league.fog);
+        assert_eq!(l.exposure, league.exposure);
+        assert!(!l.exposure.is_empty());
+        let (a, b) = (league.lens(), l.lens());
+        let mut ranges = 0;
+        for id in league.people.keys() {
+            for team in [0, 1, crate::scout::PUBLIC] {
+                for attr in Attr::ALL {
+                    assert_eq!(a.reading(team, *id, attr), b.reading(team, *id, attr));
+                    assert_eq!(a.potential(team, *id, attr), b.potential(team, *id, attr));
+                    ranges += (a.reading(team, *id, attr).half > 0.0) as u32;
+                }
+            }
+        }
+        assert!(ranges > 1000);
+        // Two days of games have narrowed the range of a player who played.
+        let before = crate::scout::Lens::new(&league.people, &league.clubs, league.exposure.clone(), league.seeds.stream(), league.fog, 1);
+        assert!(league.people.keys().any(|id| a.reading(1, *id, Attr::Command).half < before.reading(1, *id, Attr::Command).half));
+    }
+
+    /// Damage is found: a changed result breaks the day's digest, a changed log breaks the
+    /// log's own digest, and a file that is not a league is refused.
+    #[test]
+    fn verify_finds_damage() {
+        let path = temp("damage");
+        let mut league = League::new(3, 2, 3).unwrap();
+        let mut save = Save::create(&path, &league).unwrap();
+        save.advance_day(&mut league, 2).unwrap();
+        save.advance_day(&mut league, 2).unwrap();
+        assert_eq!(save.verify().unwrap().faults, Vec::<String>::new());
+        save.conn.execute("UPDATE game_result SET runs_home = runs_home + 1 WHERE game_id = 100001", []).unwrap();
+        let f = save.verify().unwrap().faults;
+        assert!(f.iter().any(|x| x.contains("day 1")), "{f:?}");
+        save.conn.execute("UPDATE game_result SET runs_home = runs_home - 1 WHERE game_id = 100001", []).unwrap();
+        // Game 1 gets game 2's log.
+        save.conn.execute("UPDATE game_log SET log = (SELECT log FROM game_log WHERE game_id = 100002) WHERE game_id = 100001", []).unwrap();
+        let f = save.verify().unwrap().faults;
+        assert!(f.iter().any(|x| x.contains("not the game of the result")), "{f:?}");
+        drop(save);
+        // Not a league file; a newer layout.
+        let other = path.with_file_name("other.db");
+        Connection::open(&other).unwrap().execute_batch("CREATE TABLE t (x);").unwrap();
+        assert!(matches!(Save::open(&other), Err(SaveError::NotALeagueFile)));
+        let newer = path.with_file_name("newer.bbl");
+        let c = Connection::open(&newer).unwrap();
+        c.pragma_update(None, "application_id", APPLICATION_ID).unwrap();
+        c.pragma_update(None, "user_version", SCHEMA_VERSION + 1).unwrap();
+        drop(c);
+        assert!(matches!(Save::open(&newer), Err(SaveError::NewerSchema { .. })));
+        assert!(matches!(Save::open(&path.with_file_name("missing.bbl")), Err(SaveError::Io(_))));
+        // A league that has played cannot be put in a new file.
+        assert!(matches!(Save::create(&path.with_file_name("late.bbl"), &league), Err(SaveError::NotAtTheStart)));
+    }
+}

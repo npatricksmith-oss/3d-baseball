@@ -39,6 +39,8 @@ pub struct TeamLine {
 pub struct BatterLine {
     /// The id he bats and runs under.
     pub agent: u16,
+    /// His league id (data-formats §2.1), from the roster; 0 if the log gave none.
+    pub player_id: u32,
     /// Full name, given name first.
     pub name: String,
     pub family: String,
@@ -86,6 +88,8 @@ impl BatterLine {
 pub struct PitcherLine {
     /// The id he fields under (the event's `pitcher`).
     pub agent: u16,
+    /// His league id (data-formats §2.1), from the roster; 0 if the log gave none.
+    pub player_id: u32,
     /// Full name, given name first; empty if the log's roster has no pitcher for his side.
     pub name: String,
     pub family: String,
@@ -131,6 +135,7 @@ pub fn box_score_with_options(bytes: &[u8], options: scorer::ScorerOptions) -> R
     };
     let v = log::read(bytes)?;
     let mut b = BoxScore { scorer_version: scorer::SCORER_VERSION, ..Default::default() };
+    let mut pitchers: [Option<(u32, String, String, u8)>; 2] = [None, None];
     if let Some(cfg) = v.header.config() {
         for (side, team) in [cfg.away(), cfg.home()].into_iter().enumerate() {
             let Some(roster) = team.and_then(|t| t.roster()) else { continue };
@@ -139,6 +144,7 @@ pub fn box_score_with_options(bytes: &[u8], options: scorer::ScorerOptions) -> R
                 .filter(|e| e.batting_order() > 0)
                 .map(|e| BatterLine {
                     agent: e.agent_id(),
+                    player_id: e.player_id(),
                     name: e.name().unwrap_or_default().to_string(),
                     family: e.family_name().unwrap_or_default().to_string(),
                     number: e.uniform_number(),
@@ -150,6 +156,9 @@ pub fn box_score_with_options(bytes: &[u8], options: scorer::ScorerOptions) -> R
                 })
                 .collect();
             b.batting[side].sort_by_key(|l| l.batting_order);
+            // The man listed at pitcher, whether or not he bats (with a designated hitter he
+            // does not, and has no batting line).
+            pitchers[side] = roster.iter().find(|e| e.position().0 == 1).map(|e| (e.player_id(), e.name().unwrap_or_default().to_string(), e.family_name().unwrap_or_default().to_string(), e.uniform_number()));
         }
     }
     let mut side = 0usize;
@@ -185,12 +194,13 @@ pub fn box_score_with_options(bytes: &[u8], options: scorer::ScorerOptions) -> R
                     let at = match lines.iter().position(|l| l.agent == pitcher) {
                         Some(i) => i,
                         None => {
-                            let who = b.batting[fielding].iter().find(|l| l.position == 1);
+                            let who = pitchers[fielding].as_ref();
                             lines.push(PitcherLine {
                                 agent: pitcher,
-                                name: who.map(|l| l.name.clone()).unwrap_or_default(),
-                                family: who.map(|l| l.family.clone()).unwrap_or_default(),
-                                number: who.map_or(0, |l| l.number),
+                                player_id: who.map_or(0, |l| l.0),
+                                name: who.map(|l| l.1.clone()).unwrap_or_default(),
+                                family: who.map(|l| l.2.clone()).unwrap_or_default(),
+                                number: who.map_or(0, |l| l.3),
                                 pitches: 0,
                             });
                             lines.len() - 1

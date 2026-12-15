@@ -74,6 +74,24 @@ key = (game_seed: u64, play_index: u32, agent_id: u16, purpose: u16, sub_index: 
 | `FielderLook` | 16 | A fielder's look at a batted ball on its first flight (agent-models §5.1, the tracking read, 2026-11-15): six truncated normals per look (position along, across horizontal, across vertical; then velocity the same), `sub_index` = the look's number |
 | `ThirdCoach` | 18 | Third-base read keyed by advised runner and nearest 60 Hz tick in play time. Four truncated normals for ball motion and one for timing. |
 
+**League purposes (256–511; league-spec §4.6).** League draws are not game draws: they happen when a player, a schedule or a park is made, never during a play. A league stream's key reads `(stream_seed, subject, facet, purpose, draw)`: `play_index` holds the subject (a `PlayerId`, a team, a class), `agent_id` the facet of the subject and `sub_index` the draw number. The layout of each stream is in its module header in `sim/crates/bb_league/src`.
+
+| Purpose | Value | Used by |
+| :--- | :--- | :--- |
+| `PlayerFrame` | 256 | A generated player's role, age, name origin, hands, height, build, arm slot and extension |
+| `PlayerAbilities` | 257 | His peak abilities (family and own draws) and his archetype |
+| `PlayerBlueprint` | 258 | His gap at 18, bloom and longevity |
+| `PlayerIdentity` | 259 | His name, number, traits, arsenal and stance |
+| `ScoutError` | 260 | A scout's fixed error on one attribute of one player (league-spec §8) |
+| `ScheduleBuild` | 261 | The schedule generator |
+| `ParkCreate` | 262 | A generated park |
+| `TieBreak` | 263 | Exact ties in standings and draft order |
+| `Bootstrap` | 264 | The startup history and the startup draft order |
+| `CpuTieBreak` | 265 | Exact ties in a CPU GM's choices |
+| `GmPersonality` | 266 | Each CPU club's GM personality (league-spec L28) |
+
+**`derive(parent, child) → u64`** (`bb_math::rng::derive`): one Philox block with key `parent` and counter `[child low 32 bits, child high 32 bits, 0x44455249, 0]`; the result is output word 1 in the high half and word 0 in the low half. `stream_seed = derive(league_seed, 0x4C454147)`, `season_seed = derive(league_seed, season)`, `game_seed = derive(season_seed, game_id)`.
+
 The game seed is `derive(season_seed, game_id)` (PLAN §4.2). Because the RNG is counter-based, **no RNG state is ever saved**. Snapshots (§7) need only the seed and the indices.
 
 ### 2.4 Game rosters (owner backlog A2; interim until the league generator, M7)
@@ -106,6 +124,14 @@ Every game has a **roster** for each side: who the players are. A roster is iden
 5. **Bat speed (owner ruling D19, 2026-11-14).** Stream `agent_id` = the player's fielding id, purpose `RosterAbilities`, `sub_index` 0. One standard normal z, truncated at ±3 by rejection (calibration-targets §11.1); each normal is Box–Muller on two uniforms u₁, u₂: `√(−2 ln u₁)·cos(2π u₂)` first, the sine branch for the next. His `BatSpeed` grade is `50 + 10z` and its value `32.0 + 1.25·z` m/s (agent-models §10: μ 32.0, σ_pop 1.25). Every player is drawn, the pitcher too, in position order; the batter in each slot swings at his own `BatSpeed`. Position shifts (calibration-targets §11.2) and the `BatSpeed`–`BatControl` correlation wait for the league generator, which draws the other attributes. Not stored in the event log yet: like the rest of the roster's draws it is a function of the seed. `bb_game::population`; the independent oracle is `analysis/oracle/roster_oracle.py batspeed SEED`.
 
 **What the hands do in a game.** The pitcher of the fielding side throws with his hand (a left-hander is the right-hander's mirror image: release point and spin, agent-models §2.2). The batter stands on his side of the plate, a switch hitter on the side opposite that pitcher's hand; his eyes, swing and body are there, and the fielders read his swing as a left- or right-handed one (agent-models §5.10). A fielder releases his throws from his throwing-arm side (agent-models §5.5). Abilities are still average apart from `BatSpeed` (step 5): two players differ only in their hands and their bat speed.
+
+**A game between given players (league games; `bb_game::spec`, 2026-12-14).** A league game is not generated from its seed: `Game::from_spec(seed, record, &GameSpec)` takes each side's nine fielders and, if it uses one, its **designated hitter** (D10). Each `PlayerSpec` carries the roster fields above and the player's own abilities in the game's physical parameters: swing, eyes, strike judgment, arm and pitches on the mound, fielding at the position he plays, and running speed. The differences from a generated roster:
+
+- `position` 10 is the designated hitter: he bats and does not field. A pitcher whose side has a DH has `batting_order` 0 and no batting id; `player_id` values are the league's.
+- A side is legal when positions 1–9 are each filled once, batting places 1–9 are each filled once, and a `batting_order` of 0 appears only on the pitcher of a side with a DH. `Game::from_spec` refuses anything else, and a player listed twice.
+- The log header's roster lists all ten players of such a side. Box-score lines carry `player_id`; the pitcher's line is found by position 1, since he may have no batting id.
+- A spec with every player at grade 50 and no DH plays the same game, digest for digest, as the seed-only game with an average population (test `the_average_spec_is_the_seed_only_average_game`).
+- Not in a spec yet: substitutions, the bench and bullpen, fatigue, the park and standing orders (PLAN M6; league-spec §10.2).
 
 **Name pools [E].** Four pools, each a list of given names and a list of family names, with weights near the make-up of professional baseball: English 0.62, Spanish 0.28, Japanese 0.06, Korean 0.04. No family name appears in two pools. The lists live in `bb_game::roster`; **reordering or editing them changes every generated roster**, so they are append-only in spirit once the owner has seen names he likes. Any full name is a chance pairing of two common names; none is taken from a real player.
 

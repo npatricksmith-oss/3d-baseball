@@ -1,10 +1,10 @@
 # League Specification (`bb_league`)
 
-**Last updated:** 2026-12-12
-**Status:** Design, ready to build. Nothing here is implemented yet.
+**Last updated:** 2026-12-14
+**Status:** Build started 2026-12-14 on branch `claude/project-thread-wjke6j` (not merged): B0 built, B1 and B2 built in part. Build state: section 12.1.
 **Parent:** [PLAN.md](../PLAN.md) §1, §3.1, §4, §11, §14 (M7), §15 · **Siblings:** [data-formats.md](data-formats.md), [agent-models.md](agent-models.md), [calibration-targets.md](calibration-targets.md)
 
-This is the single source for the league layer, the crate `bb_league`. It replaces the two earlier league designs. Readers are the AI agents who build it and Nathan, who decides. Where this file and PLAN.md disagree, PLAN.md wins. Tags follow the repo: **[E]** estimate (a named, configurable parameter), **[C]** choice the owner may revisit. Every number is a starting value to tune unless tied to a decision L1 to L27.
+This is the single source for the league layer, the crate `bb_league`. It replaces the two earlier league designs. Readers are the AI agents who build it and Nathan, who decides. Where this file and PLAN.md disagree, PLAN.md wins. Tags follow the repo: **[E]** estimate (a named, configurable parameter), **[C]** choice the owner may revisit. Every number is a starting value to tune unless tied to a decision L1 to L28.
 
 ---
 
@@ -39,18 +39,20 @@ This is the single source for the league layer, the crate `bb_league`. It replac
 25. **L25.** Minimum salary $0.5M. No re-sign discount: a player asks his own club the same as the market (the Loyal trait still applies).
 26. **L26.** A live managed game resumes at the last completed pitch.
 27. **L27.** The tuning defaults of section 13 item 4 stand (trade deadline at game 121, undrafted prospects discarded, re-sign as one turn, playing-time floor 60%, full farm development credit). The cut-and-re-sign bar is added only if the all-CPU test shows abuse.
+28. **L28.** (2026-12-14) Each of the 29 CPU clubs has a general manager with his own personality, so the clubs do not all build the same way. Examples from Nathan: spends aggressively; builds with young players; builds with veterans; likes pitchers; likes fast players; likes home-run hitters; cheapskate (section 7.3).
 
 ### 1.2 Version 1 and later
 
 Version 1 is everything in sections 2 to 9, awards, and text/CLI screens. Later: Unreal screens (L18), Training Focus and staff departments (L19), salary retention, then draft-pick trades (only after the greedy-trader test passes with picks, L11; exit condition of B8), injuries (D18), an All-Star game.
 
-**PLAN update.** Decisions L1 to L27 are recorded in PLAN §1 as D27, which points here, and PLAN §11 and M7 point at this document. (`StanceStyle` is D23, Swing v3; that reference stays.)
+**PLAN update.** Decisions L1 to L28 are recorded in PLAN §1 as D27, which points here, and PLAN §11 and M7 point at this document. (`StanceStyle` is D23, Swing v3; that reference stays.)
 
-### 1.3 Three rules that shape everything
+### 1.3 Four rules that shape everything
 
 1. **One of everything inside each club:** one farm club, one draft, one contract type, one money number.
 2. **The league never invents a result.** Stats come from fully simulated games (D3, D9). Random numbers are drawn only at creation, for a scout's fixed error, and for exact ties (D1).
 3. **The 29 CPU teams run the same auto logic Nathan can switch on**, under the same cap, rules and fog.
+4. **Each CPU club's general manager has his own personality (L28).** The 29 clubs share one rule set and one code path (rule 3), but each GM weighs players, money and age in his own way (section 7.3), so the clubs decide independently and build different teams.
 
 ---
 
@@ -84,11 +86,23 @@ Check: 42 three-game, 8 four-game and 2 two-game series is 126 + 32 + 4 = 162 ga
 
 **Home games, 81 each:** division 26 (7 home against two rivals, 6 against two), six-game clubs 18, seven-game clubs 14, interleague 23 (7 three-game series plus one two-game). Orientations come from an Euler tour of each opponent graph (every vertex has even degree). Each season everything reverses and the four seven-game clubs rotate. Rivals stay fixed.
 
-**Build method [Proposed].** Treat the season as 52 rounds. In each round every team is in one series: a perfect matching of 30 teams. A league has 15 teams, so each round needs an odd number of interleague series. A round lasts 3 or 4 days: a four-game series needs a 4-day round, and a shorter series in a longer round gives both teams an off day. Several rounds are 4 days long (the league has 120 four-game series). About 20 league-wide off days go between rounds, giving 22 to 24 off days per team [E] over about 185 days, early April to late September.
+**Build method (built 2026-12-14, `bb_league::schedule`).** The season is 52 rounds. In each round every team is in one series: a perfect matching of 30 teams. A league has 15 teams, so each round needs an odd number of interleague series. The 52 rounds are:
+
+| Rounds | In each league | Interleague series in the round |
+| :--- | :--- | :--- |
+| 20 division rounds | each division plays two series and one club is left over | 3: the left-over clubs of a division play the left-over clubs of the division that holds their rivals |
+| 30 league rounds | two divisions play each other, club against club; the third is free | 5: the two free divisions play each other |
+| 2 rival rounds | none | 15: every club plays its rival, two games |
+
+A club is left over in four division rounds (it meets the four clubs of its rival's division that are not its rival) and its division is free in ten league rounds (it meets the ten clubs of the other two divisions): 14 interleague series, plus the rival twice. Five division rounds and six league rounds hold all 120 four-game series and are four days long; in them a three-game series has an off day at the end. The other 39 rounds are three days and the rival rounds two: 165 days of play. Twenty league-wide off days go between rounds, evenly, so the season is **185 days and every club has 23 off days**. The module header has the full design.
+
+- **Rivals must keep divisions together [C, build rule]:** the rivals of one division must all be in one division of the other league (any one). The data of section 2.1 does this. Rivals can be edited inside that rule; the generator refuses other pairings.
+- **Order of rounds:** drawn from `ScheduleBuild` so that no two clubs meet in rounds next to each other and no club has more than four series in a row at home or away [C]. Three in a row was tried and no order was found in 20,000 attempts for some seeds.
+- **Small leagues** (2.1 item 1) play a repeated round robin of three-game series (`small_season`).
 
 1. The generator is deterministic: stream `ScheduleBuild` plus an attempt number, first valid attempt wins.
-2. **The validator is the specification.** Valid means: 162 games and 81 home per team; exact counts per opponent group; never two games in a day; at most 13 days in a row [E]; 22 to 24 off days [E]; an odd interleague count in every round; balanced home and away per group.
-3. Tests: 20 seeds pass; one seed gives the same schedule hash everywhere. The schedule is stored once made and never recomputed.
+2. **The validator is the specification.** Valid means: 162 games and 81 home per team; exact counts per opponent group; never two games in a day; at most 13 days in a row [E]; 22 to 24 off days [E]; an odd interleague count in every round; balanced home and away per group. *Added in the build [C]:* the series lengths of each pair (3+3+3+4, 3+3, 3+4, 3, 2+2) with half hosted by each club; two seven-game clubs in each other division; one series for every club in every round; no two clubs in rounds next to each other; at most four series in a row at home or away.
+3. Tests: 20 seeds pass (the most attempts a seed needed was 35); one seed gives the same schedule hash everywhere. The schedule is stored once made and never recomputed. `sim-cli league schedule --seed N --club K` prints one.
 
 ### 2.3 Season phases
 
@@ -179,7 +193,7 @@ Nothing is rolled after this. "Potential" on screen is a scout's reading of the 
 ### 4.3 Anchors and calibration
 
 1. **Grade 50 is fixed** to agent-models §10 means and sigmas and never re-centered. A 60 means the same value in year 1 and year 30, so drift shows. The generator replaces the interim `BatSpeed` draw of data-formats §2.4 step 5 for league games, using the same anchors.
-2. **`Discipline` above 50** leans toward "ball" (agent-models §10). The proposed cap (`c_D` at 1, `b_D` at 0 above 50) must be settled in B0.
+2. **`Discipline` above 50 is capped at honest** (settled in B0, 2026-12-14, as recommended): a batter at grade 50 or above judges the zone honestly (`c_D` 1, `b_D` 0) and gains nothing more; below 50 he blurs and leans to "strike" (agent-models §10). The league's mapping to the game (`bb_league::game_spec`) and Value apply the cap. Without it a high grade leaned to "ball", which broke "more is never worse".
 3. **Anchors still missing.** Agent-models §10 has no row for `Recovery` or `tissue_tolerance`, and `Stamina` only for starters (95, sigma 12) and relievers (30, sigma 6), which the generator uses by role. B0 adds rows for the other two, with grade-50 values from the B1 fatigue model; until then they are drawn at sigma 10 grade points around a placeholder mean.
 4. **Playability envelope (PLAN §13.1).** A varied league will move runs, strikeouts and walks. Tuning happens only through these distributions.
 
@@ -202,7 +216,7 @@ The key is `(game_seed u64, play_index u32, agent_id u16, purpose u16, sub_index
 1. `game_seed` = `derive(league_seed, 0x4C454147)`, a stream seed that cannot equal a game seed. `season_seed = derive(league_seed, season)` and `game_seed = derive(season_seed, game_id)` (PLAN §4.2).
 2. `play_index` is the subject (a `PlayerId`, `TeamId`, season or virtual year). `agent_id` is a facet (an attribute index, a `TeamId`, 0xFFFF for the public view, or a round). `sub_index` is the draw number.
 3. **`ScoutError` key:** `play_index` = `PlayerId`, `agent_id` = `TeamId` (0xFFFF is the public view), `sub_index` = attribute index. `derive(parent, child)` is the existing `bb_math` function that PLAN §4.2 uses for seeds; the league adds only the child values shown here.
-4. New purposes, **256 to 511 reserved for the league**, append-only, never reused (data-formats §2.3, §8): `PlayerFrame` 256 (role, age, origin, hands, body); `PlayerAbilities` 257; `PlayerBlueprint` 258 (gaps, Bloom, Longevity); `PlayerIdentity` 259 (names, number, traits, arsenal, stance); `ScoutError` 260; `ScheduleBuild` 261; `ParkCreate` 262; `TieBreak` 263; `Bootstrap` 264; `CpuTieBreak` 265.
+4. New purposes, **256 to 511 reserved for the league**, append-only, never reused (data-formats §2.3, §8): `PlayerFrame` 256 (role, age, origin, hands, body); `PlayerAbilities` 257; `PlayerBlueprint` 258 (gaps, Bloom, Longevity); `PlayerIdentity` 259 (names, number, traits, arsenal, stance); `ScoutError` 260; `ScheduleBuild` 261; `ParkCreate` 262; `TieBreak` 263; `Bootstrap` 264; `CpuTieBreak` 265; `GmPersonality` 266 (L28: `play_index` = TeamId).
 
 There is no stream for development, retirement, injury or morale (D1). **No RNG state is ever saved**; the generator is counter-based.
 
@@ -254,9 +268,10 @@ New classes come from fixed physical targets. A long unattended run must keep le
 
 ### 5.6 Bootstrap and the startup draft (L16)
 
-The starting league is year 21 of a history nobody watched, built with the same career code.
+The starting league is the year after a history nobody watched, built with the same career code.
 
-1. Generate 20 virtual classes of about 270 (5,400 blueprints). Each class's top 150 by public Value turn pro.
+1. Generate **40** virtual classes of about 270 (10,800 blueprints). Each class's top 150 by public Value turn pro. *Build change, 2026-12-14 (L16 said about 20; owner to confirm):* with 20 classes the pool of 1,530 fills only in year 10, so the first ten classes never competed for a place and the league started with too many players aged 31 to 34. With 40 classes every live player has faced a full pool, and the age profile is smooth (most players 23 to 29). The cost is about 0.1 s.
+   - *Build rule [C], 2026-12-14:* every "best by Value" in this section is taken **within each role**, in the club shape of item 4 (the top 150 of a class, the 1,380 with full playing time, the pool of 1,530). The first Value weights do not put pitchers and hitters on one scale, and a plain "best by Value" filled the pool with pitchers (1,170 of 1,530). The snake draft picks by Value above the replacement level of the role. B5's fitted Value can remove this rule.
 2. Each virtual year, every pro ages once with the normal code, with assumed share 1.0 if his Value rank is in the top 1,380, else 0.6 [E]. Apply the retirement rules and cap the pool at the best 1,530 [E].
 3. The top 1,380 survivors go to clubs. The other 150 or so form the free-agent pool.
 4. **Snake draft:** 46 rounds of 30. Each club's shape is 23 pitchers and 23 hitters: 4 catchers, 2 first basemen, 3 second basemen, 3 third basemen, 3 shortstops, 2 left fielders, 3 center fielders and 3 right fielders. Each pick is the best Value available at a position still needed. Nathan's club is drafted the same way (a human startup draft is a later option).
@@ -338,6 +353,16 @@ The starting league is year 21 of a history nobody watched, built with the same 
 1. At the start of free agency and at the deadline each CPU club picks a mode from its roster's Value against its league: **Contender** (70% now, 30% future), **Balanced** (50 and 50) or **Rebuilder** (25 and 75) [E].
 2. **Daily:** keep 5 starters, 7 or 8 relievers and 2 catchers; promote a farm player who clearly beats the big-leaguer; keep prospects under 22 down unless plainly better; obey the 10-day rule.
 3. **Free agency:** offer when Value covers the ask, weakest positions first, from round 1. **Draft:** best available on the club's board, with a small lean toward need.
+4. **GM personality (L28).** Each CPU club gets one personality at league creation (stream `GmPersonality`, section 4.6), stored in `gm_state` and shown on the club page. A personality is a small set of fixed multipliers [E] on the one shared GM logic; it changes what a GM likes and how he spends, never the rules, the cap, or what he can see (section 7.2). Starting set, from Nathan's list:
+   1. **Big spender:** uses up to the full cap and offers above a player's ask to win him.
+   2. **Cheapskate:** keeps payroll near 80% of the cap [E] and offers only at the ask.
+   3. **Youth builder:** counts future Value more (as a Rebuilder does), and plays prospects sooner.
+   4. **Veteran builder:** counts this season's Value more and discounts players under 25.
+   5. **Pitching first:** adds 15% [E] to his worth for pitchers.
+   6. **Speed first:** adds 15% [E] to his worth for hitters with top sprint speed.
+   7. **Power first:** adds 15% [E] to his worth for hitters with top bat speed.
+   8. **Balanced:** no lean.
+   Nathan's assistant GM (the auto switches) uses Balanced unless he picks another. The all-CPU and greedy-trader tests of section 7.6 run with personalities on.
 
 ### 7.4 Trades in version 1 (L11)
 
@@ -533,7 +558,7 @@ With 780 big-leaguers nobody learns names, so the screens do the remembering: ra
 
 ## 12. Build order
 
-Build steps are named B0 to B9 so they do not collide with decisions L1 to L27. Each step is tested from the command line. From B2 on, **every step's season test also runs a save-and-reload variant**, so everything built later is exercised through saving. All sit inside PLAN M7.
+Build steps are named B0 to B9 so they do not collide with decisions L1 to L28. Each step is tested from the command line. From B2 on, **every step's season test also runs a save-and-reload variant**, so everything built later is exercised through saving. All sit inside PLAN M7.
 
 1. **B0: Player generator.** Section 4, blueprints, aging, the bootstrap and snake draft. *Test:* section 4.4. Settles `Discipline` above 50.
 2. **B1: First bare season.** Teams and parks, schedule generator and validator, bootstrap rosters, automatic lineups, load hand-off, parallel day runner, standings, leaderboards, 8-team playoffs, a CLI. No money, moves or farm. *Test:* validator on 20 seeds; a season plays; two runs from one seed match; ms per game and bytes per log measured.
@@ -546,6 +571,258 @@ Build steps are named B0 to B9 so they do not collide with decisions L1 to L27. 
 9. **B8: Finish.** Awards, history, Hall of Fame, news. *Exit condition for adding draft-pick trades (L11):* the greedy-trader test passes with picks enabled. Later items of L19 as Nathan decides.
 10. **B9: Unreal screens** (L18), after the rules pass.
 
+### 12.1 Build state
+
+*Updated 2026-12-14. Branch `claude/project-thread-wjke6j`, not merged (reviews by Astra and Neon first).*
+
+**B0, built.** Crate `bb_league`:
+
+| Part | Module | State |
+| :--- | :--- | :--- |
+| Attributes, fixed grade scale | `attr` | 36 attributes in physical units; anchors of agent-models §10 |
+| Random streams | `stream`, `bb_math::rng` | purposes 256 to 266; `derive(parent, child)` |
+| Generator (section 4.1) | `generate`, `names` | body, abilities with family links, archetype, traits, arsenal, unique names |
+| Blueprint and development (4.2, 5.2, 5.3) | `player`, `develop` | peak, gap at 18, bloom, longevity; year-end step with playing-time share |
+| Value (7.1) | `value` | first weights [E]; `Discipline` counts to 50 only |
+| Startup history and snake draft (5.6) | `bootstrap` | 40 classes, by-role selection (see 5.6) |
+| League player to game player (10.2 item 1) | `game_spec`, `bb_game::spec` | a game takes given players and a DH; a grade-50 league player is the game's average player at his position |
+| Automatic lineup (3.4 job 1) | `lineup` | best of each role by Value, DH, order by bat, five starters in turn |
+| CLI | `sim-cli league startup`, `gate`, `more` | the startup report and the two play tests of 4.4 |
+
+**B1, built in part.**
+
+| Part | Module | State |
+| :--- | :--- | :--- |
+| Clubs, divisions, rivals (2.1) | `teams` | the 30 clubs of 2.1 as data; small test leagues |
+| Schedule and validator (2.2) | `schedule` | 162 games by construction; 20 seeds pass; `small_season` for test leagues |
+| Automatic lineup, rotation, active 26 (3.1, 3.4) | `lineup` | one rule for every club; the farm is the other 20 |
+| Day runner (2.3) | `season`, `runner` | a day's games in parallel, merged in game-id order; stats from the logs |
+| Standings and tiebreaks (2.4) | `season` | head-to-head, run difference, keyed draw |
+| Playoffs (2.4, L4) | `season` | one day at a time; 2-2-1 and 2-2-1-1-1 |
+| CLI | `sim-cli league schedule`, `season` | a schedule; a season with standings, leaders and playoffs |
+
+Not built in B1: parks (the game takes only the reference park, and the park test of 2.1 item 4 is 30,000 games), the load hand-off and the 26-man game (they wait for PLAN M6), physical leaderboards.
+
+**B2, built in part.**
+
+| Part | Module | State |
+| :--- | :--- | :--- |
+| The save file (9.1 to 9.6) | `save` | one SQLite file; schema version 1; one transaction for each league day and one for the offseason; rows keyed by season, old seasons stay; open checks and resumes at the last committed day |
+| Stored and derived (9.2) | `save`, `codec` | stored: seed, clubs, each player's truth, rosters, lineups, schedule, results, compressed logs, playoff series. Rebuilt on open from results and logs: records, head-to-head, season lines |
+| Digest chain and full-state digest (9.8 item 1) | `save` | per day; day 0 of a season is the digest of its players; `verify` recomputes the chain, checks every log against its digest and the current players against day 0 |
+| `save_reload_equivalence` (9.8 item 2) | `save` tests | passes for the cut points that exist: a mid-season day and a playoff game day |
+| Copy and manual save (9.4) | `save` | SQLite online backup; WAL checkpoint |
+| CLI | `sim-cli league new`, `advance`, `status`, `verify` | |
+
+Not built in B2: tables for things that do not exist yet (contracts, transactions, load, GM state, belief tables, caches); the live-game checkpoint (9.7, needs the game's `SaveState`); migrations (one schema version so far); restore points; the crash test and the export commands.
+
+**B3, built in part.**
+
+| Part | Module | State |
+| :--- | :--- | :--- |
+| Offseason (2.3 item 4) | `offseason` | O1 development with the playing-time share; O2 retirement; O4 draft (a class of 9 a club, 5 rounds, the order of 5.1); O6 cut-down to 46 with at least 21 pitchers and 21 hitters (3.1). No rolls |
+| A club's worth of a player | `offseason::worth`, `develop::public_projection` | half his Value now, half his Value at 27 on the public aging curve [E]; one rule for every club |
+| Many seasons | `season`, `offseason` | `League::offseason` makes the next schedule, lineups and active 26; finished seasons are kept in `history` |
+| Save | `save` | `Save::offseason` commits the offseason in one transaction; a player who left keeps his rows and is marked |
+| CLI | `sim-cli league season --seasons N`, `advance --seasons N` | |
+
+Interim rules of B3 [C], each until the step that replaces it:
+
+1. **Playing time** (changed by B4). A hitter's share is real: his plate appearances at the two levels (5.2 item 2). The game has no substitutions or bullpen, so a club's pitchers outside its two rotations cannot pitch: until PLAN M6 a rostered pitcher's share is 1. A free agent's share is 0.
+2. **No money** (B5). O3 and O5 do not exist. A club that is short after retirements signs the best cut players into its free places. "His contract ends" in 5.4 is ignored: a player of 35 or more below a typical farm player of his role retires.
+3. **One GM** (B5, B6, L28). Every club uses the same worth on true attributes. Modes, personalities and the fog come later.
+4. **One commit.** The six offseason steps are saved as one transaction, not six.
+
+B3 tests and results (2026-12-14):
+
+- *50 offseasons of the full-size league, players only (no games).* Every club stays at 46 with a lineup. 150 players enter each year and about 150 leave (144 to 166 in the years printed, every fifth year). From year 10 to year 50 there is no trend (the test compares years 10 to 30 with years 31 to 50 and holds every year in a band): in the years printed the mean fastball is 42.3 to 42.4 m/s (94.7 to 94.9 mph), bat speed 32.2 to 32.4 m/s, sprint speed 8.03 to 8.06 m/s, mean age 26.7 to 27.3. **The rostered players are one year younger than at startup** (28.3 falls to 27.2 in the first 10 years): the startup history keeps players by Value now, the clubs keep them by worth, which counts the future. Open: use the clubs' rule in the startup history, or accept the first 10 years' change.
+- *Two seasons of a 4-club league with games*, and the same from a save file that is closed and opened after the offseason: the league in the file equals the league in memory and plays the same next day.
+- *Five seasons of an 8-club, 20-game league from a save file* (`league new`, `advance --seasons 5`, `verify`; seed 3): 470 games on 166 days and four offseasons; `verify` finds no fault. Runs a team a game by season: 3.39, 3.79, 3.56, 3.38, 3.41 (80 games a season, so the movement is sample noise). Logs: 160 kB a game raw, 58 kB stored (2.8 to 1); the file is 28.6 MB. At that size the 2,430 big-league games add about 140 MB a season, and the 3,363 games a year of 9.11 (with the farm league) about 195 MB: above 9.11's 110 to 170 MB, because a log is 160 kB, not 100 kB.
+
+Not built in B3: the O1 refit of Value weights and the awards; the many-season tests with games at the spec's size (20 small and 50 full seasons: a full season is about 30 minutes here, so 50 are about 25 hours); six separate offseason phases.
+
+**B4, built in part.**
+
+| Part | Module | State |
+| :--- | :--- | :--- |
+| Farm schedule and validator (3.2 items 2, 3) | `farm` | 20 three-game series a club from the circle rounds; home sites from an Euler tour; 20 seeds and 2 seasons pass. A short test season plays the series that fit |
+| Farm clubs and games (3.2 items 1, 4) | `farm`, `season` | a farm club is the club's players off its active 26; automatic lineup and five-man rotation; farm games run in the day's batch through the same game call; own records and stats. Game ids follow 4.5 (farm `n` 50,000 to 59,999) |
+| Short farm clubs (3.1 items 2, 4) | `lineup` | a farm club with eight hitters uses the best bat of its spare pitchers; a club with fewer than five starters fills its rotation with other pitchers |
+| Playing time (5.2 item 2) | `offseason::shares` | the two levels added; hitters real, pitchers at the interim 1 |
+| Who is active (3.4 job 2) | `lineup::auto_active` | [C] places that do not play (bench, bullpen) go to players older than 25 first, so a young player who would sit plays on the farm |
+| Call-ups and send-downs (3.1 items 1 to 3) | `farm` (`League::swap_levels`), `save` | a swap keeps 26 active; 11 to 15 of each kind active, 8 of each on the farm; a player sent down stays down 10 league days; the move is written to the save when made |
+
+B4 results (2026-12-14): with real playing time for hitters the 50-offseason test still shows no trend. Hitters who sit grow less: in the years printed mean bat speed is 32.1 to 32.4 m/s and sprint speed 8.01 to 8.04 m/s (with every hitter at a full share: 32.2 to 32.4 and 8.03 to 8.06).
+
+Not built in B4: the load record and fatigue across days (3.3; PLAN M6), bullpen roles and alignment in the standing orders, the CPU GM's daily call-up job (nothing changes inside a season until there are injuries or fatigue), roster moves in the day digest (they are written to the save log only), watching or managing a farm game (B9), the measured time of a season with farm games.
+
+**B5, built in part.**
+
+Modules `money` (the rule book), `gm` (the general managers) and the money steps of `offseason`. Save tables `contract`, `dead_money`, `pool_ask`, `gm_state`.
+
+1. **Money rules (section 6).** Money is counted in units of $10,000, so a salary in $0.1M steps and half of it are exact. `Books` holds every rostered player's contract, each club's dead money by season and each free agent's present ask. A cut leaves half of each contract season from the present one on (6.4). A contract that paid its last season ends at O3; an unclocked rookie deal renews at the least salary.
+2. **Rookie clock (6.3, L22).** A rookie on an active 26 on a game day starts his three years that day (the day runner does it, and the save stores it with the day). The clock starts by itself at the start of his fourth season.
+3. **Asks by rank (6.7).** The bands of 6.7 item 2 are built as written. The scale test passes: the asks of ranks 1 to 1,380 sum to 91% of the cap total. A league of another size keeps each band's share of the league.
+   - *Build rule [C]:* the rank is by **Value above the replacement level of the player's role**, not by plain Value, for the reason of 5.6 item 1 (the first Value weights do not put pitchers and hitters on one scale).
+4. **Startup contracts (5.6 item 5).** Salary by rank price, length drawn from 1 to the player's maximum, rookie deals for the three youngest classes (clocked for those on the opening-day 26). With 30 clubs (seed 11) the payrolls are $82.6M to $91.4M, so every club is legal. *Build rule [C]:* a club over the cap would have its veterans' salaries scaled down; no club needed it.
+5. **The cap can never break.** A club may add a contract only if its cap holds in each season of the contract **with every free place filled at the least salary** (46 places; 51 in a season whose draft is still to come). *Build rules [C]:* each general manager also keeps $1.5M free and never signs a pitcher or a hitter beyond the 25 the role shape allows, because the cut-down can force a club to cut drafted players of one kind and sign others.
+6. **General managers (7.3, L28).** One logic for all clubs. Mode: the best third of each league by roster Value are Contenders, the worst third Rebuilders (picked at O3; the deadline pick waits for trades). Personality: one of the eight of 7.3 item 4, drawn at league creation with equal chance, saved in `gm_state`. The numbers are those of 7.3 [E].
+   - A player's **worth in his club** is part his Value now and part his Value at 27 on the public aging curve (70/50/25% now by mode; a Youth builder 15 points less now, a Veteran builder 15 more). It decides who makes the club and who is cut.
+   - A **contract's worth** is the market price of the Value the public curve gives the player in each contract season. A one-season contract is worth the player's own ask. A longer one weighs the first season by the mode's "now" share. So a young player gets long offers and an old player short ones, and a Rebuilder pays most for the young.
+   - Need (7.5 item 3): +15% for a player who would be the club's best at his role, -40% for one who would not make its places at that role.
+7. **Offseason with money (2.3).** O3: each club says yes or no to each of its players whose contract ended, at his ask of his own club. O4: a drafted player signs a rookie deal. O5: five rounds; a club offers to the players worth their ask to it, most surplus first, at most one of a role a round, and only what it can pay if all say yes; players are resolved in order of rank and take the most total money, then the higher salary, then the club their traits like, then a draw. O6: cuts make dead money; a club with a free place signs from the pool at the player's last ask for one season. A retired player's contract ends with no dead money (open item 7).
+8. **Traits (6.6 item 6)** change the ask a club sees, as written. Winner uses the club's record in the season just played.
+
+B5 results (2026-12-14):
+
+- 50 offseasons of 30 clubs with no games (the B3 test, now with money): **every club is under the cap and holds 46 contracts in every year.** About 300 contracts end a year; clubs re-sign 230 to 310 and 60 to 100 players go to the market; 40 to 55 sign in the five rounds. In the five winters looked at (every tenth), no player in the top 375 by rank stayed unsigned, and at most 12 of the top 780. About 120 players are unsigned at the end of a winter; most are marginal players near 28 years old.
+- Payroll is steady: the median club is at $71M to $78M, the highest at $97M to $99M, the lowest at $37M to $53M (Cheapskates and Rebuilders). Dead money is $32M to $42M a year in the whole league (a little over 1% of the cap total). Cuts are 70 to 100 a year; 23 to 35 of them are players drafted that winter (five winters looked at).
+- The league level did not move: fastball 42.2 to 42.4 m/s, bat speed 32.1 to 32.4 m/s, sprint 8.00 to 8.03 m/s.
+- Three seasons of an 8-club, 20-game league from a save (seed 3): 499 games, two offseasons, the save verifies. Payrolls for season 3: $54.7M to $97.1M.
+
+**B5 open (owner):** the rostered players are now about 1.5 years younger than at startup (26.4 to 27.1 against 28.3; it was one year before money). The cause is the same as in B3: the startup history keeps players by Value now, the general managers keep them by worth, which counts the future.
+
+Not built in B5: the O1 refit of the Value weights from the season's games (7.1; the first weights are still in use); moves inside a season (cuts, signings from the pool, the daily call-up job, the mode pick at the deadline); Nathan's own re-sign and free-agent turns (all 30 clubs are CPU clubs so far); the `transaction` table and contract changes in the day digest chain (they are in the full-state digest); the source-scan test of 7.2 (with the fog, B7); the 50-season test with games (the payroll test above has no games).
+
+**B6, built in part.**
+
+Module `trade`. Save table `trade`.
+
+1. **Rules (7.4 item 1).** Players only, at most three a side. After the trade each club has at most 46 contracts, can still fill the role shape (at least 21 pitchers and 21 hitters), and is under the cap in every season of the contracts it takes, with each free place filled at the least salary. Contracts and rookie clocks go with the players.
+   - *Build rule [C]:* a club that gets more players than it sends cuts down to 46 at once (half the contract stays as dead money, 6.4). A club that sends more than it gets signs a free agent at once, at his present ask, for the season. Without this rule no two-for-one trade is legal, because every club holds 46 contracts.
+2. **A player's worth in a trade (7.1 item 4).** The market price of his Value in each season his contract still runs (public aging curve), less his salary. The present season counts for the share of it still to play. A bad contract has negative worth.
+3. **How a club judges a trade (7.5).**
+   - *Displacement (7.5 item 2).* A club's roster is worth the talent in its places. The places of its 26 count in full, the rest of its role shape counts one half, a player beyond the shape counts nothing, and every contract's cost counts. Talent and cost are counted above the least salary. So a player who comes in is worth what he adds over the player he pushes out.
+   - *The 10% margin (7.5 item 1).* A club says yes only when its roster gets at least 10% more than it loses. What it gets must also be 10% more than the own worth of the players it sends (worth with no roster round them), so a club does not give a surplus player away. A round trip loses (tested).
+   - *Need (7.5 item 3).* A player who fills a glaring hole counts 15% more. A club has a glaring hole at a role when it has fewer players of a regular's price there than regulars.
+   - *Repeat asks (7.5 item 5).* The answer depends only on the league's state. The same offer on the same day gets the same answer.
+4. **The three aids (7.4 item 3).** The verdict (Yes, Close, No) with one sentence; "What would it take?" (the player of yours worth the least to you that makes it a yes, or none); "Shop Player" (up to four real offers, each one a trade the other club says yes to).
+5. **Rejection reasons (7.4 item 4).** Not enough value, no cap room, no roster place, role shape, already deep at that position, bad contract, outside the window.
+6. **CPU clubs trade with each other (7.4 item 6).** Once a week from before opening day to the deadline (day 138 of 185, the same share in a small league). A club weighs at most three ideas: the players it can best do without. A club makes at most one trade a week. The trade must be a yes for both clubs.
+7. **Save.** A trade is one transaction: the two rosters, the lineups, the contracts, the dead money and one row in `trade`. Trades are in the full-state digest and the league digest. `Save::trade` makes a trade by hand (for Nathan's screen later).
+
+B6 build rules [C], for the owner to confirm:
+
+- **The -40% for a redundant player (7.5 item 3) is not applied on top.** Displacement already gives a player with no place almost nothing.
+- **A club's mode and its general manager's liking count at half strength in a trade** (`lean`). A general manager's liking is applied to a player's worth (talent less contract), not to his talent before cost.
+- **A limit on what need, mode and liking can cost a club.** The true worth a club gets (every season counted the same, nobody's liking) must be no more than 10% below the true worth it sends. So no trade costs a CPU club more than a tenth of what it sends.
+- **A cut is not a gain of a trade.** The cut of a bad contract can help a club (half of the contract goes away), but the club can make that cut with no trade, so a trade gets no credit for it.
+- **The places that count in full** are the 26: 5 starters, 8 relievers, 2 catchers, 1 at first base, third base and left field, 2 at the other positions.
+
+B6 results (2026-12-14):
+
+- **The greedy trader (7.6 item 2), without games.** He is one club. Each week he asks each other club for the trade that gains him the most true worth: every one-for-one trade, and every two-for-one trade for one of that club's ten best players. In a 30-club league (seed 7, eight weeks before opening day) **no club said yes to a trade that gained him anything.** In a 12-club league (seed 7, three weeks) he made 2 trades and gained $0.8M of worth on $34.0M of worth received (2.4%). The limit above keeps his gain under 10% of what he receives in any trade.
+- The stronger trader found two faults, now corrected. (a) A club counted the gain of its own cut as a gain of the trade: he sent two bad contracts for one good player and gained $13.6M in 22 trades. (b) A club that likes pitchers and had a hole gave a $12.6M player for $9.3M of worth.
+- **CPU clubs make few trades.** 30 clubs, eight weeks before opening day: 3 trades (2 in week one, 1 in week two, then none). Each one helped both clubs: the rosters gained $10.9M of true worth in all and no roster lost worth. Each trade was a swap of two players paid about their worth, where each club got a player for a place it had not filled.
+- Three seasons of an 8-club, 30-game league from a save (seed 3): 762 games with the farm league, two offseasons, the save verifies. One trade in the third season.
+- Tests: 4 trade tests and one save test (trades are saved, reloaded, and the reloaded league plays the same next day). All 59 league tests pass.
+
+**B6 open (owner):** CPU clubs trade seldom. The cause is the safe rules: both clubs must gain 10% in their own view, and neither may lose much true worth. More trades need looser rules (a larger share of mode and liking, or a larger limit), and then a greedy trader gains more.
+
+Not built in B6: the 10-season greedy-trader test with games and the win-rate rule of 7.6 item 2 (the test here has no games); the 50-season all-CPU test with games (7.6 item 1); the mode pick at the deadline (7.3 item 1); the winter trade window (7.4 item 2: it needs the separate offseason phases); "already answered this week" and the one offer a week to Nathan (7.4 item 6: all clubs are CPU clubs so far); trades in the day digest chain. (Fog pricing and the source-scan test came with B7.)
+
+**B7, built in part.**
+
+Module `scout`. Save table `exposure`; league option `fog` in `league_config`.
+
+1. **Reports (section 8).** A club's reading of a grade is a center and a half-width. The measured attributes of item 1 are exact. The half-widths are those of item 2 (10, 7, 4, 3), and a club's own organization is 40% sharper. The center is the truth plus a fixed error of at most 90% of the half-width (stream `ScoutError`, keyed by club, player and attribute), so the truth is always inside the range. Potential is a range for every attribute, measured ones included: 15 points at 18, 3 at the attribute's public peak age. The public view (club 0xFFFF) has the big-league width for every player.
+2. **Playing time.** The range narrows with a player's plate appearances or outs against a full season's (3.1 plate appearances or 3 outs for each game of his club's schedule), at each level. Seasons before the present one are stored (`exposure`, in thousandths of a full season); the present season is counted from the stats. A report is never stored.
+   - *Build rule [C]:* the players of a new league have no stats. Each has one professional season for each season since his draft class: the first is a full farm season, and on an opening-day active 26 each season after the second is a full big-league season.
+3. **General managers read reports only (7.2 item 1).** `gm` and `trade` get a player only as a `View` from a `Lens`. A test scans their source and fails if either names a type or a field that holds a true attribute. The asking prices come from the public view (6.7 item 1). Re-sign, free agency and the cut-down use the club's own reports. **Each club has its own draft board** (its scouts' reading of each prospect, half-width 10).
+4. **Fog off (item 7)** is set when the league is made (`League::with_fog`) and saved. Every reading is then the truth, for every club.
+5. **Fog pricing in trades (7.5 item 4).** A club prices a player it would get at the low end of its range.
+   - *Build rule [C], not in the spec:* **a club also prices a player of its own at the high end of its range.** The truth is inside every range, so a club then never gets less true worth than its own prices say. With the buying half alone, a trader with his own club's scouting gained in all four test leagues ($0.4M to $4.3M in three weeks). The cause: he can ask for every trade, and each "yes" shows him where a club reads its own player too low.
+   - *Build rule, not in the spec; the owner's choice of 2026-12-14 ("Make CPU clubs trade more"):* **between two CPU clubs in their weekly trades (7.4 item 6), each club uses 0.15 of this care** (`TradeConfig::cpu_offer_care`, `cpu_answer_care`): it prices a player it would get 15% of the way down its range, and a player of its own 15% of the way up. (The first build had one quarter.) Full care on both sides stops every trade between CPU clubs (see the results). The care is there against a trader who asks for every trade and takes the "yes" answers that scouting errors give him. A CPU club does not do that: it weighs three ideas a week. Every offer from outside the weekly job (Nathan's offers, "What would it take?", "Shop Player") is answered with full care, as before, so the greedy-trader results below do not change.
+6. **Command:** `sim-cli league scout --file F [--team N] --of M` prints a club's reports.
+
+B7 results (2026-12-14):
+
+- Tests: the truth is inside every range, for 5 views of every player; a report is fixed (same question, same answer; two clubs differ); more playing time narrows the range and moves the center toward the truth; **a reload changes no report**; the general managers' source names no true attribute. All 64 league tests pass. The 50-offseason test of B5 now runs with the fog on and passes: every club is under the cap with 46 contracts in every year.
+- **The greedy trader with the fog on (7.6 item 2), without games,** in four 12-club leagues, three weeks each. With his own club's scouting he lost in all four ($0.3M to $11.8M). A trader who knows the truth made 2 trades in the four leagues and gained $1.0M in all.
+- **With full care on both sides, CPU clubs make no trade with each other.** 30 clubs, seed 7, three weeks before opening day (in this table the trader gets the same pricing as the CPU clubs):
+
+| A club prices a player it buys / a player of its own | CPU trades | Trader with his own scouting | Trader who knows the truth |
+|---|---|---|---|
+| at the center / at the center (no fog pricing) | 36 | +$119.2M | +$233.6M |
+| a quarter down / at the center | 16 | +$36.6M | +$89.0M |
+| halfway down / at the center | 3 | -$15.7M | +$33.8M |
+| at the low end / at the center (the spec) | 0 | -$13.0M | +$5.8M |
+| at the low end / at the high end (built) | 0 | -$1.2M | $0 |
+
+  With no fog pricing the clubs trade on their scouts' errors: 36 trades in three weeks, and 7 clubs lose true worth. In four 12-club leagues the halfway rule let the trader with his own scouting gain in three ($3.9M, $25.0M, $4.9M; one loss of $11.1M).
+
+- Three seasons of an 8-club, 30-game league from a save with the fog on (seed 3), with full care between CPU clubs: 765 games with the farm league, two offseasons, the save verifies. No trade in any of the three seasons. Payrolls for season 3: $60.7M to $95.3M.
+- **Care between CPU clubs (the build rule of item 5), without games.** Three 30-club leagues (seeds 7, 8, 9), 12 weeks before opening day. The trader is not in this table: his offers get full care in every row.
+
+| Care of the club that offers / that answers | CPU trades (seeds 7, 8, 9) | When they stop | Sides that gained true worth |
+|---|---|---|---|
+| full / full | 0 (seed 7; seed 8 in one week) | | |
+| half / half | 0 (seed 7) | | |
+| a quarter / a quarter (first build) | 4, 8, 1 | after 1 to 3 weeks | 15 of 26 |
+| 0.15 / 0.15 (built; the owner's choice) | 19, 36, 30 | after 5 to 8 weeks | 101 of 170 |
+| none / a third | 19, 34, 10 | after 3 to 7 weeks | 80 of 126 |
+| none / none | about 12 a week (seed 7) | they do not stop | |
+
+  With no care the clubs trade on their scouting errors and never stop. With a quarter the count is near the count with the fog off (3 trades in 30 clubs, B6). With a quarter of the care the worst loss of a trade side is $3.5M to $4.0M of true worth, and the clubs' true roster worth goes up in all ($3M to $14M a league). With 0.15 the worst loss is $3.4M to $9.3M, about 6 in 10 trade sides gain true worth, and the clubs' true roster worth goes up by $37M to $74M a league.
+- **With games, a quarter of the care** (seed 3, 8 clubs, 30 games, three seasons from a save): 4 trades in season 1, none in seasons 2 and 3; 766 games; the save verifies.
+- **A 30-club league with games, a quarter of the care** (seed 5, 30 games a club, four seasons from a save): 9, 3, 3 and 3 trades in seasons 1 to 4; 3,650 games; the save verifies. The season is short (34 league days, so few trade weeks before the deadline); a 162-game season has about five times as many trade weeks and is not measured yet.
+- **The same 30-club league with games, 0.15 of the care (as built now)** (seed 5, 30 games a club, three seasons from a save): 32, 7 and 8 trades in seasons 1 to 3, and 4 more before the first day of season 4; 2,771 games; the save verifies. So the clubs trade about three times as often as with a quarter. One trade to know: the Most Valuable Player of season 3 (a .384 average in a 30-game season) was traded before season 4. Clubs trade on their scouts' reports of a player's abilities, not on one short season.
+
+**B7, owner's choice 2026-12-14 (decision card):** "Look for a better rule first" for trades between CPU clubs with the fog on. The result is the build rule of item 5 (less care between CPU clubs). **Owner's choice 2026-12-14 (second card):** "Make CPU clubs trade more": the care between CPU clubs is 0.15, not a quarter.
+
+Not built in B7: the automatic lineup, the active 26 and the startup draft still read true values (they are the league's own code, not `gm`); a relief pitcher gets no playing time until the game has a bullpen (M6), so his range stays wide; difficulty as scouting quality (7.2 item 2); Nathan's report screens (B9); a screen rule for a potential shown below the present grade.
+
+**B8, built in part.**
+
+Module `honors`. Save tables `career_line`, `award`, `hall_of_fame` (sealed). Command `sim-cli league history --file F [--team N]`.
+
+1. **A season's score (2.4 item 3): runs above a replacement player, from the logs.** All numbers are placeholders [C] for the owner to settle (section 13 item 8).
+   - *A hitter:* batting runs by linear weights (single 0.47, double 0.78, triple 1.09, home run 1.40, walk or hit by pitch 0.33). The weight of an out is set each season so that the league's hitters sum to zero. He is compared with the average hitter of his own position, and gets 20 runs for each 600 plate appearances.
+   - *A pitcher:* the league's runs for his outs, and a quarter more (a replacement pitcher), less the runs he allowed.
+   - *A fielder:* a **play** is a ball in play (fair, or caught foul) that he was the first to handle and on which a runner was put out. The log has who handled each ball first. His fielding runs are 0.75 x (his plays less the plays an average fielder of his position makes on the same number of balls in play). In the season's score they count in part, by `balls in play / (balls in play + 1,400)`, because plays above the average are part luck (see the results). This is new data from the logs: `FieldStat` (games, balls in play, plays) in the season's stats.
+2. **Awards (L14), in each league,** decided at O1 of the offseason: Most Valuable Player (best score), Pitcher of the Year (best pitcher), Rookie of the Year (best score of a player with less than a quarter of a full big-league season before this one), and a Gold Glove at each of the nine positions (best fielding runs of a player with half of his club's games in the field; a pitcher, one tenth).
+3. **Career lines.** Each finished big-league season of each player is kept (batting, pitching and fielding numbers, his club at the end, his score). A reload does not read old logs for them.
+4. **Record book:** the best single seasons and careers (home runs, hits, runs batted in, batting average, wins, strikeouts, runs allowed per nine innings, score). A rate record needs a full season of playing time.
+5. **Hall of Fame.** A player who leaves the league goes in if his career score is at least the bar: 500 runs for 162-game seasons [C], in proportion for a shorter season. The names of all players who left stay in the save.
+6. **News** is derived, not stored (9.2): the last season's champion, awards and new Hall of Fame members, and this season's trades; for all clubs or for one club (section 11).
+
+B8 results (2026-12-14):
+
+- Two seasons of an 8-club, 40-game league from a save (seed 4): 688 games, the save verifies, and the history pages come back the same after a reload. Each season has the three awards and nine Gold Gloves. The Most Valuable Player of both seasons is the same left fielder (20 home runs, then a .367 average; +32.9 runs each season). The Pitchers of the Year have +23.3 and +22.0 runs.
+- **Fielding plays are part skill and part luck.** For the 52 regular fielders of both seasons, the plays above the average of the position repeat from one season to the next with a correlation of 0.41 (about 1,000 balls in play a season each). The best fielding runs at a position in a 40-game season are +5 to +18.
+- **A catcher's Gold Glove has almost no data:** a catcher is the first to handle about 6 balls for an out in 40 games (runners almost never steal in the game today). It waits for the catcher's other work in the logs.
+- No Hall of Fame member yet: the bar for a 40-game season is 123 runs, and the best career after two seasons is 65.8.
+- Three seasons of a 30-club, 30-game league from a save (seed 5; one league of 30 clubs, the shape of every league that does not play 162 games): 2,771 games, the save verifies, twelve awards each season. Most Valuable Players +26.9, +32.0 and +27.4 runs; Pitchers of the Year +22.8, +23.3 and +22.4. The best fielding runs at a position in 30 games are +2 to +23 (very noisy in a season this short). A league of two leagues with games is not played yet (a 162-game season is about 20 minutes); the awards of two leagues are tested without games.
+- Tests: the score formula (hitters, pitchers and fielders each sum to their credit); the fielding lines of a real game; the awards and career lines after a season with games; the Hall of Fame bar; the history after a reload; a changed award row is found by `verify`; the `league history` text; each of two leagues has its own twelve awards, for players of its own clubs.
+
+Not built in B8: a `transaction` list on the history page (only trades are kept; the B5 item); the `news` table of 9.3 item 15 (which items Nathan has seen) and `human_settings`; awards for the farm league; the O1 refit of the Value weights; draft-pick trades (L11: only after the greedy-trader test passes with picks).
+
+**Review of B0 to B4, corrected 2026-12-14** (GitHub issues #8 and #11). The save layout changed in place again: a `.bbl` file made before this does not open.
+
+1. **A failed write changes nothing.** Each write of `Save` (a league day, the offseason, a call-up, a trade) is done on a copy of the league. The copy replaces the league only after the file has the commit. After a failure the caller holds the league that the file holds, and the same call can be made again. `League::play_day`, `play_playoff_day`, `advance_day` and `offseason` work the same way without a save: a refused step leaves the league as it was.
+2. **`verify` checks the whole file.** The day digest now covers every field of a result row (clubs, runs, innings, starters, playoff mark, log digest and length). A new table `seal` holds one digest for each table that is not in the day chain (clubs, players, rosters, lineups, contracts, schedule, playoff series, trades and others), and one digest for each finished season. `verify` also plays the stored results against the schedule, the series and each log (the log's header carries the game id), counts series wins, checks the playoff stage and the champion, and compares the day pointer with the commit history. `open` refuses a file with a player without attributes, a game without a log, a bad playoff game list or a roster that names a missing player; it does not panic.
+3. **Game ids follow 4.5:** `season x 100000 + n`, regular season 1 to 9,999, playoffs from 10,000, farm from 50,000. The id is in the header of each game log. A league with more games than a band holds is refused.
+4. **Attribute limits.** A value never leaves its physical limits at any age (`PitchCraft` and `Composure` 0 to 1; no measure below 0). *Build rule, confirmed by the owner 2026-12-14 (card "Smaller gap" in the review thread):* the gap at 18 of a generated player is at most the room between his peak and the limit, so a low peak does not make a value below the limit. This changed the generated players (the pinned class digest is new).
+5. **Schedule (2.2).** *Owner ruling 2026-12-14 12:00 UTC:* a club does **not** keep one slot of the plan for the life of the league (the first correction did that, and the seven-game clubs then came back every five seasons). *Built in its place:* two sets of slots. The **venue slots** are drawn once from the league seed and give only who hosts: the host of an interleague pair's one series, and the four-game host of a division pair. They reverse each season, so the real clubs change park each year for the life of the league. The **plan slots** (who meets whom in which round, and so who has seven games with whom) are drawn again for each cycle of five seasons (seasons 1 to 5, 6 to 10, and so on), with the order in which the cycle uses the five rotation steps. In a cycle each pair of one league and different divisions has seven games in exactly two seasons, with the four-game series once in each park. The next cycle gives a club other seven-game clubs in another order. The two series of a seven-game pair are not reversed by season parity. *Limits to know:* the two seven-game seasons of a pair can be any two of a cycle, so across two cycles a pair can have seven games up to four seasons in a row, or six games up to six seasons in a row. A yearly reversal of parks repeats every two seasons by its nature. Tested: ten seasons of seed 1 as generated (the 210 interleague pairs that are not rivals change park each year, also from season 5 to 6; the 60 division pairs go 7, 6, 7, 6; each of the 150 league pairs has seven games in two seasons of each cycle); and 60 seasons of three leagues (no two cycles the same, no season with the seven-game pairs of five years before, every pair seven games in 24 seasons of 60; one club met 42 to 49 different sets of four seven-game clubs).
+6. **Farm schedule validator.** It builds the expected game list from the series and compares game for game (id, day, site, series), and checks each club's totals. A game moved to a day after the season is found.
+7. **Offseason O6.** Clubs short of pitchers or hitters sign first, before any club fills a free place. *Build rule, confirmed by the owner 2026-12-14 12:00 UTC ("3. Yes"; this is an exception to "undrafted prospects discarded" in L27):* if the pool of free agents cannot fill a club, the club signs undrafted players of the year's class on rookie contracts. If that is not enough, the offseason is refused (`OffError::Roster`) and the league is unchanged. Each club is checked at both levels (46 players, 21 of each kind, an active 26, a farm side).
+8. **Incomplete games.** A game that the engine did not finish (a level score at the inning limit) is not merged: the day is refused (`DayError::Incomplete`) and nobody gets a win or a loss.
+9. **Club count.** A league of more than 30 clubs is refused (there are 30 club identities).
+10. **Farm lineups are stored** in the save and read back; a reload no longer rebuilds them. A call-up after the season is over is refused.
+11. **CLI.** `advance --days 0` plays nothing and runs no offseason; the time for each game counts the farm games; a playoff series reads "beat" only after a clinch, else "lead" or "are level"; a lineup with no DH prints.
+12. **Small items.** Clippy warnings of `bb_league` and `league_lab.rs` are gone. A save cannot make the program keep names without limit (48 bytes each, 4,096 names not in the name pools). `Save::open` opens read-write only and never makes a file.
+
+Tests added for these: a failed write done again (day, offseason, call-up, trade), each changed field of a result, each sealed table, playoff rows and missing rows, the ten-day rule through a reload, the yearly schedule rules for the real clubs, the farm validator, attribute limits at every age, a game with no winner, a league too large, two clubs for 45 offseasons (the reviewer's case), a retirement spike, a refused offseason, `--days 0`, and the series text.
+
+**B0 exit gate (section 4.4):** results in [docs/calibration/2026-12-14-league-b0-gate.md](calibration/2026-12-14-league-b0-gate.md).
+
+**Not built, and what waits for it.**
+
+1. **The game has no substitutions, bench, bullpen or fatigue** (PLAN M6; section 10.2 item 2). A league game today is nine fielders and a DH a side, and the starter pitches the whole game. Until M6: no relievers, no rest rule (3.3), no load hand-off, and `Stamina`, `Recovery` and `DeliveryTime` do nothing.
+2. **Attributes the game cannot use yet:** `Blocking`, `JumpRead`, `BaserunningIQ`, `FieldingIQ`, `PitchCraft`, `Composure`, `Adaptation`, `TissueTolerance`, mass, and a penalty for a position a player does not know.
+3. **Parks:** every game is in the reference park (2.1 item 3 waits for the park in `GameSpec`).
+4. **Measured cost of a game:** about 1.5 s on one core of the cloud machine after the speed work of 2026-12-14 (3.0 s before; [note](calibration/2026-12-14-game-speed.md)), against the 200 ms planned in 10.3. A 2,430-game season is about 15 minutes on 4 cores, about 20 with the 900 farm games. The many-season tests of B3 to B6 still need a faster game or a small league.
+
 ---
 
 ## 13. Open items
@@ -554,9 +831,9 @@ Not settled by Nathan's decisions. Recommendations are mine.
 
 1. *(Settled: L22.)*
 2. **Log retention (L17).** (A) One file, keep everything; (B) drop logs older than N seasons, keeping box scores and season lines; (C) logs in a sibling file. **Recommend A until the first measured season (B2),** then A or C.
-3. **Schedule build risk (L3).** The 2-3-4 game mix is harder to build than all 3-game series. (A) Generate with the validator and retry; (B) fall back to an all-3-game template (60, 60 and 42 games, 14 of 15 interleague clubs). **Recommend A**, and ask Nathan before taking B.
+3. *(Settled in B1, 2026-12-14: option A works. The 2-3-4 mix is built by construction and the order of rounds by retry; section 2.2.)*
 4. *(Settled: L27.)*
 5. *(Settled: L26.)*
-6. **`Discipline` above grade 50:** cap the parameters (agent-models §10) or change the mapping. **Recommend the cap,** decided in B0.
+6. *(Settled in B0, 2026-12-14: the cap, section 4.3 item 2.)*
 7. **Rules both designs added that Nathan has not ruled on:** voiding a retiree's contract with no dead money, and the role-shape limits (section 3.1). The 10-day wait (L23), age retirement (L24, removed), the re-sign discount (L25, removed) and the cut-and-re-sign bar (L27) are settled.
 8. **Award formulas, the Hall of Fame bar, trait set and all names** are placeholders to settle at B8.

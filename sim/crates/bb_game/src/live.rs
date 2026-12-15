@@ -7,7 +7,7 @@
 //! follows the assignments in agent-models §5.7.
 
 use bb_math::{KeyedRng, Mat3, Purpose, RngKey, Vec3, m};
-use bb_physics::ground::{BallPath, Field, SegmentEnd, WallContact, batted_path, batted_path_dt, believed_path, over_the_wall, wall_contact};
+use bb_physics::ground::{BallPath, Field, SegmentEnd, WallContact, batted_path, batted_path_dt, believed_path, believed_path_to_first_bounce, over_the_wall, wall_contact};
 use bb_physics::throw::{THROW_MAX_ELEV, THROW_SPIN_RPM, ThrowTable, cut_elev, fly_throw, fly_throw_in, solve_throw, throw_state};
 use bb_physics::{BallState, FlightEnv, Trajectory};
 use bb_rules::{AgentId, Event, Input, OutKind, PlayState, ReleaseKind, RulesState, RunnerPosition, Touch, step};
@@ -4260,13 +4260,19 @@ fn run_gap(field: &Field, fd: &Fielder, goal: Vec3, t: f64, reach: f64) -> f64 {
 /// he stops at it, losing the speed he had into it.
 fn wall_rule(field: &Field, pos: Vec3, vel: Vec3) -> (Vec3, Vec3) {
     let (mut pos, mut vel) = (pos, vel);
+    // Far enough from every wall that his whole speed is under the cap: nothing changes. The
+    // cheap bound is never above his real clearance, and his speed into a wall is never above
+    // his speed, so the exact rule below would leave him as he is.
+    let at_least = field.clearance_at_least(pos.x, pos.y, BODY_R, BODY_R);
+    if at_least > 0.0 && vel.dot(vel) * (1.0 + 1e-9) < WALL_CONTACT_SPEED_MPS * WALL_CONTACT_SPEED_MPS + 2.0 * BRAKE * at_least {
+        return (pos, vel);
+    }
     let w = field.body_clearance(pos.x, pos.y, BODY_R);
     let into = -vel.dot(w.inward);
     let allowed = wall_speed_cap(w.dist);
     if into > allowed {
         vel = vel + w.inward * (into - allowed);
     }
-    let w = field.body_clearance(pos.x, pos.y, BODY_R);
     if w.dist < 0.0 {
         pos = field.keep_inside(pos, BODY_R);
         let vn = vel.dot(w.inward);
@@ -5354,8 +5360,17 @@ impl<'a> Sim<'a> {
     /// tracking-read review P2-1). What his persistent error can do is in that covariance
     /// already: the filter carries it as a state, so it needs no term of its own.
     fn track_doubt(&self, tr: &Track, from: Vec3) -> f64 {
+        // Where `fly_estimate` first brings the ball down, without the rest of that path
+        // (the later bounces and the roll): the same numbers at a fraction of the cost.
         let land_ad = |r: Vec3, v: Vec3, acc: Vec3, dcd: f64| {
-            let p = self.fly_estimate(r, v, acc, dcd, tr.phase, roll_less(v, acc), tr.w);
+            // A rolling ball's "first bounce" is where he believes it is now.
+            if tr.phase == Phase::Roll {
+                return Vec3::new(r.x, r.y, 0.0);
+            }
+            let radius = self.inp.env.ball.radius;
+            let (env, w) = flight_spin_env(self.inp.env, v, acc, dcd, tr.phase, self.t - self.inp.t_contact, tr.w);
+            let (r, v) = on_or_above_ground((r, v), false, radius);
+            let p = believed_path_to_first_bounce(&env, self.inp.field, BallState { r, v, w }, self.t, AGENT_DT);
             match p.first_bounce() {
                 Some((_, x, y)) => Vec3::new(x, y, 0.0),
                 None => {

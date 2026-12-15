@@ -132,6 +132,16 @@ impl Matchup {
         .seeded()
     }
 
+    /// The matchup of these two players (league-spec §10.2 item 1): this pitcher with his
+    /// arsenal against this batter with his own eyes and judgment. `batter.bats` is the side
+    /// he stands on against this pitcher. Template, bat, air and model error are the league's.
+    pub fn of(pitcher: PitcherAttrs, arsenal: Vec<ArsenalPitch>, batter: BatterAttrs, perception: Perception, discipline: Discipline, knobs: Knobs) -> Self {
+        let env = FlightEnv::default_env();
+        let zone = Zone::for_batter(batter.height, &ZoneRule::default());
+        let scouting = build_scouting(&env, &pitcher, &arsenal, &zone);
+        Matchup { env, pitcher, arsenal, batter, perception, discipline, template: SwingTemplate::default(), bat: BatModel::default_34in(), zone, knobs, aim_seeds: Vec::new(), scouting, model_error: Some(ModelError::default()) }.seeded()
+    }
+
     /// Recompute what depends on the attributes (call after changing them).
     pub fn refresh(&mut self) {
         self.zone = Zone::for_batter(self.batter.height, &ZoneRule::default());

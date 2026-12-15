@@ -261,6 +261,31 @@ impl Field {
         [fence, back, side, taper]
     }
 
+    /// A lower bound of the least distance [`Field::pieces_for`] gives at (x, y), at a fraction
+    /// of its cost (no arctangent): the fence is taken at its nearest distance over the angles
+    /// the point can have, the other pieces as they are, less a margin (1 µm) far above the
+    /// rounding of either form. For a caller that needs the exact distance only near a wall: where this
+    /// bound already answers its question, the exact value would answer it the same way.
+    pub fn clearance_at_least(&self, x: f64, y: f64, r_wall: f64, r_fence: f64) -> f64 {
+        let r2 = core::f64::consts::SQRT_2;
+        let xa = x.abs();
+        let s = (xa + y) / r2;
+        let c = (xa - y) / r2;
+        // The fence at this angle is no nearer than at the largest angle the point can have:
+        // |θ| ≤ |x| / y (atan u ≤ u), so s² of `fence_at` is at most q.
+        let side_fence = if x < 0.0 { self.fence_lf } else { self.fence_rf };
+        let q = if y > 0.0 { let u = xa / (y * core::f64::consts::FRAC_PI_4); (u * u).min(1.0) } else { 1.0 };
+        let fence_min = if side_fence < self.fence_cf { self.fence_cf + (side_fence - self.fence_cf) * q } else { self.fence_cf };
+        let fence = fence_min - m::sqrt(x * x + y * y) - r_fence;
+        let back = y + self.backstop_m - r_wall;
+        let side = self.foul_clear_m - c - r_wall;
+        let s_pole = if x < 0.0 { self.fence_lf } else { self.fence_rf };
+        let k = self.foul_clear_m / (s_pole - self.foul_taper_m);
+        let taper_d = (k * (s_pole - s) - c) / m::sqrt(1.0 + k * k) - r_wall;
+        let taper = if -c > taper_d { -c } else { taper_d };
+        fence.min(back).min(side).min(taper) - 1e-6
+    }
+
     /// The boundary piece a ball of radius `r` centered at (x, y) is nearest to touching, and
     /// its clearance (≥ 0 inside the field). A ball meets a wall when its center comes within
     /// `r` of the plane. The outfield fence measures clearance from the ball's center to
@@ -411,10 +436,16 @@ fn off_the_wall(mut s: BallState, r: f64) -> BallState {
 /// (see [`wall_contact`]): on into the seats or the dugout for a foul-territory wall, ending
 /// at once at the fence. It ends `OverFence`.
 pub fn over_the_wall(env: &FlightEnv, field: &Field, s: BallState, t: f64) -> BallPath {
+    over_the_wall_dt(env, field, s, t, DT_BATTED)
+}
+
+/// [`over_the_wall`] with the flight's step `dt`: a believed path that starts beyond a wall
+/// flies on at the believer's own step, as one that crosses the wall does.
+fn over_the_wall_dt(env: &FlightEnv, field: &Field, s: BallState, t: f64, dt: f64) -> BallPath {
     let r = env.ball.radius;
     let w = field.ball_clearance(s.r.x, s.r.y, r);
     let fair = Field::fair_in_air(s.r.x, s.r.y, r);
-    let tr = if w.kind == WallKind::Fence { Trajectory::single(t, s) } else { into_the_stands(env, s, t, DT_BATTED, field.landing_top(&w, s.r.z, r)) };
+    let tr = if w.kind == WallKind::Fence { Trajectory::single(t, s) } else { into_the_stands(env, s, t, dt, field.landing_top(&w, s.r.z, r)) };
     BallPath { segments: vec![Segment::Flight { tr, end: SegmentEnd::OverFence { fair } }], bounces: vec![], walls: vec![] }
 }
 
@@ -646,32 +677,43 @@ pub fn roll_from(field: &Field, r0: Vec3, vh: Vec3, less: f64, t: f64, r: f64, a
         let dir = vh.normalized();
         let t_rest = roll_stop_time(sp, decel, drag, air);
         let pos = |dt: f64| r0 + dir * roll_at(sp, decel, drag, air, dt).0;
-        let beyond = |p: Vec3| field.ball_clearance(p.x, p.y, r).dist < 0.0;
+        // (The cheap bound first: inside it, the exact clearance is positive too.)
+        let beyond = |p: Vec3| field.clearance_at_least(p.x, p.y, r, 0.0) <= 0.0 && field.ball_clearance(p.x, p.y, r).dist < 0.0;
         let grass = |p: Vec3| !field.dirt_at(p.x, p.y);
         let on_grass = grass(r0);
         // Where it leaves this surface or the field, whichever is first: sampled at equal
         // steps of time, at most twice `ROLL_PROBE_M` of path apart (less than a base path's
         // width), then bisected.
         let reach = roll_at(sp, decel, drag, air, t_rest).0;
-        let first_exit = |stop: &dyn Fn(Vec3) -> bool| -> Option<f64> {
-            let n = ((reach / ROLL_PROBE_M).ceil() as usize).clamp(64, 2000);
-            let mut prev = 0.0;
-            for i in 1..=n {
-                let dt = t_rest * i as f64 / n as f64;
-                if stop(pos(dt)) {
-                    let (mut lo, mut hi) = (prev, dt);
-                    for _ in 0..40 {
-                        let mid = 0.5 * (lo + hi);
-                        if stop(pos(mid)) { hi = mid } else { lo = mid }
-                    }
-                    return Some(hi);
-                }
-                prev = dt;
+        // One pass finds both exits: each probe point is used for the wall and for the edge.
+        // The pass ends at the first step where either is met; an exit that would be met only
+        // at a later step is later than the one found, and the choice below does not need it.
+        let bisect = |stop: &dyn Fn(Vec3) -> bool, lo: f64, hi: f64| -> f64 {
+            let (mut lo, mut hi) = (lo, hi);
+            for _ in 0..40 {
+                let mid = 0.5 * (lo + hi);
+                if stop(pos(mid)) { hi = mid } else { lo = mid }
             }
-            None
+            hi
         };
-        let wall = first_exit(&|p| beyond(p));
-        let edge = first_exit(&|p| grass(p) != on_grass);
+        let (mut wall, mut edge) = (None, None);
+        let n = ((reach / ROLL_PROBE_M).ceil() as usize).clamp(64, 2000);
+        let mut prev = 0.0;
+        for i in 1..=n {
+            let dt = t_rest * i as f64 / n as f64;
+            let p = pos(dt);
+            let (at_wall, at_edge) = (beyond(p), grass(p) != on_grass);
+            if at_wall {
+                wall = Some(bisect(&|p| beyond(p), prev, dt));
+            }
+            if at_edge {
+                edge = Some(bisect(&|p| grass(p) != on_grass, prev, dt));
+            }
+            if at_wall || at_edge {
+                break;
+            }
+            prev = dt;
+        }
         match (wall, edge) {
             (Some(hi), e) if e.is_none_or(|e| hi <= e) => {
                 // Rolling into a dugout, it leaves the field (physics-spec §9.5).
@@ -776,7 +818,7 @@ pub fn batted_path(env: &FlightEnv, field: &Field, s0: BallState, t0: f64, tilts
 /// [`batted_path`] with an explicit flight step (agents' internal predictions use a coarser
 /// step than the world).
 pub fn batted_path_dt(env: &FlightEnv, field: &Field, s0: BallState, t0: f64, dt: f64, tilts: impl FnMut(u32, &Surface) -> (f64, f64)) -> BallPath {
-    path_dt(env, field, s0, t0, dt, true, tilts)
+    path_dt(env, field, s0, t0, dt, true, false, tilts)
 }
 
 /// A player's own prediction of a ball's path ([`batted_path_dt`] as he believes it goes): the
@@ -785,10 +827,18 @@ pub fn batted_path_dt(env: &FlightEnv, field: &Field, s0: BallState, t0: f64, dt
 /// ball to roll on at the speed he sees and corrects from his next looks, as before the slide
 /// was built (agent-models §5.1).
 pub fn believed_path(env: &FlightEnv, field: &Field, s0: BallState, t0: f64, dt: f64, tilts: impl FnMut(u32, &Surface) -> (f64, f64)) -> BallPath {
-    path_dt(env, field, s0, t0, dt, false, tilts)
+    path_dt(env, field, s0, t0, dt, false, false, tilts)
 }
 
-fn path_dt(env: &FlightEnv, field: &Field, s0: BallState, t0: f64, dt: f64, slides: bool, mut tilts: impl FnMut(u32, &Surface) -> (f64, f64)) -> BallPath {
+/// [`believed_path`] with no roughness, stopped at the ball's first bounce: the same path up
+/// to there, bit for bit, without the later bounces and the roll. For a caller that needs
+/// only where the ball first comes down (`first_bounce`, or the path's end when it leaves
+/// the field first); it costs a fraction of the whole path.
+pub fn believed_path_to_first_bounce(env: &FlightEnv, field: &Field, s0: BallState, t0: f64, dt: f64) -> BallPath {
+    path_dt(env, field, s0, t0, dt, false, true, |_, _| (0.0, 0.0))
+}
+
+fn path_dt(env: &FlightEnv, field: &Field, s0: BallState, t0: f64, dt: f64, slides: bool, to_first_bounce: bool, mut tilts: impl FnMut(u32, &Surface) -> (f64, f64)) -> BallPath {
     let mut segs = Vec::new();
     let mut bounces = Vec::new();
     let mut walls = Vec::new();
@@ -806,7 +856,7 @@ fn path_dt(env: &FlightEnv, field: &Field, s0: BallState, t0: f64, dt: f64, slid
     // Starting outside the field (a ball knocked off a glove reaching over a wall): it is out
     // of play from there (Gemini play-area review P2-4).
     if field.ball_clearance(s.r.x, s.r.y, r).dist < 0.0 {
-        return over_the_wall(env, field, s, t);
+        return over_the_wall_dt(env, field, s, t, dt);
     }
     let mut last_wall = f64::NEG_INFINITY;
     for k in 0..40u32 {
@@ -818,6 +868,9 @@ fn path_dt(env: &FlightEnv, field: &Field, s0: BallState, t0: f64, dt: f64, slid
                 bounces.push((last.t, last.s.r.x, last.s.r.y));
                 let surf = field.surface_at(last.s.r.x, last.s.r.y);
                 segs.push(Segment::Flight { tr, end: SegmentEnd::Ground });
+                if to_first_bounce {
+                    return BallPath { segments: segs, bounces, walls };
+                }
                 let nb = bounce(env, last.s, &surf, tilts(k, &surf));
                 t = last.t;
                 if nb.v.z < ROLL_VZ {
@@ -885,6 +938,27 @@ mod tests {
         let dir = Vec3::new(m::sin(sp) * m::cos(la), m::cos(sp) * m::cos(la), m::sin(la));
         let w = Vec3::new(m::cos(sp), -m::sin(sp), 0.0) * (rpm * RPM); // backspin about the horizontal ⟂
         BallState { r: Vec3::new(0.0, 0.5, 0.9), v: dir * v, w }
+    }
+
+    #[test]
+    /// The cheap clearance bound is never above the exact clearance, for a ball and for a
+    /// body, anywhere in and around the field; and it is close to it away from the fence.
+    fn the_cheap_clearance_bound_is_a_lower_bound() {
+        for f in [Field::default(), Field { fence_lf: 95.0, fence_rf: 128.0, fence_cf: 110.0, ..Field::default() }] {
+            let mut tight = 0;
+            for i in -80..=80 {
+                for j in -20..=70 {
+                    let (x, y) = (i as f64 * 1.93 + 0.011, j as f64 * 2.03 - 0.007);
+                    for (rw, rf) in [(0.0366, 0.0), (0.45, 0.45)] {
+                        let exact = f.pieces_for(x, y, rw, rf).iter().map(|w| w.dist).fold(f64::INFINITY, f64::min);
+                        let bound = f.clearance_at_least(x, y, rw, rf);
+                        assert!(bound < exact, "at ({x}, {y}): bound {bound}, exact {exact}");
+                        tight += (exact - bound < 1e-5) as u32;
+                    }
+                }
+            }
+            assert!(tight > 5_000, "{tight}");
+        }
     }
 
     #[test]

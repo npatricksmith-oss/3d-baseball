@@ -247,6 +247,14 @@ const BRACKET_MARGIN_M: f64 = 1e-3;
 /// First downward crossing of `c` (g from > 0 to ≤ 0) on the Hermite segment a→b.
 fn crossing_in(a: &Knot, b: &Knot, c: Crossing) -> Option<f64> {
     let h = b.t - a.t;
+    // Well inside the field at both ends, the exact clearances are above the margin too, and
+    // the answer below is `None` (the cheap bound never exceeds the exact clearance).
+    if let Crossing::Boundary { ref field, r } = c
+        && field.clearance_at_least(a.s.r.x, a.s.r.y, r, 0.0) > BRACKET_MARGIN_M
+        && field.clearance_at_least(b.s.r.x, b.s.r.y, r, 0.0) > BRACKET_MARGIN_M
+    {
+        return None;
+    }
     let (ga, gb) = (c.g(a.s.r), c.g(b.s.r));
     // A cubic segment over one step departs from its chord by at most h²·|a|max/8, far
     // below this margin for any ball; well clear of the boundary, only the endpoints matter.
