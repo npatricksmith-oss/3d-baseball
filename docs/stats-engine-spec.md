@@ -359,7 +359,7 @@ Not measured: a 162-game season of 30 clubs (about 20 minutes here).
 | Valuation | `bb_league::statbook` test | the weight and the adjustment by hand; own club 0.36 of another's variance; a starter's public variance by hand; no results, no change; the market's order moves and the sum of asks does not; the cap; fog off, nothing |
 | Viewers | `bb_cli::stats_lab` test | each viewer's text has the league's numbers; a box score finished and in progress |
 
-All 84 league tests from before this engine pass unchanged.
+All 84 league tests from before this engine pass unchanged. The whole workspace (`cargo test --release --workspace`, 2026-12-15): 812 tests pass, none fail, 5 are ignored (all from before). New with this engine: 18 tests (11 in `bb_stats`, 6 in `bb_league`, 1 in `bb_cli`).
 
 ---
 
