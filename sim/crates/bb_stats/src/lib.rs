@@ -220,6 +220,8 @@ pub fn box_score_with_options(bytes: &[u8], options: scorer::ScorerOptions) -> R
     let mut stranded_batter = false;
     // The pitcher responsible for each runner on base (OBR 9.16(g)), by runner id.
     let mut resp: std::collections::BTreeMap<u16, (usize, usize)> = Default::default();
+    // The runners on base when the pitcher now on the mound came in.
+    let mut inherited: std::collections::BTreeSet<u16> = Default::default();
     // Each line's stint, parallel to `b.pitching`.
     let mut stints: [Vec<Stint>; 2] = Default::default();
     // The count now, and changes made during this plate appearance: a pitcher who left in a
@@ -273,6 +275,7 @@ pub fn box_score_with_options(bytes: &[u8], options: scorer::ScorerOptions) -> R
                     outs_in_half = 0;
                     runners.clear();
                     resp.clear();
+                    inherited.clear();
                     half_ended = false;
                     stranded_batter = false;
                 }
@@ -317,6 +320,7 @@ pub fn box_score_with_options(bytes: &[u8], options: scorer::ScorerOptions) -> R
                         let fielding = sub_side;
                         let prev = b.pitching[fielding].len().checked_sub(1);
                         let on_base = if fielding != side { runners.len() as u32 } else { 0 };
+                        inherited = if fielding != side { runners.clone() } else { Default::default() };
                         if let Some(p) = prev {
                             stints[fielding][p].lead_out = score[fielding] - score[1 - fielding];
                             if fielding != side && (balls > 0 || strikes > 0) && left_in_count.is_none() && matches!((balls, strikes), (2, 0) | (2, 1) | (3, 0) | (3, 1) | (3, 2)) {
@@ -364,7 +368,10 @@ pub fn box_score_with_options(bytes: &[u8], options: scorer::ScorerOptions) -> R
                     if let Some((s2, i)) = charged {
                         b.pitching[s2][i].r += 1;
                         b.pitching[s2][i].er += 1;
-                        if Some(i) != now {
+                        // An inherited runner is one on base when the man pitching now came in
+                        // (a batter who reached after that is not, even when he is charged to
+                        // the pitcher who left in his count).
+                        if Some(i) != now && inherited.contains(&runner) {
                             if let Some(n) = now {
                                 b.pitching[fielding][n].inherited_scored += 1;
                             }
@@ -379,10 +386,10 @@ pub fn box_score_with_options(bytes: &[u8], options: scorer::ScorerOptions) -> R
                     if was_level_or_behind && score[side] > score[fielding] {
                         // The batting side takes the lead: its pitcher of record is the last
                         // to have pitched for it (OBR 9.17(a)).
-                        let rec = b.pitching[side].len().checked_sub(1).map(|i| (side, i));
-                        if let Some(r) = rec {
-                            took_lead[side] = Some((r, charged));
-                        }
+                        // A side that has not pitched yet (the away team, in the top of the
+                        // first) has its starter, who is line 0 when he first throws.
+                        let rec = (side, b.pitching[side].len().saturating_sub(1));
+                        took_lead[side] = Some((rec, charged));
                     }
                 }
                 EventBody::RunnerAdvanced => {
@@ -532,10 +539,22 @@ pub fn box_score_with_options(bytes: &[u8], options: scorer::ScorerOptions) -> R
     Ok(b)
 }
 
-/// Win, loss, save and holds (OBR 9.17, 9.19; rules-spec §10.7) once the game is over.
-fn decisions(b: &mut BoxScore, stints: &mut [Vec<Stint>; 2], took_lead: [Option<((usize, usize), Option<(usize, usize)>)>; 2], score: [i32; 2]) {
+/// The decisions of a finished game, as (side, line index) of the pitchers who got them.
+#[derive(Debug, Default)]
+pub(crate) struct Awards {
+    pub win: Option<(usize, usize)>,
+    pub loss: Option<(usize, usize)>,
+    pub save: Option<(usize, usize)>,
+    pub holds: Vec<(usize, usize)>,
+}
+
+/// Win, loss, save and holds (OBR 9.17, 9.19; rules-spec §10.7) once the game is over, from
+/// each side's outs by pitcher and stint, in the order they first pitched. Both the box
+/// score and the statistics engine ([`game`]) award them here, so they cannot disagree.
+pub(crate) fn awards(outs: &[Vec<u32>; 2], stints: &mut [Vec<Stint>; 2], took_lead: [Option<((usize, usize), Option<(usize, usize)>)>; 2], score: [i32; 2]) -> Awards {
+    let mut a = Awards::default();
     if score[0] == score[1] {
-        return;
+        return a;
     }
     let win = usize::from(score[1] > score[0]);
     let lose = 1 - win;
@@ -544,40 +563,55 @@ fn decisions(b: &mut BoxScore, stints: &mut [Vec<Stint>; 2], took_lead: [Option<
             s.lead_out = score[side] - score[1 - side];
         }
     }
-    let Some(((_, rec), loser)) = took_lead[win] else { return };
+    let Some(((_, rec), loser)) = took_lead[win] else { return a };
     // A starter must go five innings (fifteen outs) for the win; otherwise the reliever with
     // the most outs (the scorer's judgment, v1 rule), the earliest on a tie.
-    let lines = &b.pitching[win];
-    let winner = if rec == 0 && lines[0].outs < 15 {
-        (1..lines.len()).max_by(|&a, &c| lines[a].outs.cmp(&lines[c].outs).then(c.cmp(&a))).unwrap_or(0)
-    } else {
-        rec
-    };
-    b.pitching[win][winner].decision = 'W';
+    let lines = &outs[win];
+    if lines.is_empty() {
+        return a;
+    }
+    let winner = if rec == 0 && lines[0] < 15 { (1..lines.len()).max_by(|&x, &y| lines[x].cmp(&lines[y]).then(y.cmp(&x))).unwrap_or(0) } else { rec };
+    a.win = Some((win, winner));
     if let Some((s, i)) = loser {
         if s == lose {
-            b.pitching[lose][i].decision = 'L';
+            a.loss = Some((lose, i));
         }
     }
     // A save: the last pitcher of the winning side, not the winner, at least one out, who
     // came in with a lead he never lost and either a lead of three or less with an inning
     // pitched, the tying run on base, at bat or on deck, or three innings (9.19).
     let save_spot = |st: &Stint, outs: u32| st.lead_in > 0 && st.lead_min > 0 && ((st.lead_in <= 3 && outs >= 3) || st.lead_in as u32 <= st.on_base + 2 || outs >= 9);
-    let last = b.pitching[win].len() - 1;
-    if last != winner && last > 0 && b.pitching[win][last].outs >= 1 && save_spot(&stints[win][last], b.pitching[win][last].outs) {
-        b.pitching[win][last].decision = 'S';
+    let last = lines.len() - 1;
+    if last != winner && last > 0 && lines[last] >= 1 && save_spot(&stints[win][last], lines[last]) {
+        a.save = Some((win, last));
     }
     // Holds: a reliever who came in a save spot, got an out, and left with the lead intact
     // (either side).
     for side in 0..2 {
-        let n = b.pitching[side].len();
+        let n = outs[side].len();
         for i in 1..n.saturating_sub(1) {
-            let (st, l) = (&stints[side][i], &b.pitching[side][i]);
+            let (st, o) = (&stints[side][i], outs[side][i]);
             let spot = st.lead_in > 0 && (st.lead_in <= 3 || st.lead_in as u32 <= st.on_base + 2);
-            if spot && l.outs >= 1 && st.lead_min > 0 && st.lead_out > 0 && l.decision == ' ' {
-                b.pitching[side][i].hold = true;
+            let decided = [a.win, a.loss, a.save].contains(&Some((side, i)));
+            if spot && o >= 1 && st.lead_min > 0 && st.lead_out > 0 && !decided {
+                a.holds.push((side, i));
             }
         }
+    }
+    a
+}
+
+/// Win, loss, save and holds on the box score's pitcher lines.
+fn decisions(b: &mut BoxScore, stints: &mut [Vec<Stint>; 2], took_lead: [Option<((usize, usize), Option<(usize, usize)>)>; 2], score: [i32; 2]) {
+    let outs = [0, 1].map(|s| b.pitching[s].iter().map(|l| l.outs).collect::<Vec<_>>());
+    let a = awards(&outs, stints, took_lead, score);
+    for (mark, at) in [('W', a.win), ('L', a.loss), ('S', a.save)] {
+        if let Some((s, i)) = at {
+            b.pitching[s][i].decision = mark;
+        }
+    }
+    for (s, i) in a.holds {
+        b.pitching[s][i].hold = true;
     }
 }
 
