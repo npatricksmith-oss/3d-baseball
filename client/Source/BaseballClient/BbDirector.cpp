@@ -1,6 +1,7 @@
 #include "BbDirector.h"
 #include "BbBaseMap.h"
 #include "BbDeliveryLeads.h"
+#include "BbOutfieldView.h"
 #include <limits>
 #include "BbFigure.h"
 #include "BbFrame.h"
@@ -83,11 +84,11 @@ namespace
 		C->Play(bLoop);
 	}
 
+	/** At first the batter can run through. The 0.5 m proximity check can precede his
+	 *  touch, so keep a delay there. SafePlayS is the window for a throw to first. */
+	const float FirstSafeDelayS = 0.3f, SafePlayS = 1.2f;
 	/** Where the catcher takes a pitch, from the rear point of the plate, m (the sim ends a
 	 *  taken pitch there), and where he holds his mitt for a target. */
-	/** An umpire calls a runner safe this long after he is at the bag; a throw taken at first
-	 *  within this long of the batter's getting there is a play on him. */
-	const float SafeCallS = 0.3f, SafePlayS = 1.2f;
 	const float MittPlaneY = -1.2f;
 	const float MittTargetZ = 0.55f;
 
@@ -2217,7 +2218,7 @@ float ABbDirector::EndHoldSeconds() const
 	if (Return.Release >= 0.f)
 	{
 		// Finish both the runner track and the pitcher's reception.
-		return FMath::Max(0.f, Return.Release + Return.Flight + GloveInS - Current.Info.duration_s);
+		return FMath::Max(0.f, Return.Done - Current.Info.duration_s);
 	}
 	return bHomeRun ? HrHoldS : bFoulOut ? FoulOutHoldS : Current.Info.exit_velocity_mps > 0.f ? 2.5f : 0.7f;
 }
@@ -2233,8 +2234,7 @@ void ABbDirector::PlanCatcherReturn(const BbFrame& Last)
 	const BbPlayInfo& Info = Current.Info;
 	// Only an ordinary ball or strike with the at-bat continuing. A play on a runner,
 	// an award, or a change of sides still uses the actual end of that play.
-	if (Info.pitch_call < 1 || Info.pitch_call > 3 || (!Info.balls && !Info.strikes)
-		|| Info.n_calls || Before.bases != Info.bases || !Throws.IsEmpty())
+	if (!FBbPitchReturnTiming::Eligible(Info, Before, !Throws.IsEmpty()))
 	{
 		return;
 	}
@@ -2248,15 +2248,16 @@ void ABbDirector::PlanCatcherReturn(const BbFrame& Last)
 	}
 	if (!Catcher || !Pitcher) return;
 
-	constexpr float GatherS = 0.20f;
-	CrouchUntil = PitchEndT + GatherS;
-	Return.Release = CrouchUntil + ThrowReleaseS;
 	Return.Catcher = Catcher->agent;
 	Return.Pitcher = Pitcher->agent;
 	const float ArmSide = Sim->ThrowsLeft(Catcher->agent) ? -0.35f : 0.35f;
 	Return.Hand = FVector(Catcher->pos[0] + ArmSide, Catcher->pos[1], 1.8);
 	Return.Glove = FVector(Pitcher->pos[0], Pitcher->pos[1], 1.4 + Park->GroundZ(Pitcher->pos[0], Pitcher->pos[1]));
-	Return.Flight = FMath::Clamp(float((Return.Glove - Return.Hand).Size()) / ResetThrowMps, 0.35f, 2.5f);
+	const float Flight = FMath::Clamp(float((Return.Glove - Return.Hand).Size()) / ResetThrowMps, 0.35f, 2.5f);
+	// Let the crouch blend out before the throw blends in. Switching directly
+	// between the two coded poses drops the crouch in a single frame.
+	Return.Plan(PitchEndT, MotionBlendS, ThrowReleaseS, Flight, GloveInS);
+	CrouchUntil = Return.Rise;
 
 	FThrowNote& Throw = Throws.AddDefaulted_GetRef();
 	Throw.Agent = Return.Catcher;
@@ -2269,6 +2270,7 @@ void ABbDirector::PlanCatcherReturn(const BbFrame& Last)
 	Catch.At = ToUE(Return.Glove.X, Return.Glove.Y, Return.Glove.Z);
 	const FVector Prev = Return.BallAt(Catch.T - SimTickS);
 	Catch.Prev = ToUE(Prev.X, Prev.Y, Prev.Z);
+	Catch.Incoming = (Catch.Prev - Catch.At).GetSafeNormal();
 	Throw.Yaw = (Catch.At - Throw.From).Rotation().Yaw;
 	if (bStagingLog)
 	{
@@ -3810,7 +3812,9 @@ void ABbDirector::NoteSlides()
 				}
 				if (bPlay && !bOutThere)
 				{
-					Signals.Add(FBbSignal{ T + SafeCallS, B == 0 ? 2 : B == 1 ? 3 : 0, BbMotion::ESignal::Safe, Bags[B] });
+					// Start the gesture and voice on the touch. The last sample may be
+					// clamped to the end of the play between two 20 ms steps.
+					Signals.Add(FBbSignal{ FMath::Min(T, End), B == 0 ? 2 : B == 1 ? 3 : 0, BbMotion::ESignal::Safe, Bags[B] });
 				}
 				if (bStagingLog)
 				{
@@ -3974,7 +3978,7 @@ void ABbDirector::NoteSlides()
 				}
 				if (bPlay)
 				{
-					Signals.Add(FBbSignal{ T + SafeCallS, 1, BbMotion::ESignal::Safe, First });
+					Signals.Add(FBbSignal{ T + FirstSafeDelayS, 1, BbMotion::ESignal::Safe, First });
 				}
 				break;
 			}
@@ -4645,6 +4649,9 @@ void ABbDirector::PoseFigure(int32 Slot, const BbActor& A, const BbFrame& Frame,
 	const FVector Scale = F->GetActorScale3D();
 	const FTransform Base(FacingQ, Foot, Scale);
 	auto OnGround = [&](const FVector2D& V) { return FVector2D(Base.TransformVector(FVector(V.X, V.Y, 0.0))); };
+	// Start back up the mound as the delivery ends, in time to receive
+	// the return even when the runner is still on his recorded track.
+	const bool bWalkingBack = bReset || (Return.Release >= 0.f && A.agent == Return.Pitcher && PlayTime >= BbMotion::DeliveryEndS);
 	if (St.Motion == 1 && Motion == 1 && !bReset)
 	{
 		St.Off = OnGround(BbMotion::DeliveryTravel(PlayTime));
@@ -4681,10 +4688,10 @@ void ABbDirector::PoseFigure(int32 Slot, const BbActor& A, const BbFrame& Frame,
 		// A slow first step must not pull a finishing fielder backwards.
 		const float Gather = Position >= 3 && St.Motion == 4 && !In.bCatch
 			? FMath::Min(GatherCmps, 0.35f * St.SpeedCm) : GatherCmps;
-		const float Rate = St.SpeedCm > 40.f || (St.Motion == 4 && Motion == 4) ? Gather : bReset ? StepBackCmps : 0.f;
+		const float Rate = St.SpeedCm > 40.f || (St.Motion == 4 && Motion == 4) ? Gather : bWalkingBack ? StepBackCmps : 0.f;
 		St.Off = FMath::Vector2DInterpConstantTo(St.Off, FVector2D::ZeroVector, SimDt, Rate);
 	}
-	const bool bStepBack = bReset && St.SpeedCm <= 40.f && bFielder && !St.Off.IsNearlyZero(1.0);
+	const bool bStepBack = bWalkingBack && St.SpeedCm <= 40.f && bFielder && !St.Off.IsNearlyZero(1.0);
 	if (St.MotionW <= 0.f && St.Off.IsNearlyZero(0.01))
 	{
 		St.Motion = 0;
@@ -5863,7 +5870,7 @@ void ABbDirector::UpdateCamera(const BbFrame& Frame, float DeltaSeconds)
 		return;
 	}
 	// From behind home (the header's HomeCam* notes): wide on the infield, turning a little
-	// toward the ball; on a ball in the outfield, the ball and the nearest outfielder in the
+	// toward the ball; on a ball in the outfield, the ball and the closest fielders in the
 	// picture and the lens drawn in on them slowly as they come together. It uses only where
 	// the ball, the fielders and the runners are now and the outs already called, never where
 	// the play will go.
@@ -5873,8 +5880,7 @@ void ABbDirector::UpdateCamera(const BbFrame& Frame, float DeltaSeconds)
 	const FVector2D BallM(Frame.ball[0], Frame.ball[1]);
 	const float BackWant = bOnBall ? 1.f - FMath::SmoothStep(HomeCamBackFullM, HomeCamBackFromM, Frame.ball[1]) : 0.f;
 	const bool bCut = Want != ShownCam || (bGone && !bDeadCut);
-	const BbActor* Focus = Lead;
-	const float Out = Focus ? 1.f : (bOnBall ? FMath::SmoothStep(HomeCamOutFromM, HomeCamOutFullM, (float)BallM.Size()) : 0.f);
+	const float Out = Lead ? 1.f : (bOnBall ? FMath::SmoothStep(HomeCamOutFromM, HomeCamOutFullM, (float)BallM.Size()) : 0.f);
 	if (bCut)
 	{
 		// A cut, not a pan: from the long lens in center field, or back from the seats.
@@ -5887,8 +5893,8 @@ void ABbDirector::UpdateCamera(const BbFrame& Frame, float DeltaSeconds)
 	Camera->SetActorLocation(Eye);
 	// What it looks at: in the infield part of the way to the ball, lifted toward a ball in
 	// the air, but never so far up the field that the plate leaves the bottom of the wide
-	// picture; in the outfield half-way between the ball and the nearest outfielder, with the
-	// lens no tighter than holds them both, so a fly ball is in the picture all the way down
+	// picture; in the outfield centered on the ball and its pursuers, with the
+	// lens no tighter than holds them, so a fly ball is in the picture all the way down
 	// and the lens closes on the man as the ball comes to him.
 	FVector Target = WideLook;
 	float WantFov = HomeCamWideFov;
@@ -5911,30 +5917,16 @@ void ABbDirector::UpdateCamera(const BbFrame& Frame, float DeltaSeconds)
 			// framed at a player's chest height).
 			const FVector ToBall = ToUE(BallM.X, BallM.Y, FMath::Max(Frame.ball[2], 1.f)) - Eye;
 			float Tight = FMath::RadiansToDegrees(2.f * FMath::Atan2(HomeCamOutViewM * 50.f, (float)ToBall.Size()));
-			FVector OutLook = Eye + ToBall;
-			double BestM = 1e9;
-			for (uint32 I = 0; !Lead && I < Frame.n_actors && I < BB_MAX_ACTORS; ++I)
+			const FRotator Rb = ToBall.Rotation();
+			const FBbOutfieldView View(Frame, Lead, [&](const BbActor& A)
 			{
-				const BbActor& A = Frame.actors[I];
-				const int32 Pos = A.agent & 0x7F;
-				const double D = FVector2D::Distance(BallM, FVector2D(A.pos[0], A.pos[1]));
-				if ((A.agent & 0x80) != 0 && Pos >= 7 && Pos <= 9 && D < BestM)
-				{
-					BestM = D;
-					Focus = &A;
-				}
-			}
-			if (Focus)
-			{
-				// The angle between the two, across the picture and up and down it (which is
-				// 9/16 as tall), with room to spare; the look point is in the middle of it.
-				const BbActor& A = *Focus;
-				const FRotator Rb = ToBall.Rotation(), Rf = (ToUE(A.pos[0], A.pos[1], 1.0) - Eye).Rotation();
-				const float Across = FMath::FindDeltaAngleDegrees(Rb.Yaw, Rf.Yaw);
-				const float Up = FMath::FindDeltaAngleDegrees(Rb.Pitch, Rf.Pitch);
-				Tight = FMath::Max(Tight, FMath::Max(FMath::Abs(Across), FMath::Abs(Up) * 16.f / 9.f) * HomeCamKeepShare + 2.f * HomeCamKeepPadDeg);
-				OutLook = Eye + FRotator(Rb.Pitch + Up * 0.5f, Rb.Yaw + Across * 0.5f, 0.f).Vector() * ToBall.Size();
-			}
+				const FRotator Rf = (ToUE(A.pos[0], A.pos[1], 1.0) - Eye).Rotation();
+				return FVector2D(FMath::FindDeltaAngleDegrees(Rb.Yaw, Rf.Yaw), FMath::FindDeltaAngleDegrees(Rb.Pitch, Rf.Pitch));
+			});
+			const float Span = FMath::Max(View.Right - View.Left, (View.Top - View.Bottom) * 16.f / 9.f);
+			Tight = FMath::Max(Tight, Span * HomeCamKeepShare + 2.f * HomeCamKeepPadDeg);
+			const FRotator Center(Rb.Pitch + (View.Top + View.Bottom) * 0.5f, Rb.Yaw + (View.Left + View.Right) * 0.5f, 0.f);
+			const FVector OutLook = Eye + Center.Vector() * ToBall.Size();
 			Tight = FMath::Clamp(Tight, HomeCamTightFov, HomeCamWideFov);
 			// Between the two lenses by ratio, so the zoom is even to the eye.
 			WantFov = HomeCamWideFov * FMath::Pow(Tight / HomeCamWideFov, Out);
@@ -6610,7 +6602,13 @@ void ABbDirector::Tick(float DeltaSeconds)
 			{
 				if (PlayTime < Return.Release)
 				{
-					Frame.holder = Return.Catcher;
+					// In the closed mitt while he rises. Show it again once the
+					// throwing hand has taken over from the glove.
+					bBallShown = PlayTime >= Return.ThrowStart + MotionBlendS * 0.5f;
+					if (PlayTime >= Return.ThrowStart)
+					{
+						Frame.holder = Return.Catcher;
+					}
 				}
 				else
 				{
@@ -7915,13 +7913,9 @@ void ABbDirector::Tick(float DeltaSeconds)
 			bReplay = false;
 			UE_LOG(LogBb, Display, TEXT("BB_REPLAY end play=%u"), Current.Info.play_index);
 		}
-		// The runner's return to his primary lead can extend a taken pitch by several
-		// seconds. Let the catcher throw during it. Keep plate appearances that ended,
-		// contact, and replays on their original clock.
-		const uint8 Call = Current.Info.pitch_call;
-		const bool bCountContinues = (Call == 1 && Before.balls < 3) || ((Call == 2 || Call == 3) && Before.strikes < 2);
-		const float ResetAt = !bReplay && bCountContinues && PitchEndT >= 0.f && Current.Info.contact_s < 0.f
-			? CrouchUntil : Current.Info.duration_s + HoldAfter;
+		// A planned return belongs to this pitch. StartReset deliberately
+		// skips its own throw in that case, so never cut this one short.
+		const float ResetAt = Return.ResetAt(Current.Info.duration_s + HoldAfter, bReplay);
 		if (bSwingViewer || (bSwingStrip && SwingStripKind >= 0))
 		{
 			// Hold the pitch until all four views of the last sample are captured.
@@ -7930,7 +7924,7 @@ void ABbDirector::Tick(float DeltaSeconds)
 		else if (bReplay && ReplayIdx < History.Num())
 		{
 			// A replayed pitch runs straight on into the next one.
-			if (PlayTime >= Current.Info.duration_s + HoldAfter)
+			if (PlayTime >= ResetAt)
 			{
 				ShowReplay(ReplayIdx + 1);
 			}
