@@ -494,11 +494,18 @@ fn write_trades(tx: &rusqlite::Transaction, league: &mut League) -> Result<(), S
     write_books(tx, league)?;
     let first = league.trades.len() - new.len();
     for (i, t) in new.iter().enumerate() {
-        tx.execute(
-            "INSERT INTO trade VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
-            params![league.season, (first + i) as i64, t.day, t.offer.a, t.offer.b, ids_text(&t.offer.a_gives), ids_text(&t.offer.b_gives), pairs_text(&t.cut), pairs_text(&t.signed)],
-        )?;
+        insert_trade(tx, league.season, first + i, t)?;
     }
+    Ok(())
+}
+
+/// One trade's row. A row of the same season and number is replaced: a league that traded
+/// before it was saved has written its trades at creation, and its day commit lists them again.
+fn insert_trade(tx: &rusqlite::Transaction, season: i32, ord: usize, t: &crate::trade::TradeRecord) -> Result<(), SaveError> {
+    tx.execute(
+        "INSERT OR REPLACE INTO trade VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+        params![season, ord as i64, t.day, t.offer.a, t.offer.b, ids_text(&t.offer.a_gives), ids_text(&t.offer.b_gives), pairs_text(&t.cut), pairs_text(&t.signed)],
+    )?;
     Ok(())
 }
 
@@ -738,6 +745,10 @@ impl Save {
         write_books(&tx, league)?;
         write_schedule(&tx, &league.schedule, false)?;
         write_schedule(&tx, &league.farm.schedule, true)?;
+        // Trades made before the save was made (the books and rosters above already show them).
+        for (ord, t) in league.trades.iter().enumerate() {
+            insert_trade(&tx, league.season, ord, t)?;
+        }
         // The first link of the chain: the players the league starts with.
         let (digest, chain) = people_digest(&[0; 32], league.season, league.next_player_id, &league.people);
         tx.execute("INSERT INTO day_commit VALUES (?1, 0, ?2, ?3)", params![league.season, &digest[..], &chain[..]])?;
@@ -2166,5 +2177,37 @@ mod tests {
         let mut original = league.clone();
         assert_eq!(l.cpu_trades(), original.cpu_trades());
         std::fs::remove_file(&path).ok();
+    }
+
+    /// Trades made before a league is saved are in the save (review finding 10).
+    #[test]
+    fn a_trade_before_the_save_is_kept() {
+        let path = temp("preseason_trade");
+        let mut league = League::new(5, 4, 12).unwrap();
+        let made = league.cpu_trades();
+        assert!(!made.is_empty(), "the repro changed: no preseason trade");
+        let save = Save::create(&path, &league).unwrap();
+        assert_eq!(save.verify().unwrap().faults, Vec::<String>::new());
+        save.close().unwrap();
+        let (mut save, l) = Save::open(&path).unwrap();
+        assert_eq!(l.trades, made);
+        assert_eq!(l.trades, league.trades);
+        // Playing on writes the day's own trades after them, and the file still verifies.
+        let mut l = l;
+        assert!(save.advance_day(&mut l, 2).unwrap());
+        assert_eq!(save.verify().unwrap().faults, Vec::<String>::new());
+        save.close().unwrap();
+        let (_, again) = Save::open(&path).unwrap();
+        assert_eq!(again.trades, l.trades);
+        assert!(again.trades.starts_with(&made));
+        // A league saved at the start and played on writes the same trades.
+        let mut kept = league.clone();
+        let path2 = temp("preseason_trade_b");
+        let mut save2 = Save::create(&path2, &kept).unwrap();
+        assert!(save2.advance_day(&mut kept, 2).unwrap());
+        save2.close().unwrap();
+        let (_, back) = Save::open(&path2).unwrap();
+        assert_eq!(back.trades, kept.trades);
+        assert!(back.trades.starts_with(&made));
     }
 }
