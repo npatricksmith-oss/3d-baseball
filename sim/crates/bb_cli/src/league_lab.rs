@@ -654,7 +654,7 @@ fn print_league(l: &bb_league::season::League) {
     let (pa, k, bb, hr, runs) = l.stats.bat.values().fold((0u32, 0u32, 0u32, 0u32, 0u32), |x, b| (x.0 + b.pa, x.1 + b.k, x.2 + b.bb, x.3 + b.hr, x.4 + b.runs));
     println!("\nLeague: {:.2} runs a team a game, K {:.1}%, BB {:.1}%, HR {:.2} a team a game, batting average {:.3}", runs as f64 / (2.0 * games.max(1) as f64), 100.0 * k as f64 / pa.max(1) as f64, 100.0 * bb as f64 / pa.max(1) as f64, hr as f64 / (2.0 * games.max(1) as f64), l.stats.bat.values().map(|b| b.h).sum::<u32>() as f64 / l.stats.bat.values().map(|b| b.ab).sum::<u32>().max(1) as f64);
     let club_of: std::collections::BTreeMap<u32, usize> = l.clubs.iter().enumerate().flat_map(|(c, ids)| ids.iter().map(move |id| (*id, c))).collect();
-    let who = |id: &u32| format!("{} ({})", l.people[id].player.full_name(), l.teams[club_of[id]].abbr);
+    let who = |id: &u32| format!("{} ({})", l.people[id].player.full_name(), club_of.get(id).map_or("FA", |c| l.teams[*c].abbr.as_str()));
     let team_games = l.records.iter().map(|r| r.w + r.l).max().unwrap_or(0);
     let qualified: Vec<(&u32, &bb_league::season::BatStat)> = l.stats.bat.iter().filter(|(_, b)| b.pa as f64 >= 3.1 * team_games as f64).collect();
     let top = |title: &str, mut v: Vec<(String, f64)>, digits: usize, least: bool| {
@@ -891,5 +891,18 @@ mod tests {
         }
         assert!(history_text(&next, Some(0)).len() < text.len());
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// GitHub issue #23 item 9: the league page names a player a trade cut (his stats stay,
+    /// he is on no club) instead of panicking.
+    #[test]
+    fn the_league_page_names_a_released_player() {
+        let mut l = League::new(3, 2, 3).unwrap();
+        assert!(l.play_day(1).unwrap());
+        let o = bb_league::trade::Offer { a: 1, b: 0, a_gives: vec![712, 664], b_gives: vec![681] };
+        l.trade(&o).unwrap();
+        assert!(l.free_agents.contains(&664) && l.stats.bat.contains_key(&664));
+        l.play_out(1).unwrap();
+        print_league(&l);
     }
 }

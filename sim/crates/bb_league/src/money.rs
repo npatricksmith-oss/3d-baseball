@@ -28,9 +28,13 @@ pub const MILLION: Money = 100;
 /// Asks and salaries are rounded to this ($0.1M).
 pub const STEP: Money = 10;
 
-/// `$12.3M`.
+/// `$12.3M`; a sum that is not a whole $0.1M keeps its two decimals (`$0.25M`).
 pub fn show(m: Money) -> String {
-    format!("${}.{}M", m / MILLION, (m % MILLION) / STEP)
+    if m % STEP == 0 {
+        format!("${}.{}M", m / MILLION, (m % MILLION) / STEP)
+    } else {
+        format!("${}.{:02}M", m / MILLION, m % MILLION)
+    }
 }
 
 /// One band of the asking-price scale for a 30-club league: ranks `first..=last` ask from
@@ -521,6 +525,8 @@ mod tests {
         assert_eq!(cfg.ask_at_rank(150, 30), 5 * MILLION);
         assert_eq!(cfg.ask_at_rank(781, 30), cfg.min_salary);
         assert_eq!(show(cfg.ask_at_rank(376, 30)), "$1.5M");
+        // Half of a $0.5M contract is dead money of $0.25M, not $0.2M (review finding 12).
+        assert_eq!((show(25), show(5), show(125), show(30), show(0)), ("$0.25M".to_string(), "$0.05M".to_string(), "$1.25M".to_string(), "$0.3M".to_string(), "$0.0M".to_string()));
     }
 
     #[test]
