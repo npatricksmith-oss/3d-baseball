@@ -61,11 +61,22 @@ fn check_against_box(g: &GameBook, b: &BoxScore, what: &str) {
             };
             let t = &x.lines[0];
             let total = [t.outs, t.r, t.er, t.bf, t.h, t.bb];
-            assert_eq!(part(PaSplit::BasesEmpty, PaSplit::MenOn), total, "{what}: pitching splits by bases");
+            // Runs charged to a pitcher after he left (an inherited runner) are in his total
+            // alone (their plate appearance is the next pitcher's): with relievers, a split's
+            // runs are at most the total's. Everything else adds up.
+            let one = g.sides[1 - side].pitchers.len() == 1;
+            let same = |mine: [u32; 6], what2: &str| {
+                for (k, (m, t)) in mine.iter().zip(total).enumerate() {
+                    let runs = k == 1 || k == 2;
+                    assert!(if runs && !one { *m <= t } else { *m == t }, "{what}: pitching splits by {what2}: {mine:?} against {total:?}");
+                }
+            };
+            same(part(PaSplit::BasesEmpty, PaSplit::MenOn), "bases");
             if g.sides[side].batters.iter().all(|b| b.who.bats != '?') && x.who.throws != '?' {
-                assert_eq!(part(PaSplit::VsLeft, PaSplit::VsRight), total, "{what}: pitching splits by side");
+                same(part(PaSplit::VsLeft, PaSplit::VsRight), "side");
             }
-            assert!(x.lines[PaSplit::BasesEmpty as usize].outs > 0 || t.outs == 0, "{what}");
+            // (A pitcher who is relieved early, or comes in with men on, can get all his outs with men on.)
+            assert!(!one || x.lines[PaSplit::BasesEmpty as usize].outs > 0 || t.outs == 0, "{what}");
         }
         assert_eq!((p.sb, p.cs), (t.sb, t.cs), "{what}");
         assert!(p.strikes <= p.pitches && p.fbv_n <= p.pitches);
@@ -74,16 +85,30 @@ fn check_against_box(g: &GameBook, b: &BoxScore, what: &str) {
         assert_eq!(own.len(), b.pitching[side].len(), "{what}");
         for (x, l) in own.iter().zip(&b.pitching[side]) {
             assert_eq!((x.who.player_id, x.lines[0].pitches), (l.player_id, l.pitches), "{what}");
+            // The same decisions as the scorer's, and the same batters faced, outs and runs.
+            let t = &x.lines[0];
+            assert_eq!([t.w, t.l, t.sv, t.hld, t.gs], [(l.decision == 'W') as u32, (l.decision == 'L') as u32, (l.decision == 'S') as u32, l.hold as u32, l.starter as u32], "{what}: decisions of {}", l.name);
+            assert_eq!([t.bf, t.outs, t.r, t.bb, t.k, t.h], [l.bf, l.outs, l.r, l.bb, l.k, l.h], "{what}: line of {}", l.name);
         }
-        // Fielders: nine a side, the same balls in play for each, plays no more than the
-        // outs that were not strikeouts, and the catcher has the steals against the side.
+        // Fielders: a position has one man in the field at a time, so the lines of one
+        // position (a substitute has his own) together have every ball in play and every out
+        // of the side. Plays are no more than the outs that were not strikeouts, and the
+        // catcher has the steals against the side.
         let f = &g.sides[1 - side].fielders;
         if !f.is_empty() {
-            assert_eq!(f.len(), 9, "{what}");
+            assert!(f.len() >= 9, "{what}");
+            assert_eq!(f.iter().filter(|x| x.line.gs == 1).count(), 9, "{what}: nine start");
+            let at = |pos: u8| f.iter().filter(move |x| x.who.position == pos);
+            let bip = at(1).map(|x| x.line.bip).sum::<u32>();
+            for pos in 1..=9 {
+                assert_eq!(at(pos).map(|x| x.line.bip).sum::<u32>(), bip, "{what}: position {pos}");
+                assert_eq!(at(pos).map(|x| x.line.outs).sum::<u32>(), p.outs, "{what}: position {pos}");
+                assert_eq!(at(pos).map(|x| x.line.opp.iter().sum::<u32>()).sum::<u32>(), bip, "{what}");
+            }
+            assert!(f.iter().all(|x| x.line.made.iter().sum::<u32>() == x.line.plays), "{what}");
             let plays: u32 = f.iter().map(|x| x.line.plays).sum();
-            assert!(f.iter().all(|x| x.line.bip == f[0].line.bip && x.line.outs == p.outs && x.line.opp.iter().sum::<u32>() == x.line.bip && x.line.made.iter().sum::<u32>() == x.line.plays), "{what}");
-            assert!(plays <= p.outs - p.k && f[0].line.bip >= plays, "{what}: {plays} plays, {} outs, {} strikeouts", p.outs, p.k);
-            assert_eq!((f[1].who.position, f[1].line.sb, f[1].line.cs), (2, t.sb, t.cs), "{what}");
+            assert!(plays <= p.outs - p.k && bip >= plays, "{what}: {plays} plays, {} outs, {} strikeouts", p.outs, p.k);
+            assert_eq!((at(2).map(|x| x.line.sb).sum::<u32>(), at(2).map(|x| x.line.cs).sum::<u32>()), (t.sb, t.cs), "{what}");
         }
     }
     if let Some((a, h)) = b.final_score {

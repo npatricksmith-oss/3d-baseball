@@ -77,30 +77,41 @@ fn batting_lines_name_the_roster_and_follow_the_order() {
         for side in 0..2 {
             let lines = &b.batting[side];
             let want = rosters.teams[side].batting_order();
-            assert_eq!(lines.len(), 9);
-            for (slot, (l, p)) in lines.iter().zip(want).enumerate() {
+            // The nine starters in order, each followed by anyone who batted in his slot
+            // after him (pinch hitters, runners, relievers; rules-spec §9).
+            assert!(lines.windows(2).all(|w| w[0].batting_order <= w[1].batting_order));
+            let starters: Vec<&bb_stats::BatterLine> = (1..=9u8).map(|k| lines.iter().find(|l| l.batting_order == k).expect("every slot")).collect();
+            for (slot, (l, p)) in starters.iter().zip(want).enumerate() {
                 assert_eq!((l.batting_order as usize, l.name.as_str(), l.family.as_str(), l.number, l.position), (slot + 1, format!("{} {}", p.given, p.family).as_str(), p.family, p.number, p.position));
                 assert_eq!(l.position_code(), ["P", "C", "1B", "2B", "3B", "SS", "LF", "CF", "RF"][p.position as usize - 1]);
+            }
+            for l in lines {
                 assert_eq!(l.pa, l.k + l.bb + l.hbp + l.hr + l.batted);
+                assert!(!l.name.is_empty() && l.player_id != 0);
             }
-            // The order goes round: nobody bats again until the other eight have, so plate
-            // appearances never rise down the order and differ by at most one.
-            for w in lines.windows(2) {
-                assert!(w[0].pa >= w[1].pa, "seed {seed}: {:?}", lines.iter().map(|l| l.pa).collect::<Vec<_>>());
+            // The order goes round: nobody bats again until the other eight have, so a slot's
+            // plate appearances never rise down the order and differ by at most one.
+            let slot_pa: Vec<u32> = (1..=9u8).map(|k| lines.iter().filter(|l| l.batting_order == k).map(|l| l.pa).sum()).collect();
+            for w in slot_pa.windows(2) {
+                assert!(w[0] >= w[1], "seed {seed}: {slot_pa:?}");
             }
-            assert!(lines[0].pa - lines[8].pa <= 1);
-            // Each man's line against the sim's own rules events, counted by the id on the
+            assert!(slot_pa[0] - slot_pa[8] <= 1);
+            // Each slot's lines against the sim's own rules events, counted by the id on the
             // event (its high byte is the side, its low byte the batting slot), not by which
             // half-inning the box score thinks it is: a run credited to a teammate, or to the
             // other side across a half-inning change or a walk-off, shows here.
-            for l in lines {
-                let slot_id = ((side as u16) << 8) | l.batting_order as u16;
+            for k in 1..=9u8 {
+                let slot_id = ((side as u16) << 8) | k as u16;
+                let of_slot: Vec<&bb_stats::BatterLine> = lines.iter().filter(|l| l.batting_order == k).collect();
                 let runs = g.events.iter().filter(|e| matches!(e, bb_rules::Event::RunScored { runner } if *runner == slot_id)).count() as u32;
                 let pa = g.events.iter().filter(|e| matches!(e, bb_rules::Event::PlateAppearanceEnded { batter, .. } if *batter == slot_id)).count() as u32;
                 let hr = g.events.iter().filter(|e| matches!(e, bb_rules::Event::PlateAppearanceEnded { batter, result: bb_rules::PaResult::HomeRun } if *batter == slot_id)).count() as u32;
-                assert_eq!((l.agent, l.runs, l.pa), (slot_id, runs, pa), "seed {seed}: {}", l.name);
-                assert!(l.hr >= hr, "inside-the-park HR also count");
-                assert_eq!(l.pa, l.ab + l.bb + l.hbp + l.sf + l.sh);
+                assert!(of_slot.iter().all(|l| l.agent == slot_id));
+                assert_eq!((of_slot.iter().map(|l| l.runs).sum::<u32>(), of_slot.iter().map(|l| l.pa).sum::<u32>()), (runs, pa), "seed {seed} slot {k}");
+                assert!(of_slot.iter().map(|l| l.hr).sum::<u32>() >= hr, "inside-the-park HR also count");
+                for l in &of_slot {
+                    assert_eq!(l.pa, l.ab + l.bb + l.hbp + l.sf + l.sh);
+                }
             }
             // The players' lines add up to the team's.
             let t = &b.teams[side];

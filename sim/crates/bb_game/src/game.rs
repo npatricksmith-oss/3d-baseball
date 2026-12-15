@@ -7,7 +7,7 @@ use bb_observe::PitchType;
 use bb_physics::ground::Field;
 use bb_rules::{Event, Input, PaResult, RulesState, Status, step};
 
-use crate::pa::{Knobs, Matchup, scouting_for_pa, simulate_pitch_ctx};
+use crate::pa::{Knobs, Matchup, scouting_for_pa, simulate_pitch_tired};
 use crate::play::{FielderAttrs, RunnerIn};
 use crate::population::Population;
 use crate::roster::Rosters;
@@ -75,6 +75,11 @@ pub struct GameResult {
     /// Every steal race the catcher threw on (rules-spec §8), with the outs before the pitch
     /// (a lab record, `steal::race`).
     pub steals: Vec<(u8, crate::steal::StealRace)>,
+    /// Each side's pitchers in the order they pitched, with their work (agent-models §2.5;
+    /// the league's load record takes it, league-spec §3.3).
+    pub pitchers: [Vec<crate::bench::PitcherWork>; 2],
+    /// Substitutions made (one per player who entered or moved).
+    pub substitutions: u32,
 }
 
 /// Balls that left the playing field, by what they were (a lab diagnostic: read from the
@@ -261,6 +266,10 @@ pub struct Game {
     pub(crate) last_batter: u16,
     pub(crate) seed: u64,
     pub(crate) record: bool,
+    /// Each side's players and its pitcher's arm (`crate::bench`).
+    pub(crate) staffs: [crate::bench::Staff; 2],
+    /// The AI managers make the common calls for both sides (`crate::manager`).
+    pub(crate) manage: bool,
 }
 
 impl Game {
@@ -296,12 +305,23 @@ impl Game {
             })
         });
         let mut st = RulesState::new(rosters.lineups(), bb_rules::RulesOptions::default());
+        st.lineups = Some(Box::new(crate::bench::lineups(&rosters)));
         let log = step(&mut st, &Input::StartGame);
         // Scouting per batting slot, built once per game (model error per batter–pitcher pair).
         let sc: Vec<Vec<Scouting>> = (0..2u32).map(|side| (0..9u32).map(|slot| scouting_for_pa(&mus[mu_ix[side as usize][slot as usize]], seed, 9_000_000 + side * 100 + slot).into_owned()).collect()).collect();
         let bs = (0..2).map(|side| (0..9).map(|slot| crate::pa::break_doubt(&mus[mu_ix[side][slot]], &sc[side][slot])).collect()).collect();
         let fattrs = core::array::from_fn(|side| core::array::from_fn(|i| FielderAttrs { throws: rosters.teams[side].players[i].throws, ..FielderAttrs::average(i) }));
-        Game {
+        // Each side's players: the nine with the swings drawn above, then the bench (their
+        // `BatSpeed` and stance drawn the same way, under ids no starter uses) and the bullpen.
+        let staffs = core::array::from_fn(|side| {
+            let batters: [bb_agents::swing::BatterAttrs; 9] = core::array::from_fn(|slot| mus[mu_ix[side][slot]].batter.clone());
+            let (bench, pen) = crate::bench::seed_extras(&rosters, side, |k| {
+                let agent = ((side as u16) << 8) | 0x40 | k as u16;
+                bb_agents::swing::BatterAttrs { bat_speed: pop.bat_speed(seed, agent), stance: pop.stance_style(seed, agent), ..bb_agents::swing::BatterAttrs::average_rhb() }
+            });
+            crate::bench::staff(crate::bench::seed_nine(&rosters, side, &batters, &fattrs[side]), &bench, &pen)
+        });
+        let mut g = Game {
             field: Field::default(),
             res: GameResult { complete: true, ..Default::default() },
             pending_rules: log.clone(),
@@ -323,7 +343,11 @@ impl Game {
             st,
             mus,
             mu_ix,
-        }
+            staffs,
+            manage: true,
+        };
+        g.staffs[1].work[0].halves = 1;
+        g
     }
 
     /// The same game with every batting slot's matchup changed by `f` (labs and
@@ -379,6 +403,14 @@ impl Game {
             self.res.complete = false;
             return None;
         }
+        // The decision point before the pitch: the managers' calls (rules-spec §4.2).
+        if self.manage {
+            crate::manager::manage(self);
+        }
+        if bb_rules::subs::ready(&self.st).is_err() {
+            self.res.warnings.push("lineup_incomplete");
+        }
+        let tired = self.staffs[1 - self.st.half.batting()].arm.tired();
         let (st, seed, play, record) = (&mut self.st, self.seed, self.play, self.record);
         let side = st.half.batting();
         let slot = st.next_up[side];
@@ -391,7 +423,7 @@ impl Game {
             self.last_batter = st.batter;
         }
         let count = bb_observe::Count { balls: st.balls, strikes: st.strikes };
-        let rec = simulate_pitch_ctx(mu, &self.sc[side][slot], count, seed, play, &self.bs[side][slot], self.prev, self.last_v);
+        let rec = simulate_pitch_tired(mu, &self.sc[side][slot], count, seed, play, &self.bs[side][slot], self.prev, self.last_v, tired);
         self.prev = Some(rec.read);
         self.last_v = Some(rec.perceived_speed);
         self.res.pitches += 1;
@@ -709,6 +741,7 @@ impl Game {
         crate::eventlog::write_pitch(&mut self.writer, play, pitcher, &rec, &self.pending_rules, scorer_evidence.as_ref());
         let scorer_ruling = if record { self.writer.latest_play().and_then(|p| bb_stats::scorer::score_play(p, outs_before, bb_stats::scorer::DEFAULT_CHOICE_MARGIN_S)) } else { None };
         let rules_events = std::mem::take(&mut self.pending_rules);
+        self.pitcher_worked(1 - side, rec.release.v.norm(), &rules_events);
         if let Some((ev_, la, spray)) = rec.batted {
             if let Some(Event::PlateAppearanceEnded { batter, result: PaResult::BattedBall }) = rules_events.iter().find(|e| matches!(e, Event::PlateAppearanceEnded { .. })) {
                 let out = rules_events.iter().any(|e| matches!(e, Event::RunnerOut { runner, .. } if runner == batter));
@@ -782,6 +815,7 @@ impl Game {
         res.digest = digest;
         res.innings = self.st.inning;
         res.events = self.log;
+        res.pitchers = self.staffs.map(|s| s.work);
         res
     }
 }

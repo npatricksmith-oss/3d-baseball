@@ -140,6 +140,17 @@ pub fn games(a: GamesArgs) {
         100.0 * sum(&|r| r.hr as f64) / pa,
         100.0 * sum(&|r| r.reached_bip as f64) / sum(&|r| r.bip as f64)
     );
+    // Pitching staffs (PLAN M6): pitchers a side uses, a start's length and pitches.
+    let starts: Vec<&bb_game::bench::PitcherWork> = rs.iter().flat_map(|r| r.pitchers.iter().filter_map(|p| p.first())).collect();
+    let ns = starts.len().max(1) as f64;
+    println!(
+        "pitchers/team-game {:.2}, starter IP/start {:.2}, starter pitches/start {:.1}, relief IP/team-game {:.2}, substitutions/game {:.2}",
+        sum(&|r| (r.pitchers[0].len() + r.pitchers[1].len()) as f64) / (2.0 * n),
+        starts.iter().map(|w| w.outs as f64).sum::<f64>() / 3.0 / ns,
+        starts.iter().map(|w| w.pitches as f64).sum::<f64>() / ns,
+        sum(&|r| r.pitchers.iter().flat_map(|p| p.iter().skip(1)).map(|w| w.outs as f64).sum::<f64>()) / 3.0 / (2.0 * n),
+        sum(&|r| r.substitutions as f64) / n
+    );
     println!("extra-inning games {}, walk-offs {}", rs.iter().filter(|r| r.innings > 9).count(), rs.iter().filter(|r| r.walk_off).count());
     // By batted-ball type: hit rate, the batter reaching on a fielder's choice, and plays with
     // two or more outs. Hits and fielder's choices are the provisional lab ruling

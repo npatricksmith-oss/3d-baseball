@@ -180,8 +180,19 @@ struct Reader {
     by_field: BTreeMap<u16, (usize, usize)>,
     /// Each side's pitcher now: index in `pitchers`.
     pitching: [Option<usize>; 2],
-    /// The roster's starting pitcher of each side.
-    starter: [Option<Who>; 2],
+    /// Every roster entry by league id, the bench and bullpen too (they have no ids until a
+    /// `Substitution` puts them in).
+    people: BTreeMap<u32, Who>,
+    /// The league id of the man behind each fielder id now.
+    field_player: BTreeMap<u16, u32>,
+    /// Each pitcher's stint, parallel to `pitchers`: what the decisions need.
+    stints: [Vec<crate::Stint>; 2],
+    /// The count now, a pitcher who left in a hitter's count (his walk is his, OBR 9.16(h)),
+    /// and the batter line who left with two strikes (his strikeout is his, 9.15(b)).
+    balls: u8,
+    strikes: u8,
+    left_in_count: Option<(usize, usize)>,
+    left_with_two: Option<(usize, usize)>,
     side: usize,
     inning: u32,
     outs: u32,
@@ -216,23 +227,94 @@ impl Reader {
         self.on.values().fold(0, |m, b| m | (1 << (b - 1)))
     }
 
-    /// The pitcher of `side` in its lines, added on his first pitch.
-    fn pitcher_index(&mut self, side: usize, agent: u16) -> usize {
+    /// The pitcher of `side` in its lines, added when he first pitches (or comes in, for a
+    /// reliever). Who he is comes from the man behind the fielder id now (a roster pitcher,
+    /// or a substitute); a log with no roster keeps the agent id alone. `on_base`: the
+    /// runners he inherits.
+    fn pitcher_index(&mut self, side: usize, agent: u16, on_base: u32) -> usize {
+        let player = self.field_player.get(&agent).copied().filter(|p| *p != 0);
         let lines = &mut self.book.sides[side].pitchers;
-        if let Some(i) = lines.iter().position(|p| p.who.field_agent == agent) {
+        let at = match player {
+            Some(p) => lines.iter().position(|l| l.who.player_id == p),
+            None => lines.iter().position(|l| l.who.player_id == 0 && l.who.field_agent == agent),
+        };
+        if let Some(i) = at {
             return i;
         }
-        // Who he is comes from the roster: the man listed at pitcher on his side (the game
-        // has no substitutions yet; a pitcher the roster does not list keeps the agent id).
-        let listed = self.starter[side].clone().filter(|w| w.field_agent == agent || lines.is_empty());
-        let first = lines.is_empty();
-        let mut who = listed.unwrap_or_default();
+        let mut who = player.and_then(|p| self.people.get(&p).cloned()).unwrap_or_default();
         who.field_agent = agent;
+        let first = lines.is_empty();
         let mut stat = PitcherStat { who, lines: Default::default() };
         stat.lines[0].g = 1;
         stat.lines[0].gs = first as u32;
         lines.push(stat);
+        let lead = self.book.sides[side].runs as i32 - self.book.sides[1 - side].runs as i32;
+        self.stints[side].push(crate::Stint { lead_in: lead, lead_min: lead, on_base, lead_out: lead });
         lines.len() - 1
+    }
+
+    /// The lines of the fielders in the field now.
+    fn active(&self, side: usize) -> Vec<usize> {
+        self.by_field.values().filter(|(s, _)| *s == side).map(|(_, i)| *i).collect()
+    }
+
+    /// The catcher of `side` now.
+    fn catcher(&self, side: usize) -> Option<usize> {
+        self.active(side).into_iter().find(|i| self.book.sides[side].fielders[*i].who.position == 2)
+    }
+
+    /// A substitution (`Substitution`; data-formats §2.1): the man takes the ids of the slot
+    /// and position he enters. A new line for him as batter, fielder and pitcher where he
+    /// takes one; the man he replaces keeps what he did.
+    fn substitute(&mut self, s: ev::Substitution) {
+        let side = (s.in_agent() >> 8) as usize & 1;
+        let (player, slot, pos) = (s.in_player(), s.batting_slot(), s.position().0);
+        let known = (player != 0).then(|| self.people.get(&player).cloned()).flatten();
+        let mut who = known.unwrap_or(Who { player_id: player, bats: '?', throws: '?', ..Default::default() });
+        who.position = pos;
+        who.batting_order = slot;
+        if slot > 0 {
+            let agent = ((side as u16) << 8) | slot as u16;
+            who.agent = agent;
+            let out = self.by_agent.get(&agent).copied();
+            // A pinch hitter with two strikes on the batter: a strikeout is the other man's.
+            if side == self.side && self.strikes == 2 && pos == 11 {
+                self.left_with_two = self.left_with_two.or(out);
+            }
+            let lines = &mut self.book.sides[side].batters;
+            let at = lines.iter().position(|b| player != 0 && b.who.player_id == player).unwrap_or_else(|| {
+                let mut stat = BatterStat { who: who.clone(), lines: Default::default() };
+                stat.lines[0].g = 1;
+                lines.push(stat);
+                lines.len() - 1
+            });
+            self.by_agent.insert(agent, (side, at));
+        }
+        if (1..=9).contains(&pos) {
+            let field_agent = ((side as u16) << 8) | 0x80 | pos as u16;
+            who.field_agent = field_agent;
+            self.field_player.insert(field_agent, player);
+            let lines = &mut self.book.sides[side].fielders;
+            let at = lines.iter().position(|f| player != 0 && f.who.player_id == player && f.who.position == pos).unwrap_or_else(|| {
+                lines.push(FielderStat { who: who.clone(), line: FldLine { g: 1, ..Default::default() } });
+                lines.len() - 1
+            });
+            self.by_field.insert(field_agent, (side, at));
+            if s.is_pitching_change() && pos == 1 {
+                // A reliever: his line starts now, with the runners on base he inherits.
+                let lead = self.book.sides[side].runs as i32 - self.book.sides[1 - side].runs as i32;
+                if let Some(p) = self.pitching[side] {
+                    self.stints[side][p].lead_out = lead;
+                    if side != self.side && (self.balls > 0 || self.strikes > 0) && self.left_in_count.is_none() && matches!((self.balls, self.strikes), (2, 0) | (2, 1) | (3, 0) | (3, 1) | (3, 2)) {
+                        self.left_in_count = Some((side, p));
+                    }
+                }
+                if !self.book.sides[side].pitchers.is_empty() {
+                    let on_base = if side != self.side { self.on.len() as u32 } else { 0 };
+                    self.pitching[side] = Some(self.pitcher_index(side, field_agent, on_base));
+                }
+            }
+        }
     }
 
     /// The splits a plate appearance of the batter against the pitcher counts in: for the
@@ -301,7 +383,13 @@ pub fn game_book_with_options(bytes: &[u8], options: ScorerOptions) -> Result<Ga
         by_agent: BTreeMap::new(),
         by_field: BTreeMap::new(),
         pitching: [None, None],
-        starter: [None, None],
+        people: BTreeMap::new(),
+        field_player: BTreeMap::new(),
+        stints: Default::default(),
+        balls: 0,
+        strikes: 0,
+        left_in_count: None,
+        left_with_two: None,
         side: 0,
         inning: 0,
         outs: 0,
@@ -318,23 +406,30 @@ pub fn game_book_with_options(bytes: &[u8], options: ScorerOptions) -> Result<Ga
             let Some(team) = team else { continue };
             r.book.sides[side].team = team.name().unwrap_or_default().to_string();
             let Some(roster) = team.roster() else { continue };
-            let mut everyone: Vec<Who> = roster
-                .iter()
-                .map(|e| {
-                    let position = e.position().0;
-                    // A log from before the roster carried it: the fielder id the game gives
-                    // a position (`(side << 8) | 0x80 | position`).
-                    let field_agent = if e.field_agent_id() != 0 { e.field_agent_id() } else if (1..=9).contains(&position) { ((side as u16) << 8) | 0x80 | position as u16 } else { 0 };
-                    Who { agent: e.agent_id(), field_agent, player_id: e.player_id(), name: e.name().unwrap_or_default().to_string(), family: e.family_name().unwrap_or_default().to_string(), number: e.uniform_number(), position, batting_order: e.batting_order(), bats: hand(e.bats()), throws: hand(e.throws()) }
-                })
-                .collect();
-            r.starter[side] = everyone.iter().find(|w| w.position == 1).cloned();
+            // The bench and bullpen are listed with no ids; they play only through a
+            // `Substitution`.
+            let mut everyone: Vec<Who> = Vec::new();
+            for e in roster.iter() {
+                let position = e.position().0;
+                let playing = e.agent_id() != 0 || e.field_agent_id() != 0;
+                // A log from before the roster carried it: the fielder id the game gives
+                // a position (`(side << 8) | 0x80 | position`).
+                let field_agent = if e.field_agent_id() != 0 { e.field_agent_id() } else if playing && (1..=9).contains(&position) { ((side as u16) << 8) | 0x80 | position as u16 } else { 0 };
+                let w = Who { agent: e.agent_id(), field_agent, player_id: e.player_id(), name: e.name().unwrap_or_default().to_string(), family: e.family_name().unwrap_or_default().to_string(), number: e.uniform_number(), position, batting_order: e.batting_order(), bats: hand(e.bats()), throws: hand(e.throws()) };
+                if e.player_id() != 0 {
+                    r.people.insert(w.player_id, w.clone());
+                }
+                if playing {
+                    everyone.push(w);
+                }
+            }
             everyone.sort_by_key(|w| w.position);
             for w in everyone.iter().filter(|w| (1..=9).contains(&w.position)) {
                 r.by_field.insert(w.field_agent, (side, r.book.sides[side].fielders.len()));
+                r.field_player.insert(w.field_agent, w.player_id);
                 r.book.sides[side].fielders.push(FielderStat { who: w.clone(), line: FldLine { g: 1, gs: 1, ..Default::default() } });
             }
-            everyone.retain(|w| w.batting_order > 0);
+            everyone.retain(|w| w.batting_order > 0 && w.agent != 0);
             everyone.sort_by_key(|w| w.batting_order);
             for w in everyone {
                 r.by_agent.insert(w.agent, (side, r.book.sides[side].batters.len()));
@@ -381,8 +476,15 @@ pub fn game_book_with_options(bytes: &[u8], options: ScorerOptions) -> Result<Ga
         }
         // The side in the field for this record, and its pitcher. (The first record of a game
         // has its half-inning's start after the pitch's facts.)
+        // Substitutions come first in a record: the pitch is the new pitcher's, the new batter's
+        // and the new fielders'.
+        for e in events.iter() {
+            if let Some(s) = e.body_as_substitution() {
+                r.substitute(s);
+            }
+        }
         let fielding = p.pitcher.map_or(1 - r.side, |a| (a >> 8) as usize & 1);
-        let pitcher = p.pitcher.map(|a| (fielding, r.pitcher_index(fielding, a)));
+        let pitcher = p.pitcher.map(|a| (fielding, r.pitcher_index(fielding, a, 0)));
         if let Some((s, i)) = pitcher {
             r.pitching[s] = Some(i);
         }
@@ -428,7 +530,9 @@ pub fn game_book_with_options(bytes: &[u8], options: ScorerOptions) -> Result<Ga
                 }
                 EventBody::PitchResult => {
                     pitch_counted = true;
-                    let outcome = e.body_as_pitch_result().unwrap().outcome();
+                    let x = e.body_as_pitch_result().unwrap();
+                    (r.balls, r.strikes) = (x.balls(), x.strikes());
+                    let outcome = x.outcome();
                     let (Some(ctx), Some(pit)) = (pa_of_play, pitcher) else { continue };
                     let (bat_in, pit_in) = r.splits(&ctx, pit);
                     let whiff = outcome == ev::PitchOutcome::SwingingStrike;
@@ -478,8 +582,8 @@ pub fn game_book_with_options(bytes: &[u8], options: ScorerOptions) -> Result<Ga
                         if let Some((s, i)) = pitcher {
                             r.book.sides[s].pitchers[i].lines[0].sb += 1;
                         }
-                        if let Some(c) = r.book.sides[fielding].fielders.iter_mut().find(|f| f.who.position == 2) {
-                            c.line.sb += 1;
+                        if let Some(c) = r.catcher(fielding) {
+                            r.book.sides[fielding].fielders[c].line.sb += 1;
                         }
                     }
                 }
@@ -500,7 +604,9 @@ pub fn game_book_with_options(bytes: &[u8], options: ScorerOptions) -> Result<Ga
                             l.outs += 1;
                         }
                     }
-                    r.book.sides[fielding].fielders.iter_mut().for_each(|f| f.line.outs += 1);
+                    for i in r.active(fielding) {
+                        r.book.sides[fielding].fielders[i].line.outs += 1;
+                    }
                     // A runner tagged out on a pitch that was not put in play: caught stealing.
                     let is_batter = pa_of_play.is_some_and(|c| c.batter == o.runner());
                     if !is_batter && !p.in_play && o.kind() == ev::OutKind::Tag {
@@ -511,8 +617,8 @@ pub fn game_book_with_options(bytes: &[u8], options: ScorerOptions) -> Result<Ga
                         if let Some((s, i)) = pitcher {
                             r.book.sides[s].pitchers[i].lines[0].cs += 1;
                         }
-                        if let Some(c) = r.book.sides[fielding].fielders.iter_mut().find(|f| f.who.position == 2) {
-                            c.line.cs += 1;
+                        if let Some(c) = r.catcher(fielding) {
+                            r.book.sides[fielding].fielders[c].line.cs += 1;
                         }
                     }
                 }
@@ -549,6 +655,11 @@ pub fn game_book_with_options(bytes: &[u8], options: ScorerOptions) -> Result<Ga
                     // starter): they change when the lead changes hands and go when it is lost.
                     let was = r.book.sides[batting].runs as i64 - r.book.sides[fielding].runs as i64;
                     r.book.sides[batting].runs += 1;
+                    if let Some(n) = r.pitching[fielding] {
+                        let lead = r.book.sides[fielding].runs as i32 - r.book.sides[batting].runs as i32;
+                        let st = &mut r.stints[fielding][n];
+                        st.lead_min = st.lead_min.min(lead);
+                    }
                     if was == 0 {
                         // A side that has not pitched yet has its starter (index 0).
                         r.record = Some(((batting, r.pitching[batting].unwrap_or(0)), charged.unwrap_or((fielding, 0))));
@@ -559,6 +670,7 @@ pub fn game_book_with_options(bytes: &[u8], options: ScorerOptions) -> Result<Ga
                 EventBody::PlateAppearanceEnded => ended = e.body_as_plate_appearance_ended(),
                 EventBody::HalfInningEnded => {
                     half_closed = true;
+                    (r.balls, r.strikes) = (0, 0);
                     r.close_half();
                 }
                 EventBody::GameEnded => r.book.finished = true,
@@ -569,6 +681,15 @@ pub fn game_book_with_options(bytes: &[u8], options: ScorerOptions) -> Result<Ga
         // The plate appearance this record ended.
         if let (Some(pa), Some(ctx), Some(pit)) = (ended, pa_of_play, pitcher) {
             let ruling = scorer::score_play_with_options(*play, before.1, options).expect("the record has a plate appearance");
+            // A walk after a change of pitchers in a hitter's count is the pitcher's who left
+            // (OBR 9.16(h)), and so is the runner he put on.
+            let walk_of = r.left_in_count.filter(|_| ruling.outcome == Outcome::Walk);
+            let pit = walk_of.unwrap_or(pit);
+            if walk_of.is_some() {
+                if let Some(c) = r.charged.get_mut(&ctx.batter) {
+                    *c = pit;
+                }
+            }
             let (bat_in, pit_in) = r.splits(&ctx, pit);
             // The scorer's own ruling (OBR 9.04(b)(1)), so a GIDP and a lost RBI never disagree.
             let gidp = ruling.ground_double_play;
@@ -618,7 +739,10 @@ pub fn game_book_with_options(bytes: &[u8], options: ScorerOptions) -> Result<Ga
                 b.hard = (speed >= HARD_HIT_MPS) as u32;
                 b.ev_dms = (speed * 10.0).round() as u32;
             }
-            if let Some((s, i)) = r.by_agent.get(&ctx.batter).copied() {
+            // A strikeout after a pinch hitter came in with two strikes is the first batter's
+            // (OBR 9.15(b)).
+            let batter = r.left_with_two.filter(|_| ruling.outcome == Outcome::Strikeout).or_else(|| r.by_agent.get(&ctx.batter).copied());
+            if let Some((s, i)) = batter {
                 for l in r.book.sides[s].batters[i].lines.iter_mut().zip(bat_in).filter_map(|(l, on)| on.then_some(l)) {
                     l.add(&b);
                 }
@@ -635,6 +759,9 @@ pub fn game_book_with_options(bytes: &[u8], options: ScorerOptions) -> Result<Ga
             // cleared, but then the third out was made and no state after is used.)
             let end = (outs_after < 3).then(|| state(outs_after, r.bases()));
             r.env_event(half_closed, event, 1, before.0, end, runs_on_play);
+            (r.balls, r.strikes) = (0, 0);
+            r.left_in_count = None;
+            r.left_with_two = None;
         } else if ended.is_none() && (steals > 0 || caught > 0) {
             // A steal or a caught stealing on a pitch that did not end the plate appearance.
             // A double steal is two stolen bases on one change of state, so each is worth
@@ -650,7 +777,8 @@ pub fn game_book_with_options(bytes: &[u8], options: ScorerOptions) -> Result<Ga
             let b = p.batted.map_or(0, |(_, launch, spray)| bucket(launch, spray));
             let made_by = p.handler.filter(|_| batted_out).and_then(|a| r.by_field.get(&a).copied()).filter(|(s, _)| *s == fielding);
             let fly = outs_on_play.iter().any(|o| o.kind() == ev::OutKind::FlyOut);
-            for (i, f) in r.book.sides[fielding].fielders.iter_mut().enumerate() {
+            for i in r.active(fielding) {
+                let f = &mut r.book.sides[fielding].fielders[i];
                 f.line.bip += 1;
                 f.line.opp[b] += 1;
                 if made_by == Some((fielding, i)) {
@@ -665,18 +793,15 @@ pub fn game_book_with_options(bytes: &[u8], options: ScorerOptions) -> Result<Ga
     // Decisions and the starters' marks, once the game is over.
     if r.book.finished {
         let (a, h) = (r.book.sides[0].runs, r.book.sides[1].runs);
-        if a != h {
-            let (win, lose) = if a > h { (0, 1) } else { (1, 0) };
-            // The pitchers of record when the lead was taken for good; a side whose pitcher
-            // had not thrown yet has its starter.
-            let (w, l) = r.record.unwrap_or(((win, 0), (lose, 0)));
-            if let Some(p) = r.book.sides[w.0].pitchers.get_mut(w.1) {
-                p.lines[0].w += 1;
-            }
-            if let Some(p) = r.book.sides[l.0].pitchers.get_mut(l.1) {
-                p.lines[0].l += 1;
-            }
-        }
+        // The pitchers of record when the lead was taken for good (a side whose pitcher had
+        // not thrown yet has its starter, line 0), and the rest as the box score has them.
+        let took_lead = [0, 1].map(|s| r.record.filter(|(w, _)| w.0 == s).map(|(w, l)| (w, Some(l))));
+        let outs = [0, 1].map(|s| r.book.sides[s].pitchers.iter().map(|p| p.lines[0].outs).collect::<Vec<_>>());
+        let awards = crate::awards(&outs, &mut r.stints, took_lead, [a as i32, h as i32]);
+        if let Some((s, i)) = awards.win { r.book.sides[s].pitchers[i].lines[0].w += 1; }
+        if let Some((s, i)) = awards.loss { r.book.sides[s].pitchers[i].lines[0].l += 1; }
+        if let Some((s, i)) = awards.save { r.book.sides[s].pitchers[i].lines[0].sv += 1; }
+        for (s, i) in awards.holds { r.book.sides[s].pitchers[i].lines[0].hld += 1; }
         for side in 0..2 {
             let n = r.book.sides[side].pitchers.len();
             for (i, p) in r.book.sides[side].pitchers.iter_mut().enumerate() {
@@ -691,6 +816,9 @@ pub fn game_book_with_options(bytes: &[u8], options: ScorerOptions) -> Result<Ga
             }
         }
     }
+    // The batters in batting order, a substitute after the man he replaced (as in the box
+    // score; the sort keeps the order they came in).
+    r.book.sides.iter_mut().for_each(|s| s.batters.sort_by_key(|b| b.who.batting_order));
     r.book.outs = r.outs;
     r.book.bases = r.bases();
     r.book.batting = r.side;

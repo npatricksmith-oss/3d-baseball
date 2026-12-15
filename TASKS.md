@@ -211,6 +211,7 @@ Check the code again before starting one.
 
 - [ ] **M5** Deepen the field (much of it is under way above)
 - [ ] **M6** Live management (the primary experience)
+- [~] **M6 sim side** (PR #29, 2026-12-15; [note](docs/calibration/2026-12-15-m6-bullpens.md)). Built: substitution rules with D17 and the DH rule (`bb_rules::subs`), substitutions in the game and the log, the scorer's pitcher lines (inherited runners, mid-PA charging, W/L/S/H), pitcher fatigue in a game and across league days, the AI manager's common calls, league bullpens from the active 26. Pitchers 4.66 [4.58] a team-game (MLB about 4.4), starters 5.54 IP. Left: the command API and legal-command set, mound visits, warm-ups, double switches for the order, `PhysicalLoad` events, saves and holds in league lines, a sourced fatigue curve, why runs moved (+0.17 [−0.04]).
 - [ ] M6 policy and calibration: manager personalities, full tactic set, fatigue and bullpen use bands; define elapsed-time gaps for warm-up and fatigue (data-formats §2.2).
 - [ ] M6 explanations and replay: implement belief snapshots and explanation facts, then settle highlight retention and fact importance (data-formats §5.1, §5.5–§5.6).
 - [ ] **M7** League and season. Generate more parks and add a run-factor check (0.85–1.15) for each.

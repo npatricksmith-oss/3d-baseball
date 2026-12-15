@@ -78,9 +78,9 @@ A line is a list of counters. **A new counter goes at the end** and a reader giv
 | Batted balls | as for batters |
 | Fastball | four-seam fastballs and sinkers thrown, and the sum of their release speeds |
 
-- **Runs are charged to the pitcher who put the runner on base** [S: OBR 9.16]. The exception for a fielder's choice (9.16(g)) waits for relief pitchers. A run charged to a pitcher who has left the game (an inherited runner) goes in his total, home or away and month only, never in a split by batter's side or situation: those belong to the next pitcher's plate appearance. A relief pitcher's identity in the log also waits for M6 (section 11).
+- **Runs are charged to the pitcher who put the runner on base** [S: OBR 9.16]. The exception for a fielder's choice (9.16(g)) waits for relief pitchers. A run charged to a pitcher who has left the game (an inherited runner) goes in his total, home or away and month only, never in a split by batter's side or situation: those belong to the next pitcher's plate appearance. A relief pitcher's identity comes from the log's `Substitution` events (built with M6, 2026-12-15).
 - **Earned runs equal runs** until the scorer rules errors (rules-spec §10.2, backlog A17). The counter is separate so the stored format does not change then.
-- **Win and loss** [S: OBR 9.17]: the pitchers of record when the lead was taken for good. The five-inning rule for a starter, **saves and holds** wait for relief pitchers (PLAN M6); with one pitcher a side the rule gives the same pitcher as before. Quality start: 6 innings or more and 3 earned runs or fewer.
+- **Win and loss** [S: OBR 9.17]: the pitchers of record when the lead was taken for good. The five-inning rule for a starter, saves and holds follow the scorer's one shared rule (`bb_stats::awards`), built with M6 on 2026-12-15. Quality start: 6 innings or more and 3 earned runs or fewer.
 
 ### 2.3 Fielding (`FldLine`, one for each position played)
 
@@ -411,7 +411,7 @@ Two independent reviews (Antigravity Neon, Codex Astra) said "not OK to merge". 
 | Career OPS+, wRC+, ERA+, FIP used the last season's constants (Astra) | Fixed: section 5 |
 | `verify` missed rows for seasons or levels that do not exist, and gave a count and no names (both) | Fixed: section 6.2 item 3 |
 | An inherited runner's run went into the first pitcher's splits by the reliever's plate appearance (Neon) | Fixed: total only (section 2.2). Dormant until relief pitchers exist |
-| A second pitcher has no player id (Neon) | Deferred to M6 (section 11 item 2): the log does not yet say who a relief pitcher is |
+| A second pitcher has no player id (Neon) | Fixed with M6 (2026-12-15): the stats engine follows `Substitution` events, so a reliever has his own line |
 | Innings in tenths; `2TM` for three clubs; duplicate career row; retired age 0; start values zeroed with no run; FIP and intentional walks; a double steal counted once (P3) | Fixed. A retired player's age shows `-` (his birth year is not kept: section 11 item 12) |
 | Missing tests: traded player; club against public | Added (section 10). The traded-player test uses books made by hand; a trade played through a real save is section 11 item 13 |
 | No multi-season before-and-after record of the offseason (Astra) | Deferred: section 11 item 13 |
@@ -427,7 +427,7 @@ Not a bug, in part: Neon's note that FIP "does not subtract intentional walks" i
 **Left, in a sensible order:**
 
 1. **Putouts, assists, errors** and so fielding percentage and unearned runs: the game must write `RunnerOut.putout` and `assists`, and the scorer must rule errors (A17). Changes every game digest.
-2. **Relief pitching** (PLAN M6): saves, holds, inherited runners, the five-inning rule, the fielder's-choice exception for charged runs. The counters are there. The reader also has to learn who a relief pitcher is: today a pitcher after the first on a side gets no player id (the log's roster lists one pitcher), so his line would not reach his season. Charged runs for inherited runners are already kept out of the splits (section 2.2).
+2. **Relief pitching** (built with M6, 2026-12-15): a relief pitcher now has his own line from the log's `Substitution` events; saves, holds, inherited runners and the five-inning rule are counted. Left: the fielder's-choice exception for charged runs (OBR 9.16(g)) in the stats engine.
 3. **Statistics in trades and in-season moves** (one call each in `trade.rs` once issue 23 is merged), and awards on WAR (8.4).
 4. **Manager use** (8.3), with M6.
 5. **Park factors** when clubs have parks (league-spec §2.1 item 3): one number for each club and season from home and road scoring; the formulas take it already.

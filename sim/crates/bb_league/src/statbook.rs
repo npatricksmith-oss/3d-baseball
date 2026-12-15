@@ -1136,8 +1136,13 @@ mod tests {
             for (id, s) in &stats.pit {
                 let p = book.player_pit(*id);
                 assert_eq!([p.g, p.w, p.l, p.outs, p.bf, p.h, p.r, p.bb, p.k, p.hr, p.hbp, p.pitches], [s.g, s.w, s.l, s.outs, s.bf, s.h, s.runs, s.bb, s.k, s.hr, s.hbp, s.pitches], "pitcher {id}");
-                assert_eq!((p.gs, p.cg), (p.g, p.g), "one pitcher a side: every game a complete game");
+                // With relievers a complete game is a start that was never relieved.
+                assert!(p.cg <= p.gs && p.gs <= p.g, "pitcher {id}");
             }
+            // Each side of every game has one starter, and the decisions are as many wins as losses.
+            let lines: Vec<_> = stats.pit.keys().map(|id| book.player_pit(*id)).collect();
+            assert_eq!(lines.iter().map(|p| p.gs).sum::<u32>(), 2 * games.len() as u32);
+            assert_eq!(lines.iter().map(|p| p.w).sum::<u32>(), lines.iter().map(|p| p.l).sum::<u32>());
             // Fielding: the same games in the field as the award lines. In all, this engine
             // counts at least their plays (they miss the plays that end a half-inning, GitHub
             // issue 23 item 2) on no more balls in play (a home run is not one here).

@@ -149,6 +149,16 @@ impl Matchup {
         self.aim_seeds = aim_seeds(&self.env, &self.pitcher, &self.arsenal, &self.zone);
     }
 
+    /// [`Matchup::refresh`] for a game, where the batter's scouting is drawn with its model
+    /// error (`scouting_for_pa`): the exact scouting is rebuilt only when it is the one used.
+    pub fn refresh_for_game(&mut self) {
+        if self.model_error.is_none() {
+            return self.refresh();
+        }
+        self.zone = Zone::for_batter(self.batter.height, &ZoneRule::default());
+        self.aim_seeds = aim_seeds(&self.env, &self.pitcher, &self.arsenal, &self.zone);
+    }
+
     fn seeded(mut self) -> Self {
         self.aim_seeds = aim_seeds(&self.env, &self.pitcher, &self.arsenal, &self.zone);
         self
@@ -604,10 +614,26 @@ pub fn simulate_pitch(mu: &Matchup, sc: &Scouting, count: Count, seed: u64, play
 /// previous pitch type seen in this plate appearance (sequence prior, agent-models §3.1).
 #[allow(clippy::too_many_arguments)]
 pub fn simulate_pitch_ctx(mu: &Matchup, sc: &Scouting, count: Count, seed: u64, play: u32, break_sigma: &[batter::BreakDoubt], prev_read: Option<PitchType>, last_speed: Option<f64>) -> PitchRecord {
+    simulate_pitch_tired(mu, sc, count, seed, play, break_sigma, prev_read, last_speed, bb_agents::fatigue::Tired::FRESH)
+}
+
+/// [`simulate_pitch_ctx`] thrown by a pitcher `tired` by his work so far (agent-models §2.5):
+/// his arm speed and spin capacity fall and his release noise (angle and speed) grows. He
+/// chooses and aims the pitch as he always does; the batter's model of him is unchanged.
+#[allow(clippy::too_many_arguments)]
+pub fn simulate_pitch_tired(mu: &Matchup, sc: &Scouting, count: Count, seed: u64, play: u32, break_sigma: &[batter::BreakDoubt], prev_read: Option<PitchType>, last_speed: Option<f64>, tired: bb_agents::fatigue::Tired) -> PitchRecord {
     let intent = choose_pitch(mu, count, seed, play);
     let def = &mu.arsenal.iter().find(|a| a.def.ty == intent.ty).unwrap().def;
-    let plan = plan_release_seeded(&mu.env, &mu.pitcher, def, &intent, mu.aim_guess(&intent)).expect("reachable target");
-    let noise = ReleaseNoise::new(mu.pitcher.command, def.command_mult, mu.knobs.command);
+    let worn;
+    let arm = if tired.is_fresh() {
+        &mu.pitcher
+    } else {
+        worn = PitcherAttrs { arm_speed: mu.pitcher.arm_speed * tired.speed, spin_capacity: mu.pitcher.spin_capacity * tired.spin, ..mu.pitcher.clone() };
+        &worn
+    };
+    let plan = plan_release_seeded(&mu.env, arm, def, &intent, mu.aim_guess(&intent)).expect("reachable target");
+    let mut noise = ReleaseNoise::new(mu.pitcher.command, def.command_mult, mu.knobs.command * tired.command);
+    noise.speed *= tired.command;
     let release: BallState = execute_release(&plan, &noise, &mut rng(seed, play, PITCHER, Purpose::PitchRelease, 0)).state;
 
     // World: the pitch's own flight (independent of the swing until contact).

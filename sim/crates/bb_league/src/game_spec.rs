@@ -157,6 +157,8 @@ pub fn player_spec(p: &Person, position: u8, batting_order: u8, number: u8) -> P
         fielder: fielder(p, pos),
         run_speed,
         run_tau,
+        stamina: if role.is_pitcher() { p.attrs.get(Attr::Stamina) } else { 0.0 },
+        load: Default::default(),
     }
 }
 

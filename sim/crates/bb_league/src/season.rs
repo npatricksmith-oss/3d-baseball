@@ -77,6 +77,17 @@ impl BatStat {
     }
 }
 
+/// One pitcher's work in one game, for his load across days (league-spec §3.3): read from
+/// the game's log, so a reloaded league rebuilds it exactly (D9).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Outing {
+    pub day: u16,
+    pub game_id: u32,
+    /// Effort, pitch-equivalents (agent-models §2.5).
+    pub effort: f64,
+    pub pitches: u16,
+}
+
 /// A pitcher's season line.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct PitchStat {
@@ -313,6 +324,10 @@ pub struct League {
     pub alumni: BTreeMap<PlayerId, crate::honors::Alumnus>,
     /// The awards' numbers.
     pub honor_cfg: crate::honors::HonorConfig,
+    /// Each pitcher's outings this season, by day then game, at both levels (league-spec
+    /// §3.3: one load record across levels). Derived from the games' logs; a new season
+    /// starts rested.
+    pub arms: BTreeMap<PlayerId, Vec<Outing>>,
 }
 
 /// A game to play.
@@ -350,7 +365,9 @@ pub const MOST_CLUBS: u16 = 30;
 
 /// The batting, pitching and fielding lines of one game, read from its log (D9).
 /// `starters` and `runs` are away, home.
-pub type Lines = (Vec<(PlayerId, BatStat)>, [(PlayerId, PitchStat); 2], Vec<(PlayerId, u8, FieldStat)>);
+/// Every pitcher of both sides has his own line (the box score's, with its win and loss); a
+/// level `runs` gives no decision.
+pub type Lines = (Vec<(PlayerId, BatStat)>, Vec<(PlayerId, PitchStat)>, Vec<(PlayerId, u8, FieldStat)>);
 
 pub fn lines_from_log(log: &[u8], starters: [PlayerId; 2], runs: [u16; 2]) -> Result<Lines, bb_schema::log::LogError> {
     let b = bb_stats::box_score(log)?;
@@ -360,15 +377,26 @@ pub fn lines_from_log(log: &[u8], starters: [PlayerId; 2], runs: [u16; 2]) -> Re
             bat.push((l.player_id, BatStat { g: 1, pa: l.pa, ab: l.ab, h: l.h, doubles: l.doubles, triples: l.triples, hr: l.hr, runs: l.runs, rbi: l.rbi, bb: l.bb, k: l.k, hbp: l.hbp, sf: l.sf }));
         }
     }
-    // The away side bats in the even half-innings; the home pitcher gets those outs.
-    let outs = |batting_side: usize| b.outs_by_half.iter().skip(batting_side).step_by(2).sum::<u32>();
-    let pit = core::array::from_fn(|side| {
-        let faced = &b.teams[1 - side];
-        // A level score has no winner and no loser (such a game is never merged: `DayError`).
+    // A level score has no winner and no loser (such a game is never merged: `DayError`).
+    // The decisions are the scorer's (OBR 9.17); if `runs` names the other winner than the
+    // log, each side's starter takes his side's result.
+    let level = runs[0] == runs[1];
+    let agree = b.final_score.is_some_and(|(a, h)| (a > h) == (runs[0] > runs[1]));
+    let mut pit = Vec::with_capacity(8);
+    for side in 0..2 {
         let (won, lost) = (runs[side] > runs[1 - side], runs[side] < runs[1 - side]);
-        let pitches = b.pitching[side].iter().map(|p| p.pitches).sum();
-        (starters[side], PitchStat { g: 1, w: won as u32, l: lost as u32, outs: outs(1 - side), bf: faced.pa, h: faced.h, runs: faced.runs, bb: faced.bb, k: faced.k, hr: faced.hr, hbp: faced.hbp, pitches })
-    });
+        for (i, p) in b.pitching[side].iter().enumerate() {
+            let (w, l) = if level {
+                (false, false)
+            } else if agree {
+                (p.decision == 'W', p.decision == 'L')
+            } else {
+                (won && i == 0, lost && i == 0)
+            };
+            let id = if p.player_id != 0 { p.player_id } else { starters[side] };
+            pit.push((id, PitchStat { g: 1, w: w as u32, l: l as u32, outs: p.outs, bf: p.bf, h: p.h, runs: p.r, bb: p.bb, k: p.k, hr: p.hr, hbp: p.hbp, pitches: p.pitches }));
+        }
+    }
     Ok((bat, pit, crate::honors::fielding_from_log(log)?))
 }
 
@@ -485,6 +513,7 @@ impl League {
             hall: Vec::new(),
             alumni: BTreeMap::new(),
             honor_cfg: crate::honors::HonorConfig::default(),
+            arms: BTreeMap::new(),
         })
     }
 
@@ -492,12 +521,69 @@ impl League {
         self.day >= self.schedule.days
     }
 
-    /// The game's two sides as the game takes them: away, home.
+    /// A pitcher's load on the morning of league day `day` (league-spec §3.3): the effort of
+    /// his outings this season less each night's recovery (his `Recovery`), his pitches on
+    /// each of the last days and the days in a row he pitched.
+    pub fn arm_load(&self, id: PlayerId, day: u16) -> bb_agents::fatigue::ArmLoad {
+        use bb_agents::fatigue::{ArmLoad, LOAD_DAYS, recovery_for_grade};
+        let mut load = ArmLoad::default();
+        let Some(outings) = self.arms.get(&id) else { return load };
+        let recovery = self.people.get(&id).map_or(bb_agents::fatigue::RECOVERY_PER_DAY, |p| recovery_for_grade(p.attrs.grade(crate::attr::Attr::Recovery, p.player.role)));
+        let mut last: Option<u16> = None;
+        for o in outings.iter().filter(|o| o.day < day) {
+            if let Some(d) = last.filter(|d| *d < o.day) {
+                load.residual = (load.residual - recovery * (o.day - d) as f64).max(0.0);
+            }
+            load.residual += o.effort;
+            load.total_effort += o.effort;
+            last = Some(o.day);
+            let ago = (day - o.day) as usize;
+            if (1..=LOAD_DAYS).contains(&ago) {
+                load.pitches[ago - 1] = load.pitches[ago - 1].saturating_add(o.pitches);
+            }
+        }
+        if let Some(d) = last {
+            load.residual = (load.residual - recovery * (day - d) as f64).max(0.0);
+        }
+        let days: std::collections::BTreeSet<u16> = outings.iter().filter(|o| o.day < day).map(|o| o.day).collect();
+        load.days_in_row = (1..=day).take_while(|k| days.contains(&(day - k))).count().min(u8::MAX as usize) as u8;
+        load
+    }
+
+    /// Record a game's pitchers' work from its log (league-spec §3.3).
+    fn take_outings(&mut self, g: &GameRecord, log: &[u8]) -> Result<(), bb_schema::log::LogError> {
+        for side in bb_stats::pitcher_releases(log)? {
+            for (id, speeds) in side {
+                let v_max = self.people.get(&id).map_or(0.0, |p| p.attrs.get(crate::attr::Attr::ArmSpeed));
+                let effort = speeds.iter().map(|v| bb_agents::fatigue::effort(*v, v_max)).sum::<f64>();
+                let o = Outing { day: g.day, game_id: g.game_id, effort, pitches: speeds.len().min(u16::MAX as usize) as u16 };
+                let list = self.arms.entry(id).or_default();
+                let at = list.partition_point(|x| (x.day, x.game_id) < (o.day, o.game_id));
+                list.insert(at, o);
+            }
+        }
+        Ok(())
+    }
+
+    /// The players a club has at this level today: its active 26, or the rest of the club on
+    /// the farm.
+    fn level_players(&self, club: usize, farm: bool) -> Vec<PlayerId> {
+        if farm { self.clubs[club].iter().copied().filter(|id| !self.active[club].contains(id)).collect() } else { self.active[club].clone() }
+    }
+
+    /// The game's two sides as the game takes them: away, home. Each brings its bench and
+    /// bullpen from the players at its level, every pitcher with his load this morning.
     fn spec(&self, j: &Job) -> GameSpec {
         let farm = is_farm(j.game_id);
         let side = |club: TeamId, starter: PlayerId| {
             let name = self.teams[club as usize].name();
-            if farm { self.farm.lineups[club as usize].team_spec(&format!("{name} farm"), &self.people, starter) } else { self.lineups[club as usize].team_spec(&name, &self.people, starter) }
+            let players = self.level_players(club as usize, farm);
+            let load = |id: PlayerId| self.arm_load(id, j.day);
+            if farm {
+                self.farm.lineups[club as usize].team_spec_full(&format!("{name} farm"), &self.people, starter, &players, &load)
+            } else {
+                self.lineups[club as usize].team_spec_full(&name, &self.people, starter, &players, &load)
+            }
         };
         GameSpec { teams: [side(j.away, j.starters[0]), side(j.home, j.starters[1])], game_id: j.game_id }
     }
@@ -526,6 +612,7 @@ impl League {
     /// Put one played game in the books: records, head-to-head wins, season lines.
     pub fn merge(&mut self, g: GameRecord, log: &[u8]) -> Result<(), bb_schema::log::LogError> {
         let (bat, pit, field) = lines_from_log(log, g.starters, g.runs)?;
+        self.take_outings(&g, log)?;
         self.book.merge(&g, log)?;
         let (a, h) = (g.away as usize, g.home as usize);
         let home_won = g.runs[1] > g.runs[0];
@@ -1033,12 +1120,35 @@ mod tests {
         assert!(l.games.is_empty() && l.stats.pit.is_empty() && l.day_logs.is_empty());
         // A level score gives no pitcher a win or a loss; a real score gives one of each.
         let (_, level, _) = lines_from_log(&log, starters, [3, 3]).unwrap();
-        assert_eq!((level[0].1.w, level[0].1.l, level[1].1.w, level[1].1.l), (0, 0, 0, 0));
+        assert!(level.iter().all(|p| p.1.w == 0 && p.1.l == 0));
         let (_, real, _) = lines_from_log(&log, starters, [2, 5]).unwrap();
-        assert_eq!((real[0].1.w, real[0].1.l, real[1].1.w, real[1].1.l), (0, 1, 1, 0));
+        assert_eq!((real.iter().map(|p| p.1.w).sum::<u32>(), real.iter().map(|p| p.1.l).sum::<u32>()), (1, 1));
         // The same day played for real is taken in.
         assert_eq!(l.play_day(2), Ok(true));
         assert_eq!((l.day, l.games.len()), (1, 1));
+    }
+
+    /// League-spec §3.3: a pitcher's load on a morning is his outings less each night's
+    /// recovery; his recent pitches and days in a row come with it. And a day played records
+    /// every pitcher who pitched, relievers included.
+    #[test]
+    fn a_pitchers_load_carries_from_day_to_day() {
+        let mut l = League::new(5, 2, 3).unwrap();
+        let id = *l.people.keys().next().unwrap();
+        let rec = bb_agents::fatigue::recovery_for_grade(l.people[&id].attrs.grade(crate::attr::Attr::Recovery, l.people[&id].player.role));
+        l.arms.insert(id, vec![Outing { day: 1, game_id: 1, effort: 88.0, pitches: 100 }, Outing { day: 3, game_id: 2, effort: 10.0, pitches: 12 }, Outing { day: 4, game_id: 3, effort: 8.0, pitches: 9 }]);
+        let at5 = l.arm_load(id, 5);
+        let want = ((88.0 - 2.0 * rec).max(0.0) + 10.0 - rec).max(0.0) + 8.0 - rec;
+        assert!((at5.residual - want.max(0.0)).abs() < 1e-9, "{} vs {want}", at5.residual);
+        assert_eq!((at5.pitches, at5.days_in_row), ([9, 12, 0, 100, 0], 2));
+        assert_eq!(l.arm_load(id, 1), bb_agents::fatigue::ArmLoad::default());
+        assert_eq!(l.arm_load(id, 30).residual, 0.0);
+        // A real day: every pitcher of every game has an outing that day.
+        let mut l = League::new(5, 2, 3).unwrap();
+        assert!(l.play_day(2).unwrap());
+        let pitched: usize = l.arms.values().filter(|v| v.iter().any(|o| o.day == 1)).count();
+        let lines: usize = l.day_logs.iter().map(|(_, log)| bb_stats::box_score(log).unwrap().pitching.iter().map(|p| p.len()).sum::<usize>()).sum();
+        assert!(pitched >= 2 && pitched == lines, "{pitched} pitchers with outings, {lines} pitching lines");
     }
 
     /// GitHub issue 8, item 6: the club list has 30 names. A larger league is refused

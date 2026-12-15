@@ -371,7 +371,12 @@ mod tests {
             let b = take(bytes, n);
             for (side, runs) in g.runs.into_iter().enumerate() {
                 assert_eq!(b["sides"][side]["runs"], runs);
-                assert_eq!(b["sides"][side]["bat"].as_array().unwrap().len(), 9);
+                // The nine who started, and any who came in after them (pinch hitters, runners
+                // and defensive replacements are lines of their own); the runs are theirs.
+                let bat = b["sides"][side]["bat"].as_array().unwrap();
+                assert!(bat.len() >= 9);
+                assert_eq!(bat.iter().map(|p| p["R"].as_u64().unwrap()).sum::<u64>(), runs as u64);
+                assert!(!b["sides"][side]["pit"].as_array().unwrap().is_empty());
             }
             assert_eq!(bb_league_box(handle, 0, &mut bytes, &mut n), 0);
             assert!(take(bytes, n)["error"].is_string());
