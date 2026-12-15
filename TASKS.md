@@ -62,7 +62,7 @@ One `sim/crates/bb_game/src/live.rs` job at a time. Each job gets a ledger row a
 
 ### 2. Fielding
 
-- [ ] Ground-ball hits .308 against .245.
+- [ ] Ground-ball hits: the .308 gap was stale; on main 29372529 they are .241 vs MLB .245 (Neon, [note](docs/calibration/2026-12-14-ground-ball-hits.md)). Left: too many infield hits (8.9% vs ~5-6%; first baseman leaves the bag early, `receiver_reads` ignores `bag_stretch`), too few grounders pulled (31.6% vs 52%), too few through the infield. Fixing only the first base read would drop it to ~.220.
 - [ ] **Approach follow-ups** ([approach note](docs/calibration/2026-11-20-approach.md) §7; [review](docs/reviews/2026-11-20-opus-approach-review.md)): outfield pickup-to-release 1.05 → 1.12 s from the honest braked take (can he brake at full reach when the planned speed is well above a stop?); first to third on singles 36.4% against 31.7% (Q32's across charge; the crow hop in the plan and the angle from contact did not move it); the pop-up hit rise is untraced; `outfield_round_base` ignores the runner's direction and the tag time (review P3-2); two tests partly restate their formula (P3-5); the typical-spin test's comment quotes stale probe medians (refit the 15°/105 mph cell first).
 - [ ] A fielder who misses a catch stands still beside the dead ball for about a second before picking it up (approach review P3-7; seed 207 play 66; on main before the approach too; maybe the once-a-second recall).
 - [ ] Revisit the geometric routine-play gate using catch-probability bins (calibration-targets §4.6).
