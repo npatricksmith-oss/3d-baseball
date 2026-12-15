@@ -8,7 +8,7 @@ Reviewer: Claude Opus 5.5, 2026-12-14. Read-only review. I did not push or chang
 - **PR 7 is already merged to main** (merge 2f83e96, 2026-12-14 07:09 UTC). The new mesh is opt-in. But the new arm motion in `BbPose.cpp` is **not** opt-in: all pitchers on the old figure use it now (P2-1).
 - **The local audit passes again here** (prepare, sample, gear, audit: 291 windup and 201 stretch poses, all PASS). But the audit checks a pose path that the game does not use (P1-1).
 - **Left-handed pitchers:** the mirror logic is correct for all joints except the thumbs. A lefty's throwing thumb turns about a wrong axis, about 40° off at full grip (P1-2).
-- **Performance:** today only the pitcher uses the mesh, so the cost is one mesh. The mesh is not ready for all players: 801,716 triangles, 418,226 vertices, no LODs, a two-sided material, bounds scale 2.5 (P1-3).
+- **Performance at review time:** only the pitcher used the mesh. See [P1-3](#p1-3-the-mesh-cannot-go-on-all-players-as-it-is) for the subsequent LOD, bounds and GPU results.
 - **I could not run Unreal** (no engine in this cloud machine). Unreal playback, GPU cost and the in-game mitt and ball contact stay unverified.
 
 ## What I checked
@@ -56,7 +56,13 @@ Which side is correct: the audit measured the grip on the right hand only, so th
 
 ### P1-3. The mesh cannot go on all players as it is
 
-Facts:
+**Partly addressed, 2026-12-14.** The opt-in pitcher now uses [four levels of detail](../../art/pitcher/README.md#rebuild-and-check-the-unreal-levels-of-detail) and a 1.2 bounds scale with extra depth along the stride. The hidden mannequin no longer dictates the skin's LOD. At 1600×900 the 5° TV camera selected LOD2 (64,131 triangles), the same camera widened to 14° selected LOD3 (16,026 triangles, about 100 px tall), and the close side view selected LOD0. See the GPU results below. Per-team colors, player names and numbers remain open before expanding beyond the pitcher.
+
+**Bounds check.** Skinning the logged game poses at 10 ms intervals (291 right, 290 left) left at least 11.6 cm of clearance inside the box. A temporary camera test put the torso at each side of the TV and close side views through the seed 7 delivery, from −2.30 to +0.60 s at 50 ms intervals. All 236 captures showed the pitcher at the edge. No disappearance or popping was seen.
+
+**Material follow-up.** Keep `M_Larks` two-sided for now. The FBX has one material slot for the whole figure. The kit alone has 15,806 edges used by only one triangle after grouping positions to 0.01 mm and dropping collapsed faces (`art/pitcher/kit.npz`). A single switch would also cull back faces on open pieces. Separating closed panels from open pieces needs new material assignments in the export and import, plus inspection from both sides at each LOD.
+
+#### Original findings
 
 - 801,716 triangles and 418,226 skinned vertices for each figure. The uniform is 91% of these (kit 730,908 faces; body 111,376 before the hidden-body faces are removed).
 - No LODs. A pitcher that is 100 pixels tall on the TV camera draws all 801,716 triangles. Most triangles are then smaller than one pixel, and the GPU does those badly.
@@ -75,6 +81,29 @@ Also, one texture (`Larks.png`) holds one club's colors, and the name and number
 3. Set bounds scale near 1.2 and test for popping.
 4. Make the uniform texture per team and the number per player before more than one pitcher uses it.
 5. Measure GPU time in Unreal (`stat gpu`, `stat unit`) with 1 and with 17 BASE figures on the TV camera.
+
+#### P1-3 follow-up measurements (2026-12-14)
+
+The normal TV pitch went from **4.08 to 3.71 ms** of GPU time per frame on a Radeon RX 6700S (Linux, RADV, Unreal 5.8.4, Vulkan SM5). These are whole-scene medians in milliseconds, including the park and the other players. Each column is measured separately.
+
+| BASE figures | Mesh and bounds | GPU time | Base pass | Shadow depths | Render velocities |
+| ---: | --- | ---: | ---: | ---: | ---: |
+| 1 | Original, LOD0, 2.5 | 4.081 | 0.459 | 0.580 | 0.285 |
+| 1 | Automatic LOD2, 1.2 | 3.714 | 0.240 | 0.207 | 0.038 |
+| 17 | Original, LOD0, 2.5 | 16.472 | 3.908 | 6.032 | 3.928 |
+| 17 | Automatic LOD2, 1.2 | 4.176 | 0.457 | 0.562 | 0.305 |
+
+For one figure, run this on each revision with its own generated assets. The original was `29372529`. Use the CSV path in Unreal's log. Check the final resolution in the log too, since this offscreen device shrank the window without `-ForceRes`.
+
+```bash
+client/run.sh 7 -BbBasePitcher -BbStagingLog -BbUncapped -RenderOffscreen -ForceRes \
+  -unattended -NoSound -benchmark -fps=240 -csvCaptureFrames=600 -csvGpuStats \
+  -ExitAfterCsvProfiling -BbBenchSeconds=40
+```
+
+The captures used 1600×900, the default 5° TV lens and a fixed 1/240 s simulation step so each run followed the same windup. For each run take data rows 121–540 (420 frames) of `GPUTime`, `GPU/Basepass`, `GPU/ShadowDepths` and `GPU/RenderVelocities`. This skips startup and stops before release. Check `BB_BASE05 lod=` for the selected level.
+
+The 17-figure stress test added 16 poseable components in a temporary build. Each skinned the same 34-joint motion separately and cast shadows. All stood at the pitcher's distance, nine across at 95 cm spacing and eight offset above them by 195 cm. A screenshot and frame 300's render flags confirmed all 17 in view. This measures drawing that much detail together. It does not simulate 17 independent players spread across the field. The extra components and camera tests are absent from gameplay.
 
 ## P2 findings
 
