@@ -703,13 +703,18 @@ impl League {
         let model = ValueModel::first();
         let pitcher = |id: &PlayerId| self.people[id].player.role.is_pitcher();
         let free = self.active[c].iter().filter(|id| gone.contains(id)).count();
-        let mut active: Vec<PlayerId> = self.active[c].iter().copied().filter(|id| !gone.contains(id)).chain(inc.iter().copied().take(free)).collect();
+        // A player the club cut at once (it was over 46) is not on `club`; a player sent down
+        // less than ten league days ago stays on the farm, whichever club he is on now
+        // (§3.1 item 3).
+        let next_day = self.day + 1;
+        let recalled = |id: &PlayerId| self.return_day.get(id).is_none_or(|d| *d <= next_day);
+        let mut active: Vec<PlayerId> = self.active[c].iter().copied().filter(|id| !gone.contains(id)).chain(inc.iter().copied().filter(|id| club.contains(id) && recalled(id)).take(free)).collect();
         active.sort_unstable();
         let sides = |active: &[PlayerId]| {
             let farm: Vec<PlayerId> = club.iter().copied().filter(|id| !active.contains(id)).collect();
             let (p, fp) = (active.iter().filter(|id| pitcher(id)).count(), farm.iter().filter(|id| pitcher(id)).count());
             let in_band = |n: usize| (ACTIVE_KIND.0..=ACTIVE_KIND.1).contains(&n);
-            if active.len() != ACTIVE || !in_band(p) || !in_band(active.len() - p) || fp < FARM_KIND_MIN || farm.len() - fp < FARM_KIND_MIN {
+            if active.len() != ACTIVE || active.iter().any(|id| !club.contains(id)) || !in_band(p) || !in_band(active.len() - p) || fp < FARM_KIND_MIN || farm.len() - fp < FARM_KIND_MIN {
                 return None;
             }
             Some((auto_lineup_of(&self.people, active, &model)?, auto_lineup_of(&self.people, &farm, &model)?))
@@ -717,8 +722,9 @@ impl League {
         if let Some((big, small)) = sides(&active) {
             return Some((active, big, small));
         }
-        let line = auto_lineup_of(&self.people, club, &model)?;
-        let active = auto_active(&self.people, club, &line, &model, self.season);
+        let ready: Vec<PlayerId> = club.iter().copied().filter(recalled).collect();
+        let line = auto_lineup_of(&self.people, &ready, &model)?;
+        let active = auto_active(&self.people, &ready, &line, &model, self.season);
         let (big, small) = sides(&active)?;
         Some((active, big, small))
     }
@@ -790,7 +796,8 @@ impl League {
             self.lineups[c] = big;
             self.farm.lineups[c] = small;
         }
-        for id in o.a_gives.iter().chain(&o.b_gives).chain(rec.cut.iter().map(|x| &x.1)) {
+        // A traded player keeps his farm days; a cut player has no club to be held by.
+        for id in rec.cut.iter().map(|x| &x.1) {
             self.return_day.remove(id);
         }
         self.free_agents = pool;
@@ -1290,5 +1297,48 @@ mod tests {
         // Club a would take a lesser bad contract to be rid of him: the margin on a negative.
         let s = f.side(a, &[weak], &[]);
         assert!(s.give < 0.0 && s.own < 0.0 && s.needs >= s.own && s.needs < 0.0, "{s:?}");
+    }
+
+    /// Every club's active 26 and both lineups are made of the club's own players.
+    fn assert_levels_whole(l: &League) {
+        for (c, club) in l.clubs.iter().enumerate() {
+            assert!(l.active[c].iter().all(|id| club.contains(id)), "club {c}: an active player is not on the club");
+            for lineup in [&l.lineups[c], &l.farm.lineups[c]] {
+                assert!(lineup.order.iter().chain(&lineup.rotation).all(|id| club.contains(id)), "club {c}: a lineup names a player the club does not have");
+            }
+        }
+    }
+
+    /// A player the club must cut to stay at 46 comes in with the trade but never goes to
+    /// the active roster or a lineup (review finding 1).
+    #[test]
+    fn a_player_cut_at_once_is_not_put_in_the_lineup() {
+        let mut l = League::new(3, 4, 12).unwrap();
+        let o = Offer { a: 1, b: 0, a_gives: vec![1134, 1371], b_gives: vec![1060] };
+        let rec = l.trade(&o).expect("the trade is legal");
+        assert!(rec.cut.iter().any(|(t, id)| *t == 0 && *id == 1134), "the repro changed: {:?}", rec.cut);
+        assert_levels_whole(&l);
+    }
+
+    /// A player sent down stays down ten league days, also after a trade rebuilds the club's
+    /// active roster (review finding 5).
+    #[test]
+    fn a_trade_keeps_the_ten_day_recall_rule() {
+        let mut l = League::new(3, 4, 12).unwrap();
+        l.swap_levels(0, 1006, 912).unwrap();
+        assert_eq!(l.return_day.get(&912), Some(&11));
+        let o = Offer { a: 0, b: 2, a_gives: vec![943, 1006], b_gives: vec![954] };
+        l.trade(&o).expect("the trade is legal");
+        assert_levels_whole(&l);
+        assert!(!l.active[0].contains(&912), "player 912 was put back on the active roster on day 0");
+        assert_eq!(l.return_day.get(&912), Some(&11));
+        // A traded player keeps his days too.
+        let mut l = League::new(3, 4, 12).unwrap();
+        l.swap_levels(0, 1006, 912).unwrap();
+        let o = Offer { a: 0, b: 2, a_gives: vec![912], b_gives: vec![954] };
+        if l.trade(&o).is_ok() {
+            assert!(!l.active[2].contains(&912));
+            assert_eq!(l.return_day.get(&912), Some(&11));
+        }
     }
 }
