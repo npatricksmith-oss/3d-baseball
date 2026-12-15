@@ -183,22 +183,50 @@ fn batter_out_for_passing_is_an_out_not_a_single() {
     assert_eq!(judge(&t, 0).outcome, Outcome::Hit(1));
 }
 
-// OBR 5.09(b)(9): a batter who passes a preceding runner before his fly clears the fence is
-// out, not credited with a home run; the run that scored before the pass counts (RBI).
-#[test]
-fn batter_out_for_passing_on_a_home_run_is_an_out_and_earlier_runs_count() {
-    // The same record with the plate appearance marked a home run must still rule an out.
+// OBR 5.09(b)(9) with 9.06: a batter who passes a preceding runner before his fly clears the
+// fence is out (an out for the out count) and not credited with a home run, but is credited with
+// a hit for the last base he legally touched; the run that scored before the pass counts (RBI).
+// `touched`: the batter's base touches in the evidence (None: no evidence at all).
+fn home_run_passing(touched: Option<&[u8]>) -> Vec<u8> {
     let mut f = FlatBufferBuilder::new();
-    let pa = ev::PlateAppearanceEnded::create(&mut f, &ev::PlateAppearanceEndedArgs { batter: BATTER, result: ev::PaResult::HomeRun, ..Default::default() });
+    let mut bodies: Vec<(EventBody, WIPOffset<UnionWIPOffset>)> = vec![];
+    if let Some(bases) = touched {
+        let runners = [ev::RunnerOnBase::create(&mut f, &ev::RunnerOnBaseArgs { agent: BATTER, base: 0 }), ev::RunnerOnBase::create(&mut f, &ev::RunnerOnBaseArgs { agent: RUNNER, base: 1 })];
+        let runners = f.create_vector(&runners);
+        let ts: Vec<_> = bases.iter().enumerate().map(|(i, &base)| ev::ScorerTouch::create(&mut f, &ev::ScorerTouchArgs { runner: BATTER, base, t: 4.0 + i as f64 })).collect();
+        let ts = f.create_vector(&ts);
+        let evidence = ev::ScorerEvidence::create(&mut f, &ev::ScorerEvidenceArgs { batter: BATTER, runners: Some(runners), touches: Some(ts), ..Default::default() });
+        bodies.push((EventBody::ScorerEvidence, evidence.as_union_value()));
+    }
     let out = ev::RunnerOut::create(&mut f, &ev::RunnerOutArgs { runner: BATTER, base: 0, kind: ev::OutKind::Passing, ..Default::default() });
     let run = ev::RunScored::create(&mut f, &ev::RunScoredArgs { runner: RUNNER, ..Default::default() });
-    let bodies = [(EventBody::RunnerOut, out.as_union_value()), (EventBody::RunScored, run.as_union_value()), (EventBody::PlateAppearanceEnded, pa.as_union_value())];
+    let pa = ev::PlateAppearanceEnded::create(&mut f, &ev::PlateAppearanceEndedArgs { batter: BATTER, result: ev::PaResult::HomeRun, ..Default::default() });
+    bodies.extend([(EventBody::RunnerOut, out.as_union_value()), (EventBody::RunScored, run.as_union_value()), (EventBody::PlateAppearanceEnded, pa.as_union_value())]);
     let es: Vec<_> = bodies.into_iter().enumerate().map(|(seq, (ty, body))| ev::Event::create(&mut f, &ev::EventArgs { seq: seq as u32, body_type: ty, body: Some(body), ..Default::default() })).collect();
     let es = f.create_vector(&es);
     let rec = ev::PlayRecord::create(&mut f, &ev::PlayRecordArgs { play_index: 1, events: Some(es) });
     f.finish(rec, None);
-    let p = f.finished_data().to_vec();
-    let r = judge(&p, 0);
-    assert_eq!(r.outcome, Outcome::Out);
+    f.finished_data().to_vec()
+}
+#[test]
+fn home_run_passing_after_touching_first_is_a_single_and_earlier_runs_count() {
+    let r = judge(&home_run_passing(Some(&[1])), 0);
+    assert_eq!(r.outcome, Outcome::Hit(1));
     assert_eq!(r.rbi, 1);
+}
+#[test]
+fn home_run_passing_after_touching_second_is_a_double() {
+    assert_eq!(judge(&home_run_passing(Some(&[1, 2])), 0).outcome, Outcome::Hit(2));
+}
+#[test]
+fn home_run_passing_after_touching_third_is_a_triple() {
+    assert_eq!(judge(&home_run_passing(Some(&[1, 2, 3])), 0).outcome, Outcome::Hit(3));
+}
+#[test]
+fn home_run_passing_before_touching_first_earns_no_hit() {
+    assert_eq!(judge(&home_run_passing(Some(&[])), 0).outcome, Outcome::Out);
+}
+#[test]
+fn home_run_passing_without_touch_evidence_is_undetermined() {
+    assert_eq!(judge(&home_run_passing(None), 0).outcome, Outcome::Undetermined);
 }
