@@ -83,9 +83,11 @@ pub struct Player {
     pub origin: NameOrigin,
     /// Uniform number, 1–99, unique within the team.
     pub number: u8,
-    /// Fielding position in the scorer's numbering, 1–9 (data-formats §2.1).
+    /// Fielding position in the scorer's numbering, 1–9 (data-formats §2.1); 10 for a
+    /// designated hitter, who does not field.
     pub position: u8,
-    /// Place in the batting order, 1–9.
+    /// Place in the batting order, 1–9; 0 for a pitcher who does not bat (his side has a
+    /// designated hitter).
     pub batting_order: u8,
     /// The side he bats from; a switch hitter takes the side opposite the pitcher's hand.
     pub bats: Bats,
@@ -101,7 +103,7 @@ impl Player {
 
     /// The scorer's abbreviation of his position ("SS").
     pub fn position_code(&self) -> &'static str {
-        POSITION_CODE[self.position as usize - 1]
+        if self.position == 10 { "DH" } else { POSITION_CODE[self.position as usize - 1] }
     }
 }
 
@@ -121,13 +123,17 @@ pub const BATS_GIVEN_THROWS_LEFT: (f64, f64) = (0.88, 0.04);
 /// Scorer's abbreviations for positions 1–9.
 pub const POSITION_CODE: [&str; 9] = ["P", "C", "1B", "2B", "3B", "SS", "LF", "CF", "RF"];
 
-/// One side's nine players, indexed by position − 1.
+/// One side's players: the nine fielders, indexed by position − 1, and the designated hitter
+/// if the side has one (PLAN D10; a game generated from a seed alone has none and its
+/// pitcher bats).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct TeamRoster {
     /// 0 away, 1 home.
     pub side: u8,
-    pub name: &'static str,
+    pub name: std::borrow::Cow<'static, str>,
     pub players: [Player; 9],
+    /// The designated hitter: position 10, a batting order of 1–9; the pitcher's is then 0.
+    pub dh: Option<Player>,
 }
 
 impl TeamRoster {
@@ -141,9 +147,26 @@ impl TeamRoster {
         ((self.side as u16) << 8) | 0x80 | p.position as u16
     }
 
+    /// Every player of the side: the nine fielders, then the designated hitter.
+    pub fn all(&self) -> impl Iterator<Item = &Player> {
+        self.players.iter().chain(self.dh.iter())
+    }
+
     /// The players in batting order.
     pub fn batting_order(&self) -> [&Player; 9] {
-        core::array::from_fn(|slot| self.players.iter().find(|p| p.batting_order as usize == slot + 1).expect("every batting slot is filled"))
+        core::array::from_fn(|slot| self.all().find(|p| p.batting_order as usize == slot + 1).expect("every batting slot is filled"))
+    }
+
+    /// True if the nine fielding positions and the nine batting slots are each filled once:
+    /// either the nine fielders bat, or a designated hitter bats and the pitcher does not.
+    pub fn is_legal(&self) -> bool {
+        let positions = self.players.iter().enumerate().all(|(i, p)| p.position as usize == i + 1);
+        let slots = (1..=9u8).all(|s| self.all().filter(|p| p.batting_order == s).count() == 1);
+        let dh = match &self.dh {
+            Some(d) => d.position == 10 && self.players[0].batting_order == 0,
+            None => self.players.iter().all(|p| p.batting_order != 0),
+        };
+        positions && slots && dh
     }
 }
 
@@ -219,7 +242,7 @@ impl Rosters {
                 let batting_order = if position == 1 { 9 } else { order.iter().position(|&p| p == position).expect("every position player bats") as u8 + 1 };
                 Player { player_id: side as u32 * 9 + position as u32, given, family, origin, number, position, batting_order, bats, throws }
             });
-            TeamRoster { side, name: if side == 0 { "Away" } else { "Home" }, players }
+            TeamRoster { side, name: (if side == 0 { "Away" } else { "Home" }).into(), players, dh: None }
         });
         Rosters { teams }
     }
@@ -228,7 +251,8 @@ impl Rosters {
     pub fn find(&self, agent: AgentId) -> Option<(&TeamRoster, &Player)> {
         let team = self.teams.get((agent >> 8) as usize)?;
         let lo = agent & 0xFF;
-        let p = if lo & 0x80 != 0 { team.players.iter().find(|p| p.position as u16 == lo & 0x7F) } else { team.players.iter().find(|p| p.batting_order as u16 == lo) };
+        // A batting id is a batting slot 1–9 (0 is a pitcher who does not bat: no id).
+        let p = if lo & 0x80 != 0 { team.all().find(|p| p.position as u16 == lo & 0x7F) } else if lo == 0 { None } else { team.all().find(|p| p.batting_order as u16 == lo) };
         p.map(|p| (team, p))
     }
 

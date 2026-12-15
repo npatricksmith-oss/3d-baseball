@@ -11,3 +11,10 @@ workspace = true
 [dependencies]
 bb_math.workspace = true
 bb_game.workspace = true
+bb_stats.workspace = true
+bb_agents.workspace = true
+bb_observe.workspace = true
+blake3.workspace = true
+bb_schema.workspace = true
+rusqlite.workspace = true
+zstd.workspace = true
