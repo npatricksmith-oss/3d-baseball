@@ -799,6 +799,13 @@ impl League {
         // A traded player keeps his farm days; a cut player has no club to be held by.
         for id in rec.cut.iter().map(|x| &x.1) {
             self.return_day.remove(id);
+            // He is unsigned from today, not for the whole season (§5.4).
+            if self.day > 0 {
+                self.pool_since.insert(*id, self.day);
+            }
+        }
+        for (_, id) in &rec.signed {
+            self.pool_since.remove(id);
         }
         self.free_agents = pool;
         self.books = books;

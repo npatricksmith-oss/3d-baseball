@@ -273,6 +273,10 @@ pub struct League {
     /// A player sent to the farm this season, and the first league day he may come back
     /// (league-spec §3.1 item 3).
     pub return_day: BTreeMap<PlayerId, u16>,
+    /// A pool player who entered the pool during this season, after opening day: the league
+    /// day he entered on. A pool player not listed has been unsigned the whole season, and
+    /// retires this winter (league-spec §5.4); the list is empty again each season.
+    pub pool_since: BTreeMap<PlayerId, u16>,
     /// The id the next new player gets. Ids are never used again.
     pub next_player_id: PlayerId,
     /// Games each club plays in a regular season (162, or fewer in a small league).
@@ -451,6 +455,7 @@ impl League {
             day_trades: Vec::new(),
             farm,
             return_day: BTreeMap::new(),
+            pool_since: BTreeMap::new(),
             seeds,
             season,
             teams,

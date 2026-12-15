@@ -285,6 +285,7 @@ pub fn turn_over(
     people: &mut BTreeMap<PlayerId, Person>,
     clubs: &mut [Vec<PlayerId>],
     free_agents: &mut Vec<PlayerId>,
+    part_season: &dyn Fn(PlayerId) -> bool,
     next_player_id: &mut PlayerId,
     seeds: &Seeds,
     season: i32,
@@ -307,7 +308,14 @@ pub fn turn_over(
     }
 
     // O2: retirement.
+    // Only a player unsigned for the whole season retires (§5.4): one a trade cut during
+    // the season stays in the pool and takes part in free agency.
+    let mut still_unsigned: Vec<PlayerId> = Vec::new();
     for id in free_agents.drain(..) {
+        if part_season(id) {
+            still_unsigned.push(id);
+            continue;
+        }
         people.remove(&id);
         front.books.asks.remove(&id);
         rep.retired_unsigned.push(id);
@@ -353,7 +361,7 @@ pub fn turn_over(
             better_at_position: club.iter().any(|x| *x != id && people[x].player.role == p.player.role && people[x].value(model) > mine),
         }
     };
-    let mut pool: Vec<PlayerId> = Vec::new();
+    let mut pool: Vec<PlayerId> = still_unsigned;
     let mut last_club: BTreeMap<PlayerId, TeamId> = BTreeMap::new();
     // `t` is the club's id in every call below, not only an index.
     #[allow(clippy::needless_range_loop)]
@@ -777,7 +785,7 @@ impl League {
         }
         let exposure = std::mem::take(&mut self.exposure);
         let mut front = Front { books: &mut self.books, gms: &mut self.gms, win_pct: &win_pct, leagues: &leagues, money: &money, gm_cfg: &GmConfig::default(), fog: self.fog, exposure: &exposure };
-        let rep = turn_over(&mut self.people, &mut self.clubs, &mut self.free_agents, &mut self.next_player_id, &self.seeds, self.season, &|id| shares.get(&id).copied().unwrap_or(0.0), &order, cfg, &GenConfig::default(), &DevConfig::default(), &model, &mut front)?;
+        let rep = turn_over(&mut self.people, &mut self.clubs, &mut self.free_agents, &|id| self.pool_since.contains_key(&id), &mut self.next_player_id, &self.seeds, self.season, &|id| shares.get(&id).copied().unwrap_or(0.0), &order, cfg, &GenConfig::default(), &DevConfig::default(), &model, &mut front)?;
         self.exposure = exposure;
         self.exposure.retain(|id, _| self.people.contains_key(id));
         // The players who left: their names stay, and the Hall of Fame takes the best.
@@ -796,6 +804,7 @@ impl League {
         let farm_sides = farm_lineups(&self.people, &self.clubs, &self.active, &model).map_err(|club| OffError::NoLineup { club, farm: true })?;
         self.farm = Farm::new(&self.seeds, self.season, self.schedule.days, farm_sides)?;
         self.return_day.clear();
+        self.pool_since.clear();
         let teams = self.teams.len();
         self.turn = vec![0; teams];
         self.day = 0;
@@ -873,7 +882,7 @@ mod tests {
                 books.contracts.get_mut(id).expect("a rostered player has a contract").start_clock(season, &money);
             }
             let mut front = Front { books, gms: &mut gms, win_pct: &win_pct, leagues: &leagues, money: &money, gm_cfg: &gm_cfg, fog, exposure: &exposure };
-            let rep = turn_over(&mut people, &mut clubs, &mut free_agents, &mut next_id, &seeds, season, &share, &order, &cfg, &generator, &dev, &model, &mut front).unwrap();
+            let rep = turn_over(&mut people, &mut clubs, &mut free_agents, &|_| false, &mut next_id, &seeds, season, &share, &order, &cfg, &generator, &dev, &model, &mut front).unwrap();
             assert_eq!(rep.drafted.len(), 150);
             assert_eq!(rep.discarded as usize + rep.undrafted.len(), 120);
             // Money: every club is legal in the season to come, every rostered player has a
@@ -1081,7 +1090,7 @@ mod tests {
         for season in 1..=seasons {
             let mut front = Front { books: &mut books, gms: &mut gms, win_pct: &win_pct, leagues: &leagues, money: &money, gm_cfg: &gm_cfg, fog: FogConfig::off(), exposure: &BTreeMap::new() };
             // `turn_over` works in place; `League::offseason` runs it on a copy of the league.
-            let rep = turn_over(&mut people, &mut clubs, &mut fa, &mut next, &seeds, season, &|_| 1.0, order, cfg, &generator, &dev, &model, &mut front).map_err(|e| (season, e))?;
+            let rep = turn_over(&mut people, &mut clubs, &mut fa, &|_| false, &mut next, &seeds, season, &|_| 1.0, order, cfg, &generator, &dev, &model, &mut front).map_err(|e| (season, e))?;
             undrafted += rep.undrafted.len();
             whole(&people, &clubs, season + 1);
         }
@@ -1130,7 +1139,7 @@ mod tests {
             let leagues: Vec<u8> = (0..teams).map(|t| (t % 2) as u8).collect();
             let win_pct: Vec<Option<f64>> = (0..teams).map(|t| Some(0.35 + 0.06 * t as f64)).collect();
             let mut front = Front { books: &mut books, gms: &mut gms, win_pct: &win_pct, leagues: &leagues, money: &money, gm_cfg: &gm_cfg, fog: FogConfig::off(), exposure: &BTreeMap::new() };
-            let rep = turn_over(&mut people, &mut clubs, &mut fa, &mut next, &seeds, 1, &|_| 1.0, &order, &cfg, &generator, &dev, &model, &mut front).unwrap();
+            let rep = turn_over(&mut people, &mut clubs, &mut fa, &|_| false, &mut next, &seeds, 1, &|_| 1.0, &order, &cfg, &generator, &dev, &model, &mut front).unwrap();
             (people, clubs, fa, next, rep, books, gms)
         };
         let (a, b) = (run(), run());
@@ -1151,5 +1160,28 @@ mod tests {
         assert!(worth(young, 2, &cfg, &generator, &model) > young.value(&model));
         let old = a.0.values().find(|p| p.player.age(2) >= 33).unwrap();
         assert!(worth(old, 2, &cfg, &generator, &model) <= old.value(&model));
+    }
+
+    /// A player a trade cuts in midseason is not unsigned for a full season, so he does not
+    /// retire at the next winter (league-spec §5.4; review finding 4).
+    #[test]
+    fn a_midseason_cut_does_not_retire_that_winter() {
+        let mut l = League::new(3, 2, 3).unwrap();
+        assert!(l.play_day(1).unwrap());
+        let o = crate::trade::Offer { a: 1, b: 0, a_gives: vec![712, 664], b_gives: vec![681] };
+        let rec = l.trade(&o).expect("the trade is legal");
+        assert!(rec.cut.iter().any(|(_, id)| *id == 664), "the repro changed: {:?}", rec.cut);
+        assert!(l.free_agents.contains(&664) && l.pool_since.contains_key(&664));
+        l.play_out(1).unwrap();
+        let rep = l.offseason(&OffConfig::default()).unwrap();
+        assert!(!rep.retired_unsigned.contains(&664), "player 664 retired after four plate appearances");
+        assert!(l.people.contains_key(&664));
+        assert!(l.pool_since.is_empty());
+        // One who stays unsigned through the next whole season does retire.
+        if l.free_agents.contains(&664) {
+            l.play_out(1).unwrap();
+            let rep = l.offseason(&OffConfig::default()).unwrap();
+            assert!(rep.retired_unsigned.contains(&664));
+        }
     }
 }

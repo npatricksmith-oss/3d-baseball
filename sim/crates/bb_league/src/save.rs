@@ -433,7 +433,9 @@ fn write_rosters(tx: &rusqlite::Transaction, league: &League) -> Result<(), Save
         tx.execute("INSERT OR REPLACE INTO team_orders VALUES (?1, ?2, ?3)", params![t as i64, lineup_bytes(&league.lineups[t]), lineup_bytes(&league.farm.lineups[t])])?;
     }
     for (ord, id) in league.free_agents.iter().enumerate() {
-        tx.execute("INSERT INTO roster_slot VALUES (?1, NULL, 'pool', ?2, NULL)", params![id, ord as i64])?;
+        // For a pool player `return_day` holds the league day he entered the pool in this
+        // season, after opening day (`League::pool_since`); NULL: unsigned the whole season.
+        tx.execute("INSERT INTO roster_slot VALUES (?1, NULL, 'pool', ?2, ?3)", params![id, ord as i64, league.pool_since.get(id)])?;
     }
     Ok(())
 }
@@ -777,13 +779,14 @@ impl Save {
         let mut active = vec![Vec::new(); n];
         let mut free_agents = Vec::new();
         let mut return_day = BTreeMap::new();
+        let mut pool_since = BTreeMap::new();
         {
             let mut q = conn.prepare("SELECT player_id, team_id, level, return_day FROM roster_slot ORDER BY team_id, ord")?;
             let rows = q.query_map([], |r| Ok((r.get::<_, PlayerId>(0)?, r.get::<_, Option<u32>>(1)?.map(|t| t as usize), r.get::<_, String>(2)?, r.get::<_, Option<u16>>(3)?)))?;
             for row in rows {
                 let (id, team, level, back) = row?;
                 if let Some(day) = back {
-                    return_day.insert(id, day);
+                    if team.is_some() { return_day.insert(id, day) } else { pool_since.insert(id, day) };
                 }
                 if !people.contains_key(&id) {
                     return Err(SaveError::Damaged(format!("a roster slot names player {id}, who is not one of the league's players")));
@@ -845,6 +848,7 @@ impl Save {
             gms,
             farm,
             return_day,
+            pool_since,
             seeds,
             season,
             teams,
@@ -2045,6 +2049,8 @@ mod tests {
         assert_eq!(l.clubs, league.clubs);
         assert_eq!(l.active, league.active);
         assert_eq!(l.lineups, league.lineups);
+        assert!(!league.pool_since.is_empty(), "a cut in midseason is listed");
+        assert_eq!(l.pool_since, league.pool_since);
         assert_eq!(l.free_agents, league.free_agents);
         assert_eq!(l.farm, league.farm);
         assert_eq!(l.digest(), league.digest());
