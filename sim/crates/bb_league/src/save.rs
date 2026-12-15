@@ -782,6 +782,7 @@ impl Save {
 
     /// Pin a single committed view for a spectator, including later box-score reads.
     /// Drop the save to end the read transaction. Never change the file's journal mode.
+    /// The current stat book comes from the logs. Past cached books are omitted here.
     pub fn open_read_only(path: &Path) -> Result<(Save, League), SaveError> {
         Self::load(path, true)
     }
@@ -975,7 +976,11 @@ impl Save {
             Some(c) => digest32(c)?,
             None => [0; 32],
         };
-        crate::statstore::attach(&conn, &mut league)?;
+        // Attaching the optional cache opens a write transaction to repair stale
+        // entries. Spectators already have the current lines and sealed history.
+        if !read_only {
+            crate::statstore::attach(&conn, &mut league)?;
+        }
         Ok((Save { conn, chain }, league))
     }
 

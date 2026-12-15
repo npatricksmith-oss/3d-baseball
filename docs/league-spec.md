@@ -801,7 +801,7 @@ Not built in B8: a `transaction` list on the history page (only trades are kept;
 
 - Run `client/league.sh` for a sample or pass `-BbLeague` and `-BbScreen` to the client. The Hub shows the next league day, starters, record, cap room and recent finals. Completed games open a log-derived box score.
 - Browse the active 26, lineup, rotation, farm, standings, season stats, leaders, player reports, schedule, contracts, free agents, awards, champions, records, Hall of Fame and club or league news. The viewer's club stays fixed for scouting. The client displays measured grades and scouting ranges, even for a fog-off research save.
-- The C++ UMG widget loads a version 1 JSON snapshot through `bb_ffi` on a worker. The reader holds a read-only transaction for later box scores. The stats tables accept additional columns and split lines when the statistics engine lands.
+- The C++ UMG widget loads a version 1 JSON snapshot through `bb_ffi` on a worker. The reader holds a read-only transaction for later box scores. The read-only loader skips repairs to the stats cache added in PR #28. Current lines still come from the game logs. The tables accept additional columns and splits when the bridge exposes them.
 - Checked with seed 4, ten clubs, 24 games per club, through day 8 of season 2. The save verifies with 336 games. Boston is 3–5 with $6.15M free. The 21 screenshots include the previous season's awards.
 - Still open are Play and Sim, editing lineups and rosters, trades, the draft board, re-signing and signing players, division news, settings and saving. The schedule includes completed playoff games and the next games in open series. Later rounds depend on who advances.
 
