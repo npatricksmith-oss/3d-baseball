@@ -75,6 +75,9 @@ enum class EBbRole : uint8
 	PlateUmpire,
 };
 
+/** Which optional skin the director requests for an on-field figure. */
+enum class EBbBaseModel : uint8 { Legacy, Pitcher, Lineup };
+
 /** One ring of a piece turned about its own axis: where along the axis (cm), its half-widths
  *  across and front to back, and how far its centre sits off the axis toward the front. */
 struct FBbRing
@@ -128,11 +131,12 @@ public:
 	UStaticMesh* BatMesh() const { return Bat; }
 	UMaterialInstanceDynamic* BatPaint() const { return WoodPaint; }
 	static constexpr double BatCm = 86.0;
-	/** The BASE 05 pitcher's mesh and cloth (-BbBasePitcher), loaded with the shop as the level
+	/** The shared BASE 05 mesh and cloth (-BbBasePitcher or -BbBaseLineup), loaded with the shop as the level
 	 *  starts, so the first pitch does not stop to load them (review of PR 7, P2-2). Null without
 	 *  the switch or the imported asset. */
 	USkeletalMesh* BasePitcherMesh() const { return BaseMesh; }
 	UMaterialInterface* BasePitcherCloth() const { return BaseCloth; }
+	UMaterialInterface* BaseLineupCloth() const { return LineupCloth; }
 
 private:
 	void LoadBasePitcher();
@@ -140,6 +144,8 @@ private:
 	TObjectPtr<USkeletalMesh> BaseMesh;
 	UPROPERTY()
 	TObjectPtr<UMaterialInterface> BaseCloth;
+	UPROPERTY()
+	TObjectPtr<UMaterialInterface> LineupCloth;
 	UStaticMesh* Lathe(const TArray<FBbRing>& Rings, int32 Sides);
 
 	UPROPERTY()
@@ -187,9 +193,9 @@ public:
 	 *  hand he does not throw with, as the viewer sees it, mirror or no mirror. */
 	void SetRole(EBbRole InRole);
 	void SetGrip(float Glove, float Hand);
-	void SetBasePitcher(bool bPitcher);
-	/** Drawn as the BASE 05 pitcher now (-BbBasePitcher, the asset loaded, on the mound). */
-	bool IsBasePitcher() const { return bBaseActive; }
+	void SetBaseModel(EBbBaseModel Model);
+	/** Drawn as the BASE 05 pitcher now (either opt-in, the asset loaded, on the mound). */
+	bool IsBasePitcher() const { return BaseModel == EBbBaseModel::Pitcher; }
 	/** The BASE 05 pitcher's delivery this frame: seconds from release and how much of the
 	 *  coded delivery is shown (0 when he is not delivering), for his hands (BbBase::DeliveryHands). */
 	void SetBaseDelivery(float T, float Weight) { BaseT = T; BaseWeight = Weight; }
@@ -213,9 +219,15 @@ private:
 	bool bMaskOff = false;
 	void Apply();
 	void ApplyKit();
-	void SyncBasePitcher();
-	bool InitBasePitcher();
-	bool bBaseActive = false, bBaseTried = false;
+	bool WearsHelmet() const { return Role == EBbRole::Catcher || Role == EBbRole::Batter || Role == EBbRole::Hitter; }
+	void DressBaseLineup();
+	FLinearColor SkinTone;
+	UPROPERTY()
+	TObjectPtr<UMaterialInstanceDynamic> LineupPaint;
+	void SyncBaseSkin();
+	bool InitBaseSkin();
+	EBbBaseModel BaseModel = EBbBaseModel::Legacy;
+	bool bBaseTried = false;
 	float BaseCurl = 0.f, BaseClose = 0.f;
 	float BaseT = 0.f, BaseWeight = 0.f;
 	FVector BaseBall = FVector::ZeroVector;

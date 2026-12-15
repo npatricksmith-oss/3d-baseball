@@ -43,6 +43,68 @@ The seven built steps are the figure (§6), kit (§7), delivery and catcher (§8
 - Motions are checked as strips: the same motion photographed at its named moments (as `-BbDiveShots` does for the dive), with the ball in the frame at release and at contact.
 - The ball must stay easy to see against the uniforms, the white ones above all.
 
+### BASE 05 lineup smoke test
+
+Run from the repository root on Linux with Unreal 5.8.4 and its mannequin templates.
+Set `UE_ROOT` if the engine lives outside `~/UnrealEngine/5.8.4`. First launch
+imports the shared mesh and builds its LODs. The lineup also builds
+`M_Lineup` from `client/Build/BasePitcher/lineup_material.py`. Check
+`client/Saved/Logs/BaseballClient.log` after each run for material errors,
+`BB_BASE05 missing` or `BB_BASE05 invalid`. Captures in `client/Saved/Shots`
+reuse filenames, so keep each comparison before launching the next run.
+
+1. Compare `client/run.sh 7`, `client/run.sh 7 -BbBasePitcher` and
+   `client/run.sh 7 -BbBaseLineup`. Expect stock figures, BASE on the mound
+   alone, then BASE on the mound, all eight other defenders, the hitter and
+   runners. Watch a hit through the turn to running and a change of sides.
+   Check for a single body per player, a clean bat drop, the runner's helmet,
+   the correct club after the change and stock umpires and benches. Watch
+   for disappearing limbs or lettering when the camera cuts to the field.
+2. Run `client/run.sh 6 -BbBaseLineup -RenderOffscreen -BbFigureShots -ForceRes`.
+   Inspect `figure_7_kit_field`, `figure_8_kit_field_mirrored_back` and
+   `figure_9_kit_bat`. The first baseman (#81) throws left and wears the
+   long mitt on his right. The catcher (#15) throws right and wears the
+   round mitt on his left. Check both again in the mirror. Check readable,
+   distinct numbers, home whites and visiting grays, one cap or helmet,
+   and one pair of hands. The first six pictures are stock references.
+3. Run `bin/swing-viewer.sh 20 -BbBaseLineup` (right-handed) and
+   `bin/swing-viewer.sh 78 -BbBaseLineup` (left-handed). Pause with Space,
+   change cameras with 1–4 and step with Left/Right through the first hit
+   (about 0.40 s after release). Check both hands on the handle, barrel at
+   contact, helmet and bill clear of the face, and guard on the lead shin.
+   Check full swings, takes and checks with
+   `client/run.sh 7 -BbBaseLineup -RenderOffscreen -BbSwingStrip -BbStagingLog`
+   followed immediately by `python3 client/check-swing-strip.py`.
+4. Run the following first-pitch captures. Compare with a second pass
+   omitting `-BbBaseLineup`. Check glove contact, exchange, release and
+   foot placement against the same frames and the `BB_CATCH` and
+   `BB_RELEASE` log lines.
+
+   ```bash
+   client/run.sh 232 -BbBaseLineup -RenderOffscreen -BbStagingLog -BbFielderShots=186:2.10:3.30:0.04:1
+   client/run.sh 232 -BbBaseLineup -RenderOffscreen -BbStagingLog -BbFielderShots=183:3.70:4.36:0.04:1
+   client/run.sh 616 -BbBaseLineup -RenderOffscreen -BbStagingLog -BbDiveShots=1
+   client/run.sh 390 -BbBaseLineup -RenderOffscreen -BbStagingLog -BbFielderShots=182:0:2.00:0.04:1
+   ```
+
+   Seed 232 has a right-handed shortstop picking up at about 2.36 s
+   and a left-handed first baseman stretching for the throw at 4.20 s.
+   Seed 616 shows the left fielder diving. Check the glove through the
+   landing and rise. Seed 390 has a pop foul. Check the crouch, bill-less
+   helmet, chest protector, shin guards and mitt. Only the cage should
+   leave the head, following the hand and then flying free around 1.04 s.
+   Run `client/run.sh 390 -BbBaseLineup` and use R to replay the first
+   pitch. Check that the cage returns to the face before the toss.
+5. Run `client/check-base-pitcher.sh` for the pitcher-only grip, mirror,
+   joints and LOD checks. Compare seeds 7 (right) and 6 (left) with
+   `client/run.sh 7 -BbBaseLineup -RenderOffscreen -BbPitchStrip -BbFullDelivery -BbPitchStripStep=10`
+   and the same command with seed 6. For the left-handed visual baseline,
+   repeat seed 6 with `-BbBasePitcher` in place of `-BbBaseLineup`.
+   Check the held ball, release, glove,
+   follow-through and the single delivery trace against the pitcher-only
+   captures. See the [pitcher baseline](reviews/2026-12-14-pr7-look-check.md)
+   for the existing rear-thigh clearance finding.
+
 ## 5. Proposed by the lead, for the owner to overrule
 
 - **The clubs** (`BbLook::Clubs`). Home: the **Cedar Hollow Larks**, white with navy lettering, number, socks and cap, "LARKS" across the chest. Visitors: the **Stonebridge Colliers**, grey with dark red lettering, number, socks and cap bill under a black cap, "STONEBRIDGE" across the chest. Both invented.

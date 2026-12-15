@@ -5,6 +5,7 @@
 #include "Components/SkeletalMeshComponent.h"
 #include "Engine/SkeletalMesh.h"
 #include "Materials/MaterialInterface.h"
+#include "Materials/MaterialInstanceDynamic.h"
 #include "Misc/CommandLine.h"
 #include "Misc/Parse.h"
 #include "ReferenceSkeleton.h"
@@ -34,14 +35,32 @@ static FTransform BindAt(const FReferenceSkeleton& Ref, int32 I)
 }
 }
 
+static bool BaseLineupEnabled()
+{
+	static const bool bEnabled = FParse::Param(FCommandLine::Get(), TEXT("BbBaseLineup"));
+	return bEnabled;
+}
+
+static bool BaseSkinEnabled()
+{
+	static const bool bEnabled = FParse::Param(FCommandLine::Get(), TEXT("BbBasePitcher"));
+	return bEnabled || BaseLineupEnabled();
+}
+
 void UBbFigureShop::LoadBasePitcher()
 {
-	if (!FParse::Param(FCommandLine::Get(), TEXT("BbBasePitcher"))) return;
+	if (!BaseSkinEnabled()) return;
 	// The 90 MB mesh took ~1.7 s to load on the first pitch, and the play stood still meanwhile.
 	// Load it with the shop instead, before the first play starts.
 	const double Start = FPlatformTime::Seconds();
 	BaseMesh = LoadObject<USkeletalMesh>(nullptr, TEXT("/Game/BasePitcher/BASE05.BASE05"));
 	BaseCloth = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/BasePitcher/M_Larks.M_Larks"));
+	if (BaseLineupEnabled())
+	{
+		LineupCloth = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/BasePitcher/M_Lineup.M_Lineup"));
+		if (!LineupCloth)
+			UE_LOG(LogTemp, Error, TEXT("BB_BASE05 missing M_Lineup. Keeping legacy lineup."));
+	}
 	UE_LOG(LogTemp, Display, TEXT("BB_BASE05 loaded at level start in %.0f ms (mesh %s, cloth %s)"),
 		1000.0 * (FPlatformTime::Seconds() - Start), BaseMesh ? TEXT("ok") : TEXT("missing"), BaseCloth ? TEXT("ok") : TEXT("missing"));
 	if (BaseMesh && FParse::Param(FCommandLine::Get(), TEXT("BbPitchStrip")))
@@ -52,7 +71,7 @@ void UBbFigureShop::LoadBasePitcher()
 	}
 }
 
-bool ABbFigure::InitBasePitcher()
+bool ABbFigure::InitBaseSkin()
 {
 	const double Start = FPlatformTime::Seconds();
 	USkeletalMeshComponent* Driver = GetSkeletalMeshComponent();
@@ -81,6 +100,21 @@ bool ABbFigure::InitBasePitcher()
 	for (FTransform& T : BaseBind) T *= FTransform(ToFigure);
 	if (BaseBind[19].GetLocation().Y < 3.) return false;
 
+	if (Shop->BaseLineupCloth())
+	{
+		LineupPaint = UMaterialInstanceDynamic::Create(Shop->BaseLineupCloth(), this);
+		// Project the imported bind vertices onto the figure's own axes.
+		auto AxisColor = [&](FVector Direction)
+		{
+			const FVector V = ToFigure.UnrotateVector(Direction);
+			return FLinearColor(float(V.X), float(V.Y), float(V.Z));
+		};
+		LineupPaint->SetVectorParameterValue(TEXT("BindX"), AxisColor(FVector(1, 0, 0)));
+		LineupPaint->SetVectorParameterValue(TEXT("BindY"), AxisColor(FVector(0, 1, 0)));
+		LineupPaint->SetVectorParameterValue(TEXT("BindZ"), AxisColor(FVector(0, 0, 1)));
+		DressBaseLineup();
+	}
+
 	BaseSkin = NewObject<UPoseableMeshComponent>(this);
 	BaseSkin->SetupAttachment(Driver);
 	// The hidden mannequin supplies the pose, but its LOD thresholds are unrelated.
@@ -90,37 +124,47 @@ bool ABbFigure::InitBasePitcher()
 	BaseSkin->SetMaterial(0, Cloth);
 	// import_base.py already allows for the stride along the skin's local Y.
 	BaseSkin->SetBoundsScale(1.2f);
-	// The strip's grip audit skins the original vertices. Forced LODs are one-based.
-	if (FParse::Param(FCommandLine::Get(), TEXT("BbPitchStrip")))
-		BaseSkin->SetForcedLOD(1);
 	BaseSkin->RegisterComponent();
 	BaseSkin->AddTickPrerequisiteComponent(Driver);
 	Driver->RegisterOnBoneTransformsFinalizedDelegate(
-		FOnBoneTransformsFinalizedMultiCast::FDelegate::CreateUObject(this, &ABbFigure::SyncBasePitcher));
+		FOnBoneTransformsFinalizedMultiCast::FDelegate::CreateUObject(this, &ABbFigure::SyncBaseSkin));
 	UE_LOG(LogTemp, Display, TEXT("BB_BASE05 ready: %d joints in %.0f ms"), BbBase::Count, 1000.0 * (FPlatformTime::Seconds() - Start));
 	return true;
 }
 
-void ABbFigure::SetBasePitcher(bool bPitcher)
+void ABbFigure::SetBaseModel(EBbBaseModel Model)
 {
-	static const bool bEnabled = FParse::Param(FCommandLine::Get(), TEXT("BbBasePitcher"));
-	if (!bEnabled || !Shop) return;
-	if (bPitcher && !bBaseTried)
+	if (!Shop || !BaseSkinEnabled()) return;
+	if (Model == EBbBaseModel::Lineup && !Shop->BaseLineupCloth()) Model = EBbBaseModel::Legacy;
+	if (Model == BaseModel) return;
+	if (Model != EBbBaseModel::Legacy && !BaseSkin)
 	{
+		if (bBaseTried) return;
 		bBaseTried = true;
-		if (!InitBasePitcher())
+		if (!InitBaseSkin())
+		{
 			UE_LOG(LogTemp, Error, TEXT("BB_BASE05 missing asset or invalid bind. Keeping legacy figure."));
+			return;
+		}
 	}
-	if (!BaseSkin || bPitcher == bBaseActive) return;
-	bBaseActive = bPitcher;
-	BaseSkin->SetVisibility(bBaseActive);
+	BaseModel = Model;
+	BaseWeight = 0.f;
+	bBaseBall = false;
+	BaseHeldBall.Reset();
+	const bool bVisible = BaseModel != EBbBaseModel::Legacy;
+	if (bVisible)
+		BaseSkin->SetMaterial(0, IsBasePitcher() ? Shop->BasePitcherCloth() : LineupPaint.Get());
+	BaseSkin->SetVisibility(bVisible);
+	// Only the pitch strip audit requires the unreduced mesh (one-based LOD).
+	if (FParse::Param(FCommandLine::Get(), TEXT("BbPitchStrip")))
+		BaseSkin->SetForcedLOD(IsBasePitcher() ? 1 : 0);
 	ApplyKit();
-	if (bBaseActive) SyncBasePitcher();
+	if (bVisible) SyncBaseSkin();
 }
 
 void ABbFigure::NoteBaseBall(const FVector& World, AActor* InBall)
 {
-	if (!bBaseActive || !BaseSkin) return;
+	if (!IsBasePitcher()) return;
 	// In the skin's own space, where the follower places the joints (its -1 X scale for a
 	// left-hander undoes the actor's mirror).
 	BaseBall = BaseSkin->GetComponentTransform().InverseTransformPosition(World);
@@ -128,9 +172,9 @@ void ABbFigure::NoteBaseBall(const FVector& World, AActor* InBall)
 	bBaseBall = true;
 }
 
-void ABbFigure::SyncBasePitcher()
+void ABbFigure::SyncBaseSkin()
 {
-	if (!bBaseActive || !BaseSkin) return;
+	if (BaseModel == EBbBaseModel::Legacy) return;
 	static const bool bLogLOD = FParse::Param(FCommandLine::Get(), TEXT("BbStagingLog"));
 	if (bLogLOD)
 		UE_LOG(LogTemp, Display, TEXT("BB_BASE05 lod=%d screen=%.3f"), BaseSkin->GetPredictedLODLevel(),
@@ -139,7 +183,7 @@ void ABbFigure::SyncBasePitcher()
 	for (int32 Index : DriverIndices)
 		if (Index != INDEX_NONE && !CS.IsValidIndex(Index)) return;
 	// Undo actor mirroring on the skin and reflect the motion instead so the
-	// stitched name and number remain legible for a left-handed pitcher.
+	// lettering remains legible for both throwing and batting sides.
 	const FVector Scale(bMirrored ? -1. : 1., 1., 1.);
 	if (!BaseSkin->GetRelativeScale3D().Equals(Scale)) BaseSkin->SetRelativeScale3D(Scale);
 	// The pose as the driver has it (a left-hander's is the right-handed motion), then the
@@ -167,12 +211,22 @@ void ABbFigure::SyncBasePitcher()
 		S.Grip[Sd] = Sd == GloveSide ? BaseClose : BaseCurl;
 	}
 	// The delivery is right-handed in the driver (side 1 throws).
-	if (BaseWeight > 0.f && GloveSide == 0) BbBase::DeliveryHands(S, BaseT, BaseWeight);
+	if (IsBasePitcher() && BaseWeight > 0.f && GloveSide == 0) BbBase::DeliveryHands(S, BaseT, BaseWeight);
 	if (bMirrored) S = BbBase::Mirror(S);
 	FVector Bind[BbBase::Count];
 	BbBase::Joint J[BbBase::Count];
 	for (int32 I = 0; I < BbBase::Count; ++I) Bind[I] = BaseBind[I].GetLocation();
 	BbBase::Retarget(Bind, S, J);
+	const bool bLineup = BaseModel == EBbBaseModel::Lineup;
+	if (bLineup && WearsHelmet())
+	{
+		// The driver's helmet and cage follow its head socket, with eyes 9 cm
+		// above it. BASE's eyes are 3.5 cm above its head pivot. Centre the
+		// face inside that kit, including when the cage is tossed away.
+		FVector Socket = Point(9);
+		if (bMirrored) Socket.X = -Socket.X;
+		J[9].P = Socket + S.Head.RotateVector(FVector(0, -1.5, 5.5));
+	}
 	for (const BbBase::Joint& Joint : J)
 	{
 		if (Joint.P.ContainsNaN() || !Joint.R.IsNormalized())
@@ -183,7 +237,13 @@ void ABbFigure::SyncBasePitcher()
 	}
 	for (int32 I = 0; I < BbBase::Count; ++I)
 	{
-		const FTransform Bone(J[I].R * BaseBind[I].GetRotation(), J[I].P);
+		// Keep the socket-driven hands for bat contact, glove and exchanges.
+		// The grip, curl and thumb inherit the collapsed wrist. Skip those
+		// children to avoid converting through a zero-scale parent.
+		if (bLineup && ((I >= 19 && I <= 21) || I >= 31)) continue;
+		const bool bSocketHand = bLineup && (I == 13 || I == 25);
+		const FTransform Bone(J[I].R * BaseBind[I].GetRotation(), J[I].P,
+			bSocketHand ? FVector::ZeroVector : FVector::OneVector);
 		BaseSkin->SetBoneTransformByName(BbBase::Names[I], Bone, EBoneSpaces::ComponentSpace);
 	}
 	// The old figure's hand holds the ball 9 cm from the wrist; BASE's longer fingers close
@@ -202,7 +262,7 @@ void ABbFigure::SyncBasePitcher()
 		}
 	}
 	static const bool bAudit = FParse::Param(FCommandLine::Get(), TEXT("BbPitchStrip"));
-	if (bAudit)
+	if (bAudit && IsBasePitcher())
 	{
 		double Error = 0.;
 		for (int32 I : {12,13,15,16,24,25,27,28})

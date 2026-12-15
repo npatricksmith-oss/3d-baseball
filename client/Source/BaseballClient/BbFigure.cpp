@@ -769,6 +769,8 @@ void ABbFigure::Dress(const BbPlayer* Player, int32 InSide)
 	const float Build = Player ? FMath::Lerp(BbLook::BuildMin, BbLook::BuildMax, BuildU) : 1.f;
 	const float Shoulders = Player ? Rng.FRandRange(0.96f, 1.08f) : 1.f;
 	const float Legs = Player ? Rng.FRandRange(0.97f, 1.08f) : 1.f;
+	SkinTone = BbLook::Skin[Skin].Color;
+	DressBaseLineup();
 	BareHandPaint = Shop->PaintFor(EBbCloth::Skin, Side, Skin, Hair);
 	const TArray<FBbPiece>& Pieces = Shop->Pieces();
 	for (int32 I = 0; I < Parts.Num(); ++I)
@@ -791,6 +793,17 @@ void ABbFigure::Dress(const BbPlayer* Player, int32 InSide)
 	}
 	Apply();
 	ApplyKit();
+}
+
+void ABbFigure::DressBaseLineup()
+{
+	if (!LineupPaint) return;
+	const auto& Club = BbLook::Club(Side);
+	// The skin mirrors the motion, so its jersey always reads in bind space.
+	LineupPaint->SetTextureParameterValue(TEXT("Jersey"), Shop->Jersey(Side, Number, true));
+	LineupPaint->SetVectorParameterValue(TEXT("SkinTone"), SkinTone);
+	LineupPaint->SetVectorParameterValue(TEXT("Cloth"), Club.Jersey.Color);
+	LineupPaint->SetVectorParameterValue(TEXT("Trim"), Club.Trim);
 }
 
 void ABbFigure::SetRole(EBbRole InRole)
@@ -856,7 +869,8 @@ void ABbFigure::ApplyKit()
 	}
 	const bool bGlove = Role == EBbRole::Fielder || Role == EBbRole::FirstBaseman || Role == EBbRole::Catcher;
 	const bool bBat = Role == EBbRole::Batter || Role == EBbRole::Hitter;
-	const bool bHelmet = bBat || Role == EBbRole::Catcher;
+	const bool bHelmet = WearsHelmet();
+	if (LineupPaint) LineupPaint->SetScalarParameterValue(TEXT("Helmet"), bHelmet ? 1.f : 0.f);
 	// The glove goes on the hand he does not throw with. In a mirror the bones' left is the
 	// viewer's right, so it changes bones to stay on the same hand.
 	const bool bOnLeftBone = bThrowsLeft == bMirrored;
@@ -884,7 +898,27 @@ void ABbFigure::ApplyKit()
 		case EBbWear::GloveL: bWorn = bGlove && bOnLeftBone; break;
 		case EBbWear::GloveR: bWorn = bGlove && !bOnLeftBone; break;
 		}
-		Parts[I]->SetVisibility(bWorn && (!bBaseActive || Pieces[I].FirstMitt != INDEX_NONE));
+		// Fit the two shell pieces to the BASE skull. Keep the bill, mask
+		// and their contact points on the driver's original sockets.
+		if (LineupPaint && Pieces[I].Wear == EBbWear::Helmet)
+		{
+			const bool bLineup = BaseModel == EBbBaseModel::Lineup;
+			const FTransform& Mount = Pieces[I].OnBone;
+			Parts[I]->SetRelativeLocation(Mount.TransformPosition(FVector(0, bLineup ? -1.5 : 0., 0)));
+			Parts[I]->SetRelativeScale3D(bLineup ? FVector(1.07, 1.10, 1.03) : FVector::OneVector);
+		}
+		// BASE's jersey reaches 18.7 cm forward in the bind, about 7 cm
+		// beyond the stock chest. Move both layers on their existing socket.
+		if (LineupPaint && Pieces[I].Wear == EBbWear::Catcher && Pieces[I].Cloth == EBbCloth::Gear)
+		{
+			const FTransform& Mount = Pieces[I].OnBone;
+			const double Offset = BaseModel == EBbBaseModel::Lineup ? 7.0 : 0.0;
+			Parts[I]->SetRelativeLocation(Mount.TransformPosition(FVector(0, Offset, 0)));
+		}
+		const bool bKit = Pieces[I].Wear != EBbWear::Always && Pieces[I].Wear != EBbWear::Cap;
+		const bool bShow = BaseModel == EBbBaseModel::Legacy || Pieces[I].FirstMitt != INDEX_NONE ||
+			(BaseModel == EBbBaseModel::Lineup && (bKit || Pieces[I].bHand));
+		Parts[I]->SetVisibility(bWorn && bShow);
 		if (bWorn && Pieces[I].FirstMitt != INDEX_NONE)
 		{
 			MittIndex = I;

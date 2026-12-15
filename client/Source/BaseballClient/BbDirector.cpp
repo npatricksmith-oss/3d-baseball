@@ -4185,10 +4185,12 @@ void ABbDirector::ArrangeFigureShot(int32 Step)
 		const BbPlayer& P = ShotPlayers[bKitBat ? I : bKitField ? 9 + I : bTurn ? 9 : (Step % 2) * 9 + I];
 		if (ABbFigure* Dressed = FigureShop ? Cast<ABbFigure>(F) : nullptr)
 		{
-			Dressed->SetBasePitcher(false);
 			Dressed->Dress(&P, P.side);
 			Dressed->SetMirror(Step == 5 || Step == 7);
 			Dressed->SetRole(bKitBat ? EBbRole::Hitter : !bKitField ? EBbRole::Plain : P.position == 2 ? EBbRole::Catcher : P.position == 3 ? EBbRole::FirstBaseman : EBbRole::Fielder);
+			// The kit rows exercise the same equipment as the game. The pitcher-only
+			// baseline historically shows the stock figures throughout this gallery.
+			Dressed->SetBaseModel((bKitField || bKitBat) ? EBbBaseModel::Lineup : EBbBaseModel::Legacy);
 		}
 		const double Y = Y0 + Gap * I;
 		const float Yaw = bTurn ? -90.f + 45.f * I : (Step == 2 || Step == 3 || Step == 7 ? 90.f : -90.f);
@@ -4593,9 +4595,9 @@ void ABbDirector::PoseFigure(int32 Slot, const BbActor& A, const BbFrame& Frame,
 		}
 		Dressed->Dress(Sim ? Sim->Player(A.agent) : nullptr, A.agent >> 8);
 		Dressed->SetMirror(bMirror);
-		Dressed->SetBasePitcher(bFielder && Position == 1);
 		Dressed->SetRole(!bFielder ? (St.Motion == 3 ? EBbRole::Hitter : EBbRole::Batter)
 				: Position == 2 ? EBbRole::Catcher : Position == 3 ? EBbRole::FirstBaseman : EBbRole::Fielder);
+		Dressed->SetBaseModel(bFielder && Position == 1 ? EBbBaseModel::Pitcher : EBbBaseModel::Lineup);
 	}
 	else
 	{
