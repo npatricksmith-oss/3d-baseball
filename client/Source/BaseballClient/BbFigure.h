@@ -119,6 +119,12 @@ public:
 		if (Role == EBbRole::Catcher && P.CatchMitt != INDEX_NONE) return Meshes[P.CatchMitt + Bend];
 		return Meshes[P.Mesh + Bend];
 	}
+	/** A hand piece closed Step of 8 on a bat handle, to be turned onto the bat by
+	 *  ABbFigure::FitBatHands. Step 0 is the open hand. */
+	UStaticMesh* BatHandOf(const FBbPiece& P, int32 Step) const
+	{
+		return Step <= 0 ? Meshes[P.Mesh] : Meshes[P.Mesh + 8 + FMath::Min(Step, 8)];
+	}
 	/** The paint for a piece of a side's uniform (0 away, 1 home) on a body. */
 	UMaterialInstanceDynamic* PaintFor(EBbCloth Cloth, int32 Side, int32 Skin, int32 Hair) const;
 	/** The chest's picture: Number 0 leaves the back plain. bMirror: for a figure shown in a
@@ -193,6 +199,15 @@ public:
 	 *  hand he does not throw with, as the viewer sees it, mirror or no mirror. */
 	void SetRole(EBbRole InRole);
 	void SetGrip(float Glove, float Hand);
+	/** The bat is in his hands this frame, world knob and tip; how closed each hand is
+	 *  (0 open, 1 round the handle; the bones' left hand is the lower one in his stance). It
+	 *  holds until ClearBatHold. Drawn as the BASE 05 lineup he turns each closed hand onto the
+	 *  handle once his joints are placed. */
+	void SetBatHold(const FVector& Knob, const FVector& Tip, float Low, float High);
+	void ClearBatHold() { bBatHold = false; }
+	/** Turns each closed hand about its wrist onto the bat set by SetBatHold, and sets it on
+	 *  the handle. Runs after his bones finish each frame; callable again at any time. */
+	void FitBatHands();
 	void SetBaseModel(EBbBaseModel Model);
 	/** Drawn as the BASE 05 pitcher now (either opt-in, the asset loaded, on the mound). */
 	bool IsBasePitcher() const { return BaseModel == EBbBaseModel::Pitcher; }
@@ -240,6 +255,14 @@ private:
 	void ApplyGrip();
 	int32 MittIndex = INDEX_NONE, HandIndex = INDEX_NONE;
 	int32 MittBend = 0, HandBend = 0;
+	/** The two hand parts (bones' left, right), how far each is closed on the bat and
+	 *  whether its transform has been moved off its mount. */
+	int32 BatHand[2] = { INDEX_NONE, INDEX_NONE };
+	int32 BatStep[2] = { 0, 0 };
+	bool bBatMoved[2] = { false, false };
+	bool bBatHold = false;
+	FVector BatKnobW = FVector::ZeroVector, BatTipW = FVector::ZeroVector;
+	float BatClose[2] = { 0.f, 0.f };
 
 	UPROPERTY()
 	TObjectPtr<UBbFigureShop> Shop;
