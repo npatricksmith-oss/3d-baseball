@@ -55,6 +55,12 @@ pub const DIVE_GETUP_S: f64 = 1.5;
 /// in head-first slides, Ficklin et al. 2016) and his push adds little forward speed (Opus
 /// review 2026-12-07 P2-1; reach-and-dive note §5). Note §2.
 pub const DIVE_LUNGE_S: f64 = 0.5;
+/// How fast a man down from a dive that did not secure the ball scrambles on hands and knees
+/// to the loose ball before he is up, m/s [E, sourced]: the maximum hands-and-knees crawling
+/// speed of adults, 1.47 m/s (normal 0.71 m/s; Muhdi et al. 2006, as cited by NIOSH's
+/// restricted-space gait studies; `snippet`). Before 2026-12-15 he lay still until the get-up
+/// ended, beside a ball 1.0–1.5 m off (approach review P3-7; seed 207 play 66 on `af5825d`).
+const SCRAMBLE_MPS: f64 = 1.47;
 /// A stretch on his feet: how far past his reach a fielder on the move can get his glove
 /// without going to the ground, m [E, sourced], and what it costs him before he can throw (he
 /// is off balance: agent-models §5.5), s [E, unsourced]. The stretch is the lean the
@@ -4606,6 +4612,14 @@ fn gather_step(fd: &Fielder, (p, v): (Vec3, Vec3)) -> (Vec3, Vec3) {
     (fd.pos + v2 * DT, v2)
 }
 
+/// When a man down from a dive that did not secure the ball can go for the loose ball from the
+/// ground (agent-models §5.3): once his lunge is over and he has had his own reaction time
+/// (`FielderAttrs::reaction`) since the glove failed at the dive; the lunge (0.5 s) is the
+/// longer of the two for every fielder. Until then he is still laying out.
+fn scramble_at(fd: &Fielder) -> f64 {
+    fd.lunge.map_or(f64::INFINITY, |(t0, _, _)| t0 + DIVE_LUNGE_S.max(fd.a.reaction))
+}
+
 fn fielder_step(fd: &Fielder, t: f64, t_contact: f64) -> (Vec3, Vec3) {
     if fd.dove && t < fd.ready_at {
         // Down from a dive: the lunge carries him toward the ball, then he lies still.
@@ -4614,8 +4628,12 @@ fn fielder_step(fd: &Fielder, t: f64, t_contact: f64) -> (Vec3, Vec3) {
                 let u = ((t + DT - t0) / DIVE_LUNGE_S).min(1.0);
                 (a + (b - a) * u, (b - a) * (1.0 / DIVE_LUNGE_S))
             }
-            Some((_, _, b)) => (b, Vec3::ZERO),
-            None => (fd.pos, Vec3::ZERO),
+            // Chasing, he scrambles to the ball from the ground once he could react to it.
+            Some(_) if fd.role == Role::Chase && t >= scramble_at(fd) => {
+                let a = FielderAttrs { speed: SCRAMBLE_MPS, ..fd.a };
+                step_toward(fd.pos, fd.vel, fd.target, &a, true, 0.0, f64::INFINITY)
+            }
+            Some(_) | None => (fd.pos, Vec3::ZERO),
         };
     }
     // Until he has read the batted ball he goes with his jump (agent-models §5.10: the speed
@@ -9164,8 +9182,10 @@ impl<'a> Sim<'a> {
                 fd.blocked_until = self.t + 0.25;
             }
             if diving {
-                // A missed dive leaves the fielder on the ground for the get-up time.
-                fd.blocked_until = fd.ready_at;
+                // A missed dive leaves the fielder on the ground for the get-up time; he may
+                // grab the ball from there (arm's reach, low) once his lunge is over and he has
+                // reacted (`scramble_at`), but cannot dive again.
+                fd.blocked_until = scramble_at(fd);
             }
         }
     }
@@ -13438,6 +13458,36 @@ mod tests {
     fn a_fielder_down_from_a_dive_does_not_dive_again() {
         let (facts, _) = down_after_dive(1.6);
         assert!(!facts.iter().any(|f| matches!(f, Input::GloveSecured { .. })), "dove from the ground: {facts:?}");
+    }
+
+    // Opus approach review P3-7 (seed 207 play 66 on `af5825d`; seed 0 play 7 on main): a
+    // fielder down from a dive that missed lay still until his get-up ended, beside a ball at
+    // rest 1.0–1.5 m off, just past the arm's reach he can grab with from the ground. Once his
+    // lunge is over he scrambles to it on hands and knees (`SCRAMBLE_MPS`) and takes it there;
+    // he is still up only at the end of his get-up.
+    #[test]
+    fn a_fielder_down_from_a_missed_dive_scrambles_to_the_ball_beside_him() {
+        let fx = fixture(&[]);
+        let inp = input(&fx, vec![RunnerIn { id: fx.st.batter, base: 0, speed: 8.2, tau_s: bb_agents::running::LEAGUE_TAU_S }]);
+        let mut st = fx.st.clone();
+        let mut sim = new_sim(&inp, &mut st);
+        let at = Vec3::new(0.0, 80.0, 0.0);
+        sim.f[CF].pos = at;
+        let radius = sim.inp.env.ball.radius;
+        let ball = Vec3::new(1.4, 80.0, radius);
+        // He dove at 1.0 and his lunge ended where he lies; the ball is at rest beside him.
+        loose_ball(&mut sim, 1.0, ball, Vec3::ZERO);
+        let fd = &mut sim.f[CF];
+        (fd.role, fd.target, fd.dove, fd.lunge) = (Role::Chase, Vec3::new(ball.x, ball.y, 0.0), true, Some((1.0, at, at)));
+        (fd.ready_at, fd.blocked_until) = (1.0 + DIVE_GETUP_S, scramble_at(fd));
+        let lunge_over = scramble_at(&sim.f[CF]);
+        let secured = |sim: &Sim| sim.out.facts.iter().find_map(|f| if let Input::GloveSecured { t, .. } = f { Some(*t) } else { None });
+        while sim.t < 1.0 + DIVE_GETUP_S && secured(&sim).is_none() {
+            world_tick(&mut sim);
+        }
+        let t = secured(&sim).expect("he lay beside the ball until he was up");
+        assert!(t > lunge_over && t < 1.0 + DIVE_GETUP_S, "secured at {t:.2} s (lunge over {lunge_over:.2} s)");
+        assert_eq!(sim.f[CF].ready_at, 1.0 + DIVE_GETUP_S + sim.f[CF].a.transfer, "he throws only once up");
     }
 
     /// Fielder `i` (average hands unless `sure`) standing at (0, 80), chasing a ground ball

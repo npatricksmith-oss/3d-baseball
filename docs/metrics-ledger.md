@@ -286,6 +286,12 @@ The "5.48" at the top of the last block is a coincidence of two samples: the div
 
 Hit rates are per ball in play of that type. "Seed 5" and "seed 2" mean `sim-cli games --seed` with 1,024 games unless a row says otherwise.
 
+### 2026-12-15 (300 games each at `--seed 0` and `--seed 1000`)
+
+| Task | Commit | What changed | Numbers (before → after) | Cause | Open |
+|---|---|---|---|---|---|
+| **A fielder down from a missed dive scrambles to the loose ball** (Opus approach review P3-7; agent-models §5.3) | main `29372529` → `claude/missed-catch-pause` | After a dive that did not secure the ball, once his lunge is over, a chasing fielder still down crawls to the ball at `SCRAMBLE_MPS` 1.47 m/s and may grab it within arm's reach; he is up and can throw only at the end of the get-up, as before | Runs 3.33 → 3.35 [3.40 → 3.41]; PA/team-game 38.3 → 38.4 [38.2 → 38.2]; pitches/game 282 → 283 [282 → 281]; K% 19.4 → 19.4 [19.6 → 19.6]; BB% 11.8 → 11.8 [11.9 → 11.9]; HR/PA 2.17% → 2.19% [2.28% → 2.30%]; reached on BIP 28.8% → 28.7% [29.2% → 29.2%]; hits GB .241 → .239, LD .632 → .633, FB .067 → .066, PU .001 → .001 [.241 → .240, .610 → .613, .078 → .078, .001 → .001]; warnings {} both. Throwaway probe (direct seeds 0–99): fielders still for over 0.3 s within 2 m of a loose ball before the first take 5 → 0 (all 5 after a dive). Seed 0 play 7 (second baseman): ball secured 4.29 → 3.22 s; seed 207 play 66 on `af5825d`: 7.67 → 6.66 s, throw 8.47 → 8.57 s | The "stands still" was the dive's get-up, not the recall: he lay until it ended with the ball 1.0–1.5 m off, just past his reach from the ground | Moves are within the sets' spread. On 207/66 the throw left 0.1 s later: taken from the ground he still waits out the get-up and pays the dive's footwork. `DIVE_GETUP_S` stays unsourced |
+
 ### 2026-12-14 (A17 diagnostic, 24 games)
 
 | Task | Commit | What changed | Numbers (before → after) | Cause | Open |
