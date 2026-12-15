@@ -1,5 +1,6 @@
 #include "BbLeagueWidget.h"
 #include "BbLeagueSource.h"
+#include "BbLeagueStats.h"
 #include "Async/Async.h"
 #include "Algo/Reverse.h"
 #include "Brushes/SlateColorBrush.h"
@@ -184,6 +185,9 @@ private:
 	FString Screen = TEXT("Hub");
 	int Club=0, Page=0, ReturnPage=0, Pages=1, View=0, Level=0;
 	bool ClubOnly=false;
+	FString SortKey;
+	bool Ascending=false;
+	int SortedTable=-1;
 	FString Hint;
 	int Shot=-1, WaitFrames=0;
 	void OpenRoute(const FString& Slug);
@@ -325,6 +329,7 @@ void FBbOffice::Navigate(FString Name)
 		View=Divisions.IndexOfByKey(Str(Team(),"division"));
 	}
 	ClubOnly=false;
+	SortedTable=-1;
 	Refresh();
 }
 
@@ -629,33 +634,8 @@ void FBbOffice::Standings(Stack V)
 	Hint=TEXT("Select a club for its roster.   GB   Games behind      RS   Runs scored      RA   Runs allowed");
 }
 
-// Column keys are shared with league.rs::stats. Keep the rank value numeric until
-// after sorting so identical displayed rates can still be in their correct order.
 namespace BbOffice
 {
-static const TArray<FString> Periods={"season","farm","post"};
-static const TArray<FString> Categories={"bat","pit","field"};
-static const TArray<TArray<FString>> Columns={
-	{"G","PA","AB","R","H","2B","3B","HR","RBI","BB","K","AVG","OBP","SLG","OPS"},
-	{"G","W","L","IP","BF","H","R","HR","BB","K","HBP","P","RA9"},
-	{"G","BIP","PLAYS"}
-};
-
-static Obj Stat(Obj P, int Period, int Category)
-{
-	auto Lines=P->GetObjectField(Periods[Period]);
-	return Lines->HasField(Categories[Category]) ? Lines->GetObjectField(Categories[Category]) : nullptr;
-}
-
-static FString FormatStat(Obj LineData, const FString& Key)
-{
-	if (Key=="IP") return Str(LineData,Key);
-	if (Key=="AVG" || Key=="OBP" || Key=="SLG" || Key=="OPS")
-		return FString::Printf(TEXT("%.3f"),LineData->GetNumberField(Key));
-	if (Key=="RA9") return FString::Printf(TEXT("%.2f"),LineData->GetNumberField(Key));
-	return Val(LineData,Key);
-}
-
 static FString Deal(Obj P)
 {
 	if (Num(P,"team")<0) return TEXT("Free agent");
@@ -667,32 +647,55 @@ static FString Deal(Obj P)
 void FBbOffice::Stats(Stack V)
 {
 	auto Tools=SNew(SHorizontalBox);
-	Put(Tools,Choices({"Batting","Pitching","Fielding"},View));
+	TArray<FString> Names;
+	for (const auto& Table : Tables) Names.Add(Table.Title);
+	Put(Tools,Choices(Names,View));
 	Put(Tools,Choices({"Season","Farm","Playoffs"},Level),0,18);
 	Put(Tools,Button(ClubOnly ? TEXT("Show league") : TEXT("Only ")+Abbr(Club),[this]{ClubOnly=!ClubOnly; Page=0; Refresh();}),0,18);
 	Add(V,Heading(ClubOnly ? Abbr(Club)+TEXT(" stats") : TEXT("League stats"),Tools));
 	List Lines=Players.FilterByPredicate([this](Obj P){return (!ClubOnly || Num(P,"team")==Club) && Stat(P,Level,View).IsValid();});
-	const FString SortKey=View==0 ? "PA" : View==1 ? "K" : "PLAYS";
-	Lines.StableSort([this,SortKey](Obj A,Obj B){return Num(Stat(A,Level,View),SortKey)>Num(Stat(B,Level,View),SortKey);});
-	Range(Lines.Num());
-	auto Draw=[&](int Index,Obj P)
+	const auto& Table=Tables[View];
+	if (SortedTable!=View)
 	{
-		const auto S=P ? Stat(P,Level,View) : nullptr;
-		TArray<Cell> Cells={{P ? Str(P,"name") : TEXT("PLAYER"),View==2 ? 2.0f : 3.6f},
-			{P ? Abbr(Num(P,"team")) : TEXT("CLUB"),1.1f,Dim}};
-		for (const FString& K : Columns[View])
-		{
-			const float Weight=K.Len()>=3 || K=="IP" ? 1.25f : 0.85f;
-			Cells.Add({P ? FormatStat(S,K) : K,Weight,K==SortKey ? Gold : White});
-		}
-		Action Open;
-		if (P) Open=[this,P]{ShowPlayer(P);};
-		Add(V,Line(Cells,Index,Open,P && Num(P,"team")==Club));
-	};
-	Draw(-1,nullptr);
-	for (int I=Page*PageSize; I<FMath::Min(Lines.Num(),(Page+1)*PageSize); ++I) Draw(I,Lines[I]);
+		SortedTable=View;
+		SortKey=Table.DefaultSort;
+		Ascending=false;
+	}
+	Lines.StableSort([this](const Obj& A,const Obj& B){
+		const auto L=Stat(A,Level,View), R=Stat(B,Level,View);
+		if (!L->HasField(SortKey) || !R->HasField(SortKey)) return L->HasField(SortKey);
+		const double X=RankValue(L,SortKey), Y=RankValue(R,SortKey);
+		return Ascending ? X<Y : X>Y;
+	});
+	Range(Lines.Num());
+	const float PlayerWidth=Table.Line=="field" ? 2.f : 3.8f;
+	auto Weight=[](const FString& K){return K.Len()>=3 || K=="IP" ? 1.25f : 0.85f;};
+	auto HeaderRow=SNew(SHorizontalBox);
+	Put(HeaderRow,Label(TEXT("PLAYER"),13,Dim),PlayerWidth);
+	Put(HeaderRow,Label(TEXT("CLUB"),13,Dim,true,ETextJustify::Center),1.1f);
+	for (const auto& K : Table.Columns)
+	{
+		const auto Title=Label(K,13,K==SortKey ? Gold : Dim,true,ETextJustify::Center);
+		Put(HeaderRow,Click(Height(40,Title),[this,K]{
+			Ascending=K==SortKey ? !Ascending : K=="RA9";
+			SortKey=K;
+			Page=0;
+			Refresh();
+		},K==SortKey ? Selected : Bar),Weight(K));
+	}
+	Add(V,Paint(HeaderRow,Bar,FMargin(20,0)));
+	for (int I=Page*PageSize; I<FMath::Min(Lines.Num(),(Page+1)*PageSize); ++I)
+	{
+		auto P=Lines[I];
+		auto S=Stat(P,Level,View);
+		TArray<Cell> Cells={{Str(P,"name"),PlayerWidth},{Abbr(Num(P,"team")),1.1f,Dim}};
+		for (const auto& K : Table.Columns)
+			Cells.Add({FormatStat(S,K),Weight(K),K==SortKey ? Gold : White});
+		Add(V,Line(Cells,I,[this,P]{ShowPlayer(P);},Num(P,"team")==Club));
+	}
 	if (Lines.IsEmpty()) Add(V,Line({{"No appearances at this level yet."}},0));
-	Hint=TEXT("Sorted by ")+SortKey+TEXT("   /   Current clubs shown.   Select a player for scouting and contract details.");
+	Hint=SortKey+(Ascending ? TEXT(" low to high") : TEXT(" high to low"))+
+		TEXT("   /   Select a column to sort or a player for his card.   Current clubs shown.");
 }
 
 void FBbOffice::Leaders(Stack V)
