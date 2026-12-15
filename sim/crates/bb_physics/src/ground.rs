@@ -172,7 +172,12 @@ impl Field {
     }
     /// Whether the point is on infield dirt (see [`Field::surface_at`]).
     pub fn dirt_at(&self, x: f64, y: f64) -> bool {
-        let near = |cx: f64, cy: f64, rad: f64| m::hypot(x - cx, y - cy) < rad;
+        // Most probes miss all five circles by many metres. Keep the exact distance
+        // test inside each bounding square, including its edges.
+        let near = |cx: f64, cy: f64, rad: f64| {
+            let (dx, dy) = (x - cx, y - cy);
+            dx.abs() <= rad && dy.abs() <= rad && m::hypot(dx, dy) < rad
+        };
         let b = BASE_LINE_M / core::f64::consts::SQRT_2;
         if near(0.0, HOME_CIRCLE_CENTER_M, HOME_CIRCLE_R_M) || near(0.0, MOUND_CENTER_M, MOUND_R_M) {
             return true;
@@ -617,18 +622,38 @@ pub const ROLL_CD: f64 = 0.45;
 /// air·v²` (physics-spec §9.2), clamped at rest. With both `drag` and `air` above zero, the
 /// law needs `decel > drag²/(4·air)` (the world's `drag` is 0).
 pub fn roll_at(v0: f64, decel: f64, drag: f64, air: f64, dt: f64) -> (f64, f64) {
-    let dt = dt.clamp(0.0, roll_stop_time(v0, decel, drag, air));
-    if air > 0.0 {
-        let (q, w, s, th0) = air_law(v0, decel, drag, air);
-        let th = th0 - w * dt;
-        return (m::ln(m::cos(th) / m::cos(th0)) / air - s * dt, (q * m::tan(th) - s).max(0.0));
-    }
-    if drag <= 0.0 {
-        return (v0 * dt - 0.5 * decel * dt * dt, (v0 - decel * dt).max(0.0));
-    }
-    let k = v0 + decel / drag;
-    let e = m::exp(-drag * dt);
-    (k * (1.0 - e) / drag - decel / drag * dt, (k * e - decel / drag).max(0.0))
+    let (_, at) = roll_motion(v0, decel, drag, air);
+    at(dt)
+}
+
+/// One surface, one set of coefficients. The probes and bisections along a roll
+/// or slide all start at the same speed and clamp at the same stopping time.
+fn roll_motion(v0: f64, decel: f64, drag: f64, air: f64) -> (f64, impl Fn(f64) -> (f64, f64)) {
+    let law = (air > 0.0).then(|| air_law(v0, decel, drag, air));
+    let stop = if v0 <= 0.0 {
+        0.0
+    } else if let Some((q, w, s, th0)) = law {
+        (th0 - m::atan2(s, q)) / w
+    } else if drag <= 0.0 {
+        v0 / decel
+    } else {
+        m::ln(1.0 + drag * v0 / decel) / drag
+    };
+    let law = law.map(|(q, w, s, th0)| (q, w, s, th0, m::cos(th0)));
+    let at = move |dt: f64| {
+        let dt = dt.clamp(0.0, stop);
+        if let Some((q, w, s, th0, cos0)) = law {
+            let th = th0 - w * dt;
+            return (m::ln(m::cos(th) / cos0) / air - s * dt, (q * m::tan(th) - s).max(0.0));
+        }
+        if drag <= 0.0 {
+            return (v0 * dt - 0.5 * decel * dt * dt, (v0 - decel * dt).max(0.0));
+        }
+        let k = v0 + decel / drag;
+        let e = m::exp(-drag * dt);
+        (k * (1.0 - e) / drag - decel / drag * dt, (k * e - decel / drag).max(0.0))
+    };
+    (stop, at)
 }
 
 /// The law `decel + drag·v + air·v²` written for u = v + s (s = drag/(2·air)):
@@ -648,14 +673,7 @@ pub fn roll_stop_time(v0: f64, decel: f64, drag: f64, air: f64) -> f64 {
     if v0 <= 0.0 {
         return 0.0;
     }
-    if air > 0.0 {
-        let (q, w, s, th0) = air_law(v0, decel, drag, air);
-        return (th0 - m::atan2(s, q)) / w;
-    }
-    if drag <= 0.0 {
-        return v0 / decel;
-    }
-    m::ln(1.0 + drag * v0 / decel) / drag
+    roll_motion(v0, decel, drag, air).0
 }
 
 /// A ball rolling from `r0` (on the ground, radius `r`) at level velocity `vh` at time `t`:
@@ -675,8 +693,8 @@ pub fn roll_from(field: &Field, r0: Vec3, vh: Vec3, less: f64, t: f64, r: f64, a
         let drag = surf.drag;
         let sp = vh.norm();
         let dir = vh.normalized();
-        let t_rest = roll_stop_time(sp, decel, drag, air);
-        let pos = |dt: f64| r0 + dir * roll_at(sp, decel, drag, air, dt).0;
+        let (t_rest, at) = roll_motion(sp, decel, drag, air);
+        let pos = |dt: f64| r0 + dir * at(dt).0;
         // (The cheap bound first: inside it, the exact clearance is positive too.)
         let beyond = |p: Vec3| field.clearance_at_least(p.x, p.y, r, 0.0) <= 0.0 && field.ball_clearance(p.x, p.y, r).dist < 0.0;
         let grass = |p: Vec3| !field.dirt_at(p.x, p.y);
@@ -684,7 +702,7 @@ pub fn roll_from(field: &Field, r0: Vec3, vh: Vec3, less: f64, t: f64, r: f64, a
         // Where it leaves this surface or the field, whichever is first: sampled at equal
         // steps of time, at most twice `ROLL_PROBE_M` of path apart (less than a base path's
         // width), then bisected.
-        let reach = roll_at(sp, decel, drag, air, t_rest).0;
+        let reach = at(t_rest).0;
         // One pass finds both exits: each probe point is used for the wall and for the edge.
         // The pass ends at the first step where either is met; an exit that would be met only
         // at a later step is later than the one found, and the choice below does not need it.
@@ -721,7 +739,7 @@ pub fn roll_from(field: &Field, r0: Vec3, vh: Vec3, less: f64, t: f64, r: f64, a
                 let p = pos(lo);
                 let w = field.ball_clearance(pos(hi).x, pos(hi).y, r);
                 if field.wall_top(&w) <= 0.0 {
-                    let v_in = dir * roll_at(sp, decel, drag, air, hi).1;
+                    let v_in = dir * at(hi).1;
                     segs.push(Segment::Roll { t0: t, r0, v0: vh, decel, drag, air, t_stop: t + hi });
                     segs.push(Segment::Flight { tr: Trajectory::single(t + hi, BallState { r: pos(hi), v: v_in, w: Vec3::ZERO }), end: SegmentEnd::OverFence { fair: Field::fair(p.x, p.y) } });
                     return segs;
@@ -733,7 +751,7 @@ pub fn roll_from(field: &Field, r0: Vec3, vh: Vec3, less: f64, t: f64, r: f64, a
             }
             (_, Some(e)) => {
                 // Onto the other surface: its law from there (§9.2, surface transitions).
-                let (d, v) = roll_at(sp, decel, drag, air, e);
+                let (d, v) = at(e);
                 segs.push(Segment::Roll { t0: t, r0, v0: vh, decel, drag, air, t_stop: t + e });
                 r0 = r0 + dir * d;
                 vh = dir * v;
@@ -784,8 +802,9 @@ pub fn skid(field: &Field, env: &FlightEnv, r0: Vec3, vh: Vec3, w: Vec3, surf: &
     // The air slows the ball too (`slide_air`), not its spin: the slip ends sooner. Its end is
     // found by bisection (the slip falls monotonically), within the slide without air.
     let air = slide_air(env);
-    let slip_at = |dt: f64| roll_at(sp, decel, 0.0, air, dt).1 - (sp - slip) - decel * dt / k;
-    let t_max = (slip / ((1.0 + 1.0 / k) * decel)).min(roll_stop_time(sp, decel, 0.0, air));
+    let (t_rest, at) = roll_motion(sp, decel, 0.0, air);
+    let slip_at = |dt: f64| at(dt).1 - (sp - slip) - decel * dt / k;
+    let t_max = (slip / ((1.0 + 1.0 / k) * decel)).min(t_rest);
     let t_s = if slip_at(t_max) >= 0.0 {
         t_max
     } else {
@@ -796,7 +815,7 @@ pub fn skid(field: &Field, env: &FlightEnv, r0: Vec3, vh: Vec3, w: Vec3, surf: &
         }
         hi
     };
-    let (d, v) = roll_at(sp, decel, 0.0, air, t_s);
+    let (d, v) = at(t_s);
     // Stay in the field all the way along the slide.
     let n = ((d / ROLL_PROBE_M).ceil() as usize).max(1);
     for i in 1..=n {
@@ -879,7 +898,7 @@ fn path_dt(env: &FlightEnv, field: &Field, s0: BallState, t0: f64, dt: f64, slid
                     let r0 = Vec3::new(nb.r.x, nb.r.y, r);
                     let mut vh = Vec3::new(nb.v.x, nb.v.y, 0.0);
                     let (mut r0, mut t_roll) = (r0, t);
-                    if let Some((seg, r1, v1, t1)) = skid(field, env, r0, vh, nb.w, &surf, t).filter(|_| slides) {
+                    if slides && let Some((seg, r1, v1, t1)) = skid(field, env, r0, vh, nb.w, &surf, t) {
                         segs.push(seg);
                         (r0, vh, t_roll) = (r1, v1, t1);
                     }
