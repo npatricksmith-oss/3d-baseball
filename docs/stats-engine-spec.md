@@ -231,7 +231,7 @@ Statistics follow from the logs, so by league-spec §9.2 they are a **cache**. T
 
 ### 6.4 Size [measured]
 
-An 8-club league, one season of 24 games and 12 days of the next (296 games with farm and playoffs): the two tables hold about 1,100 rows; the file is 18.9 MB, almost all of it logs. A row is under 1 kB. A full season of 30 clubs is about 2,500 rows, under 3 MB.
+An 8-club league, one season of 24 games and 12 days of the next (296 games with farm and playoffs): `cache_stat_line` holds 511 rows and 287 kB (563 bytes a row, the largest 750); `cache_stat_env` 5 rows and 2.7 kB. The file is 18.9 MB, almost all of it logs. A full season of 30 clubs is about 1,000 rows today (nine batters and five starters a club at two levels, and the playoffs), so about 1 MB [E]; with 26-man games about twice that.
 
 ---
 
@@ -267,7 +267,7 @@ Text and CLI first (league-spec L18). Each viewer prints what one query returns.
 
 ### 8.2 Free agency and salaries (built, a first conservative use)
 
-At the start of each offseason the league makes the winter's Value model from the season's books (`League::close_stat_season`). Every step that prices a player through a scouting view then uses it: the public ranking that sets asking prices (league-spec §6.7), the re-sign step, the five free-agent rounds and the mode pick.
+At the start of each offseason the league makes the winter's Value model from the season's books (`League::close_stat_season`). Every step in which a general manager prices a player through a scouting view then uses it: the public ranking that sets asking prices (league-spec §6.7), the mode pick, the re-sign step, the five free-agent rounds and each club's cut-down.
 
 **Step 1: what the results say.** For each player with big-league play in the last three seasons:
 
@@ -292,7 +292,7 @@ Measured in an 8-club league after a 24-game season and 12 days of the next (see
 
 **Why so small, and the knob.** The formula above takes the Value weights as right, so the only thing results can teach is the scouts' error. The Value weights are a first guess (league-spec §7.1), so results probably say more than that. `EvidenceConfig::model_sd` [E] is how far a player's results can truly differ from what exact grades promise; it is 0 now. At 3 runs a full season's weight is 9% to 17%, and results would count with the fog off too. It should be set from a measured full season (section 12 item 1), not guessed.
 
-**What does not read statistics yet:** trades and every in-season move (they use the first weights), the cut-down and the draft board (they rank by grades alone; a prospect has no results), and the asking-price scale itself (prices are by rank, so the sum of all asks does not move; tested).
+**What does not read statistics yet:** trades and every in-season move (they use the first weights), the draft board (a prospect has no results), the order in which free places are filled from the pool after the cut-down (grades alone), retirement, and the automatic lineup. The asking-price scale itself does not move: prices are by rank, so the sum of all asks is the same (tested).
 
 ### 8.3 Manager decisions (designed; one query built, nothing uses it)
 
