@@ -2,6 +2,7 @@
 
 One line per merged pull request, newest first: date (US Eastern), PR number, what changed in plain words. Whoever merges a PR adds its line (see `AGENTS.md` rule 8).
 
+- 2026-12-15 · #29 · Games now have bullpens: starters leave after about five and a half innings, relievers, pinch hitters and a first computer manager take over, pitchers tire within a game and across days, and box scores and season stats show every pitcher with wins, losses, saves and holds.
 - 2026-12-15 · #27 · League screens in Unreal (first pass): open a saved league and see the hub, rosters, standings, sortable stats and leaders, player cards with your scouts' view, schedule, box scores, contracts and league history.
 - 2026-12-15 · #28 · A statistics engine: full batting, pitching and fielding stats for every game, season, career and the league, with viewers; clubs now weigh a player's results when they price him in the winter.
 - 2026-12-15 · #26 · The league is in the main game: seasons, trades, free agency, contracts, awards and saves, with the 12 review bugs fixed (#23); games also run about 40% faster with identical results.
