@@ -1,6 +1,6 @@
 # Agent Models Specification
 
-**Last updated:** 2026-10-31
+**Last updated:** 2026-12-15
 **Status:** Draft v1. Gates milestone M3 (batter vs pitcher); the fielding and running sections gate M4–M5.
 **Parent:** [PLAN.md](../PLAN.md) §7, §8, §10.4 · **Siblings:** [physics-spec.md](physics-spec.md), [data-formats.md](data-formats.md), `calibration-targets.md` (P3), `rules-spec.md` (P4)
 
@@ -170,8 +170,9 @@ spin(f)   = spin · (1 − k_s · max(0, f − f₀))          # k_s = 0.04 [E]
 ```
 
 - Between innings, f recovers by `r_inn = 0.04` [E] (short rest).
-- Emits `PhysicalLoad` events ([data-formats §4.3](data-formats.md)) with the effort amount.
-- Multi-day recovery (`Recovery` attribute) belongs to M7. The model stays effort-based so it can feed physically grounded injuries later (D18).
+- Emits `PhysicalLoad` events ([data-formats §4.3](data-formats.md)) with the effort amount. *Not yet: the game reports each pitcher's effort in `GameResult::pitchers`, and the league rebuilds it from the release speeds in the log.*
+- **Built 2026-12-15** (`bb_agents::fatigue`, `bb_game::bench`). `F_fatigue` multiplies the release-angle and release-speed σ; arm speed and spin capacity fall as above. The pitcher chooses and aims as before, and the batter's model of him does not change. With these [E] values a grade-50 starter (Stamina 95) loses about 1 mph by his 100th pitch and 2 mph by his 115th. A sourced curve is still wanted: a search on 2026-12-15 found only that Statcast velocity loss and the times-through-the-order effect are hard to separate (Baseball Prospectus, 2020–2023 starters).
+- **Across days (built 2026-12-15, league-spec §3.3).** A pitcher's `ArmLoad` carries the effort he has not recovered. Each night it falls by `RECOVERY_PER_DAY` = 22 pitch-equivalents [E] at grade-50 `Recovery` (±10% per 10 grade points [E]), so a 100-pitch start is recovered in four nights and a 20-pitch relief outing in one. He starts his next game with that effort already spent. The record also keeps his pitches on each of the last five days and his days in a row, which the manager reads (§7).
 
 **Bullpen warm-up** (M6): states cold → warming → ready → overwarmed. Ready after `n_warm` = 20 [E] warm-up pitches and at least 6 min [E] of elapsed game time ([data-formats §2.2](data-formats.md)). Each warm-up pitch adds effort, so a pitcher warmed twice starts the game partially fatigued. Ready decays to cold after 15 min [E] idle.
 
@@ -919,6 +920,8 @@ advance if  P̂(safe) · ΔRE_safe + (1 − P̂(safe)) · ΔRE_out  >  ΔRE_hold
 ---
 
 ## 7. AI Manager
+
+**Built 2026-12-15 (first version, `bb_game::manager`).** Both sides are managed at every decision point by fixed, documented rules with named [E] constants (the module header lists them): fill places left by pinch hitters and runners; pull a starter at 100 pitches, past fatigue 0.95, after 5 runs, or at 24 batters once past 80 pitches; pull a reliever after his inning (a long man after 40 pitches or three innings), past fatigue 0.85 or after 3 runs, always within D17; choose the reliever by role (closer for a 1–3 run lead or a home tie from the ninth, setup men in the seventh and eighth with a lead of 0–3, the long man before the sixth, middle relievers otherwise) and freshness, resting a reliever after three days in a row, 30 pitches yesterday, or half his stamina still carried; pinch-hit for a batting pitcher from the seventh (sixth for a reliever) and for a clearly weaker bat (1.5 m/s of `BatSpeed`) late in close games; pinch-run with a clearly faster runner (0.4 m/s) for the tying or winning run from the eighth; send a better outfield glove in late with a lead of 1–3. It reads only what a manager can see. Not yet: the command API, warm-ups (relievers enter ready), double switches chosen for the order, tactics, platoons, personalities and win expectancy.
 
 Uses the identical command API (data-formats §6). v1 policy, detailed in M6:
 - **Win expectancy and leverage** from the learned tables (§8).

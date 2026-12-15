@@ -11,8 +11,12 @@
 //! 4. The rotation is the club's five best starting pitchers by Value, best first; the
 //!    starter of the club's game number `n` (from 0) is rotation place `n mod 5`.
 //!
-//! The game has no substitutions or fatigue yet (PLAN M6; league-spec §10.2 item 2): the
-//! starter pitches the whole game and the other 36 players do not play.
+//! A game also takes the club's **bench and bullpen** (PLAN M6; league-spec §3.1 item 5,
+//! §10.2 item 2): the hitters at the level who are not in the lineup, and its pitchers outside
+//! the rotation, each with a role from the automatic standing orders [C, first version]: the
+//! best reliever by Value closes, the next two set up, the one with the most `Stamina` of the
+//! rest is the long man, and the others pitch the middle innings. Today's starter and the rest
+//! of the rotation do not relieve. The AI manager (`bb_game::manager`) makes the calls.
 
 use crate::attr::ATTR_COUNT;
 use crate::bootstrap::Person;
@@ -178,8 +182,51 @@ impl Lineup {
         self.rotation[n % self.rotation.len()]
     }
 
-    /// This club's side of a game, with `starter` on the mound. The players' truth goes to
-    /// the game (league-spec §10.1 item 5).
+    /// This club's side with its bench and bullpen from `players` (its players at this
+    /// level), every pitcher carrying `load` (league-spec §3.3). The rule is in the module
+    /// header.
+    pub fn team_spec_full(&self, name: &str, people: &BTreeMap<PlayerId, Person>, starter: PlayerId, players: &[PlayerId], load: &dyn Fn(PlayerId) -> bb_agents::fatigue::ArmLoad) -> TeamSpec {
+        let mut t = self.team_spec(name, people, starter);
+        t.fielders[0].load = load(starter);
+        let num = |id: PlayerId| self.numbers.get(&id).copied().unwrap_or(1);
+        let in_lineup = |id: &PlayerId| self.field.contains(id) || *id == self.dh || *id == starter;
+        let mut ids: Vec<PlayerId> = players.iter().copied().filter(|id| !in_lineup(id) && people.contains_key(id)).collect();
+        ids.sort_unstable();
+        // Uniform numbers: the club's, or a free one for a player the lineup has none for.
+        let mut used: Vec<u8> = t.fielders.iter().chain(t.dh.iter()).map(|p| p.who.number).collect();
+        let mut number = |id: PlayerId| {
+            let mut n = num(id);
+            while used.contains(&n) {
+                n = if n >= 99 { 1 } else { n + 1 };
+            }
+            used.push(n);
+            n
+        };
+        for id in ids.iter().copied().filter(|id| !people[id].player.role.is_pitcher()) {
+            let p = &people[&id];
+            t.bench.push(player_spec(p, p.player.role.position(), 0, number(id)));
+        }
+        let model = ValueModel::first();
+        let mut pen: Vec<PlayerId> = ids.iter().copied().filter(|id| people[id].player.role.is_pitcher() && !self.rotation.contains(id)).collect();
+        pen.sort_by(|a, b| people[b].value(&model).total_cmp(&people[a].value(&model)).then(a.cmp(b)));
+        let long = pen.iter().skip(3).copied().max_by(|a, b| people[a].attrs.get(crate::attr::Attr::Stamina).total_cmp(&people[b].attrs.get(crate::attr::Attr::Stamina)).then(b.cmp(a)));
+        for (k, id) in pen.iter().copied().enumerate() {
+            use bb_game::spec::PenRole;
+            let role = match k {
+                0 => PenRole::Closer,
+                1 | 2 => PenRole::Setup,
+                _ if Some(id) == long => PenRole::Long,
+                _ => PenRole::Middle,
+            };
+            let mut s = player_spec(&people[&id], 1, 0, number(id));
+            s.load = load(id);
+            t.bullpen.push((s, role));
+        }
+        t
+    }
+
+    /// This club's side of a game, with `starter` on the mound and no bench or bullpen. The
+    /// players' truth goes to the game (league-spec §10.1 item 5).
     pub fn team_spec(&self, name: &str, people: &BTreeMap<PlayerId, Person>, starter: PlayerId) -> TeamSpec {
         let slot = |id: PlayerId| self.order.iter().position(|x| *x == id).map_or(0, |i| i as u8 + 1);
         let num = |id: PlayerId| self.numbers.get(&id).copied().unwrap_or(1);

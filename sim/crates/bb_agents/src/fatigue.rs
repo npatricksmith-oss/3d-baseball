@@ -34,6 +34,11 @@ pub const K_SIGMA: f64 = 1.2;
 pub const K_V: f64 = 0.06;
 /// Spin loss per unit of fatigue past `F0` [E].
 pub const K_S: f64 = 0.04;
+/// Fatigue past `F0` stops making things worse here [E]: at twice his budget a pitcher's
+/// release noise is 1.9 times his fresh noise and he has lost 4.5% of his arm speed. Without a
+/// limit a pitcher left in with no one to relieve him (a farm bullpen used up in extra innings)
+/// would walk every batter and the game would never end.
+pub const X_MAX: f64 = 0.75;
 /// Fatigue recovered between innings (short rest) [E].
 pub const R_INNING: f64 = 0.04;
 /// Grade-50 effort budgets, pitch-equivalents (agent-models §10).
@@ -72,7 +77,7 @@ impl Tired {
 
     /// At fatigue `f` (effort over stamina).
     pub fn at(f: f64) -> Tired {
-        let x = (f - F0).max(0.0);
+        let x = (f - F0).clamp(0.0, X_MAX);
         Tired {
             command: 1.0 + K_SIGMA * x,
             speed: (1.0 - K_V * x).max(0.5),

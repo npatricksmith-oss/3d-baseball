@@ -1068,8 +1068,10 @@ mod tests {
         // Track ALL swing and take timelines per batter id to verify Q42 non-telegraphing across
         // every swing-take pair (review P3-5): bit-for-bit identical bat frames up to
         // `min(t_decide_swing, t_decide_take)`.
-        let mut all_swings: std::collections::BTreeMap<u16, Vec<(Vec<u8>, f32)>> = std::collections::BTreeMap::new();
-        let mut all_takes: std::collections::BTreeMap<u16, Vec<(Vec<u8>, f32)>> = std::collections::BTreeMap::new();
+        // Keyed by the player and his batting id (a pinch hitter bats under the id of the man he
+        // replaced, rules-spec §9): `player << 16 | id`.
+        let mut all_swings: std::collections::BTreeMap<u64, Vec<(Vec<u8>, f32)>> = std::collections::BTreeMap::new();
+        let mut all_takes: std::collections::BTreeMap<u64, Vec<(Vec<u8>, f32)>> = std::collections::BTreeMap::new();
         loop {
             // A forced runner with two out and a full count goes with the pitch (agent-models
             // §6.1): his run is not a shuffle, so the shuffle's bound below is not his.
@@ -1105,10 +1107,10 @@ mod tests {
             if let Some(sw) = &rec.swing {
                 swings += 1;
                 loads += (sw.t_start() - rec.t_decide < bb_agents::batter::Perception::default().latency) as u32;
-                all_swings.entry(step.batter).or_default().push((bytes.clone(), t_decide));
+                all_swings.entry((game.rosters.player(step.batter).map_or(0, |p| p.player_id) as u64) << 16 | step.batter as u64).or_default().push((bytes.clone(), t_decide));
             } else {
                 takes += 1;
-                all_takes.entry(step.batter).or_default().push((bytes.clone(), t_decide));
+                all_takes.entry((game.rosters.player(step.batter).map_or(0, |p| p.player_id) as u64) << 16 | step.batter as u64).or_default().push((bytes.clone(), t_decide));
             }
             // A line that ends a plate appearance starts with the batter's name.
             if text.split_once(": ").is_some_and(|x| x.1.starts_with("Walk")) {
@@ -1517,10 +1519,13 @@ mod tests {
         let mut b: BbBoxScore = unsafe { std::mem::zeroed() };
         assert_eq!(unsafe { bb_game_box_score(g, u32::MAX, &mut b) }, 1);
         for side in 0..2 {
-            assert_eq!(b.n_pitchers[side], 1, "no substitutions yet");
-            let l = &b.pitchers[side][0];
-            assert_eq!(l.pitches as u32, thrown[side]);
-            assert_eq!(l.agent, ((side as u16) << 8) | 0x81);
+            // The starter and any relievers (M6), all under the pitcher's id; the last is on
+            // the mound and the player behind the id.
+            let n = b.n_pitchers[side] as usize;
+            assert!(n >= 1);
+            assert_eq!(b.pitchers[side][..n].iter().map(|l| l.pitches as u32).sum::<u32>(), thrown[side]);
+            assert!(b.pitchers[side][..n].iter().all(|l| l.agent == ((side as u16) << 8) | 0x81));
+            let l = &b.pitchers[side][n - 1];
             let mut who: BbPlayer = unsafe { std::mem::zeroed() };
             assert_eq!(unsafe { bb_game_player(g, l.agent, &mut who) }, 1);
             assert_eq!((l.number, l.family), (who.number, who.family));
@@ -1570,12 +1575,15 @@ mod tests {
                 assert_eq!(t.totals.r as u32, want.teams[side].runs);
                 assert_eq!(hits, want.teams[side].h);
                 // Lines add up to the totals.
+                // The nine and any substitutes who batted, up to the ABI's limit.
                 let lines = &t.lines[..t.n_lines as usize];
-                assert_eq!(lines.len(), 9);
-                assert_eq!(lines.iter().map(|l| l.ab as u32).sum::<u32>(), t.totals.ab as u32);
-                assert_eq!(lines.iter().map(|l| l.h as u32).sum::<u32>(), hits);
-                assert_eq!(lines.iter().map(|l| l.r as u32).sum::<u32>(), runs);
-                assert_eq!(lines.iter().map(|l| l.rbi as u32).sum::<u32>(), t.totals.rbi as u32);
+                assert_eq!(lines.len(), want.batting[side].len().min(BB_BOX_MAX_BATTERS));
+                if want.batting[side].len() <= BB_BOX_MAX_BATTERS {
+                    assert_eq!(lines.iter().map(|l| l.ab as u32).sum::<u32>(), t.totals.ab as u32);
+                    assert_eq!(lines.iter().map(|l| l.h as u32).sum::<u32>(), hits);
+                    assert_eq!(lines.iter().map(|l| l.r as u32).sum::<u32>(), runs);
+                    assert_eq!(lines.iter().map(|l| l.rbi as u32).sum::<u32>(), t.totals.rbi as u32);
+                }
                 for (l, w) in lines.iter().zip(&want.batting[side]) {
                     assert_eq!((l.agent, l.ab as u32, l.h as u32, l.rbi as u32, l.bb as u32, l.k as u32), (w.agent, w.ab, w.h, w.rbi, w.bb, w.k));
                     assert_eq!(text(&l.family), w.family);
@@ -1610,7 +1618,7 @@ mod tests {
             let ended = view.plays.iter().take(k as usize).filter(|p| p.events().unwrap().iter().any(|e| e.body_as_plate_appearance_ended().is_some())).count();
             let pa: usize = b.teams.iter().map(|t| t.totals.pa as usize).sum();
             assert_eq!(pa, ended, "through {k} pitches");
-            assert_eq!(b.teams[0].n_lines, 9, "the lineups are there before a pitch");
+            assert!(b.teams[0].n_lines >= 9, "the lineups are there before a pitch");
             assert_eq!(b.is_final == 1, k as usize >= view.plays.len());
         }
         unsafe { bb_game_free(g) };

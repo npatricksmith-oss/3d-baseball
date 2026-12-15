@@ -1,6 +1,6 @@
 # Rules Specification
 
-**Last updated:** 2026-11-13
+**Last updated:** 2026-12-15
 **Status:** Draft v1. Gates milestone M4 (walking-skeleton game). M5 additions and substitution rules (M6) are specified here too so the state machine is designed for them from the start.
 **Parent:** [PLAN.md](../PLAN.md) §9 · **Siblings:** [physics-spec.md](physics-spec.md), [agent-models.md](agent-models.md), [data-formats.md](data-formats.md), [calibration-targets.md](calibration-targets.md)
 
@@ -329,6 +329,11 @@ Designed fully in M5. Fixed now:
 
 ## 9. Substitutions and Lineups
 
+**Build state (2026-12-15, M6 sim side).** Built in `bb_rules::subs` (legality, the three-batter minimum, the DH rule, `Substitution` events), applied in the game by `bb_game::bench` and logged in the event log; the scorer reads them (§10.6–§10.7). The AI manager (`bb_game::manager`, agent-models §7) makes every substitution today; the command API (data-formats §6) and the legal-command set in `ViewState` are not built yet. Two interim choices [C]:
+
+- **Ids.** A substitute takes over the agent ids of the batting slot and the position he enters (data-formats §2.1 still describes fresh roster-slot ids). A pinch runner therefore stands on the base under the same id, and the engine's bases and batting order need no change. Each `Substitution` event names the player behind those ids from then on; readers map ids to players through the roster in the header and these events.
+- **Logging.** A batch made at a decision point is written at the start of the next pitch's play record, before `PitchReleased` (not as a play of its own), so play indices and the RNG keys of games without substitutions are unchanged.
+
 ### 9.1 Lineup validity (pregame and after every substitution batch)
 
 - Nine batting slots. With the DH active, one slot holds the **DH** and the pitcher does not bat (universal DH, D10).
@@ -488,10 +493,11 @@ Credited for each run that scores because of the batter's PA: a hit, a sacrifice
 - The reconstruction places the "would-be" outs using `ScorerEvidence` from §10.2–10.3; the standard OBR heuristics decide runner advancement in the reconstruction (no physics re-simulation).
 - **Inherited runners:** each runner on base keeps `responsible_pitcher`, the pitcher who allowed them to reach. Runs are charged to that pitcher. On a fielder's choice that retires a runner and puts the batter on base, the new runner inherits the retired runner's responsible pitcher [S: OBR 9.16(g)].
 - A relief pitcher's earned runs use their own reconstruction: errors before they entered do not count in their favor for the outs they would have had [S: OBR 9.16(i)].
+- **Built (2026-12-15):** `bb_stats::box_score` charges each run to the runner's responsible pitcher (inherited runners, the fielder's-choice rule 9.16(g)), the mid-PA walk to the pitcher who left in a hitter's count (9.16(h)) and the strikeout to the batter who left with two strikes (9.15(b)). Earned runs equal runs until the scorer charges errors (A17).
 
 ### 10.7 Win, loss, save, hold [S: OBR 9.17, 9.19]
 
-Standard rules: the **winning pitcher** is the pitcher of record when their team took the lead for good, except a starter must pitch at least 5 innings (4 in a game of 5 innings) and otherwise the scorer chooses the most effective reliever [v1: the reliever with the most outs recorded among those after the starter, ties to the earliest]. **Loss** to the pitcher charged with the go-ahead run that the team never recovers. **Save** per OBR 9.19 (finishes a win, not the winner, at least ⅓ inning, and one of: lead ≤ 3 runs and ≥ 1 inning; tying run on base, at bat, or on deck; ≥ 3 innings). **Hold** (unofficial): a save-situation reliever who leaves with the lead intact and records at least one out.
+Standard rules: the **winning pitcher** is the pitcher of record when their team took the lead for good, except a starter must pitch at least 5 innings (4 in a game of 5 innings) and otherwise the scorer chooses the most effective reliever [v1: the reliever with the most outs recorded among those after the starter, ties to the earliest]. **Loss** to the pitcher charged with the go-ahead run that the team never recovers. **Save** per OBR 9.19 (finishes a win, not the winner, at least ⅓ inning, and one of: lead ≤ 3 runs and ≥ 1 inning; tying run on base, at bat, or on deck; ≥ 3 innings). **Hold** (unofficial): a save-situation reliever who leaves with the lead intact and records at least one out. **Built (2026-12-15)** in `bb_stats` (`PitcherLine::decision`, `hold`); the league's season lines take the wins and losses (saves and holds are in the box score only for now).
 
 ---
 
@@ -643,7 +649,7 @@ With physics and agents connected, `sim-cli game` runs assert after every play t
 | :--- | :--- |
 | **M4** | §4 (all, IBB command included); §5 except out-of-base-path; §6; §7 except balk and catcher's interference; §9.1 lineup validity; §10 hits/errors/FC, WP/PB, RBI, earned runs, W/L/S; §11; §12 corpus ≥ 150 |
 | **M5** | Infield fly [S: OBR definition; declared when a fair fly, not a line drive or bunt, can be caught with ordinary effort by an infielder with runners on 1st and 2nd or bases loaded, fewer than two outs; judged from the batted-ball atlas at the moment of apex]; steals, pickoffs, balks (§8); out of base path; bunts (foul bunt with two strikes, sacrifice scoring); catcher's interference (bat contacts catcher's glove capsule); basic obstruction (fielder without the ball contacting a runner's path: runner awarded the base they would have reached, v1 = next base) |
-| **M6** | §9.2–9.6 substitutions, D17, mound visits, mid-PA charging, legal-command set in `ViewState` |
+| **M6** | §9.2–9.6 substitutions, D17, mound visits, mid-PA charging, legal-command set in `ViewState`. Built 2026-12-15: §9.1–§9.5 and the scorer's side (§10.6–§10.7). Not yet: mound visits, the command API and the legal-command set |
 | **Deferred** | Other appeals (missed bases, batting out of order), manager challenges, pitch clock (pacing is presentation, PLAN §9), runner's lane interference, spectator interference, ejections, protests, suspended games, two-way players, DH-loss substitutions, human-umpire mode |
 
 ---

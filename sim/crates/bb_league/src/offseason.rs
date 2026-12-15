@@ -813,6 +813,8 @@ impl League {
         self.wins = vec![vec![0; teams]; teams];
         self.stats = Stats::default();
         self.post = Stats::default();
+        // Winter rest: every arm starts the season fresh (league-spec §3.3).
+        self.arms.clear();
         self.playoffs = None;
         self.day_logs.clear();
         self.trades.clear();
@@ -974,15 +976,15 @@ mod tests {
         assert!(l.farm.records.iter().all(|r| r.w + r.l == 6));
         assert!(l.farm.games.iter().all(|g| crate::farm::is_farm(g.game_id)));
         assert!(l.farm.stats.bat.keys().all(|id| !l.stats.bat.contains_key(id)), "a player batted at both levels with no move");
-        // Playing time: a regular at either level has a full share, a hitter who sat has
-        // none, a pitcher has the interim floor.
+        // Playing time: a regular at either level has a full share, a hitter on the bench has
+        // less than a regular (pinch hitting, M6), a pitcher has the interim floor.
         let shares = l.shares(&OffConfig::default());
         for (c, club) in l.clubs.iter().enumerate() {
             for id in l.lineups[c].order.iter().chain(&l.farm.lineups[c].order).filter(|id| !l.people[*id].player.role.is_pitcher()) {
                 assert!(shares[id] > 0.9, "regular {id}: {}", shares[id]);
             }
             let sat: Vec<&PlayerId> = club.iter().filter(|id| !l.people[*id].player.role.is_pitcher() && !l.lineups[c].order.contains(id) && !l.farm.lineups[c].order.contains(id)).collect();
-            assert!(!sat.is_empty() && sat.iter().all(|id| shares[*id] == 0.0));
+            assert!(!sat.is_empty() && sat.iter().all(|id| shares[*id] < 0.9), "{:?}", sat.iter().map(|id| shares[*id]).collect::<Vec<_>>());
             assert!(club.iter().filter(|id| l.people[*id].player.role.is_pitcher()).all(|id| shares[id] == 1.0));
         }
         // Money: a rookie who was on an active 26 on a game day has a running clock; one who

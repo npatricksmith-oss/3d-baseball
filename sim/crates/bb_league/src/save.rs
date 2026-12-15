@@ -909,6 +909,7 @@ impl Save {
             hall: Vec::new(),
             alumni: BTreeMap::new(),
             honor_cfg: crate::honors::HonorConfig::default(),
+            arms: BTreeMap::new(),
         };
         read_honors(&conn, &mut league)?;
         for row in conn.prepare("SELECT summary FROM season_history ORDER BY season")?.query_map([], |r| r.get::<_, Vec<u8>>(0))? {

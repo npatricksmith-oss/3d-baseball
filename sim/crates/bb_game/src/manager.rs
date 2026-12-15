@@ -75,6 +75,8 @@ pub const MAX_DAYS_IN_ROW: u8 = 3;
 pub const TIRED_YESTERDAY: u16 = 30;
 /// …or while he still carries this share of his stamina from earlier days [E].
 pub const MAX_CARRY: f64 = 0.5;
+/// Past this fatigue the manager takes any reliever left, rested or not, in any role [E].
+pub const EMERGENCY_FATIGUE: f64 = 1.2;
 /// A pinch hitter's `BatSpeed` must beat the batter's by this much, m/s [E] (about one
 /// population σ).
 pub const PH_EDGE_MPS: f64 = 1.5;
@@ -209,8 +211,11 @@ pub fn choose_reliever(g: &Game, side: usize) -> Option<PlayerId> {
             }
         })
         .or_else(|| {
-            if inning >= 10 {
-                avail.first().map(|x| x.0)
+            // Extra innings, or a pitcher past `EMERGENCY_FATIGUE`: anyone left in the pen,
+            // rested or not.
+            if inning >= 10 || g.staffs[side].arm.fatigue() >= EMERGENCY_FATIGUE {
+                let l = &g.st.lineups.as_ref().expect("lineups").sides[side];
+                g.staffs[side].members.iter().filter(|m| matches!(m.job, Job::Pen(_)) && l.available.contains(&m.spec.who.player_id)).map(|m| m.spec.who.player_id).next()
             } else {
                 None
             }

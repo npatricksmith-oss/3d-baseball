@@ -272,7 +272,7 @@ mod tests {
             let slot = t.fielders[0].who.batting_order;
             t.fielders[0].who.batting_order = 0;
             let mut dh = t.fielders[2].clone();
-            dh.who = Player { player_id: 100 + side as u32, given: "Dee", family: if side == 0 { "Aitch" } else { "Hitter" }, number: 99, position: 10, batting_order: slot, ..dh.who };
+            dh.who = Player { player_id: 900 + side as u32, given: "Dee", family: if side == 0 { "Aitch" } else { "Hitter" }, number: 99, position: 10, batting_order: slot, ..dh.who };
             t.dh = Some(dh);
         }
         assert_eq!(spec.check(), Ok(()));
@@ -286,12 +286,14 @@ mod tests {
         assert!(r.complete && r.warnings.is_empty());
         let b = bb_stats::box_score(&r.log).unwrap();
         for side in 0..2 {
-            assert_eq!(b.batting[side].len(), 9);
+            // The nine starters, and any pinch hitters or runners after them in their slots.
+            assert!(b.batting[side].len() >= 9 && b.batting[side].iter().filter(|l| l.position <= 10).count() >= 9);
             assert!(b.batting[side].iter().all(|l| l.position != 1), "the pitcher has a batting line");
             let dh = b.batting[side].iter().find(|l| l.position == 10).expect("the DH bats");
-            assert!(dh.pa >= 3 && dh.player_id == 100 + side as u32);
-            assert_eq!(b.pitching[side].len(), 1);
-            assert!(!b.pitching[side][0].name.is_empty() && b.pitching[side][0].player_id != 0);
+            assert!(dh.pa >= 3 && dh.player_id == 900 + side as u32);
+            // The starter first, then any relievers, each with his name.
+            assert!(b.pitching[side][0].starter);
+            assert!(b.pitching[side].iter().all(|l| !l.name.is_empty() && l.player_id != 0));
         }
     }
 
