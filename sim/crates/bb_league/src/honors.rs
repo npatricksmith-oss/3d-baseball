@@ -179,13 +179,18 @@ pub fn fielding_from_log(bytes: &[u8]) -> Result<Vec<(PlayerId, FieldStat)>, Log
     let mut batting = 0usize;
     for play in &v.plays {
         let Some(events) = play.events() else { continue };
-        let (mut in_play, mut out, mut handler) = (false, false, None);
+        // The side in the field is the one in the field when the ball enters play: the play
+        // that ends an inning also carries the next half-inning's start.
+        let (mut in_play, mut out, mut handler, mut side) = (false, false, None, 0usize);
         for e in events.iter() {
             match e.body_type() {
                 EventBody::HalfInningStarted => batting = if e.body_as_half_inning_started().unwrap().half() == ev::HalfInning::Top { 0 } else { 1 },
                 EventBody::BattedBallRuling => {
                     let r = e.body_as_batted_ball_ruling().unwrap();
-                    in_play |= r.fair_foul() == ev::FairFoul::Fair || r.caught();
+                    if !in_play && (r.fair_foul() == ev::FairFoul::Fair || r.caught()) {
+                        in_play = true;
+                        side = 1 - batting;
+                    }
                 }
                 EventBody::RunnerOut => out |= e.body_as_runner_out().unwrap().kind() != ev::OutKind::Strikeout,
                 EventBody::ScorerEvidence => {
@@ -200,7 +205,6 @@ pub fn fielding_from_log(bytes: &[u8]) -> Result<Vec<(PlayerId, FieldStat)>, Log
         if !in_play {
             continue;
         }
-        let side = 1 - batting;
         chances[side] += 1;
         if let Some(who) = handler.and_then(fielder).filter(|who| out && who.0 == side) {
             *plays.entry(who).or_default() += 1;
@@ -594,14 +598,31 @@ mod tests {
         assert_eq!(lines.len(), 18);
         let b = bb_stats::box_score(&r.log).unwrap();
         for (side, club) in [1usize, 0].into_iter().enumerate() {
-            // `side` bats; `club` is in the field.
+            // `club` is in the field while the other club (the away club is club 0) bats.
             let own: Vec<&(PlayerId, FieldStat)> = lines.iter().filter(|(id, _)| l.lineups[club].field.contains(id) || l.lineups[club].rotation.contains(id)).collect();
             assert_eq!(own.len(), 9);
             let chances = own[0].1.chances;
             assert!(own.iter().all(|(_, f)| f.g == 1 && f.chances == chances));
             let plays: u32 = own.iter().map(|(_, f)| f.plays).sum();
-            let outs_in_play = b.outs_by_half.iter().skip(1 - side).step_by(2).sum::<u32>() - b.teams[1 - side].k;
+            let outs_in_play = b.outs_by_half.iter().skip(1 - club).step_by(2).sum::<u32>() - b.teams[1 - club].k;
             assert!(chances >= plays && plays >= 10 && plays <= outs_in_play, "club {club}: {plays} plays on {chances} balls in play, {outs_in_play} outs not by strikeout");
         }
+    }
+
+    /// An out that ends an inning is a play of the side in the field, though the next
+    /// half-inning starts in the same play (review finding 2): in game 100001 of league
+    /// (3, 2, 3) the fielders made 31 plays, and the lines credited only 22.
+    #[test]
+    fn plays_that_end_an_inning_are_counted() {
+        let mut l = League::new(3, 2, 3).unwrap();
+        assert!(l.play_day(1).unwrap());
+        let (_, log) = l.day_logs.iter().find(|(id, _)| *id == 100_001).expect("game 100001 was played day 1");
+        let lines = fielding_from_log(log).unwrap();
+        let plays: u32 = lines.iter().map(|(_, f)| f.plays).sum();
+        assert_eq!(plays, 31);
+        // Outs on balls in play can only be more than the plays credited.
+        let b = bb_stats::box_score(log).unwrap();
+        let outs_in_play = b.outs_by_half.iter().sum::<u32>() - b.teams[0].k - b.teams[1].k;
+        assert!(plays <= outs_in_play, "{plays} plays, {outs_in_play} outs not by strikeout");
     }
 }
