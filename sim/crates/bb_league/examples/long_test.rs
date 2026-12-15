@@ -258,6 +258,7 @@ fn main() {
         for o in outs {
             *by_day.entry(o.day).or_default() += 1;
             if o.pitches > 130 {
+                println!("    heavy outing: {} day {} {} pitches {}", l.people[id].player.full_name(), o.day, o.pitches, if bb_league::schedule::is_farm(o.game_id) { "(farm game)" } else if bb_league::schedule::is_playoff(o.game_id) { "(playoff)" } else { "(league)" });
                 heavy.push((*id, o.day, o.pitches));
             }
         }
