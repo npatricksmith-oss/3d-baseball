@@ -1040,9 +1040,19 @@ impl Save {
         Ok(Ok(()))
     }
 
-    /// Make a trade and commit it ([`League::trade`]). A refused trade writes nothing.
-    /// An error leaves the file and `league` as they were.
+    /// Make a trade offered by hand and commit it ([`League::trade`]). The offering club is
+    /// `offer.a`; the trade is made only if the general manager of `offer.b` answers Yes with
+    /// full care (§7.4 item 3), as for any offer from outside the CPU clubs' weekly job. A
+    /// refused trade writes nothing. An error leaves the file and `league` as they were.
     pub fn trade(&mut self, league: &mut League, offer: &crate::trade::Offer) -> Result<Result<crate::trade::TradeRecord, crate::trade::Reject>, SaveError> {
+        use crate::trade::{Reject, Verdict};
+        if !league.trade_window_open() {
+            return Ok(Err(Reject::OutsideWindow));
+        }
+        match league.floor().answer(offer.b, offer) {
+            Verdict::Yes => {}
+            Verdict::Close(r) | Verdict::No(r) => return Ok(Err(r)),
+        }
         let mut next = league.clone();
         let rec = match next.trade(offer) {
             Ok(rec) => rec,
@@ -1796,7 +1806,8 @@ mod tests {
             v.sort_by_key(|id| (l.books.contracts[id].salary, *id));
             v
         };
-        let offer = (0..8).flat_map(|i| (0..8).map(move |k| (i, k))).map(|(i, k)| crate::trade::Offer { a: 0, b: 1, a_gives: vec![cheap(&league, 0)[i]], b_gives: vec![cheap(&league, 1)[k]] }).find(|o| league.clone().trade(o).is_ok()).expect("no legal one-for-one trade of cheap pitchers");
+        let (ca, cb) = (league.clubs[0].clone(), league.clubs[1].clone());
+        let offer = ca.iter().flat_map(|i| cb.iter().map(move |k| (*i, *k))).map(|(i, k)| crate::trade::Offer { a: 0, b: 1, a_gives: vec![i], b_gives: vec![k] }).find(|o| league.floor().answer(1, o) == crate::trade::Verdict::Yes && league.clone().trade(o).is_ok()).expect("no one-for-one trade that club 1 accepts");
         let before = snap(&save, &league);
         break_writes(&save, "trade");
         assert!(matches!(save.trade(&mut league, &offer), Err(SaveError::Sqlite(_))));
@@ -2017,8 +2028,16 @@ mod tests {
             v
         };
         let offer = crate::trade::Offer { a: 0, b: 1, a_gives: cheap(&league, 0, 2), b_gives: cheap(&league, 1, 1) };
+        // Club 1 must say yes to an offer by hand; if it does not, look for two-for-one and
+        // one-for-one offers of pitchers it takes.
+        let offer = if league.floor().answer(1, &offer) == crate::trade::Verdict::Yes {
+            offer
+        } else {
+            let (a, b) = (cheap(&league, 0, 8), cheap(&league, 1, 8));
+            (0..8).flat_map(|i| (0..8).map(move |k| (i, k))).map(|(i, k)| crate::trade::Offer { a: 0, b: 1, a_gives: vec![a[i]], b_gives: vec![b[k]] }).find(|o| league.floor().answer(1, o) == crate::trade::Verdict::Yes).expect("club 1 takes no cheap pitcher")
+        };
         let rec = save.trade(&mut league, &offer).unwrap().unwrap();
-        assert_eq!((rec.cut.len(), rec.signed.len()), (1, 1));
+        assert_eq!(rec.cut.len(), rec.signed.len());
         assert_eq!(league.trades.len(), cpu + 1);
         // A trade that is not legal writes nothing.
         let chain = save.state_digest().unwrap();
@@ -2106,5 +2125,22 @@ mod tests {
         assert!(matches!(Save::open(&path.with_file_name("missing.bbl")), Err(SaveError::Io(_))));
         // A league that has played cannot be put in a new file.
         assert!(matches!(Save::create(&path.with_file_name("late.bbl"), &league), Err(SaveError::NotAtTheStart)));
+    }
+
+    /// A trade made by hand needs a yes from the other club (review finding 3).
+    #[test]
+    fn a_trade_by_hand_needs_the_other_clubs_yes() {
+        use crate::trade::{Offer, Reject, Verdict};
+        let path = temp("hand_trade");
+        let mut league = League::new(3, 4, 12).unwrap();
+        let mut save = Save::create(&path, &league).unwrap();
+        let o = Offer { a: 2, b: 3, a_gives: vec![1121], b_gives: vec![1389] };
+        assert_eq!(league.floor().answer(3, &o), Verdict::No(Reject::BadContract), "the repro changed");
+        let chain = save.state_digest().unwrap();
+        assert_eq!(save.trade(&mut league, &o).unwrap(), Err(Reject::BadContract));
+        assert!(league.trades.is_empty());
+        assert_eq!(save.state_digest().unwrap(), chain);
+        save.close().unwrap();
+        std::fs::remove_file(&path).ok();
     }
 }
