@@ -298,7 +298,7 @@ The starting league is the year after a history nobody watched, built with the s
 ### 6.3 Rookie deals (L8)
 
 1. A drafted player signs automatically at the minimum salary.
-2. **His 3 contract years start at his big-league debut:** the first game day he is on the active 26. The debut season is year 1 in full, whatever the date. Years 2 and 3 follow.
+2. **His 3 contract years start at his big-league debut:** the first game day he is on the active 26 **of a club that plays a big-league game that day** (a club's off day and a farm game do not count; a playoff game does; issue #23, item 6). The debut season is year 1 in full, whatever the date. Years 2 and 3 follow.
 3. Before debut he is paid the minimum and no clock runs (`clock_start_season` on the contract is empty). The unclocked deal is one year long and renews at the minimum each season until he debuts. If he is cut before debut, dead money is half of that one year. After year 3 he goes to O3, then the market.
 4. **Guard (L22):** if he has not debuted, his clock starts by itself at the start of his 4th season in the organization (counting his draft season as season 1), whether or not he is on the active 26.
 
@@ -319,7 +319,7 @@ The starting league is the year after a history nobody watched, built with the s
 1. About 150 to 200 players reach the market each winter. Each shows an ask and a maximum length.
 2. **Five rounds.** Every club may offer. At the end of a round, players are resolved in order of public Value rank. A player takes the acceptable offer with the most total money (salary x years). Ties go to the higher salary, then his trait preference, then `TieBreak`. An offer is acceptable if it meets his ask for that club. An offer from a club that no longer has cap room or a contract slot is void.
 3. A player unsigned at a round's end lowers his ask 10% [E].
-4. After round 5, unsigned players stay in the pool. Any club can sign one at his last ask, with no bidding. One unsigned for a full season retires.
+4. After round 5, unsigned players stay in the pool. Any club can sign one at his last ask, with no bidding. One unsigned for a full season retires. A player a trade cuts during the season has not been unsigned for a full season: he stays in the pool, takes part in free agency that winter, and retires only if he is still unsigned a whole season later (issue #23, item 4; `League::pool_since`).
 6. **Traits** (fixed at creation; each changes the club-specific ask by 10% [E]):
    1. **Winner:** 10% less from a club that won 55% or more last season, 10% more from one at 45% or less.
    2. **Loyal:** 10% less from his own club.
@@ -438,7 +438,7 @@ No table holds a wall-clock value or a build stamp except `meta`, `schema_migrat
 5. `player_attr`, `player_attr_year`: current true attributes; values at each season's end.
 6. `player_load`: fatigue state and cumulative physical load.
 7. `contract`, `dead_money`: salary, years, rookie clock; cap charges from cuts.
-8. `roster_slot`, `team_orders`: active, farm or pool, recall day; lineups, rotation, roles.
+8. `roster_slot`, `team_orders`: active, farm or pool, recall day (for a pool player, the league day he entered the pool in this season, NULL if he has been there since before opening day); lineups, rotation, roles.
 9. `transaction`: append-only log of every move.
 10. `trade_offer`, `trade_item`, `draft_class`, `draft_pick`, `fa_offer`: work in progress and history.
 11. `schedule_series`, `schedule_game`: the fixed schedule, both levels.
@@ -497,7 +497,7 @@ League state is a function of the seed and the owner's actions, with no wall-clo
 ### 9.10 Backups and export
 
 1. **Backup:** close the program and copy the `.bbl`, or use Save as. Copying an open file misses the WAL.
-2. **Verify:** `league verify <file>` runs `integrity_check` and `foreign_key_check`, checks logs against footer digests and the digest chain, and compares rebuilt caches.
+2. **Verify:** `league verify <file>` runs `integrity_check` and `foreign_key_check`, checks logs against footer digests and the digest chain, and compares rebuilt caches. It also checks the books from the tables alone: every club player has a contract, no one else has one, and each club's payroll with dead money is under the cap in every season. Every commit (a day, a trade, a roster move, an offseason) first checks the stored seals and writes nothing if a sealed table was changed outside the program (issue #23, item 11). The fog's numbers are stored in `league_config` (`fog_*`, item 7), and trades made before a save is created are written with it (item 10).
 3. **Export:** `league export --season N --table batting|pitching|games|transactions|players` writes CSV, and Parquet where the analysis feature is on (PLAN §3.1). `league export-log --game-id G` writes one `.bbev` file (data-formats §4.1). Export never alters a save.
 
 ### 9.11 Expected size [E] (L17)
@@ -699,7 +699,7 @@ Module `trade`. Save table `trade`.
 4. **The three aids (7.4 item 3).** The verdict (Yes, Close, No) with one sentence; "What would it take?" (the player of yours worth the least to you that makes it a yes, or none); "Shop Player" (up to four real offers, each one a trade the other club says yes to).
 5. **Rejection reasons (7.4 item 4).** Not enough value, no cap room, no roster place, role shape, already deep at that position, bad contract, outside the window.
 6. **CPU clubs trade with each other (7.4 item 6).** Once a week from before opening day to the deadline (day 138 of 185, the same share in a small league). A club weighs at most three ideas: the players it can best do without. A club makes at most one trade a week. The trade must be a yes for both clubs.
-7. **Save.** A trade is one transaction: the two rosters, the lineups, the contracts, the dead money and one row in `trade`. Trades are in the full-state digest and the league digest. `Save::trade` makes a trade by hand (for Nathan's screen later).
+7. **Save.** A trade is one transaction: the two rosters, the lineups, the contracts, the dead money and one row in `trade`. Trades are in the full-state digest and the league digest. `Save::trade` makes a trade by hand (for Nathan's screen later): it is made only if the club offered to (`offer.b`) answers Yes with full care, so a trade by hand cannot force a trade that club refuses (issue #23, item 3). A trade rebuilds a club's active 26 from players who stay on the club and are eligible: a player sent down stays down ten league days after a trade too, and keeps those days when traded (item 5).
 
 B6 build rules [C], for the owner to confirm:
 
@@ -780,7 +780,7 @@ Module `honors`. Save tables `career_line`, `award`, `hall_of_fame` (sealed). Co
    - *A hitter:* batting runs by linear weights (single 0.47, double 0.78, triple 1.09, home run 1.40, walk or hit by pitch 0.33). The weight of an out is set each season so that the league's hitters sum to zero. He is compared with the average hitter of his own position, and gets 20 runs for each 600 plate appearances.
    - *A pitcher:* the league's runs for his outs, and a quarter more (a replacement pitcher), less the runs he allowed.
    - *A fielder:* a **play** is a ball in play (fair, or caught foul) that he was the first to handle and on which a runner was put out. The log has who handled each ball first. His fielding runs are 0.75 x (his plays less the plays an average fielder of his position makes on the same number of balls in play). In the season's score they count in part, by `balls in play / (balls in play + 1,400)`, because plays above the average are part luck (see the results). This is new data from the logs: `FieldStat` (games, balls in play, plays) in the season's stats.
-2. **Awards (L14), in each league,** decided at O1 of the offseason: Most Valuable Player (best score), Pitcher of the Year (best pitcher), Rookie of the Year (best score of a player with less than a quarter of a full big-league season before this one), and a Gold Glove at each of the nine positions (best fielding runs of a player with half of his club's games in the field; a pitcher, one tenth).
+2. **Awards (L14), in each league,** decided at O1 of the offseason: Most Valuable Player (best score), Pitcher of the Year (best pitcher), Rookie of the Year (best score of a player with less than a quarter of a full big-league season before this one), and a Gold Glove at each of the nine positions (best fielding runs at that position of a player with half of his club's games in the field **at that position**; a pitcher, one tenth). The position is the one played in the game logs, not the role the player was generated with, and the average a fielder is compared with is that of his position (issue #23, item 8). A play that ends an inning counts for the side in the field.
 3. **Career lines.** Each finished big-league season of each player is kept (batting, pitching and fielding numbers, his club at the end, his score). A reload does not read old logs for them.
 4. **Record book:** the best single seasons and careers (home runs, hits, runs batted in, batting average, wins, strikeouts, runs allowed per nine innings, score). A rate record needs a full season of playing time.
 5. **Hall of Fame.** A player who leaves the league goes in if his career score is at least the bar: 500 runs for 162-game seasons [C], in proportion for a shorter season. The names of all players who left stay in the save.

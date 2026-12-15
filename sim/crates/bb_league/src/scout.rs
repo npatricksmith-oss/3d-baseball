@@ -71,6 +71,32 @@ impl Exposure {
 }
 
 impl FogConfig {
+    /// Every number but `on`, named, for a save (as `f64` bits in an integer column).
+    pub fn numbers(&self) -> [(&'static str, f64); 11] {
+        [("fog_prospect", self.prospect), ("fog_farm", self.farm), ("fog_big", self.big), ("fog_veteran", self.veteran), ("fog_veteran_seasons", self.veteran_seasons), ("fog_own", self.own), ("fog_u_max", self.u_max), ("fog_potential_young", self.potential_young), ("fog_potential_peak", self.potential_peak), ("fog_pa_per_game", self.pa_per_game), ("fog_outs_per_game", self.outs_per_game)]
+    }
+
+    /// The config a save holds: `get` gives a number by its name; one a save does not have
+    /// (a save made before they were stored) is the default's.
+    pub fn from_numbers(on: bool, get: &dyn Fn(&str) -> Option<f64>) -> FogConfig {
+        let d = FogConfig::default();
+        let n = |key: &str, default: f64| get(key).unwrap_or(default);
+        FogConfig {
+            on,
+            prospect: n("fog_prospect", d.prospect),
+            farm: n("fog_farm", d.farm),
+            big: n("fog_big", d.big),
+            veteran: n("fog_veteran", d.veteran),
+            veteran_seasons: n("fog_veteran_seasons", d.veteran_seasons),
+            own: n("fog_own", d.own),
+            u_max: n("fog_u_max", d.u_max),
+            potential_young: n("fog_potential_young", d.potential_young),
+            potential_peak: n("fog_potential_peak", d.potential_peak),
+            pa_per_game: n("fog_pa_per_game", d.pa_per_game),
+            outs_per_game: n("fog_outs_per_game", d.outs_per_game),
+        }
+    }
+
     pub fn off() -> Self {
         Self { on: false, ..Self::default() }
     }

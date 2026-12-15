@@ -143,6 +143,18 @@ pub struct Stats {
     pub bat: BTreeMap<PlayerId, BatStat>,
     pub pit: BTreeMap<PlayerId, PitchStat>,
     pub field: BTreeMap<PlayerId, FieldStat>,
+    /// The same lines by the position he played (1 to 9): a Gold Glove goes by the position
+    /// played, not by the role the player was generated with. Not in the day digest: it is
+    /// made from the same logs as `field`.
+    pub field_at: BTreeMap<(PlayerId, u8), FieldStat>,
+}
+
+impl Stats {
+    /// Add one game's fielding line of `id` at `position`.
+    pub fn add_fielding(&mut self, id: PlayerId, position: u8, line: &FieldStat) {
+        self.field.entry(id).or_default().add(line);
+        self.field_at.entry((id, position)).or_default().add(line);
+    }
 }
 
 /// A club's record.
@@ -263,6 +275,10 @@ pub struct League {
     /// A player sent to the farm this season, and the first league day he may come back
     /// (league-spec §3.1 item 3).
     pub return_day: BTreeMap<PlayerId, u16>,
+    /// A pool player who entered the pool during this season, after opening day: the league
+    /// day he entered on. A pool player not listed has been unsigned the whole season, and
+    /// retires this winter (league-spec §5.4); the list is empty again each season.
+    pub pool_since: BTreeMap<PlayerId, u16>,
     /// The id the next new player gets. Ids are never used again.
     pub next_player_id: PlayerId,
     /// Games each club plays in a regular season (162, or fewer in a small league).
@@ -334,7 +350,7 @@ pub const MOST_CLUBS: u16 = 30;
 
 /// The batting, pitching and fielding lines of one game, read from its log (D9).
 /// `starters` and `runs` are away, home.
-pub type Lines = (Vec<(PlayerId, BatStat)>, [(PlayerId, PitchStat); 2], Vec<(PlayerId, FieldStat)>);
+pub type Lines = (Vec<(PlayerId, BatStat)>, [(PlayerId, PitchStat); 2], Vec<(PlayerId, u8, FieldStat)>);
 
 pub fn lines_from_log(log: &[u8], starters: [PlayerId; 2], runs: [u16; 2]) -> Result<Lines, bb_schema::log::LogError> {
     let b = bb_stats::box_score(log)?;
@@ -441,6 +457,7 @@ impl League {
             day_trades: Vec::new(),
             farm,
             return_day: BTreeMap::new(),
+            pool_since: BTreeMap::new(),
             seeds,
             season,
             teams,
@@ -529,8 +546,8 @@ impl League {
             for (id, line) in &pit {
                 self.farm.stats.pit.entry(*id).or_default().add(line);
             }
-            for (id, line) in &field {
-                self.farm.stats.field.entry(*id).or_default().add(line);
+            for (id, position, line) in &field {
+                self.farm.stats.add_fielding(*id, *position, line);
             }
             self.farm.games.push(g);
             return Ok(());
@@ -554,8 +571,8 @@ impl League {
         for (id, line) in &pit {
             stats.pit.entry(*id).or_default().add(line);
         }
-        for (id, line) in &field {
-            stats.field.entry(*id).or_default().add(line);
+        for (id, position, line) in &field {
+            stats.add_fielding(*id, *position, line);
         }
         self.games.push(g);
         Ok(())
@@ -610,23 +627,31 @@ impl League {
         self.whole(|l| l.regular_day(threads))
     }
 
+    /// A rookie on the active 26 of a club that plays today has made his debut: his three
+    /// contract years start with this season (league-spec §6.3 item 2). A club with no game
+    /// (an off day, or out of the playoffs) debuts nobody, and the playoffs count.
+    fn start_debut_clocks(&mut self, games: &[(u32, TeamId, TeamId)]) {
+        self.debuts.clear();
+        let playing: std::collections::BTreeSet<TeamId> = games.iter().filter(|g| !is_farm(g.0)).flat_map(|g| [g.1, g.2]).collect();
+        for c in playing {
+            for id in &self.active[c as usize] {
+                if let Some(k) = self.books.contracts.get_mut(id).filter(|k| k.unclocked()) {
+                    k.start_clock(self.season, &self.money);
+                    self.debuts.push(*id);
+                }
+            }
+        }
+    }
+
     fn regular_day(&mut self, threads: usize) -> Result<bool, DayError> {
         let day = self.day + 1;
         // Once a week up to the deadline the CPU clubs trade (league-spec §7.4 item 6).
         if self.day.is_multiple_of(self.trade_cfg.week_days.max(1)) && self.trade_window_open() {
             self.cpu_trades();
         }
-        // A rookie on an active 26 on a game day has made his debut: his three contract
-        // years start with this season (league-spec §6.3 item 2).
-        self.debuts.clear();
-        for id in self.active.iter().flatten() {
-            if let Some(c) = self.books.contracts.get_mut(id).filter(|c| c.unclocked()) {
-                c.start_clock(self.season, &self.money);
-                self.debuts.push(*id);
-            }
-        }
         // The day's big-league games, then its farm games: one batch, merged in id order.
         let games: Vec<(u32, TeamId, TeamId)> = self.schedule.games_on(day).iter().chain(self.farm.schedule.games_on(day)).map(|g| (g.game_id, g.away, g.home)).collect();
+        self.start_debut_clocks(&games);
         let jobs = self.jobs(day, &games, false);
         self.play(&jobs, threads)?;
         self.day = day;
@@ -810,6 +835,7 @@ impl League {
             games.push((game_id(self.season, n), away, home));
         }
         self.day += 1;
+        self.start_debut_clocks(&games);
         let jobs = self.jobs(self.day, &games, true);
         self.play(&jobs, threads)?;
         let n = self.games.len();
@@ -908,6 +934,9 @@ impl League {
         }
         self.encode_honors(&mut e);
         e.u8(self.fog.on as u8);
+        for (_, x) in self.fog.numbers() {
+            e.u64(x.to_bits());
+        }
         for (id, x) in &self.exposure {
             e.u32(*id);
             e.u32(x.farm);
@@ -1038,5 +1067,36 @@ mod tests {
         let a = l.standing_order(&[0, 1, 2, 3]);
         assert_eq!(a, l.standing_order(&[3, 2, 1, 0]));
         assert_eq!((a[0], a[3]), (1, 3));
+    }
+
+    /// A rookie's clock starts at his debut: a game of his club, on the day it is played
+    /// (review finding 6). Off days start nobody's clock, and the playoffs count.
+    #[test]
+    fn a_rookie_clock_starts_on_a_game_day_of_his_club_and_in_the_playoffs() {
+        let club_of = |l: &League, id: PlayerId| l.clubs.iter().position(|c| c.contains(&id)).unwrap() as TeamId;
+        // (1, 2, 12): promoted after day 9, the next days include an off day of his club.
+        let mut l = League::new(1, 2, 12).unwrap();
+        for _ in 0..9 {
+            assert!(l.play_day(1).unwrap());
+        }
+        let c = club_of(&l, 705);
+        assert!(l.books.contracts[&705].unclocked());
+        l.swap_levels(c, 705, 415).unwrap();
+        while l.books.contracts[&705].unclocked() {
+            let day = l.day + 1;
+            assert!(l.play_day(1).unwrap(), "his clock never started");
+            let plays = l.schedule.games_on(day).iter().any(|g| g.home == c || g.away == c);
+            assert_eq!(!l.books.contracts[&705].unclocked(), plays, "day {day}: the clock started on a day his club had no game");
+        }
+        assert_eq!(l.books.contracts[&705].clock_start, Some(1));
+        // (1, 2, 1): promoted after the only regular game, his debut is a playoff game.
+        let mut l = League::new(1, 2, 1).unwrap();
+        assert!(l.play_day(1).unwrap());
+        let c = club_of(&l, 705);
+        l.swap_levels(c, 705, 415).unwrap();
+        assert!(l.books.contracts[&705].unclocked());
+        l.play_playoffs(1).unwrap();
+        assert!(l.games.iter().any(|g| g.playoff));
+        assert!(!l.books.contracts[&705].unclocked(), "a playoff game was no debut");
     }
 }

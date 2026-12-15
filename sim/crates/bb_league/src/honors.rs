@@ -160,7 +160,7 @@ pub struct HallMember {
 /// The fielding lines of one game, read from its log: for each man in the field, the balls
 /// the other side put in play (fair, or caught foul) and the plays he made. A play is such a
 /// ball that he was the first to handle and on which a runner was put out.
-pub fn fielding_from_log(bytes: &[u8]) -> Result<Vec<(PlayerId, FieldStat)>, LogError> {
+pub fn fielding_from_log(bytes: &[u8]) -> Result<Vec<(PlayerId, u8, FieldStat)>, LogError> {
     let v = log::read(bytes)?;
     // Each side's men in the field: position (1 to 9), player. Sides: away, home.
     let mut fielders: [Vec<(u8, PlayerId)>; 2] = Default::default();
@@ -179,13 +179,18 @@ pub fn fielding_from_log(bytes: &[u8]) -> Result<Vec<(PlayerId, FieldStat)>, Log
     let mut batting = 0usize;
     for play in &v.plays {
         let Some(events) = play.events() else { continue };
-        let (mut in_play, mut out, mut handler) = (false, false, None);
+        // The side in the field is the one in the field when the ball enters play: the play
+        // that ends an inning also carries the next half-inning's start.
+        let (mut in_play, mut out, mut handler, mut side) = (false, false, None, 0usize);
         for e in events.iter() {
             match e.body_type() {
                 EventBody::HalfInningStarted => batting = if e.body_as_half_inning_started().unwrap().half() == ev::HalfInning::Top { 0 } else { 1 },
                 EventBody::BattedBallRuling => {
                     let r = e.body_as_batted_ball_ruling().unwrap();
-                    in_play |= r.fair_foul() == ev::FairFoul::Fair || r.caught();
+                    if !in_play && (r.fair_foul() == ev::FairFoul::Fair || r.caught()) {
+                        in_play = true;
+                        side = 1 - batting;
+                    }
                 }
                 EventBody::RunnerOut => out |= e.body_as_runner_out().unwrap().kind() != ev::OutKind::Strikeout,
                 EventBody::ScorerEvidence => {
@@ -200,33 +205,40 @@ pub fn fielding_from_log(bytes: &[u8]) -> Result<Vec<(PlayerId, FieldStat)>, Log
         if !in_play {
             continue;
         }
-        let side = 1 - batting;
         chances[side] += 1;
         if let Some(who) = handler.and_then(fielder).filter(|who| out && who.0 == side) {
             *plays.entry(who).or_default() += 1;
         }
     }
-    Ok((0..2).flat_map(|side| fielders[side].iter().map(move |f| (side, *f))).map(|(side, (position, player))| (player, FieldStat { g: 1, chances: chances[side], plays: plays.get(&(side, position)).copied().unwrap_or(0) })).collect())
+    Ok((0..2).flat_map(|side| fielders[side].iter().map(move |f| (side, *f))).map(|(side, (position, player))| (player, position, FieldStat { g: 1, chances: chances[side], plays: plays.get(&(side, position)).copied().unwrap_or(0) })).collect())
 }
 
-/// Each fielder's runs above the average fielder of his role, for a season of `stats`.
-pub fn fielding_runs(stats: &Stats, role_of: &dyn Fn(PlayerId) -> Option<Role>, cfg: &HonorConfig) -> BTreeMap<PlayerId, f64> {
-    let mut at_role = [(0u64, 0u64); ROLE_COUNT];
-    for (id, f) in &stats.field {
-        if let Some(r) = role_of(*id) {
-            at_role[r.index()].0 += f.plays as u64;
-            at_role[r.index()].1 += f.chances as u64;
-        }
+/// Each fielder's runs above the average fielder of the position he played, for each
+/// position he played in a season of `stats`.
+pub fn fielding_runs_at(stats: &Stats, cfg: &HonorConfig) -> BTreeMap<(PlayerId, u8), f64> {
+    let mut at_position = [(0u64, 0u64); 10];
+    for ((_, position), f) in &stats.field_at {
+        at_position[*position as usize % 10].0 += f.plays as u64;
+        at_position[*position as usize % 10].1 += f.chances as u64;
     }
     stats
-        .field
+        .field_at
         .iter()
-        .filter_map(|(id, f)| {
-            let (plays, chances) = at_role[role_of(*id)?.index()];
+        .map(|((id, position), f)| {
+            let (plays, chances) = at_position[*position as usize % 10];
             let rate = if chances > 0 { plays as f64 / chances as f64 } else { 0.0 };
-            Some((*id, cfg.play_runs * (f.plays as f64 - rate * f.chances as f64)))
+            ((*id, *position), cfg.play_runs * (f.plays as f64 - rate * f.chances as f64))
         })
         .collect()
+}
+
+/// Each fielder's runs above the average fielder at the positions he played.
+pub fn fielding_runs(stats: &Stats, cfg: &HonorConfig) -> BTreeMap<PlayerId, f64> {
+    let mut out = BTreeMap::new();
+    for ((id, _), runs) in fielding_runs_at(stats, cfg) {
+        *out.entry(id).or_insert(0.0) += runs;
+    }
+    out
 }
 
 /// Each player's score for a season of `stats`, in runs (module header). `role_of`: None for
@@ -254,7 +266,7 @@ pub fn scores(stats: &Stats, role_of: &dyn Fn(PlayerId) -> Option<Role>, cfg: &H
     for (id, p) in &stats.pit {
         *out.entry(*id).or_insert(0.0) += (1.0 + cfg.pitcher_replacement) * per_out * p.outs as f64 - p.runs as f64;
     }
-    for (id, runs) in fielding_runs(stats, role_of, cfg) {
+    for (id, runs) in fielding_runs(stats, cfg) {
         let chances = stats.field[&id].chances as f64;
         *out.entry(id).or_insert(0.0) += runs * chances / (chances + cfg.field_regress);
     }
@@ -271,7 +283,7 @@ fn tenths(x: f64) -> i32 {
 pub fn decide(season: i32, stats: &Stats, people: &BTreeMap<PlayerId, Person>, clubs: &[Vec<PlayerId>], league_of: &[u8], exposure: &BTreeMap<PlayerId, Exposure>, games: u32, cfg: &HonorConfig) -> (Vec<(PlayerId, SeasonLine)>, Vec<Award>) {
     let role_of = |id: PlayerId| people.get(&id).map(|p| p.player.role);
     let score = scores(stats, &role_of, cfg);
-    let gloves = fielding_runs(stats, &role_of, cfg);
+    let gloves = fielding_runs_at(stats, cfg);
     let club_of: BTreeMap<PlayerId, TeamId> = clubs.iter().enumerate().flat_map(|(t, c)| c.iter().map(move |id| (*id, t as TeamId))).collect();
     let lines: Vec<(PlayerId, SeasonLine)> = score
         .iter()
@@ -305,10 +317,10 @@ pub fn decide(season: i32, stats: &Stats, people: &BTreeMap<PlayerId, Person>, c
         }
         // A Gold Glove at each position: the pitchers' is one award for both pitcher roles.
         for role in Role::ALL.into_iter().filter(|r| *r != Role::RP) {
-            let glove = |id: PlayerId, l: &SeasonLine| {
-                let r = people[&id].player.role;
-                let need = games as f64 * if r.is_pitcher() { cfg.glove_games_pitcher } else { cfg.glove_games };
-                (r.position() == role.position() && l.field.g as f64 >= need).then(|| gloves.get(&id).copied().unwrap_or(0.0))
+            let glove = |id: PlayerId, _: &SeasonLine| {
+                let position = role.position();
+                let need = games as f64 * if position == 1 { cfg.glove_games_pitcher } else { cfg.glove_games };
+                stats.field_at.get(&(id, position)).filter(|f| f.g as f64 >= need).map(|_| gloves.get(&(id, position)).copied().unwrap_or(0.0))
             };
             if let Some((score, player, team)) = best(league, &glove) {
                 awards.push(Award { season, league, kind: AwardKind::GoldGlove, role, player, team, score });
@@ -521,10 +533,10 @@ mod tests {
         // Fielding: the two shortstops saw the same balls in play; the one who made more
         // plays is above the average of his position by as much as the other is below.
         let field = |plays: u32| FieldStat { g: 150, chances: 4000, plays };
-        stats.field.insert(1, field(520));
-        stats.field.insert(2, field(480));
-        stats.field.insert(3, field(100));
-        let runs = fielding_runs(&stats, &|id| roles.get(&id).copied(), &cfg);
+        for (id, plays) in [(1, 520), (2, 480), (3, 100)] {
+            stats.add_fielding(id, roles[&id].position(), &field(plays));
+        }
+        let runs = fielding_runs(&stats, &cfg);
         assert!((runs[&1] - 0.75 * 20.0).abs() < 1e-9 && (runs[&1] + runs[&2]).abs() < 1e-9 && runs[&3].abs() < 1e-9, "{runs:?}");
         let with_gloves = scores(&stats, &|id| roles.get(&id).copied(), &cfg);
         // In the score the fielding runs count in part (4,000 balls in play: 4000/5400).
@@ -562,10 +574,10 @@ mod tests {
             let k = *id % 17;
             if l.people[id].player.role.is_pitcher() {
                 stats.pit.insert(*id, PitchStat { g: 20, outs: 300, runs: 30 + k, ..Default::default() });
-                stats.field.insert(*id, FieldStat { g: 20, chances: 300, plays: 10 + k % 5 });
+                stats.add_fielding(*id, l.people[id].player.role.position(), &FieldStat { g: 20, chances: 300, plays: 10 + k % 5 });
             } else {
                 stats.bat.insert(*id, bat(300, 60 + k, 12, 5 + k % 7, 25));
-                stats.field.insert(*id, FieldStat { g: 81, chances: 2000, plays: 150 + k });
+                stats.add_fielding(*id, l.people[id].player.role.position(), &FieldStat { g: 81, chances: 2000, plays: 150 + k });
             }
         }
         let league_of = [0u8, 0, 1, 1];
@@ -593,15 +605,57 @@ mod tests {
         let lines = fielding_from_log(&r.log).unwrap();
         assert_eq!(lines.len(), 18);
         let b = bb_stats::box_score(&r.log).unwrap();
-        for (side, club) in [1usize, 0].into_iter().enumerate() {
-            // `side` bats; `club` is in the field.
-            let own: Vec<&(PlayerId, FieldStat)> = lines.iter().filter(|(id, _)| l.lineups[club].field.contains(id) || l.lineups[club].rotation.contains(id)).collect();
+        for club in [1usize, 0] {
+            // `club` is in the field while the other club (the away club is club 0) bats.
+            let own: Vec<&(PlayerId, u8, FieldStat)> = lines.iter().filter(|(id, _, _)| l.lineups[club].field.contains(id) || l.lineups[club].rotation.contains(id)).collect();
             assert_eq!(own.len(), 9);
-            let chances = own[0].1.chances;
-            assert!(own.iter().all(|(_, f)| f.g == 1 && f.chances == chances));
-            let plays: u32 = own.iter().map(|(_, f)| f.plays).sum();
-            let outs_in_play = b.outs_by_half.iter().skip(1 - side).step_by(2).sum::<u32>() - b.teams[1 - side].k;
+            let chances = own[0].2.chances;
+            assert!(own.iter().all(|(_, _, f)| f.g == 1 && f.chances == chances));
+            let plays: u32 = own.iter().map(|(_, _, f)| f.plays).sum();
+            let outs_in_play = b.outs_by_half.iter().skip(1 - club).step_by(2).sum::<u32>() - b.teams[1 - club].k;
             assert!(chances >= plays && plays >= 10 && plays <= outs_in_play, "club {club}: {plays} plays on {chances} balls in play, {outs_in_play} outs not by strikeout");
+        }
+    }
+
+    /// An out that ends an inning is a play of the side in the field, though the next
+    /// half-inning starts in the same play (review finding 2): in game 100001 of league
+    /// (3, 2, 3) the fielders made 31 plays, and the lines credited only 22.
+    #[test]
+    fn plays_that_end_an_inning_are_counted() {
+        let mut l = League::new(3, 2, 3).unwrap();
+        assert!(l.play_day(1).unwrap());
+        let (_, log) = l.day_logs.iter().find(|(id, _)| *id == 100_001).expect("game 100001 was played day 1");
+        let lines = fielding_from_log(log).unwrap();
+        let plays: u32 = lines.iter().map(|(_, _, f)| f.plays).sum();
+        assert_eq!(plays, 31);
+        // Outs on balls in play can only be more than the plays credited.
+        let b = bb_stats::box_score(log).unwrap();
+        let outs_in_play = b.outs_by_half.iter().sum::<u32>() - b.teams[0].k - b.teams[1].k;
+        assert!(plays <= outs_in_play, "{plays} plays, {outs_in_play} outs not by strikeout");
+    }
+
+    /// A Gold Glove goes to a player at the position he played, not at the role he was
+    /// generated with (review finding 8): in league (1, 2, 1), with 430 and 461 promoted,
+    /// player 646 plays only center field and must not win the left-field glove.
+    #[test]
+    fn gold_gloves_go_by_the_position_played() {
+        let mut l = League::new(1, 2, 1).unwrap();
+        l.swap_levels(0, 430, 694).unwrap();
+        l.swap_levels(1, 461, 563).unwrap();
+        assert!(l.play_day(1).unwrap());
+        let league_of: Vec<u8> = l.teams.iter().map(|t| t.league).collect();
+        let (_, awards) = decide(1, &l.stats, &l.people, &l.clubs, &league_of, &BTreeMap::new(), 1, &HonorConfig::default());
+        let mut gloves = 0;
+        for a in awards.iter().filter(|a| a.kind == AwardKind::GoldGlove) {
+            gloves += 1;
+            let at = l.stats.field_at.get(&(a.player, a.role.position()));
+            assert!(at.is_some_and(|f| f.g > 0), "player {} won the {} glove without playing there: {:?}", a.player, a.title(), l.stats.field_at.iter().filter(|((id, _), _)| *id == a.player).collect::<Vec<_>>());
+        }
+        assert!(gloves > 0);
+        // The two ways of counting agree.
+        for (id, f) in &l.stats.field {
+            let sum: u32 = l.stats.field_at.iter().filter(|((p, _), _)| p == id).map(|(_, f)| f.plays).sum();
+            assert_eq!(sum, f.plays);
         }
     }
 }

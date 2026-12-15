@@ -84,11 +84,19 @@ pub fn score_play_with_options(play: ev::PlayRecord<'_>, outs_before: u32, optio
     let while_batter_short = |t: f64| first_touch.is_none_or(|ft| t < ft);
 
     // OBR 5.09(b)(9) with 9.05/9.06: a batter out for passing a preceding runner before the fly
-    // cleared the fence is out and is not credited with a home run; the runs that scored
-    // before the pass still count.
+    // cleared the fence is out and is not credited with a home run, but 9.06 credits him with
+    // a hit for the last base he legally touched before the pass (first only: a single). Passing
+    // before touching first earns no hit: an out. The runs that scored before the pass count.
+    // The bases come from the evidence's touches; without them the scorer cannot say.
     let batter_passed = outs.iter().any(|o| o.runner() == batter && o.kind() == ev::OutKind::Passing);
     let outcome = match pa.result() {
-        ev::PaResult::HomeRun if batter_passed => Outcome::Out,
+        ev::PaResult::HomeRun if batter_passed => match evidence.and_then(|e| e.touches()) {
+            None => Outcome::Undetermined,
+            Some(ts) => match ts.iter().filter(|t| t.runner() == batter && (1..=3).contains(&t.base())).map(|t| t.base()).max() {
+                Some(b) => Outcome::Hit(b),
+                None => Outcome::Out,
+            },
+        },
         ev::PaResult::Walk | ev::PaResult::IntentionalWalk => Outcome::Walk,
         ev::PaResult::HitByPitch => Outcome::HitByPitch,
         ev::PaResult::Strikeout => Outcome::Strikeout,
