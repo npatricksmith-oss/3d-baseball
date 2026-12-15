@@ -321,7 +321,9 @@ fn reach_chance(reach: f64, d: f64, toward: f64, side: f64) -> f64 {
         (phi((half - d) / toward) - phi((-half - d) / toward)).max(0.0)
     };
     let k = m::sqrt(3.0) * side;
-    (along(-k) + 4.0 * along(0.0) + along(k)) / 6.0
+    // The two outer points have the same chord (only e² enters). Keep the sum's order.
+    let outer = along(k);
+    (outer + 4.0 * along(0.0) + outer) / 6.0
 }
 
 /// The chance a runner gives a fielder's glove of getting to a point `d` m away when he expects
@@ -755,7 +757,7 @@ impl ContactLook {
         (to.normalized(), sp, sv)
     }
 
-    fn project(self, field: &Field, err: [f64; 4]) -> BallPath {
+    fn projection_start(self, err: [f64; 4]) -> (FlightEnv, BallState) {
         let env = reference_env();
         let (los, sp, sv) = self.scales(self.motion);
         let (mut r, v) = noisy_ball_motion(self.motion, los, sp, sv, err);
@@ -768,7 +770,12 @@ impl ContactLook {
         // the eight error points are this look's own errors, not a different curve).
         let w = self.axis.map_or(w, |axis| axis * w.norm());
         let (r, v) = on_or_above_ground((r, v), self.rolling, env.ball.radius);
-        believed_path(&env, field, BallState { r, v, w }, self.t, AGENT_DT, |_, _| (0.0, 0.0))
+        (env, BallState { r, v, w })
+    }
+
+    fn project(self, field: &Field, err: [f64; 4]) -> BallPath {
+        let (env, ball) = self.projection_start(err);
+        believed_path(&env, field, ball, self.t, AGENT_DT, |_, _| (0.0, 0.0))
     }
 }
 
@@ -2488,6 +2495,29 @@ struct Approach {
     unpaced: bool,
 }
 
+/// Everything that can change between a read and the first use of its landing
+/// uncertainty. A later look, movement or close-range replan must not change it.
+#[derive(Clone, Debug)]
+struct DoubtRead {
+    track: Track,
+    from: Vec3,
+    env: FlightEnv,
+    field: Field,
+    t: f64,
+    t_contact: f64,
+    landing: Vec3,
+}
+
+impl Fielder {
+    fn doubt(&self) -> f64 {
+        *self.doubt.get_or_init(|| {
+            self.doubt_read.as_ref().map_or(0.0, |r| {
+                Sim::landing_sigma(&r.env, &r.field, r.t, r.t_contact, &r.track, r.from, Some(r.landing))
+            })
+        })
+    }
+}
+
 #[derive(Clone, Debug)]
 struct Fielder {
     id: AgentId,
@@ -2519,11 +2549,10 @@ struct Fielder {
     /// Looks he has taken in this play, over all his tracks (the `FielderLook` sub-index).
     looks: u32,
     /// The σ of where his latest read has the ball coming down, along his line of sight to it
-    /// (his doubt; 0 without a track), and when it was worked out; and whether it came from a
-    /// track (a read before his first look has none).
-    doubt: f64,
+    /// (his doubt, 0 without a track). Compute only when needed for a call or a chase.
+    doubt: std::cell::OnceCell<f64>,
     doubt_at: f64,
-    doubt_tracked: bool,
+    doubt_read: Option<Box<DoubtRead>>,
     attempts: u32,
     blocked_until: f64,
     ready_at: f64,
@@ -4249,9 +4278,9 @@ fn run_gap(field: &Field, fd: &Fielder, goal: Vec3, t: f64, reach: f64) -> f64 {
         if reached || tt >= t - 1e-12 {
             return left - reach;
         }
-        return closed_gap(pos, vel, &fd.a, goal, t - tt, reach);
+        return closed_gap(pos, vel, &fd.a, goal, reach)(t - tt);
     }
-    closed_gap(fd.pos, fd.vel, &fd.a, goal, t, reach)
+    closed_gap(fd.pos, fd.vel, &fd.a, goal, reach)(t)
 }
 
 /// The walls in a fielder's movement step (agent-models §5.3): he sees the wall and never comes
@@ -4307,11 +4336,14 @@ fn step_short(field: &Field, fd: &Fielder, goal: Vec3, reach: f64, t: f64) -> (f
 /// Whether [`run_gap`] steps the movement for this run (and [`wall_delay`] adds nothing: the
 /// walls are in the step): within `STEP_REACH_M`, moving.
 fn stepped_reach(fd: &Fielder, goal: Vec3) -> bool {
-    m::hypot(goal.x - fd.pos.x, goal.y - fd.pos.y) < STEP_REACH_M && fd.vel.norm() > 1e-6
+    let (dx, dy) = (goal.x - fd.pos.x, goal.y - fd.pos.y);
+    dx.abs() < STEP_REACH_M && dy.abs() < STEP_REACH_M
+        && fd.vel.norm() > 1e-6 && m::hypot(dx, dy) < STEP_REACH_M
 }
 
 /// [`run_gap`]'s closed form, from a body at `pos` moving `vel` with abilities `a`.
-fn closed_gap(pos: Vec3, vel: Vec3, a: &FielderAttrs, goal: Vec3, t: f64, reach: f64) -> f64 {
+/// Resolve the motion in the goal's frame once for all trial times in a run-time search.
+fn closed_gap(pos: Vec3, vel: Vec3, a: &FielderAttrs, goal: Vec3, reach: f64) -> impl Fn(f64) -> f64 {
     let to = Vec3::new(goal.x - pos.x, goal.y - pos.y, 0.0);
     let d = to.norm();
     let (u, w) = if d < 1e-9 { (0.0, vel.norm()) } else {
@@ -4320,32 +4352,34 @@ fn closed_gap(pos: Vec3, vel: Vec3, a: &FielderAttrs, goal: Vec3, t: f64, reach:
     };
     let vmax = if d < 1e-9 { a.speed } else { a.speed - back_loss(a, pos, to * (1.0 / d)) };
     let (tau, a1) = (a.tau_a, a.a_lat);
-    if w < 1e-6 {
-        return d - reach - run_dist_from(t, u, vmax, tau);
-    }
     let speed = vel.norm();
-    if speed > 1e-6 && speed <= STOP_REVERSE_MPS && u < STOP_REVERSE_COS * speed {
-        let t_stop = speed / BRAKE;
-        if t <= t_stop {
-            let p = pos + vel * (t - 0.5 * BRAKE * t * t / speed);
-            return m::hypot(goal.x - p.x, goal.y - p.y) - reach;
+    move |t| {
+        if w < 1e-6 {
+            return d - reach - run_dist_from(t, u, vmax, tau);
         }
-        let p = pos + vel * (0.5 * t_stop);
-        return m::hypot(goal.x - p.x, goal.y - p.y) - reach - run_dist_from(t - t_stop, 0.0, vmax, tau);
+        if speed > 1e-6 && speed <= STOP_REVERSE_MPS && u < STOP_REVERSE_COS * speed {
+            let t_stop = speed / BRAKE;
+            if t <= t_stop {
+                let p = pos + vel * (t - 0.5 * BRAKE * t * t / speed);
+                return m::hypot(goal.x - p.x, goal.y - p.y) - reach;
+            }
+            let p = pos + vel * (0.5 * t_stop);
+            return m::hypot(goal.x - p.x, goal.y - p.y) - reach - run_dist_from(t - t_stop, 0.0, vmax, tau);
+        }
+        // Toward the goal during the turn: u + a1·t, held at top speed once reached.
+        let toward = |t: f64| {
+            let t_cap = if u < vmax { (vmax - u) / a1 } else { 0.0 };
+            if t <= t_cap { u * t + 0.5 * a1 * t * t } else { u * t_cap + 0.5 * a1 * t_cap * t_cap + vmax.max(u) * (t - t_cap) }
+        };
+        let t_turn = w / BRAKE;
+        if t <= t_turn {
+            let across = w * t - 0.5 * BRAKE * t * t;
+            return m::hypot((d - toward(t)).max(0.0), across) - reach;
+        }
+        let u_end = (u + a1 * t_turn).min(vmax.max(u));
+        let left = m::hypot((d - toward(t_turn)).max(0.0), w * w / (2.0 * BRAKE));
+        left - reach - run_dist_from(t - t_turn, u_end, vmax, tau)
     }
-    // Toward the goal during the turn: u + a1·t, held at top speed once reached.
-    let toward = |t: f64| {
-        let t_cap = if u < vmax { (vmax - u) / a1 } else { 0.0 };
-        if t <= t_cap { u * t + 0.5 * a1 * t * t } else { u * t_cap + 0.5 * a1 * t_cap * t_cap + vmax.max(u) * (t - t_cap) }
-    };
-    let t_turn = w / BRAKE;
-    if t <= t_turn {
-        let across = w * t - 0.5 * BRAKE * t * t;
-        return m::hypot((d - toward(t)).max(0.0), across) - reach;
-    }
-    let u_end = (u + a1 * t_turn).min(vmax.max(u));
-    let left = m::hypot((d - toward(t_turn)).max(0.0), w * w / (2.0 * BRAKE));
-    left - reach - run_dist_from(t - t_turn, u_end, vmax, tau)
 }
 
 /// Straight back starts this far off the line from home through him, and the full loss is
@@ -4392,6 +4426,12 @@ fn wall_delay(field: &Field, fd: &Fielder, goal: Vec3, reach: f64) -> f64 {
     }
     let dir = to * (1.0 / d);
     let stand = Vec3::new(goal.x - dir.x * reach, goal.y - dir.y * reach, 0.0);
+    // Even a head-on run at top speed cannot cost time this far from a wall.
+    // Allow for rounding in the dot product of the two unit vectors.
+    let clear = field.clearance_at_least(stand.x, stand.y, BODY_R, BODY_R);
+    if fd.a.speed * fd.a.speed * (1.0 + 1e-9) < WALL_CONTACT_SPEED_MPS * WALL_CONTACT_SPEED_MPS + 2.0 * BRAKE * clear {
+        return 0.0;
+    }
     let w = field.body_clearance(stand.x, stand.y, BODY_R);
     let cos = -dir.dot(w.inward);
     if cos <= 0.0 {
@@ -4416,6 +4456,12 @@ fn catch_ceiling(field: &Field, p: Vec3) -> f64 {
     catch_ceiling_at_clearance(field.body_clearance(p.x, p.y, 0.0).dist)
 }
 
+/// Height and reach over a wall depend on the same clearance, for all nine gloves.
+fn catch_limit(field: &Field, b: Vec3) -> Option<f64> {
+    let clearance = field.body_clearance(b.x, b.y, 0.0).dist;
+    (-clearance - OVER_WALL_REACH_M <= 0.0).then(|| catch_ceiling_at_clearance(clearance))
+}
+
 fn catch_ceiling_at_clearance(clearance: f64) -> f64 {
     if clearance < WALL_CATCH_ZONE_M { WALL_CATCH_MAX_Z } else { CATCH_MAX_Z }
 }
@@ -4427,29 +4473,38 @@ fn catch_ceiling_at_clearance(clearance: f64) -> f64 {
 /// goal (he can be within reach, run on, and come back), so the first three seconds are
 /// scanned at `RUN_SCAN_S` before the bracket doubles (Codex tracking-read review P2-3).
 fn run_time_to(field: &Field, fd: &Fielder, goal: Vec3, reach: f64) -> f64 {
-    const RUN_SCAN_S: f64 = 0.05;
-    if run_gap(field, fd, goal, 0.0, reach) <= 0.0 {
+    let gap = closed_gap(fd.pos, fd.vel, &fd.a, goal, reach);
+    if gap(0.0) <= 0.0 {
         return 0.0;
     }
-    // A short run from motion: the first tick he is within reach, stepped.
-    if stepped_reach(fd, goal) {
-        let (tt, _, _, reached) = step_short(field, fd, goal, reach, STEP_REACH_CAP_S);
-        if reached {
-            return tt;
-        }
+    if !stepped_reach(fd, goal) {
+        return first_reach(|t| gap(t) > 0.0);
     }
+    // Every trial of a short run steps the same ticks. If none reaches the goal,
+    // all earlier samples missed and later trials share this exact end state.
+    let (tt, pos, vel, reached) = step_short(field, fd, goal, reach, STEP_REACH_CAP_S);
+    if reached {
+        return tt;
+    }
+    let after = closed_gap(pos, vel, &fd.a, goal, reach);
+    first_reach(|t| tt >= t - 1e-12 || after(t - tt) > 0.0)
+}
+
+/// Keep the scan and bisection on the original time grid even after a stepped start.
+fn first_reach(short: impl Fn(f64) -> bool) -> f64 {
+    const RUN_SCAN_S: f64 = 0.05;
     let (mut lo, mut hi) = (0.0, RUN_SCAN_S);
-    while run_gap(field, fd, goal, hi, reach) > 0.0 && hi < 3.0 {
+    while short(hi) && hi < 3.0 {
         lo = hi;
         hi += RUN_SCAN_S;
     }
-    while run_gap(field, fd, goal, hi, reach) > 0.0 && hi < 120.0 {
+    while short(hi) && hi < 120.0 {
         lo = hi;
         hi *= 2.0;
     }
     for _ in 0..40 {
         let mid = 0.5 * (lo + hi);
-        if run_gap(field, fd, goal, mid, reach) > 0.0 { lo = mid } else { hi = mid }
+        if short(mid) { lo = mid } else { hi = mid }
     }
     hi
 }
@@ -4720,7 +4775,7 @@ fn fielder_step(fd: &Fielder, t: f64, t_contact: f64) -> (Vec3, Vec3) {
     let early = fd.role != Role::Chase || !fd.t_int.is_finite() || t + eta + EARLY_MARGIN_S < t_goal;
     // Early for a ball in the air, he keeps a margin of his doubt short of where he can stop
     // (agent-models §5.2, arriving under control).
-    let margin = if early && fd.role == Role::Chase { ARRIVE_SIGMAS * fd.doubt } else { 0.0 };
+    let margin = if early && fd.role == Role::Chase { ARRIVE_SIGMAS * fd.doubt() } else { 0.0 };
     step_toward(fd.pos, fd.vel, fd.target, &fd.a, early, margin, arrive)
 }
 
@@ -5041,9 +5096,14 @@ impl<'a> Sim<'a> {
     /// The fielder's noisy estimate of the ball's current state, then its own prediction
     /// (smooth ground, typical spin for the trajectory) — never the true future.
     fn predict(&self, i: usize) -> BallPath {
+        self.predict_with_track(i).0
+    }
+
+    fn predict_with_track(&self, i: usize) -> (BallPath, Option<Track>) {
         let t0 = prof::enabled().then(std::time::Instant::now);
         let fd = &self.f[i];
-        let r = if let Some(tr) = self.track_now(i) {
+        let track = self.track_now(i);
+        let r = if let Some(tr) = &track {
             // His running estimate, flown on with his own physics (agent-models §5.1).
             self.fly_estimate(tr.r(), tr.v(), tr.x[2], tr.dcd, tr.phase, roll_less(tr.v(), tr.x[2]), tr.w)
         } else {
@@ -5054,7 +5114,7 @@ impl<'a> Sim<'a> {
         if let Some(t0) = t0 {
             prof::add(&prof::PRED, t0.elapsed().as_nanos() as u64);
         }
-        r
+        (r, track)
     }
 
     /// When and where the free ball was last seen on the ground, and how high it may have
@@ -5360,6 +5420,20 @@ impl<'a> Sim<'a> {
     /// tracking-read review P2-1). What his persistent error can do is in that covariance
     /// already: the filter carries it as a state, so it needs no term of its own.
     fn track_doubt(&self, tr: &Track, from: Vec3) -> f64 {
+        Self::landing_sigma(self.inp.env, self.inp.field, self.t, self.inp.t_contact, tr, from, None)
+    }
+
+    fn landing_point(p: &BallPath) -> Vec3 {
+        match p.first_bounce() {
+            Some((_, x, y)) => Vec3::new(x, y, 0.0),
+            None => {
+                let q = p.at(p.t_end()).0;
+                Vec3::new(q.x, q.y, 0.0)
+            }
+        }
+    }
+
+    fn landing_sigma(env: &FlightEnv, field: &Field, t: f64, t_contact: f64, tr: &Track, from: Vec3, landing: Option<Vec3>) -> f64 {
         // Where `fly_estimate` first brings the ball down, without the rest of that path
         // (the later bounces and the roll): the same numbers at a fraction of the cost.
         let land_ad = |r: Vec3, v: Vec3, acc: Vec3, dcd: f64| {
@@ -5367,21 +5441,15 @@ impl<'a> Sim<'a> {
             if tr.phase == Phase::Roll {
                 return Vec3::new(r.x, r.y, 0.0);
             }
-            let radius = self.inp.env.ball.radius;
-            let (env, w) = flight_spin_env(self.inp.env, v, acc, dcd, tr.phase, self.t - self.inp.t_contact, tr.w);
+            let radius = env.ball.radius;
+            let (env, w) = flight_spin_env(env, v, acc, dcd, tr.phase, t - t_contact, tr.w);
             let (r, v) = on_or_above_ground((r, v), false, radius);
-            let p = believed_path_to_first_bounce(&env, self.inp.field, BallState { r, v, w }, self.t, AGENT_DT);
-            match p.first_bounce() {
-                Some((_, x, y)) => Vec3::new(x, y, 0.0),
-                None => {
-                    let q = p.at(p.t_end()).0;
-                    Vec3::new(q.x, q.y, 0.0)
-                }
-            }
+            let p = believed_path_to_first_bounce(&env, field, BallState { r, v, w }, t, AGENT_DT);
+            Self::landing_point(&p)
         };
         let land = |r: Vec3, v: Vec3| land_ad(r, v, tr.x[2], tr.dcd);
         let (r, v) = (tr.r(), tr.v());
-        let base = land(r, v);
+        let base = landing.unwrap_or_else(|| land(r, v));
         let los = Vec3::new(r.x - from.x, r.y - from.y, 0.0).normalized();
         let unit = [Vec3::new(1.0, 0.0, 0.0), Vec3::new(0.0, 1.0, 0.0), Vec3::new(0.0, 0.0, 1.0)];
         let h = 0.5;
@@ -5530,7 +5598,11 @@ impl<'a> Sim<'a> {
         core::array::from_fn(|i| {
             let mut error = [0.0; 4];
             error[i / 2] = [-RUNNER_CATCH_READ_POINT, RUNNER_CATCH_READ_POINT][i % 2];
-            self.runner_catch_read(&look.project(self.inp.field, error), look.axis.is_some())
+            // A catch read ends at the first wall or ground touch. No later hop or roll
+            // can change the flight, including the position at that touch.
+            let (env, ball) = look.projection_start(error);
+            let path = believed_path_to_first_bounce(&env, self.inp.field, ball, look.t, AGENT_DT);
+            self.runner_catch_read(&path, look.axis.is_some())
         })
     }
 
@@ -5591,6 +5663,13 @@ impl<'a> Sim<'a> {
             let wall_curve = curve_in(Vec3::new(wall_at.inward.x, wall_at.inward.y, 0.0).normalized(), grow);
             let wall_margin = (clearance + OVER_WALL_REACH_M) / m::sqrt(RUNNER_CATCH_SIGMA_M * RUNNER_CATCH_SIGMA_M + wall_curve * wall_curve);
             let height_margin = (catch_ceiling_at_clearance(clearance) - b.z) / RUNNER_CATCH_SIGMA_M;
+            // The final score is capped by height and wall position. Ties keep the
+            // earlier catch, so only test the fielders if this point can improve it.
+            let cap = phi(height_margin.min(wall_margin));
+            if cap <= best.map_or(0.0, |read| read.score) {
+                t += DT;
+                continue;
+            }
             let mut horizontal = 0.0f64;
             for (i, fd) in self.f.iter().enumerate() {
                 let to = Vec3::new(b.x - fd.pos.x, b.y - fd.pos.y, 0.0);
@@ -5606,8 +5685,11 @@ impl<'a> Sim<'a> {
                 let toward = curve_in(u, grow);
                 let side = curve_in(Vec3::new(-u.y, u.x, 0.0), grow);
                 horizontal = horizontal.max(runner_reach_chance(typical, d, m::sqrt(RUNNER_CATCH_SIGMA_M * RUNNER_CATCH_SIGMA_M + run_spread * run_spread + toward * toward), side, dt <= DIVE_LUNGE_S && b.z <= DIVE_MAX_Z));
+                if horizontal >= cap {
+                    break;
+                }
             }
-            let score = horizontal.min(phi(height_margin.min(wall_margin)));
+            let score = horizontal.min(cap);
             if score > 0.0 && best.is_none_or(|read| score > read.score) {
                 best = Some(CatchRead { score, t, at: Vec3::new(b.x, b.y, 0.0) });
             }
@@ -6068,7 +6150,8 @@ impl<'a> Sim<'a> {
                 }
                 // Players see the walls: no intercept past a wall, beyond his reach over it
                 // (Gemini play-area review P2-3).
-                if b.z > catch_ceiling(self.inp.field, b) || t < start || beyond_reach_over_wall(self.inp.field, b) > 0.0 {
+                if t < start || b.z > WALL_CATCH_MAX_Z || g > dive_extra
+                    || catch_limit(self.inp.field, b).is_none_or(|limit| b.z > limit) {
                     continue;
                 }
                 // Head for the ball's line itself, not the edge of reach.
@@ -6156,17 +6239,20 @@ impl<'a> Sim<'a> {
         if self.f[i].read_at == t && self.f[i].read_ball == ball && self.f[i].belief.is_some() {
             return;
         }
-        let p = self.predict(i);
+        let (p, track) = self.predict_with_track(i);
         let (ti, pt) = self.intercept(i, &p);
-        // His doubt is of where a ball on its first flight comes down (agent-models §5.1).
-        let tracked = self.track_now(i).filter(|tr| tr.phase == Phase::First);
-        let doubt = tracked.map_or(0.0, |tr| self.track_doubt(&tr, self.f[i].pos));
+        // His prediction already flew the unperturbed ball. Keep its landing and the
+        // inputs for the other thirteen flights only for a tracked first flight (§5.1).
+        let doubt_read = track.filter(|tr| tr.phase == Phase::First).map(|track| Box::new(DoubtRead {
+            track, from: self.f[i].pos, env: *self.inp.env, field: *self.inp.field,
+            t, t_contact: self.inp.t_contact, landing: Self::landing_point(&p),
+        }));
         // His reads come faster as his own read has the ball coming down sooner.
         let down = p.first_bounce().map_or(p.t_end(), |b| b.0) - t;
         let every = (REPLAN_FRAC * down).clamp(REPLAN_MIN_S, REPLAN_S);
         let fd = &mut self.f[i];
         (fd.t_int, fd.int_pt, fd.belief, fd.read_at, fd.read_ball, fd.next_plan) = (ti, pt, Some(p), t, ball, t + every);
-        (fd.doubt, fd.doubt_at, fd.doubt_tracked) = (doubt, t, tracked.is_some());
+        (fd.doubt, fd.doubt_at, fd.doubt_read) = (std::cell::OnceCell::new(), t, doubt_read);
     }
 
     /// A chaser's replan from a fresh read: he runs at his own new intercept, and his call
@@ -6255,7 +6341,7 @@ impl<'a> Sim<'a> {
         // the read settles too late on a high fly to come through faster than a crow hop.) (Chosen on a first read, the set-up sent a man a metre or more off his
         // plain path in the first two seconds, and when the read moved he could not get back:
         // seed 207 play 66, seed 1042 play 28; Opus approach review P2-2.)
-        let settled = fd.doubt_tracked && ARRIVE_SIGMAS * fd.doubt <= SETUP_BACK_M;
+        let settled = fd.doubt_read.is_some() && ARRIVE_SIGMAS * fd.doubt() <= SETUP_BACK_M;
         if fd.setup == 1 || (at_back && settled) {
             // On his way to the spot or waiting there: he goes when his run would just bring him
             // to the ball with the slack in hand; caught short of the spot with the ball coming,
@@ -6395,7 +6481,7 @@ impl<'a> Sim<'a> {
             let p = Vec3::new(b.x, b.y, 0.0);
             let each = (1..=4u8).filter(|&k| bases & 1 << k != 0);
             let passed = !first && coming && ball_passed_him(st.pos, p, bv);
-            let ok = !passed && b.z <= catch_ceiling(field, b) && beyond_reach_over_wall(field, b) <= 0.0;
+            let ok = !passed && catch_limit(field, b).is_some_and(|limit| b.z <= limit);
             // No take here can beat the best so far if even arriving set it would not (the throw's
             // length alone): skip the reach estimate.
             let hopeless = !first && best.is_some_and(|bb| t + each.clone().map(|k| (base_pos(k) - p).norm() / arm).fold(f64::INFINITY, f64::min) >= bb.0 - APPROACH_GAIN_S);
@@ -7141,7 +7227,7 @@ impl<'a> Sim<'a> {
                     // His running estimate's own doubt (agent-models §5.1), as worked out at
                     // this tick's read when there was one.
                     Some(tr) => {
-                        if tr.phase == Phase::First && self.f[i].doubt_at == self.t && self.f[i].read_ball == self.ball_gen { self.f[i].doubt } else { self.track_doubt(&tr, fd.pos) }
+                        if tr.phase == Phase::First && self.f[i].doubt_at == self.t && self.f[i].read_ball == self.ball_gen { self.f[i].doubt() } else { self.track_doubt(&tr, fd.pos) }
                     }
                     None => landing_depth_sigma(self.inp.env, self.inp.field, pred.at(self.t), self.t, fd.pos, fd.a.read_sigma0, fd.a.read_vel_frac, fd.a.tau_read, view, self.off_bat()),
                 };
@@ -8896,7 +8982,7 @@ impl<'a> Sim<'a> {
         let zmax_at = |p: Vec3| catch_ceiling(field, p);
         // A force at second still to be made: a feed there is a double-play pivot (§5.5).
         let force_at_second = self.force_pending_at_second();
-        let zmax = zmax_at(b);
+        let Some(zmax) = catch_limit(field, b) else { return };
         // The receiver's stretch at his bag (agent-models §5.8): the bag and how far from it
         // his glove now reaches.
         let bag_stretch = self.bag_stretch();
@@ -8938,12 +9024,6 @@ impl<'a> Sim<'a> {
             // Gathering a ball (agent-models §5.2), he takes it only once his glove meets it
             // gently: his motion against the ball's no more than the gather's speed.
             if receiver.is_none() && fd.gather.is_some() && fd.gather_away == Some(true) && gather_closing(fd.pos, fd.vel, b, bv) > GATHER_MPS + GATHER_TOL_MPS {
-                continue;
-            }
-            // Nobody gets the glove farther past a wall than [`OVER_WALL_REACH_M`], standing,
-            // stretching or diving: his body stops at the wall and cannot go through it. The
-            // same limit the plan uses (`beyond_reach_over_wall`).
-            if beyond_reach_over_wall(self.inp.field, b) > 0.0 {
                 continue;
             }
             let horiz = m::hypot(b.x - fd.pos.x, b.y - fd.pos.y);
@@ -12544,9 +12624,9 @@ fn new_sim<'a>(inp: &'a LiveInput<'a>, st: &'a mut RulesState) -> Sim<'a> {
                 err: [r.truncated_normal(4.0), r.truncated_normal(4.0), r.truncated_normal(4.0), r.truncated_normal(4.0)],
                 track: None,
                 looks: 0,
-                doubt: 0.0,
+                doubt: std::cell::OnceCell::new(),
                 doubt_at: f64::NEG_INFINITY,
-                doubt_tracked: false,
+                doubt_read: None,
                 attempts: 0,
                 blocked_until: 0.0,
                 ready_at: 0.0,
@@ -14820,6 +14900,38 @@ mod tests {
         }
         let (t_int, _) = sim.intercept(SS, &path);
         assert!(first.is_finite() && (t_int - first).abs() <= 0.03, "scan {t_int:.3} s, fine search {first:.3} s");
+    }
+
+    #[test]
+    fn run_time_matches_repeating_the_run_for_every_trial() {
+        let fx = fixture(&[]);
+        let inp = input(&fx, Vec::new());
+        let mut st = fx.st.clone();
+        let mut sim = new_sim(&inp, &mut st);
+        let fd = &mut sim.f[CF];
+        for y in [60.0, fx.field.fence_at(0.0) - BODY_R] {
+            fd.pos = Vec3::new(0.0, y, 0.0);
+            for vel in [Vec3::ZERO, Vec3::X * 5.0, Vec3::Y * -7.0, Vec3::new(1.0, 2.0, 0.0)] {
+                fd.vel = vel;
+                for d in [0.0, 0.5, 3.0, STEP_REACH_M, 25.0] {
+                    let goal = fd.pos + Vec3::Y * d;
+                    for reach in [0.0, REACH * 0.7] {
+                        let short = |t| run_gap(inp.field, fd, goal, t, reach) > 0.0;
+                        // A successful short run returns its first whole tick directly.
+                        // Only a miss at the cap goes on to the repeated trial search.
+                        let expected = if !short(0.0) {
+                            0.0
+                        } else if stepped_reach(fd, goal) {
+                            let (tt, _, _, reached) = step_short(inp.field, fd, goal, reach, STEP_REACH_CAP_S);
+                            if reached { tt } else { first_reach(short) }
+                        } else {
+                            first_reach(short)
+                        };
+                        assert_eq!(run_time_to(inp.field, fd, goal, reach), expected, "{y} {vel:?} {d} {reach}");
+                    }
+                }
+            }
+        }
     }
 
     // Gemini play-area recheck P2-1. A fielder sees the wall and knows he must slow for it
@@ -17790,6 +17902,29 @@ mod tests {
         }
     }
 
+    #[test]
+    fn deferred_doubt_uses_the_original_read() {
+        let fx = fixture(&[]);
+        let inp = hit(&fx, Vec3::new(0.0, 30.0, 30.0));
+        let mut st = fx.st.clone();
+        let mut sim = new_sim(&inp, &mut st);
+        while sim.t < inp.t_contact + 1.5 {
+            sim.take_looks();
+            sim.t += DT;
+        }
+        sim.read(CF);
+        let expected = sim.track_doubt(&sim.track_now(CF).unwrap(), sim.f[CF].pos);
+        assert!(expected > 0.0 && sim.f[CF].doubt.get().is_none());
+        sim.t += 0.2;
+        sim.f[CF].pos.x += 5.0;
+        sim.f[CF].track = None;
+        sim.f[CF].belief = None;
+        assert_eq!(sim.f[CF].doubt(), expected);
+        assert_eq!(sim.f[CF].doubt.get(), Some(&expected));
+        sim.read(CF);
+        assert_eq!(sim.f[CF].doubt(), 0.0);
+    }
+
     // Agent-models §5.1, isolation: the tracking read is made of what he has seen. Two balls
     // from the same contact, one with twice the other's spin, come down far apart; a fielder
     // who has watched the first for two seconds plans exactly the same with the second ball
@@ -17819,7 +17954,7 @@ mod tests {
             sim.read(CF);
         }
         assert_eq!((a.f[CF].t_int, a.f[CF].int_pt), (b.f[CF].t_int, b.f[CF].int_pt));
-        assert_eq!(a.f[CF].doubt, b.f[CF].doubt);
+        assert_eq!(a.f[CF].doubt(), b.f[CF].doubt());
     }
 
     // Agent-models §5.2, arriving under control: a chaser with time in hand running at 7.8 m/s
@@ -17833,7 +17968,7 @@ mod tests {
         let sim = new_sim(&inp, &mut st);
         let run = |doubt: f64, t_int: f64| {
             let mut fd = sim.f[5].clone();
-            (fd.role, fd.t_int, fd.doubt) = (Role::Chase, t_int, doubt);
+            (fd.role, fd.t_int, fd.doubt) = (Role::Chase, t_int, doubt.into());
             (fd.pos, fd.vel, fd.target) = (Vec3::new(0.0, 40.0, 0.0), Vec3::new(0.0, 7.8, 0.0), Vec3::new(0.0, 60.0, 0.0));
             let mut far = fd.pos.y;
             let mut t = 5.0;
@@ -20342,6 +20477,33 @@ mod tests {
         }).expect("a point just in front of the center-field fence");
         assert!(score(&mut sim, 60.0, 2.85) < 0.1);
         assert!(score(&mut sim, fence_y, 2.85) > 0.65);
+    }
+
+    #[test]
+    fn runner_catch_reads_match_full_paths() {
+        let fx = fixture(&[]);
+        let inp = input(&fx, Vec::new());
+        let mut st = fx.st.clone();
+        let sim = new_sim(&inp, &mut st);
+        for v in [Vec3::new(0.0, 24.0, 14.0), Vec3::new(0.0, 43.0, 21.0), Vec3::new(-28.0, 15.0, 5.0)] {
+            let look = ContactLook {
+                motion: (Vec3::new(0.0, 15.0, 4.0), v),
+                from: base_pos(1),
+                t: sim.t,
+                view: RUNNER_READ_DELAY_S,
+                contact_since: Some(RUNNER_READ_DELAY_S),
+                rolling: false,
+                seen: None,
+                axis: None,
+                err: [0.0; 4],
+            };
+            for (i, read) in sim.runner_catch_paths(look).into_iter().enumerate() {
+                let mut err = [0.0; 4];
+                err[i / 2] = [-RUNNER_CATCH_READ_POINT, RUNNER_CATCH_READ_POINT][i % 2];
+                let full = look.project(inp.field, err);
+                assert_eq!(read, sim.runner_catch_read(&full, false));
+            }
+        }
     }
 
     #[test]
