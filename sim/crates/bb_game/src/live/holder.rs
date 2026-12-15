@@ -41,7 +41,7 @@ pub(super) fn pick<'a>(options: impl Iterator<Item = (usize, &'a HolderOption)> 
     let best = options.clone().fold(None, |b: Option<&HolderOption>, (_, o)| if b.is_none_or(|b| o.value > b.value) { Some(o) } else { b })?;
     let mut pick: Option<(usize, &HolderOption)> = None;
     for (i, o) in options {
-        if best.value - o.value > NEAR_TIE_VALUE * o.weight.max(best.weight) {
+        if best.value - o.value > NEAR_TIE_VALUE * best.weight {
             continue;
         }
         let wins = pick.is_none_or(|(_, cur)| {
@@ -358,6 +358,16 @@ mod tests {
     #[test]
     fn a_throw_ahead_by_more_than_the_band_beats_the_carry() {
         let (toss, carry) = (opt(false, 1.00, 0.3), opt(true, 0.95, 0.9));
+        assert_eq!(best(&[carry, toss]), Some(1));
+        assert_eq!(best(&[toss, carry]), Some(0));
+    }
+    // The band is on the best option's scale: a carry of higher weight does not widen its own.
+    // Best (weight 0.5) leads by 0.015, outside its band of 0.01; the carry's own 0.02 band
+    // (weight 1.0) would have let it win.
+    #[test]
+    fn a_high_weight_carry_does_not_widen_its_own_band() {
+        let (mut toss, mut carry) = (opt(false, 0.5, 0.3), opt(true, 0.485, 0.9));
+        toss.weight = 0.5; carry.weight = 1.0;
         assert_eq!(best(&[carry, toss]), Some(1));
         assert_eq!(best(&[toss, carry]), Some(0));
     }

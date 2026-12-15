@@ -182,3 +182,23 @@ fn batter_out_for_passing_is_an_out_not_a_single() {
     let t = fixture_extended(8, Some((3, ev::OutKind::Tag)), false, None, None, false, 1, 1);
     assert_eq!(judge(&t, 0).outcome, Outcome::Hit(1));
 }
+
+// OBR 5.09(b)(9): a batter who passes a preceding runner before his fly clears the fence is
+// out, not credited with a home run; the run that scored before the pass counts (RBI).
+#[test]
+fn batter_out_for_passing_on_a_home_run_is_an_out_and_earlier_runs_count() {
+    // The same record with the plate appearance marked a home run must still rule an out.
+    let mut f = FlatBufferBuilder::new();
+    let pa = ev::PlateAppearanceEnded::create(&mut f, &ev::PlateAppearanceEndedArgs { batter: BATTER, result: ev::PaResult::HomeRun, ..Default::default() });
+    let out = ev::RunnerOut::create(&mut f, &ev::RunnerOutArgs { runner: BATTER, base: 0, kind: ev::OutKind::Passing, ..Default::default() });
+    let run = ev::RunScored::create(&mut f, &ev::RunScoredArgs { runner: RUNNER, ..Default::default() });
+    let bodies = [(EventBody::RunnerOut, out.as_union_value()), (EventBody::RunScored, run.as_union_value()), (EventBody::PlateAppearanceEnded, pa.as_union_value())];
+    let es: Vec<_> = bodies.into_iter().enumerate().map(|(seq, (ty, body))| ev::Event::create(&mut f, &ev::EventArgs { seq: seq as u32, body_type: ty, body: Some(body), ..Default::default() })).collect();
+    let es = f.create_vector(&es);
+    let rec = ev::PlayRecord::create(&mut f, &ev::PlayRecordArgs { play_index: 1, events: Some(es) });
+    f.finish(rec, None);
+    let p = f.finished_data().to_vec();
+    let r = judge(&p, 0);
+    assert_eq!(r.outcome, Outcome::Out);
+    assert_eq!(r.rbi, 1);
+}
