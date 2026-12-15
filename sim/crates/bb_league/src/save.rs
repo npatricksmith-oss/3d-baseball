@@ -680,6 +680,24 @@ fn season_part(season: i32) -> String {
     format!("season {season}")
 }
 
+/// Before a commit changes anything: every sealed table is as the last commit sealed it. A
+/// commit seals the tables as they stand, so one that did not look would bless a table
+/// changed outside the program (review finding 11).
+fn check_seals(tx: &rusqlite::Transaction) -> Result<(), SaveError> {
+    let season: i32 = tx.query_row("SELECT season FROM league_state WHERE id = 1", [], |r| r.get(0))?;
+    let sealed: BTreeMap<String, Vec<u8>> = tx.prepare("SELECT part, digest FROM seal")?.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<Result<_, _>>()?;
+    let finished: Vec<i32> = tx.prepare("SELECT DISTINCT season FROM schedule_info UNION SELECT DISTINCT season FROM day_commit ORDER BY 1")?.query_map([], |r| r.get(0))?.collect::<Result<_, _>>()?;
+    let parts = SEALED_WHOLE.iter().chain(&SEALED_BY_SEASON).map(|p| (p.to_string(), season)).chain(finished.into_iter().filter(|s| *s < season).map(|s| (season_part(s), s)));
+    for (part, of) in parts {
+        match sealed.get(&part) {
+            Some(d) if d[..] == part_digest(tx, &part, of)?[..] => {}
+            Some(_) => return Err(SaveError::Damaged(format!("{part} is not as the last commit sealed it; nothing was written (run verify)"))),
+            None => return Err(SaveError::Damaged(format!("{part} has no seal; nothing was written (run verify)"))),
+        }
+    }
+    Ok(())
+}
+
 /// Seal the tables as they stand in this transaction: `season` is the league's season.
 fn seal(tx: &rusqlite::Transaction, season: i32) -> Result<(), SaveError> {
     for part in SEALED_WHOLE.iter().chain(&SEALED_BY_SEASON) {
@@ -961,6 +979,7 @@ impl Save {
         let games = &games[..];
         let (digest, chain) = day_digest(&self.chain, league.season, league.day, games, league.playoffs.as_ref());
         let tx = self.conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        check_seals(&tx)?;
         for g in games {
             let log = &logs.iter().find(|(id, _)| *id == g.game_id).ok_or_else(|| SaveError::Damaged(format!("game {} has no log to save", g.game_id)))?.1;
             tx.execute(
@@ -1011,6 +1030,7 @@ impl Save {
         let rep = league.offseason(cfg).map_err(SaveError::Offseason)?;
         let (digest, chain) = people_digest(&self.chain, league.season, league.next_player_id, &league.people);
         let tx = self.conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        check_seals(&tx)?;
         let mut e = Enc::new();
         league.history.last().expect("the offseason kept the season").encode(&mut e);
         tx.execute("INSERT INTO season_history VALUES (?1, ?2)", params![finished, e.0])?;
@@ -1052,6 +1072,7 @@ impl Save {
             return Ok(Err(e));
         }
         let tx = self.conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        check_seals(&tx)?;
         write_rosters(&tx, &next)?;
         tx.execute("INSERT INTO save_log (at, what) VALUES (datetime('now'), ?1)", params![format!("season {} day {}: club {club} called up player {up} for player {down}", next.season, next.day)])?;
         seal(&tx, next.season)?;
@@ -1079,6 +1100,7 @@ impl Save {
             Err(e) => return Ok(Err(e)),
         };
         let tx = self.conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        check_seals(&tx)?;
         write_trades(&tx, &mut next)?;
         tx.execute("INSERT INTO save_log (at, what) VALUES (datetime('now'), ?1)", params![format!("season {} day {}: clubs {} and {} traded", next.season, next.day, offer.a, offer.b)])?;
         seal(&tx, next.season)?;
@@ -1198,6 +1220,7 @@ impl Save {
         // The rosters and the lineups.
         let mut on: Vec<(Vec<PlayerId>, Vec<PlayerId>)> = vec![Default::default(); n];
         let mut placed: std::collections::BTreeSet<PlayerId> = Default::default();
+        let mut pool: Vec<PlayerId> = Vec::new();
         {
             let mut q = conn.prepare("SELECT player_id, team_id, level FROM roster_slot ORDER BY player_id")?;
             for row in q.query_map([], |r| Ok((r.get::<_, PlayerId>(0)?, r.get::<_, Option<i64>>(1)?, r.get::<_, String>(2)?)))? {
@@ -1211,13 +1234,43 @@ impl Save {
                         let club = &mut on[t as usize];
                         if level == "active" { club.0.push(id) } else { club.1.push(id) }
                     }
-                    None if level == "pool" => {}
+                    None if level == "pool" => pool.push(id),
                     _ => rep.faults.push(format!("player {id}: the roster slot's club and level do not fit")),
                 }
             }
         }
         if let Some(id) = living.iter().find(|id| !placed.contains(id)) {
             rep.faults.push(format!("player {id} is on no club and not in the pool ({} such players)", living.iter().filter(|id| !placed.contains(id)).count()));
+        }
+        // The books against the rosters, from the tables alone (not from the seal): every
+        // player of a club has a contract, nobody else has one, the pool has asks, and each club's
+        // payroll with its dead money is under the cap in every season it has contracts.
+        match read_books(conn, n) {
+            Err(e) => rep.faults.push(format!("the books cannot be read: {e}")),
+            Ok((books, _)) => {
+                let cap = crate::money::MoneyConfig::default().cap;
+                let on_club: std::collections::BTreeSet<PlayerId> = on.iter().flat_map(|(a, f)| a.iter().chain(f)).copied().collect();
+                if let Some(id) = on_club.iter().find(|id| !books.contracts.contains_key(id)) {
+                    rep.faults.push(format!("player {id} is on a club and has no contract"));
+                }
+                if let Some(id) = books.contracts.keys().find(|id| !on_club.contains(id)) {
+                    rep.faults.push(format!("player {id} has a contract and is on no club"));
+                }
+                if let Some(id) = pool.iter().find(|id| books.contracts.contains_key(id)) {
+                    rep.faults.push(format!("player {id} is in the pool and has a contract"));
+                }
+                let last = books.contracts.values().map(|c| c.last()).max().unwrap_or(now).max(now);
+                for (t, (active, farm)) in on.iter().enumerate() {
+                    let club: Vec<PlayerId> = active.iter().chain(farm).copied().collect();
+                    for season in now..=last {
+                        let pay = books.payroll(t as TeamId, &club, season);
+                        if pay > cap {
+                            rep.faults.push(format!("club {t}'s payroll in season {season} is {}, over the cap of {}", crate::money::show(pay), crate::money::show(cap)));
+                            break;
+                        }
+                    }
+                }
+            }
         }
         for (t, (active, _)) in on.iter().enumerate() {
             if active.len() != crate::lineup::ACTIVE {
@@ -2209,5 +2262,35 @@ mod tests {
         let (_, back) = Save::open(&path2).unwrap();
         assert_eq!(back.trades, kept.trades);
         assert!(back.trades.starts_with(&made));
+    }
+
+    /// A table changed outside the program is not blessed by the next commit: a day, a trade
+    /// or a roster move refuses to write over it, and verify checks the books from the tables
+    /// (review finding 11).
+    #[test]
+    fn a_commit_does_not_seal_a_damaged_table() {
+        let path = temp("damaged_seal");
+        let mut league = League::new(3, 4, 12).unwrap();
+        let mut save = Save::create(&path, &league).unwrap();
+        assert_eq!(save.verify().unwrap().faults, Vec::<String>::new());
+        save.conn.execute_batch("UPDATE contract SET salary = 2000 WHERE player_id = 912;").unwrap();
+        let f = save.verify().unwrap().faults;
+        assert!(f.iter().any(|x| x.contains("the table contract is not as the last commit sealed it")), "{f:?}");
+        // The books are checked on their own: the payroll is over the cap, whatever the seal says.
+        assert!(f.iter().any(|x| x.contains("payroll") && x.contains("over the cap")), "{f:?}");
+        let chain = save.state_digest().unwrap();
+        let before = league.clone();
+        assert!(matches!(save.advance_day(&mut league, 2), Err(SaveError::Damaged(_))));
+        assert_eq!(league.day, before.day);
+        assert_eq!(save.state_digest().unwrap(), chain);
+        assert!(matches!(save.swap_levels(&mut league, 0, 1006, 912), Err(SaveError::Damaged(_))));
+        let f = save.verify().unwrap().faults;
+        assert!(f.iter().any(|x| x.contains("the table contract is not as the last commit sealed it")), "still found: {f:?}");
+        // A contract of a player on no club, and a club player with none, are faults.
+        save.conn.execute_batch("UPDATE contract SET salary = 100 WHERE player_id = 912;").unwrap();
+        save.conn.execute_batch("DELETE FROM contract WHERE player_id = 913;").unwrap();
+        let f = save.verify().unwrap().faults;
+        assert!(f.iter().any(|x| x.contains("player 913 is on a club and has no contract")), "{f:?}");
+        std::fs::remove_file(&path).ok();
     }
 }
