@@ -8,7 +8,7 @@ Reviewer: Claude Opus 5.5, 2026-12-14. Read-only review. I did not push or chang
 - **PR 7 is already merged to main** (merge 2f83e96, 2026-12-14 07:09 UTC). The new mesh is opt-in. But the new arm motion in `BbPose.cpp` is **not** opt-in: all pitchers on the old figure use it now (P2-1).
 - **The local audit passes again here** (prepare, sample, gear, audit: 291 windup and 201 stretch poses, all PASS). But the audit checks a pose path that the game does not use (P1-1).
 - **Left-handed pitchers:** the mirror logic is correct for all joints except the thumbs. A lefty's throwing thumb turns about a wrong axis, about 40° off at full grip (P1-2).
-- **Performance:** today only the pitcher uses the mesh, so the cost is one mesh. The mesh is not ready for all players: 801,716 triangles, 418,226 vertices, no LODs, a two-sided material, bounds scale 2.5 (P1-3).
+- **Performance at review time:** only the pitcher used the mesh. See [P1-3](#p1-3-the-mesh-cannot-go-on-all-players-as-it-is) for the subsequent LOD, bounds and GPU results.
 - **I could not run Unreal** (no engine in this cloud machine). Unreal playback, GPU cost and the in-game mitt and ball contact stay unverified.
 
 ## What I checked
@@ -56,9 +56,13 @@ Which side is correct: the audit measured the grip on the right hand only, so th
 
 ### P1-3. The mesh cannot go on all players as it is
 
+**Partly addressed, 2026-12-14.** The opt-in pitcher now uses [four levels of detail](../../art/pitcher/README.md#rebuild-and-check-the-unreal-levels-of-detail) and a 1.2 bounds scale with extra depth along the stride. The hidden mannequin no longer dictates the skin's LOD. At 1600×900 the 5° TV camera selected LOD2 (64,131 triangles), the same camera widened to 14° selected LOD3 (16,026 triangles, about 100 px tall), and the close side view selected LOD0. See the GPU results below. Per-team colors, player names and numbers remain open before expanding beyond the pitcher.
+
+**Bounds check.** Skinning the logged game poses at 10 ms intervals (291 right, 290 left) left at least 11.6 cm of clearance inside the box. A temporary camera test put the torso at each side of the TV and close side views through the seed 7 delivery, from −2.30 to +0.60 s at 50 ms intervals. All 236 captures showed the pitcher at the edge. No disappearance or popping was seen.
+
 **Material follow-up.** Keep `M_Larks` two-sided for now. The FBX has one material slot for the whole figure. The kit alone has 15,806 edges used by only one triangle after grouping positions to 0.01 mm and dropping collapsed faces (`art/pitcher/kit.npz`). A single switch would also cull back faces on open pieces. Separating closed panels from open pieces needs new material assignments in the export and import, plus inspection from both sides at each LOD.
 
-Facts:
+#### Original findings
 
 - 801,716 triangles and 418,226 skinned vertices for each figure. The uniform is 91% of these (kit 730,908 faces; body 111,376 before the hidden-body faces are removed).
 - No LODs. A pitcher that is 100 pixels tall on the TV camera draws all 801,716 triangles. Most triangles are then smaller than one pixel, and the GPU does those badly.

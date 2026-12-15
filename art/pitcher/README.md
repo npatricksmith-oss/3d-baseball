@@ -78,4 +78,26 @@ The game and the preview pose BASE 05 with the same code in `BbBaseRetarget.inl`
 
 With `-BbPitchStrip` the game logs the BASE bind once and, for each delivery sample, its 34 joints and the ball where it drew it (`BB_BASE05 pose`). `python3 audit.py --game LOG` checks those: the bind is the preview's, so the mesh skinned here is what the game drew; the ball must be in the throwing hand's fingers from the hands' break to release (the preview's tolerance) and the thumb on it at release. `client/check-base-pitcher.sh` runs it on a right-handed (seed 7) and a left-handed (seed 6) pitcher.
 
-The Unreal driver owns its equipment, release reach, handedness and terrain contact. These can differ from the right-handed local preview. GPU cost, the look of the left-handed pitcher and contact with the in-game mitt still need a look in the engine (docs/reviews/2026-12-14-pr7-look-check.md). This high-detail review mesh has 801,716 triangles and no optimized levels of detail.
+The Unreal driver owns its equipment, release reach, handedness and terrain contact. These can differ from the right-handed local preview. See [the look check](../../docs/reviews/2026-12-14-pr7-look-check.md) for the in-game mitt, the left-handed pitcher and the known rear thigh clearance failure on both BASE strips.
+
+### Rebuild and check the Unreal levels of detail
+
+The first launch with `-BbBasePitcher` runs `client/Build/BasePitcher/import_base.py` when the assets are missing or the importer, FBX or texture has changed. Allow several minutes for Unreal's skeletal mesh reduction. The generated files stay under `client/Content/BasePitcher/` and out of Git. These commands force another build and log the normal TV view from the repository root.
+
+```bash
+touch client/Build/BasePitcher/import_base.py
+client/run.sh 7 -BbBasePitcher -BbStagingLog -RenderOffscreen -ForceRes -unattended -BbBenchSeconds=4
+```
+
+`build_lods` sets the reduction percentages and screen sizes, then calls Unreal's `regenerate_lod`. Each reduced level comes from LOD0 and keeps all 34 joints. The counts below are Unreal 5.8.4 render triangles. Blender's FBX check reports 801,716 for the source.
+
+| Level | Original triangles retained | Render triangles | Switch below | Example |
+| --- | ---: | ---: | ---: | --- |
+| LOD0 | 100% | 801,738 | Full detail | Close face, hands and ball grip |
+| LOD1 | 25% | 200,426 | 0.95 | Medium view |
+| LOD2 | 8% | 64,131 | 0.70 | Default 5° TV pitch |
+| LOD3 | 2% | 16,026 | 0.26 | Wider TV view, pitcher about 100 px tall at 1600×900 |
+
+Unreal compares the projected bounds diameter with the screen size. A 0.025 margin on the return to finer detail prevents rapid switching. BASE chooses independently of the hidden mannequin. The component scales its bounds by 1.2. The importer extends just the stride axis (local Y) by 60 cm behind and 90 cm ahead because the bind pose is only 38 cm deep.
+
+Look for `BB_BASE05 lod=` and `screen=` in `client/Saved/Logs/BaseballClient.log` after the first few frames. `client/check-base-pitcher.sh` checks the triangle counts and forces LOD0 for both grip strips, then tests automatic LOD2 selection in a separate TV run. See [P1-3](../../docs/reviews/2026-12-14-opus-base05-pitcher-graphics-review.md#p1-3-the-mesh-cannot-go-on-all-players-as-it-is) for the GPU measurements and the reason the shared material stays two-sided.
