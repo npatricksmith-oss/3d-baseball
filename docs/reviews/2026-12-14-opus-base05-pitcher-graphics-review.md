@@ -56,6 +56,8 @@ Which side is correct: the audit measured the grip on the right hand only, so th
 
 ### P1-3. The mesh cannot go on all players as it is
 
+**Material follow-up.** Keep `M_Larks` two-sided for now. The FBX has one material slot for the whole figure. The kit alone has 15,806 edges used by only one triangle after grouping positions to 0.01 mm and dropping collapsed faces (`art/pitcher/kit.npz`). A single switch would also cull back faces on open pieces. Separating closed panels from open pieces needs new material assignments in the export and import, plus inspection from both sides at each LOD.
+
 Facts:
 
 - 801,716 triangles and 418,226 skinned vertices for each figure. The uniform is 91% of these (kit 730,908 faces; body 111,376 before the hidden-body faces are removed).
