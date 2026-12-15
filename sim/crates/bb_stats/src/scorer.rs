@@ -38,6 +38,9 @@ pub struct PlayRuling {
     pub outcome: Outcome,
     pub sacrifice_fly: bool,
     pub rbi: u32,
+    /// The batter grounded into a force or reverse-force double play (OBR 9.04(b)(1)): the
+    /// ruling that takes his RBI away, and the one the statistics count as a GIDP.
+    pub ground_double_play: bool,
 }
 
 /// Judge a completed plate appearance from a verified play record and pre-play outs.
@@ -200,7 +203,7 @@ pub fn score_play_with_options(play: ev::PlayRecord<'_>, outs_before: u32, optio
         && outs.iter().any(|o| o.kind() == ev::OutKind::Force)
         && outs.iter().all(|o| o.kind() == ev::OutKind::Force || (o.runner() != batter && forced_start(o.runner())));
     let rbi = if matches!(outcome, Outcome::Strikeout) || ground_double_play { 0 } else { credited.len() as u32 };
-    Some(PlayRuling { batter, outcome, sacrifice_fly: sf, rbi })
+    Some(PlayRuling { batter, outcome, sacrifice_fly: sf, rbi, ground_double_play })
 }
 
 

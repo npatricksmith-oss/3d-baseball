@@ -7,7 +7,7 @@ use bb_league::season::League;
 use bb_league::statbook::{self, Book, CareerRow, Kind, Level, MLB_REFERENCE, POSITION_CODES, STATS, split_name};
 use bb_stats::game::GameBook;
 use bb_stats::line::{BatLine, PitLine};
-use bb_stats::rates::{self, Constants};
+use bb_stats::rates;
 use clap::{Args, Subcommand, ValueEnum};
 use std::fmt::Write as _;
 use std::path::PathBuf;
@@ -255,7 +255,12 @@ pub fn leaders_text(l: &League, season: i32, level: Level, keys: &[&str], top: u
         };
         let _ = writeln!(out, "\n{}{}", def.title, if def.rate && !everyone { " (qualified)" } else { "" });
         for r in rows {
-            let _ = writeln!(out, "  {:<24} {:<8} {:>8.*}", r.name, r.team, def.digits, r.value);
+            // Innings are thirds, as a box score prints them: 7.1 is seven innings and one out.
+            if matches!(def.key, "ip" | "inn") {
+                let _ = writeln!(out, "  {:<24} {:<8} {:>8}", r.name, r.team, rates::innings_text((r.value * 3.0).round() as u32));
+            } else {
+                let _ = writeln!(out, "  {:<24} {:<8} {:>8.*}", r.name, r.team, def.digits, r.value);
+            }
         }
     }
     out
@@ -320,7 +325,7 @@ pub fn league_text(l: &League, season: i32, level: Level) -> String {
     out
 }
 
-fn bat_row(label: &str, b: &BatLine, fld_war: Option<f64>, c: &Constants) -> String {
+fn bat_row(label: &str, b: &BatLine, fld_war: Option<f64>, adj: &statbook::Adjusted) -> String {
     format!(
         "{:<18}{:>4}{:>5}{:>5}{:>4}{:>5}{:>4}{:>4}{:>4}{:>5}{:>4}{:>5}{:>4}{:>6}{:>6}{:>6}{:>6}{:>5.0}{:>5.0}{}",
         label,
@@ -340,15 +345,15 @@ fn bat_row(label: &str, b: &BatLine, fld_war: Option<f64>, c: &Constants) -> Str
         avg3(rates::obp(b)),
         avg3(rates::slg(b)),
         avg3(rates::ops(b)),
-        rates::ops_plus(b, c, statbook::PARK_FACTOR),
-        rates::wrc_plus(b, c, statbook::PARK_FACTOR),
+        adj.ops_plus,
+        adj.wrc_plus,
         fld_war.map_or(String::new(), |w| format!("{w:>6.1}"))
     )
 }
 
 const BAT_HEAD: &str = "   G   PA   AB   R    H  2B  3B  HR  RBI  BB   SO  SB   AVG   OBP   SLG   OPS OPS+ wRC+";
 
-fn pit_row(label: &str, p: &PitLine, war: Option<f64>, c: &Constants) -> String {
+fn pit_row(label: &str, p: &PitLine, war: Option<f64>, adj: &statbook::Adjusted) -> String {
     format!(
         "{:<18}{:>4}{:>4}{:>4}{:>4}{:>8}{:>5}{:>5}{:>5}{:>4}{:>5}{:>5}{:>6.2}{:>6.2}{:>5.0}{:>6.2}{:>5.1}{:>5.1}{}",
         label,
@@ -364,8 +369,8 @@ fn pit_row(label: &str, p: &PitLine, war: Option<f64>, c: &Constants) -> String 
         p.bb,
         p.k,
         rates::era(p),
-        rates::fip(p, c),
-        rates::era_plus(p, c, statbook::PARK_FACTOR),
+        adj.fip,
+        adj.era_plus,
         rates::whip(p),
         rates::per9(p.k, p),
         rates::per9(p.bb, p),
@@ -394,20 +399,23 @@ pub fn player_text(l: &League, id: u32, splits: Option<(i32, &Book)>) -> String 
         let _ = writeln!(out, "He has not played a game.");
         return out;
     }
-    let label = |r: &CareerRow| format!("{:>3} {:>2} {:<5}", r.season, r.age, r.team.map_or("2TM".to_string(), |t| l.teams.get(t as usize).map_or("-".to_string(), |x| x.abbr.clone())));
+    let label = |r: &CareerRow| format!("{:>3} {:>2} {:<5}", r.season, r.age.map_or("-".to_string(), |a| a.to_string()), r.team.map_or(statbook::clubs_label(r.clubs), |t| l.teams.get(t as usize).map_or("-".to_string(), |x| x.abbr.clone())));
     for level in Level::ALL {
         let rows: Vec<&CareerRow> = page.rows.iter().filter(|r| r.level == level).collect();
         let total = page.career.iter().find(|r| r.level == level);
         if rows.is_empty() {
             continue;
         }
+        // A career line is for more than one season (a season with two clubs has three rows
+        // and is still one season: its own combined row is the total).
+        let seasons = rows.iter().map(|r| r.season).collect::<std::collections::BTreeSet<_>>().len();
         if rows.iter().any(|r| r.bat.pa > 0) {
             let _ = writeln!(out, "\nBatting, {}\n{:<18}{BAT_HEAD}   WAR", level.name(), "Sea Age Club");
             for r in rows.iter().filter(|r| r.bat.pa > 0) {
-                let _ = writeln!(out, "{}", bat_row(&label(r), &r.bat, Some(r.war.war), &r.constants));
+                let _ = writeln!(out, "{}", bat_row(&label(r), &r.bat, Some(r.war.war), &r.adjusted));
             }
-            if let Some(t) = total.filter(|_| rows.len() > 1) {
-                let _ = writeln!(out, "{}", bat_row("career", &t.bat, Some(t.war.war), &t.constants));
+            if let Some(t) = total.filter(|_| seasons > 1) {
+                let _ = writeln!(out, "{}", bat_row("career", &t.bat, Some(t.war.war), &t.adjusted));
             }
             if let Some(t) = total {
                 let w = &t.war;
@@ -417,10 +425,10 @@ pub fn player_text(l: &League, id: u32, splits: Option<(i32, &Book)>) -> String 
         if rows.iter().any(|r| r.pit.bf > 0) {
             let _ = writeln!(out, "\nPitching, {}\n{:<18}{PIT_HEAD}   WAR", level.name(), "Sea Age Club");
             for r in rows.iter().filter(|r| r.pit.bf > 0) {
-                let _ = writeln!(out, "{}", pit_row(&label(r), &r.pit, Some(r.pitching_war), &r.constants));
+                let _ = writeln!(out, "{}", pit_row(&label(r), &r.pit, Some(r.pitching_war), &r.adjusted));
             }
-            if let Some(t) = total.filter(|_| rows.len() > 1) {
-                let _ = writeln!(out, "{}", pit_row("career", &t.pit, Some(t.pitching_war), &t.constants));
+            if let Some(t) = total.filter(|_| seasons > 1) {
+                let _ = writeln!(out, "{}", pit_row("career", &t.pit, Some(t.pitching_war), &t.adjusted));
             }
         }
         if rows.iter().any(|r| !r.fld.is_empty()) {
@@ -517,7 +525,7 @@ pub fn value_text(l: &League, top: usize) -> String {
     for r in rows.iter().skip(top.max(rows.len().saturating_sub(top))) {
         let _ = writeln!(out, "{}", line(r));
     }
-    let _ = writeln!(out, "\nsample: plate appearances or outs, older seasons counted for less. played, promised: runs above the average of his role for a full season (650 plate appearances or 200 innings). difference: Value runs a season. weight, public adj.: for the public view, which sets the asking prices; a club's own view has its own.");
+    let _ = writeln!(out, "\nsample: plate appearances or outs, older seasons counted for less. played, promised: runs above the average of his role for a full season (650 plate appearances or 200 innings). difference: Value runs a season, against the public view. weight, public adj.: for the public view, which sets the asking prices. A club takes the difference from its own scouts' reading of him and has its own weight.");
     out
 }
 
@@ -548,6 +556,19 @@ mod tests {
         assert!(text.contains("Pitching, regular season") && text.contains("Pitching splits"), "{text}");
         assert!(player_text(&l, l.clubs[0].iter().copied().find(|id| book.clubs_of(*id).is_empty() && l.book.now[2].clubs_of(*id).is_empty()).unwrap(), None).contains("has not played"));
         assert!(value_text(&l, 3).contains("Results against grades"));
+        // Innings print in thirds, as a box score does: 22 outs is 7.1, not 7.3.
+        let ip = l.stat_leaders(season, level, "ip", 1, true).unwrap();
+        let outs = book.player_pit(ip[0].player).outs;
+        let text = leaders_text(&l, season, level, &["ip", "inn"], 1, true);
+        assert!(text.contains(&format!(" {}\n", rates::innings_text(outs))) && text.lines().filter(|x| x.starts_with("  ")).all(|x| matches!(x.rsplit('.').next(), Some("0" | "1" | "2"))), "{text}");
+        // A player who changed clubs in his only season: a row for each club and one for the
+        // season ("2TM"), and no career row that says the same again.
+        let mut traded = l.clone();
+        let line = book.bat[&(hitter, 0)];
+        traded.book.now[0].bat.insert((hitter, 1), line);
+        let text = player_text(&traded, hitter, None);
+        assert!(text.contains(" 2TM ") && !text.contains("\ncareer") && text.lines().filter(|x| x.contains(&format!("{:>4}{:>5}", line.g, line.pa))).count() == 2, "{text}");
+        assert!(leaders_text(&traded, season, level, &["pa"], 1, true).contains("2TM"));
         // A box score of a stand-alone game, finished and in progress.
         let log = bb_game::game::simulate_game(5).log;
         let (g, b) = (bb_stats::game::game_book(&log).unwrap(), bb_stats::box_score(&log).unwrap());

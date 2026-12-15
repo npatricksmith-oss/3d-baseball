@@ -52,6 +52,21 @@ fn check_against_box(g: &GameBook, b: &BoxScore, what: &str) {
         assert_eq!([p.bf, p.ab, p.h, p.d2, p.d3, p.hr, p.r, p.bb, p.k, p.hbp, p.sf, p.pitches], [t.pa, t.ab, t.h, t.d2, t.d3, t.hr, t.r, t.bb, t.k, t.hbp, t.sf, t.pitches], "{what}: side {side} against its pitchers");
         assert_eq!(p.outs, b.outs_by_half.iter().skip(side).step_by(2).sum::<u32>(), "{what}: outs");
         assert_eq!(p.er, p.r, "{what}: every run is earned until the scorer rules errors");
+        // A pitcher's splits have their outs and their runs, so a split has an ERA and a WHIP:
+        // bases empty and men on add up to the total, and so do the two sides of the plate.
+        for x in &g.sides[1 - side].pitchers {
+            let part = |a: PaSplit, c: PaSplit| {
+                let (p, q) = (&x.lines[a as usize], &x.lines[c as usize]);
+                [p.outs + q.outs, p.r + q.r, p.er + q.er, p.bf + q.bf, p.h + q.h, p.bb + q.bb]
+            };
+            let t = &x.lines[0];
+            let total = [t.outs, t.r, t.er, t.bf, t.h, t.bb];
+            assert_eq!(part(PaSplit::BasesEmpty, PaSplit::MenOn), total, "{what}: pitching splits by bases");
+            if g.sides[side].batters.iter().all(|b| b.who.bats != '?') && x.who.throws != '?' {
+                assert_eq!(part(PaSplit::VsLeft, PaSplit::VsRight), total, "{what}: pitching splits by side");
+            }
+            assert!(x.lines[PaSplit::BasesEmpty as usize].outs > 0 || t.outs == 0, "{what}");
+        }
         assert_eq!((p.sb, p.cs), (t.sb, t.cs), "{what}");
         assert!(p.strikes <= p.pitches && p.fbv_n <= p.pitches);
         // Pitchers in the box score's order, with the box score's pitch counts.
@@ -90,12 +105,18 @@ fn check_against_box(g: &GameBook, b: &BoxScore, what: &str) {
     }
     assert_eq!(g.innings, b.innings, "{what}");
     assert_eq!(g.base_mismatches, 0, "{what}: the runners this reader tracks are the runners the scorer's evidence lists");
-    // The run environment: every plate appearance of a finished half-inning is a visit, and
-    // every plate appearance has an event unless a walk-off cut it short.
+    // The run environment: every plate appearance of a finished half-inning is a visit and
+    // an event. A half-inning that a walk-off cut short is left out of both, whole (spec §4),
+    // so the two tables are made from the same plate appearances.
     let pa: u32 = b.teams.iter().map(|t| t.pa).sum();
     let visits: u32 = g.env.re_n.iter().sum();
     let events: u32 = g.env.ev_n[..7].iter().sum();
-    assert!(visits <= pa && pa - visits <= 12 && events <= pa && pa - events <= 1, "{what}: {pa} plate appearances, {visits} visits, {events} events");
+    assert!(visits <= pa && pa - visits <= 12 && events == visits, "{what}: {pa} plate appearances, {visits} visits, {events} events");
+    for e in 0..7 {
+        assert_eq!(g.env.ev_start[e].iter().sum::<u32>(), g.env.ev_n[e], "{what}");
+    }
+    let walk_off = b.final_score.is_some() && b.outs_by_half.last().is_some_and(|o| *o < 3);
+    assert_eq!(visits == pa, !walk_off || !g.finished, "{what}: only a walk-off leaves plate appearances out");
 }
 
 /// The three logs kept as fixtures (written by earlier builds; a log from before the roster

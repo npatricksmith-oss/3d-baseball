@@ -170,6 +170,7 @@ fn sacrifice_fly_with_a_second_out_on_the_bases_keeps_the_rbi() {
         .out(B, 0, Kind::FlyOut).run(R3).out(R1, 2, Kind::Tag);
     let r = p.judge(0);
     assert_eq!((r.outcome, r.sacrifice_fly, r.rbi), (Outcome::Out, true, 1));
+    assert!(!r.ground_double_play);
 }
 
 // 9.04(a)(1): a run that scores on a safe hit is an RBI; 9.04(b)(1) makes no exception for
@@ -189,6 +190,8 @@ fn a_force_double_play_takes_the_rbi_away() {
         .run(R3).out(R2, 3, Kind::Force).out(B, 1, Kind::Force);
     // Bases loaded: R3 forced home too; the run scores before the two forces are made.
     assert_eq!(p.judge(0).rbi, 0);
+    // The same ruling is the statistics' GIDP (`bb_stats::game` counts this field).
+    assert!(p.judge(0).ground_double_play);
 }
 
 // 9.04(b)(1): nor for a reverse-force double play: the first baseman steps on first (the batter
@@ -198,6 +201,7 @@ fn a_reverse_force_double_play_takes_the_rbi_away() {
     let p = Play::bip().on(&[(R1, 1), (R3, 3)]).handled(0x183, 27.0)
         .run(R3).out(B, 1, Kind::Force).out(R1, 2, Kind::Tag);
     assert_eq!(p.judge(0).rbi, 0);
+    assert!(p.judge(0).ground_double_play);
 }
 
 // 9.04(b)(1) comment: a second out on a runner who was not forced (R2 caught off third with no
@@ -207,6 +211,9 @@ fn a_ground_out_with_a_second_out_on_an_unforced_runner_keeps_the_rbi() {
     let p = Play::bip().on(&[(R2, 2), (R3, 3)]).handled(0x185, 25.0)
         .run(R3).out(B, 1, Kind::Force).out(R2, 3, Kind::Tag);
     assert_eq!(p.judge(0).rbi, 1);
+    // Two outs, one of them a force, and still no GIDP: the second runner was not forced.
+    // (The statistics once counted this one with a looser test of their own.)
+    assert!(!p.judge(0).ground_double_play);
 }
 
 // ---- P1-2: a throw out of play (OBR 5.06(b)(3)(D), 9.04(a), 9.08(d)) --------------------

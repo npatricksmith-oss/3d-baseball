@@ -97,9 +97,10 @@ impl RunEnv {
         }
     }
 
-    /// Count one event: `end` is `None` when it made the third out.
-    pub fn event(&mut self, e: usize, start: usize, end: Option<usize>, runs: u32) {
-        self.ev_n[e] += 1;
+    /// Count one change of state that was `n` events of a kind (two for a double steal):
+    /// `end` is `None` when it made the third out.
+    pub fn event(&mut self, e: usize, n: u32, start: usize, end: Option<usize>, runs: u32) {
+        self.ev_n[e] += n;
         self.ev_runs[e] += runs;
         self.ev_start[e][start] += 1;
         if let Some(s) = end {
@@ -200,7 +201,9 @@ impl Constants {
         let runs = bat.r as f64;
         // Run expectancy: the league's counts, started from the MLB table at the league's level.
         let level = div(env.re_runs[0] as f64, env.re_n[0] as f64);
-        let scale = if env.re_n[0] > 0 { level / MLB_RE[0] } else { 1.0 };
+        // (A league with visits but no run yet has no level of its own: the MLB table as it
+        // is, not a table of zeros.)
+        let scale = if env.re_runs[0] > 0 { level / MLB_RE[0] } else { 1.0 };
         let re: [f64; 24] = core::array::from_fn(|s| (env.re_runs[s] as f64 + RE_PRIOR_VISITS * MLB_RE[s] * scale) / (env.re_n[s] as f64 + RE_PRIOR_VISITS));
         // Run value of an event: runs scored on it plus the change in run expectancy.
         let lw: [f64; EVENTS] = core::array::from_fn(|e| {
@@ -219,7 +222,7 @@ impl Constants {
         let ip = outs / 3.0;
         let era = div(9.0 * pit.er as f64, ip);
         let ra9 = div(9.0 * pit.r as f64, ip);
-        let fip_c = era - div(13.0 * pit.hr as f64 + 3.0 * (pit.bb + pit.hbp) as f64 - 2.0 * pit.k as f64, ip);
+        let fip_c = era - div(fip_core(pit), ip);
         // Runs a win costs [S: Tango's rule, as FanGraphs uses it: 9 x (runs an inning) x 1.5 + 3].
         let rpw = 9.0 * div(pit.r as f64, ip) * 1.5 + 3.0;
         let rpw = if ip > 0.0 { rpw } else { 10.0 };
@@ -277,7 +280,7 @@ pub fn bb_pct(b: &BatLine) -> f64 {
 fn woba_with(b: &BatLine, w: &[f64; EVENTS]) -> f64 {
     let ubb = (b.bb - b.ibb.min(b.bb)) as f64;
     let num = w[EV_BB] * ubb + w[EV_HBP] * b.hbp as f64 + w[EV_1B] * singles(b) as f64 + w[EV_2B] * b.d2 as f64 + w[EV_3B] * b.d3 as f64 + w[EV_HR] * b.hr as f64;
-    div(num, (b.ab + b.bb + b.sf + b.hbp) as f64 - b.ibb.min(b.bb) as f64)
+    div(num, woba_pa(b))
 }
 
 /// Weighted on-base average [S: Tango, "The Book"; FanGraphs library, "wOBA"]: each way of
@@ -299,14 +302,30 @@ pub fn wrc_plus(b: &BatLine, c: &Constants, pf: f64) -> f64 {
     if b.pa == 0 || c.r_pa <= 0.0 {
         return 0.0;
     }
-    100.0 * (wraa(b, c) / b.pa as f64 + c.r_pa + (c.r_pa - pf * c.r_pa)) / c.r_pa
+    100.0 * wrc_park(b, c, pf) / (c.r_pa * b.pa as f64)
 }
-/// OPS+ [S: Baseball-Reference]: 100 x (OBP / lgOBP + SLG / lgSLG - 1) / park factor.
+/// The top of wRC+: his runs created with the park taken out, wRAA + (2 - PF) x lgR/PA x PA.
+/// A career's wRC+ is the sum of these over the sum of the league's runs for his plate
+/// appearances, season by season.
+pub fn wrc_park(b: &BatLine, c: &Constants, pf: f64) -> f64 {
+    wraa(b, c) + (2.0 - pf) * c.r_pa * b.pa as f64
+}
+/// The plate appearances wOBA is taken over: AB + BB - IBB + SF + HBP.
+pub fn woba_pa(b: &BatLine) -> f64 {
+    (b.ab + b.bb + b.sf + b.hbp) as f64 - b.ibb.min(b.bb) as f64
+}
+/// OPS+ [S: Baseball-Reference, "OPS+": 100 x (OBP / *lgOBP + SLG / *lgSLG - 1), the league's
+/// OBP and SLG adjusted to the player's park]. The park's one run factor adjusts both [E], so:
+/// 100 x ((OBP / lgOBP + SLG / lgSLG) / park factor - 1).
 pub fn ops_plus(b: &BatLine, c: &Constants, pf: f64) -> f64 {
-    if b.pa == 0 || c.obp <= 0.0 || c.slg <= 0.0 {
+    ops_plus_of(obp(b), slg(b), b.pa, c.obp, c.slg, pf)
+}
+/// The same from the rates and the league's (a career: the league's weighed by his seasons).
+pub fn ops_plus_of(obp: f64, slg: f64, pa: u32, lg_obp: f64, lg_slg: f64, pf: f64) -> f64 {
+    if pa == 0 || lg_obp <= 0.0 || lg_slg <= 0.0 || pf <= 0.0 {
         return 0.0;
     }
-    100.0 * (obp(b) / c.obp + slg(b) / c.slg - 1.0) / pf
+    100.0 * ((obp / lg_obp + slg / lg_slg) / pf - 1.0)
 }
 /// Stolen-base runs above the average runner [S: FanGraphs library, "wSB"].
 pub fn sb_runs(b: &BatLine, c: &Constants) -> f64 {
@@ -326,27 +345,67 @@ pub fn innings(p: &PitLine) -> f64 {
 pub fn innings_text(outs: u32) -> String {
     format!("{}.{}", outs / 3, outs % 3)
 }
+/// A number for each inning pitched. A pitcher who got nobody out has no innings: the rate
+/// is infinite if he gave anything up (it ranks last where low is best, and prints "inf",
+/// as Baseball-Reference shows it), and not a number if he did not (he has no rate).
+fn per_inning(x: f64, p: &PitLine) -> f64 {
+    if p.outs > 0 {
+        x / innings(p)
+    } else if x > 0.0 {
+        f64::INFINITY
+    } else {
+        f64::NAN
+    }
+}
 pub fn era(p: &PitLine) -> f64 {
-    div(9.0 * p.er as f64, innings(p))
+    per_inning(9.0 * p.er as f64, p)
 }
 pub fn ra9(p: &PitLine) -> f64 {
-    div(9.0 * p.r as f64, innings(p))
+    per_inning(9.0 * p.r as f64, p)
 }
 pub fn whip(p: &PitLine) -> f64 {
-    div((p.bb + p.h) as f64, innings(p))
+    per_inning((p.bb + p.h) as f64, p)
 }
 pub fn per9(x: u32, p: &PitLine) -> f64 {
-    div(9.0 * x as f64, innings(p))
+    per_inning(9.0 * x as f64, p)
+}
+/// The part of FIP that is the pitcher's own: 13 HR + 3 (BB - IBB + HBP) - 2 K [S: Tango's
+/// FIP leaves intentional walks out].
+pub fn fip_core(p: &PitLine) -> f64 {
+    13.0 * p.hr as f64 + 3.0 * (p.bb - p.ibb.min(p.bb) + p.hbp) as f64 - 2.0 * p.k as f64
 }
 /// Fielding-independent pitching [S: Tango; FanGraphs library, "FIP"]:
-/// (13 HR + 3 (BB + HBP) - 2 K) / IP + the league's constant.
+/// (13 HR + 3 (BB - IBB + HBP) - 2 K) / IP + the league's constant. No innings: as [`era`].
 pub fn fip(p: &PitLine, c: &Constants) -> f64 {
-    div(13.0 * p.hr as f64 + 3.0 * (p.bb + p.hbp) as f64 - 2.0 * p.k as f64, innings(p)) + c.fip_c
+    if p.outs > 0 {
+        fip_core(p) / innings(p) + c.fip_c
+    } else if fip_core(p) > 0.0 {
+        f64::INFINITY
+    } else {
+        f64::NAN
+    }
 }
-/// ERA+ [S: Baseball-Reference]: 100 x league ERA x park factor / ERA.
+/// ERA+ [S: Baseball-Reference]: 100 x league ERA x park factor / ERA. A pitcher with innings
+/// and no earned run is infinitely better than the league (he ranks first); an infinite ERA
+/// gives 0; no innings and no earned run, no number.
 pub fn era_plus(p: &PitLine, c: &Constants, pf: f64) -> f64 {
-    let e = era(p);
-    if e > 0.0 { 100.0 * c.era * pf / e } else { 0.0 }
+    era_plus_of(era(p), c.era, pf)
+}
+/// The same from an ERA and the league's (a career: the league's weighed by his seasons).
+pub fn era_plus_of(era: f64, lg_era: f64, pf: f64) -> f64 {
+    if era.is_nan() {
+        f64::NAN
+    } else if era > 0.0 {
+        100.0 * lg_era * pf / era
+    } else {
+        f64::INFINITY
+    }
+}
+/// Runs a pitcher kept off the board by his FIP, against the league's ERA for his outs:
+/// (lgERA - FIP) / 27 x outs, written so that it needs no innings (a pitcher who got nobody
+/// out is charged his home runs and walks all the same).
+pub fn fip_runs_saved(p: &PitLine, c: &Constants) -> f64 {
+    (c.era - c.fip_c) / 27.0 * p.outs as f64 - fip_core(p) / 9.0
 }
 pub fn opp_avg(p: &PitLine) -> f64 {
     div(p.h as f64, p.ab as f64)
@@ -422,7 +481,7 @@ pub fn pitcher_war(p: &PitLine, c: &Constants) -> f64 {
 
 /// The same from his FIP in place of his runs [S: the FanGraphs frame].
 pub fn pitcher_fip_war(p: &PitLine, c: &Constants) -> f64 {
-    ((c.era - fip(p, c)) / 27.0 + c.repl_out) * p.outs as f64 / c.rpw
+    (fip_runs_saved(p, c) + c.repl_out * p.outs as f64) / c.rpw
 }
 
 #[cfg(test)]
@@ -493,8 +552,15 @@ mod tests {
         assert!(close(wrc_plus(&b, &c, 1.0), 100.0 * (raa / 600.0 + 0.12) / 0.12, 1e-9));
         // OPS+ = 100 x (OBP / 0.320 + SLG / 0.400 - 1).
         assert!(close(ops_plus(&b, &c, 1.0), 100.0 * ((226.0 / 600.0) / 0.320 + (272.0 / 520.0) / 0.400 - 1.0), 1e-9));
-        // A hitter's park (factor 1.05) lowers both.
+        // A hitter's park (factor 1.05) lowers both. OPS+ divides the league-relative sum by
+        // the factor before taking 1 off (Baseball-Reference adjusts the league's OBP and SLG):
+        // 100 x ((OBP / 0.320 + SLG / 0.400) / 1.05 - 1), not 100 x (... - 1) / 1.05.
+        let rel = (226.0 / 600.0) / 0.320 + (272.0 / 520.0) / 0.400;
+        assert!(close(ops_plus(&b, &c, 1.05), 100.0 * (rel / 1.05 - 1.0), 1e-9));
+        assert!(!close(ops_plus(&b, &c, 1.05), 100.0 * (rel - 1.0) / 1.05, 1.0));
         assert!(ops_plus(&b, &c, 1.05) < ops_plus(&b, &c, 1.0) && wrc_plus(&b, &c, 1.05) < wrc_plus(&b, &c, 1.0));
+        // wRC+ in that park = 100 x (wRAA / PA + 0.12 + (0.12 - 1.05 x 0.12)) / 0.12.
+        assert!(close(wrc_plus(&b, &c, 1.05), 100.0 * (raa / 600.0 + 0.12 + (0.12 - 1.05 * 0.12)) / 0.12, 1e-9));
         // wSB = 12 x 0.20 - 4 x 0.40 - 0.004 x (96 + 60 + 5) = 2.4 - 1.6 - 0.644.
         assert!(close(sb_runs(&b, &c), 0.156, 1e-9));
     }
@@ -520,6 +586,47 @@ mod tests {
         assert!(close(pitcher_war(&p, &c), 4.0, 1e-9));
         // WAR from FIP = ((4.00 - 3.325) / 27 + 0.03) x 600 / 10 = 3.3.
         assert!(close(pitcher_fip_war(&p, &c), 3.3, 1e-9));
+        assert!(close(fip_runs_saved(&p, &c), (4.00 - 3.325) / 27.0 * 600.0, 1e-9));
+        // Intentional walks are not the pitcher's doing: 10 of the 50 walks intentional,
+        // FIP = (260 + 3 x 45 - 380) / 200 + 3.10.
+        let ibb = PitLine { ibb: 10, ..p };
+        assert!(close(fip(&ibb, &c), 15.0 / 200.0 + 3.10, 1e-12));
+    }
+
+    /// The edges of the pitching rates: no earned run, and no innings.
+    #[test]
+    fn a_scoreless_pitcher_and_a_pitcher_with_no_innings() {
+        let c = round_constants();
+        // Seven scoreless innings: ERA 0.00, and ERA+ is above any other pitcher's, not 0.
+        let clean = PitLine { g: 1, outs: 21, bf: 24, ab: 23, h: 3, bb: 1, k: 8, ..Default::default() };
+        let good = PitLine { g: 1, outs: 21, bf: 26, ab: 24, h: 5, bb: 2, k: 6, r: 1, er: 1, ..Default::default() };
+        assert_eq!(era(&clean), 0.0);
+        assert!(era_plus(&clean, &c, 1.0) == f64::INFINITY && era_plus(&clean, &c, 1.0) > era_plus(&good, &c, 1.0) && era_plus(&good, &c, 1.0) > 100.0);
+        // Three batters, three runs, nobody out: every rate against him is infinite (it sorts
+        // after every real ERA), his ERA+ is 0, and his WAR is a finite, negative number.
+        let blown = PitLine { g: 1, bf: 3, ab: 2, h: 2, hr: 1, bb: 1, r: 3, er: 3, ..Default::default() };
+        for rate in [era(&blown), ra9(&blown), whip(&blown), per9(blown.bb, &blown), fip(&blown, &c)] {
+            assert!(rate == f64::INFINITY && rate.total_cmp(&era(&good)).is_gt());
+        }
+        assert_eq!(era_plus(&blown, &c, 1.0), 0.0);
+        assert!(per9(blown.k, &blown).is_nan());
+        // FIP runs: -(13 + 3) / 9; WAR from FIP = that over 10 runs a win.
+        assert!(close(pitcher_fip_war(&blown, &c), -16.0 / 9.0 / 10.0, 1e-12) && close(pitcher_war(&blown, &c), -0.3, 1e-12));
+        // One batter hit by a pitch and nothing else: no innings and nothing given up that
+        // these rates count, so no ERA and no ERA+ (not a perfect 0.00).
+        let nothing = PitLine { g: 1, bf: 1, hbp: 1, ..Default::default() };
+        assert!(era(&nothing).is_nan() && whip(&nothing).is_nan() && era_plus(&nothing, &c, 1.0).is_nan() && fip(&nothing, &c) == f64::INFINITY);
+    }
+
+    /// A league that has played but not scored (the first half-innings of a new league) keeps
+    /// the MLB table as its start value: the run expectancies and run values are not zero.
+    #[test]
+    fn a_league_with_no_run_yet_keeps_the_start_values() {
+        let mut env = RunEnv::default();
+        env.re_n[0] = 6;
+        let c = Constants::new(&env, &BatLine::default(), &PitLine::default(), &[FldLine::default(); 10]);
+        assert!(close(c.re[0], 50.0 * MLB_RE[0] / 56.0, 1e-12) && close(c.re[7], MLB_RE[7], 1e-12));
+        assert!(close(c.lw[EV_HR], MLB_LW[EV_HR], 1e-12) && c.woba_w[EV_HR] > c.woba_w[EV_1B] && c.woba_w[EV_1B] > 0.0);
     }
 
     #[test]
@@ -563,7 +670,7 @@ mod tests {
         // 100,000 home runs with nobody on and nobody out (far more than the start value):
         // one run each, same state after.
         for _ in 0..1000 {
-            env.event(EV_HR, 0, Some(0), 1);
+            env.event(EV_HR, 1, 0, Some(0), 1);
         }
         env.ev_n[EV_HR] *= 100;
         env.ev_runs[EV_HR] *= 100;
