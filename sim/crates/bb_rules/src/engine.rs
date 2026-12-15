@@ -56,10 +56,19 @@ fn fact_time(input: &Input) -> Option<f64> {
 /// Inputs that do not fit the current state are ignored with a `RulesWarning` (the
 /// orchestrator sent something out of order).
 pub fn step<'a>(st: &mut RulesState, fact: impl Into<Fact<'a>>) -> Vec<Event> {
-    match fact.into() {
+    let fact = fact.into();
+    let fielding = 1 - st.half.batting();
+    let pitch = matches!(fact, Fact::Input(Input::PitchDelivered { .. })) && st.status == Status::InProgress;
+    let ev = match fact {
         Fact::Input(i) => step_input(st, i),
         Fact::Position(p) => step_position(st, p),
+    };
+    // The pitcher's three-batter obligation follows the plate appearances and half-innings
+    // (rules-spec §9.3).
+    if let Some(l) = st.lineups.as_mut() {
+        l.observe(fielding, pitch, &ev);
     }
+    ev
 }
 
 /// Ground position of a base (1-3; 0 and 4 are home) in the sim frame.

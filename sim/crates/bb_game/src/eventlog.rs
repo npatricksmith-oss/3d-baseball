@@ -27,16 +27,20 @@ pub fn header(game_seed: u64, game_id: u32, rosters: &Rosters) -> Vec<u8> {
     };
     let teams = [0, 1].map(|s| {
         let t = &rosters.teams[s];
+        // The nine (and DH) under their ids, then the bench and bullpen with no id yet: a
+        // substitute takes the ids of the slot and position he enters (`Substitution`).
         let entries: Vec<_> = t
             .all()
-            .map(|p| {
+            .map(|p| (p, true))
+            .chain(t.extra.iter().map(|p| (p, false)))
+            .map(|(p, playing)| {
                 let name = fbb.create_string(&p.full_name());
                 let family = fbb.create_string(p.family);
                 cfg::RosterEntry::create(
                     &mut fbb,
                     &cfg::RosterEntryArgs {
-                        agent_id: t.bat_agent(p),
-                        field_agent_id: t.field_agent(p),
+                        agent_id: if playing { t.bat_agent(p) } else { 0 },
+                        field_agent_id: if playing { t.field_agent(p) } else { 0 },
                         player_id: p.player_id,
                         name: Some(name),
                         family_name: Some(family),
@@ -117,6 +121,27 @@ pub struct ScorerPlayEvidence {
 pub fn write_pitch(w: &mut LogWriter, play: u32, pitcher: u16, rec: &PitchRecord, rules: &[RE], scorer: Option<&ScorerPlayEvidence>) {
     w.write_play(play, |fbb| {
         let mut items: Vec<(f64, EventBody, WIPOffset<flatbuffers::UnionWIPOffset>)> = Vec::new();
+        // Substitutions made at the decision point before this pitch come first: the pitch is
+        // the new pitcher's (rules-spec §9.2; a batch is logged with the pitch that follows it).
+        for e in rules {
+            if let RE::Substitution { side, in_player, position, slot, pitching_change, .. } = *e {
+                let side = side as u16;
+                let agent = if slot > 0 { (side << 8) | slot as u16 } else { (side << 8) | 0x80 | position as u16 };
+                let x = ev::Substitution::create(
+                    fbb,
+                    &ev::SubstitutionArgs {
+                        out_agent: agent,
+                        in_agent: agent,
+                        in_player,
+                        position: bb_schema::Position(position),
+                        batting_slot: slot,
+                        is_pitching_change: pitching_change,
+                        reason: bb_schema::cmd::ChangeReason::Tactical,
+                    },
+                );
+                items.push((0.0, EventBody::Substitution, x.as_union_value()));
+            }
+        }
         let (r, v, wv) = (vec3d(rec.release.r.to_array()), vec3d(rec.release.v.to_array()), vec3d(rec.release.w.to_array()));
         let pr = ev::PitchReleased::create(
             fbb,

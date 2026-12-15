@@ -6,9 +6,11 @@
 //! have a designated hitter. The play itself is the same code either way (D3): the spec only
 //! says who is on the field.
 //!
-//! Not yet in a spec, because the game has no mechanism for it yet (PLAN M6): substitutions
-//! and the bench, pitcher fatigue (one pitcher throws the whole game), a park other than the
-//! reference park, and standing orders.
+//! Since M6 a side also brings its bench and its bullpen (with each reliever's role from the
+//! club's standing orders), and each pitcher his `Stamina` and the load he carries from earlier
+//! days (agent-models §2.5, league-spec §3.3). The AI manager (`crate::manager`) uses them.
+//! Not yet in a spec: a park other than the reference park, and the rest of the standing
+//! orders (alignment, tactics).
 
 use crate::game::{Game, GameResult, RunnerSpeeds};
 use crate::pa::{ArsenalPitch, Knobs, Matchup, scouting_for_pa, standard_arsenal};
@@ -40,6 +42,26 @@ pub struct PlayerSpec {
     /// His top running speed on the bases, m/s, and the time constant of his acceleration, s.
     pub run_speed: f64,
     pub run_tau: f64,
+    /// His effort budget on the mound, pitch-equivalents (agent-models §2.5, §10; 0 for a
+    /// hitter, who then tires at once if he ever pitches).
+    pub stamina: f64,
+    /// The load he brings from earlier days (league-spec §3.3): the effort not yet recovered
+    /// counts as already spent, and the manager reads his recent work.
+    pub load: bb_agents::fatigue::ArmLoad,
+}
+
+/// A reliever's job in the bullpen (PLAN §10.1 "bench and bullpen roles"; league-spec §3.1
+/// item 5, standing orders).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum PenRole {
+    /// Finishes close games he leads in the ninth or later.
+    Closer,
+    /// The seventh and eighth innings of close games.
+    Setup,
+    /// Any other inning from the sixth.
+    Middle,
+    /// Several innings when the starter leaves early, and blowouts.
+    Long,
 }
 
 /// One side: its nine fielders by position (index = position − 1) and its designated hitter,
@@ -49,6 +71,10 @@ pub struct TeamSpec {
     pub name: String,
     pub fielders: [PlayerSpec; 9],
     pub dh: Option<PlayerSpec>,
+    /// Position players who start on the bench; `who.position` is the place he usually plays.
+    pub bench: Vec<PlayerSpec>,
+    /// The relievers who may pitch today, each with his role.
+    pub bullpen: Vec<(PlayerSpec, PenRole)>,
 }
 
 impl TeamSpec {
@@ -85,7 +111,8 @@ impl GameSpec {
     pub fn rosters(&self) -> Rosters {
         let team = |side: usize| {
             let t = &self.teams[side];
-            TeamRoster { side: side as u8, name: t.name.clone().into(), players: core::array::from_fn(|i| t.fielders[i].who.clone()), dh: t.dh.as_ref().map(|d| d.who.clone()) }
+            let extra = t.bench.iter().chain(t.bullpen.iter().map(|x| &x.0)).map(|p| Player { batting_order: 0, ..p.who.clone() }).collect();
+            TeamRoster { side: side as u8, name: t.name.clone().into(), players: core::array::from_fn(|i| t.fielders[i].who.clone()), dh: t.dh.as_ref().map(|d| d.who.clone()), extra }
         };
         Rosters { teams: [team(0), team(1)] }
     }
@@ -97,7 +124,7 @@ impl GameSpec {
                 return Err(SpecError::IllegalLineup { side: side as u8 });
             }
         }
-        let mut ids: Vec<u32> = r.teams.iter().flat_map(|t| t.all().map(|p| p.player_id)).collect();
+        let mut ids: Vec<u32> = r.teams.iter().flat_map(|t| t.all().chain(t.extra.iter()).map(|p| p.player_id)).collect();
         ids.sort_unstable();
         if let Some(w) = ids.windows(2).find(|w| w[0] == w[1]) {
             return Err(SpecError::DuplicatePlayer { player_id: w[0] });
@@ -125,6 +152,7 @@ impl Game {
             })
         });
         let mut st = RulesState::new(rosters.lineups(), bb_rules::RulesOptions::default());
+        st.lineups = Some(Box::new(crate::bench::lineups(&rosters)));
         let log = step(&mut st, &Input::StartGame);
         let sc: Vec<Vec<Scouting>> = (0..2u32).map(|side| (0..9u32).map(|slot| scouting_for_pa(&mus[mu_ix[side as usize][slot as usize]], seed, 9_000_000 + side * 100 + slot).into_owned()).collect()).collect();
         let bs = (0..2).map(|side| (0..9).map(|slot| crate::pa::break_doubt(&mus[mu_ix[side][slot]], &sc[side][slot])).collect()).collect();
@@ -135,7 +163,11 @@ impl Game {
                 (b.run_speed, b.run_tau)
             })
         });
-        Ok(Game {
+        let staffs = core::array::from_fn(|side| {
+            let t = &spec.teams[side];
+            crate::bench::staff(t.fielders.iter().chain(t.dh.iter()).cloned().collect(), &t.bench, &t.bullpen)
+        });
+        let mut g = Game {
             field: Field::default(),
             res: GameResult { complete: true, ..Default::default() },
             pending_rules: log.clone(),
@@ -157,7 +189,11 @@ impl Game {
             st,
             mus,
             mu_ix,
-        })
+            staffs,
+            manage: true,
+        };
+        g.staffs[1].work[0].halves = 1;
+        Ok(g)
     }
 }
 
@@ -175,7 +211,7 @@ pub fn average_spec(seed: u64) -> GameSpec {
     let rosters = Rosters::generate(seed);
     let team = |side: usize| {
         let t = &rosters.teams[side];
-        TeamSpec {
+        let team = TeamSpec {
             name: t.name.to_string(),
             fielders: core::array::from_fn(|i| {
                 let who = t.players[i].clone();
@@ -188,11 +224,18 @@ pub fn average_spec(seed: u64) -> GameSpec {
                     fielder: FielderAttrs { throws: who.throws, ..FielderAttrs::average(i) },
                     run_speed: bb_agents::running::LEAGUE_TOP_SPEED_MPS,
                     run_tau: bb_agents::running::LEAGUE_TAU_S,
+                    stamina: if i == 0 { bb_agents::fatigue::STAMINA_STARTER } else { 0.0 },
+                    load: Default::default(),
                     who,
                 }
             }),
             dh: None,
-        }
+            bench: Vec::new(),
+            bullpen: Vec::new(),
+        };
+        // The bench and the bullpen of the seed-only game (`crate::bench`), at grade 50.
+        let (bench, bullpen) = crate::bench::seed_extras(&rosters, side, |_| BatterAttrs::average_rhb());
+        TeamSpec { bench, bullpen, ..team }
     };
     GameSpec { teams: [team(0), team(1)], game_id: 0 }
 }

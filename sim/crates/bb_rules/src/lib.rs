@@ -12,6 +12,7 @@
 
 mod engine;
 mod state;
+pub mod subs;
 
 pub use engine::step;
 pub use state::*;

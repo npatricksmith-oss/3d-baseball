@@ -134,6 +134,12 @@ pub struct TeamRoster {
     pub players: [Player; 9],
     /// The designated hitter: position 10, a batting order of 1–9; the pitcher's is then 0.
     pub dh: Option<Player>,
+    /// Everyone else who can play in this game: the bench and the bullpen (rules-spec §9),
+    /// each with the position he usually plays (1 for a pitcher) and batting order 0 until he
+    /// enters. A player who has left the game stays here; one in the game is in `players` or
+    /// `dh`, or here with his batting order if he bats but has no position yet (a pinch
+    /// hitter or runner).
+    pub extra: Vec<Player>,
 }
 
 impl TeamRoster {
@@ -183,6 +189,52 @@ fn index(rng: &mut KeyedRng, n: usize) -> usize {
 
 fn stream(seed: u64, agent_id: AgentId, sub_index: u32) -> KeyedRng {
     KeyedRng::new(RngKey { game_seed: seed, play_index: 0, agent_id, purpose: Purpose::RosterGeneration, sub_index })
+}
+
+/// Each side's bench and bullpen in a game made from a seed alone [C]: eight relief
+/// pitchers, then a catcher, an infielder at second and at third (who can play short) and a
+/// center fielder.
+pub const EXTRA_POSITIONS: [u8; 12] = [1, 1, 1, 1, 1, 1, 1, 1, 2, 4, 5, 8];
+
+/// One generated player at `position` with the stream of `agent` (the rule of
+/// `Rosters::generate`: a name from one pool not yet used, a free number, hands by position).
+fn draw_player(seed: u64, agent: AgentId, position: u8, families: &mut Vec<&'static str>, givens: &mut Vec<&'static str>, numbers: &mut Vec<u8>) -> Player {
+    let (origin, given, family) = (0u32..)
+        .find_map(|a| {
+            let mut rng = stream(seed, agent, 2 * a);
+            let u = rng.uniform();
+            let mut acc = 0.0;
+            let pool = NAME_POOLS.iter().find(|p| {
+                acc += p.weight;
+                u < acc
+            });
+            let pool = pool.unwrap_or(&NAME_POOLS[0]);
+            let given = pool.given[index(&mut rng, pool.given.len())];
+            let family = pool.family[index(&mut rng, pool.family.len())];
+            (!families.contains(&family) && !givens.contains(&given)).then_some((pool.origin, given, family))
+        })
+        .expect("the pools hold more family names than a game has players");
+    families.push(family);
+    givens.push(given);
+    let number = (0u32..)
+        .find_map(|a| {
+            let n = 1 + index(&mut stream(seed, agent, 2 * a + 1), 99) as u8;
+            (!numbers.contains(&n)).then_some(n)
+        })
+        .expect("99 numbers for a roster");
+    numbers.push(number);
+    let mut rng = KeyedRng::new(RngKey { game_seed: seed, play_index: 0, agent_id: agent, purpose: Purpose::RosterHands, sub_index: 0 });
+    let throws = if rng.uniform() < THROWS_LEFT[position as usize - 1] { Hand::Left } else { Hand::Right };
+    let (left, switch) = if throws == Hand::Left { BATS_GIVEN_THROWS_LEFT } else { BATS_GIVEN_THROWS_RIGHT };
+    let u = rng.uniform();
+    let bats = if u < left {
+        Bats::Left
+    } else if u < left + switch {
+        Bats::Switch
+    } else {
+        Bats::Right
+    };
+    Player { player_id: 0, given, family, origin, number, position, batting_order: 0, bats, throws }
 }
 
 impl Rosters {
@@ -242,9 +294,21 @@ impl Rosters {
                 let batting_order = if position == 1 { 9 } else { order.iter().position(|&p| p == position).expect("every position player bats") as u8 + 1 };
                 Player { player_id: side as u32 * 9 + position as u32, given, family, origin, number, position, batting_order, bats, throws }
             });
-            TeamRoster { side, name: (if side == 0 { "Away" } else { "Home" }).into(), players, dh: None }
+            TeamRoster { side, name: (if side == 0 { "Away" } else { "Home" }).into(), players, dh: None, extra: Vec::new() }
         });
-        Rosters { teams }
+        let mut r = Rosters { teams };
+        // The bench and the bullpen, drawn after both nines so that the nines are what they
+        // were before benches existed.
+        for side in 0..2usize {
+            let mut numbers: Vec<u8> = r.teams[side].players.iter().map(|p| p.number).collect();
+            let mut givens: Vec<&'static str> = r.teams[side].players.iter().map(|p| p.given).collect();
+            for (k, &position) in EXTRA_POSITIONS.iter().enumerate() {
+                let agent = ((side as u16) << 8) | 0x40 | k as u16;
+                let p = draw_player(seed, agent, position, &mut families, &mut givens, &mut numbers);
+                r.teams[side].extra.push(Player { player_id: 100 + 20 * side as u32 + k as u32, batting_order: 0, ..p });
+            }
+        }
+        r
     }
 
     /// The player behind an agent id, batting or fielding, and his team.
@@ -252,7 +316,13 @@ impl Rosters {
         let team = self.teams.get((agent >> 8) as usize)?;
         let lo = agent & 0xFF;
         // A batting id is a batting slot 1–9 (0 is a pitcher who does not bat: no id).
-        let p = if lo & 0x80 != 0 { team.all().find(|p| p.position as u16 == lo & 0x7F) } else if lo == 0 { None } else { team.all().find(|p| p.batting_order as u16 == lo) };
+        let p = if lo & 0x80 != 0 {
+            team.all().find(|p| p.position as u16 == lo & 0x7F)
+        } else if lo == 0 {
+            None
+        } else {
+            team.all().chain(team.extra.iter()).find(|p| p.batting_order as u16 == lo)
+        };
         p.map(|p| (team, p))
     }
 

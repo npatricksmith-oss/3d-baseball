@@ -8,6 +8,7 @@
 
 pub mod attributes;
 pub mod batter;
+pub mod fatigue;
 pub mod motor;
 pub mod pitcher;
 pub mod running;
