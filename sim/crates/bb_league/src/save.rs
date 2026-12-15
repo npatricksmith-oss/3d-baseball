@@ -777,11 +777,33 @@ impl Save {
 
     /// Open a save, check it, and rebuild the league at its last committed day (§9.6).
     pub fn open(path: &Path) -> Result<(Save, League), SaveError> {
+        Self::load(path, false)
+    }
+
+    /// Pin a single committed view for a spectator, including later box-score reads.
+    /// Drop the save to end the read transaction. Never change the file's journal mode.
+    /// The current stat book comes from the logs. Past cached books are omitted here.
+    pub fn open_read_only(path: &Path) -> Result<(Save, League), SaveError> {
+        Self::load(path, true)
+    }
+
+    /// Decode one game on demand, keeping SQLite and compression private to this crate.
+    pub fn box_score(&self, game_id: u32) -> Result<bb_stats::BoxScore, SaveError> {
+        let bytes: Vec<u8> = self.conn.query_row("SELECT log FROM game_log WHERE season = ?1 AND game_id = ?2",
+            params![game_season(game_id), game_id], |r| r.get(0))?;
+        let log = zstd::decode_all(&bytes[..])?;
+        bb_stats::box_score(&log).map_err(|e| SaveError::Damaged(format!("the log of game {game_id}: {e:?}")))
+    }
+
+    fn load(path: &Path, read_only: bool) -> Result<(Save, League), SaveError> {
         if !path.exists() {
             return Err(SaveError::Io(std::io::Error::new(std::io::ErrorKind::NotFound, "no such save file")));
         }
-        // Read and write, and never make a file: a path that is not a save stays as it is.
-        let conn = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NO_MUTEX)?;
+        let access = if read_only { OpenFlags::SQLITE_OPEN_READ_ONLY } else { OpenFlags::SQLITE_OPEN_READ_WRITE };
+        let conn = Connection::open_with_flags(path, access | OpenFlags::SQLITE_OPEN_NO_MUTEX)?;
+        if read_only {
+            conn.execute_batch("BEGIN DEFERRED")?;
+        }
         let app: i32 = conn.query_row("PRAGMA application_id", [], |r| r.get(0)).map_err(|_| SaveError::NotALeagueFile)?;
         if app != APPLICATION_ID {
             return Err(SaveError::NotALeagueFile);
@@ -793,7 +815,9 @@ impl Save {
         if version < SCHEMA_VERSION {
             return Err(SaveError::NeedsMigration { found: version });
         }
-        Self::configure(&conn)?;
+        if !read_only {
+            Self::configure(&conn)?;
+        }
         let check: String = conn.query_row("PRAGMA quick_check", [], |r| r.get(0))?;
         if check != "ok" {
             return Err(SaveError::Damaged(check));
@@ -899,6 +923,7 @@ impl Save {
             wins: vec![vec![0; n]; n],
             stats: Stats::default(),
             post: Stats::default(),
+            book: Default::default(),
             playoffs: None,
             day_logs: Vec::new(),
             next_player_id,
@@ -952,6 +977,11 @@ impl Save {
             Some(c) => digest32(c)?,
             None => [0; 32],
         };
+        // Attaching the optional cache opens a write transaction to repair stale
+        // entries. Spectators already have the current lines and sealed history.
+        if !read_only {
+            crate::statstore::attach(&conn, &mut league)?;
+        }
         Ok((Save { conn, chain }, league))
     }
 
@@ -1008,6 +1038,7 @@ impl Save {
         let p = league.playoffs.as_ref();
         tx.execute("UPDATE league_state SET day = ?1, playoff_stage = ?2, playoff_round_start = ?3, champion = ?4 WHERE id = 1", params![league.day, p.map_or(0, |p| p.stage), p.map_or(0, |p| p.round_start as i64), p.and_then(|p| p.champion)])?;
         tx.execute("INSERT INTO day_commit VALUES (?1, ?2, ?3, ?4)", params![league.season, league.day, &digest[..], &chain[..]])?;
+        crate::statstore::write_dirty(&tx, league)?;
         seal(&tx, league.season)?;
         tx.commit()?;
         self.chain = chain;
@@ -1108,6 +1139,11 @@ impl Save {
         tx.commit()?;
         *league = next;
         Ok(Ok(rec))
+    }
+
+    /// The save's connection, for this crate's own readers (`statstore`).
+    pub(crate) fn conn(&self) -> &Connection {
+        &self.conn
     }
 
     /// The digest chain at the last committed day.
@@ -1570,6 +1606,7 @@ impl Save {
         if stage_now == 0 && season_days.get(&now).is_some_and(|days| day_now > *days) {
             rep.faults.push(format!("the league is on day {day_now}, after the regular season, with no playoffs"));
         }
+        crate::statstore::verify(conn, &mut rep.faults)?;
         Ok(rep)
     }
 

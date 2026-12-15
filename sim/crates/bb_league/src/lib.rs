@@ -17,6 +17,8 @@ pub mod runner;
 pub mod save;
 pub mod schedule;
 pub mod scout;
+pub mod statbook;
+pub mod statstore;
 pub mod season;
 pub mod stream;
 pub mod teams;

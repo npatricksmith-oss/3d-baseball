@@ -275,6 +275,8 @@ pub struct League {
     pub wins: Vec<Vec<u16>>,
     pub stats: Stats,
     pub post: Stats,
+    /// The statistics engine's books (docs/stats-engine-spec.md): full lines and splits.
+    pub book: crate::statbook::StatBook,
     pub playoffs: Option<Playoffs>,
     /// The logs of the games of the last day played (game id, log), for the save to take.
     /// Not part of the league's state.
@@ -500,6 +502,7 @@ impl League {
             wins: vec![vec![0; n]; n],
             stats: Stats::default(),
             post: Stats::default(),
+            book: Default::default(),
             playoffs: None,
             day_logs: Vec::new(),
             next_player_id: s.next_player_id,
@@ -610,6 +613,7 @@ impl League {
     pub fn merge(&mut self, g: GameRecord, log: &[u8]) -> Result<(), bb_schema::log::LogError> {
         let (bat, pit, field) = lines_from_log(log, g.starters, g.runs)?;
         self.take_outings(&g, log)?;
+        self.book.merge(&g, log)?;
         let (a, h) = (g.away as usize, g.home as usize);
         let home_won = g.runs[1] > g.runs[0];
         if is_farm(g.game_id) {
