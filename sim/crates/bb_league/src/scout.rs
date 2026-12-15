@@ -173,12 +173,16 @@ pub struct View<'a> {
     pub grades: [f64; ATTR_COUNT],
     /// The low ends of the readings.
     pub low: [f64; ATTR_COUNT],
+    /// How far a reading's center can be from the truth, as a share of its half-width (§8
+    /// item 4); 0 with the fog off. With `grades - low` it says how unsure the club is of
+    /// him, which is how far it goes by his statistics (stats-engine-spec §8.2).
+    pub u_max: f64,
 }
 
 impl View<'_> {
     /// His Value as this club reads him.
     pub fn value(&self, model: &ValueModel) -> f64 {
-        model.value(self.player.role, &self.grades, self.player.arsenal.len())
+        model.value(self.player.role, &self.grades, self.player.arsenal.len()) + model.stat_adjust(self)
     }
 }
 
@@ -272,7 +276,7 @@ impl<'a> Lens<'a> {
                 low[a.index()] = r.low();
             }
         }
-        View { player: &p.player, grades, low }
+        View { player: &p.player, grades, low, u_max: if self.cfg.on { self.cfg.u_max } else { 0.0 } }
     }
 }
 

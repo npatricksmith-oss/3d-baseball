@@ -7,6 +7,7 @@ mod league_lab;
 mod pa_lab;
 mod pitch_lab;
 mod sens_lab;
+mod stats_lab;
 #[cfg(feature = "rerun")]
 mod rr;
 
@@ -43,6 +44,8 @@ enum Cmd {
     Games(game_lab::GamesArgs),
     /// The league layer: startup history, rosters, schedule (league-spec; M7).
     League(league_lab::LeagueArgs),
+    /// Statistics viewers: box score, leaders, club tables, the league page, a player's career.
+    Stats(stats_lab::StatsArgs),
 }
 
 fn main() {
@@ -59,5 +62,6 @@ fn main() {
         Cmd::Game(a) => game_lab::game(a),
         Cmd::Games(a) => game_lab::games(a),
         Cmd::League(a) => league_lab::run(a),
+        Cmd::Stats(a) => stats_lab::run(a),
     }
 }

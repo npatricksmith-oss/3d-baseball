@@ -312,6 +312,16 @@ ball left the field and bases were awarded; the batter reaches only by that awar
 
 `Single, Double, Triple, HomeRun, Walk, IntentionalWalk, HitByPitch, Strikeout, StrikeoutDroppedThirdReached, GroundOut, FlyOut, LineOut, PopOut, ForceOut, FieldersChoice, DoublePlay, TriplePlay, ReachedOnError, SacrificeBunt, SacrificeFly, CatcherInterference`. Append-only like every enum. Accounting tests (`PA = AB + BB + HBP + SF + SH + CI`) are written against these codes.
 
+### 4.6 Statistics read from the log
+
+Statistics are pure functions of this log (PLAN §4.3). The readers are `bb_stats::box_score` (the official scorer's box score) and `bb_stats::game::game_book` (every player's lines and splits; [stats-engine-spec.md](stats-engine-spec.md)). Three facts of the log's layout that a reader must know:
+
+1. One `PlayRecord` is one pitch: its physical facts first, then the rules events it produced.
+2. The next half-inning's `HalfInningStarted` and the next batter's `PlateAppearanceStarted` are written at the end of the record that ended the one before. So the side in the field for a record is the side of the pitcher in its `PitchReleased`, and `PlateAppearanceStarted.pitcher` is not reliable at the start of a half-inning.
+3. `PlateAppearanceStarted.base_out`, `runners` and the scores are not written. A reader tracks the bases from `RunnerAdvanced`, `RunnerOut` and `RunScored`; a test holds that tracking equal to `ScorerEvidence.runners` on every ball in play.
+
+**Stored stat lines.** A league save keeps statistics in three cache tables: the player rows, the run environment, and a checksum of each season's rows that is checked when the save is opened (league-spec §9.2; stats-engine-spec §6). A stored line is a count and that many whole numbers, each in LEB128 (7 bits a byte, low bits first). Counters are append-only: a new one goes at the end and a reader gives a missing one 0, as for a table's new field (§8). A row of `cache_stat_line` is a version byte (1), then sections: a tag (1 batting, 2 pitching, 3 fielding), a split number or a position, and a line. The save's layout version did not change for these tables: they are rebuildable from the logs and outside every digest.
+
 ---
 
 ## 5. PlayTimeline

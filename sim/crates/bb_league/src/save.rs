@@ -899,6 +899,7 @@ impl Save {
             wins: vec![vec![0; n]; n],
             stats: Stats::default(),
             post: Stats::default(),
+            book: Default::default(),
             playoffs: None,
             day_logs: Vec::new(),
             next_player_id,
@@ -951,6 +952,7 @@ impl Save {
             Some(c) => digest32(c)?,
             None => [0; 32],
         };
+        crate::statstore::attach(&conn, &mut league)?;
         Ok((Save { conn, chain }, league))
     }
 
@@ -1007,6 +1009,7 @@ impl Save {
         let p = league.playoffs.as_ref();
         tx.execute("UPDATE league_state SET day = ?1, playoff_stage = ?2, playoff_round_start = ?3, champion = ?4 WHERE id = 1", params![league.day, p.map_or(0, |p| p.stage), p.map_or(0, |p| p.round_start as i64), p.and_then(|p| p.champion)])?;
         tx.execute("INSERT INTO day_commit VALUES (?1, ?2, ?3, ?4)", params![league.season, league.day, &digest[..], &chain[..]])?;
+        crate::statstore::write_dirty(&tx, league)?;
         seal(&tx, league.season)?;
         tx.commit()?;
         self.chain = chain;
@@ -1107,6 +1110,11 @@ impl Save {
         tx.commit()?;
         *league = next;
         Ok(Ok(rec))
+    }
+
+    /// The save's connection, for this crate's own readers (`statstore`).
+    pub(crate) fn conn(&self) -> &Connection {
+        &self.conn
     }
 
     /// The digest chain at the last committed day.
@@ -1569,6 +1577,7 @@ impl Save {
         if stage_now == 0 && season_days.get(&now).is_some_and(|days| day_now > *days) {
             rep.faults.push(format!("the league is on day {day_now}, after the regular season, with no playoffs"));
         }
+        crate::statstore::verify(conn, &mut rep.faults)?;
         Ok(rep)
     }
 

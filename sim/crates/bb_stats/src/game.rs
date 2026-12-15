@@ -1,0 +1,698 @@
+//! One game's statistics, read from its event log (stats-engine-spec §5): every batter's,
+//! pitcher's and fielder's line with the splits a plate appearance has, and the game's part
+//! of the league's run environment.
+//!
+//! This is a pure function of the log (D9). The hit, out, sacrifice-fly and RBI rulings are
+//! the official scorer's ([`crate::scorer`]); the counting statistics here equal the box
+//! score's ([`crate::box_score`]) and a test holds them to it. A log that is still being
+//! written (`bb_game::Game::log_through`) reads the same way, which is the live view of a
+//! game in progress.
+//!
+//! **How a log reads.** One record is one pitch: the pitch's facts first, then the rules
+//! events it produced. The next half-inning's start and the next batter's are written at the
+//! end of the record that ended the one before, so the side in the field for a record is the
+//! side of the pitcher who threw its pitch.
+
+use crate::line::{BatLine, FldLine, HARD_HIT_MPS, PitLine, bucket, trajectory};
+use crate::rates::{EV_1B, EV_2B, EV_3B, EV_BB, EV_CS, EV_HBP, EV_HR, EV_OUT, EV_SB, RunEnv, state};
+use crate::scorer::{self, Outcome, ScorerOptions};
+use bb_schema::ev::{self, EventBody};
+use bb_schema::log::{self, LogError};
+use std::collections::BTreeMap;
+
+/// The splits a plate appearance has by itself. A league adds home and away and the month.
+/// **Append-only** (stored by number).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+#[repr(u8)]
+pub enum PaSplit {
+    Total = 0,
+    /// Against a left-handed pitcher (a pitcher's line: against a left-handed batter; a
+    /// switch hitter bats from the side opposite the pitcher's arm).
+    VsLeft = 1,
+    VsRight = 2,
+    BasesEmpty = 3,
+    MenOn = 4,
+    /// A runner on second or third.
+    Scoring = 5,
+    ScoringTwoOut = 6,
+    Loaded = 7,
+    /// The seventh inning or later with the batting side tied, ahead by one, or with the
+    /// tying run at least on deck [S: MLB glossary, "Late & Close"].
+    LateClose = 8,
+}
+
+pub const PA_SPLITS: usize = 9;
+
+impl PaSplit {
+    pub const ALL: [PaSplit; PA_SPLITS] = [PaSplit::Total, PaSplit::VsLeft, PaSplit::VsRight, PaSplit::BasesEmpty, PaSplit::MenOn, PaSplit::Scoring, PaSplit::ScoringTwoOut, PaSplit::Loaded, PaSplit::LateClose];
+    pub fn name(self) -> &'static str {
+        ["total", "vs left", "vs right", "bases empty", "men on", "scoring position", "scoring position, two out", "bases loaded", "late and close"][self as usize]
+    }
+}
+
+/// Who a line belongs to, from the log's roster (data-formats §2.4).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Who {
+    /// The id he bats and runs under, and the id he fields under.
+    pub agent: u16,
+    pub field_agent: u16,
+    /// His league id; 0 if the log gave none.
+    pub player_id: u32,
+    pub name: String,
+    pub family: String,
+    pub number: u8,
+    /// Scorer's numbering: 1 to 9, 10 the designated hitter.
+    pub position: u8,
+    /// 1 to 9; 0 if he does not bat.
+    pub batting_order: u8,
+    /// 'L', 'R', 'S' or '?'.
+    pub bats: char,
+    pub throws: char,
+}
+
+impl Who {
+    pub fn position_code(&self) -> &'static str {
+        ["", "P", "C", "1B", "2B", "3B", "SS", "LF", "CF", "RF", "DH", "PH", "PR"].get(self.position as usize).copied().unwrap_or("")
+    }
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct BatterStat {
+    pub who: Who,
+    /// Indexed by [`PaSplit`]. Games, runs scored, stolen bases and caught stealing are in
+    /// the total only (they do not belong to one plate appearance).
+    pub lines: [BatLine; PA_SPLITS],
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct PitcherStat {
+    pub who: Who,
+    /// Indexed by [`PaSplit`]. Games, decisions, outs on the bases and steals are in the
+    /// total only.
+    pub lines: [PitLine; PA_SPLITS],
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct FielderStat {
+    pub who: Who,
+    pub line: FldLine,
+}
+
+/// One side's lines.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct SideBook {
+    pub team: String,
+    /// In batting order.
+    pub batters: Vec<BatterStat>,
+    /// In the order they first pitched.
+    pub pitchers: Vec<PitcherStat>,
+    /// By position, 1 to 9.
+    pub fielders: Vec<FielderStat>,
+    pub runs: u32,
+}
+
+impl SideBook {
+    pub fn batting_total(&self) -> BatLine {
+        let mut t = BatLine::default();
+        self.batters.iter().for_each(|b| t.add(&b.lines[0]));
+        t
+    }
+    pub fn pitching_total(&self) -> PitLine {
+        let mut t = PitLine::default();
+        self.pitchers.iter().for_each(|p| t.add(&p.lines[0]));
+        t
+    }
+}
+
+/// A game's statistics. Sides: away, home.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct GameBook {
+    pub game_id: u32,
+    pub sides: [SideBook; 2],
+    pub env: RunEnv,
+    pub innings: u32,
+    /// The game ended (the log has its `GameEnded`); false for a game in progress.
+    pub finished: bool,
+    /// Base-out state now, for a game in progress: outs, bases (bit 0 first base), and the
+    /// batting side.
+    pub outs: u32,
+    pub bases: u8,
+    pub batting: usize,
+    /// Checks of the reader against the log, for tests: plays where the runners this reader
+    /// tracks differ from the runners the scorer's evidence lists.
+    pub base_mismatches: u32,
+}
+
+pub fn game_book(bytes: &[u8]) -> Result<GameBook, LogError> {
+    game_book_with_options(bytes, ScorerOptions::default())
+}
+
+/// The facts of one record's pitch.
+#[derive(Default)]
+struct Pitch {
+    pitcher: Option<u16>,
+    fastball: bool,
+    speed: f64,
+    in_zone: Option<bool>,
+    swung: bool,
+    /// Exit speed (m/s), launch angle and spray angle (degrees).
+    batted: Option<(f64, f64, f64)>,
+    handler: Option<u16>,
+    /// The ball was fair, or a foul that was caught.
+    in_play: bool,
+    home_run: bool,
+    evidence_runners: Option<Vec<(u16, u8)>>,
+}
+
+/// A plate appearance in progress.
+#[derive(Clone, Copy)]
+struct PaCtx {
+    batter: u16,
+    /// The situation when it began: which of `BasesEmpty..=LateClose` it counts in.
+    situation: [bool; PA_SPLITS],
+}
+
+struct Reader {
+    book: GameBook,
+    /// A batter's or runner's place: side, index in `batters`.
+    by_agent: BTreeMap<u16, (usize, usize)>,
+    /// A fielder's place: side, index in `fielders`.
+    by_field: BTreeMap<u16, (usize, usize)>,
+    /// Each side's pitcher now: index in `pitchers`.
+    pitching: [Option<usize>; 2],
+    /// The roster's starting pitcher of each side.
+    starter: [Option<Who>; 2],
+    side: usize,
+    inning: u32,
+    outs: u32,
+    runs_in_half: u32,
+    /// Runners: agent, base.
+    on: BTreeMap<u16, u8>,
+    /// The pitcher (side, index) charged with each runner on base.
+    charged: BTreeMap<u16, (usize, usize)>,
+    pa: Option<PaCtx>,
+    /// Plate appearances of this half: state they began in, runs of the half before them.
+    visits: Vec<(usize, u32)>,
+    /// The events of this half for the run environment: event, how many, state before, state
+    /// after, runs. They are counted when the half ends, with its visits, so a half that a
+    /// walk-off cut short is left out whole and both tables are made from the same halves.
+    half_events: Vec<(usize, u32, usize, Option<usize>, u32)>,
+    /// The pitchers of record: (side, index) of the pitcher who would get the win and of the
+    /// pitcher who would get the loss, while the lead that began with them holds.
+    record: Option<((usize, usize), (usize, usize))>,
+}
+
+fn hand(h: bb_schema::Hand) -> char {
+    match h {
+        bb_schema::Hand::Left => 'L',
+        bb_schema::Hand::Right => 'R',
+        bb_schema::Hand::Switch => 'S',
+        _ => '?',
+    }
+}
+
+impl Reader {
+    fn bases(&self) -> u8 {
+        self.on.values().fold(0, |m, b| m | (1 << (b - 1)))
+    }
+
+    /// The pitcher of `side` in its lines, added on his first pitch.
+    fn pitcher_index(&mut self, side: usize, agent: u16) -> usize {
+        let lines = &mut self.book.sides[side].pitchers;
+        if let Some(i) = lines.iter().position(|p| p.who.field_agent == agent) {
+            return i;
+        }
+        // Who he is comes from the roster: the man listed at pitcher on his side (the game
+        // has no substitutions yet; a pitcher the roster does not list keeps the agent id).
+        let listed = self.starter[side].clone().filter(|w| w.field_agent == agent || lines.is_empty());
+        let first = lines.is_empty();
+        let mut who = listed.unwrap_or_default();
+        who.field_agent = agent;
+        let mut stat = PitcherStat { who, lines: Default::default() };
+        stat.lines[0].g = 1;
+        stat.lines[0].gs = first as u32;
+        lines.push(stat);
+        lines.len() - 1
+    }
+
+    /// The splits a plate appearance of the batter against the pitcher counts in: for the
+    /// batter's line and for the pitcher's.
+    fn splits(&self, ctx: &PaCtx, pitcher: (usize, usize)) -> ([bool; PA_SPLITS], [bool; PA_SPLITS]) {
+        let mut bat = ctx.situation;
+        let mut pit = ctx.situation;
+        bat[0] = true;
+        pit[0] = true;
+        let throws = self.book.sides[pitcher.0].pitchers[pitcher.1].who.throws;
+        let bats = self.by_agent.get(&ctx.batter).map_or('?', |(s, i)| self.book.sides[*s].batters[*i].who.bats);
+        bat[PaSplit::VsLeft as usize] = throws == 'L';
+        bat[PaSplit::VsRight as usize] = throws == 'R';
+        let side = match (bats, throws) {
+            ('S', 'L') => 'R',
+            ('S', 'R') => 'L',
+            (b, _) => b,
+        };
+        pit[PaSplit::VsLeft as usize] = side == 'L';
+        pit[PaSplit::VsRight as usize] = side == 'R';
+        (bat, pit)
+    }
+
+    fn start_pa(&mut self, batter: u16) {
+        let bases = self.bases();
+        let mut situation = [false; PA_SPLITS];
+        situation[PaSplit::BasesEmpty as usize] = bases == 0;
+        situation[PaSplit::MenOn as usize] = bases != 0;
+        situation[PaSplit::Scoring as usize] = bases & 6 != 0;
+        situation[PaSplit::ScoringTwoOut as usize] = bases & 6 != 0 && self.outs == 2;
+        situation[PaSplit::Loaded as usize] = bases == 7;
+        let lead = self.book.sides[self.side].runs as i64 - self.book.sides[1 - self.side].runs as i64;
+        situation[PaSplit::LateClose as usize] = self.inning >= 7 && (lead == 0 || lead == 1 || (lead < 0 && -lead <= self.on.len() as i64 + 2));
+        self.pa = Some(PaCtx { batter, situation });
+        self.visits.push((state(self.outs, bases), self.runs_in_half));
+    }
+
+    /// The half-inning is over: its plate appearances go into the run expectancy counts and
+    /// its events into the event counts.
+    fn close_half(&mut self) {
+        for (s, before) in self.visits.drain(..) {
+            self.book.env.re_n[s] += 1;
+            self.book.env.re_runs[s] += self.runs_in_half - before;
+        }
+        for (e, n, start, end, runs) in self.half_events.drain(..) {
+            self.book.env.event(e, n, start, end, runs);
+        }
+    }
+
+    /// One event of the run environment. `closed`: the record that made it also ended its
+    /// half-inning (the half's other events are counted already).
+    fn env_event(&mut self, closed: bool, e: usize, n: u32, start: usize, end: Option<usize>, runs: u32) {
+        if closed {
+            self.book.env.event(e, n, start, end, runs);
+        } else {
+            self.half_events.push((e, n, start, end, runs));
+        }
+    }
+}
+
+/// Read a log with an explicitly chosen scorer threshold.
+pub fn game_book_with_options(bytes: &[u8], options: ScorerOptions) -> Result<GameBook, LogError> {
+    let v = log::read(bytes)?;
+    let mut r = Reader {
+        book: GameBook { game_id: v.header.game_id(), ..Default::default() },
+        by_agent: BTreeMap::new(),
+        by_field: BTreeMap::new(),
+        pitching: [None, None],
+        starter: [None, None],
+        side: 0,
+        inning: 0,
+        outs: 0,
+        runs_in_half: 0,
+        on: BTreeMap::new(),
+        charged: BTreeMap::new(),
+        pa: None,
+        visits: Vec::new(),
+        half_events: Vec::new(),
+        record: None,
+    };
+    if let Some(cfg) = v.header.config() {
+        for (side, team) in [cfg.away(), cfg.home()].into_iter().enumerate() {
+            let Some(team) = team else { continue };
+            r.book.sides[side].team = team.name().unwrap_or_default().to_string();
+            let Some(roster) = team.roster() else { continue };
+            let mut everyone: Vec<Who> = roster
+                .iter()
+                .map(|e| {
+                    let position = e.position().0;
+                    // A log from before the roster carried it: the fielder id the game gives
+                    // a position (`(side << 8) | 0x80 | position`).
+                    let field_agent = if e.field_agent_id() != 0 { e.field_agent_id() } else if (1..=9).contains(&position) { ((side as u16) << 8) | 0x80 | position as u16 } else { 0 };
+                    Who { agent: e.agent_id(), field_agent, player_id: e.player_id(), name: e.name().unwrap_or_default().to_string(), family: e.family_name().unwrap_or_default().to_string(), number: e.uniform_number(), position, batting_order: e.batting_order(), bats: hand(e.bats()), throws: hand(e.throws()) }
+                })
+                .collect();
+            r.starter[side] = everyone.iter().find(|w| w.position == 1).cloned();
+            everyone.sort_by_key(|w| w.position);
+            for w in everyone.iter().filter(|w| (1..=9).contains(&w.position)) {
+                r.by_field.insert(w.field_agent, (side, r.book.sides[side].fielders.len()));
+                r.book.sides[side].fielders.push(FielderStat { who: w.clone(), line: FldLine { g: 1, gs: 1, ..Default::default() } });
+            }
+            everyone.retain(|w| w.batting_order > 0);
+            everyone.sort_by_key(|w| w.batting_order);
+            for w in everyone {
+                r.by_agent.insert(w.agent, (side, r.book.sides[side].batters.len()));
+                let mut stat = BatterStat { who: w, lines: Default::default() };
+                stat.lines[0].g = 1;
+                stat.lines[0].gs = 1;
+                r.book.sides[side].batters.push(stat);
+            }
+        }
+    }
+
+    for play in &v.plays {
+        let Some(events) = play.events() else { continue };
+        // The pitch's facts.
+        let mut p = Pitch::default();
+        for e in events.iter() {
+            match e.body_type() {
+                EventBody::PitchReleased => {
+                    let x = e.body_as_pitch_released().unwrap();
+                    p.pitcher = Some(x.pitcher());
+                    p.fastball = matches!(x.pitch_type(), bb_schema::PitchType::FourSeam | bb_schema::PitchType::Sinker);
+                    p.speed = x.v().map_or(0.0, |v| (v.x() * v.x() + v.y() * v.y() + v.z() * v.z()).sqrt());
+                }
+                EventBody::PitchCrossed => p.in_zone = Some(e.body_as_pitch_crossed().unwrap().in_zone()),
+                EventBody::SwingRecorded => p.swung = e.body_as_swing_recorded().unwrap().swung(),
+                EventBody::BattedBall => {
+                    let x = e.body_as_batted_ball().unwrap();
+                    p.batted = Some((x.exit_velocity_mps(), x.launch_angle_rad().to_degrees(), x.spray_angle_rad().to_degrees()));
+                }
+                EventBody::BattedBallRuling => {
+                    let x = e.body_as_batted_ball_ruling().unwrap();
+                    p.in_play |= x.fair_foul() == ev::FairFoul::Fair || x.caught();
+                }
+                EventBody::ScorerEvidence => {
+                    let x = e.body_as_scorer_evidence().unwrap();
+                    if x.has_handling() {
+                        p.handler = Some(x.first_handler());
+                    }
+                    p.evidence_runners = x.runners().filter(|rs| !rs.is_empty()).map(|rs| rs.iter().filter(|q| q.base() >= 1).map(|q| (q.agent(), q.base())).collect());
+                }
+                EventBody::BallDead => p.home_run |= e.body_as_ball_dead().unwrap().reason() == ev::DeadBallReason::HomeRun,
+                _ => {}
+            }
+        }
+        // The side in the field for this record, and its pitcher. (The first record of a game
+        // has its half-inning's start after the pitch's facts.)
+        let fielding = p.pitcher.map_or(1 - r.side, |a| (a >> 8) as usize & 1);
+        let pitcher = p.pitcher.map(|a| (fielding, r.pitcher_index(fielding, a)));
+        if let Some((s, i)) = pitcher {
+            r.pitching[s] = Some(i);
+        }
+        // The state before the record's events.
+        let before = (state(r.outs, r.bases()), r.outs, r.runs_in_half);
+        if let (Some(listed), true) = (&p.evidence_runners, p.in_play) {
+            let mut mine: Vec<(u16, u8)> = r.on.iter().map(|(a, b)| (*a, *b)).collect();
+            let mut theirs = listed.clone();
+            mine.sort_unstable();
+            theirs.sort_unstable();
+            r.book.base_mismatches += (mine != theirs) as u32;
+        }
+        let batted_out = events.iter().filter_map(|e| e.body_as_runner_out()).any(|o| o.kind() != ev::OutKind::Strikeout);
+        let outs_on_play: Vec<ev::RunnerOut> = events.iter().filter_map(|e| e.body_as_runner_out()).collect();
+        let mut ended: Option<ev::PlateAppearanceEnded> = None;
+        let mut pa_of_play = r.pa;
+        let mut pitch_counted = false;
+        let mut steals = 0u32;
+        let mut caught = 0u32;
+        let mut runs_on_play = 0u32;
+        let mut half_closed = false;
+
+        for e in events.iter() {
+            match e.body_type() {
+                EventBody::HalfInningStarted => {
+                    let h = e.body_as_half_inning_started().unwrap();
+                    r.side = if h.half() == ev::HalfInning::Top { 0 } else { 1 };
+                    r.inning = h.inning() as u32;
+                    r.book.innings = r.book.innings.max(r.inning);
+                    r.outs = 0;
+                    r.runs_in_half = 0;
+                    r.on.clear();
+                    r.charged.clear();
+                    r.visits.clear();
+                    r.half_events.clear();
+                    r.pa = None;
+                }
+                EventBody::PlateAppearanceStarted => {
+                    r.start_pa(e.body_as_plate_appearance_started().unwrap().batter());
+                    if !pitch_counted {
+                        pa_of_play = r.pa;
+                    }
+                }
+                EventBody::PitchResult => {
+                    pitch_counted = true;
+                    let outcome = e.body_as_pitch_result().unwrap().outcome();
+                    let (Some(ctx), Some(pit)) = (pa_of_play, pitcher) else { continue };
+                    let (bat_in, pit_in) = r.splits(&ctx, pit);
+                    let whiff = outcome == ev::PitchOutcome::SwingingStrike;
+                    let called = outcome == ev::PitchOutcome::CalledStrike;
+                    let strike = !matches!(outcome, ev::PitchOutcome::Ball | ev::PitchOutcome::HitByPitch);
+                    let zone = p.in_zone == Some(true);
+                    let dms = (p.speed * 10.0).round() as u32;
+                    if let Some((s, i)) = r.by_agent.get(&ctx.batter).copied() {
+                        for l in r.book.sides[s].batters[i].lines.iter_mut().zip(bat_in).filter_map(|(l, on)| on.then_some(l)) {
+                            l.pitches += 1;
+                            l.swings += p.swung as u32;
+                            l.whiffs += whiff as u32;
+                            l.zone += zone as u32;
+                            l.zone_swings += (zone && p.swung) as u32;
+                            l.chases += (p.in_zone == Some(false) && p.swung) as u32;
+                            l.called += called as u32;
+                        }
+                    }
+                    for l in r.book.sides[pit.0].pitchers[pit.1].lines.iter_mut().zip(pit_in).filter_map(|(l, on)| on.then_some(l)) {
+                        l.pitches += 1;
+                        l.strikes += strike as u32;
+                        l.swings += p.swung as u32;
+                        l.whiffs += whiff as u32;
+                        l.zone += zone as u32;
+                        l.zone_swings += (zone && p.swung) as u32;
+                        l.chases += (p.in_zone == Some(false) && p.swung) as u32;
+                        l.called += called as u32;
+                        l.fbv_n += p.fastball as u32;
+                        l.fbv_dms += if p.fastball { dms } else { 0 };
+                    }
+                }
+                EventBody::RunnerAdvanced => {
+                    let a = e.body_as_runner_advanced().unwrap();
+                    if (1..=3).contains(&a.to_base()) {
+                        r.on.insert(a.runner(), a.to_base());
+                    } else {
+                        r.on.remove(&a.runner());
+                    }
+                    if let (0, Some(pit)) = (a.from_base(), pitcher) {
+                        r.charged.insert(a.runner(), pit);
+                    }
+                    if a.cause() == ev::AdvanceCause::Steal {
+                        steals += 1;
+                        if let Some((s, i)) = r.by_agent.get(&a.runner()).copied() {
+                            r.book.sides[s].batters[i].lines[0].sb += 1;
+                        }
+                        if let Some((s, i)) = pitcher {
+                            r.book.sides[s].pitchers[i].lines[0].sb += 1;
+                        }
+                        if let Some(c) = r.book.sides[fielding].fielders.iter_mut().find(|f| f.who.position == 2) {
+                            c.line.sb += 1;
+                        }
+                    }
+                }
+                EventBody::RunnerOut => {
+                    let o = e.body_as_runner_out().unwrap();
+                    r.outs += 1;
+                    r.on.remove(&o.runner());
+                    r.charged.remove(&o.runner());
+                    if let Some((s, i)) = pitcher {
+                        // In the splits of the plate appearance the out was made in (an out on
+                        // the bases too), so a split has its innings and its ERA and WHIP.
+                        let mut pit_in = [false; PA_SPLITS];
+                        pit_in[0] = true;
+                        if let Some(ctx) = pa_of_play {
+                            pit_in = r.splits(&ctx, (s, i)).1;
+                        }
+                        for l in r.book.sides[s].pitchers[i].lines.iter_mut().zip(pit_in).filter_map(|(l, on)| on.then_some(l)) {
+                            l.outs += 1;
+                        }
+                    }
+                    r.book.sides[fielding].fielders.iter_mut().for_each(|f| f.line.outs += 1);
+                    // A runner tagged out on a pitch that was not put in play: caught stealing.
+                    let is_batter = pa_of_play.is_some_and(|c| c.batter == o.runner());
+                    if !is_batter && !p.in_play && o.kind() == ev::OutKind::Tag {
+                        caught += 1;
+                        if let Some((s, i)) = r.by_agent.get(&o.runner()).copied() {
+                            r.book.sides[s].batters[i].lines[0].cs += 1;
+                        }
+                        if let Some((s, i)) = pitcher {
+                            r.book.sides[s].pitchers[i].lines[0].cs += 1;
+                        }
+                        if let Some(c) = r.book.sides[fielding].fielders.iter_mut().find(|f| f.who.position == 2) {
+                            c.line.cs += 1;
+                        }
+                    }
+                }
+                EventBody::RunScored => {
+                    let runner = e.body_as_run_scored().unwrap().runner();
+                    r.on.remove(&runner);
+                    r.runs_in_half += 1;
+                    runs_on_play += 1;
+                    let batting = 1 - fielding;
+                    if let Some((s, i)) = r.by_agent.get(&runner).copied() {
+                        r.book.sides[s].batters[i].lines[0].r += 1;
+                    }
+                    // The run is charged to the pitcher who put the runner on base.
+                    let charged = r.charged.remove(&runner).or(pitcher);
+                    if let Some((s, i)) = charged {
+                        // In the splits of the plate appearance it scored in, when he is the
+                        // pitcher of that plate appearance. A run charged to a pitcher who has
+                        // left (an inherited runner) is in his total alone: the batter's side
+                        // and the situation are the next pitcher's, not his. So is a run with
+                        // no plate appearance (a log that names no batter).
+                        let mut pit_in = [false; PA_SPLITS];
+                        pit_in[0] = true;
+                        if let (Some(ctx), Some(pit)) = (pa_of_play, pitcher) {
+                            if pit == (s, i) {
+                                pit_in = r.splits(&ctx, pit).1;
+                            }
+                        }
+                        for l in r.book.sides[s].pitchers[i].lines.iter_mut().zip(pit_in).filter_map(|(l, on)| on.then_some(l)) {
+                            l.r += 1;
+                            l.er += 1;
+                        }
+                    }
+                    // The pitchers of record (OBR 9.17, without the five-inning rule for a
+                    // starter): they change when the lead changes hands and go when it is lost.
+                    let was = r.book.sides[batting].runs as i64 - r.book.sides[fielding].runs as i64;
+                    r.book.sides[batting].runs += 1;
+                    if was == 0 {
+                        // A side that has not pitched yet has its starter (index 0).
+                        r.record = Some(((batting, r.pitching[batting].unwrap_or(0)), charged.unwrap_or((fielding, 0))));
+                    } else if was == -1 {
+                        r.record = None;
+                    }
+                }
+                EventBody::PlateAppearanceEnded => ended = e.body_as_plate_appearance_ended(),
+                EventBody::HalfInningEnded => {
+                    half_closed = true;
+                    r.close_half();
+                }
+                EventBody::GameEnded => r.book.finished = true,
+                _ => {}
+            }
+        }
+
+        // The plate appearance this record ended.
+        if let (Some(pa), Some(ctx), Some(pit)) = (ended, pa_of_play, pitcher) {
+            let ruling = scorer::score_play_with_options(*play, before.1, options).expect("the record has a plate appearance");
+            let (bat_in, pit_in) = r.splits(&ctx, pit);
+            // The scorer's own ruling (OBR 9.04(b)(1)), so a GIDP and a lost RBI never disagree.
+            let gidp = ruling.ground_double_play;
+            let intentional = pa.result() == ev::PaResult::IntentionalWalk;
+            let mut b = BatLine { pa: 1, rbi: ruling.rbi, gidp: gidp as u32, ..Default::default() };
+            let event = match ruling.outcome {
+                Outcome::Walk => {
+                    b.bb = 1;
+                    b.ibb = intentional as u32;
+                    EV_BB
+                }
+                Outcome::HitByPitch => {
+                    b.hbp = 1;
+                    EV_HBP
+                }
+                Outcome::Strikeout => {
+                    b.k = 1;
+                    b.ab = 1;
+                    EV_OUT
+                }
+                Outcome::Hit(bases) => {
+                    b.ab = 1;
+                    b.h = 1;
+                    match bases {
+                        2 => b.d2 = 1,
+                        3 => b.d3 = 1,
+                        4 => b.hr = 1,
+                        _ => {}
+                    }
+                    [EV_1B, EV_1B, EV_2B, EV_3B, EV_HR][(bases as usize).min(4)]
+                }
+                Outcome::Out | Outcome::FieldersChoice | Outcome::Undetermined | Outcome::ReachedOnThrowAward => {
+                    b.ab = !ruling.sacrifice_fly as u32;
+                    b.sf = ruling.sacrifice_fly as u32;
+                    b.fc = (ruling.outcome == Outcome::FieldersChoice) as u32;
+                    EV_OUT
+                }
+            };
+            if let (Some((speed, launch, _)), true) = (p.batted, p.in_play) {
+                b.bbe = 1;
+                match trajectory(launch) {
+                    0 => b.gb = 1,
+                    1 => b.ld = 1,
+                    2 => b.fb = 1,
+                    _ => b.pu = 1,
+                }
+                b.hard = (speed >= HARD_HIT_MPS) as u32;
+                b.ev_dms = (speed * 10.0).round() as u32;
+            }
+            if let Some((s, i)) = r.by_agent.get(&ctx.batter).copied() {
+                for l in r.book.sides[s].batters[i].lines.iter_mut().zip(bat_in).filter_map(|(l, on)| on.then_some(l)) {
+                    l.add(&b);
+                }
+            }
+            let against = PitLine { bf: 1, ab: b.ab, h: b.h, d2: b.d2, d3: b.d3, hr: b.hr, bb: b.bb, ibb: b.ibb, k: b.k, hbp: b.hbp, sf: b.sf, gidp: b.gidp, bbe: b.bbe, gb: b.gb, ld: b.ld, fb: b.fb, pu: b.pu, hard: b.hard, ev_dms: b.ev_dms, ..Default::default() };
+            for l in r.book.sides[pit.0].pitchers[pit.1].lines.iter_mut().zip(pit_in).filter_map(|(l, on)| on.then_some(l)) {
+                l.add(&against);
+            }
+            // The event's part of the run environment. The state after is the state the
+            // record left, unless it made the third out. It is counted when its half ends: a
+            // half that a walk-off cut short is left out whole (`close_half`).
+            let outs_after = before.1 + outs_on_play.len() as u32;
+            // (When the record also started the next half-inning the bases are already
+            // cleared, but then the third out was made and no state after is used.)
+            let end = (outs_after < 3).then(|| state(outs_after, r.bases()));
+            r.env_event(half_closed, event, 1, before.0, end, runs_on_play);
+        } else if ended.is_none() && (steals > 0 || caught > 0) {
+            // A steal or a caught stealing on a pitch that did not end the plate appearance.
+            // A double steal is two stolen bases on one change of state, so each is worth
+            // half of it.
+            let outs_after = before.1 + outs_on_play.len() as u32;
+            let end = (outs_after < 3).then(|| state(outs_after, r.bases()));
+            let (event, n) = if caught > 0 { (EV_CS, caught) } else { (EV_SB, steals) };
+            r.env_event(half_closed, event, n, before.0, end, runs_on_play);
+        }
+
+        // Fielding: a ball in play that stayed in the park.
+        if p.in_play && !p.home_run {
+            let b = p.batted.map_or(0, |(_, launch, spray)| bucket(launch, spray));
+            let made_by = p.handler.filter(|_| batted_out).and_then(|a| r.by_field.get(&a).copied()).filter(|(s, _)| *s == fielding);
+            let fly = outs_on_play.iter().any(|o| o.kind() == ev::OutKind::FlyOut);
+            for (i, f) in r.book.sides[fielding].fielders.iter_mut().enumerate() {
+                f.line.bip += 1;
+                f.line.opp[b] += 1;
+                if made_by == Some((fielding, i)) {
+                    f.line.plays += 1;
+                    f.line.made[b] += 1;
+                    f.line.fly += fly as u32;
+                }
+            }
+        }
+    }
+
+    // Decisions and the starters' marks, once the game is over.
+    if r.book.finished {
+        let (a, h) = (r.book.sides[0].runs, r.book.sides[1].runs);
+        if a != h {
+            let (win, lose) = if a > h { (0, 1) } else { (1, 0) };
+            // The pitchers of record when the lead was taken for good; a side whose pitcher
+            // had not thrown yet has its starter.
+            let (w, l) = r.record.unwrap_or(((win, 0), (lose, 0)));
+            if let Some(p) = r.book.sides[w.0].pitchers.get_mut(w.1) {
+                p.lines[0].w += 1;
+            }
+            if let Some(p) = r.book.sides[l.0].pitchers.get_mut(l.1) {
+                p.lines[0].l += 1;
+            }
+        }
+        for side in 0..2 {
+            let n = r.book.sides[side].pitchers.len();
+            for (i, p) in r.book.sides[side].pitchers.iter_mut().enumerate() {
+                let t = &mut p.lines[0];
+                if i == 0 {
+                    t.cg = (n == 1) as u32;
+                    t.sho = (n == 1 && t.r == 0) as u32;
+                    t.qs = (t.outs >= 18 && t.er <= 3) as u32;
+                } else if i == n - 1 {
+                    t.gf = 1;
+                }
+            }
+        }
+    }
+    r.book.outs = r.outs;
+    r.book.bases = r.bases();
+    r.book.batting = r.side;
+    Ok(r.book)
+}
