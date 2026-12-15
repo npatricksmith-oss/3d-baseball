@@ -1,8 +1,11 @@
-//! C ABI for engine clients (data-formats §6.4, PLAN §3.1). Opaque handles; every payload is
-//! a FlatBuffers blob owned by Rust and released with [`bb_blob_free`].
+//! C ABI for engine clients (data-formats §6.4, PLAN §3.1). Opaque handles; game FlatBuffers
+//! and read-only league JSON are owned by Rust and released with [`bb_blob_free`].
 //!
 //! Engine entry points and ownership rules are listed in `include/bb_ffi.h`.
 #![allow(unsafe_code)]
+
+mod league;
+pub use league::*;
 
 use bb_game::game::Game;
 use bb_schema::tl::MarkerKind;
