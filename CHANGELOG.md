@@ -2,6 +2,7 @@
 
 One line per merged pull request, newest first: date (US Eastern), PR number, what changed in plain words. Whoever merges a PR adds its line (see `AGENTS.md` rule 8).
 
+- 2026-12-15 · #27 · League screens in Unreal (first pass): open a saved league and see the hub, rosters, standings, sortable stats and leaders, player cards with your scouts' view, schedule, box scores, contracts and league history.
 - 2026-12-15 · #28 · A statistics engine: full batting, pitching and fielding stats for every game, season, career and the league, with viewers; clubs now weigh a player's results when they price him in the winter.
 - 2026-12-15 · #26 · The league is in the main game: seasons, trades, free agency, contracts, awards and saves, with the 12 review bugs fixed (#23); games also run about 40% faster with identical results.
 - 2026-12-15 · #25 · A fielder who dives and misses now crawls to the loose ball instead of lying still until he is back on his feet.
