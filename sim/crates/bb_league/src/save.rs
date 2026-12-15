@@ -1801,11 +1801,6 @@ mod tests {
         same(&save, &league, &clean_save, &clean);
 
         // A trade: its row cannot be written.
-        let cheap = |l: &League, t: usize| {
-            let mut v: Vec<PlayerId> = l.clubs[t].iter().copied().filter(|id| l.people[id].player.role.is_pitcher()).collect();
-            v.sort_by_key(|id| (l.books.contracts[id].salary, *id));
-            v
-        };
         let (ca, cb) = (league.clubs[0].clone(), league.clubs[1].clone());
         let offer = ca.iter().flat_map(|i| cb.iter().map(move |k| (*i, *k))).map(|(i, k)| crate::trade::Offer { a: 0, b: 1, a_gives: vec![i], b_gives: vec![k] }).find(|o| league.floor().answer(1, o) == crate::trade::Verdict::Yes && league.clone().trade(o).is_ok()).expect("no one-for-one trade that club 1 accepts");
         let before = snap(&save, &league);

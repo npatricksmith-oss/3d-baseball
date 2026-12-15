@@ -143,6 +143,18 @@ pub struct Stats {
     pub bat: BTreeMap<PlayerId, BatStat>,
     pub pit: BTreeMap<PlayerId, PitchStat>,
     pub field: BTreeMap<PlayerId, FieldStat>,
+    /// The same lines by the position he played (1 to 9): a Gold Glove goes by the position
+    /// played, not by the role the player was generated with. Not in the day digest: it is
+    /// made from the same logs as `field`.
+    pub field_at: BTreeMap<(PlayerId, u8), FieldStat>,
+}
+
+impl Stats {
+    /// Add one game's fielding line of `id` at `position`.
+    pub fn add_fielding(&mut self, id: PlayerId, position: u8, line: &FieldStat) {
+        self.field.entry(id).or_default().add(line);
+        self.field_at.entry((id, position)).or_default().add(line);
+    }
 }
 
 /// A club's record.
@@ -332,7 +344,7 @@ pub const MOST_CLUBS: u16 = 30;
 
 /// The batting, pitching and fielding lines of one game, read from its log (D9).
 /// `starters` and `runs` are away, home.
-pub type Lines = (Vec<(PlayerId, BatStat)>, [(PlayerId, PitchStat); 2], Vec<(PlayerId, FieldStat)>);
+pub type Lines = (Vec<(PlayerId, BatStat)>, [(PlayerId, PitchStat); 2], Vec<(PlayerId, u8, FieldStat)>);
 
 pub fn lines_from_log(log: &[u8], starters: [PlayerId; 2], runs: [u16; 2]) -> Result<Lines, bb_schema::log::LogError> {
     let b = bb_stats::box_score(log)?;
@@ -525,8 +537,8 @@ impl League {
             for (id, line) in &pit {
                 self.farm.stats.pit.entry(*id).or_default().add(line);
             }
-            for (id, line) in &field {
-                self.farm.stats.field.entry(*id).or_default().add(line);
+            for (id, position, line) in &field {
+                self.farm.stats.add_fielding(*id, *position, line);
             }
             self.farm.games.push(g);
             return Ok(());
@@ -550,8 +562,8 @@ impl League {
         for (id, line) in &pit {
             stats.pit.entry(*id).or_default().add(line);
         }
-        for (id, line) in &field {
-            stats.field.entry(*id).or_default().add(line);
+        for (id, position, line) in &field {
+            stats.add_fielding(*id, *position, line);
         }
         self.games.push(g);
         Ok(())
