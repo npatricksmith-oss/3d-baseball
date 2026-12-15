@@ -23,6 +23,27 @@ pub(super) struct HolderOption {
     pub continuation: Option<(f64, f64)>, // (p(second force), completion time)
 }
 
+/// Two options whose values differ by less than this are the same play to a fielder, value
+/// (out probability times weight) [E, unsourced]. Past a second in hand `p_out` saturates, so
+/// two near-certain outs differ only in the seventh decimal and a 1e-9 tie let that noise
+/// pick a toss to the pitcher from a first baseman a metre from the bag (seed 22 play 39). Two
+/// points of out probability (scaled by the weight of the out) are below what a fielder can
+/// tell apart; at 0.99 against 0.999 he takes the play he does not have to throw.
+pub(super) const NEAR_TIE_VALUE: f64 = 0.02;
+
+/// Whether option `o` beats the current best `cur`: the higher value, unless the two are within
+/// [`NEAR_TIE_VALUE`] of the weight, when the carry (his own feet, no throw to miss, no receiver
+/// to be there) goes first, then the larger margin.
+pub(super) fn prefer(o: &HolderOption, cur: &HolderOption) -> bool {
+    if (o.value - cur.value).abs() > NEAR_TIE_VALUE * o.weight.max(cur.weight) {
+        o.value > cur.value
+    } else if o.carry != cur.carry {
+        o.carry
+    } else {
+        o.runner_at - o.ball_at > cur.runner_at - cur.ball_at
+    }
+}
+
 #[derive(Clone, Copy)]
 pub(super) struct ThrowRace {
     pub direct: f64,
@@ -285,5 +306,34 @@ impl HolderOption {
             second_out_p: self.continuation.map(|c| c.0),
             second_ball_at: self.continuation.map(|c| c.1),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    fn opt(carry: bool, value: f64, margin: f64) -> HolderOption {
+        HolderOption { runner: 0, base: 1, carry, force: true, through: false, receiver: 0, runner_at: margin, ball_at: 0.0, set_ball_at: 0.0, direct_at: 0.0, via_at: 0.0, receiver_at: 0.0, distance: 1.0, p_out: value, weight: 1.0, value, continuation: None }
+    }
+    // Seed 22 play 39 and seed 15 play 281: 1B one metre from the bag, carry 0.99999990 against
+    // a toss to the covering pitcher 0.99999995. The sure, simpler play is the carry.
+    #[test]
+    fn near_certain_outs_prefer_the_carry() {
+        let (carry, toss) = (opt(true, 0.9999998046582463, 0.624), opt(false, 0.9999999083800141, 0.641));
+        assert!(prefer(&carry, &toss));
+        assert!(!prefer(&toss, &carry));
+    }
+    // A real difference in the out still decides (seed 15 play 80: 0.76 against 0.79).
+    // Seed 0 play 230: carry 0.99 against a toss 0.999, weight 0.89: still the carry.
+    #[test]
+    fn a_near_sure_toss_does_not_beat_the_carry() {
+        let (mut carry, mut toss) = (opt(true, 0.8843598, 0.285), opt(false, 0.8980838, 0.369));
+        carry.weight = 0.89; toss.weight = 0.9;
+        assert!(prefer(&carry, &toss));
+    }
+    #[test]
+    fn a_real_difference_still_decides() {
+        assert!(prefer(&opt(false, 0.7929, 0.185), &opt(true, 0.7616, 0.169)));
+        assert!(prefer(&opt(true, 0.99, 0.3), &opt(false, 0.5, 0.9)));
     }
 }

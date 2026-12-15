@@ -11540,18 +11540,9 @@ impl<'a> Sim<'a> {
             options.retain(|o| o.runner != k);
         }
         self.f[by].rundown_value = None;
-        // Equal values (p_out saturates to 1.0 for a second or more in hand, and with two out
-        // every out weighs the same) go to the carry, which has no throw to miss, then to the
-        // larger margin.
-        let better = |o: &holder::HolderOption, cur: &holder::HolderOption| {
-            if (o.value - cur.value).abs() > 1e-9 {
-                o.value > cur.value
-            } else if o.carry != cur.carry {
-                o.carry
-            } else {
-                o.runner_at - o.ball_at > cur.runner_at - cur.ball_at
-            }
-        };
+        // Near-equal values go to the carry, which has no throw to miss, then to the larger
+        // margin (`holder::prefer`).
+        let better = |o: &holder::HolderOption, cur: &holder::HolderOption| holder::prefer(o, cur);
         let gate = |o: &holder::HolderOption| if fd.pivot && o.base == 1 && !o.carry && self.dp_turn_risk_free() { PIVOT_MIN_P } else { RACE_MIN_P };
         // The pitcher's caution at second (`P_FORCE_SECOND_SURE_S`): with fewer than two out a
         // throw for the force there needs that much time in hand, while another play is on;
