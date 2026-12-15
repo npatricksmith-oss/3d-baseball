@@ -1309,7 +1309,7 @@ mod tests {
             // lunge ends within 0.35 s, and after it he lies where he landed until he is up
             // (to within one 0.1 s track sample, which blends in his first step).
             let mut t = 0.0;
-            let mut lying: Vec<(u16, [f32; 3])> = Vec::new();
+            let mut lying: Vec<(u16, [f32; 3], f32)> = Vec::new();
             while t <= info.duration_s {
                 let mut f = BbFrame::default();
                 unsafe { bb_timeline_sample(p, len, t, &mut f) };
@@ -1348,11 +1348,12 @@ mod tests {
                     assert_eq!((d.end_in_s, d.touched, d.hand_from, d.hand_to), (0.0, 0, [0.0; 2], [0.0; 2]));
                     let n = d.dir[0].hypot(d.dir[1]);
                     assert!(n == 0.0 || (n - 1.0).abs() < 1e-4, "dive direction {:?}", d.dir);
-                    // Lying still from 0.15 s after his lunge ends.
+                    // From 0.15 s after his lunge ends he is down: still, or scrambling on
+                    // hands and knees to a loose ball no faster than `SCRAMBLE_MPS` (PR 25).
                     if d.since_s > bb_game::live::DIVE_LUNGE_S as f32 + 0.15 && d.up_in_s > 0.1 {
                         match lying.iter().find(|l| l.0 == d.agent) {
-                            Some(l) => assert!((a.pos[0] - l.1[0]).hypot(a.pos[1] - l.1[1]) < 1e-3, "play {} at {t:.2} s: {:#x} moved while down", info.play_index, d.agent),
-                            None => lying.push((d.agent, a.pos)),
+                            Some(l) => assert!((a.pos[0] - l.1[0]).hypot(a.pos[1] - l.1[1]) <= bb_game::live::SCRAMBLE_MPS as f32 * (t - l.2) + 0.02, "play {} at {t:.2} s: {:#x} moved faster than a crawl while down", info.play_index, d.agent),
+                            None => lying.push((d.agent, a.pos, t)),
                         }
                     }
                     dives += 1;

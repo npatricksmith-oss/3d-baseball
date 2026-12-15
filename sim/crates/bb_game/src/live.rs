@@ -60,7 +60,7 @@ pub const DIVE_LUNGE_S: f64 = 0.5;
 /// speed of adults, 1.47 m/s (normal 0.71 m/s; Muhdi et al. 2006, as cited by NIOSH's
 /// restricted-space gait studies; `snippet`). Before 2026-12-15 he lay still until the get-up
 /// ended, beside a ball 1.0–1.5 m off (approach review P3-7; seed 207 play 66 on `af5825d`).
-const SCRAMBLE_MPS: f64 = 1.47;
+pub const SCRAMBLE_MPS: f64 = 1.47;
 /// A stretch on his feet: how far past his reach a fielder on the move can get his glove
 /// without going to the ground, m [E, sourced], and what it costs him before he can throw (he
 /// is off balance: agent-models §5.5), s [E, unsourced]. The stretch is the lean the
