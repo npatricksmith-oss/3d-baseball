@@ -1,7 +1,7 @@
 #!/bin/bash
 # The BASE 05 pitcher (-BbBasePitcher) in the game, right- and left-handed, one pitch strip each:
 #  - the delivery checks (check-pitch-strip.py);
-#  - the skin's elbows, wrists, knees and ankles on the old figure's (within 1 mm);
+#  - the generated triangle budgets and the skin's elbows, wrists, knees and ankles (within 1 mm);
 #  - what the game drew, checked offline (art/pitcher/audit.py --game): its BASE joints and the
 #    ball where it drew it, skinned here: the ball in the throwing hand's fingers from the
 #    hands' break to release, the thumb on it at release;
@@ -35,6 +35,11 @@ errors = [float(x) for x in re.findall(r'BB_BASE05 anchors_cm=([0-9.]+)', log)]
 if len(errors) < 170 or max(errors) > .1 or 'BB_BASE05 invalid' in log or 'BB_BASE05 missing' in log:
     sys.exit('BASE 05 not loaded or anchors outside 1 mm tolerance. Inspect ' + sys.argv[1])
 print('BASE 05 checked', len(errors), 'samples. Largest anchor error', max(errors), 'cm')
+counts = [int(n) for n in re.findall(r'BB_BASE05 triangles=(\d+)', log)]
+print('BASE 05 triangles by LOD:', counts)
+if len(counts) != 4 or not 800000 <= counts[0] <= 802000 or any(
+        abs(n / counts[0] - target) > target * .1 for n, target in zip(counts[1:], (.25, .08, .02))):
+    sys.exit('Unexpected BASE 05 triangle counts. Rebuild with import_base.py.')
 PY
 }
 for hand in right left; do

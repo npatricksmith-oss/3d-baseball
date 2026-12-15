@@ -23,6 +23,42 @@ def ingest(file, options=None):
         raise RuntimeError('Import failed for ' + file)
     return obj
 
+
+def build_lods(mesh):
+    # Screen size is the projected bounds diameter, including the component's bounds scale.
+    # Reduce from the original each time. Leave LOD0 and the entire skeleton intact.
+    levels = [(1.0, 1.0), (0.25, 0.95), (0.08, 0.70), (0.02, 0.26)]
+    groups = []
+    for fraction, size in levels:
+        group = ue.SkeletalMeshLODGroupSettings()
+        group.set_editor_property('screen_size', ue.PerPlatformFloat(default=size))
+        group.set_editor_property('lod_hysteresis', 0.025)
+        reduction = group.get_editor_property('reduction_settings')
+        reduction.set_editor_property('num_of_triangles_percentage', fraction)
+        reduction.set_editor_property('num_of_vert_percentage', 1.0)
+        reduction.set_editor_property('max_deviation_percentage', 0.0)
+        group.set_editor_property('reduction_settings', reduction)
+        groups.append(group)
+
+    editor = ue.SkeletalMeshEditorSubsystem
+    settings = ue.SkeletalMeshLODSettings()
+    settings.set_editor_property('lod_groups', groups)
+    # New slots inherit the preceding LOD's settings. Apply our exact ratios once all exist.
+    if editor.get_lod_count(mesh) != len(levels):
+        if not editor.regenerate_lod(mesh, len(levels)):
+            raise RuntimeError('Could not allocate BASE 05 LODs')
+    mesh.lod_settings = settings
+    if not editor.regenerate_lod(mesh, len(levels), True, False):
+        raise RuntimeError('Could not reduce BASE 05')
+    # The settings were copied into the mesh. Do not save a reference to a transient asset.
+    mesh.lod_settings = None
+    subsystem = ue.get_editor_subsystem(editor)
+    counts = [subsystem.get_num_verts(mesh, i) for i in range(editor.get_lod_count(mesh))]
+    ue.log(f'BB_BASE05 LOD vertices: {counts}')
+    if len(counts) != len(levels) or not all(a > b > 0 for a, b in zip(counts, counts[1:])):
+        raise RuntimeError(f'Invalid BASE 05 LODs: {counts}')
+
+
 ui = ue.FbxImportUI()
 ui.automated_import_should_detect_type = False
 ui.mesh_type_to_import = ue.FBXImportType.FBXIT_SKELETAL_MESH
@@ -56,7 +92,8 @@ edit.recompile_material(mat)
 slots = mesh.get_editor_property('materials')
 slots[0].set_editor_property('material_interface', mat)
 mesh.set_editor_property('materials', slots)
-for obj in [mat, mesh]:
+build_lods(mesh)
+for obj in [mesh, mat]:
     if not assets.save_loaded_asset(obj, False):
         raise RuntimeError('Save failed for ' + obj.get_name())
 ue.log('BB_BASE05 imported mesh and uniform')
