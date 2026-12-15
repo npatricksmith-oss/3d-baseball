@@ -1,0 +1,17 @@
+# Change log
+
+One line per merged pull request, newest first: date (US Eastern), PR number, what changed in plain words. Whoever merges a PR adds its line (see `AGENTS.md` rule 8).
+
+- 2026-12-14 · #9 · Smoother pitch returns, outfield camera follows the play, and the umpire calls safe when the slide touches the base.
+- 2026-12-14 · #14 · Fixes from the review of the new BASE 05 pitcher: only that pitcher uses the new arm motion, the ball sits in his fingers, the left-hander's thumb is right, and he loads at the start instead of on the first pitch.
+- 2026-12-14 · #13 · Agent rule: work from a GitHub issue gets a draft PR linked to the issue.
+- 2026-12-14 · #12 · Agent rules added (AGENTS.md): every agent works on its own branch and lands changes by pull request.
+- 2026-12-14 · #10 · Grounders and throws can bounce off a glove, and runners react to the loose ball.
+- 2026-12-14 · #7 · New BASE 05 pitcher figure with a fixed pitching motion and jaw.
+- 2026-12-14 · (no PR) · Game sounds added to main as a first version.
+- 2026-12-13 · #6 · Source files for the Player Master 04 character.
+- 2026-12-11 · #5 · Fielders sort out who calls for a pop-up more sensibly.
+- 2026-12-11 · #4 · Runners stop diving back to the base when there's no throw coming.
+- 2026-12-11 · #3 · Saved plays are checked against the rulebook, with explanations.
+- 2026-12-11 · #2 · Branding saved: the Living Diamond Baseball name, logo and title-page ideas.
+- 2026-11-13 · #1 · First coordinator run: review fixes, rules gaps, idle-fielder fix.

@@ -1,0 +1,14 @@
+## What changed
+<!-- Plain words first: what will Nathan notice? Then the technical summary. -->
+
+## Why
+<!-- The problem, review finding, or issue. Work from an issue: Fixes #N -->
+
+## How it was tested
+<!-- Tests run with counts, saved plays checked, before/after numbers. Say what was NOT tested. -->
+
+## Docs updated
+<!-- Which docs changed in this PR, or "none needed" and why. -->
+
+## Change-log line
+<!-- One plain-words sentence for CHANGELOG.md. The person who merges adds it. -->
