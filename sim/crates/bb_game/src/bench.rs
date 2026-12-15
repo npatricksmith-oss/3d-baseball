@@ -384,7 +384,7 @@ impl Game {
         };
         mu.perception = bat.perception;
         mu.discipline = bat.discipline;
-        mu.refresh();
+        mu.refresh_for_game();
         self.staffs[bside].ver[slot] += 1;
         let ver = self.staffs[bside].ver[slot];
         let sc = scouting_for_pa(

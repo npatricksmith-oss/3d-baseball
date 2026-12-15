@@ -1,6 +1,6 @@
 # Task List
 
-**Last updated:** 2026-12-14
+**Last updated:** 2026-12-15
 
 [Design](PLAN.md) · [Owner’s checklist](observations.md) · [Metrics](docs/metrics-ledger.md) · [Archived handoffs](docs/archive/TASKS-history-2026-11.md)
 
@@ -30,11 +30,11 @@ Branch `claude/project-thread-wjke6j`, not merged: Astra and Neon review first. 
 
 - [?] Owner to confirm the build choices in league-spec §5.6 (40 start classes, selection by role) and §2.2 (rival rule, four series in a row).
 - [ ] B0 gate: runs 3.37 a team game is under the 3.5 floor, as the average-player game is (3.30); not a league fault ([note](docs/calibration/2026-12-14-league-b0-gate.md)).
-- [ ] B1 left: parks (the game takes only the reference park), load hand-off and the 26-man game (M6), physical leaderboards.
+- [ ] B1 left: parks (the game takes only the reference park), physical leaderboards. (Load hand-off and the 26-man game built with M6, 2026-12-15.)
 - [ ] B2 left: live-game checkpoint (needs the game's `SaveState`), migrations, restore points, crash test, export commands.
 - [ ] B3 left: O1 refit of Value weights and awards; six separate offseason phases; long tests with games (a full season is about 30 minutes here). Interim rules in §12.1: every rostered player grows as a full-time player; no money; one GM rule.
 - [ ] B3 open: rostered players settle one year younger than at startup (the startup history keeps by Value now, clubs keep by worth). Use the clubs' rule in the startup history, or accept.
-- [ ] B4 left: load and fatigue across days, bullpen roles (both M6), the CPU GM's daily call-up job, roster moves in the day digest. Built: farm schedule, farm games, real playing time for hitters, call-ups with the ten-day rule.
+- [ ] B4 left: the CPU GM's daily call-up job, roster moves in the day digest, roles set by hand. Load across days (pitchers) and automatic bullpen roles built with M6 on 2026-12-15 (branch `claude/m6-substitutions`). Built: farm schedule, farm games, real playing time for hitters, call-ups with the ten-day rule.
 - [ ] B5 left: O1 refit of the Value weights; moves inside a season (cuts, pool signings, daily call-ups, deadline mode); Nathan's own re-sign and free-agent turns; `transaction` table; 50 seasons with games. Built: money rules, cap, dead money, rookie clock, asks by rank, startup contracts, CPU general managers (3 modes, 8 personalities), re-sign, five-round free agency with traits, cut-down under the cap, save tables.
 - [?] B5 build rules for the owner to confirm (league-spec §12.1 B5): rank by Value above the role's level; the cap check keeps room for every free place at the least salary; each general manager keeps $1.5M free; one third of a league are Contenders and one third Rebuilders; personalities drawn with equal chance.
 - [ ] B5 open: rostered players are about 1.5 years younger than at startup (same cause as the B3 open item).
@@ -233,6 +233,7 @@ Check the code again before starting one.
 
 - [ ] **M5** Deepen the field (much of it is under way above)
 - [ ] **M6** Live management (the primary experience)
+- [~] **M6 sim side** (branch `claude/m6-substitutions`, 2026-12-15, not merged; [note](docs/calibration/2026-12-15-m6-bullpens.md)). Built: substitution rules with D17 and the DH rule (`bb_rules::subs`), substitutions in the game and the log, the scorer's pitcher lines (inherited runners, mid-PA charging, W/L/S/H), pitcher fatigue in a game and across league days, the AI manager's common calls, league bullpens from the active 26. Pitchers 4.66 [4.58] a team-game (MLB about 4.4), starters 5.54 IP. Left: the command API and legal-command set, mound visits, warm-ups, double switches for the order, `PhysicalLoad` events, saves and holds in league lines, a sourced fatigue curve, why runs moved (+0.17 [−0.04]).
 - [ ] M6 policy and calibration: manager personalities, full tactic set, fatigue and bullpen use bands; define elapsed-time gaps for warm-up and fatigue (data-formats §2.2).
 - [ ] M6 explanations and replay: implement belief snapshots and explanation facts, then settle highlight retention and fact importance (data-formats §5.1, §5.5–§5.6).
 - [ ] **M7** League and season. Generate more parks and add a run-factor check (0.85–1.15) for each.

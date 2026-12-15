@@ -16,7 +16,8 @@
 //!      allowed [`STARTER_RUNS`] runs, or has faced [`STARTER_BATTERS`] batters (three times
 //!      through the order) once past [`TTO_PITCHES`] pitches;
 //!    - **a reliever** has finished an inning (a long man: [`LONG_PITCHES`] pitches or
-//!      [`LONG_HALVES`] innings), is past [`RELIEF_FATIGUE`], or has allowed [`RELIEF_RUNS`]
+//!      [`LONG_HALVES`] innings; a middle reliever goes a second inning before the eighth if
+//!      the first took [`SHORT_INNING_PITCHES`] pitches or fewer), is past [`RELIEF_FATIGUE`], or has allowed [`RELIEF_RUNS`]
 //!      runs in his outing.
 //! 3. The new pitcher by role (bullpen roles from the standing orders): the **closer** to
 //!    protect a lead of 1–3 in the ninth or later (or a tie at home); a **setup** man in the
@@ -65,6 +66,9 @@ pub const TTO_PITCHES: u32 = 80;
 /// A reliever is pulled past this fatigue [E] or after allowing this many runs [E].
 pub const RELIEF_FATIGUE: f64 = 0.85;
 pub const RELIEF_RUNS: u32 = 3;
+/// A middle reliever who needed no more than this many pitches for his first inning pitches a
+/// second one, before the eighth [E].
+pub const SHORT_INNING_PITCHES: u32 = 15;
 /// A long man goes on until this many pitches or half-innings [E].
 pub const LONG_PITCHES: u32 = 40;
 pub const LONG_HALVES: u32 = 3;
@@ -238,7 +242,10 @@ pub fn should_pull(g: &Game, side: usize) -> bool {
         let done = if long {
             inning_done && (w.pitches >= LONG_PITCHES || w.halves > LONG_HALVES)
         } else {
-            inning_done
+            // A middle reliever whose first inning was short goes another before the eighth.
+            let middle = staff.members[staff.arm.member].job == Job::Pen(PenRole::Middle);
+            let another = middle && w.halves == 2 && w.pitches <= SHORT_INNING_PITCHES && g.st.inning < 8;
+            inning_done && !another
         };
         done || f >= RELIEF_FATIGUE || w.runs >= RELIEF_RUNS
     }

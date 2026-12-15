@@ -1124,6 +1124,29 @@ mod tests {
         assert_eq!((l.day, l.games.len()), (1, 1));
     }
 
+    /// League-spec §3.3: a pitcher's load on a morning is his outings less each night's
+    /// recovery; his recent pitches and days in a row come with it. And a day played records
+    /// every pitcher who pitched, relievers included.
+    #[test]
+    fn a_pitchers_load_carries_from_day_to_day() {
+        let mut l = League::new(5, 2, 3).unwrap();
+        let id = *l.people.keys().next().unwrap();
+        let rec = bb_agents::fatigue::recovery_for_grade(l.people[&id].attrs.grade(crate::attr::Attr::Recovery, l.people[&id].player.role));
+        l.arms.insert(id, vec![Outing { day: 1, game_id: 1, effort: 88.0, pitches: 100 }, Outing { day: 3, game_id: 2, effort: 10.0, pitches: 12 }, Outing { day: 4, game_id: 3, effort: 8.0, pitches: 9 }]);
+        let at5 = l.arm_load(id, 5);
+        let want = ((88.0 - 2.0 * rec).max(0.0) + 10.0 - rec).max(0.0) + 8.0 - rec;
+        assert!((at5.residual - want.max(0.0)).abs() < 1e-9, "{} vs {want}", at5.residual);
+        assert_eq!((at5.pitches, at5.days_in_row), ([9, 12, 0, 100, 0], 2));
+        assert_eq!(l.arm_load(id, 1), bb_agents::fatigue::ArmLoad::default());
+        assert_eq!(l.arm_load(id, 30).residual, 0.0);
+        // A real day: every pitcher of every game has an outing that day.
+        let mut l = League::new(5, 2, 3).unwrap();
+        assert!(l.play_day(2).unwrap());
+        let pitched: usize = l.arms.values().filter(|v| v.iter().any(|o| o.day == 1)).count();
+        let lines: usize = l.day_logs.iter().map(|(_, log)| bb_stats::box_score(log).unwrap().pitching.iter().map(|p| p.len()).sum::<usize>()).sum();
+        assert!(pitched >= 2 && pitched == lines, "{pitched} pitchers with outings, {lines} pitching lines");
+    }
+
     /// GitHub issue 8, item 6: the club list has 30 names. A larger league is refused
     /// before anything is made; so is a season with more games than one level has ids for.
     #[test]

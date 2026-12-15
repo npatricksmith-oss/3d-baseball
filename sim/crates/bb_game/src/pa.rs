@@ -149,6 +149,16 @@ impl Matchup {
         self.aim_seeds = aim_seeds(&self.env, &self.pitcher, &self.arsenal, &self.zone);
     }
 
+    /// [`Matchup::refresh`] for a game, where the batter's scouting is drawn with its model
+    /// error (`scouting_for_pa`): the exact scouting is rebuilt only when it is the one used.
+    pub fn refresh_for_game(&mut self) {
+        if self.model_error.is_none() {
+            return self.refresh();
+        }
+        self.zone = Zone::for_batter(self.batter.height, &ZoneRule::default());
+        self.aim_seeds = aim_seeds(&self.env, &self.pitcher, &self.arsenal, &self.zone);
+    }
+
     fn seeded(mut self) -> Self {
         self.aim_seeds = aim_seeds(&self.env, &self.pitcher, &self.arsenal, &self.zone);
         self

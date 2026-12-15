@@ -1,6 +1,6 @@
 # League Specification (`bb_league`)
 
-**Last updated:** 2026-12-14
+**Last updated:** 2026-12-15
 **Status:** Build started 2026-12-14 on branch `claude/project-thread-wjke6j` (not merged): B0 built, B1 and B2 built in part. Build state: section 12.1.
 **Parent:** [PLAN.md](../PLAN.md) §1, §3.1, §4, §11, §14 (M7), §15 · **Siblings:** [data-formats.md](data-formats.md), [agent-models.md](agent-models.md), [calibration-targets.md](calibration-targets.md)
 
@@ -629,7 +629,7 @@ Not built in B2: tables for things that do not exist yet (contracts, transaction
 
 Interim rules of B3 [C], each until the step that replaces it:
 
-1. **Playing time** (changed by B4). A hitter's share is real: his plate appearances at the two levels (5.2 item 2). The game has no substitutions or bullpen, so a club's pitchers outside its two rotations cannot pitch: until PLAN M6 a rostered pitcher's share is 1. A free agent's share is 0.
+1. **Playing time** (changed by B4). A hitter's share is real: his plate appearances at the two levels (5.2 item 2). Until PLAN M6 the game had no bullpen, so a rostered pitcher's share is 1 (the interim floor, still in place; relievers pitch since 2026-12-15 and a share from their appearances can replace it). A free agent's share is 0.
 2. **No money** (B5). O3 and O5 do not exist. A club that is short after retirements signs the best cut players into its free places. "His contract ends" in 5.4 is ignored: a player of 35 or more below a typical farm player of his role retires.
 3. **One GM** (B5, B6, L28). Every club uses the same worth on true attributes. Modes, personalities and the fog come later.
 4. **One commit.** The six offseason steps are saved as one transaction, not six.
@@ -773,7 +773,7 @@ B7 results (2026-12-14):
 
 **B7, owner's choice 2026-12-14 (decision card):** "Look for a better rule first" for trades between CPU clubs with the fog on. The result is the build rule of item 5 (less care between CPU clubs). **Owner's choice 2026-12-14 (second card):** "Make CPU clubs trade more": the care between CPU clubs is 0.15, not a quarter.
 
-Not built in B7: the automatic lineup, the active 26 and the startup draft still read true values (they are the league's own code, not `gm`); a relief pitcher gets no playing time until the game has a bullpen (M6), so his range stays wide; difficulty as scouting quality (7.2 item 2); Nathan's report screens (B9); a screen rule for a potential shown below the present grade.
+Not built in B7: the automatic lineup, the active 26 and the startup draft still read true values (they are the league's own code, not `gm`); a relief pitcher got no playing time until the game had a bullpen (built with M6 on 2026-12-15; relievers now pitch, so their ranges narrow with play); difficulty as scouting quality (7.2 item 2); Nathan's report screens (B9); a screen rule for a potential shown below the present grade.
 
 **B8, built in part.**
 
