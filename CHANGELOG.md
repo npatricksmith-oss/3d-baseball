@@ -2,6 +2,7 @@
 
 One line per merged pull request, newest first: date (US Eastern), PR number, what changed in plain words. Whoever merges a PR adds its line (see `AGENTS.md` rule 8).
 
+- 2026-12-14 · #15 · Scoring: a batter out for passing the runner ahead of him is scored an out, not a hit; fielders run the ball to the base themselves when that is the near-sure out.
 - 2026-12-14 · #18 · Old unmerged branches cleaned up: their notes, reviews and scripts saved into the project (docs/archive/branch-notes lists them), each branch kept as an archive tag.
 - 2026-12-14 · #16 · Agents must now document every change: a pull request form, commit messages that explain why, and this change log.
 - 2026-12-14 · #9 · Smoother pitch returns, outfield camera follows the play, and the umpire calls safe when the slide touches the base.
