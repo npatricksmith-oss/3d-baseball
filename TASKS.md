@@ -26,6 +26,12 @@ Status: `[ ]` not started · `[~]` partly done · `[?]` needs an owner decision
 
 ## League build
 
+- [~] **Long all-computer test, 2026-12-15** ([note](docs/calibration/2026-12-15-league-long-test.md)): 2 seasons, 2 off-seasons, ~15 save reloads, no crash, nothing impossible; about 20 min a season on 4 cores. Open, by importance:
+  - [ ] Farm-league pitchers are worked to 134-170 pitches (big-league games top out at 107); the false load enters the shared arm record.
+  - [ ] League runs 3.8-3.9 a team-game (MLB 4.4): home runs 1.36-1.41 (MLB 1.12), walks 7.7% (8.3), doubles low.
+  - [ ] Top relievers pitch 102-114 games (MLB about 80) while starters go 5.76 innings (MLB 5.2): AI manager's reliever pick and starter hook.
+  - [ ] Blown saves and holds not in league lines; injuries not modelled (D18); a save is 200 MB a season; no per-game timing recorded.
+  - [ ] Rotation re-rank after trades: a rested-starter skip is in; a real five-day plan is not.
 - [~] B9 [Unreal screens](docs/media/league-screens/README.md) are read-only. [League and stats tasks](docs/league-tasks.md)
 
 ---
