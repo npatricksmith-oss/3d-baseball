@@ -215,9 +215,13 @@ fn main() {
 
     // Rest: starters by league day.
     let mut starts: BTreeMap<u32, Vec<(u16, u32)>> = BTreeMap::new();
+    let mut start_info: BTreeMap<(u32, u32), (u32, usize, u32)> = BTreeMap::new();
     for g in &reg {
         for s in 0..2 {
             starts.entry(g.starters[s]).or_default().push((g.day, g.game_id));
+            let club = if s == 0 { g.away } else { g.home } as usize;
+            let (pitches, outs) = save.box_score(g.game_id).ok().and_then(|b| b.pitching[s].iter().find(|p| p.starter).map(|p| (p.pitches, p.outs))).unwrap_or((0, 0));
+            start_info.insert((g.starters[s], g.game_id), (pitches, club, outs));
         }
     }
     let mut gaps: BTreeMap<u16, u32> = BTreeMap::new();
@@ -228,6 +232,8 @@ fn main() {
             *gaps.entry(w[1].0 - w[0].0).or_default() += 1;
             if w[1].0 - w[0].0 <= 3 {
                 short.push((*id, w[0].0, w[1].0));
+                let (a, b) = (start_info[&(*id, w[0].1)], start_info[&(*id, w[1].1)]);
+                println!("    short rest: {} role {:?}: day {} club {} {} pitches {} outs -> day {} club {} {} pitches {} outs", l.people[id].player.full_name(), l.people[id].player.role, w[0].0, l.teams[a.1].abbr, a.0, a.2, w[1].0, l.teams[b.1].abbr, b.0, b.2);
             }
         }
     }
