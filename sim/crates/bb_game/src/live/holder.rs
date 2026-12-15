@@ -23,6 +23,37 @@ pub(super) struct HolderOption {
     pub continuation: Option<(f64, f64)>, // (p(second force), completion time)
 }
 
+/// Two options whose values differ by less than this are the same play to a fielder, value
+/// (out probability times weight) [E, unsourced]. Past a second in hand `p_out` saturates, so
+/// two near-certain outs differ only in the seventh decimal and a 1e-9 tie let that noise
+/// pick a toss to the pitcher from a first baseman a metre from the bag (seed 22 play 39). Two
+/// points of out probability (scaled by the weight of the out) are below what a fielder can
+/// tell apart; at 0.99 against 0.999 he takes the play he does not have to throw.
+pub(super) const NEAR_TIE_VALUE: f64 = 0.02;
+
+/// The index of the option to play among `options` (each paired with its index in the caller's
+/// list). The band is measured from the best value over ALL of them, not pairwise, so a chain of
+/// carries each within [`NEAR_TIE_VALUE`] of the last cannot drift past the band from the best
+/// (the band is not a strict ordering). Options within [`NEAR_TIE_VALUE`] of the weight of that
+/// best are the same play to a fielder: the carry (his own feet, no throw to miss, no receiver
+/// to be there) goes first, then the larger margin; a real gap in value decides.
+pub(super) fn pick<'a>(options: impl Iterator<Item = (usize, &'a HolderOption)> + Clone) -> Option<usize> {
+    let best = options.clone().fold(None, |b: Option<&HolderOption>, (_, o)| if b.is_none_or(|b| o.value > b.value) { Some(o) } else { b })?;
+    let mut pick: Option<(usize, &HolderOption)> = None;
+    for (i, o) in options {
+        if best.value - o.value > NEAR_TIE_VALUE * best.weight {
+            continue;
+        }
+        let wins = pick.is_none_or(|(_, cur)| {
+            if o.carry != cur.carry { o.carry } else { o.runner_at - o.ball_at > cur.runner_at - cur.ball_at }
+        });
+        if wins {
+            pick = Some((i, o));
+        }
+    }
+    pick.map(|(i, _)| i)
+}
+
 #[derive(Clone, Copy)]
 pub(super) struct ThrowRace {
     pub direct: f64,
@@ -285,5 +316,64 @@ impl HolderOption {
             second_out_p: self.continuation.map(|c| c.0),
             second_ball_at: self.continuation.map(|c| c.1),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    fn opt(carry: bool, value: f64, margin: f64) -> HolderOption {
+        HolderOption { runner: 0, base: 1, carry, force: true, through: false, receiver: 0, runner_at: margin, ball_at: 0.0, set_ball_at: 0.0, direct_at: 0.0, via_at: 0.0, receiver_at: 0.0, distance: 1.0, p_out: value, weight: 1.0, value, continuation: None }
+    }
+    fn best(opts: &[HolderOption]) -> Option<usize> {
+        pick(opts.iter().enumerate())
+    }
+    // Seed 22 play 39 and seed 15 play 281: 1B one metre from the bag, carry 0.99999990 against
+    // a toss to the covering pitcher 0.99999995. The sure, simpler play is the carry.
+    #[test]
+    fn near_certain_outs_prefer_the_carry() {
+        let (carry, toss) = (opt(true, 0.9999998046582463, 0.624), opt(false, 0.9999999083800141, 0.641));
+        assert_eq!(best(&[toss, carry]), Some(1));
+        assert_eq!(best(&[carry, toss]), Some(0));
+    }
+    // Seed 0 play 230: carry 0.884 against a toss 0.898 (weight 0.89 and 0.9), a gap inside the
+    // band: still the carry.
+    #[test]
+    fn a_toss_a_little_ahead_inside_the_band_loses_to_the_carry() {
+        let (mut carry, mut toss) = (opt(true, 0.8843598, 0.285), opt(false, 0.8980838, 0.369));
+        carry.weight = 0.89; toss.weight = 0.9;
+        assert_eq!(best(&[toss, carry]), Some(1));
+    }
+    // The band is measured from the best option, not chained: a 0.985 carry is within 0.02 of the
+    // 1.00 throw, but a 0.97 carry with a bigger margin is not, though it is within 0.02 of the 0.985.
+    #[test]
+    fn the_band_does_not_chain_from_carry_to_carry() {
+        let (toss, near, far) = (opt(false, 1.00, 0.3), opt(true, 0.985, 0.4), opt(true, 0.97, 0.9));
+        for order in [[toss, near, far], [far, near, toss], [near, far, toss], [toss, far, near]] {
+            let i = best(&order).unwrap();
+            assert_eq!(order[i].value, 0.985);
+        }
+    }
+    // A throw ahead by more than the band (lead runner / double-play gap of 0.05) wins.
+    #[test]
+    fn a_throw_ahead_by_more_than_the_band_beats_the_carry() {
+        let (toss, carry) = (opt(false, 1.00, 0.3), opt(true, 0.95, 0.9));
+        assert_eq!(best(&[carry, toss]), Some(1));
+        assert_eq!(best(&[toss, carry]), Some(0));
+    }
+    // The band is on the best option's scale: a carry of higher weight does not widen its own.
+    // Best (weight 0.5) leads by 0.015, outside its band of 0.01; the carry's own 0.02 band
+    // (weight 1.0) would have let it win.
+    #[test]
+    fn a_high_weight_carry_does_not_widen_its_own_band() {
+        let (mut toss, mut carry) = (opt(false, 0.5, 0.3), opt(true, 0.485, 0.9));
+        toss.weight = 0.5; carry.weight = 1.0;
+        assert_eq!(best(&[carry, toss]), Some(1));
+        assert_eq!(best(&[toss, carry]), Some(0));
+    }
+    #[test]
+    fn a_real_difference_still_decides() {
+        assert_eq!(best(&[opt(true, 0.7616, 0.169), opt(false, 0.7929, 0.185)]), Some(1));
+        assert_eq!(best(&[opt(false, 0.5, 0.9), opt(true, 0.99, 0.3)]), Some(1));
     }
 }

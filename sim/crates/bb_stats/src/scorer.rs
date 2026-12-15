@@ -80,7 +80,12 @@ pub fn score_play_with_options(play: ev::PlayRecord<'_>, outs_before: u32, optio
     };
     let while_batter_short = |t: f64| first_touch.is_none_or(|ft| t < ft);
 
+    // OBR 5.09(b)(9) with 9.05/9.06: a batter out for passing a preceding runner before the fly
+    // cleared the fence is out and is not credited with a home run; the runs that scored
+    // before the pass still count.
+    let batter_passed = outs.iter().any(|o| o.runner() == batter && o.kind() == ev::OutKind::Passing);
     let outcome = match pa.result() {
+        ev::PaResult::HomeRun if batter_passed => Outcome::Out,
         ev::PaResult::Walk | ev::PaResult::IntentionalWalk => Outcome::Walk,
         ev::PaResult::HitByPitch => Outcome::HitByPitch,
         ev::PaResult::Strikeout => Outcome::Strikeout,
@@ -93,7 +98,9 @@ pub fn score_play_with_options(play: ev::PlayRecord<'_>, outs_before: u32, optio
             if outs_before < 2 && flyout && !run_ids.is_empty() && evidence.is_none() {
                 // Without the catch's place the scorer cannot tell a sacrifice fly (9.08(d)).
                 Outcome::Undetermined
-            } else if flyout || outs.iter().any(|o| o.runner() == batter && (o.kind() == ev::OutKind::Force || o.kind() == ev::OutKind::Strikeout)) {
+            } else if flyout || outs.iter().any(|o| o.runner() == batter && matches!(o.kind(), ev::OutKind::Force | ev::OutKind::Strikeout | ev::OutKind::Passing)) {
+                // A batter out for passing a preceding runner (5.09(b)(9)) never reached first
+                // safely (9.05(a)(1)), whether the fly was caught after or not.
                 Outcome::Out
             } else if let Some(evidence) = evidence {
                 let award = events.iter().filter_map(|e| e.body_as_runner_advanced()).find(|a| a.runner() == batter && a.cause() == ev::AdvanceCause::Award);

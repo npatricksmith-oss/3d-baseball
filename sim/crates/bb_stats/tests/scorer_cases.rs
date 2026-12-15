@@ -20,7 +20,7 @@ fn fixture_at(handler: u16, prior_out: Option<(u8, ev::OutKind)>, throw_choice: 
     let throw = ev::ScorerThrow::create(&mut f, &ev::ScorerThrowArgs { base: 2, attempted_out: throw_choice, batter_goal: goal, ..Default::default() });
     let throws = f.create_vector(&[throw]);
     let catch_at = bb_schema::vec3d([0.0, catch_y, 0.0]);
-    let evidence = ev::ScorerEvidence::create(&mut f, &ev::ScorerEvidenceArgs { has_secured: true, reference_fielder: handler, secured_at: Some(&catch_at), batter: BATTER, runners: Some(runners), has_first_touch: batter_out.is_none(), first_touch_s: 4.5, has_handling: true, first_handler: handler, has_margin: margin.is_some(), clean_play_margin_s: margin.unwrap_or_default(), throws: Some(throws), ..Default::default() });
+    let evidence = ev::ScorerEvidence::create(&mut f, &ev::ScorerEvidenceArgs { has_secured: true, reference_fielder: handler, secured_at: Some(&catch_at), batter: BATTER, runners: Some(runners), has_first_touch: batter_out.is_none() || batter_out == Some(ev::OutKind::Passing), first_touch_s: 4.5, has_handling: true, first_handler: handler, has_margin: margin.is_some(), clean_play_margin_s: margin.unwrap_or_default(), throws: Some(throws), ..Default::default() });
     let mut bodies: Vec<(EventBody, WIPOffset<UnionWIPOffset>)> = vec![(EventBody::ScorerEvidence, evidence.as_union_value())];
     if let Some((base, kind)) = prior_out {
         let o = ev::RunnerOut::create(&mut f, &ev::RunnerOutArgs { runner: RUNNER, base, kind, ..Default::default() }); bodies.push((EventBody::RunnerOut, o.as_union_value()));
@@ -168,4 +168,37 @@ fn bases_awarded_for_a_throw_out_of_play_are_a_hit_only_if_he_would_have_beaten_
 #[test]
 fn a_run_scoring_by_the_throw_award_is_not_an_rbi() {
     assert_eq!(judge(&thrown_ball_out_of_play(Some(3.5), -1.0), 0).rbi, 0);
+}
+
+// Review 2026-12-03 P2-1. OBR 5.09(b)(9): a runner is out when he passes a preceding runner
+// before that runner is out. The batter touched first, then passed the runner ahead while the
+// fly was in the air; the catch came after he was already out. He did not reach first safely
+// on a fair ball (9.05(a)(1) needs "reaches first base safely"), so no hit: an out.
+#[test]
+fn batter_out_for_passing_is_an_out_not_a_single() {
+    let p = fixture(8, None, false, None, Some(ev::OutKind::Passing), false);
+    assert_eq!(judge(&p, 0).outcome, Outcome::Out);
+    // The same shape tagged out stretching (not a pass) is still a hit.
+    let t = fixture_extended(8, Some((3, ev::OutKind::Tag)), false, None, None, false, 1, 1);
+    assert_eq!(judge(&t, 0).outcome, Outcome::Hit(1));
+}
+
+// OBR 5.09(b)(9): a batter who passes a preceding runner before his fly clears the fence is
+// out, not credited with a home run; the run that scored before the pass counts (RBI).
+#[test]
+fn batter_out_for_passing_on_a_home_run_is_an_out_and_earlier_runs_count() {
+    // The same record with the plate appearance marked a home run must still rule an out.
+    let mut f = FlatBufferBuilder::new();
+    let pa = ev::PlateAppearanceEnded::create(&mut f, &ev::PlateAppearanceEndedArgs { batter: BATTER, result: ev::PaResult::HomeRun, ..Default::default() });
+    let out = ev::RunnerOut::create(&mut f, &ev::RunnerOutArgs { runner: BATTER, base: 0, kind: ev::OutKind::Passing, ..Default::default() });
+    let run = ev::RunScored::create(&mut f, &ev::RunScoredArgs { runner: RUNNER, ..Default::default() });
+    let bodies = [(EventBody::RunnerOut, out.as_union_value()), (EventBody::RunScored, run.as_union_value()), (EventBody::PlateAppearanceEnded, pa.as_union_value())];
+    let es: Vec<_> = bodies.into_iter().enumerate().map(|(seq, (ty, body))| ev::Event::create(&mut f, &ev::EventArgs { seq: seq as u32, body_type: ty, body: Some(body), ..Default::default() })).collect();
+    let es = f.create_vector(&es);
+    let rec = ev::PlayRecord::create(&mut f, &ev::PlayRecordArgs { play_index: 1, events: Some(es) });
+    f.finish(rec, None);
+    let p = f.finished_data().to_vec();
+    let r = judge(&p, 0);
+    assert_eq!(r.outcome, Outcome::Out);
+    assert_eq!(r.rbi, 1);
 }

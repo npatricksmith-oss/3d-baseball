@@ -132,7 +132,9 @@ pub fn classify_bip(batter: bb_rules::AgentId, events: &[Event], facts: &[Input]
     let touched_first = facts.iter().any(|f| matches!(f, Input::BaseTouched { agent, base: 1, holding_ball: false, .. } if *agent == batter));
     let awarded = events.iter().any(|e| matches!(e, Event::RunnerAdvanced { runner, cause: bb_rules::AdvanceCause::Award, .. } if *runner == batter));
     let outs = || events.iter().filter_map(|e| if let Event::RunnerOut { runner, kind, .. } = e { Some((*runner, *kind)) } else { None });
-    let reached_first = (touched_first || awarded) && !matches!(outs().find(|(r, _)| *r == batter), Some((_, OutKind::FlyOut | OutKind::Force | OutKind::Strikeout)));
+    // Out for passing a preceding runner (OBR 5.09(b)(9)): he did not reach first safely.
+    let passed = events.iter().any(|e| matches!(e, Event::RunnerPassed { runner, .. } if *runner == batter));
+    let reached_first = (touched_first || awarded) && !passed && !matches!(outs().find(|(r, _)| *r == batter), Some((_, OutKind::FlyOut | OutKind::Force | OutKind::Strikeout)));
     // Fielding positions are the low seven bits of a fielder's id: 1–6 are the infield.
     let infield_handled = facts.iter().find_map(|f| if let Input::GloveSecured { fielder, .. } = f { Some(fielder & 0x7F) } else { None }).is_some_and(|pos| pos <= 6);
     let taken_instead = outs().filter(|(r, _)| *r != batter).any(|(_, kind)| kind == OutKind::Force || infield_handled);
@@ -873,6 +875,8 @@ mod tests {
         assert_eq!(classify_bip(BATTER, &[out(BATTER, 1, OutKind::Force)], &[fielded(1.2, SHORTSTOP)]), (false, false));
         assert_eq!(classify_bip(BATTER, &[out(BATTER, 0, OutKind::FlyOut)], &[touch(4.4, BATTER, 1), fielded(5.0, CENTER)]), (false, false));
         assert_eq!(classify_bip(BATTER, &[out(BATTER, 1, OutKind::Tag)], &[fielded(1.2, SHORTSTOP)]), (false, false));
+        // Out for passing a preceding runner after touching first: not a hit (5.09(b)(9), 9.05(a)(1)).
+        assert_eq!(classify_bip(BATTER, &[Event::RunnerPassed { runner: BATTER, passed: R3 }, out(BATTER, 2, OutKind::Tag)], &[touch(4.4, BATTER, 1), fielded(5.0, CENTER)]), (false, false));
         // Third out made on another runner before the batter got to first: he did not reach
         // (day-fixes review #4, seed 0 play 7).
         assert_eq!(classify_bip(BATTER, &[out(R3, 2, OutKind::Force)], &[fielded(1.2, SHORTSTOP)]), (false, false));

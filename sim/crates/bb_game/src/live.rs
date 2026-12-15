@@ -11540,18 +11540,8 @@ impl<'a> Sim<'a> {
             options.retain(|o| o.runner != k);
         }
         self.f[by].rundown_value = None;
-        // Equal values (p_out saturates to 1.0 for a second or more in hand, and with two out
-        // every out weighs the same) go to the carry, which has no throw to miss, then to the
-        // larger margin.
-        let better = |o: &holder::HolderOption, cur: &holder::HolderOption| {
-            if (o.value - cur.value).abs() > 1e-9 {
-                o.value > cur.value
-            } else if o.carry != cur.carry {
-                o.carry
-            } else {
-                o.runner_at - o.ball_at > cur.runner_at - cur.ball_at
-            }
-        };
+        // Near-equal values go to the carry, which has no throw to miss, then to the larger
+        // margin (`holder::pick`).
         let gate = |o: &holder::HolderOption| if fd.pivot && o.base == 1 && !o.carry && self.dp_turn_risk_free() { PIVOT_MIN_P } else { RACE_MIN_P };
         // The pitcher's caution at second (`P_FORCE_SECOND_SURE_S`): with fewer than two out a
         // throw for the force there needs that much time in hand, while another play is on;
@@ -11560,8 +11550,7 @@ impl<'a> Sim<'a> {
         let r2_on = self.r.iter().any(|r| r.start == 2);
         let careful = |o: &holder::HolderOption| by == 0 && self.st.outs < 2 && !r2_on && o.force && o.base == 2 && !o.carry && o.runner_at - o.ball_at < P_FORCE_SECOND_SURE_S;
         let other_play = options.iter().any(|o| o.p_out > gate(o) && !careful(o));
-        let best = options.iter().enumerate().filter(|(_, o)| o.p_out > gate(o) && !(other_play && careful(o)))
-            .fold(None, |best: Option<usize>, (i, o)| if best.is_none_or(|j| better(o, &options[j])) { Some(i) } else { best });
+        let best = holder::pick(options.iter().enumerate().filter(|(_, o)| o.p_out > gate(o) && !(other_play && careful(o))));
         if let Some((k, lo, value)) = rundown
             && best.is_none_or(|i| options[i].value < value)
         {
