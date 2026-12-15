@@ -231,6 +231,10 @@ pub enum Event {
     /// §5.8, §7.2).
     BallDead { reason: DeadBall },
     RulesWarning { code: &'static str },
+    /// A substitution (rules-spec §9, data-formats §4.3 `Substitution`): `in_player` takes
+    /// batting slot `slot` (1–9; 0 none) and position `position` (1–9, 10 DH, 11 PH, 12 PR) for
+    /// `side`, and the ids of that slot and position are his from now on (`crate::subs`).
+    Substitution { side: u8, out_player: u32, in_player: u32, position: u8, slot: u8, pitching_change: bool },
 }
 
 /// Why the ball became dead (rules-spec §5.8; data-formats §4.3 `BallDead`).
@@ -364,6 +368,9 @@ pub struct RulesState {
     /// A winning run has scored in the bottom of the last inning or later; the game ends as
     /// soon as the current plate appearance is complete.
     pub walk_off: bool,
+    /// Who is in each side's lineup, by player, for substitutions (rules-spec §9); `None` in a
+    /// game that makes none (the scenario corpus).
+    pub lineups: Option<Box<crate::subs::Lineups>>,
 }
 
 impl RulesState {
@@ -383,6 +390,7 @@ impl RulesState {
             batter: lineup[0][0],
             play: PlayState::Dead,
             walk_off: false,
+            lineups: None,
         }
     }
 

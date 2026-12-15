@@ -1,6 +1,6 @@
 # Data Formats Specification
 
-**Last updated:** 2026-10-31
+**Last updated:** 2026-12-15
 **Status:** Spectator formats are implemented in `sim/schemas/` and the C ABI in §6.4. This spec also defines the planned manager and save formats.
 **Parent:** [PLAN.md](../PLAN.md) §2, §3.1, §4, §10 · **Siblings:** [physics-spec.md](physics-spec.md), [agent-models.md](agent-models.md), `rules-spec.md` (to be written)
 
@@ -111,7 +111,9 @@ Every game has a **roster** for each side: who the players are. A roster is iden
 | `throws` | `Hand` (left, right) | The hand he throws with; his glove is on the other. Drawn from his position (below) |
 | `bats` | left, right or switch | The side of the plate he bats from. A switch hitter stands on the side opposite the pitcher's throwing hand. Drawn from his throwing hand (below) |
 
-**Two agent ids per player (interim).** The code predates this section and gives a player one id while he bats and runs, and another while he fields: the **batting id** `side << 8 | batting_order` and the **fielding id** `side << 8 | 0x80 | position`. Both are RNG key components, so merging them would change every game; that waits for the substitution work, which needs §2.1's roster slots anyway. Until then the roster is the only place that knows the two ids are one man, and it resolves either one.
+**Two agent ids per player (interim).** The code predates this section and gives a player one id while he bats and runs, and another while he fields: the **batting id** `side << 8 | batting_order` and the **fielding id** `side << 8 | 0x80 | position`. Both are RNG key components, so merging them would change every game. Until then the roster is the only place that knows the two ids are one man, and it resolves either one.
+
+**Bench, bullpen and substitutes (2026-12-15, interim).** The substitution work (rules-spec §9) kept these ids instead of §2.1's roster slots: **a substitute takes over the ids of the batting slot and the position he enters**, and each `Substitution` event (§4.3: `in_player`, `batting_slot`, `position`) says who is behind them from that play on. So an id can name two players in one game, one after the other; readers map an id to a player through the header roster and the `Substitution` events (`bb_stats::box_score` does). The header roster lists the bench and the bullpen after the nine, with `agent_id` and `field_agent_id` 0, batting order 0 and the position each usually plays (1 for a pitcher). A game generated from a seed alone draws each side's extras after both nines (so the nines are unchanged): eight relief pitchers, then a catcher, a second baseman, a third baseman and a center fielder (`roster::EXTRA_POSITIONS`), with the same name, number and hand rules, under the stream ids `side << 8 | 0x40 | k` and player ids `100 + 20 × side + k`. Their `BatSpeed` and stance are drawn like the nine's, under the same stream ids.
 
 **Generation.** With no league, the roster is generated from the game seed alone, so the same seed always gives the same players. All draws use `RosterGeneration` (§2.3; the hands use `RosterHands`) at `play_index` 0, and a draw of an index below *n* is `floor(u · n)` for a uniform `u` in (0, 1). Teams are generated away first, players in position order 1–9.
 

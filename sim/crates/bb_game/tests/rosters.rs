@@ -8,12 +8,13 @@ use bb_rules::{Event, Half};
 
 /// The batter named on each plate appearance is the one the batting order puts up: each side
 /// goes through its nine in order, again and again, whatever happens in between. The
-/// expectation is counted here, not read from the rules state.
+/// expectation is counted here, not read from the rules state. (No managers: a pinch hitter
+/// would change the name; the next test follows substitutions.)
 #[test]
 fn play_by_play_names_the_batter_the_order_puts_up() {
     for seed in [7u64, 21] {
         let rosters = Rosters::generate(seed);
-        let mut g = Game::new(seed, true);
+        let mut g = Game::new(seed, true).without_manager();
         assert_eq!(g.rosters, rosters);
         let mut up = [0usize; 2];
         let (mut named, mut labelled) = (0, 0);
@@ -58,7 +59,12 @@ fn the_log_header_carries_the_rosters() {
         assert_eq!(team.name(), Some(&*want.name));
         assert_eq!(team.starting_pitcher(), ((side as u16) << 8) | 0x81);
         let entries = team.roster().unwrap();
-        assert_eq!(entries.len(), 9);
+        // The nine, then the bench and bullpen with no ids until they enter.
+        assert_eq!(entries.len(), 9 + want.extra.len());
+        for (e, p) in entries.iter().skip(9).zip(&want.extra) {
+            assert_eq!((e.player_id(), e.position().0, e.batting_order(), e.agent_id(), e.field_agent_id()), (p.player_id, p.position, 0, 0, 0));
+            assert_eq!(e.family_name(), Some(p.family));
+        }
         for (e, p) in entries.iter().zip(&want.players) {
             assert_eq!(e.name().unwrap(), format!("{} {}", p.given, p.family));
             assert_eq!(e.family_name(), Some(p.family));
@@ -81,18 +87,19 @@ fn the_log_header_carries_the_rosters() {
 /// on the first-base side), and the batter stands on his own side of the plate (a
 /// right-handed batter in the third-base-side box, x < 0), a switch hitter on the side
 /// opposite the pitcher's hand. Seeds chosen so that both teams' pitchers' hands, and a
-/// switch hitter, are seen.
+/// switch hitter, are seen. The managers make their changes: each pitch is read against the
+/// roster as it is after that pitch's decision point (relievers and pinch hitters included).
 #[test]
 fn pitchers_and_batters_play_from_their_own_sides() {
     use bb_observe::{Bats, Hand};
     let (mut lhp, mut rhp, mut lhb, mut rhb, mut switch_l, mut switch_r) = (0, 0, 0, 0, 0, 0);
     for seed in 0..12u64 {
-        let rosters = Rosters::generate(seed);
         let mut g = Game::new(seed, true);
         let mut n = 0;
         loop {
             let side = if g.st.half == Half::Top { 0 } else { 1 };
             let Some(step) = g.step_pitch() else { break };
+            let rosters = &g.rosters;
             let throws = rosters.teams[1 - side].players[0].throws;
             let x_release = step.record.release.r.x;
             assert_eq!(x_release > 0.0, throws == Hand::Left, "seed {seed} play {}: {throws:?} released at x {x_release:.2}", step.play);
@@ -117,8 +124,9 @@ fn pitchers_and_batters_play_from_their_own_sides() {
                 if stands == Hand::Left { switch_l += 1 } else { switch_r += 1 }
             }
             n += 1;
-            // The first three innings or so are enough to see every batter.
-            if n > 120 {
+            // The first three innings or so are enough to see every batter; three whole
+            // games see the relievers and pinch hitters too.
+            if n > 120 && seed >= 3 {
                 break;
             }
         }

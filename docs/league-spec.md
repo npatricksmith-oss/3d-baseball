@@ -1,7 +1,7 @@
 # League Specification (`bb_league`)
 
-**Last updated:** 2026-12-14
-**Status:** Build started 2026-12-14 on branch `claude/project-thread-wjke6j` (not merged): B0 built, B1 and B2 built in part. Build state: section 12.1.
+**Last updated:** 2026-12-15
+**Status:** PR #26 brought B0 through B8 into main. B9 adds a read-only Unreal front office. See section 12.1 for coverage and limits.
 **Parent:** [PLAN.md](../PLAN.md) §1, §3.1, §4, §11, §14 (M7), §15 · **Siblings:** [data-formats.md](data-formats.md), [agent-models.md](agent-models.md), [calibration-targets.md](calibration-targets.md)
 
 This is the single source for the league layer, the crate `bb_league`. It replaces the two earlier league designs. Readers are the AI agents who build it and Nathan, who decides. Where this file and PLAN.md disagree, PLAN.md wins. Tags follow the repo: **[E]** estimate (a named, configurable parameter), **[C]** choice the owner may revisit. Every number is a starting value to tune unless tied to a decision L1 to L28.
@@ -149,6 +149,7 @@ A club is left over in four division rounds (it meets the four clubs of its riva
 1. Each player has one `load` record shared across levels, so a pitcher called up carries his fatigue.
 2. It holds pitches in each of the last 5 days, consecutive days pitched, recent catcher innings and sprint load, and a running physical-load total for D18. Each game receives it at first pitch and returns it updated; between days the league's overnight recovery step applies each player's `Recovery` attribute. No dice.
 3. At 162 games [E]: a 5-man rotation gets 4 or 5 days' rest and about 32 starts each; relievers can work six straight days; a backup catcher starts 35 to 45 games. Farm starters work in a 5-man rotation (about 12 starts each in 60 games); a farm regular bats about 240 times.
+4. **Built 2026-12-15 for pitchers** (`League::arm_load`, agent-models §2.5). The record is derived, not stored: each game's log gives every pitcher's outing (day, pitches, effort from each pitch's release speed against his `ArmSpeed`), kept in `League::arms` in day order. On the morning of a game day his load is the season's outings less each night's recovery (`Recovery` grade), his pitches on each of the last five days and his days in a row. A reload rebuilds it from the stored logs, so it needs no table and no schema change. The season starts rested. Not yet: catchers' innings, sprint load and the D18 total in the save (the game keeps `ArmLoad::total_effort`).
 
 ### 3.4 Auto switches (L5)
 
@@ -509,7 +510,7 @@ League state is a function of the seed and the owner's actions, with no wall-clo
 ### 9.12 How clients open saves
 
 1. Only `bb_league` links `rusqlite`. The table layout is private. Neither Unreal nor any tool reads the file directly.
-2. `bb_ffi` exports the league calls: open, close, save, save-as, status, query (a FlatBuffers view), command (a FlatBuffers action), start-game, finish-game, export, verify. **Anything slow is a job,** shaped like `bb_game_advance` and `bb_job_poll` (PLAN §3.4, data-formats §6.4): `advance` (to a stop condition), `export` and `verify` return a job to poll and take, so the client never blocks its thread. **Cancel takes effect only at a day barrier:** the day in progress commits first, or, if it cannot finish, is dropped uncommitted. New schema file `sim/schemas/league.fbs` [Proposed], identifier `BBLG`, sharing the version pair (data-formats §3, §8).
+2. The planned full `bb_ffi` interface includes these league calls: open, close, save, save-as, status, query (a FlatBuffers view), command (a FlatBuffers action), start-game, finish-game, export, verify. **Anything slow is a job,** shaped like `bb_game_advance` and `bb_job_poll` (PLAN §3.4, data-formats §6.4): `advance` (to a stop condition), `export` and `verify` return a job to poll and take, so the client never blocks its thread. **Cancel takes effect only at a day barrier:** the day in progress commits first, or, if it cannot finish, is dropped uncommitted. The proposed league.fbs schema would use identifier `BBLG` and the shared version pair (data-formats §3, §8). The read-only B9 client currently uses versioned JSON on a worker (section 12.1).
 3. The CLI calls the same Rust functions `bb_ffi` wraps: one league service, one code path. Errors are codes a client can show: not a league file, newer schema, in use, damaged, needs migration.
 
 ---
@@ -573,7 +574,7 @@ Build steps are named B0 to B9 so they do not collide with decisions L1 to L28. 
 
 ### 12.1 Build state
 
-*Updated 2026-12-14. Branch `claude/project-thread-wjke6j`, not merged (reviews by Astra and Neon first).*
+*Updated 2026-12-15. B0 through B8 merged in PR #26. B9 first pass in PR #27.*
 
 **B0, built.** Crate `bb_league`:
 
@@ -601,7 +602,7 @@ Build steps are named B0 to B9 so they do not collide with decisions L1 to L28. 
 | Playoffs (2.4, L4) | `season` | one day at a time; 2-2-1 and 2-2-1-1-1 |
 | CLI | `sim-cli league schedule`, `season` | a schedule; a season with standings, leaders and playoffs |
 
-Not built in B1: parks (the game takes only the reference park, and the park test of 2.1 item 4 is 30,000 games), the load hand-off and the 26-man game (they wait for PLAN M6), physical leaderboards.
+Not built in B1: parks (the game takes only the reference park, and the park test of 2.1 item 4 is 30,000 games), physical leaderboards. *The load hand-off and the 26-man game were built with M6 on 2026-12-15: see B4.*
 
 **B2, built in part.**
 
@@ -628,7 +629,7 @@ Not built in B2: tables for things that do not exist yet (contracts, transaction
 
 Interim rules of B3 [C], each until the step that replaces it:
 
-1. **Playing time** (changed by B4). A hitter's share is real: his plate appearances at the two levels (5.2 item 2). The game has no substitutions or bullpen, so a club's pitchers outside its two rotations cannot pitch: until PLAN M6 a rostered pitcher's share is 1. A free agent's share is 0.
+1. **Playing time** (changed by B4). A hitter's share is real: his plate appearances at the two levels (5.2 item 2). Until PLAN M6 the game had no bullpen, so a rostered pitcher's share is 1 (the interim floor, still in place; relievers pitch since 2026-12-15 and a share from their appearances can replace it). A free agent's share is 0.
 2. **No money** (B5). O3 and O5 do not exist. A club that is short after retirements signs the best cut players into its free places. "His contract ends" in 5.4 is ignored: a player of 35 or more below a typical farm player of his role retires.
 3. **One GM** (B5, B6, L28). Every club uses the same worth on true attributes. Modes, personalities and the fog come later.
 4. **One commit.** The six offseason steps are saved as one transaction, not six.
@@ -654,7 +655,9 @@ Not built in B3: the O1 refit of Value weights and the awards; the many-season t
 
 B4 results (2026-12-14): with real playing time for hitters the 50-offseason test still shows no trend. Hitters who sit grow less: in the years printed mean bat speed is 32.1 to 32.4 m/s and sprint speed 8.01 to 8.04 m/s (with every hitter at a full share: 32.2 to 32.4 and 8.03 to 8.06).
 
-Not built in B4: the load record and fatigue across days (3.3; PLAN M6), bullpen roles and alignment in the standing orders, the CPU GM's daily call-up job (nothing changes inside a season until there are injuries or fatigue), roster moves in the day digest (they are written to the save log only), watching or managing a farm game (B9), the measured time of a season with farm games.
+**Built with M6 (2026-12-15).** Every league game, big-league and farm, uses the club's players at that level: the hitters outside the lineup are the bench, the pitchers outside the rotation the bullpen (`Lineup::team_spec_full`). Bullpen roles come from automatic standing orders [C]: the best reliever by Value closes, the next two set up, the one with the most `Stamina` of the rest is the long man, the others pitch the middle innings; today's starter and the rest of the rotation do not relieve. Each pitcher brings his load (3.3 item 4). Every pitcher who pitched gets his own season line (the box score's, with the scorer's win and loss), so relievers now get playing time and appearances.
+
+Not built in B4: alignment in the standing orders, and roles set by hand (Nathan's screen), the CPU GM's daily call-up job (nothing changes inside a season until there are injuries or fatigue), roster moves in the day digest (they are written to the save log only), watching or managing a farm game (B9), the measured time of a season with farm games.
 
 **B5, built in part.**
 
@@ -770,7 +773,7 @@ B7 results (2026-12-14):
 
 **B7, owner's choice 2026-12-14 (decision card):** "Look for a better rule first" for trades between CPU clubs with the fog on. The result is the build rule of item 5 (less care between CPU clubs). **Owner's choice 2026-12-14 (second card):** "Make CPU clubs trade more": the care between CPU clubs is 0.15, not a quarter.
 
-Not built in B7: the automatic lineup, the active 26 and the startup draft still read true values (they are the league's own code, not `gm`); a relief pitcher gets no playing time until the game has a bullpen (M6), so his range stays wide; difficulty as scouting quality (7.2 item 2); Nathan's report screens (B9); a screen rule for a potential shown below the present grade.
+Not built in B7: the automatic lineup, the active 26 and the startup draft still read true values (they are the league's own code, not `gm`); a relief pitcher got no playing time until the game had a bullpen (built with M6 on 2026-12-15; relievers now pitch, so their ranges narrow with play); difficulty as scouting quality (7.2 item 2). B9 shows both scouting ranges even when estimated potential falls below the present grade.
 
 **B8, built in part.**
 
@@ -796,6 +799,14 @@ B8 results (2026-12-14):
 - Tests: the score formula (hitters, pitchers and fielders each sum to their credit); the fielding lines of a real game; the awards and career lines after a season with games; the Hall of Fame bar; the history after a reload; a changed award row is found by `verify`; the `league history` text; each of two leagues has its own twelve awards, for players of its own clubs.
 
 Not built in B8: a `transaction` list on the history page (only trades are kept; the B5 item); the `news` table of 9.3 item 15 (which items Nathan has seen) and `human_settings`; awards for the farm league; the O1 refit of the Value weights; draft-pick trades (L11: only after the greedy-trader test passes with picks).
+
+**B9, first read-only pass (2026-12-15).** [Opening the screens, screenshots and data flow](media/league-screens/README.md).
+
+- Run `client/league.sh` for a sample or pass `-BbLeague` and `-BbScreen` to the client. The Hub shows the next league day, starters, record, cap room and recent finals. Completed games open a log-derived box score.
+- Browse the active 26, lineup, rotation, farm, standings, season stats, leaders, player reports, schedule, contracts, free agents, awards, champions, records, Hall of Fame and club or league news. The viewer's club stays fixed for scouting. The client displays measured grades and scouting ranges, even for a fog-off research save.
+- The C++ UMG widget loads a version 1 JSON snapshot through `bb_ffi` on a worker. The reader holds a read-only transaction for later box scores. The read-only loader skips repairs to the stats cache added in PR #28. Current lines still come from the game logs. The tables accept additional columns and splits when the bridge exposes them.
+- Checked with seed 4, ten clubs, 24 games per club, through day 8 of season 2. The save verifies with 336 games. Boston is 3–5 with $6.00M free. The 21 screenshots include the previous season's awards.
+- Still open are Play and Sim, editing lineups and rosters, trades, the draft board, re-signing and signing players, division news, settings and saving. The schedule includes completed playoff games and the next games in open series. Later rounds depend on who advances.
 
 **Review of B0 to B4, corrected 2026-12-14** (GitHub issues #8 and #11). The save layout changed in place again: a `.bbl` file made before this does not open.
 
