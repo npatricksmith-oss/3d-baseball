@@ -30,20 +30,23 @@ pub struct ValueModel {
     /// The position adjustment, runs (§7.1 item 2: a hitting shortstop beats a hitting first
     /// baseman).
     pub role_adjust: [f64; ROLE_COUNT],
-    /// What the statistics say that the grades do not (stats-engine-spec §8.2): for each
-    /// player with big-league playing time, how his results compared with what his public
-    /// grades promise, in Value runs a season. `None` (the first weights; every use inside a
-    /// season): Value is the grades alone.
+    /// What the statistics say that the grades do not (stats-engine-spec §8.2). `None` (the
+    /// first weights; every use inside a season): Value is the grades alone.
     pub evidence: Option<std::sync::Arc<Evidence>>,
 }
 
 /// The statistics' part of a Value model.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Evidence {
-    pub runs: std::collections::BTreeMap<crate::player::PlayerId, f64>,
-    /// How far a reader moves toward the evidence when his scouts are as unsure as the
-    /// public view.
-    pub weight: f64,
+    /// For each player with big-league playing time: how his results compared with what his
+    /// public grades promise, in Value runs a season, and the variance of that number from
+    /// the size of his sample alone.
+    pub rows: std::collections::BTreeMap<crate::player::PlayerId, (f64, f64)>,
+    /// The variance of what a player's results can truly differ from his grades' promise
+    /// when the grades are known exactly [E] (0: the formula is taken as right).
+    pub model_var: f64,
+    /// At most this much is added to or taken from a Value.
+    pub cap: f64,
 }
 
 impl ValueModel {
@@ -79,16 +82,35 @@ impl ValueModel {
     }
 
     /// The same weights, with the statistics' evidence.
-    pub fn with_evidence(mut self, runs: std::collections::BTreeMap<crate::player::PlayerId, f64>, weight: f64) -> Self {
-        self.evidence = Some(std::sync::Arc::new(Evidence { runs, weight }));
+    pub fn with_evidence(mut self, rows: std::collections::BTreeMap<crate::player::PlayerId, (f64, f64)>, model_var: f64, cap: f64) -> Self {
+        self.evidence = Some(std::sync::Arc::new(Evidence { rows, model_var, cap }));
         self
     }
 
-    /// What the statistics add to a player's Value for a reader whose scouts are this unsure
-    /// of him (`trust`: 0 when he knows the truth, 1 at the public view's ranges;
-    /// [`crate::scout::View::trust`]). A reader who knows the truth gets nothing from results.
-    pub fn stat_adjust(&self, id: crate::player::PlayerId, trust: f64) -> f64 {
-        self.evidence.as_ref().map_or(0.0, |e| e.weight * trust * e.runs.get(&id).copied().unwrap_or(0.0))
+    /// The variance of a club's reading of a player's Value that comes from its scouts'
+    /// ranges (league-spec §8 item 4: each grade's center is the truth plus an even draw of up
+    /// to `u_max` of the half-width, so a grade's variance is `(u_max x half)^2 / 3`).
+    pub fn scout_variance(&self, v: &crate::scout::View) -> f64 {
+        let role = v.player.role;
+        let (weights, scale) = if role.is_pitcher() { (&self.pitcher, if role == Role::RP { self.reliever_scale } else { 1.0 }) } else { (&self.hitter, 1.0) };
+        weights.iter().map(|(a, k)| (scale * k / 10.0 * (v.grades[a.index()] - v.low[a.index()]) * v.u_max).powi(2) / 3.0).sum()
+    }
+
+    /// How far a club goes by a player's results (0 to 1): what it does not know about him
+    /// against that and the noise of his sample. Nothing unknown, no weight on results.
+    pub fn stat_weight(&self, v: &crate::scout::View) -> f64 {
+        let Some((e, (_, noise))) = self.evidence.as_ref().and_then(|e| Some((e, *e.rows.get(&v.player.id)?))) else { return 0.0 };
+        let unknown = self.scout_variance(v) + e.model_var;
+        if unknown > 0.0 { unknown / (unknown + noise) } else { 0.0 }
+    }
+
+    /// What the statistics add to a player's Value for a club that sees him as `v`
+    /// (stats-engine-spec §8.2): its weight on his results times what the results say that
+    /// the grades do not, within the cap. A club that knows the truth gets nothing from
+    /// results (while `model_var` is 0).
+    pub fn stat_adjust(&self, v: &crate::scout::View) -> f64 {
+        let Some((e, (residual, _))) = self.evidence.as_ref().and_then(|e| Some((e, *e.rows.get(&v.player.id)?))) else { return 0.0 };
+        (self.stat_weight(v) * residual).clamp(-e.cap, e.cap)
     }
 
     /// The grade that counts: `Discipline` gives nothing above 50 (the cap of

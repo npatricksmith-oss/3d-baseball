@@ -125,7 +125,7 @@ fn projected(player: &Player, now: &[f64; ATTR_COUNT], season: i32, years: i32, 
 pub fn score_in(v: &View, season: i32, years: i32, market: &Market, generator: &GenConfig, model: &ValueModel) -> f64 {
     // The statistics' evidence is about the player he is now; it stays with him in the
     // seasons ahead (stats-engine-spec §8.2).
-    score_of(v.player, &v.grades, season, years, market, generator, model) + model.stat_adjust(v.player.id, v.trust)
+    score_of(v.player, &v.grades, season, years, market, generator, model) + model.stat_adjust(v)
 }
 
 /// The same for given grades of his (a club's reading of him, or the low end of it).

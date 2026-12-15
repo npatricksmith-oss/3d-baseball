@@ -499,8 +499,14 @@ pub fn game_book_with_options(bytes: &[u8], options: ScorerOptions) -> Result<Ga
                     }
                     // The run is charged to the pitcher who put the runner on base.
                     let charged = r.charged.remove(&runner).or(pitcher);
-                    if let (Some((s, i)), Some(ctx), Some(pit)) = (charged, pa_of_play, pitcher) {
-                        let (_, pit_in) = r.splits(&ctx, pit);
+                    if let Some((s, i)) = charged {
+                        // In the splits of the plate appearance it scored in; with none (a log
+                        // that names no batter), in the total alone.
+                        let mut pit_in = [false; PA_SPLITS];
+                        pit_in[0] = true;
+                        if let (Some(ctx), Some(pit)) = (pa_of_play, pitcher) {
+                            pit_in = r.splits(&ctx, pit).1;
+                        }
                         for l in r.book.sides[s].pitchers[i].lines.iter_mut().zip(pit_in).filter_map(|(l, on)| on.then_some(l)) {
                             l.r += 1;
                             l.er += 1;

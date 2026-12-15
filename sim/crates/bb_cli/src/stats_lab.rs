@@ -176,7 +176,7 @@ pub fn box_text(g: &GameBook, b: &bb_stats::BoxScore) -> String {
         let _ = writeln!(out, "{:<24}{cells}{:>5}{:>4}{:>5}", name(side), b.teams[side].runs, b.teams[side].h, b.teams[side].left_on_base);
     }
     for side in 0..2 {
-        let _ = writeln!(out, "\n{:<24}{:>4}{:>3}{:>3}{:>4}{:>4}{:>4}{:>4}{:>4}{:>4}{:>4}{:>4}{:>5}", format!("{} batting", name(side)), "AB", "R", "H", "2B", "3B", "HR", "RBI", "BB", "SO", "SB", "CS", "Pit");
+        let _ = writeln!(out, "\n{} batting\n{:<24}{:>4}{:>3}{:>3}{:>4}{:>4}{:>4}{:>4}{:>4}{:>4}{:>4}{:>4}{:>5}", name(side), "", "AB", "R", "H", "2B", "3B", "HR", "RBI", "BB", "SO", "SB", "CS", "Pit");
         let row = |label: String, l: &BatLine| format!("{:<24}{:>4}{:>3}{:>3}{:>4}{:>4}{:>4}{:>4}{:>4}{:>4}{:>4}{:>4}{:>5}", label, l.ab, l.r, l.h, l.d2, l.d3, l.hr, l.rbi, l.bb, l.k, l.sb, l.cs, l.pitches);
         for x in &g.sides[side].batters {
             let _ = writeln!(out, "{}", row(format!("{} {} {}", x.who.batting_order, if x.who.family.is_empty() { &x.who.name } else { &x.who.family }, x.who.position_code()), &x.lines[0]));
@@ -184,7 +184,7 @@ pub fn box_text(g: &GameBook, b: &bb_stats::BoxScore) -> String {
         let _ = writeln!(out, "{}", row("Totals".to_string(), &g.sides[side].batting_total()));
     }
     for side in 0..2 {
-        let _ = writeln!(out, "\n{:<24}{:>6}{:>4}{:>3}{:>4}{:>4}{:>4}{:>4}{:>4}{:>9}{:>7}", format!("{} pitching", name(side)), "IP", "H", "R", "ER", "BB", "SO", "HR", "BF", "Pit-Str", "FB mph");
+        let _ = writeln!(out, "\n{} pitching\n{:<24}{:>6}{:>4}{:>3}{:>4}{:>4}{:>4}{:>4}{:>4}{:>9}{:>7}", name(side), "", "IP", "H", "R", "ER", "BB", "SO", "HR", "BF", "Pit-Str", "FB mph");
         for x in &g.sides[side].pitchers {
             let l = &x.lines[0];
             let decision = if l.w > 0 { " (W)" } else if l.l > 0 { " (L)" } else { "" };
@@ -489,17 +489,24 @@ fn player(a: PlayerArgs) {
 /// How the statistics move the clubs' valuations (spec §8.2).
 pub fn value_text(l: &League, top: usize) -> String {
     let cfg = statbook::EvidenceConfig::default();
-    let mut rows = l.stat_evidence(&cfg);
-    rows.retain(|r| r.evidence != 0.0);
-    rows.sort_by(|a, b| b.evidence.total_cmp(&a.evidence).then(a.player.cmp(&b.player)));
-    let mut out = format!("Results against grades, big-league play of the last three seasons through season {} (fog {})\n", l.season, if l.fog.on { "on" } else { "off: no club uses this" });
-    let _ = writeln!(out, "A club adds weight x trust x evidence to a player's Value: weight {:.2}; trust is 1 at the public view's scouting ranges, lower for a club that knows him better, 0 with the fog off.\n", cfg.weight);
-    let _ = writeln!(out, "{:<24}{:>5}{:>9}{:>13}{:>13}{:>11}{:>12}", "", "role", "sample", "played", "promised", "evidence", "public adj.");
+    let model = l.stat_model();
     let lens = l.lens();
-    let line = |r: &statbook::EvidenceRow| {
+    let mut rows: Vec<(statbook::EvidenceRow, f64, f64)> = l
+        .stat_evidence(&cfg)
+        .into_iter()
+        .map(|r| {
+            let v = lens.view(bb_league::scout::PUBLIC, r.player);
+            (r, model.stat_weight(&v), model.stat_adjust(&v))
+        })
+        .collect();
+    rows.sort_by(|a, b| b.2.total_cmp(&a.2).then(a.0.player.cmp(&b.0.player)));
+    let mut out = format!("Results against grades: big-league play of the last three seasons through season {} (fog {})\n", l.season, if l.fog.on { "on" } else { "off: results add nothing" });
+    let _ = writeln!(out, "A club adds weight x difference to a player's Value (at most {:.0} runs). The weight is what the club's scouts do not know about him against that and the noise of his sample.\n", cfg.cap);
+    let _ = writeln!(out, "{:<24}{:>5}{:>8}{:>10}{:>10}{:>12}{:>9}{:>12}", "", "role", "sample", "played", "promised", "difference", "weight", "public adj.");
+    let line = |(r, weight, adjust): &(statbook::EvidenceRow, f64, f64)| {
         let p = &l.people[&r.player].player;
-        let per = if p.role.is_pitcher() { 600.0 } else { 650.0 };
-        format!("{:<24}{:>5}{:>9.0}{:>+13.1}{:>+13.1}{:>+11.1}{:>+12.1}", p.full_name(), p.role.code(), r.sample, r.played * per, r.promised * per, r.evidence, cfg.weight * lens.view(bb_league::scout::PUBLIC, r.player).trust * r.evidence)
+        let per = if p.role.is_pitcher() { cfg.full_outs } else { cfg.full_pa };
+        format!("{:<24}{:>5}{:>8.0}{:>+10.1}{:>+10.1}{:>+12.1}{:>8.1}%{:>+12.2}", p.full_name(), p.role.code(), r.sample, r.played * per, r.promised * per, r.residual, 100.0 * weight, adjust)
     };
     for r in rows.iter().take(top) {
         let _ = writeln!(out, "{}", line(r));
@@ -510,7 +517,7 @@ pub fn value_text(l: &League, top: usize) -> String {
     for r in rows.iter().skip(top.max(rows.len().saturating_sub(top))) {
         let _ = writeln!(out, "{}", line(r));
     }
-    let _ = writeln!(out, "\nsample: weighted plate appearances or outs. played, promised: runs above the average of his role for a full season (650 plate appearances or 200 innings). evidence, public adj.: Value runs a season.");
+    let _ = writeln!(out, "\nsample: plate appearances or outs, older seasons counted for less. played, promised: runs above the average of his role for a full season (650 plate appearances or 200 innings). difference: Value runs a season. weight, public adj.: for the public view, which sets the asking prices; a club's own view has its own.");
     out
 }
 

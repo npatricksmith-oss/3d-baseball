@@ -1,6 +1,6 @@
 # Task List
 
-**Last updated:** 2026-12-14
+**Last updated:** 2026-12-15
 
 [Design](PLAN.md) · [Owner’s checklist](observations.md) · [Metrics](docs/metrics-ledger.md) · [Archived handoffs](docs/archive/TASKS-history-2026-11.md)
 
@@ -49,6 +49,15 @@ Branch `claude/project-thread-wjke6j`, not merged: Astra and Neon review first. 
 - [ ] B8 left: a transaction list on the history page, the `news` and `human_settings` tables, farm-league awards, draft-pick trades (L11). Built: season score from the logs, MVP, Pitcher, Rookie and nine Gold Gloves a league, career lines, record book, Hall of Fame, news, `sim-cli league history`.
 - [?] B8 formulas for the owner to settle (league-spec §13 item 8, §12.1 B8): the linear weights, 20 runs a 600 plate appearances for a replacement hitter, a replacement pitcher a quarter worse than the league, 0.75 runs a fielding play, the rookie limit, the Hall of Fame bar of 500 runs.
 - [ ] Next: B9 screens (Unreal), and the long tests with games of §7.6.
+
+## Statistics engine (owner's ask, 2026-12-14)
+
+Branch `claude/stats-engine` (from `claude/league-into-main`), not merged. Spec, build state and what is left: [stats-engine-spec](docs/stats-engine-spec.md) §11. Viewers: `sim-cli stats box | games | leaders | team | league | player | value`.
+
+- [x] Built 2026-12-15: batting, pitching and fielding lines from the event logs with splits (home/away, month, vs left/right, bases empty, men on, scoring position, loaded, late and close); three levels (regular season, playoffs, farm); AVG/OBP/SLG/OPS, OPS+, ISO, BABIP, wOBA, wRAA, wRC+, ERA, FIP, ERA+, WHIP, range runs, WAR, with constants computed from the league itself; a cache in the save that `verify` checks against the logs (save layout version unchanged); queries and CLI viewers; the offseason's general managers read results through the fog when they price players.
+- [?] Owner: how much should results count in what clubs pay? Today only as far as the fog hides a player (weights of 2% to 6%; the largest change after a 24-game season was 0.7 Value runs). `model_sd` raises it; recommend setting it from a measured full season (spec §12 item 1).
+- [?] Owner: positional adjustments and replacement level are MLB's published numbers; the awards use other placeholders (spec §12 items 3 and 4).
+- [ ] Left: putouts, assists and errors (the game must write them; changes every game digest); saves, holds and inherited runners (M6); statistics in trades and in-season moves and awards on WAR (after the league bug fixes of issue 23); manager use (lineups, platoons, bullpen, pinch hitting: designed in spec §8.3, needs M6); park factors; extra bases taken; a player's game log; `bb_ffi` views for the Unreal screens; a 162-game season's numbers against MLB (spec §9 has a 96-game league).
 
 ---
 

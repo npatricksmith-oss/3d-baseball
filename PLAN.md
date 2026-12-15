@@ -159,6 +159,8 @@ The machine has an AMD RX 6700S/6800S-class GPU (8 GB, Vulkan via Mesa), 16 thre
 
 Every statistic (box score, leaderboard, Statcast metric) is a **pure function of the event log**. Nothing increments counters during simulation. New stats can be back-filled; accounting identities become simple tests (`PA = AB + BB + HBP + SF + SH + CI`); scorer fixes need no re-simulation.
 
+The statistics engine (owner's ask, 2026-12-14) is specified in [docs/stats-engine-spec.md](docs/stats-engine-spec.md): the stat set, rate and advanced statistics with constants computed from the league itself, levels and splits, the cache in the league save, the viewers and queries, and how statistics feed the clubs' valuations and, later, managers' decisions.
+
 ---
 
 ## 5. Coordinates and Units
@@ -420,6 +422,7 @@ A procedural world generator (league, divisions, schedule, **parametric ballpark
 │   ├── data-formats.md             # event log, PlayTimeline, commands (FlatBuffers)
 │   ├── calibration-targets.md      # Tier A values, Tier B envelopes
 │   ├── rules-spec.md               # rules FSM, umpire, scorer, scenario corpus
+│   ├── stats-engine-spec.md        # stat set, advanced stats, league constants, viewers, decisions
 │   └── archive/                    # earlier plan passes
 ├── sim/                            # Cargo workspace
 │   ├── schemas/                    # *.fbs
@@ -431,7 +434,7 @@ A procedural world generator (league, divisions, schedule, **parametric ballpark
 │       ├── bb_agents/              # players + managers (bb_physics, bb_observe; NOT bb_world)
 │       ├── bb_rules/               # rules FSM, umpire, scorer
 │       ├── bb_game/                # orchestrator: world <-> agents <-> rules, timeline recorder
-│       ├── bb_stats/               # event log -> box scores, Statcast, leaderboards
+│       ├── bb_stats/               # event log -> box scores, player lines, rates, league constants
 │       ├── bb_league/              # generator, schedule, season runner, SQLite
 │       ├── bb_ffi/                 # C ABI for the engine client
 │       └── bb_cli/                 # sim-cli (+ Rerun logging)

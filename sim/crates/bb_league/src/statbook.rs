@@ -14,8 +14,9 @@
 //!
 //! **Decisions** (spec §8). [`League::close_stat_season`] gives the offseason's general
 //! managers a Value model that also knows how each player's results compared with what his
-//! grades promised; a general manager uses that only as far as his scouts are unsure
-//! ([`crate::scout::View::trust`]). With the fog off it changes nothing.
+//! grades promised; a general manager goes by that only as far as his scouts are unsure of
+//! the player and the sample is large ([`ValueModel::stat_adjust`]). With the fog off it
+//! changes nothing.
 
 use crate::player::{PlayerId, TeamId};
 use crate::role::Role;
@@ -360,17 +361,11 @@ impl StatBook {
 /// The numbers of the stat evidence a general manager reads (spec §8.2).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct EvidenceConfig {
-    /// The weight of the season just played, the one before and the one before that, for a
+    /// How much the season just played, the one before and the one before that count, for a
     /// hitter and for a pitcher [S: Tango's Marcel forecasts weigh three seasons 5/4/3 for
     /// hitters and 3/2/1 for pitchers].
     pub hitter_weights: [f64; 3],
     pub pitcher_weights: [f64; 3],
-    /// The evidence counts by `n / (n + this)`, `n` the weighted plate appearances [S:
-    /// Marcel adds 1,200 weighted plate appearances of an average player] or the weighted
-    /// outs [E: 2,700, which is 300 innings of the last season; runs allowed in one season
-    /// say less about a pitcher than a season's batting says about a hitter].
-    pub regress_pa: f64,
-    pub regress_outs: f64,
     /// A full season: plate appearances of a regular and outs of a starter. Value is in
     /// runs a season, so a run for each plate appearance is this many Value runs.
     pub full_pa: f64,
@@ -378,16 +373,18 @@ pub struct EvidenceConfig {
     /// The league's own measure of how many runs a Value run is worth on the field is used
     /// only between these shares of the expected one [E]: with few games it is noise.
     pub slope_bounds: (f64, f64),
-    /// At most this much evidence for one player, in Value runs [E].
+    /// How far a player's results can truly differ from what his grades promise even when
+    /// the grades are known exactly, in Value runs a season (a standard deviation) [E]. 0:
+    /// the Value formula is taken as right, results only help to see through the fog, and
+    /// with the fog off they add nothing. To be measured from a full season (spec §12).
+    pub model_sd: f64,
+    /// At most this much is added to or taken from one player's Value [E].
     pub cap: f64,
-    /// How far a general manager moves toward the evidence when his scouts' ranges are as
-    /// wide as the public ones [E]. Narrower ranges, less; no fog, nothing.
-    pub weight: f64,
 }
 
 impl Default for EvidenceConfig {
     fn default() -> Self {
-        Self { hitter_weights: [5.0, 4.0, 3.0], pitcher_weights: [3.0, 2.0, 1.0], regress_pa: 1200.0, regress_outs: 2700.0, full_pa: 650.0, full_outs: 600.0, slope_bounds: (0.5, 2.0), cap: 12.0, weight: 0.5 }
+        Self { hitter_weights: [5.0, 4.0, 3.0], pitcher_weights: [3.0, 2.0, 1.0], full_pa: 650.0, full_outs: 600.0, slope_bounds: (0.5, 2.0), model_sd: 0.0, cap: 6.0 }
     }
 }
 
@@ -395,7 +392,8 @@ impl Default for EvidenceConfig {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct EvidenceRow {
     pub player: PlayerId,
-    /// Weighted plate appearances (a hitter) or outs (a pitcher) of the last three seasons.
+    /// The size of his sample: plate appearances (a hitter) or outs (a pitcher) of the last
+    /// three seasons, the older seasons counted for less.
     pub sample: f64,
     /// Runs above the average of his role for each plate appearance or out, as played.
     pub played: f64,
@@ -403,14 +401,34 @@ pub struct EvidenceRow {
     pub promised: f64,
     /// Runs for each plate appearance or out that one Value run a season stands for.
     pub per_value_run: f64,
-    /// The difference in Value runs a season, counted by the size of the sample and capped:
-    /// `sample / (sample + regress) x (played - promised) / per_value_run`.
-    pub evidence: f64,
+    /// What his results say that his grades do not, in Value runs a season:
+    /// `(played - promised) / per_value_run`.
+    pub residual: f64,
+    /// How unsure that number is from the size of the sample alone: its variance.
+    pub noise: f64,
 }
 
 /// A player's fielding lines and what each is worth, for the tables.
 fn range_total(fld: &[(u8, FldLine)], c: &Constants) -> f64 {
     fld.iter().map(|(p, f)| rates::range_runs(f, *p, c)).sum()
+}
+
+/// The variance of the run value of one plate appearance in this league: how much one trip
+/// to the plate can differ from the average one.
+fn pa_variance(c: &Constants) -> f64 {
+    let b = &c.bat;
+    let n = [0.0, (b.bb - b.ibb.min(b.bb)) as f64, b.hbp as f64, rates::singles(b) as f64, b.d2 as f64, b.d3 as f64, b.hr as f64];
+    let pa = b.pa as f64;
+    if pa == 0.0 {
+        return 0.2;
+    }
+    let outs = pa - n.iter().sum::<f64>();
+    let (mut mean, mut square) = (outs * c.lw[rates::EV_OUT], outs * c.lw[rates::EV_OUT] * c.lw[rates::EV_OUT]);
+    for (count, value) in n.iter().zip(&c.lw).skip(rates::EV_BB) {
+        mean += count * value;
+        square += count * value * value;
+    }
+    square / pa - (mean / pa) * (mean / pa)
 }
 
 impl League {
@@ -427,43 +445,45 @@ impl League {
         let lens = self.lens();
         // The last three seasons, newest first, each with its constants.
         let seasons: Vec<(&Book, Constants)> = (0..3).filter_map(|k| self.stat_book(self.season - k, Level::Big)).map(|b| (b, b.constants())).collect();
-        // Sample and runs above average for each player of the league now.
+        // For each player of the league now: his runs above average and his sample, the older
+        // seasons counted for less, and the noise of one plate appearance or out.
         struct Raw {
             id: PlayerId,
             role: Role,
+            /// Sum of weight x sample, of weight^2 x sample, of weight x runs, and of
+            /// weight^2 x sample x the variance of one plate appearance or out.
             n: f64,
+            n2: f64,
             runs: f64,
+            var: f64,
             value: f64,
         }
         let mut raw: Vec<Raw> = Vec::new();
         for p in self.people.values() {
             let (id, role) = (p.player.id, p.player.role);
-            let (mut n, mut runs) = (0.0, 0.0);
+            let mut r = Raw { id, role, n: 0.0, n2: 0.0, runs: 0.0, var: 0.0, value: 0.0 };
             for (k, (book, c)) in seasons.iter().enumerate() {
-                if role.is_pitcher() {
+                let (w, sample, runs, one) = if role.is_pitcher() {
                     let l = book.player_pit(id);
-                    if l.outs == 0 {
-                        continue;
-                    }
-                    let w = cfg.pitcher_weights[k];
                     // Runs kept off the board against the league's rate: half by the runs he
                     // allowed, half by his FIP (walks, strikeouts and home runs alone).
                     let by_runs = c.r_out * l.outs as f64 - l.r as f64;
                     let by_fip = (c.era - rates::fip(&l, c)) / 27.0 * l.outs as f64;
-                    n += w * l.outs as f64;
-                    runs += w * 0.5 * (by_runs + by_fip);
+                    // An out's noise: a plate appearance's, for the batters an out takes.
+                    let per_out = if c.pit.outs > 0 { c.pit.bf as f64 / c.pit.outs as f64 } else { 1.4 };
+                    (cfg.pitcher_weights[k] / cfg.pitcher_weights[0], l.outs as f64, 0.5 * (by_runs + by_fip), pa_variance(c) * per_out)
                 } else {
                     let l = book.player_bat(id);
-                    if l.pa == 0 {
-                        continue;
-                    }
-                    let w = cfg.hitter_weights[k];
-                    n += w * l.pa as f64;
-                    runs += w * (rates::wraa(&l, c) + rates::sb_runs(&l, c) + range_total(&book.player_fld(id), c));
-                }
+                    (cfg.hitter_weights[k] / cfg.hitter_weights[0], l.pa as f64, rates::wraa(&l, c) + rates::sb_runs(&l, c) + range_total(&book.player_fld(id), c), pa_variance(c))
+                };
+                r.n += w * sample;
+                r.n2 += w * w * sample;
+                r.runs += w * runs;
+                r.var += w * w * sample * one;
             }
-            if n > 0.0 {
-                raw.push(Raw { id, role, n, runs, value: lens.view(PUBLIC, id).value(&base) });
+            if r.n > 0.0 {
+                r.value = lens.view(PUBLIC, id).value(&base);
+                raw.push(r);
             }
         }
         // Each role's own average, of the results and of the Value, by playing time.
@@ -497,14 +517,12 @@ impl League {
             .map(|r| {
                 let (y, x) = dev(r);
                 let s = slope(group(r.role));
-                let regress = if r.role.is_pitcher() { cfg.regress_outs } else { cfg.regress_pa };
                 // Runs for each plate appearance become Value runs a season at the expected
                 // rate, or at the league's own when a Value run was worth more than that on the
-                // field (never less: a weak fit must not blow the evidence up).
+                // field (never less: a weak fit must not blow the difference up).
                 let expected = 1.0 / if r.role.is_pitcher() { cfg.full_outs } else { cfg.full_pa };
                 let per_value_run = s.max(expected);
-                let evidence = (r.n / (r.n + regress) * (y - s * x) / per_value_run).clamp(-cfg.cap, cfg.cap);
-                EvidenceRow { player: r.id, sample: r.n, played: y, promised: s * x, per_value_run, evidence }
+                EvidenceRow { player: r.id, sample: r.n * r.n / r.n2, played: y, promised: s * x, per_value_run, residual: (y - s * x) / per_value_run, noise: r.var / (r.n * r.n) / (per_value_run * per_value_run) }
             })
             .collect()
     }
@@ -513,8 +531,8 @@ impl League {
     /// each player's results compared with his grades (spec §8.2).
     pub fn stat_model(&self) -> ValueModel {
         let cfg = EvidenceConfig::default();
-        let runs: BTreeMap<PlayerId, f64> = self.stat_evidence(&cfg).into_iter().filter(|r| r.evidence != 0.0).map(|r| (r.player, r.evidence)).collect();
-        ValueModel::first().with_evidence(runs, cfg.weight)
+        let rows: BTreeMap<PlayerId, (f64, f64)> = self.stat_evidence(&cfg).into_iter().map(|r| (r.player, (r.residual, r.noise))).collect();
+        ValueModel::first().with_evidence(rows, cfg.model_sd * cfg.model_sd, cfg.cap)
     }
 
     /// The season is over (offseason step O1): the general managers' Value model for the
@@ -1137,60 +1155,82 @@ mod tests {
         assert_eq!((split_name(SPLIT_HOME), split_name(5), split_name(SPLIT_MONTH + 6)), ("home", "bases empty", "October"));
     }
 
-    /// Statistics and valuation (spec §8.2). With the fog off no club gets anything from
-    /// results. With it on, a club moves toward a player's results as far as its scouts are
-    /// unsure of him: the public view the most, his own club the least; the evidence is the
-    /// row's own formula; and the market's order and asking prices move with it.
+    /// Statistics and valuation (spec §8.2). A club goes by a player's results as far as its
+    /// scouts are unsure of him against the noise of his sample: his own club less than
+    /// another; the numbers are the formulas' by hand; the market's order moves and its price
+    /// scale does not; with the fog off results add nothing.
     #[test]
     fn a_club_reads_results_as_far_as_its_scouts_are_unsure() {
         let cfg = EvidenceConfig::default();
         let l = played(6, 4, 6, FogConfig::default());
         let rows = l.stat_evidence(&cfg);
         assert!(rows.len() >= 4 * 9);
+        let book = &l.book.now[0];
+        let c = book.constants();
+        let one = pa_variance(&c);
+        // MLB's run values give about 0.18; this league scores less, so its run values and
+        // their spread are smaller.
+        assert!(one > 0.05 && one < 0.3, "{one}");
         for r in &rows {
-            let regress = if l.people[&r.player].player.role.is_pitcher() { cfg.regress_outs } else { cfg.regress_pa };
-            let by_hand = (r.sample / (r.sample + regress) * (r.played - r.promised) / r.per_value_run).clamp(-cfg.cap, cfg.cap);
-            assert!((r.evidence - by_hand).abs() < 1e-12 && r.evidence.abs() <= cfg.cap);
-            assert_eq!(r.evidence > 0.0, r.played > r.promised);
+            assert!((r.residual - (r.played - r.promised) / r.per_value_run).abs() < 1e-12 && r.noise > 0.0);
+            // One season: the sample is his plate appearances or outs, and the noise is one
+            // plate appearance's (an out's: for the batters an out takes) over the sample.
+            let (role, bat, pit) = (l.people[&r.player].player.role, book.player_bat(r.player), book.player_pit(r.player));
+            let (n, var) = if role.is_pitcher() { (pit.outs as f64, one * c.pit.bf as f64 / c.pit.outs as f64) } else { (bat.pa as f64, one) };
+            assert!((r.sample - n).abs() < 1e-9 && (r.noise - var / n / (r.per_value_run * r.per_value_run)).abs() < 1e-9, "{r:?}");
+            assert!(r.per_value_run >= 1.0 / if role.is_pitcher() { cfg.full_outs } else { cfg.full_pa } - 1e-15);
         }
-        // Each role's results average zero by playing time: the evidence is who did better
-        // and who did worse than his grades said, not how the league did.
-        assert!(rows.iter().any(|r| r.evidence > 0.5) && rows.iter().any(|r| r.evidence < -0.5));
         let (base, model) = (ValueModel::first(), l.stat_model());
         let lens = l.lens();
-        let best = rows.iter().max_by(|a, b| a.evidence.total_cmp(&b.evidence)).unwrap();
+        let best = rows.iter().filter(|r| !l.people[&r.player].player.role.is_pitcher()).max_by(|a, b| a.residual.total_cmp(&b.residual)).unwrap();
+        assert!(best.residual > 0.0);
         let own = l.clubs.iter().position(|c| c.contains(&best.player)).unwrap() as TeamId;
         let other = (own + 1) % 4;
         let (public, mine, theirs) = (lens.view(PUBLIC, best.player), lens.view(own, best.player), lens.view(other, best.player));
-        assert!((public.trust - 1.0).abs() < 1e-12 && mine.trust > 0.0 && mine.trust < theirs.trust && theirs.trust <= 1.0, "{} {} {}", public.trust, mine.trust, theirs.trust);
         for v in [&public, &mine, &theirs] {
-            assert!((v.value(&model) - v.value(&base) - cfg.weight * v.trust * best.evidence).abs() < 1e-9);
+            let unknown = model.scout_variance(v);
+            let weight = unknown / (unknown + best.noise);
+            assert!(unknown > 0.0 && (model.stat_weight(v) - weight).abs() < 1e-12 && weight < 0.5, "{weight}");
+            assert!((v.value(&model) - v.value(&base) - (weight * best.residual).min(cfg.cap)).abs() < 1e-9);
+            assert!(v.value(&model) > v.value(&base));
         }
-        assert!(public.value(&model) > public.value(&base));
+        // His own club knows him better (its ranges are 40% narrower) and goes by results less.
+        assert!((model.scout_variance(&mine) - 0.36 * model.scout_variance(&theirs)).abs() < 1e-9 && model.stat_weight(&mine) < model.stat_weight(&theirs));
+        // The public view of a starting pitcher by hand: of his Value's weights only Command
+        // is not measured; its public half-width is 4 and the error up to 0.9 of it, so the
+        // variance is (9 / 10 x 4 x 0.9)^2 / 3.
+        let starter = l.lineups[0].rotation[0];
+        assert!((base.scout_variance(&lens.view(PUBLIC, starter)) - (0.9f64 * 4.0 * 0.9).powi(2) / 3.0).abs() < 1e-9);
         // A player with no big-league results is valued by his grades alone.
-        let farmhand = l.clubs[0].iter().copied().find(|id| l.book.now[0].clubs_of(*id).is_empty()).unwrap();
+        let farmhand = l.clubs[0].iter().copied().find(|id| book.clubs_of(*id).is_empty()).unwrap();
         assert_eq!(lens.view(PUBLIC, farmhand).value(&model), lens.view(PUBLIC, farmhand).value(&base));
-        // The market: the same players, another order, and so other asking prices.
+        // The market: the same players in another order, on the same prices.
         let money = MoneyConfig::default();
         let (before, after) = (Market::new(&lens, 4, &base, &money), Market::new(&lens, 4, &model, &money));
-        assert_eq!(before.order.len(), after.order.len());
         assert_ne!(before.order.iter().map(|x| x.0).collect::<Vec<_>>(), after.order.iter().map(|x| x.0).collect::<Vec<_>>());
         let rank = |m: &Market, id: PlayerId| m.order.iter().position(|x| x.0 == id).unwrap();
-        assert!(rank(&after, best.player) <= rank(&before, best.player));
-        assert!(after.ask(best.player, &money) >= before.ask(best.player, &money));
-        // The asking scale itself does not move: the same prices, on other players.
+        assert!(rank(&after, best.player) <= rank(&before, best.player) && after.ask(best.player, &money) >= before.ask(best.player, &money));
         let total = |m: &Market| m.asks.values().sum::<crate::money::Money>();
         assert_eq!(total(&before), total(&after));
+        // The cap holds whatever the sample says.
+        let wild = ValueModel::first().with_evidence([(best.player, (500.0, 0.0001))].into(), 0.0, cfg.cap);
+        assert!((public.value(&wild) - public.value(&base) - cfg.cap).abs() < 1e-9);
 
         // The fog off: every view is the truth and results add nothing.
         let clear = played(6, 4, 6, FogConfig::off());
         let (lens, model) = (clear.lens(), clear.stat_model());
-        assert!(model.evidence.as_ref().is_some_and(|e| !e.runs.is_empty()));
+        assert!(model.evidence.as_ref().is_some_and(|e| !e.rows.is_empty()));
         for id in clear.clubs.iter().flatten() {
             let v = lens.view(0, *id);
-            assert_eq!(v.trust, 0.0);
+            assert_eq!((v.u_max, model.stat_weight(&v)), (0.0, 0.0));
             assert_eq!(v.value(&model), v.value(&base));
         }
+        // Unless the owner sets how far results can differ from exact grades (`model_sd`):
+        // then they count with the fog off too.
+        let rows = clear.stat_evidence(&cfg);
+        let open = ValueModel::first().with_evidence(rows.iter().map(|r| (r.player, (r.residual, r.noise))).collect(), 9.0, cfg.cap);
+        let v = lens.view(0, rows[0].player);
+        assert!((open.stat_weight(&v) - 9.0 / (9.0 + rows[0].noise)).abs() < 1e-12);
     }
 
     /// Closing a season: the winter's model is made from the season, the books go to the
@@ -1206,7 +1246,7 @@ mod tests {
             (l, evidence, books)
         };
         let (a, evidence, books) = run();
-        assert!(!evidence.runs.is_empty());
+        assert!(!evidence.rows.is_empty());
         assert_eq!(a.season, 2);
         assert_eq!(a.book.past.len(), 1);
         assert_eq!(a.book.past[0].season, 1);
