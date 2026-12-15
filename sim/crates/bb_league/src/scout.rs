@@ -147,12 +147,17 @@ pub struct View<'a> {
     pub grades: [f64; ATTR_COUNT],
     /// The low ends of the readings.
     pub low: [f64; ATTR_COUNT],
+    /// How unsure the club's scouts are of him: the mean half-width of its readings of his
+    /// skills against the public view's (0 with the fog off, 1 at the public view; a club's
+    /// own veteran is well under 1). It is how far the club goes by his statistics
+    /// (stats-engine-spec §8.2).
+    pub trust: f64,
 }
 
 impl View<'_> {
     /// His Value as this club reads him.
     pub fn value(&self, model: &ValueModel) -> f64 {
-        model.value(self.player.role, &self.grades, self.player.arsenal.len())
+        model.value(self.player.role, &self.grades, self.player.arsenal.len()) + model.stat_adjust(self.player.id, self.trust)
     }
 }
 
@@ -239,14 +244,20 @@ impl<'a> Lens<'a> {
         let p = &self.people[&id];
         let mut grades = p.attrs.grades(p.player.role);
         let mut low = grades;
+        let (mut halves, mut skills) = (0.0, 0u32);
         if self.cfg.on {
             for a in Attr::ALL {
                 let r = self.reading(team, id, a);
                 grades[a.index()] = r.center;
                 low[a.index()] = r.low();
+                if a.applies(p.player.role) && !a.measurable() {
+                    halves += r.half;
+                    skills += 1;
+                }
             }
         }
-        View { player: &p.player, grades, low }
+        let trust = if skills > 0 && self.cfg.big > 0.0 { (halves / skills as f64 / self.cfg.big).clamp(0.0, 1.0) } else { 0.0 };
+        View { player: &p.player, grades, low, trust }
     }
 }
 

@@ -30,6 +30,20 @@ pub struct ValueModel {
     /// The position adjustment, runs (§7.1 item 2: a hitting shortstop beats a hitting first
     /// baseman).
     pub role_adjust: [f64; ROLE_COUNT],
+    /// What the statistics say that the grades do not (stats-engine-spec §8.2): for each
+    /// player with big-league playing time, how his results compared with what his public
+    /// grades promise, in Value runs a season. `None` (the first weights; every use inside a
+    /// season): Value is the grades alone.
+    pub evidence: Option<std::sync::Arc<Evidence>>,
+}
+
+/// The statistics' part of a Value model.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Evidence {
+    pub runs: std::collections::BTreeMap<crate::player::PlayerId, f64>,
+    /// How far a reader moves toward the evidence when his scouts are as unsure as the
+    /// public view.
+    pub weight: f64,
 }
 
 impl ValueModel {
@@ -60,7 +74,21 @@ impl ValueModel {
             reliever_scale: 0.5,
             //            SP   RP    C    1B   2B   3B   SS   LF    CF   RF
             role_adjust: [0.0, -3.0, 6.0, -5.0, 2.0, 2.0, 5.0, -2.0, 3.0, 0.0],
+            evidence: None,
         }
+    }
+
+    /// The same weights, with the statistics' evidence.
+    pub fn with_evidence(mut self, runs: std::collections::BTreeMap<crate::player::PlayerId, f64>, weight: f64) -> Self {
+        self.evidence = Some(std::sync::Arc::new(Evidence { runs, weight }));
+        self
+    }
+
+    /// What the statistics add to a player's Value for a reader whose scouts are this unsure
+    /// of him (`trust`: 0 when he knows the truth, 1 at the public view's ranges;
+    /// [`crate::scout::View::trust`]). A reader who knows the truth gets nothing from results.
+    pub fn stat_adjust(&self, id: crate::player::PlayerId, trust: f64) -> f64 {
+        self.evidence.as_ref().map_or(0.0, |e| e.weight * trust * e.runs.get(&id).copied().unwrap_or(0.0))
     }
 
     /// The grade that counts: `Discipline` gives nothing above 50 (the cap of

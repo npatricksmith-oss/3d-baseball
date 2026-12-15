@@ -758,7 +758,8 @@ impl League {
     }
 
     fn turn(&mut self, cfg: &OffConfig) -> Result<OffseasonReport, OffError> {
-        let model = ValueModel::first();
+        // The winter's Value model reads the season's statistics (stats-engine-spec §8.2).
+        let model = self.close_stat_season();
         let summary = self.summary();
         let shares = self.shares(cfg);
         let order = self.draft_order();

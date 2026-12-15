@@ -180,6 +180,12 @@ pub struct Constants {
     /// pitched.
     pub repl_pa: f64,
     pub repl_out: f64,
+    /// League adjustment, runs for each plate appearance [S: FanGraphs library, "WAR for
+    /// Position Players", league adjustment]: it makes the league's hitters sum to zero runs
+    /// above average after the positional adjustment (the adjustments of a full lineup with a
+    /// designated hitter do not sum to zero). 0 until the caller sets it from the league's
+    /// players ([`league_adjustment`]).
+    pub league_adj_pa: f64,
 }
 
 fn div(a: f64, b: f64) -> f64 {
@@ -228,7 +234,7 @@ impl Constants {
         // playing time. A game has `PA_PER_GAME` plate appearances and 54 outs.
         let repl_pa = WAR_PER_GAME * WAR_HITTER_SHARE / PA_PER_GAME * rpw;
         let repl_out = WAR_PER_GAME * (1.0 - WAR_HITTER_SHARE) / 54.0 * rpw;
-        Constants { bat: *bat, pit: *pit, avg: avg(bat), obp, slg: slg(bat), r_pa: div(runs, pa), r_out: div(runs, outs), ra9, era, re, lw, woba_w, woba_scale, woba: obp, fip_c, rpw, play_runs, sb_rate, range, repl_pa, repl_out }
+        Constants { bat: *bat, pit: *pit, avg: avg(bat), obp, slg: slg(bat), r_pa: div(runs, pa), r_out: div(runs, outs), ra9, era, re, lw, woba_w, woba_scale, woba: obp, fip_c, rpw, play_runs, sb_rate, range, repl_pa, repl_out, league_adj_pa: 0.0 }
     }
 }
 
@@ -375,23 +381,36 @@ pub struct WarParts {
     pub running: f64,
     pub fielding: f64,
     pub position: f64,
+    pub league: f64,
     pub replacement: f64,
     pub war: f64,
 }
 
+/// A player's positional adjustment in runs: each position's runs for the defensive outs he
+/// played there. Games he batted in without fielding count as games at designated hitter.
+pub fn position_runs(b: &BatLine, fld: &[(u8, FldLine)]) -> f64 {
+    let fielded_games: u32 = fld.iter().map(|(_, f)| f.g).sum();
+    let dh_outs = b.g.saturating_sub(fielded_games) as f64 * 27.0;
+    fld.iter().map(|(p, f)| POSITION_RUNS[(*p as usize).min(10)] * f.outs as f64 / FULL_SEASON_OUTS).sum::<f64>() + POSITION_RUNS[10] * dh_outs / FULL_SEASON_OUTS
+}
+
+/// The league adjustment for each plate appearance, from the league's hitters: their
+/// positional runs and their plate appearances, summed.
+pub fn league_adjustment(position_runs: f64, pa: u32) -> f64 {
+    -div(position_runs, pa as f64)
+}
+
 /// A position player's wins above replacement [S: the FanGraphs frame: batting, baserunning,
-/// fielding and positional runs, plus the replacement level, over the runs a win costs].
-/// `fld`: his fielding lines by position. Games he batted in without fielding count as
-/// games at designated hitter.
+/// fielding, positional and league-adjustment runs, plus the replacement level, over the runs
+/// a win costs]. `fld`: his fielding lines by position.
 pub fn batter_war(b: &BatLine, fld: &[(u8, FldLine)], c: &Constants) -> WarParts {
     let batting = wraa(b, c);
     let running = sb_runs(b, c);
     let fielding: f64 = fld.iter().map(|(p, f)| range_runs(f, *p, c)).sum();
-    let fielded_games: u32 = fld.iter().map(|(_, f)| f.g).sum();
-    let dh_outs = b.g.saturating_sub(fielded_games) as f64 * 27.0;
-    let position: f64 = fld.iter().map(|(p, f)| POSITION_RUNS[(*p as usize).min(10)] * f.outs as f64 / FULL_SEASON_OUTS).sum::<f64>() + POSITION_RUNS[10] * dh_outs / FULL_SEASON_OUTS;
+    let position = position_runs(b, fld);
+    let league = c.league_adj_pa * b.pa as f64;
     let replacement = c.repl_pa * b.pa as f64;
-    WarParts { batting, running, fielding, position, replacement, war: (batting + running + fielding + position + replacement) / c.rpw }
+    WarParts { batting, running, fielding, position, league, replacement, war: (batting + running + fielding + position + league + replacement) / c.rpw }
 }
 
 /// A pitcher's wins above replacement, from the runs he allowed [S: the Baseball-Reference
@@ -519,7 +538,12 @@ mod tests {
         // Position: +7.5 runs for 4,374 outs at shortstop; he had 4,050.
         assert!(close(w.position, 7.5 * 4050.0 / 4374.0, 1e-9));
         assert!(close(w.replacement, 18.0, 1e-9));
-        assert!(close(w.war, (w.batting + w.running + w.fielding + w.position + w.replacement) / 10.0, 1e-12));
+        assert!(close(w.war, (w.batting + w.running + w.fielding + w.position + w.replacement) / 10.0, 1e-12) && w.league == 0.0);
+        // The league adjustment: a league whose hitters' positional runs sum to -175 in 60,000
+        // plate appearances gives each plate appearance back 175 / 60,000 runs.
+        c.league_adj_pa = league_adjustment(-175.0, 60_000);
+        let adj = batter_war(&b, &[(6, f)], &c);
+        assert!(close(adj.league, 1.75, 1e-9) && close(adj.war - w.war, 0.175, 1e-9));
         // A designated hitter (no fielding line) is charged the DH adjustment for his games.
         let dh = batter_war(&b, &[], &c);
         assert!(close(dh.position, -17.5 * 150.0 * 27.0 / 4374.0, 1e-9) && dh.fielding == 0.0);
