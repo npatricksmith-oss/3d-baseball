@@ -1,7 +1,7 @@
 # League Specification (`bb_league`)
 
-**Last updated:** 2026-12-14
-**Status:** Build started 2026-12-14 on branch `claude/project-thread-wjke6j` (not merged): B0 built, B1 and B2 built in part. Build state: section 12.1.
+**Last updated:** 2026-12-15
+**Status:** PR #26 brought B0 through B8 into main. B9 adds a read-only Unreal front office. See section 12.1 for coverage and limits.
 **Parent:** [PLAN.md](../PLAN.md) §1, §3.1, §4, §11, §14 (M7), §15 · **Siblings:** [data-formats.md](data-formats.md), [agent-models.md](agent-models.md), [calibration-targets.md](calibration-targets.md)
 
 This is the single source for the league layer, the crate `bb_league`. It replaces the two earlier league designs. Readers are the AI agents who build it and Nathan, who decides. Where this file and PLAN.md disagree, PLAN.md wins. Tags follow the repo: **[E]** estimate (a named, configurable parameter), **[C]** choice the owner may revisit. Every number is a starting value to tune unless tied to a decision L1 to L28.
@@ -509,7 +509,7 @@ League state is a function of the seed and the owner's actions, with no wall-clo
 ### 9.12 How clients open saves
 
 1. Only `bb_league` links `rusqlite`. The table layout is private. Neither Unreal nor any tool reads the file directly.
-2. `bb_ffi` exports the league calls: open, close, save, save-as, status, query (a FlatBuffers view), command (a FlatBuffers action), start-game, finish-game, export, verify. **Anything slow is a job,** shaped like `bb_game_advance` and `bb_job_poll` (PLAN §3.4, data-formats §6.4): `advance` (to a stop condition), `export` and `verify` return a job to poll and take, so the client never blocks its thread. **Cancel takes effect only at a day barrier:** the day in progress commits first, or, if it cannot finish, is dropped uncommitted. New schema file `sim/schemas/league.fbs` [Proposed], identifier `BBLG`, sharing the version pair (data-formats §3, §8).
+2. The planned full `bb_ffi` interface includes these league calls: open, close, save, save-as, status, query (a FlatBuffers view), command (a FlatBuffers action), start-game, finish-game, export, verify. **Anything slow is a job,** shaped like `bb_game_advance` and `bb_job_poll` (PLAN §3.4, data-formats §6.4): `advance` (to a stop condition), `export` and `verify` return a job to poll and take, so the client never blocks its thread. **Cancel takes effect only at a day barrier:** the day in progress commits first, or, if it cannot finish, is dropped uncommitted. The proposed league.fbs schema would use identifier `BBLG` and the shared version pair (data-formats §3, §8). The read-only B9 client currently uses versioned JSON on a worker (section 12.1).
 3. The CLI calls the same Rust functions `bb_ffi` wraps: one league service, one code path. Errors are codes a client can show: not a league file, newer schema, in use, damaged, needs migration.
 
 ---
@@ -573,7 +573,7 @@ Build steps are named B0 to B9 so they do not collide with decisions L1 to L28. 
 
 ### 12.1 Build state
 
-*Updated 2026-12-14. Branch `claude/project-thread-wjke6j`, not merged (reviews by Astra and Neon first).*
+*Updated 2026-12-15. B0 through B8 merged in PR #26. B9 first pass in PR #27.*
 
 **B0, built.** Crate `bb_league`:
 
@@ -770,7 +770,7 @@ B7 results (2026-12-14):
 
 **B7, owner's choice 2026-12-14 (decision card):** "Look for a better rule first" for trades between CPU clubs with the fog on. The result is the build rule of item 5 (less care between CPU clubs). **Owner's choice 2026-12-14 (second card):** "Make CPU clubs trade more": the care between CPU clubs is 0.15, not a quarter.
 
-Not built in B7: the automatic lineup, the active 26 and the startup draft still read true values (they are the league's own code, not `gm`); a relief pitcher gets no playing time until the game has a bullpen (M6), so his range stays wide; difficulty as scouting quality (7.2 item 2); Nathan's report screens (B9); a screen rule for a potential shown below the present grade.
+Not built in B7: the automatic lineup, the active 26 and the startup draft still read true values (they are the league's own code, not `gm`); a relief pitcher gets no playing time until the game has a bullpen (M6), so his range stays wide; difficulty as scouting quality (7.2 item 2). B9 shows both scouting ranges even when estimated potential falls below the present grade.
 
 **B8, built in part.**
 
@@ -796,6 +796,14 @@ B8 results (2026-12-14):
 - Tests: the score formula (hitters, pitchers and fielders each sum to their credit); the fielding lines of a real game; the awards and career lines after a season with games; the Hall of Fame bar; the history after a reload; a changed award row is found by `verify`; the `league history` text; each of two leagues has its own twelve awards, for players of its own clubs.
 
 Not built in B8: a `transaction` list on the history page (only trades are kept; the B5 item); the `news` table of 9.3 item 15 (which items Nathan has seen) and `human_settings`; awards for the farm league; the O1 refit of the Value weights; draft-pick trades (L11: only after the greedy-trader test passes with picks).
+
+**B9, first read-only pass (2026-12-15).** [Opening the screens, screenshots and data flow](media/league-screens/README.md).
+
+- Run `client/league.sh` for a sample or pass `-BbLeague` and `-BbScreen` to the client. The Hub shows the next league day, starters, record, cap room and recent finals. Completed games open a log-derived box score.
+- Browse the active 26, lineup, rotation, farm, standings, season stats, leaders, player reports, schedule, contracts, free agents, awards, champions, records, Hall of Fame and club or league news. The viewer's club stays fixed for scouting. The client displays measured grades and scouting ranges, even for a fog-off research save.
+- The C++ UMG widget loads a version 1 JSON snapshot through `bb_ffi` on a worker. The reader holds a read-only transaction for later box scores. The read-only loader skips repairs to the stats cache added in PR #28. Current lines still come from the game logs. The tables accept additional columns and splits when the bridge exposes them.
+- Checked with seed 4, ten clubs, 24 games per club, through day 8 of season 2. The save verifies with 336 games. Boston is 3–5 with $6.00M free. The 21 screenshots include the previous season's awards.
+- Still open are Play and Sim, editing lineups and rosters, trades, the draft board, re-signing and signing players, division news, settings and saving. The schedule includes completed playoff games and the next games in open series. Later rounds depend on who advances.
 
 **Review of B0 to B4, corrected 2026-12-14** (GitHub issues #8 and #11). The save layout changed in place again: a `.bbl` file made before this does not open.
 

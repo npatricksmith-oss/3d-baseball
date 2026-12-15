@@ -777,11 +777,33 @@ impl Save {
 
     /// Open a save, check it, and rebuild the league at its last committed day (§9.6).
     pub fn open(path: &Path) -> Result<(Save, League), SaveError> {
+        Self::load(path, false)
+    }
+
+    /// Pin a single committed view for a spectator, including later box-score reads.
+    /// Drop the save to end the read transaction. Never change the file's journal mode.
+    /// The current stat book comes from the logs. Past cached books are omitted here.
+    pub fn open_read_only(path: &Path) -> Result<(Save, League), SaveError> {
+        Self::load(path, true)
+    }
+
+    /// Decode one game on demand, keeping SQLite and compression private to this crate.
+    pub fn box_score(&self, game_id: u32) -> Result<bb_stats::BoxScore, SaveError> {
+        let bytes: Vec<u8> = self.conn.query_row("SELECT log FROM game_log WHERE season = ?1 AND game_id = ?2",
+            params![game_season(game_id), game_id], |r| r.get(0))?;
+        let log = zstd::decode_all(&bytes[..])?;
+        bb_stats::box_score(&log).map_err(|e| SaveError::Damaged(format!("the log of game {game_id}: {e:?}")))
+    }
+
+    fn load(path: &Path, read_only: bool) -> Result<(Save, League), SaveError> {
         if !path.exists() {
             return Err(SaveError::Io(std::io::Error::new(std::io::ErrorKind::NotFound, "no such save file")));
         }
-        // Read and write, and never make a file: a path that is not a save stays as it is.
-        let conn = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NO_MUTEX)?;
+        let access = if read_only { OpenFlags::SQLITE_OPEN_READ_ONLY } else { OpenFlags::SQLITE_OPEN_READ_WRITE };
+        let conn = Connection::open_with_flags(path, access | OpenFlags::SQLITE_OPEN_NO_MUTEX)?;
+        if read_only {
+            conn.execute_batch("BEGIN DEFERRED")?;
+        }
         let app: i32 = conn.query_row("PRAGMA application_id", [], |r| r.get(0)).map_err(|_| SaveError::NotALeagueFile)?;
         if app != APPLICATION_ID {
             return Err(SaveError::NotALeagueFile);
@@ -793,7 +815,9 @@ impl Save {
         if version < SCHEMA_VERSION {
             return Err(SaveError::NeedsMigration { found: version });
         }
-        Self::configure(&conn)?;
+        if !read_only {
+            Self::configure(&conn)?;
+        }
         let check: String = conn.query_row("PRAGMA quick_check", [], |r| r.get(0))?;
         if check != "ok" {
             return Err(SaveError::Damaged(check));
@@ -952,7 +976,11 @@ impl Save {
             Some(c) => digest32(c)?,
             None => [0; 32],
         };
-        crate::statstore::attach(&conn, &mut league)?;
+        // Attaching the optional cache opens a write transaction to repair stale
+        // entries. Spectators already have the current lines and sealed history.
+        if !read_only {
+            crate::statstore::attach(&conn, &mut league)?;
+        }
         Ok((Save { conn, chain }, league))
     }
 

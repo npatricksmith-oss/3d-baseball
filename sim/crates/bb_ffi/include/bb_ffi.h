@@ -1,5 +1,5 @@
 /* C ABI of the 3D Baseball sim core (data-formats §6.4). Hand-written; keep in sync with
- * sim/crates/bb_ffi/src/lib.rs. All payloads are FlatBuffers blobs owned by the library. */
+ * sim/crates/bb_ffi/src/lib.rs. All returned blobs are owned by the library. */
 #ifndef BB_FFI_H
 #define BB_FFI_H
 #include <stddef.h>
@@ -15,6 +15,18 @@ typedef struct BbGame BbGame;
  * older library lacks the function). 2 (2026-11-23): BbDive gained a runner's dive back. */
 #define BB_ABI_VERSION 2
 uint32_t bb_abi_version(void);
+
+/* B9 read-only snapshot. Call off the UI thread. Path is NUL-terminated UTF-8;
+ * viewer is the zero-based scouting club and stays fixed while browsing.
+ * Both queries return UTF-8 JSON (schema 1, no trailing NUL), including on
+ * failure {"error":...}. Release each result with bb_blob_free. Bad pointers
+ * (NULL arguments) give NULL/0 and no blob. Serialize calls on each handle. */
+typedef struct BbLeague BbLeague;
+BbLeague *bb_league_open(const char *path, uint16_t viewer, uint8_t **out_blob, size_t *out_len);
+/* 1 on success, 0 on failure. game_id is a completed game from the schedule. */
+int32_t bb_league_box(BbLeague *league, uint32_t game_id, uint8_t **out_blob, size_t *out_len);
+/* Release a successful open once, after all queries finish. NULL is harmless. */
+void bb_league_close(BbLeague *league);
 
 /* New AI-vs-AI game with average players. */
 BbGame *bb_game_create(uint64_t seed);

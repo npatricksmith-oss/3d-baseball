@@ -1,4 +1,6 @@
 #include "BbGameMode.h"
+#include "BbLeagueWidget.h"
+#include "GameFramework/PlayerController.h"
 #include "BbDirector.h"
 #include "BbLook.h"
 #include "Engine/Canvas.h"
@@ -15,6 +17,16 @@ ABbGameMode::ABbGameMode()
 void ABbGameMode::StartPlay()
 {
 	Super::StartPlay();
+	FString LeaguePath;
+	if (FParse::Param(FCommandLine::Get(), TEXT("BbLeague")) || FParse::Value(FCommandLine::Get(), TEXT("BbLeague="), LeaguePath))
+	{
+		APlayerController* PC = GetWorld()->GetFirstPlayerController();
+		UBbLeagueWidget* Office = CreateWidget<UBbLeagueWidget>(PC);
+		Office->AddToViewport();
+		PC->bShowMouseCursor = true;
+		PC->SetInputMode(FInputModeUIOnly().SetWidgetToFocus(Office->TakeWidget()).SetLockMouseToViewportBehavior(EMouseLockMode::DoNotLock));
+		return;
+	}
 	GetWorld()->SpawnActor<ABbDirector>();
 }
 
