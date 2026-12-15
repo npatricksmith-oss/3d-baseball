@@ -4,6 +4,7 @@
 #include "Algo/Reverse.h"
 #include "Brushes/SlateColorBrush.h"
 #include "Misc/CommandLine.h"
+#include "UnrealClient.h"
 #include "Styling/CoreStyle.h"
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Layout/SBorder.h"
@@ -87,10 +88,10 @@ static void Add(Stack V, Widget W, float Gap=0)
 	V->AddSlot().AutoHeight().Padding(0,Gap,0,0)[W];
 }
 
-static void Put(Strip H, Widget W, float Weight=0, float Gap=0)
+static void Put(Strip H, Widget W, float Weight=0, float Gap=0, EVerticalAlignment Align=VAlign_Center)
 {
 	auto Slot = H->AddSlot();
-	Slot.VAlign(VAlign_Center).Padding(Gap,0,0,0);
+	Slot.VAlign(Align).Padding(Gap,0,0,0);
 	if (Weight>0) Slot.FillWidth(Weight);
 	else Slot.AutoWidth();
 	Slot[W];
@@ -152,10 +153,20 @@ static FString Grade(const Obj& Player, const FString& Key)
 }
 
 static const TArray<FString> Tabs = {"Hub","Roster","Standings","Stats","Leaders","Schedule","Contracts","History"};
+struct Route { FString Slug, Tab; int View=0; };
+static const TArray<Route> Routes={
+	{"hub","Hub"},{"roster","Roster"},{"farm","Roster",1},{"free-agents","Roster",2},
+	{"standings","Standings"},{"stats","Stats"},{"pitching","Stats",1},{"fielding","Stats",2},
+	{"leaders","Leaders"},{"pitching-leaders","Leaders",1},{"physical","Leaders",2},{"player","Roster"},
+	{"schedule","Schedule"},{"box","Schedule"},{"contracts","Contracts"},{"history","History"},
+	{"champions","History",1},{"records","History",2},{"hall","History",3},{"news","History",4},{"club-news","History",5}
+};
 static constexpr int PageSize=12;
 }
 
 using namespace BbOffice;
+
+static int BattingOrder(Obj P);
 
 class FBbOffice
 {
@@ -174,6 +185,9 @@ private:
 	int Club=0, Page=0, ReturnPage=0, Pages=1, View=0, Level=0;
 	bool ClubOnly=false;
 	FString Hint;
+	int Shot=-1, WaitFrames=0;
+	void OpenRoute(const FString& Slug);
+	void Capture();
 
 	Obj Team() const { return Teams[Club]; }
 	FString Abbr(int Id) const { return Teams.IsValidIndex(Id) ? Str(Teams[Id],"abbr") : TEXT("FA"); }
@@ -209,6 +223,7 @@ Widget FBbOffice::Build()
 	FString File;
 	FParse::Value(Cmd,TEXT("BbLeague="),File);
 	FParse::Value(Cmd,TEXT("BbClub="),Club);
+	if (FParse::Param(Cmd,TEXT("BbLeagueShots"))) Shot=0;
 	Message(TEXT("Opening league"),TEXT("Reading the saved standings and game logs"));
 	Pending = Async(EAsyncExecution::ThreadPool,[Reader=Source,File,Viewer=Club] { return Reader->Open(File,Viewer); });
 	return Paint(SNew(SScaleBox).Stretch(EStretch::ScaleToFit)
@@ -226,6 +241,7 @@ void FBbOffice::Message(const FString& Title, const FString& DetailText)
 
 void FBbOffice::Tick()
 {
+	if (Shot>=0 && Data && !Pending.IsValid()) { Capture(); return; }
 	if (!Pending.IsValid() || !Pending.IsReady()) return;
 	auto Result=Pending.Get();
 	Pending=TFuture<Obj>();
@@ -234,6 +250,7 @@ void FBbOffice::Tick()
 		const FString Why=Str(Result,"error");
 		UE_LOG(LogTemp, Error, TEXT("League: %s"),*Why);
 		Message(TEXT("Unable to read league"),Why);
+		if (Shot>=0) FPlatformMisc::RequestExitWithStatus(false,1);
 		return;
 	}
 	if (!Data)
@@ -242,13 +259,56 @@ void FBbOffice::Tick()
 		Teams=Rows(Data,"teams");
 		Players=Rows(Data,"players");
 		Games=Rows(Data,"games");
-		Navigate(TEXT("Hub"));
+		FString Slug=TEXT("hub");
+		if (Shot<0) FParse::Value(FCommandLine::Get(),TEXT("BbScreen="),Slug);
+		OpenRoute(Slug.ToLower());
 	}
 	else
 	{
 		Box=Result;
 		Refresh();
 	}
+}
+
+void FBbOffice::OpenRoute(const FString& Slug)
+{
+	const Route* R=Routes.FindByPredicate([&](const Route& Entry){return Entry.Slug==Slug;});
+	if (!R) { Message(TEXT("Unknown league screen"),Slug); return; }
+	Navigate(R->Tab);
+	if (Screen!="Standings") View=R->View;
+	if (Slug=="player")
+	{
+		for (auto P : Players)
+			if (Num(P,"team")==Club && Flag(P,"active") && BattingOrder(P)==1) { ShowPlayer(P); return; }
+	}
+	if (Slug=="box")
+	{
+		for (int I=Games.Num()-1; I>=0; --I)
+			if (InClub(Games[I]) && Flag(Games[I],"final") && !Flag(Games[I],"farm")) { ShowBox(Games[I]); return; }
+		Message(TEXT("No final yet"),TEXT("The first completed game will have a box score."));
+		return;
+	}
+	Refresh();
+}
+
+// Ask Unreal for the composited viewport (including UMG). Let layout and font
+// caching settle before each request, then wait until the capture is consumed.
+void FBbOffice::Capture()
+{
+	if (FScreenshotRequest::IsScreenshotRequested()) return;
+	if (++WaitFrames==10)
+	{
+		const FString File=FPaths::Combine(FPaths::ProjectSavedDir(),TEXT("LeagueShots"),Routes[Shot].Slug+TEXT(".png"));
+		FScreenshotRequest::RequestScreenshot(File,true,false);
+	}
+	if (WaitFrames<15) return;
+	WaitFrames=0;
+	if (++Shot==Routes.Num())
+	{
+		Shot=-1;
+		FPlatformMisc::RequestExit(false);
+	}
+	else OpenRoute(Routes[Shot].Slug);
 }
 
 void FBbOffice::Navigate(FString Name)
@@ -258,6 +318,12 @@ void FBbOffice::Navigate(FString Name)
 	Game.Reset();
 	Box.Reset();
 	Page=View=Level=0;
+	if (Screen=="Standings")
+	{
+		TArray<FString> Divisions;
+		for (auto T : Teams) Divisions.AddUnique(Str(T,"division"));
+		View=Divisions.IndexOfByKey(Str(Team(),"division"));
+	}
 	ClubOnly=false;
 	Refresh();
 }
@@ -265,6 +331,7 @@ void FBbOffice::Navigate(FString Name)
 void FBbOffice::SwitchClub(int Delta)
 {
 	Club=(Club+Delta+Teams.Num())%Teams.Num();
+	if (Screen=="Standings") { Navigate(Screen); return; }
 	Page=0;
 	Player.Reset();
 	Game.Reset();
@@ -457,17 +524,22 @@ void FBbOffice::Hub(Stack V)
 		Put(Match,Side(Num(Today,"away"),TEXT("AWAY")),1);
 		Put(Match,Label(TEXT("@"),29,Dim));
 		Put(Match,Side(Num(Today,"home"),TEXT("HOME")),1);
-		Add(Left,Paint(Height(182,Match),Panel,FMargin(10,0)));
+		Add(Left,Paint(Height(168,Match),Panel,FMargin(10,0)));
 	}
 	else
 	{
 		auto Winner=Str(Data,"champion");
-		Add(Left,Paint(Height(182,Label(Winner.IsEmpty() ? TEXT("No game scheduled") : TEXT("Champions   /   ")+Winner,
+		Add(Left,Paint(Height(168,Label(Winner.IsEmpty() ? TEXT("No game scheduled") : TEXT("Champions   /   ")+Winner,
 			25,Gold,true,ETextJustify::Center)),Panel));
 	}
 	auto Actions=SNew(SHorizontalBox);
-	Put(Actions,Label(TEXT("PLAY     /     SIM"),14,Dim));
-	Put(Actions,Label(TEXT("Unavailable in read-only mode"),14,Dim,false),1,20);
+	for (const auto& Text : {TEXT("Play"),TEXT("Sim")})
+	{
+		auto Stub=Button(Text,[]{},false,36);
+		Stub->SetEnabled(false);
+		Put(Actions,Stub,0,6);
+	}
+	Put(Actions,Label(TEXT("Read-only save"),14,Dim,false),1,18);
 	Put(Actions,Button(TEXT("Schedule  >"),[this]{ Navigate(TEXT("Schedule")); },true,36));
 	Add(Left,Paint(Height(54,Actions),Stripe,FMargin(20,0)));
 	Add(Left,BlockTitle(TEXT("LAST FIVE"),TEXT("SELECT A FINAL FOR THE BOX SCORE")),14);
@@ -478,10 +550,10 @@ void FBbOffice::Hub(Stack V)
 		int For=Num(G,Home ? "homeRuns" : "awayRuns"), Against=Num(G,Home ? "awayRuns" : "homeRuns");
 		Add(Left,Line({{TEXT("Day ")+Val(G,"day"),1,Dim},{Home ? TEXT("vs") : TEXT("at"),0.6f,Dim},
 			{Str(Teams[Opp(G)],"name"),2.7f,White,true},{For>Against ? TEXT("W") : TEXT("L"),0.5f,For>Against ? Mint : Coral},
-			{Int(For)+TEXT(" - ")+Int(Against),1.2f},{TEXT(">"),0.3f,Dim}},I,[this,G]{ShowBox(G);},false,39));
+			{Int(For)+TEXT(" - ")+Int(Against),1.2f},{TEXT(">"),0.3f,Dim}},I,[this,G]{ShowBox(G);},false,37));
 	}
 	if (Finals.IsEmpty()) Add(Left,Line({{TEXT("Results appear after the first game."),1,Dim}},0));
-	Put(Grid,Left,1.35f);
+	Put(Grid,Left,1.35f,0,VAlign_Top);
 	auto Right=SNew(SVerticalBox);
 	Add(Right,BlockTitle(TEXT("STANDINGS"),Race.ToUpper()));
 	List Order=Teams.FilterByPredicate([Race](Obj A){return Str(A,"division")==Race;});
@@ -492,10 +564,10 @@ void FBbOffice::Hub(Stack V)
 		const int Id=Num(A,"id");
 		Add(Right,Line({{Val(A,"rank"),0.45f,Dim},{Str(A,"name"),3,Id==Club ? Mint : White,true},
 			{Record(A),1.2f},{FString::Printf(TEXT("%.3f"),A->GetNumberField(TEXT("pct"))),1,Dim}},I,
-			[this,Id]{SwitchClub(Id-Club);},Id==Club,43));
+			[this,Id]{SwitchClub(Id-Club);},Id==Club,41));
 	}
 	Add(Right,Button(TEXT("Full standings   >"),[this]{ Navigate(TEXT("Standings")); }),10);
-	Put(Grid,Right,1,18);
+	Put(Grid,Right,1,18,VAlign_Top);
 	Add(V,Grid,18);
 	Hint=TEXT("Select a club to visit its front office.   Left / Right   Change club");
 }
@@ -626,9 +698,9 @@ void FBbOffice::Stats(Stack V)
 void FBbOffice::Leaders(Stack V)
 {
 	Add(V,Heading(TEXT("League leaders"),Choices({"Batting","Pitching","Physical grades"},View)));
-	const TArray<TArray<FString>> Keys={{"AVG","HR","RBI","OPS"},{"W","K","RA9"},{"Speed","BatSpeed","ArmSpeed","SpinCapacity"}};
+	const TArray<TArray<FString>> Keys={{"AVG","HR","RBI","OPS"},{"W","K","RA9","P"},{"Speed","BatSpeed","ArmSpeed","SpinCapacity"}};
 	const TArray<TArray<FString>> Titles={{"BATTING AVERAGE","HOME RUNS","RUNS BATTED IN","ON-BASE + SLUGGING"},
-		{"WINS","STRIKEOUTS","RUNS PER NINE"},{"SPEED","BAT SPEED","ARM SPEED","SPIN CAPACITY"}};
+		{"WINS","STRIKEOUTS","RUNS PER NINE","PITCHES THROWN"},{"SPEED","BAT SPEED","ARM SPEED","SPIN CAPACITY"}};
 	for (int Row=0; Row<2; ++Row)
 	{
 		auto H=SNew(SHorizontalBox);
@@ -638,7 +710,7 @@ void FBbOffice::Leaders(Stack V)
 			if (!Keys[View].IsValidIndex(Idx)) { Put(H,SNullWidget::NullWidget,1,16); continue; }
 			auto Table=SNew(SVerticalBox);
 			const FString K=Keys[View][Idx];
-			Add(Table,BlockTitle(Titles[View][Idx],K.ToUpper()));
+			Add(Table,BlockTitle(Titles[View][Idx],View==2 ? TEXT("GRADE") : K.ToUpper()));
 			struct Entry {Obj P; double Value; FString Display;};
 			TArray<Entry> Ranked;
 			for (auto P : Players)
@@ -668,7 +740,7 @@ void FBbOffice::Leaders(Stack V)
 					{Ranked[I].Display,1,I ? White : Gold}},I,[this,P]{ShowPlayer(P);},I==0,46));
 			}
 			if (Ranked.IsEmpty()) Add(Table,Line({{"No qualifying players yet."}},0));
-			Put(H,Table,1,Col ? 16 : 0);
+			Put(H,Table,1,Col ? 16 : 0,VAlign_Top);
 		}
 		Add(V,H,Row ? 18 : 0);
 	}
@@ -702,9 +774,19 @@ void FBbOffice::Card(Stack V)
 			Add(Table,Line({{FName::NameToDisplayString(Str(G,"name"),false),1.45f,White},{Str(G,"now"),1.13f,Mint},
 				{Str(G,"peak"),1.13f,Dim}},I,{},false,37));
 		}
-		Put(Grid,Table,1,Col ? 10 : 0);
+		Put(Grid,Table,1,Col ? 10 : 0,VAlign_Top);
 	}
 	Add(V,Grid,16);
+	const bool Pitcher=Flag(P,"pitcher");
+	const int Period=Flag(P,"active") || TeamId<0 ? 0 : 1;
+	if (auto S=Stat(P,Period,Pitcher ? 1 : 0))
+	{
+		const TArray<FString> Keys=Pitcher ? TArray<FString>{"G","W","L","IP","K","BB","RA9"} :
+			TArray<FString>{"G","PA","H","HR","RBI","AVG","OPS"};
+		TArray<Cell> Cells={{Period ? "FARM" : "SEASON",1,Mint}};
+		for (auto K : Keys) Cells.Add({K+TEXT("   ")+FormatStat(S,K)});
+		Add(V,Line(Cells,0,{},false,40),10);
+	}
 	Hint=TEXT("Scouting grades   /   50 is average.   Ranges show uncertainty.   Measured grades are exact.   Potential estimates can fall below current grades.");
 }
 
