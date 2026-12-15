@@ -723,6 +723,10 @@ impl Save {
         for (k, v) in [("league_seed_low", (league.seeds.league_seed & 0xFFFF_FFFF) as i64), ("league_seed_high", (league.seeds.league_seed >> 32) as i64), ("clubs", league.teams.len() as i64), ("games", league.games_each as i64), ("fog", league.fog.on as i64)] {
             tx.execute("INSERT INTO league_config VALUES (?1, ?2)", params![k, v])?;
         }
+        // The fog's other numbers, as the bits of each `f64`.
+        for (k, v) in league.fog.numbers() {
+            tx.execute("INSERT INTO league_config VALUES (?1, ?2)", params![k, v.to_bits() as i64])?;
+        }
         tx.execute("INSERT INTO league_state VALUES (1, ?1, 0, 0, 0, NULL, ?2)", params![league.season, league.next_player_id])?;
         for t in &league.teams {
             tx.execute("INSERT INTO team VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)", params![t.id, t.city, t.nickname, t.abbr, t.league, t.division, t.rival])?;
@@ -834,7 +838,8 @@ impl Save {
                 exposure.insert(id, e);
             }
         }
-        let fog = crate::scout::FogConfig { on: config("fog")? != 0, ..Default::default() };
+        let fog_number = |key: &str| conn.query_row("SELECT value FROM league_config WHERE key = ?1", params![key], |r| r.get::<_, i64>(0)).ok().map(|bits| f64::from_bits(bits as u64));
+        let fog = crate::scout::FogConfig::from_numbers(config("fog")? != 0, &fog_number);
         let mut league = League {
             fog,
             exposure,
@@ -2142,6 +2147,24 @@ mod tests {
         assert!(league.trades.is_empty());
         assert_eq!(save.state_digest().unwrap(), chain);
         save.close().unwrap();
+        std::fs::remove_file(&path).ok();
+    }
+
+    /// All of the fog's numbers are in the save, so a reloaded league decides as the
+    /// original did (review finding 7).
+    #[test]
+    fn the_fog_numbers_survive_a_reload() {
+        let path = temp("fog_numbers");
+        let fog = crate::scout::FogConfig { own: 0.2, big: 5.5, ..Default::default() };
+        let league = League::with_fog(5, 4, 12, fog).unwrap();
+        let save = Save::create(&path, &league).unwrap();
+        save.close().unwrap();
+        let (save, mut l) = Save::open(&path).unwrap();
+        assert_eq!(l.fog, fog);
+        assert_eq!(l.digest(), league.digest());
+        assert_eq!(save.verify().unwrap().faults, Vec::<String>::new());
+        let mut original = league.clone();
+        assert_eq!(l.cpu_trades(), original.cpu_trades());
         std::fs::remove_file(&path).ok();
     }
 }

@@ -930,6 +930,9 @@ impl League {
         }
         self.encode_honors(&mut e);
         e.u8(self.fog.on as u8);
+        for (_, x) in self.fog.numbers() {
+            e.u64(x.to_bits());
+        }
         for (id, x) in &self.exposure {
             e.u32(*id);
             e.u32(x.farm);
