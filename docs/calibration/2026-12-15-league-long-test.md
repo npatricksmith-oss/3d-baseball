@@ -23,7 +23,7 @@ No hang and no crash in 2 seasons, 2 off-seasons and part of a third. The bigges
 
 ## The league against MLB
 
-| | Season 1 | Season 2 | MLB 2024 |
+| | Season 1 | Season 2 | MLB 2024 (recalled, not rechecked) |
 |---|---|---|---|
 | Runs per team-game | 3.82 | 3.91 | 4.39 |
 | AVG / OBP / SLG | .241 / .302 / .403 | .243 / .302 / .410 | .243 / .312 / .399 |
