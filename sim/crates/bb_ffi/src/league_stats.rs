@@ -27,7 +27,7 @@ pub const PERIODS: [(&str, Level); 3] = [
 /// pitcher who allowed no earned run) is the text "inf", which the client prints and ranks
 /// first or last by the statistic. One that does not exist (NaN) is left out, and the screen
 /// prints a dash.
-fn put(obj: &mut Map<String, Value>, key: &str, x: f64) {
+pub(crate) fn put(obj: &mut Map<String, Value>, key: &str, x: f64) {
     if x.is_finite() {
         obj.insert(key.into(), json!(x));
     } else if x.is_infinite() {
@@ -93,7 +93,7 @@ fn bat_adv(book: &Book, id: PlayerId, c: &Constants, games: f64) -> Option<Value
     Some(Value::Object(o))
 }
 
-fn pit_adv(book: &Book, id: PlayerId, c: &Constants, games: f64) -> Option<Value> {
+pub(crate) fn pit_adv(book: &Book, id: PlayerId, c: &Constants, games: f64) -> Option<Value> {
     let p = book.player_pit(id);
     if p.bf == 0 {
         return None;
@@ -132,12 +132,14 @@ pub fn player_periods(books: &[Option<PeriodBook<'_>>; 3], id: PlayerId) -> [Val
 pub struct PeriodBook<'a> {
     pub book: &'a Book,
     pub constants: Constants,
+    teams: Vec<bb_league::statbook::TeamRow>,
 }
 
 pub fn books(l: &League) -> [Option<PeriodBook<'_>>; 3] {
     PERIODS.map(|(_, level)| {
         l.stat_book(l.season, level).map(|book| PeriodBook {
             constants: book.constants(),
+            teams: l.stat_teams(l.season, level).unwrap_or_default(),
             book,
         })
     })
@@ -147,13 +149,13 @@ pub fn books(l: &League) -> [Option<PeriodBook<'_>>; 3] {
 /// whole club, defensive efficiency, and the wins above replacement of its hitters and of its
 /// pitchers (each one's own, added up: those the player screens show, a hitter with a plate
 /// appearance and a pitcher who faced a batter).
-pub fn team_periods(l: &League, books: &[Option<PeriodBook<'_>>; 3], team: TeamId) -> Value {
+pub fn team_periods(books: &[Option<PeriodBook<'_>>; 3], team: TeamId) -> Value {
     let mut out = Map::new();
-    for (i, (name, level)) in PERIODS.iter().enumerate() {
-        let (Some(pb), Some(rows)) = (&books[i], l.stat_teams(l.season, *level)) else {
+    for (i, (name, _)) in PERIODS.iter().enumerate() {
+        let Some(pb) = &books[i] else {
             continue;
         };
-        let Some(row) = rows.into_iter().find(|r| r.team == team) else {
+        let Some(row) = pb.teams.iter().find(|r| r.team == team) else {
             continue;
         };
         if row.games == 0 {
@@ -259,7 +261,7 @@ pub fn player_page(l: &League, id: PlayerId) -> Value {
     };
     let rows: Vec<_> = page.rows.iter().map(|r| row(r, false)).filter(|v| v.get("bat").is_some() || v.get("pit").is_some()).collect();
     let career: Vec<_> = page.career.iter().map(|r| row(r, true)).filter(|v| v.get("bat").is_some() || v.get("pit").is_some()).collect();
-    // The splits are measured against the season's big-league league.
+    // The splits are measured against the season's big-league averages.
     let constants = l.stat_book(l.season, Level::Big).map(Book::constants);
     let splits: Vec<_> = constants
         .map(|c| {

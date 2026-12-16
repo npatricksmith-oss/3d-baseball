@@ -827,7 +827,7 @@ void FBbOffice::Stats(Stack V)
 	if (Lines.IsEmpty()) Add(V,Line({{"No appearances at this level yet."}},0));
 	Hint=SortKey+(Ascending ? TEXT(" low to high") : TEXT(" high to low"))+
 		TEXT("   /   Select a column to sort or a player for his card.   Current clubs shown.");
-	if (Table.Line=="batAdv") Hint+=TEXT("   OPS+, wRC+ and ERA+: 100 is the league average, above is better.");
+	if (Table.Line=="batAdv") Hint+=TEXT("   OPS+ and wRC+ average 100. Higher is better.   WAR means wins above replacement.");
 	if (Table.Line=="pitAdv") Hint+=TEXT("   ERA+ 100 is the league average, above is better.   WAR: wins above replacement.");
 }
 
@@ -873,7 +873,7 @@ void FBbOffice::ClubStats(Stack V)
 		const int Id=Num(T,"id");
 		TArray<Cell> Cells={{Str(T,"name"),3.6f,Id==Club ? Mint : White,true}};
 		for (const auto& K : ClubColumns)
-			Cells.Add({K=="G" || K=="R" || K=="RA" || K=="HR" ? FString::FromInt((int)S->GetNumberField(K)) : FormatStat(S,K),1,K==SortKey ? Gold : White});
+			Cells.Add({FormatStat(S,K),1,K==SortKey ? Gold : White});
 		Add(V,Line(Cells,I,[this,Id]{Club=Id; Navigate(TEXT("Roster"));},Id==Club));
 	}
 	if (Rowset.IsEmpty()) Add(V,Line({{"No games at this level yet."}},0));
@@ -977,8 +977,8 @@ void FBbOffice::Leaders(Stack V)
 				else
 				{
 					auto S=Stat(P,0,View);
-					if (!S || ((K=="AVG" || K=="OPS" || K=="RA9") && !Flag(S,"qualified"))) continue;
-					Ranked.Add({P,S->GetNumberField(K),FormatStat(S,K)});
+					if (!S || !S->HasField(K) || ((K=="AVG" || K=="OPS" || K=="RA9") && !Flag(S,"qualified"))) continue;
+					Ranked.Add({P,RankValue(S,K),FormatStat(S,K)});
 				}
 			}
 			Ranked.Sort([&](const Entry& A,const Entry& B){

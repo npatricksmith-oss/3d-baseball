@@ -31,30 +31,25 @@ pub struct BbLeague {
     watch: Option<crate::BbGame>,
 }
 
-fn stats(s: &Stats, id: u32, games: u32) -> Value {
-    // Use the same rate qualifications as sim-cli league status. Retain raw precision
-    // for ranking; formatting and the choice of visible columns belong to the client.
-    let mut lines = json!({});
+/// Add the basic lines to the engine's period. Both views use the same
+/// qualification thresholds, based on the clubs this player appeared for.
+fn stats(s: &Stats, id: u32, mut lines: Value) -> Value {
     if let Some(b) = s.bat.get(&id) {
         lines["bat"] = json!({"G":b.g,"PA":b.pa,"AB":b.ab,"H":b.h,"2B":b.doubles,"3B":b.triples,
             "HR":b.hr,"R":b.runs,"RBI":b.rbi,"BB":b.bb,"K":b.k,"HBP":b.hbp,"SF":b.sf,
-            "AVG":b.avg(),"OBP":b.obp(),"SLG":b.slg(),"OPS":b.ops(),"qualified":b.pa as f64 >= 3.1 * games as f64});
+            "AVG":b.avg(),"OBP":b.obp(),"SLG":b.slg(),"OPS":b.ops(),"qualified":lines["batAdv"]["qualified"].as_bool().unwrap_or(false)});
     }
     if let Some(p) = s.pit.get(&id) {
-        lines["pit"] = json!({"G":p.g,"W":p.w,"L":p.l,"IP":p.innings(),"BF":p.bf,"H":p.h,
-            "R":p.runs,"BB":p.bb,"K":p.k,"HR":p.hr,"HBP":p.hbp,"P":p.pitches,"RA9":p.ra9(),
-            "qualified":p.outs >= 3 * games});
+        let mut line = json!({"G":p.g,"W":p.w,"L":p.l,"IP":p.innings(),"BF":p.bf,"H":p.h,
+            "R":p.runs,"BB":p.bb,"K":p.k,"HR":p.hr,"HBP":p.hbp,"P":p.pitches,
+            "qualified":lines["pitAdv"]["qualified"].as_bool().unwrap_or(false)});
+        // A reliever can allow runs without recording an out.
+        let pit = bb_stats::line::PitLine { outs: p.outs, r: p.runs, ..Default::default() };
+        league_stats::put(line.as_object_mut().unwrap(), "RA9", bb_stats::rates::ra9(&pit));
+        lines["pit"] = line;
     }
     if let Some(f) = s.field.get(&id) {
         lines["field"] = json!({"G":f.g,"BIP":f.chances,"PLAYS":f.plays});
-    }
-    lines
-}
-
-/// The engine's advanced lines (`batAdv`, `pitAdv`) beside the league's own season lines.
-fn merged(mut lines: Value, adv: Value) -> Value {
-    if let (Some(into), Value::Object(from)) = (lines.as_object_mut(), adv) {
-        into.extend(from);
     }
     lines
 }
@@ -74,22 +69,8 @@ fn lineup_slot(line: &Lineup, id: u32) -> String {
     }
 }
 
-fn players(l: &League, viewer: TeamId) -> Vec<Value> {
+fn players(l: &League, viewer: TeamId, books: &[Option<league_stats::PeriodBook<'_>>; 3]) -> Vec<Value> {
     let lens = l.lens().with_fog();
-    let books = league_stats::books(l);
-    let games = l
-        .records
-        .iter()
-        .map(|r| r.w + r.l)
-        .max()
-        .unwrap_or_default();
-    let farm_games = l
-        .farm
-        .records
-        .iter()
-        .map(|r| r.w + r.l)
-        .max()
-        .unwrap_or_default();
     let mut result = Vec::new();
     for (i, ids) in l.clubs.iter().chain([&l.free_agents]).enumerate() {
         let fa = i == l.clubs.len();
@@ -112,7 +93,7 @@ fn players(l: &League, viewer: TeamId) -> Vec<Value> {
                 json!({"name":a.name(),"now":lens.reading(viewer,id,a).show(),"peak":lens.potential(viewer,id,a).show()})
             }).collect();
             let deal = l.books.contracts.get(&id);
-            let [season_adv, farm_adv, post_adv] = league_stats::player_periods(&books, id);
+            let [season_adv, farm_adv, post_adv] = league_stats::player_periods(books, id);
             let hands = format!(
                 "{}/{}",
                 &format!("{:?}", p.bats)[..1],
@@ -125,8 +106,8 @@ fn players(l: &League, viewer: TeamId) -> Vec<Value> {
                 "grades":grades,"salary":deal.map_or(0,|c|c.salary),"first":deal.map_or(0,|c|c.first),
                 "last":deal.map_or(0,|c|c.last()),"rookie":deal.is_some_and(|c|c.rookie),
                 "unclocked":deal.is_some_and(|c|c.unclocked()),"ask":l.books.asks.get(&id).copied().unwrap_or_default(),
-                "season":merged(stats(&l.stats,id,games),season_adv),"farm":merged(stats(&l.farm.stats,id,farm_games),farm_adv),
-                "post":merged(stats(&l.post,id,0),post_adv)
+                "season":stats(&l.stats,id,season_adv),"farm":stats(&l.farm.stats,id,farm_adv),
+                "post":stats(&l.post,id,post_adv)
             }));
         }
     }
@@ -182,7 +163,7 @@ fn snapshot(l: &League, viewer: TeamId) -> Value {
                 "starter":l.name_of(l.lineups[i].starter(l.turn[i] as usize)),
                 "farmWins":l.farm.records[i].w,"farmLosses":l.farm.records[i].l,
                 "mode":l.gms[i].mode.name(),"news":l.news(Some(t)),
-                "stats":league_stats::team_periods(l,&books,t)});
+                "stats":league_stats::team_periods(&books,t)});
         }
     }
     let awards: Vec<_> = l
@@ -219,7 +200,7 @@ fn snapshot(l: &League, viewer: TeamId) -> Value {
         "Regular season"
     };
     json!({"schema":1,"viewer":viewer,"season":l.season,"day":l.day,"phase":phase,"days":l.schedule.days,
-        "cap":l.money.cap,"teams":teams,"players":players(l,viewer),"games":schedule(l),
+        "cap":l.money.cap,"teams":teams,"players":players(l,viewer,&books),"games":schedule(l),
         "awards":awards,"history":history,"records":records,"hall":hall,"news":l.news(None),
         "champion":l.playoffs.as_ref().and_then(|p|p.champion).map_or_else(String::new,|t|l.teams[t as usize].name())})
 }
@@ -423,6 +404,39 @@ mod tests {
         fs::remove_file(file).unwrap();
     }
 
+    #[test]
+    fn pitching_rates_with_no_outs_or_no_earned_runs() {
+        use bb_league::statbook::Book;
+        use bb_stats::line::PitLine;
+
+        let mut basic = Stats::default();
+        let mut book = Book::default();
+        for (outs, runs) in [(0, 0), (0, 1), (1, 0)] {
+            basic.pit.insert(1, bb_league::season::PitchStat {
+                bf: 1, outs, runs, ..Default::default()
+            });
+            book.pit.insert((1, 0), PitLine {
+                bf: 1, outs, r: runs, er: runs, ..Default::default()
+            });
+            let c = book.constants();
+            let adv = league_stats::pit_adv(&book, 1, &c, 1.0).unwrap();
+            let period = stats(&basic, 1, json!({"pitAdv": adv}));
+            assert_eq!(period["pit"].get("RA9"), adv.get("ERA"));
+            assert_eq!(period["pit"]["qualified"], false);
+            assert!(adv["WAR"].as_f64().unwrap().is_finite());
+            if outs > 0 {
+                assert_eq!(adv["ERA"], 0.0);
+                assert_eq!(adv["ERA+"], "inf");
+            } else if runs > 0 {
+                assert_eq!(adv["ERA"], "inf");
+                assert_eq!(adv["ERA+"], 0.0);
+                assert_eq!(adv["WAR"], -1.0 / c.rpw);
+            } else {
+                assert!(adv.get("ERA").is_none() && adv.get("ERA+").is_none());
+            }
+        }
+    }
+
     /// The stats engine's numbers on the screens are the engine's own: each player's OPS+, ERA+
     /// and WAR in the snapshot equal `statbook`'s; a club's WAR is the sum of its players'; a
     /// player's page has his seasons, his career and splits that add up to his total.
@@ -469,10 +483,10 @@ mod tests {
                     Some(a) => {
                         pitchers += 1;
                         assert_eq!(a["IP"], rates_text(pl.outs));
-                        for (shown, key) in [("ERA", "era"), ("FIP", "fip"), ("WAR", "pwar")] {
+                        for (shown, key) in [("ERA", "era"), ("ERA+", "era+"), ("FIP", "fip"), ("WAR", "pwar")] {
                             let want = pit_value(key, &pl, &c);
                             match &a[shown] {
-                                Value::String(s) => assert_eq!(s, "inf"),
+                                Value::String(s) => assert!(s == "inf" && want == f64::INFINITY),
                                 Value::Number(x) => assert!((x.as_f64().unwrap() - want).abs() < 1e-9, "{shown} of {id}"),
                                 other => assert!(want.is_nan(), "{shown} {other} of {id}"),
                             }
@@ -493,7 +507,15 @@ mod tests {
                     assert_eq!(s["G"], book.team_games[&(t["id"].as_u64().unwrap() as u16)]);
                     let (b, p) = (s["bWAR"].as_f64().unwrap(), s["pWAR"].as_f64().unwrap());
                     assert!((s["WAR"].as_f64().unwrap() - (b + p)).abs() < 1e-9);
-                    assert!(s["OPS+"].as_f64().unwrap() > 0.0 && s.get("ERA+").is_some());
+                    let team = t["id"].as_u64().unwrap() as u16;
+                    let ops = bat_value("ops+", &book.team_bat(team), &[], &c);
+                    let era = pit_value("era+", &book.team_pit(team), &c);
+                    assert!((s["OPS+"].as_f64().unwrap() - ops).abs() < 1e-9);
+                    if era.is_infinite() {
+                        assert_eq!(s["ERA+"], "inf");
+                    } else {
+                        assert!((s["ERA+"].as_f64().unwrap() - era).abs() < 1e-9);
+                    }
                     s["WAR"].as_f64().unwrap()
                 })
                 .sum();

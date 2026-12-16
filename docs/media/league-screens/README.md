@@ -49,13 +49,29 @@ For a navigation check on the sample, run `client/league.sh roster -BbLeagueChec
 - To exercise the management buttons, use a **disposable** fresh six-club, 12-game league (seed 4) with `-BbOfficeCheck -BbShots=2 -RenderOffscreen -unattended -NoSound`. This development check changes the lineup, shops a player, pins a prospect, saves a copy, sims a day and plays the next one. Check for six passing steps and the game captures. Omit `-BbShots=2` to test the return to the Hub on day two as a seventh step.
 - `-BbClub` sets the scouting club by zero-based ID, default 0 (Boston). Browsing another club keeps the same scouts. Only scouting readings cross the bridge, including for saves made with fog disabled. Measured grades are exact under [§8](../../league-spec.md#8-scouting-fog-l10). Potential always has a range.
 
-## Adding statistics
+## What the stats screens show
 
-PR #28 added the [statistics engine](../../stats-engine-spec.md) during B9. The spectator skips the cache repair step, which requires writes. The current stat book is rebuilt from logs, and awards and history come from the sealed rows. Extend `league.rs::stats` with numeric fields from the current book. Add columns or another table sharing the batting or pitching line in [BbLeagueStats.h](../../../client/Source/BaseballClient/BbLeagueStats.h). Register precision in `Decimals`. A split can use another line key. Update `FBbOffice::Leaders` for new ranking and qualification rules. OPS+, ERA+, WAR and splits are on the screens (see below). RA9 counts all runs. Rates on the leaderboards use the CLI thresholds of 3.1 plate appearances or one inning per team game.
+Choose **Season**, **Farm** or **Playoffs** on Stats. Each uses its own league averages. The player tables can show everyone or only the players currently with the selected club. A traded player's line combines his clubs. Select a club in **Clubs** to open its roster.
 
-## The advanced numbers (stats engine on the screens)
+| View | Columns |
+| --- | --- |
+| Batting | Games, plate appearances, at-bats, runs, hits, doubles, triples, home runs, RBI, walks, strikeouts, hit by pitch, sacrifice flies, AVG, OBP, SLG and OPS |
+| Pitching | Games, wins, losses, innings, batters faced, hits, runs, home runs, walks, strikeouts, hit batters, pitches and runs allowed per nine innings (RA9) |
+| Fielding | Games, balls in play and plays made |
+| Adv. batting | Games, plate appearances, OPS+, wRC+, wOBA, ISO, BABIP, strikeout and walk percentages, wRAA, stolen-base runs (BsR), average exit speed in mph, hard-hit percentage and WAR |
+| Adv. pitching | Games, innings, ERA, ERA+, FIP, WHIP, strikeouts, walks and home runs per nine innings, strikeout and walk percentages, opponents’ average and WAR |
+| Clubs | Games, runs scored and allowed, home runs, OPS, OPS+, wRC+, ERA, ERA+, FIP, share of balls in play turned into outs (DER), hitters’ WAR, pitchers’ WAR and total WAR |
 
-- **Stats tab:** *Adv. batting* (OPS+, wRC+, wOBA, ISO, BABIP, K%, BB%, wRAA, BsR, exit speed, hard-hit %, WAR), *Adv. pitching* (ERA, ERA+, FIP, WHIP, K/9, BB/9, HR/9, K%, BB%, opponents' average, WAR) and *Clubs* (one row per club: runs, OPS+, wRC+, ERA, ERA+, FIP, DER, hitters' WAR, pitchers' WAR and the total). Season, Farm and Playoffs work as before. A column where the lowest is best (ERA, FIP, WHIP) sorts low to high first. An ERA+ of "inf" is a pitcher with no earned run.
-- **Player card:** the Ratings tab gains a "SEASON +" line. **Seasons** lists each season and the career (a season split across two clubs has a row for each and one for both). **Splits** lists this season home and away, against left and right, bases empty, men on, scoring position, with two out, late and close. The card reads these through `bb_league_player` (new in `bb_ffi.h`, same read-only handle) the first time a tab is opened.
-- **Where the numbers come from:** `sim/crates/bb_ffi/src/league_stats.rs` takes them from the stats engine (`bb_league::statbook`), and `league.rs` merges them into each player's `season`, `farm` and `post` lines as `batAdv` and `pitAdv`, and into each club as `stats`. The client does no baseball arithmetic. The test `the_screens_show_the_stats_engines_numbers` checks them against the engine.
-- **Read-only open:** `Save::open_read_only` now gives the league its finished seasons' statistics (from the cache when it checks, otherwise made again in memory) so a career page has every season. It still writes nothing (test `a_read_only_open_has_the_finished_seasons_and_writes_nothing`).
+The advanced tables and Clubs start with the most wins above replacement (WAR) first. Club WAR counts each player's work for that club. Pitcher WAR uses runs allowed. OPS+, wRC+ and ERA+ put league average at 100 and higher is better. All clubs currently use the same park. See the [formulas and park adjustments](../../stats-engine-spec.md#3-rates-and-advanced-statistics).
+
+When a pitcher records an out without allowing an earned run, ERA+ shows `inf` and ranks first. With no outs, a run allowed gives an RA9 of `inf`, while no runs gives a dash. Missing rates stay last in either sort direction.
+
+**Leaders** shows the top five for AVG, home runs, RBI and OPS, for wins, strikeouts, RA9 and pitches thrown, or for speed, bat speed, arm speed and spin capacity. AVG and OPS require 3.1 plate appearances per club game and RA9 requires one inning per club game. For a player who changed teams, the club with the most games sets the threshold.
+
+## Player card
+
+- **Ratings** shows scouting grades, contract details and a basic and advanced line for the current season or farm team.
+- **Seasons** shows batting or pitching by season and level, including WAR and OPS+ or ERA+. A player who changed clubs gets a row for each club and a combined row. Career totals are separate by level. WAR adds across seasons. Career OPS+ weights each season’s league averages by plate appearances and ERA+ weights league ERA by outs.
+- **Splits** breaks down the current big-league regular season by home and away, opponent handedness, month, bases empty, runners on, scoring position, scoring position with two outs, bases loaded, and late and close. Each row with appearances shows batting counts and rates through OPS+ or pitching counts and rates including ERA+ and WHIP.
+
+The [stats bridge](../../../sim/crates/bb_ffi/src/league_stats.rs) supplies advanced player and club lines in each snapshot. Opening Seasons or Splits calls `bb_league_player` once for both tabs on that card. A spectator reads finished seasons from the checked cache or rebuilds them in memory from game logs without writing to the save.
