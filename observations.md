@@ -4,7 +4,7 @@ The owner's list of what he has seen and wants, with where each stands. The lett
 
 `[x]` done · `[~]` partly done (the note says what is left) · `[ ]` not started
 
-**Last updated:** 2026-12-12
+**Last updated:** 2026-12-16
 
 # Added 2026-11-16
 
@@ -224,3 +224,8 @@ Game seed 7855, played on the build of 2026-12-08 (`19cb21b8`).
 # Added 2026-12-09
 
 - [ ] Prepare game sound effects; check into Seed audio. *Checked 2026-12-09: the game has no sound yet, but it already knows the moment of every bat hit, catch, bounce and umpire call. Seed Audio is not sold in the United States, and it must have speech in every clip, so it fits umpire calls but not a bat crack. You chose (Q123, 2026-12-09): bat, glove and bounce sounds made in code from the real ball speeds; crowd and umpire clips kept outside the public repository. Not built yet. Detail in docs/research/sound-effects.md.* *2026-12-09 (branch, not merged): first sounds built in code: the bat (sharp on the sweet spot, dull and buzzing off the end or on the hands, louder the harder), the catcher's mitt (pops on a fastball), gloves, bounces on grass and dirt, the wall, slides. Umpire calls (strike, ball with "down low", "inside" and so on, out, safe, foul) and fielders calling each other off play from voice clips you put in a folder outside the repository; none exist yet. Not yet built or heard in the game: it needs your laptop. Detail in docs/sound.md.* *2026-12-14: merged to main as an initial baseline (owner). The engine-free sound checks pass in the cloud; the Unreal client is not built there, so build and listen on the laptop.*
+
+# Added 2026-12-16
+
+- [ ] A launcher on the laptop, so starting the game needs no copied commands. *It should sit in the laptop's app menu, pull the latest main, and open the game with simple choices: League Hub (new models on or off, which club is yours), watch one exhibition game (seed), or open a saved play. Build progress and errors show in a window. Today's commands it replaces: `git pull`, then `client/league.sh hub -BbBaseLineup -BbClub=N` or `client/run.sh <seed> -BbBaseLineup`. Needs the laptop's graphics to build and test.*
+- [ ] Choose "My club" inside the game. *Today your club is set only at launch (`-BbClub=N`, Boston = 0 by default; read in `FBbOffice::Build`, `client/Source/BaseballClient/BbLeagueWidget.cpp`), and the "My club" button only jumps back to it. Wanted: pick or change your club from the league screens (for example "Make this my club" on another club's front office, or in Settings), saved with the league so it sticks. Check what the viewer controls (the scouting view, who makes the moves, trades and draft picks) and ask before switching mid-season.*
