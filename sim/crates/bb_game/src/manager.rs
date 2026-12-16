@@ -81,6 +81,10 @@ pub const TIRED_YESTERDAY: u16 = 30;
 pub const MAX_CARRY: f64 = 0.5;
 /// Past this fatigue the manager takes any reliever left, rested or not, in any role [E].
 pub const EMERGENCY_FATIGUE: f64 = 1.2;
+/// …or past this many pitches [E], whatever his stamina: a pitcher with a big effort budget
+/// would otherwise stay in far past the usual ceiling when the rested relievers are gone
+/// (long test 2, 2026-12-16: 360 pitches by one reliever on a thin farm pen).
+pub const EMERGENCY_PITCHES: u32 = 120;
 /// A pinch hitter's `BatSpeed` must beat the batter's by this much, m/s [E] (about one
 /// population σ).
 pub const PH_EDGE_MPS: f64 = 1.5;
@@ -215,11 +219,23 @@ pub fn choose_reliever(g: &Game, side: usize) -> Option<PlayerId> {
             }
         })
         .or_else(|| {
-            // Extra innings, or a pitcher past `EMERGENCY_FATIGUE`: anyone left in the pen,
-            // rested or not.
-            if inning >= 10 || g.staffs[side].arm.fatigue() >= EMERGENCY_FATIGUE {
+            // Extra innings, or a pitcher past `EMERGENCY_FATIGUE` or `EMERGENCY_PITCHES`:
+            // anyone left in the pen, rested or not.
+            let mound = g.staffs[side].on_mound();
+            if inning >= 10 || g.staffs[side].arm.fatigue() >= EMERGENCY_FATIGUE || mound.pitches >= EMERGENCY_PITCHES {
+                // The pen first, a spare starter last; within each the least tired (residual
+                // over stamina), then the lower id.
                 let l = &g.st.lineups.as_ref().expect("lineups").sides[side];
-                g.staffs[side].members.iter().filter(|m| matches!(m.job, Job::Pen(_)) && l.available.contains(&m.spec.who.player_id)).map(|m| m.spec.who.player_id).next()
+                g.staffs[side]
+                    .members
+                    .iter()
+                    .filter(|m| matches!(m.job, Job::Pen(_)) && l.available.contains(&m.spec.who.player_id))
+                    .min_by(|a, b| {
+                        let key = |m: &&crate::bench::Member| (m.job == Job::Pen(PenRole::Spare), m.spec.load.residual / m.spec.stamina.max(1.0));
+                        let (ka, kb) = (key(a), key(b));
+                        ka.0.cmp(&kb.0).then(ka.1.total_cmp(&kb.1)).then(a.spec.who.player_id.cmp(&b.spec.who.player_id))
+                    })
+                    .map(|m| m.spec.who.player_id)
             } else {
                 None
             }

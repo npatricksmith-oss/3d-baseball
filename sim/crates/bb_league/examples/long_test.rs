@@ -260,6 +260,9 @@ fn main() {
             if o.pitches > 130 {
                 println!("    heavy outing: {} day {} {} pitches {}", l.people[id].player.full_name(), o.day, o.pitches, if bb_league::schedule::is_farm(o.game_id) { "(farm game)" } else if bb_league::schedule::is_playoff(o.game_id) { "(playoff)" } else { "(league)" });
                 heavy.push((*id, o.day, o.pitches));
+                if o.pitches > 150 {
+                    problems.push(format!("{} threw {} pitches in one game (day {}, game {})", l.people[id].player.full_name(), o.pitches, o.day, o.game_id));
+                }
             }
         }
         two_games_one_day += by_day.values().filter(|c| **c > 1).count();

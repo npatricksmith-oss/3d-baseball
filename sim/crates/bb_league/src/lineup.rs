@@ -16,7 +16,8 @@
 //! the rotation, each with a role from the automatic standing orders [C, first version]: the
 //! best reliever by Value closes, the next two set up, the one with the most `Stamina` of the
 //! rest is the long man, and the others pitch the middle innings. Today's starter and the rest
-//! of the rotation do not relieve. The AI manager (`bb_game::manager`) makes the calls.
+//! of the rotation do not relieve, except as `Spare`s the manager takes only when the pen is
+//! used up. The AI manager (`bb_game::manager`) makes the calls.
 
 use crate::attr::ATTR_COUNT;
 use crate::bootstrap::Person;
@@ -230,6 +231,16 @@ impl Lineup {
             s.load = load(id);
             t.bullpen.push((s, role));
         }
+        // The rest of the rotation: spares, used only when the pen is gone (a farm club has
+        // eight pitchers, so a pen of three, and a long game used to leave one reliever
+        // pitching 19 outs).
+        let mut spares: Vec<PlayerId> = ids.iter().copied().filter(|id| people[id].player.role.is_pitcher() && self.rotation.contains(id)).collect();
+        spares.sort_by(|a, b| people[b].value(&model).total_cmp(&people[a].value(&model)).then(a.cmp(b)));
+        for id in spares {
+            let mut s = player_spec(&people[&id], 1, 0, number(id));
+            s.load = load(id);
+            t.bullpen.push((s, bb_game::spec::PenRole::Spare));
+        }
         t
     }
 
@@ -328,5 +339,52 @@ mod tests {
             assert!(line.pa >= 2, "the DH came to bat {} times", line.pa);
         }
         assert_eq!(bb_schema::log::read(&r.log).unwrap().header.game_id(), 150_000);
+    }
+
+    /// A thin pen no longer leaves one arm pitching the whole game (long test 2, 2026-12-16:
+    /// farm clubs have eight pitchers, a pen of three, and one reliever threw 361 pitches).
+    /// The rest of the rotation comes in as spares when the pen is gone, never earlier.
+    #[test]
+    fn the_rest_of_the_rotation_relieves_when_the_pen_is_gone() {
+        use bb_game::spec::PenRole;
+        let model = ValueModel::first();
+        let s = startup(&Seeds::new(9), 2, 1, &BootConfig::for_teams(2), &GenConfig::default(), &DevConfig::default(), &model);
+        let mut sides = Vec::new();
+        let mut spare_ids = Vec::new();
+        for club in &s.clubs {
+            let pitcher = |id: &PlayerId| s.people[id].player.role.is_pitcher();
+            let ids: Vec<PlayerId> = club.iter().map(|p| p.player).collect();
+            let farm: Vec<PlayerId> = ids.iter().copied().filter(|id| !pitcher(id)).take(9).chain(ids.iter().copied().filter(pitcher).take(8)).collect();
+            let l = auto_lineup_of(&s.people, &farm, &model).expect("a farm side");
+            let starter = l.starter(0);
+            let mut t = l.team_spec_full("farm", &s.people, starter, &farm, &|_| Default::default());
+            // Eight pitchers: a starter, three in the pen, four spares from the rotation.
+            assert_eq!(t.bullpen.iter().filter(|(_, r)| *r != PenRole::Spare).count(), 3);
+            let spares: Vec<u32> = t.bullpen.iter().filter(|(_, r)| *r == PenRole::Spare).map(|(p, _)| p.who.player_id).collect();
+            assert_eq!(spares.len(), 4);
+            assert!(spares.iter().all(|id| l.rotation.contains(id) && *id != starter));
+            // The pen is used up: only spares are left to relieve.
+            t.bullpen.retain(|(_, r)| *r == PenRole::Spare);
+            spare_ids.push(spares);
+            sides.push(t);
+        }
+        let spec = GameSpec { teams: [sides[0].clone(), sides[1].clone()], game_id: 150_001 };
+        assert_eq!(spec.check(), Ok(()));
+        let (mut spared, mut most) = (0, 0);
+        for seed in 0..6u64 {
+            let r = bb_game::spec::simulate_spec(seed, &spec).expect("a legal game");
+            assert!(r.complete, "seed {seed}");
+            let b = bb_stats::box_score(&r.log).unwrap();
+            for side in 0..2 {
+                for line in &b.pitching[side] {
+                    most = most.max(line.pitches);
+                    spared += usize::from(spare_ids[side].contains(&line.player_id));
+                }
+            }
+        }
+        // The starter is pulled at 120 pitches (`EMERGENCY_PITCHES`) at the latest, and
+        // a spare takes over.
+        assert!(spared > 0, "no spare ever relieved");
+        assert!(most <= 135, "one pitcher threw {most} pitches");
     }
 }
