@@ -1,45 +1,100 @@
-//! Scratch check (2026-12-16): how many pitches do farm-game pitchers throw, and who.
+//! Check every outing in a save, including previous seasons. Use each farm game's
+//! own roster, since a trade or call-up can change the number of pitchers later.
 //! cargo run --release -p bb_league --example farm_outings -- <save.bbl>
-use bb_league::save::Save;
-use std::collections::BTreeMap;
+use bb_game::manager::EMERGENCY_PITCHES;
+use bb_league::schedule::{is_farm, is_playoff};
+use rusqlite::{Connection, OpenFlags};
+use std::collections::{BTreeMap, BTreeSet};
+
+#[derive(Default)]
+struct Totals {
+    games: usize,
+    outings: usize,
+    max_pitches: u32,
+    over_limit: usize,
+    unused: BTreeMap<usize, usize>,
+}
 
 fn main() {
-    let path = std::env::args().nth(1).expect("usage: farm_outings <save.bbl>");
-    let (save, l) = Save::open_read_only(std::path::Path::new(&path)).expect("open save");
-    let mut starts: Vec<u32> = Vec::new();
-    let mut rel: Vec<u32> = Vec::new();
-    let mut worst: Vec<(u32, u32, u32, usize, bool, u32, usize)> = Vec::new();
-    let mut used: BTreeMap<usize, u32> = BTreeMap::new();
-    let mut n = 0;
-    for g in &l.farm.games {
-        let Ok(b) = save.box_score(g.game_id) else { continue };
-        n += 1;
-        for s in 0..2 {
-            let club = if s == 0 { g.away } else { g.home } as usize;
-            *used.entry(b.pitching[s].len()).or_default() += 1;
-            for p in &b.pitching[s] {
-                if p.starter { starts.push(p.pitches) } else { rel.push(p.pitches) }
-                if p.pitches > 110 {
-                    let farm_p = l.farm_players(club as u16).iter().filter(|id| l.people[id].player.role.is_pitcher()).count();
-                    worst.push((p.pitches, g.game_id, g.day as u32, club, p.starter, p.outs, farm_p));
+    let path = std::env::args()
+        .nth(1)
+        .expect("usage: farm_outings <save.bbl>");
+    let db = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY).unwrap();
+    let mut query = db.prepare(
+        "SELECT season, game_id, log FROM game_result LEFT JOIN game_log USING (season, game_id)
+         ORDER BY season, game_id",
+    ).unwrap();
+    let mut rows = query.query([]).unwrap();
+    let mut totals = BTreeMap::new();
+    while let Some(row) = rows.next().unwrap() {
+        let season: i32 = row.get(0).unwrap();
+        let id: u32 = row.get(1).unwrap();
+        let compressed: Vec<u8> = row.get(2).expect("missing game log");
+        let bytes = zstd::decode_all(&compressed[..]).unwrap();
+        let log = bb_schema::log::read(&bytes).unwrap();
+        assert_eq!(log.header.game_id(), id);
+        let config = log.header.config().unwrap();
+        let category = if is_farm(id) {
+            "farm"
+        } else if is_playoff(id) {
+            "playoff"
+        } else {
+            "regular"
+        };
+        let total = totals
+            .entry((season, category))
+            .or_insert_with(Totals::default);
+        total.games += 1;
+        let score = bb_stats::box_score(&bytes).unwrap();
+        for (side, team) in [config.away(), config.home()].into_iter().enumerate() {
+            let mut available: BTreeSet<_> = team
+                .unwrap()
+                .roster()
+                .unwrap()
+                .iter()
+                .filter(|p| p.position().0 == 1)
+                .map(|p| p.player_id())
+                .collect();
+            assert!(!score.pitching[side].is_empty());
+            for p in &score.pitching[side] {
+                assert!(
+                    available.remove(&p.player_id),
+                    "unexpected pitcher in game {id}"
+                );
+                total.outings += 1;
+                total.max_pitches = total.max_pitches.max(p.pitches);
+                if p.pitches > EMERGENCY_PITCHES {
+                    total.over_limit += 1;
+                    println!(
+                        "game {id}, player {} threw {} pitches",
+                        p.player_id, p.pitches
+                    );
                 }
             }
-            let _ = club;
+            if is_farm(id) {
+                *total.unused.entry(available.len()).or_default() += 1;
+                if available.is_empty() {
+                    println!("game {id}, side {side} used its last pitcher");
+                }
+            }
         }
-        let _ = g.innings;
     }
-    println!("{n} farm games read; pitchers per side-game: {used:?}");
-    let hist = |v: &Vec<u32>| { let mut h = [0u32; 8]; for &p in v { h[((p / 25) as usize).min(7)] += 1; } h };
-    println!("starters {} pitch bands (0-24,25-49,...,175+): {:?}", starts.len(), hist(&starts));
-    println!("relievers {} pitch bands: {:?}", rel.len(), hist(&rel));
-    worst.sort_by_key(|w| std::cmp::Reverse(w.0));
-    println!("{} outings over 110 pitches. worst:", worst.len());
-    for w in worst.iter().take(25) {
-        println!("  {} pitches game {} day {} club {} starter {} outs {} (club farm pitchers now {})", w.0, w.1, w.2, l.teams[w.3].abbr, w.4, w.5, w.6);
+    assert!(!totals.is_empty());
+    for ((season, category), t) in &totals {
+        println!(
+            "season {season} {category}: {} games, {} outings, max {} pitches, {} over {EMERGENCY_PITCHES}",
+            t.games, t.outings, t.max_pitches, t.over_limit
+        );
+        if !t.unused.is_empty() {
+            println!(
+                "  unused pitchers per farm side (number: frequency): {:?}",
+                t.unused
+            );
+        }
     }
-    let starter_over = worst.iter().filter(|w| w.4).count();
-    println!("of those, starters {starter_over}, relievers {}", worst.len() - starter_over);
-    let mut by_pitchers: BTreeMap<usize, usize> = BTreeMap::new();
-    for c in 0..l.teams.len() { let n = l.farm_players(c as u16).iter().filter(|id| l.people[id].player.role.is_pitcher()).count(); *by_pitchers.entry(n).or_default() += 1; }
-    println!("farm pitchers per club (count of clubs): {by_pitchers:?}");
+    assert!(
+        totals
+            .values()
+            .all(|t| t.over_limit == 0 && !t.unused.contains_key(&0))
+    );
 }

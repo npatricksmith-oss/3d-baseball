@@ -385,7 +385,7 @@ mod tests {
         // The starter is pulled at 120 pitches (`EMERGENCY_PITCHES`) at the latest, and
         // a spare takes over.
         assert!(spared > 0, "no spare ever relieved");
-        assert!(most <= 135, "one pitcher threw {most} pitches");
+        assert!(most <= bb_game::manager::EMERGENCY_PITCHES, "one pitcher threw {most} pitches");
     }
 
     /// A spare comes after the pen, never before: with the pen's last arm tired (not rested, but
@@ -395,47 +395,41 @@ mod tests {
         use bb_game::spec::PenRole;
         let model = ValueModel::first();
         let s = startup(&Seeds::new(9), 2, 1, &BootConfig::for_teams(2), &GenConfig::default(), &DevConfig::default(), &model);
-        let (mut sides, mut pens, mut spares_of) = (Vec::new(), Vec::new(), Vec::new());
+        let mut sides = Vec::new();
         for club in &s.clubs {
             let pitcher = |id: &PlayerId| s.people[id].player.role.is_pitcher();
             let ids: Vec<PlayerId> = club.iter().map(|p| p.player).collect();
             let farm: Vec<PlayerId> = ids.iter().copied().filter(|id| !pitcher(id)).take(9).chain(ids.iter().copied().filter(pitcher).take(8)).collect();
             let l = auto_lineup_of(&s.people, &farm, &model).expect("a farm side");
-            // The pen worked yesterday and carries most of its stamina: unavailable to plan with.
-            let tired = |id: PlayerId| {
-                let mut a = bb_agents::fatigue::ArmLoad::default();
-                if !l.rotation.contains(&id) {
-                    a.residual = 40.0;
-                    a.pitches[0] = 45;
-                    a.days_in_row = 1;
+            let mut t = l.team_spec_full("farm", &s.people, l.starter(0), &farm, &|_| Default::default());
+            // Force two emergency decisions without relying on a game going to extras.
+            // The starter and the lone remaining regular reliever are both spent.
+            let mut kept = false;
+            t.bullpen.retain(|(_, role)| {
+                if *role == PenRole::Spare || kept {
+                    return *role == PenRole::Spare;
                 }
-                a
-            };
-            let mut t = l.team_spec_full("farm", &s.people, l.starter(0), &farm, &tired);
-            // One tired pen arm is left, so the spares are reached inside a game.
-            let keep = t.bullpen.iter().position(|(_, r)| *r != PenRole::Spare).expect("a pen arm");
-            let mut k = 0;
-            t.bullpen.retain(|(_, r)| { k += 1; *r == PenRole::Spare || k == keep + 1 });
-            pens.push(t.bullpen.iter().filter(|(_, r)| *r != PenRole::Spare).map(|(p, _)| p.who.player_id).collect::<Vec<_>>());
-            spares_of.push(t.bullpen.iter().filter(|(_, r)| *r == PenRole::Spare).map(|(p, _)| p.who.player_id).collect::<Vec<_>>());
+                kept = true;
+                true
+            });
+            let (reliever, role) = &mut t.bullpen[0];
+            assert_ne!(*role, PenRole::Spare);
+            for pitcher in [&mut t.fielders[0], reliever] {
+                pitcher.load.residual = bb_game::manager::EMERGENCY_FATIGUE * pitcher.stamina;
+            }
             sides.push(t);
         }
-        let spec = GameSpec { teams: [sides[0].clone(), sides[1].clone()], game_id: 150_002 };
-        let (mut spared, mut most) = (0, 0);
-        for seed in 0..10u64 {
-            let r = bb_game::spec::simulate_spec(seed, &spec).expect("a legal game");
-            assert!(r.complete, "seed {seed}");
-            let b = bb_stats::box_score(&r.log).unwrap();
-            for side in 0..2 {
-                let order: Vec<u32> = b.pitching[side].iter().map(|l| l.player_id).collect();
-                most = most.max(b.pitching[side].iter().map(|l| l.pitches).max().unwrap_or(0));
-                if let Some(first) = order.iter().position(|id| spares_of[side].contains(id)) {
-                    spared += 1;
-                    assert!(pens[side].iter().all(|id| order[..first].contains(id)), "seed {seed} side {side}: a spare pitched before the pen had");
-                }
-            }
+        let spec = GameSpec { teams: sides.try_into().unwrap(), game_id: 150_002 };
+        let r = bb_game::spec::simulate_spec(0, &spec).expect("a legal game");
+        assert!(r.complete);
+        let b = bb_stats::box_score(&r.log).unwrap();
+        for (team, lines) in spec.teams.iter().zip(&b.pitching) {
+            assert!(lines.len() >= 3, "neither the tired arm nor the starter can finish alone");
+            assert_eq!(lines[1].player_id, team.bullpen[0].0.who.player_id);
+            assert!(team.bullpen.iter().any(|(p, role)| {
+                *role == PenRole::Spare && p.who.player_id == lines[2].player_id
+            }));
+            assert!(lines.iter().all(|p| p.pitches <= bb_game::manager::EMERGENCY_PITCHES));
         }
-        assert!(most <= 135, "one pitcher threw {most} pitches");
-        assert!(spared > 0, "no spare ever relieved");
     }
 }
