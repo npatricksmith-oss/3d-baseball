@@ -1,6 +1,6 @@
 # League screens in Unreal
 
-From the repository root on Linux, run `client/league.sh` to open the Hub. Close any CLI session using the save first. This is a **read-only** view. Play and Sim are disabled. Launching the game without a league still plays the usual exhibition.
+From the repository root on Linux, run `client/league.sh` to open the Hub. Close any CLI session using the save first. The front office saves each day and each change to the open league. Add `-BbReadOnly` for a spectator session. A writer needs exclusive access. Launching the game without a league still plays the usual exhibition.
 
 ```bash
 client/league.sh roster
@@ -10,6 +10,18 @@ client/run.sh -BbLeague=/absolute/path/season.bbl -BbScreen=leaders -BbClub=0
 ```
 
 The first launch without a supplied file takes a few minutes. The script runs `sim-cli league new` with seed 4, ten clubs and 24 games per club, then `league advance` for one season and eight more days. It reuses `client/Saved/Leagues/b9-sample.bbl` thereafter. The sample has 336 games including the farm and playoffs. The Hub shows **season 2, day 9**, the next day to play. Day 8 is the last day saved.
+
+## Managing a league
+
+Choose your club at launch with `-BbClub=0` (Boston by default). The club arrows let you browse the league. The footer identifies the club whose players and draft picks you control.
+
+- On **Hub**, **Play in 3D** saves the entire day, then plays the selected club’s game in the park with the actual starters, benches and pitcher workloads. Both teams play automatically. Use Space to pause, Enter to skip ahead and Q to return to the office. Leaving early keeps the result. The exhibition clip recorder only supports 18-player games, so it stays off during league playback. Sim one day, seven days or through the championship. Longer runs can stop after the current day.
+- **Moves** pairs an active player with a farm player. Confirming resets the lineups. A player sent down stays down for ten league days. **Batting & rotation** swaps batting slots or rotation slots and lets a reserve replace a starter of the same kind. **Defense** exchanges two starting hitters’ positions, including DH.
+- **Trades** has separate pages for each roster. Pick up to three players on each side. Shop a player for offers or ask what it would take. An offer still needs confirmation after the other club says yes. A completed trade resets both clubs’ lineups.
+- **Draft** shows next year’s class, projected pick and scouting ranges. Pin up to 15 prospects in the order you want. Select again to unpin. **My board** shows the priority order. After the championship, confirm **Run offseason** to run all five rounds and start the next year. Each turn takes the first available pin, then the scouts choose once the list runs out. Renewals, free agency and roster cleanup run automatically. A prospect’s name can change if a namesake retires. Pins follow the player’s ID.
+- **Settings** saves the club’s weekly trade and draft switches. Weekly trades start on automatic, as in the CLI. Choose Manual to keep the club out of CPU trades. Scouts only ignores pins. The fog setting affects CPU decisions across the league. The screen always uses scouting reports. **Save now** checkpoints the file. **Save a copy** makes a numbered sibling through SQLite backup and keeps the original open.
+
+Launch directly with `client/league.sh moves`, `lineup`, `trades`, `draft` or `settings`. The linked pictures below show the first spectator release. The automatic capture also includes the new views.
 
 ## Finding things
 
@@ -25,7 +37,7 @@ The links below are screenshots. Each filename without `.png` also works as the 
 | Details | [Player](player.png), [schedule](schedule.png), [box score](box.png), [contracts](contracts.png) |
 | History | [Awards](history.png), [champions](champions.png), [records](records.png), [Hall of Fame](hall.png), [league news](news.png), [club news](club-news.png) |
 
-The player shortcut opens the leadoff hitter. The box shortcut opens the latest completed big-league game. To recapture all 21 views, run `client/league.sh hub -BbLeagueShots -RenderOffscreen -ForceRes -unattended -NoSound`. Unreal writes PNGs to `client/Saved/LeagueShots/` and exits.
+The player shortcut opens the leadoff hitter. The box shortcut opens the latest completed big-league game. To recapture all views, run `client/league.sh hub -BbLeagueShots -RenderOffscreen -ForceRes -unattended -NoSound`. Unreal writes PNGs to `client/Saved/LeagueShots/` and exits.
 
 For a navigation check on the sample, run `client/league.sh roster -BbLeagueCheck -RenderOffscreen -unattended -NoSound`. The development build clicks through paging, a farm player's card, a club change, column sorting, a team filter and the latest box score. Look for `BB_LEAGUE_CHECK passed` and exit status zero. A new league without finals opens the empty results list when asked for a box score.
 
@@ -33,6 +45,8 @@ For a navigation check on the sample, run `client/league.sh roster -BbLeagueChec
 
 - The C++ UMG widget in `BbLeagueWidget.cpp` builds Slate controls and polls a worker. `BbLeagueSource.cpp` loads the same Rust library as exhibition play. It releases response bytes with `bb_blob_free` and closes the reader with `bb_league_close`.
 - `bb_league_open` pins a read-only save transaction. Only `bb_league` reads SQLite and decompresses logs. The bridge in [league.rs](../../../sim/crates/bb_ffi/src/league.rs) returns a versioned UTF-8 JSON snapshot. `bb_league_box` scores a requested game from the same transaction. Reopen to refresh. SQLite may create WAL support files beside the save.
+- Management uses `bb_league_manage` and `bb_league_command` in [office.rs](../../../sim/crates/bb_ffi/src/league/office.rs). Each successful command returns a new snapshot. `bb_league_take_game` transfers a playback handle to the director. The read-only entry point refuses every command. Club preferences and season-specific priorities use optional keys in the sealed league configuration. Older saves need no migration.
+- To exercise the management buttons, use a **disposable** fresh six-club, 12-game league (seed 4) with `-BbOfficeCheck -BbShots=2 -RenderOffscreen -unattended -NoSound`. This development check changes the lineup, shops a player, pins a prospect, saves a copy, sims a day and plays the next one. Check for six passing steps and the game captures. Omit `-BbShots=2` to test the return to the Hub on day two as a seventh step.
 - `-BbClub` sets the scouting club by zero-based ID, default 0 (Boston). Browsing another club keeps the same scouts. Only scouting readings cross the bridge, including for saves made with fog disabled. Measured grades are exact under [§8](../../league-spec.md#8-scouting-fog-l10). Potential always has a range.
 
 ## Adding statistics

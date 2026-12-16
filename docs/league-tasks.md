@@ -25,7 +25,8 @@ PR #26 merged B0–B8. See [league-spec §12.1](league-spec.md#121-build-state) 
 - [ ] B8 left: a transaction list on the history page, the `news` and `human_settings` tables, farm-league awards, draft-pick trades (L11). Built: season score from the logs, MVP, Pitcher, Rookie and nine Gold Gloves a league, career lines, record book, Hall of Fame, news, `sim-cli league history`.
 - [?] B8 formulas for the owner to settle (league-spec §13 item 8, §12.1 B8): the linear weights, 20 runs a 600 plate appearances for a replacement hitter, a replacement pitcher a quarter worse than the league, 0.75 runs a fielding play, the rookie limit, the Hall of Fame bar of 500 runs.
 - [x] B9 [read-only Unreal front office](media/league-screens/README.md), including scouting and physical leaders.
-- [ ] B9 left: play, sim, roster moves, trades, draft, signings, settings. Run §7.6 long tests.
+- [x] B9 [Unreal management](media/league-screens/README.md) for 3D playback, sim, roster and lineup moves, trades, draft priorities, settings and saving.
+- [ ] B9 left: manual renewals and free-agent signings, remaining assistant GM switches, division news. Run §7.6 long tests.
 
 ## Statistics engine (owner's ask, 2026-12-14)
 

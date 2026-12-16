@@ -215,6 +215,10 @@ pub struct PlayoffSeries {
 }
 
 impl PlayoffSeries {
+    fn next_matchup(&self) -> (TeamId, TeamId) {
+        if Self::high_hosts(self.wins[0] + self.wins[1]) { (self.high, self.low) } else { (self.low, self.high) }
+    }
+
     fn need(&self) -> u8 {
         self.best_of / 2 + 1
     }
@@ -253,6 +257,7 @@ pub struct Playoffs {
 /// The league in one season.
 #[derive(Clone, Debug)]
 pub struct League {
+    pub offices: BTreeMap<TeamId, crate::offseason::Office>,
     pub seeds: Seeds,
     pub season: i32,
     pub teams: Vec<Team>,
@@ -478,6 +483,7 @@ impl League {
         let books = crate::money::startup_books(&seeds, &crate::scout::Lens::new(&s.people, &club_ids, exposure.clone(), seeds.stream(), fog, season), &club_ids, &active, season, &model, &money);
         let gms = crate::gm::personalities(seeds.stream(), clubs).into_iter().map(|personality| crate::gm::Gm { personality, mode: crate::gm::Mode::Balanced }).collect();
         Ok(League {
+            offices: BTreeMap::new(),
             fog,
             exposure,
             books,
@@ -591,6 +597,15 @@ impl League {
             }
         };
         GameSpec { teams: [side(j.away, j.starters[0]), side(j.home, j.starters[1])], game_id: j.game_id }
+    }
+
+    /// Recreate the game immediately after its day commits, before any further
+    /// roster changes. Arm loads exclude today's outings, and starters come
+    /// from the final (including any rest skips and morning transactions).
+    pub fn replay_today(&self, club: TeamId) -> Option<bb_game::game::Game> {
+        let g = self.games.iter().find(|g| g.day == self.day && (g.home == club || g.away == club))?;
+        let job = Job { game_id: g.game_id, day: g.day, home: g.home, away: g.away, starters: g.starters, playoff: g.playoff };
+        bb_game::game::Game::from_spec(self.seeds.game(self.season as u32, g.game_id), true, &self.spec(&job)).ok()
     }
 
     fn play_one(&self, j: &Job) -> Played {
@@ -893,6 +908,30 @@ impl League {
         true
     }
 
+    fn needs_round(&self) -> bool {
+        self.playoffs.as_ref().is_none_or(|p| p.series[p.round_start..].iter().all(|s| s.over()))
+    }
+
+    /// Advancing into a new playoff round consumes the rest day and
+    /// the opener together. The office must preview that exact slate.
+    pub fn next_day(&self) -> u16 {
+        self.day + if self.season_over() { 0 } else if self.regular_season_over() && self.needs_round() { 2 } else { 1 }
+    }
+
+    pub fn next_playoff_games(&self) -> Vec<(TeamId, TeamId)> {
+        if !self.regular_season_over() || self.season_over() {
+            return Vec::new();
+        }
+        let mut preview;
+        let league = if self.needs_round() {
+            preview = self.clone();
+            if !preview.next_playoff_round() { return Vec::new(); }
+            &preview
+        } else { self };
+        let p = league.playoffs.as_ref().unwrap();
+        p.series[p.round_start..].iter().filter(|s| !s.over()).map(PlayoffSeries::next_matchup).collect()
+    }
+
     /// Play the next playoff day (league-spec §2.4 item 1): Division Series best of five
     /// (1 v 4, 2 v 3), League Championship best of seven, and with two leagues a Championship
     /// best of seven. One game a day in every open series, in parallel; one off day before
@@ -905,8 +944,7 @@ impl League {
     }
 
     fn playoff_day(&mut self, threads: usize) -> Result<bool, DayError> {
-        let round_over = self.playoffs.as_ref().is_none_or(|p| p.series[p.round_start..].iter().all(|s| s.over()));
-        if round_over {
+        if self.needs_round() {
             if !self.next_playoff_round() {
                 return Ok(false);
             }
@@ -923,8 +961,7 @@ impl League {
         let mut games = Vec::new();
         for (n, i) in (first_n..).zip(&open) {
             let s = &p.series[*i];
-            let k = s.wins[0] + s.wins[1];
-            let (home, away) = if PlayoffSeries::high_hosts(k) { (s.high, s.low) } else { (s.low, s.high) };
+            let (home, away) = s.next_matchup();
             games.push((game_id(self.season, n), away, home));
         }
         self.day += 1;

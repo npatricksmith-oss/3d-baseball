@@ -81,6 +81,11 @@ class ABbDirector : public AActor
 
 public:
 	ABbDirector();
+	void SetLeagueGame(TUniquePtr<FBbSim> Game, FString Match)
+	{
+		Sim = MoveTemp(Game);
+		LeagueMatch = MoveTemp(Match);
+	}
 	virtual void BeginPlay() override;
 	virtual void Tick(float DeltaSeconds) override;
 	virtual void EndPlay(const EEndPlayReason::Type Reason) override;
@@ -103,6 +108,7 @@ private:
 	/** Words for the box's title and subtitle. */
 	void BoxTitles(FString& Title, FString& Subtitle) const;
 
+	FString LeagueMatch;
 	TUniquePtr<FBbSim> Sim;
 	FBbPlay Current;
 	TFuture<FBbPlay> Pending;

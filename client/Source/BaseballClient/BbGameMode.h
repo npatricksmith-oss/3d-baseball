@@ -27,6 +27,8 @@ class ABbHUD : public AHUD
 
 public:
 	virtual void DrawHUD() override;
+	// Empty for exhibitions, where the park's default two clubs are used.
+	FString LeagueAbbr[2], LeagueName[2];
 	/** For the panels in BbHud, which draw on it. */
 	UCanvas* GetCanvas() const { return Canvas; }
 	/** The score bug: clubs, runs, inning, bases, outs, count. */
