@@ -36,3 +36,7 @@ and interpolates bat orientation with quaternion slerp.
 This first pass uses simplified park geometry, procedural player poses and an
 enlarged ball with a short trail. It does not include live game control, delivery
 animation before release, detailed fielding poses, crowds, audio or league UI.
+
+The field uses a 1024 × 1024 canvas for grass, dirt and the warning track.
+The foul lines, batter’s boxes and home plate share one mesh so they stay
+sharp up close. Each line ends at the corresponding fence endpoint from Rust.
