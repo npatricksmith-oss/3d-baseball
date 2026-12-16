@@ -1,8 +1,9 @@
 import * as T from 'three'
 import { mesh, park } from './field.js'
 import { ballAt, batAt, poseAt } from './tracks.js'
+import { batter } from './batter.js'
+import { swingTiming } from './swing.js'
 
-const up = new T.Vector3(0, 0, 1)
 const skin = '#ca8e63'
 function player(root, fielding) {
   const body = new T.Group()
@@ -49,7 +50,7 @@ function player(root, fielding) {
     )
     return { side, leg, shoe, arm, hand }
   })
-  return (actor, t, bat) => {
+  return (actor, t) => {
     body.visible = !!actor
     if (!actor) return
     const { position, yaw } = poseAt(actor.track, t)
@@ -71,14 +72,6 @@ function player(root, fielding) {
         0.16 - swing * 0.4,
         0.88 + swing * swing * 0.22,
       )
-      if (bat) {
-        hand.position
-          .set(0.13 + side * 0.05, 0, 0)
-          .applyQuaternion(bat.rotation)
-          .add(bat.position)
-          .sub(position)
-          .applyAxisAngle(up, -body.rotation.z)
-      }
       const shoulder = new T.Vector3(side * 0.215, 0, 1.41)
       arm.position.copy(shoulder).lerp(hand.position, 0.5)
       const direction = hand.position.clone().sub(shoulder)
@@ -124,6 +117,8 @@ export function createScene(canvas, data) {
   )
   trail.frustumCulled = false
   world.add(trail)
+  const hit = batter(world)
+  const timings = new Map(data.plays.map((p) => [p, swingTiming(p)]))
   const squads = [false, true].map((fielding) => {
     const group = new T.Group()
     world.add(group)
@@ -160,16 +155,31 @@ export function createScene(canvas, data) {
       bat.position.copy(swing.position)
       bat.quaternion.copy(swing.rotation)
     }
+    const hitter = play.actors.find((a) => a.id === play.batter)
+    const timing = timings.get(play)
+    hit(play, hitter, t, timing)
+    if (timing && t > timing.finish) bat.visible = false
     for (const fielding of [false, true]) {
       const actors = play.actors.filter((a) => a.fielding === fielding)
       squads[Number(fielding)].forEach((move, i) => {
         const actor = actors[i]
-        if (actor) move(actor, t, actor.id === play.batter ? swing : null)
+        if (
+          actor &&
+          !(timing && actor === hitter) &&
+          !(view === 'side' && fielding)
+        )
+          move(actor, t)
         else move(null)
       })
     }
     const [x, y, z] = pos.toArray()
-    if (view === 'follow') {
+    if (view === 'side') {
+      const target = poseAt(hitter.track, t).position
+      const side = Math.sign(hitter.track[0][1][0])
+      const distance = Math.max(3.15, 3 / camera.aspect)
+      camera.position.set(target.x - side * distance, 1.34, -target.y - 0.12)
+      camera.lookAt(target.x, 1.04, -target.y - 0.12)
+    } else if (view === 'follow') {
       camera.position.set(x * 0.68, 14 + z * 0.65, 22 - y * 0.65)
       camera.lookAt(x, z, -y)
     } else if (view === 'plate') {
