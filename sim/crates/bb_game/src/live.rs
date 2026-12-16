@@ -1180,6 +1180,15 @@ const BAG_STRETCH_S: f64 = 0.25;
 /// his reach from the bag closes evenly from there to nothing at the catch ceiling
 /// (`CATCH_MAX_Z`), where he takes it standing as it reaches him.
 const BAG_STRETCH_FULL_Z: f64 = 1.6;
+
+fn stretch_extent(set_s: f64) -> f64 {
+    (RECEIVE_REACH + BAG_STRETCH_GAIN_M) * (set_s / BAG_STRETCH_S).clamp(0.0, 1.0)
+}
+
+fn stretch_at_height(extent: f64, z: f64) -> f64 {
+    extent * ((CATCH_MAX_Z - z) / (CATCH_MAX_Z - BAG_STRETCH_FULL_Z)).clamp(0.0, 1.0)
+}
+
 /// Set on the bag: within `BAG_TOUCH_M` of it and moving no faster than this, m/s [E]. A man
 /// running across the bag as he takes the throw cannot stretch.
 const BAG_SET_MPS: f64 = 1.0;
@@ -9052,7 +9061,7 @@ impl<'a> Sim<'a> {
             // Stretched out from the bag he takes the throw as soon as it is within his
             // reach from the bag, not where it passes closest to him.
             let stretch_take = receiver == Some(i)
-                && bag_stretch.is_some_and(|(bag, ext)| m::hypot(b.x - bag.x, b.y - bag.y) <= ext * ((CATCH_MAX_Z - b.z) / (CATCH_MAX_Z - BAG_STRETCH_FULL_Z)).clamp(0.0, 1.0));
+                && bag_stretch.is_some_and(|(bag, ext)| m::hypot(b.x - bag.x, b.y - bag.y) <= stretch_at_height(ext, b.z));
             let standing = stretch_take || (horiz <= reach && b.z <= if down { DIVE_MAX_Z } else { zmax });
             // The glove meets the ball where it passes closest (the capture instant,
             // agent-models §5.4), not where it first enters reach. Wait a tick only if the
@@ -9616,16 +9625,26 @@ impl<'a> Sim<'a> {
                 }
             }
         }
-        let Ball::Thrown { catch_at, read_at, receiver, to_base, relay, .. } = &self.ball else { return };
-        // Taking a throw at a bag, he keeps his foot on it and stretches for any throw he
-        // believes he can reach from there (agent-models §5.8); he leaves it only for one
-        // he cannot.
+        let Ball::Thrown { catch_at, read_at, read_t, next_read, receiver, to_base, relay, .. } = &self.ball else { return };
         let bag = base_pos(*to_base);
-        // Both his weighed belief and his read alone must put it within reach of the bag
-        // (Codex momentum review #4: the weighing alone can pin him to a bag a throw passes
-        // out of reach of); when they disagree he steps to the weighed spot.
-        let near = |p: &Vec3| m::hypot(p.x - bag.x, p.y - bag.y) <= BAG_REACH_FRAC * RECEIVE_REACH;
-        let on_bag = !*relay && (1..=4).contains(to_base) && near(catch_at) && near(read_at);
+        let distance = |p: &Vec3| m::hypot(p.x - bag.x, p.y - bag.y);
+        let on_bag = if !*relay && *to_base == 1 && self.wants_bag_stretch(1) {
+            // Plan for the reach he will have when the throw gets there. Until his last
+            // look, a noisy projection alone should not pull him off first. At the last
+            // look the aim must not pin him there for a throw he sees going wide.
+            let fd = &self.f[*receiver];
+            let set_at = if fd.bag_set_since.is_finite() { fd.bag_set_since } else { self.t + settle_time(fd, bag) };
+            let reach = RECEIVE_REACH.max(stretch_at_height(stretch_extent(*read_t - set_at), read_at.z));
+            // If even the weighed point needs a stretch, waiting another read
+            // on a wide throw can cost him the step he needs to catch it.
+            let weighed = distance(catch_at);
+            let can_wait = read_t > next_read && weighed <= BAG_REACH_FRAC * RECEIVE_REACH;
+            weighed <= reach && (can_wait || distance(read_at) <= reach)
+        } else {
+            // Other plays retain the margin for stepping to the weighed spot.
+            let near = |p: &Vec3| distance(p) <= BAG_REACH_FRAC * RECEIVE_REACH;
+            !*relay && (1..=4).contains(to_base) && near(catch_at) && near(read_at)
+        };
         self.f[*receiver].target = if on_bag { Vec3::new(bag.x, bag.y, 0.0) } else { Vec3::new(catch_at.x, catch_at.y, 0.0) };
     }
 
@@ -10142,16 +10161,21 @@ impl<'a> Sim<'a> {
                 let bag = base_pos(to_base);
                 let fd = &self.f[receiver];
                 let set = m::hypot(fd.pos.x - bag.x, fd.pos.y - bag.y) < BAG_TOUCH_M && m::hypot(fd.vel.x, fd.vel.y) <= BAG_SET_MPS;
-                let back = self.caught() && self.r.iter().any(|r| !r.out && !r.scored && r.start == to_base && r.s > to_base as f64 * BASE_L + 0.1);
-                let wanted = if to_base == 2 && self.force_pending_at(2) { false } else { self.force_pending_at(to_base) || back };
-                (set && wanted).then_some((receiver, bag))
+                (set && self.wants_bag_stretch(to_base)).then_some((receiver, bag))
             }
             _ => None,
         };
         for (i, fd) in self.f.iter_mut().enumerate() {
             fd.bag_set_since = if on.is_some_and(|(r, _)| r == i) { fd.bag_set_since.min(self.t) } else { f64::INFINITY };
         }
-        on.map(|(r, bag)| (bag, (RECEIVE_REACH + BAG_STRETCH_GAIN_M) * ((self.t - self.f[r].bag_set_since) / BAG_STRETCH_S).clamp(0.0, 1.0)))
+        on.map(|(r, bag)| (bag, stretch_extent(self.t - self.f[r].bag_set_since)))
+    }
+
+    fn wants_bag_stretch(&self, base: u8) -> bool {
+        if self.force_pending_at(base) {
+            return base != 2; // The pivot man moves through second.
+        }
+        self.caught() && self.r.iter().any(|r| !r.out && !r.scored && r.start == base && r.s > base as f64 * BASE_L + 0.1)
     }
 
     /// A runner forced to base `b` who has not yet reached it: a force there is still to be made.
@@ -16091,6 +16115,65 @@ mod tests {
         // takes on the hop (agent-models §5.5), rather than running in to where it was last at
         // scoop height.
         assert!((reads[3] - second.y).abs() < RECEIVE_REACH, "{reads:?}");
+    }
+
+    // A cross-diamond throw aimed at first, missing sideways. Let the receiver
+    // move on every read so that an early step off the bag costs him his stretch.
+    fn take_wide_throw_at_first(miss: f64) -> (f64, f64, bool) {
+        let fx = fixture(&[]);
+        let inp = input(&fx, vec![RunnerIn { id: fx.st.batter, base: 0, speed: 8.2, tau_s: bb_agents::running::LEAGUE_TAU_S }]);
+        let mut st = fx.st.clone();
+        let mut sim = new_sim(&inp, &mut st);
+        sim.t = 2.0;
+        sim.emit(Input::BallTouched { t: 1.0, what: Touch::Ground { x: -5.0, y: 30.0 } });
+        let bag = base_pos(1);
+        sim.f[2].pos = bag;
+        sim.f[2].target = bag;
+        sim.f[2].a.hands = 1e-9;
+        let from = bag - Vec3::new(36.0, 0.0, 0.0);
+        let line = bag + Vec3::new(0.0, miss, 0.0) - from;
+        let elev = solve_throw(&fx.env, THROW_RELEASE_Z, THROW_CATCH_Z, line.norm(), 36.0).unwrap().elev;
+        sim.launch_throw(throw_state(from + Vec3::new(0.0, 0.0, THROW_RELEASE_Z), line, 36.0, elev), bag, 1, 2, false);
+        if let Ball::Thrown { read_err, .. } = &mut sim.ball {
+            *read_err = [0.0; 4];
+        }
+        // Before the next look the raw read is wide but the weighted one is
+        // reachable. It must not start him running off first.
+        if let Ball::Thrown { read_at, read_t, catch_at, next_read, .. } = &mut sim.ball {
+            *read_at = bag + Vec3::new(0.0, 3.0, THROW_CATCH_Z);
+            *catch_at = bag + Vec3::new(0.0, 1.0, 0.0);
+            *read_t = *next_read + 0.7;
+        }
+        sim.receiver_reads();
+        assert_eq!(sim.f[2].target, bag);
+        let mut drift = 0.0_f64;
+        for _ in 0..180 {
+            sim.update_thrown();
+            drift = drift.max((sim.f[2].pos - bag).norm());
+            let ball = sim.ball_at(sim.t).0;
+            sim.try_captures();
+            if matches!(sim.ball, Ball::Held { by: 2 }) {
+                sim.holder_act();
+                let touch = sim.out.facts.iter().any(|f| matches!(f, Input::BaseTouched { t, base: 1, holding_ball: true, .. } if *t == sim.t));
+                return (drift, m::hypot(ball.x - bag.x, ball.y - bag.y), touch);
+            }
+            sim.move_fielders();
+            sim.t += DT;
+        }
+        panic!("throw missed, drift {drift}");
+    }
+
+    #[test]
+    fn first_baseman_keeps_his_foot_on_for_a_throw_only_the_stretch_can_reach() {
+        let (drift, reach, touch) = take_wide_throw_at_first(1.95);
+        assert!(drift < BAG_TOUCH_M && touch, "drift {drift}, touch {touch}");
+        assert!(reach > RECEIVE_REACH && reach <= 2.1, "reach {reach}");
+    }
+
+    #[test]
+    fn first_baseman_leaves_for_a_throw_beyond_his_stretch() {
+        let (drift, reach, touch) = take_wide_throw_at_first(3.2);
+        assert!(drift > BAG_TOUCH_M && !touch && reach > 2.1, "drift {drift}, touch {touch}, reach {reach}");
     }
 
     // Codex momentum review #4: a throw aimed at second that passes 1.6 m to the side of the
