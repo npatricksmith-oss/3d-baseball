@@ -28,6 +28,7 @@
 #include "Components/SkyAtmosphereComponent.h"
 #include "Components/SkyLightComponent.h"
 #include "Components/SkeletalMeshComponent.h"
+#include "ProceduralMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/SkeletalMesh.h"
 #include "Engine/DirectionalLight.h"
@@ -49,6 +50,7 @@
 #include "Materials/MaterialExpressionOneMinus.h"
 #include "Materials/MaterialExpressionSaturate.h"
 #include "Materials/MaterialExpressionTextureCoordinate.h"
+#include "Materials/MaterialExpressionVertexColor.h"
 #include "Materials/MaterialExpressionVectorParameter.h"
 #include "HAL/FileManager.h"
 #include "Misc/CommandLine.h"
@@ -205,6 +207,30 @@ namespace
 	}
 }
 
+namespace
+{
+	/** White from the vertex colours, opaque only as far as their alpha: the ball's trail, whose
+	 *  fade is painted along the ribbon. Built in code like the park's materials; null outside
+	 *  the editor build (the trail is then left out). */
+	UMaterialInterface* TrailMaterial()
+	{
+#if WITH_EDITOR
+		UMaterial* M = NewObject<UMaterial>(GetTransientPackage(), NAME_None, RF_Transient);
+		M->BlendMode = BLEND_Translucent;
+		M->SetShadingModel(MSM_Unlit);
+		M->TwoSided = true;
+		UMaterialExpressionVertexColor* Vc = NewObject<UMaterialExpressionVertexColor>(M);
+		M->GetExpressionCollection().AddExpression(Vc);
+		M->GetEditorOnlyData()->EmissiveColor.Connect(0, Vc);
+		M->GetEditorOnlyData()->Opacity.Connect(4, Vc);
+		M->PostEditChange();
+		return M;
+#else
+		return nullptr;
+#endif
+	}
+}
+
 ABbDirector::ABbDirector()
 {
 	PrimaryActorTick.bCanEverTick = true;
@@ -340,8 +366,22 @@ void ABbDirector::BeginPlay()
 		Bodies.Add(Body);
 		Heads.Add(Head);
 	}
-	// The ball larger than life (BallDrawnScale; owner, 2026-11-16).
-	Ball = Shape(Sphere, FVector::ZeroVector, FVector(BallDrawnM), FLinearColor(1.f, 1.f, 0.9f));
+	// The ball at its real size (owner, 2026-12-15).
+	Ball = Shape(Sphere, FVector::ZeroVector, FVector(BallDiameterM), FLinearColor(1.f, 1.f, 0.9f));
+	if (UMaterialInterface* Trail = TrailMaterial())
+	{
+		BallTrail = NewObject<UProceduralMeshComponent>(this);
+		BallTrail->SetupAttachment(RootComponent);
+		BallTrail->SetMobility(EComponentMobility::Movable);
+		BallTrail->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		BallTrail->SetCastShadow(false);
+		BallTrail->SetUsingAbsoluteLocation(true);
+		BallTrail->SetUsingAbsoluteRotation(true);
+		BallTrail->SetUsingAbsoluteScale(true);
+		BallTrail->RegisterComponent();
+		BallTrail->SetWorldTransform(FTransform::Identity);
+		BallTrail->SetMaterial(0, Trail);
+	}
 	// The ball's shadow as a viewer reads it: a dark disc on the ground straight under the
 	// ball (the sun's own shadow of so small a ball is lost at a distance and falls well
 	// to the side of a high fly), its rim faded (BallShadowSoftFrac). Its size follows the
@@ -6012,6 +6052,73 @@ void ABbDirector::UpdateCamera(const BbFrame& Frame, float DeltaSeconds)
 	}
 }
 
+void ABbDirector::UpdateBallTrail(bool bShow, const FVector& BallAt, float Clock)
+{
+	if (!BallTrail)
+	{
+		return;
+	}
+	if (!bShow || (TrailPoints.Num() > 0 && (Clock < TrailPoints.Last().Key - 1e-4f || Clock > TrailPoints.Last().Key + 0.25f)))
+	{
+		TrailPoints.Reset();
+	}
+	if (bShow && (TrailPoints.IsEmpty() || Clock > TrailPoints.Last().Key + 1e-4f))
+	{
+		TrailPoints.Emplace(Clock, BallAt);
+	}
+	while (TrailPoints.Num() > 2 && Clock - TrailPoints[1].Key > BallTrailS)
+	{
+		TrailPoints.RemoveAt(0);
+	}
+	if (!bShow || TrailPoints.Num() < 2)
+	{
+		BallTrail->ClearAllMeshSections();
+		return;
+	}
+	// A ribbon turned to the camera, tapering and fading from the ball back along the path.
+	const FVector Eye = Camera ? Camera->GetActorLocation() : FVector::ZeroVector;
+	TArray<FVector> Verts;
+	TArray<int32> Tris;
+	TArray<FVector> Normals;
+	TArray<FVector2D> Uv;
+	TArray<FLinearColor> Colors;
+	TArray<FProcMeshTangent> Tangents;
+	const int32 N = TrailPoints.Num();
+	for (int32 I = 0; I < N; ++I)
+	{
+		const FVector& P = TrailPoints[I].Value;
+		const FVector Along = (TrailPoints[FMath::Min(I + 1, N - 1)].Value - TrailPoints[FMath::Max(I - 1, 0)].Value).GetSafeNormal();
+		const FVector ToEye = (Eye - P).GetSafeNormal();
+		FVector Side = FVector::CrossProduct(Along, ToEye).GetSafeNormal();
+		if (Side.IsNearlyZero())
+		{
+			Side = FVector::UpVector;
+		}
+		// 0 at the oldest point, 1 at the ball.
+		const float Age = FMath::Clamp((Clock - TrailPoints[I].Key) / BallTrailS, 0.f, 1.f);
+		const float Head = 1.f - Age;
+		const float Width = FMath::Max(100.f * BallTrailWidthM, BallTrailViewShare * FVector::Dist(Eye, P));
+		const FVector Half = Side * (0.5f * Width * Head);
+		Verts.Add(P + Half);
+		Verts.Add(P - Half);
+		Normals.Add(ToEye);
+		Normals.Add(ToEye);
+		Uv.Add(FVector2D(0, Age));
+		Uv.Add(FVector2D(1, Age));
+		const float Alpha = BallTrailAlpha * Head * Head;
+		Colors.Add(FLinearColor(1.f, 1.f, 1.f, Alpha));
+		Colors.Add(FLinearColor(1.f, 1.f, 1.f, Alpha));
+		Tangents.Add(FProcMeshTangent(Along, false));
+		Tangents.Add(FProcMeshTangent(Along, false));
+		if (I > 0)
+		{
+			const int32 A = 2 * (I - 1);
+			Tris.Append({ A, A + 1, A + 2, A + 1, A + 3, A + 2 });
+		}
+	}
+	BallTrail->CreateMeshSection_LinearColor(0, Verts, Tris, Normals, Uv, Colors, Tangents, false);
+}
+
 void ABbDirector::PlaceBallShadow(const BbFrame& Frame, bool bShown)
 {
 	// While held, the timeline ball sits over the fielder's old spot.
@@ -7352,34 +7459,15 @@ void ABbDirector::Tick(float DeltaSeconds)
 				}
 			}
 			Ball->GetStaticMeshComponent()->SetCastShadow(bBallShown && Frame.holder < 0);
-			// The broadcast enlargement would put the leather through the
-			// fingers. Restore physical diameter before the ball reaches a
-			// pocket, then ease out over the first part of free flight.
-			float Flight = bInHand ? 0.f : bReset ? 1.f : FMath::SmoothStep(0.f, 0.12f, PlayTime);
-			if (!bReset && !bInHand)
-			{
-				for (const FThrowNote& N : Throws)
-				{
-					if (PlayTime >= N.ReleaseAt)
-					{
-						Flight = FMath::Min(Flight, FMath::SmoothStep(0.f, 0.12f, PlayTime - N.ReleaseAt));
-					}
-				}
-				for (const FCatchNote& N : Catches)
-				{
-					if (PlayTime <= N.T)
-					{
-						Flight = FMath::Min(Flight, FMath::SmoothStep(0.f, 0.12f, N.T - PlayTime));
-					}
-				}
-				if (PitchEndT >= 0.f && PlayTime <= PitchEndT && Current.Info.contact_s < 0.f)
-				{
-					Flight = FMath::Min(Flight, FMath::SmoothStep(0.f, 0.12f, PitchEndT - PlayTime));
-				}
-			}
-			Ball->SetActorScale3D(FVector(FMath::Lerp(BallRealM, BallDrawnM, Flight)));
+			Ball->SetActorScale3D(FVector(BallDiameterM));
 			Ball->SetActorLocation(BallAt);
 			Ball->SetActorHiddenInGame(!bBallShown);
+			// A trail on the ball in free flight once it is hit, and on a throw between plays: not
+			// on the pitch, and not while a hand has it.
+			{
+				const bool bHit = bReset || (Current.Info.contact_s >= 0.f && PlayTime >= Current.Info.contact_s);
+				UpdateBallTrail(bBallShown && bHit && !bInHand && Frame.holder < 0 && HeldBlend <= 0.f, BallAt, bReset ? ResetTime : PlayTime);
+			}
 			// Through the wind-up the ball is in the pitcher's hand, where his pose has it.
 			for (int32 I = 0; !bReset && PlayTime < 0.f && I < MaxActors && I < FigureState.Num(); ++I)
 			{

@@ -18,6 +18,7 @@ class ASkeletalMeshActor;
 class USkeletalMesh;
 class UAnimSequence;
 class ACameraActor;
+class UProceduralMeshComponent;
 class UStaticMesh;
 class UMaterialInterface;
 
@@ -693,14 +694,27 @@ private:
 	TObjectPtr<AStaticMeshActor> Ball;
 	UPROPERTY()
 	TObjectPtr<AStaticMeshActor> BallShadow;
-	/** Drawn ball diameter is BallDrawnScale times its real 7.5 cm diameter.
-	 *  Engine primitives are 1 m across at scale 1. */
-	static constexpr float BallRealM = 0.075f;
-	static constexpr float BallDrawnScale = 1.5625f;
-	static constexpr float BallDrawnM = BallRealM * BallDrawnScale;
+	/** The ball is drawn at its real size, 7.4 cm across (Nathan, 2026-12-15; it was drawn 1.5625
+	 *  times that, 11.7 cm, and eased down to real size at every hand). Engine primitives are 1 m
+	 *  across at scale 1. */
+	static constexpr float BallDiameterM = 0.074f;
+	/** A thin white trail behind the ball while it is in play after contact and on throws (none
+	 *  on the pitch): the last BallTrailS seconds of its flight, fading to nothing. It is
+	 *  BallTrailWidthM wide at the ball, or BallTrailViewShare of the camera's distance if that is
+	 *  more (far away a real ball is under a pixel), and tapers to a point. */
+	static constexpr float BallTrailS = 0.07f;
+	static constexpr float BallTrailWidthM = 0.035f;
+	static constexpr float BallTrailViewShare = 0.0016f;
+	static constexpr float BallTrailAlpha = 0.85f;
+	UPROPERTY()
+	TObjectPtr<UProceduralMeshComponent> BallTrail;
+	/** Where the ball was drawn at recent clock times (play or reset time), oldest first. */
+	TArray<TPair<float, FVector>> TrailPoints;
+	/** Add this frame's ball and redraw the trail; bShow false clears it. */
+	void UpdateBallTrail(bool bShow, const FVector& BallAt, float Clock);
 	/** Smallest diameter of the ball's ground shadow with the ball on the ground, m: the drawn
 	 *  ball's own size, as the sun's shadow of a ball is. Close to the camera it stays this size. */
-	static constexpr float BallShadowM = BallDrawnM;
+	static constexpr float BallShadowM = BallDiameterM;
 	/** Minimum width of the shadow of a distant ball on the ground, as a share of the view
 	 *  width (about 5.6 px at 1600 px). The ball's height scales this floor
 	 *  (BallShadowLowScale to BallShadowHighScale). */
