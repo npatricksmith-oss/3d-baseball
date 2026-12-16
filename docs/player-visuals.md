@@ -43,6 +43,76 @@ The seven built steps are the figure (§6), kit (§7), delivery and catcher (§8
 - Motions are checked as strips: the same motion photographed at its named moments (as `-BbDiveShots` does for the dive), with the ball in the frame at release and at contact.
 - The ball must stay easy to see against the uniforms, the white ones above all.
 
+### Hands on the bat (BASE 05 lineup)
+
+A batter's hands are the figure's own hand pieces, so they used to stay open and flat on the bat. `HandShape(Side, Curl, true)` in `BbFigure.cpp` is the same hand closed on a bat handle: four fingers wrapped about a cylinder 1.3 x `BatThick` in radius, running along the hand's own Y axis (thumb side toward the barrel), and the thumb crossing under and over the front. Eight steps, like the ball hand, built after it (`UBbFigureShop::BatHandOf`).
+
+`ABbFigure::SetBatHold(knob, tip, low, high)` is called each frame he holds the bat: from `PoseFigure` in his stance, load, swing and follow-through (both hands) and from `PlaceCarriedBat` on the walk up (upper hand, the lower one joining as the bat comes up). `ClearBatHold` runs first every frame, and the hands open when the bat is dropped, when he becomes a runner, and for every other role. After his bones finish, `FitBatHands` turns each closed hand about its wrist so that the handle's axis lies on the bat, rolled so the palm faces the handle from the side the wrist is on, and sets it down on the line (the arm solver's grip point is `GripPastCm` along the forearm). Only the lineup skin does this; fielders, the pitcher's ball hand and the glove hand are untouched. Known cost: where the arm cannot quite reach (full extension at contact) the hand is moved a centimetre or so off the wrist rather than off the bat.
+
+Check: `client/run.sh 20 -BbBaseLineup -RenderOffscreen -BbShots=1 -BbShotStart=1.2 -BbCamAt=0.2/0.75/1.65 -BbCamLook=-0.6/-0.1/1.45` (right-hander, stance) and seed 78 with `-BbCamAt=-0.2/0.75/1.65 -BbCamLook=0.6/-0.1/1.45` (left-hander); contact is at about 1.95-2.1 s (`-BbCamAt=1.0/-0.9/1.5 -BbCamLook=-0.2/0.1/1.0` seed 20, `-BbCamAt=-0.9/-1.2/1.8 -BbCamLook=0.5/0.2/1.1` seed 78). The walk up is the seed 232 check below with `-BbCamAt=-1.8/-3.2/1.3 -BbCamLook=-1.0/0.2/0.9 -BbShotEvery=0.15`.
+
+### BASE 05 lineup smoke test
+
+Run from the repository root on Linux with Unreal 5.8.4 and its mannequin templates.
+Set `UE_ROOT` if the engine lives outside `~/UnrealEngine/5.8.4`. First launch
+imports the shared mesh and builds its LODs. The lineup also builds
+`M_Lineup` from `client/Build/BasePitcher/lineup_material.py`. Check
+`client/Saved/Logs/BaseballClient.log` after each run for material errors,
+`BB_BASE05 missing` or `BB_BASE05 invalid`. Captures in `client/Saved/Shots`
+reuse filenames, so keep each comparison before launching the next run.
+
+1. Compare `client/run.sh 7`, `client/run.sh 7 -BbBasePitcher` and
+   `client/run.sh 7 -BbBaseLineup`. Expect stock figures, BASE on the mound
+   alone, then BASE on the mound, all eight other defenders, the hitter and
+   runners. Watch a hit through the turn to running and a change of sides.
+   Check for a single body per player, a clean bat drop, the runner's helmet,
+   the correct club after the change and stock umpires and benches. Watch
+   for disappearing limbs or lettering when the camera cuts to the field.
+2. Run `client/run.sh 6 -BbBaseLineup -RenderOffscreen -BbFigureShots -ForceRes`.
+   Inspect `figure_7_kit_field`, `figure_8_kit_field_mirrored_back` and
+   `figure_9_kit_bat`. The first baseman (#81) throws left and wears the
+   long mitt on his right. The catcher (#15) throws right and wears the
+   round mitt on his left. Check both again in the mirror. Check readable,
+   distinct numbers, home whites and visiting grays, one cap or helmet,
+   and one pair of hands. The first six pictures are stock references.
+3. Run `bin/swing-viewer.sh 20 -BbBaseLineup` (right-handed) and
+   `bin/swing-viewer.sh 78 -BbBaseLineup` (left-handed). Pause with Space,
+   change cameras with 1–4 and step with Left/Right through the first hit
+   (about 0.40 s after release). Check both hands on the handle, barrel at
+   contact, helmet and bill clear of the face, and guard on the lead shin.
+   Check full swings, takes and checks with
+   `client/run.sh 7 -BbBaseLineup -RenderOffscreen -BbSwingStrip -BbStagingLog`
+   followed immediately by `python3 client/check-swing-strip.py`.
+4. Run the following first-pitch captures. Compare with a second pass
+   omitting `-BbBaseLineup`. Check glove contact, exchange, release and
+   foot placement against the same frames and the `BB_CATCH` and
+   `BB_RELEASE` log lines.
+
+   ```bash
+   client/run.sh 232 -BbBaseLineup -RenderOffscreen -BbStagingLog -BbFielderShots=186:2.10:3.30:0.04:1
+   client/run.sh 232 -BbBaseLineup -RenderOffscreen -BbStagingLog -BbFielderShots=183:3.70:4.36:0.04:1
+   client/run.sh 616 -BbBaseLineup -RenderOffscreen -BbStagingLog -BbDiveShots=1
+   client/run.sh 390 -BbBaseLineup -RenderOffscreen -BbStagingLog -BbFielderShots=182:0:2.00:0.04:1
+   ```
+
+   Seed 232 has a right-handed shortstop picking up at about 2.36 s
+   and a left-handed first baseman stretching for the throw at 4.20 s.
+   Seed 616 shows the left fielder diving. Check the glove through the
+   landing and rise. Seed 390 has a pop foul. Check the crouch, bill-less
+   helmet, chest protector, shin guards and mitt. Only the cage should
+   leave the head, following the hand and then flying free around 1.04 s.
+   Run `client/run.sh 390 -BbBaseLineup` and use R to replay the first
+   pitch. Check that the cage returns to the face before the toss.
+5. Run `client/check-base-pitcher.sh` for the pitcher-only grip, mirror,
+   joints and LOD checks. Compare seeds 7 (right) and 6 (left) with
+   `client/run.sh 7 -BbBaseLineup -RenderOffscreen -BbPitchStrip -BbFullDelivery -BbPitchStripStep=10`
+   and the same command with seed 6. For the left-handed visual baseline,
+   repeat seed 6 with `-BbBasePitcher` in place of `-BbBaseLineup`.
+   Check the held ball, release, glove,
+   follow-through and the single delivery trace against the pitcher-only
+   captures. See the [pitcher baseline](reviews/2026-12-14-pr7-look-check.md)
+   for the existing rear-thigh clearance finding.
+
 ## 5. Proposed by the lead, for the owner to overrule
 
 - **The clubs** (`BbLook::Clubs`). Home: the **Cedar Hollow Larks**, white with navy lettering, number, socks and cap, "LARKS" across the chest. Visitors: the **Stonebridge Colliers**, grey with dark red lettering, number, socks and cap bill under a black cap, "STONEBRIDGE" across the chest. Both invented.
@@ -105,7 +175,7 @@ The batter holds his bat and swings it. `BbMotion::Swing` in `BbPose.{h,cpp}`; t
 
 - **Leaving the bat at home (7855/58 and 6).** A batter who leaves the box on contact releases the bat at the end of the recorded swing, including on a foul he runs out. On ball four he lowers his hands after the call and tosses the bat toward his dugout, about 1.5 m to the side of home. Hit batters retain their previous animation. The swing viewer keeps showing the swing. In game playback the loose bat is scenery. Its center of mass follows a gravity arc from the release pose, the bat levels out, then it skips and slides to rest on the dirt until reset. All times come from the replay clock. Nothing changes the ball, runner or result. Replay saved seed 7855 plays 58, 6 and 9 with `-RenderOffscreen -BbStagingLog -BbBenchSeconds=7`, preserving each log. Pass all three logs to `python3 client/check-bat-drop.py` to check the two drops and a continuing count.
 
-- **Coming up to bat (2026-12-06; owner: "the bat just appears out of nowhere").** The next batter is first seen 5.5 m from the box on the line from his on-deck circle (`BatterEnterM`; he used to appear at the circle and jog) and walks the rest with the bat in his upper batting hand, held 30 cm up from the knob with the barrel ahead of him and down (`CarryGripCm`, `CarryAxis`); the bat follows the hand of the walking clip. On arrival he has at least SetLeadS to settle before the pitch (7855/103). During the blend into his stance or shoulder rest, the bat follows the animated wrist after bone evaluation and his grip slides down to the upper batting grip. The walk is mirrored for his batting side. A batter who ran on a foul ball comes back to the box the same way. Check: `client/run.sh 232 -RenderOffscreen -BbShots=30 -BbShotStart=11.3 -BbShotEvery=0.12 -BbCamAt=-2.2/-5.5/1.4 -BbCamLook=-1.0/0.2/0.9 -BbStagingLog` (the second batter after a ground-out); `BB_BATCARRY` logs the bat four times a second while walking and each frame during the lift. Not built: the on-deck batter himself (nobody stands in the circle), and the retired batter still leaves empty-handed.
+- **Coming up to bat (2026-12-06; owner: "the bat just appears out of nowhere").** The next batter is first seen 5.5 m from the box on the line from his on-deck circle (`BatterEnterM`; he used to appear at the circle and jog) and walks the rest with the bat in his upper batting hand, held 16 cm up from the knob with the barrel ahead of him and down (`CarryGripCm`, `CarryAxis`); the hand is closed round the handle (see "Hands on the bat" below) and the bat follows the hand of the walking clip, passing through the closed fist, not through the wrist. On arrival he has at least SetLeadS to settle before the pitch (7855/103). During the blend into his stance or shoulder rest, the bat follows the animated wrist after bone evaluation and his grip slides down to the upper batting grip. The walk is mirrored for his batting side. A batter who ran on a foul ball comes back to the box the same way. Check: `client/run.sh 232 -RenderOffscreen -BbShots=30 -BbShotStart=11.3 -BbShotEvery=0.12 -BbCamAt=-2.2/-5.5/1.4 -BbCamLook=-1.0/0.2/0.9 -BbStagingLog` (the second batter after a ground-out); `BB_BATCARRY` logs the bat four times a second while walking and each frame during the lift. Not built: the on-deck batter himself (nobody stands in the circle), and the retired batter still leaves empty-handed.
 
 ## 10. Step 5 as built (2026-11-16): throws and catches in the field
 

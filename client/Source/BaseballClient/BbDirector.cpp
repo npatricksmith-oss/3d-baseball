@@ -4143,7 +4143,11 @@ void ABbDirector::PlaceCarriedBat(int32 Slot)
 	}
 	const FTransform Body = Figures[Slot]->GetActorTransform();
 	const FVector Down = Body.TransformVector(CarryAxis).GetSafeNormal();
-	const FVector Wrist = Figures[Slot]->GetSkeletalMeshComponent()->GetSocketLocation(TEXT("hand_r"));
+	USkeletalMeshComponent* Skin = Figures[Slot]->GetSkeletalMeshComponent();
+	const FVector Wrist = Skin->GetSocketLocation(TEXT("hand_r"));
+	// The handle lies across the closed hand, where the arm solver puts the grip: a
+	// GripPastCm along the forearm from the wrist (the bat used to pass through the wrist).
+	const FVector Forearm = (Wrist - Skin->GetSocketLocation(TEXT("lowerarm_r"))).GetSafeNormal();
 	FVector Axis = Down;
 	if (CarryLift > 0.0)
 	{
@@ -4151,8 +4155,15 @@ void ABbDirector::PlaceCarriedBat(int32 Slot)
 		Axis = FQuat::Slerp(FQuat::Identity, Raise, CarryLift).RotateVector(Down);
 	}
 	const double Grip = FMath::Lerp(CarryGripCm, BbMotion::GripHighCm * FMath::Abs(Body.GetScale3D().Z), CarryLift);
-	const FVector Knob = Wrist + CarryGripOffset * CarryLift - Axis * Grip;
+	const FVector HandAt = FMath::Lerp(Wrist + Forearm * (BbMotion::GripPastCm * FMath::Abs(Body.GetScale3D().Z)), Wrist + CarryGripOffset, CarryLift);
+	const FVector Knob = HandAt - Axis * Grip;
 	PlaceBat(Knob, Knob + Axis * BatLenCm);
+	if (ABbFigure* Carrier = Cast<ABbFigure>(Figures[Slot]))
+	{
+		// His upper hand closes on the handle; the lower one joins it as the bat comes up.
+		Carrier->SetBatHold(Knob, Knob + Axis * BatLenCm, FMath::SmoothStep(0.55f, 0.95f, (float)CarryLift), 1.f);
+		Carrier->FitBatHands();
+	}
 	if (bStagingLog && (CarryLift > 0.0 || FMath::Fmod(ResetTime, 0.25f) < GetWorld()->GetDeltaSeconds()))
 	{
 		UE_LOG(LogBb, Display, TEXT("BB_BATCARRY agent=0x%03x reset_t=%.3f lift=%.3f knob=(%.1f, %.1f, %.1f) tip_z=%.1f cm"),
@@ -4185,10 +4196,12 @@ void ABbDirector::ArrangeFigureShot(int32 Step)
 		const BbPlayer& P = ShotPlayers[bKitBat ? I : bKitField ? 9 + I : bTurn ? 9 : (Step % 2) * 9 + I];
 		if (ABbFigure* Dressed = FigureShop ? Cast<ABbFigure>(F) : nullptr)
 		{
-			Dressed->SetBasePitcher(false);
 			Dressed->Dress(&P, P.side);
 			Dressed->SetMirror(Step == 5 || Step == 7);
 			Dressed->SetRole(bKitBat ? EBbRole::Hitter : !bKitField ? EBbRole::Plain : P.position == 2 ? EBbRole::Catcher : P.position == 3 ? EBbRole::FirstBaseman : EBbRole::Fielder);
+			// The kit rows exercise the same equipment as the game. The pitcher-only
+			// baseline historically shows the stock figures throughout this gallery.
+			Dressed->SetBaseModel((bKitField || bKitBat) ? EBbBaseModel::Lineup : EBbBaseModel::Legacy);
 		}
 		const double Y = Y0 + Gap * I;
 		const float Yaw = bTurn ? -90.f + 45.f * I : (Step == 2 || Step == 3 || Step == 7 ? 90.f : -90.f);
@@ -4593,9 +4606,10 @@ void ABbDirector::PoseFigure(int32 Slot, const BbActor& A, const BbFrame& Frame,
 		}
 		Dressed->Dress(Sim ? Sim->Player(A.agent) : nullptr, A.agent >> 8);
 		Dressed->SetMirror(bMirror);
-		Dressed->SetBasePitcher(bFielder && Position == 1);
 		Dressed->SetRole(!bFielder ? (St.Motion == 3 ? EBbRole::Hitter : EBbRole::Batter)
 				: Position == 2 ? EBbRole::Catcher : Position == 3 ? EBbRole::FirstBaseman : EBbRole::Fielder);
+		Dressed->SetBaseModel(bFielder && Position == 1 ? EBbBaseModel::Pitcher : EBbBaseModel::Lineup);
+		Dressed->ClearBatHold();
 	}
 	else
 	{
@@ -5168,6 +5182,12 @@ void ABbDirector::PoseFigure(int32 Slot, const BbActor& A, const BbFrame& Frame,
 				}
 				BatHolder = A.agent;
 				bBatHeld = true;
+				// Both hands close round the handle until the bat is dropped. (Carrying it up to
+				// the plate, PlaceCarriedBat sets his hands.)
+				if (Dressed && !(In.bToPlate && MotionShown < 1.f) && !(!bReset && Bn.DropT >= 0.f && PlayTime >= Bn.DropT))
+				{
+					Dressed->SetBatHold(BatKnob, BatTip, 1.f, 1.f);
+				}
 				BbMotion::FSwingIn Sw;
 				Sw.Style = Bn.Style;
 				Sw.Knob = Own.InverseTransformPosition(BatKnob);

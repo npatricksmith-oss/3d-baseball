@@ -985,11 +985,13 @@ mod tests {
             for id in l.lineups[c].order.iter().chain(&l.farm.lineups[c].order).filter(|id| !l.people[*id].player.role.is_pitcher()) {
                 assert!(shares[id] > 0.9, "regular {id}: {}", shares[id]);
             }
-            let bench = club.iter().filter(|id| !l.people[*id].player.role.is_pitcher() && !l.lineups[c].order.contains(id) && !l.farm.lineups[c].order.contains(id));
+            let bench: Vec<&PlayerId> = club.iter().filter(|id| !l.people[*id].player.role.is_pitcher() && !l.lineups[c].order.contains(id) && !l.farm.lineups[c].order.contains(id)).collect();
+            assert!(!bench.is_empty());
             let mut partial = false;
             for id in bench {
                 let pa = [&l.stats, &l.farm.stats].iter().filter_map(|stats| stats.bat.get(id)).map(|line| line.pa as f64).sum::<f64>();
-                assert_eq!(shares[id], (pa / 12.0).min(1.0), "bench hitter {id} with {pa} PA");
+                let want = (pa / 12.0).min(1.0);
+                assert!((shares[id] - want).abs() < 1e-9, "bench hitter {id} with {pa} PA: {} vs {want}", shares[id]);
                 partial |= shares[id] < 0.9;
             }
             assert!(partial, "expected a bench hitter with limited playing time on club {c}");

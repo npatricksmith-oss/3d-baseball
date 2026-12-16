@@ -1,0 +1,38 @@
+# 3D Baseball for Three.js
+
+A standalone WebGL replay client. The Rust simulation in ../sim generates the plays.
+The client has no Unreal build, runtime or asset dependencies.
+
+## Run
+
+Use Node 22.12+ and stable Rust with Cargo. From this directory run
+
+```sh
+npm ci
+npm run dev
+```
+
+Open the Vite URL in a WebGL 2 browser. Select a play or camera, drag the time
+slider to pause and scrub, or use the speed menu for slow motion.
+
+- `npm test` exports a reel and tests track sampling.
+- `npm run build` exports a reel and produces a static site in dist/.
+- For another game, run `npm run export -- 10701` followed by `npx vite`.
+  The dev, build and test scripts regenerate seed 1.
+
+## Data flow and scope
+
+The three_replay example in bb_game steps a recorded Game and reads the engine's
+encoded BBTL timelines. It writes the first six in-play pitches and the park to
+public/replay.json. This generated file is ignored by Git. Once exported, playback
+runs entirely in the browser. Rust still owns physics, player decisions and rules.
+
+Times are seconds relative to release. All geometry uses the simulation's metres,
+with X toward the first-base side, Y toward center and Z up. A single rotation
+maps the field into Three.js. The client samples ball position and velocity with
+cubic Hermite interpolation, linearly interpolates player roots and bat knobs,
+and interpolates bat orientation with quaternion slerp.
+
+This first pass uses simplified park geometry, procedural player poses and an
+enlarged ball with a short trail. It does not include live game control, delivery
+animation before release, detailed fielding poses, crowds, audio or league UI.
