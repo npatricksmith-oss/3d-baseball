@@ -233,3 +233,4 @@ Game seed 7855, played on the build of 2026-12-08 (`19cb21b8`).
 - [ ] Turn off the ball's trail when the catcher throws the ball back to the pitcher. *The thin white trail (owner, 2026-12-15: in play after contact and on throws, never on the pitch; `BallTrail` in `client/Source/BaseballClient/BbDirector.cpp`) should not show on the return throw either.*
 - [ ] The on-deck hitter stays in the on-deck circle until it is his turn, then walks from the circle to the plate.
 - [ ] A batter who strikes out does not run back to the dugout. He walks away slowly with the bat in his hand.
+- [ ] Hit by pitch: the ball reacts realistically when it hits the batter (glances or drops off him by where it struck), and so does the batter (flinches, turns away, reacts to the hit).
