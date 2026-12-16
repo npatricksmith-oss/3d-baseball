@@ -777,13 +777,13 @@ private:
 	uint16 BatHolder = 0xFFFF;
 	/** The batter on his way to the plate between pitches brings his bat (owner, 2026-12-05:
 	 *  "the bat just appears out of nowhere"): the figure carrying it this frame, or -1. He
-	 *  has it in his upper batting hand, CarryGripCm up from the knob, the barrel ahead of him
+	 *  has it closed in his upper batting hand, CarryGripCm up from the knob, the barrel ahead of him
 	 *  and down (CarryAxis, his own frame: +Y the way he faces, +X his left). */
 	int32 BatCarrier = -1;
 	double CarryLift = 0.0;
 	FVector CarryGripOffset = FVector::ZeroVector;
 	void PlaceCarriedBat(int32 Slot);
-	static constexpr double CarryGripCm = 30.0;
+	static constexpr double CarryGripCm = 16.0;
 	static inline const FVector CarryAxis = FVector(-0.10, 0.80, -0.59);
 	/** Batter kinematic phase scalars (FSwingIn) and eased eye target. */
 	float BatSwingW = 0.f, BatLoad = 0.f, BatLift = 0.f, BatStride = 0.f, BatPlant = 0.f, BatEarlyOpen = 0.f, BatFollow = 0.f, BatRock = 0.f, BatRest = 1.f;

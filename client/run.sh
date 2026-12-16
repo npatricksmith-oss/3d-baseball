@@ -1,6 +1,7 @@
 #!/bin/bash
 # Build the sim library and the client, then play a game in a window.
 #   client/run.sh [seed] [extra UnrealEditor arguments]
+# -BbBasePitcher for the mound only, -BbBaseLineup for all active players.
 # Unattended checks: add -RenderOffscreen and -BbShots=6 (screenshots to client/Saved/Shots,
 # then quit) or -BbBenchSeconds=60 (log frame rate and memory as BB_RESULT, then quit).
 set -euo pipefail
@@ -17,7 +18,7 @@ fi
 "$UE/Engine/Build/BatchFiles/Linux/Build.sh" BaseballClientEditor Linux Development -project="$HERE/BaseballClient.uproject"
 # Optional BASE 05. Author the native skeletal asset only on first use or change.
 for arg in "$@"; do
-  if [[ "$arg" == -BbBasePitcher ]]; then
+  if [[ "$arg" == -BbBasePitcher || "$arg" == -BbBaseLineup ]]; then
     SRC="$HERE/Build/BasePitcher"
     DST="$HERE/Content/BasePitcher"
     if [[ ! -f "$DST/BASE05.uasset" || ! -f "$DST/M_Larks.uasset" || ! -f "$DST/Larks.uasset" ||
@@ -27,6 +28,13 @@ for arg in "$@"; do
         -run=pythonscript -script="$SRC/import_base.py" -EnablePlugins=PythonScriptPlugin,EditorScriptingUtilities \
         -unattended -nosplash -NullRHI -NoSound -NoP4 -ExecCmds="Interchange.FeatureFlags.Import.FBX 0"
       test -s "$DST/BASE05.uasset" && test -s "$DST/Larks.uasset" && test -s "$DST/M_Larks.uasset" || exit 1
+    fi
+    if [[ "$arg" == -BbBaseLineup && ( ! -s "$DST/M_Lineup.uasset" ||
+          "$SRC/lineup_material.py" -nt "$DST/M_Lineup.uasset" ) ]]; then
+      "$UE/Engine/Binaries/Linux/UnrealEditor" "$HERE/BaseballClient.uproject" \
+        -run=pythonscript -script="$SRC/lineup_material.py" -EnablePlugins=PythonScriptPlugin,EditorScriptingUtilities \
+        -unattended -nosplash -NullRHI -NoSound -NoP4
+      test -s "$DST/M_Lineup.uasset" || exit 1
     fi
   fi
 done
