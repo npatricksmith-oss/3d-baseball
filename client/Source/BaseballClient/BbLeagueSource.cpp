@@ -26,9 +26,10 @@ TSharedPtr<FJsonObject> FBbLeagueSource::Open(const FString& Path, int32 Viewer)
 	auto Version = reinterpret_cast<decltype(&bb_abi_version)>(Sym(TEXT("bb_abi_version")));
 	auto Read = reinterpret_cast<decltype(&bb_league_open)>(Sym(TEXT("bb_league_open")));
 	ReadBox = reinterpret_cast<decltype(ReadBox)>(Sym(TEXT("bb_league_box")));
+	ReadPlayer = reinterpret_cast<decltype(ReadPlayer)>(Sym(TEXT("bb_league_player")));
 	Close = reinterpret_cast<decltype(Close)>(Sym(TEXT("bb_league_close")));
 	Free = reinterpret_cast<decltype(Free)>(Sym(TEXT("bb_blob_free")));
-	if (!Version || Version() != BB_ABI_VERSION || !Read || !ReadBox || !Close || !Free)
+	if (!Version || Version() != BB_ABI_VERSION || !Read || !ReadBox || !ReadPlayer || !Close || !Free)
 	{
 		return LeagueError(TEXT("Rebuild bb_ffi and the client from the same checkout."));
 	}
@@ -43,6 +44,14 @@ TSharedPtr<FJsonObject> FBbLeagueSource::Box(uint32 Id)
 	uint8* Bytes = nullptr;
 	size_t Size = 0;
 	ReadBox(Handle, Id, &Bytes, &Size);
+	return Decode(Bytes, Size);
+}
+
+TSharedPtr<FJsonObject> FBbLeagueSource::PlayerStats(uint32 Id)
+{
+	uint8* Bytes = nullptr;
+	size_t Size = 0;
+	ReadPlayer(Handle, Id, &Bytes, &Size);
 	return Decode(Bytes, Size);
 }
 

@@ -20,12 +20,12 @@ The links below are screenshots. Each filename without `.png` also works as the 
 | Area | Screens |
 | --- | --- |
 | Club | [Hub](hub.png), [active lineup](roster.png), [farm](farm.png), [free agents](free-agents.png), [standings](standings.png) |
-| Stats | [Batting](stats.png), [pitching](pitching.png), [fielding](fielding.png) |
+| Stats | [Batting](stats.png), [pitching](pitching.png), [fielding](fielding.png), [advanced batting](advanced-batting.png) (OPS+, wRC+, WAR), [advanced pitching](advanced-pitching.png) (ERA+, FIP, WAR), [clubs](club-stats.png) (team OPS+, ERA+, WAR) |
 | Leaders | [Batting](leaders.png), [pitching](pitching-leaders.png), [measured grades](physical.png) |
-| Details | [Player](player.png), [schedule](schedule.png), [box score](box.png), [contracts](contracts.png) |
+| Details | [Player](player.png), [his seasons](player-seasons.png) and [splits](player-splits.png), [schedule](schedule.png), [box score](box.png), [contracts](contracts.png) |
 | History | [Awards](history.png), [champions](champions.png), [records](records.png), [Hall of Fame](hall.png), [league news](news.png), [club news](club-news.png) |
 
-The player shortcut opens the leadoff hitter. The box shortcut opens the latest completed big-league game. To recapture all 21 views, run `client/league.sh hub -BbLeagueShots -RenderOffscreen -ForceRes -unattended -NoSound`. Unreal writes PNGs to `client/Saved/LeagueShots/` and exits.
+The player shortcut opens the leadoff hitter. The box shortcut opens the latest completed big-league game. To recapture all 26 views, run `client/league.sh hub -BbLeagueShots -RenderOffscreen -ForceRes -unattended -NoSound`. Unreal writes PNGs to `client/Saved/LeagueShots/` and exits.
 
 For a navigation check on the sample, run `client/league.sh roster -BbLeagueCheck -RenderOffscreen -unattended -NoSound`. The development build clicks through paging, a farm player's card, a club change, column sorting, a team filter and the latest box score. Look for `BB_LEAGUE_CHECK passed` and exit status zero. A new league without finals opens the empty results list when asked for a box score.
 
@@ -37,4 +37,11 @@ For a navigation check on the sample, run `client/league.sh roster -BbLeagueChec
 
 ## Adding statistics
 
-PR #28 added the [statistics engine](../../stats-engine-spec.md) during B9. The spectator skips the cache repair step, which requires writes. The current stat book is rebuilt from logs, and awards and history come from the sealed rows. Extend `league.rs::stats` with numeric fields from the current book. Add columns or another table sharing the batting or pitching line in [BbLeagueStats.h](../../../client/Source/BaseballClient/BbLeagueStats.h). Register precision in `Decimals`. A split can use another line key. Update `FBbOffice::Leaders` for new ranking and qualification rules. OPS+, ERA+, WAR and splits are pending in Unreal. RA9 counts all runs. Rates on the leaderboards use the CLI thresholds of 3.1 plate appearances or one inning per team game.
+PR #28 added the [statistics engine](../../stats-engine-spec.md) during B9. The spectator skips the cache repair step, which requires writes. The current stat book is rebuilt from logs, and awards and history come from the sealed rows. Extend `league.rs::stats` with numeric fields from the current book. Add columns or another table sharing the batting or pitching line in [BbLeagueStats.h](../../../client/Source/BaseballClient/BbLeagueStats.h). Register precision in `Decimals`. A split can use another line key. Update `FBbOffice::Leaders` for new ranking and qualification rules. OPS+, ERA+, WAR and splits are on the screens (see below). RA9 counts all runs. Rates on the leaderboards use the CLI thresholds of 3.1 plate appearances or one inning per team game.
+
+## The advanced numbers (stats engine on the screens)
+
+- **Stats tab:** *Adv. batting* (OPS+, wRC+, wOBA, ISO, BABIP, K%, BB%, wRAA, BsR, exit speed, hard-hit %, WAR), *Adv. pitching* (ERA, ERA+, FIP, WHIP, K/9, BB/9, HR/9, K%, BB%, opponents' average, WAR) and *Clubs* (one row per club: runs, OPS+, wRC+, ERA, ERA+, FIP, DER, hitters' WAR, pitchers' WAR and the total). Season, Farm and Playoffs work as before. A column where the lowest is best (ERA, FIP, WHIP) sorts low to high first. An ERA+ of "inf" is a pitcher with no earned run.
+- **Player card:** the Ratings tab gains a "SEASON +" line. **Seasons** lists each season and the career (a season split across two clubs has a row for each and one for both). **Splits** lists this season home and away, against left and right, bases empty, men on, scoring position, with two out, late and close. The card reads these through `bb_league_player` (new in `bb_ffi.h`, same read-only handle) the first time a tab is opened.
+- **Where the numbers come from:** `sim/crates/bb_ffi/src/league_stats.rs` takes them from the stats engine (`bb_league::statbook`), and `league.rs` merges them into each player's `season`, `farm` and `post` lines as `batAdv` and `pitAdv`, and into each club as `stats`. The client does no baseball arithmetic. The test `the_screens_show_the_stats_engines_numbers` checks them against the engine.
+- **Read-only open:** `Save::open_read_only` now gives the league its finished seasons' statistics (from the cache when it checks, otherwise made again in memory) so a career page has every season. It still writes nothing (test `a_read_only_open_has_the_finished_seasons_and_writes_nothing`).

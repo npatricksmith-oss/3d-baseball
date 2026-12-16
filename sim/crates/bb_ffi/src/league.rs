@@ -17,7 +17,14 @@ use std::{
     ptr,
 };
 
-pub struct BbLeague(Save);
+use crate::league_stats;
+
+/// The open save and the league read from it. The league keeps the statistics engine's books
+/// (derived from the game logs when the save was opened), which a player's page reads.
+pub struct BbLeague {
+    save: Save,
+    league: League,
+}
 
 fn stats(s: &Stats, id: u32, games: u32) -> Value {
     // Use the same rate qualifications as sim-cli league status. Retain raw precision
@@ -39,6 +46,14 @@ fn stats(s: &Stats, id: u32, games: u32) -> Value {
     lines
 }
 
+/// The engine's advanced lines (`batAdv`, `pitAdv`) beside the league's own season lines.
+fn merged(mut lines: Value, adv: Value) -> Value {
+    if let (Some(into), Value::Object(from)) = (lines.as_object_mut(), adv) {
+        into.extend(from);
+    }
+    lines
+}
+
 fn lineup_slot(line: &Lineup, id: u32) -> String {
     if let Some(i) = line.order.iter().position(|&p| p == id) {
         let pos = line
@@ -56,6 +71,7 @@ fn lineup_slot(line: &Lineup, id: u32) -> String {
 
 fn players(l: &League, viewer: TeamId) -> Vec<Value> {
     let lens = l.lens();
+    let books = league_stats::books(l);
     let games = l
         .records
         .iter()
@@ -91,6 +107,7 @@ fn players(l: &League, viewer: TeamId) -> Vec<Value> {
                 json!({"name":a.name(),"now":lens.reading(viewer,id,a).show(),"peak":lens.potential(viewer,id,a).show()})
             }).collect();
             let deal = l.books.contracts.get(&id);
+            let [season_adv, farm_adv, post_adv] = league_stats::player_periods(&books, id);
             let hands = format!(
                 "{}/{}",
                 &format!("{:?}", p.bats)[..1],
@@ -103,7 +120,8 @@ fn players(l: &League, viewer: TeamId) -> Vec<Value> {
                 "grades":grades,"salary":deal.map_or(0,|c|c.salary),"first":deal.map_or(0,|c|c.first),
                 "last":deal.map_or(0,|c|c.last()),"rookie":deal.is_some_and(|c|c.rookie),
                 "unclocked":deal.is_some_and(|c|c.unclocked()),"ask":l.books.asks.get(&id).copied().unwrap_or_default(),
-                "season":stats(&l.stats,id,games),"farm":stats(&l.farm.stats,id,farm_games),"post":stats(&l.post,id,0)
+                "season":merged(stats(&l.stats,id,games),season_adv),"farm":merged(stats(&l.farm.stats,id,farm_games),farm_adv),
+                "post":merged(stats(&l.post,id,0),post_adv)
             }));
         }
     }
@@ -141,6 +159,7 @@ fn schedule(l: &League) -> Vec<Value> {
 
 fn snapshot(l: &League, viewer: TeamId) -> Value {
     let mut teams = vec![Value::Null; l.teams.len()];
+    let books = league_stats::books(l);
     for (lg, dv, order) in l.standings() {
         let division = if l.games_each == 162 && l.teams.len() == 30 {
             format!(
@@ -164,7 +183,8 @@ fn snapshot(l: &League, viewer: TeamId) -> Value {
                 "dead":l.books.dead.get(&(t,l.season)).copied().unwrap_or_default(),
                 "starter":l.name_of(l.lineups[i].starter(l.turn[i] as usize)),
                 "farmWins":l.farm.records[i].w,"farmLosses":l.farm.records[i].l,
-                "mode":l.gms[i].mode.name(),"news":l.news(Some(t))});
+                "mode":l.gms[i].mode.name(),"news":l.news(Some(t)),
+                "stats":league_stats::team_periods(l,&books,t)});
         }
     }
     let awards: Vec<_> = l
@@ -268,7 +288,7 @@ pub unsafe extern "C" fn bb_league_open(
         // Even a fog-off research save must not expose hidden attributes to this UI.
         league.fog.on = true;
         let doc = snapshot(&league, viewer);
-        Ok((Box::into_raw(Box::new(BbLeague(save))), doc))
+        Ok((Box::into_raw(Box::new(BbLeague { save, league })), doc))
     };
     unsafe { query(out, len, read) }
 }
@@ -287,10 +307,37 @@ pub unsafe extern "C" fn bb_league_box(
     };
     let read = || {
         handle
-            .0
+            .save
             .box_score(game)
             .map(|b| (1, box_view(&b)))
             .map_err(|e| e.to_string())
+    };
+    unsafe { query(out, len, read) }
+}
+
+/// One player's statistics page: his seasons, his career and the splits of this season (the
+/// engine's `stat_player`). Returns 1 and the page, or 0 and `{"error":..}`.
+///
+/// # Safety
+/// Use a live, exclusively accessed handle and writable outputs.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn bb_league_player(
+    handle: *mut BbLeague,
+    player: u32,
+    out: *mut *mut u8,
+    len: *mut usize,
+) -> i32 {
+    let Some(handle) = (unsafe { handle.as_mut() }) else {
+        return 0;
+    };
+    let read = || {
+        if !handle.league.clubs.iter().chain([&handle.league.free_agents]).any(|ids| ids.contains(&player))
+            && !handle.league.people.contains_key(&player)
+            && !handle.league.alumni.contains_key(&player)
+        {
+            return Err(format!("No player {player} in this league"));
+        }
+        Ok((1, league_stats::player_page(&handle.league, player)))
     };
     unsafe { query(out, len, read) }
 }
@@ -387,6 +434,110 @@ mod tests {
         assert_eq!(fs::read(&file).unwrap(), before);
         Save::open(&file).unwrap().0.close().unwrap();
         fs::remove_file(file).unwrap();
+    }
+
+    /// The stats engine's numbers on the screens are the engine's own: each player's OPS+, ERA+
+    /// and WAR in the snapshot equal `statbook`'s; a club's WAR is the sum of its players'; a
+    /// player's page has his seasons, his career and splits that add up to his total.
+    #[test]
+    fn the_screens_show_the_stats_engines_numbers() {
+        use bb_league::statbook::{Level, bat_value, pit_value};
+        let file = std::env::temp_dir().join(format!("bb-ffi-stats-{}.bbl", std::process::id()));
+        let path = CString::new(file.to_str().unwrap()).unwrap();
+        let mut l = League::new(6, 2, 4).unwrap();
+        let mut db = Save::create(&file, &l).unwrap();
+        for _ in 0..4 {
+            assert!(db.advance_day(&mut l, 2).unwrap());
+        }
+        db.close().unwrap();
+        let book = l.stat_book(l.season, Level::Big).unwrap();
+        let c = book.constants();
+        let (mut bytes, mut n) = (ptr::null_mut(), 0);
+        unsafe {
+            let handle = bb_league_open(path.as_ptr(), 1, &mut bytes, &mut n);
+            let doc = take(bytes, n);
+            assert!(!handle.is_null(), "{doc}");
+            let (mut batters, mut pitchers, mut war_sum) = (0, 0, 0.0);
+            let mut one_batter = None;
+            for p in doc["players"].as_array().unwrap() {
+                let id = p["id"].as_u64().unwrap() as u32;
+                let adv = &p["season"];
+                let b = book.player_bat(id);
+                match adv.get("batAdv") {
+                    Some(a) => {
+                        batters += 1;
+                        assert!(b.pa > 0);
+                        for (shown, key) in [("OPS+", "ops+"), ("wRC+", "wrc+"), ("WAR", "war")] {
+                            let want = bat_value(key, &b, &book.player_fld(id), &c);
+                            assert!((a[shown].as_f64().unwrap() - want).abs() < 1e-9, "{shown} of {id}");
+                        }
+                        assert_eq!(a["PA"], b.pa);
+                        war_sum += a["WAR"].as_f64().unwrap();
+                        one_batter.get_or_insert(id);
+                    }
+                    None => assert_eq!(b.pa, 0, "a hitter without advanced numbers: {id}"),
+                }
+                let pl = book.player_pit(id);
+                match adv.get("pitAdv") {
+                    Some(a) => {
+                        pitchers += 1;
+                        assert_eq!(a["IP"], rates_text(pl.outs));
+                        for (shown, key) in [("ERA", "era"), ("FIP", "fip"), ("WAR", "pwar")] {
+                            let want = pit_value(key, &pl, &c);
+                            match &a[shown] {
+                                Value::String(s) => assert_eq!(s, "inf"),
+                                Value::Number(x) => assert!((x.as_f64().unwrap() - want).abs() < 1e-9, "{shown} of {id}"),
+                                other => assert!(want.is_nan(), "{shown} {other} of {id}"),
+                            }
+                        }
+                        war_sum += a["WAR"].as_f64().unwrap();
+                    }
+                    None => assert_eq!(pl.bf, 0),
+                }
+            }
+            assert!(batters > 20 && pitchers > 5, "{batters} batters, {pitchers} pitchers");
+            // Each club's WAR is its hitters' and pitchers' added up; the clubs add up to the players.
+            let clubs: f64 = doc["teams"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|t| {
+                    let s = &t["stats"]["season"];
+                    assert_eq!(s["G"], book.team_games[&(t["id"].as_u64().unwrap() as u16)]);
+                    let (b, p) = (s["bWAR"].as_f64().unwrap(), s["pWAR"].as_f64().unwrap());
+                    assert!((s["WAR"].as_f64().unwrap() - (b + p)).abs() < 1e-9);
+                    assert!(s["OPS+"].as_f64().unwrap() > 0.0 && s.get("ERA+").is_some());
+                    s["WAR"].as_f64().unwrap()
+                })
+                .sum();
+            assert!((clubs - war_sum).abs() < 1e-6, "clubs {clubs} players {war_sum}");
+            // A club's runs scored in the table are the scorer's.
+            assert_eq!(doc["teams"][0]["stats"]["season"]["R"], book.team_bat(0).r);
+            // The card's page.
+            let id = one_batter.unwrap();
+            assert_eq!(bb_league_player(handle, id, &mut bytes, &mut n), 1);
+            let page = take(bytes, n);
+            assert_eq!(page["id"], id);
+            let want = l.stat_player(id);
+            let rows = page["rows"].as_array().unwrap();
+            assert!((rows[0]["bat"]["OPS+"].as_f64().unwrap() - want.rows[0].adjusted.ops_plus).abs() < 1e-9);
+            assert!((rows[0]["bat"]["WAR"].as_f64().unwrap() - want.rows[0].war.war).abs() < 1e-9);
+            assert_eq!(page["career"][0]["bat"]["PA"], want.career[0].bat.pa);
+            let splits = page["splits"].as_array().unwrap();
+            let pa = |name: &str| splits.iter().find(|s| s["name"] == name).map_or(0, |s| s["bat"]["PA"].as_u64().unwrap_or(0));
+            assert_eq!(pa("home") + pa("away"), u64::from(book.player_bat(id).pa));
+            assert!(splits.iter().any(|s| s["name"] == "vs left") && splits.iter().any(|s| s["name"] == "vs right"));
+            // No such player, no handle.
+            assert_eq!(bb_league_player(handle, 999_999, &mut bytes, &mut n), 0);
+            assert!(take(bytes, n)["error"].is_string());
+            assert_eq!(bb_league_player(ptr::null_mut(), id, &mut bytes, &mut n), 0);
+            bb_league_close(handle);
+        }
+        fs::remove_file(file).unwrap();
+    }
+
+    fn rates_text(outs: u32) -> String {
+        bb_stats::rates::innings_text(outs)
     }
 
     #[test]

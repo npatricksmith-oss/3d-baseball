@@ -12,11 +12,13 @@ public:
 	~FBbLeagueSource();
 	TSharedPtr<FJsonObject> Open(const FString& Path, int32 Viewer);
 	TSharedPtr<FJsonObject> Box(uint32 Id);
+	TSharedPtr<FJsonObject> PlayerStats(uint32 Id);
 
 private:
 	void* Library = nullptr;
 	BbLeague* Handle = nullptr;
 	decltype(&bb_league_box) ReadBox = nullptr;
+	decltype(&bb_league_player) ReadPlayer = nullptr;
 	decltype(&bb_blob_free) Free = nullptr;
 	decltype(&bb_league_close) Close = nullptr;
 	TSharedPtr<FJsonObject> Decode(uint8* Bytes, size_t Size);

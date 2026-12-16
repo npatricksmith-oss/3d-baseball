@@ -162,6 +162,7 @@ struct Route { FString Slug, Tab; int View=0; };
 static const TArray<Route> Routes={
 	{"hub","Hub"},{"roster","Roster"},{"farm","Roster",1},{"free-agents","Roster",2},
 	{"standings","Standings"},{"stats","Stats"},{"pitching","Stats",1},{"fielding","Stats",2},
+	{"advanced-batting","Stats",3},{"advanced-pitching","Stats",4},{"club-stats","Stats",5},{"player-seasons","Roster"},{"player-splits","Roster"},
 	{"leaders","Leaders"},{"pitching-leaders","Leaders",1},{"physical","Leaders",2},{"player","Roster"},
 	{"schedule","Schedule"},{"box","Schedule"},{"contracts","Contracts"},{"history","History"},
 	{"champions","History",1},{"records","History",2},{"hall","History",3},{"news","History",4},{"club-news","History",5}
@@ -184,10 +185,11 @@ private:
 	TSharedRef<SBox> Content = SNew(SBox);
 	TSharedRef<FBbLeagueSource> Source = MakeShared<FBbLeagueSource>();
 	TFuture<Obj> Pending;
-	Obj Data, Player, Game, Box;
+	Obj Data, Player, Game, Box, PlayerPage;
 	List Teams, Players, Games;
 	FString Screen = TEXT("Hub");
-	int Club=0, Page=0, ReturnPage=0, Pages=1, View=0, Level=0;
+	int Club=0, Page=0, ReturnPage=0, Pages=1, View=0, Level=0, CardView=0;
+	bool PagePending=false;
 	bool ClubOnly=false;
 	FString SortKey;
 	bool Ascending=false;
@@ -210,6 +212,9 @@ private:
 	void SwitchClub(int Delta);
 	void ShowPlayer(Obj P);
 	void ShowBox(Obj G);
+	void SetCardView(int NewView);
+	void ClubStats(Stack V);
+	void CardStats(Stack V);
 	void Refresh();
 	void Message(const FString& Title, const FString& Detail);
 	Widget Choices(TArray<FString> Options, int& Selection);
@@ -265,6 +270,7 @@ void FBbOffice::Tick()
 		const FString Why=Str(Result,"error");
 		UE_LOG(LogTemp, Error, TEXT("League: %s"),*Why);
 		Message(TEXT("Unable to read league"),Why);
+		PagePending=false;
 		if (Shot>=0 || CheckButtons) FPlatformMisc::RequestExitWithStatus(false,1);
 		return;
 	}
@@ -277,6 +283,12 @@ void FBbOffice::Tick()
 		FString Slug=TEXT("hub");
 		if (Shot<0) FParse::Value(FCommandLine::Get(),TEXT("BbScreen="),Slug);
 		OpenRoute(Slug.ToLower());
+	}
+	else if (PagePending)
+	{
+		PagePending=false;
+		if (Player && Num(Result,"id")==Num(Player,"id")) PlayerPage=Result;
+		Refresh();
 	}
 	else
 	{
@@ -302,10 +314,16 @@ void FBbOffice::OpenRoute(const FString& Slug)
 	if (!R) { Message(TEXT("Unknown league screen"),Slug); return; }
 	Navigate(R->Tab);
 	if (Screen!="Standings") View=R->View;
-	if (Slug=="player")
+	if (Slug.StartsWith(TEXT("player")))
 	{
 		for (auto P : Players)
-			if (Num(P,"team")==Club && Flag(P,"active") && BattingOrder(P)==1) { ShowPlayer(P); return; }
+			if (Num(P,"team")==Club && Flag(P,"active") && BattingOrder(P)==1)
+			{
+				ShowPlayer(P);
+				if (Slug=="player-seasons") SetCardView(1);
+				if (Slug=="player-splits") SetCardView(2);
+				return;
+			}
 	}
 	if (Slug=="box")
 	{
@@ -369,9 +387,24 @@ void FBbOffice::SwitchClub(int Delta)
 void FBbOffice::ShowPlayer(Obj P)
 {
 	Player=P;
+	PlayerPage.Reset();
+	CardView=0;
 	ReturnPage=Page;
 	Page=0;
 	Refresh();
+}
+
+// The card's Seasons and Splits come from the stats engine (bb_league_player), read on a
+// worker the first time a card asks for them.
+void FBbOffice::SetCardView(int NewView)
+{
+	CardView=NewView;
+	Page=0;
+	if (NewView==0 || !Player || (PlayerPage && Num(PlayerPage,"id")==Num(Player,"id"))) { Refresh(); return; }
+	PlayerPage.Reset();
+	PagePending=true;
+	Message(TEXT("Player statistics"),TEXT("Reading his seasons from the stats engine"));
+	Pending=Async(EAsyncExecution::ThreadPool,[Reader=Source,Id=Num(Player,"id")] { return Reader->PlayerStats(Id); });
 }
 
 void FBbOffice::ShowBox(Obj G)
@@ -671,9 +704,11 @@ void FBbOffice::Stats(Stack V)
 	auto Tools=SNew(SHorizontalBox);
 	TArray<FString> Names;
 	for (const auto& Table : Tables) Names.Add(Table.Title);
+	Names.Add(TEXT("Clubs"));
 	Put(Tools,Choices(Names,View));
 	Put(Tools,Choices({"Season","Farm","Playoffs"},Level),0,18);
-	Put(Tools,Button(ClubOnly ? TEXT("Show league") : TEXT("Only ")+Abbr(Club),[this]{ClubOnly=!ClubOnly; Page=0; Refresh();}),0,18);
+	if (View!=ClubView) Put(Tools,Button(ClubOnly ? TEXT("Show league") : TEXT("Only ")+Abbr(Club),[this]{ClubOnly=!ClubOnly; Page=0; Refresh();}),0,18);
+	if (View==ClubView) { Add(V,Heading(TEXT("Club stats"),Tools)); ClubStats(V); return; }
 	Add(V,Heading(ClubOnly ? Abbr(Club)+TEXT(" stats") : TEXT("League stats"),Tools));
 	List Lines=Players.FilterByPredicate([this](Obj P){return (!ClubOnly || Num(P,"team")==Club) && Stat(P,Level,View).IsValid();});
 	const auto& Table=Tables[View];
@@ -698,8 +733,10 @@ void FBbOffice::Stats(Stack V)
 	for (const auto& K : Table.Columns)
 	{
 		const auto Title=Label(K,13,K==SortKey ? Gold : Dim,true,ETextJustify::Center);
-		Put(HeaderRow,Click(Height(40,Title),[this,K]{
-			Ascending=K==SortKey ? !Ascending : K=="RA9";
+		// A batter's K% and a pitcher's BB% are best when low; a pitcher's K% and a batter's BB% when high.
+		const bool LowFirst=LowIsBest.Contains(K) || (K=="K%" && Table.Line=="batAdv") || (K=="BB%" && Table.Line=="pitAdv");
+		Put(HeaderRow,Click(Height(40,Title),[this,K,LowFirst]{
+			Ascending=K==SortKey ? !Ascending : LowFirst;
 			SortKey=K;
 			Page=0;
 			Refresh();
@@ -718,6 +755,124 @@ void FBbOffice::Stats(Stack V)
 	if (Lines.IsEmpty()) Add(V,Line({{"No appearances at this level yet."}},0));
 	Hint=SortKey+(Ascending ? TEXT(" low to high") : TEXT(" high to low"))+
 		TEXT("   /   Select a column to sort or a player for his card.   Current clubs shown.");
+	if (Table.Line=="batAdv") Hint+=TEXT("   OPS+, wRC+ and ERA+: 100 is the league average, above is better.");
+	if (Table.Line=="pitAdv") Hint+=TEXT("   ERA+ 100 is the league average, above is better.   WAR: wins above replacement.");
+}
+
+// One row for each club, from the stats engine (Teams[i].stats). Select a club for its roster.
+void FBbOffice::ClubStats(Stack V)
+{
+	struct Entry { Obj T; Obj S; };
+	TArray<Entry> Rowset;
+	for (auto T : Teams)
+	{
+		auto All=T->GetObjectField(TEXT("stats"));
+		if (All->HasField(Periods[Level])) Rowset.Add({T,All->GetObjectField(Periods[Level])});
+	}
+	if (SortedTable!=View)
+	{
+		SortedTable=View;
+		SortKey=TEXT("WAR");
+		Ascending=false;
+	}
+	Rowset.StableSort([this](const Entry& A,const Entry& B){
+		if (!A.S->HasField(SortKey) || !B.S->HasField(SortKey)) return A.S->HasField(SortKey);
+		const double X=RankValue(A.S,SortKey), Y=RankValue(B.S,SortKey);
+		return Ascending ? X<Y : X>Y;
+	});
+	Range(Rowset.Num());
+	auto HeaderRow=SNew(SHorizontalBox);
+	Put(HeaderRow,Label(TEXT("CLUB"),13,Dim),3.6f);
+	for (const auto& K : ClubColumns)
+	{
+		const auto Title=Label(K,13,K==SortKey ? Gold : Dim,true,ETextJustify::Center);
+		Put(HeaderRow,Click(Height(40,Title),[this,K]{
+			Ascending=K==SortKey ? !Ascending : LowIsBest.Contains(K);
+			SortKey=K;
+			Page=0;
+			Refresh();
+		},K==SortKey ? Selected : Bar),1);
+	}
+	Add(V,Paint(HeaderRow,Bar,FMargin(20,0)));
+	for (int I=Page*PageSize; I<FMath::Min(Rowset.Num(),(Page+1)*PageSize); ++I)
+	{
+		auto T=Rowset[I].T;
+		auto S=Rowset[I].S;
+		const int Id=Num(T,"id");
+		TArray<Cell> Cells={{Str(T,"name"),3.6f,Id==Club ? Mint : White,true}};
+		for (const auto& K : ClubColumns)
+			Cells.Add({K=="G" || K=="R" || K=="RA" || K=="HR" ? FString::FromInt((int)S->GetNumberField(K)) : FormatStat(S,K),1,K==SortKey ? Gold : White});
+		Add(V,Line(Cells,I,[this,Id]{Club=Id; Navigate(TEXT("Roster"));},Id==Club));
+	}
+	if (Rowset.IsEmpty()) Add(V,Line({{"No games at this level yet."}},0));
+	Hint=SortKey+(Ascending ? TEXT(" low to high") : TEXT(" high to low"))+
+		TEXT("   /   Select a column to sort or a club for its roster.   OPS+ and ERA+: 100 is the league average.   WAR: its hitters' and pitchers' wins above replacement added up.   DER: balls in play turned into outs.");
+}
+
+// The card's Seasons and Splits tabs (the stats engine's player page).
+void FBbOffice::CardStats(Stack V)
+{
+	auto P=Player;
+	const bool Pitcher=Flag(P,"pitcher");
+	const int TeamId=Num(P,"team");
+	const int Period=Flag(P,"active") || TeamId<0 ? 0 : 1;
+	if (!PlayerPage) { Add(V,Line({{"No statistics for this player."}},0)); return; }
+	// This season, in tiles.
+	if (auto Adv=Stat(P,Period,Pitcher ? 4 : 3))
+	{
+		const TArray<FString> Keys=Pitcher ? TArray<FString>{"ERA","ERA+","FIP","WHIP","K/9","BB/9","WAR"} :
+			TArray<FString>{"OPS+","wRC+","wOBA","wRAA","BsR","EV","WAR"};
+		auto Tiles=SNew(SHorizontalBox);
+		Put(Tiles,Metric(Period ? TEXT("FARM") : TEXT("THIS SEASON"),FormatStat(Adv,Pitcher ? "IP" : "PA")+(Pitcher ? TEXT(" IP") : TEXT(" PA")),Mint,22),1.3f);
+		for (const auto& K : Keys) Put(Tiles,Metric(K,FormatStat(Adv,K),K=="WAR" ? Gold : White,22),1,10);
+		Add(V,Tiles);
+	}
+	if (CardView==1)
+	{
+		const TArray<FString> Columns=Pitcher ? TArray<FString>{"G","GS","W","L","IP","K","BB","ERA","ERA+","FIP","WHIP","WAR"} :
+			TArray<FString>{"G","PA","HR","RBI","AVG","OBP","SLG","OPS","OPS+","wRC+","WAR"};
+		struct Entry { Obj Row; Obj Line; };
+		TArray<Entry> All;
+		for (auto Row : Rows(PlayerPage,"rows"))
+			if (Row->HasField(Pitcher ? TEXT("pit") : TEXT("bat"))) All.Add({Row,Row->GetObjectField(Pitcher ? TEXT("pit") : TEXT("bat"))});
+		for (auto Row : Rows(PlayerPage,"career"))
+			if (Row->HasField(Pitcher ? TEXT("pit") : TEXT("bat"))) All.Add({Row,Row->GetObjectField(Pitcher ? TEXT("pit") : TEXT("bat"))});
+		Range(All.Num(),9);
+		TArray<Cell> Head={{"SEASON",1.5f},{"LEVEL",1.4f},{"CLUB",1}};
+		for (const auto& K : Columns) Head.Add({K,K.Len()>=3 ? 1.1f : 0.9f});
+		Add(V,Line(Head,-1),12);
+		for (int I=Page*9; I<FMath::Min(All.Num(),(Page+1)*9); ++I)
+		{
+			auto Row=All[I].Row;
+			const bool Career=Flag(Row,"career");
+			TArray<Cell> Cells={{Career ? TEXT("Career") : Val(Row,"season"),1.5f,Career ? Gold : White},{Str(Row,"level"),1.4f,Dim},{Str(Row,"team"),1,Dim}};
+			for (const auto& K : Columns) Cells.Add({FormatStat(All[I].Line,K),K.Len()>=3 ? 1.1f : 0.9f,K=="WAR" || K=="OPS+" || K=="ERA+" ? Gold : White});
+			Add(V,Line(Cells,I,{},false,40));
+		}
+		if (All.IsEmpty()) Add(V,Line({{"No seasons played yet."}},0));
+		Hint=TEXT("A season with two clubs has a row for each and one for both.   OPS+ and ERA+: 100 is the league average, each season against its own league.   WAR: wins above replacement.");
+	}
+	else
+	{
+		const TArray<FString> Columns=Pitcher ? TArray<FString>{"BF","IP","H","R","HR","BB","K","ERA","ERA+","WHIP","oAVG"} :
+			TArray<FString>{"PA","AB","H","HR","RBI","BB","K","AVG","OBP","SLG","OPS","OPS+"};
+		struct Entry { Obj Row; Obj Line; };
+		TArray<Entry> All;
+		for (auto Row : Rows(PlayerPage,"splits"))
+			if (Row->HasField(Pitcher ? TEXT("pit") : TEXT("bat"))) All.Add({Row,Row->GetObjectField(Pitcher ? TEXT("pit") : TEXT("bat"))});
+		Range(All.Num(),9);
+		TArray<Cell> Head={{"SPLIT",3}};
+		for (const auto& K : Columns) Head.Add({K,K.Len()>=3 ? 1.1f : 0.9f});
+		Add(V,Line(Head,-1),12);
+		for (int I=Page*9; I<FMath::Min(All.Num(),(Page+1)*9); ++I)
+		{
+			TArray<Cell> Cells={{Str(All[I].Row,"name"),3}};
+			for (const auto& K : Columns) Cells.Add({FormatStat(All[I].Line,K),K.Len()>=3 ? 1.1f : 0.9f,K=="OPS+" || K=="ERA+" ? Gold : White});
+			Add(V,Line(Cells,I,{},false,40));
+		}
+		if (All.IsEmpty()) Add(V,Line({{"No splits yet this season."}},0));
+		Hint=TEXT("This regular season, against the league's average.   Home and away, by the other side's hand, by the game situation and by month.   Small samples swing widely.");
+	}
 }
 
 void FBbOffice::Leaders(Stack V)
@@ -779,8 +934,14 @@ void FBbOffice::Card(Stack V)
 	FString Style=Str(P,"style"), Traits=Str(P,"traits");
 	int TeamId=Num(P,"team");
 	const FString Status=TeamId<0 ? TEXT("FREE AGENT") : Flag(P,"active") ? TEXT("ACTIVE") : TEXT("FARM");
-	Add(V,Heading(Str(P,"name"),Label(Abbr(TeamId)+TEXT("    /    ")+Status+TEXT("    /    ")+Str(P,"role")+
-		TEXT("    /    AGE  ")+Val(P,"age")+TEXT("    /    BATS & THROWS  ")+Str(P,"hands"),15,Mint)));
+	auto Tools=SNew(SHorizontalBox);
+	Put(Tools,Label(Abbr(TeamId)+TEXT("    /    ")+Status+TEXT("    /    ")+Str(P,"role")+
+		TEXT("    /    AGE  ")+Val(P,"age")+TEXT("    /    BATS & THROWS  ")+Str(P,"hands"),15,Mint));
+	const TArray<FString> CardTabs={"Ratings","Seasons","Splits"};
+	for (int I=0; I<CardTabs.Num(); ++I)
+		Put(Tools,Button(CardTabs[I],[this,I]{ SetCardView(I); },I==CardView),0,I ? 4 : 24);
+	Add(V,Heading(Str(P,"name"),Tools));
+	if (CardView>0) { CardStats(V); return; }
 	auto Facts=SNew(SHorizontalBox);
 	Put(Facts,Metric(TEXT("PROFILE"),Style.IsEmpty() ? TEXT("No archetype") : Style.ToUpper(),White,18),1);
 	Put(Facts,Metric(TEXT("TRAITS"),Traits.IsEmpty() ? TEXT("None") : Traits,White,18),1,10);
@@ -797,7 +958,7 @@ void FBbOffice::Card(Stack V)
 		{
 			auto G=Grades[I];
 			Add(Table,Line({{FName::NameToDisplayString(Str(G,"name"),false),1.45f,White},{Str(G,"now"),1.13f,Mint},
-				{Str(G,"peak"),1.13f,Dim}},I,{},false,37));
+				{Str(G,"peak"),1.13f,Dim}},I,{},false,34));
 		}
 		Put(Grid,Table,1,Col ? 10 : 0,VAlign_Top);
 	}
@@ -811,6 +972,14 @@ void FBbOffice::Card(Stack V)
 		TArray<Cell> Cells={{Period ? "FARM" : "SEASON",1,Mint}};
 		for (auto K : Keys) Cells.Add({K+TEXT("   ")+FormatStat(S,K)});
 		Add(V,Line(Cells,0,{},false,40),10);
+	}
+	if (auto Adv=Stat(P,Period,Pitcher ? 4 : 3))
+	{
+		const TArray<FString> Keys=Pitcher ? TArray<FString>{"ERA","ERA+","FIP","WHIP","K/9","WAR"} :
+			TArray<FString>{"OPS+","wRC+","wOBA","BsR","WAR"};
+		TArray<Cell> Cells={{Period ? "FARM +" : "SEASON +",1,Mint}};
+		for (auto K : Keys) Cells.Add({K+TEXT("   ")+FormatStat(Adv,K)});
+		Add(V,Line(Cells,1,{},false,38),2);
 	}
 	Hint=TEXT("Scouting grades   /   50 is average.   Ranges show uncertainty.   Measured grades are exact.   Potential estimates can fall below current grades.");
 }

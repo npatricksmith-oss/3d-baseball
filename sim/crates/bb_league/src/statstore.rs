@@ -185,6 +185,51 @@ pub fn rebuild(conn: &Connection, season: i32) -> Result<[Book; 3], SaveError> {
     Ok(book.now)
 }
 
+/// The finished seasons' books: each from the cache where the cache checks, otherwise made
+/// again from the logs (`write`: and stored again; a spectator's read-only open writes nothing).
+fn past_seasons(conn: &Connection, write: bool) -> Result<Vec<PastSeason>, SaveError> {
+    // A read-only open of a save from before the cache cannot make the tables: it has no cache
+    // to check and makes every finished season again from the logs.
+    let cached = write || (has_tables(conn)? && has_sums(conn)?);
+    let finished: Vec<i32> = conn.prepare("SELECT season FROM season_history ORDER BY season")?.query_map([], |r| r.get(0))?.collect::<Result<_, _>>()?;
+    let mut past = Vec::with_capacity(finished.len());
+    for season in finished {
+        let want = games_stored(conn, season)?;
+        let mut books: Vec<Book> = Vec::with_capacity(3);
+        for level in Level::ALL {
+            if !cached {
+                break;
+            }
+            match load_checked(conn, season, level, want[level as usize])? {
+                Some(b) => books.push(b),
+                None => break,
+            }
+        }
+        let books: [Book; 3] = match books.try_into() {
+            Ok(b) => b,
+            Err(_) => {
+                let made = rebuild(conn, season)?;
+                if write {
+                    for level in Level::ALL {
+                        write_book(conn, season, level, &made[level as usize])?;
+                    }
+                }
+                made.map(|b| b.without_splits())
+            }
+        };
+        past.push(PastSeason { season, books });
+    }
+    Ok(past)
+}
+
+/// A read-only open (the spectator, `Save::open_read_only`): give the league its finished
+/// seasons' statistics for a player's career page. Nothing is written: a cache that does not
+/// check is not repaired, the season is made again from its logs in memory.
+pub(crate) fn attach_read_only(conn: &Connection, league: &mut League) -> Result<(), SaveError> {
+    league.book.past = Arc::new(past_seasons(conn, false)?);
+    Ok(())
+}
+
 /// A save has just been opened and its season in progress made again from the logs: give the
 /// league its finished seasons' statistics, and bring the cache up to the logs wherever it
 /// cannot be gone by (a save from before the cache; a cache that was deleted, in whole or in
@@ -193,30 +238,7 @@ pub fn rebuild(conn: &Connection, season: i32) -> Result<[Book; 3], SaveError> {
 pub(crate) fn attach(conn: &Connection, league: &mut League) -> Result<(), SaveError> {
     let tx = conn.unchecked_transaction()?;
     tx.execute_batch(TABLES)?;
-    let finished: Vec<i32> = tx.prepare("SELECT season FROM season_history ORDER BY season")?.query_map([], |r| r.get(0))?.collect::<Result<_, _>>()?;
-    let mut past = Vec::with_capacity(finished.len());
-    for season in finished {
-        let want = games_stored(&tx, season)?;
-        let mut books: Vec<Book> = Vec::with_capacity(3);
-        for level in Level::ALL {
-            match load_checked(&tx, season, level, want[level as usize])? {
-                Some(b) => books.push(b),
-                None => break,
-            }
-        }
-        let books: [Book; 3] = match books.try_into() {
-            Ok(b) => b,
-            Err(_) => {
-                let made = rebuild(&tx, season)?;
-                for level in Level::ALL {
-                    write_book(&tx, season, level, &made[level as usize])?;
-                }
-                made.map(|b| b.without_splits())
-            }
-        };
-        past.push(PastSeason { season, books });
-    }
-    league.book.past = Arc::new(past);
+    league.book.past = Arc::new(past_seasons(&tx, true)?);
     // The season in progress: the league has it from the logs. The cache is compared with it
     // in full, splits and all, and written again if anything differs.
     for level in Level::ALL {
@@ -508,5 +530,48 @@ mod tests {
         assert!(faults.len() == 3 && faults.iter().any(|f| f.contains("season 99") && f.contains("no game")) && faults.iter().any(|f| f.contains("season 98") && f.contains("no game")) && faults.iter().any(|f| f.contains("level 7")), "{faults:?}");
         save = check(save, "rows for a season and a level that do not exist");
         assert_eq!(save.state_digest().unwrap(), digest);
+    }
+    /// A spectator's read-only open (the league screens) has the finished seasons' statistics,
+    /// the same ones a normal open has, and writes nothing: not when the cache checks, and not
+    /// when a row of it was changed (the season is then made again from the logs in memory).
+    #[test]
+    fn a_read_only_open_has_the_finished_seasons_and_writes_nothing() {
+        let off = OffConfig::default();
+        let path = temp("readonly");
+        let mut l = League::new(6, 2, 4).unwrap();
+        let mut save = Save::create(&path, &l).unwrap();
+        while save.advance_day(&mut l, 2).unwrap() {}
+        save.offseason(&mut l, &off).unwrap();
+        assert!(save.advance_day(&mut l, 2).unwrap());
+        save.close().unwrap();
+        let (full, a) = Save::open(&path).unwrap();
+        assert_eq!(a.book.past.len(), 1);
+        full.close().unwrap();
+        let before = std::fs::read(&path).unwrap();
+        let (ro, b) = Save::open_read_only(&path).unwrap();
+        assert!(b.book.past == a.book.past && b.book.now == a.book.now);
+        // The career page of a player of season 1 has his season 1 row.
+        let id = *b.book.past[0].books[0].bat.keys().next().map(|(id, _)| id).unwrap();
+        assert!(b.stat_player(id).rows.iter().any(|r| r.season == 1 && r.level == Level::Big));
+        drop(ro);
+        assert_eq!(std::fs::read(&path).unwrap(), before, "a read-only open wrote to the file");
+        // A changed cache row: the read-only open makes the season again and still writes nothing.
+        let (save, _) = Save::open(&path).unwrap();
+        save.conn().execute("UPDATE cache_stat_line SET line = x'01' WHERE season = 1 AND level = 0 AND player_id = ?1", params![id]).unwrap();
+        save.close().unwrap();
+        let before = std::fs::read(&path).unwrap();
+        let (ro, c) = Save::open_read_only(&path).unwrap();
+        assert!(c.book.past == a.book.past, "the finished season was not made again from the logs");
+        drop(ro);
+        assert_eq!(std::fs::read(&path).unwrap(), before, "a read-only open wrote to the file");
+        // A save from before the cache has no cache tables: the read-only open still makes the season.
+        let (save, _) = Save::open(&path).unwrap();
+        save.conn().execute_batch("DROP TABLE cache_stat_line; DROP TABLE cache_stat_env; DROP TABLE cache_stat_sum;").unwrap();
+        save.close().unwrap();
+        let before = std::fs::read(&path).unwrap();
+        let (ro, d) = Save::open_read_only(&path).unwrap();
+        assert!(d.book.past == a.book.past, "a save without the cache tables was not read");
+        drop(ro);
+        assert_eq!(std::fs::read(&path).unwrap(), before, "a read-only open wrote to the file");
     }
 }
