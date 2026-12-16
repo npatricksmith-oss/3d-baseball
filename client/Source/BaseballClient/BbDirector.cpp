@@ -7572,12 +7572,21 @@ void ABbDirector::Tick(float DeltaSeconds)
 			Ball->SetActorScale3D(FVector(BallDiameterM));
 			Ball->SetActorLocation(BallAt);
 			Ball->SetActorHiddenInGame(!bBallShown);
-			// A trail on the ball in free flight once it is hit, and on a throw between plays: not
-			// on the pitch, and not while a hand has it.
+			// Throws include the catcher's return even when there was no contact.
+			float FlightStart = bReset ? ResetThrowAt : Current.Info.contact_s;
+			if (!bReset)
 			{
-				const bool bHit = bReset || (Current.Info.contact_s >= 0.f && PlayTime >= Current.Info.contact_s);
-				UpdateBallTrail(bBallShown && bHit && !bInHand && Frame.holder < 0 && HeldBlend <= 0.f, BallAt, bReset ? ResetTime : PlayTime);
+				for (const FThrowNote& N : Throws)
+				{
+					if (PlayTime >= N.ReleaseAt)
+					{
+						FlightStart = FMath::Max(FlightStart, N.ReleaseAt);
+					}
+				}
 			}
+			const float BallClock = bReset ? ResetTime : PlayTime;
+			const bool bFree = bBallShown && Frame.holder < 0 && HeldBlend <= 0.f;
+			UpdateBallTrail(bFree && FlightStart >= 0.f && BallClock >= FlightStart, BallAt, BallClock);
 			// Through the wind-up the ball is in the pitcher's hand, where his pose has it.
 			for (int32 I = 0; !bReset && PlayTime < 0.f && I < MaxActors && I < FigureState.Num(); ++I)
 			{
