@@ -5050,7 +5050,6 @@ void ABbDirector::PoseFigure(int32 Slot, const BbActor& A, const BbFrame& Frame,
 					const double U = FMath::Clamp((TurnClock - St.TurnT0) / St.TurnDur, 0.f, 1.f);
 					const double Y0 = St.TurnY0, Delta = St.TurnDelta, Rad = 17.0 * FMath::Abs(Scale.Z);
 					auto Dir = [](double Yaw) { return FRotator(0, Yaw, 0).Vector(); };
-					const double LeftSign = FVector::DotProduct(Own.TransformVector(FVector(1, 0, 0)), Dir(Y0 - 90.0)) > 0.0 ? 1.0 : -1.0;
 					const double Open = FMath::SmoothStep(0.1, 0.62, U), Come = FMath::SmoothStep(0.55, 1.0, U);
 					const double Lead = FMath::SmoothStep(0.2, 0.9, U);
 					const double Fade = FMath::SmoothStep(0.0, 0.1, U) * (1.0 - FMath::SmoothStep(0.94, 1.0, U)) * Fi.Lower;
@@ -5070,10 +5069,10 @@ void ABbDirector::PoseFigure(int32 Slot, const BbActor& A, const BbFrame& Frame,
 					const FSpot World[2] = {
 						{ St.bTurnPivotLeft ? PivotAt : FreeAt, St.bTurnPivotLeft ? PivotToe : FreeToe, St.bTurnPivotLeft ? 6.0 * 4.0 * Come * (1.0 - Come) : 16.0 * 4.0 * Open * (1.0 - Open) },
 						{ St.bTurnPivotLeft ? FreeAt : PivotAt, St.bTurnPivotLeft ? FreeToe : PivotToe, St.bTurnPivotLeft ? 16.0 * 4.0 * Open * (1.0 - Open) : 6.0 * 4.0 * Come * (1.0 - Come) } };
-					// (World[0] is the world-left foot, World[1] the right.)
+					// Only the figure's mirror swaps left and right, even past 90 degrees.
 					for (int32 W = 0; W < 2; ++W)
 					{
-						const int32 FigureSide = (W == 0) == (LeftSign > 0.0) ? 0 : 1;
+						const int32 FigureSide = bMirror ? 1 - W : W;
 						FVector V = Own.InverseTransformPosition(World[W].At);
 						V.Z = GroundOwn.Height(V.X, V.Y) + Skel.AnkleCm() + World[W].Lift;
 						S.Ankle[FigureSide] = FMath::Lerp(S.Ankle[FigureSide], V, Fade);
