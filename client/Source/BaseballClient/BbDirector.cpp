@@ -2268,10 +2268,15 @@ float ABbDirector::EndHoldSeconds() const
 	return bHomeRun ? HrHoldS : bFoulOut ? FoulOutHoldS : Current.Info.exit_velocity_mps > 0.f ? 2.5f : 0.7f;
 }
 
+static FVector LobAt(const FVector& From, const FVector& To, float Flight, float U)
+{
+	return FMath::Lerp(From, To, U) + FVector(0, 0, 4.9 * Flight * Flight * U * (1.f - U));
+}
+
 FVector ABbDirector::FCatcherReturn::BallAt(float T) const
 {
 	const float U = FMath::Clamp((T - Release) / Flight, 0.f, 1.f);
-	return FMath::Lerp(Hand, Glove, U) + FVector(0, 0, 4.9 * Flight * Flight * U * (1.f - U));
+	return LobAt(Hand, Glove, Flight, U);
 }
 
 void ABbDirector::PlanCatcherReturn(const BbFrame& Last)
@@ -3221,7 +3226,7 @@ void ABbDirector::ResetFrame(float T, BbFrame& Out, bool& bBallShown) const
 		else if (U < 1.f)
 		{
 			// A lob under gravity: the arc's height follows from its time in the air.
-			B = FMath::Lerp(Hand, ResetBallTo, U) + FVector(0.0, 0.0, 4.9 * ResetFlight * ResetFlight * U * (1.f - U));
+			B = LobAt(Hand, ResetBallTo, ResetFlight, U);
 			bBallShown = true;
 		}
 	}
@@ -6162,29 +6167,75 @@ void ABbDirector::UpdateCamera(const BbFrame& Frame, float DeltaSeconds)
 	}
 }
 
-void ABbDirector::UpdateBallTrail(bool bShow, const FVector& BallAt, float Clock)
+// The ball and its trail follow the same path into a glove and out of a throw.
+FVector ABbDirector::FreeBallAt(const BbFrame& Frame, float Time) const
+{
+	FVector BallAt = ToUE(Frame.ball);
+	// The last step into a glove, on the ball's own line (FCatchNote::Prev).
+	for (const FCatchNote& N : Catches)
+	{
+		if (N.bRoll && Time >= N.RollTime && Time < N.T)
+		{
+			BallAt = N.RollAt(Time);
+		}
+		else if (Time > N.T - SimTickS && Time < N.T)
+		{
+			BallAt = FMath::Lerp(N.Prev, N.At, (double)((Time - (N.T - SimTickS)) / SimTickS));
+		}
+	}
+	for (const FThrowNote& N : Throws)
+	{
+		if (Time >= N.ReleaseAt && Time < N.RejoinAt)
+		{
+			// Preserve both endpoint velocities. The actual simulation,
+			// receiver, and time of arrival are unchanged.
+			BallAt += N.Advance * (1 - FMath::SmoothStep(N.ReleaseAt, N.RejoinAt, Time));
+		}
+	}
+	return BallAt;
+}
+
+void ABbDirector::UpdateBallTrail(const FVector& BallAt, float FlightStart)
 {
 	if (!BallTrail)
 	{
 		return;
 	}
-	if (!bShow || (TrailPoints.Num() > 0 && (Clock < TrailPoints.Last().Key - 1e-4f || Clock > TrailPoints.Last().Key + 0.25f)))
-	{
-		TrailPoints.Reset();
-	}
-	if (bShow && (TrailPoints.IsEmpty() || Clock > TrailPoints.Last().Key + 1e-4f))
-	{
-		TrailPoints.Emplace(Clock, BallAt);
-	}
-	while (TrailPoints.Num() > 2 && Clock - TrailPoints[1].Key > BallTrailS)
-	{
-		TrailPoints.RemoveAt(0);
-	}
-	if (!bShow || TrailPoints.Num() < 2)
+	const float Clock = bReset ? ResetTime : PlayTime;
+	if (FlightStart < 0.f || Clock <= FlightStart)
 	{
 		BallTrail->ClearAllMeshSections();
 		return;
 	}
+	// Sample the flight itself. Even one fast-forward frame can span several trails.
+	constexpr int32 Steps = 5;
+	const float Tail = FMath::Max(FlightStart, Clock - BallTrailS);
+	TArray<TPair<float, FVector>, TInlineAllocator<Steps + 1>> TrailPoints;
+	for (int32 I = 0; I < Steps; ++I)
+	{
+		const float Time = FMath::Lerp(Tail, Clock, float(I) / Steps);
+		BbFrame Sample;
+		if (bReset)
+		{
+			const FVector P = LobAt(ResetHand, ResetBallTo, ResetFlight, (Time - ResetThrowAt) / ResetFlight);
+			TrailPoints.Emplace(Time, ToUE(P.X, P.Y, P.Z));
+		}
+		else if (Return.Release >= 0.f && Time >= Return.Release)
+		{
+			const FVector P = Return.BallAt(Time);
+			TrailPoints.Emplace(Time, ToUE(P.X, P.Y, P.Z));
+		}
+		else if (SampleDrawn(Current, Time, Sample) && Sample.holder < 0)
+		{
+			TrailPoints.Emplace(Time, FreeBallAt(Sample, Time));
+		}
+		else
+		{
+			// Never join two flights across possession.
+			TrailPoints.Reset();
+		}
+	}
+	TrailPoints.Emplace(Clock, BallAt);
 	// A ribbon turned to the camera, tapering and fading from the ball back along the path.
 	const FVector Eye = Camera ? Camera->GetActorLocation() : FVector::ZeroVector;
 	TArray<FVector> Verts;
@@ -7498,7 +7549,7 @@ void ABbDirector::Tick(float DeltaSeconds)
 			// feet (owner, 2026-11-15: the ball hung in the air through the catcher's throw). The
 			// sim's ball is still the truth: the drawn one eases into the glove when he takes it,
 			// and leaves the hand at release. Field throws ease back onto the recorded path.
-			FVector BallAt = ToUE(Frame.ball);
+			FVector BallAt = !bReset && Frame.holder < 0 ? FreeBallAt(Frame, PlayTime) : ToUE(Frame.ball);
 			bool bInHand = false;
 			if (Frame.holder >= 0)
 			{
@@ -7522,21 +7573,6 @@ void ABbDirector::Tick(float DeltaSeconds)
 					}
 				}
 			}
-			else if (!bReset)
-			{
-				// The last step into a glove, on the ball's own line (FCatchNote::Prev).
-				for (const FCatchNote& N : Catches)
-				{
-					if (N.bRoll && PlayTime >= N.RollTime && PlayTime < N.T)
-					{
-						BallAt = N.RollAt(PlayTime);
-					}
-					else if (PlayTime > N.T - SimTickS && PlayTime < N.T)
-					{
-						BallAt = FMath::Lerp(N.Prev, N.At, (double)((PlayTime - (N.T - SimTickS)) / SimTickS));
-					}
-				}
-			}
 			HeldBlend = FMath::Clamp(HeldBlend + (bInHand ? SimDt / HeldTakeS : -SimDt / HeldLetGoS), 0.f, 1.f);
 			if (!bInHand && Skel.Ok() && HeldBlend > 0.f)
 			{
@@ -7556,18 +7592,6 @@ void ABbDirector::Tick(float DeltaSeconds)
 				HeldBlend = 0.f;
 			}
 			BallAt += HeldOffset * HeldBlend;
-			if (!bReset && Frame.holder < 0)
-			{
-				for (const FThrowNote& N : Throws)
-				{
-					if (PlayTime >= N.ReleaseAt && PlayTime < N.RejoinAt)
-					{
-						// Preserve both endpoint velocities. The actual simulation,
-						// receiver, and time of arrival are unchanged.
-						BallAt += N.Advance * (1 - FMath::SmoothStep(N.ReleaseAt, N.RejoinAt, PlayTime));
-					}
-				}
-			}
 			Ball->GetStaticMeshComponent()->SetCastShadow(bBallShown && Frame.holder < 0);
 			Ball->SetActorScale3D(FVector(BallDiameterM));
 			Ball->SetActorLocation(BallAt);
@@ -7584,9 +7608,7 @@ void ABbDirector::Tick(float DeltaSeconds)
 					}
 				}
 			}
-			const float BallClock = bReset ? ResetTime : PlayTime;
 			const bool bFree = bBallShown && Frame.holder < 0 && HeldBlend <= 0.f;
-			UpdateBallTrail(bFree && FlightStart >= 0.f && BallClock >= FlightStart, BallAt, BallClock);
 			// Through the wind-up the ball is in the pitcher's hand, where his pose has it.
 			for (int32 I = 0; !bReset && PlayTime < 0.f && I < MaxActors && I < FigureState.Num(); ++I)
 			{
@@ -7842,7 +7864,8 @@ void ABbDirector::Tick(float DeltaSeconds)
 					}
 				}
 			}
-			// After the camera has moved, since the shadow is sized for it.
+			// Both the ribbon and the shadow need this frame's camera.
+			UpdateBallTrail(BallAt, bFree ? FlightStart : -1.f);
 			PlaceBallShadow(Frame, bBallShown);
 		}
 		if (ABbHUD* Hud = GetWorld()->GetFirstPlayerController() ? Cast<ABbHUD>(GetWorld()->GetFirstPlayerController()->GetHUD()) : nullptr)

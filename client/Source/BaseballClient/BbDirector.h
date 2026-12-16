@@ -724,10 +724,9 @@ private:
 	static constexpr float BallTrailAlpha = 0.85f;
 	UPROPERTY()
 	TObjectPtr<UProceduralMeshComponent> BallTrail;
-	/** Where the ball was drawn at recent clock times (play or reset time), oldest first. */
-	TArray<TPair<float, FVector>> TrailPoints;
-	/** Add this frame's ball and redraw the trail; bShow false clears it. */
-	void UpdateBallTrail(bool bShow, const FVector& BallAt, float Clock);
+	FVector FreeBallAt(const BbFrame& Frame, float Time) const;
+	/** FlightStart is the contact or release on the current clock, or negative to clear. */
+	void UpdateBallTrail(const FVector& BallAt, float FlightStart);
 	/** Smallest diameter of the ball's ground shadow with the ball on the ground, m: the drawn
 	 *  ball's own size, as the sun's shadow of a ball is. Close to the camera it stays this size. */
 	static constexpr float BallShadowM = BallDiameterM;
