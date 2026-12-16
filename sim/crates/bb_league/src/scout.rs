@@ -210,6 +210,11 @@ impl<'a> Lens<'a> {
         Self { people, exposure: BTreeMap::new(), org: BTreeMap::new(), stream_seed: 0, cfg: FogConfig::off(), season }
     }
 
+    pub fn with_fog(mut self) -> Self {
+        self.cfg.on = true;
+        self
+    }
+
     pub fn season(&self) -> i32 {
         self.season
     }

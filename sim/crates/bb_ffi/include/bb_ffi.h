@@ -23,6 +23,14 @@ uint32_t bb_abi_version(void);
  * (NULL arguments) give NULL/0 and no blob. Serialize calls on each handle. */
 typedef struct BbLeague BbLeague;
 BbLeague *bb_league_open(const char *path, uint16_t viewer, uint8_t **out_blob, size_t *out_len);
+/* Open for management. Same ownership and thread rules as bb_league_open.
+ * Use bb_league_open for a pinned, read-only session (all commands refused). */
+BbLeague *bb_league_manage(const char *path, uint16_t viewer, uint8_t **out_blob, size_t *out_len);
+/* NUL-terminated JSON command. 1 for a refreshed snapshot, 0 for an error. */
+int32_t bb_league_command(BbLeague *league, const char *command, uint8_t **out_blob, size_t *out_len);
+/* After Play only. Transfer the just-committed game's playback once.
+ * Release with bb_game_free, exactly like a game from bb_game_create. */
+BbGame *bb_league_take_game(BbLeague *league);
 /* 1 on success, 0 on failure. game_id is a completed game from the schedule. */
 int32_t bb_league_box(BbLeague *league, uint32_t game_id, uint8_t **out_blob, size_t *out_len);
 /* Release a successful open once, after all queries finish. NULL is harmless. */

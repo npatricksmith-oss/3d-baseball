@@ -819,7 +819,7 @@ impl League {
     pub fn cpu_trades(&mut self) -> Vec<TradeRecord> {
         let n = self.clubs.len();
         let week = (self.day / self.trade_cfg.week_days.max(1)) as usize;
-        let mut open = vec![true; n];
+        let mut open: Vec<bool> = (0..n as TeamId).map(|t| !self.offices.get(&t).is_some_and(|o| o.manual_trades)).collect();
         let mut made = Vec::new();
         for k in 0..n {
             let t = ((k + week) % n) as TeamId;

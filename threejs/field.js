@@ -9,10 +9,10 @@ export function mesh(parent, shape, color, x = 0, y = 0, z = 0) {
 
 function turf(p) {
   const canvas = document.createElement('canvas')
-  canvas.width = canvas.height = 4096
+  canvas.width = canvas.height = 1024
   const ctx = canvas.getContext('2d')
   // Texture spans 200 m, starting 30 m behind home.
-  ctx.scale(4096 / 200, -4096 / 200)
+  ctx.scale(canvas.width / 200, -canvas.height / 200)
   ctx.translate(100, -170)
   const dirt = '#bc7650'
   function circle(x, y, r, color = dirt) {
@@ -56,30 +56,48 @@ function turf(p) {
   ctx.lineWidth = 9
   ctx.strokeStyle = '#a46445'
   ctx.stroke()
-  ctx.strokeStyle = '#fff9df'
-  ctx.lineWidth = 0.11
-  for (const side of [-1, 1]) {
-    ctx.beginPath()
-    ctx.moveTo(side * 1.3, 1.3)
-    ctx.lineTo(side * 85, 85)
-    ctx.stroke()
-    ctx.strokeRect(side * 0.38, -0.68, side * 1.2, 1.83)
+  const map = new T.CanvasTexture(canvas)
+  map.colorSpace = T.SRGBColorSpace
+  return map
+}
+
+// At 1024 texels across 200 m, chalk is narrower than one texel. Draw all
+// markings together as geometry so their width stays independent of the map.
+export function markings(poles) {
+  const shapes = []
+  function polygon(points) {
+    shapes.push(new T.Shape(points.map(([x, y]) => new T.Vector2(x, y))))
   }
-  ctx.fillStyle = 'white'
-  ctx.beginPath()
-  for (const [x, y] of [
+  function line(x, y, endX, endY) {
+    const dx = endX - x,
+      dy = endY - y
+    const scale = 0.055 / Math.hypot(dx, dy)
+    const u = -dy * scale,
+      v = dx * scale
+    polygon([
+      [x + u, y + v],
+      [endX + u, endY + v],
+      [endX - u, endY - v],
+      [x - u, y - v],
+    ])
+  }
+  for (const [x, y] of poles) {
+    const side = Math.sign(x)
+    line(side * 1.3, 1.3, x, y)
+    const inner = side * 0.38,
+      outer = side * 1.58
+    for (const edge of [inner, outer]) line(edge, -0.68, edge, 1.15)
+    for (const edge of [-0.68, 1.15])
+      line(side * 0.325, edge, side * 1.635, edge)
+  }
+  polygon([
     [0, 0],
     [0.216, 0.216],
     [0.216, 0.432],
     [-0.216, 0.432],
     [-0.216, 0.216],
   ])
-    ctx.lineTo(x, y)
-  ctx.fill()
-  const map = new T.CanvasTexture(canvas)
-  map.colorSpace = T.SRGBColorSpace
-  map.anisotropy = 8
-  return map
+  return new T.ShapeGeometry(shapes)
 }
 
 export function park(parent, p) {
@@ -110,6 +128,10 @@ export function park(parent, p) {
     -0.01,
   )
   ground.material.map = turf(p)
+  const poles = [p.fence[0], p.fence.at(-1)]
+  const chalk = mesh(parent, markings(poles), '#fff9df')
+  chalk.material.polygonOffset = true
+  chalk.material.polygonOffsetUnits = -2
   const d = p.base / Math.SQRT2
   for (const [x, y] of [
     [-d, d],
@@ -126,7 +148,7 @@ export function park(parent, p) {
     ).rotation.z = Math.PI / 4
   }
   mesh(parent, new T.BoxGeometry(0.61, 0.15, 0.03), 'white', 0, p.rubber, 0.015)
-  for (const [x, y] of [p.fence[0], p.fence.at(-1)]) {
+  for (const [x, y] of poles) {
     mesh(
       parent,
       new T.CylinderGeometry(0.13, 0.13, 15),
