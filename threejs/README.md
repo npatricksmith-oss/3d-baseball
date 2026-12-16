@@ -17,6 +17,11 @@ The body pose is computed from replay time. The first pair of equal ball
 timestamps marks contact. The first rapid downward knob movement in the
 preceding 220 ms cues the body turn. For this pitch the lead foot lands at
 0.283 s, the hips start opening at 0.260 s and the chest follows at 0.320 s.
+The rear heel rotates around a fixed point on the sole. The chest keeps
+turning as the barrel wraps behind the shoulders. The rear foot comes
+through first while the lead shoe holds its ground until 0.876 s. The
+first two running steps land at 0.911 and 1.086 s. Their positions come
+from the runner's recorded path at the middle of each stance.
 Both glove centers follow the recorded handle until the last bat sample
 (0.781 s). The bat then disappears and the arms blend into running. Limb
 lengths can stretch to reach the prescribed grip. There is no simulated bat drop.

@@ -52,22 +52,37 @@ export function swingPose(play, actor, t, { launch, contact, finish }) {
   const unwind = ease(t, launch + 0.025, contact + 0.115)
   const rise = ease(t, contact, finish)
   const exit = ease(t, finish - 0.09, finish + 0.19)
-  const delta = poseAt(actor.track, t + 0.03).position.sub(
-    poseAt(actor.track, t - 0.03).position,
+  const motion = (at) => poseAt(actor.track, at + 0.03).position.sub(
+    poseAt(actor.track, at - 0.03).position,
   )
+  const delta = motion(t)
   const pace = Math.min(1, delta.length() / 0.36)
-  const heading =
+  const direction = (delta) =>
     delta.lengthSq() > 1e-10
       ? Math.atan2(delta.y, -mirror * delta.x)
       : Math.atan2(1, -mirror)
-  const step = (t - finish) * 18 - 1.6
+  const heading = direction(delta)
+  // Start the rear leg first. Sample each support point once in replay
+  // space, so the body advances over a stationary foot even on a seek.
+  const beat = Math.PI / 18
+  const first = finish + 0.13
+  const step = (t - first) * 18 - Math.PI / 2
+  // Limit the distance covered during stance as the runner accelerates.
+  function supportTime(at) {
+    const speed = motion(at).length() / 0.06
+    return Math.min(0.145, 0.82 / Math.max(speed, 1))
+  }
+  function footprint(at, side) {
+    const center = local(poseAt(actor.track, at + supportTime(at) / 2).position)
+    return center.addScaledVector(across(direction(motion(at))), side * 0.103).setZ(0.092)
+  }
   const hips = MathUtils.lerp(
     0.08 - 0.31 * load + 2.14 * turn,
     heading + 0.14 * Math.sin(step) * pace,
     exit,
   )
   const chest = MathUtils.lerp(
-    -0.04 - 0.29 * load + 2.72 * unwind,
+    -0.04 - 0.29 * load + 2.35 * unwind + 0.37 * rise,
     heading - 0.2 * Math.sin(step) * pace,
     exit,
   )
@@ -78,12 +93,12 @@ export function swingPose(play, actor, t, { launch, contact, finish }) {
         0,
         (-0.085 * load +
           0.22 * stride -
-          0.12 * ease(t, contact + 0.03, contact + 0.16)) *
+          0.065 * ease(t, contact + 0.03, contact + 0.16)) *
           (1 - exit),
         0.91 -
           0.08 * load +
           0.035 * stride +
-          0.07 * rise +
+          0.045 * rise +
           0.036 * pace * Math.cos(step * 2),
       ),
     )
@@ -102,31 +117,33 @@ export function swingPose(play, actor, t, { launch, contact, finish }) {
     const lead = side === 1
     const hip = pelvis.clone().addScaledVector(across(hips), side * 0.118)
     const phase = side * Math.sin(step)
-    const lift = Math.max(0, side * Math.cos(step)) * pace
-    const ankle = start
-      .clone()
-      .add(
-        lead
-          ? new V(
-              0.035 * stride,
-              0.24 - 0.065 * load + 0.295 * stride,
-              0.092 +
-                0.16 *
-                  Math.sin(Math.PI * ease(t, launch - 0.21, launch - 0.012)),
-            )
-          : new V(0.055 * turn, -0.345 + 0.11 * turn, 0.092 + 0.085 * turn),
-      )
-    const runFoot = root
-      .clone()
-      .addScaledVector(across(heading), side * 0.103)
-      .addScaledVector(forward(heading), phase * 0.41 * pace)
-      .setZ(0.092 + 0.28 * lift)
-    ankle.lerp(runFoot, exit)
-    const toe = MathUtils.lerp(
-      lead ? 0.22 + 0.4 * stride : 1.38 * turn,
-      heading,
-      exit,
-    )
+    const landing = first + (lead ? beat : 0)
+    const cycle = Math.floor((t - landing) / (2 * beat))
+    const last = landing + cycle * 2 * beat
+    const initial = t < landing
+    const off = initial ? landing - 0.21 : last + supportTime(last)
+    const next = initial ? landing : last + 2 * beat
+    const travel = ease(t, off, next)
+    const lift = Math.sin(Math.PI * travel)
+    let toe = lead ? 0.22 + 0.4 * stride : 1.38 * turn
+    let heel = lead ? 0 : turn * 0.61
+    const ankle = start.clone()
+    if (lead) {
+      ankle.add(new V(
+        0.035 * stride,
+        0.24 - 0.065 * load + 0.295 * stride,
+        0.092 + 0.16 * Math.sin(Math.PI * ease(t, launch - 0.21, launch - 0.012)),
+      ))
+    } else {
+      // Rotate around the ball of the shoe while lifting the back heel.
+      ankle.add(new V(-0.13, -0.30, 0.092 * Math.cos(heel) + 0.13 * Math.sin(heel)))
+      ankle.addScaledVector(forward(toe), -0.13 * Math.cos(heel) + 0.092 * Math.sin(heel))
+    }
+    if (!initial) ankle.copy(footprint(last, side))
+    if (t > off) ankle.lerp(footprint(next, side), travel)
+    ankle.z += (initial ? 0.145 : 0.24 * pace) * lift
+    toe = MathUtils.lerp(initial ? toe : direction(motion(last)), direction(motion(next)), travel)
+    heel = (initial ? heel * (1 - travel) : 0) + lift * 0.65 * pace
     const knee = joint(
       hip,
       ankle,
@@ -138,7 +155,7 @@ export function swingPose(play, actor, t, { launch, contact, finish }) {
       knee,
       ankle,
       toe,
-      heel: (lead ? 0 : turn * 0.61) * (1 - exit) + exit * lift * 0.8,
+      heel,
     })
 
     const shoulder = neck.clone().addScaledVector(across(chest), side * 0.202)
@@ -158,7 +175,11 @@ export function swingPose(play, actor, t, { launch, contact, finish }) {
       .lerp(pump, release)
       .addScaledVector(
         across(heading),
-        side * 0.16 * Math.sin(Math.PI * release),
+        side * 0.12 * Math.sin(Math.PI * release),
+      )
+      .addScaledVector(
+        forward(heading),
+        0.17 * Math.sin(Math.PI * release),
       )
     const pole = across(chest)
       .multiplyScalar(side)
@@ -186,6 +207,6 @@ export function swingPose(play, actor, t, { launch, contact, finish }) {
     chest,
     legs,
     arms,
-    head: MathUtils.lerp(1.32 + 0.28 * turn, heading, exit),
+    head: MathUtils.lerp(1.32 + 0.28 * turn + 0.24 * rise, heading, exit),
   }
 }
