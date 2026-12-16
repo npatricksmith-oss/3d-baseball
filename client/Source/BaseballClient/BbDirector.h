@@ -322,6 +322,9 @@ private:
 		 *  ball taken well out from the bag is stretched for (BbMotion::FFieldIn::Bag). */
 		bool bBag = false;
 		bool bFinishFirst = false;
+		/** The force at first he can reach: shoe on the bag through the catch (bFinishFirst is the
+		 *  smaller set whose step through is carried into the walk). */
+		bool bPlantFirst = false;
 		FVector BagAt = FVector::ZeroVector;
 		/** He is to take a batted ball later in this play (not yet reached it): where. He
 		 *  turns to face that spot rather than to the wander of a slow first step. */
@@ -450,6 +453,7 @@ private:
 		int32 SupportFoot = INDEX_NONE;
 		FVector Support, PreviousStep, NextStep;
 		bool bFinishFirst = false;
+		bool bPlantFirst = false;
 		/** The ball's speed over the step before he takes it, m/s (the glove's sound). */
 		float Mps = 0.f;
 	};

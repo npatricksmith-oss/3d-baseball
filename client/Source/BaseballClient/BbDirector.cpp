@@ -2512,6 +2512,8 @@ void ABbDirector::NoteCatches()
 				return TNumericLimits<double>::Max();
 			};
 			Last.bFinishFirst = FromFirst(Take) < 0.05 && FromFirst(Finish) <= BagStandM;
+			// A shoe can reach the bag from anywhere a man is counted as on it.
+			Last.bPlantFirst = FromFirst(Take) <= BagStandM && FromFirst(Finish) <= BagStandM;
 		}
 	}
 	// Which throws are quick tosses: a short feed to the next man to take the ball.
@@ -4348,7 +4350,7 @@ void ABbDirector::PoseFigure(int32 Slot, const BbActor& A, const BbFrame& Frame,
 	St.Carry = FMath::FInterpConstantTo(St.Carry, In.bHolds ? 1.f : 0.f, SimDt, 1.f / 0.2f);
 	// A man settling under a ball or stepping to a throw, short of a run, squares up to it:
 	// he faces the ball and his feet are the pose's. (At a run he takes it going away.)
-	const bool bSettle = In.bCatch && (In.CatchDt < 0.15f || (In.bBag && In.bFinishFirst)) && St.SpeedCm < SettleMaxCmps;
+	const bool bSettle = In.bCatch && (In.CatchDt < 0.15f || (In.bBag && (In.bFinishFirst || In.bPlantFirst))) && St.SpeedCm < SettleMaxCmps;
 	constexpr float StandCmps = 60.f;
 	constexpr float LegBlendS = 0.25f;
 	St.Lower = FMath::FInterpConstantTo(St.Lower, (St.SpeedCm < StandCmps || bSettle) && !(In.bStaged && In.bMoving) ? 1.f : 0.f, SimDt, 1.f / LegBlendS);
@@ -4548,6 +4550,13 @@ void ABbDirector::PoseFigure(int32 Slot, const BbActor& A, const BbFrame& Frame,
 					break;
 				}
 			}
+		}
+		else if (bSettle && In.bPlantFirst && In.bBag)
+		{
+			// On the bag for a force he faces the way he stretches: toward where the ball is
+			// to be caught if it is out from the bag, toward the man who threw it if not.
+			const FVector Out = In.CatchAt - In.BagAt;
+			WantYaw = Out.SizeSquared2D() > 45.0 * 45.0 ? Out.Rotation().Yaw : (-In.Incoming).Rotation().Yaw;
 		}
 		else if (bSettle && In.CatchDt < 0.f && (ToUE(Frame.ball) - Foot).SizeSquared2D() > 900.0)
 		{
@@ -4812,11 +4821,26 @@ void ABbDirector::PoseFigure(int32 Slot, const BbActor& A, const BbFrame& Frame,
 							* (1.f - FMath::SmoothStep(0.005f, 0.295f, In.CatchDt));
 						Fi.bCharging = true;
 					}
-					if (In.bBag && St.SpeedCm < (In.bFinishFirst && In.CatchDt > 0.f ? SettleMaxCmps : BagStillCmps))
+					if (In.bBag && St.SpeedCm < ((In.bFinishFirst || In.bPlantFirst) && In.CatchDt > 0.f ? SettleMaxCmps : BagStillCmps))
 					{
 						Fi.BagAt = Own.InverseTransformPosition(In.BagAt);
 						Fi.Bag = 1.f;
-						Fi.bFinalFirst = In.bFinishFirst;
+						Fi.bFinalFirst = In.bFinishFirst || In.bPlantFirst;
+						if (Fi.bFinalFirst)
+						{
+							// The throwing-side shoe settles on the bag's edge early; the free
+							// foot steps out and is down a moment before the ball. Both let go
+							// together if he has no step through (the pose handles that).
+							if (bStagingLog && FMath::Abs(In.CatchDt) < 0.03f)
+							{
+								UE_LOG(LogBb, Display, TEXT("BB_PLANT play=%u t=%.3f yaw=%.0f glove=(%.0f,%.0f,%.0f) bag=(%.0f,%.0f) incoming=(%.2f,%.2f,%.2f) world_out_yaw=%.0f world_in_yaw=%.0f"),
+									Current.Info.play_index, In.CatchDt, St.Yaw, Fi.GloveAt.X, Fi.GloveAt.Y, Fi.GloveAt.Z, Fi.BagAt.X, Fi.BagAt.Y,
+									Fi.Incoming.X, Fi.Incoming.Y, Fi.Incoming.Z, (In.CatchAt - In.BagAt).Rotation().Yaw, (-In.Incoming).Rotation().Yaw);
+							}
+							const float Gone = 1.f - FMath::SmoothStep(0.30f, 0.55f, In.CatchDt);
+							Fi.Plant = FMath::SmoothStep(-0.95f, -0.62f, In.CatchDt) * Gone;
+							Fi.Stride = FMath::SmoothStep(-0.42f, -0.08f, In.CatchDt) * Gone;
+						}
 						if (In.bFinishFirst && In.bHolds)
 						{
 							Fi.StepT = In.CatchDt;
@@ -7032,8 +7056,8 @@ void ABbDirector::Tick(float DeltaSeconds)
 							const float Dt = PlayTime - N.T;
 							// Get the glove out of the sprint arm swing a stride
 							// before a scoop, without reaching early for a fly.
-							const float Prepare = N.SupportFoot != INDEX_NONE ? 0.65f : 0.45f;
-							if (N.Agent == A.agent && Dt >= -Prepare && (Dt <= CatchDoneS || N.bFinishFirst) && (!In.bCatch || FMath::Abs(Dt) < FMath::Abs(In.CatchDt)))
+							const float Prepare = N.SupportFoot != INDEX_NONE ? 0.65f : N.bPlantFirst ? 1.0f : 0.45f;
+							if (N.Agent == A.agent && Dt >= -Prepare && (Dt <= CatchDoneS || N.bFinishFirst || N.bPlantFirst) && (!In.bCatch || FMath::Abs(Dt) < FMath::Abs(In.CatchDt)))
 							{
 								In.bCatch = true;
 								In.CatchDt = Dt;
@@ -7049,6 +7073,7 @@ void ABbDirector::Tick(float DeltaSeconds)
 								}
 								bThrownCatch = N.bThrown;
 								In.bFinishFirst = N.bFinishFirst;
+								In.bPlantFirst = N.bPlantFirst;
 							}
 						}
 						// On a base as he takes a throw: his foot stays on the bag (the stretch).
@@ -7069,6 +7094,7 @@ void ABbDirector::Tick(float DeltaSeconds)
 								{
 									In.bBag = true;
 									In.bFinishFirst = In.bFinishFirst && K == 1;
+									In.bPlantFirst = In.bPlantFirst && K == 1;
 									In.BagAt = ToUE(Drawn[K].X, Drawn[K].Y, 0.0);
 								}
 							}
