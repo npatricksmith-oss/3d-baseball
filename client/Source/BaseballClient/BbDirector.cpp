@@ -1688,7 +1688,7 @@ void ABbDirector::SyncCursor()
 				SNew(SButton)
 				.IsFocusable(false)
 				.ContentPadding(FMargin(14.f, 5.f))
-				.Visibility_Lambda([Self]() { return Self.IsValid() && Self->bReplay && !Self->bSaveOpen ? EVisibility::Visible : EVisibility::Collapsed; })
+				.Visibility_Lambda([Self]() { return Self.IsValid() && Self->bReplay && !Self->bSaveOpen && Self->LeagueMatch.IsEmpty() ? EVisibility::Visible : EVisibility::Collapsed; })
 				.OnClicked_Lambda([Self]() { if (Self.IsValid()) { Self->OpenSaveDialog(); } return FReply::Handled(); })
 				[
 					SNew(STextBlock).Text(FText::FromString(TEXT("Save this play  (S)"))).Font(FCoreStyle::GetDefaultFontStyle("Bold", 14))
@@ -1749,7 +1749,8 @@ void ABbDirector::OpenSaveDialog()
 	// The play saved is the one the last drawn tick showed (Presented), taken now and copied:
 	// Current may already be the next play (a handoff runs at the end of a tick), and nothing
 	// that happens while the dialog is open can change what Save writes.
-	if (bSaveOpen || !Presented.bValid || !Sim || !GEngine || !GEngine->GameViewport)
+	// League games never save a clip: the clip format assumes 18 players (see the S key).
+	if (!LeagueMatch.IsEmpty() || bSaveOpen || !Presented.bValid || !Sim || !GEngine || !GEngine->GameViewport)
 	{
 		return;
 	}
