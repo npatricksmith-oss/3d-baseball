@@ -6236,6 +6236,12 @@ void ABbDirector::UpdateBallTrail(const FVector& BallAt, float FlightStart)
 		}
 	}
 	TrailPoints.Emplace(Clock, BallAt);
+	// A held or failed sample can leave a single point: nothing to draw.
+	if (TrailPoints.Num() < 2)
+	{
+		BallTrail->ClearAllMeshSections();
+		return;
+	}
 	// A ribbon turned to the camera, tapering and fading from the ball back along the path.
 	const FVector Eye = Camera ? Camera->GetActorLocation() : FVector::ZeroVector;
 	TArray<FVector> Verts;
@@ -7608,7 +7614,8 @@ void ABbDirector::Tick(float DeltaSeconds)
 					}
 				}
 			}
-			const bool bFree = bBallShown && Frame.holder < 0 && HeldBlend <= 0.f;
+			// A home run ball that has come down stays where it landed: no trail along the path it would have taken.
+			const bool bFree = bBallShown && Frame.holder < 0 && HeldBlend <= 0.f && !bHrDown;
 			// Through the wind-up the ball is in the pitcher's hand, where his pose has it.
 			for (int32 I = 0; !bReset && PlayTime < 0.f && I < MaxActors && I < FigureState.Num(); ++I)
 			{
