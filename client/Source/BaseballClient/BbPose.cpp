@@ -2165,7 +2165,7 @@ FBbStick BbMotion::Field(const FFieldIn& In, const FBbSkeleton& Skel, const FBbM
 			}
 			if (Stretch > 0.0)
 			{
-				const FVector2D Back2(-In.Incoming.X, -In.Incoming.Y);
+				const FVector2D Back2(In.Incoming.X, In.Incoming.Y);
 				const FVector2D Thrower = Back2.IsNearlyZero(1e-4) ? FVector2D(0.0, 1.0) : Back2.GetSafeNormal();
 				// Toward the ball from the bag; for one over the bag, toward the man who threw it.
 				const FVector2D Aim = In.bFinalFirst && D > 1.0

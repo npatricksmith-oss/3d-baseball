@@ -4607,7 +4607,7 @@ void ABbDirector::PoseFigure(int32 Slot, const BbActor& A, const BbFrame& Frame,
 			// On the bag for a force he faces the way he stretches: toward where the ball is
 			// to be caught if it is out from the bag, toward the man who threw it if not.
 			const FVector Out = In.CatchAt - In.BagAt;
-			WantYaw = Out.SizeSquared2D() > 45.0 * 45.0 ? Out.Rotation().Yaw : (-In.Incoming).Rotation().Yaw;
+			WantYaw = Out.SizeSquared2D() > 45.0 * 45.0 ? Out.Rotation().Yaw : In.Incoming.Rotation().Yaw;
 		}
 		else if (bSettle && In.CatchDt < 0.f && (ToUE(Frame.ball) - Foot).SizeSquared2D() > 900.0)
 		{
@@ -4926,7 +4926,7 @@ void ABbDirector::PoseFigure(int32 Slot, const BbActor& A, const BbFrame& Frame,
 							{
 								UE_LOG(LogBb, Display, TEXT("BB_PLANT play=%u t=%.3f yaw=%.0f glove=(%.0f,%.0f,%.0f) bag=(%.0f,%.0f) incoming=(%.2f,%.2f,%.2f) world_out_yaw=%.0f world_in_yaw=%.0f"),
 									Current.Info.play_index, In.CatchDt, St.Yaw, Fi.GloveAt.X, Fi.GloveAt.Y, Fi.GloveAt.Z, Fi.BagAt.X, Fi.BagAt.Y,
-									Fi.Incoming.X, Fi.Incoming.Y, Fi.Incoming.Z, (In.CatchAt - In.BagAt).Rotation().Yaw, (-In.Incoming).Rotation().Yaw);
+									Fi.Incoming.X, Fi.Incoming.Y, Fi.Incoming.Z, (In.CatchAt - In.BagAt).Rotation().Yaw, In.Incoming.Rotation().Yaw);
 							}
 							const float Gone = 1.f - FMath::SmoothStep(0.30f, 0.55f, In.CatchDt);
 							Fi.Plant = FMath::SmoothStep(-0.95f, -0.62f, In.CatchDt) * Gone;
