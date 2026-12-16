@@ -5060,7 +5060,7 @@ void ABbDirector::PoseFigure(int32 Slot, const BbActor& A, const BbFrame& Frame,
 					// toe turns with the hips (most of the way: the heel rolls out).
 					const FVector Pivot0 = O + Dir(PivotA0) * Rad;
 					const FVector Forefoot = Pivot0 + Dir(Y0) * 17.0;
-					const double PivotToe = Y0 + Delta * 0.7 * Lead * (1.0 - Come) + (Y0 + Delta - (Y0 + Delta * 0.7)) * Come;
+					const double PivotToe = FMath::Lerp(Y0 + Delta * 0.7 * Lead, Y0 + Delta, Come);
 					const FVector Down = Forefoot - Dir(Y0 + Delta * 0.7 * Lead) * 17.0;
 					const FVector PivotEnd = O + Dir(PivotA0 + Delta) * Rad;
 					const FVector PivotAt = FMath::Lerp(Down, PivotEnd, Come);
