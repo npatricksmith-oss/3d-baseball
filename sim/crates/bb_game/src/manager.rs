@@ -168,7 +168,8 @@ fn pen(g: &Game, side: usize) -> Vec<(PlayerId, PenRole)> {
         .members
         .iter()
         .filter_map(|m| match m.job {
-            Job::Pen(r) if l.available.contains(&m.spec.who.player_id) && rested(&m.spec) => {
+            // A spare starter is not part of the pen the manager plans with.
+            Job::Pen(r) if r != PenRole::Spare && l.available.contains(&m.spec.who.player_id) && rested(&m.spec) => {
                 Some((m.spec.who.player_id, r))
             }
             _ => None,
@@ -263,7 +264,7 @@ pub fn should_pull(g: &Game, side: usize) -> bool {
             let another = middle && w.halves == 2 && w.pitches <= SHORT_INNING_PITCHES && g.st.inning < 8;
             inning_done && !another
         };
-        done || f >= RELIEF_FATIGUE || w.runs >= RELIEF_RUNS
+        done || f >= RELIEF_FATIGUE || w.runs >= RELIEF_RUNS || w.pitches >= EMERGENCY_PITCHES
     }
 }
 
