@@ -1,3 +1,4 @@
+import { swingTiming } from './swing.js'
 import { createScene } from './scene.js'
 
 const byId = (id) => document.getElementById(id)
@@ -18,6 +19,10 @@ async function start() {
   data.plays.forEach((p, i) =>
     list.add(new Option('#' + p.index + ' · ' + p.summary, i)),
   )
+  const example = data.plays.findIndex(
+    (p) => Number(data.seed) === 1 && p.index === 13,
+  )
+  if (example >= 0) list.selectedIndex = example
   let play, t, last, running, pending
   function schedule() {
     if (!pending) pending = requestAnimationFrame(frame)
@@ -33,7 +38,13 @@ async function start() {
     time.max = play.duration
     byId('mph').textContent = Math.round(play.speed * 2.23694) + ' mph'
     t = 0
-    run(true)
+    const timing = swingTiming(play)
+    byId('contact').disabled = !timing
+    byId('contact').onclick = () => {
+      t = timing.contact
+      run(false)
+    }
+    run(view.value !== 'side')
   }
   list.onchange = select
   toggle.onclick = () => {
