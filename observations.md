@@ -239,3 +239,4 @@ Game seed 7855, played on the build of 2026-12-08 (`19cb21b8`).
 - [ ] With runners on base and a hit to the outfield, the camera should quickly switch to show the runners' action.
 - [ ] Obvious foul balls (far from fair territory): the batter does not run to first, and the runners react to the kind of foul: on a foul pop fly they get back to their base (ready to tag up if it is caught); on a foul grounder they do not run on to the next base.
 - [ ] Between half-innings, carry on automatically after 5 seconds instead of waiting for Enter. Enter still moves on at once.
+- [ ] The batter does not need to watch the catcher's throw back to the pitcher. *Today he follows it with his eyes; drop that, and let him reset for the next pitch instead.*
