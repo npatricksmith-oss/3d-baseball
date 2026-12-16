@@ -28,6 +28,7 @@
 #include "Components/SkyAtmosphereComponent.h"
 #include "Components/SkyLightComponent.h"
 #include "Components/SkeletalMeshComponent.h"
+#include "ProceduralMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/SkeletalMesh.h"
 #include "Engine/DirectionalLight.h"
@@ -49,6 +50,7 @@
 #include "Materials/MaterialExpressionOneMinus.h"
 #include "Materials/MaterialExpressionSaturate.h"
 #include "Materials/MaterialExpressionTextureCoordinate.h"
+#include "Materials/MaterialExpressionVertexColor.h"
 #include "Materials/MaterialExpressionVectorParameter.h"
 #include "HAL/FileManager.h"
 #include "Misc/CommandLine.h"
@@ -205,6 +207,30 @@ namespace
 	}
 }
 
+namespace
+{
+	/** White from the vertex colours, opaque only as far as their alpha: the ball's trail, whose
+	 *  fade is painted along the ribbon. Built in code like the park's materials; null outside
+	 *  the editor build (the trail is then left out). */
+	UMaterialInterface* TrailMaterial()
+	{
+#if WITH_EDITOR
+		UMaterial* M = NewObject<UMaterial>(GetTransientPackage(), NAME_None, RF_Transient);
+		M->BlendMode = BLEND_Translucent;
+		M->SetShadingModel(MSM_Unlit);
+		M->TwoSided = true;
+		UMaterialExpressionVertexColor* Vc = NewObject<UMaterialExpressionVertexColor>(M);
+		M->GetExpressionCollection().AddExpression(Vc);
+		M->GetEditorOnlyData()->EmissiveColor.Connect(0, Vc);
+		M->GetEditorOnlyData()->Opacity.Connect(4, Vc);
+		M->PostEditChange();
+		return M;
+#else
+		return nullptr;
+#endif
+	}
+}
+
 ABbDirector::ABbDirector()
 {
 	PrimaryActorTick.bCanEverTick = true;
@@ -340,8 +366,22 @@ void ABbDirector::BeginPlay()
 		Bodies.Add(Body);
 		Heads.Add(Head);
 	}
-	// The ball larger than life (BallDrawnScale; owner, 2026-11-16).
-	Ball = Shape(Sphere, FVector::ZeroVector, FVector(BallDrawnM), FLinearColor(1.f, 1.f, 0.9f));
+	// The ball at its real size (owner, 2026-12-15).
+	Ball = Shape(Sphere, FVector::ZeroVector, FVector(BallDiameterM), FLinearColor(1.f, 1.f, 0.9f));
+	if (UMaterialInterface* Trail = TrailMaterial())
+	{
+		BallTrail = NewObject<UProceduralMeshComponent>(this);
+		BallTrail->SetupAttachment(RootComponent);
+		BallTrail->SetMobility(EComponentMobility::Movable);
+		BallTrail->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		BallTrail->SetCastShadow(false);
+		BallTrail->SetUsingAbsoluteLocation(true);
+		BallTrail->SetUsingAbsoluteRotation(true);
+		BallTrail->SetUsingAbsoluteScale(true);
+		BallTrail->RegisterComponent();
+		BallTrail->SetWorldTransform(FTransform::Identity);
+		BallTrail->SetMaterial(0, Trail);
+	}
 	// The ball's shadow as a viewer reads it: a dark disc on the ground straight under the
 	// ball (the sun's own shadow of so small a ball is lost at a distance and falls well
 	// to the side of a high fly), its rim faded (BallShadowSoftFrac). Its size follows the
@@ -779,6 +819,11 @@ void ABbDirector::RequestNext()
 
 void ABbDirector::StartPitchClock()
 {
+	// A restart or a new pitch starts a fresh clock for turn steps and their cooldown.
+	for (FFigureState& St : FigureState)
+	{
+		St.ResetTurn();
+	}
 	// Current.Info already includes the result of this pitch. A third
 	// out on this play must not erase the runners before the delivery.
 	const bool bEmpty = (Before.bases & 7) == 0;
@@ -2231,10 +2276,15 @@ float ABbDirector::EndHoldSeconds() const
 	return bHomeRun ? HrHoldS : bFoulOut ? FoulOutHoldS : Current.Info.exit_velocity_mps > 0.f ? 2.5f : 0.7f;
 }
 
+static FVector LobAt(const FVector& From, const FVector& To, float Flight, float U)
+{
+	return FMath::Lerp(From, To, U) + FVector(0, 0, 4.9 * Flight * Flight * U * (1.f - U));
+}
+
 FVector ABbDirector::FCatcherReturn::BallAt(float T) const
 {
 	const float U = FMath::Clamp((T - Release) / Flight, 0.f, 1.f);
-	return FMath::Lerp(Hand, Glove, U) + FVector(0, 0, 4.9 * Flight * Flight * U * (1.f - U));
+	return LobAt(Hand, Glove, Flight, U);
 }
 
 void ABbDirector::PlanCatcherReturn(const BbFrame& Last)
@@ -2520,6 +2570,8 @@ void ABbDirector::NoteCatches()
 				return TNumericLimits<double>::Max();
 			};
 			Last.bFinishFirst = FromFirst(Take) < 0.05 && FromFirst(Finish) <= BagStandM;
+			// A shoe can reach the bag from anywhere a man is counted as on it.
+			Last.bPlantFirst = FromFirst(Take) <= BagStandM && FromFirst(Finish) <= BagStandM;
 		}
 	}
 	// Which throws are quick tosses: a short feed to the next man to take the ball.
@@ -2665,6 +2717,7 @@ bool ABbDirector::SampleDrawn(const FBbPlay& Play, float T, BbFrame& Out) const
 
 void ABbDirector::CarryFigure(const TArray<FFigureState>& Old, int32 Slot, uint16 Agent)
 {
+	FigureState[Slot].ResetTurn();
 	for (int32 J = 0; J < Old.Num(); ++J)
 	{
 		if (Old[J].Agent != Agent)
@@ -3181,7 +3234,7 @@ void ABbDirector::ResetFrame(float T, BbFrame& Out, bool& bBallShown) const
 		else if (U < 1.f)
 		{
 			// A lob under gravity: the arc's height follows from its time in the air.
-			B = FMath::Lerp(Hand, ResetBallTo, U) + FVector(0.0, 0.0, 4.9 * ResetFlight * ResetFlight * U * (1.f - U));
+			B = LobAt(Hand, ResetBallTo, ResetFlight, U);
 			bBallShown = true;
 		}
 	}
@@ -4162,6 +4215,17 @@ void ABbDirector::PlaceCarriedBat(int32 Slot)
 		const FQuat Raise = FQuat::FindBetweenNormals(Down, (BatTip - BatKnob).GetSafeNormal());
 		Axis = FQuat::Slerp(FQuat::Identity, Raise, CarryLift).RotateVector(Down);
 	}
+	// While he walks the barrel swings about the grip, fore and aft like the arm it hangs
+	// from, a tenth of a second behind it, and dies away as the second hand takes hold: the
+	// handle stays in the palm and only its angle changes (both ends are placed from the
+	// grip at the bat's own length). Nothing is left of it by the stance.
+	const double Walking = FMath::SmoothStep(15.0, 90.0, (double)FigureState[Slot].SpeedCm) * (1.0 - FMath::SmoothStep(0.0, 0.5, CarryLift));
+	if (Walking > 0.0)
+	{
+		const FVector Lateral = Body.TransformVector(FVector(1, 0, 0)).GetSafeNormal();
+		const double Swing = BatWalkSwingDeg * Walking * FMath::Sin(2.0 * PI * BatWalkHz * (ResetTime - BatWalkLagS));
+		Axis = FQuat(Lateral, FMath::DegreesToRadians(Swing)).RotateVector(Axis);
+	}
 	const double Grip = FMath::Lerp(CarryGripCm, BbMotion::GripHighCm * FMath::Abs(Body.GetScale3D().Z), CarryLift);
 	const FVector HandAt = FMath::Lerp(Wrist + Forearm * (BbMotion::GripPastCm * FMath::Abs(Body.GetScale3D().Z)), Wrist + CarryGripOffset, CarryLift);
 	const FVector Knob = HandAt - Axis * Grip;
@@ -4241,6 +4305,7 @@ void ABbDirector::PoseFigure(int32 Slot, const BbActor& A, const BbFrame& Frame,
 	// more than a sprinter could cover (a new play), is a placement, not a run.
 	if (St.Agent != A.agent)
 	{
+		St.ResetTurn();
 		St.Agent = A.agent;
 		St.SpeedCm = 0.f;
 		St.Gait = -1;
@@ -4356,10 +4421,10 @@ void ABbDirector::PoseFigure(int32 Slot, const BbActor& A, const BbFrame& Frame,
 	St.Carry = FMath::FInterpConstantTo(St.Carry, In.bHolds ? 1.f : 0.f, SimDt, 1.f / 0.2f);
 	// A man settling under a ball or stepping to a throw, short of a run, squares up to it:
 	// he faces the ball and his feet are the pose's. (At a run he takes it going away.)
-	const bool bSettle = In.bCatch && (In.CatchDt < 0.15f || (In.bBag && In.bFinishFirst)) && St.SpeedCm < SettleMaxCmps;
+	const bool bSettle = In.bCatch && (In.CatchDt < 0.15f || (In.bBag && (In.bFinishFirst || In.bPlantFirst))) && St.SpeedCm < SettleMaxCmps;
 	constexpr float StandCmps = 60.f;
 	constexpr float LegBlendS = 0.25f;
-	St.Lower = FMath::FInterpConstantTo(St.Lower, (St.SpeedCm < StandCmps || bSettle) && !(In.bStaged && In.bMoving) ? 1.f : 0.f, SimDt, 1.f / LegBlendS);
+	St.Lower = FMath::FInterpConstantTo(St.Lower, (St.SpeedCm < StandCmps || bSettle || St.bTurn) && !(In.bStaged && In.bMoving) ? 1.f : 0.f, SimDt, 1.f / (St.bTurn ? 0.08f : LegBlendS));
 	if (Coded && bMotions && bFielder && In.DiveSince < 0.f)
 	{
 		if (Position == 1 && !bReset && PlayTime < BbMotion::DeliveryEndS)
@@ -4557,6 +4622,13 @@ void ABbDirector::PoseFigure(int32 Slot, const BbActor& A, const BbFrame& Frame,
 				}
 			}
 		}
+		else if (bSettle && In.bPlantFirst && In.bBag)
+		{
+			// On the bag for a force he faces the way he stretches: toward where the ball is
+			// to be caught if it is out from the bag, toward the man who threw it if not.
+			const FVector Out = In.CatchAt - In.BagAt;
+			WantYaw = Out.SizeSquared2D() > 45.0 * 45.0 ? Out.Rotation().Yaw : In.Incoming.Rotation().Yaw;
+		}
 		else if (bSettle && In.CatchDt < 0.f && (ToUE(Frame.ball) - Foot).SizeSquared2D() > 900.0)
 		{
 			WantYaw = (ToUE(Frame.ball) - Foot).Rotation().Yaw;
@@ -4582,6 +4654,46 @@ void ABbDirector::PoseFigure(int32 Slot, const BbActor& A, const BbFrame& Frame,
 		const float Delta = FMath::Abs(FRotator::NormalizeAxis(In.ThrowYaw - PreviousYaw));
 		const float Rate = In.bThrow ? FMath::Max(490.f, Delta / FMath::Max(0.09f, -In.ThrowT - 0.13f)) : 410.f;
 		St.Yaw = FMath::FixedTurn(PreviousYaw, St.Yaw, Rate * SimDt);
+	}
+	// A big change of heading at a walk is a step, not a swivel about the origin: the yaw is
+	// laid out here and the feet are put on the field in the pose block below.
+	const float TurnClock = bReset ? ResetTime : PlayTime;
+	if (St.bTurn && (TurnClock < St.TurnT0 - 0.02f || TurnClock > St.TurnT0 + St.TurnDur))
+	{
+		if (TurnClock >= St.TurnT0)
+		{
+			St.Yaw = FRotator::NormalizeAxis(St.TurnY0 + St.TurnDelta);
+		}
+		St.bTurn = false;
+		St.TurnEnd = TurnClock;
+	}
+	if (!St.bTurn && St.Motion == 4 && St.MotionW > 0.3f && !bReset && bFielder && IsOutfielder(A.agent) && !Manual
+		&& !In.bThrow && !In.Pickup && !In.bExiting && !In.bStaged && St.SpeedCm < SettleMaxCmps
+		&& TurnClock > St.TurnEnd + 0.3f && (bSettle || In.bPending || In.bCatch))
+	{
+		const float Need = FRotator::NormalizeAxis(WantYaw - PreviousYaw);
+		if (FMath::Abs(Need) > TurnStepMinDeg)
+		{
+			St.bTurn = true;
+			St.TurnT0 = TurnClock;
+			St.TurnY0 = PreviousYaw;
+			St.TurnDelta = Need;
+			St.TurnDur = FMath::Clamp(0.2f + 0.0016f * FMath::Abs(Need), 0.3f, 0.46f);
+			St.bTurnPivotLeft = Need > 0.f;
+			St.TurnOrigin = Foot + FVector(St.Off.X, St.Off.Y, 0.f);
+			if (bStagingLog)
+			{
+				UE_LOG(LogBb, Display, TEXT("BB_TURNSTEP play=%u agent=0x%03x t=%.3f from=%.0f by=%.0f dur=%.2f speed_cmps=%.0f"),
+					Current.Info.play_index, A.agent, TurnClock, PreviousYaw, Need, St.TurnDur, St.SpeedCm);
+			}
+		}
+	}
+	if (St.bTurn)
+	{
+		// The hips follow the opening foot: they start after it has lifted and are round by
+		// the time it is down.
+		const float U = FMath::Clamp((TurnClock - St.TurnT0) / St.TurnDur, 0.f, 1.f);
+		St.Yaw = FRotator::NormalizeAxis(St.TurnY0 + St.TurnDelta * FMath::SmoothStep(0.2f, 0.9f, U));
 	}
 	St.Pos = Foot;
 	// A dive lays him out: tipped forward from the feet over DiveFallS, coming down onto the
@@ -4820,11 +4932,26 @@ void ABbDirector::PoseFigure(int32 Slot, const BbActor& A, const BbFrame& Frame,
 							* (1.f - FMath::SmoothStep(0.005f, 0.295f, In.CatchDt));
 						Fi.bCharging = true;
 					}
-					if (In.bBag && St.SpeedCm < (In.bFinishFirst && In.CatchDt > 0.f ? SettleMaxCmps : BagStillCmps))
+					if (In.bBag && St.SpeedCm < ((In.bFinishFirst || In.bPlantFirst) && In.CatchDt > 0.f ? SettleMaxCmps : BagStillCmps))
 					{
 						Fi.BagAt = Own.InverseTransformPosition(In.BagAt);
 						Fi.Bag = 1.f;
-						Fi.bFinalFirst = In.bFinishFirst;
+						Fi.bFinalFirst = In.bFinishFirst || In.bPlantFirst;
+						if (Fi.bFinalFirst)
+						{
+							// The throwing-side shoe settles on the bag's edge early; the free
+							// foot steps out and is down a moment before the ball. Both let go
+							// together if he has no step through (the pose handles that).
+							if (bStagingLog && FMath::Abs(In.CatchDt) < 0.03f)
+							{
+								UE_LOG(LogBb, Display, TEXT("BB_PLANT play=%u t=%.3f yaw=%.0f glove=(%.0f,%.0f,%.0f) bag=(%.0f,%.0f) incoming=(%.2f,%.2f,%.2f) world_out_yaw=%.0f world_in_yaw=%.0f"),
+									Current.Info.play_index, In.CatchDt, St.Yaw, Fi.GloveAt.X, Fi.GloveAt.Y, Fi.GloveAt.Z, Fi.BagAt.X, Fi.BagAt.Y,
+									Fi.Incoming.X, Fi.Incoming.Y, Fi.Incoming.Z, (In.CatchAt - In.BagAt).Rotation().Yaw, In.Incoming.Rotation().Yaw);
+							}
+							const float Gone = 1.f - FMath::SmoothStep(0.30f, 0.55f, In.CatchDt);
+							Fi.Plant = FMath::SmoothStep(-0.95f, -0.62f, In.CatchDt) * Gone;
+							Fi.Stride = FMath::SmoothStep(-0.42f, -0.08f, In.CatchDt) * Gone;
+						}
 						if (In.bFinishFirst && In.bHolds)
 						{
 							Fi.StepT = In.CatchDt;
@@ -4933,6 +5060,58 @@ void ABbDirector::PoseFigure(int32 Slot, const BbActor& A, const BbFrame& Frame,
 				Coded->LowerWeight = Fi.Lower;
 				FVector Landing = FVector::ZeroVector;
 				S = BbMotion::Field(Fi, Skel, GroundOwn, Reach, Pocket, Landing);
+				if (St.bTurn && Fi.Lower > 0.f)
+				{
+					// The step of a turn (player-visuals §10): the foot on the far side of the turn
+					// stays down on the field, forefoot fixed, heel turning on it; the other opens
+					// toward the new line, lands round the body, and takes the weight; then the
+					// first comes through to the new stance. Hips follow the opening foot, the
+					// shoulders lead the hips.
+					const double U = FMath::Clamp((TurnClock - St.TurnT0) / St.TurnDur, 0.f, 1.f);
+					const double Y0 = St.TurnY0, Delta = St.TurnDelta, Rad = 17.0 * FMath::Abs(Scale.Z);
+					auto Dir = [](double Yaw) { return FRotator(0, Yaw, 0).Vector(); };
+					const double Open = FMath::SmoothStep(0.1, 0.62, U), Come = FMath::SmoothStep(0.55, 1.0, U);
+					const double Lead = FMath::SmoothStep(0.2, 0.9, U);
+					const double Fade = FMath::SmoothStep(0.0, 0.1, U) * (1.0 - FMath::SmoothStep(0.94, 1.0, U)) * Fi.Lower;
+					const double FreeA0 = St.bTurnPivotLeft ? Y0 + 90.0 : Y0 - 90.0, PivotA0 = St.bTurnPivotLeft ? Y0 - 90.0 : Y0 + 90.0;
+					const FVector O = St.TurnOrigin;
+					const FVector FreeAt = O + Dir(FreeA0 + Delta * Open) * Rad;
+					// The pivot foot's forefoot stays where it was; the ankle goes round it as the
+					// toe turns with the hips (most of the way: the heel rolls out).
+					const FVector Pivot0 = O + Dir(PivotA0) * Rad;
+					const FVector Forefoot = Pivot0 + Dir(Y0) * 17.0;
+					const double PivotToe = FMath::Lerp(Y0 + Delta * 0.7 * Lead, Y0 + Delta, Come);
+					const FVector Down = Forefoot - Dir(Y0 + Delta * 0.7 * Lead) * 17.0;
+					const FVector PivotEnd = O + Dir(PivotA0 + Delta) * Rad;
+					const FVector PivotAt = FMath::Lerp(Down, PivotEnd, Come);
+					const double FreeToe = Y0 + Delta * Open;
+					struct FSpot { FVector At; double Toe; double Lift; };
+					const FSpot World[2] = {
+						{ St.bTurnPivotLeft ? PivotAt : FreeAt, St.bTurnPivotLeft ? PivotToe : FreeToe, St.bTurnPivotLeft ? 6.0 * 4.0 * Come * (1.0 - Come) : 16.0 * 4.0 * Open * (1.0 - Open) },
+						{ St.bTurnPivotLeft ? FreeAt : PivotAt, St.bTurnPivotLeft ? FreeToe : PivotToe, St.bTurnPivotLeft ? 16.0 * 4.0 * Open * (1.0 - Open) : 6.0 * 4.0 * Come * (1.0 - Come) } };
+					// Only the figure's mirror swaps left and right, even past 90 degrees.
+					for (int32 W = 0; W < 2; ++W)
+					{
+						const int32 FigureSide = bMirror ? 1 - W : W;
+						FVector V = Own.InverseTransformPosition(World[W].At);
+						V.Z = GroundOwn.Height(V.X, V.Y) + Skel.AnkleCm() + World[W].Lift;
+						S.Ankle[FigureSide] = FMath::Lerp(S.Ankle[FigureSide], V, Fade);
+						FVector Toe = Own.InverseTransformVector(Dir(World[W].Toe));
+						Toe.Z = 0.0;
+						Toe = Toe.GetSafeNormal(1e-6, FVector(0, 1, 0));
+						S.Toe[FigureSide] = FMath::Lerp(S.Toe[FigureSide], Toe, Fade).GetSafeNormal(1e-6, FVector(0, 1, 0));
+						S.Knee[FigureSide] = FMath::Lerp(S.Knee[FigureSide], Toe, Fade);
+					}
+					// His weight goes over the foot that is down: the pivot while the other opens,
+					// the landed foot while the pivot comes through.
+					const FVector Weight = (PivotEnd.IsZero() ? O : O) + (Pivot0 - O) * (0.35 * FMath::SmoothStep(0.05, 0.3, U) * (1.0 - FMath::SmoothStep(0.45, 0.65, U)))
+						+ (Dir(FreeA0 + Delta) * Rad) * (0.35 * FMath::SmoothStep(0.55, 0.75, U) * (1.0 - FMath::SmoothStep(0.85, 1.0, U)));
+					const FVector Shift = Own.InverseTransformVector(Weight - O);
+					S.Pelvis += FVector(Shift.X, Shift.Y, -3.0 * FMath::Sin(PI * U)) * Fade;
+					FVector Chest = Own.InverseTransformVector(Dir(Y0 + Delta * FMath::SmoothStep(0.0, 0.6, U)));
+					Chest = FVector(Chest.X, Chest.Y, S.ChestFwd.Z).GetSafeNormal(1e-6, S.ChestFwd);
+					S.ChestFwd = FMath::Lerp(S.ChestFwd, Chest, Fade).GetSafeNormal(1e-6, S.ChestFwd);
+				}
 				if (In.Steps && In.ThrowT < 0.28f)
 				{
 					const FThrowNote& Plan = *In.Steps;
@@ -5996,6 +6175,125 @@ void ABbDirector::UpdateCamera(const BbFrame& Frame, float DeltaSeconds)
 	}
 }
 
+// The ball and its trail follow the same path into a glove and out of a throw.
+FVector ABbDirector::FreeBallAt(const BbFrame& Frame, float Time) const
+{
+	FVector BallAt = ToUE(Frame.ball);
+	// The last step into a glove, on the ball's own line (FCatchNote::Prev).
+	for (const FCatchNote& N : Catches)
+	{
+		if (N.bRoll && Time >= N.RollTime && Time < N.T)
+		{
+			BallAt = N.RollAt(Time);
+		}
+		else if (Time > N.T - SimTickS && Time < N.T)
+		{
+			BallAt = FMath::Lerp(N.Prev, N.At, (double)((Time - (N.T - SimTickS)) / SimTickS));
+		}
+	}
+	for (const FThrowNote& N : Throws)
+	{
+		if (Time >= N.ReleaseAt && Time < N.RejoinAt)
+		{
+			// Preserve both endpoint velocities. The actual simulation,
+			// receiver, and time of arrival are unchanged.
+			BallAt += N.Advance * (1 - FMath::SmoothStep(N.ReleaseAt, N.RejoinAt, Time));
+		}
+	}
+	return BallAt;
+}
+
+void ABbDirector::UpdateBallTrail(const FVector& BallAt, float FlightStart)
+{
+	if (!BallTrail)
+	{
+		return;
+	}
+	const float Clock = bReset ? ResetTime : PlayTime;
+	if (FlightStart < 0.f || Clock <= FlightStart)
+	{
+		BallTrail->ClearAllMeshSections();
+		return;
+	}
+	// Sample the flight itself. Even one fast-forward frame can span several trails.
+	constexpr int32 Steps = 5;
+	const float Tail = FMath::Max(FlightStart, Clock - BallTrailS);
+	TArray<TPair<float, FVector>, TInlineAllocator<Steps + 1>> TrailPoints;
+	for (int32 I = 0; I < Steps; ++I)
+	{
+		const float Time = FMath::Lerp(Tail, Clock, float(I) / Steps);
+		BbFrame Sample;
+		if (bReset)
+		{
+			const FVector P = LobAt(ResetHand, ResetBallTo, ResetFlight, (Time - ResetThrowAt) / ResetFlight);
+			TrailPoints.Emplace(Time, ToUE(P.X, P.Y, P.Z));
+		}
+		else if (Return.Release >= 0.f && Time >= Return.Release)
+		{
+			const FVector P = Return.BallAt(Time);
+			TrailPoints.Emplace(Time, ToUE(P.X, P.Y, P.Z));
+		}
+		else if (SampleDrawn(Current, Time, Sample) && Sample.holder < 0)
+		{
+			TrailPoints.Emplace(Time, FreeBallAt(Sample, Time));
+		}
+		else
+		{
+			// Never join two flights across possession.
+			TrailPoints.Reset();
+		}
+	}
+	TrailPoints.Emplace(Clock, BallAt);
+	// A held or failed sample can leave a single point: nothing to draw.
+	if (TrailPoints.Num() < 2)
+	{
+		BallTrail->ClearAllMeshSections();
+		return;
+	}
+	// A ribbon turned to the camera, tapering and fading from the ball back along the path.
+	const FVector Eye = Camera ? Camera->GetActorLocation() : FVector::ZeroVector;
+	TArray<FVector> Verts;
+	TArray<int32> Tris;
+	TArray<FVector> Normals;
+	TArray<FVector2D> Uv;
+	TArray<FLinearColor> Colors;
+	TArray<FProcMeshTangent> Tangents;
+	const int32 N = TrailPoints.Num();
+	for (int32 I = 0; I < N; ++I)
+	{
+		const FVector& P = TrailPoints[I].Value;
+		const FVector Along = (TrailPoints[FMath::Min(I + 1, N - 1)].Value - TrailPoints[FMath::Max(I - 1, 0)].Value).GetSafeNormal();
+		const FVector ToEye = (Eye - P).GetSafeNormal();
+		FVector Side = FVector::CrossProduct(Along, ToEye).GetSafeNormal();
+		if (Side.IsNearlyZero())
+		{
+			Side = FVector::UpVector;
+		}
+		// 0 at the oldest point, 1 at the ball.
+		const float Age = FMath::Clamp((Clock - TrailPoints[I].Key) / BallTrailS, 0.f, 1.f);
+		const float Head = 1.f - Age;
+		const float Width = FMath::Max(100.f * BallTrailWidthM, BallTrailViewShare * FVector::Dist(Eye, P));
+		const FVector Half = Side * (0.5f * Width * Head);
+		Verts.Add(P + Half);
+		Verts.Add(P - Half);
+		Normals.Add(ToEye);
+		Normals.Add(ToEye);
+		Uv.Add(FVector2D(0, Age));
+		Uv.Add(FVector2D(1, Age));
+		const float Alpha = BallTrailAlpha * Head * Head;
+		Colors.Add(FLinearColor(1.f, 1.f, 1.f, Alpha));
+		Colors.Add(FLinearColor(1.f, 1.f, 1.f, Alpha));
+		Tangents.Add(FProcMeshTangent(Along, false));
+		Tangents.Add(FProcMeshTangent(Along, false));
+		if (I > 0)
+		{
+			const int32 A = 2 * (I - 1);
+			Tris.Append({ A, A + 1, A + 2, A + 1, A + 3, A + 2 });
+		}
+	}
+	BallTrail->CreateMeshSection_LinearColor(0, Verts, Tris, Normals, Uv, Colors, Tangents, false);
+}
+
 void ABbDirector::PlaceBallShadow(const BbFrame& Frame, bool bShown)
 {
 	// While held, the timeline ball sits over the fielder's old spot.
@@ -7056,8 +7354,8 @@ void ABbDirector::Tick(float DeltaSeconds)
 							const float Dt = PlayTime - N.T;
 							// Get the glove out of the sprint arm swing a stride
 							// before a scoop, without reaching early for a fly.
-							const float Prepare = N.SupportFoot != INDEX_NONE ? 0.65f : 0.45f;
-							if (N.Agent == A.agent && Dt >= -Prepare && (Dt <= CatchDoneS || N.bFinishFirst) && (!In.bCatch || FMath::Abs(Dt) < FMath::Abs(In.CatchDt)))
+							const float Prepare = N.SupportFoot != INDEX_NONE ? 0.65f : N.bPlantFirst ? 1.0f : 0.45f;
+							if (N.Agent == A.agent && Dt >= -Prepare && (Dt <= CatchDoneS || N.bFinishFirst || N.bPlantFirst) && (!In.bCatch || FMath::Abs(Dt) < FMath::Abs(In.CatchDt)))
 							{
 								In.bCatch = true;
 								In.CatchDt = Dt;
@@ -7073,6 +7371,7 @@ void ABbDirector::Tick(float DeltaSeconds)
 								}
 								bThrownCatch = N.bThrown;
 								In.bFinishFirst = N.bFinishFirst;
+								In.bPlantFirst = N.bPlantFirst;
 							}
 						}
 						// On a base as he takes a throw: his foot stays on the bag (the stretch).
@@ -7093,6 +7392,7 @@ void ABbDirector::Tick(float DeltaSeconds)
 								{
 									In.bBag = true;
 									In.bFinishFirst = In.bFinishFirst && K == 1;
+									In.bPlantFirst = In.bPlantFirst && K == 1;
 									In.BagAt = ToUE(Drawn[K].X, Drawn[K].Y, 0.0);
 								}
 							}
@@ -7279,7 +7579,7 @@ void ABbDirector::Tick(float DeltaSeconds)
 			// feet (owner, 2026-11-15: the ball hung in the air through the catcher's throw). The
 			// sim's ball is still the truth: the drawn one eases into the glove when he takes it,
 			// and leaves the hand at release. Field throws ease back onto the recorded path.
-			FVector BallAt = ToUE(Frame.ball);
+			FVector BallAt = !bReset && Frame.holder < 0 ? FreeBallAt(Frame, PlayTime) : ToUE(Frame.ball);
 			bool bInHand = false;
 			if (Frame.holder >= 0)
 			{
@@ -7303,21 +7603,6 @@ void ABbDirector::Tick(float DeltaSeconds)
 					}
 				}
 			}
-			else if (!bReset)
-			{
-				// The last step into a glove, on the ball's own line (FCatchNote::Prev).
-				for (const FCatchNote& N : Catches)
-				{
-					if (N.bRoll && PlayTime >= N.RollTime && PlayTime < N.T)
-					{
-						BallAt = N.RollAt(PlayTime);
-					}
-					else if (PlayTime > N.T - SimTickS && PlayTime < N.T)
-					{
-						BallAt = FMath::Lerp(N.Prev, N.At, (double)((PlayTime - (N.T - SimTickS)) / SimTickS));
-					}
-				}
-			}
 			HeldBlend = FMath::Clamp(HeldBlend + (bInHand ? SimDt / HeldTakeS : -SimDt / HeldLetGoS), 0.f, 1.f);
 			if (!bInHand && Skel.Ok() && HeldBlend > 0.f)
 			{
@@ -7337,47 +7622,24 @@ void ABbDirector::Tick(float DeltaSeconds)
 				HeldBlend = 0.f;
 			}
 			BallAt += HeldOffset * HeldBlend;
-			if (!bReset && Frame.holder < 0)
-			{
-				for (const FThrowNote& N : Throws)
-				{
-					if (PlayTime >= N.ReleaseAt && PlayTime < N.RejoinAt)
-					{
-						// Preserve both endpoint velocities. The actual simulation,
-						// receiver, and time of arrival are unchanged.
-						BallAt += N.Advance * (1 - FMath::SmoothStep(N.ReleaseAt, N.RejoinAt, PlayTime));
-					}
-				}
-			}
 			Ball->GetStaticMeshComponent()->SetCastShadow(bBallShown && Frame.holder < 0);
-			// The broadcast enlargement would put the leather through the
-			// fingers. Restore physical diameter before the ball reaches a
-			// pocket, then ease out over the first part of free flight.
-			float Flight = bInHand ? 0.f : bReset ? 1.f : FMath::SmoothStep(0.f, 0.12f, PlayTime);
-			if (!bReset && !bInHand)
+			Ball->SetActorScale3D(FVector(BallDiameterM));
+			Ball->SetActorLocation(BallAt);
+			Ball->SetActorHiddenInGame(!bBallShown);
+			// Throws include the catcher's return even when there was no contact.
+			float FlightStart = bReset ? ResetThrowAt : Current.Info.contact_s;
+			if (!bReset)
 			{
 				for (const FThrowNote& N : Throws)
 				{
 					if (PlayTime >= N.ReleaseAt)
 					{
-						Flight = FMath::Min(Flight, FMath::SmoothStep(0.f, 0.12f, PlayTime - N.ReleaseAt));
+						FlightStart = FMath::Max(FlightStart, N.ReleaseAt);
 					}
-				}
-				for (const FCatchNote& N : Catches)
-				{
-					if (PlayTime <= N.T)
-					{
-						Flight = FMath::Min(Flight, FMath::SmoothStep(0.f, 0.12f, N.T - PlayTime));
-					}
-				}
-				if (PitchEndT >= 0.f && PlayTime <= PitchEndT && Current.Info.contact_s < 0.f)
-				{
-					Flight = FMath::Min(Flight, FMath::SmoothStep(0.f, 0.12f, PitchEndT - PlayTime));
 				}
 			}
-			Ball->SetActorScale3D(FVector(FMath::Lerp(BallRealM, BallDrawnM, Flight)));
-			Ball->SetActorLocation(BallAt);
-			Ball->SetActorHiddenInGame(!bBallShown);
+			// A home run ball that has come down stays where it landed: no trail along the path it would have taken.
+			const bool bFree = bBallShown && Frame.holder < 0 && HeldBlend <= 0.f && !bHrDown;
 			// Through the wind-up the ball is in the pitcher's hand, where his pose has it.
 			for (int32 I = 0; !bReset && PlayTime < 0.f && I < MaxActors && I < FigureState.Num(); ++I)
 			{
@@ -7633,7 +7895,8 @@ void ABbDirector::Tick(float DeltaSeconds)
 					}
 				}
 			}
-			// After the camera has moved, since the shadow is sized for it.
+			// Both the ribbon and the shadow need this frame's camera.
+			UpdateBallTrail(BallAt, bFree ? FlightStart : -1.f);
 			PlaceBallShadow(Frame, bBallShown);
 		}
 		if (ABbHUD* Hud = GetWorld()->GetFirstPlayerController() ? Cast<ABbHUD>(GetWorld()->GetFirstPlayerController()->GetHUD()) : nullptr)

@@ -324,6 +324,12 @@ namespace BbMotion
 		/** Seconds after a final long reach at first, negative for no step through. */
 		float StepT = -1.f;
 		bool bFinalFirst = false;
+		/** A force at first he can reach: the throwing-side shoe is on the bag's edge from well
+		 *  before the catch (0 to 1 as it settles on it), the other foot steps out toward the
+		 *  throw, a stride sized to where the glove has to go. */
+		float Plant = 0.f;
+		/** How far the free foot has stepped out to its landing, 0 to 1 (down just before the catch). */
+		float Stride = 0.f;
 		/** He has the ball: hands together in front of him. */
 		float Carry = 0.f;
 		/** The throw, toward +Y: seconds from the sim's release, and how much of it shows. */

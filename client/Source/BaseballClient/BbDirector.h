@@ -18,6 +18,7 @@ class ASkeletalMeshActor;
 class USkeletalMesh;
 class UAnimSequence;
 class ACameraActor;
+class UProceduralMeshComponent;
 class UStaticMesh;
 class UMaterialInterface;
 
@@ -238,6 +239,18 @@ private:
 		FVector Hip = FVector::ZeroVector, HipVel = FVector::ZeroVector, HipWas = FVector::ZeroVector;
 		float HipT = -1e9f, HipLag = 0.f;
 		bool bHipReset = false;
+		/** A turn step (a man who has to face about, slow enough to take it on his feet): when it
+		 *  began (play or reset clock), how long it takes, the heading he turned from and by how
+		 *  much, whether the left foot (as the world sees it) is the one that stays down while the
+		 *  right opens, where he stood, and when the last one ended. */
+		bool bTurn = false, bTurnPivotLeft = false;
+		float TurnT0 = 0.f, TurnDur = 0.f, TurnY0 = 0.f, TurnDelta = 0.f, TurnEnd = -1e9f;
+		FVector TurnOrigin = FVector::ZeroVector;
+		void ResetTurn()
+		{
+			bTurn = false;
+			TurnEnd = -1e9f;
+		}
 		FVector Was[5], WasVel[5];
 		float WasT = -1e9f;
 		int32 WasFrames = 0;
@@ -328,6 +341,9 @@ private:
 		 *  ball taken well out from the bag is stretched for (BbMotion::FFieldIn::Bag). */
 		bool bBag = false;
 		bool bFinishFirst = false;
+		/** The force at first he can reach: shoe on the bag through the catch (bFinishFirst is the
+		 *  smaller set whose step through is carried into the walk). */
+		bool bPlantFirst = false;
 		FVector BagAt = FVector::ZeroVector;
 		/** He is to take a batted ball later in this play (not yet reached it): where. He
 		 *  turns to face that spot rather than to the wander of a slow first step. */
@@ -393,6 +409,10 @@ private:
 	static constexpr float PendingRunCmps = 250.f;
 	/** Maximum body turn per centimetre of a fielder’s approach (90 degrees in 1.5 m). */
 	static constexpr float FieldTurnDegPerCm = 0.6f;
+	/** An outfielder who has to turn more than this, at less than SettleMaxCmps, does it in a
+	 *  step (St.bTurn): the foot on the far side stays down, the other opens toward the new line
+	 *  and lands, then the first comes through. Over TurnStepS a degree. */
+	static constexpr float TurnStepMinDeg = 60.f;
 
 	/** A throw in the current timeline, as soon as any sampled frame shows it coming. */
 	struct FThrowNote
@@ -456,6 +476,7 @@ private:
 		int32 SupportFoot = INDEX_NONE;
 		FVector Support, PreviousStep, NextStep;
 		bool bFinishFirst = false;
+		bool bPlantFirst = false;
 		/** The ball's speed over the step before he takes it, m/s (the glove's sound). */
 		float Mps = 0.f;
 	};
@@ -695,14 +716,26 @@ private:
 	TObjectPtr<AStaticMeshActor> Ball;
 	UPROPERTY()
 	TObjectPtr<AStaticMeshActor> BallShadow;
-	/** Drawn ball diameter is BallDrawnScale times its real 7.5 cm diameter.
-	 *  Engine primitives are 1 m across at scale 1. */
-	static constexpr float BallRealM = 0.075f;
-	static constexpr float BallDrawnScale = 1.5625f;
-	static constexpr float BallDrawnM = BallRealM * BallDrawnScale;
+	/** The ball is drawn at its real size, 7.4 cm across (Nathan, 2026-12-15; it was drawn 1.5625
+	 *  times that, 11.7 cm, and eased down to real size at every hand). Engine primitives are 1 m
+	 *  across at scale 1. */
+	static constexpr float BallDiameterM = 0.074f;
+	/** A thin white trail behind the ball while it is in play after contact and on throws (none
+	 *  on the pitch): the last BallTrailS seconds of its flight, fading to nothing. It is
+	 *  BallTrailWidthM wide at the ball, or BallTrailViewShare of the camera's distance if that is
+	 *  more (far away a real ball is under a pixel), and tapers to a point. */
+	static constexpr float BallTrailS = 0.07f;
+	static constexpr float BallTrailWidthM = 0.035f;
+	static constexpr float BallTrailViewShare = 0.0016f;
+	static constexpr float BallTrailAlpha = 0.85f;
+	UPROPERTY()
+	TObjectPtr<UProceduralMeshComponent> BallTrail;
+	FVector FreeBallAt(const BbFrame& Frame, float Time) const;
+	/** FlightStart is the contact or release on the current clock, or negative to clear. */
+	void UpdateBallTrail(const FVector& BallAt, float FlightStart);
 	/** Smallest diameter of the ball's ground shadow with the ball on the ground, m: the drawn
 	 *  ball's own size, as the sun's shadow of a ball is. Close to the camera it stays this size. */
-	static constexpr float BallShadowM = BallDrawnM;
+	static constexpr float BallShadowM = BallDiameterM;
 	/** Minimum width of the shadow of a distant ball on the ground, as a share of the view
 	 *  width (about 5.6 px at 1600 px). The ball's height scales this floor
 	 *  (BallShadowLowScale to BallShadowHighScale). */
@@ -787,6 +820,11 @@ private:
 	 *  and down (CarryAxis, his own frame: +Y the way he faces, +X his left). */
 	int32 BatCarrier = -1;
 	double CarryLift = 0.0;
+	/** The walk-up bat swings about the grip this far either way (degrees), once a stride a
+	 *  second or so, its barrel BatWalkLagS behind the arm. */
+	static constexpr double BatWalkSwingDeg = 8.0;
+	static constexpr double BatWalkHz = 0.95;
+	static constexpr double BatWalkLagS = 0.1;
 	FVector CarryGripOffset = FVector::ZeroVector;
 	void PlaceCarriedBat(int32 Slot);
 	static constexpr double CarryGripCm = 16.0;

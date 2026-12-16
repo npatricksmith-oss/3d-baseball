@@ -18,7 +18,7 @@ Build parallelism is capped at 6 actions in `~/.config/Unreal Engine/UnrealBuild
 
 ## Spike build
 
-- `client/`: a C++-only Unreal project. **No binary assets**, so Git LFS is still not needed. The field (grass, infield dirt, mound, bases, foul lines and poles, the outfield wall on the sim's fence curve) is built at start-up from the engine's basic shapes; players are a cylinder and a sphere each, colored by team; the ball was enlarged for visibility.
+- `client/`: a C++-only Unreal project. **No binary assets**, so Git LFS is still not needed. The field (grass, infield dirt, mound, bases, foul lines and poles, the outfield wall on the sim's fence curve) is built at start-up from the engine's basic shapes; players are a cylinder and a sphere each, colored by team; the ball is drawn at its real size with a short white trail while in play (see below).
 - The sim is loaded at run time (`libbb_ffi.so`, `client/Source/BaseballClient/BbSim.cpp`) and runs on a worker thread, one pitch ahead of what is on screen. Since 2026-11-13 the first pitch does too: the park stands empty, the scoreboard reading "Warming up", until the worker has it. The client decides nothing about the game.
 - `client/Source/BaseballClient/BbFrame.h` is the only place sim coordinates become Unreal coordinates (`ue = 100 × (y, x, z)`).
 - A text scoreboard (score, inning, outs, count, pitch speed, exit speed and launch angle).
@@ -49,5 +49,5 @@ Unattended: add `-RenderOffscreen -BbShots=6` (screenshots to the generated Shot
 
 - [Park](park-visuals.md), [player visuals](player-visuals.md) and [HUD](hud.md) document the generated stadium, coded motions and presentation. The sim exports the park via `bb_game_park` and the line score via `bb_game_box_score`.
 - `client/Source/BaseballClient/BbDirector.cpp` stages resets and changes of sides, keeps the ball with its holder, cuts away at dead balls, stays on a home run ball for 2.5 s after it clears the wall (`HrLingerS`; the ball lies where it comes down in the bank, the benches or a bullpen, by `FBbGround::BeyondFence`, and is gone if it reaches the batter's eye) and then switches to the center-field view for the trot. Space pauses, C cycles cameras, R and F step through instant replays, Enter fast-forwards to the next pitch, and Esc or Q quits. Keys 1–5 set 1×, 2×, 4×, 6× and 10×. Minus and equals adjust by 0.25×.
-- The ball’s drawn scale is 1.5625× (`BallDrawnScale` in `client/Source/BaseballClient/BbDirector.h`). Its ground shadow helps show where a fly is coming down.
+- The ball is drawn at its real size, 7.4 cm across (`BallDiameterM` in `client/Source/BaseballClient/BbDirector.h`; Nathan, 2026-12-15, replacing the earlier 1.5625× `BallDrawnScale`). After contact and on throws it leaves a thin, short, fading white trail (`UpdateBallTrail`); the pitch has none. Its ground shadow helps show where a fly is coming down.
 - `client/Source/BaseballClient/BbSim.cpp` reads FlatBuffers timelines through the C ABI’s summary and frame samplers. See data-formats §6.4 for the interface.

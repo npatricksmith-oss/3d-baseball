@@ -174,7 +174,7 @@ Check the code again before starting one.
 
 **Not seen moving by the owner yet** (built and checked in stills only): the delivery and the catcher, the swing, catches and throws in the field, the slide and the dive, the umpires, coaches and benches, and the HUD's panels. His first watch is the check on how they flow.
 
-**His to overrule if he likes** (each is recorded in [park-visuals](docs/park-visuals.md), [player-visuals](docs/player-visuals.md) or [hud](docs/hud.md)): the clubs and park names, uniform cuts and colours, wall padding and seat colours, attendance, the delivery from the stretch on every pitch, the stride at every pitch, slides only with a play on the runner and always feet-first, the umpires' pale blue. Ball size is settled at 11.7 cm (`BallDrawnScale`); do not add an on-screen size floor back without asking.
+**His to overrule if he likes** (each is recorded in [park-visuals](docs/park-visuals.md), [player-visuals](docs/player-visuals.md) or [hud](docs/hud.md)): the clubs and park names, uniform cuts and colours, wall padding and seat colours, attendance, the delivery from the stretch on every pitch, the stride at every pitch, slides only with a play on the runner and always feet-first, the umpires' pale blue. Ball size (Nathan, 2026-12-15, replacing the earlier 11.7 cm `BallDrawnScale`): the ball is drawn at its real size, 7.4 cm across (`BallDiameterM` in `BbDirector.h`, no enlargement). To keep it readable it has a thin white motion trail while it is in play after contact and on throws (none on the pitch); do not add an on-screen size floor or an enlargement back without asking.
 
 ### Priority A, not done
 
