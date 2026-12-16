@@ -26,6 +26,12 @@ Status: `[ ]` not started · `[~]` partly done · `[?]` needs an owner decision
 
 ## League build
 
+- [~] **Long all-computer test, 2026-12-15** ([note](docs/calibration/2026-12-15-league-long-test.md)): 2 seasons, 2 off-seasons, ~15 save reloads, no crash, nothing impossible; about 20 min a season on 4 cores. Open, by importance:
+  - [ ] Farm-league pitchers are worked to 134-170 pitches (big-league games top out at 107); the false load enters the shared arm record.
+  - [ ] League runs 3.8-3.9 a team-game (MLB 4.4, recalled): home runs 1.36-1.41 (MLB 1.12, recalled), walks 7.7% (MLB 8.3, recalled), doubles low.
+  - [ ] Top relievers pitch 102-114 games (MLB about 80, recalled) while starters go 5.76 innings (MLB 5.2, recalled): AI manager's reliever pick and starter hook.
+  - [ ] Blown saves and holds not in league lines; injuries not modelled (D18); a save is 200 MB a season; no per-game timing recorded.
+  - [ ] Rotation re-rank after trades: a rested-starter skip is in; a real five-day plan is not.
 - [~] B9 [Unreal screens](docs/media/league-screens/README.md) are read-only. [League and stats tasks](docs/league-tasks.md)
 
 ---
@@ -68,7 +74,7 @@ One `sim/crates/bb_game/src/live.rs` job at a time. Each job gets a ledger row a
 
 ### 2. Fielding
 
-- [ ] Ground-ball hits: the .308 gap was stale; on main 29372529 they are .241 vs MLB .245 (Neon, [note](docs/calibration/2026-12-14-ground-ball-hits.md)). Left: too many infield hits (8.9% vs ~5-6%; first baseman leaves the bag early, `receiver_reads` ignores `bag_stretch`), too few grounders pulled (31.6% vs 52%), too few through the infield. Fixing only the first base read would drop it to ~.220.
+- [ ] Ground-ball hits. [First-base stretch read](docs/calibration/2026-12-15-first-base-read.md) cut late or missing touches from 328 to 182 in 600 games. Infield hits fell from 8.33% to 7.46% of grounders (MLB estimate 5–6%), GB BA from ~.240 to ~.233 (MLB .245). Check remaining misses, too few pulled grounders (31.6% vs 52%) and too few through the infield ([earlier study](docs/calibration/2026-12-14-ground-ball-hits.md)).
 - [ ] **Approach follow-ups** ([approach note](docs/calibration/2026-11-20-approach.md) §7; [review](docs/reviews/2026-11-20-opus-approach-review.md)): outfield pickup-to-release 1.05 → 1.12 s from the honest braked take (can he brake at full reach when the planned speed is well above a stop?); first to third on singles 36.4% against 31.7% (Q32's across charge; the crow hop in the plan and the angle from contact did not move it); the pop-up hit rise is untraced; `outfield_round_base` ignores the runner's direction and the tag time (review P3-2); two tests partly restate their formula (P3-5); the typical-spin test's comment quotes stale probe medians (refit the 15°/105 mph cell first).
 - [x] A fielder who misses a catch stands still beside the dead ball for about a second before picking it up (approach review P3-7; seed 207 play 66; on main before the approach too; maybe the once-a-second recall). *Done 2026-12-15:* not the recall; he was down from a missed dive, lying still until the get-up ended with the ball just past arm's reach. He now scrambles to it on hands and knees from the end of his lunge (`SCRAMBLE_MPS`, agent-models §5.3).
 - [ ] Revisit the geometric routine-play gate using catch-probability bins (calibration-targets §4.6).
@@ -76,7 +82,7 @@ One `sim/crates/bb_game/src/live.rs` job at a time. Each job gets a ledger row a
 - [ ] **Bounce-track review, deferred** ([review](docs/reviews/2026-11-21-opus-bounce-track-review.md)). P3-1: `BOUNCE_SPIN_RPM` 1,000 rpm is unsourced and small for mis-hits (topspin read as backspin); source it from the contact model's spin spread about the typical-spin table (`examples/batted_spin.rs`), then recount the hop let-gos. P3-3: outfielders' error²/σ² about 1.4–1.6 after the bounce (the in-flight read's own over-confidence), and over 40% of their errors grow just after the bounce though the RMS falls. P3-4: roll drift on both level axes (review). Pre-existing: a read of a ball at rest on the wall can put it beyond the wall.
 - [ ] **The misplay on a ball still in the air** ([Fable review](docs/reviews/2026-11-17-fable-of-grounder-backup-review.md) P2-1). The outfield grounder rule (`outfielder_to_reconsider`) is shut while the ball is up and is looked at only when a call changes. In seed 43 play 74, all three outfielders leave a low fly that lands at (18, 57) and the second baseman goes; right field goes only at the 2.47 s recall and fields it at the wall. Suggested: open the gate for a ball in the air whose public first bounce is beyond `INFIELD_BREAK_R`, and look at it again when the ball comes down.
 - [ ] A fixture test for that rule's positive case (review P3-3): a hard grounder through the hole; exactly one outfielder (the first by `publicly_before`) chases.
-- [ ] **"Seen him break"** (owner approved 2026-11-14; not built). A fielder sees a teammate start to move sooner than he hears his call. Move it in agent-models §5.7 from Proposed to decided; the time to notice is a named [E] parameter sourced from motion-onset data. Test case: seed 91689 play 5, where the centre and right fielders each pull up and the ball drops between them (`BB_DEBUG_COMM=1`, `cargo run -p bb_game --example trace_play -- 91689 5`).
+- [x] **"Seen him break"** built 2026-12-15 (PR 32; agent-models §5.7, notice 0.16 s [E]). Open: a speed threshold for a visible break and pull-up (any motion or slowing counts now); a man who turns to a chase from a standstill is seen only at the 0.30 s call (review 2026-12-16 P2).
 - [ ] Dives not taken on routine fly misses (`OF_DIVE_MIN_P`); recount first.
 - [ ] From the track-bias review: the shortstop's liner velocity is still overconfident (error²/var 3.9); very short grounders are read conservatively ([tracking note §6](docs/calibration/2026-11-17-track-bias.md#6-what-is-still-off)).
 - [ ] No lost-ball state. Fly-hit deficit vs catch-probability bins. An on-time caller displaced by a later one.

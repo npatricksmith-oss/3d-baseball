@@ -1180,6 +1180,15 @@ const BAG_STRETCH_S: f64 = 0.25;
 /// his reach from the bag closes evenly from there to nothing at the catch ceiling
 /// (`CATCH_MAX_Z`), where he takes it standing as it reaches him.
 const BAG_STRETCH_FULL_Z: f64 = 1.6;
+
+fn stretch_extent(set_s: f64) -> f64 {
+    (RECEIVE_REACH + BAG_STRETCH_GAIN_M) * (set_s / BAG_STRETCH_S).clamp(0.0, 1.0)
+}
+
+fn stretch_at_height(extent: f64, z: f64) -> f64 {
+    extent * ((CATCH_MAX_Z - z) / (CATCH_MAX_Z - BAG_STRETCH_FULL_Z)).clamp(0.0, 1.0)
+}
+
 /// Set on the bag: within `BAG_TOUCH_M` of it and moving no faster than this, m/s [E]. A man
 /// running across the bag as he takes the throw cannot stretch.
 const BAG_SET_MPS: f64 = 1.0;
@@ -1746,8 +1755,10 @@ const BAG_TOUCH_M: f64 = 0.6;
 const COVER_STEP_CAP_S: f64 = 4.0;
 /// Time to spare a fielder needs to believe he has before he calls a ball in the air, s [E].
 const CALL_SLACK_S: f64 = 0.3;
-/// A teammate's chase, and his call, reach the others this long after he begins it
-/// (agent-models §5.7 `T_call`): the call is heard, or he is seen to go, s [E].
+/// Visible break or pull-up, s [E]. Motion-onset VEP N2 latency as a proxy
+/// for noticing motion, not a motor response (Kuba et al., 2007, agent-models §5.7).
+const MOTION_NOTICE_S: f64 = 0.16;
+/// Delay for the full job and spoken call (agent-models §5.7 `T_call`), s [E].
 /// docs/calibration/2026-11-14-fielder-communication.md.
 const CALL_HEARD_S: f64 = 0.3;
 /// Who keeps a ball when two sure calls of the same tier meet (agent-models §5.7, the
@@ -1829,9 +1840,11 @@ enum Role {
 
 /// What a fielder shows his teammates from time `at` (agent-models §5.7): the job he is
 /// running to do (where he is going is visible; a chase also by his call), the base whose
-/// throws he backs up, and his call tier while chasing. Teammates know it `CALL_HEARD_S` later.
+/// throws he backs up, and his call tier while chasing. The full report arrives after `CALL_HEARD_S`.
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct Shown {
+    /// A change in pursuit visible in his movement, independent of call strength.
+    motion: bool,
     at: f64,
     role: Role,
     backs: Option<u8>,
@@ -2583,8 +2596,10 @@ struct Fielder {
     /// catch in the air.
     call: u8,
     /// What he has shown his teammates, one entry whenever it changed (`Sim::publish`).
-    /// Others know it `CALL_HEARD_S` later (`Sim::known`, `Sim::seen`).
+    /// A visible change of pursuit can arrive first (`Sim::known`, `Sim::seen`).
     shown: Vec<Shown>,
+    /// Velocity before the latest movement step, for visible braking.
+    prior_vel: Vec3,
     /// Last close-range re-read of the ball.
     last_close_read: f64,
     /// Since when his read has said, without a break, that only a dive gets this ball
@@ -6954,11 +6969,24 @@ impl<'a> Sim<'a> {
         (self.inp.t_contact + fd.a.reaction - self.t).max(0.0) + run_time_to(self.inp.field, fd, pt, REACH * 0.7) + wall_delay(self.inp.field, fd, pt, REACH * 0.7)
     }
 
-    /// What fielder `j`'s teammates know of him now (agent-models §5.7): whether he is going
-    /// for the ball and his call tier, as he showed it `CALL_HEARD_S` ago, and whether that
-    /// was on the ball now loose. A call made on an earlier ball does not rank (tier 0).
-    /// Before he has shown anything he is known only to be at his spot.
+    /// A visible change on this loose ball can supersede the last full report.
+    /// Search only the interval between the two clocks. An older call must not
+    /// reinstate a man already seen pulling up, even after a quick restart.
+    fn seen_motion(&self, j: usize) -> Option<bool> {
+        let heard = self.t - CALL_HEARD_S + 1e-9;
+        let seen = self.t - MOTION_NOTICE_S + 1e-9;
+        self.f[j].shown.iter().rev()
+            .take_while(|e| e.at > heard && e.at + 1e-9 >= self.ball_since)
+            .find(|e| e.motion && e.at <= seen)
+            .map(|e| e.role == Role::Chase)
+    }
+
+    /// Chase, call tier and whether the report concerns this loose ball.
+    /// Seeing him go does not tell us how sure he is.
     fn known(&self, j: usize) -> (bool, u8, bool) {
+        if let Some(going) = self.seen_motion(j) {
+            return (going, 0, true);
+        }
         match self.shown_then(j) {
             Some(e) => {
                 let this_ball = e.at + 1e-9 >= self.ball_since;
@@ -6968,15 +6996,18 @@ impl<'a> Sim<'a> {
         }
     }
 
-    /// What fielder `j` showed `CALL_HEARD_S` ago: all his teammates can know of him now.
+    /// Latest full report, including the call tier and any request.
     fn shown_then(&self, j: usize) -> Option<&Shown> {
         let horizon = self.t - CALL_HEARD_S + 1e-9;
         self.f[j].shown.iter().rev().find(|e| e.at <= horizon)
     }
 
-    /// The job fielder `j` is known to be doing (and the base he backs up), as he showed it
-    /// `CALL_HEARD_S` ago; before he has shown anything, none.
+    /// Last known job and backup base, superseded by any visible change of pursuit.
     fn known_job(&self, j: usize) -> (Role, Option<u8>) {
+        if let Some(going) = self.seen_motion(j) {
+            // A visible stop does not reveal which base or backup he takes.
+            return (if going { Role::Chase } else { Role::Idle }, None);
+        }
         self.shown_then(j).map(|e| (e.role, e.backs)).unwrap_or((Role::Idle, None))
     }
 
@@ -7061,18 +7092,21 @@ impl<'a> Sim<'a> {
             .max_by(|&a, &b| self.call_cmp(a, b))
     }
 
-    /// End of a tick: each fielder shows his teammates what he is doing (heard or seen
-    /// `CALL_HEARD_S` later): whether he is going for the ball and his call, or the base he
+    /// End of a tick: each fielder shows his teammates what he is doing,
+    /// whether he is going for the ball and his call, or the base he
     /// is covering, the cutoff he is going out to, the backup he is running to. Everyone
     /// shows himself once on each new ball, so that teammates come to know who is not going
     /// for it.
     fn publish(&mut self) {
         let (t, since) = (self.t, self.ball_since);
+        let loose = matches!(self.ball, Ball::Free { .. });
+        let mut landing = None;
         let holder = match self.ball {
             Ball::Held { by } => Some(by),
             _ => None,
         };
-        for (i, fd) in self.f.iter_mut().enumerate() {
+        for i in 0..9 {
+            let fd = &self.f[i];
             let tier = if fd.role == Role::Chase { fd.call } else { 0 };
             // A man's call for a teammate to a bag stands only while he has the ball.
             let asks = if holder == Some(i) { fd.asks } else { None };
@@ -7081,7 +7115,17 @@ impl<'a> Sim<'a> {
                 None => true,
             };
             if push {
-                fd.shown.push(Shown { at: t, role: fd.role, backs: fd.backs, tier, asks });
+                let was_going = fd.shown.last().is_some_and(|e| e.at + 1e-9 >= since && e.role == Role::Chase);
+                let going = fd.role == Role::Chase;
+                let motion = loose && was_going != going && if going {
+                    // Project from the public ball, never the chaser's private intercept.
+                    let pt = *landing.get_or_insert_with(|| Self::landing_point(&self.public_path()));
+                    fd.vel.dot(pt - fd.pos) > 0.0
+                } else {
+                    fd.vel.norm_sq() < fd.prior_vel.norm_sq()
+                };
+                let report = Shown { motion, at: t, role: fd.role, backs: fd.backs, tier, asks };
+                self.f[i].shown.push(report);
             }
         }
     }
@@ -8927,6 +8971,7 @@ impl<'a> Sim<'a> {
             if fd.dove && t >= fd.ready_at {
                 fd.dove = false; // recovered
             }
+            fd.prior_vel = fd.vel;
             (fd.pos, fd.vel) = gather_step(fd, fielder_step(fd, t, t_contact));
             (fd.pos, fd.vel) = wall_rule(field, fd.pos, fd.vel);
             // An approach is a chaser's: one who stops chasing drops it, so that a later chase
@@ -9052,7 +9097,7 @@ impl<'a> Sim<'a> {
             // Stretched out from the bag he takes the throw as soon as it is within his
             // reach from the bag, not where it passes closest to him.
             let stretch_take = receiver == Some(i)
-                && bag_stretch.is_some_and(|(bag, ext)| m::hypot(b.x - bag.x, b.y - bag.y) <= ext * ((CATCH_MAX_Z - b.z) / (CATCH_MAX_Z - BAG_STRETCH_FULL_Z)).clamp(0.0, 1.0));
+                && bag_stretch.is_some_and(|(bag, ext)| m::hypot(b.x - bag.x, b.y - bag.y) <= stretch_at_height(ext, b.z));
             let standing = stretch_take || (horiz <= reach && b.z <= if down { DIVE_MAX_Z } else { zmax });
             // The glove meets the ball where it passes closest (the capture instant,
             // agent-models §5.4), not where it first enters reach. Wait a tick only if the
@@ -9616,16 +9661,26 @@ impl<'a> Sim<'a> {
                 }
             }
         }
-        let Ball::Thrown { catch_at, read_at, receiver, to_base, relay, .. } = &self.ball else { return };
-        // Taking a throw at a bag, he keeps his foot on it and stretches for any throw he
-        // believes he can reach from there (agent-models §5.8); he leaves it only for one
-        // he cannot.
+        let Ball::Thrown { catch_at, read_at, read_t, next_read, receiver, to_base, relay, .. } = &self.ball else { return };
         let bag = base_pos(*to_base);
-        // Both his weighed belief and his read alone must put it within reach of the bag
-        // (Codex momentum review #4: the weighing alone can pin him to a bag a throw passes
-        // out of reach of); when they disagree he steps to the weighed spot.
-        let near = |p: &Vec3| m::hypot(p.x - bag.x, p.y - bag.y) <= BAG_REACH_FRAC * RECEIVE_REACH;
-        let on_bag = !*relay && (1..=4).contains(to_base) && near(catch_at) && near(read_at);
+        let distance = |p: &Vec3| m::hypot(p.x - bag.x, p.y - bag.y);
+        let on_bag = if !*relay && *to_base == 1 && self.wants_bag_stretch(1) {
+            // Plan for the reach he will have when the throw gets there. Until his last
+            // look, a noisy projection alone should not pull him off first. At the last
+            // look the aim must not pin him there for a throw he sees going wide.
+            let fd = &self.f[*receiver];
+            let set_at = if fd.bag_set_since.is_finite() { fd.bag_set_since } else { self.t + settle_time(fd, bag) };
+            let reach = RECEIVE_REACH.max(stretch_at_height(stretch_extent(*read_t - set_at), read_at.z));
+            // If even the weighed point needs a stretch, waiting another read
+            // on a wide throw can cost him the step he needs to catch it.
+            let weighed = distance(catch_at);
+            let can_wait = read_t > next_read && weighed <= BAG_REACH_FRAC * RECEIVE_REACH;
+            weighed <= reach && (can_wait || distance(read_at) <= reach)
+        } else {
+            // Other plays retain the margin for stepping to the weighed spot.
+            let near = |p: &Vec3| distance(p) <= BAG_REACH_FRAC * RECEIVE_REACH;
+            !*relay && (1..=4).contains(to_base) && near(catch_at) && near(read_at)
+        };
         self.f[*receiver].target = if on_bag { Vec3::new(bag.x, bag.y, 0.0) } else { Vec3::new(catch_at.x, catch_at.y, 0.0) };
     }
 
@@ -10142,16 +10197,21 @@ impl<'a> Sim<'a> {
                 let bag = base_pos(to_base);
                 let fd = &self.f[receiver];
                 let set = m::hypot(fd.pos.x - bag.x, fd.pos.y - bag.y) < BAG_TOUCH_M && m::hypot(fd.vel.x, fd.vel.y) <= BAG_SET_MPS;
-                let back = self.caught() && self.r.iter().any(|r| !r.out && !r.scored && r.start == to_base && r.s > to_base as f64 * BASE_L + 0.1);
-                let wanted = if to_base == 2 && self.force_pending_at(2) { false } else { self.force_pending_at(to_base) || back };
-                (set && wanted).then_some((receiver, bag))
+                (set && self.wants_bag_stretch(to_base)).then_some((receiver, bag))
             }
             _ => None,
         };
         for (i, fd) in self.f.iter_mut().enumerate() {
             fd.bag_set_since = if on.is_some_and(|(r, _)| r == i) { fd.bag_set_since.min(self.t) } else { f64::INFINITY };
         }
-        on.map(|(r, bag)| (bag, (RECEIVE_REACH + BAG_STRETCH_GAIN_M) * ((self.t - self.f[r].bag_set_since) / BAG_STRETCH_S).clamp(0.0, 1.0)))
+        on.map(|(r, bag)| (bag, stretch_extent(self.t - self.f[r].bag_set_since)))
+    }
+
+    fn wants_bag_stretch(&self, base: u8) -> bool {
+        if self.force_pending_at(base) {
+            return base != 2; // The pivot man moves through second.
+        }
+        self.caught() && self.r.iter().any(|r| !r.out && !r.scored && r.start == base && r.s > base as f64 * BASE_L + 0.1)
     }
 
     /// A runner forced to base `b` who has not yet reached it: a force there is still to be made.
@@ -12659,6 +12719,7 @@ fn new_sim<'a>(inp: &'a LiveInput<'a>, st: &'a mut RulesState) -> Sim<'a> {
                 read_ball: u64::MAX,
                 call: 0,
                 shown: Vec::new(),
+                prior_vel: Vec3::ZERO,
                 last_close_read: 0.0,
                 must_dive_since: f64::INFINITY,
                 last_dive_read: f64::NEG_INFINITY,
@@ -13359,6 +13420,79 @@ mod tests {
         sim.out.events.iter().any(|e| matches!(e, Event::Catch { .. }))
     }
 
+    // Freeze contact from 9e64081d. Pitch and batter changes since then give this
+    // seed a different fifth play. The original fly fell at (30.20, 106.10).
+    #[test]
+    fn right_centre_fly_91689_play_5() {
+        let fx = fixture(&[]);
+        let mut inp = input(&fx, vec![RunnerIn { id: fx.st.batter, base: 0, speed: 8.2, tau_s: bb_agents::running::LEAGUE_TAU_S }]);
+        inp.seed = 91689;
+        inp.play = 5;
+        inp.t_contact = 0.39674797599787237;
+        inp.pitch_x = Some(0.11290220177994789);
+        inp.bat_yaw = Some(1.4331182461280139);
+        inp.swing_lead = Some(0.1597309517055309);
+        inp.fattrs = core::array::from_fn(FielderAttrs::average);
+        inp.ball = BallState {
+            r: Vec3::new(0.11850953713542052, 0.4931022125768308, 0.8965459783516665),
+            v: Vec3::new(5.647711064824201, 34.29387298152424, 24.819715495501264),
+            w: Vec3::new(379.47075298223297, 113.77423363148787, -56.74896984004242),
+        };
+        job_trace::ON.set(true);
+        let out = simulate_live(&inp, &mut fx.st.clone());
+        job_trace::ON.set(false);
+        let ticks = job_trace::take();
+        // Main already catches this contact, but RF used to wait for CF's voice
+        // before backing him up. Require the earlier response on this very play.
+        let first = ticks.first().unwrap();
+        let backup = ticks.iter().find(|a| a.job[8] == 30).expect("RF backs up CF");
+        assert_eq!(first.job[7], 1);
+        assert!((MOTION_NOTICE_S..CALL_HEARD_S).contains(&(backup.t - first.t)));
+        let catcher = out.events.iter().find_map(|e| match e {
+            Event::Catch { fielder } => Some(*fielder),
+            _ => None,
+        });
+        assert!(catcher.is_some_and(|id| inp.fielders[7..].contains(&id)), "{:?}", out.facts);
+    }
+
+    #[test]
+    fn motion_precedes_the_call_but_does_not_reveal_it() {
+        let fx = fixture(&[]);
+        let inp = input(&fx, vec![]);
+        let mut st = fx.st.clone();
+        let mut sim = new_sim(&inp, &mut st);
+        let start = sim.t;
+        let pt = Sim::landing_point(&sim.public_path());
+        for (j, speed) in [(6, -1.0), (7, 0.0), (8, 1.0)] {
+            sim.f[j].role = Role::Chase;
+            sim.f[j].call = 3;
+            sim.f[j].vel = (pt - sim.f[j].pos).normalized() * speed;
+        }
+        sim.publish();
+        sim.t = start + MOTION_NOTICE_S - 1e-5;
+        assert_eq!(sim.known(8), (false, 0, false));
+        sim.t = start + MOTION_NOTICE_S;
+        assert_eq!(sim.known(6), (false, 0, false), "moving away");
+        assert_eq!(sim.known(7), (false, 0, false), "stationary");
+        assert_eq!(sim.known(8), (true, 0, true));
+        assert_eq!(sim.known_job(8), (Role::Chase, None));
+        sim.t = start + CALL_HEARD_S;
+        assert_eq!(sim.known(8), (true, 3, true));
+
+        let stop = sim.t;
+        sim.f[8].prior_vel = sim.f[8].vel;
+        sim.f[8].vel = Vec3::ZERO;
+        sim.f[8].role = Role::Backup;
+        sim.publish();
+        sim.t = stop + MOTION_NOTICE_S - 1e-5;
+        assert_eq!(sim.known(8), (true, 3, true));
+        sim.t = stop + MOTION_NOTICE_S;
+        assert_eq!(sim.known(8), (false, 0, true));
+        assert_eq!(sim.known_job(8), (Role::Idle, None));
+        sim.t = stop + CALL_HEARD_S;
+        assert_eq!(sim.known_job(8), (Role::Backup, None));
+    }
+
     /// Fielder `i` going for the ball with call `tier`, shown long enough ago that his
     /// teammates know it (`Sim::known`).
     fn known_chaser(sim: &mut Sim, i: usize, tier: u8) {
@@ -13366,7 +13500,7 @@ mod tests {
         sim.f[i].call = tier;
         let at = sim.t - CALL_HEARD_S - DT;
         sim.ball_since = sim.ball_since.min(at);
-        sim.f[i].shown.push(Shown { at, role: Role::Chase, backs: None, tier, asks: None });
+        sim.f[i].shown.push(Shown { motion: false, at, role: Role::Chase, backs: None, tier, asks: None });
     }
 
     /// Fielder `i` doing job `role`, shown long enough ago that his teammates know it
@@ -13378,7 +13512,7 @@ mod tests {
         }
         let at = sim.t - CALL_HEARD_S - DT;
         let backs = sim.f[i].backs;
-        sim.f[i].shown.push(Shown { at, role, backs, tier: 0, asks: None });
+        sim.f[i].shown.push(Shown { motion: false, at, role, backs, tier: 0, asks: None });
     }
 
     /// Let `CALL_HEARD_S` pass with the coordination steps of a tick (`simulate_live_inner`):
@@ -15752,7 +15886,7 @@ mod tests {
             let before: Vec<Role> = sim.f.iter().map(|f| f.role).collect();
             for fd in sim.f.iter_mut() {
                 let tier = if fd.role == Role::Chase { fd.call } else { 0 };
-                fd.shown.push(Shown { at, role: fd.role, backs: fd.backs, tier, asks: None });
+                fd.shown.push(Shown { motion: false, at, role: fd.role, backs: fd.backs, tier, asks: None });
             }
             sim.hear();
             if sim.f.iter().map(|f| f.role).eq(before) {
@@ -16091,6 +16225,65 @@ mod tests {
         // takes on the hop (agent-models §5.5), rather than running in to where it was last at
         // scoop height.
         assert!((reads[3] - second.y).abs() < RECEIVE_REACH, "{reads:?}");
+    }
+
+    // A cross-diamond throw aimed at first, missing sideways. Let the receiver
+    // move on every read so that an early step off the bag costs him his stretch.
+    fn take_wide_throw_at_first(miss: f64) -> (f64, f64, bool) {
+        let fx = fixture(&[]);
+        let inp = input(&fx, vec![RunnerIn { id: fx.st.batter, base: 0, speed: 8.2, tau_s: bb_agents::running::LEAGUE_TAU_S }]);
+        let mut st = fx.st.clone();
+        let mut sim = new_sim(&inp, &mut st);
+        sim.t = 2.0;
+        sim.emit(Input::BallTouched { t: 1.0, what: Touch::Ground { x: -5.0, y: 30.0 } });
+        let bag = base_pos(1);
+        sim.f[2].pos = bag;
+        sim.f[2].target = bag;
+        sim.f[2].a.hands = 1e-9;
+        let from = bag - Vec3::new(36.0, 0.0, 0.0);
+        let line = bag + Vec3::new(0.0, miss, 0.0) - from;
+        let elev = solve_throw(&fx.env, THROW_RELEASE_Z, THROW_CATCH_Z, line.norm(), 36.0).unwrap().elev;
+        sim.launch_throw(throw_state(from + Vec3::new(0.0, 0.0, THROW_RELEASE_Z), line, 36.0, elev), bag, 1, 2, false);
+        if let Ball::Thrown { read_err, .. } = &mut sim.ball {
+            *read_err = [0.0; 4];
+        }
+        // Before the next look the raw read is wide but the weighted one is
+        // reachable. It must not start him running off first.
+        if let Ball::Thrown { read_at, read_t, catch_at, next_read, .. } = &mut sim.ball {
+            *read_at = bag + Vec3::new(0.0, 3.0, THROW_CATCH_Z);
+            *catch_at = bag + Vec3::new(0.0, 1.0, 0.0);
+            *read_t = *next_read + 0.7;
+        }
+        sim.receiver_reads();
+        assert_eq!(sim.f[2].target, bag);
+        let mut drift = 0.0_f64;
+        for _ in 0..180 {
+            sim.update_thrown();
+            drift = drift.max((sim.f[2].pos - bag).norm());
+            let ball = sim.ball_at(sim.t).0;
+            sim.try_captures();
+            if matches!(sim.ball, Ball::Held { by: 2 }) {
+                sim.holder_act();
+                let touch = sim.out.facts.iter().any(|f| matches!(f, Input::BaseTouched { t, base: 1, holding_ball: true, .. } if *t == sim.t));
+                return (drift, m::hypot(ball.x - bag.x, ball.y - bag.y), touch);
+            }
+            sim.move_fielders();
+            sim.t += DT;
+        }
+        panic!("throw missed, drift {drift}");
+    }
+
+    #[test]
+    fn first_baseman_keeps_his_foot_on_for_a_throw_only_the_stretch_can_reach() {
+        let (drift, reach, touch) = take_wide_throw_at_first(1.95);
+        assert!(drift < BAG_TOUCH_M && touch, "drift {drift}, touch {touch}");
+        assert!(reach > RECEIVE_REACH && reach <= 2.1, "reach {reach}");
+    }
+
+    #[test]
+    fn first_baseman_leaves_for_a_throw_beyond_his_stretch() {
+        let (drift, reach, touch) = take_wide_throw_at_first(3.2);
+        assert!(drift > BAG_TOUCH_M && !touch && reach > 2.1, "drift {drift}, touch {touch}, reach {reach}");
     }
 
     // Codex momentum review #4: a throw aimed at second that passes 1.6 m to the side of the
@@ -17016,7 +17209,7 @@ mod tests {
             let mut sim = new_sim(&inp, &mut st);
             sim.t = 5.0;
             if let Some(role) = shown {
-                sim.f[by].shown.push(Shown { at: 4.0, role, backs: None, tier: 0, asks: None });
+                sim.f[by].shown.push(Shown { motion: false, at: 4.0, role, backs: None, tier: 0, asks: None });
             }
             (sim.f[by].pos, sim.f[by].vel) = (at, Vec3::ZERO);
             sim.launch_throw(BallState { r: at + Vec3::Z * THROW_CATCH_Z, v: Vec3::new(0.0, -20.0, 0.0), w: Vec3::ZERO }, base_pos(to_base), to_base, by, relay);
@@ -18886,7 +19079,7 @@ mod tests {
         let at = sim.t - CALL_HEARD_S - DT;
         for fd in sim.f.iter_mut() {
             let tier = if fd.role == Role::Chase { fd.call } else { 0 };
-            fd.shown.push(Shown { at, role: fd.role, backs: fd.backs, tier, asks: None });
+            fd.shown.push(Shown { motion: false, at, role: fd.role, backs: fd.backs, tier, asks: None });
         }
     }
 
@@ -18968,7 +19161,7 @@ mod tests {
         sim.t += CALL_HEARD_S + 2.0 * DT;
         let at = sim.t - CALL_HEARD_S - DT;
         for fd in sim.f.iter_mut() {
-            fd.shown.push(Shown { at, role: fd.role, backs: fd.backs, tier: 0, asks: None });
+            fd.shown.push(Shown { motion: false, at, role: fd.role, backs: fd.backs, tier: 0, asks: None });
         }
         assert!(sim.beats_by_own_estimate(LF, CF) && sim.beats_by_own_estimate(CF, LF), "each thinks the other is first");
         let roles = hearing_cycles(&mut sim, 3.0);
@@ -18988,7 +19181,7 @@ mod tests {
         assert!(at >= sim.ball_since);
         for fd in sim.f.iter_mut() {
             assert_ne!(fd.role, Role::Chase);
-            fd.shown.push(Shown { at, role: fd.role, backs: fd.backs, tier: 0, asks: None });
+            fd.shown.push(Shown { motion: false, at, role: fd.role, backs: fd.backs, tier: 0, asks: None });
         }
     }
 

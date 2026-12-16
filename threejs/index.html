@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>3D Baseball · Replay</title>
+    <link rel="stylesheet" href="./style.css" />
+  </head>
+  <body>
+    <canvas aria-label="Baseball play in 3D"></canvas>
+    <header>
+      <div><strong>3D BASEBALL</strong> <span id="seed"></span></div>
+      <select id="view" aria-label="Camera">
+        <option value="follow">Follow ball</option>
+        <option value="field">Infield</option>
+        <option value="plate">Home plate</option>
+      </select>
+    </header>
+    <main>
+      <div class="row">
+        <select id="plays" aria-label="Choose a play"></select>
+        <strong id="mph"></strong>
+      </div>
+      <div class="row">
+        <button id="toggle">Pause</button>
+        <input
+          type="range"
+          id="time"
+          min="0"
+          step="any"
+          value="0"
+          aria-label="Replay time"
+        />
+        <output id="clock"></output>
+        <select id="speed" aria-label="Playback speed">
+          <option value=".25">¼×</option>
+          <option value=".5">½×</option>
+          <option value="1" selected>1×</option>
+          <option value="2">2×</option>
+        </select>
+      </div>
+    </main>
+    <p role="alert">Loading replay…</p>
+    <script type="module" src="./main.js"></script>
+  </body>
+</html>

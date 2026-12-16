@@ -182,6 +182,14 @@ impl Lineup {
         self.rotation[n % self.rotation.len()]
     }
 
+    /// The starter of game number `n`, skipping ahead in the rotation past any pitcher
+    /// `rested` refuses (he pitched in the last few days: a trade or a re-ranked rotation can
+    /// put the man who started yesterday in turn again). If nobody is rested, the one in turn.
+    pub fn starter_rested(&self, n: usize, rested: impl Fn(PlayerId) -> bool) -> PlayerId {
+        let len = self.rotation.len();
+        (0..len).map(|k| self.rotation[(n + k) % len]).find(|id| rested(*id)).unwrap_or_else(|| self.starter(n))
+    }
+
     /// This club's side with its bench and bullpen from `players` (its players at this
     /// level), every pitcher carrying `load` (league-spec §3.3). The rule is in the module
     /// header.

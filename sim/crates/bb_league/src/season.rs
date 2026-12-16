@@ -363,6 +363,11 @@ pub enum DayError {
 /// The largest league the club list has names for.
 pub const MOST_CLUBS: u16 = 30;
 
+/// Fewest league days from one start to the next for a starting pitcher (three days' rest).
+/// A club's rotation order can change in a season (a trade, a call-up, a re-ranking); the
+/// pitcher in turn is skipped if he has pitched inside this gap.
+pub const MIN_STARTER_GAP: u16 = 4;
+
 /// The batting, pitching and fielding lines of one game, read from its log (D9).
 /// `starters` and `runs` are away, home.
 /// Every pitcher of both sides has his own line (the box score's, with its win and loss); a
@@ -599,8 +604,9 @@ impl League {
             .iter()
             .map(|(game_id, away, home)| {
                 let (lineups, turn) = if is_farm(*game_id) { (&self.farm.lineups, &mut self.farm.turn) } else { (&self.lineups, &mut self.turn) };
+                let arms = &self.arms;
                 let starters = [*away, *home].map(|c| {
-                    let s = lineups[c as usize].starter(turn[c as usize] as usize);
+                    let s = lineups[c as usize].starter_rested(turn[c as usize] as usize, |id| arms.get(&id).and_then(|o| o.iter().map(|o| o.day).max()).is_none_or(|last| day.saturating_sub(last) >= MIN_STARTER_GAP));
                     turn[c as usize] += 1;
                     s
                 });
@@ -1036,6 +1042,30 @@ impl League {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A starter who pitched yesterday is skipped when the rotation is re-ranked (long test,
+    /// 2026-12-15: starters started on back-to-back days after a trade or a re-ranking).
+    #[test]
+    fn a_starter_on_short_rest_is_skipped() {
+        let mut l = League::new(11, 4, 6).unwrap();
+        let rot = l.lineups[0].rotation.clone();
+        let day = 10u16;
+        // The one in turn (game 0) pitched yesterday.
+        l.arms.entry(rot[0]).or_default().push(Outing { day: day - 1, game_id: 1, effort: 90.0, pitches: 90 });
+        let games = [(1u32, 1u16, 0u16)];
+        let jobs = l.jobs(day, &games, false);
+        assert_eq!(jobs[0].starters[1], rot[1], "the home club skips the tired starter");
+        // Four days later he is rested again: back in turn.
+        let mut l2 = League::new(11, 4, 6).unwrap();
+        l2.arms.entry(rot[0]).or_default().push(Outing { day: day - 4, game_id: 1, effort: 90.0, pitches: 90 });
+        assert_eq!(l2.jobs(day, &games, false)[0].starters[1], rot[0]);
+        // Nobody rested: the pitcher in turn starts anyway.
+        let mut l3 = League::new(11, 4, 6).unwrap();
+        for id in &rot {
+            l3.arms.entry(*id).or_default().push(Outing { day: day - 1, game_id: 1, effort: 90.0, pitches: 90 });
+        }
+        assert_eq!(l3.jobs(day, &games, false)[0].starters[1], rot[0]);
+    }
 
     /// League-spec §12 B1 test, on a small league: a season plays to a champion; two runs
     /// from one seed match whatever the thread count; the books balance.
