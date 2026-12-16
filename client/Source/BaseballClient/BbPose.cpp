@@ -2061,7 +2061,7 @@ FBbStick BbMotion::Field(const FFieldIn& In, const FBbSkeleton& Skel, const FBbM
 	// chest to it, and steps toward one that is away from him with the foot on that side.
 	OutPocket = FVector(0, 0.3, 1).GetSafeNormal();
 	const double Throw = FMath::Clamp((double)In.Throw, 0.0, 1.0);
-	if (In.Glove > 0.f || In.StepT >= 0.f)
+	if (In.Glove > 0.f || In.StepT >= 0.f || In.Plant > 0.f)
 	{
 		// The sim has many a ball caught over the man's own feet. He takes it in front of
 		// him: he gives ground until it is a forearm ahead of his middle.
@@ -2147,6 +2147,12 @@ FBbStick BbMotion::Field(const FFieldIn& In, const FBbSkeleton& Skel, const FBbM
 		// glove. The further out the ball, the longer and lower the stretch. A ball above his
 		// head is not stretched for.
 		double Stretch = 0.0;
+		// A force at first he can reach (In.bFinalFirst): the planted stance below. Which shoe is
+		// on the bag, and how far the other steps, is not the same question as how far the glove
+		// has to go, so the feet are posed on their own clocks (In.Plant, In.Stride) and only the
+		// size of the stride follows the throw.
+		bool bPlanted = false;
+		FBbStick Planted;
 		if (In.Bag > 0.f)
 		{
 			const FVector2D FromBag(In.GloveAt.X - In.BagAt.X, In.GloveAt.Y - In.BagAt.Y);
@@ -2154,26 +2160,40 @@ FBbStick BbMotion::Field(const FFieldIn& In, const FBbSkeleton& Skel, const FBbM
 			Stretch = FMath::Clamp((double)In.Bag, 0.0, 1.0) * Smooth(BagStretchFromCm, BagStretchFromCm + 50.0, D) * (1.0 - Smooth(180.0, 235.0, In.GloveAt.Z));
 			if (In.bFinalFirst)
 			{
-				// Even a high throw across first needs a stride. Keep him
-				// upright and leave jumping receptions to the regular pose.
-				Stretch = FMath::Max(Stretch, Smooth(50.0, 75.0, D) * (1.0 - Smooth(180.0, 225.0, In.GloveAt.Z)));
+				// Only a ball overhead is left to the regular pose (he jumps for it).
+				Stretch = FMath::Clamp((double)In.Bag, 0.0, 1.0) * (1.0 - Smooth(235.0, 275.0, In.GloveAt.Z));
 			}
 			if (Stretch > 0.0)
 			{
-				const FVector U(FromBag.X / D, FromBag.Y / D, 0.0);
+				const FVector2D Back2(In.Incoming.X, In.Incoming.Y);
+				const FVector2D Thrower = Back2.IsNearlyZero(1e-4) ? FVector2D(0.0, 1.0) : Back2.GetSafeNormal();
+				// Toward the ball from the bag; for one over the bag, toward the man who threw it.
+				const FVector2D Aim = In.bFinalFirst && D > 1.0
+					? FMath::Lerp(Thrower, FromBag / D, Smooth(25.0, 60.0, D)).GetSafeNormal()
+					: (D > 1.0 ? FromBag / D : Thrower);
+				const FVector U(Aim.X, Aim.Y, 0.0);
 				// On first the heel can use the near edge of the 18-inch bag.
-				const double Plant = In.bFinalFirst ? 22.0 : BagToeCm;
+				const double Plant = In.bFinalFirst ? 18.0 : BagToeCm;
 				const FVector Rear = FVector(In.BagAt.X, In.BagAt.Y, 0.0) + U * Plant;
 				// How much of the full stretch the ball asks for, from his back foot.
-				const double Long = FMath::Clamp((D - BagToeCm - 100.0) / 95.0, 0.0, 1.0);
-				const double Out = 15.0 + 63.0 * Long;
+				const double Long = In.bFinalFirst ? FMath::Clamp((D - 30.0) / 140.0, 0.0, 1.0)
+					: FMath::Clamp((D - BagToeCm - 100.0) / 95.0, 0.0, 1.0);
+				const double Out = In.bFinalFirst ? 8.0 + 62.0 * Long : 15.0 + 63.0 * Long;
 				// The back leg nearly straight from the bag to the hip.
 				const double Leg = 0.97 * Skel.LegCm();
 				const double RearHip = BagHighCm + Skel.AnkleCm() + FMath::Sqrt(FMath::Max(Leg * Leg - Out * Out, 0.0));
-				const double Hip = In.bFinalFirst ? FMath::Min(RearHip, Skel.AnkleCm() + FMath::Sqrt(Leg * Leg - 42.0 * 42.0 - 64.0)) : RearHip;
+				// The step the glove asks for: short for a ball over the bag, a full split for one
+				// well out in front.
+				const double LeadDist = In.bFinalFirst ? 32.0 + 56.0 * Long : 0.0;
+				double Hip = RearHip;
+				if (In.bFinalFirst)
+				{
+					const double Span = (LeadDist - Out) * (LeadDist - Out) + 64.0;
+					Hip = FMath::Min(RearHip, Skel.AnkleCm() + FMath::Sqrt(FMath::Max(Leg * Leg - Span, 0.0))) - 5.0 * (1.0 - Long);
+				}
 				FBbStick T = G;
 				T.Pelvis = Rear + U * Out + FVector(0.0, 0.0, FMath::Max(Hip, 44.0));
-				T.PelvisFwd = U;
+				T.PelvisFwd = FVector(U.X, U.Y, 0.0);
 				T.PelvisUp = FVector(0, 0, 1) + U * (0.25 * Long);
 				T.ChestUp = FVector(0, 0, 1) + U * (0.25 + 0.75 * Long);
 				T.ChestFwd = U + FVector(0, 0, -0.2 - 0.5 * Long);
@@ -2185,9 +2205,12 @@ FBbStick BbMotion::Field(const FFieldIn& In, const FBbSkeleton& Skel, const FBbM
 					const FVector Forward = T.ChestFwd.GetSafeNormal();
 					// Open the hips with the shoulders, bringing the rear hip
 					// over the bag and the lead hip over the planted heel.
+					// (The turn grows with the throw's distance: a ball over the bag is taken
+					// nearly square, one far out is reached for glove shoulder first.)
+					const double Turn = 1.5 * Smooth(60.0, 150.0, D);
 					T.PelvisFwd = U - Side * (1.5 * Smooth(90.0, 120.0, D));
 					T.ChestUp = FVector::CrossProduct(Side, Forward);
-					T.ChestFwd = Forward - Side * 1.5;
+					T.ChestFwd = Forward - Side * Turn;
 					const FVector Shoulder = T.Pelvis + T.ChestUp * 45.0;
 					Point = FMath::Lerp(Point, (In.GloveAt - Shoulder).GetSafeNormal(), Stretch).GetSafeNormal();
 					G.Fingers[L] = T.Fingers[L] = OutPocket = Point;
@@ -2199,7 +2222,8 @@ FBbStick BbMotion::Field(const FFieldIn& In, const FBbSkeleton& Skel, const FBbM
 				// little flex in that knee to take the weight after the catch.
 				const double Rise = T.Pelvis.Z - Skel.AnkleCm();
 				const double Lead = FMath::Sqrt(FMath::Max(0.0, Leg * Leg - Rise * Rise - 64.0));
-				T.Ankle[L] = Rear + U * (Out + FMath::Clamp(Lead, 42.0, 42.0 + 22.0 * Long)) + FVector(U.Y, -U.X, 0.0) * 8.0;
+				const double Ahead = In.bFinalFirst ? LeadDist : Out + FMath::Clamp(Lead, 42.0, 42.0 + 22.0 * Long);
+				T.Ankle[L] = Rear + U * Ahead + FVector(U.Y, -U.X, 0.0) * 8.0;
 				T.Toe[L] = U;
 				T.Knee[L] = U + FVector(0, 0, 0.3);
 				T.Wrist[L] = { 0, 52, 4 };
@@ -2208,6 +2232,8 @@ FBbStick BbMotion::Field(const FFieldIn& In, const FBbSkeleton& Skel, const FBbM
 				T.Wrist[R] = { -22, -14, -40 };
 				T.Elbow[R] = { -1, -0.6, 0 };
 				G = Mix(G, T, Stretch);
+				bPlanted = In.bFinalFirst;
+				Planted = G;
 				// His feet stay where they are (the back one on the bag): what the arm falls
 				// short by, the trunk makes up, not the whole body (review 2026-12-06 P2: the
 				// shoe was pulled off the bag).
@@ -2248,11 +2274,42 @@ FBbStick BbMotion::Field(const FFieldIn& In, const FBbSkeleton& Skel, const FBbM
 		OutReach.bScoop = In.GloveAt.Z < 45.0 && In.Bag == 0.f;
 		const FBbStick Standing = S;
 		S = Mix(S, G, In.bCharging ? In.Glove : Smooth(0.0, 1.0, In.Glove));
-		if (In.StepT >= 0.f && Stretch >= 1.0 && (In.GloveAt - In.BagAt).Size2D() >= 120.0)
+		// The feet of a planted stance run on their own clocks: the throwing-side shoe is on the
+		// edge of the bag before the glove comes out, and the free one is down a moment before
+		// the catch. After the catch the hips and trunk come over the bent lead knee first
+		// (below, with the step through); without a step through the feet ease back together.
+		if (bPlanted && In.StepT < 0.f)
+		{
+			const double Pw = FMath::Clamp((double)In.Plant, 0.0, 1.0), Sw = FMath::Clamp((double)In.Stride, 0.0, 1.0);
+			S.Ankle[R] = FMath::Lerp(Standing.Ankle[R], Planted.Ankle[R], Pw);
+			S.Ankle[R].Z += 9.0 * 4.0 * Pw * (1.0 - Pw);
+			S.Toe[R] = FMath::Lerp(Standing.Toe[R], Planted.Toe[R], Pw).GetSafeNormal(1e-6, FVector(0, 1, 0));
+			S.Knee[R] = FMath::Lerp(Standing.Knee[R], Planted.Knee[R], Pw);
+			S.Ankle[L] = FMath::Lerp(Standing.Ankle[L], Planted.Ankle[L], Sw);
+			S.Ankle[L].Z += 16.0 * 4.0 * Sw * (1.0 - Sw);
+			S.Toe[L] = FMath::Lerp(Standing.Toe[L], Planted.Toe[L], Sw).GetSafeNormal(1e-6, FVector(0, 1, 0));
+			S.Knee[L] = FMath::Lerp(Standing.Knee[L], Planted.Knee[L], Sw);
+			// Neither leg can reach farther than it is long: the hips follow the shoe that is down.
+			const double LegLen = 0.97 * Skel.LegCm();
+			for (int32 Side : { R, L })
+			{
+				const double Up = S.Pelvis.Z - S.Ankle[Side].Z;
+				const double Reach = FMath::Sqrt(FMath::Max(LegLen * LegLen - Up * Up, 0.0));
+				FVector Over = S.Pelvis - S.Ankle[Side];
+				Over.Z = 0.0;
+				if (Over.Size() > Reach)
+				{
+					S.Pelvis -= Over.GetSafeNormal() * (Over.Size() - Reach);
+				}
+			}
+		}
+		if (In.StepT >= 0.f && bPlanted)
 		{
 			// He already secured the throw. Keep the lead shoe planted, lift the
 			// trailing foot off the bag and bring it up alongside. The hands still
-			// close together on the ordinary transfer clock.
+			// close together on the ordinary transfer clock. The trunk comes up with
+			// the hips (not on the faster clock of the glove), so the chest does not
+			// recoil while the belt is still over the front knee.
 			const FVector Step = G.Ankle[L] - Standing.Ankle[L];
 			OutLanding = Step;
 			const double Lift = Smooth(0.10, 0.48, In.StepT);
@@ -2263,6 +2320,8 @@ FBbStick BbMotion::Field(const FFieldIn& In, const FBbSkeleton& Skel, const FBbM
 			S.Pelvis = FMath::Lerp(G.Pelvis, Standing.Pelvis + Step, Rise);
 			S.PelvisUp = FMath::Lerp(G.PelvisUp, Standing.PelvisUp, Rise);
 			S.PelvisFwd = FMath::Lerp(G.PelvisFwd, Standing.PelvisFwd, Rise);
+			S.ChestUp = FMath::Lerp(G.ChestUp, Standing.ChestUp, Rise);
+			S.ChestFwd = FMath::Lerp(G.ChestFwd, Standing.ChestFwd, Rise);
 			for (int32 Side = 0; Side < 2; ++Side)
 			{
 				S.Knee[Side] = FMath::Lerp(G.Knee[Side], Standing.Knee[Side], Lift);

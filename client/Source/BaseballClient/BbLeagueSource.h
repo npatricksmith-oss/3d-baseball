@@ -10,11 +10,15 @@ class FBbLeagueSource
 {
 public:
 	~FBbLeagueSource();
-	TSharedPtr<FJsonObject> Open(const FString& Path, int32 Viewer);
+	TSharedPtr<FJsonObject> Open(const FString& Path, int32 Viewer, bool ReadOnly);
+	TSharedPtr<FJsonObject> Command(const FString& Request);
+	bool StartPlayback(class FBbSim& Sim);
 	TSharedPtr<FJsonObject> Box(uint32 Id);
 	TSharedPtr<FJsonObject> PlayerStats(uint32 Id);
 
 private:
+	FString Lib;
+	decltype(&bb_league_command) Send = nullptr;
 	void* Library = nullptr;
 	BbLeague* Handle = nullptr;
 	decltype(&bb_league_box) ReadBox = nullptr;

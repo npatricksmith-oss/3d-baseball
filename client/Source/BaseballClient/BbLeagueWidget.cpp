@@ -1,5 +1,9 @@
 #include "BbLeagueWidget.h"
 #include "BbLeagueSource.h"
+#include "BbDirector.h"
+#include "BbGameMode.h"
+#include "Engine/World.h"
+#include "GameFramework/PlayerController.h"
 #include "BbLeagueStats.h"
 #include "Async/Async.h"
 #include "Algo/Reverse.h"
@@ -157,7 +161,7 @@ static FString Grade(const Obj& Player, const FString& Key)
 	return TEXT("-");
 }
 
-static const TArray<FString> Tabs = {"Hub","Roster","Standings","Stats","Leaders","Schedule","Contracts","History"};
+static const TArray<FString> Tabs = {"Hub","Roster","Standings","Stats","Leaders","Schedule","Contracts","History","Moves","Trades","Draft","Settings"};
 struct Route { FString Slug, Tab; int View=0; };
 static const TArray<Route> Routes={
 	{"hub","Hub"},{"roster","Roster"},{"farm","Roster",1},{"free-agents","Roster",2},
@@ -165,7 +169,8 @@ static const TArray<Route> Routes={
 	{"advanced-batting","Stats",3},{"advanced-pitching","Stats",4},{"club-stats","Stats",5},{"player-seasons","Roster"},{"player-splits","Roster"},
 	{"leaders","Leaders"},{"pitching-leaders","Leaders",1},{"physical","Leaders",2},{"player","Roster"},
 	{"schedule","Schedule"},{"box","Schedule"},{"contracts","Contracts"},{"history","History"},
-	{"champions","History",1},{"records","History",2},{"hall","History",3},{"news","History",4},{"club-news","History",5}
+	{"champions","History",1},{"records","History",2},{"hall","History",3},{"news","History",4},{"club-news","History",5},
+	{"moves","Moves"},{"lineup","Moves",1},{"trades","Trades"},{"draft","Draft"},{"settings","Settings"}
 };
 static constexpr int PageSize=12;
 }
@@ -177,7 +182,7 @@ static int BattingOrder(Obj P);
 class FBbOffice
 {
 public:
-	Widget Build();
+	Widget Build(UBbLeagueWidget* Owner);
 	void Tick();
 	bool Key(FKey K);
 
@@ -186,6 +191,26 @@ private:
 	TSharedRef<FBbLeagueSource> Source = MakeShared<FBbLeagueSource>();
 	TFuture<Obj> Pending;
 	Obj Data, Player, Game, Box, PlayerPage;
+	TWeakObjectPtr<UBbLeagueWidget> Host;
+	Obj Options, Feedback;
+	FString Notice, Operation;
+	TArray<int> Give, Get;
+	int Partner=0, Remaining=0, ListPage[2]={0,0};
+	bool Confirm=false;
+	void Submit(const FString& Op, const FString& Fields=TEXT(""));
+	void Watch();
+	void HubActions(Strip H, bool Today);
+	void Moves(Stack V);
+	void Trades(Stack V);
+	void Draft(Stack V);
+	void Settings(Stack V);
+	void Select(int Id, bool Left, int Limit);
+	Obj FindPlayer(int Id) const;
+	Widget PlayerList(int TeamId, int Active, bool Left, int Limit);
+	int Viewer() const { return Num(Data,"viewer"); }
+	bool Writable() const { return Flag(Options,"writable"); }
+	bool Finished() const { return !Str(Data,"champion").IsEmpty(); }
+	void ClearOffer();
 	List Teams, Players, Games;
 	FString Screen = TEXT("Hub");
 	int Club=0, Page=0, ReturnPage=0, Pages=1, View=0, Level=0, CardView=0;
@@ -199,6 +224,8 @@ private:
 	bool CheckButtons=false;
 #if !UE_BUILD_SHIPPING
 	bool CheckNavigation();
+	int OfficeStep=-1;
+	void CheckManagement();
 #endif
 	void OpenRoute(const FString& Slug);
 	void Capture();
@@ -217,7 +244,7 @@ private:
 	void CardStats(Stack V);
 	void Refresh();
 	void Message(const FString& Title, const FString& Detail);
-	Widget Choices(TArray<FString> Options, int& Selection);
+	Widget Choices(TArray<FString> Labels, int& Selection);
 	Widget Heading(const FString& Title, Widget Tools=SNullWidget::NullWidget);
 	Widget Header();
 	Widget Footer();
@@ -234,8 +261,9 @@ private:
 	void History(Stack V);
 };
 
-Widget FBbOffice::Build()
+Widget FBbOffice::Build(UBbLeagueWidget* Owner)
 {
+	Host=Owner;
 	const TCHAR* Cmd = FCommandLine::Get();
 	FString File;
 	FParse::Value(Cmd,TEXT("BbLeague="),File);
@@ -243,9 +271,11 @@ Widget FBbOffice::Build()
 	if (FParse::Param(Cmd,TEXT("BbLeagueShots"))) Shot=0;
 #if !UE_BUILD_SHIPPING
 	CheckButtons=FParse::Param(Cmd,TEXT("BbLeagueCheck"));
+	if (FParse::Param(Cmd,TEXT("BbOfficeCheck"))) OfficeStep=Owner->GetWorld()->URL.HasOption(TEXT("BbReturn")) ? 6 : 0;
 #endif
 	Message(TEXT("Opening league"),TEXT("Reading the saved standings and game logs"));
-	Pending = Async(EAsyncExecution::ThreadPool,[Reader=Source,File,Viewer=Club] { return Reader->Open(File,Viewer); });
+	const bool ReadOnly=FParse::Param(Cmd,TEXT("BbReadOnly")) || CheckButtons;
+	Pending = Async(EAsyncExecution::ThreadPool,[Reader=Source,File,ViewerId=Club,ReadOnly] { return Reader->Open(File,ViewerId,ReadOnly); });
 	return Paint(SNew(SScaleBox).Stretch(EStretch::ScaleToFit)
 		[SNew(SBox).WidthOverride(1600).HeightOverride(900)[Content]],Ink);
 }
@@ -261,6 +291,9 @@ void FBbOffice::Message(const FString& Title, const FString& DetailText)
 
 void FBbOffice::Tick()
 {
+#if !UE_BUILD_SHIPPING
+	if (OfficeStep>=0 && Data && !Pending.IsValid()) { CheckManagement(); return; }
+#endif
 	if (Shot>=0 && Data && !Pending.IsValid()) { Capture(); return; }
 	if (!Pending.IsValid() || !Pending.IsReady()) return;
 	auto Result=Pending.Get();
@@ -268,18 +301,54 @@ void FBbOffice::Tick()
 	if (Result->HasField(TEXT("error")))
 	{
 		const FString Why=Str(Result,"error");
+#if !UE_BUILD_SHIPPING
+		if (OfficeStep>=0)
+		{
+			UE_LOG(LogTemp, Error,TEXT("BB_OFFICE_CHECK %s"),*Why);
+			FPlatformMisc::RequestExitWithStatus(false,1);
+			return;
+		}
+#endif
+		if (Data && !Operation.IsEmpty())
+		{
+			Remaining=0;
+			Notice=Why;
+			Operation.Reset();
+			Refresh();
+			return;
+		}
 		UE_LOG(LogTemp, Error, TEXT("League: %s"),*Why);
 		Message(TEXT("Unable to read league"),Why);
 		PagePending=false;
 		if (Shot>=0 || CheckButtons) FPlatformMisc::RequestExitWithStatus(false,1);
 		return;
 	}
-	if (!Data)
+	if (Result->HasField(TEXT("teams")))
 	{
+		const bool Initial=!Data;
 		Data=Result;
+		Options=Data->GetObjectField(TEXT("office"));
 		Teams=Rows(Data,"teams");
 		Players=Rows(Data,"players");
 		Games=Rows(Data,"games");
+		if (!Initial)
+		{
+			Feedback=Data->GetObjectField(TEXT("result"));
+			Notice=Str(Feedback,"note");
+			const FString Done=Operation;
+			Operation.Reset();
+			if (Done=="play" && Flag(Feedback,"watch")) { Watch(); return; }
+			if (Done=="sim" && --Remaining>0 && !Finished()) { Submit(TEXT("sim")); return; }
+			if (Done=="swap" || Done=="lineup" || Done=="offseason" || Done=="trade")
+			{
+				Give.Reset();
+				Get.Reset();
+				Page=0;
+			}
+			Refresh();
+			return;
+		}
+		Partner=(Viewer()+1)%Teams.Num();
 		FString Slug=TEXT("hub");
 		if (Shot<0) FParse::Value(FCommandLine::Get(),TEXT("BbScreen="),Slug);
 		OpenRoute(Slug.ToLower());
@@ -358,7 +427,9 @@ void FBbOffice::Capture()
 
 void FBbOffice::Navigate(FString Name)
 {
+	ClearOffer();
 	Screen=Name;
+	if (Name=="Trades" && Club!=Viewer()) Partner=Club;
 	Player.Reset();
 	Game.Reset();
 	Box.Reset();
@@ -377,6 +448,7 @@ void FBbOffice::Navigate(FString Name)
 void FBbOffice::SwitchClub(int Delta)
 {
 	Club=(Club+Delta+Teams.Num())%Teams.Num();
+	if (Screen=="Trades" && Club!=Viewer()) { Partner=Club; ClearOffer(); }
 	if (Screen=="Standings") { Navigate(Screen); return; }
 	Page=0;
 	Player.Reset();
@@ -442,7 +514,7 @@ Widget FBbOffice::Header()
 	Put(H,Paint(Height(68,Label(TEXT("   3D  BASEBALL   "),19,Ink)),Mint));
 	Put(H,Label(TEXT("FRONT OFFICE"),18),0,24);
 	Put(H,Label(FString::Printf(TEXT("SEASON %d     /     DAY %d     /     %s"),Num(Data,"season"),
-		Num(Data,"day")+(Str(Data,"champion").IsEmpty() ? 1 : 0),*Str(Data,"phase").ToUpper()),14,Dim,true,ETextJustify::Center),1);
+		Num(Options,"nextDay"),*Str(Data,"phase").ToUpper()),14,Dim,true,ETextJustify::Center),1);
 	Put(H,Button(TEXT("<"),[this]{ SwitchClub(-1); }));
 	Put(H,SNew(SBox).WidthOverride(292)[Label(Str(Team(),"name"),17,White,true,ETextJustify::Center)]);
 	Put(H,Button(TEXT(">"),[this]{ SwitchClub(1); }));
@@ -460,12 +532,12 @@ Widget FBbOffice::Header()
 	return V;
 }
 
-Widget FBbOffice::Choices(TArray<FString> Options, int& Selection)
+Widget FBbOffice::Choices(TArray<FString> Labels, int& Selection)
 {
 	auto H=SNew(SHorizontalBox);
-	for (int I=0; I<Options.Num(); ++I)
+	for (int I=0; I<Labels.Num(); ++I)
 	{
-		Put(H,Button(Options[I],[this,&Selection,I]{ Selection=I; Page=0; Refresh(); },I==Selection),0,4);
+		Put(H,Button(Labels[I],[this,&Selection,I]{ Selection=I; Page=0; Refresh(); },I==Selection),0,4);
 	}
 	return H;
 }
@@ -485,7 +557,7 @@ Widget FBbOffice::Footer()
 {
 	auto H=SNew(SHorizontalBox);
 	Put(H,Label(TEXT("SCOUTS   /   ")+Abbr(Num(Data,"viewer")),14,Mint));
-	Put(H,Label(Hint,14,Dim,false),1,32);
+	Put(H,Label(Notice.IsEmpty() ? Hint : Notice,14,Notice.IsEmpty() ? Dim : Gold,false),1,32);
 	if (Pages>1)
 	{
 		Put(H,Button(TEXT("Prev"),[this]{ Page=(Page+Pages-1)%Pages; Refresh(); },false,34));
@@ -514,7 +586,12 @@ void FBbOffice::Refresh()
 	else if (Screen=="Schedule") Schedule(Body);
 	else if (Screen=="Contracts") Contracts(Body);
 	else if (Screen=="History") History(Body);
+	else if (Screen=="Moves") Moves(Body);
+	else if (Screen=="Trades") Trades(Body);
+	else if (Screen=="Draft") Draft(Body);
+	else if (Screen=="Settings") Settings(Body);
 	V->AddSlot().FillHeight(1).Padding(40,0)[Body];
+	if (!Writable() && Notice.IsEmpty()) Hint=TEXT("Read only    /    ")+Hint;
 	Add(V,Footer());
 	Content->SetContent(V);
 }
@@ -523,7 +600,7 @@ TSharedRef<SWidget> UBbLeagueWidget::RebuildWidget()
 {
 	SetIsFocusable(true);
 	Office=MakeShared<FBbOffice>();
-	return Office->Build();
+	return Office->Build(this);
 }
 
 void UBbLeagueWidget::NativeTick(const FGeometry& Geometry,float DeltaTime)
@@ -563,7 +640,7 @@ void FBbOffice::Hub(Stack V)
 	{
 		if (Flag(G,"farm") || !InClub(G)) continue;
 		if (Flag(G,"final")) Finals.Add(G);
-		else if (Num(G,"day")==Num(Data,"day")+1) Today=G;
+		else if (Num(G,"day")==Num(Options,"nextDay")) Today=G;
 	}
 	auto Grid=SNew(SHorizontalBox);
 	auto Left=SNew(SVerticalBox);
@@ -594,14 +671,7 @@ void FBbOffice::Hub(Stack V)
 			25,Gold,true,ETextJustify::Center)),Panel));
 	}
 	auto Actions=SNew(SHorizontalBox);
-	for (const auto& Text : {TEXT("Play"),TEXT("Sim")})
-	{
-		auto Stub=Button(Text,[]{},false,36);
-		Stub->SetEnabled(false);
-		Put(Actions,Stub,0,6);
-	}
-	Put(Actions,Label(TEXT("Read-only save"),14,Dim,false),1,18);
-	Put(Actions,Button(TEXT("Schedule  >"),[this]{ Navigate(TEXT("Schedule")); },true,36));
+	HubActions(Actions,Today.IsValid());
 	Add(Left,Paint(Height(54,Actions),Stripe,FMargin(20,0)));
 	Add(Left,BlockTitle(TEXT("LAST FIVE"),TEXT("SELECT A FINAL FOR THE BOX SCORE")),14);
 	for (int I=0; I<FMath::Min(5,Finals.Num()); ++I)
@@ -632,6 +702,8 @@ void FBbOffice::Hub(Stack V)
 	Add(V,Grid,18);
 	Hint=TEXT("Select a club to visit its front office.   Left / Right   Change club");
 }
+
+#include "BbLeagueManagement.inl"
 
 static int BattingOrder(Obj P)
 {
@@ -931,7 +1003,7 @@ void FBbOffice::Leaders(Stack V)
 void FBbOffice::Card(Stack V)
 {
 	auto P=Player;
-	FString Style=Str(P,"style"), Traits=Str(P,"traits");
+	FString Traits=Str(P,"traits");
 	int TeamId=Num(P,"team");
 	const FString Status=TeamId<0 ? TEXT("FREE AGENT") : Flag(P,"active") ? TEXT("ACTIVE") : TEXT("FARM");
 	auto Tools=SNew(SHorizontalBox);
@@ -943,7 +1015,7 @@ void FBbOffice::Card(Stack V)
 	Add(V,Heading(Str(P,"name"),Tools));
 	if (CardView>0) { CardStats(V); return; }
 	auto Facts=SNew(SHorizontalBox);
-	Put(Facts,Metric(TEXT("PROFILE"),Style.IsEmpty() ? TEXT("No archetype") : Style.ToUpper(),White,18),1);
+	Put(Facts,Metric(TEXT("LINEUP"),Str(P,"slot"),White,18),1);
 	Put(Facts,Metric(TEXT("TRAITS"),Traits.IsEmpty() ? TEXT("None") : Traits,White,18),1,10);
 	Put(Facts,Metric(TeamId<0 ? TEXT("ASK") : TEXT("SALARY"),Money(Num(P,TeamId<0 ? "ask" : "salary")),Gold,18),0.8f,10);
 	Put(Facts,Metric(TEXT("CONTRACT"),Deal(P),White,18),1,10);
@@ -996,7 +1068,7 @@ void FBbOffice::Schedule(Stack V)
 	for (int I=Page*PageSize; I<FMath::Min(Dates.Num(),(Page+1)*PageSize); ++I)
 	{
 		auto G=Dates[I];
-		bool Home=Num(G,"home")==Club, Final=Flag(G,"final"), Today=Num(G,"day")==Num(Data,"day")+1;
+		bool Home=Num(G,"home")==Club, Final=Flag(G,"final"), Today=Num(G,"day")==Num(Options,"nextDay");
 		int For=Final ? Num(G,Home ? "homeRuns" : "awayRuns") : 0, Against=Final ? Num(G,Home ? "awayRuns" : "homeRuns") : 0;
 		Action Open;
 		if (Final) Open=[this,G]{ ShowBox(G); };
@@ -1154,6 +1226,41 @@ static TSharedPtr<SButton> FindLeagueButton(Widget Node, const FString& Caption,
 		if (auto Found=FindLeagueButton(Children->GetChildAt(I),Caption,Parent)) return Found;
 	}
 	return nullptr;
+}
+
+// Explicitly opt in on a disposable save. The test drives real button
+// delegates across worker responses, and ends by opening the day's game.
+void FBbOffice::CheckManagement()
+{
+	if (++WaitFrames<8) return;
+	WaitFrames=0;
+	auto Press=[this](FString Caption){
+		auto B=FindLeagueButton(Content,Caption);
+		if (!B || !B->IsEnabled()) return false;
+		B->SimulateClick();
+		return true;
+	};
+	auto AtBat=[this](int Slot){
+		for (auto P : Players)
+			if (Num(P,"team")==Viewer() && Flag(P,"active") && BattingOrder(P)==Slot) return Str(P,"name");
+		return FString();
+	};
+	bool OK=false;
+	switch (OfficeStep++)
+	{
+	case 0: OK=Writable() && Press("MOVES") && Press("Batting & rotation") && Press(AtBat(1)) && Press(AtBat(2)) && Press("Swap slots"); break;
+	case 1: OK=Press("TRADES") && Press(AtBat(1)) && Press("Shop player"); break;
+	case 2: OK=Feedback && Feedback->HasField(TEXT("offers")) && Press("DRAFT") && Press(Str(Rows(Data,"prospects")[0],"name")); break;
+	case 3: OK=Press("My board") && Press("SETTINGS") && Press("Save a copy"); break;
+	case 4: OK=Press("HUB") && Press("Sim day"); break;
+	case 5: OK=Press("Play in 3D"); break;
+	case 6:
+		OK=Screen=="Hub" && Num(Data,"day")==2 && Writable();
+		FPlatformMisc::RequestExitWithStatus(false,OK ? 0 : 1);
+		break;
+	}
+	UE_LOG(LogTemp, Display, TEXT("BB_OFFICE_CHECK step %d %s"),OfficeStep,OK ? TEXT("passed") : TEXT("failed"));
+	if (!OK) FPlatformMisc::RequestExitWithStatus(false,1);
 }
 
 // client/league.sh roster -BbLeagueCheck on the sample. The box score completes

@@ -894,7 +894,22 @@ impl Save {
         }
         let fog_number = |key: &str| conn.query_row("SELECT value FROM league_config WHERE key = ?1", params![key], |r| r.get::<_, i64>(0)).ok().map(|bits| f64::from_bits(bits as u64));
         let fog = crate::scout::FogConfig::from_numbers(config("fog")? != 0, &fog_number);
+        let mut offices = BTreeMap::new();
+        for club in 0..n as TeamId {
+            let key = format!("office_{club}");
+            let flags: Option<u32> = conn.query_row("SELECT value FROM league_config WHERE key = ?1", [&key], |r| r.get(0)).optional()?;
+            if let Some(flags) = flags {
+                let mut priority = Vec::new();
+                if config(&format!("{key}_season"))? == i64::from(season) {
+                    for i in 0..(flags >> 2).min(15) {
+                        priority.push(config(&format!("{key}_{i}"))? as PlayerId);
+                    }
+                }
+                offices.insert(club, crate::offseason::Office { priority, manual_trades: flags & 1 != 0, auto_draft: flags & 2 != 0 });
+            }
+        }
         let mut league = League {
+            offices,
             fog,
             exposure,
             books,
@@ -1097,6 +1112,62 @@ impl Save {
         tx.commit()?;
         self.chain = chain;
         Ok(rep)
+    }
+
+    /// Preferences are optional keys in the sealed configuration. A new
+    /// season ignores the previous class without affecting either switch.
+    pub fn set_office(&mut self, l: &mut League, club: TeamId, plan: crate::offseason::Office, fog: bool) -> Result<(), SaveError> {
+        if club as usize >= l.clubs.len() || plan.priority.len() > 15 {
+            return Err(SaveError::Damaged("Invalid draft board or club".into()));
+        }
+        let tx = self.conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        check_seals(&tx)?;
+        let key = format!("office_{club}");
+        let flags = plan.manual_trades as u32 | (plan.auto_draft as u32) << 1 | (plan.priority.len() as u32) << 2;
+        let sql = "INSERT INTO league_config VALUES (?1, ?2) ON CONFLICT(key) DO UPDATE SET value=excluded.value";
+        tx.execute(sql, params![key, flags])?;
+        tx.execute(sql, params![format!("{key}_season"), l.season])?;
+        for (i, id) in plan.priority.iter().enumerate() {
+            tx.execute(sql, params![format!("{key}_{i}"), id])?;
+        }
+        tx.execute(sql, params!["fog", fog])?;
+        seal(&tx, l.season)?;
+        tx.commit()?;
+        l.offices.insert(club, plan);
+        l.fog.on = fog;
+        Ok(())
+    }
+
+    /// Swap batting slots, field positions (including DH), two pitchers,
+    /// or a starter with a reserve. Keep all nine distinct and on this club.
+    pub fn edit_lineup(&mut self, l: &mut League, club: TeamId, a: PlayerId, b: PlayerId, field: bool) -> Result<bool, SaveError> {
+        let t = club as usize;
+        if l.season_over() || a == b || !l.active.get(t).is_some_and(|ids| ids.contains(&a) && ids.contains(&b)) {
+            return Ok(false);
+        }
+        let mut line = l.lineups[t].clone();
+        let swap = |id: &mut PlayerId| {
+            if *id == a { *id = b; } else if *id == b { *id = a; }
+        };
+        let pitcher = |id| l.people[&id].player.role.is_pitcher();
+        let both = line.order.contains(&a) && line.order.contains(&b);
+        if pitcher(a) && pitcher(b) && !field {
+            line.rotation.iter_mut().for_each(swap);
+        } else if !pitcher(a) && !pitcher(b) && (!field || both) {
+            if !field { line.order.iter_mut().for_each(swap); }
+            if field || !both {
+                line.field.iter_mut().for_each(swap);
+                swap(&mut line.dh);
+            }
+        }
+        if line == l.lineups[t] { return Ok(false); }
+        let tx = self.conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        check_seals(&tx)?;
+        tx.execute("UPDATE team_orders SET orders = ?1 WHERE team_id = ?2", params![lineup_bytes(&line), club])?;
+        seal(&tx, l.season)?;
+        tx.commit()?;
+        l.lineups[t] = line;
+        Ok(true)
     }
 
     /// Move `up` from the farm into the active place of `down` and commit it

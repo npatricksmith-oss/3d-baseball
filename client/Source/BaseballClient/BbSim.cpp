@@ -15,7 +15,7 @@ FBbSim::~FBbSim()
 	}
 }
 
-bool FBbSim::Start(const FString& LibraryPath, uint64 Seed)
+bool FBbSim::Start(const FString& LibraryPath, uint64 Seed, BbLeague* League)
 {
 	Handle = FPlatformProcess::GetDllHandle(*LibraryPath);
 	if (!Handle)
@@ -49,7 +49,12 @@ bool FBbSim::Start(const FString& LibraryPath, uint64 Seed)
 		UE_LOG(LogBbSim, Error, TEXT("The sim library at %s speaks C ABI version %u; this client was built for version %u. Rebuild both from one checkout (client/run.sh does: cargo build --release -p bb_ffi, then the client)."), *LibraryPath, LibAbi, (uint32)BB_ABI_VERSION);
 		return false;
 	}
-	Game = FnCreate(Seed);
+	if (League)
+	{
+		auto Take = reinterpret_cast<decltype(&bb_league_take_game)>(Sym(TEXT("bb_league_take_game")));
+		Game = Take ? Take(League) : nullptr;
+	}
+	else Game = FnCreate(Seed);
 	if (!Game)
 	{
 		return false;
@@ -62,10 +67,12 @@ bool FBbSim::Start(const FString& LibraryPath, uint64 Seed)
 	// Who throws left: the rosters never change during a game, so read them once here.
 	for (uint32 Side = 0; Side < 2; ++Side)
 	{
-		for (uint32 Slot = 0; Slot < 9; ++Slot)
+		// League games have a DH. The pitcher has a fielding ID only.
+		auto Lookup = reinterpret_cast<decltype(&bb_game_player)>(Sym(TEXT("bb_game_player")));
+		for (uint32 Slot = 0; Slot < (League ? 10u : 9u); ++Slot)
 		{
 			BbPlayer P{};
-			if (FnRoster(Game, Side, Slot, &P) != 1)
+			if (Slot == 9 ? (!Lookup || Lookup(Game, (Side << 8) | 0x81, &P) != 1) : FnRoster(Game, Side, Slot, &P) != 1)
 			{
 				continue;
 			}

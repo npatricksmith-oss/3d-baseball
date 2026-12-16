@@ -1,4 +1,4 @@
-//! The B9 spectator API. Build an allow-list of public fields, never serialize a Person.
+//! League snapshots and spectator API. Build an allow-list of public fields, never serialize a Person.
 //! The client gets one versioned document and can fetch individual boxes from the same
 //! read transaction without retaining all game logs in memory.
 use bb_league::{
@@ -6,7 +6,7 @@ use bb_league::{
     lineup::Lineup,
     player::TeamId,
     save::Save,
-    season::{League, PlayoffSeries, Stats},
+    season::{League, Stats},
     teams::{DIVISION_NAMES, LEAGUE_NAMES},
 };
 use serde_json::{Value, json};
@@ -19,11 +19,16 @@ use std::{
 
 use crate::league_stats;
 
-/// The open save and the league read from it. The league keeps the statistics engine's books
-/// (derived from the game logs when the save was opened), which a player's page reads.
+mod office;
+pub use office::*;
+
 pub struct BbLeague {
     save: Save,
     league: League,
+    viewer: TeamId,
+    path: std::path::PathBuf,
+    writable: bool,
+    watch: Option<crate::BbGame>,
 }
 
 fn stats(s: &Stats, id: u32, games: u32) -> Value {
@@ -70,7 +75,7 @@ fn lineup_slot(line: &Lineup, id: u32) -> String {
 }
 
 fn players(l: &League, viewer: TeamId) -> Vec<Value> {
-    let lens = l.lens();
+    let lens = l.lens().with_fog();
     let books = league_stats::books(l);
     let games = l
         .records
@@ -116,7 +121,7 @@ fn players(l: &League, viewer: TeamId) -> Vec<Value> {
             result.push(json!({
                 "id":id,"team":if fa {-1} else {i as i32},"active":active,"slot":slot,
                 "name":p.full_name(),"role":p.role.code(),"pitcher":p.role.is_pitcher(),"age":p.age(l.season),
-                "hands":hands,"style":p.archetype.name(p.throws),"traits":p.traits.names().join(", "),
+                "hands":hands,"traits":p.traits.names().join(", "),
                 "grades":grades,"salary":deal.map_or(0,|c|c.salary),"first":deal.map_or(0,|c|c.first),
                 "last":deal.map_or(0,|c|c.last()),"rookie":deal.is_some_and(|c|c.rookie),
                 "unclocked":deal.is_some_and(|c|c.unclocked()),"ask":l.books.asks.get(&id).copied().unwrap_or_default(),
@@ -143,15 +148,8 @@ fn schedule(l: &League) -> Vec<Value> {
             );
         }
     }
-    if let Some(p) = &l.playoffs {
-        for s in p.series.iter().skip(p.round_start).filter(|s| !s.over()) {
-            let (home, away) = if PlayoffSeries::high_hosts(s.wins[0] + s.wins[1]) {
-                (s.high, s.low)
-            } else {
-                (s.low, s.high)
-            };
-            rows.push(json!({"id":0,"day":l.day+1,"home":home,"away":away,"final":false,"farm":false,"post":true}));
-        }
+    for (home, away) in l.next_playoff_games() {
+        rows.push(json!({"id":0,"day":l.next_day(),"home":home,"away":away,"final":false,"farm":false,"post":true}));
     }
     rows.sort_by_key(|g| g["day"].as_u64());
     rows
@@ -278,18 +276,7 @@ pub unsafe extern "C" fn bb_league_open(
         return ptr::null_mut();
     }
     let path = unsafe { CStr::from_ptr(path) };
-    let read = || {
-        let path = path.to_str().map_err(|_| "Invalid UTF-8 path")?;
-        let (save, mut league) =
-            Save::open_read_only(Path::new(path)).map_err(|e| e.to_string())?;
-        if viewer as usize >= league.teams.len() {
-            return Err(format!("No club {viewer} in this league"));
-        }
-        // Even a fog-off research save must not expose hidden attributes to this UI.
-        league.fog.on = true;
-        let doc = snapshot(&league, viewer);
-        Ok((Box::into_raw(Box::new(BbLeague { save, league })), doc))
-    };
+    let read = || office::open(path, viewer, false);
     unsafe { query(out, len, read) }
 }
 
