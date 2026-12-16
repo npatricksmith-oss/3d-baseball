@@ -2307,7 +2307,9 @@ FBbStick BbMotion::Field(const FFieldIn& In, const FBbSkeleton& Skel, const FBbM
 		{
 			// He already secured the throw. Keep the lead shoe planted, lift the
 			// trailing foot off the bag and bring it up alongside. The hands still
-			// close together on the ordinary transfer clock.
+			// close together on the ordinary transfer clock. The trunk comes up with
+			// the hips (not on the faster clock of the glove), so the chest does not
+			// recoil while the belt is still over the front knee.
 			const FVector Step = G.Ankle[L] - Standing.Ankle[L];
 			OutLanding = Step;
 			const double Lift = Smooth(0.10, 0.48, In.StepT);
@@ -2318,6 +2320,8 @@ FBbStick BbMotion::Field(const FFieldIn& In, const FBbSkeleton& Skel, const FBbM
 			S.Pelvis = FMath::Lerp(G.Pelvis, Standing.Pelvis + Step, Rise);
 			S.PelvisUp = FMath::Lerp(G.PelvisUp, Standing.PelvisUp, Rise);
 			S.PelvisFwd = FMath::Lerp(G.PelvisFwd, Standing.PelvisFwd, Rise);
+			S.ChestUp = FMath::Lerp(G.ChestUp, Standing.ChestUp, Rise);
+			S.ChestFwd = FMath::Lerp(G.ChestFwd, Standing.ChestFwd, Rise);
 			for (int32 Side = 0; Side < 2; ++Side)
 			{
 				S.Knee[Side] = FMath::Lerp(G.Knee[Side], Standing.Knee[Side], Lift);
