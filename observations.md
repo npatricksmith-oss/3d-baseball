@@ -234,3 +234,4 @@ Game seed 7855, played on the build of 2026-12-08 (`19cb21b8`).
 - [ ] The on-deck hitter stays in the on-deck circle until it is his turn, then walks from the circle to the plate.
 - [ ] A batter who strikes out does not run back to the dugout. He walks away slowly with the bat in his hand.
 - [ ] Hit by pitch: the ball reacts realistically when it hits the batter (glances or drops off him by where it struck), and so does the batter (flinches, turns away, reacts to the hit).
+- [ ] On a quick comebacker to the pitcher, he can take several quick steps toward first and toss the ball underhand to the first baseman as he arrives at the bag.
