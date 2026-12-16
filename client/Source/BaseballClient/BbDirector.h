@@ -233,6 +233,13 @@ private:
 		FVector Hip = FVector::ZeroVector, HipVel = FVector::ZeroVector, HipWas = FVector::ZeroVector;
 		float HipT = -1e9f, HipLag = 0.f;
 		bool bHipReset = false;
+		/** A turn step (a man who has to face about, slow enough to take it on his feet): when it
+		 *  began (play or reset clock), how long it takes, the heading he turned from and by how
+		 *  much, whether the left foot (as the world sees it) is the one that stays down while the
+		 *  right opens, where he stood, and when the last one ended. */
+		bool bTurn = false, bTurnPivotLeft = false;
+		float TurnT0 = 0.f, TurnDur = 0.f, TurnY0 = 0.f, TurnDelta = 0.f, TurnEnd = -1e9f;
+		FVector TurnOrigin = FVector::ZeroVector;
 		FVector Was[5], WasVel[5];
 		float WasT = -1e9f;
 		int32 WasFrames = 0;
@@ -391,6 +398,10 @@ private:
 	static constexpr float PendingRunCmps = 250.f;
 	/** Maximum body turn per centimetre of a fielder’s approach (90 degrees in 1.5 m). */
 	static constexpr float FieldTurnDegPerCm = 0.6f;
+	/** An outfielder who has to turn more than this, at less than SettleMaxCmps, does it in a
+	 *  step (St.bTurn): the foot on the far side stays down, the other opens toward the new line
+	 *  and lands, then the first comes through. Over TurnStepS a degree. */
+	static constexpr float TurnStepMinDeg = 60.f;
 
 	/** A throw in the current timeline, as soon as any sampled frame shows it coming. */
 	struct FThrowNote

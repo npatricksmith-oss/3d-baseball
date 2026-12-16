@@ -4393,7 +4393,7 @@ void ABbDirector::PoseFigure(int32 Slot, const BbActor& A, const BbFrame& Frame,
 	const bool bSettle = In.bCatch && (In.CatchDt < 0.15f || (In.bBag && (In.bFinishFirst || In.bPlantFirst))) && St.SpeedCm < SettleMaxCmps;
 	constexpr float StandCmps = 60.f;
 	constexpr float LegBlendS = 0.25f;
-	St.Lower = FMath::FInterpConstantTo(St.Lower, (St.SpeedCm < StandCmps || bSettle) && !(In.bStaged && In.bMoving) ? 1.f : 0.f, SimDt, 1.f / LegBlendS);
+	St.Lower = FMath::FInterpConstantTo(St.Lower, (St.SpeedCm < StandCmps || bSettle || St.bTurn) && !(In.bStaged && In.bMoving) ? 1.f : 0.f, SimDt, 1.f / (St.bTurn ? 0.08f : LegBlendS));
 	if (Coded && bMotions && bFielder && In.DiveSince < 0.f)
 	{
 		if (Position == 1 && !bReset && PlayTime < BbMotion::DeliveryEndS)
@@ -4623,6 +4623,46 @@ void ABbDirector::PoseFigure(int32 Slot, const BbActor& A, const BbFrame& Frame,
 		const float Delta = FMath::Abs(FRotator::NormalizeAxis(In.ThrowYaw - PreviousYaw));
 		const float Rate = In.bThrow ? FMath::Max(490.f, Delta / FMath::Max(0.09f, -In.ThrowT - 0.13f)) : 410.f;
 		St.Yaw = FMath::FixedTurn(PreviousYaw, St.Yaw, Rate * SimDt);
+	}
+	// A big change of heading at a walk is a step, not a swivel about the origin: the yaw is
+	// laid out here and the feet are put on the field in the pose block below.
+	const float TurnClock = bReset ? ResetTime : PlayTime;
+	if (St.bTurn && (TurnClock < St.TurnT0 - 0.02f || TurnClock > St.TurnT0 + St.TurnDur))
+	{
+		if (TurnClock >= St.TurnT0)
+		{
+			St.Yaw = FRotator::NormalizeAxis(St.TurnY0 + St.TurnDelta);
+		}
+		St.bTurn = false;
+		St.TurnEnd = TurnClock;
+	}
+	if (!St.bTurn && St.Motion == 4 && St.MotionW > 0.3f && !bReset && bFielder && IsOutfielder(A.agent) && !Manual
+		&& !In.bThrow && !In.Pickup && !In.bExiting && !In.bStaged && St.SpeedCm < SettleMaxCmps
+		&& TurnClock > St.TurnEnd + 0.3f && (bSettle || In.bPending || In.bCatch))
+	{
+		const float Need = FRotator::NormalizeAxis(WantYaw - PreviousYaw);
+		if (FMath::Abs(Need) > TurnStepMinDeg)
+		{
+			St.bTurn = true;
+			St.TurnT0 = TurnClock;
+			St.TurnY0 = PreviousYaw;
+			St.TurnDelta = Need;
+			St.TurnDur = FMath::Clamp(0.2f + 0.0016f * FMath::Abs(Need), 0.3f, 0.46f);
+			St.bTurnPivotLeft = Need > 0.f;
+			St.TurnOrigin = Foot + FVector(St.Off.X, St.Off.Y, 0.f);
+			if (bStagingLog)
+			{
+				UE_LOG(LogBb, Display, TEXT("BB_TURNSTEP play=%u agent=0x%03x t=%.3f from=%.0f by=%.0f dur=%.2f speed_cmps=%.0f"),
+					Current.Info.play_index, A.agent, TurnClock, PreviousYaw, Need, St.TurnDur, St.SpeedCm);
+			}
+		}
+	}
+	if (St.bTurn)
+	{
+		// The hips follow the opening foot: they start after it has lifted and are round by
+		// the time it is down.
+		const float U = FMath::Clamp((TurnClock - St.TurnT0) / St.TurnDur, 0.f, 1.f);
+		St.Yaw = FRotator::NormalizeAxis(St.TurnY0 + St.TurnDelta * FMath::SmoothStep(0.2f, 0.9f, U));
 	}
 	St.Pos = Foot;
 	// A dive lays him out: tipped forward from the feet over DiveFallS, coming down onto the
@@ -4989,6 +5029,59 @@ void ABbDirector::PoseFigure(int32 Slot, const BbActor& A, const BbFrame& Frame,
 				Coded->LowerWeight = Fi.Lower;
 				FVector Landing = FVector::ZeroVector;
 				S = BbMotion::Field(Fi, Skel, GroundOwn, Reach, Pocket, Landing);
+				if (St.bTurn && Fi.Lower > 0.f)
+				{
+					// The step of a turn (player-visuals §10): the foot on the far side of the turn
+					// stays down on the field, forefoot fixed, heel turning on it; the other opens
+					// toward the new line, lands round the body, and takes the weight; then the
+					// first comes through to the new stance. Hips follow the opening foot, the
+					// shoulders lead the hips.
+					const double U = FMath::Clamp((TurnClock - St.TurnT0) / St.TurnDur, 0.f, 1.f);
+					const double Y0 = St.TurnY0, Delta = St.TurnDelta, Rad = 17.0 * FMath::Abs(Scale.Z);
+					auto Dir = [](double Yaw) { return FRotator(0, Yaw, 0).Vector(); };
+					const double LeftSign = FVector::DotProduct(Own.TransformVector(FVector(1, 0, 0)), Dir(Y0 - 90.0)) > 0.0 ? 1.0 : -1.0;
+					const double Open = FMath::SmoothStep(0.1, 0.62, U), Come = FMath::SmoothStep(0.55, 1.0, U);
+					const double Lead = FMath::SmoothStep(0.2, 0.9, U);
+					const double Fade = FMath::SmoothStep(0.0, 0.1, U) * (1.0 - FMath::SmoothStep(0.94, 1.0, U)) * Fi.Lower;
+					const double FreeA0 = St.bTurnPivotLeft ? Y0 + 90.0 : Y0 - 90.0, PivotA0 = St.bTurnPivotLeft ? Y0 - 90.0 : Y0 + 90.0;
+					const FVector O = St.TurnOrigin;
+					const FVector FreeAt = O + Dir(FreeA0 + Delta * Open) * Rad;
+					// The pivot foot's forefoot stays where it was; the ankle goes round it as the
+					// toe turns with the hips (most of the way: the heel rolls out).
+					const FVector Pivot0 = O + Dir(PivotA0) * Rad;
+					const FVector Forefoot = Pivot0 + Dir(Y0) * 17.0;
+					const double PivotToe = Y0 + Delta * 0.7 * Lead * (1.0 - Come) + (Y0 + Delta - (Y0 + Delta * 0.7)) * Come;
+					const FVector Down = Forefoot - Dir(Y0 + Delta * 0.7 * Lead) * 17.0;
+					const FVector PivotEnd = O + Dir(PivotA0 + Delta) * Rad;
+					const FVector PivotAt = FMath::Lerp(Down, PivotEnd, Come);
+					const double FreeToe = Y0 + Delta * Open;
+					struct FSpot { FVector At; double Toe; double Lift; };
+					const FSpot World[2] = {
+						{ St.bTurnPivotLeft ? PivotAt : FreeAt, St.bTurnPivotLeft ? PivotToe : FreeToe, St.bTurnPivotLeft ? 6.0 * 4.0 * Come * (1.0 - Come) : 16.0 * 4.0 * Open * (1.0 - Open) },
+						{ St.bTurnPivotLeft ? FreeAt : PivotAt, St.bTurnPivotLeft ? FreeToe : PivotToe, St.bTurnPivotLeft ? 16.0 * 4.0 * Open * (1.0 - Open) : 6.0 * 4.0 * Come * (1.0 - Come) } };
+					// (World[0] is the world-left foot, World[1] the right.)
+					for (int32 W = 0; W < 2; ++W)
+					{
+						const int32 FigureSide = (W == 0) == (LeftSign > 0.0) ? 0 : 1;
+						FVector V = Own.InverseTransformPosition(World[W].At);
+						V.Z = GroundOwn.Height(V.X, V.Y) + Skel.AnkleCm() + World[W].Lift;
+						S.Ankle[FigureSide] = FMath::Lerp(S.Ankle[FigureSide], V, Fade);
+						FVector Toe = Own.InverseTransformVector(Dir(World[W].Toe));
+						Toe.Z = 0.0;
+						Toe = Toe.GetSafeNormal(1e-6, FVector(0, 1, 0));
+						S.Toe[FigureSide] = FMath::Lerp(S.Toe[FigureSide], Toe, Fade).GetSafeNormal(1e-6, FVector(0, 1, 0));
+						S.Knee[FigureSide] = FMath::Lerp(S.Knee[FigureSide], Toe, Fade);
+					}
+					// His weight goes over the foot that is down: the pivot while the other opens,
+					// the landed foot while the pivot comes through.
+					const FVector Weight = (PivotEnd.IsZero() ? O : O) + (Pivot0 - O) * (0.35 * FMath::SmoothStep(0.05, 0.3, U) * (1.0 - FMath::SmoothStep(0.45, 0.65, U)))
+						+ (Dir(FreeA0 + Delta) * Rad) * (0.35 * FMath::SmoothStep(0.55, 0.75, U) * (1.0 - FMath::SmoothStep(0.85, 1.0, U)));
+					const FVector Shift = Own.InverseTransformVector(Weight - O);
+					S.Pelvis += FVector(Shift.X, Shift.Y, -3.0 * FMath::Sin(PI * U)) * Fade;
+					FVector Chest = Own.InverseTransformVector(Dir(Y0 + Delta * FMath::SmoothStep(0.0, 0.6, U)));
+					Chest = FVector(Chest.X, Chest.Y, S.ChestFwd.Z).GetSafeNormal(1e-6, S.ChestFwd);
+					S.ChestFwd = FMath::Lerp(S.ChestFwd, Chest, Fade).GetSafeNormal(1e-6, S.ChestFwd);
+				}
 				if (In.Steps && In.ThrowT < 0.28f)
 				{
 					const FThrowNote& Plan = *In.Steps;
