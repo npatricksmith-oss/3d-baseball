@@ -4196,6 +4196,17 @@ void ABbDirector::PlaceCarriedBat(int32 Slot)
 		const FQuat Raise = FQuat::FindBetweenNormals(Down, (BatTip - BatKnob).GetSafeNormal());
 		Axis = FQuat::Slerp(FQuat::Identity, Raise, CarryLift).RotateVector(Down);
 	}
+	// While he walks the barrel swings about the grip, fore and aft like the arm it hangs
+	// from, a tenth of a second behind it, and dies away as the second hand takes hold: the
+	// handle stays in the palm and only its angle changes (both ends are placed from the
+	// grip at the bat's own length). Nothing is left of it by the stance.
+	const double Walking = FMath::SmoothStep(15.0, 90.0, (double)FigureState[Slot].SpeedCm) * (1.0 - FMath::SmoothStep(0.0, 0.5, CarryLift));
+	if (Walking > 0.0)
+	{
+		const FVector Lateral = Body.TransformVector(FVector(1, 0, 0)).GetSafeNormal();
+		const double Swing = BatWalkSwingDeg * Walking * FMath::Sin(2.0 * PI * BatWalkHz * (ResetTime - BatWalkLagS));
+		Axis = FQuat(Lateral, FMath::DegreesToRadians(Swing)).RotateVector(Axis);
+	}
 	const double Grip = FMath::Lerp(CarryGripCm, BbMotion::GripHighCm * FMath::Abs(Body.GetScale3D().Z), CarryLift);
 	const FVector HandAt = FMath::Lerp(Wrist + Forearm * (BbMotion::GripPastCm * FMath::Abs(Body.GetScale3D().Z)), Wrist + CarryGripOffset, CarryLift);
 	const FVector Knob = HandAt - Axis * Grip;

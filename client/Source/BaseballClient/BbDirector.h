@@ -810,6 +810,11 @@ private:
 	 *  and down (CarryAxis, his own frame: +Y the way he faces, +X his left). */
 	int32 BatCarrier = -1;
 	double CarryLift = 0.0;
+	/** The walk-up bat swings about the grip this far either way (degrees), once a stride a
+	 *  second or so, its barrel BatWalkLagS behind the arm. */
+	static constexpr double BatWalkSwingDeg = 8.0;
+	static constexpr double BatWalkHz = 0.95;
+	static constexpr double BatWalkLagS = 0.1;
 	FVector CarryGripOffset = FVector::ZeroVector;
 	void PlaceCarriedBat(int32 Slot);
 	static constexpr double CarryGripCm = 16.0;
