@@ -2,6 +2,8 @@
 
 One line per merged pull request, newest first: date (US Eastern), PR number, what changed in plain words. Whoever merges a PR adds its line (see `AGENTS.md` rule 8).
 
+- 2026-12-16 · #38 · League management in Unreal: play a league game in 3D or sim a day, a week or to the championship; edit lineups, defense and rotation, call up players, trade, rank draft prospects, and set CPU-trade, draft and scouting options; a player's hidden type no longer shows on his card.
+- 2026-12-16 · #36 · The browser replay viewer uses much less memory for the field texture, and the foul lines now stop at the foul poles.
 - 2026-12-16 · #32 · Fielders notice a teammate breaking for a loose ball after 0.16 s instead of waiting for his call (0.30 s), so fewer balls drop between two outfielders.
 - 2026-12-16 · #35 · The optional BASE 05 lineup models (`-BbBaseLineup`), and batters' hands now close around the bat; the walk-up carry holds the bat lower for every batter.
 - 2026-12-16 · #31 · First basemen read the bag better: fewer late or missed touches, and infield hits fell toward the major-league rate.
