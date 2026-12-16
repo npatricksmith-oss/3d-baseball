@@ -240,6 +240,11 @@ private:
 		bool bTurn = false, bTurnPivotLeft = false;
 		float TurnT0 = 0.f, TurnDur = 0.f, TurnY0 = 0.f, TurnDelta = 0.f, TurnEnd = -1e9f;
 		FVector TurnOrigin = FVector::ZeroVector;
+		void ResetTurn()
+		{
+			bTurn = false;
+			TurnEnd = -1e9f;
+		}
 		FVector Was[5], WasVel[5];
 		float WasT = -1e9f;
 		int32 WasFrames = 0;

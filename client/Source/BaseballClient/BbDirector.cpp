@@ -812,6 +812,11 @@ void ABbDirector::RequestNext()
 
 void ABbDirector::StartPitchClock()
 {
+	// A restart or a new pitch starts a fresh clock for turn steps and their cooldown.
+	for (FFigureState& St : FigureState)
+	{
+		St.ResetTurn();
+	}
 	// Current.Info already includes the result of this pitch. A third
 	// out on this play must not erase the runners before the delivery.
 	const bool bEmpty = (Before.bases & 7) == 0;
@@ -2699,6 +2704,7 @@ bool ABbDirector::SampleDrawn(const FBbPlay& Play, float T, BbFrame& Out) const
 
 void ABbDirector::CarryFigure(const TArray<FFigureState>& Old, int32 Slot, uint16 Agent)
 {
+	FigureState[Slot].ResetTurn();
 	for (int32 J = 0; J < Old.Num(); ++J)
 	{
 		if (Old[J].Agent != Agent)
@@ -4286,6 +4292,7 @@ void ABbDirector::PoseFigure(int32 Slot, const BbActor& A, const BbFrame& Frame,
 	// more than a sprinter could cover (a new play), is a placement, not a run.
 	if (St.Agent != A.agent)
 	{
+		St.ResetTurn();
 		St.Agent = A.agent;
 		St.SpeedCm = 0.f;
 		St.Gait = -1;
