@@ -507,6 +507,7 @@ dependencies = [
  "bb_schema",
  "bb_stats",
  "flatbuffers",
+ "serde",
  "serde_json",
 ]
 

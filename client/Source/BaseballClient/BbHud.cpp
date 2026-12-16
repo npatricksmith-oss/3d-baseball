@@ -112,7 +112,7 @@ float BbHud::DrawBug(ABbHUD& Hud, float S, const FBbBugInfo& Bug)
 	// The clubs, visitors above, each in its colour; a hair between the rows.
 	for (int32 Side = 0; Side < 2; ++Side)
 	{
-		ClubRow(Hud, S, X, Y + Side * RowH * S, NameW, ScoreW, RowH, Side, BbLook::Clubs[Side].Name, Bug.Runs[Side], 1.05f, 1.35f, 1.f);
+		ClubRow(Hud, S, X, Y + Side * RowH * S, NameW, ScoreW, RowH, Side, Hud.LeagueAbbr[Side].IsEmpty() ? BbLook::Clubs[Side].Name : *Hud.LeagueAbbr[Side], Bug.Runs[Side], 1.05f, 1.35f, 1.f);
 	}
 	Hud.DrawRect(BbLook::HudPanel, X, Y + (RowH - 1.f) * S, (ChipW + NameW + ScoreW) * S, 2.f * S);
 
@@ -388,7 +388,7 @@ namespace
 			const float Mid = (Y + RowTall * 0.5f) * S;
 			Hud.DrawRect(Faded(BbLook::HudClub[Side], Alpha), X * S, Y * S, ChipW * S, RowTall * S);
 			Hud.DrawRect(Faded(BbLook::HudPanelLight, Alpha), RX * S, Y * S, LineRHW * S, RowTall * S);
-			TextMid(Hud, BbLook::Clubs[Side].Name, (X + ChipW + 10.f) * S, Mid, Text, 1.1f * S);
+			TextMid(Hud, Hud.LeagueAbbr[Side].IsEmpty() ? BbLook::Clubs[Side].Name : *Hud.LeagueAbbr[Side], (X + ChipW + 10.f) * S, Mid, Text, 1.1f * S);
 			for (int32 C = 0; C < Cols; ++C)
 			{
 				// An inning not batted yet is left empty; "x" for the home half of the last
@@ -476,7 +476,7 @@ float BbHud::DrawInningCard(ABbHUD& Hud, float S, const FString& Title, const in
 	TextCentre(Hud, Title.ToUpper(), CX, (Top + 4.f + (TitleH - 4.f) * 0.5f) * S, Faded(BbLook::HudText, Alpha), 1.5f * S);
 	for (int32 Side = 0; Side < 2; ++Side)
 	{
-		const FString Name = FString::Printf(TEXT("%s %s"), BbLook::Clubs[Side].Place, BbLook::Clubs[Side].Name);
+		const FString Name = Hud.LeagueName[Side].IsEmpty() ? FString::Printf(TEXT("%s %s"), BbLook::Clubs[Side].Place, BbLook::Clubs[Side].Name) : Hud.LeagueName[Side];
 		ClubRow(Hud, S, X, (Top + TitleH + Side * Row) * S, NameWide, ScoreWide, Row, Side, *Name, Runs[Side], 1.35f, 1.9f, Alpha);
 	}
 	Hud.DrawRect(Faded(BbLook::HudPanel, Alpha), X, (Top + TitleH + Row - 1.f) * S, W * S, 2.f * S);
@@ -522,7 +522,7 @@ void BbHud::DrawBoxScore(ABbHUD& Hud, float S, const BbBoxScore& Box, const FStr
 		Hud.DrawRect(Faded(BbLook::HudPanelLight, Alpha), TX * S, TableY * S, TableW * S, HeadH * S);
 		Hud.DrawRect(Faded(BbLook::HudClub[Side], Alpha), TX * S, TableY * S, ChipW * S, HeadH * S);
 		const float HeadMid = TableY + HeadH * 0.5f;
-		TextMid(Hud, FString::Printf(TEXT("%s %s"), BbLook::Clubs[Side].Place, BbLook::Clubs[Side].Name), (TX + ChipW + 10.f) * S, HeadMid * S, Text, 1.1f * S);
+		TextMid(Hud, Hud.LeagueName[Side].IsEmpty() ? FString::Printf(TEXT("%s %s"), BbLook::Clubs[Side].Place, BbLook::Clubs[Side].Name) : Hud.LeagueName[Side], (TX + ChipW + 10.f) * S, HeadMid * S, Text, 1.1f * S);
 		TextRight(Hud, FString::Printf(TEXT("LOB %d"), T.totals.lob), (TX + TableW - 8.f) * S, HeadMid * S, Quiet, 0.9f * S);
 		const float ColsMid = TableY + HeadH + RowTall * 0.5f;
 		for (int32 K = 0; K < 6; ++K)

@@ -140,6 +140,7 @@ pub struct OffseasonReport {
 /// The clubs' front offices in an offseason: the books, each club's general manager and
 /// what the season just played showed.
 pub struct Front<'a> {
+    pub offices: &'a BTreeMap<TeamId, Office>,
     pub books: &'a mut Books,
     pub gms: &'a mut [Gm],
     /// Each club's share of games won in the season just played (none: no games).
@@ -277,6 +278,18 @@ fn min_of(role: Role) -> usize {
     }
 }
 
+fn draft_class(people: &BTreeMap<PlayerId, Person>, next_player_id: &mut PlayerId, seeds: &Seeds, next: i32, generator: &GenConfig, count: u32) -> BTreeMap<PlayerId, Person> {
+    let mut names: NameSet = people.values().map(|p| (p.player.given, p.player.family)).collect();
+    let mut class: BTreeMap<PlayerId, Person> = BTreeMap::new();
+    for _ in 0..count {
+        let g = generate(seeds.stream(), *next_player_id, next, generator, &mut names);
+        *next_player_id += 1;
+        let attrs = scheduled(g.player.role, &g.blueprint, g.player.draft_age as i32);
+        class.insert(g.player.id, Person { player: g.player, blueprint: g.blueprint, attrs });
+    }
+    class
+}
+
 /// The league's players move from `season` (just played) to the next: O1, O2, O4 and O6
 /// (module header). `share` is each player's playing-time share of `season`; `draft_order`
 /// is the order of every draft round. The same inputs give the same league.
@@ -398,14 +411,7 @@ pub fn turn_over(
     }
 
     // O4: the draft. The class is made for the season about to be played.
-    let mut names: NameSet = people.values().map(|p| (p.player.given, p.player.family)).collect();
-    let mut class: BTreeMap<PlayerId, Person> = BTreeMap::new();
-    for _ in 0..cfg.class_per_club * teams as u32 {
-        let g = generate(seeds.stream(), *next_player_id, next, generator, &mut names);
-        *next_player_id += 1;
-        let attrs = scheduled(g.player.role, &g.blueprint, g.player.draft_age as i32);
-        class.insert(g.player.id, Person { player: g.player, blueprint: g.blueprint, attrs });
-    }
+    let mut class = draft_class(people, next_player_id, seeds, next, generator, cfg.class_per_club * teams as u32);
     // Each club has its own board: its scouts' reading of each prospect (§7.3 item 3, §8).
     // A role's level in the class is public: the worth of the last player of that role who
     // would be taken if the picks followed the club shape.
@@ -423,6 +429,10 @@ pub fn turn_over(
             .map(|t| {
                 let mut board: Vec<(PlayerId, f64)> = class.values().map(|p| (p.player.id, seen(t, p.player.id) - class_level[p.player.role.index()])).collect();
                 board.sort_by(|a, b| b.1.total_cmp(&a.1).then(a.0.cmp(&b.0)));
+                // Stable sort keeps the scout order for every unranked prospect.
+                if let Some(office) = front.offices.get(&t).filter(|o| !o.auto_draft) {
+                    board.sort_by_key(|(id, _)| office.priority.iter().position(|x| x == id).unwrap_or(usize::MAX));
+                }
                 board.into_iter().map(|x| x.0).collect()
             })
             .collect();
@@ -667,7 +677,22 @@ pub fn turn_over(
     Ok(rep)
 }
 
+/// Per-club instructions. An empty list lets the scouts make every pick.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Office {
+    pub manual_trades: bool,
+    pub auto_draft: bool,
+    pub priority: Vec<PlayerId>,
+}
+
 impl League {
+    /// A preview uses the very same class IDs and draws as O4. A name can
+    /// change if a namesake retires before the draft. Rankings follow IDs.
+    pub fn prospects(&self) -> BTreeMap<PlayerId, Person> {
+        let mut first = self.next_player_id;
+        draft_class(&self.people, &mut first, &self.seeds, self.season + 1, &GenConfig::default(), OffConfig::default().class_per_club * self.teams.len() as u32)
+    }
+
     /// The season and the playoffs are over.
     pub fn season_over(&self) -> bool {
         self.playoffs.as_ref().is_some_and(|p| p.champion.is_some())
@@ -785,7 +810,7 @@ impl League {
             *x = x.plus(e);
         }
         let exposure = std::mem::take(&mut self.exposure);
-        let mut front = Front { books: &mut self.books, gms: &mut self.gms, win_pct: &win_pct, leagues: &leagues, money: &money, gm_cfg: &GmConfig::default(), fog: self.fog, exposure: &exposure };
+        let mut front = Front { offices: &self.offices, books: &mut self.books, gms: &mut self.gms, win_pct: &win_pct, leagues: &leagues, money: &money, gm_cfg: &GmConfig::default(), fog: self.fog, exposure: &exposure };
         let rep = turn_over(&mut self.people, &mut self.clubs, &mut self.free_agents, &|id| self.pool_since.contains_key(&id), &mut self.next_player_id, &self.seeds, self.season, &|id| shares.get(&id).copied().unwrap_or(0.0), &order, cfg, &GenConfig::default(), &DevConfig::default(), &model, &mut front)?;
         self.exposure = exposure;
         self.exposure.retain(|id, _| self.people.contains_key(id));
@@ -793,6 +818,9 @@ impl League {
         let gone: Vec<_> = before.into_iter().filter(|(id, _, _)| !self.people.contains_key(id)).collect();
         self.retire_honors(&gone, self.season);
         self.history.push(summary);
+        for office in self.offices.values_mut() {
+            office.priority.clear();
+        }
         self.season += 1;
         let n = self.teams.len() as u16;
         self.schedule = if n == 30 && self.games_each == 162 { full_season(&self.teams, &self.seeds, self.season)? } else { small_season(n, self.games_each, &self.seeds, self.season)? };
@@ -884,7 +912,7 @@ mod tests {
             for id in active.iter().flatten() {
                 books.contracts.get_mut(id).expect("a rostered player has a contract").start_clock(season, &money);
             }
-            let mut front = Front { books, gms: &mut gms, win_pct: &win_pct, leagues: &leagues, money: &money, gm_cfg: &gm_cfg, fog, exposure: &exposure };
+            let mut front = Front { offices: &BTreeMap::new(), books, gms: &mut gms, win_pct: &win_pct, leagues: &leagues, money: &money, gm_cfg: &gm_cfg, fog, exposure: &exposure };
             let rep = turn_over(&mut people, &mut clubs, &mut free_agents, &|_| false, &mut next_id, &seeds, season, &share, &order, &cfg, &generator, &dev, &model, &mut front).unwrap();
             assert_eq!(rep.drafted.len(), 150);
             assert_eq!(rep.discarded as usize + rep.undrafted.len(), 120);
@@ -1100,7 +1128,7 @@ mod tests {
         let win_pct = vec![None; teams as usize];
         let mut undrafted = 0;
         for season in 1..=seasons {
-            let mut front = Front { books: &mut books, gms: &mut gms, win_pct: &win_pct, leagues: &leagues, money: &money, gm_cfg: &gm_cfg, fog: FogConfig::off(), exposure: &BTreeMap::new() };
+            let mut front = Front { offices: &BTreeMap::new(), books: &mut books, gms: &mut gms, win_pct: &win_pct, leagues: &leagues, money: &money, gm_cfg: &gm_cfg, fog: FogConfig::off(), exposure: &BTreeMap::new() };
             // `turn_over` works in place; `League::offseason` runs it on a copy of the league.
             let rep = turn_over(&mut people, &mut clubs, &mut fa, &|_| false, &mut next, &seeds, season, &|_| 1.0, order, cfg, &generator, &dev, &model, &mut front).map_err(|e| (season, e))?;
             undrafted += rep.undrafted.len();
@@ -1150,7 +1178,7 @@ mod tests {
             let mut gms: Vec<Gm> = crate::gm::personalities(seeds.stream(), teams).into_iter().map(|personality| Gm { personality, mode: crate::gm::Mode::Balanced }).collect();
             let leagues: Vec<u8> = (0..teams).map(|t| (t % 2) as u8).collect();
             let win_pct: Vec<Option<f64>> = (0..teams).map(|t| Some(0.35 + 0.06 * t as f64)).collect();
-            let mut front = Front { books: &mut books, gms: &mut gms, win_pct: &win_pct, leagues: &leagues, money: &money, gm_cfg: &gm_cfg, fog: FogConfig::off(), exposure: &BTreeMap::new() };
+            let mut front = Front { offices: &BTreeMap::new(), books: &mut books, gms: &mut gms, win_pct: &win_pct, leagues: &leagues, money: &money, gm_cfg: &gm_cfg, fog: FogConfig::off(), exposure: &BTreeMap::new() };
             let rep = turn_over(&mut people, &mut clubs, &mut fa, &|_| false, &mut next, &seeds, 1, &|_| 1.0, &order, &cfg, &generator, &dev, &model, &mut front).unwrap();
             (people, clubs, fa, next, rep, books, gms)
         };

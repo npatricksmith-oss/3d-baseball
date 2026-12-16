@@ -22,7 +22,7 @@ class FBbSim
 public:
 	~FBbSim();
 	/** Load the library and start a game. False (with an error logged) if anything is missing. */
-	bool Start(const FString& LibraryPath, uint64 Seed);
+	bool Start(const FString& LibraryPath, uint64 Seed, BbLeague* League=nullptr);
 	/** Simulate the next pitch. Not valid once the game is over. Safe to call off the game thread. */
 	FBbPlay Next();
 	/** Build a playable FBbPlay from recorded FlatBuffer bytes (does not advance the sim). */

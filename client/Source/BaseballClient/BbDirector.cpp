@@ -413,8 +413,8 @@ void ABbDirector::BeginPlay()
 		}
 	}
 	// The game is started here, before anything is drawn, because the park comes from it.
-	TUniquePtr<FBbSim> Started = MakeUnique<FBbSim>();
-	if (!Started->Start(Lib, Seed))
+	TUniquePtr<FBbSim> Started = Sim ? MoveTemp(Sim) : MakeUnique<FBbSim>();
+	if (LeagueMatch.IsEmpty() && !Started->Start(Lib, Seed))
 	{
 		bGameOver = true;
 		if (bSavedPlay)
@@ -433,7 +433,14 @@ void ABbDirector::BeginPlay()
 		// before the park is built from it.
 		BbSavePlay::FinishView(*Started, SavedView);
 	}
-	UE_LOG(LogBb, Display, TEXT("Sim loaded from %s, seed %llu"), *Lib, Seed);
+	if (LeagueMatch.IsEmpty())
+	{
+		UE_LOG(LogBb, Display, TEXT("Sim loaded from %s, seed %llu"), *Lib, Seed);
+	}
+	else
+	{
+		UE_LOG(LogBb, Display, TEXT("League playback: %s"), *LeagueMatch);
+	}
 	Park->Build(Started->Park());
 	// The figures are dressed with the park's paints, so they are built after it.
 	bMannequin = FParse::Param(FCommandLine::Get(), TEXT("BbMannequin"));
@@ -1681,7 +1688,7 @@ void ABbDirector::SyncCursor()
 				SNew(SButton)
 				.IsFocusable(false)
 				.ContentPadding(FMargin(14.f, 5.f))
-				.Visibility_Lambda([Self]() { return Self.IsValid() && Self->bReplay && !Self->bSaveOpen ? EVisibility::Visible : EVisibility::Collapsed; })
+				.Visibility_Lambda([Self]() { return Self.IsValid() && Self->bReplay && !Self->bSaveOpen && Self->LeagueMatch.IsEmpty() ? EVisibility::Visible : EVisibility::Collapsed; })
 				.OnClicked_Lambda([Self]() { if (Self.IsValid()) { Self->OpenSaveDialog(); } return FReply::Handled(); })
 				[
 					SNew(STextBlock).Text(FText::FromString(TEXT("Save this play  (S)"))).Font(FCoreStyle::GetDefaultFontStyle("Bold", 14))
@@ -1742,7 +1749,8 @@ void ABbDirector::OpenSaveDialog()
 	// The play saved is the one the last drawn tick showed (Presented), taken now and copied:
 	// Current may already be the next play (a handoff runs at the end of a tick), and nothing
 	// that happens while the dialog is open can change what Save writes.
-	if (bSaveOpen || !Presented.bValid || !Sim || !GEngine || !GEngine->GameViewport)
+	// League games never save a clip: the clip format assumes 18 players (see the S key).
+	if (!LeagueMatch.IsEmpty() || bSaveOpen || !Presented.bValid || !Sim || !GEngine || !GEngine->GameViewport)
 	{
 		return;
 	}
@@ -6079,6 +6087,20 @@ void ABbDirector::Tick(float DeltaSeconds)
 		}
 	}
 	SyncCursor();
+	if (!LeagueMatch.IsEmpty() && !bSaveOpen)
+	{
+		auto* PC = GetWorld()->GetFirstPlayerController();
+		bool ReturnForCheck = false;
+#if !UE_BUILD_SHIPPING
+		ReturnForCheck = PlaysShown >= 2 && FParse::Param(FCommandLine::Get(), TEXT("BbOfficeCheck")) &&
+			!FCString::Strifind(FCommandLine::Get(), TEXT("BbShots="));
+#endif
+		if (ReturnForCheck || (PC && (PC->WasInputKeyJustPressed(EKeys::Escape) || PC->WasInputKeyJustPressed(EKeys::Q))))
+		{
+			UGameplayStatics::OpenLevel(this, GetWorld()->GetOutermost()->GetFName(), true, TEXT("BbReturn"));
+			return;
+		}
+	}
 	APlayerController* KeysPC = bSaveOpen ? nullptr : GetWorld()->GetFirstPlayerController();
 	if (APlayerController* PC = KeysPC)
 	{
@@ -6159,7 +6181,9 @@ void ABbDirector::Tick(float DeltaSeconds)
 		else
 		{
 		// S: save the pitch on screen, with a comment (BbSavePlay).
-		if (PC->WasInputKeyJustPressed(EKeys::S) && Presented.bValid && !bSavedPlay)
+		// The exhibition clip format assumes exactly 18 players and an
+		// exhibition seed. A league game includes DHs and substitutions.
+		if (PC->WasInputKeyJustPressed(EKeys::S) && Presented.bValid && !bSavedPlay && LeagueMatch.IsEmpty())
 		{
 			OpenSaveDialog();
 		}
@@ -7694,13 +7718,19 @@ void ABbDirector::Tick(float DeltaSeconds)
 			}
 			else
 			{
-				Hud->Replay = bReplay ? FString::Printf(TEXT("REPLAY    seed %llu    play %u"), SeedShown, Current.Info.play_index) : FString();
+				Hud->Replay = bReplay ? FString::Printf(TEXT("REPLAY    seed %llu    play %u"), SeedShown, Current.Info.play_index) : LeagueMatch;
 				Hud->SavedCommentTitle.Reset();
 				Hud->SavedComment.Reset();
 				Hud->SavedErrorTitle.Reset();
 				Hud->SavedErrorBody.Reset();
 				Hud->SavedWarning.Reset();
 				Hud->Footer = FString::Printf(TEXT("Space: %s    Speed %.2fx: 1-5 for 1/2/4/6/10x, - / = by 0.25x    Enter: %s    R / F: replay    S: save play    C: camera (%s)    Z: zone    Q: quit"), bPaused ? TEXT("paused") : TEXT("pause"), Speed, bRush ? TEXT("skipping") : TEXT("next pitch"), CamNames[CameraMode]);
+				if (!LeagueMatch.IsEmpty())
+				{
+					Hud->Footer.ReplaceInline(TEXT("Q: quit"), TEXT("Q: front office"));
+					Hud->Footer.ReplaceInline(TEXT("S: save play    "), TEXT(""));
+					if (bReplay) Hud->Replay = TEXT("REPLAY    ") + LeagueMatch;
+				}
 			}
 			Hud->Notice = Wall < SavedUntil ? SavedNote : FString();
 			// The outs on the board are the ones called so far. Runs, count and bases change
@@ -8150,7 +8180,9 @@ void ABbDirector::BoxTitles(FString& Title, FString& Subtitle) const
 	// The clubs by nickname, as on the bug; at the end the winner comes first.
 	const int32 Runs[2] = { Box.teams[0].totals.r, Box.teams[1].totals.r };
 	const int32 First = Box.is_final && Runs[1] > Runs[0] ? 1 : 0;
-	Title = FString::Printf(TEXT("%s %d, %s %d"), BbLook::Clubs[First].Name, Runs[First], BbLook::Clubs[1 - First].Name, Runs[1 - First]);
+	const auto* Hud = Cast<ABbHUD>(GetWorld()->GetFirstPlayerController()->GetHUD());
+	auto Club = [Hud](int Side) { return Hud && !Hud->LeagueAbbr[Side].IsEmpty() ? *Hud->LeagueAbbr[Side] : BbLook::Clubs[Side].Name; };
+	Title = FString::Printf(TEXT("%s %d, %s %d"), Club(First), Runs[First], Club(1 - First), Runs[1 - First]);
 	if (Box.is_final)
 	{
 		Subtitle = Box.innings == 9 ? FString(TEXT("FINAL")) : FString::Printf(TEXT("FINAL  -  %d INNINGS"), Box.innings);
