@@ -1,0 +1,13 @@
+{
+  "name": "baseball-three",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "export": "cargo run --manifest-path ../sim/Cargo.toml --release --locked -p bb_game --example three_replay --",
+    "dev": "npm run export && vite",
+    "build": "npm run export && vite build",
+    "test": "npm run export && node --test"
+  },
+  "dependencies": { "three": "0.187.0" },
+  "devDependencies": { "vite": "8.4.4" }
+}
