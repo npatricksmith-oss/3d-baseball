@@ -74,12 +74,13 @@ function phases(event, t) {
   const slide = event?.riseAt
     ? down * (1 - ease(t, event.riseAt - 0.29, event.riseAt + 0.17))
     : down
-  const hang = 0.067 * ease(event?.height ?? 0, 1.54, 2.08)
+  const overhead = ease(event?.height ?? 0, 1.54, 2.08)
+  const hang = 0.032 * overhead
   const stay = event?.reachOnly || event?.terminal
   const field =
     (event?.diving ? 0 : 1) *
     ease(dt, -0.4, -0.028) *
-    (stay ? 1 : 1 - ease(dt - hang, 0.025, event?.bag ? 0.272 : 0.33))
+    (stay ? 1 : 1 - ease(dt - hang, 0.025, event?.bag ? 0.272 : 0.33 + 0.036 * overhead))
   const low = field * (1 - ease(event?.height ?? 1, 0.35, 1.04))
   const high = field * ease(event?.height ?? 1, 1.55, 2.1)
   const reach = event?.reachOnly || (event?.bag && event.stretchDistance > 1.1) ? field : 0
@@ -92,7 +93,7 @@ function phases(event, t) {
   const exchange =
     stay || event?.diving
       ? 0
-      : ease(dt - hang, 0.035, 0.24) *
+      : ease(dt - hang, 0.035, 0.24 + 0.088 * overhead) *
         (1 - ease(dt, 0.37, 0.72)) *
         (1 - ease(release, -0.34, -0.13))
   // A rushed throw must still let the glove reach the pickup first.
@@ -104,7 +105,7 @@ function phases(event, t) {
   const hold =
     event?.heldAt == null
       ? 0
-      : ease(t - hang, event.heldAt + 0.025, event.heldAt + 0.24) *
+      : ease(t - hang, event.heldAt + 0.025, event.heldAt + 0.24 + 0.062 * overhead) *
         (1 - ease(release, -0.32 - 0.144 * gather, -0.126 - 0.141 * gather))
   return { dt, release, slide, field, low, high, reach, exchange, throwMove, follow, hold }
 }
@@ -185,6 +186,10 @@ function poseFor(play, actor, t, contact, event, base, steps) {
     event,
     t,
   )
+  // A running leap, unlike a jump off the bag, can draw the lead
+  // knee up and leave the other cleat trailing under the hips.
+  const jump = event && !event.bag ? ease(event.height / style.stature, 2.3, 2.56) : 0
+  const leap = high * jump
   const ready = lerp(
     actor.fielding && role > 2
       ? (0.23 + 0.77 * ease(t, -0.5, contact - 0.07)) *
@@ -383,6 +388,13 @@ function poseFor(play, actor, t, contact, event, base, steps) {
         pelvis.copy(neck).sub(spine.setLength(0.59 * style.stature))
     }
   }
+  if (jump) {
+    const loadUp = ease(dt, -0.401, -0.291) * (1 - ease(dt, -0.286, -0.153))
+    const absorb = ease(dt, 0.16, 0.325) * (1 - ease(dt, 0.364, 0.525))
+    const compress = jump * (0.107 * loadUp + 0.085 * absorb)
+    pelvis.z -= compress
+    neck.z -= compress
+  }
   // On the bag the cleat is fixed. Bend from the hips instead of
   // shortening that stride and sliding the foot off the base.
   const hipOffset = across(hips).multiplyScalar(0.109 * style.build)
@@ -496,8 +508,20 @@ function poseFor(play, actor, t, contact, event, base, steps) {
     }
     // A high catch can lift both feet off the ground.
     ankle.z = Math.max(ankle.z, hip.z - 0.94 * style.stature)
-    // On a fast cut the runner can turn before the next scheduled
-    // footprint. Shorten just the over-extended step, preserving sole height.
+    if (leap) {
+      const rise = ease(dt, -0.292, -0.067) * (1 - ease(dt, 0, 0.26))
+      const through = ease(dt, -0.095, 0.226)
+      const tuck = glove ? 0.13 + 0.12 * rise : 0.16 - 0.054 * rise
+      const air = ease(hip.z / style.stature, 1, 1.28)
+      const target = facing(
+        hip,
+        side * 0.047,
+        glove ? 0.184 - 0.077 * through : -0.394 + 0.25 * through,
+        (tuck - 0.862) * style.stature,
+      )
+      ankle.lerp(target, air * leap)
+    }
+    // Shorten an overextended step on a cut, preserving sole height.
     const span = ankle.clone().sub(hip).setZ(0)
     // Allow for the rise added by fitToBase before limiting the span.
     const rise = !glove && !pivot ? stance * 0.09 : 0
@@ -532,6 +556,8 @@ function poseFor(play, actor, t, contact, event, base, steps) {
       (step.heel * running * (1 - stance) * (1 - low) * (1 - throwMove) +
         (glove ? 0 : throwMove * follow * 0.69)) *
       (glove ? 1 : 1 - plant)
+    if (leap)
+      heel = lerp(heel, glove ? 0.284 : 0.849, leap * ease(hip.z / style.stature, 0.966, 1.24))
     if (stop) {
       heel = lerp(heel, stop.heel, stop.weight)
       toe = turn(toe, stop.toe, stop.weight)
@@ -584,6 +610,7 @@ function poseFor(play, actor, t, contact, event, base, steps) {
         : pocket.clone().lerp(facing(neck, 0.22 * side, 0.18, -0.23), 0.191 + 0.798 * (1 - low))
       hand.lerp(target, field)
     }
+    if (leap && !glove) hand.lerp(facing(neck, side * 0.607, 0.151, -0.305), leap)
     if (exchange) hand.lerp(facing(neck, side * 0.069, 0.265, -0.19), exchange * (glove ? 0.59 : 1))
     if (hold) {
       // After a sliding stop the ball rises from knee to chest height
@@ -608,7 +635,14 @@ function poseFor(play, actor, t, contact, event, base, steps) {
     }
     // Arc the web out in front of the face both up and down.
     if (glove && field) {
-      if (high) hand.addScaledVector(front, 0.74 * high * (1 - field) * (1 - hold))
+      if (high) {
+        const lower = ease(dt, 0.014, 0.321)
+        hand.addScaledVector(
+          front,
+          (0.74 + 1.28 * (1 - ease(dt, -0.349, -0.184))) * high * (1 - field) * (1 - hold) +
+            0.193 * high * Math.sin(Math.PI * lower),
+        )
+      }
       // Route the web around the shoulder during the approach and
       // exchange. Preserve both the instant of the catch and any carry.
       const pass = ease(Math.abs(dt), 0.026, 0.115) * (1 - hold) * ease(field, 0, 0.19)
@@ -647,7 +681,11 @@ function poseFor(play, actor, t, contact, event, base, steps) {
       shoulder.addScaledVector(reach.normalize(), extend * throwMove)
     }
     const pole = facing(new V(), side * 0.86, -0.75, -1)
-    if (glove) pole.lerp(facing(new V(), side * 1.28, -0.32 * high - 0.15, -0.59), field)
+    if (glove)
+      pole.lerp(
+        facing(new V(), side * 1.28, -0.32 * high - 0.15, -0.59),
+        field * (1 - 0.81 * high * ease(dt, 0.024, 0.19)),
+      )
     else if (flip) pole.lerp(facing(new V(), side * 0.96, -0.44, -0.51), throwMove)
     else if (throwMove) {
       // Keep the pole with the rib cage while turning. Drive the

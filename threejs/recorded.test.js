@@ -136,6 +136,28 @@ test('17 / 29 Broadcast leaves room above Collins’s high fly at 16:9', () => {
   visible(game, 0, e.at)
 })
 
+test('17 / 29 lifts the lead knee, folds the web in front and bends into the landing', () => {
+  const { pose, events: [e] } = replay(17, 29)
+  const caught = pose(e, e.at)
+  assert.ok(glove(caught).hand.distanceTo(e.point) < 1e-6)
+  const lead = (p) => p.legs[p.gloveArm]
+  const kneeBend = ({ hip, knee, ankle }) => knee.clone().sub(hip).angleTo(ankle.clone().sub(knee))
+  assert.ok(kneeBend(lead(caught)) > 1.1)
+  assert.ok(lead(caught).ankle.z > caught.legs[1 - caught.gloveArm].ankle.z + 0.08)
+  const landing = lead(pose(e, e.at + 0.36))
+  assert.ok(landing.ankle.z < 0.1 && kneeBend(landing) > 0.76)
+  let previous
+  for (let i = -21; i <= 23; i++) {
+    const p = pose(e, e.at + i / 60)
+    const arm = glove(p)
+    const cap = shoulderCap(p, arm)
+    solveArm(arm, cap, p.gloveArm ? 1 : -1, profile(e.actor).stature, p.glove)
+    const forearm = arm.wrist.clone().sub(arm.elbow)
+    if (previous) assert.ok(forearm.angleTo(previous) < 0.46)
+    previous = forearm
+  }
+})
+
 test('159 / 37 Broadcast cuts from first to the covering pitcher before Receive', () => {
   const game = replay(159, 37)
   const { events, timing, cues } = game
