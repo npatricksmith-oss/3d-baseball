@@ -27,6 +27,7 @@
 #include "Materials/MaterialExpressionVectorParameter.h"
 #include "Materials/MaterialExpressionTextureSampleParameter2D.h"
 #include "Materials/MaterialInstanceDynamic.h"
+#include "Misc/AutomationTest.h"
 #include "ProceduralMeshComponent.h"
 #include "TextureResource.h"
 
@@ -98,6 +99,11 @@ namespace
 	const double PenPitch = 60.5 * FT, PenMoundR = 2.2, PenPlateR = 1.6;
 	// Foul poles and their screens.
 	const double PoleHigh = 12.0, PoleScreen = 0.8;
+	double PoleScreenBottom(const BbWallPiece& Fence)
+	{
+		return Fence.top_m + 0.6;
+	}
+
 	// The distance figures on the fence.
 	const double MarkW = 2.4, MarkH = 1.3, MarkZ = 1.2;
 	// The sponsors' signs on the fence: each at least this long, following the fence round,
@@ -890,7 +896,7 @@ void ABbPark::BuildFurniture()
 		const int32 W = I == 0 ? FenceFirst : FenceLast;
 		const FVector2D From(D.wall[W].from[0], D.wall[W].from[1]), To(D.wall[(W + 1) % D.n_wall].from[0], D.wall[(W + 1) % D.n_wall].from[1]);
 		const FVector2D Fair = (I == 0 ? To - From : From - To).GetSafeNormal();
-		const double Z0 = D.fence_height_m + 0.6, Z1 = PoleHigh - 0.1;
+		const double Z0 = PoleScreenBottom(D.wall[W]), Z1 = PoleHigh - 0.1;
 		const FVector2D Edge = P + Fair * PoleScreen;
 		Inst(Cylinder, ToUE(Edge.X, Edge.Y, (Z0 + Z1) * 0.5), FVector(0.07, 0.07, Z1 - Z0), BbLook::FoulPole);
 		for (double Z = Z0; Z <= Z1 + 0.01; Z += (Z1 - Z0) / 12.0)
@@ -1023,16 +1029,16 @@ void ABbPark::BuildOutfield()
 		else if (G.Behind[I] == FBbGround::Pen)
 		{
 			const double Back = PenDeep + WallThick * 0.5;
-			Panel(A + Out * Back - Along * 0.2, B + Out * Back + Along * 0.2, WallThick, 0.0, D.fence_height_m, BbLook::WallPad);
+			Panel(A + Out * Back - Along * 0.2, B + Out * Back + Along * 0.2, WallThick, 0.0, P.top_m, BbLook::WallPad);
 			Panel(A + Out * (PenDeep - 0.5) + Along * 0.2, B + Out * (PenDeep - 0.5) - Along * 0.2, 0.4, 0.0, 0.45, BbLook::Bench);
 			// Its ends: where the pieces either side have no pen.
 			if (G.Behind[(I + N - 1) % N] != FBbGround::Pen)
 			{
-				Panel(A + Out * WallThick, A + Out * PenDeep, WallThick, 0.0, D.fence_height_m, BbLook::WallPad);
+				Panel(A + Out * WallThick, A + Out * PenDeep, WallThick, 0.0, P.top_m, BbLook::WallPad);
 			}
 			if (G.Behind[(I + 1) % N] != FBbGround::Pen)
 			{
-				Panel(B + Out * WallThick, B + Out * PenDeep, WallThick, 0.0, D.fence_height_m, BbLook::WallPad);
+				Panel(B + Out * WallThick, B + Out * PenDeep, WallThick, 0.0, P.top_m, BbLook::WallPad);
 			}
 		}
 	}
@@ -1429,7 +1435,7 @@ double FBbGround::BeyondFence(double X, double Y) const
 	}
 	if (Behind[Piece] == Pen)
 	{
-		return Out < PenDeep ? 0.0 : Out < PenDeep + WallThick ? (double)Desc.fence_height_m : LandZ;
+		return Out < PenDeep ? 0.0 : Out < PenDeep + WallThick ? Desc.wall[Piece].top_m : LandZ;
 	}
 	const bool bLeft = Desc.wall[Piece].from[0] + Desc.wall[(Piece + 1) % N].from[0] < 0.0;
 	const double In = Out - OutWalk;
@@ -1444,6 +1450,35 @@ double FBbGround::BeyondFence(double X, double Y) const
 	const int32 Row = FMath::FloorToInt32(In / BenchRun);
 	return Row < BenchRows ? BenchFoot + Row * BenchRise : In < BenchRows * BenchRun + BenchWalk + RailThick ? BenchFoot + BenchRows * BenchRise : LandZ;
 }
+
+#if WITH_DEV_AUTOMATION_TESTS
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBbLocalFenceTest, "Baseball.Park.LocalFenceHeights",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FBbLocalFenceTest::RunTest(const FString&)
+{
+	// A tall left wall and a right bullpen spanning two lower fence pieces.
+	BbPark Park{};
+	Park.fence_height_m = 8.8f;
+	Park.n_wall = 6;
+	Park.wall[0] = {{-100, 100}, 8.5f, 0, {}};
+	Park.wall[1] = {{10, 100}, 4.f, 0, {}};
+	Park.wall[2] = {{25, 100}, 3.f, 0, {}};
+	Park.wall[3] = {{40, 100}, 2.4f, 0, {}};
+	Park.wall[4] = {{100, 100}, 1.f, 2, {}};
+	Park.wall[5] = {{0, -10}, 1.f, 2, {}};
+	TestTrue(TEXT("Left screen clears the left fence"), FMath::IsNearlyEqual(PoleScreenBottom(Park.wall[0]), 9.1, 1e-6));
+	TestTrue(TEXT("Right screen clears the right fence"), FMath::IsNearlyEqual(PoleScreenBottom(Park.wall[3]), 3.0, 1e-6));
+
+	const FBbGround Ground(Park);
+	const double Back = 100.0 + PenDeep + WallThick * 0.5;
+	TestEqual(TEXT("First bullpen wall landing"), Ground.BeyondFence(17.5, Back), 4.0);
+	TestEqual(TEXT("Next bullpen wall landing"), Ground.BeyondFence(32.5, Back), 3.0);
+	TestEqual(TEXT("Grass inside the bullpen"), Ground.BeyondFence(32.5, 100.0 + PenDeep - 0.1), 0.0);
+	TestEqual(TEXT("Ground past the wall"), Ground.BeyondFence(32.5, Back + WallThick), LandZ);
+	return true;
+}
+#endif
 
 /** A place for one of the crowd: the middle of what is sat on (sim frame) and the height of
  *  its top; Out is behind the sitter. Slope: the ground's rise per metre toward Out (the
