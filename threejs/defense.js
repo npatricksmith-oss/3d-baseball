@@ -97,11 +97,12 @@ function phases(event, t, role) {
     ? ease(dt, -0.29, 0.08) * (1 - ease(t, event.riseAt - 0.29, event.riseAt + 0.17))
     : 0
   const hang = 0.067 * ease(event?.height ?? 0, 1.54, 2.08)
-  const field = ease(dt, -0.4, -0.028) * (event?.reachOnly ? 1 : 1 - ease(dt - hang, 0.025, 0.33))
+  const stay = event?.reachOnly || event?.terminal
+  const field = ease(dt, -0.4, -0.028) * (stay ? 1 : 1 - ease(dt - hang, 0.025, 0.33))
   const low = field * (1 - ease(event?.height ?? 1, 0.35, 1.04))
   const high = field * ease(event?.height ?? 1, 1.55, 2.1)
   const reach = field * (role === 3 ? 1 : 0)
-  const exchange = event?.reachOnly
+  const exchange = stay
     ? 0
     : ease(dt - hang, 0.035, 0.24) * (1 - ease(dt, 0.37, 0.72)) * (1 - ease(release, -0.34, -0.13))
   const throwMove = ease(release, -0.4, -0.145) * (1 - ease(release, 0.21, 0.52))
@@ -122,8 +123,8 @@ export function playerPose(play, actor, t, contact, events) {
   const pace = clamp(speed / 5.8, 0, 1)
   const role = actor.fielding ? actor.id & 127 : 0
   const catcher = role === 2 ? 1 - ease(t, contact + 0.065, contact + 0.51) : 0
-  const throwingSide = role === 1 ? Math.sign(-play.ball[0][1][0]) || 1 : 1
   const event = eventFor(actor, events, t)
+  const throwingSide = role === 1 ? Math.sign(-play.ball[0][1][0]) || 1 : event?.throwingSide ?? 1
   const { dt, release, slide, field, low, high, reach, exchange, throwMove, follow, hold } = phases(
     event,
     t,
@@ -145,20 +146,22 @@ export function playerPose(play, actor, t, contact, events) {
   const facing = (base, x, y, z) => point(base, heading, x, y, z)
   const feet = [-1, 1].map((side) => runningFoot(actor, t, side, heading))
   const beat = feet[1].stride * pace
+  // On a long stretch, stride and lean from the bag with the back foot planted.
+  const stretch = reach * ease(event?.stretchDistance ?? 0, 1.1, 2.1)
   const set = Math.max(reach, catcher, slide)
   const bob = 0.028 * pace * (1 - 2 * feet[1].stride ** 2)
   const sink = 0.135 * ready + 0.444 * catcher + 0.39 * low
   const pelvis = facing(
     root,
     0,
-    -0.13 * catcher - 0.1 * low + 0.14 * reach,
-    lerp(0.92 * style.stature - sink - 0.098 * reach + 0.047 * high + bob, 0.29, slide),
+    -0.13 * catcher - 0.1 * low + 0.14 * reach + 0.55 * stretch,
+    lerp(0.92 * style.stature - sink - 0.098 * reach - 0.18 * stretch + 0.047 * high + bob, 0.29, slide),
   )
   const breath = 0.008 * Math.sin(t * 3 + actor.id) * (1 - pace) * (1 - field)
   const neck = facing(
     pelvis,
     0,
-    0.095 + 0.116 * pace + 0.085 * ready + 0.28 * low + 0.11 * reach + 0.115 * throwMove * follow,
+    0.095 + 0.116 * pace + 0.085 * ready + 0.28 * low + 0.11 * reach + 0.19 * stretch + 0.115 * throwMove * follow,
     0.515 * style.stature + breath - 0.2 * low - 0.086 * slide - 0.045 * ready - 0.065 * reach,
   )
   const hips =
@@ -218,7 +221,10 @@ export function playerPose(play, actor, t, contact, events) {
       ankle.lerp(split, low * setFoot * (1 - 0.56 * ease(speed, 3.1, 6.8)))
       ankle.z = lerp(ankle.z, 0.092, low * 0.83)
     }
-    if (reach) ankle.lerp(facing(root, side * 0.115, glove ? 0.645 : -0.061, 0.092), reach)
+    if (reach) {
+      const stepOut = glove ? 0.645 + 0.63 * stretch : -0.061
+      ankle.lerp(facing(root, side * 0.115, stepOut, 0.092), reach)
+    }
     if (slide) ankle.lerp(facing(root, side * 0.366, glove ? 0.56 : -0.69, 0.092), slide)
     if (throwMove)
       ankle.lerp(

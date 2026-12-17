@@ -16,14 +16,47 @@ test('seed 1 follows the play through the return, relay and the bag', () => {
     [[9, 4], [5, 4, 3], [4, 3], [6, 3], [4], [8, 4]],
   )
   const { events, cues } = review(play(9))
-  assert.equal(events[2].reachOnly, true)
+  assert.equal(events[1].throwingSide, 1)
+  assert.equal(events[2].terminal, true)
   assert.deepEqual(
     cues.slice(-5).map((c) => c.name),
-    ['Pickup', 'Throw', 'Receive', 'Relay', 'Reach'],
+    ['Pickup', 'Throw', 'Receive', 'Relay', 'Receive'],
   )
   const [stop] = review(play(33)).events
   assert.ok(stop.riseAt > stop.at + 1)
   assert.equal(stop.throwAt, undefined)
+})
+
+test('the final stretch requires both a recorded out and a reachable throw', () => {
+  const p = play(9)
+  const { timing, events } = review(p)
+  const { actor, at } = events.at(-1)
+  const pose = playerPose(p, actor, p.duration, timing.contact, events)
+  assert.ok(pose.glove.close > 0.8)
+  assert.ok(pose.arms[pose.gloveArm].hand.distanceTo(ballAt(p.ball, at)) < 1e-6)
+
+  const single = { ...p, summary: 'Single to third' }
+  const safe = review(single)
+  assert.equal(safe.cues.at(-1).name, 'Reach')
+  assert.equal(playerPose(single, actor, at, timing.contact, safe.events).glove.close, 0)
+  const wide = structuredClone(p)
+  wide.ball.at(-1)[1][1] += 0.2
+  assert.equal(review(wide).cues.at(-1).name, 'Reach')
+})
+
+test('the right fielder catches with his right glove and releases left-handed', () => {
+  const p = play(7)
+  const { timing, events } = review(p)
+  const { actor, at, throwAt } = events[0]
+  const pose = (t) => playerPose(p, actor, t, timing.contact, events)
+  for (const t of [0, at, throwAt]) assert.equal(pose(t).gloveArm, 1)
+  assert.ok(pose(at).arms[1].hand.distanceTo(ballAt(p.ball, at)) < 1e-6)
+  assert.ok(pose(throwAt).arms[0].hand.distanceTo(ballAt(p.ball, throwAt)) < 1e-6)
+})
+
+test('a scoring sacrifice fly is a catch before the return throw', () => {
+  const p = { ...play(7), summary: 'Sacrifice fly to right, 1 run scores' }
+  assert.deepEqual(review(p).cues.slice(-3).map((c) => c.name), ['Catch', 'Throw', 'Receive'])
 })
 
 test('a held ball requires consecutive samples over the same player', () => {

@@ -1,3 +1,4 @@
+import { across, angle } from './motion.js'
 import { ballAt, poseAt } from './tracks.js'
 
 // Possession isn't an exported event. A held ball travels with an actor at
@@ -39,7 +40,7 @@ function meet(play, actor, heldAt) {
 
 export function fieldingEvents(play, contact) {
   const defenders = play.actors.filter((a) => a.fielding)
-  const caughtInAir = /\b(?:fly|pop|line) out\b/i.test(play.summary)
+  const caughtInAir = /\b(?:(?:fly|pop|line) out|sacrifice fly)\b/i.test(play.summary)
   const events = []
   const { ball } = play
   for (let i = 0; i < ball.length - 2; i++) {
@@ -63,6 +64,10 @@ export function fieldingEvents(play, contact) {
     if (target.length() > 12 * (ball[i + 2][0] - release)) {
       event.throwAt = release
       event.target = target
+      // The reel omits handedness. Measure the release to the right or
+      // left of the fielder as he faces the direction of the throw.
+      const offset = ballAt(ball, release).sub(poseAt(actor.track, release).position)
+      event.throwingSide = Math.sign(offset.dot(across(angle(target)))) || 1
     }
   }
 
@@ -81,8 +86,8 @@ export function fieldingEvents(play, contact) {
     }
   }
 
-  // Some reels end in flight. A nearby receiver can stretch, but there's
-  // no evidence of a catch. Keep the glove open and the ball on its track.
+  // A ground out can end at the stretch at first, before any held samples.
+  // Without a recorded out and a reachable throw, leave the glove open.
   const last = events.at(-1)
   if (last?.throwAt != null) {
     const at = ball.at(-1)[0]
@@ -92,7 +97,23 @@ export function fieldingEvents(play, contact) {
       const delta = poseAt(a.track, at).position.sub(point).setZ(0)
       return a !== last.actor && delta.length() < 4 && delta.dot(incoming) < 0
     })
-    if (actor) events.push({ actor, at, height: point.z, point, incoming, reachOnly: true })
+    if (actor) {
+      const root = poseAt(actor.track, at).position
+      const distance = Math.hypot(point.x - root.x, point.y - root.y)
+      // live.rs stretch_at_height: full stretch through 1.6 m, tapering
+      // to ordinary receiving reach as the ball approaches the ceiling.
+      const reach = Math.max(1.5, 2.1 * Math.min(1, (2.4 - point.z) / 0.8))
+      const caught =
+        (actor.id & 127) === 3 &&
+        /\bground out\b/i.test(play.summary) &&
+        point.z > 0 &&
+        point.z <= 2.4 &&
+        distance <= reach
+      events.push({
+        actor, at, height: point.z, point, incoming,
+        ...(caught ? { terminal: true, stretchDistance: distance } : { reachOnly: true }),
+      })
+    }
   }
   // A diving line catch can be lower than a bouncing grounder.
   if (events.length && caughtInAir) events[0].caughtInAir = true

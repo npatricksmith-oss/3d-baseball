@@ -76,15 +76,18 @@ play at ½×. The release side comes from the first ball position.
 
 ![The catch and return from right, followed by a grounder to third and a relay through second, at half speed](./defense.webp)
 
-The first half-speed sequence shows **play 7, Jenkins**. The right fielder
-tracks the fly, reaches up at 5.377 s, closes the glove, gathers near the
-chest and throws at 6.265 s. The cutoff man receives it at 7.724 s.
+The clip above predates the throwing-arm and final-catch fixes. Use the
+live viewer to check both plays at half speed.
 
-Next comes **play 9, Mendoza**. The third baseman fields low at 1.932 s
+On **play 7, Jenkins**, right fielder Hunter Murphy
+tracks the fly, reaches up at 5.377 s, closes the glove, gathers near the
+chest and throws left-handed at 6.265 s. The cutoff man receives it at 7.724 s.
+
+On **play 9, Mendoza**, the third baseman fields low at 1.932 s
 and throws at 2.447 s. The second baseman receives at 3.221 s, pivots
-and relays at 3.947 s. The game records a double play. Its last ball
-sample at 4.714 s is still about 2.06 m horizontally from the first
-baseman, so **Reach** shows the open glove without inventing a catch.
+and relays at 3.947 s. Select the last **Receive** at 4.714 s and step
+forward to see the first baseman close his glove for the double play.
+The 2.06 m stretch is within his 2.1 m reach.
 
 For other examples, try **31** for the shortstop’s throw across the diamond,
 **33** for the second baseman’s sliding stop and rise, and **38** for a
@@ -122,7 +125,10 @@ actor paths, bat, ball and collision. This client has no Unreal dependencies.
 - Defensive cues are estimates. A run of ball samples at constant height
   over a defender identifies a hold. The viewer looks backward for a point
   the glove can reach and forward for the throw. A last-out catch can also
-  use a reachable final point and the recorded out description. The ball
+  use a reachable final point and the recorded out description. Sacrifice
+  flies show **Catch**. The viewer infers a fielder’s throwing hand from
+  the side where the ball leaves his body. Without a recorded throw,
+  non-pitchers default to right-handed. The ball
   sometimes moves to the player’s center in one sample. It can be hidden
   inside the body or briefly separate from the moving glove during a
   transfer. The viewer keeps the recorded positions.
