@@ -264,3 +264,34 @@ test('the glove-side leg strides out while the other stays on first', () => {
     assert.deepEqual(pose(0), s)
   }
 })
+
+test('the relay changes support feet over second, then steps toward first', () => {
+  const play = plays.find((p) => p.index === 9)
+  const { timing, events } = review(play)
+  const e = events[1]
+  const pose = (u) => playerPose(
+    play, e.actor, e.at + u * (e.throwAt - e.at), timing.contact, events, park.base,
+  )
+  const catchPose = pose(0)
+  const g = catchPose.gloveArm
+  const back = catchPose.legs[1 - g]
+  fitToBase(back, park.base)
+  assert.ok(Math.abs(back.ankle.z - 0.182) < 1e-6)
+  assert.ok(pose(0.19).legs[g].ankle.z > 0.2)
+  assert.ok(pose(0.46).legs[1 - g].ankle.z > 0.2)
+  assert.ok(pose(0.73).legs[g].ankle.z > 0.2)
+  assert.ok(pose(1.25).legs[1 - g].ankle.z > 0.3)
+  let prev = pose(0)
+  for (let i = 1; i <= 160; i++) {
+    const s = pose(i / 120)
+    const [a, b] = s.legs
+    assert.ok(a.ankle.distanceTo(b.ankle) > 0.18)
+    assert.ok(Math.min(a.ankle.z, b.ankle.z) < 0.093)
+    for (const [j, leg] of s.legs.entries()) {
+      const last = prev.legs[j]
+      if (leg.ankle.z < 0.09200001 && last.ankle.z < 0.09200001)
+        assert.ok(leg.ankle.distanceTo(last.ankle) < 1e-6)
+    }
+    prev = s
+  }
+})

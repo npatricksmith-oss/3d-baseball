@@ -177,7 +177,10 @@ export function playerPose(play, actor, t, contact, events, base) {
   const set = Math.max(reach, catcher, slide, event?.bag ? plant : 0)
   const moving = (1 - set) * (1 - field) * (1 - throwMove) * run.pace * (1 - shuffle)
   const bob = (run.bob - 0.04 * Math.abs(run.drive)) * moving
-  const sink = 0.135 * ready + 0.444 * catcher + 0.39 * low
+  const bend = split?.pivot
+    ? 0.088 * ease(dt, -0.46, -0.094) * (1 - ease(release, -0.219, 0.053))
+    : 0
+  const sink = 0.135 * ready + 0.444 * catcher + 0.39 * low + bend
   const outfield = role >= 7
   const load = throwMove * (1 - ease(release, -0.178, 0.021))
   const stepThrough = throwMove * follow
@@ -386,9 +389,10 @@ export function playerPose(play, actor, t, contact, events, base) {
       ankle.z = lerp(ankle.z, 0.092, low * 0.83)
     }
     const stance = split ? split.plant(dt, glove) : 0
+    const pivot = stance && split.pivot && split.pivot(dt, side, glove)
     if (stance) {
       const arc = Math.sin(Math.PI * stance)
-      ankle.lerp(glove ? split.stride(dt, side) : anchor, stance)
+      ankle.lerp(pivot ? pivot.ankle : glove ? split.stride(dt, side) : anchor, stance)
       ankle.lerp(facing(root, side * 0.358, 0, 0.092), arc ** 2 * 0.69)
       ankle.z += 0.116 * arc
     } else if (reach) {
@@ -396,7 +400,7 @@ export function playerPose(play, actor, t, contact, events, base) {
       ankle.lerp(facing(event.bag ?? root, side * 0.115, stepOut, 0.092), reach)
     }
     if (slide) ankle.lerp(facing(root, side * 0.366, glove ? 0.56 : -0.69, 0.092), slide)
-    if (throwMove) {
+    if (throwMove && !pivot) {
       const stride = ease(release, -0.305, -0.097)
       const kick = ease(release, -0.036, 0.182)
       const step = point(
@@ -423,7 +427,7 @@ export function playerPose(play, actor, t, contact, events, base) {
     // footprint. Shorten just the over-extended step, preserving sole height.
     const span = ankle.clone().sub(hip).setZ(0)
     // Allow for the rise added by fitToBase before limiting the span.
-    const rise = !glove ? stance * 0.09 : 0
+    const rise = !glove && !pivot ? stance * 0.09 : 0
     const maxStep = Math.sqrt(
       Math.max(0, (1.01 * style.stature) ** 2 - (hip.z - ankle.z - rise) ** 2),
     )
@@ -439,7 +443,7 @@ export function playerPose(play, actor, t, contact, events, base) {
           approach,
         )
       : step.toe
-    if (stance) toe = turn(toe, incoming + side * (glove ? 0.13 : 0.9), stance)
+    if (stance) toe = turn(toe, pivot ? pivot.toe : incoming + side * (glove ? 0.13 : 0.9), stance)
     const heel =
       (step.heel * running * (1 - stance) * (1 - low) * (1 - throwMove) +
         (glove ? 0 : throwMove * follow * 0.69)) *
