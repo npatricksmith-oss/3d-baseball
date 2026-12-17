@@ -10,7 +10,7 @@
 |---|---|---|
 | Q1 | Look | **Clean stylized.** Crisp shapes, good lighting, simple readable materials; a tidy architectural model of a ballpark. Not broadcast realism, not toy-like. |
 | Q2 | How the art is made | **All in code.** Meshes generated in C++; textures and materials built at startup or by a script. No binary assets committed, no Git LFS. |
-| Q3 | Where the shape comes from | **The sim describes the park.** One park description from the sim; the client builds every visual from it. One park for now. |
+| Q3 | Where the shape comes from | **The sim describes the park.** One park description from the sim; the client builds every visual from it. The reference park and 30 club parks (see “30 parks” below). |
 | Q4 | Size | **Small park, one deck.** Minor-league size: one seating deck, a pressbox behind home, berm or bleachers in the outfield, light towers, a scoreboard, trees and sky beyond. |
 | Q5 | Time of day | **Day now, night later.** One good afternoon look. Light towers are built as geometry now and switched on in a later stage. |
 | Q6 | Crowd | **Simple seated figures.** Thousands of instanced low-detail figures in varied colours, no animation yet. |
@@ -140,3 +140,14 @@ Client only; nothing in the sim changed. The measures are named constants above 
 - The seat the third-base camera spot sits in, and those within 1.7 m, stay empty.
 
 **The lead's choices, for the owner to overrule if he likes:** the attendance (about three quarters full); one pale shirt colour in fourteen, the rest mid or dark; no home-team colours in the crowd.
+
+## 30 parks
+
+Each permanent league club ID selects one fictional park in `sim/crates/bb_game/src/park.rs`. The city notes in [city-skylines](research/city-skylines/) supply the starting names, palettes and settings. Cleveland and Dallas have distinct names where the suggestions overlapped, and Northgate remains open to the weather. Dimensions are estimates [E]. Boston's short left line meets a 29 ft wall. San Francisco has 426 ft to centre and a high wall by the water in right. Denver has 423 ft to centre, generous foul ground and 5,280 ft of elevation. Weather still uses the same seeded city climates, including wind. Roofs, local wind shadows and changes in surface speed are outside this catalogue.
+
+- For a picker, enumerate zero through `bb_park_count() - 1` with `bb_park_info(index, &info)`. The count excludes Cedar Hollow Park, available separately as `BB_PARK_REFERENCE` (255). Pass the index to `bb_game_create_weather`. Plain `bb_game_create` keeps Cedar Hollow and its original conditions.
+- Rebuild against the matching header. The existing `BbPark` prefix is unchanged, but callers must allocate the larger structure. Its final member `info` holds the same `BbParkInfo` as the picker. The two names are NUL-terminated ASCII. The short one uses capitals and spaces, at most 14 cells. Colours are sRGB integers 0xRRGGBB in wall, seat and accent order. Elevation is in feet.
+- Use each wall piece's `top_m` to draw it. On a fence chord this is the height at the midpoint. Physics varies continuously with spray angle, quadratically from centre to either pole, just like distance. `info.fence_heights_m` gives the exact left, centre and right heights in metres. `fence_height_m` is the maximum, useful for clearance. Pole details and bullpen geometry should use local heights.
+- Saved play walls already carry individual tops. Keep their recorded geometry even when the home club has a new field. Older saves without identity can use the Cedar Hollow look.
+
+The simulation supplies the park. The exhibition picker, artwork and skylines follow in the client.

@@ -205,6 +205,7 @@ LogHeader  PlayRecord(0)  PlayRecord(1)  …  PlayRecord(n)  LogFooter
 ```
 
 - `LogHeader`: `ProducerInfo`, `GameId`, game seed, and the full `GameConfig` (rosters, lineups, park, rules options). Everything needed to re-run the game except the commands, which are in the plays.
+- Club games also fill the existing `GameConfig.park.name` and `park_id` (permanent home club ID, 0–29). A missing name selects Cedar Hollow even when weather and elevation are present. ID zero alone cannot distinguish Boston from an old record. Reference games omit the name and leave the ID at its original default. League saves rebuild the park choice from each log without changing the SQLite schema. For club games `bb_league_box` adds a `park` object with `index` and `name`. Saved play TOML and timeline formats are unchanged.
 - Schema 0.6 records game conditions in `GameConfig.park` with mean wind in mph toward a bearing in degrees clockwise from centre, temperature in °F, relative humidity in percent, elevation in metres, density in kg/m³ and a rain flag. A missing park leaves weather unknown in old box scores. League records rebuild from the same header. The client can read `bb_game_weather` before play or the `weather` object from `bb_league_box` after play. Both report elevation in feet.
 - `PlayRecord`: `play_index` and an ordered vector of `Event`s for that play. One record per play allows streaming, random access by play, and a per-play hash.
 - `LogFooter`: final score, the per-play digest list, and the game digest (§4.4).
