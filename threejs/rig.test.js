@@ -4,6 +4,7 @@ import test from 'node:test'
 import { Group, Vector3 } from 'three'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { playerPose } from './defense.js'
+import { ballAt } from './tracks.js'
 import { review } from './review.js'
 import { playerRig } from './rig.js'
 import { swingPose, swingTiming } from './swing.js'
@@ -178,7 +179,9 @@ test('the imported skeleton follows the replay pose on both sides of the plate a
           near(bone('foot' + suffix), p.legs[i].ankle)
           near(bone('lowerarm' + suffix), p.arms[i].elbow)
           const hand = bone('hand' + suffix)
-          assert.ok(hand.distanceTo(p.arms[i].hand) < 0.11)
+          const reach = hand.distanceTo(p.arms[i].hand)
+          if (p.arms[i].ballGrip === 1) assert.ok(reach > 0.126 && reach < 0.129)
+          else assert.ok(reach < (p.arms[i].ballGrip ? 0.129 : 0.11))
           assert.ok(hand.distanceTo(bone('middle_01' + suffix)) > 0.09)
         }
         for (const joint of skin.skeleton.bones)
@@ -274,6 +277,36 @@ test('the skinned batting gloves wrap around the handle and unwind without a wri
           assert.ok(v.distanceTo(previous[i]) < 22 / 240, 'jump at ' + play.index + ', ' + t),
         )
       previous = now
+    }
+  }
+})
+
+test('the held pitch reaches the first knot and the ball clears the actual fingers', () => {
+  for (const play of plays.filter((p) => [9, 13, 31].includes(p.index))) {
+    const actor = play.actors.find((a) => a.fielding && (a.id & 127) === 1)
+    const { timing, events } = review(play)
+    const pose = (t) => playerPose(play, actor, t, timing.contact, events, park.base)
+    const world = new Group()
+    const { gloveArm } = pose(0)
+    const move = playerRig(world, athlete, actor, 1, gloveArm)
+    const hand = world.getObjectByName(gloveArm ? 'Hand_l' : 'Hand_r')
+    const v = new Vector3()
+    for (const t of [-1, -0.42, -0.105, -0.006, -1e-7, 0, 0.0005, 0.001, 0.002, 0.007]) {
+      const p = pose(t)
+      const recorded = ballAt(play.ball, t)
+      if (t < 0) {
+        assert.equal(p.heldBall, p.arms[1 - gloveArm].hand)
+        if (t === -1e-7) assert.ok(p.heldBall.distanceTo(recorded) < 0.00001)
+      } else assert.equal(p.heldBall, undefined)
+      move(p, t)
+      world.updateMatrixWorld()
+      const ball = p.heldBall ?? recorded
+      let closest = Infinity
+      for (let k = 0; k < hand.geometry.attributes.position.count; k++)
+        closest = Math.min(closest, hand.getVertexPosition(k, v).distanceTo(ball))
+      assert.ok(closest >= 0.037, 'finger inside the ball at ' + t)
+      if (t <= 0) assert.ok(closest < 0.038)
+      if (t >= 0.002) assert.ok(closest > 0.043)
     }
   }
 })

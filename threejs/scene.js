@@ -180,6 +180,12 @@ export function createScene(canvas, data, athlete) {
         timing && actor === hitter
           ? swingPose(play, actor, t, timing, data.park.base)
           : playerPose(play, actor, t, timing?.contact ?? 0, sequence, data.park.base)
+      // The reel has no flight samples during the labelled setup. Show
+      // the same ball in the pitcher's grip until the first recorded knot.
+      if (pose.heldBall) {
+        ball.position.copy(pose.heldBall)
+        ball.visible = true
+      }
       const hip = pose.pelvis
       bounds.center.set(hip.x * pose.mirror, hip.z, -hip.y)
       if (!frustum.intersectsSphere(bounds)) continue

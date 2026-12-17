@@ -1,3 +1,4 @@
+import { gripShapes } from './grips.js'
 import { Euler, Matrix4 as M, Quaternion, Vector3 as V } from 'three'
 import { across, forward } from './motion.js'
 
@@ -34,50 +35,21 @@ function limb(rest, key, end, pole) {
   }
 }
 
-// In the palm frame, the grip runs diagonally from the little finger
-// toward the index. Each row traces three phalanges around the cylinder.
-// Angles are absolute around the handle. Offsets give the thumb clearance
-// above the curled fingers and bring the two outside fingers in slightly.
+// The grip runs diagonally from the little finger to the index.
 const slant = 0.2485
-const gripAngles = {
-  thumb: [
-    [0.941, 0.602],
-    [1.389, -0.076],
-    [0.526, -0.276],
-  ],
-  index: [
-    [1.012, -0.056],
-    [1.658, 0.006],
-    [2.693, 0.003],
-  ],
-  middle: [
-    [1.219, 0.062],
-    [2.042, 0.014],
-    [2.987, 0.012],
-  ],
-  ring: [
-    [1.267, 0.091],
-    [1.751, 0.011],
-    [2.779, 0.027],
-  ],
-  pinky: [
-    [1.059, 0.215],
-    [1.507, 0.077],
-    [2.187, 0.012],
-  ],
-}
-
-function fingerCurl(chain, name, neutral, side) {
+function fingerCurl(chain, name, neutral, side, angles, tilt) {
   const transverse = direction(neutral, 0)
   const index = direction(neutral, 1)
   const palm = direction(neutral, 2).multiplyScalar(-side)
   const grip = index
     .clone()
-    .multiplyScalar(Math.cos(slant))
-    .addScaledVector(transverse, Math.sin(slant))
-  transverse.multiplyScalar(Math.cos(slant)).addScaledVector(index, -Math.sin(slant))
+    .multiplyScalar(Math.cos(tilt))
+    .addScaledVector(transverse, Math.sin(tilt))
+  transverse.multiplyScalar(Math.cos(tilt)).addScaledVector(index, -Math.sin(tilt))
   let previous = new Quaternion()
-  return gripAngles[name].map(([angle, spread], i) => {
+  return chain.map((_, i) => {
+    const angle = angles[i],
+      spread = angles[i + 3]
     const target = transverse
       .clone()
       .multiplyScalar(Math.cos(angle))
@@ -109,13 +81,17 @@ function fingers(bones, rest, side, suffix) {
   const neutral = basis(along, acrossPalm)
   const curlAxis = direction(neutral, 1)
   const thumbAxis = direction(neutral, 2)
-  const digits = Object.keys(gripAngles).map((name) => {
+  const digits = gripShapes.map(({ name, bat, ball }) => {
     const chain = [1, 2, 3].map((i) => bones[name + '_0' + i + suffix])
-    return { chain, curl: fingerCurl(chain, name, neutral, side) }
+    return {
+      chain,
+      curl: fingerCurl(chain, name, neutral, side, bat, slant),
+      pitch: fingerCurl(chain, name, neutral, side, ball, 0),
+    }
   })
   const bind = neutral.transpose()
   return (arm, cuff) => {
-    const { hand, release = 0, open = 0.35 } = arm
+    const { hand, release = 0, open = 0.35, ballGrip = 0 } = arm
     const start = arm.finishGrip ?? arm
     const { grip } = start
     const hold = grip ? 1 - release : 0
@@ -134,17 +110,25 @@ function fingers(bones, rest, side, suffix) {
           new M().makeRotationFromQuaternion(new Quaternion().slerp(q, hold)),
         )
       }
-    } else frame = looseHand(arm)
+    } else {
+      frame = looseHand(arm)
+      if (arm.roll) frame.multiply(new M().makeRotationX(-side * arm.roll))
+      if (arm.hinge) frame.multiply(new M().makeRotationY(-side * arm.hinge))
+    }
     const axis = direction(frame, 0)
     const palm = direction(frame, 2).multiplyScalar(-side)
     const wrist =
       cuff ??
       hand
         .clone()
-        .addScaledVector(axis, -0.088 - 0.00335 * hold)
-        .addScaledVector(palm, -(0.03922 * hold + 0.038 * (1 - open) * (1 - hold)))
+        .addScaledVector(axis, -0.088 - 0.00335 * hold - 0.02303 * ballGrip)
+        .addScaledVector(
+          palm,
+          -(0.03922 * hold + 0.06089 * ballGrip + 0.038 * (1 - open) * (1 - hold - ballGrip)),
+        )
+        .addScaledVector(direction(frame, 1), -0.01489 * ballGrip)
     const amount = 0.73 - 0.78 * open
-    for (const [i, { chain, curl }] of digits.entries()) {
+    for (const [i, { chain, curl, pitch }] of digits.entries()) {
       if (!i) {
         chain[0].quaternion.setFromAxisAngle(thumbAxis, -0.66 * amount)
         chain[1].quaternion.setFromAxisAngle(thumbAxis, -0.7 * amount)
@@ -154,6 +138,11 @@ function fingers(bones, rest, side, suffix) {
         chain[1].quaternion.setFromAxisAngle(curlAxis, side * amount * 1.31)
         chain[2].quaternion.setFromAxisAngle(curlAxis, side * amount * 0.83)
       }
+      if (ballGrip) chain.forEach((joint, j) => joint.quaternion.slerp(pitch[j], ballGrip))
+      if (!i && arm.thumbLift)
+        chain[0].quaternion.premultiply(
+          new Quaternion().setFromAxisAngle(curlAxis, side * arm.thumbLift),
+        )
       if (hold) chain.forEach((joint, j) => joint.quaternion.slerp(curl[j], hold))
     }
     return { wrist, matrix: frame.multiply(bind).setPosition(wrist) }

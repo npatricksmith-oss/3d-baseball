@@ -146,7 +146,7 @@ export function delivery(play, actor, t, style, pose, weight, available) {
     leg.knee.copy(joint(leg.hip, leg.ankle, knee, (0.45 + 0.01 * weight) * style.stature))
 
     const arm = pose.arms[i]
-    const joined = gather.clone().addScaledVector(across(gathered), side * 0.046)
+    const joined = gather.clone().addScaledVector(forward(pose.glove.angle), back ? 0.021 : -0.021)
     const wrist = back
       ? path(t, [
           [split, joined],
@@ -156,7 +156,10 @@ export function delivery(play, actor, t, style, pose, weight, available) {
           [-0.078, at(0.63, 0.887, rocker ? 1.864 : 1.777)],
           [-0.034, at(0.755, 1.162, 1.913)],
           [-0.012, release.clone().add(new V(-hand * 0.047, 0.307, 0.091))],
-          [0, release],
+          // Guide the fingers along the departing pitch for the instant
+          // they peel off. A tangent aimed at the later follow-through
+          // pulls them down through the ball before it clears the hand.
+          [0, release, new V(...(play.ball[0][2] ?? [0, -1, 0])).setLength(16)],
           [0.017, at(0.567, 1.973, 1.685)],
           [0.078, at(0.067, 1.984, 1.052)],
           [0.189, at(-0.396, 1.724, 0.724)],
@@ -182,7 +185,17 @@ export function delivery(play, actor, t, style, pose, weight, available) {
     const fieldBend = arm.elbow.clone().sub(arm.shoulder.clone().lerp(arm.hand, 0.5)).normalize()
     arm.shoulder.lerp(shoulder, weight)
     arm.hand.lerp(wrist, weight)
-    if (back) arm.open = lerp(arm.open, ease(t, -0.012, 0.039), weight)
+    if (back) {
+      // Keep the index and middle finger on the seams through the release
+      // knot. Turn the palm toward home, then let it roll over and down.
+      arm.open = lerp(arm.open, ease(t, 0, 0.042), weight)
+      arm.ballGrip = 1 - ease(t, 0, 0.041)
+      arm.thumbLift = 0.24 * ease(t, -0.022, -0.002) * (1 - ease(t, 0.004, 0.056))
+      arm.roll =
+        (1.08 * ease(t, -0.14, -0.004) + 0.41 * ease(t, 0, 0.057)) * (1 - ease(t, 0.066, 0.299))
+      arm.hinge = 0.51 * arm.ballGrip - 0.32 * ease(t, 0, 0.061) * (1 - ease(t, 0.065, 0.273))
+      if (t < 0 && play.ball[0][0] === 0) pose.heldBall = arm.hand
+    }
     const cocked = back ? ease(t, split, -0.205) * (1 - ease(t, -0.012, 0.119)) : 0
     // Keep the elbow wide through hand separation. A downward pole
     // here would line up with the passing wrist and flip the forearm.

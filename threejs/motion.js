@@ -20,16 +20,28 @@ export function path(t, keys) {
   if (i < 0) return keys.at(-1)[1].clone()
   if (i === 0) return keys[0][1].clone()
   const [t0, p0] = keys[Math.max(0, i - 2)]
-  const [t1, p1] = keys[i - 1]
-  const [t2, p2] = keys[i]
+  const [t1, p1, velocity1] = keys[i - 1]
+  const [t2, p2, velocity2] = keys[i]
   const [t3, p3] = keys[Math.min(i + 1, keys.length - 1)]
   const dt = t2 - t1
   const u = (t - t1) / dt
+  const slope1 =
+    velocity1 ??
+    p2
+      .clone()
+      .sub(p0)
+      .divideScalar(t2 - t0)
+  const slope2 =
+    velocity2 ??
+    p3
+      .clone()
+      .sub(p1)
+      .divideScalar(t3 - t1)
   return p1
     .clone()
     .lerp(p2, u * u * (3 - 2 * u))
-    .addScaledVector(p2.clone().sub(p0), (dt * u * (1 - u) ** 2) / (t2 - t0))
-    .addScaledVector(p3.clone().sub(p1), (dt * u * u * (u - 1)) / (t3 - t1))
+    .addScaledVector(slope1, dt * u * (1 - u) ** 2)
+    .addScaledVector(slope2, dt * u * u * (u - 1))
 }
 
 // Project a bend direction onto the plane normal to the limb. Soften the
