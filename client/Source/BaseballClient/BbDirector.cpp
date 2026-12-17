@@ -66,6 +66,8 @@ using BbFrameConv::ToUE;
 namespace
 {
 	const int32 MaxActors = BB_MAX_ACTORS;
+	constexpr double OnDeckClearanceM = 1.5;
+
 	bool IsOutfielder(uint16 Agent)
 	{
 		const int32 Position = Agent & 0x7F;
@@ -2869,7 +2871,9 @@ bool ABbDirector::StartReset(const FBbPlay& Next)
 		bool bTurns = false;
 		// At a change of sides the fielders taking the field jog all the way from their dugout.
 		const bool bTakesField = bSideChange && (A.agent & 0x80) != 0;
-		const bool bWalkUp = A.agent == Next.Info.batter && A.agent != Current.Info.batter;
+		const bool bBatter = A.agent == Next.Info.batter;
+		const bool bPinchRunner = bNew && !bBatter && (A.agent & 0x80) == 0;
+		const bool bWalkUp = bBatter && A.agent != Current.Info.batter;
 		if (const BbActor* Was = bNew ? nullptr : Find(From, A.agent))
 		{
 			M.From = FVector2D(Was->pos[0], Was->pos[1]);
@@ -2884,11 +2888,15 @@ bool ABbDirector::StartReset(const FBbPlay& Next)
 		}
 		else
 		{
-			// New on the field: a fielder from his dugout, a batter from the on-deck circle.
-			// A fielder coming on mid-inning with far to go is picked up already on his way
-			// out; at a change of sides he comes out of the dugout.
-			M.From = (A.agent & 0x80) != 0 ? Dugout(A.agent) : Park->OnDeckCircle(A.agent);
-			if (bNew && !bSideChange && (A.agent & 0xff) == 0x81)
+			// Runners have batting IDs too. Only the incoming hitter was on deck.
+			M.From = bBatter ? Park->OnDeckCircle(A.agent) : Dugout(A.agent);
+			if (bPinchRunner)
+			{
+				// The door is 1.5 m under the roof. Moving 3 m toward the
+				// centerline clears the roof and leaves the middle for the runner coming off.
+				M.From.X += (A.agent >> 8) ? -3.0 : 3.0;
+			}
+			else if (bNew && !bSideChange && (A.agent & 0xff) == 0x81)
 			{
 				// Start farther along the dugout opening so the two pitchers
 				// pass beside each other on the way to and from the mound.
@@ -2900,6 +2908,19 @@ bool ABbDirector::StartReset(const FBbPlay& Next)
 				M.From = M.To + (M.From - M.To) * (ResetEnterMaxM / Dist);
 			}
 		}
+#if !UE_BUILD_SHIPPING
+		if (bStagingLog && bPinchRunner)
+		{
+			const double Gap = (M.From - Park->OnDeckCircle(Next.Info.batter)).Size();
+			UE_LOG(LogBb, Display, TEXT("BB_PINCH_RUNNER play=%u agent=0x%03x deck_gap_m=%.2f"), Next.Info.play_index, A.agent, Gap);
+			if (Gap <= OnDeckClearanceM)
+			{
+				UE_LOG(LogBb, Error, TEXT("BB_PINCH_RUNNER entered too close to the on-deck hitter"));
+				FPlatformMisc::RequestExitWithStatus(false, 1);
+				return false;
+			}
+		}
+#endif
 		const float Dist = (M.To - M.From).Size();
 		M.SpeedMps = Dist < ResetWalkWithinM ? ResetWalkMps : ResetJogMps;
 		if (bWalkUp)
@@ -7633,7 +7654,7 @@ void ABbDirector::Tick(float DeltaSeconds)
 					{
 						const BbActor& Other = Frame.actors[K];
 						bShow = Other.agent != Deck && (Other.agent != Hitter ||
-							FVector2D::DistSquared(Circle, FVector2D(Other.pos[0], Other.pos[1])) > 2.25);
+							FVector2D::DistSquared(Circle, FVector2D(Other.pos[0], Other.pos[1])) > FMath::Square(OnDeckClearanceM));
 					}
 					A.agent = Deck;
 					A.pos[0] = Circle.X;
