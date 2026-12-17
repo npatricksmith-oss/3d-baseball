@@ -143,7 +143,7 @@ Client only; nothing in the sim changed. The measures are named constants above 
 
 ## City skylines
 
-The skyline is a preview on the existing field. For Seattle, run `client/run.sh 7 -RenderOffscreen -BbParkShots -BbPark=13 -BbSkylineClub=13`. Substitute the [club number](research/city-skylines/README.md) from 0 through 29. Only `-BbSkylineClub` selects this scenery. Leave it out to keep Cedar Hollow's original trees and hills alone.
+The skyline is a preview on the existing field. For Seattle, run `client/run.sh 7 -RenderOffscreen -BbParkShots -BbSkylineClub=13`. Substitute the [club number](research/city-skylines/README.md) from 0 through 29. Only `-BbSkylineClub` selects this scenery. Leave it out to keep Cedar Hollow's original trees and hills alone.
 
 **Views.** In `client/Saved/Shots`, `park_8_skyline` looks out from 8 m behind home with an 80° horizontal view. For a skyline preview, `park_1_home` uses the usual seat 30 m behind home with a wider 86° view aimed at the centre fence. The original 60° lens has only about 4° above the horizon. The centre-field spot, `park_2_center`, looks **in** toward home, so the city should be behind that camera. Live play keeps its own camera settings.
 
