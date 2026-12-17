@@ -400,7 +400,7 @@ The only hit values that changed were four doubles scored as singles under the R
 
 **MLB comparison.** Rocky supplied rounded rates from Retrosheet's 2023 event files (2,430 games, 184,104 plate appearances). In that count, forces averaged 0.74 per team per game (1.95% of trips to the plate). Other choices averaged 0.145 (0.38%). The game averaged 0.703 (1.86%) and 0.113 (0.30%) respectively. The totals above combine both kinds. The simulation uses launch angles below 10° as an estimate of grounders.
 
-**Independent check of the comparison.** I counted all 30 [Retrosheet 2023 regular-season event files](https://github.com/chadwickbureau/retrosheet/tree/96130713c01dcd970e8aa9acf8d9e204ca199c8c/seasons/2023) using the same 2,430 games and 184,104 plate appearances. A recorded batter advance (`B-`) on a force (`/FO`, 3,594) or another choice (`FC`, 695) gives 4,289 plays, close to Rocky’s rounded estimate. Grounders here use the G and BG play codes.
+**Separate comparison from commit `508ad8c1`.** That audit reports a count across all 30 [Retrosheet 2023 regular-season event files](https://github.com/chadwickbureau/retrosheet/tree/96130713c01dcd970e8aa9acf8d9e204ca199c8c/seasons/2023) using the same 2,430 games and 184,104 plate appearances. A recorded batter advance (`B-`) on a force (`/FO`, 3,594) or another choice (`FC`, 695) gives 4,289 plays, close to Rocky’s rounded estimate. Grounders here use the G and BG play codes.
 
 | Which 2023 plays count | Per team per game | Per 100 plate appearances | Share of ground balls |
 | :--- | ---: | ---: | ---: |
@@ -408,7 +408,7 @@ The only hit values that changed were four doubles scored as singles under the R
 | Exclude errors, sacrifices, double and triple plays and batter outs | 0.805 | 2.12 | 3,859 / 53,501 (7.21%) |
 | Also exclude the final play of every half-inning | 0.527 | 1.39 | 2,511 / 53,501 (4.69%) |
 
-Confidence is high in the counts and moderate in the comparison. For instance, 1,337 of the recorded force advances ended a half-inning. The record can show a move to first without saying whether the batter got there before the third out. Removing every last play also loses real choices, including walk-offs. An error elsewhere on a play can leave a valid choice intact. These estimates show how much the counting convention matters. They cannot tell us by themselves whether the defense goes after the lead runner too often.
+That audit rates its confidence high in the counts and moderate in the comparison. For instance, 1,337 of the recorded force advances ended a half-inning. The record can show a move to first without saying whether the batter got there before the third out. Removing every last play also loses real choices, including walk-offs. An error elsewhere on a play can leave a valid choice intact. These estimates show how much the counting convention matters. They cannot tell us by themselves whether the defense goes after the lead runner too often.
 
 The information used here was obtained free of charge from and is copyrighted by Retrosheet. Interested parties may contact Retrosheet at [www.retrosheet.org](https://www.retrosheet.org).
 
