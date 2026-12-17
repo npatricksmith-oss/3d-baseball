@@ -1,78 +1,132 @@
-import { swingTiming } from './swing.js'
 import { createScene } from './scene.js'
+import { review } from './review.js'
+import { setupStart } from './swing.js'
 
 const byId = (id) => document.getElementById(id)
 const list = byId('plays'),
   time = byId('time'),
   toggle = byId('toggle')
 const speed = byId('speed'),
-  view = byId('view')
+  view = byId('view'),
+  clock = byId('clock')
 const status = document.querySelector('[role=alert]')
 
 async function start() {
   const response = await fetch('./replay.json')
-  if (!response.ok)
-    throw new Error('Run npm run export to generate the replay.')
+  if (!response.ok) throw new Error('Run npm run export to generate the replay.')
   const data = await response.json()
+  if (!data.plays?.length) throw new Error('This replay contains no plays.')
   const render = createScene(document.querySelector('canvas'), data)
-  byId('seed').textContent = 'SEED ' + data.seed
-  data.plays.forEach((p, i) =>
-    list.add(new Option('#' + p.index + ' · ' + p.summary, i)),
-  )
-  const example = data.plays.findIndex(
-    (p) => Number(data.seed) === 1 && p.index === 13,
-  )
+  byId('seed').textContent = 'Seed ' + data.seed
+  data.plays.forEach((p, i) => list.add(new Option('#' + p.index + ' · ' + p.summary, i)))
+  const example = data.plays.findIndex((p) => Number(data.seed) === 1 && p.index === 13)
   if (example >= 0) list.selectedIndex = example
-  let play, t, last, running, pending
+  time.min = setupStart
+  let play,
+    info,
+    t,
+    last,
+    running,
+    pending,
+    rate = Number(speed.value)
   function schedule() {
-    if (!pending) pending = requestAnimationFrame(frame)
+    if (pending == null) pending = requestAnimationFrame(frame)
   }
   function run(on) {
     running = on
     toggle.textContent = on ? 'Pause' : t >= play.duration ? 'Replay' : 'Play'
+    toggle.dataset.state = on ? 'playing' : 'paused'
     last = performance.now()
     schedule()
   }
+  function seek(at) {
+    t = Math.max(setupStart, Math.min(play.duration, at))
+    run(false)
+  }
   function select() {
     play = data.plays[list.value]
+    info = review(play)
     time.max = play.duration
     byId('mph').textContent = Math.round(play.speed * 2.23694) + ' mph'
-    t = 0
-    const timing = swingTiming(play)
-    byId('contact').disabled = !timing
-    byId('contact').onclick = () => {
-      t = timing.contact
-      run(false)
+    for (const option of view.options) {
+      if (option.value === 'fielder') option.disabled = !info.events.length
+      if (option.value === 'receiver') option.disabled = info.events.length < 2
     }
-    run(view.value !== 'side')
+    if (view.selectedOptions[0].disabled) view.value = 'broadcast'
+    byId('cues').replaceChildren(
+      ...info.cues.map(({ name, t }) => {
+        const button = document.createElement('button')
+        button.textContent = name
+        if (name === 'Contact') button.id = 'contact'
+        button.title = 'Pause at ' + t.toFixed(3) + ' s'
+        button.onclick = () => seek(t)
+        return button
+      }),
+    )
+    seek(setupStart)
   }
-  list.onchange = select
-  toggle.onclick = () => {
-    if (t >= play.duration) t = 0
-    run(!running)
+  function advance(now) {
+    const dt = Math.max(0, now - last)
+    last = now
+    if (running) {
+      t = Math.min(play.duration, t + (dt * rate) / 1000)
+      if (t >= play.duration) run(false)
+    }
+    return dt
   }
-  time.oninput = () => {
-    t = time.valueAsNumber
-    run(false)
+  function highlightCue() {
+    const list = byId('cues')
+    const index = info.cues.findLastIndex((c) => t >= c.t - 1e-7)
+    const active = list.children[index]
+    if (!active || active.getAttribute('aria-current') === 'step') return
+    list.querySelector('[aria-current]')?.removeAttribute('aria-current')
+    active.setAttribute('aria-current', 'step')
+    // On a narrow screen the later moments are outside the visible strip.
+    if (list.scrollWidth > list.clientWidth) {
+      active.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+    }
   }
   function frame(now) {
     pending = null
-    if (running) {
-      t = Math.min(
-        play.duration,
-        t + (Math.max(0, now - last) * speed.value) / 1000,
-      )
-      if (t >= play.duration) run(false)
-    }
-    last = now
+    const dt = advance(now)
     time.value = t
-    byId('clock').textContent = t.toFixed(2) + 's'
-    render(play, t, view.value)
+    clock.textContent = t.toFixed(3) + ' s'
+    time.style.setProperty(
+      '--progress',
+      (100 * (t - setupStart)) / (play.duration - setupStart) + '%',
+    )
+    byId('phase').textContent = t < 0 ? 'Animated setup' : 'Rust replay'
+    highlightCue()
+    render(play, t, view.value, info, running, dt)
     if (running) schedule()
   }
-  select()
+  list.onchange = select
+  toggle.onclick = () => {
+    if (t >= play.duration) t = setupStart
+    run(!running)
+  }
+  speed.onchange = () => {
+    advance(performance.now())
+    rate = Number(speed.value)
+  }
+  time.onpointerdown = () => run(false)
+  time.oninput = () => seek(time.valueAsNumber)
   view.onchange = schedule
   window.addEventListener('resize', schedule)
+  window.addEventListener('keydown', (event) => {
+    if (event.altKey || event.metaKey || event.ctrlKey || event.target.tagName === 'SELECT') return
+    if (event.code === 'Space') {
+      if (event.target.tagName === 'BUTTON') return
+      if (!event.repeat) toggle.click()
+    } else if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
+      seek(t + (event.key === 'ArrowLeft' ? -1 : 1) * (event.shiftKey ? 0.1 : 1 / 60))
+    } else return
+    event.preventDefault()
+  })
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) run(false)
+  })
+  select()
   status.hidden = true
 }
 
