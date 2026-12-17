@@ -524,6 +524,24 @@ pub unsafe extern "C" fn bb_timeline_info(blob: *const u8, len: usize, out: *mut
     1
 }
 
+/// Read the wave-off without changing the layout of BbPlayInfo. Returns 0 if absent.
+///
+/// # Safety
+/// `blob`/`len` must describe a readable timeline and both outputs must be writable.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn bb_timeline_first_base_call(blob: *const u8, len: usize, agent: *mut u16, t_s: *mut f32) -> i32 {
+    let Some(tl) = timeline(blob, len) else { return -1 };
+    if agent.is_null() || t_s.is_null() { return -1; }
+    let Some(call) = tl.markers().and_then(|m| m.iter().find(|m| m.kind() == MarkerKind::FirstBaseCall && m.base() == 1)) else {
+        return 0;
+    };
+    unsafe {
+        *agent = call.agent();
+        *t_s = call.t();
+    }
+    1
+}
+
 /// Cubic Hermite between two knots (position, velocity) at fraction `u` of the interval `h`.
 fn hermite(p0: [f32; 3], v0: [f32; 3], p1: [f32; 3], v1: [f32; 3], h: f32, u: f32) -> [f32; 3] {
     let (u2, u3) = (u * u, u * u * u);
@@ -999,6 +1017,25 @@ mod tests {
             assert_eq!(w.wind_mph, bb_game::weather::Conditions::seeded(10, 27, 110).wind_mph);
             bb_game_free(g);
         }
+    }
+
+    #[test]
+    fn first_base_call_only_on_the_pitch_that_has_it() {
+        let mut game = Game::new(0, true);
+        let mut missed = false;
+        while let Some(step) = game.step_pitch() {
+            let bytes = bb_game::timeline::encode(&step, &game.st, &game.rosters);
+            let (mut agent, mut t) = (0, -1.0);
+            let result = unsafe { bb_timeline_first_base_call(bytes.as_ptr(), bytes.len(), &mut agent, &mut t) };
+            if let Some((at, who, _)) = step.viz.first_base_call {
+                assert!(missed);
+                assert_eq!((result, agent, t), (1, who, at as f32));
+                return;
+            }
+            assert_eq!(result, 0);
+            missed = true;
+        }
+        panic!("expected a wave-off in seed 0");
     }
 
     #[test]

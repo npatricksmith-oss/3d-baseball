@@ -13,6 +13,8 @@ struct FBbPlay
 	uint8* Blob = nullptr;
 	size_t Len = 0;
 	BbPlayInfo Info{};
+	uint16 FirstBaseCaller = MAX_uint16;
+	float FirstBaseCallS = -1.f;
 	bool bValid = false;
 	bool bSimOwned = true;
 	TSharedPtr<TArray<uint8>> Storage;
@@ -83,6 +85,8 @@ private:
 	void (*FnBlobFree)(uint8*, size_t) = nullptr;
 	void (*FnGameFree)(BbGame*) = nullptr;
 	int32 (*FnInfo)(const uint8*, size_t, BbPlayInfo*) = nullptr;
+	decltype(&bb_timeline_first_base_call) FnFirstBaseCall = nullptr;
+	bool ReadInfo(FBbPlay& Play) const;
 	int32 (*FnSample)(const uint8*, size_t, float, BbFrame*) = nullptr;
 	decltype(&bb_game_player) FnPlayer = nullptr;
 	decltype(&bb_game_pitch_count) FnPitchCount = nullptr;
