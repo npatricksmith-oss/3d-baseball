@@ -43,7 +43,7 @@ void bb_league_close(BbLeague *league);
 
 /* New AI-vs-AI game with average players. */
 BbGame *bb_game_create(uint64_t seed);
-/* Exhibition weather for the zero-based league park and season day (from 1). */
+/* Exhibition field and weather for the zero-based league park (255 for reference) and season day (from 1). */
 BbGame *bb_game_create_weather(uint64_t seed, uint64_t weather_seed, uint16_t park, uint16_t day);
 /* Mean wind points toward 0 degrees in centre, 90 in right. Available before play. */
 typedef struct {
@@ -199,15 +199,28 @@ typedef struct {
   uint8_t _pad[3];
 } BbWallPiece;
 #define BB_PARK_MAX_WALL 96
+#define BB_PARK_REFERENCE 255
+typedef struct {
+  uint16_t index;
+  int16_t elevation_ft;
+  char name[BB_NAME_LEN], scoreboard_name[16]; /* NUL-terminated ASCII */
+  uint32_t wall_rgb, seat_rgb, accent_rgb; /* 0xRRGGBB, sRGB */
+  float fence_heights_m[3]; /* left pole, centre, right pole */
+} BbParkInfo;
+/* Count excludes the reference park. Info accepts 0..count-1 or BB_PARK_REFERENCE.
+ * Returns 1 on success, -1 for invalid index or null output. */
+uint16_t bb_park_count(void);
+int32_t bb_park_info(uint16_t index, BbParkInfo *out);
 typedef struct {
   uint32_t n_wall; BbWallPiece wall[BB_PARK_MAX_WALL];
   float poles[2][2];   /* the foot of each foul pole: left field, right field */
   float bases[3][2];   /* first, second, third: the corner of the infield square each marks */
   float rubber_m;      /* front edge of the pitcher's rubber, from the rear point of home along +Y */
   float dirt_radius_m; /* outer grass line of the infield dirt: radius about the center of the pitcher's plate (OBR 2.01(a)) */
-  /* Heights: the outfield fence, the stands' wall in foul ground, the screen over the walls
+  /* Heights: tallest outfield fence (draw each piece at top_m), the stands' wall in foul ground, the screen over the walls
    * behind home, a dugout's roof (a ball under it goes into the dugout). */
   float fence_height_m, foul_wall_height_m, backstop_height_m, dugout_roof_m;
+  BbParkInfo info;
 } BbPark;
 /* 1 = *out filled, -1 = bad args. */
 int32_t bb_game_park(const BbGame *g, BbPark *out);
