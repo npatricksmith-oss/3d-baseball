@@ -224,13 +224,20 @@ export function uniform(parent, style, kit, catcher, mirror) {
       [0.529, 0.112, 0.132],
       [0.573, 0.085, 0.101],
     ])
-    seam(ivory, 0.006, [
-      [-0.066, 0.106, 0.551],
-      [-0.128, 0.06, 0.503],
-      [-0.17, 0, 0.428],
-      [-0.128, -0.06, 0.503],
-      [-0.066, -0.106, 0.551],
-    ])
+    // Fit the two edges of the V to the curved chest. They rise with
+    // the same shoulder weights as the fabric beneath them.
+    const opening = [[0.425, 0.154, 0.242, -0.013], ...shirt.slice(-5, -1)]
+    for (const side of [-1, 1]) {
+      const trim = opening.map(([z, depth, width, x = 0]) => {
+        const y = side * (z - 0.425) * 0.787
+        const theta = Math.PI - Math.asin(y / width)
+        const v = new Vector3(x + depth * Math.cos(theta), y, z)
+        drape(v, theta)
+        v.x -= 0.003
+        return v.toArray()
+      })
+      seam(ivory, 0.0047, trim)
+    }
     for (const [x, z] of [
       [0.157, 0.135],
       [0.145, 0.225],

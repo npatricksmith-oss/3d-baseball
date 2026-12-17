@@ -10,12 +10,13 @@ const yAxis = new T.Vector3(0, 1, 0)
 function rings(rows, sides, sculpt) {
   const points = []
   const index = []
-  for (const [z, depth, width, x = 0, y = 0] of rows) {
+  for (const row of rows) {
+    const [z, depth, width, x = 0, y = 0] = row
     const start = points.length / 3
     for (let i = 0; i < sides; i++) {
       const theta = (2 * Math.PI * i) / sides
       const vertex = new T.Vector3(x + depth * Math.cos(theta), y + width * Math.sin(theta), z)
-      sculpt?.(vertex, theta)
+      sculpt?.(vertex, theta, row)
       points.push(vertex.x, vertex.y, vertex.z)
       if (!start) continue
       const j = start + i,
