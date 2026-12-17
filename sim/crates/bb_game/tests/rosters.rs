@@ -20,7 +20,10 @@ fn play_by_play_names_the_batter_the_order_puts_up() {
         let (mut named, mut labelled) = (0, 0);
         loop {
             let side = if g.st.half == Half::Top { 0 } else { 1 };
-            let Some(step) = g.step_pitch() else { break };
+            // A pickoff can end the half before the next pitch. Recheck the
+            // side then, keeping the same hitter up for his team's next turn.
+            let Some(action) = g.step_action() else { break };
+            let bb_game::running::Action::Pitch(step) = action else { continue };
             let team = &rosters.teams[side];
             let batter = team.batting_order()[up[side] % 9];
             assert_eq!(step.batter, team.bat_agent(batter), "seed {seed} play {}", step.play);

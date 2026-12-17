@@ -607,6 +607,8 @@ mod tests {
         let log = g.log_through(u32::MAX);
         let b = bb_stats::box_score(&log).unwrap();
         assert_eq!((b.teams[0].pickoffs, b.teams[0].cs), (1, 0));
+        let line = &b.pitching[1][0];
+        assert_eq!((line.pickoffs, line.cs, line.pitches, line.outs), (1, 0, 0, 1));
         let book = bb_stats::game::game_book(&log).unwrap();
         let defense = &book.sides[1];
         assert_eq!(defense.fielders.iter().map(|f| f.line.assists).sum::<u32>(), 1);

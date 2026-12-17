@@ -23,6 +23,7 @@ fn check_against_box(g: &GameBook, b: &BoxScore, what: &str) {
             let mine = [t.pa, t.ab, t.r, t.h, t.d2, t.d3, t.hr, t.rbi, t.bb, t.k, t.hbp, t.sf];
             let theirs = [l.pa, l.ab, l.runs, l.h, l.doubles, l.triples, l.hr, l.rbi, l.bb, l.k, l.hbp, l.sf];
             assert_eq!(mine, theirs, "{what}: side {side}, {} (PA AB R H 2B 3B HR RBI BB K HBP SF)", l.name);
+            assert_eq!((t.sb, t.cs, t.pickoffs), (l.sb, l.cs, l.pickoffs), "{what}: runner {}", l.name);
             assert_eq!(t.h - t.d2 - t.d3 - t.hr, l.singles, "{what}");
             // The line's own identities (OBR 9.02(a); rules-spec §11).
             assert_eq!(t.pa, t.ab + t.bb + t.hbp + t.sf + t.sh, "{what}");
@@ -78,7 +79,8 @@ fn check_against_box(g: &GameBook, b: &BoxScore, what: &str) {
             // (A pitcher who is relieved early, or comes in with men on, can get all his outs with men on.)
             assert!(!one || x.lines[PaSplit::BasesEmpty as usize].outs > 0 || t.outs == 0, "{what}");
         }
-        assert_eq!((p.sb, p.cs), (t.sb, t.cs), "{what}");
+        assert_eq!((t.sb, t.cs, t.pickoffs), (team.sb, team.cs, team.pickoffs), "{what}: running totals");
+        assert_eq!((p.sb, p.cs, p.pickoffs), (t.sb, t.cs, t.pickoffs), "{what}: opposing pitchers");
         assert!(p.strikes <= p.pitches && p.fbv_n <= p.pitches);
         // Pitchers in the box score's order, with the box score's pitch counts.
         let own = &g.sides[side].pitchers;
@@ -87,6 +89,7 @@ fn check_against_box(g: &GameBook, b: &BoxScore, what: &str) {
             assert_eq!((x.who.player_id, x.lines[0].pitches), (l.player_id, l.pitches), "{what}");
             // The same decisions as the scorer's, and the same batters faced, outs and runs.
             let t = &x.lines[0];
+            assert_eq!((t.sb, t.cs, t.pickoffs), (l.sb, l.cs, l.pickoffs), "{what}: pitcher {}", l.name);
             assert_eq!([t.w, t.l, t.sv, t.hld, t.gs], [(l.decision == 'W') as u32, (l.decision == 'L') as u32, (l.decision == 'S') as u32, l.hold as u32, l.starter as u32], "{what}: decisions of {}", l.name);
             assert_eq!([t.bf, t.outs, t.r, t.bb, t.k, t.h], [l.bf, l.outs, l.r, l.bb, l.k, l.h], "{what}: line of {}", l.name);
         }

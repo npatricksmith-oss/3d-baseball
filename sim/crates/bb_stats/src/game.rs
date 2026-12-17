@@ -697,6 +697,14 @@ pub fn game_book_with_options(bytes: &[u8], options: ScorerOptions) -> Result<Ga
                 EventBody::HalfInningEnded => {
                     half_closed = true;
                     (r.balls, r.strikes) = (0, 0);
+                    // The third out can be a tag during a count or before
+                    // pitch one. Keep the pitches and the runner's out, but
+                    // exclude the unfinished turn from both RE24 tables.
+                    if ended.is_none() {
+                        r.visits.pop();
+                        r.left_in_count = None;
+                        r.left_with_two = None;
+                    }
                     r.close_half();
                 }
                 EventBody::GameEnded => r.book.finished = true,

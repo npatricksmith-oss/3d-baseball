@@ -379,6 +379,14 @@ pub fn box_score_with_options(bytes: &[u8], options: scorer::ScorerOptions) -> R
                         }
                     }
                 }
+                EventBody::Throw if pickoff => {
+                    // A throw over may be the pitcher's first action. Give him
+                    // a line for the assist and out without charging a pitch.
+                    let pitcher = e.body_as_throw().unwrap().thrower();
+                    let fielding = (pitcher >> 8) as usize & 1;
+                    let player = who.get(&pitcher).copied().unwrap_or(0);
+                    line_of(&mut b, &mut stints, fielding, player, pitcher, score, 0);
+                }
                 EventBody::PitchReleased => {
                     b.teams[side].pitches_seen += 1;
                     let pitcher = e.body_as_pitch_released().unwrap().pitcher();
@@ -578,6 +586,9 @@ pub fn box_score_with_options(bytes: &[u8], options: scorer::ScorerOptions) -> R
                     left_with_two = None;
                 }
                 EventBody::HalfInningEnded => {
+                    // A pickoff or caught stealing can leave a count unfinished.
+                    left_in_count = None;
+                    left_with_two = None;
                     let lob = runners.len() as u32 + u32::from(stranded_batter);
                     b.teams[side].left_on_base += lob;
                     if let Some(x) = b.lob_by_half.last_mut() { *x = lob; }
