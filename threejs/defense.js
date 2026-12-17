@@ -1,3 +1,4 @@
+import { catchGrip } from './arms.js'
 import { legTarget } from './legs.js'
 import { Vector3 as V } from 'three'
 import { ballAt, poseAt } from './tracks.js'
@@ -123,7 +124,19 @@ function throwPath(release, releasePoint, aim, flip, outfield) {
 export function playerPose(play, actor, t, contact, events, base) {
   const event = eventFor(actor, events, t)
   const steps = pickupSteps(event, t, (at) => poseFor(play, actor, at, contact, event, base, null))
-  return poseFor(play, actor, t, contact, event, base, steps)
+  const pose = poseFor(play, actor, t, contact, event, base, steps)
+  if (pose.glove.weight && event?.incoming?.lengthSq() && !event.reachOnly) {
+    const { glove } = pose
+    const grip = catchGrip(
+      event,
+      () => poseFor(play, actor, event.at, contact, event, base),
+      profile(actor).stature,
+    )
+    glove.roll = lerp(glove.roll, grip.roll, glove.weight)
+    glove.hinge = lerp(glove.hinge, grip.hinge, glove.weight)
+    glove.turn = grip.turn * glove.weight
+  }
+  return pose
 }
 
 function poseFor(play, actor, t, contact, event, base, steps) {
@@ -556,12 +569,20 @@ function poseFor(play, actor, t, contact, event, base, steps) {
       hand.lerp(grasp, hold * (glove ? 1 : cover))
     }
     // Arc the web out in front of the face both up and down.
-    if (glove && high) hand.addScaledVector(front, 0.74 * high * (1 - field) * (1 - hold))
+    if (glove && field) {
+      if (high) hand.addScaledVector(front, 0.74 * high * (1 - field) * (1 - hold))
+      // Route the web around the shoulder during the approach and
+      // exchange. Preserve both the instant of the catch and any carry.
+      const pass = ease(Math.abs(dt), 0.026, 0.115) * (1 - hold) * ease(field, 0, 0.19)
+      const space = 1 - ease(hand.distanceTo(shoulder), 0.155, 0.346)
+      const clear = neck.clone().sub(pelvis).cross(across(chest)).normalize()
+      hand.addScaledVector(clear, 0.148 * space * pass)
+    }
     if (field || slide) {
       const reach = hand
         .clone()
         .sub(shoulder)
-        .clampLength(0, 0.72 * style.stature)
+        .clampLength(0, (0.72 - 0.037 * slide * ease(-dt, 0.013, 0.076)) * style.stature)
       hand.copy(shoulder).add(reach)
     }
     if (throwMove) {
@@ -590,19 +611,12 @@ function poseFor(play, actor, t, contact, event, base, steps) {
 
   // Roll the web in toward the throwing hand after the catch. Open it
   // toward the flight before closing, including on the left-handed throw.
-  const gather = exchange * (1 - throwMove)
   const glove = {
-    angle:
-      heading +
-      (0.96 * hold + 0.52 * gather) * throwingSide +
-      (event?.incoming ? Math.sin(angle(event.incoming) - incoming) * field : 0),
-    tilt:
-      throwingSide *
-      lerp(
-        1.96 - 1.76 * catcher - 1.58 * hold - 0.37 * gather,
-        Math.PI * (1 - ease(event?.height ?? 1, 0.48, 1.1)),
-        field,
-      ),
+    angle: heading,
+    roll: -0.47 - 0.77 * catcher + 0.31 * hold,
+    hinge: 0.09 + 0.83 * catcher + 0.419 * hold,
+    deviation: 0,
+    weight: ease(dt, -0.42, -0.045) * (1 - ease(dt, 0.022, 0.347)),
     close: event?.reachOnly
       ? 0
       : Math.max(

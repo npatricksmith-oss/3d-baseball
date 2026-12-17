@@ -337,3 +337,48 @@ test('the glove elbow leads the stride, then the pocket folds to the hip without
     }
   }
 })
+
+test('both levels of detail turn the mitt opening into the flight and meet at the cuff', () => {
+  for (const play of plays) {
+    const { timing, events } = review(play)
+    for (const event of events) {
+      if (event.reachOnly || !event.incoming?.lengthSq()) continue
+      const { actor, at } = event
+      const pose = (t) => playerPose(play, actor, t, timing?.contact ?? 0, events, park.base)
+      const i = pose(at).gloveArm
+      const suffix = i ? '_r' : '_l'
+      const paths = [false, true].map((far) => {
+        const world = new Group()
+        const move = playerRig(world, athlete, actor, 1, i, far)
+        const glove = world.getObjectByName('mitt')
+        const bone = (name) =>
+          new Vector3().setFromMatrixPosition(world.getObjectByName(name + suffix).matrixWorld)
+        return (t) => {
+          const p = pose(t)
+          const target = p.arms[i].hand.clone()
+          move(p, t)
+          world.updateMatrixWorld()
+          const palm = new Vector3(-1, 0, 0).transformDirection(glove.matrixWorld)
+          const tip = new Vector3(0, 0, 1).transformDirection(glove.matrixWorld)
+          if (t === at)
+            assert.ok(
+              palm.angleTo(event.incoming) < Math.PI / 6,
+              'back of mitt at ' + play.index + ' ' + at,
+            )
+          const wrist = bone('hand')
+          const cuff = target.addScaledVector(palm, -0.076).addScaledVector(tip, -0.068)
+          assert.ok(wrist.distanceTo(cuff) < 1e-6)
+          const elbow = bone('lowerarm')
+          const joint = bone('upperarm').sub(elbow).angleTo(wrist.clone().sub(elbow))
+          assert.ok(joint > 0.58 && joint < 3)
+          // Applying a second time must not feed the solved elbow back into the pole.
+          move(p, t)
+          world.updateMatrixWorld()
+          assert.deepEqual(elbow, bone('lowerarm'))
+          return [wrist, elbow, palm]
+        }
+      })
+      for (const t of [at, at - 0.22, at + 0.14, at]) assert.deepEqual(paths[0](t), paths[1](t))
+    }
+  }
+})

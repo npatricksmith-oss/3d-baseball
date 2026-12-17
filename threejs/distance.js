@@ -42,8 +42,9 @@ export function fieldMitt(rig, team) {
       8,
     )
   })
+  glove.name = 'mitt'
   return (p, arm) => {
     glove.position.copy(arm.hand)
-    glove.rotation.set(p.glove.tilt, 0, -p.glove.angle, 'ZYX')
+    glove.quaternion.setFromRotationMatrix(p.glove.frame)
   }
 }

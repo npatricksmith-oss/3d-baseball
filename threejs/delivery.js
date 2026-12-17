@@ -93,11 +93,17 @@ export function delivery(play, actor, t, style, pose, weight, available) {
           0.74 * ease(t, 0.32, 0.63)),
     weight,
   )
-  pose.glove.tilt = lerp(
-    pose.glove.tilt,
-    hand * (0.32 + 2.17 * extend + 1.89 * turnOver - 0.63 * brace * (1 - finish)),
+  pose.glove.roll = lerp(
+    pose.glove.roll,
+    0.14 - 1.68 * extend + 0.42 * brace - 0.25 * finish,
     weight,
   )
+  pose.glove.hinge = lerp(
+    pose.glove.hinge,
+    0.29 + 0.19 * extend + 0.24 * brace - 0.427 * finish,
+    weight,
+  )
+  pose.glove.deviation = lerp(pose.glove.deviation, -0.197 + 0.262 * extend, weight)
   pose.glove.close = lerp(pose.glove.close, 0.74 - 0.52 * lift, weight)
 
   for (const [i, side] of [-1, 1].entries()) {

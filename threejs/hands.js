@@ -1,4 +1,4 @@
-import { Group, Vector3 as V } from 'three'
+import { Group } from 'three'
 import { part } from './shapes.js'
 
 // Pocket at the origin, opening toward local -X. Close the fingers and
@@ -46,14 +46,13 @@ export function mitt(parent, catcher, team) {
       [-0.051, 0.112, 0.086],
     ])
   })
+  glove.name = 'mitt'
   return (p, arm) => {
     glove.position.copy(arm.hand)
     glove.scale.set(1, (p.gloveArm ? -1 : 1) * (catcher ? 1.14 : 1), catcher ? 1.07 : 1)
-    glove.rotation.set(p.glove.tilt, 0, -p.glove.angle, 'ZYX')
+    glove.quaternion.setFromRotationMatrix(p.glove.frame)
     fingers.rotation.y = -p.glove.close * 0.73
     fingers.rotation.x = -p.glove.close * 0.4
     thumb.rotation.z = p.glove.close * 0.81
-    // The forearm ends at the cuff, behind the pocket and its web.
-    return new V(0.076, 0, -0.068).applyQuaternion(glove.quaternion).add(arm.hand)
   }
 }

@@ -1,3 +1,4 @@
+import { shoulderCap, solveArm } from './arms.js'
 import { fieldMitt } from './distance.js'
 import { dressAthlete } from './athlete.js'
 import { retarget } from './retarget.js'
@@ -218,10 +219,13 @@ export function playerRig(world, athlete, actor, mirror, gloveArm, far = false) 
     pivot.z += 0.052
     // The deltoid lies just below the neck. The seam moves with the cap
     // of the shoulder even when the throwing elbow rises above it.
-    const down = p.pelvis.clone().sub(p.neck).setLength(0.045)
-    const caps = p.arms.map((arm) => arm.shoulder.clone().lerp(p.neck, 0.055).add(down))
-    const cuffs = []
-    if (glove) cuffs[gloveArm] = glove(p, p.arms[gloveArm])
+    const caps = p.arms.map((arm) => shoulderCap(p, arm))
+    const cuffs = p.arms.map((arm, i) => {
+      if (arm.grip || arm.finishGrip) return
+      solveArm(arm, caps[i], i ? 1 : -1, style.stature, gloveArm === i ? p.glove : null)
+      return arm.wrist
+    })
+    if (glove) glove(p, p.arms[gloveArm])
     const wrists = applyPose(p, pivot, caps, cuffs)
     if (wear) {
       detail(t, pixelsPerMetre)

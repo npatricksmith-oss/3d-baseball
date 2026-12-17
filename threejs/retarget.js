@@ -1,3 +1,4 @@
+import { basis } from './axes.js'
 import { gripShapes } from './grips.js'
 import { Euler, Matrix4 as M, Quaternion, Vector3 as V } from 'three'
 import { across, forward } from './motion.js'
@@ -9,14 +10,6 @@ const delta = (a, b) => new V().subVectors(b, a)
 // X on the left of the model becomes the negative side in replay space.
 function facing(heading) {
   return new M().makeBasis(across(heading).negate(), up, forward(heading))
-}
-
-// Keep a second direction to control twist. Using the shortest rotation
-// between the two long axes alone can spin a forearm through a half turn.
-function basis(along, hint) {
-  const x = along.clone().normalize()
-  const z = new V().crossVectors(x, hint).normalize()
-  return new M().makeBasis(x, new V().crossVectors(z, x), z)
 }
 
 function direction(frame, column) {
@@ -96,7 +89,8 @@ function fingers(bones, rest, side, suffix) {
     const { grip } = start
     const hold = grip ? 1 - release : 0
     let frame
-    if (hold > 0) {
+    if (arm.palm) frame = arm.palm.clone()
+    else if (hold > 0) {
       // Place the metacarpals behind the recorded cylinder. A small
       // diagonal through the palm lets the short outside finger reach.
       const palm = start.radial.clone().applyAxisAngle(grip, -side * 0.417)
@@ -175,7 +169,9 @@ function makeSide(bones, rest, pose, bodyWidth, side, far) {
     const { wrist, matrix } = hand(arm, cuff)
     // Bind the elbow to the bend plane. Rolling the whole forearm with
     // the handle would twist the shared elbow vertices inside out.
-    const pole = delta(arm.shoulder, arm.elbow).cross(delta(arm.elbow, arm.hand)).normalize()
+    const pole = arm.palm
+      ? delta(cap, arm.elbow).cross(delta(arm.elbow, wrist)).normalize()
+      : delta(arm.shoulder, arm.elbow).cross(delta(arm.elbow, arm.hand)).normalize()
     joint('upperarm', upper(cap, arm.elbow, pole, bodyWidth))
     joint('lowerarm', lower(arm.elbow, wrist, pole, bodyWidth * 1.08))
     joint('hand', matrix)
