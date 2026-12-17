@@ -1,4 +1,4 @@
-import { ballAt } from './tracks.js'
+import { ballAt, poseAt } from './tracks.js'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
@@ -143,6 +143,34 @@ test('Game view keeps the bat, live ball and receiving bag in the shot', () => {
           if (bat) check(new Vector3(0.8636, 0, 0).applyQuaternion(bat.rotation).add(bat.position))
         }
         if (shot.mode === 'base') check(events[shot.index].bag.clone())
+      }
+    }
+  }
+})
+
+test('the runner lens stays on the same player through turns and falls back to the batter', () => {
+  const camera = new PerspectiveCamera(34, 1, 0.1, 500)
+  camera.up.set(0, 0, 1)
+  for (const [index, id] of [
+    [7, 1],
+    [38, 5],
+    [13, 257],
+  ]) {
+    const play = plays.find((p) => p.index === index)
+    const runner = play.actors.find((a) => a.id === id)
+    for (const aspect of [16 / 9, 4 / 3, 390 / 662]) {
+      for (let t = -1.5; t <= play.duration; t += 1 / 30) {
+        const { position, target, fov } = framing(play, t, { mode: 'runner' }, aspect, [])
+        camera.position.copy(position)
+        camera.fov = fov
+        camera.aspect = aspect
+        camera.lookAt(target)
+        camera.updateProjectionMatrix()
+        camera.updateMatrixWorld()
+        for (const height of [0, 2.05]) {
+          const point = poseAt(runner.track, t).position.setZ(height).project(camera)
+          assert.ok(Math.max(Math.abs(point.x), Math.abs(point.y)) < 0.92 && Math.abs(point.z) < 1)
+        }
       }
     }
   }

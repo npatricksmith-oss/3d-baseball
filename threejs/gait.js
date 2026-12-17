@@ -17,6 +17,7 @@ function timeBagSteps(track, steps, base) {
     [d, d],
     [0, 2 * d],
     [-d, d],
+    [0, 0],
   ]) {
     for (let i = 1; i < track.length; i++) {
       const [start, a] = track[i - 1]
@@ -26,10 +27,13 @@ function timeBagSteps(track, steps, base) {
       const length2 = dx * dx + dy * dy
       if (length2 < 0.0001 || end <= start) continue
       const u = ((x - a[0]) * dx + (y - a[1]) * dy) / length2
-      if (u < 0 || u > 1 || Math.hypot(a[0] + u * dx - x, a[1] + u * dy - y) > 0.14) continue
+      if (u < -0.0001 || u > 1.0001 || Math.hypot(a[0] + u * dx - x, a[1] + u * dy - y) > 0.14)
+        continue
       const at = lerp(start, end, u)
-      const speed = speedAt(track, at)
-      if (speed < 2.2) continue
+      // At the plate or on a return the track can stop on the bag.
+      // Use the approach speed to time that last step.
+      const speed = Math.max(speedAt(track, at), speedAt(track, at - 0.1))
+      if (speed < 1.8) continue
       const plant = at - 0.36 / speed
       const k = steps.reduce(
         (best, t, j) => (Math.abs(plant - t) < Math.abs(plant - steps[best]) ? j : best),
@@ -44,6 +48,12 @@ function timeBagSteps(track, steps, base) {
   }
 }
 
+function turnRate(track, t) {
+  const delta =
+    (course(track, t + 0.34, 0.486)?.heading ?? 0) - (course(track, t, 0.486)?.heading ?? 0)
+  return ease(Math.abs(delta), 0.32, 1.3)
+}
+
 function schedule(track, first, base) {
   const cached = schedules.get(track)
   if (cached?.first === first && cached.base === base) return cached.steps
@@ -53,7 +63,9 @@ function schedule(track, first, base) {
   while (steps.at(-1) < track.at(-1)[0] + 1 || steps.length < 4) {
     const t = steps.at(-1)
     const speed = speedAt(track, t + 0.12)
-    const beat = lerp(0.317, 0.213, ease(speed, 0.6, 7.9))
+    // A check and turn needs quick little steps even at zero speed.
+    const pivot = base ? turnRate(track, t + 0.1) : 0
+    const beat = lerp(0.317, 0.213, Math.max(ease(speed, 0.6, 7.9), pivot))
     steps.push(t + lerp(Math.PI / 18, beat, ease(t - first, 0, 0.63)))
   }
   if (base) timeBagSteps(track, steps, base)
@@ -61,9 +73,16 @@ function schedule(track, first, base) {
   return steps
 }
 
-export function gait(actor, t, first, mirror = 1, base) {
+export function gait(actor, t, first, { mirror = 1, base, leadUntil } = {}) {
   const { track } = actor
   const speed = speedAt(track, t)
+  // A runner taking a secondary lead shuffles sideways, then turns
+  // up the line on contact. A runner already stealing breaks earlier.
+  const sideways = (at, speed) =>
+    leadUntil == null
+      ? 0
+      : (1 - ease(at, leadUntil - 0.33, leadUntil + 0.17)) * (1 - ease(speed, 1.87, 3.64))
+  const shuffle = sideways(t, speed)
   const pace = ease(speed, 0, 2.2)
   const sprint = clamp(speed / 8, 0, 1)
   const drive = clamp((speedAt(track, t + 0.21) - speedAt(track, t - 0.21)) / 3, -1, 1)
@@ -90,24 +109,46 @@ export function gait(actor, t, first, mirror = 1, base) {
 
   function footprint(at, side) {
     const speed = speedAt(track, at)
-    const walk = 1 - ease(speed, 1.1, 2.64)
-    const hold = Math.min(
+    const pivot = base ? turnRate(track, at) : 0
+    const landing = Math.max(speed, speedAt(track, at + 0.115), speedAt(track, at + 0.23))
+    const walk = 1 - ease(landing, 1.1, 2.64)
+    const support = Math.min(
       lerp(0.137, 0.392, ease(at - first, 0.22, 0.95)),
-      clamp(0.646 / Math.max(1, speed), 0.082, 0.26 + 0.132 * walk),
+      clamp(0.646 / Math.max(1, landing), 0.082, 0.26 + 0.132 * walk),
+      lerp(0.392, 0.241, pivot),
     )
-    const mid = at + hold / 2
+    // Let the trailing foot leave early in the shuffle so there's
+    // room for the lead foot to open into the first running stride.
+    const hold = lerp(support, Math.min(support, side < 0 ? 0.205 : 0.29), sideways(at, speed))
+    // If the runner brakes within a shoe of this print, land in the
+    // final stance now instead of shuffling a few cm after stopping.
+    let mid = at + hold / 2
+    const end = at + hold + 0.11
+    if (
+      speed < 4 &&
+      !pivot &&
+      speedAt(track, end) < 0.01 &&
+      center(mid).distanceTo(center(end)) < 0.115
+    )
+      mid = end
     const facing = direction(mid)
     const settling = speedAt(track, mid)
-    const toe = facing + side * 0.13 * (1 - ease(settling, 1.2, 5))
-    const width = lerp(0.159, 0.082, ease(settling, 0.5, 5))
+    const lead = sideways(mid, settling)
+    const toe = facing + side * 0.13 * (1 - ease(settling, 1.2, 5)) - lead * 1.4
+    const width = lerp(0.159, 0.082, ease(settling, 0.5, 5)) + 0.068 * pivot
     const ankle = point(
       center(mid),
       facing,
       side * width,
-      side * 0.063 * (1 - ease(settling, 1.1, 2.64)),
+      side * 0.063 * (1 - ease(settling, 1.1, 2.64)) * (1 - pivot),
       0.092,
     )
-    return { ankle, toe, hold }
+    if (lead)
+      ankle.lerp(
+        point(center(mid), facing, side * 0.069, side * (side > 0 ? 0.358 : 0.325), 0.092),
+        lead,
+      )
+    return { ankle, toe, hold, lead, speed }
   }
 
   function foot(side) {
@@ -152,13 +193,16 @@ export function gait(actor, t, first, mirror = 1, base) {
     // with the length of that step, even when the track ends abruptly.
     // Moving a planted foot toward the slowing hip makes it slide.
     const step = from.ankle.distanceTo(to.ankle)
-    const walk = 1 - ease(step, 0.54, 1.17)
+    const fastStop = ease(from.speed, 2.2, 5.1) * ease(step, 0.265, 0.5)
+    const walk = Math.max((1 - ease(step, 0.54, 1.17)) * (1 - fastStop), from.lead, to.lead)
     let tilt = heel
     if (walk) {
       const turnAway = Math.abs(turn(from.toe, to.toe, 1) - from.toe)
       const liftStep = ease(step + turnAway * 0.12, 0, 0.28)
       const short = from.ankle.lerp(to.ankle, travel)
-      short.addScaledVector(across(toe), side * 0.103 * lift * ease(turnAway, 0.52, 2))
+      // Swing around the outside of the hip on a quick reversal.
+      const around = ease(turnAway, 0.55, 1.4) * lift ** 2
+      if (around) short.lerp(point(root, heading, side * 0.211, 0, 0.092), around)
       short.z += 0.102 * lift ** 2 * liftStep
       if (walk === 1) {
         ankle.copy(short)
@@ -171,7 +215,7 @@ export function gait(actor, t, first, mirror = 1, base) {
     ankle.z = Math.max(ankle.z, 0.092 * Math.cos(tilt) + 0.178 * Math.sin(tilt))
     return { ankle, toe, heel: tilt, stride }
   }
-  return { root, heading, speed, pace, sprint, drive, bank, bob, swing, foot }
+  return { root, heading, speed, pace, sprint, drive, bank, bob, swing, foot, shuffle }
 }
 
 // Lift the cuff toward the sternum on the forward stroke and drive

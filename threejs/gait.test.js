@@ -3,6 +3,9 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { Vector3 } from 'three'
 import { gait } from './gait.js'
+import { playerPose } from './defense.js'
+import { review } from './review.js'
+import { poseAt } from './tracks.js'
 import { fitToBase, forward, across } from './motion.js'
 import { profile } from './profiles.js'
 import { swingPose, swingTiming } from './swing.js'
@@ -17,7 +20,7 @@ function runner(play) {
     actor,
     first,
     pose: (t) => swingPose(play, actor, t, timing, park.base),
-    run: (t) => gait(actor, t, first, mirror, park.base),
+    run: (t) => gait(actor, t, first, { mirror, base: park.base }),
   }
 }
 
@@ -109,4 +112,52 @@ test('acceleration, braking and settling remain repeatable after a backward seek
   assert.deepEqual(pose(11).legs, stopped.legs)
   pose(1.15)
   assert.deepEqual(pose(9.6), stopped)
+})
+
+test('runners lead off facing in, shuffle and turn up the line without crossing feet', () => {
+  for (const play of plays) {
+    const { timing, events } = review(play)
+    for (const a of play.actors.filter((a) => !a.fielding && a.id !== play.batter)) {
+      const pose = (t) => playerPose(play, a, t, timing.contact, events, park.base)
+      const ready = pose(-1.5)
+      assert.ok(ready.pelvis.z < 0.83 * profile(a).stature)
+      assert.ok(forward(ready.chest).dot(forward(-Math.PI / 4)) > 0.95)
+      assert.ok(forward(pose(1.4).chest).dot(forward(Math.PI / 4)) > 0.96)
+      const stop = pose(play.duration)
+      let prev
+      for (let t = -1.5; t < play.duration; t += 1 / 120) {
+        const p = pose(t)
+        assert.ok(p.pelvis.clone().setZ(0).distanceTo(poseAt(a.track, t).position) < 1e-6)
+        assert.ok(p.legs[0].ankle.distanceTo(p.legs[1].ankle) > 0.2)
+        for (const [i, { ankle, hip }] of p.legs.entries()) {
+          assert.ok(ankle.distanceTo(hip) < 0.98 * profile(a).stature)
+          if (prev && ankle.z === 0.092 && prev.legs[i].ankle.z === 0.092)
+            assert.ok(ankle.distanceTo(prev.legs[i].ankle) < 1e-8)
+        }
+        if (prev) assert.ok(Math.abs(p.look - prev.look) < 0.05)
+        prev = p
+      }
+      assert.deepEqual(pose(play.duration), stop)
+    }
+  }
+})
+
+test('a runner scoring from first plants on second, third and home', () => {
+  const play = plays.find((p) => p.index === 38)
+  const { timing, events } = review(play)
+  const runner = play.actors.find((a) => a.id === 5)
+  const legs = (t) => playerPose(play, runner, t, timing.contact, events, park.base).legs
+  const d = park.base / Math.SQRT2
+  for (const [at, bag] of [
+    [4.55, new Vector3(0, 2 * d)],
+    [8.41, new Vector3(-d, d)],
+    [12.245, new Vector3()],
+  ]) {
+    const pair = legs(at)
+    const support = pair.findIndex((l) => l.ankle.distanceTo(bag) < 0.2)
+    assert.notEqual(support, -1)
+    assert.ok(pair[support].ankle.distanceTo(legs(at - 0.025)[support].ankle) < 1e-8)
+    fitToBase(pair[support], park.base)
+    assert.equal(pair[support].ankle.z, bag.y ? 0.182 : 0.092)
+  }
 })

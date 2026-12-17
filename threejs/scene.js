@@ -152,7 +152,14 @@ export function createScene(canvas, data) {
       !!timing &&
       t >= timing.contact &&
       !sequence.some((e) => !e.reachOnly && t >= e.at && t < (e.throwAt ?? Infinity))
-    const { position, target, fov } = framing(play, t, shot, camera.aspect, sequence)
+    const { position, target, fov } = framing(
+      play,
+      t,
+      shot,
+      camera.aspect,
+      sequence,
+      data.park.base,
+    )
     camera.position.set(position.x, position.z, -position.y)
     camera.lookAt(target.x, target.z, -target.y)
     camera.fov = fov
@@ -196,7 +203,9 @@ export function createScene(canvas, data) {
     // Keep the shadow map concentrated around the action in close views.
     sun.shadow = ratio < 0.9 ? motionShadow : detailShadow
     const radius =
-      { duel: 15, field: 52, follow: 48, plate: 22, box: 6, chase: 34, base: 8 }[shot.mode] ?? 3.2
+      { runner: 6, duel: 15, field: 52, follow: 48, plate: 22, box: 6, chase: 34, base: 8 }[
+        shot.mode
+      ] ?? 3.2
     Object.assign(sun.shadow.camera, { top: radius, right: radius, bottom: -radius, left: -radius })
     sun.shadow.camera.updateProjectionMatrix()
     sun.target.position.set(target.x, 0, -target.y)

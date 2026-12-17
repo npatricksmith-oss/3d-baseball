@@ -92,8 +92,10 @@ function phases(event, t) {
 }
 
 export function playerPose(play, actor, t, contact, events, base) {
-  const run = gait(actor, t, -0.79 - (actor.id % 7) * 0.037, 1, actor.fielding ? undefined : base)
-  const { root, speed } = run
+  const run = actor.fielding
+    ? gait(actor, t, -0.79 - (actor.id % 7) * 0.037)
+    : gait(actor, t, actor.track[0][0] - 0.37, { base, leadUntil: contact })
+  const { root, speed, shuffle } = run
   const style = profile(actor)
   const pace = clamp(speed / 5.8, 0, 1)
   const role = actor.fielding ? actor.id & 127 : 0
@@ -110,7 +112,7 @@ export function playerPose(play, actor, t, contact, events, base) {
     actor.fielding && role > 2
       ? (0.23 + 0.77 * ease(t, -0.5, contact - 0.07)) *
         (1 - ease(t, contact + 0.07, contact + 0.43))
-      : 0
+      : shuffle
   const ball = t <= 0 ? new V(...play.ball[0][1]) : ballAt(play.ball, t)
   const pitchTarget = catcher ? ballAt(play.ball, contact) : null
   const towards = ball.clone().sub(root)
@@ -118,7 +120,9 @@ export function playerPose(play, actor, t, contact, events, base) {
   const outgoing = event?.target ? angle(event.target) : incoming
   const faceBall = ease(dt, -0.66, -0.1) * (1 - ease(dt, 0.15, 0.61))
   const faceThrow = ease(release, -0.5, -0.1) * (1 - ease(release, 0.25, 0.71))
-  const heading = headingFor(actor, root, t, event, incoming, outgoing)
+  const heading = actor.fielding
+    ? headingFor(actor, root, t, event, incoming, outgoing)
+    : run.heading - (Math.PI / 2) * shuffle
   const facing = (base, x, y, z) => point(base, heading, x, y, z)
   const feet = [-1, 1].map(run.foot)
   const beat = feet[1].stride * pace
@@ -135,7 +139,7 @@ export function playerPose(play, actor, t, contact, events, base) {
     plant = ease(t, touch.at - 0.2, touch.at) * (1 - leave)
   }
   const set = Math.max(reach, catcher, slide, event?.bag ? plant : 0)
-  const moving = (1 - set) * (1 - field) * (1 - throwMove) * run.pace
+  const moving = (1 - set) * (1 - field) * (1 - throwMove) * run.pace * (1 - shuffle)
   const bob = (run.bob - 0.04 * Math.abs(run.drive)) * moving
   const sink = 0.135 * ready + 0.444 * catcher + 0.39 * low
   const outfield = role >= 7
@@ -249,15 +253,22 @@ export function playerPose(play, actor, t, contact, events, base) {
   // A ball passing directly behind the player should not snap the neck
   // between its left and right limits, nor should a held ball aim at his feet.
   const glance = Math.sin(angle(sight) - heading) * ease(Math.hypot(sight.x, sight.y), 1.2, 3.7)
-  const head = heading + glance * (1 - faceThrow) * (1 - faceBall) * (actor.fielding ? 1.02 : 0.28)
-  const look = lerp(
+  const head =
+    heading +
+    glance * (1 - faceThrow) * (1 - faceBall) * (actor.fielding ? 1.02 : 0.43 + 0.57 * shuffle)
+  const ballLook = lerp(
     clamp(Math.atan2(sight.z - 0.18, Math.hypot(sight.x, sight.y)), -0.57, 0.8),
     -0.08,
     Math.max(faceThrow, catcher, ease(dt, 0, 0.26)),
   )
+  // Keep a runner's eyes up when a relay passes close behind him.
+  const look = actor.fielding
+    ? ballLook
+    : lerp(-0.08, ballLook, (0.4 + 0.6 * shuffle) * ease(sight.length(), 1.6, 6))
+
   function legPose(side, step) {
     const glove = side !== throwingSide
-    const running = ease(speed, 0.1, 2.15) * (1 - set)
+    const running = actor.fielding ? ease(speed, 0.1, 2.15) * (1 - set) : 1
     const hip = pelvis.clone().addScaledVector(hipOffset, side)
     const width = 0.183 + 0.131 * catcher + 0.102 * ready + 0.139 * low
     const ankle = facing(root, side * width, 0.06 * catcher, 0.092).lerp(step.ankle, running)
@@ -312,7 +323,9 @@ export function playerPose(play, actor, t, contact, events, base) {
       ankle.set(landing.x, landing.y, ankle.z)
     }
     if (plant && !glove) ankle.lerp(anchor, plant)
-    const toe = heading + side * (0.21 + 0.27 * catcher + 0.28 * low) * (1 - running)
+    const toe = actor.fielding
+      ? heading + side * (0.21 + 0.27 * catcher + 0.28 * low) * (1 - running)
+      : step.toe
     const heel =
       (step.heel * running * (1 - low) * (1 - throwMove) +
         (glove ? 0 : throwMove * follow * 0.69)) *
@@ -332,8 +345,17 @@ export function playerPose(play, actor, t, contact, events, base) {
     const shoulder = shoulderAt(side)
     const hand = facing(neck, side * (0.287 - 0.065 * ready), 0.117 + 0.23 * ready, -0.539).lerp(
       armDrive(neck, heading, side, step.stride, run.sprint, 1),
-      run.pace,
+      run.pace * (1 - shuffle),
     )
+    if (!actor.fielding) {
+      const bend = forward(heading)
+        .negate()
+        .setZ(-1)
+        .addScaledVector(across(heading), side * 0.54)
+      const axis = hand.clone().sub(shoulder).normalize()
+      bend.addScaledVector(axis, -bend.dot(axis)).normalize()
+      return { shoulder, hand, elbow: joint(shoulder, hand, bend, 0.34 * style.stature) }
+    }
     if (catcher) {
       const show = ease(t, -1.9, -0.78)
       const shift = ease(t, 0, contact)

@@ -2,6 +2,15 @@ import { Vector3 as V } from 'three'
 import { angle, ease, forward, turn } from './motion.js'
 import { ballAt, poseAt } from './tracks.js'
 
+// At the start of a play first, second and third run from positive
+// to negative X. Pick once from the initial positions so a turn or
+// a reverse seek can't switch the camera to another runner.
+function leadRunner(play) {
+  return play.actors
+    .filter((a) => !a.fielding && a.id !== play.batter)
+    .sort((a, b) => a.track[0][1][0] - b.track[0][1][0])[0]
+}
+
 // Allow a little follow-through, but give the receiver at least half
 // the flight on quick feeds. Use the same cut for the Receiver camera.
 function cutAt(events, i) {
@@ -41,7 +50,7 @@ export function shotAt(view, t, timing, events) {
   return { mode: events.length ? 'field' : 'follow' }
 }
 
-export function framing(play, t, shot, aspect, events) {
+export function framing(play, t, shot, aspect, events, base = 27.432) {
   const { mode, index } = shot
   const hitter = play.actors.find((a) => a.id === play.batter)
   const root = (a) => poseAt((a ?? hitter).track, t).position
@@ -114,6 +123,17 @@ export function framing(play, t, shot, aspect, events) {
       .copy(target)
       .add(new V(-side * 1.29 + exit * 1.43, 1.27 + exit * 1.35, 0.11).multiplyScalar(fit))
     fov = 32
+  } else if (mode === 'runner') {
+    const runner = leadRunner(play) ?? hitter
+    const here = root(runner)
+    // Track from inside the diamond, looking slightly ahead along the
+    // line. Orbit with the bag rather than whipping round on a reversal.
+    target.copy(here).lerp(poseAt(runner.track, t + 0.15).position, 0.28)
+    target.z = 1.01
+    const inside = new V(-here.x, base / Math.SQRT2 - here.y, 0).normalize()
+    const offset = new V(inside.x + 0.51 * inside.y, inside.y - 0.51 * inside.x, 0.29)
+    position.copy(target).addScaledVector(offset, 4.42 * fit)
+    fov = 34
   } else if (mode === 'pitcher') {
     const pitcher = play.actors.find((a) => a.fielding && (a.id & 127) === 1)
     target.copy(root(pitcher)).setZ(1.07)
