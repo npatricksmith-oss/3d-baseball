@@ -694,7 +694,7 @@ pub fn game_book_with_options(bytes: &[u8], options: ScorerOptions) -> Result<Ga
             // inherited runner on a fielder's choice, the former pitcher's
             // responsibility follows the new runner, even across another change.
             if r.on.contains_key(&ctx.batter) {
-                r.charged.insert(ctx.batter, erased_pitcher.unwrap_or(pit));
+                r.charged.insert(ctx.batter, erased_pitcher.filter(|_| ruling.outcome == Outcome::FieldersChoice).unwrap_or(pit));
             }
             let (bat_in, pit_in) = r.splits(&ctx, pit);
             // The scorer's own ruling (OBR 9.04(b)(1)), so a GIDP and a lost RBI never disagree.
