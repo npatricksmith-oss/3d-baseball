@@ -12,7 +12,7 @@ A fictional park in west Anaheim, about 2.5 km west of Disneyland (about 33.812 
 | Space Mountain | dome | -9 | 1.3 | 90 | 90 | 36 | white | white dome in Tomorrowland, height est. (about 118 ft; infobox gives 76 ft for the ride) |
 | Sleeping Beauty Castle | tower_spire | -11 | 1.0 | 40 | 40 | 23 | stone | pink-grey castle with blue spires, height est. (77 ft) |
 | California Adventure tower | box | 5 | 1.0 | 40 | 40 | 56 | stone | the Hollywood hotel-style tower at the neighbouring park, 183 ft (56 m) |
-| Anaheim Convention Center | low_block | 13 | 1.0 | 250 | 100 | 25 | stone | huge low exhibition halls south-east of the castle |
+| Anaheim Convention Center | low_block | 13 | 1.5 | 250 | 100 | 25 | stone | huge low exhibition halls south-east of the castle |
 | Platinum Triangle blocks | low_block | 0 | 2.5 | 500 | 150 | 60 | glass_blue | mid-rise apartment blocks (no verified tall towers built; proposed 28-storey tower not built), est. |
 | Honda Center | dome | -6 | 2.8 | 150 | 120 | 40 | concrete | arena with a low rounded roof, north-east of Angel Stadium across the 57 freeway; height est. |
 | Angel Stadium Big A | stack | 1.5 | 2.8 | 25 | 20 | 70 | steel | the huge A-frame sign, about 230 ft (70 m), at the stadium's east parking lot beside the 57 freeway (fictionalise) |

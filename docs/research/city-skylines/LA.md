@@ -20,7 +20,7 @@ Fictional park on the Chavez Ravine ridge in Elysian Park, about 2 to 3 km north
 | Union Station and clock tower | low_block | -50 | 2.1 | 100 | 30 | 40 | sand | Mission Revival / Art Deco / Streamline Moderne station east of the Civic Center; tower height est. |
 | Walt Disney Concert Hall | low_block | -14 | 2.2 | 100 | 60 | 45 | steel | Gehry; angular stainless-steel curved sails; height est. |
 | Palos Verdes hills | ridge | -12 | 4.0 | 6000 | 1500 | 450 | sand | far (about 38 km) low ridge on the horizon behind downtown; height est. |
-| Hollywood Hills (Mt Lee) | ridge | 86 | 4.0 | 3000 | 1000 | 380 | sand | Mt Lee about 534 m above sea level, so about 380 m above the basin (est.); far right edge, dry brown with the small Hollywood sign |
+| Hollywood Hills (Mt Lee) | ridge | 88 | 4.0 | 3000 | 1000 | 380 | sand | Mt Lee about 534 m above sea level, so about 380 m above the basin (est.); far right edge, dry brown with the small Hollywood sign |
 
 ## Ground and horizon
 Hills to the north-west (Hollywood Hills / Santa Monica Mountains, Mt Lee about 534 m) end the view on the far right, brown and dry. The Palos Verdes peninsula (about 38 km south-south-west) is a faint low ridge behind the left of the cluster. The Pacific is about 25 km west, so only haze. San Gabriel Mountains are behind the viewer (not drawn). Downtown is a tight cluster on Bunker Hill surrounded by low-rise sprawl and palms.

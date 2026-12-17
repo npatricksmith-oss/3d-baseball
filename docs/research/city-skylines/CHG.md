@@ -23,11 +23,11 @@ Fictional park on the near-north lakefront in Lincoln Park, around North Avenue 
 | Navy Pier Centennial Wheel | cylinder | -43 | 3.1 | 60 | 5 | 60 | steel | Ferris wheel, 196 ft (60 m), on the pier |
 | Loop mid-rise fill | low_block | 3 | 3.4 | 800 | 100 | 150 | stone | 100-200 m office bundle around the Willis Tower (est.) |
 | 311 S Wacker | tower_spire | 9 | 3.85 | 40 | 40 | 293 | white | circular lantern crown on top (est. 293 m) |
-| Lake Michigan | water | -65 | 0.5 | 0 | 0 | 0 | glass_blue | wide band on the left, from about -90 to -30 |
+| Lake Michigan | water | -65 | 0.8 | 0 | 0 | 0 | glass_blue | wide band on the left, from about -90 to -30 |
 | West-side low skyline | low_block | 45 | 3.5 | 800 | 100 | 60 | brick | low brick buildings stretching to the right (est.) |
 
 ## Ground and horizon
-Dead flat. Lake Michigan: water band from bearing -90 to -30 starting right beside the park (0.5 km), horizon empty to the left. No hills. A shoreline strip of park and Lake Shore Drive curves in front of Hancock.
+Dead flat. Lake Michigan: water band from bearing -90 to -30 starting right beside the park (0.8 km), horizon empty to the left. No hills. A shoreline strip of park and Lake Shore Drive curves in front of Hancock.
 
 ## Recognisable detail
 - Willis Tower: the nine tubes stepping up in height with two white antennas, tallest at the right of the cluster.
