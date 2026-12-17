@@ -83,7 +83,7 @@ export function createScene(canvas, data) {
   let motionRatio = Math.min(maxRatio, devicePixelRatio),
     slowFrames = 0
   const size = new T.Vector2()
-  return (play, t, view, { timing, events: sequence }, running, dt) => {
+  return (play, t, view, { timing, batting, ballEnd, events: sequence }, running, dt) => {
     // Slow software renderers can miss a whole swing. Trade pixels for
     // frames during playback, then restore the full canvas on any seek.
     if (running && dt > 49) {
@@ -111,9 +111,12 @@ export function createScene(canvas, data) {
       points.setXYZ(i, v.x, v.y, v.z)
     }
     points.needsUpdate = true
-    ball.visible = t >= play.ball[0][0]
+    ball.visible = t >= play.ball[0][0] && t <= ballEnd
     const hitter = play.actors.find((a) => a.id === play.batter)
-    const swing = timing && swingBat(play, hitter, t)
+    // A runner returning to a base can outlast a stationary hitter's bat track.
+    const hitterTime = play.pitch && hitter.track.length === 1 && batting
+      ? Math.min(t, batting.finish) : t
+    const swing = batting && swingBat(play, hitter, hitterTime)
     bat.visible = !!swing
     if (swing) {
       bat.position.copy(swing.position)
@@ -139,9 +142,9 @@ export function createScene(canvas, data) {
     for (const actor of play.actors) {
       if ((shot.mode === 'side' || shot.mode === 'portrait') && actor.fielding) continue
       const pose =
-        timing && actor === hitter
-          ? swingPose(play, actor, t, timing)
-          : playerPose(play, actor, t, timing?.contact ?? 0, sequence)
+        batting && actor === hitter
+          ? swingPose(play, actor, hitterTime, batting)
+          : playerPose(play, actor, t, timing?.contact ?? sequence[0]?.at ?? play.ball.at(-1)[0], sequence)
       const hip = pose.pelvis
       bounds.center.set(hip.x * pose.mirror, hip.z, -hip.y)
       if (!frustum.intersectsSphere(bounds)) continue

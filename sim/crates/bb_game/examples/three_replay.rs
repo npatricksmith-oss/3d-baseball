@@ -9,6 +9,9 @@ use bb_schema::{Vec3f, tl};
 use serde_json::{Value, json};
 use std::{error::Error, f64::consts::FRAC_PI_4, fs};
 
+#[path = "three_replay/inning.rs"]
+mod inning;
+
 fn xyz(p: &Vec3f) -> [f32; 3] {
     [p.x(), p.y(), p.z()]
 }
@@ -106,25 +109,21 @@ fn replay(play: tl::PlayTimeline<'_>, step: &PitchStep, rosters: &Rosters) -> Va
 }
 
 fn main() -> Result<(), Box<dyn Error>> {
-    let seed = std::env::args()
-        .nth(1)
-        .unwrap_or_else(|| "1".into())
-        .parse::<u64>()?;
+    let mut args = std::env::args().skip(1);
+    let seed = args.next().unwrap_or_else(|| "1".into()).parse::<u64>()?;
     let mut game = Game::new(seed, true);
-    let mut plays = vec![];
-    while let Some(step) = game.step_pitch() {
-        let bytes = timeline::encode(&step, &game.st, &game.rosters);
-        let play = flatbuffers::root::<tl::PlayTimeline>(&bytes)?;
-        if play.telemetry().is_some_and(|t| t.pitch_call() == 6) {
-            plays.push(replay(play, &step, &game.rosters));
-            if plays.len() == 6 {
-                break;
+    let plays = match args.next().as_deref() {
+        None => reel(&mut game)?,
+        Some("--inning") => {
+            let n = args.next().ok_or("missing inning number")?.parse()?;
+            let half = args.next().unwrap_or_else(|| "both".into());
+            if args.next().is_some() || !matches!(half.as_str(), "both" | "top" | "bottom") {
+                return Err("expected --inning N [top|bottom|both]".into());
             }
+            inning::export(&mut game, n, &half)?
         }
-    }
-    if plays.is_empty() {
-        return Err("no balls in play".into());
-    }
+        _ => return Err("expected SEED [--inning N [top|bottom|both]]".into()),
+    };
     let field = game.field();
     let fence: Vec<_> = (-48..=48)
         .map(|i| {
@@ -144,4 +143,22 @@ fn main() -> Result<(), Box<dyn Error>> {
         serde_json::to_vec(&json!({"seed": seed.to_string(), "park": park, "plays": plays}))?,
     )?;
     Ok(())
+}
+
+fn reel(game: &mut Game) -> Result<Vec<Value>, Box<dyn Error>> {
+    let mut plays = vec![];
+    while let Some(step) = game.step_pitch() {
+        let bytes = timeline::encode(&step, &game.st, &game.rosters);
+        let play = flatbuffers::root::<tl::PlayTimeline>(&bytes)?;
+        if play.telemetry().is_some_and(|t| t.pitch_call() == 6) {
+            plays.push(replay(play, &step, &game.rosters));
+            if plays.len() == 6 {
+                break;
+            }
+        }
+    }
+    if plays.is_empty() {
+        return Err("no balls in play".into());
+    }
+    Ok(plays)
 }

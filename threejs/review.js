@@ -3,15 +3,28 @@ import { setupStart, swingTiming } from './swing.js'
 
 // Combine recorded play events with the animated setup and first step.
 export function review(play) {
-  const timing = swingTiming(play)
-  const events = timing ? fieldingEvents(play, timing.contact) : []
+  const pitch = play.pitch
+  const timing = pitch && pitch.contact == null ? null : swingTiming(play)
+  const events = timing || pitch ? fieldingEvents(play, timing?.contact) : []
   const cues = [
     { t: setupStart, name: 'Setup' },
     { t: 0, name: 'Release' },
   ]
+  let ballEnd = play.catches?.[0]?.receive ? events[0].at : Infinity
+  if (pitch?.call === 'HitByPitch') {
+    // The free-flight track continues behind the plate. End the visible
+    // pitch at the batter's depth, with no invented deflection or catch.
+    const depth = play.actors.find((a) => a.id === play.batter).track[0][1][1]
+    ballEnd = (play.ball.find(([, p]) => p[1] <= depth) ?? play.ball.at(-1))[0]
+    cues.push({ t: ballEnd, name: 'Hit by pitch' })
+  }
+  if (pitch && !timing) {
+    const t = pitch.swing?.[0] ?? pitch.decision
+    cues.push({ t, name: pitch.swing ? 'Swing' : 'Take' })
+  }
   if (timing) {
     cues.push({ t: timing.contact, name: 'Contact' })
-    cues.push({ t: timing.finish + 0.13, name: 'First step' })
+    if (pitch?.call !== 'Foul') cues.push({ t: timing.finish + 0.13, name: 'First step' })
   }
   for (const [i, e] of events.entries()) {
     const name = e.reachOnly ? 'Reach' : i ? 'Receive' : e.caughtInAir ? 'Catch' : 'Pickup'
@@ -21,7 +34,17 @@ export function review(play) {
   }
   return {
     timing,
+    ballEnd,
+    // Use the recorded swing window for misses. On takes keep the hitter
+    // in the load pose through the last bat sample, without a hip turn.
+    batting: timing ?? (pitch && pitchTiming(play)),
     events,
     cues: cues.filter((c) => c.t <= play.duration).sort((a, b) => a.t - b.t),
   }
+}
+
+function pitchTiming(play) {
+  const finish = play.bat.at(-1)[0]
+  const [launch, contact] = play.pitch.swing ?? [finish + 0.15, finish + 0.2]
+  return { launch, contact, finish }
 }

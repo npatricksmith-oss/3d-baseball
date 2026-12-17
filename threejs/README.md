@@ -41,6 +41,36 @@ has loaded.
   defender who plays the ball. **Receiver** follows subsequent recipients.
   The two fielding choices are disabled when their subjects are absent.
 
+## Watch an inning
+
+From `threejs/`, export a game and start Vite without regenerating the reel.
+
+```sh
+npm run export -- 1 --inning 1
+npx vite
+```
+
+The first number is the game seed, the second is the inning. Add `top` or
+`bottom` for one half, as in `npm run export -- 42 --inning 3 bottom`.
+The default is `both`. If the home team never bats in the last inning,
+only the top plays. Asking for a half that never happened gives an error.
+
+Press **Play** once. Inning mode follows every pitch, pauses briefly for
+each result and waits longer between batters. The scoreboard shows ▲ for
+the top and ▼ for the bottom, balls–strikes, outs, occupied bases, score
+and the matchup. **Replay** restarts the whole selection.
+
+Use the **Pitch** and **Batter** arrows to jump while playing or paused.
+The slider and moment buttons pause within the current pitch. Pick any
+pitch from the menu to start paused there. Run `npm run dev` to return
+to the six-play reel.
+
+The game supplies the bat and ball tracks. On ordinary pitches without a
+recorded fielding play, the viewer shows a catch at glove depth or at the
+last pitch sample if the ball stops sooner. This is a visual cue only.
+To check the export against the game log, run
+`cargo test -p bb_game --example three_replay` from `sim/`.
+
 ## Swing and first steps
 
 ![Side view of Sullivan’s swing and the transition into running at quarter speed](./sullivan.webp)

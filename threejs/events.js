@@ -52,6 +52,11 @@ function recordedEvents(play, defenders) {
     for (const touch of c.touches ?? [])
       event.touches.push({ ...touch, bag: bases[touch.base] })
     event.caughtInAir = c.caughtInAir
+    // The remaining free-flight knots go past the glove on a taken pitch.
+    if (c.receive) {
+      event.terminal = true
+      return event
+    }
     // The timeline retains every catch knot, but can skip the release tick.
     const i = ball.findIndex(([t]) => t > c.at)
     if (i >= 0 && (c.throwAt == null || ball[i][0] < c.throwAt)) {
