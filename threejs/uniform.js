@@ -1,3 +1,4 @@
+import { Color, Shape, ShapeGeometry, Vector3 } from 'three'
 import { part } from './shapes.js'
 
 export const kits = [
@@ -6,8 +7,36 @@ export const kits = [
 ]
 const ivory = '#fff9e9'
 
-// Sewn block numbers. Reverse the artwork when the batter rig is reflected.
-function number(bar, value, mirror) {
+// Gather the jersey into the belt. Each fold wraps only partway around
+// the waist, climbing diagonally toward the ribs. Keep the placket clear.
+function drape(v, theta) {
+  const side = Math.sin(theta)
+  const seam = Math.abs(side)
+  const height = v.z + 0.018 * Math.sin(3 * theta) + 0.017 * side
+  const tuck = Math.exp(-(((height - 0.16) / 0.074) ** 2))
+  const fold = 0.007 * Math.sin(108 * height) + 0.003 * Math.cos(154 * height + 2 * theta)
+  const ripple = 0.004 * Math.sin(11 * theta + 12 * v.z) * Math.sin(v.z * 6)
+  const depth = (fold * tuck + ripple) * seam
+  v.x += depth * Math.cos(theta)
+  v.y += depth * side
+}
+
+// Short shadows in the folds and at the seams remain visible when the
+// field camera is too far away for the shadow map to pick them up.
+export function cloth(color, hem, top) {
+  const dye = new Color(color)
+  return ({ z, y }) => {
+    const edge = Math.max(0, 1 - Math.abs(z - hem) / 0.052)
+    const underarm = Math.max(0, 1 - Math.abs(z - top) / 0.14)
+    return dye
+      .clone()
+      .multiplyScalar(1 - 0.27 * edge - 0.23 * underarm * Math.min(1, Math.abs(y) * 5))
+  }
+}
+
+// Flat outlined tackle twill. The strokes follow the curve of the back,
+// including on a mirrored hitter. Corners are clipped like a varsity font.
+function number(add, value, mirror, kit) {
   const cells = [
     'abcdef',
     'bc',
@@ -29,18 +58,43 @@ function number(bar, value, mirror) {
     [-1, -1],
     [-1, 0],
   ]
-  const digits = String(value).split('')
-  digits.forEach((digit, i) => {
-    const point = (j) => {
-      const [u, v] = corners[j]
-      const y = (u * 0.038 + (2 * i - digits.length + 1) * 0.057) * mirror
-      return [0.147 - 1.25 * y * y - 0.008 * v * v, y, 0.335 + 0.081 * v]
-    }
+  const digits = String(value)
+  for (const [i, digit] of [...digits].entries()) {
+    const center = (2 * i - digits.length + 1) * 0.058
     for (const key of cells[digit]) {
       const edge = edges[key.charCodeAt(0) - 97]
-      bar(ivory, point(edge[0]), point(edge[1]), 0.014)
+      const [a, b] = corners[edge[0]]
+      const [c, d] = corners[edge[1]]
+      for (const [width, offset, color] of [
+        [0.016, 0, kit.dark],
+        [0.012, 0.002, ivory],
+      ]) {
+        const y = center + (a + c) * 0.018
+        const z = 0.332 + (b + d) * 0.039
+        const w = width + Math.abs(a - c) * 0.018
+        const h = width + Math.abs(b - d) * 0.039
+        const bevel = width * 0.7
+        const shape = new Shape()
+        shape.moveTo(-w + bevel, -h)
+        shape.lineTo(w - bevel, -h)
+        shape.lineTo(w, -h + bevel)
+        shape.lineTo(w, h - bevel)
+        shape.lineTo(w - bevel, h)
+        shape.lineTo(-w + bevel, h)
+        shape.lineTo(-w, h - bevel)
+        shape.lineTo(-w, -h + bevel)
+        const patch = new ShapeGeometry(shape)
+        const vertices = patch.attributes.position
+        for (let j = 0; j < vertices.count; j++) {
+          const u = y * mirror + vertices.getX(j)
+          const v = z + vertices.getY(j)
+          vertices.setXYZ(j, 0.153 + offset - 1.33 * u * u - 0.57 * (v - 0.32) ** 2, u, v)
+        }
+        patch.computeVertexNormals()
+        add(patch, color)
+      }
     }
-  })
+  }
 }
 
 export function uniform(parent, style, kit, catcher, mirror) {
@@ -60,25 +114,39 @@ export function uniform(parent, style, kit, catcher, mirror) {
       bar(kit.pants, [-0.128, y, 0.038], [-0.124, y, 0.094], 0.011)
     }
   })
-  const body = part(parent, ({ loft, oval, seam, bar }) => {
-    loft(
-      kit.primary,
-      [
-        [0.025, 0.115, 0.156],
-        [0.092, 0.148, 0.183],
-        [0.128, 0.158, 0.196],
-        [0.154, 0.148, 0.187],
-        [0.18, 0.153, 0.191],
-        [0.231, 0.143, 0.188],
-        [0.317, 0.151, 0.205, -0.005],
-        [0.405, 0.157, 0.232, -0.014],
-        [0.46, 0.145, 0.245, -0.01],
-        [0.514, 0.124, 0.226],
-        [0.549, 0.104, 0.172],
-        [0.565, 0.085, 0.105],
-      ],
-      24,
-    )
+  const body = part(parent, ({ loft, oval, seam, add }) => {
+    const shirt = [
+      [0.025, 0.115, 0.156],
+      [0.092, 0.148, 0.183],
+      [0.106, 0.156, 0.19],
+      [0.118, 0.159, 0.192],
+      [0.128, 0.158, 0.191],
+      [0.141, 0.152, 0.186],
+      [0.154, 0.148, 0.187],
+      [0.167, 0.15, 0.186],
+      [0.18, 0.153, 0.189],
+      [0.195, 0.15, 0.189],
+      [0.212, 0.146, 0.188],
+      [0.231, 0.143, 0.188],
+      [0.27, 0.146, 0.195, -0.002],
+      [0.317, 0.151, 0.205, -0.005],
+      [0.405, 0.157, 0.232, -0.014],
+      [0.46, 0.145, 0.245, -0.01],
+      [0.514, 0.124, 0.226],
+      [0.549, 0.104, 0.172],
+      [0.565, 0.085, 0.105],
+    ]
+    loft(cloth(kit.primary, 0.081, 0.37), shirt, 48, drape)
+    // Place piping on the actual folds, not on a straight line through them.
+    for (const side of [-1, 1]) {
+      const panel = shirt.slice(1, -2).map(([z, depth, width, x = 0]) => {
+        const theta = side * (Math.PI / 2 + 0.33 + 0.24 * Math.sin(6 * z))
+        const v = new Vector3(x + depth * Math.cos(theta), width * Math.sin(theta), z)
+        drape(v, theta)
+        return v.toArray()
+      })
+      seam(kit.trim, 0.003, panel)
+    }
     loft(kit.dark, [
       [0.529, 0.112, 0.132],
       [0.573, 0.085, 0.101],
@@ -117,7 +185,7 @@ export function uniform(parent, style, kit, catcher, mirror) {
       true,
     )
     oval(kit.trim, -0.155, -0.103, 0.383, 0.012, 0.019, 0.022)
-    number(bar, style.number, mirror)
+    number(add, style.number, mirror, kit)
     if (!catcher) return
     for (const s of [-1, 1]) {
       seam(kit.dark, 0.032, [

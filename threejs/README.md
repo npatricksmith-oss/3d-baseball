@@ -168,3 +168,7 @@ brow and beard profiles. A soft tint under the curved bill keeps the eyes
 readable even when the camera switches to a wide shot. Helmet highlights
 are sharper than the highlights on cloth. Try **Batter close-up** on plays
 9, 13 and 31, then reverse the slider to compare the same players again.
+
+The two uniforms have contoured sleeves, folds gathered above the belt,
+piping that follows those folds and outlined numbers on the back. Build,
+sleeve length and sock height follow the same player through a play.

@@ -1,7 +1,7 @@
 import { Group, Matrix4, Vector3 as V } from 'three'
 import { across } from './motion.js'
 import { profile } from './profiles.js'
-import { kits, uniform } from './uniform.js'
+import { cloth, kits, uniform } from './uniform.js'
 import { part } from './shapes.js'
 import { headModel } from './head.js'
 import { fist, mitt } from './hands.js'
@@ -22,13 +22,15 @@ function align(mesh, from, to, angle, length, width = 1) {
 
 function legModel(rig, style, kit, side, catcher) {
   const thigh = part(rig, ({ loft, oval, seam }) => {
-    loft(kit.pants, [
+    loft(cloth(kit.pants, 0.065, 0.49), [
       [-0.026, 0.073, 0.073],
       [0.055, 0.089, 0.081],
-      [0.09, 0.086, 0.083],
+      [0.078, 0.084, 0.079, 0.004],
+      [0.097, 0.09, 0.084, -0.003],
+      [0.112, 0.089, 0.081],
       [0.148, 0.102, 0.089],
-      [0.281, 0.117, 0.098, -0.008],
-      [0.373, 0.121, 0.102],
+      [0.281, 0.109, 0.094, -0.008],
+      [0.373, 0.114, 0.098],
       [0.455, 0.104, 0.099],
     ])
     oval(kit.pants, 0, 0, 0, 0.088, 0.082, 0.087)
@@ -103,8 +105,8 @@ function legModel(rig, style, kit, side, catcher) {
     }
   })
   return ({ hip, knee, ankle, toe, heel }) => {
-    align(thigh, knee, hip, toe, 0.45, style.build)
-    align(shin, ankle, knee, toe, 0.45, style.build)
+    align(thigh, knee, hip, toe, 0.45, style.build * 0.96)
+    align(shin, ankle, knee, toe, 0.45, style.build * 0.96)
     shoe.position.copy(ankle)
     shoe.rotation.set(0, -heel, -toe, 'ZYX')
   }
@@ -121,12 +123,16 @@ function armModel(rig, style, kit, side, hitter, catcher, gloved) {
       [0.28, 0.071, 0.065],
     ])
     oval(under, 0, 0, 0, 0.058, 0.059, 0.06)
-    loft(kit.primary, [
+    loft(cloth(kit.primary, 0.11, 0.22), [
       [0.109, 0.084, 0.083],
-      [0.17, 0.089, 0.086],
+      [0.151, 0.089, 0.086],
+      [0.162, 0.085, 0.082],
+      [0.177, 0.088, 0.084, 0.003],
       [0.208, 0.085, 0.081],
-      [0.287, 0.102, 0.095],
-      [0.34, 0.096, 0.092],
+      [0.241, 0.088, 0.084, -0.003],
+      [0.252, 0.085, 0.082],
+      [0.287, 0.092, 0.089],
+      [0.336, 0.088, 0.082],
     ])
     loft(kit.trim, [
       [0.116, 0.086, 0.085],
@@ -136,7 +142,7 @@ function armModel(rig, style, kit, side, hitter, catcher, gloved) {
       [0.137, 0.088, 0.086],
       [0.146, 0.089, 0.087],
     ])
-    oval(kit.primary, 0, 0, 0.331, 0.099, 0.097, 0.096)
+    oval(kit.primary, 0, 0, 0.325, 0.091, 0.088, 0.087)
   })
   const fore = part(rig, ({ loft }) => {
     loft(under, [
@@ -160,8 +166,8 @@ function armModel(rig, style, kit, side, hitter, catcher, gloved) {
   })
   const hand = gloved ? mitt(rig, catcher, style.team) : fist(rig, style, kit, hitter, side)
   return (p, arm) => {
-    align(upper, arm.elbow, arm.shoulder, p.chest, 0.34, style.build)
-    align(fore, arm.hand, arm.elbow, p.chest, 0.34, style.build)
+    align(upper, arm.elbow, arm.shoulder, p.chest, 0.34, style.build * 0.92)
+    align(fore, arm.hand, arm.elbow, p.chest, 0.34, style.build * 0.92)
     if (gloved) hand(p, arm)
     else hand(arm)
   }
@@ -192,7 +198,7 @@ export function playerRig(world, actor, mirror, gloveArm) {
     if (!p) return
     waist.position.copy(p.pelvis)
     waist.rotation.z = -p.hips
-    waist.scale.set(style.build, style.build, 1)
+    waist.scale.set(style.build, style.build * 0.96, 1)
     align(body, p.pelvis, p.neck, p.chest, 0.52, style.build)
     align(collar, p.neck, head(p, t), p.head, 0.2, Math.sqrt(style.build))
     legs.forEach((move, i) => move(p.legs[i]))
