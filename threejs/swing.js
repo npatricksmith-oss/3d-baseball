@@ -31,7 +31,7 @@ export function swingTiming(play) {
 
 // Project a bend direction onto the plane normal to the limb. Soften the
 // last few cm of extension to avoid locking the elbow at maximum reach.
-function joint(a, b, pole, length) {
+export function joint(a, b, pole, length) {
   const axis = b.clone().sub(a)
   const half = axis.length() / 2
   axis.normalize()
@@ -86,6 +86,8 @@ export function swingPose(play, actor, t, { launch, contact, finish }) {
     heading - 0.2 * Math.sin(step) * pace,
     exit,
   )
+  // Drive low out of the box, then rise as the first strides lengthen.
+  const drive = ease(t, contact + .085, finish + .16) * (1 - ease(t, finish + .22, finish + .85))
   const pelvis = root
     .clone()
     .add(
@@ -95,7 +97,7 @@ export function swingPose(play, actor, t, { launch, contact, finish }) {
           0.22 * stride -
           0.065 * ease(t, contact + 0.03, contact + 0.16)) *
           (1 - exit),
-        0.91 -
+        0.91 - .088 * drive -
           0.08 * load +
           0.035 * stride +
           0.045 * rise +
@@ -110,6 +112,8 @@ export function swingPose(play, actor, t, { launch, contact, finish }) {
       exit,
     ),
   )
+  neck.addScaledVector(forward(heading), .16 * drive)
+  neck.z -= .065 * drive
   const bat = batAt(play.bat, Math.min(t, finish))
   const legs = [],
     arms = []
@@ -207,6 +211,6 @@ export function swingPose(play, actor, t, { launch, contact, finish }) {
     chest,
     legs,
     arms,
-    head: MathUtils.lerp(1.32 + 0.28 * turn + 0.24 * rise, heading, exit),
+    head: MathUtils.lerp(1.32 + 0.28 * turn + 0.24 * rise, heading, ease(t, finish + .04, finish + .38)),
   }
 }
