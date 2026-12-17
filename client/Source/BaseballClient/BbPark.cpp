@@ -1,4 +1,5 @@
 #include "BbPark.h"
+#include "BbFence.h"
 #include "BbFrame.h"
 #include "BbHud.h"
 #include "Algo/Reverse.h"
@@ -89,20 +90,17 @@ namespace
 	const double PitWall = 0.5;               // its walls, and the lip along the field's edge
 	const double RoofThick = 0.12;
 	// The field's walls are this thick, their faces where the sim has the boundary.
-	const double WallThick = 0.3;
+	using BbFence::WallThick;
 	// Behind the fence: the batter's eye either side of dead centre, and a bullpen in each
 	// alley, by the fence's bearing from home (degrees from centre field).
 	const double EyeHalfDeg = 8.0, EyeHigh = 11.0, EyeBack = 1.5;
 	const double PenFromDeg = EyeHalfDeg, PenToDeg = 22.0;
-	const double PenDeep = 7.0;               // from the fence back to the pen's own wall
+	using BbFence::PenDeep;                   // from the fence back to the pen's own wall
 	const double PenLane[2] = { 2.0, 5.0 };   // the two mounds, this far behind the fence
 	const double PenPitch = 60.5 * FT, PenMoundR = 2.2, PenPlateR = 1.6;
 	// Foul poles and their screens.
 	const double PoleHigh = 12.0, PoleScreen = 0.8;
-	double PoleScreenBottom(const BbWallPiece& Fence)
-	{
-		return Fence.top_m + 0.6;
-	}
+	using BbFence::PoleScreenBottom;
 
 	// The distance figures on the fence.
 	const double MarkW = 2.4, MarkH = 1.3, MarkZ = 1.2;
@@ -1029,16 +1027,17 @@ void ABbPark::BuildOutfield()
 		else if (G.Behind[I] == FBbGround::Pen)
 		{
 			const double Back = PenDeep + WallThick * 0.5;
-			Panel(A + Out * Back - Along * 0.2, B + Out * Back + Along * 0.2, WallThick, 0.0, P.top_m, BbLook::WallPad);
+			const double Top = BbFence::PenWallTop(P);
+			Panel(A + Out * Back - Along * 0.2, B + Out * Back + Along * 0.2, WallThick, 0.0, Top, BbLook::WallPad);
 			Panel(A + Out * (PenDeep - 0.5) + Along * 0.2, B + Out * (PenDeep - 0.5) - Along * 0.2, 0.4, 0.0, 0.45, BbLook::Bench);
 			// Its ends: where the pieces either side have no pen.
 			if (G.Behind[(I + N - 1) % N] != FBbGround::Pen)
 			{
-				Panel(A + Out * WallThick, A + Out * PenDeep, WallThick, 0.0, P.top_m, BbLook::WallPad);
+				Panel(A + Out * WallThick, A + Out * PenDeep, WallThick, 0.0, Top, BbLook::WallPad);
 			}
 			if (G.Behind[(I + 1) % N] != FBbGround::Pen)
 			{
-				Panel(B + Out * WallThick, B + Out * PenDeep, WallThick, 0.0, P.top_m, BbLook::WallPad);
+				Panel(B + Out * WallThick, B + Out * PenDeep, WallThick, 0.0, Top, BbLook::WallPad);
 			}
 		}
 	}
@@ -1435,7 +1434,7 @@ double FBbGround::BeyondFence(double X, double Y) const
 	}
 	if (Behind[Piece] == Pen)
 	{
-		return Out < PenDeep ? 0.0 : Out < PenDeep + WallThick ? Desc.wall[Piece].top_m : LandZ;
+		return BbFence::PenLanding(Desc.wall[Piece], Out, LandZ);
 	}
 	const bool bLeft = Desc.wall[Piece].from[0] + Desc.wall[(Piece + 1) % N].from[0] < 0.0;
 	const double In = Out - OutWalk;
