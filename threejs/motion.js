@@ -1,0 +1,95 @@
+import { Vector3 as V, MathUtils } from 'three'
+
+// Replay space is Z-up. Facing zero looks down -X and turns towards +Y.
+export const { smoothstep: ease, lerp, clamp } = MathUtils
+export const forward = (a) => new V(-Math.cos(a), Math.sin(a), 0)
+export const across = (a) => new V(Math.sin(a), Math.cos(a), 0)
+export const angle = (v) => Math.atan2(v.y, -v.x)
+export const turn = (a, b, u) => a + Math.atan2(Math.sin(b - a), Math.cos(b - a)) * u
+export const point = (base, heading, side, distance, height) =>
+  base
+    .clone()
+    .addScaledVector(across(heading), side)
+    .addScaledVector(forward(heading), distance)
+    .setZ(base.z + height)
+
+// Cubic keys for a wrist passing through a fixed release point. Using the
+// neighbouring key times keeps velocity continuous across uneven spacing.
+export function path(t, keys) {
+  const i = keys.findIndex(([at]) => t < at)
+  if (i < 0) return keys.at(-1)[1].clone()
+  if (i === 0) return keys[0][1].clone()
+  const [t0, p0] = keys[Math.max(0, i - 2)]
+  const [t1, p1] = keys[i - 1]
+  const [t2, p2] = keys[i]
+  const [t3, p3] = keys[Math.min(i + 1, keys.length - 1)]
+  const dt = t2 - t1
+  const u = (t - t1) / dt
+  return p1
+    .clone()
+    .lerp(p2, u * u * (3 - 2 * u))
+    .addScaledVector(p2.clone().sub(p0), (dt * u * (1 - u) ** 2) / (t2 - t0))
+    .addScaledVector(p3.clone().sub(p1), (dt * u * u * (u - 1)) / (t3 - t1))
+}
+
+// Project a bend direction onto the plane normal to the limb. Soften the
+// last few cm of extension to avoid locking the elbow at maximum reach.
+export function joint(a, b, pole, length) {
+  const axis = b.clone().sub(a)
+  const half = axis.length() / 2
+  axis.normalize()
+  // When the hand folds back to the shoulder the axis is ill-defined.
+  // Fade out the projection there to keep the elbow on the outside.
+  pole.addScaledVector(axis, -pole.dot(axis) * ease(half, 0.07, 0.223)).normalize()
+  const bend = Math.sqrt(Math.max(0.0016, length ** 2 - half ** 2))
+  return a.clone().lerp(b, 0.5).addScaledVector(pole, bend)
+}
+
+// Unwrap each change of direction once, then spread it over the steps
+// around that knot. At a stop the last heading survives even when two
+// adjacent positions coincide. The immutable track is the only cache key.
+const courses = new WeakMap()
+
+export function course(track, t) {
+  if (!courses.has(track)) {
+    const keys = []
+    for (let i = 1; i < track.length; i++) {
+      const [start, a] = track[i - 1]
+      const [end, b] = track[i]
+      const dx = b[0] - a[0],
+        dy = b[1] - a[1]
+      if (end <= start || Math.hypot(dx, dy) < 0.12 * (end - start)) continue
+      const prev = keys.at(-1)?.heading ?? Math.atan2(dy, -dx)
+      const heading = turn(prev, Math.atan2(dy, -dx), 1)
+      if (!keys.length || Math.abs(heading - prev) > 0.0001)
+        keys.push({ start, heading, change: heading - prev })
+    }
+    courses.set(track, keys)
+  }
+  const keys = courses.get(track)
+  if (!keys.length) return null
+  let heading = keys[0].heading
+  for (let i = 1; i < keys.length && keys[i].start < t + 0.2; i++) {
+    const { start, change } = keys[i]
+    heading += change * ease(t, start - 0.2, start + 0.2)
+  }
+  return { heading, start: keys[0].start, first: keys[0].heading }
+}
+
+// The recorded roots are on the playing plane. A cleat landing on one
+// of the three raised, 45-degree bags needs another 9 cm of clearance.
+// The two corner bases are symmetric, including in reflected batter space.
+export function fitToBase(leg, base) {
+  const { hip, ankle, knee, toe } = leg
+  if (ankle.z >= 0.23) return
+  const { x, y } = ankle.clone().addScaledVector(forward(toe), 0.048)
+  const d = base / Math.SQRT2
+  const distance =
+    Math.min(Math.abs(Math.abs(x) - d) + Math.abs(y - d), Math.abs(x) + Math.abs(y - 2 * d)) /
+    Math.SQRT2
+  if (distance >= 0.33) return
+  const length = (knee.distanceTo(hip) + knee.distanceTo(ankle)) / 2
+  const bend = knee.clone().sub(hip.clone().lerp(ankle, 0.5))
+  ankle.z += 0.09 * (1 - ease(distance, 0.229, 0.33)) * (1 - ease(ankle.z, 0.092, 0.23))
+  leg.knee = joint(hip, ankle, bend, length)
+}
