@@ -944,6 +944,7 @@ private:
 	 *  at HrDownAt (sim frame, m): it lies there (gone from sight if that is the batter's eye,
 	 *  a wall) and the camera holds on the spot. */
 	bool bHrDown = false;
+	bool bHrHidden = false;
 	float HrDownAt[3] = { 0.f, 0.f, 0.f };
 	/** The play time of the cut to the trot; below 0 until the ball has cleared the wall. It
 	 *  is dead_s + HrLingerS, or dead_s itself when the ball's track stops there: a play saved

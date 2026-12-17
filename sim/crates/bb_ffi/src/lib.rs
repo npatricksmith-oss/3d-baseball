@@ -27,7 +27,7 @@ pub extern "C" fn bb_game_create(seed: u64) -> *mut BbGame {
 #[unsafe(no_mangle)]
 pub extern "C" fn bb_game_create_weather(seed: u64, weather_seed: u64, park: u16, day: u16) -> *mut BbGame {
     let weather = bb_game::weather::Conditions::seeded(weather_seed, park, day);
-    let game = Game::with_weather(seed, true, &Default::default(), weather);
+    let game = Game::with_park(seed, true, &Default::default(), weather, park);
     Box::into_raw(Box::new(BbGame { game: Some(game) }))
 }
 
@@ -285,8 +285,8 @@ pub struct BbDive {
 
 /// The C ABI's version, `BB_ABI_VERSION` in `bb_ffi.h`: raised whenever a struct the client
 /// reads changes its layout, so a client built against another version can refuse the library
-/// (Q39 review P3-5). 2: `BbDive` gained a runner's dive back (2026-11-23).
-pub const BB_ABI_VERSION: u32 = 2;
+/// (Q39 review P3-5). 3 adds BbParkInfo to BbPark (2026-12-17).
+pub const BB_ABI_VERSION: u32 = 3;
 
 /// The C ABI's version (`BB_ABI_VERSION`).
 #[unsafe(no_mangle)]
@@ -886,7 +886,8 @@ pub const BB_PARK_FENCE_PIECES: usize = 64;
 pub struct BbWallPiece {
     /// Where the piece starts (sim frame, m).
     pub from: [f32; 2],
-    /// Height of its top above the field, m: 0 at a dugout's opening.
+    /// Height at the midpoint, m (0 at a dugout). For the full fence profile
+    /// interpolate BbParkInfo::fence_heights_m by bearing as in Field::fence_height_at.
     pub top_m: f32,
     /// 0 outfield fence, 1 backstop, 2 side wall (parallel to a foul line), 3 the stands
     /// closing in to a foul pole, 4 a dugout's opening in the side wall.
@@ -916,12 +917,54 @@ pub struct BbPark {
     /// plate (OBR 2.01(a)). Inside it the infield grass, mound, home circle, base cuts and base
     /// paths follow OBR Appendix 1 Diagram 1 (`bb_physics::ground::Field::surface_at`).
     pub dirt_radius_m: f32,
-    /// Heights, m: the outfield fence, the stands' wall in foul ground, the screen over the
+    /// Heights, m: the tallest point on the outfield fence, the stands' wall in foul ground, the screen over the
     /// walls behind home, and a dugout's roof (a ball under it goes into the dugout).
     pub fence_height_m: f32,
     pub foul_wall_height_m: f32,
     pub backstop_height_m: f32,
     pub dugout_roof_m: f32,
+    pub info: BbParkInfo,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct BbParkInfo {
+    pub index: u16,
+    pub elevation_ft: i16,
+    pub name: [u8; BB_NAME_LEN],
+    pub scoreboard_name: [u8; 16],
+    pub wall_rgb: u32,
+    pub seat_rgb: u32,
+    pub accent_rgb: u32,
+    pub fence_heights_m: [f32; 3],
+}
+
+fn park_info(index: u16) -> BbParkInfo {
+    let p = bb_game::park::get(index);
+    let [wall_rgb, seat_rgb, accent_rgb] = p.colors;
+    let mut scoreboard_name = [0; 16];
+    scoreboard_name[..p.scoreboard.len()].copy_from_slice(p.scoreboard.as_bytes());
+    BbParkInfo {
+        index: p.index, elevation_ft: p.elevation_ft, name: name_field(p.name),
+        scoreboard_name, wall_rgb, seat_rgb, accent_rgb,
+        fence_heights_m: p.field.fence_heights.map(|h| h as f32),
+    }
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn bb_park_count() -> u16 {
+    bb_game::park::COUNT
+}
+
+/// # Safety
+/// A non-null output must point to writable storage for one BbParkInfo.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn bb_park_info(index: u16, out: *mut BbParkInfo) -> i32 {
+    if out.is_null() || (index >= bb_park_count() && index != bb_game::park::REFERENCE) {
+        return -1;
+    }
+    unsafe { *out = park_info(index) };
+    1
 }
 
 /// The ground point `s` along a foul line and `c` off it into foul ground, on the first-base
@@ -931,7 +974,8 @@ fn line_point(side: f64, s: f64, c: f64) -> [f64; 2] {
     [side * (s + c) * r, (s - c) * r]
 }
 
-fn park_of(f: &bb_physics::ground::Field) -> BbPark {
+fn park_of(game: &Game) -> BbPark {
+    let f = game.field();
     let mut wall = [BbWallPiece::default(); BB_PARK_MAX_WALL];
     let mut n = 0;
     let mut put = |p: [f64; 2], top: f64, kind: u8| {
@@ -949,7 +993,12 @@ fn park_of(f: &bb_physics::ground::Field) -> BbPark {
             let r = f.fence_at(th);
             [r * th.sin(), r * th.cos()]
         };
-        put(p, f.wall_height, 0);
+        // Use the actual chord midpoint. On an asymmetric fence its bearing
+        // differs slightly from the mean bearing of the two endpoints.
+        let next = core::f64::consts::FRAC_PI_2 * ((i + 1) as f64 / BB_PARK_FENCE_PIECES as f64 - 0.5);
+        let d = f.fence_at(next);
+        let angle = (p[0] + d * next.sin()).atan2(p[1] + d * next.cos());
+        put(p, f.fence_height_at(angle), 0);
     }
     // Where a side wall meets the backstop, as a distance along the line (behind home).
     let corner_s = f.foul_clear_m - f.backstop_m * core::f64::consts::SQRT_2;
@@ -972,13 +1021,14 @@ fn park_of(f: &bb_physics::ground::Field) -> BbPark {
         [p.x as f32, p.y as f32]
     };
     BbPark {
+        info: park_info(game.park_index()),
         n_wall: n as u32,
         wall,
         poles: [xy(poles[0]), xy(poles[1])],
         bases: [base(1), base(2), base(3)],
         rubber_m: bb_physics::pitch::RUBBER_Y as f32,
         dirt_radius_m: f.dirt_radius as f32,
-        fence_height_m: f.wall_height as f32,
+        fence_height_m: f.tallest_fence() as f32,
         foul_wall_height_m: f.foul_wall_height as f32,
         backstop_height_m: f.backstop_height as f32,
         dugout_roof_m: f.dugout_roof_m as f32,
@@ -996,7 +1046,7 @@ pub unsafe extern "C" fn bb_game_park(g: *const BbGame, out: *mut BbPark) -> i32
         return -1;
     }
     let Some(game) = unsafe { &*g }.game.as_ref() else { return -1 };
-    unsafe { *out = park_of(game.field()) };
+    unsafe { *out = park_of(game) };
     1
 }
 
@@ -1745,15 +1795,92 @@ mod tests {
     /// it is there, and the loop closes around the field with the field on its right.
     #[test]
     fn the_exported_park_is_the_one_the_physics_uses() {
-        use bb_physics::ground::{Field, WallKind};
-        let g = bb_game_create(11);
+        assert_eq!(bb_park_count(), 30);
+        let mut info: BbParkInfo = unsafe { std::mem::zeroed() };
+        assert_eq!(unsafe { bb_park_info(bb_park_count(), &mut info) }, -1);
+        assert_eq!(unsafe { bb_park_info(0, std::ptr::null_mut()) }, -1);
+
+        let plain = bb_game_create(11);
+        let mut park: BbPark = unsafe { std::mem::zeroed() };
+        assert_eq!(unsafe { bb_game_park(plain, &mut park) }, 1);
+        assert_eq!(park.info, park_info(bb_game::park::REFERENCE));
+        unsafe { bb_game_free(plain) };
+        for index in (0..bb_park_count()).chain([bb_game::park::REFERENCE]) {
+            check_park(index);
+        }
+    }
+
+    #[test]
+    fn boston_home_run_clears_the_local_fence_near_the_left_pole() {
+        use bb_physics::ground::{Field, WallContact, WallKind, wall_contact};
+        let field = bb_game::park::get(0).field;
+        let angle = (-43.65_f64).to_radians();
+        let ball = bb_physics::BallParams::default();
+        let mut state = bb_physics::BallState::default();
+        state.r.x = field.fence_at(angle) * angle.sin();
+        state.r.y = field.fence_at(angle) * angle.cos();
+        state.r.z = field.fence_height_at(angle) + ball.radius + 0.001;
+        let (contact, wall) = wall_contact(&field, state, &ball);
+        assert_eq!(wall.kind, WallKind::Fence);
+        assert!(wall.dist.abs() < 1e-8 && matches!(contact, WallContact::Out));
+        assert!(Field::fair_in_air(state.r.x, state.r.y, ball.radius));
+
+        let [left, centre, _] = park_info(0).fence_heights_m.map(f64::from);
+        let top = centre + (left - centre) * (43.65_f64 / 45.0).powi(2);
+        assert!((top - field.wall_top(&wall)).abs() < 1e-6);
+        assert!(state.r.z - ball.radius > top);
+    }
+
+    #[test]
+    fn saved_timelines_still_sample() {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../saved-plays");
+        let mut count = 0;
+        for entry in std::fs::read_dir(dir).unwrap() {
+            let path = entry.unwrap().path();
+            if !path.extension().is_some_and(|s| s == "timeline") {
+                continue;
+            }
+            let data = std::fs::read(&path).unwrap();
+            let mut info = unsafe { std::mem::zeroed() };
+            assert_eq!(unsafe { bb_timeline_info(data.as_ptr(), data.len(), &mut info) }, 1, "{path:?}");
+            assert!(info.duration_s > 0. && info.duration_s <= 120.);
+            for i in 0..=20 {
+                let mut frame = BbFrame::default();
+                let t = info.duration_s * (i as f32 / 20.);
+                assert_eq!(unsafe { bb_timeline_sample(data.as_ptr(), data.len(), t, &mut frame) }, 1, "{path:?}");
+                assert!(frame.ball.iter().all(|v| v.is_finite()) && frame.n_actors > 0);
+                assert!(frame.actors[..frame.n_actors as usize].iter().all(|a| a.pos.iter().all(|v| v.is_finite())));
+            }
+            count += 1;
+        }
+        assert!(count > 0);
+    }
+
+    fn check_park(index: u16) {
+        use bb_physics::ground::WallKind;
+        let g = bb_game_create_weather(11, 3, index, 40);
         let before = unsafe { &*g }.game.as_ref().unwrap().log_through(u32::MAX);
         let mut park: BbPark = unsafe { std::mem::zeroed() };
         assert_eq!(unsafe { bb_game_park(g, &mut park) }, 1);
         assert_eq!(unsafe { bb_game_park(std::ptr::null(), &mut park) }, -1);
         assert_eq!(unsafe { bb_game_park(g, std::ptr::null_mut()) }, -1);
         assert_eq!(unsafe { &*g }.game.as_ref().unwrap().log_through(u32::MAX), before, "reading the park changed the game");
-        let f = Field::default();
+        let site = bb_game::park::get(index);
+        let mut info = unsafe { std::mem::zeroed() };
+        assert_eq!(unsafe { bb_park_info(index, &mut info) }, 1);
+        assert_eq!(park.info, info);
+        assert_eq!(info.index, index);
+        assert_eq!(text(&info.name), site.name);
+        assert_eq!(text(&info.scoreboard_name), site.scoreboard);
+        assert_eq!(info.elevation_ft, site.elevation_ft);
+        assert_eq!([info.wall_rgb, info.seat_rgb, info.accent_rgb], site.colors);
+        let view = bb_schema::log::read(&before).unwrap();
+        let config = view.header.config().unwrap().park().unwrap();
+        let club = (index != bb_game::park::REFERENCE).then_some(index);
+        assert_eq!(config.name(), club.map(|_| site.name));
+        assert_eq!(bb_stats::GameWeather::read(view.header).unwrap().park_index, club);
+        let f = site.field;
+        assert_eq!(info.fence_heights_m, f.fence_heights.map(|v| v as f32));
         let n = park.n_wall as usize;
         assert!(n > BB_PARK_FENCE_PIECES && n <= BB_PARK_MAX_WALL);
         let mut turned = 0.0;
@@ -1778,8 +1905,8 @@ mod tests {
             let w = f.ball_clearance(mx + rx * step, my + ry * step, 0.0);
             // A fence chord sags inside the curve by under 3 cm (checked below), and the
             // physics measures the fence along the ray from home, which near a pole crosses
-            // the fence up to 29° off square: up to 1.14 times the square distance.
-            let (sag, slant) = if a.kind == 0 { (0.03, 1.14) } else { (1e-4, 1.0) };
+            // the fence up to 40° off square: up to 1.31 times the square distance.
+            let (sag, slant) = if a.kind == 0 { (0.03, 1.31) } else { (1e-4, 1.0) };
             assert!(w.dist > step - 1e-3 && w.dist < step * slant + sag + 1e-3, "piece {i} (kind {}): {:.4} m inside, stepped {step}", a.kind, w.dist);
             let out = f.ball_clearance(mx - rx * (step + sag), my - ry * (step + sag), 0.0);
             assert!(out.dist < 0.0, "piece {i}: a step to its left is still in the field");
@@ -1791,7 +1918,8 @@ mod tests {
                 WallKind::Taper => 3,
             };
             assert_eq!(a.kind, kind, "piece {i} at ({mx:.2}, {my:.2})");
-            assert!((a.top_m as f64 - f.wall_top(&w)).abs() < 1e-6, "piece {i}: top {} against the physics' {}", a.top_m, f.wall_top(&w));
+            let w = f.ball_clearance(mx, my, 0.0);
+            assert!((a.top_m as f64 - f.wall_top(&w)).abs() < 3e-6, "piece {i}: top {} against the physics' {}", a.top_m, f.wall_top(&w));
             // Clockwise all the way round: the turn at each corner sums to one full turn.
             let c = park.wall[(i + 2) % n];
             let (ux, uy, vx, vy) = (bx - ax, by - ay, c.from[0] as f64 - bx, c.from[1] as f64 - by);
@@ -1822,7 +1950,7 @@ mod tests {
         }
         for (pole, side) in park.poles.iter().zip([-1.0, 1.0]) {
             let (x, y) = (pole[0] as f64, pole[1] as f64);
-            assert!((x - side * y).abs() < 1e-4 && (x.hypot(y) - 330.0 * 0.3048).abs() < 1e-4, "pole at ({x}, {y})");
+            assert!((x - side * y).abs() < 1e-4 && (x.hypot(y) - f.fence_at(x.atan2(y))).abs() < 1e-4, "pole at ({x}, {y})");
         }
         assert_eq!(park.poles[0], park.wall[0].from);
         assert_eq!(park.poles[1], park.wall[BB_PARK_FENCE_PIECES].from);
@@ -1830,7 +1958,7 @@ mod tests {
         let edge = bb_physics::ground::PLATE_CENTER_M + park.dirt_radius_m as f64;
         assert_eq!(f.surface_at(0.0, edge - 0.01), bb_physics::ground::DIRT);
         assert_eq!(f.surface_at(0.0, edge + 0.01), bb_physics::ground::GRASS);
-        assert_eq!((park.fence_height_m, park.foul_wall_height_m, park.backstop_height_m, park.dugout_roof_m), (f.wall_height as f32, f.foul_wall_height as f32, f.backstop_height as f32, f.dugout_roof_m as f32));
+        assert_eq!((park.fence_height_m, park.foul_wall_height_m, park.backstop_height_m, park.dugout_roof_m), (f.tallest_fence() as f32, f.foul_wall_height as f32, f.backstop_height as f32, f.dugout_roof_m as f32));
         unsafe { bb_game_free(g) };
     }
 

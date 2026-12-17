@@ -228,7 +228,11 @@ fn box_view(b: &bb_stats::BoxScore) -> Value {
         "humidityPct":w.humidity_pct, "elevationFt":w.elevation_ft, "rain":w.rain,
         "airDensityKgM3":w.density_mg_m3 as f64 / 1e6
     }));
-    json!({"schema":1,"sides":sides,"weather":weather})
+    let mut view = json!({"schema":1,"sides":sides,"weather":weather});
+    if let Some(index) = b.weather.and_then(|w| w.park_index) {
+        view["park"] = json!({"index": index, "name": bb_game::park::get(index).name});
+    }
+    view
 }
 
 // Panic containment for malformed save data; no Rust unwinding across the C boundary.
@@ -400,6 +404,8 @@ mod tests {
             assert_eq!(bb_league_box(handle, g.game_id, &mut bytes, &mut n), 1);
             let b = take(bytes, n);
             let w = g.weather.unwrap();
+            assert_eq!(b["park"]["index"], g.home);
+            assert_eq!(b["park"]["name"], bb_game::park::get(g.home).name);
             assert_eq!(b["weather"]["windMph"], w.wind_mph);
             assert_eq!(b["weather"]["temperatureF"], w.temp_f);
             assert_eq!(b["weather"]["rain"], w.rain);

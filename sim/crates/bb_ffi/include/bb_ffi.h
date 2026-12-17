@@ -12,8 +12,8 @@ typedef struct BbGame BbGame;
 
 /* The ABI's version: raised whenever a struct below changes its layout. A client compares
  * bb_abi_version() with the BB_ABI_VERSION it was compiled with and refuses a mismatch (an
- * older library lacks the function). 2 (2026-11-23): BbDive gained a runner's dive back. */
-#define BB_ABI_VERSION 2
+ * older library lacks the function). 3 (2026-12-17): BbPark gained BbParkInfo. */
+#define BB_ABI_VERSION 3
 uint32_t bb_abi_version(void);
 
 /* B9 read-only snapshot. Call off the UI thread. Path is NUL-terminated UTF-8;
@@ -43,7 +43,7 @@ void bb_league_close(BbLeague *league);
 
 /* New AI-vs-AI game with average players. */
 BbGame *bb_game_create(uint64_t seed);
-/* Exhibition weather for the zero-based league park and season day (from 1). */
+/* Exhibition field and weather for the zero-based league park (255 for reference) and season day (from 1). */
 BbGame *bb_game_create_weather(uint64_t seed, uint64_t weather_seed, uint16_t park, uint16_t day);
 /* Mean wind points toward 0 degrees in centre, 90 in right. Available before play. */
 typedef struct {
@@ -194,20 +194,35 @@ int32_t bb_game_box_score(const BbGame *g, uint32_t through_plays, BbBoxScore *o
  * curve is cut into chords whose ends are on it. Sim frame, metres. */
 typedef struct {
   float from[2];
-  float top_m;  /* height of the piece's top above the field; 0 at a dugout's opening */
+  float top_m;  /* midpoint height above the field; 0 at a dugout's opening */
   uint8_t kind; /* 0 outfield fence, 1 backstop, 2 side wall, 3 stands closing in to a pole, 4 dugout opening */
   uint8_t _pad[3];
 } BbWallPiece;
 #define BB_PARK_MAX_WALL 96
+#define BB_PARK_REFERENCE 255
+typedef struct {
+  uint16_t index;
+  int16_t elevation_ft;
+  char name[BB_NAME_LEN], scoreboard_name[16]; /* NUL-terminated ASCII */
+  uint32_t wall_rgb, seat_rgb, accent_rgb; /* 0xRRGGBB, sRGB */
+  /* Left pole, centre, right pole. At bearing a degrees from centre, draw
+   * centre + (pole on that side - centre) * (a / 45)^2. */
+  float fence_heights_m[3];
+} BbParkInfo;
+/* Count excludes the reference park. Info accepts 0..count-1 or BB_PARK_REFERENCE.
+ * Returns 1 on success, -1 for invalid index or null output. */
+uint16_t bb_park_count(void);
+int32_t bb_park_info(uint16_t index, BbParkInfo *out);
 typedef struct {
   uint32_t n_wall; BbWallPiece wall[BB_PARK_MAX_WALL];
   float poles[2][2];   /* the foot of each foul pole: left field, right field */
   float bases[3][2];   /* first, second, third: the corner of the infield square each marks */
   float rubber_m;      /* front edge of the pitcher's rubber, from the rear point of home along +Y */
   float dirt_radius_m; /* outer grass line of the infield dirt: radius about the center of the pitcher's plate (OBR 2.01(a)) */
-  /* Heights: the outfield fence, the stands' wall in foul ground, the screen over the walls
+  /* Heights: tallest outfield fence (profile in info.fence_heights_m), the stands' wall in foul ground, the screen over the walls
    * behind home, a dugout's roof (a ball under it goes into the dugout). */
   float fence_height_m, foul_wall_height_m, backstop_height_m, dugout_roof_m;
+  BbParkInfo info;
 } BbPark;
 /* 1 = *out filled, -1 = bad args. */
 int32_t bb_game_park(const BbGame *g, BbPark *out);

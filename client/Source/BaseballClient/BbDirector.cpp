@@ -3842,7 +3842,7 @@ void ABbDirector::NoteSounds()
 				if (G < Best)
 				{
 					Best = G;
-					Top = Field.wall[I].top_m;
+					Top = Field.wall[I].kind == 0 ? BbFence::FenceTop(Field, Field.wall[I], X, Y) : Field.wall[I].top_m;
 				}
 			}
 			return Best;
@@ -7343,13 +7343,15 @@ void ABbDirector::Tick(float DeltaSeconds)
 				bHrDown = true;
 				HrDownAt[0] = At.ball[0];
 				HrDownAt[1] = At.ball[1];
-				HrDownAt[2] = (float)Park->BeyondFenceZ(At.ball[0], At.ball[1]) + 0.037f;
+				const BbFence::Landing Landing = Park->BeyondFence(At.ball[0], At.ball[1]);
+				HrDownAt[2] = (float)Landing.Height + 0.037f;
+				bHrHidden = Landing.bHidden;
 				UE_LOG(LogBb, Display, TEXT("BB_HR_DOWN wall=%.2f play=%u t=%.2f after_wall=%.2f at=(%.1f, %.1f, %.1f)"), Wall, Current.Info.play_index, Hi, Hi - Current.Info.dead_s, HrDownAt[0], HrDownAt[1], HrDownAt[2]);
 			}
 			if (bHrDown)
 			{
 				FMemory::Memcpy(Frame.ball, HrDownAt, sizeof(HrDownAt));
-				bBallShown = bBallShown && HrDownAt[2] < 8.f;
+				bBallShown = bBallShown && !bHrHidden;
 			}
 		}
 		// HrLingerS after it cleared the wall the camera cuts to center field to watch the trot,

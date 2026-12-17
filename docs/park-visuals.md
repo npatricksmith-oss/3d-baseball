@@ -10,7 +10,7 @@
 |---|---|---|
 | Q1 | Look | **Clean stylized.** Crisp shapes, good lighting, simple readable materials; a tidy architectural model of a ballpark. Not broadcast realism, not toy-like. |
 | Q2 | How the art is made | **All in code.** Meshes generated in C++; textures and materials built at startup or by a script. No binary assets committed, no Git LFS. |
-| Q3 | Where the shape comes from | **The sim describes the park.** One park description from the sim; the client builds every visual from it. One park for now. |
+| Q3 | Where the shape comes from | **The sim describes the park.** One park description from the sim; the client builds every visual from it. The reference park and 30 club parks (see “30 parks” below). |
 | Q4 | Size | **Small park, one deck.** Minor-league size: one seating deck, a pressbox behind home, berm or bleachers in the outfield, light towers, a scoreboard, trees and sky beyond. |
 | Q5 | Time of day | **Day now, night later.** One good afternoon look. Light towers are built as geometry now and switched on in a later stage. |
 | Q6 | Crowd | **Simple seated figures.** Thousands of instanced low-detail figures in varied colours, no animation yet. |
@@ -140,6 +140,53 @@ Client only; nothing in the sim changed. The measures are named constants above 
 - The seat the third-base camera spot sits in, and those within 1.7 m, stay empty.
 
 **The lead's choices, for the owner to overrule if he likes:** the attendance (about three quarters full); one pale shirt colour in fourteen, the rest mid or dark; no home-team colours in the crowd.
+
+## 30 parks
+
+Each club plays at its own park. The permanent league ID selects a field in `sim/crates/bb_game/src/park.rs`. The [city notes](research/city-skylines/) supplied the starting names, colours and local details. Kansas City’s fountains inspired Fountain Bluff Park, leaving Stockyards Field to the Chicago Smokestacks. Chicago’s Gales play at Gale Harbor and Toronto keeps Lakeshore Yard. Cleveland and Dallas also have distinct names. Dimensions are estimates [E]. All parks remain open to the existing seeded weather. Surface speed is unchanged. See the [park factors](calibration/2026-12-17-park-factors.md) for scoring comparisons.
+
+- For a picker, enumerate zero through `bb_park_count() - 1` with `bb_park_info(index, &info)`. The count excludes Cedar Hollow Park, available separately as `BB_PARK_REFERENCE` (255). Pass the index to `bb_game_create_weather`. Plain `bb_game_create` keeps Cedar Hollow and its original conditions.
+- Rebuild against the matching header. The existing `BbPark` prefix is unchanged, but callers must allocate the larger structure. Its final member `info` holds the same `BbParkInfo` as the picker. The two names are NUL-terminated ASCII. The short one uses capitals and spaces, at most 14 cells. Colours are sRGB integers 0xRRGGBB in wall, seat and accent order. Elevation is in feet.
+- The outfield fence slopes with the same curve the simulation uses. At a bearing of `a` degrees from centre, the top is `centre + (pole - centre) × (a / 45)²`. Take the centre and the pole on that side from `info.fence_heights_m`. The client joins eight short slopes per chord and lowers the cap by 0.1 mm to cover interpolation error. Each piece’s `top_m` gives its midpoint height. The park’s `fence_height_m` is the maximum.
+- Each foul-pole screen has 13 bars from 0.6 m above the fence at that pole to 11.9 m. A bullpen’s back and end walls use the adjoining fence pieces’ midpoint heights. A ball landing on a bullpen wall stays visible even on Denver’s 8.992 m wall. A ball that hits the batter’s eye disappears.
+- New saved plays carry the three fence heights along with the individual wall tops. Older recordings keep their original flat sections. An empty name in a saved description means the identity is unknown, even if a zero-filled index looks like Boston.
+
+For the client, use the exported identity for signs, colours, and the skyline selector. The preview switch below still controls the skyline. The exhibition picker and the visual checks at each park remain client work.
+
+All measurements below are in feet. Distances and wall tops run from the left pole through centre to the right pole. The last pair gives the depth behind home and the distance from a foul line to its side wall. Denver keeps its full width for 270 ft down the line before closing in toward each pole. The other parks start that turn at 100 ft.
+
+| ID | Home club | Park | Distance L/C/R | Wall L/C/R | Back/side | Elevation |
+|---:|:---|:---|:---:|:---:|:---:|---:|
+| 0 | Boston Lanterns | Charles Bend Park | 322/391/335 | 29/9/8 | 46/40 | 45 |
+| 1 | New York Skyliners | Harlem Yard Park | 332/398/322 | 14/10/8 | 48/41 | 35 |
+| 2 | Toronto Northmen | Lakeshore Yard | 333/401/330 | 10/9/10 | 58/49 | 250 |
+| 3 | Baltimore Stevedores | Patapsco Yard | 334/394/323 | 10/9/11 | 53/46 | 30 |
+| 4 | Tampa Pelicans | Garrison Channel Park | 328/398/332 | 8/8/8 | 64/51 | 15 |
+| 5 | Chicago Smokestacks | Stockyards Field | 335/402/328 | 11/10/9 | 59/52 | 595 |
+| 6 | Cleveland Ironmen | Cuyahoga Yards | 329/396/322 | 17/9/8 | 51/43 | 650 |
+| 7 | Detroit Foundry | Ironworks Field | 341/412/325 | 10/10/12 | 65/53 | 600 |
+| 8 | Kansas City Cattlemen | Fountain Bluff Park | 340/416/339 | 14/12/14 | 70/56 | 900 |
+| 9 | Minneapolis Loons | Northgate Field | 333/399/327 | 9/10/9 | 57/47 | 830 |
+| 10 | Anaheim Sunbirds | Sunbird Field | 336/407/333 | 9/9/11 | 66/54 | 155 |
+| 11 | Houston Wildcatters | Gusher Park | 322/409/334 | 13/9/9 | 55/45 | 50 |
+| 12 | Dallas Wranglers | Trinity Range Field | 335/404/336 | 9/9/9 | 61/52 | 450 |
+| 13 | Seattle Foghorns | Foghorn Field | 331/405/331 | 10/9/10 | 63/51 | 40 |
+| 14 | Oakland Redwoods | Estuary Field | 339/411/338 | 9/9/9 | 80/65 | 15 |
+| 15 | Philadelphia Bellringers | Liberty Row Park | 324/390/330 | 12/8/9 | 49/41 | 35 |
+| 16 | New York Empires | Bridgeview Park | 335/392/322 | 19/9/8 | 47/42 | 35 |
+| 17 | Atlanta Peachtrees | Peachtree Yards | 330/405/332 | 10/10/9 | 55/48 | 1,050 |
+| 18 | Washington Marshals | Marshals Landing Park | 330/394/332 | 9/8/9 | 72/58 | 25 |
+| 19 | Miami Flamingos | Biscayne Palms Park | 332/400/329 | 8/8/8 | 60/51 | 10 |
+| 20 | Chicago Gales | Gale Harbor Park | 332/401/334 | 13/12/13 | 60/50 | 595 |
+| 21 | Cincinnati Rivermen | Riverbend Ballpark | 322/400/327 | 10/11/14 | 54/47 | 500 |
+| 22 | Pittsburgh Forge | Three Rivers Yard | 340/397/323 | 9/9/20 | 61/49 | 735 |
+| 23 | St. Louis Gateways | Gateway Brickyard Park | 328/395/331 | 8/8/9 | 70/57 | 465 |
+| 24 | Milwaukee Dairymen | Kinnickinnic Yard Park | 330/403/335 | 10/9/11 | 62/50 | 620 |
+| 25 | Los Angeles Sunsets | Bunker Rim Park | 338/410/337 | 9/10/9 | 75/60 | 275 |
+| 26 | Arizona Scorpions | Saguaro Yard | 340/418/341 | 11/10/12 | 69/55 | 1,100 |
+| 27 | Denver Summit | Platte Terrace Field | 341/425/341 | 29.5/29.5/29.5 | 80/65 | 5,280 |
+| 28 | San Diego Sailors | Embarcadero Yard | 336/408/339 | 8/8/8 | 74/61 | 60 |
+| 29 | San Francisco Fogcutters | China Basin Yard | 336/413/330 | 9/10/23 | 69/54 | 20 |
 
 ## City skylines
 

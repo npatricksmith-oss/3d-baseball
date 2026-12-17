@@ -1,6 +1,8 @@
 #include "BbSavePlay.h"
+#include "BbFence.h"
 
 #include "HAL/FileManager.h"
+#include "Misc/AutomationTest.h"
 #include "Misc/DateTime.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
@@ -232,10 +234,12 @@ namespace
 			const BbWallPiece& W = D.wall[I];
 			Wall += FString::Printf(TEXT("%s%s,%s,%s,%u"), I ? TEXT("/") : TEXT(""), *F(W.from[0]), *F(W.from[1]), *F(W.top_m), W.kind);
 		}
-		return FString::Printf(TEXT("fence=%s;foul=%s;backstop=%s;dugout=%s;rubber=%s;dirt=%s;poles=%s,%s,%s,%s;bases=%s,%s,%s,%s,%s,%s;wall=%s"),
+		const auto& H = D.info.fence_heights_m;
+		const FString Profile = H[1] > 0.f ? FString::Printf(TEXT("profile=%s,%s,%s;"), *F(H[0]), *F(H[1]), *F(H[2])) : FString();
+		return FString::Printf(TEXT("fence=%s;foul=%s;backstop=%s;dugout=%s;rubber=%s;dirt=%s;poles=%s,%s,%s,%s;bases=%s,%s,%s,%s,%s,%s;%swall=%s"),
 			*F(D.fence_height_m), *F(D.foul_wall_height_m), *F(D.backstop_height_m), *F(D.dugout_roof_m), *F(D.rubber_m), *F(D.dirt_radius_m),
 			*F(D.poles[0][0]), *F(D.poles[0][1]), *F(D.poles[1][0]), *F(D.poles[1][1]),
-			*F(D.bases[0][0]), *F(D.bases[0][1]), *F(D.bases[1][0]), *F(D.bases[1][1]), *F(D.bases[2][0]), *F(D.bases[2][1]), *Wall);
+			*F(D.bases[0][0]), *F(D.bases[0][1]), *F(D.bases[1][0]), *F(D.bases[1][1]), *F(D.bases[2][0]), *F(D.bases[2][1]), *Profile, *Wall);
 	}
 
 	bool ParsePark(const FString& S, BbPark& Out)
@@ -262,11 +266,21 @@ namespace
 			return false;
 		}
 		FMemory::Memzero(Out);
+		if (const FString* Profile = M.Find(TEXT("profile")))
+		{
+			const TArray<double> Heights = ParseNumbers(*Profile);
+			if (Heights.Num() != 3) return false;
+			for (int32 I = 0; I < 3; ++I)
+			{
+				if (!BbFence::ValidWall(Heights[I], 0)) return false;
+				Out.info.fence_heights_m[I] = (float)Heights[I];
+			}
+		}
 		Out.n_wall = (uint32)Pieces.Num();
 		for (int32 I = 0; I < Pieces.Num(); ++I)
 		{
 			const TArray<double> W = ParseNumbers(Pieces[I]);
-			if (W.Num() != 4)
+			if (W.Num() != 4 || !BbFence::ValidWall(W[2], W[3]))
 			{
 				return false;
 			}
@@ -283,15 +297,51 @@ namespace
 		{
 			Out.bases[I / 2][I % 2] = (float)B[I];
 		}
-		Out.fence_height_m = (float)FCString::Atod(**Fence);
-		Out.foul_wall_height_m = (float)FCString::Atod(**Foul);
-		Out.backstop_height_m = (float)FCString::Atod(**Back);
-		Out.dugout_roof_m = (float)FCString::Atod(**Dugout);
+		const double FenceH = FCString::Atod(**Fence), FoulH = FCString::Atod(**Foul);
+		const double BackH = FCString::Atod(**Back), RoofH = FCString::Atod(**Dugout);
+		if (!BbFence::ValidWall(FenceH, 0) || !BbFence::ValidWall(FoulH, 2)
+			|| !BbFence::ValidWall(BackH, 1) || !BbFence::ValidWall(RoofH, 2)) return false;
+		Out.fence_height_m = (float)FenceH;
+		Out.foul_wall_height_m = (float)FoulH;
+		Out.backstop_height_m = (float)BackH;
+		Out.dugout_roof_m = (float)RoofH;
 		Out.rubber_m = (float)FCString::Atod(**Rubber);
 		Out.dirt_radius_m = (float)FCString::Atod(**Dirt);
 		return true;
 	}
 }
+
+#if WITH_DEV_AUTOMATION_TESTS
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBbSavedFenceTest, "Baseball.Park.SavedFence",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FBbSavedFenceTest::RunTest(const FString&)
+{
+	BbPark Park{}, Loaded{};
+	Park.n_wall = 3;
+	Park.wall[0] = {{-70, 70}, 5.f, 0, {}};
+	Park.wall[1] = {{70, 70}, 1.f, 2, {}};
+	Park.wall[2] = {{0, -10}, 1.f, 2, {}};
+	Park.fence_height_m = 8.f;
+	Park.foul_wall_height_m = Park.dugout_roof_m = 1.f;
+	Park.backstop_height_m = 9.f;
+	TestTrue(TEXT("Old park without a profile"), ParsePark(ParkText(Park), Loaded));
+	TestEqual(TEXT("Old piece keeps its own height"), BbFence::FenceTop(Loaded, Loaded.wall[0], 0, 70), 5.0);
+
+	Park.info.fence_heights_m[0] = 8.f;
+	Park.info.fence_heights_m[1] = 5.f;
+	Park.info.fence_heights_m[2] = 3.f;
+	TestTrue(TEXT("Saved fence profile"), ParsePark(ParkText(Park), Loaded));
+	TestEqual(TEXT("Left pole"), BbFence::FenceTop(Loaded, Loaded.wall[0], -70, 70), 8.0);
+	TestEqual(TEXT("Right pole"), BbFence::FenceTop(Loaded, Loaded.wall[0], 70, 70), 3.0);
+	Park.wall[0].top_m = 11.305f;
+	TestFalse(TEXT("Fence above the screen limit"), ParsePark(ParkText(Park), Loaded));
+	Park.wall[0].top_m = 5.f;
+	Park.info.fence_heights_m[0] = 11.305f;
+	TestFalse(TEXT("Profile above the screen limit"), ParsePark(ParkText(Park), Loaded));
+	return true;
+}
+#endif
 
 namespace BbSavePlay
 {
@@ -649,7 +699,10 @@ namespace BbSavePlay
 			}
 			else if (Key == TEXT("park"))
 			{
-				Out.Context.bHasPark = ParsePark(ParseStringValue(Val), Out.Context.Park);
+				// Missing park data is allowed on older exhibitions. A supplied
+				// park with invalid walls cannot safely reproduce the recording.
+				if (!ParsePark(ParseStringValue(Val), Out.Context.Park)) return false;
+				Out.Context.bHasPark = true;
 			}
 			else if ((Key.StartsWith(TEXT("away_")) || Key.StartsWith(TEXT("home_"))) && Key.Len() == 6 && FChar::IsDigit(Key[5]))
 			{

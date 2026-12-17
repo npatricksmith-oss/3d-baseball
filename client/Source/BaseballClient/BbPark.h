@@ -4,7 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "GameFramework/Actor.h"
-#include "bb_ffi.h"
+#include "BbFence.h"
 #include "BbLook.h"
 #include "BbPark.generated.h"
 
@@ -60,7 +60,7 @@ struct FBbGround
 	 *  bank, the benches, the batter's eye, a bullpen and its wall), m above the field; the
 	 *  land's own level past all of it, and 0 inside the field. A home run ball comes down
 	 *  there. None of it is in the sim. */
-	double BeyondFence(double X, double Y) const;
+	BbFence::Landing BeyondFence(double X, double Y) const;
 
 	BbPark Desc;
 	/** The square that holds the whole park, on a 2 m grid. */
@@ -100,7 +100,8 @@ public:
 	/** Height of the drawn ground above the sim's flat field at a point, m (0 before Build). */
 	double GroundZ(double X, double Y) const { return Ground ? Ground->Height(X, Y) : 0.0; }
 	/** The top of what stands at a point outside the outfield fence, m (FBbGround::BeyondFence). */
-	double BeyondFenceZ(double X, double Y) const { return Ground ? Ground->BeyondFence(X, Y) : 0.0; }
+	BbFence::Landing BeyondFence(double X, double Y) const { return Ground ? Ground->BeyondFence(X, Y) : BbFence::Landing{}; }
+	double BeyondFenceZ(double X, double Y) const { return BeyondFence(X, Y).Height; }
 	/** A step inside the dugout of a side (+1 first base, -1 third base): where a player
 	 *  walking off disappears under the roof. */
 	FVector2D DugoutDoor(double Side) const;
@@ -135,6 +136,7 @@ private:
 	void BuildSurface();
 	void BuildFurniture();
 	void BuildWalls();
+	void BuildSlopedFence();
 	void BuildDugouts();
 	void BuildOutfield();
 	void BuildStands();

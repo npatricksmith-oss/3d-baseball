@@ -100,7 +100,7 @@ Errors, wild pitches, passed balls, balks, pickoffs, sacrifice bunts, intentiona
 
 ## 3. Rates and advanced statistics
 
-Computed from a line and the league's constants (section 4). `PF` is the park factor of the player's home park; every game is in the reference park today (league-spec §12.1), so `PF` is 1 everywhere, and the formulas already take it.
+Computed from a line and the league's constants (section 4). The formulas accept a park factor (`PF`). It stays at 1 for now. The [club parks](park-visuals.md#30-parks) affect play, but a controlled sample at one park does not measure a player's mix of home and road games.
 
 ### 3.1 Batting
 

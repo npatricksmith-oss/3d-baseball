@@ -76,7 +76,8 @@ pub struct Field {
     pub fence_lf: f64,
     pub fence_cf: f64,
     pub fence_rf: f64,
-    pub wall_height: f64,
+    /// Left pole, centre and right pole, in metres.
+    pub fence_heights: [f64; 3],
     /// The outer grass line of the infield dirt: a radius about the center of the pitcher's
     /// plate, m (OBR 2.01(a): 95 ft). The rest of the layout is [`Field::surface_at`].
     pub dirt_radius: f64,
@@ -114,7 +115,7 @@ impl Default for Field {
             fence_lf: 330.0 * FT,
             fence_cf: 400.0 * FT,
             fence_rf: 330.0 * FT,
-            wall_height: 8.0 * FT,
+            fence_heights: [8.0 * FT; 3],
             dirt_radius: 95.0 * FT,
             wall_e: 0.35,
             wall_mu: 0.5,
@@ -157,9 +158,22 @@ impl Field {
     /// Fence distance at spray angle θ (rad from +Y, + toward first base); quadratic through
     /// the three distances, extended into foul ground at the line value.
     pub fn fence_at(&self, theta: f64) -> f64 {
+        self.interpolate(theta, [self.fence_lf, self.fence_cf, self.fence_rf])
+    }
+
+    pub fn fence_height_at(&self, theta: f64) -> f64 {
+        self.interpolate(theta, self.fence_heights)
+    }
+
+    pub fn tallest_fence(&self) -> f64 {
+        let [l, c, r] = self.fence_heights;
+        l.max(c).max(r)
+    }
+
+    fn interpolate(&self, theta: f64, [left, center, right]: [f64; 3]) -> f64 {
         let s = (theta / core::f64::consts::FRAC_PI_4).clamp(-1.0, 1.0);
-        let side = if s < 0.0 { self.fence_lf } else { self.fence_rf };
-        self.fence_cf + (side - self.fence_cf) * s * s
+        let side = if s < 0.0 { left } else { right };
+        center + (side - center) * s * s
     }
     /// The surface at a point (physics-spec §9.1, the reference layout): infield dirt or grass
     /// as OBR 2.01 and its Appendix 1, Diagrams 1 and 3, lay them out. Dirt: the 26-ft circle
@@ -346,7 +360,7 @@ impl Field {
     /// home, an opening (0) at a dugout, the stands wall elsewhere (physics-spec §9.5).
     pub fn wall_top(&self, w: &WallAt) -> f64 {
         match w.kind {
-            WallKind::Fence => self.wall_height,
+            WallKind::Fence => self.fence_height_at(m::atan2(-w.inward.x, -w.inward.y)),
             _ if w.s < 0.0 => self.backstop_height,
             WallKind::Side if self.is_dugout(w) => 0.0,
             _ => self.foul_wall_height,
