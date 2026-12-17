@@ -66,7 +66,8 @@ pub fn describe_scored(call: Call, launch_deg: Option<f64>, events: &[Event], fa
         PaResult::BattedBall => {
             let la = launch_deg.unwrap_or(0.0);
             let to = fielded_to(facts).map(|t| format!(" {t}")).unwrap_or_default();
-            let batter_out = outs.iter().find(|(r, _, _)| *r == batter).map(|x| x.1);
+            let batter_putout = outs.iter().find(|(r, _, _)| *r == batter);
+            let batter_out = batter_putout.map(|x| x.1);
             use bb_stats::scorer::Outcome;
             let outcome = ruling.map(|r| r.outcome);
             let force = outs.iter().find(|(r, k, _)| *r != batter && *k == OutKind::Force).map(|o| base_name(o.2));
@@ -91,6 +92,11 @@ pub fn describe_scored(call: Call, launch_deg: Option<f64>, events: &[Event], fa
                 }
                 Some(OutKind::Tag) if !hit && events.iter().any(|e| matches!(e, Event::RunnerPassed { runner, .. } if *runner == batter)) =>
                     format!("{multi}Batter out for passing another runner"),
+                Some(OutKind::Tag) if !hit && let Some(at) = force
+                    && let Some((_, _, base @ 2..=4)) = batter_putout
+                    && (reached || crate::game::reached_first(batter, events, facts)
+                        || events.iter().any(|e| matches!(e, Event::RunnerAdvanced { runner, from: 0, to: 1.., .. } if *runner == batter))) =>
+                    format!("{multi}force out at {at} on a ball hit{to}, batter safe at first then tagged out trying for {}", base_name(*base)),
                 Some(_) if !hit => format!("{multi}{}{to}", if multi.is_empty() { "Ground out" } else { "ground out" }),
                 _ if hit => {
                     // A later advance on the throw does not increase the hit's value.
@@ -195,6 +201,19 @@ mod tests {
         let force = Event::RunnerOut { runner: R, base: 2, kind: OutKind::Force };
         assert_eq!(caption(Outcome::FieldersChoice, &[force.clone(), advance(1), end.clone()]), "Force out at second on a ball hit to short, batter safe at first");
         assert_eq!(caption(Outcome::Out, &[force, end]), "Force out at second on a ball hit to short");
+    }
+
+    #[test]
+    fn a_force_then_a_tag_stretching_names_both_outs_and_the_safe_touch() {
+        let events = [
+            Event::RunnerOut { runner: R, base: 2, kind: OutKind::Force },
+            Event::RunnerOut { runner: B, base: 2, kind: OutKind::Tag },
+            ended(PaResult::BattedBall),
+        ];
+        let ruling = bb_stats::scorer::PlayRuling { batter: B, outcome: bb_stats::scorer::Outcome::Out,
+            choice_base: None, sacrifice_fly: false, rbi: 0, ground_double_play: false };
+        assert_eq!(describe_scored(Call::InPlay, None, &events, &[by(6), first(4.2)], None, Some(ruling)),
+            "Double play: force out at second on a ball hit to short, batter safe at first then tagged out trying for second");
     }
 
     // The expected strings are how a radio announcer would call each play.

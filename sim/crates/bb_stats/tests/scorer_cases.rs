@@ -17,7 +17,10 @@ fn fixture_at(handler: u16, prior_out: Option<(u8, ev::OutKind)>, throw_choice: 
     let mut f = FlatBufferBuilder::new();
     let runners = [ev::RunnerOnBase::create(&mut f, &ev::RunnerOnBaseArgs { agent: BATTER, base: 0 }), ev::RunnerOnBase::create(&mut f, &ev::RunnerOnBaseArgs { agent: RUNNER, base: 1 })];
     let runners = f.create_vector(&runners);
-    let throw = ev::ScorerThrow::create(&mut f, &ev::ScorerThrowArgs { base: 2, runner: RUNNER, attempted_out: throw_choice, batter_goal: goal, ..Default::default() });
+    // This fixture represents one play on the runner. A successful throw
+    // must target the base where the putout occurred.
+    let base = prior_out.map_or(2, |(base, _)| base);
+    let throw = ev::ScorerThrow::create(&mut f, &ev::ScorerThrowArgs { base, runner: RUNNER, attempted_out: throw_choice, batter_goal: goal, ..Default::default() });
     let throws = f.create_vector(&[throw]);
     let catch_at = bb_schema::vec3d([0.0, catch_y, 0.0]);
     let evidence = ev::ScorerEvidence::create(&mut f, &ev::ScorerEvidenceArgs { has_secured: true, reference_fielder: handler, secured_at: Some(&catch_at), batter: BATTER, runners: Some(runners), has_first_touch: batter_out.is_none() || batter_out == Some(ev::OutKind::Passing), first_touch_s: 4.5, has_handling: true, first_handler: handler, has_margin: margin.is_some(), clean_play_margin_s: margin.unwrap_or_default(), throws: Some(throws), ..Default::default() });

@@ -448,7 +448,10 @@ facts support re-ruling without simulation.
 was meant to retire (`runner`, zero for a return or unknown target). For an unsuccessful
 choice, the initial attempt must name a runner who started on base and take place before the
 batter reached first. An attempt at first followed by a play elsewhere leaves hit credit intact.
-A later throw may still limit the value of the hit under 9.06(b). A runner called out on appeal
+A later tag on a different runner or at another base leaves the failed first attempt
+in place. A putout of the intended runner at the intended base counts as a successful play.
+The scorer checks these plays and one-base infield tags even when the log calls the ball
+a single, double or triple. A later throw may still limit the value of the hit under 9.06(b). A runner called out on appeal
 at the base to which he advanced (9.05(b)(2)) denies the hit whoever handled the ball, but only a runner forced to advance by the batter becoming a runner (every base behind him occupied at the pitch); an unforced runner's appeal out does not. **Not done:**
 an unforced runner who oversides the base to which he advanced and is tagged out returning (9.05(b)(3)):
 the sim's runners stop dead on a base, and the log cannot tell his return from an extra-base try
@@ -495,7 +498,9 @@ A misplay that is ordinary and lets any runner (including the batter-runner afte
 
 ### 10.5 RBI [S: OBR 9.04]
 
-Credited for each run that scores because of the batter's PA: a hit, a sacrifice, an out, a fielder's choice, or a bases-loaded walk, HBP, or interference. **No RBI** when the batter grounds into a **force or reverse-force double play** (9.04(b)(1): every out a force, or a tag on a runner who was forced until the first out removed the force), or for a run that scored only because of an error (§10.3). Check each scoring runner separately. An error that saves one runner at home leaves credit for another who scored unaided. Before two outs, keep the RBI for a runner from third who ordinarily would have scored (9.04(a)(3)).
+Credited for each run that scores because of the batter's PA: a hit, a sacrifice, an out, a fielder's choice, or a bases-loaded walk, HBP, or interference. **No RBI** when the batter grounds into a **force or reverse-force double play** (9.04(b)(1): every out a force, or a tag on a runner who was forced until the first out removed the force), or for a run that scored only because of an error (§10.3). Check each scoring runner separately. An error that saves one runner at home leaves credit for another who scored unaided. Before two outs, keep the RBI for a runner from third who ordinarily would have scored (9.04(a)(3)). With two outs, an error that prevents the out at first or a force elsewhere saves every run, so there is no RBI.
+
+A tag on a runner trying for an extra base after a groundout leaves the RBI intact. If a fielder drops the relay at first that would have completed a force double play and is charged with a catching error, withhold the RBI (9.04(b)(2)). Record only the actual out. A wild throw or a later error that lets the batter take an extra base does not trigger this exception.
 
 ### 10.6 Earned runs and inherited runners [S: OBR 9.16]
 

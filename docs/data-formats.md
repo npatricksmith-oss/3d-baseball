@@ -302,7 +302,7 @@ The scorer also reads, from the same play record: `BallDead` with reason `OutOfP
 ball left the field and bases were awarded; the batter reaches only by that award unless
 `first_touch_s` precedes the last throw's `t_release`), `RunnerAdvanced.cause = Award`, and
 `PlateAppearanceEnded.result`. `ScorerRuling` is not written yet: rulings are derived on read
-(`bb_stats::scorer`, `scorer_version` 2), so a better scorer re-rules old logs. Version 2 requires an identified preceding runner for an unsuccessful choice and applies the putout limits in the OBR 9.06 Comment.
+(`bb_stats::scorer`, `scorer_version` 3), so a better scorer re-rules old logs. Version 3 rechecks stored hits against the first play and infield tags and accounts for dropped double-play relays in RBI. Version 2 introduced the requirement for an identified preceding runner for an unsuccessful choice and the putout limits in the OBR 9.06 Comment.
 
 ### 4.4 Determinism digest
 

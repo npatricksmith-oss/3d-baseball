@@ -64,18 +64,18 @@ A line is a list of counters. **A new counter goes at the end** and a reader giv
 
 - Hits, fielder's choices, sacrifice flies and RBI are the scorer's rulings (rules-spec §10). The identity `PA = AB + BB + HBP + SF + SH` holds for every line (rules-spec §11, I2).
 - A ball put in play is a fair ball or a foul that was caught. Types by launch angle [S: MLB Statcast glossary]: ground ball under 10°, line drive 10° to 25°, fly ball 25° to 50°, pop-up over 50°. Hard-hit: exit speed 95 mph or more [S: Statcast].
-- Grounded into a double play: **the official scorer's ruling**, the same one that takes the batter's RBI away [S: OBR 9.04(b)(1)]: at least two outs on a ball that was not caught in flight, at least one a force, and every out either a force or a runner who was forced when the play began (a reverse-force double play). A second out on a runner who was not forced is no GIDP. The engine reads `PlayRuling.ground_double_play`; it has no test of its own.
+- Grounded into a double play: **the official scorer's ruling**, the same one that takes the batter's RBI away [S: OBR 9.04(b)(1)]: at least two outs on a ball that was not caught in flight, at least one a force, and every out either a force or a tag on a previously forced runner going one base or returning to the starting base (a reverse-force double play). A tag on an extra-base attempt leaves the RBI intact. A charged muff at first that costs the second out takes away the RBI without adding a double play (9.04(b)(2)). The engine reads `PlayRuling.ground_double_play`; it has no test of its own.
 - Caught stealing: a runner tagged out on a pitch that was not put in play. Pickoffs are not built in the game.
 
 #### When the batter reaches on a fielder's choice
 
 With a runner on first, the shortstop fields a grounder and throws to second. The runner is forced out. If the batter beats the relay, his line gets one at-bat, one FC and no hit. If the relay gets him, it is a double play. If the force ends the inning before he arrives, the caption calls the force and the scorer records no reach.
 
-The batter also gets a choice when an infielder retires a preceding runner going one base or returning. If the defense tries for another runner and gets nobody, the scorer asks whether an ordinary play at first would have retired the batter. A close call favors the hitter. Taking second on the throw after a single still counts as a single. A recorded error that let the batter reach, an award for a wild throw and an unresolved play each stay separate from FC. See the [2026 Official Baseball Rules](scoring-rules-obr-2026.md) for the definition and Rules 9.05, 9.06 and 9.12, and [rules-spec §10](rules-spec.md) for the game's 0.15-second margin.
+The batter also gets a choice when an infielder retires a preceding runner going one base or returning. If the first attempt on another runner fails, even when someone is tagged out later, the scorer asks whether an ordinary play at first would have retired the batter. A close call favors the hitter. Taking second on the throw after a single still counts as a single. A recorded error that let the batter reach, an award for a wild throw and an unresolved play each stay separate from FC. See the [2026 Official Baseball Rules](scoring-rules-obr-2026.md) for the definition and Rules 9.05, 9.06 and 9.12, and [rules-spec §10](rules-spec.md) for the game's 0.15-second margin.
 
 The rules also use “fielder's choice” to account for extra bases on a throw and advances while the defense plays on someone else or ignores the runner. Those advances do not add a choice to the batter's line. Under the Rule 9.06 comment, a runner from first put out at third limits the batter to a single. A runner out at home limits him to a double. The same limits apply when an error saves the runner from the out.
 
-The live rules write `PaResult::BattedBall` as `Unknown` for the scorer to decide. The saved format distinguishes a force out, a fielder's choice, an error and a runner's advance on a throw. Scorer version 2 checks the play behind a recorded choice. Both box scores, batting lines, the game lab and captions use that ruling. The old estimate remains for comparisons in `scorer_audit`.
+The live rules write `PaResult::BattedBall` as `Unknown` for the scorer to decide. The saved format distinguishes a force out, a fielder's choice, an error and a runner's advance on a throw. Scorer version 3 checks the play behind recorded choices and hits. When the batter reaches first after a force and gets tagged trying for second, the caption calls both outs and the safe arrival. Both box scores, batting lines, the game lab and captions use that ruling. The old estimate remains for comparisons in `scorer_audit`.
 
 ### 2.2 Pitching (`PitLine`) [S: OBR 9.02(c)]
 
@@ -256,7 +256,7 @@ Statistics follow from the logs, so by league-spec §9.2 they are a **cache**. T
 
 ### 6.3 Save version: what changed
 
-**The save's layout version stays 1.** The three tables are made if they are not there, when a save is opened or its next day is committed. A save made before this engine opens and gets its statistics from its logs on first open (tested by dropping the tables). This follows league-spec §9.2 ("any `cache_*` table may be deleted"); nothing a digest covers has changed. Scorer version 2 reads the original event logs and rebuilds statistics from version 1 without replaying games.
+**The save's layout version stays 1.** The three tables are made if they are not there, when a save is opened or its next day is committed. A save made before this engine opens and gets its statistics from its logs on first open (tested by dropping the tables). This follows league-spec §9.2 ("any `cache_*` table may be deleted"); nothing a digest covers has changed. Scorer version 3 reads the original event logs and rebuilds statistics from versions 1 and 2 without replaying games.
 
 **If logs are ever dropped** (league-spec §13 item 2, option B), these rows become the only record of those seasons. They must then be sealed like `career_line`.
 

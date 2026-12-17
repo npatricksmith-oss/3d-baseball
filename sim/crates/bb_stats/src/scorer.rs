@@ -3,7 +3,7 @@
 use bb_schema::ev;
 
 /// Version of the scoring rules applied to logged evidence.
-pub const SCORER_VERSION: u16 = 2;
+pub const SCORER_VERSION: u16 = 3;
 
 /// Configurable rules-spec §10.1 threshold for an unsuccessful choice, seconds.
 pub const DEFAULT_CHOICE_MARGIN_S: f64 = 0.15;
@@ -110,11 +110,12 @@ pub fn score_play_with_options(play: ev::PlayRecord<'_>, outs_before: u32, optio
         && (!e.has_secured() || (1..=6).contains(&(e.reference_fielder() & 0x7f))));
     // 9.05(b)(1), (3): the same no-hit rule applies if the force or one-base
     // infield out was lost to an error. A later misplay giving extra bases is separate.
-    let missed_out = events.iter().filter_map(|e| e.body_as_runner_advanced()).any(|a| {
+    let mut saved_runners = events.iter().filter_map(|e| e.body_as_runner_advanced()).filter(|a| {
         a.cause() == ev::AdvanceCause::Error && preceding_target(a.runner())
-            && (forced_start(a.runner()) || infield) && start_of(a.runner()) == Some(a.from_base())
-            && a.to_base() == a.from_base() + 1
+            && start_of(a.runner()) == Some(a.from_base()) && a.to_base() == a.from_base() + 1
     });
+    let missed_force = saved_runners.clone().any(|a| forced_start(a.runner()));
+    let missed_out = missed_force || (infield && saved_runners.next().is_some());
     let force_out = outs.iter().any(|o| o.runner() != batter && (o.kind() == ev::OutKind::Force
         || (o.kind() == ev::OutKind::Appeal && forced_start(o.runner())
             && start_of(o.runner()).is_some_and(|b| o.base() == b + 1))));
@@ -178,8 +179,6 @@ pub fn score_play_with_options(play: ev::PlayRecord<'_>, outs_before: u32, optio
                     Some(_) => Outcome::Out,
                     None => Outcome::Undetermined,
                 }
-            } else if let Some(bases) = recorded_hit {
-                Outcome::Hit(bases)
             } else if let Some(evidence) = evidence {
                 let margin = evidence.has_margin().then(|| evidence.clean_play_margin_s());
                 let last_throw = evidence.throws().and_then(|ts| ts.iter().max_by(|a, b| a.t_release().total_cmp(&b.t_release())));
@@ -189,7 +188,7 @@ pub fn score_play_with_options(play: ev::PlayRecord<'_>, outs_before: u32, optio
                 if let Some(a) = award.filter(|_| !thrown_award) {
                     // A ground-rule double.
                     Outcome::Hit(a.to_base().clamp(1, 4))
-                } else if !evidence.has_first_touch() && !walk_off && !thrown_award {
+                } else if recorded_hit.is_none() && !evidence.has_first_touch() && !walk_off && !thrown_award {
                     // A third out can end the inning before first (9.02(g)).
                     Outcome::Out
                 } else if first_throw_supplied_arrival && margin.is_none() {
@@ -215,10 +214,14 @@ pub fn score_play_with_options(play: ev::PlayRecord<'_>, outs_before: u32, optio
                     let attempt = throws.chain(carries).min_by(|a, b| a.0.total_cmp(&b.0));
                     let preceding = if infield_out {
                         PrecedingPlay::InfieldOneBaseOut
+                    } else if attempt.is_some_and(|(t, runner, base)| {
+                        // 9.05(b)(4): a later out elsewhere cannot rescue the initial attempt.
+                        while_batter_short(t) && preceding_target(runner)
+                            && !outs.iter().any(|o| o.runner() == runner && o.base() == base)
+                    }) {
+                        PrecedingPlay::UnsuccessfulAttempt
                     } else if outs.iter().any(|o| o.runner() != batter) {
                         PrecedingPlay::OtherOut
-                    } else if attempt.is_some_and(|(t, runner, _)| while_batter_short(t) && preceding_target(runner)) {
-                        PrecedingPlay::UnsuccessfulAttempt
                     } else {
                         PrecedingPlay::None
                     };
@@ -231,6 +234,8 @@ pub fn score_play_with_options(play: ev::PlayRecord<'_>, outs_before: u32, optio
                             Outcome::FieldersChoice
                         }
                         HitDecision::Undetermined => Outcome::Undetermined,
+                        // A stored hit supplies its value only after checking 9.05(b).
+                        HitDecision::Hit if let Some(bases) = recorded_hit => Outcome::Hit(bases),
                         HitDecision::Hit => {
                             let reached = events.iter().filter_map(|e| e.body_as_runner_advanced())
                                 .filter(|a| a.runner() == batter && !matches!(a.cause(), ev::AdvanceCause::Award | ev::AdvanceCause::OnThrow | ev::AdvanceCause::Error)).map(|a| a.to_base()).max().unwrap_or(1);
@@ -251,7 +256,7 @@ pub fn score_play_with_options(play: ev::PlayRecord<'_>, outs_before: u32, optio
                     }
                 }
             } else {
-                Outcome::Undetermined
+                recorded_hit.map_or(Outcome::Undetermined, Outcome::Hit)
             }
         }
         _ => Outcome::Out,
@@ -319,8 +324,33 @@ pub fn score_play_with_options(play: ev::PlayRecord<'_>, outs_before: u32, optio
     let ground_double_play = !flyout && !matches!(outcome, Outcome::Hit(_) | Outcome::Walk | Outcome::HitByPitch | Outcome::Strikeout)
         && outs.len() >= 2
         && outs.iter().any(|o| o.kind() == ev::OutKind::Force)
-        && outs.iter().all(|o| o.kind() == ev::OutKind::Force || (o.runner() != batter && forced_start(o.runner())));
-    let rbi = if matches!(outcome, Outcome::Strikeout) || ground_double_play { 0 } else { credited.len() as u32 };
+        && outs.iter().all(|o| o.kind() == ev::OutKind::Force
+            || (o.kind() == ev::OutKind::Tag && forced_start(o.runner())
+                && start_of(o.runner()).is_some_and(|b| o.base() == b || o.base() == b + 1)));
+    // 9.04(b)(2): the charged muff must have saved the batter at first.
+    // A wild relay or an error allowing an extra base does not qualify.
+    let muffed_relay = outs.len() == 1 && outs[0].kind() == ev::OutKind::Force
+        && outs[0].runner() != batter && reached_on_error
+        && batter_error.is_none_or(|a| a.from_base() == 0)
+        && events.iter().filter_map(|e| e.body_as_scorer_ruling()).any(|r| {
+            if r.kind() != ev::RulingKind::Error || r.error_kind() != ev::ErrorKind::Catching {
+                return false;
+            }
+            // Some logs identify the beneficiary only on the advance. In that
+            // case require a matching play at first as well as the error.
+            let relay = evidence.and_then(|e| e.throws()).and_then(|ts| ts.iter()
+                .filter(|t| t.attempted_out() && t.base() == 1 && t.runner() == batter)
+                .map(|t| t.t_release()).min_by(f64::total_cmp));
+            (r.runner() == batter || (r.runner() == 0 && batter_error.is_some() && relay.is_some()))
+                && relay.is_none_or(while_batter_short)
+        });
+    // With two down a clean out at first or a force would have erased every run.
+    let lost_third_out = outs_before == 2 && (reached_on_error || missed_force);
+    let rbi = if matches!(outcome, Outcome::Strikeout) || ground_double_play || muffed_relay || lost_third_out {
+        0
+    } else {
+        credited.len() as u32
+    };
     Some(PlayRuling { batter, outcome, choice_base, sacrifice_fly: sf, rbi, ground_double_play })
 }
 
@@ -333,7 +363,7 @@ pub enum PrecedingPlay {
     ForceOut,
     /// An infielder handled the ball and retired a runner advancing one base or returning.
     InfieldOneBaseOut,
-    /// A play was attempted, but no preceding runner was retired.
+    /// The initial attempt failed, even if another out followed.
     UnsuccessfulAttempt,
     /// Another preceding-runner out, e.g. an outfielder retiring a runner taking extra bases.
     OtherOut,
