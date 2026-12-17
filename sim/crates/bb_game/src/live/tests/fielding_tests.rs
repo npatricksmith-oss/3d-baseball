@@ -1,0 +1,282 @@
+use super::*;
+
+// No timelines in these three saves. Contacts and pre-pitch cues recovered by
+// running seed 3647 on the saves' inferred version 30634cf. Use today's fielders.
+#[test]
+fn saved_first_base_plays() {
+    use bb_observe::Hand::{Left, Right};
+    for (play, outs, bats, contact, pitch, yaw, lead, r, v, w) in [
+        (
+            52,
+            2,
+            Left,
+            0.4609900710507928,
+            -0.059933781894381526,
+            -1.3801374841571337,
+            0.16179630586310156,
+            Vec3::new(-0.06502201037103711, 0.5204180582474264, 0.6573020439894498),
+            Vec3::new(15.026336018220405, 39.028299141332496, -5.761380180811879),
+            Vec3::new(-278.3593831320437, -47.85250547919204, -293.5451622627344),
+        ),
+        (
+            63,
+            0,
+            Right,
+            0.4051790511023221,
+            -0.26971610950782254,
+            1.2296434355995776,
+            0.1603675703735445,
+            Vec3::new(-0.2739003226486832, 0.49941204966013775, 0.6672788569811371),
+            Vec3::new(7.03812857330767, 16.657703732204574, 26.035638168177886),
+            Vec3::new(513.532331999997, -36.633448720955684, -367.2317043062013),
+        ),
+        (
+            159,
+            1,
+            Left,
+            0.4529848872953391,
+            0.027118382528125134,
+            -1.4114398717927121,
+            0.1593454488662085,
+            Vec3::new(0.0208167645446347, 0.47757344048408373, 0.7490961101701443),
+            Vec3::new(18.94170122394257, 23.79575616544983, -18.565516390800063),
+            Vec3::new(-616.726794843485, 11.703238721331033, -449.82134520893635),
+        ),
+    ] {
+        let fx = fixture(&[]);
+        let mut st = fx.st.clone();
+        st.outs = outs;
+        let mut inp = input(
+            &fx,
+            vec![RunnerIn {
+                id: st.batter,
+                base: 0,
+                speed: 8.2,
+                tau_s: 0.76,
+            }],
+        );
+        inp.fattrs = core::array::from_fn(FielderAttrs::average);
+        if play != 159 {
+            inp.fielders = core::array::from_fn(|i| 129 + i as u16);
+        }
+        inp.seed = 3647;
+        inp.play = play;
+        inp.ball = BallState { r, v, w };
+        inp.t_contact = contact;
+        inp.bats = bats;
+        if bats == Left {
+            inp.batter_box.x = 0.95;
+        }
+        inp.pitch_x = Some(pitch);
+        inp.bat_yaw = Some(yaw);
+        inp.swing_lead = Some(lead);
+        job_trace::ON.set(true);
+        let out = simulate_live(&inp, &mut st);
+        job_trace::ON.set(false);
+        let ticks = job_trace::take();
+        let first = inp.fielders[2];
+        let cover = ticks
+            .iter()
+            .find(|k| k.job[0] == 11 && k.vel[0].x > 1.0)
+            .expect("pitcher breaks for first");
+        assert!(cover.t < contact + 0.9);
+        let touch = out.facts.iter().find_map(|f| match f {
+            Input::BaseTouched {
+                t,
+                agent,
+                base: 1,
+                holding_ball: true,
+            } if *agent == first => Some(*t),
+            _ => None,
+        });
+        match play {
+            52 => {
+                // The grounder reaches second. First is back in time to take the throw.
+                assert_eq!(out.secured[0].1, inp.fielders[3]);
+                assert_eq!(out.secured[1].1, first);
+                assert!(touch.is_some() && out.first_base_call.is_none());
+                assert!(ticks.iter().any(|k| k.t > cover.t && k.job[0] != 11 && k.job[2] == 11));
+            }
+            63 => {
+                // A high fly on the old build. First initially chases, then returns.
+                assert!(v.z > 20.0 && ticks.iter().any(|k| k.job[2] == 1));
+                assert!(ticks.iter().any(|k| k.t > cover.t && k.job[0] != 11 && k.job[2] == 11));
+                assert!(out.first_base_call.is_none());
+            }
+            159 => {
+                let (at, who, _) = out.first_base_call.unwrap();
+                assert_eq!(who, first);
+                assert_eq!(out.secured, [(at, first)]);
+                assert!(out.released.is_empty());
+                let peel = ticks.iter().find(|k| k.t >= at && k.job[0] != 11).unwrap();
+                assert!((peel.t - at - CALL_HEARD_S).abs() < DT);
+                assert!(peel.t < touch.unwrap());
+                assert!(ticks.iter().all(|k| (base_pos(1) - k.pos[0]).norm() > 5.0));
+            }
+            _ => unreachable!(),
+        }
+    }
+}
+
+#[test]
+fn pitcher_takes_the_feed_moving_then_touches_first() {
+    let mut game = crate::game::Game::new(0, true);
+    let mut step = game.step_pitch().unwrap();
+    while step.play < 49 {
+        step = game.step_pitch().unwrap();
+    }
+    let [(pickup, first), (catch, pitcher)] = step.viz.secured[..] else {
+        panic!("expected a 3-1 play")
+    };
+    assert_eq!((first & 127, pitcher & 127), (3, 1));
+    assert!(step.viz.first_base_call.is_none());
+    let track = &step.viz.actors.iter().find(|a| a.0 == pitcher).unwrap().1;
+    let dist = |p: Vec3| (p - base_pos(1)).norm();
+    let before = track.iter().rev().find(|k| k.0 < pickup).unwrap();
+    assert!(dist(before.1) < dist(track[0].1) - 2.0);
+    let pair = track.windows(2).find(|w| w[1].0 >= catch).unwrap();
+    assert!((dist(pair[0].1) - dist(pair[1].1)) / (pair[1].0 - pair[0].0) > 2.0);
+    assert!(
+        step.facts
+            .iter()
+            .any(|f| matches!(f,Input::BaseTouched{t, agent, base:1, holding_ball:true} if *agent==pitcher && *t>catch))
+    );
+}
+
+// One low, physical throw through the cutoff. The runner can still be
+// beaten, has stopped, or has stopped while a trailer heads to second.
+#[test]
+fn cutoff_reads_the_race_and_can_let_it_pass_hold_or_redirect() {
+    let fx = fixture(&[(7, 3)]);
+    let mut inp = input(
+        &fx,
+        vec![
+            d24_batter(&fx),
+            RunnerIn {
+                id: 7,
+                base: 3,
+                speed: 8.2,
+                tau_s: 0.76,
+            },
+        ],
+    );
+    inp.fattrs[CF].arm_sigma = 0.0;
+    for (live, trailer) in [(true, false), (false, false), (false, true)] {
+        let mut st = fx.st.clone();
+        let mut sim = new_sim(&inp, &mut st);
+        sim.t = 5.0;
+        // A hit. Otherwise the rules would retire the batter on the
+        // first recorded glove contact and there would be no trailer.
+        sim.emit(Input::BallTouched {
+            t: 2.0,
+            what: Touch::Ground { x: 0.0, y: 55.0 },
+        });
+        let from = Vec3::new(0.0, 70.0, 0.0);
+        held_at(&mut sim, CF, from);
+        let cut = (2..6).find(|&i| sim.f[i].role == Role::Relay(4)).unwrap();
+        sim.f[cut].pos = sim.f[cut].target;
+        sim.f[1].pos = base_pos(4);
+        sim.f[0].pos = backup_spot(from, 4);
+        for fd in &mut sim.f {
+            if let Role::Cover(b) = fd.role {
+                fd.pos = base_pos(b);
+            }
+        }
+        jobs_become_known(&mut sim);
+        for r in &mut sim.r {
+            let b = if r.start == 0 { 1 } else { 3 };
+            let going = if b == 1 { trailer } else { live };
+            r.s = b as f64 * BASE_L + if going { 2.0 } else { 0.0 };
+            r.goal = b + u8::from(going);
+            r.v = if going { 7.0 } else { 0.0 };
+        }
+        sim.throw_to(CF, base_pos(4), 4, 1, false, 1.0);
+        for _ in 0..300 {
+            sim.update_thrown();
+            sim.try_captures();
+            sim.holder_act();
+            sim.update_relay();
+            sim.move_fielders();
+            sim.publish();
+            sim.t += DT;
+            if sim.out.released.len() > 1 || !sim.out.secured.is_empty() && sim.t > sim.secured_at + 1.2 {
+                break;
+            }
+        }
+        let expected = if live { 1 } else { cut };
+        assert_eq!(
+            sim.out.secured.first().map(|s| s.1),
+            Some(sim.f[expected].id),
+            "live {live} trailer {trailer} {:?}",
+            sim.out.facts
+        );
+        if trailer {
+            let relay = sim.out.scorer_throws.get(1).expect("cutoff throws behind the lead runner");
+            assert_eq!((relay.thrower, relay.base), (sim.f[cut].id, 2));
+            assert!(relay.t >= sim.out.secured[0].0 + throwing::relay_s(inp.fattrs[cut].transfer_quick) - DT);
+        } else {
+            assert_eq!(sim.out.released.len(), 1);
+        }
+    }
+}
+
+#[test]
+fn first_base_call_survives_timeline_encoding() {
+    let mut game = crate::game::Game::new(0, true);
+    let step = std::iter::from_fn(|| game.step_pitch())
+        .find(|s| s.viz.first_base_call.is_some())
+        .unwrap();
+    let (at, id, pos) = step.viz.first_base_call.unwrap();
+    let raw = crate::timeline::encode(&step, &game.st, &game.rosters);
+    let play = flatbuffers::root::<bb_schema::tl::PlayTimeline>(&raw).unwrap();
+    let calls: Vec<_> = play
+        .markers()
+        .unwrap()
+        .iter()
+        .filter(|m| m.kind() == bb_schema::tl::MarkerKind::FirstBaseCall)
+        .collect();
+    assert_eq!(calls.len(), 1);
+    let call = calls[0];
+    assert_eq!((call.t(), call.agent(), call.base()), (at as f32, id, 1));
+    assert_eq!(call.p().unwrap().x(), pos.x as f32);
+}
+
+#[test]
+fn deep_return_uses_the_man_on_the_line_even_beyond_the_distance_to_second() {
+    let fx = fixture(&[]);
+    let inp = input(&fx, vec![d24_batter(&fx)]);
+    let mut st = fx.st.clone();
+    let mut sim = new_sim(&inp, &mut st);
+    sim.t = 6.0;
+    sim.r[0].out = true;
+    let from = Vec3::new(0.0, 81.0, 0.0);
+    held_at(&mut sim, CF, from);
+    let man = sim.deep_relay_man(from, 3);
+    let spot = sim.f[man].target;
+    assert!(on_segment(spot, from, base_pos(3)));
+    assert!((from - spot).norm() > (from - base_pos(2)).norm());
+    sim.f[man].pos = spot;
+    jobs_become_known(&mut sim);
+    sim.holder_act();
+    assert!(matches!(sim.ball,Ball::Thrown{receiver,relay:true,to_base:3,..} if receiver==man));
+}
+
+#[test]
+fn a_clear_direct_advantage_beats_the_deep_relay() {
+    let fx = fixture(&[]);
+    let mut inp = input(&fx, vec![d24_batter(&fx)]);
+    inp.fattrs[CF].arm_sigma = 0.0;
+    let mut st = fx.st.clone();
+    let mut sim = new_sim(&inp, &mut st);
+    sim.t = 6.0;
+    let from = Vec3::new(0.0, 82.0, 0.0);
+    held_at(&mut sim, CF, from);
+    let man = sim.deep_relay_man(from, 3);
+    let pos = Sim::relay_spot(from, 2, true);
+    sim.f[man].pos = pos;
+    sim.f[man].target = pos;
+    known_doing(&mut sim, man, Role::Relay(2));
+    let race = sim.throw_race(CF, 2);
+    assert_eq!(race.relay, Some(man));
+    assert!(race.direct + RACE_SIGMA_S < race.via && !race.through);
+}
