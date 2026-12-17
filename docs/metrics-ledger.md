@@ -29,6 +29,8 @@ Numbers are only comparable within one seed set and game count. The standard set
 
 ## 1. Where the numbers stand
 
+*PR #67 review fixes (`da2bbd46`). On seeds 3000–3599, both clubs combined attempted 1.86 steals per game on standard rosters and 1.94 on varied rosters. Success was 80.7% and 81.9% respectively. See §3 for the two samples and the [MLB reference](https://raw.githubusercontent.com/vincentarelbundock/Rdatasets/master/csv/Lahman/Teams.csv).*
+
 *Update 2026-12-17 (A7–A9 follow-up, `b6f32cc6`). The two standard sets together gave 1.885 steal attempts and 1.487 steals per game, 78.9% success and 0.032 pickoff outs. Runs per team-game were 3.60 [3.40]. See §3 for the matched 100-game comparison and MLB source.*
 
 *Update 2026-12-17 (A7–A9, `ab2ee760`). Runs per team-game 3.45 → 3.51 [3.31 → 3.48]. Both clubs combined attempted 2.64 [2.86] steals a game with 81.2% [83.2%] success and 0.06 pickoff outs. See §3 for timing and §4 for warnings.*
@@ -291,6 +293,26 @@ Runs per team-game. A break in the table means the sample changed and the next n
 The "5.48" at the top of the last block is a coincidence of two samples: the dive-fix review's 3 × 200-game endpoint was 5.4783 and the 300-game seeds 0–299 figure before A5 was also 5.48. Nobody reconciled them.
 
 ## 3. The rows
+
+### 2026-12-17 (A7–A9 review fixes, PR #67, `da2bbd46`)
+
+The pitcher shortens his lift by up to 0.15 s against fast runners. They now expect two-thirds of that adjustment when choosing to go. The credit for a familiar route fell from 0.55 to 0.53 standard deviations. The pitch, first step, throw and tag still decide the race.
+
+The review of `00bb75b0` found 2.07 attempts per game at 81.0% success on standard teams and 2.68 at 77.6% on varied teams (seeds 2000–2299). The two new samples below use different seeds. The first helped tune how much of the shorter lift runners expect. We kept the same settings for the second. The adjustment is zero at standard running speed.
+
+| Rosters | Actual seeds | Steals | Caught | Attempts/game | Success | Pickoff outs / throws |
+|---|---|---:|---:|---:|---:|---:|
+| Standard | 3000–3299 | 437 | 124 | 1.870 | 77.9% | 4 / 37 |
+| Varied | 3000–3299 | 436 | 108 | 1.813 | 80.1% | 7 / 40 |
+| Standard | 3300–3599 | 463 | 91 | 1.847 | 83.6% | 10 / 41 |
+| Varied | 3300–3599 | 516 | 102 | 2.060 | 83.5% | 9 / 40 |
+| **Standard total** | **3000–3599** | **900** | **215** | **1.858** | **80.7%** | **14 / 78** |
+| **Varied total** | **3000–3599** | **952** | **210** | **1.937** | **81.9%** | **16 / 80** |
+| MLB 2023–25 | 7,289 games | 10,560 | 2,816 | 1.835 | 78.9% | — |
+
+Both teams combined. Success is steals divided by steals plus caught stealing. The [MLB comparison](https://raw.githubusercontent.com/vincentarelbundock/Rdatasets/master/csv/Lahman/Teams.csv) uses half the sum of team games. The varied example changes speed, acceleration and delivery on average teams. It measures sensitivity to those abilities. Across both samples, varied teams still tried about 0.10 more steals per game than MLB and succeeded about 3 percentage points more often. The cause of the higher success in the second sample is open.
+
+From `sim/`, run `cargo run --release -p bb_game --example running_game -- 300 3000` and repeat with `varied` after the seed. Repeat both with first seed `3300`. Each game checks that the box score and game book agree on steals, caught stealing and pickoff outs.
 
 ### 2026-12-17 (A7–A9 follow-up, PR #67)
 
