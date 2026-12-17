@@ -1,139 +1,168 @@
 import * as T from 'three'
 import { mesh, park } from './field.js'
-import { ballAt, batAt, poseAt } from './tracks.js'
+import { ballAt } from './tracks.js'
+import { framing, shotAt } from './camera.js'
+import { distantPlayers } from './distance.js'
+import { fitToBase } from './motion.js'
+import { part } from './shapes.js'
 import { playerRig } from './rig.js'
-import { fieldingWindow, playerPose } from './defense.js'
-import { swingTiming, swingPose } from './swing.js'
+import { playerPose } from './defense.js'
+import { swingPose, swingBat } from './swing.js'
 
 export function createScene(canvas, data) {
-  const renderer = new T.WebGLRenderer({ canvas, antialias: true })
-  renderer.setPixelRatio(Math.min(devicePixelRatio, 2))
+  const renderer = new T.WebGLRenderer({ canvas })
+  // Supersample paused views. Keep the multisample buffer off the
+  // playback path so a software renderer spends its time on the poses.
+  renderer.setPixelRatio(Math.min(Math.max(devicePixelRatio, 1.5), 2))
+  renderer.shadowMap.enabled = true
+  renderer.shadowMap.type = T.BasicShadowMap
   const camera = new T.PerspectiveCamera(43, 1, 0.1, 500)
   const scene = new T.Scene()
-  scene.background = new T.Color('#abe0f5')
-  scene.fog = new T.Fog(scene.background, 135, 335)
-  scene.add(new T.HemisphereLight(0xfff9ed, 0xbdd5ea, 1.7))
-  const sun = new T.DirectionalLight(0xfff5dd, 2)
-  sun.position.set(-45, 75, 25)
-  scene.add(sun)
+  scene.background = new T.Color('#aae0f8')
+  scene.fog = new T.Fog(scene.background, 68, 262)
+  scene.add(new T.HemisphereLight(0xfff9ed, 0xe0c9b7, 1.58))
+  const sun = new T.DirectionalLight(0xfff0d5, 2.38)
+  sun.castShadow = true
+  sun.shadow.mapSize.set(1024, 1024)
+  sun.shadow.normalBias = 0.016
+  sun.shadow.bias = -0.00019
+  sun.shadow.camera.far = 155
+  const fill = new T.DirectionalLight(0xc8e4ff, 0.85)
+  fill.position.set(28, 26, -21)
+  scene.add(sun, sun.target, fill)
   // One right-handed basis change for all sim geometry: (x,y,z) -> (x,z,-y).
   const world = new T.Group()
   world.rotation.x = -Math.PI / 2
   scene.add(world)
   park(world, data.park)
-  const ball = mesh(world, new T.SphereGeometry(1, 16, 12), 'white')
-  ball.material.emissive.setHex(0xaaaaaa)
-  const bat = mesh(
-    world,
-    new T.CylinderGeometry(0.036, 0.016, 0.8636, 12)
-      .rotateZ(-Math.PI / 2)
-      .translate(0.4318, 0, 0),
-    '#f0bf80',
-  )
+  const ball = mesh(world, new T.SphereGeometry(0.037, 20, 16), '#fffdf2')
+  ball.castShadow = true
+  ball.material.emissive.setHex(0x48453c)
+  const bat = new T.Group()
+  world.add(bat)
+  const wood = part(bat, ({ loft }) => {
+    loft(
+      '#e7ba80',
+      [
+        [0, 0.022, 0.022],
+        [0.012, 0.025, 0.025],
+        [0.021, 0.014, 0.014],
+        [0.34, 0.014, 0.014],
+        [0.48, 0.019, 0.019],
+        [0.65, 0.032, 0.032],
+        [0.85, 0.034, 0.034],
+        [0.8636, 0.03, 0.03],
+      ],
+      24,
+    )
+    loft('#2a2530', [
+      [0.021, 0.015, 0.015],
+      [0.246, 0.015, 0.015],
+    ])
+    for (const z of [0.611, 0.628])
+      loft('#583e2c', [
+        [z, 0.033, 0.033],
+        [z + 0.008, 0.033, 0.033],
+      ])
+  })
+  wood.rotation.y = Math.PI / 2
   const trail = new T.Line(
-    new T.BufferGeometry().setFromPoints(
-      Array.from({ length: 32 }, () => new T.Vector3()),
-    ),
-    new T.LineBasicMaterial({ color: 0xffe368 }),
+    new T.BufferGeometry().setFromPoints(Array.from({ length: 32 }, () => new T.Vector3())),
+    new T.LineBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false }),
   )
+  const fade = Array.from({ length: 32 }, (_, i) => [1, 0.98, 0.86, 0.88 * (i / 31) ** 1.5])
+  trail.geometry.setAttribute('color', new T.Float32BufferAttribute(fade.flat(), 4))
   trail.frustumCulled = false
   world.add(trail)
-  const hit = playerRig(world)
-  const timings = new Map(data.plays.map((p) => [p, swingTiming(p)]))
-  const events = new Map(
-    data.plays.map((p) => [p, fieldingWindow(p, timings.get(p)?.contact ?? 0)]),
-  )
-  const squads = [false, true].map((fielding) => {
-    const group = new T.Group()
-    world.add(group)
-    return Array.from(
-      {
-        length: Math.max(
-          ...data.plays.map(
-            (p) => p.actors.filter((a) => a.fielding === fielding).length,
-          ),
-        ),
-      },
-      () => playerRig(group, fielding),
-    )
-  })
-  function resize() {
-    renderer.setSize(canvas.clientWidth, canvas.clientHeight, false)
-    camera.aspect = canvas.clientWidth / canvas.clientHeight
-    camera.updateProjectionMatrix()
-  }
-  resize()
-  window.addEventListener('resize', resize)
-  return (play, t, view) => {
+  const rigs = new Map()
+  const distant = distantPlayers(world, Math.max(...data.plays.map((p) => p.actors.length)))
+  const frustum = new T.Frustum()
+  const bounds = new T.Sphere(new T.Vector3(), 2.56)
+  const projection = new T.Matrix4()
+  const maxRatio = renderer.getPixelRatio()
+  let motionRatio = Math.min(maxRatio, devicePixelRatio),
+    slowFrames = 0
+  const size = new T.Vector2()
+  return (play, t, view, { timing, events: sequence }, running, dt) => {
+    // Slow software renderers can miss a whole swing. Trade pixels for
+    // frames during playback, then restore the full canvas on any seek.
+    if (running && dt > 49) {
+      if (++slowFrames >= 3) {
+        motionRatio = Math.max(0.65, motionRatio * 0.75)
+        slowFrames = 0
+      }
+    } else slowFrames = 0
+    const ratio = running ? motionRatio : maxRatio
+    if (renderer.getPixelRatio() !== ratio) renderer.setPixelRatio(ratio)
+    // The cue row changes height once the first play has been read.
+    // Check the CSS box here too, before the first or a resized draw.
+    const width = canvas.clientWidth,
+      height = canvas.clientHeight
+    if (!width || !height) return
+    renderer.getSize(size)
+    if (size.x !== width || size.y !== height) renderer.setSize(width, height, false)
+    camera.aspect = width / height
     const pos = ballAt(play.ball, t)
     ball.position.copy(pos)
+    const trailStart = sequence.findLast((e) => e.throwAt <= t)?.throwAt ?? timing?.contact ?? 0
     const points = trail.geometry.attributes.position
     for (let i = 0; i < points.count; i++) {
-      const v = ballAt(play.ball, t - (points.count - i - 1) * 0.007)
+      const v = ballAt(play.ball, Math.max(trailStart, t - (points.count - i - 1) * 0.004))
       points.setXYZ(i, v.x, v.y, v.z)
     }
     points.needsUpdate = true
-    const swing = batAt(play.bat, t)
+    ball.visible = t >= play.ball[0][0]
+    const hitter = play.actors.find((a) => a.id === play.batter)
+    const swing = timing && swingBat(play, hitter, t)
     bat.visible = !!swing
     if (swing) {
       bat.position.copy(swing.position)
       bat.quaternion.copy(swing.rotation)
     }
-    const hitter = play.actors.find((a) => a.id === play.batter)
-    const timing = timings.get(play)
-    const event = events.get(play)
-    hit(timing && swingPose(play, hitter, t, timing))
-    if (timing && t > timing.finish) bat.visible = false
-    for (const fielding of [false, true]) {
-      const actors = play.actors.filter((a) => a.fielding === fielding)
-      squads[Number(fielding)].forEach((move, i) => {
-        const actor = actors[i]
-        if (
-          actor &&
-          !(timing && actor === hitter) &&
-          !(view === 'side' && fielding)
-        )
-          move(playerPose(play, actor, t, timing?.contact ?? 0, event))
-        else move(null)
-      })
-    }
-    const [x, y, z] = pos.toArray()
-    if (view === 'side') {
-      const target = poseAt(hitter.track, t).position
-      const side = Math.sign(hitter.track[0][1][0])
-      const distance = Math.max(3.15, 3 / camera.aspect)
-      camera.position.set(target.x - side * distance, 1.34, -target.y - 0.12)
-      camera.lookAt(target.x, 1.04, -target.y - 0.12)
-    } else if (view === 'pitcher' || (view === 'fielder' && event)) {
-      const mound = view === 'pitcher'
-      const actor = mound
-        ? play.actors.find((a) => a.fielding && (a.id & 127) === 1)
-        : event.actor
-      const target = poseAt((actor ?? hitter).track, t).position
-      const d = Math.max(1, 1.45 / camera.aspect)
-      camera.position.set(
-        target.x + (mound ? 3.9 : -3.6) * d,
-        1.52 * d,
-        -target.y + (mound ? 2.3 : 3.5) * d,
-      )
-      camera.lookAt(target.x, 1, -target.y + (mound ? 0.86 : 0))
-    } else if (view === 'follow') {
-      camera.position.set(x * 0.68, 14 + z * 0.65, 22 - y * 0.65)
-      camera.lookAt(x, z, -y)
-    } else if (view === 'plate') {
-      camera.position.set(2, 2.8, 6)
-      camera.lookAt(0, 1, -4)
-    } else {
-      const distance = Math.max(1, 1.05 / camera.aspect)
-      camera.position.set(0, 55 * distance, 76 * distance - 34)
-      camera.lookAt(0, 0, -34)
-    }
-    ball.scale.setScalar(
-      Math.max(
-        0.055,
-        camera.position.distanceTo(new T.Vector3(x, z, -y)) * 0.005,
-      ),
+    const shot = shotAt(view, t, timing, sequence)
+    trail.visible =
+      !!timing &&
+      t >= timing.contact &&
+      !sequence.some((e) => !e.reachOnly && t >= e.at && t < (e.throwAt ?? Infinity))
+    const { position, target, fov } = framing(play, t, shot, camera.aspect, sequence)
+    camera.position.set(position.x, position.z, -position.y)
+    camera.lookAt(target.x, target.z, -target.y)
+    camera.fov = fov
+    camera.updateProjectionMatrix()
+    camera.updateMatrixWorld()
+    frustum.setFromProjectionMatrix(
+      projection.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse),
     )
+    const fovScale = 2 * Math.tan((fov * Math.PI) / 360)
+    distant.begin()
+    for (const move of rigs.values()) move(null)
+    for (const actor of play.actors) {
+      if ((shot.mode === 'side' || shot.mode === 'portrait') && actor.fielding) continue
+      const pose =
+        timing && actor === hitter
+          ? swingPose(play, actor, t, timing)
+          : playerPose(play, actor, t, timing?.contact ?? 0, sequence)
+      const hip = pose.pelvis
+      bounds.center.set(hip.x * pose.mirror, hip.z, -hip.y)
+      if (!frustum.intersectsSphere(bounds)) continue
+      for (const leg of pose.legs) fitToBase(leg, data.park.base)
+      // Below roughly a tenth of screen height the small details no
+      // longer resolve. Batch these players, including distant runners.
+      if (camera.position.distanceTo(bounds.center) * fovScale > 16.5) {
+        distant.draw(actor, pose)
+        continue
+      }
+      const key = [actor.id, pose.mirror, pose.gloveArm].join('/')
+      if (!rigs.has(key)) rigs.set(key, playerRig(world, actor, pose.mirror, pose.gloveArm))
+      rigs.get(key)(pose, t)
+    }
+    distant.end()
+    // Keep the shadow map concentrated around the action in close views.
+    const radius = { duel: 15, field: 52, follow: 48, plate: 22 }[shot.mode] ?? 5
+    Object.assign(sun.shadow.camera, { top: radius, right: radius, bottom: -radius, left: -radius })
+    sun.shadow.camera.updateProjectionMatrix()
+    sun.target.position.set(target.x, 0, -target.y)
+    sun.position.copy(sun.target.position).add(new T.Vector3(-43, 62, 32))
     renderer.render(scene, camera)
   }
 }

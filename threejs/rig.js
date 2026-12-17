@@ -1,140 +1,201 @@
-import * as T from 'three'
-import { mesh } from './field.js'
+import { Group, Matrix4, Vector3 as V } from 'three'
+import { across } from './motion.js'
+import { profile } from './profiles.js'
+import { kits, uniform } from './uniform.js'
+import { part } from './shapes.js'
+import { headModel } from './head.js'
+import { fist, mitt } from './hands.js'
 
-const navy = '#122339',
-  white = '#f5f2e9',
-  skin = '#bb764d'
-const axis = new T.Vector3(0, 1, 0)
-export function playerRig(world, defense = false) {
-  const kit = defense ? '#1755a0' : '#d53925'
-  const rig = new T.Group()
-  world.add(rig)
-  function oval(parent, color, x, y, z, a, b, c) {
-    const part = mesh(parent, new T.SphereGeometry(1, 24, 16), color, x, y, z)
-    part.scale.set(a, b, c)
-    return part
-  }
-  function link(color, a, b) {
-    const part = mesh(rig, new T.CylinderGeometry(b, a, 1, 16), color)
-    return (from, to) => {
-      const dir = to.clone().sub(from)
-      part.position.copy(from).lerp(to, 0.5)
-      part.scale.y = dir.length()
-      part.quaternion.setFromUnitVectors(axis, dir.normalize())
-    }
-  }
-  const waist = oval(rig, white, 0, 0, 0, 0.16, 0.205, 0.14)
-  const belt = oval(rig, navy, 0, 0, 0, 0.17, 0.21, 0.057)
-  const jersey = oval(rig, kit, 0, 0, 0, 0.17, 0.24, 0.335)
-  const buckle = oval(rig, '#cca067', 0, 0, 0, 0.018, 0.04, 0.028)
-  for (const z of [-0.38, -0.14, 0.1, 0.34, 0.58]) {
-    oval(jersey, white, -Math.sqrt(1 - z * z), 0, z, 0.046, 0.034, 0.023)
-  }
-  const collar = link(skin, 0.09, 0.085)
-  const helmet = new T.Group()
-  rig.add(helmet)
-  oval(helmet, skin, 0, 0, 0, 0.132, 0.119, 0.159)
-  oval(helmet, skin, -0.124, 0, -0.014, 0.026, 0.024, 0.035)
-  oval(helmet, kit, 0.012, 0, 0.071, 0.158, 0.148, 0.128)
-  oval(helmet, kit, -0.146, 0, 0.063, 0.122, 0.14, 0.017)
-  for (const side of [-1, 1]) {
-    oval(helmet, navy, -0.119, side * 0.046, 0.01, 0.01, 0.013, 0.012)
-    if (!defense) oval(helmet, kit, 0, side * 0.117, 0, 0.064, 0.027, 0.089)
-  }
-  const limbs = [0, 1].map((i) => {
-    const thigh = link(white, 0.116, 0.085),
-      shin = link(white, 0.087, 0.06),
-      sock = link(navy, 0.074, 0.057)
-    const kneeBall = oval(rig, white, 0, 0, 0, 0.088, 0.088, 0.088)
-    const shoe = new T.Group()
-    rig.add(shoe)
-    oval(shoe, navy, -0.053, 0, -0.022, 0.158, 0.073, 0.067)
-    oval(shoe, white, -0.055, 0, -0.073, 0.158, 0.074, 0.02)
-    const shadow = oval(rig, '#673e2d', 0, 0, 0.009, 0.19, 0.093, 0.003)
-    const sleeve = link(kit, 0.097, 0.078),
-      upper = link(navy, 0.078, 0.064),
-      fore = link(skin, 0.069, 0.046)
-    const cap = oval(rig, kit, 0, 0, 0, 0.098, 0.098, 0.098)
-    const joint = oval(rig, navy, 0, 0, 0, 0.067, 0.067, 0.067)
-    const glove = new T.Group()
-    rig.add(glove)
-    const bare = oval(
-      glove,
-      defense ? skin : white,
-      0,
-      0,
-      0,
-      0.061,
-      0.06,
-      0.062,
-    )
-    const mitt = new T.Group()
-    glove.add(mitt)
-    if (defense) {
-      mitt.scale.y = i ? -1 : 1
-      oval(mitt, '#693517', 0, 0, 0, 0.086, 0.125, 0.13)
-      for (let j = -2; j <= 2; j++) {
-        const finger = oval(
-          mitt,
-          '#ae602c',
-          -0.025,
-          j * 0.047,
-          0.058,
-          0.059,
-          0.033,
-          0.106,
-        )
-        finger.rotation.x = -j * 0.14
-      }
-      oval(mitt, '#442715', -0.074, 0, 0.014, 0.025, 0.086, 0.094)
-    }
-    return (
-      { hip, knee, ankle, toe, heel },
-      { shoulder, elbow, hand },
-      gloved,
-    ) => {
-      thigh(hip, knee)
-      shin(knee, ankle)
-      sock(knee.clone().lerp(ankle, 0.44), ankle)
-      kneeBall.position.copy(knee)
-      shoe.position.copy(ankle)
-      shoe.rotation.set(0, -heel, -toe, 'ZYX')
-      shadow.position.copy(ankle).setZ(0.009)
-      shadow.rotation.z = -toe
-      cap.position.copy(shoulder)
-      const seam = shoulder.clone().lerp(elbow, 0.62)
-      sleeve(shoulder, seam)
-      upper(seam, elbow)
-      fore(elbow, hand)
-      joint.position.copy(elbow)
-      mitt.visible = gloved
-      bare.visible = !gloved
-      glove.position.copy(hand)
-      glove.rotation.z = -toe
+const ivory = '#f8f7ed'
+
+// Keep stripes and pads facing the same way as the joint. The local Z
+// axis runs along the bone. Width is independent of the solved length.
+function align(mesh, from, to, angle, length, width = 1) {
+  const z = to.clone().sub(from)
+  mesh.scale.set(width, width, z.length() / length)
+  z.normalize()
+  const x = across(angle).cross(z).normalize()
+  const y = z.clone().cross(x)
+  mesh.position.copy(from)
+  mesh.quaternion.setFromRotationMatrix(new Matrix4().makeBasis(x, y, z))
+}
+
+function legModel(rig, style, kit, side, catcher) {
+  const thigh = part(rig, ({ loft, oval, seam }) => {
+    loft(kit.pants, [
+      [-0.026, 0.073, 0.073],
+      [0.055, 0.089, 0.081],
+      [0.09, 0.086, 0.083],
+      [0.148, 0.102, 0.089],
+      [0.281, 0.117, 0.098, -0.008],
+      [0.373, 0.121, 0.102],
+      [0.455, 0.104, 0.099],
+    ])
+    oval(kit.pants, 0, 0, 0, 0.088, 0.082, 0.087)
+    seam(kit.primary, 0.007, [
+      [0, side * 0.081, 0],
+      [0, side * 0.087, 0.14],
+      [0, side * 0.102, 0.36],
+      [0, side * 0.098, 0.46],
+    ])
+  })
+  const shin = part(rig, ({ loft, oval, seam }) => {
+    const top = style.socks ? 0.306 : 0.115
+    loft(kit.dark, [
+      [-0.035, 0.043, 0.043],
+      [0.14, 0.051, 0.049],
+      [0.242, 0.075, 0.065, 0.009],
+      [0.331, 0.074, 0.069],
+    ])
+    loft(kit.primary, [
+      [top - 0.091, 0.072, 0.063],
+      [top - 0.042, 0.084, 0.073],
+    ])
+    loft(ivory, [
+      [top - 0.052, 0.084, 0.073],
+      [top - 0.043, 0.085, 0.074],
+    ])
+    loft(kit.pants, [
+      [top - 0.029, 0.079, 0.07],
+      [top, 0.087, 0.079],
+      [top + 0.029, 0.081, 0.074],
+      [0.354, 0.085, 0.077],
+      [0.45, 0.082, 0.077],
+    ])
+    seam(kit.primary, 0.006, [
+      [0, side * 0.073, top - 0.021],
+      [0, side * 0.076, 0.35],
+      [0, side * 0.079, 0.45],
+    ])
+    if (catcher) {
+      oval(kit.dark, -0.06, 0, 0.228, 0.057, 0.082, 0.214)
+      oval(kit.dark, -0.057, 0, 0.437, 0.076, 0.098, 0.104)
+      oval(kit.primary, -0.116, 0, 0.426, 0.027, 0.072, 0.078)
+      for (const z of [0.113, 0.219, 0.325])
+        loft(kit.dark, [
+          [z, 0.095, 0.086],
+          [z + 0.027, 0.093, 0.085],
+        ])
     }
   })
-  return (p) => {
+  const shoe = part(rig, ({ loft, oval, bar }) => {
+    loft(kit.dark, [
+      [-0.078, 0.147, 0.067, -0.053],
+      [-0.058, 0.153, 0.072, -0.05],
+      [-0.034, 0.141, 0.071, -0.044],
+      [-0.011, 0.099, 0.064, -0.02],
+      [0.033, 0.067, 0.061, 0.004],
+    ])
+    loft(ivory, [
+      [-0.09, 0.133, 0.063, -0.041],
+      [-0.07, 0.155, 0.071, -0.051],
+    ])
+    oval(kit.primary, 0.049, 0, -0.026, 0.044, 0.066, 0.043)
+    for (const sign of [-1, 1]) {
+      bar(kit.trim, [-0.099, sign * 0.064, -0.049], [-0.018, sign * 0.064, -0.02], 0.008)
+      for (const x of [-0.13, -0.07, 0.035])
+        bar(kit.dark, [x, sign * 0.029, -0.078], [x, sign * 0.029, -0.093], 0.013)
+    }
+    for (let i = 0; i < 4; i++) {
+      const x = -0.13 + 0.018 * i,
+        z = -0.016 + 0.009 * i
+      bar(ivory, [x, -0.024, z], [x - 0.007, 0.024, z], 0.004)
+    }
+  })
+  return ({ hip, knee, ankle, toe, heel }) => {
+    align(thigh, knee, hip, toe, 0.45, style.build)
+    align(shin, ankle, knee, toe, 0.45, style.build)
+    shoe.position.copy(ankle)
+    shoe.rotation.set(0, -heel, -toe, 'ZYX')
+  }
+}
+
+function armModel(rig, style, kit, side, hitter, catcher, gloved) {
+  const sleeve = (style.sleeves & (side === 1 ? 2 : 1)) !== 0
+  const under = sleeve ? kit.dark : style.skin
+  const upper = part(rig, ({ loft, oval }) => {
+    loft(under, [
+      [0, 0.056, 0.056],
+      [0.086, 0.071, 0.063],
+      [0.162, 0.077, 0.069],
+      [0.28, 0.071, 0.065],
+    ])
+    oval(under, 0, 0, 0, 0.058, 0.059, 0.06)
+    loft(kit.primary, [
+      [0.109, 0.084, 0.083],
+      [0.17, 0.089, 0.086],
+      [0.208, 0.085, 0.081],
+      [0.287, 0.102, 0.095],
+      [0.34, 0.096, 0.092],
+    ])
+    loft(kit.trim, [
+      [0.116, 0.086, 0.085],
+      [0.126, 0.087, 0.086],
+    ])
+    loft(ivory, [
+      [0.137, 0.088, 0.086],
+      [0.146, 0.089, 0.087],
+    ])
+    oval(kit.primary, 0, 0, 0.331, 0.099, 0.097, 0.096)
+  })
+  const fore = part(rig, ({ loft }) => {
+    loft(under, [
+      [0, 0.034, 0.036],
+      [0.076, 0.039, 0.04],
+      [0.162, 0.048, 0.052],
+      [0.247, 0.061, 0.061],
+      [0.303, 0.059, 0.058],
+      [0.34, 0.052, 0.05],
+    ])
+    if (hitter || sleeve) {
+      loft(hitter ? ivory : kit.primary, [
+        [0.043, 0.046, 0.045],
+        [0.113, 0.046, 0.047],
+      ])
+      loft(kit.dark, [
+        [0.057, 0.047, 0.046],
+        [0.097, 0.048, 0.048],
+      ])
+    }
+  })
+  const hand = gloved ? mitt(rig, catcher, style.team) : fist(rig, style, kit, hitter, side)
+  return (p, arm) => {
+    align(upper, arm.elbow, arm.shoulder, p.chest, 0.34, style.build)
+    align(fore, arm.hand, arm.elbow, p.chest, 0.34, style.build)
+    if (gloved) hand(p, arm)
+    else hand(arm)
+  }
+}
+
+export function playerRig(world, actor, mirror, gloveArm) {
+  const style = profile(actor)
+  const kit = kits[style.team]
+  const catcher = actor.fielding && (actor.id & 127) === 2
+  const rig = new Group()
+  world.add(rig)
+  rig.scale.x = mirror
+  const { body, waist } = uniform(rig, style, kit, catcher, mirror)
+  const collar = part(rig, ({ loft }) => {
+    loft(style.skin, [
+      [0, 0.091, 0.085],
+      [0.122, 0.073, 0.071],
+      [0.2, 0.076, 0.074],
+    ])
+  })
+  const head = headModel(rig, style, kit, !actor.fielding, catcher)
+  const legs = [-1, 1].map((s) => legModel(rig, style, kit, s, catcher))
+  const arms = [-1, 1].map((s, i) =>
+    armModel(rig, style, kit, s, !actor.fielding, catcher, actor.fielding && i === gloveArm),
+  )
+  return (p, t) => {
     rig.visible = !!p
     if (!p) return
-    rig.scale.x = p.mirror
     waist.position.copy(p.pelvis)
     waist.rotation.z = -p.hips
-    belt.position.copy(p.pelvis)
-    belt.position.z += 0.068
-    belt.rotation.z = -p.hips
-    buckle.position.copy(belt.position)
-    buckle.position.x -= 0.166 * Math.cos(p.hips)
-    buckle.position.y += 0.166 * Math.sin(p.hips)
-    buckle.rotation.z = -p.hips
-    jersey.position.copy(p.pelvis).lerp(p.neck, 0.55)
-    const spine = p.neck.clone().sub(p.pelvis).normalize()
-    jersey.quaternion.setFromUnitVectors(new T.Vector3(0, 0, 1), spine)
-    jersey.rotateZ(-p.chest)
-    helmet.position.copy(p.neck).addScaledVector(spine, 0.217)
-    helmet.rotation.z = -p.head
-    collar(p.neck, helmet.position)
-    limbs.forEach((move, i) =>
-      move(p.legs[i], p.arms[i], defense && i === (p.gloveArm ?? 0)),
-    )
+    waist.scale.set(style.build, style.build, 1)
+    align(body, p.pelvis, p.neck, p.chest, 0.52, style.build)
+    align(collar, p.neck, head(p, t), p.head, 0.2, style.build)
+    legs.forEach((move, i) => move(p.legs[i]))
+    arms.forEach((move, i) => move(p, p.arms[i]))
   }
 }

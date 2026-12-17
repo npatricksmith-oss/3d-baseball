@@ -1,7 +1,7 @@
 import * as T from 'three'
 
 export function mesh(parent, shape, color, x = 0, y = 0, z = 0) {
-  const obj = new T.Mesh(shape, new T.MeshStandardMaterial({ color }))
+  const obj = new T.Mesh(shape, new T.MeshLambertMaterial({ color }))
   obj.position.set(x, y, z)
   parent.add(obj)
   return obj
@@ -9,12 +9,12 @@ export function mesh(parent, shape, color, x = 0, y = 0, z = 0) {
 
 function turf(p) {
   const canvas = document.createElement('canvas')
-  canvas.width = canvas.height = 1024
+  canvas.width = canvas.height = 2048
   const ctx = canvas.getContext('2d')
   // Texture spans 200 m, starting 30 m behind home.
   ctx.scale(canvas.width / 200, -canvas.height / 200)
   ctx.translate(100, -170)
-  const dirt = '#bc7650'
+  const dirt = '#b37856'
   function circle(x, y, r, color = dirt) {
     ctx.fillStyle = color
     ctx.beginPath()
@@ -23,7 +23,7 @@ function turf(p) {
   }
   function stripe() {
     for (let i = -15; i < 25; i++) {
-      ctx.fillStyle = i % 2 ? '#49854b' : '#528f51'
+      ctx.fillStyle = i % 2 ? '#477f43' : '#508948'
       ctx.fillRect(-100, i * 8, 200, 8)
     }
   }
@@ -61,7 +61,7 @@ function turf(p) {
   return map
 }
 
-// At 1024 texels across 200 m, chalk is narrower than one texel. Draw all
+// The chalk should stay crisp right down to a shoe. Draw all
 // markings together as geometry so their width stays independent of the map.
 export function markings(poles) {
   const shapes = []
@@ -87,8 +87,7 @@ export function markings(poles) {
     const inner = side * 0.38,
       outer = side * 1.58
     for (const edge of [inner, outer]) line(edge, -0.68, edge, 1.15)
-    for (const edge of [-0.68, 1.15])
-      line(side * 0.325, edge, side * 1.635, edge)
+    for (const edge of [-0.68, 1.15]) line(side * 0.325, edge, side * 1.635, edge)
   }
   polygon([
     [0, 0],
@@ -105,7 +104,7 @@ export function park(parent, p) {
   // A low tree line beyond the fence, drawn in one call.
   const trees = new T.InstancedMesh(
     new T.IcosahedronGeometry(1, 0),
-    new T.MeshStandardMaterial(),
+    new T.MeshLambertMaterial(),
     160,
   )
   const tree = new T.Object3D()
@@ -119,17 +118,15 @@ export function park(parent, p) {
     trees.setColorAt(i, new T.Color(i % 2 ? '#1c513e' : '#286347'))
   }
   parent.add(trees)
-  const ground = mesh(
-    parent,
-    new T.PlaneGeometry(200, 200),
-    'white',
-    0,
-    70,
-    -0.01,
-  )
+  const ground = mesh(parent, new T.PlaneGeometry(200, 200), 'white', 0, 70, -0.01)
+  ground.receiveShadow = true
   ground.material.map = turf(p)
+  ground.material.map.anisotropy = 4
+  ground.material.aoMap = surfaceDetail()
+  backstop(parent)
   const poles = [p.fence[0], p.fence.at(-1)]
   const chalk = mesh(parent, markings(poles), '#fff9df')
+  chalk.receiveShadow = true
   chalk.material.polygonOffset = true
   chalk.material.polygonOffsetUnits = -2
   const d = p.base / Math.SQRT2
@@ -138,49 +135,129 @@ export function park(parent, p) {
     [d, d],
     [0, d * 2],
   ]) {
-    mesh(
-      parent,
-      new T.BoxGeometry(0.46, 0.46, 0.09),
-      'white',
-      x,
-      y,
-      0.045,
-    ).rotation.z = Math.PI / 4
+    mesh(parent, new T.BoxGeometry(0.46, 0.46, 0.09), 'white', x, y, 0.045).rotation.z = Math.PI / 4
   }
   mesh(parent, new T.BoxGeometry(0.61, 0.15, 0.03), 'white', 0, p.rubber, 0.015)
   for (const [x, y] of poles) {
-    mesh(
-      parent,
-      new T.CylinderGeometry(0.13, 0.13, 15),
-      '#ffc328',
-      x,
-      y,
-      7.5,
-    ).rotation.x = Math.PI / 2
+    mesh(parent, new T.CylinderGeometry(0.13, 0.13, 15), '#ffc328', x, y, 7.5).rotation.x =
+      Math.PI / 2
   }
+  const panel = new T.Object3D()
+  const wall = new T.InstancedMesh(
+    new T.BoxGeometry(1, 0.4, p.height),
+    new T.MeshLambertMaterial({ color: '#163d43' }),
+    p.fence.length - 1,
+  )
+  const rail = new T.InstancedMesh(
+    new T.BoxGeometry(1, 0.44, 0.14),
+    new T.MeshLambertMaterial({ color: '#ffc328' }),
+    p.fence.length - 1,
+  )
   for (let i = 1; i < p.fence.length; i++) {
     const [x, y] = p.fence[i - 1],
       [a, b] = p.fence[i]
-    const length = Math.hypot(a - x, b - y)
-    const panel = new T.Group()
-    parent.add(panel)
-    panel.position.set((a + x) / 2, (b + y) / 2, 0)
-    panel.rotation.z = Math.atan2(b - y, a - x)
-    mesh(
-      panel,
-      new T.BoxGeometry(length + 0.04, 0.4, p.height),
-      '#163d43',
-      0,
-      0.2,
+    const yaw = Math.atan2(b - y, a - x)
+    panel.rotation.z = yaw
+    panel.scale.x = Math.hypot(a - x, b - y) + 0.04
+    panel.position.set(
+      (x + a) / 2 - 0.2 * Math.sin(yaw),
+      (y + b) / 2 + 0.2 * Math.cos(yaw),
       p.height / 2,
     )
-    mesh(
-      panel,
-      new T.BoxGeometry(length + 0.04, 0.44, 0.14),
-      '#ffc328',
-      0,
-      0.2,
-      p.height,
-    )
+    panel.updateMatrix()
+    wall.setMatrixAt(i - 1, panel.matrix)
+    panel.position.z = p.height
+    panel.updateMatrix()
+    rail.setMatrixAt(i - 1, panel.matrix)
+  }
+  parent.add(wall, rail)
+}
+
+// Small-scale surface detail gives a planted shoe something to register
+// against, including when the camera is tracking the runner.
+function surfaceDetail() {
+  const n = 256
+  const pixels = new Uint8Array(4 * n * n)
+  let seed = 13
+  function noise() {
+    seed = (Math.imul(1664525, seed) + 1013904223) >>> 0
+    return seed / 0x100000000
+  }
+  for (let i = 0; i < n * n; i++) {
+    const x = i % n,
+      y = Math.floor(i / n)
+    const rake = Math.cos((2 * Math.PI * (y * 17 + x * 3)) / n)
+    const value = Math.min(255, 174 + 78 * noise() + 21 * noise() + 10 * rake)
+    pixels.set([value, value, value, 255], i * 4)
+  }
+  const texture = new T.DataTexture(pixels, n, n)
+  texture.magFilter = T.LinearFilter
+  texture.minFilter = T.LinearMipmapLinearFilter
+  texture.wrapS = texture.wrapT = T.RepeatWrapping
+  texture.repeat.set(60, 60)
+  texture.generateMipmaps = true
+  texture.needsUpdate = true
+  return texture
+}
+
+// A dark, padded backdrop behind the plate keeps white leather and the
+// hitter's silhouette readable through the centre-field lens.
+function backstop(parent) {
+  const canvas = document.createElement('canvas')
+  canvas.width = 2048
+  canvas.height = 320
+  const ctx = canvas.getContext('2d')
+  const brick = ['#79584e', '#885c4c', '#936a57', '#805648', '#855948']
+  ctx.fillStyle = '#a58676'
+  ctx.fillRect(0, 0, 2048, 320)
+  for (let j = 0; j < 16; j++) {
+    for (let i = -1; i < 74; i++) {
+      ctx.fillStyle = brick[Math.abs(i * 31 + j * 23 + i * j * 7) % brick.length]
+      ctx.fillRect(i * 28 + (j % 2) * 14, j * 12, 26.5, 10.5)
+    }
+  }
+  ctx.fillStyle = '#162e34'
+  ctx.fillRect(0, 153, 2048, 167)
+  for (let i = 0; i < 20; i++) {
+    const x = i * 102.4
+    const g = ctx.createLinearGradient(x, 0, x + 102, 0)
+    g.addColorStop(0, '#132e36')
+    g.addColorStop(0.09, '#20424b')
+    g.addColorStop(0.9, '#1d3c45')
+    g.addColorStop(1, '#112c34')
+    ctx.fillStyle = g
+    ctx.fillRect(x, 160, 102, 160)
+    ctx.fillStyle = '#406067'
+    ctx.fillRect(x + 3, 158, 96, 3)
+  }
+  for (const x of [462, 1586]) {
+    ctx.save()
+    ctx.translate(x, 232)
+    ctx.rotate(Math.PI / 4)
+    ctx.strokeStyle = '#b1beb1'
+    ctx.lineWidth = 4
+    ctx.strokeRect(-28, -28, 56, 56)
+    ctx.fillStyle = '#dfb365'
+    ctx.fillRect(-15, -15, 30, 30)
+    ctx.restore()
+  }
+  const texture = new T.CanvasTexture(canvas)
+  texture.colorSpace = T.SRGBColorSpace
+  const wall = mesh(
+    parent,
+    new T.PlaneGeometry(20.48, 3.2).rotateX(Math.PI / 2).rotateZ(Math.PI),
+    'white',
+    0,
+    -13.8,
+    1.59,
+  )
+  wall.material.map = texture
+  for (const side of [-1, 1]) {
+    const wing = wall.clone()
+    const angle = Math.PI / 4
+    wing.rotation.z = side * angle
+    wing.position.x = side * 10.24 * (1 + Math.cos(angle))
+    wing.position.y += 10.24 * Math.sin(angle)
+    parent.add(wing)
   }
 }

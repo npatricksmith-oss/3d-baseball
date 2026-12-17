@@ -1,0 +1,41 @@
+// Art direction only. The reel identifies actors, not their measurements,
+// faces or styles. Choose once by roster slot so a runner keeps his look.
+const looks = [
+  // skin, hair, facial hair, jaw, build, stature
+  ['#9c5735', '#24181a', 'beard', 1.06, 1.09, 1.03],
+  ['#c48255', '#35201d', 'none', 0.94, 0.94, 1.06],
+  ['#71402c', '#23171b', 'goatee', 1.04, 1.04, 0.99],
+  ['#e8a579', '#764325', 'stubble', 1.12, 1.13, 1.01],
+  ['#b76f47', '#2e2020', 'moustache', 0.98, 0.98, 1.02],
+  ['#80442c', '#211b1d', 'none', 0.93, 0.92, 0.96],
+  ['#e5a179', '#452a22', 'goatee', 1, 1.05, 1.05],
+  ['#d89167', '#251c1b', 'beard', 1.03, 1.02, 0.97],
+]
+
+const stances = [
+  { width: 0.32, open: 0.104, sink: 0.075, lift: 0.17, tip: 0.17, rate: 9 },
+  { width: 0.22, open: -0.034, sink: 0, lift: 0.315, tip: 0.26, rate: 6.6 },
+  { width: 0.27, open: 0.035, sink: 0.032, lift: 0.22, tip: 0.115, rate: 11 },
+]
+
+export function profile(actor) {
+  const slot = actor.id & 127
+  const team = (actor.id >> 8) & 1
+  const index = slot + 5 * team + (actor.fielding ? 3 : 0)
+  const [skin, hair, beard, jaw, build, stature] = looks[(index + 2 * team) % looks.length]
+  return {
+    skin,
+    hair,
+    beard,
+    jaw,
+    build,
+    stature,
+    team,
+    number: ((slot * 17 + team * 5 + (actor.fielding ? 7 : 0)) % 89) + 1,
+    sleeves: index % 4,
+    socks: index % 3 !== 1,
+    stance: stances[index % stances.length],
+    // Two pitchers and a quicker move with men on base.
+    delivery: team ? 'rocker' : 'high-set',
+  }
+}
