@@ -853,6 +853,11 @@ void ABbDirector::BeginPlayback(FBbPlay&& Play)
 	if (Current.bValid)
 	{
 		Before = Current.Info;
+		// A substitution on this pitch changes the occupant of the slot now at bat.
+		// Keep the comparison with the pitch so replay sees the same introduction.
+		const BbPlayer* Previous = Current.Lineup.Find(Play.Info.batter);
+		const BbPlayer* Batter = Play.Lineup.Find(Play.Info.batter);
+		Play.bNewBatter = Previous && Batter && Previous->player_id != Batter->player_id;
 	}
 	else
 	{
@@ -8175,10 +8180,9 @@ void ABbDirector::Tick(float DeltaSeconds)
 					}
 					if (const BbPlayer* B = Sim->Player(In.batter))
 					{
-						static const TCHAR* Pos[] = { TEXT(""), TEXT("P"), TEXT("C"), TEXT("1B"), TEXT("2B"), TEXT("3B"), TEXT("SS"), TEXT("LF"), TEXT("CF"), TEXT("RF") };
 						Bug.Batter = FString(UTF8_TO_TCHAR(B->family)).ToUpper();
 						Bug.BatterNumber = B->number;
-						Bug.BatterPosition = B->position <= 9 ? Pos[B->position] : TEXT("");
+						Bug.BatterPosition = BbHud::PositionCode(B->position);
 						Bug.BatterToday.Reset();
 					}
 					// The board as the save recorded it, every tick (the park repaints only on a
@@ -8190,91 +8194,23 @@ void ABbDirector::Tick(float DeltaSeconds)
 				}
 				else
 				{
-				if (Sim && BoardThrough != Through)
-				{
-					bBoardValid = Sim->BoxScore(Through, BoardBox);
-					BoardThrough = Through;
-					// The between-innings card shows this line score too (hud.md step 4).
-					Hud->LineBox = BoardBox;
-					// The card shows the half just played (the board before the last play).
-					BbHud::TrimUnplayed(Hud->LineBox, Before.inning, Before.top != 0);
-					Hud->bLineBox = bBoardValid;
-				}
-				// The pitcher and the batter under the score (owner, 2026-11-16): names and
-				// numbers from the roster, the pitch count and the batter's game from the box
-				// score through what has been shown. The pitch in flight counts once thrown.
-				Bug.Pitcher.Reset();
-				Bug.Batter.Reset();
-				if (bBoardValid)
-				{
-					const int32 Fielding = Half.top ? 1 : 0;
-					// The box through the previous pitch can still name the outgoing
-					// player. Match stats by uniform number, unique within the club.
-					const BbPlayer* Pitcher = Current.Lineup.Find((Fielding << 8) | 0x81);
-					const BbPlayer* Batter = Current.Lineup.Find(In.batter);
-					const int32 NP = BoardBox.n_pitchers[Fielding];
-					if (Pitcher && (NP == 0 || BoardBox.pitchers[Fielding][NP - 1].number != Pitcher->number))
+					if (Sim && BoardThrough != Through)
 					{
-						Bug.Pitcher = FString(UTF8_TO_TCHAR(Pitcher->family)).ToUpper();
-						Bug.PitcherNumber = Pitcher->number;
-						Bug.Pitches = PlayTime >= 0.f ? 1 : 0;
+						bBoardValid = Sim->BoxScore(Through, BoardBox);
+						BoardThrough = Through;
+						// The between-innings card shows this line score too (hud.md step 4).
+						Hud->LineBox = BoardBox;
+						// The card shows the half just played (the board before the last play).
+						BbHud::TrimUnplayed(Hud->LineBox, Before.inning, Before.top != 0);
+						Hud->bLineBox = bBoardValid;
 					}
-					else if (NP > 0)
+					Bug.Pitcher.Reset();
+					Bug.Batter.Reset();
+					if (bBoardValid)
 					{
-						const BbPitchLine& P = BoardBox.pitchers[Fielding][NP - 1];
-						Bug.Pitcher = FString(UTF8_TO_TCHAR(P.family)).ToUpper();
-						Bug.PitcherNumber = P.number;
-						Bug.Pitches = P.pitches + (!bKnown && PlayTime >= 0.f ? 1 : 0);
+						Bug.SetMatchup(Current, BoardBox, PlayTime >= 0.f, bKnown);
+						Park->ShowBoard(BoardBox, Half.inning, Half.top != 0, bHalfOver && bKnown ? 0 : Src.balls, bHalfOver && bKnown ? 0 : Src.strikes, Outs);
 					}
-					if (Batter)
-					{
-						Bug.Batter = FString(UTF8_TO_TCHAR(Batter->family)).ToUpper();
-						Bug.BatterNumber = Batter->number;
-						Bug.BatterPosition = TEXT("PH");
-						Bug.BatterToday = TEXT("first time up");
-					}
-					const BbBoxTeam& Batting = BoardBox.teams[1 - Fielding];
-					for (uint32 I = 0; I < Batting.n_lines; ++I)
-					{
-						const BbBatLine& L = Batting.lines[I];
-						if (L.agent != In.batter || (Batter && L.number != Batter->number))
-						{
-							continue;
-						}
-						static const TCHAR* Pos[] = { TEXT(""), TEXT("P"), TEXT("C"), TEXT("1B"), TEXT("2B"), TEXT("3B"), TEXT("SS"), TEXT("LF"), TEXT("CF"), TEXT("RF") };
-						Bug.Batter = FString(UTF8_TO_TCHAR(L.family)).ToUpper();
-						Bug.BatterNumber = L.number;
-						Bug.BatterPosition = L.position <= 9 ? Pos[L.position] : TEXT("");
-						// "1-2, HR, 2 RBI": hits for at-bats, then what stands out.
-						FString Day;
-						if (L.pa == 0)
-						{
-							Day = TEXT("first time up");
-						}
-						else
-						{
-							Day = FString::Printf(TEXT("%d-%d"), L.h, L.ab);
-							auto Add = [&Day](int32 N, const TCHAR* What)
-							{
-								if (N > 0)
-								{
-									Day += N > 1 ? FString::Printf(TEXT(", %d %s"), N, What) : FString::Printf(TEXT(", %s"), What);
-								}
-							};
-							Add(L.hr, TEXT("HR"));
-							Add(L.triples, TEXT("3B"));
-							Add(L.doubles, TEXT("2B"));
-							Add(L.rbi, TEXT("RBI"));
-							Add(L.bb, TEXT("BB"));
-							Add(L.k, TEXT("K"));
-						}
-						Bug.BatterToday = Day;
-					}
-				}
-				if (bBoardValid)
-				{
-					Park->ShowBoard(BoardBox, Half.inning, Half.top != 0, bHalfOver && bKnown ? 0 : Src.balls, bHalfOver && bKnown ? 0 : Src.strikes, Outs);
-				}
 				}
 			}
 			const float Mph = In.release_speed_mps * 2.23694f;

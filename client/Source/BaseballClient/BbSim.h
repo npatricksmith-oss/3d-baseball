@@ -18,6 +18,10 @@ struct FBbPlay
 	TSharedPtr<TArray<uint8>> Storage;
 	/** League substitutions reuse batting and fielding slots. Keep the people with their pitch. */
 	TMap<uint16, BbPlayer> Lineup;
+	/** Workload through this pitch, captured before the worker advances again. */
+	int32 PitchesAfter = -1;
+	/** A different player took the slot now batting, compared with the preceding pitch. */
+	bool bNewBatter = false;
 	/** A slot alone identifies a player only in games without per-pitch lineups. */
 	bool MatchesPlayer(uint16 Agent, const BbPlayer* Previous) const
 	{
@@ -84,6 +88,7 @@ private:
 	 *  not shared between threads. */
 	mutable FCriticalSection GameLock;
 	decltype(&bb_game_player) FnPlayer = nullptr;
+	decltype(&bb_game_pitch_count) FnPitchCount = nullptr;
 	void ReadLeagueLineup(TMap<uint16, BbPlayer>& Out) const;
 	/** The players by both agent ids. */
 	TMap<uint16, BbPlayer> Players;

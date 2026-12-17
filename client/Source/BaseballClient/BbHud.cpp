@@ -427,12 +427,6 @@ namespace
 		return Top + LineHeadH + 2.f * RowTall;
 	}
 
-	const TCHAR* PositionCode(int32 Pos)
-	{
-		static const TCHAR* Codes[] = { TEXT(""), TEXT("P"), TEXT("C"), TEXT("1B"), TEXT("2B"), TEXT("3B"), TEXT("SS"), TEXT("LF"), TEXT("CF"), TEXT("RF") };
-		return Pos >= 1 && Pos <= 9 ? Codes[Pos] : TEXT("");
-	}
-
 	/** "Davis 2, Hayes" for the batters with a count in Pick; empty if none. */
 	template <typename F>
 	FString NoteList(const BbBoxTeam& T, F Pick)

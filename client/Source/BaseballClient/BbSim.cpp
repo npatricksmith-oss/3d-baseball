@@ -95,6 +95,7 @@ bool FBbSim::Start(const FString& LibraryPath, uint64 Seed, BbLeague* League)
 	if (League)
 	{
 		FnPlayer = reinterpret_cast<decltype(FnPlayer)>(Sym(TEXT("bb_game_player")));
+		FnPitchCount = reinterpret_cast<decltype(FnPitchCount)>(Sym(TEXT("bb_game_pitch_count")));
 		if (!FnPlayer) return false;
 		ReadLeagueLineup(Players);
 	}
@@ -140,7 +141,12 @@ FBbPlay FBbSim::Next()
 	if (Game && FnAdvance(Game, &Play.Blob, &Play.Len) == 1)
 	{
 		Play.bValid = FnInfo(Play.Blob, Play.Len, &Play.Info) == 1;
-		if (FnPlayer && Play.bValid) ReadLeagueLineup(Play.Lineup);
+		if (FnPlayer && Play.bValid)
+		{
+			ReadLeagueLineup(Play.Lineup);
+			// The last out already points to the next half. The batter still identifies this pitch.
+			if (FnPitchCount) Play.PitchesAfter = FnPitchCount(Game, 1 - (Play.Info.batter >> 8));
+		}
 	}
 	return Play;
 }
