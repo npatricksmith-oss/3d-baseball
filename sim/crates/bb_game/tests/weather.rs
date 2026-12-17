@@ -163,6 +163,8 @@ fn weather_survives_a_partial_box_and_recording_does_not_change_play() {
     };
     let log = run(false);
     assert_eq!(log, run(true));
+    let producer = bb_schema::log::read(&log).unwrap().header.producer().unwrap();
+    assert!((producer.schema_major(), producer.schema_minor()) >= (0, 6));
     let w = bb_stats::box_score(&log).unwrap().weather.unwrap();
     assert_eq!(
         (

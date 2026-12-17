@@ -427,6 +427,7 @@ impl Game {
         let slot = st.next_up[side];
         let mu = &mut self.mus[self.mu_ix[side][slot]];
         let weather = self.res.weather;
+        let runner_tau = |id| self.runner_speed.tau(id) * weather.start_factor();
         mu.env.wind = weather.wind_for_play(seed, play);
         let batter = st.batter;
         let outs_before = st.outs as u32;
@@ -560,7 +561,7 @@ impl Game {
                     from,
                     primary_s: primary(from),
                     v_max: self.runner_speed.speed(id),
-                    tau: self.runner_speed.tau(id) * weather.start_factor(),
+                    tau: runner_tau(id),
                     shuffle: shuffle_of(from),
                     t_catch: t_plate,
                     t_cover_go: t_plate + crate::play::IF_REACTION_S,
@@ -596,10 +597,10 @@ impl Game {
         }
         if let (Some((t_c, ball)), bb_rules::PlayState::Live(_)) = (rec.contact_state, &st.play) {
             // Runners: batter plus those on base (ids from the rules state).
-            let mut runners = vec![RunnerIn { id: st.batter, base: 0, speed: self.runner_speed.speed(st.batter), tau_s: self.runner_speed.tau(st.batter) * weather.start_factor() }];
+            let mut runners = vec![RunnerIn { id: st.batter, base: 0, speed: self.runner_speed.speed(st.batter), tau_s: runner_tau(st.batter) }];
             for (i, r) in st.bases.iter().enumerate() {
                 if let Some(r) = r {
-                    runners.push(RunnerIn { id: *r, base: (i + 1) as u8, speed: self.runner_speed.speed(*r), tau_s: self.runner_speed.tau(*r) * weather.start_factor() });
+                    runners.push(RunnerIn { id: *r, base: (i + 1) as u8, speed: self.runner_speed.speed(*r), tau_s: runner_tau(*r) });
                 }
             }
             let scorer_runners = runners.clone();
@@ -708,13 +709,13 @@ impl Game {
                 if let Some(race) = steal_races.iter().find(|r| r.runner == id) {
                     // Stealing: his run on to the bag, or to where the tag met him.
                     let t_stop = if race.safe { race.t_touch } else { race.t_tag };
-                    let mut track = crate::live::shuffle_track(base, primary(base), &shuffle_of(base), going[base as usize], self.runner_speed.speed(id), t_stop);
+                    let mut track = crate::live::shuffle_track(base, primary(base), &shuffle_of(base), going[base as usize], self.runner_speed.speed(id), runner_tau(id), t_stop);
                     let last = track.last().unwrap().1;
                     track.push((t_stop + 0.6, last));
                     viz.actors.push((id, track));
                     continue;
                 }
-                viz.actors.push((id, crate::live::take_track(base, primary(base), &shuffle_of(base), going[base as usize], self.runner_speed.speed(id), t_seen, !awarded)));
+                viz.actors.push((id, crate::live::take_track(base, primary(base), &shuffle_of(base), going[base as usize], self.runner_speed.speed(id), runner_tau(id), t_seen, !awarded, &self.field)));
             }
         }
         if record {

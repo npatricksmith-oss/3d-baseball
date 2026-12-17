@@ -1065,9 +1065,9 @@ pub fn primary_s(base: u8, size: bb_agents::running::LeadSize) -> f64 {
 
 /// A runner's track from his primary lead through the shuffle (or his run, going with the
 /// pitch: `on`, with his top speed `v_max`), from his first step to `t_end` (s from the
-/// release), every 0.02 s and at `t_end` (agent-models §6.1). It depends on nothing but the
-/// time and what he chose before the pitch.
-pub fn shuffle_track(base: u8, primary: f64, sh: &bb_agents::running::ShuffleParams, on: bb_agents::running::OnThePitch, v_max: f64, t_end: f64) -> Vec<(f64, Vec3)> {
+/// release), every 0.02 s and at `t_end` (agent-models §6.1). Use the same acceleration
+/// time constant as the steal race and live play.
+pub fn shuffle_track(base: u8, primary: f64, sh: &bb_agents::running::ShuffleParams, on: bb_agents::running::OnThePitch, v_max: f64, tau: f64, t_end: f64) -> Vec<(f64, Vec3)> {
     let t0 = sh.first_step(on);
     let mut out = vec![(t0, runner_path_pos(base, primary))];
     let mut i = 1;
@@ -1076,28 +1076,29 @@ pub fn shuffle_track(base: u8, primary: f64, sh: &bb_agents::running::ShufflePar
         if t >= t_end - 1e-9 {
             break;
         }
-        out.push((t, runner_path_pos(base, primary + sh.motion(on, t, v_max, RUNNER_TAU).0)));
+        out.push((t, runner_path_pos(base, primary + sh.motion(on, t, v_max, tau).0)));
         i += 1;
     }
     if t_end > t0 {
-        out.push((t_end, runner_path_pos(base, primary + sh.motion(on, t_end, v_max, RUNNER_TAU).0)));
+        out.push((t_end, runner_path_pos(base, primary + sh.motion(on, t_end, v_max, tau).0)));
     }
     out
 }
 
 /// A runner's whole track on a pitch the live-ball sim does not play (agent-models §6.1,
 /// "After the pitch"): the shuffle until `t_seen`, when he sees the pitch go by untouched
-/// (or the ball dead) and has reacted, then braking at `BRAKE` to a stop and, unless he
+/// (or the ball dead) and has reacted, then braking as footing allows to a stop and, unless he
 /// stays (`back` false: a base is awarded to him on the call), the walk back to his primary
 /// lead at the shuffle's `return_mps`.
-pub fn take_track(base: u8, primary: f64, sh: &bb_agents::running::ShuffleParams, on: bb_agents::running::OnThePitch, v_max: f64, t_seen: f64, back: bool) -> Vec<(f64, Vec3)> {
-    let mut out = shuffle_track(base, primary, sh, on, v_max, t_seen);
-    let (gain, v) = sh.motion(on, t_seen, v_max, RUNNER_TAU);
+pub fn take_track(base: u8, primary: f64, sh: &bb_agents::running::ShuffleParams, on: bb_agents::running::OnThePitch, v_max: f64, tau: f64, t_seen: f64, back: bool, field: &Field) -> Vec<(f64, Vec3)> {
+    let mut out = shuffle_track(base, primary, sh, on, v_max, tau, t_seen);
+    let brake = runner_brake(field);
+    let (gain, v) = sh.motion(on, t_seen, v_max, tau);
     let (mut t, mut s, mut v) = (t_seen, primary + gain, v);
     while v > 0.0 {
-        let dt = (v / BRAKE).min(0.02);
-        s += v * dt - 0.5 * BRAKE * dt * dt;
-        v = (v - BRAKE * dt).max(0.0);
+        let dt = (v / brake).min(0.02);
+        s += v * dt - 0.5 * brake * dt * dt;
+        v = (v - brake * dt).max(0.0);
         t += dt;
         out.push((t, runner_path_pos(base, s)));
     }
@@ -12792,7 +12793,7 @@ impl<'a> Sim<'a> {
             r.reading_contact = true;
             r.went_on_pitch = on == bb_agents::running::OnThePitch::Go;
             if self.inp.record {
-                let mut track = shuffle_track(r.start, primary, &sh, on, r.vmax, contact);
+                let mut track = shuffle_track(r.start, primary, &sh, on, r.vmax, r.tau, contact);
                 // The live play records him from contact on.
                 track.retain(|&(t, _)| t < contact - 1e-9);
                 self.out.actors[9 + k].1 = track;
@@ -16005,6 +16006,28 @@ mod tests {
         assert!(reached_s < 2.0, "reached target promptly ({reached_s:.2} s)");
         assert!(min_speed < 0.5, "slowed through a plant/stop during 149° reversal (min_speed={min_speed:.2} m/s)");
         assert!(max_arc_deg < 45.0, "no continuous spin arc while moving > 0.9 m/s (max_arc={max_arc_deg:.1}°)");
+    }
+
+    #[test]
+    fn wet_pitch_track_matches_the_run_then_brakes_on_wet_ground() {
+        use bb_agents::running::{OnThePitch::Go, ShuffleParams};
+        let mut fx = fixture(&[(7, 1)]);
+        fx.field.wet = true;
+        let weather = crate::weather::Conditions { rain: true, ..Default::default() };
+        let tau = RUNNER_TAU * weather.start_factor();
+        let sh = ShuffleParams::default();
+        let primary = BASE_L + 3.0;
+        let seen = sh.first_step(Go) + 0.53;
+        let track = take_track(1, primary, &sh, Go, 8.2, tau, seen, true, &fx.field);
+        for &(t, pos) in track.iter().take_while(|&&(t, _)| t <= seen) {
+            let gain = sh.motion(Go, t, 8.2, tau).0;
+            assert!((pos - runner_path_pos(1, primary + gain)).norm() < 1e-9);
+        }
+        let (gain, v) = sh.motion(Go, seen, 8.2, tau);
+        let stop = seen + v / WET_BRAKE;
+        let peak = runner_path_pos(1, primary + gain + v * v / (2.0 * WET_BRAKE));
+        assert!(track.iter().any(|&(t, pos)| (t - stop).abs() < 1e-9 && (pos - peak).norm() < 1e-9));
+        assert!((track.last().unwrap().1 - runner_path_pos(1, primary)).norm() < 1e-9);
     }
 
     #[test]
