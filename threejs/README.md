@@ -1,114 +1,144 @@
 # 3D Baseball for Three.js
 
-A standalone WebGL replay client. The Rust simulation in ../sim generates the plays.
-The client has no Unreal build, runtime or asset dependencies.
+Seed 1 opens paused on **play 13, Sullivan’s groundout to second**. Press
+**Play** to see the setup, pitch, swing, first steps, pickup, throw and catch
+at first. **Broadcast** changes angles as the play unfolds.
 
-## Pitch, swing and fielding review
+![Sullivan’s groundout, from the set through the catch at first, at normal speed](./motion.webp)
 
-![Three browser views of Sullivan's groundout](./motion.webp)
+The clips in this guide come from the WebGL canvas in Chromium. They step
+the play clock at fixed intervals, so they show the poses even on a computer
+that skips frames in live playback. The first loop shows the full play at
+1×, sampled 20 times per second.
 
-The loop shows seed 1, play 13 at half speed. It uses 30 samples per replay
-second displayed at 15 fps. Each camera starts at its own review point.
-The speed menu in the frames shows the live player's default.
+## Run the viewer
 
-- **Pitcher · Release** starts with the throwing hand at the first ball
-  sample. The front shoe holds through 0.32 s while the torso folds forward
-  and the rear leg comes up. The replay starts at release, so there is no windup.
-- **Side-on · Batter** shows the lower, forward first strides. The head turns
-  toward first after the torso starts to turn. The runner rises out of the lean.
-- **Fielder · First play** tracks the first defender near the batted ball.
-  On play 13 watch the glove go down around 2.13 s and the arm load near
-  2.97 s. Try play 7 for a high reach around 5.36 s.
-- **Home plate** shows the catcher crouching and coming up after contact.
-
-Defenders and runners share the batter's articulated rig. Poses are computed
-from time and tracks on every seek. The first defender within 1.05 m horizontally
-of a ball below 2.35 m after the first 180 ms past contact cues the reach.
-Separation beyond 1.2 m cues the throw. These are visual estimates. A ball
-passing close by can trigger a reach. Later relay catches, exact hand transfers
-and planted feet during defensive running are not modeled. The ball can pass
-inside the body on held samples. The replay always controls its position.
-
-### Motion references
-
-I reviewed decoded video frames at the following clip-relative times. The
-[requested YouTube video](https://www.youtube.com/watch?v=W91jlBOD2-0)
-was blocked by the network proxy. I could not evaluate its gameplay.
-
-- [Pitch example 1](https://github.com/Imw55/YOLO-Pitch-Tracker/blob/main/examples/ex1_detections.mp4),
-  0:00.12–0:00.38. The pitcher bends over the front leg as the back shoe
-  climbs. The catcher stays down and the hitter keeps the bat up.
-- [Pitch example 3](https://github.com/Imw55/YOLO-Pitch-Tracker/blob/main/examples/ex3_detections.mp4),
-  0:00.12–0:00.62. The pitcher's rear knee bends and the foot kicks up
-  behind him while the front leg supports his weight.
-- [Carroll single](https://github.com/sllecks/BaseballVision/blob/main/object%20recognition/runs/predictions/Corbin_Carrolls_RBI_single_747175.mp4),
-  0:00.3–0:00.9. The pitcher folds forward, kicks the trailing leg across
-  and begins to stand as the hitter turns through the pitch. At 0:01.0–0:01.55
-  the hitter tips forward and pushes into a long step while the catcher
-  starts to rise. The broadcast cuts wide around 0:01.6.
-- [Project fielding review](../docs/media/motion-review-4.mp4),
-  0:00.5–0:04.5. The fielder runs in, drops the glove close to the grass,
-  gathers upright and separates the hands before throwing.
-
-The clips informed poses only. No footage, models or motion data were imported.
-
-## Side-on swing review
-
-Seed 1 opens paused on Sullivan’s groundout to second (play 13). Press Play
-or choose ¼× to see the stride and first steps. Contact pauses at the recorded
-collision (0.44549 s). Drag the slider in either direction to inspect the pose.
-The side camera follows the hitter and hides defenders to keep the catcher
-out of the foreground. Switch to Follow ball to see the fielding play.
-
-![Sullivan’s swing and first steps at quarter speed](./sullivan.webp)
-
-The body pose is computed from replay time. The first pair of equal ball
-timestamps marks contact. The first rapid downward knob movement in the
-preceding 220 ms cues the body turn. For this pitch the lead foot lands at
-0.283 s, the hips start opening at 0.260 s and the chest follows at 0.320 s.
-The rear heel rotates around a fixed point on the sole. The chest keeps
-turning as the barrel wraps behind the shoulders. The rear foot comes
-through first while the lead shoe holds its ground until 0.876 s. The
-first two running steps land at 0.911 and 1.086 s. Their positions come
-from the runner's recorded path at the middle of each stance.
-Both glove centers follow the recorded handle until the last bat sample
-(0.781 s). The bat then disappears and the arms blend into running. Limb
-lengths can stretch to reach the prescribed grip. There is no simulated bat drop.
-
-## Run
-
-Use Node 22.12+ and stable Rust with Cargo. From this directory run
+Use Node 22.12 or newer, stable Rust with Cargo and a WebGL 2 browser.
+From this directory run
 
 ```sh
 npm ci
 npm run dev
 ```
 
-Open the Vite URL in a WebGL 2 browser. Select a play or camera, drag the time
-slider to pause and scrub, or use the speed menu for slow motion.
+Open the Vite URL. The viewer runs entirely in the browser once the data
+has loaded.
 
-- `npm test` exports a reel and tests track sampling.
-- `npm run build` exports a reel and produces a static site in dist/.
-- For another game, run `npm run export -- 10701` followed by `npx vite`.
-  The dev, build and test scripts regenerate seed 1.
+- Choose a **play** to pause at the start of its setup. Switching **camera**
+  keeps the current time. **Play** and **Pause** also work with the space bar
+  when the page or slider has focus.
+- Select **¼×**, **½×**, **1×** or **2×**. Drag the slider in either direction
+  to pause and scrub. The left and right arrows step by 1/60 second.
+  Hold Shift to step by 0.1 second.
+- Select a named moment to pause there. **Release** is 0.000 s. **Contact**
+  uses the precise recorded collision, even when the displayed clock rounds
+  to milliseconds. **Replay** starts again from setup.
+- **Center field** keeps the pitcher and plate together. **Home plate** looks
+  out toward the mound. **Catcher** shows the target and the rise after the
+  swing. **Infield** shows the whole defense. **Follow ball** tracks the ball.
+- **Batter** and **Batter close-up** isolate the hitter by hiding defenders.
+  **Pitcher** follows the delivery arm. **Fielder** stays with the first
+  defender who plays the ball. **Receiver** follows subsequent recipients.
+  The two fielding choices are disabled when their subjects are absent.
 
-## Data flow and scope
+## Swing and first steps
 
-The three_replay example in bb_game steps a recorded Game and reads the engine's
-encoded BBTL timelines. It writes the first six in-play pitches and the park to
-public/replay.json. This generated file is ignored by Git. Once exported, playback
-runs entirely in the browser. Rust still owns physics, player decisions and rules.
+![Side view of Sullivan’s swing and the transition into running at quarter speed](./sullivan.webp)
 
-Times are seconds relative to release. All geometry uses the simulation's metres,
-with X toward the first-base side, Y toward center and Z up. A single rotation
-maps the field into Three.js. The client samples ball position and velocity with
-cubic Hermite interpolation, linearly interpolates player roots and bat knobs,
-and interpolates bat orientation with quaternion slerp.
+Watch the rear heel turn up as the front leg braces. The hips start to
+open before the chest. The barrel wraps high, the upper hand comes away
+first and the rear leg comes through as the hitter leans toward first.
+The Batter camera follows the runner down the line. This ¼× loop
+includes the exact contact frame, with 80 samples per replay second.
 
-This first pass uses simplified park geometry, procedural player poses and an
-enlarged ball with a short trail. It does not include live game control, delivery
-animation before release, full relay choreography, crowds, audio or league UI.
+| Moment on play 13 | Seconds from release | What to look for |
+| --- | ---: | --- |
+| Setup | −2.400 | The catcher shows a target as the hitter waggles the barrel. |
+| Release | 0.000 | The throwing hand meets the first recorded ball position. |
+| Contact | 0.44549 | Both batting gloves still hold the recorded handle. |
+| Last bat sample | 0.78135 | The bat ends and the arms begin to separate. |
+| First step | 0.91135 | The back foot has passed the front foot and lands. |
+| Pickup | 2.14129 | The second baseman lowers the glove with the bare hand close by. |
+| Throw | 3.07882 | The throwing hand reaches the recorded release point. |
+| Receive | 3.69571 | The first baseman stretches toward the throw with a foot on the bag. |
 
-The field uses a 1024 × 1024 canvas for grass, dirt and the warning track.
-The foul lines, batter’s boxes and home plate share one mesh so they stay
-sharp up close. Each line ends at the corresponding fence endpoint from Rust.
+## Three deliveries
+
+![Half-speed comparison of a rocker windup, a high set and a quicker stretch](./pitchers.webp)
+
+From left to right, compare **31** (rocker), **13** (high set) and **9**
+(shorter stretch with a runner on). Watch when the hands split, how far
+the lead knee rises, and how the rear foot comes up as the chest folds
+over the plant leg. The three views share the same release clock and
+play at ½×. The release side comes from the first ball position.
+
+## Catches, throws and relays
+
+![The catch and return from right, followed by a grounder to third and a relay through second, at half speed](./defense.webp)
+
+The first half-speed sequence shows **play 7, Jenkins**. The right fielder
+tracks the fly, reaches up at 5.377 s, closes the glove, gathers near the
+chest and throws at 6.265 s. The cutoff man receives it at 7.724 s.
+
+Next comes **play 9, Mendoza**. The third baseman fields low at 1.932 s
+and throws at 2.447 s. The second baseman receives at 3.221 s, pivots
+and relays at 3.947 s. The game records a double play. Its last ball
+sample at 4.714 s is still about 2.06 m horizontally from the first
+baseman, so **Reach** shows the open glove without inventing a catch.
+
+For other examples, try **31** for the shortstop’s throw across the diamond,
+**33** for the second baseman’s sliding stop and rise, and **38** for a
+pickup deep in center and a high return to the infield.
+
+## Hitters
+
+![The six seed 1 hitters in batting order for the reel](./lineup.webp)
+
+The rows show **7, 9, 13** and **31, 33, 38** at −1.24 s. Compare stance
+width, knee bend, leg lift and waggle tempo in **Batter**. The closer view
+shows different builds, jaw widths, brows, facial hair, sleeves and socks.
+The looks and jersey numbers are illustrative. They stay with the roster
+slot when a hitter becomes a runner.
+
+The [gameplay study](./MOTION-REFERENCES.md) lists three MLB The Show
+recordings, timestamps, observations and the gestures they informed. The
+requested YouTube link was inaccessible. All geometry and animation here
+are original.
+
+## Replay boundaries
+
+The existing `three_replay` example in `bb_game` writes the park and six
+plays to the ignored `public/replay.json`. The simulation owns the outcome,
+actor paths, bat, ball and collision. This client has no Unreal dependencies.
+
+- **Animated setup** spans −2.4 s to release. The windup and waggle are
+  authored poses before the recorded pitch. The waggle settles onto the
+  first bat sample. The ball appears at its first sample.
+- **Rust replay** starts at 0.000 s. The viewer uses the existing Hermite
+  ball curve, linear knob and player positions, and quaternion interpolation
+  for the bat. The first duplicate ball timestamp marks contact. The grips
+  follow the handle until the final bat sample. Then the bat disappears.
+  There is no recorded bat drop. Arms can stretch slightly to meet a grip.
+- Defensive cues are estimates. A run of ball samples at constant height
+  over a defender identifies a hold. The viewer looks backward for a point
+  the glove can reach and forward for the throw. A last-out catch can also
+  use a reachable final point and the recorded out description. The ball
+  sometimes moves to the player’s center in one sample. It can be hidden
+  inside the body or briefly separate from the moving glove during a
+  transfer. The viewer keeps the recorded positions.
+- Poses and camera cuts depend on the selected time. They require no
+  previous frame. The viewer batches distant players and reduces resolution
+  during slow rendering. Pausing or seeking restores the detailed view.
+
+## Reproduce the checks
+
+- `npm test` exports seed 1 and runs the track, pose, fielding, framing and
+  seek tests. `npm run build` exports seed 1 and builds the site in `dist/`.
+  Run `npx vite preview` to check that build.
+- For another game run `npm run export -- 42` followed by `npx vite`.
+  Try play 6 for a left-handed delivery and plays 35 and 44 for a foul
+  and a home run. The dev, test and build scripts reset the reel to seed 1.
+- In the browser, play 13 at 1× in Broadcast. Pause at Release and switch
+  to Batter at ¼×. Check Contact, drag past the throw and back into setup,
+  then jump to Contact again. Repeat for Pickup and Receive, changing
+  cameras while paused. The time and pose at each cue should be repeatable.

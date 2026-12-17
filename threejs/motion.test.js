@@ -1,0 +1,93 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import { Vector3 as V } from 'three'
+import { ballAt, batAt } from './tracks.js'
+import { setupStart, swingPose, swingBat } from './swing.js'
+import { playerPose } from './defense.js'
+import { review } from './review.js'
+import { fitToBase } from './motion.js'
+import { profile } from './profiles.js'
+
+const { park, plays } = JSON.parse(readFileSync('public/replay.json'))
+const pitcher = (p) => p.actors.find((a) => a.fielding && (a.id & 127) === 1)
+const batter = (p) => p.actors.find((a) => a.id === p.batter)
+const pose = (p, actor, t) => {
+  const { timing, events } = review(p)
+  return playerPose(p, actor, t, timing.contact, events)
+}
+
+test('the setup waggle converges to the first sample and never replaces a recorded bat', () => {
+  for (const p of plays) {
+    const hitter = batter(p)
+    const one = swingBat(p, hitter, -1)
+    const two = swingBat(p, hitter, -0.8)
+    assert.ok(one.rotation.angleTo(two.rotation) > 0.02)
+    const setup = swingBat(p, hitter, -0.0001)
+    const first = batAt(p.bat, 0)
+    assert.ok(setup.rotation.angleTo(first.rotation) < 1e-6)
+    assert.ok(setup.position.distanceTo(first.position) < 1e-6)
+    for (const [t] of p.bat) assert.deepEqual(swingBat(p, hitter, t), batAt(p.bat, t))
+    assert.equal(swingBat(p, hitter, p.bat.at(-1)[0] + 1e-6), null)
+  }
+})
+
+test('style and stance stay with the player across seeks', () => {
+  const styles = plays.map((p) => profile(batter(p)))
+  assert.equal(new Set(styles.map((s) => s.stance)).size, 3)
+  for (const field of ['build', 'jaw', 'stature', 'skin', 'beard'])
+    assert.ok(new Set(styles.map((s) => s[field])).size >= 3)
+  const returning = plays[5].actors.find((a) => a.id === plays[4].batter)
+  assert.deepEqual(profile(returning), styles[4])
+  const widths = plays.map((p) => {
+    const s = swingPose(p, batter(p), -1, review(p).timing)
+    return s.legs[1].ankle.y - s.legs[0].ankle.y
+  })
+  assert.ok(Math.max(...widths) - Math.min(...widths) > 0.09)
+})
+
+test('windup, rocker and stretch vary before the same release clock', () => {
+  const [stretch, , highSet, rock] = plays
+  const leadZ = (p, t) => pose(p, pitcher(p), t).legs[0].ankle.z
+  assert.ok(leadZ(rock, -0.7) > leadZ(highSet, -0.7) + 0.05)
+  assert.ok(leadZ(highSet, -0.7) > leadZ(stretch, -0.7) + 0.21)
+  for (const p of plays) {
+    const hands = (t) => pose(p, pitcher(p), t).arms.map((a) => a.hand)
+    const [left, right] = hands(setupStart)
+    assert.ok(left.distanceTo(right) < 0.13)
+    assert.ok(hands(-0.2)[0].distanceTo(hands(-0.2)[1]) > 0.85)
+    assert.ok(hands(-1e-6)[1].distanceTo(ballAt(p.ball, 0)) < 0.0001)
+  }
+})
+
+test('catcher shows a target, stays down through contact and then rises', () => {
+  for (const p of plays) {
+    const actor = p.actors.find((a) => a.fielding && (a.id & 127) === 2)
+    const { contact } = review(p).timing
+    const set = pose(p, actor, setupStart)
+    const target = pose(p, actor, -0.6)
+    assert.ok(target.arms[0].hand.z - set.arms[0].hand.z > 0.25)
+    assert.ok(pose(p, actor, contact).pelvis.z < 0.56)
+    assert.ok(pose(p, actor, contact + 0.6).pelvis.z > 0.8)
+  }
+})
+
+test('cleats rise by bag thickness at all three bases, never out on dirt', () => {
+  const d = park.base / Math.SQRT2
+  for (const [x, y] of [
+    [-d, d],
+    [d, d],
+    [0, d * 2],
+    [0, 0],
+  ]) {
+    const leg = {
+      ankle: new V(x, y, 0.092),
+      knee: new V(x, y - 0.25, 0.49),
+      hip: new V(x, y, 0.878),
+      toe: 0,
+    }
+    fitToBase(leg, park.base)
+    assert.equal(leg.ankle.z, y === 0 ? 0.092 : 0.182)
+    assert.ok(leg.knee.toArray().every(Number.isFinite))
+  }
+})
