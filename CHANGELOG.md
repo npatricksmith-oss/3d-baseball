@@ -2,6 +2,7 @@
 
 One line per merged pull request, newest first: date (US Eastern), PR number, what changed in plain words. Whoever merges a PR adds its line (see `AGENTS.md` rule 8).
 
+- 2026-12-17 · #63 · The first baseman raises his mitt to wave off the pitcher when he takes a grounder to first himself.
 - 2026-12-17 · #61 · At a change of sides the leadoff hitter now waits for his fielding figure and the catcher to reach the dugout before walking to the plate.
 - 2026-12-17 · #52 · Three.js replays show a pitcher's follow-through, the batter's running start and the first fielder's reach and throw from two new close cameras.
 - 2026-12-17 · #55 · Wind, temperature and altitude change how far the ball carries, and rain affects grip, bounces and footing.

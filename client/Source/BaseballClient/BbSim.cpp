@@ -62,6 +62,7 @@ bool FBbSim::Start(const FString& LibraryPath, uint64 Seed, BbLeague* League)
 	FnBlobFree = reinterpret_cast<decltype(FnBlobFree)>(Sym(TEXT("bb_blob_free")));
 	FnGameFree = reinterpret_cast<decltype(FnGameFree)>(Sym(TEXT("bb_game_free")));
 	FnInfo = reinterpret_cast<decltype(FnInfo)>(Sym(TEXT("bb_timeline_info")));
+	FnFirstBaseCall = reinterpret_cast<decltype(FnFirstBaseCall)>(Sym(TEXT("bb_timeline_first_base_call")));
 	FnSample = reinterpret_cast<decltype(FnSample)>(Sym(TEXT("bb_timeline_sample")));
 	FnPlayer = reinterpret_cast<decltype(FnPlayer)>(Sym(TEXT("bb_game_player")));
 	// Optional: an older library without the box score still plays the game.
@@ -132,13 +133,24 @@ TArray<BbPlayer> FBbSim::ReadRoster() const
 	return Roster;
 }
 
+bool FBbSim::ReadInfo(FBbPlay& Play) const
+{
+	if (FnInfo(Play.Blob, Play.Len, &Play.Info) != 1) return false;
+	// Older libraries and recordings have no wave-off. Keep the cue with this pitch for replay.
+	if (FnFirstBaseCall && Play.Info.contact_s >= 0.f)
+	{
+		FnFirstBaseCall(Play.Blob, Play.Len, &Play.FirstBaseCaller, &Play.FirstBaseCallS);
+	}
+	return true;
+}
+
 FBbPlay FBbSim::Next()
 {
 	FBbPlay Play;
 	FScopeLock Lock(&GameLock);
 	if (Game && FnAdvance(Game, &Play.Blob, &Play.Len) == 1)
 	{
-		Play.bValid = FnInfo(Play.Blob, Play.Len, &Play.Info) == 1;
+		Play.bValid = ReadInfo(Play);
 		if (Play.bValid)
 		{
 			Play.Roster = ReadRoster();
@@ -160,7 +172,7 @@ FBbPlay FBbSim::LoadTimeline(const TArray<uint8>& Bytes) const
 	Play.Blob = Play.Storage->GetData();
 	Play.Len = static_cast<size_t>(Play.Storage->Num());
 	Play.bSimOwned = false;
-	Play.bValid = FnInfo(Play.Blob, Play.Len, &Play.Info) == 1;
+	Play.bValid = ReadInfo(Play);
 	if (!Play.bValid)
 	{
 		Play = FBbPlay();
