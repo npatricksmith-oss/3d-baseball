@@ -1180,11 +1180,10 @@ mod tests {
     fn nothing_is_given_away_before_the_decision_or_the_call() {
         let mut game = Game::new(11, true);
         let (mut swings, mut takes, mut walks, mut loads) = (0, 0, 0, 0);
-        // Track ALL swing and take timelines per batter id to verify Q42 non-telegraphing across
-        // every swing-take pair (review P3-5): bit-for-bit identical bat frames up to
-        // `min(t_decide_swing, t_decide_take)`.
-        // Keyed by the player and his batting id (a pinch hitter bats under the id of the man he
-        // replaced, rules-spec §9): `player << 16 | id`.
+        // A switch hitter can face both hands after a pitching change
+        // (seed 11, player 16). Compare every swing/take pair from the
+        // same box, for the same player and batting slot. The opposite
+        // box has a different setup, visible before the pitch.
         let mut all_swings: std::collections::BTreeMap<u64, Vec<(Vec<u8>, f32)>> = std::collections::BTreeMap::new();
         let mut all_takes: std::collections::BTreeMap<u64, Vec<(Vec<u8>, f32)>> = std::collections::BTreeMap::new();
         loop {
@@ -1219,13 +1218,16 @@ mod tests {
                 assert!(f.bat_knob[2] > 1.0, "play {} at {t:.3} s: knob at {:?}", info.play_index, f.bat_knob);
                 t += 0.005;
             }
+            let left = step.viz.batter_attrs.as_ref().unwrap().bats == bb_observe::Hand::Left;
+            let player = game.rosters.player(step.batter).map_or(0, |p| p.player_id) as u64;
+            let key = (player << 17) | ((left as u64) << 16) | step.batter as u64;
             if let Some(sw) = &rec.swing {
                 swings += 1;
                 loads += (sw.t_start() - rec.t_decide < bb_agents::batter::Perception::default().latency) as u32;
-                all_swings.entry((game.rosters.player(step.batter).map_or(0, |p| p.player_id) as u64) << 16 | step.batter as u64).or_default().push((bytes.clone(), t_decide));
+                all_swings.entry(key).or_default().push((bytes.clone(), t_decide));
             } else {
                 takes += 1;
-                all_takes.entry((game.rosters.player(step.batter).map_or(0, |p| p.player_id) as u64) << 16 | step.batter as u64).or_default().push((bytes.clone(), t_decide));
+                all_takes.entry(key).or_default().push((bytes.clone(), t_decide));
             }
             // A line that ends a plate appearance starts with the batter's name.
             if text.split_once(": ").is_some_and(|x| x.1.starts_with("Walk")) {
@@ -1262,12 +1264,12 @@ mod tests {
         }
         // Enough of each, including swings that start inside the latency after the decision.
         assert!(swings > 50 && takes > 50 && walks >= 2 && loads > 5, "{swings} swings ({loads} short loads), {takes} takes, {walks} walks");
-        // Verify Q42 non-telegraphing across ALL swing–take pairs for every batter in this game.
+        // Verify Q42 across all swing–take pairs for each player, slot and box.
         let mut pairs_checked = 0usize;
-        let mut batters_paired = 0usize;
+        let mut batters_paired = std::collections::BTreeSet::new();
         for (batter, sw_list) in &all_swings {
             if let Some(tk_list) = all_takes.get(batter) {
-                batters_paired += 1;
+                batters_paired.insert(*batter >> 17);
                 for (sw_bytes, td_s) in sw_list {
                     for (tk_bytes, td_t) in tk_list {
                         let lim = td_s.min(*td_t) - 0.005;
@@ -1290,6 +1292,7 @@ mod tests {
                 }
             }
         }
+        let batters_paired = batters_paired.len();
         assert!(batters_paired >= 5 && pairs_checked >= 100, "checked {pairs_checked} pairs across {batters_paired} batters");
     }
 

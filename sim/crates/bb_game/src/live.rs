@@ -26435,7 +26435,7 @@ mod tests {
     }
 
     #[test]
-    fn first_baseman_plays_standard_depth_when_second_is_occupied() {
+    fn first_baseman_still_holds_first_when_second_is_occupied() {
         for bats in [bb_observe::Hand::Right, bb_observe::Hand::Left] {
             let fx_e = fixture(&[]);
             let mut st_e = fx_e.st.clone();
@@ -26467,8 +26467,7 @@ mod tests {
                 let mut inp = input(&fx, runners);
                 inp.bats = bats;
                 let sim = new_sim(&inp, &mut st);
-                assert!((sim.f[2].pos - sim_empty.f[2].pos).norm() < 1e-9,
-                    "{bats:?} {label}: 1B should stay at Standard depth {:?}, got {:?}", sim_empty.f[2].pos, sim.f[2].pos);
+                assert_eq!(sim.f[2].pos, sim_13.f[2].pos, "{bats:?} {label}: 1B should still hold the runner");
                 assert!(sim.f[3].pos.norm() < sim_empty.f[3].pos.norm(), "{bats:?} {label}: 2B stays at DP depth");
                 assert!(sim.f[5].pos.norm() < sim_empty.f[5].pos.norm(), "{bats:?} {label}: SS stays at DP depth");
             }

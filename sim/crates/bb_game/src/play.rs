@@ -285,8 +285,7 @@ pub enum InfieldAlignment {
     /// Standard alignment (no runner on first, or two outs; Savant `firstBase=0`).
     Standard,
     /// Double-play depth with a runner on first and fewer than two out (Savant `firstBase=1`).
-    /// When second base is also occupied (`1st & 2nd` or bases loaded), `1B` plays behind the
-    /// runner at [`InfieldAlignment::Standard`] while `2B`, `3B`, and `SS` hold `DoublePlay`.
+    /// First base uses its holding depth whenever first is occupied, even with two out.
     DoublePlay,
 }
 
