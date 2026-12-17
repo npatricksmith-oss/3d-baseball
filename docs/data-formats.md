@@ -564,7 +564,7 @@ The manager and save API design extends the spectator ABI:
 
 **Added 2026-11-15:** `bb_game_park(game, &BbPark)` returns the park the game is played in, as the physics has it (boundary pieces with kind and height, poles, bases, rubber, dirt radius), for the client to draw (park-visuals §6). Read-only.
 
-ABI 3 appends `BbParkInfo` to `BbPark`. See [30 parks](park-visuals.md#30-parks) for the picker, local fence heights and colour encoding.
+ABI 3 appends `BbParkInfo info` to `BbPark`. Rebuild the client and library together. `bb_park_count()` returns 30. `bb_park_info(index, &info)` accepts club IDs 0–29 and `BB_PARK_REFERENCE` (255), returning 1 on success and −1 for an invalid ID or null output. `bb_game_create_weather(seed, weather_seed, park, day)` selects both the field and seeded conditions. ID 255 uses Cedar Hollow with seeded weather. `bb_game_create(seed)` uses Cedar Hollow with the original default conditions. See [30 parks](park-visuals.md#30-parks) for the picker, local fence heights and colour encoding.
 
 `bb_game_pitch_count(game, side)` reads the current pitcher's workload through the latest advance for the visitors (0) or home club (1). It returns −1 for a missing game or invalid side. The count remains available beyond the eight pitching lines per club in `BbBoxScore`. For playback, read it before the next advance and keep it with the timeline. The fielding club is opposite the batter's club even on the last out of a half-inning. This optional function leaves the ABI 2 layouts unchanged.
 

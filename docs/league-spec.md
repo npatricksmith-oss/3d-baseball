@@ -832,7 +832,7 @@ Tests added for these: a failed write done again (day, offseason, call-up, trade
 
 1. **Updated after M6.** League games now use substitutions, the bench, the bullpen and pitcher fatigue (§3.3).
 2. **Attributes the game cannot use yet:** `Blocking`, `JumpRead`, `BaserunningIQ`, `FieldingIQ`, `PitchCraft`, `Composure`, `Adaptation`, `TissueTolerance`, mass, and a penalty for a position a player does not know.
-3. **Parks:** every game is in the reference park (2.1 item 3 waits for the park in `GameSpec`).
+3. **Updated 2026-12-17.** The home club selects one of [30 parks](park-visuals.md#30-parks) alongside `GameSpec`. The catalogue is fixed across leagues. The surface is unchanged. [Measured factors](calibration/2026-12-17-park-factors.md) are diagnostic. Rate statistics still use 1.0.
 4. **Measured cost of a game:** about 1.5 s on one core of the cloud machine after the speed work of 2026-12-14 (3.0 s before; [note](calibration/2026-12-14-game-speed.md)), against the 200 ms planned in 10.3. A 2,430-game season is about 15 minutes on 4 cores, about 20 with the 900 farm games. The many-season tests of B3 to B6 still need a faster game or a small league.
 
 ---
