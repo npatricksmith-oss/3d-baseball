@@ -285,8 +285,8 @@ pub struct BbDive {
 
 /// The C ABI's version, `BB_ABI_VERSION` in `bb_ffi.h`: raised whenever a struct the client
 /// reads changes its layout, so a client built against another version can refuse the library
-/// (Q39 review P3-5). 2: `BbDive` gained a runner's dive back (2026-11-23).
-pub const BB_ABI_VERSION: u32 = 2;
+/// (Q39 review P3-5). 3 adds BbParkInfo to BbPark (2026-12-17).
+pub const BB_ABI_VERSION: u32 = 3;
 
 /// The C ABI's version (`BB_ABI_VERSION`).
 #[unsafe(no_mangle)]
@@ -898,7 +898,7 @@ pub struct BbPark {
     /// plate (OBR 2.01(a)). Inside it the infield grass, mound, home circle, base cuts and base
     /// paths follow OBR Appendix 1 Diagram 1 (`bb_physics::ground::Field::surface_at`).
     pub dirt_radius_m: f32,
-    /// Heights, m: the outfield fence, the stands' wall in foul ground, the screen over the
+    /// Heights, m: the tallest point on the outfield fence, the stands' wall in foul ground, the screen over the
     /// walls behind home, and a dugout's roof (a ball under it goes into the dugout).
     pub fence_height_m: f32,
     pub foul_wall_height_m: f32,

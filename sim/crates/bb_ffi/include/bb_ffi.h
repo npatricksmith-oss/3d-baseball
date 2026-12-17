@@ -12,8 +12,8 @@ typedef struct BbGame BbGame;
 
 /* The ABI's version: raised whenever a struct below changes its layout. A client compares
  * bb_abi_version() with the BB_ABI_VERSION it was compiled with and refuses a mismatch (an
- * older library lacks the function). 2 (2026-11-23): BbDive gained a runner's dive back. */
-#define BB_ABI_VERSION 2
+ * older library lacks the function). 3 (2026-12-17): BbPark gained BbParkInfo. */
+#define BB_ABI_VERSION 3
 uint32_t bb_abi_version(void);
 
 /* B9 read-only snapshot. Call off the UI thread. Path is NUL-terminated UTF-8;

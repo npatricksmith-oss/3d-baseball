@@ -444,7 +444,7 @@ A play that ends while he is down lasts until he is up, and his track holds ther
 
 `dir` runs from `hand_from` to `hand_to`. The sim's glide is at a constant speed, so a client puts his hand where the sim has it: on that line at the fraction `since_s / (since_s + end_in_s)`, and at `hand_to` from the end on. The distance at take-off is whatever he had when he first moved toward the bag within `DIVE_BACK_M`, at most 1.8 m from the hand to the bag along his path. It is less after a late call or a decision made close to the bag: the reviewer counted 17 of 829 take-offs inside 2.0 m (path point to bag), the nearest 0.59 m. *Correction (review P3-2):* this paragraph said 1.8 m at every take-off. All of these fields are 0 for a fielder.
 
-The C ABI has a version since then: `BB_ABI_VERSION` (2) in `bb_ffi.h` and `bb_abi_version()` in the library. The client refuses a library whose version differs from the one it was compiled with, or one without the function (review P3-5).
+The C ABI has a version since then: `BB_ABI_VERSION` (3) in `bb_ffi.h` and `bb_abi_version()` in the library. The client refuses a library whose version differs from the one it was compiled with, or one without the function (review P3-5).
 
 `FirstBaseCall` (marker 21, schema 0.5) records the first baseman's “I got it” wave to the pitcher. `t` is the decision time in play seconds, `agent` identifies the first baseman, `base` is 1 and `p` is his position. His raised hand should start at this marker. The pitcher's response is already in his actor track. Older timelines have no such marker.
 
@@ -563,6 +563,8 @@ The manager and save API design extends the spectator ABI:
 | `bb_blob_free(blob)` | Rust owns every blob it returns |
 
 **Added 2026-11-15:** `bb_game_park(game, &BbPark)` returns the park the game is played in, as the physics has it (boundary pieces with kind and height, poles, bases, rubber, dirt radius), for the client to draw (park-visuals §6). Read-only.
+
+ABI 3 appends `BbParkInfo` to `BbPark`. See [30 parks](park-visuals.md#30-parks) for the picker, local fence heights and colour encoding.
 
 `bb_game_pitch_count(game, side)` reads the current pitcher's workload through the latest advance for the visitors (0) or home club (1). It returns −1 for a missing game or invalid side. The count remains available beyond the eight pitching lines per club in `BbBoxScore`. For playback, read it before the next advance and keep it with the timeline. The fielding club is opposite the batter's club even on the last out of a half-inning. This optional function leaves the ABI 2 layouts unchanged.
 
