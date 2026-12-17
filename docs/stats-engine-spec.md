@@ -324,7 +324,7 @@ Measured in an 8-club league after a 24-game season and 12 days of the next (see
 
 ### 8.3 Manager decisions
 
-**Batting order (built 2026-12-17).** Each hand gets a projection in runs per 650 plate appearances (the regular's season in §8.2). Start with the model's batting runs. Add half the measured opposite-side advantage when the batter faces the other hand and subtract half against his own hand. A switch hitter takes the opposite side against either hand. See [the measurement](metrics-ledger.md#3-the-rows).
+**Batting order (built 2026-12-17).** Each hand gets a projection in runs per 650 plate appearances (the regular's season in §8.2). Start with the model's batting runs. Add half the measured 8.73-run opposite-side advantage when the batter faces the other hand and subtract half against his own hand. A switch hitter takes the opposite side against either hand. See [the measurement](metrics-ledger.md#2026-12-17-batting-orders-against-left--and-right-handed-starters).
 
 For each hand use the batter's plate appearances against that hand at this level. Let `p = PA / (PA + 1500)`. The score is `(1 − p) × starting estimate + 650 × (regressed wOBA − league wOBA) / wOBA scale`. The regressed figure already includes the factor `p`, just like the platoon card. With no sample use the starting estimate alone. Read batting lines even for a pitcher filling in at DH. The automatic orders use the current season when a roster changes and the just-finished season when setting up next year. See [league-spec §3.4](league-spec.md#34-auto-switches-l5).
 

@@ -290,6 +290,18 @@ The "5.48" at the top of the last block is a coincidence of two samples: the div
 
 Hit rates are per ball in play of that type. "Seed 5" and "seed 2" mean `sim-cli games --seed` with 1,024 games unless a row says otherwise.
 
+### 2026-12-17 (batting orders against left- and right-handed starters)
+
+| Task | Commit | What changed | Numbers (before → after) | Cause | Open |
+|---|---|---|---|---|---|
+| B. Team lineups | `ad81f206` → `codex/platoon-lineups` | The opposing starter selects one of two orders for the same nine. | Seed 42, 30 clubs, 20 games each. All 30 opening lineups differed by hand, with 230 of 270 hitters changing slots. In 300 regular games, 2,322 → 2,117 runs (3.870 → 3.528 per team-game). League digest `a745b0e41308f320` → `d268fdcfe4e489ec`. | Different hitters face each pitch. Game results can also affect later pitching workloads. | The direction varies by sample. The club lab below rose. |
+
+**League comparison.** On each build use `League::new(42, 30, 20)`, count differing slots before opening day, then call `play_day(4)` until the regular season ends. Sum the scores in `League::games` (farm games excluded). For the starting estimate, pool the first build's regular-season batting splits by same or opposite hand, excluding switch hitters. Same side yielded .290005 wOBA in 10,288 PA and opposite .308673 in 9,106 PA. With the league's 1.390717 scale that is 8.73 runs per 650 PA. The order uses half on either side of the batting grade. This sample includes differences in the players facing each other. See [the split calculation](stats-engine-spec.md#83-manager-decisions).
+
+**Club lab.** `sim-cli league gate --seed 1 --teams 30 --games 150` plays with the starter pitching all game. Runs/team-game 3.43 → 3.57 (back inside 3.5–5.5), K% 22.24 → 21.68, BB% 8.93 → 8.84, HR/team-game 1.03 → 1.11. All 150 finished on each build. Digest of game digests `2a22e0c71a1dd6ee` → `b771b787853494da`.
+
+**Standard runs.** Every reported game measure stayed the same across both builds. These games generate their own rosters. For seed 0 [1000], 300 games each, runs/team-game 3.45 [3.31], K% 19.1 [19.4], BB% 11.9 [11.9], HR/PA 2.51% [2.20%], reached on BIP 28.7% [28.6%], GB/LD/FB/PU hit rates .237/.625/.065/.001 [.233/.618/.071/.001], PA/team-game 37.9 [38.1], pitches/game 280 [280]. One play timeout on the second set on both builds. No bands changed.
+
 ### 2026-12-15 (300 games each at `--seed 0` and `--seed 1000`)
 
 | Task | Commit | What changed | Numbers (before → after) | Cause | Open |
