@@ -1,6 +1,6 @@
 # Statistics Engine Specification
 
-**Last updated:** 2026-12-15
+**Last updated:** 2026-12-17
 **Status:** Core built 2026-12-15 on branch `claude/stats-engine` (not merged). Fixes from two reviews (Antigravity Neon, Codex Astra) made the same day: section 10.1. Build state: section 11.
 **Parent:** [PLAN.md](../PLAN.md) §4.3, §9, §11 (D9) · **Siblings:** [league-spec.md](league-spec.md), [rules-spec.md](rules-spec.md) §10 and §11, [data-formats.md](data-formats.md) §4
 
@@ -78,7 +78,7 @@ A line is a list of counters. **A new counter goes at the end** and a reader giv
 | Batted balls | as for batters |
 | Fastball | four-seam fastballs and sinkers thrown, and the sum of their release speeds |
 
-- **Runs are charged to the pitcher who put the runner on base** [S: OBR 9.16]. When a batter replaces an inherited runner on a fielder's choice, responsibility for the replacement stays with the original pitcher (9.16(g)). If the batter gets a hit and the inherited runner is thrown out trying to advance, the reliever remains responsible for the batter. A run charged to a pitcher who has left the game (an inherited runner) goes in his total, home or away and month only, never in a split by batter's side or situation: those belong to the next pitcher's plate appearance. A relief pitcher's identity comes from the log's `Substitution` events (built with M6, 2026-12-15).
+- **Runs are charged to the pitcher who put the runner on base** [S: OBR 9.16]. On a fielder's choice, the remaining runners and then the batter take the pitchers in the order they put runners on (9.16(g), rules-spec §10.6). If the batter gets a hit and the inherited runner is thrown out trying to advance, the reliever remains responsible for the batter. A run charged to a pitcher who has left the game (an inherited runner) goes in his total, home or away and month only, never in a split by batter's side or situation: those belong to the next pitcher's plate appearance. A relief pitcher's identity comes from the log's `Substitution` events (built with M6, 2026-12-15).
 - **Earned runs equal runs** until the scorer rules errors (rules-spec §10.2, backlog A17). The counter is separate so the stored format does not change then.
 - **Win and loss** [S: OBR 9.17]: the pitchers of record when the lead was taken for good. The five-inning rule for a starter, saves and holds follow the scorer's one shared rule (`bb_stats::awards`), built with M6 on 2026-12-15. Quality start: 6 innings or more and 3 earned runs or fewer.
 
@@ -246,7 +246,7 @@ Statistics follow from the logs, so by league-spec §9.2 they are a **cache**. T
 
 ### 6.3 Save version: what changed
 
-**The save's layout version stays 1.** The three tables are made if they are not there, when a save is opened or its next day is committed. A save made before this engine opens and gets its statistics from its logs on first open (tested by dropping the tables). This follows league-spec §9.2 ("any `cache_*` table may be deleted"); nothing a digest covers has changed. The event-log format, the schemas and the scorer version are unchanged.
+**Compatibility.** The three cache tables can be rebuilt from the logs and are outside the save digest. Layout 2 adds the second batting order (league-spec §9.9). Scorer version 2 changes inherited-runner charges. A writable open refreshes older statistics from the logs. Read-only verification checks layout 1's original checksum and compares its rows with the logs. If the old checksum is intact and only the player lines differ, verification requests migration. A bad checksum still counts as a fault.
 
 **If logs are ever dropped** (league-spec §13 item 2, option B), these rows become the only record of those seasons. They must then be sealed like `career_line`.
 

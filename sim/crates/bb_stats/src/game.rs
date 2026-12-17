@@ -201,7 +201,7 @@ struct Reader {
     /// Runners: agent, base.
     on: BTreeMap<u16, u8>,
     /// The pitcher (side, index) charged with each runner on base.
-    charged: BTreeMap<u16, (usize, usize)>,
+    charged: scorer::RunCharges,
     pa: Option<PaCtx>,
     /// Plate appearances of this half: state they began in, runs of the half before them.
     visits: Vec<(usize, u32)>,
@@ -396,7 +396,7 @@ pub fn game_book_with_options(bytes: &[u8], options: ScorerOptions) -> Result<Ga
         outs: 0,
         runs_in_half: 0,
         on: BTreeMap::new(),
-        charged: BTreeMap::new(),
+        charged: scorer::RunCharges::default(),
         pa: None,
         visits: Vec::new(),
         half_events: Vec::new(),
@@ -506,7 +506,8 @@ pub fn game_book_with_options(bytes: &[u8], options: ScorerOptions) -> Result<Ga
         let mut steals = 0u32;
         let mut caught = 0u32;
         let mut runs_on_play = 0u32;
-        let mut erased_pitcher = None;
+        let ruling = scorer::score_play_with_options(*play, before.1, options);
+        r.charged.apply_outs(*play, ruling);
         let mut half_closed = false;
 
         for e in events.iter() {
@@ -573,9 +574,6 @@ pub fn game_book_with_options(bytes: &[u8], options: ScorerOptions) -> Result<Ga
                     } else {
                         r.on.remove(&a.runner());
                     }
-                    if let (0, Some(pit)) = (a.from_base(), pitcher) {
-                        r.charged.insert(a.runner(), pit);
-                    }
                     if a.cause() == ev::AdvanceCause::Steal {
                         steals += 1;
                         if let Some((s, i)) = r.by_agent.get(&a.runner()).copied() {
@@ -593,10 +591,6 @@ pub fn game_book_with_options(bytes: &[u8], options: ScorerOptions) -> Result<Ga
                     let o = e.body_as_runner_out().unwrap();
                     r.outs += 1;
                     r.on.remove(&o.runner());
-                    let owner = r.charged.remove(&o.runner());
-                    if pa_of_play.is_some_and(|ctx| ctx.batter != o.runner()) {
-                        erased_pitcher = erased_pitcher.or(owner);
-                    }
                     if let Some((s, i)) = pitcher {
                         // In the splits of the plate appearance the out was made in (an out on
                         // the bases too), so a split has its innings and its ERA and WHIP.
@@ -637,7 +631,7 @@ pub fn game_book_with_options(bytes: &[u8], options: ScorerOptions) -> Result<Ga
                         r.book.sides[s].batters[i].lines[0].r += 1;
                     }
                     // The run is charged to the pitcher who put the runner on base.
-                    let charged = r.charged.remove(&runner).or(pitcher);
+                    let charged = r.charged.scored(runner).or(pitcher);
                     if let Some((s, i)) = charged {
                         // In the splits of the plate appearance it scored in, when he is the
                         // pitcher of that plate appearance. A run charged to a pitcher who has
@@ -685,16 +679,13 @@ pub fn game_book_with_options(bytes: &[u8], options: ScorerOptions) -> Result<Ga
 
         // The plate appearance this record ended.
         if let (Some(pa), Some(ctx), Some(pit)) = (ended, pa_of_play, pitcher) {
-            let ruling = scorer::score_play_with_options(*play, before.1, options).expect("the record has a plate appearance");
+            let ruling = ruling.expect("the record has a plate appearance");
             // A walk after a change of pitchers in a hitter's count is the pitcher's who left
             // (OBR 9.16(h)), and so is the runner he put on.
             let walk_of = r.left_in_count.filter(|_| ruling.outcome == Outcome::Walk);
             let pit = walk_of.unwrap_or(pit);
-            // Match box_score (OBR 9.16(g)). When the batter replaces an
-            // inherited runner on a fielder's choice, the former pitcher's
-            // responsibility follows the new runner, even across another change.
             if r.on.contains_key(&ctx.batter) {
-                r.charged.insert(ctx.batter, erased_pitcher.filter(|_| ruling.outcome == Outcome::FieldersChoice).unwrap_or(pit));
+                r.charged.reached(ctx.batter, pit);
             }
             let (bat_in, pit_in) = r.splits(&ctx, pit);
             // The scorer's own ruling (OBR 9.04(b)(1)), so a GIDP and a lost RBI never disagree.

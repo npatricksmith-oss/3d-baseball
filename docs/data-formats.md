@@ -1,6 +1,6 @@
 # Data Formats Specification
 
-**Last updated:** 2026-12-15
+**Last updated:** 2026-12-17
 **Status:** Spectator formats are implemented in `sim/schemas/` and the C ABI in §6.4. This spec also defines the planned manager and save formats.
 **Parent:** [PLAN.md](../PLAN.md) §2, §3.1, §4, §10 · **Siblings:** [physics-spec.md](physics-spec.md), [agent-models.md](agent-models.md), `rules-spec.md` (to be written)
 
@@ -302,7 +302,9 @@ The scorer also reads, from the same play record: `BallDead` with reason `OutOfP
 ball left the field and bases were awarded; the batter reaches only by that award unless
 `first_touch_s` precedes the last throw's `t_release`), `RunnerAdvanced.cause = Award`, and
 `PlateAppearanceEnded.result`. `ScorerRuling` is not written yet: rulings are derived on read
-(`bb_stats::scorer`, `scorer_version` 1), so a better scorer re-rules old logs.
+by `bb_stats::scorer`. Box scores report `scorer_version` 2 for the inherited-runner
+rule in rules-spec §10.6. Reading an old log applies the new ruling without
+changing the log or its digest.
 
 ### 4.4 Determinism digest
 

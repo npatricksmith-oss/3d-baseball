@@ -3,7 +3,7 @@
 use bb_schema::ev;
 
 /// Version of the scoring rules applied to logged evidence.
-pub const SCORER_VERSION: u16 = 1;
+pub const SCORER_VERSION: u16 = 2;
 
 /// Configurable rules-spec §10.1 threshold for an unsuccessful choice, seconds.
 pub const DEFAULT_CHOICE_MARGIN_S: f64 = 0.15;
@@ -258,6 +258,64 @@ pub fn judge_hit(e: HitEvidence, choice_margin_s: f64) -> HitDecision {
             None => HitDecision::Undetermined,
         },
         PrecedingPlay::None | PrecedingPlay::OtherOut => HitDecision::Hit,
+    }
+}
+
+/// Runner id and responsible pitcher (side, line) in the order runners reached.
+#[derive(Default)]
+pub(crate) struct RunCharges {
+    on: Vec<Charge>,
+}
+
+struct Charge {
+    runner: u16,
+    pitcher: (usize, usize),
+}
+
+impl RunCharges {
+    pub fn clear(&mut self) {
+        self.on.clear();
+    }
+
+    /// OBR 9.16(g). Apply the ruling before charging any runs on this play.
+    /// On a choice, close the gap in the runner order while keeping the pitchers
+    /// in place. If A is forced ahead of B, B takes A's charge and the batter
+    /// takes B's. An out advancing on a hit removes that runner's charge too.
+    pub fn apply_outs(&mut self, play: ev::PlayRecord<'_>, ruling: Option<PlayRuling>) {
+        if self.on.is_empty() {
+            return;
+        }
+        let Some(events) = play.events() else { return };
+        let out = |id| events.iter().filter_map(|e| e.body_as_runner_out()).any(|o| o.runner() == id);
+        let Some(choice) = ruling.filter(|r| r.outcome == Outcome::FieldersChoice) else {
+            self.on.retain(|c| !out(c.runner));
+            return;
+        };
+        let mut kept = 0;
+        for i in 0..self.on.len() {
+            let id = self.on[i].runner;
+            if !out(id) {
+                self.on[kept].runner = id;
+                kept += 1;
+            }
+        }
+        if kept < self.on.len() && !out(choice.batter) {
+            self.on[kept].runner = choice.batter;
+            kept += 1;
+        }
+        self.on.truncate(kept);
+    }
+
+    pub fn reached(&mut self, batter: u16, pitcher: (usize, usize)) {
+        // A replacement already has a charge from the choice.
+        if !self.on.iter().any(|c| c.runner == batter) {
+            self.on.push(Charge { runner: batter, pitcher });
+        }
+    }
+
+    pub fn scored(&mut self, runner: u16) -> Option<(usize, usize)> {
+        let i = self.on.iter().position(|c| c.runner == runner)?;
+        Some(self.on.remove(i).pitcher)
     }
 }
 

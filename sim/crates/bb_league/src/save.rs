@@ -68,7 +68,7 @@ pub enum SaveError {
     NotALeagueFile,
     /// The save was made by a newer build.
     NewerSchema { found: i32, supported: i32 },
-    /// The save is older and there is no migration for it.
+    /// The save needs migration before this operation can complete.
     NeedsMigration { found: i32 },
     /// The file is a league save but its contents do not hold together.
     Damaged(String),
@@ -1777,37 +1777,48 @@ mod tests {
         dir.join("league.bbl")
     }
 
+    // Written by main (6795ad05) with League::new(17, 4, 6), manual trades,
+    // both levels' orders reversed, then Save::create, advance_day and close.
+    // Changing user_version on a new save would keep the new cache checksums.
+    fn version_one_save(name: &str) -> std::path::PathBuf {
+        let path = temp(name);
+        let bytes = include_bytes!("../tests/fixtures/league-v1.bbl.zst");
+        std::fs::write(&path, zstd::decode_all(&bytes[..]).unwrap()).unwrap();
+        path
+    }
+
+    #[test]
+    fn version_one_verifies_read_only_and_detects_a_bad_checksum() {
+        let path = version_one_save("verify-v1");
+        let original = std::fs::read(&path).unwrap();
+        {
+            let (reader, _) = Save::open_read_only(&path).unwrap();
+            let report = reader.verify().unwrap();
+            assert_eq!(report.games, 4);
+            assert_eq!(report.faults, Vec::<String>::new());
+        }
+        assert_eq!(std::fs::read(&path).unwrap(), original);
+        assert!(!path.with_extension("pre-v2.bbl").exists());
+
+        Connection::open(&path).unwrap().execute("UPDATE cache_stat_sum SET sum = zeroblob(32) WHERE level = 0", []).unwrap();
+        let (reader, _) = Save::open_read_only(&path).unwrap();
+        let faults = reader.verify().unwrap().faults;
+        assert!(faults.len() == 1 && faults[0].contains("checksum"), "{faults:?}");
+    }
+
     #[test]
     fn version_one_keeps_the_saved_order_and_digests() {
-        let path = temp("single-order");
-        let mut league = League::new(17, 4, 6).unwrap();
-        // No opening-day trade may rebuild these single-order clubs.
-        for club in 0..4 {
-            league.offices.entry(club).or_default().manual_trades = true;
-        }
-        for line in league.lineups.iter_mut().chain(&mut league.farm.lineups) {
-            line.order.reverse(); // an owner's order, not one to regenerate
-            line.vs_left = line.order;
-        }
-        let mut db = Save::create(&path, &league).unwrap();
-        db.advance_day(&mut league, 2).unwrap();
-        // Build the exact v1 layout, including its version records. Its blobs end
-        // after the uniform numbers (18 ids, two counts, rotation, id/number pairs).
-        db.conn.execute_batch("PRAGMA user_version=1;
-            UPDATE meta SET value='1' WHERE key='schema_version';
-            UPDATE schema_migrations SET version=1 WHERE version=2;").unwrap();
+        let path = version_one_save("single-order");
+        let backup = path.with_extension("pre-v2.bbl");
+        let (reader, league) = Save::open_read_only(&path).unwrap();
+        assert_eq!(league.lineups[0].order, [1362, 1004, 1285, 1223, 1055, 1276, 1130, 1263, 1221]);
         for line in league.lineups.iter().chain(&league.farm.lineups) {
+            assert_eq!(line.order, line.vs_left);
             assert_eq!(lineup_bytes(line).len(), 4 * (20 + line.rotation.len()) + 5 * line.numbers.len());
         }
-        let before = (db.state_digest().unwrap(), db.chain(), league.digest());
-        db.close().unwrap();
-        let backup = path.with_extension("pre-v2.bbl");
-        {
-            let (reader, view) = Save::open_read_only(&path).unwrap();
-            assert_eq!(view.lineups, league.lineups);
-            assert_eq!(reader.state_digest().unwrap(), before.0);
-            assert!(!backup.exists());
-        }
+        let before = (reader.state_digest().unwrap(), reader.chain(), league.digest());
+        drop(reader);
+        assert!(!backup.exists());
         let (mut db, mut restored) = Save::open(&path).unwrap();
         assert_eq!(restored.lineups, league.lineups);
         assert_eq!(restored.farm.lineups, league.farm.lineups);
