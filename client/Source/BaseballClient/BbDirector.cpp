@@ -4439,7 +4439,7 @@ void ABbDirector::PoseFigure(int32 Slot, const BbActor& A, const BbFrame& Frame,
 	// The coded motions are right-handed, so a left-handed fielder is shown in a mirror the
 	// whole time he is out there (his glove then sits on the hand the viewer expects).
 	bool bMirror = Coded && bFielder && bLefty;
-	if (In.bExiting)
+	if (In.bExiting && Exits[Slot - MaxActors].Move.bStrikeout)
 	{
 		bMirror = Exits[Slot - MaxActors].Move.bLeftBox;
 	}
@@ -7499,7 +7499,17 @@ void ABbDirector::Tick(float DeltaSeconds)
 				else if (I == Pool - 1)
 				{
 					const FVector2D Circle = Park->OnDeckCircle(Deck);
-					bShow = !bSwingViewer && !bSwingStrip && Sim->Player(Deck);
+					const BbPlayer* Waiting = Sim->Player(Deck);
+					bShow = !bSwingViewer && !bSwingStrip && Waiting;
+					// At a side change he can still be jogging off under his fielding ID.
+					if (bShow && Exits.ContainsByPredicate([this, Waiting](const FExitSlot& X)
+					{
+						const BbPlayer* Leaving = X.bActive ? Sim->Player(X.Move.Agent) : nullptr;
+						return Leaving && Leaving->player_id == Waiting->player_id;
+					}))
+					{
+						bShow = false;
+					}
 					// Wait until the previous occupant has cleared the circle.
 					for (uint32 K = 0; bShow && K < Frame.n_actors; ++K)
 					{
