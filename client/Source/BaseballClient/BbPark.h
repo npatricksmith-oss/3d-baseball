@@ -104,6 +104,7 @@ public:
 	/** A step inside the dugout of a side (+1 first base, -1 third base): where a player
 	 *  walking off disappears under the roof. */
 	FVector2D DugoutDoor(double Side) const;
+	FVector2D OnDeckCircle(uint16 Agent) const { return Ground->OnDeck[(Agent >> 8) != 0 ? 1 : 0]; }
 	/** The bench in the dugout of a side: the front edge's start, which way it runs and how
 	 *  far, which way a man sitting on it faces, and the heights of the seat and of the floor
 	 *  his feet are on (m, sim frame). False before Build or without such a dugout. */

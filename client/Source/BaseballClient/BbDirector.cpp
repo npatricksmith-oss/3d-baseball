@@ -335,7 +335,8 @@ void ABbDirector::BeginPlay()
 		UE_LOG(LogBb, Warning, TEXT("Mannequin assets not found under /Game/Characters/Mannequins: drawing players as cylinders. Run client/run.sh once to copy them."));
 	}
 	// Figures for the frame's actors, then for players walking off after their last pitch.
-	const int32 Pool = MaxActors + MaxExiting;
+	const int32 Pool = MaxActors + MaxExiting + 1; // Last slot waits on deck.
+	SpareBats.SetNum(MaxExiting + 1);
 	FigureState.SetNum(Pool);
 	Exits.SetNum(MaxExiting);
 	for (int32 I = 0; bFigures && I < Pool; ++I)
@@ -2718,7 +2719,8 @@ bool ABbDirector::SampleDrawn(const FBbPlay& Play, float T, BbFrame& Out) const
 
 const BbPlayer* ABbDirector::FigurePlayer(int32 Slot, uint16 Agent) const
 {
-	if (Slot >= MaxActors && Exits[Slot - MaxActors].Player.IsSet())
+	// The on-deck figure follows the exit slots and uses the live lineup.
+	if (Exits.IsValidIndex(Slot - MaxActors) && Exits[Slot - MaxActors].Player.IsSet())
 	{
 		return Exits[Slot - MaxActors].Player.GetPtrOrNull();
 	}
@@ -2826,7 +2828,6 @@ bool ABbDirector::StartReset(const FBbPlay& Next)
 	const BbActor* WasPitcher = AtPosition(From, 1);
 	const BbActor* Pitcher = AtPosition(To, 1);
 	const bool bSideChange = WasPitcher && Pitcher && (WasPitcher->agent >> 8) != (Pitcher->agent >> 8);
-	auto OnDeck = [](uint16 Agent) { return FVector2D((Agent >> 8) != 0 ? 10.0 : -10.0, -3.0); };
 	// Figures follow their player into his slot for the reset (the next pitch's order).
 	const TArray<FFigureState> Old = FigureState;
 
@@ -2843,6 +2844,8 @@ bool ABbDirector::StartReset(const FBbPlay& Next)
 		const bool bTurns = Was || Walking != INDEX_NONE;
 		// At a change of sides the fielders taking the field jog all the way from their dugout.
 		const bool bTakesField = bSideChange && (A.agent & 0x80) != 0;
+		// A pinch hitter can take the same batting slot as the man he replaces.
+		const bool bWalkUp = A.agent == Next.Info.batter && (A.agent != Current.Info.batter || !Was);
 		if (Was)
 		{
 			M.From = FVector2D(Was->pos[0], Was->pos[1]);
@@ -2858,7 +2861,7 @@ bool ABbDirector::StartReset(const FBbPlay& Next)
 			// New on the field: a fielder from his dugout, a batter from the on-deck circle.
 			// A fielder coming on mid-inning with far to go is picked up already on his way
 			// out; at a change of sides he comes out of the dugout.
-			M.From = (A.agent & 0x80) != 0 ? Dugout(A.agent) : OnDeck(A.agent);
+			M.From = (A.agent & 0x80) != 0 ? Dugout(A.agent) : Park->OnDeckCircle(A.agent);
 			if (!bSideChange && (A.agent & 0xFF) == 0x81)
 			{
 				// Start the reliever farther along the dugout so the two pitchers
@@ -2866,20 +2869,19 @@ bool ABbDirector::StartReset(const FBbPlay& Next)
 				M.From += FVector2D((A.agent >> 8) ? 2.0 : -2.0, 2.0);
 			}
 			const double Dist = (M.To - M.From).Size();
-			if (Dist > ResetEnterMaxM && !bTakesField)
+			if (Dist > ResetEnterMaxM && !bTakesField && !bWalkUp)
 			{
 				M.From = M.To + (M.From - M.To) * (ResetEnterMaxM / Dist);
-			}
-			// The next batter is picked up on his way from the circle, near enough to walk
-			// the rest with his bat in his hand (he used to jog all of it).
-			if ((A.agent & 0x80) == 0 && Dist > BatterEnterM && NextBatNote.bBat && FVector2D::DistSquared(M.To, NextBatNote.Spot) < 0.04)
-			{
-				M.From = M.To + (M.From - M.To) * (BatterEnterM / Dist);
 			}
 		}
 		const float Dist = (M.To - M.From).Size();
 		M.SpeedMps = Dist < ResetWalkWithinM ? ResetWalkMps : ResetJogMps;
-		if (bTakesField)
+		if (bWalkUp)
+		{
+			// Walk the whole way, even when that takes longer than ResetMaxSeconds.
+			M.SpeedMps = ResetWalkMps;
+		}
+		else if (bTakesField)
 		{
 			M.SpeedMps = SideChangeJogMps;
 		}
@@ -2920,7 +2922,7 @@ bool ABbDirector::StartReset(const FBbPlay& Next)
 	}
 	// Then whoever is leaving (the retired batter, a runner who scored, the side going in):
 	// they walk to their dugout in figures of their own, through the reset and on into the
-	// next pitch if they need to. At a change of sides they all jog off.
+	// next pitch if they need to. Even on the third out, strike three is a walk off.
 	int32 Leaving = 0;
 	for (uint32 I = 0; I < From.n_actors; ++I)
 	{
@@ -3034,7 +3036,26 @@ float ABbDirector::AddExit(const TArray<FFigureState>& Old, uint16 Agent, const 
 	}
 	const float Dist = (M.To - M.From).Size();
 	M.SpeedMps = Dist < ResetWalkWithinM ? ResetWalkMps : ResetJogMps;
-	if (bJog)
+	// A called strike, miss or caught foul tip only ends his turn if he was
+	// called out at the plate. A runner can also be out on this pitch.
+	const BbPlayInfo& Info = Current.Info;
+	if (Agent == Info.batter && (Info.pitch_call == 2 || Info.pitch_call == 3 || Info.pitch_call == 5))
+	{
+		for (uint32 I = 0; I < Info.n_calls; ++I)
+		{
+			if (Info.calls[I].runner == Agent && Info.calls[I].base == 0)
+			{
+				M.bStrikeout = true;
+				M.bLeftBox = BatNote.bLeftBox;
+				break;
+			}
+		}
+	}
+	if (M.bStrikeout)
+	{
+		M.SpeedMps = StrikeoutWalkMps;
+	}
+	else if (bJog)
 	{
 		M.SpeedMps = SideChangeJogMps;
 	}
@@ -3068,6 +3089,13 @@ float ABbDirector::AddExit(const TArray<FFigureState>& Old, uint16 Agent, const 
 		Exits[Slot].Player = *Player;
 	}
 	CarryFigure(Old, MaxActors + Slot, Agent);
+	// The stance solver owns the live batter's bat. The departing hitter
+	// uses a separate bat on his walking hand from here on.
+	if (M.bStrikeout)
+	{
+		FigureState[MaxActors + Slot].Motion = 0;
+		FigureState[MaxActors + Slot].MotionW = 0.f;
+	}
 	return M.Depart - ExitClock + TravelSeconds(Dist, M.SpeedMps, ResetAccelMps2);
 }
 
@@ -4216,19 +4244,19 @@ void ABbDirector::LooseBat(double Elapsed, FVector& Knob, FVector& Tip) const
 	Tip = Knob + Along;
 }
 
-void ABbDirector::PlaceBat(const FVector& Knob, const FVector& Tip)
+void ABbDirector::PlaceBat(AStaticMeshActor* Stick, const FVector& Knob, const FVector& Tip)
 {
 	// Either shape's long axis is its local Z: the cylinder's middle is its origin, the
 	// turned bat's knob is.
-	Bat->SetActorRotation(FRotationMatrix::MakeFromZ(Tip - Knob).Rotator());
+	Stick->SetActorRotation(FRotationMatrix::MakeFromZ(Tip - Knob).Rotator());
 	if (bTurnedBat)
 	{
-		Bat->SetActorLocation(Knob);
-		Bat->SetActorScale3D(FVector(BbLook::BatThick, BbLook::BatThick, (Tip - Knob).Size() / UBbFigureShop::BatCm));
+		Stick->SetActorLocation(Knob);
+		Stick->SetActorScale3D(FVector(BbLook::BatThick, BbLook::BatThick, (Tip - Knob).Size() / UBbFigureShop::BatCm));
 	}
 	else
 	{
-		Bat->SetActorLocation((Knob + Tip) * 0.5);
+		Stick->SetActorLocation((Knob + Tip) * 0.5);
 	}
 }
 
@@ -4236,10 +4264,14 @@ void ABbDirector::PlaceBat(const FVector& Knob, const FVector& Tip)
 // wrist after animation, including the frame in which the idle clip replaces the walk.
 void ABbDirector::PlaceCarriedBat(int32 Slot)
 {
-	if (Slot != BatCarrier || !Figures.IsValidIndex(Slot) || Figures[Slot]->IsHidden() || !Bat)
+	const bool bAtBat = Slot == BatCarrier;
+	AStaticMeshActor* Stick = bAtBat ? Bat.Get() : (Slot >= MaxActors ? SpareBats[Slot - MaxActors].Get() : nullptr);
+	if (!Stick || Stick->IsHidden() || !Figures.IsValidIndex(Slot) || Figures[Slot]->IsHidden())
 	{
 		return;
 	}
+	const double Lift = bAtBat ? CarryLift : 0.0;
+	const float WalkTime = bAtBat ? ResetTime : ExitClock;
 	const FTransform Body = Figures[Slot]->GetActorTransform();
 	const FVector Down = Body.TransformVector(CarryAxis).GetSafeNormal();
 	USkeletalMeshComponent* Skin = Figures[Slot]->GetSkeletalMeshComponent();
@@ -4248,36 +4280,36 @@ void ABbDirector::PlaceCarriedBat(int32 Slot)
 	// GripPastCm along the forearm from the wrist (the bat used to pass through the wrist).
 	const FVector Forearm = (Wrist - Skin->GetSocketLocation(TEXT("lowerarm_r"))).GetSafeNormal();
 	FVector Axis = Down;
-	if (CarryLift > 0.0)
+	if (Lift > 0.0)
 	{
 		const FQuat Raise = FQuat::FindBetweenNormals(Down, (BatTip - BatKnob).GetSafeNormal());
-		Axis = FQuat::Slerp(FQuat::Identity, Raise, CarryLift).RotateVector(Down);
+		Axis = FQuat::Slerp(FQuat::Identity, Raise, Lift).RotateVector(Down);
 	}
 	// While he walks the barrel swings about the grip, fore and aft like the arm it hangs
 	// from, a tenth of a second behind it, and dies away as the second hand takes hold: the
 	// handle stays in the palm and only its angle changes (both ends are placed from the
 	// grip at the bat's own length). Nothing is left of it by the stance.
-	const double Walking = FMath::SmoothStep(15.0, 90.0, (double)FigureState[Slot].SpeedCm) * (1.0 - FMath::SmoothStep(0.0, 0.5, CarryLift));
+	const double Walking = FMath::SmoothStep(15.0, 90.0, (double)FigureState[Slot].SpeedCm) * (1.0 - FMath::SmoothStep(0.0, 0.5, Lift));
 	if (Walking > 0.0)
 	{
 		const FVector Lateral = Body.TransformVector(FVector(1, 0, 0)).GetSafeNormal();
-		const double Swing = BatWalkSwingDeg * Walking * FMath::Sin(2.0 * PI * BatWalkHz * (ResetTime - BatWalkLagS));
+		const double Swing = BatWalkSwingDeg * Walking * FMath::Sin(2.0 * PI * BatWalkHz * (WalkTime - BatWalkLagS));
 		Axis = FQuat(Lateral, FMath::DegreesToRadians(Swing)).RotateVector(Axis);
 	}
-	const double Grip = FMath::Lerp(CarryGripCm, BbMotion::GripHighCm * FMath::Abs(Body.GetScale3D().Z), CarryLift);
-	const FVector HandAt = FMath::Lerp(Wrist + Forearm * (BbMotion::GripPastCm * FMath::Abs(Body.GetScale3D().Z)), Wrist + CarryGripOffset, CarryLift);
+	const double Grip = FMath::Lerp(CarryGripCm, BbMotion::GripHighCm * FMath::Abs(Body.GetScale3D().Z), Lift);
+	const FVector HandAt = FMath::Lerp(Wrist + Forearm * (BbMotion::GripPastCm * FMath::Abs(Body.GetScale3D().Z)), Wrist + CarryGripOffset, Lift);
 	const FVector Knob = HandAt - Axis * Grip;
-	PlaceBat(Knob, Knob + Axis * BatLenCm);
+	PlaceBat(Stick, Knob, Knob + Axis * BatLenCm);
 	if (ABbFigure* Carrier = Cast<ABbFigure>(Figures[Slot]))
 	{
 		// His upper hand closes on the handle; the lower one joins it as the bat comes up.
-		Carrier->SetBatHold(Knob, Knob + Axis * BatLenCm, FMath::SmoothStep(0.55f, 0.95f, (float)CarryLift), 1.f);
+		Carrier->SetBatHold(Knob, Knob + Axis * BatLenCm, FMath::SmoothStep(0.55f, 0.95f, (float)Lift), 1.f);
 		Carrier->FitBatHands();
 	}
-	if (bStagingLog && (CarryLift > 0.0 || FMath::Fmod(ResetTime, 0.25f) < GetWorld()->GetDeltaSeconds()))
+	if (bAtBat && bStagingLog && (Lift > 0.0 || FMath::Fmod(ResetTime, 0.25f) < GetWorld()->GetDeltaSeconds()))
 	{
 		UE_LOG(LogBb, Display, TEXT("BB_BATCARRY agent=0x%03x reset_t=%.3f lift=%.3f knob=(%.1f, %.1f, %.1f) tip_z=%.1f cm"),
-			FigureState[Slot].Agent, ResetTime, CarryLift, Knob.X, Knob.Y, Knob.Z, Knob.Z + Axis.Z * BatLenCm);
+			FigureState[Slot].Agent, ResetTime, Lift, Knob.X, Knob.Y, Knob.Z, Knob.Z + Axis.Z * BatLenCm);
 	}
 }
 
@@ -4323,7 +4355,7 @@ void ABbDirector::ArrangeFigureShot(int32 Step)
 	if (bKitBat)
 	{
 		const double Y = Y0 + Gap * 0.5, G = Park->GroundZ(-0.9, Y);
-		PlaceBat(ToUE(-0.9, Y, G + 0.87), ToUE(-0.9, Y, G + 0.01));
+		PlaceBat(Bat, ToUE(-0.9, Y, G + 0.87), ToUE(-0.9, Y, G + 0.01));
 	}
 	const FVector Eye = ToUE(-8.6, 50.0, 1.35);
 	Camera->SetActorLocationAndRotation(Eye, (ToUE(0.0, 50.0, 0.95) - Eye).Rotation());
@@ -4448,6 +4480,18 @@ void ABbDirector::PoseFigure(int32 Slot, const BbActor& A, const BbFrame& Frame,
 	// The coded motions are right-handed, so a left-handed fielder is shown in a mirror the
 	// whole time he is out there (his glove then sits on the hand the viewer expects).
 	bool bMirror = Coded && bFielder && bLefty;
+	if (In.bExiting && Exits[Slot - MaxActors].Move.bStrikeout)
+	{
+		bMirror = Exits[Slot - MaxActors].Move.bLeftBox;
+	}
+	else if (Slot == MaxActors + MaxExiting)
+	{
+		// Keep the bat in the same hand when the walk starts. A switch
+		// hitter bats opposite the opposing pitcher's throwing hand.
+		const BbPlayer* Waiting = Sim->Player(A.agent);
+		const uint16 Pitcher = ((A.agent ^ 0x100) & 0x100) | 0x81;
+		bMirror = Waiting && (Waiting->bats == 1 || (Waiting->bats == 3 && !Sim->ThrowsLeft(Pitcher)));
+	}
 	const float MaskT = bMaskToss && !bReset && Position == 2 && bFielder && Coded
 		? PlayTime - Current.Info.contact_s : -1.f;
 	constexpr float Grip = 0.39f, MaskReleaseS = 0.65f, FollowEnd = 1.05f;
@@ -6249,7 +6293,7 @@ void ABbDirector::UpdateBallTrail(const FVector& BallAt, float FlightStart)
 		return;
 	}
 	const float Clock = bReset ? ResetTime : PlayTime;
-	if (FlightStart < 0.f || Clock <= FlightStart)
+	if (CameraMode == 0 || FlightStart < 0.f || Clock <= FlightStart)
 	{
 		BallTrail->ClearAllMeshSections();
 		return;
@@ -6956,7 +7000,7 @@ void ABbDirector::Tick(float DeltaSeconds)
 				if (ABbHUD* CardHud = Cast<ABbHUD>(PC->GetHUD()))
 				{
 					CardHud->CardAlpha = Black;
-					CardHud->bCardHint = bSideCardOn;
+					CardHud->CardSecondsLeft = bSideCardOn ? FMath::CeilToInt(SideCardHoldS - SideCardHeldS) : 0;
 					if (Black > 0.f && CardHud->Card.IsEmpty())
 					{
 						// The half just played is the board before the last play.
@@ -7107,7 +7151,7 @@ void ABbDirector::Tick(float DeltaSeconds)
 				Bat->SetActorHiddenInGame(Frame.has_bat == 0);
 				if (Frame.has_bat != 0)
 				{
-					PlaceBat(ToUE(Frame.bat_knob), ToUE(Frame.bat_tip));
+					PlaceBat(Bat, ToUE(Frame.bat_knob), ToUE(Frame.bat_tip));
 				}
 			}
 			// The bat (player-visuals §9). It is the sim's for as long as the sim's bat is in
@@ -7195,7 +7239,10 @@ void ABbDirector::Tick(float DeltaSeconds)
 				}
 				// His eyes: on the pitcher, then on the ball; on a swing, hold down on the contact
 				// zone through early extension (~80 ms) before lifting to track the batted ball.
-				const FVector LiveSee = bReset || PlayTime < 0.f || !bBallShown ? ToUE(0.0, 17.0, 1.8) : ToUE(Frame.ball[0], FMath::Max(Frame.ball[1], -0.5f), Frame.ball[2]);
+				// Once the catcher has the pitch, settle the eyes back on the
+				// mound even while the return ball is visible again.
+				const bool bReturned = Return.Release >= 0.f && PlayTime >= CrouchUntil;
+				const FVector LiveSee = bReset || bReturned || PlayTime < 0.f || !bBallShown ? ToUE(0.0, 17.0, 1.8) : ToUE(Frame.ball[0], FMath::Max(Frame.ball[1], -0.5f), Frame.ball[2]);
 				FVector See = LiveSee;
 				if (!bReset && BatNote.bSwing && BatNote.ContactLookT >= 0.f && PlayTime >= BatNote.ContactLookT)
 				{
@@ -7206,7 +7253,10 @@ void ABbDirector::Tick(float DeltaSeconds)
 			}
 			const FBbDeliveryLeads DeliveryLeads(PlayTime, bReset, Current.Info.batter,
 				[this](float LeadTime, BbFrame& Out) { return Sim->Sample(Current, LeadTime, Out); });
-			// Slots below MaxActors show the frame's actors; the rest, players walking off.
+			// The batting id (unlike the scoreboard) still names the right
+			// side on the pitch that ends a half. The order runs from 1 to 9.
+			const uint16 Hitter = bReset ? NextPlay.Info.batter : Current.Info.batter;
+			const uint16 Deck = (Hitter & 0xff00) | ((Hitter & 0x7f) % 9 + 1);
 			const int32 Pool = Bodies.Num();
 			const bool bFigure = Figures.Num() == Pool;
 			for (int32 I = 0; I < Pool; ++I)
@@ -7487,6 +7537,33 @@ void ABbDirector::Tick(float DeltaSeconds)
 					}
 					In.bHolds = bShow && Frame.holder == (int32)A.agent;
 				}
+				else if (I == Pool - 1)
+				{
+					const FVector2D Circle = Park->OnDeckCircle(Deck);
+					const BbPlayer* Waiting = Sim->Player(Deck);
+					bShow = !bSwingViewer && !bSwingStrip && Waiting;
+					// At a side change he can still be jogging off under his fielding ID.
+					if (bShow && Exits.ContainsByPredicate([this, Waiting](const FExitSlot& X)
+					{
+						if (!X.bActive) return false;
+						const BbPlayer* Leaving = X.Player.IsSet() ? X.Player.GetPtrOrNull() : Sim->Player(X.Move.Agent);
+						return Leaving && Leaving->player_id == Waiting->player_id;
+					}))
+					{
+						bShow = false;
+					}
+					// Wait until the previous occupant has cleared the circle.
+					for (uint32 K = 0; bShow && K < Frame.n_actors; ++K)
+					{
+						const BbActor& Other = Frame.actors[K];
+						bShow = Other.agent != Deck && (Other.agent != Hitter ||
+							FVector2D::DistSquared(Circle, FVector2D(Other.pos[0], Other.pos[1])) > 2.25);
+					}
+					A.agent = Deck;
+					A.pos[0] = Circle.X;
+					A.pos[1] = Circle.Y;
+					In.bStaged = true;
+				}
 				else if (Exits[I - MaxActors].bActive)
 				{
 					const FResetMover& M = Exits[I - MaxActors].Move;
@@ -7497,6 +7574,21 @@ void ABbDirector::Tick(float DeltaSeconds)
 					A.pos[1] = P.Y;
 					In = StagedInput(M, ExitClock);
 					In.bExiting = true;
+				}
+				if (bFigure && I >= MaxActors)
+				{
+					const bool bCarry = bShow && (I == Pool - 1 || Exits[I - MaxActors].Move.bStrikeout);
+					auto& Spare = SpareBats[I - MaxActors];
+					if (bCarry && !Spare)
+					{
+						UStaticMeshComponent* Model = Bat->GetStaticMeshComponent();
+						Spare = Shape(Model->GetStaticMesh(), FVector::ZeroVector, Bat->GetActorScale3D(), FLinearColor::White);
+						Spare->GetStaticMeshComponent()->SetMaterial(0, Model->GetMaterial(0));
+					}
+					if (Spare)
+					{
+						Spare->SetActorHiddenInGame(!bCarry);
+					}
 				}
 				// Everyone stands on the ground that is drawn, wherever the play or the reset
 				// has put him: on the mound that is up to 10 in above the sim's level field.
@@ -7594,7 +7686,7 @@ void ABbDirector::Tick(float DeltaSeconds)
 				Bat->SetActorHiddenInGame(!bShowBat);
 				if (bShowBat && BatCarrier < 0)
 				{
-					PlaceBat(BatKnob, BatTip);
+					PlaceBat(Bat, BatKnob, BatTip);
 				}
 				if (!bBatHeld)
 				{
