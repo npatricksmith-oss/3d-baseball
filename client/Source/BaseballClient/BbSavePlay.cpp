@@ -107,6 +107,39 @@ namespace
 		return Out;
 	}
 
+	// Record only the club paints and lettering needed to reconstruct this side.
+	FString UniformText(const BbLook::FBbClub& Club, int32 Side)
+	{
+		const FString Lettering = FString::Printf(TEXT("place=%s;name=%s"), *Plain(Club.Place), *Plain(Club.Name));
+		if (!Club.IsLeague()) return Lettering;
+		auto Hex = [](FLinearColor Color) { return Color.ToFColorSRGB().ToHex().Left(6); };
+		return Lettering + FString::Printf(TEXT(";cut=%s;primary=%s;accent=%s;home=%s"),
+			*Plain(Club.Cut), *Hex(Club.Cap.Color),
+			*Hex(Club.Bill.Color), *Hex(Side ? Club.Jersey.Color : Club.Trim));
+	}
+
+	void ParseUniform(const FString& Text, int32 Side, BbLook::FBbClub& Club)
+	{
+		const auto Fields = ParseFields(Text);
+		// Older league libraries supply lettering even when the colours are defaults.
+		if (const FString* Place = Fields.Find(TEXT("place"))) Club.Place = *Place;
+		if (const FString* Name = Fields.Find(TEXT("name"))) Club.Name = *Name;
+		Club.Chest = Side ? Club.Name : Club.Place;
+		auto ReadColor = [&Fields](const TCHAR* Key, FLinearColor& Out)
+		{
+			const FString Hex = Fields.FindRef(Key);
+			if (Hex.Len() != 6) return false;
+			for (TCHAR C : Hex) if (!FChar::IsHexDigit(C)) return false;
+			Out = FLinearColor::FromSRGBColor(FColor::FromHex(Hex));
+			return true;
+		};
+		FLinearColor Primary, Accent, Home;
+		const FString Cut = Fields.FindRef(TEXT("cut"));
+		if (Cut.IsEmpty() || !ReadColor(TEXT("primary"), Primary) || !ReadColor(TEXT("accent"), Accent)
+			|| !ReadColor(TEXT("home"), Home)) return;
+		Club.SetLeagueColors(Side, Cut, Primary, Accent, Home);
+	}
+
 	FString RunsList(const TArray<uint8>& Runs)
 	{
 		FString Out;
@@ -386,6 +419,11 @@ namespace BbSavePlay
 				TEXT("away_abbr = \"%s\"\nhome_abbr = \"%s\"\naway_name = \"%s\"\nhome_name = \"%s\"\n"),
 				*File, League.Season, League.Day, League.Game, *Plain(League.Abbr[0]), *Plain(League.Abbr[1]),
 				*Plain(League.Name[0]), *Plain(League.Name[1]));
+			for (int32 Side = 0; Side < 2; ++Side)
+			{
+				const auto& Club = Context.Uniforms.Sides[Side];
+				Text += FString::Printf(TEXT("%s_uniform = \"%s\"\n"), Side ? TEXT("home") : TEXT("away"), *UniformText(Club, Side));
+			}
 		}
 		// What the viewer needs to show the play as it was seen (D9): the runners on, the
 		// board's line score and hits (before the pitch and after the play), the players and
@@ -432,6 +470,7 @@ namespace BbSavePlay
 	{
 		FContext C;
 		C.Roster = Play.Roster;
+		C.Uniforms = Sim.Uniforms;
 		C.bHasPark = true;
 		C.Park = Sim.Park();
 		return C;
@@ -517,6 +556,11 @@ namespace BbSavePlay
 			else if (Key == TEXT("home_abbr")) League.Abbr[1] = ParseStringValue(Val);
 			else if (Key == TEXT("away_name")) League.Name[0] = ParseStringValue(Val);
 			else if (Key == TEXT("home_name")) League.Name[1] = ParseStringValue(Val);
+			else if (Key == TEXT("away_uniform") || Key == TEXT("home_uniform"))
+			{
+				const int32 Side = Key == TEXT("home_uniform") ? 1 : 0;
+				ParseUniform(ParseStringValue(Val), Side, Out.Context.Uniforms.Sides[Side]);
+			}
 			else if (Key == TEXT("seed"))
 			{
 				Out.What.Seed = FCString::Strtoui64(*Val, nullptr, 10);
@@ -734,6 +778,7 @@ namespace BbSavePlay
 		TArray<FString> FromBuild;
 		if (M.Context.HasRoster(M.What.bTop))
 		{
+			if (M.What.League.IsSet()) Sim.Uniforms = M.Context.Uniforms;
 			Sim.UseRecorded(M.Context.Roster, M.Context.bHasPark ? &M.Context.Park : nullptr);
 		}
 		else

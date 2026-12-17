@@ -9,6 +9,7 @@
 #include "Algo/Reverse.h"
 #include "Brushes/SlateColorBrush.h"
 #include "Misc/CommandLine.h"
+#include "Misc/AutomationTest.h"
 #include "UnrealClient.h"
 #include "Styling/CoreStyle.h"
 #include "Widgets/Input/SButton.h"
@@ -744,6 +745,34 @@ void FBbOffice::Hub(Stack V)
 }
 
 #include "BbLeagueManagement.inl"
+
+#if WITH_DEV_AUTOMATION_TESTS
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBbLeagueUniformTest, "Baseball.LeaguePlayback.Uniform",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FBbLeagueUniformTest::RunTest(const FString&)
+{
+	Obj Team=MakeShared<FJsonObject>();
+	Team->SetStringField(TEXT("city"),TEXT("Boston"));
+	Team->SetStringField(TEXT("nickname"),TEXT("Pilots"));
+	const auto Away=LeagueUniform(Team,0);
+	TestTrue(TEXT("No uniform uses road colours"), !Away.IsLeague() && Away.Jersey.Color==BbLook::Clubs[0].Jersey.Color);
+	TestEqual(TEXT("Road lettering"), Away.Chest, FString(TEXT("BOSTON")));
+	Team->SetStringField(TEXT("uniform"),TEXT("bad"));
+	TestFalse(TEXT("Wrong type uses defaults"), LeagueUniform(Team,1).IsLeague());
+	Obj Kit=MakeShared<FJsonObject>();
+	Team->SetObjectField(TEXT("uniform"),Kit);
+	Kit->SetStringField(TEXT("cut"),TEXT("raglan"));
+	Kit->SetNumberField(TEXT("primary"),0x123456);
+	Kit->SetNumberField(TEXT("accent"),0xfedcba);
+	TestTrue(TEXT("Partial uniform keeps home cap"), LeagueUniform(Team,1).Cap.Color==BbLook::Clubs[1].Cap.Color);
+	Kit->SetNumberField(TEXT("home"),0xeeeeee);
+	const auto Home=LeagueUniform(Team,1);
+	TestTrue(TEXT("Complete uniform uses club colours"), Home.IsLeague() && Home.Cap.Color==Color(0x123456)
+		&& Home.Jersey.Color==Color(0xeeeeee) && Home.Chest==TEXT("PILOTS"));
+	return true;
+}
+#endif
 
 static int BattingOrder(Obj P)
 {

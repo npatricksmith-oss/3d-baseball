@@ -154,7 +154,9 @@ fn snapshot(l: &League, viewer: TeamId) -> Value {
             let team = &l.teams[i];
             let r = l.records[i];
             let payroll = l.books.payroll(t, &l.clubs[i], l.season);
+            let kit = team.uniform();
             teams[i] = json!({"id":t,"name":team.name(),"abbr":team.abbr,"city":team.city,"nickname":team.nickname,
+                "uniform":{"primary":kit.primary,"accent":kit.accent,"home":kit.home,"cut":kit.cut},
                 "division":division,"rank":rank+1,"wins":r.w,"losses":r.l,"pct":r.pct(),"rs":r.rs,"ra":r.ra,
                 "gb":((lead.w+r.l) as f64 - (lead.l+r.w) as f64)/2.0,
                 "home":format!("{}-{}",r.home_w,r.home_l),"road":format!("{}-{}",r.w-r.home_w,r.l-r.home_l),
@@ -345,6 +347,14 @@ mod tests {
             let doc = take(bytes, n);
             assert!(!handle.is_null(), "{doc}");
             assert_eq!(doc["day"], 1);
+            for team in &l.teams {
+                let kit = team.uniform();
+                let got = &doc["teams"][team.id as usize]["uniform"];
+                assert_eq!(got["primary"], kit.primary);
+                assert_eq!(got["accent"], kit.accent);
+                assert_eq!(got["home"], kit.home);
+                assert_eq!(got["cut"], kit.cut);
+            }
             assert_eq!(doc["teams"][0]["wins"], l.records[0].w);
             assert_eq!(
                 doc["teams"][0]["room"],

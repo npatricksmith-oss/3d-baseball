@@ -1,7 +1,40 @@
 #include "BbSim.h"
 #include "HAL/PlatformProcess.h"
+#include "Misc/AutomationTest.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogBbSim, Log, All);
+
+#if WITH_DEV_AUTOMATION_TESTS
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBbLineupTest, "Baseball.LeaguePlayback.Substitution",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FBbLineupTest::RunTest(const FString&)
+{
+	for (uint16 Agent : {0x81, 0x103}) // visiting pitcher, home batting slot three
+	{
+		FBbPlay Before, After;
+		TestTrue(TEXT("Two unknown identities match by slot"), After.MatchesPlayer(Agent, nullptr));
+		BbPlayer Starter{};
+		Starter.player_id = 17;
+		Starter.batting_order = Agent & 0x80 ? 0 : Agent & 0xff;
+		Starter.bat_agent = Agent & 0x80 ? 0 : Agent;
+		Starter.field_agent = Agent & 0x80 ? Agent : MAX_uint16;
+		Before.Roster.Add(Starter);
+		After.Roster.Add(Starter);
+		const BbPlayer* Outgoing = Before.Player(Agent);
+		TestNotNull(TEXT("Resolve the original slot"), Outgoing);
+		if (!Outgoing) return false;
+		TestTrue(TEXT("Same player stays"), After.MatchesPlayer(Agent, Outgoing));
+		After.Roster[0].player_id = 18;
+		FBbSim Sim;
+		Sim.UseRecorded(After.Roster, nullptr);
+		TestTrue(TEXT("Live figure uses replacement"), Sim.Player(Agent) && Sim.Player(Agent)->player_id == 18);
+		TestEqual(TEXT("Outgoing player stays in the previous pitch"), Outgoing->player_id, 17u);
+		TestFalse(TEXT("Replacement cannot take over a pose or cancel an exit"), After.MatchesPlayer(Agent, Outgoing));
+	}
+	return true;
+}
+#endif
 
 FBbSim::~FBbSim()
 {
@@ -51,6 +84,7 @@ bool FBbSim::Start(const FString& LibraryPath, uint64 Seed, BbLeague* League)
 	}
 	if (League)
 	{
+		FnPitchCount = reinterpret_cast<decltype(FnPitchCount)>(Sym(TEXT("bb_game_pitch_count")));
 		auto Take = reinterpret_cast<decltype(&bb_league_take_game)>(Sym(TEXT("bb_league_take_game")));
 		Game = Take ? Take(League) : nullptr;
 	}
@@ -105,7 +139,12 @@ FBbPlay FBbSim::Next()
 	if (Game && FnAdvance(Game, &Play.Blob, &Play.Len) == 1)
 	{
 		Play.bValid = FnInfo(Play.Blob, Play.Len, &Play.Info) == 1;
-		if (Play.bValid) Play.Roster = ReadRoster();
+		if (Play.bValid)
+		{
+			Play.Roster = ReadRoster();
+			// The last out already points to the next half. The batter still identifies this pitch.
+			if (FnPitchCount) Play.PitchesAfter = FnPitchCount(Game, 1 - (Play.Info.batter >> 8));
+		}
 	}
 	return Play;
 }

@@ -47,6 +47,10 @@ BbGame *bb_game_create(uint64_t seed);
 int32_t bb_game_advance(BbGame *g, uint8_t **out_blob, size_t *out_len);
 /* Score: returns 1 if final, 0 if in progress, -1 on bad args. */
 int32_t bb_game_score(const BbGame *g, uint16_t *away, uint16_t *home);
+/* Pitches thrown by the pitcher now on the mound for side (0 away, 1 home),
+ * including the latest advance, even beyond BB_BOX_MAX_PITCHERS. -1 on bad args.
+ * For replay, keep this with the timeline before advancing again. */
+int32_t bb_game_pitch_count(const BbGame *g, uint32_t side);
 /* Sampling a timeline without parsing it (positions in the sim frame, metres: origin at the
  * rear point of home plate, +Y to center field, +Z up, +X to first base). */
 typedef struct { uint16_t agent; uint16_t _pad; float pos[3]; float yaw; } BbActor;

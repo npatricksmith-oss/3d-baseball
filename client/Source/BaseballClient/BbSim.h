@@ -3,6 +3,7 @@
 
 #include "CoreMinimal.h"
 #include "bb_ffi.h"
+#include "BbLook.h"
 #include "HAL/CriticalSection.h"
 
 /** One pitch's timeline blob, owned by the sim library (bSimOwned) or by Storage; release it
@@ -25,12 +26,22 @@ struct FBbPlay
 			return (P.batting_order && P.bat_agent == Agent) || (P.field_agent != MAX_uint16 && P.field_agent == Agent);
 		});
 	}
+	bool MatchesPlayer(uint16 Agent, const BbPlayer* Previous) const
+	{
+		const BbPlayer* Now = Player(Agent);
+		return Previous && Now ? Previous->player_id == Now->player_id : !Previous && !Now;
+	}
+	/** Workload through this pitch, captured before the worker advances again. */
+	int32 PitchesAfter = -1;
+	/** A different player took the slot now batting, compared with the preceding pitch. */
+	bool bNewBatter = false;
 };
 
 class FBbSim
 {
 public:
 	~FBbSim();
+	BbLook::FBbUniforms Uniforms;
 	/** Load the library and start a game. False (with an error logged) if anything is missing. */
 	bool Start(const FString& LibraryPath, uint64 Seed, BbLeague* League=nullptr);
 	/** Simulate the next pitch. Not valid once the game is over. Safe to call off the game thread. */
@@ -74,6 +85,7 @@ private:
 	int32 (*FnInfo)(const uint8*, size_t, BbPlayInfo*) = nullptr;
 	int32 (*FnSample)(const uint8*, size_t, float, BbFrame*) = nullptr;
 	decltype(&bb_game_player) FnPlayer = nullptr;
+	decltype(&bb_game_pitch_count) FnPitchCount = nullptr;
 	TArray<BbPlayer> ReadRoster() const;
 	int32 (*FnBoxScore)(const BbGame*, uint32, BbBoxScore*) = nullptr;
 	/** Held while the game is stepped or read for the box score: the library's game handle is

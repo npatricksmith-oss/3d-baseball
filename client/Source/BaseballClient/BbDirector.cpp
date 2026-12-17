@@ -493,6 +493,9 @@ void ABbDirector::BeginPlay()
 			{
 				Hud->LeagueAbbr[Side] = League.Abbr[Side];
 				Hud->LeagueName[Side] = League.Name[Side];
+				const auto& Club = Started->Uniforms.Sides[Side];
+				Hud->LeaguePrimary[Side] = Club.Cap.Color;
+				Hud->ClubColor[Side] = Club.Bill.Color;
 			}
 		}
 	}
@@ -510,7 +513,7 @@ void ABbDirector::BeginPlay()
 	if (bFigures && !bMannequin)
 	{
 		FigureShop = NewObject<UBbFigureShop>(this);
-		if (FigureShop->Init(FigureMesh, Park))
+		if (FigureShop->Init(FigureMesh, Park, Started->Uniforms))
 		{
 			for (ASkeletalMeshActor* F : Figures)
 			{
@@ -900,6 +903,11 @@ void ABbDirector::BeginPlayback(FBbPlay&& Play)
 	if (Current.bValid)
 	{
 		Before = Current.Info;
+		// A substitution on this pitch changes the occupant of the slot now at bat.
+		// Keep the comparison with the pitch so replay sees the same introduction.
+		const BbPlayer* Previous = Current.Player(Play.Info.batter);
+		const BbPlayer* Batter = Play.Player(Play.Info.batter);
+		Play.bNewBatter = Previous && Batter && Previous->player_id != Batter->player_id;
 	}
 	else
 	{
@@ -1551,6 +1559,48 @@ int32 ABbDirector::RunSavedPlayCheck(uint64 Seed, bool bFileOnly, const FString&
 			}
 			Expect(Steps >= 2, TEXT("fewer than two frames compared"));
 			UE_LOG(LogBb, Display, TEXT("BB_SAVED_PLAY_CHECK opened through the viewer's loader: %d frames equal, recorded name/hand/fence used"), Steps);
+		}
+		Viewer.Release(V.Play);
+	}
+
+	// A league clip must dress both clubs without reopening the league.
+	for (bool bHasPalette : {true, false})
+	{
+		BbSavePlay::FWhat Clip = What;
+		auto& Match = Clip.League;
+		Match.File = TEXT("test-league.bbl");
+		Match.Season = Match.Day = Match.Game = 1;
+		Match.Abbr[0] = TEXT("CHI");
+		Match.Abbr[1] = TEXT("BOS");
+		Match.Name[0] = TEXT("Chicago Smokestacks");
+		Match.Name[1] = TEXT("Boston Lanterns");
+		auto Clubs = Context;
+		const auto Primary = FLinearColor::FromSRGBColor(FColor(31, 56, 74));
+		const auto Accent = FLinearColor::FromSRGBColor(FColor(203, 95, 41));
+		for (int32 Side = 0; Side < 2; ++Side)
+		{
+			auto& Club = Clubs.Uniforms.Sides[Side];
+			Club.Place = Side ? TEXT("BOSTON") : TEXT("CHICAGO");
+			Club.Name = Side ? TEXT("LANTERNS") : TEXT("SMOKESTACKS");
+			if (bHasPalette)
+				Club.SetLeagueColors(Side, Side ? TEXT("raglan") : TEXT("yoke"), Primary, Accent, FLinearColor::White);
+		}
+		const FString Path = BbSavePlay::WriteTo(TempDir, Clip, Clubs, Comment, Chosen.Blob, Chosen.Len);
+		BbSavePlay::FView V;
+		FBbSim Viewer;
+		OpenFile(Path, V, Viewer);
+		if (Expect(V.bOk, TEXT("the league play did not open")))
+		{
+			for (int32 Side = 0; Side < 2; ++Side)
+			{
+				const auto& Saved = Clubs.Uniforms.Sides[Side];
+				const auto& Loaded = Viewer.Uniforms.Sides[Side];
+				Expect(Loaded.Place == Saved.Place && Loaded.Name == Saved.Name
+					&& Loaded.Chest == (Side ? Saved.Name : Saved.Place), TEXT("the recorded league lettering changed"));
+				Expect(Loaded.Cut == Saved.Cut && Loaded.Jersey.Color == Saved.Jersey.Color
+					&& Loaded.Bill.Color == Saved.Bill.Color && Loaded.Trim == Saved.Trim,
+					bHasPalette ? TEXT("the recorded league colours changed") : TEXT("the default colours changed"));
+			}
 		}
 		Viewer.Release(V.Play);
 	}
@@ -2793,10 +2843,13 @@ bool ABbDirector::SampleDrawn(const FBbPlay& Play, float T, BbFrame& Out) const
 	return true;
 }
 
-void ABbDirector::CarryFigure(const TArray<FFigureState>& Old, int32 Slot, uint16 Agent)
+void ABbDirector::CarryFigure(const TArray<FFigureState>& Old, int32 Slot, uint16 Agent, int32 Walking)
 {
 	FigureState[Slot].ResetTurn();
-	for (int32 J = 0; J < Old.Num(); ++J)
+	// Only take a pose from an exit slot when that specific player rejoins.
+	const int32 First = Walking == INDEX_NONE ? 0 : MaxActors + Walking;
+	const int32 End = Walking == INDEX_NONE ? MaxActors : First + 1;
+	for (int32 J = First; J < End; ++J)
 	{
 		if (Old[J].Agent != Agent)
 		{
@@ -2903,9 +2956,7 @@ bool ABbDirector::StartReset(const FBbPlay& Next)
 	// player can still be heading to the dugout in a separate exit slot.
 	auto Replaced = [this, &Next](uint16 Agent)
 	{
-		const BbPlayer* Was = Sim->Player(Agent);
-		const BbPlayer* Now = Next.Player(Agent);
-		return Was && Now && Was->player_id != Now->player_id;
+		return !Next.MatchesPlayer(Agent, Current.Player(Agent));
 	};
 	// Figures follow their player into his slot for the reset (the next pitch's order).
 	const TArray<FFigureState> Old = FigureState;
@@ -2918,25 +2969,24 @@ bool ABbDirector::StartReset(const FBbPlay& Next)
 		FResetMover M;
 		M.Agent = A.agent;
 		M.To = FVector2D(A.pos[0], A.pos[1]);
-		const BbPlayer* Incoming = Next.Player(A.agent);
 		const bool bNew = Replaced(A.agent);
-		const int32 Walking = Exits.IndexOfByPredicate([&A, Incoming](const FExitSlot& X) { return X.Matches(A.agent, Incoming); });
-		bool bTurns = false;
+		const BbActor* Was = bNew ? nullptr : Find(From, A.agent);
+		const int32 Walking = Was ? INDEX_NONE : Exits.IndexOfByPredicate([&](const FExitSlot& X) { return X.Rejoins(Next, A.agent); });
+		const bool bTurns = Was || Walking != INDEX_NONE;
 		// At a change of sides the fielders taking the field jog all the way from their dugout.
 		const bool bTakesField = bSideChange && (A.agent & 0x80) != 0;
+		// A pinch hitter can take the same batting slot as the man he replaces.
 		const bool bBatter = A.agent == Next.Info.batter;
-		const bool bWalkUp = bBatter && A.agent != Current.Info.batter;
-		if (const BbActor* Was = bNew ? nullptr : Find(From, A.agent))
+		const bool bWalkUp = bBatter && (A.agent != Current.Info.batter || !Was);
+		if (Was)
 		{
 			M.From = FVector2D(Was->pos[0], Was->pos[1]);
-			bTurns = true;
 		}
 		else if (Walking != INDEX_NONE)
 		{
 			// Still on his way off, and in the next pitch after all: he comes back from there.
 			M.From = ExitAt(Exits[Walking].Move);
 			EndExit(Walking, TEXT("rejoined"));
-			bTurns = true;
 		}
 		else
 		{
@@ -2980,19 +3030,20 @@ bool ABbDirector::StartReset(const FBbPlay& Next)
 		// Someone already on the field with a real way to go turns toward it before he sets
 		// off; a short move is a shuffle and needs no turn.
 		M.Depart = bTurns && Dist >= ShuffleMaxM ? ResetTurnS : 0.f;
-		M.bFinishLead = !bNew && ResetLeadLeft > 0.f && !(M.Agent & 0x80) && M.Agent != Current.Info.batter;
+		M.bFinishLead = Was && ResetLeadLeft > 0.f && !(M.Agent & 0x80) && M.Agent != Current.Info.batter;
 		if (M.bFinishLead)
 		{
 			M.Depart += ResetLeadLeft;
 		}
 		Movers.Add(M);
-		if (bNew)
+		if (bTurns)
 		{
-			FigureState[I].Agent = MAX_uint16;
+			CarryFigure(Old, I, A.agent, Walking);
 		}
 		else
 		{
-			CarryFigure(Old, I, A.agent);
+			// Even the same figure and agent can now represent a new person.
+			FigureState[I].Agent = 0xFFFF;
 		}
 	}
 	float Longest = 0.f;
@@ -3044,7 +3095,7 @@ bool ABbDirector::StartReset(const FBbPlay& Next)
 		int32 Thrower = -1;
 		for (int32 I = 0; I < Movers.Num(); ++I)
 		{
-			if (From.holder == (int32)Movers[I].Agent && Find(From, Movers[I].Agent))
+			if (From.holder == (int32)Movers[I].Agent && !Replaced(Movers[I].Agent) && Find(From, Movers[I].Agent))
 			{
 				Thrower = I;
 			}
@@ -3230,8 +3281,7 @@ void ABbDirector::PurgeExits(const BbFrame& Frame)
 	{
 		for (uint32 I = 0; Exits[X].bActive && I < Frame.n_actors; ++I)
 		{
-			const uint16 Agent = Frame.actors[I].agent;
-			if (Exits[X].Matches(Agent, Sim->Player(Agent)))
+			if (Exits[X].Rejoins(Current, Frame.actors[I].agent))
 			{
 				EndExit(X, TEXT("rejoined"));
 			}
@@ -8298,37 +8348,7 @@ void ABbDirector::Tick(float DeltaSeconds)
 				// The board in the outfield shows the same, with the line score read from the
 				// sim's log once a pitch.
 				const uint32 Through = In.play_index + (bKnown ? 1u : 0u);
-				// The box before the first pitch of a substitution still lists the
-				// outgoing player. Use the pitch's roster for both live and saved names.
-				const int32 Fielding = Half.top ? 1 : 0;
-				Bug.Pitcher.Reset();
-				Bug.Batter.Reset();
-				Bug.BatterToday.Reset();
-				Bug.Pitches = -1;
-				if (const BbPlayer* P = Sim->Player(static_cast<uint16>((Fielding << 8) | 0x81)))
-				{
-					Bug.Pitcher = FString(UTF8_TO_TCHAR(P->family)).ToUpper();
-					Bug.PitcherNumber = P->number;
-				}
-				if (const BbPlayer* B = Sim->Player(In.batter))
-				{
-					static const TCHAR* Pos[] = { TEXT(""), TEXT("P"), TEXT("C"), TEXT("1B"), TEXT("2B"), TEXT("3B"), TEXT("SS"), TEXT("LF"), TEXT("CF"), TEXT("RF"), TEXT("DH") };
-					Bug.Batter = FString(UTF8_TO_TCHAR(B->family)).ToUpper();
-					Bug.BatterNumber = B->number;
-					Bug.BatterPosition = B->field_agent == MAX_uint16 ? TEXT("PH") : B->position <= 10 ? Pos[B->position] : TEXT("");
-				}
-				if (bSavedPlay)
-				{
-					// The board as the save recorded it, every tick (the park repaints only on a
-					// change): the outs go up with the umpire's call, the runs and hits with the result.
-					BbBoxScore SavedBox{};
-					bool bSavedHits = false;
-					SavedBoard(bKnown, Src, Half.inning, SavedBox, bSavedHits);
-					Park->ShowBoard(SavedBox, Half.inning, Half.top != 0, bHalfOver && bKnown ? 0 : Src.balls, bHalfOver && bKnown ? 0 : Src.strikes, Outs, bSavedHits);
-				}
-				else
-				{
-				if (Sim && BoardThrough != Through)
+				if (!bSavedPlay && Sim && BoardThrough != Through)
 				{
 					bBoardValid = Sim->BoxScore(Through, BoardBox);
 					BoardThrough = Through;
@@ -8338,50 +8358,40 @@ void ABbDirector::Tick(float DeltaSeconds)
 					BbHud::TrimUnplayed(Hud->LineBox, Before.inning, Before.top != 0);
 					Hud->bLineBox = bBoardValid;
 				}
-				if (bBoardValid)
+
+				Bug.Pitcher.Reset();
+				Bug.Batter.Reset();
+				Bug.BatterToday.Reset();
+				Bug.Pitches = -1;
+				if (bSavedPlay || !bBoardValid)
 				{
-					const int32 NP = BoardBox.n_pitchers[Fielding];
-					const BbPitchLine* Last = NP > 0 ? &BoardBox.pitchers[Fielding][NP - 1] : nullptr;
-					const int32 Thrown = Last && Last->number == Bug.PitcherNumber ? Last->pitches : 0;
-					Bug.Pitches = Thrown + (!bKnown && PlayTime >= 0.f ? 1 : 0);
-					const BbBoxTeam& Batting = BoardBox.teams[1 - Fielding];
-					for (uint32 I = 0; I < Batting.n_lines; ++I)
+					// Without a live box, show the recorded identities alone.
+					const int32 Fielding = Half.top ? 1 : 0;
+					if (const BbPlayer* P = Sim->Player(static_cast<uint16>((Fielding << 8) | 0x81)))
 					{
-						const BbBatLine& L = Batting.lines[I];
-						if (L.agent != In.batter || L.number != Bug.BatterNumber)
-						{
-							continue;
-						}
-						// "1-2, HR, 2 RBI": hits for at-bats, then what stands out.
-						FString Day;
-						if (L.pa == 0)
-						{
-							Day = TEXT("first time up");
-						}
-						else
-						{
-							Day = FString::Printf(TEXT("%d-%d"), L.h, L.ab);
-							auto Add = [&Day](int32 N, const TCHAR* What)
-							{
-								if (N > 0)
-								{
-									Day += N > 1 ? FString::Printf(TEXT(", %d %s"), N, What) : FString::Printf(TEXT(", %s"), What);
-								}
-							};
-							Add(L.hr, TEXT("HR"));
-							Add(L.triples, TEXT("3B"));
-							Add(L.doubles, TEXT("2B"));
-							Add(L.rbi, TEXT("RBI"));
-							Add(L.bb, TEXT("BB"));
-							Add(L.k, TEXT("K"));
-						}
-						Bug.BatterToday = Day;
+						Bug.Pitcher = FString(UTF8_TO_TCHAR(P->family)).ToUpper();
+						Bug.PitcherNumber = P->number;
+					}
+					if (const BbPlayer* B = Sim->Player(In.batter))
+					{
+						Bug.Batter = FString(UTF8_TO_TCHAR(B->family)).ToUpper();
+						Bug.BatterNumber = B->number;
+						Bug.BatterPosition = BbHud::PositionCode(B->field_agent == MAX_uint16 && B->position != 10 ? 11 : B->position);
 					}
 				}
-				if (bBoardValid)
+				if (bSavedPlay)
 				{
-					Park->ShowBoard(BoardBox, Half.inning, Half.top != 0, bHalfOver && bKnown ? 0 : Src.balls, bHalfOver && bKnown ? 0 : Src.strikes, Outs);
+					// The board as the save recorded it, every tick (the park repaints only on a
+					// change): the outs go up with the umpire's call, the runs and hits with the result.
+					BbBoxScore SavedBox{};
+					bool bSavedHits = false;
+					SavedBoard(bKnown, Src, Half.inning, SavedBox, bSavedHits);
+					Park->ShowBoard(SavedBox, Half.inning, Half.top != 0, Bug.Balls, Bug.Strikes, Outs, bSavedHits);
 				}
+				else if (bBoardValid)
+				{
+					Bug.SetMatchup(Current, BoardBox, PlayTime >= 0.f, bKnown);
+					Park->ShowBoard(BoardBox, Half.inning, Half.top != 0, Bug.Balls, Bug.Strikes, Outs);
 				}
 			}
 			const float Mph = In.release_speed_mps * 2.23694f;
@@ -8699,7 +8709,7 @@ void ABbDirector::BoxTitles(FString& Title, FString& Subtitle) const
 	const int32 Runs[2] = { Box.teams[0].totals.r, Box.teams[1].totals.r };
 	const int32 First = Box.is_final && Runs[1] > Runs[0] ? 1 : 0;
 	const auto* Hud = Cast<ABbHUD>(GetWorld()->GetFirstPlayerController()->GetHUD());
-	auto Club = [Hud](int Side) { return Hud && !Hud->LeagueAbbr[Side].IsEmpty() ? *Hud->LeagueAbbr[Side] : BbLook::Clubs[Side].Name; };
+	auto Club = [Hud](int Side) { return Hud && !Hud->LeagueAbbr[Side].IsEmpty() ? *Hud->LeagueAbbr[Side] : *BbLook::Clubs[Side].Name; };
 	Title = FString::Printf(TEXT("%s %d, %s %d"), Club(First), Runs[First], Club(1 - First), Runs[1 - First]);
 	if (Box.is_final)
 	{

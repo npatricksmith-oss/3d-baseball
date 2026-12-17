@@ -5,6 +5,7 @@
 #include "GameFramework/HUD.h"
 #include "bb_ffi.h"
 #include "BbHud.h"
+#include "BbLook.h"
 #include "BbGameMode.generated.h"
 
 /** Spawns the director, which builds the field and plays the game. No pawn. */
@@ -29,6 +30,8 @@ public:
 	virtual void DrawHUD() override;
 	// Empty for exhibitions, where the park's default two clubs are used.
 	FString LeagueAbbr[2], LeagueName[2];
+	FLinearColor LeaguePrimary[2];
+	FLinearColor ClubColor[2] = { BbLook::HudClub[0], BbLook::HudClub[1] };
 	/** For the panels in BbHud, which draw on it. */
 	UCanvas* GetCanvas() const { return Canvas; }
 	/** The score bug: clubs, runs, inning, bases, outs, count. */

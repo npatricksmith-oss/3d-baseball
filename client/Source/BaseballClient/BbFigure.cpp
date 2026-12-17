@@ -22,7 +22,7 @@ namespace
 	/** Where the bat handle's axis crosses a hand closed on it, in the hand piece's frame
 	 *  (X out of the palm, Z toward the knuckles; BbBase's GripPastCm along the forearm). */
 	constexpr double BatGripCentreX = 1.6, BatGripCentreZ = 7.0;
-	const int32 ClubCloths = 8;
+	const int32 ClubCloths = 9;
 	/** Where a club's paint for a cloth is kept, or -1 if the cloth is not the club's. */
 	int32 ClubSlot(EBbCloth C)
 	{
@@ -36,6 +36,7 @@ namespace
 		case EBbCloth::Chest: return 5;
 		case EBbCloth::Helmet: return 6;
 		case EBbCloth::Gear: return 7;
+		case EBbCloth::Sleeve: return 8;
 		default: return -1;
 		}
 	}
@@ -397,8 +398,9 @@ UStaticMesh* UBbFigureShop::Lathe(const TArray<FBbRing>& Rings, int32 Sides)
 	return Mesh;
 }
 
-bool UBbFigureShop::Init(USkeletalMesh* Skeleton, ABbPark* InPark)
+bool UBbFigureShop::Init(USkeletalMesh* Skeleton, ABbPark* InPark, const BbLook::FBbUniforms& InUniforms)
 {
+	Uniforms = InUniforms;
 	Park = InPark;
 	LoadBasePitcher();
 	const FReferenceSkeleton& Ref = Skeleton->GetRefSkeleton();
@@ -544,7 +546,7 @@ bool UBbFigureShop::Init(USkeletalMesh* Skeleton, ABbPark* InPark)
 		}
 		// The arm: a short sleeve over the shoulder, the bare arm, the hand.
 		const double Upper = (Elbow - Shoulder).Size(), Fore = (Wrist - Elbow).Size();
-		Add(FString(TEXT("upperarm")) + S, Shoulder, Elbow - Shoulder, Tube(0.0, Upper * 0.55, 6.5, 5.9, true, false), EBbCloth::Jersey, true, 12);
+		Add(FString(TEXT("upperarm")) + S, Shoulder, Elbow - Shoulder, Tube(0.0, Upper * 0.55, 6.5, 5.9, true, false), EBbCloth::Sleeve, true, 12);
 		Add(FString(TEXT("upperarm")) + S, Shoulder, Elbow - Shoulder, Tube(Upper * 0.3, Upper, 5.0, 4.4, false, true), EBbCloth::Skin, true, 12);
 		Add(FString(TEXT("lowerarm")) + S, Elbow, Wrist - Elbow, Tube(0.0, Fore, 4.5, 3.1, true, true), EBbCloth::Skin, true, 12);
 		const int32 Knuckle = Ref.FindBoneIndex(FName(*(FString(TEXT("middle_01")) + S)));
@@ -677,9 +679,10 @@ bool UBbFigureShop::Init(USkeletalMesh* Skeleton, ABbPark* InPark)
 	// The paints: one of each, shared by every figure that wears it.
 	for (int32 Side = 0; Side < 3; ++Side)
 	{
-		const BbLook::FBbClub& C = BbLook::Club(Side);
-		const FBbPaint Helmet{ C.Cap.Color, BbLook::HelmetRough }, Gear{ C.Trim, BbLook::GearRough };
-		for (const FBbPaint& P : { C.Jersey, C.Pants, C.Socks, C.Cap, C.Bill, C.Jersey, Helmet, Gear })
+		const BbLook::FBbClub& C = Club(Side);
+		const FBbPaint Helmet{ C.Cap.Color, BbLook::HelmetRough }, Gear{ C.IsLeague() ? C.Cap.Color : C.Trim, BbLook::GearRough };
+		const FBbPaint Sleeve{ C.Sleeve(), C.Jersey.Rough };
+		for (const FBbPaint& P : { C.Jersey, C.Pants, C.Socks, C.Cap, C.Bill, C.Jersey, Helmet, Gear, Sleeve })
 		{
 			ClubPaints.Add(Park->PaintOf(P));
 		}
@@ -729,7 +732,7 @@ UMaterialInstanceDynamic* UBbFigureShop::NewChest(UObject* Outer) const
 		return nullptr;
 	}
 	UMaterialInstanceDynamic* M = UMaterialInstanceDynamic::Create(Base, Outer);
-	M->SetScalarParameterValue(TEXT("Rough"), BbLook::Clubs[0].Jersey.Rough);
+	M->SetScalarParameterValue(TEXT("Rough"), Club(0).Jersey.Rough);
 	return M;
 }
 
@@ -742,11 +745,34 @@ UTexture2D* UBbFigureShop::Jersey(int32 Side, int32 Number, bool bMirror)
 	}
 	// The picture wraps once round the chest from under one arm: the front is centred a
 	// quarter of the way across, the back three quarters. Top row: the collar.
-	const BbLook::FBbClub& C = BbLook::Club(FMath::Clamp(Side, 0, 2));
+	const BbLook::FBbClub& C = Club(FMath::Clamp(Side, 0, 2));
 	const int32 W = 1024, H = 256;
 	FBbCanvas Cv(W, H, C.Jersey.Color);
 	const int32 Front = W / 4, Back = 3 * W / 4;
+	// Both meshes wear this picture. Keep the number clear of the stripes.
+	const FLinearColor& Accent = C.Bill.Color;
+	if (C.Cut == TEXT("pins"))
+	{
+		const FLinearColor Pin = FMath::Lerp(C.Jersey.Color, C.Trim, 0.32f);
+		for (int32 X = 16; X < W; X += 32) Cv.Box(X, 0, X + 3, H, Pin);
+	}
+	else if (C.Cut == TEXT("bands"))
+	{
+		Cv.Box(0, 55, W, 129, Accent);
+		Cv.Box(0, 62, W, 122, C.Jersey.Color);
+	}
+	else if (C.Cut == TEXT("yoke"))
+	{
+		Cv.Box(0, 0, W, 50, Accent);
+		Cv.Box(0, 50, W, 57, C.Trim);
+	}
+	else if (C.Cut == TEXT("piping"))
+	{
+		Cv.Box(Front - 10, 0, Front + 10, H, Accent);
+		Cv.Box(Front - 6, 0, Front + 6, H, C.Jersey.Color);
+	}
 	// The collar, and the placket down the front.
+	if (C.IsLeague()) Cv.Box(0, 14, W, 20, Accent);
 	Cv.Box(0, 0, W, 14, C.Trim);
 	Cv.Box(Front - 2, 14, Front + 2, H, C.Trim);
 	// Across the chest: the club's lettering, as large as fits.
@@ -757,13 +783,22 @@ UTexture2D* UBbFigureShop::Jersey(int32 Side, int32 Number, bool bMirror)
 	const int32 WordY = 92;
 	if (!Word.IsEmpty())
 	{
-	Cv.Box(Front - FBbCanvas::TextW(Word, Sx) / 2 - 6, WordY - 4 * Sy, Front + FBbCanvas::TextW(Word, Sx) / 2 + 6, WordY + 4 * Sy, C.Jersey.Color);
-	Cv.Text(Word, Front, WordY, Sx, Sy, C.Trim);
+		const int32 Half = FBbCanvas::TextW(Word, Sx) / 2 + 6;
+		Cv.Box(Front - Half, WordY - 4 * Sy, Front + Half, WordY + 4 * Sy, C.Jersey.Color);
+		if (C.IsLeague()) Cv.Text(Word, Front + 1, WordY + 2, Sx, Sy, Accent);
+		Cv.Text(Word, Front, WordY, Sx, Sy, C.Trim);
 	}
 	// The number, on the back.
 	if (Number > 0)
 	{
-		Cv.Text(FString::FromInt(Number), Back, 122, 19, 13, C.Trim);
+		const FString Digits = FString::FromInt(Number);
+		if (C.IsLeague())
+		{
+			const int32 Half = FBbCanvas::TextW(Digits, 19) / 2 + 9;
+			Cv.Box(Back - Half, 70, Back + Half, 176, C.Jersey.Color);
+			Cv.Text(Digits, Back + 4, 126, 19, 13, Accent);
+		}
+		Cv.Text(Digits, Back, 122, 19, 13, C.Trim);
 	}
 	// Seen from outside, the picture runs right to left round the piece, so each half is
 	// turned over to read; a figure shown in a mirror wants it as painted.
@@ -867,12 +902,17 @@ void ABbFigure::Dress(const BbPlayer* Player, int32 InSide)
 void ABbFigure::DressBaseLineup()
 {
 	if (!LineupPaint) return;
-	const auto& Club = BbLook::Club(Side);
+	const auto& Club = Shop->Club(Side);
 	// The skin mirrors the motion, so its jersey always reads in bind space.
 	LineupPaint->SetTextureParameterValue(TEXT("Jersey"), Shop->Jersey(Side, Number, true));
 	LineupPaint->SetVectorParameterValue(TEXT("SkinTone"), SkinTone);
 	LineupPaint->SetVectorParameterValue(TEXT("Cloth"), Club.Jersey.Color);
 	LineupPaint->SetVectorParameterValue(TEXT("Trim"), Club.Trim);
+	LineupPaint->SetScalarParameterValue(TEXT("LeagueKit"), Club.IsLeague() ? 1.f : 0.f);
+	LineupPaint->SetVectorParameterValue(TEXT("CapColor"), Club.Cap.Color);
+	LineupPaint->SetVectorParameterValue(TEXT("Accent"), Club.Bill.Color);
+	LineupPaint->SetVectorParameterValue(TEXT("Sleeve"), Club.Sleeve());
+	LineupPaint->SetVectorParameterValue(TEXT("Pants"), Club.Pants.Color);
 }
 
 void ABbFigure::SetRole(EBbRole InRole)

@@ -689,11 +689,11 @@ private:
 	{
 		bool bActive = false;
 		FResetMover Move; // Depart is on ExitClock
-		// An exit can outlast the pitch that owned this slot.
+		// A walk can outlast the pitch and its lineup.
 		TOptional<BbPlayer> Player;
-		bool Matches(uint16 Agent, const BbPlayer* P) const
+		bool Rejoins(const FBbPlay& Play, uint16 Agent) const
 		{
-			return bActive && Move.Agent == Agent && (!Player || !P || Player->player_id == P->player_id);
+			return bActive && Move.Agent == Agent && Play.MatchesPlayer(Agent, Player.GetPtrOrNull());
 		}
 	};
 	TArray<FExitSlot> Exits;
@@ -708,7 +708,7 @@ private:
 	void EndExit(int32 Index, const TCHAR* Reason);
 	FVector2D ExitAt(const FResetMover& M) const;
 	/** Copies a figure's place, facing and speed from the slot that showed Agent until now. */
-	void CarryFigure(const TArray<FFigureState>& Old, int32 Slot, uint16 Agent);
+	void CarryFigure(const TArray<FFigureState>& Old, int32 Slot, uint16 Agent, int32 Walking = INDEX_NONE);
 	FVector2D Dugout(uint16 Agent) const;
 	FVector2D DugoutEntry(uint16 Agent, const FVector2D& To, bool bNew) const;
 	/** Index into Movers of whoever returns the ball, or -1 when no ball is thrown back. */

@@ -74,6 +74,7 @@ namespace BbSavePlay
 	struct FContext
 	{
 		TArray<BbPlayer> Roster;
+		BbLook::FBbUniforms Uniforms;
 		bool bHasPark = false;
 		BbPark Park{};
 		bool HasRoster(bool bTop) const;

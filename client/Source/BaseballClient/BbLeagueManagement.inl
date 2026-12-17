@@ -27,6 +27,28 @@ void FBbOffice::Submit(const FString& Op, const FString& Fields)
 	Pending=Async(EAsyncExecution::ThreadPool,[Reader=Source,Json]{return Reader->Command(Json);});
 }
 
+static BbLook::FBbClub LeagueUniform(const Obj& Team, int Side)
+{
+	// Earlier schema-1 libraries supply club names but no uniform. Keep the
+	// default home/road colours unless the whole palette is available.
+	auto C=BbLook::Clubs[Side];
+	C.Place=Str(Team,"city").ToUpper();
+	C.Name=Str(Team,"nickname").ToUpper();
+	C.Chest=Side ? C.Name : C.Place;
+	const Obj* Kit=nullptr;
+	FString Cut;
+	uint32 Primary, Accent, Fabric;
+	if (!Team->TryGetObjectField(TEXT("uniform"),Kit) || !Kit || !Kit->IsValid()
+		|| !(*Kit)->TryGetStringField(TEXT("cut"),Cut) || Cut.IsEmpty()
+		|| !(*Kit)->TryGetNumberField(TEXT("primary"),Primary) || Primary>0xffffff
+		|| !(*Kit)->TryGetNumberField(TEXT("accent"),Accent) || Accent>0xffffff
+		|| !(*Kit)->TryGetNumberField(TEXT("home"),Fabric) || Fabric>0xffffff)
+		return C;
+
+	C.SetLeagueColors(Side,Cut,Color(Primary),Color(Accent),Color(Fabric));
+	return C;
+}
+
 void FBbOffice::Watch()
 {
 	auto Started=MakeUnique<FBbSim>();
@@ -52,6 +74,7 @@ void FBbOffice::Watch()
 				const int Id=Num(G,Side ? "home" : "away");
 				Match.Abbr[Side]=Abbr(Id);
 				Match.Name[Side]=Str(Teams[Id],"name");
+				Started->Uniforms.Sides[Side]=LeagueUniform(Teams[Id],Side);
 			}
 			break;
 		}
