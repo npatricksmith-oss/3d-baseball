@@ -2,6 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { Line3, Vector3 } from 'three'
+import { pickupSteps } from './field-steps.js'
 import { gait } from './gait.js'
 import { playerPose } from './defense.js'
 import { review } from './review.js'
@@ -209,6 +210,44 @@ test('both cleats follow the same turn as the hips on a long pivot to receive a 
         if (previous !== undefined) {
           const step = (toe - previous) * direction
           assert.ok(step >= -1e-8 && step < 0.3)
+        }
+        previous = toe
+      }
+    }
+  }
+})
+
+test('a fielder keeps turning both feet with the body after the throw', () => {
+  for (const direction of [-1, 1]) {
+    const event = {
+      at: 1,
+      height: 1.15,
+      actor: { track: [[0], [5]] },
+      throwAt: 2,
+      target: forward(0),
+    }
+    // A pitcher returning to cover after fielding in game 15 turns
+    // farther than a half circle while the left foot is airborne.
+    const sample = (t) => {
+      const heading = direction * 4.3 * Math.max(0, Math.min(1, (t - 3.87) / 0.32))
+      return {
+        hips: heading,
+        heading,
+        throwingSide: direction,
+        pelvis: new Vector3(0, 0, 0.92),
+        speed: 2.5,
+        low: 0,
+      }
+    }
+    for (const side of [-1, 1]) {
+      let previous
+      for (let j = 210; j <= 273; j++) {
+        const t = j / 60
+        const { pelvis, hips } = sample(t)
+        const { toe } = pickupSteps(event, t, sample).foot(side, pelvis, hips)
+        if (previous !== undefined) {
+          const step = (toe - previous) * direction
+          assert.ok(step >= -1e-8 && step < 0.38)
         }
         previous = toe
       }

@@ -420,3 +420,51 @@ test('the hips lead the pitch and the throwing elbow opens only after layback', 
     assert.ok(finish.p.legs[1 - lead].ankle.z > finish.p.pelvis.z)
   }
 })
+
+test('field throws brace the front cleat, lead with the elbow and tuck the glove', () => {
+  for (const play of plays) {
+    const { timing, events } = review(play)
+    for (const { actor, throwAt, target } of events) {
+      if (throwAt == null || ballAt(play.ball, throwAt).z < 1.25) continue
+      const at = (dt) => playerPose(play, actor, throwAt + dt, timing.contact, events, park.base)
+      const g = at(0).gloveArm
+      const world = new Group()
+      const move = playerRig(world, athlete, actor, 1, g)
+      const side = g ? '_l' : '_r'
+      const bone = (name) => world.getObjectByName(name + side).getWorldPosition(new Vector3())
+      const aim = target.clone().setZ(0).normalize()
+      const sample = (dt) => {
+        const p = at(dt)
+        move(p, throwAt + dt)
+        const elbow = bone('lowerarm')
+        const upper = elbow.clone().sub(bone('upperarm'))
+        const lower = bone('hand').sub(elbow)
+        return {
+          bend: (upper.angleTo(lower) * 180) / Math.PI,
+          hand: p.arms[1 - g].hand,
+          ahead: p.arms[1 - g].hand.clone().sub(elbow).dot(aim),
+          separation: actor.throwingSide * (p.chest - p.hips),
+          glove: p.arms[g].hand.clone().sub(p.neck).dot(aim),
+          front: p.legs[g].ankle,
+          back: p.legs[1 - g].ankle,
+        }
+      }
+      const load = sample(-0.155)
+      const lift = sample(-0.084)
+      const release = sample(0)
+      const finish = sample(0.145)
+      assert.ok(load.separation < lift.separation && lift.separation > 0.7)
+      assert.ok(lift.separation > release.separation)
+      assert.ok(lift.ahead < -0.14 && release.ahead > 0.1)
+      assert.ok(lift.bend > 85 && lift.bend < 120)
+      assert.ok(release.bend > 14 && release.bend < 48)
+      assert.ok(release.hand.distanceTo(ballAt(play.ball, throwAt)) < 1e-6)
+      assert.ok(release.front.clone().sub(release.back).dot(aim) > 0.28)
+      assert.ok(release.front.distanceTo(sample(-0.022).front) < 0.001)
+      assert.ok(release.front.z < 0.093 && release.back.z > 0.1)
+      assert.ok(load.glove - release.glove > 0.27)
+      assert.ok(finish.hand.z < release.hand.z - 0.56)
+      assert.deepEqual(sample(0), release)
+    }
+  }
+})

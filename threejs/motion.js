@@ -90,6 +90,14 @@ export function course(track, t, turnWindow = 0.2) {
   return { heading, start: keys[0].start, first: keys[0].heading }
 }
 
+// The route has already chosen which way to turn, sometimes through
+// more than 180°. Taking a shorter arc sends the knee the opposite way.
+// Start rotating the shoe at heel lift on a long pivot.
+export function stepTurn(from, to, u, travel) {
+  const turning = lerp(travel, u, 0.74 * ease(Math.abs(to - from), 1.6, Math.PI))
+  return from + (to - from) * turning
+}
+
 // The recorded roots are on the playing plane. A cleat landing on one
 // of the three raised, 45-degree bags needs another 9 cm of clearance.
 // The two corner bases are symmetric, including in reflected batter space.

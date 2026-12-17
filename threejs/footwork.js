@@ -76,7 +76,8 @@ export function receivingStance(event) {
     .addScaledVector(forward(incoming), 0.206 * late)
   const length = ease(event.stretchDistance, 1.1, 2.1)
   const plan = {
-    pivot: relay && ((dt, side, glove) => doublePlay(event, incoming, dt, side, glove)),
+    pivot:
+      relay && ((dt, side, glove, depth) => doublePlay(event, incoming, dt, side, glove, depth)),
     center,
     brace: (t) => ease(t, at - 1.04, at - 0.56),
     facing(t) {
@@ -113,7 +114,7 @@ export function receivingStance(event) {
 
 // Changing the lead foot twice keeps the ball-side cleat at the bag
 // until the catch, and puts the weight over the front leg at release.
-function doublePlay(event, incoming, dt, side, glove) {
+function doublePlay(event, incoming, dt, side, glove, depth) {
   const pivot = event.throwAt - event.at
   const aim = turn(incoming, angle(event.target), 1)
   const f = (heading, width, stride) => point(event.bag, heading, side * width, stride, 0.092)
@@ -125,7 +126,7 @@ function doublePlay(event, incoming, dt, side, glove) {
     const drive = ease(u, 0.613, 0.86)
     const ankle = f(incoming, 0.316, 0.047)
       .lerp(f(mid, 0.276, -0.035), gather)
-      .lerp(f(aim, 0.185, 0.322), drive)
+      .lerp(f(aim, 0.21, 0.322 - depth), drive)
     ankle.z += 0.152 * Math.sin(Math.PI * (gather - drive))
     return { ankle, toe: lerp(lerp(incoming, mid, gather), aim, drive) + side * 0.13 }
   }
@@ -133,8 +134,8 @@ function doublePlay(event, incoming, dt, side, glove) {
   const kick = ease(release, -0.034, 0.167)
   const land = ease(release, 0.167, 0.408)
   const ankle = f(incoming, 0.063, 0)
-    .lerp(f(aim, 0.192, -0.235), turnStep)
-    .lerp(f(aim, 0.261, 0.107), kick)
+    .lerp(f(aim, 0.207, -0.235 - depth * 0.737), turnStep)
+    .lerp(f(aim, 0.261, 0.107 - depth * 0.281), kick)
   ankle.z += 0.174 * Math.sin(Math.PI * turnStep) + 0.235 * (kick - land)
   return { ankle, toe: lerp(incoming + side * 0.62, aim + side * 0.32, turnStep) }
 }
