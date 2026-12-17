@@ -1,36 +1,37 @@
 # Toronto - Northmen (TOR)
 Elevation of the city centre: 250 ft.  Climate in one line: Cold snowy winters, warm humid summers, cool breezes off Lake Ontario.
-Sources: https://en.wikipedia.org/wiki/List_of_tallest_buildings_in_Toronto ; https://en.wikipedia.org/wiki/CN_Tower ; https://en.wikipedia.org/wiki/First_Canadian_Place ; https://en.wikipedia.org/wiki/Rogers_Centre (heights from the list; layout from general knowledge)
+Sources: https://en.wikipedia.org/wiki/List_of_tallest_buildings_in_Toronto ; https://en.wikipedia.org/wiki/CN_Tower ; https://en.wikipedia.org/wiki/Rogers_Centre (all heights read from these; layout and arrangement from general knowledge of Toronto streets)
 
 ## Viewpoint
-Fictional park on the western waterfront near Exhibition Place, centre field facing east-northeast. The viewer looks east-northeast: the CN Tower stands just right of centre with the downtown towers beyond, the Toronto Islands and Lake Ontario fill the right side as water, and the Gardiner Expressway skirts the base.
+Fictional park on the western lakefront by Exhibition Place, west of downtown. Centre field faces east-north-east (compass heading about 063). Bearings are relative to that heading: negative = left = north, positive = right = south (the lake). The CN Tower and Rogers Centre stand slightly right of centre, with the Financial District towers (First Canadian Place, Scotia Plaza, TD Centre) just left of them and CIBC Square, Union Station and the new waterfront towers just right. Aura and One Bloor are far left (north), well behind the core. The Toronto Islands and Lake Ontario fill the right side. Real compass bearings (from the park): CN Tower 067, Rogers Centre 068, First Canadian Place 059, Scotia Plaza 059, TD Tower 061, Commerce Court West 061, Union Station 065, CIBC Square 069, Pinnacle One Yonge 071, Aura 043, One Bloor 031, Toronto Islands 117.
 
 ## Elements
 | name | shape | bearing_deg | distance_km | width_m | depth_m | height_m | colour | note |
 |---|---|---|---|---|---|---|---|---|
-| CN Tower | needle | 8 | 1.6 | 30 | 30 | 553 | concrete | Tall concrete shaft with a main pod about 350 m up and a thin antenna; the dominant landmark |
-| Rogers Centre | dome | 14 | 1.9 | 220 | 220 | 86 | concrete | Flattened retractable dome beside the CN Tower |
-| First Canadian Place | box | -2 | 3.1 | 70 | 50 | 298 | white | White marble/granite tall box, tallest in the financial core |
-| Scotia Plaza | stepped | 0 | 3.2 | 65 | 55 | 275 | stone | Red granite, stepped crown with an angled top |
-| TD Canada Trust Tower | tower_spire | 4 | 3.3 | 60 | 60 | 261 | glass_dark | Dark glass towers, recessed top with a spire; TD Centre cluster nearby (est.) |
-| Royal Bank Plaza | stepped | 6 | 3.4 | 55 | 45 | 180 | glass_dark | Gold-tinted glass angular towers, est. |
-| Brookfield Place / Bay-Adelaide | box | 2 | 3.0 | 50 | 40 | 218 | glass_blue | Est. |
-| Aura / Pinnacle One Yonge | needle | 18 | 3.8 | 40 | 40 | 272 | glass_blue | Tall residential towers away from the core, to the right, with white fins on Pinnacle (352 m) |
-| St. Regis Toronto | box | -6 | 3.3 | 45 | 40 | 277 | glass_blue | Tall residential-hotel tower |
-| One Bloor | needle | -22 | 3.9 | 40 | 40 | 257 | glass_blue | Tall thin tower on the left (north) |
-| CIBC Square | box | 12 | 3.6 | 60 | 40 | 243 | glass_blue | Twin glass towers with diamond pattern, near Union Station, in front of CN |
-| Union Station roofline | low_block | 6 | 2.6 | 150 | 60 | 30 | stone | Beaux-Arts station block; est. |
-| Toronto Islands | low_block | 40 | 1.8 | 3000 | 400 | 10 | glass_green | Low tree-line islands across the water, right |
-| Lake Ontario | water | 55 | 0.8 | 5000 | 800 | 0 | glass_blue | Water band right of the view, bearing +25..+90 |
+| CN Tower | needle | 4 | 1.9 | 30 | 30 | 553 | concrete | 553.3 m; hexagonal concrete shaft with a main pod about 340 to 356 m up and a second SkyPod at 446 m, thin antenna on top; the dominant landmark |
+| Rogers Centre | dome | 5 | 1.6 | 220 | 220 | 86 | concrete | Retractable four-panel roof about 31 storeys high; right beside and slightly in front of the CN Tower |
+| Union Station roofline | low_block | 2 | 2.4 | 200 | 60 | 30 | stone | Beaux-Arts station block beyond the Rogers Centre; est. 30 m |
+| First Canadian Place | box | -4 | 2.5 | 70 | 50 | 298 | white | 298.3 m; white marble tall box, tallest completed in the city |
+| Scotia Plaza | stepped | -4 | 2.55 | 65 | 55 | 275 | stone | 275 m; red granite with a stepped, angled crown |
+| TD Canada Trust Tower | tower_spire | -2 | 2.5 | 60 | 60 | 261 | glass_dark | 260.9 m; dark glass tower at TD Centre with a recessed top |
+| Commerce Court West | box | -2 | 2.7 | 55 | 45 | 239 | steel | 239 m; slim dark-steel tower from 1973 |
+| CIBC Square | box | 6 | 2.6 | 60 | 40 | 243 | glass_blue | 243 m and 241 m twin glass towers at Bay and Lake Shore, near Union Station |
+| Pinnacle One Yonge (SkyTower) | box | 8 | 2.8 | 45 | 45 | 352 | glass_blue | 351.8 m, topped off early 2026, not completed yet; sits near the waterfront right of the CN Tower; taller than every completed tower except the CN Tower |
+| Aura | box | -20 | 3.2 | 45 | 45 | 272 | glass_blue | 271.9 m; residential tower at Yonge and Gerrard, well north of the core |
+| One Bloor | box | -32 | 4.0 | 35 | 35 | 257 | glass_blue | 257.3 m; slender curving glass tower at Bloor and Yonge, far left |
+| Toronto Islands | low_block | 54 | 3.3 | 3000 | 400 | 10 | glass_green | Low tree-line islands across the water, right |
+| Lake Ontario | water | 55 | 0.8 | 5000 | 800 | 0 | glass_blue | Water band on the right, spans +25..+90, no far shore visible |
 
 ## Ground and horizon
-Flat lakeshore plain rising slightly to the north (no big hills). Lake Ontario to the right (bearing +25 to +90, near 0.8 km), flat open horizon with no far shore visible. The Gardiner Expressway and rail corridor in front of the towers.
+Flat lakeshore plain rising gently to the north; no hills. Lake Ontario to the right (bearing +25 to +90, near 0.8 km); the horizon over the water is open with no far shore. The Gardiner Expressway and the rail corridor run in front of the towers. The Humber Bay shore is behind the viewer.
 
 ## Recognisable detail
-- CN Tower: the tall needle with a pod, tallest by far; always make it the tallest, slightly right of centre.
-- Rogers Centre dome beside the CN Tower.
-- Dense glass towers behind, the dark TD Centre and the white First Canadian Place.
-- Lake water on the right.
+- CN Tower: tall needle with a pod; always make it the tallest, just right of centre.
+- Rogers Centre dome at its base.
+- Dense glass towers left of it: the white First Canadian Place and the dark TD Centre.
+- Lake water and the Toronto Islands on the right.
 
 ## Park character
-Cooler, windy spring and fall weather, so a retractable roof makes sense (cold April nights). Moderate fences. Name: Lakeshore Yard. Colours: wall #0b2a52, seats #c8102e, accent #f5f5f5.
+Cool, windy spring and fall, so a retractable roof makes sense (cold April nights); moderate fences. Name: Lakeshore Yard. Colours: wall #0b2a52, seats #c8102e, accent #f5f5f5.
+
+Checked 2026-12-17: geometry audited, sources read.

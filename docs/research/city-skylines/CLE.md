@@ -1,38 +1,40 @@
 # Cleveland - Ironmen (CLE)
 Elevation of the city centre: 650 ft.  Climate in one line: Humid continental, lake-effect snow and grey winters, warm humid summers, cool breezy evenings off Lake Erie.
-Sources: https://en.wikipedia.org/wiki/List_of_tallest_buildings_in_Cleveland ; https://en.wikipedia.org/wiki/Cleveland ; (bridge/terrain items from general knowledge, est.)
+Sources: https://en.wikipedia.org/wiki/List_of_tallest_buildings_in_Cleveland ; https://en.wikipedia.org/wiki/Terminal_Tower ; https://en.wikipedia.org/wiki/Key_Tower ; https://en.wikipedia.org/wiki/Hope_Memorial_Bridge ; https://en.wikipedia.org/wiki/Detroit%E2%80%93Superior_Bridge
 
 ## Viewpoint
-A fictional park in the Flats / Gateway area south-east of Public Square, centre field facing north-west so the Public Square cluster fills the view with Lake Erie as a pale band beyond. Viewer looks north-west. Right (positive) is toward the lake and east-side towers, left (negative) toward the west-bank Cuyahoga valley and its bridges.
+A fictional park in the Gateway / Scranton Peninsula area south-south-east of Public Square, with centre field facing north-north-west (compass heading about 340). Public Square (Key Tower at 41.501 N, 81.694 W) is about 1.9 km ahead, Terminal Tower slightly left of it and nearest, and Lake Erie a pale band beyond the towers. Looking NNW, west is on the LEFT: the Cuyahoga River valley and its two high bridges (Hope Memorial / Lorain-Carnegie nearer, Detroit-Superior farther) are on the left (negative); the east-side towers (Erieview, One Cleveland Center, PNC Center) are on the right (positive).
 
 ## Elements
 | name | shape | bearing_deg | distance_km | width_m | depth_m | height_m | colour | note |
 |---|---|---|---|---|---|---|---|---|
-| Key Tower | tower_spire | 4 | 2.6 | 55 | 55 | 288.7 | stone | 57 floors, tallest in Ohio; square tower with a stepped pyramidal crown and short mast (crown est.) |
-| Terminal Tower | tower_spire | -6 | 2.0 | 45 | 45 | 215.8 | stone | 1927 beaux-arts tower with stepped tiers and a small lantern top; sits just south of Public Square, in front of Key |
-| 200 Public Square | stepped | 12 | 2.3 | 50 | 50 | 200.6 | glass_dark | dark glass, stepped crown, east of the square |
-| Sherwin-Williams HQ | box | -22 | 2.4 | 50 | 40 | 187.8 | glass_blue | 2025 glass tower, south-west corner of the square, lean/slanted top (est.) |
-| Erieview Tower | slab | 30 | 2.9 | 70 | 25 | 161.2 | concrete | 1964 International-style slab, north-east |
-| One Cleveland Center | box | 36 | 3.1 | 45 | 45 | 137.2 | glass_blue | prism-shaped slanted apex |
-| Fifth Third Center | box | 20 | 2.6 | 45 | 45 | 135.9 | stone | pale stone mid-rise |
-| Justice Center | slab | -12 | 2.4 | 70 | 35 | 128 | concrete | 1977 government block, north-west of the square |
-| Federal Courthouse | box | -30 | 2.6 | 40 | 40 | 131.1 | stone | west bank, glass and stone |
-| PNC Center | box | 26 | 3.0 | 45 | 40 | 125 | glass_dark | east side |
-| Hope Memorial Bridge | arch_bridge | -50 | 2.2 | 600 | 25 | 45 | stone | stone pylons with deck, west of Gateway, crossing valley (pylon heights est.) |
-| Lorain-Carnegie Bridge | arch_bridge | -42 | 2.4 | 600 | 25 | 40 | concrete | tall deck over the Flats (est.) |
-| Lakefront stadium | stadium | 55 | 3.5 | 300 | 250 | 50 | concrete | low bowl at the lakefront, north-east |
-| Flats low-rise cluster | low_block | -20 | 1.2 | 400 | 150 | 25 | brick | old warehouses and bridges at the river valley |
-| Lake Erie | water | 45 | 3.8 | 3000 | 600 | 1 | glass_blue | far band beyond shore |
+| Key Tower | tower_spire | -2 | 1.9 | 55 | 55 | 288.7 | stone | 57 floors, 1991, tallest in Ohio (947 ft); square shaft topped by a "crowning pyramid" with illuminated logos at its base; west side of Public Square |
+| Terminal Tower | stepped | -5 | 1.75 | 45 | 45 | 215.8 | stone | 1927, 52 floors, 708 ft to roof (771 ft with antenna); beaux-arts stepped tiers with a small cupola and flagpole/antenna; south side of the square, directly in front of Key |
+| 200 Public Square | stepped | 2 | 1.85 | 50 | 50 | 200.6 | glass_dark | 1985, 46 floors; stepped "crown" top; north-east corner of the square |
+| Sherwin-Williams HQ | box | -13 | 2.3 | 50 | 40 | 187.8 | glass_blue | 2025, 36 floors (616 ft); glass tower on the river side west of the square |
+| Erieview Tower | slab | 9 | 2.1 | 70 | 25 | 161.2 | concrete | 1964, 40 floors; International-style slab, north-east |
+| One Cleveland Center | box | 14 | 2.1 | 45 | 45 | 137.2 | glass_blue | 1983, 31 floors; the prism-shaped point at the apex (described as like an electric razor) |
+| Fifth Third Center | box | 5 | 1.95 | 45 | 45 | 135.9 | stone | 1991, 27 floors; mid-rise just east of the square |
+| Justice Center | slab | 3 | 2.2 | 70 | 35 | 128 | concrete | 1977 government block, north of Public Square (lakeward) |
+| Federal Courthouse | box | -16 | 2.1 | 40 | 40 | 131.1 | stone | Carl B. Stokes courthouse (2002), 23 floors, west of the square near the river |
+| PNC Center | box | 16 | 2.4 | 45 | 40 | 125 | glass_dark | 1980, 35 floors, east side of downtown |
+| Hope Memorial Bridge | arch_bridge | -30 | 1.7 | 600 | 25 | 30 | stone | Lorain-Carnegie bridge: 1,368 m long, deck 28 m above the river, with big stone pylons (Guardians of Traffic) at each end; pylon height not verified, drawn about 14 m above the deck |
+| Detroit-Superior Bridge | arch_bridge | -24 | 2.3 | 500 | 25 | 60 | steel | through-arch bridge with a double-deck design, the arch crown 60 m above the river; just west of Public Square; farther than Hope Memorial |
+| Lakefront football stadium | stadium | -7 | 2.6 | 300 | 250 | 50 | concrete | low bowl on the lakeshore north-west of Public Square, height est. |
+| Flats warehouses | low_block | -45 | 1.0 | 400 | 150 | 25 | brick | old brick warehouses and rail bridges in the river valley, height est. |
+| Lake Erie | water | 5 | 3.4 | 3000 | 600 | 1 | glass_blue | lake horizon beyond the towers, visible mostly in the gaps and above the lower buildings |
 
 ## Ground and horizon
-Lake Erie to the north: water band from bearing about +10 to +90, near edge ~3.5 km, flat grey-blue horizon. Cuyahoga River valley cuts the left side (bearing -60 to -15), with high bridges crossing it. The ground otherwise flat, no hills visible.
+Lake Erie lies north of downtown: water band behind the towers spanning about -40 to +60, near shore about 3.2 km (shore is roughly 1.2 km beyond Public Square). The Cuyahoga River valley cuts the left side (bearing -60 to -20) with the two high bridges crossing it. Otherwise flat, no hills. Downtown sits on a bluff above the lake and valley.
 
 ## Recognisable detail
-- Key Tower: tallest, square shaft with stepped pyramid crown.
-- Terminal Tower: classic stepped tiers and lantern, very recognisable shoulder-height next to Key.
-- 200 Public Square dark stepped crown on the right.
-- Stone arch bridges across the Flats on the left.
-- Lake Erie flat horizon.
+- Key Tower: tallest, square shaft with a pyramid crown.
+- Terminal Tower: stepped beaux-arts tiers and cupola, just in front of and slightly left of Key.
+- 200 Public Square: dark stepped crown just right of Key.
+- One Cleveland Center: the slanted prism point on the right.
+- Two high arch bridges across the river valley on the left, and a flat grey Lake Erie horizon.
 
 ## Park character
-Squeezed between rail lines and river: short, odd right-field wall, taller left wall; lake wind swirls, chilly April/October, open air, no roof. Name: Lakeshore Yards. Colours: wall #1f3a2e, seats #c8452d, accent #e0a526.
+Squeezed between rail lines and the river: short, odd right-field wall, taller left wall; lake wind swirls, chilly April/October, open air, no roof. Name: Lakeshore Yards. Colours: wall #1f3a2e, seats #c8452d, accent #e0a526.
+
+Checked 2026-12-17: geometry audited, sources read.
