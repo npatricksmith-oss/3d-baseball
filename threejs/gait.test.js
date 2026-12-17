@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
-import { Vector3 } from 'three'
+import { Line3, Vector3 } from 'three'
 import { gait } from './gait.js'
 import { playerPose } from './defense.js'
 import { review } from './review.js'
@@ -160,4 +160,28 @@ test('a runner scoring from first plants on second, third and home', () => {
     fitToBase(pair[support], park.base)
     assert.equal(pair[support].ankle.z, bag.y ? 0.182 : 0.092)
   }
+})
+
+test('arm drive relaxes into the jog and clears the inside thigh on turns', () => {
+  const { actor, pose } = runner(plays.find((p) => p.index === 33))
+  const length = 0.34 * profile(actor).stature
+  function highestHand(start, end) {
+    let highest = -Infinity
+    for (let i = start * 120; i < end * 120; i++) {
+      const p = pose(i / 120)
+      for (const [j, { hand, elbow, shoulder }] of p.arms.entries()) {
+        const { hip, knee } = p.legs[j]
+        const closest = new Line3(hip, knee).closestPointToPoint(hand, true, new Vector3())
+        assert.ok(hand.distanceTo(closest) > 0.16)
+        assert.ok(Math.abs(hand.distanceTo(elbow) - length) < 1e-6)
+        assert.ok(Math.abs(elbow.distanceTo(shoulder) - length) < 1e-6)
+        highest = Math.max(highest, hand.z - p.neck.z)
+      }
+    }
+    return highest
+  }
+  const sprint = highestHand(3, 5)
+  const turn = highestHand(6, 7.25)
+  const jog = highestHand(7.25, 9)
+  assert.ok(sprint > turn + 0.15 && sprint > jog + 0.2)
 })

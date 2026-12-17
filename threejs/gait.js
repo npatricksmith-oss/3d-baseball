@@ -108,6 +108,7 @@ export function gait(actor, t, first, { mirror = 1, base, leadUntil, cover } = {
   const beat = steps[index + 1] - steps[index]
   const phase = index + clamp((t - steps[index]) / beat, -1, 1)
   const swing = Math.cos(Math.PI * (phase + 0.21))
+  const wristBeat = Math.cos(Math.PI * (phase + 0.143))
   const bob = -0.033 * sprint * Math.cos(2 * Math.PI * (phase - 0.23))
 
   function footprint(at, side) {
@@ -219,7 +220,24 @@ export function gait(actor, t, first, { mirror = 1, base, leadUntil, cover } = {
     ankle.z = Math.max(ankle.z, 0.092 * Math.cos(tilt) + 0.178 * Math.sin(tilt))
     return { ankle, toe, heel: tilt, stride }
   }
-  return { root, heading, speed, pace, sprint, drive, bank, bob, swing, foot, shuffle }
+  // Give the arms room for a checking step even when speed is zero
+  // at the instant a runner changes direction.
+  const brake = Math.max(-drive, base ? turnRate(track, t - 0.17) : 0)
+  return {
+    root,
+    heading,
+    speed,
+    pace,
+    sprint,
+    drive,
+    bank,
+    bob,
+    swing,
+    wristBeat,
+    brake,
+    foot,
+    shuffle,
+  }
 }
 
 // Lift the cuff toward the sternum on the forward stroke and drive
@@ -230,4 +248,46 @@ export function armDrive(neck, heading, side, stride, sprint, pace) {
   hand.addScaledVector(forward(heading), 0.088 + pace * (0.075 - (0.23 + 0.156 * sprint) * stride))
   hand.z -= 0.56 - pace * (0.25 - 0.195 * stride)
   return hand
+}
+
+// Swing the upper arm from the shoulder. Let the forearm change
+// direction a little later, with a compact elbow through the middle.
+// Lean also rotates the plane of the swing, so a hand falling past
+// the inside hip stays outside the thigh on a tight corner.
+export function runningArm(shoulder, heading, side, run, style) {
+  const { speed, pace, drive, swing, wristBeat, shuffle, bank } = run
+  const effort =
+    (1 - shuffle) *
+    Math.min(1, 0.24 * pace + 0.76 * ease(speed, 1.15, 7.4) + 0.17 * Math.max(0, drive) * pace)
+  const reach = side * swing * effort
+  const front = Math.max(0, side * wristBeat) * effort
+  const tilt = bank * (1 - shuffle)
+  const check = run.brake * (1 - shuffle) * (1 - ease(speed, 3.5, 6))
+  const flare =
+    (style.number % 3) * 0.008 +
+    0.042 * check +
+    0.135 * Math.abs(tilt) +
+    0.086 * Math.max(0, style.build - 1) +
+    0.009 * pace * (1 - effort)
+  const length = 0.34 * style.stature
+  const upper = -0.24 + 0.24 * shuffle + (0.79 + flare) * reach
+  const fore =
+    0.51 + 0.84 * effort + 0.94 * side * wristBeat * effort + 0.79 * shuffle + 0.432 * check
+  const along = forward(heading)
+  const wide = across(heading)
+  const segment = (from, angle, out) => {
+    const radius = Math.sqrt(length * length - out * out)
+    return from
+      .clone()
+      .addScaledVector(along, radius * Math.sin(angle))
+      .addScaledVector(wide, out)
+      .setZ(from.z - radius * Math.cos(angle))
+  }
+  const elbow = segment(shoulder, upper, side * (0.073 + flare + 0.018 * shuffle) - tilt * 0.61)
+  const hand = segment(
+    elbow,
+    fore,
+    side * (0.041 + flare - 0.163 * front - 0.057 * shuffle) - tilt * (0.42 - 0.77 * front),
+  )
+  return { shoulder, elbow, hand, open: 0.57 - 0.18 * effort + 0.159 * shuffle }
 }

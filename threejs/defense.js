@@ -14,7 +14,7 @@ import {
   turn,
 } from './motion.js'
 import { profile } from './profiles.js'
-import { armDrive, gait } from './gait.js'
+import { armDrive, gait, runningArm } from './gait.js'
 import { coveringStance, receivingStance } from './footwork.js'
 import { pickupSteps } from './field-steps.js'
 import { delivery } from './delivery.js'
@@ -478,19 +478,11 @@ function poseFor(play, actor, t, contact, event, base, steps) {
   function armPose(side, step) {
     const glove = side !== throwingSide
     const shoulder = shoulderAt(side)
+    if (!actor.fielding) return runningArm(shoulder, heading, side, run, style)
     const hand = facing(neck, side * (0.287 - 0.065 * ready), 0.117 + 0.23 * ready, -0.539).lerp(
       armDrive(neck, heading, side, step.stride, run.sprint, 1),
       run.pace * (1 - shuffle),
     )
-    if (!actor.fielding) {
-      const bend = forward(heading)
-        .negate()
-        .setZ(-1)
-        .addScaledVector(across(heading), side * 0.54)
-      const axis = hand.clone().sub(shoulder).normalize()
-      bend.addScaledVector(axis, -bend.dot(axis)).normalize()
-      return { shoulder, hand, elbow: joint(shoulder, hand, bend, 0.34 * style.stature) }
-    }
     if (catcher) {
       const show = ease(t, -1.9, -0.78)
       const shift = ease(t, 0, contact)

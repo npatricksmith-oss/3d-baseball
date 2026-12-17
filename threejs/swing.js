@@ -1,6 +1,6 @@
 import { Vector3 as V, MathUtils, Quaternion } from 'three'
 import { poseAt, batAt } from './tracks.js'
-import { armDrive, gait } from './gait.js'
+import { gait, runningArm } from './gait.js'
 import { across, ease, forward, joint, turn as angleMix } from './motion.js'
 import { profile } from './profiles.js'
 
@@ -159,7 +159,8 @@ function pose(play, actor, t, { launch, contact, finish }, base, last) {
   const run = gait(actor, t, finish + 0.13, { mirror, base })
   const { root, heading, sprint, pace, bank, bob, swing } = run
   const start = local(poseAt(actor.track, 0).position)
-  const { stance, stature, build } = profile(actor)
+  const style = profile(actor)
+  const { stance, stature, build } = style
   const setup = 1 - ease(t, -0.5, 0)
   const settle = Math.sin(stance.rate * 0.5 * t) * setup
   const tap = stance.tap * (0.5 * setup + 0.5 * settle)
@@ -300,15 +301,10 @@ function pose(play, actor, t, { launch, contact, finish }, base, last) {
 
     const shoulder = neck.clone().addScaledVector(across(chest), side * 0.201 * build)
     if (!bat) {
-      const hand = armDrive(neck, heading, side, step.stride, sprint, pace)
-      const pole = forward(heading)
-        .negate()
-        .setZ(-1)
-        .addScaledVector(across(heading), side * 0.54)
-      const elbow = elbowAt(shoulder, hand, pole, stature)
+      const arm = runningArm(shoulder, heading, side, run, style)
       // The upper hand leaves first. Let the lower hand trail the finish.
       const release = ease(t - finish, lead ? 0.036 : 0, lead ? releaseEnd : 0.243)
-      const arm = { shoulder, elbow, hand, release }
+      arm.release = release
       if (last && release < 1) letGo(last, chest, neck, arm, side)
       arms.push(arm)
       continue
