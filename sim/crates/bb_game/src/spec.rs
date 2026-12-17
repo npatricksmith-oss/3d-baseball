@@ -112,7 +112,7 @@ pub enum SpecError {
     IllegalLineup { side: u8 },
     /// A player appears twice in the game.
     DuplicatePlayer { player_id: u32 },
-    /// Running speed and acceleration time must both be positive and finite.
+    /// Speed and acceleration time must be positive, delivery and read times nonnegative. All must be finite.
     InvalidRunningMotion { player_id: u32 },
 }
 
@@ -130,7 +130,10 @@ impl GameSpec {
     pub fn check(&self) -> Result<(), SpecError> {
         for team in &self.teams {
             for p in team.all().chain(&team.bench).chain(team.bullpen.iter().map(|(p, _)| p)) {
-                if !p.run_speed.is_finite() || p.run_speed <= 0.0 || !p.run_tau.is_finite() || p.run_tau <= 0.0 {
+                if !p.run_speed.is_finite() || p.run_speed <= 0.0 || !p.run_tau.is_finite() || p.run_tau <= 0.0
+                    || !p.delivery_s.is_finite() || p.delivery_s < 0.0
+                    || !p.jump_read_s.is_finite() || p.jump_read_s < 0.0
+                {
                     return Err(SpecError::InvalidRunningMotion { player_id: p.who.player_id });
                 }
             }
@@ -335,6 +338,19 @@ mod tests {
         bench.run_tau = f64::NAN;
         spec.teams[1].bench.push(bench);
         assert_eq!(spec.check(), Err(SpecError::InvalidRunningMotion { player_id: 9999 }));
+    }
+
+    #[test]
+    fn invalid_delivery_and_jump_times_are_rejected_before_replay() {
+        for bad in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY, -0.01] {
+            for delivery in [true, false] {
+                let mut spec = average_spec(5);
+                let p = &mut spec.teams[1].fielders[0];
+                let player_id = p.who.player_id;
+                if delivery { p.delivery_s = bad; } else { p.jump_read_s = bad; }
+                assert_eq!(spec.check(), Err(SpecError::InvalidRunningMotion { player_id }));
+            }
+        }
     }
 
     #[test]

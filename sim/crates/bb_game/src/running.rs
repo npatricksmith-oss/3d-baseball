@@ -29,6 +29,7 @@ pub struct Delivery {
 
 pub(crate) struct Plan {
     pub delivery: Delivery,
+    pub covers: [Option<steal::CoverRun>; 2],
     pub leads: [LeadSize; 4],
     pub going: [OnThePitch; 4],
     pub starts: [f64; 4],
@@ -195,7 +196,16 @@ impl Game {
             going[1] = OnThePitch::Go;
         }
         let lead_start = [delivery.set.unwrap_or(commit) + 0.12; 4];
+        // React to the runner's break, before the pitch outcome is known.
+        let covers = [1, 2].map(|from| {
+            (!indifferent && going[from] == OnThePitch::Go).then_some(steal::CoverRun {
+                index: if from == 1 { cover } else { 4 },
+                base: from as u8 + 1,
+                go: starts[from] + 0.55 + crate::play::IF_REACTION_S,
+            })
+        });
         Plan {
+            covers,
             delivery,
             leads,
             going,
@@ -244,6 +254,8 @@ pub struct Pickoff {
     pub before_pitch: u32,
     pub batter: u16,
     pub contest: Contest,
+    /// Runner and bases awarded by the rules on a dead throw.
+    pub awards: Vec<(u16, u8, u8)>,
     pub viz: crate::game::PlayViz,
     pub out: bool,
 }
@@ -473,6 +485,10 @@ impl Game {
             before_pitch: self.play,
             batter,
             contest,
+            awards: events.iter().filter_map(|e| match *e {
+                bb_rules::Event::RunnerAdvanced { runner, from, to, cause: bb_rules::AdvanceCause::Error } => Some((runner, from, to)),
+                _ => None,
+            }).collect(),
             viz,
             out,
         };
@@ -608,6 +624,71 @@ mod tests {
         let mut g = Game::new(5, true);
         g.st.bases[0] = Some(g.st.lineup[0][1]);
         g
+    }
+
+    #[test]
+    fn replay_sampling_is_bounded_even_without_roster_validation() {
+        for start in [f64::NAN, f64::NEG_INFINITY, -1e30] {
+            let sh = ShuffleParams { steal_go_s: start, ..Default::default() };
+            let track = live::shuffle_track(1, 30.0, &sh, OnThePitch::Go, 8.0, 0.5, 0.4);
+            assert!(track.len() <= live::MAX_TRACK_SAMPLES + 1);
+            assert!(track.iter().all(|k| k.0.is_finite()));
+        }
+        let sh = ShuffleParams { return_mps: 1e-30, ..Default::default() };
+        let track = live::take_track(1, 30.0, &sh, OnThePitch::Go, 8.0, 0.5, 0.5, true, &Default::default());
+        assert!(track.len() < 3 * live::MAX_TRACK_SAMPLES);
+    }
+
+    fn assert_finishes_at(clip: &PlayTimeline, runner: u16, base: u8) {
+        let track = clip.actors().unwrap().iter().find(|a| a.agent() == runner).unwrap().root().unwrap();
+        let last = track.get(track.len() - 1);
+        let p = last.p();
+        assert!((Vec3::new(p.x() as f64, p.y() as f64, p.z() as f64) - base_pos(base)).norm() < 1e-4);
+        assert!(last.t() <= clip.duration_s());
+    }
+
+    #[test]
+    fn double_steal_overthrow_records_both_attempts_and_the_trailing_slide() {
+        let mut g = Game::new(1, true).with_runner_speed(|_| 11.0);
+        g.st.bases = [Some(2), Some(3), None];
+        g.fattrs[1][1].arm = 25.0;
+        g.fattrs[1][1].arm_sigma = 0.35;
+        g.field.foul_clear_m = 2.0;
+        let step = g.step_pitch().unwrap();
+        assert!(step.viz.contests.iter().any(|c| c.out_of_play && c.base == 3));
+        assert_eq!(g.st.bases, [None, None, Some(2)]);
+        assert_eq!(step.viz.contests.len(), 2);
+        let bytes = crate::timeline::encode(&step, &g.st, &g.rosters);
+        let clip = flatbuffers::root::<PlayTimeline>(&bytes).unwrap();
+        assert!(clip.markers().unwrap().iter().any(|m| m.kind() == MarkerKind::BaseTouch && m.agent() == 2 && m.base() == 2));
+        assert_finishes_at(&clip, 2, 3);
+        let log = g.log_through(u32::MAX);
+        let parsed = bb_schema::log::read(&log).unwrap();
+        let attempts: Vec<_> = parsed.plays[step.log_index].events().unwrap().iter()
+            .filter_map(|e| e.body_as_stolen_base_attempt()).collect();
+        assert_eq!(attempts.len(), 2);
+        assert!(attempts.iter().all(|a| a.success()));
+        assert_eq!(bb_stats::box_score(&log).unwrap().teams[0].sb, 2);
+    }
+
+    #[test]
+    fn wild_pickoff_clip_shows_both_awards_and_the_error() {
+        let mut g = Game::new(4, true);
+        g.st.bases = [Some(2), None, Some(3)];
+        g.fattrs[1][0].arm_sigma = 0.35;
+        g.field.foul_clear_m = 2.0;
+        let mut plan = g.plan();
+        plan.leads[1] = LeadSize::Big;
+        plan.lead_start[1] = plan.delivery.set.unwrap() - 0.1;
+        plan.lean[1] = LEAD_PACE;
+        let pick = g.check_runner(&plan).unwrap();
+        assert!(pick.contest.out_of_play);
+        let bytes = crate::timeline::encode_pickoff(&pick, &g.st);
+        let clip = flatbuffers::root::<PlayTimeline>(&bytes).unwrap();
+        assert!(clip.summary().unwrap().contains("Throwing error"));
+        assert_finishes_at(&clip, 2, 2);
+        assert_finishes_at(&clip, 3, 4);
+        assert_eq!(g.st.score()[0], 1);
     }
 
     #[test]

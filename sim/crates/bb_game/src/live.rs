@@ -941,6 +941,8 @@ pub(crate) fn lead_s(base: u8) -> f64 {
 pub struct RunnerStartParams {
     /// Alignment chosen before the pitch. Standalone drills default to holding an occupied first.
     pub hold_first: Option<bool>,
+    /// Breaks chosen before pitch release, indexed by starting base minus one.
+    pub covers: [Option<crate::steal::CoverRun>; 2],
     /// Each base's runner's primary lead; `None`: each runner chooses his own before the pitch
     /// (`lead_sizes`).
     pub sizes: Option<[bb_agents::running::LeadSize; 4]>,
@@ -1054,21 +1056,26 @@ pub fn primary_s(base: u8, size: bb_agents::running::LeadSize) -> f64 {
     base as f64 * BASE_L + bb_agents::running::primary_lead_m(base, size)
 }
 
+/// Hard work limit per replay phase, even if a time is invalid or stops advancing.
+/// At the finest sampling interval (5 ms), this allows over 20 seconds.
+pub(crate) const MAX_TRACK_SAMPLES: usize = 4096;
+
 /// A runner's track from his primary lead through the shuffle (or his run, going with the
 /// pitch: `on`, with his top speed `v_max`), from his first step to `t_end` (s from the
 /// release), every 0.02 s and at `t_end` (agent-models §6.1). Use the same acceleration
 /// time constant as the steal race and live play.
 pub fn shuffle_track(base: u8, primary: f64, sh: &bb_agents::running::ShuffleParams, on: bb_agents::running::OnThePitch, v_max: f64, tau: f64, t_end: f64) -> Vec<(f64, Vec3)> {
     let t0 = sh.first_step(on);
+    if !t0.is_finite() || !t_end.is_finite() {
+        return vec![(0.0, runner_path_pos(base, primary))];
+    }
     let mut out = vec![(t0, runner_path_pos(base, primary))];
-    let mut i = 1;
-    loop {
+    for i in 1..MAX_TRACK_SAMPLES {
         let t = t0 + 0.02 * i as f64;
         if t >= t_end - 1e-9 {
             break;
         }
         out.push((t, runner_path_pos(base, primary + sh.motion(on, t, v_max, tau).0)));
-        i += 1;
     }
     if t_end > t0 {
         out.push((t_end, runner_path_pos(base, primary + sh.motion(on, t_end, v_max, tau).0)));
@@ -1086,7 +1093,8 @@ pub fn take_track(base: u8, primary: f64, sh: &bb_agents::running::ShuffleParams
     let brake = runner_brake(field);
     let (gain, v) = sh.motion(on, t_seen, v_max, tau);
     let (mut t, mut s, mut v) = (t_seen, primary + gain, v);
-    while v > 0.0 {
+    for _ in 0..MAX_TRACK_SAMPLES {
+        if v <= 0.0 || !v.is_finite() { break; }
         let dt = (v / brake).min(0.02);
         s += v * dt - 0.5 * brake * dt * dt;
         v = (v - brake * dt).max(0.0);
@@ -1094,7 +1102,8 @@ pub fn take_track(base: u8, primary: f64, sh: &bb_agents::running::ShuffleParams
         out.push((t, runner_path_pos(base, s)));
     }
     if back && sh.return_mps > 0.0 {
-        while s > primary + 1e-9 {
+        for _ in 0..MAX_TRACK_SAMPLES {
+            if s <= primary + 1e-9 || !s.is_finite() { break; }
             let ds = (sh.return_mps * 0.1).min(s - primary);
             s -= ds;
             t += ds / sh.return_mps;
@@ -4723,6 +4732,11 @@ fn fielder_step(fd: &Fielder, t: f64, t_contact: f64) -> (Vec3, Vec3) {
     // Until he has read the batted ball he goes with his jump (agent-models §5.10: the speed
     // law toward it from contact); with none, he stays set.
     if t < t_contact + fd.a.reaction {
+        // A covering infielder already ran through contact. His first
+        // post-contact step belongs to the next tick.
+        if t == t_contact && fd.vel != Vec3::ZERO {
+            return (fd.pos, fd.vel);
+        }
         if t < t_contact || (fd.jump == Vec3::ZERO && fd.vel == Vec3::ZERO) {
             return (fd.pos, fd.vel);
         }
@@ -13173,6 +13187,17 @@ fn simulate_live_inner(inp: &LiveInput, st: &mut RulesState) -> LiveOutput {
     let t_c = inp.t_contact;
     let mut sim = new_sim(inp, st);
     sim.start_runners();
+    for run in inp.runner_start.covers.into_iter().flatten().filter(|r| r.go < t_c) {
+        let fd = &mut sim.f[run.index];
+        let (mut track, velocity) = run.motion(fd.pos, fd.a, t_c);
+        fd.pos = track.last().unwrap().1;
+        fd.vel = velocity;
+        fd.prior_vel = velocity;
+        if inp.record {
+            track.retain(|k| k.0 < t_c - 1e-9);
+            sim.out.actors[run.index].1 = track;
+        }
+    }
     // Runners are off their bases with their leads as the ball is hit: the rules hear of it.
     for k in 0..sim.r.len() {
         if sim.r[k].start > 0 {

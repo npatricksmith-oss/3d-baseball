@@ -506,7 +506,7 @@ impl Game {
         if record {
             let t_end = rec.contact_state.map(|c| c.0).unwrap_or(pitch_flight.last().t);
             let mut t = 0.0;
-            while t <= t_end {
+            while t <= t_end && viz.pitch.len() < crate::live::MAX_TRACK_SAMPLES {
                 let (p, _) = pitch_flight.at(t);
                 viz.pitch.push([t, p.x, p.y, p.z]);
                 t += 0.01;
@@ -569,24 +569,28 @@ impl Game {
                 let Some(id) = sp.runners[i] else { continue };
                 let from = i as u8 + 1;
                 if Some(i) != lead || from >= 3 || plan.indifferent {
-                    if let bb_rules::PlayState::Steal(active) = &mut st.play {
-                        active.fielders_choice |= plan.indifferent;
-                    } else { break; }
-                    // Not thrown at: he takes the base.
                     let sh = shuffle_of(from);
                     let t = crate::steal::touch_time(from, primary(from), &sh, self.runner_speed.speed(id), runner_tau(id), false);
-                    let f = Input::BaseTouched { t, agent: id, base: from + 1, holding_ball: false };
-                    let ev = step(st, &f);
-                    facts.push(f);
+                    if let bb_rules::PlayState::Steal(active) = &mut st.play {
+                        active.fielders_choice |= plan.indifferent;
+                        let f = Input::BaseTouched { t, agent: id, base: from + 1, holding_ball: false };
+                        let ev = step(st, &f);
+                        facts.push(f);
+                        self.pending_rules.extend(ev.iter().cloned());
+                        self.log.extend(ev);
+                    } else if !viz.contests.iter().any(|c| c.out_of_play) {
+                        break;
+                    }
+                    // A dead throw settled both runners already. Still record the
+                    // trailing attempt, without sending a second touch to the rules.
                     viz.contests.push(crate::running::Contest {
                         runner: id, base: from + 1, t_start: sh.steal_go_s, jump_s: sh.steal_go_s - plan.delivery.commit, t_touch: t, t_tag: f64::INFINITY,
                         choice: plan.indifferent, ..Default::default()
                     });
-                    self.pending_rules.extend(ev.iter().cloned());
-                    self.log.extend(ev);
                     continue;
                 }
-                let cover = if from == 2 { 4 } else { crate::steal::second_base_cover(mu.batter.bats) };
+                let run = plan.covers[i].expect("contested steal has a cover");
+                let cover = run.index;
                 let fid = |pos: usize| ((fside as u16) << 8) | 0x80 | (pos as u16 + 1);
                 let race = crate::steal::race_on_pitch(&crate::steal::StealInput {
                     env: &mu.env,
@@ -605,7 +609,8 @@ impl Game {
                     tau: runner_tau(id),
                     shuffle: shuffle_of(from),
                     t_catch: t_plate,
-                    t_cover_go: (steal_go[from as usize] + 0.55).min(t_plate) + crate::play::IF_REACTION_S,
+                    // Only a late break can be accelerated by seeing the catch.
+                    t_cover_go: run.go.min(t_plate + crate::play::IF_REACTION_S),
                 }, crate::steal::recovery_s(pitch_flight.at(t_plate).0, rec.bounced), &self.field);
                 viz.contests.push(crate::running::Contest {
                     runner: id, base: from + 1, thrower: fid(1), cover: fid(cover),
@@ -667,7 +672,7 @@ impl Game {
             // forward (world truth, read with each fielder's error, agent-models §5.10).
             let swing_lead = rec.swing.map(|s| t_plate - s.t_start());
             let out = crate::live::simulate_live(
-                &crate::live::LiveInput { env: &mu.env, field: &self.field, ball, t_contact: t_c, runners, fielders, fattrs: self.fattrs[fside as usize].map(|a| weather.fielder(a)), batter_box: { let p = mu.template.pivot(&mu.batter); bb_math::Vec3::new(p.x, p.y, 0.0) }, bats: mu.batter.bats, pitch_x: rec.plate.map(|p| p.x).or(Some(ball.r.x)), bat_yaw, swing_lead, seed, play, record, runner_start: crate::live::RunnerStartParams { hold_first: Some(plan.delivery.hold_first), sizes: Some(leads), shuffle, going: Some(going), steal_go: Some(steal_go) }, tag_up: Default::default(), advance: self.advance, of_home: None },
+                &crate::live::LiveInput { env: &mu.env, field: &self.field, ball, t_contact: t_c, runners, fielders, fattrs: self.fattrs[fside as usize].map(|a| weather.fielder(a)), batter_box: { let p = mu.template.pivot(&mu.batter); bb_math::Vec3::new(p.x, p.y, 0.0) }, bats: mu.batter.bats, pitch_x: rec.plate.map(|p| p.x).or(Some(ball.r.x)), bat_yaw, swing_lead, seed, play, record, runner_start: crate::live::RunnerStartParams { covers: plan.covers, hold_first: Some(plan.delivery.hold_first), sizes: Some(leads), shuffle, going: Some(going), steal_go: Some(steal_go) }, tag_up: Default::default(), advance: self.advance, of_home: None },
                 st,
             );
             self.res.fielder_slips += out.fielder_slips;
@@ -748,6 +753,17 @@ impl Game {
             batted = Some(out.path);
         }
         if record && batted.is_none() {
+            // Even a dead pitch or an uncontested advance has the same initial break.
+            for run in plan.covers.into_iter().flatten() {
+                let id = crate::running::fid(1 - side, run.index);
+                if viz.actors.iter().any(|a| a.0 == id) { continue; }
+                let spot = viz.standing[run.index].1;
+                let attrs = weather.fielder(self.fattrs[1 - side][run.index]);
+                let end = t_contact.unwrap_or(t_plate) + attrs.reaction;
+                if run.go < end {
+                    viz.actors.push((id, run.motion(spot, attrs, end).0));
+                }
+            }
             // No live play: each runner shuffled as on every pitch, saw the pitch go by
             // untouched (or the ball dead) and stops; he walks back to his lead unless the
             // call awards him a base (agent-models §6.1, "After the pitch").

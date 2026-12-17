@@ -91,7 +91,7 @@ pub struct StealInput<'a> {
     pub shuffle: bb_agents::running::ShuffleParams,
     /// When the catcher has the pitch in his glove, s from the release.
     pub t_catch: f64,
-    /// When the cover man knows the pitch was not hit and breaks for the bag, s.
+    /// When the cover man breaks in response to the runner or the missed pitch, s.
     pub t_cover_go: f64,
 }
 
@@ -239,6 +239,42 @@ pub(crate) struct TagThrow {
     pub out_of_play: bool,
 }
 
+/// The same run to the bag supplies the throw race, replay and live state at contact.
+#[derive(Clone, Copy, Debug)]
+pub struct CoverRun {
+    pub index: usize,
+    pub base: u8,
+    pub go: f64,
+}
+
+impl CoverRun {
+    pub(crate) fn motion(self, spot: Vec3, a: FielderAttrs, end: f64) -> (Vec<(f64, Vec3)>, Vec3) {
+        cover_motion(spot, base_pos(self.base), a, self.go, end)
+    }
+}
+
+fn cover_motion(spot: Vec3, bag: Vec3, a: FielderAttrs, go: f64, end: f64) -> (Vec<(f64, Vec3)>, Vec3) {
+    let delta = Vec3::new(bag.x - spot.x, bag.y - spot.y, 0.0);
+    let arrival = go + run_time(delta.norm(), a.speed, a.tau_a);
+    let stop = end.min(arrival);
+    let mut track = vec![(go, spot)];
+    if stop <= go { return (track, Vec3::ZERO); }
+    let dir = delta.normalized();
+    let pos = |t| spot + dir * run_dist(t - go, a.speed, a.tau_a);
+    let mut t = go + 0.05;
+    while t < stop - 1e-9 && track.len() < crate::live::MAX_TRACK_SAMPLES {
+        track.push((t, pos(t)));
+        t += 0.05;
+    }
+    if stop == arrival {
+        track.push((arrival, spot + delta));
+        (track, Vec3::ZERO)
+    } else {
+        track.push((stop, pos(stop)));
+        (track, dir * (a.speed * (1.0 - m::exp(-(stop - go) / a.tau_a))))
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn tag_throw(env: &FlightEnv, field: &bb_physics::ground::Field, origin: Vec3, thrower: FielderAttrs, bag: Vec3, approach: Vec3,
     spot: Vec3, cover: FielderAttrs, go: f64, t_release: f64, r: &mut KeyedRng) -> TagThrow {
@@ -257,7 +293,7 @@ pub(crate) fn tag_throw(env: &FlightEnv, field: &bb_physics::ground::Field, orig
     let mut ball = Vec::new();
     let mut t = t_release;
     let t_end = tr.last().t;
-    while t <= t_end + 1e-9 {
+    while t <= t_end + 1e-9 && ball.len() < crate::live::MAX_TRACK_SAMPLES {
         let (p, _) = tr.at(t.min(t_end));
         ball.push((t.min(t_end), p));
         let dh = m::hypot(p.x - bag.x, p.y - bag.y);
@@ -272,19 +308,10 @@ pub(crate) fn tag_throw(env: &FlightEnv, field: &bb_physics::ground::Field, orig
     ball.retain(|k| k.0 <= t_ball + 1e-9);
     if ball.len() < 2 { ball.push((t_release + 0.005, tr.at(t_release + 0.005).0)); }
 
-    // The cover man: from his spot to the bag, leaving when he knows the pitch was not hit.
     let ca = &cover;
-    let to_bag = Vec3::new(bag.x - spot.x, bag.y - spot.y, 0.0);
-    let d_cover = to_bag.norm();
-    let t_cover_bag = go + run_time(d_cover, ca.speed, ca.tau_a);
-    let mut cover_track = vec![(go, spot)];
-    let mut tc = go + 0.05;
-    while tc < t_cover_bag {
-        let s = run_dist(tc - go, ca.speed, ca.tau_a).min(d_cover);
-        cover_track.push((tc, spot + to_bag.normalized() * s));
-        tc += 0.05;
-    }
-    cover_track.push((t_cover_bag, Vec3::new(bag.x, bag.y, 0.0)));
+    let d_cover = m::hypot(bag.x - spot.x, bag.y - spot.y);
+    let (cover_track, _) = cover_motion(spot, bag, cover, go, f64::INFINITY);
+    let t_cover_bag = cover_track.last().unwrap().0;
 
     // His catch, then the tag at the bag's front edge toward the runner: `tag_apply_s` for a
     // ball within his tag reach of it, and a step for the rest.
@@ -298,7 +325,7 @@ pub(crate) fn tag_throw(env: &FlightEnv, field: &bb_physics::ground::Field, orig
         use bb_physics::ground::{batted_path, SegmentEnd};
         let path = batted_path(env, field, launch, t_release, |_,_| (0.0,0.0));
         let mut t = t_ball;
-        while t < path.t_end() {
+        while t < path.t_end() && ball.len() < crate::live::MAX_TRACK_SAMPLES {
             t = (t + 0.02).min(path.t_end());
             let (p, _) = path.at(t);
             ball.push((t,p));

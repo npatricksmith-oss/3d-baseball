@@ -145,6 +145,50 @@ pub(super) fn signals<'a>(fbb: &mut FlatBufferBuilder<'a>, marks: &mut Marks<'a>
     }
 }
 
+pub(super) fn award_jog(track: &mut Vec<(f64, Vec3)>, from: u8, to: u8, t_jog: f64, pace: f64) {
+    const BASE_L: f64 = 27.432;
+    // Never before his own take has stopped (his shuffle's braking can outlast the call).
+    let t_jog = t_jog.max(track.last().unwrap().0);
+    let (s_lo, s_hi) = (from as f64 * BASE_L, to as f64 * BASE_L);
+    // Where he already is on the base path (a batter may be past first when the ball
+    // clears the fence, a runner on a walk is off the base with his lead): the nearest
+    // point of his awarded stretch.
+    let here = track.last().unwrap().1;
+    let mut s0 = s_lo;
+    // (A runner who never moved is at his lead, not on the base: start from there too.)
+    {
+        let mut best = f64::INFINITY;
+        let mut s = s_lo;
+        for _ in 0..crate::live::MAX_TRACK_SAMPLES {
+            if s > s_hi { break; }
+            let d = (crate::live::path_pos(s) - here).norm();
+            if d < best {
+                (best, s0) = (d, s);
+            }
+            s += 0.25;
+        }
+    }
+    // He stands where he is until he goes (root tracks interpolate linearly, so without
+    // this knot he would drift toward the base path from the moment of release), then
+    // steps onto the path and jogs along it.
+    // (When his take ends just as he goes, its last knot is already this one: two knots at
+    // one time would break the sampler's strict order.)
+    if t_jog > track.last().unwrap().0 {
+        track.push((t_jog, here));
+    }
+    let t_on = t_jog + (crate::live::path_pos(s0) - here).norm() / pace;
+    if t_on > t_jog {
+        track.push((t_on, crate::live::path_pos(s0)));
+    }
+    for k in 1..=crate::live::MAX_TRACK_SAMPLES {
+        let s = (s0 + pace * 0.1 * k as f64).min(s_hi);
+        track.push((t_on + 0.1 * k as f64, crate::live::path_pos(s)));
+        if s >= s_hi {
+            break;
+        }
+    }
+}
+
 /// BBTL without a pitch. Zero is the step toward the bag, not pitch release.
 pub fn encode_pickoff(p: &Pickoff, st: &RulesState) -> Vec<u8> {
     let mut fbb = FlatBufferBuilder::with_capacity(8192);
@@ -165,7 +209,6 @@ pub fn encode_pickoff(p: &Pickoff, st: &RulesState) -> Vec<u8> {
         })
         .collect();
     setup(&p.viz, &mut tracks);
-    let actors = actor_tracks(&mut fbb, &tracks);
     let mut marks = vec![];
     signals(&mut fbb, &mut marks, &p.viz, std::slice::from_ref(c));
     let mut end = c.t_touch.max(c.ball.last().unwrap().0) + 0.7;
@@ -203,6 +246,19 @@ pub fn encode_pickoff(p: &Pickoff, st: &RulesState) -> Vec<u8> {
             margin,
         );
     }
+    // Let the diving runner get back on his feet before taking the award.
+    let start = end;
+    for &(runner, from, to) in &p.awards {
+        let Some((_, track)) = tracks.iter_mut().find(|a| a.0 == runner) else { continue };
+        award_jog(track, from, to, start, 6.0);
+        let (t, at) = *track.last().unwrap();
+        end = end.max(t + 0.3);
+        marks.push(tl::Marker::create(&mut fbb, &tl::MarkerArgs {
+            t: t as f32, kind: MarkerKind::BaseTouch, agent: runner, base: to,
+            p: Some(&v3f(at)), margin_s: 0.0,
+        }));
+    }
+    let actors = actor_tracks(&mut fbb, &tracks);
     let markers = Some(fbb.create_vector(&marks));
     let knots: Vec<_> = c
         .ball
@@ -225,7 +281,17 @@ pub fn encode_pickoff(p: &Pickoff, st: &RulesState) -> Vec<u8> {
     let segments = Some(fbb.create_vector(&[seg]));
     let ball = Some(tl::BallTrack::create(&mut fbb, &tl::BallTrackArgs { segments }));
     let view_after = Some(view_state(&mut fbb, st));
-    let summary = Some(fbb.create_string(if p.out { "Picked off" } else { "Safe on throw over" }));
+    let summary = Some(fbb.create_string(if p.out {
+        "Picked off"
+    } else if p.awards.iter().any(|a| a.2 == 4) {
+        "Throwing error on pickoff — run scores"
+    } else if !p.awards.is_empty() {
+        "Throwing error on pickoff — one base awarded"
+    } else if c.throwing_error() {
+        "Safe on pickoff — throwing error"
+    } else {
+        "Safe on throw over"
+    }));
     let root = tl::PlayTimeline::create(
         &mut fbb,
         &tl::PlayTimelineArgs {

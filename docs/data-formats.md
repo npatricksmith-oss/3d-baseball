@@ -206,7 +206,7 @@ LogHeader  PlayRecord(0)  PlayRecord(1)  …  PlayRecord(n)  LogFooter
 
 - `LogHeader`: `ProducerInfo`, `GameId`, game seed, and the full `GameConfig` (rosters, lineups, park, rules options). Everything needed to re-run the game except the commands, which are in the plays.
 - Schema 0.6 records game conditions in `GameConfig.park` with mean wind in mph toward a bearing in degrees clockwise from centre, temperature in °F, relative humidity in percent, elevation in metres, density in kg/m³ and a rain flag. A missing park leaves weather unknown in old box scores. League records rebuild from the same header. The client can read `bb_game_weather` before play or the `weather` object from `bb_league_box` after play. Both report elevation in feet.
-- `PlayRecord`: `play_index` and an ordered vector of `Event`s for that play. One record per play allows streaming, random access by play, and a per-play hash. Use `PitchStep.log_index` to look up a pitch in `LogView.plays`. A pickoff has its own record and leaves `PitchStep.play` and `PitchReleased.pitch_number` counting pitches only. Read the outs and runners at delivery from `PitchStep.outs_before` and `PitchStep.viz.delivery.runners` because a throw over can change either before the next pitch.
+- `PlayRecord`: `play_index` and an ordered vector of `Event`s for that play. One record per play allows streaming, random access by play, and a per-play hash. Use `PitchStep.log_index` to look up a pitch in `LogView.plays`. A pickoff has its own record and leaves `PitchStep.play` and `PitchReleased.pitch_number` counting pitches only. Read the outs and runners at delivery from `PitchStep.outs_before` and `PitchStep.viz.delivery.runners` because a throw over can change either before the next pitch. The pickoff clip names a throwing error in its summary. Its tracks and base-touch markers include the awarded advances through the last arrival.
 - `LogFooter`: final score, the per-play digest list, and the game digest (§4.4).
 - **Frame identifiers [C, M0.5]:** header frames use `BBEH`, play frames `BBEV`, footer frames `BBEF`, so a reader never infers a frame's type from its position. A log without a `BBEF` frame is unfinished and is rejected by the finished-log reader. The footer must list exactly one digest per play, in order, with matching `play_index`.
 - **Storage:** files use the `.bbev` extension. In a league save (SQLite, M7), each game's log is a row with the whole container as one zstd-compressed blob. Compression is outside the hashed bytes.
@@ -265,7 +265,7 @@ Grouped by producer. "Physical" events record what the world did. "Rules" events
 | `RunnerAdvanced` | runner, from base, to base, arrival time, cause (hit, walk, steal, error, wild pitch, …) |
 | `RunnerOut` | runner, base, kind (force, tag, fly-out, strikeout, …), putout agent, assist agents |
 | `RunScored` | runner, time, batter credited with the RBI if any |
-| `StolenBaseAttempt` | runner, jump time after the pitcher's first move, result |
+| `StolenBaseAttempt` | runner, jump time after the pitcher's first move, result. A double steal records both attempts even if the throw goes out of play. |
 
 **Bookkeeping**
 

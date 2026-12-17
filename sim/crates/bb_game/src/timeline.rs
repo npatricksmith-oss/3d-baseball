@@ -114,7 +114,7 @@ pub fn encode(step: &PitchStep, st: &RulesState, rosters: &crate::roster::Roster
                 Segment::Roll { t0, t_stop, .. } => {
                     let mut ks = Vec::new();
                     let mut t = *t0;
-                    while t < *t_stop {
+                    while t < *t_stop && ks.len() < crate::live::MAX_TRACK_SAMPLES {
                         let (r, v) = path.at(t);
                         ks.push(BallKnot::new(t as f32, &v3f(r), &v3f(v)));
                         t += 0.05;
@@ -184,7 +184,6 @@ pub fn encode(step: &PitchStep, st: &RulesState, rosters: &crate::roster::Roster
     const HR_TROT_MPS: f64 = 4.8;
     let home_run = step.rules_events.iter().any(|e| matches!(e, bb_rules::Event::PlateAppearanceEnded { result: bb_rules::PaResult::HomeRun, .. }));
     let pace = if home_run { HR_TROT_MPS } else { JOG_MPS };
-    const BASE_L: f64 = 27.432;
     // On ball four or a hit batter nobody moves until the umpire's call: it comes when the
     // catcher has the ball (the pitch's end), reaches the players after the signal latency
     // (rules-spec §1.3), and they take a moment to react (drop the bat, look, go).
@@ -201,47 +200,7 @@ pub fn encode(step: &PitchStep, st: &RulesState, rosters: &crate::roster::Roster
             _ => t_after,
         };
         let Some((_, track)) = tracks.iter_mut().find(|(id, _)| id == runner) else { continue };
-        // Never before his own take has stopped (his shuffle's braking can outlast the call).
-        let t_jog = t_jog.max(track.last().unwrap().0);
-        let (s_lo, s_hi) = (*from as f64 * BASE_L, *to as f64 * BASE_L);
-        // Where he already is on the base path (a batter may be past first when the ball
-        // clears the fence, a runner on a walk is off the base with his lead): the nearest
-        // point of his awarded stretch.
-        let here = track.last().unwrap().1;
-        let mut s0 = s_lo;
-        // (A runner who never moved is at his lead, not on the base: start from there too.)
-        {
-            let mut best = f64::INFINITY;
-            let mut s = s_lo;
-            while s <= s_hi {
-                let d = (crate::live::path_pos(s) - here).norm();
-                if d < best {
-                    (best, s0) = (d, s);
-                }
-                s += 0.25;
-            }
-        }
-        // He stands where he is until he goes (root tracks interpolate linearly, so without
-        // this knot he would drift toward the base path from the moment of release), then
-        // steps onto the path and jogs along it.
-        // (When his take ends just as he goes, its last knot is already this one: two knots at
-        // one time would break the sampler's strict order.)
-        if t_jog > track.last().unwrap().0 {
-            track.push((t_jog, here));
-        }
-        let t_on = t_jog + (crate::live::path_pos(s0) - here).norm() / pace;
-        if t_on > t_jog {
-            track.push((t_on, crate::live::path_pos(s0)));
-        }
-        let mut k = 1;
-        loop {
-            let s = (s0 + pace * 0.1 * k as f64).min(s_hi);
-            track.push((t_on + 0.1 * k as f64, crate::live::path_pos(s)));
-            if s >= s_hi {
-                break;
-            }
-            k += 1;
-        }
+        running::award_jog(track, *from, *to, t_jog, pace);
         t_end = t_end.max(track.last().unwrap().0);
     }
     // A dive the play ended during (the deciding fact can come on the dive's own tick): the
@@ -576,6 +535,27 @@ mod tests {
         let arrival = (178..210).map(|k| k as f64 * 0.02).find(|&t| (at(&track, t) - bag).norm() <= 0.04).unwrap();
         assert!((at(&track, arrival - 0.1) - at(&track, arrival - 0.3)).norm() / 0.2 >= 5.0);
         assert!((at(&track, arrival + 0.2) - bag).norm() < 0.001);
+    }
+
+    #[test]
+    fn covering_infielder_breaks_the_same_on_contact_and_a_miss() {
+        let pitch = |miss| {
+            let mut game = Game::new(1, true);
+            for _ in 0..9 { game.step_pitch().unwrap(); }
+            if miss { game = game.map_matchups(|m| m.knobs.swing_miss *= 1000.0); }
+            game.step_pitch().unwrap()
+        };
+        let hit = pitch(false);
+        let miss = pitch(true);
+        let contact = hit.record.contact_state.unwrap().0;
+        assert!(miss.record.contact_state.is_none());
+        let cover = miss.viz.contests[0].cover;
+        let track = |step: &PitchStep| step.viz.actors.iter().find(|a| a.0 == cover).unwrap().1.clone();
+        let (a, b) = (track(&hit), track(&miss));
+        assert!(a[0].0 < 0.0 && at(&a, 0.0) != a[0].1);
+        assert_eq!(a.iter().take_while(|k| k.0 < contact).collect::<Vec<_>>(),
+                   b.iter().take_while(|k| k.0 < contact).collect::<Vec<_>>());
+        assert!((at(&a, contact) - at(&b, contact)).norm() < 0.005);
     }
 
     // The owner's causality rule (agent-models §6.1; saved plays seed 58186 78 and 94): a
