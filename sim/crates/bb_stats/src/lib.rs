@@ -562,7 +562,7 @@ pub fn box_score_with_options(bytes: &[u8], options: scorer::ScorerOptions) -> R
                         // (9.16(g)).
                         if reached || events.iter().filter_map(|e| e.body_as_runner_advanced()).any(|a| a.runner() == pa.batter() && (1..=3).contains(&a.to_base())) {
                             let erased = events.iter().filter_map(|e| e.body_as_runner_out()).map(|o| o.runner()).find(|r| *r != pa.batter() && resp.contains_key(r));
-                            let owner = erased.filter(|_| ruling.outcome == Outcome::FieldersChoice).and_then(|r| resp.get(&r).copied()).unwrap_or((fielding, i));
+                            let owner = erased.and_then(|r| resp.get(&r).copied()).unwrap_or((fielding, i));
                             resp.insert(pa.batter(), owner);
                         }
                     }
