@@ -49,8 +49,93 @@ export function swingBat(play, actor, t) {
   return bat
 }
 
+// Keep the heel of each hand clear of the shoulder and move the head
+// out of the path of the barrel. These corrections affect the pose only.
+function makeRoom(neck, pelvis, front, knob, grip, pulling, loading) {
+  const handle = knob.clone().addScaledVector(grip, 0.127)
+  const gap = 0.166 + pulling * 0.052 - handle.sub(neck).dot(front)
+  // Soften both ends of the correction as the grip sweeps past the chest.
+  neck.addScaledVector(front, -0.255 * Math.tanh((gap + Math.hypot(gap, 0.042)) / 0.51))
+
+  const head = neck.clone().addScaledVector(neck.clone().sub(pelvis).normalize(), 0.106)
+  head.z += 0.094
+  const along = MathUtils.clamp(head.clone().sub(knob).dot(grip), 0, 0.864)
+  const away = head.sub(knob).addScaledVector(grip, -along)
+  const radius = 0.184
+  if (away.length() >= radius) return
+  if (loading) {
+    // Lean toward the pitcher until the head is outside a cylinder
+    // around the bat. This avoids ducking down as the barrel tips.
+    const lean = new V(-0.08, 1, -0.11).normalize()
+    const dot = away.dot(lean)
+    const slope = Math.max(0.2, 1 - grip.dot(lean) ** 2)
+    const shift = (Math.sqrt(dot * dot + slope * (radius ** 2 - away.lengthSq())) - dot) / slope
+    neck.addScaledVector(lean, Math.min(0.165, shift))
+  } else {
+    neck.add(away.setLength(radius - away.length()))
+  }
+}
+
+// The shoulder can come close to the wrist in the gather. Keep the
+// elbow bend perpendicular to that axis even on a very tight fold.
+function elbowAt(shoulder, hand, pole, stature) {
+  const axis = hand.clone().sub(shoulder).normalize()
+  pole.addScaledVector(axis, -axis.dot(pole)).normalize()
+  return joint(shoulder, hand, pole, 0.34 * stature)
+}
+
+const up = new V(0, 0, 1)
+const releaseEnd = 0.31
+
+// Interpolate arm directions in the turning chest frame. Blending
+// elbow positions would shorten the bones on the way out of the box.
+function letGo(last, chest, neck, arm, side) {
+  const lead = side === 1
+  const start = last.arms[Number(lead)]
+  const { shoulder, elbow, hand, release } = arm
+  const rotate = (v) => v.applyAxisAngle(up, last.chest - chest)
+  const out = across(chest).multiplyScalar(side)
+  function arc(a, b, reach, width, height) {
+    const length = MathUtils.lerp(a.length(), b.length(), release)
+    const through = forward(chest).multiplyScalar(reach).addScaledVector(out, width).setZ(height)
+    return rotate(a)
+      .normalize()
+      .multiplyScalar((1 - release) ** 2)
+      .addScaledVector(through, 2 * release * (1 - release))
+      .addScaledVector(b.normalize(), release ** 2)
+      .setLength(length)
+  }
+  const upper = arc(
+    start.elbow.clone().sub(start.shoulder),
+    elbow.clone().sub(shoulder),
+    lead ? -0.21 : 1.35,
+    lead ? 0.74 : 0.32,
+    -0.92,
+  )
+  const forearm = arc(
+    start.hand.clone().sub(start.elbow),
+    hand.clone().sub(elbow),
+    lead ? 0.85 : 1.45,
+    lead ? 0.4 : 0.18,
+    lead ? 0.41 : -0.61,
+  )
+  shoulder.lerp(rotate(start.shoulder.clone().sub(last.neck)).add(neck), 1 - release)
+  elbow.copy(shoulder).add(upper)
+  hand.copy(elbow).add(forearm)
+  arm.grip = rotate(start.grip.clone())
+}
+
+// At most one additional pose is needed, only during the first step.
+// Always take it at the last bat sample, including on backward seeks.
+export function swingPose(play, actor, t, timing, base) {
+  const { finish } = timing
+  const last =
+    t > finish && t < finish + releaseEnd ? pose(play, actor, finish, timing, base) : null
+  return pose(play, actor, t, timing, base, last)
+}
+
 // Solve in a common space with the batter on +X, then mirror the whole rig.
-export function swingPose(play, actor, t, { launch, contact, finish }, base) {
+function pose(play, actor, t, { launch, contact, finish }, base, last) {
   const mirror = Math.sign(actor.track[0][1][0]) || 1
   const local = (v) => new V(mirror * v.x, v.y, v.z)
   const run = gait(actor, t, finish + 0.13, mirror, base)
@@ -64,7 +149,7 @@ export function swingPose(play, actor, t, { launch, contact, finish }, base) {
   const load = ease(t, 0, launch - 0.09)
   const stride = ease(t, launch - 0.13, launch - 0.012)
   const turn = ease(t, launch - 0.035, contact + 0.06)
-  const unwind = ease(t, launch + 0.025, contact + 0.115)
+  const unwind = ease(t, Math.max(launch + 0.025, contact - 0.105), contact + 0.092)
   const rise = ease(t, contact, finish)
   const exit = ease(t, finish - 0.09, finish + 0.19)
   const hips = angleMix(
@@ -75,7 +160,7 @@ export function swingPose(play, actor, t, { launch, contact, finish }, base) {
   const chest = angleMix(
     -0.04 + 0.086 * settle - 0.29 * load + 2.35 * unwind + 0.37 * rise,
     heading + (-0.2 * swing * pace + bank * 0.48),
-    exit,
+    ease(t, finish - 0.026, finish + 0.245),
   )
   // Drive low out of the box, then rise as the first strides lengthen.
   const drive =
@@ -115,15 +200,33 @@ export function swingPose(play, actor, t, { launch, contact, finish }, base) {
   )
   neck.addScaledVector(forward(heading), 0.16 * drive)
   neck.z -= 0.065 * drive
-  const bat = swingBat(play, actor, Math.min(t, finish))
-  // On a low outside pitch let the shoulders go after the handle. The
-  // bat does not move to accommodate either the arm span or the stance.
-  const leadGrip = local(new V(0.077, 0, 0).applyQuaternion(bat.rotation).add(bat.position))
-  const offset = leadGrip.sub(neck).addScaledVector(across(chest), -0.201 * build)
-  offset.z -= (0.075 * turn - 0.115 * rise) * (1 - exit)
-  const reach = 0.2 * ease(offset.length(), 0.684, 0.965) * (1 - ease(t, finish, finish + 0.06))
-  neck.addScaledVector(offset.normalize(), reach)
-  pelvis.addScaledVector(offset, reach * 0.26)
+  const bat = swingBat(play, actor, t)
+  const knob = bat && local(bat.position)
+  const grip = bat && local(new V(1, 0, 0).applyQuaternion(bat.rotation))
+  const front = forward(chest)
+  const pulling =
+    ease(t, Math.min(launch - 0.034, contact - 0.114), contact - 0.061) *
+    (1 - ease(t, contact - 0.052, contact + 0.032))
+  const tilt = (0.075 * turn - 0.115 * rise) * (1 - exit)
+  if (bat) {
+    // Let the shoulders follow the handle on a low outside pitch.
+    const offset = knob
+      .clone()
+      .addScaledVector(grip, 0.077)
+      .sub(neck)
+      .addScaledVector(across(chest), -0.201 * build)
+    offset.z -= tilt
+    const reach = 0.2 * ease(offset.length(), 0.684, 0.965)
+    neck.addScaledVector(offset.normalize(), reach)
+    pelvis.addScaledVector(offset, reach * 0.26)
+    makeRoom(neck, pelvis, front, knob, grip, pulling, t < contact)
+  } else if (last) {
+    // Carry the finish with the advancing runner. The old handle
+    // position is already behind him by the time both arms are free.
+    const anchor = local(poseAt(actor.track, finish).position)
+    const carried = last.neck.clone().sub(anchor).add(root)
+    neck.lerp(carried, 1 - ease(t, finish, finish + 0.22))
+  }
   const legs = [],
     arms = []
   for (const side of [-1, 1]) {
@@ -178,41 +281,44 @@ export function swingPose(play, actor, t, { launch, contact, finish }, base) {
     })
 
     const shoulder = neck.clone().addScaledVector(across(chest), side * 0.201 * build)
-    shoulder.z += side * (0.075 * turn - 0.115 * rise) * (1 - exit)
-    const hand = local(
-      new V(lead ? 0.077 : 0.177, 0, 0).applyQuaternion(bat.rotation).add(bat.position),
-    )
-    const pump = armDrive(neck, heading, side, step.stride, sprint, pace)
-    // The upper hand peels away first. The lower one trails the finish
-    // for a beat before both arms drive opposite the running legs.
-    const release = ease(t, finish + (lead ? 0.055 : 0), finish + (lead ? 0.3 : 0.205))
-    hand
-      .lerp(pump, release)
-      .addScaledVector(across(heading), side * 0.12 * Math.sin(Math.PI * release))
-      .addScaledVector(forward(heading), (lead ? -0.075 : 0.2) * Math.sin(Math.PI * release))
+    if (!bat) {
+      const hand = armDrive(neck, heading, side, step.stride, sprint, pace)
+      const pole = forward(heading)
+        .negate()
+        .setZ(-1)
+        .addScaledVector(across(heading), side * 0.54)
+      const elbow = elbowAt(shoulder, hand, pole, stature)
+      // The upper hand leaves first. Let the lower hand trail the finish.
+      const release = ease(t - finish, lead ? 0.036 : 0, lead ? releaseEnd : 0.243)
+      const arm = { shoulder, elbow, hand, release }
+      if (last && release < 1) letGo(last, chest, neck, arm, side)
+      arms.push(arm)
+      continue
+    }
+    const hand = knob.clone().addScaledVector(grip, lead ? 0.077 : 0.177)
+    shoulder.z += side * tilt
     // Allow a small amount of shoulder protraction on a fully extended
     // swing without relaxing the grip constraint.
+    if (lead) {
+      shoulder.addScaledVector(front, 0.073 * pulling)
+      shoulder.z -= 0.051 * pulling
+    }
     const span = hand.clone().sub(shoulder)
     shoulder.addScaledVector(span.clone().normalize(), 0.088 * ease(span.length(), 0.673, 0.875))
     const pole = across(chest)
-      .multiplyScalar(side)
-      .addScaledVector(forward(chest), lead ? 1.0 : -1.45)
+      .multiplyScalar(side * 1.34)
+      .addScaledVector(forward(chest), lead ? 0.51 : -0.54)
     pole.z = lead
       ? -1.35
-      : -0.36 + stance.flare * setup - 1.38 * ease(t, launch - 0.078, contact - 0.035)
-    if (!lead) pole.lerp(new V(-0.4, 1.6, -0.15), ease(t, contact + 0.015, contact + 0.1))
-    // Solve both elbow planes before blending. Blending the pole itself
-    // can run it straight through the wrist axis and invert the elbow.
-    const runPole = forward(heading)
-      .negate()
-      .setZ(-1)
-      .addScaledVector(across(heading), side * 0.54)
-    const elbow = joint(shoulder, hand, pole, 0.34 * stature).lerp(
-      joint(shoulder, pump, runPole, 0.34 * stature),
-      release,
-    )
-    const grip = local(new V(1, 0, 0).applyQuaternion(bat.rotation))
-    arms.push({ shoulder, elbow, hand, grip, release })
+      : -0.72 + stance.flare * setup - 1.38 * ease(t, launch - 0.078, contact - 0.035)
+    if (lead)
+      pole.lerp(
+        front.clone().multiplyScalar(1.9).addScaledVector(across(chest), 0.77).setZ(-0.31),
+        pulling,
+      )
+    if (!lead) pole.lerp(new V(0.82, 1.18, -0.82), ease(t, contact + 0.015, contact + 0.116))
+    const elbow = elbowAt(shoulder, hand, pole, stature)
+    arms.push({ shoulder, elbow, hand, grip, release: 0 })
   }
   return {
     mirror,

@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
-import { Vector3 as V } from 'three'
+import { Line3, Vector3 as V } from 'three'
 import { ballAt, batAt } from './tracks.js'
 import { setupStart, swingPose, swingBat } from './swing.js'
 import { playerPose } from './defense.js'
@@ -175,6 +175,47 @@ test('the windup lifts above the belt and transfers weight before the recovery s
         assert.ok(hip.distanceTo(knee) > 0.43 * stature)
         assert.ok(knee.distanceTo(ankle) > 0.43 * stature)
       }
+    }
+  }
+})
+
+test('the wrap clears the helmet and the arms keep their length into the first steps', () => {
+  for (const p of plays) {
+    const actor = batter(p)
+    const { timing } = review(p)
+    const { stature } = profile(actor)
+    const at = (t) => swingPose(p, actor, t, timing, park.base)
+    const distance = (a, b, point) =>
+      new Line3(a, b).closestPointToPoint(point, true, new V()).distanceTo(point)
+    const last = at(timing.finish)
+    const first = at(timing.finish + 1e-7)
+    for (const [i, arm] of last.arms.entries()) {
+      assert.ok(arm.hand.distanceTo(first.arms[i].hand) < 1e-5)
+      assert.ok(arm.elbow.distanceTo(first.arms[i].elbow) < 1e-5)
+    }
+    let prior
+    for (let i = 0; i < (timing.finish + 0.44) * 240; i++) {
+      const t = i / 240
+      const s = at(t)
+      const head = s.neck.clone().addScaledVector(s.neck.clone().sub(s.pelvis).normalize(), 0.106)
+      head.z += 0.094
+      const bat = swingBat(p, actor, t)
+      if (bat) {
+        const tip = new V(0.8636, 0, 0).applyQuaternion(bat.rotation).add(bat.position)
+        tip.x *= s.mirror
+        bat.position.x *= s.mirror
+        assert.ok(distance(bat.position, tip, head) > 0.17)
+      }
+      for (const [j, { shoulder, elbow, hand }] of s.arms.entries()) {
+        assert.ok(distance(elbow, hand, head) > 0.17)
+        assert.ok(shoulder.distanceTo(hand) > 0.12 * stature)
+        for (const end of [shoulder, hand]) {
+          const length = elbow.distanceTo(end) / stature
+          assert.ok(length > 0.33 && length < 0.38)
+        }
+        if (prior) assert.ok(elbow.distanceTo(prior.arms[j].elbow) < 20 / 240)
+      }
+      prior = s
     }
   }
 })
