@@ -247,11 +247,13 @@ function pose(play, actor, t, { launch, contact, finish }, base, last) {
     const carried = last.neck.clone().sub(anchor).add(root)
     neck.lerp(carried, 1 - ease(t, finish, finish + 0.22))
   }
+  const balance = run.balance * exit
   const legs = [],
     arms = []
   for (const side of [-1, 1]) {
     const lead = side === 1
     const hip = pelvis.clone().addScaledVector(across(hips), side * 0.111 * build)
+    hip.z += side * 0.009 * balance * build
     const step = run.foot(side)
     let toe = lead ? 0.22 + 0.59 * stride : 1.38 * turn
     let heel = lead ? 0 : turn * 0.61
@@ -289,6 +291,7 @@ function pose(play, actor, t, { launch, contact, finish }, base, last) {
     legs.push(legTarget(hip, ankle, toe, heel, hips, 0.44 * stature, side * 0.086))
 
     const shoulder = neck.clone().addScaledVector(across(chest), side * 0.201 * build)
+    shoulder.z -= side * 0.015 * balance
     if (!bat) {
       const arm = runningArm(shoulder, heading, side, run, style)
       // The upper hand leaves first. Let the lower hand trail the finish.

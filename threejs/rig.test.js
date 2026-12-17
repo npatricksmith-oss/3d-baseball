@@ -105,6 +105,38 @@ test('a wide shot sheds facial detail without losing the close-up on return', ()
   assert.equal(triangles(680), close)
 })
 
+function shoeBottom(mesh) {
+  const { position } = mesh.geometry.attributes
+  let bottom = Infinity
+  const v = new Vector3()
+  for (let i = 0; i < position.count; i++) {
+    v.fromBufferAttribute(position, i).applyMatrix4(mesh.matrixWorld)
+    bottom = Math.min(bottom, v.z)
+  }
+  return bottom
+}
+
+test('a walk keeps a rendered stud on the dirt through the weight transfer', () => {
+  const play = plays.find((p) => p.index === 33)
+  const actor = play.actors.find((a) => a.id === play.batter)
+  const timing = swingTiming(play)
+  const pose = (t) => swingPose(play, actor, t, timing, park.base)
+  const world = new Group()
+  const move = playerRig(world, athlete, actor, pose(0).mirror)
+  const shoes = world.getObjectsByProperty('name', 'cleat')
+  let both = 0
+  for (let i = 0; i <= 120; i++) {
+    const t = 7.14 + i / 144
+    move(pose(t), t)
+    world.updateMatrixWorld()
+    const soles = shoes.map(shoeBottom)
+    const low = Math.min(...soles)
+    assert.ok(low >= -1e-6 && low < 0.003, 'walk at ' + t + ' bottom ' + low)
+    if (Math.max(...soles) < 0.003) both++
+  }
+  assert.ok(both >= 10)
+})
+
 test('the actual cleat rolls over the toe on a back-foot pivot and a pitching push-off', () => {
   for (const index of [13, 31]) {
     const play = plays.find((p) => p.index === index)
@@ -120,21 +152,12 @@ test('the actual cleat rolls over the toe on a back-foot pivot and a pitching pu
       const move = playerRig(world, athlete, actor, pose(0).mirror, pose(0).gloveArm)
       const shoes = world.getObjectsByProperty('name', 'cleat')
       assert.equal(shoes.length, 2)
-      const v = new Vector3()
       for (let frame = -144; frame <= 66; frame++) {
         const t = frame / 60
         const p = pose(t)
         move(p, t)
         world.updateMatrixWorld()
-        const soles = shoes.map((m) => {
-          const { position } = m.geometry.attributes
-          let bottom = Infinity
-          for (let i = 0; i < position.count; i++) {
-            v.fromBufferAttribute(position, i).applyMatrix4(m.matrixWorld)
-            bottom = Math.min(bottom, v.z)
-          }
-          return bottom
-        })
+        const soles = shoes.map(shoeBottom)
         assert.ok(Math.min(...soles) >= -1e-6, `cleat below ground at ${t}`)
         if (actor === pitcher) assert.ok(Math.min(...soles) < 0.003)
         else if (t < timing.finish - 0.08) assert.ok(soles[0] < 0.003)

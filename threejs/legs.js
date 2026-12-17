@@ -24,15 +24,17 @@ export function soleHeight(heel) {
   const c = Math.cos(heel),
     s = Math.sin(heel)
   return Math.max(
+    0.09 * c - 0.082 * s,
     0.092 * c - 0.056 * s,
     0.092 * c + 0.13 * s,
+    0.083 * c + 0.142 * s,
     0.072 * c + 0.158 * s,
     0.055 * c + 0.181 * s,
     0.035 * c + 0.203 * s,
   )
 }
 
-function advance(angle) {
+export function studShift(angle) {
   return (angle < 0 ? -0.056 : 0.13) * (1 - Math.cos(angle)) + 0.092 * Math.sin(angle)
 }
 
@@ -62,7 +64,7 @@ export function solveLeg(leg, ground = 0) {
       break
     }
     leg.heel = angle
-    ankle.copy(start).addScaledVector(ahead, (advance(angle) - advance(initial)) * roll)
+    ankle.copy(start).addScaledVector(ahead, (studShift(angle) - studShift(initial)) * roll)
     ankle.z = ground + Math.max(start.z, soleHeight(angle))
   }
   // When the legs split, transfer the weight to the inside edge of

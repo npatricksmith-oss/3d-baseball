@@ -226,10 +226,12 @@ export function playerRig(world, athlete, actor, mirror, gloveArm, far = false) 
       return arm.wrist
     })
     if (glove) glove(p, p.arms[gloveArm])
-    const wrists = applyPose(p, pivot, caps, cuffs)
+    const belt = p.legs[1].hip.clone().sub(p.legs[0].hip)
+    const hipTilt = Math.atan2(belt.z, Math.hypot(belt.x, belt.y))
+    const wrists = applyPose(p, pivot, caps, cuffs, hipTilt)
     if (wear) {
       detail(t, pixelsPerMetre)
-      wear(p, pivot, caps, wrists)
+      wear(p, pivot, caps, wrists, hipTilt)
     }
   }
 }
@@ -239,10 +241,10 @@ function equipment(rig, style, kit, actor, catcher, mirror) {
   const head = headgear(rig, style, kit, !actor.fielding, catcher)
   const legs = [-1, 1].map((s) => legModel(rig, style, kit, s, catcher))
   const arms = [-1, 1].map((s) => armModel(rig, style, kit, s, !actor.fielding))
-  return (p, pivot, caps, wrists) => {
+  return (p, pivot, caps, wrists, hipTilt) => {
     head(p, pivot)
     waist.position.copy(p.pelvis)
-    waist.rotation.z = -p.hips
+    waist.rotation.set(hipTilt, 0, -p.hips, 'ZYX')
     waist.scale.set(style.build, style.build * 0.96, 1)
     hem.position.copy(waist.position)
     hem.quaternion.copy(waist.quaternion)

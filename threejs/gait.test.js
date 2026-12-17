@@ -62,7 +62,20 @@ test('sprint recovery clears the dirt and support does not overstretch either le
       for (const [i, leg] of p.legs.entries()) {
         const { hip, ankle, heel } = leg
         assert.ok(ankle.distanceTo(hip) < 0.98 * profile(actor).stature)
-        assert.ok(ankle.z >= 0.092 * Math.cos(heel) + 0.174 * Math.sin(heel) - 1e-6)
+        // Check both rows of studs and the toe, including a heel-first
+        // landing. A single point at +17.4 cm would miss the rear studs
+        // and hold the front ones above the dirt during toe-off.
+        for (const [h, d] of [
+          [0.09, -0.082],
+          [0.092, -0.056],
+          [0.092, 0.13],
+          [0.083, 0.142],
+          [0.072, 0.158],
+          [0.055, 0.181],
+          [0.035, 0.203],
+        ]) {
+          assert.ok(ankle.z >= h * Math.cos(heel) + d * Math.sin(heel) - 1e-6)
+        }
         if (prior) {
           const last = prior.legs[i]
           assert.ok(ankle.distanceTo(last.ankle) < 0.08)
@@ -76,6 +89,50 @@ test('sprint recovery clears the dirt and support does not overstretch either le
       prior = p
     }
     assert.ok(maxLift > 0.46)
+  }
+})
+
+test('the walk back rolls from heel to toe and transfers weight over the supporting leg', () => {
+  const { run, pose } = runner(plays.find((p) => p.index === 33))
+  const start = 7.367
+  const contact = pose(start)
+  const down = pose(start + 0.066)
+  const pass = pose(start + 0.22)
+  const up = pose(start + 0.265)
+  const push = pose(start + 0.4)
+  const heading = run(start).heading
+  const along = forward(heading)
+  const ahead = (a, b) => a.clone().sub(b).dot(along)
+  const flex = ({ hip, knee, ankle }) => knee.clone().sub(hip).angleTo(ankle.clone().sub(knee))
+  assert.ok(contact.legs[0].heel < -0.14 && push.legs[0].heel > 0.2)
+  assert.ok(flex(down.legs[0]) > flex(contact.legs[0]) + 0.12)
+  assert.ok(pass.legs[0].heel === 0 && pass.legs[1].ankle.z > 0.165)
+  assert.ok(up.pelvis.z > down.pelvis.z + 0.029)
+  assert.ok(pass.legs[0].hip.z > pass.legs[1].hip.z + 0.011)
+  assert.ok(
+    pass.neck
+      .clone()
+      .sub(pass.pelvis)
+      .dot(across(run(start + 0.22).heading)) < -0.03,
+  )
+  // The opposite arm and shoulder reach forward with the leading foot.
+  for (const [p, i] of [
+    [contact, 0],
+    [push, 1],
+  ]) {
+    assert.ok(ahead(p.legs[i].ankle, p.legs[1 - i].ankle) > 0.4)
+    assert.ok(ahead(p.arms[1 - i].hand, p.arms[i].hand) > 0.3)
+    assert.ok(ahead(p.arms[1 - i].shoulder, p.arms[i].shoulder) > 0.038)
+    assert.ok(ahead(p.legs[i].hip, p.legs[1 - i].hip) > 0.01)
+  }
+  // The same heel or toe stud stays put as the ankle moves over it.
+  const flat = pass.legs[0]
+  for (let i = 0; i <= 96; i++) {
+    const leg = pose(start + i / 240).legs[0]
+    const stud = leg.heel < 0 ? -0.056 : 0.13
+    const offset = stud - stud * Math.cos(leg.heel) + 0.092 * Math.sin(leg.heel)
+    const mark = leg.ankle.clone().addScaledVector(forward(leg.toe), -offset)
+    assert.ok(mark.setZ(0.092).distanceTo(flat.ankle) < 0.0001)
   }
 })
 

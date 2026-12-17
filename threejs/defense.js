@@ -1,5 +1,5 @@
 import { catchGrip } from './arms.js'
-import { legTarget } from './legs.js'
+import { legTarget, soleHeight } from './legs.js'
 import { Vector3 as V } from 'three'
 import { ballAt, poseAt } from './tracks.js'
 import {
@@ -226,6 +226,7 @@ function poseFor(play, actor, t, contact, event, base, steps) {
   }
   const set = Math.max(reach, catcher, slide, event?.bag ? plant : 0)
   const moving = (1 - set) * (1 - field) * (1 - throwMove) * run.pace * (1 - shuffle)
+  const balance = run.balance * (actor.fielding ? moving : 1)
   const bob = (run.bob - 0.04 * Math.abs(run.drive)) * moving
   const bend = split?.pivot
     ? 0.088 * ease(dt, -0.46, -0.094) * (1 - ease(release, -0.219, 0.053))
@@ -262,7 +263,7 @@ function poseFor(play, actor, t, contact, event, base, steps) {
     ? pelvis.clone().add(runningTorso(heading, run, style.stature))
     : facing(
         pelvis,
-        run.bank * moving,
+        run.bank * moving + 0.044 * balance,
         0.095 +
           0.104 * run.drive * moving +
           0.085 * pace +
@@ -355,7 +356,7 @@ function poseFor(play, actor, t, contact, event, base, steps) {
       chest,
       side * 0.203 * style.build,
       0,
-      side === throwingSide ? -shoulderLift : shoulderLift,
+      (side === throwingSide ? -shoulderLift : shoulderLift) - side * 0.015 * balance,
     )
   let pocket
   let receiveBack = 0
@@ -397,7 +398,9 @@ function poseFor(play, actor, t, contact, event, base, steps) {
   }
   // On the bag the cleat is fixed. Bend from the hips instead of
   // shortening that stride and sliding the foot off the base.
-  const hipOffset = across(hips).multiplyScalar(0.109 * style.build)
+  const hipOffset = across(hips)
+    .multiplyScalar(0.109 * style.build)
+    .setZ(0.009 * balance * style.build)
   const anchor = split
     ? split.anchor(throwingSide)
     : plant && facing(bag, throwingSide * 0.075, 0.115 * stretch, 0.092)
@@ -569,7 +572,7 @@ function poseFor(play, actor, t, contact, event, base, steps) {
       heel = lerp(heel, print.heel, weight)
       toe = turn(toe, print.toe, weight)
     }
-    ankle.z = Math.max(ankle.z, 0.092 * Math.cos(heel) + 0.178 * Math.sin(heel))
+    ankle.z = Math.max(ankle.z, soleHeight(heel))
     return legTarget(
       hip,
       ankle,
