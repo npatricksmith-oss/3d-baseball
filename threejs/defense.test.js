@@ -1,7 +1,8 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
-import { Vector3 } from 'three'
+import { Line3, Vector3 } from 'three'
+import { profile } from './profiles.js'
 import { fieldingWindow, playerPose } from './defense.js'
 import { swingTiming, swingPose } from './swing.js'
 import { review } from './review.js'
@@ -116,6 +117,65 @@ test('the outfielder loads, plants and opens his fingers through the return', ()
   assert.ok(at(0.08).arms[0].open > 0.9)
   assert.ok(at(0.18).legs[0].ankle.z > 0.37)
   assert.ok(at(0).legs[1].ankle.distanceTo(at(0.065).legs[1].ankle) < 0.01)
+})
+
+test('arms keep their length and clear the face through the catch and transfer', () => {
+  for (const play of plays) {
+    const { timing, events } = review(play)
+    for (const e of events) {
+      const { stature } = profile(e.actor)
+      const end = Math.min(play.duration, (e.throwAt ?? e.at) + 0.36)
+      let prev
+      for (let t = e.at - 0.4; t < end; t += 1 / 120) {
+        const s = playerPose(play, e.actor, t, timing.contact, events, park.base)
+        const head = s.neck.clone().addScaledVector(s.neck.clone().sub(s.pelvis).normalize(), 0.106)
+        head.z += 0.094
+        for (const [j, { shoulder, elbow, hand }] of s.arms.entries()) {
+          for (const end of [shoulder, hand]) {
+            const length = elbow.distanceTo(end) / stature
+            assert.ok(length > 0.32 && length < 0.38)
+          }
+          const near = new Line3(elbow, hand).closestPointToPoint(head, true, new Vector3())
+          assert.ok(near.distanceTo(head) > 0.19)
+          if (prev) assert.ok(elbow.distanceTo(prev.arms[j].elbow) < 22 / 120)
+        }
+        prev = s
+      }
+    }
+  }
+})
+
+test('a waist-high feed stays underhand through release', () => {
+  // Two rounded samples from seed 9, play 28. The double-play feed
+  // leaves the second baseman's hand only 0.38 s after the pickup.
+  const at = 2.325
+  const throwAt = 2.709
+  const actor = {
+    id: 388,
+    fielding: true,
+    throwingSide: 1,
+    track: [
+      [at, [7.385, 35.261, 0]],
+      [throwAt, [5.441, 34.119, 0]],
+    ],
+  }
+  const ball = [
+    [at, [7.2, 35.439, 0.037], [3.24, 0, 0]],
+    [throwAt, [5.608, 34.621, 0.95], [0, 8.9, 0]],
+  ]
+  const event = {
+    actor,
+    at,
+    throwAt,
+    height: ball[0][1][2],
+    point: ballAt(ball, at),
+    facing: new Vector3(-0.185, 0.178, 0),
+    target: new Vector3(-0.394, 0.297, 0.092),
+  }
+  const hand = (dt) => playerPose({ ball }, actor, throwAt + dt, 0.409, event).arms[1].hand
+  assert.ok(hand(-0.09).z < 1.2)
+  assert.ok(hand(0).distanceTo(ballAt(ball, throwAt)) < 1e-6)
+  assert.ok(hand(0.1).z > 1.2)
 })
 
 test('a covering defender plants beside the bag and leaves the lane clear', () => {
