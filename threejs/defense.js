@@ -18,6 +18,7 @@ import {
 import { profile } from './profiles.js'
 import { armDrive, gait, runningArm, runningTorso } from './gait.js'
 import { coveringStance, receivingStance } from './footwork.js'
+import { divingStop, diveStep } from './field-slide.js'
 import { pickupSteps } from './field-steps.js'
 import { delivery } from './delivery.js'
 import { fieldingEvents } from './events.js'
@@ -76,7 +77,9 @@ function phases(event, t) {
   const hang = 0.067 * ease(event?.height ?? 0, 1.54, 2.08)
   const stay = event?.reachOnly || event?.terminal
   const field =
-    ease(dt, -0.4, -0.028) * (stay ? 1 : 1 - ease(dt - hang, 0.025, event?.bag ? 0.272 : 0.33))
+    (event?.diving ? 0 : 1) *
+    ease(dt, -0.4, -0.028) *
+    (stay ? 1 : 1 - ease(dt - hang, 0.025, event?.bag ? 0.272 : 0.33))
   const low = field * (1 - ease(event?.height ?? 1, 0.35, 1.04))
   const high = field * ease(event?.height ?? 1, 1.55, 2.1)
   const reach = event?.reachOnly || (event?.bag && event.stretchDistance > 1.1) ? field : 0
@@ -86,9 +89,12 @@ function phases(event, t) {
     event?.throwAt && (event.actor.id & 127) >= 7 && !event.bag
       ? ease(event.throwAt - event.at, 0.64, 0.823)
       : 0
-  const exchange = stay
-    ? 0
-    : ease(dt - hang, 0.035, 0.24) * (1 - ease(dt, 0.37, 0.72)) * (1 - ease(release, -0.34, -0.13))
+  const exchange =
+    stay || event?.diving
+      ? 0
+      : ease(dt - hang, 0.035, 0.24) *
+        (1 - ease(dt, 0.37, 0.72)) *
+        (1 - ease(release, -0.34, -0.13))
   // A rushed throw must still let the glove reach the pickup first.
   const throwMove =
     ease(release, -0.4 - 0.167 * gather, -0.145 - 0.144 * gather) *
@@ -199,7 +205,8 @@ function poseFor(play, actor, t, contact, event, base, steps) {
     ? headingFor(actor, root, t, event, incoming, outgoing, cover, square)
     : run.heading - (Math.PI / 2) * shuffle
   const facing = (base, x, y, z) => point(base, heading, x, y, z)
-  const beat = -run.swing * pace * (1 - throwMove)
+  const dive = divingStop(event, t, root, heading, throwingSide, style.stature, play.ball)
+  const beat = -run.swing * pace * (1 - throwMove) * (1 - (dive?.weight ?? 0))
   // On a long stretch, stride and lean from the bag with the back foot planted.
   const stretch = reach * ease(event?.stretchDistance ?? 0, 1.1, 2.1)
   // A force needs a planted foot even when the catch needs no stretch.
@@ -326,7 +333,12 @@ function poseFor(play, actor, t, contact, event, base, steps) {
     pelvis.addScaledVector(across(heading), throwingSide * 0.059 * slide)
     neck.addScaledVector(across(heading), throwingSide * 0.055 * slide)
   }
+  if (dive) {
+    neck.lerp(dive.neck, dive.weight)
+    pelvis.lerp(dive.pelvis, dive.weight)
+  }
   const shoulderLift =
+    -0.035 * (dive?.weight ?? 0) +
     0.075 * high +
     0.035 * stretch -
     0.075 * low +
@@ -352,15 +364,14 @@ function poseFor(play, actor, t, contact, event, base, steps) {
       // Many intercepts are recorded at or just behind the player's
       // centre. Set the body behind the web instead of reaching between
       // the knees or letting a chest-high fly disappear into the jersey.
-      if (!event.diving && !event.riseAt) {
+      if (!event.riseAt) {
         const depth = pocket.clone().sub(neck).dot(front)
         const space = event.bag ? 0.34 : 0.365 - 0.132 * low
         receiveBack = clamp(space - depth, 0, 0.61) * field
         neck.addScaledVector(front, -receiveBack)
         pelvis.addScaledVector(front, -(event.bag ? 0.75 : 0.88) * receiveBack)
       }
-      // Solve back from the web. Carry the hips into a dive once the
-      // shoulder can no longer reach by leaning alone.
+      // Carry the hips forward once the shoulder can no longer reach.
       const need = pocket.clone().sub(shoulderAt(-throwingSide))
       const leave = gatherLow * ease(dt, 0.003, 0.15)
       const lean = Math.max(0, need.length() - 0.686 * style.stature) * field * (1 - leave)
@@ -460,7 +471,11 @@ function poseFor(play, actor, t, contact, event, base, steps) {
       const stepOut = glove ? 0.645 + 0.63 * stretch : -0.061
       ankle.lerp(facing(event.bag ?? root, side * 0.115, stepOut, 0.092), reach)
     }
-    if (slide) {
+    const stop = event?.diving && diveStep(event, t, glove, side, hip, pelvis, heading, style)
+    if (stop) {
+      ankle.lerp(stop.ankle, stop.weight)
+      if (glove) ankle.z += 0.058 * Math.sin(Math.PI * stop.weight)
+    } else if (slide && !event?.diving) {
       // Trail the rear shoe behind the hip, toes down. Bringing it
       // underneath a seated pelvis puts the bent knee through the dirt.
       const landing = facing(
@@ -517,7 +532,10 @@ function poseFor(play, actor, t, contact, event, base, steps) {
       (step.heel * running * (1 - stance) * (1 - low) * (1 - throwMove) +
         (glove ? 0 : throwMove * follow * 0.69)) *
       (glove ? 1 : 1 - plant)
-    if (slide) {
+    if (stop) {
+      heel = lerp(heel, stop.heel, stop.weight)
+      toe = turn(toe, stop.toe, stop.weight)
+    } else if (slide && !event?.diving) {
       heel = lerp(heel, glove ? -0.24 : 1.46, slide)
       toe = turn(toe, heading + side * (glove ? 0.28 : -0.14), slide)
     }
@@ -598,11 +616,15 @@ function poseFor(play, actor, t, contact, event, base, steps) {
       const clear = neck.clone().sub(pelvis).cross(across(chest)).normalize()
       hand.addScaledVector(clear, 0.148 * space * pass)
     }
-    if (field || slide) {
+    if (dive) hand.lerp(glove ? dive.web : dive.brace, dive.weight)
+    if (field || slide || dive) {
       const reach = hand
         .clone()
         .sub(shoulder)
-        .clampLength(0, (0.72 - 0.037 * slide * ease(-dt, 0.013, 0.076)) * style.stature)
+        .clampLength(
+          0,
+          (0.72 - (dive ? 0.115 : 0.037 * slide) * ease(-dt, 0.013, 0.076)) * style.stature,
+        )
       hand.copy(shoulder).add(reach)
     }
     if (throwMove) {
@@ -646,11 +668,19 @@ function poseFor(play, actor, t, contact, event, base, steps) {
       ])
       pole.lerp(drive, throwMove)
     }
+    if (dive) pole.lerp(facing(new V(), side * 1.115, -0.438, -0.294), dive.weight)
     // Keep a full forearm even when folding the glove to the chest.
     const axis = hand.clone().sub(shoulder).normalize()
     pole.addScaledVector(axis, -axis.dot(pole)).normalize()
     const open = lerp(0.37 + 0.54 * low, ease(release, -0.016, 0.056), Math.max(hold, throwMove))
     const arm = { shoulder, hand, open, elbow: joint(shoulder, hand, pole, 0.343 * style.stature) }
+    if (dive && !glove) {
+      const brace = dive.weight * (1 - 0.65 * dive.push)
+      arm.open = lerp(arm.open, 0.925, brace)
+      arm.thumbLift = -0.62 * brace
+      arm.roll = (0.72 - 0.71 * ease(neck.z, 0.421, 0.635)) * brace
+      arm.hinge = (0.741 + 0.378 * ease(neck.z, 0.35, 0.586)) * brace
+    }
     if (throwMove && !glove && !flip) {
       arm.ballGrip = throwMove * (1 - ease(release, 0, 0.107))
       arm.thumbLift = 0.214 * ease(release, -0.045, -0.01) * (1 - ease(release, 0, 0.051))

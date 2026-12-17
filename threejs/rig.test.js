@@ -468,3 +468,36 @@ test('field throws brace the front cleat, lead with the elbow and tuck the glove
     }
   }
 })
+
+test('the short diving stop braces an open hand and a knee on the ground', () => {
+  const play = plays.find((p) => p.index === 33)
+  const { timing, events } = review(play)
+  const [e] = events
+  const pose = (t) => playerPose(play, e.actor, t, timing.contact, events, park.base)
+  const g = pose(e.at).gloveArm
+  const world = new Group()
+  const move = playerRig(world, athlete, e.actor, 1, g)
+  const hand = world.getObjectByName(g ? 'Hand_l' : 'Hand_r')
+  const vertex = new Vector3()
+  for (let j = -6; j <= 12; j++) {
+    const t = e.at + j / 60
+    const p = pose(t)
+    move(p, t)
+    world.updateMatrixWorld()
+    let lowest = Infinity
+    for (let i = 0; i < hand.geometry.attributes.position.count; i++) {
+      hand.getVertexPosition(i, vertex)
+      lowest = Math.min(lowest, hand.localToWorld(vertex).z)
+    }
+    assert.ok(lowest >= 0)
+    if (j === 0) {
+      assert.ok(lowest < 0.02)
+      assert.ok(p.arms[1 - g].open > 0.8)
+      assert.ok(p.legs[1 - g].knee.z < 0.105)
+      assert.ok(p.legs[g].ankle.z < 0.11)
+    }
+  }
+  const plant = pose(e.riseAt).legs[g].ankle
+  assert.ok(plant.z < 0.093)
+  assert.ok(plant.distanceTo(pose(e.riseAt + 0.12).legs[g].ankle) < 0.001)
+})

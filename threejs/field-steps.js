@@ -99,7 +99,7 @@ export function pickupSteps(event, t, sample, pivot) {
   const pickup =
     !event.touches?.length && !event.bag && event.height <= 0.45 && !event.diving && !event.riseAt
   if (!pickup && event.throwAt == null) return
-  const start = event.riseAt ?? event.at
+  const start = event.riseAt ? event.riseAt + 0.226 : event.at
   const step = pickup ? 0 : t - Math.min(event.throwAt - 0.662, start + 0.046)
   const weight = pickup
     ? ease(t - event.at, -1.24, -0.91)

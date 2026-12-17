@@ -6,6 +6,8 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { PerspectiveCamera } from 'three'
 import { framing, shotAt } from './camera.js'
+import { solveArm, shoulderCap } from './arms.js'
+import { profile } from './profiles.js'
 import { playerPose } from './defense.js'
 import { fitToBase, forward } from './motion.js'
 import { review } from './review.js'
@@ -85,12 +87,33 @@ test('108 / 12 reaches the diving pickup with the body and keeps both arms in pr
   const [e] = events
   assert.ok(e.diving)
   assert.ok(glove(pose(e, e.at)).hand.distanceTo(e.point) < 0.1)
-  for (let i = -24; i <= 24; i++) {
-    const fielder = pose(e, e.at + i / 60)
-    assert.ok(fielder.neck.distanceTo(fielder.pelvis) < 0.68)
-    for (const { shoulder, hand } of fielder.arms)
-      assert.ok(shoulder.distanceTo(hand) < 0.8)
+  const { stature } = profile(e.actor)
+  const previous = []
+  for (let i = -24; i <= 36; i++) {
+    const p = pose(e, e.at + i / 60)
+    assert.ok(p.neck.distanceTo(p.pelvis) < 0.68)
+    for (const [j, arm] of p.arms.entries()) {
+      const cap = shoulderCap(p, arm)
+      assert.ok(arm.shoulder.distanceTo(arm.hand) < 0.8)
+      solveArm(arm, cap, j ? 1 : -1, stature, j === p.gloveArm ? p.glove : null)
+      const upper = arm.elbow.clone().sub(cap)
+      const lower = arm.wrist.clone().sub(arm.elbow)
+      const bend = upper.angleTo(lower)
+      if (previous[j]) {
+        assert.ok(upper.angleTo(previous[j].upper) < 0.45)
+        assert.ok(Math.abs(bend - previous[j].bend) < 0.46)
+      }
+      previous[j] = { upper, bend }
+      if (i >= 0 && i < 12) {
+        assert.ok(p.legs[j].knee.z > 0.075 && p.legs[j].knee.z < 0.125)
+        assert.ok(p.legs[j].ankle.z > 0.2)
+      }
+    }
   }
+  const stand = pose(e, e.riseAt + 0.115)
+  const plant = stand.legs[stand.gloveArm].ankle
+  assert.ok(plant.z < 0.095)
+  assert.ok(plant.distanceTo(pose(e, e.riseAt + 0.16).legs[stand.gloveArm].ankle) < 0.001)
 })
 
 function visible({ play, events, timing }, index, t) {
