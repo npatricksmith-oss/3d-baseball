@@ -27,6 +27,34 @@ void FBbOffice::Submit(const FString& Op, const FString& Fields)
 	Pending=Async(EAsyncExecution::ThreadPool,[Reader=Source,Json]{return Reader->Command(Json);});
 }
 
+static BbLook::FBbClub LeagueUniform(const Obj& Team, int Side)
+{
+	// Earlier schema-1 libraries supply club names but no uniform. Keep the
+	// default home/road colours unless the whole palette is available.
+	auto C=BbLook::Clubs[Side];
+	C.Place=Str(Team,"city").ToUpper();
+	C.Name=Str(Team,"nickname").ToUpper();
+	C.Chest=Side ? C.Name : C.Place;
+	const Obj* Kit=nullptr;
+	FString Cut;
+	uint32 Primary, Accent, Fabric;
+	if (!Team->TryGetObjectField(TEXT("uniform"),Kit) || !Kit || !Kit->IsValid()
+		|| !(*Kit)->TryGetStringField(TEXT("cut"),Cut) || Cut.IsEmpty()
+		|| !(*Kit)->TryGetNumberField(TEXT("primary"),Primary) || Primary>0xffffff
+		|| !(*Kit)->TryGetNumberField(TEXT("accent"),Accent) || Accent>0xffffff
+		|| !(*Kit)->TryGetNumberField(TEXT("home"),Fabric) || Fabric>0xffffff)
+		return C;
+
+	C.Cut=Cut;
+	C.Cap.Color=C.Socks.Color=Color(Primary);
+	C.Bill.Color=Color(Accent);
+	const FLinearColor Home=Color(Fabric);
+	C.Jersey.Color=Side ? Home : C.Cap.Color;
+	C.Pants.Color=Side ? Home : Color(0xb5bac0);
+	C.Trim=Side ? C.Cap.Color : Home;
+	return C;
+}
+
 void FBbOffice::Watch()
 {
 	auto Started=MakeUnique<FBbSim>();
@@ -48,18 +76,8 @@ void FBbOffice::Watch()
 			{
 				const int Id=Num(G,Side ? "home" : "away");
 				const Obj& Team=Teams[Id];
-				const Obj& Kit=Team->GetObjectField(TEXT("uniform"));
 				auto& C=Started->Uniforms.Sides[Side];
-				C.Place=Str(Team,"city").ToUpper();
-				C.Name=Str(Team,"nickname").ToUpper();
-				C.Chest=Side ? C.Name : C.Place;
-				C.Cut=Str(Kit,"cut");
-				C.Cap.Color=C.Socks.Color=Color(Num(Kit,"primary"));
-				C.Bill.Color=Color(Num(Kit,"accent"));
-				const FLinearColor Home=Color(Num(Kit,"home"));
-				C.Jersey.Color=Side ? Home : C.Cap.Color;
-				C.Pants.Color=Side ? Home : Color(0xb5bac0);
-				C.Trim=Side ? C.Cap.Color : Home;
+				C=LeagueUniform(Team,Side);
 				if (auto* Hud=Cast<ABbHUD>(PC->GetHUD()))
 				{
 					Hud->LeagueAbbr[Side]=Abbr(Id);

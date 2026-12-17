@@ -2716,10 +2716,22 @@ bool ABbDirector::SampleDrawn(const FBbPlay& Play, float T, BbFrame& Out) const
 	return true;
 }
 
-void ABbDirector::CarryFigure(const TArray<FFigureState>& Old, int32 Slot, uint16 Agent)
+const BbPlayer* ABbDirector::FigurePlayer(int32 Slot, uint16 Agent) const
+{
+	if (Slot >= MaxActors && Exits[Slot - MaxActors].Player.IsSet())
+	{
+		return Exits[Slot - MaxActors].Player.GetPtrOrNull();
+	}
+	return Sim ? Sim->Player(Agent) : nullptr;
+}
+
+void ABbDirector::CarryFigure(const TArray<FFigureState>& Old, int32 Slot, uint16 Agent, int32 Walking)
 {
 	FigureState[Slot].ResetTurn();
-	for (int32 J = 0; J < Old.Num(); ++J)
+	// Only take a pose from an exit slot when that specific player rejoins.
+	const int32 First = Walking == INDEX_NONE ? 0 : MaxActors + Walking;
+	const int32 End = Walking == INDEX_NONE ? MaxActors : First + 1;
+	for (int32 J = First; J < End; ++J)
 	{
 		if (Old[J].Agent != Agent)
 		{
@@ -2780,10 +2792,16 @@ bool ABbDirector::StartReset(const FBbPlay& Next)
 			}
 		}
 	}
+	// The live figures dress for Next. Compare both snapshots for continuity,
+	// and keep each departing player's own copy in his exit slot.
 	Sim->ShowLineup(Next);
 	NoteBat(Next, NextBatNote);
-	auto Find = [](const BbFrame& F, uint16 Agent) -> const BbActor*
+	auto Find = [&](const BbFrame& F, uint16 Agent) -> const BbActor*
 	{
+		if (!Next.MatchesPlayer(Agent, Current.Lineup.Find(Agent)))
+		{
+			return nullptr;
+		}
 		for (uint32 I = 0; I < F.n_actors; ++I)
 		{
 			if (F.actors[I].agent == Agent)
@@ -2820,21 +2838,20 @@ bool ABbDirector::StartReset(const FBbPlay& Next)
 		FResetMover M;
 		M.Agent = A.agent;
 		M.To = FVector2D(A.pos[0], A.pos[1]);
-		const int32 Walking = Exits.IndexOfByPredicate([&A](const FExitSlot& X) { return X.bActive && X.Move.Agent == A.agent; });
-		bool bTurns = false;
+		const BbActor* Was = Find(From, A.agent);
+		const int32 Walking = Was ? INDEX_NONE : Exits.IndexOfByPredicate([&](const FExitSlot& X) { return X.Rejoins(Next, A.agent); });
+		const bool bTurns = Was || Walking != INDEX_NONE;
 		// At a change of sides the fielders taking the field jog all the way from their dugout.
 		const bool bTakesField = bSideChange && (A.agent & 0x80) != 0;
-		if (const BbActor* Was = Find(From, A.agent))
+		if (Was)
 		{
 			M.From = FVector2D(Was->pos[0], Was->pos[1]);
-			bTurns = true;
 		}
 		else if (Walking != INDEX_NONE)
 		{
 			// Still on his way off, and in the next pitch after all: he comes back from there.
 			M.From = ExitAt(Exits[Walking].Move);
 			EndExit(Walking, TEXT("rejoined"));
-			bTurns = true;
 		}
 		else
 		{
@@ -2842,6 +2859,12 @@ bool ABbDirector::StartReset(const FBbPlay& Next)
 			// A fielder coming on mid-inning with far to go is picked up already on his way
 			// out; at a change of sides he comes out of the dugout.
 			M.From = (A.agent & 0x80) != 0 ? Dugout(A.agent) : OnDeck(A.agent);
+			if (!bSideChange && (A.agent & 0xFF) == 0x81)
+			{
+				// Start the reliever farther along the dugout so the two pitchers
+				// pass beside each other on the way to and from the mound.
+				M.From += FVector2D((A.agent >> 8) ? 2.0 : -2.0, 2.0);
+			}
 			const double Dist = (M.To - M.From).Size();
 			if (Dist > ResetEnterMaxM && !bTakesField)
 			{
@@ -2869,13 +2892,21 @@ bool ABbDirector::StartReset(const FBbPlay& Next)
 		// Someone already on the field with a real way to go turns toward it before he sets
 		// off; a short move is a shuffle and needs no turn.
 		M.Depart = bTurns && Dist >= ShuffleMaxM ? ResetTurnS : 0.f;
-		M.bFinishLead = ResetLeadLeft > 0.f && !(M.Agent & 0x80) && M.Agent != Current.Info.batter;
+		M.bFinishLead = Was && ResetLeadLeft > 0.f && !(M.Agent & 0x80) && M.Agent != Current.Info.batter;
 		if (M.bFinishLead)
 		{
 			M.Depart += ResetLeadLeft;
 		}
 		Movers.Add(M);
-		CarryFigure(Old, I, A.agent);
+		if (bTurns)
+		{
+			CarryFigure(Old, I, A.agent, Walking);
+		}
+		else
+		{
+			// Even the same figure and agent can now represent a new person.
+			FigureState[I].Agent = 0xFFFF;
+		}
 	}
 	float Longest = 0.f;
 	for (const FResetMover& M : Movers)
@@ -3031,6 +3062,11 @@ float ABbDirector::AddExit(const TArray<FFigureState>& Old, uint16 Agent, const 
 	}
 	Exits[Slot].bActive = true;
 	Exits[Slot].Move = M;
+	Exits[Slot].Player.Reset();
+	if (const BbPlayer* Player = Current.Lineup.Find(Agent))
+	{
+		Exits[Slot].Player = *Player;
+	}
 	CarryFigure(Old, MaxActors + Slot, Agent);
 	return M.Depart - ExitClock + TravelSeconds(Dist, M.SpeedMps, ResetAccelMps2);
 }
@@ -3083,7 +3119,7 @@ void ABbDirector::PurgeExits(const BbFrame& Frame)
 	{
 		for (uint32 I = 0; Exits[X].bActive && I < Frame.n_actors; ++I)
 		{
-			if (Frame.actors[I].agent == Exits[X].Move.Agent)
+			if (Exits[X].Rejoins(Current, Frame.actors[I].agent))
 			{
 				EndExit(X, TEXT("rejoined"));
 			}
@@ -4392,7 +4428,8 @@ void ABbDirector::PoseFigure(int32 Slot, const BbActor& A, const BbFrame& Frame,
 	float ClipTime = 0.f;
 	// The stand-in clips are right-handed. A left-hander's delivery, throw or stance is the
 	// same clip in a mirror: the figure is flipped across his own facing (owner backlog A1).
-	const bool bLefty = Sim && Sim->ThrowsLeft(A.agent);
+	const BbPlayer* Player = FigurePlayer(Slot, A.agent);
+	const bool bLefty = Player && Player->throws == 1;
 	// The coded motions (BbPose.h): the pitcher's delivery and the catcher's crouch. Each
 	// begins in the last moments of the reset (he comes set, the catcher squats), so the
 	// pitch opens on it.
@@ -4726,7 +4763,7 @@ void ABbDirector::PoseFigure(int32 Slot, const BbActor& A, const BbFrame& Frame,
 		{
 			Dressed->PlaceMask(nullptr);
 		}
-		Dressed->Dress(Sim ? Sim->Player(A.agent) : nullptr, A.agent >> 8);
+		Dressed->Dress(Player, A.agent >> 8);
 		Dressed->SetMirror(bMirror);
 		Dressed->SetRole(!bFielder ? (St.Motion == 3 ? EBbRole::Hitter : EBbRole::Batter)
 				: Position == 2 ? EBbRole::Catcher : Position == 3 ? EBbRole::FirstBaseman : EBbRole::Fielder);
@@ -7527,7 +7564,7 @@ void ABbDirector::Tick(float DeltaSeconds)
 				}
 				for (int32 I = 0; I < FigureState.Num() && I < Figures.Num(); ++I)
 				{
-					const BbPlayer* P = FigureState[I].Agent != 0xFFFF && !Figures[I]->IsHidden() ? Sim->Player(FigureState[I].Agent) : nullptr;
+					const BbPlayer* P = FigureState[I].Agent != 0xFFFF && !Figures[I]->IsHidden() ? FigurePlayer(I, FigureState[I].Agent) : nullptr;
 					if (P)
 					{
 						Shown.Add(P->player_id);

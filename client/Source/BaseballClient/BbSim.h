@@ -18,6 +18,12 @@ struct FBbPlay
 	TSharedPtr<TArray<uint8>> Storage;
 	/** League substitutions reuse batting and fielding slots. Keep the people with their pitch. */
 	TMap<uint16, BbPlayer> Lineup;
+	/** A slot alone identifies a player only in games without per-pitch lineups. */
+	bool MatchesPlayer(uint16 Agent, const BbPlayer* Previous) const
+	{
+		const BbPlayer* Now = Lineup.Find(Agent);
+		return Previous && Now ? Previous->player_id == Now->player_id : !Previous && !Now;
+	}
 };
 
 class FBbSim

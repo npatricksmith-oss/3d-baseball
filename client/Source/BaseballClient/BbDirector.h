@@ -686,7 +686,14 @@ private:
 	{
 		bool bActive = false;
 		FResetMover Move; // Depart is on ExitClock
+		// A walk can outlast the pitch and its lineup.
+		TOptional<BbPlayer> Player;
+		bool Rejoins(const FBbPlay& Play, uint16 Agent) const
+		{
+			return bActive && Move.Agent == Agent && Play.MatchesPlayer(Agent, Player.GetPtrOrNull());
+		}
 	};
+	const BbPlayer* FigurePlayer(int32 Slot, uint16 Agent) const;
 	TArray<FExitSlot> Exits;
 	float ExitClock = 0.f;
 	/** Starts the walk off for Agent from From (a steady jog at SideChangeJogMps if bJog);
@@ -697,7 +704,7 @@ private:
 	void EndExit(int32 Index, const TCHAR* Reason);
 	FVector2D ExitAt(const FResetMover& M) const;
 	/** Copies a figure's place, facing and speed from the slot that showed Agent until now. */
-	void CarryFigure(const TArray<FFigureState>& Old, int32 Slot, uint16 Agent);
+	void CarryFigure(const TArray<FFigureState>& Old, int32 Slot, uint16 Agent, int32 Walking = INDEX_NONE);
 	FVector2D Dugout(uint16 Agent) const;
 	/** Index into Movers of whoever returns the ball, or -1 when no ball is thrown back. */
 	int32 ResetThrower = -1;

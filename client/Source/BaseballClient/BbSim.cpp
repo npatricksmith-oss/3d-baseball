@@ -1,7 +1,35 @@
 #include "BbSim.h"
 #include "HAL/PlatformProcess.h"
+#include "Misc/AutomationTest.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogBbSim, Log, All);
+
+#if WITH_DEV_AUTOMATION_TESTS
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBbLineupTest, "Baseball.LeaguePlayback.Substitution",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FBbLineupTest::RunTest(const FString&)
+{
+	for (uint16 Agent : {0x81, 0x103}) // visiting pitcher, home batting slot three
+	{
+		FBbPlay Before, After;
+		TestTrue(TEXT("Exhibitions match by slot"), After.MatchesPlayer(Agent, nullptr));
+		BbPlayer Starter{};
+		Starter.player_id = 17;
+		Before.Lineup.Add(Agent, Starter);
+		After.Lineup.Add(Agent, Starter);
+		const BbPlayer* Outgoing = Before.Lineup.Find(Agent);
+		TestTrue(TEXT("Same player stays"), After.MatchesPlayer(Agent, Outgoing));
+		After.Lineup[Agent].player_id = 18;
+		FBbSim Sim;
+		Sim.ShowLineup(After);
+		TestTrue(TEXT("Live figure uses replacement"), Sim.Player(Agent) && Sim.Player(Agent)->player_id == 18);
+		TestEqual(TEXT("Outgoing player stays in the previous pitch"), Outgoing->player_id, 17u);
+		TestFalse(TEXT("Replacement cannot take over a pose or cancel an exit"), After.MatchesPlayer(Agent, Outgoing));
+	}
+	return true;
+}
+#endif
 
 FBbSim::~FBbSim()
 {

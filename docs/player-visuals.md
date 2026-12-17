@@ -119,7 +119,11 @@ In **Play in 3D**, the home club wears its nickname on a light shirt with matchi
 
 Each club has its own combination of colours and details. The Skyliners wear pinstripes in the blues of sky and steel. Boston pairs lantern gold with burgundy piping. Miami has pink sleeves on the road, and Pittsburgh wears coal black with a furnace-gold accent. The five cuts are pinstripes, piping down the front, contrasting sleeves, a shoulder panel and twin bands across the chest.
 
-The club list in [teams.rs](../sim/crates/bb_league/src/teams.rs) sets each club's main colour, accent, light home fabric (all in sRGB) and cut. The league sends these with the club's name, using its permanent ID so existing saves work. The figures and score graphics use the two clubs in that day's game. Each pitch keeps its own lineup for substitutions and replay. The two exhibition looks below are unchanged.
+The club list in [teams.rs](../sim/crates/bb_league/src/teams.rs) sets each club's main colour, accent, light home fabric (all in sRGB) and cut. The league sends these with the club's name, using its permanent ID so existing saves work. If an older sim library leaves out a uniform or supplies only part of it, the client keeps the club names and uses the default home or road colours for that side.
+
+Each pitch keeps its own lineup for substitutions and replay. Between pitches, the client checks who occupies each slot by player ID. When a pitcher changes mid-inning, the outgoing pitcher keeps his number, build and glove hand all the way to the dugout. The reliever enters separately and takes the mound in his own uniform.
+
+The Unreal automation tests under `Baseball.LeaguePlayback` check missing and incomplete uniform data and substitutions in pitching and batting slots.
 
 ## 5. Proposed by the lead, for the owner to overrule
 
