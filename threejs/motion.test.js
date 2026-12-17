@@ -140,3 +140,35 @@ test('setup waggles clear the helmet while both hands stay on the grip', () => {
     }
   }
 })
+
+test('the windup lifts above the belt and transfers weight before the recovery step', () => {
+  for (const p of plays) {
+    const actor = pitcher(p)
+    const { timing, events } = review(p)
+    const at = (t) => playerPose(p, actor, t, timing.contact, events)
+    const lead = at(0).gloveArm
+    const back = 1 - lead
+    const { stature } = profile(actor)
+    const balance = at(-0.74)
+    if (p.index === 31) assert.ok(balance.legs[lead].knee.z > balance.pelvis.z + 0.085)
+    if (p.index === 9) assert.ok(at(-0.47).legs[lead].knee.z < at(-0.47).pelvis.z - 0.14)
+    const print = at(0.55).legs[back].ankle
+    assert.equal(print.z, 0.092)
+    for (let i = 0; i <= 840; i += 4) {
+      const pose = at(i / 1000)
+      const foot = pose.legs[i < 540 ? lead : back]
+      assert.ok(Math.abs(foot.ankle.z - 0.092) < 1e-6)
+      if (i >= 540) assert.ok(foot.ankle.distanceTo(print) < 1e-6)
+      for (const { elbow, hand, shoulder } of pose.arms) {
+        for (const end of [hand, shoulder]) {
+          const length = elbow.distanceTo(end) / stature
+          assert.ok(length > 0.33 && length < 0.37)
+        }
+      }
+      for (const { hip, knee, ankle } of pose.legs) {
+        assert.ok(hip.distanceTo(knee) > 0.43 * stature)
+        assert.ok(knee.distanceTo(ankle) > 0.43 * stature)
+      }
+    }
+  }
+})

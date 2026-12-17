@@ -24,7 +24,7 @@ export function delivery(play, actor, t, style, pose, weight, available) {
   const drive = ease(t, stretch ? -0.49 : -0.71, -0.015)
   const brace = ease(t, -0.17, 0.046)
   const finish = ease(t, 0, 0.29)
-  const recover = ease(t, 0.32, 0.91)
+  const recover = ease(t, 0.431, 0.941)
   const lift = balance * (1 - stride)
   const coil =
     (rocker ? 0.08 + 0.88 * pivot : stretch ? 1.26 : 1.04) +
@@ -52,15 +52,18 @@ export function delivery(play, actor, t, style, pose, weight, available) {
   )
   const split = stretch ? -0.39 : rocker ? -0.54 : -0.49
   const breakHands = ease(t, split - 0.23, split)
+  // Bring both hands around with the turn into the set. Holding them
+  // directly toward home here would pull the back arm through the ribs.
+  const gathered = home + hand * 0.61 * coil
   const gather = point(
     neck,
-    home,
-    hand * (-0.086 + 0.095 * balance),
-    0.326 - 0.095 * lift,
+    gathered,
+    -0.046 * hand,
+    0.326 - 0.028 * lift,
     (rocker ? -0.52 : -0.386) +
       (rocker ? 0.51 : stretch ? 0.019 : 0.224) * set +
       (stretch ? 0.217 : 0.156) * balance -
-      (rocker ? 0.335 : 0.175) * breakHands,
+      (rocker ? 0.251 : 0.175) * breakHands,
   )
   pose.pelvis.lerp(pelvis, weight)
   pose.neck.lerp(neck, weight)
@@ -84,7 +87,10 @@ export function delivery(play, actor, t, style, pose, weight, available) {
     const back = side === hand
     const leg = pose.legs[i]
     const sweep = ease(t, 0.009, 0.51)
-    const landing = back ? ease(t, 0.36, 0.685) : ease(t, 0.433, 0.903)
+    // The trail foot comes down ahead of the rubber before the lead
+    // foot leaves the dirt. Finish with a short back step to the track.
+    const landing = back ? ease(t, 0.314, 0.536) : ease(t, 0.54, 0.841)
+    const reset = back ? ease(t, 0.845, 1.04) : landing
     const kick = ease(t, -0.022, 0.294) * (1 - landing)
     const heel = back
       ? (0.98 * ease(t, -0.34, -0.02) + 0.34 * kick) * (1 - landing)
@@ -92,37 +98,41 @@ export function delivery(play, actor, t, style, pose, weight, available) {
     const sole = 0.092 * Math.cos(heel) + 0.177 * Math.sin(heel)
     const ankle = back
       ? at(
-          0.147 + 0.29 * sweep,
-          0.143 * drive + 0.179 * brace + 0.36 * sweep,
+          0.147 + 0.29 * sweep - 0.22 * landing,
+          0.143 * drive + 0.179 * brace + 0.36 * sweep - 0.253 * landing,
           sole + (stretch ? 0.696 : rocker ? 0.854 : 0.774) * kick,
         )
       : at(
-          -0.15 + 0.24 * lift - 0.126 * rock - 0.078 * sink,
+          -0.15 + (stretch ? 0.326 : rocker ? 0.415 : 0.378) * lift - 0.126 * rock - 0.078 * sink,
           (stretch ? 0.425 : 0.08) * (1 - balance) -
             0.207 * rock +
-            0.107 * lift +
+            (stretch ? 0.256 : rocker ? 0.372 : 0.308) * lift +
             (stretch ? 1.365 : 1.419) * stride,
           sole +
-            (stretch ? 0.263 : rocker ? 0.617 : 0.508) * lift ** 1.48 +
+            (stretch ? 0.263 : rocker ? 0.567 : 0.465) * lift ** 1.48 +
             0.079 * Math.sin(Math.PI * step) * (1 - balance),
         )
-    const footWeight = (1 - landing) * available
+    const footWeight = (1 - reset) * available
     leg.ankle.lerp(ankle, footWeight)
-    if (!back) leg.ankle.z += 0.17 * Math.sin(landing * Math.PI) * available
+    leg.ankle.z += (back ? 0.077 : 0.162) * Math.sin(reset * Math.PI) * available
     leg.toe = turn(
       leg.toe,
       home + hand * (back ? 0.23 + 1.26 * pivot - 1.29 * drive : 0.75 * lift - 0.092 + 0.38 * sink),
       footWeight,
     )
     leg.heel = lerp(leg.heel, heel, footWeight)
-    leg.hip.copy(pose.pelvis).addScaledVector(across(pose.hips), side * 0.105 * style.build)
-    const knee = forward(leg.toe).addScaledVector(across(leg.toe), side * 0.13)
+    leg.hip
+      .copy(pose.pelvis)
+      .addScaledVector(across(pose.hips), side * (0.109 - 0.004 * weight) * style.build)
+    const knee = forward(leg.toe).addScaledVector(across(leg.toe), side * (0.11 + 0.02 * weight))
     if (back) knee.z = -1.56 * ease(t, 0.078, 0.217) * (1 - recover)
     else knee.lerp(forward(home).addScaledVector(across(home), 0.91 * hand), lift)
-    leg.knee.lerp(joint(leg.hip, leg.ankle, knee, 0.46 * style.stature), weight)
+    // Solve after blending feet. Interpolating from the fielding knee
+    // directly would shorten the thigh as the pitcher returns upright.
+    leg.knee.copy(joint(leg.hip, leg.ankle, knee, (0.45 + 0.01 * weight) * style.stature))
 
     const arm = pose.arms[i]
-    const joined = gather.clone().addScaledVector(across(home), side * 0.049)
+    const joined = gather.clone().addScaledVector(across(gathered), side * 0.046)
     const wrist = back
       ? path(t, [
           [split, joined],
@@ -136,7 +146,8 @@ export function delivery(play, actor, t, style, pose, weight, available) {
           [0.017, at(0.567, 1.973, 1.685)],
           [0.078, at(0.067, 1.984, 1.052)],
           [0.189, at(-0.396, 1.724, 0.724)],
-          [0.328, at(-0.385, 1.343, 0.722)],
+          [0.328, at(-0.385, 1.476, 0.675)],
+          [0.482, at(-0.052, 1.645, 0.684)],
           [0.72, at(0.38, 1.03, 0.93)],
         ])
       : path(t, [
@@ -144,7 +155,8 @@ export function delivery(play, actor, t, style, pose, weight, available) {
           [-0.244, at(-0.235, 1.295, 1.426)],
           [-0.152, at(-0.297, 1.534, 1.413)],
           [0, at(-0.166, 1.534, 1.114)],
-          [0.27, at(-0.41, 1.14, 1.03)],
+          [0.27, at(-0.431, 1.268, 1.132)],
+          [0.49, at(-0.421, 1.538, 1.012)],
           [0.72, at(-0.36, 1.09, 1.01)],
         ])
     const shoulder = neck.clone().addScaledVector(across(chest), side * 0.2 * style.build)
@@ -153,6 +165,7 @@ export function delivery(play, actor, t, style, pose, weight, available) {
     // This never modifies the release anchor, even on a low arm slot.
     const reach = wrist.clone().sub(shoulder)
     shoulder.addScaledVector(reach.clone().normalize(), 0.082 * ease(reach.length(), 0.664, 0.804))
+    const fieldBend = arm.elbow.clone().sub(arm.shoulder.clone().lerp(arm.hand, 0.5)).normalize()
     arm.shoulder.lerp(shoulder, weight)
     arm.hand.lerp(wrist, weight)
     if (back) arm.open = lerp(arm.open, ease(t, -0.012, 0.039), weight)
@@ -167,7 +180,20 @@ export function delivery(play, actor, t, style, pose, weight, available) {
       -0.29 + 1.76 * cocked,
       -1 + 0.98 * cocked + 0.33 * wide,
     )
-    arm.elbow.lerp(joint(arm.shoulder, arm.hand, pole, 0.35 * style.stature), weight)
+    pole.lerp(
+      across(chest)
+        .multiplyScalar(side * 0.73)
+        .addScaledVector(forward(chest), 0.13)
+        .setZ(-1),
+      1 - ease(t, split - 0.084, split + 0.112),
+    )
+    // The glove passes near the shoulder in recovery. Keep the bend
+    // normal to the arm here so the forearm does not shorten as it folds.
+    const axis = arm.hand.clone().sub(arm.shoulder).normalize()
+    if (!back) pole.lerp(point(new V(), home, side * 0.9, -1.09, -0.95), ease(t, 0.26, 0.59))
+    pole.lerp(fieldBend, 1 - weight)
+    pole.addScaledVector(axis, -pole.dot(axis)).normalize()
+    arm.elbow.copy(joint(arm.shoulder, arm.hand, pole, (0.343 + 0.007 * weight) * style.stature))
   }
   return pose
 }
