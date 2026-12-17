@@ -13,6 +13,7 @@ pub mod population;
 pub mod roster;
 pub mod spec;
 pub mod steal;
+pub mod running_game;
 pub mod timeline;
 pub mod umpire;
 pub mod weather;

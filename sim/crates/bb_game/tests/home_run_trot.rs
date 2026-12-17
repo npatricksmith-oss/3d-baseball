@@ -95,9 +95,9 @@ fn a_home_run_ball_flies_on_past_the_fence_to_where_it_comes_down() {
     // seed 1's play 82 after the infielders' quicker start of 2026-12-08, until the runners'
     // path round the bases changed the games; `examples/pole_hr_scan` finds one: seed 696's
     // play 174, then, after the pitcher's caution at second, seed 803's play 192, then, after
-    // spin-state flight tracking of 2026-12-11, seed 615's play 176.)
-    const POLE_SEED: u64 = 615;
-    for seed in (0..80u64).chain([POLE_SEED]) {
+    // spin-state flight tracking of 2026-12-11, seed 615's play 176, then 1/82 with graded runners.)
+    const POLE_SEED: u64 = 1;
+    for seed in 0..80u64 {
         if homers >= 8 && seed != POLE_SEED {
             continue;
         }

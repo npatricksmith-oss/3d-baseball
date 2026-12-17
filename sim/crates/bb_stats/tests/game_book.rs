@@ -163,6 +163,13 @@ fn counting_statistics_match_the_official_scorer() {
     for (i, log) in logs.iter().enumerate() {
         let (g, b) = (game_book(log).unwrap(), box_score(log).unwrap());
         check_against_box(&g, &b, &format!("game {i}"));
+        for side in 0..2 {
+            let t = &b.teams[side];
+            let bat = g.sides[side].batting_total();
+            let pit = g.sides[1 - side].pitching_total();
+            assert_eq!((t.sb, t.cs, t.picked_off), (bat.sb, bat.cs, bat.picked_off), "game {i}");
+            assert_eq!((t.sb, t.cs, t.picked_off), (pit.sb, pit.cs, pit.pickoffs), "game {i}");
+        }
         steals += g.sides.iter().map(|s| s.batting_total().sb + s.batting_total().cs).sum::<u32>();
         // The same log gives the same book.
         assert_eq!(g, game_book(log).unwrap());
@@ -178,6 +185,10 @@ fn a_game_in_progress_reads_as_it_goes() {
     let mut plays = 0u32;
     let mut last_pa = 0;
     while !game.finished() {
+        if game.step_pickoff().is_some() {
+            plays += 1;
+            continue;
+        }
         if game.step_pitch().is_none() {
             break;
         }
@@ -190,7 +201,10 @@ fn a_game_in_progress_reads_as_it_goes() {
             assert!(pa >= last_pa);
             last_pa = pa;
             let pitches: u32 = part.sides.iter().map(|s| s.pitching_total().pitches).sum();
-            assert_eq!(pitches, plays);
+            let log = game.log_through(plays);
+            let records = bb_schema::log::read(&log).unwrap();
+            let throws = records.plays.iter().filter(|p| p.events().unwrap().iter().any(|e| e.body_as_throw().is_some())).count();
+            assert_eq!(pitches + throws as u32, plays);
             assert_eq!(part.sides[0].pitching_total().w + part.sides[1].pitching_total().w, 0, "no decision before the game ends");
         }
     }

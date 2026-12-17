@@ -96,6 +96,8 @@ pub enum PlayState {
 /// ball (`TagContact`), and stays when he touches the base he left.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct StealPlay {
+    /// No stolen base credit on a double steal if a teammate was caught.
+    pub caught: bool,
     /// The runner from each base (index = base − 1) still running.
     pub runners: [Option<AgentId>; 3],
     /// The pitch ended the plate appearance (a strikeout); the next one starts when the steal

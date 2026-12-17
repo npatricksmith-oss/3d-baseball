@@ -433,6 +433,9 @@ pub fn choose_lead(s: &LeadSituation) -> LeadSize {
     if s.speed_mps < LEAGUE_TOP_SPEED_MPS - SLOW_RUNNER_MPS {
         steps -= 1;
     }
+    if s.pickoff_belief < -STRONG_HOLD || s.speed_mps > LEAGUE_TOP_SPEED_MPS + SLOW_RUNNER_MPS {
+        steps += 1;
+    }
     if s.pickoff_belief > STRONG_HOLD {
         steps -= 1;
     }

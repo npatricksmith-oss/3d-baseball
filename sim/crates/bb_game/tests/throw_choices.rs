@@ -149,7 +149,13 @@ fn replay_with(text: &str, params: bb_agents::throwing::ChoiceParams) -> (LiveOu
         seed,
         play: v["play"].as_u64().unwrap() as u32,
         record: true,
-        runner_start: Default::default(),
+        // Freeze the first baseman alongside the outfield below. At the
+        // original depth he can reach 13/140 and take a lead force.
+        runner_start: bb_game::live::RunnerStartParams {
+            first_baseman: (st.bases[1].is_some() || st.outs == 2).then(||
+                bb_game::play::home_positions_for(if v["bats"] == "R" { Hand::Right } else { Hand::Left }, false, false, st.outs)[2]),
+            ..Default::default()
+        },
         tag_up: Default::default(), advance: Default::default(), of_home: Some(old_of_spots()),
     };
     let (out, choices) = capture(|| simulate_live(&inp, &mut st));

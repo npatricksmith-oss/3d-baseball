@@ -179,6 +179,9 @@ pub fn box_text(g: &GameBook, b: &bb_stats::BoxScore) -> String {
         let _ = writeln!(out, "\n{} batting\n{:<24}{:>4}{:>3}{:>3}{:>4}{:>4}{:>4}{:>4}{:>4}{:>4}{:>4}{:>4}{:>5}", name(side), "", "AB", "R", "H", "2B", "3B", "HR", "RBI", "BB", "SO", "SB", "CS", "Pit");
         let row = |label: String, l: &BatLine| format!("{:<24}{:>4}{:>3}{:>3}{:>4}{:>4}{:>4}{:>4}{:>4}{:>4}{:>4}{:>4}{:>5}", label, l.ab, l.r, l.h, l.d2, l.d3, l.hr, l.rbi, l.bb, l.k, l.sb, l.cs, l.pitches);
         for x in &g.sides[side].batters {
+            if x.lines[0].picked_off > 0 {
+                let _ = writeln!(out, "{} picked off {} time(s)", x.who.name, x.lines[0].picked_off);
+            }
             let _ = writeln!(out, "{}", row(format!("{} {} {}", x.who.batting_order, if x.who.family.is_empty() { &x.who.name } else { &x.who.family }, x.who.position_code()), &x.lines[0]));
         }
         let _ = writeln!(out, "{}", row("Totals".to_string(), &g.sides[side].batting_total()));

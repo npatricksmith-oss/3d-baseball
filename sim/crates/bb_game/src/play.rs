@@ -378,7 +378,7 @@ fn polar_m(d_ft: f64, deg: f64) -> Vec3 {
 /// Pre-pitch positions indexed by position number − 1 (P, C, 1B, 2B, 3B, SS, LF, CF, RF)
 /// for batter plate side `bats` and base-out state `(runner_on_first, runner_on_second, outs)`
 /// (agent-models §5.9).
-pub fn home_positions_for(bats: bb_observe::Hand, runner_on_first: bool, runner_on_second: bool, outs: u8) -> [Vec3; 9] {
+pub fn home_positions_for(bats: bb_observe::Hand, runner_on_first: bool, _runner_on_second: bool, outs: u8) -> [Vec3; 9] {
     let align = if runner_on_first && outs < 2 {
         InfieldAlignment::DoublePlay
     } else {
@@ -392,8 +392,8 @@ pub fn home_positions_for(bats: bb_observe::Hand, runner_on_first: bool, runner_
         InfieldAlignment::Standard => std,
         InfieldAlignment::DoublePlay => dp,
     };
-    if align == InfieldAlignment::DoublePlay && runner_on_second {
-        inf[0] = std[0];
+    if runner_on_first {
+        inf[0] = dp[0];
     }
     let of = match bats {
         bb_observe::Hand::Right => SAVANT_OUTFIELD_RHB,
@@ -677,20 +677,20 @@ mod attr_tests {
             let dp_r12 = home_positions_for(bats, true, true, 1);
             let r2_only = home_positions_for(bats, false, true, 1);
             assert_eq!(dp_0, dp_1);
-            assert_eq!(two_out, std_p, "two outs reverts to standard depth");
+            assert_eq!(two_out[2], dp_0[2]);
+            assert_eq!(two_out[3..], std_p[3..]);
             assert_eq!(r2_only, std_p, "runner on second alone uses standard depth");
             for (i, wx, wy) in want {
                 assert!((dp_0[i].x - wx).abs() < 1e-3 && (dp_0[i].y - wy).abs() < 1e-3,
                     "{bats:?} DP pos {i}: ({:.4}, {:.4}), want ({wx:.4}, {wy:.4})", dp_0[i].x, dp_0[i].y);
                 assert!(dp_0[i].norm() < std_want_d[i - 2].0 * 0.3048, "infielder {i} plays shallower at DP depth");
             }
-            // With 2nd occupied alongside 1st (1st&2nd / loaded), 1B stays at Standard behind
-            // the runner while 2B/3B/SS keep DP depth.
-            assert_eq!(dp_r12[2], std_p[2]);
+            // First holds through the set even with another runner ahead.
+            assert_eq!(dp_r12[2], dp_0[2]);
             for i in [3, 4, 5] {
                 assert_eq!(dp_r12[i], dp_1[i]);
             }
-            // 1B holds near 1B bag (~1.9–2.2 m vs ~11 m standard) only when 2B is empty.
+            // 1B holds near 1B bag (~1.9–2.2 m vs ~11 m standard) with a runner on first.
             assert!((dp_0[2] - bag1).norm() < 2.3);
             assert!((std_p[2] - bag1).norm() > 10.5);
         }

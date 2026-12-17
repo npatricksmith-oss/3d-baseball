@@ -167,6 +167,8 @@ pub fn seed_extras(
             },
             run_speed: bb_agents::running::LEAGUE_TOP_SPEED_MPS,
             run_tau: bb_agents::running::LEAGUE_TAU_S,
+            delivery_s: 0.98,
+            jump_read_s: 0.15,
             stamina: 0.0,
             load: Default::default(),
             who: who.clone(),
@@ -272,6 +274,8 @@ pub(crate) fn seed_nine(
             fielder: fattrs[i],
             run_speed: bb_agents::running::LEAGUE_TOP_SPEED_MPS,
             run_tau: bb_agents::running::LEAGUE_TAU_S,
+            delivery_s: 0.98,
+            jump_read_s: 0.15,
             stamina: if i == 0 { STAMINA_STARTER } else { 0.0 },
             load: Default::default(),
             who: who.clone(),
@@ -443,12 +447,12 @@ impl Game {
     }
 
     /// After a pitch by `fside`'s pitcher: his effort and his line, from the rules events.
-    pub(crate) fn pitcher_worked(&mut self, fside: usize, v_rel: f64, events: &[Event]) {
+    pub(crate) fn pitcher_worked(&mut self, fside: usize, v_rel: Option<f64>, events: &[Event]) {
         let staff = &mut self.staffs[fside];
-        let e = effort(v_rel, staff.arm.v_max);
+        let e = v_rel.map_or(0.3, |v| effort(v, staff.arm.v_max));
         staff.arm.effort += e;
         let w = staff.work.last_mut().expect("a pitcher");
-        w.pitches += 1;
+        w.pitches += u32::from(v_rel.is_some());
         w.effort += e;
         for ev in events {
             match ev {

@@ -475,6 +475,10 @@ pub fn game_book_with_options(bytes: &[u8], options: ScorerOptions) -> Result<Ga
                 _ => {}
             }
         }
+        // A standalone pitcher throw is a pickoff play, even when the
+        // runner gets back. There is no PitchResult to charge a pitch.
+        let pickoff = p.pitcher.is_none() && events.iter().filter_map(|e| e.body_as_throw()).any(|x| x.thrower() & 0xff == 0x81);
+        if pickoff { p.pitcher = events.iter().find_map(|e| e.body_as_throw()).map(|t| t.thrower()); }
         // The side in the field for this record, and its pitcher. (The first record of a game
         // has its half-inning's start after the pitch's facts.)
         // Substitutions come first in a record: the pitch is the new pitcher's, the new batter's
@@ -610,7 +614,14 @@ pub fn game_book_with_options(bytes: &[u8], options: ScorerOptions) -> Result<Ga
                     }
                     // A runner tagged out on a pitch that was not put in play: caught stealing.
                     let is_batter = pa_of_play.is_some_and(|c| c.batter == o.runner());
-                    if !is_batter && !p.in_play && o.kind() == ev::OutKind::Tag {
+                    if pickoff {
+                        if let Some((s, i)) = r.by_agent.get(&o.runner()).copied() {
+                            r.book.sides[s].batters[i].lines[0].picked_off += 1;
+                        }
+                        if let Some((s, i)) = pitcher {
+                            r.book.sides[s].pitchers[i].lines[0].pickoffs += 1;
+                        }
+                    } else if !is_batter && !p.in_play && o.kind() == ev::OutKind::Tag {
                         caught += 1;
                         if let Some((s, i)) = r.by_agent.get(&o.runner()).copied() {
                             r.book.sides[s].batters[i].lines[0].cs += 1;

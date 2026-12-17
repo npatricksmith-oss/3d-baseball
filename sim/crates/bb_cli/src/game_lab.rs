@@ -147,8 +147,17 @@ pub fn games(a: GamesArgs) {
     });
     let n = rs.len() as f64;
     let sum = |f: &dyn Fn(&GameResult) -> f64| rs.iter().map(f).sum::<f64>();
+    let sb = sum(&|r| r.events.iter().filter(|e| matches!(e, bb_rules::Event::RunnerAdvanced { cause: bb_rules::AdvanceCause::Steal, .. })).count() as f64);
+    let cs = sum(&|r| r.steals.iter().filter(|(_, s)| !s.safe).count() as f64);
+    let picks = sum(&|r| r.pickoffs.iter().filter(|p| !p.safe).count() as f64);
+    let second: Vec<_> = rs.iter().flat_map(|r| &r.steals).filter(|(_, s)| s.from == 1).collect();
+    let races = second.len().max(1) as f64;
+    println!("SB {sb} CS {cs}, attempts/game {:.3}, safe {:.1}%, throws over/game {:.3}, pickoffs {picks} ({:.3}/game)",
+        (sb + cs)/n, 100.0*sb/(sb+cs).max(1.0), sum(&|r| r.pickoffs.len() as f64)/n, picks/n);
+    println!("throws to second {}, mean pop {:.3} s, runner first step to bag {:.3} s",
+        second.len(), second.iter().map(|(_,s)| s.pop_s).sum::<f64>()/races, second.iter().map(|(_,s)| s.t_touch-s.t_start).sum::<f64>()/races);
     let pa = sum(&|r| r.pa as f64);
-    println!("{} games, average players with drawn BatSpeed{}, interim M3 knobs, reference park 330/400/330", rs.len(), match (a.anticipation, a.no_jump) { (_, true) => " (no jumps)".to_string(), (Some(g), _) => format!(" (Anticipation {g})"), _ => String::new() });
+    println!("{} games, drawn bat speed and running abilities{}, interim M3 knobs, reference park 330/400/330", rs.len(), match (a.anticipation, a.no_jump) { (_, true) => " (no jumps)".to_string(), (Some(g), _) => format!(" (Anticipation {g})"), _ => String::new() });
     println!("runs/team-game {:.2}", sum(&|r| (r.runs[0] + r.runs[1]) as f64) / (2.0 * n));
     println!("PA/team-game {:.1}, pitches/game {:.0}", pa / (2.0 * n), sum(&|r| r.pitches as f64) / n);
     println!(
@@ -211,7 +220,10 @@ pub fn games(a: GamesArgs) {
         sum(&|r| r.out_of_play.thrown as f64) / n
     );
     let mut w: std::collections::BTreeMap<&str, usize> = Default::default();
-    for r in &rs {
+    for (seed, r) in seeds.iter().zip(&rs) {
+        if !r.warnings.is_empty() {
+            eprintln!("seed {seed} warnings: {:?}", r.warnings);
+        }
         for x in &r.warnings {
             *w.entry(x).or_default() += 1;
         }

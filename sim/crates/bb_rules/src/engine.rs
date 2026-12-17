@@ -477,7 +477,7 @@ fn judge_pitch(st: &mut RulesState, p: PitchState, ev: &mut Vec<Event>) {
     let mut sp = StealPlay::default();
     for i in 0..3 {
         let forced = st.bases[..=i].iter().all(|b| b.is_some());
-        if p.left[i] && call != PitchCall::Foul && !(award && forced) {
+        if p.left[i] && !matches!(call, PitchCall::Foul | PitchCall::HitByPitch) && !(award && forced) {
             sp.runners[i] = st.bases[i];
         }
     }
@@ -500,7 +500,7 @@ fn steal_touch(st: &mut RulesState, agent: AgentId, base: Base, ev: &mut Vec<Eve
         // orchestrator sends the lead runner's touch first).
         sp.runners[i] = None;
         st.bases[i] = None;
-        ev.push(Event::RunnerAdvanced { runner: agent, from, to: base, cause: AdvanceCause::Steal });
+        ev.push(Event::RunnerAdvanced { runner: agent, from, to: base, cause: if sp.caught { AdvanceCause::OnPlay } else { AdvanceCause::Steal } });
         if base == 4 {
             score_run(st, agent, ev);
         } else {
@@ -518,6 +518,7 @@ fn steal_tag(st: &mut RulesState, runner: AgentId, ev: &mut Vec<Event>) {
     let PlayState::Steal(sp) = &mut st.play else { return };
     let Some(i) = sp.runners.iter().position(|r| *r == Some(runner)) else { return };
     sp.runners[i] = None;
+    sp.caught = true;
     st.bases[i] = None;
     st.outs += 1;
     ev.push(Event::RunnerOut { runner, base: i as Base + 2, kind: OutKind::Tag });
@@ -540,6 +541,28 @@ fn steal_settle(st: &mut RulesState, ev: &mut Vec<Event>) {
     } else if sp.pa_over {
         start_pa(st, ev);
     }
+}
+
+/// A throw over before a pitch. A tie belongs to the runner. An out
+/// ends neither the batter's turn nor his place in the order.
+pub fn pickoff(st: &mut RulesState, runner: AgentId, base: Base, touch: f64, tag: f64) -> Vec<Event> {
+    let mut events = Vec::new();
+    if st.status == Status::InProgress && st.play == PlayState::Dead
+        && (1..=3).contains(&base) && st.bases[base as usize - 1] == Some(runner)
+        && tag < touch
+    {
+        st.bases[base as usize - 1] = None;
+        st.outs += 1;
+        events.push(Event::RunnerOut { runner, base, kind: OutKind::Tag });
+        if st.outs == 3 {
+            let fielding = 1 - st.half.batting();
+            end_half(st, None, &mut events);
+            if let Some(l) = st.lineups.as_mut() {
+                l.observe(fielding, false, &events);
+            }
+        }
+    }
+    events
 }
 
 fn start_half(st: &mut RulesState, ev: &mut Vec<Event>) {

@@ -43,6 +43,9 @@ pub struct PlayerSpec {
     /// His top running speed on the bases, m/s, and the time constant of his acceleration, s.
     pub run_speed: f64,
     pub run_tau: f64,
+    /// Stretch delivery and time to recognize a move, seconds (agent-models §10).
+    pub delivery_s: f64,
+    pub jump_read_s: f64,
     /// His effort budget on the mound, pitch-equivalents (agent-models §2.5, §10; 0 for a
     /// hitter, who then tires at once if he ever pitches).
     pub stamina: f64,
@@ -234,6 +237,8 @@ pub fn average_spec(seed: u64) -> GameSpec {
                     fielder: FielderAttrs { throws: who.throws, ..FielderAttrs::average(i) },
                     run_speed: bb_agents::running::LEAGUE_TOP_SPEED_MPS,
                     run_tau: bb_agents::running::LEAGUE_TAU_S,
+                    delivery_s: 0.98,
+                    jump_read_s: 0.15,
                     stamina: if i == 0 { bb_agents::fatigue::STAMINA_STARTER } else { 0.0 },
                     load: Default::default(),
                     who,

@@ -12,6 +12,9 @@ use bb_schema::log::{self, LogError};
 /// Per-team batting line derived from the log.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct TeamLine {
+    pub sb: u32,
+    pub cs: u32,
+    pub picked_off: u32,
     pub runs: u32,
     pub pa: u32,
     pub ab: u32,
@@ -40,6 +43,9 @@ pub struct TeamLine {
 /// §2.4). Batting statistics are derived by the log-backed scorer (rules-spec §10).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct BatterLine {
+    pub sb: u32,
+    pub cs: u32,
+    pub picked_off: u32,
     /// The id he bats and runs under.
     pub agent: u16,
     /// His league id (data-formats §2.1), from the roster; 0 if the log gave none.
@@ -89,6 +95,9 @@ impl BatterLine {
 /// from the events while he was on the mound (rules-spec §10.6–§10.7).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct PitcherLine {
+    pub sb: u32,
+    pub cs: u32,
+    pub pickoffs: u32,
     /// The id he fields under (the event's `pitcher`).
     pub agent: u16,
     /// His league id (data-formats §2.1), from the roster; 0 if the log gave none.
@@ -289,6 +298,8 @@ pub fn box_score_with_options(bytes: &[u8], options: scorer::ScorerOptions) -> R
     };
     for play in &v.plays {
         let Some(events) = play.events() else { continue };
+        let pickoff = events.iter().all(|e| e.body_as_pitch_released().is_none())
+            && events.iter().filter_map(|e| e.body_as_throw()).any(|t| t.thrower() & 0xff == 0x81);
         for e in events.iter() {
             match e.body_type() {
                 EventBody::HalfInningStarted => {
@@ -361,6 +372,21 @@ pub fn box_score_with_options(bytes: &[u8], options: scorer::ScorerOptions) -> R
                         }
                     }
                 }
+                EventBody::StolenBaseAttempt => {
+                    let attempt = e.body_as_stolen_base_attempt().unwrap();
+                    let runner = attempt.runner();
+                    let sb = u32::from(attempt.success());
+                    b.teams[side].sb += sb;
+                    b.teams[side].cs += 1 - sb;
+                    if let Some(l) = b.batting[side].iter_mut().rev().find(|l| l.agent == runner) {
+                        l.sb += sb;
+                        l.cs += 1 - sb;
+                    }
+                    if let Some(l) = b.pitching[1 - side].last_mut() {
+                        l.sb += sb;
+                        l.cs += 1 - sb;
+                    }
+                }
                 EventBody::PitchReleased => {
                     b.teams[side].pitches_seen += 1;
                     let pitcher = e.body_as_pitch_released().unwrap().pitcher();
@@ -427,6 +453,14 @@ pub fn box_score_with_options(bytes: &[u8], options: scorer::ScorerOptions) -> R
                     if (1..=3).contains(&a.to_base()) { runners.insert(a.runner()); }
                 }
                 EventBody::RunnerOut => {
+                    if pickoff {
+                        let runner = e.body_as_runner_out().unwrap().runner();
+                        b.teams[side].picked_off += 1;
+                        if let Some(l) = b.batting[side].iter_mut().rev().find(|l| l.agent == runner) {
+                            l.picked_off += 1;
+                        }
+                        if let Some(l) = b.pitching[1 - side].last_mut() { l.pickoffs += 1; }
+                    }
                     outs_in_half += 1;
                     runners.remove(&e.body_as_runner_out().unwrap().runner());
                     if let Some(x) = b.outs_by_half.last_mut() {

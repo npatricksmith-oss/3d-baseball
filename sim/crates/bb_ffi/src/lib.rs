@@ -62,7 +62,7 @@ pub unsafe extern "C" fn bb_game_weather(g: *const BbGame, out: *mut BbWeather) 
     1
 }
 
-/// Advance one pitch. On success writes a `PlayTimeline` blob (`BBTL`) and returns 1;
+/// Advance one play (pitch or pickoff). On success writes a `PlayTimeline` blob (`BBTL`) and returns 1;
 /// returns 0 when the game is over and −1 on a null argument.
 ///
 /// # Safety
@@ -74,6 +74,14 @@ pub unsafe extern "C" fn bb_game_advance(g: *mut BbGame, out_blob: *mut *mut u8,
     }
     let g = unsafe { &mut *g };
     let Some(game) = g.game.as_mut() else { return 0 };
+    if let Some(pick) = game.step_pickoff() {
+        let bytes = bb_game::timeline::encode_pickoff(&pick, &game.st).into_boxed_slice();
+        unsafe {
+            *out_len = bytes.len();
+            *out_blob = Box::into_raw(bytes) as *mut u8;
+        }
+        return 1;
+    }
     match game.step_pitch() {
         Some(step) => {
             let bytes = bb_game::timeline::encode(&step, &game.st, &game.rosters).into_boxed_slice();
@@ -762,7 +770,7 @@ fn sat16(x: u32) -> u16 {
 /// The box score of the game so far: batting lines (name, position, AB, R, H, RBI, BB, K,
 /// the extra-base hits and sacrifice flies), team totals with runners left on, and the
 /// linescore with runs and hits by inning. Fills `out` and returns 1; 0 if the log cannot be
-/// read; −1 on a null argument. `through_plays` counts the pitches to include (the play
+/// read; −1 on a null argument. `through_plays` includes pitches and throw-overs (the play
 /// index of a timeline is the number of pitches before it): a client a pitch behind the sim
 /// asks for the pitches it has shown, and `u32::MAX` asks for all so far. It costs one pass over the log, so ask when it is shown, not
 /// every frame.
@@ -1139,12 +1147,13 @@ mod tests {
         // every swing-take pair (review P3-5): bit-for-bit identical bat frames up to
         // `min(t_decide_swing, t_decide_take)`.
         // Keyed by the player and his batting id (a pinch hitter bats under the id of the man he
-        // replaced, rules-spec §9): `player << 16 | id`.
+        // replaced, rules-spec §9): compare switch hitters separately from each side.
         let mut all_swings: std::collections::BTreeMap<u64, Vec<(Vec<u8>, f32)>> = std::collections::BTreeMap::new();
         let mut all_takes: std::collections::BTreeMap<u64, Vec<(Vec<u8>, f32)>> = std::collections::BTreeMap::new();
         loop {
             // A forced runner with two out and a full count goes with the pitch (agent-models
             // §6.1): his run is not a shuffle, so the shuffle's bound below is not his.
+            while game.step_pickoff().is_some() {}
             let going = game.pitch_moves();
             let runners_going: Vec<u16> = game.st.bases.iter().enumerate().filter(|(i, b)| b.is_some() && going[i + 1] == bb_agents::running::OnThePitch::Go).map(|(_, b)| b.unwrap()).collect();
             let Some(step) = game.step_pitch() else { break };
@@ -1177,10 +1186,10 @@ mod tests {
             if let Some(sw) = &rec.swing {
                 swings += 1;
                 loads += (sw.t_start() - rec.t_decide < bb_agents::batter::Perception::default().latency) as u32;
-                all_swings.entry((game.rosters.player(step.batter).map_or(0, |p| p.player_id) as u64) << 16 | step.batter as u64).or_default().push((bytes.clone(), t_decide));
+                all_swings.entry((step.viz.batter_attrs.as_ref().unwrap().bats as u64) << 48 | (game.rosters.player(step.batter).map_or(0, |p| p.player_id) as u64) << 16 | step.batter as u64).or_default().push((bytes.clone(), t_decide));
             } else {
                 takes += 1;
-                all_takes.entry((game.rosters.player(step.batter).map_or(0, |p| p.player_id) as u64) << 16 | step.batter as u64).or_default().push((bytes.clone(), t_decide));
+                all_takes.entry((step.viz.batter_attrs.as_ref().unwrap().bats as u64) << 48 | (game.rosters.player(step.batter).map_or(0, |p| p.player_id) as u64) << 16 | step.batter as u64).or_default().push((bytes.clone(), t_decide));
             }
             // A line that ends a plate appearance starts with the batter's name.
             if text.split_once(": ").is_some_and(|x| x.1.starts_with("Walk")) {
@@ -1289,6 +1298,13 @@ mod tests {
                 assert_eq!(bb_timeline_sample(p, len, 0.0, &mut f0), 1);
                 assert_eq!(bb_timeline_sample(p, len, 0.35, &mut f1), 1);
                 assert_eq!(bb_timeline_sample(p, len, info.duration_s, &mut fe), 1);
+            }
+            if info.pitch_type == 0 {
+                assert!(text.starts_with("Throw to "));
+                assert_eq!(f0.has_bat, 0);
+                assert!(f0.n_actors >= 11);
+                unsafe { bb_blob_free(p, len) };
+                continue;
             }
             // Release: 15–18 m from the plate, 1–2.5 m up. A third of a second later the
             // ball is most of the way home.
@@ -1528,6 +1544,10 @@ mod tests {
             let mut info = BbPlayInfo::default();
             assert_eq!(unsafe { bb_timeline_info(blob, len, &mut info) }, 1);
             unsafe { bb_blob_free(blob, len) };
+            if info.pitch_type == 0 {
+                assert_eq!(info.pitch_call, 0, "a throw over has no pitch call");
+                continue;
+            }
             assert!((1..=7).contains(&info.pitch_call), "every pitch has a call");
             assert!((0.35..0.75).contains(&info.zone_bottom_m) && (0.85..1.30).contains(&info.zone_top_m), "{} {}", info.zone_bottom_m, info.zone_top_m);
             assert!((info.zone_half_width_m as f64 - 8.5 * 0.0254).abs() < 1e-6);
@@ -1563,10 +1583,10 @@ mod tests {
             let mut info = BbPlayInfo::default();
             assert_eq!(unsafe { bb_timeline_info(blob, len, &mut info) }, 1);
             unsafe { bb_blob_free(blob, len) };
-            types.push(info.pitch_type);
+            if info.pitch_type != 0 { types.push(info.pitch_type); }
             // The view is after the pitch; a pitch that ends a half shows the next half, so
             // the fielding side is read from the log below, not from here.
-            let n = types.len() as u32;
+            let n = info.play_index + 1;
             if n % 37 == 0 || n < 3 {
                 let mut b: BbBoxScore = unsafe { std::mem::zeroed() };
                 assert_eq!(unsafe { bb_game_box_score(g, n, &mut b) }, 1);
@@ -1578,7 +1598,7 @@ mod tests {
                     }
                 }
                 let total: u32 = (0..2).map(|s| (0..b.n_pitchers[s] as usize).map(|i| b.pitchers[s][i].pitches as u32).sum::<u32>()).sum();
-                assert_eq!(total, n, "every pitch handed out is some pitcher's");
+                assert_eq!(total, types.len() as u32, "every pitch handed out is some pitcher's");
             }
         }
         let game = unsafe { &*g }.game.as_ref().unwrap();

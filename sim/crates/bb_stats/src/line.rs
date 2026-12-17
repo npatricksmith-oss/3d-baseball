@@ -75,6 +75,7 @@ counters! {
         /// Balls put in play (fair, or a foul that was caught), by launch angle, and those hit
         /// hard; the sum of their exit speeds in tenths of a metre a second.
         bbe, gb, ld, fb, pu, hard, ev_dms,
+        picked_off,
     }
 }
 
@@ -104,6 +105,7 @@ counters! {
         bbe, gb, ld, fb, pu, hard, ev_dms,
         /// Fastballs (four-seam and sinker) and the sum of their release speeds, dm/s.
         fbv_n, fbv_dms,
+        pickoffs,
     }
 }
 

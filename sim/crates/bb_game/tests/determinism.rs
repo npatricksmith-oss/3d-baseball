@@ -17,7 +17,7 @@ fn game_log_reads_back_and_verifies() {
     let g = simulate_game(5);
     let v = bb_schema::log::read(&g.log).expect("valid log");
     assert_eq!(v.game_digest, g.digest);
-    assert_eq!(v.plays.len() as u32, g.pitches);
+    assert_eq!(v.plays.len() as u32, g.pitches + g.pickoffs.len() as u32);
     // The last record carries the GameEnded event with the final score.
     let last = v.plays.last().unwrap().events().unwrap();
     let ended = last.iter().find_map(|e| e.body_as_game_ended()).expect("GameEnded in the last play");

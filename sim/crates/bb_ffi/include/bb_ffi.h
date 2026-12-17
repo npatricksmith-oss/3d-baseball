@@ -144,7 +144,7 @@ int32_t bb_game_roster(const BbGame *g, uint32_t side, uint32_t batting_slot, Bb
 int32_t bb_game_player(const BbGame *g, uint16_t agent, BbPlayer *out);
 /* The box score of the game so far, a pure function of its event log, computed when asked
  * (one pass over the log: ask when it is shown, not every frame). Sides: 0 away, 1 home.
- * through_plays = how many pitches to include (BbPlayInfo.play_index is the number before that
+ * through_plays = how many plays to include, counting throw-overs (BbPlayInfo.play_index is the number before that
  * pitch; UINT32_MAX = all so far), so a client a pitch behind the sim shows only what it has shown.
  * Counts are capped at 255 per batter, 65535 per side. Names are NUL-terminated ASCII.
  * Fills *out and returns 1; 0 if the log cannot be read; -1 on bad args. */

@@ -24,7 +24,7 @@ mod holder;
 mod third_coach;
 pub use third_coach::{CoachAdvice, HomeDecision};
 
-const DT: f64 = 1.0 / 60.0;
+pub(crate) const DT: f64 = 1.0 / 60.0;
 const REPLAN_S: f64 = 0.4;
 /// How far from his body's centre a fielder's glove takes the ball on his feet, m [E,
 /// sourced]: half the arm span of a man of a big-league height. ANSUR II (US Army 2012
@@ -939,6 +939,8 @@ pub(crate) fn lead_s(base: u8) -> f64 {
 /// when a lab fixes them.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct RunnerStartParams {
+    /// Frozen live-ball labs can put the man holding first at his recorded depth.
+    pub first_baseman: Option<Vec3>,
     /// Each base's runner's primary lead; `None`: each runner chooses his own before the pitch
     /// (`lead_sizes`).
     pub sizes: Option<[bb_agents::running::LeadSize; 4]>,
@@ -1035,6 +1037,10 @@ pub const SEND_DRAW_SUB: u32 = 1;
 /// where the first baseman stands for this batter and base-out state (§5.9), and his own
 /// speed (`speed_of`).
 pub fn lead_sizes(st: &RulesState, bats: bb_observe::Hand, speed_of: impl Fn(AgentId) -> f64) -> [bb_agents::running::LeadSize; 4] {
+    leads_against(st, bats, speed_of, |_| 0.0)
+}
+
+pub(crate) fn leads_against(st: &RulesState, bats: bb_observe::Hand, speed_of: impl Fn(AgentId) -> f64, belief: impl Fn(AgentId) -> f64) -> [bb_agents::running::LeadSize; 4] {
     use bb_agents::running::{HELD_WITHIN_M, LeadSituation, LeadSize, choose_lead};
     let first_baseman = home_positions_for(bats, st.bases[0].is_some(), st.bases[1].is_some(), st.outs)[2];
     let bag = base_pos(1);
@@ -1052,7 +1058,7 @@ pub fn lead_sizes(st: &RulesState, bats: bb_observe::Hand, speed_of: impl Fn(Age
             margin: runs(bat) - runs(1 - bat),
             runners_ahead: st.bases[base as usize..].iter().filter(|b| b.is_some()).count() as u8,
             speed_mps: speed_of(id),
-            pickoff_belief: 0.0,
+            pickoff_belief: belief(id),
         });
     }
     sizes
@@ -1461,7 +1467,7 @@ const BRAKE: f64 = throwing::BRAKE_MPS2;
 /// Braking on damp base paths [E], m/s².
 const WET_BRAKE: f64 = 4.25;
 
-fn runner_brake(field: &Field) -> f64 {
+pub(crate) fn runner_brake(field: &Field) -> f64 {
     if field.wet { WET_BRAKE } else { BRAKE }
 }
 
@@ -3082,7 +3088,7 @@ fn debug_comm() -> bool {
     ON.with(|x| *x)
 }
 
-fn rng(seed: u64, play: u32, agent: AgentId, purpose: Purpose, sub: u32) -> KeyedRng {
+pub(crate) fn rng(seed: u64, play: u32, agent: AgentId, purpose: Purpose, sub: u32) -> KeyedRng {
     KeyedRng::new(RngKey { game_seed: seed, play_index: play, agent_id: agent, purpose, sub_index: sub })
 }
 
@@ -3392,7 +3398,7 @@ pub struct RunnerDive {
 /// One tick of a runner diving back: `rem` m from the bag, moving toward it at `v` (signed),
 /// gliding at `glide` once he has left his feet. Returns the new distance, speed and glide, and
 /// whether his hand reached the bag this tick (agent-models §6.4, "Diving back").
-fn dive_tick(rem: f64, v: f64, glide: Option<f64>, v_max: f64, tau: f64, brake: f64) -> (f64, f64, Option<f64>, bool) {
+pub(crate) fn dive_tick(rem: f64, v: f64, glide: Option<f64>, v_max: f64, tau: f64, brake: f64) -> (f64, f64, Option<f64>, bool) {
     // He leaves his feet once moving toward the bag within `DIVE_BACK_M` of it.
     let glide = glide.or_else(|| (v > 0.0 && rem <= DIVE_BACK_M).then(|| (DIVE_KEEP * v).max(DIVE_PUSH_MPS)));
     if let Some(g) = glide {
@@ -12900,6 +12906,9 @@ fn new_sim<'a>(inp: &'a LiveInput<'a>, st: &'a mut RulesState) -> Sim<'a> {
         (surf.roughness * r.truncated_normal(4.0), surf.roughness * r.truncated_normal(4.0))
     });
     let mut home = home_positions_for(inp.bats, st.bases[0].is_some(), st.bases[1].is_some(), st.outs);
+    if let Some(first) = inp.runner_start.first_baseman {
+        home[2] = first;
+    }
     if let Some(of) = inp.of_home {
         home[6..].copy_from_slice(&of);
     }
@@ -26446,7 +26455,7 @@ mod tests {
     }
 
     #[test]
-    fn first_baseman_plays_standard_depth_when_second_is_occupied() {
+    fn first_baseman_holds_even_when_second_is_occupied() {
         for bats in [bb_observe::Hand::Right, bb_observe::Hand::Left] {
             let fx_e = fixture(&[]);
             let mut st_e = fx_e.st.clone();
@@ -26478,8 +26487,8 @@ mod tests {
                 let mut inp = input(&fx, runners);
                 inp.bats = bats;
                 let sim = new_sim(&inp, &mut st);
-                assert!((sim.f[2].pos - sim_empty.f[2].pos).norm() < 1e-9,
-                    "{bats:?} {label}: 1B should stay at Standard depth {:?}, got {:?}", sim_empty.f[2].pos, sim.f[2].pos);
+                assert!((sim.f[2].pos - base_pos(1)).norm() < 2.3,
+                    "{bats:?} {label}: 1B should hold the runner");
                 assert!(sim.f[3].pos.norm() < sim_empty.f[3].pos.norm(), "{bats:?} {label}: 2B stays at DP depth");
                 assert!(sim.f[5].pos.norm() < sim_empty.f[5].pos.norm(), "{bats:?} {label}: SS stays at DP depth");
             }

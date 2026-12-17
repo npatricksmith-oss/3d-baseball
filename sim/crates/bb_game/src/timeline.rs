@@ -6,6 +6,10 @@
 //! contact is the **realized** ball (fielded, held, thrown) and every fielder and runner has a
 //! root track. Without it, only the batted ball's free path is known and there are no actors.
 
+#[path = "timeline_running.rs"]
+mod running;
+pub use running::encode_pickoff;
+use running::{actor_tracks, view_after};
 use bb_math::Vec3;
 use bb_physics::ground::Segment;
 use bb_rules::{Half, RulesState};
@@ -142,8 +146,8 @@ pub fn encode(step: &PitchStep, st: &RulesState, rosters: &crate::roster::Roster
     let segv = fbb.create_vector(&segs);
     let ball = tl::BallTrack::create(&mut fbb, &tl::BallTrackArgs { segments: Some(segv) });
 
-    // Runner tracks start with the first shuffle step, before the release (agent-models
-    // §6.1), on every pitch; before it the sampler holds their first knot, the primary lead.
+    // Assemble each runner’s motion from his primary lead. Prepend the move
+    // from the bag during the set below (agent-models §6.1).
     // Other actors keep their starting positions until their sampled live-ball tracks begin.
     let mut tracks: Vec<(u16, Vec<(f64, Vec3)>)> = step
         .viz
@@ -163,6 +167,21 @@ pub fn encode(step: &PitchStep, st: &RulesState, rosters: &crate::roster::Roster
             (*id, v)
         })
         .collect();
+    // The first knot holds before the set. The batter and defense cannot
+    // infer a take or contact from the runner's approach to his lead.
+    let delivery = &step.viz.delivery;
+    if let Some(set) = delivery.set {
+        for &(id, base) in &delivery.leads {
+            if let Some((_, track)) = tracks.iter_mut().find(|(a, _)| *a == id) {
+                let hold = (delivery.first_move - 0.15).min(track[0].0 - 0.05);
+                track.splice(..0, [(set, crate::play::base_pos(base)), (hold, track[0].1)]);
+            }
+        }
+        if delivery.leads.iter().any(|&(_, b)| b == 1) {
+            let first = &mut tracks[2].1;
+            first.insert(0, (delivery.first_move, crate::play::base_pos(1)));
+        }
+    }
     let mut t_end = match realized.last() {
         Some(k) if realized.len() >= 2 => k[0],
         _ => step.batted.as_ref().map(|p| p.t_end()).unwrap_or(step.pitch_flight.last().t),
@@ -279,24 +298,12 @@ pub fn encode(step: &PitchStep, st: &RulesState, rosters: &crate::roster::Roster
     }
     // The play is not over for a viewer until the umpire has signalled its last out.
     t_end = step.calls.iter().map(|c| c.t_call()).fold(t_end, f64::max);
-    let mut actor_offs = Vec::new();
-    for (id, s) in &tracks {
-        let knots: Vec<tl::RootKnot> = (0..s.len())
-            .map(|i| {
-                let (a, b) = (i.saturating_sub(1), (i + 1).min(s.len() - 1));
-                // A knot that begins or ends a hold (the same spot as a neighbour) is at rest:
-                // its velocity and facing must not look ahead to where he goes next (Codex
-                // batter-presentation review #3).
-                let holds = (a < i && s[a].1 == s[i].1) || (b > i && s[b].1 == s[i].1);
-                let v = if b > a && !holds { (s[b].1 - s[a].1) / (s[b].0 - s[a].0).max(1e-6) } else { Vec3::ZERO };
-                let yaw = if v.norm() > 0.5 { bb_math::m::atan2(v.x, v.y) } else { 0.0 };
-                tl::RootKnot::new(s[i].0 as f32, &v3f(s[i].1), &v3f(v), yaw as f32)
-            })
-            .collect();
-        let kv = fbb.create_vector(&knots);
-        actor_offs.push(tl::ActorTrack::create(&mut fbb, &tl::ActorTrackArgs { agent: *id, root: Some(kv), ..Default::default() }));
+    // Braking can end within a fraction of a tick of an awarded jog.
+    // Keep a strict ordering at the precision the client receives.
+    for (_, track) in &mut tracks {
+        track.dedup_by_key(|k| k.0 as f32);
     }
-    let actors = if actor_offs.is_empty() { None } else { Some(fbb.create_vector(&actor_offs)) };
+    let actors = actor_tracks(&mut fbb, &tracks);
 
     // Bat (PLAN D23, Q42): every pitch starts in that batter's own static stance and performs
     // an identical smooth pre-swing load up to `t_decide` (zero telegraphing). On a take it
@@ -394,6 +401,10 @@ pub fn encode(step: &PitchStep, st: &RulesState, rosters: &crate::roster::Roster
     }
     // Possession: who secured the ball and when, and each throw's release, by agent.
     let mut mk: Vec<(f64, MarkerKind, Vec3, u16)> = mk.into_iter().map(|(t, k, p)| (t, k, p, 0)).collect();
+    if let Some(&(pitcher, mound)) = step.viz.standing.first() {
+        mk.push((delivery.set.unwrap_or(delivery.first_move), MarkerKind::DeliveryStart, mound, pitcher));
+        mk.push((delivery.first_move, MarkerKind::FirstStep, mound, pitcher));
+    }
     mk.extend(step.viz.secured.iter().map(|&(t, id)| (t, MarkerKind::Catch, Vec3::ZERO, id)));
     mk.extend(step.viz.released.iter().map(|&(t, id)| (t, MarkerKind::ThrowRelease, Vec3::ZERO, id)));
     // Dives: the fielder leaves his feet (p = where) and is back on them (p = where he landed).
@@ -406,6 +417,28 @@ pub fn encode(step: &PitchStep, st: &RulesState, rosters: &crate::roster::Roster
             tl::Marker::create(&mut fbb, &tl::MarkerArgs { t: t as f32, kind, agent, base: 0, p: Some(&pv), margin_s: 0.0 })
         })
         .collect();
+    if let Some((agent, base, t)) = step.viz.trail_touch {
+        let p = v3f(crate::play::base_pos(base));
+        for (time, kind) in [(t - 0.45, MarkerKind::SlideStart), (t, MarkerKind::BaseTouch)] {
+            marks.push(tl::Marker::create(&mut fbb, &tl::MarkerArgs { t: time as f32, kind, agent, base, p: Some(&p), margin_s: 0.0 }));
+        }
+    }
+    for r in &step.viz.steals {
+        let base = r.from + 1;
+        let bag = crate::play::base_pos(base);
+        let slide = r.t_touch - 0.45;
+        let mut mark = |t: f64, kind, agent, pos| {
+            marks.push(tl::Marker::create(&mut fbb, &tl::MarkerArgs { t: t as f32, kind, agent, base, p: Some(&v3f(pos)), margin_s: 0.0 }));
+        };
+        if slide < r.t_tag {
+            mark(slide, if r.head_first { MarkerKind::Dive } else { MarkerKind::SlideStart }, r.runner, bag);
+        }
+        if r.safe { mark(r.t_touch, MarkerKind::BaseTouch, r.runner, bag); }
+        if r.t_tag.is_finite() {
+            if let Some(&(_, cover)) = step.viz.secured.last() { mark(r.t_tag, MarkerKind::Tag, cover, bag); }
+            t_end = t_end.max(r.t_tag);
+        }
+    }
     // Runners' dives back (agent-models §6.4, "Diving back"; data-formats §5.4): he leaves his
     // feet (p = where his hand is then), his hand touches the bag (p = the bag's point on his
     // path; only if it got there), he is up (p = where his hand was at the glide's end, which is
@@ -490,29 +523,12 @@ pub fn encode(step: &PitchStep, st: &RulesState, rosters: &crate::roster::Roster
     );
 
     // View state after the play.
-    let runs = st.score();
-    let away = ss::TeamView::create(&mut fbb, &ss::TeamViewArgs { runs: runs[0].min(255) as u8, ..Default::default() });
-    let home = ss::TeamView::create(&mut fbb, &ss::TeamViewArgs { runs: runs[1].min(255) as u8, ..Default::default() });
-    let base = |i: usize| st.bases[i].unwrap_or(0xFFFF);
-    let view = ss::ViewState::create(
-        &mut fbb,
-        &ss::ViewStateArgs {
-            inning: st.inning,
-            top: st.half == Half::Top,
-            outs: st.outs,
-            balls: st.balls,
-            strikes: st.strikes,
-            runner_1b: base(0),
-            runner_2b: base(1),
-            runner_3b: base(2),
-            batter: st.batter,
-            away: Some(away),
-            home: Some(home),
-            ..Default::default()
-        },
-    );
+    let view = view_after(&mut fbb, st);
     let duration = beyond.map_or(t_end, |tr| t_end.max(tr.last().t)) as f32;
-    let text = crate::describe::describe_scored(rec.call, rec.batted.map(|b| b.1.to_degrees()), &step.rules_events, &step.facts, Some(rosters), step.scorer_ruling);
+    let mut text = crate::describe::describe_scored(rec.call, rec.batted.map(|b| b.1.to_degrees()), &step.rules_events, &step.facts, Some(rosters), step.scorer_ruling);
+    for r in &step.viz.steals {
+        text.push_str(if r.safe { ", stolen base" } else { ", caught stealing" });
+    }
     let summary = fbb.create_string(&text);
     // The sign is available at the decision tick. Both codes use 1 stop,
     // 2 go, leaving zero for absent information in older timelines.
@@ -571,17 +587,18 @@ mod tests {
     #[test]
     fn close_force_at_second_finishes_the_slide_only_in_playback() {
         use bb_rules::{Event, Input, OutKind};
-        let mut game = Game::new(7855, true);
-        let step = std::iter::from_fn(|| game.step_pitch()).find(|s| s.play == 113).unwrap();
+        // 7855/113 changed with the runners’ own speed and leads.
+        let mut game = Game::new(803, true);
+        let step = std::iter::from_fn(|| game.step_pitch()).find(|s| s.play == 142).unwrap();
         let [call] = step.calls.as_slice() else { panic!("expected one out") };
         assert!(step.rules_events.iter().any(|e| matches!(e,
-            Event::RunnerOut { runner: 260, base: 2, kind: OutKind::Force })));
-        assert_eq!(call.runner, 260);
-        assert!((call.t_out - 3.5486).abs() < 0.001);
+            Event::RunnerOut { runner: 264, base: 2, kind: OutKind::Force })));
+        assert_eq!(call.runner, 264);
+        assert!((call.t_out - 3.6250).abs() < 0.001);
         assert!(step.facts.iter().any(|f| matches!(f,
-            Input::BaseTouched { t, agent: 261, base: 1, holding_ball: false } if (*t - 4.8153).abs() < 0.001)));
-        assert!(!step.facts.iter().any(|f| matches!(f, Input::BaseTouched { agent: 260, base: 2, .. })));
-        assert!(matches!(step.viz.released.as_slice(), [(_, 133)]));
+            Input::BaseTouched { t, agent: 257, base: 1, holding_ball: false } if (*t - 4.5250).abs() < 0.001)));
+        assert!(!step.facts.iter().any(|f| matches!(f, Input::BaseTouched { agent: 264, base: 2, .. })));
+        assert!(matches!(step.viz.released.as_slice(), [(_, 134)]));
         let bag = crate::play::base_pos(2);
         let bytes = encode(&step, &game.st, &game.rosters);
         let live = &step.viz.actors.iter().find(|a| a.0 == call.runner).unwrap().1;
@@ -594,7 +611,7 @@ mod tests {
         assert!(track.windows(2).all(|w| w[0].0 < w[1].0));
         assert!((at(&track, call.t_out) - call.at).norm() < 0.001);
         // NoteSlides checks arrival every 20 ms and measures the preceding 200 ms.
-        let arrival = (178..210).map(|k| k as f64 * 0.02).find(|&t| (at(&track, t) - bag).norm() <= 0.04).unwrap();
+        let arrival = (182..220).map(|k| k as f64 * 0.02).find(|&t| (at(&track, t) - bag).norm() <= 0.04).unwrap();
         assert!((at(&track, arrival - 0.1) - at(&track, arrival - 0.3)).norm() / 0.2 >= 5.0);
         assert!((at(&track, arrival + 0.2) - bag).norm() < 0.001);
     }
@@ -641,7 +658,11 @@ mod tests {
             for play in candidates {
                 let mut hit = new_game(seed);
                 let mut missed = new_game(seed);
-                for _ in 0..play {
+                while hit.play < play {
+                    if hit.step_pickoff().is_some() {
+                        missed.step_pickoff().unwrap();
+                        continue;
+                    }
                     hit.step_pitch();
                     missed.step_pitch();
                 }
@@ -696,11 +717,12 @@ mod tests {
         'games: for seed in 3..6 {
         let mut game = Game::new(seed, true);
         loop {
-            // What each runner chose before the pitch: a forced runner with two out and a full
-            // count goes with it (agent-models §6.1, "Going on the pitch"); checked apart.
-            let going = game.pitch_moves();
-            let bases = game.st.bases;
             let Some(step) = game.step_pitch() else { break };
+            // The manager may have sent a pinch runner before the pitch.
+            let going = |runner| step.facts.iter().find_map(|f| match f {
+                bb_rules::Input::BaseLeft { agent, t, .. } if *agent == runner && *t < 0.0 => Some(*t),
+                _ => None,
+            });
             let bytes = encode(&step, &game.st, &game.rosters);
             let timeline = flatbuffers::root::<tl::PlayTimeline>(&bytes).unwrap();
             let t_c = step.record.contact_state.map(|c| c.0);
@@ -719,22 +741,30 @@ mod tests {
                 assert!(knots.windows(2).all(|w| w[1].0 > w[0].0), "play {}: knots out of order", step.play);
                 // He stands at his lead until after the pitcher has committed to the plate, or,
                 // going with the pitch, until the pitcher's first move.
+                let base = step.viz.delivery.leads.iter().find(|(r, _)| r == id).unwrap().1;
+                assert!((knots[0].1 - crate::play::base_pos(base as u8)).norm() < 1e-3);
+                assert!((knots[0].0 - step.viz.delivery.set.unwrap()).abs() < 1e-5);
+                let knots = &knots[1..];
                 let first_move = knots.windows(2).find(|w| (w[1].1 - w[0].1).norm() > 1e-6).map(|w| w[0].0);
                 assert!((knots[0].1 - *standing).norm() < 1e-3, "play {}: the track starts off his lead", step.play);
-                let base = bases.iter().position(|b| *b == Some(*id)).map(|i| i + 1).unwrap();
-                let earliest = if going[base] == bb_agents::running::OnThePitch::Go {
+
+                let earliest = if going(*id).is_some() {
                     // The pitcher's first move and the runner's timing of it vary from pitch to
                     // pitch (`live::steal_starts`), each within its truncated spread.
-                    let sp = bb_agents::running::StealParams::default();
-                    sh.steal_go_s - bb_agents::motor::TRUNC_SIGMA * (sp.delivery_sigma_s + sp.jump_sigma_s) - 1e-6
+                    step.viz.delivery.first_move - 1e-6
                 } else {
                     -sh.commit_s + 0.1
                 };
                 assert!(first_move.is_some_and(|t| t >= earliest), "play {}: he moved at {first_move:?} s", step.play);
-                if going[base] == bb_agents::running::OnThePitch::Go {
-                    // Going, he is at a run by the time the pitch reaches the plate.
+                if going(*id).is_some() {
+                    // A delayed break or slow starter may still be accelerating.
+                    let start = going(*id).unwrap();
+                    assert!((first_move.unwrap() - start).abs() < 1e-4, "play {}: first move {first_move:?} vs {start}", step.play);
+                    let speed = game.runner_speed.speed(*id);
+                    let tau = game.runner_speed.tau(*id);
                     let t_plate = step.pitch_flight.last().t.min(t_c.unwrap_or(f64::INFINITY));
-                    let fast = knots.windows(2).filter(|w| w[1].0 <= t_plate + 1e-4).any(|w| (w[1].1 - w[0].1).norm() / (w[1].0 - w[0].0) > 2.0 * sh.speed_mps);
+                    let expected = bb_agents::running::ShuffleParams { steal_go_s: start, ..sh }.go_at(t_plate - 0.05, speed, tau).1;
+                    let fast = knots.windows(2).filter(|w| w[1].0 <= t_plate + 1e-4).any(|w| (w[1].1 - w[0].1).norm() / (w[1].0 - w[0].0) >= expected - 0.05);
                     assert!(fast, "play {}: going with the pitch, he never ran", step.play);
                     goes += 1;
                     continue;

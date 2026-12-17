@@ -87,3 +87,32 @@ fn a_runner_not_tagged_or_touching_is_back_on_his_base_at_the_end() {
     assert_eq!(st.bases, [Some(runner), None, None]);
     assert_eq!((st.outs, st.play.clone()), (1, PlayState::Dead));
 }
+
+#[test]
+fn double_steal_credit_depends_on_the_lead_runner() {
+    for caught in [true, false] {
+        let (mut st, lead) = runner_on_first_full_count(0);
+        let trail = st.batter;
+        pitch(&mut st, false, false, None);
+        assert_eq!(st.bases, [Some(trail), Some(lead), None]);
+        for fact in [
+            Input::PitchDelivered { t: 0.0 },
+            Input::BaseLeft { t: -0.9, agent: lead, base: 2 },
+            Input::BaseLeft { t: -0.7, agent: trail, base: 1 },
+            Input::PitchCrossed { t: 0.4, in_zone: true, bounced: false },
+            Input::SwingMeasured { t: 0.45, swung: false },
+        ] {
+            step(&mut st, &fact);
+        }
+        let first = if caught {
+            Input::TagContact { t: 2.0, fielder: 0x0185, runner: lead, holding_ball: true }
+        } else {
+            Input::BaseTouched { t: 2.0, agent: lead, base: 3, holding_ball: false }
+        };
+        let mut ev = step(&mut st, &first);
+        ev.extend(step(&mut st, &Input::BaseTouched { t: 2.4, agent: trail, base: 2, holding_ball: false }));
+        assert_eq!(st.bases, [None, Some(trail), (!caught).then_some(lead)]);
+        assert_eq!(st.outs, u8::from(caught));
+        assert_eq!(ev.iter().filter(|e| matches!(e, Event::RunnerAdvanced { cause: AdvanceCause::Steal, .. })).count(), if caught { 0 } else { 2 });
+    }
+}
