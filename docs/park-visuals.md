@@ -152,7 +152,7 @@ Each club plays at its own park. The permanent league ID selects a field in `sim
 
 For the client, use the exported identity for signs, colours, and the skyline selector. The preview switch below still controls the skyline. The exhibition picker and the visual checks at each park remain client work.
 
-All measurements below are in feet. Distances and wall tops run from the left pole through centre to the right pole. The last pair gives the depth behind home and the distance from a foul line to its side wall. Denver keeps its full width for 260 ft down the line before closing in toward each pole. The other parks start that turn at 100 ft.
+All measurements below are in feet. Distances and wall tops run from the left pole through centre to the right pole. The last pair gives the depth behind home and the distance from a foul line to its side wall. Denver keeps its full width for 270 ft down the line before closing in toward each pole. The other parks start that turn at 100 ft.
 
 | ID | Home club | Park | Distance L/C/R | Wall L/C/R | Back/side | Elevation |
 |---:|:---|:---|:---:|:---:|:---:|---:|
@@ -183,7 +183,7 @@ All measurements below are in feet. Distances and wall tops run from the left po
 | 24 | Milwaukee Dairymen | Kinnickinnic Yard Park | 330/403/335 | 10/9/11 | 62/50 | 620 |
 | 25 | Los Angeles Sunsets | Bunker Rim Park | 338/410/337 | 9/10/9 | 75/60 | 275 |
 | 26 | Arizona Scorpions | Saguaro Yard | 340/418/341 | 11/10/12 | 69/55 | 1,100 |
-| 27 | Denver Summit | Platte Terrace Field | 338/411/340 | 22/19/21 | 80/65 | 5,280 |
+| 27 | Denver Summit | Platte Terrace Field | 341/425/341 | 29.5/29.5/29.5 | 80/65 | 5,280 |
 | 28 | San Diego Sailors | Embarcadero Yard | 336/408/339 | 8/8/8 | 74/61 | 60 |
 | 29 | San Francisco Fogcutters | China Basin Yard | 336/413/330 | 9/10/23 | 69/54 | 20 |
 
