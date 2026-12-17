@@ -136,8 +136,36 @@ struct Stint {
     lead_out: i32,
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct GameWeather {
+    pub wind_mph: u8,
+    pub toward_deg: u16,
+    pub temp_f: i16,
+    pub humidity_pct: u8,
+    pub elevation_ft: i16,
+    pub rain: bool,
+    /// Milligrams per cubic metre. The log retains the full double in kg/m³.
+    pub density_mg_m3: u32,
+}
+
+impl GameWeather {
+    pub fn read(header: ev::LogHeader<'_>) -> Option<Self> {
+        let p = header.config()?.park()?;
+        Some(Self {
+            wind_mph: p.wind_mph(),
+            toward_deg: p.wind_toward_deg(),
+            temp_f: p.temperature_f(),
+            humidity_pct: p.humidity_pct(),
+            elevation_ft: (p.elevation_m() / 0.3048).round() as i16,
+            rain: p.rain(),
+            density_mg_m3: (p.air_density_kgm3() * 1e6).round() as u32,
+        })
+    }
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct BoxScore {
+    pub weather: Option<GameWeather>,
     pub scorer_version: u16,
     pub teams: [TeamLine; 2],
     /// Each side's batters in batting order (away, home); empty if the log has no rosters.
@@ -173,7 +201,7 @@ pub fn box_score_with_options(bytes: &[u8], options: scorer::ScorerOptions) -> R
         _ => '?',
     };
     let v = log::read(bytes)?;
-    let mut b = BoxScore { scorer_version: scorer::SCORER_VERSION, ..Default::default() };
+    let mut b = BoxScore { weather: GameWeather::read(v.header), scorer_version: scorer::SCORER_VERSION, ..Default::default() };
     // Who each player is (every roster entry, the bench and bullpen too), and who is behind
     // each agent id now: a substitute takes the ids of the slot and position he enters
     // (`Substitution` events; data-formats §2.1).

@@ -23,6 +23,45 @@ pub extern "C" fn bb_game_create(seed: u64) -> *mut BbGame {
     Box::into_raw(Box::new(BbGame { game: Some(Game::new(seed, true)) }))
 }
 
+/// Exhibition with a separate seed for the park's weather. Same ownership as bb_game_create.
+#[unsafe(no_mangle)]
+pub extern "C" fn bb_game_create_weather(seed: u64, weather_seed: u64, park: u16, day: u16) -> *mut BbGame {
+    let weather = bb_game::weather::Conditions::seeded(weather_seed, park, day);
+    let game = Game::with_weather(seed, true, &Default::default(), weather);
+    Box::into_raw(Box::new(BbGame { game: Some(game) }))
+}
+
+/// Mean game conditions, available before the first pitch.
+#[repr(C)]
+pub struct BbWeather {
+    pub air_density_kg_m3: f64,
+    pub elevation_ft: i16,
+    pub temperature_f: i16,
+    pub wind_toward_deg: u16,
+    pub wind_mph: u8,
+    pub humidity_pct: u8,
+    pub rain: u8,
+}
+
+/// # Safety
+/// `g` must be a live game handle and `out` writable for one BbWeather.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn bb_game_weather(g: *const BbGame, out: *mut BbWeather) -> i32 {
+    if g.is_null() || out.is_null() { return -1; }
+    let Some(game) = unsafe { &*g }.game.as_ref() else { return -1 };
+    let w = game.weather();
+    unsafe { out.write(BbWeather {
+        air_density_kg_m3: w.flight().rho,
+        elevation_ft: w.elevation_ft,
+        temperature_f: w.temp_f,
+        wind_toward_deg: w.toward_deg,
+        wind_mph: w.wind_mph,
+        humidity_pct: w.humidity_pct,
+        rain: w.rain as u8,
+    }) };
+    1
+}
+
 /// Advance one pitch. On success writes a `PlayTimeline` blob (`BBTL`) and returns 1;
 /// returns 0 when the game is over and −1 on a null argument.
 ///
@@ -934,6 +973,19 @@ mod tests {
     /// How far beyond a wall a fielder can reach over it (the receiving reach, `live.rs`), m.
     const RECEIVE_REACH_M: f64 = 1.5;
     use super::*;
+
+    #[test]
+    fn exhibition_conditions_before_the_first_pitch() {
+        let g = bb_game_create_weather(5, 10, 27, 110);
+        let mut out = std::mem::MaybeUninit::uninit();
+        unsafe {
+            assert_eq!(bb_game_weather(g, out.as_mut_ptr()), 1);
+            let w = out.assume_init();
+            assert_eq!(w.elevation_ft, 5280);
+            assert_eq!(w.wind_mph, bb_game::weather::Conditions::seeded(10, 27, 110).wind_mph);
+            bb_game_free(g);
+        }
+    }
 
     #[test]
     fn plays_a_game_through_the_abi() {

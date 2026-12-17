@@ -22,6 +22,11 @@ impl<'a> ParkConfig<'a> {
   pub const VT_NAME: ::flatbuffers::VOffsetT = 6;
   pub const VT_ELEVATION_M: ::flatbuffers::VOffsetT = 8;
   pub const VT_AIR_DENSITY_KGM3: ::flatbuffers::VOffsetT = 10;
+  pub const VT_WIND_MPH: ::flatbuffers::VOffsetT = 12;
+  pub const VT_WIND_TOWARD_DEG: ::flatbuffers::VOffsetT = 14;
+  pub const VT_TEMPERATURE_F: ::flatbuffers::VOffsetT = 16;
+  pub const VT_HUMIDITY_PCT: ::flatbuffers::VOffsetT = 18;
+  pub const VT_RAIN: ::flatbuffers::VOffsetT = 20;
 
   #[inline]
   pub unsafe fn init_from_table(table: ::flatbuffers::Table<'a>) -> Self {
@@ -36,7 +41,12 @@ impl<'a> ParkConfig<'a> {
     builder.add_air_density_kgm3(args.air_density_kgm3);
     builder.add_elevation_m(args.elevation_m);
     if let Some(x) = args.name { builder.add_name(x); }
+    builder.add_temperature_f(args.temperature_f);
+    builder.add_wind_toward_deg(args.wind_toward_deg);
     builder.add_park_id(args.park_id);
+    builder.add_rain(args.rain);
+    builder.add_humidity_pct(args.humidity_pct);
+    builder.add_wind_mph(args.wind_mph);
     builder.finish()
   }
 
@@ -69,6 +79,41 @@ impl<'a> ParkConfig<'a> {
     // which contains a valid value in this slot
     unsafe { self._tab.get::<f64>(ParkConfig::VT_AIR_DENSITY_KGM3, Some(0.0)).unwrap()}
   }
+  #[inline]
+  pub fn wind_mph(&self) -> u8 {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<u8>(ParkConfig::VT_WIND_MPH, Some(0)).unwrap()}
+  }
+  #[inline]
+  pub fn wind_toward_deg(&self) -> u16 {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<u16>(ParkConfig::VT_WIND_TOWARD_DEG, Some(0)).unwrap()}
+  }
+  #[inline]
+  pub fn temperature_f(&self) -> i16 {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<i16>(ParkConfig::VT_TEMPERATURE_F, Some(0)).unwrap()}
+  }
+  #[inline]
+  pub fn humidity_pct(&self) -> u8 {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<u8>(ParkConfig::VT_HUMIDITY_PCT, Some(0)).unwrap()}
+  }
+  #[inline]
+  pub fn rain(&self) -> bool {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<bool>(ParkConfig::VT_RAIN, Some(false)).unwrap()}
+  }
 }
 
 impl ::flatbuffers::Verifiable for ParkConfig<'_> {
@@ -81,6 +126,11 @@ impl ::flatbuffers::Verifiable for ParkConfig<'_> {
      .visit_field::<::flatbuffers::ForwardsUOffset<&str>>("name", Self::VT_NAME, false)?
      .visit_field::<f32>("elevation_m", Self::VT_ELEVATION_M, false)?
      .visit_field::<f64>("air_density_kgm3", Self::VT_AIR_DENSITY_KGM3, false)?
+     .visit_field::<u8>("wind_mph", Self::VT_WIND_MPH, false)?
+     .visit_field::<u16>("wind_toward_deg", Self::VT_WIND_TOWARD_DEG, false)?
+     .visit_field::<i16>("temperature_f", Self::VT_TEMPERATURE_F, false)?
+     .visit_field::<u8>("humidity_pct", Self::VT_HUMIDITY_PCT, false)?
+     .visit_field::<bool>("rain", Self::VT_RAIN, false)?
      .finish();
     Ok(())
   }
@@ -90,6 +140,11 @@ pub struct ParkConfigArgs<'a> {
     pub name: Option<::flatbuffers::WIPOffset<&'a str>>,
     pub elevation_m: f32,
     pub air_density_kgm3: f64,
+    pub wind_mph: u8,
+    pub wind_toward_deg: u16,
+    pub temperature_f: i16,
+    pub humidity_pct: u8,
+    pub rain: bool,
 }
 impl<'a> Default for ParkConfigArgs<'a> {
   #[inline]
@@ -99,6 +154,11 @@ impl<'a> Default for ParkConfigArgs<'a> {
       name: None,
       elevation_m: 0.0,
       air_density_kgm3: 0.0,
+      wind_mph: 0,
+      wind_toward_deg: 0,
+      temperature_f: 0,
+      humidity_pct: 0,
+      rain: false,
     }
   }
 }
@@ -125,6 +185,26 @@ impl<'a: 'b, 'b, A: ::flatbuffers::Allocator + 'a> ParkConfigBuilder<'a, 'b, A> 
     self.fbb_.push_slot::<f64>(ParkConfig::VT_AIR_DENSITY_KGM3, air_density_kgm3, 0.0);
   }
   #[inline]
+  pub fn add_wind_mph(&mut self, wind_mph: u8) {
+    self.fbb_.push_slot::<u8>(ParkConfig::VT_WIND_MPH, wind_mph, 0);
+  }
+  #[inline]
+  pub fn add_wind_toward_deg(&mut self, wind_toward_deg: u16) {
+    self.fbb_.push_slot::<u16>(ParkConfig::VT_WIND_TOWARD_DEG, wind_toward_deg, 0);
+  }
+  #[inline]
+  pub fn add_temperature_f(&mut self, temperature_f: i16) {
+    self.fbb_.push_slot::<i16>(ParkConfig::VT_TEMPERATURE_F, temperature_f, 0);
+  }
+  #[inline]
+  pub fn add_humidity_pct(&mut self, humidity_pct: u8) {
+    self.fbb_.push_slot::<u8>(ParkConfig::VT_HUMIDITY_PCT, humidity_pct, 0);
+  }
+  #[inline]
+  pub fn add_rain(&mut self, rain: bool) {
+    self.fbb_.push_slot::<bool>(ParkConfig::VT_RAIN, rain, false);
+  }
+  #[inline]
   pub fn new(_fbb: &'b mut ::flatbuffers::FlatBufferBuilder<'a, A>) -> ParkConfigBuilder<'a, 'b, A> {
     let start = _fbb.start_table();
     ParkConfigBuilder {
@@ -146,6 +226,11 @@ impl ::core::fmt::Debug for ParkConfig<'_> {
       ds.field("name", &self.name());
       ds.field("elevation_m", &self.elevation_m());
       ds.field("air_density_kgm3", &self.air_density_kgm3());
+      ds.field("wind_mph", &self.wind_mph());
+      ds.field("wind_toward_deg", &self.wind_toward_deg());
+      ds.field("temperature_f", &self.temperature_f());
+      ds.field("humidity_pct", &self.humidity_pct());
+      ds.field("rain", &self.rain());
       ds.finish()
   }
 }

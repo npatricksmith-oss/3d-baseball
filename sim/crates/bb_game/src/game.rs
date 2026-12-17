@@ -5,6 +5,7 @@
 use bb_agents::batter::Scouting;
 use bb_observe::PitchType;
 use bb_physics::ground::Field;
+use crate::weather::Conditions;
 use bb_rules::{Event, Input, PaResult, RulesState, Status, step};
 
 use crate::pa::{Knobs, Matchup, scouting_for_pa, simulate_pitch_tired};
@@ -42,6 +43,10 @@ fn reference_throw_time(env: &bb_physics::FlightEnv, field: &Field, origin: bb_m
 /// Game summary for reports and tests.
 #[derive(Clone, Debug, Default)]
 pub struct GameResult {
+    /// Players losing purchase on a hard cut, counted once per player per play.
+    pub fielder_slips: u32,
+    pub runner_slips: u32,
+    pub weather: Conditions,
     pub linescore: [Vec<u8>; 2],
     pub runs: [u16; 2],
     pub innings: u8,
@@ -279,6 +284,10 @@ impl Game {
 
     /// A game whose batters' abilities are drawn from `pop` (data-formats §2.4 step 5).
     pub fn with_population(seed: u64, record: bool, pop: &Population) -> Game {
+        Self::with_weather(seed, record, pop, Conditions::default())
+    }
+
+    pub fn with_weather(seed: u64, record: bool, pop: &Population, weather: Conditions) -> Game {
         let rosters = Rosters::generate(seed);
         // Each batter faces the other side's pitcher from his own side of the plate (a
         // switch hitter from the side opposite the pitcher's hand), with his own `BatSpeed`
@@ -304,6 +313,7 @@ impl Game {
                 mus.len() - 1
             })
         });
+        weather.prepare(&mut mus);
         let mut st = RulesState::new(rosters.lineups(), bb_rules::RulesOptions::default());
         st.lineups = Some(Box::new(crate::bench::lineups(&rosters)));
         let log = step(&mut st, &Input::StartGame);
@@ -322,11 +332,11 @@ impl Game {
             crate::bench::staff(crate::bench::seed_nine(&rosters, side, &batters, &fattrs[side]), &bench, &pen)
         });
         let mut g = Game {
-            field: Field::default(),
-            res: GameResult { complete: true, ..Default::default() },
+            field: Field { wet: weather.rain, ..Field::default() },
+            res: GameResult { weather, complete: true, ..Default::default() },
             pending_rules: log.clone(),
             log,
-            writer: bb_schema::log::LogWriter::new(&crate::eventlog::header(seed, 0, &rosters)),
+            writer: bb_schema::log::LogWriter::new(&crate::eventlog::header(seed, 0, &rosters, weather)),
             rosters,
             sc,
             bs,
@@ -414,7 +424,9 @@ impl Game {
         let (st, seed, play, record) = (&mut self.st, self.seed, self.play, self.record);
         let side = st.half.batting();
         let slot = st.next_up[side];
-        let mu = &self.mus[self.mu_ix[side][slot]];
+        let mu = &mut self.mus[self.mu_ix[side][slot]];
+        let weather = self.res.weather;
+        mu.env.wind = weather.wind_for_play(seed, play);
         let batter = st.batter;
         let outs_before = st.outs as u32;
         if st.batter != self.last_batter {
@@ -538,16 +550,16 @@ impl Game {
                     seed,
                     play,
                     catcher: fid(1),
-                    catcher_attrs: self.fattrs[fside][1],
+                    catcher_attrs: weather.fielder(self.fattrs[fside][1]),
                     catcher_pos: home[1],
                     cover: fid(cover),
-                    cover_attrs: self.fattrs[fside][cover],
+                    cover_attrs: weather.fielder(self.fattrs[fside][cover]),
                     cover_pos: home[cover],
                     runner: id,
                     from,
                     primary_s: primary(from),
                     v_max: self.runner_speed.speed(id),
-                    tau: self.runner_speed.tau(id),
+                    tau: self.runner_speed.tau(id) * weather.start_factor(),
                     shuffle: shuffle_of(from),
                     t_catch: t_plate,
                     t_cover_go: t_plate + crate::play::IF_REACTION_S,
@@ -583,10 +595,10 @@ impl Game {
         }
         if let (Some((t_c, ball)), bb_rules::PlayState::Live(_)) = (rec.contact_state, &st.play) {
             // Runners: batter plus those on base (ids from the rules state).
-            let mut runners = vec![RunnerIn { id: st.batter, base: 0, speed: self.runner_speed.speed(st.batter), tau_s: self.runner_speed.tau(st.batter) }];
+            let mut runners = vec![RunnerIn { id: st.batter, base: 0, speed: self.runner_speed.speed(st.batter), tau_s: self.runner_speed.tau(st.batter) * weather.start_factor() }];
             for (i, r) in st.bases.iter().enumerate() {
                 if let Some(r) = r {
-                    runners.push(RunnerIn { id: *r, base: (i + 1) as u8, speed: self.runner_speed.speed(*r), tau_s: self.runner_speed.tau(*r) });
+                    runners.push(RunnerIn { id: *r, base: (i + 1) as u8, speed: self.runner_speed.speed(*r), tau_s: self.runner_speed.tau(*r) * weather.start_factor() });
                 }
             }
             let scorer_runners = runners.clone();
@@ -603,9 +615,11 @@ impl Game {
             // forward (world truth, read with each fielder's error, agent-models §5.10).
             let swing_lead = rec.swing.map(|s| t_plate - s.t_start());
             let out = crate::live::simulate_live(
-                &crate::live::LiveInput { env: &mu.env, field: &self.field, ball, t_contact: t_c, runners, fielders, fattrs: self.fattrs[fside as usize], batter_box: { let p = mu.template.pivot(&mu.batter); bb_math::Vec3::new(p.x, p.y, 0.0) }, bats: mu.batter.bats, pitch_x: rec.plate.map(|p| p.x).or(Some(ball.r.x)), bat_yaw, swing_lead, seed, play, record, runner_start: crate::live::RunnerStartParams { sizes: Some(leads), shuffle, going: Some(going), steal_go: Some(steal_go) }, tag_up: Default::default(), advance: self.advance, of_home: None },
+                &crate::live::LiveInput { env: &mu.env, field: &self.field, ball, t_contact: t_c, runners, fielders, fattrs: self.fattrs[fside as usize].map(|a| weather.fielder(a)), batter_box: { let p = mu.template.pivot(&mu.batter); bb_math::Vec3::new(p.x, p.y, 0.0) }, bats: mu.batter.bats, pitch_x: rec.plate.map(|p| p.x).or(Some(ball.r.x)), bat_yaw, swing_lead, seed, play, record, runner_start: crate::live::RunnerStartParams { sizes: Some(leads), shuffle, going: Some(going), steal_go: Some(steal_go) }, tag_up: Default::default(), advance: self.advance, of_home: None },
                 st,
             );
+            self.res.fielder_slips += out.fielder_slips;
+            self.res.runner_slips += out.runner_slips;
             let first_touch = out.facts.iter().find_map(|f| match f {
                 Input::BaseTouched { t, agent, base: 1, holding_ball: false } if *agent == batter => Some(*t),
                 _ => None,
@@ -752,6 +766,11 @@ impl Game {
         }
         self.play += 1;
         Some(PitchStep { play, batter, record: rec, pitch_flight, batted, rules_events, scorer_ruling, facts, calls, viz })
+    }
+
+    /// Game-time conditions, with mean wind before individual gusts.
+    pub fn weather(&self) -> Conditions {
+        self.res.weather
     }
 
     /// The park this game is played in: the one the physics resolves every batted ball and

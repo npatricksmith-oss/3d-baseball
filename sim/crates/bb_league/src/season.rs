@@ -25,7 +25,8 @@ use crate::schedule::{FARM_N, PLAYOFF_N, REGULAR_N_MAX, Schedule, ScheduleError,
 use crate::stream::{Seeds, rng};
 use crate::teams::{Team, default_teams, small_teams};
 use crate::value::ValueModel;
-use bb_game::spec::{GameSpec, simulate_spec};
+use bb_game::spec::GameSpec;
+use bb_game::weather::Conditions;
 use bb_math::Purpose;
 use std::collections::BTreeMap;
 
@@ -188,6 +189,7 @@ impl ClubRecord {
 /// What the league keeps of a played game. The log itself is kept by the save (B2).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct GameRecord {
+    pub weather: Option<bb_stats::GameWeather>,
     pub game_id: u32,
     pub day: u16,
     pub home: TeamId,
@@ -380,6 +382,10 @@ pub const MIN_STARTER_GAP: u16 = 4;
 pub type Lines = (Vec<(PlayerId, BatStat)>, Vec<(PlayerId, PitchStat)>, Vec<(PlayerId, u8, FieldStat)>);
 
 pub fn lines_from_log(log: &[u8], starters: [PlayerId; 2], runs: [u16; 2]) -> Result<Lines, bb_schema::log::LogError> {
+    lines_and_weather(log, starters, runs).map(|(lines, _)| lines)
+}
+
+fn lines_and_weather(log: &[u8], starters: [PlayerId; 2], runs: [u16; 2]) -> Result<(Lines, Option<bb_stats::GameWeather>), bb_schema::log::LogError> {
     let b = bb_stats::box_score(log)?;
     let mut bat = Vec::with_capacity(18);
     for side in 0..2 {
@@ -407,7 +413,7 @@ pub fn lines_from_log(log: &[u8], starters: [PlayerId; 2], runs: [u16; 2]) -> Re
             pit.push((id, PitchStat { g: 1, w: w as u32, l: l as u32, outs: p.outs, bf: p.bf, h: p.h, runs: p.r, bb: p.bb, k: p.k, hr: p.hr, hbp: p.hbp, pitches: p.pitches }));
         }
     }
-    Ok((bat, pit, crate::honors::fielding_from_log(log)?))
+    Ok(((bat, pit, crate::honors::fielding_from_log(log)?), b.weather))
 }
 
 impl League {
@@ -605,12 +611,19 @@ impl League {
     pub fn replay_today(&self, club: TeamId) -> Option<bb_game::game::Game> {
         let g = self.games.iter().find(|g| g.day == self.day && (g.home == club || g.away == club))?;
         let job = Job { game_id: g.game_id, day: g.day, home: g.home, away: g.away, starters: g.starters, playoff: g.playoff };
-        bb_game::game::Game::from_spec(self.seeds.game(self.season as u32, g.game_id), true, &self.spec(&job)).ok()
+        let weather = g.weather.map(|w| Conditions {
+            wind_mph: w.wind_mph, toward_deg: w.toward_deg, temp_f: w.temp_f,
+            elevation_ft: w.elevation_ft, humidity_pct: w.humidity_pct, rain: w.rain,
+        }).unwrap_or_default();
+        bb_game::game::Game::from_spec_weather(self.seeds.game(self.season as u32, g.game_id), true, &self.spec(&job), weather).ok()
     }
 
     fn play_one(&self, j: &Job) -> Played {
-        let r = simulate_spec(self.seeds.game(self.season as u32, j.game_id), &self.spec(j)).expect("an automatic lineup is legal");
-        Played { complete: r.complete && r.runs[0] != r.runs[1], record: GameRecord { game_id: j.game_id, day: j.day, home: j.home, away: j.away, runs: r.runs, innings: r.innings, starters: j.starters, playoff: j.playoff, digest: r.digest, log_bytes: r.log.len() as u32 }, log: r.log }
+        let weather = Conditions::seeded(self.seeds.season(self.season as u32), j.home, j.day);
+        let mut game = bb_game::game::Game::from_spec_weather(self.seeds.game(self.season as u32, j.game_id), false, &self.spec(j), weather).expect("an automatic lineup is legal");
+        while game.step_pitch().is_some() {}
+        let r = game.finish();
+        Played { complete: r.complete && r.runs[0] != r.runs[1], record: GameRecord { weather: None, game_id: j.game_id, day: j.day, home: j.home, away: j.away, runs: r.runs, innings: r.innings, starters: j.starters, playoff: j.playoff, digest: r.digest, log_bytes: r.log.len() as u32 }, log: r.log }
     }
 
     /// A job for each of these games (away, home), with each club's next starter.
@@ -631,8 +644,9 @@ impl League {
     }
 
     /// Put one played game in the books: records, head-to-head wins, season lines.
-    pub fn merge(&mut self, g: GameRecord, log: &[u8]) -> Result<(), bb_schema::log::LogError> {
-        let (bat, pit, field) = lines_from_log(log, g.starters, g.runs)?;
+    pub fn merge(&mut self, mut g: GameRecord, log: &[u8]) -> Result<(), bb_schema::log::LogError> {
+        let ((bat, pit, field), weather) = lines_and_weather(log, g.starters, g.runs)?;
+        g.weather = weather;
         self.take_outings(&g, log)?;
         self.book.merge(&g, log)?;
         let (a, h) = (g.away as usize, g.home as usize);
@@ -1158,6 +1172,9 @@ mod tests {
         assert!(a.farm.games.iter().all(|g| is_farm(g.game_id) && crate::schedule::game_season(g.game_id) == 1));
         for (id, log) in &a.day_logs {
             assert_eq!(bb_schema::log::read(log).unwrap().header.game_id(), *id);
+            let g = a.games.iter().chain(&a.farm.games).find(|g| g.game_id == *id).unwrap();
+            assert!(g.weather.is_some());
+            assert_eq!(g.weather, bb_stats::box_score(log).unwrap().weather);
         }
         // Playoff games do not change the regular-season books.
         assert!(a.post.bat.values().map(|b| b.pa).sum::<u32>() > 0);

@@ -127,6 +127,7 @@ impl SideBook {
 /// A game's statistics. Sides: away, home.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct GameBook {
+    pub weather: Option<crate::GameWeather>,
     pub game_id: u32,
     pub sides: [SideBook; 2],
     pub env: RunEnv,
@@ -379,7 +380,7 @@ impl Reader {
 pub fn game_book_with_options(bytes: &[u8], options: ScorerOptions) -> Result<GameBook, LogError> {
     let v = log::read(bytes)?;
     let mut r = Reader {
-        book: GameBook { game_id: v.header.game_id(), ..Default::default() },
+        book: GameBook { weather: crate::GameWeather::read(v.header), game_id: v.header.game_id(), ..Default::default() },
         by_agent: BTreeMap::new(),
         by_field: BTreeMap::new(),
         pitching: [None, None],

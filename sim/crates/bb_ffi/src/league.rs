@@ -221,7 +221,12 @@ fn box_view(b: &bb_stats::BoxScore) -> Value {
         json!({"bat":hitters,"pit":pitchers,"line":b.linescore[i],"hits":b.teams[i].h,
             "runs":b.teams[i].runs,"lob":b.teams[i].left_on_base})
     });
-    json!({"schema":1,"sides":sides})
+    let weather = b.weather.map(|w| json!({
+        "windMph":w.wind_mph, "windTowardDeg":w.toward_deg, "temperatureF":w.temp_f,
+        "humidityPct":w.humidity_pct, "elevationFt":w.elevation_ft, "rain":w.rain,
+        "airDensityKgM3":w.density_mg_m3 as f64 / 1e6
+    }));
+    json!({"schema":1,"sides":sides,"weather":weather})
 }
 
 // Panic containment for malformed save data; no Rust unwinding across the C boundary.
@@ -384,6 +389,10 @@ mod tests {
             assert!(games.iter().any(|x| x["final"] == false));
             assert_eq!(bb_league_box(handle, g.game_id, &mut bytes, &mut n), 1);
             let b = take(bytes, n);
+            let w = g.weather.unwrap();
+            assert_eq!(b["weather"]["windMph"], w.wind_mph);
+            assert_eq!(b["weather"]["temperatureF"], w.temp_f);
+            assert_eq!(b["weather"]["rain"], w.rain);
             for (side, runs) in g.runs.into_iter().enumerate() {
                 assert_eq!(b["sides"][side]["runs"], runs);
                 // The nine who started, and any who came in after them (pinch hitters, runners

@@ -1,0 +1,136 @@
+//! Game-time weather. Wind blows toward the given bearing, clockwise from centre.
+use bb_math::rng::{KeyedRng, Purpose, RngKey};
+use bb_math::units::{DEG, MPH};
+use bb_math::{Vec3, m};
+use bb_physics::FlightEnv;
+use bb_physics::atmosphere::{Weather, air_density};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Conditions {
+    pub wind_mph: u8,
+    pub toward_deg: u16,
+    pub temp_f: i16,
+    pub humidity_pct: u8,
+    pub elevation_ft: i16,
+    pub rain: bool,
+}
+
+impl Default for Conditions {
+    fn default() -> Self {
+        Self {
+            wind_mph: 0,
+            toward_deg: 0,
+            temp_f: 70,
+            humidity_pct: 50,
+            elevation_ft: 15,
+            rain: false,
+        }
+    }
+}
+
+impl Conditions {
+    pub fn flight(self) -> FlightEnv {
+        let weather = Weather {
+            temp_f: self.temp_f.into(),
+            rh_pct: self.humidity_pct.into(),
+            elev_ft: self.elevation_ft.into(),
+            ..Default::default()
+        };
+        FlightEnv {
+            wind: self.wind(),
+            ..FlightEnv::new(air_density(&weather))
+        }
+    }
+
+    pub(crate) fn wind(self) -> Vec3 {
+        let angle = self.toward_deg as f64 * DEG;
+        Vec3::new(m::sin(angle), m::cos(angle), 0.0) * (self.wind_mph as f64 * MPH)
+    }
+
+    /// One gust per pitch through the end of the play, around the recorded mean [E].
+    pub(crate) fn wind_for_play(self, seed: u64, play: u32) -> Vec3 {
+        if self.wind_mph == 0 {
+            return Vec3::ZERO;
+        }
+        let mut rng = KeyedRng::new(RngKey {
+            game_seed: seed,
+            play_index: play,
+            agent_id: 0,
+            purpose: Purpose::Weather,
+            sub_index: 1,
+        });
+        self.wind() * (1.0 + 0.10 * rng.truncated_normal(2.5))
+    }
+
+    /// Approximate outdoor climates [E]. Day 1 is opening day in early spring.
+    pub fn seeded(seed: u64, park: u16, day: u16) -> Self {
+        let mut rng = KeyedRng::new(RngKey {
+            game_seed: seed,
+            play_index: day.into(),
+            agent_id: park,
+            purpose: Purpose::Weather,
+            sub_index: 0,
+        });
+        // Feet above sea level, in the league's fixed club order.
+        let heights = [
+            45, 35, 250, 30, 15, 595, 650, 600, 900, 830, 155, 50, 450, 40, 15, 35, 35, 1050, 25, 10, 595, 500, 735,
+            465, 620, 275, 1100, 5280, 60, 20,
+        ];
+        let elevation_ft = heights.get(park as usize).copied().unwrap_or(15);
+        // Spring and midsummer game temperatures, typical humidity, fraction in light rain.
+        let (spring, summer, humidity, wet) = match park {
+            4 | 19 => (76., 86., 74., 0.16),
+            11 | 12 | 17 => (67., 89., 63., 0.10),
+            10 | 25 | 28 => (63., 76., 55., 0.02),
+            14 | 29 => (57., 66., 70., 0.03),
+            13 => (51., 72., 68., 0.10),
+            26 => (77., 100., 26., 0.02),
+            27 => (51., 81., 38., 0.06),
+            0 | 2 | 5..=7 | 9 | 20 | 24 => (47., 77., 60., 0.10),
+            _ => (55., 83., 60., 0.09),
+        };
+        // Map the seasonal cosine from opening day (0) to high summer (1).
+        let heat = (m::cos((day as f64 - 110.) * 360. * DEG / 365.) + 0.30) / 1.30;
+        let rain = rng.uniform() < wet;
+        let temp = spring + (summer - spring) * heat - if rain { 5. } else { 0. };
+        let breeze = if matches!(park, 5 | 20 | 29) { 10. } else { 7. };
+        Self {
+            elevation_ft,
+            rain,
+            temp_f: rng.gauss(temp, 6.).round().clamp(38., 108.) as i16,
+            humidity_pct: rng
+                .gauss(if rain { 92. } else { humidity }, if rain { 4. } else { 12. })
+                .round()
+                .clamp(10., 100.) as u8,
+            wind_mph: rng.gauss(breeze, 4.).round().clamp(0., 24.) as u8,
+            toward_deg: (rng.uniform() * 360.) as u16,
+        }
+    }
+
+    pub(crate) fn prepare(self, matchups: &mut [crate::pa::Matchup]) {
+        if self == Self::default() {
+            return;
+        }
+        let env = self.flight();
+        for mu in matchups {
+            mu.env = env;
+            // Wet seams widen the release angle distribution [E].
+            if self.rain {
+                mu.knobs.command *= 1.10;
+            }
+            mu.refresh_for_game();
+        }
+    }
+
+    pub(crate) fn start_factor(self) -> f64 {
+        if self.rain { 1.08 } else { 1.0 }
+    }
+
+    pub(crate) fn fielder(self, mut a: crate::play::FielderAttrs) -> crate::play::FielderAttrs {
+        if self.rain {
+            a.tau_a *= self.start_factor();
+            a.arm_sigma *= 1.15;
+        }
+        a
+    }
+}
