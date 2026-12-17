@@ -370,5 +370,5 @@ export function playerPose(play, actor, t, contact, events, base) {
     legs: [legPose(-1, feet[0]), legPose(1, feet[1])],
   }
   const pitch = role === 1 ? (1 - ease(t, 0.38, 1.04)) * (1 - faceBall) : 0
-  return pitch ? delivery(play, actor, t, style, pose, pitch) : pose
+  return pitch ? delivery(play, actor, t, style, pose, pitch, 1 - faceBall) : pose
 }

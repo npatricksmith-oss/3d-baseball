@@ -91,3 +91,29 @@ test('cleats rise by bag thickness at all three bases, never out on dirt', () =>
     assert.ok(leg.knee.toArray().every(Number.isFinite))
   }
 })
+
+test('delivery leads with the elbow and accelerates into the recorded release', () => {
+  for (const p of plays) {
+    const actor = pitcher(p)
+    const { timing, events } = review(p)
+    const at = (t) => playerPose(p, actor, t, timing.contact, events)
+    const lead = at(0).gloveArm
+    const arm = (t) => at(t).arms[1 - lead]
+    assert.ok(arm(-0.095).elbow.y < arm(-0.095).hand.y - 0.12)
+    assert.ok(arm(-0.012).hand.y > arm(0).hand.y + 0.29)
+    assert.deepEqual(at(-0.12).legs[lead].ankle, at(0.4).legs[lead].ankle)
+    const { stature } = profile(actor)
+    let prior
+    for (let i = -650; i <= 890; i += 2) {
+      const current = at(i / 1000)
+      for (const [j, a] of current.arms.entries()) {
+        assert.ok(a.hand.distanceTo(a.shoulder) < 0.735 * stature)
+        if (prior) assert.ok(a.elbow.distanceTo(prior.arms[j].elbow) < 0.036)
+        const { ankle, hip, heel } = current.legs[j]
+        assert.ok(ankle.z >= 0.092 * Math.cos(heel) + 0.174 * Math.sin(heel) - 1e-6)
+        assert.ok(ankle.distanceTo(hip) < 1.01 * stature)
+      }
+      prior = current
+    }
+  }
+})

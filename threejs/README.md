@@ -187,3 +187,14 @@ its ground as the hip passes it. In flight the heel folds up, the knee
 comes forward and the foot reaches for the next print. Cadence, arm drive
 and torso lean respond to speed and acceleration. Reverse seeks use the
 same footprint schedule as forward playback.
+
+### Reading the delivery
+
+**Pitcher** now looks almost squarely across the mound from the throwing
+side. On play 31, watch the rocker step and pivot before the high gather.
+On 13 the hands start up sooner. On 9 the pitcher looks aside, holds
+the set lower and uses a shorter stride. The hips open ahead of the
+shoulders. The elbow leads the hand before a quick sweep through release.
+The front cleat holds through the fold, then the rear shoe drops and the
+pitcher gathers his feet. Only the hand is animated into the first recorded
+ball position. The ball still appears at release.

@@ -67,7 +67,7 @@ export function framing(play, t, shot, aspect, events) {
     target.copy(root(pitcher)).setZ(1.07)
     target.y -= 0.78
     const arm = -pitcher.throwingSide || Math.sign(play.ball[0][1][0]) || -1
-    position.copy(target).add(new V(3.72 * arm, -1.98, 0.36).multiplyScalar(fit))
+    position.copy(target).add(new V(4.12 * arm, -0.52, 0.28).multiplyScalar(fit))
   } else if (mode === 'fielder' && event) {
     const aim = angle(event.facing)
     const toward = event.target ? turn(aim, angle(event.target), 0.22) : aim
