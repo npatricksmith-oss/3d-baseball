@@ -36,6 +36,10 @@ public:
 	UCanvas* GetCanvas() const { return Canvas; }
 	/** The score bug: clubs, runs, inning, bases, outs, count. */
 	FBbBugInfo Bug;
+	void SetWeather(const BbWeather& Conditions);
+	FString WeatherLine;
+	bool bRain = false;
+	void DrawRain(float S);
 	/** The strike-zone box, top right; Z hides and shows it. */
 	FBbZoneInfo Zone;
 	bool bZoneShown = true;

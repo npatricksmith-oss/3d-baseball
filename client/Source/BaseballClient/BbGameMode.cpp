@@ -41,8 +41,13 @@ void ABbHUD::DrawHUD()
 	UFont* Font = GEngine->GetLargeFont();
 	static const bool bHoldFlag = FParse::Param(FCommandLine::Get(), TEXT("BbHudHold"));
 	bHold = bHold || bHoldFlag;
-	// The bug, and under it the pitch, the replay tag and any note.
+	if (bRain && CardAlpha <= 0.f && BoxAlpha <= 0.f) DrawRain(S);
+	// The bug, and under it the weather, pitch, replay tag and any note.
 	float Y = BbHud::DrawBug(*this, S, Bug);
+	if (!WeatherLine.IsEmpty())
+	{
+		Y = BbHud::DrawTag(*this, S, Y, WeatherLine, BbLook::HudText);
+	}
 	if (!PitchLine.IsEmpty())
 	{
 		Y = BbHud::DrawTag(*this, S, Y, PitchLine, BbLook::HudDim);

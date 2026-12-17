@@ -13,6 +13,8 @@ struct FBbPlay
 	uint8* Blob = nullptr;
 	size_t Len = 0;
 	BbPlayInfo Info{};
+	uint16 FirstBaseCaller = MAX_uint16;
+	float FirstBaseCallS = -1.f;
 	bool bValid = false;
 	bool bSimOwned = true;
 	TSharedPtr<TArray<uint8>> Storage;
@@ -43,7 +45,9 @@ public:
 	~FBbSim();
 	BbLook::FBbUniforms Uniforms;
 	/** Load the library and start a game. False (with an error logged) if anything is missing. */
-	bool Start(const FString& LibraryPath, uint64 Seed, BbLeague* League=nullptr);
+	bool Start(const FString& LibraryPath, uint64 Seed, BbLeague* League=nullptr, const TCHAR* ExhibitionArgs=nullptr);
+	/** Mean conditions read once before the first pitch, if the library supplies them. */
+	TOptional<BbWeather> Weather;
 	/** Simulate the next pitch. Not valid once the game is over. Safe to call off the game thread. */
 	FBbPlay Next();
 	/** Build a playable FBbPlay from recorded FlatBuffer bytes (does not advance the sim). */
@@ -83,6 +87,8 @@ private:
 	void (*FnBlobFree)(uint8*, size_t) = nullptr;
 	void (*FnGameFree)(BbGame*) = nullptr;
 	int32 (*FnInfo)(const uint8*, size_t, BbPlayInfo*) = nullptr;
+	decltype(&bb_timeline_first_base_call) FnFirstBaseCall = nullptr;
+	bool ReadInfo(FBbPlay& Play) const;
 	int32 (*FnSample)(const uint8*, size_t, float, BbFrame*) = nullptr;
 	decltype(&bb_game_player) FnPlayer = nullptr;
 	decltype(&bb_game_pitch_count) FnPitchCount = nullptr;
