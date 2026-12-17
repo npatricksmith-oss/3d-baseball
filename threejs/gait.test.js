@@ -185,3 +185,33 @@ test('arm drive relaxes into the jog and clears the inside thigh on turns', () =
   const jog = highestHand(7.25, 9)
   assert.ok(sprint > turn + 0.15 && sprint > jog + 0.2)
 })
+
+test('both cleats follow the same turn as the hips on a long pivot to receive a throw', () => {
+  const actor = {
+    fielding: true,
+    track: [
+      [0, [0, 0, 0], 0],
+      [3, [0, 0, 0], 0],
+    ],
+  }
+  // The receiving stance already picked which way to turn. Two successive
+  // prints on the same side can span more than a half circle.
+  for (const direction of [-1, 1]) {
+    const cover = {
+      center: () => new Vector3(),
+      brace: () => 0,
+      facing: (t) => direction * 3.6 * Math.max(0, Math.min(1, (t - 1.23) / 0.46)),
+    }
+    for (const side of [-1, 1]) {
+      let previous
+      for (let j = 48; j <= 132; j++) {
+        const { toe } = gait(actor, j / 60, 0, { cover }).foot(side)
+        if (previous !== undefined) {
+          const step = (toe - previous) * direction
+          assert.ok(step >= -1e-8 && step < 0.3)
+        }
+        previous = toe
+      }
+    }
+  }
+})

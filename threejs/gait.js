@@ -1,6 +1,6 @@
 // All step times come from the immutable root track. A seek chooses the
 // same support foot even when the viewer skips a whole stride.
-import { across, clamp, course, ease, forward, lerp, point, turn } from './motion.js'
+import { across, clamp, course, ease, forward, lerp, point } from './motion.js'
 import { poseAt } from './tracks.js'
 
 const schedules = new WeakMap()
@@ -193,7 +193,14 @@ export function gait(actor, t, first, { mirror = 1, base, leadUntil, cover } = {
       .addScaledVector(forward(from.toe), tip)
       .lerp(flight, ease(u, 0, 0.151))
       .lerp(to.ankle, ease(u, 0.825, 1))
-    const toe = turn(from.toe, to.toe, travel)
+    // Course and the receiving stance have already unwrapped this turn.
+    // Choosing the shortest arc again can send the shoe the other way
+    // and flip the knee between its two hip limits.
+    const turnAway = Math.abs(to.toe - from.toe)
+    // On a pivot, start rotating the cleat as soon as the heel lifts
+    // instead of saving the whole turn for the middle of the step.
+    const turning = lerp(travel, u, 0.54 * ease(turnAway, 1.6, Math.PI))
+    const toe = from.toe + (to.toe - from.toe) * turning
 
     // Keep a bend in the leg through toe-off and the sweep into contact.
     // A high running hip can otherwise pull the shin beyond full length.
@@ -212,7 +219,6 @@ export function gait(actor, t, first, { mirror = 1, base, leadUntil, cover } = {
     )
     let tilt = heel
     if (walk) {
-      const turnAway = Math.abs(turn(from.toe, to.toe, 1) - from.toe)
       const liftStep = ease(step + turnAway * 0.12, 0, 0.28)
       const short = from.ankle.lerp(to.ankle, travel)
       // Swing around the outside of the hip on a quick reversal.
