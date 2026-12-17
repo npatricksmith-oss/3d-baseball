@@ -3,6 +3,55 @@
 A standalone WebGL replay client. The Rust simulation in ../sim generates the plays.
 The client has no Unreal build, runtime or asset dependencies.
 
+## Pitch, swing and fielding review
+
+![Three browser views of Sullivan's groundout](./motion.webp)
+
+The loop shows seed 1, play 13 at half speed. It uses 30 samples per replay
+second displayed at 15 fps. Each camera starts at its own review point.
+The speed menu in the frames shows the live player's default.
+
+- **Pitcher · Release** starts with the throwing hand at the first ball
+  sample. The front shoe holds through 0.32 s while the torso folds forward
+  and the rear leg comes up. The replay starts at release, so there is no windup.
+- **Side-on · Batter** shows the lower, forward first strides. The head turns
+  toward first after the torso starts to turn. The runner rises out of the lean.
+- **Fielder · First play** tracks the first defender near the batted ball.
+  On play 13 watch the glove go down around 2.13 s and the arm load near
+  2.97 s. Try play 7 for a high reach around 5.36 s.
+- **Home plate** shows the catcher crouching and coming up after contact.
+
+Defenders and runners share the batter's articulated rig. Poses are computed
+from time and tracks on every seek. The first defender within 1.05 m horizontally
+of a ball below 2.35 m after the first 180 ms past contact cues the reach.
+Separation beyond 1.2 m cues the throw. These are visual estimates. A ball
+passing close by can trigger a reach. Later relay catches, exact hand transfers
+and planted feet during defensive running are not modeled. The ball can pass
+inside the body on held samples. The replay always controls its position.
+
+### Motion references
+
+I reviewed decoded video frames at the following clip-relative times. The
+[requested YouTube video](https://www.youtube.com/watch?v=W91jlBOD2-0)
+was blocked by the network proxy. I could not evaluate its gameplay.
+
+- [Pitch example 1](https://github.com/Imw55/YOLO-Pitch-Tracker/blob/main/examples/ex1_detections.mp4),
+  0:00.12–0:00.38. The pitcher bends over the front leg as the back shoe
+  climbs. The catcher stays down and the hitter keeps the bat up.
+- [Pitch example 3](https://github.com/Imw55/YOLO-Pitch-Tracker/blob/main/examples/ex3_detections.mp4),
+  0:00.12–0:00.62. The pitcher's rear knee bends and the foot kicks up
+  behind him while the front leg supports his weight.
+- [Carroll single](https://github.com/sllecks/BaseballVision/blob/main/object%20recognition/runs/predictions/Corbin_Carrolls_RBI_single_747175.mp4),
+  0:00.3–0:00.9. The pitcher folds forward, kicks the trailing leg across
+  and begins to stand as the hitter turns through the pitch. At 0:01.0–0:01.55
+  the hitter tips forward and pushes into a long step while the catcher
+  starts to rise. The broadcast cuts wide around 0:01.6.
+- [Project fielding review](../docs/media/motion-review-4.mp4),
+  0:00.5–0:04.5. The fielder runs in, drops the glove close to the grass,
+  gathers upright and separates the hands before throwing.
+
+The clips informed poses only. No footage, models or motion data were imported.
+
 ## Side-on swing review
 
 Seed 1 opens paused on Sullivan’s groundout to second (play 13). Press Play
@@ -58,7 +107,7 @@ and interpolates bat orientation with quaternion slerp.
 
 This first pass uses simplified park geometry, procedural player poses and an
 enlarged ball with a short trail. It does not include live game control, delivery
-animation before release, detailed fielding poses, crowds, audio or league UI.
+animation before release, full relay choreography, crowds, audio or league UI.
 
 The field uses a 1024 × 1024 canvas for grass, dirt and the warning track.
 The foul lines, batter’s boxes and home plate share one mesh so they stay
