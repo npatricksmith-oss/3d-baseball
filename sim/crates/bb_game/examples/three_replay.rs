@@ -71,7 +71,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         })
         .collect();
     let park = json!({
-        "fence": fence, "height": field.wall_height, "dirt": field.dirt_radius,
+        "fence": fence, "height": field.tallest_fence(), "dirt": field.dirt_radius,
         "base": BASE_LINE_M, "rubber": PLATE_CENTER_M, "mound": MOUND_CENTER_M,
         "moundRadius": MOUND_R_M, "homeRadius": HOME_CIRCLE_R_M, "cut": BASE_CUT_R_M
     });

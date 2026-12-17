@@ -69,10 +69,11 @@ fn batting_lines(r: &GameResult) {
 
 pub fn game(a: GameArgs) {
     let t0 = std::time::Instant::now();
+    let index = a.weather_seed.map_or(bb_game::park::REFERENCE, |_| a.park.unwrap_or(0));
     let weather = a.weather_seed.map(|seed| bb_game::weather::Conditions::seeded(
-        seed, a.park.unwrap_or(0), a.day.unwrap_or(90),
+        seed, index, a.day.unwrap_or(90),
     )).unwrap_or_default();
-    let mut game = bb_game::game::Game::with_weather(a.seed, a.rrd.is_some() || a.pbp, &Default::default(), weather);
+    let mut game = bb_game::game::Game::with_park(a.seed, a.rrd.is_some() || a.pbp, &Default::default(), weather, index);
     while game.step_pitch().is_some() {}
     let r = game.finish();
     if a.pbp {
@@ -82,7 +83,7 @@ pub fn game(a: GameArgs) {
     }
     #[cfg(feature = "rerun")]
     if let Some(p) = &a.rrd {
-        crate::rr::log_game(p, &r);
+        crate::rr::log_game(p, &r, &bb_game::park::get(index).field);
         println!("wrote {}", p.display());
     }
     linescore(&r);

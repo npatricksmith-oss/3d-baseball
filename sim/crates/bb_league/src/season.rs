@@ -615,12 +615,12 @@ impl League {
             wind_mph: w.wind_mph, toward_deg: w.toward_deg, temp_f: w.temp_f,
             elevation_ft: w.elevation_ft, humidity_pct: w.humidity_pct, rain: w.rain,
         }).unwrap_or_default();
-        bb_game::game::Game::from_spec_weather(self.seeds.game(self.season as u32, g.game_id), true, &self.spec(&job), weather).ok()
+        bb_game::game::Game::from_spec_park(self.seeds.game(self.season as u32, g.game_id), true, &self.spec(&job), weather, g.weather.and_then(|w| w.park_index).unwrap_or(bb_game::park::REFERENCE)).ok()
     }
 
     fn play_one(&self, j: &Job) -> Played {
         let weather = Conditions::seeded(self.seeds.season(self.season as u32), j.home, j.day);
-        let mut game = bb_game::game::Game::from_spec_weather(self.seeds.game(self.season as u32, j.game_id), false, &self.spec(j), weather).expect("an automatic lineup is legal");
+        let mut game = bb_game::game::Game::from_spec_park(self.seeds.game(self.season as u32, j.game_id), false, &self.spec(j), weather, j.home).expect("an automatic lineup is legal");
         while game.step_pitch().is_some() {}
         let r = game.finish();
         Played { complete: r.complete && r.runs[0] != r.runs[1], record: GameRecord { weather: None, game_id: j.game_id, day: j.day, home: j.home, away: j.away, runs: r.runs, innings: r.innings, starters: j.starters, playoff: j.playoff, digest: r.digest, log_bytes: r.log.len() as u32 }, log: r.log }
@@ -1173,7 +1173,7 @@ mod tests {
         for (id, log) in &a.day_logs {
             assert_eq!(bb_schema::log::read(log).unwrap().header.game_id(), *id);
             let g = a.games.iter().chain(&a.farm.games).find(|g| g.game_id == *id).unwrap();
-            assert!(g.weather.is_some());
+            assert_eq!(g.weather.unwrap().park_index, Some(g.home));
             assert_eq!(g.weather, bb_stats::box_score(log).unwrap().weather);
         }
         // Playoff games do not change the regular-season books.
