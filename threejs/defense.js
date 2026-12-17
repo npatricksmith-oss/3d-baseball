@@ -28,7 +28,51 @@ function eventFor(actor, events, t) {
   return plays.find((e) => (e.throwAt ?? e.touches?.at(-1)?.at ?? e.at) + 0.5 > t) ?? plays.at(-1)
 }
 
-function headingFor(actor, root, t, event, incoming, outgoing) {
+// A defender backing up a base and a runner can share an exact final
+// knot. Treat the bag as the inside edge of the covering stance. Only
+// use this for players without a catch, throw or recorded base touch.
+const covers = new WeakMap()
+function coveringStance(play, track, base) {
+  if (covers.has(track)) return covers.get(track)
+  const d = base / Math.SQRT2
+  const destination = new V(...track.at(-1)[1])
+  const bag = [new V(d, d), new V(0, 2 * d), new V(-d, d), new V()].find(
+    (b) => b.distanceTo(destination) < 0.45,
+  )
+  const radius = bag?.lengthSq() === 0 ? 0.58 : 1.03
+  const outside = bag && track.findLast(([, p]) => bag.distanceTo(new V(...p)) > radius)
+  const shared =
+    outside &&
+    play.actors.some(
+      (a) =>
+        !a.fielding &&
+        a.track.some(([t, p]) => t > Math.max(1, outside[0]) && bag.distanceTo(new V(...p)) < 0.56),
+    )
+  let cover = null
+  if (shared) {
+    const at = outside[0] + 0.25
+    const outward = bag.clone().sub(new V(0, d)).normalize()
+    const stance = bag.addScaledVector(outward, 0.74)
+    const watch = angle(outward) + Math.PI / 2 + 0.34
+    const end = turn(course(track, at - 0.49, 0.486)?.heading ?? watch, watch, 1)
+    cover = {
+      brace: (t) => ease(t, at - 0.67, at + 0.08),
+      facing(t) {
+        const approach = course(track, Math.min(t, at - 0.36), 0.486)?.heading ?? end
+        return lerp(approach, end, ease(t, at - 0.7, at + 0.18))
+      },
+      center(t) {
+        const root = poseAt(track, t).position
+        const step = stance.clone().sub(root).clampLength(0, 0.77)
+        return root.addScaledVector(step, this.brace(t))
+      },
+    }
+  }
+  covers.set(track, cover)
+  return cover
+}
+
+function headingFor(actor, root, t, event, incoming, outgoing, cover) {
   const initial = actor.fielding ? angle(new V(...actor.track[0][1]).negate()) : (3 * Math.PI) / 4
   function headingAt(at) {
     const route = course(actor.track, at)
@@ -36,7 +80,7 @@ function headingFor(actor, root, t, event, incoming, outgoing) {
     const first = turn(initial, route.first, 1)
     return lerp(
       initial,
-      first + route.heading - route.first,
+      first + (cover ? cover.facing(at) : route.heading) - route.first,
       ease(at, route.start - 0.15, route.start + 0.26),
     )
   }
@@ -92,15 +136,18 @@ function phases(event, t) {
 }
 
 export function playerPose(play, actor, t, contact, events, base) {
+  const role = actor.fielding ? actor.id & 127 : 0
+  const event = eventFor(actor, events, t)
+  const cover =
+    !event && base && role >= 2 && role <= 6 ? coveringStance(play, actor.track, base) : null
+  const brace = cover ? cover.brace(t) : 0
   const run = actor.fielding
-    ? gait(actor, t, -0.79 - (actor.id % 7) * 0.037)
+    ? gait(actor, t, -0.79 - (actor.id % 7) * 0.037, { cover })
     : gait(actor, t, actor.track[0][0] - 0.37, { base, leadUntil: contact })
   const { root, speed, shuffle } = run
   const style = profile(actor)
   const pace = clamp(speed / 5.8, 0, 1)
-  const role = actor.fielding ? actor.id & 127 : 0
   const catcher = role === 2 ? 1 - ease(t, contact + 0.065, contact + 0.51) : 0
-  const event = eventFor(actor, events, t)
   const throwingSide =
     actor.throwingSide ??
     (role === 1 ? Math.sign(-play.ball[0][1][0]) || 1 : (event?.throwingSide ?? 1))
@@ -108,11 +155,14 @@ export function playerPose(play, actor, t, contact, events, base) {
     event,
     t,
   )
-  const ready =
+  const ready = lerp(
     actor.fielding && role > 2
       ? (0.23 + 0.77 * ease(t, -0.5, contact - 0.07)) *
-        (1 - ease(t, contact + 0.07, contact + 0.43))
-      : shuffle
+          (1 - ease(t, contact + 0.07, contact + 0.43))
+      : shuffle,
+    0.61,
+    brace,
+  )
   const ball = t <= 0 ? new V(...play.ball[0][1]) : ballAt(play.ball, t)
   const pitchTarget = catcher ? ballAt(play.ball, contact) : null
   const towards = ball.clone().sub(root)
@@ -121,7 +171,7 @@ export function playerPose(play, actor, t, contact, events, base) {
   const faceBall = ease(dt, -0.66, -0.1) * (1 - ease(dt, 0.15, 0.61))
   const faceThrow = ease(release, -0.5, -0.1) * (1 - ease(release, 0.25, 0.71))
   const heading = actor.fielding
-    ? headingFor(actor, root, t, event, incoming, outgoing)
+    ? headingFor(actor, root, t, event, incoming, outgoing, cover)
     : run.heading - (Math.PI / 2) * shuffle
   const facing = (base, x, y, z) => point(base, heading, x, y, z)
   const feet = [-1, 1].map(run.foot)
@@ -268,10 +318,18 @@ export function playerPose(play, actor, t, contact, events, base) {
 
   function legPose(side, step) {
     const glove = side !== throwingSide
-    const running = actor.fielding ? ease(speed, 0.1, 2.15) * (1 - set) : 1
+    // Pick up one shoe at a time as the cover breaks from ready.
+    const breakAt = contact + (role === 2 ? 0.17 : 0) + side * 0.084
+    const approach = cover ? ease(t, breakAt - 0.041, breakAt + 0.223) : 0
+    const running = cover ? approach : actor.fielding ? ease(speed, 0.1, 2.15) * (1 - set) : 1
     const hip = pelvis.clone().addScaledVector(hipOffset, side)
     const width = 0.183 + 0.131 * catcher + 0.102 * ready + 0.139 * low
-    const ankle = facing(root, side * width, 0.06 * catcher, 0.092).lerp(step.ankle, running)
+    const ankle =
+      cover && role === 2
+        ? point(new V(...actor.track[0][1]), Math.PI / 2, side * 0.314, 0.06, 0.092)
+        : facing(root, side * width, 0.06 * catcher, 0.092)
+    ankle.lerp(step.ankle, running)
+    if (approach > 0 && approach < 1) ankle.z += 0.075 * Math.sin(Math.PI * approach)
     if (receiveBack && !event.bag) ankle.addScaledVector(forward(heading), -0.69 * receiveBack)
     if (low) {
       const at = event.at + (glove ? 0.032 : -0.043)
@@ -324,7 +382,11 @@ export function playerPose(play, actor, t, contact, events, base) {
     }
     if (plant && !glove) ankle.lerp(anchor, plant)
     const toe = actor.fielding
-      ? heading + side * (0.21 + 0.27 * catcher + 0.28 * low) * (1 - running)
+      ? turn(
+          heading + side * (0.21 + 0.27 * catcher + 0.28 * low) * (1 - running),
+          step.toe,
+          approach,
+        )
       : step.toe
     const heel =
       (step.heel * running * (1 - low) * (1 - throwMove) +

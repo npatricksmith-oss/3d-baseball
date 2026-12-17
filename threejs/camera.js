@@ -131,8 +131,8 @@ export function framing(play, t, shot, aspect, events, base = 27.432) {
     target.copy(here).lerp(poseAt(runner.track, t + 0.15).position, 0.28)
     target.z = 1.01
     const inside = new V(-here.x, base / Math.SQRT2 - here.y, 0).normalize()
-    const offset = new V(inside.x + 0.51 * inside.y, inside.y - 0.51 * inside.x, 0.29)
-    position.copy(target).addScaledVector(offset, 4.42 * fit)
+    const offset = new V(0.65 * inside.x + inside.y, 0.65 * inside.y - inside.x, 0.365)
+    position.copy(target).addScaledVector(offset, 4.26 * fit)
     fov = 34
   } else if (mode === 'pitcher') {
     const pitcher = play.actors.find((a) => a.fielding && (a.id & 127) === 1)

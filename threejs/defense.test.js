@@ -3,10 +3,11 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { Vector3 } from 'three'
 import { fieldingWindow, playerPose } from './defense.js'
-import { swingTiming } from './swing.js'
+import { swingTiming, swingPose } from './swing.js'
+import { review } from './review.js'
 import { ballAt } from './tracks.js'
 
-const { plays } = JSON.parse(readFileSync('public/replay.json'))
+const { park, plays } = JSON.parse(readFileSync('public/replay.json'))
 for (const play of plays) {
   const { contact } = swingTiming(play)
   const event = fieldingWindow(play, contact)
@@ -115,4 +116,39 @@ test('the outfielder loads, plants and opens his fingers through the return', ()
   assert.ok(at(0.08).arms[0].open > 0.9)
   assert.ok(at(0.18).legs[0].ankle.z > 0.37)
   assert.ok(at(0).legs[1].ankle.distanceTo(at(0.065).legs[1].ankle) < 0.01)
+})
+
+test('a covering defender plants beside the bag and leaves the lane clear', () => {
+  for (const [index, time, id, defender] of [
+    [7, 8.1, 1, 387],
+    [33, 4.6, 5, 387],
+    [38, 4.55, 5, 390],
+    [38, 8.41, 5, 389],
+    [38, 12.25, 5, 386],
+  ]) {
+    const play = plays.find((p) => p.index === index)
+    const { timing, events } = review(play)
+    const actor = play.actors.find((a) => a.id === defender)
+    const runner = play.actors.find((a) => a.id === id)
+    const pose = (a, t) => playerPose(play, a, t, timing.contact, events, park.base)
+    const set = pose(actor, time)
+    let prev
+    for (let t = 1; t < time + 0.24; t += 1 / 120) {
+      const p = pose(actor, t)
+      for (const [i, { ankle }] of p.legs.entries()) {
+        if (prev && ankle.z === 0.092 && prev.legs[i].ankle.z === 0.092)
+          assert.ok(ankle.distanceTo(prev.legs[i].ankle) < 1e-8)
+      }
+      if (t > time - 0.24) {
+        const b = id === play.batter ? swingPose(play, runner, t, timing, park.base) : pose(runner, t)
+        for (const key of ['neck', 'pelvis']) {
+          const world = b[key].clone()
+          world.x *= b.mirror
+          assert.ok(world.distanceTo(p[key]) > 0.48)
+        }
+      }
+      prev = p
+    }
+    assert.deepEqual(pose(actor, time), set)
+  }
 })

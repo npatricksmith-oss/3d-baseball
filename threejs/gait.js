@@ -48,9 +48,9 @@ function timeBagSteps(track, steps, base) {
   }
 }
 
-function turnRate(track, t) {
-  const delta =
-    (course(track, t + 0.34, 0.486)?.heading ?? 0) - (course(track, t, 0.486)?.heading ?? 0)
+function turnRate(track, t, cover) {
+  const facing = (at) => (cover ? cover.facing(at) : (course(track, at, 0.486)?.heading ?? 0))
+  const delta = facing(t + 0.34) - facing(t)
   return ease(Math.abs(delta), 0.32, 1.3)
 }
 
@@ -73,9 +73,16 @@ function schedule(track, first, base) {
   return steps
 }
 
-export function gait(actor, t, first, { mirror = 1, base, leadUntil } = {}) {
+export function gait(actor, t, first, { mirror = 1, base, leadUntil, cover } = {}) {
   const { track } = actor
-  const speed = speedAt(track, t)
+  const center = (at) => {
+    if (cover) return cover.center(at)
+    const v = poseAt(track, at).position
+    v.x *= mirror
+    return v
+  }
+  const velocity = (at) => center(at - 0.102).distanceTo(center(at + 0.102)) / 0.204
+  const speed = velocity(t)
   // A runner taking a secondary lead shuffles sideways, then turns
   // up the line on contact. A runner already stealing breaks earlier.
   const sideways = (at, speed) =>
@@ -85,15 +92,11 @@ export function gait(actor, t, first, { mirror = 1, base, leadUntil } = {}) {
   const shuffle = sideways(t, speed)
   const pace = ease(speed, 0, 2.2)
   const sprint = clamp(speed / 8, 0, 1)
-  const drive = clamp((speedAt(track, t + 0.21) - speedAt(track, t - 0.21)) / 3, -1, 1)
+  const drive = clamp((velocity(t + 0.21) - velocity(t - 0.21)) / 3, -1, 1)
   const direction = (at) => {
+    if (cover) return cover.facing(at)
     const a = course(track, at, actor.fielding ? 0.2 : 0.486)?.heading ?? Math.PI * 0.75
     return mirror === 1 ? a : Math.PI - a
-  }
-  const center = (at) => {
-    const v = poseAt(track, at).position
-    v.x *= mirror
-    return v
   }
   const root = center(t)
   const heading = direction(t)
@@ -108,9 +111,9 @@ export function gait(actor, t, first, { mirror = 1, base, leadUntil } = {}) {
   const bob = -0.033 * sprint * Math.cos(2 * Math.PI * (phase - 0.23))
 
   function footprint(at, side) {
-    const speed = speedAt(track, at)
-    const pivot = base ? turnRate(track, at) : 0
-    const landing = Math.max(speed, speedAt(track, at + 0.115), speedAt(track, at + 0.23))
+    const speed = velocity(at)
+    const pivot = base || cover ? turnRate(track, at, cover) : 0
+    const landing = Math.max(speed, velocity(at + 0.115), velocity(at + 0.23))
     const walk = 1 - ease(landing, 1.1, 2.64)
     const support = Math.min(
       lerp(0.137, 0.392, ease(at - first, 0.22, 0.95)),
@@ -124,15 +127,10 @@ export function gait(actor, t, first, { mirror = 1, base, leadUntil } = {}) {
     // final stance now instead of shuffling a few cm after stopping.
     let mid = at + hold / 2
     const end = at + hold + 0.11
-    if (
-      speed < 4 &&
-      !pivot &&
-      speedAt(track, end) < 0.01 &&
-      center(mid).distanceTo(center(end)) < 0.115
-    )
+    if (speed < 4 && !pivot && velocity(end) < 0.01 && center(mid).distanceTo(center(end)) < 0.115)
       mid = end
     const facing = direction(mid)
-    const settling = speedAt(track, mid)
+    const settling = velocity(mid)
     const lead = sideways(mid, settling)
     const toe = facing + side * 0.13 * (1 - ease(settling, 1.2, 5)) - lead * 1.4
     const width = lerp(0.159, 0.082, ease(settling, 0.5, 5)) + 0.068 * pivot
@@ -147,6 +145,11 @@ export function gait(actor, t, first, { mirror = 1, base, leadUntil } = {}) {
       ankle.lerp(
         point(center(mid), facing, side * 0.069, side * (side > 0 ? 0.358 : 0.325), 0.092),
         lead,
+      )
+    if (cover)
+      ankle.lerp(
+        point(center(mid), facing, side * 0.27, side * 0.095, 0.092),
+        cover.brace(mid) * (1 - ease(settling, 0.8, 3.3)),
       )
     return { ankle, toe, hold, lead, speed }
   }
@@ -201,7 +204,8 @@ export function gait(actor, t, first, { mirror = 1, base, leadUntil } = {}) {
       const liftStep = ease(step + turnAway * 0.12, 0, 0.28)
       const short = from.ankle.lerp(to.ankle, travel)
       // Swing around the outside of the hip on a quick reversal.
-      const around = ease(turnAway, 0.55, 1.4) * lift ** 2
+      const around =
+        Math.max(ease(turnAway, 0.55, 1.4), cover ? ease(step, 0.24, 0.75) : 0) * lift ** 2
       if (around) short.lerp(point(root, heading, side * 0.211, 0, 0.092), around)
       short.z += 0.102 * lift ** 2 * liftStep
       if (walk === 1) {
