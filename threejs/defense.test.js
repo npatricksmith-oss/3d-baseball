@@ -24,26 +24,41 @@ for (const play of plays) {
     assert.deepEqual(pose(pitcher, 0), start)
   })
   test(
-    "glove stays opposite the pitcher's throwing hand on play " + play.index,
+    'a left-handed pitcher keeps his glove and throws opposite on play ' +
+      play.index,
     () => {
       const pitcher = play.actors.find((a) => a.fielding && (a.id & 127) === 1)
-      const lefty = {
+      const releasing = (x) => ({
         ...play,
         ball: [
-          [
-            play.ball[0][0],
-            [Math.abs(play.ball[0][1][0]), ...play.ball[0][1].slice(1)],
-          ],
+          [play.ball[0][0], [x, ...play.ball[0][1].slice(1)]],
           ...play.ball.slice(1),
         ],
-      }
-      const right = playerPose(play, pitcher, 0, contact, event)
+      })
+      const righty = releasing(-1)
+      const lefty = releasing(1)
+      assert.equal(playerPose(righty, pitcher, 0, contact, event).gloveArm, 0)
       const left = playerPose(lefty, pitcher, 0, contact, event)
-      assert.equal(right.gloveArm, 0)
       assert.equal(left.gloveArm, 1)
       assert.ok(
         left.arms[0].hand.distanceTo(new Vector3(...lefty.ball[0][1])) < 1e-6,
       )
+      // Fielding his own comebacker: glove arm reaches and the other arm throws.
+      const comebacker = {
+        actor: pitcher,
+        at: contact + 0.5,
+        height: 1,
+        throwAt: contact + 1,
+      }
+      const load = playerPose(
+        lefty,
+        pitcher,
+        comebacker.throwAt - 0.09,
+        contact,
+        comebacker,
+      )
+      assert.ok(load.arms[0].hand.z > load.neck.z)
+      assert.ok(load.arms[1].hand.z < load.neck.z)
     },
   )
   test('first fielding play seeks repeatably on play ' + play.index, () => {

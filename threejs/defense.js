@@ -43,6 +43,8 @@ export function playerPose(play, actor, t, contact, event) {
   const pitch = role === 1 ? 1 - ease(t, 0.33, 0.77) : 0
   const follow = ease(t, 0, 0.32)
   const handSide = Math.sign(-play.ball[0][1][0]) || 1
+  // Fielders catch with the left-side arm; a left-handed pitcher is the exception.
+  const gloveSide = role === 1 && handSide < 0 ? 1 : -1
   const playBall = event?.actor === actor
   const dt = playBall ? t - event.at : -10
   const reach = ease(dt, -0.36, 0) * (1 - ease(dt, 0.04, 0.32))
@@ -164,16 +166,19 @@ export function playerPose(play, actor, t, contact, event) {
     if (reach) {
       const target = ballAt(play.ball, t)
       const offset = target.sub(shoulder).clampLength(0, 0.76)
-      hand.lerp(shoulder.clone().add(offset), side < 0 ? reach : reach * 0.65)
+      hand.lerp(
+        shoulder.clone().add(offset),
+        side === gloveSide ? reach : reach * 0.65,
+      )
     }
     if (throwing) {
       const swing = ease(release, -0.12, 0.12)
       const target =
-        side < 0
-          ? point(neck, -0.26, 0.42 - 0.31 * swing, -0.25)
+        side === gloveSide
+          ? point(neck, 0.26 * gloveSide, 0.42 - 0.31 * swing, -0.25)
           : point(
               neck,
-              0.49 - 0.64 * swing,
+              -gloveSide * (0.49 - 0.64 * swing),
               -0.45 + 1.08 * swing,
               0.43 - 0.59 * swing + 0.27 * Math.sin(Math.PI * swing),
             )
@@ -185,7 +190,7 @@ export function playerPose(play, actor, t, contact, event) {
   return {
     mirror: 1,
     // Arm index of the glove: the one opposite a pitcher's throwing hand.
-    gloveArm: role === 1 && handSide < 0 ? 1 : 0,
+    gloveArm: gloveSide < 0 ? 0 : 1,
     pelvis,
     neck,
     hips: heading - 0.1 * pace * Math.sin(phase),
