@@ -1,0 +1,100 @@
+import { angle, course, ease, forward, lerp, point, turn } from './motion.js'
+import { poseAt } from './tracks.js'
+import { Vector3 as V } from 'three'
+
+// A defender backing up a base and a runner can share an exact final
+// knot. Treat the bag as the inside edge of the covering stance. Only
+// use this for players without a catch, throw or recorded base touch.
+const covers = new WeakMap()
+export function coveringStance(play, track, base) {
+  if (covers.has(track)) return covers.get(track)
+  const d = base / Math.SQRT2
+  const destination = new V(...track.at(-1)[1])
+  const bag = [new V(d, d), new V(0, 2 * d), new V(-d, d), new V()].find(
+    (b) => b.distanceTo(destination) < 0.45,
+  )
+  const radius = bag?.lengthSq() === 0 ? 0.58 : 1.03
+  const outside = bag && track.findLast(([, p]) => bag.distanceTo(new V(...p)) > radius)
+  const shared =
+    outside &&
+    play.actors.some(
+      (a) =>
+        !a.fielding &&
+        a.track.some(([t, p]) => t > Math.max(1, outside[0]) && bag.distanceTo(new V(...p)) < 0.56),
+    )
+  let cover = null
+  if (shared) {
+    const at = outside[0] + 0.25
+    const outward = bag.clone().sub(new V(0, d)).normalize()
+    const stance = bag.addScaledVector(outward, 0.74)
+    const watch = angle(outward) + Math.PI / 2 + 0.34
+    const end = turn(course(track, at - 0.49, 0.486)?.heading ?? watch, watch, 1)
+    cover = {
+      brace: (t) => ease(t, at - 0.67, at + 0.08),
+      facing(t) {
+        const approach = course(track, Math.min(t, at - 0.36), 0.486)?.heading ?? end
+        return lerp(approach, end, ease(t, at - 0.7, at + 0.18))
+      },
+      center(t) {
+        const root = poseAt(track, t).position
+        const step = stance.clone().sub(root).clampLength(0, 0.77)
+        return root.addScaledVector(step, this.brace(t))
+      },
+    }
+  }
+  covers.set(track, cover)
+  return cover
+}
+
+// For a set stretch, turn on the approach, put the throwing-side
+// cleat on the bag, then stride out with the glove. A moving relay
+// or a carry onto the bag has different steps after the catch.
+const stretches = new WeakMap()
+export function receivingStance(event) {
+  if (
+    !event?.bag ||
+    event.throwAt != null ||
+    event.reachOnly ||
+    event.touches?.length ||
+    !(event.stretchDistance > 1.1)
+  )
+    return null
+  if (stretches.has(event)) return stretches.get(event)
+  const { actor, at, bag } = event
+  const track = actor.track
+  const center = (t) => poseAt(track, t).position
+  const incoming = angle(event.facing)
+  const end = turn(course(track, at - 0.98)?.heading ?? incoming, incoming, 1)
+  // Players still running into position take the last two steps later.
+  const late = ease(center(at - 0.56).distanceTo(bag), 0.27, 0.79)
+  const delay = 0.105 * late
+  const ready = center(at - 0.467 + delay)
+    .sub(bag)
+    .addScaledVector(forward(incoming), 0.206 * late)
+  const length = ease(event.stretchDistance, 1.1, 2.1)
+  const plan = {
+    center,
+    brace: (t) => ease(t, at - 1.04, at - 0.56),
+    facing(t) {
+      return lerp(course(track, t, 0.45)?.heading ?? end, end, ease(t, at - 1.15, at - 0.49))
+    },
+    anchor: (side) => point(bag, incoming, side * 0.063, 0.14 * length, 0.092),
+    plant(dt, glove) {
+      return glove ? ease(dt - delay, -0.83, -0.569) : ease(dt - delay, -0.565, -0.365)
+    },
+    stride(dt, side) {
+      const out = ease(dt, -0.365 + 0.085 * late, -0.046)
+      const back = event.terminal ? 0 : ease(dt, 0.049, 0.311)
+      const stride = out - back
+      return point(
+        bag,
+        incoming,
+        side * (0.358 - 0.184 * stride),
+        (0.532 + 0.664 * length) * stride - 0.148 * back,
+        0.092 + 0.156 * Math.sin(Math.PI * stride),
+      ).addScaledVector(ready, 1 - out)
+    },
+  }
+  stretches.set(event, plan)
+  return plan
+}

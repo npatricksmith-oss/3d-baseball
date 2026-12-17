@@ -15,6 +15,7 @@ import {
 } from './motion.js'
 import { profile } from './profiles.js'
 import { armDrive, gait } from './gait.js'
+import { coveringStance, receivingStance } from './footwork.js'
 import { delivery } from './delivery.js'
 import { fieldingEvents } from './events.js'
 
@@ -26,50 +27,6 @@ function eventFor(actor, events, t) {
   if (!Array.isArray(events)) return events?.actor === actor ? events : null
   const plays = events.filter((e) => e.actor === actor)
   return plays.find((e) => (e.throwAt ?? e.touches?.at(-1)?.at ?? e.at) + 0.5 > t) ?? plays.at(-1)
-}
-
-// A defender backing up a base and a runner can share an exact final
-// knot. Treat the bag as the inside edge of the covering stance. Only
-// use this for players without a catch, throw or recorded base touch.
-const covers = new WeakMap()
-function coveringStance(play, track, base) {
-  if (covers.has(track)) return covers.get(track)
-  const d = base / Math.SQRT2
-  const destination = new V(...track.at(-1)[1])
-  const bag = [new V(d, d), new V(0, 2 * d), new V(-d, d), new V()].find(
-    (b) => b.distanceTo(destination) < 0.45,
-  )
-  const radius = bag?.lengthSq() === 0 ? 0.58 : 1.03
-  const outside = bag && track.findLast(([, p]) => bag.distanceTo(new V(...p)) > radius)
-  const shared =
-    outside &&
-    play.actors.some(
-      (a) =>
-        !a.fielding &&
-        a.track.some(([t, p]) => t > Math.max(1, outside[0]) && bag.distanceTo(new V(...p)) < 0.56),
-    )
-  let cover = null
-  if (shared) {
-    const at = outside[0] + 0.25
-    const outward = bag.clone().sub(new V(0, d)).normalize()
-    const stance = bag.addScaledVector(outward, 0.74)
-    const watch = angle(outward) + Math.PI / 2 + 0.34
-    const end = turn(course(track, at - 0.49, 0.486)?.heading ?? watch, watch, 1)
-    cover = {
-      brace: (t) => ease(t, at - 0.67, at + 0.08),
-      facing(t) {
-        const approach = course(track, Math.min(t, at - 0.36), 0.486)?.heading ?? end
-        return lerp(approach, end, ease(t, at - 0.7, at + 0.18))
-      },
-      center(t) {
-        const root = poseAt(track, t).position
-        const step = stance.clone().sub(root).clampLength(0, 0.77)
-        return root.addScaledVector(step, this.brace(t))
-      },
-    }
-  }
-  covers.set(track, cover)
-  return cover
 }
 
 function headingFor(actor, root, t, event, incoming, outgoing, cover, square) {
@@ -164,9 +121,11 @@ function throwPath(release, releasePoint, aim, flip, outfield) {
 export function playerPose(play, actor, t, contact, events, base) {
   const role = actor.fielding ? actor.id & 127 : 0
   const event = eventFor(actor, events, t)
+  const split = receivingStance(event)
   const cover =
-    !event && base && role >= 2 && role <= 6 ? coveringStance(play, actor.track, base) : null
-  const brace = cover ? cover.brace(t) : 0
+    split ??
+    (!event && base && role >= 2 && role <= 6 ? coveringStance(play, actor.track, base) : null)
+  const brace = cover && !split ? cover.brace(t) : 0
   const run = actor.fielding
     ? gait(actor, t, -0.79 - (actor.id % 7) * 0.037, { cover })
     : gait(actor, t, actor.track[0][0] - 0.37, { base, leadUntil: contact })
@@ -264,10 +223,20 @@ export function playerPose(play, actor, t, contact, events, base) {
       0.065 * reach -
       0.079 * stepThrough,
   )
+  // Let the glove-side hip and shoulder lead a long stretch. Staying
+  // square here would pull the back shoe off the bag or lengthen the
+  // spine to reach a wide throw.
+  const extend = event?.bag ? throwingSide * stretch : 0
   const hips =
-    heading - 0.13 * beat + throwingSide * throwMove * (0.8 - 1.19 * ease(release, -0.21, 0.045))
+    heading +
+    0.79 * extend -
+    0.13 * beat +
+    throwingSide * throwMove * (0.8 - 1.19 * ease(release, -0.21, 0.045))
   const chest =
-    heading + 0.19 * beat + throwingSide * throwMove * (1.03 - 1.72 * ease(release, -0.164, 0.088))
+    heading +
+    1.145 * extend +
+    0.19 * beat +
+    throwingSide * throwMove * (1.03 - 1.72 * ease(release, -0.164, 0.088))
   // Get the throwing shoulder to the side of a ground ball, leaving
   // room to bring the glove up under the eyes during the exchange.
   const gatherLow =
@@ -305,7 +274,11 @@ export function playerPose(play, actor, t, contact, events, base) {
     neck.addScaledVector(across(heading), throwingSide * 0.055 * slide)
   }
   const shoulderLift =
-    0.075 * high - 0.075 * low + 0.075 * gatherLow - 0.09 * throwMove * (1 - follow)
+    0.075 * high +
+    0.035 * stretch -
+    0.075 * low +
+    0.075 * gatherLow -
+    0.09 * throwMove * (1 - follow)
   const shoulderAt = (side) =>
     point(
       neck,
@@ -349,7 +322,9 @@ export function playerPose(play, actor, t, contact, events, base) {
   // On the bag the cleat is fixed. Bend from the hips instead of
   // shortening that stride and sliding the foot off the base.
   const hipOffset = across(hips).multiplyScalar(0.109 * style.build)
-  const anchor = plant && facing(bag, throwingSide * 0.075, 0.115 * stretch, 0.092)
+  const anchor = split
+    ? split.anchor(throwingSide)
+    : plant && facing(bag, throwingSide * 0.075, 0.115 * stretch, 0.092)
   if (plant) {
     const span = pelvis.clone().addScaledVector(hipOffset, throwingSide).sub(anchor)
     if ((touch ?? event).base !== 4) span.z -= 0.09 // fitToBase raises the cleat
@@ -398,7 +373,7 @@ export function playerPose(play, actor, t, contact, events, base) {
     if (low) {
       const at = event.at + (glove ? 0.032 : -0.043)
       const plant = poseAt(actor.track, at).position
-      const split = point(
+      const spread = point(
         plant,
         incoming,
         side * 0.34,
@@ -407,10 +382,16 @@ export function playerPose(play, actor, t, contact, events, base) {
       )
       const setFoot = ease(t, at - 0.17, at - 0.034) * (1 - ease(t, at + 0.038, at + 0.24))
       // Carry some of the running stride through a fast pickup.
-      ankle.lerp(split, low * setFoot * (1 - 0.26 * ease(speed, 3.1, 6.8)))
+      ankle.lerp(spread, low * setFoot * (1 - 0.26 * ease(speed, 3.1, 6.8)))
       ankle.z = lerp(ankle.z, 0.092, low * 0.83)
     }
-    if (reach) {
+    const stance = split ? split.plant(dt, glove) : 0
+    if (stance) {
+      const arc = Math.sin(Math.PI * stance)
+      ankle.lerp(glove ? split.stride(dt, side) : anchor, stance)
+      ankle.lerp(facing(root, side * 0.358, 0, 0.092), arc ** 2 * 0.69)
+      ankle.z += 0.116 * arc
+    } else if (reach) {
       const stepOut = glove ? 0.645 + 0.63 * stretch : -0.061
       ankle.lerp(facing(event.bag ?? root, side * 0.115, stepOut, 0.092), reach)
     }
@@ -441,21 +422,26 @@ export function playerPose(play, actor, t, contact, events, base) {
     // On a fast cut the runner can turn before the next scheduled
     // footprint. Shorten just the over-extended step, preserving sole height.
     const span = ankle.clone().sub(hip).setZ(0)
-    const maxStep = Math.sqrt(Math.max(0, (1.01 * style.stature) ** 2 - (hip.z - ankle.z) ** 2))
+    // Allow for the rise added by fitToBase before limiting the span.
+    const rise = !glove ? stance * 0.09 : 0
+    const maxStep = Math.sqrt(
+      Math.max(0, (1.01 * style.stature) ** 2 - (hip.z - ankle.z - rise) ** 2),
+    )
     if (span.length() > maxStep) {
       const landing = span.setLength(maxStep).add(hip)
       ankle.set(landing.x, landing.y, ankle.z)
     }
-    if (plant && !glove) ankle.lerp(anchor, plant)
-    const toe = actor.fielding
+    if (plant && !glove && !split) ankle.lerp(anchor, plant)
+    let toe = actor.fielding
       ? turn(
           heading + side * (0.21 + 0.27 * catcher + 0.28 * low) * (1 - running),
           step.toe,
           approach,
         )
       : step.toe
+    if (stance) toe = turn(toe, incoming + side * (glove ? 0.13 : 0.9), stance)
     const heel =
-      (step.heel * running * (1 - low) * (1 - throwMove) +
+      (step.heel * running * (1 - stance) * (1 - low) * (1 - throwMove) +
         (glove ? 0 : throwMove * follow * 0.69)) *
       (glove ? 1 : 1 - plant)
     ankle.z = Math.max(ankle.z, 0.092 * Math.cos(heel) + 0.178 * Math.sin(heel))

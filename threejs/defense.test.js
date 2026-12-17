@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { Line3, Vector3 } from 'three'
 import { profile } from './profiles.js'
+import { fitToBase } from './motion.js'
 import { fieldingWindow, playerPose } from './defense.js'
 import { swingTiming, swingPose } from './swing.js'
 import { review } from './review.js'
@@ -231,5 +232,35 @@ test('the eyes follow a pickup through the jump to the first held ball sample', 
         prev = p
       }
     }
+  }
+})
+
+test('the glove-side leg strides out while the other stays on first', () => {
+  for (const index of [9, 13, 31]) {
+    const play = plays.find((p) => p.index === index)
+    const { timing, events } = review(play)
+    const e = events.at(-1)
+    const { stature } = profile(e.actor)
+    const pose = (dt) => {
+      const s = playerPose(play, e.actor, e.at + dt, timing.contact, events, park.base)
+      for (const l of s.legs) fitToBase(l, park.base)
+      return s
+    }
+    const s = pose(0)
+    const g = s.gloveArm
+    const anchor = s.legs[1 - g].ankle
+    assert.ok(Math.abs(anchor.z - 0.182) < 1e-6)
+    assert.ok(anchor.clone().setZ(0).distanceTo(e.bag) < 0.16)
+    assert.ok(pose(-0.19).legs[g].ankle.z > 0.22)
+    assert.ok(s.legs[g].ankle.distanceTo(anchor) > 1)
+    assert.ok(s.legs[g].ankle.z < 0.093)
+    for (let i = -29; i <= 36; i++) {
+      const f = pose(i / 120)
+      assert.ok(f.legs[1 - g].ankle.distanceTo(anchor) < 1e-8)
+      assert.ok(f.neck.distanceTo(f.pelvis) < 0.6 * stature)
+      for (const l of f.legs) assert.ok(l.ankle.distanceTo(l.hip) < 1.015 * stature)
+    }
+    if (!e.terminal) assert.ok(pose(0.18).legs[g].ankle.z > 0.22)
+    assert.deepEqual(pose(0), s)
   }
 })
