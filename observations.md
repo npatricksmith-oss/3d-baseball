@@ -82,7 +82,7 @@ Fielding and throwing:
 
 # Stats
 - [x] B. Clarify what "fielder's choice" means; I think the game uses it too liberally.
-  *On a grounder, the defense goes after another runner instead of the batter. If the batter gets on without a hit, that’s a fielder’s choice. The game used to say that even for a force. Now it names the force and says the batter is safe. The scorer still counts both kinds. In 300 games that came to 0.82 per team per game, close to MLB’s 0.89. That’s 2.16 per 100 trips to the plate and 5.97% of grounders.*
+  *On a grounder, the defense goes after another runner instead of the batter. If the batter gets on without a hit, that’s a fielder’s choice. The game used to say that even for a force. Now it names the force and says the batter is safe. The scorer still counts both kinds. In 300 games that came to 0.82 per team per game, close to the [broad 2023 MLB estimate](docs/stats-engine-spec.md#91-fielders-choices-2026-12-17) of about 0.89. That’s 2.16 per 100 trips to the plate and 5.97% of grounders.*
 - [~] B. Implement statistics. *The sim works out batting lines and the box score from each game's record; no statistics screens yet.*
 
 # Saved plays, 2026-11-15 night (seed 3647)

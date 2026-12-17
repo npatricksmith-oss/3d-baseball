@@ -50,6 +50,12 @@ fn fielders_choice_rates() {
     println!(
         "MLB 2023 (Rocky, including forces with batter safe): about 0.89/team-game, 2.3/100 PA"
     );
+    println!(
+        "Retrosheet 2023, recorded batter advances on FC or force: 0.88, 2.33, 7.92% of ground balls"
+    );
+    println!(
+        "Excluding errors, sacrifices, multiple outs, batter outs and half-inning finales: 0.53, 1.39, 4.69%"
+    );
     // Allow for sampling, scoring conventions and the sim's mix of balls in play.
     assert!((0.4..=1.4).contains(&per_team), "{per_team}");
     assert!((1.0..=3.6).contains(&per_100), "{per_100}");
