@@ -103,7 +103,9 @@ def update():
 def game_command(mode, models, club, seed, play):
     options = ["-BbBaseLineup"] if models else []
     if mode == HUB:
-        return [ROOT / "client/league.sh", "hub", *options, f"-BbClub={club}"]
+        if club is not None:
+            options.append(f"-BbClub={club}")
+        return [ROOT / "client/league.sh", "hub", *options]
     if mode in (EXHIBITION, RERUN):
         seed = seed.strip() or str(random.randrange(100000))
         if not re.fullmatch("[0-9]{1,20}", seed) or int(seed) >= 2**64:
@@ -215,7 +217,8 @@ if __name__ == "__main__":
         mode = Adw.ComboRow(title="Play", model=Gtk.StringList.new(
             ["League Hub", "Exhibition game", "Saved play", "Rerun viewer"]), selected=initial)
         window.mode = mode
-        teams = clubs()
+        # Leave the saved club alone unless the user explicitly picks a team.
+        teams = [(None, "Use the league’s saved club"), *clubs()]
         club = Adw.ComboRow(title="My club", model=Gtk.StringList.new([name for _, name in teams]))
         seed = Adw.EntryRow(title="Seed (blank for a random game)", input_purpose=Gtk.InputPurpose.DIGITS)
         saved = Adw.ActionRow(title="Choose a saved play…", activatable=True, title_lines=1, use_markup=False)

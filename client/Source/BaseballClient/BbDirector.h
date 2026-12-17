@@ -82,10 +82,11 @@ class ABbDirector : public AActor
 
 public:
 	ABbDirector();
-	void SetLeagueGame(TUniquePtr<FBbSim> Game, FString Match)
+	void SetLeagueGame(TUniquePtr<FBbSim> Game, const BbSavePlay::FLeague& Match)
 	{
 		Sim = MoveTemp(Game);
-		LeagueMatch = MoveTemp(Match);
+		League = Match;
+		LeagueMatch = League.Match();
 	}
 	virtual void BeginPlay() override;
 	virtual void Tick(float DeltaSeconds) override;
@@ -109,6 +110,7 @@ private:
 	/** Words for the box's title and subtitle. */
 	void BoxTitles(FString& Title, FString& Subtitle) const;
 
+	BbSavePlay::FLeague League;
 	FString LeagueMatch;
 	TUniquePtr<FBbSim> Sim;
 	FBbPlay Current;
@@ -687,8 +689,16 @@ private:
 	{
 		bool bActive = false;
 		FResetMover Move; // Depart is on ExitClock
+		// An exit can outlast the pitch that owned this slot.
+		TOptional<BbPlayer> Player;
+		bool Matches(uint16 Agent, const BbPlayer* P) const
+		{
+			return bActive && Move.Agent == Agent && (!Player || !P || Player->player_id == P->player_id);
+		}
 	};
 	TArray<FExitSlot> Exits;
+	const BbPlayer* FieldPlayer(uint16 Agent) const;
+	const BbPlayer* FigurePlayer(int32 Slot, uint16 Agent) const;
 	float ExitClock = 0.f;
 	/** Starts the walk off for Agent from From (a steady jog at SideChangeJogMps if bJog);
 	 *  returns his seconds to the dugout. */
@@ -700,6 +710,7 @@ private:
 	/** Copies a figure's place, facing and speed from the slot that showed Agent until now. */
 	void CarryFigure(const TArray<FFigureState>& Old, int32 Slot, uint16 Agent);
 	FVector2D Dugout(uint16 Agent) const;
+	FVector2D DugoutEntry(uint16 Agent, const FVector2D& To, bool bNew) const;
 	/** Index into Movers of whoever returns the ball, or -1 when no ball is thrown back. */
 	int32 ResetThrower = -1;
 	FVector ResetBallFrom = FVector::ZeroVector; // sim frame, metres
@@ -1061,8 +1072,8 @@ private:
 		BbSavePlay::FWhat What;
 		BbSavePlay::FContext Context;
 	} SaveTarget;
-	/** True if the pointer is a blob this director holds (Current, LivePlay, NextPlay or a history entry). */
-	bool HoldsBlob(const uint8* Blob) const;
+	/** Find the pitch and its roster for a blob this director holds (Current, LivePlay, NextPlay or a history entry). */
+	const FBbPlay* FindPlay(const uint8* Blob) const;
 	/** Where the dialog was left: its distance from the screen's right and top edges (Slate units). */
 	FVector2D SaveDialogOffset = FVector2D(28.f, 76.f);
 	bool bPausedBeforeSave = false;
