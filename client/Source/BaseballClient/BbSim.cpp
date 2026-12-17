@@ -48,7 +48,7 @@ FBbSim::~FBbSim()
 	}
 }
 
-bool FBbSim::Start(const FString& LibraryPath, uint64 Seed, BbLeague* League)
+bool FBbSim::Start(const FString& LibraryPath, uint64 Seed, BbLeague* League, const TCHAR* ExhibitionArgs)
 {
 	Handle = FPlatformProcess::GetDllHandle(*LibraryPath);
 	if (!Handle)
@@ -83,11 +83,24 @@ bool FBbSim::Start(const FString& LibraryPath, uint64 Seed, BbLeague* League)
 		UE_LOG(LogBbSim, Error, TEXT("The sim library at %s speaks C ABI version %u; this client was built for version %u. Rebuild both from one checkout (client/run.sh does: cargo build --release -p bb_ffi, then the client)."), *LibraryPath, LibAbi, (uint32)BB_ABI_VERSION);
 		return false;
 	}
+	uint64 WeatherSeed = 0;
 	if (League)
 	{
 		FnPitchCount = reinterpret_cast<decltype(FnPitchCount)>(Sym(TEXT("bb_game_pitch_count")));
 		auto Take = reinterpret_cast<decltype(&bb_league_take_game)>(Sym(TEXT("bb_league_take_game")));
 		Game = Take ? Take(League) : nullptr;
+	}
+	else if (ExhibitionArgs && FParse::Value(ExhibitionArgs, TEXT("BbWeatherSeed="), WeatherSeed))
+	{
+		auto CreateWeather = reinterpret_cast<decltype(&bb_game_create_weather)>(Sym(TEXT("bb_game_create_weather")));
+		if (!CreateWeather)
+		{
+			UE_LOG(LogBbSim, Error, TEXT("Rebuild bb_ffi to use -BbWeatherSeed"));
+			return false;
+		}
+		int32 ParkIndex = 0;
+		FParse::Value(ExhibitionArgs, TEXT("BbWeatherPark="), ParkIndex);
+		Game = CreateWeather(Seed, WeatherSeed, FMath::Clamp(ParkIndex, 0, 29), 110); // midsummer
 	}
 	else Game = FnCreate(Seed);
 	if (!Game)
@@ -99,6 +112,10 @@ bool FBbSim::Start(const FString& LibraryPath, uint64 Seed, BbLeague* League)
 		UE_LOG(LogBbSim, Error, TEXT("The sim gave no park"));
 		return false;
 	}
+	// League playback hands us the actual game, including its original weather.
+	auto ReadWeather = reinterpret_cast<decltype(&bb_game_weather)>(Sym(TEXT("bb_game_weather")));
+	BbWeather Conditions{};
+	if (ReadWeather && ReadWeather(Game, &Conditions) == 1) Weather = Conditions;
 	UseRecorded(ReadRoster(), nullptr);
 	return true;
 }
