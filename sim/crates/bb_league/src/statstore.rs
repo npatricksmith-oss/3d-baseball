@@ -14,8 +14,8 @@
 //!   ([`Book::row`]).
 //! - `cache_stat_env`: one row for each season and level: the games counted and the league's
 //!   run environment ([`Book::env_row`]).
-//! - `cache_stat_sum`: one row for each season and level: a checksum of that season's rows
-//!   in the two tables above ([`checksum`]), written with them.
+//! - `cache_stat_sum`: one row for each season and level: a checksum of the scorer version
+//!   and that season's rows in the two tables above ([`checksum`]), written with them.
 //!
 //! **Written** with each league day, in the day's transaction: the rows of the players who
 //! played that day. **Read** when a save is opened: the finished seasons' totals come from
@@ -49,6 +49,8 @@ CREATE TABLE IF NOT EXISTS cache_stat_sum (season INTEGER NOT NULL, level INTEGE
 fn checksum<'a>(season: i32, level: u8, games: u32, env: &[u8], rows: impl Iterator<Item = (PlayerId, TeamId, &'a [u8])>) -> [u8; 32] {
     let mut h = blake3::Hasher::new();
     h.update(b"bb stat cache 1");
+    // A change in scoring rules can change a line without changing any log bytes.
+    h.update(&bb_stats::scorer::SCORER_VERSION.to_le_bytes());
     h.update(&season.to_le_bytes());
     h.update(&[level]);
     h.update(&games.to_le_bytes());
@@ -92,6 +94,11 @@ fn has_sums(conn: &Connection) -> Result<bool, SaveError> {
 fn write_book(conn: &Connection, season: i32, level: Level, book: &Book) -> Result<(), SaveError> {
     conn.execute("DELETE FROM cache_stat_line WHERE season = ?1 AND level = ?2", params![season, level as u8])?;
     conn.execute("DELETE FROM cache_stat_env WHERE season = ?1 AND level = ?2", params![season, level as u8])?;
+    if book.games == 0 {
+        // As in write_dirty, a level with no games has no rows, even after a rebuild.
+        conn.execute("DELETE FROM cache_stat_sum WHERE season = ?1 AND level = ?2", params![season, level as u8])?;
+        return Ok(());
+    }
     for (id, team) in book.keys() {
         conn.execute("INSERT INTO cache_stat_line VALUES (?1, ?2, ?3, ?4, ?5)", params![season, level as u8, id, team, book.row(id, team)])?;
     }
@@ -144,10 +151,10 @@ fn load(conn: &Connection, season: i32, level: Level, splits: bool) -> Result<Op
     stored_rows(conn, season, level)?.map(|s| book_of(&s, splits)).transpose()
 }
 
-/// A finished season's stored book at one level (totals), if the cache can be gone by: it
+/// A season's stored book at one level, if the cache can be gone by: it
 /// counts the games the save has, its rows are the rows its checksum was made from, and
 /// they read. `None`: make it again from the logs.
-fn load_checked(conn: &Connection, season: i32, level: Level, games: u32) -> Result<Option<Book>, SaveError> {
+fn load_checked(conn: &Connection, season: i32, level: Level, games: u32, splits: bool) -> Result<Option<Book>, SaveError> {
     let Some(stored) = stored_rows(conn, season, level)? else {
         // A level that played no game has no rows.
         let stray: i64 = conn.query_row("SELECT COUNT(*) FROM cache_stat_line WHERE season = ?1 AND level = ?2", params![season, level as u8], |r| r.get(0))?;
@@ -158,7 +165,7 @@ fn load_checked(conn: &Connection, season: i32, level: Level, games: u32) -> Res
     if stored.0 != games || sum.as_deref() != Some(&made[..]) {
         return Ok(None);
     }
-    Ok(book_of(&stored, false).ok())
+    Ok(book_of(&stored, splits).ok())
 }
 
 /// How many games of each level the save has for a season.
@@ -200,7 +207,7 @@ fn past_seasons(conn: &Connection, write: bool) -> Result<Vec<PastSeason>, SaveE
             if !cached {
                 break;
             }
-            match load_checked(conn, season, level, want[level as usize])? {
+            match load_checked(conn, season, level, want[level as usize], false)? {
                 Some(b) => books.push(b),
                 None => break,
             }
@@ -363,10 +370,21 @@ impl Save {
     /// One season's statistics at one level as the save holds them, with the splits (a
     /// finished season's splits are kept only here). `None`: the save has none for it.
     pub fn stat_book(&self, season: i32, level: Level) -> Result<Option<Book>, SaveError> {
-        if !has_tables(self.conn())? {
-            return Ok(None);
+        let conn = self.conn();
+        if conn.is_readonly("main")? {
+            // A spectator's open corrected the in-memory totals only. Never serve
+            // splits from an earlier scorer alongside those totals.
+            let games = games_stored(conn, season)?[level as usize];
+            if games == 0 { return Ok(None); }
+            if has_tables(conn)? && has_sums(conn)?
+                && let Some(book) = load_checked(conn, season, level, games, true)?
+            {
+                return Ok(Some(book));
+            }
+            return Ok(Some(std::mem::take(&mut rebuild(conn, season)?[level as usize])));
         }
-        load(self.conn(), season, level, true)
+        if !has_tables(conn)? { return Ok(None); }
+        load(conn, season, level, true)
     }
 
     /// The event log of one game, for its box score. `None`: no such game.
@@ -394,6 +412,40 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         dir.join("league.bbl")
+    }
+
+    // Scorer v1 at 6795ad05: League::new(24, 2, 2), advanced through the
+    // default offseason, verified and compressed with zstd. Game 110004,
+    // play 140 was a double with the runner from first out at third.
+    #[test]
+    fn a_finished_season_saved_by_scorer_v1_is_rescored_on_open() {
+        let path = temp("scorer-v1");
+        let fixture = std::fs::read("tests/fixtures/scorer-v1.bbl.zst").unwrap();
+        let original = zstd::decode_all(&fixture[..]).unwrap();
+        std::fs::write(&path, &original).unwrap();
+
+        let (spectator, view) = Save::open_read_only(&path).unwrap();
+        let digest = spectator.state_digest().unwrap();
+        let made = rebuild(spectator.conn(), 1).unwrap();
+        let old = load(spectator.conn(), 1, Level::Post, true).unwrap().unwrap();
+        let rescored = &made[Level::Post as usize];
+        assert_eq!(old.totals().0.d2, rescored.totals().0.d2 + 1);
+        assert_eq!(old.totals().0.h, rescored.totals().0.h);
+        for level in Level::ALL {
+            let i = level as usize;
+            assert!(view.book.past[0].books[i] == made[i].without_splits(), "stale {} totals", level.name());
+            let expected = (made[i].games > 0).then_some(&made[i]);
+            assert!(spectator.stat_book(1, level).unwrap().as_ref() == expected, "stale {} splits", level.name());
+        }
+        drop(spectator);
+        assert!(std::fs::read(&path).unwrap() == original);
+
+        let (save, league) = Save::open(&path).unwrap();
+        assert!(league.book.past == view.book.past);
+        assert_eq!(save.state_digest().unwrap(), digest);
+        assert_eq!(save.verify().unwrap().faults, Vec::<String>::new());
+        assert!(save.stat_book(1, Level::Post).unwrap().as_ref() == Some(rescored));
+        assert!(save.stat_book(1, Level::Farm).unwrap().is_none());
     }
 
     /// The statistics through the save (spec §6, §10): a league played from a file, closed

@@ -26,7 +26,7 @@ fn main() {
             });
             if let (Some(b), Some((ev, la, spray))) = (pa_batter, step.record.batted) {
                 let outcome = step.scorer_ruling.unwrap().outcome;
-                let reached = outcome.reached_first();
+                let reached = bb_game::game::reached_first(b, &step.rules_events, &step.facts);
                 let hit = matches!(outcome, bb_stats::scorer::Outcome::Hit(_));
                 let first_att = caps.iter().find(|c| c.i < 9 && !c.thrown).map(|c| c.i as i32).unwrap_or(-1);
                 let first_touch = caps.iter().find(|c| c.i < 9 && !c.thrown && c.d <= 0.12).map(|c| c.i as i32).unwrap_or(-1);

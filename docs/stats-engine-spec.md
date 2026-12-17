@@ -88,7 +88,7 @@ The live rules write `PaResult::BattedBall` as `Unknown` for the scorer to decid
 | Batted balls | as for batters |
 | Fastball | four-seam fastballs and sinkers thrown, and the sum of their release speeds |
 
-- **Runs are charged to the pitcher who put the runner on base**. When a choice replaces a retired runner with the batter, the batter inherits that runner's pitcher. A runner thrown out taking an extra base on a hit does not transfer that responsibility. A run charged to a pitcher who has left the game (an inherited runner) goes in his total, home or away and month only, never in a split by batter's side or situation: those belong to the next pitcher's plate appearance. A relief pitcher's identity comes from the log's `Substitution` events (built with M6, 2026-12-15).
+- **Pitchers keep responsibility in order** [S: OBR 9.16(g)]. When a choice replaces a runner, each runner behind him moves up one place in that order and the batter takes the last place. A runner thrown out taking an extra base on a hit does not transfer that responsibility. A run charged to a pitcher who has left the game (an inherited runner) goes in his total, home or away and month only, never in a split by batter's side or situation: those belong to the next pitcher's plate appearance. A relief pitcher's identity comes from the log's `Substitution` events (built with M6, 2026-12-15).
 - **Earned runs equal runs** until the scorer rules errors (rules-spec §10.2, backlog A17). The counter is separate so the stored format does not change then.
 - **Win and loss** [S: OBR 9.17]: the pitchers of record when the lead was taken for good. The five-inning rule for a starter, saves and holds follow the scorer's one shared rule (`bb_stats::awards`), built with M6 on 2026-12-15. Quality start: 6 innings or more and 3 earned runs or fewer.
 
@@ -242,12 +242,12 @@ Statistics follow from the logs, so by league-spec §9.2 they are a **cache**. T
 | :--- | :--- | :--- |
 | `cache_stat_line` | season, level, player, club | his batting and pitching totals and splits and his fielding lines: a version byte, then sections (a tag, a split or a position, the counters as variable-length whole numbers) |
 | `cache_stat_env` | season, level | games counted, the run environment, each club's games |
-| `cache_stat_sum` | season, level | a checksum (BLAKE3) of that season's rows in the two tables above |
+| `cache_stat_sum` | season, level | a checksum (BLAKE3) of the scorer version and that season's rows in the two tables above |
 
 1. **Written with each league day**, in the day's transaction: the rows of the players who played that day and the checksum (league-spec §9.5).
 2. **Opening a save trusts no cached number it has not checked.** This runs before anything can read the statistics, so a stale or damaged cache cannot reach a valuation or a screen:
    - *The season in progress* is made again from its logs (as the league's own season lines are). The cached rows are compared with it in full, splits and all, and written again if anything differs.
-   - *A finished season* is used from the cache only if it counts the games the save has, its rows are exactly the rows its checksum was made from, and they read. If rows were deleted (all or some), swapped or edited, a checksum is missing, or a row does not read, the season is **made again from its logs** and the cache rewritten.
+   - *A finished season* is used from the cache only if it counts the games the save has, its rows are exactly the rows its checksum was made from, and they read. A change of scorer version invalidates the old checksum. When that happens, or if rows or checksums are missing or damaged, the season is **made again from its logs**. A normal open writes the rebuilt cache. A spectator sees the new totals without changing the file.
    - Rows that belong to nothing (a season the league has not played, a level that does not exist) are removed.
 3. **Checked by `league verify`** (league-spec §9.8 item 4): every season's statistics are made again from the stored logs and compared with the stored rows, row for row. Each row that differs is named (player, club; changed, missing or not in the logs; the first five). Rows for a season with no games or for a level that does not exist are faults too, and so is a wrong checksum.
 4. **Outside every digest and seal.** The tables are not in the full-state digest or the day chain, so they cannot change the league's identity, and they can be deleted: the next open makes them again from the logs.
@@ -256,7 +256,7 @@ Statistics follow from the logs, so by league-spec §9.2 they are a **cache**. T
 
 ### 6.3 Save version: what changed
 
-**The save's layout version stays 1.** The three tables are made if they are not there, when a save is opened or its next day is committed. A save made before this engine opens and gets its statistics from its logs on first open (tested by dropping the tables). This follows league-spec §9.2 ("any `cache_*` table may be deleted"); nothing a digest covers has changed. The event-log format, the schemas and the scorer version are unchanged.
+**The save's layout version stays 1.** The three tables are made if they are not there, when a save is opened or its next day is committed. A save made before this engine opens and gets its statistics from its logs on first open (tested by dropping the tables). This follows league-spec §9.2 ("any `cache_*` table may be deleted"); nothing a digest covers has changed. Scorer version 2 reads the original event logs and rebuilds statistics from version 1 without replaying games.
 
 **If logs are ever dropped** (league-spec §13 item 2, option B), these rows become the only record of those seasons. They must then be sealed like `career_line`.
 

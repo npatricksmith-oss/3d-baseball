@@ -416,7 +416,7 @@ Key margins (all [E], configurable):
 
 ### 10.2 Hit, error, or fielder's choice [S: OBR 9.05, 9.06, 9.12]
 
-The [2026 scoring rules and definitions](scoring-rules-obr-2026.md) distinguish the batter's result from other runners' advances. A force describes the runner's out. A fielder's choice in the batting line describes how the **batter reached**. A groundout, a double play retiring the batter or a third out before he reaches first gives him neither a choice nor a hit. The game can still credit a hit when the batter is tagged trying for an extra base.
+The [2026 scoring rules and definitions](scoring-rules-obr-2026.md) distinguish the batter's result from other runners' advances. A force describes the runner's out. A fielder's choice in the batting line describes how the **batter reached**. A groundout, a double play retiring the batter or a third out before he reaches first gives him neither a choice nor a hit. The game can still credit a hit when the batter is tagged trying for an extra base. The lab counts a physical touch or award of first in `reached_bip` even if the batter is then tagged trying for second after a force. In a log from before touch times, an explicit safe advance from home establishes that the batter reached first. A recorded out on the batter still rules out a choice.
 
 For each batter-runner reaching base on a fair ball:
 1. If a fielder **misplayed an ordinary chance** (capture failure or errant throw on an ordinary chance) and the reference play retires the batter by ≥ `m_err`: **reached on error** (fielding or throwing, by which act failed).
@@ -495,13 +495,13 @@ A misplay that is ordinary and lets any runner (including the batter-runner afte
 
 ### 10.5 RBI [S: OBR 9.04]
 
-Credited for each run that scores because of the batter's PA: a hit, a sacrifice, an out, a fielder's choice, or a bases-loaded walk, HBP, or interference. **No RBI** when the batter grounds into a **force or reverse-force double play** (9.04(b)(1): every out a force, or a tag on a runner who was forced until the first out removed the force), or for a run that scored only because of an error (§10.3: the reference play would have prevented it).
+Credited for each run that scores because of the batter's PA: a hit, a sacrifice, an out, a fielder's choice, or a bases-loaded walk, HBP, or interference. **No RBI** when the batter grounds into a **force or reverse-force double play** (9.04(b)(1): every out a force, or a tag on a runner who was forced until the first out removed the force), or for a run that scored only because of an error (§10.3). Check each scoring runner separately. An error that saves one runner at home leaves credit for another who scored unaided. Before two outs, keep the RBI for a runner from third who ordinarily would have scored (9.04(a)(3)).
 
 ### 10.6 Earned runs and inherited runners [S: OBR 9.16]
 
 - Reconstruct each half-inning **without errors and passed balls**: count the outs the defense would have had. A run is **unearned** if it scores after the reconstructed third out, or if the runner reached on an error, a catcher's interference, or would not have reached or scored without one.
 - The reconstruction places the "would-be" outs using `ScorerEvidence` from §10.2–10.3; the standard OBR heuristics decide runner advancement in the reconstruction (no physics re-simulation).
-- **Inherited runners:** each runner on base keeps `responsible_pitcher`, the pitcher who allowed them to reach. Runs are charged to that pitcher. On a fielder's choice that retires a runner and puts the batter on base, the new runner inherits the retired runner's responsible pitcher [S: OBR 9.16(g)].
+- **Inherited runners:** a fielder's choice that replaces a runner preserves the order of pitching responsibility [S: OBR 9.16(g)]. If the starter and reliever each walk one batter and the lead runner is forced at third, the starter owes the run if the runner now on second scores. The reliever is responsible for the batter now on first.
 - A relief pitcher's earned runs use their own reconstruction: errors before they entered do not count in their favor for the outs they would have had [S: OBR 9.16(i)].
 - **Built (2026-12-15):** `bb_stats::box_score` charges each run to the runner's responsible pitcher (inherited runners, the fielder's-choice rule 9.16(g)), the mid-PA walk to the pitcher who left in a hitter's count (9.16(h)) and the strikeout to the batter who left with two strikes (9.15(b)). Earned runs equal runs until the scorer charges errors (A17).
 

@@ -125,6 +125,20 @@ impl BipDetail {
     }
 }
 
+impl GameResult {
+    fn record_bip(&mut self, (exit_speed_mps, launch_rad, spray_rad): (f64, f64, f64), batter: u16,
+                  events: &[Event], facts: &[Input], outcome: bb_stats::scorer::Outcome) {
+        use bb_stats::scorer::Outcome;
+        let batter_safe = !events.iter().any(|e| matches!(e, Event::RunnerOut { runner, .. } if *runner == batter));
+        let outs = events.iter().filter(|e| matches!(e, Event::RunnerOut { .. })).count() as u8;
+        let hit = matches!(outcome, Outcome::Hit(_));
+        let fc = outcome == Outcome::FieldersChoice;
+        let reached_first = reached_first(batter, events, facts);
+        self.reached_bip += u32::from(reached_first);
+        self.bip_detail.push(BipDetail { exit_speed_mps, launch_rad, spray_rad, batter_safe, reached_first, hit, fc, outs });
+    }
+}
+
 /// Legacy estimate for diagnostic comparisons, from the play's facts and
 /// rules events. Returns `(reached_first, hit)`. Official statistics use `ScorerEvidence`
 /// and the scorer in `bb_stats` (rules-spec §10).
@@ -148,8 +162,8 @@ pub fn classify_bip(batter: bb_rules::AgentId, events: &[Event], facts: &[Input]
     (reached_first, reached_first && !taken_instead)
 }
 
-/// Physical arrival for a caption without a scorer. It says nothing about hit credit.
-pub(crate) fn reached_first(batter: bb_rules::AgentId, events: &[Event], facts: &[Input]) -> bool {
+/// Physical arrival for the lab and captions, independent of hit or choice credit.
+pub fn reached_first(batter: bb_rules::AgentId, events: &[Event], facts: &[Input]) -> bool {
     use bb_rules::OutKind;
     let touched_first = facts.iter().any(|f| matches!(f, Input::BaseTouched { agent, base: 1, holding_ball: false, .. } if *agent == batter));
     let awarded = events.iter().any(|e| matches!(e, Event::RunnerAdvanced { runner, cause: bb_rules::AdvanceCause::Award, .. } if *runner == batter));
@@ -778,15 +792,8 @@ impl Game {
         self.pitcher_worked(1 - side, rec.release.v.norm(), &rules_events);
         if let Some((ev_, la, spray)) = rec.batted {
             if let Some(Event::PlateAppearanceEnded { batter, result: PaResult::BattedBall }) = rules_events.iter().find(|e| matches!(e, Event::PlateAppearanceEnded { .. })) {
-                let out = rules_events.iter().any(|e| matches!(e, Event::RunnerOut { runner, .. } if runner == batter));
-                let outs = rules_events.iter().filter(|e| matches!(e, Event::RunnerOut { .. })).count() as u8;
-                use bb_stats::scorer::Outcome;
                 let outcome = scorer_ruling.expect("a completed PA has a scorer ruling").outcome;
-                let hit = matches!(outcome, Outcome::Hit(_));
-                let fc = outcome == Outcome::FieldersChoice;
-                let reached_first = outcome.reached_first();
-                self.res.reached_bip += u32::from(reached_first);
-                self.res.bip_detail.push(BipDetail { exit_speed_mps: ev_, launch_rad: la, spray_rad: spray, batter_safe: !out, reached_first, hit, fc, outs });
+                self.res.record_bip((ev_, la, spray), *batter, &rules_events, &facts, outcome);
             }
         }
         self.play += 1;
@@ -949,6 +956,17 @@ mod tests {
     }
     fn out(runner: u16, base: u8, kind: OutKind) -> Event {
         Event::RunnerOut { runner, base, kind }
+    }
+
+    #[test]
+    fn lab_counts_first_even_after_a_force_and_a_tag_stretching() {
+        let mut result = GameResult::default();
+        let events = [out(1, 2, OutKind::Force), out(BATTER, 2, OutKind::Tag)];
+        let facts = [touch(4.1, BATTER, 1)];
+        result.record_bip((35.0, 0.0, 0.0), BATTER, &events, &facts, bb_stats::scorer::Outcome::Out);
+        assert_eq!(result.reached_bip, 1);
+        let detail = result.bip_detail[0];
+        assert!(detail.reached_first && !detail.batter_safe && !detail.hit && !detail.fc);
     }
 
     /// Keep the historical comparison in bb_stats/examples/scorer_audit reproducible.

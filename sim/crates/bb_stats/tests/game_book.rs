@@ -201,3 +201,56 @@ fn a_game_in_progress_reads_as_it_goes() {
     assert!(done.finished);
     assert_eq!((done.sides[0].runs as u16, done.sides[1].runs as u16), (whole.runs[0], whole.runs[1]));
 }
+
+/// OBR 9.16(g): A walks the lead runner, B walks the next. After the force
+/// at third the next runner scores first, so the run belongs to A.
+#[test]
+fn a_force_at_third_keeps_the_starters_run_ahead_of_the_relievers() {
+    use bb_game::eventlog::{ScorerPlayEvidence, header, write_pitch};
+    use bb_game::play::RunnerIn;
+    use bb_rules::{AdvanceCause, Event::*, Half, OutKind, PaResult};
+    use bb_schema::log::LogWriter;
+
+    let mut game = Game::new(1, false);
+    let mut log = LogWriter::new(&header(1, 1, &game.rosters, game.weather()));
+    let home = &game.rosters.teams[1];
+    let starter = home.players[0].player_id;
+    let reliever = home.extra.iter().find(|p| p.position == 1).unwrap().player_id;
+    let pitch = game.step_pitch().unwrap().record;
+    let advance = |runner, from, to, cause| RunnerAdvanced { runner, from, to, cause };
+    let walk = |runner, from| advance(runner, from, from + 1, AdvanceCause::Walk);
+    let start = |batter| PlateAppearanceStarted { batter };
+    let end = |batter, result| PlateAppearanceEnded { batter, result };
+    // Wrap the batting order so sorting by runner id would give the wrong answer.
+    write_pitch(&mut log, 0, 0x181, &pitch, &[
+        HalfInningStarted { inning: 1, half: Half::Top }, start(9),
+        walk(9, 0), end(9, PaResult::Walk),
+    ], None);
+    write_pitch(&mut log, 1, 0x181, &pitch, &[
+        Substitution { side: 1, out_player: starter, in_player: reliever, position: 1, slot: 0, pitching_change: true },
+        start(1), walk(9, 1), walk(1, 0), end(1, PaResult::Walk),
+    ], None);
+    let evidence = |runners: [(u16, u8); 3]| ScorerPlayEvidence {
+        batter: runners[2].0, first_touch: Some(4.1),
+        runners: runners.map(|(id, base)| RunnerIn { id, base, speed: 8.0, tau_s: 1.0 }).to_vec(),
+        first_handling: None, secured: None, margin: None, throws: vec![], carries: vec![],
+        touches: vec![], batter_eta: None,
+    };
+    write_pitch(&mut log, 2, 0x181, &pitch, &[
+        start(2), RunnerOut { runner: 9, base: 3, kind: OutKind::Force },
+        advance(1, 1, 2, AdvanceCause::OnPlay), advance(2, 0, 1, AdvanceCause::OnPlay),
+        end(2, PaResult::BattedBall),
+    ], Some(&evidence([(9, 2), (1, 1), (2, 0)])));
+    write_pitch(&mut log, 3, 0x181, &pitch, &[
+        start(3), RunScored { runner: 1 }, advance(2, 1, 3, AdvanceCause::OnPlay),
+        advance(3, 0, 1, AdvanceCause::OnPlay), end(3, PaResult::BattedBall),
+    ], Some(&evidence([(1, 2), (2, 1), (3, 0)])));
+    let bytes = log.finish(1, 0).0;
+    let score = box_score(&bytes).unwrap();
+    let book = game_book(&bytes).unwrap();
+    assert_eq!(score.teams[0].fc, 1);
+    let simple = score.pitching[1].iter().map(|p| (p.player_id, p.r)).collect::<Vec<_>>();
+    let detailed = book.sides[1].pitchers.iter().map(|p| (p.who.player_id, p.lines[0].r)).collect::<Vec<_>>();
+    let expected = [(starter, 1), (reliever, 0)];
+    assert_eq!((simple.as_slice(), detailed.as_slice()), (&expected[..], &expected[..]));
+}

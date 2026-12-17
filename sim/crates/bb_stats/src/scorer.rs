@@ -158,7 +158,11 @@ pub fn score_play_with_options(play: ev::PlayRecord<'_>, outs_before: u32, optio
                 // first ends the play without a reach. A relay out on the batter is no FC.
                 if batter_out.is_some() {
                     Outcome::Out
-                } else if first_touch.is_some() {
+                } else if first_touch.is_some() || (evidence.is_none()
+                    && events.iter().filter_map(|e| e.body_as_runner_advanced()).any(|a|
+                        a.runner() == batter && a.from_base() == 0 && a.to_base() > 0
+                            && a.cause() != ev::AdvanceCause::Award)) {
+                    // Before touch times were logged, the advance itself records the reach.
                     Outcome::FieldersChoice
                 } else if thrown_award && award.is_some_and(|a| a.from_base() == 0 && a.to_base() > 0) {
                     Outcome::ReachedOnThrowAward
@@ -290,8 +294,19 @@ pub fn score_play_with_options(play: ev::PlayRecord<'_>, outs_before: u32, optio
     // Runs that count. A run scored only because a thrown ball went out of play was given by
     // the award, not driven in, unless the batter's hit would have scored him anyway (9.04(a)(1)).
     let hit_bases = if let Outcome::Hit(k) = outcome { Some(k) } else { None };
+    // 9.04(a)(1),(3): an error can save just one of several scoring runners.
+    // A runner on third ordinarily scores on a hit before two outs, unless
+    // the log shows the defense actually had a play on him at home.
+    let aided_by_error = |id| events.iter().any(|e| {
+        e.body_as_runner_advanced().is_some_and(|a| a.runner() == id && a.cause() == ev::AdvanceCause::Error)
+            || e.body_as_scorer_ruling().is_some_and(|r| r.runner() == id && r.kind() == ev::RulingKind::Error)
+    });
+    let scores_anyway = |id| outs_before < 2 && start_of(id) == Some(3) && hit_bases.is_some()
+        && !evidence.and_then(|e| e.throws()).is_some_and(|ts| ts.iter().any(|t|
+            t.attempted_out() && t.runner() == id && t.base() == 4));
     let credited: Vec<u16> = run_ids.iter().copied()
         .filter(|&id| id != batter || outcome == Outcome::Hit(4))
+        .filter(|&id| !aided_by_error(id) || scores_anyway(id))
         .filter(|&id| !thrown_award || home_touch(id) || hit_bases.is_some_and(|k| start_of(id).is_some_and(|b| b >= 1 && b + k >= 4)))
         .collect();
     // 9.08(d): a runner scored after a caught fly, fewer than two out, the ball handled by an

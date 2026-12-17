@@ -71,6 +71,10 @@ fn count_game(seed: u64) -> Counts {
             continue;
         };
         c.pa += 1;
+        if (seed, step.play) == (91, 272) {
+            // Scorer v1 gave a double. The runner from first was out at third.
+            assert_eq!(ruling.outcome, Outcome::Hit(1));
+        }
         let force = step.rules_events.iter().any(|e| {
             matches!(e,
             Event::RunnerOut { runner, kind: OutKind::Force, .. } if *runner != ruling.batter)

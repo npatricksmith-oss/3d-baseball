@@ -663,3 +663,35 @@ fn interference_is_not_a_choice_and_depends_on_the_play_at_first() {
     assert_eq!(p.clone().margin(-0.3).judge(0).outcome, Outcome::Hit(1));
     assert_eq!(p.margin(0.5).judge(0).outcome, Outcome::Out);
 }
+
+#[test]
+fn a_recorded_safe_advance_preserves_a_pre_evidence_choice() {
+    let mut p = Play::bip().out(R1, 2, Kind::Force);
+    p.evidence = false;
+    p.result = ev::PaResult::FieldersChoice;
+    assert_eq!(p.judge(2).outcome, Outcome::Out);
+    let safe = p.adv(B, 0, 1, Cause::FieldersChoice);
+    assert_eq!(safe.judge(0).outcome, Outcome::FieldersChoice);
+    assert_eq!(safe.out(B, 2, Kind::Tag).judge(0).outcome, Outcome::Out);
+}
+
+#[test]
+fn an_error_saving_a_runner_at_home_does_not_drive_him_in() {
+    let p = Play::bip().on(&[(R2, 2)]).handled(0x189, 95.0).touch(4.1)
+        .goal(3).throw(4, 4.5, true, R2).adv(B, 0, 3, Cause::Hit)
+        .adv(R2, 3, 4, Cause::Error).run(R2);
+    let ruling = p.judge(2);
+    assert_eq!(ruling.outcome, Outcome::Hit(2));
+    assert_eq!(ruling.rbi, 0);
+    // The runner from third scored unaided on the very same hit.
+    assert_eq!(p.on(&[(R3, 3)]).run(R3).judge(2).rbi, 1);
+    // 9.04(a)(3): a runner on third would ordinarily score on this hit before two outs.
+    let third = Play::bip().on(&[(R3, 3)]).handled(0x189, 95.0).touch(4.1)
+        .adv(B, 0, 2, Cause::Hit).adv(R3, 3, 4, Cause::Error).run(R3);
+    assert_eq!(third.judge(1).rbi, 1);
+    assert_eq!(third.judge(2).rbi, 0);
+    assert_eq!(third.throw(4, 3.0, true, R3).judge(1).rbi, 0);
+    let mut ruled = Play::bip().on(&[(R2, 2)]).touch(4.1).run(R2);
+    ruled.body.push(Body::Error(R2));
+    assert_eq!(ruled.judge(2).rbi, 0);
+}
