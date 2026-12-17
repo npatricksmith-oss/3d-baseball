@@ -246,7 +246,9 @@ Statistics follow from the logs, so by league-spec §9.2 they are a **cache**. T
 
 ### 6.3 Save version: what changed
 
-**Compatibility.** The three cache tables can be rebuilt from the logs and are outside the save digest. Layout 2 adds the second batting order (league-spec §9.9). Scorer version 2 changes inherited-runner charges. A writable open refreshes older statistics from the logs. Read-only verification checks layout 1's original checksum and compares its rows with the logs. If the old checksum is intact and only the player lines differ, verification requests migration. A bad checksum still counts as a fault.
+**Compatibility.** The three cache tables can be rebuilt from the logs and are outside the save digest. Layout 2 adds the second batting order (league-spec §9.9). Scorer version 2 changes inherited-runner charges. On migration, the record book and player pages both use the pitching totals rebuilt from each finished big-league regular season's logs, across all clubs. A run reassigned between pitchers moves the loss when it decided the game and adjusts each pitcher's season score by one run. Historical awards stay as issued. The sealed career lines contribute to the save digest.
+
+`league verify` reads the original file without upgrading it or repairing the cache. It checks layout 1's original checksum before allowing for scoring differences in the player lines. A bad checksum is a fault. A clean layout 1 save gets a “needs migration” message even when the new scorer gives identical totals.
 
 **If logs are ever dropped** (league-spec §13 item 2, option B), these rows become the only record of those seasons. They must then be sealed like `career_line`.
 
