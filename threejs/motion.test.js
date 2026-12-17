@@ -117,3 +117,26 @@ test('delivery leads with the elbow and accelerates into the recorded release', 
     }
   }
 })
+
+test('setup waggles clear the helmet while both hands stay on the grip', () => {
+  for (const p of plays) {
+    const actor = batter(p)
+    const { timing } = review(p)
+    for (let i = -288; i < 0; i++) {
+      const t = i / 120
+      const s = swingPose(p, actor, t, timing)
+      const bat = swingBat(p, actor, t)
+      const axis = new V(1, 0, 0).applyQuaternion(bat.rotation)
+      const head = s.neck.clone().addScaledVector(s.neck.clone().sub(s.pelvis).normalize(), 0.106)
+      head.z += 0.094
+      head.x *= s.mirror
+      const along = Math.max(0, Math.min(0.8636, head.clone().sub(bat.position).dot(axis)))
+      assert.ok(bat.position.clone().addScaledVector(axis, along).distanceTo(head) > 0.17)
+      for (const [j, arm] of s.arms.entries()) {
+        const grip = bat.position.clone().addScaledVector(axis, j ? 0.077 : 0.177)
+        grip.x *= s.mirror
+        assert.ok(grip.distanceTo(arm.hand) < 1e-6)
+      }
+    }
+  }
+})

@@ -33,15 +33,19 @@ export function swingBat(play, actor, t) {
   if (t >= play.bat[0][0]) return bat
   const { stance } = profile(actor)
   const mirror = Math.sign(actor.track[0][1][0]) || 1
-  const weight = 1 - ease(t, -0.44, 0)
-  const tip = Math.sin(t * stance.rate) * weight * stance.tip
+  const weight = 1 - ease(t, -0.59, 0)
+  const rhythm = t * stance.rate
+  const tip = (stance.rake + Math.sin(rhythm) * stance.tip) * weight
   const grip = new V(0.127, 0, 0).applyQuaternion(bat.rotation).add(bat.position)
-  bat.rotation.premultiply(
-    new Quaternion().setFromAxisAngle(new V(0.72, mirror * 0.69, 0).normalize(), tip),
-  )
+  // Tilt back over the shoulder, then roll around the hands. The offset
+  // between these rhythms gives the barrel an oval path in setup.
+  const roll = 0.124 * Math.cos(rhythm) * weight
+  bat.rotation.premultiply(new Quaternion().setFromAxisAngle(new V(1, 0, 0), tip))
+  bat.rotation.premultiply(new Quaternion().setFromAxisAngle(new V(0, mirror, 0), roll))
   bat.position.copy(grip).sub(new V(0.127, 0, 0).applyQuaternion(bat.rotation))
-  bat.position.y += 0.025 * Math.sin(t * stance.rate * 0.5) * weight
-  bat.position.z += 0.035 * Math.cos(t * stance.rate * 0.5) * weight
+  bat.position.x -= mirror * (0.049 + 0.014 * Math.sin(rhythm)) * weight
+  bat.position.y += (0.032 * Math.sin(rhythm * 0.5) - 0.036) * weight
+  bat.position.z += (stance.hands + 0.024 * Math.cos(rhythm * 0.5)) * weight
   return bat
 }
 
@@ -53,7 +57,10 @@ export function swingPose(play, actor, t, { launch, contact, finish }, base) {
   const { root, heading, sprint, pace, bank, bob, swing } = run
   const start = local(poseAt(actor.track, 0).position)
   const { stance, stature, build } = profile(actor)
-  const settle = Math.sin(stance.rate * 0.5 * t) * (1 - ease(t, -0.5, 0))
+  const setup = 1 - ease(t, -0.5, 0)
+  const settle = Math.sin(stance.rate * 0.5 * t) * setup
+  const tap = stance.tap * (0.5 * setup + 0.5 * settle)
+  const checkPlate = (1 - ease(t, -2.32, -1.68)) * (0.48 - stance.tap)
   const load = ease(t, 0, launch - 0.09)
   const stride = ease(t, launch - 0.13, launch - 0.012)
   const turn = ease(t, launch - 0.035, contact + 0.06)
@@ -66,7 +73,7 @@ export function swingPose(play, actor, t, { launch, contact, finish }, base) {
     exit,
   )
   const chest = angleMix(
-    -0.04 + 0.055 * settle - 0.29 * load + 2.35 * unwind + 0.37 * rise,
+    -0.04 + 0.086 * settle - 0.29 * load + 2.35 * unwind + 0.37 * rise,
     heading + (-0.2 * swing * pace + bank * 0.48),
     exit,
   )
@@ -78,11 +85,14 @@ export function swingPose(play, actor, t, { launch, contact, finish }, base) {
     .add(
       new V(
         0,
-        (-0.085 * load + 0.22 * stride - 0.065 * ease(t, contact + 0.03, contact + 0.16)) *
+        (-0.036 * settle -
+          0.085 * load +
+          0.22 * stride -
+          0.065 * ease(t, contact + 0.03, contact + 0.16)) *
           (1 - exit),
         0.93 * stature -
           stance.sink * (1 - stride) +
-          0.017 * settle -
+          0.02 * settle -
           0.088 * drive -
           0.08 * load +
           0.035 * stride +
@@ -131,6 +141,12 @@ export function swingPose(play, actor, t, { launch, contact, finish }, base) {
           0.092 + stance.lift * Math.sin(Math.PI * ease(t, launch - 0.21, launch - 0.012)),
         ),
       )
+      // Rock over the toe without moving its contact point.
+      if (tap) {
+        heel = tap
+        ankle.addScaledVector(forward(toe), 0.16 * (1 - Math.cos(heel)) + 0.092 * Math.sin(heel))
+        ankle.z += 0.16 * Math.sin(heel) + 0.092 * (Math.cos(heel) - 1)
+      }
     } else {
       // Rotate around the ball of the shoe while lifting the back heel.
       ankle.add(new V(-0.13, -0.3, 0.092 * Math.cos(heel) + 0.13 * Math.sin(heel)))
@@ -181,7 +197,9 @@ export function swingPose(play, actor, t, { launch, contact, finish }, base) {
     const pole = across(chest)
       .multiplyScalar(side)
       .addScaledVector(forward(chest), lead ? 1.0 : -1.45)
-    pole.z = lead ? -1.35 : -0.36 - 1.38 * ease(t, launch - 0.078, contact - 0.035)
+    pole.z = lead
+      ? -1.35
+      : -0.36 + stance.flare * setup - 1.38 * ease(t, launch - 0.078, contact - 0.035)
     if (!lead) pole.lerp(new V(-0.4, 1.6, -0.15), ease(t, contact + 0.015, contact + 0.1))
     // Solve both elbow planes before blending. Blending the pole itself
     // can run it straight through the wrist axis and invert the elbow.
@@ -205,10 +223,16 @@ export function swingPose(play, actor, t, { launch, contact, finish }, base) {
     legs,
     arms,
     head: angleMix(
-      1.34 + 0.037 * settle - 0.3 * turn + 0.61 * rise,
+      1.34 - 0.87 * checkPlate + 0.037 * settle - 0.3 * turn + 0.61 * rise,
       heading + bank * 1.35,
       ease(t, finish + 0.04, finish + 0.38),
     ),
-    look: -0.065 + 0.025 * settle - 0.38 * ease(t, launch, contact) + 0.46 * rise - 0.1 * drive,
+    look:
+      -0.065 -
+      checkPlate +
+      0.025 * settle -
+      0.38 * ease(t, launch, contact) +
+      0.46 * rise -
+      0.1 * drive,
   }
 }

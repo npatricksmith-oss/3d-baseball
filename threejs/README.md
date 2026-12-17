@@ -208,3 +208,11 @@ catches with the right glove, loads on the back leg, steps toward the
 target and opens the left fingers on the throw. His glove-side foot
 braces the longer follow-through. The exact height still comes from the
 reel, so a chest-high fly stays chest-high.
+
+### Before the first bat sample
+
+Look for the glance down, shift onto the back leg, tapping front heel
+and changing rear elbow. The barrel rolls around the hands in two axes.
+Compare the high, flatter setup on 13 with the lower hands on 31 and
+the compact waggle on 7. The setup offsets fade away before the replay
+takes over. The recorded grip and collision are unchanged.

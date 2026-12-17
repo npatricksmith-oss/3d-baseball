@@ -12,10 +12,45 @@ const looks = [
   ['#d89167', '#251c1b', 'beard', 1.03, 1.02, 0.97],
 ]
 
+// Setup values are in metres and radians. One wide, high-handed
+// stance with a flatter barrel, one tall stance and one compact rocker.
 const stances = [
-  { width: 0.32, open: 0.104, sink: 0.075, lift: 0.17, tip: 0.17, rate: 9 },
-  { width: 0.22, open: -0.034, sink: 0, lift: 0.315, tip: 0.26, rate: 6.6 },
-  { width: 0.27, open: 0.035, sink: 0.032, lift: 0.22, tip: 0.115, rate: 11 },
+  {
+    width: 0.32,
+    open: 0.104,
+    sink: 0.075,
+    lift: 0.17,
+    tip: 0.21,
+    rate: 8.3,
+    rake: 0.48,
+    hands: 0.044,
+    tap: 0.26,
+    flare: 0.24,
+  },
+  {
+    width: 0.22,
+    open: -0.034,
+    sink: 0,
+    lift: 0.315,
+    tip: 0.148,
+    rate: 6.6,
+    rake: 0.265,
+    hands: -0.072,
+    tap: 0.035,
+    flare: -0.29,
+  },
+  {
+    width: 0.27,
+    open: 0.035,
+    sink: 0.032,
+    lift: 0.22,
+    tip: 0.128,
+    rate: 10.2,
+    rake: 0.18,
+    hands: -0.044,
+    tap: 0.144,
+    flare: -0.125,
+  },
 ]
 
 export function profile(actor) {
