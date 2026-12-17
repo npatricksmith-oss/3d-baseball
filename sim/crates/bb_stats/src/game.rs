@@ -502,6 +502,15 @@ pub fn game_book_with_options(bytes: &[u8], options: ScorerOptions) -> Result<Ga
         }
         let batted_out = events.iter().filter_map(|e| e.body_as_runner_out()).any(|o| o.kind() != ev::OutKind::Strikeout);
         let outs_on_play: Vec<ev::RunnerOut> = events.iter().filter_map(|e| e.body_as_runner_out()).collect();
+        // Keep the box score's inherited-runner convention when the
+        // batter replaces a runner on a batted ball. Snapshot before
+        // RunnerOut removes the runner, regardless of event order. A
+        // steal or pickoff never transfers responsibility to the batter.
+        let replaced = if p.in_play {
+            outs_on_play.iter().find_map(|out| r.charged.get(&out.runner()).copied())
+        } else {
+            None
+        };
         let mut ended: Option<ev::PlateAppearanceEnded> = None;
         let mut pa_of_play = r.pa;
         let mut pitch_counted = false;
@@ -575,7 +584,7 @@ pub fn game_book_with_options(bytes: &[u8], options: ScorerOptions) -> Result<Ga
                         r.on.remove(&a.runner());
                     }
                     if let (0, Some(pit)) = (a.from_base(), pitcher) {
-                        r.charged.insert(a.runner(), pit);
+                        r.charged.insert(a.runner(), replaced.unwrap_or(pit));
                     }
                     if a.cause() == ev::AdvanceCause::Steal {
                         steals += 1;
