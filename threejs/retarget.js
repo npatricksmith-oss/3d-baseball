@@ -88,7 +88,7 @@ function fingers(bones, rest, side, suffix) {
   }
 }
 
-function makeSide(bones, rest, pose, bodyWidth, side) {
+function makeSide(bones, rest, pose, bodyWidth, side, far) {
   const s = side === -1 ? '_l' : '_r'
   const j = (name) => rest[name + s]
   const joint = (name, matrix) => (pose[name + s] = matrix)
@@ -105,7 +105,7 @@ function makeSide(bones, rest, pose, bodyWidth, side) {
     const { hip, knee, ankle, toe, heel } = leg
     const out = across(toe).negate()
     joint('thigh', thigh(hip, knee, out, bodyWidth * 0.86))
-    joint('calf', calf(knee, ankle, out, bodyWidth * 0.54))
+    joint('calf', calf(knee, ankle, out, bodyWidth * (far ? 0.98 : 0.54)))
     const shoe = new M().makeRotationFromEuler(new Euler(0, -heel, -toe, 'ZYX'))
     joint('foot', shoe.multiply(facing(0)).setPosition(ankle))
 
@@ -123,7 +123,7 @@ function makeSide(bones, rest, pose, bodyWidth, side) {
   }
 }
 
-export function retarget(skeleton, style) {
+export function retarget(skeleton, style, far) {
   const bones = {},
     rest = {},
     pose = {}
@@ -133,7 +133,7 @@ export function retarget(skeleton, style) {
     // contain translation only. Capture them before the first seek.
     rest[bone.name] = new V().setFromMatrixPosition(skeleton.boneInverses[i]).negate()
   })
-  const sides = [-1, 1].map((side) => makeSide(bones, rest, pose, style.build, side))
+  const sides = [-1, 1].map((side) => makeSide(bones, rest, pose, style.build, side, far))
   const trunk = limb(rest, 'pelvis', 'neck_01', new V(1, 0, 0))
   const neck = limb(rest, 'neck_01', 'head', new V(1, 0, 0))
   return (p, pivot, caps, cuffs) => {

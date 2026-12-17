@@ -1,71 +1,49 @@
-// At the scale of an infield overview, jersey buttons are subpixel. Batch
-// the same solved poses as coloured, rounded segments in a single draw.
-import * as T from 'three'
-import { forward } from './motion.js'
-import { kits } from './uniform.js'
-import { profile } from './profiles.js'
+import { BufferGeometry, Color, Float32BufferAttribute, MeshLambertMaterial } from 'three'
+import { part } from './shapes.js'
 
-export function distantPlayers(world, count) {
-  const unit = new T.CapsuleGeometry(0.5, 1, 2, 7)
-  const group = new T.InstancedMesh(unit, new T.MeshLambertMaterial(), count * 22)
-  group.instanceMatrix.setUsage(T.DynamicDrawUsage)
-  group.frustumCulled = false
-  group.castShadow = true
-  world.add(group)
-  const axis = new T.Vector3(0, 1, 0)
-  const segment = new T.Object3D()
-  const color = new T.Color()
-  function draw(actor, p) {
-    const style = profile(actor)
-    const kit = kits[style.team]
-    const link = (a, b, radius, shade) => {
-      const v = b.clone().sub(a)
-      v.x *= p.mirror
-      segment.position.copy(a).lerp(b, 0.5)
-      segment.position.x *= p.mirror
-      segment.scale.set(radius * 2, v.length() / 2 + radius * 0.63, radius * 2)
-      segment.quaternion.setFromUnitVectors(axis, v.normalize())
-      segment.updateMatrix()
-      group.setMatrixAt(group.count, segment.matrix)
-      group.setColorAt(group.count++, color.set(shade))
-    }
-    const above = (v, h) => v.clone().setZ(v.z + h)
-    const brow = above(p.neck, 0.231)
-    link(p.pelvis, above(p.pelvis, 0.052), 0.17 * style.build, kit.pants)
-    link(above(p.pelvis, 0.121), p.neck, 0.198 * style.build, kit.primary)
-    link(above(p.neck, 0.052), brow, 0.101, style.skin)
-    link(brow, above(brow, 0.074), 0.124, actor.fielding ? kit.primary : kit.dark)
-    link(brow, brow.clone().addScaledVector(forward(p.head), 0.192), 0.038, kit.dark)
-    for (const [i, leg] of p.legs.entries()) {
-      const { hip, knee, ankle, heel, toe } = leg
-      link(hip, knee, 0.1 * style.build, kit.pants)
-      const sock = knee.clone().lerp(ankle, style.socks ? 0.37 : 0.81)
-      link(knee, sock, 0.085, kit.pants)
-      link(sock, ankle, 0.064, kit.dark)
-      const tip = above(ankle, -0.04 - 0.09 * Math.sin(heel))
-      tip.addScaledVector(forward(toe), 0.16 * Math.cos(heel))
-      link(ankle, tip, 0.069, kit.dark)
-      const { shoulder, elbow, hand } = p.arms[i]
-      link(shoulder, elbow, 0.086 * style.build, kit.primary)
-      link(elbow, hand, 0.051 * style.build, style.skin)
-      const glove = i === p.gloveArm
-      link(
-        hand,
-        above(hand, 0.047),
-        glove ? 0.115 : 0.061,
-        glove ? '#995333' : actor.fielding ? style.skin : kit.pants,
-      )
-    }
-  }
-  return {
-    begin() {
-      group.count = 0
-    },
-    draw,
-    end() {
-      group.visible = group.count > 0
-      group.instanceMatrix.needsUpdate = true
-      if (group.instanceColor) group.instanceColor.needsUpdate = true
-    },
+// Keep the actual weighted silhouette at infield scale. The exported Field
+// mesh has one attribute per uniform panel and a cap bound to the head.
+// Only the colour buffer differs between roster slots.
+const fieldMaterial = new MeshLambertMaterial({ vertexColors: true })
+export function fieldKit(player, style, kit, hitter) {
+  const { pants, dark, primary } = kit
+  const palette = [
+    primary,
+    pants,
+    dark,
+    style.skin,
+    style.sleeves & 1 ? dark : style.skin,
+    style.sleeves & 2 ? dark : style.skin,
+    hitter ? '#f2eee2' : style.skin,
+    style.socks ? dark : pants,
+    hitter ? dark : primary,
+  ].map((shade) => new Color(shade))
+  const original = player.geometry
+  const { _panel: panels, ...attributes } = original.attributes
+  const colors = new Float32Array(panels.count * 3)
+  for (let i = 0; i < panels.count; i++) palette[panels.getX(i)].toArray(colors, i * 3)
+  const geometry = new BufferGeometry().setIndex(original.index)
+  for (const [key, attribute] of Object.entries(attributes)) geometry.setAttribute(key, attribute)
+  geometry.setAttribute('color', new Float32BufferAttribute(colors, 3))
+  player.geometry = geometry
+  player.material = fieldMaterial
+}
+
+export function fieldMitt(rig, team) {
+  const glove = part(rig, ({ loft }) => {
+    loft(
+      team ? '#945039' : '#bf763c',
+      [
+        [-0.093, 0.039, 0.082, 0.053],
+        [-0.036, 0.061, 0.122, 0.043],
+        [0.076, 0.05, 0.127],
+        [0.126, 0.037, 0.084, -0.03],
+      ],
+      8,
+    )
+  })
+  return (p, arm) => {
+    glove.position.copy(arm.hand)
+    glove.rotation.set(p.glove.tilt, 0, -p.glove.angle, 'ZYX')
   }
 }

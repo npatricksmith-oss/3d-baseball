@@ -1,3 +1,4 @@
+import { fieldMitt } from './distance.js'
 import { dressAthlete } from './athlete.js'
 import { retarget } from './retarget.js'
 import { Group, Matrix4, Vector3 as V } from 'three'
@@ -187,23 +188,55 @@ function armModel(rig, style, kit, side, hitter) {
   }
 }
 
-export function playerRig(world, athlete, actor, mirror, gloveArm) {
+export function playerRig(world, athlete, actor, mirror, gloveArm, far = false) {
   const style = profile(actor)
   const kit = kits[style.team]
   const catcher = actor.fielding && (actor.id & 127) === 2
   const rig = new Group()
   world.add(rig)
   rig.scale.x = mirror
+  const { skeleton, detail } = dressAthlete(
+    rig,
+    athlete,
+    style,
+    kit,
+    !actor.fielding,
+    gloveArm,
+    far,
+  )
+  const applyPose = retarget(skeleton, style, far)
+  const glove = !actor.fielding
+    ? null
+    : far
+      ? fieldMitt(rig, style.team)
+      : mitt(rig, catcher, style.team)
+  const wear = far ? null : equipment(rig, style, kit, actor, catcher, mirror)
+  return (p, t, pixelsPerMetre = Infinity) => {
+    if (!p) return rig.removeFromParent()
+    if (!rig.parent) world.add(rig)
+    const pivot = p.neck.clone().addScaledVector(p.neck.clone().sub(p.pelvis).normalize(), 0.106)
+    pivot.z += 0.052
+    // The deltoid lies just below the neck. The seam moves with the cap
+    // of the shoulder even when the throwing elbow rises above it.
+    const down = p.pelvis.clone().sub(p.neck).setLength(0.045)
+    const caps = p.arms.map((arm) => arm.shoulder.clone().lerp(p.neck, 0.055).add(down))
+    const cuffs = []
+    if (glove) cuffs[gloveArm] = glove(p, p.arms[gloveArm])
+    const wrists = applyPose(p, pivot, caps, cuffs)
+    if (wear) {
+      detail(t, pixelsPerMetre)
+      wear(p, pivot, caps, wrists)
+    }
+  }
+}
+
+function equipment(rig, style, kit, actor, catcher, mirror) {
   const { hem, body, shoulders, waist } = uniform(rig, style, kit, catcher, mirror)
-  const { skeleton, detail } = dressAthlete(rig, athlete, style, kit, !actor.fielding, gloveArm)
-  const applyPose = retarget(skeleton, style)
   const head = headgear(rig, style, kit, !actor.fielding, catcher)
-  const glove = actor.fielding ? mitt(rig, catcher, style.team) : null
   const legs = [-1, 1].map((s) => legModel(rig, style, kit, s, catcher))
   const arms = [-1, 1].map((s) => armModel(rig, style, kit, s, !actor.fielding))
-  return (p, t, pixelsPerMetre = Infinity) => {
-    rig.visible = !!p
-    if (!p) return
+  return (p, pivot, caps, wrists) => {
+    head(p, pivot)
     waist.position.copy(p.pelvis)
     waist.rotation.z = -p.hips
     waist.scale.set(style.build, style.build * 0.96, 1)
@@ -211,24 +244,15 @@ export function playerRig(world, athlete, actor, mirror, gloveArm) {
     hem.quaternion.copy(waist.quaternion)
     hem.scale.copy(waist.scale)
     align(body, p.pelvis, p.neck, p.chest, 0.52, style.build)
-    detail(t, pixelsPerMetre)
     legs.forEach((move, i) => move(p.legs[i], waist))
-    const down = p.pelvis.clone().sub(p.neck).setLength(0.045)
-    const caps = p.arms.map((arm, i) => {
-      // The deltoid lies just below the neck. Translate the shoulder
-      // seam with the sleeve, even as the throwing elbow rises above it.
-      const cap = arm.shoulder.clone().lerp(p.neck, 0.055).add(down)
+    caps.forEach((cap, i) => {
       const panel = shoulders[i]
       panel.quaternion.copy(body.quaternion)
       panel.scale.copy(body.scale)
       const anchor = new V(0, i ? 0.19 : -0.19, 0.475)
       anchor.multiply(panel.scale).applyQuaternion(panel.quaternion)
       panel.position.copy(cap).sub(anchor)
-      return cap
     })
-    const cuffs = []
-    if (glove) cuffs[gloveArm] = glove(p, p.arms[gloveArm])
-    const wrists = applyPose(p, head(p), caps, cuffs)
     arms.forEach((move, i) => move(p, p.arms[i], caps[i], wrists[i]))
   }
 }

@@ -1,5 +1,5 @@
 // Batch the trim, seams and other rigid details on a bone into one mesh.
-// Everything in the player model is generated here, in metres, with Z up.
+// The equipment and team uniforms are authored in metres, with Z up.
 import * as T from 'three'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 

@@ -1,6 +1,14 @@
-import { Color, DoubleSide, MeshStandardMaterial, SRGBColorSpace, TextureLoader } from 'three'
+import {
+  Color,
+  DoubleSide,
+  Group,
+  Skeleton,
+  MeshStandardMaterial,
+  SRGBColorSpace,
+  TextureLoader,
+} from 'three'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
-import { clone } from 'three/addons/utils/SkeletonUtils.js'
+import { fieldKit } from './distance.js'
 
 // One download for the whole roster. The UV maps live beside the GLB so
 // players share the same skin, eye and hair textures across both teams.
@@ -33,10 +41,34 @@ const faces = [
 ]
 const swatches = ['#dca283', '#563624', '#c99980', '#cd997c', '#603722']
 
-export function dressAthlete(parent, asset, style, kit, hitter, gloveArm) {
-  const model = clone(asset.scene)
+export function dressAthlete(parent, asset, style, kit, hitter, gloveArm, far) {
+  // All primitives bind to a single named hierarchy. Clone that hierarchy
+  // once per actor, then keep only the meshes for this camera distance.
+  const model = new Group()
   parent.add(model)
+  const root = asset.scene.getObjectByName('Root').clone()
+  model.add(root)
+  const bind = asset.scene.getObjectByName('Field').skeleton
+  const joints = new Map()
+  root.traverse((bone) => joints.set(bone.name, bone))
+  const skeleton = new Skeleton(
+    bind.bones.map((b) => joints.get(b.name)),
+    bind.boneInverses,
+  )
   const pieces = {}
+  for (const original of asset.scene.children) {
+    if (!original.isSkinnedMesh || (original.name === 'Field') !== !!far) continue
+    const mesh = original.clone()
+    mesh.skeleton = skeleton
+    mesh.frustumCulled = false
+    mesh.castShadow = true
+    pieces[mesh.name] = mesh
+    model.add(mesh)
+  }
+  if (far) {
+    fieldKit(pieces.Field, style, kit, hitter)
+    return { skeleton }
+  }
   const [tone, square, lean, full] = faces[style.face]
   const { maps } = asset
   const surface = (color, map, options) =>
@@ -62,18 +94,11 @@ export function dressAthlete(parent, asset, style, kit, hitter, gloveArm) {
     materials['Hand_' + side] = hitter ? batting : skin
     materials['Hand_' + side + 'Low'] = hitter ? batting : plain
   }
-  const skeleton = model.getObjectByName('Face').skeleton
-  model.traverse((part) => {
-    if (!part.isSkinnedMesh) return
-    // All primitives use the same bind and joints. Share the per-frame
-    // bone texture within this actor, never between two different poses.
-    part.skeleton = skeleton
-    pieces[part.name] = part
+  for (const part of Object.values(pieces)) {
     part.material = materials[part.name]
-    part.frustumCulled = false
     part.castShadow = !['Hair', 'Eyes', 'Brows'].includes(part.name)
-    part.receiveShadow = !['Hair', 'Eyes', 'Brows', 'Face'].includes(part.name)
-  })
+    part.receiveShadow = part.castShadow && part.name !== 'Face'
+  }
   const { morphTargetDictionary: keys, morphTargetInfluences: blend } = pieces.Face
   blend[keys.Square] = square
   blend[keys.Lean] = lean

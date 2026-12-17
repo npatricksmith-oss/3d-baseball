@@ -193,3 +193,40 @@ test('the imported skeleton follows the replay pose on both sides of the plate a
   }
   assert.equal(checked.size, 2)
 })
+
+test('the wide shot uses the same joints and keeps each planted toe above the dirt', () => {
+  const play = plays.find((p) => p.index === 13)
+  const actor = play.actors.find((a) => a.id === play.batter)
+  const pose = (t) => swingPose(play, actor, t, swingTiming(play), park.base)
+  const worlds = [new Group(), new Group()]
+  const moves = worlds.map((world, i) =>
+    playerRig(world, athlete, actor, pose(0).mirror, undefined, i === 1),
+  )
+  const field = worlds[1].getObjectByName('Field')
+  const { position, color } = field.geometry.attributes
+  assert.equal(position.count, color.count)
+  assert.ok(field.isSkinnedMesh && field.geometry.index.count / 3 < 2000)
+  const soles = []
+  for (let i = 0; i < position.count; i++) if (position.getY(i) < 0.14) soles.push(i)
+  assert.ok(soles.length > 10)
+  for (let frame = -120; frame < 220; frame++) {
+    const t = frame / 60
+    for (const [i, move] of moves.entries()) {
+      move(pose(t), t)
+      worlds[i].updateMatrixWorld()
+    }
+    for (const key of ['head', 'hand_l', 'hand_r', 'calf_l', 'calf_r', 'foot_l', 'foot_r']) {
+      const [a, b] = worlds.map((world) =>
+        new Vector3().setFromMatrixPosition(world.getObjectByName(key).matrixWorld),
+      )
+      assert.ok(a.distanceTo(b) < 1e-6)
+    }
+    const bottom = Math.min(...soles.map((i) => field.getVertexPosition(i, new Vector3()).z))
+    assert.ok(bottom >= -1e-6, 'buried by ' + -bottom + ' m at ' + t)
+    if (t < 0.5) assert.ok(bottom < 0.004)
+  }
+  moves[1](null)
+  assert.equal(worlds[1].children.length, 0)
+  moves[1](pose(0), 0)
+  assert.equal(worlds[1].getObjectByName('Field'), field)
+})

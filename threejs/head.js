@@ -88,11 +88,8 @@ export function headgear(parent, style, kit, hitter, catcher) {
     },
     hitter || catcher,
   )
-  return (p) => {
-    const pivot = p.neck.clone().addScaledVector(p.neck.clone().sub(p.pelvis).normalize(), 0.106)
-    pivot.z += 0.052
+  return (p, pivot) => {
     head.rotation.set(0, p.look, -p.head, 'ZYX')
     head.position.copy(pivot).add(new Vector3(-0.004, 0, 0.039).applyQuaternion(head.quaternion))
-    return pivot
   }
 }

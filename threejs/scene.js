@@ -3,7 +3,6 @@ import { mesh, park } from './field.js'
 import { ballAt } from './tracks.js'
 import { framing, shotAt } from './camera.js'
 import { contactShadows } from './contact-shadow.js'
-import { distantPlayers } from './distance.js'
 import { fitToBase } from './motion.js'
 import { part } from './shapes.js'
 import { playerRig } from './rig.js'
@@ -101,8 +100,8 @@ export function createScene(canvas, data, athlete) {
   trail.frustumCulled = false
   world.add(trail)
   const rigs = new Map()
+  let active = new Set()
   const count = Math.max(...data.plays.map((p) => p.actors.length))
-  const distant = distantPlayers(world, count)
   const shadows = contactShadows(world, count)
   const frustum = new T.Frustum()
   const bounds = new T.Sphere(new T.Vector3(), 2.56)
@@ -171,9 +170,8 @@ export function createScene(canvas, data, athlete) {
     const fovScale = 2 * Math.tan((fov * Math.PI) / 360)
     glint.visible = shot.mode === 'chase' && trail.visible
     glint.scale.setScalar((6 * fovScale) / height)
-    distant.begin()
     shadows.begin()
-    for (const move of rigs.values()) move(null)
+    const visible = new Set()
     for (const actor of play.actors) {
       // The low lens occupies the catcher's space during the pitch.
       if (shot.mode === 'box' && actor.fielding && (actor.id & 127) === 2) continue
@@ -187,19 +185,21 @@ export function createScene(canvas, data, athlete) {
       if (!frustum.intersectsSphere(bounds)) continue
       for (const leg of pose.legs) fitToBase(leg, data.park.base)
       shadows.draw(pose)
-      // Below roughly a tenth of screen height the small details no
-      // longer resolve. Batch these players, including distant runners.
+      // At roughly a tenth of frame height, switch to the lighter
+      // silhouette with the same joints. Keep detail stable across seeks.
       const span = camera.position.distanceTo(bounds.center) * fovScale
-      if (span > 16.5) {
-        distant.draw(actor, pose)
-        continue
-      }
-      const key = [actor.id, pose.mirror, pose.gloveArm].join('/')
+      const far = span > 16.5
+      const key = [actor.id, pose.mirror, pose.gloveArm, far].join('/')
       if (!rigs.has(key))
-        rigs.set(key, playerRig(world, athlete, actor, pose.mirror, pose.gloveArm))
-      rigs.get(key)(pose, t, (height * ratio) / span)
+        rigs.set(key, playerRig(world, athlete, actor, pose.mirror, pose.gloveArm, far))
+      const move = rigs.get(key)
+      visible.add(move)
+      move(pose, t, (height * ratio) / span)
     }
-    distant.end()
+    // Detach unused skeletons. Even hidden trees would otherwise update
+    // their world matrices for every player seen earlier in the reel.
+    for (const move of active) if (!visible.has(move)) move(null)
+    active = visible
     shadows.end()
     // Keep the shadow map concentrated around the action in close views.
     sun.shadow = ratio < 0.9 ? motionShadow : detailShadow
