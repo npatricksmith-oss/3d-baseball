@@ -2,6 +2,9 @@
 
 One line per merged pull request, newest first: date (US Eastern), PR number, what changed in plain words. Whoever merges a PR adds its line (see `AGENTS.md` rule 8).
 
+- 2026-12-16 · #44 · Three.js adds a side-on swing view with a two-handed grip, planted stride and first steps toward first base.
+- 2026-12-16 · #42 · The league screens now show OPS+, ERA+, WAR and splits: three new stats views (advanced batting, advanced pitching, clubs) and Seasons and Splits tabs on each player's card.
+- 2026-12-16 · #47 · Farm teams can turn to spare starters when the bullpen is empty, and managers call for relief at 120 pitches.
 - 2026-12-16 · #40 · The first baseman plants his foot on the bag and faces the throw, outfielders turn on their feet instead of swivelling, and the ball is drawn at its real size with a short white trail while it is in play and on throws.
 - 2026-12-16 · #38 · League management in Unreal: play a league game in 3D or sim a day, a week or to the championship; edit lineups, defense and rotation, call up players, trade, rank draft prospects, and set CPU-trade, draft and scouting options; a player's hidden type no longer shows on his card.
 - 2026-12-16 · #36 · The browser replay viewer uses much less memory for the field texture, and the foul lines now stop at the foul poles.
