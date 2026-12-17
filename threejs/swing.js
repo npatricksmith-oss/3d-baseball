@@ -1,6 +1,7 @@
 import { Vector3 as V, MathUtils, Quaternion } from 'three'
 import { poseAt, batAt } from './tracks.js'
-import { across, course, ease, forward, joint, turn as angleMix } from './motion.js'
+import { armDrive, gait } from './gait.js'
+import { across, ease, forward, joint, turn as angleMix } from './motion.js'
 import { profile } from './profiles.js'
 
 export { joint }
@@ -45,10 +46,11 @@ export function swingBat(play, actor, t) {
 }
 
 // Solve in a common space with the batter on +X, then mirror the whole rig.
-export function swingPose(play, actor, t, { launch, contact, finish }) {
+export function swingPose(play, actor, t, { launch, contact, finish }, base) {
   const mirror = Math.sign(actor.track[0][1][0]) || 1
   const local = (v) => new V(mirror * v.x, v.y, v.z)
-  const root = local(poseAt(actor.track, t).position)
+  const run = gait(actor, t, finish + 0.13, mirror, base)
+  const { root, heading, sprint, pace, bank, bob, swing } = run
   const start = local(poseAt(actor.track, 0).position)
   const { stance, stature, build } = profile(actor)
   const settle = Math.sin(stance.rate * 0.5 * t) * (1 - ease(t, -0.5, 0))
@@ -58,37 +60,14 @@ export function swingPose(play, actor, t, { launch, contact, finish }) {
   const unwind = ease(t, launch + 0.025, contact + 0.115)
   const rise = ease(t, contact, finish)
   const exit = ease(t, finish - 0.09, finish + 0.19)
-  const motion = (at) =>
-    poseAt(actor.track, at + 0.03).position.sub(poseAt(actor.track, at - 0.03).position)
-  const delta = motion(t)
-  const pace = Math.min(1, delta.length() / 0.36)
-  function direction(at) {
-    const heading = course(actor.track, at)?.heading ?? Math.PI * 0.75
-    return mirror === 1 ? heading : Math.PI - heading
-  }
-  const heading = direction(t)
-  // Start the rear leg first. Sample each support point once in replay
-  // space, so the body advances over a stationary foot even on a seek.
-  const beat = Math.PI / 18
-  const first = finish + 0.13
-  const step = (t - first) * 18 - Math.PI / 2
-  // Limit the distance covered during stance as the runner accelerates.
-  function supportTime(at) {
-    const speed = motion(at).length() / 0.06
-    return Math.min(0.145, 0.82 / Math.max(speed, 1))
-  }
-  function footprint(at, side) {
-    const center = local(poseAt(actor.track, at + supportTime(at) / 2).position)
-    return center.addScaledVector(across(direction(at)), side * 0.103).setZ(0.092)
-  }
   const hips = angleMix(
     0.08 + stance.open * (1 - load) - 0.31 * load + 2.14 * turn,
-    heading + 0.14 * Math.sin(step) * pace,
+    heading + 0.14 * swing * pace,
     exit,
   )
   const chest = angleMix(
     -0.04 + 0.055 * settle - 0.29 * load + 2.35 * unwind + 0.37 * rise,
-    heading - 0.2 * Math.sin(step) * pace,
+    heading + (-0.2 * swing * pace + bank * 0.48),
     exit,
   )
   // Drive low out of the box, then rise as the first strides lengthen.
@@ -108,7 +87,7 @@ export function swingPose(play, actor, t, { launch, contact, finish }) {
           0.08 * load +
           0.035 * stride +
           0.045 * rise +
-          0.036 * pace * Math.cos(step * 2),
+          (bob - 0.044 * Math.abs(run.drive)) * exit,
       ),
     )
   const neck = pelvis.clone().add(
@@ -118,8 +97,9 @@ export function swingPose(play, actor, t, { launch, contact, finish }) {
       0.51 * stature - 0.045 * turn + 0.075 * rise,
     ).lerp(
       forward(heading)
-        .multiplyScalar(0.19 * pace)
-        .setZ(0.5),
+        .multiplyScalar(0.046 + 0.115 * sprint + 0.106 * run.drive)
+        .addScaledVector(across(heading), bank)
+        .setZ(0.51 * stature - 0.025 * sprint - 0.16 * Math.abs(bank)),
       exit,
     ),
   )
@@ -139,15 +119,7 @@ export function swingPose(play, actor, t, { launch, contact, finish }) {
   for (const side of [-1, 1]) {
     const lead = side === 1
     const hip = pelvis.clone().addScaledVector(across(hips), side * 0.111 * build)
-    const phase = side * Math.sin(step)
-    const landing = first + (lead ? beat : 0)
-    const cycle = Math.floor((t - landing) / (2 * beat))
-    const last = landing + cycle * 2 * beat
-    const initial = t < landing
-    const off = initial ? landing - 0.21 : last + supportTime(last)
-    const next = initial ? landing : last + 2 * beat
-    const travel = ease(t, off, next)
-    const lift = Math.sin(Math.PI * travel)
+    const step = run.foot(side)
     let toe = lead ? 0.22 + 0.4 * stride : 1.38 * turn
     let heel = lead ? 0 : turn * 0.61
     const ankle = start.clone()
@@ -164,11 +136,17 @@ export function swingPose(play, actor, t, { launch, contact, finish }) {
       ankle.add(new V(-0.13, -0.3, 0.092 * Math.cos(heel) + 0.13 * Math.sin(heel)))
       ankle.addScaledVector(forward(toe), -0.13 * Math.cos(heel) + 0.092 * Math.sin(heel))
     }
-    if (!initial) ankle.copy(footprint(last, side))
-    if (t > off) ankle.lerp(footprint(next, side), travel)
-    ankle.z += (initial ? 0.145 : 0.24 * pace) * lift
-    toe = angleMix(initial ? toe : direction(last), direction(next), travel)
-    heel = (initial ? heel * (1 - travel) : 0) + lift * 0.65 * pace
+    if (step.initial) {
+      const lift = Math.sin(Math.PI * step.travel)
+      ankle.lerp(step.ankle, step.travel)
+      ankle.z += 0.163 * lift
+      toe = angleMix(toe, step.toe, step.travel)
+      heel = heel * (1 - step.travel) + lift * 0.69
+    } else {
+      ankle.copy(step.ankle)
+      toe = step.toe
+      heel = step.heel
+    }
     const knee = joint(
       hip,
       ankle,
@@ -188,11 +166,7 @@ export function swingPose(play, actor, t, { launch, contact, finish }) {
     const hand = local(
       new V(lead ? 0.077 : 0.177, 0, 0).applyQuaternion(bat.rotation).add(bat.position),
     )
-    const pump = neck
-      .clone()
-      .addScaledVector(across(heading), side * 0.255)
-      .addScaledVector(forward(heading), 0.14 - 0.36 * phase * pace)
-    pump.z -= 0.36 + 0.17 * phase * pace
+    const pump = armDrive(neck, heading, side, step.stride, sprint, pace)
     // The upper hand peels away first. The lower one trails the finish
     // for a beat before both arms drive opposite the running legs.
     const release = ease(t, finish + (lead ? 0.055 : 0), finish + (lead ? 0.3 : 0.205))
@@ -214,7 +188,7 @@ export function swingPose(play, actor, t, { launch, contact, finish }) {
     const runPole = forward(heading)
       .negate()
       .setZ(-1)
-      .addScaledVector(across(heading), lead ? 1.25 : -1.05)
+      .addScaledVector(across(heading), side * 0.54)
     const elbow = joint(shoulder, hand, pole, 0.34 * stature).lerp(
       joint(shoulder, pump, runPole, 0.34 * stature),
       release,
@@ -232,7 +206,7 @@ export function swingPose(play, actor, t, { launch, contact, finish }) {
     arms,
     head: angleMix(
       1.34 + 0.037 * settle - 0.3 * turn + 0.61 * rise,
-      heading,
+      heading + bank * 1.35,
       ease(t, finish + 0.04, finish + 0.38),
     ),
     look: -0.065 + 0.025 * settle - 0.38 * ease(t, launch, contact) + 0.46 * rise - 0.1 * drive,

@@ -14,6 +14,7 @@ import {
   turn,
 } from './motion.js'
 import { profile } from './profiles.js'
+import { armDrive, gait } from './gait.js'
 import { delivery } from './delivery.js'
 import { fieldingEvents } from './events.js'
 
@@ -25,34 +26,6 @@ function eventFor(actor, events, t) {
   if (!Array.isArray(events)) return events?.actor === actor ? events : null
   const plays = events.filter((e) => e.actor === actor)
   return plays.find((e) => (e.throwAt ?? e.touches?.at(-1)?.at ?? e.at) + 0.5 > t) ?? plays.at(-1)
-}
-
-function velocity(actor, t) {
-  return poseAt(actor.track, t + 0.139)
-    .position.sub(poseAt(actor.track, t - 0.139).position)
-    .multiplyScalar(1 / 0.278)
-}
-
-// Sample the location of each footprint at mid-support. No previous frame
-// is needed for an ankle to stay planted as the player passes over it.
-function runningFoot(actor, t, side, heading) {
-  const cycle = 0.375
-  const phase = t + actor.id * 0.051 + (side < 0 ? cycle / 2 : 0)
-  const start = t - (phase - Math.floor(phase / cycle) * cycle)
-  const support = (at) => clamp(0.8 / Math.max(1, velocity(actor, at).length()), 0.085, 0.163)
-  const hold = support(start)
-  const travel = ease(t, start + hold, start + cycle)
-  const lift = Math.sin(Math.PI * travel)
-  function print(at) {
-    const dir = course(actor.track, at)?.heading ?? heading
-    return point(poseAt(actor.track, at).position, dir, side * 0.107, 0, 0.092)
-  }
-  const ankle = print(start + hold / 2).lerp(
-    print(start + cycle + support(start + cycle) / 2),
-    travel,
-  )
-  ankle.z += 0.29 * lift
-  return { ankle, lift, stride: Math.cos((phase / cycle) * 2 * Math.PI - 0.87) }
 }
 
 function headingFor(actor, root, t, event, incoming, outgoing) {
@@ -118,11 +91,10 @@ function phases(event, t) {
   return { dt, release, slide, field, low, high, reach, exchange, throwMove, follow, hold }
 }
 
-export function playerPose(play, actor, t, contact, events) {
-  const root = poseAt(actor.track, t).position
+export function playerPose(play, actor, t, contact, events, base) {
+  const run = gait(actor, t, -0.79 - (actor.id % 7) * 0.037, 1, actor.fielding ? undefined : base)
+  const { root, speed } = run
   const style = profile(actor)
-  const v = velocity(actor, t)
-  const speed = v.length()
   const pace = clamp(speed / 5.8, 0, 1)
   const role = actor.fielding ? actor.id & 127 : 0
   const catcher = role === 2 ? 1 - ease(t, contact + 0.065, contact + 0.51) : 0
@@ -144,7 +116,7 @@ export function playerPose(play, actor, t, contact, events) {
   const faceThrow = ease(release, -0.5, -0.1) * (1 - ease(release, 0.25, 0.71))
   const heading = headingFor(actor, root, t, event, incoming, outgoing)
   const facing = (base, x, y, z) => point(base, heading, x, y, z)
-  const feet = [-1, 1].map((side) => runningFoot(actor, t, side, heading))
+  const feet = [-1, 1].map(run.foot)
   const beat = feet[1].stride * pace
   // On a long stretch, stride and lean from the bag with the back foot planted.
   const stretch = reach * ease(event?.stretchDistance ?? 0, 1.1, 2.1)
@@ -159,7 +131,8 @@ export function playerPose(play, actor, t, contact, events) {
     plant = ease(t, touch.at - 0.2, touch.at) * (1 - leave)
   }
   const set = Math.max(reach, catcher, slide, event?.bag ? plant : 0)
-  const bob = 0.028 * pace * (1 - 2 * feet[1].stride ** 2)
+  const moving = (1 - set) * (1 - field) * (1 - throwMove) * run.pace
+  const bob = (run.bob - 0.04 * Math.abs(run.drive)) * moving
   const sink = 0.135 * ready + 0.444 * catcher + 0.39 * low
   const pelvis = facing(
     root,
@@ -170,8 +143,8 @@ export function playerPose(play, actor, t, contact, events) {
   const breath = 0.008 * Math.sin(t * 3 + actor.id) * (1 - pace) * (1 - field)
   const neck = facing(
     pelvis,
-    0,
-    0.095 + 0.116 * pace + 0.085 * ready + 0.28 * low + 0.11 * reach + 0.19 * stretch + 0.115 * throwMove * follow,
+    run.bank * moving,
+    0.095 + 0.104 * run.drive * moving + 0.085 * pace + 0.085 * ready + 0.28 * low + 0.11 * reach + 0.19 * stretch + 0.115 * throwMove * follow,
     0.515 * style.stature + breath - 0.2 * low - 0.086 * slide - 0.045 * ready - 0.065 * reach,
   )
   const hips =
@@ -279,7 +252,7 @@ export function playerPose(play, actor, t, contact, events) {
     }
     if (plant && !glove) ankle.lerp(anchor, plant)
     const toe = heading + side * (0.21 + 0.27 * catcher + 0.28 * low) * (1 - running)
-    const heel = (step.lift * 0.81 * running + (glove ? 0 : throwMove * follow * 0.69)) *
+    const heel = (step.heel * running * (1 - low) * (1 - throwMove) + (glove ? 0 : throwMove * follow * 0.69)) *
       (glove ? 1 : 1 - plant)
     const knee = joint(
       hip,
@@ -292,14 +265,13 @@ export function playerPose(play, actor, t, contact, events) {
 
   function armPose(side, step) {
     const glove = side !== throwingSide
-    const stride = step.stride * pace
     const shoulder = shoulderAt(side)
     const hand = facing(
       neck,
       side * (0.287 - 0.065 * ready),
-      0.117 - 0.39 * stride + 0.23 * ready,
-      -0.539 + 0.185 * pace - 0.16 * stride,
-    )
+      0.117 + 0.23 * ready,
+      -0.539,
+    ).lerp(armDrive(neck, heading, side, step.stride, run.sprint, 1), run.pace)
     if (catcher) {
       const show = ease(t, -1.9, -0.78)
       const shift = ease(t, 0, contact)

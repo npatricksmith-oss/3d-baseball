@@ -41,7 +41,10 @@ export function joint(a, b, pole, length) {
   // When the hand folds back to the shoulder the axis is ill-defined.
   // Fade out the projection there to keep the elbow on the outside.
   pole.addScaledVector(axis, -pole.dot(axis) * ease(half, 0.07, 0.223)).normalize()
-  const bend = Math.sqrt(Math.max(0.0016, length ** 2 - half ** 2))
+  // Smooth the transition to the minimum bend, particularly as a
+  // sprinting leg straightens twice per step. A hard max pops the knee.
+  const flex = length ** 2 - half ** 2 - 0.0016
+  const bend = Math.sqrt(0.0016 + 0.5 * (flex + Math.hypot(flex, 0.009)))
   return a.clone().lerp(b, 0.5).addScaledVector(pole, bend)
 }
 

@@ -172,3 +172,18 @@ are sharper than the highlights on cloth. Try **Batter close-up** on plays
 The two uniforms have contoured sleeves, folds gathered above the belt,
 piping that follows those folds and outlined numbers on the back. Build,
 sleeve length and sock height follow the same player through a play.
+
+### Running the bases
+
+Use **Batter** for the full route. On play 38, watch the initial forward
+lean, the bank onto first around 5.1 seconds, then the shorter braking
+steps and staggered stop at second. Play 33 runs through first at 4.6,
+slows and turns back. The runner follows the recorded route even if it
+ends short of a bag. A close crossing can shift the timing of nearby
+footfalls so the cleat lands on the bag. It never shifts a track point.
+
+Fielders and runners share a clock-based stride. The stance foot holds
+its ground as the hip passes it. In flight the heel folds up, the knee
+comes forward and the foot reaches for the next print. Cadence, arm drive
+and torso lean respond to speed and acceleration. Reverse seeks use the
+same footprint schedule as forward playback.

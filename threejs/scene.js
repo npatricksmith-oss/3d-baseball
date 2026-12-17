@@ -140,8 +140,8 @@ export function createScene(canvas, data) {
       if ((shot.mode === 'side' || shot.mode === 'portrait') && actor.fielding) continue
       const pose =
         timing && actor === hitter
-          ? swingPose(play, actor, t, timing)
-          : playerPose(play, actor, t, timing?.contact ?? 0, sequence)
+          ? swingPose(play, actor, t, timing, data.park.base)
+          : playerPose(play, actor, t, timing?.contact ?? 0, sequence, data.park.base)
       const hip = pose.pelvis
       bounds.center.set(hip.x * pose.mirror, hip.z, -hip.y)
       if (!frustum.intersectsSphere(bounds)) continue
