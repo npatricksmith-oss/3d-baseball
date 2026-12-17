@@ -115,6 +115,18 @@ function armModel(rig, style, kit, side, hitter, catcher, gloved) {
       [0.28, 0.071, 0.065],
     ])
     oval(under, 0, 0, 0, 0.058, 0.059, 0.06)
+    if (hitter && side === 1 && style.guard) {
+      // Elastic above the joint and a separate cuff below it let the
+      // leading elbow fold completely on a high finish.
+      loft(kit.primary, [
+        [0.024, 0.068, 0.064],
+        [0.075, 0.076, 0.07],
+      ])
+      loft(kit.trim, [
+        [0.036, 0.071, 0.068],
+        [0.059, 0.075, 0.07],
+      ])
+    }
     loft(cloth(kit.primary, 0.11, 0.22), [
       [0.109, 0.084, 0.083],
       [0.151, 0.089, 0.086],
@@ -157,6 +169,24 @@ function armModel(rig, style, kit, side, hitter, catcher, gloved) {
       loft(kit.dark, [
         [0.057, 0.047, 0.046],
         [0.097, 0.048, 0.048],
+      ])
+    }
+    if (hitter && side === 1 && style.guard) {
+      loft(kit.dark, [
+        [0.19, 0.056, 0.058],
+        [0.225, 0.065, 0.065],
+        [0.321, 0.067, 0.067],
+        [0.35, 0.061, 0.062],
+      ])
+      loft(style.team ? ivory : kit.primary, [
+        [0.2, 0.061, 0.062],
+        [0.216, 0.068, 0.068],
+        [0.295, 0.071, 0.069],
+        [0.322, 0.068, 0.068],
+      ])
+      loft(kit.trim, [
+        [0.225, 0.069, 0.069],
+        [0.234, 0.07, 0.069],
       ])
     }
   })

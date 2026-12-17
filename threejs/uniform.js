@@ -1,4 +1,4 @@
-import { Color, Shape, ShapeGeometry, Vector3 } from 'three'
+import { BufferGeometry, Color, Float32BufferAttribute, Vector2, Vector3 } from 'three'
 import { ease } from './motion.js'
 import { garment, part } from './shapes.js'
 
@@ -100,62 +100,88 @@ export function trousers(parent, style, kit, side) {
   })
 }
 
-// Flat outlined tackle twill. The strokes follow the curve of the back,
-// including on a mirrored hitter. Corners are clipped like a varsity font.
-function number(add, value, mirror, kit) {
-  const cells = [
-    'abcdef',
-    'bc',
-    'abdeg',
-    'abcdg',
-    'bcfg',
-    'acdfg',
-    'acdefg',
-    'abc',
-    'abcdefg',
-    'abcdfg',
-  ]
-  const edges = ['01', '12', '23', '34', '45', '50', '52']
-  const corners = [
-    [-1, 1],
-    [1, 1],
-    [1, 0],
-    [1, -1],
-    [-1, -1],
-    [-1, 0],
-  ]
-  const digits = String(value)
-  for (const [i, digit] of [...digits].entries()) {
-    const center = (2 * i - digits.length + 1) * 0.058
-    for (const key of cells[digit]) {
-      const edge = edges[key.charCodeAt(0) - 97]
-      const [a, b] = corners[edge[0]]
-      const [c, d] = corners[edge[1]]
-      for (const [width, offset, color] of [
-        [0.016, 0, kit.dark],
-        [0.012, 0.002, ivory],
-      ]) {
-        const y = center + (a + c) * 0.018
-        const z = 0.332 + (b + d) * 0.039
-        const w = width + Math.abs(a - c) * 0.018
-        const h = width + Math.abs(b - d) * 0.039
-        const bevel = width * 0.7
-        const shape = new Shape()
-        shape.moveTo(-w + bevel, -h)
-        shape.lineTo(w - bevel, -h)
-        shape.lineTo(w, -h + bevel)
-        shape.lineTo(w, h - bevel)
-        shape.lineTo(w - bevel, h)
-        shape.lineTo(-w + bevel, h)
-        shape.lineTo(-w, h - bevel)
-        shape.lineTo(-w, -h + bevel)
-        const patch = new ShapeGeometry(shape)
-        const vertices = patch.attributes.position
-        for (let j = 0; j < vertices.count; j++) {
-          const u = y * mirror + vertices.getX(j)
-          const v = z + vertices.getY(j)
-          vertices.setXYZ(j, 0.153 + offset - 1.33 * u * u - 0.57 * (v - 0.32) ** 2, u, v)
+// Outline each continuous stroke of the uniform number, including
+// diagonal strokes and the slab at the foot of the one. Coordinates run
+// across the back, then down the shirt. Keep the two layers on the
+// surface as the shoulder seams and the belt move independently.
+// prettier-ignore
+const digits = [
+  [[-1, 0.4], [-0.59, 0], [0.59, 0], [1, 0.4], [1, 3.6], [0.59, 4], [-0.59, 4], [-1, 3.6], [-1, 0.4]],
+  [[-0.8, 0.61], [0, 0], [0, 4]],
+  [[-1, 0.95], [-1, 0.36], [-0.64, 0], [0.64, 0], [1, 0.36], [1, 1.44], [-1, 3.09], [-1, 4], [1, 4], [1, 3.25]],
+  [[-1, 0.76], [-1, 0.31], [-0.66, 0], [0.66, 0], [1, 0.31], [1, 1.62], [0.62, 2], [1, 2.38], [1, 3.65], [0.66, 4], [-0.66, 4], [-1, 3.65], [-1, 3.22]],
+  [[0.58, 4.38], [0.58, 0], [0.17, 0], [-1, 2.23], [-1, 2.74], [1.34, 2.74]],
+  [[1.26, 0], [-1, 0], [-1, 1.91], [0.62, 1.91], [1, 2.26], [1, 3.65], [0.62, 4], [-0.62, 4], [-1, 3.65], [-1, 3.24]],
+  [[1, 0.77], [1, 0.34], [0.62, 0], [-0.62, 0], [-1, 0.34], [-1, 3.62], [-0.62, 4], [0.62, 4], [1, 3.62], [1, 2.22], [0.62, 1.86], [-1, 1.86]],
+  [[-1, 0.81], [-1, 0], [1, 0], [1, 0.49], [-0.52, 3.21], [-0.52, 4.35]],
+  [[-1, 0.38], [-0.62, 0], [0.62, 0], [1, 0.38], [1, 1.65], [0.62, 2], [-0.62, 2], [-1, 2.35], [-1, 3.62], [-0.62, 4], [0.62, 4], [1, 3.62], [1, 2.35], [0.62, 2], [-0.62, 2], [-1, 1.65], [-1, 0.38]],
+]
+digits[9] = digits[6].map(([x, y]) => [-x, 4 - y])
+function number(add, value, mirror, kit, shirt) {
+  const string = String(value)
+  for (const [i, digit] of [...string].entries()) {
+    const centre = (2 * i - string.length + 1) * 0.06
+    const paths = [digits[digit]]
+    if (digit === '1')
+      paths.push([
+        [-0.94, 4],
+        [0.94, 4],
+      ])
+    if (digit === '3')
+      paths.push([
+        [-0.39, 2],
+        [0.77, 2],
+      ])
+    for (const points of paths) {
+      const line = []
+      for (const [x, y] of points) {
+        const p = new Vector2(centre + 0.036 * x, 0.423 - 0.043 * y)
+        // Subdivide long strokes before projecting onto the cloth so
+        // straight edges cannot cut through a curved back.
+        const prev = line.at(-1)
+        if (prev) {
+          const n = Math.ceil(p.distanceTo(prev) / 0.034)
+          for (let k = 1; k < n; k++) line.push(prev.clone().lerp(p, k / n))
         }
+        line.push(p)
+      }
+      const closed = line[0].equals(line.at(-1))
+      const normals = line.slice(1).map((b, j) => {
+        const a = line[j]
+        return new Vector2(b.y - a.y, a.x - b.x).normalize()
+      })
+      for (const [width, offset, color] of [
+        [0.019, 0.0028, kit.dark],
+        [0.014, 0.005, ivory],
+      ]) {
+        const vertices = []
+        const indices = []
+        for (const [j, p] of line.entries()) {
+          const before = normals[j - 1] ?? (closed ? normals.at(-1) : normals[0])
+          const after = normals[j] ?? (closed ? normals[0] : before)
+          const join = before.clone().add(after).normalize()
+          for (const side of [-1, 1]) {
+            const edge = p
+              .clone()
+              .addScaledVector(join, (side * width) / Math.max(0.55, join.dot(after)))
+            const z = edge.y
+            const y = edge.x * mirror
+            const hi = shirt.findIndex(([h]) => h >= z)
+            const a = shirt[hi - 1],
+              b = shirt[hi]
+            const u = (z - a[0]) / (b[0] - a[0])
+            const shape = (k) => (1 - u) * (a[k] ?? 0) + u * (b[k] ?? 0)
+            const theta = Math.asin(y / shape(2))
+            const point = new Vector3(shape(3) + shape(1) * Math.cos(theta) + offset, y, z)
+            drape(point, theta)
+            vertices.push(...point.toArray())
+          }
+          const k = 2 * j
+          if (j) indices.push(k - 2, k - 1, k, k, k - 1, k + 1)
+        }
+        const patch = new BufferGeometry()
+        patch.setAttribute('position', new Float32BufferAttribute(vertices, 3))
+        patch.setIndex(mirror < 0 ? indices.reverse() : indices)
         patch.computeVertexNormals()
         add(patch, color)
       }
@@ -164,22 +190,50 @@ function number(add, value, mirror, kit) {
 }
 
 export function uniform(parent, style, kit, catcher, mirror) {
-  const waist = part(parent, ({ loft, oval, bar }) => {
-    loft(cloth(kit.pants, -0.1, 0.077), [
-      [-0.098, 0.045, 0.088],
-      [-0.093, 0.072, 0.111, 0.016],
-      [-0.081, 0.1, 0.138, 0.019],
-      [-0.057, 0.123, 0.155, 0.02],
-      [-0.016, 0.14, 0.172, 0.01],
-      [0.024, 0.144, 0.187, 0.004],
-      [0.049, 0.15, 0.191],
-      [0.077, 0.136, 0.176],
-    ])
+  const waist = part(parent, ({ loft, oval, bar, seam }) => {
+    // Let the thigh panels carry the seat as the stride opens.
+    loft(
+      cloth(kit.pants, -0.11, 0.077),
+      [
+        [-0.102, 0.042, 0.046],
+        [-0.092, 0.073, 0.097, 0.005],
+        [-0.077, 0.092, 0.131, 0.011],
+        [-0.05, 0.115, 0.15, 0.009],
+        [-0.026, 0.129, 0.17, 0.006],
+        [0.013, 0.141, 0.182, 0.004],
+        [0.045, 0.15, 0.19],
+        [0.077, 0.136, 0.176],
+      ],
+      32,
+      (v) => {
+        v.x -=
+          0.02 *
+          ease(v.x, 0.066, 0.1) *
+          (1 - ease(Math.abs(v.y), 0, 0.072)) *
+          (1 - ease(v.z, -0.069, 0.042))
+      },
+    )
+    const thread = new Color(kit.pants).multiplyScalar(0.74)
+    for (const sign of [-1, 1]) {
+      seam(thread, 0.0027, [
+        [0.141, sign * 0.04, 0.006],
+        [0.135, sign * 0.076, 0.01],
+        [0.116, sign * 0.118, 0.013],
+      ])
+    }
     loft(kit.dark, [
       [0.043, 0.155, 0.191],
       [0.089, 0.151, 0.186],
     ])
-    oval('#d1ab6b', -0.154, 0, 0.066, 0.009, 0.037, 0.019)
+    const brass = '#cfa963'
+    for (const sign of [-1, 1]) {
+      const y = sign * 0.035,
+        z = 0.066 + sign * 0.017
+      bar(brass, [-0.158, y, 0.049], [-0.158, y, 0.083], 0.0045)
+      bar(brass, [-0.158, -0.035, z], [-0.158, 0.035, z], 0.0045)
+    }
+    bar(brass, [-0.159, -0.036, 0.066], [-0.16, 0.009, 0.066], 0.003)
+    oval(kit.dark, -0.154, 0, 0.066, 0.003, 0.033, 0.014)
     for (const y of [-0.1, 0.1]) {
       for (const side of [-1, 1])
         bar(kit.pants, [side * 0.128, y, 0.038], [side * 0.124, y, 0.094], 0.01)
@@ -236,6 +290,12 @@ export function uniform(parent, style, kit, catcher, mirror) {
         v.x -= 0.003
         return v.toArray()
       })
+      trim.push(
+        [-0.047, side * 0.1, 0.556],
+        [0.004, side * 0.102, 0.571],
+        [0.055, side * 0.079, 0.571],
+        [0.086, 0, 0.571],
+      )
       seam(ivory, 0.0047, trim)
     }
     for (const [x, z] of [
@@ -265,7 +325,7 @@ export function uniform(parent, style, kit, catcher, mirror) {
       true,
     )
     oval(kit.trim, -0.155, -0.103, 0.383, 0.012, 0.019, 0.022)
-    number(add, style.number, mirror, kit)
+    number(add, style.number, mirror, kit, shirt)
     if (!catcher) return
     for (const s of [-1, 1]) {
       seam(kit.dark, 0.032, [

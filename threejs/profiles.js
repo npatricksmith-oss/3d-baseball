@@ -68,6 +68,7 @@ export function profile(actor) {
     team,
     number: ((slot * 17 + team * 5 + (actor.fielding ? 7 : 0)) % 89) + 1,
     sleeves: index % 4,
+    guard: index % 3 === 0,
     socks: index % 3 !== 1,
     stance: stances[index % stances.length],
     // Two pitchers and a quicker move with men on base.
