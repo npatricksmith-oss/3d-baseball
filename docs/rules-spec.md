@@ -416,7 +416,7 @@ Key margins (all [E], configurable):
 
 ### 10.2 Hit, error, or fielder's choice [S: OBR 9.05, 9.06, 9.12]
 
-The [2026 scoring rules and definitions](scoring-rules-obr-2026.md) distinguish the batter's result from other runners' advances. A force describes the runner's out. A fielder's choice in the batting line describes how the **batter reached**. A groundout, a double play retiring the batter or a third out before he reaches first gives him neither a choice nor a hit. A batter tagged trying for an extra base can still earn a hit under 9.06(c).
+The [2026 scoring rules and definitions](scoring-rules-obr-2026.md) distinguish the batter's result from other runners' advances. A force describes the runner's out. A fielder's choice in the batting line describes how the **batter reached**. A groundout, a double play retiring the batter or a third out before he reaches first gives him neither a choice nor a hit. The game can still credit a hit when the batter is tagged trying for an extra base.
 
 For each batter-runner reaching base on a fair ball:
 1. If a fielder **misplayed an ordinary chance** (capture failure or errant throw on an ordinary chance) and the reference play retires the batter by ≥ `m_err`: **reached on error** (fielding or throwing, by which act failed).
@@ -464,8 +464,7 @@ heuristic, not a full counterfactual of how far he would have run absent the thr
 
 **Official errors (A17, provisional).** The sim models bobbles and errant throws
 ([agent-models §5.4](agent-models.md#54-capture)). The scorer honors a recorded reach on error and an error costing a force. It still needs
-ordinary-effort evidence before it can charge new fielding errors in live games. A **thrown ball out of play** awards bases (§7.2). Its award is not a hit (OBR 5.06(b)(4)(G) gives the bases; 9.12 charges the
-thrower). The batter's award is never part of a hit's value. If the throw that went out was at
+ordinary-effort evidence before it can charge new fielding errors in live games. A **thrown ball out of play** awards bases (§7.2). The awarded bases do not increase hit credit. See OBR 9.12(a)(5)–(6) and (d) for throwing errors. The batter's award is never part of a hit's value. If the throw that went out was at
 first and the reference throw would have retired him by `m_fc` or more, he is ruled
 `ReachedOnThrowAward` (an at-bat with no hit, no error charged yet, 9.12(a)(1)); if he would have
 beaten the ordinary throw it is a hit (an infield hit then a wild throw), however early the throw
@@ -483,7 +482,7 @@ A misplay that is ordinary and lets any runner (including the batter-runner afte
 ### 10.4 Pitching and baserunning plays [S: OBR 9.07, 9.13]
 
 - **Wild pitch vs passed ball:** scored only when a runner advances (or the batter reaches on an uncaught strike three) because the catcher did not hold the pitch. **Wild pitch** if the pitch bounced before the catcher, or its crossing point was outside the catcher's ordinary reach (`reach_frac` > 0.7 at the receiving target). Otherwise **passed ball**.
-- **Stolen base** if a runner advances on an attempt with no hit, error, WP, or PB; **caught stealing** if retired on the attempt. **Defensive indifference** (no SB credited) if the defense made no throw or move and the runner's team was not in a scoring-relevant spot: 9th inning or later, defense leading by ≥ 3 [C].
+- **Stolen base** if a runner advances on an attempt with no hit, error, WP, or PB; **caught stealing** if retired on the attempt. **Defensive indifference** (OBR 9.07(g)) is a runner's advance on a choice, outside the batting total. It requires judgment about why the defense let the runner go. A missing throw alone is insufficient. The game has no indifference decision yet.
 - **Sacrifice fly (9.08(d)):** fewer than two outs, a fly or line drive caught (or dropped on error) by an outfielder, or by an infielder running in the outfield, in fair or foul territory, and a runner scores without the help of an error (a run given by a throw out of play does not count). The current reference park's outfield boundary is the 47.40 m [E] radial infield limit used by the live-play settle rule (§5.8); the scorer exposes it as a configurable option. A future park-specific boundary can replace this approximation. **Sacrifice bunt** (M5).
 - **GIDP:** ground ball, two outs recorded on force or batter outs on the play.
 

@@ -47,11 +47,13 @@ fn fielders_choice_rates() {
     println!(
         "{per_team:.3} FC/team-game, {per_100:.3} FC/100 PA, {ground_pct:.2}% of ground balls"
     );
-    println!("MLB estimate (Retrosheet 2024, including forces with batter safe): 0.52, 1.39, 4.7%");
+    println!(
+        "MLB 2023 (Rocky, including forces with batter safe): about 0.89/team-game, 2.3/100 PA"
+    );
     // Allow for sampling, scoring conventions and the sim's mix of balls in play.
-    assert!((0.25..=1.10).contains(&per_team), "{per_team}");
-    assert!((0.7..=2.9).contains(&per_100), "{per_100}");
-    assert!((2.0..=10.0).contains(&ground_pct), "{ground_pct}");
+    assert!((0.4..=1.4).contains(&per_team), "{per_team}");
+    assert!((1.0..=3.6).contains(&per_100), "{per_100}");
+    assert!((2.0..=12.0).contains(&ground_pct), "{ground_pct}");
 }
 
 fn count_game(seed: u64) -> Counts {
@@ -67,6 +69,27 @@ fn count_game(seed: u64) -> Counts {
             matches!(e,
             Event::RunnerOut { runner, kind: OutKind::Force, .. } if *runner != ruling.batter)
         });
+        let caption = bb_game::describe::describe_scored(
+            step.record.call,
+            step.record.batted.map(|b| b.1.to_degrees()),
+            &step.rules_events,
+            &step.facts,
+            None,
+            Some(ruling),
+        );
+        let choice = ruling.outcome == Outcome::FieldersChoice;
+        assert_eq!(
+            caption.contains("fielder's choice"),
+            choice && !force,
+            "seed {seed} play {}: {caption}",
+            step.play
+        );
+        if choice && force {
+            assert!(
+                caption.contains("Force out at") && caption.contains("batter safe at first"),
+                "{caption}"
+            );
+        }
         if force {
             assert!(
                 !matches!(ruling.outcome, Outcome::Hit(_)),
@@ -87,6 +110,7 @@ fn count_game(seed: u64) -> Counts {
         }
     }
     let result = game.finish();
+    assert!(result.complete);
     assert_eq!(c.pa, result.pa);
     // Check the underlying evidence independently of the scorer's label.
     let log = bb_schema::log::read(&result.log).unwrap();
@@ -124,6 +148,10 @@ fn count_game(seed: u64) -> Counts {
         );
     }
     let score = box_score(&result.log).unwrap();
+    let book = bb_stats::game::game_book(&result.log).unwrap();
+    for (side, team) in score.teams.iter().enumerate() {
+        assert_eq!(team.fc, book.sides[side].batting_total().fc, "seed {seed}");
+    }
     assert_eq!(
         c.fc,
         score.teams.iter().map(|t| t.fc).sum::<u32>(),

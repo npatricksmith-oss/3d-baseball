@@ -27,7 +27,7 @@ pub enum Outcome {
     /// Explicitly recorded as reaching on error (9.12). Do not infer this from a late play.
     ReachedOnError,
     /// The batter reached only because a thrown ball left the field and bases were awarded
-    /// (OBR 5.06(b)(4)(G)). Not a hit. This is the seam for the error ruling (rules-spec
+    /// by the engine. Not a hit. This is the seam for the error ruling (rules-spec
     /// §10.2, A17): once the sim has fielding errors the throw is ruled an error and this
     /// becomes reached on error. Until then it is an at-bat without a hit, and no error is
     /// charged.
@@ -125,7 +125,7 @@ pub fn score_play_with_options(play: ev::PlayRecord<'_>, outs_before: u32, optio
     // Even a pre-labelled hit or choice cannot override a putout or an error on the
     // way to first. Rejudge choices from the play, including split force-out records.
     let outcome = match pa.result() {
-        // 5.09(b)(9), 9.06: passing a runner before the ball clears the fence
+        // Existing game convention: passing a runner before the ball clears the fence
         // leaves credit only for bases touched legally before the pass.
         ev::PaResult::HomeRun if batter_out.is_some_and(|o| o.kind() == ev::OutKind::Passing) => match evidence.and_then(|e| e.touches()) {
             None => Outcome::Undetermined,
@@ -144,7 +144,7 @@ pub fn score_play_with_options(play: ev::PlayRecord<'_>, outs_before: u32, optio
                 // Without the catch's place the scorer cannot tell a sacrifice fly (9.08(d)).
                 Outcome::Undetermined
             } else if batter_out.is_some_and(|o| o.kind() != ev::OutKind::Tag || first_touch.is_none()) {
-                // A later tag while stretching can still leave a hit (9.06(c)).
+                // A later tag while stretching can still leave a hit.
                 Outcome::Out
             } else if reached_on_error || missed_out {
                 Outcome::ReachedOnError
@@ -254,7 +254,7 @@ pub fn score_play_with_options(play: ev::PlayRecord<'_>, outs_before: u32, optio
                     _ => {}
                 }
             }
-            // Walk-off limit (9.06(f)). A home run over the fence counts in full.
+            // Existing walk-off limit. A home run over the fence counts in full.
             if walk_off && let Some(start @ 1..=3) = run_ids.last().and_then(|&id| start_of(id)) {
                 bases = bases.min(4 - start);
             }

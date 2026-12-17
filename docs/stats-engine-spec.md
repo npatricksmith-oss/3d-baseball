@@ -88,7 +88,7 @@ The live rules write `PaResult::BattedBall` as `Unknown` for the scorer to decid
 | Batted balls | as for batters |
 | Fastball | four-seam fastballs and sinkers thrown, and the sum of their release speeds |
 
-- **Runs are charged to the pitcher who put the runner on base** [S: OBR 9.16]. When a choice replaces a retired runner with the batter, the batter inherits that runner's pitcher (9.16(g)). A runner thrown out taking an extra base on a hit does not transfer that responsibility. A run charged to a pitcher who has left the game (an inherited runner) goes in his total, home or away and month only, never in a split by batter's side or situation: those belong to the next pitcher's plate appearance. A relief pitcher's identity comes from the log's `Substitution` events (built with M6, 2026-12-15).
+- **Runs are charged to the pitcher who put the runner on base**. When a choice replaces a retired runner with the batter, the batter inherits that runner's pitcher. A runner thrown out taking an extra base on a hit does not transfer that responsibility. A run charged to a pitcher who has left the game (an inherited runner) goes in his total, home or away and month only, never in a split by batter's side or situation: those belong to the next pitcher's plate appearance. A relief pitcher's identity comes from the log's `Substitution` events (built with M6, 2026-12-15).
 - **Earned runs equal runs** until the scorer rules errors (rules-spec §10.2, backlog A17). The counter is separate so the stored format does not change then.
 - **Win and loss** [S: OBR 9.17]: the pitchers of record when the lead was taken for good. The five-inning rule for a starter, saves and holds follow the scorer's one shared rule (`bb_stats::awards`), built with M6 on 2026-12-15. Quality start: 6 innings or more and 3 earned runs or fewer.
 
@@ -392,13 +392,13 @@ In `sim/`, run `cargo test -p bb_stats --test fielders_choice -- --nocapture`. T
 | Old lab estimate | 431 | 0.718 | 1.90 | 425 / 8,105 (5.24%) |
 | Old official scorer | 490 | 0.817 | 2.16 | 484 / 8,105 (5.97%) |
 | Updated scorer and lab | 490 | 0.817 | 2.16 | 484 / 8,105 (5.97%) |
-| MLB 2024 estimate | 2,534 | 0.522 | 1.39 | 2,482 / 53,085 (4.68%) |
+| MLB 2023, supplied comparison | — | ≈0.89 | ≈2.3 | Not supplied |
 
-The simulation had 22,718 plate appearances. Of the 490 choices, 422 were forces, eight were tags and 60 were unsuccessful attempts. The old lab missed those 60 and counted one single as a choice (seed 40, play 20). The timeline already used the official scorer for most plays. The new captions lead with the force on those 422 plays. That leaves 68 captions using the phrase “fielder's choice” (0.11 per team per game), while the batting lines count all 490. The simulation still produces more such plays than this MLB estimate. The scoring change leaves the fielders' decisions alone.
+The simulation had 22,718 plate appearances. Of the 490 choices, 422 were forces, eight were tags and 60 were unsuccessful attempts. The old lab missed those 60 and counted one single as a choice (seed 40, play 20). The timeline already used the official scorer for most plays. The new captions lead with the force on those 422 plays. That leaves 68 captions using the phrase “fielder's choice” (0.11 per team per game), while the batting lines count all 490. The simulation is a little below the supplied MLB rate. The scoring change leaves the fielders' decisions alone.
 
 The only hit values that changed were four doubles scored as singles under the Rule 9.06 comment (seed/play 91/272, 106/159, 132/151 and 248/212). In each, the runner from first was tagged out at third. The batter reached second on the play. Other examples to check are 2/39 (force at second), 1/153 (unsuccessful play at second with an ordinary out available at first), 5/263 (runner from second tagged at third) and 20/205 (bases awarded for a throw out of play).
 
-**MLB comparison, moderate confidence.** I counted the 30 regular-season `.EVA` and `.EVN` files in [Retrosheet's 2024 play records, Chadwick Bureau mirror](https://github.com/chadwickbureau/retrosheet/tree/96130713c01dcd970e8aa9acf8d9e204ca199c8c/seasons/2024). The 2,429 games gave 4,858 team games and 182,449 plate appearances. I excluded non-batting events such as steals, wild pitches and no-play records. I counted 372 plays coded `FC` and 2,162 coded `/FO` with a batter advance (`B-`). I excluded the final play of each half-inning, errors, sacrifices, double and triple plays, and batter outs. Retrosheet can write `B-1` even on a third-out force before the batter arrives. This conservative filter also drops some real choices, including walk-offs and plays with an unrelated error. Grounders use Retrosheet's G or BG modifiers, compared with launch below 10° on simulated balls in play. These are estimates from play records. The MLB rule book sets no expected rate.
+**MLB comparison.** Rocky supplied rounded rates from Retrosheet's 2023 event files (2,430 games, 184,104 plate appearances). With the batter safe, forces averaged 0.74 per team per game (1.95% of trips to the plate). Other choices averaged 0.145 (0.38%). The game averaged 0.703 (1.86%) and 0.113 (0.30%) respectively. The totals above combine both kinds. No MLB ground-ball share was supplied. The simulation uses launch angles below 10° as an estimate of grounders. The counts are exact for these seeds. A different sample could easily change the small gap from MLB.
 
 The information used here was obtained free of charge from and is copyrighted by Retrosheet. Interested parties may contact Retrosheet at [www.retrosheet.org](https://www.retrosheet.org).
 
@@ -456,7 +456,7 @@ Not a bug, in part: Neon's note that FIP "does not subtract intentional walks" i
 **Left, in a sensible order:**
 
 1. **Putouts, assists, errors** and so fielding percentage and unearned runs: the game must write `RunnerOut.putout` and `assists`, and the scorer must rule errors (A17). Changes every game digest.
-2. **Relief pitching** (built with M6, 2026-12-15): a relief pitcher now has his own line from the log's `Substitution` events; saves, holds, inherited runners and the five-inning rule are counted. The box score and game book use the same fielder's-choice exception for charged runs (OBR 9.16(g)).
+2. **Relief pitching** (built with M6, 2026-12-15): a relief pitcher now has his own line from the log's `Substitution` events; saves, holds, inherited runners and the five-inning rule are counted. The box score and game book use the same fielder's-choice convention for charged runs.
 3. **Statistics in trades and in-season moves** (one call each in `trade.rs` once issue 23 is merged), and awards on WAR (8.4).
 4. **Manager use** (8.3), with M6.
 5. **Park factors** when clubs have parks (league-spec §2.1 item 3): one number for each club and season from home and road scoring; the formulas take it already.

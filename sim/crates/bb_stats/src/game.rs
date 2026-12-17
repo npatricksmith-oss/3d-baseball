@@ -501,7 +501,7 @@ pub fn game_book_with_options(bytes: &[u8], options: ScorerOptions) -> Result<Ga
         let batted_out = events.iter().filter_map(|e| e.body_as_runner_out()).any(|o| o.kind() != ev::OutKind::Strikeout);
         let outs_on_play: Vec<ev::RunnerOut> = events.iter().filter_map(|e| e.body_as_runner_out()).collect();
         // Save the old charge before RunnerOut removes it. Only a scored choice can
-        // substitute the batter for that runner under 9.16(g).
+        // substitute the batter for that runner in the game book.
         let erased = outs_on_play.iter().find_map(|o| r.charged.get(&o.runner()).copied());
         let mut ended: Option<ev::PlateAppearanceEnded> = None;
         let mut pa_of_play = r.pa;
