@@ -59,17 +59,37 @@ fn replay(play: tl::PlayTimeline<'_>, step: &PitchStep, rosters: &Rosters) -> Va
             .released
             .iter()
             .find(|&&(t, by)| by == id && t >= at && t < next);
-        let base = step.facts.iter().find_map(|fact| match fact {
-            bb_rules::Input::BaseTouched {
+        // Keep the original catch-time base for older viewers. A carry can
+        // touch a bag later, without another catch or a throw.
+        let mut base = None;
+        let mut touches = vec![];
+        let end = release.map_or(next, |r| r.0);
+        for fact in &step.facts {
+            if let bb_rules::Input::BaseTouched {
                 t,
                 agent,
-                base,
+                base: bag,
                 holding_ball: true,
-            } if *agent == id && *t == at => Some(*base),
-            _ => None,
-        });
-        catches.push(json!({"id": id, "at": at as f32, "base": base,
-            "caughtInAir": i == 0 && fly, "throwAt": release.map(|r| r.0 as f32)}));
+            } = fact
+                && *agent == id
+            {
+                if *t == at {
+                    base = Some(*bag);
+                } else if *t > at && *t < end {
+                    touches.push(json!({"at": *t as f32, "base": bag}));
+                }
+            }
+        }
+        // A last-out dive has no low held-ball segment to identify the slide.
+        let diving = step
+            .viz
+            .dives
+            .iter()
+            .any(|&(t, by, _, _)| by == id && t <= at && at < t + bb_game::live::DIVE_GETUP_S);
+        catches.push(
+            json!({"id": id, "at": at as f32, "base": base, "touches": touches, "diving": diving,
+            "caughtInAir": i == 0 && fly, "throwAt": release.map(|r| r.0 as f32)}),
+        );
     }
     let mut bat = vec![];
     if let Some(samples) = play.bat().and_then(|b| b.samples()) {

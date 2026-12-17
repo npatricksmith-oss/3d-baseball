@@ -31,6 +31,7 @@ function reception(ball, actor, at, base) {
   const bag = bases[base]
   return {
     actor, at, height: point.z, point, incoming, facing, base, bag,
+    offset: offset.length(), touches: [],
     stretchDistance: bag ? distance(point, bag) : 0,
     terminal: at === ball.at(-1)[0],
   }
@@ -47,6 +48,9 @@ function recordedEvents(play, defenders) {
   return play.catches.map((c) => {
     const actor = defenders.find((a) => a.id === c.id)
     const event = reception(ball, actor, c.at, c.base)
+    event.diving = c.diving
+    for (const touch of c.touches ?? [])
+      event.touches.push({ ...touch, bag: bases[touch.base] })
     event.caughtInAir = c.caughtInAir
     // The timeline retains every catch knot, but can skip the release tick.
     const i = ball.findIndex(([t]) => t > c.at)

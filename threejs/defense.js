@@ -24,7 +24,7 @@ export function fieldingWindow(play, contact) {
 function eventFor(actor, events, t) {
   if (!Array.isArray(events)) return events?.actor === actor ? events : null
   const plays = events.filter((e) => e.actor === actor)
-  return plays.find((e) => (e.throwAt ?? e.at) + 0.5 > t) ?? plays.at(-1)
+  return plays.find((e) => (e.throwAt ?? e.touches?.at(-1)?.at ?? e.at) + 0.5 > t) ?? plays.at(-1)
 }
 
 function velocity(actor, t) {
@@ -93,9 +93,10 @@ function headingFor(actor, root, t, event, incoming, outgoing) {
 function phases(event, t) {
   const dt = event ? t - event.at : -10
   const release = event?.throwAt == null ? -10 : t - event.throwAt
+  const down = event?.riseAt || event?.diving ? ease(dt, -0.29, 0.08) : 0
   const slide = event?.riseAt
-    ? ease(dt, -0.29, 0.08) * (1 - ease(t, event.riseAt - 0.29, event.riseAt + 0.17))
-    : 0
+    ? down * (1 - ease(t, event.riseAt - 0.29, event.riseAt + 0.17))
+    : down
   const hang = 0.067 * ease(event?.height ?? 0, 1.54, 2.08)
   const stay = event?.reachOnly || event?.terminal
   const field = ease(dt, -0.4, -0.028) * (stay ? 1 : 1 - ease(dt - hang, 0.025, 0.33))
@@ -105,7 +106,9 @@ function phases(event, t) {
   const exchange = stay
     ? 0
     : ease(dt - hang, 0.035, 0.24) * (1 - ease(dt, 0.37, 0.72)) * (1 - ease(release, -0.34, -0.13))
-  const throwMove = ease(release, -0.4, -0.145) * (1 - ease(release, 0.21, 0.52))
+  // A rushed throw must still let the glove reach the pickup first.
+  const throwMove = ease(release, -0.4, -0.145) * ease(dt, 0, 0.12) *
+    (1 - ease(release, 0.21, 0.52))
   const follow = ease(release, -0.12, 0.17)
   const hold =
     event?.heldAt == null
@@ -145,7 +148,17 @@ export function playerPose(play, actor, t, contact, events) {
   const beat = feet[1].stride * pace
   // On a long stretch, stride and lean from the bag with the back foot planted.
   const stretch = reach * ease(event?.stretchDistance ?? 0, 1.1, 2.1)
-  const set = Math.max(reach, catcher, slide)
+  // A force needs a planted foot even when the catch needs no stretch.
+  // Time a carry's final step separately from the original pickup.
+  const touch = event?.touches?.findLast((c) => t >= c.at - 0.2)
+  const bag = touch?.bag ?? event?.bag
+  let plant = bag && !event.reachOnly ? field : 0
+  if (touch) {
+    const travel = root.distanceTo(poseAt(actor.track, touch.at).position)
+    const leave = ease(t, touch.at + 0.09, touch.at + 0.35) * ease(travel, 0.05, 0.4)
+    plant = ease(t, touch.at - 0.2, touch.at) * (1 - leave)
+  }
+  const set = Math.max(reach, catcher, slide, event?.bag ? plant : 0)
   const bob = 0.028 * pace * (1 - 2 * feet[1].stride ** 2)
   const sink = 0.135 * ready + 0.444 * catcher + 0.39 * low
   const pelvis = facing(
@@ -165,25 +178,6 @@ export function playerPose(play, actor, t, contact, events) {
     heading - 0.13 * beat + throwingSide * throwMove * (0.8 - 1.19 * ease(release, -0.21, 0.045))
   const chest =
     heading + 0.19 * beat + throwingSide * throwMove * (1.03 - 1.72 * ease(release, -0.164, 0.088))
-  let pocket
-  if (field) {
-    pocket = event.point?.clone() ?? ball.clone()
-    if (event.reachOnly) pocket.copy(facing(neck, -throwingSide * 0.12, 0.629, 0.035))
-    else {
-      pocket.add(root).sub(poseAt(actor.track, event.at).position)
-      pocket.z = Math.max(0.131, pocket.z)
-      // Move the near shoulder into a backhand or off-line throw. Let the
-      // torso take the extra reach before asking the arm to lengthen.
-      const need = pocket
-        .clone()
-        .sub(neck)
-        .addScaledVector(across(chest), throwingSide * 0.203 * style.build)
-      const lean = clamp(need.length() - 0.69, 0, 0.33) * field
-      need.normalize()
-      neck.addScaledVector(need, lean)
-      pelvis.addScaledVector(need, lean * 0.41)
-    }
-  }
   // A held knot sits over the actor's feet. Sit back and bring the mitt
   // in to that stationary ball instead of dragging the ball to the hands.
   pelvis.addScaledVector(forward(heading), -0.152 * hold - 0.155 * slide)
@@ -192,6 +186,46 @@ export function playerPose(play, actor, t, contact, events) {
     // Leave space between the thigh and the chest for the pocket.
     pelvis.addScaledVector(across(heading), throwingSide * 0.059 * slide)
     neck.addScaledVector(across(heading), throwingSide * 0.055 * slide)
+  }
+  const shoulderLift = 0.075 * high - 0.075 * low - 0.09 * throwMove * (1 - follow)
+  const shoulderAt = (side) =>
+    point(neck, chest, side * 0.203 * style.build, 0, side === throwingSide ? -shoulderLift : shoulderLift)
+  let pocket
+  if (field) {
+    pocket = event.point?.clone() ?? ball.clone()
+    if (event.reachOnly) pocket.copy(facing(neck, -throwingSide * 0.12, 0.629, 0.035))
+    else {
+      // After the last knot the ball stays put, even if the slide continues.
+      if (!event.terminal || dt < 0) pocket.add(root).sub(poseAt(actor.track, event.at).position)
+      pocket.z = Math.max(0.131, pocket.z)
+      // A short feed can finish directly over the bag. Rock back to
+      // receive it in front of the chest, keeping the ball where it was.
+      if (event.bag) {
+        const front = forward(heading)
+        const depth = pocket.clone().sub(neck).dot(front)
+        const back = clamp(0.34 - depth, 0, 0.6) * field
+        neck.addScaledVector(front, -back)
+        pelvis.addScaledVector(front, -0.75 * back)
+      }
+      // Solve back from the web. Carry the hips into a dive once the
+      // shoulder can no longer reach by leaning alone.
+      const need = pocket.clone().sub(shoulderAt(-throwingSide))
+      const lean = Math.max(0, need.length() - 0.686 * style.stature) * field
+      neck.addScaledVector(need.normalize(), lean)
+      const spine = neck.clone().sub(pelvis)
+      if (spine.length() > 0.59 * style.stature)
+        pelvis.copy(neck).sub(spine.setLength(0.59 * style.stature))
+    }
+  }
+  // On the bag the cleat is fixed. Bend from the hips instead of
+  // shortening that stride and sliding the foot off the base.
+  const hipOffset = across(hips).multiplyScalar(0.109 * style.build)
+  const anchor = plant && facing(bag, throwingSide * 0.075, 0.115 * stretch, 0.092)
+  if (plant) {
+    const span = pelvis.clone().addScaledVector(hipOffset, throwingSide).sub(anchor)
+    if ((touch ?? event).base !== 4) span.z -= 0.09 // fitToBase raises the cleat
+    const excess = Math.max(0, span.length() - 1.01 * style.stature)
+    pelvis.addScaledVector(span.normalize(), -excess * plant)
   }
   const sight = ball.clone().sub(neck)
   // A ball passing directly behind the player should not snap the neck
@@ -206,7 +240,7 @@ export function playerPose(play, actor, t, contact, events) {
   function legPose(side, step) {
     const glove = side !== throwingSide
     const running = ease(speed, 0.1, 2.15) * (1 - set)
-    const hip = pelvis.clone().addScaledVector(across(hips), side * 0.109 * style.build)
+    const hip = pelvis.clone().addScaledVector(hipOffset, side)
     const width = 0.183 + 0.131 * catcher + 0.102 * ready + 0.139 * low
     const ankle = facing(root, side * width, 0.06 * catcher, 0.092).lerp(step.ankle, running)
     if (low) {
@@ -233,6 +267,8 @@ export function playerPose(play, actor, t, contact, events) {
         ),
         throwMove * (1 - 0.55 * running),
       )
+    // A high catch can lift both feet off the ground.
+    ankle.z = Math.max(ankle.z, hip.z - 0.94 * style.stature)
     // On a fast cut the runner can turn before the next scheduled
     // footprint. Shorten just the over-extended step, preserving sole height.
     const span = ankle.clone().sub(hip).setZ(0)
@@ -241,8 +277,10 @@ export function playerPose(play, actor, t, contact, events) {
       const landing = span.setLength(maxStep).add(hip)
       ankle.set(landing.x, landing.y, ankle.z)
     }
+    if (plant && !glove) ankle.lerp(anchor, plant)
     const toe = heading + side * (0.21 + 0.27 * catcher + 0.28 * low) * (1 - running)
-    const heel = step.lift * 0.81 * running + (glove ? 0 : throwMove * follow * 0.69)
+    const heel = (step.lift * 0.81 * running + (glove ? 0 : throwMove * follow * 0.69)) *
+      (glove ? 1 : 1 - plant)
     const knee = joint(
       hip,
       ankle,
@@ -255,8 +293,7 @@ export function playerPose(play, actor, t, contact, events) {
   function armPose(side, step) {
     const glove = side !== throwingSide
     const stride = step.stride * pace
-    const shoulder = neck.clone().addScaledVector(across(chest), side * 0.203 * style.build)
-    shoulder.z += (glove ? 1 : -1) * (0.075 * high - 0.075 * low - 0.09 * throwMove * (1 - follow))
+    const shoulder = shoulderAt(side)
     const hand = facing(
       neck,
       side * (0.287 - 0.065 * ready),
@@ -300,6 +337,10 @@ export function playerPose(play, actor, t, contact, events) {
       const cover = ease(dt, 0.06, 0.22) * (1 - 0.72 * pace * (1 - slide))
       hand.lerp(grasp, hold * (glove ? 1 : cover))
     }
+    if (field || slide) {
+      const reach = hand.clone().sub(shoulder).clampLength(0, 0.72 * style.stature)
+      hand.copy(shoulder).add(reach)
+    }
     if (throwMove) {
       const aim = (x, y, z) => point(neck, outgoing, side * x, y, z)
       const target = glove
@@ -341,7 +382,7 @@ export function playerPose(play, actor, t, contact, events) {
       ),
     close: event?.reachOnly
       ? 0
-      : Math.max(0.69 * hold, ease(dt, -0.012, 0.071) * (1 - ease(dt, 0.29, 0.61))),
+      : Math.max(0.69 * hold, ease(dt, -0.012, 0.071) * (event?.terminal ? 1 : 1 - ease(dt, 0.29, 0.61))),
   }
   const pose = {
     mirror: 1,

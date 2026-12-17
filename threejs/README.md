@@ -122,12 +122,15 @@ actor paths, bat, ball and collision. This client has no Unreal dependencies.
   for the bat. The first duplicate ball timestamp marks contact. The grips
   follow the handle until the final bat sample. Then the bat disappears.
   There is no recorded bat drop. Arms can stretch slightly to meet a grip.
-- The exporter reads each player’s throwing hand from the roster. It records
-  who secured the ball, when, whether it was caught in the air and which
-  base the defender touched with the ball on that tick. **Receive** goes to
-  whoever made the catch, including a pitcher covering first. The glove meets
-  the incoming ball before the held samples begin. **Throw** and **Relay**
-  use the first ball sample at or after the recorded release.
+- The exporter reads each player’s throwing hand from the roster and records
+  catches, dives and base touches while holding the ball. A defender plants
+  a foot at the catch if he touched the bag then. If he carries the ball to
+  a base, **Touch** jumps to that later step. Try seed 13, play 47 to see
+  the pickup at 1.547 s and the touch at first at 3.463 s.
+- **Receive** goes to whoever made the catch, including a pitcher covering
+  first. Broadcast cuts earlier on quick throws and leaves room for high
+  catches and dives. **Throw** and **Relay** use the first ball sample at
+  or after the recorded release.
 - Older reels without those records use the ball and player tracks and the
   scored result. Ordinary catches reach 1 m horizontally and up to 2.4 m
   high. A receiver can reach 1.5 m standing or stretch up to 2.1 m from
@@ -136,7 +139,9 @@ actor paths, bat, ball and collision. This client has no Unreal dependencies.
   hand or a release to measure, the viewer assumes a right-handed throw.
 - The ball sometimes moves to the player’s center in one sample. It can be hidden
   inside the body or briefly separate from the moving glove during a
-  transfer. The viewer keeps the recorded positions.
+  transfer. The viewer keeps the recorded positions. When the ball track
+  ends at a catch, the glove stays closed around the last recorded point
+  as the fielder finishes sliding.
 - Poses and camera cuts depend on the selected time. They require no
   previous frame. The viewer batches distant players and reduces resolution
   during slow rendering. Pausing or seeking restores the detailed view.
@@ -144,7 +149,9 @@ actor paths, bat, ball and collision. This client has no Unreal dependencies.
 ## Reproduce the checks
 
 - `npm test` exports seed 1 and runs the track, pose, fielding, framing and
-  seek tests. `npm run build` exports seed 1 and builds the site in `dist/`.
+  seek tests. It also exports seeds 13, 17, 58, 108, 110 and 159 in temporary
+  directories for the fielding and camera checks.
+  `npm run build` exports seed 1 and builds the site in `dist/`.
   Run `npx vite preview` to check that build.
 - For another game run `npm run export -- 42` followed by `npx vite`.
   Try play 6 for a left-handed delivery and plays 35 and 44 for a foul

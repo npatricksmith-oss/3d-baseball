@@ -2,11 +2,21 @@ import { Vector3 as V } from 'three'
 import { angle, ease, forward, turn } from './motion.js'
 import { ballAt, poseAt } from './tracks.js'
 
+// Allow a little follow-through, but give the receiver at least half
+// the flight on quick feeds. Use the same cut for the Receiver camera.
+function cutAt(events, i) {
+  const e = events[i]
+  if (e.throwAt == null)
+    return Math.max(e.riseAt ?? e.at, e.touches.at(-1)?.at ?? e.at) + 0.82
+  const arrival = events[i + 1]?.at ?? Infinity
+  return Math.min(e.throwAt + 0.15, (e.throwAt + arrival) / 2)
+}
+
 // Choose a shot from the play clock, including on reverse seeks or cuts
 // across multiple bases. Inspection cameras follow their selected roles.
 export function shotAt(view, t, timing, events) {
   if (view === 'receiver') {
-    const next = events.findIndex((e) => t <= (e.throwAt ?? e.at) + 0.16)
+    const next = events.findIndex((_, i) => t <= cutAt(events, i))
     return { mode: 'fielder', index: Math.max(1, next < 0 ? events.length - 1 : next) }
   }
   if (view !== 'broadcast') return { mode: view, index: 0 }
@@ -17,8 +27,7 @@ export function shotAt(view, t, timing, events) {
     // Avoid a one-frame wide cut between a throw and its receiver.
     const from = i ? events[i - 1].throwAt : timing.finish + 0.63
     if (event.at - from > 1.93 && t < event.at - 1.25) return { mode: 'follow' }
-    const until = event.throwAt ?? (event.riseAt ?? event.at) + 0.67
-    if (t <= until + 0.15) return { mode: 'fielder', index: i }
+    if (t <= cutAt(events, i)) return { mode: 'fielder', index: i }
   }
   return { mode: events.length ? 'field' : 'follow' }
 }
@@ -66,13 +75,17 @@ export function framing(play, t, shot, aspect, events) {
       (event.height < 0.6 ? 1 : 0) *
       ease(t, event.at - 0.48, event.at) *
       (1 - ease(t, event.at, event.at + 0.41))
+    // Tilt up and pull back for a leaping catch. A long dive also
+    // brings the glove much closer to the lens than the player's root.
+    const lift = Math.max(0, event.height - 2.08)
+    const room = lift + Math.max(0, event.offset - 1.1)
     target
       .copy(root(event.actor))
-      .setZ(1.01 - 0.25 * scoop + 0.095 * ease(event.height, 1.76, 2.08))
+      .setZ(1.01 - 0.25 * scoop + 0.095 * ease(event.height, 1.76, 2.08) + lift * 0.55)
     target.addScaledVector(forward(aim), 0.235)
     position
       .copy(target)
-      .add(forward(toward - (event.riseAt ? 0.12 : 0.57)).multiplyScalar(4.02 * fit))
+      .add(forward(toward - (event.riseAt ? 0.12 : 0.57)).multiplyScalar((4.02 + room) * fit))
     position.z = 1.52 + 0.25 * scoop
   } else if (mode === 'plate') {
     position.set(-0.74 * side, -4.37 * fit, 1.91)

@@ -16,6 +16,7 @@ export function review(play) {
   for (const [i, e] of events.entries()) {
     const name = e.reachOnly ? 'Reach' : i ? 'Receive' : e.caughtInAir ? 'Catch' : 'Pickup'
     cues.push({ t: e.at, name })
+    for (const touch of e.touches) cues.push({ t: touch.at, name: 'Touch' })
     if (e.throwAt != null) cues.push({ t: e.throwAt, name: i ? 'Relay' : 'Throw' })
   }
   return {
