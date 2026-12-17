@@ -1,7 +1,7 @@
 import { Group, Matrix4, Vector3 as V } from 'three'
 import { across } from './motion.js'
 import { profile } from './profiles.js'
-import { cloth, kits, uniform } from './uniform.js'
+import { cloth, kits, trousers, uniform } from './uniform.js'
 import { part } from './shapes.js'
 import { headModel } from './head.js'
 import { fist, mitt } from './hands.js'
@@ -21,53 +21,22 @@ function align(mesh, from, to, angle, length, width = 1) {
 }
 
 function legModel(rig, style, kit, side, catcher) {
-  const thigh = part(rig, ({ loft, oval, seam }) => {
-    loft(cloth(kit.pants, 0.065, 0.49), [
-      [-0.026, 0.073, 0.073],
-      [0.055, 0.089, 0.081],
-      [0.078, 0.084, 0.079, 0.004],
-      [0.097, 0.09, 0.084, -0.003],
-      [0.112, 0.089, 0.081],
-      [0.148, 0.102, 0.089],
-      [0.281, 0.109, 0.094, -0.008],
-      [0.373, 0.114, 0.098],
-      [0.455, 0.104, 0.099],
-    ])
-    oval(kit.pants, 0, 0, 0, 0.088, 0.082, 0.087)
-    seam(kit.primary, 0.007, [
-      [0, side * 0.081, 0],
-      [0, side * 0.087, 0.14],
-      [0, side * 0.102, 0.36],
-      [0, side * 0.098, 0.46],
-    ])
-  })
-  const shin = part(rig, ({ loft, oval, seam }) => {
+  const [calf, bend, thigh, belt] = trousers(rig, style, kit, side)
+  const shin = part(rig, ({ loft, oval }) => {
     const top = style.socks ? 0.306 : 0.115
+    const calf = style.socks ? 0.069 : 0.052
     loft(kit.dark, [
       [-0.035, 0.043, 0.043],
-      [0.14, 0.051, 0.049],
-      [0.242, 0.075, 0.065, 0.009],
-      [0.331, 0.074, 0.069],
+      [0.061, 0.05, 0.046],
+      [top - 0.008, calf, calf * 0.92],
     ])
     loft(kit.primary, [
-      [top - 0.091, 0.072, 0.063],
-      [top - 0.042, 0.084, 0.073],
+      [top - 0.074, calf * 0.95, calf * 0.89],
+      [top - 0.032, calf + 0.002, calf * 0.96],
     ])
     loft(ivory, [
-      [top - 0.052, 0.084, 0.073],
-      [top - 0.043, 0.085, 0.074],
-    ])
-    loft(kit.pants, [
-      [top - 0.029, 0.079, 0.07],
-      [top, 0.087, 0.079],
-      [top + 0.029, 0.081, 0.074],
-      [0.354, 0.085, 0.077],
-      [0.45, 0.082, 0.077],
-    ])
-    seam(kit.primary, 0.006, [
-      [0, side * 0.073, top - 0.021],
-      [0, side * 0.076, 0.35],
-      [0, side * 0.079, 0.45],
+      [top - 0.056, calf, calf * 0.936],
+      [top - 0.048, calf + 0.002, calf * 0.95],
     ])
     if (catcher) {
       oval(kit.dark, -0.06, 0, 0.228, 0.057, 0.082, 0.214)
@@ -104,9 +73,22 @@ function legModel(rig, style, kit, side, catcher) {
       bar(ivory, [x, -0.024, z], [x - 0.007, 0.024, z], 0.004)
     }
   })
-  return ({ hip, knee, ankle, toe, heel }) => {
+  return ({ hip, knee, ankle, toe, heel }, waist) => {
     align(thigh, knee, hip, toe, 0.45, style.build * 0.96)
     align(shin, ankle, knee, toe, 0.45, style.build * 0.96)
+    // Both trouser panels pivot on the same centre. An intermediate
+    // frame preserves the volume of the knee when the heel folds up.
+    calf.position.copy(knee)
+    calf.quaternion.copy(shin.quaternion)
+    calf.scale.copy(shin.scale)
+    bend.position.copy(knee)
+    bend.quaternion.copy(calf.quaternion).slerp(thigh.quaternion, 0.5)
+    bend.scale.copy(calf.scale).lerp(thigh.scale, 0.5)
+    // Bring the top of the seam around with the belt during a hip turn.
+    belt.position.set(0, side * 0.102 * style.build, -0.45)
+    belt.position.applyQuaternion(waist.quaternion).add(waist.position)
+    belt.quaternion.copy(waist.quaternion)
+    belt.scale.copy(waist.scale)
     shoe.position.copy(ankle)
     shoe.rotation.set(0, -heel, -toe, 'ZYX')
   }
@@ -201,7 +183,7 @@ export function playerRig(world, actor, mirror, gloveArm) {
     waist.scale.set(style.build, style.build * 0.96, 1)
     align(body, p.pelvis, p.neck, p.chest, 0.52, style.build)
     align(collar, p.neck, head(p, t), p.head, 0.2, Math.sqrt(style.build))
-    legs.forEach((move, i) => move(p.legs[i]))
+    legs.forEach((move, i) => move(p.legs[i], waist))
     arms.forEach((move, i) => move(p, p.arms[i]))
   }
 }

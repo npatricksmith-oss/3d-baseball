@@ -1,5 +1,6 @@
 import { Color, Shape, ShapeGeometry, Vector3 } from 'three'
-import { part } from './shapes.js'
+import { ease } from './motion.js'
+import { garment, part } from './shapes.js'
 
 export const kits = [
   { primary: '#194887', trim: '#81d1f2', dark: '#11253e', pants: '#f4f1e7' },
@@ -32,6 +33,71 @@ export function cloth(color, hem, top) {
       .clone()
       .multiplyScalar(1 - 0.27 * edge - 0.23 * underarm * Math.min(1, Math.abs(y) * 5))
   }
+}
+
+// Rest coordinates run up the leg, with zero at the kneecap. Loose
+// fabric gathers above the cuff and on the inside of a bent knee.
+export function trousers(parent, style, kit, side) {
+  const hem = style.socks ? -0.144 : -0.335
+  function cut({ loft, seam }) {
+    const rows = [
+      [hem - 0.029, 0.076, 0.07],
+      [hem - 0.016, 0.082, 0.074],
+      [hem, 0.087, 0.077],
+      [hem + 0.016, 0.082, 0.074],
+      [hem + 0.029, 0.085, 0.076],
+      ...(style.socks
+        ? []
+        : [
+            [-0.28, 0.084, 0.073],
+            [-0.22, 0.086, 0.076, 0.005],
+            [-0.164, 0.092, 0.082, 0.01],
+            [-0.116, 0.085, 0.075, 0.004],
+          ]),
+      [-0.094, 0.08, 0.073],
+      [-0.071, 0.082, 0.074],
+      [-0.052, 0.081, 0.075, -0.002],
+      [-0.031, 0.085, 0.077, -0.002],
+      [0, 0.087, 0.078, -0.003],
+      [0.031, 0.085, 0.079],
+      [0.056, 0.088, 0.08],
+      [0.078, 0.087, 0.079, 0.002],
+      [0.096, 0.093, 0.083],
+      [0.116, 0.094, 0.082],
+      [0.146, 0.099, 0.086, -0.003],
+      [0.199, 0.106, 0.091, -0.009],
+      [0.278, 0.113, 0.096, -0.01],
+      [0.344, 0.121, 0.099, -0.004],
+      [0.385, 0.123, 0.101, 0.002],
+      [0.423, 0.118, 0.098, 0.006],
+      [0.459, 0.109, 0.096, 0.008],
+      [0.474, 0.101, 0.093, 0.006],
+      [0.49, 0.091, 0.086, 0.003],
+    ]
+    loft(cloth(kit.pants, hem - 0.03, 0.464), rows, 24, (v, theta) => {
+      const depth = Math.cos(theta)
+      const wave = Math.sin(118 * v.z + 3 * Math.sin(theta) + 2 * depth)
+      const fold =
+        0.006 *
+        wave *
+        (1 - Math.abs(Math.sin(theta)) ** 6) *
+        (1 - ease(Math.abs(v.z), 0.092, 0.19)) *
+        (0.75 + 0.25 * depth)
+      v.x += depth * fold
+      v.y += Math.sin(theta) * fold
+    })
+    seam(
+      kit.primary,
+      0.0055,
+      rows.map(([z, , width, x = 0]) => [x, side * width, z]),
+    )
+  }
+  return garment(parent, cut, 4, ({ z }) => {
+    const low = 1 - ease(z, -0.14, 0)
+    const high = ease(z, 0, 0.14)
+    const belt = ease(z, 0.273, 0.488)
+    return [low, 1 - low - high, high - belt, belt]
+  })
 }
 
 // Flat outlined tackle twill. The strokes follow the curve of the back,
@@ -99,11 +165,15 @@ function number(add, value, mirror, kit) {
 
 export function uniform(parent, style, kit, catcher, mirror) {
   const waist = part(parent, ({ loft, oval, bar }) => {
-    loft(kit.pants, [
-      [-0.115, 0.08, 0.136],
-      [-0.065, 0.137, 0.18, 0.018],
-      [0, 0.148, 0.196, 0.008],
-      [0.085, 0.136, 0.176],
+    loft(cloth(kit.pants, -0.1, 0.077), [
+      [-0.098, 0.045, 0.088],
+      [-0.093, 0.072, 0.111, 0.016],
+      [-0.081, 0.1, 0.138, 0.019],
+      [-0.057, 0.123, 0.155, 0.02],
+      [-0.016, 0.14, 0.172, 0.01],
+      [0.024, 0.144, 0.187, 0.004],
+      [0.049, 0.15, 0.191],
+      [0.077, 0.136, 0.176],
     ])
     loft(kit.dark, [
       [0.043, 0.155, 0.191],
@@ -111,7 +181,8 @@ export function uniform(parent, style, kit, catcher, mirror) {
     ])
     oval('#d1ab6b', -0.154, 0, 0.066, 0.009, 0.037, 0.019)
     for (const y of [-0.1, 0.1]) {
-      bar(kit.pants, [-0.128, y, 0.038], [-0.124, y, 0.094], 0.011)
+      for (const side of [-1, 1])
+        bar(kit.pants, [side * 0.128, y, 0.038], [side * 0.124, y, 0.094], 0.01)
     }
   })
   const body = part(parent, ({ loft, oval, seam, add }) => {

@@ -37,7 +37,7 @@ function rings(rows, sides, sculpt) {
   return g
 }
 
-export function part(parent, draw, shiny = false) {
+function geometry(draw) {
   const pieces = []
   function add(g, color) {
     g.deleteAttribute('uv')
@@ -84,8 +84,39 @@ export function part(parent, draw, shiny = false) {
     add(new T.TubeGeometry(curve, points.length * 2, radius, 4, closed), color)
   }
   draw({ add, loft, oval, bar, seam })
-  const mesh = new T.Mesh(mergeGeometries(pieces), shiny ? gloss : fabric)
+  return mergeGeometries(pieces)
+}
+
+export function part(parent, draw, shiny = false) {
+  const mesh = new T.Mesh(geometry(draw), shiny ? gloss : fabric)
   mesh.castShadow = mesh.receiveShadow = true
   parent.add(mesh)
   return mesh
+}
+
+// Fit one continuous piece of cloth to up to four independent frames.
+// The frames start at identity and are set directly from each solved pose.
+// All trim gets the same weights as the underlying fabric.
+export function garment(parent, draw, count, weights) {
+  const cloth = geometry(draw)
+  const { position } = cloth.attributes
+  const indices = new Uint16Array(position.count * 4)
+  const influence = new Float32Array(position.count * 4)
+  const v = new T.Vector3()
+  for (let i = 0; i < position.count; i++) {
+    for (let j = 0; j < count; j++) indices[4 * i + j] = j
+    influence.set(weights(v.fromBufferAttribute(position, i)), 4 * i)
+  }
+  cloth.setAttribute('skinIndex', new T.BufferAttribute(indices, 4))
+  cloth.setAttribute('skinWeight', new T.BufferAttribute(influence, 4))
+  const mesh = new T.SkinnedMesh(cloth, fabric)
+  const bones = Array.from({ length: count }, () => new T.Bone())
+  mesh.add(...bones)
+  mesh.bind(new T.Skeleton(bones), new T.Matrix4())
+  mesh.castShadow = mesh.receiveShadow = true
+  // The full rig is culled by its current pelvis in scene.js. A fixed
+  // bounding sphere here could hide the cloth after a run or reverse seek.
+  mesh.frustumCulled = false
+  parent.add(mesh)
+  return bones
 }
