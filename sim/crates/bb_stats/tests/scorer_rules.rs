@@ -402,6 +402,24 @@ fn an_old_log_fly_out_with_a_run_is_not_ruled_an_at_bat() {
     assert_eq!(p.judge(0).outcome, Outcome::Undetermined);
 }
 
+#[test]
+fn a_tag_while_stretching_preserves_hit_credit_in_old_logs() {
+    for (result, bases) in [(ev::PaResult::Single, 1), (ev::PaResult::Double, 2), (ev::PaResult::Triple, 3)] {
+        let mut p = Play::bip().out(B, bases + 1, Kind::Tag);
+        p.result = result;
+        // Modern log explicitly says first was never reached.
+        assert_eq!(p.judge(0).outcome, Outcome::Out);
+        p.runners.clear();
+        for has_table in [true, false] {
+            p.evidence = has_table;
+            p.result = result;
+            assert_eq!(p.judge(0).outcome, Outcome::Hit(bases));
+            p.result = ev::PaResult::Unknown;
+            assert_eq!(p.judge(0).outcome, Outcome::Undetermined);
+        }
+    }
+}
+
 // Evidence written with the first four fields only (no runner list): `has_first_touch` reads as
 // false, which must not read as "the batter never reached first".
 #[test]

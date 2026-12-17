@@ -143,8 +143,10 @@ pub fn score_play_with_options(play: ev::PlayRecord<'_>, outs_before: u32, optio
             if outs_before < 2 && flyout && !run_ids.is_empty() && evidence.is_none() {
                 // Without the catch's place the scorer cannot tell a sacrifice fly (9.08(d)).
                 Outcome::Undetermined
-            } else if batter_out.is_some_and(|o| o.kind() != ev::OutKind::Tag || first_touch.is_none()) {
-                // A later tag while stretching can still leave a hit.
+            } else if batter_out.is_some_and(|o| o.kind() != ev::OutKind::Tag
+                || evidence.is_some_and(|e| !e.has_first_touch())) {
+                // A tag while stretching can leave a hit. Old logs without touch data
+                // must fall through to the recorded hit or an undetermined ruling.
                 Outcome::Out
             } else if reached_on_error || missed_out {
                 Outcome::ReachedOnError
