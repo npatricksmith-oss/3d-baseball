@@ -382,3 +382,41 @@ test('both levels of detail turn the mitt opening into the flight and meet at th
     }
   }
 })
+
+test('the hips lead the pitch and the throwing elbow opens only after layback', () => {
+  for (const play of plays) {
+    const actor = play.actors.find((a) => a.fielding && (a.id & 127) === 1)
+    const { timing, events } = review(play)
+    const pose = (t) => playerPose(play, actor, t, timing.contact, events, park.base)
+    const world = new Group()
+    const lead = pose(0).gloveArm
+    const move = playerRig(world, athlete, actor, 1, lead)
+    const side = lead ? '_l' : '_r'
+    const bone = (part) => world.getObjectByName(part + side).getWorldPosition(new Vector3())
+    const sample = (t) => {
+      const p = pose(t)
+      move(p, t)
+      const arm = p.arms[1 - lead]
+      const elbow = bone('lowerarm')
+      const upper = elbow.clone().sub(bone('upperarm'))
+      const lower = bone('hand').sub(elbow)
+      return { p, arm, elbow, bend: (upper.angleTo(lower) * 180) / Math.PI }
+    }
+    const stride = sample(-0.15)
+    const laidBack = sample(-0.075)
+    const through = sample(0)
+    const finish = sample(0.28)
+    const twist = (p) => actor.throwingSide * (p.chest - p.hips)
+    assert.ok(twist(stride.p) > 0.72 && twist(stride.p) < 1.08)
+    assert.ok(twist(through.p) < 0.2)
+    assert.ok(laidBack.bend > 80 && laidBack.bend < 112)
+    assert.ok(laidBack.arm.hand.y > laidBack.elbow.y + 0.25)
+    assert.ok(laidBack.arm.hand.z > laidBack.elbow.z + 0.15)
+    assert.ok(through.bend > 9 && through.bend < 30)
+    assert.ok(through.arm.hand.y < through.elbow.y - 0.13)
+    assert.ok(through.arm.hand.distanceTo(ballAt(play.ball, 0)) < 1e-6)
+    assert.ok(through.p.arms[lead].hand.z < stride.p.arms[lead].hand.z - 0.14)
+    assert.ok(finish.arm.hand.z < finish.p.pelvis.z)
+    assert.ok(finish.p.legs[1 - lead].ankle.z > finish.p.pelvis.z)
+  }
+})

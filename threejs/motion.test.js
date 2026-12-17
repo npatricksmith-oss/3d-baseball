@@ -219,3 +219,27 @@ test('the wrap clears the helmet and the arms keep their length into the first s
     }
   }
 })
+
+test('the pitcher keeps both shoulders apart when turning to chase a hit up the middle', () => {
+  const play = plays[0]
+  const origin = pitcher(play).track[0][1]
+  for (const hand of [-1, 1]) {
+    // A break towards second can turn the chest almost a half turn
+    // while the throwing arm is still coming back up.
+    const track = [
+      [0, origin, 0],
+      [0.59, origin, 0],
+      [0.7, [-hand * 0.003, origin[1] + 0.03, 0], -hand * 0.1],
+      [1.2, [-hand * 0.19, origin[1] + 1.9, 0], -hand * 0.1],
+    ]
+    const actor = { ...pitcher(play), throwingSide: hand, track }
+    let previous
+    for (let j = 50; j <= 120; ++j) {
+      const { arms } = pose(play, actor, j / 120)
+      const width = arms[1].shoulder.clone().sub(arms[0].shoulder)
+      assert.ok(width.length() > 0.34)
+      if (previous) assert.ok(previous.angleTo(width) < 0.17)
+      previous = width
+    }
+  }
+})
