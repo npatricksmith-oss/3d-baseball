@@ -1,5 +1,6 @@
 #!/usr/bin/python3
 """App-menu launcher. Command-line games still use bin/play.sh directly."""
+from contextlib import closing
 import os
 from pathlib import Path
 import random
@@ -24,13 +25,30 @@ HUB, EXHIBITION, REPLAY, RERUN = range(4)
 def clubs():
     if LEAGUE.is_file():
         try:
-            with sqlite3.connect(LEAGUE.absolute().as_uri() + "?mode=ro", uri=True) as db:
+            with closing(sqlite3.connect(LEAGUE.absolute().as_uri() + "?mode=ro", uri=True)) as db:
                 rows = db.execute("SELECT id, city || ' ' || nickname FROM team ORDER BY id").fetchall()
                 if rows:
                     return rows
         except sqlite3.Error:
             pass  # Let the Hub explain a damaged or incompatible save.
     return list(enumerate(SAMPLE))
+
+
+def game_blocker():
+    """Match terminal launches too, as bin/play.sh does."""
+    try:
+        result = subprocess.run(
+            ["pgrep", "-f", r"UnrealEditor.*BaseballClient\.uproject"],
+            stdout=subprocess.DEVNULL,
+        )
+    except OSError as error:
+        print(error, file=sys.stderr)
+    else:
+        if result.returncode == 1:
+            return None
+        if result.returncode == 0:
+            return "A game is already open. Close it (Esc or Q) before starting another."
+    return "Couldn't check for a running game. Check that pgrep is installed and try again."
 
 
 def update():
@@ -42,13 +60,16 @@ def update():
     env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
     env["GIT_TERMINAL_PROMPT"] = "0"
 
-    def git(*args):
+    def git(*args, timeout=30):
         return subprocess.run(
             ["git", "-C", ROOT, *args], env=env, check=True, capture_output=True,
-            text=True, errors="replace", timeout=30,
+            text=True, errors="replace", timeout=timeout,
         ).stdout.strip()
 
     def blocked():
+        reason = game_blocker()
+        if reason:
+            return reason
         if git("rev-parse", "--show-toplevel") != str(ROOT) or git("branch", "--show-current") != "main":
             return "This folder is not on main."
         if git("status", "--porcelain", "--untracked-files=normal"):
@@ -63,7 +84,7 @@ def update():
             return reason + " Skipped the update and kept your copy."
         git("fetch", "--no-tags", "--no-recurse-submodules", "--no-auto-maintenance",
             "origin", "refs/heads/main:refs/remotes/origin/main")
-        target = git("rev-parse", "origin/main")
+        target = git("rev-parse", "refs/remotes/origin/main")
         if git("rev-parse", "HEAD") == target:
             return "Your game is up to date."
         reason = blocked()
@@ -71,7 +92,8 @@ def update():
             return reason + " Skipped the update and kept your copy."
         if git("rev-list", "--count", f"{target}..HEAD") != "0":
             return "Your copy has its own commits. It can't fast-forward, so you'll play this version."
-        git("merge", "--ff-only", "--no-autostash", target)
+        # Let Git finish writing the worktree, index and HEAD even for large updates.
+        git("merge", "--ff-only", "--no-autostash", target, timeout=None)
         return "Updated to the latest version."
     except (OSError, subprocess.SubprocessError) as error:
         print(error, getattr(error, "stderr", ""), file=sys.stderr)
@@ -98,6 +120,10 @@ def game_command(mode, models, club, seed, play):
 
 def launch(command, progress, finished):
     """Keep GTK responsive through the first build and report failures even after startup."""
+    reason = game_blocker()
+    if reason:
+        finished(reason)
+        return
     try:
         if command[0] == ROOT / "bin/play.sh":
             # The original viewer shortcut handles its own notifications and launch.log.

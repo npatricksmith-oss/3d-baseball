@@ -1,10 +1,11 @@
 """Run with python3 bin/test_launcher.py. No desktop, network or engine required."""
+from contextlib import closing
 import sqlite3
 import subprocess
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 import launcher as app
 
@@ -30,6 +31,35 @@ class Update(unittest.TestCase):
         (self.origin / "game").write_text("updated")
         git(self.origin, "commit", "-qam", "New version")
         self.enterContext(patch.multiple(app, ROOT=self.root, MAIN=self.root))
+        self.blocker = self.enterContext(patch.object(app, "game_blocker", return_value=None))
+
+    def test_running_game_prevents_fetch(self):
+        before = git(self.root, "rev-parse", "HEAD")
+        self.blocker.return_value = "A game is already open."
+        self.assertIn("already open", app.update())
+        self.assertEqual(git(self.root, "rev-parse", "refs/remotes/origin/main"), before)
+        self.assertEqual(git(self.root, "rev-parse", "HEAD"), before)
+
+    def test_game_started_during_fetch_prevents_merge(self):
+        self.blocker.side_effect = [None, "A game is already open."]
+        self.assertIn("already open", app.update())
+        self.assertEqual(git(self.root, "rev-parse", "refs/remotes/origin/main"),
+                         git(self.origin, "rev-parse", "HEAD"))
+        self.assertEqual((self.root / "game").read_text(), "original")
+
+    def test_fetch_has_timeout_but_merge_can_finish(self):
+        with patch.object(subprocess, "run", wraps=subprocess.run) as run:
+            self.assertIn("Updated", app.update())
+        timeouts = {call.args[0][3]: call.kwargs.get("timeout") for call in run.call_args_list}
+        self.assertEqual(timeouts["fetch"], 30)
+        self.assertIsNone(timeouts["merge"])
+
+    def test_local_tag_cannot_redirect_update(self):
+        local = git(self.root, "commit-tree", "HEAD^{tree}", "-p", "HEAD", "-m", "Local commit")
+        git(self.root, "tag", "origin/main", local)
+        self.assertIn("Updated", app.update())
+        self.assertEqual(git(self.root, "rev-parse", "HEAD"), git(self.origin, "rev-parse", "HEAD"))
+        self.assertEqual((self.root / "game").read_text(), "updated")
 
     def test_fast_forward_leaves_linked_checkout_alone(self):
         other = self.origin / "other"
@@ -67,13 +97,34 @@ class Update(unittest.TestCase):
         self.assertEqual((self.root / "game").read_text(), "original")
 
 
+class Launch(unittest.TestCase):
+    def test_running_game_blocks_launch_before_build(self):
+        finished = Mock()
+        with patch.object(subprocess, "run") as run, patch.object(subprocess, "Popen") as build, \
+                patch.object(app, "LOG"):
+            run.return_value.returncode = 0
+            app.launch(app.game_command(app.HUB, True, 0, "", None), Mock(), finished)
+            run.assert_called_once_with(
+                ["pgrep", "-f", r"UnrealEditor.*BaseballClient\.uproject"], stdout=subprocess.DEVNULL)
+            build.assert_not_called()
+            app.LOG.open.assert_not_called()
+        self.assertIn("already open", finished.call_args.args[0])
+
+    def test_only_no_match_allows_play(self):
+        with patch.object(subprocess, "run") as run:
+            run.return_value.returncode = 1
+            self.assertIsNone(app.game_blocker())
+            run.return_value.returncode = 2
+            self.assertIn("Couldn't check", app.game_blocker())
+
+
 class Choices(unittest.TestCase):
     def test_club_ids_and_models(self):
         with tempfile.TemporaryDirectory() as folder:
             league = Path(folder) / "sample.bbl"
             with patch.object(app, "LEAGUE", league):
                 self.assertEqual(app.clubs()[1], (1, "New York Skyliners"))
-                with sqlite3.connect(league) as db:
+                with closing(sqlite3.connect(league)) as db, db:
                     db.execute("CREATE TABLE team (id INTEGER, city TEXT, nickname TEXT)")
                     db.execute("INSERT INTO team VALUES (7, 'Detroit', 'Foundry')")
                 self.assertEqual(app.clubs(), [(7, "Detroit Foundry")])
