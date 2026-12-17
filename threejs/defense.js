@@ -72,10 +72,10 @@ function coveringStance(play, track, base) {
   return cover
 }
 
-function headingFor(actor, root, t, event, incoming, outgoing, cover) {
+function headingFor(actor, root, t, event, incoming, outgoing, cover, square) {
   const initial = actor.fielding ? angle(new V(...actor.track[0][1]).negate()) : (3 * Math.PI) / 4
   function headingAt(at) {
-    const route = course(actor.track, at)
+    const route = course(actor.track, at, 0.45)
     if (!route) return initial
     const first = turn(initial, route.first, 1)
     return lerp(
@@ -86,17 +86,16 @@ function headingFor(actor, root, t, event, incoming, outgoing, cover) {
   }
   // Choose a turn direction at the start of each transition. Choosing it
   // afresh at every frame can jump by pi halfway through a moving pivot.
-  const dt = event ? t - event.at : -Infinity
   let heading = headingAt(t)
-  if (event && dt >= -0.66) {
+  if (event && square) {
     const end = event.throwAt ?? event.riseAt ?? event.at
-    const receive = turn(headingAt(event.at - 0.43), incoming, 1)
+    const receive = turn(headingAt(event.at - 0.52), incoming, 1)
     const aim = turn(receive, outgoing, 1)
     const reset = headingAt(end + 0.41)
     const returnTo = turn(aim, reset, 1) + heading - reset
-    heading = lerp(heading, receive, ease(dt, -0.66, -0.1))
+    heading = lerp(heading, receive, square)
     if (event.throwAt != null)
-      heading = lerp(heading, aim, ease(t - end, Math.max(-0.48, event.at - end + 0.04), -0.08))
+      heading = lerp(heading, aim, ease(t - end, Math.max(-0.73, event.at - end + 0.05), -0.08))
     // Watch a stationary throw all the way in before turning away.
     const distance = root.distanceTo(poseAt(actor.track, end + 0.21).position)
     const resume = ease(t - end, 0.21, 0.68) * ease(distance, 0.025, 1.25)
@@ -168,10 +167,11 @@ export function playerPose(play, actor, t, contact, events, base) {
   const towards = ball.clone().sub(root)
   const incoming = event?.facing ? angle(event.facing) : angle(towards)
   const outgoing = event?.target ? angle(event.target) : incoming
-  const faceBall = ease(dt, -0.66, -0.1) * (1 - ease(dt, 0.15, 0.61))
+  const square = ease(dt, -0.87, -0.1) * ease(t, contact, contact + 0.25)
+  const faceBall = square * (1 - ease(dt, 0.15, 0.61))
   const faceThrow = ease(release, -0.5, -0.1) * (1 - ease(release, 0.25, 0.71))
   const heading = actor.fielding
-    ? headingFor(actor, root, t, event, incoming, outgoing, cover)
+    ? headingFor(actor, root, t, event, incoming, outgoing, cover, square)
     : run.heading - (Math.PI / 2) * shuffle
   const facing = (base, x, y, z) => point(base, heading, x, y, z)
   const feet = [-1, 1].map(run.foot)
@@ -302,14 +302,21 @@ export function playerPose(play, actor, t, contact, events, base) {
   const sight = ball.clone().sub(neck)
   // A ball passing directly behind the player should not snap the neck
   // between its left and right limits, nor should a held ball aim at his feet.
-  const glance = Math.sin(angle(sight) - heading) * ease(Math.hypot(sight.x, sight.y), 1.2, 3.7)
+  const distance = Math.hypot(sight.x, sight.y)
+  const bearing = angle(sight) - heading
+  const glance = Math.sin(bearing) * (0.73 + 0.27 * Math.cos(bearing)) * ease(distance, 1.2, 4.4)
   const head =
     heading +
     glance * (1 - faceThrow) * (1 - faceBall) * (actor.fielding ? 1.02 : 0.43 + 0.57 * shuffle)
+  // Settle on the incoming height before the catch. The next recorded
+  // ball sample can be over a metre higher as it switches to the holder.
+  // Follow the hands back up smoothly and look out at the throw.
+  const trackBall = clamp(Math.atan2(sight.z - 0.18, Math.hypot(distance, 1.45)), -0.57, 0.8)
+  const watchPocket = clamp(((event?.height ?? 1.5) - 1.54) * 0.52, -0.57, 0.66)
   const ballLook = lerp(
-    clamp(Math.atan2(sight.z - 0.18, Math.hypot(sight.x, sight.y)), -0.57, 0.8),
+    lerp(trackBall, watchPocket, ease(dt, -0.26, -0.054)),
     -0.08,
-    Math.max(faceThrow, catcher, ease(dt, 0, 0.26)),
+    Math.max(faceThrow, catcher, ease(dt, 0.018, 0.328)),
   )
   // Keep a runner's eyes up when a relay passes close behind him.
   const look = actor.fielding

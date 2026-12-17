@@ -152,3 +152,24 @@ test('a covering defender plants beside the bag and leaves the lane clear', () =
     assert.deepEqual(pose(actor, time), set)
   }
 })
+
+test('the eyes follow a pickup through the jump to the first held ball sample', () => {
+  for (const play of plays) {
+    const { timing, events } = review(play)
+    for (const e of events) {
+      const pose = (t) => playerPose(play, e.actor, t, timing.contact, events, park.base)
+      if (e.heldAt && e.height < 0.3) {
+        assert.ok(pose(e.heldAt).look < -0.4)
+        assert.ok(pose(e.at + 0.35).look > -0.15)
+      }
+      const end = Math.min(play.duration, (e.throwAt ?? e.at) + 0.4)
+      let prev = pose(e.at - 0.86)
+      for (let t = e.at - 0.86; t < end; t += 1 / 120) {
+        const p = pose(t)
+        assert.ok(Math.abs(p.look - prev.look) < 8 / 120)
+        assert.ok(Math.cos(p.head - prev.head) > Math.cos(13 / 120))
+        prev = p
+      }
+    }
+  }
+})
