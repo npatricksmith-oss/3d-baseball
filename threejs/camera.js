@@ -6,8 +6,7 @@ import { ballAt, poseAt } from './tracks.js'
 // the flight on quick feeds. Use the same cut for the Receiver camera.
 function cutAt(events, i) {
   const e = events[i]
-  if (e.throwAt == null)
-    return Math.max(e.riseAt ?? e.at, e.touches.at(-1)?.at ?? e.at) + 0.82
+  if (e.throwAt == null) return Math.max(e.riseAt ?? e.at, e.touches.at(-1)?.at ?? e.at) + 0.82
   const arrival = events[i + 1]?.at ?? Infinity
   return Math.min(e.throwAt + 0.15, (e.throwAt + arrival) / 2)
 }
@@ -15,6 +14,16 @@ function cutAt(events, i) {
 // Choose a shot from the play clock, including on reverse seeks or cuts
 // across multiple bases. Inspection cameras follow their selected roles.
 export function shotAt(view, t, timing, events) {
+  if (view === 'game') {
+    if (!timing || t < timing.contact + 0.14) return { mode: 'box' }
+    const last = events.at(-1)
+    if (last?.bag && events.length > 1) {
+      const from = events.at(-2).throwAt
+      if (from != null && t >= Math.max(from + 0.14, last.at - 0.46))
+        return { mode: 'base', index: events.length - 1 }
+    }
+    return { mode: 'chase' }
+  }
   if (view === 'receiver') {
     const next = events.findIndex((_, i) => t <= cutAt(events, i))
     return { mode: 'fielder', index: Math.max(1, next < 0 ? events.length - 1 : next) }
@@ -43,7 +52,50 @@ export function framing(play, t, shot, aspect, events) {
   const fit = Math.max(1, 1.28 / aspect)
   const event = events[index]
   const finish = play.bat.at(-1)?.[0] ?? 0
-  if (mode === 'duel') {
+  if (mode === 'box') {
+    // Low behind home, with the mound visible past the hitter's hands.
+    position.set(-0.12 * side, -3.02 * fit, 1.15)
+    target.set(0.17 * side, 0.8, 1.18)
+    fov = 49
+  } else if (mode === 'chase') {
+    // Rise behind the play, retaining the runner and the field around
+    // the landing spot. Smooth only the lens, never the actual ball.
+    const ball = ballAt(play.ball, t)
+    const focus = ball.clone().multiplyScalar(2)
+    for (const offset of [-0.16, 0.16]) focus.add(ballAt(play.ball, t + offset))
+    focus.multiplyScalar(0.25)
+    const height = Math.max(0, focus.z)
+    const distance = Math.hypot(focus.x, focus.y)
+    const zoom = ease(distance, 7, 47)
+    target.copy(focus).setZ(0.78 + height * 0.66)
+    const offset = new V(-focus.x * 0.27, -24 + 8 * zoom, 15 - 6 * zoom + height * 0.32)
+    // Narrow the view as the defender settles under the ball. Ease
+    // back out as he releases so a quick relay remains readable.
+    let gather = 0
+    for (const e of events) {
+      const arrive = ease(t, e.at - 1.05, e.at + 0.045)
+      const leave = e.throwAt == null ? 0 : ease(t, e.throwAt - 0.34, e.throwAt + 0.26)
+      gather = Math.max(gather, arrive * (1 - leave))
+    }
+    position.copy(target).addScaledVector(offset, fit * (1 - 0.42 * gather))
+    fov = 44 + 6 * ease(height, 4, 19)
+  } else if (mode === 'base') {
+    const side = Math.sign(event.bag.x) || 1
+    // Start wide enough to see the feed and the bag. Settle on the
+    // first baseman before the catch and hold for the runner.
+    const early = 1 - ease(t, event.at - 0.61, event.at + 0.16)
+    const feed = ballAt(play.ball, Math.min(t, event.at)).sub(event.point)
+    target.copy(event.bag).lerp(event.point, 0.43).setZ(1.04)
+    target.addScaledVector(feed, 0.49 * early)
+    const room = 1 + 2.36 * early
+    position
+      .copy(target)
+      .addScaledVector(
+        new V(side * 5.84, 4.08, 1.62 + early * 1.33),
+        Math.max(1, 1.4 / aspect) * room,
+      )
+    fov = 36
+  } else if (mode === 'duel') {
     // Long lens from centre field. Keep the mound and the plate on
     // opposite sides of the frame for both batter's boxes.
     position.set(4.3 * side, 42, 3.98)

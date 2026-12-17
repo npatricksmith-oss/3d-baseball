@@ -216,3 +216,13 @@ and changing rear elbow. The barrel rolls around the hands in two axes.
 Compare the high, flatter setup on 13 with the lower hands on 31 and
 the compact waggle on 7. The setup offsets fade away before the replay
 takes over. The recorded grip and collision are unchanged.
+
+### Game view
+
+Select **Game view** for a low angle behind home. The catcher is hidden
+while the lens occupies his position. Just after contact, a higher camera
+follows the flight, narrows on the catch and opens up for the throw.
+A soft white glint makes the distant ball easier to see. The game camera
+cuts to foul territory for the final throw to a bag. Try play 9 to see
+the runner and receiver together. **Broadcast** remains the default, with
+the close views for studying individual movements.

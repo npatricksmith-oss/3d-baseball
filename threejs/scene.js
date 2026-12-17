@@ -38,6 +38,25 @@ export function createScene(canvas, data) {
   const ball = mesh(world, new T.SphereGeometry(0.037, 20, 16), '#fffdf2')
   ball.castShadow = true
   ball.material.emissive.setHex(0x48453c)
+  // A high fly can project to less than a pixel. Draw a small soft
+  // glint behind the actual sphere in the high game camera only.
+  const halo = document.createElement('canvas')
+  halo.width = halo.height = 32
+  const ctx = halo.getContext('2d')
+  const grad = ctx.createRadialGradient(16, 16, 0, 16, 16, 16)
+  grad.addColorStop(0, '#fff')
+  grad.addColorStop(0.43, '#fff9dcbb')
+  grad.addColorStop(1, '#fff9dc00')
+  ctx.fillStyle = grad
+  ctx.fillRect(0, 0, 32, 32)
+  const glint = new T.Sprite(
+    new T.SpriteMaterial({
+      map: new T.CanvasTexture(halo),
+      depthWrite: false,
+      sizeAttenuation: false,
+    }),
+  )
+  ball.add(glint)
   const bat = new T.Group()
   world.add(bat)
   const wood = part(bat, ({ loft }) => {
@@ -134,9 +153,13 @@ export function createScene(canvas, data) {
       projection.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse),
     )
     const fovScale = 2 * Math.tan((fov * Math.PI) / 360)
+    glint.visible = shot.mode === 'chase' && trail.visible
+    glint.scale.setScalar((6 * fovScale) / height)
     distant.begin()
     for (const move of rigs.values()) move(null)
     for (const actor of play.actors) {
+      // The low lens occupies the catcher's space during the pitch.
+      if (shot.mode === 'box' && actor.fielding && (actor.id & 127) === 2) continue
       if ((shot.mode === 'side' || shot.mode === 'portrait') && actor.fielding) continue
       const pose =
         timing && actor === hitter
@@ -158,7 +181,8 @@ export function createScene(canvas, data) {
     }
     distant.end()
     // Keep the shadow map concentrated around the action in close views.
-    const radius = { duel: 15, field: 52, follow: 48, plate: 22 }[shot.mode] ?? 3.2
+    const radius =
+      { duel: 15, field: 52, follow: 48, plate: 22, box: 6, chase: 34, base: 8 }[shot.mode] ?? 3.2
     Object.assign(sun.shadow.camera, { top: radius, right: radius, bottom: -radius, left: -radius })
     sun.shadow.camera.updateProjectionMatrix()
     sun.target.position.set(target.x, 0, -target.y)

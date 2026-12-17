@@ -1,3 +1,4 @@
+import { ballAt } from './tracks.js'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
@@ -105,6 +106,43 @@ test('the infield overview includes the catcher, the corners and outfielders', (
       for (const height of [0, 2.2]) {
         const p = root.clone().setZ(height).project(camera)
         assert.ok(Math.max(Math.abs(p.x), Math.abs(p.y)) < 0.97)
+      }
+    }
+  }
+})
+
+test('Game view keeps the bat, live ball and receiving bag in the shot', () => {
+  const camera = new PerspectiveCamera(39, 1, 0.1, 500)
+  camera.up.set(0, 0, 1)
+  for (const play of plays) {
+    const { timing, events } = review(play)
+    const hitter = play.actors.find((a) => a.id === play.batter)
+    assert.equal(shotAt('game', timing.contact, timing, events).mode, 'box')
+    assert.equal(shotAt('game', timing.contact + 0.15, timing, events).mode, 'chase')
+    for (const aspect of [16 / 9, 4 / 3, 390 / 662]) {
+      for (let i = -144; i / 60 < play.duration; i++) {
+        const t = i / 60
+        const shot = shotAt('game', t, timing, events)
+        const { position, target, fov } = framing(play, t, shot, aspect, events)
+        camera.aspect = aspect
+        camera.fov = fov
+        camera.updateProjectionMatrix()
+        camera.position.copy(position)
+        camera.lookAt(target)
+        camera.updateMatrixWorld()
+        const check = (point) => {
+          const v = point.project(camera)
+          assert.ok(
+            Math.max(Math.abs(v.x), Math.abs(v.y)) < 0.96 && Math.abs(v.z) < 1,
+            'play ' + play.index + ' at ' + t + ' in ' + shot.mode,
+          )
+        }
+        check(ballAt(play.ball, t))
+        if (shot.mode === 'box') {
+          const bat = swingBat(play, hitter, t)
+          if (bat) check(new Vector3(0.8636, 0, 0).applyQuaternion(bat.rotation).add(bat.position))
+        }
+        if (shot.mode === 'base') check(events[shot.index].bag.clone())
       }
     }
   }
