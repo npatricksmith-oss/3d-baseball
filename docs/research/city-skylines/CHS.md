@@ -36,3 +36,7 @@ Perfectly flat prairie. Lake Michigan lies to the right (bearing +55 to +90, nea
 Strong wind off the lake, cold April, so strong wind effects. Industrial brick feel by the river and rail yards. Wall height medium. Open air. Name: Stockyards Field. Colours: wall #2a2a2a, seats #b3282d, accent #d9d9d9.
 
 Checked 2026-12-17: geometry audited, sources read.
+
+## As built
+
+Willis keeps centre with two antennas. Separated the tapering Hancock from the other towers, paired the Marina City cylinders and brought the stacks and lake into the picture. Added the narrow South Branch mentioned below the table.

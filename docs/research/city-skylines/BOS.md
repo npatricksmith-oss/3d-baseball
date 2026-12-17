@@ -37,3 +37,7 @@ Flat city, no mountains or big hills. The Charles River runs along the north sid
 Tight urban site by the Fens with a very tall left-field wall (the Green Monster idea belongs to the real Fenway; here a tall wall with a different quirky angle). Cool, windy April, sea breeze. Open air, no dome, red-brick feel. Name: Charles Bend Park. Colours: wall #1f5a3a, seats #2f4f8a, accent #f2c84b.
 
 Checked 2026-12-17: geometry audited, sources read.
+
+## As built
+
+Hancock, the Prudential and One Dalton now read from tallest to shortest. The two overlapping Financial District rows are separated. Zakim moves in to −22° with a pair of forked pylons, beside the Charlestown obelisk.

@@ -38,3 +38,7 @@ Completely flat; no hills. Biscayne Bay water band from bearing -40 to +75 behin
 Hot, humid, rainy summers; a retractable roof makes sense (rain delays) but fits better as an open park with a short roof canopy. Moderate dimensions, medium walls (~2.4 m), sea-level air so no extra carry; humid air slightly suppresses balls versus dry parks. Name suggestion: Biscayne Palms Park. Colours: wall #0b8f8c (teal), seats #ff5fa2 (flamingo pink), accent #ffd24d (sun yellow).
 
 Checked 2026-12-17: geometry audited, sources read.
+
+## As built
+
+The zero-width bay now spans the city. Moved the cranes to the gap between the downtown and Brickell groups. The curved tiers and sloping crown break up the flat roofs. A row of palms breaks up the low waterfront.

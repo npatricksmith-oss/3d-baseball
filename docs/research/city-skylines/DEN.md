@@ -38,3 +38,7 @@ Plains city at the foot of the Rocky Mountain Front Range, downtown about 19 km 
 High altitude (5,280 ft): thin air, balls carry, very hitter-friendly. Deep outfield with big alleys, humidor-controlled balls. Open air, cold in April with early snow. Park name suggestion: Platte Terrace Field. Colours: wall #1f3a2e (forest), seats #6b4a8f (purple), accent #d9d9d9 (silver).
 
 Checked 2026-12-17: geometry audited, sources read.
+
+## As built
+
+Moved the Front Range to 10.5 km and its two taller summits to 11.6 km to keep the snow line in frame. Separated the two towers at −6° so the curved roof reads beside Republic Plaza.

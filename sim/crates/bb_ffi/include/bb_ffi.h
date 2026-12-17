@@ -227,6 +227,8 @@ int32_t bb_game_park(const BbGame *g, BbPark *out);
 /* blob/len must be a readable allocation of that length (normally one from bb_game_advance).
  * Summary of a timeline blob: 1 = ok, -1 = bad args or not a timeline. */
 int32_t bb_timeline_info(const uint8_t *blob, size_t len, BbPlayInfo *out);
+/* First baseman waving off the pitcher. 1 fills agent and play seconds, 0 no call, -1 bad args. */
+int32_t bb_timeline_first_base_call(const uint8_t *blob, size_t len, uint16_t *agent, float *t_s);
 /* Ball and actors at play time t (s from release, clamped): 1 = ok, -1 = bad args. */
 int32_t bb_timeline_sample(const uint8_t *blob, size_t len, float t, BbFrame *out);
 /* Release a blob returned by bb_game_advance. */

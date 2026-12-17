@@ -4,6 +4,7 @@
 #include "Algo/Reverse.h"
 #include "Async/ParallelFor.h"
 #include "BbLook.h"
+#include "BbSkyline.h"
 #include "BbText.h"
 #include "Components/DirectionalLightComponent.h"
 #include "Components/InstancedStaticMeshComponent.h"
@@ -641,6 +642,7 @@ void ABbPark::Build(const BbPark& Desc)
 	BuildStands();
 	BuildBoard();
 	BuildBackdrop();
+	BbSkyline::Build(GetWorld(), this, BbSkyline::PreviewClub(), { ToUE(0, 0, 0), ToUE(Desc.bases[1][0], Desc.bases[1][1], 0) }); // -BbSkylineClub preview
 	FlushInst();
 	UE_LOG(LogBbPark, Display, TEXT("BB_PARK built in %.2f s: %u wall pieces, ground %.0f m square from (%.0f, %.0f)"),
 		FPlatformTime::Seconds() - Began, Desc.n_wall, Ground->Size, Ground->X0, Ground->Y0);
@@ -2267,6 +2269,12 @@ TArray<FBbParkSpot> ABbPark::Spots(const BbPark& Desc)
 	{
 		const FVector2D Eye = Hit * (1.0 - 55.0 / Hit.Size()), Board = Hit + Out * 9.0;
 		S.Add(At(TEXT("board"), ToUE(Eye.X, Eye.Y, 6.0), ToUE(Board.X, Board.Y, 9.5), 40.f));
+	}
+	// The fixed home lens only clears the horizon by 4 degrees. Preview from the same seat.
+	if (BbSkyline::PreviewClub() != INDEX_NONE)
+	{
+		S[0] = At(TEXT("home"), S[0].Eye, ToUE(0, Deep, 0), 86.f);
+		S.Add(At(TEXT("skyline"), ToUE(0, -8, 9), ToUE(0, Deep, 10), 80.f));
 	}
 	return S;
 }

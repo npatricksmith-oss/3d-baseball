@@ -38,3 +38,7 @@ Lake Erie lies north of downtown: water band behind the towers spanning about -4
 Squeezed between rail lines and the river: short, odd right-field wall, taller left wall; lake wind swirls, chilly April/October, open air, no roof. Name: Lakeshore Yards. Colours: wall #1f3a2e, seats #c8452d, accent #e0a526.
 
 Checked 2026-12-17: geometry audited, sources read.
+
+## As built
+
+Key has a pyramidal crown and Terminal has a cupola. Separated the two valley crossings and put the sloping top on One Cleveland Center.

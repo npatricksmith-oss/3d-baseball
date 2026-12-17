@@ -36,3 +36,7 @@ Flat city on a gentle bluff; no hills. Lake Michigan is the east edge: water ban
 Open-air, cool damp lake breeze; wind blowing in from the lake over right field in spring, moderate fences. A retractable roof (white fabric panels) is plausible for cold weather. Park name suggestion: Kinnickinnic Yard Park (renamed from Menomonee Yard Park because the park now stands in Bay View). Colours: wall #14315a (navy), seats #d8a21b (gold), accent #f2efe4 (cream).
 
 Checked 2026-12-17: geometry audited, sources read.
+
+## As built
+
+Separated the downtown towers and clock faces. The museum uses a fan of white ribs and the Hoan has one long span. Brought the lake and the far-left dome into view and added the harbour band. The lake starts past the museum so the wings stay visible.

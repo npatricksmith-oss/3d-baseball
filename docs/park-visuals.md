@@ -151,3 +151,17 @@ Each permanent league club ID selects one fictional park in `sim/crates/bb_game/
 - Saved play walls already carry individual tops. Keep their recorded geometry even when the home club has a new field. Older saves without identity can use the Cedar Hollow look.
 
 The simulation supplies the park. The exhibition picker, artwork and skylines follow in the client.
+
+## City skylines
+
+The skyline is a preview on the existing field. For Seattle, run `client/run.sh 7 -RenderOffscreen -BbParkShots -BbSkylineClub=13`. Substitute the [club number](research/city-skylines/README.md) from 0 through 29. Only `-BbSkylineClub` selects this scenery. Leave it out to keep Cedar Hollow's original trees and hills alone.
+
+**Views.** In `client/Saved/Shots`, `park_8_skyline` looks out from 8 m behind home with an 80° horizontal view. For a skyline preview, `park_1_home` uses the usual seat 30 m behind home with a wider 86° view aimed at the centre fence. The original 60° lens has only about 4° above the horizon. The centre-field spot, `park_2_center`, looks **in** toward home, so the city should be behind that camera. Live play keeps its own camera settings.
+
+**Placement.** The marked line in `ABbPark::Build` calls `BbSkyline::Build(World, Owner, ClubId, Frame)`. Once the park knows the home team, pass its permanent club number in place of `PreviewClub()`. The frame holds home in Unreal centimetres and a horizontal direction. Today's export puts the rear point of home at the origin and gives the direction through second base. A bearing of zero looks straight out to centre, positive to right field.
+
+**Scale.** These are composed views of each city. The [research notes](research/city-skylines/README.md) already shorten real distances. The tables in `BbSkyline.cpp` spread overlapping towers and bring outlying landmarks toward the centre of the shot. Each city's “As built” note explains the main choices. For example, Seattle includes Rainier even though the park faces away from the mountain.
+
+The builder adds 1,450 m to the table distance to clear both hill rings and scales the dimensions in proportion. The far bank rises 88 m per kilometre of range to show above the trees. Main landmarks get another 1.32× in width and height, low blocks and bowls 1.05×, terrain and water 1×. A 250 m tower at 2 km thus spans about 9° vertically. Very thin cables have a minimum stroke. Water follows the shore in a narrow band, and mountains stand in layers with their own profiles and snow lines.
+
+**Cost.** The park owns one transient static mesh with one material section. The editor client builds its unlit material from vertex colours. Facets get light and dark shades and a cooler blue tint with distance. There are no image files, shadow passes, collision or per-frame updates for the skyline. As with the other generated materials, a packaged game would need material preparation at cook time. The launch log records the club number and triangle count under `BB_SKYLINE`.
