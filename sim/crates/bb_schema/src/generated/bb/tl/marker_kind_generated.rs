@@ -5,10 +5,10 @@ use super::*;
 #[deprecated(since = "2.0.0", note = "Use associated constants instead. This will no longer be generated in 2021.")]
 pub const ENUM_MIN_MARKER_KIND: u8 = 0;
 #[deprecated(since = "2.0.0", note = "Use associated constants instead. This will no longer be generated in 2021.")]
-pub const ENUM_MAX_MARKER_KIND: u8 = 20;
+pub const ENUM_MAX_MARKER_KIND: u8 = 21;
 #[deprecated(since = "2.0.0", note = "Use associated constants instead. This will no longer be generated in 2021.")]
 #[allow(non_camel_case_types)]
-pub const ENUM_VALUES_MARKER_KIND: [MarkerKind; 21] = [
+pub const ENUM_VALUES_MARKER_KIND: [MarkerKind; 22] = [
   MarkerKind::Unknown,
   MarkerKind::DeliveryStart,
   MarkerKind::Release,
@@ -30,6 +30,7 @@ pub const ENUM_VALUES_MARKER_KIND: [MarkerKind; 21] = [
   MarkerKind::BallDead,
   MarkerKind::UmpireCall,
   MarkerKind::DiveUp,
+  MarkerKind::FirstBaseCall,
 ];
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Default)]
@@ -58,9 +59,10 @@ impl MarkerKind {
   pub const BallDead: Self = Self(18);
   pub const UmpireCall: Self = Self(19);
   pub const DiveUp: Self = Self(20);
+  pub const FirstBaseCall: Self = Self(21);
 
   pub const ENUM_MIN: u8 = 0;
-  pub const ENUM_MAX: u8 = 20;
+  pub const ENUM_MAX: u8 = 21;
   pub const ENUM_VALUES: &'static [Self] = &[
     Self::Unknown,
     Self::DeliveryStart,
@@ -83,6 +85,7 @@ impl MarkerKind {
     Self::BallDead,
     Self::UmpireCall,
     Self::DiveUp,
+    Self::FirstBaseCall,
   ];
   /// Returns the variant's name or "" if unknown.
   pub fn variant_name(self) -> Option<&'static str> {
@@ -108,6 +111,7 @@ impl MarkerKind {
       Self::BallDead => Some("BallDead"),
       Self::UmpireCall => Some("UmpireCall"),
       Self::DiveUp => Some("DiveUp"),
+      Self::FirstBaseCall => Some("FirstBaseCall"),
       _ => None,
     }
   }

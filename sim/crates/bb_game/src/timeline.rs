@@ -417,6 +417,12 @@ pub fn encode(step: &PitchStep, st: &RulesState, rosters: &crate::roster::Roster
             marks.push(tl::Marker::create(&mut fbb, &tl::MarkerArgs { t: t as f32, kind, agent: d.agent, base: d.base, p: Some(&pv), margin_s: 0.0 }));
         }
     }
+    if let Some((t, agent, pos)) = step.viz.first_base_call {
+        let p = v3f(pos);
+        marks.push(tl::Marker::create(&mut fbb, &tl::MarkerArgs {
+            t: t as f32, kind: MarkerKind::FirstBaseCall, agent, base: 1, p: Some(&p), margin_s: 0.0,
+        }));
+    }
     // The umpire's out calls (rules-spec §1.3), at the moment he signals each.
     for c in &step.calls {
         let pv = v3f(c.at);

@@ -27,7 +27,7 @@ Running:
 - [~] Need to work on rundowns. *Built 2026-12-06 (in review, not merged): the man with the ball runs at the runner and throws only when the throw gets him; the runner can go back as often as he likes. Left: runners behind never take a base during one.*
 
 Fielding and throwing:
-- [ ] After an out from deep outfield, throws should hit a cutoff person.
+- [x] After an out from deep outfield, throws should hit a cutoff person. *After a deep catch the outfielder looks for the middle infielder in line. A clear chance to beat a runner can still justify a direct throw. The cutoff man lets a good throw through, cuts and holds, or throws on.*
 - [~] A. When fielding on the run, fielders should plant their foot before the throw, otherwise a throwing penalty. *The sim already makes a throw slower and wilder when his feet are not under him; the motion now shows a drive step and plant (2026-12-12). How often they skip it is your saved plays 56, 107, 142, 32 below.*
 - [ ] B. Throwing across the body means a slight throwing penalty.
 - [x] C. A good throw is plant or step, then throw. *2026-12-12: Set throws plant on the lead leg, running feeds step along the route, and long outfield throws with time to set add a crow hop. The charging pickup now plants on the glove or backhand side. Replay checks cover 67906/31, 58186/89, 7855/44 and 113.*
@@ -107,8 +107,8 @@ Throws:
 
 Covering and calling:
 - [ ] 19. The first baseman holding a runner still goes for the grounder, unless it is near enough to second for the second baseman to take it; then he goes back to first for the throw.
-- [ ] 52, 63. The pitcher covers first on a ground ball to the right side.
-- [ ] 159. The first baseman who is taking the bag himself puts his hand up to tell the pitcher "I got it".
+- [x] 52, 63. The pitcher covers first on a ground ball to the right side. *The pitcher breaks toward first and takes the feed on the run if needed. Recovered both contacts from 30634cf. On 52 the second baseman fields it and first is back to take the throw. On 63 the ball goes high to right and the pitcher pulls up when first returns.*
+- [~] 159. The first baseman who is taking the bag himself puts his hand up to tell the pitcher "I got it". *The first baseman calls for the bag at 2.09 s on the recovered contact. The pitcher pulls up 0.30 s later. The play records the signal. Left for the client to show the raised hand.*
 - [x] 86. The first baseman stretches: lead foot and glove out toward the throw, to shorten it. *Built 2026-12-06: a man who is set on a bag with a force to make (first, third, home; not the pivot man at second) keeps a foot on it and steps out to the throw, and has the ball up to 2.1 m in front of the bag, about 0.07 s sooner on a throw from short. It takes him a quarter of a second to get into it, so a man who reaches the bag as the ball does cannot. He is drawn with the back foot on the bag, the lead foot stepped out and the glove reaching. You have not watched it yet.*
 - [ ] 147. The right fielder should call off the center fielder, who peels off to back up. *(The caption "Fly out to center" names the fielder who caught it, as a scorer does.)*
 - [x] Seed 65147, play 10 (saved 2026-11-17 20:29). "Right fielder completely misjudged a roller to the outfield." *The centre and right fielders each left it to the other. Right field now takes the chase at the first hearing and cuts it off at 5.08 s. Since 2026-11-24 he also reads the roller's distance within 5 m (it was 32 m off): a ball on the grass is judged by its angle below his eyes.*

@@ -17,7 +17,9 @@ enum MarkerKind : ubyte {
   UmpireCall = 19,
   // A diving fielder is back on his feet (agent; p = where his body landed). Paired with the
   // Dive marker at the moment he left them (p = where he left them).
-  DiveUp = 20
+  DiveUp = 20,
+  // First baseman waves off the pitcher. agent = first baseman, base = 1, p = his position.
+  FirstBaseCall = 21
 }
 
 struct BallKnot { t: float; r: bb.Vec3f; v: bb.Vec3f; }
