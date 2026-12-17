@@ -506,6 +506,7 @@ pub fn game_book_with_options(bytes: &[u8], options: ScorerOptions) -> Result<Ga
         let mut steals = 0u32;
         let mut caught = 0u32;
         let mut runs_on_play = 0u32;
+        let mut erased_pitcher = None;
         let mut half_closed = false;
 
         for e in events.iter() {
@@ -592,7 +593,10 @@ pub fn game_book_with_options(bytes: &[u8], options: ScorerOptions) -> Result<Ga
                     let o = e.body_as_runner_out().unwrap();
                     r.outs += 1;
                     r.on.remove(&o.runner());
-                    r.charged.remove(&o.runner());
+                    let owner = r.charged.remove(&o.runner());
+                    if pa_of_play.is_some_and(|ctx| ctx.batter != o.runner()) {
+                        erased_pitcher = erased_pitcher.or(owner);
+                    }
                     if let Some((s, i)) = pitcher {
                         // In the splits of the plate appearance the out was made in (an out on
                         // the bases too), so a split has its innings and its ERA and WHIP.
@@ -686,10 +690,11 @@ pub fn game_book_with_options(bytes: &[u8], options: ScorerOptions) -> Result<Ga
             // (OBR 9.16(h)), and so is the runner he put on.
             let walk_of = r.left_in_count.filter(|_| ruling.outcome == Outcome::Walk);
             let pit = walk_of.unwrap_or(pit);
-            if walk_of.is_some() {
-                if let Some(c) = r.charged.get_mut(&ctx.batter) {
-                    *c = pit;
-                }
+            // Match box_score (OBR 9.16(g)). When the batter replaces an
+            // inherited runner on a fielder's choice, the former pitcher's
+            // responsibility follows the new runner, even across another change.
+            if r.on.contains_key(&ctx.batter) {
+                r.charged.insert(ctx.batter, erased_pitcher.unwrap_or(pit));
             }
             let (bat_in, pit_in) = r.splits(&ctx, pit);
             // The scorer's own ruling (OBR 9.04(b)(1)), so a GIDP and a lost RBI never disagree.

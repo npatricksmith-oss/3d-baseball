@@ -78,7 +78,7 @@ A line is a list of counters. **A new counter goes at the end** and a reader giv
 | Batted balls | as for batters |
 | Fastball | four-seam fastballs and sinkers thrown, and the sum of their release speeds |
 
-- **Runs are charged to the pitcher who put the runner on base** [S: OBR 9.16]. The exception for a fielder's choice (9.16(g)) waits for relief pitchers. A run charged to a pitcher who has left the game (an inherited runner) goes in his total, home or away and month only, never in a split by batter's side or situation: those belong to the next pitcher's plate appearance. A relief pitcher's identity comes from the log's `Substitution` events (built with M6, 2026-12-15).
+- **Runs are charged to the pitcher who put the runner on base** [S: OBR 9.16]. When a batter replaces an inherited runner on a fielder's choice, responsibility for the replacement stays with the original pitcher (9.16(g)). A run charged to a pitcher who has left the game (an inherited runner) goes in his total, home or away and month only, never in a split by batter's side or situation: those belong to the next pitcher's plate appearance. A relief pitcher's identity comes from the log's `Substitution` events (built with M6, 2026-12-15).
 - **Earned runs equal runs** until the scorer rules errors (rules-spec §10.2, backlog A17). The counter is separate so the stored format does not change then.
 - **Win and loss** [S: OBR 9.17]: the pitchers of record when the lead was taken for good. The five-inning rule for a starter, saves and holds follow the scorer's one shared rule (`bb_stats::awards`), built with M6 on 2026-12-15. Quality start: 6 innings or more and 3 earned runs or fewer.
 
@@ -430,7 +430,7 @@ Not a bug, in part: Neon's note that FIP "does not subtract intentional walks" i
 **Left, in a sensible order:**
 
 1. **Putouts, assists, errors** and so fielding percentage and unearned runs: the game must write `RunnerOut.putout` and `assists`, and the scorer must rule errors (A17). Changes every game digest.
-2. **Relief pitching** (built with M6, 2026-12-15): a relief pitcher now has his own line from the log's `Substitution` events; saves, holds, inherited runners and the five-inning rule are counted. Left: the fielder's-choice exception for charged runs (OBR 9.16(g)) in the stats engine.
+2. **Relief pitching** (built with M6, 2026-12-15): a relief pitcher now has his own line from the log's `Substitution` events; saves, holds, inherited runners and the five-inning rule are counted. Since 2026-12-17 the season book follows the box score on fielder's choices (OBR 9.16(g)). Older cached lines are rebuilt from the logs.
 3. **Statistics in trades and in-season moves** (one call each in `trade.rs` once issue 23 is merged), and awards on WAR (8.4).
 4. **Manager use** (8.3), with M6.
 5. **Park factors** when clubs have parks (league-spec §2.1 item 3): one number for each club and season from home and road scoring; the formulas take it already.

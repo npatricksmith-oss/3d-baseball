@@ -701,6 +701,8 @@ Runs per game were not printed until late in the day; the early rows have PA per
 
 Cases where one thing masked another. These are the pattern to look for when a number is off.
 
+**2026-12-17, batting orders.** In the four-club, six-game season on seed 6 the new order exposed an inherited runner replaced on a fielder's choice. The box score charged pitcher 1362 three runs and the season book charged him two. The book now carries responsibility to the replacement runner under OBR 9.16(g). This changes which pitcher gets the run in the statistics. The game's score, log and saved digest stay the same.
+
 **2026-12-12, third-base advice.** The fresh `9434897` baseline differed from the previous ledger entry even before edits (including seed 1000 runs 3.39 versus 3.42). Cause unexplained. Both builds used the same local Rust toolchain and release CLI without the optional Rerun viewer. The fly-ball read test draws its inputs from live games 0–23 and failed on the candidate. See the [play note](calibration/2026-12-12-third-coach.md) for the independent baseline check. No fielding calibration changed.
 
 1. **A bug that lowered scoring looked like progress.** Runs fell 5.6 → 5.08 when runners began reading from observations; the drop was trailing runners running into outs at held bases. Fixing it restored 5.64 (`0c2585d` → `3fd7757`).

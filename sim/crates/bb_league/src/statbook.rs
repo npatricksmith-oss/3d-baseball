@@ -1154,6 +1154,8 @@ mod tests {
 
     #[test]
     fn a_seasons_statistics_are_the_leagues_books() {
+        // With the two batting orders this seed includes a fielder's choice
+        // replacing an inherited runner (pitcher 1362, OBR 9.16(g)).
         let l = played(6, 4, 6, FogConfig::default());
         for (book, stats, games) in [(&l.book.now[Level::Big as usize], &l.stats, &l.games), (&l.book.now[Level::Farm as usize], &l.farm.stats, &l.farm.games)] {
             assert_eq!(book.games as usize, games.len());
