@@ -59,13 +59,38 @@ test('sprint recovery clears the dirt and support does not overstretch either le
         const { hip, ankle, heel } = leg
         assert.ok(ankle.distanceTo(hip) < 0.98 * profile(actor).stature)
         assert.ok(ankle.z >= 0.092 * Math.cos(heel) + 0.174 * Math.sin(heel) - 1e-6)
-        if (prior) assert.ok(ankle.distanceTo(prior.legs[i].ankle) < 0.08)
+        if (prior) {
+          const last = prior.legs[i]
+          assert.ok(ankle.distanceTo(last.ankle) < 0.08)
+          if (ankle.z === 0.092 && last.ankle.z === 0.092) {
+            assert.ok(ankle.distanceTo(last.ankle) < 1e-8)
+            assert.equal(leg.toe, last.toe)
+          }
+        }
         maxLift = Math.max(maxLift, ankle.z)
       }
       prior = p
     }
     assert.ok(maxLift > 0.46)
   }
+})
+
+test('turning back to first takes several steps with room between the shoes', () => {
+  const { pose } = runner(plays.find((p) => p.index === 33))
+  const start = pose(6.2)
+  let prev = start
+  const lifted = new Set()
+  for (let t = 6.2; t < 7.25; t += 1 / 240) {
+    const p = pose(t)
+    assert.ok(forward(p.chest).angleTo(forward(prev.chest)) < 6 / 240)
+    assert.ok(p.legs[0].ankle.distanceTo(p.legs[1].ankle) > 0.2)
+    for (const [i, leg] of p.legs.entries()) {
+      if (leg.ankle.z > 0.152) lifted.add(i)
+    }
+    prev = p
+  }
+  assert.ok(forward(start.chest).angleTo(forward(prev.chest)) > 2.55)
+  assert.equal(lifted.size, 2)
 })
 
 test('acceleration, braking and settling remain repeatable after a backward seek', () => {

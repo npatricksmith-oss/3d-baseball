@@ -53,7 +53,7 @@ export function joint(a, b, pole, length) {
 // adjacent positions coincide. The immutable track is the only cache key.
 const courses = new WeakMap()
 
-export function course(track, t) {
+export function course(track, t, turnWindow = 0.2) {
   if (!courses.has(track)) {
     const keys = []
     for (let i = 1; i < track.length; i++) {
@@ -72,9 +72,12 @@ export function course(track, t) {
   const keys = courses.get(track)
   if (!keys.length) return null
   let heading = keys[0].heading
-  for (let i = 1; i < keys.length && keys[i].start < t + 0.2; i++) {
+  for (let i = 1; i < keys.length && keys[i].start < t + turnWindow; i++) {
     const { start, change } = keys[i]
-    heading += change * ease(t, start - 0.2, start + 0.2)
+    // Give a runner several steps to reverse after running through
+    // the bag. Ordinary corners and defensive reactions stay quick.
+    const span = lerp(0.2, turnWindow, ease(Math.abs(change), 0.95, 2.75))
+    heading += change * ease(t, start - span, start + span)
   }
   return { heading, start: keys[0].start, first: keys[0].heading }
 }

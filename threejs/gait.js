@@ -68,7 +68,7 @@ export function gait(actor, t, first, mirror = 1, base) {
   const sprint = clamp(speed / 8, 0, 1)
   const drive = clamp((speedAt(track, t + 0.21) - speedAt(track, t - 0.21)) / 3, -1, 1)
   const direction = (at) => {
-    const a = course(track, at)?.heading ?? Math.PI * 0.75
+    const a = course(track, at, actor.fielding ? 0.2 : 0.486)?.heading ?? Math.PI * 0.75
     return mirror === 1 ? a : Math.PI - a
   }
   const center = (at) => {
@@ -90,14 +90,23 @@ export function gait(actor, t, first, mirror = 1, base) {
 
   function footprint(at, side) {
     const speed = speedAt(track, at)
+    const walk = 1 - ease(speed, 1.1, 2.64)
     const hold = Math.min(
-      lerp(0.137, 0.26, ease(at - first, 0.22, 0.95)),
-      clamp(0.646 / Math.max(1, speed), 0.082, 0.26),
+      lerp(0.137, 0.392, ease(at - first, 0.22, 0.95)),
+      clamp(0.646 / Math.max(1, speed), 0.082, 0.26 + 0.132 * walk),
     )
     const mid = at + hold / 2
-    const toe = direction(mid) + side * 0.12 * (1 - ease(speed, 1.2, 5))
-    const width = lerp(0.159, 0.082, ease(speed, 0, 5))
-    const ankle = point(center(mid), toe, side * width, 0, 0.092)
+    const facing = direction(mid)
+    const settling = speedAt(track, mid)
+    const toe = facing + side * 0.13 * (1 - ease(settling, 1.2, 5))
+    const width = lerp(0.159, 0.082, ease(settling, 0.5, 5))
+    const ankle = point(
+      center(mid),
+      facing,
+      side * width,
+      side * 0.063 * (1 - ease(settling, 1.1, 2.64)),
+      0.092,
+    )
     return { ankle, toe, hold }
   }
 
@@ -114,6 +123,8 @@ export function gait(actor, t, first, mirror = 1, base) {
     const stride = -side * swing
     if (initial) return { ...to, initial, travel, stride, heel: 0 }
 
+    if (u === 0) return { ...from, heel: 0, stride }
+
     // Fold the heel back early, bring the knee through, then reach out
     // and sweep the cleat back into a fixed footprint. During flight
     // measure reach from the moving hip, not the chord between prints.
@@ -126,7 +137,10 @@ export function gait(actor, t, first, mirror = 1, base) {
       (0.125 + 0.295 * sprint) * -Math.cos(Math.PI * u),
       0.092 + (0.08 + 0.285 * sprint) * recovery + 0.135 * lift,
     )
-    const ankle = from.ankle.lerp(flight, ease(u, 0, 0.185)).lerp(to.ankle, ease(u, 0.825, 1))
+    const ankle = from.ankle
+      .clone()
+      .lerp(flight, ease(u, 0, 0.185))
+      .lerp(to.ankle, ease(u, 0.825, 1))
     const toe = turn(from.toe, to.toe, travel)
     const heel = (0.54 + 0.65 * sprint) * recovery + 0.31 * Math.sin(Math.PI * Math.min(1, 2 * u))
 
@@ -134,12 +148,28 @@ export function gait(actor, t, first, mirror = 1, base) {
     // A high running hip can otherwise pull the shin beyond full length.
     const span = ankle.clone().sub(root).dot(forward(heading))
     ankle.z += 0.07 * ease(Math.abs(span), 0.335, 0.53) * lift ** 0.5
-    // Settle both feet, slightly staggered, once the track has stopped.
-    const rest = point(root, heading, side * 0.159, side * 0.063, 0.092)
-    ankle.lerp(rest, 1 - pace)
-    const tilt = heel * pace
+    // At a walk the foot travels between fixed prints. Fade the arc
+    // with the length of that step, even when the track ends abruptly.
+    // Moving a planted foot toward the slowing hip makes it slide.
+    const step = from.ankle.distanceTo(to.ankle)
+    const walk = 1 - ease(step, 0.54, 1.17)
+    let tilt = heel
+    if (walk) {
+      const turnAway = Math.abs(turn(from.toe, to.toe, 1) - from.toe)
+      const liftStep = ease(step + turnAway * 0.12, 0, 0.28)
+      const short = from.ankle.lerp(to.ankle, travel)
+      short.addScaledVector(across(toe), side * 0.103 * lift * ease(turnAway, 0.52, 2))
+      short.z += 0.102 * lift ** 2 * liftStep
+      if (walk === 1) {
+        ankle.copy(short)
+        tilt = 0.258 * recovery * liftStep
+      } else {
+        ankle.lerp(short, walk)
+        tilt = lerp(heel, 0.258 * recovery * liftStep, walk)
+      }
+    }
     ankle.z = Math.max(ankle.z, 0.092 * Math.cos(tilt) + 0.178 * Math.sin(tilt))
-    return { ankle, toe: turn(toe, heading + side * 0.13, 1 - pace), heel: tilt, stride }
+    return { ankle, toe, heel: tilt, stride }
   }
   return { root, heading, speed, pace, sprint, drive, bank, bob, swing, foot }
 }
