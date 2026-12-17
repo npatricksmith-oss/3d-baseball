@@ -13,16 +13,21 @@ bool FBbLineupTest::RunTest(const FString&)
 	for (uint16 Agent : {0x81, 0x103}) // visiting pitcher, home batting slot three
 	{
 		FBbPlay Before, After;
-		TestTrue(TEXT("Exhibitions match by slot"), After.MatchesPlayer(Agent, nullptr));
+		TestTrue(TEXT("Two unknown identities match by slot"), After.MatchesPlayer(Agent, nullptr));
 		BbPlayer Starter{};
 		Starter.player_id = 17;
-		Before.Lineup.Add(Agent, Starter);
-		After.Lineup.Add(Agent, Starter);
-		const BbPlayer* Outgoing = Before.Lineup.Find(Agent);
+		Starter.batting_order = Agent & 0x80 ? 0 : Agent & 0xff;
+		Starter.bat_agent = Agent & 0x80 ? 0 : Agent;
+		Starter.field_agent = Agent & 0x80 ? Agent : MAX_uint16;
+		Before.Roster.Add(Starter);
+		After.Roster.Add(Starter);
+		const BbPlayer* Outgoing = Before.Player(Agent);
+		TestNotNull(TEXT("Resolve the original slot"), Outgoing);
+		if (!Outgoing) return false;
 		TestTrue(TEXT("Same player stays"), After.MatchesPlayer(Agent, Outgoing));
-		After.Lineup[Agent].player_id = 18;
+		After.Roster[0].player_id = 18;
 		FBbSim Sim;
-		Sim.ShowLineup(After);
+		Sim.UseRecorded(After.Roster, nullptr);
 		TestTrue(TEXT("Live figure uses replacement"), Sim.Player(Agent) && Sim.Player(Agent)->player_id == 18);
 		TestEqual(TEXT("Outgoing player stays in the previous pitch"), Outgoing->player_id, 17u);
 		TestFalse(TEXT("Replacement cannot take over a pose or cancel an exit"), After.MatchesPlayer(Agent, Outgoing));
@@ -58,11 +63,11 @@ bool FBbSim::Start(const FString& LibraryPath, uint64 Seed, BbLeague* League)
 	FnGameFree = reinterpret_cast<decltype(FnGameFree)>(Sym(TEXT("bb_game_free")));
 	FnInfo = reinterpret_cast<decltype(FnInfo)>(Sym(TEXT("bb_timeline_info")));
 	FnSample = reinterpret_cast<decltype(FnSample)>(Sym(TEXT("bb_timeline_sample")));
-	FnRoster = reinterpret_cast<decltype(FnRoster)>(Sym(TEXT("bb_game_roster")));
+	FnPlayer = reinterpret_cast<decltype(FnPlayer)>(Sym(TEXT("bb_game_player")));
 	// Optional: an older library without the box score still plays the game.
 	FnBoxScore = reinterpret_cast<decltype(FnBoxScore)>(Sym(TEXT("bb_game_box_score")));
 	FnPark = reinterpret_cast<decltype(FnPark)>(Sym(TEXT("bb_game_park")));
-	if (!FnPark || !FnRoster || !FnCreate || !FnAdvance || !FnBlobFree || !FnGameFree || !FnInfo || !FnSample)
+	if (!FnPark || !FnPlayer || !FnCreate || !FnAdvance || !FnBlobFree || !FnGameFree || !FnInfo || !FnSample)
 	{
 		UE_LOG(LogBbSim, Error, TEXT("The sim library at %s is missing part of the C ABI"), *LibraryPath);
 		return false;
@@ -79,6 +84,7 @@ bool FBbSim::Start(const FString& LibraryPath, uint64 Seed, BbLeague* League)
 	}
 	if (League)
 	{
+		FnPitchCount = reinterpret_cast<decltype(FnPitchCount)>(Sym(TEXT("bb_game_pitch_count")));
 		auto Take = reinterpret_cast<decltype(&bb_league_take_game)>(Sym(TEXT("bb_league_take_game")));
 		Game = Take ? Take(League) : nullptr;
 	}
@@ -92,46 +98,38 @@ bool FBbSim::Start(const FString& LibraryPath, uint64 Seed, BbLeague* League)
 		UE_LOG(LogBbSim, Error, TEXT("The sim gave no park"));
 		return false;
 	}
-	if (League)
-	{
-		FnPlayer = reinterpret_cast<decltype(FnPlayer)>(Sym(TEXT("bb_game_player")));
-		FnPitchCount = reinterpret_cast<decltype(FnPitchCount)>(Sym(TEXT("bb_game_pitch_count")));
-		if (!FnPlayer) return false;
-		ReadLeagueLineup(Players);
-	}
-	else
-	{
-		for (uint32 Side = 0; Side < 2; ++Side)
-		{
-			for (uint32 Slot = 0; Slot < 9; ++Slot)
-			{
-				BbPlayer P{};
-				if (FnRoster(Game, Side, Slot, &P) == 1)
-				{
-					Players.Add(P.bat_agent, P);
-					Players.Add(P.field_agent, P);
-				}
-			}
-		}
-	}
+	UseRecorded(ReadRoster(), nullptr);
 	return true;
 }
 
-void FBbSim::ReadLeagueLineup(TMap<uint16, BbPlayer>& Out) const
+// A substitute inherits a slot, not an identity. Look up the batting agents
+// directly: a pinch hitter or runner can still be on the bench list awaiting
+// a field assignment. His usual position may belong to somebody else.
+TArray<BbPlayer> FBbSim::ReadRoster() const
 {
-	// Query the two roles independently. A pinch hitter can be on the bench
-	// list with a batting slot but no place in the field yet. The DH is 10.
+	TArray<BbPlayer> Roster;
 	for (uint16 Side = 0; Side < 2; ++Side)
 	{
-		auto Read = [&](uint16 Slot)
+		bool bDH = false;
+		for (uint16 Order = 1; Order <= 9; ++Order)
 		{
-			const uint16 Agent = (Side << 8) | Slot;
-			BbPlayer P{};
-			if (FnPlayer(Game, Agent, &P) == 1) Out.Add(Agent, P);
-		};
-		for (uint16 I = 1; I <= 9; ++I) Read(I);
-		for (uint16 I = 1; I <= 10; ++I) Read(0x80 | I);
+			BbPlayer P{}, Fielder{};
+			if (FnPlayer(Game, (Side << 8) | Order, &P) != 1) return {};
+			bDH |= P.position == 10;
+			if (FnPlayer(Game, P.field_agent, &Fielder) != 1 || Fielder.player_id != P.player_id)
+			{
+				P.field_agent = MAX_uint16; // bats or runs only on this pitch
+			}
+			Roster.Add(P);
+		}
+		if (bDH)
+		{
+			BbPlayer Pitcher{};
+			if (FnPlayer(Game, (Side << 8) | 0x81, &Pitcher) != 1) return {};
+			Roster.Add(Pitcher);
+		}
 	}
+	return Roster;
 }
 
 FBbPlay FBbSim::Next()
@@ -141,9 +139,9 @@ FBbPlay FBbSim::Next()
 	if (Game && FnAdvance(Game, &Play.Blob, &Play.Len) == 1)
 	{
 		Play.bValid = FnInfo(Play.Blob, Play.Len, &Play.Info) == 1;
-		if (FnPlayer && Play.bValid)
+		if (Play.bValid)
 		{
-			ReadLeagueLineup(Play.Lineup);
+			Play.Roster = ReadRoster();
 			// The last out already points to the next half. The batter still identifies this pitch.
 			if (FnPitchCount) Play.PitchesAfter = FnPitchCount(Game, 1 - (Play.Info.batter >> 8));
 		}
@@ -261,28 +259,13 @@ FBbPlay FBbSim::LoadRecorded(const TArray<uint8>& Bytes, FString& Why) const
 	return Play;
 }
 
-TArray<BbPlayer> FBbSim::AllPlayers() const
-{
-	TArray<BbPlayer> Out;
-	for (const TPair<uint16, BbPlayer>& Pair : Players)
-	{
-		// Each player is in the map under both of his ids: keep the batting one.
-		if (Pair.Key == Pair.Value.bat_agent || (!Pair.Value.batting_order && Pair.Value.position == 1))
-		{
-			Out.Add(Pair.Value);
-		}
-	}
-	Out.Sort([](const BbPlayer& A, const BbPlayer& B) { return A.bat_agent < B.bat_agent; });
-	return Out;
-}
-
 void FBbSim::UseRecorded(const TArray<BbPlayer>& Roster, const BbPark* RecordedPark)
 {
 	Players.Reset();
 	for (const BbPlayer& P : Roster)
 	{
-		Players.Add(P.bat_agent, P);
-		Players.Add(P.field_agent, P);
+		if (P.batting_order) Players.Add(P.bat_agent, P);
+		if (P.field_agent != MAX_uint16) Players.Add(P.field_agent, P);
 	}
 	if (RecordedPark)
 	{

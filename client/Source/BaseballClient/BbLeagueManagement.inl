@@ -45,13 +45,7 @@ static BbLook::FBbClub LeagueUniform(const Obj& Team, int Side)
 		|| !(*Kit)->TryGetNumberField(TEXT("home"),Fabric) || Fabric>0xffffff)
 		return C;
 
-	C.Cut=Cut;
-	C.Cap.Color=C.Socks.Color=Color(Primary);
-	C.Bill.Color=Color(Accent);
-	const FLinearColor Home=Color(Fabric);
-	C.Jersey.Color=Side ? Home : C.Cap.Color;
-	C.Pants.Color=Side ? Home : Color(0xb5bac0);
-	C.Trim=Side ? C.Cap.Color : Home;
+	C.SetLeagueColors(Side,Cut,Color(Primary),Color(Accent),Color(Fabric));
 	return C;
 }
 
@@ -67,25 +61,22 @@ void FBbOffice::Watch()
 	auto* World=Host->GetWorld();
 	auto* PC=World->GetFirstPlayerController();
 	auto* Director=World->SpawnActorDeferred<ABbDirector>(ABbDirector::StaticClass(),FTransform::Identity);
-	FString Match=TEXT("LEAGUE    /    ")+Abbr(Club);
+	BbSavePlay::FLeague Match;
+	Match.File=Str(Options,"file");
+	Match.Season=Num(Data,"season");
+	Match.Day=Num(Data,"day");
 	for (auto G : Games)
-		if (InClub(G) && Flag(G,"final") && !Flag(G,"farm") && Num(G,"day")==Num(Data,"day"))
+		if (InClub(G) && Flag(G,"final") && !Flag(G,"farm") && Num(G,"day")==Match.Day)
 		{
-			Match=Abbr(Num(G,"away"))+TEXT("   @   ")+Abbr(Num(G,"home"))+TEXT("    /    DAY ")+Val(G,"day");
+			Match.Game=Num(G,"id");
 			for (int Side=0; Side<2; ++Side)
 			{
 				const int Id=Num(G,Side ? "home" : "away");
-				const Obj& Team=Teams[Id];
-				auto& C=Started->Uniforms.Sides[Side];
-				C=LeagueUniform(Team,Side);
-				if (auto* Hud=Cast<ABbHUD>(PC->GetHUD()))
-				{
-					Hud->LeagueAbbr[Side]=Abbr(Id);
-					Hud->LeagueName[Side]=Str(Team,"name");
-					Hud->LeaguePrimary[Side]=C.Cap.Color;
-					Hud->ClubColor[Side]=C.Bill.Color;
-				}
+				Match.Abbr[Side]=Abbr(Id);
+				Match.Name[Side]=Str(Teams[Id],"name");
+				Started->Uniforms.Sides[Side]=LeagueUniform(Teams[Id],Side);
 			}
+			break;
 		}
 	Director->SetLeagueGame(MoveTemp(Started),Match);
 	PC->bShowMouseCursor=false;

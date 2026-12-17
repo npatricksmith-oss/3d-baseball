@@ -181,6 +181,15 @@ namespace BbLook
 		/** League shirts carry their own pattern. The exhibition clubs keep the original art. */
 		FString Cut;
 		bool IsLeague() const { return !Cut.IsEmpty(); }
+		void SetLeagueColors(int32 Side, const FString& Pattern, FLinearColor Primary, FLinearColor Accent, FLinearColor Home)
+		{
+			Cut = Pattern;
+			Cap.Color = Socks.Color = Primary;
+			Bill.Color = Accent;
+			Jersey.Color = Side ? Home : Primary;
+			Pants.Color = Side ? Home : FLinearColor::FromSRGBColor(FColor(0xb5, 0xba, 0xc0));
+			Trim = Side ? Primary : Home;
+		}
 		FLinearColor Sleeve() const
 		{
 			if (Cut == TEXT("raglan")) return Jersey.Color == Cap.Color ? Bill.Color : Cap.Color;

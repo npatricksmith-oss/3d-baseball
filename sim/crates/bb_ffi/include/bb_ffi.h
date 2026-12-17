@@ -18,6 +18,8 @@ uint32_t bb_abi_version(void);
 
 /* B9 read-only snapshot. Call off the UI thread. Path is NUL-terminated UTF-8;
  * viewer is the zero-based scouting club and stays fixed while browsing.
+ * UINT16_MAX loads the saved choice (default 0). An explicit club is
+ * remembered on a management open and temporary on a read-only open.
  * All queries return UTF-8 JSON (schema 1, no trailing NUL), including on
  * failure {"error":...}. Release each result with bb_blob_free. Bad pointers
  * (NULL arguments) give NULL/0 and no blob. Serialize calls on each handle. */

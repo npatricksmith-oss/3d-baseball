@@ -107,6 +107,36 @@ namespace
 		return Out;
 	}
 
+	// Record only the club paints and lettering needed to reconstruct this side.
+	FString UniformText(const BbLook::FBbClub& Club, int32 Side)
+	{
+		auto Hex = [](FLinearColor Color) { return Color.ToFColorSRGB().ToHex().Left(6); };
+		return FString::Printf(TEXT("place=%s;name=%s;cut=%s;primary=%s;accent=%s;home=%s"),
+			*Plain(Club.Place), *Plain(Club.Name), *Plain(Club.Cut), *Hex(Club.Cap.Color),
+			*Hex(Club.Bill.Color), *Hex(Side ? Club.Jersey.Color : Club.Trim));
+	}
+
+	void ParseUniform(const FString& Text, int32 Side, BbLook::FBbClub& Club)
+	{
+		const auto Fields = ParseFields(Text);
+		auto ReadColor = [&Fields](const TCHAR* Key, FLinearColor& Out)
+		{
+			const FString Hex = Fields.FindRef(Key);
+			if (Hex.Len() != 6) return false;
+			for (TCHAR C : Hex) if (!FChar::IsHexDigit(C)) return false;
+			Out = FLinearColor::FromSRGBColor(FColor::FromHex(Hex));
+			return true;
+		};
+		FLinearColor Primary, Accent, Home;
+		const FString Cut = Fields.FindRef(TEXT("cut"));
+		if (Cut.IsEmpty() || !ReadColor(TEXT("primary"), Primary) || !ReadColor(TEXT("accent"), Accent)
+			|| !ReadColor(TEXT("home"), Home)) return;
+		Club.Place = Fields.FindRef(TEXT("place"));
+		Club.Name = Fields.FindRef(TEXT("name"));
+		Club.Chest = Side ? Club.Name : Club.Place;
+		Club.SetLeagueColors(Side, Cut, Primary, Accent, Home);
+	}
+
 	FString RunsList(const TArray<uint8>& Runs)
 	{
 		FString Out;
@@ -295,15 +325,51 @@ namespace BbSavePlay
 		return Arg;
 	}
 
+	FString FLeague::Match() const
+	{
+		return FString::Printf(TEXT("%s @ %s    /    SEASON %d    DAY %d"), *Abbr[0], *Abbr[1], Season, Day);
+	}
+
+	bool FContext::HasRoster(bool bTop) const
+	{
+		// Each batting slot once per side, plus one non-batting pitcher
+		// on each side with a DH. Only the batting side can await assignments.
+		uint32 Slots[2]{}, Fields[2]{};
+		for (const BbPlayer& P : Roster)
+		{
+			if (P.side > 1 || P.batting_order > 9 || P.position < 1 || P.position > 10 ||
+				(P.batting_order == 0 && P.position != 1) || P.bat_agent != ((P.side << 8) | P.batting_order)) return false;
+			const uint32 Slot = 1u << P.batting_order;
+			if (Slots[P.side] & Slot) return false;
+			Slots[P.side] |= Slot;
+			if (P.field_agent == MAX_uint16 && P.batting_order && P.position != 10) continue;
+			const uint32 Field = 1u << P.position;
+			if (P.field_agent != ((P.side << 8) | 0x80 | P.position) || (Fields[P.side] & Field)) return false;
+			Fields[P.side] |= Field;
+		}
+		for (int Side = 0; Side < 2; ++Side)
+		{
+			const bool DH = (Fields[Side] & (1u << 10)) != 0;
+			if (Slots[Side] != (DH ? 0x3ffu : 0x3feu)) return false;
+		}
+		// Positions 1 through 9, excluding the DH. The home team fields the top half.
+		constexpr uint32 Defense = 0x3feu;
+		return (Fields[bTop ? 1 : 0] & Defense) == Defense;
+	}
+
 	FString WriteTo(const FString& Dir, const FWhat& What, const FContext& Context, const FString& Comment, const uint8* TimelineBlob, size_t TimelineLen)
 	{
-		if (!TimelineBlob || TimelineLen == 0)
+		const FLeague& League = What.League;
+		const bool bHasRoster = Context.HasRoster(What.bTop);
+		if (!TimelineBlob || TimelineLen == 0 || (League.IsSet() && (!bHasRoster || !Context.bHasPark)))
 		{
 			return FString();
 		}
 		const FDateTime Now = FDateTime::Now();
 		IFileManager::Get().MakeDirectory(*Dir, true);
-		const FString Stem = FString::Printf(TEXT("seed%llu-play%u-%s"), What.Seed, What.Play, *Now.ToString(TEXT("%Y%m%d-%H%M%S")));
+		const FString Source = League.IsSet() ? FString::Printf(TEXT("league-day%d-game%d"), League.Day, League.Game)
+			: FString::Printf(TEXT("seed%llu"), What.Seed);
+		const FString Stem = FString::Printf(TEXT("%s-play%u-%s"), *Source, What.Play, *Now.ToString(TEXT("%Y%m%d-%H%M%S")));
 		FString Base = Stem;
 		for (int32 Suffix = 2; IFileManager::Get().FileExists(*FPaths::Combine(Dir, Base + TEXT(".toml"))) || IFileManager::Get().FileExists(*FPaths::Combine(Dir, Base + TEXT(".timeline"))); ++Suffix)
 		{
@@ -323,14 +389,14 @@ namespace BbSavePlay
 		{
 			SeeArg = TEXT("\"") + SeeArg + TEXT("\"");
 		}
+		const FString SeedLine = League.IsSet() ? FString() : FString::Printf(TEXT("seed = %llu\n"), What.Seed);
 		// TOML. The comment is a multi-line basic string: backslashes and quotes escaped.
 		FString Body = Comment.Replace(TEXT("\r"), TEXT(""));
 		Body = Body.Replace(TEXT("\\"), TEXT("\\\\")).Replace(TEXT("\""), TEXT("\\\""));
 		FString Text = FString::Printf(
 			TEXT("# A play saved from the instant replay (client BbSavePlay).\n")
 			TEXT("# See it again: client/run.sh -BbSavedPlay=%s\n")
-			TEXT("seed = %llu\n")
-			TEXT("play = %u\n")
+			TEXT("%splay = %u\n")
 			TEXT("commit = \"%s\"\n")
 			TEXT("timeline = \"%s\"\n")
 			TEXT("timeline_md5 = \"%s\"\n")
@@ -340,8 +406,25 @@ namespace BbSavePlay
 			TEXT("outs = %u\n")
 			TEXT("count = \"%u-%u\"\n")
 			TEXT("score = \"away %u, home %u\"\n"),
-			*SeeArg, What.Seed, What.Play, *Commit, *TimelineName, *FMD5::HashBytes(TimelineBlob, TimelineLen), What.Inning, What.bTop ? TEXT("top") : TEXT("bottom"),
+			*SeeArg, *SeedLine, What.Play, *Commit, *TimelineName, *FMD5::HashBytes(TimelineBlob, TimelineLen), What.Inning, What.bTop ? TEXT("top") : TEXT("bottom"),
 			What.Outs, What.Balls, What.Strikes, What.AwayRuns, What.HomeRuns);
+		if (League.IsSet())
+		{
+			FString File = League.File.Replace(TEXT("\\"), TEXT("\\\\")).Replace(TEXT("\""), TEXT("\\\""));
+			File = File.Replace(TEXT("\n"), TEXT("\\n")).Replace(TEXT("\r"), TEXT("\\r")).Replace(TEXT("\t"), TEXT("\\t"));
+			Text += FString::Printf(TEXT("league = \"%s\"\nseason = %d\nday = %d\ngame_id = %d\n")
+				TEXT("away_abbr = \"%s\"\nhome_abbr = \"%s\"\naway_name = \"%s\"\nhome_name = \"%s\"\n"),
+				*File, League.Season, League.Day, League.Game, *Plain(League.Abbr[0]), *Plain(League.Abbr[1]),
+				*Plain(League.Name[0]), *Plain(League.Name[1]));
+			for (int32 Side = 0; Side < 2; ++Side)
+			{
+				const auto& Club = Context.Uniforms.Sides[Side];
+				if (Club.IsLeague())
+				{
+					Text += FString::Printf(TEXT("%s_uniform = \"%s\"\n"), Side ? TEXT("home") : TEXT("away"), *UniformText(Club, Side));
+				}
+			}
+		}
 		// What the viewer needs to show the play as it was seen (D9): the runners on, the
 		// board's line score and hits (before the pitch and after the play), the players and
 		// the park, all as the saving build had them.
@@ -357,7 +440,7 @@ namespace BbSavePlay
 		{
 			Text += FString::Printf(TEXT("board_after = \"%s\"\n"), *BoardText(What.BoardAfter));
 		}
-		if (Context.HasRoster())
+		if (bHasRoster)
 		{
 			Text += TEXT("# The players as this play was seen: key = side and batting order.\n");
 			for (const BbPlayer& P : Context.Roster)
@@ -383,10 +466,11 @@ namespace BbSavePlay
 		return WriteTo(Folder(), What, Context, Comment, TimelineBlob, TimelineLen);
 	}
 
-	FContext ContextOf(const FBbSim& Sim)
+	FContext ContextOf(const FBbSim& Sim, const FBbPlay& Play)
 	{
 		FContext C;
-		C.Roster = Sim.AllPlayers();
+		C.Roster = Play.Roster;
+		C.Uniforms = Sim.Uniforms;
 		C.bHasPark = true;
 		C.Park = Sim.Park();
 		return C;
@@ -463,7 +547,21 @@ namespace BbSavePlay
 				}
 				continue;
 			}
-			if (Key == TEXT("seed"))
+			FLeague& League = Out.What.League;
+			if (Key == TEXT("league")) League.File = ParseStringValue(Val);
+			else if (Key == TEXT("season")) League.Season = FCString::Atoi(*Val);
+			else if (Key == TEXT("day")) League.Day = FCString::Atoi(*Val);
+			else if (Key == TEXT("game_id")) League.Game = FCString::Atoi(*Val);
+			else if (Key == TEXT("away_abbr")) League.Abbr[0] = ParseStringValue(Val);
+			else if (Key == TEXT("home_abbr")) League.Abbr[1] = ParseStringValue(Val);
+			else if (Key == TEXT("away_name")) League.Name[0] = ParseStringValue(Val);
+			else if (Key == TEXT("home_name")) League.Name[1] = ParseStringValue(Val);
+			else if (Key == TEXT("away_uniform") || Key == TEXT("home_uniform"))
+			{
+				const int32 Side = Key == TEXT("home_uniform") ? 1 : 0;
+				ParseUniform(ParseStringValue(Val), Side, Out.Context.Uniforms.Sides[Side]);
+			}
+			else if (Key == TEXT("seed"))
 			{
 				Out.What.Seed = FCString::Strtoui64(*Val, nullptr, 10);
 				Out.bHasSeed = true;
@@ -553,7 +651,7 @@ namespace BbSavePlay
 			{
 				Out.Context.bHasPark = ParsePark(ParseStringValue(Val), Out.Context.Park);
 			}
-			else if ((Key.StartsWith(TEXT("away_")) || Key.StartsWith(TEXT("home_"))) && Key.Len() == 6 && FChar::IsDigit(Key[5]) && Key[5] != TEXT('0'))
+			else if ((Key.StartsWith(TEXT("away_")) || Key.StartsWith(TEXT("home_"))) && Key.Len() == 6 && FChar::IsDigit(Key[5]))
 			{
 				BbPlayer P;
 				if (ParsePlayer(ParseStringValue(Val), Key.StartsWith(TEXT("home_")) ? 1u : 0u, (uint32)(Key[5] - TEXT('0')), P))
@@ -590,10 +688,21 @@ namespace BbSavePlay
 			return;
 		}
 		Out.bRead = true;
-		if (!Out.Meta.bHasSeed || !Out.Meta.bHasPlay)
+		const FLeague& League = Out.Meta.What.League;
+		if (League.IsSet() && (League.Season <= 0 || League.Day <= 0 || League.Game <= 0 ||
+			League.Abbr[0].IsEmpty() || League.Abbr[1].IsEmpty() || League.Name[0].IsEmpty() ||
+			League.Name[1].IsEmpty() || !Out.Meta.Context.HasRoster(Out.Meta.What.bTop) || !Out.Meta.Context.bHasPark))
+		{
+			Out.ErrTitle = TEXT("SAVED LEAGUE PLAY INCOMPLETE");
+			Out.ErrBody = TEXT("The recording is missing its game details, players or park.");
+			UE_LOG(LogTemp, Error, TEXT("BB_SAVED_PLAY %s: %s"), *Out.ErrTitle, *Out.TomlPath);
+			return;
+		}
+		const bool MissingSource = !Out.Meta.bHasSeed && !League.IsSet();
+		if (MissingSource || !Out.Meta.bHasPlay)
 		{
 			Out.ErrTitle = TEXT("SAVED PLAY INCOMPLETE");
-			Out.ErrBody = FString::Printf(TEXT("%s has no %s.\nNot re-simulated."), *Out.TomlPath, !Out.Meta.bHasSeed ? TEXT("seed") : TEXT("play number"));
+			Out.ErrBody = FString::Printf(TEXT("%s has no %s.\nNot re-simulated."), *Out.TomlPath, MissingSource ? TEXT("seed or league") : TEXT("play number"));
 			UE_LOG(LogTemp, Error, TEXT("BB_SAVED_PLAY %s lacks seed or play"), *Out.TomlPath);
 			return;
 		}
@@ -657,11 +766,19 @@ namespace BbSavePlay
 			Fail(TEXT("TIMELINE IS ANOTHER PLAY"), FString::Printf(TEXT("%s is play %u, but this save is play %u.\nNot re-simulated."), *M.TimelinePath, Got, M.What.Play));
 			return;
 		}
+		// The summary's top flag can already name the next half on the third out.
+		if (M.What.League.IsSet() && M.What.bTop != ((Loaded.Info.batter >> 8) == 0))
+		{
+			Sim.Release(Loaded);
+			Fail(TEXT("SAVED LEAGUE PLAY INCOMPLETE"), TEXT("The recorded half does not match the team at bat."));
+			return;
+		}
 		// The names, numbers, hands and park as the save's build had them. An older save has
 		// none: the viewer's own are used, and the screen says so.
 		TArray<FString> FromBuild;
-		if (M.Context.HasRoster())
+		if (M.Context.HasRoster(M.What.bTop))
 		{
+			if (M.What.League.IsSet()) Sim.Uniforms = M.Context.Uniforms;
 			Sim.UseRecorded(M.Context.Roster, M.Context.bHasPark ? &M.Context.Park : nullptr);
 		}
 		else

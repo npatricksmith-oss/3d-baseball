@@ -36,7 +36,7 @@ void FBbBugInfo::SetMatchup(const FBbPlay& Play, const BbBoxScore& Box, bool bRe
 {
 	const uint16 Agent = Play.Info.batter;
 	const int32 Fielding = bTop ? 1 : 0;
-	const BbPlayer* P = Play.Lineup.Find((Fielding << 8) | 0x81);
+	const BbPlayer* P = Play.Player((Fielding << 8) | 0x81);
 	const int32 NP = Box.n_pitchers[Fielding];
 	const BbPitchLine* Last = NP ? &Box.pitchers[Fielding][NP - 1] : nullptr;
 	if (P || Last)
@@ -60,7 +60,7 @@ void FBbBugInfo::SetMatchup(const FBbPlay& Play, const BbBoxScore& Box, bool bRe
 		}
 	}
 
-	const BbPlayer* B = Play.Lineup.Find(Agent);
+	const BbPlayer* B = Play.Player(Agent);
 	const BbBoxTeam& Batting = Box.teams[1 - Fielding];
 	// Substitutes share a slot. Uniform numbers are unique within the club.
 	for (int32 I = Batting.n_lines - 1; I >= 0; --I)
@@ -97,7 +97,9 @@ bool FBbLateRelieverTest::RunTest(const FString&)
 	BbPitchLine& Eighth = Box.pitchers[1][BB_BOX_MAX_PITCHERS - 1];
 	Eighth.number = 18;
 	Eighth.pitches = 12;
-	Play.Lineup.Add(0x181, BbPlayer{}).number = 35;
+	BbPlayer& Pitcher = Play.Roster.AddDefaulted_GetRef();
+	Pitcher.field_agent = 0x181;
+	Pitcher.number = 35;
 	for (int32 N : {23, 24, 25, 23}) // replay the first pitch too
 	{
 		Play.PitchesAfter = N;
@@ -113,7 +115,7 @@ bool FBbLateRelieverTest::RunTest(const FString&)
 	TestEqual(TEXT("Unknown count hidden before delivery"), Bug.Pitches, -1);
 	Bug.SetMatchup(Play, Box, true, true);
 	TestEqual(TEXT("Unknown count hidden after delivery"), Bug.Pitches, -1);
-	Play.Lineup[0x181].number = Eighth.number;
+	Pitcher.number = Eighth.number;
 	Bug.SetMatchup(Play, Box, true, false);
 	TestEqual(TEXT("Eighth pitcher still has a usable line"), Bug.Pitches, 13);
 	return true;
@@ -128,7 +130,8 @@ bool FBbMissingBatterTest::RunTest(const FString&)
 	Bug.BatterToday = TEXT("1-2, HR");
 	FBbPlay Play;
 	Play.Info.batter = 9;
-	BbPlayer& B = Play.Lineup.Add(9, BbPlayer{});
+	BbPlayer& B = Play.Roster.AddDefaulted_GetRef();
+	B.bat_agent = B.batting_order = 9;
 	B.position = 6;
 	B.number = 24;
 	BbBoxScore Box{};
@@ -150,7 +153,8 @@ bool FBbPinchHitterTest::RunTest(const FString&)
 	FBbPlay Play;
 	Play.Info.batter = 3;
 	Play.bNewBatter = true;
-	BbPlayer& B = Play.Lineup.Add(3, BbPlayer{});
+	BbPlayer& B = Play.Roster.AddDefaulted_GetRef();
+	B.bat_agent = B.batting_order = 3;
 	B.number = 33;
 	B.position = 2; // Molina's usual position on the bench
 	BbBoxScore Box{};
