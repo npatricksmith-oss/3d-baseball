@@ -93,14 +93,16 @@ namespace
 	using BbFence::WallThick;
 	// Behind the fence: the batter's eye either side of dead centre, and a bullpen in each
 	// alley, by the fence's bearing from home (degrees from centre field).
-	const double EyeHalfDeg = 8.0, EyeHigh = 11.0, EyeBack = 1.5;
+	const double EyeHalfDeg = 8.0;
+	using BbFence::EyeHigh;
+	using BbFence::EyeBack;
 	const double PenFromDeg = EyeHalfDeg, PenToDeg = 22.0;
 	using BbFence::PenDeep;                   // from the fence back to the pen's own wall
 	const double PenLane[2] = { 2.0, 5.0 };   // the two mounds, this far behind the fence
 	const double PenPitch = 60.5 * FT, PenMoundR = 2.2, PenPlateR = 1.6;
 	// Foul poles and their screens.
-	const double PoleHigh = 12.0, PoleScreen = 0.8;
-	using BbFence::PoleScreenBottom;
+	const double PoleScreen = 0.8;
+	using BbFence::PoleHigh;
 
 	// The distance figures on the fence.
 	const double MarkW = 2.4, MarkH = 1.3, MarkZ = 1.2;
@@ -894,13 +896,17 @@ void ABbPark::BuildFurniture()
 		const int32 W = I == 0 ? FenceFirst : FenceLast;
 		const FVector2D From(D.wall[W].from[0], D.wall[W].from[1]), To(D.wall[(W + 1) % D.n_wall].from[0], D.wall[(W + 1) % D.n_wall].from[1]);
 		const FVector2D Fair = (I == 0 ? To - From : From - To).GetSafeNormal();
-		const double Z0 = PoleScreenBottom(D.wall[W]), Z1 = PoleHigh - 0.1;
+		const double Z0 = BbFence::FenceTop(D, D.wall[W], P.X, P.Y) + BbFence::ScreenGap, Z1 = BbFence::ScreenTop;
+		if (!(Z0 < Z1))
+		{
+			continue;
+		}
 		const FVector2D Edge = P + Fair * PoleScreen;
 		Inst(Cylinder, ToUE(Edge.X, Edge.Y, (Z0 + Z1) * 0.5), FVector(0.07, 0.07, Z1 - Z0), BbLook::FoulPole);
-		for (double Z = Z0; Z <= Z1 + 0.01; Z += (Z1 - Z0) / 12.0)
+		BbFence::PoleScreenBars(Z0, [&](double Z)
 		{
 			Panel(P, Edge, 0.05, Z - 0.025, Z + 0.025, BbLook::FoulPole);
-		}
+		});
 	}
 }
 
@@ -911,6 +917,12 @@ void ABbPark::BuildWalls()
 	const BbPark& D = Ground->Desc;
 	const int32 N = D.n_wall;
 	const double Half = WallThick * 0.5;
+	const auto& H = D.info.fence_heights_m;
+	const bool bSloped = H[0] != H[1] || H[1] != H[2];
+	if (bSloped)
+	{
+		BuildSlopedFence();
+	}
 	for (int32 I = 0; I < N; ++I)
 	{
 		const BbWallPiece& P = D.wall[I];
@@ -925,7 +937,8 @@ void ABbPark::BuildWalls()
 		if (P.kind == 0)
 		{
 			// The outfield wall: padding, and along its top the line a home run clears.
-			const double CapH = 0.12, CapW = WallThick + 0.04;
+			if (bSloped) continue;
+			const double CapH = BbFence::CapHeight, CapW = WallThick + 0.04;
 			Panel(Am, Bm, WallThick, 0.0, P.top_m - CapH, BbLook::WallPad);
 			Panel(A + Out * (CapW * 0.5), B + Out * (CapW * 0.5), CapW, P.top_m - CapH, P.top_m, BbLook::WallCap);
 		}
@@ -1303,6 +1316,44 @@ struct FBbSolid
 	}
 };
 
+void ABbPark::BuildSlopedFence()
+{
+	const BbPark& D = Ground->Desc;
+	FBbSolid Pad, Cap;
+	for (uint32 I = 0; I < D.n_wall; ++I)
+	{
+		const BbWallPiece& P = D.wall[I];
+		if (P.kind != 0) continue;
+		const BbWallPiece& Next = D.wall[(I + 1) % D.n_wall];
+		const bool bFirst = D.wall[(I + D.n_wall - 1) % D.n_wall].kind != 0;
+		BbFence::FenceSpans(D, P, Next, [&](BbFence::Vertex A, BbFence::Vertex B)
+		{
+			// Extrude away from home so front and back have the same bearing
+			// and adjoining chords share their corners, including at the cap.
+			const FVector L(A.X, A.Y, 0), R(B.X, B.Y, 0);
+			const FVector Along = (R - L).GetSafeNormal(), Out(-Along.Y, Along.X, 0);
+			const FVector Up = FVector::UpVector;
+			const FVector DL = L.GetSafeNormal(), DR = R.GetSafeNormal();
+			auto Strip = [&](FBbSolid& Mesh, FVector BaseL, FVector BaseR, FVector TopL, FVector TopR, double Depth)
+			{
+				const FVector BackL = DL * Depth, BackR = DR * Depth;
+				Mesh.Quad(BaseL, BaseR, TopL, TopR, -Out);
+				Mesh.Quad(BaseL + BackL, BaseR + BackR, TopL + BackL, TopR + BackR, Out);
+				if (bFirst && A.X == P.from[0]) Mesh.Quad(BaseL, BaseL + BackL, TopL, TopL + BackL, -Along);
+				if (Next.kind != 0 && B.X == Next.from[0]) Mesh.Quad(BaseR, BaseR + BackR, TopR, TopR + BackR, Along);
+			};
+			const FVector TL = L + Up * A.Top, TR = R + Up * B.Top;
+			const FVector Rim = Up * BbFence::CapHeight;
+			Strip(Pad, L, R, TL - Rim, TR - Rim, WallThick);
+			const double Width = WallThick + 0.04;
+			Strip(Cap, TL - Rim, TR - Rim, TL, TR, Width);
+			Cap.Quad(TL, TR, TL + DL * Width, TR + DR * Width, (TR - TL) ^ DL);
+		});
+	}
+	AddSolid(Pad, BbLook::WallPad);
+	AddSolid(Cap, BbLook::WallCap);
+}
+
 namespace
 {
 	// The seating bowl (park-visuals step 4). None of it is in the sim: the sim has the wall
@@ -1397,11 +1448,11 @@ namespace
 	}
 }
 
-double FBbGround::BeyondFence(double X, double Y) const
+BbFence::Landing FBbGround::BeyondFence(double X, double Y) const
 {
 	if (Inside(X, Y) >= 0.f)
 	{
-		return 0.0;
+		return {0.0};
 	}
 	// The nearest piece of the fence, and how far out from it the point is.
 	const int32 N = Desc.n_wall;
@@ -1424,13 +1475,11 @@ double FBbGround::BeyondFence(double X, double Y) const
 	}
 	if (Piece < 0)
 	{
-		return LandZ;
+		return {LandZ};
 	}
 	if (Behind[Piece] == Eye)
 	{
-		// The batter's eye is a wall; whatever reaches its face below its top stops there
-		// (taken as solid for a few metres behind, so a fast ball cannot step through it).
-		return Out < EyeBack - 0.2 ? LandZ : Out < EyeBack + 4.0 ? EyeHigh : LandZ;
+		return BbFence::EyeLanding(Out, LandZ);
 	}
 	if (Behind[Piece] == Pen)
 	{
@@ -1440,14 +1489,14 @@ double FBbGround::BeyondFence(double X, double Y) const
 	const double In = Out - OutWalk;
 	if (In < 0.0)
 	{
-		return LandZ;
+		return {LandZ};
 	}
 	if (bLeft)
 	{
-		return In < BermRun ? BermFoot + (BermTop - BermFoot) * In / BermRun : In < BermRun + BermPath ? BermTop : LandZ;
+		return {In < BermRun ? BermFoot + (BermTop - BermFoot) * In / BermRun : In < BermRun + BermPath ? BermTop : LandZ};
 	}
 	const int32 Row = FMath::FloorToInt32(In / BenchRun);
-	return Row < BenchRows ? BenchFoot + Row * BenchRise : In < BenchRows * BenchRun + BenchWalk + RailThick ? BenchFoot + BenchRows * BenchRise : LandZ;
+	return {Row < BenchRows ? BenchFoot + Row * BenchRise : In < BenchRows * BenchRun + BenchWalk + RailThick ? BenchFoot + BenchRows * BenchRise : LandZ};
 }
 
 #if WITH_DEV_AUTOMATION_TESTS
@@ -1466,15 +1515,15 @@ bool FBbLocalFenceTest::RunTest(const FString&)
 	Park.wall[3] = {{40, 100}, 2.4f, 0, {}};
 	Park.wall[4] = {{100, 100}, 1.f, 2, {}};
 	Park.wall[5] = {{0, -10}, 1.f, 2, {}};
-	TestTrue(TEXT("Left screen clears the left fence"), FMath::IsNearlyEqual(PoleScreenBottom(Park.wall[0]), 9.1, 1e-6));
-	TestTrue(TEXT("Right screen clears the right fence"), FMath::IsNearlyEqual(PoleScreenBottom(Park.wall[3]), 3.0, 1e-6));
+	TestTrue(TEXT("Left screen clears the left fence"), FMath::IsNearlyEqual(BbFence::FenceTop(Park, Park.wall[0], -100, 100) + BbFence::ScreenGap, 9.1, 1e-6));
+	TestTrue(TEXT("Right screen clears the right fence"), FMath::IsNearlyEqual(BbFence::FenceTop(Park, Park.wall[3], 100, 100) + BbFence::ScreenGap, 3.0, 1e-6));
 
 	const FBbGround Ground(Park);
 	const double Back = 100.0 + PenDeep + WallThick * 0.5;
-	TestEqual(TEXT("First bullpen wall landing"), Ground.BeyondFence(17.5, Back), 4.0);
-	TestEqual(TEXT("Next bullpen wall landing"), Ground.BeyondFence(32.5, Back), 3.0);
-	TestEqual(TEXT("Grass inside the bullpen"), Ground.BeyondFence(32.5, 100.0 + PenDeep - 0.1), 0.0);
-	TestEqual(TEXT("Ground past the wall"), Ground.BeyondFence(32.5, Back + WallThick), LandZ);
+	TestEqual(TEXT("First bullpen wall landing"), Ground.BeyondFence(17.5, Back).Height, 4.0);
+	TestEqual(TEXT("Next bullpen wall landing"), Ground.BeyondFence(32.5, Back).Height, 3.0);
+	TestEqual(TEXT("Grass inside the bullpen"), Ground.BeyondFence(32.5, 100.0 + PenDeep - 0.1).Height, 0.0);
+	TestEqual(TEXT("Ground past the wall"), Ground.BeyondFence(32.5, Back + WallThick).Height, LandZ);
 	return true;
 }
 #endif

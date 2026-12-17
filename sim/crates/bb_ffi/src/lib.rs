@@ -886,7 +886,8 @@ pub const BB_PARK_FENCE_PIECES: usize = 64;
 pub struct BbWallPiece {
     /// Where the piece starts (sim frame, m).
     pub from: [f32; 2],
-    /// Height of its top above the field, m: 0 at a dugout's opening.
+    /// Height at the midpoint, m (0 at a dugout). For the full fence profile
+    /// interpolate BbParkInfo::fence_heights_m by bearing as in Field::fence_height_at.
     pub top_m: f32,
     /// 0 outfield fence, 1 backstop, 2 side wall (parallel to a foul line), 3 the stands
     /// closing in to a foul pole, 4 a dugout's opening in the side wall.
@@ -1807,6 +1808,27 @@ mod tests {
         for index in (0..bb_park_count()).chain([bb_game::park::REFERENCE]) {
             check_park(index);
         }
+    }
+
+    #[test]
+    fn boston_home_run_clears_the_local_fence_near_the_left_pole() {
+        use bb_physics::ground::{Field, WallContact, WallKind, wall_contact};
+        let field = bb_game::park::get(0).field;
+        let angle = (-43.65_f64).to_radians();
+        let ball = bb_physics::BallParams::default();
+        let mut state = bb_physics::BallState::default();
+        state.r.x = field.fence_at(angle) * angle.sin();
+        state.r.y = field.fence_at(angle) * angle.cos();
+        state.r.z = field.fence_height_at(angle) + ball.radius + 0.001;
+        let (contact, wall) = wall_contact(&field, state, &ball);
+        assert_eq!(wall.kind, WallKind::Fence);
+        assert!(wall.dist.abs() < 1e-8 && matches!(contact, WallContact::Out));
+        assert!(Field::fair_in_air(state.r.x, state.r.y, ball.radius));
+
+        let [left, centre, _] = park_info(0).fence_heights_m.map(f64::from);
+        let top = centre + (left - centre) * (43.65_f64 / 45.0).powi(2);
+        assert!((top - field.wall_top(&wall)).abs() < 1e-6);
+        assert!(state.r.z - ball.radius > top);
     }
 
     #[test]

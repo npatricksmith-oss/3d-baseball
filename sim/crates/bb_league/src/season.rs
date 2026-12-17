@@ -1096,6 +1096,40 @@ impl League {
 mod tests {
     use super::*;
 
+    #[test]
+    fn unnamed_denver_game_replays_with_local_weather_on_cedar_hollow() {
+        let mut league = League::new(11, 30, 162).unwrap();
+        let denver = 27;
+        let g = *league.schedule.games.iter().find(|g| g.home == denver).unwrap();
+        league.day = g.day;
+        let job = league.jobs(g.day, &[(g.game_id, g.away, g.home)], false)[0];
+        // Before named parks, the league supplied local conditions alone.
+        let weather = Conditions::seeded(league.seeds.season(1), denver, g.day);
+        let mut original = bb_game::game::Game::from_spec_weather(
+            league.seeds.game(1, g.game_id), false, &league.spec(&job), weather,
+        ).unwrap();
+        while original.step_pitch().is_some() {}
+        let result = original.finish();
+        assert!(result.complete);
+        league.merge(GameRecord {
+            game_id: g.game_id, day: g.day, away: g.away, home: denver, starters: job.starters,
+            playoff: false, weather: None, runs: result.runs, innings: result.innings,
+            digest: result.digest, log_bytes: result.log.len() as u32,
+        }, &result.log).unwrap();
+        let saved = league.games[0].weather.unwrap();
+        assert_eq!(saved.park_index, None);
+        assert_eq!(saved.elevation_ft, 5280);
+
+        let mut replay = league.replay_today(denver).unwrap();
+        assert_eq!(replay.weather(), weather);
+        assert_eq!(replay.park_index(), bb_game::park::REFERENCE);
+        let mut cedar = bb_game::park::get(bb_game::park::REFERENCE).field;
+        cedar.wet = weather.rain;
+        assert_eq!(*replay.field(), cedar);
+        while replay.step_pitch().is_some() {}
+        assert_eq!(replay.finish().digest, result.digest);
+    }
+
     /// A starter who pitched yesterday is skipped when the rotation is re-ranked (long test,
     /// 2026-12-15: starters started on back-to-back days after a trade or a re-ranking).
     #[test]

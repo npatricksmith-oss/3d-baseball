@@ -194,7 +194,7 @@ int32_t bb_game_box_score(const BbGame *g, uint32_t through_plays, BbBoxScore *o
  * curve is cut into chords whose ends are on it. Sim frame, metres. */
 typedef struct {
   float from[2];
-  float top_m;  /* height of the piece's top above the field; 0 at a dugout's opening */
+  float top_m;  /* midpoint height above the field; 0 at a dugout's opening */
   uint8_t kind; /* 0 outfield fence, 1 backstop, 2 side wall, 3 stands closing in to a pole, 4 dugout opening */
   uint8_t _pad[3];
 } BbWallPiece;
@@ -205,7 +205,9 @@ typedef struct {
   int16_t elevation_ft;
   char name[BB_NAME_LEN], scoreboard_name[16]; /* NUL-terminated ASCII */
   uint32_t wall_rgb, seat_rgb, accent_rgb; /* 0xRRGGBB, sRGB */
-  float fence_heights_m[3]; /* left pole, centre, right pole */
+  /* Left pole, centre, right pole. At bearing a degrees from centre, draw
+   * centre + (pole on that side - centre) * (a / 45)^2. */
+  float fence_heights_m[3];
 } BbParkInfo;
 /* Count excludes the reference park. Info accepts 0..count-1 or BB_PARK_REFERENCE.
  * Returns 1 on success, -1 for invalid index or null output. */
@@ -217,7 +219,7 @@ typedef struct {
   float bases[3][2];   /* first, second, third: the corner of the infield square each marks */
   float rubber_m;      /* front edge of the pitcher's rubber, from the rear point of home along +Y */
   float dirt_radius_m; /* outer grass line of the infield dirt: radius about the center of the pitcher's plate (OBR 2.01(a)) */
-  /* Heights: tallest outfield fence (draw each piece at top_m), the stands' wall in foul ground, the screen over the walls
+  /* Heights: tallest outfield fence (profile in info.fence_heights_m), the stands' wall in foul ground, the screen over the walls
    * behind home, a dugout's roof (a ball under it goes into the dugout). */
   float fence_height_m, foul_wall_height_m, backstop_height_m, dugout_roof_m;
   BbParkInfo info;
