@@ -21,6 +21,32 @@ Branch `claude/league-long-test`, from main after M6 bullpens (PR 29). Nathan's 
 
 No hang and no crash in 2 seasons, 2 off-seasons and part of a third. The biggest game log is 2.0 to 2.2 times the median (a 21-inning game in season 1), so no game was far slower than the rest by that measure. Individual game times are not recorded anywhere; log size is the stand-in.
 
+## Farm bullpen rerun (2026-12-16)
+
+**Both seasons passed.** All 3,600 farm sides finished with at least one unused pitcher. Across 57,515 outings in 6,730 games, one pitcher reached 120 (player 10946 in farm game 250753) and none went over. Both season-end saves passed `league verify` and `long_test` reported zero problems.
+
+| Regular season | Earlier season 1 | Rerun 1 | Earlier season 2 | Rerun 2 |
+|---|---:|---:|---:|---:|
+| Runs per team-game | 3.82 | 3.76 | 3.91 | 3.81 |
+| Home runs per team-game | 1.36 | 1.37 | 1.41 | 1.38 |
+
+Each season had 2,430 regular games (4,860 team-games). Both teams together averaged 7.51 runs and 2.73 home runs in season 1 (18,250 runs, 6,639 homers), then 7.63 and 2.76 in season 2 (18,536 and 6,713). Scoring is still low and home runs high against the comparison below. The two runs used different versions of main, so the differences cannot be attributed to the bullpen alone.
+
+| Check | Rerun 1 | Rerun 2 |
+|---|---:|---:|
+| Regular / playoff / farm games | 2,430 / 37 / 900 | 2,430 / 33 / 900 |
+| Most pitches in one outing, same order | 107 / 104 / 107 | 107 / 102 / 120 |
+| Farm sides with exactly one unused pitcher | 10 | 11 |
+| Farm sides with none left | 0 | 0 |
+
+Same seed and 45-day steps as above, four threads, all clubs computer-managed. At each season end run the checker above and `cargo run --release -p bb_league --example farm_outings -- <save.bbl>` from `sim/`. The latter compares each game's pitching lines with its own starting roster, including the bullpen. It checks every saved season. A later trade or call-up cannot change that count.
+
+An early rerun used every pitcher in a 19-inning game (150433). Holding back the last spare only for routine changes still left that club empty in games 150433 and 150448. The manager now lets spare starters work long relief and saves the last one for a vacant mound or a pitch limit. At 120 he checks before the next pitch even during an at-bat, subject to the minimum batters rule. A tired regular reliever still comes before any spare. The workload tradeoff remains worth watching. One reliever worked five consecutive days in season 1.
+
+**Second offseason and first 45 days of season 3.** The first pass exposed a reliever starting another inning at 113 pitches in farm game 350110. He owed three more batters and reached 125. The manager now replaces a reliever at 100 or more before he starts another inning. No reliever in either full season reached 100 (the high was 97), so this change could first apply in season 3. The replay started from the verified season 2 save. The reliever left at 113 in game 350110. The final save verified (digest `eb5f69a479be590a`). In the additional 607 regular and 225 farm games the highs were 106 and 120 pitches respectively. Across all 7,562 games no pitcher exceeded 120 and every side in all 2,025 farm games had at least one unused pitcher.
+
+`cd sim && cargo test --workspace --release` passed 863 tests with 0 failures and 5 ignored. The rest of this note records the earlier run.
+
 ## The league against MLB
 
 | | Season 1 | Season 2 | MLB 2024 (recalled, not rechecked) |
@@ -84,7 +110,7 @@ No reliever ever pitched on 5 days in a row. 114 appearances is more than MLB's 
 
 ## Open problems, ranked
 
-1. **Farm-league pitchers are worked to 134 to 170 pitches** (six outings in season 1, all in farm games; the big-league games top out at 107). Farm games do not seem to take their pitchers out, and these outings go into the same load record as big-league outings, so a pitcher who comes up carries a false load. Needs a look at how farm sides are built and managed.
+1. **Resolved in the rerun above.** Farm-league pitchers were worked to 134 to 170 pitches (six outings in season 1, all in farm games; the big-league games top out at 107). Farm games do not seem to take their pitchers out, and these outings go into the same load record as big-league outings, so a pitcher who comes up carries a false load. Needs a look at how farm sides are built and managed.
 2. **Scoring is 0.5 runs a team-game low (3.8 to 3.9 against 4.4)** with home runs 20 to 25% high (1.36 to 1.41 against 1.12), walks low (7.6 to 7.8% against 8.3) and doubles low. The M6 note already had runs 0.17 higher than before M6 without a cause. Probably a calibration job on the league's hitters, or plate discipline (TASKS has the open discipline note).
 3. **Relievers are overused at the top** (102 to 114 appearances for one man) while starters go too long (5.76 against 5.2 innings). The AI manager's choice of reliever and the starter hook want a second look (M6 policy and calibration).
 4. **Blown saves and holds are not in the league lines** (the saves are in the box scores; blown saves are not computed anywhere), so this report can't count blown saves.

@@ -122,7 +122,7 @@ fn main() {
                         shutouts += 1;
                     }
                 }
-                if st.pitches > 135 {
+                if st.pitches > bb_game::manager::EMERGENCY_PITCHES {
                     problems.push(format!("game {}: starter {} threw {} pitches", g.game_id, st.name, st.pitches));
                 }
             } else {
@@ -257,9 +257,10 @@ fn main() {
         let mut by_day: BTreeMap<u16, u32> = BTreeMap::new();
         for o in outs {
             *by_day.entry(o.day).or_default() += 1;
-            if o.pitches > 130 {
+            if u32::from(o.pitches) > bb_game::manager::EMERGENCY_PITCHES {
                 println!("    heavy outing: {} day {} {} pitches {}", l.people[id].player.full_name(), o.day, o.pitches, if bb_league::schedule::is_farm(o.game_id) { "(farm game)" } else if bb_league::schedule::is_playoff(o.game_id) { "(playoff)" } else { "(league)" });
                 heavy.push((*id, o.day, o.pitches));
+                problems.push(format!("{} threw {} pitches in one game (day {}, game {})", l.people[id].player.full_name(), o.pitches, o.day, o.game_id));
             }
         }
         two_games_one_day += by_day.values().filter(|c| **c > 1).count();
@@ -284,7 +285,7 @@ fn main() {
         }
     }
     println!("  relievers (RP) appearances ending a run of N days in a row: {}", run_hist.iter().map(|(k, c)| format!("{k}:{c}")).collect::<Vec<_>>().join(" "));
-    println!("  RPs who pitched 4+ days in a row at least once: {four_plus}; longest run {} days ({}); outings over 130 pitches {}; a pitcher in two games one day: {two_games_one_day}", max_run.0, l.people.get(&max_run.1).map_or("?".into(), |p| p.player.full_name()), heavy.len());
+    println!("  RPs who pitched 4+ days in a row at least once: {four_plus}; longest run {} days ({}); outings over 120 pitches {}; a pitcher in two games one day: {two_games_one_day}", max_run.0, l.people.get(&max_run.1).map_or("?".into(), |p| p.player.full_name()), heavy.len());
     if let (Some(mx), n) = (apps_per_season.iter().max(), apps_per_season.len()) {
         println!("  RP appearances in the season: mean {:.1}, max {mx} (MLB top relievers 70-80), {n} RPs used", apps_per_season.iter().sum::<u32>() as f64 / n as f64);
     }

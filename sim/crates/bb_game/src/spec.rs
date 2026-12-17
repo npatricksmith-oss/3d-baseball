@@ -62,6 +62,10 @@ pub enum PenRole {
     Middle,
     /// Several innings when the starter leaves early, and blowouts.
     Long,
+    /// A starting pitcher who is not starting today (league-spec §3.3). The manager never
+    /// plans around him; he comes in only when the rest of the pen is used up and the man on
+    /// the mound is due out in extras, at emergency fatigue or at 120 pitches.
+    Spare,
 }
 
 /// One side: its nine fielders by position (index = position − 1) and its designated hitter,

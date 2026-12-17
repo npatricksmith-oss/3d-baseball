@@ -11,11 +11,11 @@
 //!    field: a reliever into a pinch hitter's slot if the pitcher was batted for (no DH);
 //!    otherwise the pinch player stays in at that position, except that a bench catcher
 //!    catches.
-//! 2. Pull the pitcher (only between batters, and only when D17 allows) when:
+//! 2. Pull the pitcher (normally between batters, always subject to D17) when:
 //!    - **a starter** has thrown [`STARTER_PITCHES`] pitches, is past [`PULL_FATIGUE`], has
 //!      allowed [`STARTER_RUNS`] runs, or has faced [`STARTER_BATTERS`] batters (three times
 //!      through the order) once past [`TTO_PITCHES`] pitches;
-//!    - **a reliever** has finished an inning (a long man: [`LONG_PITCHES`] pitches or
+//!    - **a reliever** has finished an inning (a long man or spare starter: [`LONG_PITCHES`] pitches or
 //!      [`LONG_HALVES`] innings; a middle reliever goes a second inning before the eighth if
 //!      the first took [`SHORT_INNING_PITCHES`] pitches or fewer), is past [`RELIEF_FATIGUE`], or has allowed [`RELIEF_RUNS`]
 //!      runs in his outing.
@@ -23,9 +23,12 @@
 //!    protect a lead of 1–3 in the ninth or later (or a tie at home); a **setup** man in the
 //!    seventh and eighth with the side ahead by 0–3; the **long** man before the sixth;
 //!    otherwise a **middle** reliever. Each falls back to the next role; the closer pitches
-//!    outside his spot only in extra innings. Among one role the freshest arm goes first. A
+//!    outside his spot only in extra innings or an emergency. Among one role the freshest arm goes first. A
 //!    reliever who has pitched [`MAX_DAYS_IN_ROW`] days in a row, threw [`TIRED_YESTERDAY`]
 //!    pitches yesterday, or still carries [`MAX_CARRY`] of his stamina is not used.
+//!    In extras, at fatigue 1.2 or at 120 pitches, take any remaining reliever before a
+//!    spare starter. At 120 check even during an at-bat, before the next pitch.
+//!    A reliever at 100 pitches comes out before a new three-batter obligation.
 //! 4. Late defense: from the eighth with a lead of 1–3, at the start of the half, a bench
 //!    outfielder who covers clearly more ground replaces the weakest outfielder
 //!    ([`DEF_EDGE`]).
@@ -81,6 +84,10 @@ pub const TIRED_YESTERDAY: u16 = 30;
 pub const MAX_CARRY: f64 = 0.5;
 /// Past this fatigue the manager takes any reliever left, rested or not, in any role [E].
 pub const EMERGENCY_FATIGUE: f64 = 1.2;
+/// …or past this many pitches [E], whatever his stamina: a pitcher with a big effort budget
+/// would otherwise stay in far past the usual ceiling when the rested relievers are gone
+/// (long test 2, 2026-12-16: 360 pitches by one reliever on a thin farm pen).
+pub const EMERGENCY_PITCHES: u32 = 120;
 /// A pinch hitter's `BatSpeed` must beat the batter's by this much, m/s [E] (about one
 /// population σ).
 pub const PH_EDGE_MPS: f64 = 1.5;
@@ -164,7 +171,8 @@ fn pen(g: &Game, side: usize) -> Vec<(PlayerId, PenRole)> {
         .members
         .iter()
         .filter_map(|m| match m.job {
-            Job::Pen(r) if l.available.contains(&m.spec.who.player_id) && rested(&m.spec) => {
+            // A spare starter is not part of the pen the manager plans with.
+            Job::Pen(r) if r != PenRole::Spare && l.available.contains(&m.spec.who.player_id) && rested(&m.spec) => {
                 Some((m.spec.who.player_id, r))
             }
             _ => None,
@@ -215,14 +223,36 @@ pub fn choose_reliever(g: &Game, side: usize) -> Option<PlayerId> {
             }
         })
         .or_else(|| {
-            // Extra innings, or a pitcher past `EMERGENCY_FATIGUE`: anyone left in the pen,
-            // rested or not.
-            if inning >= 10 || g.staffs[side].arm.fatigue() >= EMERGENCY_FATIGUE {
-                let l = &g.st.lineups.as_ref().expect("lineups").sides[side];
-                g.staffs[side].members.iter().filter(|m| matches!(m.job, Job::Pen(_)) && l.available.contains(&m.spec.who.player_id)).map(|m| m.spec.who.player_id).next()
-            } else {
-                None
+            let staff = &g.staffs[side];
+            let l = &g.st.lineups.as_ref().expect("lineups").sides[side];
+            let w = staff.on_mound();
+            // Starting another inning renews a reliever's three-batter minimum.
+            // Leave room for those batters by changing him before he takes the mound.
+            let at_limit = w.pitches >= EMERGENCY_PITCHES
+                || (!w.starter && l.ob.reset_pending && w.pitches >= STARTER_PITCHES);
+            let emergency = staff.arm.fatigue() >= EMERGENCY_FATIGUE || at_limit;
+            if inning < 10 && !emergency {
+                return None;
             }
+            let remaining = staff.members.iter().filter(|m| {
+                matches!(m.job, Job::Pen(_)) && l.available.contains(&m.spec.who.player_id)
+            });
+            // Keep the last spare for the pitch limit, even if the current arm is tired.
+            // An open pitching position always needs filling.
+            let reserve_last = !at_limit && !l.open_positions().contains(&1)
+                && remaining.clone().take(2).count() == 1;
+            let key = |m: &crate::bench::Member| {
+                (m.job == Job::Pen(PenRole::Spare), m.spec.load.residual / m.spec.stamina.max(1.0))
+            };
+            remaining
+                .filter(|m| !reserve_last || m.job != Job::Pen(PenRole::Spare))
+                .min_by(|a, b| {
+                    let (ka, kb) = (key(a), key(b));
+                    ka.0.cmp(&kb.0)
+                        .then(ka.1.total_cmp(&kb.1))
+                        .then(a.spec.who.player_id.cmp(&b.spec.who.player_id))
+                })
+                .map(|m| m.spec.who.player_id)
         })
 }
 
@@ -237,7 +267,8 @@ pub fn should_pull(g: &Game, side: usize) -> bool {
             || w.runs >= STARTER_RUNS
             || (w.batters >= STARTER_BATTERS && w.pitches >= TTO_PITCHES)
     } else {
-        let long = staff.members[staff.arm.member].job == Job::Pen(PenRole::Long);
+        // In extras, one-inning turns would burn through the reserve rotation.
+        let long = matches!(staff.members[staff.arm.member].job, Job::Pen(PenRole::Long | PenRole::Spare));
         let inning_done = at_half_start(g) && w.halves >= 2;
         let done = if long {
             inning_done && (w.pitches >= LONG_PITCHES || w.halves > LONG_HALVES)
@@ -247,7 +278,7 @@ pub fn should_pull(g: &Game, side: usize) -> bool {
             let another = middle && w.halves == 2 && w.pitches <= SHORT_INNING_PITCHES && g.st.inning < 8;
             inning_done && !another
         };
-        done || f >= RELIEF_FATIGUE || w.runs >= RELIEF_RUNS
+        done || f >= RELIEF_FATIGUE || w.runs >= RELIEF_RUNS || w.pitches >= EMERGENCY_PITCHES
     }
 }
 
@@ -299,14 +330,18 @@ fn defense(g: &Game, side: usize, pa_start: bool) -> Vec<Sub> {
             }
         }
     }
-    if !pa_start {
-        return batch;
-    }
-    // 2–3. The pitcher.
-    if !new_pitcher && l.pitcher_removable() && should_pull(g, side) {
+    // 2–3. Only the emergency limit can interrupt a plate appearance.
+    if !new_pitcher
+        && (pa_start || g.staffs[side].on_mound().pitches >= EMERGENCY_PITCHES)
+        && l.pitcher_removable()
+        && should_pull(g, side)
+    {
         if let Some(r) = choose_reliever(g, side) {
             batch.push(Sub::PitchingChange { player: r });
         }
+    }
+    if !pa_start {
+        return batch;
     }
     // 4. Late defense in the outfield.
     let ld = lead(g, side);
@@ -413,4 +448,45 @@ fn offense(g: &Game, side: usize) -> Vec<Sub> {
         }
     }
     batch
+}
+
+#[test]
+fn emergency_pull_preserves_the_count_mid_at_bat() {
+    let mut g = Game::new(9, false);
+    g.st.balls = 2;
+    g.st.strikes = 1;
+    let side = 1 - g.st.half.batting();
+    g.st.lineups.as_mut().unwrap().sides[side].ob.met = true;
+    g.staffs[side].work.last_mut().unwrap().pitches = EMERGENCY_PITCHES - 1;
+    manage(&mut g);
+    assert_eq!(g.staffs[side].work.len(), 1);
+    g.staffs[side].work.last_mut().unwrap().pitches += 1;
+    manage(&mut g);
+    assert_eq!(g.staffs[side].work.len(), 2);
+    assert_eq!((g.st.balls, g.st.strikes), (2, 1));
+}
+
+#[test]
+fn extra_innings_keep_the_last_spare_for_an_emergency() {
+    let mut g = Game::new(9, false);
+    g.st.inning = 10;
+    let side = 1 - g.st.half.batting();
+    let spare = g.staffs[side].members.iter_mut()
+        .find(|m| matches!(m.job, Job::Pen(_))).unwrap();
+    spare.job = Job::Pen(PenRole::Spare);
+    let id = spare.spec.who.player_id;
+    g.st.lineups.as_mut().unwrap().sides[side].available = vec![id];
+    assert_eq!(choose_reliever(&g, side), None);
+    g.staffs[side].arm.effort = 1.5 * g.staffs[side].arm.stamina;
+    assert_eq!(choose_reliever(&g, side), None);
+    g.staffs[side].work.last_mut().unwrap().pitches = EMERGENCY_PITCHES;
+    assert_eq!(choose_reliever(&g, side), Some(id));
+
+    let w = g.staffs[side].work.last_mut().unwrap();
+    w.starter = false;
+    w.pitches = STARTER_PITCHES;
+    g.st.lineups.as_mut().unwrap().sides[side].ob.reset_pending = true;
+    g.staffs[side].arm.effort = 0.0;
+    g.st.inning = 9;
+    assert_eq!(choose_reliever(&g, side), Some(id));
 }
