@@ -66,7 +66,8 @@ for arg in "$@"; do
         -unattended -nosplash -NullRHI -NoSound -NoP4 -ExecCmds="Interchange.FeatureFlags.Import.FBX 0"
       test -s "$DST/BASE05.uasset" && test -s "$DST/Larks.uasset" && test -s "$DST/M_Larks.uasset" || exit 1
     fi
-    if [[ ( "$arg" == -BbBaseLineup || " $* " == *" -BbLeague"* ) && ( ! -s "$DST/M_Lineup.uasset" ||
+    if [[ ( "$arg" == -BbBaseLineup || " $* " == *" -BbLeague"* || " $* " == *" -BbSavedPlay="* ) &&
+          ( ! -s "$DST/M_Lineup.uasset" ||
           "$SRC/lineup_material.py" -nt "$DST/M_Lineup.uasset" ) ]]; then
       echo "BB_LAUNCH Preparing the player uniforms…"
       "$UE/Engine/Binaries/Linux/UnrealEditor" "$HERE/BaseballClient.uproject" \

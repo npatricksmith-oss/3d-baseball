@@ -1564,6 +1564,7 @@ int32 ABbDirector::RunSavedPlayCheck(uint64 Seed, bool bFileOnly, const FString&
 	}
 
 	// A league clip must dress both clubs without reopening the league.
+	for (bool bHasPalette : {true, false})
 	{
 		BbSavePlay::FWhat Clip = What;
 		auto& Match = Clip.League;
@@ -1581,7 +1582,8 @@ int32 ABbDirector::RunSavedPlayCheck(uint64 Seed, bool bFileOnly, const FString&
 			auto& Club = Clubs.Uniforms.Sides[Side];
 			Club.Place = Side ? TEXT("BOSTON") : TEXT("CHICAGO");
 			Club.Name = Side ? TEXT("LANTERNS") : TEXT("SMOKESTACKS");
-			Club.SetLeagueColors(Side, Side ? TEXT("raglan") : TEXT("yoke"), Primary, Accent, FLinearColor::White);
+			if (bHasPalette)
+				Club.SetLeagueColors(Side, Side ? TEXT("raglan") : TEXT("yoke"), Primary, Accent, FLinearColor::White);
 		}
 		const FString Path = BbSavePlay::WriteTo(TempDir, Clip, Clubs, Comment, Chosen.Blob, Chosen.Len);
 		BbSavePlay::FView V;
@@ -1589,12 +1591,16 @@ int32 ABbDirector::RunSavedPlayCheck(uint64 Seed, bool bFileOnly, const FString&
 		OpenFile(Path, V, Viewer);
 		if (Expect(V.bOk, TEXT("the league play did not open")))
 		{
-			const auto& Away = Viewer.Uniforms.Sides[0];
-			const auto& Home = Viewer.Uniforms.Sides[1];
-			Expect(Away.Chest == TEXT("CHICAGO") && Away.Cut == TEXT("yoke") && Away.Jersey.Color == Primary
-				&& Away.Bill.Color == Accent, TEXT("the recorded road uniform changed"));
-			Expect(Home.Chest == TEXT("LANTERNS") && Home.Cut == TEXT("raglan") && Home.Trim == Primary
-				&& Home.Jersey.Color == FLinearColor::White, TEXT("the recorded home uniform changed"));
+			for (int32 Side = 0; Side < 2; ++Side)
+			{
+				const auto& Saved = Clubs.Uniforms.Sides[Side];
+				const auto& Loaded = Viewer.Uniforms.Sides[Side];
+				Expect(Loaded.Place == Saved.Place && Loaded.Name == Saved.Name
+					&& Loaded.Chest == (Side ? Saved.Name : Saved.Place), TEXT("the recorded league lettering changed"));
+				Expect(Loaded.Cut == Saved.Cut && Loaded.Jersey.Color == Saved.Jersey.Color
+					&& Loaded.Bill.Color == Saved.Bill.Color && Loaded.Trim == Saved.Trim,
+					bHasPalette ? TEXT("the recorded league colours changed") : TEXT("the default colours changed"));
+			}
 		}
 		Viewer.Release(V.Play);
 	}

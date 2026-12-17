@@ -77,9 +77,10 @@ void FBbBugInfo::SetMatchup(const FBbPlay& Play, const BbBoxScore& Box, bool bRe
 	{
 		Batter = FString(UTF8_TO_TCHAR(B->family)).ToUpper();
 		BatterNumber = B->number;
-		// A missing line can be a returning starter beyond the box limit. Only a
-		// change in this batting slot confirms an introduction. A DH stays a DH.
-		BatterPosition = BbHud::PositionCode(Play.bNewBatter && B->position != 10 ? 11 : B->position);
+		// Beyond the box limit the roster still marks a pinch hitter awaiting a
+		// field assignment. Only the first pitch introduces him. A DH stays a DH.
+		const bool bPinchHitter = B->position != 10 && (Play.bNewBatter || B->field_agent == MAX_uint16);
+		BatterPosition = BbHud::PositionCode(bPinchHitter ? 11 : B->position);
 		BatterToday = Play.bNewBatter && !bKnown ? TEXT("first time up") : TEXT("");
 	}
 }
@@ -132,6 +133,7 @@ bool FBbMissingBatterTest::RunTest(const FString&)
 	Play.Info.batter = 9;
 	BbPlayer& B = Play.Roster.AddDefaulted_GetRef();
 	B.bat_agent = B.batting_order = 9;
+	B.field_agent = 0x86;
 	B.position = 6;
 	B.number = 24;
 	BbBoxScore Box{};
@@ -141,6 +143,22 @@ bool FBbMissingBatterTest::RunTest(const FString&)
 	TestTrue(TEXT("No made-up or stale stats"), Bug.BatterToday.IsEmpty());
 	Bug.SetMatchup(Play, Box, true, true);
 	TestTrue(TEXT("Still blank after the call"), Bug.BatterToday.IsEmpty());
+
+	B.number = 33;
+	B.position = 2;
+	B.field_agent = MAX_uint16;
+	Play.bNewBatter = true;
+	Bug.SetMatchup(Play, Box, false, false);
+	TestEqual(TEXT("Pinch hitter beyond the box limit"), Bug.BatterPosition, FString(TEXT("PH")));
+	Play.bNewBatter = false;
+	Bug.SetMatchup(Play, Box, false, false);
+	TestEqual(TEXT("Still pinch hitting on the next pitch"), Bug.BatterPosition, FString(TEXT("PH")));
+	TestTrue(TEXT("No repeat introduction"), Bug.BatterToday.IsEmpty());
+	Bug.SetMatchup(Play, Box, true, true);
+	TestEqual(TEXT("Still pinch hitting after the call"), Bug.BatterPosition, FString(TEXT("PH")));
+	B.position = 10;
+	Bug.SetMatchup(Play, Box, false, false);
+	TestEqual(TEXT("DH without a field assignment"), Bug.BatterPosition, FString(TEXT("DH")));
 	return true;
 }
 

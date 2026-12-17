@@ -121,7 +121,9 @@ Each club has its own combination of colours and details. The Skyliners wear pin
 
 The club list in [teams.rs](../sim/crates/bb_league/src/teams.rs) sets each club's main colour, accent, light home fabric (all in sRGB) and cut. The league sends these with the club's name, using its permanent ID so existing saves work. If an older sim library leaves out a uniform or supplies only part of it, the client keeps the club names and uses the default home or road colours for that side.
 
-A saved league play carries both clubs’ lettering, colours and shirt patterns. The viewer can dress the players even if the original league file is unavailable. The `-BbSavedPlayCheck` test reopens a league clip and checks both uniforms.
+A saved league play carries both clubs’ lettering even when the game uses default colours. When available, it also carries the colours and shirt patterns. The viewer can dress the players without the original league file. The `-BbSavedPlayCheck` test reopens clips with and without club colours and checks both uniforms.
+
+To check a first launch with only the BASE pitcher, run `client/run.sh -BbSavedPlay=<path-to-clip.toml> -BbBasePitcher` on a saved league play before starting a live league. The launcher prepares `M_Lineup` if needed. Check the pitcher's uniform and look for `BB_BASE05 ready` in the log.
 
 Each pitch keeps one roster for substitutions, replay and saved plays. Between pitches, the client checks who occupies each slot by player ID. When a pitcher changes mid-inning, the outgoing pitcher keeps his number, build and glove hand all the way to the dugout. The reliever enters separately and takes the mound in his own uniform.
 

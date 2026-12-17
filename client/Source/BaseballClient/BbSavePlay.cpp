@@ -110,15 +110,21 @@ namespace
 	// Record only the club paints and lettering needed to reconstruct this side.
 	FString UniformText(const BbLook::FBbClub& Club, int32 Side)
 	{
+		const FString Lettering = FString::Printf(TEXT("place=%s;name=%s"), *Plain(Club.Place), *Plain(Club.Name));
+		if (!Club.IsLeague()) return Lettering;
 		auto Hex = [](FLinearColor Color) { return Color.ToFColorSRGB().ToHex().Left(6); };
-		return FString::Printf(TEXT("place=%s;name=%s;cut=%s;primary=%s;accent=%s;home=%s"),
-			*Plain(Club.Place), *Plain(Club.Name), *Plain(Club.Cut), *Hex(Club.Cap.Color),
+		return Lettering + FString::Printf(TEXT(";cut=%s;primary=%s;accent=%s;home=%s"),
+			*Plain(Club.Cut), *Hex(Club.Cap.Color),
 			*Hex(Club.Bill.Color), *Hex(Side ? Club.Jersey.Color : Club.Trim));
 	}
 
 	void ParseUniform(const FString& Text, int32 Side, BbLook::FBbClub& Club)
 	{
 		const auto Fields = ParseFields(Text);
+		// Older league libraries supply lettering even when the colours are defaults.
+		if (const FString* Place = Fields.Find(TEXT("place"))) Club.Place = *Place;
+		if (const FString* Name = Fields.Find(TEXT("name"))) Club.Name = *Name;
+		Club.Chest = Side ? Club.Name : Club.Place;
 		auto ReadColor = [&Fields](const TCHAR* Key, FLinearColor& Out)
 		{
 			const FString Hex = Fields.FindRef(Key);
@@ -131,9 +137,6 @@ namespace
 		const FString Cut = Fields.FindRef(TEXT("cut"));
 		if (Cut.IsEmpty() || !ReadColor(TEXT("primary"), Primary) || !ReadColor(TEXT("accent"), Accent)
 			|| !ReadColor(TEXT("home"), Home)) return;
-		Club.Place = Fields.FindRef(TEXT("place"));
-		Club.Name = Fields.FindRef(TEXT("name"));
-		Club.Chest = Side ? Club.Name : Club.Place;
 		Club.SetLeagueColors(Side, Cut, Primary, Accent, Home);
 	}
 
@@ -419,10 +422,7 @@ namespace BbSavePlay
 			for (int32 Side = 0; Side < 2; ++Side)
 			{
 				const auto& Club = Context.Uniforms.Sides[Side];
-				if (Club.IsLeague())
-				{
-					Text += FString::Printf(TEXT("%s_uniform = \"%s\"\n"), Side ? TEXT("home") : TEXT("away"), *UniformText(Club, Side));
-				}
+				Text += FString::Printf(TEXT("%s_uniform = \"%s\"\n"), Side ? TEXT("home") : TEXT("away"), *UniformText(Club, Side));
 			}
 		}
 		// What the viewer needs to show the play as it was seen (D9): the runners on, the
