@@ -1,4 +1,5 @@
 import * as T from 'three'
+import { stands } from './stands.js'
 
 export function mesh(parent, shape, color, x = 0, y = 0, z = 0) {
   const obj = new T.Mesh(shape, new T.MeshLambertMaterial({ color }))
@@ -23,11 +24,18 @@ function turf(p) {
   }
   function stripe() {
     for (let i = -15; i < 25; i++) {
-      ctx.fillStyle = i % 2 ? '#477f43' : '#508948'
+      ctx.fillStyle = i % 2 ? '#407942' : '#518a49'
       ctx.fillRect(-100, i * 8, 200, 8)
     }
   }
   stripe()
+  // Mowing passes leave a second, lighter set of registration lines.
+  ctx.save()
+  ctx.translate(0, 23)
+  ctx.rotate(0.56)
+  ctx.globalAlpha = 0.36
+  stripe()
+  ctx.restore()
   const d = p.base / Math.SQRT2
   ctx.fillStyle = dirt
   ctx.beginPath()
@@ -112,7 +120,7 @@ export function park(parent, p) {
     const angle = (i * 2 * Math.PI) / trees.count
     const radius = 150 + 6 * Math.cos(i * 5)
     tree.position.set(radius * Math.sin(angle), radius * Math.cos(angle), 2)
-    tree.scale.set(8, 8, 8 + 5 * Math.sin(i * 7))
+    tree.scale.set(6, 6, 7 + 3 * Math.sin(i * 7))
     tree.updateMatrix()
     trees.setMatrixAt(i, tree.matrix)
     trees.setColorAt(i, new T.Color(i % 2 ? '#1c513e' : '#286347'))
@@ -124,6 +132,7 @@ export function park(parent, p) {
   ground.material.map.anisotropy = 4
   ground.material.aoMap = surfaceDetail()
   backstop(parent)
+  stands(parent, p)
   const poles = [p.fence[0], p.fence.at(-1)]
   const chalk = mesh(parent, markings(poles), '#fff9df')
   chalk.receiveShadow = true

@@ -226,3 +226,8 @@ A soft white glint makes the distant ball easier to see. The game camera
 cuts to foul territory for the final throw to a bag. Try play 9 to see
 the runner and receiver together. **Broadcast** remains the default, with
 the close views for studying individual movements.
+
+The new seating rows and crossed mowing lines give the moving camera
+fixed background landmarks. Spectators are a static, locally drawn
+texture on staggered rows. Soft shadows under the cleats fade as each
+foot rises. Park and base dimensions still come from the replay.

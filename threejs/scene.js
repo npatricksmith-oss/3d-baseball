@@ -2,6 +2,7 @@ import * as T from 'three'
 import { mesh, park } from './field.js'
 import { ballAt } from './tracks.js'
 import { framing, shotAt } from './camera.js'
+import { contactShadows } from './contact-shadow.js'
 import { distantPlayers } from './distance.js'
 import { fitToBase } from './motion.js'
 import { part } from './shapes.js'
@@ -27,6 +28,12 @@ export function createScene(canvas, data) {
   sun.shadow.normalBias = 0.007
   sun.shadow.bias = -0.00019
   sun.shadow.camera.far = 155
+  // Reuse a smaller depth target during reduced-resolution playback.
+  // Keep the full map allocated for a seek back to a detailed pose.
+  const detailShadow = sun.shadow
+  const motionShadow = detailShadow.clone()
+  motionShadow.mapSize.set(512, 512)
+  motionShadow.normalBias = 0.012
   const fill = new T.DirectionalLight(0xbcdcff, 1.05)
   fill.position.set(28, 26, -21)
   scene.add(sun, sun.target, fill)
@@ -94,7 +101,9 @@ export function createScene(canvas, data) {
   trail.frustumCulled = false
   world.add(trail)
   const rigs = new Map()
-  const distant = distantPlayers(world, Math.max(...data.plays.map((p) => p.actors.length)))
+  const count = Math.max(...data.plays.map((p) => p.actors.length))
+  const distant = distantPlayers(world, count)
+  const shadows = contactShadows(world, count)
   const frustum = new T.Frustum()
   const bounds = new T.Sphere(new T.Vector3(), 2.56)
   const projection = new T.Matrix4()
@@ -156,6 +165,7 @@ export function createScene(canvas, data) {
     glint.visible = shot.mode === 'chase' && trail.visible
     glint.scale.setScalar((6 * fovScale) / height)
     distant.begin()
+    shadows.begin()
     for (const move of rigs.values()) move(null)
     for (const actor of play.actors) {
       // The low lens occupies the catcher's space during the pitch.
@@ -169,6 +179,7 @@ export function createScene(canvas, data) {
       bounds.center.set(hip.x * pose.mirror, hip.z, -hip.y)
       if (!frustum.intersectsSphere(bounds)) continue
       for (const leg of pose.legs) fitToBase(leg, data.park.base)
+      shadows.draw(pose)
       // Below roughly a tenth of screen height the small details no
       // longer resolve. Batch these players, including distant runners.
       if (camera.position.distanceTo(bounds.center) * fovScale > 16.5) {
@@ -180,7 +191,9 @@ export function createScene(canvas, data) {
       rigs.get(key)(pose, t)
     }
     distant.end()
+    shadows.end()
     // Keep the shadow map concentrated around the action in close views.
+    sun.shadow = ratio < 0.9 ? motionShadow : detailShadow
     const radius =
       { duel: 15, field: 52, follow: 48, plate: 22, box: 6, chase: 34, base: 8 }[shot.mode] ?? 3.2
     Object.assign(sun.shadow.camera, { top: radius, right: radius, bottom: -radius, left: -radius })
