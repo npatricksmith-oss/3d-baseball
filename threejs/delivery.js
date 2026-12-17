@@ -9,7 +9,7 @@ const home = -Math.PI / 2
 export function delivery(play, actor, t, style, pose, weight) {
   const origin = poseAt(actor.track, 0).position
   const release = new V(...play.ball[0][1])
-  const hand = Math.sign(-release.x) || 1
+  const hand = actor.throwingSide ?? (Math.sign(-release.x) || 1)
   const at = (x, y, z) => point(origin, home, hand * x, y, z)
   const stretch = play.actors.some((a) => !a.fielding && a.id !== play.batter)
   const rocker = style.delivery === 'rocker' && !stretch

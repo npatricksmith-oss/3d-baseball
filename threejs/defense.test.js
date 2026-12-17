@@ -27,7 +27,11 @@ for (const play of plays) {
     'a left-handed pitcher keeps his glove and throws opposite on play ' +
       play.index,
     () => {
-      const pitcher = play.actors.find((a) => a.fielding && (a.id & 127) === 1)
+      // Exercise the release-based fallback on a reel without roster data.
+      const pitcher = {
+        ...play.actors.find((a) => a.fielding && (a.id & 127) === 1),
+        throwingSide: undefined,
+      }
       const releasing = (x) => ({
         ...play,
         ball: [

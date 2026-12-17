@@ -1,5 +1,9 @@
 //! Export a short reel from the same BBTL timelines consumed by the native client.
-use bb_game::{game::Game, timeline};
+use bb_game::{
+    game::{Game, PitchStep},
+    roster::Rosters,
+    timeline,
+};
 use bb_physics::ground::*;
 use bb_schema::{Vec3f, tl};
 use serde_json::{Value, json};
@@ -9,7 +13,7 @@ fn xyz(p: &Vec3f) -> [f32; 3] {
     [p.x(), p.y(), p.z()]
 }
 
-fn replay(play: tl::PlayTimeline<'_>) -> Value {
+fn replay(play: tl::PlayTimeline<'_>, step: &PitchStep, rosters: &Rosters) -> Value {
     let mut ball = vec![];
     for segment in play.ball().unwrap().segments().unwrap() {
         for k in segment.knots().unwrap() {
@@ -24,9 +28,48 @@ fn replay(play: tl::PlayTimeline<'_>) -> Value {
             .iter()
             .map(|k| (k.t(), xyz(k.p()), k.yaw()))
             .collect();
+        let id = actor.agent();
+        let side = rosters.player(id).map(|p| {
+            if p.throws == bb_observe::Hand::Left {
+                -1
+            } else {
+                1
+            }
+        });
         actors.push(
-            json!({"id": actor.agent(), "fielding": actor.agent() & 128 != 0, "track": track}),
+            json!({"id": id, "fielding": id & 128 != 0, "track": track, "throwingSide": side}),
         );
+    }
+    // The timeline's possession markers come from these same lists. Join
+    // base touches before rounding the simulation clock to timeline seconds.
+    let fly = step.rules_events.iter().any(|e| {
+        matches!(
+            e,
+            bb_rules::Event::RunnerOut {
+                kind: bb_rules::OutKind::FlyOut,
+                ..
+            }
+        )
+    });
+    let mut catches = vec![];
+    for (i, &(at, id)) in step.viz.secured.iter().enumerate() {
+        let next = step.viz.secured.get(i + 1).map_or(f64::INFINITY, |c| c.0);
+        let release = step
+            .viz
+            .released
+            .iter()
+            .find(|&&(t, by)| by == id && t >= at && t < next);
+        let base = step.facts.iter().find_map(|fact| match fact {
+            bb_rules::Input::BaseTouched {
+                t,
+                agent,
+                base,
+                holding_ball: true,
+            } if *agent == id && *t == at => Some(*base),
+            _ => None,
+        });
+        catches.push(json!({"id": id, "at": at as f32, "base": base,
+            "caughtInAir": i == 0 && fly, "throwAt": release.map(|r| r.0 as f32)}));
     }
     let mut bat = vec![];
     if let Some(samples) = play.bat().and_then(|b| b.samples()) {
@@ -38,7 +81,7 @@ fn replay(play: tl::PlayTimeline<'_>) -> Value {
     json!({
         "index": play.play_index(), "summary": play.summary(), "duration": play.duration_s(),
         "speed": play.telemetry().unwrap().release_speed_mps(),
-        "ball": ball, "actors": actors, "bat": bat, "batter": play.batter()
+        "catches": catches, "ball": ball, "actors": actors, "bat": bat, "batter": play.batter()
     })
 }
 
@@ -53,7 +96,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         let bytes = timeline::encode(&step, &game.st, &game.rosters);
         let play = flatbuffers::root::<tl::PlayTimeline>(&bytes)?;
         if play.telemetry().is_some_and(|t| t.pitch_call() == 6) {
-            plays.push(replay(play));
+            plays.push(replay(play, &step, &game.rosters));
             if plays.len() == 6 {
                 break;
             }

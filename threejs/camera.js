@@ -54,9 +54,10 @@ export function framing(play, t, shot, aspect, events) {
       .add(new V(-side * 1.29 + exit * 1.43, 1.27 + exit * 1.35, 0.11).multiplyScalar(fit))
     fov = 32
   } else if (mode === 'pitcher') {
-    target.copy(root(play.actors.find((a) => a.fielding && (a.id & 127) === 1))).setZ(1.07)
+    const pitcher = play.actors.find((a) => a.fielding && (a.id & 127) === 1)
+    target.copy(root(pitcher)).setZ(1.07)
     target.y -= 0.78
-    const arm = Math.sign(play.ball[0][1][0]) || -1
+    const arm = -pitcher.throwingSide || Math.sign(play.ball[0][1][0]) || -1
     position.copy(target).add(new V(3.72 * arm, -1.98, 0.36).multiplyScalar(fit))
   } else if (mode === 'fielder' && event) {
     const aim = angle(event.facing)

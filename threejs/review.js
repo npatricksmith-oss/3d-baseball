@@ -1,8 +1,7 @@
 import { fieldingEvents } from './events.js'
 import { setupStart, swingTiming } from './swing.js'
 
-// Only zero, contact and the end are simulation landmarks. The named
-// defensive moments below describe the visible gestures in this viewer.
+// Combine recorded play events with the animated setup and first step.
 export function review(play) {
   const timing = swingTiming(play)
   const events = timing ? fieldingEvents(play, timing.contact) : []

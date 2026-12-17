@@ -58,9 +58,9 @@ includes the exact contact frame, with 80 samples per replay second.
 | Contact | 0.44549 | Both batting gloves still hold the recorded handle. |
 | Last bat sample | 0.78135 | The bat ends and the arms begin to separate. |
 | First step | 0.91135 | The back foot has passed the front foot and lands. |
-| Pickup | 2.14129 | The second baseman lowers the glove with the bare hand close by. |
+| Pickup | 2.17882 | The second baseman lowers the glove with the bare hand close by. |
 | Throw | 3.07882 | The throwing hand reaches the recorded release point. |
-| Receive | 3.69571 | The first baseman stretches toward the throw with a foot on the bag. |
+| Receive | 3.67882 | The first baseman stretches toward the throw with a foot on the bag. |
 
 ## Three deliveries
 
@@ -80,11 +80,11 @@ The clip above predates the throwing-arm and final-catch fixes. Use the
 live viewer to check both plays at half speed.
 
 On **play 7, Jenkins**, right fielder Hunter Murphy
-tracks the fly, reaches up at 5.377 s, closes the glove, gathers near the
-chest and throws left-handed at 6.265 s. The cutoff man receives it at 7.724 s.
+tracks the fly, takes it at 5.415 s, closes the glove, gathers near the
+chest and throws left-handed at 6.265 s. The cutoff man receives it at 7.748 s.
 
-On **play 9, Mendoza**, the third baseman fields low at 1.932 s
-and throws at 2.447 s. The second baseman receives at 3.221 s, pivots
+On **play 9, Mendoza**, the third baseman fields low at 1.964 s
+and throws at 2.447 s. The second baseman receives at 3.247 s, pivots
 and relays at 3.947 s. Select the last **Receive** at 4.714 s and step
 forward to see the first baseman close his glove for the double play.
 The 2.06 m stretch is within his 2.1 m reach.
@@ -122,14 +122,19 @@ actor paths, bat, ball and collision. This client has no Unreal dependencies.
   for the bat. The first duplicate ball timestamp marks contact. The grips
   follow the handle until the final bat sample. Then the bat disappears.
   There is no recorded bat drop. Arms can stretch slightly to meet a grip.
-- Defensive cues are estimates. A run of ball samples at constant height
-  over a defender identifies a hold. The viewer looks backward for a point
-  the glove can reach and forward for the throw. A last-out catch can also
-  use a reachable final point and the recorded out description. Sacrifice
-  flies show **Catch**. The viewer infers a fielder’s throwing hand from
-  the side where the ball leaves his body. Without a recorded throw,
-  non-pitchers default to right-handed. The ball
-  sometimes moves to the player’s center in one sample. It can be hidden
+- The exporter reads each player’s throwing hand from the roster. It records
+  who secured the ball, when, whether it was caught in the air and which
+  base the defender touched with the ball on that tick. **Receive** goes to
+  whoever made the catch, including a pitcher covering first. The glove meets
+  the incoming ball before the held samples begin. **Throw** and **Relay**
+  use the first ball sample at or after the recorded release.
+- Older reels without those records use the ball and player tracks and the
+  scored result. Ordinary catches reach 1 m horizontally and up to 2.4 m
+  high. A receiver can reach 1.5 m standing or stretch up to 2.1 m from
+  the bag under [section 5.8](../docs/agent-models.md#58-first-base).
+  An inferred throwing hand applies throughout the play. Without a roster
+  hand or a release to measure, the viewer assumes a right-handed throw.
+- The ball sometimes moves to the player’s center in one sample. It can be hidden
   inside the body or briefly separate from the moving glove during a
   transfer. The viewer keeps the recorded positions.
 - Poses and camera cuts depend on the selected time. They require no

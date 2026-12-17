@@ -35,11 +35,12 @@ test('the final stretch requires both a recorded out and a reachable throw', () 
   assert.ok(pose.glove.close > 0.8)
   assert.ok(pose.arms[pose.gloveArm].hand.distanceTo(ballAt(p.ball, at)) < 1e-6)
 
-  const single = { ...p, summary: 'Single to third' }
+  const single = { ...p, catches: undefined, summary: 'Single to third' }
   const safe = review(single)
   assert.equal(safe.cues.at(-1).name, 'Reach')
   assert.equal(playerPose(single, actor, at, timing.contact, safe.events).glove.close, 0)
   const wide = structuredClone(p)
+  delete wide.catches
   wide.ball.at(-1)[1][1] += 0.2
   assert.equal(review(wide).cues.at(-1).name, 'Reach')
 })
@@ -55,7 +56,7 @@ test('the right fielder catches with his right glove and releases left-handed', 
 })
 
 test('a scoring sacrifice fly is a catch before the return throw', () => {
-  const p = { ...play(7), summary: 'Sacrifice fly to right, 1 run scores' }
+  const p = { ...play(7), catches: undefined, summary: 'Sacrifice fly to right, 1 run scores' }
   assert.deepEqual(review(p).cues.slice(-3).map((c) => c.name), ['Catch', 'Throw', 'Receive'])
 })
 
@@ -145,7 +146,123 @@ test('the sliding stop keeps a closed pocket on the low hold and rises once', ()
 
 test('a low line out and a sliding pickup have different review cues', () => {
   const p = play(33)
-  const liner = review({ ...p, summary: 'Line out to second' })
+  const liner = review({ ...p, catches: undefined, summary: 'Line out to second' })
   assert.equal(liner.cues.at(-1).name, 'Catch')
   assert.equal(review(p).cues.at(-1).name, 'Pickup')
+})
+
+test('a left-handed first baseman keeps his right glove throughout a 3-6-3', () => {
+  const p = structuredClone(play(9))
+  const [pickup, pivot, receive] = p.catches
+  const first = p.actors.find((a) => a.id === receive.id)
+  assert.equal(first.throwingSide, -1) // A non-throwing receiver in the original reel.
+  const third = p.actors.find((a) => a.id === pickup.id)
+  // Mirror the 5-4-3 pickup and feed across the diamond, keeping the
+  // original return throw and the left-handed receiver's roster entry.
+  const short = p.actors.find((a) => a.fielding && (a.id & 127) === 6)
+  short.track = p.actors.find((a) => a.id === pivot.id).track
+  const approach = third.track.filter(([t]) => t <= pickup.throwAt)
+  for (const [, pos] of approach) pos[0] *= -1
+  for (const [t, pos, velocity] of p.ball) {
+    if (t > pivot.at) break
+    pos[0] *= -1
+    velocity[0] *= -1
+  }
+  first.track = approach.concat(first.track.filter(([t]) => t > pivot.at))
+  pickup.id = first.id
+  pivot.id = short.id
+  const { timing, events } = review(p)
+  assert.deepEqual(events.map(role), [3, 6, 3])
+  for (const t of [0, pickup.at, events[0].throwAt, pivot.at, receive.at]) {
+    const pose = playerPose(p, first, t, timing.contact, events)
+    assert.equal(pose.gloveArm, 1)
+    if (t === receive.at || t === events[0].throwAt) {
+      const arm = t === receive.at ? 1 : 0
+      assert.ok(pose.arms[arm].hand.distanceTo(ballAt(p.ball, t)) < 1e-6)
+    }
+  }
+})
+
+test('a 3-1 groundout goes to the recorded pitcher even with another defender nearer', () => {
+  const p = structuredClone(play(13))
+  const first = p.actors.find((a) => a.id === p.catches[1].id)
+  const pitcher = p.actors.find((a) => a.fielding && (a.id & 127) === 1)
+  pitcher.track = first.track
+  // Leave a closer decoy on the bag and put the first baseman on the pickup.
+  const decoy = p.actors.find((a) => a.fielding && (a.id & 127) === 6)
+  const d = 27.432 / Math.SQRT2
+  decoy.track = [[0, [d, d, 0]], [5, [d, d, 0]]]
+  first.track = p.actors.find((a) => a.id === p.catches[0].id).track
+  p.catches[0].id = first.id
+  p.catches[1].id = pitcher.id
+  const at = p.catches[1].at
+  p.ball = p.ball.filter(([t]) => t <= at)
+  p.summary = ''
+  const { events, cues, timing } = review(p)
+  assert.deepEqual(events.map(role), [3, 1])
+  assert.equal(cues.at(-1).name, 'Receive')
+  assert.equal(events[1].base, 1)
+  assert.ok(playerPose(p, pitcher, at + 0.09, timing.contact, events).glove.close > 0.8)
+})
+
+test('the recorded stretch on play 13 meets the ball before the first held sample', () => {
+  const p = play(13)
+  const { events, timing } = review(p)
+  const e = events[1]
+  assert.equal(e.at, p.catches[1].at)
+  assert.ok(e.stretchDistance > 1.8 && e.heldAt > e.at)
+  const legacy = review({ ...p, catches: undefined })
+  assert.equal(legacy.events[1].at, e.at)
+  const pose = playerPose(p, e.actor, e.at, timing.contact, events)
+  assert.ok(pose.arms[pose.gloveArm].hand.distanceTo(ballAt(p.ball, e.at)) < 1e-6)
+})
+
+test('old reels measure the stretch from first with the receiver behind the bag', () => {
+  const p = structuredClone(play(9))
+  const first = p.actors.find((a) => a.id === p.catches.at(-1).id)
+  delete p.catches
+  const d = 27.432 / Math.SQRT2
+  first.track = [[0, [d, d - 0.25, 0]], [5, [d, d - 0.25, 0]]]
+  const end = p.ball.at(-1)
+  end[1] = [d, d + 2, 1.2]
+  const { events, cues } = review(p)
+  assert.equal(cues.at(-1).name, 'Receive')
+  assert.equal(events.at(-1).stretchDistance, 2)
+  const late = structuredClone(p)
+  late.actors.find((a) => a.id === first.id).track = [
+    [end[0] - 0.25, [d, d - 1, 0]], [end[0] - 0.1, [d, d - 0.25, 0]],
+  ]
+  assert.equal(review(late).cues.at(-1).name, 'Reach')
+  end[1][2] = 2
+  assert.equal(review(p).cues.at(-1).name, 'Reach')
+  end[1] = [d, d + 2.11, 1.2]
+  assert.equal(review(p).cues.at(-1).name, 'Reach')
+})
+
+test('an inning-ending fly uses the full ordinary catch radius and height', () => {
+  const p = structuredClone(play(7))
+  const { id, at } = p.catches[0]
+  delete p.catches
+  p.ball = p.ball.filter(([t]) => t <= at)
+  const actor = p.actors.find((a) => a.id === id)
+  actor.track = [[0, [44, 94, 0]], [at, [44, 94, 0]]]
+  for (const [dx, z, caught] of [[0.9, 1.2, true], [1, 2.4, true], [1.01, 1.2, false], [0.9, 2.41, false]]) {
+    p.ball.at(-1)[1] = [44 + dx, 94, z]
+    const { cues } = review(p)
+    assert.equal(cues.at(-1).name === 'Catch', caught)
+  }
+})
+
+test('an empty possession record overrides an apparent hold or out in the tracks', () => {
+  assert.deepEqual(review({ ...play(7), catches: [] }).events, [])
+})
+
+test('a release identifies the glove for later catches without roster data', () => {
+  const p = structuredClone(play(7))
+  const [catcher, receiver] = p.catches
+  const actor = p.actors.find((a) => a.id === catcher.id)
+  delete actor.throwingSide
+  receiver.id = actor.id
+  const { events } = review(p)
+  assert.deepEqual(events.map((e) => e.throwingSide), [-1, -1])
 })

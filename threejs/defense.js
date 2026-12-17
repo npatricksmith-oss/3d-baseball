@@ -90,7 +90,7 @@ function headingFor(actor, root, t, event, incoming, outgoing) {
 
 // Each envelope depends only on the clock and the selected defensive play.
 // A throw can begin while the fielder is still finishing the exchange.
-function phases(event, t, role) {
+function phases(event, t) {
   const dt = event ? t - event.at : -10
   const release = event?.throwAt == null ? -10 : t - event.throwAt
   const slide = event?.riseAt
@@ -101,7 +101,7 @@ function phases(event, t, role) {
   const field = ease(dt, -0.4, -0.028) * (stay ? 1 : 1 - ease(dt - hang, 0.025, 0.33))
   const low = field * (1 - ease(event?.height ?? 1, 0.35, 1.04))
   const high = field * ease(event?.height ?? 1, 1.55, 2.1)
-  const reach = field * (role === 3 ? 1 : 0)
+  const reach = event?.reachOnly || (event?.bag && event.stretchDistance > 1.1) ? field : 0
   const exchange = stay
     ? 0
     : ease(dt - hang, 0.035, 0.24) * (1 - ease(dt, 0.37, 0.72)) * (1 - ease(release, -0.34, -0.13))
@@ -124,12 +124,9 @@ export function playerPose(play, actor, t, contact, events) {
   const role = actor.fielding ? actor.id & 127 : 0
   const catcher = role === 2 ? 1 - ease(t, contact + 0.065, contact + 0.51) : 0
   const event = eventFor(actor, events, t)
-  const throwingSide = role === 1 ? Math.sign(-play.ball[0][1][0]) || 1 : event?.throwingSide ?? 1
-  const { dt, release, slide, field, low, high, reach, exchange, throwMove, follow, hold } = phases(
-    event,
-    t,
-    role,
-  )
+  const throwingSide = actor.throwingSide ??
+    (role === 1 ? Math.sign(-play.ball[0][1][0]) || 1 : event?.throwingSide ?? 1)
+  const { dt, release, slide, field, low, high, reach, exchange, throwMove, follow, hold } = phases(event, t)
   const ready =
     actor.fielding && role > 2
       ? (0.23 + 0.77 * ease(t, -0.5, contact - 0.07)) *
@@ -223,7 +220,7 @@ export function playerPose(play, actor, t, contact, events) {
     }
     if (reach) {
       const stepOut = glove ? 0.645 + 0.63 * stretch : -0.061
-      ankle.lerp(facing(root, side * 0.115, stepOut, 0.092), reach)
+      ankle.lerp(facing(event.bag ?? root, side * 0.115, stepOut, 0.092), reach)
     }
     if (slide) ankle.lerp(facing(root, side * 0.366, glove ? 0.56 : -0.69, 0.092), slide)
     if (throwMove)
