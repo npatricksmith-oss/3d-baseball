@@ -2,6 +2,7 @@
 
 One line per merged pull request, newest first: date (US Eastern), PR number, what changed in plain words. Whoever merges a PR adds its line (see `AGENTS.md` rule 8).
 
+- 2026-12-17 · #55 · Wind, temperature and altitude change how far the ball carries, and rain affects grip, bounces and footing.
 - 2026-12-17 · #54 · All 30 league clubs now wear their own home and road uniforms, and relief pitchers and pinch hitters appear with their own names and numbers in 3D games.
 - 2026-12-16 · #53 · Deep outfield throws use the cutoff more often, and the pitcher breaks to cover first until the first baseman calls him off or feeds him the ball.
 - 2026-12-16 · #51 · Choose your club in the League Hub and save league plays with comments to watch later, even after a pitching change or substitution.
