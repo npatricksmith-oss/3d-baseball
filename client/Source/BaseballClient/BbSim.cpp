@@ -48,7 +48,7 @@ FBbSim::~FBbSim()
 	}
 }
 
-bool FBbSim::Start(const FString& LibraryPath, uint64 Seed, BbLeague* League)
+bool FBbSim::Start(const FString& LibraryPath, uint64 Seed, BbLeague* League, const TCHAR* ExhibitionArgs)
 {
 	Handle = FPlatformProcess::GetDllHandle(*LibraryPath);
 	if (!Handle)
@@ -62,6 +62,7 @@ bool FBbSim::Start(const FString& LibraryPath, uint64 Seed, BbLeague* League)
 	FnBlobFree = reinterpret_cast<decltype(FnBlobFree)>(Sym(TEXT("bb_blob_free")));
 	FnGameFree = reinterpret_cast<decltype(FnGameFree)>(Sym(TEXT("bb_game_free")));
 	FnInfo = reinterpret_cast<decltype(FnInfo)>(Sym(TEXT("bb_timeline_info")));
+	FnFirstBaseCall = reinterpret_cast<decltype(FnFirstBaseCall)>(Sym(TEXT("bb_timeline_first_base_call")));
 	FnSample = reinterpret_cast<decltype(FnSample)>(Sym(TEXT("bb_timeline_sample")));
 	FnPlayer = reinterpret_cast<decltype(FnPlayer)>(Sym(TEXT("bb_game_player")));
 	// Optional: an older library without the box score still plays the game.
@@ -82,11 +83,24 @@ bool FBbSim::Start(const FString& LibraryPath, uint64 Seed, BbLeague* League)
 		UE_LOG(LogBbSim, Error, TEXT("The sim library at %s speaks C ABI version %u; this client was built for version %u. Rebuild both from one checkout (client/run.sh does: cargo build --release -p bb_ffi, then the client)."), *LibraryPath, LibAbi, (uint32)BB_ABI_VERSION);
 		return false;
 	}
+	uint64 WeatherSeed = 0;
 	if (League)
 	{
 		FnPitchCount = reinterpret_cast<decltype(FnPitchCount)>(Sym(TEXT("bb_game_pitch_count")));
 		auto Take = reinterpret_cast<decltype(&bb_league_take_game)>(Sym(TEXT("bb_league_take_game")));
 		Game = Take ? Take(League) : nullptr;
+	}
+	else if (ExhibitionArgs && FParse::Value(ExhibitionArgs, TEXT("BbWeatherSeed="), WeatherSeed))
+	{
+		auto CreateWeather = reinterpret_cast<decltype(&bb_game_create_weather)>(Sym(TEXT("bb_game_create_weather")));
+		if (!CreateWeather)
+		{
+			UE_LOG(LogBbSim, Error, TEXT("Rebuild bb_ffi to use -BbWeatherSeed"));
+			return false;
+		}
+		int32 ParkIndex = 0;
+		FParse::Value(ExhibitionArgs, TEXT("BbWeatherPark="), ParkIndex);
+		Game = CreateWeather(Seed, WeatherSeed, FMath::Clamp(ParkIndex, 0, 29), 110); // midsummer
 	}
 	else Game = FnCreate(Seed);
 	if (!Game)
@@ -98,6 +112,10 @@ bool FBbSim::Start(const FString& LibraryPath, uint64 Seed, BbLeague* League)
 		UE_LOG(LogBbSim, Error, TEXT("The sim gave no park"));
 		return false;
 	}
+	// League playback hands us the actual game, including its original weather.
+	auto ReadWeather = reinterpret_cast<decltype(&bb_game_weather)>(Sym(TEXT("bb_game_weather")));
+	BbWeather Conditions{};
+	if (ReadWeather && ReadWeather(Game, &Conditions) == 1) Weather = Conditions;
 	UseRecorded(ReadRoster(), nullptr);
 	return true;
 }
@@ -132,13 +150,24 @@ TArray<BbPlayer> FBbSim::ReadRoster() const
 	return Roster;
 }
 
+bool FBbSim::ReadInfo(FBbPlay& Play) const
+{
+	if (FnInfo(Play.Blob, Play.Len, &Play.Info) != 1) return false;
+	// Older libraries and recordings have no wave-off. Keep the cue with this pitch for replay.
+	if (FnFirstBaseCall && Play.Info.contact_s >= 0.f)
+	{
+		FnFirstBaseCall(Play.Blob, Play.Len, &Play.FirstBaseCaller, &Play.FirstBaseCallS);
+	}
+	return true;
+}
+
 FBbPlay FBbSim::Next()
 {
 	FBbPlay Play;
 	FScopeLock Lock(&GameLock);
 	if (Game && FnAdvance(Game, &Play.Blob, &Play.Len) == 1)
 	{
-		Play.bValid = FnInfo(Play.Blob, Play.Len, &Play.Info) == 1;
+		Play.bValid = ReadInfo(Play);
 		if (Play.bValid)
 		{
 			Play.Roster = ReadRoster();
@@ -160,7 +189,7 @@ FBbPlay FBbSim::LoadTimeline(const TArray<uint8>& Bytes) const
 	Play.Blob = Play.Storage->GetData();
 	Play.Len = static_cast<size_t>(Play.Storage->Num());
 	Play.bSimOwned = false;
-	Play.bValid = FnInfo(Play.Blob, Play.Len, &Play.Info) == 1;
+	Play.bValid = ReadInfo(Play);
 	if (!Play.bValid)
 	{
 		Play = FBbPlay();

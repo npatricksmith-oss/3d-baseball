@@ -24,6 +24,12 @@ Carried over from the park plan: the lead builds alone in short sessions, shows 
 
 `BbHud::DrawBug`, `BbHud::DrawCaption`, `BbHud::DrawZone`, `BbHud::DrawInningCard`, `BbHud::DrawBoxScore`, `BbHud::DrawComment` and `BbHud::DrawBanner` draw the shipped panels. The bug includes the pitcher and batter rows under the score, per the owner’s 2026-11-16 update (§5).
 
+### Weather
+
+The row below the batter shows temperature and mean wind. Read left and right from home plate, even when the camera is in center field. Wind blowing toward the wall is “out.” Wind blowing toward home is “in,” named for the field it comes from. Rain adds a label and falling streaks. At 3,000 feet and above the row also shows elevation.
+
+League games use the weather of the game being watched. A normal exhibition starts at 70°F and calm. To try weather, run `client/run.sh 7 -BbWeatherSeed=380` for heat and wind out to left, or `client/run.sh 7 -BbWeatherSeed=39` for rain and wind in from right. The seed selects midsummer conditions (day 110, park 0). Add `-BbWeatherPark=27` for Denver’s climate and elevation. Opening a saved play hides the row because the recording has no weather data.
+
 ## 4. Checking the look
 
 - `client/run.sh 7 -RenderOffscreen -BbShots=6`, read at 720 lines and at 1080.

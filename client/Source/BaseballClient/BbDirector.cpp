@@ -464,7 +464,7 @@ void ABbDirector::BeginPlay()
 	}
 	// The game is started here, before anything is drawn, because the park comes from it.
 	TUniquePtr<FBbSim> Started = Sim ? MoveTemp(Sim) : MakeUnique<FBbSim>();
-	if (LeagueMatch.IsEmpty() && !Started->Start(Lib, Seed))
+	if (LeagueMatch.IsEmpty() && !Started->Start(Lib, Seed, nullptr, bSavedPlay ? nullptr : Cmd))
 	{
 		bGameOver = true;
 		if (bSavedPlay)
@@ -483,6 +483,12 @@ void ABbDirector::BeginPlay()
 		// before the park is built from it.
 		BbSavePlay::FinishView(*Started, SavedView);
 		if (SavedView.bOk) League = SavedPlay.What.League;
+	}
+	if (!bSavedPlay && Started->Weather.IsSet())
+	{
+		auto* PC = GetWorld()->GetFirstPlayerController();
+		if (auto* Hud = PC ? Cast<ABbHUD>(PC->GetHUD()) : nullptr)
+			Hud->SetWeather(Started->Weather.GetValue());
 	}
 	if (League.IsSet())
 	{
@@ -3046,16 +3052,6 @@ bool ABbDirector::StartReset(const FBbPlay& Next)
 			FigureState[I].Agent = 0xFFFF;
 		}
 	}
-	float Longest = 0.f;
-	for (const FResetMover& M : Movers)
-	{
-		// If the batter arrives last, he still needs time to take his grip before
-		// the next pitch starts with the bat already in its simulated stance.
-		const float Dist = (M.To - M.From).Size();
-		const bool bArriving = Dist >= 1e-3f && NextBatNote.bBat && (M.Agent & 0x80) == 0
-			&& FVector2D::DistSquared(M.To, NextBatNote.Spot) < 0.04;
-		Longest = FMath::Max(Longest, M.Depart + TravelSeconds(Dist, M.SpeedMps, ResetAccelMps2) + (bArriving ? SetLeadS : 0.f));
-	}
 	// Then whoever is leaving (the retired batter, a runner who scored, the side going in):
 	// they walk to their dugout in figures of their own, through the reset and on into the
 	// next pitch if they need to. Even on the third out, strike three is a walk off.
@@ -3069,9 +3065,11 @@ bool ABbDirector::StartReset(const FBbPlay& Next)
 			++Leaving;
 		}
 	}
-	ResetDuration = FMath::Max(Longest, 0.6f);
+	ResetDuration = 0.6f;
+	float WalkUpAt = 0.f;
 	if (bSideChange)
 	{
+		const BbPlayer* Leadoff = Next.Player(Next.Info.batter);
 		// The next half inning does not start with the last one's fielders still out there.
 		for (const FExitSlot& X : Exits)
 		{
@@ -3079,8 +3077,27 @@ bool ABbDirector::StartReset(const FBbPlay& Next)
 			{
 				const float Left = X.Move.Depart + TravelSeconds((X.Move.To - X.Move.From).Size(), X.Move.SpeedMps, ResetAccelMps2) - ExitClock;
 				ResetDuration = FMath::Max(ResetDuration, Left);
+				// The catcher crosses the walk-up path. The hitter himself may still be
+				// jogging off under a different agent ID. Let both get inside first.
+				if ((X.Move.Agent & 0xff) == 0x82 || (Leadoff && X.Player && X.Player->player_id == Leadoff->player_id))
+				{
+					WalkUpAt = FMath::Max(WalkUpAt, Left + ResetTurnS);
+				}
 			}
 		}
+	}
+	for (FResetMover& M : Movers)
+	{
+		if (bSideChange && M.Agent == Next.Info.batter)
+		{
+			M.Depart = FMath::Max(M.Depart, WalkUpAt);
+		}
+		// If the batter arrives last, he still needs time to take his grip before
+		// the next pitch starts with the bat already in its simulated stance.
+		const float Dist = (M.To - M.From).Size();
+		const bool bArriving = Dist >= 1e-3f && NextBatNote.bBat && (M.Agent & 0x80) == 0
+			&& FVector2D::DistSquared(M.To, NextBatNote.Spot) < 0.04;
+		ResetDuration = FMath::Max(ResetDuration, M.Depart + TravelSeconds(Dist, M.SpeedMps, ResetAccelMps2) + (bArriving ? SetLeadS : 0.f));
 	}
 
 	// The ball: whoever ended the play with it throws it to the pitcher so that it reaches
@@ -5759,6 +5776,38 @@ void ABbDirector::PoseFigure(int32 Slot, const BbActor& A, const BbFrame& Frame,
 					const float Grasp = In.bCatch && In.bHolds ? FMath::SmoothStep(0.73f, 1.03f, Phase) : 1.f;
 					Curl = Grasp * (In.bThrow ? 1.f - FMath::SmoothStep(-0.008f, 0.045f, In.ThrowT) : 1.f);
 				}
+				// "I've got first." The pickup starts the lift. Once the ball is in the
+				// bare hand, carry the empty mitt up and turn its pocket to the pitcher.
+				// Pose only the arm, on the play clock, so a seek needs no reset.
+				if (!bReset && St.Motion == 4 && In.bHolds && !In.bThrow && !In.bBag
+					&& A.agent == Current.FirstBaseCaller && Current.FirstBaseCallS >= 0.f)
+				{
+					const float Age = PlayTime - Current.FirstBaseCallS;
+					const float Free = In.bCatch ? FMath::SmoothStep(1.05f, 1.75f, Phase) : 1.f;
+					const double Up = Free * FMath::SmoothStep(0.f, 0.55f, Age) * (1.f - FMath::SmoothStep(0.80f, 1.08f, Age));
+					if (bStagingLog && Age >= 0.f && Age <= 1.15f)
+					{
+						UE_LOG(LogBb, Display, TEXT("BB_FIRST_BASE_CALL play=%u agent=0x%03x marker=%.3f t=%.3f up=%.3f"),
+							Current.Info.play_index, A.agent, Current.FirstBaseCallS, PlayTime, Up);
+					}
+					if (Up > 0.)
+					{
+						FVector Target = ToUE(0., Sim->Park().rubber_m, 0.);
+						for (uint32 I = 0; I < Frame.n_actors; ++I)
+						{
+							if ((Frame.actors[I].agent & 0xff) == 0x81)
+							{
+								Target = ToUE(Frame.actors[I].pos);
+								break;
+							}
+						}
+						const FVector Toward = Own.InverseTransformPosition(Target).GetSafeNormal2D();
+						S.Wrist[0] = FMath::Lerp(S.Wrist[0], FVector(22 * Toward.X, 24 + 10 * Toward.Y, 39), Up);
+						S.Elbow[0] = FMath::Lerp(S.Elbow[0], FVector(1, 0.25, -0.6), Up);
+						S.Fingers[0] = FMath::Lerp(S.Fingers[0], FVector::UpVector, Up);
+						Reach.Palm = FMath::Lerp(Reach.Palm, Toward, Up);
+					}
+				}
 			}
 			if (Curl > 0.f)
 			{
@@ -7468,6 +7517,12 @@ void ABbDirector::Tick(float DeltaSeconds)
 					}
 					if (bShow && bReset && I < Movers.Num())
 					{
+						// Keep his place in the circle reserved, but don't draw a second
+						// copy of the leadoff hitter (or his bat) while he is still leaving.
+						if (A.agent == Hitter && (Hitter >> 8) != (Current.Info.batter >> 8) && ResetTime < Movers[I].Depart)
+						{
+							bShow = false;
+						}
 						if (Movers[I].bFinishLead && ResetTime < ResetLeadLeft)
 						{
 							In.bLeading = true;
