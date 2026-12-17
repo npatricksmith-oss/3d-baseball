@@ -38,3 +38,7 @@ Downtown sits in a bowl; hills rise behind (wooded, 60-100 m above the river; Mo
 Four-season park; cold early- and late-season games. Compact outfield squeezed by the river on one side, with a taller wall in one corner (~3 m) and a short porch; moderate foul. Open to river breeze. Name suggestion: Riverbend Ballpark. Colours: wall #8b1a1a (red), seats #20365c (navy), accent #e5e1d4 (limestone cream).
 
 Checked 2026-12-17: geometry audited, sources read.
+
+## As built
+
+Gave the zero-width Ohio a full foreground band and used a pair of stone towers and hanging cables for Roebling. The two other crossings use truss outlines, with a double deck on the left.

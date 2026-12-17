@@ -37,3 +37,7 @@ Manhattan is a flat island; no hills. The East River is on the left (bearing -45
 Dense crowded streets and elevated tracks beside the Harlem River; short porch in right field, hot humid summers, wind off the East River. Open air, no dome. Name: Harlem Yard Park. Colours: wall #1c2b4a, seats #3a6ea5, accent #e8e8e8.
 
 Checked 2026-12-17: geometry audited, sources read.
+
+## As built
+
+The Chrysler crown and the distant tapered One World Trade move left so they show beside the Empire State setbacks. The three slender residential towers move back to keep their tips in frame. Queensboro uses a truss outline.

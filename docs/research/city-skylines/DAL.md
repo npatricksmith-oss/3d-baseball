@@ -39,3 +39,7 @@ Totally flat prairie; no hills. The Trinity River bottoms and levees lie in the 
 Hot and humid with strong south winds; open air but a retractable-roof idea is plausible (summer heat). Open field, no unusual fence, moderate foul territory. Name: Stockyards Field (fictional). Colours: wall #1f3a2a, seats #b5342a, accent #e6c068.
 
 Checked 2026-12-17: geometry audited, sources read.
+
+## As built
+
+Chase has an open slot near its roof. Reunion gets a wider globe with pale lattice lines, and the Hunt Hill crossing uses one arched pylon with a fan of stays. The narrow river runs across the foreground.

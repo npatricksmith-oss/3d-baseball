@@ -39,3 +39,7 @@ Rolling piedmont, no major water. Tree canopy hides the city's lowest levels. St
 Hot, humid, stormy; roof plausible. Strong pine/peach colour; hitters' park at 1,000 ft altitude. Name: Peachtree Yards (fictional). Colours: wall #0e3b2c, seats #c0392b, accent #f4a261.
 
 Checked 2026-12-17: geometry audited, sources read.
+
+## As built
+
+Split the cylinder from the rectangular tower at the same bearing. The gold-tipped tower rises above both groups. Stone Mountain moves in to +32°.

@@ -35,3 +35,7 @@ Flat coastal plain with palm-lined boulevards and a freeway interchange. The San
 Dry warm evenings, marine-layer cooling; fairly neutral wind; open air; a rock-feature in the outfield is plausible (the real Angel Stadium has one). Name: Sunbird Field. Colours: wall #7a1f2b, seats #d6b25e, accent #e8e4d6.
 
 Checked 2026-12-17: geometry audited, sources read.
+
+## As built
+
+The 1,690 m summit at the table's compressed 4 km would fill most of the sky. Set the twin peaks at 9 km over a wider range at 7.4 km, and separated the small white peak, spires and dome on the left.

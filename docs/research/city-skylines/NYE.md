@@ -37,3 +37,7 @@ Water in the foreground: the Upper Bay band ahead of the whole skyline, bearing 
 Squeezed Brooklyn waterfront; short right-field porch, tall wall at the far side. Wind off the harbour, cold early and late season. Open air. Name: Bridgeview Park (fictional). Colours: wall #1b2a4a, seats #2e4a7a, accent #f2a900.
 
 Checked 2026-12-17: geometry audited, sources read.
+
+## As built
+
+Separated the two green crowns and brought the Brooklyn Bridge forward. Its open stone towers and cable web lead into the two steel spans. Liberty moves to the left edge of this composite view.

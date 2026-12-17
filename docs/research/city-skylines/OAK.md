@@ -40,3 +40,7 @@ Hills rise behind downtown from bearing about +30 to +75 (the Oakland Hills lie 
 Mild, foggy evenings with a steady wind off the bay; open air. Slightly larger foul territory. Name: Estuary Field (fictional). Colours: wall #20402c, seats #c8a14a, accent #e0812b.
 
 Checked 2026-12-17: geometry audited, sources read.
+
+## As built
+
+Moved the port cranes and single-tower east span in from the far left and pulled the hills toward downtown. The Tribune clock tower stands clear of the glass towers.

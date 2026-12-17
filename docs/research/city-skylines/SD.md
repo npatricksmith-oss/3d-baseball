@@ -37,3 +37,7 @@ Coastal city on a bay. Water band from about -55 to +10 (south-west to west), ne
 Open-air, sea-level, mild; the marine layer at night makes the air heavy so balls die in the evening: pitcher-friendly. Big foul territory, low wall. Open to the bay on one side, brick warehouse look. Park name suggestion: Embarcadero Yard. Colours: wall #123b5e (navy), seats #d1b280 (sand), accent #e6552f (coral).
 
 Checked 2026-12-17: geometry audited, sources read.
+
+## As built
+
+Moved the closest twins back to keep the roofline even. Brought the Coronado crossing to the left edge. Emerald Plaza gets a cluster of six-sided shafts, and Midway has a flight deck and island. The carrier sits in front of the low blocks on the near side of the water.

@@ -40,3 +40,7 @@ Elliott Bay on the left (bearing -90..-25, near 1.0 km). Olympic Mountains snow-
 Cool damp weather, low overcast, marine air; a roof is plausible (retractable lid-style). Fairly symmetric. Name: Foghorn Field (fictional). Colours: wall #14304a, seats #2f6b8a, accent #7ac47a.
 
 Checked 2026-12-17: geometry audited, sources read.
+
+## As built
+
+The owner requested Rainier. It appears as a snow peak at +24° beyond First Hill even though it would be behind this viewpoint. The Needle moves closer, the cranes move in from the far left and the stadium moves back to leave downtown visible.
