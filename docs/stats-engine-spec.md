@@ -79,7 +79,7 @@ A line is a list of counters. **A new counter goes at the end** and a reader giv
 | Fastball | four-seam fastballs and sinkers thrown, and the sum of their release speeds |
 
 - **Runs are charged to the pitcher who put the runner on base** [S: OBR 9.16]. The exception for a fielder's choice (9.16(g)) waits for relief pitchers. A run charged to a pitcher who has left the game (an inherited runner) goes in his total, home or away and month only, never in a split by batter's side or situation: those belong to the next pitcher's plate appearance. A relief pitcher's identity comes from the log's `Substitution` events (built with M6, 2026-12-15).
-- **Earned runs equal runs** until the scorer rules errors (rules-spec §10.2, backlog A17). The counter is separate so the stored format does not change then.
+- **Earned runs** exclude runs awarded directly on pickoff or catcher throwing errors, including in the pitcher's splits. Full inning reconstruction remains open (rules-spec §10.6, backlog A17).
 - **Win and loss** [S: OBR 9.17]: the pitchers of record when the lead was taken for good. The five-inning rule for a starter, saves and holds follow the scorer's one shared rule (`bb_stats::awards`), built with M6 on 2026-12-15. Quality start: 6 innings or more and 3 earned runs or fewer.
 
 ### 2.3 Fielding (`FldLine`, one for each position played)

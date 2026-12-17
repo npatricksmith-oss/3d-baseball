@@ -15,6 +15,17 @@ fn is_pickoff(play: &ev::PlayRecord) -> bool {
         && !events.iter().any(|e| e.body_type() == EventBody::PitchReleased))
 }
 
+/// A running error can award home to someone other than the throw's
+/// target. Match the actual advance, including both legs of a steal
+/// followed by an overthrow. Full inning reconstruction awaits A17.
+fn scored_on_error(play: &ev::PlayRecord, runner: u16) -> bool {
+    play.events().is_some_and(|events| {
+        events.iter().filter_map(|e| e.body_as_runner_advanced()).any(|a| {
+            a.runner() == runner && a.to_base() == 4 && a.cause() == ev::AdvanceCause::Error
+        })
+    })
+}
+
 /// Per-team batting line derived from the log.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct TeamLine {
@@ -421,7 +432,7 @@ pub fn box_score_with_options(bytes: &[u8], options: scorer::ScorerOptions) -> R
                     let charged = resp.remove(&runner).or(now.map(|i| (fielding, i)));
                     if let Some((s2, i)) = charged {
                         b.pitching[s2][i].r += 1;
-                        b.pitching[s2][i].er += 1;
+                        b.pitching[s2][i].er += (!scored_on_error(play, runner)) as u32;
                         // An inherited runner is one on base when the man pitching now came in
                         // (a batter who reached after that is not, even when he is charged to
                         // the pitcher who left in his count).

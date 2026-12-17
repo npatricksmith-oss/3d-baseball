@@ -52,7 +52,10 @@ fn check_against_box(g: &GameBook, b: &BoxScore, what: &str) {
         let p: PitLine = g.sides[1 - side].pitching_total();
         assert_eq!([p.bf, p.ab, p.h, p.d2, p.d3, p.hr, p.r, p.bb, p.k, p.hbp, p.sf, p.pitches], [t.pa, t.ab, t.h, t.d2, t.d3, t.hr, t.r, t.bb, t.k, t.hbp, t.sf, t.pitches], "{what}: side {side} against its pitchers");
         assert_eq!(p.outs, b.outs_by_half.iter().skip(side).step_by(2).sum::<u32>(), "{what}: outs");
-        assert_eq!(p.er, p.r, "{what}: every run is earned until the scorer rules errors");
+        assert!(p.er <= p.r, "{what}: earned runs cannot exceed runs");
+        if b.teams[1 - side].errors == 0 {
+            assert_eq!(p.er, p.r, "{what}: no errors");
+        }
         // A pitcher's splits have their outs and their runs, so a split has an ERA and a WHIP:
         // bases empty and men on add up to the total, and so do the two sides of the plate.
         for x in &g.sides[1 - side].pitchers {
@@ -90,6 +93,7 @@ fn check_against_box(g: &GameBook, b: &BoxScore, what: &str) {
             // The same decisions as the scorer's, and the same batters faced, outs and runs.
             let t = &x.lines[0];
             assert_eq!((t.sb, t.cs, t.pickoffs), (l.sb, l.cs, l.pickoffs), "{what}: pitcher {}", l.name);
+            assert_eq!(t.er, l.er, "{what}: earned runs for {}", l.name);
             assert_eq!([t.w, t.l, t.sv, t.hld, t.gs], [(l.decision == 'W') as u32, (l.decision == 'L') as u32, (l.decision == 'S') as u32, l.hold as u32, l.starter as u32], "{what}: decisions of {}", l.name);
             assert_eq!([t.bf, t.outs, t.r, t.bb, t.k, t.h], [l.bf, l.outs, l.r, l.bb, l.k, l.h], "{what}: line of {}", l.name);
         }

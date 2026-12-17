@@ -495,7 +495,8 @@ Credited for each run that scores because of the batter's PA: a hit, a sacrifice
 - The reconstruction places the "would-be" outs using `ScorerEvidence` from §10.2–10.3; the standard OBR heuristics decide runner advancement in the reconstruction (no physics re-simulation).
 - **Inherited runners:** each runner on base keeps `responsible_pitcher`, the pitcher who allowed them to reach. Runs are charged to that pitcher. On a fielder's choice that retires a runner and puts the batter on base, the new runner inherits the retired runner's responsible pitcher [S: OBR 9.16(g)].
 - A relief pitcher's earned runs use their own reconstruction: errors before they entered do not count in their favor for the outs they would have had [S: OBR 9.16(i)].
-- **Built (2026-12-15):** `bb_stats::box_score` charges each run to the runner's responsible pitcher (inherited runners, the fielder's-choice rule 9.16(g)), the mid-PA walk to the pitcher who left in a hitter's count (9.16(h)) and the strikeout to the batter who left with two strikes (9.15(b)). Earned runs equal runs until the scorer charges errors (A17).
+- **Built.** `bb_stats::box_score` charges each run to the runner's responsible pitcher (inherited runners, the fielder's-choice rule 9.16(g)), the mid-PA walk to the pitcher who left in a hitter's count (9.16(h)) and the strikeout to the batter who left with two strikes (9.15(b)).
+- The box score and game book count a runner awarded home on a pickoff or catcher throwing error as an unearned run. They check the scoring runner's advance to home, even if the throw targeted someone else. A steal of third still counts when a wild throw gives the runner home. Reconstructing later plays without the error remains part of A17.
 
 ### 10.7 Win, loss, save, hold [S: OBR 9.17, 9.19]
 

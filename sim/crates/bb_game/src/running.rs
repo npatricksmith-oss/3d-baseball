@@ -555,6 +555,46 @@ mod tests {
         assert_eq!(book.sides[1].fielders.iter().map(|f| f.line.errors).sum::<u32>(), 1);
     }
 
+    #[test]
+    fn a_throwing_error_awarding_home_counts_the_run_only_once_and_unearned() {
+        use bb_rules::{PlayState, StealPlay};
+        for pickoff in [true, false] {
+            let mut g = on_first();
+            let pitch = (!pickoff).then(|| Game::new(5, false).step_pitch().unwrap().record);
+            let mut c = Contest {
+                runner: 2,
+                base: if pickoff { 1 } else { 3 },
+                thrower: if pickoff { 0x181 } else { 0x182 },
+                cover: if pickoff { 0x183 } else { 0x185 },
+                pickoff,
+                wild: true,
+                out_of_play: true,
+                ball: vec![(0.9, base_pos(4)), (1.8, base_pos(1))],
+                ..Default::default()
+            };
+            if pickoff {
+                // The error on the throw to first scores a different runner.
+                g.st.bases[2] = Some(3);
+                g.pending_rules.extend(bb_rules::pickoff(&mut g.st, 2, 1, 1.3, None));
+            } else {
+                g.st.bases.swap(0, 1);
+                g.st.play = PlayState::Steal(StealPlay { runners: g.st.bases, ..Default::default() });
+                c.ball[1].1 = base_pos(3);
+            }
+            g.pending_rules.extend(bb_rules::running_overthrow(&mut g.st));
+            crate::eventlog::write_action(&mut g.writer, 0, 0, 0x181, pitch.as_ref(), &g.pending_rules, None, &[c]);
+            let log = g.log_through(1);
+            let b = bb_stats::box_score(&log).unwrap();
+            let book = bb_stats::game::game_book(&log).unwrap();
+            assert_eq!((b.teams[0].runs, b.teams[1].errors, b.teams[0].sb), (1, 1, (!pickoff) as u32));
+            let p = &b.pitching[1][0];
+            assert_eq!((p.r, p.er), (1, 0));
+            let lines = &book.sides[1].pitchers[0].lines;
+            assert_eq!(lines[0].r, 1);
+            assert!(lines.iter().all(|l| l.er == 0));
+        }
+    }
+
     fn on_first() -> Game {
         let mut g = Game::new(5, true);
         g.st.bases[0] = Some(g.st.lineup[0][1]);

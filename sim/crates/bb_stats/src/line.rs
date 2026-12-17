@@ -95,7 +95,7 @@ counters! {
         /// Batters faced, and their at-bats.
         bf, ab,
         h, d2, d3, hr,
-        /// Runs, and earned runs (equal until the scorer rules errors, rules-spec §10.2).
+        /// Runs and earned runs (rules-spec §10.6).
         r, er,
         bb, ibb, k, hbp, sf, sh, gidp,
         /// Stolen bases and caught stealing while he pitched.

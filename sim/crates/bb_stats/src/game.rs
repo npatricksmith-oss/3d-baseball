@@ -681,9 +681,10 @@ pub fn game_book_with_options(bytes: &[u8], options: ScorerOptions) -> Result<Ga
                                 pit_in = r.splits(&ctx, pit).1;
                             }
                         }
+                        let earned = !super::scored_on_error(play, runner);
                         for l in r.book.sides[s].pitchers[i].lines.iter_mut().zip(pit_in).filter_map(|(l, on)| on.then_some(l)) {
                             l.r += 1;
-                            l.er += 1;
+                            l.er += earned as u32;
                         }
                     }
                     // The pitchers of record (OBR 9.17, without the five-inning rule for a
