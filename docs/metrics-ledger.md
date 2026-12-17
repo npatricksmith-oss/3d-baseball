@@ -290,11 +290,12 @@ The "5.48" at the top of the last block is a coincidence of two samples: the div
 
 Hit rates are per ball in play of that type. "Seed 5" and "seed 2" mean `sim-cli games --seed` with 1,024 games unless a row says otherwise.
 
-### 2026-12-17 (200 matched games per park, both teams combined)
+### 2026-12-17 (200 matched games per park and 1,000-game follow-ups, both teams combined)
 
 | Task | Commit | What changed | Numbers (before → after) | Cause | Open |
 |---|---|---|---|---|---|
 | [30 home parks](calibration/2026-12-17-park-factors.md#results-with-200-games-at-each-park) | `345469b9` → `8ccf83f9` | League games and club exhibitions use the home field. | Cedar Hollow → equal club mean, runs/game 6.625 → 6.8105, HR 1.835 → 1.7615, non-HR hits 12.240 → 12.581, doubles 2.665 → 2.940, triples 0.055 → 0.075. See the linked table for all 30 rates. | Different fence distances, wall tops, foul ground and local elevations in otherwise still, dry conditions. | 29 run factors at 0.880–1.115. Denver 1.368, still 1.349 ± 0.030 over 1,000 games. Even the tallest trial walls left excess scoring. The size of the doubles increase at altitude remains unexplained. |
+| [Denver retest](calibration/2026-12-17-park-factors.md#longer-denver-check) | `d508f848` | Moved the walls back and raised them to 29½ ft. | 1,000 games at each layout. Denver runs/game 9.185 → 8.163, homers 2.307 → 1.031, doubles 5.358 → 6.298, run factor 1.349 → 1.19885 ± 0.028. Equal club mean 6.7804 using the 200-game rates for the other 29 clubs. | More long drives stayed in play. | Excess doubles remain unexplained. The full common 1,000-seed set is unfinished. |
 
 ### 2026-12-15 (300 games each at `--seed 0` and `--seed 1000`)
 
