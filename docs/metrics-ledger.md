@@ -29,6 +29,8 @@ Numbers are only comparable within one seed set and game count. The standard set
 
 ## 1. Where the numbers stand
 
+*Update 2026-12-17 (A7–A9, `2eff1ffb`). Runs/team-game 3.61 [3.41]. Steal attempts/game 2.040 [1.763], success 82.0% [78.4%], pickoffs/game .063 [.117]. See §3 for both 300-game comparisons.*
+
 *Update 2026-12-15 (Seen him break, `eaf68c10`). Runs per team-game 3.52 → 3.46 [3.37 → 3.41]. Non-HR fly hit rate .062 → .064 [.075 → .074]. Across both sets, balls landing within 3 m of two outfielders fell from 3 to 1. See §3 for definitions and limits.*
 
 *Update 2026-12-15 (substitutions, bullpens and pitcher fatigue, M6 sim side, `claude/m6-substitutions`): runs 3.35 → 3.52 [3.41 → 3.37]; pitchers/team-game 4.66 [4.58] (MLB about 4.4); starter 5.54 [5.59] IP and 85.7 pitches a start (MLB 2024 5.2 and about 86). See the newest row in §3.*
@@ -289,6 +291,39 @@ The "5.48" at the top of the last block is a coincidence of two samples: the div
 ## 3. The rows
 
 Hit rates are per ball in play of that type. "Seed 5" and "seed 2" mean `sim-cli games --seed` with 1,024 games unless a row says otherwise.
+
+### 2026-12-17 (A7–A9, 300 games each at `--seed 0` and `--seed 1000`)
+
+| Task | Commit | What changed | Numbers (before → after) | Cause | Open |
+|---|---|---|---|---|---|
+| **Set, pickoffs and steals** | `ad81f206` → `2eff1ffb` | Runners take a lead after the set and race a throw back to their bag or ahead on the pitch. | Runs/team 3.45 → 3.61 [3.31 → 3.41]. Across 600 games 917 SB, 224 CS, 54 picked off. See paired results below. | Individual speed and acceleration carry through contact. First holds, runners can start earlier on contact plays, and grounders producing two outs fell from 8.3% to 7.2% [8.2% to 7.6%]. Throws over take a play index and change later keyed draws. | The separate contributions to scoring and the shifts in pitch and hit mix are not explained. See §4. |
+
+Fresh release builds of the same games command on both revisions, without the optional Rerun viewer. The second batch begins at actual seed 1,000,003,000. Each cell reads before → after.
+
+| Measurement | Seed 0 | Seed 1000 |
+|---|---:|---:|
+| PA/team, pitches/game | 37.9 → 38.2, 280 → 284 | 38.1 → 37.7, 280 → 277 |
+| K%, BB%, HBP% | 19.1 → 19.2, 11.9 → 12.0, 0.7 → 0.7 | 19.4 → 19.5, 11.9 → 12.0, 0.6 → 0.7 |
+| HR/PA %, reached on BIP % | 2.51 → 2.53, 28.7 → 28.5 | 2.20 → 2.32, 28.6 → 28.7 |
+| GB, LD hit rates | .237 → .236, .625 → .619 | .233 → .237, .618 → .611 |
+| FB, PU hit rates | .065 → .070, .001 → .000 | .071 → .081, .001 → .000 |
+| Extras in 300 | 36 → 40 | 45 → 40 |
+| SB / CS after, attempts per game, success | 502 / 110, 2.040, 82.0% | 415 / 114, 1.763, 78.4% |
+| Throws over/game, pickoffs/game | 0 → 1.400, 0 → .063 | 0 → 1.293, 0 → .117 |
+| Throws to second, mean pop, mean run from first step | 598, 1.934 s, 3.533 s | 517, 1.934 s, 3.533 s |
+
+**Bands checked.** In the same first 35 games the old battery faced three attempts (all safe) and the new one faced 76 throws to second. Across the full new sample, 0.951 attempts/team and 80.4% safe meet B3.5–6. Success is just above the 75–80% MLB comparison. Pop is in the 1.9–2.0 s range. Runner time includes the slide and projected touch on outs. In seeds 0–34, starting the clock on the pitcher's first move instead gives 3.616 s, about 0.32 s slower than 3.3 s. No adjustment to force the result. B1.1–5, B3.3 and B3.7 stayed inside their bands at reported precision (BB% at the upper edge). B3.1 was low in both batches and remains low in the second. B3.9 returned inside its band in the second. Neither set changed a target.
+
+**Replays.** Seed 0 play 70 beat the tag by 0.172 s, play 199 lost by 0.199 s. Seed 2 play 407 lost the dive to first by 0.057 s. BLAKE3 prefixes through the indicated play (first eight bytes, inclusive log through play + 1) held for 63/0, 42/0 and 5593/3. The others changed as follows.
+
+| Seed/play | Before | After | First different evidence |
+|---|---|---|---|
+| 7855/91 | c4e6bc7c3bb6e2b2 | 7afe70d9e02e5766 | Play 3, batter ETA 4.672 → 4.400 s |
+| 7855/92 | e1f43697aa26e826 | 1a390caeb9d4dddd | Same prefix change |
+| 67906/31 | 5b803925e6b92f85 | ff964ed14632b80a | Play 6, batter ETA 4.623 → 4.842 s |
+| 40580/15 | 13829a226d202d14 | 40886aa913a07ab7 | Play 2, first touch 4.958 → 4.942 s, fielder secure unchanged |
+
+Each first difference is a runner's legs in the scorer record. Later events can diverge. The close slide and pole homer checks now use 803/142 and 1/82. Frozen throw-choice cases retain the original first baseman depth to preserve their fielding decisions.
 
 ### 2026-12-15 (300 games each at `--seed 0` and `--seed 1000`)
 
@@ -686,6 +721,8 @@ Runs per game were not printed until late in the day; the early rows have PA per
 | 10-31 | Steppable `Game` | `724469e` | Digests identical, seeds 1, 2, 3, 42 |
 
 ## 4. Hidden factors found so far
+
+**2026-12-17, A7–A9.** Even a foul can change the log digest because scorer evidence includes batter arrival estimates. Individual legs, substitutions, and new play indices change which pitches and fielding situations recur. The residual changes in K, walks and hit mix by type are not explained separately. The baseline had one play timeout in the second batch. Afterward both batches had one (110/194 and 1000003297/35), both on fair balls with nobody on. The cause of those live-ball timeouts remains open.
 
 Cases where one thing masked another. These are the pattern to look for when a number is off.
 
