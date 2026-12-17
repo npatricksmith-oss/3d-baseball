@@ -1216,6 +1216,18 @@ impl Save {
         Ok(Ok(rec))
     }
 
+    /// A viewing preference, independent of the simulation and its digest. Older
+    /// saves have no entry. SQLite backups carry the preference with the league.
+    pub fn my_club(&self) -> Result<Option<TeamId>, SaveError> {
+        let value = self.conn.query_row("SELECT value FROM meta WHERE key='my_club'", [], |r| r.get::<_, String>(0)).optional()?;
+        value.map(|s| s.parse().map_err(|_| SaveError::Damaged("invalid my_club".into()))).transpose()
+    }
+
+    pub fn set_my_club(&mut self, club: TeamId) -> Result<(), SaveError> {
+        self.conn.execute("INSERT OR REPLACE INTO meta VALUES ('my_club', ?1)", [club.to_string()])?;
+        Ok(())
+    }
+
     /// The save's connection, for this crate's own readers (`statstore`).
     pub(crate) fn conn(&self) -> &Connection {
         &self.conn

@@ -5,6 +5,7 @@
 #include "GameFramework/HUD.h"
 #include "bb_ffi.h"
 #include "BbHud.h"
+#include "BbLook.h"
 #include "BbGameMode.generated.h"
 
 /** Spawns the director, which builds the field and plays the game. No pawn. */
@@ -29,6 +30,8 @@ public:
 	virtual void DrawHUD() override;
 	// Empty for exhibitions, where the park's default two clubs are used.
 	FString LeagueAbbr[2], LeagueName[2];
+	FLinearColor LeaguePrimary[2];
+	FLinearColor ClubColor[2] = { BbLook::HudClub[0], BbLook::HudClub[1] };
 	/** For the panels in BbHud, which draw on it. */
 	UCanvas* GetCanvas() const { return Canvas; }
 	/** The score bug: clubs, runs, inning, bases, outs, count. */
@@ -65,7 +68,7 @@ public:
 	/** 0 hidden, 1 fully shown. */
 	float CardAlpha = 0.f;
 	/** The card is held until Enter or its time is up: say so under it. */
-	bool bCardHint = false;
+	int32 CardSecondsLeft = 0;
 	/** The line score on that card: the sim's box score through the pitches shown (the same
 	 *  one the scoreboard in the park reads). Without it the card shows the runs alone. */
 	BbBoxScore LineBox{};

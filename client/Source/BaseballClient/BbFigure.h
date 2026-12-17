@@ -7,6 +7,7 @@
 #include "CoreMinimal.h"
 #include "Animation/SkeletalMeshActor.h"
 #include "bb_ffi.h"
+#include "BbLook.h"
 #include "BbFigure.generated.h"
 
 class UPoseableMeshComponent;
@@ -22,6 +23,7 @@ class UMaterialInterface;
 enum class EBbCloth : uint8
 {
 	Jersey,
+	Sleeve,
 	/** The chest: the jersey with the club's name on the front and the number on the back. */
 	Chest,
 	Pants,
@@ -111,7 +113,8 @@ class UBbFigureShop : public UObject
 
 public:
 	/** False (with a warning logged) if the skeleton lacks a bone the figure needs. */
-	bool Init(USkeletalMesh* Skeleton, ABbPark* InPark);
+	bool Init(USkeletalMesh* Skeleton, ABbPark* InPark, const BbLook::FBbUniforms& InUniforms);
+	const BbLook::FBbClub& Club(int32 Side) const { return Uniforms.Club(Side); }
 	const TArray<FBbPiece>& Pieces() const { return Parts; }
 	UStaticMesh* MeshOf(const FBbPiece& P, EBbRole Role = EBbRole::Plain, int32 Bend = 0) const
 	{
@@ -179,6 +182,7 @@ private:
 	TObjectPtr<UStaticMesh> Bat;
 	UPROPERTY()
 	TMap<int32, TObjectPtr<UTexture2D>> Jerseys;
+	BbLook::FBbUniforms Uniforms;
 	TArray<FBbPiece> Parts;
 	double Standing = 180.0;
 };

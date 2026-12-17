@@ -106,6 +106,20 @@ pub unsafe extern "C" fn bb_game_score(g: *const BbGame, away: *mut u16, home: *
     game.finished() as i32
 }
 
+/// The current pitcher's workload through the latest advance, independent of the
+/// fixed-size box score. Returns -1 for a missing game or invalid side.
+///
+/// # Safety
+/// `g` must be null or a live game handle.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn bb_game_pitch_count(g: *const BbGame, side: u32) -> i32 {
+    if g.is_null() || side > 1 {
+        return -1;
+    }
+    let Some(game) = unsafe { &*g }.game.as_ref() else { return -1 };
+    game.staff(side as usize).on_mound().pitches as i32
+}
+
 /// Size of the name fields of [`BbPlayer`], including the terminating NUL.
 pub const BB_NAME_LEN: usize = 32;
 
@@ -1539,6 +1553,9 @@ mod tests {
     #[test]
     fn pitch_type_and_pitch_count_agree_with_what_the_client_was_handed() {
         let g = bb_game_create(5);
+        assert_eq!(unsafe { bb_game_pitch_count(std::ptr::null(), 0) }, -1);
+        assert_eq!(unsafe { bb_game_pitch_count(g, 2) }, -1);
+        assert_eq!(unsafe { bb_game_pitch_count(g, 1) }, 0);
         let (mut blob, mut len) = (std::ptr::null_mut(), 0usize);
         let mut types = Vec::new();
         let mut thrown = [0u32; 2];
@@ -1553,6 +1570,13 @@ mod tests {
             if n % 37 == 0 || n < 3 {
                 let mut b: BbBoxScore = unsafe { std::mem::zeroed() };
                 assert_eq!(unsafe { bb_game_box_score(g, n, &mut b) }, 1);
+                for side in 0..2 {
+                    let lines = &b.pitchers[side][..b.n_pitchers[side] as usize];
+                    if lines.len() < BB_BOX_MAX_PITCHERS {
+                        let pitches = lines.last().map_or(0, |p| i32::from(p.pitches));
+                        assert_eq!(unsafe { bb_game_pitch_count(g, side as u32) }, pitches);
+                    }
+                }
                 let total: u32 = (0..2).map(|s| (0..b.n_pitchers[s] as usize).map(|i| b.pitchers[s][i].pitches as u32).sum::<u32>()).sum();
                 assert_eq!(total, n, "every pitch handed out is some pitcher's");
             }

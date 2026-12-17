@@ -172,13 +172,30 @@ namespace BbLook
 	// as the ball, so the ball still shows in front of a uniform.
 	struct FBbClub
 	{
-		const TCHAR* Place;
-		const TCHAR* Name;
+		FString Place, Name;
 		/** Across the chest: the name at home, the place on the road. */
-		const TCHAR* Chest;
+		FString Chest;
 		FBbPaint Jersey, Pants, Socks, Cap, Bill;
 		/** Lettering, number, collar. */
 		FLinearColor Trim;
+		/** League shirts carry their own pattern. The exhibition clubs keep the original art. */
+		FString Cut;
+		bool IsLeague() const { return !Cut.IsEmpty(); }
+		void SetLeagueColors(int32 Side, const FString& Pattern, FLinearColor Primary, FLinearColor Accent, FLinearColor Home)
+		{
+			Cut = Pattern;
+			Cap.Color = Socks.Color = Primary;
+			Bill.Color = Accent;
+			Jersey.Color = Side ? Home : Primary;
+			Pants.Color = Side ? Home : FLinearColor::FromSRGBColor(FColor(0xb5, 0xba, 0xc0));
+			Trim = Side ? Primary : Home;
+		}
+		FLinearColor Sleeve() const
+		{
+			if (Cut == TEXT("raglan")) return Jersey.Color == Cap.Color ? Bill.Color : Cap.Color;
+			if (Cut == TEXT("yoke")) return Bill.Color;
+			return Jersey.Color;
+		}
 	};
 	/** [0] the visitors, [1] the home side (the sim's sides). */
 	inline const FBbClub Clubs[2] = {
@@ -198,8 +215,12 @@ namespace BbLook
 		{ FLinearColor(0.040f, 0.042f, 0.048f), 0.85f }, { FLinearColor(0.012f, 0.012f, 0.014f), 0.8f },
 		{ FLinearColor(0.012f, 0.012f, 0.014f), 0.7f }, FLinearColor(0.180f, 0.290f, 0.430f) };
 	inline const int32 UmpireSide = 2;
-	/** The uniform of a side: 0 the visitors, 1 the home side, 2 the umpires. */
-	inline const FBbClub& Club(int32 Side) { return Side == UmpireSide ? Umpires : Clubs[Side & 1]; }
+	/** Owned by one game. No mutable colour state survives a return to the Hub. */
+	struct FBbUniforms
+	{
+		FBbClub Sides[2] = { Clubs[0], Clubs[1] };
+		const FBbClub& Club(int32 Side) const { return Side == UmpireSide ? Umpires : Sides[Side & 1]; }
+	};
 	// ---- The game graphics (docs/hud.md) ------------------------------------------------
 	// Given as the sRGB a paint program would show. The clubs' panel colours are their trims,
 	// lifted: the uniforms' navy and dark red are too near black to read on a dark panel.

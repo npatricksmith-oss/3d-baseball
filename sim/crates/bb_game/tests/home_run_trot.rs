@@ -143,7 +143,12 @@ fn a_home_run_ball_flies_on_past_the_fence_to_where_it_comes_down() {
                 let gap = ((k0.r().x() - p_dead.x()).powi(2) + (k0.r().y() - p_dead.y()).powi(2) + (k0.r().z() - p_dead.z()).powi(2)).sqrt();
                 assert!(gap < 0.01, "{at}: it starts {gap} m from where it cleared the fence");
                 let want = s.record.projected_distance_m.unwrap();
-                assert!((x1.hypot(y1) - want).abs() < 0.05, "{at}: lands {:.3} m out, projected {want:.3} m", x1.hypot(y1));
+                // The track stops at first contact with the ground (centre at radius r).
+                // The swing projects to centre height zero. Continue the last few milliseconds
+                // at landing velocity to compare at the same height, even on a shallow drive.
+                let dt = -(k1.r().z() as f64) / k1.v().z() as f64;
+                let distance = (x1 + dt * k1.v().x() as f64).hypot(y1 + dt * k1.v().y() as f64);
+                assert!((distance - want).abs() < 0.05, "{at}: lands {distance:.3} m out, projected {want:.3} m");
             }
             // The ball sampled across the fence does not jump or stop: 0.1 s either side of
             // the wall it has moved as far as its speed there says, within a tenth.
