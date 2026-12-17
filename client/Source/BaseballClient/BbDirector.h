@@ -710,6 +710,7 @@ private:
 	/** Copies a figure's place, facing and speed from the slot that showed Agent until now. */
 	void CarryFigure(const TArray<FFigureState>& Old, int32 Slot, uint16 Agent);
 	FVector2D Dugout(uint16 Agent) const;
+	FVector2D DugoutEntry(uint16 Agent, const FVector2D& To, bool bNew) const;
 	/** Index into Movers of whoever returns the ball, or -1 when no ball is thrown back. */
 	int32 ResetThrower = -1;
 	FVector ResetBallFrom = FVector::ZeroVector; // sim frame, metres

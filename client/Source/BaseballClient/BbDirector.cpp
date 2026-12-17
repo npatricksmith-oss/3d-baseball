@@ -68,6 +68,13 @@ namespace
 	const int32 MaxActors = BB_MAX_ACTORS;
 	constexpr double OnDeckClearanceM = 1.5;
 
+#if !UE_BUILD_SHIPPING
+	bool AtPinchRunnerEntrance(int32 Team, const FVector2D& OffsetFromDoor)
+	{
+		return OffsetFromDoor.Equals(FVector2D(Team ? -3.0 : 3.0, 0.0), 0.01);
+	}
+#endif
+
 	bool IsOutfielder(uint16 Agent)
 	{
 		const int32 Position = Agent & 0x7F;
@@ -570,6 +577,32 @@ void ABbDirector::BeginPlay()
 		bSideCut = Cut != 0;
 	}
 	bStagingLog = FParse::Param(Cmd, TEXT("BbStagingLog"));
+#if !UE_BUILD_SHIPPING
+	if (bStagingLog)
+	{
+		// The manager only pinch-runs at first and second. Exercise all three
+		// destinations from both dugouts, using this park's actual base positions.
+		for (int32 Team = 0; Team < 2; ++Team)
+		{
+			const uint16 Runner = (Team << 8) | 1;
+			const FVector2D Door = Park->DugoutDoor(Team ? 1.0 : -1.0);
+			for (int32 Base = 0; Base < 3; ++Base)
+			{
+				const auto& Bag = Started->Park().bases[Base];
+				const FVector2D Start = DugoutEntry(Runner, FVector2D(Bag[0], Bag[1]), true);
+				const FVector2D Offset = Start - Door;
+				UE_LOG(LogBb, Display, TEXT("BB_PINCH_ENTRY team=%s base=%d door_offset_m=(%.2f,%.2f)"),
+					Team ? TEXT("home") : TEXT("away"), Base + 1, Offset.X, Offset.Y);
+				if (!AtPinchRunnerEntrance(Team, Offset))
+				{
+					UE_LOG(LogBb, Error, TEXT("BB_PINCH_ENTRY expected a start 3 m toward the centerline from the door"));
+					FPlatformMisc::RequestExitWithStatus(false, 1);
+					return;
+				}
+			}
+		}
+	}
+#endif
 	bStiffBody = FParse::Param(Cmd, TEXT("BbStiffBody"));
 	bFootLog = FParse::Param(Cmd, TEXT("BbFootLog"));
 	bMotionShots = FParse::Param(Cmd, TEXT("BbMotionShots"));
@@ -2723,6 +2756,26 @@ FVector2D ABbDirector::Dugout(uint16 Agent) const
 	return Park->DugoutDoor((Agent >> 8) != 0 ? 1.0 : -1.0);
 }
 
+FVector2D ABbDirector::DugoutEntry(uint16 Agent, const FVector2D& To, bool bNew) const
+{
+	FVector2D From = Dugout(Agent);
+	const double Side = (Agent >> 8) ? 1.0 : -1.0;
+	const bool bPinchRunner = bNew && (Agent & 0x80) == 0;
+	if (bPinchRunner)
+	{
+		// The door is 1.5 m under the roof. Start clear of it and the departing
+		// runner, even when the trip to the opposite base exceeds ResetEnterMaxM.
+		return From - FVector2D(Side * 3.0, 0.0);
+	}
+	if (bNew && (Agent & 0xff) == 0x81)
+	{
+		// Leave the middle of the opening for the pitcher coming off.
+		From += FVector2D(Side * 2.0, 2.0);
+	}
+	const double Dist = (To - From).Size();
+	return Dist > ResetEnterMaxM ? To + (From - To) * (ResetEnterMaxM / Dist) : From;
+}
+
 bool ABbDirector::SampleDrawn(const FBbPlay& Play, float T, BbFrame& Out) const
 {
 	if (!Sim->Sample(Play, T, Out))
@@ -2872,7 +2925,6 @@ bool ABbDirector::StartReset(const FBbPlay& Next)
 		// At a change of sides the fielders taking the field jog all the way from their dugout.
 		const bool bTakesField = bSideChange && (A.agent & 0x80) != 0;
 		const bool bBatter = A.agent == Next.Info.batter;
-		const bool bPinchRunner = bNew && !bBatter && (A.agent & 0x80) == 0;
 		const bool bWalkUp = bBatter && A.agent != Current.Info.batter;
 		if (const BbActor* Was = bNew ? nullptr : Find(From, A.agent))
 		{
@@ -2888,34 +2940,21 @@ bool ABbDirector::StartReset(const FBbPlay& Next)
 		}
 		else
 		{
-			// Runners have batting IDs too. Only the incoming hitter was on deck.
-			M.From = bBatter ? Park->OnDeckCircle(A.agent) : Dugout(A.agent);
-			if (bPinchRunner)
-			{
-				// The door is 1.5 m under the roof. Moving 3 m toward the
-				// centerline clears the roof and leaves the middle for the runner coming off.
-				M.From.X += (A.agent >> 8) ? -3.0 : 3.0;
-			}
-			else if (bNew && !bSideChange && (A.agent & 0xff) == 0x81)
-			{
-				// Start farther along the dugout opening so the two pitchers
-				// pass beside each other on the way to and from the mound.
-				M.From += FVector2D((A.agent >> 8) ? 2.0 : -2.0, 2.0);
-			}
-			const double Dist = (M.To - M.From).Size();
-			if (Dist > ResetEnterMaxM && !bTakesField && !bWalkUp)
-			{
-				M.From = M.To + (M.From - M.To) * (ResetEnterMaxM / Dist);
-			}
+			// Only the incoming hitter was on deck. At a change of sides the
+			// fielders jog the whole way from the door.
+			M.From = bBatter ? Park->OnDeckCircle(A.agent) :
+				bTakesField ? Dugout(A.agent) : DugoutEntry(A.agent, M.To, bNew);
 		}
 #if !UE_BUILD_SHIPPING
-		if (bStagingLog && bPinchRunner)
+		if (bStagingLog && bNew && !bBatter && (A.agent & 0x80) == 0)
 		{
 			const double Gap = (M.From - Park->OnDeckCircle(Next.Info.batter)).Size();
-			UE_LOG(LogBb, Display, TEXT("BB_PINCH_RUNNER play=%u agent=0x%03x deck_gap_m=%.2f"), Next.Info.play_index, A.agent, Gap);
-			if (Gap <= OnDeckClearanceM)
+			const FVector2D Offset = M.From - Dugout(A.agent);
+			UE_LOG(LogBb, Display, TEXT("BB_PINCH_RUNNER play=%u agent=0x%03x deck_gap_m=%.2f door_offset_m=(%.2f,%.2f) travel_m=%.2f"),
+				Next.Info.play_index, A.agent, Gap, Offset.X, Offset.Y, (M.To - M.From).Size());
+			if (Gap <= OnDeckClearanceM || !AtPinchRunnerEntrance(A.agent >> 8, Offset))
 			{
-				UE_LOG(LogBb, Error, TEXT("BB_PINCH_RUNNER entered too close to the on-deck hitter"));
+				UE_LOG(LogBb, Error, TEXT("BB_PINCH_RUNNER expected a start just outside the dugout, clear of the on-deck hitter"));
 				FPlatformMisc::RequestExitWithStatus(false, 1);
 				return false;
 			}
