@@ -197,7 +197,7 @@ private:
 	UPROPERTY()
 	TObjectPtr<UAnimSequence> AnimWalkRight;
 	/** Figures (and cylinder stand-ins): the first MaxActors show the frame's actors, the
-	 *  rest (MaxExiting) players still walking off the field after their last pitch. */
+	 *  next MaxExiting show players walking off, and the last is the on-deck hitter. */
 	UPROPERTY()
 	TArray<TObjectPtr<ASkeletalMeshActor>> Figures;
 	struct FFigureState
@@ -599,6 +599,8 @@ private:
 		FVector2D To = FVector2D::ZeroVector;
 		float Depart = 0.f;
 		FPlateFinish Finish;
+		bool bStrikeout = false;
+		bool bLeftBox = false;
 		bool bFinishLead = false; // follow the recorded shuffle for the first ResetLeadLeft seconds
 		/** Cruising speed; he speeds up to it and slows from it at ResetAccelMps2. */
 		float SpeedMps = 0.f;
@@ -615,7 +617,7 @@ private:
 	 *  -BbClipSpeeds, 2026-11-13). The jog clip plays at a figure's speed over this, so his
 	 *  feet keep pace with the ground. */
 	static constexpr float JogClipMps = 6.0f;
-	/** At a change of sides, everyone going off (the fielders, the retired batter, runners
+	/** At a change of sides, everyone going off (except a strikeout, including runners
 	 *  left on) and the fielders coming on jog at this steady pace, speeding up and slowing
 	 *  at ResetAccelMps2 at the ends. It plays the jog clip at 0.8 of its own rate: about 2.8
 	 *  strides of 1.7 m a second, an easy ballplayer's jog (a home-run trot is 4.5–5 m/s).
@@ -626,7 +628,7 @@ private:
 	// never past ResetHurryMps (a brisk jog). Someone farther than that allows, such as a
 	// pitcher who chased a fly ball into the outfield, takes as long as it takes. Nobody
 	// starts or stops dead: speed builds and falls at ResetAccelMps2. A change of sides is
-	// staged differently: everyone jogs at SideChangeJogMps, however far.
+	// staged differently: fielders and runners jog at SideChangeJogMps, however far.
 	float ResetWalkMps = 1.6f;
 	float ResetJogMps = 3.6f;
 	float ResetHurryMps = 5.f;
@@ -634,9 +636,8 @@ private:
 	float ResetWalkWithinM = 6.f;
 	float ResetMaxSeconds = 6.f;
 	float ResetEnterMaxM = 30.f;
-	/** How far from the box the next batter is when he is first seen, coming from the
-	 *  on-deck circle: inside ResetWalkWithinM, so he walks. */
-	float BatterEnterM = 5.5f;
+	/** A strikeout walk continues independently through the next batter's turn. */
+	static constexpr float StrikeoutWalkMps = 1.15f;
 	float ResetThrowMps = 22.f;
 	bool bReset = false;
 	float ResetTime = 0.f;
@@ -657,7 +658,7 @@ private:
 	/** How long the between-innings card stays up, s of real time (a game setting; neither the
 	 *  speed keys nor Enter-rushing the play shorten it; Space stops the clock;
 	 *  -BbSideCardHold=<s>). */
-	float SideCardHoldS = 10.f;
+	float SideCardHoldS = 5.f;
 	/** The card has been up this long, s of real time. */
 	float SideCardHeldS = 0.f;
 	/** The card is up and held. Enter pressed now ends the hold (bSideCardSkip). */
@@ -766,7 +767,10 @@ private:
 	TObjectPtr<AStaticMeshActor> Bat;
 	/** The bat is the figure shop's turned one (its knob at its origin), not the cylinder. */
 	bool bTurnedBat = false;
-	void PlaceBat(const FVector& Knob, const FVector& Tip);
+	/** The on-deck hitter and departing hitters can all be carrying bats at once. */
+	UPROPERTY()
+	TArray<TObjectPtr<AStaticMeshActor>> SpareBats;
+	void PlaceBat(AStaticMeshActor* Stick, const FVector& Knob, const FVector& Tip);
 	/** The bat through one pitch, read from its timeline when the pitch comes up (NoteBat):
 	 *  who stands where with it, how he holds it in the stance, and, if he swings, when the
 	 *  bat leaves the stance, when his hands are furthest back (and where round him they are
