@@ -29,6 +29,8 @@ Numbers are only comparable within one seed set and game count. The standard set
 
 ## 1. Where the numbers stand
 
+*Update 2026-12-17 (A7–A9 follow-up, `b6f32cc6`). The two standard sets together gave 1.885 steal attempts and 1.487 steals per game, 78.9% success and 0.032 pickoff outs. Runs per team-game were 3.60 [3.40]. See §3 for the matched 100-game comparison and MLB source.*
+
 *Update 2026-12-17 (A7–A9, `ab2ee760`). Runs per team-game 3.45 → 3.51 [3.31 → 3.48]. Both clubs combined attempted 2.64 [2.86] steals a game with 81.2% [83.2%] success and 0.06 pickoff outs. See §3 for timing and §4 for warnings.*
 
 *Update 2026-12-15 (Seen him break, `eaf68c10`). Runs per team-game 3.52 → 3.46 [3.37 → 3.41]. Non-HR fly hit rate .062 → .064 [.075 → .074]. Across both sets, balls landing within 3 m of two outfielders fell from 3 to 1. See §3 for definitions and limits.*
@@ -291,6 +293,37 @@ The "5.48" at the top of the last block is a coincidence of two samples: the div
 ## 3. The rows
 
 Hit rates are per ball in play of that type. "Seed 5" and "seed 2" mean `sim-cli games --seed` with 1,024 games unless a row says otherwise.
+
+### 2026-12-17 (A7–A9 follow-up, PR #67)
+
+**Matched 100 games.** From `sim/`, run `cargo run --release -p bb_game --example running_game -- 100 0`. These are actual seeds 0–99 with standard runners, both teams combined. The baseline is the merge of `3cbbbf17` and `aea0705b`. An attempt is a steal or caught stealing. A tag on a runner diving back counts as a pickoff out. Each reader checked the running totals against the other.
+
+| Build | Attempts | Steals | Caught | Success | Pickoff outs / throws | Attempts / game | Steals / game | Pickoff outs / game |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| Before (`cd27b59d`) | 264 | 213 | 51 | 80.7% | 6 / 25 | 2.64 | 2.13 | 0.06 |
+| After (`b6f32cc6`, repeated at `4d1eeb1b`) | 176 | 136 | 40 | 77.3% | 3 / 13 | 1.76 | 1.36 | 0.03 |
+| Separate check, actual seeds 1000–1099 | 205 | 164 | 41 | 80.0% | 4 / 21 | 2.05 | 1.64 | 0.04 |
+
+**MLB reference.** The [Lahman Teams table](https://raw.githubusercontent.com/vincentarelbundock/Rdatasets/master/csv/Lahman/Teams.csv) for 2023–25 gives 10,560 SB, 2,816 CS and 14,578 team-games. Divide the games column by two for 7,289 games. That gives 1.835 attempts and 1.449 steals per game, with 78.9% success. The table does not give pickoff outs. No target bands changed.
+
+**Cause.** The old estimate gave a runner the whole delivery. He now allows for his own reaction time in both the decision and the first step. Anticipating the lift saves up to 0.11 s [E]. With 0.10 s in the first trial the same 100 games gave 168 attempts and 74.4% success. The final estimate leaves a typical runner 0.04 s to read the move before jump noise. The pitcher also budgets the turn from his throwing side and avoids a third disengagement. Runners keep their ordinary speed and acceleration. The time from first step to second is still about 0.39 s above the 3.3 s reference.
+
+**Standard sets.** The following measurements use the release CLI without the optional Rerun viewer, 300 games per column. Before values are the earlier `ab2ee760` measurements below. The follow-up changes when runners go, which affects base occupancy and later matchups. Individual shifts in batting results are unexplained.
+
+| Measurement, before → after | Seed 0 | Seed 1000 |
+|---|---:|---:|
+| Attempts per game | 2.637 → 1.847 | 2.857 → 1.923 |
+| SB / CS | 642 / 149 → 431 / 123 | 713 / 144 → 461 / 116 |
+| Success | 81.2% → 77.8% | 83.2% → 79.9% |
+| Pickoff outs / throws | 18 / 78 → 10 / 53 | 18 / 78 → 9 / 46 |
+| Pop / first step to second, s | 1.910 / 3.695 → 1.909 / 3.689 | 1.913 / 3.696 → 1.912 / 3.689 |
+| Runs per team-game | 3.51 → 3.60 | 3.48 → 3.40 |
+| PA per team / pitches per game | 37.4 / 277 → 37.5 / 278 | 37.9 / 278 → 37.9 / 279 |
+| K / BB / HBP / HR per PA (%) | 19.5 / 11.8 / 0.7 / 2.42 → 19.3 / 11.9 / 0.7 / 2.50 | 19.2 / 12.1 / 0.6 / 2.34 → 19.5 / 12.0 / 0.6 / 2.30 |
+| Reached on BIP (%) | 28.2 → 28.7 | 28.1 → 28.4 |
+| GB / LD / FB / PU hit | .238 / .618 / .067 / .000 → .244 / .609 / .067 / .000 | .232 / .616 / .081 / .000 → .232 / .614 / .082 / .000 |
+
+**Replays.** In seed 5 the pickoff before pitch 184 now tags at 1.386 s against a projected touch at 1.444 s. Seed 7855 still has a runner on second for pitches 91 and 92. Earlier races now change the situations on seeds 3647 and 67906. The older saved-play audit below covers the earlier revision.
 
 ### 2026-12-17 (300 games each at `--seed 0` and `--seed 1000`)
 
@@ -713,6 +746,8 @@ Runs per game were not printed until late in the day; the early rows have PA per
 ## 4. Hidden factors found so far
 
 Cases where one thing masked another. These are the pattern to look for when a number is off.
+
+**2026-12-17, A7–A9 follow-up.** Scoring remains below the 3.5 floor in the second set, at 3.40. The first set had no rules warnings. The second had one live-ball timeout, again at seed 1000003297, pitch 35. Replay confirmed a fair ball with the bases empty and no running contest. The later scoring fix (`4d1eeb1b`) excludes runs awarded directly on throwing errors from earned runs in both readers. It does not change play outcomes.
 
 **2026-12-17, A7–A9.** Scoring was already below B3.1 on both seed sets. The first is now just inside, the second still 0.02 low. The second set's 12.1% walks exceeds B1.2 by 0.1 percentage point. The extra-inning share moved from 12.0% to 8.7% [15.0% to 11.3%], both now inside B3.9. The change does not alter pitch command or batting. Swing rate in the first set just slips below 40%. The exact swing, walk and hit shifts are not explained. Live-ball timeouts 0 → 1 [1 → 1]. In 158/232 the defense touched a fair ball, runners reached home, third and first and the live play hit 40 s. The second set's warning was seed 1000003297 in both builds. In the new build it was a fair ball with nobody on at pitch 35. No pickoff or steal race timed out.
 
