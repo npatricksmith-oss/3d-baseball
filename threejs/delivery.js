@@ -95,11 +95,21 @@ export function delivery(play, actor, t, style, pose, weight, available) {
     const heel = back
       ? (0.98 * ease(t, -0.34, -0.02) + 0.34 * kick) * (1 - landing)
       : 0.57 * lift + 0.23 * sink
-    const sole = 0.092 * Math.cos(heel) + 0.177 * Math.sin(heel)
+    // As the driving heel rises, support rolls from the front studs
+    // onto the bevel and finally to the tip of the shoe.
+    const c = Math.cos(heel)
+    const s = Math.sin(heel)
+    const sole = Math.max(
+      0.092 * c + 0.13 * s,
+      0.072 * c + 0.158 * s,
+      0.055 * c + 0.181 * s,
+      0.035 * c + 0.203 * s,
+    )
+    const push = ease(t, stretch ? -0.36 : -0.398, -0.122)
     const ankle = back
       ? at(
           0.147 + 0.29 * sweep - 0.22 * landing,
-          0.143 * drive + 0.179 * brace + 0.36 * sweep - 0.253 * landing,
+          0.143 * push + 0.179 * brace + 0.36 * sweep - 0.253 * landing,
           sole + (stretch ? 0.696 : rocker ? 0.854 : 0.774) * kick,
         )
       : at(
@@ -117,7 +127,11 @@ export function delivery(play, actor, t, style, pose, weight, available) {
     leg.ankle.z += (back ? 0.077 : 0.162) * Math.sin(reset * Math.PI) * available
     leg.toe = turn(
       leg.toe,
-      home + hand * (back ? 0.23 + 1.26 * pivot - 1.29 * drive : 0.75 * lift - 0.092 + 0.38 * sink),
+      home +
+        hand *
+          (back
+            ? 0.23 + 1.26 * pivot - 1.29 * ease(t, stretch ? -0.44 : -0.51, -0.027)
+            : 0.75 * lift - 0.092 + 0.38 * sink),
       footWeight,
     )
     leg.heel = lerp(leg.heel, heel, footWeight)

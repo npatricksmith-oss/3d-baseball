@@ -110,7 +110,13 @@ test('delivery leads with the elbow and accelerates into the recorded release', 
         assert.ok(a.hand.distanceTo(a.shoulder) < 0.735 * stature)
         if (prior) assert.ok(a.elbow.distanceTo(prior.arms[j].elbow) < 0.036)
         const { ankle, hip, heel } = current.legs[j]
-        assert.ok(ankle.z >= 0.092 * Math.cos(heel) + 0.174 * Math.sin(heel) - 1e-6)
+        // Both the studs and the curved toe box must clear the dirt.
+        for (const [height, depth] of [
+          [0.092, 0.13],
+          [0.055, 0.181],
+          [0.035, 0.203],
+        ])
+          assert.ok(ankle.z >= height * Math.cos(heel) + depth * Math.sin(heel) - 1e-6)
         assert.ok(ankle.distanceTo(hip) < 1.01 * stature)
       }
       prior = current

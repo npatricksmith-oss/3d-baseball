@@ -97,3 +97,41 @@ test('a wide shot sheds facial detail without losing the close-up on return', ()
   assert.ok(triangles(120) < 0.8 * close)
   assert.equal(triangles(680), close)
 })
+
+test('the actual cleat rolls over the toe on a back-foot pivot and a pitching push-off', () => {
+  for (const index of [13, 31]) {
+    const play = plays.find((p) => p.index === index)
+    const { timing, events } = review(play)
+    const hitter = play.actors.find((a) => a.id === play.batter)
+    const pitcher = play.actors.find((a) => a.fielding && (a.id & 127) === 1)
+    for (const actor of [hitter, pitcher]) {
+      const pose = (t) =>
+        actor === hitter
+          ? swingPose(play, actor, t, timing, park.base)
+          : playerPose(play, actor, t, timing.contact, events, park.base)
+      const world = new Group()
+      const move = playerRig(world, actor, pose(0).mirror, pose(0).gloveArm)
+      const shoes = world.getObjectsByProperty('name', 'cleat')
+      assert.equal(shoes.length, 2)
+      const v = new Vector3()
+      for (let frame = -144; frame <= 66; frame++) {
+        const t = frame / 60
+        const p = pose(t)
+        move(p, t)
+        world.updateMatrixWorld()
+        const soles = shoes.map((m) => {
+          const { position } = m.geometry.attributes
+          let bottom = Infinity
+          for (let i = 0; i < position.count; i++) {
+            v.fromBufferAttribute(position, i).applyMatrix4(m.matrixWorld)
+            bottom = Math.min(bottom, v.z)
+          }
+          return bottom
+        })
+        assert.ok(Math.min(...soles) >= -1e-6, `cleat below ground at ${t}`)
+        if (actor === pitcher) assert.ok(Math.min(...soles) < 0.003)
+        else if (t < timing.finish - 0.08) assert.ok(soles[0] < 0.003)
+      }
+    }
+  }
+})
