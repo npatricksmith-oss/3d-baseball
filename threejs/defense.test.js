@@ -27,7 +27,11 @@ for (const play of plays) {
     'a left-handed pitcher keeps his glove and throws opposite on play ' +
       play.index,
     () => {
-      const pitcher = play.actors.find((a) => a.fielding && (a.id & 127) === 1)
+      // Exercise the release-based fallback on a reel without roster data.
+      const pitcher = {
+        ...play.actors.find((a) => a.fielding && (a.id & 127) === 1),
+        throwingSide: undefined,
+      }
       const releasing = (x) => ({
         ...play,
         ball: [
@@ -66,15 +70,15 @@ for (const play of plays) {
     assert.ok(actor.fielding && at > contact)
     const field = pose(actor, at)
     if (height < 0.3) assert.ok(field.pelvis.z < 0.6)
-    if (height > 2) assert.ok(field.arms[0].hand.z > field.neck.z)
+    if (height > 2) assert.ok(field.arms[field.gloveArm].hand.z > field.neck.z)
     if (throwAt) {
       const load = pose(actor, throwAt - 0.09)
-      assert.ok(load.arms[1].hand.z > load.neck.z)
+      assert.ok(load.arms[1 - load.gloveArm].hand.z > load.neck.z)
     }
     assert.deepEqual(field, pose(actor, at))
     if (play.index === 13)
       assert.ok(
-        pose(actor, at + 0.01).arms[0].hand.distanceTo(
+        pose(actor, at + 0.01).arms[field.gloveArm].hand.distanceTo(
           ballAt(play.ball, at + 0.01),
         ) < 0.25,
       )

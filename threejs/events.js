@@ -1,0 +1,165 @@
+import { Vector3 } from 'three'
+import { across, angle } from './motion.js'
+import { ballAt, poseAt } from './tracks.js'
+
+// In older reels, infer possession from a ball following a player at
+// constant height. Require consecutive samples so a close pass, ground roll
+// or apex alone can't trigger a catch.
+function carrier(defenders, ball, i) {
+  const [, p] = ball[i]
+  if (p[2] < 0.15 || ball[i + 1]?.[1][2] !== p[2] || ball[i + 2]?.[1][2] !== p[2]) return null
+  return defenders.find((a) =>
+    [i, i + 2].every((j) => {
+      const [at, [x, y]] = ball[j]
+      const root = poseAt(a.track, at).position
+      return Math.hypot(x - root.x, y - root.y) < 0.15
+    }),
+  )
+}
+
+// bb_game::play::base_pos, in the simulator's coordinates.
+const d = 27.432 / Math.SQRT2
+const bases = [null, new Vector3(d, d), new Vector3(0, 2 * d), new Vector3(-d, d), new Vector3()]
+const distance = (a, b) => Math.hypot(a.x - b.x, a.y - b.y)
+const root = (actor, at) => poseAt(actor.track, at).position
+
+function reception(ball, actor, at, base) {
+  const point = ballAt(ball, at)
+  const incoming = ballAt(ball, at - 0.12).sub(point)
+  const offset = point.clone().sub(root(actor, at)).setZ(0)
+  const facing = offset.length() > 0.17 ? offset : incoming
+  const bag = bases[base]
+  return {
+    actor, at, height: point.z, point, incoming, facing, base, bag,
+    offset: offset.length(), touches: [],
+    stretchDistance: bag ? distance(point, bag) : 0,
+    terminal: at === ball.at(-1)[0],
+  }
+}
+
+function addThrow(event, ball, i) {
+  if (i < 0 || !ball[i + 1]) return
+  event.throwAt = ball[i][0]
+  event.target = ballAt(ball, ball[i + 1][0]).sub(ballAt(ball, event.throwAt))
+}
+
+function recordedEvents(play, defenders) {
+  const { ball } = play
+  return play.catches.map((c) => {
+    const actor = defenders.find((a) => a.id === c.id)
+    const event = reception(ball, actor, c.at, c.base)
+    event.diving = c.diving
+    for (const touch of c.touches ?? [])
+      event.touches.push({ ...touch, bag: bases[touch.base] })
+    event.caughtInAir = c.caughtInAir
+    // The timeline retains every catch knot, but can skip the release tick.
+    const i = ball.findIndex(([t]) => t > c.at)
+    if (i >= 0 && (c.throwAt == null || ball[i][0] < c.throwAt)) {
+      event.heldAt = ball[i][0]
+      const rise = ball.find(([t, p]) =>
+        t > event.heldAt && t < (c.throwAt ?? Infinity) && p[2] !== ball[i][1][2],
+      )
+      if (rise) event.riseAt = rise[0]
+    }
+    if (c.throwAt != null) addThrow(event, ball, ball.findIndex(([t]) => t >= c.throwAt))
+    return event
+  })
+}
+
+// agent-models §5.8. Ordinary receiving reach is from the player. Only
+// the extra reach of a set defender is measured from the bag.
+function reachable(actor, at, point, release, base) {
+  if (point.z < 0 || point.z > 2.4) return false
+  const pos = root(actor, at)
+  if (distance(pos, point) <= (release == null ? 1 : 1.5)) return true
+  if (!base || release == null) return false
+  const bag = bases[base]
+  let since = at
+  const start = Math.max(release, at - 0.25)
+  while (since > start) {
+    const prev = Math.max(start, since - 1 / 60)
+    const here = root(actor, since)
+    const before = root(actor, prev)
+    if (distance(here, bag) >= 0.6 || distance(here, before) > since - prev + 1e-6) break
+    since = prev
+  }
+  const extent = 2.1 * (at - since) / 0.25
+  return distance(point, bag) <= extent * Math.min(1, (2.4 - point.z) / 0.8) + 1e-6
+}
+
+function inferredEvents(play, contact, defenders) {
+  const { ball, summary } = play
+  const fly = /\b(?:(?:fly|pop|line) out|sacrifice fly)\b/i.test(summary)
+  const groundOut = /\bground out\b/i.test(summary)
+  const events = []
+  for (let i = 1; i < ball.length - 2; i++) {
+    if (ball[i][0] < contact + 0.18) continue
+    const actor = carrier(defenders, ball, i)
+    if (!actor) continue
+    const release = events.at(-1)?.throwAt
+    const at = ball[i - 1][0]
+    const base = groundOut && release != null && distance(root(actor, at), bases[1]) < 0.6 ? 1 : null
+    // The last incoming knot precedes the snap to the holder's centre.
+    const take = reachable(actor, at, ballAt(ball, at), release, base)
+    const event = reception(ball, actor, take ? at : ball[i][0], base)
+    event.heldAt = ball[i][0]
+    events.push(event)
+    while (i + 1 < ball.length) {
+      if (ball[i + 1][1][2] !== ball[i][1][2]) {
+        if (carrier(defenders, ball, i + 1) !== actor) break
+        event.riseAt = ball[i + 1][0]
+      }
+      i++
+    }
+    if (i + 2 >= ball.length) continue
+    const start = ball[i + 1][0]
+    const end = ball[i + 2][0]
+    if (ballAt(ball, end).distanceTo(ballAt(ball, start)) > 12 * (end - start))
+      addThrow(event, ball, i + 1)
+  }
+
+  const last = events.at(-1)
+  if (!last && !fly) return events
+  const at = ball.at(-1)[0]
+  const point = ballAt(ball, at)
+  const nearest = (target) =>
+    defenders
+      .filter((a) => a !== last?.actor)
+      .sort((a, b) => distance(root(a, at), target) - distance(root(b, at), target))
+  if (!last && fly && at > contact + 0.18) {
+    const actor = nearest(point).find((a) => reachable(a, at, point))
+    if (actor) events.push(reception(ball, actor, at))
+  } else if (last?.throwAt != null) {
+    const incoming = ballAt(ball, at - 0.1).sub(point)
+    const candidates = nearest(groundOut ? bases[1] : point).filter((a) => {
+      const delta = root(a, at).sub(point).setZ(0)
+      return delta.length() < 4 && (groundOut || delta.dot(incoming) < 0)
+    })
+    const onFirst = (a) => distance(root(a, at), bases[1]) < 0.6
+    const receiver = groundOut && candidates.find((a) =>
+      reachable(a, at, point, last.throwAt, onFirst(a) ? 1 : null),
+    )
+    const actor = receiver || candidates[0]
+    if (actor) {
+      const event = reception(ball, actor, at, groundOut && onFirst(actor) ? 1 : null)
+      event.reachOnly = !receiver
+      events.push(event)
+    }
+  }
+  if (events.length && fly) events[0].caughtInAir = true
+  return events
+}
+
+export function fieldingEvents(play, contact) {
+  const defenders = play.actors.filter((a) => a.fielding)
+  const events = play.catches ? recordedEvents(play, defenders) : inferredEvents(play, contact, defenders)
+  // A release in an old reel identifies the hand for the entire play.
+  const sides = new Map()
+  for (const { actor, throwAt, target } of events) {
+    if (throwAt == null || actor.throwingSide || sides.has(actor)) continue
+    const offset = ballAt(play.ball, throwAt).sub(root(actor, throwAt))
+    sides.set(actor, Math.sign(offset.dot(across(angle(target)))) || 1)
+  }
+  for (const e of events) e.throwingSide = e.actor.throwingSide ?? sides.get(e.actor)
+  return events
+}
