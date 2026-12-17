@@ -1,0 +1,15 @@
+# Player model and texture credits
+
+The fictional players share one adapted MakeHuman character. The source data below is **CC0 1.0**. Credit goes to the MakeHuman Team and MakeHuman Community, including the MPFB contributors. The source mesh and material headers name Data Collection AB, Joel Palmius and Jonas Hauquier as copyright holders at release to CC0 in September 2020.
+
+- [MakeHuman licensing](https://static.makehumancommunity.org/about/license.html), [core asset policy](https://static.makehumancommunity.org/mpfb/faq/build_other_chargen.html), [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/).
+- [MakeHuman system assets](https://static.makehumancommunity.org/assets/assetpacks/makehuman_system_assets.html) and the [CC0 asset pack](https://files.makehumancommunity.org/asset_packs/makehuman_system_assets/makehuman_system_assets_cc0.zip). The individual accessory and material files carry the CC0 release. No third-party community uploads are included.
+
+| Viewer file in `public/models/` | Source and changes | Author | License |
+| --- | --- | --- | --- |
+| `athlete.glb` body | [hm08 base](https://github.com/makehumancommunity/mpfb2/blob/232321450cb8f1090efb30dd70465c6749dc94d6/src/mpfb/data/3dobjs/base.obj), [shape targets](https://github.com/makehumancommunity/mpfb2/tree/232321450cb8f1090efb30dd70465c6749dc94d6/src/mpfb/data/targets). Blended adult male, athletic build, proportion, facial and blink shapes. Split at the uniform and glove boundaries, repacked UVs, triangulated and converted to metres. | MakeHuman Community | CC0 |
+| `athlete.glb` skeleton | [Game engine rig](https://github.com/makehumancommunity/mpfb2/blob/232321450cb8f1090efb30dd70465c6749dc94d6/src/mpfb/data/rigs/standard/rig.game_engine.json) and [skin weights](https://github.com/makehumancommunity/mpfb2/blob/232321450cb8f1090efb30dd70465c6749dc94d6/src/mpfb/data/rigs/standard/weights.game_engine.json). Evaluated 53 joints on the shaped body. Kept up to four weights per vertex and normalized them to bytes. | MakeHuman Community | CC0 |
+| `athlete.glb` accessories, `eyes.webp`, `brows.webp`, `hair.webp` | [System pack](https://static.makehumancommunity.org/assets/assetpacks/makehuman_system_assets.html) entries `eyes/low-poly`, `eyes/materials/brown`, `eyebrows/eyebrow001` and `hair/short04`. Fitted to the head and resized maps to 256 or 384 pixels. | MakeHuman Team | CC0 |
+| `skin0.webp` through `skin4.webp` | [System pack](https://static.makehumancommunity.org/assets/assetpacks/makehuman_system_assets.html) diffuse maps in `skins/`. In order, `young_caucasian_male`, `young_african_male`, `young_asian_male`, `middleage_caucasian_male`, `middleage_african_male`. Packed just the head, neck, arms and hands into 1024×1024 WebP maps. | MakeHuman Team | CC0 |
+
+The GLB contains geometry, skinning, face shapes and lower-detail geometry derived from the same model. The viewer loads the WebP maps separately so the roster shares textures. Uniforms, equipment, team marks, poses and camera work are original to this viewer. The gameplay references supplied no assets, textures or animation data.

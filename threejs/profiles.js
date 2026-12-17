@@ -57,8 +57,10 @@ export function profile(actor) {
   const slot = actor.id & 127
   const team = (actor.id >> 8) & 1
   const index = slot + 5 * team + (actor.fielding ? 3 : 0)
-  const [skin, hair, beard, jaw, build, stature] = looks[(index + 2 * team) % looks.length]
+  const face = (index + 2 * team) % looks.length
+  const [skin, hair, beard, jaw, build, stature] = looks[face]
   return {
+    face,
     skin,
     hair,
     beard,
