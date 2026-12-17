@@ -2,6 +2,12 @@
 
 One line per merged pull request, newest first: date (US Eastern), PR number, what changed in plain words. Whoever merges a PR adds its line (see `AGENTS.md` rule 8).
 
+- 2026-12-17 · #55 · Wind, temperature and altitude change how far the ball carries, and rain affects grip, bounces and footing.
+- 2026-12-17 · #54 · All 30 league clubs now wear their own home and road uniforms, and relief pitchers and pinch hitters appear with their own names and numbers in 3D games.
+- 2026-12-16 · #53 · Deep outfield throws use the cutoff more often, and the pitcher breaks to cover first until the first baseman calls him off or feeds him the ball.
+- 2026-12-16 · #51 · Choose your club in the League Hub and save league plays with comments to watch later, even after a pitching change or substitution.
+- 2026-12-16 · #50 · Hitters wait on deck, walk to the plate, carry their bats away after strikeouts and reset during return throws, while broadcast mode drops ball trails and the inning break lasts five seconds.
+- 2026-12-16 · #49 · The 3D Baseball app menu now checks for updates, shows build progress, and lets you open a league, an exhibition game or a saved play.
 - 2026-12-16 · #44 · Three.js adds a side-on swing view with a two-handed grip, planted stride and first steps toward first base.
 - 2026-12-16 · #42 · The league screens now show OPS+, ERA+, WAR and splits: three new stats views (advanced batting, advanced pitching, clubs) and Seasons and Splits tabs on each player's card.
 - 2026-12-16 · #47 · Farm teams can turn to spare starters when the bullpen is empty, and managers call for relief at 120 pitches.

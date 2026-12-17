@@ -7,6 +7,7 @@
 #include "bb_ffi.h"
 
 class ABbHUD;
+struct FBbPlay;
 
 /** The score bug, top left (step 1). All of it read from the sim's record of the play. */
 struct FBbBugInfo
@@ -35,6 +36,8 @@ struct FBbBugInfo
 	/** "CF". */
 	FString BatterPosition;
 	FString BatterToday;
+	/** Fill the two player rows from the pitch on screen and the score through the last call. */
+	void SetMatchup(const FBbPlay& Play, const BbBoxScore& Box, bool bReleased, bool bKnown);
 };
 
 /** One pitch in the strike-zone box: where it crossed (m: x across the plate in the sim's
@@ -60,6 +63,7 @@ struct FBbZoneInfo
 
 namespace BbHud
 {
+	const TCHAR* PositionCode(uint8 Pos);
 	/** The bug at the top left; returns its bottom edge in reference units. */
 	float DrawBug(ABbHUD& Hud, float S, const FBbBugInfo& Bug);
 	/** A slim line under the bug (the pitch, the replay, a note); returns its bottom edge. */

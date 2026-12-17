@@ -34,6 +34,11 @@ table ParkConfig {
   name: string (id: 1);
   elevation_m: float (id: 2);
   air_density_kgm3: double (id: 3);
+  wind_mph: ubyte (id: 4);
+  wind_toward_deg: ushort (id: 5); // 0 centre, 90 right
+  temperature_f: short (id: 6);
+  humidity_pct: ubyte (id: 7);
+  rain: bool (id: 8);
 }
 
 table RulesOptions {

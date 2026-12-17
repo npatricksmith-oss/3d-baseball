@@ -9,6 +9,7 @@
 #include "Algo/Reverse.h"
 #include "Brushes/SlateColorBrush.h"
 #include "Misc/CommandLine.h"
+#include "Misc/AutomationTest.h"
 #include "UnrealClient.h"
 #include "Styling/CoreStyle.h"
 #include "Widgets/Input/SButton.h"
@@ -197,6 +198,7 @@ private:
 	TArray<int> Give, Get;
 	int Partner=0, Remaining=0, ListPage[2]={0,0};
 	bool Confirm=false;
+	bool ConfirmClub=false;
 	void Submit(const FString& Op, const FString& Fields=TEXT(""));
 	void Watch();
 	void HubActions(Strip H, bool Today);
@@ -267,15 +269,20 @@ Widget FBbOffice::Build(UBbLeagueWidget* Owner)
 	const TCHAR* Cmd = FCommandLine::Get();
 	FString File;
 	FParse::Value(Cmd,TEXT("BbLeague="),File);
-	FParse::Value(Cmd,TEXT("BbClub="),Club);
+	// A launch override is applied once. Returning from the park must respect
+	// any switch made in the Hub since launch.
+	int32 ViewerId=MAX_uint16;
+	if (!Owner->GetWorld()->URL.HasOption(TEXT("BbReturn")))
+		FParse::Value(Cmd,TEXT("BbClub="),ViewerId);
 	if (FParse::Param(Cmd,TEXT("BbLeagueShots"))) Shot=0;
 #if !UE_BUILD_SHIPPING
 	CheckButtons=FParse::Param(Cmd,TEXT("BbLeagueCheck"));
 	if (FParse::Param(Cmd,TEXT("BbOfficeCheck"))) OfficeStep=Owner->GetWorld()->URL.HasOption(TEXT("BbReturn")) ? 6 : 0;
+	if (FParse::Param(Cmd,TEXT("BbClubCheck"))) OfficeStep=10;
 #endif
 	Message(TEXT("Opening league"),TEXT("Reading the saved standings and game logs"));
 	const bool ReadOnly=FParse::Param(Cmd,TEXT("BbReadOnly")) || CheckButtons;
-	Pending = Async(EAsyncExecution::ThreadPool,[Reader=Source,File,ViewerId=Club,ReadOnly] { return Reader->Open(File,ViewerId,ReadOnly); });
+	Pending = Async(EAsyncExecution::ThreadPool,[Reader=Source,File,ViewerId,ReadOnly] { return Reader->Open(File,ViewerId,ReadOnly); });
 	return Paint(SNew(SScaleBox).Stretch(EStretch::ScaleToFit)
 		[SNew(SBox).WidthOverride(1600).HeightOverride(900)[Content]],Ink);
 }
@@ -333,10 +340,16 @@ void FBbOffice::Tick()
 		Games=Rows(Data,"games");
 		if (!Initial)
 		{
-			Feedback=Data->GetObjectField(TEXT("result"));
-			Notice=Str(Feedback,"note");
 			const FString Done=Operation;
 			Operation.Reset();
+			if (Done=="myClub")
+			{
+				Partner=(Viewer()+1)%Teams.Num();
+				Club=Viewer();
+				ClearOffer();
+			}
+			Feedback=Data->GetObjectField(TEXT("result"));
+			Notice=Str(Feedback,"note");
 			if (Done=="play" && Flag(Feedback,"watch")) { Watch(); return; }
 			if (Done=="sim" && --Remaining>0 && !Finished()) { Submit(TEXT("sim")); return; }
 			if (Done=="swap" || Done=="lineup" || Done=="offseason" || Done=="trade")
@@ -348,6 +361,7 @@ void FBbOffice::Tick()
 			Refresh();
 			return;
 		}
+		Club=Viewer();
 		Partner=(Viewer()+1)%Teams.Num();
 		FString Slug=TEXT("hub");
 		if (Shot<0) FParse::Value(FCommandLine::Get(),TEXT("BbScreen="),Slug);
@@ -427,6 +441,7 @@ void FBbOffice::Capture()
 
 void FBbOffice::Navigate(FString Name)
 {
+	ConfirmClub=false;
 	ClearOffer();
 	Screen=Name;
 	if (Name=="Trades" && Club!=Viewer()) Partner=Club;
@@ -447,6 +462,7 @@ void FBbOffice::Navigate(FString Name)
 
 void FBbOffice::SwitchClub(int Delta)
 {
+	ConfirmClub=false;
 	Club=(Club+Delta+Teams.Num())%Teams.Num();
 	if (Screen=="Trades" && Club!=Viewer()) { Partner=Club; ClearOffer(); }
 	if (Screen=="Standings") { Navigate(Screen); return; }
@@ -565,7 +581,12 @@ Widget FBbOffice::Footer()
 		Put(H,Button(TEXT("Next"),[this]{ Page=(Page+1)%Pages; Refresh(); },false,34),0,16);
 	}
 	if (Detail()) Put(H,Button(TEXT("Back"),[this]{ Key(EKeys::Escape); },true,34),0,20);
-	else Put(H,Button(TEXT("My club"),[this]{ SwitchClub(Num(Data,"viewer")-Club); },false,34),0,20);
+	else
+	{
+		if (Screen=="Hub" && Writable() && Club!=Viewer() && !ConfirmClub)
+			Put(H,Button(TEXT("Make this my club"),[this]{ ConfirmClub=true; Notice.Reset(); Refresh(); },true,34),0,12);
+		Put(H,Button(TEXT("My club"),[this]{ SwitchClub(Viewer()-Club); },false,34),0,20);
+	}
 	return Paint(Height(56,H),Panel,FMargin(40,0));
 }
 
@@ -624,6 +645,26 @@ void UBbLeagueWidget::ReleaseSlateResources(bool bReleaseChildren)
 void FBbOffice::Hub(Stack V)
 {
 	const auto T=Team();
+	if (ConfirmClub)
+	{
+		auto Prompt=SNew(SVerticalBox);
+		Add(Prompt,Label(TEXT("MY CLUB    /    SEASON ")+Val(Data,"season")+TEXT("    /    DAY ")+Val(Options,"nextDay"),15,Mint));
+		Add(Prompt,Label(TEXT("Take over the ")+Str(T,"name")+TEXT("?"),27),18);
+		Add(Prompt,Label(TEXT("You’ll leave the ")+Str(Teams[Viewer()],"name")+TEXT(" and use ")+Abbr(Club)+TEXT(" scouting reports."),17),22);
+		Add(Prompt,Label(TEXT("You’ll control roster moves, trades and draft picks for ")+Abbr(Club)+TEXT("."),17),8);
+		Add(Prompt,Label(TEXT("Each club keeps its lineup, draft board and automatic settings."),16,Dim,false),20);
+		Add(Prompt,Label(TEXT("This saves your choice without advancing the day."),16,Dim,false),8);
+		auto Actions=SNew(SHorizontalBox);
+		Put(Actions,Button(TEXT("Cancel"),[this]{ ConfirmClub=false; Refresh(); }));
+		Put(Actions,Button(TEXT("Confirm switch"),[this]{
+			ConfirmClub=false;
+			Submit(TEXT("myClub"),TEXT(",\"club\":")+Int(Club));
+		},true),0,12);
+		Add(Prompt,Actions,32);
+		Add(V,Paint(Prompt,Panel,FMargin(48,40)),96);
+		Hint=TEXT("Esc   Cancel");
+		return;
+	}
 	const FString Race=Str(T,"division");
 	Add(V,Heading(Str(T,"name"),Label(Race.ToUpper()+TEXT("     /     RANK  ")+Val(T,"rank"),15,Mint)));
 	auto Metrics=SNew(SHorizontalBox);
@@ -704,6 +745,34 @@ void FBbOffice::Hub(Stack V)
 }
 
 #include "BbLeagueManagement.inl"
+
+#if WITH_DEV_AUTOMATION_TESTS
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FBbLeagueUniformTest, "Baseball.LeaguePlayback.Uniform",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FBbLeagueUniformTest::RunTest(const FString&)
+{
+	Obj Team=MakeShared<FJsonObject>();
+	Team->SetStringField(TEXT("city"),TEXT("Boston"));
+	Team->SetStringField(TEXT("nickname"),TEXT("Pilots"));
+	const auto Away=LeagueUniform(Team,0);
+	TestTrue(TEXT("No uniform uses road colours"), !Away.IsLeague() && Away.Jersey.Color==BbLook::Clubs[0].Jersey.Color);
+	TestEqual(TEXT("Road lettering"), Away.Chest, FString(TEXT("BOSTON")));
+	Team->SetStringField(TEXT("uniform"),TEXT("bad"));
+	TestFalse(TEXT("Wrong type uses defaults"), LeagueUniform(Team,1).IsLeague());
+	Obj Kit=MakeShared<FJsonObject>();
+	Team->SetObjectField(TEXT("uniform"),Kit);
+	Kit->SetStringField(TEXT("cut"),TEXT("raglan"));
+	Kit->SetNumberField(TEXT("primary"),0x123456);
+	Kit->SetNumberField(TEXT("accent"),0xfedcba);
+	TestTrue(TEXT("Partial uniform keeps home cap"), LeagueUniform(Team,1).Cap.Color==BbLook::Clubs[1].Cap.Color);
+	Kit->SetNumberField(TEXT("home"),0xeeeeee);
+	const auto Home=LeagueUniform(Team,1);
+	TestTrue(TEXT("Complete uniform uses club colours"), Home.IsLeague() && Home.Cap.Color==Color(0x123456)
+		&& Home.Jersey.Color==Color(0xeeeeee) && Home.Chest==TEXT("PILOTS"));
+	return true;
+}
+#endif
 
 static int BattingOrder(Obj P)
 {
@@ -1232,7 +1301,8 @@ static TSharedPtr<SButton> FindLeagueButton(Widget Node, const FString& Caption,
 // delegates across worker responses, and ends by opening the day's game.
 void FBbOffice::CheckManagement()
 {
-	if (++WaitFrames<8) return;
+	if (FScreenshotRequest::IsScreenshotRequested()) return;
+	if (++WaitFrames<(OfficeStep>=10 ? 3 : 8)) return;
 	WaitFrames=0;
 	auto Press=[this](FString Caption){
 		auto B=FindLeagueButton(Content,Caption);
@@ -1246,6 +1316,9 @@ void FBbOffice::CheckManagement()
 		return FString();
 	};
 	bool OK=false;
+	auto CaptureClub=[](const TCHAR* Name) {
+		FScreenshotRequest::RequestScreenshot(FPaths::Combine(FPaths::ProjectSavedDir(),TEXT("LeagueShots"),Name),true,false);
+	};
 	switch (OfficeStep++)
 	{
 	case 0: OK=Writable() && Press("MOVES") && Press("Batting & rotation") && Press(AtBat(1)) && Press(AtBat(2)) && Press("Swap slots"); break;
@@ -1258,6 +1331,14 @@ void FBbOffice::CheckManagement()
 		OK=Screen=="Hub" && Num(Data,"day")==2 && Writable();
 		FPlatformMisc::RequestExitWithStatus(false,OK ? 0 : 1);
 		break;
+	// -BbClubCheck on a disposable league with a game today for the next club.
+	case 10: OK=Writable() && Club==Viewer() && Press(">") && Club!=Viewer(); break;
+	case 11: CaptureClub(TEXT("browse.png")); OK=true; break;
+	case 12: OK=Press("Make this my club") && ConfirmClub && Club!=Viewer(); break;
+	case 13: CaptureClub(TEXT("confirm.png")); OK=true; break;
+	case 14: OK=Press("Cancel") && Club!=Viewer() && Press("Make this my club") && Press("Confirm switch"); break;
+	case 15: CaptureClub(TEXT("switched.png")); OK=Club==Viewer() && Partner!=Viewer(); break;
+	case 16: OK=Press("Play in 3D"); break;
 	}
 	UE_LOG(LogTemp, Display, TEXT("BB_OFFICE_CHECK step %d %s"),OfficeStep,OK ? TEXT("passed") : TEXT("failed"));
 	if (!OK) FPlatformMisc::RequestExitWithStatus(false,1);

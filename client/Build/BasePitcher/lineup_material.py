@@ -39,9 +39,11 @@ inputs = {
     'Atlas': node(ue.MaterialExpressionTextureSample, -700, -200, texture=atlas),
     'Jersey': node(ue.MaterialExpressionTextureObjectParameter, -700, 100,
                    parameter_name='Jersey', texture=atlas),
+    'LeagueKit': node(ue.MaterialExpressionScalarParameter, -700, 250, parameter_name='LeagueKit'),
     'Helmet': node(ue.MaterialExpressionScalarParameter, -700, 350, parameter_name='Helmet'),
 }
-for index, name in enumerate(('BindX', 'BindY', 'BindZ', 'SkinTone', 'Cloth', 'Trim')):
+for index, name in enumerate(('BindX', 'BindY', 'BindZ', 'SkinTone', 'Cloth', 'Trim',
+                              'CapColor', 'Accent', 'Sleeve', 'Pants')):
     inputs[name] = node(ue.MaterialExpressionVectorParameter, -700, 500 + 160 * index,
                         parameter_name=name)
 
@@ -68,6 +70,19 @@ if (band == 3) color = Cloth.rgb;
 // Retain the atlas pinstripes relative to its ivory cloth (sRGB green 228).
 if (band == 9 || band == 10) color = (band == 9 ? shirt : Cloth.rgb) * (Atlas.g / 0.776);
 if (band == 11 || (band == 8 && p.z > 100)) color = Trim.rgb;
+if (LeagueKit > 0.5) {
+    // BASE's original L is raised embroidery. Remove it and tint the crown,
+    // visor and seams separately. Leave eyes, skin and hair alone.
+    if (cap) {
+        hide = hide || band == 4;
+        color = ((p.y > 17.2 && p.z < 180) || band == 5 || band == 6) ? Accent.rgb : CapColor.rgb;
+    } else if (band == 9) color = shirt;
+    else if (band == 10) color = Sleeve.rgb;
+    else if (band == 3) color = Pants.rgb;
+    else if (band == 5) color = Accent.rgb;
+    else if (band == 8 || band == 13) color = CapColor.rgb;
+    else if (band == 11) color = abs(p.z - 37.5) < 1.4 ? Accent.rgb : CapColor.rgb;
+}
 return float4(color, hide ? 0 : 1);
 """
 pins = []

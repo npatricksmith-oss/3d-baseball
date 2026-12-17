@@ -95,13 +95,15 @@ impl Sim<'_> {
         // §5.5): the cuttable throw, by the throw and bounce physics.
         let direct = |at| {
             let (t, v) = release(base_pos(base), at);
-            t + direct_time(v, (base_pos(base) - fd.pos).norm(), cut)
+            t + self.leg_time(fd.pos, base_pos(base), v, cut)
         };
         let via = |at| {
             let Some(i) = between else { return f64::INFINITY };
-            let rp = self.f[i].pos;
+            let rp = self.return_aim(by, i, base, 1.0);
             let (t, v) = release(rp, at);
-            t + throw_time(v, (rp - fd.pos).norm()) + throwing::relay_s(self.f[i].a.transfer_quick) + throw_time(THROW_EFFORT * self.f[i].a.arm, (base_pos(base) - rp).norm())
+            t + self.leg_time(fd.pos, rp, v, Cut::No)
+                + throwing::relay_s(self.f[i].a.transfer_quick)
+                + self.leg_time(rp, base_pos(base), THROW_EFFORT * self.f[i].a.arm, Cut::No)
         };
         let d = direct(self.t);
         let v = via(self.t);
@@ -112,12 +114,15 @@ impl Sim<'_> {
             if cut == Cut::No {
                 return v < d;
             }
-            let rp = self.f[i].pos;
+            let rp = self.return_aim(by, i, base, 1.0);
             let miss_direct = miss_cost_s((base_pos(base) - fd.pos).norm(), fd.a.arm_sigma);
             let miss_via = miss_cost_s((rp - fd.pos).norm(), fd.a.arm_sigma) + miss_cost_s((base_pos(base) - rp).norm(), self.f[i].a.arm_sigma);
-            v + miss_via < d + miss_direct
+            // From deep, prefer the shorter throws within one race spread.
+            // A clear time advantage still sends the throw straight through.
+            let edge = if by >= 6 && self.deep_ball(fd.pos) { RACE_SIGMA_S } else { 0.0 };
+            v.is_finite() && v + miss_via < d + miss_direct + edge
         });
-        let leg = if through { self.f[relay.unwrap()].pos } else { base_pos(base) };
+        let leg = if through { self.return_aim(by, relay.unwrap(), base, 1.0) } else { base_pos(base) };
         let at_set = (fd.up_at + self.set_up_for(by, leg).set_s).max(self.carry_touch_ready(by, leg)).max(self.t);
         let receiver = self.receiver_for(by, base);
         // When the man covering a force base gets there: he crosses it unless he is early for

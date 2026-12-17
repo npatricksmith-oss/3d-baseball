@@ -23,6 +23,45 @@ pub extern "C" fn bb_game_create(seed: u64) -> *mut BbGame {
     Box::into_raw(Box::new(BbGame { game: Some(Game::new(seed, true)) }))
 }
 
+/// Exhibition with a separate seed for the park's weather. Same ownership as bb_game_create.
+#[unsafe(no_mangle)]
+pub extern "C" fn bb_game_create_weather(seed: u64, weather_seed: u64, park: u16, day: u16) -> *mut BbGame {
+    let weather = bb_game::weather::Conditions::seeded(weather_seed, park, day);
+    let game = Game::with_weather(seed, true, &Default::default(), weather);
+    Box::into_raw(Box::new(BbGame { game: Some(game) }))
+}
+
+/// Mean game conditions, available before the first pitch.
+#[repr(C)]
+pub struct BbWeather {
+    pub air_density_kg_m3: f64,
+    pub elevation_ft: i16,
+    pub temperature_f: i16,
+    pub wind_toward_deg: u16,
+    pub wind_mph: u8,
+    pub humidity_pct: u8,
+    pub rain: u8,
+}
+
+/// # Safety
+/// `g` must be a live game handle and `out` writable for one BbWeather.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn bb_game_weather(g: *const BbGame, out: *mut BbWeather) -> i32 {
+    if g.is_null() || out.is_null() { return -1; }
+    let Some(game) = unsafe { &*g }.game.as_ref() else { return -1 };
+    let w = game.weather();
+    unsafe { out.write(BbWeather {
+        air_density_kg_m3: w.flight().rho,
+        elevation_ft: w.elevation_ft,
+        temperature_f: w.temp_f,
+        wind_toward_deg: w.toward_deg,
+        wind_mph: w.wind_mph,
+        humidity_pct: w.humidity_pct,
+        rain: w.rain as u8,
+    }) };
+    1
+}
+
 /// Advance one pitch. On success writes a `PlayTimeline` blob (`BBTL`) and returns 1;
 /// returns 0 when the game is over and −1 on a null argument.
 ///
@@ -65,6 +104,20 @@ pub unsafe extern "C" fn bb_game_score(g: *const BbGame, away: *mut u16, home: *
         *home = s[1];
     }
     game.finished() as i32
+}
+
+/// The current pitcher's workload through the latest advance, independent of the
+/// fixed-size box score. Returns -1 for a missing game or invalid side.
+///
+/// # Safety
+/// `g` must be null or a live game handle.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn bb_game_pitch_count(g: *const BbGame, side: u32) -> i32 {
+    if g.is_null() || side > 1 {
+        return -1;
+    }
+    let Some(game) = unsafe { &*g }.game.as_ref() else { return -1 };
+    game.staff(side as usize).on_mound().pitches as i32
 }
 
 /// Size of the name fields of [`BbPlayer`], including the terminating NUL.
@@ -936,6 +989,19 @@ mod tests {
     use super::*;
 
     #[test]
+    fn exhibition_conditions_before_the_first_pitch() {
+        let g = bb_game_create_weather(5, 10, 27, 110);
+        let mut out = std::mem::MaybeUninit::uninit();
+        unsafe {
+            assert_eq!(bb_game_weather(g, out.as_mut_ptr()), 1);
+            let w = out.assume_init();
+            assert_eq!(w.elevation_ft, 5280);
+            assert_eq!(w.wind_mph, bb_game::weather::Conditions::seeded(10, 27, 110).wind_mph);
+            bb_game_free(g);
+        }
+    }
+
+    #[test]
     fn plays_a_game_through_the_abi() {
         let g = bb_game_create(3);
         let mut n = 0;
@@ -1487,6 +1553,9 @@ mod tests {
     #[test]
     fn pitch_type_and_pitch_count_agree_with_what_the_client_was_handed() {
         let g = bb_game_create(5);
+        assert_eq!(unsafe { bb_game_pitch_count(std::ptr::null(), 0) }, -1);
+        assert_eq!(unsafe { bb_game_pitch_count(g, 2) }, -1);
+        assert_eq!(unsafe { bb_game_pitch_count(g, 1) }, 0);
         let (mut blob, mut len) = (std::ptr::null_mut(), 0usize);
         let mut types = Vec::new();
         let mut thrown = [0u32; 2];
@@ -1501,6 +1570,13 @@ mod tests {
             if n % 37 == 0 || n < 3 {
                 let mut b: BbBoxScore = unsafe { std::mem::zeroed() };
                 assert_eq!(unsafe { bb_game_box_score(g, n, &mut b) }, 1);
+                for side in 0..2 {
+                    let lines = &b.pitchers[side][..b.n_pitchers[side] as usize];
+                    if lines.len() < BB_BOX_MAX_PITCHERS {
+                        let pitches = lines.last().map_or(0, |p| i32::from(p.pitches));
+                        assert_eq!(unsafe { bb_game_pitch_count(g, side as u32) }, pitches);
+                    }
+                }
                 let total: u32 = (0..2).map(|s| (0..b.n_pitchers[s] as usize).map(|i| b.pitchers[s][i].pitches as u32).sum::<u32>()).sum();
                 assert_eq!(total, n, "every pitch handed out is some pitcher's");
             }

@@ -20,6 +20,7 @@ use bb_agents::batter::{Discipline, Perception, Scouting};
 use bb_agents::pitcher::PitcherAttrs;
 use bb_agents::swing::BatterAttrs;
 use bb_physics::ground::Field;
+use crate::weather::Conditions;
 use bb_rules::{Input, RulesState, step};
 
 /// One player as a game takes him: who he is and everything he can do, in the game's
@@ -141,6 +142,10 @@ impl Game {
     /// The game between the players of `spec`, with this seed. Each batter faces the other
     /// side's pitcher with his own abilities; each fielder and runner has his own.
     pub fn from_spec(seed: u64, record: bool, spec: &GameSpec) -> Result<Game, SpecError> {
+        Self::from_spec_weather(seed, record, spec, Conditions::default())
+    }
+
+    pub fn from_spec_weather(seed: u64, record: bool, spec: &GameSpec, weather: Conditions) -> Result<Game, SpecError> {
         spec.check()?;
         let rosters = spec.rosters();
         let mut mus: Vec<Matchup> = Vec::with_capacity(18);
@@ -155,6 +160,7 @@ impl Game {
                 mus.len() - 1
             })
         });
+        weather.prepare(&mut mus);
         let mut st = RulesState::new(rosters.lineups(), bb_rules::RulesOptions::default());
         st.lineups = Some(Box::new(crate::bench::lineups(&rosters)));
         let log = step(&mut st, &Input::StartGame);
@@ -172,11 +178,11 @@ impl Game {
             crate::bench::staff(t.fielders.iter().chain(t.dh.iter()).cloned().collect(), &t.bench, &t.bullpen)
         });
         let mut g = Game {
-            field: Field::default(),
-            res: GameResult { complete: true, ..Default::default() },
+            field: Field { wet: weather.rain, ..Field::default() },
+            res: GameResult { weather, complete: true, ..Default::default() },
             pending_rules: log.clone(),
             log,
-            writer: bb_schema::log::LogWriter::new(&crate::eventlog::header(seed, spec.game_id, &rosters)),
+            writer: bb_schema::log::LogWriter::new(&crate::eventlog::header(seed, spec.game_id, &rosters, weather)),
             rosters,
             sc,
             bs,

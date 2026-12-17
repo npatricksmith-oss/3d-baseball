@@ -965,7 +965,7 @@ impl Save {
             // reported by its id, never left out of the books without a word.
             let mut q = conn.prepare("SELECT r.game_id, r.day, r.home, r.away, r.runs_away, r.runs_home, r.innings, r.starter_away, r.starter_home, r.playoff, r.digest, r.log_bytes, l.log FROM game_result r LEFT JOIN game_log l ON l.season = r.season AND l.game_id = r.game_id WHERE r.season = ?1 ORDER BY r.game_id")?;
             let rows = q.query_map(params![season], |r| {
-                Ok((GameRecord { game_id: r.get(0)?, day: r.get(1)?, home: r.get(2)?, away: r.get(3)?, runs: [r.get(4)?, r.get(5)?], innings: r.get(6)?, starters: [r.get(7)?, r.get(8)?], playoff: r.get(9)?, digest: [0; 32], log_bytes: r.get(11)? }, r.get::<_, Vec<u8>>(10)?, r.get::<_, Option<Vec<u8>>>(12)?))
+                Ok((GameRecord { weather: None, game_id: r.get(0)?, day: r.get(1)?, home: r.get(2)?, away: r.get(3)?, runs: [r.get(4)?, r.get(5)?], innings: r.get(6)?, starters: [r.get(7)?, r.get(8)?], playoff: r.get(9)?, digest: [0; 32], log_bytes: r.get(11)? }, r.get::<_, Vec<u8>>(10)?, r.get::<_, Option<Vec<u8>>>(12)?))
             })?;
             for row in rows {
                 let (mut g, digest, stored) = row?;
@@ -1216,6 +1216,18 @@ impl Save {
         Ok(Ok(rec))
     }
 
+    /// A viewing preference, independent of the simulation and its digest. Older
+    /// saves have no entry. SQLite backups carry the preference with the league.
+    pub fn my_club(&self) -> Result<Option<TeamId>, SaveError> {
+        let value = self.conn.query_row("SELECT value FROM meta WHERE key='my_club'", [], |r| r.get::<_, String>(0)).optional()?;
+        value.map(|s| s.parse().map_err(|_| SaveError::Damaged("invalid my_club".into()))).transpose()
+    }
+
+    pub fn set_my_club(&mut self, club: TeamId) -> Result<(), SaveError> {
+        self.conn.execute("INSERT OR REPLACE INTO meta VALUES ('my_club', ?1)", [club.to_string()])?;
+        Ok(())
+    }
+
     /// The save's connection, for this crate's own readers (`statstore`).
     pub(crate) fn conn(&self) -> &Connection {
         &self.conn
@@ -1440,7 +1452,7 @@ impl Save {
         {
             let mut q = conn.prepare("SELECT r.game_id, r.day, r.home, r.away, r.runs_away, r.runs_home, r.innings, r.starter_away, r.starter_home, r.playoff, r.digest, r.log_bytes, l.log, r.season FROM game_result r LEFT JOIN game_log l ON l.season = r.season AND l.game_id = r.game_id ORDER BY r.season, r.game_id")?;
             let rows = q.query_map([], |r| {
-                Ok((GameRecord { game_id: r.get(0)?, day: r.get(1)?, home: r.get(2)?, away: r.get(3)?, runs: [r.get(4)?, r.get(5)?], innings: r.get(6)?, starters: [r.get(7)?, r.get(8)?], playoff: r.get(9)?, digest: [0; 32], log_bytes: r.get(11)? }, r.get::<_, Vec<u8>>(10)?, r.get::<_, Option<Vec<u8>>>(12)?, r.get::<_, i32>(13)?))
+                Ok((GameRecord { weather: None, game_id: r.get(0)?, day: r.get(1)?, home: r.get(2)?, away: r.get(3)?, runs: [r.get(4)?, r.get(5)?], innings: r.get(6)?, starters: [r.get(7)?, r.get(8)?], playoff: r.get(9)?, digest: [0; 32], log_bytes: r.get(11)? }, r.get::<_, Vec<u8>>(10)?, r.get::<_, Option<Vec<u8>>>(12)?, r.get::<_, i32>(13)?))
             })?;
             for row in rows {
                 let (mut g, digest, stored, season) = row?;
@@ -2045,7 +2057,7 @@ mod tests {
         let cases: [(&str, &str, &str); 9] = [
             ("home = away, away = home", "home = away, away = home", "game 100001: club"),
             ("starter_away = starter_home, starter_home = starter_away", "starter_away = starter_home, starter_home = starter_away", "game 100001: the away starter is player"),
-            ("innings = 3", "innings = 9", "game 100001: the result has 3 innings"),
+            ("innings = 3", "innings = (SELECT innings FROM keep)", "game 100001: the result has 3 innings"),
             ("runs_home = runs_home + 1", "runs_home = runs_home - 1", "game 100001: the result is"),
             ("runs_away = runs_away + 1", "runs_away = runs_away - 1", "game 100001: the result is"),
             ("playoff = 1", "playoff = 0", "game 100001: the playoff mark does not fit"),
@@ -2053,19 +2065,20 @@ mod tests {
             ("day = 2", "day = 1", "game 100001: played on day 2, the schedule has day 1"),
             ("digest = zeroblob(32)", "digest = (SELECT digest FROM keep)", "game 100001: the log is not the game of the result"),
         ];
-        assert_eq!(g.innings, 9, "the test's game went to extra innings: pick another seed");
-        save.conn.execute_batch("CREATE TEMP TABLE keep AS SELECT digest FROM game_result WHERE game_id = 100001;").unwrap();
+        // The same matchup can go to extras as playing conditions change.
+        assert!(g.innings >= 9);
+        save.conn.execute_batch("CREATE TEMP TABLE keep AS SELECT digest, innings FROM game_result WHERE game_id = 100001;").unwrap();
         for (change, undo, want) in cases {
             let f = faults_after(&save, &format!("UPDATE game_result SET {change} WHERE game_id = 100001;"), &format!("UPDATE game_result SET {undo} WHERE game_id = 100001;"));
             assert!(f.iter().any(|x| x.starts_with(want)), "{change}: {f:?}");
             assert!(f.iter().any(|x| x == day_fault), "{change} is not in the day's digest: {f:?}");
         }
-        // The reviewer's case: the two clubs and their starters changed about, nine innings
+        // The reviewer's case: the two clubs and their starters changed about, the innings
         // made three. The win would go to the other club.
         let f = faults_after(
             &save,
             "UPDATE game_result SET home = away, away = home, starter_away = starter_home, starter_home = starter_away, innings = 3 WHERE game_id = 100001;",
-            "UPDATE game_result SET home = away, away = home, starter_away = starter_home, starter_home = starter_away, innings = 9 WHERE game_id = 100001;",
+            "UPDATE game_result SET home = away, away = home, starter_away = starter_home, starter_home = starter_away, innings = (SELECT innings FROM keep) WHERE game_id = 100001;",
         );
         assert!(f.len() >= 4, "{f:?}");
         // A game that is not on the schedule, and a scheduled game with no result.

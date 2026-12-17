@@ -55,7 +55,7 @@ void UBbFigureShop::LoadBasePitcher()
 	const double Start = FPlatformTime::Seconds();
 	BaseMesh = LoadObject<USkeletalMesh>(nullptr, TEXT("/Game/BasePitcher/BASE05.BASE05"));
 	BaseCloth = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/BasePitcher/M_Larks.M_Larks"));
-	if (BaseLineupEnabled())
+	if (BaseLineupEnabled() || Uniforms.Club(0).IsLeague())
 	{
 		LineupCloth = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/BasePitcher/M_Lineup.M_Lineup"));
 		if (!LineupCloth)
@@ -135,7 +135,11 @@ bool ABbFigure::InitBaseSkin()
 void ABbFigure::SetBaseModel(EBbBaseModel Model)
 {
 	if (!Shop || !BaseSkinEnabled()) return;
-	if (Model == EBbBaseModel::Lineup && !Shop->BaseLineupCloth()) Model = EBbBaseModel::Legacy;
+	// Keep the pitcher's special motion, but only exhibitions wear the baked Larks atlas.
+	const bool bLeague = Shop->Club(Side).IsLeague();
+	if ((Model == EBbBaseModel::Lineup && !BaseLineupEnabled()) ||
+		((Model == EBbBaseModel::Lineup || bLeague) && !Shop->BaseLineupCloth()))
+		Model = EBbBaseModel::Legacy;
 	if (Model == BaseModel) return;
 	if (Model != EBbBaseModel::Legacy && !BaseSkin)
 	{
@@ -153,7 +157,7 @@ void ABbFigure::SetBaseModel(EBbBaseModel Model)
 	BaseHeldBall.Reset();
 	const bool bVisible = BaseModel != EBbBaseModel::Legacy;
 	if (bVisible)
-		BaseSkin->SetMaterial(0, IsBasePitcher() ? Shop->BasePitcherCloth() : LineupPaint.Get());
+		BaseSkin->SetMaterial(0, IsBasePitcher() && !bLeague ? Shop->BasePitcherCloth() : LineupPaint.Get());
 	BaseSkin->SetVisibility(bVisible);
 	// Only the pitch strip audit requires the unreduced mesh (one-based LOD).
 	if (FParse::Param(FCommandLine::Get(), TEXT("BbPitchStrip")))

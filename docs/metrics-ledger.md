@@ -649,6 +649,7 @@ Runs per game were not printed until late in the day; the early rows have PA per
 | Velocity anchoring | `5bd80c7` | Expected speed anchors 20% toward the last perceived speed | Sensitivity base contact 79.55% → 73.84% | The base shift was not explained |
 
 ### No effect on games (measured)
+| 12-16 | Read the current pitcher's workload for league playback with `bb_game_pitch_count` | `744d3036` → this commit | All 12 game digests matched across the first two days of the six-club test league (seed 4, 12 games per club) before and after the read-only export. |
 
 | Date | Task | Commit | Check |
 |---|---|---|---|

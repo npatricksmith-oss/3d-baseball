@@ -176,7 +176,7 @@ fn games_stored(conn: &Connection, season: i32) -> Result<[u32; 3], SaveError> {
 pub fn rebuild(conn: &Connection, season: i32) -> Result<[Book; 3], SaveError> {
     let mut book = StatBook::default();
     let mut q = conn.prepare("SELECT r.game_id, r.day, r.home, r.away, r.playoff, l.log FROM game_result r JOIN game_log l ON l.season = r.season AND l.game_id = r.game_id WHERE r.season = ?1 ORDER BY r.game_id")?;
-    let rows = q.query_map(params![season], |r| Ok((GameRecord { game_id: r.get(0)?, day: r.get(1)?, home: r.get(2)?, away: r.get(3)?, runs: [0; 2], innings: 0, starters: [0; 2], playoff: r.get(4)?, digest: [0; 32], log_bytes: 0 }, r.get::<_, Vec<u8>>(5)?)))?;
+    let rows = q.query_map(params![season], |r| Ok((GameRecord { weather: None, game_id: r.get(0)?, day: r.get(1)?, home: r.get(2)?, away: r.get(3)?, runs: [0; 2], innings: 0, starters: [0; 2], playoff: r.get(4)?, digest: [0; 32], log_bytes: 0 }, r.get::<_, Vec<u8>>(5)?)))?;
     for row in rows {
         let (g, stored) = row?;
         let log = zstd::decode_all(&stored[..]).map_err(|e| SaveError::Damaged(format!("the log of game {} does not unpack ({e})", g.game_id)))?;

@@ -18,6 +18,8 @@ uint32_t bb_abi_version(void);
 
 /* B9 read-only snapshot. Call off the UI thread. Path is NUL-terminated UTF-8;
  * viewer is the zero-based scouting club and stays fixed while browsing.
+ * UINT16_MAX loads the saved choice (default 0). An explicit club is
+ * remembered on a management open and temporary on a read-only open.
  * All queries return UTF-8 JSON (schema 1, no trailing NUL), including on
  * failure {"error":...}. Release each result with bb_blob_free. Bad pointers
  * (NULL arguments) give NULL/0 and no blob. Serialize calls on each handle. */
@@ -41,10 +43,24 @@ void bb_league_close(BbLeague *league);
 
 /* New AI-vs-AI game with average players. */
 BbGame *bb_game_create(uint64_t seed);
+/* Exhibition weather for the zero-based league park and season day (from 1). */
+BbGame *bb_game_create_weather(uint64_t seed, uint64_t weather_seed, uint16_t park, uint16_t day);
+/* Mean wind points toward 0 degrees in centre, 90 in right. Available before play. */
+typedef struct {
+    double air_density_kg_m3;
+    int16_t elevation_ft, temperature_f;
+    uint16_t wind_toward_deg;
+    uint8_t wind_mph, humidity_pct, rain;
+} BbWeather;
+int32_t bb_game_weather(const BbGame *g, BbWeather *out);
 /* Advance one pitch: 1 = *out_blob holds a PlayTimeline ("BBTL"); 0 = game over; -1 = bad args. */
 int32_t bb_game_advance(BbGame *g, uint8_t **out_blob, size_t *out_len);
 /* Score: returns 1 if final, 0 if in progress, -1 on bad args. */
 int32_t bb_game_score(const BbGame *g, uint16_t *away, uint16_t *home);
+/* Pitches thrown by the pitcher now on the mound for side (0 away, 1 home),
+ * including the latest advance, even beyond BB_BOX_MAX_PITCHERS. -1 on bad args.
+ * For replay, keep this with the timeline before advancing again. */
+int32_t bb_game_pitch_count(const BbGame *g, uint32_t side);
 /* Sampling a timeline without parsing it (positions in the sim frame, metres: origin at the
  * rear point of home plate, +Y to center field, +Z up, +X to first base). */
 typedef struct { uint16_t agent; uint16_t _pad; float pos[3]; float yaw; } BbActor;

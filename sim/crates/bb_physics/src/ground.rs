@@ -72,6 +72,7 @@ pub const GRASS_IN_1B_M: f64 = 2.0 * FT;
 /// and the walls of foul territory (physics-spec §9.5).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Field {
+    pub wet: bool,
     pub fence_lf: f64,
     pub fence_cf: f64,
     pub fence_rf: f64,
@@ -109,6 +110,7 @@ impl Default for Field {
     /// 50 ft off the lines closing in from 100 ft to the poles (physics-spec §9.5).
     fn default() -> Self {
         Self {
+            wet: false,
             fence_lf: 330.0 * FT,
             fence_cf: 400.0 * FT,
             fence_rf: 330.0 * FT,
@@ -168,7 +170,16 @@ impl Field {
     /// inside the base lines, and 2 ft inside the line from home to first (OBR 2.01(b): 18 to
     /// 24 inches). Grass everywhere else.
     pub fn surface_at(&self, x: f64, y: f64) -> Surface {
-        if self.dirt_at(x, y) { DIRT } else { GRASS }
+        let dirt = self.dirt_at(x, y);
+        let mut s = if dirt { DIRT } else { GRASS };
+        if self.wet {
+            // Light rain [E]. Less sliding friction, softer impact and more
+            // resistance once rolling, especially through wet blades of grass.
+            s.mu *= if dirt { 0.78 } else { 0.70 };
+            s.e_ref *= 0.90;
+            s.mu_r *= if dirt { 1.12 } else { 1.30 };
+        }
+        s
     }
     /// Whether the point is on infield dirt (see [`Field::surface_at`]).
     pub fn dirt_at(&self, x: f64, y: f64) -> bool {

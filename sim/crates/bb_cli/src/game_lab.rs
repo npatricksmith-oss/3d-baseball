@@ -7,6 +7,15 @@ use clap::Args;
 pub struct GameArgs {
     #[arg(long, default_value_t = 1)]
     seed: u64,
+    /// Draw game-time conditions independently of the teams and pitches.
+    #[arg(long)]
+    weather_seed: Option<u64>,
+    /// League park number, starting with Boston at 0 (Denver is 27).
+    #[arg(long, requires = "weather_seed", value_parser = clap::value_parser!(u16).range(0..30))]
+    park: Option<u16>,
+    /// Day of the season, starting at 1.
+    #[arg(long, requires = "weather_seed", value_parser = clap::value_parser!(u16).range(1..=365))]
+    day: Option<u16>,
     /// Write the game as a Rerun recording (scrub the `game_time` timeline).
     #[arg(long)]
     rrd: Option<std::path::PathBuf>,
@@ -40,6 +49,11 @@ fn batting_lines(r: &GameResult) {
         Ok(b) => b,
         Err(e) => return println!("box score unavailable: {e:?}"),
     };
+    if let Some(w) = b.weather {
+        println!("{}°F, {}% humidity, {} ft, {:.3} kg/m³, {}, wind {} mph toward {}° (0° centre, 90° right)",
+            w.temp_f, w.humidity_pct, w.elevation_ft, w.density_mg_m3 as f64 / 1e6,
+            if w.rain { "rain" } else { "dry" }, w.wind_mph, w.toward_deg);
+    }
     for (side, team) in ["Away", "Home"].iter().enumerate() {
         println!("\n{:<36}{:>4}{:>4}{:>4}{:>4}{:>4}{:>4}{:>4}{:>5}{:>4}{:>4}{:>5}", format!("{team} batting (bats/throws)"), "PA", "AB", "R", "H", "2B", "3B", "HR", "RBI", "BB", "K", "HBP");
         for l in &b.batting[side] {
@@ -55,7 +69,12 @@ fn batting_lines(r: &GameResult) {
 
 pub fn game(a: GameArgs) {
     let t0 = std::time::Instant::now();
-    let r = bb_game::game::simulate_game_with(a.seed, a.rrd.is_some() || a.pbp);
+    let weather = a.weather_seed.map(|seed| bb_game::weather::Conditions::seeded(
+        seed, a.park.unwrap_or(0), a.day.unwrap_or(90),
+    )).unwrap_or_default();
+    let mut game = bb_game::game::Game::with_weather(a.seed, a.rrd.is_some() || a.pbp, &Default::default(), weather);
+    while game.step_pitch().is_some() {}
+    let r = game.finish();
     if a.pbp {
         for v in &r.viz {
             println!("{}", v.label);

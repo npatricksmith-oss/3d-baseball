@@ -3,6 +3,7 @@
 
 #include "CoreMinimal.h"
 #include "bb_ffi.h"
+#include "BbLook.h"
 #include "HAL/CriticalSection.h"
 
 /** One pitch's timeline blob, owned by the sim library (bSimOwned) or by Storage; release it
@@ -15,12 +16,32 @@ struct FBbPlay
 	bool bValid = false;
 	bool bSimOwned = true;
 	TSharedPtr<TArray<uint8>> Storage;
+	/** Identities at this pitch, after the managers' changes and before any lookahead. */
+	TArray<BbPlayer> Roster;
+	/** Resolve a slot on this pitch without changing the displayed pitch's roster. */
+	const BbPlayer* Player(uint16 Agent) const
+	{
+		return Roster.FindByPredicate([Agent](const BbPlayer& P)
+		{
+			return (P.batting_order && P.bat_agent == Agent) || (P.field_agent != MAX_uint16 && P.field_agent == Agent);
+		});
+	}
+	bool MatchesPlayer(uint16 Agent, const BbPlayer* Previous) const
+	{
+		const BbPlayer* Now = Player(Agent);
+		return Previous && Now ? Previous->player_id == Now->player_id : !Previous && !Now;
+	}
+	/** Workload through this pitch, captured before the worker advances again. */
+	int32 PitchesAfter = -1;
+	/** A different player took the slot now batting, compared with the preceding pitch. */
+	bool bNewBatter = false;
 };
 
 class FBbSim
 {
 public:
 	~FBbSim();
+	BbLook::FBbUniforms Uniforms;
 	/** Load the library and start a game. False (with an error logged) if anything is missing. */
 	bool Start(const FString& LibraryPath, uint64 Seed, BbLeague* League=nullptr);
 	/** Simulate the next pitch. Not valid once the game is over. Safe to call off the game thread. */
@@ -39,11 +60,7 @@ public:
 	static constexpr float MaxRecordedPlayS = 120.f;
 	bool Sample(const FBbPlay& Play, float T, BbFrame& Out) const;
 	void Release(FBbPlay& Play) const;
-	/** Every player of both sides once, by side and batting order. */
-	TArray<BbPlayer> AllPlayers() const;
-	/** For viewing a saved play (D9): replaces the rosters and, when Park is given, the park
-	 *  with what the save recorded, so the play is shown with the names, numbers, hands and
-	 *  walls it was seen with, not today's. Call before anything reads them. */
+	/** Install a live or recorded pitch's identities on the display thread. */
 	void UseRecorded(const TArray<BbPlayer>& Roster, const BbPark* RecordedPark);
 	/** The box score of the pitches shown so far (the first ThroughPlays of the game), read by
 	 *  the sim from its event log when asked. False if the library has no box score or the log
@@ -51,13 +68,9 @@ public:
 	 *  screen shows only what has happened on it. Safe beside a worker running Next(): it waits
 	 *  for the pitch in hand. */
 	bool BoxScore(uint32 ThroughPlays, BbBoxScore& Out) const;
-	/** True if the player behind this agent id (batting or fielding) throws left-handed.
-	 *  Read once at the start of the game, so it is safe on any thread. */
-	bool ThrowsLeft(uint16 Agent) const { return LeftHanded.Contains(Agent); }
-	/** The family name of the player behind this agent id (either kind), or empty. Read once
-	 *  at the start of the game like ThrowsLeft. */
-	FString FamilyName(uint16 Agent) const { const FString* N = Family.Find(Agent); return N ? *N : FString(); }
-	/** Who is behind this agent id (either kind), or null. Read once at the start like ThrowsLeft. */
+	/** Display thread only. The worker captures the next roster separately. */
+	bool ThrowsLeft(uint16 Agent) const { const auto* P = Player(Agent); return P && P->throws == 1; }
+	FString FamilyName(uint16 Agent) const { const auto* P = Player(Agent); return P ? FString(UTF8_TO_TCHAR(P->family)) : FString(); }
 	const BbPlayer* Player(uint16 Agent) const { return Players.Find(Agent); }
 	/** The park the game is played in, as the physics has it. Read once at the start. */
 	const BbPark& Park() const { return ParkDesc; }
@@ -71,15 +84,13 @@ private:
 	void (*FnGameFree)(BbGame*) = nullptr;
 	int32 (*FnInfo)(const uint8*, size_t, BbPlayInfo*) = nullptr;
 	int32 (*FnSample)(const uint8*, size_t, float, BbFrame*) = nullptr;
-	int32 (*FnRoster)(const BbGame*, uint32, uint32, BbPlayer*) = nullptr;
+	decltype(&bb_game_player) FnPlayer = nullptr;
+	decltype(&bb_game_pitch_count) FnPitchCount = nullptr;
+	TArray<BbPlayer> ReadRoster() const;
 	int32 (*FnBoxScore)(const BbGame*, uint32, BbBoxScore*) = nullptr;
 	/** Held while the game is stepped or read for the box score: the library's game handle is
 	 *  not shared between threads. */
 	mutable FCriticalSection GameLock;
-	/** Both agent ids of every left-handed thrower. */
-	TSet<uint16> LeftHanded;
-	/** Family names by both agent ids. */
-	TMap<uint16, FString> Family;
 	/** The players by both agent ids. */
 	TMap<uint16, BbPlayer> Players;
 	int32 (*FnPark)(const BbGame*, BbPark*) = nullptr;
