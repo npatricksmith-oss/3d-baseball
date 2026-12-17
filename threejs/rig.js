@@ -184,7 +184,7 @@ export function playerRig(world, actor, mirror, gloveArm) {
   const arms = [-1, 1].map((s, i) =>
     armModel(rig, style, kit, s, !actor.fielding, catcher, actor.fielding && i === gloveArm),
   )
-  return (p, t) => {
+  return (p, t, pixelsPerMetre = Infinity) => {
     rig.visible = !!p
     if (!p) return
     waist.position.copy(p.pelvis)
@@ -194,7 +194,7 @@ export function playerRig(world, actor, mirror, gloveArm) {
     hem.quaternion.copy(waist.quaternion)
     hem.scale.copy(waist.scale)
     align(body, p.pelvis, p.neck, p.chest, 0.52, style.build)
-    align(collar, p.neck, head(p, t), p.head, 0.2, Math.sqrt(style.build))
+    align(collar, p.neck, head(p, t, pixelsPerMetre), p.head, 0.2, Math.sqrt(style.build))
     legs.forEach((move, i) => move(p.legs[i], waist))
     const down = p.pelvis.clone().sub(p.neck).setLength(0.045)
     arms.forEach((move, i) => {

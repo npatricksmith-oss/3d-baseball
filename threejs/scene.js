@@ -182,13 +182,14 @@ export function createScene(canvas, data) {
       shadows.draw(pose)
       // Below roughly a tenth of screen height the small details no
       // longer resolve. Batch these players, including distant runners.
-      if (camera.position.distanceTo(bounds.center) * fovScale > 16.5) {
+      const span = camera.position.distanceTo(bounds.center) * fovScale
+      if (span > 16.5) {
         distant.draw(actor, pose)
         continue
       }
       const key = [actor.id, pose.mirror, pose.gloveArm].join('/')
       if (!rigs.has(key)) rigs.set(key, playerRig(world, actor, pose.mirror, pose.gloveArm))
-      rigs.get(key)(pose, t)
+      rigs.get(key)(pose, t, (height * ratio) / span)
     }
     distant.end()
     shadows.end()

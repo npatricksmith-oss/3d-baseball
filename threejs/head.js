@@ -89,7 +89,7 @@ export function headModel(parent, style, kit, hitter, catcher) {
     }
     return color.multiplyScalar(1 - underCap - 0.23 * (1 - ease(z, -0.12, -0.068)))
   }
-  const face = part(head, ({ loft, oval, seam }) => {
+  function features({ loft, oval, seam }, close) {
     const outline = [
       [-0.123, 0.029, 0.028, -0.065],
       [-0.113, 0.056, 0.048 * jaw, -0.049],
@@ -106,13 +106,13 @@ export function headModel(parent, style, kit, hitter, catcher) {
     for (const [i, row] of outline.entries()) {
       if (i) {
         const prev = outline[i - 1]
-        const count = Math.ceil((row[0] - prev[0]) / 0.004)
+        const count = Math.ceil((row[0] - prev[0]) / (close ? 0.004 : 0.018))
         for (let k = 1; k < count; k++)
           rows.push(row.map((n, j) => prev[j] + ((n - prev[j]) * k) / count))
       }
       rows.push(row)
     }
-    loft(faceTint, rows, 80, (v, theta, [z, depth, width, offset]) => {
+    loft(faceTint, rows, close ? 80 : 28, (v, theta, [z, depth, width, offset]) => {
       // Concentrate the existing rings on the bridge and mouth.
       const angle = theta + 0.54 * Math.sin(theta)
       v.x = offset + depth * Math.cos(angle)
@@ -131,6 +131,15 @@ export function headModel(parent, style, kit, hitter, catcher) {
     })
     oval(hair, 0.049, 0, 0.013, 0.076, 0.099, 0.103)
     oval(hair, 0.074, 0, -0.034, 0.05, wide, 0.049)
+    // In wide shots the iris is less than a pixel. Keep the face,
+    // hairline and a dark lash line but omit the fine, moving parts.
+    if (!close) {
+      for (const s of [-1, 1]) {
+        oval(hair, -0.103, gaze * s, 0.013, 0.006, 0.016, 0.005, 0, 0, -s * 0.39)
+        oval(skin, 0.008, s * 0.093, -0.012, 0.018, 0.016, 0.034)
+      }
+      return
+    }
     seam('#4b2621', 0.0013, [
       [-0.101, -0.032, -0.061],
       [-0.1125, -0.015, -0.058],
@@ -174,10 +183,13 @@ export function headModel(parent, style, kit, hitter, catcher) {
         }
       }
     }
-  })
+  }
+  const face = part(head, (draw) => features(draw, true))
+  const distant = part(head, (draw) => features(draw, false))
   // Keep the brow shading smooth even when the full diamond shares a
   // shadow map. The cap and face still cast onto the shirt and ground.
-  face.receiveShadow = false
+  face.receiveShadow = distant.receiveShadow = false
+  eyes.castShadow = false
   part(
     head,
     ({ loft, oval, bar, seam }) => {
@@ -261,7 +273,9 @@ export function headModel(parent, style, kit, hitter, catcher) {
     },
     hitter || catcher,
   )
-  return (p, t) => {
+  return (p, t, pixelsPerMetre) => {
+    distant.visible = pixelsPerMetre < 210
+    eyes.visible = face.visible = !distant.visible
     head.position.copy(p.neck).addScaledVector(p.neck.clone().sub(p.pelvis).normalize(), 0.106)
     head.position.z += 0.094
     head.rotation.set(0, p.look, -p.head, 'ZYX')

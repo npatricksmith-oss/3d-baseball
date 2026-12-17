@@ -55,8 +55,12 @@ function geometry(draw) {
     add(rings(rows, sides, sculpt), color)
   }
   function oval(color, x, y, z, a, b, c, tilt = 0, roll = 0, yaw = 0) {
+    // A pupil, fastener or fingertip needs fewer faces than the crown
+    // of a helmet. Base resolution on the mean radius of the detail.
+    const size = Math.cbrt(a * b * c)
+    const sides = size < 0.014 ? 8 : size < 0.035 ? 10 : size < 0.052 ? 12 : 16
     add(
-      new T.SphereGeometry(1, 16, 10)
+      new T.SphereGeometry(1, sides, Math.round(sides * 0.625))
         .scale(a, b, c)
         .rotateY(tilt)
         .rotateX(roll)

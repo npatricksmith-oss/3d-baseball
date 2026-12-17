@@ -78,3 +78,22 @@ test('jersey covers both shoulders and stays tucked through a pitch', () => {
     for (const d of nearest) assert.ok(d < 0.055, `gap of ${d} m at ${t} s`)
   }
 })
+
+test('a wide shot sheds facial detail without losing the close-up on return', () => {
+  const play = plays.find((p) => p.index === 13)
+  const actor = play.actors.find((a) => a.id === play.batter)
+  const p = swingPose(play, actor, -1.2, swingTiming(play), park.base)
+  const world = new Group()
+  const move = playerRig(world, actor, p.mirror)
+  function triangles(density) {
+    move(p, -1.2, density)
+    let count = 0
+    world.traverseVisible((m) => {
+      if (m.isMesh) count += m.geometry.index.count / 3
+    })
+    return count
+  }
+  const close = triangles(680)
+  assert.ok(triangles(120) < 0.8 * close)
+  assert.equal(triangles(680), close)
+})
