@@ -84,3 +84,35 @@ for (const play of plays) {
       )
   })
 }
+
+test('a close pickup stays in front of the chest and the free hand covers the web', () => {
+  for (const play of plays) {
+    const { contact } = swingTiming(play)
+    const event = fieldingWindow(play, contact)
+    if (event.diving || event.riseAt) continue
+    const p = playerPose(play, event.actor, event.at, contact, event)
+    const mitt = p.arms[p.gloveArm].hand
+    const other = p.arms[1 - p.gloveArm]
+    const front = new Vector3(-Math.cos(p.head), Math.sin(p.head), 0)
+    const depth = mitt.clone().sub(p.neck).dot(front)
+    if (event.height < 0.3) {
+      assert.ok(depth > 0.05)
+      assert.ok(other.hand.distanceTo(mitt) < 0.18)
+      assert.ok(other.open > 0.8)
+    } else {
+      assert.ok(depth > 0.29)
+    }
+  }
+})
+
+test('the outfielder loads, plants and opens his fingers through the return', () => {
+  const play = plays.find((p) => p.index === 7)
+  const { contact } = swingTiming(play)
+  const event = fieldingWindow(play, contact)
+  const at = (dt) => playerPose(play, event.actor, event.throwAt + dt, contact, event)
+  assert.ok(at(-0.17).pelvis.z < at(0).pelvis.z - 0.04)
+  assert.ok(at(-0.08).arms[0].open < 0.1)
+  assert.ok(at(0.08).arms[0].open > 0.9)
+  assert.ok(at(0.18).legs[0].ankle.z > 0.37)
+  assert.ok(at(0).legs[1].ankle.distanceTo(at(0.065).legs[1].ankle) < 0.01)
+})

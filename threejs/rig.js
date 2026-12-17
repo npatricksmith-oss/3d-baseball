@@ -167,9 +167,9 @@ function armModel(rig, style, kit, side, hitter, catcher, gloved) {
   const hand = gloved ? mitt(rig, catcher, style.team) : fist(rig, style, kit, hitter, side)
   return (p, arm) => {
     align(upper, arm.elbow, arm.shoulder, p.chest, 0.34, style.build * 0.92)
-    align(fore, arm.hand, arm.elbow, p.chest, 0.34, style.build * 0.92)
-    if (gloved) hand(p, arm)
-    else hand(arm)
+    const wrist = gloved ? hand(p, arm) : arm.hand
+    align(fore, wrist, arm.elbow, p.chest, 0.34, style.build * 0.92)
+    if (!gloved) hand(arm)
   }
 }
 

@@ -198,3 +198,13 @@ shoulders. The elbow leads the hand before a quick sweep through release.
 The front cleat holds through the fold, then the rear shoe drops and the
 pitcher gathers his feet. Only the hand is animated into the first recorded
 ball position. The ball still appears at release.
+
+### At the glove
+
+The fielder sets up behind a close pickup to keep the web in front of the
+body. On 13, look for the free hand just over the pocket at the grounder.
+On 7, the fly comes in at chest level in the replay. The outfielder
+catches with the right glove, loads on the back leg, steps toward the
+target and opens the left fingers on the throw. His glove-side foot
+braces the longer follow-through. The exact height still comes from the
+reel, so a chest-high fly stays chest-high.

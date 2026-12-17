@@ -80,9 +80,9 @@ function phases(event, t) {
     ? 0
     : ease(dt - hang, 0.035, 0.24) * (1 - ease(dt, 0.37, 0.72)) * (1 - ease(release, -0.34, -0.13))
   // A rushed throw must still let the glove reach the pickup first.
-  const throwMove = ease(release, -0.4, -0.145) * ease(dt, 0, 0.12) *
-    (1 - ease(release, 0.21, 0.52))
-  const follow = ease(release, -0.12, 0.17)
+  const throwMove =
+    ease(release, -0.4, -0.145) * ease(dt, 0, 0.12) * (1 - ease(release, 0.21, 0.52))
+  const follow = ease(release, -0.078, 0.144)
   const hold =
     event?.heldAt == null
       ? 0
@@ -99,9 +99,13 @@ export function playerPose(play, actor, t, contact, events, base) {
   const role = actor.fielding ? actor.id & 127 : 0
   const catcher = role === 2 ? 1 - ease(t, contact + 0.065, contact + 0.51) : 0
   const event = eventFor(actor, events, t)
-  const throwingSide = actor.throwingSide ??
-    (role === 1 ? Math.sign(-play.ball[0][1][0]) || 1 : event?.throwingSide ?? 1)
-  const { dt, release, slide, field, low, high, reach, exchange, throwMove, follow, hold } = phases(event, t)
+  const throwingSide =
+    actor.throwingSide ??
+    (role === 1 ? Math.sign(-play.ball[0][1][0]) || 1 : (event?.throwingSide ?? 1))
+  const { dt, release, slide, field, low, high, reach, exchange, throwMove, follow, hold } = phases(
+    event,
+    t,
+  )
   const ready =
     actor.fielding && role > 2
       ? (0.23 + 0.77 * ease(t, -0.5, contact - 0.07)) *
@@ -134,18 +138,50 @@ export function playerPose(play, actor, t, contact, events, base) {
   const moving = (1 - set) * (1 - field) * (1 - throwMove) * run.pace
   const bob = (run.bob - 0.04 * Math.abs(run.drive)) * moving
   const sink = 0.135 * ready + 0.444 * catcher + 0.39 * low
+  const outfield = role >= 7
+  const load = throwMove * (1 - ease(release, -0.178, 0.021))
+  const stepThrough = throwMove * follow
   const pelvis = facing(
     root,
     0,
-    -0.13 * catcher - 0.1 * low + 0.14 * reach + 0.55 * stretch,
-    lerp(0.92 * style.stature - sink - 0.098 * reach - 0.18 * stretch + 0.047 * high + bob, 0.29, slide),
+    -0.13 * catcher -
+      0.1 * low +
+      0.14 * reach +
+      0.55 * stretch -
+      0.086 * load +
+      0.082 * stepThrough,
+    lerp(
+      0.92 * style.stature -
+        sink -
+        0.098 * reach -
+        0.18 * stretch +
+        0.047 * high +
+        bob -
+        0.069 * load -
+        0.03 * stepThrough,
+      0.29,
+      slide,
+    ),
   )
   const breath = 0.008 * Math.sin(t * 3 + actor.id) * (1 - pace) * (1 - field)
   const neck = facing(
     pelvis,
     run.bank * moving,
-    0.095 + 0.104 * run.drive * moving + 0.085 * pace + 0.085 * ready + 0.28 * low + 0.11 * reach + 0.19 * stretch + 0.115 * throwMove * follow,
-    0.515 * style.stature + breath - 0.2 * low - 0.086 * slide - 0.045 * ready - 0.065 * reach,
+    0.095 +
+      0.104 * run.drive * moving +
+      0.085 * pace +
+      0.085 * ready +
+      0.28 * low +
+      0.11 * reach +
+      0.19 * stretch +
+      (outfield ? 0.229 : 0.172) * stepThrough,
+    0.515 * style.stature +
+      breath -
+      0.2 * low -
+      0.086 * slide -
+      0.045 * ready -
+      0.065 * reach -
+      0.079 * stepThrough,
   )
   const hips =
     heading - 0.13 * beat + throwingSide * throwMove * (0.8 - 1.19 * ease(release, -0.21, 0.045))
@@ -162,8 +198,15 @@ export function playerPose(play, actor, t, contact, events, base) {
   }
   const shoulderLift = 0.075 * high - 0.075 * low - 0.09 * throwMove * (1 - follow)
   const shoulderAt = (side) =>
-    point(neck, chest, side * 0.203 * style.build, 0, side === throwingSide ? -shoulderLift : shoulderLift)
+    point(
+      neck,
+      chest,
+      side * 0.203 * style.build,
+      0,
+      side === throwingSide ? -shoulderLift : shoulderLift,
+    )
   let pocket
+  let receiveBack = 0
   if (field) {
     pocket = event.point?.clone() ?? ball.clone()
     if (event.reachOnly) pocket.copy(facing(neck, -throwingSide * 0.12, 0.629, 0.035))
@@ -171,14 +214,16 @@ export function playerPose(play, actor, t, contact, events, base) {
       // After the last knot the ball stays put, even if the slide continues.
       if (!event.terminal || dt < 0) pocket.add(root).sub(poseAt(actor.track, event.at).position)
       pocket.z = Math.max(0.131, pocket.z)
-      // A short feed can finish directly over the bag. Rock back to
-      // receive it in front of the chest, keeping the ball where it was.
-      if (event.bag) {
+      // Many intercepts are recorded at or just behind the player's
+      // centre. Set the body behind the web instead of reaching between
+      // the knees or letting a chest-high fly disappear into the jersey.
+      if (!event.diving && !event.riseAt) {
         const front = forward(heading)
         const depth = pocket.clone().sub(neck).dot(front)
-        const back = clamp(0.34 - depth, 0, 0.6) * field
-        neck.addScaledVector(front, -back)
-        pelvis.addScaledVector(front, -0.75 * back)
+        const space = event.bag ? 0.34 : 0.365 - 0.244 * low
+        receiveBack = clamp(space - depth, 0, 0.61) * field
+        neck.addScaledVector(front, -receiveBack)
+        pelvis.addScaledVector(front, -(event.bag ? 0.75 : 0.88) * receiveBack)
       }
       // Solve back from the web. Carry the hips into a dive once the
       // shoulder can no longer reach by leaning alone.
@@ -216,13 +261,20 @@ export function playerPose(play, actor, t, contact, events, base) {
     const hip = pelvis.clone().addScaledVector(hipOffset, side)
     const width = 0.183 + 0.131 * catcher + 0.102 * ready + 0.139 * low
     const ankle = facing(root, side * width, 0.06 * catcher, 0.092).lerp(step.ankle, running)
+    if (receiveBack && !event.bag) ankle.addScaledVector(forward(heading), -0.69 * receiveBack)
     if (low) {
-      const at = event.at + (glove ? 0.052 : -0.055)
+      const at = event.at + (glove ? 0.032 : -0.043)
       const plant = poseAt(actor.track, at).position
-      const split = point(plant, incoming, side * 0.31, glove ? 0.115 : -0.09, 0.092)
+      const split = point(
+        plant,
+        incoming,
+        side * 0.34,
+        (glove ? 0.084 : -0.068) - 0.81 * receiveBack,
+        0.092,
+      )
       const setFoot = ease(t, at - 0.17, at - 0.034) * (1 - ease(t, at + 0.038, at + 0.24))
       // Carry some of the running stride through a fast pickup.
-      ankle.lerp(split, low * setFoot * (1 - 0.56 * ease(speed, 3.1, 6.8)))
+      ankle.lerp(split, low * setFoot * (1 - 0.26 * ease(speed, 3.1, 6.8)))
       ankle.z = lerp(ankle.z, 0.092, low * 0.83)
     }
     if (reach) {
@@ -230,16 +282,25 @@ export function playerPose(play, actor, t, contact, events, base) {
       ankle.lerp(facing(event.bag ?? root, side * 0.115, stepOut, 0.092), reach)
     }
     if (slide) ankle.lerp(facing(root, side * 0.366, glove ? 0.56 : -0.69, 0.092), slide)
-    if (throwMove)
-      ankle.lerp(
-        facing(
-          root,
-          side * 0.156,
-          glove ? 0.405 : -0.31 + 0.38 * follow,
-          0.092 + (glove ? 0 : 0.24 * follow),
-        ),
-        throwMove * (1 - 0.55 * running),
+    if (throwMove) {
+      const stride = ease(release, -0.305, -0.097)
+      const kick = ease(release, -0.036, 0.182)
+      const step = point(
+        root,
+        outgoing,
+        side * 0.155,
+        glove ? 0.076 + (outfield ? 0.411 : 0.326) * stride : -0.243 + 0.39 * kick,
+        0.092 + (glove ? 0.118 * Math.sin(Math.PI * stride) : (outfield ? 0.36 : 0.238) * kick),
       )
+      // Brace through release on a set throw. A running relay can carry
+      // its momentum through the plant instead of stretching back to it.
+      if (glove) {
+        const planted = poseAt(actor.track, event.throwAt - 0.023).position
+        const delta = planted.sub(root)
+        step.addScaledVector(delta, stride * (1 - ease(delta.length(), 0.13, 0.46)))
+      }
+      ankle.lerp(step, throwMove * (1 - 0.55 * running))
+    }
     // A high catch can lift both feet off the ground.
     ankle.z = Math.max(ankle.z, hip.z - 0.94 * style.stature)
     // On a fast cut the runner can turn before the next scheduled
@@ -252,8 +313,11 @@ export function playerPose(play, actor, t, contact, events, base) {
     }
     if (plant && !glove) ankle.lerp(anchor, plant)
     const toe = heading + side * (0.21 + 0.27 * catcher + 0.28 * low) * (1 - running)
-    const heel = (step.heel * running * (1 - low) * (1 - throwMove) + (glove ? 0 : throwMove * follow * 0.69)) *
+    const heel =
+      (step.heel * running * (1 - low) * (1 - throwMove) +
+        (glove ? 0 : throwMove * follow * 0.69)) *
       (glove ? 1 : 1 - plant)
+    ankle.z = Math.max(ankle.z, 0.092 * Math.cos(heel) + 0.178 * Math.sin(heel))
     const knee = joint(
       hip,
       ankle,
@@ -266,12 +330,10 @@ export function playerPose(play, actor, t, contact, events, base) {
   function armPose(side, step) {
     const glove = side !== throwingSide
     const shoulder = shoulderAt(side)
-    const hand = facing(
-      neck,
-      side * (0.287 - 0.065 * ready),
-      0.117 + 0.23 * ready,
-      -0.539,
-    ).lerp(armDrive(neck, heading, side, step.stride, run.sprint, 1), run.pace)
+    const hand = facing(neck, side * (0.287 - 0.065 * ready), 0.117 + 0.23 * ready, -0.539).lerp(
+      armDrive(neck, heading, side, step.stride, run.sprint, 1),
+      run.pace,
+    )
     if (catcher) {
       const show = ease(t, -1.9, -0.78)
       const shift = ease(t, 0, contact)
@@ -290,7 +352,7 @@ export function playerPose(play, actor, t, contact, events, base) {
     if (field) {
       const target = glove
         ? pocket
-        : pocket.clone().lerp(facing(neck, 0.22 * side, 0.18, -0.23), 0.34 + 0.65 * (1 - low))
+        : pocket.clone().lerp(facing(neck, 0.22 * side, 0.18, -0.23), 0.191 + 0.798 * (1 - low))
       hand.lerp(target, field)
     }
     if (exchange) hand.lerp(facing(neck, side * 0.069, 0.265, -0.19), exchange * (glove ? 0.59 : 1))
@@ -310,17 +372,21 @@ export function playerPose(play, actor, t, contact, events, base) {
       hand.lerp(grasp, hold * (glove ? 1 : cover))
     }
     if (field || slide) {
-      const reach = hand.clone().sub(shoulder).clampLength(0, 0.72 * style.stature)
+      const reach = hand
+        .clone()
+        .sub(shoulder)
+        .clampLength(0, 0.72 * style.stature)
       hand.copy(shoulder).add(reach)
     }
     if (throwMove) {
       const aim = (x, y, z) => point(neck, outgoing, side * x, y, z)
       const target = glove
-        ? aim(0.35, 0.53 - 0.47 * follow, -0.125 - 0.21 * follow)
+        ? aim(0.27, 0.563 - 0.487 * follow, -0.055 - 0.295 * follow)
         : path(release, [
             [-0.38, aim(0.08, 0.27, -0.23)],
             [-0.2, aim(0.44, -0.32, -0.06)],
-            [-0.09, aim(0.58, -0.23, 0.39)],
+            [-0.09, aim(0.53, -0.264, outfield ? 0.422 : 0.31)],
+            [-0.037, aim(0.559, -0.047, 0.481)],
             [0, ballAt(play.ball, event.throwAt)],
             [0.092, aim(-0.09, 0.56, -0.065)],
             [0.22, aim(-0.35, 0.23, -0.44)],
@@ -337,24 +403,31 @@ export function playerPose(play, actor, t, contact, events, base) {
     if (glove) pole.lerp(facing(new V(), side * 1.28, -0.77 * high - 0.15, -0.59), field)
     else
       pole.lerp(facing(new V(), side * 0.86, 0.35 + follow * 0.73, 0.32 - follow * 0.95), throwMove)
-    return { shoulder, hand, elbow: joint(shoulder, hand, pole, 0.343 * style.stature) }
+    const open = lerp(0.37 + 0.54 * low, ease(release, -0.016, 0.056), Math.max(hold, throwMove))
+    return { shoulder, hand, open, elbow: joint(shoulder, hand, pole, 0.343 * style.stature) }
   }
 
+  // Roll the web in toward the throwing hand after the catch. Open it
+  // toward the flight before closing, including on the left-handed throw.
+  const gather = exchange * (1 - throwMove)
   const glove = {
     angle:
       heading +
-      0.96 * hold * throwingSide +
+      (0.96 * hold + 0.52 * gather) * throwingSide +
       (event?.incoming ? Math.sin(angle(event.incoming) - incoming) * field : 0),
     tilt:
       throwingSide *
       lerp(
-        1.96 - 1.76 * catcher - 1.58 * hold,
+        1.96 - 1.76 * catcher - 1.58 * hold - 0.37 * gather,
         Math.PI * (1 - ease(event?.height ?? 1, 0.48, 1.1)),
         field,
       ),
     close: event?.reachOnly
       ? 0
-      : Math.max(0.69 * hold, ease(dt, -0.012, 0.071) * (event?.terminal ? 1 : 1 - ease(dt, 0.29, 0.61))),
+      : Math.max(
+          0.69 * hold,
+          ease(dt, -0.012, 0.071) * (event?.terminal ? 1 : 1 - ease(dt, 0.29, 0.61)),
+        ),
   }
   const pose = {
     mirror: 1,

@@ -155,6 +155,7 @@ export function delivery(play, actor, t, style, pose, weight, available) {
     shoulder.addScaledVector(reach.clone().normalize(), 0.082 * ease(reach.length(), 0.664, 0.804))
     arm.shoulder.lerp(shoulder, weight)
     arm.hand.lerp(wrist, weight)
+    if (back) arm.open = lerp(arm.open, ease(t, -0.012, 0.039), weight)
     const cocked = back ? ease(t, split, -0.205) * (1 - ease(t, -0.012, 0.119)) : 0
     // Keep the elbow wide through hand separation. A downward pole
     // here would line up with the passing wrist and flip the forearm.
