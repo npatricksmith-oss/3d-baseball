@@ -184,6 +184,8 @@ export function playerPose(play, actor, t, contact, event) {
   }
   return {
     mirror: 1,
+    // Arm index of the glove: the one opposite a pitcher's throwing hand.
+    gloveArm: role === 1 && handSide < 0 ? 1 : 0,
     pelvis,
     neck,
     hips: heading - 0.1 * pace * Math.sin(phase),

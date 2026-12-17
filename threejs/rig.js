@@ -58,11 +58,24 @@ export function playerRig(world, defense = false) {
     const joint = oval(rig, navy, 0, 0, 0, 0.067, 0.067, 0.067)
     const glove = new T.Group()
     rig.add(glove)
-    if (defense && !i) {
-      oval(glove, '#693517', 0, 0, 0, 0.086, 0.125, 0.13)
+    const bare = oval(
+      glove,
+      defense ? skin : white,
+      0,
+      0,
+      0,
+      0.061,
+      0.06,
+      0.062,
+    )
+    const mitt = new T.Group()
+    glove.add(mitt)
+    if (defense) {
+      mitt.scale.y = i ? -1 : 1
+      oval(mitt, '#693517', 0, 0, 0, 0.086, 0.125, 0.13)
       for (let j = -2; j <= 2; j++) {
         const finger = oval(
-          glove,
+          mitt,
           '#ae602c',
           -0.025,
           j * 0.047,
@@ -73,9 +86,13 @@ export function playerRig(world, defense = false) {
         )
         finger.rotation.x = -j * 0.14
       }
-      oval(glove, '#442715', -0.074, 0, 0.014, 0.025, 0.086, 0.094)
-    } else oval(glove, defense ? skin : white, 0, 0, 0, 0.061, 0.06, 0.062)
-    return ({ hip, knee, ankle, toe, heel }, { shoulder, elbow, hand }) => {
+      oval(mitt, '#442715', -0.074, 0, 0.014, 0.025, 0.086, 0.094)
+    }
+    return (
+      { hip, knee, ankle, toe, heel },
+      { shoulder, elbow, hand },
+      gloved,
+    ) => {
       thigh(hip, knee)
       shin(knee, ankle)
       sock(knee.clone().lerp(ankle, 0.44), ankle)
@@ -90,6 +107,8 @@ export function playerRig(world, defense = false) {
       upper(seam, elbow)
       fore(elbow, hand)
       joint.position.copy(elbow)
+      mitt.visible = gloved
+      bare.visible = !gloved
       glove.position.copy(hand)
       glove.rotation.z = -toe
     }
@@ -114,6 +133,8 @@ export function playerRig(world, defense = false) {
     helmet.position.copy(p.neck).addScaledVector(spine, 0.217)
     helmet.rotation.z = -p.head
     collar(p.neck, helmet.position)
-    limbs.forEach((move, i) => move(p.legs[i], p.arms[i]))
+    limbs.forEach((move, i) =>
+      move(p.legs[i], p.arms[i], defense && i === (p.gloveArm ?? 0)),
+    )
   }
 }

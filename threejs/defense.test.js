@@ -23,6 +23,29 @@ for (const play of plays) {
     assert.ok(finish.legs[side].ankle.z > 0.8)
     assert.deepEqual(pose(pitcher, 0), start)
   })
+  test(
+    "glove stays opposite the pitcher's throwing hand on play " + play.index,
+    () => {
+      const pitcher = play.actors.find((a) => a.fielding && (a.id & 127) === 1)
+      const lefty = {
+        ...play,
+        ball: [
+          [
+            play.ball[0][0],
+            [Math.abs(play.ball[0][1][0]), ...play.ball[0][1].slice(1)],
+          ],
+          ...play.ball.slice(1),
+        ],
+      }
+      const right = playerPose(play, pitcher, 0, contact, event)
+      const left = playerPose(lefty, pitcher, 0, contact, event)
+      assert.equal(right.gloveArm, 0)
+      assert.equal(left.gloveArm, 1)
+      assert.ok(
+        left.arms[0].hand.distanceTo(new Vector3(...lefty.ball[0][1])) < 1e-6,
+      )
+    },
+  )
   test('first fielding play seeks repeatably on play ' + play.index, () => {
     const { actor, at, height, throwAt } = event
     assert.ok(actor.fielding && at > contact)
