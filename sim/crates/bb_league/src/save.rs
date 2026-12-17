@@ -37,8 +37,7 @@
 //!
 //! **Not here yet** (later parts of B2 and later steps): transactions, load records, belief
 //! tables and the `cache_*` tables (nothing of them exists); the live-game checkpoint (§9.7:
-//! the game's `SaveState` is PLAN M6 work); migrations (there is one schema version); the
-//! test that kills the process in a write (a write that fails is tested).
+//! the game's `SaveState` is PLAN M6 work); the test that kills the process in a write (a write that fails is tested).
 
 use crate::bootstrap::Person;
 use crate::codec::{Dec, DecodeError};
@@ -57,7 +56,7 @@ use std::path::Path;
 /// "BBLG": marks a file as a league save (`PRAGMA application_id`).
 pub const APPLICATION_ID: i32 = 0x4242_4C47;
 /// The table layout's version (`PRAGMA user_version`, `meta.schema_version`).
-pub const SCHEMA_VERSION: i32 = 1;
+pub const SCHEMA_VERSION: i32 = 2;
 /// zstd level of a stored event log [E].
 pub const LOG_ZSTD_LEVEL: i32 = 9;
 
@@ -285,6 +284,10 @@ fn lineup_bytes(l: &Lineup) -> Vec<u8> {
         e.u32(*id);
         e.u8(*n);
     }
+    // v2 keeps the v1 bytes (and seal) when the two orders agree.
+    if l.vs_left != l.order {
+        l.vs_left.iter().for_each(|id| e.u32(*id));
+    }
     e.0
 }
 
@@ -307,8 +310,14 @@ fn lineup_from(b: &[u8]) -> Result<Lineup, DecodeError> {
         let id = d.u32()?;
         numbers.insert(id, d.u8()?);
     }
-    d.done()?;
-    Ok(Lineup { field, dh, order, rotation, numbers })
+    let mut vs_left = order;
+    if d.done().is_err() {
+        for id in &mut vs_left {
+            *id = d.u32()?;
+        }
+        d.done()?;
+    }
+    Ok(Lineup { field, dh, order, vs_left, rotation, numbers })
 }
 
 fn digest32(b: Vec<u8>) -> Result<[u8; 32], SaveError> {
@@ -709,8 +718,17 @@ fn seal(tx: &rusqlite::Transaction, season: i32) -> Result<(), SaveError> {
 /// Read one lineup blob of a club and check that every player it names is one of `among`.
 fn club_lineup(bytes: &[u8], club: usize, among: &[PlayerId], what: &str) -> Result<Lineup, SaveError> {
     let l = lineup_from(bytes)?;
-    if let Some(id) = l.field.iter().chain([&l.dh]).chain(&l.order).chain(&l.rotation).find(|id| !among.contains(id)) {
+    if let Some(id) = l.field.iter().chain([&l.dh]).chain(&l.order).chain(&l.vs_left).chain(&l.rotation).find(|id| !among.contains(id)) {
         return Err(SaveError::Damaged(format!("club {club}'s {what} names player {id}, who is not one of its players at that level")));
+    }
+    let mut nine = l.field.to_vec();
+    nine.push(l.dh);
+    nine.sort_unstable();
+    if nine.windows(2).any(|pair| pair[0] == pair[1]) || [l.order, l.vs_left].into_iter().any(|mut order| {
+        order.sort_unstable();
+        order != nine.as_slice()
+    }) {
+        return Err(SaveError::Damaged(format!("club {club}'s {what} must bat its eight fielders and DH once each")));
     }
     if l.rotation.is_empty() {
         return Err(SaveError::Damaged(format!("club {club}'s {what} has no starting pitcher")));
@@ -813,7 +831,7 @@ impl Save {
         if version > SCHEMA_VERSION {
             return Err(SaveError::NewerSchema { found: version, supported: SCHEMA_VERSION });
         }
-        if version < SCHEMA_VERSION {
+        if version < 1 {
             return Err(SaveError::NeedsMigration { found: version });
         }
         if !read_only {
@@ -993,15 +1011,33 @@ impl Save {
             Some(c) => digest32(c)?,
             None => [0; 32],
         };
+        let mut save = Save { conn, chain };
+        if version == 1 && !read_only {
+            // §9.9. The old order already means both, so only metadata changes.
+            // Keep the original (including any WAL pages) before allowing v2 writes.
+            let mut backup = path.with_extension("pre-v2.bbl");
+            let mut n = 1;
+            while backup.exists() {
+                backup = path.with_extension(format!("pre-v2-{n}.bbl"));
+                n += 1;
+            }
+            save.copy_to(&backup)?;
+            let tx = save.conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+            check_seals(&tx)?;
+            tx.pragma_update(None, "user_version", 2)?;
+            tx.execute("UPDATE meta SET value = '2' WHERE key = 'schema_version'", [])?;
+            tx.execute("INSERT INTO schema_migrations VALUES (2, datetime('now'))", [])?;
+            tx.commit()?;
+        }
         // Attaching the optional cache opens a write transaction to repair stale
         // entries. Spectators already have the current lines and sealed history, and read
         // the finished seasons' statistics without repairing anything.
         if read_only {
-            crate::statstore::attach_read_only(&conn, &mut league)?;
+            crate::statstore::attach_read_only(&save.conn, &mut league)?;
         } else {
-            crate::statstore::attach(&conn, &mut league)?;
+            crate::statstore::attach(&save.conn, &mut league)?;
         }
-        Ok((Save { conn, chain }, league))
+        Ok((save, league))
     }
 
     /// Play the league's next day and commit it: all of the day or none of it (§9.5).
@@ -1139,8 +1175,8 @@ impl Save {
     }
 
     /// Swap batting slots, field positions (including DH), two pitchers,
-    /// or a starter with a reserve. Keep all nine distinct and on this club.
-    pub fn edit_lineup(&mut self, l: &mut League, club: TeamId, a: PlayerId, b: PlayerId, field: bool) -> Result<bool, SaveError> {
+    /// or a starter with a reserve. Only a swap within the nine depends on the opposing hand.
+    pub fn edit_lineup(&mut self, l: &mut League, club: TeamId, a: PlayerId, b: PlayerId, field: bool, hand: bb_observe::Hand) -> Result<bool, SaveError> {
         let t = club as usize;
         if l.season_over() || a == b || !l.active.get(t).is_some_and(|ids| ids.contains(&a) && ids.contains(&b)) {
             return Ok(false);
@@ -1154,7 +1190,12 @@ impl Save {
         if pitcher(a) && pitcher(b) && !field {
             line.rotation.iter_mut().for_each(swap);
         } else if !pitcher(a) && !pitcher(b) && (!field || both) {
-            if !field { line.order.iter_mut().for_each(swap); }
+            // A reserve inherits the departed hitter's place in each order.
+            // A swap within the nine changes only the selected batting order.
+            if !field {
+                if !both || hand == bb_observe::Hand::Right { line.order.iter_mut().for_each(swap); }
+                if !both || hand == bb_observe::Hand::Left { line.vs_left.iter_mut().for_each(swap); }
+            }
             if field || !both {
                 line.field.iter_mut().for_each(swap);
                 swap(&mut line.dh);
@@ -1734,6 +1775,55 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         dir.join("league.bbl")
+    }
+
+    #[test]
+    fn version_one_keeps_the_saved_order_and_digests() {
+        let path = temp("single-order");
+        let mut league = League::new(17, 4, 6).unwrap();
+        // No opening-day trade may rebuild these single-order clubs.
+        for club in 0..4 {
+            league.offices.entry(club).or_default().manual_trades = true;
+        }
+        for line in league.lineups.iter_mut().chain(&mut league.farm.lineups) {
+            line.order.reverse(); // an owner's order, not one to regenerate
+            line.vs_left = line.order;
+        }
+        let mut db = Save::create(&path, &league).unwrap();
+        db.advance_day(&mut league, 2).unwrap();
+        // Build the exact v1 layout, including its version records. Its blobs end
+        // after the uniform numbers (18 ids, two counts, rotation, id/number pairs).
+        db.conn.execute_batch("PRAGMA user_version=1;
+            UPDATE meta SET value='1' WHERE key='schema_version';
+            UPDATE schema_migrations SET version=1 WHERE version=2;").unwrap();
+        for line in league.lineups.iter().chain(&league.farm.lineups) {
+            assert_eq!(lineup_bytes(line).len(), 4 * (20 + line.rotation.len()) + 5 * line.numbers.len());
+        }
+        let before = (db.state_digest().unwrap(), db.chain(), league.digest());
+        db.close().unwrap();
+        let backup = path.with_extension("pre-v2.bbl");
+        {
+            let (reader, view) = Save::open_read_only(&path).unwrap();
+            assert_eq!(view.lineups, league.lineups);
+            assert_eq!(reader.state_digest().unwrap(), before.0);
+            assert!(!backup.exists());
+        }
+        let (mut db, mut restored) = Save::open(&path).unwrap();
+        assert_eq!(restored.lineups, league.lineups);
+        assert_eq!(restored.farm.lineups, league.farm.lineups);
+        assert_eq!((db.state_digest().unwrap(), db.chain(), restored.digest()), before);
+        assert!(db.verify().unwrap().faults.is_empty());
+        assert_eq!(db.conn.query_row("PRAGMA user_version", [], |r| r.get::<_, i32>(0)).unwrap(), 2);
+        assert_eq!(db.conn.query_row("SELECT count(*) FROM schema_migrations", [], |r| r.get::<_, i32>(0)).unwrap(), 2);
+        assert_eq!(Save::open_read_only(&backup).unwrap().0.state_digest().unwrap(), before.0);
+        let [a, b, ..] = restored.lineups[0].order;
+        assert!(db.edit_lineup(&mut restored, 0, a, b, false, bb_observe::Hand::Left).unwrap());
+        db.close().unwrap();
+        let (db, l) = Save::open(&path).unwrap();
+        assert_eq!(l.lineups[0].order[0], a);
+        assert_eq!(l.lineups[0].vs_left[0], b);
+        assert_eq!(l.lineups, restored.lineups);
+        assert!(db.verify().unwrap().faults.is_empty());
     }
 
     /// `save_reload_equivalence` (league-spec §9.8 item 2), the cut points that exist so far:

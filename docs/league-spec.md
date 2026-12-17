@@ -135,7 +135,7 @@ A club is left over in four division rounds (it meets the four clubs of its riva
 2. **Role shape.** A club's 46 are 23 pitchers and 23 hitters by generated role at full strength. The rules that must hold: at least 21 of each role among the 46; 11 to 15 of each role on the active 26; at least 8 of each role on the farm (so it can field a game). The 46-contract limit never bends. If a club breaks the shape it must trade or cut to fix it; it may sign a minimum-salary free agent only into a free contract slot. Trades and cuts that would break the shape are refused (section 7.4).
 3. Moves between active and farm are free and instant, with one rule: **a player sent down cannot be recalled for 10 league days** [E]. The return day is stored on his roster row.
 4. **No position eligibility.** Anyone plays anywhere (shifts are allowed, D16); physics shows the cost. D17 applies to relievers as in any game. No injured list until D18.
-5. Each team stores standing orders (lineups, rotation, bullpen roles, alignment). The AI manager plays from them for CPU clubs, farm games Nathan is not managing, and his club when he sims.
+5. Each club and farm club keeps two batting orders, one against right-handed starters and one against left-handed starters. They share eight fielders, one DH and the rotation. The opposing starter's throwing hand after rest checks selects the order when the game is set up. A pitching change leaves the order in place. The manager follows these standing orders in played and simulated games, including the playoffs. See §3.4 for the lineup and §3.3 for pitcher use.
 
 ### 3.2 Farm league (L12)
 
@@ -155,6 +155,10 @@ A club is left over in four division rounds (it meets the four clubs of its riva
 ### 3.4 Auto switches (L5)
 
 Nathan's auto (assistant GM) switch is separate for each of these seven front-office jobs: (1) lineup and standing orders, (2) call-ups and send-downs, (3) the re-sign step, (4) the draft, (5) free agency, (6) trades (answering and proposing), (7) roster cleanup and farm fill (O6). Each runs the same code as the CPU GMs (section 7.2). Whether he manages or sims each game is a separate daily choice. The settings are stored (`human_settings`).
+
+**Job 1, lineups (2026-12-17).** Pick the best player by Value at each field position and the best remaining bat for DH. Fill a missing position with the best remaining hitter by Value. On a short farm roster a spare pitcher can bat. Rank those nine twice by projected batting runs, highest first, with lower player ID breaking ties. Use batting grades, the side the hitter takes against that arm, and his batting results against that hand at this level ([stats-engine-spec §8.3](stats-engine-spec.md#83-manager-decisions)). A new league starts on grades and hands. A trade or a move between levels rebuilds the affected clubs from this season's splits. The offseason uses the year just played.
+
+In **My club → Moves**, **vs right** and **vs left** each swap two hitters in just that order. A bench replacement takes the outgoing player's place in each order. **Defense** exchanges positions, including DH, without moving either batting slot. The rotation is shared. Orders stand until edited or rebuilt.
 
 ---
 
@@ -494,6 +498,7 @@ League state is a function of the seed and the owner's actions, with no wall-clo
 
 1. `meta.schema_version` versions the SQLite layout, separate from the FlatBuffers `schema_major.minor` of the blobs (data-formats §8) and from the behavior stamps.
 2. Migrations go forward only, in ordered steps, each in its own transaction and recorded in `schema_migrations`. Before migrating, copy the file to `<name>.pre-v<N>.bbl`. A save newer than the build is refused with a clear message.
+   - Version 2 (2026-12-17) keeps the version 1 bytes in both `team_orders` columns when the orders match. Otherwise nine player IDs for vs left follow the uniform numbers. An old order serves for both hands, preserving manual choices, seals and the full-state digest. Spectators read it in place. The first writable open makes a backup, then updates both version stamps and the migration record in one transaction.
 3. Stored logs keep their own format version (data-formats §8). A save from a different sim build usually opens, but determinism against the original run is not promised (D9, data-formats §7.1).
 
 ### 9.10 Backups and export
@@ -616,7 +621,7 @@ Not built in B1: parks (the game takes only the reference park, and the park tes
 | Copy and manual save (9.4) | `save` | SQLite online backup; WAL checkpoint |
 | CLI | `sim-cli league new`, `advance`, `status`, `verify` | |
 
-Not built in B2: tables for things that do not exist yet (contracts, transactions, load, GM state, belief tables, caches); the live-game checkpoint (9.7, needs the game's `SaveState`); migrations (one schema version so far); restore points; the crash test and the export commands.
+Not built in B2: tables for things that do not exist yet (contracts, transactions, load, GM state, belief tables, caches); the live-game checkpoint (9.7, needs the game's `SaveState`); restore points; the crash test and the export commands.
 
 **B3, built in part.**
 

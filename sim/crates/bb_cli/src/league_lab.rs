@@ -389,7 +389,7 @@ fn gate(a: GateArgs) {
     let jobs = lab_games(&lineups, a.games);
     let n_threads = threads(a.threads);
     let rs = par_map(&jobs, n_threads, |j| {
-        let spec = bb_game::spec::GameSpec { teams: [lineups[j.away].team_spec(&format!("Club {}", j.away), &s.people, j.starters[0]), lineups[j.home].team_spec(&format!("Club {}", j.home), &s.people, j.starters[1])], game_id: 0 };
+        let spec = bb_game::spec::GameSpec { teams: [lineups[j.away].team_spec(&format!("Club {}", j.away), &s.people, j.starters[0], s.people[&j.starters[1]].player.throws), lineups[j.home].team_spec(&format!("Club {}", j.home), &s.people, j.starters[1], s.people[&j.starters[0]].player.throws)], game_id: 0 };
         Summary::of(&bb_game::spec::simulate_spec(seeds.game(1, j.game_id), &spec).expect("a legal lineup"))
     });
     let n = rs.len() as f64;
@@ -452,7 +452,7 @@ fn more(a: MoreArgs) {
     // legs on the bases), 1 its pitcher, 2 its nine fielders.
     let play = |change: Option<(u8, Attr)>| -> Vec<f64> {
         par_map(&jobs, n_threads, |j| {
-            let mut away = lineups[j.away].team_spec("Away", &s.people, j.starters[0]);
+            let mut away = lineups[j.away].team_spec("Away", &s.people, j.starters[0], s.people[&j.starters[1]].player.throws);
             if let Some((who, attr)) = change {
                 let raised = |id: u32| {
                     let mut p = s.people[&id].clone();
@@ -478,7 +478,7 @@ fn more(a: MoreArgs) {
                     }
                 }
             }
-            let spec = bb_game::spec::GameSpec { teams: [away, lineups[j.home].team_spec("Home", &s.people, j.starters[1])], game_id: 0 };
+            let spec = bb_game::spec::GameSpec { teams: [away, lineups[j.home].team_spec("Home", &s.people, j.starters[1], s.people[&j.starters[0]].player.throws)], game_id: 0 };
             let r = bb_game::spec::simulate_spec(seeds.game(1, j.game_id), &spec).expect("a legal lineup");
             r.runs[0] as f64 - r.runs[1] as f64
         })

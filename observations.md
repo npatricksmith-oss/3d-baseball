@@ -40,7 +40,7 @@ Fielding and throwing:
 - [ ] C. Implement player development.
 - [x] A. Implement wind and weather conditions: effect on ball and players (rain = more fielding/running mistakes). Simulation and box scores done, client display pending. See physics-spec §3.
 - [x] A. Implement rosters (player names, player numbers, player positions). *Numbers are on the backs of the uniforms.*
-- [ ] B. Team lineups (vs left vs right batting orders).
+- [x] B. Team lineups (vs left vs right batting orders). *2026-12-17: In My club, open Moves to set a separate batting order for each hand. The other team’s starting pitcher decides which one plays.*
 - [ ] B. Implement a game settings screen.
 - [~] A. Implement baserunners sliding at appropriate times. *Since 2026-11-16 a runner slides feet-first into second, third or home when a play is being made on him there. Playback now includes a braking step for uncontested stops at second and third, and slides on close outs where the recorded runner stops short. On 51001/112 the runner brakes onto third while the idle cover waits beside the bag. On 7855/44 he runs through home and slows beyond the plate. The sim still stops him instantly.* *2026-11-23 (Q39): a runner going back to his base on a close play now dives back headfirst, about once a game. This is the sim's own move: he gets there sooner than by braking, and he is down a second before he can run again. It is drawn with his hand on the bag when the sim has it touch.*
 - [ ] A. Implement stolen bases.

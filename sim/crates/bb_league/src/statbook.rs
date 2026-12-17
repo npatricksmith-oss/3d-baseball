@@ -5,14 +5,14 @@
 //!
 //! **Where the numbers come from.** Each game's lines are read from its event log by
 //! `bb_stats::game` (D9) when the game is put in the books ([`StatBook::merge`]). Lines are
-//! whole-number counters, so a season is the sum of its games in any order. Nothing here
-//! changes a game; a league with this module plays the same games as one without it.
+//! whole-number counters, so a season is the sum of its games in any order. The automatic
+//! batting orders use splits only when a club sets its lineup, never during a game.
 //!
 //! **What is kept.** The season in progress: totals and splits for each player and club he
 //! played for, at each level (big league, playoffs, farm). Finished seasons: totals in memory
 //! (`past`), totals and splits in the save's cache tables ([`crate::statstore`]).
 //!
-//! **Decisions** (spec §8). [`League::close_stat_season`] gives the offseason's general
+//! **Decisions** (spec §8). [`League::stat_model`] gives the offseason's general
 //! managers a Value model that also knows how each player's results compared with what his
 //! grades promised; a general manager goes by that only as far as his scouts are unsure of
 //! the player and the sample is large ([`ValueModel::stat_adjust`]). With the fog off it
@@ -551,14 +551,6 @@ impl League {
         let rows: BTreeMap<PlayerId, crate::value::StatRow> = self.stat_evidence(&cfg).into_iter().map(|r| (r.player, r.stat_row())).collect();
         ValueModel::first().with_evidence(rows, cfg.model_sd * cfg.model_sd, cfg.cap)
     }
-
-    /// The season is over (offseason step O1): the general managers' Value model for the
-    /// winter is made from the statistics, then the season's books are closed.
-    pub(crate) fn close_stat_season(&mut self) -> ValueModel {
-        let model = self.stat_model();
-        self.book.close_season(self.season);
-        model
-    }
 }
 
 // ---- The questions the screens ask (spec §7) ---------------------------------------------------
@@ -1055,7 +1047,7 @@ impl League {
     }
 
     /// What a manager would want to know about a hitter's or a pitcher's platoon split
-    /// (spec §8.3; nothing uses it yet): his wOBA (a pitcher: wOBA against) by the other
+    /// (spec §8.3): his wOBA (a pitcher: wOBA against) by the other
     /// man's side this season, and the same pulled toward the league's by the sample.
     pub fn stat_platoon(&self, id: PlayerId) -> PlatoonCard {
         let book = &self.book.now[Level::Big as usize];
@@ -1067,11 +1059,31 @@ impl League {
             // A pitcher's line against: the same weights on what batters did against him.
             let against = BatLine { pa: p.bf, ab: p.ab, h: p.h, d2: p.d2, d3: p.d3, hr: p.hr, bb: p.bb, ibb: p.ibb, hbp: p.hbp, sf: p.sf, ..Default::default() };
             let line = if b.pa >= p.bf { b } else { against };
-            let pa = line.pa as f64;
-            let woba = rates::woba(&line, &c);
-            (line.pa, woba, (pa * woba + PLATOON_REGRESS_PA * c.woba) / (pa + PLATOON_REGRESS_PA))
+            platoon_line(&line, &c)
         };
         PlatoonCard { player: id, vs_left: side(PaSplit::VsLeft), vs_right: side(PaSplit::VsRight), league: c.woba }
+    }
+}
+
+fn platoon_line(line: &BatLine, c: &Constants) -> (u32, f64, f64) {
+    let pa = line.pa as f64;
+    let woba = rates::woba(line, c);
+    (line.pa, woba, (pa * woba + PLATOON_REGRESS_PA * c.woba) / (pa + PLATOON_REGRESS_PA))
+}
+
+impl Book {
+    /// Batting only, even for a spare pitcher playing DH. Convert the platoon
+    /// card's excess over league wOBA to runs for a regular (as in wRAA).
+    /// Give the unobserved share to the grade and handedness estimate.
+    pub(crate) fn projected_bat(&self, id: PlayerId, hand: bb_observe::Hand, prior: f64, c: &Constants) -> f64 {
+        let split = if hand == bb_observe::Hand::Left { PaSplit::VsLeft } else { PaSplit::VsRight };
+        let line = self.player_bat_split(id, SPLIT_PA + split as u8);
+        if line.pa == 0 || c.woba_scale <= 0.0 {
+            return prior;
+        }
+        let (pa, _, regressed) = platoon_line(&line, c);
+        prior * PLATOON_REGRESS_PA / (pa as f64 + PLATOON_REGRESS_PA)
+            + (regressed - c.woba) / c.woba_scale * EvidenceConfig::default().full_pa
     }
 }
 
@@ -1114,6 +1126,32 @@ mod tests {
     /// A season's lines are the sums of its games' lines: the engine's totals equal the
     /// league's own season lines (which come from the official scorer's box scores), at both
     /// levels; the splits of one kind add up to the total; the constants come from the league.
+    #[test]
+    fn only_the_matching_batting_split_pulls_the_grade_toward_results() {
+        use bb_observe::Hand;
+        let mut l = League::new(12, 2, 3).unwrap();
+        let id = l.lineups[0].order[8];
+        let prior = 12.0;
+        let book = &mut l.book.now[Level::Big as usize];
+        book.games = 1;
+        let sample = PLATOON_REGRESS_PA as u32;
+        let hits = BatLine { pa: sample, ab: sample, h: sample, hr: sample, ..Default::default() };
+        book.bat.insert((id, 0), hits);
+        book.bat.insert((0, 0), BatLine { pa: sample * 2, ab: sample * 2, ..Default::default() });
+        book.bat_split.insert((id, 0, SPLIT_PA + PaSplit::VsLeft as u8), hits);
+        let c = book.constants();
+        let projected = book.projected_bat(id, Hand::Left, prior, &c);
+        assert_eq!(book.projected_bat(id, Hand::Right, prior, &c), prior);
+        // At 1,500 PA the grade and this batter's results have equal weight.
+        let card = l.stat_platoon(id);
+        let observed = (card.vs_left.1 - card.league) / c.woba_scale * EvidenceConfig::default().full_pa;
+        assert!((projected - (prior + observed) / 2.0).abs() < 1e-9);
+        let right = l.lineups[0].order;
+        l.rank_with_splits(std::iter::once(0), &ValueModel::first());
+        assert_eq!(l.lineups[0].vs_left[0], id);
+        assert_eq!(l.lineups[0].order, right);
+    }
+
     #[test]
     fn a_seasons_statistics_are_the_leagues_books() {
         let l = played(6, 4, 6, FogConfig::default());

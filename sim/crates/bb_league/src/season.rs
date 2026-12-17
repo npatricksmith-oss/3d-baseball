@@ -592,17 +592,19 @@ impl League {
     /// bullpen from the players at its level, every pitcher with his load this morning.
     fn spec(&self, j: &Job) -> GameSpec {
         let farm = is_farm(j.game_id);
-        let side = |club: TeamId, starter: PlayerId| {
+        let side = |club: TeamId, i: usize| {
+            let starter = j.starters[i];
+            let facing = self.people[&j.starters[1 - i]].player.throws;
             let name = self.teams[club as usize].name();
             let players = self.level_players(club as usize, farm);
             let load = |id: PlayerId| self.arm_load(id, j.day);
             if farm {
-                self.farm.lineups[club as usize].team_spec_full(&format!("{name} farm"), &self.people, starter, &players, &load)
+                self.farm.lineups[club as usize].team_spec_full(&format!("{name} farm"), &self.people, starter, facing, &players, &load)
             } else {
-                self.lineups[club as usize].team_spec_full(&name, &self.people, starter, &players, &load)
+                self.lineups[club as usize].team_spec_full(&name, &self.people, starter, facing, &players, &load)
             }
         };
-        GameSpec { teams: [side(j.away, j.starters[0]), side(j.home, j.starters[1])], game_id: j.game_id }
+        GameSpec { teams: [side(j.away, 0), side(j.home, 1)], game_id: j.game_id }
     }
 
     /// Recreate the game immediately after its day commits, before any further
@@ -1093,6 +1095,46 @@ impl League {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_opposing_starter_sets_each_order() {
+        use bb_observe::Hand::{Left, Right};
+        let mut l = League::new(11, 4, 6).unwrap();
+        let jobs = l.jobs(1, &[(100_001, 1, 0), (150_000, 1, 0)], false);
+        for line in l.lineups.iter_mut().chain(&mut l.farm.lineups) {
+            line.vs_left = line.order;
+            line.vs_left.reverse();
+        }
+        for job in &jobs {
+            for hands in [[Left, Right], [Right, Left]] {
+                for (id, hand) in job.starters.iter().zip(hands) {
+                    l.people.get_mut(id).unwrap().player.throws = hand;
+                }
+                let spec = l.spec(job);
+                spec.check().unwrap();
+                for (i, club) in [job.away, job.home].into_iter().enumerate() {
+                    let lines = if is_farm(job.game_id) { &l.farm.lineups } else { &l.lineups };
+                    let actual = spec.rosters().teams[i].batting_order().map(|p| p.player_id);
+                    assert_eq!(&actual, lines[club as usize].order_against(hands[1 - i]));
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_seeded_league_plays_both_orders_through_the_playoffs() {
+        let mut l = League::new(42, 8, 6).unwrap();
+        let different = l.lineups.iter().filter(|line| line.order != line.vs_left).count();
+        let moved = l.lineups.iter().flat_map(|line| line.order.iter().zip(&line.vs_left)).filter(|(r, l)| r != l).count();
+        assert!(different > 0 && moved >= 2 * different);
+        l.play_out(4).unwrap();
+        assert!(l.season_over());
+        for hand in [bb_observe::Hand::Left, bb_observe::Hand::Right] {
+            assert!(l.games.iter().flat_map(|g| g.starters).any(|id| l.people[&id].player.throws == hand));
+        }
+        let runs: u32 = l.games.iter().flat_map(|g| g.runs).map(u32::from).sum();
+        eprintln!("{different} clubs, {moved} batters move, {runs} runs in {} games", l.games.len());
+    }
 
     /// A starter who pitched yesterday is skipped when the rotation is re-ranked (long test,
     /// 2026-12-15: starters started on back-to-back days after a trade or a re-ranking).

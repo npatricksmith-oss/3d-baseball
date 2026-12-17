@@ -134,9 +134,11 @@ Widget FBbOffice::PlayerList(int TeamId,int Active,bool Left,int Limit)
 	auto Members=Players.FilterByPredicate([=](Obj P) {
 		return Num(P,"team")==TeamId && (Active<0 || Flag(P,"active")==bool(Active));
 	});
-	Members.StableSort([](Obj A,Obj B) {
+	// Only the Moves batting tabs change the order. Trades and the roster use vs right.
+	const bool VsLeft=Screen=="Moves" && View==2;
+	Members.StableSort([VsLeft](Obj A,Obj B) {
 		if (Flag(A,"active")!=Flag(B,"active")) return Flag(A,"active");
-		return BattingOrder(A)<BattingOrder(B);
+		return BattingOrder(A,VsLeft)<BattingOrder(B,VsLeft);
 	});
 	const int Side=Left ? 0 : 1;
 	const int Count=FMath::Max(1,FMath::DivideAndRoundUp(Members.Num(),10));
@@ -155,7 +157,7 @@ Widget FBbOffice::PlayerList(int TeamId,int Active,bool Left,int Limit)
 		auto P=Members[I];
 		const int Id=Num(P,"id");
 		const bool Chosen=(Left ? Give : Get).Contains(Id);
-		const FString Slot=Active<0 && !Flag(P,"active") ? TEXT("Farm") : Str(P,"slot");
+		const FString Slot=Active<0 && !Flag(P,"active") ? TEXT("Farm") : Str(P,VsLeft ? "slotLeft" : "slot");
 		Add(V,Line({{Slot,1.1f,Dim},{Str(P,"name"),3,Chosen ? Mint : White,true},{Str(P,"role"),0.7f},
 			{Val(P,"age"),0.7f},{Money(Num(P,"salary")),1.35f,Gold},{Chosen ? "-" : "+",0.4f,Mint}},
 			I,[this,Id,Left,Limit]{ Select(Id,Left,Limit); },Chosen,37));
@@ -166,7 +168,7 @@ Widget FBbOffice::PlayerList(int TeamId,int Active,bool Left,int Limit)
 void FBbOffice::Moves(Stack V)
 {
 	auto Modes=SNew(SHorizontalBox);
-	const TArray<FString> Names={"Call up","Batting & rotation","Defense"};
+	const TArray<FString> Names={"Call up","vs right","vs left","Defense"};
 	for (int I=0; I<Names.Num(); ++I)
 		Put(Modes,Button(Names[I],[this,I]{ ClearOffer(); View=I; Refresh(); },View==I),0,4);
 	Add(V,Heading(TEXT("Roster moves  /  ")+Abbr(Viewer()),Modes));
@@ -176,7 +178,7 @@ void FBbOffice::Moves(Stack V)
 	else
 	{
 		auto Order=SNew(SVerticalBox);
-		const bool Rotation=View==1;
+		const bool Rotation=View==1 || View==2;
 		Add(Order,BlockTitle(Rotation ? TEXT("PITCHING ROTATION") : TEXT("FIELD POSITIONS"),TEXT("SELECT TWO TO SWAP")));
 		auto Starters=Players.FilterByPredicate([this,Rotation](Obj P){
 			return Num(P,"team")==Viewer() && Flag(P,"active") &&
@@ -209,14 +211,15 @@ void FBbOffice::Moves(Stack V)
 	Put(Row,Button(TEXT("Clear"),[this]{ ClearOffer(); Refresh(); }));
 	auto Apply=Button(View ? TEXT("Swap slots") : TEXT("Confirm move"),[this]{
 		if (!View) Submit(TEXT("swap"),TEXT(",\"up\":")+Int(Get[0])+TEXT(",\"down\":")+Int(Give[0]));
-		else Submit(TEXT("lineup"),TEXT(",\"a\":")+Int(Give[0])+TEXT(",\"b\":")+Int(Give[1])+TEXT(",\"field\":")+(View==2 ? TEXT("true") : TEXT("false")));
+		else Submit(TEXT("lineup"),TEXT(",\"a\":")+Int(Give[0])+TEXT(",\"b\":")+Int(Give[1])+TEXT(",\"field\":")+(View==3 ? TEXT("true") : TEXT("false"))
+			+TEXT(",\"vsLeft\":")+(View==2 ? TEXT("true") : TEXT("false")));
 	},Ready);
 	Apply->SetEnabled(Ready && Writable() && !Finished());
 	Put(Row,Apply,0,8);
 	Add(V,Paint(Height(78,Row),Stripe,FMargin(20,0)),14);
 	Hint=Finished() ? TEXT("Rosters reopen after the offseason.") :
 		View==0 ? TEXT("A move resets both lineups. A player sent down must stay on the farm for ten league days.") :
-		View==1 ? TEXT("Select two active hitters or two pitchers. A bench player takes the starter’s place.") :
+		View!=3 ? TEXT("Swap two hitters in this order. Bench swaps and pitching changes apply to both orders.") :
 		TEXT("Select two starting hitters to exchange positions without changing the batting order.");
 }
 

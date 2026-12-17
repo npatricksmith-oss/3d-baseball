@@ -320,22 +320,25 @@ Measured in an 8-club league after a 24-game season and 12 days of the next (see
 
 **Why so small, and the knob.** The formula above takes the Value weights as right, so the only thing results can teach is the scouts' error. The Value weights are a first guess (league-spec §7.1), so results probably say more than that. `EvidenceConfig::model_sd` [E] is how far a player's results can truly differ from what exact grades promise; it is 0 now. At 3 runs a full season's weight is 9% to 17%, and results would count with the fog off too. It should be set from a measured full season (section 12 item 1), not guessed.
 
-**What does not read statistics yet:** trades and every in-season move (they use the first weights), the draft board (a prospect has no results), the order in which free places are filled from the pool after the cut-down (grades alone), retirement, and the automatic lineup. The asking-price scale itself does not move: prices are by rank, so the sum of all asks is the same (tested).
+**What does not read statistics yet:** trade and roster decisions (they use the first weights), the draft board (a prospect has no results), the order in which free places are filled from the pool after the cut-down (grades alone), retirement, and the choice of starters and DH. The asking-price scale itself does not move: prices are by rank, so the sum of all asks is the same (tested).
 
-### 8.3 Manager decisions (designed; one query built, nothing uses it)
+### 8.3 Manager decisions
 
-The game has no substitutions, bench or bullpen yet (PLAN M6), and the automatic lineup is set once a season from grades. So there is nothing safe to switch on today. The interface for the AI manager and for Nathan's screens:
+**Batting order (built 2026-12-17).** Each hand gets a projection in runs per 650 plate appearances (the regular's season in §8.2). Start with the model's batting runs. Add half the measured opposite-side advantage when the batter faces the other hand and subtract half against his own hand. A switch hitter takes the opposite side against either hand. See [the measurement](metrics-ledger.md#3-the-rows).
+
+For each hand use the batter's plate appearances against that hand at this level. Let `p = PA / (PA + 1500)`. The score is `(1 − p) × starting estimate + 650 × (regressed wOBA − league wOBA) / wOBA scale`. The regressed figure already includes the factor `p`, just like the platoon card. With no sample use the starting estimate alone. Read batting lines even for a pitcher filling in at DH. The automatic orders use the current season when a roster changes and the just-finished season when setting up next year. See [league-spec §3.4](league-spec.md#34-auto-switches-l5).
+
+Other proposed uses of the statistics follow.
 
 | Decision | What it reads | Formula |
 | :--- | :--- | :--- |
-| Platoon, pinch hitter | `League::stat_platoon`: wOBA against left- and right-handers, each pulled toward the league's by `PA / (PA + 1,500)` [S: "The Book" ch. 6 gives about 1,000 PA for a left-handed hitter and 2,200 for a right-handed one; one number here, E] | start or send up the hitter whose counted wOBA against today's pitcher is higher by more than a set margin [E] |
-| Batting order | counted OBP and SLG of the season and the two before (5/4/3) blended with the scouts' reading of the bat by the weight of 8.2 | best OBP first and second, best SLG third to fifth [C] |
+| Pinch hitter | `League::stat_platoon`: wOBA against left- and right-handers, each pulled toward the league's by `PA / (PA + 1,500)` [S: "The Book" ch. 6 gives about 1,000 PA for a left-handed hitter and 2,200 for a right-handed one; one number here, E] | start or send up the hitter whose counted wOBA against today's pitcher is higher by more than a set margin [E] |
 | Pulling a starter | his pitches in the game, his results the third time through the order, his swing-and-miss rate in his last 20 pitches against his own season rate | pull when two of three pass their limits [E]; needs fatigue (M6) |
 | Bullpen roles | counted FIP and strikeout rate against each side | best reliever to the highest-leverage innings; leverage from the run expectancy table of section 4 |
 | Steal sign | the runner's stolen bases and caught stealing; the catcher's caught-stealing rate; the break-even rate from the league's run values, `-runCS / (runSB - runCS)` | send when the counted success rate is above break-even |
 | Intentional walk, infield in | the run expectancy table | by expected runs |
 
-Each is read through the fog in the same way as 8.2: the manager blends the counted statistic with his own scouts' reading by `unknown / (unknown + noise)`.
+The proposal for these other decisions follows the fog rule of 8.2: the manager blends the counted statistic with his own scouts' reading by `unknown / (unknown + noise)`.
 
 ### 8.4 Awards and the yearly Value refit (designed)
 

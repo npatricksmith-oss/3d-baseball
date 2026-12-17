@@ -630,7 +630,7 @@ mod tests {
     #[test]
     fn fielding_lines_come_from_a_game_log() {
         let l = League::new(6, 2, 3).unwrap();
-        let spec = bb_game::spec::GameSpec { teams: [0usize, 1].map(|t| l.lineups[t].team_spec(&l.teams[t].name(), &l.people, l.lineups[t].starter(0))), game_id: 0 };
+        let spec = bb_game::spec::GameSpec { teams: [0usize, 1].map(|t| l.lineups[t].team_spec(&l.teams[t].name(), &l.people, l.lineups[t].starter(0), l.people[&l.lineups[1 - t].starter(0)].player.throws)), game_id: 0 };
         let r = bb_game::spec::simulate_spec(11, &spec).expect("a legal side");
         let lines = fielding_from_log(&r.log).unwrap();
         assert_eq!(lines.len(), 18);

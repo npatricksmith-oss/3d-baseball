@@ -54,8 +54,8 @@ fn stats(s: &Stats, id: u32, mut lines: Value) -> Value {
     lines
 }
 
-fn lineup_slot(line: &Lineup, id: u32) -> String {
-    if let Some(i) = line.order.iter().position(|&p| p == id) {
+fn lineup_slot(line: &Lineup, id: u32, hand: bb_observe::Hand) -> String {
+    if let Some(i) = line.order_against(hand).iter().position(|&p| p == id) {
         let pos = line
             .field
             .iter()
@@ -77,7 +77,7 @@ fn players(l: &League, viewer: TeamId, books: &[Option<league_stats::PeriodBook<
         for &id in ids {
             let p = lens.player(id);
             let active = !fa && l.active[i].contains(&id);
-            let slot = if fa {
+            let slot = |hand| if fa {
                 "FA".into()
             } else {
                 lineup_slot(
@@ -87,6 +87,7 @@ fn players(l: &League, viewer: TeamId, books: &[Option<league_stats::PeriodBook<
                         &l.farm.lineups[i]
                     },
                     id,
+                    hand,
                 )
             };
             let grades: Vec<_> = Attr::ALL.into_iter().filter(|a|a.applies(p.role)).map(|a| {
@@ -100,7 +101,8 @@ fn players(l: &League, viewer: TeamId, books: &[Option<league_stats::PeriodBook<
                 &format!("{:?}", p.throws)[..1]
             );
             result.push(json!({
-                "id":id,"team":if fa {-1} else {i as i32},"active":active,"slot":slot,
+                "id":id,"team":if fa {-1} else {i as i32},"active":active,"slot":slot(bb_observe::Hand::Right),
+                "slotLeft":slot(bb_observe::Hand::Left),
                 "name":p.full_name(),"role":p.role.code(),"pitcher":p.role.is_pitcher(),"age":p.age(l.season),
                 "hands":hands,"traits":p.traits.names().join(", "),
                 "grades":grades,"salary":deal.map_or(0,|c|c.salary),"first":deal.map_or(0,|c|c.first),

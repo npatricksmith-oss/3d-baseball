@@ -792,7 +792,7 @@ impl League {
 
     fn turn(&mut self, cfg: &OffConfig) -> Result<OffseasonReport, OffError> {
         // The winter's Value model reads the season's statistics (stats-engine-spec §8.2).
-        let model = self.close_stat_season();
+        let model = self.stat_model();
         let summary = self.summary();
         let shares = self.shares(cfg);
         let order = self.draft_order();
@@ -832,6 +832,9 @@ impl League {
         }
         let farm_sides = farm_lineups(&self.people, &self.clubs, &self.active, &model).map_err(|club| OffError::NoLineup { club, farm: true })?;
         self.farm = Farm::new(&self.seeds, self.season, self.schedule.days, farm_sides)?;
+        // Read last year's splits before the closed books discard them.
+        self.rank_with_splits(0..self.clubs.len(), &model);
+        self.book.close_season(self.season - 1);
         self.return_day.clear();
         self.pool_since.clear();
         let teams = self.teams.len();
