@@ -270,7 +270,10 @@ pub struct Game {
     /// choice and his `RunnerIn`.
     pub(crate) runner_speed: RunnerSpeeds,
     pub(crate) advance: bb_agents::running::AdvanceParams,
+    /// Consecutive looks before this pitch, for lead adjustments and keyed noise.
     pub(crate) checks: u32,
+    /// Throws over since the last advance or start of this plate appearance.
+    pub(crate) disengagements: u8,
     pub(crate) play: u32,
     pub(crate) prev: Option<PitchType>,
     pub(crate) last_v: Option<f64>,
@@ -362,6 +365,7 @@ impl Game {
             runner_speed: RunnerSpeeds::Of(runner_speed_mps),
             advance: Default::default(),
             checks: 0,
+            disengagements: 0,
             play: 0,
             prev: None,
             last_v: None,

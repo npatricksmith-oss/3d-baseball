@@ -290,11 +290,27 @@ pub struct StealParams {
     /// about 2.5 ft, which 0.09 s gives (with the delivery spread and the pitches' own
     /// flight times; note `docs/calibration/2026-12-13-runner-jump.md`).
     pub jump_sigma_s: f64,
+    /// How much of his read time he can save by anticipating the lift [E].
+    pub anticipation_s: f64,
+    /// Caution saved for a known route and per spread of aggression [E].
+    pub fixed_route_z: f64,
+    pub aggression_z: f64,
+    /// Extra time in hand he wants on a neutral or hitter's count [E].
+    pub neutral_s: f64,
+    pub protect_hitter_s: f64,
+    /// Credit for a forced walk or avoiding the double play on 3–2 [E].
+    pub full_count_credit_s: f64,
 }
 
 impl Default for StealParams {
     fn default() -> Self {
-        Self { pitch_flight_s: 0.43, exchange_s: 0.64, throw_flight_s: 1.27, arm_mph: 79.7, arm_misread_mph: 2.5, tag_s: 0.42, slide_s: 0.10, on_bag_m: 0.3, delivery_sigma_s: 0.025, jump_sigma_s: 0.09 }
+        Self {
+            pitch_flight_s: 0.43, exchange_s: 0.64, throw_flight_s: 1.27,
+            arm_mph: 79.7, arm_misread_mph: 2.5, tag_s: 0.42, slide_s: 0.10, on_bag_m: 0.3,
+            delivery_sigma_s: 0.025, jump_sigma_s: 0.09, anticipation_s: 0.11,
+            fixed_route_z: 0.55, aggression_z: 0.15,
+            neutral_s: 0.10, protect_hitter_s: 0.16, full_count_credit_s: 0.075,
+        }
     }
 }
 
@@ -302,6 +318,38 @@ impl Default for StealParams {
 const BASE_PATH_M: f64 = 27.432;
 
 impl StealParams {
+    pub fn caution(&self, advance: AdvanceParams, aggression: f64) -> AdvanceParams {
+        AdvanceParams {
+            caution_z: advance.caution_z - self.fixed_route_z - self.aggression_z * aggression,
+            ..advance
+        }
+    }
+
+    pub fn count_cost_s(&self, count: bb_observe::Count, first_alone: bool) -> f64 {
+        match (count.balls, count.strikes) {
+            (3, 2) if first_alone => -self.full_count_credit_s,
+            (2.., 0) => self.protect_hitter_s,
+            (balls, strikes) if strikes > balls => 0.0,
+            _ => self.neutral_s,
+        }
+    }
+
+    /// Time between commitment and the runner's intended first step.
+    pub fn read_delay_s(&self, jump_read_s: f64) -> f64 {
+        (jump_read_s - self.anticipation_s).max(0.0)
+    }
+
+    /// Estimate the tag window from the first step. Third is a side of
+    /// the diamond, second a diagonal. Neither throw has happened yet.
+    pub fn window_s(&self, battery: bb_observe::BatteryRead, from: u8, jump_read_s: f64) -> f64 {
+        let read = Self {
+            exchange_s: battery.exchange_s,
+            throw_flight_s: self.throw_flight_s * if from == 2 { core::f64::consts::FRAC_1_SQRT_2 } else { 1.0 },
+            ..*self
+        };
+        read.ball_s(self.read_delay_s(jump_read_s) - battery.delivery_s, battery.arm_mph - self.arm_mph)
+    }
+
     /// His time from his first step to his foot on second, s: from his primary lead `lead_m`
     /// off first, his ordinary start (`ShuffleParams::go_at`, top speed `v_max`, time constant
     /// `tau`), and his slide. He knows his own legs.
@@ -696,9 +744,19 @@ mod lead_tests {
         assert!((from_second(0.43) - 54.67).abs() < 1.0, "{:.2} ft at the plate", from_second(0.43));
     }
 
-    // Going, he starts with the pitcher's first move and runs as his legs do from rest: by
-    // contact on a typical pitch he is well past where the shuffle would have him, and moving at
-    // a run.
+    #[test]
+    fn reading_the_lift_costs_time_in_the_decision_even_before_execution() {
+        let sp = StealParams::default();
+        let battery = bb_observe::BatteryRead { delivery_s: 1.1, exchange_s: sp.exchange_s, arm_mph: sp.arm_mph };
+        assert_eq!(sp.read_delay_s(0.08), 0.0);
+        let window = |read| sp.window_s(battery, 1, read);
+        assert!((window(0.15) - window(0.25) - 0.10).abs() < 1e-9);
+        let adv = sp.caution(AdvanceParams::default(), 0.0);
+        let values = steal_values(1, 0);
+        let goes = |read| adv.goes(window(read) - sp.run_s(3.7, 8.5, LEAGUE_TAU_S), &values);
+        assert!(goes(0.12) && !goes(0.25));
+    }
+
     #[test]
     fn a_steal_is_judged_against_the_run_tables_break_even() {
         // Break-even for a steal of second with first alone: about 72% at none out.

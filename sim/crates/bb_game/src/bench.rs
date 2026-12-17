@@ -462,10 +462,18 @@ impl Game {
         let w = staff.work.last_mut().expect("a pitcher");
         for ev in events {
             match ev {
+                // Count in order. On a throw out of play the award resets
+                // the count immediately, even with the same batter up.
+                Event::Pickoff { .. } => self.disengagements += 1,
+                Event::RunnerAdvanced { .. } => self.disengagements = 0,
                 Event::RunnerOut { .. } => w.outs += 1,
                 Event::RunScored { .. } => w.runs += 1,
-                Event::PlateAppearanceEnded { .. } => w.batters += 1,
+                Event::PlateAppearanceEnded { .. } => {
+                    self.disengagements = 0;
+                    w.batters += 1;
+                }
                 Event::HalfInningEnded { .. } => {
+                    self.disengagements = 0;
                     staff.arm.effort = (staff.arm.effort - R_INNING * staff.arm.stamina).max(0.0)
                 }
                 _ => {}

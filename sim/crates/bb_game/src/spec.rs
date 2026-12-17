@@ -194,6 +194,7 @@ impl Game {
             runner_speed: RunnerSpeeds::Table(speeds),
             advance: Default::default(),
             checks: 0,
+            disengagements: 0,
             play: 0,
             prev: None,
             last_v: None,

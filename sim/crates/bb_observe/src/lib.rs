@@ -129,6 +129,14 @@ pub fn spin_signature(magnus_dir_x: f64, magnus_dir_z: f64, efficiency: f64, rat
     [magnus_dir_x * efficiency, magnus_dir_z * efficiency, rate_rpm / 2500.0]
 }
 
+/// A runner's scouting read before commitment, independent of this pitch's execution.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct BatteryRead {
+    pub delivery_s: f64,
+    pub exchange_s: f64,
+    pub arm_mph: f64,
+}
+
 /// Ball-strike count.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct Count {
