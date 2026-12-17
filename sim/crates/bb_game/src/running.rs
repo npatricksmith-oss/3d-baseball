@@ -1,0 +1,685 @@
+//! Set and delivery, through the runners' first steps. Times relative to pitch release.
+//! Rules source: docs/research/obr-2026-steals-pickoffs-extracts.md.
+use crate::{
+    game::Game,
+    live,
+    play::{base_pos, home_positions_for, run_time},
+    steal,
+};
+use bb_agents::running::{self as run, LeadSize, OnThePitch, ShuffleParams, StealParams};
+use bb_math::{KeyedRng, Purpose, RngKey, Vec3};
+
+pub const STRETCH_S: f64 = 1.10;
+pub const LEAD_PACE: f64 = 2.1;
+pub const WINDUP_S: f64 = 1.65;
+
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Delivery {
+    /// Full stop after the stretch (OBR 5.07(a)(2)). None for the windup.
+    pub set: Option<f64>,
+    /// First motion committing the pitcher to the plate.
+    pub commit: f64,
+    pub hold_first: bool,
+    pub runners: [Option<u16>; 3],
+}
+
+pub(crate) struct Plan {
+    pub delivery: Delivery,
+    pub leads: [LeadSize; 4],
+    pub going: [OnThePitch; 4],
+    pub starts: [f64; 4],
+    pub shuffle: ShuffleParams,
+    pub indifferent: bool,
+    pub lean: [f64; 4],
+    pub lead_start: [f64; 4],
+}
+
+pub(crate) fn noise(seed: u64, play: u32, id: u16, purpose: Purpose, sub: u32) -> f64 {
+    KeyedRng::new(RngKey {
+        game_seed: seed,
+        play_index: play,
+        agent_id: id,
+        purpose,
+        sub_index: sub,
+    })
+    .truncated_normal(bb_agents::motor::TRUNC_SIGMA)
+}
+pub(crate) fn fid(side: usize, pos: usize) -> u16 {
+    ((side as u16) << 8) | 0x80 | (pos as u16 + 1)
+}
+
+impl Game {
+    pub(crate) fn plan(&self) -> Plan {
+        let st = &self.st;
+        let side = st.half.batting();
+        let field = 1 - side;
+        let pitcher = fid(field, 0);
+        let staff = &self.staffs[field];
+        let arm = &staff.members[staff.arm.member].spec;
+        let bats = self.mus[self.mu_ix[side][st.next_up[side]]].batter.bats;
+        let score = st.score();
+        let margin = score[side] as i32 - score[field] as i32;
+        let mask = st.bases.iter().enumerate().fold(0, |m, (i, b)| m | ((b.is_some() as u8) << i));
+        // Defensive policy [C], rules-spec §10.4: no hold, throw or cover.
+        let indifferent = margin <= -3 && st.inning >= 9 && mask == 1 && self.checks == 0;
+        let mut sh = self.runner_start.shuffle;
+        let sp = StealParams::default();
+        // Against a known speed threat shorten the leg lift toward a slide
+        // step [E]. A runner expects the pitcher's usual move, and sees
+        // the actual lift only after deciding whether to go.
+        let fastest = st.bases[..2]
+            .iter()
+            .flatten()
+            .map(|&id| self.runner_speed.speed(id))
+            .fold(0.0, f64::max);
+        let quick = (0.20 * (fastest - run::LEAGUE_TOP_SPEED_MPS)).clamp(0.0, 0.15);
+        let stretch = arm.delivery_s - quick;
+        let mut starts = live::steal_starts(st, self.seed, self.play);
+        let commit = if mask == 0 {
+            -WINDUP_S
+        } else {
+            (starts[0] + STRETCH_S - stretch).clamp(-1.45, -0.65)
+        };
+        // The shuffle waits for a readable leg lift. A runner going all
+        // out keys on the very first motion. Neither can precede commitment.
+        sh.commit_s = (-commit - 0.26).max(0.25);
+        let hold = (3.1 + 0.38 * noise(self.seed, self.play, pitcher, Purpose::AgentPolicy, 10 + self.checks)).max(2.6);
+        let delivery = Delivery {
+            runners: st.bases,
+            set: (mask != 0).then_some(commit - hold),
+            commit,
+            hold_first: mask & 1 != 0 && !indifferent,
+        };
+        let mut leads = [LeadSize::Normal; 4];
+        let mut going = [OnThePitch::Shuffle; 4];
+        let mut lean = [0.0; 4];
+        let mut margins = [f64::NEG_INFINITY; 4];
+        let home = home_positions_for(bats, delivery.hold_first, mask & 2 != 0, st.outs);
+        let catcher = self.res.weather.fielder(self.fattrs[field][1]);
+        let cover = steal::second_base_cover(bats);
+        let mut delay = false;
+        for (i, r) in st.bases.iter().enumerate() {
+            let Some(id) = *r else { continue };
+            let k = i + 1;
+            let base = k as u8;
+            let speed = self.runner_speed.speed(id);
+            let tau = self.runner_speed.tau(id) * self.res.weather.start_factor();
+            let player = self.rosters.player(id).and_then(|p| self.staffs[side].member(p.player_id));
+            let jump = player.map_or(0.15, |j| self.staffs[side].members[j].spec.jump_read_s);
+            let aggression = noise(self.seed, 0, id, Purpose::RosterAbilities, 21);
+            let belief = (STRETCH_S - stretch) / 0.08 + self.checks as f64 * 2.5;
+            let situation = run::LeadSituation {
+                base,
+                outs: st.outs,
+                held: k == 1 && delivery.hold_first,
+                inning: st.inning,
+                margin,
+                runners_ahead: st.bases[k..].iter().flatten().count() as u8,
+                speed_mps: speed,
+                pickoff_belief: belief,
+            };
+            leads[k] = self
+                .runner_start
+                .sizes
+                .map_or_else(|| run::lead_with_intent(&situation, aggression), |s| s[k]);
+            // Final step's residual outward velocity [E]. A runner leaning
+            // toward the next bag must brake it away on a throw behind him.
+            lean[k] =
+                (0.12 * aggression + 0.24 * noise(self.seed, self.play, id, Purpose::RunnerPerception, 100 + self.checks)).max(0.0);
+            starts[k] = commit + ((starts[k] - starts[0]) * jump / 0.15).max(0.0);
+            if run::on_the_pitch(st.outs, st.balls, st.strikes, st.bases[..k].iter().all(Option::is_some)) == OnThePitch::Go {
+                going[k] = OnThePitch::Go;
+                continue;
+            }
+            if k == 3 || mask & 4 != 0 || (k == 2 && st.outs == 2) {
+                continue;
+            }
+            let lead = run::primary_lead_m(base, leads[k]);
+            let arm_error = live::steal_arm_misread(st, self.seed, id) + bb_math::units::mps_to_mph(catcher.arm) - sp.arm_mph;
+            let read = StealParams {
+                exchange_s: sp.exchange_s * catcher.transfer / bb_agents::throwing::INFIELD_SET_TRANSFER_50_S,
+                throw_flight_s: sp.throw_flight_s * if k == 2 { 0.69 } else { 1.0 },
+                ..sp
+            };
+            // Estimate from his usual delivery, never this pitch's actual
+            // timing, pitch type, location, or the catcher's execution.
+            // The runner estimates the window from the pitcher's rhythm.
+            // This look carries timing uncertainty, independent of execution.
+            let timing = sp.jump_sigma_s * jump / 0.15 * noise(self.seed, self.play, id, Purpose::RunnerPerception, 401);
+            let expected = read.margin_s(-arm.delivery_s, lead, speed, tau, arm_error) + timing;
+            // Unlike a live-ball read, the distance and throw target are
+            // known before the pitch. No extra cushion for a changing route.
+            let caution = self.advance.caution_z - 0.55 - 0.15 * aggression;
+            let adv = run::AdvanceParams {
+                caution_z: caution,
+                ..self.advance
+            };
+            let full = st.balls == 3 && st.strikes == 2;
+            // On 3-2 a walk forces him and contact may avoid a double play.
+            // Protect a hitter ahead in the count and prefer breaking counts.
+            let cost = if full && mask == 1 {
+                -0.075
+            } else if st.balls >= 2 && st.strikes == 0 {
+                0.16
+            } else if st.strikes > st.balls {
+                0.0
+            } else {
+                0.10
+            };
+            let hold = run::run_expectancy(mask, st.outs);
+            let double = mask == 3 && k == 2 && margins[1] > 0.0;
+            let safe = run::run_expectancy(if double { 6 } else { (mask & !(1 << i)) | (1 << k) }, st.outs);
+            let out = run::run_expectancy(if double { 2 } else { mask & !(1 << i) }, st.outs + 1);
+            let values = run::AdvanceValues { hold, safe, out }.weighted(run::run_weight(st.inning, margin));
+            margins[k] = expected;
+            if k == 1 && mask == 3 {
+                continue;
+            }
+            if adv.goes(expected - cost, &values) {
+                going[k] = OnThePitch::Go;
+            }
+            if k == 1 && mask == 1 && !full {
+                let f = self.fattrs[field][cover];
+                let cover_time = run_time((home[cover] - base_pos(2)).norm(), f.speed, f.tau_a);
+                // Wait through the shuffle if nobody is holding him, or
+                // the infielder cannot beat a late break even on a clean throw.
+                delay = indifferent
+                    || (going[k] == OnThePitch::Shuffle
+                        && adv.goes(
+                            cover_time + f.reaction + sp.tag_s - read.run_s(lead + sh.at(sh.hop_s).0, speed, tau),
+                            &values,
+                        ));
+            }
+        }
+        if delay {
+            going[1] = OnThePitch::Go;
+            starts[1] = sh.hop_s;
+        }
+        // A trailing runner goes only with the lead runner, when he can
+        // also survive a throw to second.
+        if mask == 3 && going[2] == OnThePitch::Go && margins[1] > 0.0 {
+            going[1] = OnThePitch::Go;
+        }
+        let lead_start = [delivery.set.unwrap_or(commit) + 0.12; 4];
+        Plan {
+            delivery,
+            leads,
+            going,
+            starts,
+            shuffle: sh,
+            indifferent,
+            lean,
+            lead_start,
+        }
+    }
+}
+
+// A runner contest carried in addition to the normal pitch events.
+// A throw from the mound occupies its own record and has no PitchReleased.
+#[derive(Clone, Debug, Default)]
+pub struct Contest {
+    pub runner: u16,
+    pub base: u8,
+    pub thrower: u16,
+    pub cover: u16,
+    pub t_start: f64,
+    pub jump_s: f64,
+    pub transfer_s: f64,
+    pub t_release: f64,
+    pub t_touch: f64,
+    pub t_tag: f64,
+    pub out_of_play: bool,
+    pub good_throw_out: bool,
+    pub choice: bool,
+    pub pickoff: bool,
+    pub wild: bool,
+    pub ball: Vec<(f64, Vec3)>,
+}
+
+impl Contest {
+    /// OBR 9.07(b), 9.12(a)(5,6),(b),(d)(1,2). A wild steal throw
+    /// costs an error only with extra advancement. The only extra
+    /// advance generated here is an award on a dead ball.
+    pub fn throwing_error(&self) -> bool {
+        self.out_of_play || (self.pickoff && self.wild && self.good_throw_out)
+    }
+}
+
+#[derive(Clone, Debug)]
+pub struct Pickoff {
+    pub before_pitch: u32,
+    pub batter: u16,
+    pub contest: Contest,
+    pub viz: crate::game::PlayViz,
+    pub out: bool,
+}
+
+pub enum Action {
+    Pitch(crate::game::PitchStep),
+    ThrowOver(Pickoff),
+}
+
+// Pitcher's estimate [E], in metres. A moving runner continues through the
+// read and must brake before reversing. The middle infielder's approach
+// gives the runner on second more warning.
+fn exposure(base: u8, lead: f64, velocity: f64, early: bool) -> f64 {
+    let alert = match base {
+        1 => 4.34,
+        2 => 5.55,
+        _ => 3.48,
+    };
+    lead + velocity.max(0.0) * 0.55 + if early { 1.4 } else { 0.0 } - alert
+}
+
+/// Holding the runner happens before the pitch. After commitment he
+/// releases to the existing batted-ball alignment.
+pub fn hold_spot() -> Vec3 {
+    base_pos(1) + Vec3::new(-0.4, 0.0, 0.0)
+}
+
+impl Game {
+    pub(crate) fn check_runner(&mut self, plan: &Plan) -> Option<Pickoff> {
+        let set = plan.delivery.set?;
+        if plan.indifferent {
+            return None;
+        }
+        let side = self.st.half.batting();
+        let field = 1 - side;
+        let pitcher = fid(field, 0);
+        let weather = self.res.weather;
+        let pa = weather.fielder(self.fattrs[field][0]);
+        let mut best = 0.0;
+        let mut target = None;
+        for (i, r) in self.st.bases.iter().enumerate() {
+            let Some(id) = *r else { continue };
+            let base = (i + 1) as u8;
+            let lead = run::primary_lead_m(base, plan.leads[i + 1]);
+            let early = plan.lead_start[i + 1] < set;
+            // Someone already leaving during the stretch is moving at
+            // lead-taking pace when the pitcher turns, before settling.
+            let lean = if early { LEAD_PACE } else { plan.lean[i + 1] };
+            let seen = lead
+                + 0.20
+                    * noise(
+                        self.seed,
+                        self.play,
+                        pitcher,
+                        Purpose::FielderPerception,
+                        200 + 4 * self.checks + i as u32,
+                    );
+            let flight = (base_pos(base) - Vec3::new(0.0, 18.288, 0.0)).norm() / pa.arm;
+            let move_s = 0.57 * pa.transfer / bb_agents::throwing::INFIELD_SET_TRANSFER_50_S;
+            let risk = exposure(base, seen, lean, early) + (1.11 - move_s - flight) * 4.0;
+            if risk > best {
+                best = risk;
+                target = Some((base, id, lead, lean));
+            }
+        }
+        let (base, id, lead, lean) = target?;
+        let bag = base_pos(base);
+        let bats = self.mus[self.mu_ix[side][self.st.next_up[side]]].batter.bats;
+        let mut home = home_positions_for(bats, plan.delivery.hold_first, self.st.bases[1].is_some(), self.st.outs);
+        if plan.delivery.hold_first {
+            home[2] = hold_spot();
+        }
+        let pos = match base {
+            1 => 2,
+            2 => {
+                if (home[3] - bag).norm() < (home[5] - bag).norm() {
+                    3
+                } else {
+                    5
+                }
+            }
+            _ => 4,
+        };
+        let cover = fid(field, pos);
+        let ca = weather.fielder(self.fattrs[field][pos]);
+        let mut env = weather.flight();
+        env.wind = weather.wind_for_play(self.seed, self.play);
+        let mut rng = KeyedRng::new(RngKey {
+            game_seed: self.seed,
+            play_index: self.play,
+            agent_id: pitcher,
+            purpose: Purpose::ThrowExecution,
+            sub_index: 300 + self.checks,
+        });
+        // OBR 5.07(d), 6.02(a)(3): step directly to the occupied bag
+        // before releasing. Clock zero is the start of the step.
+        let plant = home[0] + (bag - home[0]).normalized() * 0.65;
+        let transfer = pa.transfer / bb_agents::throwing::INFIELD_SET_TRANSFER_50_S;
+        let release = (0.57 * transfer + 0.025 * rng.truncated_normal(bb_agents::motor::TRUNC_SIGMA)).max(0.4);
+        let run = run_time((bag - home[pos]).norm(), ca.speed, ca.tau_a);
+        let go = (release + 0.42 - run).min(0.0);
+        let tr = steal::tag_throw(
+            &env,
+            &self.field,
+            plant,
+            pa,
+            bag,
+            base_pos(base + 1),
+            home[pos],
+            ca,
+            go,
+            release,
+            &mut rng,
+        );
+        let speed = self.runner_speed.speed(id);
+        let tau = self.runner_speed.tau(id) * weather.start_factor();
+        let brake = live::runner_brake(&self.field);
+        // A creeping cover is an earlier warning than a holder already there.
+        let react = (0.17 - (-go * 0.12).clamp(0.0, 0.09)
+            + 0.045 * noise(self.seed, self.play, id, Purpose::RunnerPerception, 300 + self.checks))
+        .max(0.08);
+        let path = |rem| live::runner_path_pos(base, 27.432 * base as f64 + rem);
+        let mut track = vec![(0.0, path(lead)), (react, path(lead + lean * react))];
+        let (mut rem, mut v, mut glide, mut t) = (lead + lean * react, -lean, None, react);
+        let mut leave = None;
+        loop {
+            let (dist, speed, g, touched) = live::dive_tick(rem, v, glide, speed, tau, brake);
+            if glide.is_none() && g.is_some() {
+                leave = Some((t, path(rem - live::DIVE_REACH_M)));
+            }
+            (rem, v, glide) = (dist, speed, g);
+            t += live::DT;
+            track.push((t, path(rem)));
+            if touched {
+                break;
+            }
+        }
+        let batter = self.st.batter;
+        let tag = tr.t_tag.max(t - ca.throw_choice.tag_reach_m / glide.unwrap_or(speed));
+        let mut ev = bb_rules::pickoff(&mut self.st, id, base, t, tag.is_finite().then_some(tag));
+        if tr.out_of_play {
+            ev.extend(bb_rules::running_overthrow(&mut self.st));
+        }
+        let out = matches!(ev.first(), Some(bb_rules::Event::Pickoff { out: true, .. }));
+        let wild = !tr.t_tag.is_finite();
+        let contest = Contest {
+            runner: id,
+            base,
+            thrower: pitcher,
+            cover,
+            t_start: 0.0,
+            t_release: release,
+            t_touch: t,
+            t_tag: tag,
+            pickoff: true,
+            wild,
+            out_of_play: tr.out_of_play,
+            good_throw_out: tr.clean_tag < t,
+            ball: tr.ball,
+            ..Default::default()
+        };
+        let mut viz = crate::game::PlayViz {
+            play: self.play,
+            delivery: Delivery {
+                set: Some(set - plan.delivery.commit),
+                commit: 0.0,
+                ..plan.delivery
+            },
+            ..Default::default()
+        };
+        if self.record {
+            for (i, r) in plan.delivery.runners.iter().enumerate() {
+                if let Some(a) = r {
+                    viz.standing.push((
+                        *a,
+                        live::runner_path_pos((i + 1) as u8, live::primary_s((i + 1) as u8, plan.leads[i + 1])),
+                    ));
+                }
+            }
+            let pivot = self.mus[self.mu_ix[side][self.st.next_up[side]]]
+                .template
+                .pivot(&self.mus[self.mu_ix[side][self.st.next_up[side]]].batter);
+            viz.standing.push((batter, Vec3::new(pivot.x, pivot.y, 0.0)));
+            viz.standing.extend((0..9).map(|i| (fid(field, i), home[i])));
+            viz.actors.push((cover, tr.cover_track));
+            viz.actors.push((pitcher, vec![(0.0, home[0]), (0.32, plant), (release, plant)]));
+            // The dive ends at the tag on an out. Keep the unimpeded
+            // arrival time in the contest for review of the margin.
+            let end = tag.min(t);
+            let hand = if out {
+                path(((t - tag) * glide.unwrap_or(speed)).max(0.01))
+            } else {
+                bag
+            };
+            track.retain(|(at, _)| *at < end);
+            track.push((end, hand));
+            viz.actors.push((id, track));
+            if let Some((t_leave, hand_leave)) = leave {
+                viz.runner_dives.push(live::RunnerDive {
+                    agent: id,
+                    base,
+                    t_leave,
+                    hand_leave,
+                    t_end: end,
+                    hand_end: hand,
+                    touched: !out,
+                    t_up: end + live::DIVE_BACK_UP_S,
+                });
+            }
+        }
+        self.pending_rules.extend(ev.iter().cloned());
+        self.log.extend(ev);
+        let events = std::mem::take(&mut self.pending_rules);
+        self.credit_events(field, &events);
+        let pick = Pickoff {
+            before_pitch: self.play,
+            batter,
+            contest,
+            viz,
+            out,
+        };
+        crate::eventlog::write_action(
+            &mut self.writer,
+            self.play + self.res.pickoffs.len() as u32,
+            self.play,
+            pitcher,
+            None,
+            &events,
+            None,
+            std::slice::from_ref(&pick.contest),
+        );
+        self.res.pickoffs.push(pick.clone());
+        self.checks = if out { 0 } else { self.checks + 1 };
+        Some(pick)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use bb_schema::tl::{MarkerKind, PlayTimeline};
+
+    #[test]
+    fn wild_steal_throw_without_an_extra_base_is_no_error() {
+        let c = Contest {
+            wild: true,
+            good_throw_out: true,
+            ..Default::default()
+        };
+        assert!(!c.throwing_error());
+    }
+
+    #[test]
+    fn wild_pickoff_is_an_error_only_if_it_costs_an_out_or_base() {
+        let mut c = Contest {
+            pickoff: true,
+            wild: true,
+            ..Default::default()
+        };
+        assert!(!c.throwing_error());
+        c.good_throw_out = true;
+        assert!(c.throwing_error());
+        c.good_throw_out = false;
+        c.out_of_play = true;
+        assert!(c.throwing_error());
+    }
+
+    #[test]
+    fn one_error_for_a_wild_throw_even_when_both_runners_gain_extra_bases() {
+        use bb_rules::{AdvanceCause, Event};
+        let mut g = on_first();
+        let mut contests = vec![];
+        for (runner, from) in [(3, 2), (2, 1)] {
+            let mut c = Contest {
+                runner,
+                base: from + 1,
+                t_touch: 2.5,
+                t_tag: f64::INFINITY,
+                ..Default::default()
+            };
+            if from == 2 {
+                c.thrower = 0x182;
+                c.cover = 0x185;
+                c.ball = vec![(0.9, base_pos(4)), (1.8, base_pos(3))];
+                c.wild = true;
+                c.out_of_play = true;
+            }
+            contests.push(c);
+            g.pending_rules.push(Event::RunnerAdvanced {
+                runner,
+                from,
+                to: from + 1,
+                cause: AdvanceCause::Steal,
+            });
+            g.pending_rules.push(Event::RunnerAdvanced {
+                runner,
+                from: from + 1,
+                to: from + 2,
+                cause: AdvanceCause::Error,
+            });
+        }
+        crate::eventlog::write_action(&mut g.writer, 0, 0, 0x181, None, &g.pending_rules, None, &contests);
+        let bytes = g.log_through(1);
+        let b = bb_stats::box_score(&bytes).unwrap();
+        assert_eq!((b.teams[0].sb, b.teams[0].cs, b.teams[1].errors), (2, 0, 1));
+        let book = bb_stats::game::game_book(&bytes).unwrap();
+        assert_eq!(book.sides[1].fielders.iter().map(|f| f.line.errors).sum::<u32>(), 1);
+    }
+
+    fn on_first() -> Game {
+        let mut g = Game::new(5, true);
+        g.st.bases[0] = Some(g.st.lineup[0][1]);
+        g
+    }
+
+    #[test]
+    fn set_lead_commit_read_in_order() {
+        let mut g = on_first();
+        let mut p = g.plan();
+        let set = p.delivery.set.unwrap();
+        assert!(p.delivery.hold_first && set < p.lead_start[1]);
+        assert!(p.lead_start[1] + run::primary_lead_m(1, p.leads[1]) / LEAD_PACE < p.delivery.commit);
+        assert!(p.starts[1] >= p.delivery.commit);
+        assert!(p.delivery.commit > -WINDUP_S);
+        p.leads[1] = LeadSize::Normal;
+        p.lean[1] = 0.0;
+        assert!(g.check_runner(&p).is_none());
+        g.st.bases = [None; 3];
+        assert_eq!(g.plan().delivery.set, None);
+        assert_eq!(g.plan().delivery.commit, -WINDUP_S);
+    }
+
+    #[test]
+    fn early_departure_costs_time_to_brake_and_dive_back() {
+        let mut g = on_first();
+        let mut p = g.plan();
+        p.leads[1] = LeadSize::Big;
+        p.lead_start[1] = p.delivery.set.unwrap() - 0.1;
+        let pick = g.check_runner(&p).unwrap();
+        assert!(pick.out && pick.contest.t_tag < pick.contest.t_touch);
+        assert_eq!(g.play, 0);
+        let bytes = crate::timeline::encode_pickoff(&pick, &g.st);
+        let clip = flatbuffers::root::<PlayTimeline>(&bytes).unwrap();
+        let marks = clip.markers().unwrap();
+        for k in [
+            MarkerKind::DeliveryStart,
+            MarkerKind::FirstStep,
+            MarkerKind::Dive,
+            MarkerKind::ThrowRelease,
+            MarkerKind::Catch,
+            MarkerKind::Tag,
+        ] {
+            assert!(marks.iter().any(|m| m.kind() == k), "{k:?}");
+        }
+        let log = g.log_through(u32::MAX);
+        let b = bb_stats::box_score(&log).unwrap();
+        assert_eq!((b.teams[0].pickoffs, b.teams[0].cs), (1, 0));
+        let book = bb_stats::game::game_book(&log).unwrap();
+        let defense = &book.sides[1];
+        assert_eq!(defense.fielders.iter().map(|f| f.line.assists).sum::<u32>(), 1);
+        assert_eq!(defense.fielders.iter().map(|f| f.line.putouts).sum::<u32>(), 1);
+        assert_eq!(defense.pitchers[0].lines[0].pitches, 0);
+    }
+
+    #[test]
+    fn cover_the_occupied_bag_only() {
+        for base in 1..=3 {
+            let mut g = on_first();
+            g.st.bases.swap(0, base - 1);
+            let mut p = g.plan();
+            p.leads[base] = LeadSize::Big;
+            p.lean[base] = 2.8;
+            let c = g.check_runner(&p).unwrap().contest;
+            assert_eq!(c.base as usize, base);
+            assert!(match base {
+                1 => c.cover == 0x183,
+                2 => [0x184, 0x186].contains(&c.cover),
+                _ => c.cover == 0x185,
+            });
+            assert!(c.ball.len() > 20 && c.t_release > 0.3);
+        }
+    }
+
+    #[test]
+    fn delayed_steal_when_the_middle_infield_cannot_cover() {
+        let mut g = on_first().with_runner_speed(|_| 7.5);
+        assert_eq!(g.plan().going[1], OnThePitch::Shuffle);
+        for i in [3, 5] {
+            g.fattrs[1][i].speed = 2.0;
+        }
+        let p = g.plan();
+        assert_eq!(p.going[1], OnThePitch::Go);
+        assert_eq!(p.starts[1], p.shuffle.hop_s);
+        assert!(!p.indifferent);
+    }
+
+    #[test]
+    fn no_hold_or_throw_with_three_run_cushion_in_ninth() {
+        let mut g = on_first();
+        g.st.inning = 9;
+        g.st.runs_by_inning[1] = vec![3];
+        let p = g.plan();
+        assert!(p.indifferent && !p.delivery.hold_first && p.starts[1] > 0.0);
+        assert!(g.check_runner(&p).is_none());
+        g.checks = 1;
+        assert!(!g.plan().indifferent);
+    }
+
+    #[test]
+    fn fast_pair_can_go_together_but_not_into_occupied_third() {
+        let mut g = on_first().with_runner_speed(|_| 11.0);
+        g.st.bases[1] = Some(3);
+        g.fattrs[1][1].arm = 25.0;
+        assert_eq!(g.plan().going[1..=2], [OnThePitch::Go; 2]);
+        g.st.bases[2] = Some(4);
+        assert_eq!(g.plan().going[1..], [OnThePitch::Shuffle; 3]);
+        (g.st.outs, g.st.balls, g.st.strikes) = (2, 3, 2);
+        assert_eq!(g.plan().going[1..], [OnThePitch::Go; 3]);
+    }
+
+    #[test]
+    fn time_to_plate_and_catcher_transfer_change_the_read() {
+        let mut g = on_first();
+        let i = g.staffs[1].arm.member;
+        g.staffs[1].members[i].spec.delivery_s = 0.7;
+        assert_eq!(g.plan().going[1], OnThePitch::Shuffle);
+        g.staffs[1].members[i].spec.delivery_s = 1.45;
+        g.fattrs[1][1].transfer *= 1.6;
+        assert_eq!(g.plan().going[1], OnThePitch::Go);
+        g.fattrs[1][1].transfer *= 0.25;
+        assert_eq!(g.plan().going[1], OnThePitch::Shuffle);
+    }
+}

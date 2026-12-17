@@ -101,6 +101,8 @@ pub struct StealPlay {
     /// The pitch ended the plate appearance (a strikeout); the next one starts when the steal
     /// is settled, unless the inning ends first.
     pub pa_over: bool,
+    /// OBR 9.07(d,g): a failed double steal or an undefended advance.
+    pub fielders_choice: bool,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -207,10 +209,14 @@ pub enum AdvanceCause {
     OnPlay,
     /// A stolen base: he reached the next base on a pitch not put in play (rules-spec §8).
     Steal,
+    FieldersChoice,
+    Error,
 }
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Event {
+    /// A return to the original bag, never an attempt at the next one.
+    Pickoff { runner: AgentId, base: Base, out: bool },
     GameStarted,
     HalfInningStarted { inning: u8, half: Half },
     PlateAppearanceStarted { batter: AgentId },

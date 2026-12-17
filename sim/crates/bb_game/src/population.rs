@@ -1,5 +1,5 @@
 //! Abilities of a generated game's players (data-formats §2.4 step 5; calibration-targets
-//! §11.1). Game generation draws `BatSpeed` (PLAN D19) and gives every other ability grade 50.
+//! §11.1). Game generation draws `BatSpeed` (PLAN D19) along with delivery time, jump read and lead aggression.
 
 use bb_agents::attributes::{BAT_SPEED_MU_MPS, BAT_SPEED_SIGMA_POP_MPS, linear_from_grade};
 use bb_agents::swing::StanceStyle;
@@ -17,18 +17,20 @@ pub struct Population {
     /// When true, each player draws a distinct [`StanceStyle`] from `Purpose::RosterStance`
     /// (PLAN D23); when false, every batter uses [`StanceStyle::default`].
     pub vary_stances: bool,
+    /// Give pitchers individual moves to the plate and runners individual jump reads.
+    pub vary_delivery: bool,
 }
 
 impl Default for Population {
     fn default() -> Self {
-        Self { bat_speed_sigma_mps: BAT_SPEED_SIGMA_POP_MPS, vary_stances: true }
+        Self { bat_speed_sigma_mps: BAT_SPEED_SIGMA_POP_MPS, vary_stances: true, vary_delivery: true }
     }
 }
 
 impl Population {
     /// Everyone at grade 50 with the base stance (labs and counterfactuals).
     pub fn average() -> Self {
-        Self { bat_speed_sigma_mps: 0.0, vary_stances: false }
+        Self { bat_speed_sigma_mps: 0.0, vary_stances: false, vary_delivery: false }
     }
 
     /// The `BatSpeed` grade of the player whose fielding id is `field_agent` in the game with

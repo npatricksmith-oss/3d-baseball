@@ -75,6 +75,7 @@ counters! {
         /// Balls put in play (fair, or a foul that was caught), by launch angle, and those hit
         /// hard; the sum of their exit speeds in tenths of a metre a second.
         bbe, gb, ld, fb, pu, hard, ev_dms,
+        pickoffs,
     }
 }
 
@@ -104,15 +105,14 @@ counters! {
         bbe, gb, ld, fb, pu, hard, ev_dms,
         /// Fastballs (four-seam and sinker) and the sum of their release speeds, dm/s.
         fbv_n, fbv_dms,
+        pickoffs,
     }
 }
 
 /// A fielder's line at one position.
 ///
-/// The log does not yet say who made a putout or an assist, and the scorer does not yet rule
-/// errors (`RunnerOut.putout` is empty; rules-spec §10.2), so there is no fielding
-/// percentage. What the log gives is who handled each ball in play first, so the line holds
-/// the plays a fielder made and the balls he could have made them on, by batted-ball bucket.
+/// Tag credits currently cover steals and pickoffs only. Fielding
+/// percentage still needs complete fielding credits on batted balls.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct FldLine {
     pub g: u32,
@@ -129,6 +129,10 @@ pub struct FldLine {
     /// A catcher: stolen bases against him, and runners he caught stealing.
     pub sb: u32,
     pub cs: u32,
+    /// Only on runner contests with an identified tagger and thrower.
+    pub putouts: u32,
+    pub assists: u32,
+    pub errors: u32,
     /// `bip` and `plays` by batted-ball bucket ([`bucket`]).
     pub opp: [u32; BUCKETS],
     pub made: [u32; BUCKETS],
@@ -144,6 +148,9 @@ impl FldLine {
         self.fly += o.fly;
         self.sb += o.sb;
         self.cs += o.cs;
+        self.putouts += o.putouts;
+        self.assists += o.assists;
+        self.errors += o.errors;
         for i in 0..BUCKETS {
             self.opp[i] += o.opp[i];
             self.made[i] += o.made[i];
@@ -153,11 +160,13 @@ impl FldLine {
         let mut v = vec![self.g, self.gs, self.outs, self.bip, self.plays, self.fly, self.sb, self.cs];
         v.extend_from_slice(&self.opp);
         v.extend_from_slice(&self.made);
+        v.extend([self.putouts, self.assists, self.errors]);
         v
     }
     pub fn from_values(v: &[u32]) -> Self {
         let at = |i: usize| v.get(i).copied().unwrap_or(0);
-        Self { g: at(0), gs: at(1), outs: at(2), bip: at(3), plays: at(4), fly: at(5), sb: at(6), cs: at(7), opp: core::array::from_fn(|i| at(8 + i)), made: core::array::from_fn(|i| at(8 + BUCKETS + i)) }
+        let i = 8 + 2 * BUCKETS;
+        Self { putouts: at(i), assists: at(i+1), errors: at(i+2), g: at(0), gs: at(1), outs: at(2), bip: at(3), plays: at(4), fly: at(5), sb: at(6), cs: at(7), opp: core::array::from_fn(|i| at(8 + i)), made: core::array::from_fn(|i| at(8 + BUCKETS + i)) }
     }
     pub fn is_zero(&self) -> bool {
         *self == Self::default()

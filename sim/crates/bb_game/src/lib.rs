@@ -8,6 +8,7 @@ pub mod game;
 pub mod live;
 pub mod manager;
 pub mod pa;
+pub mod running;
 pub mod play;
 pub mod population;
 pub mod roster;

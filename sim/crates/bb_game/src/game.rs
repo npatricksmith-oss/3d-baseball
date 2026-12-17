@@ -77,6 +77,8 @@ pub struct GameResult {
     pub foul_outs: u32,
     /// Balls that left the playing field (a lab diagnostic for the play area, A10).
     pub out_of_play: OutOfPlayTally,
+    /// Every throw from the rubber, including safe returns.
+    pub pickoffs: Vec<crate::running::Pickoff>,
     /// Every steal race the catcher threw on (rules-spec §8), with the outs before the pitch
     /// (a lab record, `steal::race`).
     pub steals: Vec<(u8, crate::steal::StealRace)>,
@@ -154,6 +156,8 @@ pub fn classify_bip(batter: bb_rules::AgentId, events: &[Event], facts: &[Input]
 /// One pitch's paths for visualization: samples are (t, x, y, z) in play time.
 #[derive(Clone, Debug, Default)]
 pub struct PlayViz {
+    pub delivery: crate::running::Delivery,
+    pub contests: Vec<crate::running::Contest>,
     pub first_base_call: Option<(f64, u16, bb_math::Vec3)>,
     pub home_decisions: Vec<crate::live::HomeDecision>,
     pub play: u32,
@@ -266,6 +270,7 @@ pub struct Game {
     /// choice and his `RunnerIn`.
     pub(crate) runner_speed: RunnerSpeeds,
     pub(crate) advance: bb_agents::running::AdvanceParams,
+    pub(crate) checks: u32,
     pub(crate) play: u32,
     pub(crate) prev: Option<PitchType>,
     pub(crate) last_v: Option<f64>,
@@ -292,7 +297,7 @@ impl Game {
         let rosters = Rosters::generate(seed);
         // Each batter faces the other side's pitcher from his own side of the plate (a
         // switch hitter from the side opposite the pitcher's hand), with his own `BatSpeed`
-        // (D19). Every other ability is still average.
+        // (D19). Delivery and runner reads vary separately below.
         let mut hands: Vec<Matchup> = Vec::new();
         let mut mus: Vec<Matchup> = Vec::new();
         let mu_ix: [[usize; 9]; 2] = core::array::from_fn(|side| {
@@ -324,7 +329,7 @@ impl Game {
         let fattrs = core::array::from_fn(|side| core::array::from_fn(|i| FielderAttrs { throws: rosters.teams[side].players[i].throws, ..FielderAttrs::average(i) }));
         // Each side's players: the nine with the swings drawn above, then the bench (their
         // `BatSpeed` and stance drawn the same way, under ids no starter uses) and the bullpen.
-        let staffs = core::array::from_fn(|side| {
+        let mut staffs: [crate::bench::Staff; 2] = core::array::from_fn(|side| {
             let batters: [bb_agents::swing::BatterAttrs; 9] = core::array::from_fn(|slot| mus[mu_ix[side][slot]].batter.clone());
             let (bench, pen) = crate::bench::seed_extras(&rosters, side, |k| {
                 let agent = ((side as u16) << 8) | 0x40 | k as u16;
@@ -332,6 +337,17 @@ impl Game {
             });
             crate::bench::staff(crate::bench::seed_nine(&rosters, side, &batters, &fattrs[side]), &bench, &pen)
         });
+        if pop.vary_delivery {
+            use bb_agents::attributes::ratio_from_grade;
+            for staff in &mut staffs {
+                for m in &mut staff.members {
+                    let id = m.spec.who.player_id as u16;
+                    let grade = |sub| 50.0 + 10.0 * crate::running::noise(seed, 0, id, bb_math::Purpose::RosterAbilities, sub).clamp(-3.0, 3.0);
+                    m.spec.delivery_s = ratio_from_grade(grade(22), crate::running::STRETCH_S, 1.06);
+                    m.spec.jump_read_s = ratio_from_grade(grade(23), 0.15, 1.12);
+                }
+            }
+        }
         let mut g = Game {
             field: Field { wet: weather.rain, ..Field::default() },
             res: GameResult { weather, complete: true, ..Default::default() },
@@ -345,6 +361,7 @@ impl Game {
             runner_start: Default::default(),
             runner_speed: RunnerSpeeds::Of(runner_speed_mps),
             advance: Default::default(),
+            checks: 0,
             play: 0,
             prev: None,
             last_v: None,
@@ -406,6 +423,13 @@ impl Game {
 
     /// Advance one pitch (and the play it starts). Returns `None` once the game is over.
     pub fn step_pitch(&mut self) -> Option<PitchStep> {
+        loop {
+            if let crate::running::Action::Pitch(p) = self.step_action()? { return Some(p); }
+        }
+    }
+
+    /// One record, including a throw over that may itself end the game.
+    pub fn step_action(&mut self) -> Option<crate::running::Action> {
         if self.st.status != Status::InProgress {
             return None;
         }
@@ -421,6 +445,11 @@ impl Game {
         if bb_rules::subs::ready(&self.st).is_err() {
             self.res.warnings.push("lineup_incomplete");
         }
+        let plan = self.plan();
+        if let Some(p) = self.check_runner(&plan) {
+            return Some(crate::running::Action::ThrowOver(p));
+        }
+        self.checks = 0;
         let tired = self.staffs[1 - self.st.half.batting()].arm.tired();
         let (st, seed, play, record) = (&mut self.st, self.seed, self.play, self.record);
         let side = st.half.batting();
@@ -441,27 +470,19 @@ impl Game {
         self.prev = Some(rec.read);
         self.last_v = Some(rec.perceived_speed);
         self.res.pitches += 1;
-        let mut viz = PlayViz { play, ..Default::default() };
+        let mut viz = PlayViz { play, delivery: plan.delivery, ..Default::default() };
         let pitch_flight = bb_world::pitch::pitch_flight(&mu.env, rec.release);
         // Each runner's primary lead, chosen before the pitch from what he knows (agent-models
         // §6.1), once: the live play, if there is one, starts from these same leads (never a
         // second choice made after contact), so what a runner does up to contact cannot depend
         // on the ball. His speed comes from `runner_speed`, the same source `RunnerIn` uses.
         let bases_before = st.bases;
-        let shuffle = self.runner_start.shuffle;
-        let leads = self.runner_start.sizes.unwrap_or_else(|| crate::live::lead_sizes(st, mu.batter.bats, |id| self.runner_speed.speed(id)));
+        let (shuffle, leads, going, steal_go) = (plan.shuffle, plan.leads, plan.going, plan.starts);
         let primary = |base: u8| crate::live::primary_s(base, leads[base as usize]);
-        // And what each does on the pitch: shuffle, or go with it (a forced runner, two out,
-        // full count; the runner alone on first sent on a full count with fewer out), from the
-        // same state before the pitch.
-        let going = crate::live::pitch_moves(st, seed, play, &leads, |id| self.runner_speed.speed(id));
-        // Each runner's first step if he goes: the pitcher's first move on this pitch and his
-        // timing of it.
-        let steal_go = crate::live::steal_starts(st, seed, play);
         let shuffle_of = |base: u8| bb_agents::running::ShuffleParams { steal_go_s: steal_go[base as usize], ..shuffle };
         if record {
             let fside = 1 - side as u16;
-            let home = crate::play::home_positions_for(mu.batter.bats, st.bases[0].is_some(), st.bases[1].is_some(), st.outs);
+            let home = crate::play::home_positions_for(mu.batter.bats, plan.delivery.hold_first, st.bases[1].is_some(), st.outs);
             viz.standing.extend((0..9).map(|i| ((fside << 8) | 0x80 | (i as u16 + 1), home[i])));
             // The runners at their primary leads, where each stands until his first shuffle step.
             viz.standing.extend(st.bases.iter().enumerate().filter_map(|(i, r)| {
@@ -528,7 +549,7 @@ impl Game {
         }
         // A pitch not put in play with a runner still running for the next base (strike three
         // on a runner going with the pitch): the catcher throws (agent-models §4, rules-spec §8).
-        let mut steal_races = Vec::new();
+
         if let bb_rules::PlayState::Steal(sp) = st.play {
             let fside = 1 - side;
             let home = crate::play::home_positions_for(mu.batter.bats, bases_before[0].is_some(), bases_before[1].is_some(), outs_before as u8);
@@ -538,16 +559,27 @@ impl Game {
             for i in (0..3).rev() {
                 let Some(id) = sp.runners[i] else { continue };
                 let from = i as u8 + 1;
-                if Some(i) != lead || from >= 3 {
+                if Some(i) != lead || from >= 3 || plan.indifferent {
+                    if let bb_rules::PlayState::Steal(active) = &mut st.play {
+                        active.fielders_choice |= plan.indifferent;
+                    } else { break; }
                     // Not thrown at: he takes the base.
-                    let ev = step(st, &Input::BaseTouched { t: t_plate + 2.5, agent: id, base: from + 1, holding_ball: false });
+                    let sh = shuffle_of(from);
+                    let t = crate::steal::touch_time(from, primary(from), &sh, self.runner_speed.speed(id), runner_tau(id), false);
+                    let f = Input::BaseTouched { t, agent: id, base: from + 1, holding_ball: false };
+                    let ev = step(st, &f);
+                    facts.push(f);
+                    viz.contests.push(crate::running::Contest {
+                        runner: id, base: from + 1, t_start: sh.steal_go_s, jump_s: sh.steal_go_s - plan.delivery.commit, t_touch: t, t_tag: f64::INFINITY,
+                        choice: plan.indifferent, ..Default::default()
+                    });
                     self.pending_rules.extend(ev.iter().cloned());
                     self.log.extend(ev);
                     continue;
                 }
-                let cover = crate::steal::second_base_cover(mu.batter.bats);
+                let cover = if from == 2 { 4 } else { crate::steal::second_base_cover(mu.batter.bats) };
                 let fid = |pos: usize| ((fside as u16) << 8) | 0x80 | (pos as u16 + 1);
-                let race = crate::steal::race(&crate::steal::StealInput {
+                let race = crate::steal::race_on_pitch(&crate::steal::StealInput {
                     env: &mu.env,
                     seed,
                     play,
@@ -564,9 +596,19 @@ impl Game {
                     tau: runner_tau(id),
                     shuffle: shuffle_of(from),
                     t_catch: t_plate,
-                    t_cover_go: t_plate + crate::play::IF_REACTION_S,
+                    t_cover_go: (steal_go[from as usize] + 0.55).min(t_plate) + crate::play::IF_REACTION_S,
+                }, crate::steal::recovery_s(pitch_flight.at(t_plate).0, rec.bounced), &self.field);
+                viz.contests.push(crate::running::Contest {
+                    runner: id, base: from + 1, thrower: fid(1), cover: fid(cover),
+                    t_start: race.t_break, jump_s: race.t_break - plan.delivery.commit, transfer_s: race.exchange_s, t_release: race.t_release, t_touch: race.t_touch, t_tag: race.t_tag,
+                    wild: !race.t_tag.is_finite(), out_of_play: race.out_of_play, ball: race.ball.clone(), ..Default::default()
                 });
-                for f in race.facts(fid(cover)) {
+                if race.out_of_play {
+                    let ev = bb_rules::running_overthrow(st);
+                    self.pending_rules.extend(ev.iter().cloned());
+                    self.log.extend(ev);
+                }
+                for f in race.facts(fid(cover)).into_iter().filter(|_| !race.out_of_play) {
                     let ev = step(st, &f);
                     for e in &ev {
                         if let Event::RunnerOut { runner, base, .. } = e {
@@ -583,11 +625,10 @@ impl Game {
                     viz.batted.extend(race.ball.iter().map(|(t, p)| [*t, p.x, p.y, p.z]));
                     viz.secured.push((t_plate, fid(1)));
                     viz.released.push((race.t_release, fid(1)));
-                    viz.secured.push((race.t_receive, fid(cover)));
+                    if race.t_tag.is_finite() { viz.secured.push((race.t_receive, fid(cover))); }
                     viz.actors.push((fid(cover), race.cover_track.clone()));
                 }
-                self.res.steals.push((outs_before as u8, race.clone()));
-                steal_races.push(race);
+                self.res.steals.push((outs_before as u8, race));
             }
             if matches!(st.play, bb_rules::PlayState::Steal(_)) {
                 let ev = step(st, &Input::PlayEndCheck { t: t_plate + 5.0 });
@@ -706,12 +747,8 @@ impl Game {
                 let Some(id) = *r else { continue };
                 let base = i as u8 + 1;
                 let awarded = self.pending_rules.iter().any(|e| matches!(e, Event::RunnerAdvanced { runner, cause: bb_rules::AdvanceCause::Walk | bb_rules::AdvanceCause::HitByPitch, .. } if *runner == id));
-                if let Some(race) = steal_races.iter().find(|r| r.runner == id) {
-                    // Stealing: his run on to the bag, or to where the tag met him.
-                    let t_stop = if race.safe { race.t_touch } else { race.t_tag };
-                    let mut track = crate::live::shuffle_track(base, primary(base), &shuffle_of(base), going[base as usize], self.runner_speed.speed(id), runner_tau(id), t_stop);
-                    let last = track.last().unwrap().1;
-                    track.push((t_stop + 0.6, last));
+                if let Some(c) = viz.contests.iter().find(|r| r.runner == id) {
+                    let track = crate::steal::slide_track(c, primary(base), &shuffle_of(base), self.runner_speed.speed(id), runner_tau(id));
                     viz.actors.push((id, track));
                     continue;
                 }
@@ -755,7 +792,7 @@ impl Game {
             self.pending_rules.extend(ev);
         }
         let pitcher = ((1 - side as u16) << 8) | 0x81;
-        crate::eventlog::write_pitch(&mut self.writer, play, pitcher, &rec, &self.pending_rules, scorer_evidence.as_ref());
+        crate::eventlog::write_action(&mut self.writer, play + self.res.pickoffs.len() as u32, play, pitcher, Some(&rec), &self.pending_rules, scorer_evidence.as_ref(), &viz.contests);
         let scorer_ruling = if record { self.writer.latest_play().and_then(|p| bb_stats::scorer::score_play(p, outs_before, bb_stats::scorer::DEFAULT_CHOICE_MARGIN_S)) } else { None };
         let rules_events = std::mem::take(&mut self.pending_rules);
         self.pitcher_worked(1 - side, rec.release.v.norm(), &rules_events);
@@ -768,7 +805,7 @@ impl Game {
             }
         }
         self.play += 1;
-        Some(PitchStep { play, batter, record: rec, pitch_flight, batted, rules_events, scorer_ruling, facts, calls, viz })
+        Some(crate::running::Action::Pitch(PitchStep { play, batter, record: rec, pitch_flight, batted, rules_events, scorer_ruling, facts, calls, viz }))
     }
 
     /// Game-time conditions, with mean wind before individual gusts.
@@ -782,25 +819,23 @@ impl Game {
         &self.field
     }
 
-    /// What each runner will do on the next pitch (`live::pitch_moves` for this game and
-    /// pitch), for tests and viewers that check a pitch against the runners' choices.
+    /// What each runner will do if the pitcher commits on this look.
+    /// A throw over can change the plan before the next pitch.
     pub fn pitch_moves(&self) -> [bb_agents::running::OnThePitch; 4] {
-        let side = self.st.half.batting();
-        let bats = self.mus[self.mu_ix[side][self.st.next_up[side]]].batter.bats;
-        let leads = self.runner_start.sizes.unwrap_or_else(|| crate::live::lead_sizes(&self.st, bats, |id| self.runner_speed.speed(id)));
-        crate::live::pitch_moves(&self.st, self.seed, self.play, &leads, |id| self.runner_speed.speed(id))
+        self.plan().going
     }
 
-    /// Close the log and tally the result from the rules events (event sourcing, PLAN §4.3).
     /// The event log through the first `plays` pitches (all so far if fewer), closed with a
     /// footer, without ending the game. A reader (`bb_stats::box_score`) takes it like a
     /// finished log; the game's own log and digest chain are untouched. The footer's score is
     /// the score now, which is only the score at `plays` when that is all of them.
     pub fn log_through(&self, plays: u32) -> Vec<u8> {
         let s = self.st.score();
-        self.writer.snapshot(plays as usize, s[0].min(255) as u8, s[1].min(255) as u8)
+        let throws = self.res.pickoffs.iter().filter(|p| p.before_pitch < plays).count();
+        self.writer.snapshot(plays as usize + throws, s[0].min(255) as u8, s[1].min(255) as u8)
     }
 
+    /// Close the log and tally the result from the rules events (PLAN §4.3).
     pub fn finish(self) -> GameResult {
         let mut res = self.res;
         let mut pa_events: Vec<Event> = Vec::new();
@@ -823,6 +858,7 @@ impl Game {
                     }
                     pa_events.clear();
                 }
+                Event::HalfInningEnded { .. } => pa_events.clear(),
                 Event::GameEnded { walk_off, .. } => res.walk_off = *walk_off,
                 Event::PitchResult { call: bb_rules::PitchCall::Foul, .. } => res.fouls += 1,
                 Event::RulesWarning { code } => res.warnings.push(code),

@@ -167,6 +167,8 @@ pub fn seed_extras(
             },
             run_speed: bb_agents::running::LEAGUE_TOP_SPEED_MPS,
             run_tau: bb_agents::running::LEAGUE_TAU_S,
+            delivery_s: crate::running::STRETCH_S,
+            jump_read_s: 0.15,
             stamina: 0.0,
             load: Default::default(),
             who: who.clone(),
@@ -272,6 +274,8 @@ pub(crate) fn seed_nine(
             fielder: fattrs[i],
             run_speed: bb_agents::running::LEAGUE_TOP_SPEED_MPS,
             run_tau: bb_agents::running::LEAGUE_TAU_S,
+            delivery_s: crate::running::STRETCH_S,
+            jump_read_s: 0.15,
             stamina: if i == 0 { STAMINA_STARTER } else { 0.0 },
             load: Default::default(),
             who: who.clone(),
@@ -450,6 +454,12 @@ impl Game {
         let w = staff.work.last_mut().expect("a pitcher");
         w.pitches += 1;
         w.effort += e;
+        self.credit_events(fside, events);
+    }
+
+    pub(crate) fn credit_events(&mut self, fside: usize, events: &[Event]) {
+        let staff = &mut self.staffs[fside];
+        let w = staff.work.last_mut().expect("a pitcher");
         for ev in events {
             match ev {
                 Event::RunnerOut { .. } => w.outs += 1,

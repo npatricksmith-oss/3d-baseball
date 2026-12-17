@@ -451,6 +451,62 @@ fn step_input(st: &mut RulesState, input: &Input) -> Vec<Event> {
     ev
 }
 
+/// OBR 5.09(b)(4), TAG: the glove with a secure ball must reach the runner
+/// before his hand reaches the bag. A throw over does not consume a pitch.
+pub fn pickoff(st: &mut RulesState, runner: AgentId, base: Base, touch: f64, tag: Option<f64>) -> Vec<Event> {
+    if st.status != Status::InProgress || st.play != PlayState::Dead
+        || !(1..=3).contains(&base) || st.bases[base as usize - 1] != Some(runner) {
+        return vec![Event::RulesWarning { code: "invalid_pickoff" }];
+    }
+    let fielding = 1 - st.half.batting();
+    let out = tag.is_some_and(|t| t < touch);
+    let mut ev = vec![Event::Pickoff { runner, base, out }];
+    if out {
+        st.bases[base as usize - 1] = None;
+        st.outs += 1;
+        ev.push(Event::RunnerOut { runner, base, kind: OutKind::Tag });
+        if st.outs == 3 { end_half(st, None, &mut ev); }
+    }
+    if let Some(l) = st.lineups.as_mut() { l.observe(fielding, false, &ev); }
+    ev
+}
+
+/// A throw directly out of the park with no batted ball. From the
+/// rubber, one base (OBR 5.06(b)(4)(H)). From the catcher, two at
+/// release (G). The attempted base is a steal, the extra an error
+/// (OBR 9.07(b), 9.12(a)(6),(b),(d)(1)). No runner has arrived at
+/// his target at release on these plays.
+pub fn running_overthrow(st: &mut RulesState) -> Vec<Event> {
+    let mut ev = Vec::new();
+    if st.status != Status::InProgress { return ev; }
+    let attempt = match st.play {
+        PlayState::Steal(sp) => Some(sp),
+        PlayState::Dead => None,
+        _ => return vec![Event::RulesWarning { code: "unexpected_overthrow" }],
+    };
+    let fielding = 1 - st.half.batting();
+    ev.push(Event::BallDead { reason: DeadBall::OutOfPlay });
+    for i in (0..3).rev() {
+        let Some(runner) = st.bases[i].take() else { continue };
+        let mut from = i as Base + 1;
+        let to = (from + if attempt.is_some() { 2 } else { 1 }).min(4);
+        if attempt.is_some_and(|sp| sp.runners[i] == Some(runner)) {
+            ev.push(Event::RunnerAdvanced { runner, from, to: from+1, cause: AdvanceCause::Steal });
+            from += 1;
+        }
+        if to > from {
+            ev.push(Event::RunnerAdvanced { runner, from, to, cause: AdvanceCause::Error });
+        }
+        if to == 4 { score_run(st, runner, &mut ev); }
+        else { st.bases[to as usize - 1] = Some(runner); }
+    }
+    st.play = PlayState::Dead;
+    if st.walk_off { finish(st, true, &mut ev); }
+    else if attempt.is_some_and(|sp| sp.pa_over) { start_pa(st, &mut ev); }
+    if let Some(l) = st.lineups.as_mut() { l.observe(fielding, false, &ev); }
+    ev
+}
+
 /// Judge a pitch that was not put in play (rules-spec §4.4).
 fn judge_pitch(st: &mut RulesState, p: PitchState, ev: &mut Vec<Event>) {
     st.play = PlayState::Dead;
@@ -477,7 +533,7 @@ fn judge_pitch(st: &mut RulesState, p: PitchState, ev: &mut Vec<Event>) {
     let mut sp = StealPlay::default();
     for i in 0..3 {
         let forced = st.bases[..=i].iter().all(|b| b.is_some());
-        if p.left[i] && call != PitchCall::Foul && !(award && forced) {
+        if p.left[i] && !p.hit_body && call != PitchCall::Foul && !(award && forced) {
             sp.runners[i] = st.bases[i];
         }
     }
@@ -500,7 +556,7 @@ fn steal_touch(st: &mut RulesState, agent: AgentId, base: Base, ev: &mut Vec<Eve
         // orchestrator sends the lead runner's touch first).
         sp.runners[i] = None;
         st.bases[i] = None;
-        ev.push(Event::RunnerAdvanced { runner: agent, from, to: base, cause: AdvanceCause::Steal });
+        ev.push(Event::RunnerAdvanced { runner: agent, from, to: base, cause: if sp.fielders_choice { AdvanceCause::FieldersChoice } else { AdvanceCause::Steal } });
         if base == 4 {
             score_run(st, agent, ev);
         } else {
@@ -518,6 +574,8 @@ fn steal_tag(st: &mut RulesState, runner: AgentId, ev: &mut Vec<Event>) {
     let PlayState::Steal(sp) = &mut st.play else { return };
     let Some(i) = sp.runners.iter().position(|r| *r == Some(runner)) else { return };
     sp.runners[i] = None;
+    // The lead runner's contest is settled first. OBR 9.07(d).
+    sp.fielders_choice = true;
     st.bases[i] = None;
     st.outs += 1;
     ev.push(Event::RunnerOut { runner, base: i as Base + 2, kind: OutKind::Tag });

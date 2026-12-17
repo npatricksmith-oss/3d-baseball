@@ -69,22 +69,37 @@ pub unsafe extern "C" fn bb_game_weather(g: *const BbGame, out: *mut BbWeather) 
 /// `g` must come from [`bb_game_create`]; `out_blob` and `out_len` must be valid pointers.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn bb_game_advance(g: *mut BbGame, out_blob: *mut *mut u8, out_len: *mut usize) -> i32 {
+    unsafe { advance(g, out_blob, out_len, false) }
+}
+
+/// Return 2 for a throw over, 1 for a pitch. A throw over shares
+/// the following pitch's index and has its own view_after and clock.
+///
+/// # Safety
+/// Same handle and buffer ownership as [`bb_game_advance`].
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn bb_game_advance_action(g: *mut BbGame, out_blob: *mut *mut u8, out_len: *mut usize) -> i32 {
+    unsafe { advance(g, out_blob, out_len, true) }
+}
+
+unsafe fn advance(g: *mut BbGame, out_blob: *mut *mut u8, out_len: *mut usize, throws: bool) -> i32 {
+    use bb_game::running::Action;
     if g.is_null() || out_blob.is_null() || out_len.is_null() {
         return -1;
     }
     let g = unsafe { &mut *g };
     let Some(game) = g.game.as_mut() else { return 0 };
-    match game.step_pitch() {
-        Some(step) => {
-            let bytes = bb_game::timeline::encode(&step, &game.st, &game.rosters).into_boxed_slice();
-            unsafe {
-                *out_len = bytes.len();
-                *out_blob = Box::into_raw(bytes) as *mut u8;
-            }
-            1
-        }
-        None => 0,
+    let action = if throws { game.step_action() } else { game.step_pitch().map(Action::Pitch) };
+    let (kind, bytes) = match action {
+        Some(Action::Pitch(p)) => (1, bb_game::timeline::encode(&p, &game.st, &game.rosters)),
+        Some(Action::ThrowOver(p)) => (2, bb_game::timeline::encode_pickoff(&p, &game.st)),
+        None => return 0,
+    };
+    unsafe {
+        *out_len = bytes.len();
+        *out_blob = Box::into_raw(bytes.into_boxed_slice()) as *mut u8;
     }
+    kind
 }
 
 /// Current score. Returns 1 if the game is final, 0 if in progress, −1 on a null argument.
@@ -987,6 +1002,36 @@ mod tests {
     /// How far beyond a wall a fielder can reach over it (the receiving reach, `live.rs`), m.
     const RECEIVE_REACH_M: f64 = 1.5;
     use super::*;
+
+    #[test]
+    fn action_stream_exposes_a_throw_over_without_a_pitch() {
+        let g = bb_game_create(5);
+        let mut pitches = 0;
+        let mut found = false;
+        for _ in 0..400 {
+            let (mut blob, mut len) = (std::ptr::null_mut(), 0);
+            let kind = unsafe { bb_game_advance_action(g, &mut blob, &mut len) };
+            if kind == 0 { break; }
+            let clip = timeline(blob, len).unwrap();
+            assert_eq!(clip.play_index(), pitches);
+            if kind == 2 {
+                assert!(clip.telemetry().is_none());
+                let marks = clip.markers().unwrap();
+                assert!(marks.iter().any(|m| m.kind() == MarkerKind::ThrowRelease));
+                assert!(marks.iter().any(|m| m.kind() == MarkerKind::Dive));
+                let mut info = BbPlayInfo::default();
+                assert_eq!(unsafe { bb_timeline_info(blob, len, &mut info) }, 1);
+                found = true;
+            } else {
+                assert_eq!(kind, 1);
+                pitches += 1;
+            }
+            unsafe { bb_blob_free(blob, len) };
+            if found && kind == 1 { break; }
+        }
+        unsafe { bb_game_free(g) };
+        assert!(found);
+    }
 
     #[test]
     fn exhibition_conditions_before_the_first_pitch() {

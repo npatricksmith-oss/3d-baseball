@@ -1,7 +1,7 @@
 //! A game between given players (league-spec §10.2 item 1; PLAN D10).
 //!
-//! A game made from a seed alone draws its own two nines (data-formats §2.4): only `BatSpeed`
-//! varies and the pitcher bats. A league game is made from a [`GameSpec`] instead: each player
+//! A game made from a seed alone draws its own two nines (data-formats §2.4): bat speed, stance,
+//! delivery and runner reads vary and the pitcher bats. A league game is made from a [`GameSpec`] instead: each player
 //! comes with his whole set of abilities in the game's own physical parameters, and a side may
 //! have a designated hitter. The play itself is the same code either way (D3): the spec only
 //! says who is on the field.
@@ -43,6 +43,9 @@ pub struct PlayerSpec {
     /// His top running speed on the bases, m/s, and the time constant of his acceleration, s.
     pub run_speed: f64,
     pub run_tau: f64,
+    /// Stretch to release and time to read a move (seconds).
+    pub delivery_s: f64,
+    pub jump_read_s: f64,
     /// His effort budget on the mound, pitch-equivalents (agent-models §2.5, §10; 0 for a
     /// hitter, who then tires at once if he ever pitches).
     pub stamina: f64,
@@ -190,6 +193,7 @@ impl Game {
             runner_start: Default::default(),
             runner_speed: RunnerSpeeds::Table(speeds),
             advance: Default::default(),
+            checks: 0,
             play: 0,
             prev: None,
             last_v: None,
@@ -234,6 +238,8 @@ pub fn average_spec(seed: u64) -> GameSpec {
                     fielder: FielderAttrs { throws: who.throws, ..FielderAttrs::average(i) },
                     run_speed: bb_agents::running::LEAGUE_TOP_SPEED_MPS,
                     run_tau: bb_agents::running::LEAGUE_TAU_S,
+                    delivery_s: crate::running::STRETCH_S,
+                    jump_read_s: 0.15,
                     stamina: if i == 0 { bb_agents::fatigue::STAMINA_STARTER } else { 0.0 },
                     load: Default::default(),
                     who,

@@ -1,4 +1,4 @@
-//! Event-log encoding for games (data-formats §4): one `PlayRecord` per pitch with the
+//! Event-log encoding for games (data-formats §4): one `PlayRecord` per pitch or throw over with the
 //! physical facts and the rules events, chained through the BLAKE3 digest.
 
 use bb_rules::{Event as RE, OutKind, PaResult, PitchCall};
@@ -127,9 +127,11 @@ pub struct ScorerPlayEvidence {
     pub batter_eta: Option<f64>,
 }
 
-/// Append one pitch's record: physical facts first, then the rules events it produced.
-pub fn write_pitch(w: &mut LogWriter, play: u32, pitcher: u16, rec: &PitchRecord, rules: &[RE], scorer: Option<&ScorerPlayEvidence>) {
-    w.write_play(play, |fbb| {
+/// One play per pitch or throw over. Keep pitch RNG indices independent
+/// of how many times a pitcher has checked a runner.
+#[allow(clippy::too_many_arguments)]
+pub fn write_action(w: &mut LogWriter, index: u32, play: u32, pitcher: u16, rec: Option<&PitchRecord>, rules: &[RE], scorer: Option<&ScorerPlayEvidence>, contests: &[crate::running::Contest]) {
+    w.write_play(index, |fbb| {
         let mut items: Vec<(f64, EventBody, WIPOffset<flatbuffers::UnionWIPOffset>)> = Vec::new();
         // Substitutions made at the decision point before this pitch come first: the pitch is
         // the new pitcher's (rules-spec §9.2; a batch is logged with the pitch that follows it).
@@ -152,49 +154,78 @@ pub fn write_pitch(w: &mut LogWriter, play: u32, pitcher: u16, rec: &PitchRecord
                 items.push((0.0, EventBody::Substitution, x.as_union_value()));
             }
         }
-        let (r, v, wv) = (vec3d(rec.release.r.to_array()), vec3d(rec.release.v.to_array()), vec3d(rec.release.w.to_array()));
-        let pr = ev::PitchReleased::create(
-            fbb,
-            &ev::PitchReleasedArgs {
-                pitcher,
-                pitch_number: play,
-                pitch_type: bb_schema::PitchType(rec.ty as u8),
-                t_release: 0.0,
-                r: Some(&r),
-                v: Some(&v),
-                w: Some(&wv),
-                intent_type: bb_schema::PitchType(rec.ty as u8),
-                intent_target_x_m: rec.target.0,
-                intent_target_z_m: rec.target.1,
-                ..Default::default()
-            },
-        );
-        items.push((0.0, EventBody::PitchReleased, pr.as_union_value()));
-        if let Some(p) = rec.plate {
-            let pp = vec3d(p.to_array());
-            let pc = ev::PitchCrossed::create(fbb, &ev::PitchCrossedArgs { r: Some(&pp), in_zone: rec.in_zone, bounced_before_plate: rec.bounced, ..Default::default() });
-            items.push((0.0, EventBody::PitchCrossed, pc.as_union_value()));
-        }
-        let sw = ev::SwingRecorded::create(
-            fbb,
-            &ev::SwingRecordedArgs {
-                swung: rec.swung,
-                check_swing: rec.check_swing,
-                judged_swing: rec.swung,
-                contact: rec.contact,
-                read_type: bb_schema::PitchType(rec.read as u8),
-                read_weight: rec.read_weight as f32,
-                ..Default::default()
-            },
-        );
-        items.push((0.0, EventBody::SwingRecorded, sw.as_union_value()));
-        if let (Some((t, b)), Some((ev_, la, spray))) = (rec.contact_state, rec.batted) {
-            let (bv, bw) = (vec3d(b.v.to_array()), vec3d(b.w.to_array()));
-            let bb = ev::BattedBall::create(
+        if let Some(rec) = rec {
+            let (r, v, wv) = (vec3d(rec.release.r.to_array()), vec3d(rec.release.v.to_array()), vec3d(rec.release.w.to_array()));
+            let pr = ev::PitchReleased::create(
                 fbb,
-                &ev::BattedBallArgs { v: Some(&bv), w: Some(&bw), exit_velocity_mps: ev_, launch_angle_rad: la, spray_angle_rad: spray, projected_distance_m: 0.0 },
+                &ev::PitchReleasedArgs {
+                    pitcher,
+                    pitch_number: play,
+                    pitch_type: bb_schema::PitchType(rec.ty as u8),
+                    t_release: 0.0,
+                    r: Some(&r),
+                    v: Some(&v),
+                    w: Some(&wv),
+                    intent_type: bb_schema::PitchType(rec.ty as u8),
+                    intent_target_x_m: rec.target.0,
+                    intent_target_z_m: rec.target.1,
+                    ..Default::default()
+                },
             );
-            items.push((t, EventBody::BattedBall, bb.as_union_value()));
+            items.push((0.0, EventBody::PitchReleased, pr.as_union_value()));
+            if let Some(p) = rec.plate {
+                let pp = vec3d(p.to_array());
+                let pc = ev::PitchCrossed::create(fbb, &ev::PitchCrossedArgs { r: Some(&pp), in_zone: rec.in_zone, bounced_before_plate: rec.bounced, ..Default::default() });
+                items.push((0.0, EventBody::PitchCrossed, pc.as_union_value()));
+            }
+            let sw = ev::SwingRecorded::create(
+                fbb,
+                &ev::SwingRecordedArgs {
+                    swung: rec.swung,
+                    check_swing: rec.check_swing,
+                    judged_swing: rec.swung,
+                    contact: rec.contact,
+                    read_type: bb_schema::PitchType(rec.read as u8),
+                    read_weight: rec.read_weight as f32,
+                    ..Default::default()
+                },
+            );
+            items.push((0.0, EventBody::SwingRecorded, sw.as_union_value()));
+            if let (Some((t, b)), Some((ev_, la, spray))) = (rec.contact_state, rec.batted) {
+                let (bv, bw) = (vec3d(b.v.to_array()), vec3d(b.w.to_array()));
+                let bb = ev::BattedBall::create(
+                    fbb,
+                    &ev::BattedBallArgs { v: Some(&bv), w: Some(&bw), exit_velocity_mps: ev_, launch_angle_rad: la, spray_angle_rad: spray, projected_distance_m: 0.0 },
+                );
+                items.push((t, EventBody::BattedBall, bb.as_union_value()));
+            }
+        }
+        for c in contests {
+            if c.thrower != 0 {
+                let (t, start) = c.ball[0];
+                let velocity = (c.ball[1].1 - start) * (1.0 / (c.ball[1].0 - t));
+                let x = ev::Throw::create(fbb, &ev::ThrowArgs {
+                    thrower: c.thrower, transfer_s: c.transfer_s, receiver: c.cover, base: c.base, r: Some(&vec3d(start.to_array())),
+                    v: Some(&vec3d(velocity.to_array())), outcome: if c.wild { ev::ThrowOutcome::Past } else { ev::ThrowOutcome::Caught },
+                    ..Default::default()
+                });
+                items.push((t, EventBody::Throw, x.as_union_value()));
+            }
+            if !c.pickoff && !c.choice {
+                let x = ev::StolenBaseAttempt::create(fbb, &ev::StolenBaseAttemptArgs {
+                    runner: c.runner, to_base: c.base, jump_s: c.jump_s,
+                    success: rules.iter().any(|e| matches!(e, RE::RunnerAdvanced { runner, cause: bb_rules::AdvanceCause::Steal, .. } if *runner == c.runner))
+                });
+                items.push((c.t_start, EventBody::StolenBaseAttempt, x.as_union_value()));
+            }
+            if c.choice || c.throwing_error() {
+                let x = ev::ScorerRuling::create(fbb, &ev::ScorerRulingArgs {
+                    kind: if c.choice { ev::RulingKind::DefensiveIndifference } else { ev::RulingKind::Error },
+                    runner: c.runner, error_agent: c.thrower,
+                    error_kind: if c.throwing_error() { ev::ErrorKind::Throwing } else { ev::ErrorKind::Unknown }, ..Default::default()
+                });
+                items.push((c.t_touch, EventBody::ScorerRuling, x.as_union_value()));
+            }
         }
         if let Some(sc) = scorer {
             let runners: Vec<_> = sc.runners.iter().map(|r| ev::RunnerOnBase::create(fbb, &ev::RunnerOnBaseArgs { base: r.base, agent: r.id })).collect();
@@ -232,13 +263,17 @@ pub fn write_pitch(w: &mut LogWriter, play: u32, pitcher: u16, rec: &PitchRecord
                     items.push((0.0, EventBody::PitchResult, x.as_union_value()));
                 }
                 RE::RunnerAdvanced { runner, from, to, cause } => {
-                    let cause = match cause { bb_rules::AdvanceCause::Walk => ev::AdvanceCause::Walk, bb_rules::AdvanceCause::HitByPitch => ev::AdvanceCause::HitByPitch, bb_rules::AdvanceCause::Award => ev::AdvanceCause::Award, bb_rules::AdvanceCause::OnPlay => ev::AdvanceCause::Unknown, bb_rules::AdvanceCause::Steal => ev::AdvanceCause::Steal };
-                    let x = ev::RunnerAdvanced::create(fbb, &ev::RunnerAdvancedArgs { runner: *runner, from_base: *from, to_base: *to, cause, ..Default::default() });
+                    let cause = match cause { bb_rules::AdvanceCause::Walk => ev::AdvanceCause::Walk, bb_rules::AdvanceCause::HitByPitch => ev::AdvanceCause::HitByPitch, bb_rules::AdvanceCause::Award => ev::AdvanceCause::Award, bb_rules::AdvanceCause::OnPlay => ev::AdvanceCause::Unknown, bb_rules::AdvanceCause::Steal => ev::AdvanceCause::Steal, bb_rules::AdvanceCause::FieldersChoice => ev::AdvanceCause::FieldersChoice, bb_rules::AdvanceCause::Error => ev::AdvanceCause::Error };
+                    let t_arrival = contests.iter().find(|c| c.runner == *runner).map_or(0.0, |c| c.t_touch);
+                    let x = ev::RunnerAdvanced::create(fbb, &ev::RunnerAdvancedArgs { runner: *runner, from_base: *from, to_base: *to, cause, t_arrival });
                     items.push((0.0, EventBody::RunnerAdvanced, x.as_union_value()));
                 }
                 RE::RunnerOut { runner, base, kind } => {
-                    let x = ev::RunnerOut::create(fbb, &ev::RunnerOutArgs { runner: *runner, base: *base, kind: if rules.iter().any(|e| matches!(e, RE::RunnerPassed { runner: r, .. } if r == runner)) { ev::OutKind::Passing } else { out_kind(*kind) }, ..Default::default() });
-                    items.push((0.0, EventBody::RunnerOut, x.as_union_value()));
+                    // OBR 9.09(a)(3), 9.10(a)(1),(b)(2): tagger and actual thrower.
+                    let tag = contests.iter().find(|c| c.runner == *runner && c.t_tag < c.t_touch);
+                    let assists = tag.map(|c| fbb.create_vector(&[c.thrower]));
+                    let x = ev::RunnerOut::create(fbb, &ev::RunnerOutArgs { assists, putout: tag.map_or(0, |c| c.cover), runner: *runner, base: *base, kind: if rules.iter().any(|e| matches!(e, RE::RunnerPassed { runner: r, .. } if r == runner)) { ev::OutKind::Passing } else { out_kind(*kind) }, ..Default::default() });
+                    items.push((tag.map_or(0.0, |c| c.t_tag), EventBody::RunnerOut, x.as_union_value()));
                 }
                 RE::RunScored { runner } => {
                     let x = ev::RunScored::create(fbb, &ev::RunScoredArgs { runner: *runner, ..Default::default() });

@@ -14,7 +14,7 @@
 //! not "more is never worse".
 //!
 //! **Not used by a game yet** (the game has no mechanism for them; PLAN M6 and later):
-//! `Stamina`, `Recovery`, `DeliveryTime`, `Blocking`, `JumpRead`, `BaserunningIQ`,
+//! `Stamina`, `Recovery`, `Blocking`, `BaserunningIQ`,
 //! `FieldingIQ`, `PitchCraft`, `Composure`, `Adaptation`, `TissueTolerance`, mass, and a
 //! penalty for a position he does not know.
 
@@ -157,6 +157,8 @@ pub fn player_spec(p: &Person, position: u8, batting_order: u8, number: u8) -> P
         fielder: fielder(p, pos),
         run_speed,
         run_tau,
+        delivery_s: if role.is_pitcher() { on_base(&p.attrs, Attr::DeliveryTime, role, bb_game::running::STRETCH_S) } else { bb_game::running::STRETCH_S },
+        jump_read_s: if role.is_pitcher() { 0.15 } else { p.attrs.get(Attr::JumpRead) },
         stamina: if role.is_pitcher() { p.attrs.get(Attr::Stamina) } else { 0.0 },
         load: Default::default(),
     }

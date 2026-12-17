@@ -87,3 +87,88 @@ fn a_runner_not_tagged_or_touching_is_back_on_his_base_at_the_end() {
     assert_eq!(st.bases, [Some(runner), None, None]);
     assert_eq!((st.outs, st.play.clone()), (1, PlayState::Dead));
 }
+
+#[test]
+fn returning_is_not_attempting_a_steal() {
+    let (mut st, r) = runner_on_first_full_count(2);
+    let next = st.next_up[0];
+    for tag in [None, Some(1.0), Some(1.01)] {
+        assert_eq!(pickoff(&mut st, r, 1, 1.0, tag), [Event::Pickoff { runner: r, base: 1, out: false }]);
+        assert_eq!((st.outs, st.balls, st.strikes, st.bases[0]), (2, 3, 2, Some(r)));
+    }
+    let ev = pickoff(&mut st, r, 1, 1.0, Some(0.99));
+    assert!(ev.contains(&Event::RunnerOut { runner: r, base: 1, kind: OutKind::Tag }));
+    assert_eq!(st.half, Half::Bottom);
+    assert_eq!(st.next_up[0], next);
+}
+
+fn double_steal() -> RulesState {
+    let (mut st, _) = runner_on_first_full_count(0);
+    st.bases[1] = Some(9);
+    st.play = PlayState::Steal(StealPlay { runners: st.bases, ..Default::default() });
+    st
+}
+
+fn arrive(st: &mut RulesState, agent: AgentId, base: Base, cause: AdvanceCause) {
+    let ev = step(st, &Input::BaseTouched { t: 2.5, agent, base, holding_ball: false });
+    assert!(ev.contains(&Event::RunnerAdvanced { runner: agent, from: base-1, to: base, cause }), "{ev:?}");
+}
+
+#[test]
+fn both_steal_if_both_safe() {
+    let mut st = double_steal();
+    let r = st.bases[0].unwrap();
+    arrive(&mut st, 9, 3, AdvanceCause::Steal);
+    arrive(&mut st, r, 2, AdvanceCause::Steal);
+    assert_eq!(st.bases, [None, Some(r), Some(9)]);
+}
+
+#[test]
+fn no_steal_for_trailer_when_lead_is_tagged() {
+    let mut st = double_steal();
+    let r = st.bases[0].unwrap();
+    step(&mut st, &Input::TagContact { t: 2.3, fielder: 0x185, runner: 9, holding_ball: true });
+    arrive(&mut st, r, 2, AdvanceCause::FieldersChoice);
+    assert_eq!((st.outs, st.bases), (1, [None, Some(r), None]));
+}
+
+#[test]
+fn indifference_is_a_fielders_choice() {
+    let (mut st, r) = runner_on_first_full_count(0);
+    st.play = PlayState::Steal(StealPlay { runners: st.bases, fielders_choice: true, ..Default::default() });
+    arrive(&mut st, r, 2, AdvanceCause::FieldersChoice);
+}
+
+#[test]
+fn throw_from_rubber_out_of_play_awards_one_even_to_other_runners() {
+    let (mut st, r) = runner_on_first_full_count(0);
+    st.bases[2] = Some(9);
+    let ev = running_overthrow(&mut st);
+    assert!(ev.contains(&Event::RunScored { runner: 9 }));
+    assert!(ev.contains(&Event::RunnerAdvanced { runner: r, from: 1, to: 2, cause: AdvanceCause::Error }));
+    assert_eq!(st.bases, [None, Some(r), None]);
+    assert_eq!((st.balls, st.strikes), (3, 2));
+}
+
+#[test]
+fn catchers_throw_out_of_play_two_bases_only_one_is_a_steal() {
+    let mut st = double_steal();
+    let r = st.bases[0].unwrap();
+    let ev = running_overthrow(&mut st);
+    assert!(ev.contains(&Event::RunScored { runner: 9 }));
+    assert!(ev.contains(&Event::RunnerAdvanced { runner: r, from: 1, to: 2, cause: AdvanceCause::Steal }));
+    assert!(ev.contains(&Event::RunnerAdvanced { runner: r, from: 2, to: 3, cause: AdvanceCause::Error }));
+    assert_eq!(st.bases, [None, None, Some(r)]);
+}
+
+#[test]
+fn hit_batter_stops_even_an_unforced_steal() {
+    let (mut st, r) = runner_on_first_full_count(0);
+    st.bases = [None, Some(r), None];
+    step(&mut st, &Input::PitchDelivered { t: 0.0 });
+    step(&mut st, &Input::BaseLeft { t: -1.0, agent: r, base: 2 });
+    step(&mut st, &Input::BallTouched { t: 0.4, what: Touch::Batter });
+    step(&mut st, &Input::SwingMeasured { t: 0.45, swung: false });
+    assert_eq!(st.play, PlayState::Dead);
+    assert_eq!(st.bases[1], Some(r));
+}

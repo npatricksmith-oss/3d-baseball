@@ -24,7 +24,7 @@ mod holder;
 mod third_coach;
 pub use third_coach::{CoachAdvice, HomeDecision};
 
-const DT: f64 = 1.0 / 60.0;
+pub(crate) const DT: f64 = 1.0 / 60.0;
 const REPLAN_S: f64 = 0.4;
 /// How far from his body's centre a fielder's glove takes the ball on his feet, m [E,
 /// sourced]: half the arm span of a man of a big-league height. ANSUR II (US Army 2012
@@ -951,23 +951,15 @@ pub struct RunnerStartParams {
     pub steal_go: Option<[f64; 4]>,
 }
 
-/// What each runner does on this pitch (agent-models §6.1, "Going on the pitch", "The
-/// steal"), by base (index 0 unused), from the rules state before the pitch: the outs, the
-/// count, whether he is forced and whether he is alone on first
-/// (`bb_agents::running::on_the_pitch`), with the manager's draw for this pitch
-/// (`Purpose::AgentPolicy`, the runner's id, sub-index [`SEND_DRAW_SUB`]; game `seed`, pitch
-/// `play`). Otherwise the runner on first with second and third open makes his own steal
-/// decision (`bb_agents::running::steals`) from his primary lead (`leads`), his own speed
-/// (`speed_of`) and his misread of the catcher's arm, drawn once a game ([`steal_arm_misread`]).
-pub fn pitch_moves(st: &RulesState, seed: u64, play: u32, leads: &[bb_agents::running::LeadSize; 4], speed_of: impl Fn(AgentId) -> f64) -> [bb_agents::running::OnThePitch; 4] {
+/// Fallback for a live-ball fixture without a Game or battery ratings.
+/// A full game supplies the actual pre-pitch plan in RunnerStartParams.
+pub fn pitch_moves(st: &RulesState, seed: u64, _play: u32, leads: &[bb_agents::running::LeadSize; 4], speed_of: impl Fn(AgentId) -> f64) -> [bb_agents::running::OnThePitch; 4] {
     use bb_agents::running::{OnThePitch, StealParams, steals};
     let mut out = [OnThePitch::Shuffle; 4];
-    let first_alone = st.bases == [st.bases[0], None, None] && st.bases[0].is_some();
     for base in 1..=3u8 {
-        let Some(id) = st.bases[base as usize - 1] else { continue };
+        let Some(_) = st.bases[base as usize - 1] else { continue };
         let forced = st.bases[..base as usize].iter().all(|b| b.is_some());
-        let u = rng(seed, play, id, Purpose::AgentPolicy, SEND_DRAW_SUB).uniform();
-        out[base as usize] = bb_agents::running::on_the_pitch(st.outs, st.balls, st.strikes, forced, first_alone && base == 1, u);
+        out[base as usize] = bb_agents::running::on_the_pitch(st.outs, st.balls, st.strikes, forced);
     }
     if let (Some(id), OnThePitch::Shuffle) = (st.bases[0], out[1]) {
         let bases = st.bases.iter().enumerate().fold(0u8, |b, (i, r)| if r.is_some() { b | 1 << i } else { b });
@@ -1026,9 +1018,6 @@ pub fn steal_arm_misread(st: &RulesState, seed: u64, runner: AgentId) -> f64 {
 
 /// Sub-index of a runner's once-a-game misread of the catcher's arm (`steal_arm_misread`).
 pub const ARM_MISREAD_SUB: u32 = 3;
-
-/// Sub-index of the manager's send draw in a runner's `AgentPolicy` stream (`pitch_moves`).
-pub const SEND_DRAW_SUB: u32 = 1;
 
 /// Each runner's choice of primary lead before the pitch (agent-models §6.1), by base (index 0
 /// unused), from what he knows: the rules state before the pitch (outs, bases, inning, score),
@@ -1461,7 +1450,7 @@ const BRAKE: f64 = throwing::BRAKE_MPS2;
 /// Braking on damp base paths [E], m/s².
 const WET_BRAKE: f64 = 4.25;
 
-fn runner_brake(field: &Field) -> f64 {
+pub(crate) fn runner_brake(field: &Field) -> f64 {
     if field.wet { WET_BRAKE } else { BRAKE }
 }
 
@@ -3392,7 +3381,7 @@ pub struct RunnerDive {
 /// One tick of a runner diving back: `rem` m from the bag, moving toward it at `v` (signed),
 /// gliding at `glide` once he has left his feet. Returns the new distance, speed and glide, and
 /// whether his hand reached the bag this tick (agent-models §6.4, "Diving back").
-fn dive_tick(rem: f64, v: f64, glide: Option<f64>, v_max: f64, tau: f64, brake: f64) -> (f64, f64, Option<f64>, bool) {
+pub(crate) fn dive_tick(rem: f64, v: f64, glide: Option<f64>, v_max: f64, tau: f64, brake: f64) -> (f64, f64, Option<f64>, bool) {
     // He leaves his feet once moving toward the bag within `DIVE_BACK_M` of it.
     let glide = glide.or_else(|| (v > 0.0 && rem <= DIVE_BACK_M).then(|| (DIVE_KEEP * v).max(DIVE_PUSH_MPS)));
     if let Some(g) = glide {
