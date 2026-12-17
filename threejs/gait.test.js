@@ -21,7 +21,7 @@ function runner(play) {
     actor,
     first,
     pose: (t) => swingPose(play, actor, t, timing, park.base),
-    run: (t) => gait(actor, t, first, { mirror, base: park.base }),
+    run: (t) => gait(actor, t, first, { mirror, base: park.base, stature: profile(actor).stature }),
   }
 }
 
@@ -133,6 +133,57 @@ test('the walk back rolls from heel to toe and transfers weight over the support
     const offset = stud - stud * Math.cos(leg.heel) + 0.092 * Math.sin(leg.heel)
     const mark = leg.ankle.clone().addScaledVector(forward(leg.toe), -offset)
     assert.ok(mark.setZ(0.092).distanceTo(flat.ankle) < 0.0001)
+  }
+})
+
+test('a full stride lands on the forefoot, absorbs the step, drives past and has flight', () => {
+  const { pose, run } = runner(plays.find((p) => p.index === 13))
+  const at = 2.164
+  const hit = pose(at)
+  const down = pose(at + 0.036)
+  const passing = pose(at + 0.082)
+  const airborne = pose(at + 0.153)
+  const ahead = forward(run(at).heading)
+  const distance = (a, b) => a.clone().sub(b).dot(ahead)
+  const kneeBend = ({ hip, knee, ankle }) => knee.clone().sub(hip).angleTo(ankle.clone().sub(knee))
+  assert.ok(hit.legs[0].heel > 0.185 && down.legs[0].heel < 0.01 && passing.legs[0].heel > 0.29)
+  assert.ok(kneeBend(down.legs[0]) > kneeBend(hit.legs[0]) + 0.18)
+  assert.ok(distance(passing.legs[1].knee, passing.legs[0].knee) > 0.16)
+  assert.ok(airborne.legs.every(({ ankle }) => ankle.z > 0.18))
+  assert.ok(airborne.pelvis.z > down.pelvis.z + 0.03)
+  assert.ok(down.legs[0].hip.z > down.legs[1].hip.z + 0.009)
+  const stud = ({ ankle, toe, heel }) =>
+    ankle
+      .clone()
+      .addScaledVector(forward(toe), 0.13 * Math.cos(heel) - 0.092 * Math.sin(heel))
+      .setZ(ankle.z - 0.13 * Math.sin(heel) - 0.092 * Math.cos(heel))
+  const planted = stud(hit.legs[0])
+  assert.ok(Math.abs(planted.z) < 1e-6)
+  for (let i = 1; i <= 20; i++) {
+    const foot = pose(at + i / 240).legs[0]
+    assert.ok(stud(foot).distanceTo(planted) < 1e-6)
+  }
+  for (const [p, leg] of [
+    [hit, 0],
+    [airborne, 1],
+  ]) {
+    assert.ok(distance(p.legs[leg].ankle, p.legs[1 - leg].ankle) > 0.41)
+    assert.ok(distance(p.arms[1 - leg].hand, p.arms[leg].hand) > 0.44)
+    assert.ok(distance(p.arms[1 - leg].shoulder, p.arms[leg].shoulder) > 0.04)
+    assert.ok(distance(p.legs[leg].hip, p.legs[1 - leg].hip) > 0.014)
+  }
+})
+
+test('the scoring runner lowers his trailing cleat beside the plate without a kick back', () => {
+  const play = plays.find((p) => p.index === 38)
+  const { events, timing } = review(play)
+  const actor = play.actors.find((a) => !a.fielding && a.id !== play.batter)
+  const pose = (t) => playerPose(play, actor, t, timing.contact, events, park.base)
+  const end = pose(12.6).legs[0].ankle
+  for (let i = 0; i <= 120; i++) {
+    const { hip, knee, ankle } = pose(11.96 + i / 200).legs[0]
+    if (i > 85) assert.ok(ankle.clone().setZ(end.z).distanceTo(end) < 0.061)
+    assert.ok(knee.clone().sub(hip).angleTo(ankle.clone().sub(knee)) < 2.41)
   }
 })
 

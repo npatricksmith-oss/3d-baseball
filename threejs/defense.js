@@ -172,11 +172,11 @@ function poseFor(play, actor, t, contact, event, base, steps) {
     split ??
     (!event && base && role >= 2 && role <= 6 ? coveringStance(play, actor.track, base) : null)
   const brace = cover && !split ? cover.brace(t) : 0
-  const run = actor.fielding
-    ? gait(actor, t, -0.79 - (actor.id % 7) * 0.037, { cover })
-    : gait(actor, t, actor.track[0][0] - 0.37, { base, leadUntil: contact })
-  const { root, speed, shuffle } = run
   const style = profile(actor)
+  const run = actor.fielding
+    ? gait(actor, t, -0.79 - (actor.id % 7) * 0.037, { cover, stature: style.stature })
+    : gait(actor, t, actor.track[0][0] - 0.37, { base, leadUntil: contact, stature: style.stature })
+  const { root, speed, shuffle } = run
   const pace = clamp(speed / 5.8, 0, 1)
   const catcher = role === 2 ? 1 - ease(t, contact + 0.065, contact + 0.51) : 0
   const throwingSide =

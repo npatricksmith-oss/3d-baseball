@@ -11,6 +11,7 @@ import { profile } from './profiles.js'
 import { playerPose } from './defense.js'
 import { fitToBase, forward } from './motion.js'
 import { review } from './review.js'
+import { swingPose } from './swing.js'
 import { ballAt, poseAt } from './tracks.js'
 
 // Exercise the exporter too, without replacing the seed 1 reel used by other tests.
@@ -156,6 +157,24 @@ test('17 / 29 lifts the lead knee, folds the web in front and bends into the lan
     if (previous) assert.ok(forearm.angleTo(previous) < 0.46)
     previous = forearm
   }
+})
+
+test('14 / 54 clears the edge of the bag without a sudden drop on the far side', () => {
+  const { play, timing, park } = replay(14, 54)
+  const runner = play.actors.find((a) => a.id === play.batter)
+  const step = (t) => {
+    const leg = swingPose(play, runner, t, timing, park.base).legs[1]
+    fitToBase(leg, park.base)
+    return leg
+  }
+  let prev = step(11.03)
+  for (let j = 1; j <= 120; j++) {
+    const leg = step(11.03 + j / 1000)
+    assert.ok(Math.abs(leg.ankle.z - prev.ankle.z) < 0.006)
+    prev = leg
+  }
+  assert.ok(step(11.07).ankle.z > 0.22)
+  assert.equal(prev.ankle.z, 0.092)
 })
 
 test('159 / 37 Broadcast cuts from first to the covering pitcher before Receive', () => {

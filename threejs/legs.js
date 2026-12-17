@@ -47,7 +47,7 @@ export function solveLeg(leg, ground = 0) {
   ankle.copy(start)
   ankle.z += ground
   leg.heel = initial
-  const roll = clamp((ground + soleHeight(initial) + 0.064 - ankle.z) / 0.064, 0, 1)
+  const roll = 1 - ease(ankle.z - ground - soleHeight(initial), 0.008, 0.144)
   for (let i = 0; i < 5; i++) {
     leg.knee = kneeAt(hip, ankle, toe, length, opening)
     const shin = leg.knee.clone().sub(ankle)

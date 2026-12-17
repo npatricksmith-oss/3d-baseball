@@ -157,10 +157,10 @@ export function swingPose(play, actor, t, timing, base) {
 function pose(play, actor, t, { launch, contact, finish }, base, last) {
   const mirror = Math.sign(actor.track[0][1][0]) || 1
   const local = (v) => new V(mirror * v.x, v.y, v.z)
-  const run = gait(actor, t, finish + 0.13, { mirror, base })
+  const style = profile(actor)
+  const run = gait(actor, t, finish + 0.13, { mirror, base, stature: style.stature })
   const { root, heading, pace, bank, bob, swing } = run
   const start = local(poseAt(actor.track, 0).position)
-  const style = profile(actor)
   const { stance, stature, build } = style
   const setup = 1 - ease(t, -0.5, 0)
   const settle = Math.sin(stance.rate * 0.5 * t) * setup

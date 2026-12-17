@@ -88,7 +88,7 @@ function schedule(track, first, base, leadUntil) {
   return steps
 }
 
-export function gait(actor, t, first, { mirror = 1, base, leadUntil, cover } = {}) {
+export function gait(actor, t, first, { mirror = 1, base, leadUntil, cover, stature = 1 } = {}) {
   const { track } = actor
   const center = (at) => {
     if (cover) return cover.center(at)
@@ -125,12 +125,20 @@ export function gait(actor, t, first, { mirror = 1, base, leadUntil, cover } = {
   // The heel settles before the hips pass above the supporting shoe.
   // Let the belt tip and the weight travel over that side. Keep both
   // the replay root and the supporting studs in their recorded places.
-  const walk = walking(speed) * ease(speed, 0.19, 1.06) * (1 - shuffle)
+  // A runner crossing the walking speed range in a sudden stop still
+  // has a running foot in the air. Finish the step before changing gait.
+  const walk =
+    walking(speed) *
+    ease(speed, 0.19, 1.06) *
+    (1 - shuffle) *
+    (1 - ease(Math.abs(drive), 0.48, 0.91))
   const swing = Math.cos(Math.PI * (phase + 0.21 - 0.219 * walk))
   const wristBeat = Math.cos(Math.PI * (phase + 0.143 - 0.198 * walk))
-  const balance = -walk * Math.cos(Math.PI * (phase - 0.491))
+  const run = ease(speed, 1.76, 4.2) * (1 - shuffle)
+  const balance =
+    -walk * Math.cos(Math.PI * (phase - 0.491)) - 0.645 * run * Math.cos(Math.PI * (phase - 0.216))
   const bob = lerp(
-    -0.033 * sprint * Math.cos(2 * Math.PI * (phase - 0.23)),
+    sprint * (0.003 - 0.022 * Math.cos(2 * Math.PI * (phase - 0.166))),
     -0.019 * Math.cos(2 * Math.PI * (phase - 0.123)) - 0.013,
     walk,
   )
@@ -188,9 +196,23 @@ export function gait(actor, t, first, { mirror = 1, base, leadUntil, cover } = {
     // Keep the two starts, checks, shuffles and stops flat. At a walk
     // the weight rolls from the rear studs onto the toe before lift.
     const weight = ease(at - first, 0.22, 0.585) * (1 - lead) * (1 - pivot)
-    const strike = -0.194 * slow * weight * ease(speed, 0.18, 1.15)
-    const push = 0.311 * slow * weight * ease(velocity(at + hold), 0.22, 1.26)
-    return { ankle, toe, hold, lead, speed, strike, push }
+    // Land on the forward studs at speed. A base touch has its own
+    // fixed print, timed to the crossing even when the runner cuts hard.
+    const d = (base ?? 0) / Math.SQRT2
+    const raised = base
+      ? Math.min(
+          Math.hypot(Math.abs(ankle.x) - d, ankle.y - d),
+          Math.hypot(ankle.x, ankle.y - 2 * d),
+        )
+      : Infinity
+    const distance = base ? Math.min(raised, Math.hypot(ankle.x, ankle.y)) : Infinity
+    const fast = ease(distance, 0.49, 0.819) * ease(speed, 2.34, 6.41)
+    const edge =
+      ease(raised, 0.203, 0.388) * (1 - ease(raised, 0.526, 0.748)) * ease(speed, 0.86, 2.63)
+    const strike = weight * (0.214 * fast - 0.194 * slow * ease(speed, 0.18, 1.15))
+    const push = weight * (0.338 * fast + 0.311 * slow) * ease(velocity(at + hold), 0.22, 1.26)
+    ankle.addScaledVector(forward(facing), -0.026 * weight * fast)
+    return { ankle, toe, hold, lead, speed, strike, push, fast, edge }
   }
 
   function foot(side) {
@@ -208,7 +230,9 @@ export function gait(actor, t, first, { mirror = 1, base, leadUntil, cover } = {
 
     if (u === 0) {
       const support = (t - steps[i]) / from.hold
-      const heel = from.strike * (1 - ease(support, 0, 0.265)) + from.push * ease(support, 0.57, 1)
+      const heel =
+        from.strike * (1 - ease(support, 0, 0.265 + 0.162 * from.fast)) +
+        from.push * ease(support, 0.57 - 0.128 * from.fast, 1)
       const ankle = from.ankle.addScaledVector(forward(from.toe), studShift(heel))
       ankle.z = soleHeight(heel)
       return { ...from, heel, stride }
@@ -219,29 +243,47 @@ export function gait(actor, t, first, { mirror = 1, base, leadUntil, cover } = {
     // measure reach from the moving hip, not the chord between prints.
     const lift = Math.sin(Math.PI * u)
     const recovery = Math.sin(Math.PI * (u + 0.112 * lift)) ** 2
-    const unfold = u - 0.056 * lift
+    const unfold = u - 0.038 * lift
     const flight = point(
       root,
       heading,
       side * 0.103,
-      (0.147 + 0.299 * sprint) * -Math.cos(Math.PI * unfold),
+      (0.136 + 0.219 * sprint) * -Math.cos(Math.PI * unfold),
       0.092 + (0.131 + 0.264 * sprint) * recovery + 0.116 * lift,
     )
     // Push over the front studs before lifting the knee. Ease away from
-    // the planted toe and bring the sole back flat on the next print.
-    const heel = (0.54 + 0.67 * sprint) * recovery + 0.308 * Math.sin(Math.PI * Math.min(1, 2 * u))
+    // the planted toe and sweep back toward the next strike.
+    const heel = (0.54 + 0.67 * sprint) * recovery + 0.28 * Math.sin(Math.PI * Math.min(1, 2 * u))
     const tip = studShift(heel)
+    // The foot is moving backwards relative to the runner at touchdown
+    // and takeoff. Match that velocity without the overshoot caused by
+    // dragging the planted foot along with the moving hip.
+    const depart = clamp(u / 0.23, 0, 1)
+    const arrive = clamp((1 - u) / 0.19, 0, 1)
+    const away = 1 - (1 - depart) ** 2 * (1 + 2 * depart * (1 - 0.965 * from.fast))
+    const into = (1 - arrive) ** 2 * (1 + 2 * arrive * (1 - 0.965 * to.fast))
     const ankle = from.ankle
       .clone()
       .addScaledVector(forward(from.toe), tip)
-      .lerp(flight, ease(u, 0, 0.151))
-      .lerp(to.ankle, ease(u, 0.825, 1))
+      .lerp(flight, away)
+      .lerp(to.ankle, lerp(into, ease(u, 0.697, 0.955), to.edge))
+    // Shorter runners and players sitting into a stop have less room
+    // for the recovering heel under the seat of the trousers.
+    const braking = (1 - ease(to.speed, 0.24, 2.43)) * ease(from.speed, 2.94, 5.61)
+    // On a hard stop put the shoe down beside the other one. Letting it
+    // pass the last print would require a second move back after the stop.
+    if (braking) ankle.lerp(to.ankle, braking * ease(u, 0.49, 0.89))
+    const room = stature * (1 - 0.102 * Math.abs(drive)) - 0.039 - 0.31 * braking
+    const arc = lerp(1, room, ease(lift, 0.28, 0.85))
+    ankle.z = 0.092 + (flight.z - 0.092) * ease(lift, 0, 0.165) * arc
+    // When stepping just beyond a raised bag, clear the edge earlier.
+    if (to.edge) ankle.z += 0.092 * to.edge * ease(u, 0.45, 0.833) * (1 - ease(u, 0.828, 1))
     const toe = stepTurn(from.toe, to.toe, u, travel)
 
     // Keep a bend in the leg through toe-off and the sweep into contact.
     // A high running hip can otherwise pull the shin beyond full length.
     const span = ankle.clone().sub(root).dot(forward(heading))
-    ankle.z += 0.068 * ease(Math.abs(span), 0.324, 0.504) * ease(lift, 0, 0.33)
+    ankle.z += 0.052 * ease(Math.abs(span), 0.26, 0.506) * ease(lift, 0, 0.162)
     // At a walk the foot travels between fixed prints. Fade the arc
     // with the length of that step, even when the track ends abruptly.
     // Moving a planted foot toward the slowing hip makes it slide.
@@ -272,8 +314,8 @@ export function gait(actor, t, first, { mirror = 1, base, leadUntil, cover } = {
       }
     }
     // Keep the same angle on both sides of toe-off and heel strike.
-    const rollOff = from.push * (1 - ease(u, 0.038, 0.45))
-    const land = to.strike * ease(u, 0.45, 0.826)
+    const rollOff = from.push * (1 - ease(u, 0.038, 0.45 - 0.125 * from.fast))
+    const land = to.strike * ease(u, 0.45 + 0.196 * to.fast, 0.826)
     const shift = rollOff + land
     if (shift) {
       ankle.addScaledVector(forward(toe), studShift(shift))
