@@ -18,14 +18,19 @@ pub(super) fn open(
     writable: bool,
 ) -> Result<(*mut BbLeague, Value), String> {
     let path = Path::new(path.to_str().map_err(|_| "Invalid UTF-8 path")?);
-    let (save, league) = if writable {
+    let (mut save, league) = if writable {
         Save::open(path)
     } else {
         Save::open_read_only(path)
     }
     .map_err(|e| format!("Close other copies of the league and retry. {e}"))?;
+    let explicit = viewer != TeamId::MAX;
+    let viewer = if explicit { viewer } else { saved(save.my_club())?.unwrap_or(0) };
     if viewer as usize >= league.teams.len() {
         return Err(format!("No club {viewer} in this league"));
+    }
+    if explicit && writable {
+        saved(save.set_my_club(viewer))?;
     }
     let handle = Box::new(BbLeague {
         save,
@@ -58,6 +63,9 @@ pub unsafe extern "C" fn bb_league_manage(
 #[derive(Deserialize)]
 #[serde(tag = "op", rename_all = "camelCase", deny_unknown_fields)]
 enum Command {
+    MyClub {
+        club: TeamId,
+    },
     Sim,
     Play {
         club: TeamId,
@@ -141,6 +149,14 @@ impl BbLeague {
         let mut feedback = json!({});
         self.watch = None;
         let note: String = match cmd {
+            Command::MyClub { club } => {
+                if club as usize >= l.teams.len() {
+                    return Err(format!("No club {club} in this league"));
+                }
+                saved(db.set_my_club(club))?;
+                self.viewer = club;
+                "My club saved. Moves, trades and draft picks now use this club.".into()
+            }
             Command::Sim | Command::Play { .. } => {
                 if let Command::Play { club } = cmd {
                     let scheduled = schedule(l).iter().any(|g| {
@@ -448,6 +464,40 @@ mod tests {
     #[test]
     fn fog_off_research_save_still_returns_scout_reports() {
         check_fog(false);
+    }
+
+    #[test]
+    fn my_club_survives_reopening_and_keeps_each_offices_decisions() {
+        let path = fixture(&League::new(4, 4, 6).unwrap());
+        let load = |viewer, writable| unsafe { Box::from_raw(open(&path, viewer, writable).unwrap().0) };
+        let mut h = load(TeamId::MAX, true);
+        assert_eq!(h.viewer, 0);
+        h.command(Command::AutoTrades).unwrap();
+        h.command(Command::AutoDraft).unwrap();
+        let doc = h.command(Command::MyClub { club: 2 }).unwrap();
+        assert_eq!(doc["viewer"], 2);
+        assert_eq!(doc["office"]["autoTrades"], true);
+        assert_eq!(doc["office"]["autoDraft"], false);
+        assert_eq!(doc["players"], snapshot(&h.league, 2)["players"]);
+        assert!(h.command(Command::MyClub { club: 4 }).is_err());
+        assert_eq!(h.viewer, 2);
+        let [a, b, ..] = h.league.lineups[2].order;
+        h.command(Command::Lineup { a, b, field: false }).unwrap();
+        drop(h);
+        let mut reader = load(1, false);
+        assert_eq!(reader.viewer, 1);
+        assert!(reader.command(Command::MyClub { club: 3 }).is_err());
+        drop(reader);
+        let h = load(TeamId::MAX, true);
+        assert_eq!(h.viewer, 2);
+        assert_eq!(h.league.lineups[2].order[0], b);
+        assert!(h.league.offices[&0].manual_trades && h.league.offices[&0].auto_draft);
+        assert!(h.save.verify().unwrap().faults.is_empty());
+        drop(h);
+        assert!(open(&path, 4, true).is_err());
+        assert_eq!(load(TeamId::MAX, false).viewer, 2);
+        assert_eq!(load(3, true).viewer, 3);
+        assert_eq!(load(TeamId::MAX, false).viewer, 3);
     }
 
     #[test]

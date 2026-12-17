@@ -39,20 +39,21 @@ void FBbOffice::Watch()
 	auto* World=Host->GetWorld();
 	auto* PC=World->GetFirstPlayerController();
 	auto* Director=World->SpawnActorDeferred<ABbDirector>(ABbDirector::StaticClass(),FTransform::Identity);
-	FString Match=TEXT("LEAGUE    /    ")+Abbr(Club);
+	BbSavePlay::FLeague Match;
+	Match.File=Str(Options,"file");
+	Match.Season=Num(Data,"season");
+	Match.Day=Num(Data,"day");
 	for (auto G : Games)
-		if (InClub(G) && Flag(G,"final") && !Flag(G,"farm") && Num(G,"day")==Num(Data,"day"))
+		if (InClub(G) && Flag(G,"final") && !Flag(G,"farm") && Num(G,"day")==Match.Day)
 		{
-			Match=Abbr(Num(G,"away"))+TEXT("   @   ")+Abbr(Num(G,"home"))+TEXT("    /    DAY ")+Val(G,"day");
-			if (auto* Hud=Cast<ABbHUD>(PC->GetHUD()))
+			Match.Game=Num(G,"id");
+			for (int Side=0; Side<2; ++Side)
 			{
-				for (int Side=0; Side<2; ++Side)
-				{
-					int Id=Num(G,Side ? "home" : "away");
-					Hud->LeagueAbbr[Side]=Abbr(Id);
-					Hud->LeagueName[Side]=Str(Teams[Id],"name");
-				}
+				const int Id=Num(G,Side ? "home" : "away");
+				Match.Abbr[Side]=Abbr(Id);
+				Match.Name[Side]=Str(Teams[Id],"name");
 			}
+			break;
 		}
 	Director->SetLeagueGame(MoveTemp(Started),Match);
 	PC->bShowMouseCursor=false;

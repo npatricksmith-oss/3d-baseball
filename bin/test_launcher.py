@@ -161,7 +161,9 @@ class Choices(unittest.TestCase):
                 self.assertEqual(app.clubs(), [(7, "Detroit Foundry")])
         self.assertEqual(app.game_command(app.HUB, False, 7, "", None),
                          [app.ROOT / "client/league.sh", "hub", "-BbClub=7"])
-        self.assertIn("-BbBaseLineup", app.game_command(app.HUB, True, 0, "", None))
+        self.assertEqual(app.game_command(app.HUB, True, None, "", None),
+                         [app.ROOT / "client/league.sh", "hub", "-BbBaseLineup"])
+        self.assertIn("-BbClub=0", app.game_command(app.HUB, True, 0, "", None))
 
     def test_seed_and_saved_play(self):
         with tempfile.TemporaryDirectory() as folder, patch.object(app, "UE", Path(folder)):

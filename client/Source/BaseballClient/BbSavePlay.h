@@ -9,7 +9,7 @@ class SMultiLineEditableTextBox;
 /**
  * Saving and loading a play from the instant replay (owner, 2026-11-15; D9 2026-11-18).
  * The replay shows a "Save this play" button (or the S key); it opens a dialog with Cancel
- * and Save, the game's seed and the play's number, and a box for a comment. Save writes
+ * and Save, the game and play number, and a box for a comment. Save writes
  * one .toml and its companion .timeline blob to saved-plays/ at the top of the repository,
  * stamped with the build's git commit, so the play plays back identically on later builds.
  */
@@ -29,10 +29,31 @@ namespace BbSavePlay
 		TArray<uint8> Runs[2];
 	};
 
+	/** Source labels only. Playback never opens the league file. */
+	struct FLeague
+	{
+		FString File, Abbr[2], Name[2];
+		int32 Season = 0, Day = 0, Game = 0;
+		bool IsSet() const { return !File.IsEmpty(); }
+		FString Match() const;
+	};
+
 	/** What a saved file records besides the comment. */
 	struct FWhat
 	{
 		uint64 Seed = 0;
+		FLeague League;
+		FString SavedTag(const FString& CommitTag) const
+		{
+			return League.IsSet()
+				? FString::Printf(TEXT("SAVED PLAY  %s @ %s   S%d  DAY %d   #%u"), *League.Abbr[0], *League.Abbr[1], League.Season, League.Day, Play)
+				: FString::Printf(TEXT("SAVED PLAY    seed %llu    play %u    %s"), Seed, Play, *CommitTag);
+		}
+		FString Source() const
+		{
+			return League.IsSet() ? FString::Printf(TEXT("league=%s day=%d game=%d"), *League.File, League.Day, League.Game)
+				: FString::Printf(TEXT("seed=%llu"), Seed);
+		}
 		uint32 Play = 0;
 		uint8 Inning = 0;
 		bool bTop = true;
@@ -48,14 +69,14 @@ namespace BbSavePlay
 		FBoard BoardBefore, BoardAfter;
 	};
 
-	/** Who played and where, as the save's build had it: the 18 players and the park. A
+	/** Who played and where, as the save's build had it: the active players and the park. A
 	 *  viewer built later shows these, not its own rosters and park (D9). */
 	struct FContext
 	{
 		TArray<BbPlayer> Roster;
 		bool bHasPark = false;
 		BbPark Park{};
-		bool HasRoster() const { return Roster.Num() == 18; }
+		bool HasRoster() const;
 	};
 
 	/** What Read() loads from a saved-play .toml file. */
@@ -81,7 +102,7 @@ namespace BbSavePlay
 	/** Resolves a -BbSavedPlay=<path> argument against CWD, the repo root, and saved-plays/. */
 	FString ResolveTomlPath(const FString& Arg);
 
-	/** Writes <Dir>/seed<seed>-play<n>-<yyyymmdd-hhmmss>.toml and .timeline; returns the
+	/** Writes a timestamped .toml and .timeline; returns the
 	 *  TOML's full path, or an empty string if either could not be written. */
 	FString WriteTo(const FString& Dir, const FWhat& What, const FContext& Context, const FString& Comment, const uint8* TimelineBlob, size_t TimelineLen);
 
@@ -120,8 +141,8 @@ namespace BbSavePlay
 	 *  out the board before the pitch. Fills Out.Play and bOk, or the error. */
 	void FinishView(FBbSim& Sim, FView& Out);
 
-	/** Describes the roster and park a sim holds, for writing into a save. */
-	FContext ContextOf(const FBbSim& Sim);
+	/** Describes the players on one pitch and the park, for writing into a save. */
+	FContext ContextOf(const FBbSim& Sim, const FBbPlay& Play);
 }
 
 DECLARE_DELEGATE_OneParam(FBbOnSavePlay, const FString& /*Comment*/);

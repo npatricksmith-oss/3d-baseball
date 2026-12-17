@@ -82,10 +82,11 @@ class ABbDirector : public AActor
 
 public:
 	ABbDirector();
-	void SetLeagueGame(TUniquePtr<FBbSim> Game, FString Match)
+	void SetLeagueGame(TUniquePtr<FBbSim> Game, const BbSavePlay::FLeague& Match)
 	{
 		Sim = MoveTemp(Game);
-		LeagueMatch = MoveTemp(Match);
+		League = Match;
+		LeagueMatch = League.Match();
 	}
 	virtual void BeginPlay() override;
 	virtual void Tick(float DeltaSeconds) override;
@@ -109,6 +110,7 @@ private:
 	/** Words for the box's title and subtitle. */
 	void BoxTitles(FString& Title, FString& Subtitle) const;
 
+	BbSavePlay::FLeague League;
 	FString LeagueMatch;
 	TUniquePtr<FBbSim> Sim;
 	FBbPlay Current;
@@ -1061,8 +1063,8 @@ private:
 		BbSavePlay::FWhat What;
 		BbSavePlay::FContext Context;
 	} SaveTarget;
-	/** True if the pointer is a blob this director holds (Current, LivePlay, NextPlay or a history entry). */
-	bool HoldsBlob(const uint8* Blob) const;
+	/** Find the pitch and its roster for a blob this director holds (Current, LivePlay, NextPlay or a history entry). */
+	const FBbPlay* FindPlay(const uint8* Blob) const;
 	/** Where the dialog was left: its distance from the screen's right and top edges (Slate units). */
 	FVector2D SaveDialogOffset = FVector2D(28.f, 76.f);
 	bool bPausedBeforeSave = false;

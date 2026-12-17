@@ -30,11 +30,11 @@ bool FBbSim::Start(const FString& LibraryPath, uint64 Seed, BbLeague* League)
 	FnGameFree = reinterpret_cast<decltype(FnGameFree)>(Sym(TEXT("bb_game_free")));
 	FnInfo = reinterpret_cast<decltype(FnInfo)>(Sym(TEXT("bb_timeline_info")));
 	FnSample = reinterpret_cast<decltype(FnSample)>(Sym(TEXT("bb_timeline_sample")));
-	FnRoster = reinterpret_cast<decltype(FnRoster)>(Sym(TEXT("bb_game_roster")));
+	FnPlayer = reinterpret_cast<decltype(FnPlayer)>(Sym(TEXT("bb_game_player")));
 	// Optional: an older library without the box score still plays the game.
 	FnBoxScore = reinterpret_cast<decltype(FnBoxScore)>(Sym(TEXT("bb_game_box_score")));
 	FnPark = reinterpret_cast<decltype(FnPark)>(Sym(TEXT("bb_game_park")));
-	if (!FnPark || !FnRoster || !FnCreate || !FnAdvance || !FnBlobFree || !FnGameFree || !FnInfo || !FnSample)
+	if (!FnPark || !FnPlayer || !FnCreate || !FnAdvance || !FnBlobFree || !FnGameFree || !FnInfo || !FnSample)
 	{
 		UE_LOG(LogBbSim, Error, TEXT("The sim library at %s is missing part of the C ABI"), *LibraryPath);
 		return false;
@@ -64,31 +64,38 @@ bool FBbSim::Start(const FString& LibraryPath, uint64 Seed, BbLeague* League)
 		UE_LOG(LogBbSim, Error, TEXT("The sim gave no park"));
 		return false;
 	}
-	// Who throws left: the rosters never change during a game, so read them once here.
-	for (uint32 Side = 0; Side < 2; ++Side)
+	UseRecorded(ReadRoster(), nullptr);
+	return true;
+}
+
+// A substitute inherits a slot, not an identity. Look up the batting agents
+// directly: a pinch hitter or runner can still be on the bench list awaiting
+// a field assignment. His usual position may belong to somebody else.
+TArray<BbPlayer> FBbSim::ReadRoster() const
+{
+	TArray<BbPlayer> Roster;
+	for (uint16 Side = 0; Side < 2; ++Side)
 	{
-		// League games have a DH. The pitcher has a fielding ID only.
-		auto Lookup = reinterpret_cast<decltype(&bb_game_player)>(Sym(TEXT("bb_game_player")));
-		for (uint32 Slot = 0; Slot < (League ? 10u : 9u); ++Slot)
+		bool bDH = false;
+		for (uint16 Order = 1; Order <= 9; ++Order)
 		{
-			BbPlayer P{};
-			if (Slot == 9 ? (!Lookup || Lookup(Game, (Side << 8) | 0x81, &P) != 1) : FnRoster(Game, Side, Slot, &P) != 1)
+			BbPlayer P{}, Fielder{};
+			if (FnPlayer(Game, (Side << 8) | Order, &P) != 1) return {};
+			bDH |= P.position == 10;
+			if (FnPlayer(Game, P.field_agent, &Fielder) != 1 || Fielder.player_id != P.player_id)
 			{
-				continue;
+				P.field_agent = MAX_uint16; // bats or runs only on this pitch
 			}
-			if (P.throws == 1)
-			{
-				LeftHanded.Add(P.bat_agent);
-				LeftHanded.Add(P.field_agent);
-			}
-			const FString Name = UTF8_TO_TCHAR(P.family);
-			Family.Add(P.bat_agent, Name);
-			Family.Add(P.field_agent, Name);
-			Players.Add(P.bat_agent, P);
-			Players.Add(P.field_agent, P);
+			Roster.Add(P);
+		}
+		if (bDH)
+		{
+			BbPlayer Pitcher{};
+			if (FnPlayer(Game, (Side << 8) | 0x81, &Pitcher) != 1) return {};
+			Roster.Add(Pitcher);
 		}
 	}
-	return true;
+	return Roster;
 }
 
 FBbPlay FBbSim::Next()
@@ -98,6 +105,7 @@ FBbPlay FBbSim::Next()
 	if (Game && FnAdvance(Game, &Play.Blob, &Play.Len) == 1)
 	{
 		Play.bValid = FnInfo(Play.Blob, Play.Len, &Play.Info) == 1;
+		if (Play.bValid) Play.Roster = ReadRoster();
 	}
 	return Play;
 }
@@ -212,38 +220,13 @@ FBbPlay FBbSim::LoadRecorded(const TArray<uint8>& Bytes, FString& Why) const
 	return Play;
 }
 
-TArray<BbPlayer> FBbSim::AllPlayers() const
-{
-	TArray<BbPlayer> Out;
-	for (const TPair<uint16, BbPlayer>& Pair : Players)
-	{
-		// Each player is in the map under both of his ids: keep the batting one.
-		if (Pair.Key == Pair.Value.bat_agent)
-		{
-			Out.Add(Pair.Value);
-		}
-	}
-	Out.Sort([](const BbPlayer& A, const BbPlayer& B) { return A.bat_agent < B.bat_agent; });
-	return Out;
-}
-
 void FBbSim::UseRecorded(const TArray<BbPlayer>& Roster, const BbPark* RecordedPark)
 {
-	LeftHanded.Reset();
-	Family.Reset();
 	Players.Reset();
 	for (const BbPlayer& P : Roster)
 	{
-		if (P.throws == 1)
-		{
-			LeftHanded.Add(P.bat_agent);
-			LeftHanded.Add(P.field_agent);
-		}
-		const FString Name = UTF8_TO_TCHAR(P.family);
-		Family.Add(P.bat_agent, Name);
-		Family.Add(P.field_agent, Name);
-		Players.Add(P.bat_agent, P);
-		Players.Add(P.field_agent, P);
+		if (P.batting_order) Players.Add(P.bat_agent, P);
+		if (P.field_agent != MAX_uint16) Players.Add(P.field_agent, P);
 	}
 	if (RecordedPark)
 	{
