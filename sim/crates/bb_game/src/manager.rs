@@ -223,8 +223,8 @@ pub fn choose_reliever(g: &Game, side: usize) -> Option<PlayerId> {
         })
         .or_else(|| {
             let staff = &g.staffs[side];
-            let emergency = staff.arm.fatigue() >= EMERGENCY_FATIGUE
-                || staff.on_mound().pitches >= EMERGENCY_PITCHES;
+            let at_limit = staff.on_mound().pitches >= EMERGENCY_PITCHES;
+            let emergency = staff.arm.fatigue() >= EMERGENCY_FATIGUE || at_limit;
             if inning < 10 && !emergency {
                 return None;
             }
@@ -232,9 +232,9 @@ pub fn choose_reliever(g: &Game, side: usize) -> Option<PlayerId> {
             let remaining = staff.members.iter().filter(|m| {
                 matches!(m.job, Job::Pen(_)) && l.available.contains(&m.spec.who.player_id)
             });
-            // Extra innings alone must not spend the last spare on a routine change.
+            // Keep the last spare for the pitch limit, even if the current arm is tired.
             // An open pitching position always needs filling.
-            let reserve_last = !emergency && !l.open_positions().contains(&1)
+            let reserve_last = !at_limit && !l.open_positions().contains(&1)
                 && remaining.clone().take(2).count() == 1;
             let key = |m: &crate::bench::Member| {
                 (m.job == Job::Pen(PenRole::Spare), m.spec.load.residual / m.spec.stamina.max(1.0))
@@ -471,6 +471,8 @@ fn extra_innings_keep_the_last_spare_for_an_emergency() {
     spare.job = Job::Pen(PenRole::Spare);
     let id = spare.spec.who.player_id;
     g.st.lineups.as_mut().unwrap().sides[side].available = vec![id];
+    assert_eq!(choose_reliever(&g, side), None);
+    g.staffs[side].arm.effort = 1.5 * g.staffs[side].arm.stamina;
     assert_eq!(choose_reliever(&g, side), None);
     g.staffs[side].work.last_mut().unwrap().pitches = EMERGENCY_PITCHES;
     assert_eq!(choose_reliever(&g, side), Some(id));
