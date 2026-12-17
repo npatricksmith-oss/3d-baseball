@@ -294,6 +294,26 @@ The "5.48" at the top of the last block is a coincidence of two samples: the div
 
 ## 3. The rows
 
+### 2026-12-17 (A7–A9 second review, PR #67)
+
+On seeds 1200–1499 the review of `abde38fe` found 2.12 attempts per game at 78.9% success on standard rosters and 2.05 at 81.6% on varied rosters. Those games informed the new settings. We checked the same settings on seeds 1500–1799.
+
+Runners now require about 0.012 s more to spare on discretionary attempts. The known-route credit fell from 0.53 to 0.47 standard deviations. A pitcher shortens his lift against a fast runner by up to 0.18 s and the runner expects half the adjustment. The cover man carries his break into live play on contact. Both teams count toward each row. Attempts equal steals plus caught stealing.
+
+| Rosters | Seeds | Steals | Caught | Attempts/game | Success | Pickoff outs / throws |
+|---|---|---:|---:|---:|---:|---:|
+| Standard | 1200–1499 | 436 | 107 | 1.810 | 80.3% | 13 / 56 |
+| Varied | 1200–1499 | 420 | 92 | 1.707 | 82.0% | 5 / 36 |
+| Standard | 1500–1799 | 391 | 74 | 1.550 | 84.1% | 12 / 47 |
+| Varied | 1500–1799 | 450 | 121 | 1.903 | 78.8% | 4 / 32 |
+| **Standard total** | **1200–1799** | **827** | **181** | **1.680** | **82.0%** | **25 / 103** |
+| **Varied total** | **1200–1799** | **870** | **213** | **1.805** | **80.3%** | **9 / 68** |
+| MLB 2023–25 | 7,289 games | 10,560 | 2,816 | 1.835 | 78.9% | — |
+
+Across 600 games per roster, standard teams attempted 8.7% fewer steals than the 1.84 target and varied teams attempted 1.9% fewer. Success ran 3.0 and 1.3 percentage points above 79%, respectively. Standard teams were more conservative in the second sample, which fell below the target range at 1.55 attempts per game.
+
+From `sim/`, run `cargo run --release -p bb_game --example running_game -- 300 1200` with and without a final `varied` argument. Repeat with first seed `1500`. The example compares running totals from both scoring readers for every game.
+
 ### 2026-12-17 (A7–A9 review fixes, PR #67, `da2bbd46`)
 
 The pitcher shortens his lift by up to 0.15 s against fast runners. They now expect two-thirds of that adjustment when choosing to go. The credit for a familiar route fell from 0.55 to 0.53 standard deviations. The pitch, first step, throw and tag still decide the race.

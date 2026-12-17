@@ -84,7 +84,7 @@ impl Game {
             .flatten()
             .map(|&id| self.runner_speed.speed(id))
             .fold(0.0, f64::max);
-        let quick = (0.20 * (fastest - run::LEAGUE_TOP_SPEED_MPS)).clamp(0.0, 0.15);
+        let quick = (0.24 * (fastest - run::LEAGUE_TOP_SPEED_MPS)).clamp(0.0, 0.18);
         let stretch = arm.delivery_s - quick;
         let mut starts = live::steal_starts(st, self.seed, self.play);
         let commit = if mask == 0 {
@@ -150,10 +150,10 @@ impl Game {
             // Scout the usual delivery. The read of this rhythm is independent
             // of the actual lift, jump, pitch location and throw.
             let timing = sp.jump_sigma_s * read_scale * noise(self.seed, self.play, id, Purpose::RunnerPerception, 401);
-            // A runner anticipates most of the slide step [E], but
+            // A runner anticipates half of the slide step [E], but
             // hedges toward the usual lift. He cannot see this pitch's draw.
             let read = bb_observe::BatteryRead {
-                delivery_s: arm.delivery_s - (2.0 / 3.0) * quick + timing,
+                delivery_s: arm.delivery_s - 0.5 * quick + timing,
                 exchange_s: sp.exchange_s * catcher.transfer / bb_agents::throwing::INFIELD_SET_TRANSFER_50_S,
                 arm_mph: bb_math::units::mps_to_mph(catcher.arm) + live::steal_arm_misread(st, self.seed, id),
             };
@@ -965,8 +965,8 @@ mod tests {
         let fast = threshold(|_| run::LEAGUE_TOP_SPEED_MPS + 0.6);
         let time = |v| StealParams::default().run_s(3.1, v, run::LEAGUE_TAU_S);
         let gain = time(run::LEAGUE_TOP_SPEED_MPS) - time(run::LEAGUE_TOP_SPEED_MPS + 0.6);
-        // He'll run on a quicker pitcher, but allows for most of the
-        // 0.12 s the pitcher can save against this speed threat.
+        // He'll run on a quicker pitcher, but allows for half of the
+        // 0.144 s the pitcher can save against this speed threat.
         assert!(fast < average);
         assert!((0.07..=0.13).contains(&(gain - (average - fast))));
     }
