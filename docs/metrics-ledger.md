@@ -29,6 +29,8 @@ Numbers are only comparable within one seed set and game count. The standard set
 
 ## 1. Where the numbers stand
 
+*Update 2026-12-17 (A7–A9, `ab2ee760`). Runs per team-game 3.45 → 3.51 [3.31 → 3.48]. Both clubs combined attempted 2.64 [2.86] steals a game with 81.2% [83.2%] success and 0.06 pickoff outs. See §3 for timing and §4 for warnings.*
+
 *Update 2026-12-15 (Seen him break, `eaf68c10`). Runs per team-game 3.52 → 3.46 [3.37 → 3.41]. Non-HR fly hit rate .062 → .064 [.075 → .074]. Across both sets, balls landing within 3 m of two outfielders fell from 3 to 1. See §3 for definitions and limits.*
 
 *Update 2026-12-15 (substitutions, bullpens and pitcher fatigue, M6 sim side, `claude/m6-substitutions`): runs 3.35 → 3.52 [3.41 → 3.37]; pitchers/team-game 4.66 [4.58] (MLB about 4.4); starter 5.54 [5.59] IP and 85.7 pitches a start (MLB 2024 5.2 and about 86). See the newest row in §3.*
@@ -289,6 +291,29 @@ The "5.48" at the top of the last block is a coincidence of two samples: the div
 ## 3. The rows
 
 Hit rates are per ball in play of that type. "Seed 5" and "seed 2" mean `sim-cli games --seed` with 1,024 games unless a row says otherwise.
+
+### 2026-12-17 (300 games each at `--seed 0` and `--seed 1000`)
+
+| Task | Commit | What changed | Numbers (before → after) | Cause | Open |
+|---|---|---|---|---|---|
+| A7–A9 | `ad81f206` → `ab2ee760` | Set before leading, hold first, throw over, read the delivery and race the catcher's throw. See [agent models](agent-models.md#26-holding-runners-and-pickoffs-m5) and the [2026 OBR extracts](research/obr-2026-steals-pickoffs-extracts.md). | Runs 3.45 → 3.51 [3.31 → 3.48], K% 19.1 → 19.5 [19.4 → 19.2], BB% 11.9 → 11.8 [11.9 → 12.1], HBP% 0.7 → 0.7 [0.6 → 0.6], HR/PA% 2.51 → 2.42 [2.20 → 2.34], reached on BIP% 28.7 → 28.2 [28.6 → 28.1]. GB/LD/FB/PU hit .237/.625/.065/.001 → .238/.618/.067/.000 [.233/.618/.071/.001 → .232/.616/.081/.000]. PA/team 37.9 → 37.4 [38.1 → 37.9], pitches/game 280 → 277 [280 → 278]. Fouls/game 29.3 → 29.1 [29.1 → 28.9]. | Runners advance before hits, leave fewer force opportunities and sometimes make outs between pitches. The share of grounders producing 2+ outs falls .083 → .072 [.082 → .075]. Changed base states, holds and inning lengths also change later matchups. | Individual shifts in hitting and walks are not explained. See §4 for warnings and bands. |
+
+**Timing and attempts.** The release CLI ran without the optional Rerun viewer. Brackets give the second seed set. Count attempts as SB + CS for both teams combined. 37 SB, 11 CS [48, 21] → 642 SB, 149 CS [713, 144], 2.637 [2.857] attempts per game, 81.2% [83.2%] success. Pickoff outs 0 → 18 on 78 throws in each set, or 0.060 outs per game. Attempts rose from 0.16 [0.23] per game. The new 1.32 [1.43] attempts per team and success rates are within B3.5–6, above the 0.95 and 79% targets.
+
+Catcher glove to glove at second averaged 1.910 [1.913] s over 771 [841] received throws, within the 1.9–2.0 s reference. First step to second including the slide averaged 3.695 [3.696] s over 779 [845] races, about 0.40 s slower than 3.3 s. This is projected time through the bag even when tagged short. Standard games use 8.2 m/s legs. A separate sensitivity check (`cargo run --release -p bb_game --example running_game -- 100 0 varied`, varying speed, acceleration and delivery around average rosters) gave 296 SB, 56 CS, 84.1% success, 10 pickoffs on 19 throws, 27 throws to third and 323 to second. Mean time to second fell to 3.599 s. Those 1.76 attempts per team exceed the band. This sample is not a league forecast.
+
+**Saved plays.** Comparing the same 90 seed/pitch pairs across the two builds, 74 kept identical physical facts and 87 identical rules events. Seed 3647/93 beats the tag by 0.093 s so 98 no longer forces him on a walk. A tag 0.081 s ahead on 67906/25 changes the batting side by 36. Earlier changed records propagate through the log chain (16 identical prefixes). Every new timeline includes the delivery marker, so all 90 timeline hashes changed. All 63 stored files still match their MD5s. The other saves have no timeline. The comparison used Rust DefaultHasher on regenerated BBTL bytes, debug output for pitch facts and rules events, and each log’s cumulative BLAKE3 digest through the given pitch. In 7855/91 and 92 the runner at second starts on the bag, takes a 4.70 m lead, and is 6.41 and 6.38 m off at about 0.40 s after release. In seed 5 before pitch 184 the pickoff tag at 1.382 s beats the dive at 1.470 s.
+
+**Other checks against the reference bands.** The same 600 games on each build were read through the log-backed box score and game book. No mismatches between the bases in play evidence and the game book. These are reference-park checks, not a full-league gate. No band was edited.
+
+| Metric | Seed 0 | Seed 1000 | Band check |
+|---|---|---|---|
+| B1.6, 8–11, 14 zone / swing / in-zone swing / chase / contact / swinging strike (%) | 50.4/40.1/62.2/17.5/72.3/11.1 → 50.5/39.9/62.1/17.2/72.4/11.0 | 50.4/40.1/62.4/17.3/72.0/11.2 → 50.5/40.2/62.8/17.1/71.9/11.3 | Chase remains low. First set swing crosses just below 40%. Others inside. |
+| B2.2–4 hit by type (above) | .065 → .067 non-HR fly | .071 → .081 non-HR fly | GB and LD inside. Fly hits remain low on the first set and enter on the second. |
+| B2.6–7 extra-base share / triples per team | 32.9%/.027 → 33.3%/.035 | 31.5%/.032 → 33.1%/.027 | Share inside, triples still low. |
+| B3.2 AVG/OBP/SLG | .217/.314/.347 → .215/.313/.344 | .212/.310/.331 → .215/.313/.341 | AVG and SLG still low, OBP inside. |
+| B3.3–4, 8 HR / hits / left on per team | .95/7.16/7.28 → .91/7.01/6.88 | .84/7.02/7.35 → .89/7.07/7.08 | All inside, as are B3.7 pitches. |
+| B3.10 shutout share | 9.8% → 9.0% | 11.3% → 11.0% | Second set still high. |
 
 ### 2026-12-15 (300 games each at `--seed 0` and `--seed 1000`)
 
@@ -688,6 +713,8 @@ Runs per game were not printed until late in the day; the early rows have PA per
 ## 4. Hidden factors found so far
 
 Cases where one thing masked another. These are the pattern to look for when a number is off.
+
+**2026-12-17, A7–A9.** Scoring was already below B3.1 on both seed sets. The first is now just inside, the second still 0.02 low. The second set's 12.1% walks exceeds B1.2 by 0.1 percentage point. The extra-inning share moved from 12.0% to 8.7% [15.0% to 11.3%], both now inside B3.9. The change does not alter pitch command or batting. Swing rate in the first set just slips below 40%. The exact swing, walk and hit shifts are not explained. Live-ball timeouts 0 → 1 [1 → 1]. In 158/232 the defense touched a fair ball, runners reached home, third and first and the live play hit 40 s. The second set's warning was seed 1000003297 in both builds. In the new build it was a fair ball with nobody on at pitch 35. No pickoff or steal race timed out.
 
 **2026-12-12, third-base advice.** The fresh `9434897` baseline differed from the previous ledger entry even before edits (including seed 1000 runs 3.39 versus 3.42). Cause unexplained. Both builds used the same local Rust toolchain and release CLI without the optional Rerun viewer. The fly-ball read test draws its inputs from live games 0–23 and failed on the candidate. See the [play note](calibration/2026-12-12-third-coach.md) for the independent baseline check. No fielding calibration changed.
 

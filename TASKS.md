@@ -181,9 +181,9 @@ Check the code again before starting one.
 - [~] **A4. Throw choices from the outs and the runners.** Built with review fixes; more cases are items 2 and 3 above.
 - [~] **A5. Dives.** Rate and motion are in. Left: every dive is head-first straight at the ball.
 - [~] **A6. Slides.** Feet-first slides, dive-backs and braking steps are visible in the client. The sim still needs to account for a slide into a tag or a force and how the pivot man responds (agent-models §6.2, 7855/113).
-- [~] **A7. Windup and stretch** [W2]. The client uses a windup with empty bases and the stretch with runners. Both plant on the rubber. The sim still has one delivery time. Account for the shorter delivery when modelling steals (agent-models §2.6).
-- [~] **A8. Leads; pickoffs.** Leads chosen before each pitch and the shuffle on every pitch are in (2026-11-30, agent-models §6.1). Missing: the pickoff and the steal (the next job; the seams are `OnThePitch` and `pickoff_belief`), the jump's noise.
-- [ ] **A9. Stolen bases** [W13]. Needs A7, A8, A6 and the catcher's throw (agent-models §4).
+- [x] **A7. Windup and stretch** [W2]. The client uses a windup with empty bases and the stretch with runners. Both plant on the rubber. Sim timing now distinguishes the two, including the stop and hold (agent-models §2.6, [2026 OBR extracts](docs/research/obr-2026-steals-pickoffs-extracts.md)).
+- [x] **A8. Leads and pickoffs.** 2026-12-17. The runner leads after the stop. The pitcher reads the lead and lean, the fielder covers and the runner dives back. New clips need client support.
+- [x] **A9. Stolen bases** [W13]. 2026-12-17. The sim runs steals of second and third, including delayed and double steals, with throw, tag and scoring. Unreal playback pending.
 - [x] **A11. Wind and weather.** The flight model takes a wind vector (now park-relative) and an air density. Rain must act through physical causes (D1): a wet ball, wet ground; never a mistake rate. Simulation and box scores done, client display pending. See physics-spec §3.
 - [~] **A17. Fielding errors** [W10]. Glove deflections, bad throws and runners reacting to loose balls are in. The scorer still needs ordinary-effort evidence and attribution (rules-spec §10). Do not use read noise to simulate errors (D1, owner 2026-11-15).
 - [ ] Owner's throwing notes A–D in observations.md: plant before a throw on the run, a penalty across the body, how far outfield throws scatter (unchecked against real throws).

@@ -300,7 +300,7 @@ Awarded runners are placed with `RunnerAdvanced{cause: Award}`. Runs forced in b
 
 **Thrown ball out of play, in detail** (added 2026-11-14, A10):
 - **A thrown ball** is one released by a `BallReleasedFromGlove{Throw}` and not secured by a fielder since (`GloveSecured`). A throw that bounces, caroms off a wall, or rolls before leaving the field is still the throw.
-- **Infielder:** the thrower plays P, C, 1B, 2B, 3B or SS [C: OBR 5.06(b)(4)(G) says "infielder"; MLB practice counts the pitcher and catcher; see TASKS.md, R11]. The pitcher's throw from the rubber (one base, §7.2) is a pickoff and comes with M5.
+- **Infielder:** the thrower plays P, C, 1B, 2B, 3B or SS [C: OBR 5.06(b)(4)(G) says "infielder"; the comment includes the catcher and 5.07(e) covers a pitcher who steps off; see TASKS.md, R11]. The pitcher's throw from the rubber (one base, §7.2) is a pickoff and comes with M5.
 - **First play:** the play's first throw, made with no out yet recorded on the play [C: a fielder's force or tag out is a play, so a wild relay on a double play is from the time of the throw, as in the common interpretation]. On a caught fly the catch is the first out, so every throw after it is from the time of the throw.
 - **A runner's base at the release:** the base he last touched (one who went back counts from the base he went back to), except that a runner who owes a retouch after a catch (§5.3) holds his time-of-pitch base until he has retouched it, and one who has legally touched home has scored [C, from OBR 5.09(b)(5): a base reached early on a caught fly is not legally held]. (Changed 2026-11-14, Gemini play-area review P1-3: the highest base ever touched and early touches used to count.)
 - **Who has advanced:** at the release, every runner not out (the batter-runner included) holds a base past the one he held at the pitch, or has scored.
@@ -319,11 +319,11 @@ On an uncaught foul, every runner returns to the base occupied at the time of th
 
 ## 8. Steals, Pickoffs, Balks (M5)
 
-Designed fully in M5. Fixed now:
-- A **stolen-base attempt** is a runner leaving their base toward the next one with the pitcher's commitment to the plate (or earlier) and no batted ball. The rules engine records attempts from `BaseLeft` timing; scoring is §10.4.
-- *Built 2026-12-13 (`PlayState::Steal`):* a `BaseLeft` from a runner's own base while the pitch is being judged marks him as leaving with the pitch (`PitchState::left`). If the pitch is not put in play, is not a foul, and does not award him the base (ball four or a hit batter with him forced), he is still running when the call is made: the play becomes `Steal`. He is safe on a `BaseTouched` of the base ahead (`RunnerAdvanced`, cause `Steal`), out on a `TagContact` by a fielder holding the ball (`RunnerOut`, kind `Tag`, at the base ahead), and stays on a `BaseTouched` of the base he left or at a `PlayEndCheck`. A pitch that ended the plate appearance (strike three) holds the next one until the steal is settled; a third out on the steal ends the half, and a plate appearance the pitch did not end continues (its batter leads off the next inning).
-- **Balks** are judged only from discrete pitcher-motion facts (`PitcherOnRubber`, a pickoff feint flag, a stop in the set position). The pitcher agent never balks by accident in v1; balks exist only if the M5 pickoff model can produce illegal motions.
-- **Pickoffs** are tags (§5.5).
+Built in the sim. Rule numbers in this section and §10.4 refer to the [2026 OBR extracts](research/obr-2026-steals-pickoffs-extracts.md).
+- The set position includes a full stop. A pitcher may step directly toward an occupied base and throw before committing home (OBR 5.07(a)(2),(d), 6.02(a)(1)–(4),(13)). Only legal moves are generated. There is no disengagement count.
+- An immediate or delayed break is reported by `BaseLeft`. Contact hands the runners to the live play. An uncaught foul sends them back. A pitch touching the batter ends the steal, and ball four takes precedence for forced advances (OBR 5.06(b)(3)(B),(c)(1),(5)). A pitch ending the plate appearance waits for any remaining race before the next batter starts.
+- For a pickoff or steal the tag requires secure possession and contact before the runner touches (OBR 5.09(b)(4), TAG). A throw over is a separate record with no pitch. The third out ends the half (5.09(e)). On a direct throw out of play award one from the rubber, two from the catcher at release (5.06(b)(4)(H),(G)).
+- A failed double steal is resolved lead runner first. A throw over leaves the count alone. An unfinished batter returns next half [C].
 
 ---
 
@@ -478,8 +478,9 @@ A misplay that is ordinary and lets any runner (including the batter-runner afte
 
 ### 10.4 Pitching and baserunning plays [S: OBR 9.07, 9.13]
 
-- **Wild pitch vs passed ball:** scored only when a runner advances (or the batter reaches on an uncaught strike three) because the catcher did not hold the pitch. **Wild pitch** if the pitch bounced before the catcher, or its crossing point was outside the catcher's ordinary reach (`reach_frac` > 0.7 at the receiving target). Otherwise **passed ball**.
-- **Stolen base** if a runner advances on an attempt with no hit, error, WP, or PB; **caught stealing** if retired on the attempt. **Defensive indifference** (no SB credited) if the defense made no throw or move and the runner's team was not in a scoring-relevant spot: 9th inning or later, defense leading by ≥ 3 [C].
+- **Uncontrolled pitches are deferred.** A bounce or difficult reception costs transfer time but the catcher still controls the pitch. There is no wild pitch or passed ball advance. If added, apply OBR 9.13 and 9.12(f), including the out-before-advance comment, and 9.07(a),(h) for steals begun before delivery versus advances on a loose pitch.
+- **OBR 9.07(d),(g),(h).** Credit the unaided steal or charge caught stealing on the tag. If the lead runner is out on a double steal, the trailing advance is a fielder’s choice. A runner diving back on a pickoff is not trying to advance. For defensive indifference the defense deliberately declines to hold, cover or throw, with no earlier check on this look (lone runner on first, ninth or later and defense ahead by at least three [C]). Record a fielder’s choice. Merely failing to throw is insufficient.
+- **OBR 9.07(b), 9.12(a)(5)–(6),(b),(d)(1)–(2).** On a wild catcher throw still credit the steal. Charge one error only if the throw allows more advancement. On a wild pickoff charge the pitcher if a good throw would have retired the runner or the throw awards bases. A late clean play is no error. This model has no muff of a catchable throw or overslide. On a tag out give the putout to the tagger and the assist to the thrower, excluding the pitcher on a catcher throw (9.09(a)(3), 9.10(a)(1),(b)(2)).
 - **Sacrifice fly (9.08(d)):** fewer than two outs, a fly or line drive caught (or dropped on error) by an outfielder, or by an infielder running in the outfield, in fair or foul territory, and a runner scores without the help of an error (a run given by a throw out of play does not count). The current reference park's outfield boundary is the 47.40 m [E] radial infield limit used by the live-play settle rule (§5.8); the scorer exposes it as a configurable option. A future park-specific boundary can replace this approximation. **Sacrifice bunt** (M5).
 - **GIDP:** ground ball, two outs recorded on force or batter outs on the play.
 
