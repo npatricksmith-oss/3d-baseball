@@ -454,6 +454,10 @@ an unforced runner who oversides the base to which he advanced and is tagged out
 the sim's runners stop dead on a base, and the log cannot tell his return from an extra-base try
 (both are an out at the base after the next); it needs the runner's direction at the tag.
 
+**Missed bases (9.06(d)).** When the batter is out on appeal, credit a hit only through the
+last base he legally touched before the miss. Missing first costs the hit. Missing second
+leaves a single, and missing third after touching first and second leaves a double.
+
 **Walk-offs (9.06(f)).** A walk-off hit is credited at least as a single (the batter is taken to
 run it out; the engine ends the game on the winning run before he reaches first with none out) and
 is worth no more than the bases the runner who scored the winning run advanced. The limit is applied once, after the provisional value, to every form the hit takes in the log (ruled single/double/triple, award, or classified from evidence); a home run over the fence counts in full (9.06(g)). Not modelled: the engine ends the game at the winning run, so the natural-course base touches 9.06(f) discusses after it never happen.
@@ -468,7 +472,10 @@ ordinary-effort evidence before it can charge new fielding errors in live games.
 first and the reference throw would have retired him by `m_fc` or more, he is ruled
 `ReachedOnThrowAward` (an at-bat with no hit, no error charged yet, 9.12(a)(1)); if he would have
 beaten the ordinary throw it is a hit (an infield hit then a wild throw), however early the throw
-left. A run scored only by the award is not an RBI unless the batter's hit would have scored him
+left. A force on a preceding runner still rules out a hit. If the batter reached first before
+the relay went out of play, score a choice. If the award alone got him to first, score
+`ReachedOnThrowAward`. Both count as safe arrivals.
+A run scored only by the award is not an RBI unless the batter's hit would have scored him
 anyway (start base + hit bases ≥ 4, 9.04(a)(1)); one who touched home before the dead ball is
 an ordinary run. (The first version compared his touch with the throw's *release*, which ruled
 every infield hit followed by a wild throw no hit: review P1-3.) When A17 adds errors, this case becomes

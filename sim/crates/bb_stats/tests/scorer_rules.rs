@@ -583,6 +583,29 @@ fn a_force_never_gives_a_hit_and_a_choice_requires_a_safe_batter() {
 }
 
 #[test]
+fn a_force_followed_by_a_relay_out_of_play_can_award_the_batter_first() {
+    let p = Play::bip().on(&[(R1, 1)]).margin(0.4)
+        .throw(2, 2.0, true, R1).out(R1, 2, Kind::Force)
+        .throw(1, 3.1, true, B).dead(ev::DeadBallReason::OutOfPlay);
+    assert_eq!(p.clone().adv(B, 0, 2, Cause::Award).judge(0).outcome, Outcome::ReachedOnThrowAward);
+    assert_eq!(p.touch(3.0).adv(B, 0, 3, Cause::Award).judge(0).outcome, Outcome::FieldersChoice);
+}
+
+#[test]
+fn a_batter_appeal_limits_hit_credit_to_bases_legally_touched_before_the_miss() {
+    let mut p = Play::bip().touch(4.0);
+    p.touches.push((B, 3, 10.0));
+    assert_eq!(p.clone().out(B, 2, Kind::Appeal).judge(0).outcome, Outcome::Hit(1));
+    assert_eq!(p.clone().out(B, 3, Kind::Appeal).judge(0).outcome, Outcome::Hit(1));
+    p.touches = vec![(B, 1, 4.0), (B, 2, 7.0)];
+    p.result = ev::PaResult::Double;
+    assert_eq!(p.clone().out(B, 3, Kind::Appeal).judge(0).outcome, Outcome::Hit(2));
+    p.evidence = false;
+    assert_eq!(p.clone().out(B, 3, Kind::Appeal).judge(0).outcome, Outcome::Hit(2));
+    assert_eq!(p.out(B, 1, Kind::Appeal).judge(0).outcome, Outcome::Out);
+}
+
+#[test]
 fn prelabelled_choice_cannot_override_batter_out_hit_or_error() {
     let mut p = Play::bip().handled(0x185, 25.0).margin(0.4);
     p.result = ev::PaResult::FieldersChoice;

@@ -97,6 +97,9 @@ pub fn score_play_with_options(play: ev::PlayRecord<'_>, outs_before: u32, optio
     let while_batter_short = |t: f64| first_touch.is_none_or(|ft| t < ft);
 
     let batter_out = outs.iter().find(|o| o.runner() == batter);
+    let award = events.iter().filter_map(|e| e.body_as_runner_advanced())
+        .find(|a| a.runner() == batter && a.cause() == ev::AdvanceCause::Award);
+    let missed_base = batter_out.filter(|o| o.kind() == ev::OutKind::Appeal).map(|o| o.base());
     let batter_error = events.iter().filter_map(|e| e.body_as_runner_advanced())
         .find(|a| a.runner() == batter && a.cause() == ev::AdvanceCause::Error);
     let reached_on_error = pa.result() == ev::PaResult::ReachedOnError
@@ -143,9 +146,9 @@ pub fn score_play_with_options(play: ev::PlayRecord<'_>, outs_before: u32, optio
             if outs_before < 2 && flyout && !run_ids.is_empty() && evidence.is_none() {
                 // Without the catch's place the scorer cannot tell a sacrifice fly (9.08(d)).
                 Outcome::Undetermined
-            } else if batter_out.is_some_and(|o| o.kind() != ev::OutKind::Tag
+            } else if batter_out.is_some_and(|o| (o.kind() != ev::OutKind::Tag && !matches!(missed_base, Some(2..=4)))
                 || evidence.is_some_and(|e| !e.has_first_touch())) {
-                // A tag while stretching can leave a hit. Old logs without touch data
+                // A tag or missed extra base can leave a hit. Old logs without touch data
                 // must fall through to the recorded hit or an undetermined ruling.
                 Outcome::Out
             } else if reached_on_error || missed_out {
@@ -153,7 +156,15 @@ pub fn score_play_with_options(play: ev::PlayRecord<'_>, outs_before: u32, optio
             } else if force_out {
                 // 9.05(b)(1)-(2), even for a ball through the infield. A third out before
                 // first ends the play without a reach. A relay out on the batter is no FC.
-                if first_touch.is_some() && batter_out.is_none() { Outcome::FieldersChoice } else { Outcome::Out }
+                if batter_out.is_some() {
+                    Outcome::Out
+                } else if first_touch.is_some() {
+                    Outcome::FieldersChoice
+                } else if thrown_award && award.is_some_and(|a| a.from_base() == 0 && a.to_base() > 0) {
+                    Outcome::ReachedOnThrowAward
+                } else {
+                    Outcome::Out
+                }
             } else if pa.result() == ev::PaResult::ForceOut {
                 Outcome::Out
             } else if outs.iter().any(|o| o.kind() == ev::OutKind::Interference) {
@@ -166,7 +177,6 @@ pub fn score_play_with_options(play: ev::PlayRecord<'_>, outs_before: u32, optio
             } else if let Some(bases) = recorded_hit {
                 Outcome::Hit(bases)
             } else if let Some(evidence) = evidence {
-                let award = events.iter().filter_map(|e| e.body_as_runner_advanced()).find(|a| a.runner() == batter && a.cause() == ev::AdvanceCause::Award);
                 let margin = evidence.has_margin().then(|| evidence.clean_play_margin_s());
                 let last_throw = evidence.throws().and_then(|ts| ts.iter().max_by(|a, b| a.t_release().total_cmp(&b.t_release())));
                 // Only a throw to first that left before he touched it can have supplied his arrival;
@@ -241,6 +251,19 @@ pub fn score_play_with_options(play: ev::PlayRecord<'_>, outs_before: u32, optio
             }
         }
         _ => Outcome::Out,
+    };
+    // 9.06(d): cap even a recorded hit at the last consecutive legal touch.
+    // Older logs without evidence can still supply a hit and the missed base.
+    let outcome = match (outcome, missed_base) {
+        (Outcome::Hit(bases), Some(missed)) => {
+            let legal = (1..=bases).take_while(|&base| base < missed && evidence.is_none_or(|e| {
+                if base == 1 { e.has_first_touch() } else {
+                    e.touches().is_some_and(|ts| ts.iter().any(|t| t.runner() == batter && t.base() == base))
+                }
+            })).count() as u8;
+            if legal == 0 { Outcome::Out } else { Outcome::Hit(legal) }
+        }
+        _ => outcome,
     };
     // 9.06(b) comment: two mandatory limits override the batter's goal at release.
     // They apply also when an error saved the preceding runner from that putout.
