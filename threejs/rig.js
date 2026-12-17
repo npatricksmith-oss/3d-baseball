@@ -177,9 +177,9 @@ export function playerRig(world, actor, mirror, gloveArm) {
   const { body, waist } = uniform(rig, style, kit, catcher, mirror)
   const collar = part(rig, ({ loft }) => {
     loft(style.skin, [
-      [0, 0.091, 0.085],
-      [0.122, 0.073, 0.071],
-      [0.2, 0.076, 0.074],
+      [0, 0.084, 0.08],
+      [0.122, 0.064, 0.061],
+      [0.2, 0.061, 0.061],
     ])
   })
   const head = headModel(rig, style, kit, !actor.fielding, catcher)
@@ -194,7 +194,7 @@ export function playerRig(world, actor, mirror, gloveArm) {
     waist.rotation.z = -p.hips
     waist.scale.set(style.build, style.build, 1)
     align(body, p.pelvis, p.neck, p.chest, 0.52, style.build)
-    align(collar, p.neck, head(p, t), p.head, 0.2, style.build)
+    align(collar, p.neck, head(p, t), p.head, 0.2, Math.sqrt(style.build))
     legs.forEach((move, i) => move(p.legs[i]))
     arms.forEach((move, i) => move(p, p.arms[i]))
   }

@@ -3,26 +3,33 @@
 import * as T from 'three'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 
-const fabric = new T.MeshLambertMaterial({ vertexColors: true })
-const gloss = new T.MeshPhongMaterial({ vertexColors: true, shininess: 26 })
+const fabric = new T.MeshPhongMaterial({ vertexColors: true, specular: 0x17171a, shininess: 12 })
+const gloss = new T.MeshPhongMaterial({ vertexColors: true, shininess: 49, specular: 0x555563 })
 const yAxis = new T.Vector3(0, 1, 0)
 
-function rings(rows, sides) {
+function rings(rows, sides, sculpt) {
   const points = []
   const index = []
   for (const [z, depth, width, x = 0, y = 0] of rows) {
     const start = points.length / 3
     for (let i = 0; i < sides; i++) {
       const theta = (2 * Math.PI * i) / sides
-      points.push(x + depth * Math.cos(theta), y + width * Math.sin(theta), z)
+      const vertex = new T.Vector3(x + depth * Math.cos(theta), y + width * Math.sin(theta), z)
+      sculpt?.(vertex, theta)
+      points.push(vertex.x, vertex.y, vertex.z)
       if (!start) continue
       const j = start + i,
         k = start + ((i + 1) % sides)
       index.push(j - sides, k - sides, j, j, k - sides, k)
     }
   }
-  const end = points.length / 3 - sides
-  for (let i = 1; i < sides - 1; i++) index.push(0, i + 1, i, end, end + i, end + i + 1)
+  // The end discs have flat normals. Sharing their vertices with the
+  // curved surface makes the rim look dented, especially on a sleeve.
+  const bottom = points.length / 3
+  const end = bottom + sides
+  points.push(...points.slice(0, sides * 3), ...points.slice(-sides * 3))
+  for (let i = 1; i < sides - 1; i++)
+    index.push(bottom, bottom + i + 1, bottom + i, end, end + i, end + i + 1)
   const g = new T.BufferGeometry()
   g.setAttribute('position', new T.Float32BufferAttribute(points, 3))
   g.setIndex(index)
@@ -34,18 +41,21 @@ export function part(parent, draw, shiny = false) {
   const pieces = []
   function add(g, color) {
     g.deleteAttribute('uv')
-    const c = new T.Color(color)
+    const c = typeof color === 'function' ? null : new T.Color(color)
     const data = new Float32Array(g.attributes.position.count * 3)
-    for (let i = 0; i < data.length; i += 3) c.toArray(data, i)
+    for (let i = 0; i < data.length; i += 3) {
+      const tint = c ?? color(new T.Vector3().fromBufferAttribute(g.attributes.position, i / 3))
+      tint.toArray(data, i)
+    }
     g.setAttribute('color', new T.BufferAttribute(data, 3))
     pieces.push(g)
   }
-  function loft(color, rows, sides = 16) {
-    add(rings(rows, sides), color)
+  function loft(color, rows, sides = 20, sculpt) {
+    add(rings(rows, sides, sculpt), color)
   }
   function oval(color, x, y, z, a, b, c, tilt = 0, roll = 0, yaw = 0) {
     add(
-      new T.SphereGeometry(1, 10, 6)
+      new T.SphereGeometry(1, 16, 10)
         .scale(a, b, c)
         .rotateY(tilt)
         .rotateX(roll)

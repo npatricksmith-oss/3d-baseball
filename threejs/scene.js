@@ -15,19 +15,19 @@ export function createScene(canvas, data) {
   // playback path so a software renderer spends its time on the poses.
   renderer.setPixelRatio(Math.min(Math.max(devicePixelRatio, 1.5), 2))
   renderer.shadowMap.enabled = true
-  renderer.shadowMap.type = T.BasicShadowMap
+  renderer.shadowMap.type = T.PCFShadowMap
   const camera = new T.PerspectiveCamera(43, 1, 0.1, 500)
   const scene = new T.Scene()
   scene.background = new T.Color('#aae0f8')
   scene.fog = new T.Fog(scene.background, 68, 262)
-  scene.add(new T.HemisphereLight(0xfff9ed, 0xe0c9b7, 1.58))
-  const sun = new T.DirectionalLight(0xfff0d5, 2.38)
+  scene.add(new T.HemisphereLight(0xe4f1ff, 0xffd2b1, 1.31))
+  const sun = new T.DirectionalLight(0xfff2de, 2.63)
   sun.castShadow = true
   sun.shadow.mapSize.set(1024, 1024)
-  sun.shadow.normalBias = 0.016
+  sun.shadow.normalBias = 0.007
   sun.shadow.bias = -0.00019
   sun.shadow.camera.far = 155
-  const fill = new T.DirectionalLight(0xc8e4ff, 0.85)
+  const fill = new T.DirectionalLight(0xbcdcff, 1.05)
   fill.position.set(28, 26, -21)
   scene.add(sun, sun.target, fill)
   // One right-handed basis change for all sim geometry: (x,y,z) -> (x,z,-y).
@@ -158,7 +158,7 @@ export function createScene(canvas, data) {
     }
     distant.end()
     // Keep the shadow map concentrated around the action in close views.
-    const radius = { duel: 15, field: 52, follow: 48, plate: 22 }[shot.mode] ?? 5
+    const radius = { duel: 15, field: 52, follow: 48, plate: 22 }[shot.mode] ?? 3.2
     Object.assign(sun.shadow.camera, { top: radius, right: radius, bottom: -radius, left: -radius })
     sun.shadow.camera.updateProjectionMatrix()
     sun.target.position.set(target.x, 0, -target.y)

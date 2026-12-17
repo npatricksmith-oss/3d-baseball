@@ -160,3 +160,11 @@ actor paths, bat, ball and collision. This client has no Unreal dependencies.
   to Batter at ¼×. Check Contact, drag past the throw and back into setup,
   then jump to Contact again. Repeat for Pickup and Receive, changing
   cameras while paused. The time and pose at each cue should be repeatable.
+
+### Close-up rendering
+
+The faces use a continuous sculpted surface with individual jaw, nose,
+brow and beard profiles. A soft tint under the curved bill keeps the eyes
+readable even when the camera switches to a wide shot. Helmet highlights
+are sharper than the highlights on cloth. Try **Batter close-up** on plays
+9, 13 and 31, then reverse the slider to compare the same players again.
