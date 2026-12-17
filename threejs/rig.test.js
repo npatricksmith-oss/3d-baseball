@@ -310,3 +310,30 @@ test('the held pitch reaches the first knot and the ball clears the actual finge
     }
   }
 })
+
+test('the glove elbow leads the stride, then the pocket folds to the hip without stretching the cuff', () => {
+  for (const play of plays.filter((p) => [9, 13, 31].includes(p.index))) {
+    const actor = play.actors.find((a) => a.fielding && (a.id & 127) === 1)
+    const { timing, events } = review(play)
+    const at = (t) => playerPose(play, actor, t, timing.contact, events, park.base)
+    const world = new Group()
+    const side = at(0).gloveArm
+    const move = playerRig(world, athlete, actor, 1, side)
+    const lead = at(-0.21).arms[side]
+    assert.ok(lead.elbow.z > lead.hand.z + 0.1)
+    const finish = at(0.28)
+    assert.ok(finish.arms[side].hand.z < finish.pelvis.z + 0.03)
+    assert.ok(finish.arms[1 - side].hand.z < finish.arms[side].hand.z - 0.14)
+    assert.ok(finish.legs[1 - side].ankle.z > finish.pelvis.z)
+    const cuff = world.getObjectByName(side ? 'hand_r' : 'hand_l')
+    for (let i = -48; i <= 72; ++i) {
+      const t = i / 120
+      const p = at(t)
+      move(p, t)
+      const wrist = cuff.getWorldPosition(new Vector3())
+      const length = wrist.distanceTo(p.arms[side].elbow)
+      assert.ok(length > 0.24 && length < 0.35)
+      assert.ok(p.neck.distanceTo(p.pelvis) < 0.57)
+    }
+  }
+})
