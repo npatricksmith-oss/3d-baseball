@@ -26,9 +26,9 @@ Status: `[ ]` not started · `[~]` partly done · `[?]` needs an owner decision
 
 ## League build
 
-- [~] **Long all-computer test, 2026-12-15** ([note](docs/calibration/2026-12-15-league-long-test.md)): 2 seasons, 2 off-seasons, ~15 save reloads, no crash, nothing impossible; about 20 min a season on 4 cores. Open, by importance:
-  - [ ] Farm-league pitchers are worked to 134-170 pitches (big-league games top out at 107); the false load enters the shared arm record.
-  - [ ] League runs 3.8-3.9 a team-game (MLB 4.4, recalled): home runs 1.36-1.41 (MLB 1.12, recalled), walks 7.7% (MLB 8.3, recalled), doubles low.
+- [~] **Long all-computer test, 2026-12-15** ([note](docs/calibration/2026-12-15-league-long-test.md)): 2 seasons, 2 off-seasons, ~15 save reloads, no crash, nothing impossible; about 20 min a season on 4 cores. Findings, by importance:
+  - [x] Farm pitching (2026-12-16). Spare starters cover an empty bullpen and the manager calls for relief at 120 pitches. In two seasons every side kept at least one pitcher in reserve across 1,800 farm games. No outing exceeded 120 at either level.
+  - [ ] Scoring remains low in the rerun at 3.76 and 3.81 runs per team-game (MLB 4.4, recalled). Home runs are high at 1.37 and 1.38 (MLB 1.12), walks low at 7.7% and 7.6% (MLB 8.3%), doubles low.
   - [ ] Top relievers pitch 102-114 games (MLB about 80, recalled) while starters go 5.76 innings (MLB 5.2, recalled): AI manager's reliever pick and starter hook.
   - [ ] Blown saves and holds not in league lines; injuries not modelled (D18); a save is 200 MB a season; no per-game timing recorded.
   - [ ] Rotation re-rank after trades: a rested-starter skip is in; a real five-day plan is not.

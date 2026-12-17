@@ -28,6 +28,7 @@
 //!    pitches yesterday, or still carries [`MAX_CARRY`] of his stamina is not used.
 //!    In extras, at fatigue 1.2 or at 120 pitches, take any remaining reliever before a
 //!    spare starter. At 120 check even during an at-bat, before the next pitch.
+//!    A reliever at 100 pitches comes out before a new three-batter obligation.
 //! 4. Late defense: from the eighth with a lead of 1–3, at the start of the half, a bench
 //!    outfielder who covers clearly more ground replaces the weakest outfielder
 //!    ([`DEF_EDGE`]).
@@ -223,12 +224,16 @@ pub fn choose_reliever(g: &Game, side: usize) -> Option<PlayerId> {
         })
         .or_else(|| {
             let staff = &g.staffs[side];
-            let at_limit = staff.on_mound().pitches >= EMERGENCY_PITCHES;
+            let l = &g.st.lineups.as_ref().expect("lineups").sides[side];
+            let w = staff.on_mound();
+            // Starting another inning renews a reliever's three-batter minimum.
+            // Leave room for those batters by changing him before he takes the mound.
+            let at_limit = w.pitches >= EMERGENCY_PITCHES
+                || (!w.starter && l.ob.reset_pending && w.pitches >= STARTER_PITCHES);
             let emergency = staff.arm.fatigue() >= EMERGENCY_FATIGUE || at_limit;
             if inning < 10 && !emergency {
                 return None;
             }
-            let l = &g.st.lineups.as_ref().expect("lineups").sides[side];
             let remaining = staff.members.iter().filter(|m| {
                 matches!(m.job, Job::Pen(_)) && l.available.contains(&m.spec.who.player_id)
             });
@@ -475,5 +480,13 @@ fn extra_innings_keep_the_last_spare_for_an_emergency() {
     g.staffs[side].arm.effort = 1.5 * g.staffs[side].arm.stamina;
     assert_eq!(choose_reliever(&g, side), None);
     g.staffs[side].work.last_mut().unwrap().pitches = EMERGENCY_PITCHES;
+    assert_eq!(choose_reliever(&g, side), Some(id));
+
+    let w = g.staffs[side].work.last_mut().unwrap();
+    w.starter = false;
+    w.pitches = STARTER_PITCHES;
+    g.st.lineups.as_mut().unwrap().sides[side].ob.reset_pending = true;
+    g.staffs[side].arm.effort = 0.0;
+    g.st.inning = 9;
     assert_eq!(choose_reliever(&g, side), Some(id));
 }
