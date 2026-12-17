@@ -44,11 +44,13 @@ function plan(event, sample) {
     let off = t + support / 2
     const width =
       lerp(0.204, 0.128, run) +
-      0.1 * low +
-      0.17 * ease(lateral, 0.32, 2.7) +
+      0.116 * low +
+      0.122 * ease(lateral, 0.32, 2.7) +
       0.049 * ease(rate, 1.5, 5.1)
-    const ankle = point(pelvis, hips, side * width, side * 0.054 * (1 - run), 0).setZ(0.092)
-    const toe = heading + side * (0.166 + 0.266 * low)
+    const ankle = point(pelvis, hips, side * width, side * 0.054 * (1 - run) + 0.248 * low, 0).setZ(
+      0.092,
+    )
+    const toe = heading + side * (0.166 + 0.375 * low)
     if (intervals && i === intervals && event.target) {
       const aim = angle(event.target)
       const brace = point(pelvis, aim, side * 0.17, outfield ? 0.368 : 0.318, 0).setZ(0.092)
@@ -88,7 +90,7 @@ export function pickupSteps(event, t, sample) {
       const u = clamp((t - a.off) / (b.land - a.off), 0, 1)
       const travel = ease(u, 0, 1)
       const run = lerp(a.run, b.run, travel)
-      const low = lerp(a.low, b.low, travel)
+      const low = Math.max(lerp(a.low, b.low, travel), 1 - ease(pelvis.z, 0.545, 0.763))
       const distance = a.ankle.distanceTo(b.ankle)
       const shift = ease(distance, 0, 0.226)
       const lift = Math.sin(Math.PI * u)
@@ -99,12 +101,12 @@ export function pickupSteps(event, t, sample) {
       const sweep = point(
         pelvis,
         hips,
-        side * (0.212 + low * 0.077),
-        -(0.19 + 0.177 * run) * Math.cos(Math.PI * u),
+        side * (0.212 + low * 0.156),
+        -(0.19 + 0.177 * run) * Math.cos(Math.PI * u) + low * 0.213,
         0,
       ).setZ(0.092)
       ankle.lerp(sweep, ease(u, 0, 0.25) * (1 - ease(u, 0.75, 1)) * shift)
-      ankle.z += (0.111 + 0.245 * run) * (1 - 0.64 * low) * recovery * shift
+      ankle.z += (0.111 + 0.245 * run) * (1 - 0.795 * low) * recovery * shift
       const toe = turn(a.toe, b.toe, travel)
       const heel = (0.365 + 0.73 * run) * recovery * shift * (1 - 0.67 * low)
       return { ankle, toe, heel }

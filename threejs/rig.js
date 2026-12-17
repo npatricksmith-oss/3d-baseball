@@ -87,7 +87,7 @@ function legModel(rig, style, kit, side, catcher) {
     }
   })
   shoe.name = 'cleat'
-  return ({ hip, knee, ankle, toe, heel }, waist) => {
+  return ({ hip, knee, ankle, toe, heel, bank }, waist) => {
     align(thigh, knee, hip, toe, 0.45, style.build * 0.96)
     align(shin, ankle, knee, toe, 0.45, style.build * 0.96)
     // Both trouser panels pivot on the same centre. An intermediate
@@ -104,7 +104,7 @@ function legModel(rig, style, kit, side, catcher) {
     belt.quaternion.copy(waist.quaternion)
     belt.scale.copy(waist.scale)
     shoe.position.copy(ankle)
-    shoe.rotation.set(0, -heel, -toe, 'ZYX')
+    shoe.rotation.set(bank, -heel, -toe, 'ZYX')
   }
 }
 

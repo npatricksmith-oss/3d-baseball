@@ -1,3 +1,4 @@
+import { legTarget } from './legs.js'
 import { Vector3 as V } from 'three'
 import { ballAt, poseAt } from './tracks.js'
 import {
@@ -14,7 +15,7 @@ import {
   turn,
 } from './motion.js'
 import { profile } from './profiles.js'
-import { armDrive, gait, runningArm } from './gait.js'
+import { armDrive, gait, runningArm, runningTorso } from './gait.js'
 import { coveringStance, receivingStance } from './footwork.js'
 import { pickupSteps } from './field-steps.js'
 import { delivery } from './delivery.js'
@@ -200,10 +201,11 @@ function poseFor(play, actor, t, contact, event, base, steps) {
       0.086 * load +
       0.082 * stepThrough,
     lerp(
-      0.92 * style.stature -
+      0.92 * style.stature +
+        (actor.fielding ? 0 : 0.044 * run.stand) -
         sink -
         0.098 * reach -
-        0.18 * stretch +
+        0.137 * stretch +
         0.047 * high +
         bob -
         0.069 * load -
@@ -213,32 +215,35 @@ function poseFor(play, actor, t, contact, event, base, steps) {
     ),
   )
   const breath = 0.008 * Math.sin(t * 3 + actor.id) * (1 - pace) * (1 - field)
-  const neck = facing(
-    pelvis,
-    run.bank * moving,
-    0.095 +
-      0.104 * run.drive * moving +
-      0.085 * pace +
-      0.085 * ready +
-      0.28 * low +
-      0.11 * reach +
-      0.19 * stretch +
-      (outfield ? 0.229 : 0.172) * stepThrough,
-    0.515 * style.stature +
-      breath -
-      0.2 * low -
-      0.086 * slide -
-      0.045 * ready -
-      0.065 * reach -
-      0.079 * stepThrough,
-  )
+  const neck = !actor.fielding
+    ? pelvis.clone().add(runningTorso(heading, run, style.stature))
+    : facing(
+        pelvis,
+        run.bank * moving,
+        0.095 +
+          0.104 * run.drive * moving +
+          0.085 * pace +
+          0.085 * ready +
+          0.28 * low +
+          0.11 * reach +
+          0.19 * stretch +
+          (outfield ? 0.229 : 0.172) * stepThrough,
+        0.515 * style.stature +
+          breath -
+          0.2 * low -
+          0.086 * slide -
+          0.045 * ready -
+          0.065 * reach -
+          0.079 * stepThrough,
+      )
+  if (!actor.fielding) neck.z += breath
   // Let the glove-side hip and shoulder lead a long stretch. Staying
   // square here would pull the back shoe off the bag or lengthen the
   // spine to reach a wide throw.
   const extend = event?.bag ? throwingSide * stretch : 0
   const hips =
     heading +
-    0.79 * extend -
+    0.937 * extend -
     0.13 * beat +
     throwingSide * throwMove * (0.8 - 1.19 * ease(release, -0.21, 0.045))
   const chest =
@@ -410,7 +415,17 @@ function poseFor(play, actor, t, contact, event, base, steps) {
       const stepOut = glove ? 0.645 + 0.63 * stretch : -0.061
       ankle.lerp(facing(event.bag ?? root, side * 0.115, stepOut, 0.092), reach)
     }
-    if (slide) ankle.lerp(facing(root, side * 0.366, glove ? 0.56 : -0.69, 0.092), slide)
+    if (slide) {
+      // Trail the rear shoe behind the hip, toes down. Bringing it
+      // underneath a seated pelvis puts the bent knee through the dirt.
+      const landing = facing(
+        pelvis,
+        side * (glove ? 0.34 : 0.28),
+        glove ? 0.718 : -0.883 * style.stature,
+        0,
+      )
+      ankle.lerp(landing.setZ(glove ? 0.101 : 0.214), glove ? slide : 1 - (1 - slide) ** 4)
+    }
     if (throwMove && !pivot && !steps) {
       const stride = ease(release, -0.305, -0.097)
       const kick = ease(release, -0.036, 0.182)
@@ -456,23 +471,37 @@ function poseFor(play, actor, t, contact, event, base, steps) {
           approach,
         )
       : step.toe
-    if (stance) toe = turn(toe, pivot ? pivot.toe : incoming + side * (glove ? 0.13 : 0.9), stance)
+    if (stance)
+      toe = turn(
+        toe,
+        pivot
+          ? pivot.toe
+          : incoming +
+              side * (glove ? 0.39 : 1.47 - 0.64 * ease(event.stretchDistance, 1.91, 2.06)),
+        stance,
+      )
     let heel =
       (step.heel * running * (1 - stance) * (1 - low) * (1 - throwMove) +
         (glove ? 0 : throwMove * follow * 0.69)) *
       (glove ? 1 : 1 - plant)
+    if (slide) {
+      heel = lerp(heel, glove ? -0.24 : 1.46, slide)
+      toe = turn(toe, heading + side * (glove ? 0.28 : -0.14), slide)
+    }
     if (print) {
       heel = lerp(heel, print.heel, steps.weight)
       toe = turn(toe, print.toe, steps.weight)
     }
     ankle.z = Math.max(ankle.z, 0.092 * Math.cos(heel) + 0.178 * Math.sin(heel))
-    const knee = joint(
+    return legTarget(
       hip,
       ankle,
-      forward(toe).addScaledVector(across(toe), side * (0.11 + 0.26 * catcher)),
-      0.45 * style.stature,
+      toe,
+      heel,
+      hips,
+      0.443 * style.stature,
+      side * (0.089 + 0.14 * catcher + (glove ? 0 : 0.184 * stretch)),
     )
-    return { hip, knee, ankle, toe, heel }
   }
 
   function armPose(side, step) {

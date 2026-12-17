@@ -62,7 +62,8 @@ function schedule(track, first, base) {
   // gets upright. At a jog, each shoe spends longer on the ground.
   while (steps.at(-1) < track.at(-1)[0] + 1 || steps.length < 4) {
     const t = steps.at(-1)
-    const speed = speedAt(track, t + 0.12)
+    // A runner losing speed still needs quick steps into the stop.
+    const speed = Math.max(speedAt(track, t + 0.12), base ? speedAt(track, t) : 0)
     // A check and turn needs quick little steps even at zero speed.
     const pivot = base ? turnRate(track, t + 0.1) : 0
     const beat = lerp(0.317, 0.213, Math.max(ease(speed, 0.6, 7.9), pivot))
@@ -174,31 +175,41 @@ export function gait(actor, t, first, { mirror = 1, base, leadUntil, cover } = {
     // and sweep the cleat back into a fixed footprint. During flight
     // measure reach from the moving hip, not the chord between prints.
     const lift = Math.sin(Math.PI * u)
-    const recovery = Math.sin(Math.PI * (u + 0.17 * lift)) ** 2
+    const recovery = Math.sin(Math.PI * (u + 0.112 * lift)) ** 2
+    const unfold = u - 0.056 * lift
     const flight = point(
       root,
       heading,
       side * 0.103,
-      (0.125 + 0.295 * sprint) * -Math.cos(Math.PI * u),
-      0.092 + (0.08 + 0.285 * sprint) * recovery + 0.135 * lift,
+      (0.147 + 0.299 * sprint) * -Math.cos(Math.PI * unfold),
+      0.092 + (0.131 + 0.264 * sprint) * recovery + 0.116 * lift,
     )
+    // Push over the front studs before lifting the knee. Ease away from
+    // the planted toe and bring the sole back flat on the next print.
+    const heel = (0.54 + 0.67 * sprint) * recovery + 0.308 * Math.sin(Math.PI * Math.min(1, 2 * u))
+    const tip = 0.13 * (1 - Math.cos(heel)) + 0.092 * Math.sin(heel)
     const ankle = from.ankle
       .clone()
-      .lerp(flight, ease(u, 0, 0.185))
+      .addScaledVector(forward(from.toe), tip)
+      .lerp(flight, ease(u, 0, 0.151))
       .lerp(to.ankle, ease(u, 0.825, 1))
     const toe = turn(from.toe, to.toe, travel)
-    const heel = (0.54 + 0.65 * sprint) * recovery + 0.31 * Math.sin(Math.PI * Math.min(1, 2 * u))
 
     // Keep a bend in the leg through toe-off and the sweep into contact.
     // A high running hip can otherwise pull the shin beyond full length.
     const span = ankle.clone().sub(root).dot(forward(heading))
-    ankle.z += 0.07 * ease(Math.abs(span), 0.335, 0.53) * lift ** 0.5
+    ankle.z += 0.068 * ease(Math.abs(span), 0.324, 0.504) * ease(lift, 0, 0.33)
     // At a walk the foot travels between fixed prints. Fade the arc
     // with the length of that step, even when the track ends abruptly.
     // Moving a planted foot toward the slowing hip makes it slide.
     const step = from.ankle.distanceTo(to.ankle)
     const fastStop = ease(from.speed, 2.2, 5.1) * ease(step, 0.265, 0.5)
-    const walk = Math.max((1 - ease(step, 0.54, 1.17)) * (1 - fastStop), from.lead, to.lead)
+    const walk = Math.max(
+      (1 - ease(step, 0.54, 1.17)) * (1 - fastStop),
+      base ? 1 - ease(Math.max(from.speed, to.speed), 1.64, 4.06) : 0,
+      from.lead,
+      to.lead,
+    )
     let tilt = heel
     if (walk) {
       const turnAway = Math.abs(turn(from.toe, to.toe, 1) - from.toe)
@@ -208,7 +219,7 @@ export function gait(actor, t, first, { mirror = 1, base, leadUntil, cover } = {
       const around =
         Math.max(ease(turnAway, 0.55, 1.4), cover ? ease(step, 0.24, 0.75) : 0) * lift ** 2
       if (around) short.lerp(point(root, heading, side * 0.211, 0, 0.092), around)
-      short.z += 0.102 * lift ** 2 * liftStep
+      short.z += 0.087 * lift ** 2 * liftStep
       if (walk === 1) {
         ankle.copy(short)
         tilt = 0.258 * recovery * liftStep
@@ -223,7 +234,9 @@ export function gait(actor, t, first, { mirror = 1, base, leadUntil, cover } = {
   // Give the arms room for a checking step even when speed is zero
   // at the instant a runner changes direction.
   const brake = Math.max(-drive, base ? turnRate(track, t - 0.17) : 0)
+  const stand = (1 - ease(speed, 1.82, 4.62)) * (1 - shuffle) * (1 - 0.84 * brake)
   return {
+    stand,
     root,
     heading,
     speed,
@@ -290,4 +303,14 @@ export function runningArm(shoulder, heading, side, run, style) {
     side * (0.041 + flare - 0.163 * front - 0.057 * shuffle) - tilt * (0.42 - 0.77 * front),
   )
   return { shoulder, elbow, hand, open: 0.57 - 0.18 * effort + 0.159 * shuffle }
+}
+
+// Keep the head over the feet at a check. Bank into a turn by
+// rotating the torso around the pelvis, without elongating the shirt.
+export function runningTorso(heading, run, stature) {
+  const { sprint, drive, shuffle, bank } = run
+  const lean = lerp(0.046 + 0.104 * sprint + 0.114 * drive, 0.18, shuffle)
+  const inside = bank * (1 - shuffle)
+  const height = Math.sqrt((0.52 * stature) ** 2 - lean * lean - inside * inside)
+  return forward(heading).multiplyScalar(lean).addScaledVector(across(heading), inside).setZ(height)
 }

@@ -1,3 +1,4 @@
+import { legTarget, soleHeight } from './legs.js'
 import { Vector3 as V } from 'three'
 import { ease, forward, across, joint, lerp, path, point, turn } from './motion.js'
 import { poseAt } from './tracks.js'
@@ -113,14 +114,7 @@ export function delivery(play, actor, t, style, pose, weight, available) {
       : 0.57 * lift + 0.23 * sink
     // As the driving heel rises, support rolls from the front studs
     // onto the bevel and finally to the tip of the shoe.
-    const c = Math.cos(heel)
-    const s = Math.sin(heel)
-    const sole = Math.max(
-      0.092 * c + 0.13 * s,
-      0.072 * c + 0.158 * s,
-      0.055 * c + 0.181 * s,
-      0.035 * c + 0.203 * s,
-    )
+    const sole = soleHeight(heel)
     const push = ease(t, stretch ? -0.36 : -0.398, -0.122)
     const ankle = back
       ? at(
@@ -147,19 +141,27 @@ export function delivery(play, actor, t, style, pose, weight, available) {
         hand *
           (back
             ? 0.23 + 1.26 * pivot - 1.29 * ease(t, stretch ? -0.44 : -0.51, -0.027)
-            : 0.75 * lift - 0.092 + 0.38 * sink),
+            : 1.237 * lift - 0.092 + 0.54 * sink),
       footWeight,
     )
     leg.heel = lerp(leg.heel, heel, footWeight)
     leg.hip
       .copy(pose.pelvis)
       .addScaledVector(across(pose.hips), side * (0.109 - 0.004 * weight) * style.build)
-    const knee = forward(leg.toe).addScaledVector(across(leg.toe), side * (0.11 + 0.02 * weight))
-    if (back) knee.z = -1.56 * ease(t, 0.078, 0.217) * (1 - recover)
-    else knee.lerp(forward(home).addScaledVector(across(home), 0.91 * hand), lift)
-    // Solve after blending feet. Interpolating from the fielding knee
-    // directly would shorten the thigh as the pitcher returns upright.
-    leg.knee.copy(joint(leg.hip, leg.ankle, knee, (0.45 + 0.01 * weight) * style.stature))
+    const stepSpan = leg.ankle.clone().sub(leg.hip)
+    const span = Math.sqrt(Math.max(0, (1.006 * style.stature) ** 2 - stepSpan.z ** 2))
+    if (stepSpan.setZ(0).length() > span)
+      leg.ankle.copy(stepSpan.setLength(span).add(leg.hip).setZ(leg.ankle.z))
+    // Turn the knee with the foot, even when the heel rises above the hip.
+    pose.legs[i] = legTarget(
+      leg.hip,
+      leg.ankle,
+      leg.toe,
+      leg.heel,
+      pose.hips,
+      (0.444 + 0.009 * weight) * style.stature,
+      side * 0.04,
+    )
 
     const arm = pose.arms[i]
     const joined = gather.clone().addScaledVector(forward(pose.glove.angle), back ? 0.021 : -0.021)

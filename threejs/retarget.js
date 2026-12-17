@@ -163,11 +163,11 @@ function makeSide(bones, rest, pose, bodyWidth, side, far) {
   const lower = segment('lowerarm', 'hand', plane)
   const hand = fingers(bones, rest, side, s)
   return (leg, arm, torso, cap, cuff) => {
-    const { hip, knee, ankle, toe, heel } = leg
+    const { hip, knee, ankle, toe, heel, bank } = leg
     const out = across(toe).negate()
     joint('thigh', thigh(hip, knee, out, bodyWidth * 0.86))
     joint('calf', calf(knee, ankle, out, bodyWidth * (far ? 0.98 : 0.54)))
-    const shoe = new M().makeRotationFromEuler(new Euler(0, -heel, -toe, 'ZYX'))
+    const shoe = new M().makeRotationFromEuler(new Euler(bank, -heel, -toe, 'ZYX'))
     joint('foot', shoe.multiply(facing(0)).setPosition(ankle))
 
     const pivot = delta(rest.neck_01, j('clavicle')).applyMatrix4(torso)

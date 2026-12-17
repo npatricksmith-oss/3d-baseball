@@ -1,11 +1,7 @@
-import { Vector3 as V, MathUtils } from 'three'
+import { solveLeg } from './legs.js'
+import { across, ease, forward, lerp, turn } from './axes.js'
+export { across, angle, clamp, ease, forward, lerp, turn } from './axes.js'
 
-// Replay space is Z-up. Facing zero looks down -X and turns towards +Y.
-export const { smoothstep: ease, lerp, clamp } = MathUtils
-export const forward = (a) => new V(-Math.cos(a), Math.sin(a), 0)
-export const across = (a) => new V(Math.sin(a), Math.cos(a), 0)
-export const angle = (v) => Math.atan2(v.y, -v.x)
-export const turn = (a, b, u) => a + Math.atan2(Math.sin(b - a), Math.cos(b - a)) * u
 export const point = (base, heading, side, distance, height) =>
   base
     .clone()
@@ -99,15 +95,21 @@ export function course(track, t, turnWindow = 0.2) {
 // The two corner bases are symmetric, including in reflected batter space.
 export function fitToBase(leg, base) {
   const { hip, ankle, knee, toe } = leg
-  if (ankle.z >= 0.23) return
-  const { x, y } = ankle.clone().addScaledVector(forward(toe), 0.048)
+  const print = leg.print ?? ankle
+  if (print.z >= 0.23) return
+  const { x, y } = print.clone().addScaledVector(forward(toe), 0.048)
   const d = base / Math.SQRT2
   const distance =
     Math.min(Math.abs(Math.abs(x) - d) + Math.abs(y - d), Math.abs(x) + Math.abs(y - 2 * d)) /
     Math.SQRT2
   if (distance >= 0.33) return
-  const length = (knee.distanceTo(hip) + knee.distanceTo(ankle)) / 2
-  const bend = knee.clone().sub(hip.clone().lerp(ankle, 0.5))
-  ankle.z += 0.09 * (1 - ease(distance, 0.229, 0.33)) * (1 - ease(ankle.z, 0.092, 0.23))
-  leg.knee = joint(hip, ankle, bend, length)
+  const rise = 0.09 * (1 - ease(distance, 0.229, 0.33)) * (1 - ease(print.z, 0.092, 0.23))
+  if (!leg.print) {
+    // A caller can also supply a measured, unrolled stance.
+    leg.print = ankle.clone()
+    leg.pitch = leg.heel ?? 0
+    leg.opening = 0
+    leg.length = (knee.distanceTo(hip) + knee.distanceTo(ankle)) / 2
+  }
+  solveLeg(leg, rise)
 }

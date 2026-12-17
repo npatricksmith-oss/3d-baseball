@@ -1,6 +1,7 @@
+import { legTarget } from './legs.js'
 import { Vector3 as V, MathUtils, Quaternion } from 'three'
 import { poseAt, batAt } from './tracks.js'
-import { gait, runningArm } from './gait.js'
+import { gait, runningArm, runningTorso } from './gait.js'
 import { across, ease, forward, joint, turn as angleMix } from './motion.js'
 import { profile } from './profiles.js'
 
@@ -157,7 +158,7 @@ function pose(play, actor, t, { launch, contact, finish }, base, last) {
   const mirror = Math.sign(actor.track[0][1][0]) || 1
   const local = (v) => new V(mirror * v.x, v.y, v.z)
   const run = gait(actor, t, finish + 0.13, { mirror, base })
-  const { root, heading, sprint, pace, bank, bob, swing } = run
+  const { root, heading, pace, bank, bob, swing } = run
   const start = local(poseAt(actor.track, 0).position)
   const style = profile(actor)
   const { stance, stature, build } = style
@@ -201,24 +202,24 @@ function pose(play, actor, t, { launch, contact, finish }, base, last) {
           0.08 * load +
           0.035 * stride +
           0.045 * rise +
-          (bob - 0.044 * Math.abs(run.drive)) * exit,
+          (bob + 0.036 * run.stand - 0.025 * Math.abs(run.drive)) * exit,
       ),
     )
-  const neck = pelvis.clone().add(
-    new V(
-      -0.09 - stance.sink * (1 - turn),
-      0.02,
-      0.51 * stature - 0.045 * turn + 0.075 * rise,
-    ).lerp(
-      forward(heading)
-        .multiplyScalar(0.046 + 0.115 * sprint + 0.106 * run.drive)
-        .addScaledVector(across(heading), bank)
-        .setZ(0.51 * stature - 0.025 * sprint - 0.16 * Math.abs(bank)),
-      exit,
-    ),
-  )
+  const neck = pelvis
+    .clone()
+    .add(
+      new V(
+        -0.09 - stance.sink * (1 - turn),
+        0.02,
+        0.51 * stature - 0.045 * turn + 0.075 * rise,
+      ).lerp(runningTorso(heading, run, stature), exit),
+    )
   neck.addScaledVector(forward(heading), 0.16 * drive)
   neck.z -= 0.065 * drive
+  if (exit > 0) {
+    const offset = neck.clone().sub(pelvis)
+    neck.lerp(pelvis.clone().add(offset.setLength(0.52 * stature)), exit)
+  }
   const bat = swingBat(play, actor, t)
   const knob = bat && local(bat.position)
   const grip = bat && local(new V(1, 0, 0).applyQuaternion(bat.rotation))
@@ -252,7 +253,7 @@ function pose(play, actor, t, { launch, contact, finish }, base, last) {
     const lead = side === 1
     const hip = pelvis.clone().addScaledVector(across(hips), side * 0.111 * build)
     const step = run.foot(side)
-    let toe = lead ? 0.22 + 0.4 * stride : 1.38 * turn
+    let toe = lead ? 0.22 + 0.59 * stride : 1.38 * turn
     let heel = lead ? 0 : turn * 0.61
     const ankle = start.clone()
     if (lead) {
@@ -285,19 +286,7 @@ function pose(play, actor, t, { launch, contact, finish }, base, last) {
       toe = step.toe
       heel = step.heel
     }
-    const knee = joint(
-      hip,
-      ankle,
-      forward(toe).addScaledVector(across(toe), side * 0.15),
-      0.45 * stature,
-    )
-    legs.push({
-      hip,
-      knee,
-      ankle,
-      toe,
-      heel,
-    })
+    legs.push(legTarget(hip, ankle, toe, heel, hips, 0.44 * stature, side * 0.086))
 
     const shoulder = neck.clone().addScaledVector(across(chest), side * 0.201 * build)
     if (!bat) {
