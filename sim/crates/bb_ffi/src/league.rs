@@ -452,6 +452,7 @@ mod tests {
     #[test]
     fn the_screens_show_the_stats_engines_numbers() {
         use bb_league::statbook::{Level, bat_value, pit_value};
+        use std::collections::BTreeSet;
         let file = std::env::temp_dir().join(format!("bb-ffi-stats-{}.bbl", std::process::id()));
         let path = CString::new(file.to_str().unwrap()).unwrap();
         let mut l = League::new(6, 2, 4).unwrap();
@@ -467,7 +468,7 @@ mod tests {
             let handle = bb_league_open(path.as_ptr(), 1, &mut bytes, &mut n);
             let doc = take(bytes, n);
             assert!(!handle.is_null(), "{doc}");
-            let (mut batters, mut pitchers, mut war_sum) = (0, 0, 0.0);
+            let (mut batters, mut pitchers, mut war_sum) = (BTreeSet::new(), BTreeSet::new(), 0.0);
             let mut one_batter = None;
             for p in doc["players"].as_array().unwrap() {
                 let id = p["id"].as_u64().unwrap() as u32;
@@ -475,7 +476,7 @@ mod tests {
                 let b = book.player_bat(id);
                 match adv.get("batAdv") {
                     Some(a) => {
-                        batters += 1;
+                        assert!(batters.insert(id));
                         assert!(b.pa > 0);
                         for (shown, key) in [("OPS+", "ops+"), ("wRC+", "wrc+"), ("WAR", "war")] {
                             let want = bat_value(key, &b, &book.player_fld(id), &c);
@@ -490,7 +491,7 @@ mod tests {
                 let pl = book.player_pit(id);
                 match adv.get("pitAdv") {
                     Some(a) => {
-                        pitchers += 1;
+                        assert!(pitchers.insert(id));
                         assert_eq!(a["IP"], rates_text(pl.outs));
                         for (shown, key) in [("ERA", "era"), ("ERA+", "era+"), ("FIP", "fip"), ("WAR", "pwar")] {
                             let want = pit_value(key, &pl, &c);
@@ -505,7 +506,9 @@ mod tests {
                     None => assert_eq!(pl.bf, 0),
                 }
             }
-            assert!(batters > 20 && pitchers > 5, "{batters} batters, {pitchers} pitchers");
+            // Substitutions vary with the play. Check everyone with a plate appearance or batter faced.
+            assert_eq!(batters, book.bat.iter().filter(|(_, b)| b.pa > 0).map(|(&(id, _), _)| id).collect());
+            assert_eq!(pitchers, book.pit.iter().filter(|(_, p)| p.bf > 0).map(|(&(id, _), _)| id).collect());
             // Each club's WAR is its hitters' and pitchers' added up; the clubs add up to the players.
             let clubs: f64 = doc["teams"]
                 .as_array()

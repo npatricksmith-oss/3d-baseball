@@ -18,11 +18,11 @@ use crate::roster::Rosters;
 /// roll physics, with zero bounce-normal noise. Infinity means it never reaches the bag.
 fn reference_throw_time(env: &bb_physics::FlightEnv, field: &Field, origin: bb_math::Vec3, target: bb_math::Vec3, speed: f64) -> f64 {
     use bb_math::{Vec3, m};
-    use bb_physics::throw::{THROW_MAX_ELEV, fly_throw, solve_throw, throw_state};
+    use bb_physics::throw::{THROW_MAX_ELEV, fly_throw, solve_throw, throw_frame, throw_state};
     let delta = Vec3::new(target.x - origin.x, target.y - origin.y, 0.0);
     let distance = m::hypot(delta.x, delta.y);
     if distance < crate::live::REACH { return 0.0; }
-    if let Some(solution) = solve_throw(env, origin.z, 1.3, distance, speed) { return solution.t_flight; }
+    if let Some(solution) = solve_throw(&throw_frame(env, delta), origin.z, 1.3, distance, speed) { return solution.t_flight; }
     let start = throw_state(origin, delta.normalized(), speed, THROW_MAX_ELEV);
     let flight = fly_throw(env, start, 0.0, 30.0);
     let last = flight.last();

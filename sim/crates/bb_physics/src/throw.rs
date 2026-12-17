@@ -1,8 +1,8 @@
 //! Thrown balls (agent-models §5.5): a ballistic solve with drag and typical throw backspin.
 //!
 //! A throw is the same ball under the same aerodynamics as a batted one (physics-spec §4);
-//! only the spin differs. With no wind the forces do not depend on the horizontal direction,
-//! so every solve runs in a frame where the throw heads along +Y and is turned afterwards.
+//! The aim solver works along +Y. Rotate the air into that frame before solving, then
+//! fly the actual throw in park coordinates.
 
 use crate::flight::{BallState, Crossing, FlightEnv, Trajectory, fly};
 use bb_math::units::rpm_to_radps;
@@ -57,6 +57,15 @@ pub struct ThrowSolution {
     pub elev: f64,
     /// Time from release until the ball is above the target, s.
     pub t_flight: f64,
+}
+
+/// Express wind in the aim solver's frame. Local +Y points toward the receiver,
+/// local +X to the thrower's right. Keep crosswind for airspeed and drag.
+pub fn throw_frame(env: &FlightEnv, line: Vec3) -> FlightEnv {
+    let forward = Vec3::new(line.x, line.y, 0.0).normalized();
+    let right = forward.cross(Vec3::Z);
+    let wind = Vec3::new(env.wind.dot(right), env.wind.dot(forward), env.wind.z);
+    FlightEnv { wind, ..*env }
 }
 
 /// Height (m) of a throw at horizontal distance `d` from its release, or, when it lands
@@ -187,7 +196,7 @@ pub fn cut_throw_time_along(env: &FlightEnv, field: &crate::ground::Field, from:
         return 0.0;
     }
     let u = dir * (1.0 / d);
-    let Some(elev) = cut_elev(env, z0, zt, cut_z, d, d_cut, speed) else { return f64::INFINITY };
+    let Some(elev) = cut_elev(&throw_frame(env, u), z0, zt, cut_z, d, d_cut, speed) else { return f64::INFINITY };
     let s0 = throw_state(Vec3::new(from.x, from.y, z0), u, speed, elev);
     let path = crate::ground::batted_path_dt(env, field, s0, 0.0, THROW_DT, |_, _| (0.0, 0.0));
     let (end, step) = (path.t_end(), 0.002);
@@ -305,6 +314,21 @@ mod tests {
     /// (checked by flying it), it is never quicker to the base than the plain throw (a lower
     /// launch with the same speed only loses time to the ground), and where the plain throw
     /// already passes low it is the plain throw.
+    #[test]
+    fn opposing_throws_reach_chest_height_at_the_predicted_times() {
+        let env = FlightEnv { wind: Vec3::Y * 6.0, ..FlightEnv::default_env() };
+        let check = |dir: Vec3| {
+            let aim = solve_throw(&throw_frame(&env, dir), 1.8, 1.3, 75.0, 38.0).unwrap();
+            let start = throw_state(Vec3::Z * 1.8, dir, 38.0, aim.elev);
+            let flight = fly_throw(&env, start, 0.0, 6.0);
+            let (at, _) = flight.at(aim.t_flight);
+            assert!((at.dot(dir) - 75.0).abs() < 0.01);
+            assert!((at.z - 1.3).abs() < 0.011);
+            aim.t_flight
+        };
+        assert!(check(-Vec3::Y) > check(Vec3::Y));
+    }
+
     #[test]
     fn a_cuttable_throw_passes_the_cutoff_man_low_and_is_no_quicker() {
         let env = FlightEnv::default_env();

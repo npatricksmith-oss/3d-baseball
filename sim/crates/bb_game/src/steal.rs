@@ -16,7 +16,7 @@ use crate::play::{FielderAttrs, base_pos, run_dist, run_time};
 const BASE_L: f64 = 27.432;
 use bb_math::{KeyedRng, Purpose, RngKey, Vec3, m};
 use bb_physics::flight::FlightEnv;
-use bb_physics::throw::{THROW_MAX_ELEV, fly_throw, solve_throw, throw_state};
+use bb_physics::throw::{THROW_MAX_ELEV, fly_throw, solve_throw, throw_frame, throw_state};
 use bb_rules::AgentId;
 
 /// A grade-50 catcher's exchange on a steal, glove to release, s [S]: Statcast Catcher
@@ -176,7 +176,7 @@ pub fn race(inp: &StealInput) -> StealRace {
     let r0 = crate::live::throw_release_point(inp.catcher_pos, tgt, inp.catcher_attrs.throws);
     let d = m::hypot(tgt.x - r0.x, tgt.y - r0.y);
     let v_aim = inp.catcher_attrs.arm;
-    let elev = solve_throw(inp.env, r0.z, STEAL_THROW_Z, d, v_aim).map(|s| s.elev).unwrap_or(THROW_MAX_ELEV);
+    let elev = solve_throw(&throw_frame(inp.env, tgt - r0), r0.z, STEAL_THROW_Z, d, v_aim).map(|s| s.elev).unwrap_or(THROW_MAX_ELEV);
     let ex = bb_agents::motor::execute_throw(v_aim, &bb_agents::motor::ThrowNoise::new(inp.catcher_attrs.arm_sigma), &mut r);
     let h = Vec3::new(tgt.x - r0.x, tgt.y - r0.y, 0.0).normalized().rotate(Vec3::Z, ex.yaw_err);
     let tr = fly_throw(inp.env, throw_state(r0, h, ex.speed, elev), t_release, t_release + 5.0);

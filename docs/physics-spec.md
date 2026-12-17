@@ -78,7 +78,7 @@ SVP     = 4.5841 · exp( (18.687 − Tc/234.5) · Tc / (257.14 + Tc) )     # sat
 
 - **Calculator default environment:** 70 °F, 29.92 inHg, 50% RH, 15 ft elevation → **ρ = 1.1938 kg/m³** [D].
 - League games use the home park and season day. The 30 outdoor profiles in `bb_game::weather` use approximate elevations, regional temperatures peaking around day 110, humidity, light rain and wind [E]. The farm uses its parent park. Pressure stays at 29.92 inHg. Conditions stay fixed except for gusts.
-- Wind points **toward** 0° at centre, 90° at right, 180° at home and 270° at left. One gust per pitch scales the mean speed by 1 + 0.10 times a normal draw truncated at ±2.5 [E]. Pitches, batted balls and throws share that air until the play ends.
+- Wind points **toward** 0° at centre, 90° at right, 180° at home and 270° at left. One gust per pitch scales the mean speed by 1 + 0.10 times a normal draw truncated at ±2.5 [E]. Pitches, batted balls and throws share that air until the play ends. Throwers judge the wind along and across the line to the receiver, including when aiming through a cutoff man.
 - Exhibitions default to the calculator in calm, dry weather. From `sim/`, try `cargo run --release -p bb_cli --no-default-features -- game --seed 5 --weather-seed 10 --park 27 --day 110` for Denver. The Rust entry point `Game::with_weather` also accepts fixed conditions.
 
 **Carry check.** A fly to centre at 98.5 mph, 28°, 2,200 rpm backspin, starting 3 ft up, carries 400 ft in the default air. Changing one input at a time gives 431 ft with 10 mph out, 362 ft with 10 mph in, 407 ft at 95 °F and 425 ft at 5,280 ft. These are steady-wind distances to ground contact with no fence. Run `cargo test -p bb_game --test weather -- --include-ignored --nocapture` for this check and a four-way comparison using game seeds 1–16.
@@ -87,16 +87,16 @@ SVP     = 4.5841 · exp( (18.687 − Tc/234.5) · Tc / (257.14 + Tc) )     # sat
 
 | Conditions | Plate appearances | HR | HR per 100 PA | Walks | Mean pitch miss | Fielder slips | Runner slips |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| Dry, 10 mph in | 1,218 | 7 | 0.57 | 141 | 17.75 cm | 0 | 0 |
+| Dry, 10 mph in | 1,221 | 7 | 0.57 | 143 | 17.74 cm | 0 | 0 |
 | Dry, calm | 1,190 | 31 | 2.61 | 129 | 17.88 cm | 0 | 0 |
-| Dry, 10 mph out | 1,257 | 69 | 5.49 | 132 | 18.04 cm | 0 | 0 |
-| Wet, calm | 1,373 | 33 | 2.40 | 184 | 19.65 cm | 91 | 17 |
+| Dry, 10 mph out | 1,273 | 69 | 5.42 | 133 | 18.08 cm | 0 | 0 |
+| Wet, calm | 1,366 | 34 | 2.49 | 185 | 19.65 cm | 94 | 15 |
 
 The pitch miss is distance from the target on pitches with a plate crossing. A slip is a brief slide during a cut. The scorer does not yet award official errors. One dry, calm plate appearance ended in an award on a throw out of play, and none did in rain.
 
 **Light rain [E].** A wet grip widens release angle scatter by 10% for pitches and 15% for throws. On dirt and grass, sliding friction falls by 22% and 30%, bounce restitution falls by 10%, and rolling resistance rises by 12% and 30%. A low ball can skid through its first hop and then slow faster once rolling.
 
-Players take 8% longer to build speed (acceleration time constant). Braking drops from 4.75 to 4.25 m/s². Fielders share traction between braking and turning. Runners slow for bends according to radius and available grip. Slip counts measure lost purchase on hard cuts, once per player per play. They include no scoring decisions. These estimates cover playable rain, with no pooling, delays or changing roof state.
+Players take 8% longer to build speed (acceleration time constant). Braking drops from 4.75 to 4.25 m/s². Runners use that same limit to judge how far they can lead off on a possible catch and to reverse direction before diving back. Fielders share traction between braking and turning. Runners slow for bends according to radius and available grip. Slip counts measure lost purchase on hard cuts, once per player per play. They include no scoring decisions. These estimates cover playable rain, with no pooling, delays or changing roof state.
 
 
 ---
