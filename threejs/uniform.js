@@ -185,7 +185,7 @@ export function uniform(parent, style, kit, catcher, mirror) {
         bar(kit.pants, [side * 0.128, y, 0.038], [side * 0.124, y, 0.094], 0.01)
     }
   })
-  const body = part(parent, ({ loft, oval, seam, add }) => {
+  function jersey({ loft, oval, seam, add }) {
     const shirt = [
       [0.025, 0.115, 0.156],
       [0.092, 0.148, 0.183],
@@ -201,11 +201,13 @@ export function uniform(parent, style, kit, catcher, mirror) {
       [0.231, 0.143, 0.188],
       [0.27, 0.146, 0.195, -0.002],
       [0.317, 0.151, 0.205, -0.005],
-      [0.405, 0.157, 0.232, -0.014],
-      [0.46, 0.145, 0.245, -0.01],
-      [0.514, 0.124, 0.226],
-      [0.549, 0.104, 0.172],
-      [0.565, 0.085, 0.105],
+      [0.405, 0.157, 0.235, -0.014],
+      [0.449, 0.149, 0.253, -0.01],
+      [0.481, 0.138, 0.256, -0.004],
+      [0.505, 0.131, 0.246],
+      [0.528, 0.12, 0.211],
+      [0.548, 0.106, 0.151],
+      [0.562, 0.087, 0.102],
     ]
     loft(cloth(kit.primary, 0.081, 0.37), shirt, 48, drape)
     // Place piping on the actual folds, not on a straight line through them.
@@ -272,6 +274,13 @@ export function uniform(parent, style, kit, catcher, mirror) {
       const z = 0.15 + i * 0.06
       oval(i === 4 ? kit.primary : '#233343', -0.192, 0, z, 0.032, 0.131 + 0.009 * i, 0.039)
     }
+  }
+  // Anchor the hem to the belt. As the arm reaches, let the panel
+  // above the ribs follow its own shoulder without shifting the collar.
+  const [hem, body, left, right] = garment(parent, jersey, 4, ({ y, z }) => {
+    const tuck = 1 - ease(z, 0.088, 0.27)
+    const lift = ease(z, 0.29, 0.487) * ease(Math.abs(y), 0.058, 0.196)
+    return [tuck, 1 - tuck - lift, y < 0 ? lift : 0, y > 0 ? lift : 0]
   })
-  return { body, waist }
+  return { hem, body, shoulders: [left, right], waist }
 }

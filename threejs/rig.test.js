@@ -2,6 +2,8 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
 import { Group, Vector3 } from 'three'
+import { playerPose } from './defense.js'
+import { review } from './review.js'
 import { playerRig } from './rig.js'
 import { swingPose, swingTiming } from './swing.js'
 
@@ -42,5 +44,37 @@ test('both trouser legs keep their shape at the knee across a run and reverse se
     const initial = check(-1.24)
     for (const t of [0.36, 1.56, 3.2, play.duration]) check(t)
     assert.deepEqual(check(-1.24), initial)
+  }
+})
+
+test('jersey covers both shoulders and stays tucked through a pitch', () => {
+  const play = plays.find((p) => p.index === 31)
+  const actor = play.actors.find((a) => a.fielding && (a.id & 127) === 1)
+  const { timing, events } = review(play)
+  const pose = (t) => playerPose(play, actor, t, timing.contact, events, park.base)
+  const world = new Group()
+  const move = playerRig(world, actor, 1, pose(0).gloveArm)
+  let jersey
+  world.traverse((m) => {
+    if (m.isSkinnedMesh) {
+      m.geometry.computeBoundingBox()
+      if (m.geometry.boundingBox.min.z > 0) jersey = m
+    }
+  })
+  const { position } = jersey.geometry.attributes
+  const v = new Vector3()
+  for (const t of [-1.8, -0.78, -0.13, 0, 0.08, 0.29, 0.74, 0]) {
+    const p = pose(t)
+    move(p, t)
+    world.updateMatrixWorld()
+    const nearest = [Infinity, Infinity]
+    for (let i = 0; i < position.count; i++) {
+      jersey.getVertexPosition(i, v)
+      if (position.getZ(i) < 0.085) assert.ok(v.z - p.pelvis.z < 0.086)
+      if (position.getZ(i) < 0.4) continue
+      for (const [j, arm] of p.arms.entries())
+        nearest[j] = Math.min(nearest[j], v.distanceTo(arm.shoulder))
+    }
+    for (const d of nearest) assert.ok(d < 0.055, `gap of ${d} m at ${t} s`)
   }
 })
