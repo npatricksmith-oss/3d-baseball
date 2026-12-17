@@ -464,7 +464,7 @@ void ABbDirector::BeginPlay()
 	}
 	// The game is started here, before anything is drawn, because the park comes from it.
 	TUniquePtr<FBbSim> Started = Sim ? MoveTemp(Sim) : MakeUnique<FBbSim>();
-	if (LeagueMatch.IsEmpty() && !Started->Start(Lib, Seed))
+	if (LeagueMatch.IsEmpty() && !Started->Start(Lib, Seed, nullptr, bSavedPlay ? nullptr : Cmd))
 	{
 		bGameOver = true;
 		if (bSavedPlay)
@@ -483,6 +483,12 @@ void ABbDirector::BeginPlay()
 		// before the park is built from it.
 		BbSavePlay::FinishView(*Started, SavedView);
 		if (SavedView.bOk) League = SavedPlay.What.League;
+	}
+	if (!bSavedPlay && Started->Weather.IsSet())
+	{
+		auto* PC = GetWorld()->GetFirstPlayerController();
+		if (auto* Hud = PC ? Cast<ABbHUD>(PC->GetHUD()) : nullptr)
+			Hud->SetWeather(Started->Weather.GetValue());
 	}
 	if (League.IsSet())
 	{
