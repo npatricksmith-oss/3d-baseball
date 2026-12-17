@@ -64,31 +64,45 @@ bool FBbSim::Start(const FString& LibraryPath, uint64 Seed, BbLeague* League)
 		UE_LOG(LogBbSim, Error, TEXT("The sim gave no park"));
 		return false;
 	}
-	// Who throws left: the rosters never change during a game, so read them once here.
-	for (uint32 Side = 0; Side < 2; ++Side)
+	if (League)
 	{
-		// League games have a DH. The pitcher has a fielding ID only.
-		auto Lookup = reinterpret_cast<decltype(&bb_game_player)>(Sym(TEXT("bb_game_player")));
-		for (uint32 Slot = 0; Slot < (League ? 10u : 9u); ++Slot)
+		FnPlayer = reinterpret_cast<decltype(FnPlayer)>(Sym(TEXT("bb_game_player")));
+		if (!FnPlayer) return false;
+		ReadLeagueLineup(Players);
+	}
+	else
+	{
+		for (uint32 Side = 0; Side < 2; ++Side)
 		{
-			BbPlayer P{};
-			if (Slot == 9 ? (!Lookup || Lookup(Game, (Side << 8) | 0x81, &P) != 1) : FnRoster(Game, Side, Slot, &P) != 1)
+			for (uint32 Slot = 0; Slot < 9; ++Slot)
 			{
-				continue;
+				BbPlayer P{};
+				if (FnRoster(Game, Side, Slot, &P) == 1)
+				{
+					Players.Add(P.bat_agent, P);
+					Players.Add(P.field_agent, P);
+				}
 			}
-			if (P.throws == 1)
-			{
-				LeftHanded.Add(P.bat_agent);
-				LeftHanded.Add(P.field_agent);
-			}
-			const FString Name = UTF8_TO_TCHAR(P.family);
-			Family.Add(P.bat_agent, Name);
-			Family.Add(P.field_agent, Name);
-			Players.Add(P.bat_agent, P);
-			Players.Add(P.field_agent, P);
 		}
 	}
 	return true;
+}
+
+void FBbSim::ReadLeagueLineup(TMap<uint16, BbPlayer>& Out) const
+{
+	// Query the two roles independently. A pinch hitter can be on the bench
+	// list with a batting slot but no place in the field yet. The DH is 10.
+	for (uint16 Side = 0; Side < 2; ++Side)
+	{
+		auto Read = [&](uint16 Slot)
+		{
+			const uint16 Agent = (Side << 8) | Slot;
+			BbPlayer P{};
+			if (FnPlayer(Game, Agent, &P) == 1) Out.Add(Agent, P);
+		};
+		for (uint16 I = 1; I <= 9; ++I) Read(I);
+		for (uint16 I = 1; I <= 10; ++I) Read(0x80 | I);
+	}
 }
 
 FBbPlay FBbSim::Next()
@@ -98,6 +112,7 @@ FBbPlay FBbSim::Next()
 	if (Game && FnAdvance(Game, &Play.Blob, &Play.Len) == 1)
 	{
 		Play.bValid = FnInfo(Play.Blob, Play.Len, &Play.Info) == 1;
+		if (FnPlayer && Play.bValid) ReadLeagueLineup(Play.Lineup);
 	}
 	return Play;
 }
@@ -218,7 +233,7 @@ TArray<BbPlayer> FBbSim::AllPlayers() const
 	for (const TPair<uint16, BbPlayer>& Pair : Players)
 	{
 		// Each player is in the map under both of his ids: keep the batting one.
-		if (Pair.Key == Pair.Value.bat_agent)
+		if (Pair.Key == Pair.Value.bat_agent || (!Pair.Value.batting_order && Pair.Value.position == 1))
 		{
 			Out.Add(Pair.Value);
 		}
@@ -229,19 +244,9 @@ TArray<BbPlayer> FBbSim::AllPlayers() const
 
 void FBbSim::UseRecorded(const TArray<BbPlayer>& Roster, const BbPark* RecordedPark)
 {
-	LeftHanded.Reset();
-	Family.Reset();
 	Players.Reset();
 	for (const BbPlayer& P : Roster)
 	{
-		if (P.throws == 1)
-		{
-			LeftHanded.Add(P.bat_agent);
-			LeftHanded.Add(P.field_agent);
-		}
-		const FString Name = UTF8_TO_TCHAR(P.family);
-		Family.Add(P.bat_agent, Name);
-		Family.Add(P.field_agent, Name);
 		Players.Add(P.bat_agent, P);
 		Players.Add(P.field_agent, P);
 	}

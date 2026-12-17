@@ -44,13 +44,28 @@ void FBbOffice::Watch()
 		if (InClub(G) && Flag(G,"final") && !Flag(G,"farm") && Num(G,"day")==Num(Data,"day"))
 		{
 			Match=Abbr(Num(G,"away"))+TEXT("   @   ")+Abbr(Num(G,"home"))+TEXT("    /    DAY ")+Val(G,"day");
-			if (auto* Hud=Cast<ABbHUD>(PC->GetHUD()))
+			for (int Side=0; Side<2; ++Side)
 			{
-				for (int Side=0; Side<2; ++Side)
+				const int Id=Num(G,Side ? "home" : "away");
+				const Obj& Team=Teams[Id];
+				const Obj& Kit=Team->GetObjectField(TEXT("uniform"));
+				auto& C=Started->Uniforms.Sides[Side];
+				C.Place=Str(Team,"city").ToUpper();
+				C.Name=Str(Team,"nickname").ToUpper();
+				C.Chest=Side ? C.Name : C.Place;
+				C.Cut=Str(Kit,"cut");
+				C.Cap.Color=C.Socks.Color=Color(Num(Kit,"primary"));
+				C.Bill.Color=Color(Num(Kit,"accent"));
+				const FLinearColor Home=Color(Num(Kit,"home"));
+				C.Jersey.Color=Side ? Home : C.Cap.Color;
+				C.Pants.Color=Side ? Home : Color(0xb5bac0);
+				C.Trim=Side ? C.Cap.Color : Home;
+				if (auto* Hud=Cast<ABbHUD>(PC->GetHUD()))
 				{
-					int Id=Num(G,Side ? "home" : "away");
 					Hud->LeagueAbbr[Side]=Abbr(Id);
-					Hud->LeagueName[Side]=Str(Teams[Id],"name");
+					Hud->LeagueName[Side]=Str(Team,"name");
+					Hud->LeaguePrimary[Side]=C.Cap.Color;
+					Hud->ClubColor[Side]=C.Bill.Color;
 				}
 			}
 		}

@@ -487,7 +487,7 @@ void ABbDirector::BeginPlay()
 	if (bFigures && !bMannequin)
 	{
 		FigureShop = NewObject<UBbFigureShop>(this);
-		if (FigureShop->Init(FigureMesh, Park))
+		if (FigureShop->Init(FigureMesh, Park, Started->Uniforms))
 		{
 			for (ASkeletalMeshActor* F : Figures)
 			{
@@ -819,6 +819,7 @@ void ABbDirector::RequestNext()
 
 void ABbDirector::StartPitchClock()
 {
+	Sim->ShowLineup(Current);
 	// A restart or a new pitch starts a fresh clock for turn steps and their cooldown.
 	for (FFigureState& St : FigureState)
 	{
@@ -2779,6 +2780,7 @@ bool ABbDirector::StartReset(const FBbPlay& Next)
 			}
 		}
 	}
+	Sim->ShowLineup(Next);
 	NoteBat(Next, NextBatNote);
 	auto Find = [](const BbFrame& F, uint16 Agent) -> const BbActor*
 	{
@@ -8077,19 +8079,36 @@ void ABbDirector::Tick(float DeltaSeconds)
 				if (bBoardValid)
 				{
 					const int32 Fielding = Half.top ? 1 : 0;
+					// The box through the previous pitch can still name the outgoing
+					// player. Match stats by uniform number, unique within the club.
+					const BbPlayer* Pitcher = Current.Lineup.Find((Fielding << 8) | 0x81);
+					const BbPlayer* Batter = Current.Lineup.Find(In.batter);
 					const int32 NP = BoardBox.n_pitchers[Fielding];
-					if (NP > 0)
+					if (Pitcher && (NP == 0 || BoardBox.pitchers[Fielding][NP - 1].number != Pitcher->number))
+					{
+						Bug.Pitcher = FString(UTF8_TO_TCHAR(Pitcher->family)).ToUpper();
+						Bug.PitcherNumber = Pitcher->number;
+						Bug.Pitches = PlayTime >= 0.f ? 1 : 0;
+					}
+					else if (NP > 0)
 					{
 						const BbPitchLine& P = BoardBox.pitchers[Fielding][NP - 1];
 						Bug.Pitcher = FString(UTF8_TO_TCHAR(P.family)).ToUpper();
 						Bug.PitcherNumber = P.number;
 						Bug.Pitches = P.pitches + (!bKnown && PlayTime >= 0.f ? 1 : 0);
 					}
+					if (Batter)
+					{
+						Bug.Batter = FString(UTF8_TO_TCHAR(Batter->family)).ToUpper();
+						Bug.BatterNumber = Batter->number;
+						Bug.BatterPosition = TEXT("PH");
+						Bug.BatterToday = TEXT("first time up");
+					}
 					const BbBoxTeam& Batting = BoardBox.teams[1 - Fielding];
 					for (uint32 I = 0; I < Batting.n_lines; ++I)
 					{
 						const BbBatLine& L = Batting.lines[I];
-						if (L.agent != In.batter)
+						if (L.agent != In.batter || (Batter && L.number != Batter->number))
 						{
 							continue;
 						}
@@ -8444,7 +8463,7 @@ void ABbDirector::BoxTitles(FString& Title, FString& Subtitle) const
 	const int32 Runs[2] = { Box.teams[0].totals.r, Box.teams[1].totals.r };
 	const int32 First = Box.is_final && Runs[1] > Runs[0] ? 1 : 0;
 	const auto* Hud = Cast<ABbHUD>(GetWorld()->GetFirstPlayerController()->GetHUD());
-	auto Club = [Hud](int Side) { return Hud && !Hud->LeagueAbbr[Side].IsEmpty() ? *Hud->LeagueAbbr[Side] : BbLook::Clubs[Side].Name; };
+	auto Club = [Hud](int Side) { return Hud && !Hud->LeagueAbbr[Side].IsEmpty() ? *Hud->LeagueAbbr[Side] : *BbLook::Clubs[Side].Name; };
 	Title = FString::Printf(TEXT("%s %d, %s %d"), Club(First), Runs[First], Club(1 - First), Runs[1 - First]);
 	if (Box.is_final)
 	{

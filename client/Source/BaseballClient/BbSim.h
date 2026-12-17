@@ -3,6 +3,7 @@
 
 #include "CoreMinimal.h"
 #include "bb_ffi.h"
+#include "BbLook.h"
 #include "HAL/CriticalSection.h"
 
 /** One pitch's timeline blob, owned by the sim library (bSimOwned) or by Storage; release it
@@ -15,12 +16,15 @@ struct FBbPlay
 	bool bValid = false;
 	bool bSimOwned = true;
 	TSharedPtr<TArray<uint8>> Storage;
+	/** League substitutions reuse batting and fielding slots. Keep the people with their pitch. */
+	TMap<uint16, BbPlayer> Lineup;
 };
 
 class FBbSim
 {
 public:
 	~FBbSim();
+	BbLook::FBbUniforms Uniforms;
 	/** Load the library and start a game. False (with an error logged) if anything is missing. */
 	bool Start(const FString& LibraryPath, uint64 Seed, BbLeague* League=nullptr);
 	/** Simulate the next pitch. Not valid once the game is over. Safe to call off the game thread. */
@@ -51,13 +55,10 @@ public:
 	 *  screen shows only what has happened on it. Safe beside a worker running Next(): it waits
 	 *  for the pitch in hand. */
 	bool BoxScore(uint32 ThroughPlays, BbBoxScore& Out) const;
-	/** True if the player behind this agent id (batting or fielding) throws left-handed.
-	 *  Read once at the start of the game, so it is safe on any thread. */
-	bool ThrowsLeft(uint16 Agent) const { return LeftHanded.Contains(Agent); }
-	/** The family name of the player behind this agent id (either kind), or empty. Read once
-	 *  at the start of the game like ThrowsLeft. */
-	FString FamilyName(uint16 Agent) const { const FString* N = Family.Find(Agent); return N ? *N : FString(); }
-	/** Who is behind this agent id (either kind), or null. Read once at the start like ThrowsLeft. */
+	/** On the game thread only, when staging this pitch or replaying it. */
+	void ShowLineup(const FBbPlay& Play) { if (!Play.Lineup.IsEmpty()) Players = Play.Lineup; }
+	bool ThrowsLeft(uint16 Agent) const { const auto* P = Player(Agent); return P && P->throws == 1; }
+	FString FamilyName(uint16 Agent) const { const auto* P = Player(Agent); return P ? FString(UTF8_TO_TCHAR(P->family)) : FString(); }
 	const BbPlayer* Player(uint16 Agent) const { return Players.Find(Agent); }
 	/** The park the game is played in, as the physics has it. Read once at the start. */
 	const BbPark& Park() const { return ParkDesc; }
@@ -76,10 +77,8 @@ private:
 	/** Held while the game is stepped or read for the box score: the library's game handle is
 	 *  not shared between threads. */
 	mutable FCriticalSection GameLock;
-	/** Both agent ids of every left-handed thrower. */
-	TSet<uint16> LeftHanded;
-	/** Family names by both agent ids. */
-	TMap<uint16, FString> Family;
+	decltype(&bb_game_player) FnPlayer = nullptr;
+	void ReadLeagueLineup(TMap<uint16, BbPlayer>& Out) const;
 	/** The players by both agent ids. */
 	TMap<uint16, BbPlayer> Players;
 	int32 (*FnPark)(const BbGame*, BbPark*) = nullptr;

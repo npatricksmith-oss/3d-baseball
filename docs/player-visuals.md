@@ -113,9 +113,17 @@ reuse filenames, so keep each comparison before launching the next run.
    captures. See the [pitcher baseline](reviews/2026-12-14-pr7-look-check.md)
    for the existing rear-thigh clearance finding.
 
+## League uniforms
+
+In **Play in 3D**, the home club wears its nickname on a light shirt with matching trousers. The visitors wear their city on a dark shirt with grey trousers. The name and number have a small shadow in the club's second colour. That colour also appears on the cap bill and beside the score. The caps, helmets, socks and protective gear use the main colour. These choices apply to the original figures and the optional BASE 05 models.
+
+Each club has its own combination of colours and details. The Skyliners wear pinstripes in the blues of sky and steel. Boston pairs lantern gold with burgundy piping. Miami has pink sleeves on the road, and Pittsburgh wears coal black with a furnace-gold accent. The five cuts are pinstripes, piping down the front, contrasting sleeves, a shoulder panel and twin bands across the chest.
+
+The club list in [teams.rs](../sim/crates/bb_league/src/teams.rs) sets each club's main colour, accent, light home fabric (all in sRGB) and cut. The league sends these with the club's name, using its permanent ID so existing saves work. The figures and score graphics use the two clubs in that day's game. Each pitch keeps its own lineup for substitutions and replay. The two exhibition looks below are unchanged.
+
 ## 5. Proposed by the lead, for the owner to overrule
 
-- **The clubs** (`BbLook::Clubs`). Home: the **Cedar Hollow Larks**, white with navy lettering, number, socks and cap, "LARKS" across the chest. Visitors: the **Stonebridge Colliers**, grey with dark red lettering, number, socks and cap bill under a black cap, "STONEBRIDGE" across the chest. Both invented.
+- **The exhibition clubs** (`BbLook::Clubs`). Home: the **Cedar Hollow Larks**, white with navy lettering, number, socks and cap, "LARKS" across the chest. Visitors: the **Stonebridge Colliers**, grey with dark red lettering, number, socks and cap bill under a black cap, "STONEBRIDGE" across the chest. Both invented.
 - **The cut of the uniform:** short sleeves over bare arms, a dark belt, trousers to the knee with the sock showing below (the old high-sock look, so the two clubs differ at a distance by their legs as well as their shirts), black shoes.
 - **Bodies:** 177–197 cm standing and builds from 0.92 to 1.14 of the middle one, bunched toward the middle; four skin tones and three hair colours, all by the player's id.
 - **No faces.** A head is a plain shape under a cap; at the distances the game is watched from a face would not show. Say if one is wanted.

@@ -29,7 +29,7 @@ for arg in "$@"; do
         -unattended -nosplash -NullRHI -NoSound -NoP4 -ExecCmds="Interchange.FeatureFlags.Import.FBX 0"
       test -s "$DST/BASE05.uasset" && test -s "$DST/Larks.uasset" && test -s "$DST/M_Larks.uasset" || exit 1
     fi
-    if [[ "$arg" == -BbBaseLineup && ( ! -s "$DST/M_Lineup.uasset" ||
+    if [[ ( "$arg" == -BbBaseLineup || " $* " == *" -BbLeague"* ) && ( ! -s "$DST/M_Lineup.uasset" ||
           "$SRC/lineup_material.py" -nt "$DST/M_Lineup.uasset" ) ]]; then
       "$UE/Engine/Binaries/Linux/UnrealEditor" "$HERE/BaseballClient.uproject" \
         -run=pythonscript -script="$SRC/lineup_material.py" -EnablePlugins=PythonScriptPlugin,EditorScriptingUtilities \
