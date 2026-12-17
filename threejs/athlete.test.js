@@ -57,3 +57,27 @@ test('teammates share geometry and have independent bones, facial blends and glo
   assert.equal(first.getObjectByName('FaceLow').visible, true)
   assert.equal(other.visible, true)
 })
+
+test('all eight roster faces use their own atlas and keep their shape across a blink', () => {
+  const shapes = new Set()
+  for (let id = 0; id < 8; id++) {
+    const style = profile({ id, fielding: false })
+    const group = new Group()
+    const key = 'skin' + style.face
+    assert.equal(readFileSync(dir + key + '.webp').toString('ascii', 8, 12), 'WEBP')
+    const atlas = { name: key }
+    const { detail } = dressAthlete(group, { scene, maps: { [key]: atlas } }, style, kits[0], true)
+    const face = group.getObjectByName('Face')
+    assert.equal(face.material.map, atlas)
+    const { morphTargetDictionary: names, morphTargetInfluences: pose } = face
+    assert.ok(pose.every(Number.isFinite))
+    assert.equal(pose[names.Trim] === 1, style.beard === 'beard')
+    const initial = [...pose]
+    shapes.add(JSON.stringify(initial))
+    detail(-1.45 - (style.number % 9) / 18, 500)
+    assert.ok(pose[names.Blink] > 0.99)
+    detail(0, 500)
+    assert.deepEqual(pose, initial)
+  }
+  assert.equal(shapes.size, 8)
+})

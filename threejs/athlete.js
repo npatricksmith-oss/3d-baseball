@@ -14,7 +14,7 @@ import { fieldKit } from './distance.js'
 // players share the same skin, eye and hair textures across both teams.
 export async function loadAthlete() {
   const loader = new TextureLoader()
-  const names = ['skin0', 'skin1', 'skin2', 'skin3', 'skin4', 'eyes', 'brows', 'hair']
+  const names = [...faces.map((_, i) => 'skin' + i), 'eyes', 'brows', 'hair']
   const [{ scene }, ...textures] = await Promise.all([
     new GLTFLoader().loadAsync('./models/athlete.glb'),
     ...names.map(async (name) => {
@@ -27,19 +27,19 @@ export async function loadAthlete() {
   return { scene, maps: Object.fromEntries(textures) }
 }
 
-// Texture, jaw, cheek planes and nose/lips. A player's skin tint is
-// independent of the facial blend. These are fictional roster slots.
+// Roster order matches the numbered atlases and profile(). The same
+// reference shade can be used with several different features.
 const faces = [
-  [4, 0.65, 0, 0.7],
-  [2, 0, 0.8, 0.22],
-  [1, 0.33, 0.28, 0.93],
-  [0, 0.95, 0, -0.19],
-  [2, 0.06, 0.25, 0.62],
-  [1, 0, 1, 0.2],
-  [3, 0.09, 0.39, 0.07],
-  [3, 0.46, 0, 0.3],
+  // base shade, jaw, cheek planes, lip/nose width, bridge
+  ['#603722', 0.8, 0, 1.03, -0.55],
+  ['#c99980', 0, 0.87, -0.08, 0.06],
+  ['#563624', 0.51, 0.23, 1.07, 0.31],
+  ['#dca283', 1.19, 0, -0.32, -0.32],
+  ['#c99980', -0.19, 0.25, 0.49, 0.91],
+  ['#563624', -0.1, 1.16, 0.37, -0.63],
+  ['#cd997c', 0.29, 0.61, -0.08, 0.74],
+  ['#cd997c', 0.84, 0, 0.17, 0.18],
 ]
-const swatches = ['#dca283', '#563624', '#c99980', '#cd997c', '#603722']
 
 export function dressAthlete(parent, asset, style, kit, hitter, gloveArm, far) {
   // All primitives bind to a single named hierarchy. Clone that hierarchy
@@ -69,23 +69,29 @@ export function dressAthlete(parent, asset, style, kit, hitter, gloveArm, far) {
     fieldKit(pieces.Field, style, kit, hitter)
     return { skeleton }
   }
-  const [tone, square, lean, full] = faces[style.face]
+  const [tone, square, lean, full, bridge] = faces[style.face]
   const { maps } = asset
   const surface = (color, map, options) =>
     new MeshStandardMaterial({ color, map: map ?? null, roughness: 0.81, ...options })
   const tint = new Color(style.skin)
-  const base = new Color(swatches[tone])
+  const base = new Color(tone)
   const dye = new Color(tint.r / base.r, tint.g / base.g, tint.b / base.b)
-  const skin = surface(dye, maps['skin' + tone], { roughness: 0.66 })
+  const skin = surface(dye, maps['skin' + style.face], { roughness: 0.62 })
+  // The short hair map has very dark strands. Scale its midpoint to the
+  // chosen hair colour and use a lighter mask for the finer brow hairs.
+  const hair = new Color(style.hair)
   const plain = surface(tint)
   const undershirt = surface(kit.dark)
   const batting = surface('#f2eee2')
   const materials = {
     Face: skin,
     FaceLow: plain,
-    Hair: surface(0xffffff, maps.hair, { alphaTest: 0.45, side: DoubleSide }),
+    Hair: surface(hair.clone().multiplyScalar(40), maps.hair, {
+      alphaTest: 0.45,
+      side: DoubleSide,
+    }),
     Eyes: surface(0xffffff, maps.eyes, { roughness: 0.24 }),
-    Brows: surface(0xffffff, maps.brows, { alphaTest: 0.23, side: DoubleSide }),
+    Brows: surface(hair, maps.brows, { alphaTest: 0.31, side: DoubleSide }),
     Shirt: surface(kit.primary),
     Leggings: surface(kit.pants),
   }
@@ -103,6 +109,8 @@ export function dressAthlete(parent, asset, style, kit, hitter, gloveArm, far) {
   blend[keys.Square] = square
   blend[keys.Lean] = lean
   blend[keys.Full] = full
+  blend[keys.Bridge] = bridge
+  blend[keys.Trim] = style.beard === 'beard' ? 1 : style.beard === 'goatee' ? 0.24 : 0
   function detail(t, density) {
     const close = density >= 190
     pieces.Face.visible = pieces.Eyes.visible = pieces.Brows.visible = pieces.Hair.visible = close
