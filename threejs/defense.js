@@ -147,7 +147,7 @@ export function playerPose(play, actor, t, contact, events, base) {
     event,
     t,
     (at) => poseFor(play, actor, at, contact, event, base, null),
-    receivingStance(event)?.pivot,
+    receivingStance(event),
     base,
   )
   const pose = poseFor(play, actor, t, contact, event, base, steps)
@@ -220,11 +220,13 @@ function poseFor(play, actor, t, contact, event, base, steps) {
   const touch = event?.touches?.findLast((c) => t >= c.at - 0.2)
   const bag = touch?.bag ?? event?.bag
   let plant = bag && !event.reachOnly ? field : 0
-  if (touch) {
-    const travel = root.distanceTo(poseAt(actor.track, touch.at).position)
-    const leave = ease(t, touch.at + 0.09, touch.at + 0.35) * ease(travel, 0.05, 0.4)
-    plant = ease(t, touch.at - 0.2, touch.at) * (1 - leave)
-  }
+  if (plant && !split) plant *= 1 - ease(Math.abs(dt), 0.022, 0.176)
+  const carry = touch && touch.at - event.at > 0.108
+  const stop = carry && !event.throwAt && event.touches.at(-1) === touch
+  if (touch)
+    plant =
+      ease(t - touch.at, -0.176, -0.008) *
+      (1 - ease(t - touch.at, stop ? 0.158 : 0.02, stop ? 0.342 : 0.192))
   const set = Math.max(reach, catcher, slide, event?.bag ? plant : 0)
   const moving = (1 - set) * (1 - field) * (1 - throwMove) * run.pace * (1 - shuffle)
   const balance = run.balance * (actor.fielding ? moving : 1)
@@ -402,18 +404,28 @@ function poseFor(play, actor, t, contact, event, base, steps) {
   const hipOffset = across(hips)
     .multiplyScalar(0.109 * style.build)
     .setZ(0.009 * balance * style.build)
-  const anchor = split
-    ? split.anchor(throwingSide)
-    : plant && facing(bag, throwingSide * 0.075, 0.115 * stretch, 0.092)
+  let anchor = split?.anchor(throwingSide, dt)
+  let plantSide = throwingSide
+  if (plant && !split) {
+    // Choose the closer foot for a moving catch. A longer carry
+    // can step into the force with the throwing-side foot.
+    const offset = poseAt(actor.track, touch?.at ?? event.at).position.sub(bag)
+    const aim = carry ? angle(offset) + Math.PI : incoming
+    plantSide = carry ? throwingSide : Math.sign(-offset.dot(across(aim))) || throwingSide
+    anchor = point(bag, aim, plantSide * 0.048, 0, 0.092).add(offset.clampLength(0, 0.102))
+  }
+  const bagHeight = (touch ?? event)?.base === 4 ? 0 : 0.09
   if (plant) {
-    const span = pelvis.clone().addScaledVector(hipOffset, throwingSide).sub(anchor)
-    if ((touch ?? event).base !== 4) span.z -= 0.09 // fitToBase raises the cleat
-    const excess = Math.max(0, span.length() - 1.01 * style.stature)
+    const span = pelvis.clone().addScaledVector(hipOffset, plantSide).sub(anchor)
+    span.z -= bagHeight
+    const excess = Math.max(0, span.length() - (split ? 1.01 : 0.934) * style.stature)
     pelvis.addScaledVector(span.normalize(), -excess * plant)
+    if (!split) neck.addScaledVector(span, -excess * plant * 0.688)
   }
   // Footprints sample the same hips as the rendered pose. Stop here
   // when laying out supports, before solving the legs and arms.
-  if (steps === null) return { pelvis, hips, heading, throwingSide, speed, low, outfield, flip }
+  if (steps === null)
+    return { pelvis, hips, heading, throwingSide, speed, low, outfield, flip, anchor, plantSide }
   const feet = [-1, 1].map(run.foot)
   // A stationary pivot can have the release over the bag or a full
   // stride ahead. Set both prints once in the outgoing direction.
@@ -510,8 +522,10 @@ function poseFor(play, actor, t, contact, event, base, steps) {
       ankle.lerp(print.ankle, weight)
       if (!steps.pickup) ankle.z += 0.079 * Math.sin(Math.PI * weight)
     }
-    // A high catch can lift both feet off the ground.
-    ankle.z = Math.max(ankle.z, hip.z - 0.94 * style.stature)
+    // fitToBase will lift the cleat. Let that height contribute to
+    // the reach before deciding whether a high catch needs a jump.
+    const lift = (stance && !glove && !pivot ? stance : plantSide === side ? plant : 0) * bagHeight
+    ankle.z = Math.max(ankle.z, hip.z - 0.94 * style.stature - lift)
     if (leap) {
       const rise = ease(dt, -0.292, -0.067) * (1 - ease(dt, 0, 0.26))
       const through = ease(dt, -0.095, 0.226)
@@ -527,18 +541,16 @@ function poseFor(play, actor, t, contact, event, base, steps) {
     }
     // Shorten an overextended step on a cut, preserving sole height.
     const span = ankle.clone().sub(hip).setZ(0)
-    // Allow for the rise added by fitToBase before limiting the span.
-    const rise = !glove && !pivot ? stance * 0.09 : 0
     const maxStep = Math.sqrt(
-      Math.max(0, (1.01 * style.stature) ** 2 - (hip.z - ankle.z - rise) ** 2),
+      Math.max(0, (1.01 * style.stature) ** 2 - (hip.z - ankle.z - lift) ** 2),
     )
     if (span.length() > maxStep) {
       const landing = span.setLength(maxStep).add(hip)
       ankle.set(landing.x, landing.y, ankle.z)
     }
-    if (plant && !glove && !split) {
+    if (plant && plantSide === side && !split && !steps?.pickup) {
       ankle.lerp(anchor, plant)
-      if (steps && !steps.pickup) ankle.z += 0.097 * Math.sin(Math.PI * plant)
+      if (steps) ankle.z += 0.097 * Math.sin(Math.PI * plant)
     }
     let toe = actor.fielding
       ? turn(

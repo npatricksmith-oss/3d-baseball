@@ -75,6 +75,13 @@ export function receivingStance(event) {
     .sub(bag)
     .addScaledVector(forward(incoming), 0.206 * late)
   const length = ease(event.stretchDistance, 1.1, 2.1)
+  // A low stretch rolls the heel right up. Start the studs farther
+  // back so that the tip of the boot still presses on the bag.
+  const edge = (0.14 - 0.197 * (1 - ease(event.height, 0.83, 1.29))) * length
+  const leave = center(at + 0.81)
+    .sub(bag)
+    .clampLength(0, 0.47)
+  const carry = event.terminal || relay ? 0 : ease(leave.length(), 0.07, 0.18)
   const plan = {
     pivot:
       relay && ((dt, side, glove, depth) => doublePlay(event, incoming, dt, side, glove, depth)),
@@ -83,7 +90,15 @@ export function receivingStance(event) {
     facing(t) {
       return lerp(course(track, t, 0.45)?.heading ?? end, end, ease(t, at - 1.15, at - 0.49))
     },
-    anchor: (side) => point(bag, incoming, side * 0.063, 0.14 * length, 0.092),
+    // After the force, take the back foot off first. Leaving it
+    // pinned under the next step would cross the ankles.
+    anchor(side, dt) {
+      const step = carry * ease(dt, 0.324, 0.543)
+      const land = point(bag, incoming, side * 0.211, -0.169, 0.092).add(leave)
+      const ankle = point(bag, incoming, side * 0.063, edge, 0.092).lerp(land, step)
+      ankle.z += 0.145 * Math.sin(Math.PI * step)
+      return ankle
+    },
     plant(dt, glove) {
       return glove ? ease(dt - delay, -0.83, -0.569) : ease(dt - delay, -0.565, -0.365)
     },
@@ -91,21 +106,16 @@ export function receivingStance(event) {
       const out = ease(dt, -0.365 + 0.085 * late, -0.046)
       const back = event.terminal ? 0 : ease(dt, 0.049, 0.311)
       const stride = out - back
-      // After coming off a stretch, take one more step with a moving
-      // root instead of leaving the front foot behind at the bag.
-      const leave = center(at + 0.81)
-        .sub(bag)
-        .clampLength(0, 0.47)
-      const carry = back * ease(dt, 0.439, 0.745) * ease(leave.length(), 0.07, 0.18)
+      const settle = carry * ease(dt, 0.547, 0.758)
       return point(
         bag,
         incoming,
-        side * (0.299 - 0.125 * stride),
+        side * (0.299 - 0.125 * stride - 0.068 * settle),
         (0.532 + 0.664 * length) * stride - 0.148 * back,
-        0.092 + 0.156 * Math.sin(Math.PI * stride) + 0.108 * Math.sin(Math.PI * carry),
+        0.092 + 0.156 * Math.sin(Math.PI * stride) + 0.108 * Math.sin(Math.PI * settle),
       )
         .addScaledVector(ready, 1 - out)
-        .addScaledVector(leave, carry)
+        .addScaledVector(leave, settle)
     },
   }
   stretches.set(event, plan)
@@ -124,7 +134,7 @@ function doublePlay(event, incoming, dt, side, glove, depth) {
   if (glove) {
     const gather = ease(u, 0.043, 0.327)
     const drive = ease(u, 0.613, 0.86)
-    const ankle = f(incoming, 0.316, 0.047)
+    const ankle = f(incoming, 0.435, 0.047)
       .lerp(f(mid, 0.276, -0.035), gather)
       .lerp(f(aim, 0.21, 0.322 - depth), drive)
     ankle.z += 0.152 * Math.sin(Math.PI * (gather - drive))

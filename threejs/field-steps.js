@@ -1,28 +1,61 @@
 import { across, angle, bagDistance, clamp, ease, lerp, point, stepTurn, turn } from './motion.js'
 
-// Build around the two instants that matter, the plant at the glove and
-// (when present) the brace for the throw. Intermediate steps change sides.
+// Set a print at each recorded force and on the glove side at
+// release. Share the same step when the bag touch is only a few
+// ticks after securing the ball. Alternate feet between these keys.
+function footfalls(event, sample) {
+  const { at, throwAt, touches = [] } = event
+  const { throwingSide } = sample(at)
+  const keys = [event, ...touches]
+  if (!event.bag && touches.length && touches[0].at - at < 0.108) keys.shift()
+  const stop = throwAt == null && keys.length > 1
+  const beats = []
+  for (const key of keys) {
+    const { plantSide, anchor } = key.bag ? sample(key.at) : {}
+    beats.push({ at: key.at, side: plantSide, anchor })
+  }
+  if (throwAt != null) beats.push({ at: throwAt, side: -throwingSide, release: true })
+
+  const prints = [beats[0]]
+  for (const target of beats.slice(1)) {
+    const prev = prints.at(-1)
+    let count = Math.max(
+      target.release ? 2 : 1,
+      Math.round((target.at - prev.at) / (target.release ? 0.218 : 0.216)),
+    )
+    if (!prev.side) prev.side = count % 2 ? -target.side : target.side
+    else if ((count % 2 ? -prev.side : prev.side) !== target.side) count++
+    for (let j = 1; j < count; j++)
+      prints.push({ at: lerp(prev.at, target.at, j / count), side: j % 2 ? -prev.side : prev.side })
+    prints.push(target)
+  }
+  const first = prints[0]
+  first.side ??= -throwingSide
+  const last = prints.at(-1)
+  const end = Math.max(last.at + 0.92, event.actor.track.at(-1)[0] + 0.67)
+  const leadIn = 8
+  const endIndex = prints.length - 1 + leadIn
+  for (let i = 1; i <= Math.ceil((end - last.at) / 0.225); i++)
+    prints.push({ at: last.at + i * 0.225, side: i % 2 ? -last.side : last.side })
+  // Previous landing for both feet before the approach blends in.
+  for (let i = 1; i <= leadIn; i++)
+    prints.unshift({ at: first.at - i * 0.216, side: i % 2 ? -first.side : first.side })
+  return {
+    prints,
+    releaseIndex: throwAt == null ? Infinity : endIndex,
+    finalPlant: stop ? endIndex : Infinity,
+  }
+}
+
 const pickups = new WeakMap()
 function plan(event, sample, base) {
-  const { at, throwAt, actor } = event
-  const { throwingSide } = sample(at)
+  const { throwAt } = event
+  const { prints, releaseIndex, finalPlant } = footfalls(event, sample)
   const release = throwAt != null && event.target ? sample(throwAt) : null
   const throwStep = release !== null && !release.flip
   const plant = throwStep ? 1 - ease(release.speed, 0.75, 3.92) : 0
-  const intervals = throwAt == null ? 0 : Math.max(2, Math.round((throwAt - at) / 0.218))
   const steps = [[], []]
-  const first = (intervals % 2 ? 1 : -1) * throwingSide
-  const end = Math.max((throwAt ?? at) + 0.92, actor.track.at(-1)[0] + 0.67)
-  // Include the previous and next landing for each foot at both ends.
-  const last = Math.ceil((end - (throwAt ?? at)) / 0.225) + intervals
-  for (let i = -8; i <= last; i++) {
-    const t =
-      i <= 0
-        ? at + i * 0.216
-        : i <= intervals
-          ? lerp(at, throwAt, i / intervals)
-          : (throwAt ?? at) + (i - intervals) * 0.225
-    const side = i % 2 ? -first : first
+  for (const [i, { at: t, side, anchor }] of prints.entries()) {
     const frame = sample(t)
     const { hips, pelvis, heading, speed, low, outfield } = frame
     const run = ease(speed, 1.25, 6.5)
@@ -57,7 +90,7 @@ function plan(event, sample, base) {
       0.092,
     )
     const toe = heading + side * (0.166 + 0.375 * low)
-    if (intervals && i === intervals && event.target) {
+    if (i === releaseIndex && event.target) {
       const aim = angle(event.target)
       const brace = point(pelvis, aim, side * 0.17, outfield ? 0.368 : 0.318, 0).setZ(0.092)
       ankle.lerp(brace, 1 - (throwStep ? 0.35 : 1) * ease(speed, 0.55, 3.4))
@@ -65,7 +98,7 @@ function plan(event, sample, base) {
     }
     // Stay on the push-off foot until the front cleat lands. A
     // moving throw needs an earlier push and a shorter follow-through.
-    const drive = throwStep && i === intervals - 1
+    const drive = throwStep && i === releaseIndex - 1
     if (drive) {
       const still =
         (1 - ease(lateral, 0.58, 2.65)) *
@@ -73,16 +106,39 @@ function plan(event, sample, base) {
         (1 - ease(speed, 0.8, 3.25))
       off = lerp(off, throwAt - 0.026, still)
     }
-    if (throwStep && i === intervals) {
+    if (throwStep && i === releaseIndex) {
       off = Math.max(off, throwAt + 0.24 * plant)
       land = Math.max(land, throwAt - 0.097)
     }
-    if (throwStep && i === intervals + 1) {
+    if (throwStep && i === releaseIndex + 1) {
       land = lerp(throwAt + 0.17, throwAt + 0.329, plant)
       off = Math.max(off, land + 0.082)
     }
-    if (throwStep && i === intervals + 2) land += 0.119 * plant
-    const near = !event.bag ? 1 - ease(bagDistance(ankle, base), 0.437, 0.824) : 0
+    if (throwStep && i === releaseIndex + 2) land += 0.119 * plant
+    // Leave the other cleat enough room on either side of a touch.
+    const nextTo = prints[i - 1]?.anchor ?? prints[i + 1]?.anchor
+    if (nextTo && !drive && !anchor) {
+      off = lerp(off, t + 0.016, ease(speedAt, 1.71, 4.2))
+      const away = across(hips).multiplyScalar(side)
+      const room = ankle.clone().sub(nextTo).dot(away)
+      ankle.addScaledVector(
+        away,
+        Math.max(0, 0.26 - room) *
+          (1 - ease(speedAt, 1.85, 4.38)) *
+          (1 - ease(ankle.distanceTo(nextTo), 0.22, 0.46)),
+      )
+    }
+    if (anchor) {
+      ankle.copy(anchor)
+      // On a running force the fielder may already be leaving the
+      // bag. Do not pull a straight leg across it for a full stride.
+      const room = (f) => 1 - ease(f.pelvis.clone().sub(ankle).setZ(0).length(), 0.24, 0.64)
+      land = lerp(t - 0.005, land, room(before))
+      off = lerp(t + 0.005, off, room(after))
+      if (i === finalPlant) off = t + 0.152
+    }
+    if (i === finalPlant + 2) land = prints[finalPlant].at + 0.465
+    const near = 1 - ease(bagDistance(ankle, base), 0.437, 0.824)
     steps[side > 0 ? 1 : 0].push({
       ankle,
       toe,
@@ -93,18 +149,16 @@ function plan(event, sample, base) {
       drive,
       outfield,
       near,
-      brace: throwStep && i === intervals,
+      brace: (throwStep && i === releaseIndex) || i === finalPlant,
     })
   }
   return steps
 }
 
-export function pickupSteps(event, t, sample, pivot, base) {
-  if (!event || pivot || event.reachOnly || t < event.at - 1.24) return
+export function pickupSteps(event, t, sample, split, base) {
+  if (!event || split || event.reachOnly || t < event.at - 1.24) return
   const pickup =
-    !event.touches?.length &&
-    !event.bag &&
-    (event.height <= 0.45 || event.heldAt != null) &&
+    (event.bag || event.touches?.length || event.height <= 0.45 || event.heldAt != null) &&
     !event.diving &&
     !event.riseAt
   if (!pickup && event.throwAt == null) return
@@ -171,7 +225,7 @@ export function pickupSteps(event, t, sample, pivot, base) {
       ankle.addScaledVector(out, space)
       ankle.z += (0.111 + 0.245 * run) * (1 - 0.795 * low) * recovery * shift
       // Clear a nearby base before the studs reach the raised edge.
-      ankle.z += 0.144 * Math.max(a.near, b.near) * lift * shift
+      ankle.z += (0.144 - 0.069 * run) * Math.max(a.near, b.near) * lift * shift
       if (a.drive) ankle.z += (a.outfield ? 0.252 : 0.175) * lift ** 2 * (1 - 0.53 * run)
       const toe = stepTurn(a.toe, b.toe, u, travel)
       const heel =

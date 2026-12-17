@@ -25,7 +25,7 @@ function replay(seed, index) {
     const { plays, park } = JSON.parse(readFileSync(join(cwd, 'public/replay.json')))
     const play = plays.find((p) => p.index === index)
     const { events, timing, cues } = review(play)
-    const pose = (e, t) => playerPose(play, e.actor, t, timing.contact, events)
+    const pose = (e, t) => playerPose(play, e.actor, t, timing.contact, events, park.base)
     return { play, park, events, timing, cues, pose }
   } finally {
     rmSync(cwd, { recursive: true, force: true })
@@ -52,6 +52,18 @@ test('58 / 3 keeps a foot on first for a short force', () => {
   assert.ok(e.stretchDistance < 1.1)
   const receiver = pose(e, e.at)
   assert.ok(onFirst(receiver, park))
+  let prev
+  for (let i = -42; i <= 90; i++) {
+    const p = pose(e, e.at + i / 120)
+    const [a, b] = p.legs
+    assert.ok(a.ankle.distanceTo(b.ankle) > 0.2)
+    for (const [j, leg] of p.legs.entries()) {
+      const other = prev?.legs[j]
+      if (other && leg.print.z === 0.092 && other.print.z === 0.092)
+        assert.ok(other.print.distanceTo(leg.print) < 1e-8)
+    }
+    prev = p
+  }
   assert.ok(glove(receiver).hand.distanceTo(e.point) < 1e-6)
 })
 
@@ -65,7 +77,9 @@ test('13 / 47 shows Wright’s out on the recorded touch after the pickup', () =
   assert.equal(touch.at.toFixed(3), '3.463')
   assert.deepEqual(cues.at(-1), { t: touch.at, name: 'Touch' })
   assert.ok(!onFirst(pose(pickup, pickup.at), park))
-  assert.ok(onFirst(pose(pickup, touch.at), park))
+  for (let i = 0; i <= 17; i++)
+    assert.ok(onFirst(pose(pickup, touch.at + i / 120), park))
+  assert.ok(!onFirst(pose(pickup, touch.at + 0.48), park))
   visible(game, 0, touch.at)
 })
 

@@ -4,6 +4,7 @@ import test from 'node:test'
 import { Group, Vector3 } from 'three'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { playerPose } from './defense.js'
+import { fitToBase } from './motion.js'
 import { ballAt } from './tracks.js'
 import { review } from './review.js'
 import { playerRig } from './rig.js'
@@ -523,4 +524,39 @@ test('the short diving stop braces an open hand and a knee on the ground', () =>
   const plant = pose(e.riseAt).legs[g].ankle
   assert.ok(plant.z < 0.093)
   assert.ok(plant.distanceTo(pose(e.riseAt + 0.12).legs[g].ankle) < 0.001)
+})
+
+test('the force keeps a stud on the rounded bag and steps off without crossing boots', () => {
+  const v = new Vector3()
+  for (const play of plays) {
+    const { timing, events } = review(play)
+    for (const event of events.filter((e) => e.bag && !e.reachOnly)) {
+      const pose = (t) => playerPose(play, event.actor, t, timing.contact, events, park.base)
+      const p = pose(event.at)
+      const world = new Group()
+      const move = playerRig(world, athlete, event.actor, p.mirror, p.gloveArm)
+      for (const leg of p.legs) fitToBase(leg, park.base)
+      move(p, event.at)
+      world.updateMatrixWorld()
+      let gap = Infinity
+      for (const shoe of world.getObjectsByProperty('name', 'cleat')) {
+        const { position } = shoe.geometry.attributes
+        for (let i = 0; i < position.count; i++) {
+          v.fromBufferAttribute(position, i).applyMatrix4(shoe.matrixWorld).sub(event.bag)
+          // Distance to the top of the 46 cm rounded box in field.js.
+          const x = Math.abs(v.x + v.y) / Math.SQRT2
+          const y = Math.abs(v.x - v.y) / Math.SQRT2
+          const distance =
+            Math.hypot(Math.max(0, x - 0.204), Math.max(0, y - 0.204), Math.max(0, v.z - 0.064)) -
+            0.026
+          gap = Math.min(gap, distance)
+        }
+      }
+      assert.ok(Math.abs(gap) < 0.004, 'bag contact in ' + play.index + ' gap ' + gap)
+      for (let i = 0; i <= 96 && event.at + i / 120 <= play.duration; i++) {
+        const [a, b] = pose(event.at + i / 120).legs
+        assert.ok(a.ankle.distanceTo(b.ankle) > 0.18)
+      }
+    }
+  }
 })
