@@ -165,6 +165,26 @@ def launch(command, progress, finished):
         finished(f"Couldn't start the game. {error}")
 
 
+def activate(app, create_window, requested=None):
+    windows = app.get_windows()
+    if windows:
+        window = windows[0]
+        # The choices are hidden during updates, builds and play.
+        if requested is not None and window.mode.is_visible():
+            window.mode.set_selected(requested)
+        window.present()
+        return
+    create_window(app, HUB if requested is None else requested)
+
+
+def command_line(app, command, create_window):
+    # Gio delivers each desktop invocation to the primary process.
+    args = command.get_arguments()[1:]
+    requested = RERUN if "--rerun" in args else EXHIBITION if "--ask" in args else None
+    activate(app, create_window, requested)
+    return 0
+
+
 if __name__ == "__main__":
     import gi
     gi.require_version("Adw", "1")
@@ -172,12 +192,10 @@ if __name__ == "__main__":
     from gi.repository import Adw, Gio, GLib, Gtk
 
     os.environ["PATH"] = f"{Path.home()}/.cargo/bin:{Path.home()}/.local/bin:{os.environ['PATH']}"
-    app = Adw.Application(application_id="org.baseball.Launcher")
+    app = Adw.Application(application_id="org.baseball.Launcher",
+                          flags=Gio.ApplicationFlags.HANDLES_COMMAND_LINE)
 
-    def activate(app):
-        if app.get_windows():
-            app.get_windows()[0].present()
-            return
+    def create_window(app, initial):
         window = Adw.ApplicationWindow(application=app, title="3D Baseball", default_width=400,
                                        resizable=False)
         view = Adw.ToolbarView()
@@ -194,9 +212,9 @@ if __name__ == "__main__":
         box.append(status)
         group = Adw.PreferencesGroup()
         box.append(group)
-        initial = RERUN if "--rerun" in sys.argv else EXHIBITION if "--ask" in sys.argv else HUB
         mode = Adw.ComboRow(title="Play", model=Gtk.StringList.new(
             ["League Hub", "Exhibition game", "Saved play", "Rerun viewer"]), selected=initial)
+        window.mode = mode
         teams = clubs()
         club = Adw.ComboRow(title="My club", model=Gtk.StringList.new([name for _, name in teams]))
         seed = Adw.EntryRow(title="Seed (blank for a random game)", input_purpose=Gtk.InputPurpose.DIGITS)
@@ -298,5 +316,6 @@ if __name__ == "__main__":
         window.present()
         Thread(target=lambda: GLib.idle_add(ready, update())).start()
 
-    app.connect("activate", activate)
-    sys.exit(app.run([]))
+    app.connect("activate", activate, create_window)
+    app.connect("command-line", command_line, create_window)
+    sys.exit(app.run(sys.argv))

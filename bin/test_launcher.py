@@ -5,7 +5,7 @@ import subprocess
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import Mock, patch
+from unittest.mock import Mock, call, patch
 
 import launcher as app
 
@@ -116,6 +116,37 @@ class Launch(unittest.TestCase):
             self.assertIsNone(app.game_blocker())
             run.return_value.returncode = 2
             self.assertIn("Couldn't check", app.game_blocker())
+
+
+class DesktopActions(unittest.TestCase):
+    def setUp(self):
+        self.launcher = Mock()
+        self.create_window = Mock()
+
+    def invoke(self, *args):
+        command = Mock()
+        command.get_arguments.return_value = ["launcher.py", *args]
+        self.assertEqual(app.command_line(self.launcher, command, self.create_window), 0)
+
+    def test_first_window_uses_desktop_choice(self):
+        self.launcher.get_windows.return_value = []
+        for args, expected in [((), app.HUB), (("--ask",), app.EXHIBITION), (("--rerun",), app.RERUN)]:
+            self.invoke(*args)
+            self.create_window.assert_called_once_with(self.launcher, expected)
+            self.create_window.reset_mock()
+
+    def test_desktop_actions_switch_modes_only_when_idle(self):
+        window = Mock()
+        self.launcher.get_windows.return_value = [window]
+        window.mode.is_visible.return_value = True
+        self.invoke("--ask")
+        self.invoke("--rerun")
+        self.invoke()
+        window.mode.is_visible.return_value = False
+        self.invoke("--ask")
+        self.assertEqual(window.mode.set_selected.call_args_list, [call(app.EXHIBITION), call(app.RERUN)])
+        self.assertEqual(window.present.call_count, 4)
+        self.create_window.assert_not_called()
 
 
 class Choices(unittest.TestCase):
