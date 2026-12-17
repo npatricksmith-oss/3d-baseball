@@ -230,3 +230,50 @@ test('the wide shot uses the same joints and keeps each planted toe above the di
   moves[1](pose(0), 0)
   assert.equal(worlds[1].getObjectByName('Field'), field)
 })
+
+test('the skinned batting gloves wrap around the handle and unwind without a wrist flip', () => {
+  for (const play of plays) {
+    const actor = play.actors.find((a) => a.id === play.batter)
+    const timing = swingTiming(play)
+    if (!timing) continue
+    const world = new Group()
+    const pose = (t) => swingPose(play, actor, t, timing, park.base)
+    const move = playerRig(world, athlete, actor, pose(0).mirror)
+    const hands = ['l', 'r'].map((s) => ({
+      palm: world.getObjectByName('Hand_' + s),
+      joints: ['hand_', 'index_03_', 'middle_03_'].map((prefix) =>
+        world.getObjectByName(prefix + s),
+      ),
+    }))
+    const v = new Vector3()
+    // The grip radius is 14 mm. Check the actual surface on both hands,
+    // including the mirrored box, instead of just the hand centres.
+    for (const t of [-1.24, timing.launch, timing.contact, timing.finish]) {
+      const p = pose(t)
+      move(p, t)
+      world.updateMatrixWorld()
+      for (const [i, { palm }] of hands.entries()) {
+        const { hand, grip } = p.arms[i]
+        let gap = Infinity
+        for (let k = 0; k < palm.geometry.attributes.position.count; k++) {
+          palm.getVertexPosition(k, v).sub(hand).projectOnPlane(grip)
+          gap = Math.min(gap, v.length())
+        }
+        assert.ok(gap >= 0.014 && gap < 0.015, 'palm radius ' + gap + ' at ' + t)
+      }
+    }
+    let previous
+    for (let t = timing.launch; t < timing.finish + 0.4; t += 1 / 240) {
+      move(pose(t), t)
+      world.updateMatrixWorld()
+      const now = hands.flatMap(({ joints }) =>
+        joints.map((joint) => new Vector3().setFromMatrixPosition(joint.matrixWorld)),
+      )
+      if (previous)
+        now.forEach((v, i) =>
+          assert.ok(v.distanceTo(previous[i]) < 22 / 240, 'jump at ' + play.index + ', ' + t),
+        )
+      previous = now
+    }
+  }
+})

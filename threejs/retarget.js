@@ -34,6 +34,74 @@ function limb(rest, key, end, pole) {
   }
 }
 
+// In the palm frame, the grip runs diagonally from the little finger
+// toward the index. Each row traces three phalanges around the cylinder.
+// Angles are absolute around the handle. Offsets give the thumb clearance
+// above the curled fingers and bring the two outside fingers in slightly.
+const slant = 0.2485
+const gripAngles = {
+  thumb: [
+    [0.941, 0.602],
+    [1.389, -0.076],
+    [0.526, -0.276],
+  ],
+  index: [
+    [1.012, -0.056],
+    [1.658, 0.006],
+    [2.693, 0.003],
+  ],
+  middle: [
+    [1.219, 0.062],
+    [2.042, 0.014],
+    [2.987, 0.012],
+  ],
+  ring: [
+    [1.267, 0.091],
+    [1.751, 0.011],
+    [2.779, 0.027],
+  ],
+  pinky: [
+    [1.059, 0.215],
+    [1.507, 0.077],
+    [2.187, 0.012],
+  ],
+}
+
+function fingerCurl(chain, name, neutral, side) {
+  const transverse = direction(neutral, 0)
+  const index = direction(neutral, 1)
+  const palm = direction(neutral, 2).multiplyScalar(-side)
+  const grip = index
+    .clone()
+    .multiplyScalar(Math.cos(slant))
+    .addScaledVector(transverse, Math.sin(slant))
+  transverse.multiplyScalar(Math.cos(slant)).addScaledVector(index, -Math.sin(slant))
+  let previous = new Quaternion()
+  return gripAngles[name].map(([angle, spread], i) => {
+    const target = transverse
+      .clone()
+      .multiplyScalar(Math.cos(angle))
+      .addScaledVector(palm, Math.sin(angle))
+      .addScaledVector(grip, spread)
+      .normalize()
+    // Joint translations in this asset are in the neutral palm frame.
+    const bind = chain[Math.min(i + 1, 2)].position.clone().normalize()
+    const absolute =
+      name === 'thumb'
+        ? new Quaternion().setFromUnitVectors(bind, target)
+        : new Quaternion().setFromRotationMatrix(
+            basis(target, grip).multiply(basis(bind, index).transpose()),
+          )
+    const local = previous.invert().multiply(absolute)
+    previous = absolute
+    return local
+  })
+}
+
+function looseHand({ elbow, hand, shoulder }) {
+  return basis(delta(elbow, hand), delta(elbow, shoulder))
+}
+
 function fingers(bones, rest, side, suffix) {
   const joint = (name) => rest[name + suffix]
   const along = delta(joint('hand'), joint('middle_01'))
@@ -41,39 +109,42 @@ function fingers(bones, rest, side, suffix) {
   const neutral = basis(along, acrossPalm)
   const curlAxis = direction(neutral, 1)
   const thumbAxis = direction(neutral, 2)
+  const digits = Object.keys(gripAngles).map((name) => {
+    const chain = [1, 2, 3].map((i) => bones[name + '_0' + i + suffix])
+    return { chain, curl: fingerCurl(chain, name, neutral, side) }
+  })
   const bind = neutral.transpose()
-  const digits = ['thumb', 'index', 'middle', 'ring', 'pinky'].map((name) =>
-    [1, 2, 3].map((i) => bones[name + '_0' + i + suffix]),
-  )
-  return (arm, plane, cuff) => {
-    const { elbow, hand, grip, release = 0, open = 0.35 } = arm
-    const reach = delta(elbow, hand).normalize()
-    const loose = basis(reach, new V().crossVectors(plane, reach))
+  return (arm, cuff) => {
+    const { hand, release = 0, open = 0.35 } = arm
+    const start = arm.finishGrip ?? arm
+    const { grip } = start
     const hold = grip ? 1 - release : 0
-    let frame = loose
+    let frame
     if (hold > 0) {
-      // The index knuckle points up the barrel on both hands. Offset
-      // the metacarpals behind the cylinder instead of centring a fist
-      // on the recorded handle. The opposite palms wrap inwards.
-      const radial = reach.clone().addScaledVector(grip, -grip.dot(reach)).normalize()
-      const palm = radial.applyAxisAngle(grip, -side * 0.34)
-      frame = basis(palm, grip)
-      if (release > 0) {
-        const q = new Quaternion().setFromRotationMatrix(frame)
-        q.slerp(new Quaternion().setFromRotationMatrix(loose), release)
-        frame.makeRotationFromQuaternion(q)
+      // Place the metacarpals behind the recorded cylinder. A small
+      // diagonal through the palm lets the short outside finger reach.
+      const palm = start.radial.clone().applyAxisAngle(grip, -side * 0.417)
+      frame = basis(palm, grip).multiply(new M().makeRotationZ(slant))
+      if (arm.finishGrip) {
+        // Unwind in forearm space from a single, fixed release frame.
+        // Blending world orientations can change the shortest arc mid-step.
+        const twist = looseHand(start).transpose().multiply(frame)
+        const q = new Quaternion().setFromRotationMatrix(twist)
+        frame = looseHand(arm).multiply(
+          new M().makeRotationFromQuaternion(new Quaternion().slerp(q, hold)),
+        )
       }
-    }
+    } else frame = looseHand(arm)
     const axis = direction(frame, 0)
     const palm = direction(frame, 2).multiplyScalar(-side)
     const wrist =
       cuff ??
       hand
         .clone()
-        .addScaledVector(axis, -0.088)
-        .addScaledVector(palm, -(0.033 * hold + 0.038 * (1 - open) * (1 - hold)))
-    const amount = hold + (1 - hold) * (0.73 - 0.78 * open)
-    for (const [i, chain] of digits.entries()) {
+        .addScaledVector(axis, -0.088 - 0.00335 * hold)
+        .addScaledVector(palm, -(0.03922 * hold + 0.038 * (1 - open) * (1 - hold)))
+    const amount = 0.73 - 0.78 * open
+    for (const [i, { chain, curl }] of digits.entries()) {
       if (!i) {
         chain[0].quaternion.setFromAxisAngle(thumbAxis, -0.66 * amount)
         chain[1].quaternion.setFromAxisAngle(thumbAxis, -0.7 * amount)
@@ -83,6 +154,7 @@ function fingers(bones, rest, side, suffix) {
         chain[1].quaternion.setFromAxisAngle(curlAxis, side * amount * 1.31)
         chain[2].quaternion.setFromAxisAngle(curlAxis, side * amount * 0.83)
       }
+      if (hold) chain.forEach((joint, j) => joint.quaternion.slerp(curl[j], hold))
     }
     return { wrist, matrix: frame.multiply(bind).setPosition(wrist) }
   }
@@ -111,11 +183,10 @@ function makeSide(bones, rest, pose, bodyWidth, side, far) {
 
     const pivot = delta(rest.neck_01, j('clavicle')).applyMatrix4(torso)
     joint('clavicle', shoulder(pivot, cap, direction(torso, 1), bodyWidth))
-    const pole = delta(cap, arm.elbow).cross(delta(arm.elbow, arm.hand)).normalize()
-    const { wrist, matrix } = hand(arm, pole, cuff)
+    const { wrist, matrix } = hand(arm, cuff)
     // Bind the elbow to the bend plane. Rolling the whole forearm with
     // the handle would twist the shared elbow vertices inside out.
-    pole.copy(delta(cap, arm.elbow)).cross(delta(arm.elbow, wrist)).normalize()
+    const pole = delta(arm.shoulder, arm.elbow).cross(delta(arm.elbow, arm.hand)).normalize()
     joint('upperarm', upper(cap, arm.elbow, pole, bodyWidth))
     joint('lowerarm', lower(arm.elbow, wrist, pole, bodyWidth * 1.08))
     joint('hand', matrix)

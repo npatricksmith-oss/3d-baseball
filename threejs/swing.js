@@ -122,7 +122,25 @@ function letGo(last, chest, neck, arm, side) {
   shoulder.lerp(rotate(start.shoulder.clone().sub(last.neck)).add(neck), 1 - release)
   elbow.copy(shoulder).add(upper)
   hand.copy(elbow).add(forearm)
-  arm.grip = rotate(start.grip.clone())
+  arm.finishGrip = start
+}
+
+// Both hands stay on the recorded handle. When a forearm nearly lines
+// up with it, that arm alone gives an unstable direction for the palm.
+// Use the other arm to guide the roll through extension and the wrap.
+function wrap(arms, dt) {
+  const radial = arms.map(({ hand, elbow, grip }) => hand.clone().sub(elbow).projectOnPlane(grip))
+  const turn =
+    2.12 -
+    0.55 * ease(dt, -0.207, -0.1) +
+    1.65 * ease(dt, -0.095, 0.024) +
+    1.6 * ease(dt, 0.004, 0.12) +
+    1.72 * ease(dt, 0.108, 0.35)
+  for (const [i, arm] of arms.entries()) {
+    const other = radial[1 - i].clone().applyAxisAngle(arm.grip, i ? turn : -turn)
+    const help = 0.78 * (1 - ease(radial[i].length(), 0.09, 0.25))
+    arm.radial = radial[i].clone().addScaledVector(other, help).normalize()
+  }
 }
 
 // At most one additional pose is needed, only during the first step.
@@ -318,8 +336,18 @@ function pose(play, actor, t, { launch, contact, finish }, base, last) {
       )
     if (!lead) pole.lerp(new V(0.82, 1.18, -0.82), ease(t, contact + 0.015, contact + 0.116))
     const elbow = elbowAt(shoulder, hand, pole, stature)
+    // Bring the lead elbow up as the barrel loads. Turn the forearms
+    // over in the finish, rotating about the shoulder-to-grip axis so
+    // neither segment stretches and neither hand leaves its anchor.
+    const dt = t - contact
+    const roll =
+      (lead ? -0.64 * (1 - ease(dt, -0.088, 0.038)) : 0) +
+      (lead ? 0.55 : -0.42) * ease(dt, 0.02, 0.158)
+    const axis = hand.clone().sub(shoulder).normalize()
+    elbow.sub(shoulder).applyAxisAngle(axis, roll).add(shoulder)
     arms.push({ shoulder, elbow, hand, grip, release: 0 })
   }
+  if (bat) wrap(arms, t - contact)
   return {
     mirror,
     pelvis,
