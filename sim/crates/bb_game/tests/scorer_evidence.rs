@@ -14,7 +14,9 @@ fn live_contacts_and_throws_survive_log_round_trip() {
         while let Some(step) = game.step_pitch() { steps.push(step); }
         let result = game.finish();
         let log = log::read(&result.log).unwrap();
-        for (step, play) in steps.iter().zip(&log.plays) {
+        for step in &steps {
+            // A throw over occupies its own log record between pitches.
+            let play = &log.plays[step.play as usize];
             let Some(e) = play.events().unwrap().iter().find_map(|e| e.body_as_scorer_evidence()) else { continue };
             checked += 1;
             let touch = step.facts.iter().find_map(|f| match f { Input::BaseTouched { t, agent, base: 1, holding_ball: false } if *agent == e.batter() => Some(*t), _ => None });

@@ -3,21 +3,22 @@ use bb_game::{game::Game, live::runner_trace, timeline};
 use bb_schema::tl;
 
 #[test]
-fn third_coach_play_83_round_trip_and_recording_parity() {
+fn third_coach_round_trip_and_recording_parity() {
     let mut game = Game::new(7855, true);
     let mut plain = Game::new(7855, false);
     loop {
         let ((step, trace), _) = runner_trace::capture(|| {
-            let step = game.step_pitch().expect("play 83");
+            let step = game.step_pitch().expect("seed 7855 must include advice from third");
             (step, runner_trace::take_decisions())
         });
         let other = plain.step_pitch().unwrap();
         assert_eq!(step.facts, other.facts);
-        if step.play != 83 {
+        // Find the first sign in the seeded game. Throws over and changed
+        // running times move the play that gives the coach a decision.
+        let signs: Vec<_> = trace.iter().filter(|d| d.advice.is_some()).collect();
+        if signs.is_empty() {
             continue;
         }
-        let signs: Vec<_> = trace.iter().filter(|d| d.advice.is_some()).collect();
-        assert!(!signs.is_empty());
         let bytes = timeline::encode(&step, &game.st, &game.rosters);
         let tl = flatbuffers::root::<tl::PlayTimeline>(&bytes).unwrap();
         let rows = tl.beliefs().unwrap().runners().unwrap();
