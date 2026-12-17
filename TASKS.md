@@ -196,7 +196,7 @@ Check the code again before starting one.
 - [ ] B2. Lineups by pitcher hand (a manager lever, M6).
 - [ ] B3. Game settings screen, with team selection [W6].
 - [~] B4. Player and team statistics [W11]: box score and batting lines exist; the Unreal league screens show the stats engine's OPS+, ERA+, WAR and splits (2026-12-16, [README](docs/media/league-screens/README.md)). Still missing: a screen in the play flow, not just the read-only league view.
-- [ ] B5. "Fielder's choice" is used too freely (`classify_bip` in `sim/crates/bb_game/src/game.rs`, after OBR 9.05). Audit a few hundred such plays, fix with the errors work, and make the text say what happened.
+- [x] B5. "Fielder's choice" is used too freely (`classify_bip` in `sim/crates/bb_game/src/game.rs`, after OBR 9.05). Audit a few hundred such plays, fix with the errors work, and make the text say what happened. *[300 games and 490 choices](docs/stats-engine-spec.md#91-fielders-choices-2026-12-17). Captions name the force, and batting lines and the game lab use the scorer. Charging new fielding errors still belongs to A17.*
 - [ ] C1. Better crowds: today's sits still. C2. Player development and aging [W7], M7; [research](docs/research/franchise-and-player-development.md). C3. Post-game highlights (disk retention of timelines, D9).
 
 ### Looks, later

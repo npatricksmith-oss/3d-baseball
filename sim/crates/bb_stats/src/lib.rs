@@ -22,6 +22,8 @@ pub struct TeamLine {
     pub rbi: u32,
     pub sf: u32,
     pub sh: u32,
+    /// Reached on a fielder's choice (an at-bat without a hit).
+    pub fc: u32,
     pub undetermined: u32,
     /// At-bats ended by a base awarded on a thrown ball out of play: no hit, and not yet
     /// ruled an error (rules-spec §10.2).
@@ -66,6 +68,8 @@ pub struct BatterLine {
     pub rbi: u32,
     pub sf: u32,
     pub sh: u32,
+    /// Reached on a fielder's choice (an at-bat without a hit).
+    pub fc: u32,
     pub undetermined: u32,
     /// At-bats ended by a base awarded on a thrown ball out of play: no hit, and not yet
     /// ruled an error (rules-spec §10.2).
@@ -506,7 +510,7 @@ pub fn box_score_with_options(bytes: &[u8], options: scorer::ScorerOptions) -> R
                         // (9.16(g)).
                         if reached || events.iter().filter_map(|e| e.body_as_runner_advanced()).any(|a| a.runner() == pa.batter() && (1..=3).contains(&a.to_base())) {
                             let erased = events.iter().filter_map(|e| e.body_as_runner_out()).map(|o| o.runner()).find(|r| *r != pa.batter() && resp.contains_key(r));
-                            let owner = erased.and_then(|r| resp.get(&r).copied()).unwrap_or((fielding, i));
+                            let owner = erased.filter(|_| ruling.outcome == Outcome::FieldersChoice).and_then(|r| resp.get(&r).copied()).unwrap_or((fielding, i));
                             resp.insert(pa.batter(), owner);
                         }
                     }
@@ -529,9 +533,10 @@ pub fn box_score_with_options(bytes: &[u8], options: scorer::ScorerOptions) -> R
                             }
                             if base != 4 { t.batted += 1; l.batted += 1; }
                         }
-                        Outcome::Out | Outcome::FieldersChoice | Outcome::Undetermined | Outcome::ReachedOnThrowAward => {
+                        Outcome::Out | Outcome::ReachedOnError | Outcome::FieldersChoice | Outcome::Undetermined | Outcome::ReachedOnThrowAward => {
                             if !ruling.sacrifice_fly { t.ab += 1; l.ab += 1; }
                             t.batted += 1; l.batted += 1;
+                            if ruling.outcome == Outcome::FieldersChoice { t.fc += 1; l.fc += 1; }
                             if ruling.outcome == Outcome::ReachedOnThrowAward { t.thrown_award += 1; l.thrown_award += 1; }
                             if ruling.outcome == Outcome::Undetermined { t.undetermined += 1; l.undetermined += 1; }
                         }

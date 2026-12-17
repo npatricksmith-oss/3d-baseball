@@ -20,6 +20,7 @@ fn check_against_box(g: &GameBook, b: &BoxScore, what: &str) {
         for (x, l) in book.batters.iter().zip(lines) {
             let t = &x.lines[0];
             assert_eq!(x.who.player_id, l.player_id, "{what}");
+            assert_eq!(t.fc, l.fc, "{what}: {}", l.name);
             let mine = [t.pa, t.ab, t.r, t.h, t.d2, t.d3, t.hr, t.rbi, t.bb, t.k, t.hbp, t.sf];
             let theirs = [l.pa, l.ab, l.runs, l.h, l.doubles, l.triples, l.hr, l.rbi, l.bb, l.k, l.hbp, l.sf];
             assert_eq!(mine, theirs, "{what}: side {side}, {} (PA AB R H 2B 3B HR RBI BB K HBP SF)", l.name);
@@ -46,6 +47,7 @@ fn check_against_box(g: &GameBook, b: &BoxScore, what: &str) {
         // The side's batting totals are the box score's team line.
         let (t, team) = (book.batting_total(), &b.teams[side]);
         assert_eq!([t.pa, t.ab, t.r, t.h, t.hr, t.rbi, t.bb, t.k, t.hbp, t.sf, t.pitches], [team.pa, team.ab, team.runs, team.h, team.hr, team.rbi, team.bb, team.k, team.hbp, team.sf, team.pitches_seen], "{what}: side {side} totals");
+        assert_eq!(t.fc, team.fc, "{what}: choices");
         assert_eq!(book.runs, team.runs, "{what}");
         // The other side's pitchers faced exactly these batters.
         let p: PitLine = g.sides[1 - side].pitching_total();

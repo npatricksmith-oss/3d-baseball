@@ -500,6 +500,9 @@ pub fn game_book_with_options(bytes: &[u8], options: ScorerOptions) -> Result<Ga
         }
         let batted_out = events.iter().filter_map(|e| e.body_as_runner_out()).any(|o| o.kind() != ev::OutKind::Strikeout);
         let outs_on_play: Vec<ev::RunnerOut> = events.iter().filter_map(|e| e.body_as_runner_out()).collect();
+        // Save the old charge before RunnerOut removes it. Only a scored choice can
+        // substitute the batter for that runner under 9.16(g).
+        let erased = outs_on_play.iter().find_map(|o| r.charged.get(&o.runner()).copied());
         let mut ended: Option<ev::PlateAppearanceEnded> = None;
         let mut pa_of_play = r.pa;
         let mut pitch_counted = false;
@@ -686,10 +689,9 @@ pub fn game_book_with_options(bytes: &[u8], options: ScorerOptions) -> Result<Ga
             // (OBR 9.16(h)), and so is the runner he put on.
             let walk_of = r.left_in_count.filter(|_| ruling.outcome == Outcome::Walk);
             let pit = walk_of.unwrap_or(pit);
-            if walk_of.is_some() {
-                if let Some(c) = r.charged.get_mut(&ctx.batter) {
-                    *c = pit;
-                }
+            let owner = if ruling.outcome == Outcome::FieldersChoice { erased } else { walk_of };
+            if let (Some(owner), Some(c)) = (owner, r.charged.get_mut(&ctx.batter)) {
+                *c = owner;
             }
             let (bat_in, pit_in) = r.splits(&ctx, pit);
             // The scorer's own ruling (OBR 9.04(b)(1)), so a GIDP and a lost RBI never disagree.
@@ -722,7 +724,7 @@ pub fn game_book_with_options(bytes: &[u8], options: ScorerOptions) -> Result<Ga
                     }
                     [EV_1B, EV_1B, EV_2B, EV_3B, EV_HR][(bases as usize).min(4)]
                 }
-                Outcome::Out | Outcome::FieldersChoice | Outcome::Undetermined | Outcome::ReachedOnThrowAward => {
+                Outcome::Out | Outcome::ReachedOnError | Outcome::FieldersChoice | Outcome::Undetermined | Outcome::ReachedOnThrowAward => {
                     b.ab = !ruling.sacrifice_fly as u32;
                     b.sf = ruling.sacrifice_fly as u32;
                     b.fc = (ruling.outcome == Outcome::FieldersChoice) as u32;

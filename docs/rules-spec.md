@@ -411,15 +411,18 @@ PLAN §9 asks: "would an ordinary clean play have retired the runner?" It is ans
 
 Key margins (all [E], configurable):
 - `m_err` = 0.15 s: a misplay is an error only if the clean play would have retired the runner by at least this margin.
-- `m_fc` = 0.15 s: a fielder's choice is scored only if a throw to first would have retired the batter by at least this margin.
+- `m_fc` = 0.15 s. On an **unsuccessful** play on another runner, an ordinary play at first must beat the batter by this margin to deny a hit. This is the game's estimate for a judgment call. MLB sets no stopwatch threshold.
 - **Ordinary effort** [S: OBR definition]: the chance is ordinary if the fielder was set (arrived ≥ 0.2 s [E] before the ball), not diving, and the ball was within normal reach (`reach_frac` ≤ 0.7 [E], agent-models §5.4), and not a short hop with ball speed > 35 m/s [E].
 
 ### 10.2 Hit, error, or fielder's choice [S: OBR 9.05, 9.06, 9.12]
 
+The [2026 scoring rules and definitions](scoring-rules-obr-2026.md) distinguish the batter's result from other runners' advances. A force describes the runner's out. A fielder's choice in the batting line describes how the **batter reached**. A groundout, a double play retiring the batter or a third out before he reaches first gives him neither a choice nor a hit. A batter tagged trying for an extra base can still earn a hit under 9.06(c).
+
 For each batter-runner reaching base on a fair ball:
 1. If a fielder **misplayed an ordinary chance** (capture failure or errant throw on an ordinary chance) and the reference play retires the batter by ≥ `m_err`: **reached on error** (fielding or throwing, by which act failed).
-2. Else if a preceding runner was forced out, or an infielder handled the ball and put out a preceding runner advancing one base or returning, deny the hit (OBR 9.05(b)(1), (3)). If the defense unsuccessfully attempted to retire a preceding runner and the reference throw to first retires the batter by ≥ `m_fc`, score a **fielder's choice** (9.05(a)(6), (b)(4)). A mere look or feint toward another base is not an attempted play.
-3. Else: **hit**. The hit's value is the last base the batter reached **without** the help of an error or a throw to another base (advance on the throw) [S: OBR 9.06].
+2. A force on a preceding runner denies the hit even on a ball through the infield or if the batter would have beaten a throw (9.05(a)(1), (b)(1)). The same holds for an appeal at the forced base or an infielder retiring a runner advancing one base or returning (9.05(b)(2)–(3)). Score a **fielder's choice** for the safe batter. An explicit error that cost a force or one-base infield putout also denies the hit and is kept separate from choices.
+3. If the defense unsuccessfully tried to retire a preceding runner instead of the batter, score a choice only if an ordinary play at first would have retired him by ≥ `m_fc` (9.05(a)(6), (b)(4)). A look or feint alone does not qualify.
+4. Otherwise credit a **hit**. The hit's value is the last base the batter reached **without** the help of an error or a throw to another base (advance on the throw) [S: OBR 9.06].
 - A batter who would have reached anyway is credited with a hit even if a fielder misplayed; the misplay may still be an error if it let a runner advance extra (§10.3).
 - A **dropped foul fly** that was an ordinary catch is an error that prolongs the PA.
 - **Infield hit:** the ball was fielded cleanly but the reference throw was late.
@@ -442,9 +445,10 @@ was (a world-side estimate; no agent reads it), and the batter's hit is judged f
 facts support re-ruling without simulation.
 
 **Whom the defense played on (9.05(a)(6), (b)(4)).** Each logged throw and carry names the runner it
-was meant to retire (`runner`; 0 for a routine return). Only a play on a runner ahead of the batter,
-made while he was still short of first, is a fielder's choice or caps his hit; a play on the
-batter-runner himself, or one made after he was safe, is neither. A runner called out on appeal
+was meant to retire (`runner`, zero for a return or unknown target). For an unsuccessful
+choice, the initial attempt must name a runner who started on base and take place before the
+batter reached first. An attempt at first followed by a play elsewhere leaves hit credit intact.
+A later throw may still limit the value of the hit under 9.06(b). A runner called out on appeal
 at the base to which he advanced (9.05(b)(2)) denies the hit whoever handled the ball, but only a runner forced to advance by the batter becoming a runner (every base behind him occupied at the pitch); an unforced runner's appeal out does not. **Not done:**
 an unforced runner who oversides the base to which he advanced and is tagged out returning (9.05(b)(3)):
 the sim's runners stop dead on a base, and the log cannot tell his return from an extra-base try
@@ -455,12 +459,12 @@ run it out; the engine ends the game on the winning run before he reaches first 
 is worth no more than the bases the runner who scored the winning run advanced. The limit is applied once, after the provisional value, to every form the hit takes in the log (ruled single/double/triple, award, or classified from evidence); a home run over the fence counts in full (9.06(g)). Not modelled: the engine ends the game at the winning run, so the natural-course base touches 9.06(f) discusses after it never happen.
 Fielding-error rulings remain provisional until A17: do not invent an error from a miss.
 The batter's running goal at an attempted throw to another base is recorded: extra bases
-chosen only afterward are provisionally treated as on the throw, whether the throw left before the batter touched first or after (9.06(b): a batter safe at first who takes second on a throw at another runner has a single; a goal of second already chosen at release stands). The before-first timing gate applies only to the hit-versus-fielder's-choice decision. A later throw to first that goes out of play, after his touch, awards bases but does not undo a hit he had earned; only a throw that left before his touch can supply his arrival (9.12(a)(1)). A sacrifice fly (9.08(d)) needs the catch by an outfielder or an infielder in the outfield, in foul territory as in fair. This is an observable
+chosen only afterward are provisionally treated as on the throw, whether the throw left before the batter touched first or after (9.06(b): a batter safe at first who takes second on a throw at another runner has a single; a goal of second already chosen at release normally stands). The Rule 9.06 comment limits the hit to a single if a runner from first is put out at third, and to a double if a preceding runner is put out at home. These limits also apply if a recorded error saved the runner from that out. The before-first timing gate applies only to the hit-versus-fielder's-choice decision. A later throw to first that goes out of play, after his touch, awards bases but does not undo a hit he had earned; only a throw that left before his touch can supply his arrival (9.12(a)(1)). A sacrifice fly (9.08(d)) needs the catch by an outfielder or an infielder in the outfield, in foul territory as in fair. This is an observable
 heuristic, not a full counterfactual of how far he would have run absent the throw.
 
 **Official errors (A17, provisional).** The sim models bobbles and errant throws
-([agent-models §5.4](agent-models.md#54-capture)). The scorer still needs ordinary-effort
-evidence before it can charge an error. A **thrown ball out of play** awards bases (§7.2). Its award is not a hit (OBR 5.06(b)(4)(G) gives the bases; 9.12 charges the
+([agent-models §5.4](agent-models.md#54-capture)). The scorer honors a recorded reach on error and an error costing a force. It still needs
+ordinary-effort evidence before it can charge new fielding errors in live games. A **thrown ball out of play** awards bases (§7.2). Its award is not a hit (OBR 5.06(b)(4)(G) gives the bases; 9.12 charges the
 thrower). The batter's award is never part of a hit's value. If the throw that went out was at
 first and the reference throw would have retired him by `m_fc` or more, he is ruled
 `ReachedOnThrowAward` (an at-bat with no hit, no error charged yet, 9.12(a)(1)); if he would have

@@ -11909,7 +11909,7 @@ impl<'a> Sim<'a> {
                     }
                     self.f[by].carry_touch = None;
                     // Scorer evidence (rules-spec §10.2): he is carrying the ball to put a runner out.
-                    if !self.out.scorer_carries.iter().any(|c| c.fielder == fd.id && c.base == o.base) {
+                    if !self.out.scorer_carries.iter().any(|c| c.fielder == fd.id && c.base == o.base && c.runner == self.r[o.runner].id) {
                         let batter_goal = self.r.iter().find(|r| r.start == 0).map(|r| r.goal).unwrap_or(0);
                         self.out.scorer_carries.push(ScorerCarryFact { fielder: fd.id, t: self.t, base: o.base, batter_goal, runner: self.r[o.runner].id });
                     }

@@ -17,7 +17,7 @@ fn fixture_at(handler: u16, prior_out: Option<(u8, ev::OutKind)>, throw_choice: 
     let mut f = FlatBufferBuilder::new();
     let runners = [ev::RunnerOnBase::create(&mut f, &ev::RunnerOnBaseArgs { agent: BATTER, base: 0 }), ev::RunnerOnBase::create(&mut f, &ev::RunnerOnBaseArgs { agent: RUNNER, base: 1 })];
     let runners = f.create_vector(&runners);
-    let throw = ev::ScorerThrow::create(&mut f, &ev::ScorerThrowArgs { base: 2, attempted_out: throw_choice, batter_goal: goal, ..Default::default() });
+    let throw = ev::ScorerThrow::create(&mut f, &ev::ScorerThrowArgs { base: 2, runner: RUNNER, attempted_out: throw_choice, batter_goal: goal, ..Default::default() });
     let throws = f.create_vector(&[throw]);
     let catch_at = bb_schema::vec3d([0.0, catch_y, 0.0]);
     let evidence = ev::ScorerEvidence::create(&mut f, &ev::ScorerEvidenceArgs { has_secured: true, reference_fielder: handler, secured_at: Some(&catch_at), batter: BATTER, runners: Some(runners), has_first_touch: batter_out.is_none() || batter_out == Some(ev::OutKind::Passing), first_touch_s: 4.5, has_handling: true, first_handler: handler, has_margin: margin.is_some(), clean_play_margin_s: margin.unwrap_or_default(), throws: Some(throws), ..Default::default() });
@@ -66,8 +66,12 @@ fn fly_to_outfield_scores_runner_as_sacrifice_and_rbi() {
 fn extra_base_chosen_only_after_throw_is_scored_as_advance_on_throw() {
     let after = fixture_extended(8, Some((3, ev::OutKind::Tag)), true, Some(-1.0), None, false, 2, 1);
     assert_eq!(judge(&after, 0).outcome, Outcome::Hit(1));
-    let before = fixture_extended(8, Some((3, ev::OutKind::Tag)), true, Some(-1.0), None, false, 2, 2);
+    // A genuine double can stand when the runner is safe. The 9.06(b) comment
+    // explicitly disallows it if the runner from first is out at third.
+    let before = fixture_extended(8, None, true, Some(-1.0), None, false, 2, 2);
     assert_eq!(judge(&before, 0).outcome, Outcome::Hit(2));
+    let out_at_third = fixture_extended(8, Some((3, ev::OutKind::Tag)), true, Some(-1.0), None, false, 2, 2);
+    assert_eq!(judge(&out_at_third, 0).outcome, Outcome::Hit(1));
 }
 
 #[test]

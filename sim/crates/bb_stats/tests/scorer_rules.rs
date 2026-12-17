@@ -21,6 +21,7 @@ enum Body {
     Dead(ev::DeadBallReason),
     WalkOff,
     CaughtFoul,
+    Error(u16),
 }
 
 #[derive(Clone)]
@@ -136,6 +137,7 @@ impl Play {
                 Body::Run(runner) => bodies.push((EventBody::RunScored, ev::RunScored::create(&mut f, &ev::RunScoredArgs { runner, ..Default::default() }).as_union_value())),
                 Body::Dead(reason) => bodies.push((EventBody::BallDead, ev::BallDead::create(&mut f, &ev::BallDeadArgs { reason }).as_union_value())),
                 Body::WalkOff => walk_off = true,
+                Body::Error(runner) => bodies.push((EventBody::ScorerRuling, ev::ScorerRuling::create(&mut f, &ev::ScorerRulingArgs { kind: ev::RulingKind::Error, runner, ..Default::default() }).as_union_value())),
                 Body::CaughtFoul => bodies.push((EventBody::BattedBallRuling, ev::BattedBallRuling::create(&mut f, &ev::BattedBallRulingArgs { fair_foul: ev::FairFoul::Foul, caught: true, ..Default::default() }).as_union_value())),
             }
         }
@@ -519,4 +521,104 @@ fn an_appeal_out_of_an_unforced_runner_does_not_deny_the_hit() {
     let q = Play::bip().on(&[(R1, 1), (R2, 2)]).handled(0x188, 70.0).touch(4.5).margin(-0.4)
         .out(R2, 3, Kind::Appeal);
     assert_eq!(q.judge(0).outcome, Outcome::FieldersChoice);
+}
+
+// A destination is not a target. Even a large margin cannot turn a routine
+// return, a missing runner, or a second play after trying first into a choice.
+#[test]
+fn a_failed_choice_needs_a_real_initial_play_on_a_runner_ahead() {
+    let base = Play::bip().handled(0x186, 25.0).touch(4.5).margin(0.6);
+    assert_eq!(base.clone().throw(2, 2.0, true, 0).judge(0).outcome, Outcome::Hit(1));
+    let p = base.on(&[(R1, 1)]);
+    for hit in [
+        p.clone(),
+        p.clone().throw(2, 2.0, true, 0),
+        p.clone().throw(2, 2.0, false, R1),
+        p.clone().throw(2, 2.0, true, R2),
+        p.clone().throw(1, 2.0, true, B).throw(2, 3.5, true, R1),
+    ] {
+        assert_eq!(hit.judge(0).outcome, Outcome::Hit(1));
+    }
+    let mut carry = p.clone();
+    carry.carries.push((2, 0));
+    assert_eq!(carry.judge(0).outcome, Outcome::Hit(1));
+    let mut carry = p;
+    carry.carries.push((2, R1));
+    assert_eq!(carry.judge(0).outcome, Outcome::FieldersChoice);
+}
+
+// 9.05(b)(1): a force denies the hit even for a ball through the infield.
+// The runner's out and the batter's safe arrival are two distinct facts.
+#[test]
+fn a_force_never_gives_a_hit_and_a_choice_requires_a_safe_batter() {
+    let p = Play::bip().on(&[(R1, 1)]).handled(0x189, 62.0).margin(-1.0)
+        .out(R1, 2, Kind::Force);
+    assert_eq!(p.judge(2).outcome, Outcome::Out);
+    assert_eq!(p.clone().out(B, 1, Kind::Force).judge(0).outcome, Outcome::Out);
+    let mut safe = p.touch(4.2);
+    for result in [ev::PaResult::Unknown, ev::PaResult::Single, ev::PaResult::ForceOut] {
+        safe.result = result;
+        assert_eq!(safe.judge(0).outcome, Outcome::FieldersChoice);
+    }
+    safe.result = ev::PaResult::FieldersChoice;
+    assert_eq!(safe.out(B, 2, Kind::Tag).judge(0).outcome, Outcome::Out);
+}
+
+#[test]
+fn prelabelled_choice_cannot_override_batter_out_hit_or_error() {
+    let mut p = Play::bip().handled(0x185, 25.0).margin(0.4);
+    p.result = ev::PaResult::FieldersChoice;
+    assert_eq!(p.clone().out(B, 1, Kind::Force).judge(0).outcome, Outcome::Out);
+    assert_eq!(p.clone().touch(4.0).judge(0).outcome, Outcome::Hit(1));
+    let mut choice = p.on(&[(R1, 1)]).touch(4.0).throw(2, 2.0, true, R1);
+    assert_eq!(choice.judge(0).outcome, Outcome::FieldersChoice);
+    assert_eq!(choice.judge(0).choice_base, Some(2));
+    assert_eq!(choice.clone().adv(B, 0, 1, Cause::Error).judge(0).outcome, Outcome::ReachedOnError);
+    assert_eq!(choice.clone().margin(-0.4).adv(R1, 1, 2, Cause::Error).judge(0).outcome, Outcome::ReachedOnError);
+    let mut ruled = choice.clone();
+    ruled.body.push(Body::Error(B));
+    assert_eq!(ruled.judge(0).outcome, Outcome::ReachedOnError);
+    choice.result = ev::PaResult::ReachedOnError;
+    assert_eq!(choice.judge(0).outcome, Outcome::ReachedOnError);
+}
+
+#[test]
+fn only_a_one_base_infield_tag_costs_the_batter_his_hit() {
+    let p = Play::bip().on(&[(R2, 2)]).handled(0x185, 25.0).touch(4.0).margin(-0.5);
+    assert_eq!(p.clone().out(R2, 2, Kind::Tag).judge(0).outcome, Outcome::FieldersChoice);
+    assert_eq!(p.clone().out(R2, 3, Kind::Tag).judge(0).outcome, Outcome::FieldersChoice);
+    for k in [Kind::Appeal, Kind::Passing, Kind::RunnerHitByBattedBall] {
+        assert_eq!(p.clone().out(R2, 3, k).judge(0).outcome, Outcome::Hit(1));
+    }
+    let mut deflected = p.out(R2, 3, Kind::Tag);
+    deflected.secured = Some((0x187, 60.0));
+    assert_eq!(deflected.judge(0).outcome, Outcome::Hit(1));
+}
+
+// 9.06(b): the batter has already earned a single. A later extra base on
+// someone else's play changes neither the single nor the choice count.
+#[test]
+fn extra_bases_on_a_throw_or_error_are_not_part_of_the_hit() {
+    for cause in [Cause::OnThrow, Cause::Error] {
+        let mut p = Play::bip().on(&[(R2, 2)]).handled(0x187, 65.0).touch(4.0)
+            .adv(B, 0, 1, Cause::Hit).adv(B, 1, 2, cause);
+        p.touches.push((B, 2, 7.0));
+        assert_eq!(p.judge(0).outcome, Outcome::Hit(1));
+    }
+}
+
+#[test]
+fn putout_at_home_limits_the_hit_to_a_double_even_if_an_error_saves_the_runner() {
+    let p = Play::bip().on(&[(R2, 2)]).handled(0x189, 95.0).touch(4.1).margin(-1.0)
+        .goal(3).throw(4, 4.5, true, R2).adv(B, 0, 3, Cause::Hit);
+    assert_eq!(p.clone().out(R2, 4, Kind::Tag).judge(0).outcome, Outcome::Hit(2));
+    assert_eq!(p.clone().adv(R2, 3, 4, Cause::Error).judge(0).outcome, Outcome::Hit(2));
+    assert_eq!(p.judge(0).outcome, Outcome::Hit(3));
+}
+
+#[test]
+fn interference_is_not_a_choice_and_depends_on_the_play_at_first() {
+    let p = Play::bip().on(&[(R2, 2)]).handled(0x186, 25.0).touch(4.0).out(R2, 3, Kind::Interference);
+    assert_eq!(p.clone().margin(-0.3).judge(0).outcome, Outcome::Hit(1));
+    assert_eq!(p.margin(0.5).judge(0).outcome, Outcome::Out);
 }

@@ -56,7 +56,7 @@ pub struct GameResult {
     pub bb: u32,
     pub hbp: u32,
     pub hr: u32,
-    /// Batted-ball PAs where the batter reached first safely, as judged by [`classify_bip`].
+    /// Batted-ball PAs where the batter reached first safely, including a later out while stretching.
     pub reached_bip: u32,
     pub bip: u32,
     pub walk_off: bool,
@@ -111,20 +111,21 @@ pub struct BipDetail {
     pub batter_safe: bool,
     /// The batter reached first base safely (he may have been put out later, stretching).
     pub reached_first: bool,
-    /// Lab hit ruling from [`classify_bip`]. `reached_first && !hit` counts as a fielder's choice.
+    /// Both rulings come from the scorer. Awards and unresolved plays are neither.
     pub hit: bool,
+    pub fc: bool,
     /// Outs recorded on the play (any runner).
     pub outs: u8,
 }
 
 impl BipDetail {
-    /// The batter reached first because the defense put out another runner instead.
+    /// The defense played on another runner, successfully or otherwise (OBR 9.05).
     pub fn fielders_choice(&self) -> bool {
-        self.reached_first && !self.hit
+        self.fc
     }
 }
 
-/// Lab hit and fielder's-choice ruling for one ball in play, from the play's facts and
+/// Legacy estimate for diagnostic comparisons, from the play's facts and
 /// rules events. Returns `(reached_first, hit)`. Official statistics use `ScorerEvidence`
 /// and the scorer in `bb_stats` (rules-spec §10).
 ///
@@ -139,16 +140,25 @@ impl BipDetail {
 ///   outfielder is an out on the bases, and the hit stands.
 pub fn classify_bip(batter: bb_rules::AgentId, events: &[Event], facts: &[Input]) -> (bool, bool) {
     use bb_rules::OutKind;
-    let touched_first = facts.iter().any(|f| matches!(f, Input::BaseTouched { agent, base: 1, holding_ball: false, .. } if *agent == batter));
-    let awarded = events.iter().any(|e| matches!(e, Event::RunnerAdvanced { runner, cause: bb_rules::AdvanceCause::Award, .. } if *runner == batter));
+    let reached_first = reached_first(batter, events, facts);
     let outs = || events.iter().filter_map(|e| if let Event::RunnerOut { runner, kind, .. } = e { Some((*runner, *kind)) } else { None });
-    // Out for passing a preceding runner (OBR 5.09(b)(9)): he did not reach first safely.
-    let passed = events.iter().any(|e| matches!(e, Event::RunnerPassed { runner, .. } if *runner == batter));
-    let reached_first = (touched_first || awarded) && !passed && !matches!(outs().find(|(r, _)| *r == batter), Some((_, OutKind::FlyOut | OutKind::Force | OutKind::Strikeout)));
     // Fielding positions are the low seven bits of a fielder's id: 1–6 are the infield.
     let infield_handled = facts.iter().find_map(|f| if let Input::GloveSecured { fielder, .. } = f { Some(fielder & 0x7F) } else { None }).is_some_and(|pos| pos <= 6);
     let taken_instead = outs().filter(|(r, _)| *r != batter).any(|(_, kind)| kind == OutKind::Force || infield_handled);
     (reached_first, reached_first && !taken_instead)
+}
+
+/// Physical arrival for a caption without a scorer. It says nothing about hit credit.
+pub(crate) fn reached_first(batter: bb_rules::AgentId, events: &[Event], facts: &[Input]) -> bool {
+    use bb_rules::OutKind;
+    let touched_first = facts.iter().any(|f| matches!(f, Input::BaseTouched { agent, base: 1, holding_ball: false, .. } if *agent == batter));
+    let awarded = events.iter().any(|e| matches!(e, Event::RunnerAdvanced { runner, cause: bb_rules::AdvanceCause::Award, .. } if *runner == batter));
+    let retired = events.iter().any(|e| match e {
+        Event::RunnerPassed { runner, .. }
+        | Event::RunnerOut { runner, kind: OutKind::FlyOut | OutKind::Force | OutKind::Strikeout | OutKind::Appeal, .. } => *runner == batter,
+        _ => false,
+    });
+    (touched_first || awarded) && !retired
 }
 
 /// One pitch's paths for visualization: samples are (t, x, y, z) in play time.
@@ -196,7 +206,7 @@ pub struct PitchStep {
     /// The batted ball's full path, if there was contact.
     pub batted: Option<bb_physics::ground::BallPath>,
     pub rules_events: Vec<Event>,
-    /// Scorer's ruling from this pitch's persisted record, when recording presentation.
+    /// Scorer's ruling for a completed plate appearance, with or without presentation.
     pub scorer_ruling: Option<bb_stats::scorer::PlayRuling>,
     /// Every fact sent to the rules engine for this pitch.
     pub facts: Vec<Input>,
@@ -718,26 +728,6 @@ impl Game {
                 viz.actors.push((id, crate::live::take_track(base, primary(base), &shuffle_of(base), going[base as usize], self.runner_speed.speed(id), runner_tau(id), t_seen, !awarded, &self.field)));
             }
         }
-        if record {
-            let who = if side == 0 { "Away" } else { "Home" };
-            let name = self.rosters.player(batter).map(|p| format!(" {} {}", p.position_code(), p.family)).unwrap_or_default();
-            let mut lbl = format!("{} {}{} {} #{}{}: {} {:.0} mph", play, if st.half == bb_rules::Half::Top { "T" } else { "B" }, st.inning, who, slot + 1, name, rec.ty.code(), bb_math::units::mps_to_mph(rec.release.v.norm()));
-            if let Some((ev_, la, spray)) = rec.batted {
-                lbl += &format!(" -> EV {:.0} mph, LA {:.0}°, spray {:.0}°", bb_math::units::mps_to_mph(ev_), la.to_degrees(), spray.to_degrees());
-            } else {
-                lbl += &format!(" -> {:?}", rec.call);
-            }
-            for e in &self.pending_rules {
-                match e {
-                    Event::PlateAppearanceEnded { result, .. } => lbl += &format!(" | PA: {result:?}"),
-                    Event::RunScored { .. } => lbl += " | run scores",
-                    Event::RunnerOut { kind, .. } => lbl += &format!(" | out ({kind:?})"),
-                    _ => {}
-                }
-            }
-            viz.label = lbl;
-            self.res.viz.push(viz.clone());
-        }
         if matches!(st.play, bb_rules::PlayState::Live(_)) {
             // The play did not settle from its facts: a liveness failure, reported to the rules
             // engine as a timeout rather than repaired here (rules-spec §1.1, §5.8).
@@ -756,15 +746,47 @@ impl Game {
         }
         let pitcher = ((1 - side as u16) << 8) | 0x81;
         crate::eventlog::write_pitch(&mut self.writer, play, pitcher, &rec, &self.pending_rules, scorer_evidence.as_ref());
-        let scorer_ruling = if record { self.writer.latest_play().and_then(|p| bb_stats::scorer::score_play(p, outs_before, bb_stats::scorer::DEFAULT_CHOICE_MARGIN_S)) } else { None };
+        let scorer_ruling = if self.pending_rules.iter().any(|e| matches!(e, Event::PlateAppearanceEnded { .. })) {
+            self.writer.latest_play().and_then(|p| bb_stats::scorer::score_play(p, outs_before, bb_stats::scorer::DEFAULT_CHOICE_MARGIN_S))
+        } else { None };
+        if record {
+            let who = if side == 0 { "Away" } else { "Home" };
+            let name = self.rosters.player(batter).map(|p| format!(" {} {}", p.position_code(), p.family)).unwrap_or_default();
+            let mut lbl = format!("{} {}{} {} #{}{}: {} {:.0} mph", play, if st.half == bb_rules::Half::Top { "T" } else { "B" }, st.inning, who, slot + 1, name, rec.ty.code(), bb_math::units::mps_to_mph(rec.release.v.norm()));
+            if let Some((ev_, la, spray)) = rec.batted {
+                lbl += &format!(" -> EV {:.0} mph, LA {:.0}°, spray {:.0}°", bb_math::units::mps_to_mph(ev_), la.to_degrees(), spray.to_degrees());
+            } else {
+                lbl += &format!(" -> {:?}", rec.call);
+            }
+            if self.pending_rules.iter().any(|e| matches!(e, Event::PlateAppearanceEnded { result: PaResult::BattedBall, .. })) {
+                let call = crate::describe::describe_scored(rec.call, rec.batted.map(|b| b.1.to_degrees()), &self.pending_rules, &facts, None, scorer_ruling);
+                lbl += &format!(" | PA: {call}");
+            } else {
+                for e in &self.pending_rules {
+                    match e {
+                        Event::PlateAppearanceEnded { result, .. } => lbl += &format!(" | PA: {result:?}"),
+                        Event::RunScored { .. } => lbl += " | run scores",
+                        Event::RunnerOut { kind, .. } => lbl += &format!(" | out ({kind:?})"),
+                        _ => {}
+                    }
+                }
+            }
+            viz.label = lbl;
+            self.res.viz.push(viz.clone());
+        }
         let rules_events = std::mem::take(&mut self.pending_rules);
         self.pitcher_worked(1 - side, rec.release.v.norm(), &rules_events);
         if let Some((ev_, la, spray)) = rec.batted {
             if let Some(Event::PlateAppearanceEnded { batter, result: PaResult::BattedBall }) = rules_events.iter().find(|e| matches!(e, Event::PlateAppearanceEnded { .. })) {
                 let out = rules_events.iter().any(|e| matches!(e, Event::RunnerOut { runner, .. } if runner == batter));
                 let outs = rules_events.iter().filter(|e| matches!(e, Event::RunnerOut { .. })).count() as u8;
-                let (reached_first, hit) = classify_bip(*batter, &rules_events, &facts);
-                self.res.bip_detail.push(BipDetail { exit_speed_mps: ev_, launch_rad: la, spray_rad: spray, batter_safe: !out, reached_first, hit, outs });
+                use bb_stats::scorer::Outcome;
+                let outcome = scorer_ruling.expect("a completed PA has a scorer ruling").outcome;
+                let hit = matches!(outcome, Outcome::Hit(_));
+                let fc = outcome == Outcome::FieldersChoice;
+                let reached_first = outcome.reached_first();
+                self.res.reached_bip += u32::from(reached_first);
+                self.res.bip_detail.push(BipDetail { exit_speed_mps: ev_, launch_rad: la, spray_rad: spray, batter_safe: !out, reached_first, hit, fc, outs });
             }
         }
         self.play += 1;
@@ -803,30 +825,22 @@ impl Game {
 
     pub fn finish(self) -> GameResult {
         let mut res = self.res;
-        let mut pa_events: Vec<Event> = Vec::new();
         for e in &self.log {
             match e {
-                Event::PlateAppearanceEnded { batter, result } => {
+                Event::PlateAppearanceEnded { result, .. } => {
                     res.pa += 1;
                     match result {
                         PaResult::Strikeout => res.k += 1,
                         PaResult::Walk => res.bb += 1,
                         PaResult::HitByPitch => res.hbp += 1,
                         PaResult::HomeRun => res.hr += 1,
-                        PaResult::BattedBall => {
-                            res.bip += 1;
-                            let out = pa_events.iter().any(|x| matches!(x, Event::RunnerOut { runner, .. } if runner == batter));
-                            if !out {
-                                res.reached_bip += 1;
-                            }
-                        }
+                        PaResult::BattedBall => res.bip += 1,
                     }
-                    pa_events.clear();
                 }
                 Event::GameEnded { walk_off, .. } => res.walk_off = *walk_off,
                 Event::PitchResult { call: bb_rules::PitchCall::Foul, .. } => res.fouls += 1,
                 Event::RulesWarning { code } => res.warnings.push(code),
-                other => pa_events.push(other.clone()),
+                _ => {},
             }
         }
         res.foul_outs = self.log.windows(2).filter(|w| matches!(w[0], Event::Catch { .. }) && matches!(w[1], Event::FairFoulDecided { fair: false })).count() as u32;
@@ -937,10 +951,10 @@ mod tests {
         Event::RunnerOut { runner, base, kind }
     }
 
-    /// Scoring expectations come from OBR 9.05, not from the code: each case names the ruling
-    /// an official scorer would make (no errors in the sim).
+    /// Keep the historical comparison in bb_stats/examples/scorer_audit reproducible.
+    /// The official scorer tests exercise the cases this estimate cannot distinguish.
     #[test]
-    fn provisional_hit_rulings_follow_obr_9_05() {
+    fn legacy_hit_estimate_for_the_scorer_audit() {
         // Clean single to center.
         assert_eq!(classify_bip(BATTER, &[], &[touch(4.3, BATTER, 1), fielded(4.6, CENTER)]), (true, true));
         // Single to center, batter thrown out stretching to second: a hit, out on the bases
