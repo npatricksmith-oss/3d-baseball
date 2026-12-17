@@ -98,6 +98,13 @@ export function stepTurn(from, to, u, travel) {
   return from + (to - from) * turning
 }
 
+// Distance from a planned landing to the nearest raised bag.
+export function bagDistance({ x, y }, base) {
+  if (!base) return Infinity
+  const d = base / Math.SQRT2
+  return Math.min(Math.hypot(Math.abs(x) - d, y - d), Math.hypot(x, y - 2 * d))
+}
+
 // The recorded roots are on the playing plane. A cleat landing on one
 // of the three raised, 45-degree bags needs another 9 cm of clearance.
 // The two corner bases are symmetric, including in reflected batter space.

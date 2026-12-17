@@ -362,3 +362,39 @@ test('a fielder keeps turning both feet with the body after the throw', () => {
     }
   }
 })
+
+test('a relay man steps around the ball as he turns to carry it away', () => {
+  // A chest-high catch without a return throw. The ball travels
+  // with the recorded root, so the pelvis turns behind it.
+  for (const direction of [-1, 1]) {
+    const event = {
+      at: 1,
+      height: 1.3,
+      heldAt: 1.03,
+      actor: { track: [[0], [3]] },
+    }
+    const sample = (t) => {
+      const u = Math.max(0, Math.min(1, (t - 1.23) / 0.46))
+      const heading = direction * Math.PI * u * u * (3 - 2 * u)
+      const pelvis = new Vector3(-2.1 * t, 0, 0.95).addScaledVector(forward(heading), -0.226)
+      return { heading, hips: heading, throwingSide: direction, speed: 2.1, pelvis, low: 0 }
+    }
+    for (const side of [-1, 1]) {
+      let previous
+      let planted = 0
+      for (let j = 144; j <= 228; j++) {
+        const t = j / 120
+        const { pelvis, hips } = sample(t)
+        const ankle = pickupSteps(event, t, sample).foot(side, pelvis, hips).ankle
+        const hip = pelvis.clone().addScaledVector(across(hips), side * 0.109)
+        assert.ok(hip.distanceTo(ankle) < 0.98)
+        if (previous && previous.z === 0.092 && ankle.z === 0.092) {
+          assert.deepEqual(previous, ankle)
+          planted++
+        }
+        previous = ankle
+      }
+      assert.ok(planted >= 8)
+    }
+  }
+})

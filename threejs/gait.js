@@ -1,6 +1,16 @@
 // All step times come from the immutable root track. A seek chooses the
 // same support foot even when the viewer skips a whole stride.
-import { across, clamp, course, ease, forward, lerp, point, stepTurn } from './motion.js'
+import {
+  across,
+  bagDistance,
+  clamp,
+  course,
+  ease,
+  forward,
+  lerp,
+  point,
+  stepTurn,
+} from './motion.js'
 import { soleHeight, studShift } from './legs.js'
 import { poseAt } from './tracks.js'
 
@@ -152,7 +162,11 @@ export function gait(actor, t, first, { mirror = 1, base, leadUntil, cover, stat
     const slowSupport = 0.26 + 0.132 * (1 - ease(landing, 1.1, 2.64)) + 0.174 * slow
     const support = Math.min(
       lerp(0.137, 0.392 + 0.174 * slow, ease(at - first, 0.22, 0.95)),
-      clamp((0.646 + 0.092 * slow) / Math.max(1, landing), 0.082, slowSupport),
+      clamp(
+        ((actor.fielding ? 0.552 : 0.646) + 0.092 * slow) / Math.max(1, landing),
+        0.082,
+        slowSupport,
+      ),
       lerp(0.392 + 0.174 * slow, 0.241, pivot),
       // A check can be followed by a sprint or a turn. Reserve enough
       // time for the sole to clear the ground and turn into the next step.
@@ -198,19 +212,16 @@ export function gait(actor, t, first, { mirror = 1, base, leadUntil, cover, stat
     const weight = ease(at - first, 0.22, 0.585) * (1 - lead) * (1 - pivot)
     // Land on the forward studs at speed. A base touch has its own
     // fixed print, timed to the crossing even when the runner cuts hard.
-    const d = (base ?? 0) / Math.SQRT2
-    const raised = base
-      ? Math.min(
-          Math.hypot(Math.abs(ankle.x) - d, ankle.y - d),
-          Math.hypot(ankle.x, ankle.y - 2 * d),
-        )
-      : Infinity
+    const raised = bagDistance(ankle, base)
     const distance = base ? Math.min(raised, Math.hypot(ankle.x, ankle.y)) : Infinity
     const fast = ease(distance, 0.49, 0.819) * ease(speed, 2.34, 6.41)
     const edge =
       ease(raised, 0.203, 0.388) * (1 - ease(raised, 0.526, 0.748)) * ease(speed, 0.86, 2.63)
     const strike = weight * (0.214 * fast - 0.194 * slow * ease(speed, 0.18, 1.15))
-    const push = weight * (0.338 * fast + 0.311 * slow) * ease(velocity(at + hold), 0.22, 1.26)
+    // Keep a push-off as the fielder accelerates through jogging
+    // speed. On the bases leave the checking step flat to brake.
+    const roll = actor.fielding ? 0.311 + 0.027 * fast : 0.338 * fast + 0.311 * slow
+    const push = weight * roll * ease(velocity(at + hold), 0.22, 1.26)
     ankle.addScaledVector(forward(facing), -0.026 * weight * fast)
     return { ankle, toe, hold, lead, speed, strike, push, fast, edge }
   }
@@ -283,7 +294,8 @@ export function gait(actor, t, first, { mirror = 1, base, leadUntil, cover, stat
     // Keep a bend in the leg through toe-off and the sweep into contact.
     // A high running hip can otherwise pull the shin beyond full length.
     const span = ankle.clone().sub(root).dot(forward(heading))
-    ankle.z += 0.052 * ease(Math.abs(span), 0.26, 0.506) * ease(lift, 0, 0.162)
+    ankle.z +=
+      0.052 * ease(Math.abs(span), 0.26, 0.506) * ease(lift, 0, actor.fielding ? 0.34 : 0.162)
     // At a walk the foot travels between fixed prints. Fade the arc
     // with the length of that step, even when the track ends abruptly.
     // Moving a planted foot toward the slowing hip makes it slide.

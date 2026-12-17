@@ -148,6 +148,7 @@ export function playerPose(play, actor, t, contact, events, base) {
     t,
     (at) => poseFor(play, actor, at, contact, event, base, null),
     receivingStance(event)?.pivot,
+    base,
   )
   const pose = poseFor(play, actor, t, contact, event, base, steps)
   if (pose.glove.weight && event?.incoming?.lengthSq() && !event.reachOnly) {
