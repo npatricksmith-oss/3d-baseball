@@ -2,11 +2,17 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
 import { Group, Vector3 } from 'three'
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { playerPose } from './defense.js'
 import { review } from './review.js'
 import { playerRig } from './rig.js'
 import { swingPose, swingTiming } from './swing.js'
 
+const { scene } = await new GLTFLoader().parseAsync(
+  Uint8Array.from(readFileSync('public/models/athlete.glb')).buffer,
+  '',
+)
+const athlete = { scene, maps: {} }
 const { plays, park } = JSON.parse(readFileSync('public/replay.json'))
 
 // Exercise the actual rendered cloth, including the reflected box and both
@@ -18,10 +24,10 @@ test('both trouser legs keep their shape at the knee across a run and reverse se
     const pose = (t) => swingPose(play, actor, t, swingTiming(play), park.base)
     const world = new Group()
     world.rotation.x = -Math.PI / 2
-    const move = playerRig(world, actor, pose(0).mirror)
+    const move = playerRig(world, athlete, actor, pose(0).mirror)
     const panels = []
     world.traverse((m) => {
-      if (!m.isSkinnedMesh) return
+      if (!m.isSkinnedMesh || m.skeleton.bones.length !== 4) return
       const { position } = m.geometry.attributes
       const ring = []
       for (let i = 0; i < position.count; i++) if (Math.abs(position.getZ(i)) < 0.002) ring.push(i)
@@ -53,10 +59,10 @@ test('jersey covers both shoulders and stays tucked through a pitch', () => {
   const { timing, events } = review(play)
   const pose = (t) => playerPose(play, actor, t, timing.contact, events, park.base)
   const world = new Group()
-  const move = playerRig(world, actor, 1, pose(0).gloveArm)
+  const move = playerRig(world, athlete, actor, 1, pose(0).gloveArm)
   let jersey
   world.traverse((m) => {
-    if (m.isSkinnedMesh) {
+    if (m.isSkinnedMesh && m.skeleton.bones.length === 4) {
       m.geometry.computeBoundingBox()
       if (m.geometry.boundingBox.min.z > 0) jersey = m
     }
@@ -84,7 +90,7 @@ test('a wide shot sheds facial detail without losing the close-up on return', ()
   const actor = play.actors.find((a) => a.id === play.batter)
   const p = swingPose(play, actor, -1.2, swingTiming(play), park.base)
   const world = new Group()
-  const move = playerRig(world, actor, p.mirror)
+  const move = playerRig(world, athlete, actor, p.mirror)
   function triangles(density) {
     move(p, -1.2, density)
     let count = 0
@@ -110,7 +116,7 @@ test('the actual cleat rolls over the toe on a back-foot pivot and a pitching pu
           ? swingPose(play, actor, t, timing, park.base)
           : playerPose(play, actor, t, timing.contact, events, park.base)
       const world = new Group()
-      const move = playerRig(world, actor, pose(0).mirror, pose(0).gloveArm)
+      const move = playerRig(world, athlete, actor, pose(0).mirror, pose(0).gloveArm)
       const shoes = world.getObjectsByProperty('name', 'cleat')
       assert.equal(shoes.length, 2)
       const v = new Vector3()
@@ -134,4 +140,56 @@ test('the actual cleat rolls over the toe on a back-foot pivot and a pitching pu
       }
     }
   }
+})
+
+test('the imported skeleton follows the replay pose on both sides of the plate and on defense', () => {
+  const checked = new Set()
+  for (const index of [7, 9, 13, 31, 38]) {
+    const play = plays.find((p) => p.index === index)
+    const { timing, events } = review(play)
+    const hitter = play.actors.find((a) => a.id === play.batter)
+    const pitcher = play.actors.find((a) => a.fielding && (a.id & 127) === 1)
+    const fielder = events[0].actor
+    for (const actor of [hitter, pitcher, fielder]) {
+      const pose = (t) =>
+        actor === hitter
+          ? swingPose(play, actor, t, timing, park.base)
+          : playerPose(play, actor, t, timing.contact, events, park.base)
+      const world = new Group()
+      const { mirror, gloveArm } = pose(0)
+      const move = playerRig(world, athlete, actor, mirror, gloveArm)
+      if (actor === hitter) checked.add(mirror)
+      const skin = world.getObjectByName('Face')
+      const bone = (name) => {
+        const v = new Vector3().setFromMatrixPosition(world.getObjectByName(name).matrixWorld)
+        v.x *= mirror
+        return v
+      }
+      function capture(t) {
+        const p = pose(t)
+        move(p, t)
+        world.updateMatrixWorld()
+        const near = (a, b) => assert.ok(a.distanceTo(b) < 1e-6, actor.id + ' at ' + t)
+        near(bone('pelvis'), p.pelvis)
+        near(bone('neck_01'), p.neck)
+        for (const [i, suffix] of ['_l', '_r'].entries()) {
+          near(bone('thigh' + suffix), p.legs[i].hip)
+          near(bone('calf' + suffix), p.legs[i].knee)
+          near(bone('foot' + suffix), p.legs[i].ankle)
+          near(bone('lowerarm' + suffix), p.arms[i].elbow)
+          const hand = bone('hand' + suffix)
+          assert.ok(hand.distanceTo(p.arms[i].hand) < 0.11)
+          assert.ok(hand.distanceTo(bone('middle_01' + suffix)) > 0.09)
+        }
+        for (const joint of skin.skeleton.bones)
+          assert.ok(Math.abs(joint.matrixWorld.determinant()) > 0.001, joint.name + ' at ' + t)
+        return skin.skeleton.bones.map((joint) => joint.matrixWorld.clone())
+      }
+      const start = capture(-1.25)
+      for (const t of [-0.73, 0, timing.contact, timing.finish, events[0].at, play.duration])
+        capture(t)
+      assert.deepEqual(capture(-1.25), start)
+    }
+  }
+  assert.equal(checked.size, 2)
 })

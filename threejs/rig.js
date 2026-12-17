@@ -1,10 +1,12 @@
-import { Color, Group, Matrix4, Vector3 as V } from 'three'
-import { across, ease } from './motion.js'
+import { dressAthlete } from './athlete.js'
+import { retarget } from './retarget.js'
+import { Group, Matrix4, Vector3 as V } from 'three'
+import { across } from './motion.js'
 import { profile } from './profiles.js'
 import { cloth, kits, trousers, uniform } from './uniform.js'
 import { part } from './shapes.js'
-import { headModel } from './head.js'
-import { fist, mitt } from './hands.js'
+import { headgear } from './head.js'
+import { mitt } from './hands.js'
 
 const ivory = '#f8f7ed'
 
@@ -24,10 +26,11 @@ function legModel(rig, style, kit, side, catcher) {
   const [calf, bend, thigh, belt] = trousers(rig, style, kit, side)
   const shin = part(rig, ({ loft, oval }) => {
     const top = style.socks ? 0.306 : 0.115
-    const calf = style.socks ? 0.069 : 0.052
+    const calf = style.socks ? 0.072 : 0.052
     loft(kit.dark, [
       [-0.035, 0.043, 0.043],
       [0.061, 0.05, 0.046],
+      [style.socks ? 0.208 : 0.087, calf * 0.97, calf * 0.86, 0.006],
       [top - 0.008, calf, calf * 0.92],
     ])
     loft(kit.primary, [
@@ -104,17 +107,9 @@ function legModel(rig, style, kit, side, catcher) {
   }
 }
 
-function armModel(rig, style, kit, side, hitter, catcher, gloved) {
+function armModel(rig, style, kit, side, hitter) {
   const sleeve = (style.sleeves & (side === 1 ? 2 : 1)) !== 0
-  const under = sleeve ? kit.dark : style.skin
-  const upper = part(rig, ({ loft, oval }) => {
-    loft(under, [
-      [0, 0.056, 0.056],
-      [0.086, 0.071, 0.063],
-      [0.162, 0.077, 0.069],
-      [0.28, 0.071, 0.065],
-    ])
-    oval(under, 0, 0, 0, 0.058, 0.059, 0.06)
+  const upper = part(rig, ({ loft }) => {
     if (hitter && side === 1 && style.guard) {
       // Elastic above the joint and a separate cuff below it let the
       // leading elbow fold completely on a high finish.
@@ -152,54 +147,47 @@ function armModel(rig, style, kit, side, hitter, catcher, gloved) {
       [0.146, 0.089, 0.087],
     ])
   })
-  const fore = part(rig, ({ loft }) => {
-    loft(under, [
-      [0, 0.034, 0.036],
-      [0.076, 0.039, 0.04],
-      [0.162, 0.048, 0.052],
-      [0.247, 0.061, 0.061],
-      [0.303, 0.059, 0.058],
-      [0.34, 0.052, 0.05],
-    ])
-    if (hitter || sleeve) {
-      loft(hitter ? ivory : kit.primary, [
-        [0.043, 0.046, 0.045],
-        [0.113, 0.046, 0.047],
-      ])
-      loft(kit.dark, [
-        [0.057, 0.047, 0.046],
-        [0.097, 0.048, 0.048],
-      ])
-    }
-    if (hitter && side === 1 && style.guard) {
-      loft(kit.dark, [
-        [0.19, 0.056, 0.058],
-        [0.225, 0.065, 0.065],
-        [0.321, 0.067, 0.067],
-        [0.35, 0.061, 0.062],
-      ])
-      loft(style.team ? ivory : kit.primary, [
-        [0.2, 0.061, 0.062],
-        [0.216, 0.068, 0.068],
-        [0.295, 0.071, 0.069],
-        [0.322, 0.068, 0.068],
-      ])
-      loft(kit.trim, [
-        [0.225, 0.069, 0.069],
-        [0.234, 0.07, 0.069],
-      ])
-    }
-  })
-  const hand = gloved ? mitt(rig, catcher, style.team) : fist(rig, style, kit, hitter, side)
-  return (p, arm, cap) => {
+  const fore =
+    hitter || sleeve
+      ? part(rig, ({ loft }) => {
+          // The cuff sits over the seam of the skinned palm.
+          loft(hitter ? ivory : kit.primary, [
+            [-0.021, 0.037, 0.034],
+            [-0.006, 0.041, 0.038],
+            [0.052, 0.042, 0.041],
+            [0.062, 0.04, 0.038],
+          ])
+          loft(kit.dark, [
+            [0.002, 0.042, 0.039],
+            [0.043, 0.043, 0.042],
+          ])
+          if (hitter && side === 1 && style.guard) {
+            loft(kit.dark, [
+              [0.19, 0.056, 0.058],
+              [0.225, 0.065, 0.065],
+              [0.321, 0.067, 0.067],
+              [0.35, 0.061, 0.062],
+            ])
+            loft(style.team ? ivory : kit.primary, [
+              [0.2, 0.061, 0.062],
+              [0.216, 0.068, 0.068],
+              [0.295, 0.071, 0.069],
+              [0.322, 0.068, 0.068],
+            ])
+            loft(kit.trim, [
+              [0.225, 0.069, 0.069],
+              [0.234, 0.07, 0.069],
+            ])
+          }
+        })
+      : null
+  return (p, arm, cap, wrist) => {
     align(upper, arm.elbow, cap, p.chest, 0.34, style.build * 0.92)
-    const wrist = gloved ? hand(p, arm) : arm.hand
-    align(fore, wrist, arm.elbow, p.chest, 0.34, style.build * 0.92)
-    if (!gloved) hand(arm)
+    if (fore) align(fore, wrist, arm.elbow, p.chest, 0.31, style.build * 0.92)
   }
 }
 
-export function playerRig(world, actor, mirror, gloveArm) {
+export function playerRig(world, athlete, actor, mirror, gloveArm) {
   const style = profile(actor)
   const kit = kits[style.team]
   const catcher = actor.fielding && (actor.id & 127) === 2
@@ -207,23 +195,12 @@ export function playerRig(world, actor, mirror, gloveArm) {
   world.add(rig)
   rig.scale.x = mirror
   const { hem, body, shoulders, waist } = uniform(rig, style, kit, catcher, mirror)
-  const collar = part(rig, ({ loft }) => {
-    const tint = ({ x, z }) =>
-      new Color(style.skin).multiplyScalar(1 - 0.42 * ease(z - x * 0.31, 0.063, 0.125))
-    loft(tint, [
-      [0, 0.092, 0.083],
-      [0.057, 0.074, 0.071, 0.003],
-      [0.08, 0.065, 0.062, 0.007],
-      [0.12, 0.061, 0.058, 0.012],
-      [0.155, 0.067, 0.057, 0.012],
-      [0.2, 0.061, 0.059, 0.005],
-    ])
-  })
-  const head = headModel(rig, style, kit, !actor.fielding, catcher)
+  const { skeleton, detail } = dressAthlete(rig, athlete, style, kit, !actor.fielding, gloveArm)
+  const applyPose = retarget(skeleton, style)
+  const head = headgear(rig, style, kit, !actor.fielding, catcher)
+  const glove = actor.fielding ? mitt(rig, catcher, style.team) : null
   const legs = [-1, 1].map((s) => legModel(rig, style, kit, s, catcher))
-  const arms = [-1, 1].map((s, i) =>
-    armModel(rig, style, kit, s, !actor.fielding, catcher, actor.fielding && i === gloveArm),
-  )
+  const arms = [-1, 1].map((s) => armModel(rig, style, kit, s, !actor.fielding))
   return (p, t, pixelsPerMetre = Infinity) => {
     rig.visible = !!p
     if (!p) return
@@ -234,13 +211,12 @@ export function playerRig(world, actor, mirror, gloveArm) {
     hem.quaternion.copy(waist.quaternion)
     hem.scale.copy(waist.scale)
     align(body, p.pelvis, p.neck, p.chest, 0.52, style.build)
-    align(collar, p.neck, head(p, t, pixelsPerMetre), p.head, 0.2, Math.sqrt(style.build))
+    detail(t, pixelsPerMetre)
     legs.forEach((move, i) => move(p.legs[i], waist))
     const down = p.pelvis.clone().sub(p.neck).setLength(0.045)
-    arms.forEach((move, i) => {
+    const caps = p.arms.map((arm, i) => {
       // The deltoid lies just below the neck. Translate the shoulder
       // seam with the sleeve, even as the throwing elbow rises above it.
-      const arm = p.arms[i]
       const cap = arm.shoulder.clone().lerp(p.neck, 0.055).add(down)
       const panel = shoulders[i]
       panel.quaternion.copy(body.quaternion)
@@ -248,7 +224,11 @@ export function playerRig(world, actor, mirror, gloveArm) {
       const anchor = new V(0, i ? 0.19 : -0.19, 0.475)
       anchor.multiply(panel.scale).applyQuaternion(panel.quaternion)
       panel.position.copy(cap).sub(anchor)
-      move(p, arm, cap)
+      return cap
     })
+    const cuffs = []
+    if (glove) cuffs[gloveArm] = glove(p, p.arms[gloveArm])
+    const wrists = applyPose(p, head(p), caps, cuffs)
+    arms.forEach((move, i) => move(p, p.arms[i], caps[i], wrists[i]))
   }
 }

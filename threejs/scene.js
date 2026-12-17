@@ -10,7 +10,7 @@ import { playerRig } from './rig.js'
 import { playerPose } from './defense.js'
 import { swingPose, swingBat } from './swing.js'
 
-export function createScene(canvas, data) {
+export function createScene(canvas, data, athlete) {
   const renderer = new T.WebGLRenderer({ canvas })
   // Supersample paused views. Keep the multisample buffer off the
   // playback path so a software renderer spends its time on the poses.
@@ -195,7 +195,8 @@ export function createScene(canvas, data) {
         continue
       }
       const key = [actor.id, pose.mirror, pose.gloveArm].join('/')
-      if (!rigs.has(key)) rigs.set(key, playerRig(world, actor, pose.mirror, pose.gloveArm))
+      if (!rigs.has(key))
+        rigs.set(key, playerRig(world, athlete, actor, pose.mirror, pose.gloveArm))
       rigs.get(key)(pose, t, (height * ratio) / span)
     }
     distant.end()
