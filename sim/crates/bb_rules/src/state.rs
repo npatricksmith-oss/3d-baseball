@@ -98,7 +98,7 @@ pub enum PlayState {
 pub struct StealPlay {
     /// The runner from each base (index = base − 1) still running.
     pub runners: [Option<AgentId>; 3],
-    /// The pitch ended the plate appearance (a strikeout); the next one starts when the steal
+    /// The pitch ended the plate appearance (a strikeout or walk); the next one starts when the steal
     /// is settled, unless the inning ends first.
     pub pa_over: bool,
     /// OBR 9.07(d,g): a failed double steal or an undefended advance.

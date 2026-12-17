@@ -76,7 +76,7 @@ impl Game {
         let mut sh = self.runner_start.shuffle;
         let sp = StealParams::default();
         // Against a known speed threat shorten the leg lift toward a slide
-        // step [E]. A runner expects the pitcher's usual move, and sees
+        // step [E]. The runner expects this response to his speed and sees
         // the actual lift only after deciding whether to go.
         let fastest = st.bases[..2]
             .iter()
@@ -149,8 +149,10 @@ impl Game {
             // Scout the usual delivery. The read of this rhythm is independent
             // of the actual lift, jump, pitch location and throw.
             let timing = sp.jump_sigma_s * read_scale * noise(self.seed, self.play, id, Purpose::RunnerPerception, 401);
+            // A runner anticipates most of the slide step [E], but
+            // hedges toward the usual lift. He cannot see this pitch's draw.
             let read = bb_observe::BatteryRead {
-                delivery_s: arm.delivery_s + timing,
+                delivery_s: arm.delivery_s - (2.0 / 3.0) * quick + timing,
                 exchange_s: sp.exchange_s * catcher.transfer / bb_agents::throwing::INFIELD_SET_TRANSFER_50_S,
                 arm_mph: bb_math::units::mps_to_mph(catcher.arm) + live::steal_arm_misread(st, self.seed, id),
             };
@@ -371,7 +373,14 @@ impl Game {
         let mut track = vec![(0.0, path(lead)), (react, path(lead + lean * react))];
         let (mut rem, mut v, mut glide, mut t) = (lead + lean * react, -lean, None, react);
         let mut leave = None;
-        loop {
+        // A return from a lead takes about a second. Bound the work even
+        // for a stalled lab runner. No play has been committed yet.
+        const MAX_RETURN_TICKS: usize = (5.0 / live::DT) as usize;
+        for tick in 0..=MAX_RETURN_TICKS {
+            if tick == MAX_RETURN_TICKS {
+                self.res.warnings.push("pickoff_return_timeout");
+                return None;
+            }
             let (dist, speed, g, touched) = live::dive_tick(rem, v, glide, speed, tau, brake);
             if glide.is_none() && g.is_some() {
                 leave = Some((t, path(rem - live::DIVE_REACH_M)));
@@ -619,6 +628,20 @@ mod tests {
     }
 
     #[test]
+    fn stalled_pickoff_return_abandons_the_throw_without_changing_the_game() {
+        let mut g = on_first().with_runner_speed(|_| 0.0);
+        let mut p = g.plan();
+        p.leads[1] = LeadSize::Big;
+        p.lead_start[1] = p.delivery.set.unwrap() - 0.1;
+        p.lean[1] = LEAD_PACE;
+        assert!(g.check_runner(&p).is_none());
+        assert_eq!(g.res.warnings, ["pickoff_return_timeout"]);
+        assert_eq!(g.st.bases, p.delivery.runners);
+        assert!(g.res.pickoffs.is_empty());
+        assert_eq!((g.disengagements, g.st.outs), (0, 0));
+    }
+
+    #[test]
     fn early_departure_costs_time_to_brake_and_dive_back() {
         let mut g = on_first();
         let mut p = g.plan();
@@ -804,6 +827,31 @@ mod tests {
     }
 
     #[test]
+    fn indifferent_infield_starts_live_play_where_it_stood_before_contact() {
+        let mut g = on_first();
+        g.st.inning = 9;
+        g.st.runs_by_inning[1] = vec![3];
+        // Try successive pitch draws in the same situation until contact.
+        for play in 0..100 {
+            g.play = play;
+            let before = g.st.clone();
+            let step = g.step_pitch().unwrap();
+            assert!(!step.viz.delivery.hold_first);
+            if step.batted.is_some() {
+                for pos in 2..=5 {
+                    let id = fid(1, pos);
+                    let start = step.viz.standing.iter().find(|p| p.0 == id).unwrap().1;
+                    let track = &step.viz.actors.iter().find(|p| p.0 == id).unwrap().1;
+                    assert!((track[0].1 - start).norm() < 0.1, "fielder {id} jumped at contact");
+                }
+                return;
+            }
+            g.st = before;
+        }
+        panic!("no contact");
+    }
+
+    #[test]
     fn fast_pair_can_go_together_but_not_into_occupied_third() {
         let mut g = on_first().with_runner_speed(|_| 11.0);
         g.st.bases[1] = Some(3);
@@ -813,6 +861,33 @@ mod tests {
         assert_eq!(g.plan().going[1..], [OnThePitch::Shuffle; 3]);
         (g.st.outs, g.st.balls, g.st.strikes) = (2, 3, 2);
         assert_eq!(g.plan().going[1..], [OnThePitch::Go; 3]);
+    }
+
+    #[test]
+    fn fast_runner_discounts_the_time_saved_by_his_legs_for_a_slide_step() {
+        // Hold the lead and the runner's read fixed. Find the slowest
+        // stretch he will pass up, to within one hundredth of a second.
+        let threshold = |speed: fn(u16) -> f64| {
+            let mut g = on_first().with_runner_speed(speed);
+            g.runner_start.sizes = Some([LeadSize::Normal; 4]);
+            let i = g.staffs[1].arm.member;
+            for cs in 70..=160 {
+                let delivery = cs as f64 / 100.0;
+                g.staffs[1].members[i].spec.delivery_s = delivery;
+                if g.plan().going[1] == OnThePitch::Go {
+                    return delivery;
+                }
+            }
+            panic!("never attempted a steal");
+        };
+        let average = threshold(|_| run::LEAGUE_TOP_SPEED_MPS);
+        let fast = threshold(|_| run::LEAGUE_TOP_SPEED_MPS + 0.6);
+        let time = |v| StealParams::default().run_s(3.1, v, run::LEAGUE_TAU_S);
+        let gain = time(run::LEAGUE_TOP_SPEED_MPS) - time(run::LEAGUE_TOP_SPEED_MPS + 0.6);
+        // He'll run on a quicker pitcher, but allows for most of the
+        // 0.12 s the pitcher can save against this speed threat.
+        assert!(fast < average);
+        assert!((0.07..=0.13).contains(&(gain - (average - fast))));
     }
 
     #[test]

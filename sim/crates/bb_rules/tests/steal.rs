@@ -162,6 +162,21 @@ fn catchers_throw_out_of_play_two_bases_only_one_is_a_steal() {
 }
 
 #[test]
+fn ball_four_overthrow_awards_the_batter_second_from_home() {
+    let (mut st, runner) = runner_on_first_full_count(0);
+    st.bases = [None, Some(runner), None];
+    let batter = st.batter;
+    let walk = pitch(&mut st, false, false, Some((runner, 2)));
+    assert!(walk.contains(&Event::RunnerAdvanced { runner: batter, from: 0, to: 1, cause: AdvanceCause::Walk }));
+    let ev = running_overthrow(&mut st);
+    assert!(ev.contains(&Event::RunnerAdvanced { runner, from: 2, to: 3, cause: AdvanceCause::Steal }));
+    assert!(ev.contains(&Event::RunScored { runner }));
+    assert!(ev.contains(&Event::RunnerAdvanced { runner: batter, from: 1, to: 2, cause: AdvanceCause::Error }));
+    assert_eq!(st.bases, [None, Some(batter), None]);
+    assert_ne!(st.batter, batter);
+}
+
+#[test]
 fn hit_batter_stops_even_an_unforced_steal() {
     let (mut st, r) = runner_on_first_full_count(0);
     st.bases = [None, Some(r), None];

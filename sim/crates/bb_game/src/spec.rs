@@ -112,6 +112,8 @@ pub enum SpecError {
     IllegalLineup { side: u8 },
     /// A player appears twice in the game.
     DuplicatePlayer { player_id: u32 },
+    /// Running speed and acceleration time must both be positive and finite.
+    InvalidRunningMotion { player_id: u32 },
 }
 
 impl GameSpec {
@@ -126,6 +128,13 @@ impl GameSpec {
     }
 
     pub fn check(&self) -> Result<(), SpecError> {
+        for team in &self.teams {
+            for p in team.all().chain(&team.bench).chain(team.bullpen.iter().map(|(p, _)| p)) {
+                if !p.run_speed.is_finite() || p.run_speed <= 0.0 || !p.run_tau.is_finite() || p.run_tau <= 0.0 {
+                    return Err(SpecError::InvalidRunningMotion { player_id: p.who.player_id });
+                }
+            }
+        }
         let r = self.rosters();
         for (side, t) in r.teams.iter().enumerate() {
             if !t.is_legal() {
@@ -312,6 +321,20 @@ mod tests {
             assert!(b.pitching[side][0].starter);
             assert!(b.pitching[side].iter().all(|l| !l.name.is_empty() && l.player_id != 0));
         }
+    }
+
+    #[test]
+    fn invalid_running_motion_is_refused_even_for_substitutes() {
+        let mut spec = average_spec(1);
+        let player_id = spec.teams[0].fielders[1].who.player_id;
+        spec.teams[0].fielders[1].run_speed = 0.0;
+        assert_eq!(spec.check(), Err(SpecError::InvalidRunningMotion { player_id }));
+        let mut spec = average_spec(1);
+        let mut bench = spec.teams[1].fielders[1].clone();
+        bench.who.player_id = 9999;
+        bench.run_tau = f64::NAN;
+        spec.teams[1].bench.push(bench);
+        assert_eq!(spec.check(), Err(SpecError::InvalidRunningMotion { player_id: 9999 }));
     }
 
     #[test]

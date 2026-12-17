@@ -12,7 +12,6 @@ fn main(){
   let mut g=Game::new(seed,false).with_fielders(core::array::from_fn(FielderAttrs::average));
   let mut data=Vec::new();
   loop {
-   let (bases,outs_before)=(g.st.bases,g.st.outs);
    let Some(s)=g.step_pitch() else {break};
    warnings+=s.rules_events.iter().filter(|e|matches!(e,Event::RulesWarning{..})).count();
    let (reached,hit)=classify_bip(s.batter,&s.rules_events,&s.facts);
@@ -21,11 +20,11 @@ fn main(){
     for e in &s.rules_events {if let Event::RunnerOut{runner,kind:OutKind::Tag,..}=e {outs[if hit {if *runner==s.batter {0}else{1}}else{2}]+=1}}
    }
    let outed:Vec<u16>=s.rules_events.iter().filter_map(|e| if let Event::RunnerOut{runner,..}=e {Some(*runner)} else {None}).collect();
-   data.push((s.play,bases,outs_before,s.facts,outed));
+   data.push((s.log_index,s.viz.delivery.runners,s.outs_before,s.facts,outed));
   }
   let res=g.finish(); let log=bb_schema::log::read(&res.log).unwrap();
   for (ix,bases,ob,facts,outed) in data {
-   let Some(sc)=score_play(log.plays[ix as usize],ob as u32,DEFAULT_CHOICE_MARGIN_S) else {continue};
+   let Some(sc)=score_play(log.plays[ix],ob as u32,DEFAULT_CHOICE_MARGIN_S) else {continue};
    let Outcome::Hit(hb)=sc.outcome else {continue};
    if (1..=4).contains(&hb) {by_bases[hb as usize-1]+=1}
    for (i,start,end,hitbase) in [(0,1,3,1),(1,2,4,1),(2,1,4,2)] {

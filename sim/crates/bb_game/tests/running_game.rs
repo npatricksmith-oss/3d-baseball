@@ -6,6 +6,23 @@ use bb_game::{
 use bb_rules::Input;
 
 #[test]
+fn pitch_diagnostics_follow_the_log_past_a_pickoff() {
+    let mut game = Game::new(5, false);
+    let mut indices = Vec::new();
+    while let Some(step) = game.step_pitch() {
+        indices.push((step.play, step.log_index));
+    }
+    let result = game.finish();
+    let log = bb_schema::log::read(&result.log).unwrap();
+    assert!(indices.iter().any(|&(pitch, index)| index > pitch as usize));
+    for (pitch, index) in indices {
+        let events = log.plays[index].events().unwrap();
+        let release = events.iter().find_map(|e| e.body_as_pitch_released()).unwrap();
+        assert_eq!(release.pitch_number(), pitch);
+    }
+}
+
+#[test]
 fn running_totals_agree_with_both_readers_and_throws_are_not_pitches() {
     let mut game = Game::new(5, true);
     let mut pitches = 0;

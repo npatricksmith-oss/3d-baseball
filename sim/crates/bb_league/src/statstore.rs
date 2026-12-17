@@ -48,7 +48,8 @@ CREATE TABLE IF NOT EXISTS cache_stat_sum (season INTEGER NOT NULL, level INTEGE
 /// environment row and every player row, in key order.
 fn checksum<'a>(season: i32, level: u8, games: u32, env: &[u8], rows: impl Iterator<Item = (PlayerId, TeamId, &'a [u8])>) -> [u8; 32] {
     let mut h = blake3::Hasher::new();
-    h.update(b"bb stat cache 1");
+    // Rebuild older pitching lines from logs for the 9.16(g) run charge.
+    h.update(b"bb stat cache 3");
     h.update(&season.to_le_bytes());
     h.update(&[level]);
     h.update(&games.to_le_bytes());

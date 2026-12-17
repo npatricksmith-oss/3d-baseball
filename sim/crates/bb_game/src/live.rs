@@ -939,6 +939,8 @@ pub(crate) fn lead_s(base: u8) -> f64 {
 /// when a lab fixes them.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct RunnerStartParams {
+    /// Alignment chosen before the pitch. Standalone drills default to holding an occupied first.
+    pub hold_first: Option<bool>,
     /// Each base's runner's primary lead; `None`: each runner chooses his own before the pitch
     /// (`lead_sizes`).
     pub sizes: Option<[bb_agents::running::LeadSize; 4]>,
@@ -12888,7 +12890,8 @@ fn new_sim<'a>(inp: &'a LiveInput<'a>, st: &'a mut RulesState) -> Sim<'a> {
         let mut r = rng(seed, play, 0x0200, Purpose::SurfaceBounce, k);
         (surf.roughness * r.truncated_normal(4.0), surf.roughness * r.truncated_normal(4.0))
     });
-    let mut home = home_positions_for(inp.bats, st.bases[0].is_some(), st.bases[1].is_some(), st.outs);
+    let hold_first = inp.runner_start.hold_first.unwrap_or(st.bases[0].is_some());
+    let mut home = home_positions_for(inp.bats, hold_first, st.bases[1].is_some(), st.outs);
     if let Some(of) = inp.of_home {
         home[6..].copy_from_slice(&of);
     }

@@ -489,7 +489,13 @@ pub fn running_overthrow(st: &mut RulesState) -> Vec<Event> {
     for i in (0..3).rev() {
         let Some(runner) = st.bases[i].take() else { continue };
         let mut from = i as Base + 1;
-        let to = (from + if attempt.is_some() { 2 } else { 1 }).min(4);
+        // On ball four first has been awarded, but the batter is still
+        // on his way there when the catcher releases (5.06(b)(4)(G)).
+        let to = match attempt {
+            Some(sp) if sp.pa_over && runner == st.batter => 2,
+            Some(_) => (from + 2).min(4),
+            None => from + 1,
+        };
         if attempt.is_some_and(|sp| sp.runners[i] == Some(runner)) {
             ev.push(Event::RunnerAdvanced { runner, from, to: from+1, cause: AdvanceCause::Steal });
             from += 1;

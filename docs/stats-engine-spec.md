@@ -58,14 +58,14 @@ A line is a list of counters. **A new counter goes at the end** and a reader giv
 | :--- | :--- |
 | Playing time | games, games started, plate appearances, at-bats |
 | Results | runs, hits, doubles, triples, home runs, runs batted in, walks, intentional walks, strikeouts, hit by pitch, sacrifice flies, sacrifice hits, grounded into a double play, reached on a fielder's choice |
-| Baserunning | stolen bases, caught stealing |
+| Baserunning | stolen bases, caught stealing, picked off |
 | Plate discipline | pitches seen, swings, swings that missed, pitches in the zone, swings in the zone, swings out of the zone (chases), called strikes |
 | Batted balls | balls put in play; ground balls, line drives, fly balls, pop-ups; hard-hit balls; the sum of exit speeds |
 
 - Hits, sacrifice flies and RBI are the scorer's rulings (rules-spec §10). The identity `PA = AB + BB + HBP + SF + SH` holds for every line (rules-spec §11, I2).
 - A ball put in play is a fair ball or a foul that was caught. Types by launch angle [S: MLB Statcast glossary]: ground ball under 10°, line drive 10° to 25°, fly ball 25° to 50°, pop-up over 50°. Hard-hit: exit speed 95 mph or more [S: Statcast].
 - Grounded into a double play: **the official scorer's ruling**, the same one that takes the batter's RBI away [S: OBR 9.04(b)(1)]: at least two outs on a ball that was not caught in flight, at least one a force, and every out either a force or a runner who was forced when the play began (a reverse-force double play). A second out on a runner who was not forced is no GIDP. The engine reads `PlayRuling.ground_double_play`; it has no test of its own.
-- Caught stealing: a runner tagged out on a pitch that was not put in play. Pickoffs are not built in the game.
+- A tag on a runner trying to steal counts as caught stealing. A tag on a throw behind a returning runner counts as a pickoff.
 
 ### 2.2 Pitching (`PitLine`) [S: OBR 9.02(c)]
 
@@ -73,28 +73,29 @@ A line is a list of counters. **A new counter goes at the end** and a reader giv
 | :--- | :--- |
 | Games | games, starts, complete games, shutouts, wins, losses, saves, holds, games finished, quality starts |
 | Work | outs (innings is outs / 3), batters faced, at-bats against |
-| Results against | hits, doubles, triples, home runs, runs, earned runs, walks, intentional walks, strikeouts, hit batters, sacrifice flies and hits, double plays, stolen bases and caught stealing |
+| Results against | hits, doubles, triples, home runs, runs, earned runs, walks, intentional walks, strikeouts, hit batters, sacrifice flies and hits, double plays, stolen bases, caught stealing and pickoffs |
 | Pitches | pitches, strikes, swings, misses, in the zone, swings in the zone, chases, called strikes |
 | Batted balls | as for batters |
 | Fastball | four-seam fastballs and sinkers thrown, and the sum of their release speeds |
 
-- **Runs are charged to the pitcher who put the runner on base** [S: OBR 9.16]. The exception for a fielder's choice (9.16(g)) waits for relief pitchers. A run charged to a pitcher who has left the game (an inherited runner) goes in his total, home or away and month only, never in a split by batter's side or situation: those belong to the next pitcher's plate appearance. A relief pitcher's identity comes from the log's `Substitution` events (built with M6, 2026-12-15).
-- **Earned runs** exclude runs awarded directly on pickoff or catcher throwing errors, including in the pitcher's splits. Full inning reconstruction remains open (rules-spec §10.6, backlog A17).
+- **Runs are charged to the pitcher who put the runner on base** [S: OBR 9.16]. When a batter replaces an inherited runner on a fielder's choice, responsibility for the replacement stays with the original pitcher (9.16(g)). If the batter gets a hit and the inherited runner is thrown out trying to advance, the reliever remains responsible for the batter. A run charged to a pitcher who has left the game (an inherited runner) goes in his total, home or away and month only, never in a split by batter's side or situation: those belong to the next pitcher's plate appearance. A relief pitcher's identity comes from the log's `Substitution` events (built with M6, 2026-12-15).
+- **Earned runs equal runs** until the scorer rules errors (rules-spec §10.2, backlog A17). The counter is separate so the stored format does not change then.
+  - The scorer now rules throwing errors on pickoffs and steal attempts. Runs awarded directly on these errors are unearned in both totals and splits. Full inning reconstruction remains open (rules-spec §10.6).
 - **Win and loss** [S: OBR 9.17]: the pitchers of record when the lead was taken for good. The five-inning rule for a starter, saves and holds follow the scorer's one shared rule (`bb_stats::awards`), built with M6 on 2026-12-15. Quality start: 6 innings or more and 3 earned runs or fewer.
 
 ### 2.3 Fielding (`FldLine`, one for each position played)
 
 | Counters |
 | :--- |
-| games, starts, outs in the field (innings), balls in play while in the field, plays made, catches in flight; for a catcher, stolen bases against and runners caught; balls in play and plays made in each of 20 batted-ball buckets |
+| games, starts, outs in the field (innings), balls in play while in the field, plays made, catches in flight; putouts, assists and errors on running plays, stolen bases against and runners caught for a catcher, balls in play and plays made in each of 20 batted-ball buckets |
 
-- **What the log gives.** It names who handled each ball in play first. It does not name who made a putout or an assist (`RunnerOut.putout` is in the schema but not written), and the scorer does not rule errors. So there are **no putouts, assists, errors or fielding percentage yet**. They need the game to write the putout and the assists and the scorer to rule errors; both change every game's digest, so they are a separate job.
+- For steals and pickoffs the log identifies the tagger for the putout and the thrower for the assist. The scorer can charge a throwing error (rules-spec §10.4). On batted balls the log names the first fielder to handle the ball. General putout, assist and error scoring on those plays remains open.
 - **A play** is a ball in play, home runs over the fence left out, that the fielder was the first to handle and on which a runner was put out. The side in the field is the side of the pitcher who threw the pitch, so a play that ends a half-inning is counted for the right side, and a line is by the position actually played (the two fielding faults of GitHub issue 23, items 2 and 8, do not exist here).
 - **Buckets** for range: 4 types by launch angle times 5 bands of spray angle across fair territory. A caught foul counts in the band next to its line.
 
 ### 2.4 What the game does not produce yet
 
-Errors, wild pitches, passed balls, balks, pickoffs, sacrifice bunts, intentional walks and relief pitching are not in the game. Their counters exist or are reserved and read 0.
+Wild pitches, passed balls, balks, sacrifice bunts and general fielding errors remain open. The scorer handles throwing errors on steals and pickoffs (§2.2).
 
 ---
 
@@ -427,7 +428,7 @@ Not a bug, in part: Neon's note that FIP "does not subtract intentional walks" i
 **Left, in a sensible order:**
 
 1. **Putouts, assists, errors** and so fielding percentage and unearned runs: the game must write `RunnerOut.putout` and `assists`, and the scorer must rule errors (A17). Changes every game digest.
-2. **Relief pitching** (built with M6, 2026-12-15): a relief pitcher now has his own line from the log's `Substitution` events; saves, holds, inherited runners and the five-inning rule are counted. Left: the fielder's-choice exception for charged runs (OBR 9.16(g)) in the stats engine.
+2. **Relief pitching** (built with M6, 2026-12-15): a relief pitcher now has his own line from the log's `Substitution` events; saves, holds, inherited runners and the five-inning rule are counted. Since 2026-12-17 the season book follows the box score on fielder's choices (OBR 9.16(g)). Older cached lines are rebuilt from the logs.
 3. **Statistics in trades and in-season moves** (one call each in `trade.rs` once issue 23 is merged), and awards on WAR (8.4).
 4. **Manager use** (8.3), with M6.
 5. **Park factors** when clubs have parks (league-spec §2.1 item 3): one number for each club and season from home and road scoring; the formulas take it already.

@@ -596,8 +596,7 @@ fn run(seeds: Range<u64>, params: Option<RunnerStartParams>) -> (Vec<String>, Co
         }
         let mut singles = Vec::new();
         loop {
-            let (outs, runners) = (game.st.outs, game.st.bases);
-            if runners.iter().all(Option::is_none) {
+            if game.st.bases.iter().all(Option::is_none) {
                 if game.step_pitch().is_none() {
                     break;
                 }
@@ -606,6 +605,7 @@ fn run(seeds: Range<u64>, params: Option<RunnerStartParams>) -> (Vec<String>, Co
             let ((step, choices), ticks) =
                 runner_trace::capture(|| choice_trace::capture(|| game.step_pitch()));
             let Some(step) = step else { break };
+            let (outs, runners) = (step.outs_before, step.viz.delivery.runners);
             counts.observe(seed, &step, outs, runners);
             if step
                 .scorer_ruling
@@ -617,7 +617,7 @@ fn run(seeds: Range<u64>, params: Option<RunnerStartParams>) -> (Vec<String>, Co
         let result = game.finish();
         let log = bb_schema::log::read(&result.log).unwrap();
         for (step, choices, outs, runners, ticks) in singles {
-            let first_handling = log.plays[step.play as usize]
+            let first_handling = log.plays[step.log_index]
                 .events()
                 .and_then(|events| events.iter().find_map(|e| e.body_as_scorer_evidence()))
                 .filter(|e| e.has_handling())

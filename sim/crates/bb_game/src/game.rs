@@ -191,7 +191,12 @@ pub struct PlayViz {
 /// Everything one pitch produced, for timelines and visualization.
 #[derive(Clone, Debug)]
 pub struct PitchStep {
+    /// Zero-based pitch number, excluding throws over.
     pub play: u32,
+    /// Record in LogView::plays, including any intervening throws over.
+    pub log_index: usize,
+    /// Outs at delivery, after any pickoffs. Bases are in viz.delivery.runners.
+    pub outs_before: u8,
     /// The batter the pitch was thrown to (his batting id, data-formats §2.4).
     pub batter: u16,
     pub record: crate::pa::PitchRecord,
@@ -556,7 +561,7 @@ impl Game {
 
         if let bb_rules::PlayState::Steal(sp) = st.play {
             let fside = 1 - side;
-            let home = crate::play::home_positions_for(mu.batter.bats, bases_before[0].is_some(), bases_before[1].is_some(), outs_before as u8);
+            let home = crate::play::home_positions_for(mu.batter.bats, plan.delivery.hold_first, bases_before[1].is_some(), outs_before as u8);
             // The lead runner first: the catcher throws at him (a double steal's trail runner
             // is not thrown at).
             let lead = (0..3).rev().find(|&i| sp.runners[i].is_some());
@@ -662,7 +667,7 @@ impl Game {
             // forward (world truth, read with each fielder's error, agent-models §5.10).
             let swing_lead = rec.swing.map(|s| t_plate - s.t_start());
             let out = crate::live::simulate_live(
-                &crate::live::LiveInput { env: &mu.env, field: &self.field, ball, t_contact: t_c, runners, fielders, fattrs: self.fattrs[fside as usize].map(|a| weather.fielder(a)), batter_box: { let p = mu.template.pivot(&mu.batter); bb_math::Vec3::new(p.x, p.y, 0.0) }, bats: mu.batter.bats, pitch_x: rec.plate.map(|p| p.x).or(Some(ball.r.x)), bat_yaw, swing_lead, seed, play, record, runner_start: crate::live::RunnerStartParams { sizes: Some(leads), shuffle, going: Some(going), steal_go: Some(steal_go) }, tag_up: Default::default(), advance: self.advance, of_home: None },
+                &crate::live::LiveInput { env: &mu.env, field: &self.field, ball, t_contact: t_c, runners, fielders, fattrs: self.fattrs[fside as usize].map(|a| weather.fielder(a)), batter_box: { let p = mu.template.pivot(&mu.batter); bb_math::Vec3::new(p.x, p.y, 0.0) }, bats: mu.batter.bats, pitch_x: rec.plate.map(|p| p.x).or(Some(ball.r.x)), bat_yaw, swing_lead, seed, play, record, runner_start: crate::live::RunnerStartParams { hold_first: Some(plan.delivery.hold_first), sizes: Some(leads), shuffle, going: Some(going), steal_go: Some(steal_go) }, tag_up: Default::default(), advance: self.advance, of_home: None },
                 st,
             );
             self.res.fielder_slips += out.fielder_slips;
@@ -796,7 +801,8 @@ impl Game {
             self.pending_rules.extend(ev);
         }
         let pitcher = ((1 - side as u16) << 8) | 0x81;
-        crate::eventlog::write_action(&mut self.writer, play + self.res.pickoffs.len() as u32, play, pitcher, Some(&rec), &self.pending_rules, scorer_evidence.as_ref(), &viz.contests);
+        let log_index = play as usize + self.res.pickoffs.len();
+        crate::eventlog::write_action(&mut self.writer, log_index as u32, play, pitcher, Some(&rec), &self.pending_rules, scorer_evidence.as_ref(), &viz.contests);
         let scorer_ruling = if record { self.writer.latest_play().and_then(|p| bb_stats::scorer::score_play(p, outs_before, bb_stats::scorer::DEFAULT_CHOICE_MARGIN_S)) } else { None };
         let rules_events = std::mem::take(&mut self.pending_rules);
         self.pitcher_worked(1 - side, rec.release.v.norm(), &rules_events);
@@ -809,7 +815,7 @@ impl Game {
             }
         }
         self.play += 1;
-        Some(crate::running::Action::Pitch(PitchStep { play, batter, record: rec, pitch_flight, batted, rules_events, scorer_ruling, facts, calls, viz }))
+        Some(crate::running::Action::Pitch(PitchStep { play, log_index, outs_before: outs_before as u8, batter, record: rec, pitch_flight, batted, rules_events, scorer_ruling, facts, calls, viz }))
     }
 
     /// Game-time conditions, with mean wind before individual gusts.

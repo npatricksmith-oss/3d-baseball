@@ -292,8 +292,6 @@ The "5.48" at the top of the last block is a coincidence of two samples: the div
 
 ## 3. The rows
 
-Hit rates are per ball in play of that type. "Seed 5" and "seed 2" mean `sim-cli games --seed` with 1,024 games unless a row says otherwise.
-
 ### 2026-12-17 (A7–A9 follow-up, PR #67)
 
 **Matched 100 games.** From `sim/`, run `cargo run --release -p bb_game --example running_game -- 100 0`. These are actual seeds 0–99 with standard runners, both teams combined. The baseline is the merge of `3cbbbf17` and `aea0705b`. An attempt is a steal or caught stealing. A tag on a runner diving back counts as a pickoff out. Each reader checked the running totals against the other.
@@ -347,6 +345,8 @@ Catcher glove to glove at second averaged 1.910 [1.913] s over 771 [841] receive
 | B3.2 AVG/OBP/SLG | .217/.314/.347 → .215/.313/.344 | .212/.310/.331 → .215/.313/.341 | AVG and SLG still low, OBP inside. |
 | B3.3–4, 8 HR / hits / left on per team | .95/7.16/7.28 → .91/7.01/6.88 | .84/7.02/7.35 → .89/7.07/7.08 | All inside, as are B3.7 pitches. |
 | B3.10 shutout share | 9.8% → 9.0% | 11.3% → 11.0% | Second set still high. |
+
+Hit rates are per ball in play of that type. "Seed 5" and "seed 2" mean `sim-cli games --seed` with 1,024 games unless a row says otherwise.
 
 ### 2026-12-15 (300 games each at `--seed 0` and `--seed 1000`)
 
@@ -745,11 +745,11 @@ Runs per game were not printed until late in the day; the early rows have PA per
 
 ## 4. Hidden factors found so far
 
-Cases where one thing masked another. These are the pattern to look for when a number is off.
-
 **2026-12-17, A7–A9 follow-up.** Scoring remains below the 3.5 floor in the second set, at 3.40. The first set had no rules warnings. The second had one live-ball timeout, again at seed 1000003297, pitch 35. Replay confirmed a fair ball with the bases empty and no running contest. The later scoring fix (`4d1eeb1b`) excludes runs awarded directly on throwing errors from earned runs in both readers. It does not change play outcomes.
 
 **2026-12-17, A7–A9.** Scoring was already below B3.1 on both seed sets. The first is now just inside, the second still 0.02 low. The second set's 12.1% walks exceeds B1.2 by 0.1 percentage point. The extra-inning share moved from 12.0% to 8.7% [15.0% to 11.3%], both now inside B3.9. The change does not alter pitch command or batting. Swing rate in the first set just slips below 40%. The exact swing, walk and hit shifts are not explained. Live-ball timeouts 0 → 1 [1 → 1]. In 158/232 the defense touched a fair ball, runners reached home, third and first and the live play hit 40 s. The second set's warning was seed 1000003297 in both builds. In the new build it was a fair ball with nobody on at pitch 35. No pickoff or steal race timed out.
+
+Cases where one thing masked another. These are the pattern to look for when a number is off.
 
 **2026-12-12, third-base advice.** The fresh `9434897` baseline differed from the previous ledger entry even before edits (including seed 1000 runs 3.39 versus 3.42). Cause unexplained. Both builds used the same local Rust toolchain and release CLI without the optional Rerun viewer. The fly-ball read test draws its inputs from live games 0–23 and failed on the candidate. See the [play note](calibration/2026-12-12-third-coach.md) for the independent baseline check. No fielding calibration changed.
 
