@@ -22,14 +22,14 @@ pub fn get(index: u16) -> Park {
     // Club, name, board, palette, elevation, LF/CF/RF, wall tops, backstop/side.
     let (name, scoreboard, colors, elevation_ft, distances, tops, foul) = match index {
         0 => ("Charles Bend Park", "CHARLES BEND", [0x1f5a3a, 0x2f4f8a, 0xf2c84b], 45, [322, 391, 335], [29, 9, 8], [46, 40]), // BOS
-        1 => ("Harlem Yard Park", "HARLEM YARD", [0x1c2b4a, 0x3a6ea5, 0xe8e8e8], 35, [325, 385, 322], [9, 8, 8], [48, 41]), // NYS
+        1 => ("Harlem Yard Park", "HARLEM YARD", [0x1c2b4a, 0x3a6ea5, 0xe8e8e8], 35, [332, 398, 322], [14, 10, 8], [48, 41]), // NYS
         2 => ("Lakeshore Yard", "LAKESHORE", [0x0b2a52, 0xc8102e, 0xf5f5f5], 250, [333, 401, 330], [10, 9, 10], [58, 49]), // TOR
         3 => ("Patapsco Yard", "PATAPSCO", [0x3a2c2a, 0xf26b21, 0x111111], 30, [334, 394, 323], [10, 9, 11], [53, 46]), // BAL
         4 => ("Garrison Channel Park", "GARRISON", [0x00505c, 0xff8a3d, 0xffd24a], 15, [328, 398, 332], [8, 8, 8], [64, 51]), // TAM
         5 => ("Stockyards Field", "STOCKYARDS", [0x2a2a2a, 0xb3282d, 0xd9d9d9], 595, [335, 402, 328], [11, 10, 9], [59, 52]), // CHS
         6 => ("Cuyahoga Yards", "CUYAHOGA", [0x1f3a2e, 0xc8452d, 0xe0a526], 650, [329, 396, 322], [17, 9, 8], [51, 43]), // CLE
         7 => ("Ironworks Field", "IRONWORKS", [0x2a3f5f, 0xb8601c, 0xd9d4c7], 600, [341, 412, 325], [10, 10, 12], [65, 53]), // DET
-        8 => ("Stockyard Park", "STOCKYARD", [0x0e2a5c, 0x6f9fd8, 0xe8e4d6], 900, [340, 416, 339], [14, 12, 14], [70, 56]), // KC
+        8 => ("Fountain Bluff Park", "FOUNTAIN BLUFF", [0x0e2a5c, 0x6f9fd8, 0xe8e4d6], 900, [340, 416, 339], [14, 12, 14], [70, 56]), // KC
         9 => ("Northgate Field", "NORTHGATE", [0x1d3f63, 0x3a7d5e, 0xd3dce3], 830, [333, 399, 327], [9, 10, 9], [57, 47]), // MIN
         10 => ("Sunbird Field", "SUNBIRD", [0x7a1f2b, 0xd6b25e, 0xe8e4d6], 155, [336, 407, 333], [9, 9, 11], [66, 54]), // ANA
         11 => ("Gusher Park", "GUSHER", [0x14304f, 0xe07a20, 0xf2e8cf], 50, [322, 409, 334], [13, 9, 9], [55, 45]), // HOU
@@ -38,19 +38,19 @@ pub fn get(index: u16) -> Park {
         14 => ("Estuary Field", "ESTUARY", [0x20402c, 0xc8a14a, 0xe0812b], 15, [339, 411, 338], [9, 9, 9], [80, 65]), // OAK
         15 => ("Liberty Row Park", "LIBERTY ROW", [0x2a3d6b, 0x8a1f2d, 0xd9b24c], 35, [324, 390, 330], [12, 8, 9], [49, 41]), // PHI
         16 => ("Bridgeview Park", "BRIDGEVIEW", [0x1b2a4a, 0x2e4a7a, 0xf2a900], 35, [335, 392, 322], [19, 9, 8], [47, 42]), // NYE
-        17 => ("Peachtree Yards", "PEACHTREE", [0x0e3b2c, 0xc0392b, 0xf4a261], 1050, [326, 393, 328], [9, 8, 8], [55, 48]), // ATL
+        17 => ("Peachtree Yards", "PEACHTREE", [0x0e3b2c, 0xc0392b, 0xf4a261], 1050, [330, 405, 332], [10, 10, 9], [55, 48]), // ATL
         18 => ("Marshals Landing Park", "MARSHALS", [0x1f3a5f, 0xb3262d, 0xf2f0e6], 25, [330, 394, 332], [9, 8, 9], [72, 58]), // WAS
         19 => ("Biscayne Palms Park", "BISCAYNE PALMS", [0x0b8f8c, 0xff5fa2, 0xffd24d], 10, [332, 400, 329], [8, 8, 8], [60, 51]), // MIA
-        20 => ("Lakeshore Harbor Park", "LAKE HARBOR", [0x1b2a4a, 0x3b8ed0, 0xe8eef4], 595, [332, 401, 334], [13, 12, 13], [60, 50]), // CHG
-        21 => ("Riverbend Ballpark", "RIVERBEND", [0x8b1a1a, 0x20365c, 0xe5e1d4], 500, [322, 387, 326], [8, 8, 11], [54, 47]), // CIN
+        20 => ("Gale Harbor Park", "GALE HARBOR", [0x1b2a4a, 0x3b8ed0, 0xe8eef4], 595, [332, 401, 334], [13, 12, 13], [60, 50]), // CHG
+        21 => ("Riverbend Ballpark", "RIVERBEND", [0x8b1a1a, 0x20365c, 0xe5e1d4], 500, [322, 400, 327], [10, 11, 14], [54, 47]), // CIN
         22 => ("Three Rivers Yard", "THREE RIVERS", [0x2c2c2c, 0xf0b400, 0x8a1c1c], 735, [340, 397, 323], [9, 9, 20], [61, 49]), // PIT
         23 => ("Gateway Brickyard Park", "GATEWAY", [0x8a2a1c, 0x12315b, 0xc9c9c9], 465, [328, 395, 331], [8, 8, 9], [70, 57]), // STL
         24 => ("Kinnickinnic Yard Park", "KINNICKINNIC", [0x14315a, 0xd8a21b, 0xf2efe4], 620, [330, 403, 335], [10, 9, 11], [62, 50]), // MIL
         25 => ("Bunker Rim Park", "BUNKER RIM", [0x2b4a7a, 0xf2b134, 0xfffaf0], 275, [338, 410, 337], [9, 10, 9], [75, 60]), // LA
         26 => ("Saguaro Yard", "SAGUARO", [0x6f2d1f, 0xc97b32, 0xefe0b8], 1100, [340, 418, 341], [11, 10, 12], [69, 55]), // ARI
-        27 => ("Platte Terrace Field", "PLATTE TERRACE", [0x1f3a2e, 0x6b4a8f, 0xd9d9d9], 5280, [341, 423, 341], [13, 12, 14], [78, 64]), // DEN
+        27 => ("Platte Terrace Field", "PLATTE TERRACE", [0x1f3a2e, 0x6b4a8f, 0xd9d9d9], 5280, [338, 411, 340], [22, 19, 21], [80, 65]), // DEN
         28 => ("Embarcadero Yard", "EMBARCADERO", [0x123b5e, 0xd1b280, 0xe6552f], 60, [336, 408, 339], [8, 8, 8], [74, 61]), // SD
-        29 => ("China Basin Yard", "CHINA BASIN", [0x3a3f47, 0xe8552b, 0xf0ede6], 20, [341, 426, 336], [12, 12, 23], [77, 62]), // SF
+        29 => ("China Basin Yard", "CHINA BASIN", [0x3a3f47, 0xe8552b, 0xf0ede6], 20, [336, 413, 330], [9, 10, 23], [69, 54]), // SF
         _ => return Park {
             index: REFERENCE, name: "Cedar Hollow Park", scoreboard: "CEDAR HOLLOW",
             colors: [0x275242, 0x3c5d84, 0xf2c84b], elevation_ft: 15, field: Field::default(),
@@ -59,10 +59,14 @@ pub fn get(index: u16) -> Park {
     let metres = |feet: i32| f64::from(feet) * FT;
     let [fence_lf, fence_cf, fence_rf] = distances.map(metres);
     let [backstop_m, foul_clear_m] = foul.map(metres);
-    let field = Field {
+    let mut field = Field {
         fence_lf, fence_cf, fence_rf, backstop_m, foul_clear_m,
         fence_heights: tops.map(metres), ..Field::default()
     };
+    // Denver keeps the full width of its foul ground well into the outfield.
+    if index == 27 {
+        field.foul_taper_m = 260. * FT;
+    }
     Park { index, name, scoreboard, colors, elevation_ft, field }
 }
 

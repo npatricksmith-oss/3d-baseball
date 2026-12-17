@@ -615,7 +615,9 @@ impl League {
             wind_mph: w.wind_mph, toward_deg: w.toward_deg, temp_f: w.temp_f,
             elevation_ft: w.elevation_ft, humidity_pct: w.humidity_pct, rain: w.rain,
         }).unwrap_or_default();
-        bb_game::game::Game::from_spec_park(self.seeds.game(self.season as u32, g.game_id), true, &self.spec(&job), weather, g.weather.and_then(|w| w.park_index).unwrap_or(bb_game::park::REFERENCE)).ok()
+        // Old games may have local weather but still played on the reference field.
+        let index = g.weather.and_then(|w| w.park_index).unwrap_or(bb_game::park::REFERENCE);
+        bb_game::game::Game::from_spec_park(self.seeds.game(self.season as u32, g.game_id), true, &self.spec(&job), weather, index).ok()
     }
 
     fn play_one(&self, j: &Job) -> Played {

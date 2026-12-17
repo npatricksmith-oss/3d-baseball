@@ -1795,6 +1795,15 @@ mod tests {
     #[test]
     fn the_exported_park_is_the_one_the_physics_uses() {
         assert_eq!(bb_park_count(), 30);
+        let mut info: BbParkInfo = unsafe { std::mem::zeroed() };
+        assert_eq!(unsafe { bb_park_info(bb_park_count(), &mut info) }, -1);
+        assert_eq!(unsafe { bb_park_info(0, std::ptr::null_mut()) }, -1);
+
+        let plain = bb_game_create(11);
+        let mut park: BbPark = unsafe { std::mem::zeroed() };
+        assert_eq!(unsafe { bb_game_park(plain, &mut park) }, 1);
+        assert_eq!(park.info, park_info(bb_game::park::REFERENCE));
+        unsafe { bb_game_free(plain) };
         for index in (0..bb_park_count()).chain([bb_game::park::REFERENCE]) {
             check_park(index);
         }
@@ -1845,7 +1854,9 @@ mod tests {
         assert_eq!([info.wall_rgb, info.seat_rgb, info.accent_rgb], site.colors);
         let view = bb_schema::log::read(&before).unwrap();
         let config = view.header.config().unwrap().park().unwrap();
-        assert_eq!(config.name(), (index != bb_game::park::REFERENCE).then_some(site.name));
+        let club = (index != bb_game::park::REFERENCE).then_some(index);
+        assert_eq!(config.name(), club.map(|_| site.name));
+        assert_eq!(bb_stats::GameWeather::read(view.header).unwrap().park_index, club);
         let f = site.field;
         assert_eq!(info.fence_heights_m, f.fence_heights.map(|v| v as f32));
         let n = park.n_wall as usize;

@@ -723,8 +723,8 @@ pub fn pit_value(key: &str, p: &PitLine, c: &Constants) -> f64 {
     }
 }
 
-/// Every game is in the reference park today (league-spec §12.1), so every park factor is 1.
-/// The formulas take a factor; a club's own comes with its park.
+/// Club parks affect play. Rate statistics still use a neutral adjustment until
+/// we have season estimates that account for the player's actual mix of parks.
 pub const PARK_FACTOR: f64 = 1.0;
 
 /// Plate appearances and innings a rate leader needs for each game of his club [S: OBR 9.22].
