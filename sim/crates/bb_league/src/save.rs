@@ -2045,7 +2045,7 @@ mod tests {
         let cases: [(&str, &str, &str); 9] = [
             ("home = away, away = home", "home = away, away = home", "game 100001: club"),
             ("starter_away = starter_home, starter_home = starter_away", "starter_away = starter_home, starter_home = starter_away", "game 100001: the away starter is player"),
-            ("innings = 3", "innings = 9", "game 100001: the result has 3 innings"),
+            ("innings = 3", "innings = (SELECT innings FROM keep)", "game 100001: the result has 3 innings"),
             ("runs_home = runs_home + 1", "runs_home = runs_home - 1", "game 100001: the result is"),
             ("runs_away = runs_away + 1", "runs_away = runs_away - 1", "game 100001: the result is"),
             ("playoff = 1", "playoff = 0", "game 100001: the playoff mark does not fit"),
@@ -2053,19 +2053,20 @@ mod tests {
             ("day = 2", "day = 1", "game 100001: played on day 2, the schedule has day 1"),
             ("digest = zeroblob(32)", "digest = (SELECT digest FROM keep)", "game 100001: the log is not the game of the result"),
         ];
-        assert_eq!(g.innings, 9, "the test's game went to extra innings: pick another seed");
-        save.conn.execute_batch("CREATE TEMP TABLE keep AS SELECT digest FROM game_result WHERE game_id = 100001;").unwrap();
+        // The same matchup can go to extras as playing conditions change.
+        assert!(g.innings >= 9);
+        save.conn.execute_batch("CREATE TEMP TABLE keep AS SELECT digest, innings FROM game_result WHERE game_id = 100001;").unwrap();
         for (change, undo, want) in cases {
             let f = faults_after(&save, &format!("UPDATE game_result SET {change} WHERE game_id = 100001;"), &format!("UPDATE game_result SET {undo} WHERE game_id = 100001;"));
             assert!(f.iter().any(|x| x.starts_with(want)), "{change}: {f:?}");
             assert!(f.iter().any(|x| x == day_fault), "{change} is not in the day's digest: {f:?}");
         }
-        // The reviewer's case: the two clubs and their starters changed about, nine innings
+        // The reviewer's case: the two clubs and their starters changed about, the innings
         // made three. The win would go to the other club.
         let f = faults_after(
             &save,
             "UPDATE game_result SET home = away, away = home, starter_away = starter_home, starter_home = starter_away, innings = 3 WHERE game_id = 100001;",
-            "UPDATE game_result SET home = away, away = home, starter_away = starter_home, starter_home = starter_away, innings = 9 WHERE game_id = 100001;",
+            "UPDATE game_result SET home = away, away = home, starter_away = starter_home, starter_home = starter_away, innings = (SELECT innings FROM keep) WHERE game_id = 100001;",
         );
         assert!(f.len() >= 4, "{f:?}");
         // A game that is not on the schedule, and a scheduled game with no result.
