@@ -1,8 +1,8 @@
 # What the 30 home fields change
 
-**Denver leads in runs and home runs. Its run factor is still too high.** Across 200 games per park the other 29 run factors span 0.880 to 1.115, within the [league target](../league-spec.md#21-teams-and-parks) of 0.85 to 1.20. Denver measured 1.368. Extending Denver and Cedar Hollow to 1,000 games each gave **1.349 ± 0.030** (one standard error). This is a calibration miss even allowing for sampling error.
+**Denver now measures 1.19885 ± 0.028 in 1,000 games.** Its point estimate falls just inside the [league band](../league-spec.md#21-teams-and-parks) of 0.85 to 1.20. The other 29 parks measured 0.880 to 1.115 in the 200-game comparison. The complete 1,000-game comparison is still outstanding. The cloud machine stopped before the run finished. The samples do not establish that every true factor is inside the band.
 
-The 30 clubs averaged **6.8105 runs and 1.7615 home runs per game** across 6,000 games, compared with 6.625 and 1.835 in 200 games at Cedar Hollow. That is a 1.028 run factor for an equal mix of the 30 clubs. The league actually plays with different players, schedules and weather. None of these measurements changes the game or adjusts a player's statistics.
+Before the final Denver change, the 30 clubs averaged **6.8105 runs and 1.7615 home runs per game** across 6,000 games, compared with 6.625 and 1.835 in 200 games at Cedar Hollow. That is a 1.028 run factor for an equal mix of the 30 clubs. The league actually plays with different players, schedules and weather. None of these measurements changes the game or adjusts a player's statistics.
 
 ## How to repeat it
 
@@ -20,6 +20,8 @@ All counts combine both teams and include extra innings. Hits on balls in play a
 Each SE is for the factor to its left. For each seed subtract the reference count times the estimated factor from the park count. Divide the sample standard deviation of those differences by the square root of the number of games and by the reference mean. This paired estimate accounts for the shared seeds and uncertainty in the denominator. Cedar Hollow divided by itself is exactly 1. Nearby rankings can easily swap. The estimates also reuse the seeds used to choose dimensions.
 
 ## Results with 200 games at each park
+
+This table records the earlier revision `e51b6b84`. For Denver only, use the updated row under [the longer check](#longer-denver-check) for the current field.
 
 | ID | Park | R/G | HR/G | Non-HR H/G | 2B/G | 3B/G | Foul outs/G | Run factor | SE | HR factor | SE |
 |---:|:---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
@@ -71,16 +73,26 @@ For Denver we kept 5,280 ft and changed dimensions alone. These are 200-game tri
 | Deeper, taller | 341/426/341 | 21/14/19 | 80/65 | 260 | 9.085 | 1.830 | 5.775 | 1.371 | 0.997 |
 | Near the limits | 341/426/341 | 29/29/29 | 80/65 | 275 | 8.550 | 1.080 | 6.440 | 1.291 | 0.589 |
 | Closer, high wall | 335/405/338 | 29/24/28 | 80/65 | 269 | 8.925 | 2.195 | 5.540 | 1.347 | 1.196 |
-| **Selected** | **338/411/340** | **22/19/21** | **80/65** | **260** | **9.065** | **2.330** | **5.500** | **1.368** | **1.270** |
+| **Previous** | **338/411/340** | **22/19/21** | **80/65** | **260** | **9.065** | **2.330** | **5.500** | **1.368** | **1.270** |
 
-The selected layout lowered scoring while keeping the home-run lead. In the largest layout the home-run rate fell below Cedar Hollow's, but doubles rose to 6.44 per game. None of the five layouts met both goals. The larger sample below still shows nearly twice as many doubles as the reference. How much comes from extra carry, changes to pitching at altitude or the way fielders play deep balls remains unexplained. Physics, climate and the statistics constant `PARK_FACTOR = 1.0` are unchanged.
+The previous layout lowered scoring while keeping the home-run lead. In the largest layout the home-run rate fell below Cedar Hollow's, but doubles rose to 6.44 per game. None of the five layouts met both goals. The larger sample below still shows nearly twice as many doubles as the reference. How much comes from extra carry, changes to pitching at altitude or the way fielders play deep balls remains unexplained. Physics, climate and the statistics constant `PARK_FACTOR = 1.0` are unchanged.
 
 ### Longer Denver check
+
+The first two rows are from the earlier branch. The next four are additional runs of seeds 0–999 with the same calm conditions, measured on the cloud build based on `7d0120dd`. The reference totals agree exactly. The additional runs recorded standard errors for the run factor only.
 
 | ID | Park | R/G | HR/G | Non-HR H/G | 2B/G | 3B/G | Foul outs/G | Run factor | SE | HR factor | SE |
 |---:|:---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
 | 255 | Cedar Hollow Park | 6.809 | 1.912 | 12.300 | 2.745 | 0.059 | 1.936 | 1.000 | 0.000 | 1.000 | 0.000 |
 | 27 | Platte Terrace Field | 9.185 | 2.307 | 14.494 | 5.358 | 0.123 | 2.446 | 1.349 | 0.030 | 1.207 | 0.036 |
+| 0 | Charles Bend Park | 7.039 | 2.044 | 12.535 | 2.657 | 0.048 | 1.557 | 1.034 | 0.016 | 1.069 | — |
+| 2 | Lakeshore Yard | 6.653 | 1.779 | 12.492 | 2.841 | 0.050 | 1.950 | 0.977 | 0.018 | 0.930 | — |
+| 8 | Fountain Bluff Park | 6.032 | 1.000 | 12.870 | 3.683 | 0.109 | 2.151 | 0.886 | 0.020 | 0.523 | — |
+| 27 | **Platte Terrace Field, current** | **8.163** | 1.031 | 15.464 | 6.298 | 0.260 | 2.489 | **1.19885** | 0.028 | 0.539 | — |
+
+Denver at 341/425/341 ft, 29½ ft walls, 80/65 ft foul ground and a 270 ft taper start produced 8,163 runs against Cedar Hollow's 6,809. Two earlier 1,000-game trials gave 9.190 runs per game at 341/423/341 with 13/12/14 ft walls and 8.174 at 341/426/341 with 29 ft walls and a 260 ft taper start. That last ratio rounds to 1.200 but exceeds the limit. Only the dimensions changed. The extra foul outs and shift from homers to doubles are consistent with the larger foul ground and taller fence. Denver still has unusually many doubles and fewer homers than Cedar Hollow. This comparison does not isolate the effect of elevation alone.
+
+Giving each club equal weight and replacing just the previous Denver rate in the 200-game table with the current 1,000-game rate gives **6.7804 runs per game**. This mixed sample is provisional. Repeat the command with 1,000 games and no club filter for a common denominator.
 
 ## Reference and old records
 
