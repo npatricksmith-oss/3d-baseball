@@ -682,6 +682,13 @@ pub fn game_book_with_options(bytes: &[u8], options: ScorerOptions) -> Result<Ga
                 EventBody::PlateAppearanceEnded => ended = e.body_as_plate_appearance_ended(),
                 EventBody::HalfInningEnded => {
                     half_closed = true;
+                    // A third out on the bases can strand the batter mid-count.
+                    // His unfinished turn contributes no PA or expectancy visit.
+                    if ended.is_none() {
+                        r.visits.pop();
+                        r.left_in_count = None;
+                        r.left_with_two = None;
+                    }
                     (r.balls, r.strikes) = (0, 0);
                     r.close_half();
                 }

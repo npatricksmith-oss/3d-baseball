@@ -50,7 +50,7 @@ fn identities_hold_over_many_games() {
             assert_eq!(t.undetermined, 0, "unresolved rulings, side {side}");
         }
         assert_eq!(b.teams[0].pa + b.teams[1].pa, g.pa);
-        // Pitches seen = log records.
+        // Pitches seen exclude standalone throws over.
         assert_eq!(b.teams[0].pitches_seen + b.teams[1].pitches_seen, g.pitches);
         // No ties, and the winner is consistent with the game-end rules.
         assert_ne!(fa, fh);
@@ -140,11 +140,20 @@ fn pitch_and_pitcher_accounting_over_games() {
         let mut classified = [0u32; 2];
         for play in &view.plays {
             let events = play.events().unwrap();
-            let pitch = events.iter().find_map(|e| e.body_as_pitch_released()).unwrap();
-            // In this sim fielding agent IDs encode the defending side in the high byte.
-            let defense = (pitch.pitcher() >> 8) as usize;
+            // A pickoff can end the half and earn an out without a pitch.
+            let pitch = events.iter().find_map(|e| e.body_as_pitch_released());
+            let pitcher = match pitch {
+                Some(p) => p.pitcher(),
+                None => {
+                    let t = events.iter().find_map(|e| e.body_as_throw()).expect("pitch or throw over");
+                    assert_eq!(t.thrower() & 0xff, 0x81);
+                    assert!(!events.iter().any(|e| e.body_as_pitch_result().is_some()));
+                    t.thrower()
+                }
+            };
+            let defense = (pitcher >> 8) as usize;
             assert!(defense < 2);
-            pitches[defense] += 1;
+            pitches[defense] += u32::from(pitch.is_some());
             for e in events.iter() {
                 match e.body_type() {
                     ev::EventBody::HalfInningStarted => batting_side = usize::from(e.body_as_half_inning_started().unwrap().half() == ev::HalfInning::Bottom),
