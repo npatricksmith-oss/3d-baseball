@@ -1,5 +1,7 @@
 import * as T from 'three'
 import { stands } from './stands.js'
+import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js'
+import { clay, dirtMap } from './dirt.js'
 
 export function mesh(parent, shape, color, x = 0, y = 0, z = 0) {
   const obj = new T.Mesh(shape, new T.MeshLambertMaterial({ color }))
@@ -15,7 +17,7 @@ function turf(p) {
   // Texture spans 200 m, starting 30 m behind home.
   ctx.scale(canvas.width / 200, -canvas.height / 200)
   ctx.translate(100, -170)
-  const dirt = '#b37856'
+  const dirt = clay
   function circle(x, y, r, color = dirt) {
     ctx.fillStyle = color
     ctx.beginPath()
@@ -126,27 +128,36 @@ export function park(parent, p) {
     trees.setColorAt(i, new T.Color(i % 2 ? '#1c513e' : '#286347'))
   }
   parent.add(trees)
-  const ground = mesh(parent, new T.PlaneGeometry(200, 200), 'white', 0, 70, -0.01)
-  ground.receiveShadow = true
-  ground.material.map = turf(p)
-  ground.material.map.anisotropy = 4
-  ground.material.aoMap = surfaceDetail()
-  backstop(parent)
-  stands(parent, p)
-  const poles = [p.fence[0], p.fence.at(-1)]
-  const chalk = mesh(parent, markings(poles), '#fff9df')
-  chalk.receiveShadow = true
-  chalk.material.polygonOffset = true
-  chalk.material.polygonOffsetUnits = -2
   const d = p.base / Math.SQRT2
-  for (const [x, y] of [
+  const bases = [
     [-d, d],
     [d, d],
     [0, d * 2],
-  ]) {
-    mesh(parent, new T.BoxGeometry(0.46, 0.46, 0.09), 'white', x, y, 0.045).rotation.z = Math.PI / 4
+  ]
+  playingSurface(parent, p, bases)
+  backstop(parent)
+  stands(parent, p)
+  const poles = [p.fence[0], p.fence.at(-1)]
+  const chalk = mesh(parent, markings(poles), '#eee8d9')
+  chalk.receiveShadow = true
+  chalk.material.polygonOffset = true
+  chalk.material.polygonOffsetUnits = -2
+  const bag = baseGeometry()
+  for (const [x, y] of bases) {
+    const base = mesh(parent, bag, 'white', x, y, 0.045)
+    base.rotation.z = Math.PI / 4
+    base.material.vertexColors = true
+    base.castShadow = base.receiveShadow = true
   }
-  mesh(parent, new T.BoxGeometry(0.61, 0.15, 0.03), 'white', 0, p.rubber, 0.015)
+  const rubber = mesh(
+    parent,
+    new RoundedBoxGeometry(0.61, 0.15, 0.03, 1, 0.008),
+    '#ded6c7',
+    0,
+    p.rubber,
+    0.015,
+  )
+  rubber.castShadow = rubber.receiveShadow = true
   for (const [x, y] of poles) {
     mesh(parent, new T.CylinderGeometry(0.13, 0.13, 15), '#ffc328', x, y, 7.5).rotation.x =
       Math.PI / 2
@@ -182,6 +193,63 @@ export function park(parent, p) {
   parent.add(wall, rail)
 }
 
+// Match the edges of each close view to a hole in the broad map. This
+// avoids two layers of lit ground and keeps both surfaces at one depth.
+function playingSurface(parent, p, bases) {
+  const shape = new T.Shape([
+    new T.Vector2(-100, -30),
+    new T.Vector2(-100, 170),
+    new T.Vector2(100, 170),
+    new T.Vector2(100, -30),
+  ])
+  const grain = surfaceDetail()
+  function patch(x, y, radius, map) {
+    const circle = new T.CircleGeometry(radius, 64).translate(x, y, 0)
+    const vertices = circle.getAttribute('position')
+    const rim = []
+    // Skip the centre and the repeated first point.
+    for (let i = 1; i < vertices.count - 1; i++)
+      rim.push(new T.Vector2(vertices.getX(i), vertices.getY(i)))
+    shape.holes.push(new T.Path(rim))
+    const disk = mesh(parent, circle, 'white', 0, 0, -0.01)
+    disk.receiveShadow = true
+    disk.material.map = map
+    const detail = grain.clone()
+    const repeats = grain.repeat.x / 200
+    detail.offset.set((100 + x - radius) * repeats, (30 + y - radius) * repeats)
+    detail.repeat.setScalar(2 * radius * repeats)
+    disk.material.aoMap = detail
+  }
+  patch(0, 0.216, p.homeRadius, dirtMap('home', p.homeRadius))
+  patch(0, p.mound, p.moundRadius, dirtMap('mound', p.moundRadius, p.rubber - p.mound))
+  const scuffs = dirtMap('base', p.cut)
+  for (const [x, y] of bases) patch(x, y, p.cut, scuffs)
+  const ground = mesh(parent, new T.ShapeGeometry(shape), 'white', 0, 0, -0.01)
+  // ShapeGeometry emits world coordinates. The 200 m turf map starts
+  // 100 m left and 30 m behind the plate.
+  const uv = ground.geometry.getAttribute('uv')
+  for (let i = 0; i < uv.count; i++) uv.setXY(i, (uv.getX(i) + 100) / 200, (uv.getY(i) + 30) / 200)
+  ground.receiveShadow = true
+  ground.material.map = turf(p)
+  ground.material.aoMap = grain
+}
+
+// Keep the top at the 9 cm height used by fitToBase. The lower lip
+// picks up the colour of the dirt, the top receives the runner's shadow.
+export function baseGeometry() {
+  const bag = new RoundedBoxGeometry(0.46, 0.46, 0.09, 2, 0.026)
+  const vertices = bag.getAttribute('position')
+  const colors = []
+  const top = new T.Color('#e4dece')
+  const edge = new T.Color('#ac8f72')
+  for (let i = 0; i < vertices.count; i++) {
+    const u = T.MathUtils.smoothstep(vertices.getZ(i), -0.045, 0.025)
+    colors.push(...edge.clone().lerp(top, u).toArray())
+  }
+  bag.setAttribute('color', new T.Float32BufferAttribute(colors, 3))
+  return bag
+}
+
 // Small-scale surface detail gives a planted shoe something to register
 // against, including when the camera is tracking the runner.
 function surfaceDetail() {
@@ -196,7 +264,7 @@ function surfaceDetail() {
     const x = i % n,
       y = Math.floor(i / n)
     const rake = Math.cos((2 * Math.PI * (y * 17 + x * 3)) / n)
-    const value = Math.min(255, 174 + 78 * noise() + 21 * noise() + 10 * rake)
+    const value = Math.min(255, 91 + 135 * noise() + 64 * noise() + 12 * rake)
     pixels.set([value, value, value, 255], i * 4)
   }
   const texture = new T.DataTexture(pixels, n, n)
