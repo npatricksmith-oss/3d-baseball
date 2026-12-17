@@ -5770,6 +5770,38 @@ void ABbDirector::PoseFigure(int32 Slot, const BbActor& A, const BbFrame& Frame,
 					const float Grasp = In.bCatch && In.bHolds ? FMath::SmoothStep(0.73f, 1.03f, Phase) : 1.f;
 					Curl = Grasp * (In.bThrow ? 1.f - FMath::SmoothStep(-0.008f, 0.045f, In.ThrowT) : 1.f);
 				}
+				// "I've got first." The pickup starts the lift. Once the ball is in the
+				// bare hand, carry the empty mitt up and turn its pocket to the pitcher.
+				// Pose only the arm, on the play clock, so a seek needs no reset.
+				if (!bReset && St.Motion == 4 && In.bHolds && !In.bThrow && !In.bBag
+					&& A.agent == Current.FirstBaseCaller && Current.FirstBaseCallS >= 0.f)
+				{
+					const float Age = PlayTime - Current.FirstBaseCallS;
+					const float Free = In.bCatch ? FMath::SmoothStep(1.05f, 1.75f, Phase) : 1.f;
+					const double Up = Free * FMath::SmoothStep(0.f, 0.55f, Age) * (1.f - FMath::SmoothStep(0.80f, 1.08f, Age));
+					if (bStagingLog && Age >= 0.f && Age <= 1.15f)
+					{
+						UE_LOG(LogBb, Display, TEXT("BB_FIRST_BASE_CALL play=%u agent=0x%03x marker=%.3f t=%.3f up=%.3f"),
+							Current.Info.play_index, A.agent, Current.FirstBaseCallS, PlayTime, Up);
+					}
+					if (Up > 0.)
+					{
+						FVector Target = ToUE(0., Sim->Park().rubber_m, 0.);
+						for (uint32 I = 0; I < Frame.n_actors; ++I)
+						{
+							if ((Frame.actors[I].agent & 0xff) == 0x81)
+							{
+								Target = ToUE(Frame.actors[I].pos);
+								break;
+							}
+						}
+						const FVector Toward = Own.InverseTransformPosition(Target).GetSafeNormal2D();
+						S.Wrist[0] = FMath::Lerp(S.Wrist[0], FVector(22 * Toward.X, 24 + 10 * Toward.Y, 39), Up);
+						S.Elbow[0] = FMath::Lerp(S.Elbow[0], FVector(1, 0.25, -0.6), Up);
+						S.Fingers[0] = FMath::Lerp(S.Fingers[0], FVector::UpVector, Up);
+						Reach.Palm = FMath::Lerp(Reach.Palm, Toward, Up);
+					}
+				}
 			}
 			if (Curl > 0.f)
 			{
