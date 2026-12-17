@@ -7696,14 +7696,24 @@ impl<'a> Sim<'a> {
     /// a play. Otherwise cut it. Once secured, the normal holder decision
     /// checks every visible runner afresh, including a trailer taking a base.
     fn should_cut(&self, i: usize, ball: Vec3, v: Vec3) -> bool {
-        let Role::Relay(base) = self.f[i].role else { return false };
-        let to = base_pos(base) - ball;
-        let speed = m::hypot(v.x, v.y).max(1e-9);
-        let wide = (to.x * v.y - to.y * v.x).abs() / speed;
-        if wide > RECEIVE_REACH {
+        let Ball::Thrown { projected_landing, .. } = &self.ball else { return false };
+        // Second and home can both be on the line from centre. Of the bags
+        // beyond the cutoff, favour the one nearest the projected first hop.
+        let line = Vec3::new(v.x, v.y, 0.0).normalized();
+        let miss = |b| {
+            let d = base_pos(b) - *projected_landing;
+            m::hypot(d.x, d.y)
+        };
+        let Some(base) = (1..=4).filter(|&b| {
+            let d = base_pos(b) - ball;
+            d.dot(line) > 0.0 && (d.x * line.y - d.y * line.x).abs() < CUT_LINE_M
+        }).min_by(|&a, &b| miss(a).total_cmp(&miss(b))) else { return true };
+        let bag = base_pos(base);
+        let Some((at, when)) = self.project_reception(ball, v, bag, THROW_READ_S, RECEIVE_REACH) else { return true };
+        if m::hypot(at.x - bag.x, at.y - bag.y) > RECEIVE_REACH {
             return true;
         }
-        let flight = m::hypot(to.x, to.y) / speed;
+        let flight = when - self.t;
         !self.r.iter().enumerate().any(|(k, r)| {
             if r.out || r.scored || r.overrun != OverrunPhase::None || visible_target(r, self.f[i].a.throw_choice) != Some(base) {
                 return false;
@@ -9644,6 +9654,38 @@ impl<'a> Sim<'a> {
         self.ball = Ball::Thrown { path, projected_landing, aim, catch_at: aim, read_at: aim, read_t: f64::INFINITY, read_err, next_read, to_base, receiver, relay };
     }
 
+    /// Closest catchable spot and time from the observed ball motion. Follow the
+    /// bounce and roll if the airborne throw falls outside the step-in distance.
+    fn project_reception(&self, pe: Vec3, ve: Vec3, aim: Vec3, horizon: f64, step_in: f64) -> Option<(Vec3, f64)> {
+        // He assumes a throw's typical backspin.
+        let w = Vec3::new(ve.x, ve.y, 0.0).normalized().cross(Vec3::Z) * bb_math::units::rpm_to_radps(THROW_SPIN_RPM);
+        let r = Vec3::new(pe.x, pe.y, pe.z.max(self.inp.env.ball.radius));
+        let pred = fly_throw(self.inp.env, BallState { r, v: ve, w }, self.t, horizon);
+        let near = |q: &Vec3| m::hypot(q.x - aim.x, q.y - aim.y);
+        let mut spots: Vec<(Vec3, f64)> = pred.knots.iter().filter(|k| k.s.r.z >= THROW_SCOOP_Z && k.s.r.z <= CATCH_MAX_Z).map(|k| (k.s.r, k.t)).collect();
+        let in_air = spots.iter().map(|q| near(&q.0)).fold(f64::INFINITY, f64::min);
+        // A throw to a base he reads coming down well short of him skips on: he takes it on
+        // the hop or rolling where that is nearest his spot (agent-models §5.5: the low throw
+        // through a cutoff man is meant to arrive on a hop), not where it last was at scoop
+        // height. Within a step or two he steps in and takes it in the air; a relay man, out
+        // in the open, always goes to take it in the air.
+        if in_air > step_in && pred.stop == Some(0) && pred.last().t < self.t + horizon {
+            let land = pred.last();
+            let on = batted_path_dt(self.inp.env, self.inp.field, land.s, land.t, THROW_HOP_DT, |_, _| (0.0, 0.0));
+            let mut t = land.t;
+            while t <= on.t_end().min(self.t + horizon) {
+                let (q, _) = on.at(t);
+                if q.z <= CATCH_MAX_Z {
+                    spots.push((q, t));
+                }
+                t += THROW_HOP_DT;
+            }
+        }
+        spots
+            .into_iter()
+            .min_by(|a, b| near(&a.0).total_cmp(&near(&b.0)))
+    }
+
     /// The receiver's read of a throw in the air (agent-models §5.5 receiving): a noisy
     /// estimate of where the ball is and how it is moving now (the batted-ball read model:
     /// error grows with distance and shrinks with viewing time), flown on with his own throw
@@ -9663,36 +9705,11 @@ impl<'a> Sim<'a> {
         let pe = p + los * (err[0] * sp * DEPTH_STRETCH) + lat * (err[1] * sp) + Vec3::new(0.0, 0.0, err[1] * sp * 0.5);
         let sv = fd.a.read_vel_frac * v.norm() * shrink;
         let ve = v + los * (err[2] * sv * DEPTH_STRETCH * 0.5) + lat * (err[3] * sv) + Vec3::new(0.0, 0.0, err[3] * sv * 0.5);
-        // He assumes a throw's typical backspin.
-        let w = Vec3::new(ve.x, ve.y, 0.0).normalized().cross(Vec3::Z) * bb_math::units::rpm_to_radps(THROW_SPIN_RPM);
-        let r = Vec3::new(pe.x, pe.y, pe.z.max(self.inp.env.ball.radius));
         // Flown until a second past the spot he was thrown to (he cares about nothing later).
         let vh = m::hypot(ve.x, ve.y).max(5.0);
-        let horizon = m::hypot(aim.x - r.x, aim.y - r.y) / vh + 1.0;
-        let pred = fly_throw(self.inp.env, BallState { r, v: ve, w }, self.t, horizon);
-        let near = |q: &Vec3| m::hypot(q.x - aim.x, q.y - aim.y);
-        let mut spots: Vec<(Vec3, f64)> = pred.knots.iter().filter(|k| k.s.r.z >= THROW_SCOOP_Z && k.s.r.z <= CATCH_MAX_Z).map(|k| (k.s.r, k.t)).collect();
-        let in_air = spots.iter().map(|q| near(&q.0)).fold(f64::INFINITY, f64::min);
-        // A throw to a base he reads coming down well short of him skips on: he takes it on
-        // the hop or rolling where that is nearest his spot (agent-models §5.5: the low throw
-        // through a cutoff man is meant to arrive on a hop), not where it last was at scoop
-        // height. Within a step or two he steps in and takes it in the air; a relay man, out
-        // in the open, always goes to take it in the air.
-        if !relay && in_air > STEP_IN_M && pred.stop == Some(0) && pred.last().t < self.t + horizon {
-            let land = pred.last();
-            let on = batted_path_dt(self.inp.env, self.inp.field, land.s, land.t, THROW_HOP_DT, |_, _| (0.0, 0.0));
-            let mut t = land.t;
-            while t <= on.t_end().min(self.t + horizon) {
-                let (q, _) = on.at(t);
-                if q.z <= CATCH_MAX_Z {
-                    spots.push((q, t));
-                }
-                t += THROW_HOP_DT;
-            }
-        }
-        let (raw, raw_t) = spots
-            .into_iter()
-            .min_by(|a, b| near(&a.0).total_cmp(&near(&b.0)))
+        let horizon = m::hypot(aim.x - pe.x, aim.y - pe.y) / vh + 1.0;
+        let step_in = if relay { f64::INFINITY } else { STEP_IN_M };
+        let (raw, raw_t) = self.project_reception(pe, ve, aim, horizon, step_in)
             .unwrap_or((aim, self.t + horizon - 1.0));
         // He knows throws mostly come where they are aimed, so he weighs his read against
         // that: a throw typically misses its spot by `THROW_MISS_FRAC` of its length; his

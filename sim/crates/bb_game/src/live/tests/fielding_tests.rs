@@ -280,3 +280,112 @@ fn a_clear_direct_advantage_beats_the_deep_relay() {
     assert_eq!(race.relay, Some(man));
     assert!(race.direct + RACE_SIGMA_S < race.via && !race.through);
 }
+
+#[test]
+fn cutoff_observes_a_throw_to_second_on_the_line_home() {
+    let fx = fixture(&[(7, 3)]);
+    let inp = input(
+        &fx,
+        vec![
+            d24_batter(&fx),
+            RunnerIn {
+                id: 7,
+                base: 3,
+                speed: 8.2,
+                tau_s: 0.76,
+            },
+        ],
+    );
+    let mut st = fx.st.clone();
+    let mut sim = new_sim(&inp, &mut st);
+    let cut = 5;
+    sim.f[cut].role = Role::Relay(4);
+    sim.f[cut].pos = Vec3::new(0.0, 45.0, 0.0);
+    for r in &mut sim.r {
+        if r.start == 0 {
+            (r.s, r.goal, r.v) = (BASE_L + 5.0, 2, 7.0);
+        } else {
+            (r.s, r.goal, r.v) = (3.0 * BASE_L, 3, 0.0);
+        }
+    }
+    let from = Vec3::new(0.0, 90.0, THROW_RELEASE_Z);
+    let d = from.y - base_pos(2).y;
+    let el = solve_throw(&fx.env, THROW_RELEASE_Z, THROW_CATCH_Z, d, 37.0)
+        .unwrap()
+        .elev;
+    let s0 = throw_state(from, Vec3::new(0.0, -1.0, 0.0), 37.0, el);
+    sim.launch_throw(s0, base_pos(2), 2, 3, false);
+    while sim.t < THROW_READ_S && sim.ball_at(sim.t).0.y > 45.0 {
+        sim.t += DT;
+    }
+    let (p, v) = sim.ball_at(sim.t);
+    assert!(sim.in_cut_lane(cut) && p.z <= CATCH_MAX_Z);
+    assert!(!sim.should_cut(cut, p, v));
+}
+
+#[test]
+fn cutoff_observes_the_hop_that_makes_a_throw_late() {
+    let fx = fixture(&[(7, 3)]);
+    let inp = input(
+        &fx,
+        vec![
+            d24_batter(&fx),
+            RunnerIn {
+                id: 7,
+                base: 3,
+                speed: 8.2,
+                tau_s: 0.76,
+            },
+        ],
+    );
+    let mut st = fx.st.clone();
+    let mut sim = new_sim(&inp, &mut st);
+    let cut = 2;
+    sim.f[cut].role = Role::Relay(4);
+    sim.f[cut].pos = Vec3::new(0.0, 30.0, 0.0);
+    let from = Vec3::new(0.0, 88.0, THROW_RELEASE_Z);
+    let el = cut_elev(
+        &fx.env,
+        THROW_RELEASE_Z,
+        THROW_CATCH_Z,
+        CUT_HEIGHT_M,
+        88.0,
+        58.0,
+        37.0,
+    )
+    .unwrap();
+    let s0 = throw_state(from, Vec3::new(0.0, -1.0, 0.0), 37.0, el);
+    sim.launch_throw(s0, base_pos(4), 4, 1, false);
+    while sim.t < THROW_READ_S && sim.ball_at(sim.t).0.y > 30.0 {
+        sim.t += DT;
+    }
+    let (p, v) = sim.ball_at(sim.t);
+    assert!(sim.in_cut_lane(cut) && p.z <= CATCH_MAX_Z);
+    let constant = p.y / -v.y;
+    let actual = bb_physics::throw::cut_throw_time(
+        &fx.env,
+        &fx.field,
+        THROW_RELEASE_Z,
+        THROW_CATCH_Z,
+        CUT_HEIGHT_M,
+        88.0,
+        58.0,
+        37.0,
+    ) - sim.t;
+    let r = sim.r.iter_mut().find(|r| r.start == 3).unwrap();
+    (r.s, r.goal, r.v) = (4.0 * BASE_L - 13.0, 4, 8.0);
+    let eta = runner_eta_to(r.s, 4, r.v);
+    let tag = sim.f[cut].a.tag_apply_s + tag_extra_at(4);
+    assert!(
+        constant < eta
+            && constant + tag <= eta + RACE_SIGMA_S
+            && eta < actual
+            && actual.is_finite(),
+        "constant {constant}, tag {tag}, runner {eta}, actual {actual}"
+    );
+    assert!(sim.should_cut(cut, p, v));
+
+    // The same throw still reaches home in time for a runner farther back.
+    sim.r.iter_mut().find(|r| r.start == 3).unwrap().s = 4.0 * BASE_L - 22.0;
+    assert!(!sim.should_cut(cut, p, v));
+}
