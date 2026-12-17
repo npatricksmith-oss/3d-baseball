@@ -37,3 +37,7 @@ Flat river plain, no hills. Delaware River to the right; low Camden across it. T
 Brick and old-city feel; hot humid summers, cold springs; open air. Fences with odd corner (rowhouse streets). Name: Liberty Row Park (fictional). Colours: wall #2a3d6b, seats #8a1f2d, accent #d9b24c.
 
 Checked 2026-12-17: geometry audited, sources read.
+
+## As built
+
+Spread the overlapping Liberty Place and Comcast towers. The City Hall clock and finial stand between the tower group and the Ben Franklin Bridge, moved in to +25°. Moved City Hall closer and widened the visible river below the bridge.

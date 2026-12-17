@@ -36,3 +36,7 @@ Flat basin (Salt River Valley, "Valley of the Sun") in the Sonoran Desert with d
 Extreme heat: a closed or retractable roof with cooling is sensible (tan-white roof). Elevation is only about 1,100 ft, so the air is not thin; the dry heat makes the ball carry a bit and lowers drag in summer, so the park factor leans toward hitters, with deep alleys and big fences that make triples. Park name suggestion: Saguaro Yard. Colours: wall #6f2d1f (adobe red), seats #c97b32 (copper-orange), accent #efe0b8 (sand).
 
 Checked 2026-12-17: geometry audited, sources read.
+
+## As built
+
+Compressed the desert panorama to fit the frame, with a pointed Piestewa and a two-part Camelback profile on the right. Separated the overlapping Midtown boxes. The White Tanks sit farther back to leave Camelback dominant, with palms left of centre.

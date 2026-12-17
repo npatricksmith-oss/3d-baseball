@@ -37,3 +37,7 @@ The city is flat; the horizon is a low even band of about 27-40 m blocks because
 Open-sided park near the river; humid summers favour carry in warm evening air, wind is light. Short-ish power alleys, medium walls (~2.5 m), generous foul territory, no dome. Name suggestion: Marshals Landing Park (Capitol Reach Field also fine). Colours: wall #1f3a5f (navy), seats #b3262d (red), accent #f2f0e6 (cream).
 
 Checked 2026-12-17: geometry audited, sources read.
+
+## As built
+
+Added the Anacostia and Potomac slivers described in the notes. The obelisk and ribbed Capitol dome move closer for contrast against the clouds and stand on opposite sides of centre with the wings directly under the dome, left of the scoreboard.

@@ -35,3 +35,7 @@ Low skyline on a flat shore, no mountains. Water (the Patapsco's Northwest Harbo
 Brick warehouse feel on the old marine terminal land, a brick warehouse behind right field. Hot humid summers, breeze off the harbour. Short porch in right. Name: Patapsco Yard. Colours: wall #3a2c2a, seats #f26b21, accent #111111.
 
 Checked 2026-12-17: geometry audited, sources read.
+
+## As built
+
+Moved the brick refinery left, added a chimney and separated the clock tower, stepped crown and five-sided World Trade Center. The refinery has no commercial lettering. The clock tower moves forward and has a darker face to stand out above the refinery.

@@ -39,3 +39,7 @@ Steep wooded hills ring the rivers: Mt Washington stands roughly 130 m above the
 Short, asymmetrical fields common here: right-field wall high (e.g. 6 m) near the river, left side deeper; ordinary park factor, slightly cold. Cloudy and damp, season spans spring to fall. Brick and steel look. Name suggestion: Three Rivers Yard. Colours: wall #2c2c2c (charcoal), seats #f0b400 (gold), accent #8a1c1c (rust).
 
 Checked 2026-12-17: geometry audited, sources read.
+
+## As built
+
+Added the missing Allegheny and Ohio bands. Compressed the three gold spans toward the left, with the tallest dark tower on the left and PPG's glass pinnacles to its right. Brought the Point and fountain into frame.

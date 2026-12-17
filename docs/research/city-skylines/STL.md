@@ -38,3 +38,7 @@ Flat river plain; bluffs low. The wide Mississippi is on the right (bearing +15 
 Hot, humid summers; brick design with arches. Slightly short power alleys, medium walls (~2.4 m), generous foul territory, open at the river end. Name suggestion: Gateway Brickyard Park. Colours: wall #8a2a1c (brick red), seats #12315b (navy), accent #c9c9c9 (steel silver).
 
 Checked 2026-12-17: geometry audited, sources read.
+
+## As built
+
+Brought the Arch forward and gave it tapered legs and a silver edge. The zero-width Mississippi gets a sandy water band on the right. The Eads crossing has three arches.

@@ -35,3 +35,7 @@ Flat sandy coastal plain, no hills. Water (Hillsborough Bay and the Seddon/Garri
 Hot humid weather with afternoon rain; a fixed roof or retractable roof helps, sea breeze. Low outfield walls, no snow. Name: Garrison Channel Park. Colours: wall #00505c, seats #ff8a3d, accent #ffd24a.
 
 Checked 2026-12-17: geometry audited, sources read.
+
+## As built
+
+Separated the three towers listed at −3°. Plant Hall has a row of little spires, and the cylinder stands clear of the stepped roofs. Added palms beside Plant Hall. Brought Plant Hall and Rivergate forward so both show above the roofs.

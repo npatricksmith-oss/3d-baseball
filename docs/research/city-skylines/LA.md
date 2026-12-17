@@ -36,3 +36,7 @@ Hills to the north-west (Hollywood Hills / Santa Monica Mountains, Mt Lee about 
 Warm, dry, sun-drenched, open air with a big pavilion and palm-lined concourse; sunsets glow behind the right-field wall. Park factors: marine layer at night makes it a bit of a pitcher's park; big foul territory. Park name suggestion: Bunker Rim Park. Colours: wall #2b4a7a (blue), seats #f2b134 (sunset orange-gold), accent #fffaf0 (white).
 
 Checked 2026-12-17: geometry audited, sources read.
+
+## As built
+
+Pulled the dry hills in from +88°, pushed Palos Verdes back to 8 km and added low blocks below the glass towers. The sail and mast stand clear of the rounded crown next door. The silver stepped cylinder has a flat rim, with palms to the right of the cluster.

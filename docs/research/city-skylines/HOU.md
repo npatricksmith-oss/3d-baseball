@@ -36,3 +36,7 @@ Absolutely flat; no hills. Skyline rises out of the plain. Buffalo Bayou to the 
 Hot, very humid; retractable roof is sensible; a train in left field is a famous park idea but make it fictional. Short left porch, deep centre. Name: Gusher Park. Colours: wall #14304f, seats #e07a20, accent #f2e8cf.
 
 Checked 2026-12-17: geometry audited, sources read.
+
+## As built
+
+Opened gaps around the Chase and Wells Fargo towers to show the different footprints. Gave Heritage Plaza terraces and brought the Astrodome in at far left. TC Energy has three staggered gables.

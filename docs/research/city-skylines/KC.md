@@ -37,3 +37,7 @@ Gently rolling; downtown is on a bluff south of the Missouri River (bearing +5 t
 Large fountains beyond the right-centre wall; hot humid summers, tall deep fence; wind; open-air, no roof. Name: Stockyard Park. Colours: wall #0e2a5c, seats #6f9fd8, accent #e8e4d6.
 
 Checked 2026-12-17: geometry audited, sources read.
+
+## As built
+
+Bartle Hall gets four sculpted pylons across a single hall. Spread the downtown towers to the right of them and brought the memorial and station into the left edge.

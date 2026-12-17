@@ -40,3 +40,7 @@ Dead flat. Lake Michigan: water band from bearing -90 to -30 starting right besi
 Brisk wind off the lake in spring and fall (a steady wind that can blow in or out); cold weather, brick wall with a high ring. Medium dimensions, moderate foul territory, no roof. Name suggestion: Lakeshore Harbor Park. Colours: wall #1b2a4a (navy), seats #3b8ed0 (lake blue), accent #e8eef4 (white).
 
 Checked 2026-12-17: geometry audited, sources read.
+
+## As built
+
+The central stepped tower uses the same 423 m tip height as CHS, including the spire. The zero-width lake now fills the left edge beside the wheel. Pulled the nearest tower back enough to see both antennas. The braced Hancock dominates the left and Willis steps up on the right.

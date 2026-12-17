@@ -36,3 +36,7 @@ Flat. The Detroit River runs west-east on the left (south) side of the view, abo
 Industrial feel, brick and steel; heavy steel backdrop; cool April nights; open air. Odd right-field corner pushed in by a street. Name: Ironworks Field. Colours: wall #2a3f5f, seats #b8601c, accent #d9d4c7.
 
 Checked 2026-12-17: geometry audited, sources read.
+
+## As built
+
+The RenCen group uses four smaller cylinders flanking the hotel. Compressed the river end of the scene to keep the Ambassador Bridge and Windsor on the left. Spread the cylinders to show both pairs and gave the four satellites lighter rims.

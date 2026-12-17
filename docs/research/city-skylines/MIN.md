@@ -36,3 +36,7 @@ Flat; downtown is on the river's west bank. The Mississippi lies to the left (be
 Retractable roof or closed dome is sensible for cold springs; if open, cold air, short wind. Name: Northgate Dome. Colours: wall #1d3f63, seats #3a7d5e, accent #d3dce3. Artificial turf feel.
 
 Checked 2026-12-17: geometry audited, sources read.
+
+## As built
+
+Moved the overlapping crowns apart, gave Capella a projecting rim and paired the 21-arch crossing with a group of grain silos. Added a low warehouse row at the foot of downtown.
