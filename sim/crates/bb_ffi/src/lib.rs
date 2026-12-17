@@ -5,6 +5,7 @@
 #![allow(unsafe_code)]
 
 mod league;
+mod league_stats;
 pub use league::*;
 
 use bb_game::game::Game;

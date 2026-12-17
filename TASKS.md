@@ -195,7 +195,7 @@ Check the code again before starting one.
 - [ ] B1. Leagues, divisions, teams with rosters [W5]. M7. (Two invented clubs exist for the look only.) Use roster height and build for the client figures when ratings arrive (Q18).
 - [ ] B2. Lineups by pitcher hand (a manager lever, M6).
 - [ ] B3. Game settings screen, with team selection [W6].
-- [~] B4. Player and team statistics [W11]: box score and batting lines exist; no statistics screens.
+- [~] B4. Player and team statistics [W11]: box score and batting lines exist; the Unreal league screens show the stats engine's OPS+, ERA+, WAR and splits (2026-12-16, [README](docs/media/league-screens/README.md)). Still missing: a screen in the play flow, not just the read-only league view.
 - [ ] B5. "Fielder's choice" is used too freely (`classify_bip` in `sim/crates/bb_game/src/game.rs`, after OBR 9.05). Audit a few hundred such plays, fix with the errors work, and make the text say what happened.
 - [ ] C1. Better crowds: today's sits still. C2. Player development and aging [W7], M7; [research](docs/research/franchise-and-player-development.md). C3. Post-game highlights (disk retention of timelines, D9).
 

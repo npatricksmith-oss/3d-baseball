@@ -14,6 +14,7 @@ public:
 	TSharedPtr<FJsonObject> Command(const FString& Request);
 	bool StartPlayback(class FBbSim& Sim);
 	TSharedPtr<FJsonObject> Box(uint32 Id);
+	TSharedPtr<FJsonObject> PlayerStats(uint32 Id);
 
 private:
 	FString Lib;
@@ -21,6 +22,7 @@ private:
 	void* Library = nullptr;
 	BbLeague* Handle = nullptr;
 	decltype(&bb_league_box) ReadBox = nullptr;
+	decltype(&bb_league_player) ReadPlayer = nullptr;
 	decltype(&bb_blob_free) Free = nullptr;
 	decltype(&bb_league_close) Close = nullptr;
 	TSharedPtr<FJsonObject> Decode(uint8* Bytes, size_t Size);

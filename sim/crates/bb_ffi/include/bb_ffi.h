@@ -18,7 +18,7 @@ uint32_t bb_abi_version(void);
 
 /* B9 read-only snapshot. Call off the UI thread. Path is NUL-terminated UTF-8;
  * viewer is the zero-based scouting club and stays fixed while browsing.
- * Both queries return UTF-8 JSON (schema 1, no trailing NUL), including on
+ * All queries return UTF-8 JSON (schema 1, no trailing NUL), including on
  * failure {"error":...}. Release each result with bb_blob_free. Bad pointers
  * (NULL arguments) give NULL/0 and no blob. Serialize calls on each handle. */
 typedef struct BbLeague BbLeague;
@@ -33,6 +33,9 @@ int32_t bb_league_command(BbLeague *league, const char *command, uint8_t **out_b
 BbGame *bb_league_take_game(BbLeague *league);
 /* 1 on success, 0 on failure. game_id is a completed game from the schedule. */
 int32_t bb_league_box(BbLeague *league, uint32_t game_id, uint8_t **out_blob, size_t *out_len);
+/* 1 on success, 0 on failure. One player's statistics page (his seasons, career and the
+ * splits of this season) from the stats engine. player_id is a league player id. */
+int32_t bb_league_player(BbLeague *league, uint32_t player_id, uint8_t **out_blob, size_t *out_len);
 /* Release a successful open once, after all queries finish. NULL is harmless. */
 void bb_league_close(BbLeague *league);
 

@@ -552,7 +552,7 @@ Text and CLI first. Every rule is proven from the command line. Unreal screens f
 
 **CLI:** `sim-cli league` with subcommands such as `new`, `open`, `next`, `sim --to`, `roster`, `trade`, `shop`, `draft`, `fa`, `save`, `verify`, `export`.
 
-**Screens, in the order they are needed:** Hub (date, record, cap room, today's opponent and starters, Play and Sim buttons, alerts); roster and lineup; standings; stats and leaderboards, including physical ones; player card (grades, ranges, contract, traits); schedule; farm; contracts and cap; trade (verdict, What would it take, Shop Player); draft board; re-sign and free agency; news filtered to your club, division, league; history and Hall of Fame; settings (auto switches, fog, save, save as).
+**Screens, in the order they are needed:** Hub (date, record, cap room, today's opponent and starters, Play and Sim buttons, alerts); roster and lineup; standings; [stats](media/league-screens/README.md#what-the-stats-screens-show) (batting, pitching, fielding, advanced batting and pitching, clubs) and leaderboards, including physical ones; player card (ratings, contract, traits, seasons, career totals and splits); schedule; farm; contracts and cap; trade (verdict, What would it take, Shop Player); draft board; re-sign and free agency; news filtered to your club, division, league; history and Hall of Fame; settings (auto switches, fog, save, save as).
 
 With 780 big-leaguers nobody learns names, so the screens do the remembering: ranked shortlists, filters, Shop Player, news limited to your club.
 
@@ -805,7 +805,7 @@ Not built in B8: a `transaction` list on the history page (only trades are kept;
 
 - Run `client/league.sh` for a sample or pass `-BbLeague` and `-BbScreen` to the client. The Hub shows the next league day, starters, record, cap room and recent finals. Completed games open a log-derived box score.
 - Browse the active 26, lineup, rotation, farm, standings, season stats, leaders, player reports, schedule, contracts, free agents, awards, champions, records, Hall of Fame and club or league news. The viewer's club stays fixed for scouting. The client displays measured grades and scouting ranges, even for a fog-off research save.
-- The C++ UMG widget loads a version 1 JSON snapshot through `bb_ffi` on a worker. The reader holds a read-only transaction for later box scores. The read-only loader skips repairs to the stats cache added in PR #28. Current lines still come from the game logs. The tables accept additional columns and splits when the bridge exposes them.
+- The C++ UMG widget loads a version 1 JSON snapshot through `bb_ffi` on a worker. The reader holds a read-only transaction for later box scores. The read-only loader skips repairs to the stats cache added in PR #28. Current lines still come from the game logs. The snapshot includes advanced player and club lines for the regular season, farm and playoffs. A separate request loads player seasons, career totals and current big-league splits. A spectator reads checked past seasons or rebuilds them in memory.
 - Checked with seed 4, ten clubs, 24 games per club, through day 8 of season 2. The save verifies with 336 games. Boston is 3–5 with $6.00M free. The 21 screenshots include the previous season's awards.
 - Still open are Play and Sim, editing lineups and rosters, trades, the draft board, re-signing and signing players, division news, settings and saving. The schedule includes completed playoff games and the next games in open series. Later rounds depend on who advances.
 

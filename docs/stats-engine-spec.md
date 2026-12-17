@@ -258,7 +258,7 @@ An 8-club league, one season of 24 games and 12 days of the next (296 games with
 
 ## 7. Viewers and queries
 
-Text and CLI first (league-spec L18). Each viewer prints what one query returns. The Unreal screens (league-spec B9) ask the same queries through `bb_ffi` (league-spec §9.12: a FlatBuffers view for each; not built).
+Text and CLI first (league-spec L18). Each viewer prints what one query returns. The [Unreal league screens](media/league-screens/README.md#what-the-stats-screens-show) use versioned JSON through `bb_ffi`. Stats shows advanced batting, pitching and club totals from the snapshot. The Seasons and Splits tabs share a `bb_league_player` request for the player’s season lines, career totals by level and current regular-season splits.
 
 | Screen | Query (`bb_league::statbook`, `statstore`) | Command |
 | :--- | :--- | :--- |
@@ -435,7 +435,7 @@ Not a bug, in part: Neon's note that FIP "does not subtract intentional walks" i
 7. **Catcher defense:** stolen-base runs from the counters that exist; framing does not apply (the umpire is exact, D11).
 8. **Physical leaderboards** (league-spec B1 left): exit speed and fastball speed are in; sprint speed, arm strength and pitch movement need more of the log read.
 9. **A player's game log** (his line in each game) and streaks: stored per game, or read from logs on demand.
-10. **`bb_ffi` views** for the Unreal screens (B9) and CSV export (league-spec §9.10).
+10. **CSV export** (league-spec §9.10).
 11. **The O1 refit** of the Value weights from these run values (8.4).
 12. **A retired player's age** on his page: `Alumnus` keeps name, role and last season; a birth year there is a change to a sealed table.
 13. **Two more tests** (from the reviews of 2026-12-15): a player traded in mid-season who plays for both clubs, through a real save and `verify` (today: books made by hand); and a fixed-seed record of several offseasons (rosters, payrolls) so a later change to how statistics feed decisions shows up as a difference.
