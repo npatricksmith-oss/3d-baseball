@@ -16,6 +16,7 @@ import {
 import { profile } from './profiles.js'
 import { armDrive, gait } from './gait.js'
 import { coveringStance, receivingStance } from './footwork.js'
+import { pickupSteps } from './field-steps.js'
 import { delivery } from './delivery.js'
 import { fieldingEvents } from './events.js'
 
@@ -119,8 +120,14 @@ function throwPath(release, releasePoint, aim, flip, outfield) {
 }
 
 export function playerPose(play, actor, t, contact, events, base) {
-  const role = actor.fielding ? actor.id & 127 : 0
   const event = eventFor(actor, events, t)
+  const steps = pickupSteps(event, t, (at) => poseFor(play, actor, at, contact, event, base, null))
+  return poseFor(play, actor, t, contact, event, base, steps)
+}
+
+function poseFor(play, actor, t, contact, event, base, steps) {
+  const role = actor.fielding ? actor.id & 127 : 0
+
   const split = receivingStance(event)
   const cover =
     split ??
@@ -160,8 +167,7 @@ export function playerPose(play, actor, t, contact, events, base) {
     ? headingFor(actor, root, t, event, incoming, outgoing, cover, square)
     : run.heading - (Math.PI / 2) * shuffle
   const facing = (base, x, y, z) => point(base, heading, x, y, z)
-  const feet = [-1, 1].map(run.foot)
-  const beat = feet[1].stride * pace
+  const beat = -run.swing * pace
   // On a long stretch, stride and lean from the bag with the back foot planted.
   const stretch = reach * ease(event?.stretchDistance ?? 0, 1.1, 2.1)
   // A force needs a planted foot even when the catch needs no stretch.
@@ -334,6 +340,10 @@ export function playerPose(play, actor, t, contact, events, base) {
     const excess = Math.max(0, span.length() - 1.01 * style.stature)
     pelvis.addScaledVector(span.normalize(), -excess * plant)
   }
+  // Footprints sample the same hips as the rendered pose. Stop here
+  // when laying out supports, before solving the legs and arms.
+  if (steps === null) return { pelvis, hips, heading, throwingSide, speed, low, outfield }
+  const feet = [-1, 1].map(run.foot)
   const sight = ball.clone().sub(neck)
   // A ball passing directly behind the player should not snap the neck
   // between its left and right limits, nor should a held ball aim at his feet.
@@ -372,8 +382,9 @@ export function playerPose(play, actor, t, contact, events, base) {
         : facing(root, side * width, 0.06 * catcher, 0.092)
     ankle.lerp(step.ankle, running)
     if (approach > 0 && approach < 1) ankle.z += 0.075 * Math.sin(Math.PI * approach)
-    if (receiveBack && !event.bag) ankle.addScaledVector(forward(heading), -0.69 * receiveBack)
-    if (low) {
+    if (!steps && receiveBack && !event.bag)
+      ankle.addScaledVector(forward(heading), -0.69 * receiveBack)
+    if (!steps && low) {
       const at = event.at + (glove ? 0.032 : -0.043)
       const plant = poseAt(actor.track, at).position
       const spread = point(
@@ -400,7 +411,7 @@ export function playerPose(play, actor, t, contact, events, base) {
       ankle.lerp(facing(event.bag ?? root, side * 0.115, stepOut, 0.092), reach)
     }
     if (slide) ankle.lerp(facing(root, side * 0.366, glove ? 0.56 : -0.69, 0.092), slide)
-    if (throwMove && !pivot) {
+    if (throwMove && !pivot && !steps) {
       const stride = ease(release, -0.305, -0.097)
       const kick = ease(release, -0.036, 0.182)
       const step = point(
@@ -421,6 +432,8 @@ export function playerPose(play, actor, t, contact, events, base) {
       }
       ankle.lerp(step, throwMove * (1 - 0.55 * running))
     }
+    const print = steps?.foot(side, pelvis, hips)
+    if (print) ankle.lerp(print.ankle, steps.weight)
     // A high catch can lift both feet off the ground.
     ankle.z = Math.max(ankle.z, hip.z - 0.94 * style.stature)
     // On a fast cut the runner can turn before the next scheduled
@@ -444,10 +457,14 @@ export function playerPose(play, actor, t, contact, events, base) {
         )
       : step.toe
     if (stance) toe = turn(toe, pivot ? pivot.toe : incoming + side * (glove ? 0.13 : 0.9), stance)
-    const heel =
+    let heel =
       (step.heel * running * (1 - stance) * (1 - low) * (1 - throwMove) +
         (glove ? 0 : throwMove * follow * 0.69)) *
       (glove ? 1 : 1 - plant)
+    if (print) {
+      heel = lerp(heel, print.heel, steps.weight)
+      toe = turn(toe, print.toe, steps.weight)
+    }
     ankle.z = Math.max(ankle.z, 0.092 * Math.cos(heel) + 0.178 * Math.sin(heel))
     const knee = joint(
       hip,

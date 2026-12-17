@@ -295,3 +295,25 @@ test('the relay changes support feet over second, then steps toward first', () =
     prev = s
   }
 })
+
+test('one cleat supports the pickup and flat soles hold through the turn', () => {
+  for (const index of [9, 13, 31, 38]) {
+    const play = plays.find((p) => p.index === index)
+    const { timing, events } = review(play)
+    const e = events[0]
+    const pose = (t) => playerPose(play, e.actor, t, timing.contact, events, park.base)
+    const pickup = pose(e.at)
+    assert.ok(pickup.legs.some((l) => l.ankle.z < 0.093))
+    let prev = pose(e.at - 0.59)
+    for (let t = e.at - 0.59; t <= e.throwAt + 0.4; t += 1 / 120) {
+      const s = pose(t)
+      assert.ok(s.legs[0].ankle.distanceTo(s.legs[1].ankle) > 0.18)
+      for (const [i, { ankle }] of s.legs.entries()) {
+        const last = prev.legs[i].ankle
+        if (ankle.z === 0.092 && last.z === 0.092) assert.ok(ankle.distanceTo(last) < 1e-8)
+      }
+      prev = s
+    }
+    assert.deepEqual(pickup, pose(e.at))
+  }
+})
