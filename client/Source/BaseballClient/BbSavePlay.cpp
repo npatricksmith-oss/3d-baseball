@@ -300,10 +300,10 @@ namespace BbSavePlay
 		return FString::Printf(TEXT("%s @ %s    /    SEASON %d    DAY %d"), *Abbr[0], *Abbr[1], Season, Day);
 	}
 
-	bool FContext::HasRoster() const
+	bool FContext::HasRoster(bool bTop) const
 	{
 		// Each batting slot once per side, plus one non-batting pitcher
-		// on each side with a DH. A pinch runner may have no field ID yet.
+		// on each side with a DH. Only the batting side can await assignments.
 		uint32 Slots[2]{}, Fields[2]{};
 		for (const BbPlayer& P : Roster)
 		{
@@ -322,13 +322,16 @@ namespace BbSavePlay
 			const bool DH = (Fields[Side] & (1u << 10)) != 0;
 			if (Slots[Side] != (DH ? 0x3ffu : 0x3feu)) return false;
 		}
-		return true;
+		// Positions 1 through 9, excluding the DH. The home team fields the top half.
+		constexpr uint32 Defense = 0x3feu;
+		return (Fields[bTop ? 1 : 0] & Defense) == Defense;
 	}
 
 	FString WriteTo(const FString& Dir, const FWhat& What, const FContext& Context, const FString& Comment, const uint8* TimelineBlob, size_t TimelineLen)
 	{
 		const FLeague& League = What.League;
-		if (!TimelineBlob || TimelineLen == 0 || (League.IsSet() && (!Context.HasRoster() || !Context.bHasPark)))
+		const bool bHasRoster = Context.HasRoster(What.bTop);
+		if (!TimelineBlob || TimelineLen == 0 || (League.IsSet() && (!bHasRoster || !Context.bHasPark)))
 		{
 			return FString();
 		}
@@ -399,7 +402,7 @@ namespace BbSavePlay
 		{
 			Text += FString::Printf(TEXT("board_after = \"%s\"\n"), *BoardText(What.BoardAfter));
 		}
-		if (Context.HasRoster())
+		if (bHasRoster)
 		{
 			Text += TEXT("# The players as this play was seen: key = side and batting order.\n");
 			for (const BbPlayer& P : Context.Roster)
@@ -644,7 +647,7 @@ namespace BbSavePlay
 		const FLeague& League = Out.Meta.What.League;
 		if (League.IsSet() && (League.Season <= 0 || League.Day <= 0 || League.Game <= 0 ||
 			League.Abbr[0].IsEmpty() || League.Abbr[1].IsEmpty() || League.Name[0].IsEmpty() ||
-			League.Name[1].IsEmpty() || !Out.Meta.Context.HasRoster() || !Out.Meta.Context.bHasPark))
+			League.Name[1].IsEmpty() || !Out.Meta.Context.HasRoster(Out.Meta.What.bTop) || !Out.Meta.Context.bHasPark))
 		{
 			Out.ErrTitle = TEXT("SAVED LEAGUE PLAY INCOMPLETE");
 			Out.ErrBody = TEXT("The recording is missing its game details, players or park.");
@@ -719,10 +722,17 @@ namespace BbSavePlay
 			Fail(TEXT("TIMELINE IS ANOTHER PLAY"), FString::Printf(TEXT("%s is play %u, but this save is play %u.\nNot re-simulated."), *M.TimelinePath, Got, M.What.Play));
 			return;
 		}
+		// The summary's top flag can already name the next half on the third out.
+		if (M.What.League.IsSet() && M.What.bTop != ((Loaded.Info.batter >> 8) == 0))
+		{
+			Sim.Release(Loaded);
+			Fail(TEXT("SAVED LEAGUE PLAY INCOMPLETE"), TEXT("The recorded half does not match the team at bat."));
+			return;
+		}
 		// The names, numbers, hands and park as the save's build had them. An older save has
 		// none: the viewer's own are used, and the screen says so.
 		TArray<FString> FromBuild;
-		if (M.Context.HasRoster())
+		if (M.Context.HasRoster(M.What.bTop))
 		{
 			Sim.UseRecorded(M.Context.Roster, M.Context.bHasPark ? &M.Context.Park : nullptr);
 		}

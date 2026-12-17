@@ -17,6 +17,14 @@ struct FBbPlay
 	TSharedPtr<TArray<uint8>> Storage;
 	/** Identities at this pitch, after the managers' changes and before any lookahead. */
 	TArray<BbPlayer> Roster;
+	/** Resolve a slot on this pitch without changing the displayed pitch's roster. */
+	const BbPlayer* Player(uint16 Agent) const
+	{
+		return Roster.FindByPredicate([Agent](const BbPlayer& P)
+		{
+			return (P.batting_order && P.bat_agent == Agent) || (P.field_agent != MAX_uint16 && P.field_agent == Agent);
+		});
+	}
 };
 
 class FBbSim

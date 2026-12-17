@@ -76,7 +76,7 @@ namespace BbSavePlay
 		TArray<BbPlayer> Roster;
 		bool bHasPark = false;
 		BbPark Park{};
-		bool HasRoster() const;
+		bool HasRoster(bool bTop) const;
 	};
 
 	/** What Read() loads from a saved-play .toml file. */

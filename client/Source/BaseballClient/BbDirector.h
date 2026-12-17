@@ -689,8 +689,16 @@ private:
 	{
 		bool bActive = false;
 		FResetMover Move; // Depart is on ExitClock
+		// An exit can outlast the pitch that owned this slot.
+		TOptional<BbPlayer> Player;
+		bool Matches(uint16 Agent, const BbPlayer* P) const
+		{
+			return bActive && Move.Agent == Agent && (!Player || !P || Player->player_id == P->player_id);
+		}
 	};
 	TArray<FExitSlot> Exits;
+	const BbPlayer* FieldPlayer(uint16 Agent) const;
+	const BbPlayer* FigurePlayer(int32 Slot, uint16 Agent) const;
 	float ExitClock = 0.f;
 	/** Starts the walk off for Agent from From (a steady jog at SideChangeJogMps if bJog);
 	 *  returns his seconds to the dugout. */

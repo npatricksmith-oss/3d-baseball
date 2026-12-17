@@ -1438,10 +1438,21 @@ int32 ABbDirector::RunSavedPlayCheck(uint64 Seed, bool bFileOnly, const FString&
 	//    round, a taller fence), reopen it through the viewer's loader on a fresh sim, and
 	//    require every frame, the board fields and the recorded (not today's) names and park.
 	BbSavePlay::FContext Context = BbSavePlay::ContextOf(Game, Chosen);
-	if (!Expect(Context.HasRoster() && Context.bHasPark, TEXT("the sim did not give a full lineup and a park")))
+	if (!Expect(Context.HasRoster(ChosenBefore.top != 0) && Context.bHasPark, TEXT("the sim did not give a full lineup and a park")))
 	{
 		Game.Release(Chosen);
 		return Finish();
+	}
+	// The same missing shortstop is legal only while his team bats.
+	for (int Side = 0; Side < 2; ++Side)
+	{
+		BbSavePlay::FContext Missing = Context;
+		for (BbPlayer& P : Missing.Roster)
+		{
+			if (P.side == Side && P.position == 6) P.field_agent = MAX_uint16;
+		}
+		Expect(!Missing.HasRoster(Side == 1), TEXT("accepted a defense without a shortstop"));
+		Expect(Missing.HasRoster(Side == 0), TEXT("refused a pinch hitter awaiting a field assignment"));
 	}
 	const uint16 ChangedAgent = Context.Roster[0].bat_agent;
 	const uint16 ChangedField = Context.Roster[0].field_agent;
@@ -1913,7 +1924,7 @@ void ABbDirector::NoteBat(const FBbPlay& Play, FBatNote& Out) const
 		return;
 	}
 	Out.bLeftBox = Out.Spot.X > 0.0;
-	const BbPlayer* Hitter = Sim->Player(Play.Info.batter);
+	const BbPlayer* Hitter = Play.Roster.IsEmpty() ? Sim->Player(Play.Info.batter) : Play.Player(Play.Info.batter);
 	Out.Style = BbMotion::BattingStyle(Hitter ? Hitter->player_id : Play.Info.batter,
 		BatterFrame(F0.bat_knob, Out), BatterFrame(F0.bat_tip, Out));
 	Out.StanceKnob = Out.EndKnob = ToUE(F0.bat_knob);
@@ -2756,6 +2767,21 @@ void ABbDirector::CarryFigure(const TArray<FFigureState>& Old, int32 Slot, uint1
 	}
 }
 
+// Keep the scoreboard and the outgoing play on the current roster until BeginPlayback.
+const BbPlayer* ABbDirector::FieldPlayer(uint16 Agent) const
+{
+	return bReset ? NextPlay.Player(Agent) : Sim->Player(Agent);
+}
+
+const BbPlayer* ABbDirector::FigurePlayer(int32 Slot, uint16 Agent) const
+{
+	if (Exits.IsValidIndex(Slot - MaxActors))
+	{
+		return Exits[Slot - MaxActors].Player.GetPtrOrNull();
+	}
+	return FieldPlayer(Agent);
+}
+
 bool ABbDirector::StartReset(const FBbPlay& Next)
 {
 	BbFrame From, To;
@@ -2818,6 +2844,14 @@ bool ABbDirector::StartReset(const FBbPlay& Next)
 	const BbActor* WasPitcher = AtPosition(From, 1);
 	const BbActor* Pitcher = AtPosition(To, 1);
 	const bool bSideChange = WasPitcher && Pitcher && (WasPitcher->agent >> 8) != (Pitcher->agent >> 8);
+	// A replacement inherits the agent ID, but starts a new walk. The old
+	// player can still be heading to the dugout in a separate exit slot.
+	auto Replaced = [this, &Next](uint16 Agent)
+	{
+		const BbPlayer* Was = Sim->Player(Agent);
+		const BbPlayer* Now = Next.Player(Agent);
+		return Was && Now && Was->player_id != Now->player_id;
+	};
 	// Figures follow their player into his slot for the reset (the next pitch's order).
 	const TArray<FFigureState> Old = FigureState;
 
@@ -2829,12 +2863,14 @@ bool ABbDirector::StartReset(const FBbPlay& Next)
 		FResetMover M;
 		M.Agent = A.agent;
 		M.To = FVector2D(A.pos[0], A.pos[1]);
-		const int32 Walking = Exits.IndexOfByPredicate([&A](const FExitSlot& X) { return X.bActive && X.Move.Agent == A.agent; });
+		const BbPlayer* Incoming = Next.Player(A.agent);
+		const bool bNew = Replaced(A.agent);
+		const int32 Walking = Exits.IndexOfByPredicate([&A, Incoming](const FExitSlot& X) { return X.Matches(A.agent, Incoming); });
 		bool bTurns = false;
 		// At a change of sides the fielders taking the field jog all the way from their dugout.
 		const bool bTakesField = bSideChange && (A.agent & 0x80) != 0;
 		const bool bWalkUp = A.agent == Next.Info.batter && A.agent != Current.Info.batter;
-		if (const BbActor* Was = Find(From, A.agent))
+		if (const BbActor* Was = bNew ? nullptr : Find(From, A.agent))
 		{
 			M.From = FVector2D(Was->pos[0], Was->pos[1]);
 			bTurns = true;
@@ -2852,6 +2888,12 @@ bool ABbDirector::StartReset(const FBbPlay& Next)
 			// A fielder coming on mid-inning with far to go is picked up already on his way
 			// out; at a change of sides he comes out of the dugout.
 			M.From = (A.agent & 0x80) != 0 ? Dugout(A.agent) : Park->OnDeckCircle(A.agent);
+			if (bNew && !bSideChange && (A.agent & 0xff) == 0x81)
+			{
+				// Start farther along the dugout opening so the two pitchers
+				// pass beside each other on the way to and from the mound.
+				M.From += FVector2D((A.agent >> 8) ? 2.0 : -2.0, 2.0);
+			}
 			const double Dist = (M.To - M.From).Size();
 			if (Dist > ResetEnterMaxM && !bTakesField && !bWalkUp)
 			{
@@ -2878,13 +2920,20 @@ bool ABbDirector::StartReset(const FBbPlay& Next)
 		// Someone already on the field with a real way to go turns toward it before he sets
 		// off; a short move is a shuffle and needs no turn.
 		M.Depart = bTurns && Dist >= ShuffleMaxM ? ResetTurnS : 0.f;
-		M.bFinishLead = ResetLeadLeft > 0.f && !(M.Agent & 0x80) && M.Agent != Current.Info.batter;
+		M.bFinishLead = !bNew && ResetLeadLeft > 0.f && !(M.Agent & 0x80) && M.Agent != Current.Info.batter;
 		if (M.bFinishLead)
 		{
 			M.Depart += ResetLeadLeft;
 		}
 		Movers.Add(M);
-		CarryFigure(Old, I, A.agent);
+		if (bNew)
+		{
+			FigureState[I].Agent = MAX_uint16;
+		}
+		else
+		{
+			CarryFigure(Old, I, A.agent);
+		}
 	}
 	float Longest = 0.f;
 	for (const FResetMover& M : Movers)
@@ -2903,7 +2952,7 @@ bool ABbDirector::StartReset(const FBbPlay& Next)
 	for (uint32 I = 0; I < From.n_actors; ++I)
 	{
 		const BbActor& A = From.actors[I];
-		if (!Find(To, A.agent))
+		if (!Find(To, A.agent) || Replaced(A.agent))
 		{
 			AddExit(Old, A.agent, FVector2D(A.pos[0], A.pos[1]), bSideChange);
 			++Leaving;
@@ -2930,7 +2979,7 @@ bool ABbDirector::StartReset(const FBbPlay& Next)
 	ResetThrowFirstClip = -1.f;
 	ResetBallFrom = FVector(From.ball[0], From.ball[1], From.ball[2]);
 	ResetBallTo = Pitcher ? FVector(Pitcher->pos[0], Pitcher->pos[1], 1.4) : FVector(0.0, Sim->Park().rubber_m, 1.4);
-	if (!bSideChange && Pitcher && Return.Release < 0.f)
+	if (!bSideChange && Pitcher && !Replaced(Pitcher->agent) && Return.Release < 0.f)
 	{
 		int32 Thrower = -1;
 		for (int32 I = 0; I < Movers.Num(); ++I)
@@ -2960,7 +3009,8 @@ bool ABbDirector::StartReset(const FBbPlay& Next)
 			ResetThrower = Thrower;
 			// He lets it go as the sim's fielders do: 1.8 m up, off to his throwing side.
 			const FVector2D Line = (FVector2D(ResetBallTo.X, ResetBallTo.Y) - M.From).GetSafeNormal();
-			const double ArmSide = Sim->ThrowsLeft(M.Agent) ? -0.35 : 0.35;
+			const BbPlayer* Source = Next.Player(M.Agent);
+			const double ArmSide = Source && Source->throws == 1 ? -0.35 : 0.35;
 			ResetHand = FVector(M.From.X + Line.Y * ArmSide, M.From.Y - Line.X * ArmSide, 1.8);
 			ResetFlight = FMath::Clamp(Dist / ResetThrowMps, 0.35f, 2.5f);
 			ResetThrowAt = FMath::Max(0.55f, PitcherArrives - ResetFlight);
@@ -3059,6 +3109,8 @@ float ABbDirector::AddExit(const TArray<FFigureState>& Old, uint16 Agent, const 
 	}
 	Exits[Slot].bActive = true;
 	Exits[Slot].Move = M;
+	Exits[Slot].Player.Reset();
+	if (const BbPlayer* P = Sim->Player(Agent)) Exits[Slot].Player = *P;
 	CarryFigure(Old, MaxActors + Slot, Agent);
 	// The stance solver owns the live batter's bat. The departing hitter
 	// uses a separate bat on his walking hand from here on.
@@ -3118,7 +3170,8 @@ void ABbDirector::PurgeExits(const BbFrame& Frame)
 	{
 		for (uint32 I = 0; Exits[X].bActive && I < Frame.n_actors; ++I)
 		{
-			if (Frame.actors[I].agent == Exits[X].Move.Agent)
+			const uint16 Agent = Frame.actors[I].agent;
+			if (Exits[X].Matches(Agent, Sim->Player(Agent)))
 			{
 				EndExit(X, TEXT("rejoined"));
 			}
@@ -4431,7 +4484,8 @@ void ABbDirector::PoseFigure(int32 Slot, const BbActor& A, const BbFrame& Frame,
 	float ClipTime = 0.f;
 	// The stand-in clips are right-handed. A left-hander's delivery, throw or stance is the
 	// same clip in a mirror: the figure is flipped across his own facing (owner backlog A1).
-	const bool bLefty = Sim && Sim->ThrowsLeft(A.agent);
+	const BbPlayer* Player = FigurePlayer(Slot, A.agent);
+	const bool bLefty = Player && Player->throws == 1;
 	// The coded motions (BbPose.h): the pitcher's delivery and the catcher's crouch. Each
 	// begins in the last moments of the reset (he comes set, the catcher squats), so the
 	// pitch opens on it.
@@ -4458,9 +4512,9 @@ void ABbDirector::PoseFigure(int32 Slot, const BbActor& A, const BbFrame& Frame,
 	{
 		// Keep the bat in the same hand when the walk starts. A switch
 		// hitter bats opposite the opposing pitcher's throwing hand.
-		const BbPlayer* Waiting = Sim->Player(A.agent);
 		const uint16 Pitcher = ((A.agent ^ 0x100) & 0x100) | 0x81;
-		bMirror = Waiting && (Waiting->bats == 1 || (Waiting->bats == 3 && !Sim->ThrowsLeft(Pitcher)));
+		const BbPlayer* Arm = FieldPlayer(Pitcher);
+		bMirror = Player && (Player->bats == 1 || (Player->bats == 3 && (!Arm || Arm->throws != 1)));
 	}
 	const float MaskT = bMaskToss && !bReset && Position == 2 && bFielder && Coded
 		? PlayTime - Current.Info.contact_s : -1.f;
@@ -4777,7 +4831,26 @@ void ABbDirector::PoseFigure(int32 Slot, const BbActor& A, const BbFrame& Frame,
 		{
 			Dressed->PlaceMask(nullptr);
 		}
-		Dressed->Dress(Sim ? Sim->Player(A.agent) : nullptr, A.agent >> 8);
+#if !UE_BUILD_SHIPPING
+		if (bStagingLog && bReset)
+		{
+			const BbPlayer* BeforePlayer = Sim->Player(A.agent);
+			const BbPlayer* AfterPlayer = NextPlay.Player(A.agent);
+			if (BeforePlayer && AfterPlayer && BeforePlayer->player_id != AfterPlayer->player_id)
+			{
+				const BbPlayer* Expected = In.bExiting ? BeforePlayer : AfterPlayer;
+				if (!Player || Player->player_id != Expected->player_id || Player->number != Expected->number || Player->throws != Expected->throws)
+				{
+					UE_LOG(LogBb, Error, TEXT("BB_SUBSTITUTION wrong player staged for agent %u"), A.agent);
+					FPlatformMisc::RequestExitWithStatus(false, 1);
+					return;
+				}
+				UE_LOG(LogBb, Display, TEXT("BB_SUBSTITUTION play=%u exit=%d t=%.2f player=%s number=%u bats=%u throws=%u x=%.2f y=%.2f"),
+					NextPlay.Info.play_index, In.bExiting, ResetTime, UTF8_TO_TCHAR(Player->family), Player->number, Player->bats, Player->throws, A.pos[0], A.pos[1]);
+			}
+		}
+#endif
+		Dressed->Dress(Player, A.agent >> 8);
 		Dressed->SetMirror(bMirror);
 		Dressed->SetRole(!bFielder ? (St.Motion == 3 ? EBbRole::Hitter : EBbRole::Batter)
 				: Position == 2 ? EBbRole::Catcher : Position == 3 ? EBbRole::FirstBaseman : EBbRole::Fielder);
@@ -6609,11 +6682,15 @@ void ABbDirector::Tick(float DeltaSeconds)
 		// Keep two later pitches so -BbReplayAt can step back to it.
 		if (League.IsSet() && FParse::Param(FCommandLine::Get(), TEXT("BbClubCheck")))
 		{
+			// With -BbStagePlay=N, start one pitch earlier to watch the substitution itself.
+			uint32 StagePlay = 0;
+			FParse::Value(FCommandLine::Get(), TEXT("BbStagePlay="), StagePlay);
 			while (First.bValid)
 			{
+				if (StagePlay && First.Info.play_index + 1 == StagePlay) break;
 				const uint16 Arm = (First.Info.batter & 0x100) ? 0x81 : 0x181;
-				const BbPlayer* Reliever = First.Roster.FindByPredicate([Arm](const BbPlayer& P){ return P.field_agent == Arm; });
-				if (Reliever && Sim->Player(Arm) && Reliever->player_id != Sim->Player(Arm)->player_id)
+				const BbPlayer* Reliever = First.Player(Arm);
+				if (!StagePlay && Reliever && Sim->Player(Arm) && Reliever->player_id != Sim->Player(Arm)->player_id)
 				{
 					UE_LOG(LogBb, Display, TEXT("BB_CLUB_CHECK play=%u pitcher=%s replaced=%s"), First.Info.play_index,
 						UTF8_TO_TCHAR(Reliever->family), *Sim->FamilyName(Arm));
@@ -6631,7 +6708,7 @@ void ABbDirector::Tick(float DeltaSeconds)
 			}
 			if (!First.bValid)
 			{
-				UE_LOG(LogBb, Error, TEXT("BB_CLUB_CHECK no relief appearance to replay"));
+				UE_LOG(LogBb, Error, TEXT("BB_CLUB_CHECK requested play or relief appearance not found"));
 				FPlatformMisc::RequestExitWithStatus(false, 1);
 				return;
 			}
@@ -7541,13 +7618,12 @@ void ABbDirector::Tick(float DeltaSeconds)
 				else if (I == Pool - 1)
 				{
 					const FVector2D Circle = Park->OnDeckCircle(Deck);
-					const BbPlayer* Waiting = Sim->Player(Deck);
+					const BbPlayer* Waiting = FieldPlayer(Deck);
 					bShow = !bSwingViewer && !bSwingStrip && Waiting;
 					// At a side change he can still be jogging off under his fielding ID.
-					if (bShow && Exits.ContainsByPredicate([this, Waiting](const FExitSlot& X)
+					if (bShow && Exits.ContainsByPredicate([Waiting](const FExitSlot& X)
 					{
-						const BbPlayer* Leaving = X.bActive ? Sim->Player(X.Move.Agent) : nullptr;
-						return Leaving && Leaving->player_id == Waiting->player_id;
+						return X.bActive && X.Player && X.Player->player_id == Waiting->player_id;
 					}))
 					{
 						bShow = false;
@@ -7656,7 +7732,7 @@ void ABbDirector::Tick(float DeltaSeconds)
 				}
 				for (int32 I = 0; I < FigureState.Num() && I < Figures.Num(); ++I)
 				{
-					const BbPlayer* P = FigureState[I].Agent != 0xFFFF && !Figures[I]->IsHidden() ? Sim->Player(FigureState[I].Agent) : nullptr;
+					const BbPlayer* P = FigureState[I].Agent != 0xFFFF && !Figures[I]->IsHidden() ? FigurePlayer(I, FigureState[I].Agent) : nullptr;
 					if (P)
 					{
 						Shown.Add(P->player_id);
@@ -7721,7 +7797,8 @@ void ABbDirector::Tick(float DeltaSeconds)
 						// Where his pose has it; failing a pose, his throwing hand. (The stock
 						// throw clip swings the left arm, mirrored for a right-hander; with the
 						// coded motions a left-hander is in a mirror, so it is the right bone.)
-						const bool bLeftBone = Skel.Ok() ? false : FigureState[I].Manual == AnimThrow ? bThrowClipLeftArm : Sim->ThrowsLeft((uint16)Frame.holder);
+						const BbPlayer* Holder = FieldPlayer((uint16)Frame.holder);
+						const bool bLeftBone = Skel.Ok() ? false : FigureState[I].Manual == AnimThrow ? bThrowClipLeftArm : Holder && Holder->throws == 1;
 						const FVector Hand = FigureState[I].bHand ? FigureState[I].Hand : Figures[I]->GetSkeletalMeshComponent()->GetSocketLocation(bLeftBone ? TEXT("hand_l") : TEXT("hand_r"));
 						HeldOffset = Hand - BallAt;
 						bInHand = true;
