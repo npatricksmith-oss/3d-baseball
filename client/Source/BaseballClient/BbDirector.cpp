@@ -3046,16 +3046,6 @@ bool ABbDirector::StartReset(const FBbPlay& Next)
 			FigureState[I].Agent = 0xFFFF;
 		}
 	}
-	float Longest = 0.f;
-	for (const FResetMover& M : Movers)
-	{
-		// If the batter arrives last, he still needs time to take his grip before
-		// the next pitch starts with the bat already in its simulated stance.
-		const float Dist = (M.To - M.From).Size();
-		const bool bArriving = Dist >= 1e-3f && NextBatNote.bBat && (M.Agent & 0x80) == 0
-			&& FVector2D::DistSquared(M.To, NextBatNote.Spot) < 0.04;
-		Longest = FMath::Max(Longest, M.Depart + TravelSeconds(Dist, M.SpeedMps, ResetAccelMps2) + (bArriving ? SetLeadS : 0.f));
-	}
 	// Then whoever is leaving (the retired batter, a runner who scored, the side going in):
 	// they walk to their dugout in figures of their own, through the reset and on into the
 	// next pitch if they need to. Even on the third out, strike three is a walk off.
@@ -3069,9 +3059,11 @@ bool ABbDirector::StartReset(const FBbPlay& Next)
 			++Leaving;
 		}
 	}
-	ResetDuration = FMath::Max(Longest, 0.6f);
+	ResetDuration = 0.6f;
+	float WalkUpAt = 0.f;
 	if (bSideChange)
 	{
+		const BbPlayer* Leadoff = Next.Player(Next.Info.batter);
 		// The next half inning does not start with the last one's fielders still out there.
 		for (const FExitSlot& X : Exits)
 		{
@@ -3079,8 +3071,27 @@ bool ABbDirector::StartReset(const FBbPlay& Next)
 			{
 				const float Left = X.Move.Depart + TravelSeconds((X.Move.To - X.Move.From).Size(), X.Move.SpeedMps, ResetAccelMps2) - ExitClock;
 				ResetDuration = FMath::Max(ResetDuration, Left);
+				// The catcher crosses the walk-up path. The hitter himself may still be
+				// jogging off under a different agent ID. Let both get inside first.
+				if ((X.Move.Agent & 0xff) == 0x82 || (Leadoff && X.Player && X.Player->player_id == Leadoff->player_id))
+				{
+					WalkUpAt = FMath::Max(WalkUpAt, Left + ResetTurnS);
+				}
 			}
 		}
+	}
+	for (FResetMover& M : Movers)
+	{
+		if (bSideChange && M.Agent == Next.Info.batter)
+		{
+			M.Depart = FMath::Max(M.Depart, WalkUpAt);
+		}
+		// If the batter arrives last, he still needs time to take his grip before
+		// the next pitch starts with the bat already in its simulated stance.
+		const float Dist = (M.To - M.From).Size();
+		const bool bArriving = Dist >= 1e-3f && NextBatNote.bBat && (M.Agent & 0x80) == 0
+			&& FVector2D::DistSquared(M.To, NextBatNote.Spot) < 0.04;
+		ResetDuration = FMath::Max(ResetDuration, M.Depart + TravelSeconds(Dist, M.SpeedMps, ResetAccelMps2) + (bArriving ? SetLeadS : 0.f));
 	}
 
 	// The ball: whoever ended the play with it throws it to the pitcher so that it reaches
@@ -7468,6 +7479,12 @@ void ABbDirector::Tick(float DeltaSeconds)
 					}
 					if (bShow && bReset && I < Movers.Num())
 					{
+						// Keep his place in the circle reserved, but don't draw a second
+						// copy of the leadoff hitter (or his bat) while he is still leaving.
+						if (A.agent == Hitter && (Hitter >> 8) != (Current.Info.batter >> 8) && ResetTime < Movers[I].Depart)
+						{
+							bShow = false;
+						}
 						if (Movers[I].bFinishLead && ResetTime < ResetLeadLeft)
 						{
 							In.bLeading = true;
