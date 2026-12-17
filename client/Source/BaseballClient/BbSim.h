@@ -45,7 +45,9 @@ public:
 	~FBbSim();
 	BbLook::FBbUniforms Uniforms;
 	/** Load the library and start a game. False (with an error logged) if anything is missing. */
-	bool Start(const FString& LibraryPath, uint64 Seed, BbLeague* League=nullptr);
+	bool Start(const FString& LibraryPath, uint64 Seed, BbLeague* League=nullptr, const TCHAR* ExhibitionArgs=nullptr);
+	/** Mean conditions read once before the first pitch, if the library supplies them. */
+	TOptional<BbWeather> Weather;
 	/** Simulate the next pitch. Not valid once the game is over. Safe to call off the game thread. */
 	FBbPlay Next();
 	/** Build a playable FBbPlay from recorded FlatBuffer bytes (does not advance the sim). */

@@ -38,7 +38,7 @@ Fielding and throwing:
 - [ ] C. Implement better crowds. *Today's crowd sits still: no standing, no reactions.*
 - [ ] B. Implement leagues/divisions/teams with rosters. *Two invented clubs exist only for the look (Cedar Hollow Larks, Stonebridge Colliers).*
 - [ ] C. Implement player development.
-- [x] A. Implement wind and weather conditions: effect on ball and players (rain = more fielding/running mistakes). Simulation and box scores done, client display pending. See physics-spec §3.
+- [x] A. Implement wind and weather conditions: effect on ball and players (rain = more fielding/running mistakes). Simulation, box scores, scoreboard weather and visible rain done. See physics-spec §3 and [HUD weather](docs/hud.md#weather).
 - [x] A. Implement rosters (player names, player numbers, player positions). *Numbers are on the backs of the uniforms.*
 - [x] B. Team lineups (vs left vs right batting orders). *2026-12-17: In My club, open Moves to set a separate batting order for each hand. The other team’s starting pitcher decides which one plays.*
 - [ ] B. Implement a game settings screen.
