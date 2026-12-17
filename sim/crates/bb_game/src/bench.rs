@@ -384,6 +384,8 @@ impl Game {
         };
         mu.perception = bat.perception;
         mu.discipline = bat.discipline;
+        // Scout a new matchup in the mean wind, independent of the previous pitch's gust.
+        mu.env.wind = self.res.weather.wind();
         mu.refresh_for_game();
         self.staffs[bside].ver[slot] += 1;
         let ver = self.staffs[bside].ver[slot];

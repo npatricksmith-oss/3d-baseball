@@ -1224,10 +1224,18 @@ mod tests {
         assert_eq!(hr[0].value, book.bat.keys().map(|k| book.player_bat(k.0).hr).max().unwrap() as f64);
         let era = l.stat_leaders(season, Level::Big, "era", 50, false).unwrap();
         assert!(era.windows(2).all(|w| w[0].value <= w[1].value));
-        // Qualified: an inning for each game of his club. Everyone: every pitcher who pitched.
+        // Qualified: an inning for each game of his club. Everyone: all pitchers with a reportable ERA.
         assert!(era.iter().all(|r| rates::innings(&book.player_pit(r.player)) >= 6.0));
-        let everyone = l.stat_leaders(season, Level::Big, "era", 50, true).unwrap();
-        assert!(everyone.len() >= era.len() && everyone.len() == book.pit.keys().map(|k| k.0).collect::<BTreeSet<_>>().len());
+        let everyone = l.stat_leaders(season, Level::Big, "era", usize::MAX, true).unwrap();
+        // A reliever can leave without an out. Zero earned runs in zero innings
+        // has no ERA, but a positive number in zero innings ranks last.
+        let expected: BTreeSet<_> = book.pit.keys().map(|k| k.0).filter(|&id| {
+            let p = book.player_pit(id);
+            p.bf > 0 && (p.outs > 0 || p.er > 0)
+        }).collect();
+        assert!(everyone.len() >= era.len());
+        assert_eq!(everyone.len(), expected.len());
+        assert_eq!(everyone.iter().map(|row| row.player).collect::<BTreeSet<_>>(), expected);
         let range = l.stat_leaders(season, Level::Big, "range", 3, false).unwrap();
         assert!(range[0].value > 0.0 && range[0].team.split(' ').count() == 2);
         assert!(l.stat_leaders(season, Level::Big, "no such", 3, false).is_none() && l.stat_leaders(season + 1, Level::Big, "hr", 3, false).is_none());

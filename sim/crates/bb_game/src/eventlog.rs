@@ -10,10 +10,10 @@ use flatbuffers::{FlatBufferBuilder, WIPOffset};
 use crate::pa::PitchRecord;
 use crate::roster::Rosters;
 
-/// The log header: producer, seed, and the game's configuration, which today is its rosters
+/// The log header: producer, seed, and the game's rosters and conditions
 /// (data-formats §2.4, §4.1). The header is outside the digest (§4.4). `game_id` names the
 /// game in its league (league-spec §4.5); 0 for a game that is not a league game.
-pub fn header(game_seed: u64, game_id: u32, rosters: &Rosters) -> Vec<u8> {
+pub fn header(game_seed: u64, game_id: u32, rosters: &Rosters, weather: crate::weather::Conditions) -> Vec<u8> {
     use bb_schema::cfg;
     let mut fbb = FlatBufferBuilder::new();
     let hand = |h: bb_observe::Hand| match h {
@@ -60,7 +60,17 @@ pub fn header(game_seed: u64, game_id: u32, rosters: &Rosters) -> Vec<u8> {
         let pitcher = t.players.iter().find(|p| p.position == 1).map(|p| t.field_agent(p)).unwrap_or(0);
         cfg::TeamConfig::create(&mut fbb, &cfg::TeamConfigArgs { name: Some(name), roster: Some(roster), starting_pitcher: pitcher, ..Default::default() })
     });
-    let config = cfg::GameConfig::create(&mut fbb, &cfg::GameConfigArgs { game_seed, away: Some(teams[0]), home: Some(teams[1]), ..Default::default() });
+    let park = cfg::ParkConfig::create(&mut fbb, &cfg::ParkConfigArgs {
+        elevation_m: (weather.elevation_ft as f64 * bb_math::units::FT) as f32,
+        air_density_kgm3: weather.flight().rho,
+        wind_mph: weather.wind_mph,
+        wind_toward_deg: weather.toward_deg,
+        temperature_f: weather.temp_f,
+        humidity_pct: weather.humidity_pct,
+        rain: weather.rain,
+        ..Default::default()
+    });
+    let config = cfg::GameConfig::create(&mut fbb, &cfg::GameConfigArgs { game_seed, park: Some(park), away: Some(teams[0]), home: Some(teams[1]), ..Default::default() });
     let sv = fbb.create_string(env!("CARGO_PKG_VERSION"));
     let p = ProducerInfo::create(
         &mut fbb,

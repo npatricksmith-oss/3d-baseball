@@ -73,6 +73,7 @@ key = (game_seed: u64, play_index: u32, agent_id: u16, purpose: u16, sub_index: 
 | `RosterAbilities` | 15 | A generated player's abilities (§2.4 step 5; owner ruling D19, 2026-11-14). Like `RosterHands`, drawn before the first pitch |
 | `FielderLook` | 16 | A fielder's look at a batted ball on its first flight (agent-models §5.1, the tracking read, 2026-11-15): six truncated normals per look (position along, across horizontal, across vertical; then velocity the same), `sub_index` = the look's number |
 | `ThirdCoach` | 18 | Third-base read keyed by advised runner and nearest 60 Hz tick in play time. Four truncated normals for ball motion and one for timing. |
+| `Weather` | 19 | Season or exhibition weather seed, day, home club, sub-index 0. Gusts use the game seed, play index, agent 0 and sub-index 1. |
 
 **League purposes (256–511; league-spec §4.6).** League draws are not game draws: they happen when a player, a schedule or a park is made, never during a play. A league stream's key reads `(stream_seed, subject, facet, purpose, draw)`: `play_index` holds the subject (a `PlayerId`, a team, a class), `agent_id` the facet of the subject and `sub_index` the draw number. The layout of each stream is in its module header in `sim/crates/bb_league/src`.
 
@@ -204,6 +205,7 @@ LogHeader  PlayRecord(0)  PlayRecord(1)  …  PlayRecord(n)  LogFooter
 ```
 
 - `LogHeader`: `ProducerInfo`, `GameId`, game seed, and the full `GameConfig` (rosters, lineups, park, rules options). Everything needed to re-run the game except the commands, which are in the plays.
+- Schema 0.6 records game conditions in `GameConfig.park` with mean wind in mph toward a bearing in degrees clockwise from centre, temperature in °F, relative humidity in percent, elevation in metres, density in kg/m³ and a rain flag. A missing park leaves weather unknown in old box scores. League records rebuild from the same header. The client can read `bb_game_weather` before play or the `weather` object from `bb_league_box` after play. Both report elevation in feet.
 - `PlayRecord`: `play_index` and an ordered vector of `Event`s for that play. One record per play allows streaming, random access by play, and a per-play hash.
 - `LogFooter`: final score, the per-play digest list, and the game digest (§4.4).
 - **Frame identifiers [C, M0.5]:** header frames use `BBEH`, play frames `BBEV`, footer frames `BBEF`, so a reader never infers a frame's type from its position. A log without a `BBEF` frame is unfinished and is rejected by the finished-log reader. The footer must list exactly one digest per play, in order, with matching `play_index`.

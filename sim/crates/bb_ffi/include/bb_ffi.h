@@ -43,6 +43,16 @@ void bb_league_close(BbLeague *league);
 
 /* New AI-vs-AI game with average players. */
 BbGame *bb_game_create(uint64_t seed);
+/* Exhibition weather for the zero-based league park and season day (from 1). */
+BbGame *bb_game_create_weather(uint64_t seed, uint64_t weather_seed, uint16_t park, uint16_t day);
+/* Mean wind points toward 0 degrees in centre, 90 in right. Available before play. */
+typedef struct {
+    double air_density_kg_m3;
+    int16_t elevation_ft, temperature_f;
+    uint16_t wind_toward_deg;
+    uint8_t wind_mph, humidity_pct, rain;
+} BbWeather;
+int32_t bb_game_weather(const BbGame *g, BbWeather *out);
 /* Advance one pitch: 1 = *out_blob holds a PlayTimeline ("BBTL"); 0 = game over; -1 = bad args. */
 int32_t bb_game_advance(BbGame *g, uint8_t **out_blob, size_t *out_len);
 /* Score: returns 1 if final, 0 if in progress, -1 on bad args. */

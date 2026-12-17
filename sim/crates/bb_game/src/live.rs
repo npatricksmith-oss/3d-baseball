@@ -8,7 +8,7 @@
 
 use bb_math::{KeyedRng, Mat3, Purpose, RngKey, Vec3, m};
 use bb_physics::ground::{BallPath, Field, SegmentEnd, WallContact, batted_path, batted_path_dt, believed_path, believed_path_to_first_bounce, over_the_wall, wall_contact};
-use bb_physics::throw::{THROW_MAX_ELEV, THROW_SPIN_RPM, ThrowTable, cut_elev, fly_throw, fly_throw_in, solve_throw, throw_state};
+use bb_physics::throw::{THROW_MAX_ELEV, THROW_SPIN_RPM, ThrowTable, cut_elev, fly_throw, fly_throw_in, solve_throw, throw_frame, throw_state};
 use bb_physics::{BallState, FlightEnv, Trajectory};
 use bb_rules::{AgentId, Event, Input, OutKind, PlayState, ReleaseKind, RulesState, RunnerPosition, Touch, step};
 
@@ -1065,9 +1065,9 @@ pub fn primary_s(base: u8, size: bb_agents::running::LeadSize) -> f64 {
 
 /// A runner's track from his primary lead through the shuffle (or his run, going with the
 /// pitch: `on`, with his top speed `v_max`), from his first step to `t_end` (s from the
-/// release), every 0.02 s and at `t_end` (agent-models §6.1). It depends on nothing but the
-/// time and what he chose before the pitch.
-pub fn shuffle_track(base: u8, primary: f64, sh: &bb_agents::running::ShuffleParams, on: bb_agents::running::OnThePitch, v_max: f64, t_end: f64) -> Vec<(f64, Vec3)> {
+/// release), every 0.02 s and at `t_end` (agent-models §6.1). Use the same acceleration
+/// time constant as the steal race and live play.
+pub fn shuffle_track(base: u8, primary: f64, sh: &bb_agents::running::ShuffleParams, on: bb_agents::running::OnThePitch, v_max: f64, tau: f64, t_end: f64) -> Vec<(f64, Vec3)> {
     let t0 = sh.first_step(on);
     let mut out = vec![(t0, runner_path_pos(base, primary))];
     let mut i = 1;
@@ -1076,28 +1076,29 @@ pub fn shuffle_track(base: u8, primary: f64, sh: &bb_agents::running::ShufflePar
         if t >= t_end - 1e-9 {
             break;
         }
-        out.push((t, runner_path_pos(base, primary + sh.motion(on, t, v_max, RUNNER_TAU).0)));
+        out.push((t, runner_path_pos(base, primary + sh.motion(on, t, v_max, tau).0)));
         i += 1;
     }
     if t_end > t0 {
-        out.push((t_end, runner_path_pos(base, primary + sh.motion(on, t_end, v_max, RUNNER_TAU).0)));
+        out.push((t_end, runner_path_pos(base, primary + sh.motion(on, t_end, v_max, tau).0)));
     }
     out
 }
 
 /// A runner's whole track on a pitch the live-ball sim does not play (agent-models §6.1,
 /// "After the pitch"): the shuffle until `t_seen`, when he sees the pitch go by untouched
-/// (or the ball dead) and has reacted, then braking at `BRAKE` to a stop and, unless he
+/// (or the ball dead) and has reacted, then braking as footing allows to a stop and, unless he
 /// stays (`back` false: a base is awarded to him on the call), the walk back to his primary
 /// lead at the shuffle's `return_mps`.
-pub fn take_track(base: u8, primary: f64, sh: &bb_agents::running::ShuffleParams, on: bb_agents::running::OnThePitch, v_max: f64, t_seen: f64, back: bool) -> Vec<(f64, Vec3)> {
-    let mut out = shuffle_track(base, primary, sh, on, v_max, t_seen);
-    let (gain, v) = sh.motion(on, t_seen, v_max, RUNNER_TAU);
+pub fn take_track(base: u8, primary: f64, sh: &bb_agents::running::ShuffleParams, on: bb_agents::running::OnThePitch, v_max: f64, tau: f64, t_seen: f64, back: bool, field: &Field) -> Vec<(f64, Vec3)> {
+    let mut out = shuffle_track(base, primary, sh, on, v_max, tau, t_seen);
+    let brake = runner_brake(field);
+    let (gain, v) = sh.motion(on, t_seen, v_max, tau);
     let (mut t, mut s, mut v) = (t_seen, primary + gain, v);
     while v > 0.0 {
-        let dt = (v / BRAKE).min(0.02);
-        s += v * dt - 0.5 * BRAKE * dt * dt;
-        v = (v - BRAKE * dt).max(0.0);
+        let dt = (v / brake).min(0.02);
+        s += v * dt - 0.5 * brake * dt * dt;
+        v = (v - brake * dt).max(0.0);
         t += dt;
         out.push((t, runner_path_pos(base, s)));
     }
@@ -1457,6 +1458,13 @@ const JUMP_FULL_SIGMAS: f64 = 2.0;
 /// speed.md). One stopping law for every athlete: fielders (the wall cap, the stop point,
 /// slowing, turning) and runners (braking onto a base, turning round); agent-models §5.3.
 const BRAKE: f64 = throwing::BRAKE_MPS2;
+/// Braking on damp base paths [E], m/s².
+const WET_BRAKE: f64 = 4.25;
+
+fn runner_brake(field: &Field) -> f64 {
+    if field.wet { WET_BRAKE } else { BRAKE }
+}
+
 /// A runner's lateral acceleration on the curve round a base, m/s² [E]: the fielders' grade-50
 /// `a_lat` (agent-models §5.3, the turn law), the same legs turning.
 const RUNNER_A_LAT: f64 = 7.0;
@@ -2539,6 +2547,8 @@ impl Fielder {
 
 #[derive(Clone, Debug)]
 struct Fielder {
+    cut_load_s: f64,
+    slipped: bool,
     id: AgentId,
     /// The ball he is gathering this tick (agent-models §5.2, the gather): where it is and how
     /// it moves, seen directly. `None`: no gather.
@@ -2709,6 +2719,8 @@ struct Fielder {
 
 #[derive(Clone, Debug)]
 struct Runner {
+    slipped: bool,
+    sliding_until: f64,
     id: AgentId,
     start: u8,
     /// Distance along the base path from home, m (base k at k·BASE_L).
@@ -2890,6 +2902,9 @@ pub struct ScorerCarryFact { pub fielder: AgentId, pub t: f64, pub base: u8, pub
 
 #[derive(Clone)]
 pub struct LiveOutput {
+    /// Players losing purchase on a hard cut, counted once per player per play.
+    pub fielder_slips: u32,
+    pub runner_slips: u32,
     /// Time, first baseman and position of his public “I got it” signal.
     pub first_base_call: Option<(f64, AgentId, Vec3)>,
     pub home_decisions: Vec<HomeDecision>,
@@ -3294,7 +3309,7 @@ fn settle_time(fd: &Fielder, spot: Vec3) -> f64 {
     let u = to * (1.0 / d);
     let along = fd.vel.x * u.x + fd.vel.y * u.y;
     let across = m::hypot(fd.vel.x - u.x * along, fd.vel.y - u.y * along);
-    (across / BRAKE).max(run_time_to_stop(d, along, fd.a.speed, fd.a.tau_a))
+    (across / BRAKE).max(run_time_to_stop(d, along, fd.a.speed, fd.a.tau_a, BRAKE))
 }
 
 /// The slowest a runner holds on his way to a base he will stop at, m/s [E]: he does not
@@ -3351,9 +3366,9 @@ fn dive_can_change(margin_s: f64) -> bool {
 
 /// Whether a runner `rem` m past a base, moving toward it at `v_back` m/s (negative if moving
 /// away), still has room to brake onto the bag standing up without overshooting.
-fn can_brake_to_base(rem: f64, v_back: f64) -> bool {
+fn can_brake_to_base(rem: f64, v_back: f64, brake: f64) -> bool {
     let v = v_back.max(0.0);
-    rem >= v * v / (2.0 * BRAKE) + 0.05
+    rem >= v * v / (2.0 * brake) + 0.05
 }
 
 /// One runner's dive back, for the timeline (agent-models §6.4, "Diving back"; data-formats
@@ -3377,7 +3392,7 @@ pub struct RunnerDive {
 /// One tick of a runner diving back: `rem` m from the bag, moving toward it at `v` (signed),
 /// gliding at `glide` once he has left his feet. Returns the new distance, speed and glide, and
 /// whether his hand reached the bag this tick (agent-models §6.4, "Diving back").
-fn dive_tick(rem: f64, v: f64, glide: Option<f64>, v_max: f64, tau: f64) -> (f64, f64, Option<f64>, bool) {
+fn dive_tick(rem: f64, v: f64, glide: Option<f64>, v_max: f64, tau: f64, brake: f64) -> (f64, f64, Option<f64>, bool) {
     // He leaves his feet once moving toward the bag within `DIVE_BACK_M` of it.
     let glide = glide.or_else(|| (v > 0.0 && rem <= DIVE_BACK_M).then(|| (DIVE_KEEP * v).max(DIVE_PUSH_MPS)));
     if let Some(g) = glide {
@@ -3385,34 +3400,34 @@ fn dive_tick(rem: f64, v: f64, glide: Option<f64>, v_max: f64, tau: f64) -> (f64
         return (next, g, Some(g), next <= DIVE_REACH_M);
     }
     // Running at it with no braking cap; moving away, he first brakes through zero.
-    let v = if v < 0.0 { (v + BRAKE * DT).min(0.0) } else { v + (v_max - v) * (DT / tau) };
+    let v = if v < 0.0 { (v + brake * DT).min(0.0) } else { v + (v_max - v) * (DT / tau) };
     (rem - v * DT, v, None, false)
 }
 
 /// One tick of a runner's speed on his way back to a base he will stop on, `rem` m from it:
 /// the speed law, limited by braking distance after this tick's movement, and slowing by
-/// at most `BRAKE` a tick when he is already too fast
+/// at most `brake * DT` a tick when he is already too fast
 /// (agent-models §6.4, Codex recheck P2-2).
-fn approach_speed(v: f64, v_max: f64, tau: f64, rem: f64) -> f64 {
+fn approach_speed(v: f64, v_max: f64, tau: f64, rem: f64, brake: f64) -> f64 {
     let free = v + (v_max - v) * (DT / tau);
-    let brake_step = BRAKE * DT;
+    let brake_step = brake * DT;
     // Leave enough room after travelling v_next·DT to brake from v_next.
-    let cap = (m::sqrt(brake_step * brake_step + 2.0 * BRAKE * rem.max(0.0)) - brake_step).max(APPROACH_MIN_MPS);
+    let cap = (m::sqrt(brake_step * brake_step + 2.0 * brake * rem.max(0.0)) - brake_step).max(APPROACH_MIN_MPS);
     free.min((v - brake_step).max(cap))
 }
 
 /// One step toward a stopping point. If a new goal is too close to brake for, the runner
 /// carries his remaining speed past it and comes back.
-fn step_to_stop(s: f64, signed_v: f64, goal: f64, vmax: f64, tau: f64) -> (f64, f64) {
+fn stop_step(s: f64, signed_v: f64, goal: f64, vmax: f64, tau: f64, brake: f64) -> (f64, f64) {
     let gap = goal - s;
     if gap.abs() < 1e-9 && signed_v.abs() <= APPROACH_MIN_MPS {
         return (goal, 0.0);
     }
     let dir = gap.signum();
     let v = if gap.abs() < 1e-9 || signed_v * dir < 0.0 {
-        signed_v.signum() * (signed_v.abs() - BRAKE * DT).max(0.0)
+        signed_v.signum() * (signed_v.abs() - brake * DT).max(0.0)
     } else {
-        dir * approach_speed(signed_v.abs(), vmax, tau, gap.abs())
+        dir * approach_speed(signed_v.abs(), vmax, tau, gap.abs(), brake)
     };
     let next = s + v * DT;
     if v.abs() <= APPROACH_MIN_MPS && v * dir > 0.0 && (goal - next) * dir <= 0.0 {
@@ -3423,10 +3438,10 @@ fn step_to_stop(s: f64, signed_v: f64, goal: f64, vmax: f64, tau: f64) -> (f64, 
 }
 
 /// Time to plant at a stopping point d metres ahead (v0 is signed toward it).
-fn run_time_to_stop(d: f64, v0: f64, v_max: f64, tau: f64) -> f64 {
+fn run_time_to_stop(d: f64, v0: f64, v_max: f64, tau: f64, brake: f64) -> f64 {
     let (mut s, mut v, mut t) = (0.0, v0, 0.0);
     while (s != d || v != 0.0) && t < 60.0 {
-        (s, v) = step_to_stop(s, v, d, v_max, tau);
+        (s, v) = stop_step(s, v, d, v_max, tau, brake);
         t += DT;
     }
     t
@@ -5735,6 +5750,7 @@ impl<'a> Sim<'a> {
 
     fn catch_hold_s(&self, k: usize, paths: &[Option<CatchRead>]) -> Option<f64> {
         let r = &self.r[k];
+        let brake = runner_brake(self.inp.field);
         let bag_s = r.start as f64 * BASE_L;
         let off = r.s - bag_s;
         let speed = r.v * r.direction;
@@ -5746,7 +5762,7 @@ impl<'a> Sim<'a> {
         if r.start == 3 {
             let tag = self.inp.tag_up;
             let to_home = tag_up_time(tag, tag.react_s, BASE_L, r.vmax, r.tau);
-            let to_bag = run_time_to_stop(off, -speed, r.vmax, r.tau);
+            let to_bag = run_time_to_stop(off, -speed, r.vmax, r.tau, brake);
             if plausible.clone().any(|read| {
                 read.t - self.t >= to_bag
                     && TYPICAL_TRANSFER + typical_throw_time(read.at.norm(), self.cut_seen(None, read.at, 4)) + tag.typical_tag_s + tag_extra_at(4) >= to_home
@@ -5770,10 +5786,10 @@ impl<'a> Sim<'a> {
             let mut t = self.t;
             let react = catch + RUNNER_CATCH_CALL_REACT_S;
             while t < react - 1e-9 && (s != target || v != 0.0) {
-                (s, v) = step_to_stop(s, v, target, r.vmax, r.tau);
+                (s, v) = stop_step(s, v, target, r.vmax, r.tau, brake);
                 t += DT;
             }
-            run_time_to_stop(s - bag_s, -v, r.vmax, r.tau) <= budget
+            run_time_to_stop(s - bag_s, -v, r.vmax, r.tau, brake) <= budget
         });
 
         if recoverable(far) {
@@ -5898,7 +5914,7 @@ impl<'a> Sim<'a> {
                 let gone = (c.t + react - self.t).max(0.0);
                 let off = (r.s - bag_s + run_dist_from(gone, speed, r.vmax, r.tau)).min(d_now + (r.s - bag_s));
                 let v_then = r.vmax - (r.vmax - speed) * m::exp(-gone / r.tau);
-                let back = run_time_to_stop(off, -v_then, r.vmax, r.tau);
+                let back = run_time_to_stop(off, -v_then, r.vmax, r.tau, runner_brake(self.inp.field));
                 let appeal = TYPICAL_TRANSFER + typical_throw_time(m::hypot(base_pos(start).x - c.at.x, base_pos(start).y - c.at.y), self.cut_seen(None, c.at, start));
                 let p_back = chance(appeal - react - back);
                 (v_tag, p_back * after.hold + (1.0 - p_back) * after.out)
@@ -5963,7 +5979,7 @@ impl<'a> Sim<'a> {
             if score >= self.tag_confidence(k) && !self.tag_is_hopeless(k, &paths) {
                 // Back on the bag before the earliest catch he reads as plausible.
                 let r = &self.r[k];
-                let to_bag = run_time_to_stop(r.s - r.start as f64 * BASE_L, -(r.v * r.direction), r.vmax, r.tau);
+                let to_bag = run_time_to_stop(r.s - r.start as f64 * BASE_L, -(r.v * r.direction), r.vmax, r.tau, runner_brake(self.inp.field));
                 let catch = paths.iter().flatten().filter(|read| read.score > 1.0 - RUNNER_CATCH_CONFIDENCE).map(|read| read.t).fold(f64::INFINITY, f64::min);
                 if self.t + to_bag <= catch {
                     let r = &mut self.r[k];
@@ -9036,7 +9052,36 @@ impl<'a> Sim<'a> {
                 fd.dove = false; // recovered
             }
             fd.prior_vel = fd.vel;
-            (fd.pos, fd.vel) = gather_step(fd, fielder_step(fd, t, t_contact));
+            let (pos, vel) = gather_step(fd, fielder_step(fd, t, t_contact));
+            let speed = fd.vel.norm();
+            if field.wet && !fd.dove && speed > SETTLE_V {
+                // The planted foot must supply braking and turning together.
+                // Saturating grip leaves momentum along the old heading.
+                let dv = vel - fd.vel;
+                let along = fd.vel * (dv.dot(fd.vel) / (speed * speed));
+                let across = dv - along;
+                let braking = if dv.dot(fd.vel) < 0.0 { along } else { Vec3::ZERO };
+                let demand = across + braking;
+                let lateral = if field.dirt_at(fd.pos.x, fd.pos.y) { 6.3 } else { 6.0 };
+                // Friction ellipse [E]. Count a slide only after a full foot
+                // plant under excess lateral load on a sharp cut at speed.
+                let load = m::hypot(across.norm() / lateral, braking.norm() / WET_BRAKE);
+                let target = fd.target - fd.pos;
+                let hard = speed > 7.2 && fd.vel.dot(target) <= 0.0;
+                fd.cut_load_s = if hard && across.norm() > lateral * DT { fd.cut_load_s + DT } else { 0.0 };
+                let sliding = fd.cut_load_s >= 0.15;
+                if sliding && !fd.slipped {
+                    fd.slipped = true;
+                    self.out.fielder_slips += 1;
+                }
+                let grip = if sliding { 0.7 } else { 1.0 };
+                let keep = if load > DT { grip * DT / load } else { 1.0 };
+                fd.vel = vel - demand * (1.0 - keep);
+                fd.pos = if keep < 1.0 { fd.pos + fd.vel * DT } else { pos };
+            } else {
+                fd.cut_load_s = 0.0;
+                (fd.pos, fd.vel) = (pos, vel);
+            }
             (fd.pos, fd.vel) = wall_rule(field, fd.pos, fd.vel);
             // An approach is a chaser's: one who stops chasing drops it, so that a later chase
             // on the same line does not start "coming through" (Opus approach review P3-6).
@@ -10334,14 +10379,15 @@ impl<'a> Sim<'a> {
         // `TURN_CLEAR_M` to a runner ahead, and his way back starts there (review 2026-12-03
         // P1-1 (a), game 3000009371 play 125: a 3.97 m turn taken at 8.1 m/s stopped 6.9 m
         // past the bag, beyond a runner holding 6 m off it).
-        let brake_m = v.max(0.0) * v.max(0.0) / (2.0 * BRAKE);
+        let brake = runner_brake(self.inp.field);
+        let brake_m = v.max(0.0) * v.max(0.0) / (2.0 * brake);
         let mut x = room.min(TURN_M);
         while x >= TURN_MIN_M - 1e-9 {
             let stop = x.max(brake_m);
             if stop > room + 1e-9 {
                 return None;
             }
-            let back = run_time_to_stop(stop, v, r.vmax, r.tau) + run_time_to_stop(stop, 0.0, r.vmax, r.tau);
+            let back = run_time_to_stop(stop, v, r.vmax, r.tau, brake) + run_time_to_stop(stop, 0.0, r.vmax, r.tau, brake);
             if (ball - (self.t + back)) / adv.sigma_race_s - adv.caution_z >= 0.0 {
                 return Some(x);
             }
@@ -10795,7 +10841,7 @@ impl<'a> Sim<'a> {
         // Going on, by the rest of the path round the bag behind him if he is on it (review
         // P3-7): the same legs.
         let t_on = if v_fwd > 0.0 { run_time_rounding(r.s, next as f64 * BASE_L, v_fwd, r.vmax, r.tau, r.round_bag.map(|b| (b, r.wide_in))) } else { run_time_from(d_on, v_fwd, r.vmax, r.tau) };
-        let t_back = run_time_to_stop(d_back, -v_fwd, r.vmax, r.tau);
+        let t_back = run_time_to_stop(d_back, -v_fwd, r.vmax, r.tau, runner_brake(self.inp.field));
         // Unforced, he must beat the tag at either base, not only the ball.
         let tag_s = self.inp.tag_up.typical_tag_s;
         let (ball_on, ball_back) = self.runner_ball_races(k, 2 * n + 1, (next, self.t + t_on), (from, self.t + t_back));
@@ -10859,7 +10905,7 @@ impl<'a> Sim<'a> {
         // A decision ends his turn at first: he goes on to second or back to the bag.
         r.turn_s = None;
         r.turn_blocked = false;
-        let must_keep = r.dive_to == Some(from) && !can_brake_to_base(d_back, -v_fwd);
+        let must_keep = r.dive_to == Some(from) && !can_brake_to_base(d_back, -v_fwd, runner_brake(self.inp.field));
         r.dive_to = (r.goal == from && from >= 1 && (must_keep || (!jogging_in && dive_can_change(m_back)))).then_some(from);
         true
     }
@@ -11198,11 +11244,12 @@ impl<'a> Sim<'a> {
             // Diving back into the base behind him (agent-models §6.4): no braking onto it. The
             // choice lapses with any change of goal, or before take-off if the holder is visibly
             // jogging the ball in and the runner still has room to brake (owner's 67906/17).
+            let brake = runner_brake(self.inp.field);
             let jogging_in = self.holder_jogging_in();
             let r = &self.r[k];
             let cancel_no_threat = jogging_in
                 && r.dive.is_none()
-                && r.dive_to.is_some_and(|b| can_brake_to_base(r.s - b as f64 * BASE_L, -(r.direction * r.v)));
+                && r.dive_to.is_some_and(|b| can_brake_to_base(r.s - b as f64 * BASE_L, -(r.direction * r.v), brake));
             if r.dive_to.is_some_and(|b| b != r.goal) || r.hold_s.is_some() || r.tag_up || r.set_start.is_some() || cancel_no_threat {
                 self.r[k].dive_to = None;
             }
@@ -11212,7 +11259,7 @@ impl<'a> Sim<'a> {
             let away = (r.direction * r.v).max(0.0);
             if let Some(b) = r.dive_to
                 && r.s > b as f64 * BASE_L + 1e-6
-                && r.s + away * away / (2.0 * BRAKE) < (b + 1) as f64 * BASE_L - 0.5
+                && r.s + away * away / (2.0 * brake) < (b + 1) as f64 * BASE_L - 0.5
             {
                 self.step_dive(k, b);
                 if self.done {
@@ -11272,11 +11319,12 @@ impl<'a> Sim<'a> {
             }
             let tau = if r.set_start.is_some() { r.tau * tag.tau_gain } else { r.tau };
             let prev = r.s;
+            let wet = self.inp.field.wet;
             let (nxt, stop_speed) = if stopping {
                 // A runner going partway runs out to his hold on his own legs, as his hold check
                 // (`catch_hold_s`) plans it (2026-12-09: he crept at a shuffle's 3 m/s until
                 // then, unsourced for this; partway-run note §3).
-                let (nxt, v) = step_to_stop(prev, r.direction * r.v, goal_s, r.vmax, tau);
+                let (nxt, v) = stop_step(prev, r.direction * r.v, goal_s, r.vmax, tau, brake);
                 // On his path his coordinate moves 1/lam as fast as he runs (review P3-2).
                 match r.round_bag {
                     Some(b) if (nxt - goal_s).abs() > 1e-9 => {
@@ -11289,7 +11337,7 @@ impl<'a> Sim<'a> {
                 // For a running arrival, keep his crossing speed. If turning, brake in the
                 // old direction until he stops, then accelerate toward the new goal.
                 let mut signed = if r.v > 1e-9 && r.direction != dir {
-                    r.direction * (r.v - BRAKE * DT).max(0.0)
+                    r.direction * (r.v - brake * DT).max(0.0)
                 } else {
                     dir * (r.v + (r.vmax - r.v) * (DT / tau))
                 };
@@ -11351,8 +11399,35 @@ impl<'a> Sim<'a> {
                         };
                         cap = cap.min(m::sqrt(tight_turn_speed() * tight_turn_speed() + 2.0 * BRAKE * d.max(0.0)));
                     }
+                    if wet {
+                        // Both feasible corner speed and braking distance depend
+                        // on grip (v²/r and v²/2d). A late cut can still exceed it.
+                        cap *= m::sqrt(brake / BRAKE);
+                        // A late decision leaves only a tight turn at the bag.
+                        // Test actual speed before the plant, including any
+                        // overspeed he could not brake off in time.
+                        let radius = match r.round_bag {
+                            Some(b) if (prev - b as f64 * BASE_L).abs() < rp.a => rp.r,
+                            // A runner who may stop at his goal has not yet
+                            // committed to the turn, even if he slowed for one.
+                            None if nb < goal as i64 && (1..=3).contains(&nb) && prev + signed * DT >= nb as f64 * BASE_L => TIGHT_TURN_RADIUS_M,
+                            _ => f64::INFINITY,
+                        };
+                        let plant_speed = signed.min(cap.max(r.v - brake * DT));
+                        if plant_speed * plant_speed > 6.3 * radius {
+                            // The sliding foot cannot push off for one stride.
+                            r.sliding_until = now + 0.25;
+                            if !r.slipped {
+                                r.slipped = true;
+                                self.out.runner_slips += 1;
+                            }
+                        }
+                        if now < r.sliding_until {
+                            cap = cap.min((r.v - brake * DT).max(0.0));
+                        }
+                    }
                     if signed > cap {
-                        signed = cap.max(r.v - BRAKE * DT).min(signed);
+                        signed = cap.max(r.v - brake * DT).min(signed);
                     }
                 }
                 (prev + signed * DT / lam, signed)
@@ -11523,7 +11598,7 @@ impl<'a> Sim<'a> {
         }
         let r = &self.r[k];
         let toward = -(r.direction * r.v);
-        let (rem, v, glide, touched) = dive_tick(r.s - bs, toward, r.dive.map(|d| d.v), r.vmax, r.tau);
+        let (rem, v, glide, touched) = dive_tick(r.s - bs, toward, r.dive.map(|d| d.v), r.vmax, r.tau, runner_brake(self.inp.field));
         let (now, prev) = (self.t, r.s);
         let r = &mut self.r[k];
         if r.v == 0.0 && v != 0.0 {
@@ -11626,7 +11701,7 @@ impl<'a> Sim<'a> {
         let Some(fd) = self.f.iter().find(|f| f.id == catcher) else { return };
         let at = fd.pos;
         let ball = t_catch + TYPICAL_TRANSFER + typical_throw_time(m::hypot(base_pos(b).x - at.x, base_pos(b).y - at.y), self.cut_seen(None, at, b));
-        let mine = self.t + run_time_to_stop(r.s - bs, -(r.direction * r.v), r.vmax, r.tau);
+        let mine = self.t + run_time_to_stop(r.s - bs, -(r.direction * r.v), r.vmax, r.tau, runner_brake(self.inp.field));
         if ball - mine < DIVE_CLOSE_S {
             self.r[k].dive_to = Some(b);
         }
@@ -11959,10 +12034,9 @@ impl<'a> Sim<'a> {
             Some(o) if o.continuation.is_some() => 1.0,
             Some(o) => {
                 let v = self.throw_speed(by, tgt, su.hurry(since)) * su.speed_mult(su.hurry(since));
-                let d = (tgt - fd.pos).norm();
                 let tag = if o.force { 0.0 } else { self.f[receiver].a.tag_apply_s + tag_extra_at(b) };
                 let cut = self.cut_seen(Some(by), fd.pos, b);
-                let ball_at = |e: f64| (self.t + direct_time(e * v, d, cut)).max(race.receiver_at) + 0.05 + tag;
+                let ball_at = |e: f64| (self.t + self.leg_time(fd.pos, tgt, e * v, cut)).max(race.receiver_at) + 0.05 + tag;
                 (0..=20).map(|i| throwing::EFFORT_MIN + (1.0 - throwing::EFFORT_MIN) * i as f64 / 20.0).find(|&e| o.runner_at - ball_at(e) >= SAFE_MARGIN_S).unwrap_or(1.0)
             }
         };
@@ -12077,7 +12151,7 @@ impl<'a> Sim<'a> {
                 if blocked {
                     return 1.0;
                 }
-                let t_run = if b == lo { run_time_to_stop(d, -v_fwd, TYPICAL_RUNNER_SPEED, RUNNER_TAU) } else { run_time_from(d, v_fwd, TYPICAL_RUNNER_SPEED, RUNNER_TAU) };
+                let t_run = if b == lo { run_time_to_stop(d, -v_fwd, TYPICAL_RUNNER_SPEED, RUNNER_TAU, runner_brake(self.inp.field)) } else { run_time_from(d, v_fwd, TYPICAL_RUNNER_SPEED, RUNNER_TAU) };
                 let carry = self.t.max(ready) + run_time_to(self.inp.field, fd, base_pos(b), 0.6) + fd.a.tag_apply_s + tag_extra_at(b);
                 let race = self.throw_race(by, b);
                 let thrown = race.ball_at + self.f[race.receiver].a.tag_apply_s + tag_extra_at(b);
@@ -12265,6 +12339,25 @@ impl<'a> Sim<'a> {
         if self.r.iter().any(|r| !r.out && !r.scored && (r.overrun != OverrunPhase::None || r.v > SEEN_MOVING_MPS)) { 1.0 } else { throwing::EFFORT_MIN }
     }
 
+    /// Keep the learned times in calm, dry conditions. In wind, judge each
+    /// leg along its own line. A low throw can also skid or roll on wet ground.
+    fn leg_time(&self, from: Vec3, to: Vec3, speed: f64, cut: Cut) -> f64 {
+        let line = to - from;
+        let d = m::hypot(line.x, line.y);
+        let env = self.inp.env;
+        if d == 0.0 || (env.wind == Vec3::ZERO && (cut == Cut::No || !self.inp.field.wet)) {
+            return direct_time(speed, d, cut);
+        }
+        let short = match cut {
+            Cut::No => return solve_throw(&throw_frame(env, line), THROW_RELEASE_Z, THROW_CATCH_Z, d, speed)
+                .map_or(f64::INFINITY, |s| s.t_flight),
+            Cut::Relay => cut_spot(d),
+            Cut::Through | Cut::ThroughThird => through_spot(d),
+        };
+        bb_physics::throw::cut_throw_time_along(env, self.inp.field, from, to,
+            THROW_RELEASE_Z, THROW_CATCH_Z, CUT_HEIGHT_M, d - short, speed)
+    }
+
     /// Lead the cutoff man by the progress he can make during
     /// the flight. Use his visible motion toward the shared relay spot, never his
     /// private target. Once there he is expected to stop.
@@ -12276,9 +12369,17 @@ impl<'a> Sim<'a> {
         if closing <= 0.0 {
             return pos;
         }
-        let flight = throw_time(effort * self.throw_speed(by, pos, 0.0), (from - pos).norm());
+        let flight = self.leg_time(from, pos, effort * self.throw_speed(by, pos, 0.0), Cut::No);
         if !flight.is_finite() {
             return pos;
+        }
+        let distance = to_spot.norm();
+        let speed = closing / distance;
+        // If even immediate braking carries him past the spot on wet grass,
+        // lead him to where he can actually be when the throw arrives.
+        if self.inp.field.wet && speed * speed > 2.0 * WET_BRAKE * distance {
+            let t = flight.min(speed / WET_BRAKE);
+            return pos + to_spot * ((speed - 0.5 * WET_BRAKE * t) * t / distance);
         }
         pos + to_spot * (closing * flight / to_spot.dot(to_spot)).min(1.0)
     }
@@ -12476,9 +12577,10 @@ impl<'a> Sim<'a> {
         // Straight to a base with a cutoff man in the throw: low enough for him to cut it
         // (agent-models §5.5); a throw to the cutoff man himself is aimed at him.
         let cut = if relay { None } else { self.cutoff_out(by, b) };
+        let aim_env = throw_frame(self.inp.env, tgt - r0);
         let elev = match cut {
-            Some(out) => cut_elev(self.inp.env, THROW_RELEASE_Z, THROW_CATCH_Z, CUT_HEIGHT_M, d, out, v_aim),
-            None => solve_throw(self.inp.env, release_z, THROW_CATCH_Z, d, v_aim).map(|s| s.elev),
+            Some(out) => cut_elev(&aim_env, THROW_RELEASE_Z, THROW_CATCH_Z, CUT_HEIGHT_M, d, out, v_aim),
+            None => solve_throw(&aim_env, release_z, THROW_CATCH_Z, d, v_aim).map(|s| s.elev),
         }
         .unwrap_or(THROW_MAX_ELEV);
         // Execution noise: speed 3%, then direction (the draw order of the vacuum model).
@@ -12691,7 +12793,7 @@ impl<'a> Sim<'a> {
             r.reading_contact = true;
             r.went_on_pitch = on == bb_agents::running::OnThePitch::Go;
             if self.inp.record {
-                let mut track = shuffle_track(r.start, primary, &sh, on, r.vmax, contact);
+                let mut track = shuffle_track(r.start, primary, &sh, on, r.vmax, r.tau, contact);
                 // The live play records him from contact on.
                 track.retain(|&(t, _)| t < contact - 1e-9);
                 self.out.actors[9 + k].1 = track;
@@ -12805,6 +12907,8 @@ fn new_sim<'a>(inp: &'a LiveInput<'a>, st: &'a mut RulesState) -> Sim<'a> {
         .map(|i| {
             let mut r = rng(seed, play, inp.fielders[i], Purpose::FielderPerception, 0);
             Fielder {
+                cut_load_s: 0.0,
+                slipped: false,
                 id: inp.fielders[i],
                 a: inp.fattrs[i],
                 pos: home[i],
@@ -12878,6 +12982,8 @@ fn new_sim<'a>(inp: &'a LiveInput<'a>, st: &'a mut RulesState) -> Sim<'a> {
         .runners
         .iter()
         .map(|x| Runner {
+            slipped: false,
+            sliding_until: f64::NEG_INFINITY,
             id: x.id,
             start: x.base,
             s: if x.base == 0 { batter_start_s(inp.batter_box) } else { lead_s(x.base) },
@@ -12940,7 +13046,7 @@ fn new_sim<'a>(inp: &'a LiveInput<'a>, st: &'a mut RulesState) -> Sim<'a> {
         call_eta_cache: Default::default(),
         last_known: vec![(false, 0, false); 9],
         last_jobs: vec![(Role::Idle, None); 9],
-        out: LiveOutput { first_base_call: None, home_decisions: Vec::new(), scorer_carries: Vec::new(), first_handling: None, scorer_throws: Vec::new(), batter_first_eta: None, ref_set_s: None, facts: Vec::new(), events: Vec::new(), path, ball_track: Vec::new(), beyond: None, actors, secured: Vec::new(), released: Vec::new(), hurry: Vec::new(), effort: Vec::new(), dives: Vec::new(), runner_dives: Vec::new(), calls: Vec::new() },
+        out: LiveOutput { fielder_slips: 0, runner_slips: 0, first_base_call: None, home_decisions: Vec::new(), scorer_carries: Vec::new(), first_handling: None, scorer_throws: Vec::new(), batter_first_eta: None, ref_set_s: None, facts: Vec::new(), events: Vec::new(), path, ball_track: Vec::new(), beyond: None, actors, secured: Vec::new(), released: Vec::new(), hurry: Vec::new(), effort: Vec::new(), dives: Vec::new(), runner_dives: Vec::new(), calls: Vec::new() },
         bounce_k: 1000,
         done: false,
         last_fact_t: t_c,
@@ -13012,6 +13118,7 @@ impl<'a> Sim<'a> {
             out: {
                 let o = &self.out;
                 LiveOutput {
+                    fielder_slips: o.fielder_slips, runner_slips: o.runner_slips,
                     first_base_call: o.first_base_call,
                     home_decisions: Vec::new(),
                     scorer_carries: o.scorer_carries.clone(),
@@ -15899,6 +16006,80 @@ mod tests {
         assert!(reached_s < 2.0, "reached target promptly ({reached_s:.2} s)");
         assert!(min_speed < 0.5, "slowed through a plant/stop during 149° reversal (min_speed={min_speed:.2} m/s)");
         assert!(max_arc_deg < 45.0, "no continuous spin arc while moving > 0.9 m/s (max_arc={max_arc_deg:.1}°)");
+    }
+
+    #[test]
+    fn wet_pitch_track_matches_the_run_then_brakes_on_wet_ground() {
+        use bb_agents::running::{OnThePitch::Go, ShuffleParams};
+        let mut fx = fixture(&[(7, 1)]);
+        fx.field.wet = true;
+        let weather = crate::weather::Conditions { rain: true, ..Default::default() };
+        let tau = RUNNER_TAU * weather.start_factor();
+        let sh = ShuffleParams::default();
+        let primary = BASE_L + 3.0;
+        let seen = sh.first_step(Go) + 0.53;
+        let track = take_track(1, primary, &sh, Go, 8.2, tau, seen, true, &fx.field);
+        for &(t, pos) in track.iter().take_while(|&&(t, _)| t <= seen) {
+            let gain = sh.motion(Go, t, 8.2, tau).0;
+            assert!((pos - runner_path_pos(1, primary + gain)).norm() < 1e-9);
+        }
+        let (gain, v) = sh.motion(Go, seen, 8.2, tau);
+        let stop = seen + v / WET_BRAKE;
+        let peak = runner_path_pos(1, primary + gain + v * v / (2.0 * WET_BRAKE));
+        assert!(track.iter().any(|&(t, pos)| (t - stop).abs() < 1e-9 && (pos - peak).norm() < 1e-9));
+        assert!((track.last().unwrap().1 - runner_path_pos(1, primary)).norm() < 1e-9);
+    }
+
+    #[test]
+    fn wet_runners_shorten_their_hold_and_brake_normally_before_diving_back() {
+        let check = |wet| {
+            let mut fx = fixture(&[(7, 2)]);
+            fx.field.wet = wet;
+            let inp = input(&fx, vec![
+                RunnerIn { id: fx.st.batter, base: 0, speed: 8.2, tau_s: RUNNER_TAU },
+                RunnerIn { id: 7, base: 2, speed: 8.2, tau_s: RUNNER_TAU },
+            ]);
+            let mut st = fx.st.clone();
+            let mut sim = new_sim(&inp, &mut st);
+            sim.start_runners();
+            let read = CatchRead { score: 0.5, t: 5.0, at: Vec3::new(-15.0, 45.0, 0.0) };
+            let hold = sim.catch_hold_s(1, &[Some(read)]).unwrap();
+            sim.r[1].s = 2.0 * BASE_L + 4.0;
+            sim.r[1].direction = 1.0;
+            sim.r[1].v = 6.0;
+            sim.step_dive(1, 2);
+            assert!(sim.r[1].dive.is_none());
+            (hold, sim.r[1].v)
+        };
+        let (dry, wet) = (check(false), check(true));
+        assert!(wet.0 < dry.0, "wet {wet:?}, dry {dry:?}");
+        assert_eq!(dry.1, 6.0 - BRAKE * DT);
+        assert_eq!(wet.1, 6.0 - WET_BRAKE * DT);
+    }
+
+    #[test]
+    fn wet_ground_limits_a_hard_cut_and_braking() {
+        let cut = |wet| {
+            let mut fx = fixture(&[]);
+            fx.field.wet = wet;
+            let inp = input(&fx, vec![RunnerIn { id: fx.st.batter, base: 0, speed: 8.2, tau_s: bb_agents::running::LEAGUE_TAU_S }]);
+            let mut st = fx.st.clone();
+            let mut sim = new_sim(&inp, &mut st);
+            sim.t = 2.0;
+            sim.f[SS].pos = Vec3::new(0.0, 30.0, 0.0);
+            sim.f[SS].vel = Vec3::new(8.0, 0.0, 0.0);
+            sim.f[SS].target = Vec3::new(-20.0, 90.0, 0.0);
+            for _ in 0..12 {
+                sim.move_fielders();
+                sim.t += DT;
+            }
+            (sim.f[SS].vel, sim.out.fielder_slips)
+        };
+        let (dry, wet) = (cut(false), cut(true));
+        assert_eq!((dry.1, wet.1), (0, 1));
+        assert!(wet.0.x > dry.0.x && wet.0.y < dry.0.y);
+        let braking = |a| stop_step(0.0, 7.0, -1.0, 8.0, 1.0, a).1;
+        assert!(braking(WET_BRAKE) > braking(BRAKE));
     }
 
     // agent-models §5.3: a fielder at 7 m/s whose target swings 90° carries on the old way
@@ -22880,7 +23061,7 @@ mod tests {
         // exchange, against the runner's stop and run back by his own legs.
         let fd = &sim.f[SS];
         let to_first = RELAY_TRANSFER_FRAC * fd.a.transfer_quick + solve_throw(sim.inp.env, THROW_RELEASE_Z, THROW_CATCH_Z, (base_pos(1) - at).norm(), fd.a.arm).unwrap().t_flight;
-        let back = run_time_to_stop(BASE_L - 9.5, -7.7, sim.r[1].vmax, sim.r[1].tau);
+        let back = run_time_to_stop(BASE_L - 9.5, -7.7, sim.r[1].vmax, sim.r[1].tau, BRAKE);
         assert!(to_first + 1.0 < back, "first is hopeless: the ball there in {to_first:.2} s, his way back {back:.2} s");
         assert!(sim.runner_relook(1));
         assert!(sim.r[1].last_timing_draw.abs() < 4.0);
@@ -23287,7 +23468,7 @@ mod tests {
         assert_eq!((sim.r[1].goal, sim.r[1].dive_to), (2, None));
         // The third baseman's throw to second beats him by more than a dive saves, so he brakes
         // in (agent-models §6.4, "Diving back", "When"): the braked return's law.
-        let expected = run_time_to_stop(8.0, -7.0, sim.r[1].vmax, RUNNER_TAU);
+        let expected = run_time_to_stop(8.0, -7.0, sim.r[1].vmax, RUNNER_TAU, BRAKE);
         let t0 = sim.t;
         sim.move_runners();
         sim.t += DT;
@@ -23556,7 +23737,7 @@ mod tests {
         assert!(v_in <= APPROACH_MIN_MPS + BRAKE * DT, "arrived at {v_in} m/s");
         assert_eq!(sim.r[1].v, 0.0, "planted on the bag");
         // His estimate of the trip is the trip: braking in, from 7 m/s and 12 m out.
-        let expected = run_time_to_stop(12.0, 7.0, sim.r[1].vmax, RUNNER_TAU);
+        let expected = run_time_to_stop(12.0, 7.0, sim.r[1].vmax, RUNNER_TAU, BRAKE);
         assert!(((sim.t - t0) - expected).abs() < 3.0 * DT, "took {:.3} s, expected {expected:.3} s", sim.t - t0);
     }
 
@@ -27749,7 +27930,7 @@ mod tests {
         sim.out.secured.push((2.0, sim.f[5].id));
         let r = &mut sim.r[1];
         (r.s, r.v, r.direction, r.goal, r.hold_s, r.retouch) = (2.0 * BASE_L + 4.0, 0.0, 1.0, 2, None, true);
-        let mine = run_time_to_stop(4.0, 0.0, sim.r[1].vmax, sim.r[1].tau);
+        let mine = run_time_to_stop(4.0, 0.0, sim.r[1].vmax, sim.r[1].tau, BRAKE);
         assert!(mine > 1.4, "his way back from rest: {mine:.2} s");
         sim.retouch_dive(1);
         assert_eq!(sim.r[1].dive_to, Some(2));

@@ -223,7 +223,12 @@ fn box_view(b: &bb_stats::BoxScore) -> Value {
         json!({"bat":hitters,"pit":pitchers,"line":b.linescore[i],"hits":b.teams[i].h,
             "runs":b.teams[i].runs,"lob":b.teams[i].left_on_base})
     });
-    json!({"schema":1,"sides":sides})
+    let weather = b.weather.map(|w| json!({
+        "windMph":w.wind_mph, "windTowardDeg":w.toward_deg, "temperatureF":w.temp_f,
+        "humidityPct":w.humidity_pct, "elevationFt":w.elevation_ft, "rain":w.rain,
+        "airDensityKgM3":w.density_mg_m3 as f64 / 1e6
+    }));
+    json!({"schema":1,"sides":sides,"weather":weather})
 }
 
 // Panic containment for malformed save data; no Rust unwinding across the C boundary.
@@ -394,6 +399,10 @@ mod tests {
             assert!(games.iter().any(|x| x["final"] == false));
             assert_eq!(bb_league_box(handle, g.game_id, &mut bytes, &mut n), 1);
             let b = take(bytes, n);
+            let w = g.weather.unwrap();
+            assert_eq!(b["weather"]["windMph"], w.wind_mph);
+            assert_eq!(b["weather"]["temperatureF"], w.temp_f);
+            assert_eq!(b["weather"]["rain"], w.rain);
             for (side, runs) in g.runs.into_iter().enumerate() {
                 assert_eq!(b["sides"][side]["runs"], runs);
                 // The nine who started, and any who came in after them (pinch hitters, runners
@@ -453,6 +462,7 @@ mod tests {
     #[test]
     fn the_screens_show_the_stats_engines_numbers() {
         use bb_league::statbook::{Level, bat_value, pit_value};
+        use std::collections::BTreeSet;
         let file = std::env::temp_dir().join(format!("bb-ffi-stats-{}.bbl", std::process::id()));
         let path = CString::new(file.to_str().unwrap()).unwrap();
         let mut l = League::new(6, 2, 4).unwrap();
@@ -468,7 +478,7 @@ mod tests {
             let handle = bb_league_open(path.as_ptr(), 1, &mut bytes, &mut n);
             let doc = take(bytes, n);
             assert!(!handle.is_null(), "{doc}");
-            let (mut batters, mut pitchers, mut war_sum) = (0, 0, 0.0);
+            let (mut batters, mut pitchers, mut war_sum) = (BTreeSet::new(), BTreeSet::new(), 0.0);
             let mut one_batter = None;
             for p in doc["players"].as_array().unwrap() {
                 let id = p["id"].as_u64().unwrap() as u32;
@@ -476,7 +486,7 @@ mod tests {
                 let b = book.player_bat(id);
                 match adv.get("batAdv") {
                     Some(a) => {
-                        batters += 1;
+                        assert!(batters.insert(id));
                         assert!(b.pa > 0);
                         for (shown, key) in [("OPS+", "ops+"), ("wRC+", "wrc+"), ("WAR", "war")] {
                             let want = bat_value(key, &b, &book.player_fld(id), &c);
@@ -491,7 +501,7 @@ mod tests {
                 let pl = book.player_pit(id);
                 match adv.get("pitAdv") {
                     Some(a) => {
-                        pitchers += 1;
+                        assert!(pitchers.insert(id));
                         assert_eq!(a["IP"], rates_text(pl.outs));
                         for (shown, key) in [("ERA", "era"), ("ERA+", "era+"), ("FIP", "fip"), ("WAR", "pwar")] {
                             let want = pit_value(key, &pl, &c);
@@ -506,7 +516,9 @@ mod tests {
                     None => assert_eq!(pl.bf, 0),
                 }
             }
-            assert!(batters > 20 && pitchers > 5, "{batters} batters, {pitchers} pitchers");
+            // Substitutions vary with the play. Check everyone with a plate appearance or batter faced.
+            assert_eq!(batters, book.bat.iter().filter(|(_, b)| b.pa > 0).map(|(&(id, _), _)| id).collect());
+            assert_eq!(pitchers, book.pit.iter().filter(|(_, p)| p.bf > 0).map(|(&(id, _), _)| id).collect());
             // Each club's WAR is its hitters' and pitchers' added up; the clubs add up to the players.
             let clubs: f64 = doc["teams"]
                 .as_array()

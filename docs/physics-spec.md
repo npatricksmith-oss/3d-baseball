@@ -77,7 +77,27 @@ SVP     = 4.5841 · exp( (18.687 − Tc/234.5) · Tc / (257.14 + Tc) )     # sat
 ```
 
 - **Calculator default environment:** 70 °F, 29.92 inHg, 50% RH, 15 ft elevation → **ρ = 1.1938 kg/m³** [D].
-- v1 uses one ρ per ballpark (elevation from the park config, standard weather). Weather variation and wind come later (PLAN §14), but the flight equations below already take air velocity, so adding wind needs no model change.
+- League games use the home park and season day. The 30 outdoor profiles in `bb_game::weather` use approximate elevations, regional temperatures peaking around day 110, humidity, light rain and wind [E]. The farm uses its parent park. Pressure stays at 29.92 inHg. Conditions stay fixed except for gusts.
+- Wind points **toward** 0° at centre, 90° at right, 180° at home and 270° at left. One gust per pitch scales the mean speed by 1 + 0.10 times a normal draw truncated at ±2.5 [E]. Pitches, batted balls and throws share that air until the play ends. Throwers judge the wind along and across the line to the receiver, including when aiming through a cutoff man. Fielders compare the direct throw with both legs of a relay using the wind along each route. The cutoff man judges the destination from the projected first hop and allows for the bounce and roll on the current surface. On wet grass the thrower also allows for a moving relay man sliding past his spot under braking.
+- Exhibitions default to the calculator in calm, dry weather. From `sim/`, try `cargo run --release -p bb_cli --no-default-features -- game --seed 5 --weather-seed 10 --park 27 --day 110` for Denver. The Rust entry point `Game::with_weather` also accepts fixed conditions.
+
+**Carry check.** A fly to centre at 98.5 mph, 28°, 2,200 rpm backspin, starting 3 ft up, carries 400 ft in the default air. Changing one input at a time gives 431 ft with 10 mph out, 362 ft with 10 mph in, 407 ft at 95 °F and 425 ft at 5,280 ft. These are steady-wind distances to ground contact with no fence. Run `cargo test -p bb_game --test weather -- --include-ignored --nocapture` for this check and a four-way comparison using game seeds 1–16.
+
+**Seeded games.** Each row uses the same 16 exhibition seeds. Temperature, humidity and altitude stay fixed at the calculator defaults to isolate wet surfaces and grip. Wind varies around the listed mean. These are small samples and include changes in pitches, contact and game length.
+
+| Conditions | Plate appearances | HR | HR per 100 PA | Walks | Mean pitch miss | Fielder slips | Runner slips |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Dry, 10 mph in | 1,236 | 8 | 0.65 | 149 | 17.74 cm | 0 | 0 |
+| Dry, calm | 1,180 | 31 | 2.63 | 121 | 17.87 cm | 0 | 0 |
+| Dry, 10 mph out | 1,269 | 69 | 5.44 | 128 | 18.10 cm | 0 | 0 |
+| Wet, calm | 1,363 | 41 | 3.01 | 177 | 19.67 cm | 85 | 14 |
+
+The pitch miss is distance from the target on pitches with a plate crossing. A slip is a brief slide during a cut. The scorer does not yet award official errors. One wet, calm plate appearance ended in a base award on a throw out of play. None did in the three dry conditions.
+
+**Light rain [E].** A wet grip widens release angle scatter by 10% for pitches and 15% for throws. On dirt and grass, sliding friction falls by 22% and 30%, bounce restitution falls by 10%, and rolling resistance rises by 12% and 30%. A low ball can skid through its first hop and then slow faster once rolling.
+
+Players take 8% longer to build speed (acceleration time constant). Braking drops from 4.75 to 4.25 m/s². Runners use that same limit to judge how far they can lead off on a possible catch and to reverse direction before diving back. Fielders share traction between braking and turning. Runners slow for bends according to radius and available grip. Slip counts measure lost purchase on hard cuts, once per player per play. They include no scoring decisions. These estimates cover playable rain, with no pooling, delays or changing roof state.
+
 
 ---
 
@@ -508,7 +528,7 @@ Additional batted-ball cross-check points (same model, calculator atmosphere):
 | Group | Parameters | Lives in |
 | :--- | :--- | :--- |
 | Ball | m, R, α | `physics.toml` |
-| Air | ρ inputs per park; wind (zero in v1) | Park config |
+| Air | Game density and park-relative wind (§3) | Park config |
 | Aero | cd0, cdspin, cl0, cl1, cl2, τ₁₀₀ | `physics.toml` |
 | Integration | Δt per phase, event tolerance | `physics.toml` |
 | Bat | Profile table, ρ_w, cup option; per-player bat selection | Equipment config |

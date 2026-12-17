@@ -389,3 +389,58 @@ fn cutoff_observes_the_hop_that_makes_a_throw_late() {
     sim.r.iter_mut().find(|r| r.start == 3).unwrap().s = 4.0 * BASE_L - 22.0;
     assert!(!sim.should_cut(cut, p, v));
 }
+
+#[test]
+fn cutoff_reads_the_wind_on_a_low_throw_home() {
+    let check = |wind_y| {
+        let mut fx = fixture(&[(7, 3)]);
+        fx.env.wind = Vec3::Y * wind_y;
+        let inp = input(&fx, vec![
+            d24_batter(&fx),
+            RunnerIn { id: 7, base: 3, speed: 8.2, tau_s: 0.76 },
+        ]);
+        let mut st = fx.st.clone();
+        let mut sim = new_sim(&inp, &mut st);
+        let cut = 2;
+        sim.f[cut].role = Role::Relay(4);
+        sim.f[cut].pos = Vec3::new(0.0, 30.0, 0.0);
+        let from = Vec3::new(0.0, 88.0, THROW_RELEASE_Z);
+        let home = base_pos(4);
+        let env = throw_frame(&fx.env, home - from);
+        let el = cut_elev(&env, THROW_RELEASE_Z, THROW_CATCH_Z, CUT_HEIGHT_M, 88.0, 58.0, 37.0).unwrap();
+        sim.launch_throw(throw_state(from, Vec3::Y * -1.0, 37.0, el), home, 4, 1, false);
+        while sim.t < THROW_READ_S && sim.ball_at(sim.t).0.y > 30.0 {
+            sim.t += DT;
+        }
+        let (p, v) = sim.ball_at(sim.t);
+        assert!(sim.in_cut_lane(cut) && p.z <= CATCH_MAX_Z);
+        let r = sim.r.iter_mut().find(|r| r.start == 3).unwrap();
+        (r.s, r.goal, r.v) = (4.0 * BASE_L - 20.0, 4, 8.0);
+        sim.should_cut(cut, p, v)
+    };
+    assert!(!check(-5.0), "tailwind leaves time for the tag");
+    assert!(check(5.0), "headwind makes the same play too late");
+}
+
+#[test]
+fn relay_lead_accounts_for_wind_and_wet_stopping_distance() {
+    let lead = |wind_y, wet, gap| {
+        let mut fx = fixture(&[]);
+        fx.env.wind = Vec3::Y * wind_y;
+        fx.field.wet = wet;
+        let inp = input(&fx, vec![d24_batter(&fx)]);
+        let mut st = fx.st.clone();
+        let mut sim = new_sim(&inp, &mut st);
+        let from = Vec3::Y * 90.0;
+        held_at(&mut sim, CF, from);
+        let spot = Sim::relay_spot(from, 4, true);
+        let man = sim.deep_relay_man(from, 4);
+        sim.f[man].pos = spot - Vec3::Y * gap;
+        sim.f[man].vel = Vec3::Y * 6.0;
+        sim.return_aim(CF, man, 4, 1.0).y - spot.y
+    };
+    // The throw travels toward home, the infielder runs toward centre.
+    assert!(lead(5.0, false, 14.0) > lead(-5.0, false, 14.0));
+    assert!(lead(0.0, false, 3.0).abs() < 1e-8);
+    assert!(lead(0.0, true, 3.0) > 1.0);
+}
