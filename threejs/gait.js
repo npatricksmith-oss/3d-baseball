@@ -98,8 +98,14 @@ function schedule(track, first, base, leadUntil) {
   return steps
 }
 
-export function gait(actor, t, first, { mirror = 1, base, leadUntil, cover, stature = 1 } = {}) {
+export function gait(
+  actor,
+  t,
+  first,
+  { mirror = 1, base, leadUntil, cover, stature = 1, opening = 0 } = {},
+) {
   const { track } = actor
+  const rightFirst = opening > 0
   const center = (at) => {
     if (cover) return cover.center(at)
     const v = poseAt(track, at).position
@@ -131,7 +137,7 @@ export function gait(actor, t, first, { mirror = 1, base, leadUntil, cover, stat
   let index = steps.findLastIndex((at) => at <= t)
   index = Math.max(0, Math.min(index, steps.length - 3))
   const beat = steps[index + 1] - steps[index]
-  const phase = index + clamp((t - steps[index]) / beat, -1, 1)
+  const phase = index + Number(rightFirst) + clamp((t - steps[index]) / beat, -1, 1)
   // The heel settles before the hips pass above the supporting shoe.
   // Let the belt tip and the weight travel over that side. Keep both
   // the replay root and the supporting studs in their recorded places.
@@ -184,7 +190,7 @@ export function gait(actor, t, first, { mirror = 1, base, leadUntil, cover, stat
     const facing = direction(mid)
     const settling = velocity(mid)
     const lead = sideways(mid, settling)
-    const toe = facing + side * 0.13 * (1 - ease(settling, 1.2, 5)) - lead * 1.4
+    let toe = facing + side * 0.13 * (1 - ease(settling, 1.2, 5)) - lead * 1.4
     const width = lerp(0.159, 0.082, ease(settling, 0.5, 5)) + 0.108 * pivot
     const straighten = base
       ? 1 - Math.max(pivot, turnRate(track, mid, cover), turnRate(track, end, cover))
@@ -197,6 +203,13 @@ export function gait(actor, t, first, { mirror = 1, base, leadUntil, cover, stat
       side * 0.063 * (1 - ease(settling, 1.1, 2.64)) * (1 - pivot) * (1 - line),
       0.092,
     )
+    // Drop the opening foot back on a reversal. A full sideways
+    // stride at the new heading would land on the supporting foot.
+    if (j === 0 && opening) {
+      const drop = ease(Math.abs(opening), 0.44, 2.6)
+      ankle.lerp(point(center(mid), facing - 0.275 * opening, side * 0.202, 0, 0.092), drop)
+      toe -= 0.282 * opening * drop
+    }
     if (lead)
       ankle.lerp(
         point(center(mid), facing, side * 0.069, side * (side > 0 ? 0.358 : 0.325), 0.092),
@@ -227,13 +240,17 @@ export function gait(actor, t, first, { mirror = 1, base, leadUntil, cover, stat
   }
 
   function foot(side) {
-    const lead = side > 0
+    const lead = rightFirst ? side < 0 : side > 0
     const i = index - (index % 2 === Number(lead) ? 0 : 1)
     const initial = t < steps[Number(lead)]
     const next = steps[initial ? Number(lead) : i + 2]
     const from = initial ? null : footprint(i, side)
     const to = footprint(initial ? Number(lead) : i + 2, side)
-    const off = initial ? next - 0.21 : steps[i] + from.hold
+    // When dropping back, push off the other toe before the hips
+    // turn too far over the supporting leg.
+    const off = initial
+      ? next - 0.21 - 0.107 * ease(-side * opening, 0.88, 2.79)
+      : steps[i] + from.hold
     const u = clamp((t - off) / (next - off), 0, 1)
     const travel = ease(u, 0, 1)
     if (initial) return { ...to, initial, travel, heel: 0 }

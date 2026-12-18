@@ -70,15 +70,24 @@ export function course(track, t, turnWindow = 0.2) {
       const dx = b[0] - a[0],
         dy = b[1] - a[1]
       if (end <= start || Math.hypot(dx, dy) < 0.12 * (end - start)) continue
+      // An initial read step can be a centimetre out and back.
+      // Follow the recorded positions, but choose the running direction
+      // from the first stride. The tiny reversal can add an entire spin.
+      if (!keys.length && Math.hypot(b[0] - track[0][1][0], b[1] - track[0][1][1]) < 0.043) continue
       const prev = keys.at(-1)?.heading ?? Math.atan2(dy, -dx)
       const heading = turn(prev, Math.atan2(dy, -dx), 1)
       if (!keys.length || Math.abs(heading - prev) > 0.0001)
         keys.push({ start, heading, change: heading - prev })
     }
-    courses.set(track, keys)
+    const first = keys.length ? courseAngle(keys, keys[0].start + 0.179, 0.2) : 0
+    courses.set(track, { keys, first })
   }
-  const keys = courses.get(track)
+  const { keys, first } = courses.get(track)
   if (!keys.length) return null
+  return { heading: courseAngle(keys, t, turnWindow), start: keys[0].start, first }
+}
+
+function courseAngle(keys, t, turnWindow) {
   let heading = keys[0].heading
   for (let i = 1; i < keys.length && keys[i].start < t + turnWindow; i++) {
     const { start, change } = keys[i]
@@ -87,7 +96,7 @@ export function course(track, t, turnWindow = 0.2) {
     const span = lerp(0.2, turnWindow, ease(Math.abs(change), 0.95, 2.75))
     heading += change * ease(t, start - span, start + span)
   }
-  return { heading, start: keys[0].start, first: keys[0].heading }
+  return heading
 }
 
 // The route has already chosen which way to turn, sometimes through

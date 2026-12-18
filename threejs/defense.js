@@ -174,8 +174,15 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
     (!event && base && role >= 2 && role <= 6 ? coveringStance(play, actor.track, base) : null)
   const brace = cover && !split ? cover.brace(t) : 0
   const style = profile(actor)
+  // Step open with the foot on the side of the play, then drive
+  // off the other. Keep the ready stance fixed until that first step.
+  const route = role > 1 ? course(actor.track, 0) : null
+  const origin = role > 1 ? new V(...actor.track[0][1]) : null
+  const start = origin && angle(origin.clone().negate())
+  const opening = route ? turn(start, route.first, 1) - start : 0
+  const first = route ? route.start + 0.088 : -0.79 - (actor.id % 7) * 0.037
   const run = actor.fielding
-    ? gait(actor, t, -0.79 - (actor.id % 7) * 0.037, { cover, stature: style.stature })
+    ? gait(actor, t, first, { cover, stature: style.stature, opening })
     : gait(actor, t, actor.track[0][0] - 0.37, { base, leadUntil: contact, stature: style.stature })
   // Once a catch sets the footfalls, use their clock for the hips,
   // counter-rotation and arms as well. The wrist trails the elbow.
@@ -482,18 +489,20 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
 
   function legPose(side, step) {
     const glove = side !== throwingSide
-    // Pick up one shoe at a time as the cover breaks from ready.
-    const breakAt = contact + (role === 2 ? 0.17 : 0) + side * 0.084
-    const approach = cover ? ease(t, breakAt - 0.041, breakAt + 0.223) : 0
-    const running = cover ? approach : actor.fielding ? ease(speed, 0.1, 2.15) * (1 - set) : 1
+    const approach = route ? (step.initial ? step.travel : 1) : 0
+    const running = role > 1 ? approach : role === 1 ? ease(speed, 0.1, 2.15) * (1 - set) : 1
     const hip = pelvis.clone().addScaledVector(hipOffset, side)
-    const width = 0.183 + 0.131 * catcher + 0.102 * ready + 0.139 * low
     const ankle =
-      cover && role === 2
-        ? point(new V(...actor.track[0][1]), Math.PI / 2, side * 0.314, 0.06, 0.092)
-        : facing(root, side * width, 0.06 * catcher, 0.092)
+      role > 1
+        ? point(origin, start, side * (role === 2 ? 0.314 : 0.261), role === 2 ? 0.06 : 0, 0.092)
+        : facing(root, side * (0.183 + 0.139 * low), 0, 0.092)
     ankle.lerp(step.ankle, running)
-    if (approach > 0 && approach < 1) ankle.z += 0.075 * Math.sin(Math.PI * approach)
+    if (approach > 0 && approach < 1) {
+      const stepUp = Math.sin(Math.PI * approach)
+      const pivot = ease(Math.abs(opening), 0.88, 2.79)
+      ankle.lerp(facing(root, side * 0.233, 0, 0.092), pivot * stepUp ** 2)
+      ankle.z += 0.123 * stepUp
+    }
     if (!steps?.pickup && receiveBack && !event.bag)
       ankle.addScaledVector(forward(heading), -0.69 * receiveBack)
     if (!steps?.pickup && low) {
@@ -537,7 +546,9 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
       )
       ankle.lerp(landing.setZ(glove ? 0.101 : 0.214), glove ? slide : 1 - (1 - slide) ** 4)
     }
-    const weight = steps?.blend(side, glove)
+    // An early pickup can overlap the push out of ready. Keep
+    // the original studs planted through the start of that step.
+    const weight = steps && steps.blend(side, glove) * (route && steps?.pickup ? approach : 1)
     const print = weight && steps.foot(side, pelvis, hips)
     if (print) {
       // Lift into a new footprint instead of sliding a flat sole from
@@ -575,13 +586,16 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
       ankle.lerp(anchor, plant)
       if (steps) ankle.z += 0.097 * Math.sin(Math.PI * plant)
     }
-    let toe = actor.fielding
-      ? turn(
-          heading + side * (0.21 + 0.27 * catcher + 0.28 * low) * (1 - running),
-          step.toe,
-          approach,
-        )
-      : step.toe
+    let toe = step.toe
+    if (role === 1) toe = heading + side * (0.21 + 0.28 * low) * (1 - running)
+    if (role > 1) {
+      toe = start + side * (role === 2 ? 0.48 : 0.21)
+      if (route) {
+        // Unwrap the footprint and the hips on the same side of a turn.
+        toe = lerp(toe, start + opening + step.toe - route.first, approach)
+        if (!cover) toe = lerp(toe, heading, ease(t - first, 0.22, 0.45))
+      }
+    }
     if (stance)
       toe = turn(
         toe,
@@ -631,6 +645,12 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
       stroke.hand,
       swing,
     )
+    // Carry the web ahead of the rising knee on the first step.
+    if (glove && role > 2 && route) {
+      const clear = ease(t - first, -0.314, -0.13) * (1 - ease(t - first, 0.163, 0.412))
+      hand.addScaledVector(front, 0.098 * clear)
+      hand.z += 0.089 * clear
+    }
     // The glove is wider than a bare hand. Guide it past the
     // outside of the thigh before turning it toward a catch.
     const { hip, knee } = legs[side > 0 ? 1 : 0]

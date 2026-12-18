@@ -8,7 +8,7 @@ import { soleHeight } from './legs.js'
 import { playerPose } from './defense.js'
 import { review } from './review.js'
 import { poseAt } from './tracks.js'
-import { fitToBase, forward, across } from './motion.js'
+import { course, fitToBase, forward, across } from './motion.js'
 import { profile } from './profiles.js'
 import { swingPose, swingTiming } from './swing.js'
 
@@ -423,4 +423,49 @@ test('the shortstop carries the running rhythm through the last step into a grou
     last = Math.sign(lead)
   }
   assert.ok(steps >= 3)
+})
+
+test('the first step opens toward the play without spinning on a tiny read step', () => {
+  const play = plays.find((p) => p.index === 38)
+  const actor = play.actors.find((a) => a.fielding && (a.id & 127) === 4)
+  const { timing, events } = review(play)
+  const pose = (t) => playerPose(play, actor, t, timing.contact, events, park.base)
+  // The initial 14 mm shift goes left, then he runs to the right.
+  const ready = pose(timing.contact)
+  let turn = 0
+  let previous = ready
+  const lifted = new Set()
+  for (let t = timing.contact; t < timing.contact + 0.71; t += 1 / 120) {
+    const p = pose(t)
+    turn += Math.abs(p.hips - previous.hips)
+    for (const [i, leg] of p.legs.entries()) {
+      if (leg.ankle.z - soleHeight(leg.heel) > 0.028) lifted.add(i)
+    }
+    previous = p
+  }
+  assert.deepEqual([...lifted], [1, 0])
+  assert.ok(previous.hips - ready.hips > 0.39 && turn < 1)
+})
+
+test('a flat cleat stays put on the break from the ready stance and the crouch', () => {
+  for (const play of plays) {
+    const { timing, events } = review(play)
+    for (const actor of play.actors) {
+      if (!actor.fielding || (actor.id & 127) === 1) continue
+      const start = course(actor.track, 0)?.start ?? timing.contact
+      let previous
+      for (let j = -24; j <= 60; j++) {
+        const t = start + j / 120
+        const { legs } = playerPose(play, actor, t, timing.contact, events, park.base)
+        for (const [i, leg] of legs.entries()) {
+          const last = previous?.[i]
+          if (last && last.print.z <= 0.092001 && leg.print.z <= 0.092001) {
+            assert.ok(last.print.distanceTo(leg.print) < 0.001)
+            assert.ok(Math.abs(Math.sin(last.toe - leg.toe)) < 0.05)
+          }
+        }
+        previous = legs
+      }
+    }
+  }
 })
