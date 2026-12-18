@@ -8,7 +8,7 @@ const up = new V(0, 0, 1)
 
 // Author in pitcher space (throwing side, toward home, up). Zero is the
 // absolute release knot. The last step merges back into the actor track.
-export function delivery(play, actor, t, style, pose, weight, available) {
+export function delivery(play, actor, t, style, pose, weight, { resetAt, hurry, fieldTurn }) {
   const origin = poseAt(actor.track, 0).position
   const release = new V(...play.ball[0][1])
   const hand = actor.throwingSide ?? (Math.sign(-release.x) || 1)
@@ -128,14 +128,17 @@ export function delivery(play, actor, t, style, pose, weight, available) {
   pose.glove.deviation = lerp(pose.glove.deviation, -0.197 + 0.262 * extend, weight)
   pose.glove.close = lerp(pose.glove.close, 0.74 - 0.52 * lift, weight)
 
+  const drop = ease(hand * fieldTurn, 0.615, 1.53)
   for (const [i, side] of [-1, 1].entries()) {
     const back = side === hand
     const leg = pose.legs[i]
     const sweep = ease(t, 0.009, 0.51)
     // The trail foot comes down ahead of the rubber before the lead
     // foot leaves the dirt. Finish with a short back step to the track.
-    const landing = back ? ease(t, 0.314, 0.536) : ease(t, 0.54, 0.841)
-    const reset = back ? ease(t, 0.845, 1.04) : landing
+    const landing = ease(t, 0.314, 0.536)
+    const reset = back
+      ? ease(t, resetAt - 0.006, resetAt + 0.175)
+      : ease(t, 0.54 - 0.037 * hurry, resetAt)
     const kick = ease(t, stretch ? 0.027 : 0, stretch ? 0.339 : 0.281) * (1 - landing)
     const heel = back
       ? (0.98 * ease(t, -0.34, -0.02) + 0.34 * kick) * (1 - landing)
@@ -146,7 +149,7 @@ export function delivery(play, actor, t, style, pose, weight, available) {
     const push = ease(t, stretch ? -0.36 : -0.398, -0.122)
     const ankle = back
       ? at(
-          0.147 + 0.29 * sweep + (rocker ? 0.332 : 0.169) * kick - 0.22 * landing,
+          0.147 + 0.29 * sweep + (rocker ? 0.332 : 0.169) * kick - (0.22 - 0.124 * drop) * landing,
           0.143 * push + 0.179 * brace + over + 0.36 * sweep + 0.084 * kick - 0.253 * landing,
           sole + (stretch ? 0.714 : rocker ? 0.925 : 0.841) * kick,
         )
@@ -160,9 +163,16 @@ export function delivery(play, actor, t, style, pose, weight, available) {
             (stretch ? 0.263 : rocker ? 0.567 : 0.465) * lift ** 1.48 +
             0.079 * Math.sin(Math.PI * step) * (1 - balance),
         )
-    const footWeight = (1 - reset) * available
+    const footWeight = 1 - reset
     leg.ankle.lerp(ankle, footWeight)
-    leg.ankle.z += (back ? 0.077 : 0.162) * Math.sin(reset * Math.PI) * available
+    // Swing around the other shoe on the way back. With a throw
+    // behind him, the pitcher has to turn while crossing the mound.
+    const liftStep = Math.sin(reset * Math.PI)
+    const arc = back
+      ? 0.076 + 0.17 * ease(Math.abs(pose.hips - home), 0.22, 1.33)
+      : 0.081 + 0.143 * drop
+    leg.ankle.addScaledVector(across(home), side * arc * liftStep)
+    leg.ankle.z += (back ? 0.137 : 0.162) * liftStep
     leg.toe = turn(
       leg.toe,
       home +

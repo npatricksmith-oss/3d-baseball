@@ -469,3 +469,36 @@ test('a flat cleat stays put on the break from the ready stance and the crouch',
     }
   }
 })
+
+test('the pitching recovery steps around the front leg on a turn to cover first', () => {
+  const play = plays.find((p) => p.index === 31)
+  const { timing } = review(play)
+  const pitcher = play.actors.find((a) => a.fielding && (a.id & 127) === 1)
+  const [, [x, y]] = pitcher.track[0]
+  for (const throwingSide of [-1, 1]) {
+    const actor = {
+      ...pitcher,
+      throwingSide,
+      track: [
+        [0, [x, y, 0]],
+        [0.695, [x, y, 0]],
+        [0.795, [x + 0.056, y, 0]],
+        [0.995, [x + 0.358, y, 0]],
+        [1.295, [x + 1.39, y, 0]],
+      ],
+    }
+    let prev
+    let flight = 0
+    for (let i = 60; i <= 144; i++) {
+      const { legs } = playerPose(play, actor, i / 120, timing.contact, [])
+      assert.ok(legs[0].ankle.distanceTo(legs[1].ankle) > 0.19)
+      flight = legs.every((l) => l.ankle.z - soleHeight(l.heel) > 0.01) ? flight + 1 : 0
+      assert.ok(flight < 18)
+      for (const [j, leg] of legs.entries()) {
+        if (prev && prev[j].print.z <= 0.092001 && leg.print.z <= 0.092001)
+          assert.ok(prev[j].print.distanceTo(leg.print) < 0.001)
+      }
+      prev = legs
+    }
+  }
+})

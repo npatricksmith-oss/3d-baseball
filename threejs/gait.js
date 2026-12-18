@@ -102,10 +102,9 @@ export function gait(
   actor,
   t,
   first,
-  { mirror = 1, base, leadUntil, cover, stature = 1, opening = 0 } = {},
+  { mirror = 1, base, leadUntil, cover, stature = 1, opening = 0, rightFirst = opening > 0 } = {},
 ) {
   const { track } = actor
-  const rightFirst = opening > 0
   const center = (at) => {
     if (cover) return cover.center(at)
     const v = poseAt(track, at).position

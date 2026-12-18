@@ -176,13 +176,24 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
   const style = profile(actor)
   // Step open with the foot on the side of the play, then drive
   // off the other. Keep the ready stance fixed until that first step.
-  const route = role > 1 ? course(actor.track, 0) : null
-  const origin = role > 1 ? new V(...actor.track[0][1]) : null
+  const route = actor.fielding ? course(actor.track, 0) : null
+  const origin = actor.fielding ? new V(...actor.track[0][1]) : null
   const start = origin && angle(origin.clone().negate())
   const opening = route ? turn(start, route.first, 1) - start : 0
-  const first = route ? route.start + 0.088 : -0.79 - (actor.id % 7) * 0.037
+  const throwingSide =
+    actor.throwingSide ??
+    (role === 1 ? Math.sign(-play.ball[0][1][0]) || 1 : (event?.throwingSide ?? 1))
+  // An immediate break off the mound begins on the glove side,
+  // even on a turn toward the throwing arm. Shorten the recovery
+  // when the ball comes straight back at the pitcher.
+  const offMound = role === 1 && route?.start < 0.962
+  const hurry = role === 1 && event ? 1 - ease(event.at, 1.04, 1.37) : 0
+  const recovery = offMound ? lerp(0.809, 0.846, ease(route.start, 0.715, 0.79)) : 0.846
+  const resetAt = lerp(recovery, 0.726, hurry)
+  const first = offMound ? resetAt : route ? route.start + 0.088 : -0.79 - (actor.id % 7) * 0.037
+  const rightFirst = offMound ? throwingSide < 0 : opening > 0
   const run = actor.fielding
-    ? gait(actor, t, first, { cover, stature: style.stature, opening })
+    ? gait(actor, t, first, { cover, stature: style.stature, opening, rightFirst })
     : gait(actor, t, actor.track[0][0] - 0.37, { base, leadUntil: contact, stature: style.stature })
   // Once a catch sets the footfalls, use their clock for the hips,
   // counter-rotation and arms as well. The wrist trails the elbow.
@@ -196,9 +207,6 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
   const { root, speed, shuffle } = run
   const pace = clamp(speed / 5.8, 0, 1)
   const catcher = role === 2 ? 1 - ease(t, contact + 0.065, contact + 0.51) : 0
-  const throwingSide =
-    actor.throwingSide ??
-    (role === 1 ? Math.sign(-play.ball[0][1][0]) || 1 : (event?.throwingSide ?? 1))
   const { dt, release, slide, field, low, high, reach, exchange, throwMove, follow, hold } = phases(
     event,
     t,
@@ -489,14 +497,19 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
 
   function legPose(side, step) {
     const glove = side !== throwingSide
-    const approach = route ? (step.initial ? step.travel : 1) : 0
-    const running = role > 1 ? approach : role === 1 ? ease(speed, 0.1, 2.15) * (1 - set) : 1
+    const approach = !route ? 0 : step.initial && !offMound ? step.travel : 1
+    const running = actor.fielding ? approach : 1
     const hip = pelvis.clone().addScaledVector(hipOffset, side)
     const ankle =
-      role > 1
-        ? point(origin, start, side * (role === 2 ? 0.314 : 0.261), role === 2 ? 0.06 : 0, 0.092)
-        : facing(root, side * (0.183 + 0.139 * low), 0, 0.092)
-    ankle.lerp(step.ankle, running)
+      running < 1
+        ? point(
+            origin,
+            start,
+            side * (role === 2 ? 0.314 : 0.261),
+            role === 2 ? 0.06 : 0,
+            0.092,
+          ).lerp(step.ankle, running)
+        : step.ankle.clone()
     if (approach > 0 && approach < 1) {
       const stepUp = Math.sin(Math.PI * approach)
       const pivot = ease(Math.abs(opening), 0.88, 2.79)
@@ -587,8 +600,7 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
       if (steps) ankle.z += 0.097 * Math.sin(Math.PI * plant)
     }
     let toe = step.toe
-    if (role === 1) toe = heading + side * (0.21 + 0.28 * low) * (1 - running)
-    if (role > 1) {
+    if (actor.fielding) {
       toe = start + side * (role === 2 ? 0.48 : 0.21)
       if (route) {
         // Unwrap the footprint and the hips on the same side of a turn.
@@ -841,5 +853,11 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
     legs,
   }
   const pitch = role === 1 ? (1 - ease(t, 0.38, 1.04)) * (1 - faceBall) : 0
-  return pitch ? delivery(play, actor, t, style, pose, pitch, 1 - faceBall) : pose
+  return pitch
+    ? delivery(play, actor, t, style, pose, pitch, {
+        resetAt,
+        hurry,
+        fieldTurn: offMound ? opening : 0,
+      })
+    : pose
 }
