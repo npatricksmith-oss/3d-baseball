@@ -288,7 +288,6 @@ pub fn box_score_with_options(bytes: &[u8], options: scorer::ScorerOptions) -> R
     let mut outs_in_half = 0u32;
     let mut runners = std::collections::BTreeSet::new();
     let mut half_ended = true;
-    let mut stranded_batter = false;
     let mut resp = RunCharges::default();
     // The runners on base when the pitcher now on the mound came in.
     let mut inherited: std::collections::BTreeSet<u16> = Default::default();
@@ -349,7 +348,6 @@ pub fn box_score_with_options(bytes: &[u8], options: scorer::ScorerOptions) -> R
                     resp = RunCharges::default();
                     inherited.clear();
                     half_ended = false;
-                    stranded_batter = false;
                 }
                 EventBody::Substitution => {
                     let s = e.body_as_substitution().unwrap();
@@ -501,23 +499,20 @@ pub fn box_score_with_options(bytes: &[u8], options: scorer::ScorerOptions) -> R
                     let t = &mut b.teams[side];
                     t.pa += 1;
                     l.pa += 1;
-                    // A walk-off that ends the game before the batter touches first: he is on base
-                    // when it ends (the scorer rules his hit from where he was running).
-                    let pending_walk_off = pa.result() == ev::PaResult::Unknown
-                        && events.iter().filter_map(|e| e.body_as_game_ended()).any(|g| g.reason() == ev::GameEndReason::WalkOff)
-                        && events.iter().filter_map(|e| e.body_as_scorer_evidence()).any(|sc| sc.batter() == pa.batter() && !sc.has_first_touch());
-                    let reached = (pending_walk_off || events.iter().filter_map(|e| e.body_as_scorer_evidence()).any(|sc| sc.batter() == pa.batter() && sc.has_first_touch()))
+                    // OBR 9.02(g): if another runner makes the third out before the
+                    // batter reaches first, the batter is stranded even though the scorer
+                    // denies the hit. Count him once by identity, as on a walk-off.
+                    let third_out = outs_in_half >= 3 && ruling.outcome == scorer::Outcome::Out;
+                    let walk_off = events.iter().filter_map(|e| e.body_as_game_ended())
+                        .any(|g| g.reason() == ev::GameEndReason::WalkOff);
+                    let reached = events.iter().filter_map(|e| e.body_as_scorer_evidence())
+                        .any(|sc| sc.batter() == pa.batter() && (sc.has_first_touch() || walk_off));
+                    if (third_out || reached)
                         && !events.iter().filter_map(|e| e.body_as_runner_out()).any(|o| o.runner() == pa.batter())
-                        && !events.iter().filter_map(|e| e.body_as_run_scored()).any(|r| r.runner() == pa.batter());
-                    if reached {
+                        && !events.iter().filter_map(|e| e.body_as_run_scored()).any(|r| r.runner() == pa.batter())
+                    {
                         runners.insert(pa.batter());
                     }
-                    // OBR box-score LOB includes a batter still short of first when a
-                    // preceding runner makes the third out (9.02(g)), even though the
-                    // rules engine's occupied-base count does not.
-                    stranded_batter = outs_in_half >= 3 && ruling.outcome == scorer::Outcome::Out
-                        && pa.result() == ev::PaResult::Unknown
-                        && !events.iter().filter_map(|e| e.body_as_runner_out()).any(|o| o.runner() == pa.batter());
                     if ruling.sacrifice_fly { t.sf += 1; l.sf += 1; }
                     t.rbi += ruling.rbi;
                     l.rbi += ruling.rbi;
@@ -543,7 +538,7 @@ pub fn box_score_with_options(bytes: &[u8], options: scorer::ScorerOptions) -> R
                             }
                             _ => {}
                         }
-                        if reached || runners.contains(&pa.batter()) {
+                        if runners.contains(&pa.batter()) {
                             resp.reach(pa.batter(), (fielding, i));
                         }
                     }
@@ -576,7 +571,7 @@ pub fn box_score_with_options(bytes: &[u8], options: scorer::ScorerOptions) -> R
                     left_with_two = None;
                 }
                 EventBody::HalfInningEnded => {
-                    let lob = runners.len() as u32 + u32::from(stranded_batter);
+                    let lob = runners.len() as u32;
                     b.teams[side].left_on_base += lob;
                     if let Some(x) = b.lob_by_half.last_mut() { *x = lob; }
                     if let Some(x) = b.engine_lob_by_half.last_mut() { *x = Some(e.body_as_half_inning_ended().unwrap().left_on_base() as u32); }

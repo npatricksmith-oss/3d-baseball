@@ -75,7 +75,9 @@ The batter also gets a choice when an infielder retires a preceding runner going
 
 The rules also use “fielder's choice” to account for extra bases on a throw and advances while the defense plays on someone else or ignores the runner. Those advances do not add a choice to the batter's line. Under the Rule 9.06 comment, a runner from first put out at third limits the batter to a single. A runner out at home limits him to a double. The same limits apply when an error saves the runner from the out.
 
-The live rules write `PaResult::BattedBall` as `Unknown` for the scorer to decide. Scorer version 4 also checks recorded choices and hits. If an older log lacks touch times, a safe advance from home supports a recorded choice even when everyone was safe. If the log shows the third out came before the batter reached first, he gets neither a hit nor a choice. A stored double becomes a single if the batter took second on the throw or on an error.
+The live rules write `PaResult::BattedBall` as `Unknown` for the scorer to decide. Since version 4, the scorer also checks recorded choices and hits. If an older log lacks touch times, a safe advance from home supports a recorded choice even when everyone was safe. If the log shows the third out came before the batter reached first, he gets neither a hit nor a choice. A stored double becomes a single if the batter took second on the throw or on an error.
+
+In scorer version 5, when another runner makes the third out before the batter reaches first, the box score counts the batter once as left on base (OBR 9.02(g)). The team and half-inning totals agree whether the saved play says `Unknown`, `Single` or `FieldersChoice`. With four at-bats, no runs and three outs, that leaves one runner on base (OBR 9.03(c)). A batter still on his way to first when the winning run scores also counts once.
 
 When the batter reaches first after a force and gets tagged trying for second, the caption calls both outs and the safe arrival. Both box scores, batting lines, the game lab and captions use that ruling. The old estimate remains for comparisons in `scorer_audit`.
 
