@@ -247,3 +247,6 @@ Game seed 7855, played on the build of 2026-12-08 (`19cb21b8`).
 
 Rules:
 - [ ] The simulation can credit a stolen base or put a runner out stealing on a pitch that hits the batter. The ball is dead under OBR 5.06(c)(1), even when the swing counts as a strike. *To reproduce in the body-hit test, use seed 219, inning 1, pitch index 16 and set `hitBatter` to true. The recorded strikeout and caught stealing end the half with three outs. Only the strikeout should count, leaving two outs and a runner on first. The viewer shows the recorded result until the simulation is fixed.*
+
+Fielding:
+- [ ] A fielder can tag a runner and release a throw to first almost at once: the simulation records the throw about 17 ms after the tag, far quicker than any real exchange. In the Three.js viewer the ball crosses about 1.6 m in 5 ms. *Seen in seed 32, inning 1, play 13 and seed 30, inning 1, play 7 (found by the PR 72 review). The tag-to-throw gap should include a realistic transfer and set-up time. The viewer shows the recorded timing until the simulation is fixed.*
