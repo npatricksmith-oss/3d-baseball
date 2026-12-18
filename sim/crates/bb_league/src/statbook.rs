@@ -1123,6 +1123,27 @@ mod tests {
         l
     }
 
+    #[test]
+    fn offseason_uses_last_years_left_split_only_against_lefties() {
+        use crate::offseason::OffConfig;
+        let mut league = League::new(21, 2, 1).unwrap();
+        league.play_out(4).unwrap();
+        let cfg = OffConfig::default();
+        // Run the same offseason twice so aging and roster moves are identical.
+        let mut control = league.clone();
+        control.offseason(&cfg).unwrap();
+        let order = &control.lineups[0];
+        let id = order.vs_left[8];
+        let book = &mut league.book.now[Level::Big as usize];
+        let sample = PLATOON_REGRESS_PA as u32;
+        book.bat_split.insert((id, 0, SPLIT_PA + PaSplit::VsLeft as u8),
+            BatLine { pa: sample, ab: sample, h: sample, hr: sample, ..Default::default() });
+
+        league.offseason(&cfg).unwrap();
+        assert_eq!(league.lineups[0].vs_left[0], id);
+        assert_eq!(league.lineups[0].order, order.order);
+    }
+
     /// A season's lines are the sums of its games' lines: the engine's totals equal the
     /// league's own season lines (which come from the official scorer's box scores), at both
     /// levels; the splits of one kind add up to the total; the constants come from the league.
