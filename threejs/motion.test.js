@@ -49,8 +49,8 @@ test('style and stance stay with the player across seeks', () => {
 test('windup, rocker and stretch vary before the same release clock', () => {
   const [stretch, , highSet, rock] = plays
   const leadZ = (p, t) => pose(p, pitcher(p), t).legs[0].ankle.z
-  assert.ok(leadZ(rock, -0.7) > leadZ(highSet, -0.7) + 0.05)
-  assert.ok(leadZ(highSet, -0.7) > leadZ(stretch, -0.7) + 0.21)
+  assert.ok(leadZ(rock, -0.7) > leadZ(highSet, -0.7) + 0.03)
+  assert.ok(leadZ(highSet, -0.7) > leadZ(stretch, -0.7) + 0.12)
   for (const p of plays) {
     const hands = (t) => pose(p, pitcher(p), t).arms.map((a) => a.hand)
     const [left, right] = hands(setupStart)

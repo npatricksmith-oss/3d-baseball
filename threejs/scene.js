@@ -151,6 +151,11 @@ export function createScene(canvas, data) {
       else {
         const pitcher = actor.fielding && (actor.id & 127) === 1
         pose = playerPose(play, actor, pitcher ? t : fieldTime, contact, sequence)
+        // The ball rides in the pitching hand from the split to release.
+        if (pose.ball) {
+          ball.position.copy(pose.ball)
+          ball.visible = true
+        }
       }
       const hip = pose.pelvis
       bounds.center.set(hip.x * pose.mirror, hip.z, -hip.y)
