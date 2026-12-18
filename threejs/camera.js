@@ -7,7 +7,7 @@ import { ballAt, poseAt } from './tracks.js'
 function cutAt(events, i) {
   const e = events[i]
   if (e.throwAt == null)
-    return Math.max(e.riseAt ?? e.at, e.touches.at(-1)?.at ?? e.at) + 0.82
+    return Math.max(e.riseAt ?? e.at, e.touches.at(-1)?.at ?? e.at, e.tags?.at(-1)?.at ?? e.at) + 0.82
   const arrival = events[i + 1]?.at ?? Infinity
   return Math.min(e.throwAt + 0.15, (e.throwAt + arrival) / 2)
 }
@@ -15,13 +15,14 @@ function cutAt(events, i) {
 // Choose a shot from the play clock, including on reverse seeks or cuts
 // across multiple bases. Inspection cameras follow their selected roles.
 export function shotAt(view, t, timing, events) {
-  const steal = view === 'broadcast' && !timing && events[0]?.throwAt != null
-  if (view === 'receiver' || (steal && t >= events[0].at)) {
+  const runnerPlay = view === 'broadcast' && !timing &&
+    (events[0]?.throwAt != null || events[0]?.tags?.length > 0)
+  if (view === 'receiver' || (runnerPlay && t >= events[0].at)) {
     // On a steal show the catcher's exchange, then hold on the receiver
     // through the tag. The inspection camera skips the catcher.
     const next = events.findIndex((_, i) => t <= cutAt(events, i))
     const index = next < 0 ? events.length - 1 : next
-    return { mode: 'fielder', index: steal ? index : Math.max(1, index) }
+    return { mode: 'fielder', index: runnerPlay ? index : Math.max(1, index) }
   }
   if (view !== 'broadcast') return { mode: view, index: 0 }
   if (!timing || t < timing.contact + 0.19) return { mode: 'duel' }
@@ -36,7 +37,7 @@ export function shotAt(view, t, timing, events) {
   return { mode: events.length ? 'field' : 'follow' }
 }
 
-export function framing(play, t, shot, aspect, events) {
+export function framing(play, t, shot, aspect, events, ball) {
   const { mode, index } = shot
   const hitter = play.actors.find((a) => a.id === play.batter)
   const root = (a) => poseAt((a ?? hitter).track, t).position
@@ -99,7 +100,7 @@ export function framing(play, t, shot, aspect, events) {
     target.y += 0.36
     position.copy(target).add(new V(-3.32 * side * fit, 1.16, 0.22))
   } else if (mode === 'follow') {
-    target.copy(ballAt(play.ball, t))
+    target.copy(ball ?? ballAt(play.ball, t))
     position.set(target.x * 0.68, target.y * 0.65 - 19, 12 + target.z * 0.65)
   } else {
     // Include the catcher below home plate, with extra room behind the

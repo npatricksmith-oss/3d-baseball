@@ -1,6 +1,7 @@
 import * as T from 'three'
 import { mesh, park } from './field.js'
 import { ballAt } from './tracks.js'
+import { tagAt } from './tags.js'
 import { framing, shotAt } from './camera.js'
 import { distantPlayers } from './distance.js'
 import { fitToBase } from './motion.js'
@@ -83,7 +84,7 @@ export function createScene(canvas, data) {
   let motionRatio = Math.min(maxRatio, devicePixelRatio),
     slowFrames = 0
   const size = new T.Vector2()
-  return (play, t, view, { timing, batting, ballEnd, events: sequence }, running, dt) => {
+  return (play, t, view, { timing, batting, ballEnd, fieldEnd, events: sequence }, running, dt) => {
     // Slow software renderers can miss a whole swing. Trade pixels for
     // frames during playback, then restore the full canvas on any seek.
     if (running && dt > 49) {
@@ -102,8 +103,10 @@ export function createScene(canvas, data) {
     renderer.getSize(size)
     if (size.x !== width || size.y !== height) renderer.setSize(width, height, false)
     camera.aspect = width / height
-    const pos = ballAt(play.ball, t)
-    ball.position.copy(pos)
+    const fieldTime = Math.min(t, fieldEnd)
+    const contact = timing?.contact ?? sequence[0]?.at ?? Math.min(ballEnd, play.ball.at(-1)[0])
+    const tag = tagAt(play, sequence, t, contact)
+    ball.position.copy(tag?.ball ?? ballAt(play.ball, Math.min(t, ballEnd)))
     const trailStart = sequence.findLast((e) => e.throwAt <= t)?.throwAt ?? timing?.contact ?? 0
     const points = trail.geometry.attributes.position
     for (let i = 0; i < points.count; i++) {
@@ -124,10 +127,11 @@ export function createScene(canvas, data) {
     }
     const shot = shotAt(view, t, timing, sequence)
     trail.visible =
+      ball.visible &&
       !!timing &&
       t >= timing.contact &&
       !sequence.some((e) => !e.reachOnly && t >= e.at && t < (e.throwAt ?? Infinity))
-    const { position, target, fov } = framing(play, t, shot, camera.aspect, sequence)
+    const { position, target, fov } = framing(play, fieldTime, shot, camera.aspect, sequence, ball.position)
     camera.position.set(position.x, position.z, -position.y)
     camera.lookAt(target.x, target.z, -target.y)
     camera.fov = fov
@@ -141,10 +145,13 @@ export function createScene(canvas, data) {
     for (const move of rigs.values()) move(null)
     for (const actor of play.actors) {
       if ((shot.mode === 'side' || shot.mode === 'portrait') && actor.fielding) continue
-      const pose =
-        batting && actor === hitter
-          ? swingPose(play, actor, hitterTime, batting)
-          : playerPose(play, actor, t, timing?.contact ?? sequence[0]?.at ?? play.ball.at(-1)[0], sequence)
+      let pose
+      if (batting && actor === hitter) pose = swingPose(play, actor, hitterTime, batting)
+      else if (actor === tag?.actor) pose = tag.pose
+      else {
+        const pitcher = actor.fielding && (actor.id & 127) === 1
+        pose = playerPose(play, actor, pitcher ? t : fieldTime, contact, sequence)
+      }
       const hip = pose.pelvis
       bounds.center.set(hip.x * pose.mirror, hip.z, -hip.y)
       if (!frustum.intersectsSphere(bounds)) continue

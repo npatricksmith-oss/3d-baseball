@@ -50,7 +50,7 @@ fn replay(play: tl::PlayTimeline<'_>, step: &PitchStep, rosters: &Rosters) -> Va
         );
     }
     // The timeline's possession markers come from these same lists. Join
-    // base touches before rounding the simulation clock to timeline seconds.
+    // base touches and tags before rounding the simulation clock to timeline seconds.
     let fly = step.rules_events.iter().any(|e| {
         matches!(
             e,
@@ -72,8 +72,22 @@ fn replay(play: tl::PlayTimeline<'_>, step: &PitchStep, rosters: &Rosters) -> Va
         // touch a bag later, without another catch or a throw.
         let mut base = None;
         let mut touches = vec![];
+        let mut tags = vec![];
         let end = release.map_or(next, |r| r.0);
         for fact in &step.facts {
+            if let bb_rules::Input::TagContact {
+                t,
+                fielder,
+                runner,
+                holding_ball: true,
+            } = fact
+                && *fielder == id
+                && *t >= at
+                && *t < next
+                && *t <= end
+            {
+                tags.push(json!({"at": *t as f32, "runner": runner}));
+            }
             if let bb_rules::Input::BaseTouched {
                 t,
                 agent,
@@ -98,7 +112,7 @@ fn replay(play: tl::PlayTimeline<'_>, step: &PitchStep, rosters: &Rosters) -> Va
         let pitch = step.record.contact_state.is_none() && !step.record.bounced && id & 127 == 2;
         catches.push(
             json!({"id": id, "at": at as f32, "base": base, "touches": touches, "diving": diving,
-            "caughtInAir": i == 0 && (fly || pitch),
+            "tags": tags, "caughtInAir": i == 0 && (fly || pitch),
             "throwAt": release.map(|r| r.0 as f32)}),
         );
     }
