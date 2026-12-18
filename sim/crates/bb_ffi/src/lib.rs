@@ -69,37 +69,22 @@ pub unsafe extern "C" fn bb_game_weather(g: *const BbGame, out: *mut BbWeather) 
 /// `g` must come from [`bb_game_create`]; `out_blob` and `out_len` must be valid pointers.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn bb_game_advance(g: *mut BbGame, out_blob: *mut *mut u8, out_len: *mut usize) -> i32 {
-    unsafe { advance(g, out_blob, out_len, false) }
-}
-
-/// Return 2 for a throw over, 1 for a pitch. A throw over shares
-/// the following pitch's index and has its own view_after and clock.
-///
-/// # Safety
-/// Same handle and buffer ownership as [`bb_game_advance`].
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn bb_game_advance_action(g: *mut BbGame, out_blob: *mut *mut u8, out_len: *mut usize) -> i32 {
-    unsafe { advance(g, out_blob, out_len, true) }
-}
-
-unsafe fn advance(g: *mut BbGame, out_blob: *mut *mut u8, out_len: *mut usize, throws: bool) -> i32 {
-    use bb_game::running::Action;
     if g.is_null() || out_blob.is_null() || out_len.is_null() {
         return -1;
     }
     let g = unsafe { &mut *g };
     let Some(game) = g.game.as_mut() else { return 0 };
-    let action = if throws { game.step_action() } else { game.step_pitch().map(Action::Pitch) };
-    let (kind, bytes) = match action {
-        Some(Action::Pitch(p)) => (1, bb_game::timeline::encode(&p, &game.st, &game.rosters)),
-        Some(Action::ThrowOver(p)) => (2, bb_game::timeline::encode_pickoff(&p, &game.st)),
-        None => return 0,
-    };
-    unsafe {
-        *out_len = bytes.len();
-        *out_blob = Box::into_raw(bytes.into_boxed_slice()) as *mut u8;
+    match game.step_pitch() {
+        Some(step) => {
+            let bytes = bb_game::timeline::encode(&step, &game.st, &game.rosters).into_boxed_slice();
+            unsafe {
+                *out_len = bytes.len();
+                *out_blob = Box::into_raw(bytes) as *mut u8;
+            }
+            1
+        }
+        None => 0,
     }
-    kind
 }
 
 /// Current score. Returns 1 if the game is final, 0 if in progress, −1 on a null argument.
@@ -804,24 +789,11 @@ fn sat16(x: u32) -> u16 {
 /// `g` must come from [`bb_game_create`]; `out` must be a valid pointer.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn bb_game_box_score(g: *const BbGame, through_plays: u32, out: *mut BbBoxScore) -> i32 {
-    unsafe { read_box(g, through_plays, out, Game::log_through) }
-}
-
-/// Like bb_game_box_score, including throws over immediately before pitch `index`.
-///
-/// # Safety
-/// Same handle and output requirements as [`bb_game_box_score`].
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn bb_game_box_before_pitch(g: *const BbGame, index: u32, out: *mut BbBoxScore) -> i32 {
-    unsafe { read_box(g, index, out, Game::log_before_pitch) }
-}
-
-unsafe fn read_box(g: *const BbGame, index: u32, out: *mut BbBoxScore, snapshot: fn(&Game, u32) -> Vec<u8>) -> i32 {
     if g.is_null() || out.is_null() {
         return -1;
     }
     let Some(game) = unsafe { &*g }.game.as_ref() else { return -1 };
-    let Ok(b) = bb_stats::box_score(&snapshot(game, index)) else { return 0 };
+    let Ok(b) = bb_stats::box_score(&game.log_through(through_plays)) else { return 0 };
     let mut box_: BbBoxScore = unsafe { std::mem::zeroed() };
     box_.is_final = b.final_score.is_some() as u8;
     let longest = b.linescore[0].len().max(b.linescore[1].len());
@@ -1035,53 +1007,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn before_delivery_includes_the_pickoff_but_no_future_pitch() {
-        let g = bb_game_create(98);
-        let (mut blob, mut len) = (std::ptr::null_mut(), 0);
-        for _ in 0..=187 {
-            assert_eq!(unsafe { bb_game_advance(g, &mut blob, &mut len) }, 1);
-            unsafe { bb_blob_free(blob, len) };
-        }
-        let mut prior: BbBoxScore = unsafe { std::mem::zeroed() };
-        let mut before: BbBoxScore = unsafe { std::mem::zeroed() };
-        assert_eq!(unsafe { bb_game_box_score(g, 187, &mut prior) }, 1);
-        assert_eq!(unsafe { bb_game_box_before_pitch(g, 187, &mut before) }, 1);
-        assert_eq!(before.teams[1].totals.lob, prior.teams[1].totals.lob + 1);
-        assert_eq!(before.pitchers.iter().flatten().map(|p| p.pitches as u32).sum::<u32>(), 187);
-        unsafe { bb_game_free(g) };
-    }
-
-    #[test]
-    fn action_stream_exposes_a_throw_over_without_a_pitch() {
-        let g = bb_game_create(5);
-        let mut pitches = 0;
-        let mut found = false;
-        for _ in 0..400 {
-            let (mut blob, mut len) = (std::ptr::null_mut(), 0);
-            let kind = unsafe { bb_game_advance_action(g, &mut blob, &mut len) };
-            if kind == 0 { break; }
-            let clip = timeline(blob, len).unwrap();
-            assert_eq!(clip.play_index(), pitches);
-            if kind == 2 {
-                assert!(clip.telemetry().is_none());
-                let marks = clip.markers().unwrap();
-                assert!(marks.iter().any(|m| m.kind() == MarkerKind::ThrowRelease));
-                assert!(marks.iter().any(|m| m.kind() == MarkerKind::Dive));
-                let mut info = BbPlayInfo::default();
-                assert_eq!(unsafe { bb_timeline_info(blob, len, &mut info) }, 1);
-                found = true;
-            } else {
-                assert_eq!(kind, 1);
-                pitches += 1;
-            }
-            unsafe { bb_blob_free(blob, len) };
-            if found && kind == 1 { break; }
-        }
-        unsafe { bb_game_free(g) };
-        assert!(found);
-    }
-
-    #[test]
     fn exhibition_conditions_before_the_first_pitch() {
         let g = bb_game_create_weather(5, 10, 27, 110);
         let mut out = std::mem::MaybeUninit::uninit();
@@ -1247,10 +1172,11 @@ mod tests {
     fn nothing_is_given_away_before_the_decision_or_the_call() {
         let mut game = Game::new(11, true);
         let (mut swings, mut takes, mut walks, mut loads) = (0, 0, 0, 0);
-        // A switch hitter can face both hands after a pitching change
-        // (seed 11, player 16). Compare every swing/take pair from the
-        // same box, for the same player and batting slot. The opposite
-        // box has a different setup, visible before the pitch.
+        // Track ALL swing and take timelines per batter id to verify Q42 non-telegraphing across
+        // every swing-take pair (review P3-5): bit-for-bit identical bat frames up to
+        // `min(t_decide_swing, t_decide_take)`.
+        // Keyed by the player and his batting id (a pinch hitter bats under the id of the man he
+        // replaced, rules-spec §9): `player << 16 | id`.
         let mut all_swings: std::collections::BTreeMap<u64, Vec<(Vec<u8>, f32)>> = std::collections::BTreeMap::new();
         let mut all_takes: std::collections::BTreeMap<u64, Vec<(Vec<u8>, f32)>> = std::collections::BTreeMap::new();
         loop {
@@ -1285,16 +1211,13 @@ mod tests {
                 assert!(f.bat_knob[2] > 1.0, "play {} at {t:.3} s: knob at {:?}", info.play_index, f.bat_knob);
                 t += 0.005;
             }
-            let left = step.viz.batter_attrs.as_ref().unwrap().bats == bb_observe::Hand::Left;
-            let player = game.rosters.player(step.batter).map_or(0, |p| p.player_id) as u64;
-            let key = (player << 17) | ((left as u64) << 16) | step.batter as u64;
             if let Some(sw) = &rec.swing {
                 swings += 1;
                 loads += (sw.t_start() - rec.t_decide < bb_agents::batter::Perception::default().latency) as u32;
-                all_swings.entry(key).or_default().push((bytes.clone(), t_decide));
+                all_swings.entry((game.rosters.player(step.batter).map_or(0, |p| p.player_id) as u64) << 16 | step.batter as u64).or_default().push((bytes.clone(), t_decide));
             } else {
                 takes += 1;
-                all_takes.entry(key).or_default().push((bytes.clone(), t_decide));
+                all_takes.entry((game.rosters.player(step.batter).map_or(0, |p| p.player_id) as u64) << 16 | step.batter as u64).or_default().push((bytes.clone(), t_decide));
             }
             // A line that ends a plate appearance starts with the batter's name.
             if text.split_once(": ").is_some_and(|x| x.1.starts_with("Walk")) {
@@ -1331,12 +1254,12 @@ mod tests {
         }
         // Enough of each, including swings that start inside the latency after the decision.
         assert!(swings > 50 && takes > 50 && walks >= 2 && loads > 5, "{swings} swings ({loads} short loads), {takes} takes, {walks} walks");
-        // Verify Q42 across all swing–take pairs for each player, slot and box.
+        // Verify Q42 non-telegraphing across ALL swing–take pairs for every batter in this game.
         let mut pairs_checked = 0usize;
-        let mut batters_paired = std::collections::BTreeSet::new();
+        let mut batters_paired = 0usize;
         for (batter, sw_list) in &all_swings {
             if let Some(tk_list) = all_takes.get(batter) {
-                batters_paired.insert(*batter >> 17);
+                batters_paired += 1;
                 for (sw_bytes, td_s) in sw_list {
                     for (tk_bytes, td_t) in tk_list {
                         let lim = td_s.min(*td_t) - 0.005;
@@ -1359,7 +1282,6 @@ mod tests {
                 }
             }
         }
-        let batters_paired = batters_paired.len();
         assert!(batters_paired >= 5 && pairs_checked >= 100, "checked {pairs_checked} pairs across {batters_paired} batters");
     }
 

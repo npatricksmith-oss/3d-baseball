@@ -55,8 +55,6 @@ typedef struct {
 int32_t bb_game_weather(const BbGame *g, BbWeather *out);
 /* Advance one pitch: 1 = *out_blob holds a PlayTimeline ("BBTL"); 0 = game over; -1 = bad args. */
 int32_t bb_game_advance(BbGame *g, uint8_t **out_blob, size_t *out_len);
-/* Optional. Same ownership. 2 = throw over before this pitch index, 1 = pitch. */
-int32_t bb_game_advance_action(BbGame *g, uint8_t **out_blob, size_t *out_len);
 /* Score: returns 1 if final, 0 if in progress, -1 on bad args. */
 int32_t bb_game_score(const BbGame *g, uint16_t *away, uint16_t *home);
 /* Pitches thrown by the pitcher now on the mound for side (0 away, 1 home),
@@ -188,8 +186,6 @@ typedef struct {
   BbPitchLine pitchers[2][BB_BOX_MAX_PITCHERS];
 } BbBoxScore;
 int32_t bb_game_box_score(const BbGame *g, uint32_t through_plays, BbBoxScore *out);
-/* As above, including intervening pickoffs up to delivery of pitch index. */
-int32_t bb_game_box_before_pitch(const BbGame *g, uint32_t index, BbBoxScore *out);
 /* The park as the physics has it (bb_physics::ground::Field), for a client to draw. Read-only.
  * The boundary of the playing field is a closed loop of n_wall straight pieces, clockwise seen
  * from above (the field is on the right of each piece): from the left-field pole along the

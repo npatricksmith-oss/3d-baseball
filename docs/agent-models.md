@@ -186,7 +186,7 @@ The runner takes his own JumpRead time to recognize the throw, with 0.045 s spre
 
 On the pickoff sign the cover man allows for the planned step and turn plus 0.42 s of flight [E]. The pitcher's release error comes later. On a missed pickoff or steal throw the fielder continues his route during his reaction time, then chases the observed ball from his current position until it comes within reach or goes out of play.
 
-For replay, `Game::step_action` and `bb_game_advance_action` return a separate throw-over clip (C return code 2) before the next pitch (1). Use sequence order to distinguish clips sharing a pitch index. The pitch clock uses release as zero, the throw-over clock uses the step as zero. Start at DeliveryStart, the full stop or windup start. FirstStep gives the move and target (0 for home). Use the runner roots, dive, slide, throw, catch, touch and tag markers and view after the play. Legacy pitch stepping consumes intervening throws.
+For replay, `Game::step_action` returns a separate throw-over clip before the next pitch. Use sequence order to distinguish clips sharing a pitch index. The pitch clock uses release as zero, the throw-over clock uses the step as zero. Start at DeliveryStart, the full stop or windup start. FirstStep gives the move and target (0 for home). Use the runner roots, dive, slide, throw, catch, touch and tag markers and view after the play. Legacy pitch stepping consumes intervening throws.
 
 On a pickoff the hand touches between ticks at the glide speed (§6.4). The root follows the body through the partial tick up to the touch or an earlier tag. A late tag on a steal remains in the replay even when the touch has already settled the call.
 

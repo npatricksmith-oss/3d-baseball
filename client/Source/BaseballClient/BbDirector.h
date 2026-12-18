@@ -104,7 +104,7 @@ private:
 	void PlaceBallShadow(const BbFrame& Frame, bool bShown);
 	void Finish();
 	/** Reads the box score of the first Through pitches from the sim (A12), once per change. */
-	void RefreshBox(uint32 Through, bool bBeforePitch = false);
+	void RefreshBox(uint32 Through);
 	/** The box-score screen: held with Tab during the game, final at its end. */
 	void UpdateBoxScreen(float DeltaSeconds, bool bTabHeld);
 	/** Words for the box's title and subtitle. */
@@ -962,11 +962,9 @@ private:
 	BbBoxScore Box{};
 	bool bBoxValid = false;
 	uint32 BoxThrough = 0;
-	bool bBoxBeforePitch = false;
 	/** The same reading for the outfield board: through the pitches whose result is known. */
 	BbBoxScore BoardBox{};
 	uint32 BoardThrough = 0xFFFFFFFEu;
-	bool bBoardBeforePitch = false;
 	bool bBoardValid = false;
 	/** How far the Tab view is up (0 to 1; it comes and goes in BoxPeekS). */
 	float BoxPeek = 0.f;

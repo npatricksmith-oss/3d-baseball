@@ -3,7 +3,6 @@
 
 #include "CoreMinimal.h"
 #include "bb_ffi.h"
-#include "BbPitchStream.h"
 #include "BbLook.h"
 #include "HAL/CriticalSection.h"
 
@@ -14,7 +13,6 @@ struct FBbPlay
 	uint8* Blob = nullptr;
 	size_t Len = 0;
 	BbPlayInfo Info{};
-	BbPlayInfo Before{};
 	uint16 FirstBaseCaller = MAX_uint16;
 	float FirstBaseCallS = -1.f;
 	bool bValid = false;
@@ -73,7 +71,7 @@ public:
 	 *  cannot be read. The worker runs a pitch ahead, which is why the count is passed: the
 	 *  screen shows only what has happened on it. Safe beside a worker running Next(): it waits
 	 *  for the pitch in hand. */
-	bool BoxScore(uint32 ThroughPlays, BbBoxScore& Out, bool bBeforePitch = false) const;
+	bool BoxScore(uint32 ThroughPlays, BbBoxScore& Out) const;
 	/** Display thread only. The worker captures the next roster separately. */
 	bool ThrowsLeft(uint16 Agent) const { const auto* P = Player(Agent); return P && P->throws == 1; }
 	FString FamilyName(uint16 Agent) const { const auto* P = Player(Agent); return P ? FString(UTF8_TO_TCHAR(P->family)) : FString(); }
@@ -84,7 +82,6 @@ public:
 private:
 	void* Handle = nullptr;
 	BbGame* Game = nullptr;
-	FBbPitchStream PitchStream;
 	BbGame* (*FnCreate)(uint64) = nullptr;
 	int32 (*FnAdvance)(BbGame*, uint8**, size_t*) = nullptr;
 	void (*FnBlobFree)(uint8*, size_t) = nullptr;
@@ -97,7 +94,6 @@ private:
 	decltype(&bb_game_pitch_count) FnPitchCount = nullptr;
 	TArray<BbPlayer> ReadRoster() const;
 	int32 (*FnBoxScore)(const BbGame*, uint32, BbBoxScore*) = nullptr;
-	decltype(&bb_game_box_before_pitch) FnBoxBeforePitch = nullptr;
 	/** Held while the game is stepped or read for the box score: the library's game handle is
 	 *  not shared between threads. */
 	mutable FCriticalSection GameLock;
