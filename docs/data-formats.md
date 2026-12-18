@@ -106,6 +106,7 @@ Every game has a **roster** for each side: who the players are. A roster is iden
 | `player_id` | `PlayerId` | Unique in the game. Without a league, away players are 1–9 and home players 10–18, in position order |
 | `given`, `family` | text | From the name pools below. ASCII only for now (C buffers and the client's caption check assume it); diacritics wait for the client's fonts [Proposed] |
 | `origin` | name-pool id | Which pool the name came from, kept so that a player's look can match his name later (backlog L2) |
+| *nationality* (not stored) | `bb_league::nationality::Nationality` | The country behind the pool (2026-12-18): English pool → United States, Canada, Australia; Spanish → Dominican Republic, Venezuela, Cuba, Puerto Rico, Mexico, Panama, Colombia; Japanese → Japan; Korean → South Korea. A pure function of the league stream seed, the player id and the pool (`PlayerIdentity` stream, facet 5), so no stored value, name or old save changes. Shares [E] are in the module header and sum to each pool's weight. Taiwan, Curacao and others need new pools, i.e. new `origin` values 5.. (append only; readers must treat an unknown byte as "unknown", `nationality::origin_from_byte` returns `None`) |
 | `number` | 1–99 | Uniform number, unique within the team |
 | `position` | 1–9 | Scorer's numbering (§2.1); every position is filled exactly once per team |
 | `batting_order` | 1–9 | Unique within the team; the pitcher bats ninth |
