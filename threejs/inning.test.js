@@ -163,6 +163,19 @@ test('the catcher runs down a runner between third and home', () => {
   assert.deepEqual(shotAt('broadcast', tag, timing, events), { mode: 'fielder', index: 1 })
 })
 
+test('a rundown tags the runner on the first baseman’s second catch only', () => {
+  const play = inning(201, 3).find((p) => p.index === 85)
+  const { events, timing } = review(play)
+  assert.equal(events[1].actor, events[3].actor)
+  assert.equal(events[1].base, 1)
+  assert.deepEqual(events.map((e) => e.tags.length), [0, 0, 0, 1])
+  const tag = checkTag(play, events[3], play.pitch.before.bases[0])
+  for (const view of ['broadcast', 'receiver']) {
+    assert.equal(shotAt(view, tag, timing, events).index, 3)
+    assert.equal(shotAt(view, events[1].at, timing, events).index, 1)
+  }
+})
+
 test('a pickoff receiver can tag a returning runner without a catcher exchange', () => {
   // The simulator does not yet throw pickoffs. Model a throw from the
   // mound to first with just the receiving possession and a late tag.
