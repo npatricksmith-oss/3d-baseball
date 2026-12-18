@@ -1,4 +1,5 @@
 import { Quaternion, Vector3 } from 'three'
+import { ease } from './axes.js'
 
 // Find the last sample at or before t, including the outgoing knot at contact.
 export function interval(track, t) {
@@ -28,6 +29,33 @@ export function poseAt(track, t) {
   const [a, b, u] = interval(track, t)
   const position = new Vector3(...a[1]).lerp(new Vector3(...b[1]), u)
   return { position, yaw: u < 0.5 ? a[2] : b[2] }
+}
+
+// A credited advance can end on a line parallel to the base path,
+// several strides wide of the destination. Ease that final approach
+// onto the bag, leaving the recorded track and earlier turns intact.
+const approaches = new WeakMap()
+export function approachTrack({ track, id }, base, pitch) {
+  if (!pitch?.after?.bases || !base || track.length < 2) return track
+  const destination = pitch.after.bases.indexOf(id) + 1
+  if (destination <= pitch.before.bases.indexOf(id) + 1) return track
+  const cached = approaches.get(track)
+  if (cached?.base === base && cached.destination === destination) return cached.track
+  const d = base / Math.SQRT2
+  const [endX, endY] = track.at(-1)[1]
+  const targetX = (2 - destination) * d
+  const targetY = (destination === 2 ? 2 : 1) * d
+  const dx = targetX - endX
+  const dy = targetY - endY
+  let route = track
+  if (!track.some(([, [x, y]]) => Math.hypot(x - targetX, y - targetY) <= 0.28)) {
+    route = track.map(([at, [x, y, z], yaw]) => {
+      const weight = 1 - ease(Math.hypot(x - endX, y - endY), 0, 9)
+      return [at, [x + weight * dx, y + weight * dy, z], yaw]
+    })
+  }
+  approaches.set(track, { base, destination, track: route })
+  return route
 }
 
 export function batAt(track, t) {
