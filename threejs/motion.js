@@ -1,4 +1,5 @@
-import { soleHeight, solveLeg } from './legs.js'
+import { cleatRise } from './cleat.js'
+import { liftLeg, solveLeg } from './legs.js'
 import { across, ease, forward, lerp, turn } from './axes.js'
 export { across, angle, clamp, ease, forward, lerp, turn } from './axes.js'
 
@@ -123,31 +124,27 @@ export function bagOffset(position, base) {
     : position.clone().set(x - Math.sign(x) * d, y - d, 0)
 }
 
-function runnerRise({ print, toe, pitch }, base) {
-  if (print.z > 0.37 || bagDistance(print, base) > 0.65) return 0
-  // Project the whole sole onto the two bag axes. A toe or a row of
-  // studs can catch the edge even when the centre of the shoe misses.
-  const ahead = forward(toe)
-  const center = bagOffset(print, base)
-  const { x, y } = center.addScaledVector(ahead, 0.05 * Math.cos(pitch) - 0.09 * Math.sin(pitch))
-  const u = Math.abs(ahead.x + ahead.y) / Math.SQRT2
-  const v = Math.abs(ahead.x - ahead.y) / Math.SQRT2
-  const edge = Math.max(
-    Math.abs(x + y) / Math.SQRT2 - Math.hypot(0.153 * u, 0.075 * v),
-    Math.abs(x - y) / Math.SQRT2 - Math.hypot(0.153 * v, 0.075 * u),
-  )
-  const clearance = print.z - soleHeight(pitch)
-  return 0.09 * (1 - ease(edge, 0.23, 0.27)) * (1 - ease(clearance, 0, 0.14))
-}
-
 // The recorded roots are on the playing plane. A cleat landing on one
 // of the three raised, 45-degree bags needs another 9 cm of clearance.
 // The two corner bases are symmetric, including in reflected batter space.
 export function fitToBase(leg, base) {
   const { hip, ankle, knee, toe } = leg
   if (leg.runner) {
-    const rise = runnerRise(leg, base)
-    if (rise) solveLeg(leg, rise)
+    if (ankle.z > 0.34 || bagDistance(ankle, base) > 0.58) return
+    const rise = cleatRise(leg, bagOffset(ankle, base))
+    if (rise > 1e-7) {
+      // Bending the knee can roll the shoe. Correct the remaining gap
+      // at that angle, or keep the original pitch if it rolled off.
+      solveLeg(leg, rise)
+      const residual = cleatRise(leg, bagOffset(ankle, base))
+      if (Math.abs(residual) > 1e-7) {
+        if (rise + residual > 0) liftLeg(leg, residual)
+        else {
+          solveLeg(leg)
+          liftLeg(leg, rise)
+        }
+      }
+    }
     return
   }
   const print = leg.print ?? ankle

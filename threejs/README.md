@@ -142,8 +142,11 @@ hitter runs through first, slows and walks back. When rounding a base,
 the runner adjusts nearby steps to plant the inside cleat on the bag.
 That adjustment ends before the next turn. Each landing leaves room
 for the other shoe, and the swinging foot passes outside the hip on a
-reversal. When the route grazes a raised bag, the runner clears its edge
-with the whole sole. The recorded route stays fixed.
+reversal. A trot can cut across a corner between two recorded positions.
+The runner adjusts nearby landings to reach the bag and then resumes the
+original rhythm. The viewer checks the rolled cleat and studs against the
+rounded bag and lifts the foot only as far as contact requires. A supporting
+foot beside the bag stays on the dirt. The recorded route stays fixed.
 
 Walkers roll from heel to toe. Sprinters load the front studs and lift
 the trailing heel as the opposite arm comes through. The knee bends under
@@ -283,7 +286,9 @@ actor paths, bat, ball and collision. This client has no Unreal dependencies.
   approach to a raised bag, it also checks the cleat meshes at 120 Hz
   to catch a toe clipping the opposite heel between frames. Try Scott turning
   back to first (35 / 171), Morgan trotting over third (3 / 232) and Torres
-  touching first and pivoting on his double (23 / 254).
+  touching first and pivoting on his double (23 / 254). Watch Marshall
+  touch second and third (2 / 115) and runner 262 return to first
+  (23 / 149, 6.375–6.55 seconds).
   Other tests check the skinned hands, elbows, shoulders, grips,
   pitch sequence and contact points at selected times. Full per-frame
   coverage of the upper body is unfinished. In particular, the top arm
@@ -302,21 +307,33 @@ actor paths, bat, ball and collision. This client has no Unreal dependencies.
 
 ### Compare runner clearance with main
 
-From `threejs/`, after `npm ci`, run the sweep against both versions using
-the same games. The reference directory sits under `node_modules` so it
-can use the installed copy of Three.js without changing your checkout.
+The sweep in `npm test` plays the same tracks through both viewers. It
+extracts the JavaScript from your local `origin/main` with Git and tar
+into a temporary directory under `node_modules`. From `threejs/`, after
+`npm ci`, refresh the reference and run just the comparison with
 
 ```sh
 git fetch origin main:refs/remotes/origin/main
-baseline=$(mktemp -d ./node_modules/runner-main.XXXXXX)
-git archive origin/main:threejs | tar -x -C "$baseline"
-RUNNER_BASELINE="$baseline" node --test runner-clearance.test.js
+node --test runner-clearance.test.js
 ```
 
-The comparison checks each runner on each play separately. It reports the
-smallest ankle and forefoot distances for all frames and for open running
-after the batter's first steps, plus the greatest vertical penetration
-into a bag. All distances are in metres. The comparison allows one
-micrometre for floating-point error. The regular `npm test` sweep also
-requires 14 cm of separation and no bag penetration without a reference
-directory.
+For a shallow checkout or source archive without that ref, set
+`RUNNER_BASELINE` to a copy of the `threejs/` directory from main with
+access to the installed Three.js dependency.
+
+Each runner on each play must pass all four checks. Distances in the
+report are in metres, with one micrometre allowed for rounding.
+
+- Preserve every bag touched on main, separately at 60 Hz and with the
+  extra samples included. Count even a penetration or a gap of at most
+  1 mm on main as a required touch. The current cleat must reach the
+  rounded surface within one micrometre.
+- Compare ankle height before and after fitting each shoe to the bag.
+  A lift requires contact. A normal airborne stride adds no bag lift.
+- Keep the two cleat meshes apart. Their projections onto the line
+  between shoe centres must have a positive gap. A negative value on
+  main means those projections overlap. The minimum gap and the ankle
+  and forefoot distances must all hold or improve. The latter two must
+  also stay at least 14 cm apart and match or improve on main during
+  open running.
+- Keep every cleat vertex above or on the rounded bag surface.

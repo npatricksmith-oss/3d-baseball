@@ -328,6 +328,7 @@ function pose(play, actor, t, timing, base, last, planning = false) {
     if (step.initial) {
       const lift = Math.sin(Math.PI * step.travel)
       ankle.lerp(step.ankle, step.travel)
+      if (lead && mirror === 1) ankle.x -= 0.06 * lift
       // Clear the first print as the lead shoe comes across out of the box.
       ankle.z += (lead ? 0.3 : 0.25) * lift
       toe = angleMix(toe, step.toe, step.travel)

@@ -49,8 +49,9 @@ function timeBagSteps(track, steps, base, mirror, rightFirst) {
       const length2 = dx * dx + dy * dy
       if (length2 < 0.0001 || end <= start) continue
       const u = ((x - a[0]) * dx + (y - a[1]) * dy) / length2
-      if (u < -0.0001 || u > 1.0001 || Math.hypot(a[0] + u * dx - x, a[1] + u * dy - y) > 0.14)
-        continue
+      if (u < -0.0001 || u > 1.0001) continue
+      const distance = Math.hypot(a[0] + u * dx - x, a[1] + u * dy - y)
+      if (distance > 0.28) continue
       const at = lerp(start, end, u)
       // At the plate or on a return the track can stop on the bag.
       // Use the approach speed to time that last step.
@@ -77,6 +78,16 @@ function timeBagSteps(track, steps, base, mirror, rightFirst) {
       )
       if (k < 5) continue
       const shift = plant - steps[k]
+      if (distance > 0.14) {
+        // A sampled corner can skirt the centre of the bag. Align the
+        // nearest landing but recover the beat before the next turn.
+        // A near-half-beat change swaps a step over the far edge
+        // for a plant. Keep that stride and use the print reach below.
+        if (Math.abs(shift) > 0.4 * (steps[k] - steps[k - 1])) break
+        for (let j = k - 3; j < Math.min(steps.length, k + 4); j++)
+          steps[j] += shift * (1 - ease(Math.abs(j - k), 0, 4))
+        break
+      }
       for (let j = Math.max(2, k - 6); j < steps.length; j++)
         steps[j] += shift * ease(j, Math.max(1, k - 7), k)
       if (wantParity !== null && k % 2 !== wantParity) turns.push(k)
@@ -307,6 +318,13 @@ export function gait(
       side * 0.063 * (1 - ease(settling, 1.1, 2.64)) * (1 - pivot) * (1 - line),
       0.092,
     )
+    // From the +X box the back cleat passes the planted front heel.
+    // Land farther outside, or shorten the step when the track ends
+    // before the runner can even leave the box.
+    if (j === 0 && base && leadUntil == null && mirror === 1) {
+      if (track.at(-1)[0] < first) ankle.y -= 0.12
+      else ankle.x += 0.055
+    }
     // Drop the opening foot back on a reversal. A full sideways
     // stride at the new heading would land on the supporting foot.
     if (j === 0 && opening) {
@@ -347,7 +365,7 @@ export function gait(
     ankle.addScaledVector(forward(facing), -0.026 * weight * fast)
     // A rounded route can graze a bag without entering the timing
     // window. Bring the print onto the top if the runner is over it.
-    if (base && speed > 1.8 && bagDistance(center(mid), base) < 0.23) {
+    if (base && speed > 1.8 && bagDistance(center(mid), base) < 0.32) {
       const offset = bagOffset(ankle, base)
       const extent = (Math.abs(offset.x) + Math.abs(offset.y)) / Math.SQRT2
       if (extent > 0.21) ankle.addScaledVector(offset, 0.21 / extent - 1)
@@ -389,7 +407,7 @@ export function gait(
       // On a pivot the two outward directions diverge. Leave extra
       // room for the inturned toe as the trailing heel lifts.
       const pivot = ease(Math.abs(print.toe - other.toe), 0.25, 0.8)
-      const extra = 0.045 * pivot * (1 - ease(distance, 0.32, 0.54))
+      const extra = 0.048 * pivot * (1 - ease(distance, 0.32, 0.54))
       offset = Math.max(offset, (0.34 - distance) * 0.6 + extra)
     }
     print.ankle.addScaledVector(out, offset)
@@ -521,7 +539,11 @@ export function gait(
       const wide = across(heading)
       const lateral = side * ankle.clone().sub(root).dot(wide)
       const toeIn = Math.max(0, -side * forward(toe).dot(wide))
-      const room = Math.max(0, 0.195 + 0.13 * toeIn - lateral)
+      // Pass wider alongside a raised print, without diverting a toe
+      // that's still reaching for the bag as the play ends.
+      const near = Math.min(bagDistance(from.ankle, base), bagDistance(to.ankle, base))
+      const bag = 1 - ease(near, 0.15, 0.38)
+      const room = Math.max(0, 0.195 + 0.05 * bag + 0.13 * toeIn - lateral)
       // Settle early beside the bag on a through stride. On a reversal
       // finish swinging past the other shoe before lowering the foot.
       const edge = to.edge * (1 - ease(Math.abs(to.toe - from.toe), 1.25, Math.PI / 2))
