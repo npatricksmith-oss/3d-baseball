@@ -235,7 +235,7 @@ def _valid_metadata(meta):
     return True
 
 
-def _check_replay(entry, game):
+def _check_replay(entry, game, output=None):
     # Viewer assets can always be rebuilt from the standalone replay. Never
     # trust malformed manifest entries or follow links to check a replay.
     files = game.get("viewer_files", {})
@@ -244,14 +244,24 @@ def _check_replay(entry, game):
             or not isinstance(value, str) or not re.fullmatch("[0-9a-f]{64}", value)
             for name, value in files.items()):
         raise LaunchError("This saved game's list of viewer files is damaged.")
+    if "replay.json" in files and files["replay.json"] != game.get("replay_sha256"):
+        raise LaunchError("The saved viewer and replay file don't match.")
     try:
         flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK
         with os.fdopen(os.open("replay.json", flags, dir_fd=entry), "rb") as source:
             info = os.fstat(source.fileno())
             size = game.get("replay_size", info.st_size)
             if (not stat.S_ISREG(info.st_mode) or not info.st_size or type(size) is not int
-                    or size != info.st_size
-                    or hashlib.file_digest(source, "sha256").hexdigest() != game.get("replay_sha256")):
+                    or size != info.st_size):
+                raise LaunchError("This saved game's replay file has changed or is damaged.")
+            # Hash exactly the bytes passed to the builder, even if the save
+            # was replaced or edited during dependency preparation.
+            digest = hashlib.sha256()
+            while chunk := source.read(1024 * 1024):
+                digest.update(chunk)
+                if output is not None:
+                    output.write(chunk)
+            if digest.hexdigest() != game.get("replay_sha256"):
                 raise LaunchError("This saved game's replay file has changed or is damaged.")
     except FileNotFoundError as error:
         raise LaunchError("This saved game has lost its replay file, so it can't be opened.") from error
@@ -293,12 +303,12 @@ def saved_title(game):
     return f"{label} · {game['note']}" if game.get("note") else label
 
 
-def check_saved(game):
+def check_saved(game, output=None):
     """The saved replay must be there and unchanged; otherwise say so in plain words."""
     replay = Path(game["path"]) / "replay.json"
     try:
         with directory(game["path"]) as entry:
-            _check_replay(entry, game)
+            _check_replay(entry, game, output)
     except OSError as error:
         raise LaunchError("This saved game's folder can't be read.") from error
     return replay
@@ -401,7 +411,13 @@ class Session:
                         raise LaunchError("The installed viewer files don't match this game.")
         self.run(["npm", "ls", "--depth=0"], cwd=folder)
         # npm ls checks versions but misses missing code and native bindings.
-        self.run(["node", "--input-type=module", "-e", "import 'vite'; import 'three'"], cwd=folder,
+        # Match the Vite aliases in build_threejs.mjs and the addon in shapes.js.
+        probe = """
+            import 'vite';
+            import './node_modules/three/build/three.module.js';
+            import { mergeGeometries } from './node_modules/three/examples/jsm/utils/BufferGeometryUtils.js';
+        """
+        self.run(["node", "--input-type=module", "-e", probe], cwd=folder,
                  failure_hint="The viewer's installed files couldn't be loaded.")
 
     def prepare(self):
@@ -533,7 +549,7 @@ class Session:
         return self.url
 
     def open_saved(self, game, resimulate=False):
-        replay = check_saved(game)
+        check_saved(game)
         if resimulate:
             return self.new_game(game["seed"], WHOLE if game.get("whole_game") else INNING if game.get("inning")
                                  else REEL, game.get("inning") or 1, game.get("half") or "both")
@@ -547,8 +563,8 @@ class Session:
             self.progress("Opening the saved replay in today's viewer because the saved page is incomplete…")
             self.start_work()
             self.prepare()
-            with self.workspace.output("replay.json") as output, replay.open("rb") as source:
-                shutil.copyfileobj(source, output)
+            with self.workspace.output("replay.json") as output:
+                check_saved(game, output)
             self.build()
             self.serve(self.viewer)
         self.progress("Opening your browser…")

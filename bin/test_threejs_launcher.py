@@ -306,6 +306,15 @@ class Saved(unittest.TestCase):
                 with self.assertRaises(app.LaunchError):
                     app.Session().open_saved(game)
 
+    def test_conflicting_replay_hashes_hide_save_and_prevent_opening(self):
+        path = self.save()
+        record = json.loads((path / "game.json").read_text())
+        record["viewer_files"]["replay.json"] = "0" * 64
+        (path / "game.json").write_text(json.dumps(record))
+        self.assertEqual(app.list_saved(self.saves), [])
+        with self.assertRaisesRegex(app.LaunchError, "viewer and replay file don't match"):
+            app.Session().open_saved(self.read(path))
+
     def test_unreadable_replay_does_not_hide_other_games(self):
         good = self.save()
         game = self.read(self.save())
@@ -386,6 +395,26 @@ class Saved(unittest.TestCase):
                 session.open_saved(game)
                 serve.assert_called_once_with(session.work / "public")
                 self.assertEqual(session.replay.read_bytes(), self.replay.read_bytes())
+
+    def test_rebuild_refuses_replay_swapped_during_prepare(self):
+        path = app.save_game(self.meta, self.replay, None, "", self.saves)
+        game, = app.list_saved(self.saves)
+        unrelated = make_replay(self.tmp / "private", "private data")
+        session = app.Session(open_browser=False)
+        self.addCleanup(session.stop)
+
+        def swap():
+            replay = path / "replay.json"
+            replay.unlink()
+            replay.symlink_to(unrelated)
+
+        with patch.object(app, "STATE", self.tmp), patch.object(session, "prepare", side_effect=swap), \
+                patch.object(session, "build") as build, patch.object(session, "serve") as serve:
+            with self.assertRaisesRegex(app.LaunchError, "can't be read"):
+                session.open_saved(game)
+            build.assert_not_called()
+            serve.assert_not_called()
+            self.assertEqual((session.work / "public/replay.json").read_bytes(), b"")
 
     def test_changed_viewer_is_rebuildable_and_older_saves_need_no_size_field(self):
         path = self.save()
@@ -680,6 +709,43 @@ class Running(unittest.TestCase):
                     self.assertEqual(sum(c.args[0][:2] == ["npm", "ci"] for c in npm.call_args_list), result)
                     session.stop()
                     self.assertEqual(stamp.read_text(), "mine")
+
+    @unittest.skipUnless(shutil.which("node", path=app.tool_env()["PATH"]), "needs Node.js")
+    def test_missing_three_addon_is_repaired_once(self):
+        with tempfile.TemporaryDirectory() as folder, patch.object(app.shutil, "which", return_value="/bin/x"), \
+                patch.multiple(app, STATE=Path(folder), THREE=Path(folder) / "three"):
+            app.THREE.mkdir()
+            for name in ("package.json", "package-lock.json"):
+                (app.THREE / name).write_text("{}")
+            cache = app.STATE / ("threejs-deps-" + app._sha256(app.THREE / "package-lock.json"))
+            shutil.copytree(app.THREE, cache)
+            modules = cache / "node_modules"
+            for name in (".bin/vite", "vite/index.js", "three/build/three.module.js"):
+                (modules / name).parent.mkdir(parents=True)
+                (modules / name).touch()
+            (modules / "three/package.json").write_text('{"type":"module"}')
+            addon = Path("three/examples/jsm/utils/BufferGeometryUtils.js")
+            installs = []
+
+            def run(args, *, cwd, **kwargs):
+                if args[:2] == ["npm", "ci"]:
+                    installs.append(cwd)
+                    target = shutil.copytree(modules, cwd / "node_modules") / addon
+                    target.parent.mkdir(parents=True)
+                    target.write_text("export function mergeGeometries() {}")
+                elif args[0] == "node":
+                    result = subprocess.run(args, cwd=cwd, env=app.tool_env(), capture_output=True, text=True)
+                    if result.returncode:
+                        self.assertIn(addon.name, result.stderr)
+                        raise app.LaunchError(result.stderr)
+
+            for _ in range(2):
+                session = app.Session()
+                with patch.object(session, "run", side_effect=run):
+                    session.prepare()
+                self.assertEqual(session.dependencies, cache.with_name(cache.name + "-1"))
+            self.assertEqual(len(installs), 1)
+            self.assertFalse((modules / addon).exists())
 
     def test_broken_cache_is_repaired_once_and_verified_before_reuse(self):
         with tempfile.TemporaryDirectory() as folder, patch.object(app.shutil, "which", return_value="/bin/x"), \
