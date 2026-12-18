@@ -326,6 +326,7 @@ impl League {
         let (Some(big), Some(small)) = (auto_lineup_of(&self.people, &active, &model), auto_lineup_of(&self.people, &farm, &model)) else { return Err(MoveError::ActiveShape) };
         self.lineups[c] = big;
         self.farm.lineups[c] = small;
+        self.rank_with_splits(std::iter::once(c), &model);
         self.active[c] = active;
         self.return_day.remove(&up);
         self.return_day.insert(down, next_day + RECALL_DAYS);

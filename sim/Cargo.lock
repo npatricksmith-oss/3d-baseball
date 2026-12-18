@@ -492,7 +492,9 @@ dependencies = [
  "bb_world",
  "clap",
  "rerun",
+ "rusqlite",
  "serde_json",
+ "zstd",
 ]
 
 [[package]]

@@ -1,6 +1,6 @@
 # Data Formats Specification
 
-**Last updated:** 2026-12-15
+**Last updated:** 2026-12-17
 **Status:** Spectator formats are implemented in `sim/schemas/` and the C ABI in §6.4. This spec also defines the planned manager and save formats.
 **Parent:** [PLAN.md](../PLAN.md) §2, §3.1, §4, §10 · **Siblings:** [physics-spec.md](physics-spec.md), [agent-models.md](agent-models.md), `rules-spec.md` (to be written)
 

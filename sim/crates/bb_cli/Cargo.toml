@@ -25,6 +25,10 @@ clap.workspace = true
 serde_json.workspace = true
 rerun = { workspace = true, optional = true }
 
+[dev-dependencies]
+rusqlite.workspace = true
+zstd.workspace = true
+
 [features]
 default = ["rerun"]
 # Rerun (rerun.io) debug-visualizer output (D15). Off for minimal builds.

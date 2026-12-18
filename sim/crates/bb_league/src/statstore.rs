@@ -33,7 +33,8 @@ use crate::player::{PlayerId, TeamId};
 use crate::save::{Save, SaveError};
 use crate::schedule::is_farm;
 use crate::season::{GameRecord, League};
-use crate::statbook::{Book, Level, PastSeason, StatBook};
+use crate::statbook::{Book, Level, PastSeason, month_of};
+use bb_stats::game::{game_book, game_book_v1};
 use rusqlite::{Connection, OptionalExtension, params};
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -44,13 +45,17 @@ CREATE TABLE IF NOT EXISTS cache_stat_env (season INTEGER NOT NULL, level INTEGE
 CREATE TABLE IF NOT EXISTS cache_stat_sum (season INTEGER NOT NULL, level INTEGER NOT NULL, sum BLOB NOT NULL, PRIMARY KEY (season, level)) WITHOUT ROWID;
 ";
 
+// Only current cache checksums include the scorer version.
+// Only read-only verification may accept main's old checksum, never cache loading.
+const CACHE_VERSION: Option<u16> = Some(bb_stats::scorer::SCORER_VERSION);
+const V1_CACHE_VERSION: Option<u16> = None;
+
 /// The checksum of one season's cached statistics at one level: its games, its run
 /// environment row and every player row, in key order.
-fn checksum<'a>(season: i32, level: u8, games: u32, env: &[u8], rows: impl Iterator<Item = (PlayerId, TeamId, &'a [u8])>) -> [u8; 32] {
+fn checksum<'a>(version: Option<u16>, season: i32, level: u8, games: u32, env: &[u8], rows: impl Iterator<Item = (PlayerId, TeamId, &'a [u8])>) -> [u8; 32] {
     let mut h = blake3::Hasher::new();
     h.update(b"bb stat cache 1");
-    // A change in scoring rules can change a line without changing any log bytes.
-    h.update(&bb_stats::scorer::SCORER_VERSION.to_le_bytes());
+    if let Some(version) = version { h.update(&version.to_le_bytes()); }
     h.update(&season.to_le_bytes());
     h.update(&[level]);
     h.update(&games.to_le_bytes());
@@ -68,7 +73,7 @@ fn checksum<'a>(season: i32, level: u8, games: u32, env: &[u8], rows: impl Itera
 /// The checksum of a book as it would be stored.
 fn book_checksum(season: i32, level: Level, book: &Book) -> [u8; 32] {
     let rows: Vec<(PlayerId, TeamId, Vec<u8>)> = book.keys().into_iter().map(|(id, t)| (id, t, book.row(id, t))).collect();
-    checksum(season, level as u8, book.games, &book.env_row(), rows.iter().map(|(id, t, r)| (*id, *t, &r[..])))
+    checksum(CACHE_VERSION, season, level as u8, book.games, &book.env_row(), rows.iter().map(|(id, t, r)| (*id, *t, &r[..])))
 }
 
 fn write_sum(conn: &Connection, season: i32, level: Level, book: &Book) -> Result<(), SaveError> {
@@ -94,8 +99,8 @@ fn has_sums(conn: &Connection) -> Result<bool, SaveError> {
 fn write_book(conn: &Connection, season: i32, level: Level, book: &Book) -> Result<(), SaveError> {
     conn.execute("DELETE FROM cache_stat_line WHERE season = ?1 AND level = ?2", params![season, level as u8])?;
     conn.execute("DELETE FROM cache_stat_env WHERE season = ?1 AND level = ?2", params![season, level as u8])?;
+    // A short season may have no farm games. Keep that level absent on rebuild too.
     if book.games == 0 {
-        // As in write_dirty, a level with no games has no rows, even after a rebuild.
         conn.execute("DELETE FROM cache_stat_sum WHERE season = ?1 AND level = ?2", params![season, level as u8])?;
         return Ok(());
     }
@@ -161,7 +166,7 @@ fn load_checked(conn: &Connection, season: i32, level: Level, games: u32, splits
         return Ok((games == 0 && stray == 0).then(Book::default));
     };
     let sum: Option<Vec<u8>> = conn.query_row("SELECT sum FROM cache_stat_sum WHERE season = ?1 AND level = ?2", params![season, level as u8], |r| r.get(0)).optional()?;
-    let made = checksum(season, level as u8, stored.0, &stored.1, stored.2.iter().map(|(id, t, r)| (*id, *t, &r[..])));
+    let made = checksum(CACHE_VERSION, season, level as u8, stored.0, &stored.1, stored.2.iter().map(|(id, t, r)| (*id, *t, &r[..])));
     if stored.0 != games || sum.as_deref() != Some(&made[..]) {
         return Ok(None);
     }
@@ -181,15 +186,20 @@ fn games_stored(conn: &Connection, season: i32) -> Result<[u32; 3], SaveError> {
 
 /// One season's statistics made again from its stored logs, splits and all.
 pub fn rebuild(conn: &Connection, season: i32) -> Result<[Book; 3], SaveError> {
-    let mut book = StatBook::default();
+    rebuild_with(conn, season, game_book)
+}
+
+fn rebuild_with(conn: &Connection, season: i32, score: fn(&[u8]) -> Result<bb_stats::game::GameBook, bb_schema::log::LogError>) -> Result<[Book; 3], SaveError> {
+    let mut books: [Book; 3] = Default::default();
     let mut q = conn.prepare("SELECT r.game_id, r.day, r.home, r.away, r.playoff, l.log FROM game_result r JOIN game_log l ON l.season = r.season AND l.game_id = r.game_id WHERE r.season = ?1 ORDER BY r.game_id")?;
     let rows = q.query_map(params![season], |r| Ok((GameRecord { weather: None, game_id: r.get(0)?, day: r.get(1)?, home: r.get(2)?, away: r.get(3)?, runs: [0; 2], innings: 0, starters: [0; 2], playoff: r.get(4)?, digest: [0; 32], log_bytes: 0 }, r.get::<_, Vec<u8>>(5)?)))?;
     for row in rows {
         let (g, stored) = row?;
         let log = zstd::decode_all(&stored[..]).map_err(|e| SaveError::Damaged(format!("the log of game {} does not unpack ({e})", g.game_id)))?;
-        book.merge(&g, &log).map_err(|e| SaveError::Damaged(format!("the log of game {}: {e:?}", g.game_id)))?;
+        let game = score(&log).map_err(|e| SaveError::Damaged(format!("the log of game {}: {e:?}", g.game_id)))?;
+        books[Level::of(&g) as usize].add_game(&game, [g.away, g.home], month_of(g.day), &mut Default::default());
     }
-    Ok(book.now)
+    Ok(books)
 }
 
 /// The finished seasons' books: each from the cache where the cache checks, otherwise made
@@ -197,7 +207,10 @@ pub fn rebuild(conn: &Connection, season: i32) -> Result<[Book; 3], SaveError> {
 fn past_seasons(conn: &Connection, write: bool) -> Result<Vec<PastSeason>, SaveError> {
     // A read-only open of a save from before the cache cannot make the tables: it has no cache
     // to check and makes every finished season again from the logs.
-    let cached = write || (has_tables(conn)? && has_sums(conn)?);
+    // During migration these totals also become sealed career records. Always derive
+    // them from the logs, even if a cache with a current checksum is present.
+    let version: i32 = conn.query_row("PRAGMA user_version", [], |r| r.get(0))?;
+    let cached = version >= 2 && (write || (has_tables(conn)? && has_sums(conn)?));
     let finished: Vec<i32> = conn.prepare("SELECT season FROM season_history ORDER BY season")?.query_map([], |r| r.get(0))?.collect::<Result<_, _>>()?;
     let mut past = Vec::with_capacity(finished.len());
     for season in finished {
@@ -217,6 +230,9 @@ fn past_seasons(conn: &Connection, write: bool) -> Result<Vec<PastSeason>, SaveE
             Err(_) => {
                 let made = rebuild(conn, season)?;
                 if write {
+                    if made.each_ref().map(|book| book.games) != want {
+                        return Err(SaveError::Damaged(format!("season {season} is missing game logs")));
+                    }
                     for level in Level::ALL {
                         write_book(conn, season, level, &made[level as usize])?;
                     }
@@ -242,17 +258,16 @@ pub(crate) fn attach_read_only(conn: &Connection, league: &mut League) -> Result
 /// cannot be gone by (a save from before the cache; a cache that was deleted, in whole or in
 /// part; rows that were changed). After this every cached number is either checked or made
 /// again, so nothing stale reaches a valuation or a screen.
-pub(crate) fn attach(conn: &Connection, league: &mut League) -> Result<(), SaveError> {
-    let tx = conn.unchecked_transaction()?;
+pub(crate) fn attach(tx: &rusqlite::Transaction, league: &mut League) -> Result<(), SaveError> {
     tx.execute_batch(TABLES)?;
-    league.book.past = Arc::new(past_seasons(&tx, true)?);
+    league.book.past = Arc::new(past_seasons(tx, true)?);
     // The season in progress: the league has it from the logs. The cache is compared with it
     // in full, splits and all, and written again if anything differs.
     for level in Level::ALL {
         let book = &league.book.now[level as usize];
         // A level that has played no game has no rows.
         let empty = book.games == 0 && book.keys().is_empty();
-        let same = match stored_rows(&tx, league.season, level)? {
+        let same = match stored_rows(tx, league.season, level)? {
             Some(s) => !empty && book_of(&s, true).is_ok_and(|b| &b == book),
             None => empty,
         };
@@ -261,9 +276,9 @@ pub(crate) fn attach(conn: &Connection, league: &mut League) -> Result<(), SaveE
                 tx.execute(&format!("DELETE FROM {table} WHERE season = ?1 AND level = ?2"), params![league.season, level as u8])?;
             }
         } else if !same {
-            write_book(&tx, league.season, level, book)?;
+            write_book(tx, league.season, level, book)?;
         } else {
-            write_sum(&tx, league.season, level, book)?;
+            write_sum(tx, league.season, level, book)?;
         }
     }
     // Rows that belong to nothing: a season the league has not played, a level that does not
@@ -275,16 +290,16 @@ pub(crate) fn attach(conn: &Connection, league: &mut League) -> Result<(), SaveE
         tx.execute(&format!("DELETE FROM {table} WHERE NOT EXISTS (SELECT 1 FROM cache_stat_env e WHERE e.season = {table}.season AND e.level = {table}.level)"), [])?;
     }
     league.book.dirty.clear();
-    tx.commit()?;
     Ok(())
 }
 
 /// The cache against the logs (league-spec §9.8 item 4): every season's statistics are made
 /// again from its stored logs and compared with the stored rows, row for row. A row for a
 /// season with no games or for a level that does not exist is a fault too.
-pub(crate) fn verify(conn: &Connection, faults: &mut Vec<String>) -> Result<(), SaveError> {
+pub(crate) fn verify(conn: &Connection, schema_version: i32, faults: &mut Vec<String>) -> Result<(), SaveError> {
     let cached = has_tables(conn)?;
     let sums = has_sums(conn)?;
+    let mut needs_migration = false;
     let mut seasons: std::collections::BTreeSet<i32> = conn.prepare("SELECT DISTINCT season FROM game_result")?.query_map([], |r| r.get(0))?.collect::<Result<_, _>>()?;
     if cached {
         // Every season and level the cache names, so that a row for a season the logs do
@@ -312,9 +327,10 @@ pub(crate) fn verify(conn: &Connection, faults: &mut Vec<String>) -> Result<(), 
             Err(SaveError::Damaged(_)) => continue,
             Err(e) => return Err(e),
         };
+        let mut legacy = None;
         for level in Level::ALL {
             let book = &made[level as usize];
-            let want: BTreeMap<(PlayerId, TeamId), Vec<u8>> = book.keys().into_iter().map(|(id, t)| ((id, t), book.row(id, t))).collect();
+            let mut want: BTreeMap<(PlayerId, TeamId), Vec<u8>> = book.keys().into_iter().map(|(id, t)| ((id, t), book.row(id, t))).collect();
             let mut have: BTreeMap<(PlayerId, TeamId), Vec<u8>> = BTreeMap::new();
             let mut env: Option<(u32, Vec<u8>)> = None;
             let mut sum: Option<Vec<u8>> = None;
@@ -336,6 +352,31 @@ pub(crate) fn verify(conn: &Connection, faults: &mut Vec<String>) -> Result<(), 
                 faults.push(format!("the save has statistics for season {season} ({}) and no game of it: {} player rows{}", level.name(), have.len(), if env.is_some() { " and a run environment" } else { "" }));
                 continue;
             }
+            // A v1 save can still hold scorer v1's lines. Verify their original
+            // checksum before distinguishing a scoring change from damaged rows.
+            // Keep checking the other levels so a migration never hides a fault.
+            if schema_version == 1 && let Some((games, bytes)) = &env
+                && *games == book.games && *bytes == book.env_row() && have.keys().eq(want.keys())
+            {
+                let old = checksum(V1_CACHE_VERSION, season, level as u8, *games, bytes,
+                    have.iter().map(|(&(id, team), row)| (id, team, row.as_slice())));
+                if sum.as_deref() == Some(&old[..]) {
+                    if have == want {
+                        continue;
+                    }
+                    // A checksum only authenticates the bytes against each other.
+                    // Replay the old charge rule once per season to check each row.
+                    if legacy.is_none() {
+                        legacy = Some(rebuild_with(conn, season, game_book_v1)?);
+                    }
+                    let original = &legacy.as_ref().unwrap()[level as usize];
+                    want = original.keys().into_iter().map(|(id, t)| ((id, t), original.row(id, t))).collect();
+                    if have == want {
+                        needs_migration = true;
+                        continue;
+                    }
+                }
+            }
             // The rows that differ, by name: changed, missing, or one too many.
             let mut differ: Vec<String> = want.iter().filter(|(k, v)| have.get(k) != Some(v)).map(|(k, _)| format!("player {} club {} ({})", k.0, k.1, if have.contains_key(k) { "changed" } else { "missing" })).collect();
             differ.extend(have.keys().filter(|k| !want.contains_key(k)).map(|k| format!("player {} club {} (not in the logs)", k.0, k.1)));
@@ -350,6 +391,9 @@ pub(crate) fn verify(conn: &Connection, faults: &mut Vec<String>) -> Result<(), 
                 faults.push(format!("the checksum of the statistics of season {season} ({}) is not that of what the logs give", level.name()));
             }
         }
+    }
+    if needs_migration && faults.is_empty() {
+        return Err(SaveError::NeedsMigration { found: 1 });
     }
     Ok(())
 }
@@ -446,6 +490,36 @@ mod tests {
         assert_eq!(save.verify().unwrap().faults, Vec::<String>::new());
         assert!(save.stat_book(1, Level::Post).unwrap().as_ref() == Some(rescored));
         assert!(save.stat_book(1, Level::Farm).unwrap().is_none());
+    }
+
+    #[test]
+    fn version_one_with_intact_but_rescored_lines_needs_migration() {
+        let path = temp("rescore-v1");
+        let bytes = include_bytes!("../tests/fixtures/league-v1-force-third.bbl.zst");
+        std::fs::write(&path, zstd::decode_all(&bytes[..]).unwrap()).unwrap();
+        let (reader, _) = Save::open_read_only(&path).unwrap();
+        assert!(matches!(reader.verify(), Err(SaveError::NeedsMigration { found: 1 })));
+        drop(reader);
+        let (writer, _) = Save::open(&path).unwrap();
+        assert!(writer.verify().unwrap().faults.is_empty());
+    }
+
+    #[test]
+    fn version_one_recomputed_checksum_cannot_hide_an_empty_pitcher_row() {
+        let path = temp("empty-pitcher-v1");
+        let bytes = include_bytes!("../tests/fixtures/league-v1-force-third.bbl.zst");
+        std::fs::write(&path, zstd::decode_all(&bytes[..]).unwrap()).unwrap();
+        {
+            let conn = Connection::open(&path).unwrap();
+            assert_eq!(conn.execute("UPDATE cache_stat_line SET line = ?1 WHERE season = 1 AND level = 0 AND player_id = 612",
+                params![Book::default().row(612, 0)]).unwrap(), 1);
+            let (games, env, rows) = stored_rows(&conn, 1, Level::Big).unwrap().unwrap();
+            let old = checksum(V1_CACHE_VERSION, 1, 0, games, &env, rows.iter().map(|(p, t, r)| (*p, *t, r.as_slice())));
+            conn.execute("UPDATE cache_stat_sum SET sum = ?1 WHERE season = 1 AND level = 0", params![old]).unwrap();
+        }
+        let (reader, _) = Save::open_read_only(&path).unwrap();
+        let faults = reader.verify().unwrap().faults;
+        assert!(faults.iter().any(|f| f.contains("player 612")), "{faults:?}");
     }
 
     /// The statistics through the save (spec §6, §10): a league played from a file, closed

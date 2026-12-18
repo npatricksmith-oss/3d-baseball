@@ -196,7 +196,7 @@ impl BbLeague {
                 )
             }
             Command::Lineup { a, b, field } => {
-                if !saved(db.edit_lineup(l, viewer, a, b, field))? {
+                if !saved(db.edit_lineup(l, viewer, a, b, field, bb_observe::Hand::Right))? {
                     return Err("Choose two starting hitters for defense, or a starter and another player of the same kind for the lineup.".into());
                 }
                 "Lineup saved.".into()
