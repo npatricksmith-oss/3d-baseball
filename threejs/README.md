@@ -132,7 +132,7 @@ Use **Batter** at ¼× to watch the hitter leave the box and run down the line.
 | First step | 0.91135 | The back foot has passed the front foot and lands. |
 | Pickup | 2.17882 | The second baseman lowers the glove with the bare hand close by. |
 | Throw | 3.07882 | The throwing hand reaches the recorded release point. |
-| Receive | 3.67882 | The first baseman stretches toward the throw with a foot on the bag. |
+| Receive | 3.69549 | The first baseman strides toward the throw, keeping his back cleat flat on the bag. |
 
 ## Running the bases
 
@@ -184,6 +184,12 @@ and throws at 2.447 s. The second baseman receives at 3.247 s, pivots
 and relays at 3.947 s. Select the last **Receive** at 4.714 s and step
 forward to see the first baseman close his glove for the double play.
 The 2.06 m stretch is within his 2.1 m reach.
+
+On **play 13, Sullivan**, watch the first baseman recover from a 1.66 m
+stretch. He pulls the glove foot back before stepping sideways off first,
+leaving room between his cleats. For an underhand feed, try game 48,
+play 3. The first baseman turns on the run and follows through palm up
+as the pitcher covers first.
 
 For other examples, try **31** for the shortstop’s throw across the diamond,
 **33** for the second baseman’s sliding stop and rise, and **38** for a
@@ -296,7 +302,7 @@ actor paths, bat, ball and collision. This client has no Unreal dependencies.
   reaches third (3 / 232), Howard planting on second (14 / 54) and Torres
   touching both bags on his double (23 / 254). In **Lead runner** at
   10.37 seconds, both feet and second should be visible. Watch Marshall
-  touch second and third (2 / 115) and runner 262 return to first
+  touch all three bags on his solo home run (2 / 251) and runner 262 return to first
   (23 / 149, 6.375–6.55 seconds).
   Other tests check the skinned hands, elbows, shoulders, grips,
   pitch sequence and contact points at selected times. Full per-frame

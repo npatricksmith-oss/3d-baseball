@@ -1,4 +1,4 @@
-import { angle, course, ease, forward, lerp, point, turn } from './motion.js'
+import { across, angle, course, ease, forward, lerp, point, turn } from './motion.js'
 import { poseAt } from './tracks.js'
 import { Vector3 as V } from 'three'
 
@@ -75,6 +75,8 @@ export function receivingStance(event) {
     .sub(bag)
     .addScaledVector(forward(incoming), 0.206 * late)
   const length = ease(event.stretchDistance, 1.1, 2.1)
+  // Get the lead foot out before the torso reaches full extension.
+  const strideLength = 0.532 + 0.664 * ease(event.stretchDistance, 1.1, 1.85)
   // A low stretch rolls the heel right up. Start the studs farther
   // back so that the tip of the boot still presses on the bag.
   const edge = (0.14 - 0.197 * (1 - ease(event.height, 0.83, 1.29))) * length
@@ -82,6 +84,8 @@ export function receivingStance(event) {
     .sub(bag)
     .clampLength(0, 0.47)
   const carry = event.terminal || relay ? 0 : ease(leave.length(), 0.07, 0.18)
+  const lateral = leave.dot(across(incoming))
+  const gloveWidth = 0.299
   const plan = {
     pivot:
       relay && ((dt, side, glove, depth) => doublePlay(event, incoming, dt, side, glove, depth)),
@@ -94,7 +98,10 @@ export function receivingStance(event) {
     // pinned under the next step would cross the ankles.
     anchor(side, dt) {
       const step = carry * ease(dt, 0.324, 0.543)
-      const land = point(bag, incoming, side * 0.211, -0.169, 0.092).add(leave)
+      // The glove foot is still planted on the other side.
+      // Leave at least 0.21 m between the prints on a sideways exit.
+      const width = Math.max(0.211, 0.21 - gloveWidth - side * lateral)
+      const land = point(bag, incoming, side * width, -0.169, 0.092).add(leave)
       const ankle = point(bag, incoming, side * 0.063, edge, 0.092).lerp(land, step)
       ankle.z += 0.145 * Math.sin(Math.PI * step)
       return ankle
@@ -110,8 +117,8 @@ export function receivingStance(event) {
       return point(
         bag,
         incoming,
-        side * (0.299 - 0.125 * stride - 0.068 * settle),
-        (0.532 + 0.664 * length) * stride - 0.148 * back,
+        side * (gloveWidth - 0.125 * stride - 0.068 * settle),
+        strideLength * stride - 0.148 * back,
         0.092 + 0.156 * Math.sin(Math.PI * stride) + 0.108 * Math.sin(Math.PI * settle),
       )
         .addScaledVector(ready, 1 - out)
