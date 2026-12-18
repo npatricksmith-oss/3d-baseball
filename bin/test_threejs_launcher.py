@@ -292,6 +292,7 @@ class Saved(unittest.TestCase):
                                      dict(note={}), dict(mode=[]), dict(inning=True), dict(half=[]), dict(whole_game="false")]):
             path = self.saves / str(index)
             path.mkdir()
+            (path / "replay.json").write_bytes((good / "replay.json").read_bytes())  # Only the metadata is bad.
             (path / "game.json").write_text(json.dumps(record | bad))
         self.assertEqual([g["path"] for g in app.list_saved(self.saves)], [good])
 
