@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs'
 import { Line3, Vector3 } from 'three'
 import { pickupSteps } from './field-steps.js'
 import { gait } from './gait.js'
+import { inning } from './inning-fixture.js'
 import { soleHeight } from './legs.js'
 import { playerPose } from './defense.js'
 import { review } from './review.js'
@@ -25,6 +26,43 @@ function runner(play) {
     run: (t) => gait(actor, t, first, { mirror, base: park.base, stature: profile(actor).stature }),
   }
 }
+
+function leftAnkle(seed, number, index, id) {
+  const play = inning(seed, number).find((p) => p.index === index)
+  const actor = play.actors.find((a) => a.id === id)
+  const { timing, events } = review(play)
+  return (t) => {
+    const leg = playerPose(play, actor, t, timing.contact, events, park.base).legs[0]
+    fitToBase(leg, park.base)
+    return leg.ankle
+  }
+}
+
+test('28 / 114 lifts the left heel clear of second before pushing off for third', () => {
+  const left = leftAnkle(28, 4, 114, 260)
+  // Follow the whole push-off in 0.1 ms increments, including the
+  // old 19 mm drop at 6.288 s even if the contact time shifts.
+  let last = left(6.27)
+  assert.ok(last.z > 0.11)
+  for (let i = 1; i <= 800; i++) {
+    const t = 6.27 + i / 10000
+    const ankle = left(t)
+    assert.ok(ankle.distanceTo(last) < 0.002, `left ankle jumped at ${t} s`)
+    last = ankle
+  }
+  assert.ok(last.z > 0.2)
+})
+
+test('50 / 202 swings the folded cleat over the shoulder of second', () => {
+  const left = leftAnkle(50, 6, 202, 262)
+  let last = left(3.84)
+  for (let i = 1; i <= 500; i++) {
+    const t = 3.84 + i / 10000
+    const ankle = left(t)
+    assert.ok(ankle.distanceTo(last) < 0.002, `left ankle jumped at ${t} s`)
+    last = ankle
+  }
+})
 
 test('both boxes cross first on a held cleat without redirecting the replay', () => {
   for (const [index, at] of [

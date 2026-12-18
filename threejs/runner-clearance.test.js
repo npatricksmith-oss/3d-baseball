@@ -289,7 +289,7 @@ function include(total, result) {
   for (const key of gaps) total[key] = Math.min(total[key], result[key])
 }
 
-for (const seed of [1, 2, 3, 4, 5, 6, 7, 8, 9, 14, 16, 23, 35]) {
+for (let seed = 1; seed <= 35; seed++) {
   test(`runner cleats clear each other and the bags on every frame in game ${seed}`, (t) => {
     const game = JSON.parse(execFileSync('cargo', [
       'run', '--quiet', '--locked', '--release', '--manifest-path', '../sim/Cargo.toml',
@@ -343,6 +343,10 @@ for (const seed of [1, 2, 3, 4, 5, 6, 7, 8, 9, 14, 16, 23, 35]) {
           assert.ok(Math.max(...now.returnClearance) < 0.001, 'keep a supporting cleat on the dirt')
         }
         if (seed === 1 && play.index === 136 && actor.id === 9) checked.push(136)
+        if (seed === 28 && play.index === 114 && actor.id === 260) {
+          checked.push(114)
+          assert.ok(now.bags60.has(2), 'runner 260 must plant on second before leaving')
+        }
         if (seed === 3 && play.index === 232 && actor.id === 263) {
           checked.push(actor.id)
           assert.ok(now.bags60.has(2), 'runner 263 must touch second')
@@ -372,7 +376,9 @@ for (const seed of [1, 2, 3, 4, 5, 6, 7, 8, 9, 14, 16, 23, 35]) {
       }
     }
     assert.ok(plays > 0)
-    const expected = { 1: [136], 2: [115], 3: [263, 232], 14: [54], 23: [149, 254], 35: [171] }
+    const expected = {
+      1: [136], 2: [115], 3: [263, 232], 14: [54], 23: [149, 254], 28: [114], 35: [171],
+    }
     assert.deepEqual(checked, expected[seed] ?? [], `missing regression play in game ${seed}`)
     t.diagnostic(JSON.stringify({ seed, plays, runners, total, main: baseline }))
   })

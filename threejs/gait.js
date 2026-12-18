@@ -14,7 +14,8 @@ import {
   turn,
 } from './motion.js'
 import { soleHeight, studShift } from './legs.js'
-import { poseAt } from './tracks.js'
+import { cleatRise } from './cleat.js'
+import { approachTrack, poseAt } from './tracks.js'
 
 const schedules = new WeakMap()
 const prints = new WeakMap()
@@ -175,33 +176,6 @@ function schedule(track, first, base, leadUntil, mirror = 1, rightFirst = false)
   if (base) timeBagSteps(track, steps, base, mirror, rightFirst)
   schedules.set(track, { first, steps, base, leadUntil, mirror, rightFirst })
   return steps
-}
-
-// A credited advance can end on a line parallel to the base path,
-// several strides wide of the destination. Ease that final approach
-// onto the bag, leaving the recorded track and earlier turns intact.
-const approaches = new WeakMap()
-function approachTrack({ track, id }, base, pitch) {
-  if (!pitch?.after?.bases || !base || track.length < 2) return track
-  const destination = pitch.after.bases.indexOf(id) + 1
-  if (destination <= pitch.before.bases.indexOf(id) + 1) return track
-  const cached = approaches.get(track)
-  if (cached?.base === base && cached.destination === destination) return cached.track
-  const d = base / Math.SQRT2
-  const [endX, endY] = track.at(-1)[1]
-  const targetX = (2 - destination) * d
-  const targetY = (destination === 2 ? 2 : 1) * d
-  const dx = targetX - endX
-  const dy = targetY - endY
-  let route = track
-  if (!track.some(([, [x, y]]) => Math.hypot(x - targetX, y - targetY) <= 0.28)) {
-    route = track.map(([at, [x, y, z], yaw]) => {
-      const weight = 1 - ease(Math.hypot(x - endX, y - endY), 0, 9)
-      return [at, [x + weight * dx, y + weight * dy, z], yaw]
-    })
-  }
-  approaches.set(track, { base, destination, track: route })
-  return route
 }
 
 export function gait(
@@ -415,6 +389,8 @@ export function gait(
     // line. Reserve space for both forefeet as well as the ankles. Move
     // the print once, not the planted shoe as the other foot swings past.
     let offset = 0
+    let stagger = 0
+    print.restart = 0
     const out = across(print.toe).multiplyScalar(side)
     for (const k of [j - 1, j + 1]) {
       if (steps[k] == null) continue
@@ -423,6 +399,12 @@ export function gait(
       const ankles = gap.length()
       const ahead = forward(print.toe)
       const next = forward(other.toe)
+      // Accelerating out of a stop or walk can carry the first swing
+      // across the supporting toe. Set it back on a short crossover.
+      if (j > 1 && k > j) {
+        print.restart = (1 - ease(print.speed, 1.5, 2.6)) * ease(other.speed - print.speed, 1, 3.4)
+        stagger = 0.15 * print.restart * (1 - ease(ankles, 0.35, 0.55))
+      }
       // A short stride can put the leading heel over the trailing toe
       // even with a full shoe length between the two ankles.
       const heelToToe = gap.clone()
@@ -438,13 +420,22 @@ export function gait(
       offset = Math.max(offset, (0.34 - distance) * 0.6 + extra)
     }
     print.ankle.addScaledVector(out, offset)
+    if (stagger) print.ankle.addScaledVector(forward(print.toe), -stagger)
     // The shoe fits in a 16 cm sphere centred 5 cm ahead of the ankle.
     // Reserve swing clearance on prints within reach of the bag wall.
     const center = print.ankle.clone().addScaledVector(forward(print.toe), 0.05)
     const delta = bagOffset(center, base)
     const extent = (Math.abs(delta.x) + Math.abs(delta.y)) / Math.SQRT2
     print.clearance = 1 - ease(bagDistance(print.ankle, base), 0.53, 0.72)
-    print.departure = print.clearance * (1 - ease(extent, 0.38, 0.45))
+    print.wall = 1 - ease(extent, 0.39, 0.45)
+    // Don't balance a heel on the vertical wall. The leg solver can
+    // roll it off with the first millimetre of movement. If just the
+    // bevel catches, place this print one shoulder radius farther in.
+    if (extent < 0.39) {
+      const toward = bagOffset(print.ankle, base)
+      const rise = cleatRise({ ...print, heel: 0, bank: 0 }, toward)
+      if (rise > 0 && rise < 0.064) print.ankle.addScaledVector(toward.normalize(), -0.026)
+    }
     return print
   }
 
@@ -583,15 +574,23 @@ export function gait(
       const edge = to.edge * (1 - ease(Math.abs(to.toe - from.toe), 1.25, Math.PI / 2))
       const passing = ease(lift, 0, 0.56) * ease(step, 0, 0.35) * (1 - edge * ease(u, 0.55, 0.86))
       ankle.addScaledVector(wide, side * room * passing)
+      // Carry the swinging toes over a planted cleat on the restart.
+      const support = spacedPrint(i + 1, -side)
+      if (support.restart) {
+        const close = 1 - ease(ankle.distanceTo(support.ankle), 0.28, 0.43)
+        ankle.z += 0.06 * support.restart * close * ease(lift, 0, 0.75)
+      }
       // Step up before swinging across a bag edge, and finish the
       // horizontal swing before lowering the studs beside the bag.
       const print = u < 0.5 ? from : to
       // A stopped runner has no swing. A truncated track can end with
       // the toe reaching the bag before the next scheduled landing.
-      const nearBag = (u < 0.5 ? from.departure : to.clearance) * ease(step, 0, 0.16)
+      const nearBag = print.clearance * ease(step, 0, 0.16)
       if (nearBag && (u < 0.5 || next <= track.at(-1)[0])) {
         const end = Math.min(u, 1 - u)
-        const stay = nearBag * (1 - ease(end, 0.045, 0.12))
+        // A print outside the wall can swing back over it. Release
+        // the horizontal hold there but keep the full vertical lift.
+        const stay = nearBag * (u < 0.5 ? from.wall : 1) * (1 - ease(end, 0.045, 0.12))
         const target = print.ankle.clone().addScaledVector(forward(print.toe), studShift(shift))
         ankle.x = lerp(ankle.x, target.x, stay)
         ankle.y = lerp(ankle.y, target.y, stay)
@@ -599,6 +598,13 @@ export function gait(
         tilt = lerp(tilt, shift, stay)
         const clearance = nearBag * ease(end, 0, 0.105) * (1 - ease(end, 0.23, 0.5))
         ankle.z = Math.max(ankle.z, soleHeight(tilt) + 0.095 * clearance)
+      }
+      // At mid-swing a folded ankle can be high while the toe still
+      // points down into the shoulder. Clear it before crossing the rim.
+      const folded = ease(tilt, 0.45, 0.85)
+      if (folded) {
+        const overBag = 1 - ease(bagDistance(ankle, base), 0.53, 0.78)
+        ankle.z = Math.max(ankle.z, soleHeight(tilt) + 0.095 * folded * overBag)
       }
     }
     ankle.z = Math.max(ankle.z, soleHeight(tilt))

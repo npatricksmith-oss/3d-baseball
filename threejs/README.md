@@ -146,10 +146,14 @@ reversal. A trot can cut across a corner between two recorded positions.
 The runner adjusts nearby landings even for a half-step correction, then
 resumes the original rhythm. If the scoreboard credits an advance and the
 recorded route never reaches the destination, the viewer eases the last
-nine metres of the approach onto the bag. The replay data stays unchanged.
-The runner lifts the shoe before swinging across a bag edge and lowers it
-after clearing the edge. The viewer fits the rolled sole and studs to the
-rounded surface. A supporting foot beside the bag stays on the dirt.
+nine metres of the approach onto the bag. **Lead runner** follows that same
+route, including its look ahead through the turn. The replay data stays unchanged.
+If only the bevel of a cleat would catch the wall, the runner plants it
+farther onto the rounded shoulder. A shoe swinging back across the bag
+from outside still lifts to clear it, even when the toe points down.
+On a restart, the runner leaves room
+for the swinging toes to pass the supporting cleat. A supporting foot beside
+the bag stays on the dirt.
 
 Walkers roll from heel to toe. Sprinters load the front studs and lift
 the trailing heel as the opposite arm comes through. The knee bends under
@@ -283,14 +287,15 @@ actor paths, bat, ball and collision. This client has no Unreal dependencies.
   guides. The 60 Hz test in `joints.test.js` checks lower-body joint ranges
   and frame-to-frame changes for every player in every play of the loaded
   reel. In `runner-clearance.test.js`, a 60 Hz sweep checks every moving
-  batter and runner from setup through the last frame in full games 1–9,
-  14, 16, 23 and 35. It measures ankle and forefoot spacing and checks cleat
+  batter and runner from setup through the last frame in full games 1–35.
+  It measures ankle and forefoot spacing and checks cleat
   triangles against the rounded tops of all three bags. From the first
   approach to a raised bag, it also checks the cleat meshes at 120 Hz
   to catch a toe clipping the opposite heel between frames. Try Scott turning
   back to first (35 / 171), runner 263 touching second before Morgan
   reaches third (3 / 232), Howard planting on second (14 / 54) and Torres
-  touching both bags on his double (23 / 254). Watch Marshall
+  touching both bags on his double (23 / 254). In **Lead runner** at
+  10.37 seconds, both feet and second should be visible. Watch Marshall
   touch second and third (2 / 115) and runner 262 return to first
   (23 / 149, 6.375–6.55 seconds).
   Other tests check the skinned hands, elbows, shoulders, grips,
@@ -348,4 +353,7 @@ the report are in metres, with one micrometre allowed for rounding.
 - From the first bag approach, limit vertical ankle and forefoot travel to
   6.5 cm per 120 Hz sample. Narrow each transition into or out of bag
   support to at most 0.1 ms and require less than 2 mm of movement in
-  three dimensions. Also check runner 9 from 3.9286 to 3.9287 s on 1 / 136.
+  three dimensions. Also check runner 9 from 3.9286 to 3.9287 s on 1 / 136
+  and sample runner 260's left ankle every 0.1 ms from 6.27 to 6.35 s
+  as he leaves second on 28 / 114. Check the same interval between
+  samples for runner 262's approach to second on 50 / 202.
