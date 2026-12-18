@@ -389,7 +389,7 @@ fn career_bytes(l: &crate::honors::SeasonLine) -> Vec<u8> {
 
 /// Use the same rebuilt big-league regular-season totals as the player pages, across
 /// all clubs. Keep the original team, batting, fielding and historical awards.
-fn migrate_career_pitching(tx: &rusqlite::Transaction, league: &mut League) -> Result<(), SaveError> {
+fn rescore_career_pitching(tx: Option<&rusqlite::Transaction>, league: &mut League) -> Result<(), SaveError> {
     use crate::season::PitchStat;
     use crate::statbook::Level;
     for (&id, lines) in &mut league.career {
@@ -402,7 +402,9 @@ fn migrate_career_pitching(tx: &rusqlite::Transaction, league: &mut League) -> R
                 // run charged costs ten points in honors::scores (tenths of a run).
                 line.score += 10 * (line.pit.runs as i32 - pit.runs as i32);
                 line.pit = pit;
-                tx.execute("UPDATE career_line SET line = ?1, score = ?2 WHERE player_id = ?3 AND season = ?4", params![career_bytes(line), line.score, id, line.season])?;
+                if let Some(tx) = tx {
+                    tx.execute("UPDATE career_line SET line = ?1, score = ?2 WHERE player_id = ?3 AND season = ?4", params![career_bytes(line), line.score, id, line.season])?;
+                }
             }
         }
     }
@@ -1041,6 +1043,9 @@ impl Save {
         let mut save = Save { conn, chain };
         if read_only {
             crate::statstore::attach_read_only(&save.conn, &mut league)?;
+            if version == 1 {
+                rescore_career_pitching(None, &mut league)?;
+            }
         } else if version == 1 {
             // §9.9. The old order already means both. Rebuild the books and career
             // records together so a failed rescore leaves the save at version 1.
@@ -1053,9 +1058,12 @@ impl Save {
             }
             save.copy_to(&backup)?;
             let tx = save.conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
-            check_seals(&tx)?;
+            let report = Self::verify_history(&tx, save.chain)?;
+            if !report.faults.is_empty() {
+                return Err(SaveError::Damaged(report.faults.join(", ")));
+            }
             crate::statstore::attach(&tx, &mut league)?;
-            migrate_career_pitching(&tx, &mut league)?;
+            rescore_career_pitching(Some(&tx), &mut league)?;
             seal(&tx, season)?;
             tx.pragma_update(None, "user_version", 2)?;
             tx.execute("UPDATE meta SET value = '2' WHERE key = 'schema_version'", [])?;
@@ -1335,7 +1343,13 @@ impl Save {
     /// - **The players and the rosters**: a player's columns against his stored identity,
     ///   everyone on one club or in the pool, each club's lineups made of its own players.
     pub fn verify(&self) -> Result<VerifyReport, SaveError> {
-        let conn = &self.conn;
+        let mut rep = Self::verify_history(&self.conn, self.chain)?;
+        crate::statstore::verify(&self.conn, rep.schema_version, &mut rep.faults)?;
+        Ok(rep)
+    }
+
+    // Migration may replace disposable caches, but only from intact committed games.
+    fn verify_history(conn: &Connection, expected_chain: [u8; 32]) -> Result<VerifyReport, SaveError> {
         let schema_version = conn.query_row("PRAGMA user_version", [], |r| r.get(0))?;
         let mut rep = VerifyReport { schema_version, ..VerifyReport::default() };
         let check: String = conn.query_row("PRAGMA integrity_check", [], |r| r.get(0))?;
@@ -1732,7 +1746,7 @@ impl Save {
         if let Some(((season, day), _)) = by_day.iter().next() {
             rep.faults.push(format!("season {season} day {day} has results but no commit"));
         }
-        if prev != self.chain {
+        if prev != expected_chain {
             rep.faults.push("the last chain digest is not the one in use".to_string());
         }
         // The committed history against where the league stands: every season has its first
@@ -1764,7 +1778,6 @@ impl Save {
         if stage_now == 0 && season_days.get(&now).is_some_and(|days| day_now > *days) {
             rep.faults.push(format!("the league is on day {day_now}, after the regular season, with no playoffs"));
         }
-        crate::statstore::verify(conn, schema_version, &mut rep.faults)?;
         Ok(rep)
     }
 
@@ -1836,6 +1849,30 @@ mod tests {
         assert!(faults.len() == 1 && faults[0].contains("checksum"), "{faults:?}");
     }
 
+    fn force_third_save(name: &str) -> std::path::PathBuf {
+        let path = temp(name);
+        let bytes = include_bytes!("../tests/fixtures/league-v1-force-third.bbl.zst");
+        std::fs::write(&path, zstd::decode_all(&bytes[..]).unwrap()).unwrap();
+        path
+    }
+
+    #[test]
+    fn version_one_missing_result_and_log_cannot_erase_a_win() {
+        let path = force_third_save("missing-pair");
+        let db = Connection::open(&path).unwrap();
+        let winner = |db: &Connection| db.query_row("SELECT line FROM career_line WHERE player_id = 612 AND season = 1", [], |r| r.get::<_, Vec<u8>>(0)).unwrap();
+        let before = winner(&db);
+        for table in ["game_log", "game_result"] {
+            assert_eq!(db.execute(&format!("DELETE FROM {table} WHERE season = 1 AND game_id = 100001"), []).unwrap(), 1);
+        }
+        drop(db);
+        let error = Save::open(&path).err().expect("missing game must block migration");
+        assert!(matches!(&error, SaveError::Damaged(msg) if msg.contains("100001")), "{error}");
+        let db = Connection::open(&path).unwrap();
+        assert_eq!(db.query_row("PRAGMA user_version", [], |r| r.get::<_, i32>(0)).unwrap(), 1);
+        assert_eq!(winner(&db), before);
+    }
+
     #[test]
     fn version_one_migration_rescores_finished_pitching_records() {
         // Written and verified on 6795ad05 with League::new(1, 2, 1) and an offseason.
@@ -1843,16 +1880,24 @@ mod tests {
         // starter walks A, reliever walks B, A is forced at third and B scores on a double.
         // Two strikeouts end the top half and three end the bottom. Only the regular-season
         // game counts toward the record, even though the same play occurs in the playoffs.
-        let path = temp("force-third-v1");
-        let bytes = include_bytes!("../tests/fixtures/league-v1-force-third.bbl.zst");
-        std::fs::write(&path, zstd::decode_all(&bytes[..]).unwrap()).unwrap();
+        let path = force_third_save("force-third-v1");
         let (starter, reliever) = (537, 548);
         let record_holder = |l: &League| l.records().into_iter().find(|r| r.title.starts_with("runs allowed per nine")).unwrap().name;
-        let (reader, old) = Save::open_read_only(&path).unwrap();
-        assert_eq!((old.career[&starter][0].pit.runs, old.career[&reliever][0].pit.runs), (0, 1));
-        assert_eq!(record_holder(&old), old.name_of(612));
+        let original = std::fs::read(&path).unwrap();
+        let (reader, spectator) = Save::open_read_only(&path).unwrap();
+        let old_score = |id| reader.conn.query_row("SELECT score FROM career_line WHERE season = 1 AND player_id = ?1", [id], |r| r.get::<_, i32>(0)).unwrap();
+        let scores = [old_score(starter), old_score(reliever)];
+        assert_eq!(record_holder(&spectator), spectator.name_of(reliever));
+        for (id, runs) in [(starter, 1), (reliever, 0)] {
+            let line = spectator.career[&id][0];
+            let page = spectator.stat_player(id);
+            let row = page.rows.iter().find(|r| r.season == 1 && r.level == crate::statbook::Level::Big).unwrap();
+            assert_eq!((row.pit.r, row.pit.l), (runs, runs));
+            assert_eq!((line.pit.runs, line.pit.l), (row.pit.r, row.pit.l));
+        }
         let chain = reader.chain();
         drop(reader);
+        assert_eq!(std::fs::read(&path).unwrap(), original);
 
         let (save, migrated) = Save::open(&path).unwrap();
         assert_eq!(save.chain(), chain);
@@ -1861,14 +1906,9 @@ mod tests {
         let (reader, reopened) = Save::open_read_only(&path).unwrap();
         assert!(reader.verify().unwrap().faults.is_empty());
         assert_eq!(migrated.career, reopened.career);
-        for (id, runs, score_change) in [(starter, 1, -10), (reliever, 0, 10)] {
-            let line = reopened.career[&id][0];
-            let page = reopened.stat_player(id);
-            let row = page.rows.iter().find(|r| r.season == 1 && r.level == crate::statbook::Level::Big).unwrap();
-            assert_eq!((row.pit.r, row.pit.l), (runs, runs));
-            assert_eq!((line.pit.runs, line.pit.l), (row.pit.r, row.pit.l));
-            assert_eq!(line.score, old.career[&id][0].score + score_change);
-        }
+        assert_eq!(spectator.career, reopened.career);
+        assert_eq!(reopened.career[&starter][0].score, scores[0] - 10);
+        assert_eq!(reopened.career[&reliever][0].score, scores[1] + 10);
         assert_eq!(record_holder(&reopened), reopened.name_of(reliever));
     }
 
