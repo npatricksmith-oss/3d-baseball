@@ -184,12 +184,12 @@ actor paths, bat, ball and collision. This client has no Unreal dependencies.
   the bag under [section 5.8](../docs/agent-models.md#58-first-base).
   An inferred throwing hand applies throughout the play. Without a roster
   hand or a release to measure, the viewer assumes a right-handed throw.
-- The ball sometimes moves to the player’s center in one sample. It can be hidden
-  inside the body or briefly separate from the moving glove during a
-  transfer. Outside catcher exchanges and tags, the viewer keeps the
-  recorded positions. When the ball track
-  ends at a catch, the glove stays closed around the last recorded point
-  as the fielder finishes sliding.
+- During a carry the game can record the ball at the fielder’s center.
+  The viewer keeps it in his glove from the catch or pickup through a tag
+  or a step on the bag. If he throws, his bare hand takes the ball and
+  follows through to the recorded release point. The ball then follows
+  the recorded flight again. Try seed 1, inning 2, play index 55 to see
+  the shortstop tag a runner and throw to first.
 - Poses and camera cuts depend on the selected time. They require no
   previous frame. The viewer batches distant players and reduces resolution
   during slow rendering. Pausing or seeking restores the detailed view.
@@ -198,7 +198,10 @@ actor paths, bat, ball and collision. This client has no Unreal dependencies.
 
 - `npm test` exports seed 1 and runs the track, pose, fielding, framing and
   seek tests. It also exports seeds 13, 17, 58, 108, 110 and 159 in temporary
-  directories for the fielding and camera checks.
+  directories for the fielding and camera checks. The tests follow the
+  ball every 5 milliseconds through each possession in seven innings
+  (seed 1 inning 2, seed 9 innings 2, 3 and 5, seed 201 innings 3 and 4,
+  and seed 219 inning 1).
   `npm run build` exports seed 1 and builds the site in `dist/`.
   Run `npx vite preview` to check that build.
 - For another game run `npm run export -- 42` followed by `npx vite`.

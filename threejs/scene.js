@@ -1,7 +1,7 @@
 import * as T from 'three'
 import { mesh, park } from './field.js'
 import { ballAt } from './tracks.js'
-import { exchangeAt, tagAt } from './tags.js'
+import { fieldingAt } from './tags.js'
 import { framing, shotAt } from './camera.js'
 import { distantPlayers } from './distance.js'
 import { fitToBase } from './motion.js'
@@ -105,8 +105,8 @@ export function createScene(canvas, data) {
     camera.aspect = width / height
     const fieldTime = Math.min(t, fieldEnd)
     const contact = timing?.contact ?? sequence[0]?.at ?? Math.min(ballEnd, play.ball.at(-1)[0])
-    const holder = tagAt(play, sequence, t, contact) ?? exchangeAt(play, sequence, t)
-    ball.position.copy(holder?.ball ?? ballAt(play.ball, Math.min(t, ballEnd)))
+    const fielding = fieldingAt(play, sequence, t, contact)
+    ball.position.copy(fielding?.ball ?? ballAt(play.ball, Math.min(t, ballEnd)))
     const trailStart = sequence.findLast((e) => e.throwAt <= t)?.throwAt ?? timing?.contact ?? 0
     const points = trail.geometry.attributes.position
     for (let i = 0; i < points.count; i++) {
@@ -147,7 +147,7 @@ export function createScene(canvas, data) {
       if ((shot.mode === 'side' || shot.mode === 'portrait') && actor.fielding) continue
       let pose
       if (batting && actor === hitter) pose = swingPose(play, actor, hitterTime, batting)
-      else if (actor === holder?.actor) pose = holder.pose
+      else if (actor === fielding?.actor) pose = fielding.pose
       else {
         const pitcher = actor.fielding && (actor.id & 127) === 1
         pose = playerPose(play, actor, pitcher ? t : fieldTime, contact, sequence)

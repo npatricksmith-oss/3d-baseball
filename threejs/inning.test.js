@@ -6,7 +6,7 @@ import { shotAt } from './camera.js'
 import { review } from './review.js'
 import { ballAt, poseAt } from './tracks.js'
 import { scoreboard } from './scoreboard.js'
-import { exchangeAt, tagAt } from './tags.js'
+import { fieldingAt } from './tags.js'
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { advancePitch, breakLength, destination } from './inning.js'
@@ -105,7 +105,7 @@ function checkTag(play, event, runnerId) {
   assert.equal(tag.runner, runnerId)
   assert.ok(cues.some((c) => c.name === 'Tag' && c.t === tag.at))
   const at = (t) => {
-    const move = tagAt(play, events, t, timing?.contact ?? events[0].at)
+    const move = fieldingAt(play, events, t, timing?.contact ?? events[0].at)
     const { pose } = move
     assert.equal(move.actor, event.actor)
     assert.ok(pose.arms[pose.gloveArm].hand.distanceTo(move.ball) < 0.001)
@@ -118,17 +118,61 @@ function checkTag(play, event, runnerId) {
   assert.ok(point.distanceTo(event.point) > 0.25)
   for (let t = Math.max(event.at, tag.at - 0.28) + 1 / 60; t < tag.at; t += 1 / 60)
     at(t)
-  assert.equal(tagAt(play, events, event.at, timing?.contact), null)
+  assert.ok(at(event.at).distanceTo(event.point) < 0.001)
   assert.deepEqual(at(tag.at), point)
   return tag.at
+}
+
+// Sample the same ball the scene draws, including both sides of each tag
+// and the return to recorded flight. At 5 ms, 10 cm allows a 20 m/s arm.
+function checkPossession(play, events, contact, event) {
+  const at = (t) => fieldingAt(play, events, t, contact)
+  const end = event.throwAt ?? play.duration
+  assert.equal(at(event.at - 0.0001)?.ball, undefined)
+  let previous = event.point
+  for (let t = event.at; t < end; t += 0.005) {
+    const move = at(t)
+    const ball = move?.ball ?? ballAt(play.ball, t)
+    const step = ball.distanceTo(previous)
+    assert.ok(step < 0.1, `play ${play.index} at ${t}s moved ${step} m`)
+    assert.equal(move?.actor.id, event.actor.id)
+    if (t === event.at) assert.ok(step < 0.001)
+    assert.ok(move.pose.arms.some((arm) => arm.hand.distanceTo(ball) < 0.001))
+    previous = ball
+  }
+  if (event.throwAt == null) {
+    assert.ok(previous.distanceTo(at(end).ball) < 0.1)
+    return
+  }
+  const release = ballAt(play.ball, end)
+  assert.ok(previous.distanceTo(release) < 0.1)
+  const { pose, ball } = at(end - 0.0001)
+  assert.ok(ball.distanceTo(pose.arms[1 - pose.gloveArm].hand) < 0.001)
+  assert.ok(ball.distanceTo(release) < 0.01)
+  assert.equal(at(end)?.ball, undefined)
+}
+
+for (const [seed, number] of [[1, 2], [9, 2], [9, 3], [9, 5], [201, 3], [201, 4], [219, 1]]) {
+  test(`smooth pickups, tags and throws in seed ${seed}, inning ${number}`, () => {
+    let tags = 0
+    for (const play of inning(seed, number)) {
+      const { events, timing, ballEnd } = review(play)
+      for (const event of events) {
+        if (event.reachOnly || event.at >= ballEnd) continue
+        tags += event.tags.length
+        checkPossession(play, events, timing?.contact ?? events[0].at, event)
+      }
+    }
+    assert.ok(tags > 0)
+  })
 }
 
 test('the catcher carries the ball from glove to throwing hand until release', () => {
   const play = inning(219)[16]
   const { events } = review(play)
   const { at, throwAt } = events[0]
-  const exchange = (t) => exchangeAt(play, events, t)
-  assert.equal(exchange(at - 0.001), null)
+  const exchange = (t) => fieldingAt(play, events, t, at)
+  assert.equal(exchange(at - 0.001)?.ball, undefined)
   const { pose, ball } = exchange(0.618)
   assert.ok(ball.distanceTo(pose.arms[pose.gloveArm].hand) < 0.001)
   let previous = exchange(at).ball
@@ -157,7 +201,7 @@ test('Broadcast follows a strikeout and caught stealing through the tag and on r
   const runner = play.actors.find((a) => a.id === play.pitch.before.bases[0])
   const tag = checkTag(play, receiver, runner.id)
   assert.equal(tag, runner.track.at(-2)[0])
-  const ball = (t) => tagAt(play, events, t, catcher.at).ball
+  const ball = (t) => fieldingAt(play, events, t, catcher.at).ball
   assert.ok(ball((tag + receiver.at) / 2).distanceTo(receiver.point) > 0.1)
   assert.deepEqual(ball(play.duration), ball(tag))
   assert.ok(tag > receiver.at)
@@ -173,7 +217,7 @@ test('a tag between bases leaves the following throw to first intact', () => {
   const tag = checkTag(play, events[0], play.pitch.before.bases[1])
   assert.deepEqual(shotAt('broadcast', tag, timing, events), { mode: 'fielder', index: 0 })
   assert.ok(tag < events[0].throwAt)
-  assert.equal(tagAt(play, events, events[0].throwAt, timing.contact), null)
+  assert.equal(fieldingAt(play, events, events[0].throwAt, timing.contact), null)
   assert.equal(events[1].base, 1)
 })
 
@@ -264,7 +308,7 @@ test('body contact ends the visible play even with recorded catches, a throw and
   assert.ok(ballEnd > 0 && ballEnd <= play.catches[0].at)
   assert.equal(fieldEnd, ballEnd)
   assert.deepEqual(events, [])
-  assert.equal(exchangeAt(play, events, 0.618), null)
+  assert.equal(fieldingAt(play, events, 0.618, ballEnd), null)
   assert.deepEqual(cues.slice(-2).map((c) => c.name), ['Swing', 'Hit batter'])
   assert.equal(shotAt('broadcast', play.duration, timing, events).mode, 'duel')
 })
