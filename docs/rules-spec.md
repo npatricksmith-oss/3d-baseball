@@ -1,6 +1,6 @@
 # Rules Specification
 
-**Last updated:** 2026-12-15
+**Last updated:** 2026-12-17
 **Status:** Draft v1. Gates milestone M4 (walking-skeleton game). M5 additions and substitution rules (M6) are specified here too so the state machine is designed for them from the start.
 **Parent:** [PLAN.md](../PLAN.md) §9 · **Siblings:** [physics-spec.md](physics-spec.md), [agent-models.md](agent-models.md), [data-formats.md](data-formats.md), [calibration-targets.md](calibration-targets.md)
 
@@ -491,7 +491,7 @@ Credited for each run that scores because of the batter's PA: a hit, a sacrifice
 
 - Reconstruct each half-inning **without errors and passed balls**: count the outs the defense would have had. A run is **unearned** if it scores after the reconstructed third out, or if the runner reached on an error, a catcher's interference, or would not have reached or scored without one.
 - The reconstruction places the "would-be" outs using `ScorerEvidence` from §10.2–10.3; the standard OBR heuristics decide runner advancement in the reconstruction (no physics re-simulation).
-- **Inherited runners:** each runner on base keeps `responsible_pitcher`, the pitcher who allowed them to reach. Runs are charged to that pitcher. On a fielder's choice that retires a runner and puts the batter on base, the new runner inherits the retired runner's responsible pitcher [S: OBR 9.16(g)].
+- **Inherited runners** [S: OBR 9.16(g)]. The pitcher who puts a runner on base is responsible for his run. On a fielder's choice that retires a runner, keep the pitchers in the order they put runners on. Move the runners behind the out up one place and put the batter last. If the starter walks A, a reliever walks B and A is forced at third, the starter is responsible for B and the reliever for the batter. On a single with A thrown out at home, A's responsibility ends and the reliever is responsible for the batter.
 - A relief pitcher's earned runs use their own reconstruction: errors before they entered do not count in their favor for the outs they would have had [S: OBR 9.16(i)].
 - **Built (2026-12-15):** `bb_stats::box_score` charges each run to the runner's responsible pitcher (inherited runners, the fielder's-choice rule 9.16(g)), the mid-PA walk to the pitcher who left in a hitter's count (9.16(h)) and the strikeout to the batter who left with two strikes (9.15(b)). Earned runs equal runs until the scorer charges errors (A17).
 

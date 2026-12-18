@@ -796,6 +796,7 @@ impl League {
             self.lineups[c] = big;
             self.farm.lineups[c] = small;
         }
+        self.rank_with_splits([o.a as usize, o.b as usize].into_iter(), &ValueModel::first());
         // A traded player keeps his farm days; a cut player has no club to be held by.
         for id in rec.cut.iter().map(|x| &x.1) {
             self.return_day.remove(id);

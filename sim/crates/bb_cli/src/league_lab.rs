@@ -36,7 +36,7 @@ enum LeagueCmd {
     Advance(AdvanceArgs),
     /// Open a save and print where the league stands.
     Status(FileArgs),
-    /// Check a save: SQLite's checks, every log against its digest, the digest chain.
+    /// Check a save without migrating it or repairing its statistics.
     Verify(FileArgs),
     /// Print one club's scouting reports on the players of a club (league-spec §8; build
     /// step B7): each grade with its range, and the potential.
@@ -389,7 +389,7 @@ fn gate(a: GateArgs) {
     let jobs = lab_games(&lineups, a.games);
     let n_threads = threads(a.threads);
     let rs = par_map(&jobs, n_threads, |j| {
-        let spec = bb_game::spec::GameSpec { teams: [lineups[j.away].team_spec(&format!("Club {}", j.away), &s.people, j.starters[0]), lineups[j.home].team_spec(&format!("Club {}", j.home), &s.people, j.starters[1])], game_id: 0 };
+        let spec = bb_game::spec::GameSpec { teams: [lineups[j.away].team_spec(&format!("Club {}", j.away), &s.people, j.starters[0], s.people[&j.starters[1]].player.throws), lineups[j.home].team_spec(&format!("Club {}", j.home), &s.people, j.starters[1], s.people[&j.starters[0]].player.throws)], game_id: 0 };
         Summary::of(&bb_game::spec::simulate_spec(seeds.game(1, j.game_id), &spec).expect("a legal lineup"))
     });
     let n = rs.len() as f64;
@@ -452,7 +452,7 @@ fn more(a: MoreArgs) {
     // legs on the bases), 1 its pitcher, 2 its nine fielders.
     let play = |change: Option<(u8, Attr)>| -> Vec<f64> {
         par_map(&jobs, n_threads, |j| {
-            let mut away = lineups[j.away].team_spec("Away", &s.people, j.starters[0]);
+            let mut away = lineups[j.away].team_spec("Away", &s.people, j.starters[0], s.people[&j.starters[1]].player.throws);
             if let Some((who, attr)) = change {
                 let raised = |id: u32| {
                     let mut p = s.people[&id].clone();
@@ -478,7 +478,7 @@ fn more(a: MoreArgs) {
                     }
                 }
             }
-            let spec = bb_game::spec::GameSpec { teams: [away, lineups[j.home].team_spec("Home", &s.people, j.starters[1])], game_id: 0 };
+            let spec = bb_game::spec::GameSpec { teams: [away, lineups[j.home].team_spec("Home", &s.people, j.starters[1], s.people[&j.starters[0]].player.throws)], game_id: 0 };
             let r = bb_game::spec::simulate_spec(seeds.game(1, j.game_id), &spec).expect("a legal lineup");
             r.runs[0] as f64 - r.runs[1] as f64
         })
@@ -816,8 +816,15 @@ fn scout(a: ScoutArgs) {
 }
 
 fn verify(a: FileArgs) {
+    use bb_league::save::{SCHEMA_VERSION, Save, SaveError};
     let t0 = std::time::Instant::now();
-    match bb_league::save::Save::open(&a.file).and_then(|(save, _)| Ok((save.verify()?, save.state_digest()?))) {
+    match Save::open_read_only(&a.file).and_then(|(save, _)| {
+        let report = save.verify()?;
+        if report.faults.is_empty() && report.schema_version < SCHEMA_VERSION {
+            return Err(SaveError::NeedsMigration { found: report.schema_version });
+        }
+        Ok((report, save.state_digest()?))
+    }) {
         Ok((rep, digest)) => {
             let size = std::fs::metadata(&a.file).map(|m| m.len()).unwrap_or(0);
             println!("{}: {} games on {} days; logs {:.1} MB raw, {:.1} MB stored ({:.1} to 1); file {:.1} MB", a.file.display(), rep.games, rep.days, rep.log_bytes_raw as f64 / 1e6, rep.log_bytes_stored as f64 / 1e6, rep.log_bytes_raw as f64 / rep.log_bytes_stored.max(1) as f64, size as f64 / 1e6);

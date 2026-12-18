@@ -1,13 +1,13 @@
-//! The automatic lineup (league-spec §3.4 job 1, build step B1): who plays where, who is the
-//! designated hitter, the batting order and the five-man rotation, chosen from a club's
-//! players by Value on the view the chooser has. Every club uses this one rule today; the
-//! human's lineup and a manager's own orders come with standing orders (§3.1 item 5).
+//! Standing orders (league-spec §3.1 item 5, §3.4 job 1). Both batting orders
+//! share the field, DH and rotation. `Save::edit_lineup` can edit either order independently.
 //!
-//! The rule [C, first version]:
+//! The automatic rule:
 //! 1. At each of the eight field positions the starter is the club's best hitter of that
 //!    role by Value; if the club has none of that role, the best hitter left.
-//! 2. The designated hitter is the best bat left (`ValueModel::batting`).
-//! 3. The nine bat in order of their bats, best first.
+//! 2. The designated hitter is the best bat left (ValueModel::batting).
+//! 3. Rank those nine separately against each throwing hand by projected batting runs.
+//!    On a roster rebuild include that level's splits. The opposing starter picks
+//!    the order once, even when a reliever later throws with the other hand.
 //! 4. The rotation is the club's five best starting pitchers by Value, best first; the
 //!    starter of the club's game number `n` (from 0) is rotation place `n mod 5`.
 //!
@@ -26,6 +26,7 @@ use crate::player::PlayerId;
 use crate::role::Role;
 use crate::value::ValueModel;
 use bb_game::spec::TeamSpec;
+use bb_observe::{Bats, Hand};
 use std::collections::BTreeMap;
 
 pub const ROTATION: usize = 5;
@@ -36,8 +37,10 @@ pub struct Lineup {
     /// The fielders at positions 2–9 (index 0 is the catcher).
     pub field: [PlayerId; 8],
     pub dh: PlayerId,
-    /// The batting order, first to ninth.
+    /// First to ninth against a right-handed starter (also the default roster display).
     pub order: [PlayerId; 9],
+    /// The same nine against a left-handed starter.
+    pub vs_left: [PlayerId; 9],
     /// The starting pitchers in turn.
     pub rotation: Vec<PlayerId>,
     /// Each player's uniform number on this club.
@@ -48,6 +51,7 @@ pub struct Lineup {
 pub struct Seen<'a> {
     pub id: PlayerId,
     pub role: Role,
+    pub bats: Bats,
     pub grades: &'a [f64; ATTR_COUNT],
     pub pitches: usize,
     /// The uniform number he asks for.
@@ -68,6 +72,22 @@ pub fn numbers(asks: impl Iterator<Item = (PlayerId, u8)>) -> BTreeMap<PlayerId,
         out.insert(id, n);
     }
     out
+}
+
+/// Opposite minus same side in runs/PA, measured on the sim's own non-switch
+/// hitters (metrics-ledger, 2026-12-17). Only a ranking estimate, never a change
+/// to the player or the pitch. Center the gap on the neutral batting grade.
+fn matchup_bat(bat: f64, bats: Bats, hand: Hand) -> f64 {
+    // Seed 42, 30 clubs, 20 games each. Convert wOBA to runs just as wRAA does.
+    const GAP: f64 = (0.308673 - 0.290005) / 1.390717;
+    let half = GAP * crate::statbook::EvidenceConfig::default().full_pa / 2.0;
+    if bats.against(hand) == hand { bat - half } else { bat + half }
+}
+
+fn ranked(nine: [PlayerId; 9], score: impl Fn(PlayerId) -> f64) -> [PlayerId; 9] {
+    let mut values = nine.map(|id| (id, score(id)));
+    values.sort_by(|a, b| b.1.total_cmp(&a.1).then(a.0.cmp(&b.0)));
+    values.map(|(id, _)| id)
 }
 
 /// The automatic lineup of a club (the rule is in the module header). Ties go to the lower
@@ -119,10 +139,12 @@ pub fn auto_lineup(club: &[Seen], model: &ValueModel) -> Option<Lineup> {
         field[i] = next(&value)?;
     }
     let dh = next(&bat)?;
-    let mut nine: Vec<&Seen> = club.iter().filter(|s| s.id == dh || field.contains(&s.id)).collect();
-    nine.sort_by(|a, b| bat(b).total_cmp(&bat(a)).then(a.id.cmp(&b.id)));
-    let order: [PlayerId; 9] = core::array::from_fn(|i| nine[i].id);
-    Some(Lineup { field, dh, order, rotation: starters.iter().map(|s| s.id).collect(), numbers: numbers(club.iter().map(|s| (s.id, s.number))) })
+    let nine = core::array::from_fn(|i| if i == 8 { dh } else { field[i] });
+    let order = |hand| ranked(nine, |id| {
+        let hitter = club.iter().find(|s| s.id == id).expect("selected hitter");
+        matchup_bat(bat(hitter), hitter.bats, hand)
+    });
+    Some(Lineup { field, dh, order: order(Hand::Right), vs_left: order(Hand::Left), rotation: starters.iter().map(|s| s.id).collect(), numbers: numbers(club.iter().map(|s| (s.id, s.number))) })
 }
 
 /// The automatic lineup of a club from its players' truth (a CPU club before the scouting fog
@@ -134,7 +156,7 @@ pub fn auto_lineup_of(people: &BTreeMap<PlayerId, Person>, club: &[PlayerId], mo
         .zip(&grades)
         .map(|(id, g)| {
             let x = &people[id].player;
-            Seen { id: x.id, role: x.role, grades: g, pitches: x.arsenal.len(), number: x.number }
+            Seen { id: x.id, role: x.role, bats: x.bats, grades: g, pitches: x.arsenal.len(), number: x.number }
         })
         .collect();
     auto_lineup(&seen, model)
@@ -177,7 +199,38 @@ pub fn auto_active(people: &BTreeMap<PlayerId, Person>, club: &[PlayerId], lineu
     active
 }
 
+impl crate::season::League {
+    /// Only for freshly rebuilt clubs. Never overwrite a standing order between
+    /// games or on reload. Compute the league weights just once per level.
+    pub(crate) fn rank_with_splits(&mut self, clubs: impl Iterator<Item = usize> + Clone, model: &ValueModel) {
+        use crate::statbook::Level;
+        for (level, lines) in [(Level::Big, &mut self.lineups), (Level::Farm, &mut self.farm.lineups)] {
+            let book = &self.book.now[level as usize];
+            if book.games == 0 { continue; }
+            let constants = book.constants();
+            for t in clubs.clone() {
+                let line = &mut lines[t];
+                let nine = line.order;
+                let order = |hand| ranked(nine, |id| {
+                    let p = &self.people[&id];
+                    let bat = model.batting(&p.attrs.grades(p.player.role));
+                    book.projected_bat(id, hand, matchup_bat(bat, p.player.bats, hand), &constants)
+                });
+                line.order = order(Hand::Right);
+                line.vs_left = order(Hand::Left);
+            }
+        }
+    }
+}
+
 impl Lineup {
+    pub fn order_against(&self, hand: Hand) -> &[PlayerId; 9] {
+        match hand {
+            Hand::Right => &self.order,
+            Hand::Left => &self.vs_left,
+        }
+    }
+
     /// The starting pitcher of the club's game number `n` (from 0).
     pub fn starter(&self, n: usize) -> PlayerId {
         self.rotation[n % self.rotation.len()]
@@ -194,8 +247,8 @@ impl Lineup {
     /// This club's side with its bench and bullpen from `players` (its players at this
     /// level), every pitcher carrying `load` (league-spec §3.3). The rule is in the module
     /// header.
-    pub fn team_spec_full(&self, name: &str, people: &BTreeMap<PlayerId, Person>, starter: PlayerId, players: &[PlayerId], load: &dyn Fn(PlayerId) -> bb_agents::fatigue::ArmLoad) -> TeamSpec {
-        let mut t = self.team_spec(name, people, starter);
+    pub fn team_spec_full(&self, name: &str, people: &BTreeMap<PlayerId, Person>, starter: PlayerId, facing: Hand, players: &[PlayerId], load: &dyn Fn(PlayerId) -> bb_agents::fatigue::ArmLoad) -> TeamSpec {
+        let mut t = self.team_spec(name, people, starter, facing);
         t.fielders[0].load = load(starter);
         let num = |id: PlayerId| self.numbers.get(&id).copied().unwrap_or(1);
         let in_lineup = |id: &PlayerId| self.field.contains(id) || *id == self.dh || *id == starter;
@@ -246,8 +299,9 @@ impl Lineup {
 
     /// This club's side of a game, with `starter` on the mound and no bench or bullpen. The
     /// players' truth goes to the game (league-spec §10.1 item 5).
-    pub fn team_spec(&self, name: &str, people: &BTreeMap<PlayerId, Person>, starter: PlayerId) -> TeamSpec {
-        let slot = |id: PlayerId| self.order.iter().position(|x| *x == id).map_or(0, |i| i as u8 + 1);
+    pub fn team_spec(&self, name: &str, people: &BTreeMap<PlayerId, Person>, starter: PlayerId, facing: Hand) -> TeamSpec {
+        let order = self.order_against(facing);
+        let slot = |id: PlayerId| order.iter().position(|x| *x == id).map_or(0, |i| i as u8 + 1);
         let num = |id: PlayerId| self.numbers.get(&id).copied().unwrap_or(1);
         let spec = |id: PlayerId, position: u8| player_spec(&people[&id], position, slot(id), num(id));
         TeamSpec { name: name.to_string(), fielders: core::array::from_fn(|i| if i == 0 { spec(starter, 1) } else { spec(self.field[i - 1], i as u8 + 1) }), dh: Some(spec(self.dh, 10)), bench: Vec::new(), bullpen: Vec::new() }
@@ -264,6 +318,19 @@ mod tests {
     use bb_game::spec::GameSpec;
 
     #[test]
+    fn opposite_side_moves_up_and_equal_bats_keep_id_order() {
+        let grades = [50.0; ATTR_COUNT];
+        let roles = [Role::SP, Role::C, Role::B1, Role::B2, Role::B3, Role::SS, Role::LF, Role::CF, Role::RF, Role::RF];
+        let club: Vec<_> = roles.into_iter().enumerate().rev().map(|(i, role)| Seen {
+            id: i as PlayerId, role, grades: &grades, pitches: 2, number: i as u8,
+            bats: match i { 1 => Bats::Left, 2 => Bats::Switch, _ => Bats::Right },
+        }).collect();
+        let line = auto_lineup(&club, &ValueModel::first()).unwrap();
+        assert_eq!(line.order, [1, 2, 3, 4, 5, 6, 7, 8, 9]);
+        assert_eq!(line.vs_left, [2, 3, 4, 5, 6, 7, 8, 9, 1]);
+    }
+
+    #[test]
     fn numbers_are_unique_and_keep_the_ask_when_free() {
         let n = numbers([(1, 7), (2, 7), (3, 99), (4, 99), (5, 0)].into_iter());
         assert_eq!(n[&1], 7);
@@ -274,7 +341,7 @@ mod tests {
     }
 
     /// Every startup club gets a legal lineup that a game accepts: nine hitters at their own
-    /// positions, a DH, five starters, the best bat first.
+    /// positions, a DH, five starters, the best bat against each hand first.
     #[test]
     fn every_startup_club_fields_a_legal_side() {
         let teams = 6;
@@ -289,8 +356,15 @@ mod tests {
                 assert_eq!(s.people[id].player.role.position() as usize, i + 2, "club {t}: a fielder out of position");
             }
             assert!(!s.people[&l.dh].player.role.is_pitcher());
-            let bat = |id: &PlayerId| model.batting(&s.people[id].attrs.grades(s.people[id].player.role));
-            assert!(l.order.windows(2).all(|w| bat(&w[0]) >= bat(&w[1])));
+            for hand in [Hand::Right, Hand::Left] {
+                let bat = |id: &PlayerId| {
+                    let p = &s.people[id];
+                    matchup_bat(model.batting(&p.attrs.grades(p.player.role)), p.player.bats, hand)
+                };
+                let order = l.order_against(hand);
+                assert!(order.windows(2).all(|w| bat(&w[0]) >= bat(&w[1])));
+                assert!(l.field.iter().chain([&l.dh]).all(|id| order.contains(id)));
+            }
             assert_eq!(l.starter(0), l.starter(ROTATION));
             assert_ne!(l.starter(0), l.starter(1));
             let active = auto_active(&s.people, &ids, &l, &model, 1);
@@ -303,7 +377,7 @@ mod tests {
             assert_eq!(farm.len(), 20);
             assert!(farm.iter().filter(|id| s.people[**id].player.role.is_pitcher()).count() >= 8);
             assert!(farm.iter().filter(|id| !s.people[**id].player.role.is_pitcher()).count() >= 8);
-            sides.push(l.team_spec(&format!("Club {t}"), &s.people, l.starter(t)));
+            sides.push(l.team_spec(&format!("Club {t}"), &s.people, l.starter(t), Hand::Right));
         }
         let spec = GameSpec { teams: [sides[0].clone(), sides[1].clone()], game_id: 0 };
         assert_eq!(spec.check(), Ok(()));
@@ -328,7 +402,7 @@ mod tests {
             assert!(pitcher(&l.dh) && !l.rotation.contains(&l.dh), "club {t}: the DH is {:?}", s.people[&l.dh].player.role);
             assert!(l.order.contains(&l.dh));
             dhs.push(l.dh);
-            sides.push(l.team_spec(&format!("Club {t} farm"), &s.people, l.starter(0)));
+            sides.push(l.team_spec(&format!("Club {t} farm"), &s.people, l.starter(0), Hand::Left));
         }
         let spec = GameSpec { teams: [sides[0].clone(), sides[1].clone()], game_id: 150_000 };
         let r = bb_game::spec::simulate_spec(77, &spec).expect("a legal side");
@@ -357,7 +431,7 @@ mod tests {
             let farm: Vec<PlayerId> = ids.iter().copied().filter(|id| !pitcher(id)).take(9).chain(ids.iter().copied().filter(pitcher).take(8)).collect();
             let l = auto_lineup_of(&s.people, &farm, &model).expect("a farm side");
             let starter = l.starter(0);
-            let mut t = l.team_spec_full("farm", &s.people, starter, &farm, &|_| Default::default());
+            let mut t = l.team_spec_full("farm", &s.people, starter, Hand::Right, &farm, &|_| Default::default());
             // Eight pitchers: a starter, three in the pen, four spares from the rotation.
             assert_eq!(t.bullpen.iter().filter(|(_, r)| *r != PenRole::Spare).count(), 3);
             let spares: Vec<u32> = t.bullpen.iter().filter(|(_, r)| *r == PenRole::Spare).map(|(p, _)| p.who.player_id).collect();
@@ -401,7 +475,7 @@ mod tests {
             let ids: Vec<PlayerId> = club.iter().map(|p| p.player).collect();
             let farm: Vec<PlayerId> = ids.iter().copied().filter(|id| !pitcher(id)).take(9).chain(ids.iter().copied().filter(pitcher).take(8)).collect();
             let l = auto_lineup_of(&s.people, &farm, &model).expect("a farm side");
-            let mut t = l.team_spec_full("farm", &s.people, l.starter(0), &farm, &|_| Default::default());
+            let mut t = l.team_spec_full("farm", &s.people, l.starter(0), Hand::Left, &farm, &|_| Default::default());
             // Force two emergency decisions without relying on a game going to extras.
             // The starter and the lone remaining regular reliever are both spent.
             let mut kept = false;

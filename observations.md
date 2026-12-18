@@ -42,7 +42,7 @@ Fielding and throwing:
 - [ ] C. Implement player development.
 - [x] A. Implement wind and weather conditions: effect on ball and players (rain = more fielding/running mistakes). Simulation, box scores, scoreboard weather and visible rain done. See physics-spec §3 and [HUD weather](docs/hud.md#weather).
 - [x] A. Implement rosters (player names, player numbers, player positions). *Numbers are on the backs of the uniforms.*
-- [ ] B. Team lineups (vs left vs right batting orders). → THREEJS-TASKS.md
+- [~] B. Team lineups (vs left vs right batting orders). *The sim picks the order based on the opposing starter’s throwing hand. Separate lineup controls are still pending.* → THREEJS-TASKS.md
 - [ ] B. Implement a game settings screen. → THREEJS-TASKS.md
 - [~] A. Implement baserunners sliding at appropriate times. *Since 2026-11-16 a runner slides feet-first into second, third or home when a play is being made on him there. Playback now includes a braking step for uncontested stops at second and third, and slides on close outs where the recorded runner stops short. On 51001/112 the runner brakes onto third while the idle cover waits beside the bag. On 7855/44 he runs through home and slows beyond the plate. The sim still stops him instantly.* *2026-11-23 (Q39): a runner going back to his base on a close play now dives back headfirst, about once a game. This is the sim's own move: he gets there sooner than by braking, and he is down a second before he can run again. It is drawn with his hand on the bag when the sim has it touch.* → THREEJS-TASKS.md
 - [ ] A. Implement stolen bases. → THREEJS-TASKS.md
