@@ -93,13 +93,15 @@ impl Sim<'_> {
         };
         // With a cutoff man in the throw it must pass him low enough to be cut (agent-models
         // §5.5): the cuttable throw, by the throw and bounce physics.
+        let receiver = self.receiver_for(by, base);
+        let aim = self.feed_aim(by, base_pos(base), Some(receiver));
         let flip = self.flip_feed(by, base_pos(base));
         let direct = |at: f64| {
             if let Some((setup, flight)) = flip {
                 return at.max(fd.up_at + setup.set_s).max(self.carry_touch_ready(by, base_pos(base))) + flight;
             }
             let (t, v) = release(base_pos(base), at);
-            t + self.leg_time(fd.pos, base_pos(base), v, cut)
+            t + self.leg_time(fd.pos, aim, v, cut)
         };
         let via = |at| {
             let Some(i) = between else { return f64::INFINITY };
@@ -128,7 +130,6 @@ impl Sim<'_> {
         });
         let leg = if through { self.return_aim(by, relay.unwrap(), base, 1.0) } else { base_pos(base) };
         let at_set = (fd.up_at + self.set_up_for(by, leg).set_s).max(self.carry_touch_ready(by, leg)).max(self.t);
-        let receiver = self.receiver_for(by, base);
         // When the man covering a force base gets there: he crosses it unless he is early for
         // the throw by *his* belief of it (agent-models §5.3, §5.5), which the holder works out
         // as the man does, from what the man sees of him (`feed_seen`; Opus dp-cover review
