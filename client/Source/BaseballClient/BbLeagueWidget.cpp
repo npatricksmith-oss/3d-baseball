@@ -178,7 +178,7 @@ static constexpr int PageSize=12;
 
 using namespace BbOffice;
 
-static int BattingOrder(Obj P,bool VsLeft=false);
+static int BattingOrder(Obj P);
 
 class FBbOffice
 {
@@ -774,9 +774,9 @@ bool FBbLeagueUniformTest::RunTest(const FString&)
 }
 #endif
 
-static int BattingOrder(Obj P,bool VsLeft)
+static int BattingOrder(Obj P)
 {
-	const FString Slot=Str(P,VsLeft ? "slotLeft" : "slot");
+	const FString Slot=Str(P,"slot");
 	return Slot.StartsWith(TEXT("SP ")) ? 10+FCString::Atoi(*Slot.RightChop(3)) :
 		Slot==TEXT("Bench") ? 20 : FCString::Atoi(*Slot);
 }
@@ -1321,7 +1321,7 @@ void FBbOffice::CheckManagement()
 	};
 	switch (OfficeStep++)
 	{
-	case 0: OK=Writable() && Press("MOVES") && Press("vs right") && Press(AtBat(1)) && Press(AtBat(2)) && Press("Swap slots"); break;
+	case 0: OK=Writable() && Press("MOVES") && Press("Batting & rotation") && Press(AtBat(1)) && Press(AtBat(2)) && Press("Swap slots"); break;
 	case 1: OK=Press("TRADES") && Press(AtBat(1)) && Press("Shop player"); break;
 	case 2: OK=Feedback && Feedback->HasField(TEXT("offers")) && Press("DRAFT") && Press(Str(Rows(Data,"prospects")[0],"name")); break;
 	case 3: OK=Press("My board") && Press("SETTINGS") && Press("Save a copy"); break;

@@ -78,9 +78,6 @@ enum Command {
         a: u32,
         b: u32,
         field: bool,
-        // Old clients edit the vs-right order.
-        #[serde(default, rename = "vsLeft")]
-        vs_left: bool,
     },
     Shop {
         id: u32,
@@ -198,9 +195,8 @@ impl BbLeague {
                     l.name_of(down)
                 )
             }
-            Command::Lineup { a, b, field, vs_left } => {
-                let hand = if vs_left { bb_observe::Hand::Left } else { bb_observe::Hand::Right };
-                if !saved(db.edit_lineup(l, viewer, a, b, field, hand))? {
+            Command::Lineup { a, b, field } => {
+                if !saved(db.edit_lineup(l, viewer, a, b, field, bb_observe::Hand::Right))? {
                     return Err("Choose two starting hitters for defense, or a starter and another player of the same kind for the lineup.".into());
                 }
                 "Lineup saved.".into()
@@ -486,7 +482,7 @@ mod tests {
         assert!(h.command(Command::MyClub { club: 4 }).is_err());
         assert_eq!(h.viewer, 2);
         let [a, b, ..] = h.league.lineups[2].order;
-        h.command(Command::Lineup { a, b, field: false, vs_left: false }).unwrap();
+        h.command(Command::Lineup { a, b, field: false }).unwrap();
         drop(h);
         let mut reader = load(1, false);
         assert_eq!(reader.viewer, 1);
@@ -582,68 +578,17 @@ mod tests {
     }
 
     #[test]
-    fn the_two_orders_edit_independently_and_share_the_same_nine() {
-        let path = fixture(&League::new(6, 2, 3).unwrap());
-        let mut h = unsafe { Box::from_raw(open(&path, 0, true).unwrap().0) };
-        let initial = h.league.lineups[0].clone();
-        let [a, b, ..] = initial.vs_left;
-        let left = |a, b| Command::Lineup { a, b, field: false, vs_left: true };
-        let doc = h.command(serde_json::from_value(json!({
-            "op":"lineup", "a":a, "b":b, "field":false, "vsLeft":true
-        })).unwrap()).unwrap();
-        let mut expected = initial.clone();
-        expected.vs_left.swap(0, 1);
-        assert_eq!(h.league.lineups[0], expected);
-        for (key, order) in [("slot", expected.order), ("slotLeft", expected.vs_left)] {
-            for (i, id) in order.iter().enumerate() {
-                let row = doc["players"].as_array().unwrap().iter().find(|p| p["id"] == *id).unwrap();
-                assert!(row[key].as_str().unwrap().starts_with(&(i + 1).to_string()));
-            }
-        }
-        // Existing commands omit vsLeft and edit the right-hand order.
-        let [c, d, ..] = initial.order;
-        h.command(serde_json::from_value(json!({
-            "op":"lineup", "a":c, "b":d, "field":false
-        })).unwrap()).unwrap();
-        expected.order.swap(0, 1);
-        assert_eq!(h.league.lineups[0], expected);
-        let bench: Vec<_> = h.league.active[0].iter().copied()
-            .filter(|id| !initial.order.contains(id) && !h.league.people[id].player.role.is_pitcher()).collect();
-        for cmd in [left(a, a), left(a, initial.rotation[0]), left(a, h.league.active[1][0]),
-                    left(bench[0], bench[1]), Command::Lineup { a, b: bench[0], field: true, vs_left: false }] {
-            assert!(h.command(cmd).is_err());
-        }
-        assert_eq!(h.league.lineups[0], expected);
-        let (dh, catcher) = (initial.dh, initial.field[0]);
-        h.command(Command::Lineup { a: dh, b: catcher, field: true, vs_left: false }).unwrap();
-        expected.field[0] = dh;
-        expected.dh = catcher;
-        assert_eq!(h.league.lineups[0], expected);
-        h.command(left(catcher, bench[0])).unwrap();
-        expected.dh = bench[0];
-        for order in [&mut expected.order, &mut expected.vs_left] {
-            *order.iter_mut().find(|id| **id == catcher).unwrap() = bench[0];
-        }
-        assert_eq!(h.league.lineups[0], expected);
-        drop(h);
-        let (db, league) = Save::open(Path::new(path.to_str().unwrap())).unwrap();
-        assert_eq!(league.lineups[0], expected);
-        assert!(db.verify().unwrap().faults.is_empty());
-    }
-
-    #[test]
     fn manage_play_reload_and_draft() {
         let path = fixture(&League::new(6, 2, 3).unwrap());
         let mut h = unsafe { Box::from_raw(open(&path, 0, true).unwrap().0) };
         let [a, b, ..] = h.league.lineups[0].order;
-        h.command(Command::Lineup { a, b, field: false, vs_left: false }).unwrap();
-        h.command(Command::Lineup { a, b, field: true, vs_left: false }).unwrap();
+        h.command(Command::Lineup { a, b, field: false }).unwrap();
+        h.command(Command::Lineup { a, b, field: true }).unwrap();
         assert!(
             h.command(Command::Lineup {
                 a,
                 b: h.league.active[1][0],
-                field: false,
-                vs_left: true,
+                field: false
             })
             .is_err()
         );

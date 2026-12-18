@@ -1,5 +1,5 @@
 //! Standing orders (league-spec §3.1 item 5, §3.4 job 1). Both batting orders
-//! share the field, DH and rotation. My club can edit either order independently.
+//! share the field, DH and rotation. `Save::edit_lineup` can edit either order independently.
 //!
 //! The automatic rule:
 //! 1. At each of the eight field positions the starter is the club's best hitter of that

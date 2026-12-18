@@ -158,7 +158,7 @@ Nathan's auto (assistant GM) switch is separate for each of these seven front-of
 
 **Job 1, lineups (2026-12-17).** Pick the best player by Value at each field position and the best remaining bat for DH. Fill a missing position with the best remaining hitter by Value. On a short farm roster a spare pitcher can bat. Rank those nine twice by projected batting runs, highest first, with lower player ID breaking ties. Use batting grades, the side the hitter takes against that arm, and his batting results against that hand at this level ([stats-engine-spec §8.3](stats-engine-spec.md#83-manager-decisions)). A new league starts on grades and hands. A trade or a move between levels rebuilds the affected clubs from this season's splits. The offseason uses the year just played.
 
-In **My club → Moves**, **vs right** and **vs left** each swap two hitters in just that order. A bench replacement takes the outgoing player's place in each order. **Defense** exchanges positions, including DH, without moving either batting slot. The rotation is shared. Orders stand until edited or rebuilt.
+Swapping two starting hitters changes only the batting order for the specified pitching hand. A bench replacement takes the outgoing player's place in each order. Exchanging field positions, including DH, leaves both batting orders intact. The rotation is shared. Orders stand until edited or rebuilt.
 
 ---
 
