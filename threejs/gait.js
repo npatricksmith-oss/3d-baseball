@@ -79,10 +79,16 @@ function timeBagSteps(track, steps, base, mirror, rightFirst) {
       }
       if (k < 5) continue
       const shift = plant - steps[k]
-      const fromIdx = Math.max(2, locked + 1, k - (wantParity !== null ? 9 : 6))
-      const startEase = Math.max(1, fromIdx - 1)
-      for (let j = fromIdx; j < steps.length; j++)
-        steps[j] += shift * ease(j, startEase, k)
+      const rounding = wantParity !== null
+      const startEase = Math.max(locked, k - (rounding ? 10 : 7))
+      // Choosing the inside foot can shift the plant by a full beat. Keep
+      // that timing until the same foot lands again, then ease back to the
+      // track's cadence so a later pivot keeps its quick steps.
+      for (let j = startEase + 1; j < steps.length; j++) {
+        const recovery = rounding ? ease(j, k + 2, k + 10) : 0
+        if (recovery === 1) break
+        steps[j] += shift * ease(j, startEase, k) * (1 - recovery)
+      }
       locked = k
       break
     }

@@ -138,8 +138,10 @@ Use **Batter** at ¼× to watch the hitter leave the box and run down the line.
 
 Use **Batter** on play 38 to see the hitter round first and brake at
 second. **Lead runner** shows the longer trip home. On play 33, the
-hitter runs through first, slows and walks back. A close crossing can
-shift the timing of nearby footfalls so the cleat lands on the bag.
+hitter runs through first, slows and walks back. When rounding a base,
+the runner adjusts nearby steps to plant the inside cleat on the bag.
+After the next stride, he eases back into his original rhythm so his
+feet stay apart on later turns.
 The recorded route stays fixed even when it stops short of a bag.
 
 Walkers roll from heel to toe. Sprinters load the front studs and lift
@@ -273,7 +275,10 @@ actor paths, bat, ball and collision. This client has no Unreal dependencies.
 - The arm and leg solvers use two linked segments with elbow and knee
   guides. The 60 Hz test in `joints.test.js` checks lower-body joint ranges
   and frame-to-frame changes for every player in every play of the loaded
-  reel. Other tests check the skinned hands, elbows, shoulders, grips,
+  reel. In `running.test.js`, a 60 Hz sweep checks ankle and forefoot
+  spacing for every moving batter and runner in full games 1, 16 and 23.
+  Try seed 23, play 254 to see Torres touch first and pivot at 7 seconds.
+  Other tests check the skinned hands, elbows, shoulders, grips,
   pitch sequence and contact points at selected times. Full per-frame
   coverage of the upper body is unfinished. In particular, the top arm
   can still turn too far late in a swing.
