@@ -184,7 +184,11 @@ Before committing he can step directly toward an occupied base and throw. He see
 
 The runner takes his own JumpRead time to recognize the throw, with 0.045 s spread [E]. A fielder breaking to cover can give up to 0.09 s of warning, with a minimum reaction of 0.08 s [E]. The runner must brake away his outward speed, reverse and dive as in §6.4. The catch and tag use §4. A roster must supply positive, finite running speed and acceleration time for every player, including substitutes. Delivery and JumpRead times must be finite and nonnegative. Replay sampling has a fixed limit for each phase of a runner’s or fielder’s movement and the ball’s flight. A safety limit stops a return that takes more than five simulated seconds after the reaction. The game logs a warning and pitches home without charging a disengagement.
 
+On the pickoff sign the cover man allows for the planned step and turn plus 0.42 s of flight [E]. The pitcher's release error comes later. On a missed pickoff or steal throw the fielder continues his route during his reaction time, then chases the observed ball from his current position until it comes within reach or goes out of play.
+
 For replay, `Game::step_action` and `bb_game_advance_action` return a separate throw-over clip (C return code 2) before the next pitch (1). Use sequence order to distinguish clips sharing a pitch index. The pitch clock uses release as zero, the throw-over clock uses the step as zero. Start at DeliveryStart, the full stop or windup start. FirstStep gives the move and target (0 for home). Use the runner roots, dive, slide, throw, catch, touch and tag markers and view after the play. Legacy pitch stepping consumes intervening throws.
+
+On a pickoff the hand touches between ticks at the glide speed (§6.4). The root follows the body through the partial tick up to the touch or an earlier tag. A late tag on a steal remains in the replay even when the touch has already settled the call.
 
 ---
 

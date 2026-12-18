@@ -310,7 +310,7 @@ pub(crate) fn tag_throw(env: &FlightEnv, field: &bb_physics::ground::Field, orig
 
     let ca = &cover;
     let d_cover = m::hypot(bag.x - spot.x, bag.y - spot.y);
-    let (cover_track, _) = cover_motion(spot, bag, cover, go, f64::INFINITY);
+    let (mut cover_track, _) = cover_motion(spot, bag, cover, go, f64::INFINITY);
     let t_cover_bag = cover_track.last().unwrap().0;
 
     // His catch, then the tag at the bag's front edge toward the runner: `tag_apply_s` for a
@@ -323,13 +323,38 @@ pub(crate) fn tag_throw(env: &FlightEnv, field: &bb_physics::ground::Field, orig
     let mut out_of_play = false;
     if wild {
         use bb_physics::ground::{batted_path, SegmentEnd};
-        let path = batted_path(env, field, launch, t_release, |_,_| (0.0,0.0));
+        let path = batted_path(env, field, launch, t_release, |_, _| (0.0, 0.0));
+        // Keep running the original route until he reacts to the miss.
+        // Then chase the last observed position, starting from where
+        // he actually got to. Record that same run for the replay.
+        let chase = t_ball + ca.reaction;
+        let dir = (bag - spot).normalized();
+        let mut fielder = spot + dir * (d_cover - remaining);
+        cover_track.retain(|&(at, _)| at < t_ball);
+        cover_track.push((t_ball, fielder));
         let mut t = t_ball;
-        while t < path.t_end() && ball.len() < crate::live::MAX_TRACK_SAMPLES {
-            t = (t + 0.02).min(path.t_end());
+        let mut seen = at_bag;
+        // A ball at rest stays there until the fielder can pick it up.
+        while (t < path.t_end() || path.end() == SegmentEnd::Rest)
+            && ball.len() < crate::live::MAX_TRACK_SAMPLES
+            && cover_track.len() < crate::live::MAX_TRACK_SAMPLES
+        {
+            let prev = t;
+            t += 0.02;
+            if prev < chase { t = t.min(chase); }
+            if prev < path.t_end() { t = t.min(path.t_end()); }
+            if t <= chase {
+                fielder = spot + dir * run_dist(t - go, ca.speed, ca.tau_a).min(d_cover);
+            } else {
+                let step = run_dist(t - chase, ca.speed, ca.tau_a) - run_dist(prev - chase, ca.speed, ca.tau_a);
+                let delta = Vec3::new(seen.x - fielder.x, seen.y - fielder.y, 0.0);
+                fielder += delta.normalized() * step.min(delta.norm());
+            }
+            cover_track.push((t, fielder));
             let (p, _) = path.at(t);
-            ball.push((t,p));
-            if p.z < crate::live::CATCH_MAX_Z && (p-bag).norm() <= run_dist(t-t_ball-ca.reaction,ca.speed,ca.tau_a)+ca.throw_choice.tag_reach_m {
+            ball.push((t, p));
+            seen = p;
+            if p.z < crate::live::CATCH_MAX_Z && (p - fielder).norm() <= ca.throw_choice.tag_reach_m {
                 break;
             }
         }
@@ -390,6 +415,24 @@ mod tests {
             shuffle: sh,
             t_catch: 0.43,
             t_cover_go: 0.43 + crate::play::IF_REACTION_S,
+        }
+    }
+
+    #[test]
+    fn late_cover_must_reach_the_missed_throw_to_stop_it() {
+        let env = FlightEnv::default_env();
+        let mut i = input(&env, 7, 0, bb_observe::Hand::Right, 8.5);
+        i.cover_attrs.speed = 2.0;
+        let r = race(&i);
+        assert!(r.t_tag.is_infinite() && !r.out_of_play);
+        let &(end, ball) = r.ball.last().unwrap();
+        let &(at, fielder) = r.cover_track.last().unwrap();
+        assert!(end > r.t_receive + i.cover_attrs.reaction);
+        assert_eq!(end, at);
+        assert!((ball - fielder).norm() <= i.cover_attrs.throw_choice.tag_reach_m);
+        for w in r.cover_track.windows(2) {
+            let dt = w[1].0 - w[0].0;
+            assert!(dt > 0.0 && (w[1].1 - w[0].1).norm() <= i.cover_attrs.speed * dt + 1e-8);
         }
     }
 

@@ -16,6 +16,8 @@ const AVERAGE_READ_S: f64 = 0.15;
 const FREE_DISENGAGEMENTS: u8 = 2;
 /// Step and release with the glove shoulder already aligned [E].
 const PICKOFF_STEP_S: f64 = 0.57;
+/// Expected time in flight on the coordinated pickoff play [E].
+const PICKOFF_FLIGHT_S: f64 = 0.42;
 
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Delivery {
@@ -346,6 +348,10 @@ impl Game {
         };
         let cover = fid(field, pos);
         let ca = weather.fielder(self.fattrs[field][pos]);
+        // Break on the sign and the planned step and turn. A release
+        // error can leave the cover late, but cannot change his start.
+        let run = run_time((bag - home[pos]).norm(), ca.speed, ca.tau_a);
+        let go = (move_s + PICKOFF_FLIGHT_S - run).min(0.0);
         let mut env = weather.flight();
         env.wind = weather.wind_for_play(self.seed, self.play);
         let mut rng = KeyedRng::new(RngKey {
@@ -359,8 +365,6 @@ impl Game {
         // before releasing. Clock zero is the start of the step.
         let plant = home[0] + (bag - home[0]).normalized() * 0.65;
         let release = (move_s + 0.025 * rng.truncated_normal(bb_agents::motor::TRUNC_SIGMA)).max(0.4);
-        let run = run_time((bag - home[pos]).norm(), ca.speed, ca.tau_a);
-        let go = (release + 0.42 - run).min(0.0);
         let tr = steal::tag_throw(
             &env,
             &self.field,
@@ -397,12 +401,17 @@ impl Game {
             if glide.is_none() && g.is_some() {
                 leave = Some((t, path(rem - live::DIVE_REACH_M)));
             }
+            if touched {
+                // The hand crosses during this constant-speed glide. Compare
+                // it with the throw on the same continuous clock.
+                t += (rem - live::DIVE_REACH_M).max(0.0) / speed;
+                glide = g;
+                track.push((t, path(live::DIVE_REACH_M)));
+                break;
+            }
             (rem, v, glide) = (dist, speed, g);
             t += live::DT;
             track.push((t, path(rem)));
-            if touched {
-                break;
-            }
         }
         let batter = self.st.batter;
         let tag = tr.t_tag.max(t - ca.throw_choice.tag_reach_m / glide.unwrap_or(speed));
@@ -456,22 +465,24 @@ impl Game {
             // The dive ends at the tag on an out. Keep the unimpeded
             // arrival time in the contest for review of the margin.
             let end = tag.min(t);
-            let hand = if out {
-                path(((t - tag) * glide.unwrap_or(speed)).max(0.01))
-            } else {
-                bag
-            };
-            track.retain(|(at, _)| *at < end);
-            track.push((end, hand));
+            // Clip the body along its own segment, even on an early tag.
+            // Only the dive marker follows the reaching hand.
+            if out {
+                let i = track.partition_point(|&(at, _)| at < end);
+                let (t0, p0) = track[i - 1];
+                let (t1, p1) = track[i];
+                track.truncate(i);
+                track.push((end, p0 + (p1 - p0) * ((end - t0) / (t1 - t0))));
+            }
             viz.actors.push((id, track));
-            if let Some((t_leave, hand_leave)) = leave {
+            if let Some((t_leave, hand_leave)) = leave.filter(|&(at, _)| at <= end) {
                 viz.runner_dives.push(live::RunnerDive {
                     agent: id,
                     base,
                     t_leave,
                     hand_leave,
                     t_end: end,
-                    hand_end: hand,
+                    hand_end: path((t - end) * glide.unwrap_or(speed)),
                     touched: !out,
                     t_up: end + live::DIVE_BACK_UP_S,
                 });
@@ -624,6 +635,61 @@ mod tests {
         let mut g = Game::new(5, true);
         g.st.bases[0] = Some(g.st.lineup[0][1]);
         g
+    }
+
+    fn throw_before(seed: u64, index: u32) -> Pickoff {
+        let mut game = Game::new(seed, true);
+        for _ in 0..index {
+            game.step_pitch().unwrap();
+        }
+        let Action::ThrowOver(p) = game.step_action().unwrap() else { panic!("expected pickoff") };
+        p
+    }
+
+    #[test]
+    fn hand_beats_tag_between_return_ticks() {
+        let pick = throw_before(223, 81);
+        let c = &pick.contest;
+        assert!((c.t_touch - 1.3230).abs() < 0.0001);
+        assert!((c.t_tag - 1.3295).abs() < 0.0001);
+        assert!(!pick.out && c.t_touch < c.t_tag);
+    }
+
+    #[test]
+    fn pickoff_body_glides_through_the_last_partial_tick() {
+        let pick = throw_before(98, 187);
+        let d = &pick.viz.runner_dives[0];
+        let track = &pick.viz.actors.iter().find(|a| a.0 == d.agent).unwrap().1;
+        let &(end, body) = track.last().unwrap();
+        assert_eq!(end, d.t_end);
+        assert!(((body - d.hand_end).norm() - live::DIVE_REACH_M).abs() < 1e-8);
+        for pair in track.windows(2).filter(|w| w[0].0 >= d.t_leave) {
+            let speed = (pair[1].1 - pair[0].1).norm() / (pair[1].0 - pair[0].0);
+            assert!((speed - 4.0).abs() < 1e-8, "{speed} m/s");
+        }
+    }
+
+    #[test]
+    fn coordinated_cover_breaks_before_the_pitchers_execution_error() {
+        let race = |play| {
+            let mut g = on_first();
+            g.play = play;
+            g.st.bases.swap(0, 1);
+            for i in [3, 5] {
+                g.fattrs[1][i].speed = 5.0;
+            }
+            let mut p = g.plan();
+            p.leads[2] = LeadSize::Big;
+            p.lead_start[2] = p.delivery.set.unwrap() - 0.1;
+            p.lean[2] = LEAD_PACE;
+            let pick = g.check_runner(&p).unwrap();
+            let track = &pick.viz.actors.iter().find(|a| a.0 == pick.contest.cover).unwrap().1;
+            (track[0].0, pick.contest.t_release)
+        };
+        let (go, release) = race(0);
+        let (other_go, other_release) = race(1);
+        assert!(go < 0.0 && release != other_release);
+        assert_eq!(go, other_go);
     }
 
     #[test]
