@@ -48,7 +48,8 @@ has loaded.
 
 Select **Game view** for a low angle behind home. The catcher is hidden
 while the lens occupies his position. Just after contact, a higher camera
-follows the flight, narrows on the catch and opens up for the throw.
+follows the flight, tilts up for high pop-ups, narrows on the catch
+and opens up for the throw.
 A soft white glint makes the distant ball easier to see. The game camera
 cuts to foul territory for the final throw to a bag. Try play 9 to see
 the runner and receiver together. **Broadcast** remains the default, with

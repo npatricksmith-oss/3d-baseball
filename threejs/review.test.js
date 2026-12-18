@@ -5,6 +5,8 @@ import { readFileSync } from 'node:fs'
 import { PerspectiveCamera, Vector3 } from 'three'
 import { framing, shotAt } from './camera.js'
 import { playerPose } from './defense.js'
+import { inning } from './inning-fixture.js'
+import { fieldingAt } from './tags.js'
 import { review } from './review.js'
 import { setupStart, swingBat } from './swing.js'
 
@@ -111,41 +113,50 @@ test('the infield overview includes the catcher, the corners and outfielders', (
   }
 })
 
-test('Game view keeps the bat, live ball and receiving bag in the shot', () => {
+function checkGameView(play) {
   const camera = new PerspectiveCamera(39, 1, 0.1, 500)
   camera.up.set(0, 0, 1)
-  for (const play of plays) {
-    const { timing, events } = review(play)
-    const hitter = play.actors.find((a) => a.id === play.batter)
-    assert.equal(shotAt('game', timing.contact, timing, events).mode, 'box')
-    assert.equal(shotAt('game', timing.contact + 0.15, timing, events).mode, 'chase')
-    for (const aspect of [16 / 9, 4 / 3, 390 / 662]) {
-      for (let i = -144; i / 60 < play.duration; i++) {
-        const t = i / 60
-        const shot = shotAt('game', t, timing, events)
-        const { position, target, fov } = framing(play, t, shot, aspect, events)
-        camera.aspect = aspect
-        camera.fov = fov
-        camera.updateProjectionMatrix()
-        camera.position.copy(position)
-        camera.lookAt(target)
-        camera.updateMatrixWorld()
-        const check = (point) => {
-          const v = point.project(camera)
-          assert.ok(
-            Math.max(Math.abs(v.x), Math.abs(v.y)) < 0.96 && Math.abs(v.z) < 1,
-            'play ' + play.index + ' at ' + t + ' in ' + shot.mode,
-          )
-        }
-        check(ballAt(play.ball, t))
-        if (shot.mode === 'box') {
-          const bat = swingBat(play, hitter, t)
-          if (bat) check(new Vector3(0.8636, 0, 0).applyQuaternion(bat.rotation).add(bat.position))
-        }
-        if (shot.mode === 'base') check(events[shot.index].bag.clone())
+  const { timing, events } = review(play)
+  const hitter = play.actors.find((a) => a.id === play.batter)
+  assert.equal(shotAt('game', timing.contact, timing, events).mode, 'box')
+  assert.equal(shotAt('game', timing.contact + 0.15, timing, events).mode, 'chase')
+  for (const aspect of [16 / 9, 4 / 3, 390 / 662]) {
+    for (let i = -144; i <= Math.ceil(play.duration * 60); i++) {
+      const t = Math.min(i / 60, play.duration)
+      const shot = shotAt('game', t, timing, events)
+      const ball = fieldingAt(play, events, t, timing.contact)?.ball ?? ballAt(play.ball, t)
+      const { position, target, fov } = framing(play, t, shot, aspect, events, { ball })
+      camera.aspect = aspect
+      camera.fov = fov
+      camera.updateProjectionMatrix()
+      camera.position.copy(position)
+      camera.lookAt(target)
+      camera.updateMatrixWorld()
+      const check = (point) => {
+        const v = point.project(camera)
+        assert.ok(
+          Math.max(Math.abs(v.x), Math.abs(v.y)) < 0.96 && Math.abs(v.z) < 1,
+          'play ' + play.index + ' at ' + t + ' in ' + shot.mode,
+        )
       }
+      check(ball)
+      if (shot.mode === 'box') {
+        const bat = swingBat(play, hitter, t)
+        if (bat) check(new Vector3(0.8636, 0, 0).applyQuaternion(bat.rotation).add(bat.position))
+      }
+      if (shot.mode === 'base') check(events[shot.index].bag.clone())
     }
   }
+}
+
+test('Game view keeps the bat, live ball and receiving bag in the shot', () => {
+  for (const play of plays) checkGameView(play)
+})
+
+test('seed 1 inning 3 play 92 keeps Murphy’s high pop-up in Game view', () => {
+  const play = inning(1, 3).find((p) => p.index === 92)
+  assert.ok(play.ball.some(([, point]) => point[2] > 45))
+  checkGameView(play)
 })
 
 test('the runner lens stays on the same player through turns and falls back to the batter', () => {

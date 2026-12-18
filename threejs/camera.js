@@ -34,7 +34,8 @@ export function shotAt(view, t, timing, events) {
     return { mode: 'fielder', index: runnerPlay ? index : Math.max(1, index) }
   }
   if (view === 'game') {
-    if (!timing || t < timing.contact + 0.14) return { mode: 'box' }
+    // Cut before a steep drive can clear the top of the low plate shot.
+    if (!timing || t < timing.contact + 0.09) return { mode: 'box' }
     const last = events.at(-1)
     if (last?.bag && events.length > 1) {
       const from = events.at(-2).throwAt
@@ -81,7 +82,10 @@ export function framing(play, t, shot, aspect, events, { base = 27.432, ball } =
     const height = Math.max(0, focus.z)
     const distance = Math.hypot(focus.x, focus.y)
     const zoom = ease(distance, 7, 47)
-    target.copy(focus).setZ(0.78 + height * 0.66)
+    // Aim below ordinary flies to show the field, but ease that gap
+    // toward a 10 m limit so a high pop-up stays below the top edge.
+    const drop = 10 * Math.tanh((0.34 * height) / 10)
+    target.copy(focus).setZ(0.78 + height - drop)
     const offset = new V(-focus.x * 0.27, -24 + 8 * zoom, 15 - 6 * zoom + height * 0.32)
     // Narrow the view as the defender settles under the ball. Ease
     // back out as he releases so a quick relay remains readable.
