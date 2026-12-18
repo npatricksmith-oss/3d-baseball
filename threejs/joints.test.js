@@ -129,6 +129,10 @@ test('seed 3 inning 4 play 117 reaches the runner without stretching the torso',
     }
     assert.ok(ball.distanceTo(pose.arms[pose.gloveArm].hand) < 0.001)
     if (i === 0) {
+      // A long lean needs a planted foot on the runner's side of the belt.
+      const lead = bone(pose.gloveArm ? 'foot_r' : 'foot_l')
+      assert.ok(lead.z < 0.15)
+      assert.ok(lead.sub(bone('pelvis')).setZ(0).dot(ball.clone().sub(pose.pelvis)) > 0)
       const runner = play.actors.find((a) => a.id === tag.runner)
       assert.ok(ball.clone().setZ(0).distanceTo(poseAt(runner.track, t).position) < 0.24)
     }
