@@ -1,20 +1,24 @@
 #!/usr/bin/env bash
-# Add "3D Baseball" to the desktop's app menu (GNOME Activities / app grid).
-# Pin it from there with right-click > Pin to Dash. Right-click also offers a chosen seed
-# and the Rerun viewer.
+# Add "3D Baseball" and "3D Baseball (Three.js)" to the desktop's app menu (GNOME Activities /
+# app grid). Pin either from there with right-click > Pin to Dash. Right-click on "3D Baseball"
+# also offers a chosen seed and the Rerun viewer; the Three.js entry opens the replay viewer in
+# the browser (a new game, a seed, an inning, or a saved game).
 # Disable it with: bin/install_launcher.sh --uninstall
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$(readlink -f "$0")")/.." && pwd -P)"
 APPS="${XDG_DATA_HOME:-$HOME/.local/share}/applications"
 DESKTOP="${APPS}/3d-baseball.desktop"
+THREEJS="${APPS}/3d-baseball-threejs.desktop"
 
 if [[ "${1:-}" == "--uninstall" ]]; then
-  if [[ -f "$DESKTOP" ]]; then
-    mv --backup=numbered "$DESKTOP" "$DESKTOP.disabled"
-  fi
+  for entry in "$DESKTOP" "$THREEJS"; do
+    if [[ -f "$entry" ]]; then
+      mv --backup=numbered "$entry" "$entry.disabled"
+    fi
+    echo "Disabled ${entry}"
+  done
   update-desktop-database "$APPS" 2>/dev/null || true
-  echo "Disabled ${DESKTOP}"
   exit 0
 fi
 
@@ -50,8 +54,22 @@ Exec=/usr/bin/python3 "${ROOT}/bin/launcher.py" --ask
 Name=Open in the Rerun Viewer
 Exec=/usr/bin/python3 "${ROOT}/bin/launcher.py" --rerun
 EOF
-chmod +x "$DESKTOP"
-desktop-file-validate "$DESKTOP" 2>/dev/null || true
+cat >"$THREEJS" <<EOF
+[Desktop Entry]
+Type=Application
+Name=3D Baseball (Three.js)
+GenericName=Baseball Replay Viewer
+Comment=Watch a brand-new game in your browser, or open a saved one
+Exec=/usr/bin/python3 "${ROOT}/bin/threejs_launcher.py"
+Icon=${ROOT}/bin/icon.svg
+Terminal=false
+Categories=Game;SportsGame;
+Keywords=baseball;sim;threejs;browser;
+StartupNotify=true
+EOF
+chmod +x "$DESKTOP" "$THREEJS"
+desktop-file-validate "$DESKTOP" "$THREEJS" 2>/dev/null || true
 update-desktop-database "$APPS" 2>/dev/null || true
 echo "Installed ${DESKTOP}"
-echo "Find \"3D Baseball\" in Activities; right-click it and choose Pin to Dash to keep it handy."
+echo "Installed ${THREEJS}"
+echo "Find \"3D Baseball\" and \"3D Baseball (Three.js)\" in Activities; right-click one and choose Pin to Dash to keep it handy."
