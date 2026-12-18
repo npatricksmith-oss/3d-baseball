@@ -43,29 +43,48 @@ export function delivery(play, actor, t, style, pose, weight, { resetAt, hurry, 
   const opening = ease(t, stretch ? -0.182 : -0.208, -0.017)
   const chest = home + hand * ((coil + load) * (1 - opening) - 0.34 * brace - 0.635 * finish)
   const sink = Math.sin(Math.PI * stride)
+  // Load the front knee on landing. Moving the belt under the throwing
+  // shoulder lets the elbow stay out as the trunk tips toward the glove.
+  const transfer = ease(t, stretch ? -0.286 : -0.356, -0.029) * (1 - ease(t, 0.018, 0.342))
+  const compression =
+    0.119 *
+    ease(t, stretch ? -0.366 : -0.44, stretch ? -0.169 : -0.215) *
+    (1 - ease(t, -0.147, -0.009))
   const pelvis = at(
-    0.035 + 0.101 * lift - 0.08 * rock,
+    0.035 + 0.101 * lift + 0.209 * transfer - 0.08 * rock,
     (stretch ? 0.19 : 0.07) * (1 - balance) -
       0.12 * rock +
       0.91 * drive +
+      0.023 * transfer +
       over +
       0.23 * finish -
       0.68 * recover,
-    0.935 * style.stature + 0.056 * lift - 0.109 * drive - 0.071 * sink + 0.071 * recover,
+    0.935 * style.stature +
+      0.056 * lift -
+      0.109 * drive +
+      0.05 * transfer -
+      0.071 * sink -
+      compression +
+      0.071 * recover,
   )
   // The hips get down the mound first. Save the chest tilt for the
   // front-foot plant and let the head stay over the stride line.
   const neck = point(
     pelvis,
     home,
-    hand * (0.065 * lift + 0.16 * brace - 0.24 * finish + 0.05 * recover),
+    hand * (0.065 * lift + 0.16 * brace - 0.278 * transfer - 0.24 * finish + 0.05 * recover),
     0.054 - 0.057 * lift + 0.124 * drive + 0.239 * brace - over + 0.094 * finish - 0.4 * recover,
     0.52 * style.stature +
       0.013 * drive * (1 - brace) -
+      0.009 * transfer -
       0.092 * brace -
       0.272 * finish +
       0.34 * recover,
   )
+  neck
+    .sub(pelvis)
+    .setLength(0.53 * style.stature)
+    .add(pelvis)
   const breakHands = ease(t, split - 0.23, split)
   // Bring both hands around with the turn into the set. Holding them
   // directly toward home here would pull the back arm through the ribs.
@@ -150,15 +169,25 @@ export function delivery(play, actor, t, style, pose, weight, { resetAt, hurry, 
     const ankle = back
       ? at(
           0.147 + 0.29 * sweep + (rocker ? 0.332 : 0.169) * kick - (0.22 - 0.124 * drop) * landing,
-          0.143 * push + 0.179 * brace + over + 0.36 * sweep + 0.084 * kick - 0.253 * landing,
+          0.143 * push +
+            0.179 * brace +
+            0.061 * transfer +
+            over +
+            0.36 * sweep +
+            0.084 * kick -
+            0.253 * landing,
           sole + (stretch ? 0.714 : rocker ? 0.925 : 0.841) * kick,
         )
       : at(
-          -0.15 + (stretch ? 0.326 : rocker ? 0.415 : 0.378) * lift - 0.126 * rock + 0.173 * sink,
+          -0.15 +
+            0.263 * stride +
+            (stretch ? 0.326 : rocker ? 0.415 : 0.378) * lift -
+            0.126 * rock +
+            0.173 * sink,
           (stretch ? 0.425 : 0.08) * (1 - balance) -
             0.207 * rock +
             (stretch ? 0.256 : rocker ? 0.372 : 0.308) * lift +
-            (stretch ? 1.365 : 1.419) * stride,
+            (stretch ? 1.365 : 1.394) * stride,
           sole +
             (stretch ? 0.263 : rocker ? 0.567 : 0.465) * lift ** 1.48 +
             0.079 * Math.sin(Math.PI * step) * (1 - balance),
@@ -208,13 +237,13 @@ export function delivery(play, actor, t, style, pose, weight, { resetAt, hurry, 
     const target = back
       ? path(t, [
           [split, joined],
-          [stretch ? -0.321 : -0.425, at(0.324, stretch ? 0.12 : 0.086, stretch ? 0.928 : 0.807)],
-          [stretch ? -0.279 : -0.34, at(0.161, stretch ? 0.028 : 0.092, stretch ? 0.804 : 0.737)],
-          [-0.237, at(0.049, stretch ? 0.033 : 0.193, stretch ? 0.825 : 0.868)],
-          [-0.186, at(0.143, stretch ? 0.112 : 0.306, stretch ? 1.02 : 1.046)],
-          [-0.137, at(0.304, stretch ? 0.374 : 0.457, stretch ? 1.375 : 1.428)],
-          [-0.091, at(0.392, 0.756, stretch ? 1.696 : 1.728)],
-          [-0.055, at(0.492, 0.984, stretch ? 1.721 : 1.753)],
+          [stretch ? -0.329 : -0.437, at(0.348, stretch ? 0.12 : 0.096, stretch ? 0.893 : 0.811)],
+          [stretch ? -0.283 : -0.344, at(0.223, stretch ? 0.019 : 0.074, stretch ? 0.762 : 0.706)],
+          [-0.237, at(0.303, stretch ? 0.021 : 0.128, stretch ? 1.097 : 1.168)],
+          [-0.186, at(0.436, stretch ? 0.192 : 0.289, stretch ? 1.477 : 1.512)],
+          [-0.137, at(0.547, stretch ? 0.431 : 0.49, stretch ? 1.659 : 1.697)],
+          [-0.091, at(0.54, 0.756, stretch ? 1.696 : 1.728)],
+          [-0.055, at(0.561, 0.984, stretch ? 1.721 : 1.753)],
           [-0.034, at(0.702, 1.225, stretch ? 1.812 : 1.822)],
           [-0.012, at(0.746, 1.504, 1.891)],
           // Guide the fingers along the departing pitch for the instant
@@ -232,14 +261,16 @@ export function delivery(play, actor, t, style, pose, weight, { resetAt, hurry, 
       : path(t, [
           [split, joined],
           [stretch ? -0.283 : -0.366, at(0.371, stretch ? 0.917 : 1.171, 0.975)],
-          [-0.242, at(0.32, stretch ? 1.163 : 1.416, 1.132)],
-          [-0.166, at(0.088, 1.608, 1.198)],
-          [0, at(-0.19, 1.535, 1.021)],
+          [-0.242, at(0.32, stretch ? 1.163 : 1.416, 1.083)],
+          [-0.166, at(0.088, 1.608, 1.169)],
+          [0, at(-0.19, 1.535, 0.996)],
           [0.125, at(-0.281, 1.351, 0.915)],
           [0.27, at(-0.428, 1.255, rocker ? 0.828 : 0.763)],
           [0.49, at(-0.441, 1.462, 0.826)],
           [0.72, at(-0.36, 1.09, 1.01)],
         ])
+    // Drop the ball with the hips. Keep the glove up as a counterweight.
+    if (back) target.z -= compression
     const shoulder = neck.clone().addScaledVector(across(chest), side * 0.2 * style.build)
     shoulder.z += (back ? 1 : -1) * (0.124 * brace - 0.141 * finish)
     // The shoulder blade follows the reaching arm at full extension.
@@ -278,15 +309,18 @@ export function delivery(play, actor, t, style, pose, weight, { resetAt, hurry, 
     // the arm axis even as the wrist crosses the elbow at release.
     const direction = (out, toward, height) => point(new V(), home, side * out, toward, height)
     if (back) {
+      // Take the elbow back past the ribs first. A forward pole here
+      // winds the upper arm backwards while the hand is below the hip.
       pole.lerp(
         path(t, [
-          [split, direction(0.54, -1.22, -0.52)],
-          [stretch ? -0.312 : -0.362, direction(0.94, -0.82, -0.35)],
-          [-0.243, direction(1.11, 0.32, 0.5)],
-          [-0.19, direction(0.841, 1, 0.544)],
-          [-0.119, direction(1.21, 1.16, -0.29)],
+          [split, direction(0.262, -1.22, -0.52)],
+          [stretch ? -0.31 : -0.397, direction(-0.245, -1.12, 0.081)],
+          [-0.283, direction(-0.915, -1.02, 0.166)],
+          [-0.222, direction(-1.24, -1.098, -0.634)],
+          [-0.164, direction(-0.19, -0.04, -1.316)],
+          [-0.116, direction(0.92, 1.09, -0.7)],
           [-0.052, direction(1.046, 1.11, -0.17)],
-          [-0.018, direction(0.26, 1.46, -0.035)],
+          [-0.018, direction(1.023, 1.046, -0.229)],
           [0.034, direction(0.37, 0.665, -0.822)],
           [0.147, direction(0.61, -0.376, -1.16)],
         ]),
@@ -295,7 +329,7 @@ export function delivery(play, actor, t, style, pose, weight, { resetAt, hurry, 
     } else {
       const lead = direction(0.393, 1.27, -0.288)
       pole.lerp(lead, ease(t, split - 0.12, split + 0.083))
-      pole.lerp(direction(0.94, 0.976, 0.184), ease(t, split + 0.081, -0.151))
+      pole.lerp(direction(0.94, 0.976, 0.255), ease(t, split + 0.081, -0.151))
       pole.lerp(direction(0.82, -1.09, -0.386), ease(t, -0.185, 0.113))
       pole.lerp(direction(0.9, -1.09, -0.95), ease(t, 0.332, 0.643))
     }

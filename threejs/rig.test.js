@@ -4,7 +4,7 @@ import test from 'node:test'
 import { Group, Vector3 } from 'three'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { playerPose } from './defense.js'
-import { fitToBase } from './motion.js'
+import { across, fitToBase } from './motion.js'
 import { ballAt } from './tracks.js'
 import { review } from './review.js'
 import { playerRig } from './rig.js'
@@ -424,8 +424,21 @@ test('the hips lead the pitch and the throwing elbow opens only after layback', 
       const elbow = bone('lowerarm')
       const upper = elbow.clone().sub(bone('upperarm'))
       const lower = bone('hand').sub(elbow)
-      return { p, arm, elbow, bend: (upper.angleTo(lower) * 180) / Math.PI }
+      const down = p.pelvis.clone().sub(p.neck)
+      const leg = p.legs[lead]
+      const thigh = leg.knee.clone().sub(leg.hip)
+      const shin = leg.ankle.clone().sub(leg.knee)
+      return {
+        p,
+        arm,
+        elbow,
+        bend: (upper.angleTo(lower) * 180) / Math.PI,
+        out: actor.throwingSide * upper.dot(across(p.chest)),
+        elevation: (upper.angleTo(down) * 180) / Math.PI,
+        frontKnee: (thigh.angleTo(shin) * 180) / Math.PI,
+      }
     }
+    const drop = sample(-0.28)
     const stride = sample(-0.15)
     const laidBack = sample(-0.075)
     const through = sample(0)
@@ -433,6 +446,15 @@ test('the hips lead the pitch and the throwing elbow opens only after layback', 
     const twist = (p) => actor.throwingSide * (p.chest - p.hips)
     assert.ok(twist(stride.p) > 0.72 && twist(stride.p) < 1.08)
     assert.ok(twist(through.p) < 0.2)
+    // While the hand drops, lead back with the elbow instead of
+    // rotating the shoulder backwards and pointing the elbow at home.
+    assert.ok(drop.out > 0.18)
+    assert.ok(drop.arm.wrist.z < drop.elbow.z - 0.12)
+    assert.ok(stride.frontKnee > 32 && stride.frontKnee < 60)
+    assert.ok(through.frontKnee > 15 && through.frontKnee < stride.frontKnee - 4)
+    assert.ok(laidBack.out > 0.19)
+    assert.ok(laidBack.elevation > 80 && laidBack.elevation < 109)
+    assert.ok(through.elevation < 132)
     assert.ok(laidBack.bend > 80 && laidBack.bend < 112)
     assert.ok(laidBack.arm.hand.y > laidBack.elbow.y + 0.25)
     assert.ok(laidBack.arm.hand.z > laidBack.elbow.z + 0.15)
