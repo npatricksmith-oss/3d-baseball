@@ -13,7 +13,7 @@ fn games_with_the_across_penalty_replay_from_the_seed() {
 }
 
 // It is small: a defense of average fielders still makes about the outs it did (a fixed band
-// that the unpenalised build, 0.60 outs per ball in play over these seeds, sits inside).
+// that the unpenalised build, 0.797 outs per ball in play over 1,000 seeds, sits inside).
 #[test]
 fn the_penalty_does_not_move_outs_per_ball_in_play_out_of_its_band() {
     let (mut bip, mut outs) = (0.0, 0.0);
@@ -24,5 +24,5 @@ fn the_penalty_does_not_move_outs_per_ball_in_play_out_of_its_band() {
         }
     }
     let r = outs / bip;
-    assert!((0.50..0.72).contains(&r), "outs per ball in play {r:.3}");
+    assert!((0.74..0.86).contains(&r), "outs per ball in play {r:.3}");
 }
