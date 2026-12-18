@@ -38,6 +38,24 @@ export function studShift(angle) {
   return (angle < 0 ? -0.056 : 0.13) * (1 - Math.cos(angle)) + 0.092 * Math.sin(angle)
 }
 
+function limitFlex(leg, shin, tilt) {
+  const flex = tilt - leg.heel
+  if (flex > 0.715) {
+    shin.applyAxisAngle(across(leg.toe), Math.min(0.055, flex - 0.715))
+    leg.knee.copy(leg.ankle).add(shin)
+  }
+}
+
+// The bag contact was measured on the solved cleat. Keep its pitch
+// and bank fixed so a second roll cannot move the supporting stud.
+export function liftLeg(leg, rise) {
+  const { hip, ankle, toe, length, opening } = leg
+  ankle.z += rise
+  leg.knee = kneeAt(hip, ankle, toe, length, opening)
+  const shin = leg.knee.clone().sub(ankle)
+  limitFlex(leg, shin, Math.atan2(shin.dot(forward(toe)), shin.z))
+}
+
 export function solveLeg(leg, ground = 0) {
   const { hip, ankle, toe, length, opening } = leg
   const ahead = forward(toe)
@@ -56,11 +74,7 @@ export function solveLeg(leg, ground = 0) {
     // this, rock the cleat about the studs, then refit the knee.
     const angle = clamp(initial, tilt - (0.46 + 0.31 * roll), tilt + 0.995)
     if (Math.abs(angle - leg.heel) < 1e-6 || i === 4) {
-      const flex = tilt - leg.heel
-      if (flex > 0.715) {
-        shin.applyAxisAngle(across(toe), Math.min(0.055, flex - 0.715))
-        leg.knee.copy(ankle).add(shin)
-      }
+      limitFlex(leg, shin, tilt)
       break
     }
     leg.heel = angle

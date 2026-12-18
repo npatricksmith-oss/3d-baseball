@@ -1,4 +1,5 @@
-import { solveLeg } from './legs.js'
+import { cleatRise } from './cleat.js'
+import { liftLeg, solveLeg } from './legs.js'
 import { across, ease, forward, lerp, turn } from './axes.js'
 export { across, angle, clamp, ease, forward, lerp, turn } from './axes.js'
 
@@ -114,11 +115,38 @@ export function bagDistance({ x, y }, base) {
   return Math.min(Math.hypot(Math.abs(x) - d, y - d), Math.hypot(x, y - 2 * d))
 }
 
+// Offset from the nearest raised bag in either batter's local space.
+export function bagOffset(position, base) {
+  const d = base / Math.SQRT2
+  const { x, y } = position
+  return y > 1.5 * d
+    ? position.clone().set(x, y - 2 * d, 0)
+    : position.clone().set(x - Math.sign(x) * d, y - d, 0)
+}
+
 // The recorded roots are on the playing plane. A cleat landing on one
 // of the three raised, 45-degree bags needs another 9 cm of clearance.
 // The two corner bases are symmetric, including in reflected batter space.
 export function fitToBase(leg, base) {
   const { hip, ankle, knee, toe } = leg
+  if (leg.runner) {
+    if (ankle.z > 0.34 || bagDistance(ankle, base) > 0.58) return
+    const rise = cleatRise(leg, bagOffset(ankle, base))
+    if (rise > 1e-7) {
+      // Bending the knee can roll the shoe. Correct the remaining gap
+      // at that angle, or keep the original pitch if it rolled off.
+      solveLeg(leg, rise)
+      const residual = cleatRise(leg, bagOffset(ankle, base))
+      if (Math.abs(residual) > 1e-7) {
+        if (rise + residual > 0) liftLeg(leg, residual)
+        else {
+          solveLeg(leg)
+          liftLeg(leg, rise)
+        }
+      }
+    }
+    return
+  }
   const print = leg.print ?? ankle
   if (print.z >= 0.23) return
   const { x, y } = print.clone().addScaledVector(forward(toe), 0.048)
