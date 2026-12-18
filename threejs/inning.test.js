@@ -253,16 +253,30 @@ test('a body hit on a swing ends at the batter even with a receive marker', () =
   assert.deepEqual(cues.slice(-2).map((c) => c.name), ['Swing', 'Hit batter'])
 })
 
-test('scoreboard follows exported snapshots across pitches, even on a body-hit steal', () => {
+test('body contact ends the visible play even with recorded catches, a throw and a tag', () => {
+  const play = inning(219)[16]
+  assert.equal(play.pitch.call, 'SwingingStrike')
+  play.pitch.hitBatter = true
+  const { ballEnd, fieldEnd, events, cues, timing } = review(play)
+  assert.equal(play.catches.length, 2)
+  assert.ok(play.catches[0].throwAt < play.catches[1].at)
+  assert.equal(play.catches[1].tags[0].runner, play.pitch.before.bases[0])
+  assert.ok(ballEnd > 0 && ballEnd <= play.catches[0].at)
+  assert.equal(fieldEnd, ballEnd)
+  assert.deepEqual(events, [])
+  assert.equal(exchangeAt(play, events, 0.618), null)
+  assert.deepEqual(cues.slice(-2).map((c) => c.name), ['Swing', 'Hit batter'])
+  assert.equal(shotAt('broadcast', play.duration, timing, events).mode, 'duel')
+})
+
+test('scoreboard keeps recorded snapshots but flags a dead-ball conflict instead of crediting a steal', () => {
   for (const [seed, index, result] of [[219, 16, 'Caught stealing'], [206, 10, 'Stolen base']]) {
     const plays = inning(seed)
     const play = plays[index]
     assert.ok(play.summary.endsWith(result))
     play.pitch.hitBatter = true
-    const { events, ballEnd } = review(play)
-    assert.equal(events.length, 2)
-    assert.equal(events[0].throwAt, play.catches[0].throwAt)
-    assert.ok(ballEnd >= events[1].at)
+    assert.ok(play.catches[0].throwAt)
+    assert.deepEqual(review(play).events, [])
 
     const children = [{}, {}, {}, {}]
     const show = scoreboard(plays, { children })
@@ -274,7 +288,11 @@ test('scoreboard follows exported snapshots across pitches, even on a body-hit s
         show(i, done)
         assert.equal(children[0].textContent, `${top ? '▲' : '▼'} ${inning}    Away ${score[0]}    Home ${score[1]}`)
         assert.equal(children[1].textContent, `${balls}–${strikes}   ·   ${outs} out   ·   ${occupied.join(', ') || 'Bases empty'}`)
-        assert.equal(children[3].textContent, 'Last  ·  ' + (done ? current.summary : plays[i - 1]?.summary ?? '—'))
+        const last = done ? current : plays[i - 1]
+        if (last === play) {
+          assert.match(children[3].textContent, /Strikeout .*Dead ball.*conflicts/)
+          assert.doesNotMatch(children[3].textContent, /Stolen base|Caught stealing/)
+        } else assert.equal(children[3].textContent, 'Last  ·  ' + (last?.summary ?? '—'))
       }
     }
   }

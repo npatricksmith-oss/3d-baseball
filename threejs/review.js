@@ -12,11 +12,14 @@ export function review(play) {
   ]
   const first = play.catches?.[0]
   let ballEnd = first?.receive && events.length ? events[0].at : Infinity
-  if (!events.length && (pitch?.hitBatter || pitch?.call === 'HitByPitch')) {
+  if (pitch?.hitBatter || pitch?.call === 'HitByPitch') {
     // The free-flight track continues behind the plate. End the visible
     // pitch at the batter's depth, with no invented deflection or catch.
     const depth = play.actors.find((a) => a.id === play.batter).track[0][1][1]
     ballEnd = (play.ball.find(([, p]) => p[1] <= depth) ?? play.ball.at(-1))[0]
+    // A steal track can replace the last pitch samples at plate crossing.
+    // Never wait for the catcher's throw to cross the batter's depth.
+    if (first?.throwAt != null) ballEnd = Math.min(ballEnd, first.at)
     cues.push({ t: ballEnd, name: pitch.call === 'HitByPitch' ? 'Hit by pitch' : 'Hit batter' })
   } else if (pitch?.call === 'Foul') {
     ballEnd = first?.at ?? play.ball.at(-1)[0]

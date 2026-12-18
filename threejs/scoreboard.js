@@ -1,3 +1,15 @@
+// Show the game's counts and bases verbatim, including across a half change.
+// Flag a contradictory runner result without announcing it as a valid steal.
+function caption(play) {
+  if (!play) return '—'
+  const { hitBatter, call } = play.pitch
+  if ((!hitBatter && call !== 'HitByPitch') || play.catches?.[0]?.throwAt == null)
+    return play.summary
+  // Older exports appended the steal to the pitch caption.
+  const pitch = play.summary.replace(/ · (Stolen base|Caught stealing)$/, '')
+  return pitch + ' · Dead ball · Recorded runner result conflicts with call'
+}
+
 export function scoreboard(plays, board = document.getElementById('scoreboard')) {
   board.hidden = false
   const [score, count, matchup, result] = board.children
@@ -13,6 +25,6 @@ export function scoreboard(plays, board = document.getElementById('scoreboard'))
     const occupied = bases.map((id, j) => id == null ? '' : ['1st', '2nd', '3rd'][j]).filter(Boolean)
     count.textContent = `${balls}–${strikes}   ·   ${outs} out   ·   ${occupied.join(', ') || 'Bases empty'}`
     matchup.textContent = batter + ' vs ' + pitcher
-    result.textContent = 'Last  ·  ' + (plays[done ? i : i - 1]?.summary ?? '—')
+    result.textContent = 'Last  ·  ' + caption(plays[done ? i : i - 1])
   }
 }

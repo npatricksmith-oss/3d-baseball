@@ -79,10 +79,10 @@ the ball rolls across the line.
 
 The game supplies the bat and ball tracks. The viewer adds a catch cue
 only when an ordinary pitch reaches glove depth. A pitch that hits the
-batter disappears at his depth or the last incoming sample unless the
-game records a throw on a steal. The replay shows that throw and the
-scoreboard uses the game’s result on every pitch. A steal or caught
-stealing on a pitch that hits the batter is a known simulation bug
+batter disappears at his depth or the last incoming sample. The replay
+skips any recorded steal on that dead ball. The scoreboard keeps the
+game’s count, outs and bases so they match the next pitch. It flags the
+conflict instead of announcing a steal. The underlying rules issue is
 tracked in [observations.md](../observations.md).
 Pitches that stop in the dirt short of the catcher stay there.
 To check the export against the game log, run
