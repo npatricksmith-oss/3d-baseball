@@ -555,6 +555,29 @@ class Installer(unittest.TestCase):
 
 
 class Running(unittest.TestCase):
+    @unittest.skipUnless((app.THREE / "node_modules/.bin/vite").is_file(), "needs npm ci in threejs/")
+    def test_player_assets_survive_build_save_and_reopen(self):
+        with tempfile.TemporaryDirectory() as folder, patch.multiple(
+                app, STATE=Path(folder), SAVED=Path(folder) / "saves"):
+            session = app.Session(open_browser=False)
+            self.addCleanup(session.stop)
+            session.start_work()
+            session.meta = {"seed": "42", "mode": "reel"}
+            with session.workspace.output("replay.json") as replay:
+                fake_export(["--stdout", "42"], output=replay)
+            session.build()
+            session.serve(session.viewer)
+            session.save("players")
+            reopened = app.Session(open_browser=False)
+            self.addCleanup(reopened.stop)
+            with patch.object(reopened, "build", side_effect=AssertionError("unexpected rebuild")):
+                reopened.open_saved(app.list_saved()[0])
+            for url in (session.url, reopened.url):
+                self.assertEqual(json.load(urllib.request.urlopen(url + "replay.json"))["seed"], "42")
+                for asset in (app.THREE / "public/models").iterdir():
+                    with urllib.request.urlopen(url + "models/" + asset.name) as response:
+                        self.assertEqual(response.read(), asset.read_bytes())
+
     def test_overlapping_launches_serve_and_save_their_own_exports(self):
         with tempfile.TemporaryDirectory() as folder, patch.multiple(
                 app, STATE=Path(folder), THREE=Path(folder), SAVED=Path(folder) / "saves"):
@@ -779,6 +802,9 @@ class Running(unittest.TestCase):
                 (modules / name).parent.mkdir(parents=True)
                 (modules / name).touch()
             (modules / "three/package.json").write_text('{"type":"module"}')
+            loader = modules / "three/examples/jsm/loaders/GLTFLoader.js"
+            loader.parent.mkdir(parents=True)
+            loader.write_text("export class GLTFLoader {}")
             addon = Path("three/examples/jsm/utils/BufferGeometryUtils.js")
             vite = Path("vite/index.js")
             if empty_vite:

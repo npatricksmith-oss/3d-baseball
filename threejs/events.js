@@ -55,6 +55,7 @@ function recordedEvents(play, defenders) {
     event.caughtInAir = c.caughtInAir
     // The remaining free-flight knots go past the glove on a taken pitch.
     if (c.receive) {
+      event.receive = true
       event.terminal = true
       return event
     }

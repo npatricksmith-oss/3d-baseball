@@ -1,0 +1,131 @@
+import { Euler, Matrix4, Vector3 as V } from 'three'
+import { basis, clamp } from './axes.js'
+
+const minBend = Math.PI / 18
+const maxBend = (146 * Math.PI) / 180
+
+// In forearm coordinates X points to the wrist, Y back to the shoulder
+// and Z along the elbow hinge. The hand is a rigid offset from the cuff.
+// Solve for the contact point (ball, web, or palm) without treating the
+// last 8–13 cm as extra forearm length.
+export function solveArm(arm, cap, side, stature, glove) {
+  const { hand, ballGrip = 0, open = 0.35 } = arm
+  const { roll = 0, hinge = 0, deviation = 0 } = glove ?? arm
+  const palm = new Matrix4().makeRotationFromEuler(
+    new Euler(-side * roll, -side * hinge, deviation, 'XYZ'),
+  )
+  const offset = glove
+    ? new V(0.068, 0, -side * 0.076)
+    : new V(
+        0.088 + 0.02303 * ballGrip,
+        0.01489 * ballGrip,
+        -side * (0.06089 * ballGrip + 0.038 * (1 - open) * (1 - ballGrip)),
+      )
+  offset.applyMatrix4(palm)
+  const axis = hand.clone().sub(cap)
+  const distance = axis.length()
+  if (distance < 1e-6) axis.set(side, 0, 0)
+  axis.normalize()
+  const upper = 0.315 * stature
+  const lower = 0.272 * stature
+  const nearStraight = Math.hypot(
+    lower + offset.x + upper * Math.cos(minBend),
+    offset.y - upper * Math.sin(minBend),
+    offset.z,
+  )
+  // Ease into full extension. The shoulder blade follows the last part
+  // of the reach, including on the longest throws to first.
+  const excess = distance - nearStraight
+  const add = Math.min(0.068, (excess + Math.hypot(excess, 0.031)) * 0.445)
+  const humerus = upper + 0.55 * add
+  const forearm = lower + 0.45 * add
+  const reach = offset.clone()
+  reach.x += forearm
+  // Cosine rule in the bend plane. The glove moves the effective
+  // reach off-axis, so remove its in-plane angle after solving.
+  const cosine =
+    (distance * distance - humerus * humerus - reach.lengthSq()) /
+    (2 * humerus * Math.hypot(reach.x, reach.y))
+  const bend = clamp(
+    Math.acos(clamp(cosine, -1, 1)) - Math.atan2(reach.y, reach.x),
+    minBend,
+    maxBend,
+  )
+  const upperAxis = new V(Math.cos(bend), -Math.sin(bend), 0)
+  reach.addScaledVector(upperAxis, humerus)
+  // Orient the hinge using the authored elbow pole. Save the guide
+  // separately so fitting the same pose twice is repeatable.
+  arm.guide ??= arm.elbow
+  const pole = arm.guide.clone().sub(arm.shoulder.clone().lerp(hand, 0.5))
+  if (glove?.turn) pole.applyAxisAngle(axis, side * glove.turn)
+  const bisector = new V(-Math.sin(bend / 2), -Math.cos(bend / 2), 0)
+  const frame = basis(axis, pole).multiply(basis(reach, bisector).transpose())
+  cap.addScaledVector(axis, distance - reach.length())
+  arm.elbow = cap.clone().addScaledVector(upperAxis.applyMatrix4(frame), humerus)
+  arm.wrist = hand.clone().sub(offset.applyMatrix4(frame))
+  arm.palm = frame.multiply(palm)
+  if (glove) {
+    // Web opens toward local -X, fingers point up local Z.
+    glove.frame = arm.palm
+      .clone()
+      .multiply(new Matrix4().makeBasis(new V(0, 0, side), new V(0, -side, 0), new V(1, 0, 0)))
+  }
+}
+
+// Find the least strained way to turn the web toward the incoming ball.
+// The search runs once per catch, never frame to frame. Apply the same
+// three angles through the approach even when seeking backwards.
+const catches = new WeakMap()
+export function catchGrip(event, atCatch, stature) {
+  if (catches.has(event)) return catches.get(event)
+  const p = atCatch()
+  const side = p.gloveArm ? 1 : -1
+  const arm = p.arms[p.gloveArm]
+  const cap = shoulderCap(p, arm)
+  const incoming = event.incoming.clone().normalize()
+  const up = event.height < 1.03 || incoming.z > 0.58 ? -1 : 1
+  const out = p.arms[1].shoulder.clone().sub(p.arms[0].shoulder).normalize().multiplyScalar(side)
+  let best
+  let score = Infinity
+  function tryGrip(roll, hinge, turn) {
+    const candidate = {
+      roll: clamp(roll, -1.59, 1.59),
+      hinge: clamp(hinge, -1.13, 1.14),
+      turn: clamp(turn, -1.29, 1.29),
+    }
+    const test = { ...arm }
+    const shoulder = cap.clone()
+    solveArm(test, shoulder, side, stature, candidate)
+    const face = new V(-1, 0, 0).applyMatrix4(candidate.frame)
+    const fingers = new V(0, 0, 1).applyMatrix4(candidate.frame)
+    const space = test.elbow.clone().sub(cap).dot(out)
+    const loss =
+      1 -
+      face.dot(incoming) +
+      0.105 * (1 - up * fingers.z) +
+      0.017 * candidate.turn ** 2 +
+      0.012 * candidate.roll ** 2 +
+      0.018 * candidate.hinge ** 2 +
+      6 * Math.max(0, -0.05 - space) ** 2 +
+      32 * cap.distanceToSquared(shoulder)
+    if (loss < score) {
+      best = { roll: candidate.roll, hinge: candidate.hinge, turn: candidate.turn }
+      score = loss
+    }
+  }
+  for (let i = -3; i <= 3; i++)
+    for (let j = -2; j <= 2; j++)
+      for (let k = -2; k <= 2; k++) tryGrip(i * 0.53, j * 0.57, k * 0.645)
+  for (const step of [0.286, 0.13, 0.063]) {
+    const { roll, hinge, turn } = best
+    for (let i = -1; i <= 1; i++)
+      for (let j = -1; j <= 1; j++)
+        for (let k = -1; k <= 1; k++) tryGrip(roll + i * step, hinge + j * step, turn + k * step)
+  }
+  catches.set(event, best)
+  return best
+}
+
+export function shoulderCap(p, arm) {
+  return arm.shoulder.clone().lerp(p.neck, 0.055).add(p.pelvis.clone().sub(p.neck).setLength(0.045))
+}
