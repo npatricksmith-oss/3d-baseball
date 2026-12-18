@@ -328,6 +328,7 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
     heading +
     1.145 * extend +
     0.19 * beat +
+    (!actor.fielding ? run.bank * 0.42 * (1 - shuffle) : 0) +
     throwingSide * (throwMove - 0.62 * toss) * (1.054 - 1.807 * ease(release, -0.121, 0.098))
   // Get the throwing shoulder to the side of a ground ball, leaving
   // room to bring the glove up under the eyes during the exchange.
@@ -496,6 +497,7 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
   const glance = Math.sin(bearing) * (0.73 + 0.27 * Math.cos(bearing)) * ease(distance, 1.2, 4.4)
   const head =
     heading +
+    (!actor.fielding ? run.bank * 0.9 * (1 - shuffle) : 0) +
     glance * (1 - faceThrow) * (1 - faceBall) * (actor.fielding ? 1.02 : 0.43 + 0.57 * shuffle)
   // Settle on the incoming height before the catch. The next recorded
   // ball sample can be over a metre higher as it switches to the holder.

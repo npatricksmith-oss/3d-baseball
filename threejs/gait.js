@@ -10,6 +10,7 @@ import {
   lerp,
   point,
   stepTurn,
+  turn,
 } from './motion.js'
 import { soleHeight, studShift } from './legs.js'
 import { poseAt } from './tracks.js'
@@ -26,9 +27,12 @@ function speedAt(track, t) {
 }
 
 // Fit a support interval over each bag the runner actually crosses.
+// When rounding a base (turning past it), choose the inside foot so the
+// runner plants his inside cleat on the bag and drives into the next line.
 // Spread the time correction over several strides without moving the root.
-function timeBagSteps(track, steps, base) {
+function timeBagSteps(track, steps, base, mirror, rightFirst) {
   const d = base / Math.SQRT2
+  let locked = 1
   for (const [x, y] of [
     [d, d],
     [0, 2 * d],
@@ -51,14 +55,35 @@ function timeBagSteps(track, steps, base) {
       const speed = Math.max(speedAt(track, at), speedAt(track, at - 0.1))
       if (speed < 1.8) continue
       const plant = at - 0.36 / speed
-      const k = steps.reduce(
-        (best, t, j) => (Math.abs(plant - t) < Math.abs(plant - steps[best]) ? j : best),
-        0,
-      )
+      // Detect whether the runner is rounding this base (curved turn through the bag).
+      const before = course(track, at - 0.45, 0.486)?.heading
+      const after = course(track, at + 0.45, 0.486)?.heading
+      const turnDelta =
+        before != null && after != null && speedAt(track, at + 0.25) > 1.5
+          ? turn(before, after, 1) - before
+          : 0
+      let wantParity = null
+      if (Math.abs(turnDelta) > 0.25) {
+        const insideSide = Math.sign(turnDelta) * mirror
+        wantParity = Number(rightFirst ? insideSide < 0 : insideSide > 0)
+      }
+      let k = -1
+      let bestDist = Infinity
+      for (let j = 0; j < steps.length; j++) {
+        if (wantParity !== null && j % 2 !== wantParity) continue
+        const dist = Math.abs(plant - steps[j])
+        if (dist < bestDist) {
+          bestDist = dist
+          k = j
+        }
+      }
       if (k < 5) continue
       const shift = plant - steps[k]
-      for (let j = Math.max(2, k - 6); j < steps.length; j++)
-        steps[j] += shift * ease(j, Math.max(1, k - 7), k)
+      const fromIdx = Math.max(2, locked + 1, k - (wantParity !== null ? 9 : 6))
+      const startEase = Math.max(1, fromIdx - 1)
+      for (let j = fromIdx; j < steps.length; j++)
+        steps[j] += shift * ease(j, startEase, k)
+      locked = k
       break
     }
   }
@@ -70,9 +95,15 @@ function turnRate(track, t, cover) {
   return ease(Math.abs(delta), 0.32, 1.3)
 }
 
-function schedule(track, first, base, leadUntil) {
+function schedule(track, first, base, leadUntil, mirror = 1, rightFirst = false) {
   const cached = schedules.get(track)
-  if (cached?.first === first && cached.base === base && cached.leadUntil === leadUntil)
+  if (
+    cached?.first === first &&
+    cached.base === base &&
+    cached.leadUntil === leadUntil &&
+    cached.mirror === mirror &&
+    cached.rightFirst === rightFirst
+  )
     return cached.steps
   const steps = [first]
   // Two quick steps out of the box. Then lengthen the stride as the runner
@@ -93,8 +124,8 @@ function schedule(track, first, base, leadUntil) {
       lerp(0.317, 0.213, Math.max(ease(speed, 0.6, 7.9), pivot)) + walk * (0.21 - 0.048 * speed)
     steps.push(t + lerp(Math.PI / 18, beat, ease(t - first, 0, 0.63)))
   }
-  if (base) timeBagSteps(track, steps, base)
-  schedules.set(track, { first, steps, base, leadUntil })
+  if (base) timeBagSteps(track, steps, base, mirror, rightFirst)
+  schedules.set(track, { first, steps, base, leadUntil, mirror, rightFirst })
   return steps
 }
 
@@ -130,9 +161,11 @@ export function gait(
   }
   const root = center(t)
   const heading = direction(t)
-  const bend = Math.sin(direction(t + 0.28) - direction(t - 0.28)) * sprint
-  const bank = clamp(bend * 0.39, -0.17, 0.17)
-  const steps = schedule(track, first, base, leadUntil)
+  // Physical bank lean into a curve scales with centripetal acceleration v * omega / g.
+  const omega = (turn(direction(t - 0.24), direction(t + 0.24), 1) - direction(t - 0.24)) / 0.48
+  const bankAngle = Math.atan2(speed * omega, 9.81) * ease(speed, 1.4, 3.8)
+  const bank = clamp(0.44 * Math.sin(bankAngle), -0.24, 0.24)
+  const steps = schedule(track, first, base, leadUntil, mirror, rightFirst)
   let index = steps.findLastIndex((at) => at <= t)
   index = Math.max(0, Math.min(index, steps.length - 3))
   const beat = steps[index + 1] - steps[index]
@@ -212,10 +245,20 @@ export function gait(
       ? 1 - Math.max(pivot, turnRate(track, mid, cover), turnRate(track, end, cover))
       : 1 - pivot
     const line = slow * straighten * ease(settling, 0.4, 0.97)
+    // On a banked curve, shift off-bag footprints slightly toward the outside
+    // so the whole body leans from the cleat into the turn rather than hinging at the waist.
+    const omegaAt =
+      (turn(direction(mid - 0.24), direction(mid + 0.24), 1) - direction(mid - 0.24)) / 0.48
+    const bankAt = clamp(
+      0.44 * Math.sin(Math.atan2(settling * omegaAt, 9.81) * ease(settling, 1.4, 3.8)),
+      -0.24,
+      0.24,
+    )
+    const curveShift = -0.12 * bankAt * clearOfBag * (1 - pivot) * (1 - lead)
     const ankle = point(
       center(mid),
       facing,
-      side * lerp(width, 0.111, line),
+      side * lerp(width, 0.111, line) + curveShift,
       side * 0.063 * (1 - ease(settling, 1.1, 2.64)) * (1 - pivot) * (1 - line),
       0.092,
     )
@@ -290,7 +333,11 @@ export function gait(
     const unfold = u - 0.038 * lift
     const braking = (1 - ease(to.speed, 0.24, 2.43)) * ease(from.speed, 2.94, 5.61)
     const frontDrive =
-      Math.sin(Math.PI * clamp((u - 0.38) / 0.58, 0, 1)) ** 2 * sprint * (1 - braking) * (1 - shuffle)
+      Math.sin(Math.PI * clamp((u - 0.38) / 0.58, 0, 1)) ** 2 *
+      sprint *
+      (1 - braking) *
+      (1 - ease(-drive, 0.35, 0.85)) *
+      (1 - shuffle)
     const flight = point(
       root,
       heading,
