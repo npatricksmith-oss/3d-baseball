@@ -1,16 +1,41 @@
 # Gameplay study
 
-These notes refer to elapsed time in each recording. I reviewed decoded
-sequences, including closely spaced frames around the plant, swing, catch
-and throw. The links to YouTube identify the original uploads. I used the
-Internet Archive copies for playback. The viewer contains original Three.js
-geometry and poses. No footage, models, player likenesses or animation data
-from these games are bundled.
+Times below are elapsed times in each recording. The rebuild used
+sampled gameplay frames to study movement and camera placement. The
+viewer uses a [CC0 human model](./ASSETS.md) with original poses. No footage,
+models, player likenesses or animation data from these games are bundled.
 
-**Access limit.** The [requested YouTube video](https://www.youtube.com/watch?v=W91jlBOD2-0)
-returned HTTP 403 here and the shared browser could not start. I did not
-see gameplay from that link. The observations below are from three other
-recordings.
+## MLB The Show 26 · Boston at New York
+
+The [requested PS5 gameplay video](https://www.youtube.com/watch?v=W91jlBOD2-0)
+was accessible for this pass. I sampled two sections, 00:20–02:30 and
+08:00–11:00. These are observations from decoded frames.
+
+| Video time | On screen | In the Three.js viewer |
+| --- | --- | --- |
+| [00:29–00:58](https://www.youtube.com/watch?v=W91jlBOD2-0&t=29s) | Fielders jog out with elbows bent and the mitt hanging low. The close view of No. 54 shows a dark brim shadow, broader shoulders than waist, short sleeves over elbow layers and fabric gathered above the belt. | Opposing arm drive, shaped faces and caps, tapered sleeves, jersey folds and a flatter treatment of the back numbers. |
+| [01:02–01:13](https://www.youtube.com/watch?v=W91jlBOD2-0&t=62s) | The grey hitter keeps his hands by his face. His knee tucks before the turn. A low angle behind home gives way to a high view moving across the infield toward two converging defenders. | Game view cuts up from behind home after contact and follows the ball into the field. |
+| [01:46–01:54](https://www.youtube.com/watch?v=W91jlBOD2-0&t=106s) | High hands, much flatter barrel and a bouncing front heel from the other box. | A heel tap pivots around the toe while the barrel rolls above the hands. |
+| [02:11–02:19](https://www.youtube.com/watch?v=W91jlBOD2-0&t=131s) | Lower hands, more upright barrel, knee to belt height. A high angle down the line keeps the catcher and runner in view before panning to right. | Different starting grip heights, knee lifts and follow-through into the first steps. |
+| [08:27–08:33](https://www.youtube.com/watch?v=W91jlBOD2-0&t=507s) | After a sharp pivot the shot down first shows the defender with glove up as the runner comes into frame. | The last feed opens wide and closes on the bag and approaching runner. |
+| [10:28–10:34](https://www.youtube.com/watch?v=W91jlBOD2-0&t=628s) | High socks and a bright elbow band. The barrel rocks much farther than the hands before the knee lifts, the front leg firms and the rear heel turns up. | The setup rotates around the grip, with sleeve and sock differences retained into the run. |
+
+## Frame comparisons
+
+I compared successive frames at quarter speed, matching release, catch or
+foot contact. On the Show 26 walk away from first at 08:33–08:34.6 the
+rear heel lifts as the other knee bends. In the Show 20 play at
+13:15.8–13:16.9 the runner carries the next knee through the bag. These
+informed the heel roll on the walk and forefoot push on the run. The
+pitch and throw comparisons below also informed the split, elbow lead,
+glove tuck and recovery step. The comparison frames stay outside the repo.
+
+## Earlier gameplay notes
+
+The following tables retain the earlier study. During this pass I
+also sampled the windup and outfield return from the archived Show 18
+recording, the Show 20 double play directly from YouTube, and the Show 22
+set delivery from the archive after the direct Oakland download failed.
 
 ## MLB The Show 18 · Legends Team Gameplay
 
@@ -31,7 +56,7 @@ recordings.
 | --- | --- | --- |
 | [6:11.9–6:13.8](https://www.youtube.com/watch?v=R85bNjYOPYw&t=371s) | No. 20 starts compact, strides, braces on the front leg and raises the rear heel. Both hands go over the shoulder. He watches with his chest open before dropping his weight forward to go. | The upper body stays turned after the hips start to open. The first strides are lower than the run down the line. |
 | [11:07–11:14](https://www.youtube.com/watch?v=R85bNjYOPYw&t=667s) | The pitcher in orange has a longer face, dark eyebrows and hair around the chin under the cap shadow. The stockier red hitter looks down, then up toward the mound. One sleeve stands out and his red socks show. | Separate jaw and build profiles, facial hair, sleeve lengths and sock heights. |
-| [11:39–11:44](https://www.youtube.com/watch?v=R85bNjYOPYw&t=699s) | No. 9 is in the opposite box. He sets the bat near the back shoulder, lifts the knee high around 11:42 and coils the hands back. After turning through the pitch, one hand takes the bat back while the other reaches out. He leans toward first before the bat comes free about 11:43.6. | Vary leg lift. Separate the hands in sequence and let the lower hand trail before arm drive. The Three.js bat ends at the last recorded sample. |
+| [11:39–11:44](https://www.youtube.com/watch?v=R85bNjYOPYw&t=699s) | No. 9 is in the opposite box. He sets the bat near the back shoulder, lifts the knee high around 11:42 and coils the hands back. After turning through the pitch, one hand takes the bat back while the other reaches out. He leans toward first before the bat comes free about 11:43.6. | Vary leg lift. Fold the upper hand toward the ribs as the arms separate after the final bat sample. The Three.js bat ends at the last recorded sample. |
 | [12:19–12:25](https://www.youtube.com/watch?v=R85bNjYOPYw&t=739s) | A middle infielder moves out onto grass, settles low as the outfielder approaches and bends again for the return. | Keep a receiver active beyond the first play on the ball. |
 | [13:10–13:19](https://www.youtube.com/watch?v=R85bNjYOPYw&t=790s) | No. 22 starts with his hands high. His front toe lifts before the turn and he leans out of the box. Two infielders converge, a runner slides at second and the throw goes on to first. Around 13:16.5–13:17 the receiver reaches with glove and lead leg while his back foot stays near the bag. He steps away as the runner passes. | The relay has its own catch, turn and throw. The receiver stretches with one foot anchored at first. The runner's route and the endpoint of the throw still come from Rust. |
 

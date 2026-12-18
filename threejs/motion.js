@@ -1,11 +1,7 @@
-import { Vector3 as V, MathUtils } from 'three'
+import { solveLeg } from './legs.js'
+import { across, ease, forward, lerp, turn } from './axes.js'
+export { across, angle, clamp, ease, forward, lerp, turn } from './axes.js'
 
-// Replay space is Z-up. Facing zero looks down -X and turns towards +Y.
-export const { smoothstep: ease, lerp, clamp } = MathUtils
-export const forward = (a) => new V(-Math.cos(a), Math.sin(a), 0)
-export const across = (a) => new V(Math.sin(a), Math.cos(a), 0)
-export const angle = (v) => Math.atan2(v.y, -v.x)
-export const turn = (a, b, u) => a + Math.atan2(Math.sin(b - a), Math.cos(b - a)) * u
 export const point = (base, heading, side, distance, height) =>
   base
     .clone()
@@ -20,16 +16,28 @@ export function path(t, keys) {
   if (i < 0) return keys.at(-1)[1].clone()
   if (i === 0) return keys[0][1].clone()
   const [t0, p0] = keys[Math.max(0, i - 2)]
-  const [t1, p1] = keys[i - 1]
-  const [t2, p2] = keys[i]
+  const [t1, p1, velocity1] = keys[i - 1]
+  const [t2, p2, velocity2] = keys[i]
   const [t3, p3] = keys[Math.min(i + 1, keys.length - 1)]
   const dt = t2 - t1
   const u = (t - t1) / dt
+  const slope1 =
+    velocity1 ??
+    p2
+      .clone()
+      .sub(p0)
+      .divideScalar(t2 - t0)
+  const slope2 =
+    velocity2 ??
+    p3
+      .clone()
+      .sub(p1)
+      .divideScalar(t3 - t1)
   return p1
     .clone()
     .lerp(p2, u * u * (3 - 2 * u))
-    .addScaledVector(p2.clone().sub(p0), (dt * u * (1 - u) ** 2) / (t2 - t0))
-    .addScaledVector(p3.clone().sub(p1), (dt * u * u * (u - 1)) / (t3 - t1))
+    .addScaledVector(slope1, dt * u * (1 - u) ** 2)
+    .addScaledVector(slope2, dt * u * u * (u - 1))
 }
 
 // Project a bend direction onto the plane normal to the limb. Soften the
@@ -41,7 +49,10 @@ export function joint(a, b, pole, length) {
   // When the hand folds back to the shoulder the axis is ill-defined.
   // Fade out the projection there to keep the elbow on the outside.
   pole.addScaledVector(axis, -pole.dot(axis) * ease(half, 0.07, 0.223)).normalize()
-  const bend = Math.sqrt(Math.max(0.0016, length ** 2 - half ** 2))
+  // Smooth the transition to the minimum bend, particularly as a
+  // sprinting leg straightens twice per step. A hard max pops the knee.
+  const flex = length ** 2 - half ** 2 - 0.0016
+  const bend = Math.sqrt(0.0016 + 0.5 * (flex + Math.hypot(flex, 0.009)))
   return a.clone().lerp(b, 0.5).addScaledVector(pole, bend)
 }
 
@@ -50,7 +61,7 @@ export function joint(a, b, pole, length) {
 // adjacent positions coincide. The immutable track is the only cache key.
 const courses = new WeakMap()
 
-export function course(track, t) {
+export function course(track, t, turnWindow = 0.2) {
   if (!courses.has(track)) {
     const keys = []
     for (let i = 1; i < track.length; i++) {
@@ -59,21 +70,48 @@ export function course(track, t) {
       const dx = b[0] - a[0],
         dy = b[1] - a[1]
       if (end <= start || Math.hypot(dx, dy) < 0.12 * (end - start)) continue
+      // An initial read step can be a centimetre out and back.
+      // Follow the recorded positions, but choose the running direction
+      // from the first stride. The tiny reversal can add an entire spin.
+      if (!keys.length && Math.hypot(b[0] - track[0][1][0], b[1] - track[0][1][1]) < 0.043) continue
       const prev = keys.at(-1)?.heading ?? Math.atan2(dy, -dx)
       const heading = turn(prev, Math.atan2(dy, -dx), 1)
       if (!keys.length || Math.abs(heading - prev) > 0.0001)
         keys.push({ start, heading, change: heading - prev })
     }
-    courses.set(track, keys)
+    const first = keys.length ? courseAngle(keys, keys[0].start + 0.179, 0.2) : 0
+    courses.set(track, { keys, first })
   }
-  const keys = courses.get(track)
+  const { keys, first } = courses.get(track)
   if (!keys.length) return null
+  return { heading: courseAngle(keys, t, turnWindow), start: keys[0].start, first }
+}
+
+function courseAngle(keys, t, turnWindow) {
   let heading = keys[0].heading
-  for (let i = 1; i < keys.length && keys[i].start < t + 0.2; i++) {
+  for (let i = 1; i < keys.length && keys[i].start < t + turnWindow; i++) {
     const { start, change } = keys[i]
-    heading += change * ease(t, start - 0.2, start + 0.2)
+    // Give a runner several steps to reverse after running through
+    // the bag. Ordinary corners and defensive reactions stay quick.
+    const span = lerp(0.2, turnWindow, ease(Math.abs(change), 0.95, 2.75))
+    heading += change * ease(t, start - span, start + span)
   }
-  return { heading, start: keys[0].start, first: keys[0].heading }
+  return heading
+}
+
+// The route has already chosen which way to turn, sometimes through
+// more than 180°. Taking a shorter arc sends the knee the opposite way.
+// Start rotating the shoe at heel lift on a long pivot.
+export function stepTurn(from, to, u, travel) {
+  const turning = lerp(travel, u, 0.74 * ease(Math.abs(to - from), 1.6, Math.PI))
+  return from + (to - from) * turning
+}
+
+// Distance from a planned landing to the nearest raised bag.
+export function bagDistance({ x, y }, base) {
+  if (!base) return Infinity
+  const d = base / Math.SQRT2
+  return Math.min(Math.hypot(Math.abs(x) - d, y - d), Math.hypot(x, y - 2 * d))
 }
 
 // The recorded roots are on the playing plane. A cleat landing on one
@@ -81,15 +119,21 @@ export function course(track, t) {
 // The two corner bases are symmetric, including in reflected batter space.
 export function fitToBase(leg, base) {
   const { hip, ankle, knee, toe } = leg
-  if (ankle.z >= 0.23) return
-  const { x, y } = ankle.clone().addScaledVector(forward(toe), 0.048)
+  const print = leg.print ?? ankle
+  if (print.z >= 0.23) return
+  const { x, y } = print.clone().addScaledVector(forward(toe), 0.048)
   const d = base / Math.SQRT2
   const distance =
     Math.min(Math.abs(Math.abs(x) - d) + Math.abs(y - d), Math.abs(x) + Math.abs(y - 2 * d)) /
     Math.SQRT2
   if (distance >= 0.33) return
-  const length = (knee.distanceTo(hip) + knee.distanceTo(ankle)) / 2
-  const bend = knee.clone().sub(hip.clone().lerp(ankle, 0.5))
-  ankle.z += 0.09 * (1 - ease(distance, 0.229, 0.33)) * (1 - ease(ankle.z, 0.092, 0.23))
-  leg.knee = joint(hip, ankle, bend, length)
+  const rise = 0.09 * (1 - ease(distance, 0.229, 0.33)) * (1 - ease(print.z, 0.092, 0.23))
+  if (!leg.print) {
+    // A caller can also supply a measured, unrolled stance.
+    leg.print = ankle.clone()
+    leg.pitch = leg.heel ?? 0
+    leg.opening = 0
+    leg.length = (knee.distanceTo(hip) + knee.distanceTo(ankle)) / 2
+  }
+  solveLeg(leg, rise)
 }

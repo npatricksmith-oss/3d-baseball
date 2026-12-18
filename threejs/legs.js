@@ -1,0 +1,104 @@
+import { across, clamp, ease, forward, turn } from './axes.js'
+
+// Radians in replay space. At a full squat the knee approaches 145°.
+// A small bend at extension prevents the straight-leg singularity.
+const maxBend = (145 * Math.PI) / 180
+const maxSide = Math.sin((32 * Math.PI) / 180)
+
+// Two equal links meet on the circle about the hip-to-ankle axis.
+// Choose its forward point using the transverse toe axis. Projecting
+// a fixed forward vector instead reverses the bend when a heel kicks up.
+function kneeAt(hip, ankle, toe, length, opening) {
+  const axis = ankle.clone().sub(hip)
+  const half = axis.length() * 0.5
+  const pole = across(toe + opening).cross(axis)
+  if (pole.lengthSq() < 1e-10) pole.copy(forward(toe + opening))
+  const flex = length * length - half * half
+  const reach = Math.sqrt(0.5 * (flex + Math.hypot(flex, 0.007)) + 0.00072)
+  const bend = Math.min(reach, half * Math.tan(maxBend / 2))
+  return hip.clone().lerp(ankle, 0.5).addScaledVector(pole.normalize(), bend)
+}
+
+// Envelope of the rear studs, front studs, bevel and toe cap.
+export function soleHeight(heel) {
+  const c = Math.cos(heel),
+    s = Math.sin(heel)
+  return Math.max(
+    0.09 * c - 0.082 * s,
+    0.092 * c - 0.056 * s,
+    0.092 * c + 0.13 * s,
+    0.083 * c + 0.142 * s,
+    0.072 * c + 0.158 * s,
+    0.055 * c + 0.181 * s,
+    0.035 * c + 0.203 * s,
+  )
+}
+
+export function studShift(angle) {
+  return (angle < 0 ? -0.056 : 0.13) * (1 - Math.cos(angle)) + 0.092 * Math.sin(angle)
+}
+
+export function solveLeg(leg, ground = 0) {
+  const { hip, ankle, toe, length, opening } = leg
+  const ahead = forward(toe)
+  // Start from the original print on both dirt and a raised base.
+  const initial = leg.pitch
+  const start = leg.print
+  ankle.copy(start)
+  ankle.z += ground
+  leg.heel = initial
+  const roll = 1 - ease(ankle.z - ground - soleHeight(initial), 0.008, 0.144)
+  for (let i = 0; i < 5; i++) {
+    leg.knee = kneeAt(hip, ankle, toe, length, opening)
+    const shin = leg.knee.clone().sub(ankle)
+    const tilt = Math.atan2(shin.dot(ahead), shin.z)
+    // Allow a few degrees at the knee to keep a flat support. Beyond
+    // this, rock the cleat about the studs, then refit the knee.
+    const angle = clamp(initial, tilt - (0.46 + 0.31 * roll), tilt + 0.995)
+    if (Math.abs(angle - leg.heel) < 1e-6 || i === 4) {
+      const flex = tilt - leg.heel
+      if (flex > 0.715) {
+        shin.applyAxisAngle(across(toe), Math.min(0.055, flex - 0.715))
+        leg.knee.copy(ankle).add(shin)
+      }
+      break
+    }
+    leg.heel = angle
+    ankle.copy(start).addScaledVector(ahead, (studShift(angle) - studShift(initial)) * roll)
+    ankle.z = ground + Math.max(start.z, soleHeight(angle))
+  }
+  // When the legs split, transfer the weight to the inside edge of
+  // the cleat. Rotate about the studs, not about the ankle centre.
+  const shin = leg.knee.clone().sub(ankle).normalize()
+  const transverse = across(toe)
+  const lateral = shin.dot(transverse)
+  leg.bank = 0
+  if (Math.abs(lateral) > maxSide) {
+    const rise = shin.z * Math.cos(leg.heel) + shin.dot(ahead) * Math.sin(leg.heel)
+    const limit = Math.asin(maxSide / Math.hypot(rise, lateral))
+    const bank = clamp(Math.sign(lateral) * limit - Math.atan2(lateral, rise), -0.31, 0.31)
+    leg.bank = bank
+    const shift = 0.042 * Math.sign(bank) * (Math.cos(bank) - 1) - 0.092 * Math.sin(bank)
+    ankle.addScaledVector(transverse, shift * roll)
+    ankle.z = Math.max(ankle.z, ground + soleHeight(leg.heel) + 0.056 * Math.abs(Math.sin(bank)))
+    leg.knee = kneeAt(hip, ankle, toe, length, opening)
+  }
+  return leg
+}
+
+export function legTarget(hip, ankle, toe, heel, hips, length, opening) {
+  const delta = turn(hips, toe, 1) - hips
+  const maxAngle = 1.28
+  if (Math.abs(delta) > maxAngle) toe = hips + clamp(delta, -maxAngle, maxAngle)
+  const hipSide = across(hips)
+  // Guide the knee back under the hip on a cross-step. A fixed out-toed
+  // pole can put a raised thigh almost parallel to the belt.
+  const thigh = kneeAt(hip, ankle, toe, length, opening).sub(hip).normalize()
+  const lateral = thigh.dot(hipSide)
+  const bias = ease(Math.abs(lateral), 0.763, 0.97) * Math.sign(lateral)
+  if (bias) {
+    toe -= bias * 0.379
+    opening -= bias * 0.21
+  }
+  return solveLeg({ hip, ankle, toe, pitch: heel, print: ankle.clone(), length, opening })
+}

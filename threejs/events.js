@@ -31,7 +31,7 @@ function reception(ball, actor, at, base) {
   const bag = bases[base]
   return {
     actor, at, height: point.z, point, incoming, facing, base, bag,
-    offset: offset.length(), touches: [],
+    offset: offset.length(), touches: [], tags: [],
     stretchDistance: bag ? distance(point, bag) : 0,
     terminal: at === ball.at(-1)[0],
   }
@@ -49,9 +49,16 @@ function recordedEvents(play, defenders) {
     const actor = defenders.find((a) => a.id === c.id)
     const event = reception(ball, actor, c.at, c.base)
     event.diving = c.diving
+    event.tags = c.tags ?? []
     for (const touch of c.touches ?? [])
       event.touches.push({ ...touch, bag: bases[touch.base] })
     event.caughtInAir = c.caughtInAir
+    // The remaining free-flight knots go past the glove on a taken pitch.
+    if (c.receive) {
+      event.receive = true
+      event.terminal = true
+      return event
+    }
     // The timeline retains every catch knot, but can skip the release tick.
     const i = ball.findIndex(([t]) => t > c.at)
     if (i >= 0 && (c.throwAt == null || ball[i][0] < c.throwAt)) {
@@ -151,6 +158,10 @@ function inferredEvents(play, contact, defenders) {
 }
 
 export function fieldingEvents(play, contact) {
+  // A caught foul stays live (InPlay). An uncaught foul can have a pickup
+  // marker, and a strike off the batter can have a whole recorded steal.
+  const pitch = play.pitch
+  if (pitch?.hitBatter || pitch?.call === 'HitByPitch' || pitch?.call === 'Foul') return []
   const defenders = play.actors.filter((a) => a.fielding)
   const events = play.catches ? recordedEvents(play, defenders) : inferredEvents(play, contact, defenders)
   // A release in an old reel identifies the hand for the entire play.

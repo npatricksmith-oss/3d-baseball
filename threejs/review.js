@@ -1,27 +1,61 @@
+import { chaseAt } from './camera.js'
 import { fieldingEvents } from './events.js'
 import { setupStart, swingTiming } from './swing.js'
 
 // Combine recorded play events with the animated setup and first step.
 export function review(play) {
-  const timing = swingTiming(play)
-  const events = timing ? fieldingEvents(play, timing.contact) : []
+  const pitch = play.pitch
+  const timing = pitch && pitch.contact == null ? null : swingTiming(play)
+  if (timing) timing.chaseAt = chaseAt(play, timing)
+  const events = timing || pitch || play.catches ? fieldingEvents(play, timing?.contact) : []
   const cues = [
     { t: setupStart, name: 'Setup' },
     { t: 0, name: 'Release' },
   ]
+  const first = play.catches?.[0]
+  let ballEnd = first?.receive && events.length ? events[0].at : Infinity
+  if (pitch?.hitBatter || pitch?.call === 'HitByPitch') {
+    // The free-flight track continues behind the plate. End the visible
+    // pitch at the batter's depth, with no invented deflection or catch.
+    const depth = play.actors.find((a) => a.id === play.batter).track[0][1][1]
+    ballEnd = (play.ball.find(([, p]) => p[1] <= depth) ?? play.ball.at(-1))[0]
+    // A steal track can replace the last pitch samples at plate crossing.
+    // Never wait for the catcher's throw to cross the batter's depth.
+    if (first?.throwAt != null) ballEnd = Math.min(ballEnd, first.at)
+    cues.push({ t: ballEnd, name: pitch.call === 'HitByPitch' ? 'Hit by pitch' : 'Hit batter' })
+  } else if (pitch?.call === 'Foul') {
+    ballEnd = first?.at ?? play.ball.at(-1)[0]
+  }
+  if (pitch && !timing) {
+    const t = pitch.swing?.[0] ?? pitch.decision
+    cues.push({ t, name: pitch.swing ? 'Swing' : 'Take' })
+  }
   if (timing) {
     cues.push({ t: timing.contact, name: 'Contact' })
-    cues.push({ t: timing.finish + 0.13, name: 'First step' })
+    if (!pitch || (pitch.fair ?? pitch.call === 'InPlay'))
+      cues.push({ t: timing.finish + 0.13, name: 'First step' })
   }
   for (const [i, e] of events.entries()) {
     const name = e.reachOnly ? 'Reach' : i ? 'Receive' : e.caughtInAir ? 'Catch' : 'Pickup'
     cues.push({ t: e.at, name })
     for (const touch of e.touches) cues.push({ t: touch.at, name: 'Touch' })
+    for (const tag of e.tags) cues.push({ t: tag.at, name: 'Tag' })
     if (e.throwAt != null) cues.push({ t: e.throwAt, name: i ? 'Relay' : 'Throw' })
   }
   return {
     timing,
+    ballEnd,
+    fieldEnd: !events.length && first?.throwAt != null ? ballEnd : Infinity,
+    // Use the recorded swing window for misses. On takes keep the hitter
+    // in the load pose through the last bat sample, without a hip turn.
+    batting: timing ?? (pitch && pitchTiming(play)),
     events,
     cues: cues.filter((c) => c.t <= play.duration).sort((a, b) => a.t - b.t),
   }
+}
+
+function pitchTiming(play) {
+  const finish = play.bat.at(-1)[0]
+  const [launch, contact] = play.pitch.swing ?? [finish + 0.15, finish + 0.2]
+  return { launch, contact, finish }
 }

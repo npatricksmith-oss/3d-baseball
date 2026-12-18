@@ -30,9 +30,11 @@
       <select id="plays" aria-label="Choose a play"></select>
       <select id="view" aria-label="Camera">
         <option value="broadcast">Broadcast</option>
+        <option value="game">Game view</option>
         <option value="duel">Center field</option>
         <option value="side">Batter</option>
         <option value="portrait">Batter close-up</option>
+        <option value="runner">Lead runner</option>
         <option value="pitcher">Pitcher</option>
         <option value="catcher">Catcher</option>
         <option value="fielder">Fielder</option>
@@ -43,7 +45,16 @@
       </select>
     </header>
     <canvas aria-label="Baseball play in 3D"></canvas>
+    <aside id="scoreboard" hidden aria-label="Scoreboard">
+      <strong></strong><div></div><div></div><div></div>
+    </aside>
     <main aria-label="Replay controls">
+      <div id="steps" hidden>
+        <button data-move="previousBatter" aria-label="Previous batter">« Batter</button>
+        <button data-move="previous" aria-label="Previous pitch">‹ Pitch</button>
+        <button data-move="next" aria-label="Next pitch">Pitch ›</button>
+        <button data-move="nextBatter" aria-label="Next batter">Batter »</button>
+      </div>
       <div class="row">
         <span id="phase"></span>
         <nav id="cues" aria-label="Jump to a moment"></nav>
