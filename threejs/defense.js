@@ -115,14 +115,21 @@ function phases(event, t) {
 function throwPath(release, releasePoint, aim, coil, flip, outfield, stature) {
   const slot = releasePoint.z - (1.435 * stature - 0.024)
   const reachScale = 0.2 + 0.8 * stature
+  // A shorter fielder's shoulders can dip through the toss. Keep the
+  // follow-through rising from the ball even as the torso comes down.
+  const follow = (x, y, z, rise) => {
+    const hand = aim(x, y, z)
+    hand.z = Math.max(hand.z, releasePoint.z + rise)
+    return hand
+  }
   return flip
     ? path(release, [
         [-0.31, aim(0.19, 0.24, -0.3)],
         [-0.17, aim(0.385, -0.076, -0.376)],
         [-0.076, aim(0.41, -0.102, -0.486)],
         [0, releasePoint],
-        [0.106, aim(0.286, 0.569, -0.093)],
-        [0.215, aim(0.142, 0.434, -0.036)],
+        [0.106, follow(0.286, 0.569, -0.093, 0.21)],
+        [0.215, follow(0.142, 0.434, -0.036, 0.25)],
         [0.51, aim(0.19, 0.08, -0.52)],
       ])
     : path(release, [
@@ -638,15 +645,16 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
         if (!cover) toe = lerp(toe, heading, ease(t - first, 0.22, 0.45))
       }
     }
-    if (stance)
+    if (stance) {
+      // Plant across the throw to keep the heel down. Turn the toe
+      // toward the ball only on a near-full stretch.
+      const backToe = lerp(Math.PI / 2, 0.83, ease(event.stretchDistance, 1.91, 2.06))
       toe = turn(
         toe,
-        pivot
-          ? pivot.toe
-          : incoming +
-              side * (glove ? 0.39 : 1.47 - 0.64 * ease(event.stretchDistance, 1.91, 2.06)),
+        pivot ? pivot.toe : incoming + side * (glove ? 0.39 : backToe),
         stance,
       )
+    }
     let heel =
       (step.heel * running * (1 - stance) * (1 - low) * (1 - throwMove) +
         (glove ? 0 : throwMove * follow * 0.69)) *
