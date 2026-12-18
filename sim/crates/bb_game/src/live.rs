@@ -12328,7 +12328,8 @@ impl<'a> Sim<'a> {
         // inside 12 m, as no infielder flips one).
         let snap = SetUp::new(fd.set_quick, turn, throwing::footwork_s(fd.catch_vel, to, false));
         let gain = throwing::momentum_gain_mps(fd.catch_vel, to);
-        let snap_at = snap.set_s + throw_time(THROW_EFFORT * fd.a.arm + gain, d);
+        let snap_speed = (THROW_EFFORT * fd.a.arm + gain) * snap.speed_mult(0.0);
+        let snap_at = snap.set_s + throw_time(snap_speed, d);
         let flip_at = FLIP_S_50 * fd.a.transfer_quick / throwing::INFIELD_TRANSFER_50_S + throwing::exchange_footwork_s(fd.catch_vel, to, false) + throw_time(FLIP_MPS, d);
         flip_at < snap_at
     }
@@ -28068,6 +28069,26 @@ mod tests {
         jobs(&mut sim, 5, at);
         assert_eq!(sim.f[1].backs, Some(1));
         assert_ne!(sim.f[0].backs, Some(1));
+    }
+
+    #[test]
+    fn across_body_speed_loss_makes_the_flip_faster() {
+        let fx = fixture(&[(5, 1)]);
+        let inp = input(&fx, vec![d24_batter(&fx), RunnerIn { id: 5, base: 1, speed: 8.2, tau_s: bb_agents::running::LEAGUE_TAU_S }]);
+        let mut st = fx.st.clone();
+        let mut sim = new_sim(&inp, &mut st);
+        let bag = base_pos(2);
+        held_at(&mut sim, 5, bag - Vec3::new(10.11, 0.0, 0.0));
+        let fd = &mut sim.f[5];
+        fd.a.throws = bb_observe::Hand::Right;
+        fd.a.arm = 37.0;
+        fd.set_quick = fd.a.transfer_quick;
+        // Same turn time 45° either side of the glove shoulder. Only the forward
+        // feed crosses his chest. The snap goes from 0.8719 s to 0.8762 s against a 0.8721 s flip.
+        fd.face = Some(Vec3::new(-1.0, -1.0, 0.0));
+        assert!(!sim.flip_throw(5, bag));
+        sim.f[5].face = Some(Vec3::new(1.0, -1.0, 0.0));
+        assert!(sim.flip_throw(5, bag));
     }
 
     // Owner Q77 (c) (play 89): a short feed to second with the force on is a low, soft underhand
