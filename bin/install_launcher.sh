@@ -11,28 +11,21 @@ APPS="${XDG_DATA_HOME:-$HOME/.local/share}/applications"
 DESKTOP="${APPS}/3d-baseball.desktop"
 THREEJS="${APPS}/3d-baseball-threejs.desktop"
 
-if [[ "${1:-}" == "--uninstall" ]]; then
-  for entry in "$DESKTOP" "$THREEJS"; do
-    if [[ -f "$entry" ]]; then
-      mv --backup=numbered "$entry" "$entry.disabled"
-    fi
-    echo "Disabled ${entry}"
-  done
-  update-desktop-database "$APPS" 2>/dev/null || true
+if [[ "${1:-}" != "--uninstall" ]]; then
+  if [[ "$APPS" == "$HOME/.local/share/applications" && ( "$ROOT" != "$HOME/Projects/3D Baseball" || ! -d "$ROOT/.git" ) ]]; then
+    echo "Install from the main game folder in ~/Projects/3D Baseball." >&2
+    exit 1
+  fi
+  /usr/bin/python3 -c 'import gi; gi.require_version("Adw", "1"); from gi.repository import Adw; assert hasattr(Adw, "SwitchRow")' || {
+    echo "The launcher needs Python 3 with PyGObject and libadwaita 1.4 or later." >&2
+    exit 1
+  }
+elif [[ ! -d "$APPS" ]]; then
   exit 0
 fi
-
-if [[ "$APPS" == "$HOME/.local/share/applications" && ( "$ROOT" != "$HOME/Projects/3D Baseball" || ! -d "$ROOT/.git" ) ]]; then
-  echo "Install from the main game folder in ~/Projects/3D Baseball." >&2
-  exit 1
-fi
-/usr/bin/python3 -c 'import gi; gi.require_version("Adw", "1"); from gi.repository import Adw; assert hasattr(Adw, "SwitchRow")' || {
-  echo "The launcher needs Python 3 with PyGObject and libadwaita 1.4 or later." >&2
-  exit 1
-}
 mkdir -p "$APPS"
 # Desktop-entry Exec quoting: the path has a space, so it is double-quoted.
-cat >"$DESKTOP" <<EOF
+desktop=$(cat <<EOF
 [Desktop Entry]
 Type=Application
 Name=3D Baseball
@@ -54,7 +47,8 @@ Exec=/usr/bin/python3 "${ROOT}/bin/launcher.py" --ask
 Name=Open in the Rerun Viewer
 Exec=/usr/bin/python3 "${ROOT}/bin/launcher.py" --rerun
 EOF
-cat >"$THREEJS" <<EOF
+)
+threejs=$(cat <<EOF
 [Desktop Entry]
 Type=Application
 Name=3D Baseball (Three.js)
@@ -67,7 +61,47 @@ Categories=Game;SportsGame;
 Keywords=baseball;sim;threejs;browser;
 StartupNotify=true
 EOF
-chmod +x "$DESKTOP" "$THREEJS"
+)
+# Compare both shortcuts before touching either. Reinstalling identical entries
+# is a no-op. Even a late collision cannot be truncated or followed.
+PYTHONPATH="$ROOT/bin" /usr/bin/python3 -P - "$APPS" "${1:-}" "$desktop" "$threejs" <<'PYTHON'
+import os
+import sys
+from threejs_files import create, directory, publish, read_file
+
+_, apps, action, desktop, threejs = sys.argv
+entries = {"3d-baseball.desktop": desktop, "3d-baseball-threejs.desktop": threejs}
+with directory(apps) as folder:
+    existing = set()
+    for name, text in entries.items():
+        try:
+            if read_file(folder, name) != (text + "\n").encode():
+                raise ValueError("contents differ")
+        except FileNotFoundError:
+            continue
+        except (ValueError, OSError) as error:
+            sys.exit(f"Leaving {name} alone. It is not this launcher's shortcut ({error}).")
+        existing.add(name)
+    for name, text in entries.items():
+        if action == "--uninstall":
+            if name in existing:
+                suffix = 0
+                while True:
+                    try:
+                        publish(folder, name, name + ".disabled" + (f".{suffix}" if suffix else ""))
+                        break
+                    except FileExistsError:
+                        suffix += 1
+        elif name not in existing:
+            with create(folder, name) as file:
+                file.write((text + "\n").encode())
+                os.fchmod(file.fileno(), 0o755)
+PYTHON
+if [[ "${1:-}" == "--uninstall" ]]; then
+  update-desktop-database "$APPS" 2>/dev/null || true
+  echo "Disabled the 3D Baseball shortcuts."
+  exit 0
+fi
 desktop-file-validate "$DESKTOP" "$THREEJS" 2>/dev/null || true
 update-desktop-database "$APPS" 2>/dev/null || true
 echo "Installed ${DESKTOP}"

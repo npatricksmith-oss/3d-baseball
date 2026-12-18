@@ -7,7 +7,7 @@ use bb_game::{
 use bb_physics::ground::*;
 use bb_schema::{Vec3f, tl};
 use serde_json::{Value, json};
-use std::{error::Error, f64::consts::FRAC_PI_4, fs};
+use std::{error::Error, f64::consts::FRAC_PI_4, fs, io::Write};
 
 #[path = "three_replay/inning.rs"]
 mod inning;
@@ -131,7 +131,10 @@ fn replay(play: tl::PlayTimeline<'_>, step: &PitchStep, rosters: &Rosters) -> Va
 }
 
 fn main() -> Result<(), Box<dyn Error>> {
-    let mut args = std::env::args().skip(1);
+    let mut args = std::env::args().skip(1).peekable();
+    // The launcher supplies an exclusively opened file as stdout. Keep the
+    // existing npm export command independent of the launcher's workspace.
+    let stdout = args.next_if(|arg| arg == "--stdout").is_some();
     let seed = args.next().unwrap_or_else(|| "1".into()).parse::<u64>()?;
     let mut game = Game::new(seed, true);
     let plays = match args.next().as_deref() {
@@ -160,11 +163,14 @@ fn main() -> Result<(), Box<dyn Error>> {
         "base": BASE_LINE_M, "rubber": PLATE_CENTER_M, "mound": MOUND_CENTER_M,
         "moundRadius": MOUND_R_M, "homeRadius": HOME_CIRCLE_R_M, "cut": BASE_CUT_R_M
     });
-    fs::create_dir_all("public")?;
-    fs::write(
-        "public/replay.json",
-        serde_json::to_vec(&json!({"seed": seed.to_string(), "park": park, "plays": plays}))?,
-    )?;
+    let replay =
+        serde_json::to_vec(&json!({"seed": seed.to_string(), "park": park, "plays": plays}))?;
+    if stdout {
+        std::io::stdout().lock().write_all(&replay)?;
+    } else {
+        fs::create_dir_all("public")?;
+        fs::write("public/replay.json", replay)?;
+    }
     Ok(())
 }
 
@@ -196,6 +202,47 @@ fn whole_game(game: &mut Game) -> Result<Vec<Value>, Box<dyn Error>> {
         return Err("game still tied at the simulator limit".into());
     }
     Ok(plays)
+}
+
+#[test]
+fn seed_16_walks_off_in_the_eleventh() {
+    let mut game = Game::new(16, true);
+    let plays = whole_game(&mut game).unwrap();
+    assert_eq!(plays.len(), 302);
+    let mut expected = json!({"inning": 1, "top": true, "outs": 0, "score": [0, 0],
+        "balls": 0, "strikes": 0, "bases": [null, null, null]});
+    for (index, play) in plays.iter().enumerate() {
+        let pitch = &play["pitch"];
+        assert_eq!(play["index"], index);
+        assert_eq!(pitch["before"], expected, "pitch {index}");
+        assert_eq!(pitch["after"]["inning"], expected["inning"]);
+        assert_eq!(pitch["after"]["top"], expected["top"]);
+        expected = pitch["after"].clone();
+        // The viewer holds the third out on screen until the next pitch.
+        if expected["outs"] == 3 {
+            let bottom = expected["top"] == false;
+            if bottom {
+                expected["inning"] = json!(expected["inning"].as_u64().unwrap() + 1);
+            }
+            expected["top"] = json!(bottom);
+            expected["outs"] = json!(0);
+        }
+    }
+    let last = &plays.last().unwrap()["pitch"];
+    assert_eq!(last["before"]["inning"], 11);
+    assert_eq!(last["before"]["top"], false);
+    assert_eq!(last["before"]["score"], json!([1, 1]));
+    assert_eq!(last["after"]["score"], json!([1, 2]));
+    assert_eq!(game.st.status, bb_rules::Status::Final);
+    assert!(game.st.walk_off);
+
+    let tenth = inning::export(&mut Game::new(16, true), 10, "both").unwrap();
+    assert!(
+        plays
+            .iter()
+            .filter(|p| p["pitch"]["before"]["inning"] == 10)
+            .eq(&tenth)
+    );
 }
 
 #[test]
