@@ -1,0 +1,988 @@
+"""Run with python3 bin/test_threejs_launcher.py. No desktop or network needed.
+
+The determinism check also needs Rust: it is skipped without cargo, and set BB_SKIP_SLOW=1 to skip it."""
+import base64
+import json
+import os
+import shutil
+import signal
+import sys
+import subprocess
+import tempfile
+import time
+import unittest
+import urllib.error
+import urllib.request
+from pathlib import Path
+from unittest.mock import patch
+
+import launcher as unreal
+import threejs_files as files
+import threejs_launcher as app
+from test_launcher import git
+
+
+class Choices(unittest.TestCase):
+    def test_blank_seed_is_a_new_random_game(self):
+        seeds = {app.parse_seed("") for _ in range(30)} | {app.parse_seed("   "), app.parse_seed(None)}
+        self.assertGreater(len(seeds), 5)
+        for seed in seeds:
+            self.assertTrue(seed.isdigit() and 0 < int(seed) < 100000)
+
+    def test_typed_seed(self):
+        self.assertEqual(app.parse_seed(" 42 "), "42")
+        self.assertEqual(app.parse_seed("007"), "7")
+        self.assertEqual(app.parse_seed(str(2**64 - 1)), str(2**64 - 1))
+        for bad in ["-1", "-ExecCmds", "4.2", "1e3", "abc", str(2**64), "1" * 21, "४२"]:
+            with self.assertRaises(ValueError, msg=bad):
+                app.parse_seed(bad)
+
+    def test_inning_and_half(self):
+        self.assertEqual(app.parse_inning(" 3 "), 3)
+        self.assertEqual(app.parse_inning("99"), 99)
+        for bad in ["0", "100", "x", "", "2.5", "-1"]:
+            with self.assertRaises(ValueError, msg=bad):
+                app.parse_inning(bad)
+        self.assertEqual(app.parse_half(None), "both")
+        self.assertEqual(app.parse_half("TOP"), "top")
+        with self.assertRaises(ValueError):
+            app.parse_half("middle")
+
+    def test_exporter_arguments(self):
+        self.assertEqual(app.export_args("42"), ["42"])
+        self.assertEqual(app.export_args("42", 3, "top"), ["42", "--inning", "3", "top"])
+        self.assertEqual(app.export_args("7", 1), ["7", "--inning", "1", "both"])
+        with self.assertRaises(ValueError):
+            app.export_args("--inning")
+        with self.assertRaises(ValueError):
+            app.export_args("1", 0)
+
+    def test_inning_mode_is_detected_not_assumed(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            self.assertFalse(app.inning_supported(root))
+            exporter = root / "sim/crates/bb_game/examples/three_replay.rs"
+            exporter.parent.mkdir(parents=True)
+            exporter.write_text('fn main() { let seed = args.next(); }')
+            (root / "threejs").mkdir()
+            self.assertFalse(app.inning_supported(root))
+            exporter.write_text('Some("--inning") => inning::export(),')
+            self.assertFalse(app.inning_supported(root))  # The viewer must know innings too.
+            (root / "threejs/inning.js").touch()
+            self.assertTrue(app.inning_supported(root))
+
+    def test_descriptions(self):
+        self.assertEqual(app.describe({"seed": "9"}), "Seed 9, play reel")
+        self.assertEqual(app.describe({"seed": "9", "inning": 2, "half": "top"}), "Seed 9, inning 2 (top)")
+        self.assertEqual(app.describe({"seed": "9", "inning": 2, "half": "both"}), "Seed 9, inning 2")
+        self.assertEqual(app.describe({"seed": "9", "whole_game": True}), "Seed 9, whole game")
+
+    def test_terminal_command_is_executable(self):
+        subprocess.run([app.ROOT / "bin/threejs_launcher.py", "--help"], check=True, capture_output=True)
+
+
+class Update(unittest.TestCase):
+    """The Three.js launcher uses the same check as PR 49, on the same main folder."""
+
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.origin = Path(folder.name)
+        self.root = self.origin / "3D Baseball"
+        git(self.origin, "init", "-q", "-b", "main")
+        (self.origin / "game").write_text("original")
+        git(self.origin, "add", "game")
+        git(self.origin, "commit", "-qm", "First version")
+        git(self.origin, "clone", "-q", ".", self.root)
+        (self.origin / "game").write_text("updated")
+        git(self.origin, "commit", "-qam", "New version")
+        self.enterContext(patch.multiple(unreal, ROOT=self.root, MAIN=self.root))
+        self.enterContext(patch.object(unreal, "game_blocker", return_value=None))
+
+    def test_clean_main_fast_forwards(self):
+        self.assertIn("Updated", app.update())
+        self.assertEqual((self.root / "game").read_text(), "updated")
+        self.assertIn("up to date", app.update())
+
+    def test_local_work_is_kept_and_explained(self):
+        (self.root / "game").write_text("my edit")
+        self.assertIn("local changes", app.update())
+        self.assertEqual((self.root / "game").read_text(), "my edit")
+
+    def test_diverged_copy_is_kept_and_explained(self):
+        (self.root / "mine").write_text("x")
+        git(self.root, "add", "mine")
+        git(self.root, "commit", "-qm", "Local commit")
+        self.assertIn("fast-forward", app.update())
+        self.assertFalse((self.root / "game").read_text() == "updated")
+
+    def test_other_branch_and_other_folder_do_not_update(self):
+        git(self.root, "switch", "-qc", "feature")
+        self.assertIn("not on main", app.update())
+        with patch.object(unreal, "ROOT", self.origin):
+            self.assertIn("without updating", app.update())
+
+    def test_offline_is_explained(self):
+        git(self.root, "remote", "set-url", "origin", str(self.root / "offline"))
+        self.assertIn("Couldn't update", app.update())
+        self.assertEqual((self.root / "game").read_text(), "original")
+
+    def test_open_unreal_game_blocks_update(self):
+        with patch.object(unreal, "game_blocker", return_value="A game is already open."):
+            self.assertIn("already open", app.update())
+        self.assertEqual((self.root / "game").read_text(), "original")
+
+
+def make_replay(folder, text='{"seed":"42","park":{},"plays":[{"index":1,"summary":"Single"}]}'):
+    folder.mkdir(parents=True, exist_ok=True)
+    replay = folder / "replay.json"
+    replay.write_text(text)
+    return replay
+
+
+def make_viewer(folder, replay):
+    viewer = folder / "viewer"
+    (viewer / "assets").mkdir(parents=True)
+    (viewer / "index.html").write_text("<!doctype html><title>old viewer</title><script src=\"/assets/app.js\"></script>")
+    (viewer / "assets/app.js").write_text("// old code")
+    shutil.copy2(replay, viewer / "replay.json")
+    return viewer
+
+
+class Saved(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.tmp = Path(folder.name)
+        self.saves = self.tmp / "3D Baseball Saved Games"
+        self.meta = {"seed": "42", "mode": "inning", "inning": 3, "half": "top", "whole_game": False}
+        self.replay = make_replay(self.tmp / "session")
+        self.viewer = make_viewer(self.tmp / "session", self.replay)
+
+    def save(self, note="Watch the throw to first"):
+        return app.save_game(self.meta, self.replay, self.viewer, note, self.saves)
+
+    def test_save_keeps_seed_date_note_replay_and_viewer(self):
+        path = self.save()
+        self.assertEqual(path.parent, self.saves)
+        record = json.loads((path / "game.json").read_text())
+        self.assertEqual((record["seed"], record["inning"], record["half"]), ("42", 3, "top"))
+        self.assertEqual(record["note"], "Watch the throw to first")
+        self.assertRegex(record["saved_at"], r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d[+-]\d{4}$")
+        self.assertEqual((path / "replay.json").read_bytes(), self.replay.read_bytes())
+        self.assertTrue((path / "viewer/index.html").is_file())
+        self.assertTrue(record["has_viewer"])
+        self.assertEqual([p.name for p in self.saves.iterdir()], [path.name])  # No temporary folder left.
+
+    def test_save_hashes_the_bytes_copied_before_the_source_changes(self):
+        replay = self.viewer / "replay.json"
+        original = replay.read_bytes()
+        copy_replay = app._hash_stream
+
+        def change_source(source, output):
+            digest = copy_replay(source, output)
+            replay.write_bytes(b"changed")
+            return digest
+
+        with patch.object(app, "_hash_stream", side_effect=change_source):
+            path = app.save_game(self.meta, replay, self.viewer, "", self.saves)
+        game, = app.list_saved(self.saves)
+        self.assertEqual(game["replay_size"], len(original))
+        self.assertEqual((path / "replay.json").read_bytes(), original)
+        self.assertEqual((path / "viewer/replay.json").read_bytes(), original)
+
+    def test_two_saves_in_one_second_do_not_overwrite(self):
+        with patch.object(time, "localtime", return_value=time.localtime(1_700_000_000)):
+            first, second = self.save("same"), self.save("same")
+        self.assertNotEqual(first, second)
+        self.assertEqual(len(app.list_saved(self.saves)), 2)
+
+    def test_existing_empty_folder_and_dangling_link_are_reserved(self):
+        with patch.object(time, "localtime", return_value=time.localtime(1_700_000_000)):
+            first = self.save("same")
+            first.rename(self.saves / "original")
+            first.mkdir()
+            link = first.with_name(first.name + " (2)")
+            link.symlink_to(self.tmp / "missing")
+            self.assertEqual(self.save("same").name, first.name + " (3)")
+            self.assertFalse(list(first.iterdir()))
+            self.assertTrue(link.is_symlink())
+
+    def test_failed_save_does_not_delete_a_replacement(self):
+        def replace_folder(*args):
+            staging = next(self.saves.iterdir())
+            staging.rename(self.tmp / "moved")
+            staging.mkdir()
+            (staging / "replay.json").write_text("mine")
+
+        with patch.object(app, "_hash_stream", side_effect=replace_folder), self.assertRaises(OSError):
+            self.save()
+        self.assertEqual(next(self.saves.glob("*/replay.json")).read_text(), "mine")
+
+    def test_collisions_after_reservation_leave_other_files_untouched(self):
+        real_create = app.create
+        for victim in ("replay.json", "game.json", "app.js"):
+            def collide(parent, name):
+                if name == victim:
+                    with real_create(parent, name) as file:
+                        file.write(b"mine")
+                return real_create(parent, name)
+
+            with self.subTest(victim=victim), patch.object(app, "create", side_effect=collide):
+                with self.assertRaises(FileExistsError):
+                    self.save()
+                self.assertIn(b"mine", [p.read_bytes() for p in self.saves.rglob(victim)])
+                self.assertEqual(app.list_saved(self.saves), [])
+
+    def test_symlink_inserted_during_save_is_never_followed(self):
+        target = self.tmp / "mine"
+        target.write_text("my file")
+        real_create = app.create
+
+        def collide(parent, name):
+            if name == "game.json":
+                os.symlink(target, name, dir_fd=parent)
+            return real_create(parent, name)
+
+        with patch.object(app, "create", side_effect=collide), self.assertRaises(FileExistsError):
+            self.save()
+        self.assertEqual(target.read_text(), "my file")
+        self.assertTrue(next(self.saves.glob("*/game.json")).is_symlink())
+
+    def test_note_cannot_escape_the_folder(self):
+        path = self.save("../../etc/passwd \n then more")
+        self.assertEqual(path.parent, self.saves)
+
+    def test_list_shows_newest_first_with_date_and_note(self):
+        with patch.object(time, "localtime", return_value=time.localtime(1_700_000_000)):
+            old = self.save("older")
+        new = self.save("newer")
+        games = app.list_saved(self.saves)
+        self.assertEqual([g["path"] for g in games], [new, old])
+        self.assertTrue(app.saved_title(games[0]).endswith("· newer"))
+        self.assertRegex(app.saved_title(games[0]), r"^[A-Z][a-z]{2} \d{1,2}, \d{4}, \d{1,2}:\d\d [AP]M · ")
+
+    def test_list_ignores_damaged_and_half_written_saves(self):
+        self.save()
+        (self.saves / "broken").mkdir()
+        (self.saves / "broken/game.json").write_text("{not json")
+        (self.saves / ".saving-x").mkdir()
+        (self.saves / ".saving-x/game.json").write_text("{}")
+        self.assertEqual(len(app.list_saved(self.saves)), 1)
+        self.assertEqual(app.list_saved(self.tmp / "nothing"), [])
+
+    def test_inaccessible_directory_does_not_hide_other_saves(self):
+        good = self.save()
+        locked = self.save()
+        real_open = os.open
+
+        def deny(path, *args, **kwargs):
+            if path == locked:
+                raise PermissionError("unreadable")
+            return real_open(path, *args, **kwargs)
+
+        with patch.object(os, "open", side_effect=deny):
+            self.assertEqual([g["path"] for g in app.list_saved(self.saves)], [good])
+
+    def test_bad_metadata_does_not_hide_good_saves(self):
+        good = self.save()
+        record = json.loads((good / "game.json").read_text())
+        for index, bad in enumerate([dict(saved_at=None), dict(saved_at=[]), dict(seed=42),
+                                     dict(has_viewer=1), dict(viewer_files=[]), dict(replay_sha256=[]),
+                                     dict(note={}), dict(mode=[]), dict(inning=True), dict(half=[]), dict(whole_game="false")]):
+            path = self.saves / str(index)
+            path.mkdir()
+            (path / "replay.json").write_bytes((good / "replay.json").read_bytes())  # Only the metadata is bad.
+            (path / "game.json").write_text(json.dumps(record | bad))
+        self.assertEqual([g["path"] for g in app.list_saved(self.saves)], [good])
+
+    def test_damaged_replays_are_hidden_and_refused_even_after_listing(self):
+        good = self.save()
+        for problem in ("missing", "truncated", "same size", "wrong size field", "link", "manifest"):
+            with self.subTest(problem=problem):
+                path = self.save()
+                replay = path / "replay.json"
+                game = self.read(path)
+                if problem == "missing":
+                    replay.unlink()
+                elif problem == "truncated":
+                    replay.write_bytes(b"{}")
+                elif problem == "same size":
+                    replay.write_bytes(replay.read_bytes().replace(b"42", b"43"))
+                elif problem == "link":
+                    replay.unlink()
+                    replay.symlink_to(self.replay)
+                else:
+                    record = json.loads((path / "game.json").read_text())
+                    if problem == "manifest":
+                        record["viewer_files"]["../outside"] = "bad"
+                    else:
+                        record["replay_size"] += 1
+                    (path / "game.json").write_text(json.dumps(record))
+                    game = self.read(path)
+                self.assertEqual([g["path"] for g in app.list_saved(self.saves)], [good])
+                with self.assertRaises(app.LaunchError):
+                    app.Session().open_saved(game)
+
+    def test_conflicting_replay_hashes_hide_save_and_prevent_opening(self):
+        path = self.save()
+        record = json.loads((path / "game.json").read_text())
+        record["viewer_files"]["replay.json"] = "0" * 64
+        (path / "game.json").write_text(json.dumps(record))
+        self.assertEqual(app.list_saved(self.saves), [])
+        with self.assertRaisesRegex(app.LaunchError, "viewer and replay file don't match"):
+            app.Session().open_saved(self.read(path))
+
+    def test_unreadable_replay_does_not_hide_other_games(self):
+        good = self.save()
+        game = self.read(self.save())
+        real_open = os.open
+
+        def deny(name, *args, **kwargs):
+            if name == "replay.json" and os.path.samestat(os.fstat(kwargs["dir_fd"]), game["path"].stat()):
+                raise PermissionError()
+            return real_open(name, *args, **kwargs)
+
+        with patch.object(os, "open", side_effect=deny):
+            self.assertEqual([g["path"] for g in app.list_saved(self.saves)], [good])
+            with self.assertRaisesRegex(app.LaunchError, "can't be read"):
+                app.Session().open_saved(game)
+
+    def test_saved_replay_must_be_unchanged(self):
+        game = self.read(self.save())
+        self.assertEqual(app.check_saved(game), game["path"] / "replay.json")
+        (game["path"] / "replay.json").write_text("{}")
+        with self.assertRaisesRegex(app.LaunchError, "changed"):
+            app.check_saved(game)
+        (game["path"] / "replay.json").unlink()
+        with self.assertRaisesRegex(app.LaunchError, "lost its replay"):
+            app.check_saved(game)
+
+    @staticmethod
+    def read(path):
+        return dict(json.loads((path / "game.json").read_text()), path=path)
+
+    def serve_saved(self, session, game, **kw):
+        with patch.object(session, "open"):
+            session.open_saved(game, **kw)
+        return session.url
+
+    def test_open_saved_serves_the_saved_page_and_replay_even_after_the_game_changed(self):
+        game = self.read(self.save())
+        # Today's viewer and replay are different from what was saved.
+        today = make_replay(self.tmp / "today", '{"seed":"42","plays":[{"index":99}]}')
+        session = app.Session(open_browser=False)
+        self.addCleanup(session.stop)
+        with patch.multiple(app, STATE=self.tmp, THREE=self.tmp / "today"):
+            url = self.serve_saved(session, game)
+        self.assertEqual(urllib.request.urlopen(url + "replay.json").read(), self.replay.read_bytes())
+        self.assertIn(b"old viewer", urllib.request.urlopen(url).read())
+        self.assertEqual(urllib.request.urlopen(url + "assets/app.js").read(), b"// old code")
+        self.assertNotEqual(today.read_bytes(), self.replay.read_bytes())
+        self.assertEqual(session.saved_path, game["path"])
+        with self.assertRaisesRegex(app.LaunchError, "already saved"):
+            session.save("again")
+
+    def test_saved_viewer_swap_before_serve_cannot_expose_outside_files(self):
+        game = self.read(self.save())
+        outside = self.tmp / "private"
+        outside.write_bytes(b"private data")
+        session = app.Session(open_browser=False)
+        self.addCleanup(session.stop)
+        serve = session.serve
+
+        def swap_then_serve(folder):
+            for name in ("replay.json", "assets/app.js"):
+                asset = game["path"] / "viewer" / name
+                asset.unlink()
+                asset.symlink_to(outside)
+            serve(folder)
+
+        with patch.object(app, "STATE", self.tmp), patch.object(session, "serve", side_effect=swap_then_serve):
+            url = session.open_saved(game)
+        self.assertEqual(urllib.request.urlopen(url + "replay.json").read(), self.replay.read_bytes())
+        self.assertEqual(urllib.request.urlopen(url + "assets/app.js").read(), b"// old code")
+        session.stop()
+        with patch.object(files, "_start_time", return_value=0):
+            files.cleanup_sessions(session.work.parent)
+        self.assertFalse(session.work.exists())
+
+    def test_resimulate_is_a_separate_choice_that_runs_the_exporter_again(self):
+        game = self.read(self.save())
+        session = app.Session(open_browser=False)
+        with patch.object(app.Session, "new_game", return_value="http://x/") as new_game:
+            session.open_saved(game, resimulate=True)
+        new_game.assert_called_once_with("42", app.INNING, 3, "top")
+        self.assertIsNone(session.saved_path)
+        game.update(mode="reel", inning=None, half=None)
+        with patch.object(app.Session, "new_game", return_value="http://x/") as new_game:
+            session.open_saved(game, resimulate=True)
+        new_game.assert_called_once_with("42", app.REEL, 1, "both")
+        game.update(whole_game=True)
+        with patch.object(app.Session, "new_game", return_value="http://x/") as new_game:
+            session.open_saved(game, resimulate=True)
+        new_game.assert_called_once_with("42", app.WHOLE, 1, "both")
+
+    def test_missing_bundle_rebuilds_with_the_original_replay(self):
+        for legacy in (False, True):
+            game = self.read(self.save())
+            if legacy:
+                game.pop("viewer_files")
+            (game["path"] / "viewer/assets/app.js").unlink()
+            self.assertIn(game["path"], [g["path"] for g in app.list_saved(self.saves)])
+            session = app.Session(open_browser=False)
+            self.addCleanup(session.stop)
+            with patch.object(app, "STATE", self.tmp), patch.object(session, "prepare"), \
+                    patch.object(session, "run", side_effect=fake_build), patch.object(session, "serve") as serve:
+                session.open_saved(game)
+                serve.assert_called_once_with(session.work / "public")
+                self.assertEqual(session.replay.read_bytes(), self.replay.read_bytes())
+
+    def test_rebuild_refuses_replay_swapped_during_prepare(self):
+        path = app.save_game(self.meta, self.replay, None, "", self.saves)
+        game, = app.list_saved(self.saves)
+        unrelated = make_replay(self.tmp / "private", "private data")
+        session = app.Session(open_browser=False)
+        self.addCleanup(session.stop)
+
+        def swap():
+            replay = path / "replay.json"
+            replay.unlink()
+            replay.symlink_to(unrelated)
+
+        with patch.object(app, "STATE", self.tmp), patch.object(session, "prepare", side_effect=swap), \
+                patch.object(session, "build") as build, patch.object(session, "serve") as serve:
+            with self.assertRaisesRegex(app.LaunchError, "can't be read"):
+                session.open_saved(game)
+            build.assert_not_called()
+            serve.assert_not_called()
+            self.assertEqual((session.work / "public/replay.json").read_bytes(), b"")
+
+    def test_changed_viewer_is_rebuildable_and_older_saves_need_no_size_field(self):
+        path = self.save()
+        record = json.loads((path / "game.json").read_text())
+        record.pop("replay_size")
+        (path / "game.json").write_text(json.dumps(record))
+        (path / "viewer/assets/app.js").write_text("changed")
+        game, = app.list_saved(self.saves)
+        session = app.Session(open_browser=False)
+        self.addCleanup(session.stop)
+        with patch.object(app, "STATE", self.tmp), patch.object(session, "prepare") as prepare, \
+                patch.object(session, "run", side_effect=fake_build), patch.object(session, "serve"):
+            session.open_saved(game)
+            prepare.assert_called_once()
+            self.assertEqual(session.replay.read_bytes(), self.replay.read_bytes())
+
+    def test_a_save_without_a_page_is_rebuilt_with_the_saved_replay(self):
+        path = app.save_game(self.meta, self.replay, None, "", self.saves)
+        game = self.read(path)
+        self.assertFalse(game["has_viewer"])
+        session = app.Session(open_browser=False)
+        self.addCleanup(session.stop)
+        three = self.tmp / "three"
+        three.mkdir()
+        with patch.multiple(app, STATE=self.tmp, THREE=three), patch.object(session, "prepare"), \
+                patch.object(session, "run", side_effect=fake_build):
+            session.open_saved(game)
+            self.assertFalse((three / "public").exists())
+            self.assertEqual(urllib.request.urlopen(session.url + "replay.json").read(), self.replay.read_bytes())
+            preserved = make_replay(three / "public", "my own replay")
+            second = app.Session(open_browser=False)
+            self.addCleanup(second.stop)
+            with patch.object(second, "prepare"), patch.object(second, "run", side_effect=fake_build):
+                second.open_saved(game)
+            self.assertEqual(preserved.read_text(), "my own replay")
+
+
+def fake_build(args, *, output, **kwargs):
+    output.write(json.dumps(["index.html", base64.b64encode(b"viewer").decode()]).encode())
+
+
+def fake_export(args, *, output, **kwargs):
+    seed = args[args.index("--stdout") + 1]
+    output.write(json.dumps({"seed": seed, "plays": [1]}).encode())
+
+
+class Installer(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name)
+        self.apps = self.root / "applications"
+        self.apps.mkdir()
+        self.desktop = self.apps / "3d-baseball-threejs.desktop"
+        # The desktop itself isn't needed to test the real install and uninstall commands.
+        (self.root / "gi").mkdir()
+        (self.root / "gi/__init__.py").write_text("def require_version(*args): pass")
+        (self.root / "gi/repository.py").write_text("class Adw: SwitchRow = True")
+
+    def install(self, *args):
+        env = dict(os.environ, XDG_DATA_HOME=str(self.root), PYTHONPATH=str(self.root))
+        return subprocess.run([app.ROOT / "bin/install_launcher.sh", *args],
+                              env=env, capture_output=True, text=True)
+
+    def test_reinstall_and_disable_only_our_shortcuts(self):
+        result = self.install()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        original = self.desktop.stat()
+        self.assertEqual(self.install().returncode, 0)
+        self.assertTrue(os.path.samestat(original, self.desktop.stat()))
+        backup = self.desktop.with_suffix(".desktop.disabled")
+        backup.write_text("mine")
+        self.assertEqual(self.install("--uninstall").returncode, 0)
+        self.assertFalse(self.desktop.exists())
+        self.assertEqual(backup.read_text(), "mine")
+
+    def test_refuses_custom_desktop_entries_and_links(self):
+        target = self.root / "other"
+        target.write_text("unrelated")
+        for entry in (self.desktop, self.apps / "3d-baseball.desktop"):
+            for symlink in (False, True):
+                if symlink:
+                    entry.symlink_to(target)
+                else:
+                    entry.write_text("[Desktop Entry]\nName=3D Baseball\nExec=mine")
+                before = entry.read_bytes()
+                for args in ((), ("--uninstall",)):
+                    result = self.install(*args)
+                    self.assertNotEqual(result.returncode, 0)
+                    self.assertIn("Leaving", result.stderr)
+                    self.assertEqual(entry.is_symlink(), symlink)
+                    self.assertEqual(entry.read_bytes(), before)
+                    self.assertEqual(target.read_text(), "unrelated")
+                    self.assertEqual(list(self.apps.iterdir()), [entry])
+                entry.unlink()
+
+
+class Running(unittest.TestCase):
+    @unittest.skipUnless((app.THREE / "node_modules/.bin/vite").is_file(), "needs npm ci in threejs/")
+    def test_player_assets_survive_build_save_and_reopen(self):
+        with tempfile.TemporaryDirectory() as folder, patch.multiple(
+                app, STATE=Path(folder), SAVED=Path(folder) / "saves"):
+            session = app.Session(open_browser=False)
+            self.addCleanup(session.stop)
+            session.start_work()
+            session.meta = {"seed": "42", "mode": "reel"}
+            with session.workspace.output("replay.json") as replay:
+                fake_export(["--stdout", "42"], output=replay)
+            session.build()
+            session.serve(session.viewer)
+            session.save("players")
+            reopened = app.Session(open_browser=False)
+            self.addCleanup(reopened.stop)
+            with patch.object(reopened, "build", side_effect=AssertionError("unexpected rebuild")):
+                reopened.open_saved(app.list_saved()[0])
+            for url in (session.url, reopened.url):
+                self.assertEqual(json.load(urllib.request.urlopen(url + "replay.json"))["seed"], "42")
+                for asset in (app.THREE / "public/models").iterdir():
+                    with urllib.request.urlopen(url + "models/" + asset.name) as response:
+                        self.assertEqual(response.read(), asset.read_bytes())
+
+    def test_overlapping_launches_serve_and_save_their_own_exports(self):
+        with tempfile.TemporaryDirectory() as folder, patch.multiple(
+                app, STATE=Path(folder), THREE=Path(folder), SAVED=Path(folder) / "saves"):
+            preserved = make_replay(app.THREE / "public", "my own replay")
+            first, second = app.Session(open_browser=False), app.Session(open_browser=False)
+            self.addCleanup(first.stop)
+            self.addCleanup(second.stop)
+
+            def run(session, args, **kw):
+                if args[0] == "cargo":
+                    fake_export(args, **kw)
+                else:
+                    if session == first:
+                        # Export the other game before the first build reads its input.
+                        second.new_game("43", app.INNING, 3, "top")
+                    fake_build(args, **kw)
+
+            with patch.object(app.Session, "prepare"), patch.object(app.Session, "run", autospec=True, side_effect=run):
+                first.new_game("42", app.WHOLE)
+            for session, seed in [(first, "42"), (second, "43")]:
+                self.assertEqual(json.load(urllib.request.urlopen(session.url + "replay.json"))["seed"], seed)
+                saved = session.save("overlap")
+                for name in ("game.json", "replay.json", "viewer/replay.json"):
+                    self.assertEqual(json.loads((saved / name).read_text())["seed"], seed)
+            self.assertEqual(preserved.read_text(), "my own replay")
+            first.stop()
+            second.stop()
+
+    def test_server_is_local_only_and_stops_with_the_session(self):
+        with tempfile.TemporaryDirectory() as folder:
+            (Path(folder) / "index.html").write_text("hello")
+            session = app.Session(open_browser=False)
+            session.serve(folder)
+            self.assertTrue(session.url.startswith("http://127.0.0.1:"))
+            self.assertEqual(urllib.request.urlopen(session.url).read(), b"hello")
+            self.assertEqual(session.server.server_address[0], "127.0.0.1")
+            session.stop()
+            with self.assertRaises(urllib.error.URLError):
+                urllib.request.urlopen(session.url, timeout=2)
+
+    def test_cleanup_waits_for_pid_and_start_time_even_after_a_day(self):
+        with tempfile.TemporaryDirectory() as folder, patch.object(app, "STATE", Path(folder)):
+            active = app.Session()
+            active.start_work()
+            owned = active.work
+            with active.workspace.output("replay.json") as out:
+                out.write(b"replay")
+            active.stop()
+            unrelated = owned.parent / "threejs-unrelated"
+            unrelated.mkdir()
+            os.utime(owned, (1, 1))
+            files.cleanup_sessions(owned.parent)
+            self.assertTrue(owned.exists())  # This launcher process is still alive.
+            with patch.object(files, "_start_time", return_value=0):
+                files.cleanup_sessions(owned.parent)  # PID reused by another process.
+            self.assertFalse(owned.exists())
+            self.assertTrue(unrelated.exists())
+
+    def test_cleanup_leaves_the_whole_folder_if_anything_is_unexpected(self):
+        for change in ("extra", "replaced", "symlink", "public", "root", "missing", "bad lock"):
+            with self.subTest(change=change), tempfile.TemporaryDirectory() as folder:
+                parent = Path(folder)
+                workspace = files.Workspace(parent)
+                path = workspace.path
+                with workspace.output("mine") as file:
+                    file.write(b"original")
+                with workspace.output("keep") as file:
+                    file.write(b"keep")
+                workspace.close()
+                public = path / "public"
+                mine = public / "mine"
+                if change == "extra":
+                    (public / "extra").write_text("unexpected")
+                elif change == "replaced":
+                    mine.unlink()
+                    mine.write_text("replaced")
+                elif change == "symlink":
+                    mine.unlink()
+                    mine.symlink_to(public / "keep")
+                elif change == "missing":
+                    mine.unlink()
+                elif change == "bad lock":
+                    (path / files.MANIFEST).write_text("not json")
+                else:
+                    swap = path if change == "root" else public
+                    swap.rename(parent / "moved")
+                    swap.symlink_to(parent / "moved")
+                with patch.object(files, "_start_time", return_value=None):
+                    files.cleanup_sessions(parent)
+                self.assertEqual((public / "keep").read_text(), "keep")
+                self.assertTrue((path / files.MANIFEST).exists())
+                if change == "extra":
+                    self.assertEqual((public / "extra").read_text(), "unexpected")
+
+    def test_cleanup_leaves_a_directory_swapped_during_inspection_alone(self):
+        with tempfile.TemporaryDirectory() as folder:
+            parent = Path(folder)
+            workspace = files.Workspace(parent)
+            path = workspace.path
+            with workspace.output("replay.json") as file:
+                file.write(b"owned")
+            workspace.close()
+
+            def swap(pid):
+                path.rename(parent / "moved")
+                path.mkdir()
+                return None
+
+            with patch.object(files, "_start_time", side_effect=swap):
+                files.cleanup_sessions(parent)
+            self.assertTrue(path.is_dir())
+            self.assertEqual((parent / "moved/public/replay.json").read_bytes(), b"owned")
+
+    def test_reused_directory_inode_without_the_manifest_is_not_ownership(self):
+        with tempfile.TemporaryDirectory() as folder:
+            parent = Path(folder)
+            workspace = files.Workspace(parent)
+            path = workspace.path
+            workspace.close()
+            (path / files.MANIFEST).unlink()
+            (path / "public").rmdir()
+            path.rmdir()
+            path.mkdir()
+            replay = make_replay(path)
+            files.cleanup_sessions(parent)
+            self.assertTrue(replay.exists())
+
+    def test_export_refuses_redirected_session_public_and_existing_replays(self):
+        for change in ("root", "public", "file", "link"):
+            with self.subTest(change=change), tempfile.TemporaryDirectory() as folder, \
+                    patch.object(app, "STATE", Path(folder)):
+                session = app.Session()
+                session.start_work()
+                public = session.work / "public"
+                other = make_replay(Path(folder) / "other", "mine")
+                if change == "root":
+                    session.work.rename(Path(folder) / "moved")
+                    session.work.symlink_to(Path(folder) / "moved")
+                elif change == "public":
+                    public.rmdir()
+                    public.symlink_to(other.parent)
+                elif change == "link":
+                    (public / "replay.json").symlink_to(other)
+                else:
+                    other = make_replay(public, "mine")
+                with patch.object(session, "run") as run, self.assertRaises(OSError):
+                    session.export("42")
+                run.assert_not_called()
+                self.assertEqual(other.read_text(), "mine")
+                session.stop()
+
+    def test_viewer_build_never_overwrites_an_existing_page(self):
+        with tempfile.TemporaryDirectory() as folder, patch.object(app, "STATE", Path(folder)):
+            session = app.Session()
+            session.start_work()
+            self.addCleanup(session.stop)
+            page = session.work / "public/index.html"
+            page.write_text("mine")
+            with patch.object(session, "run", side_effect=fake_build), self.assertRaises(FileExistsError):
+                session.build()
+            self.assertEqual(page.read_text(), "mine")
+
+    def test_failed_tool_gives_plain_words_and_the_log_path(self):
+        with tempfile.TemporaryDirectory() as folder, patch.object(app, "STATE", Path(folder)):
+            session = app.Session()
+            session.start_work()
+            self.addCleanup(session.stop)
+            with self.assertRaises(app.LaunchError) as caught:
+                session.run(["sh", "-c", "echo 'Error: that inning or half was not played'; exit 1"],
+                            cwd=folder, failure_hint="The game couldn't be played.")
+            self.assertIn("The game couldn't be played. Error: that inning or half was not played", str(caught.exception))
+            self.assertIn(str(session.work / "command-1.log"), str(caught.exception))
+            with self.assertRaises(app.LaunchError) as caught:
+                session.run(["definitely-not-a-program"], cwd=folder, failure_hint="Couldn't start.")
+            self.assertIn("Couldn't start.", str(caught.exception))
+
+    def test_an_existing_install_is_kept_not_wiped(self):
+        with tempfile.TemporaryDirectory() as folder, patch.object(app, "THREE", Path(folder)):
+            (Path(folder) / "package.json").write_text("{}")
+            (Path(folder) / "package-lock.json").write_text("{}")
+            (Path(folder) / "node_modules/.bin").mkdir(parents=True)
+            (Path(folder) / "node_modules/.bin/vite").touch()
+            stamp = Path(folder) / "node_modules/.launcher-lock"
+            stamp.write_text("mine")
+            for result in (0, 1):
+                session = app.Session()
+                with patch.object(app, "STATE", Path(folder)), patch.object(app.shutil, "which", return_value="/bin/x"), \
+                        patch.object(session, "run") as npm:
+                    session.start_work()
+                    def run(args, *, cwd, **kwargs):
+                        if result and cwd == app.THREE:
+                            raise app.LaunchError("broken install")
+                        if args[:2] == ["npm", "ci"]:
+                            (cwd / "node_modules/.bin").mkdir(parents=True)
+                            (cwd / "node_modules/.bin/vite").touch()
+
+                    npm.side_effect = run
+                    session.prepare()
+                    self.assertEqual(session.dependencies == app.THREE, not result)
+                    self.assertEqual(sum(c.args[0][:2] == ["npm", "ci"] for c in npm.call_args_list), result)
+                    session.stop()
+                    self.assertEqual(stamp.read_text(), "mine")
+
+    @unittest.skipUnless(shutil.which("node", path=app.tool_env()["PATH"]), "needs Node.js")
+    def test_missing_three_addon_is_repaired_once(self):
+        self.check_module_repair(empty_vite=False)
+
+    @unittest.skipUnless(shutil.which("node", path=app.tool_env()["PATH"]), "needs Node.js")
+    def test_empty_vite_is_repaired_once(self):
+        self.check_module_repair(empty_vite=True)
+
+    def check_module_repair(self, empty_vite):
+        with tempfile.TemporaryDirectory() as folder, patch.object(app.shutil, "which", return_value="/bin/x"), \
+                patch.multiple(app, STATE=Path(folder), THREE=Path(folder) / "three"):
+            app.THREE.mkdir()
+            for name in ("package.json", "package-lock.json"):
+                (app.THREE / name).write_text("{}")
+            cache = app.STATE / ("threejs-deps-" + app._sha256(app.THREE / "package-lock.json"))
+            shutil.copytree(app.THREE, cache)
+            modules = cache / "node_modules"
+            for name in (".bin/vite", "vite/index.js", "three/build/three.module.js"):
+                (modules / name).parent.mkdir(parents=True)
+                (modules / name).touch()
+            (modules / "three/package.json").write_text('{"type":"module"}')
+            loader = modules / "three/examples/jsm/loaders/GLTFLoader.js"
+            loader.parent.mkdir(parents=True)
+            loader.write_text("export class GLTFLoader {}")
+            addon = Path("three/examples/jsm/utils/BufferGeometryUtils.js")
+            vite = Path("vite/index.js")
+            if empty_vite:
+                (modules / addon).parent.mkdir(parents=True)
+                (modules / addon).write_text("export function mergeGeometries() {}")
+            else:
+                (modules / vite).write_text("exports.build = function () {}")
+            installs = []
+
+            def run(args, *, cwd, **kwargs):
+                if args[:2] == ["npm", "ci"]:
+                    installs.append(cwd)
+                    installed = shutil.copytree(modules, cwd / "node_modules")
+                    target = installed / addon
+                    (installed / vite).write_text("exports.build = function () {}")
+                    target.parent.mkdir(parents=True, exist_ok=True)
+                    target.write_text("export function mergeGeometries() {}")
+                elif args[0] == "node":
+                    result = subprocess.run(args, cwd=cwd, env=app.tool_env(), capture_output=True, text=True)
+                    if result.returncode:
+                        self.assertIn("Missing Vite build" if empty_vite else addon.name, result.stderr)
+                        raise app.LaunchError(result.stderr)
+
+            for _ in range(2):
+                session = app.Session()
+                with patch.object(session, "run", side_effect=run):
+                    session.prepare()
+                self.assertEqual(session.dependencies, cache.with_name(cache.name + "-1"))
+            self.assertEqual(len(installs), 1)
+            if empty_vite:
+                self.assertEqual((modules / vite).read_bytes(), b"")
+            else:
+                self.assertFalse((modules / addon).exists())
+
+    def test_broken_cache_is_repaired_once_and_verified_before_reuse(self):
+        with tempfile.TemporaryDirectory() as folder, patch.object(app.shutil, "which", return_value="/bin/x"), \
+                patch.multiple(app, STATE=Path(folder), THREE=Path(folder) / "three"):
+            app.THREE.mkdir()
+            for name in ("package.json", "package-lock.json"):
+                (app.THREE / name).write_text("{}")
+            cache = app.STATE / ("threejs-deps-" + app._sha256(app.THREE / "package-lock.json"))
+            shutil.copytree(app.THREE, cache)
+            (cache / "node_modules/.bin").mkdir(parents=True)
+            (cache / "node_modules/.bin/vite").write_text("broken")
+            installs = []
+            verified = []
+
+            def run(args, *, cwd, **kwargs):
+                if args[:2] == ["npm", "ci"]:
+                    installs.append(cwd)
+                    (cwd / "node_modules/.bin").mkdir(parents=True)
+                    (cwd / "node_modules/.bin/vite").touch()
+                elif args[0] == "node":
+                    if cwd == cache or len(installs) == 1:
+                        raise app.LaunchError("missing native binding")
+                    verified.append(cwd)
+
+            def prepare():
+                session = app.Session()
+                with patch.object(session, "run", side_effect=run):
+                    session.prepare()
+                return session.dependencies
+
+            with self.assertRaisesRegex(app.LaunchError, "missing native"):
+                prepare()
+            repaired = prepare()
+            self.assertEqual(prepare(), repaired)
+            self.assertEqual(len(installs), 2)  # One failed verification, one successful repair.
+            self.assertEqual(verified, [installs[1], repaired])
+            self.assertEqual((cache / "node_modules/.bin/vite").read_text(), "broken")
+            (repaired / "node_modules/.bin/vite").unlink()
+            replacement = prepare()
+            self.assertEqual(prepare(), replacement)
+            self.assertEqual(len(installs), 3)
+
+    def test_ctrl_c_stops_the_tool_and_its_child_before_cleanup(self):
+        # Both processes ignore TERM and keep the pipe open. A surviving descendant
+        # would keep the launcher blocked, or keep writing after its exit.
+        script = """
+import threejs_launcher as launcher
+def prepare(session):
+    session.run(["sh", "-c", "trap '' TERM; sleep 30 & echo $! > child; wait"], cwd=session.work)
+launcher.Session.prepare = prepare
+launcher.main_cli(["--serve", "42", "--no-update"])
+"""
+        with tempfile.TemporaryDirectory() as folder:
+            parent = Path(folder) / "3d-baseball/threejs-sessions"
+            with subprocess.Popen([sys.executable, "-c", script], cwd=app.ROOT / "bin",
+                                  env=dict(os.environ, XDG_STATE_HOME=folder)) as process:
+                try:
+                    for _ in range(200):
+                        child = next(parent.glob("*/child"), None)
+                        if child and child.read_text().strip():
+                            break
+                        time.sleep(0.025)
+                    self.assertIsNotNone(child)
+                    pid = int(child.read_text())
+                    process.send_signal(signal.SIGINT)
+                    self.assertEqual(process.wait(timeout=5), 0)
+                    state = Path(f"/proc/{pid}/stat")
+                    if state.exists():
+                        self.assertEqual(state.read_text().split()[2], "Z")
+                    self.assertTrue(child.exists())
+                    child.unlink()  # Test marker is foreign to the launcher.
+                    files.cleanup_sessions(parent)
+                    self.assertFalse(child.parent.exists())
+                finally:
+                    if process.poll() is None:
+                        process.kill()
+
+    def test_cancel_stops_a_running_tool(self):
+        with tempfile.TemporaryDirectory() as folder, patch.object(app, "STATE", Path(folder)):
+            session = app.Session()
+            session.start_work()
+            self.addCleanup(session.stop)
+            started = time.time()
+            from threading import Timer
+            Timer(0.5, session.cancel).start()
+            with self.assertRaises(app.Cancelled):
+                session.run(["sleep", "30"], cwd=folder)
+            self.assertLess(time.time() - started, 10)
+
+    def test_export_modes_use_private_working_directory(self):
+        with tempfile.TemporaryDirectory() as folder, patch.object(app, "STATE", Path(folder)):
+            for mode, expected in [(app.REEL, ["42"]), (app.INNING, ["42", "--inning", "31", "bottom"]),
+                                   (app.WHOLE, ["42", "--whole-game"])]:
+                session = app.Session()
+                with patch.object(session, "prepare"), patch.object(session, "build"), \
+                        patch.object(session, "serve"), patch.object(session, "open"), \
+                        patch.object(session, "run", side_effect=fake_export) as run:
+                    session.new_game("42", mode, 31, "bottom")
+                    args = run.call_args.args[0]
+                    self.assertEqual(args[args.index("--") + 1:], ["--stdout", *expected])
+                    self.assertEqual(run.call_args.kwargs["cwd"], session.work)
+                session.stop()
+
+
+@unittest.skipIf(os.getenv("BB_SKIP_SLOW") or not shutil.which("cargo", path=app.tool_env()["PATH"]),
+                 "needs Rust (cargo)")
+class Determinism(unittest.TestCase):
+    def test_real_exporter_cannot_follow_a_late_public_symlink(self):
+        with tempfile.TemporaryDirectory() as folder, patch.object(app, "STATE", Path(folder)):
+            session = app.Session()
+            session.start_work()
+            self.addCleanup(session.stop)
+            unrelated = make_replay(Path(folder) / "other", "mine")
+            original = session.work / "original"
+            popen = subprocess.Popen
+
+            def swap_public(*args, **kwargs):
+                public = session.work / "public"
+                public.rename(original)
+                public.symlink_to(unrelated.parent)
+                return popen(*args, **kwargs)
+
+            with patch.object(subprocess, "Popen", side_effect=swap_public), self.assertRaises(OSError):
+                session.export("42")
+            self.assertEqual(unrelated.read_text(), "mine")
+            self.assertEqual(json.loads((original / "replay.json").read_bytes())["seed"], "42")
+
+    def export(self, folder, *args):
+        script = json.loads((app.ROOT / "threejs/package.json").read_text())["scripts"]["export"]
+        self.assertTrue(script.startswith("cargo run --manifest-path ../sim/Cargo.toml"))
+        subprocess.run(["cargo", "run", "--manifest-path", str(app.ROOT / "sim/Cargo.toml"), "--release", "--locked",
+                        "-p", "bb_game", "--example", "three_replay", "--", *args],
+                       cwd=folder, env=app.tool_env(), check=True, capture_output=True)
+        return (Path(folder) / "public/replay.json").read_bytes()
+
+    def test_same_seed_exports_an_identical_replay_twice(self):
+        for args in (["42"], *([["42", "--inning", "1", "both"]] if app.inning_supported() else [])):
+            with tempfile.TemporaryDirectory() as one, tempfile.TemporaryDirectory() as two, \
+                    tempfile.TemporaryDirectory() as three:
+                first, second = self.export(one, *args), self.export(two, *args)
+                other = self.export(three, "43", *args[1:])
+            self.assertGreater(len(first), 10000)
+            self.assertEqual(first, second, args)
+            self.assertNotEqual(first, other)
+
+
+if __name__ == "__main__":
+    unittest.main()

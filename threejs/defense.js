@@ -130,9 +130,11 @@ function throwPath(release, releasePoint, aim, coil, flip, outfield, stature) {
         [outfield ? -0.339 : -0.287, coil(0.174, 0.342, -0.316)],
         [-0.2, coil(0.477, 0.308, 0.044)],
         [-0.142, coil(0.571, 0.089, 0.302)],
-        [-0.091, aim(0.403, -0.287, outfield ? 0.329 : 0.28)],
-        [-0.06, aim(0.43, -0.114, 0.24 + 0.348 * slot)],
-        [-0.032, aim(0.484, 0.129, 0.226 + 0.59 * slot)],
+        [-0.093, aim(0.403, -0.287, outfield ? 0.329 : 0.28)],
+        // Start the last sweep early enough to carry the ball smoothly
+        // into the recorded release, even on a long outfield throw.
+        [-0.075, aim(0.43, -0.114, 0.24 + 0.348 * slot)],
+        [-0.056, aim(0.484, 0.129, 0.226 + 0.59 * slot)],
         [0, releasePoint],
         [0.037, aim(0.159, 0.73 * reachScale, 0.055 + 0.233 * slot)],
         [0.092, aim(-0.068, 0.647 * reachScale, -0.138)],
