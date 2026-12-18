@@ -15,3 +15,8 @@ export function exportReplay(seed, inning) {
   }
   return JSON.parse(exportsByArgs.get(key))
 }
+
+// The default reel has no relay. Include a real 5-4-3 in pose and camera checks.
+export function relayPlay() {
+  return exportReplay(97).plays.find((p) => p.index === 27)
+}

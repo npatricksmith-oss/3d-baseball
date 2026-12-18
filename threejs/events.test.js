@@ -1,4 +1,4 @@
-import { exportReplay } from './replay-fixtures.js'
+import { exportReplay, relayPlay } from './replay-fixtures.js'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
@@ -11,7 +11,7 @@ const { plays } = JSON.parse(readFileSync('public/replay.json'))
 const play = (index) => plays.find((p) => p.index === index)
 const role = (e) => e.actor.id & 127
 
-const relay = exportReplay(97).plays.find((p) => p.index === 27)
+const relay = relayPlay()
 const stretch = exportReplay(108).plays.find((p) => p.index === 3)
 
 test('the default reel and a 5-4-3 follow the ball through the return, relay and the bag', () => {
@@ -101,7 +101,7 @@ test('last-out fly can end at the glove with no held segment', () => {
   assert.deepEqual(fieldingEvents({ ...rally, summary: 'Home run' }, 0.4), [])
 })
 
-for (const p of plays) {
+for (const p of [...plays, relay]) {
   test('glove, release hand and repeatable relay on play ' + p.index, () => {
     const { timing, events } = review(p)
     for (const event of events) {

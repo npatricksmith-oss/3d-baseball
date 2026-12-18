@@ -96,6 +96,14 @@ fn pitch_catches(step: &PitchStep) -> Vec<Value> {
         let mut touches = vec![];
         let mut tags = vec![];
         let end = release.map_or(next, |r| r.0);
+        // Steal rules stop at the winning touch or tag. Replay the full
+        // physical contest, including a glove arriving after the touch.
+        let owns = |fielder, t| fielder == id && t >= at && t < next && t <= end;
+        for c in &step.viz.contests {
+            if c.t_tag.is_finite() && owns(c.cover, c.t_tag) {
+                tags.push(json!({"at": c.t_tag as f32, "runner": c.runner}));
+            }
+        }
         for fact in &step.facts {
             if let bb_rules::Input::TagContact {
                 t,
@@ -103,10 +111,8 @@ fn pitch_catches(step: &PitchStep) -> Vec<Value> {
                 runner,
                 holding_ball: true,
             } = fact
-                && *fielder == id
-                && *t >= at
-                && *t < next
-                && *t <= end
+                && step.viz.contests.is_empty()
+                && owns(*fielder, *t)
             {
                 tags.push(json!({"at": *t as f32, "runner": runner}));
             }

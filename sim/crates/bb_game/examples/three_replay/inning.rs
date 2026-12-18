@@ -145,6 +145,26 @@ mod tests {
     use super::*;
 
     #[test]
+    fn steal_receiver_keeps_one_tag_at_the_timeline_time_even_when_late() {
+        for (seed, index, safe) in [(150, 21, true), (219, 16, false)] {
+            let mut game = Game::new(seed, true);
+            for _ in 0..index {
+                game.step_pitch().unwrap();
+            }
+            let step = game.step_pitch().unwrap();
+            let c = &step.viz.contests[0];
+            assert_eq!(c.t_touch <= c.t_tag, safe);
+            let bytes = timeline::encode(&step, &game.st, &game.rosters);
+            let clip = flatbuffers::root::<tl::PlayTimeline>(&bytes).unwrap();
+            let tag = clip.markers().unwrap().iter()
+                .find(|m| m.kind() == tl::MarkerKind::Tag && m.agent() == c.cover).unwrap();
+            let catches = pitch_catches(&step);
+            let receiver = catches.iter().find(|v| v["id"] == c.cover).unwrap();
+            assert_eq!(receiver["tags"], json!([{"at": tag.t(), "runner": c.runner}]));
+        }
+    }
+
+    #[test]
     fn body_contact_preserves_the_record_but_does_not_announce_a_steal() {
         for (seed, index, result) in [
             (150, 21, "stole second"),

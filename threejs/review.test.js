@@ -5,12 +5,14 @@ import { PerspectiveCamera, Vector3 } from 'three'
 import { framing, shotAt } from './camera.js'
 import { playerPose } from './defense.js'
 import { review } from './review.js'
+import { relayPlay } from './replay-fixtures.js'
 import { setupStart, swingBat } from './swing.js'
 
 const { plays } = JSON.parse(readFileSync('public/replay.json'))
+const withRelay = [...plays, relayPlay()]
 
 test('seeking in either direction returns to the same shot and receiver', () => {
-  for (const play of plays) {
+  for (const play of withRelay) {
     const { cues, timing, events } = review(play)
     const evaluate = (t) => {
       const shot = shotAt('broadcast', t, timing, events)
@@ -38,7 +40,7 @@ test('seeking in either direction returns to the same shot and receiver', () => 
 test('close views keep the barrel, pitch release and catches in frame', () => {
   const camera = new PerspectiveCamera(39, 16 / 9, 0.1, 500)
   camera.up.set(0, 0, 1)
-  for (const play of plays) {
+  for (const play of withRelay) {
     const { timing, events } = review(play)
     const hitter = play.actors.find((a) => a.id === play.batter)
     const pitcher = play.actors.find((a) => a.fielding && (a.id & 127) === 1)
@@ -72,7 +74,7 @@ test('close views keep the barrel, pitch release and catches in frame', () => {
 })
 
 test('a stop or relay does not flip a player through a half-turn', () => {
-  for (const play of plays) {
+  for (const play of withRelay) {
     const { timing, events } = review(play)
     for (const actor of play.actors) {
       if (actor.id === play.batter) continue
