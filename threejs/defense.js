@@ -16,7 +16,7 @@ import {
   turn,
 } from './motion.js'
 import { profile } from './profiles.js'
-import { armDrive, gait, runningArm, runningTorso } from './gait.js'
+import { gait, runningArm, runningTorso } from './gait.js'
 import { coveringStance, receivingStance } from './footwork.js'
 import { divingStop, diveStep } from './field-slide.js'
 import { pickupSteps } from './field-steps.js'
@@ -146,7 +146,7 @@ export function playerPose(play, actor, t, contact, events, base) {
   const steps = pickupSteps(
     event,
     t,
-    (at) => poseFor(play, actor, at, contact, event, base, null),
+    (at, rhythm) => poseFor(play, actor, at, contact, event, base, null, rhythm),
     receivingStance(event),
     base,
   )
@@ -165,7 +165,7 @@ export function playerPose(play, actor, t, contact, events, base) {
   return pose
 }
 
-function poseFor(play, actor, t, contact, event, base, steps) {
+function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rhythm) {
   const role = actor.fielding ? actor.id & 127 : 0
 
   const split = receivingStance(event)
@@ -177,6 +177,15 @@ function poseFor(play, actor, t, contact, event, base, steps) {
   const run = actor.fielding
     ? gait(actor, t, -0.79 - (actor.id % 7) * 0.037, { cover, stature: style.stature })
     : gait(actor, t, actor.track[0][0] - 0.37, { base, leadUntil: contact, stature: style.stature })
+  // Once a catch sets the footfalls, use their clock for the hips,
+  // counter-rotation and arms as well. The wrist trails the elbow.
+  if (rhythm) {
+    const { phase, weight } = rhythm
+    run.swing = lerp(run.swing, Math.cos(phase + Math.PI * 0.5), weight)
+    run.wristBeat = lerp(run.wristBeat, Math.cos(phase + Math.PI * 0.433), weight)
+    run.bob = lerp(run.bob, run.sprint * (0.003 - 0.022 * Math.cos(2 * phase)), weight)
+    run.balance = lerp(run.balance, -0.645 * Math.cos(phase), weight)
+  }
   const { root, speed, shuffle } = run
   const pace = clamp(speed / 5.8, 0, 1)
   const catcher = role === 2 ? 1 - ease(t, contact + 0.065, contact + 0.51) : 0
@@ -305,7 +314,9 @@ function poseFor(play, actor, t, contact, event, base, steps) {
       ? (1 - ease(event.height, 0.45, 1.05)) * ease(dt, -0.24, -0.035) * (1 - ease(dt, 0.24, 0.41))
       : 0
   const front = forward(heading)
-  pelvis.addScaledVector(front, -0.226 * hold - 0.155 * slide)
+  // Lean into a run while keeping the held ball in front of the chest.
+  const lean = event && !event.bag && !event.diving ? 0.153 * run.pace * hold * (1 - field) : 0
+  pelvis.addScaledVector(front, -0.226 * hold - 0.155 * slide - lean)
   neck.addScaledVector(front, -(0.371 + 0.082 * pace) * hold)
   const releasePoint = throwMove ? ballAt(play.ball, event.throwAt) : null
   const flip = event?.target && releasePoint && releasePoint.z < 1.25
@@ -425,7 +436,19 @@ function poseFor(play, actor, t, contact, event, base, steps) {
   // Footprints sample the same hips as the rendered pose. Stop here
   // when laying out supports, before solving the legs and arms.
   if (steps === null)
-    return { pelvis, hips, heading, throwingSide, speed, low, outfield, flip, anchor, plantSide }
+    return {
+      pelvis,
+      hips,
+      heading,
+      throwingSide,
+      speed,
+      low,
+      outfield,
+      flip,
+      anchor,
+      plantSide,
+      phase: run.phase,
+    }
   const feet = [-1, 1].map(run.foot)
   // A stationary pivot can have the release over the bag or a full
   // stride ahead. Set both prints once in the outgoing direction.
@@ -514,7 +537,7 @@ function poseFor(play, actor, t, contact, event, base, steps) {
       )
       ankle.lerp(landing.setZ(glove ? 0.101 : 0.214), glove ? slide : 1 - (1 - slide) ** 4)
     }
-    const weight = glove ? steps?.lead : steps?.rear
+    const weight = steps?.blend(side, glove)
     const print = weight && steps.foot(side, pelvis, hips)
     if (print) {
       // Lift into a new footprint instead of sliding a flat sole from
@@ -597,14 +620,26 @@ function poseFor(play, actor, t, contact, event, base, steps) {
     )
   }
 
-  function armPose(side, step) {
+  const legs = [legPose(-1, feet[0]), legPose(1, feet[1])]
+  function armPose(side) {
     const glove = side !== throwingSide
     const shoulder = shoulderAt(side)
-    if (!actor.fielding) return runningArm(shoulder, heading, side, run, style)
+    const stroke = runningArm(shoulder, heading, side, run, style)
+    if (!actor.fielding) return stroke
+    const swing = run.pace * (1 - catcher)
     const hand = facing(neck, side * (0.287 - 0.065 * ready), 0.117 + 0.23 * ready, -0.539).lerp(
-      armDrive(neck, heading, side, step.stride, run.sprint, 1),
-      run.pace * (1 - shuffle),
+      stroke.hand,
+      swing,
     )
+    // The glove is wider than a bare hand. Guide it past the
+    // outside of the thigh before turning it toward a catch.
+    const { hip, knee } = legs[side > 0 ? 1 : 0]
+    const upper = knee.clone().sub(hip)
+    const gap = hand.clone().sub(hip)
+    gap.addScaledVector(upper, -clamp(gap.dot(upper) / upper.lengthSq(), 0, 1))
+    const margin = (glove ? 0.271 : 0.233) + 0.108 * (style.build - 1) - gap.length()
+    const room = (margin + Math.hypot(margin, 0.025)) * 0.6
+    hand.addScaledVector(across(hips), side * room)
     if (catcher) {
       const show = ease(t, -1.9, -0.78)
       const shift = ease(t, 0, contact)
@@ -697,6 +732,11 @@ function poseFor(play, actor, t, contact, event, base, steps) {
       shoulder.addScaledVector(reach.normalize(), extend * throwMove)
     }
     const pole = facing(new V(), side * 0.86, -0.75, -1)
+    const free = swing * (1 - field) * (1 - hold) * (1 - throwMove) * (1 - (dive?.weight ?? 0))
+    if (free) {
+      const running = stroke.elbow.clone().sub(shoulder.clone().lerp(stroke.hand, 0.5))
+      pole.lerp(running.setLength(1.51), free)
+    }
     if (glove)
       pole.lerp(
         facing(new V(), side * 1.28, -0.32 * high - 0.15, -0.59),
@@ -726,7 +766,11 @@ function poseFor(play, actor, t, contact, event, base, steps) {
     // Keep a full forearm even when folding the glove to the chest.
     const axis = hand.clone().sub(shoulder).normalize()
     pole.addScaledVector(axis, -axis.dot(pole)).normalize()
-    const open = lerp(0.37 + 0.54 * low, ease(release, -0.016, 0.056), Math.max(hold, throwMove))
+    const open = lerp(
+      lerp(0.37 + 0.54 * low, stroke.open, free),
+      ease(release, -0.016, 0.056),
+      Math.max(hold, throwMove),
+    )
     const arm = { shoulder, hand, open, elbow: joint(shoulder, hand, pole, 0.343 * style.stature) }
     if (dive && !glove) {
       const brace = dive.weight * (1 - 0.65 * dive.push)
@@ -773,8 +817,8 @@ function poseFor(play, actor, t, contact, event, base, steps) {
     chest,
     head,
     look,
-    arms: [armPose(-1, feet[0]), armPose(1, feet[1])],
-    legs: [legPose(-1, feet[0]), legPose(1, feet[1])],
+    arms: [armPose(-1), armPose(1)],
+    legs,
   }
   const pitch = role === 1 ? (1 - ease(t, 0.38, 1.04)) * (1 - faceBall) : 0
   return pitch ? delivery(play, actor, t, style, pose, pitch, 1 - faceBall) : pose

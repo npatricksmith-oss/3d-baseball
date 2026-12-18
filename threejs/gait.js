@@ -236,8 +236,7 @@ export function gait(actor, t, first, { mirror = 1, base, leadUntil, cover, stat
     const off = initial ? next - 0.21 : steps[i] + from.hold
     const u = clamp((t - off) / (next - off), 0, 1)
     const travel = ease(u, 0, 1)
-    const stride = -side * swing
-    if (initial) return { ...to, initial, travel, stride, heel: 0 }
+    if (initial) return { ...to, initial, travel, heel: 0 }
 
     if (u === 0) {
       const support = (t - steps[i]) / from.hold
@@ -246,7 +245,7 @@ export function gait(actor, t, first, { mirror = 1, base, leadUntil, cover, stat
         from.push * ease(support, 0.57 - 0.128 * from.fast, 1)
       const ankle = from.ankle.addScaledVector(forward(from.toe), studShift(heel))
       ankle.z = soleHeight(heel)
-      return { ...from, heel, stride }
+      return { ...from, heel }
     }
 
     // Fold the heel back early, bring the knee through, then reach out
@@ -335,7 +334,7 @@ export function gait(actor, t, first, { mirror = 1, base, leadUntil, cover, stat
       tilt += shift
     }
     ankle.z = Math.max(ankle.z, soleHeight(tilt))
-    return { ankle, toe, heel: tilt, stride }
+    return { ankle, toe, heel: tilt }
   }
   // Give the arms room for a checking step even when speed is zero
   // at the instant a runner changes direction.
@@ -343,6 +342,7 @@ export function gait(actor, t, first, { mirror = 1, base, leadUntil, cover, stat
   const stand = (1 - ease(speed, 1.82, 4.62)) * (1 - shuffle) * (1 - 0.84 * brake)
   return {
     stand,
+    phase,
     walk,
     balance,
     root,
@@ -359,16 +359,6 @@ export function gait(actor, t, first, { mirror = 1, base, leadUntil, cover, stat
     foot,
     shuffle,
   }
-}
-
-// Lift the cuff toward the sternum on the forward stroke and drive
-// the elbow behind the ribs on the return. Let both arms hang at rest.
-export function armDrive(neck, heading, side, stride, sprint, pace) {
-  const hand = neck.clone()
-  hand.addScaledVector(across(heading), side * (0.253 - 0.069 * Math.max(0, -stride) * sprint))
-  hand.addScaledVector(forward(heading), 0.088 + pace * (0.075 - (0.23 + 0.156 * sprint) * stride))
-  hand.z -= 0.56 - pace * (0.25 - 0.195 * stride)
-  return hand
 }
 
 // Swing the upper arm from the shoulder. Let the forearm change

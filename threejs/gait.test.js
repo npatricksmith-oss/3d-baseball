@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs'
 import { Line3, Vector3 } from 'three'
 import { pickupSteps } from './field-steps.js'
 import { gait } from './gait.js'
+import { soleHeight } from './legs.js'
 import { playerPose } from './defense.js'
 import { review } from './review.js'
 import { poseAt } from './tracks.js'
@@ -397,4 +398,29 @@ test('a relay man steps around the ball as he turns to carry it away', () => {
       assert.ok(planted >= 8)
     }
   }
+})
+
+test('the shortstop carries the running rhythm through the last step into a grounder', () => {
+  const play = plays.find((p) => p.index === 31)
+  const { timing, events } = review(play)
+  const e = events[0]
+  let air = 0
+  let steps = 0
+  let last = 0
+  for (let i = -164; i <= -58; i++) {
+    const p = playerPose(play, e.actor, e.at + i / 120, timing.contact, events, park.base)
+    const [l, r] = p.legs
+    const along = forward(p.hips)
+    const lead = l.ankle.clone().sub(r.ankle).dot(along)
+    const clear = ({ ankle, heel }) => ankle.z - soleHeight(heel) > 0.01
+    air = clear(l) && clear(r) ? air + 1 : 0
+    assert.ok(air <= 20)
+    if (Math.abs(lead) < 0.3) continue
+    const [a, b] = p.arms
+    for (const key of ['shoulder', 'elbow', 'hand'])
+      assert.ok(b[key].clone().sub(a[key]).dot(along) * lead > 0, key + ' at ' + i)
+    if (Math.sign(lead) !== last) steps++
+    last = Math.sign(lead)
+  }
+  assert.ok(steps >= 3)
 })

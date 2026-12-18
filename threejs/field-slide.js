@@ -92,7 +92,7 @@ export function diveStep(event, t, glove, side, hip, pelvis, heading, style) {
     const pivot = point(
       poseAt(event.actor.track, riseAt + 0.073).position,
       incoming,
-      side * 0.279,
+      side * (extended ? 0.279 : 0.472),
       -0.112,
       0.092,
     )
@@ -101,7 +101,11 @@ export function diveStep(event, t, glove, side, hip, pelvis, heading, style) {
     landing.z += (extended ? 0.045 : 0.068) * lift
   }
   const toe =
-    turn(heading + side * (extended ? 0.064 : 0.567), incoming + side * 0.24, stand) +
+    turn(
+      heading + side * (extended ? 0.064 : 0.567),
+      incoming + side * (extended ? 0.24 : 0.549),
+      stand,
+    ) +
     side * 0.333 * lift
   const heel = (extended ? 1.413 : -0.092) * (1 - stand)
   return { ankle: landing, weight, toe, heel }

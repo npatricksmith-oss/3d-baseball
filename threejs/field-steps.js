@@ -33,24 +33,52 @@ function footfalls(event, sample) {
   first.side ??= -throwingSide
   const last = prints.at(-1)
   const end = Math.max(last.at + 0.92, event.actor.track.at(-1)[0] + 0.67)
-  const leadIn = 8
+  // Match the approach to the foot already in support. Blend in
+  // phase, or a handoff between opposite strides lifts both boots.
+  const join = at - 1.075
+  const { phase } = sample(join)
+  let interval = 0.216
+  if (phase != null) {
+    // Mid-stance in gait() comes .29 of a beat after heel strike.
+    // Add only whole pairs of steps to reach the requested foot.
+    const remaining = (first.side > 0 ? 1.29 : 0.29) - phase
+    const count = remaining + 2 * Math.round(((first.at - join) / interval - remaining) / 2)
+    interval = (first.at - join) / count
+  }
+  const leadIn = 10
   const endIndex = prints.length - 1 + leadIn
   for (let i = 1; i <= Math.ceil((end - last.at) / 0.225); i++)
     prints.push({ at: last.at + i * 0.225, side: i % 2 ? -last.side : last.side })
   // Previous landing for both feet before the approach blends in.
   for (let i = 1; i <= leadIn; i++)
-    prints.unshift({ at: first.at - i * 0.216, side: i % 2 ? -first.side : first.side })
+    prints.unshift({ at: first.at - i * interval, side: i % 2 ? -first.side : first.side })
   return {
     prints,
+    join,
     releaseIndex: throwAt == null ? Infinity : endIndex,
     finalPlant: stop ? endIndex : Infinity,
   }
 }
 
+// The straight run is timed from heel strike. Here the footfalls
+// are centred on mid-stance, when the opposite leg is passing.
+function rhythm(prints, t, weight) {
+  const i = clamp(
+    prints.findLastIndex((p) => p.at <= t),
+    0,
+    prints.length - 2,
+  )
+  const a = prints[i]
+  const u = (t - a.at) / (prints[i + 1].at - a.at)
+  const phase = Math.PI * (u + (a.side > 0 ? 1 : 0))
+  return { phase, weight }
+}
+
 const pickups = new WeakMap()
-function plan(event, sample, base) {
+function plan(event, pose, base) {
   const { throwAt } = event
-  const { prints, releaseIndex, finalPlant } = footfalls(event, sample)
+  const { prints, releaseIndex, finalPlant, join } = footfalls(event, pose)
+  const sample = (at) => pose(at, rhythm(prints, at, 1))
   const release = throwAt != null && event.target ? sample(throwAt) : null
   const throwStep = release !== null && !release.flip
   const plant = throwStep ? 1 - ease(release.speed, 0.75, 3.92) : 0
@@ -152,13 +180,24 @@ function plan(event, sample, base) {
       brace: (throwStep && i === releaseIndex) || i === finalPlant,
     })
   }
-  return steps
+  // Change each leg's stride only while it is recovering, with the
+  // opposite foot in support. A flat print never slides into another.
+  const switchAt = [-1, 1].map((side) =>
+    prints
+      .filter((p) => p.side !== side)
+      .reduce((best, p) => (Math.abs(p.at - join) < Math.abs(best - join) ? p.at : best), Infinity),
+  )
+  return { steps, prints, base, switchAt }
 }
 
 export function pickupSteps(event, t, sample, split, base) {
-  if (!event || split || event.reachOnly || t < event.at - 1.24) return
+  if (!event || split || event.reachOnly || t < event.at - 1.48) return
   const pickup =
-    (event.bag || event.touches?.length || event.height <= 0.45 || event.heldAt != null) &&
+    (event.terminal ||
+      event.bag ||
+      event.touches?.length ||
+      event.height <= 0.45 ||
+      event.heldAt != null) &&
     !event.diving &&
     !event.riseAt
   if (!pickup && event.throwAt == null) return
@@ -169,16 +208,19 @@ export function pickupSteps(event, t, sample, split, base) {
     : event.bag
       ? ease(t - event.at, 0.042, 0.206)
       : ease(step, 0, 0.177)
-  if (!weight) return
+  if (!weight && !pickup) return
   if (!pickups.has(event) || pickups.get(event).base !== base)
-    pickups.set(event, { base, steps: plan(event, sample, base) })
-  const { steps } = pickups.get(event)
+    pickups.set(event, plan(event, sample, base))
+  const { steps, prints, switchAt } = pickups.get(event)
   return {
     pickup,
+    rhythm: rhythm(prints, t, weight),
     // Move into the throw one foot at a time. A hurried relay and a
     // ground pickup already key off the instant of the catch.
-    lead: weight,
-    rear: pickup || event.bag ? weight : ease(step, 0.165, 0.342),
+    blend(side, glove) {
+      if (!pickup) return glove || event.bag ? weight : ease(step, 0.165, 0.342)
+      return ease(t - switchAt[side > 0 ? 1 : 0], -0.105, 0.105)
+    },
     foot(side, pelvis, hips) {
       const list = steps[side > 0 ? 1 : 0]
       const i = Math.max(
