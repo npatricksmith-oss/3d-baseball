@@ -4,7 +4,7 @@ The owner's list of what he has seen and wants, with where each stands. The lett
 
 `[x]` done · `[~]` partly done (the note says what is left) · `[ ]` not started
 
-**Last updated:** 2026-12-17
+**Last updated:** 2026-12-18
 
 # Added 2026-11-16
 
@@ -44,7 +44,7 @@ Fielding and throwing:
 - [ ] B. Implement a game settings screen.
 - [~] A. Implement baserunners sliding at appropriate times. *Since 2026-11-16 a runner slides feet-first into second, third or home when a play is being made on him there. Playback now includes a braking step for uncontested stops at second and third, and slides on close outs where the recorded runner stops short. On 51001/112 the runner brakes onto third while the idle cover waits beside the bag. On 7855/44 he runs through home and slows beyond the plate. The sim still stops him instantly.* *2026-11-23 (Q39): a runner going back to his base on a close play now dives back headfirst, about once a game. This is the sim's own move: he gets there sooner than by braking, and he is down a second before he can run again. It is drawn with his hand on the bag when the sim has it touch.*
 - [ ] A. Implement stolen bases.
-- [~] A. Variety of body shapes, nationalities, ethnicities, skin color. *Height, build and skin tone vary by player; names do not yet follow nationality.*
+- [~] A. Variety of body shapes, nationalities, ethnicities, skin color. *Height, build and skin tone vary by player. As of 2026-12-18, the league generator draws the name pool first to keep every existing league and save unchanged. It then draws the player's country from those that use that pool, so name and country always agree (12 countries in an estimated MLB-style mix). Choosing the pool by country and adding per-country pools will wait until the open PRs merge because this changes `roster.rs` and stored name-origin values. Taiwan, Curacao and others still need pools. Appearance, skin tone and the player screen do not yet use nationality.*
 - [x] A. Team uniforms.
 - [x] A. Limits of play area (I saw a foul ball go back out of play and continued on). After the ball goes out of the stadium, cut back to field of play. *Since 2026-11-16, after a foul into the seats the game goes straight to the next pitch.*
 - [ ] A. Runners are leading off before the pitcher gets set on the mound. In the real world the pitcher would pick them off.
