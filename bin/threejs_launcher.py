@@ -36,7 +36,7 @@ STATE = Path(os.getenv("XDG_STATE_HOME", Path.home() / ".local/state")) / "3d-ba
 LOG = STATE / "threejs-launch.log"
 SAVED = Path(os.getenv("BB_SAVED_GAMES", Path.home() / "3D Baseball Saved Games"))
 HALVES = ("both", "top", "bottom")
-MAX_INNING = 30
+MAX_INNING = 99
 SAVE_VERSION = 1
 REEL, INNING, WHOLE = range(3)
 
@@ -140,22 +140,34 @@ def _slug(text, limit=40):
     return re.sub(r"[^A-Za-z0-9]+", "-", text).strip("-")[:limit].strip("-")
 
 
+def _remove_owned_folder(path, created):
+    """Leave a moved or replaced directory alone, even at the original path."""
+    try:
+        if os.path.samestat(created, path.lstat()):
+            shutil.rmtree(path, ignore_errors=True)
+    except OSError:
+        pass
+
+
 def save_game(meta, replay, viewer, note, folder=None):
     """Store seed, date, note, the replay file and the viewer it ran in.
 
-    Written to a hidden folder first and renamed, so a half-written save never shows up."""
+    Reserve a unique directory atomically. Only publish game.json after the files are ready."""
     folder = Path(folder or SAVED)
     note = (note or "").strip()[:500]
     now = time.localtime()
     stamp = time.strftime("%Y-%m-%d %H%M%S", now)
     name = f"{stamp} seed {meta['seed']}" + (f" - {_slug(note)}" if _slug(note) else "")
     folder.mkdir(parents=True, exist_ok=True)
-    final = folder / name
     count = 1
-    while final.exists():
-        count += 1
-        final = folder / f"{name} ({count})"
-    work = Path(tempfile.mkdtemp(prefix=".saving-", dir=folder))
+    while True:
+        work = folder / (name if count == 1 else f"{name} ({count})")
+        try:
+            work.mkdir()
+            break
+        except FileExistsError:
+            count += 1
+    created = work.stat()
     try:
         shutil.copy2(replay, work / "replay.json")
         if viewer and (Path(viewer) / "index.html").is_file():
@@ -163,12 +175,12 @@ def save_game(meta, replay, viewer, note, folder=None):
         record = dict(meta, version=SAVE_VERSION, note=note, saved_at=time.strftime("%Y-%m-%dT%H:%M:%S%z", now),
                       replay_sha256=_sha256(work / "replay.json"), game_commit=_game_commit(),
                       has_viewer=(work / "viewer").is_dir())
-        (work / "game.json").write_text(json.dumps(record, indent=2) + "\n")
-        work.rename(final)
+        with (work / "game.json").open("x") as file:
+            file.write(json.dumps(record, indent=2) + "\n")
     except BaseException:
-        shutil.rmtree(work, ignore_errors=True)
+        _remove_owned_folder(work, created)
         raise
-    return final
+    return work
 
 
 def list_saved(folder=None):
@@ -182,8 +194,21 @@ def list_saved(folder=None):
             continue
         try:
             meta = json.loads((path / "game.json").read_text())
-            meta["seed"], meta["saved_at"]
-        except (OSError, ValueError, KeyError, TypeError):
+            if not isinstance(meta, dict) or not isinstance(meta.get("saved_at"), str):
+                continue
+            time.strptime(meta["saved_at"], "%Y-%m-%dT%H:%M:%S%z")
+            if not isinstance(meta.get("seed"), str) or not meta["seed"] or parse_seed(meta["seed"]) != meta["seed"]:
+                continue
+            if not isinstance(meta.get("note", ""), str) or not isinstance(meta.get("whole_game", False), bool):
+                continue
+            meta.get("note", "").encode("utf-8")  # Reject unpaired surrogates before GTK sees them.
+            if meta.get("mode", "reel") not in ("reel", "inning", "whole"):
+                continue
+            if meta.get("inning") is not None:
+                if type(meta["inning"]) is not int or meta.get("half", "both") not in HALVES:
+                    continue
+                parse_inning(meta["inning"])
+        except (OSError, ValueError, RecursionError, OverflowError):
             continue
         games.append(dict(meta, path=path))
     games.sort(key=lambda g: (g["saved_at"], g["path"].name), reverse=True)
@@ -222,17 +247,6 @@ def tool_env():
     return env
 
 
-def merge_replays(parts):
-    """Join per-inning exports into one whole-game replay (same seed and park)."""
-    first = parts[0]
-    plays = []
-    for part in parts:
-        if part.get("seed") != first.get("seed") or part.get("park") != first.get("park"):
-            raise LaunchError("The innings came from different games, so they can't be joined.")
-        plays += part["plays"]
-    return dict(first, plays=plays)
-
-
 class Quiet(http.server.SimpleHTTPRequestHandler):
     def log_message(self, *args):
         pass
@@ -253,6 +267,7 @@ class Session:
         self.server = None
         self.thread = None
         self.work = None
+        self.work_stat = None
         self.viewer = None
         self.replay = None
         self.saved_path = None
@@ -270,6 +285,8 @@ class Session:
                     args, cwd=cwd, env=tool_env(), stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                     stderr=subprocess.STDOUT, text=True, errors="replace", start_new_session=True) as process:
                 self.process = process
+                if self.cancelled.is_set():
+                    self.cancel()
                 log.write(f"\n$ {' '.join(map(str, args))}\n")
                 for line in process.stdout:
                     log.write(line)
@@ -294,7 +311,7 @@ class Session:
     def cancel(self):
         self.cancelled.set()
         process = self.process
-        if process:
+        if process and process.poll() is None:
             try:
                 os.killpg(process.pid, signal.SIGTERM)
             except OSError:
@@ -309,28 +326,28 @@ class Session:
                 raise LaunchError(hint)
         if not (THREE / "package.json").is_file():
             raise LaunchError("The Three.js viewer folder is missing from this copy of the game.")
-        try:
-            lock = _sha256(THREE / "package-lock.json")
-        except OSError as error:
-            raise LaunchError("The viewer's package-lock.json is missing from this copy of the game.") from error
-        stamp = THREE / "node_modules/.launcher-lock"
-        vite = THREE / "node_modules/.bin/vite"
-        if vite.exists() and not stamp.is_file():
-            # An existing install from before this launcher: keep it when it matches the lock file,
-            # so an offline start never wipes a working node_modules.
-            ok = subprocess.run(["npm", "ls", "--depth=0"], cwd=THREE, env=tool_env(), stdin=subprocess.DEVNULL,
-                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode == 0
-            if ok:
-                stamp.write_text(lock)
-        if not vite.exists() or not stamp.is_file() or stamp.read_text() != lock:
-            self.progress("Installing the viewer's files (first time, or after an update)…")
-            self.run(["npm", "ci", "--no-audit", "--no-fund"], cwd=THREE,
+        # Vite copies public/ wholesale. Give it only this game's replay and viewer sources.
+        for pattern in ("*.js", "*.css", "index.html", "package.json", "package-lock.json"):
+            for source in THREE.glob(pattern):
+                if not source.name.endswith(".test.js"):
+                    shutil.copyfile(source, self.work / source.name)
+        modules = THREE / "node_modules"
+        if (modules / ".bin/vite").is_file() and subprocess.run(
+                ["npm", "ls", "--depth=0"], cwd=THREE, env=env, stdin=subprocess.DEVNULL,
+                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode == 0:
+            (self.work / "node_modules").symlink_to(modules, target_is_directory=True)
+        else:
+            self.progress("Installing the viewer's files for this game…")
+            self.run(["npm", "ci", "--no-audit", "--no-fund"], cwd=self.work,
                      failure_hint="Couldn't install the viewer's files. Check the internet connection.")
-            stamp.write_text(lock)
 
-    def export(self, seed, inning=None, half="both"):
-        """Run the exporter; returns the replay data as it came out."""
-        args = ["npm", "run", "export", "--", *export_args(seed, inning, half)]
+    def export(self, seed, inning=None, half="both", whole=False):
+        # npm run changes the working directory to the package root. Run the
+        # same Cargo command directly so public/replay.json stays private.
+        args = ["cargo", "run", "--manifest-path", ROOT / "sim/Cargo.toml", "--release", "--locked",
+                "-p", "bb_game", "--example", "three_replay", "--", *export_args(seed, inning, half)]
+        if whole:
+            args.append("--whole-game")
         crates = 0
 
         def line(text):
@@ -342,38 +359,23 @@ class Session:
                 self.progress("Playing the game…")
 
         self.progress("Playing the game…")
-        self.run(args, cwd=THREE, on_line=line, failure_hint="The game couldn't be played.")
-        out = THREE / "public/replay.json"
+        self.run(args, cwd=self.work, on_line=line, failure_hint="The game couldn't be played.")
+        out = self.work / "public/replay.json"
         try:
             data = json.loads(out.read_text())
         except (OSError, ValueError) as error:
             raise LaunchError("The game was played but its replay file is missing or damaged.") from error
-        if not data.get("plays"):
-            raise LaunchError("That game has nothing to show.")
-        return data
-
-    def export_whole_game(self, seed):
-        """Inning 1, 2, 3… until the exporter says an inning was not played."""
-        parts = []
-        for inning in range(1, MAX_INNING + 1):
-            self.progress(f"Playing inning {inning}…")
-            try:
-                parts.append(self.export(seed, inning, "both"))
-            except LaunchError as error:
-                if parts and any("not played" in line for line in error.lines):
-                    break
-                raise
-        out = THREE / "public/replay.json"
-        data = merge_replays(parts)
-        out.write_text(json.dumps(data, separators=(",", ":")))
-        return data
+        if not isinstance(data, dict) or data.get("seed") != seed or not data.get("plays"):
+            raise LaunchError("The replay is empty or belongs to a different game.")
 
     def build(self):
         self.progress("Building the viewer…")
         self.viewer = self.work / "viewer"
-        self.run([str(THREE / "node_modules/.bin/vite"), "build", "--outDir", str(self.viewer), "--emptyOutDir"],
-                 cwd=THREE, failure_hint="The viewer couldn't be built.")
-        shutil.copy2(THREE / "public/replay.json", self.viewer / "replay.json")
+        self.viewer.mkdir()
+        self.run([str(self.work / "node_modules/.bin/vite"), "build", "--outDir", str(self.viewer),
+                  "--no-emptyOutDir"], cwd=self.work, failure_hint="The viewer couldn't be built.")
+        if not (self.viewer / "replay.json").is_file():
+            raise LaunchError("The viewer was built without its replay.")
         if not (self.viewer / "index.html").is_file():
             raise LaunchError("The viewer was built without a page to open.")
         self.replay = self.viewer / "replay.json"
@@ -404,17 +406,14 @@ class Session:
         seed = parse_seed(seed)
         if mode == INNING:
             inning, half = parse_inning(inning), parse_half(half)
-        self.work = Path(tempfile.mkdtemp(prefix="threejs-", dir=self._state()))
+        self.start_work()
         if self.cancelled.is_set():
             raise Cancelled()
         self.meta = {"seed": seed, "mode": ["reel", "inning", "whole"][mode],
                      "inning": inning if mode == INNING else None,
                      "half": half if mode == INNING else None, "whole_game": mode == WHOLE}
         self.prepare()
-        if mode == WHOLE:
-            self.export_whole_game(seed)
-        else:
-            self.export(seed, inning if mode == INNING else None, half)
+        self.export(seed, inning if mode == INNING else None, half, whole=mode == WHOLE)
         self.build()
         self.serve(self.viewer)
         self.progress("Opening your browser…")
@@ -435,9 +434,10 @@ class Session:
         else:
             # No saved page: use today's viewer with the saved replay file.
             self.progress("This save has no page of its own, so it opens in today's viewer with the saved replay…")
-            self.work = Path(tempfile.mkdtemp(prefix="threejs-", dir=self._state()))
+            self.start_work()
             self.prepare()
-            shutil.copy2(replay, THREE / "public/replay.json")
+            (self.work / "public").mkdir()
+            shutil.copy2(replay, self.work / "public/replay.json")
             self.build()
             self.serve(self.viewer)
         self.progress("Opening your browser…")
@@ -452,6 +452,10 @@ class Session:
         self.saved_path = save_game(self.meta, self.replay, self.viewer, note)
         return self.saved_path
 
+    def start_work(self):
+        self.work = Path(tempfile.mkdtemp(prefix="threejs-", dir=self._state())).resolve()
+        self.work_stat = self.work.stat()
+
     @staticmethod
     def _state():
         folder = STATE / "threejs-sessions"
@@ -464,23 +468,9 @@ class Session:
         if server:
             server.shutdown()
             server.server_close()
-        if self.work:
-            shutil.rmtree(self.work, ignore_errors=True)
+        if self.work and self.work_stat:
+            _remove_owned_folder(self.work, self.work_stat)
             self.work = None
-
-
-def clean_old_sessions():
-    """Leftovers from a launcher that was killed. Run only by the first window of a launcher
-    (never by a second click that merely raises the open window)."""
-    folder = STATE / "threejs-sessions"
-    if folder.is_dir():
-        for path in folder.iterdir():
-            try:
-                old = time.time() - path.stat().st_mtime > 86400
-            except OSError:
-                continue
-            if old:
-                shutil.rmtree(path, ignore_errors=True)
 
 
 # ---------------------------------------------------------------- terminal mode
@@ -548,7 +538,6 @@ def main_gui():
     app = Adw.Application(application_id="org.baseball.ThreeJsLauncher")
 
     def create_window(app):
-        clean_old_sessions()
         window = Adw.ApplicationWindow(application=app, title="3D Baseball (Three.js)", default_width=420,
                                        resizable=False)
         view = Adw.ToolbarView()
@@ -569,7 +558,7 @@ def main_gui():
         seed = Adw.EntryRow(title="Seed (blank for a new random game)", input_purpose=Gtk.InputPurpose.DIGITS)
         watch = Adw.ComboRow(title="Watch", model=Gtk.StringList.new(
             ["Play reel (six plays)", "An inning", "Whole game"]))
-        inning = Adw.SpinRow.new_with_range(1, 15, 1)
+        inning = Adw.SpinRow.new_with_range(1, MAX_INNING, 1)
         inning.set_title("Inning")
         half = Adw.ComboRow(title="Half", model=Gtk.StringList.new(["Both halves", "Top", "Bottom"]))
         for row in (seed, watch, inning, half):
@@ -654,7 +643,8 @@ def main_gui():
                     GLib.idle_add(done, None, f"Something unexpected went wrong. Details: {LOG}")
                 else:
                     GLib.idle_add(done, result, "")
-            Thread(target=run, daemon=True).start()
+            state["worker"] = Thread(target=run)
+            state["worker"].start()
 
         def to_menu(message=""):
             state["session"] = None
@@ -748,7 +738,9 @@ def main_gui():
         def closing(*_):
             session = state["session"]
             if session:
-                session.stop()  # Stops the localhost server and any build in progress.
+                session.cancel()
+                state["worker"].join()  # Never delete files underneath the build.
+                session.stop()
             return False
 
         def ready(message):

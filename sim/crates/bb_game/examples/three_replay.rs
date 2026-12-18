@@ -136,6 +136,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     let mut game = Game::new(seed, true);
     let plays = match args.next().as_deref() {
         None => reel(&mut game)?,
+        Some("--whole-game") if args.next().is_none() => whole_game(&mut game)?,
         Some("--inning") => {
             let n = args.next().ok_or("missing inning number")?.parse()?;
             let half = args.next().unwrap_or_else(|| "both".into());
@@ -144,7 +145,7 @@ fn main() -> Result<(), Box<dyn Error>> {
             }
             inning::export(&mut game, n, &half)?
         }
-        _ => return Err("expected SEED [--inning N [top|bottom|both]]".into()),
+        _ => return Err("expected SEED [--inning N [top|bottom|both] | --whole-game]".into()),
     };
     let field = game.field();
     let fence: Vec<_> = (-48..=48)
@@ -183,4 +184,29 @@ fn reel(game: &mut Game) -> Result<Vec<Value>, Box<dyn Error>> {
         return Err("no balls in play".into());
     }
     Ok(plays)
+}
+
+fn whole_game(game: &mut Game) -> Result<Vec<Value>, Box<dyn Error>> {
+    let mut plays = vec![];
+    while !game.finished() {
+        let n = game.st.inning;
+        plays.extend(inning::export(game, n, "both")?);
+    }
+    if game.st.status == bb_rules::Status::InProgress {
+        return Err("game still tied at the simulator limit".into());
+    }
+    Ok(plays)
+}
+
+#[test]
+fn whole_game_continues_past_thirty() {
+    let mut game = Game::new(42, true);
+    game.st.inning = 31;
+    for runs in &mut game.st.runs_by_inning {
+        runs.resize(31, 0);
+    }
+    let plays = whole_game(&mut game).unwrap();
+    assert_eq!(plays[0]["pitch"]["before"]["inning"], 31);
+    assert!(game.finished());
+    assert_ne!(game.st.score()[0], game.st.score()[1]);
 }

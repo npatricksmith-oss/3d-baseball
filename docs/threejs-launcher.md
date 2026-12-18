@@ -18,21 +18,27 @@ This adds **3D Baseball (Three.js)** next to **3D Baseball** in Activities. Remo
 
 1. Open **3D Baseball (Three.js)**. It checks for updates first. It moves a clean `main` copy straight
    forward and otherwise says why it kept your version.
-2. Leave the seed blank for a new random game, or type a seed. After the in-game inning mode is merged
-   (PR 72) a **Watch** choice appears: the six-play reel, one inning (both halves, top or bottom) or the
-   whole game. Before that, only the reel is offered.
-3. **Watch a new game** shows plain-words progress (the first run installs the viewer's files and builds
-   the simulator, which takes a few minutes), then opens the viewer in the default browser at a
+2. Leave the seed blank for a new random game, or type a seed. Under **Watch**, choose the six-play
+   reel, one inning (both halves, top or bottom) or the whole game. Whole games include extra innings.
+   If the game is still tied after the simulator's 99-inning limit, the launcher reports it as unfinished.
+3. **Watch a new game** shows plain-words progress (the first simulator build
+   can take a few minutes), then opens the viewer in the default browser at a
    `127.0.0.1` address. The page is only reachable from this laptop.
 4. Close the launcher window, or press **Stop and close**, to stop the local server.
+
+Each game builds in its own temporary folder. The launcher leaves `threejs/public/replay.json` alone
+and reuses a working `threejs/node_modules` if available. Otherwise it installs the viewer's dependencies
+in the temporary folder for that session. Closing a game removes only its own folder. A forced shutdown
+can leave files behind because the launcher never deletes another session based on its age.
 
 ## Saving and reopening
 
 - **Save this game** asks for a short note and stores the seed, date, note, the exported replay file
   (`replay.json`) and the built viewer in `~/3D Baseball Saved Games/<date time> seed <N> - <note>/`.
-- **Open a saved game…** lists saves newest first by date and note.
+- **Open a saved game…** lists saves newest first by date and note, skipping unreadable entries.
   - **Open exactly as it was saved** serves the saved viewer with the saved replay, so it looks and plays
-    as it did even after the game code has changed. A save whose replay file was altered is refused.
+    as it did even after the game code has changed. If the saved viewer is missing,
+    the launcher builds a new viewer for the saved replay. A changed replay is refused.
   - **Re-simulate with today's code** plays the same seed again with the current simulator and viewer.
     It does not change the save.
 - The same seed always exports the same replay (`Determinism` in `bin/test_threejs_launcher.py`).
@@ -53,4 +59,6 @@ It prints `URL http://127.0.0.1:<port>/` and runs until its input closes or it i
 
 `python3 bin/test_threejs_launcher.py` covers seed and argument handling, the update check, saving and
 listing, serving and stopping, and (with Rust installed) that one seed exports identical bytes twice.
+Run `cargo test --manifest-path sim/Cargo.toml --release -p bb_game --example three_replay` to check
+the exporter, including a game that reaches inning 31.
 Set `BB_SKIP_SLOW=1` to skip the export check.
