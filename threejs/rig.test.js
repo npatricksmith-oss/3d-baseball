@@ -482,6 +482,11 @@ test('field throws brace the front cleat, lead with the elbow and tuck the glove
       assert.ok(lift.ahead < -0.14 && release.ahead > 0.1)
       assert.ok(lift.bend > 85 && lift.bend < 120)
       assert.ok(release.bend > 14 && release.bend < 48)
+      // Extend through the ball. On a high release the elbow used
+      // to open early, fold at release, then open again.
+      assert.ok(sample(-0.026).bend > release.bend + 15)
+      assert.ok(sample(0.024).bend < release.bend)
+      assert.ok(sample(0.08).bend > release.bend + 12)
       assert.ok(release.hand.distanceTo(ballAt(play.ball, throwAt)) < 1e-6)
       assert.ok(release.front.clone().sub(release.back).dot(aim) > 0.28)
       assert.ok(release.front.distanceTo(sample(-0.022).front) < 0.001)

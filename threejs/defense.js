@@ -1,4 +1,4 @@
-import { catchGrip } from './arms.js'
+import { catchGrip, shoulderCap } from './arms.js'
 import { legTarget, soleHeight } from './legs.js'
 import { Vector3 as V } from 'three'
 import { ballAt, poseAt } from './tracks.js'
@@ -744,6 +744,32 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
         )
       hand.copy(shoulder).add(reach)
     }
+    // On the way back from a full reach, fold the elbow before the
+    // hand crosses the chest. At full extension even a small change
+    // in reach can otherwise bend the elbow by 45° in one frame.
+    if (
+      event?.heldAt != null &&
+      dt > 0 &&
+      dt < 0.34 &&
+      !dive &&
+      !event.riseAt &&
+      !event.terminal &&
+      !event.bag
+    ) {
+      const over = ease(event.height, 1.45, 2.2)
+      const scoop =
+        ease(dt, 0.033 * over, 0.202 + 0.085 * over) *
+        (1 - ease(dt, 0.173 + 0.097 * over, 0.257 + 0.083 * over)) *
+        (glove ? 1 : gatherLow)
+      if (scoop) {
+        const direction = hand.clone().sub(shoulder)
+        const distance = direction.length()
+        const limit = (0.721 - 0.359 * scoop) * style.stature
+        const excess = distance - limit
+        const radius = distance - 0.5 * (excess + Math.hypot(excess, 0.061 * scoop))
+        hand.copy(shoulder).add(direction.setLength(radius))
+      }
+    }
     if (throwMove) {
       const aim = (x, y, z) => point(neck, heading, side * x, y, z)
       const coil = (x, y, z) => point(neck, chest, side * x, y, z)
@@ -762,6 +788,21 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
       const reach = hand.clone().sub(shoulder)
       const extend = 0.1 * ease(reach.length(), 0.7, 0.92)
       shoulder.addScaledVector(reach.normalize(), extend * throwMove)
+    }
+    // Straighten through release. An interpolated hand path alone
+    // can go slack between two keys and bend the elbow a second time.
+    // Both correction weights vanish at the recorded release.
+    if (throwMove && !glove && !flip) {
+      const load = ease(release, -0.094, -0.046) * (1 - ease(release, -0.021, 0))
+      const whip = ease(release, 0, 0.013) * (1 - ease(release, 0.037, 0.093))
+      const cap = shoulderCap({ pelvis, neck }, { shoulder })
+      const span = hand.clone().sub(cap)
+      const radius =
+        0.434 +
+        0.251 * ease(release, -0.085, 0.006) +
+        0.027 * ease(release, 0, 0.023) -
+        0.059 * ease(release, 0.021, 0.071)
+      hand.lerp(cap.add(span.setLength(radius * style.stature)), (load + whip) * throwMove)
     }
     const pole = facing(new V(), side * 0.86, -0.75, -1)
     const free = swing * (1 - field) * (1 - hold) * (1 - throwMove) * (1 - (dive?.weight ?? 0))
@@ -800,7 +841,7 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
     pole.addScaledVector(axis, -axis.dot(pole)).normalize()
     const open = lerp(
       lerp(0.37 + 0.54 * low, stroke.open, free),
-      ease(release, -0.016, 0.056),
+      ease(release, -0.009, 0.089),
       Math.max(hold, throwMove),
     )
     const arm = { shoulder, hand, open, elbow: joint(shoulder, hand, pole, 0.343 * style.stature) }
@@ -812,7 +853,7 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
       arm.hinge = (0.741 + 0.378 * ease(neck.z, 0.35, 0.586)) * brace
     }
     if (throwMove && !glove && !flip) {
-      arm.ballGrip = throwMove * (1 - ease(release, 0, 0.107))
+      arm.ballGrip = throwMove * (1 - ease(release, 0, 0.146))
       arm.thumbLift = 0.214 * ease(release, -0.045, -0.01) * (1 - ease(release, 0, 0.051))
       arm.roll =
         throwMove *

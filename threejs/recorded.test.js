@@ -204,3 +204,24 @@ test('159 / 37 Broadcast cuts from first to the covering pitcher before Receive'
   visible(game, 1, at - 1 / 60)
   visible(game, 1, at)
 })
+
+test('13 / 26 brings the web up gradually from a fully stretched pickup', () => {
+  const { events, pose } = replay(13, 26)
+  const [event] = events
+  const { stature } = profile(event.actor)
+  function bend(t) {
+    const p = pose(event, t)
+    const arm = glove(p)
+    const cap = shoulderCap(p, arm)
+    solveArm(arm, cap, p.gloveArm ? 1 : -1, stature, p.glove)
+    const upper = arm.elbow.clone().sub(cap)
+    const fore = arm.wrist.clone().sub(arm.elbow)
+    return (upper.angleTo(fore) * 180) / Math.PI
+  }
+  assert.ok(bend(event.at) < 18)
+  assert.ok(bend(event.at + 0.17) > 105)
+  for (let i = 0; i < 54; i++) {
+    const t = event.at + i / 240
+    assert.ok(Math.abs(bend(t + 1 / 60) - bend(t)) < 29)
+  }
+})
