@@ -4,13 +4,18 @@ Seed 1 opens paused on **play 9, Mendoza’s groundout to third**. Press
 **Play** to see the setup, pitch, swing, first steps, pickup, throw and catch
 at first. **Broadcast** changes angles as the play unfolds.
 
-![Sullivan’s groundout, from the set through the catch at first, at normal speed](./motion.webp)
+For the current rigged players, use the live viewer. The older WebP
+previews in this directory show the previous figures. The new players
+share a [CC0 MakeHuman model](./ASSETS.md) with 53 bones. The viewer
+loads the GLB with Three.js GLTFLoader and gives each player an independent
+skeleton, a face, a build and a team uniform.
 
-The clips in this guide show an earlier simulation, before the new leads,
-steals and pickoffs changed some plays and their numbers. They step
-the play clock at fixed intervals, so they show the poses even on a computer
-that skips frames in live playback. The first loop shows the full play at
-1×, sampled 20 times per second.
+The [Sullivan clip](./sullivan.webp) and its timing table below come from
+an earlier simulation. Leads, steals and pickoffs changed the plays in
+the default reel.
+
+The [app-menu launcher](../docs/threejs-launcher.md) also plays a single
+inning or a whole game and can save the viewer with its replay.
 
 ## Run the viewer
 
@@ -39,9 +44,29 @@ has loaded.
   out toward the mound. **Catcher** shows the target and the rise after the
   swing. **Infield** shows the whole defense. **Follow ball** tracks the ball.
 - **Batter** and **Batter close-up** isolate the hitter by hiding defenders.
+  **Lead runner** follows the runner ahead of the batter when present.
   **Pitcher** follows the delivery arm. **Fielder** stays with the first
   defender who plays the ball. **Receiver** follows subsequent recipients.
   The two fielding choices are disabled when their subjects are absent.
+
+## Game view
+
+Select **Game view** for a low angle behind home. The catcher is hidden
+while the lens occupies his position. After contact, the camera stays low
+for up to 2.4 metres of flight. It switches sooner if a steep pop-up or
+wide foul would approach the edge of the picture. The higher camera follows
+the flight, tilts up for high pop-ups, narrows on the catch and opens up
+for the throw.
+A soft white glint makes the distant ball easier to see. The game camera
+cuts to foul territory for the final throw to a bag and follows the
+receiver if he carries the ball away. Try play 9 to see
+the runner and receiver together. **Broadcast** remains the default, with
+the close views for studying individual movements.
+
+The seating rows and crossed mowing lines give the moving camera
+fixed background landmarks. Spectators are a static, locally drawn
+texture on staggered rows. Soft shadows under the cleats fade as each
+foot rises. Park and base dimensions still come from the replay.
 
 ## Watch an inning
 
@@ -72,13 +97,20 @@ Try `npm run export -- 75 --inning 1 top` to watch the runner beat the tag
 and the same batter face the next pitch. In `npm run export -- 98 --inning 6 bottom`,
 the pickoff is the third out. The next pitch belongs to the seventh.
 
-On a steal, **Broadcast** cuts from the catcher’s throw to the play at
-the base. The ball stays in the catcher’s glove until his throwing hand
-takes it, then follows that hand until release. Select **Tag** to pause
-when the glove touches the runner.
+On an ordinary pitch the catcher stays in his crouch and reaches for
+the ball with his mitt. Try the first pitch of seed 23, inning 1, in
+**Catcher** view to see him take a low swinging strike.
+
+On a steal, **Broadcast** and **Game view** cut from the catcher’s throw
+to the play at the base. The ball stays in the catcher’s glove until his
+throwing hand takes it, then follows that hand until release. Select
+**Tag** to pause when the glove touches the runner.
+The tag remains visible even when the runner beats it (seed 150, inning 1, play 21).
 The game records who made the tag, who was tagged and when. The viewer
 animates the glove and ball together between the catch and the tag,
-including on a rundown. Try seed 219, inning 1, pitch 17 (index 16).
+including on a rundown. On a long tag the fielder steps toward the
+runner and leans over his lead foot. Try seed 3, inning 4, play index 117, or seed 219,
+inning 1, pitch 17 (index 16).
 
 An uncaught foul ends the play. A caught foul fly stays live for runners
 to tag up. **First step** follows the final fair or foul ruling, even when
@@ -97,13 +129,10 @@ To check the export against the game log, run
 
 ## Swing and first steps
 
-![Side view of Sullivan’s swing and the transition into running at quarter speed](./sullivan.webp)
-
 Watch the rear heel turn up as the front leg braces. The hips start to
-open before the chest. The barrel wraps high, the upper hand comes away
-first and the rear leg comes through as the hitter leans toward first.
-The Batter camera follows the runner down the line. This ¼× loop
-includes the exact contact frame, with 80 samples per replay second.
+open before the chest. Both gloves hold the bat until its last sample.
+The top hand folds back toward the ribs as the rear leg comes through.
+Use **Batter** at ¼× to watch the hitter leave the box and run down the line.
 
 | Moment in the Sullivan clip | Seconds from release | What to look for |
 | --- | ---: | --- |
@@ -116,22 +145,35 @@ includes the exact contact frame, with 80 samples per replay second.
 | Throw | 3.07882 | The throwing hand reaches the recorded release point. |
 | Receive | 3.67882 | The first baseman stretches toward the throw with a foot on the bag. |
 
+## Running the bases
+
+Use **Batter** on seed 1, inning 2, play 38 to see the hitter round first
+and brake at second. Try **Lead runner** on seed 28, play 34 to follow a
+runner home from first on a double. On seed 1, play 33, the
+hitter runs through first, slows and walks back. A close crossing can
+shift the timing of nearby footfalls so the cleat lands on the bag.
+The recorded route stays fixed even when it stops short of a bag.
+
+Walkers roll from heel to toe. Sprinters load the front studs and lift
+the trailing heel as the opposite arm comes through. The knee bends under
+load and the hips counter the shoulders. Cadence, arm drive and lean
+respond to speed and acceleration. A runner shuffling off the bag staggers
+his feet to keep the cleats apart. Reverse seeks use the same footprints.
+
 ## Three deliveries
 
-![Half-speed comparison of a rocker windup, a high set and a quicker stretch](./pitchers.webp)
+Compare seed 1, **33** (rocker) and **9** (stretch with a runner on)
+with seed 108, **28** (high set). Use **Pitcher** to see the stride from the side and **Center field**
+to see the elbow come out from the ribs. The throwing hand follows the
+roster, with the release point as a fallback.
 
-From left to right, compare **31** (rocker), **13** (high set) and **9**
-(shorter stretch with a runner on). Watch when the hands split, how far
-the lead knee rises, and how the rear foot comes up as the chest folds
-over the plant leg. The three views share the same release clock and
-play at ½×. The release side comes from the first ball position.
+On 33, watch the rocker step and pivot before the high gather. On 28 the
+hands rise sooner. On 9 the pitcher looks aside and uses a shorter stride.
+The front knee loads as the hips open. The glove stays up and then tucks
+while the elbow leads the ball forward. The pitcher firms the front leg
+through release and folds over it as the rear shoe rises.
 
 ## Catches, throws and relays
-
-![The catch and return from right, followed by a grounder to third and a relay through second, at half speed](./defense.webp)
-
-The clip above predates the throwing-arm and final-catch fixes. Use the
-live viewer to check both plays at half speed.
 
 On **play 7, Jenkins**, right fielder Hunter Murphy
 tracks the fly, takes it at 5.415 s, closes the glove, gathers near the
@@ -142,20 +184,46 @@ In the current reel on **play 9, Mendoza**, the third baseman fields low at
 at 4.397 s. For a double play through second, try seed 97, play 27.
 Seed 1 still shows the second baseman’s sliding stop and rise on **33**.
 
+The fielder sets up behind a close pickup to keep the web in front of the
+body. On 9, look for the free hand just over the pocket at the grounder.
+On a high diving catch, the fielder raises his chest at the hips to bring
+the ball within reach of his glove.
+On 7, the fly comes in at chest level in the replay. The outfielder
+catches with the right glove, loads on the back leg, steps toward the
+target and opens the left fingers on the throw. His glove-side foot
+braces the longer follow-through. The exact height still comes from the
+reel, so a chest-high fly stays chest-high.
+
 ## Hitters
 
-![The six seed 1 hitters in batting order for the reel](./lineup.webp)
-
-The rows show **7, 9, 13** and **31, 33, 38** at −1.24 s. Compare stance
+Pause on **7, 9, 14, 27, 31 or 33** at −1.24 s. Compare stance
 width, knee bend, leg lift and waggle tempo in **Batter**. The closer view
 shows different builds, jaw widths, brows, facial hair, sleeves and socks.
 The looks and jersey numbers are illustrative. They stay with the roster
 slot when a hitter becomes a runner.
 
-The [gameplay study](./MOTION-REFERENCES.md) lists three MLB The Show
-recordings, timestamps, observations and the gestures they informed. The
-requested YouTube link was inaccessible. All geometry and animation here
-are original.
+Look for the glance down, shift onto the back leg, tapping front heel
+and changing rear elbow. The barrel rolls around the hands in two axes.
+Compare the hands on 31 with the compact waggle on 7.
+The setup offsets fade away before the replay
+takes over. The recorded grip and collision are unchanged.
+
+### Close-up rendering
+
+Eight skin maps and facial shape controls vary the jaws, noses, brows,
+complexions and facial hair. A soft tint under the curved bill keeps the eyes
+readable even when the camera switches to a wide shot. Helmet highlights
+are sharper than the highlights on cloth. Try **Batter close-up** on plays
+9, 31 and 33, then reverse the slider to compare the same players again.
+
+The two uniforms have contoured sleeves, folds gathered above the belt,
+piping that follows those folds and outlined numbers on the back. Build,
+sleeve length and sock height follow the same player through a play.
+
+The [gameplay study](./MOTION-REFERENCES.md) includes the requested
+MLB The Show 26 footage, timestamps and notes on how the movements
+informed the viewer. See [model credits](./ASSETS.md) for source files,
+changes and licenses. The poses, uniforms and equipment are original.
 
 ## Replay boundaries
 
@@ -166,7 +234,8 @@ actor paths, bat, ball and collision. This client has no Unreal dependencies.
 - **Animated setup** starts at the recorded stop or windup. Older reels
   default to −2.4 s. The windup and waggle are
   authored poses before the recorded pitch. The waggle settles onto the
-  first bat sample. The ball appears at its first sample.
+  first bat sample. The pitcher holds a ball in the animated setup.
+  At release the first recorded ball sample takes over at the fingertips.
 - **Rust replay** starts at 0.000 s. The viewer uses the existing Hermite
   ball curve, linear knob and player positions, and quaternion interpolation
   for the bat. The first duplicate ball timestamp marks contact. The grips
@@ -194,8 +263,10 @@ actor paths, bat, ball and collision. This client has no Unreal dependencies.
   the recorded flight again. Try seed 1, inning 2, play index 55 to see
   the shortstop tag a runner and throw to first.
 - Poses and camera cuts depend on the selected time. They require no
-  previous frame. The viewer batches distant players and reduces resolution
-  during slow rendering. Pausing or seeking restores the detailed view.
+  previous frame. The viewer uses a lighter skinned mesh at a distance
+  and reduces resolution during slow rendering. Below a playback pixel
+  ratio of 0.9 the directional shadow map drops from 1024 to 512 pixels
+  per side. Pausing or seeking restores both resolutions.
 
 ## Reproduce the checks
 
@@ -205,8 +276,19 @@ actor paths, bat, ball and collision. This client has no Unreal dependencies.
   ball every 5 milliseconds through each possession in seven innings
   (seeds 1 and 9 inning 2, seeds 7, 103 and 219 inning 1, and seed 201
   innings 3 and 4).
+  The hand, camera and rotation checks include the 5–4–3 double play in seed 97, play 27.
+  The Game view test checks every frame at 60 Hz for balls that rise above
+  10 metres, including fouls, at 16:9, 4:3 and portrait sizes. It covers
+  the first inning of seeds 1, 6, 18, 22 and 23 and the third inning of seed 1.
   `npm run build` exports seed 1 and builds the site in `dist/`.
   Run `npx vite preview` to check that build.
+- The arm and leg solvers use two linked segments with elbow and knee
+  guides. The 60 Hz test in `joints.test.js` checks lower-body joint ranges
+  and frame-to-frame changes for every player in every play of the loaded
+  reel. Other tests check the skinned hands, elbows, shoulders, grips,
+  pitch sequence and contact points at selected times. Full per-frame
+  coverage of the upper body is unfinished. In particular, the top arm
+  can still turn too far late in a swing.
 - For another game run `npm run export -- 42` followed by `npx vite`.
   Try play 6 for a left-handed delivery and plays 35 and 44 for a foul
   and a home run. The dev, test and build scripts reset the reel to seed 1.
@@ -214,3 +296,7 @@ actor paths, bat, ball and collision. This client has no Unreal dependencies.
   to Batter at ¼×. Check Contact, drag past the throw and back into setup,
   then jump to Contact again. Repeat for Pickup and Receive, changing
   cameras while paused. The time and pose at each cue should be repeatable.
+- In **Game view**, compare the throw and catch on play 9 at a wide and a
+  narrow window size. On seed 1, inning 2, play 38, switch from **Batter** to **Fielder** after
+  the turn at first. Scrub back to the turn and return to **Batter**
+  to see the planted cleat on the bag.

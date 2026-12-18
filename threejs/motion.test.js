@@ -2,7 +2,7 @@ import { exportReplay } from './replay-fixtures.js'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
-import { Vector3 as V } from 'three'
+import { Line3, Vector3 as V } from 'three'
 import { ballAt, batAt } from './tracks.js'
 import { setupStart, swingPose, swingBat } from './swing.js'
 import { playerPose } from './defense.js'
@@ -93,5 +93,157 @@ test('cleats rise by bag thickness at all three bases, never out on dirt', () =>
     fitToBase(leg, park.base)
     assert.equal(leg.ankle.z, y === 0 ? 0.092 : 0.182)
     assert.ok(leg.knee.toArray().every(Number.isFinite))
+  }
+})
+
+test('delivery leads with the elbow and accelerates into the recorded release', () => {
+  for (const p of plays) {
+    const actor = pitcher(p)
+    const { timing, events } = review(p)
+    const at = (t) => playerPose(p, actor, t, timing.contact, events)
+    const lead = at(0).gloveArm
+    const arm = (t) => at(t).arms[1 - lead]
+    assert.ok(arm(-0.095).elbow.y < arm(-0.095).hand.y - 0.12)
+    assert.ok(arm(-0.012).hand.y > arm(0).hand.y + 0.29)
+    assert.deepEqual(at(-0.12).legs[lead].ankle, at(0.4).legs[lead].ankle)
+    const { stature } = profile(actor)
+    let prior
+    for (let i = -650; i <= 890; i += 2) {
+      const current = at(i / 1000)
+      for (const [j, a] of current.arms.entries()) {
+        assert.ok(a.hand.distanceTo(a.shoulder) < 0.735 * stature)
+        if (prior) assert.ok(a.elbow.distanceTo(prior.arms[j].elbow) < 0.036)
+        const { ankle, hip, heel } = current.legs[j]
+        // Both the studs and the curved toe box must clear the dirt.
+        for (const [height, depth] of [
+          [0.092, 0.13],
+          [0.055, 0.181],
+          [0.035, 0.203],
+        ])
+          assert.ok(ankle.z >= height * Math.cos(heel) + depth * Math.sin(heel) - 1e-6)
+        assert.ok(ankle.distanceTo(hip) < 1.01 * stature)
+      }
+      prior = current
+    }
+  }
+})
+
+test('setup waggles clear the helmet while both hands stay on the grip', () => {
+  for (const p of plays) {
+    const actor = batter(p)
+    const { timing } = review(p)
+    for (let i = -288; i < 0; i++) {
+      const t = i / 120
+      const s = swingPose(p, actor, t, timing)
+      const bat = swingBat(p, actor, t)
+      const axis = new V(1, 0, 0).applyQuaternion(bat.rotation)
+      const head = s.neck.clone().addScaledVector(s.neck.clone().sub(s.pelvis).normalize(), 0.106)
+      head.z += 0.094
+      head.x *= s.mirror
+      const along = Math.max(0, Math.min(0.8636, head.clone().sub(bat.position).dot(axis)))
+      assert.ok(bat.position.clone().addScaledVector(axis, along).distanceTo(head) > 0.17)
+      for (const [j, arm] of s.arms.entries()) {
+        const grip = bat.position.clone().addScaledVector(axis, j ? 0.077 : 0.177)
+        grip.x *= s.mirror
+        assert.ok(grip.distanceTo(arm.hand) < 1e-6)
+      }
+    }
+  }
+})
+
+test('the windup lifts above the belt and transfers weight before the recovery step', () => {
+  for (const p of plays) {
+    const actor = pitcher(p)
+    const { timing, events } = review(p)
+    const at = (t) => playerPose(p, actor, t, timing.contact, events)
+    const lead = at(0).gloveArm
+    const back = 1 - lead
+    const { stature } = profile(actor)
+    const balance = at(-0.74)
+    if (p.index === 33) assert.ok(balance.legs[lead].knee.z > balance.pelvis.z + 0.085)
+    if (p.index === 9) assert.ok(at(-0.47).legs[lead].knee.z < at(-0.47).pelvis.z - 0.14)
+    const print = at(0.55).legs[back].ankle
+    assert.equal(print.z, 0.092)
+    for (let i = 0; i <= 840; i += 4) {
+      const pose = at(i / 1000)
+      const foot = pose.legs[i < 540 ? lead : back]
+      assert.ok(Math.abs(foot.ankle.z - 0.092) < 1e-6)
+      if (i >= 540) assert.ok(foot.ankle.distanceTo(print) < 1e-6)
+      for (const { elbow, hand, shoulder } of pose.arms) {
+        for (const end of [hand, shoulder]) {
+          const length = elbow.distanceTo(end) / stature
+          assert.ok(length > 0.33 && length < 0.37)
+        }
+      }
+      for (const { hip, knee, ankle } of pose.legs) {
+        assert.ok(hip.distanceTo(knee) > 0.43 * stature)
+        assert.ok(knee.distanceTo(ankle) > 0.43 * stature)
+      }
+    }
+  }
+})
+
+test('the wrap clears the helmet and the arms keep their length into the first steps', () => {
+  for (const p of plays) {
+    const actor = batter(p)
+    const { timing } = review(p)
+    const { stature } = profile(actor)
+    const at = (t) => swingPose(p, actor, t, timing, park.base)
+    const distance = (a, b, point) =>
+      new Line3(a, b).closestPointToPoint(point, true, new V()).distanceTo(point)
+    const last = at(timing.finish)
+    const first = at(timing.finish + 1e-7)
+    for (const [i, arm] of last.arms.entries()) {
+      assert.ok(arm.hand.distanceTo(first.arms[i].hand) < 1e-5)
+      assert.ok(arm.elbow.distanceTo(first.arms[i].elbow) < 1e-5)
+    }
+    let prior
+    for (let i = 0; i < (timing.finish + 0.44) * 240; i++) {
+      const t = i / 240
+      const s = at(t)
+      const head = s.neck.clone().addScaledVector(s.neck.clone().sub(s.pelvis).normalize(), 0.106)
+      head.z += 0.094
+      const bat = swingBat(p, actor, t)
+      if (bat) {
+        const tip = new V(0.8636, 0, 0).applyQuaternion(bat.rotation).add(bat.position)
+        tip.x *= s.mirror
+        bat.position.x *= s.mirror
+        assert.ok(distance(bat.position, tip, head) > 0.17)
+      }
+      for (const [j, { shoulder, elbow, hand }] of s.arms.entries()) {
+        assert.ok(distance(elbow, hand, head) > 0.17)
+        assert.ok(shoulder.distanceTo(hand) > 0.12 * stature)
+        for (const end of [shoulder, hand]) {
+          const length = elbow.distanceTo(end) / stature
+          assert.ok(length > 0.33 && length < 0.38)
+        }
+        if (prior) assert.ok(elbow.distanceTo(prior.arms[j].elbow) < 20 / 240)
+      }
+      prior = s
+    }
+  }
+})
+
+test('the pitcher keeps both shoulders apart when turning to chase a hit up the middle', () => {
+  const play = plays[0]
+  const origin = pitcher(play).track[0][1]
+  for (const hand of [-1, 1]) {
+    // A break towards second can turn the chest almost a half turn
+    // while the throwing arm is still coming back up.
+    const track = [
+      [0, origin, 0],
+      [0.59, origin, 0],
+      [0.7, [-hand * 0.003, origin[1] + 0.03, 0], -hand * 0.1],
+      [1.2, [-hand * 0.19, origin[1] + 1.9, 0], -hand * 0.1],
+    ]
+    const actor = { ...pitcher(play), throwingSide: hand, track }
+    let previous
+    for (let j = 50; j <= 120; ++j) {
+      const { arms } = pose(play, actor, j / 120)
+      const width = arms[1].shoulder.clone().sub(arms[0].shoulder)
+      assert.ok(width.length() > 0.34)
+      if (previous) assert.ok(previous.angleTo(width) < 0.17)
+      previous = width
+    }
   }
 })

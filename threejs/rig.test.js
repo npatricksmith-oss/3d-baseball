@@ -1,0 +1,624 @@
+import { recordedPlay, relayPlay, scoringDouble } from './replay-fixtures.js'
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import test from 'node:test'
+import { Group, Vector3 } from 'three'
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
+import { playerPose } from './defense.js'
+import { across, fitToBase } from './motion.js'
+import { ballAt } from './tracks.js'
+import { review } from './review.js'
+import { playerRig } from './rig.js'
+import { swingPose, swingTiming } from './swing.js'
+
+const { scene } = await new GLTFLoader().parseAsync(
+  Uint8Array.from(readFileSync('public/models/athlete.glb')).buffer,
+  '',
+)
+const athlete = { scene, maps: {} }
+const { plays, park } = JSON.parse(readFileSync('public/replay.json'))
+
+// Exercise the actual rendered cloth, including the reflected box and both
+// cuff lengths. The skeleton must update on a seek without rendering a frame
+// in between, even when the player moves well outside the initial bounds.
+test('both trouser legs keep their shape at the knee across a run and reverse seek', () => {
+  for (const play of [...plays, scoringDouble()]) {
+    const actor = play.actors.find((a) => a.id === play.batter)
+    const pose = (t) => swingPose(play, actor, t, swingTiming(play), park.base)
+    const world = new Group()
+    world.rotation.x = -Math.PI / 2
+    const move = playerRig(world, athlete, actor, pose(0).mirror)
+    const panels = []
+    world.traverse((m) => {
+      if (!m.isSkinnedMesh || m.skeleton.bones.length !== 4) return
+      const { position } = m.geometry.attributes
+      const ring = []
+      for (let i = 0; i < position.count; i++) if (Math.abs(position.getZ(i)) < 0.002) ring.push(i)
+      if (ring.length) panels.push({ m, ring })
+    })
+    assert.equal(panels.length, 2)
+    function check(t) {
+      const p = pose(t)
+      move(p, t)
+      world.updateMatrixWorld()
+      return panels.map(({ m, ring }, side) =>
+        ring.map((i) => {
+          const v = m.getVertexPosition(i, new Vector3())
+          const radius = v.distanceTo(p.legs[side].knee)
+          assert.ok(radius > 0.052 && radius < 0.12)
+          return v
+        }),
+      )
+    }
+    const initial = check(-1.24)
+    for (const t of [0.36, 1.56, 3.2, play.duration]) check(t)
+    assert.deepEqual(check(-1.24), initial)
+  }
+})
+
+test('jersey covers both shoulders and stays tucked through a pitch', () => {
+  const play = plays.find((p) => p.index === 31)
+  const actor = play.actors.find((a) => a.fielding && (a.id & 127) === 1)
+  const { timing, events } = review(play)
+  const pose = (t) => playerPose(play, actor, t, timing.contact, events, park.base)
+  const world = new Group()
+  const move = playerRig(world, athlete, actor, 1, pose(0).gloveArm)
+  let jersey
+  world.traverse((m) => {
+    if (m.isSkinnedMesh && m.skeleton.bones.length === 4) {
+      m.geometry.computeBoundingBox()
+      if (m.geometry.boundingBox.min.z > 0) jersey = m
+    }
+  })
+  const { position } = jersey.geometry.attributes
+  const v = new Vector3()
+  for (const t of [-1.8, -0.78, -0.13, 0, 0.08, 0.29, 0.74, 0]) {
+    const p = pose(t)
+    move(p, t)
+    world.updateMatrixWorld()
+    const nearest = [Infinity, Infinity]
+    for (let i = 0; i < position.count; i++) {
+      jersey.getVertexPosition(i, v)
+      if (position.getZ(i) < 0.085) assert.ok(v.z - p.pelvis.z < 0.086)
+      if (position.getZ(i) < 0.4) continue
+      for (const [j, arm] of p.arms.entries())
+        nearest[j] = Math.min(nearest[j], v.distanceTo(arm.shoulder))
+    }
+    for (const d of nearest) assert.ok(d < 0.055, `gap of ${d} m at ${t} s`)
+  }
+})
+
+test('a wide shot sheds facial detail without losing the close-up on return', () => {
+  const play = plays.find((p) => p.index === 33)
+  const actor = play.actors.find((a) => a.id === play.batter)
+  const p = swingPose(play, actor, -1.2, swingTiming(play), park.base)
+  const world = new Group()
+  const move = playerRig(world, athlete, actor, p.mirror)
+  function triangles(density) {
+    move(p, -1.2, density)
+    let count = 0
+    world.traverseVisible((m) => {
+      if (m.isMesh) count += m.geometry.index.count / 3
+    })
+    return count
+  }
+  const close = triangles(680)
+  assert.ok(triangles(120) < 0.8 * close)
+  assert.equal(triangles(680), close)
+})
+
+function shoeBottom(mesh) {
+  const { position } = mesh.geometry.attributes
+  let bottom = Infinity
+  const v = new Vector3()
+  for (let i = 0; i < position.count; i++) {
+    v.fromBufferAttribute(position, i).applyMatrix4(mesh.matrixWorld)
+    bottom = Math.min(bottom, v.z)
+  }
+  return bottom
+}
+
+test('a walk keeps a rendered stud on the dirt through the weight transfer', () => {
+  const play = plays.find((p) => p.index === 33)
+  const actor = play.actors.find((a) => a.id === play.batter)
+  const timing = swingTiming(play)
+  const pose = (t) => swingPose(play, actor, t, timing, park.base)
+  const world = new Group()
+  const move = playerRig(world, athlete, actor, pose(0).mirror)
+  const shoes = world.getObjectsByProperty('name', 'cleat')
+  let both = 0
+  for (let i = 0; i <= 120; i++) {
+    const t = 7.14 + i / 144
+    move(pose(t), t)
+    world.updateMatrixWorld()
+    const soles = shoes.map(shoeBottom)
+    const low = Math.min(...soles)
+    assert.ok(low >= -1e-6 && low < 0.003, 'walk at ' + t + ' bottom ' + low)
+    if (Math.max(...soles) < 0.003) both++
+  }
+  assert.ok(both >= 10)
+})
+
+test('the actual cleat rolls over the toe on a back-foot pivot and a pitching push-off', () => {
+  // Opposite batter boxes, high set and rocker deliveries.
+  for (const play of [recordedPlay(2, 15), plays.find((p) => p.index === 33)]) {
+    const { timing, events } = review(play)
+    const hitter = play.actors.find((a) => a.id === play.batter)
+    const pitcher = play.actors.find((a) => a.fielding && (a.id & 127) === 1)
+    for (const actor of [hitter, pitcher]) {
+      const pose = (t) =>
+        actor === hitter
+          ? swingPose(play, actor, t, timing, park.base)
+          : playerPose(play, actor, t, timing.contact, events, park.base)
+      const world = new Group()
+      const move = playerRig(world, athlete, actor, pose(0).mirror, pose(0).gloveArm)
+      const shoes = world.getObjectsByProperty('name', 'cleat')
+      assert.equal(shoes.length, 2)
+      for (let frame = -144; frame <= 66; frame++) {
+        const t = frame / 60
+        const p = pose(t)
+        move(p, t)
+        world.updateMatrixWorld()
+        const soles = shoes.map(shoeBottom)
+        assert.ok(Math.min(...soles) >= -1e-6, `cleat below ground at ${t}`)
+        if (actor === pitcher) assert.ok(Math.min(...soles) < 0.003)
+        else if (t < timing.finish - 0.08) assert.ok(soles[0] < 0.003)
+      }
+    }
+  }
+})
+
+test('the imported skeleton follows the replay pose on both sides of the plate and on defense', () => {
+  const checked = new Set()
+  for (const play of [...plays, relayPlay(), scoringDouble()]) {
+    const { timing, events } = review(play)
+    const hitter = play.actors.find((a) => a.id === play.batter)
+    const pitcher = play.actors.find((a) => a.fielding && (a.id & 127) === 1)
+    const fielder = events[0].actor
+    for (const actor of [hitter, pitcher, fielder]) {
+      const pose = (t) =>
+        actor === hitter
+          ? swingPose(play, actor, t, timing, park.base)
+          : playerPose(play, actor, t, timing.contact, events, park.base)
+      const world = new Group()
+      const { mirror, gloveArm } = pose(0)
+      const move = playerRig(world, athlete, actor, mirror, gloveArm)
+      if (actor === hitter) checked.add(mirror)
+      const skin = world.getObjectByName('Face')
+      const bone = (name) => {
+        const v = new Vector3().setFromMatrixPosition(world.getObjectByName(name).matrixWorld)
+        v.x *= mirror
+        return v
+      }
+      function capture(t) {
+        const p = pose(t)
+        move(p, t)
+        world.updateMatrixWorld()
+        const near = (a, b) => assert.ok(a.distanceTo(b) < 1e-6, actor.id + ' at ' + t)
+        near(bone('pelvis'), p.pelvis)
+        near(bone('neck_01'), p.neck)
+        for (const [i, suffix] of ['_l', '_r'].entries()) {
+          near(bone('thigh' + suffix), p.legs[i].hip)
+          near(bone('calf' + suffix), p.legs[i].knee)
+          near(bone('foot' + suffix), p.legs[i].ankle)
+          near(bone('lowerarm' + suffix), p.arms[i].elbow)
+          const hand = bone('hand' + suffix)
+          const reach = hand.distanceTo(p.arms[i].hand)
+          if (p.arms[i].ballGrip === 1) assert.ok(reach > 0.126 && reach < 0.129)
+          else assert.ok(reach < (p.arms[i].ballGrip ? 0.129 : 0.11))
+          assert.ok(hand.distanceTo(bone('middle_01' + suffix)) > 0.09)
+        }
+        for (const joint of skin.skeleton.bones)
+          assert.ok(Math.abs(joint.matrixWorld.determinant()) > 0.001, joint.name + ' at ' + t)
+        return skin.skeleton.bones.map((joint) => joint.matrixWorld.clone())
+      }
+      const start = capture(-1.25)
+      for (const t of [-0.73, 0, timing.contact, timing.finish, events[0].at, play.duration])
+        capture(t)
+      assert.deepEqual(capture(-1.25), start)
+    }
+  }
+  assert.equal(checked.size, 2)
+})
+
+test('the wide shot uses the same joints and keeps each planted toe above the dirt', () => {
+  const play = plays.find((p) => p.index === 33)
+  const actor = play.actors.find((a) => a.id === play.batter)
+  const pose = (t) => swingPose(play, actor, t, swingTiming(play), park.base)
+  const worlds = [new Group(), new Group()]
+  const moves = worlds.map((world, i) =>
+    playerRig(world, athlete, actor, pose(0).mirror, undefined, i === 1),
+  )
+  const field = worlds[1].getObjectByName('Field')
+  const { position, color } = field.geometry.attributes
+  assert.equal(position.count, color.count)
+  assert.ok(field.isSkinnedMesh && field.geometry.index.count / 3 < 2000)
+  const soles = []
+  for (let i = 0; i < position.count; i++) if (position.getY(i) < 0.14) soles.push(i)
+  assert.ok(soles.length > 10)
+  for (let frame = -120; frame < 220; frame++) {
+    const t = frame / 60
+    for (const [i, move] of moves.entries()) {
+      move(pose(t), t)
+      worlds[i].updateMatrixWorld()
+    }
+    for (const key of ['head', 'hand_l', 'hand_r', 'calf_l', 'calf_r', 'foot_l', 'foot_r']) {
+      const [a, b] = worlds.map((world) =>
+        new Vector3().setFromMatrixPosition(world.getObjectByName(key).matrixWorld),
+      )
+      assert.ok(a.distanceTo(b) < 1e-6)
+    }
+    const bottom = Math.min(...soles.map((i) => field.getVertexPosition(i, new Vector3()).z))
+    assert.ok(bottom >= -1e-6, 'buried by ' + -bottom + ' m at ' + t)
+    if (t < 0.5) assert.ok(bottom < 0.004)
+  }
+  moves[1](null)
+  assert.equal(worlds[1].children.length, 0)
+  moves[1](pose(0), 0)
+  assert.equal(worlds[1].getObjectByName('Field'), field)
+})
+
+test('the skinned batting gloves wrap around the handle and unwind without a wrist flip', () => {
+  for (const play of plays) {
+    const actor = play.actors.find((a) => a.id === play.batter)
+    const timing = swingTiming(play)
+    if (!timing) continue
+    const world = new Group()
+    const pose = (t) => swingPose(play, actor, t, timing, park.base)
+    const move = playerRig(world, athlete, actor, pose(0).mirror)
+    const hands = ['l', 'r'].map((s) => ({
+      palm: world.getObjectByName('Hand_' + s),
+      joints: ['hand_', 'index_03_', 'middle_03_'].map((prefix) =>
+        world.getObjectByName(prefix + s),
+      ),
+    }))
+    const v = new Vector3()
+    // The grip radius is 14 mm. Check the actual surface on both hands,
+    // including the mirrored box, instead of just the hand centres.
+    for (const t of [-1.24, timing.launch, timing.contact, timing.finish]) {
+      const p = pose(t)
+      move(p, t)
+      world.updateMatrixWorld()
+      for (const [i, { palm }] of hands.entries()) {
+        const { hand, grip } = p.arms[i]
+        let gap = Infinity
+        for (let k = 0; k < palm.geometry.attributes.position.count; k++) {
+          palm.getVertexPosition(k, v).sub(hand).projectOnPlane(grip)
+          gap = Math.min(gap, v.length())
+        }
+        assert.ok(gap >= 0.014 && gap < 0.015, 'palm radius ' + gap + ' at ' + t)
+      }
+    }
+    let previous
+    for (let t = timing.launch; t < timing.finish + 0.4; t += 1 / 240) {
+      move(pose(t), t)
+      world.updateMatrixWorld()
+      const now = hands.flatMap(({ joints }) =>
+        joints.map((joint) => new Vector3().setFromMatrixPosition(joint.matrixWorld)),
+      )
+      if (previous)
+        now.forEach((v, i) =>
+          assert.ok(v.distanceTo(previous[i]) < 22 / 240, 'jump at ' + play.index + ', ' + t),
+        )
+      previous = now
+    }
+  }
+})
+
+test('the held pitch reaches the first knot and the ball clears the actual fingers', () => {
+  for (const play of [...plays, recordedPlay(108, 28)]) {
+    const actor = play.actors.find((a) => a.fielding && (a.id & 127) === 1)
+    const { timing, events } = review(play)
+    const pose = (t) => playerPose(play, actor, t, timing.contact, events, park.base)
+    const world = new Group()
+    const { gloveArm } = pose(0)
+    const move = playerRig(world, athlete, actor, 1, gloveArm)
+    const hand = world.getObjectByName(gloveArm ? 'Hand_l' : 'Hand_r')
+    const v = new Vector3()
+    for (const t of [-1, -0.42, -0.105, -0.006, -1e-7, 0, 0.0005, 0.001, 0.002, 0.007]) {
+      const p = pose(t)
+      const recorded = ballAt(play.ball, t)
+      if (t < 0) {
+        assert.equal(p.heldBall, p.arms[1 - gloveArm].hand)
+        if (t === -1e-7) assert.ok(p.heldBall.distanceTo(recorded) < 0.00001)
+      } else assert.equal(p.heldBall, undefined)
+      move(p, t)
+      world.updateMatrixWorld()
+      const ball = p.heldBall ?? recorded
+      let closest = Infinity
+      for (let k = 0; k < hand.geometry.attributes.position.count; k++)
+        closest = Math.min(closest, hand.getVertexPosition(k, v).distanceTo(ball))
+      assert.ok(closest >= 0.037, 'finger inside the ball at ' + t)
+      if (t <= 0) assert.ok(closest < 0.038)
+      if (t >= 0.002) assert.ok(closest > 0.043)
+    }
+  }
+})
+
+test('the glove elbow leads the stride, then the pocket folds to the hip without stretching the cuff', () => {
+  for (const play of [...plays, recordedPlay(108, 28)]) {
+    const actor = play.actors.find((a) => a.fielding && (a.id & 127) === 1)
+    const { timing, events } = review(play)
+    const at = (t) => playerPose(play, actor, t, timing.contact, events, park.base)
+    const world = new Group()
+    const side = at(0).gloveArm
+    const move = playerRig(world, athlete, actor, 1, side)
+    const lead = at(-0.21).arms[side]
+    assert.ok(lead.elbow.z > lead.hand.z + 0.1)
+    const finish = at(0.28)
+    assert.ok(finish.arms[side].hand.z < finish.pelvis.z + 0.03)
+    assert.ok(finish.arms[1 - side].hand.z < finish.arms[side].hand.z - 0.14)
+    assert.ok(finish.legs[1 - side].ankle.z > finish.pelvis.z)
+    const cuff = world.getObjectByName(side ? 'hand_r' : 'hand_l')
+    for (let i = -48; i <= 72; ++i) {
+      const t = i / 120
+      const p = at(t)
+      move(p, t)
+      const wrist = cuff.getWorldPosition(new Vector3())
+      const length = wrist.distanceTo(p.arms[side].elbow)
+      assert.ok(length > 0.24 && length < 0.35)
+      assert.ok(p.neck.distanceTo(p.pelvis) < 0.57)
+    }
+  }
+})
+
+test('both levels of detail turn the mitt opening into the flight and meet at the cuff', () => {
+  for (const play of plays) {
+    const { timing, events } = review(play)
+    for (const event of events) {
+      if (event.reachOnly || !event.incoming?.lengthSq()) continue
+      const { actor, at } = event
+      const pose = (t) => playerPose(play, actor, t, timing?.contact ?? 0, events, park.base)
+      const i = pose(at).gloveArm
+      const suffix = i ? '_r' : '_l'
+      const paths = [false, true].map((far) => {
+        const world = new Group()
+        const move = playerRig(world, athlete, actor, 1, i, far)
+        const glove = world.getObjectByName('mitt')
+        const bone = (name) =>
+          new Vector3().setFromMatrixPosition(world.getObjectByName(name + suffix).matrixWorld)
+        return (t) => {
+          const p = pose(t)
+          const target = p.arms[i].hand.clone()
+          move(p, t)
+          world.updateMatrixWorld()
+          const palm = new Vector3(-1, 0, 0).transformDirection(glove.matrixWorld)
+          const tip = new Vector3(0, 0, 1).transformDirection(glove.matrixWorld)
+          if (t === at)
+            assert.ok(
+              palm.angleTo(event.incoming) < Math.PI / 6,
+              'back of mitt at ' + play.index + ' ' + at,
+            )
+          const wrist = bone('hand')
+          const cuff = target.addScaledVector(palm, -0.076).addScaledVector(tip, -0.068)
+          assert.ok(wrist.distanceTo(cuff) < 1e-6)
+          const elbow = bone('lowerarm')
+          const joint = bone('upperarm').sub(elbow).angleTo(wrist.clone().sub(elbow))
+          assert.ok(joint > 0.58 && joint < 3)
+          // Applying a second time must not feed the solved elbow back into the pole.
+          move(p, t)
+          world.updateMatrixWorld()
+          assert.deepEqual(elbow, bone('lowerarm'))
+          return [wrist, elbow, palm]
+        }
+      })
+      for (const t of [at, at - 0.22, at + 0.14, at]) assert.deepEqual(paths[0](t), paths[1](t))
+    }
+  }
+})
+
+test('the hips lead the pitch and the throwing elbow opens only after layback', () => {
+  for (const play of plays) {
+    const actor = play.actors.find((a) => a.fielding && (a.id & 127) === 1)
+    const { timing, events } = review(play)
+    const pose = (t) => playerPose(play, actor, t, timing.contact, events, park.base)
+    const world = new Group()
+    const lead = pose(0).gloveArm
+    const move = playerRig(world, athlete, actor, 1, lead)
+    const side = lead ? '_l' : '_r'
+    const bone = (part) => world.getObjectByName(part + side).getWorldPosition(new Vector3())
+    const sample = (t) => {
+      const p = pose(t)
+      move(p, t)
+      const arm = p.arms[1 - lead]
+      const elbow = bone('lowerarm')
+      const upper = elbow.clone().sub(bone('upperarm'))
+      const lower = bone('hand').sub(elbow)
+      const down = p.pelvis.clone().sub(p.neck)
+      const leg = p.legs[lead]
+      const thigh = leg.knee.clone().sub(leg.hip)
+      const shin = leg.ankle.clone().sub(leg.knee)
+      return {
+        p,
+        arm,
+        elbow,
+        bend: (upper.angleTo(lower) * 180) / Math.PI,
+        out: actor.throwingSide * upper.dot(across(p.chest)),
+        elevation: (upper.angleTo(down) * 180) / Math.PI,
+        frontKnee: (thigh.angleTo(shin) * 180) / Math.PI,
+      }
+    }
+    const drop = sample(-0.28)
+    const stride = sample(-0.15)
+    const laidBack = sample(-0.075)
+    const through = sample(0)
+    const finish = sample(0.28)
+    const twist = (p) => actor.throwingSide * (p.chest - p.hips)
+    assert.ok(twist(stride.p) > 0.72 && twist(stride.p) < 1.08)
+    assert.ok(twist(through.p) < 0.2)
+    // While the hand drops, lead back with the elbow instead of
+    // rotating the shoulder backwards and pointing the elbow at home.
+    assert.ok(drop.out > 0.18)
+    assert.ok(drop.arm.wrist.z < drop.elbow.z - 0.12)
+    assert.ok(stride.frontKnee > 32 && stride.frontKnee < 60)
+    assert.ok(through.frontKnee > 15 && through.frontKnee < stride.frontKnee - 4)
+    assert.ok(laidBack.out > 0.19)
+    assert.ok(laidBack.elevation > 80 && laidBack.elevation < 109)
+    assert.ok(through.elevation < 132)
+    assert.ok(laidBack.bend > 80 && laidBack.bend < 112)
+    assert.ok(laidBack.arm.hand.y > laidBack.elbow.y + 0.25)
+    assert.ok(laidBack.arm.hand.z > laidBack.elbow.z + 0.15)
+    assert.ok(through.bend > 9 && through.bend < 30)
+    assert.ok(through.arm.hand.y < through.elbow.y - 0.13)
+    assert.ok(through.arm.hand.distanceTo(ballAt(play.ball, 0)) < 1e-6)
+    assert.ok(through.p.arms[lead].hand.z < stride.p.arms[lead].hand.z - 0.14)
+    assert.ok(finish.arm.hand.z < finish.p.pelvis.z)
+    assert.ok(finish.p.legs[1 - lead].ankle.z > finish.p.pelvis.z)
+  }
+})
+
+test('field throws brace the front cleat, lead with the elbow and tuck the glove', () => {
+  for (const play of [...plays, relayPlay()]) {
+    const { timing, events } = review(play)
+    for (const { actor, throwAt, target } of events) {
+      if (throwAt == null || ballAt(play.ball, throwAt).z < 1.25) continue
+      const at = (dt) => playerPose(play, actor, throwAt + dt, timing.contact, events, park.base)
+      const g = at(0).gloveArm
+      const world = new Group()
+      const move = playerRig(world, athlete, actor, 1, g)
+      const side = g ? '_l' : '_r'
+      const bone = (name) => world.getObjectByName(name + side).getWorldPosition(new Vector3())
+      const aim = target.clone().setZ(0).normalize()
+      const sample = (dt) => {
+        const p = at(dt)
+        move(p, throwAt + dt)
+        const elbow = bone('lowerarm')
+        const upper = elbow.clone().sub(bone('upperarm'))
+        const lower = bone('hand').sub(elbow)
+        return {
+          bend: (upper.angleTo(lower) * 180) / Math.PI,
+          hand: p.arms[1 - g].hand,
+          ahead: p.arms[1 - g].hand.clone().sub(elbow).dot(aim),
+          separation: actor.throwingSide * (p.chest - p.hips),
+          glove: p.arms[g].hand.clone().sub(p.neck).dot(aim),
+          front: p.legs[g].ankle,
+          back: p.legs[1 - g].ankle,
+        }
+      }
+      const load = sample(-0.155)
+      const lift = sample(-0.084)
+      const release = sample(0)
+      const finish = sample(0.145)
+      assert.ok(load.separation < lift.separation && lift.separation > 0.7)
+      assert.ok(lift.separation > release.separation)
+      assert.ok(lift.ahead < -0.14 && release.ahead > 0.1)
+      assert.ok(lift.bend > 85 && lift.bend < 120)
+      assert.ok(release.bend > 14 && release.bend < 48)
+      // Extend through the ball. On a high release the elbow used
+      // to open early, fold at release, then open again.
+      assert.ok(sample(-0.026).bend > release.bend + 15)
+      assert.ok(sample(0.024).bend < release.bend)
+      assert.ok(sample(0.08).bend > release.bend + 12)
+      assert.ok(release.hand.distanceTo(ballAt(play.ball, throwAt)) < 1e-6)
+      assert.ok(release.front.clone().sub(release.back).dot(aim) > 0.28)
+      assert.ok(release.front.distanceTo(sample(-0.022).front) < 0.001)
+      assert.ok(release.front.z < 0.093 && release.back.z > 0.1)
+      assert.ok(load.glove - release.glove > 0.27)
+      assert.ok(finish.hand.z < release.hand.z - 0.56)
+      assert.deepEqual(sample(0), release)
+    }
+  }
+})
+
+test('the short diving stop braces an open hand and a knee on the ground', () => {
+  const play = plays.find((p) => p.index === 33)
+  const { timing, events } = review(play)
+  const [e] = events
+  const pose = (t) => playerPose(play, e.actor, t, timing.contact, events, park.base)
+  const g = pose(e.at).gloveArm
+  const world = new Group()
+  const move = playerRig(world, athlete, e.actor, 1, g)
+  const hand = world.getObjectByName(g ? 'Hand_l' : 'Hand_r')
+  const vertex = new Vector3()
+  for (let j = -6; j <= 12; j++) {
+    const t = e.at + j / 60
+    const p = pose(t)
+    move(p, t)
+    world.updateMatrixWorld()
+    let lowest = Infinity
+    for (let i = 0; i < hand.geometry.attributes.position.count; i++) {
+      hand.getVertexPosition(i, vertex)
+      lowest = Math.min(lowest, hand.localToWorld(vertex).z)
+    }
+    assert.ok(lowest >= 0)
+    if (j === 0) {
+      assert.ok(lowest < 0.02)
+      assert.ok(p.arms[1 - g].open > 0.8)
+      assert.ok(p.legs[1 - g].knee.z < 0.105)
+      assert.ok(p.legs[g].ankle.z < 0.11)
+    }
+  }
+  const plant = pose(e.riseAt).legs[g].ankle
+  assert.ok(plant.z < 0.093)
+  assert.ok(plant.distanceTo(pose(e.riseAt + 0.12).legs[g].ankle) < 0.001)
+})
+
+test('the force keeps a stud on the rounded bag and steps off without crossing boots', () => {
+  const v = new Vector3()
+  for (const play of [...plays, relayPlay()]) {
+    const { timing, events } = review(play)
+    for (const event of events.filter((e) => e.bag && !e.reachOnly)) {
+      const pose = (t) => playerPose(play, event.actor, t, timing.contact, events, park.base)
+      const p = pose(event.at)
+      const world = new Group()
+      const move = playerRig(world, athlete, event.actor, p.mirror, p.gloveArm)
+      for (const leg of p.legs) fitToBase(leg, park.base)
+      move(p, event.at)
+      world.updateMatrixWorld()
+      let gap = Infinity
+      for (const shoe of world.getObjectsByProperty('name', 'cleat')) {
+        const { position } = shoe.geometry.attributes
+        for (let i = 0; i < position.count; i++) {
+          v.fromBufferAttribute(position, i).applyMatrix4(shoe.matrixWorld).sub(event.bag)
+          // Distance to the top of the 46 cm rounded box in field.js.
+          const x = Math.abs(v.x + v.y) / Math.SQRT2
+          const y = Math.abs(v.x - v.y) / Math.SQRT2
+          const distance =
+            Math.hypot(Math.max(0, x - 0.204), Math.max(0, y - 0.204), Math.max(0, v.z - 0.064)) -
+            0.026
+          gap = Math.min(gap, distance)
+        }
+      }
+      assert.ok(Math.abs(gap) < 0.004, 'bag contact in ' + play.index + ' gap ' + gap)
+      for (let i = 0; i <= 96 && event.at + i / 120 <= play.duration; i++) {
+        const [a, b] = pose(event.at + i / 120).legs
+        assert.ok(a.ankle.distanceTo(b.ankle) > 0.18)
+      }
+    }
+  }
+})
+
+test('both arms carry the last handle pose into the run, including on a cold backwards seek', () => {
+  for (const play of plays) {
+    const timing = swingTiming(play)
+    if (!timing) continue
+    const actor = play.actors.find((a) => a.id === play.batter)
+    const world = new Group()
+    const mirror = Math.sign(actor.track[0][1][0])
+    const move = playerRig(world, athlete, actor, mirror)
+    const joints = world
+      .getObjectByName('Face')
+      .skeleton.bones.filter((b) => /^(clavicle|upperarm|lowerarm|hand|index_03)_/.test(b.name))
+    assert.equal(joints.length, 10)
+    function at(replay, t) {
+      const pose = swingPose(replay, actor, t, timing, park.base)
+      move(pose, t)
+      world.updateMatrixWorld()
+      return joints.map((b) => b.matrixWorld.toArray())
+    }
+    // A new track forces a new plan. Start on the far side of the cut.
+    const replay = { ...play, bat: play.bat.slice() }
+    const after = at(replay, timing.finish + 1e-7)
+    const end = at(play, timing.finish)
+    at(play, timing.contact)
+    assert.deepEqual(at(replay, timing.finish), end)
+    assert.deepEqual(at(play, timing.finish + 1e-7), after)
+    for (const [j, values] of after.entries()) {
+      const max = Math.max(...values.map((value, i) => Math.abs(value - end[j][i])))
+      assert.ok(
+        max < 0.00001,
+        'play ' + play.index + ' ' + joints[j].name + ' release delta ' + max,
+      )
+    }
+  }
+})

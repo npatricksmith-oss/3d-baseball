@@ -18,5 +18,16 @@ export function exportReplay(seed, inning) {
 
 // The default reel has no relay. Include a real 5-4-3 in pose and camera checks.
 export function relayPlay() {
-  return exportReplay(97).plays.find((p) => p.index === 27)
+  return recordedPlay(97, 27)
+}
+
+export function recordedPlay(seed, index, inning) {
+  const play = exportReplay(seed, inning).plays.find((p) => p.index === index)
+  if (!play) throw new Error(`Missing play ${index} in seed ${seed}`)
+  return play
+}
+
+// Kelly doubles to right. The runner from first turns both corners and scores.
+export function scoringDouble() {
+  return recordedPlay(28, 34)
 }

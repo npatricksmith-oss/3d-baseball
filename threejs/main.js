@@ -1,3 +1,4 @@
+import { loadAthlete } from './athlete.js'
 import { advancePitch, inningControls } from './inning.js'
 import { scoreboard } from './scoreboard.js'
 import { createScene } from './scene.js'
@@ -13,12 +14,17 @@ const speed = byId('speed'),
   clock = byId('clock')
 const status = document.querySelector('[role=alert]')
 
-async function start() {
+async function loadReplay() {
   const response = await fetch('./replay.json')
   if (!response.ok) throw new Error('Run npm run export to generate the replay.')
   const data = await response.json()
   if (!data.plays?.length) throw new Error('This replay contains no plays.')
-  const render = createScene(document.querySelector('canvas'), data)
+  return data
+}
+
+async function start() {
+  const [data, athlete] = await Promise.all([loadReplay(), loadAthlete()])
+  const render = createScene(document.querySelector('canvas'), data, athlete)
   byId('seed').textContent = 'Seed ' + data.seed
   const inning = !!data.plays[0].pitch
   const board = inning && scoreboard(data.plays)

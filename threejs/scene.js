@@ -3,32 +3,38 @@ import { mesh, park } from './field.js'
 import { ballAt } from './tracks.js'
 import { fieldingAt } from './tags.js'
 import { framing, shotAt } from './camera.js'
-import { distantPlayers } from './distance.js'
+import { contactShadows } from './contact-shadow.js'
 import { fitToBase } from './motion.js'
 import { part } from './shapes.js'
 import { playerRig } from './rig.js'
 import { playerPose } from './defense.js'
 import { swingPose, swingBat } from './swing.js'
 
-export function createScene(canvas, data) {
+export function createScene(canvas, data, athlete) {
   const renderer = new T.WebGLRenderer({ canvas })
   // Supersample paused views. Keep the multisample buffer off the
   // playback path so a software renderer spends its time on the poses.
   renderer.setPixelRatio(Math.min(Math.max(devicePixelRatio, 1.5), 2))
   renderer.shadowMap.enabled = true
-  renderer.shadowMap.type = T.BasicShadowMap
+  renderer.shadowMap.type = T.PCFShadowMap
   const camera = new T.PerspectiveCamera(43, 1, 0.1, 500)
   const scene = new T.Scene()
   scene.background = new T.Color('#aae0f8')
   scene.fog = new T.Fog(scene.background, 68, 262)
-  scene.add(new T.HemisphereLight(0xfff9ed, 0xe0c9b7, 1.58))
-  const sun = new T.DirectionalLight(0xfff0d5, 2.38)
+  scene.add(new T.HemisphereLight(0xe4f1ff, 0xffd2b1, 1.31))
+  const sun = new T.DirectionalLight(0xfff2de, 2.63)
   sun.castShadow = true
   sun.shadow.mapSize.set(1024, 1024)
-  sun.shadow.normalBias = 0.016
+  sun.shadow.normalBias = 0.007
   sun.shadow.bias = -0.00019
   sun.shadow.camera.far = 155
-  const fill = new T.DirectionalLight(0xc8e4ff, 0.85)
+  // Reuse a smaller depth target during reduced-resolution playback.
+  // Keep the full map allocated for a seek back to a detailed pose.
+  const detailShadow = sun.shadow
+  const motionShadow = detailShadow.clone()
+  motionShadow.mapSize.set(512, 512)
+  motionShadow.normalBias = 0.012
+  const fill = new T.DirectionalLight(0xbcdcff, 1.05)
   fill.position.set(28, 26, -21)
   scene.add(sun, sun.target, fill)
   // One right-handed basis change for all sim geometry: (x,y,z) -> (x,z,-y).
@@ -39,6 +45,25 @@ export function createScene(canvas, data) {
   const ball = mesh(world, new T.SphereGeometry(0.037, 20, 16), '#fffdf2')
   ball.castShadow = true
   ball.material.emissive.setHex(0x48453c)
+  // A high fly can project to less than a pixel. Draw a small soft
+  // glint behind the actual sphere in the high game camera only.
+  const halo = document.createElement('canvas')
+  halo.width = halo.height = 32
+  const ctx = halo.getContext('2d')
+  const grad = ctx.createRadialGradient(16, 16, 0, 16, 16, 16)
+  grad.addColorStop(0, '#fff')
+  grad.addColorStop(0.43, '#fff9dcbb')
+  grad.addColorStop(1, '#fff9dc00')
+  ctx.fillStyle = grad
+  ctx.fillRect(0, 0, 32, 32)
+  const glint = new T.Sprite(
+    new T.SpriteMaterial({
+      map: new T.CanvasTexture(halo),
+      depthWrite: false,
+      sizeAttenuation: false,
+    }),
+  )
+  ball.add(glint)
   const bat = new T.Group()
   world.add(bat)
   const wood = part(bat, ({ loft }) => {
@@ -76,7 +101,9 @@ export function createScene(canvas, data) {
   trail.frustumCulled = false
   world.add(trail)
   const rigs = new Map()
-  const distant = distantPlayers(world, Math.max(...data.plays.map((p) => p.actors.length)))
+  let active = new Set()
+  const count = Math.max(...data.plays.map((p) => p.actors.length))
+  const shadows = contactShadows(world, count)
   const frustum = new T.Frustum()
   const bounds = new T.Sphere(new T.Vector3(), 2.56)
   const projection = new T.Matrix4()
@@ -105,7 +132,7 @@ export function createScene(canvas, data) {
     camera.aspect = width / height
     const fieldTime = Math.min(t, fieldEnd)
     const contact = timing?.contact ?? sequence[0]?.at ?? Math.min(ballEnd, play.ball.at(-1)[0])
-    const fielding = fieldingAt(play, sequence, t, contact)
+    const fielding = fieldingAt(play, sequence, t, contact, data.park.base)
     ball.position.copy(fielding?.ball ?? ballAt(play.ball, Math.min(t, ballEnd)))
     const trailStart = sequence.findLast((e) => e.throwAt <= t)?.throwAt ?? timing?.contact ?? 0
     const points = trail.geometry.attributes.position
@@ -134,7 +161,14 @@ export function createScene(canvas, data) {
       !!timing &&
       t >= timing.contact &&
       !sequence.some((e) => !e.reachOnly && t >= e.at && t < (e.throwAt ?? Infinity))
-    const { position, target, fov } = framing(play, fieldTime, shot, camera.aspect, sequence, ball.position)
+    const { position, target, fov } = framing(
+      play,
+      fieldTime,
+      shot,
+      camera.aspect,
+      sequence,
+      { base: data.park.base, ball: ball.position },
+    )
     camera.position.set(position.x, position.z, -position.y)
     camera.lookAt(target.x, target.z, -target.y)
     camera.fov = fov
@@ -144,34 +178,54 @@ export function createScene(canvas, data) {
       projection.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse),
     )
     const fovScale = 2 * Math.tan((fov * Math.PI) / 360)
-    distant.begin()
-    for (const move of rigs.values()) move(null)
+    glint.visible = shot.mode === 'chase' && trail.visible
+    glint.scale.setScalar((6 * fovScale) / height)
+    shadows.begin()
+    const visible = new Set()
     for (const actor of play.actors) {
+      // The low lens occupies the catcher's space during the pitch.
+      if (shot.mode === 'box' && actor.fielding && (actor.id & 127) === 2) continue
       if ((shot.mode === 'side' || shot.mode === 'portrait') && actor.fielding) continue
       let pose
-      if (batting && actor === hitter) pose = swingPose(play, actor, hitterTime, batting)
+      if (batting && actor === hitter) pose = swingPose(play, actor, hitterTime, batting, data.park.base)
       else if (actor === fielding?.actor) pose = fielding.pose
       else {
         const pitcher = actor.fielding && (actor.id & 127) === 1
-        pose = playerPose(play, actor, pitcher ? t : fieldTime, contact, sequence)
+        pose = playerPose(play, actor, pitcher ? t : fieldTime, contact, sequence, data.park.base)
+      }
+      // The reel has no flight samples during the labelled setup. Show
+      // the same ball in the pitcher's grip until the first recorded knot.
+      if (pose.heldBall) {
+        ball.position.copy(pose.heldBall)
+        ball.visible = true
       }
       const hip = pose.pelvis
       bounds.center.set(hip.x * pose.mirror, hip.z, -hip.y)
       if (!frustum.intersectsSphere(bounds)) continue
       for (const leg of pose.legs) fitToBase(leg, data.park.base)
-      // Below roughly a tenth of screen height the small details no
-      // longer resolve. Batch these players, including distant runners.
-      if (camera.position.distanceTo(bounds.center) * fovScale > 16.5) {
-        distant.draw(actor, pose)
-        continue
-      }
-      const key = [actor.id, pose.mirror, pose.gloveArm].join('/')
-      if (!rigs.has(key)) rigs.set(key, playerRig(world, actor, pose.mirror, pose.gloveArm))
-      rigs.get(key)(pose, t)
+      shadows.draw(pose)
+      // At roughly a tenth of frame height, switch to the lighter
+      // silhouette with the same joints. Keep detail stable across seeks.
+      const span = camera.position.distanceTo(bounds.center) * fovScale
+      const far = span > 16.5
+      const key = [actor.id, pose.mirror, pose.gloveArm, far].join('/')
+      if (!rigs.has(key))
+        rigs.set(key, playerRig(world, athlete, actor, pose.mirror, pose.gloveArm, far))
+      const move = rigs.get(key)
+      visible.add(move)
+      move(pose, t, (height * ratio) / span)
     }
-    distant.end()
+    // Detach unused skeletons. Even hidden trees would otherwise update
+    // their world matrices for every player seen earlier in the reel.
+    for (const move of active) if (!visible.has(move)) move(null)
+    active = visible
+    shadows.end()
     // Keep the shadow map concentrated around the action in close views.
-    const radius = { duel: 15, field: 52, follow: 48, plate: 22 }[shot.mode] ?? 5
+    sun.shadow = ratio < 0.9 ? motionShadow : detailShadow
+    const radius =
+      { runner: 6, duel: 15, field: 52, follow: 48, plate: 22, box: 6, chase: 34, base: 8 }[
+        shot.mode
+      ] ?? 3.2
     Object.assign(sun.shadow.camera, { top: radius, right: radius, bottom: -radius, left: -radius })
     sun.shadow.camera.updateProjectionMatrix()
     sun.target.position.set(target.x, 0, -target.y)

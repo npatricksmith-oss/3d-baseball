@@ -1,0 +1,515 @@
+import { recordedPlay, scoringDouble } from './replay-fixtures.js'
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import { Line3, Vector3 } from 'three'
+import { pickupSteps } from './field-steps.js'
+import { gait } from './gait.js'
+import { soleHeight } from './legs.js'
+import { playerPose } from './defense.js'
+import { review } from './review.js'
+import { poseAt } from './tracks.js'
+import { course, fitToBase, forward, across } from './motion.js'
+import { profile } from './profiles.js'
+import { swingPose, swingTiming } from './swing.js'
+
+const { park, plays } = JSON.parse(readFileSync('public/replay.json'))
+const double = recordedPlay(1, 38, 2)
+
+function runner(play) {
+  const actor = play.actors.find((a) => a.id === play.batter)
+  const timing = swingTiming(play)
+  const first = timing.finish + 0.13
+  const mirror = Math.sign(actor.track[0][1][0])
+  return {
+    actor,
+    first,
+    pose: (t) => swingPose(play, actor, t, timing, park.base),
+    run: (t) => gait(actor, t, first, { mirror, base: park.base, stature: profile(actor).stature }),
+  }
+}
+
+test('both boxes cross first on a held cleat without redirecting the replay', () => {
+  for (const [play, at] of [
+    [plays.find((p) => p.index === 33), 4.6],
+    [double, 5.1],
+  ]) {
+    const { pose, run } = runner(play)
+    const p = pose(at)
+    const d = park.base / Math.SQRT2
+    const bag = new Vector3(p.mirror * d, d, 0)
+    const support = p.legs.findIndex((l) => l.ankle.distanceTo(bag) < 0.2)
+    assert.notEqual(support, -1)
+    const leg = p.legs[support]
+    assert.equal(leg.ankle.z, 0.092)
+    assert.deepEqual(leg.ankle, pose(at + 0.023).legs[support].ankle)
+    fitToBase(leg, park.base)
+    assert.equal(leg.ankle.z, 0.182)
+    assert.ok(p.pelvis.clone().setZ(0).distanceTo(run(at).root) < 1e-6)
+    if (play === double) {
+      const lean = p.neck
+        .clone()
+        .sub(p.pelvis)
+        .dot(across(run(at).heading))
+      assert.ok(lean > 0.07)
+    }
+  }
+})
+
+test('sprint recovery clears the dirt and support does not overstretch either leg', () => {
+  for (const play of plays) {
+    const { first, actor, pose } = runner(play)
+    let maxLift = 0
+    let prior
+    for (let t = first + 0.18; t < play.duration; t += 1 / 240) {
+      const p = pose(t)
+      for (const [i, leg] of p.legs.entries()) {
+        const { hip, ankle, heel } = leg
+        assert.ok(ankle.distanceTo(hip) < 0.98 * profile(actor).stature)
+        // Check both rows of studs and the toe, including a heel-first
+        // landing. A single point at +17.4 cm would miss the rear studs
+        // and hold the front ones above the dirt during toe-off.
+        for (const [h, d] of [
+          [0.09, -0.082],
+          [0.092, -0.056],
+          [0.092, 0.13],
+          [0.083, 0.142],
+          [0.072, 0.158],
+          [0.055, 0.181],
+          [0.035, 0.203],
+        ]) {
+          assert.ok(ankle.z >= h * Math.cos(heel) + d * Math.sin(heel) - 1e-6)
+        }
+        if (prior) {
+          const last = prior.legs[i]
+          assert.ok(ankle.distanceTo(last.ankle) < 0.08)
+          if (ankle.z === 0.092 && last.ankle.z === 0.092) {
+            assert.ok(ankle.distanceTo(last.ankle) < 1e-8)
+            assert.equal(leg.toe, last.toe)
+          }
+        }
+        maxLift = Math.max(maxLift, ankle.z)
+      }
+      prior = p
+    }
+    assert.ok(maxLift > 0.46)
+  }
+})
+
+test('the walk back rolls from heel to toe and transfers weight over the supporting leg', () => {
+  const { run, pose } = runner(plays.find((p) => p.index === 33))
+  const start = 7.367
+  const contact = pose(start)
+  const down = pose(start + 0.066)
+  const pass = pose(start + 0.22)
+  const up = pose(start + 0.265)
+  const push = pose(start + 0.4)
+  const heading = run(start).heading
+  const along = forward(heading)
+  const ahead = (a, b) => a.clone().sub(b).dot(along)
+  const flex = ({ hip, knee, ankle }) => knee.clone().sub(hip).angleTo(ankle.clone().sub(knee))
+  assert.ok(contact.legs[0].heel < -0.14 && push.legs[0].heel > 0.2)
+  assert.ok(flex(down.legs[0]) > flex(contact.legs[0]) + 0.12)
+  assert.ok(pass.legs[0].heel === 0 && pass.legs[1].ankle.z > 0.165)
+  assert.ok(up.pelvis.z > down.pelvis.z + 0.029)
+  assert.ok(pass.legs[0].hip.z > pass.legs[1].hip.z + 0.011)
+  assert.ok(
+    pass.neck
+      .clone()
+      .sub(pass.pelvis)
+      .dot(across(run(start + 0.22).heading)) < -0.03,
+  )
+  // The opposite arm and shoulder reach forward with the leading foot.
+  for (const [p, i] of [
+    [contact, 0],
+    [push, 1],
+  ]) {
+    assert.ok(ahead(p.legs[i].ankle, p.legs[1 - i].ankle) > 0.4)
+    assert.ok(ahead(p.arms[1 - i].hand, p.arms[i].hand) > 0.3)
+    assert.ok(ahead(p.arms[1 - i].shoulder, p.arms[i].shoulder) > 0.038)
+    assert.ok(ahead(p.legs[i].hip, p.legs[1 - i].hip) > 0.01)
+  }
+  // The same heel or toe stud stays put as the ankle moves over it.
+  const flat = pass.legs[0]
+  for (let i = 0; i <= 96; i++) {
+    const leg = pose(start + i / 240).legs[0]
+    const stud = leg.heel < 0 ? -0.056 : 0.13
+    const offset = stud - stud * Math.cos(leg.heel) + 0.092 * Math.sin(leg.heel)
+    const mark = leg.ankle.clone().addScaledVector(forward(leg.toe), -offset)
+    assert.ok(mark.setZ(0.092).distanceTo(flat.ankle) < 0.0001)
+  }
+})
+
+test('a full stride lands on the forefoot, absorbs the step, drives past and has flight', () => {
+  const { pose, run } = runner(plays.find((p) => p.index === 9))
+  const at = 2.168
+  const hit = pose(at)
+  const down = pose(at + 0.036)
+  const passing = pose(at + 0.082)
+  const airborne = pose(at + 0.153)
+  const ahead = forward(run(at).heading)
+  const distance = (a, b) => a.clone().sub(b).dot(ahead)
+  const kneeBend = ({ hip, knee, ankle }) => knee.clone().sub(hip).angleTo(ankle.clone().sub(knee))
+  assert.ok(hit.legs[0].heel > 0.185 && down.legs[0].heel < 0.01 && passing.legs[0].heel > 0.29)
+  assert.ok(kneeBend(down.legs[0]) > kneeBend(hit.legs[0]) + 0.18)
+  assert.ok(distance(passing.legs[1].knee, passing.legs[0].knee) > 0.16)
+  assert.ok(airborne.legs.every(({ ankle }) => ankle.z > 0.18))
+  assert.ok(airborne.pelvis.z > down.pelvis.z + 0.03)
+  assert.ok(down.legs[0].hip.z > down.legs[1].hip.z + 0.009)
+  const stud = ({ ankle, toe, heel }) =>
+    ankle
+      .clone()
+      .addScaledVector(forward(toe), 0.13 * Math.cos(heel) - 0.092 * Math.sin(heel))
+      .setZ(ankle.z - 0.13 * Math.sin(heel) - 0.092 * Math.cos(heel))
+  const planted = stud(hit.legs[0])
+  assert.ok(Math.abs(planted.z) < 1e-6)
+  for (let i = 1; i <= 20; i++) {
+    const foot = pose(at + i / 240).legs[0]
+    assert.ok(stud(foot).distanceTo(planted) < 1e-6)
+  }
+  for (const [p, leg] of [
+    [hit, 0],
+    [airborne, 1],
+  ]) {
+    assert.ok(distance(p.legs[leg].ankle, p.legs[1 - leg].ankle) > 0.41)
+    assert.ok(distance(p.arms[1 - leg].hand, p.arms[leg].hand) > 0.44)
+    assert.ok(distance(p.arms[1 - leg].shoulder, p.arms[leg].shoulder) > 0.04)
+    assert.ok(distance(p.legs[leg].hip, p.legs[1 - leg].hip) > 0.014)
+  }
+})
+
+test('the scoring runner lowers his trailing cleat beside the plate without a kick back', () => {
+  const play = scoringDouble()
+  const { events, timing } = review(play)
+  const actor = play.actors.find((a) => !a.fielding && a.id !== play.batter)
+  const pose = (t) => playerPose(play, actor, t, timing.contact, events, park.base)
+  const end = pose(11.96).legs[1].ankle
+  for (let i = 0; i <= 120; i++) {
+    const { hip, knee, ankle } = pose(11.31 + i / 200).legs[1]
+    if (i > 85) assert.ok(ankle.clone().setZ(end.z).distanceTo(end) < 0.061)
+    assert.ok(knee.clone().sub(hip).angleTo(ankle.clone().sub(knee)) < 2.41)
+  }
+})
+
+test('turning back to first takes several steps with room between the shoes', () => {
+  const { pose } = runner(plays.find((p) => p.index === 33))
+  const start = pose(6.2)
+  let prev = start
+  const lifted = new Set()
+  for (let t = 6.2; t < 7.25; t += 1 / 240) {
+    const p = pose(t)
+    assert.ok(forward(p.chest).angleTo(forward(prev.chest)) < 6 / 240)
+    assert.ok(p.legs[0].ankle.distanceTo(p.legs[1].ankle) > 0.2)
+    for (const [i, leg] of p.legs.entries()) {
+      if (leg.ankle.z > 0.152) lifted.add(i)
+    }
+    prev = p
+  }
+  assert.ok(forward(start.chest).angleTo(forward(prev.chest)) > 2.55)
+  assert.equal(lifted.size, 2)
+})
+
+test('acceleration, braking and settling remain repeatable after a backward seek', () => {
+  const { pose, run } = runner(double)
+  const lean = (t) => {
+    const p = pose(t)
+    return p.neck
+      .clone()
+      .sub(p.pelvis)
+      .dot(forward(run(t).heading))
+  }
+  assert.ok(lean(1.15) > lean(3) + 0.09)
+  assert.ok(lean(9) < lean(3) - 0.06)
+  const stopped = pose(9.6)
+  for (const leg of stopped.legs) assert.equal(leg.ankle.z, 0.092)
+  assert.deepEqual(pose(11).legs, stopped.legs)
+  pose(1.15)
+  assert.deepEqual(pose(9.6), stopped)
+})
+
+test('runners lead off facing in, shuffle and turn up the line without crossing feet', () => {
+  for (const play of plays) {
+    const { timing, events } = review(play)
+    for (const a of play.actors.filter((a) => !a.fielding && a.id !== play.batter)) {
+      const pose = (t) => playerPose(play, a, t, timing.contact, events, park.base)
+      const ready = pose(-1.5)
+      assert.ok(ready.pelvis.z < 0.83 * profile(a).stature)
+      // From second the lead points down the third-base line. On a
+      // fly the runner may already have turned back at 1.4 seconds.
+      const fromFirst = a.track[0][1][0] > 0
+      const line = (fromFirst ? 1 : -1) * Math.PI / 4
+      assert.ok(forward(ready.chest).dot(forward(line - Math.PI / 2)) > 0.95)
+      const motion = poseAt(a.track, 1.5).position.sub(poseAt(a.track, 1.3).position)
+      // Let a reversing runner finish his pivot before checking his facing.
+      const returning = motion.dot(forward(line)) < 0
+      const direction = returning ? line + Math.PI : line
+      assert.ok(forward(pose(returning ? 2 : 1.4).chest).dot(forward(direction)) > 0.96)
+      const stop = pose(play.duration)
+      let prev
+      for (let t = -1.5; t < play.duration; t += 1 / 120) {
+        const p = pose(t)
+        assert.ok(p.pelvis.clone().setZ(0).distanceTo(poseAt(a.track, t).position) < 1e-6)
+        assert.ok(p.legs[0].ankle.distanceTo(p.legs[1].ankle) > 0.2)
+        for (const [i, { ankle, hip }] of p.legs.entries()) {
+          assert.ok(ankle.distanceTo(hip) < 0.98 * profile(a).stature)
+          if (prev && ankle.z === 0.092 && prev.legs[i].ankle.z === 0.092)
+            assert.ok(ankle.distanceTo(prev.legs[i].ankle) < 1e-8)
+        }
+        if (prev) assert.ok(Math.abs(p.look - prev.look) < 0.05)
+        prev = p
+      }
+      assert.deepEqual(pose(play.duration), stop)
+    }
+  }
+})
+
+test('a runner scoring from first plants on second, third and home', () => {
+  const play = scoringDouble()
+  const { timing, events } = review(play)
+  const runner = play.actors.find((a) => a.id === 259)
+  const legs = (t) => playerPose(play, runner, t, timing.contact, events, park.base).legs
+  const d = park.base / Math.SQRT2
+  for (const [at, bag] of [
+    [4.09, new Vector3(0, 2 * d)],
+    [7.95, new Vector3(-d, d)],
+    [11.6, new Vector3()],
+  ]) {
+    const pair = legs(at)
+    const support = pair.findIndex((l) => l.ankle.distanceTo(bag) < 0.2)
+    assert.notEqual(support, -1)
+    assert.ok(pair[support].ankle.distanceTo(legs(at - 0.025)[support].ankle) < 1e-8)
+    fitToBase(pair[support], park.base)
+    assert.equal(pair[support].ankle.z, bag.y ? 0.182 : 0.092)
+  }
+})
+
+test('arm drive relaxes into the jog and clears the inside thigh on turns', () => {
+  const { actor, pose } = runner(plays.find((p) => p.index === 33))
+  const length = 0.34 * profile(actor).stature
+  function highestHand(start, end) {
+    let highest = -Infinity
+    for (let i = start * 120; i < end * 120; i++) {
+      const p = pose(i / 120)
+      for (const [j, { hand, elbow, shoulder }] of p.arms.entries()) {
+        const { hip, knee } = p.legs[j]
+        const closest = new Line3(hip, knee).closestPointToPoint(hand, true, new Vector3())
+        assert.ok(hand.distanceTo(closest) > 0.16)
+        assert.ok(Math.abs(hand.distanceTo(elbow) - length) < 1e-6)
+        assert.ok(Math.abs(elbow.distanceTo(shoulder) - length) < 1e-6)
+        highest = Math.max(highest, hand.z - p.neck.z)
+      }
+    }
+    return highest
+  }
+  const sprint = highestHand(3, 5)
+  const turn = highestHand(6, 7.25)
+  const jog = highestHand(7.25, 9)
+  assert.ok(sprint > turn + 0.15 && sprint > jog + 0.2)
+})
+
+test('both cleats follow the same turn as the hips on a long pivot to receive a throw', () => {
+  const actor = {
+    fielding: true,
+    track: [
+      [0, [0, 0, 0], 0],
+      [3, [0, 0, 0], 0],
+    ],
+  }
+  // The receiving stance already picked which way to turn. Two successive
+  // prints on the same side can span more than a half circle.
+  for (const direction of [-1, 1]) {
+    const cover = {
+      center: () => new Vector3(),
+      brace: () => 0,
+      facing: (t) => direction * 3.6 * Math.max(0, Math.min(1, (t - 1.23) / 0.46)),
+    }
+    for (const side of [-1, 1]) {
+      let previous
+      for (let j = 48; j <= 132; j++) {
+        const { toe } = gait(actor, j / 60, 0, { cover }).foot(side)
+        if (previous !== undefined) {
+          const step = (toe - previous) * direction
+          assert.ok(step >= -1e-8 && step < 0.3)
+        }
+        previous = toe
+      }
+    }
+  }
+})
+
+test('a fielder keeps turning both feet with the body after the throw', () => {
+  for (const direction of [-1, 1]) {
+    const event = {
+      at: 1,
+      height: 1.15,
+      actor: { track: [[0], [5]] },
+      throwAt: 2,
+      target: forward(0),
+    }
+    // A pitcher returning to cover after fielding in game 15 turns
+    // farther than a half circle while the left foot is airborne.
+    const sample = (t) => {
+      const heading = direction * 4.3 * Math.max(0, Math.min(1, (t - 3.87) / 0.32))
+      return {
+        hips: heading,
+        heading,
+        throwingSide: direction,
+        pelvis: new Vector3(0, 0, 0.92),
+        speed: 2.5,
+        low: 0,
+      }
+    }
+    for (const side of [-1, 1]) {
+      let previous
+      for (let j = 210; j <= 273; j++) {
+        const t = j / 60
+        const { pelvis, hips } = sample(t)
+        const { toe } = pickupSteps(event, t, sample).foot(side, pelvis, hips)
+        if (previous !== undefined) {
+          const step = (toe - previous) * direction
+          assert.ok(step >= -1e-8 && step < 0.38)
+        }
+        previous = toe
+      }
+    }
+  }
+})
+
+test('a relay man steps around the ball as he turns to carry it away', () => {
+  // A chest-high catch without a return throw. The ball travels
+  // with the recorded root, so the pelvis turns behind it.
+  for (const direction of [-1, 1]) {
+    const event = {
+      at: 1,
+      height: 1.3,
+      heldAt: 1.03,
+      actor: { track: [[0], [3]] },
+    }
+    const sample = (t) => {
+      const u = Math.max(0, Math.min(1, (t - 1.23) / 0.46))
+      const heading = direction * Math.PI * u * u * (3 - 2 * u)
+      const pelvis = new Vector3(-2.1 * t, 0, 0.95).addScaledVector(forward(heading), -0.226)
+      return { heading, hips: heading, throwingSide: direction, speed: 2.1, pelvis, low: 0 }
+    }
+    for (const side of [-1, 1]) {
+      let previous
+      let planted = 0
+      for (let j = 144; j <= 228; j++) {
+        const t = j / 120
+        const { pelvis, hips } = sample(t)
+        const ankle = pickupSteps(event, t, sample).foot(side, pelvis, hips).ankle
+        const hip = pelvis.clone().addScaledVector(across(hips), side * 0.109)
+        assert.ok(hip.distanceTo(ankle) < 0.98)
+        if (previous && previous.z === 0.092 && ankle.z === 0.092) {
+          assert.deepEqual(previous, ankle)
+          planted++
+        }
+        previous = ankle
+      }
+      assert.ok(planted >= 8)
+    }
+  }
+})
+
+test('the shortstop carries the running rhythm through the last step into a grounder', () => {
+  const play = recordedPlay(17, 12)
+  const { timing, events } = review(play)
+  const e = events[0]
+  let air = 0
+  let steps = 0
+  let last = 0
+  for (let i = -164; i <= -58; i++) {
+    const p = playerPose(play, e.actor, e.at + i / 120, timing.contact, events, park.base)
+    const [l, r] = p.legs
+    const along = forward(p.hips)
+    const lead = l.ankle.clone().sub(r.ankle).dot(along)
+    const clear = ({ ankle, heel }) => ankle.z - soleHeight(heel) > 0.01
+    air = clear(l) && clear(r) ? air + 1 : 0
+    assert.ok(air <= 20)
+    if (Math.abs(lead) < 0.3) continue
+    const [a, b] = p.arms
+    for (const key of ['shoulder', 'elbow', 'hand'])
+      assert.ok(b[key].clone().sub(a[key]).dot(along) * lead > 0, key + ' at ' + i)
+    if (Math.sign(lead) !== last) steps++
+    last = Math.sign(lead)
+  }
+  assert.ok(steps >= 3)
+})
+
+test('the first step opens toward the play without spinning on a tiny read step', () => {
+  const play = double
+  const actor = play.actors.find((a) => a.fielding && (a.id & 127) === 4)
+  const { timing, events } = review(play)
+  const pose = (t) => playerPose(play, actor, t, timing.contact, events, park.base)
+  // The initial 14 mm shift goes left, then he runs to the right.
+  const ready = pose(timing.contact)
+  let turn = 0
+  let previous = ready
+  const lifted = new Set()
+  for (let t = timing.contact; t < timing.contact + 0.71; t += 1 / 120) {
+    const p = pose(t)
+    turn += Math.abs(p.hips - previous.hips)
+    for (const [i, leg] of p.legs.entries()) {
+      if (leg.ankle.z - soleHeight(leg.heel) > 0.028) lifted.add(i)
+    }
+    previous = p
+  }
+  assert.deepEqual([...lifted], [1, 0])
+  assert.ok(previous.hips - ready.hips > 0.39 && turn < 1)
+})
+
+test('a flat cleat stays put on the break from the ready stance and the crouch', () => {
+  for (const play of plays) {
+    const { timing, events } = review(play)
+    for (const actor of play.actors) {
+      if (!actor.fielding || (actor.id & 127) === 1) continue
+      const start = course(actor.track, 0)?.start ?? timing.contact
+      let previous
+      for (let j = -24; j <= 60; j++) {
+        const t = start + j / 120
+        const { legs } = playerPose(play, actor, t, timing.contact, events, park.base)
+        for (const [i, leg] of legs.entries()) {
+          const last = previous?.[i]
+          if (last && last.print.z <= 0.092001 && leg.print.z <= 0.092001) {
+            assert.ok(last.print.distanceTo(leg.print) < 0.001)
+            assert.ok(Math.abs(Math.sin(last.toe - leg.toe)) < 0.05)
+          }
+        }
+        previous = legs
+      }
+    }
+  }
+})
+
+test('the pitching recovery steps around the front leg on a turn to cover first', () => {
+  const play = plays.find((p) => p.index === 31)
+  const { timing } = review(play)
+  const pitcher = play.actors.find((a) => a.fielding && (a.id & 127) === 1)
+  const [, [x, y]] = pitcher.track[0]
+  for (const throwingSide of [-1, 1]) {
+    const actor = {
+      ...pitcher,
+      throwingSide,
+      track: [
+        [0, [x, y, 0]],
+        [0.695, [x, y, 0]],
+        [0.795, [x + 0.056, y, 0]],
+        [0.995, [x + 0.358, y, 0]],
+        [1.295, [x + 1.39, y, 0]],
+      ],
+    }
+    let prev
+    let flight = 0
+    for (let i = 60; i <= 144; i++) {
+      const { legs } = playerPose(play, actor, i / 120, timing.contact, [])
+      assert.ok(legs[0].ankle.distanceTo(legs[1].ankle) > 0.19)
+      flight = legs.every((l) => l.ankle.z - soleHeight(l.heel) > 0.01) ? flight + 1 : 0
+      assert.ok(flight < 18)
+      for (const [j, leg] of legs.entries()) {
+        if (prev && prev[j].print.z <= 0.092001 && leg.print.z <= 0.092001)
+          assert.ok(prev[j].print.distanceTo(leg.print) < 0.001)
+      }
+      prev = legs
+    }
+  }
+})

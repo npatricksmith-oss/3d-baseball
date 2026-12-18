@@ -1,0 +1,438 @@
+// All step times come from the immutable root track. A seek chooses the
+// same support foot even when the viewer skips a whole stride.
+import {
+  across,
+  bagDistance,
+  clamp,
+  course,
+  ease,
+  forward,
+  lerp,
+  point,
+  stepTurn,
+} from './motion.js'
+import { soleHeight, studShift } from './legs.js'
+import { poseAt } from './tracks.js'
+
+const schedules = new WeakMap()
+
+// More time over the support leg at walking speed. Smoothly shorten
+// the step on the way into a jog, or a quick change of direction.
+const walking = (speed) => 1 - ease(speed, 1.54, 2.59)
+
+function speedAt(track, t) {
+  const before = poseAt(track, t - 0.102).position
+  return before.distanceTo(poseAt(track, t + 0.102).position) / 0.204
+}
+
+// Fit a support interval over each bag the runner actually crosses.
+// Spread the time correction over several strides without moving the root.
+function timeBagSteps(track, steps, base) {
+  const d = base / Math.SQRT2
+  for (const [x, y] of [
+    [d, d],
+    [0, 2 * d],
+    [-d, d],
+    [0, 0],
+  ]) {
+    for (let i = 1; i < track.length; i++) {
+      const [start, a] = track[i - 1]
+      const [end, b] = track[i]
+      const dx = b[0] - a[0],
+        dy = b[1] - a[1]
+      const length2 = dx * dx + dy * dy
+      if (length2 < 0.0001 || end <= start) continue
+      const u = ((x - a[0]) * dx + (y - a[1]) * dy) / length2
+      if (u < -0.0001 || u > 1.0001 || Math.hypot(a[0] + u * dx - x, a[1] + u * dy - y) > 0.14)
+        continue
+      const at = lerp(start, end, u)
+      // At the plate or on a return the track can stop on the bag.
+      // Use the approach speed to time that last step.
+      const speed = Math.max(speedAt(track, at), speedAt(track, at - 0.1))
+      if (speed < 1.8) continue
+      const plant = at - 0.36 / speed
+      const k = steps.reduce(
+        (best, t, j) => (Math.abs(plant - t) < Math.abs(plant - steps[best]) ? j : best),
+        0,
+      )
+      if (k < 5) continue
+      const shift = plant - steps[k]
+      for (let j = Math.max(2, k - 6); j < steps.length; j++)
+        steps[j] += shift * ease(j, Math.max(1, k - 7), k)
+      break
+    }
+  }
+}
+
+function turnRate(track, t, cover) {
+  const facing = (at) => (cover ? cover.facing(at) : (course(track, at, 0.486)?.heading ?? 0))
+  const delta = facing(t + 0.34) - facing(t)
+  return ease(Math.abs(delta), 0.32, 1.3)
+}
+
+function schedule(track, first, base, leadUntil) {
+  const cached = schedules.get(track)
+  if (cached?.first === first && cached.base === base && cached.leadUntil === leadUntil)
+    return cached.steps
+  const steps = [first]
+  // Two quick steps out of the box. Then lengthen the stride as the runner
+  // gets upright. At a jog, each shoe spends longer on the ground.
+  while (steps.at(-1) < track.at(-1)[0] + 1 || steps.length < 4) {
+    const t = steps.at(-1)
+    // A runner losing speed still needs quick steps into the stop.
+    const speed = Math.max(speedAt(track, t + 0.12), base ? speedAt(track, t) : 0)
+    // A check and turn needs quick little steps even at zero speed.
+    const pivot = base ? turnRate(track, t + 0.1) : 0
+    const forwardStep = leadUntil == null ? 1 : ease(t, leadUntil + 0.05, leadUntil + 0.48)
+    const walk =
+      walking(Math.max(speed, speedAt(track, t + 0.359))) *
+      ease(speed, 0.19, 0.84) *
+      (1 - pivot) *
+      forwardStep
+    const beat =
+      lerp(0.317, 0.213, Math.max(ease(speed, 0.6, 7.9), pivot)) + walk * (0.21 - 0.048 * speed)
+    steps.push(t + lerp(Math.PI / 18, beat, ease(t - first, 0, 0.63)))
+  }
+  if (base) timeBagSteps(track, steps, base)
+  schedules.set(track, { first, steps, base, leadUntil })
+  return steps
+}
+
+export function gait(
+  actor,
+  t,
+  first,
+  { mirror = 1, base, leadUntil, cover, stature = 1, opening = 0, rightFirst = opening > 0 } = {},
+) {
+  const { track } = actor
+  const center = (at) => {
+    if (cover) return cover.center(at)
+    const v = poseAt(track, at).position
+    v.x *= mirror
+    return v
+  }
+  const velocity = (at) => center(at - 0.102).distanceTo(center(at + 0.102)) / 0.204
+  const speed = velocity(t)
+  // A runner taking a secondary lead shuffles sideways, then turns
+  // up the line on contact. A runner already stealing breaks earlier.
+  const sideways = (at, speed) =>
+    leadUntil == null
+      ? 0
+      : (1 - ease(at, leadUntil - 0.33, leadUntil + 0.17)) * (1 - ease(speed, 1.87, 3.64))
+  const shuffle = sideways(t, speed)
+  const pace = ease(speed, 0, 2.2)
+  const sprint = clamp(speed / 8, 0, 1)
+  const drive = clamp((velocity(t + 0.21) - velocity(t - 0.21)) / 3, -1, 1)
+  const direction = (at) => {
+    if (cover) return cover.facing(at)
+    const a = course(track, at, actor.fielding ? 0.2 : 0.486)?.heading ?? Math.PI * 0.75
+    return mirror === 1 ? a : Math.PI - a
+  }
+  const root = center(t)
+  const heading = direction(t)
+  const bend = Math.sin(direction(t + 0.28) - direction(t - 0.28)) * sprint
+  const bank = clamp(bend * 0.39, -0.17, 0.17)
+  const steps = schedule(track, first, base, leadUntil)
+  let index = steps.findLastIndex((at) => at <= t)
+  index = Math.max(0, Math.min(index, steps.length - 3))
+  const beat = steps[index + 1] - steps[index]
+  const phase = index + Number(rightFirst) + clamp((t - steps[index]) / beat, -1, 1)
+  // The heel settles before the hips pass above the supporting shoe.
+  // Let the belt tip and the weight travel over that side. Keep both
+  // the replay root and the supporting studs in their recorded places.
+  // A runner crossing the walking speed range in a sudden stop still
+  // has a running foot in the air. Finish the step before changing gait.
+  const walk =
+    walking(speed) *
+    ease(speed, 0.19, 1.06) *
+    (1 - shuffle) *
+    (1 - ease(Math.abs(drive), 0.48, 0.91))
+  const swing = Math.cos(Math.PI * (phase + 0.21 - 0.219 * walk))
+  const wristBeat = Math.cos(Math.PI * (phase + 0.143 - 0.198 * walk))
+  const run = ease(speed, 1.76, 4.2) * (1 - shuffle)
+  const balance =
+    -walk * Math.cos(Math.PI * (phase - 0.491)) - 0.645 * run * Math.cos(Math.PI * (phase - 0.216))
+  const bob = lerp(
+    sprint * (0.003 - 0.022 * Math.cos(2 * Math.PI * (phase - 0.166))),
+    -0.019 * Math.cos(2 * Math.PI * (phase - 0.123)) - 0.013,
+    walk,
+  )
+
+  function footprint(j, side) {
+    const at = steps[j]
+    const speed = velocity(at)
+    const pivot = base || cover ? turnRate(track, at, cover) : 0
+    const landing = Math.max(speed, velocity(at + 0.115), velocity(at + 0.23))
+    const slow = walking(landing) * ease(speed, 0.16, 0.8) * (1 - sideways(at, speed))
+    const slowSupport = 0.26 + 0.132 * (1 - ease(landing, 1.1, 2.64)) + 0.174 * slow
+    const support = Math.min(
+      lerp(0.137, 0.392 + 0.174 * slow, ease(at - first, 0.22, 0.95)),
+      clamp(
+        ((actor.fielding ? 0.552 : 0.646) + 0.092 * slow) / Math.max(1, landing),
+        0.082,
+        slowSupport,
+      ),
+      lerp(0.392 + 0.174 * slow, 0.241, pivot),
+      // A check can be followed by a sprint or a turn. Reserve enough
+      // time for the sole to clear the ground and turn into the next step.
+      j < 2 ? 0.137 : Math.max(0.082, (steps[j + 2] ?? at + 1) - at - 0.243),
+    )
+    // Let the trailing foot leave early in the shuffle so there's
+    // room for the lead foot to open into the first running stride.
+    const hold = lerp(support, Math.min(support, side < 0 ? 0.205 : 0.29), sideways(at, speed))
+    // If the runner brakes within a shoe of this print, land in the
+    // final stance now instead of shuffling a few cm after stopping.
+    let mid = at + hold / 2
+    const end = at + hold + 0.11
+    if (speed < 4 && !pivot && velocity(end) < 0.01 && center(mid).distanceTo(center(end)) < 0.115)
+      mid = end
+    const facing = direction(mid)
+    const settling = velocity(mid)
+    const lead = sideways(mid, settling)
+    let toe = facing + side * 0.13 * (1 - ease(settling, 1.2, 5)) - lead * 1.4
+    const width = lerp(0.159, 0.082, ease(settling, 0.5, 5)) + 0.108 * pivot
+    const straighten = base
+      ? 1 - Math.max(pivot, turnRate(track, mid, cover), turnRate(track, end, cover))
+      : 1 - pivot
+    const line = slow * straighten * ease(settling, 0.4, 0.97)
+    const ankle = point(
+      center(mid),
+      facing,
+      side * lerp(width, 0.111, line),
+      side * 0.063 * (1 - ease(settling, 1.1, 2.64)) * (1 - pivot) * (1 - line),
+      0.092,
+    )
+    // Drop the opening foot back on a reversal. A full sideways
+    // stride at the new heading would land on the supporting foot.
+    if (j === 0 && opening) {
+      const drop = ease(Math.abs(opening), 0.44, 2.6)
+      ankle.lerp(point(center(mid), facing - 0.275 * opening, side * 0.202, 0, 0.092), drop)
+      toe -= 0.282 * opening * drop
+    }
+    // Stagger the shuffle prints so the trailing cleat clears the
+    // planted one even as the runner accelerates into the turn.
+    if (lead)
+      ankle.lerp(
+        point(center(mid), facing, side * 0.09, side * (side > 0 ? 0.358 : 0.325), 0.092),
+        lead,
+      )
+    if (cover)
+      ankle.lerp(
+        point(center(mid), facing, side * 0.27, side * 0.095, 0.092),
+        cover.brace(mid) * (1 - ease(settling, 0.8, 3.3)),
+      )
+    // Keep the two starts, checks, shuffles and stops flat. At a walk
+    // the weight rolls from the rear studs onto the toe before lift.
+    const weight = ease(at - first, 0.22, 0.585) * (1 - lead) * (1 - pivot)
+    // Land on the forward studs at speed. A base touch has its own
+    // fixed print, timed to the crossing even when the runner cuts hard.
+    const raised = bagDistance(ankle, base)
+    const distance = base ? Math.min(raised, Math.hypot(ankle.x, ankle.y)) : Infinity
+    const fast = ease(distance, 0.49, 0.819) * ease(speed, 2.34, 6.41)
+    const edge =
+      ease(raised, 0.203, 0.388) * (1 - ease(raised, 0.526, 0.748)) * ease(speed, 0.86, 2.63)
+    const strike = weight * (0.214 * fast - 0.194 * slow * ease(speed, 0.18, 1.15))
+    // Keep a push-off as the fielder accelerates through jogging
+    // speed. On the bases leave the checking step flat to brake.
+    const roll = actor.fielding ? 0.311 + 0.027 * fast : 0.338 * fast + 0.311 * slow
+    const push = weight * roll * ease(velocity(at + hold), 0.22, 1.26)
+    ankle.addScaledVector(forward(facing), -0.026 * weight * fast)
+    return { ankle, toe, hold, lead, speed, strike, push, fast, edge }
+  }
+
+  function foot(side) {
+    const lead = rightFirst ? side < 0 : side > 0
+    const i = index - (index % 2 === Number(lead) ? 0 : 1)
+    const initial = t < steps[Number(lead)]
+    const next = steps[initial ? Number(lead) : i + 2]
+    const from = initial ? null : footprint(i, side)
+    const to = footprint(initial ? Number(lead) : i + 2, side)
+    // When dropping back, push off the other toe before the hips
+    // turn too far over the supporting leg.
+    const off = initial
+      ? next - 0.21 - 0.107 * ease(-side * opening, 0.88, 2.79)
+      : steps[i] + from.hold
+    const u = clamp((t - off) / (next - off), 0, 1)
+    const travel = ease(u, 0, 1)
+    if (initial) return { ...to, initial, travel, heel: 0 }
+
+    if (u === 0) {
+      const support = (t - steps[i]) / from.hold
+      const heel =
+        from.strike * (1 - ease(support, 0, 0.265 + 0.162 * from.fast)) +
+        from.push * ease(support, 0.57 - 0.128 * from.fast, 1)
+      const ankle = from.ankle.addScaledVector(forward(from.toe), studShift(heel))
+      ankle.z = soleHeight(heel)
+      return { ...from, heel }
+    }
+
+    // Fold the heel back early, bring the knee through, then reach out
+    // and sweep the cleat back into a fixed footprint. During flight
+    // measure reach from the moving hip, not the chord between prints.
+    const lift = Math.sin(Math.PI * u)
+    const recovery = Math.sin(Math.PI * (u + 0.112 * lift)) ** 2
+    const unfold = u - 0.038 * lift
+    const flight = point(
+      root,
+      heading,
+      side * 0.103,
+      (0.136 + 0.219 * sprint) * -Math.cos(Math.PI * unfold),
+      0.092 + (0.131 + 0.264 * sprint) * recovery + 0.116 * lift,
+    )
+    // Push over the front studs before lifting the knee. Ease away from
+    // the planted toe and sweep back toward the next strike.
+    const heel = (0.54 + 0.67 * sprint) * recovery + 0.28 * Math.sin(Math.PI * Math.min(1, 2 * u))
+    const tip = studShift(heel)
+    // The foot is moving backwards relative to the runner at touchdown
+    // and takeoff. Match that velocity without the overshoot caused by
+    // dragging the planted foot along with the moving hip.
+    const depart = clamp(u / 0.23, 0, 1)
+    const arrive = clamp((1 - u) / 0.19, 0, 1)
+    const away = 1 - (1 - depart) ** 2 * (1 + 2 * depart * (1 - 0.965 * from.fast))
+    const into = (1 - arrive) ** 2 * (1 + 2 * arrive * (1 - 0.965 * to.fast))
+    const ankle = from.ankle
+      .clone()
+      .addScaledVector(forward(from.toe), tip)
+      .lerp(flight, away)
+      .lerp(to.ankle, lerp(into, ease(u, 0.697, 0.955), to.edge))
+    // Shorter runners and players sitting into a stop have less room
+    // for the recovering heel under the seat of the trousers.
+    const braking = (1 - ease(to.speed, 0.24, 2.43)) * ease(from.speed, 2.94, 5.61)
+    // On a hard stop put the shoe down beside the other one. Letting it
+    // pass the last print would require a second move back after the stop.
+    if (braking) ankle.lerp(to.ankle, braking * ease(u, 0.49, 0.89))
+    const room = stature * (1 - 0.102 * Math.abs(drive)) - 0.039 - 0.31 * braking
+    const arc = lerp(1, room, ease(lift, 0.28, 0.85))
+    ankle.z = 0.092 + (flight.z - 0.092) * ease(lift, 0, 0.165) * arc
+    // When stepping just beyond a raised bag, clear the edge earlier.
+    if (to.edge) ankle.z += 0.092 * to.edge * ease(u, 0.45, 0.833) * (1 - ease(u, 0.828, 1))
+    const toe = stepTurn(from.toe, to.toe, u, travel)
+
+    // Keep a bend in the leg through toe-off and the sweep into contact.
+    // A high running hip can otherwise pull the shin beyond full length.
+    const span = ankle.clone().sub(root).dot(forward(heading))
+    ankle.z +=
+      0.052 * ease(Math.abs(span), 0.26, 0.506) * ease(lift, 0, actor.fielding ? 0.34 : 0.162)
+    // At a walk the foot travels between fixed prints. Fade the arc
+    // with the length of that step, even when the track ends abruptly.
+    // Moving a planted foot toward the slowing hip makes it slide.
+    const step = from.ankle.distanceTo(to.ankle)
+    const fastStop = ease(from.speed, 2.2, 5.1) * ease(step, 0.265, 0.5)
+    const shortStep = Math.max(
+      (1 - ease(step, 0.54, 1.17)) * (1 - fastStop),
+      base ? 1 - ease(Math.max(from.speed, to.speed), 1.64, 4.06) : 0,
+      from.lead,
+      to.lead,
+    )
+    let tilt = heel
+    if (shortStep) {
+      const turnAway = Math.abs(to.toe - from.toe)
+      const liftStep = ease(step + turnAway * 0.12, 0, 0.28)
+      const short = from.ankle.lerp(to.ankle, travel)
+      // Swing around the outside of the hip on a quick reversal.
+      const around =
+        Math.max(ease(turnAway, 0.55, 1.4), cover ? ease(step, 0.24, 0.75) : 0) * lift ** 2
+      if (around) short.lerp(point(root, heading, side * 0.211, 0, 0.092), around)
+      short.z += 0.087 * lift ** 2 * liftStep
+      if (shortStep === 1) {
+        ankle.copy(short)
+        tilt = 0.258 * recovery * liftStep
+      } else {
+        ankle.lerp(short, shortStep)
+        tilt = lerp(heel, 0.258 * recovery * liftStep, shortStep)
+      }
+    }
+    // Keep the same angle on both sides of toe-off and heel strike.
+    const rollOff = from.push * (1 - ease(u, 0.038, 0.45 - 0.125 * from.fast))
+    const land = to.strike * ease(u, 0.45 + 0.196 * to.fast, 0.826)
+    const shift = rollOff + land
+    if (shift) {
+      ankle.addScaledVector(forward(toe), studShift(shift))
+      ankle.z += soleHeight(shift) - 0.092
+      tilt += shift
+    }
+    ankle.z = Math.max(ankle.z, soleHeight(tilt))
+    return { ankle, toe, heel: tilt }
+  }
+  // Give the arms room for a checking step even when speed is zero
+  // at the instant a runner changes direction.
+  const brake = Math.max(-drive, base ? turnRate(track, t - 0.17) : 0)
+  const stand = (1 - ease(speed, 1.82, 4.62)) * (1 - shuffle) * (1 - 0.84 * brake)
+  return {
+    stand,
+    phase,
+    walk,
+    balance,
+    root,
+    heading,
+    speed,
+    pace,
+    sprint,
+    drive,
+    bank,
+    bob,
+    swing,
+    wristBeat,
+    brake,
+    foot,
+    shuffle,
+  }
+}
+
+// Swing the upper arm from the shoulder. Let the forearm change
+// direction a little later, with a compact elbow through the middle.
+// Lean also rotates the plane of the swing, so a hand falling past
+// the inside hip stays outside the thigh on a tight corner.
+export function runningArm(shoulder, heading, side, run, style) {
+  const { speed, pace, drive, swing, wristBeat, shuffle, bank } = run
+  const effort =
+    (1 - shuffle) *
+    Math.min(1, 0.24 * pace + 0.76 * ease(speed, 1.15, 7.4) + 0.17 * Math.max(0, drive) * pace)
+  const reach = side * swing * (effort + 0.123 * run.walk)
+  const front = Math.max(0, side * wristBeat) * effort
+  const tilt = bank * (1 - shuffle) + 0.044 * run.balance
+  const check = run.brake * (1 - shuffle) * (1 - ease(speed, 3.5, 6))
+  const flare =
+    (style.number % 3) * 0.008 +
+    0.042 * check +
+    0.135 * Math.abs(tilt) +
+    0.006 * run.walk +
+    0.086 * Math.max(0, style.build - 1) +
+    0.009 * pace * (1 - effort)
+  const length = 0.34 * style.stature
+  const upper = -0.24 + 0.24 * shuffle + 0.155 * run.walk + (0.79 + flare) * reach
+  const fore =
+    0.51 +
+    0.84 * effort -
+    0.38 * run.walk +
+    0.94 * side * wristBeat * (effort + 0.149 * run.walk) +
+    0.79 * shuffle +
+    0.432 * check
+  const along = forward(heading)
+  const wide = across(heading)
+  const segment = (from, angle, out) => {
+    const radius = Math.sqrt(length * length - out * out)
+    return from
+      .clone()
+      .addScaledVector(along, radius * Math.sin(angle))
+      .addScaledVector(wide, out)
+      .setZ(from.z - radius * Math.cos(angle))
+  }
+  const elbow = segment(shoulder, upper, side * (0.073 + flare + 0.018 * shuffle) - tilt * 0.61)
+  const hand = segment(
+    elbow,
+    fore,
+    side * (0.041 + flare - 0.163 * front - 0.057 * shuffle) - tilt * (0.42 - 0.77 * front),
+  )
+  return { shoulder, elbow, hand, open: 0.57 - 0.18 * effort + 0.159 * shuffle }
+}
+
+// Keep the head over the feet at a check. Bank into a turn by
+// rotating the torso around the pelvis, without elongating the shirt.
+export function runningTorso(heading, run, stature) {
+  const { sprint, drive, shuffle, bank } = run
+  const lean = lerp(0.046 + 0.104 * sprint + 0.114 * drive - 0.045 * run.walk, 0.18, shuffle)
+  const inside = bank * (1 - shuffle) + 0.044 * run.balance
+  const height = Math.sqrt((0.52 * stature) ** 2 - lean * lean - inside * inside)
+  return forward(heading).multiplyScalar(lean).addScaledVector(across(heading), inside).setZ(height)
+}
