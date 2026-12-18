@@ -1089,8 +1089,7 @@ namespace
 		return B;
 	}
 
-	/** What a save of this play records: the board before the pitch (Before) and after it,
-	 *  from the sim's box score of the plays through the one before and through this one. */
+	/** Record the board at delivery, including intervening pickoffs, and after this pitch. */
 	BbSavePlay::FWhat WhatOf(const FBbSim& Sim, uint64 Seed, const BbPlayInfo& Info, const BbPlayInfo& Before)
 	{
 		BbSavePlay::FWhat What;
@@ -1430,8 +1429,7 @@ int32 ABbDirector::RunSavedPlayCheck(uint64 Seed, bool bFileOnly, const FString&
 		return Finish();
 	}
 
-	// 1. A play with a ball in play and a runner on, from a game of this check's own, with the
-	//    summary of the play before it (the board before the pitch).
+	// 1. A ball in play with a runner on and the board just before delivery.
 	FBbSim Game;
 	if (!Game.Start(SimLibPath, Seed))
 	{
@@ -1683,6 +1681,41 @@ int32 ABbDirector::RunSavedPlayCheck(uint64 Seed, bool bFileOnly, const FString&
 			Expect(!V.CurrentBuildNote.IsEmpty(), TEXT("a save without roster and park does not say its names and park come from the current build"));
 			Expect(!V.Meta.What.BoardBefore.bValid && !V.Meta.What.BoardAfter.bValid, TEXT("an old save claims board fields"));
 			Viewer.Release(V.Play);
+		}
+	}
+	// A pickoff between pitches 186 and 187 retires the side. Check the
+	// actual worker, saved metadata and viewer loader on that boundary.
+	{
+		FBbSim PickoffGame;
+		FBbPlay Pitch;
+		if (Expect(PickoffGame.Start(SimLibPath, 98), TEXT("could not start the pickoff game")))
+		{
+			for (uint32 I = 0; I <= 187; ++I)
+			{
+				Pitch = PickoffGame.Next();
+				if (!Pitch.bValid || I == 187) break;
+				PickoffGame.Release(Pitch);
+			}
+			if (Expect(Pitch.bValid && Pitch.Info.play_index == 187, TEXT("missing pitch after the pickoff")))
+			{
+				auto StartsSeventh = [](const BbPlayInfo& B)
+				{
+					return B.inning == 7 && B.top && !B.outs && !B.balls && !B.strikes && !B.bases;
+				};
+				Expect(StartsSeventh(Pitch.Before), TEXT("the live pitch kept the sixth inning after the pickoff"));
+				const auto W = WhatOf(PickoffGame, 98, Pitch.Info, Pitch.Before);
+				const auto C = BbSavePlay::ContextOf(PickoffGame, Pitch);
+				const FString Path = BbSavePlay::WriteTo(TempDir, W, C, TEXT("pickoff"), Pitch.Blob, Pitch.Len);
+				BbSavePlay::FView V;
+				FBbSim Viewer;
+				OpenFile(Path, V, Viewer);
+				if (Expect(V.bOk, TEXT("the pitch after the pickoff did not reopen")))
+				{
+					Expect(StartsSeventh(V.Before), TEXT("the saved pitch kept the sixth inning after the pickoff"));
+					Viewer.Release(V.Play);
+				}
+			}
+			PickoffGame.Release(Pitch);
 		}
 	}
 	// A legacy save with no recording at all: parsed, refused with the commit it needs.
@@ -8383,9 +8416,10 @@ void ABbDirector::Tick(float DeltaSeconds)
 				// sim's log once a pitch.
 				const uint32 Through = In.play_index + (bKnown ? 1u : 0u);
 				// The same pitch count can bracket a pickoff.
-				if (!bSavedPlay && Sim && (BoardThrough != Through || bBoardBeforePitch != !bKnown))
+				const bool bBeforePitch = !bKnown;
+				if (!bSavedPlay && Sim && (BoardThrough != Through || bBoardBeforePitch != bBeforePitch))
 				{
-					bBoardBeforePitch = !bKnown;
+					bBoardBeforePitch = bBeforePitch;
 					bBoardValid = Sim->BoxScore(Through, BoardBox, bBoardBeforePitch);
 					BoardThrough = Through;
 					// The between-innings card shows this line score too (hud.md step 4).
