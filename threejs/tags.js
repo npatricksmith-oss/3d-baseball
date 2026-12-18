@@ -1,4 +1,5 @@
-import { ease, joint } from './motion.js'
+import { angle, ease, joint, point, turn } from './motion.js'
+import { solveLeg } from './legs.js'
 import { profile } from './profiles.js'
 import { poseAt } from './tracks.js'
 import { playerPose } from './defense.js'
@@ -6,12 +7,12 @@ import { playerPose } from './defense.js'
 // A held sample can jump to the fielder's centre in one tick. Use the
 // recorded flight up to the catch and again from the instant of release.
 // In between, the same pose drives both the player and the ball.
-export function fieldingAt(play, events, t, contact) {
+export function fieldingAt(play, events, t, contact, base = 27.432) {
   const gather = 0.12
   const event = events.find((e) => !e.reachOnly && t >= e.at - gather && t < (e.throwAt ?? Infinity))
   if (!event) return null
   const { actor, at, throwAt, tags } = event
-  const pose = playerPose(play, actor, t, contact, events)
+  const pose = playerPose(play, actor, t, contact, events, base)
   // The normal pickup pose leaves the pocket a little above the dirt.
   // Meet the incoming ball exactly, then lift it with the moving glove.
   const catchWeight = 1 - ease(Math.abs(t - at), 0, gather)
@@ -55,10 +56,11 @@ function sweep(play, event, t, pose) {
     if (!weight) continue
     const runner = play.actors.find((a) => a.id === tag.runner)
     const { actor } = event
-    const offset = poseAt(runner.track, tag.at).position.sub(poseAt(actor.track, tag.at).position)
+    const plant = poseAt(actor.track, tag.at).position
+    const offset = poseAt(runner.track, tag.at).position.sub(plant)
     offset.setLength(Math.max(0, offset.length() - 0.17))
     const point = poseAt(actor.track, t).position.add(offset).setZ(event.terminal ? 0.52 : 0.9)
-    reach(pose, actor, point, weight)
+    reach(pose, actor, point, weight, { plant, offset })
     pose.glove.close = Math.max(pose.glove.close, weight)
     return
   }
@@ -66,13 +68,19 @@ function sweep(play, event, t, pose) {
 
 // The glove model places the pocket at the hand. Lean with the reach,
 // then solve the elbow again with the same arm length as the catch.
-function reach(pose, actor, point, weight) {
+function reach(pose, actor, point, weight, tag) {
   const arm = pose.arms[pose.gloveArm]
-  const length = 0.343 * profile(actor).stature
+  const { stature } = profile(actor)
+  const length = 0.343 * stature
   const pole = arm.elbow.clone().sub(arm.shoulder.clone().lerp(arm.hand, 0.5)).normalize()
-  arm.hand.lerp(point, weight)
-  const reach = arm.hand.clone().sub(arm.shoulder)
-  const lean = reach.setLength(Math.max(0, reach.length() - 2 * length) * weight)
+  // At full reach use the exact same point throughout a held tag.
+  if (weight === 1) arm.hand.copy(point)
+  else arm.hand.lerp(point, weight)
+  // Start shifting weight with the sweep instead of waiting until the
+  // arm is straight. The glove and shoulder approach their targets together.
+  const lean = (tag ? point : arm.hand).clone().sub(arm.shoulder)
+  lean.setLength(Math.max(0, lean.length() - 2 * length) * weight)
+  if (tag) tagStance(pose, tag, weight, lean, stature)
   pose.neck.add(lean)
   arm.shoulder.add(lean)
   const other = pose.arms[1 - pose.gloveArm]
@@ -80,4 +88,34 @@ function reach(pose, actor, point, weight) {
   other.hand.add(lean)
   other.elbow.add(lean)
   arm.elbow = joint(arm.shoulder, arm.hand, pole, length)
+}
+
+// Bend from the waist, keeping the spine the same length. Carry the
+// remaining reach through both hips and refit the knees over the prints.
+function tagStance(pose, { plant, offset }, weight, lean, stature) {
+  const stride = ease(offset.length() / stature, 1, 1.45)
+  if (!stride && !lean.lengthSq()) return
+  const spine = pose.neck.clone().sub(pose.pelvis)
+  const bend = lean.clone().clampLength(0, 0.32 * stature)
+  const tilted = spine.clone().add(bend).setLength(spine.length())
+  const shift = spine.add(lean).sub(tilted)
+  pose.pelvis.add(shift)
+
+  // Step under a long tag. Fix the landing relative to the tag instant,
+  // even if the receiver is still running. Land just before contact.
+  if (stride) {
+    const leg = pose.legs[pose.gloveArm]
+    const heading = angle(offset)
+    const side = pose.gloveArm ? 1 : -1
+    const landing = point(plant, heading, side * 0.22, offset.length() - 0.6, 0.092)
+    const step = ease(weight, 0, 0.94)
+    leg.print.lerp(landing, stride * step)
+    leg.print.z += 0.12 * stride * Math.sin(Math.PI * step)
+    leg.toe = turn(leg.toe, heading, stride * step)
+    leg.pitch *= 1 - stride * step
+  }
+  for (const leg of pose.legs) {
+    leg.hip.add(shift)
+    solveLeg(leg)
+  }
 }

@@ -1,7 +1,5 @@
-import { Group, Matrix4, Quaternion, Vector3 as V } from 'three'
+import { Group } from 'three'
 import { part } from './shapes.js'
-
-const up = new V(0, 0, 1)
 
 // Pocket at the origin, opening toward local -X. Close the fingers and
 // thumb independently so the web folds around the intercepted ball.
@@ -48,47 +46,13 @@ export function mitt(parent, catcher, team) {
       [-0.051, 0.112, 0.086],
     ])
   })
+  glove.name = 'mitt'
   return (p, arm) => {
     glove.position.copy(arm.hand)
     glove.scale.set(1, (p.gloveArm ? -1 : 1) * (catcher ? 1.14 : 1), catcher ? 1.07 : 1)
-    glove.rotation.set(p.glove.tilt, 0, -p.glove.angle, 'ZYX')
+    glove.quaternion.setFromRotationMatrix(p.glove.frame)
     fingers.rotation.y = -p.glove.close * 0.73
     fingers.rotation.x = -p.glove.close * 0.4
     thumb.rotation.z = p.glove.close * 0.81
-  }
-}
-
-export function fist(parent, style, kit, hitter, side) {
-  const palm = hitter ? '#efece1' : style.skin
-  const hand = part(parent, ({ oval, bar }) => {
-    oval(palm, 0.026, 0, 0, 0.035, 0.047, 0.055)
-    for (let i = 0; i < 4; i++) {
-      const z = i * 0.023 - 0.035
-      oval(palm, -0.009, 0.019, z, 0.037, 0.024, 0.013)
-      oval(palm, -0.032, -0.003, z, 0.014, 0.031, 0.012)
-      if (hitter) bar(kit.dark, [-0.035, 0.023, z], [-0.028, 0.032, z], 0.006)
-    }
-    oval(palm, 0, -0.032, 0.019, 0.042, 0.017, 0.019, 0.38)
-    if (hitter) {
-      oval(kit.primary, 0.056, 0, 0, 0.009, 0.033, 0.031)
-      bar('#fff9e6', [0.065, -0.017, -0.009], [0.065, 0.016, 0.009], 0.006)
-    }
-  })
-  hand.scale.y = side
-  return ({ hand: pos, elbow, grip, release }) => {
-    hand.position.copy(pos)
-    const arm = elbow.clone().sub(pos).normalize()
-    // For the throwing hand the pose anchor is the ball centre at
-    // release. Set the palm back so fingertips touch the visible ball.
-    if (!hitter) hand.position.addScaledVector(arm, 0.042)
-    const relaxed = new Quaternion().setFromUnitVectors(up, arm)
-    if (!grip || release >= 1) hand.quaternion.copy(relaxed)
-    else {
-      const y = grip.clone().cross(arm).normalize()
-      const x = y.clone().cross(grip)
-      hand.quaternion
-        .setFromRotationMatrix(new Matrix4().makeBasis(x, y, grip))
-        .slerp(relaxed, release)
-    }
   }
 }

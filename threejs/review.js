@@ -1,3 +1,4 @@
+import { chaseAt } from './camera.js'
 import { fieldingEvents } from './events.js'
 import { setupStart, swingTiming } from './swing.js'
 
@@ -5,6 +6,7 @@ import { setupStart, swingTiming } from './swing.js'
 export function review(play) {
   const pitch = play.pitch
   const timing = pitch && pitch.contact == null ? null : swingTiming(play)
+  if (timing) timing.chaseAt = chaseAt(play, timing)
   const events = timing || pitch || play.catches ? fieldingEvents(play, timing?.contact) : []
   const cues = [
     { t: setupStart, name: 'Setup' },
