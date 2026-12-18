@@ -4,7 +4,7 @@ The owner's list of what he has seen and wants, with where each stands. The lett
 
 `[x]` done · `[~]` partly done (the note says what is left) · `[ ]` not started
 
-**Last updated:** 2026-12-17
+**Last updated:** 2026-12-18
 
 # Added 2026-11-16
 
@@ -29,7 +29,7 @@ Running:
 Fielding and throwing:
 - [x] After an out from deep outfield, throws should hit a cutoff person. *After a deep catch the outfielder looks for the middle infielder in line. A clear chance to beat a runner can still justify a direct throw. The cutoff man lets a good throw through, cuts and holds, or throws on.*
 - [~] A. When fielding on the run, fielders should plant their foot before the throw, otherwise a throwing penalty. *The sim already makes a throw slower and wilder when his feet are not under him; the motion now shows a drive step and plant (2026-12-12). How often they skip it is your saved plays 56, 107, 142, 32 below.*
-- [ ] B. Throwing across the body means a slight throwing penalty.
+- [x] B. Throwing across the body means a slight throwing penalty. *2026-12-18: A throw to the glove side of the way he faced taking the ball (a right-hander's left, a left-hander's right) is up to 8% wilder and 1.5% slower, growing with the angle; straight ahead and to the arm side cost nothing. It is separate from the plant's charge for running off the line, and does not touch pivot, relay or flip throws. The size is an estimate, not sourced (1,000 games: runs per game and outs on grounders unchanged within noise); say if it should be larger.*
 - [x] C. A good throw is plant or step, then throw. *2026-12-12: Set throws plant on the lead leg, running feeds step along the route, and long outfield throws with time to set add a crow hop. The charging pickup now plants on the glove or backhand side. Replay checks cover 67906/31, 58186/89, 7855/44 and 113.*
 - [~] D. Throws from deep in the outfield would generally not be exactly on target every time. Throws move fielders off the base, and may hit the ground or force the fielder to move. *Throws already scatter by the thrower's accuracy, receivers leave the bag or take a hop when they must, and a short throw bounces. Whether the scatter is as large as real outfield throws is unchecked.*
 
