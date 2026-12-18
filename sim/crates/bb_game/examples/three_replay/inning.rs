@@ -1,0 +1,238 @@
+use super::*;
+use bb_rules::{Event, Half, PitchCall, RulesState};
+
+fn snapshot(st: &RulesState) -> Value {
+    json!({"inning": st.inning, "top": st.half == Half::Top,
+        "balls": st.balls, "strikes": st.strikes, "outs": st.outs,
+        "bases": st.bases, "score": st.score()})
+}
+
+// Infer a receive only when an untouched pitch reaches glove depth. Steals
+// already have possession markers, and a strike can still hit the batter.
+fn ordinary_receive(step: &PitchStep, call: PitchCall) -> Option<f32> {
+    if step.record.hit_batter
+        || step.record.contact_state.is_some()
+        || !step.viz.secured.is_empty()
+        || !matches!(
+            call,
+            PitchCall::Ball | PitchCall::CalledStrike | PitchCall::SwingingStrike
+        )
+    {
+        return None;
+    }
+    step.pitch_flight
+        .knots
+        .iter()
+        .find(|k| k.s.r.y <= -0.4)
+        .map(|k| k.t as f32)
+}
+
+pub fn export(game: &mut Game, n: u8, half: &str) -> Result<Vec<Value>, Box<dyn Error>> {
+    let mut plays = vec![];
+    while game.st.inning <= n && !game.finished() {
+        let side = game.st.half.batting();
+        let selected = game.st.inning == n && (half == "both" || half == ["top", "bottom"][side]);
+        let before = selected.then(|| snapshot(&game.st));
+        let Some(step) = game.step_pitch() else { break };
+        let Some(before) = before else { continue };
+        let mut after = snapshot(&game.st);
+        // The rules may have already set up the next half. Hold the third out on screen.
+        if step
+            .rules_events
+            .iter()
+            .any(|e| matches!(e, Event::HalfInningEnded { .. }))
+        {
+            after["outs"] = json!(3);
+            after["inning"] = json!(n);
+            after["top"] = json!(side == 0);
+        }
+        plays.push(pitch_replay(game, &step, side, before, after)?);
+    }
+    if plays.is_empty() {
+        return Err("that inning or half was not played".into());
+    }
+    Ok(plays)
+}
+
+fn pitch_replay(
+    game: &Game,
+    step: &PitchStep,
+    side: usize,
+    before: Value,
+    after: Value,
+) -> Result<Value, Box<dyn Error>> {
+    let bytes = timeline::encode(step, &game.st, &game.rosters);
+    let play = flatbuffers::root::<tl::PlayTimeline>(&bytes)?;
+    let mut p = replay(play, step, &game.rosters);
+    let name = |id| game.rosters.player(id).unwrap().full_name();
+    let rec = &step.record;
+    // The landing estimate in rec.call can be reversed on the field.
+    // A caught foul is in play but still has a foul ruling.
+    let call = step
+        .rules_events
+        .iter()
+        .find_map(|e| match e {
+            Event::PitchResult { call, .. } => Some(*call),
+            _ => None,
+        })
+        .ok_or("missing pitch result")?;
+    let fair = step.rules_events.iter().find_map(|e| match e {
+        Event::FairFoulDecided { fair } => Some(*fair),
+        _ => None,
+    });
+    p["pitch"] = json!({
+        "before": before, "after": after, "batter": name(step.batter),
+        "pitcher": name(((1 - side as u16) << 8) | 0x81),
+        "call": format!("{call:?}"), "fair": fair, "hitBatter": rec.hit_batter,
+        "decision": rec.t_decide,
+        "swing": rec.swing.as_ref().map(|s| [s.t_start(), s.t_c]),
+        "contact": rec.contact_state.map(|c| c.0 as f32)
+    });
+    if let Some(at) = ordinary_receive(step, call) {
+        let catcher = ((1 - side as u16) << 8) | 0x82;
+        p["catches"] = json!([{"id": catcher, "at": at, "caughtInAir": true, "receive": true}]);
+    }
+    // The pitch caption alone can say "Strikeout" on a two-out play.
+    if !rec.hit_batter
+        && matches!(
+            call,
+            PitchCall::Ball | PitchCall::CalledStrike | PitchCall::SwingingStrike
+        )
+        && !step.viz.released.is_empty()
+    {
+        let result = step.rules_events.iter().find_map(|e| match e {
+            Event::RunnerAdvanced {
+                cause: bb_rules::AdvanceCause::Steal,
+                ..
+            } => Some("Stolen base"),
+            Event::RunnerOut {
+                kind: bb_rules::OutKind::Tag,
+                ..
+            } => Some("Caught stealing"),
+            _ => None,
+        });
+        if let Some(result) = result {
+            p["summary"] = json!(format!("{} · {result}", play.summary().unwrap_or_default()));
+        }
+    }
+    if let Some(bat) = play.bat().and_then(|b| b.samples()) {
+        p["duration"] = json!(play.duration_s().max(bat.get(bat.len() - 1).t()));
+    }
+    Ok(p)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn body_contact_preserves_the_record_but_does_not_announce_a_steal() {
+        for (seed, index, result) in [(206, 10, "Stolen base"), (219, 16, "Caught stealing")] {
+            let mut game = Game::new(seed, true);
+            for _ in 0..index {
+                game.step_pitch().unwrap();
+            }
+            let before = snapshot(&game.st);
+            let side = game.st.half.batting();
+            let mut step = game.step_pitch().unwrap();
+            let export = |step: &PitchStep| {
+                pitch_replay(&game, step, side, before.clone(), snapshot(&game.st)).unwrap()
+            };
+            let live = export(&step);
+            assert!(live["summary"].as_str().unwrap().contains(result));
+            assert!(live["catches"][0]["throwAt"].is_number());
+            assert!(live["catches"][1]["at"].is_number());
+            step.record.hit_batter = true;
+            let dead = export(&step);
+            assert_eq!(dead["catches"], live["catches"]);
+            assert_eq!(dead["pitch"]["after"], live["pitch"]["after"]);
+            assert!(!dead["summary"].as_str().unwrap().contains(result));
+            assert!(dead["summary"].as_str().unwrap().contains("Strikeout"));
+        }
+    }
+
+    #[test]
+    fn swinging_strike_can_hit_the_batter_before_the_glove() {
+        let mut game = Game::new(23, true);
+        let before = snapshot(&game.st);
+        let mut step = game.step_pitch().unwrap();
+        let export = |step: &PitchStep| {
+            pitch_replay(&game, step, 0, before.clone(), snapshot(&game.st)).unwrap()
+        };
+        assert_eq!(export(&step)["catches"][0]["receive"], true);
+        // Same call as a miss, with the independent body contact flag set.
+        step.record.hit_batter = true;
+        let play = export(&step);
+        assert_eq!(play["pitch"]["hitBatter"], true);
+        assert_eq!(play["pitch"]["call"], "SwingingStrike");
+        assert_eq!(play["pitch"]["after"]["strikes"], 1);
+        assert_eq!(play["catches"], json!([]));
+    }
+
+    #[test]
+    fn inning_matches_box_score_and_pitch_log() {
+        let mut game = Game::new(1, true);
+        let plays = export(&mut game, 2, "both").unwrap();
+        let mut reference = Game::new(1, true);
+        let mut index = 0;
+        while reference.st.inning < 2 {
+            reference.step_pitch().unwrap();
+            index += 1;
+        }
+        // Box scores are cumulative. Subtract the previous inning and check
+        // each pitch against the corresponding prefix of the event log.
+        let score = |end| bb_stats::box_score(&game.log_through(end)).unwrap();
+        let prior = score(index);
+        let full = score(u32::MAX);
+        for side in 0..2 {
+            let count = plays
+                .iter()
+                .filter(|p| p["pitch"]["before"]["top"] == (side == 0))
+                .count();
+            assert_eq!(
+                count as u32,
+                full.teams[side].pitches_seen - prior.teams[side].pitches_seen
+            );
+        }
+        for p in plays {
+            let pitch = &p["pitch"];
+            let side = reference.st.half.batting();
+            assert_eq!(p["index"], index);
+            assert_eq!(pitch["before"], snapshot(&reference.st));
+            let step = reference.step_pitch().unwrap();
+            assert_eq!(p["batter"], step.batter);
+            assert!(step.rules_events.iter().any(|e| matches!(e,
+                Event::PitchResult { call, .. } if pitch["call"] == format!("{call:?}")
+            )));
+            for event in &step.rules_events {
+                if let Event::FairFoulDecided { fair } = event {
+                    assert_eq!(pitch["fair"], *fair);
+                }
+            }
+            assert_eq!(pitch["before"]["balls"], step.record.count.balls);
+            assert_eq!(pitch["before"]["strikes"], step.record.count.strikes);
+            index += 1;
+            assert_eq!(pitch["after"]["outs"], score(index).outs_by_half[2 + side]);
+            assert_eq!(pitch["after"]["score"], json!(reference.st.score()));
+            if pitch["after"]["outs"] != 3 {
+                assert_eq!(pitch["after"], snapshot(&reference.st));
+            }
+        }
+        assert_eq!(reference.st.inning, 3);
+    }
+
+    #[test]
+    fn halves_join_without_losing_the_third_out_or_first_pitch() {
+        let half = |h| export(&mut Game::new(1, true), 1, h).unwrap();
+        let top = half("top");
+        let bottom = half("bottom");
+        assert_eq!(top.last().unwrap()["pitch"]["after"]["outs"], 3);
+        assert_eq!(bottom[0]["pitch"]["before"]["outs"], 0);
+        assert_eq!(bottom[0]["pitch"]["before"]["balls"], 0);
+        assert_eq!(bottom[0]["pitch"]["before"]["strikes"], 0);
+        assert_eq!(top[0]["pitch"]["after"]["balls"], 1);
+        assert_eq!(top[0]["catches"][0]["receive"], true);
+        assert_eq!(top[3]["pitch"]["after"]["bases"][0], top[0]["batter"]);
+        assert_eq!([top, bottom].concat(), half("both"));
+    }
+}
