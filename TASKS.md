@@ -1,6 +1,8 @@
 # Task List
 
-**Last updated:** 2026-12-15
+Unreal is paused (owner, 2026-12-18); Three.js is the game's client for now. Three.js work is tracked in THREEJS-TASKS.md.
+
+**Last updated:** 2026-12-18
 
 [Design](PLAN.md) · [Owner’s checklist](observations.md) · [Metrics](docs/metrics-ledger.md) · [Archived handoffs](docs/archive/TASKS-history-2026-11.md)
 
@@ -12,13 +14,13 @@ Status: `[ ]` not started · `[~]` partly done · `[?]` needs an owner decision
 
 ## Resume here (2026-12-12)
 
-**Branding exploration.** [Test the two shortlisted names separately from the cover art](docs/research/branding.md). No title chosen.
+**Branding exploration.** [Test the two shortlisted names separately from the cover art](docs/research/branding.md). No title chosen. → THREEJS-TASKS.md
 
 **State.** Carrier double plays (7855/141, dp-cover P2-2): the fielder now plants and turns after touching second without a phantom 0.80 s transfer. Runs 3.33 [3.42], GB .253 [.253], LD .603 [.602], FB .059 [.062]. See [observations](observations.md) for the other 12-12 fixes.
 
 **Next, in order.** First the owner's items below (next sim items: 7855/113 infield slide/break-up, 83 coach's stop/go, 44 throw to third). Then: refit outfielder read noise / air-ball catch excess if desired, and batting discipline (still swings halfway 4.5 cm nearer the plate than MLB; chases 18% vs 28, K 3 low, BB 3.5 high; [note §40](docs/calibration/2026-12-01-plate-discipline-remeasure.md)).
-- **Delivery:** The lifted knee coils toward second, the elbow no longer flips and the hand moves through release. Seed 7 delivery strip passed. Owner requested merge with independent review still pending (no herdr or hc here). Owner to watch. 67906/31 knee fixed, watch late bend (review P3s).
-- Swing motion ([Neon review](docs/reviews/2026-12-12-hitter-styles-review.md) resolved). Owner to watch `bin/swing-viewer.sh 7` and the comparison sheets from `bin/swing-viewer.sh 7 --lineup`. Seed 7 play 169 now stays loaded through 300 ms.
+- **Delivery:** The lifted knee coils toward second, the elbow no longer flips and the hand moves through release. Seed 7 delivery strip passed. Owner requested merge with independent review still pending (no herdr or hc here). Owner to watch. 67906/31 knee fixed, watch late bend (review P3s). Original client delivery review (Unreal — paused). → THREEJS-TASKS.md
+- Swing motion ([Neon review](docs/reviews/2026-12-12-hitter-styles-review.md) resolved). Owner to watch `bin/swing-viewer.sh 7` and the comparison sheets from `bin/swing-viewer.sh 7 --lineup` (Unreal — paused). Seed 7 play 169 now stays loaded through 300 ms. → THREEJS-TASKS.md
 
 **Open (ledger §5):** DP 11.9% (MLB 9.8%); P 1st+2nd to 3rd 65%, MLB 4%: parked 12-08. c5rcl8 P3-2,5 open.
 
@@ -32,15 +34,18 @@ Status: `[ ]` not started · `[~]` partly done · `[?]` needs an owner decision
   - [ ] Top relievers pitch 102-114 games (MLB about 80, recalled) while starters go 5.76 innings (MLB 5.2, recalled): AI manager's reliever pick and starter hook.
   - [ ] Blown saves and holds not in league lines; injuries not modelled (D18); a save is 200 MB a season; no per-game timing recorded.
   - [ ] Rotation re-rank after trades: a rested-starter skip is in; a real five-day plan is not.
-- [~] B9 [Unreal screens](docs/media/league-screens/README.md) are read-only. [League and stats tasks](docs/league-tasks.md)
+- [~] B9 [Unreal screens](docs/media/league-screens/README.md) (Unreal — paused). The first pass was read-only. See the linked notes for management and the remaining screens. [League and stats tasks](docs/league-tasks.md) → THREEJS-TASKS.md
+- League inputs for the view include player height and build, name and country pools, scouting reports (Dec 16 in observations.md), saved games, transactions and player histories. See [league work](docs/league-tasks.md).
 
 ---
 
 ## Owner's items first (2026-12-11)
 
 - [ ] **Delete two old branches on GitHub** (owner, 2026-12-14; the cloud proxy refuses branch deletes): `claude/project-thread-2mtnkd` (two-out force at second, f67927cb) and `claude/project-thread-tuicd7` (grounder and pull face-lead trial, e2feaa06). Not merged; owner chose to drop them.
-- [ ] **Owner's saved plays** (observations.md). 7855: sim 113 infield; 83 coach's stop/go; 44, 91, 92, 3, 198. Bat drop follow-up: hit-by-pitch reaction, reset cleanup, malformed finish poses (bat-drop review).
-- Built 2026-12-06, not yet watched: wall catch (25424/106), ball shadow, the stretch, bat to the plate, home run camera. Left: thrower and runners time a force to the bag, not the stretch (0.06 s); nobody on deck; [wall-catch](docs/reviews/2026-12-06-codex-wall-catch-review.md) and [stretch](docs/reviews/2026-12-06-codex-stretch-review.md) review P3s.
+- [ ] **Owner's saved plays** (observations.md). 7855: sim 113 infield; 83 coach's stop/go; 44, 91, 92, 3, 198. Bat drop follow-up: hit-by-pitch reaction, reset cleanup, malformed finish poses (bat-drop review). → THREEJS-TASKS.md
+- See [the owner's reports](observations.md#added-2026-12-17) for the dead-ball steal on a hit batter and the 17 ms tag-to-throw gap. Both need sim fixes.
+- Other throw decisions to check in observations.md include 3647/26 and 68, 47638/0 and 5593/56.
+- Built 2026-12-06, not yet watched: wall catch (25424/106), ball shadow, the stretch, bat to the plate, home run camera. Left: thrower and runners time a force to the bag, not the stretch (0.06 s); nobody on deck; [wall-catch](docs/reviews/2026-12-06-codex-wall-catch-review.md) and [stretch](docs/reviews/2026-12-06-codex-stretch-review.md) review P3s. → THREEJS-TASKS.md
 
 ---
 
@@ -66,10 +71,10 @@ One `sim/crates/bb_game/src/live.rs` job at a time. Each job gets a ledger row a
 - [~] **R2** ([note](docs/calibration/2026-12-06-caught-runners.md) §5): holds too often on balls to 1B/2B/P.
 - [ ] The coach's read and send for a ball behind the runner (Q10 a). Model early departures on caught flies, slides round tags, a turn before the bag, an overrun redirected after an overthrow.
 - [~] **Rundown (Q11)** merged 880683f ([note §5](docs/calibration/2026-12-06-rundown.md#5-open)). Left: trailing runners never advance (MLB 21/43); 2 points of a review.
-- [~] The client brakes a runner into an uncontested stop, carries a scorer through home and finishes close force slides. The sim still stops the runner at the base. Model the braking distance and slide during the play, including tags short of the bag.
+- [~] The client brakes a runner into an uncontested stop, carries a scorer through home and finishes close force slides. The sim still stops the runner at the base. Model the braking distance and slide during the play, including tags short of the bag. → THREEJS-TASKS.md
 - [~] First home on a double: wrong mix of doubles, OF pickup 0.45 s early (Q122: OF thread; note §4 on branch gnvdcd).
 - [ ] **Pop-up spin flip** (glove-muffs P3-1): 7 m short.
-- [ ] Owner's saved plays 65, 67, 68, 156 and "round first on a throw to the cutoff" (observations.md): going halfway on a fly, running through first, rounding first.
+- [ ] Owner's saved plays 65, 67, 68, 156 and "round first on a throw to the cutoff" (observations.md): going halfway on a fly, running through first, rounding first. → THREEJS-TASKS.md
 - Waiting for ratings: per-runner caution and speed; τ refit to Statcast 90-ft splits (top speed 8.2 m/s); the left/right home-to-first gap (0.17 s against 0.09 s).
 
 ### 2. Fielding
@@ -87,9 +92,9 @@ One `sim/crates/bb_game/src/live.rs` job at a time. Each job gets a ledger row a
 - [ ] From the track-bias review: the shortstop's liner velocity is still overconfident (error²/var 3.9); very short grounders are read conservatively ([tracking note §6](docs/calibration/2026-11-17-track-bias.md#6-what-is-still-off)).
 - [ ] No lost-ball state. Fly-hit deficit vs catch-probability bins. An on-time caller displaced by a later one.
 - [ ] **Sim causes, plays 83, 89** ([note](docs/calibration/2026-11-30-fielder-anim.md)): early under a fly he catches at the 2.4 m ceiling; first steps loop 1.5 s; a 10 m feed goes 37 m/s from 1.8 m.
-- [ ] Owner's seed-58186 play 9: an outfielder at the wall pulls up, hits it, feels for it with a hand or jumps (observations.md). Plays 58, 73, 89, 97: built (D24); 83, 86: open items above.
-- [ ] Owner's seed-5593 plays (observations.md): 52, fielders stop too quickly converging on a fly; 56, the third baseman neither tags nor throws to second, then throws to first.
-- [ ] Owner's saved plays on throws and covering (observations.md): 56, 107, 142, 32 (set before throwing when there is time; trace how hurried each throw was before changing anything), 19, 52, 63, 159, 26, 68, 147.
+- [ ] Owner's seed-58186 play 9: an outfielder at the wall pulls up, hits it, feels for it with a hand or jumps (observations.md). Plays 58, 73, 89, 97: built (D24); 83, 86: open items above. → THREEJS-TASKS.md
+- [ ] Owner's seed-5593 plays (observations.md): 52, fielders stop too quickly converging on a fly; 56, the third baseman neither tags nor throws to second, then throws to first. → THREEJS-TASKS.md
+- [ ] Owner's saved plays on throws and covering (observations.md): 56, 107, 142, 32 (set before throwing when there is time; trace how hurried each throw was before changing anything), 19, 52, 63, 159, 26, 68, 147. → THREEJS-TASKS.md
 
 ### 3. Throws and judgment (owner, 2026-11-15)
 
@@ -97,14 +102,14 @@ One `sim/crates/bb_game/src/live.rs` job at a time. Each job gets a ledger row a
 - [ ] **A base receiver's catch-and-throw is unsourced** (relay review P3-3): 0.7 × `Transfer`, hurried 0.40 s; Statcast's catcher exchange (mean 0.73 s, elite 0.64 s) is the nearest analogue; use it to replace `RELAY_TRANSFER_FRAC`.
 - [ ] **The cut call after Q76** (Q32, §5.5): the cutoff man lets some no-play throws go through to second (seed 2 play 116).
 - [ ] `outfield_round_base` has no tag at any base (home-tag review P3-5).
-- [ ] **D24 review leftovers** ([review](docs/reviews/2026-12-01-opus-d24-review.md) P3-3): the flip's estimate assumes a 1.8 m release and a set snap throw; a trotter's throw uses his catch's momentum. Client: no flip motion yet (observations 89).
+- [ ] **D24 review leftovers** ([review](docs/reviews/2026-12-01-opus-d24-review.md) P3-3): the flip's estimate assumes a 1.8 m release and a set snap throw; a trotter's throw uses his catch's momentum. Original client flip check for play 89 (Unreal — paused). → THREEJS-TASKS.md
 - [?] **Infielder stops dead as the ball goes past his dive** (play 86, note §5): proposal, dive anyway.
 - [ ] **Double plays after `work/dp-cover`: what the review left** ([review](docs/reviews/2026-11-21-opus-dp-cover-review.md); [dp-cover note](docs/calibration/2026-11-21-dp-cover.md) §4). (b) P3-3: the cover's pivot clock starts at the catch, not the touch. (c) First-baseman-started double plays 35.9% (MLB 21.5%): the 3-6-3 pivot costs nothing; no slide (A6).
 - [ ] **Middle infielders with no job while a ground single is loose** ([note](docs/calibration/2026-11-21-mid-infield-jobs.md) §3). (a) A ball in the air not taken for a single (deep, or catchable by their estimate): no job the first call's 0.3 s ([liner note](docs/calibration/2026-11-21-liner-single-jobs.md) §5). (b) A ball another infielder could field: the ball-side man waits. (c) No job at the call on a chopper (51001/168). (f) Comebackers, nobody on: both middle infielders away 0.1–0.2 s (5 in 120 games; on 2 the 2B leaves second for the cutoff, 24/54, 32/107).
 - [ ] **Double-cut leftovers** ([note §6–§7](docs/calibration/2026-11-22-double-cut.md#7-review-fixes-2026-11-22)): the relay man flips between middle infielders up the middle (10/38, 71/185); a man a throw passes heads for a base taken <0.3 s before the release, two on it till the catch (9 in 120 games). Deferred ([Opus](docs/reviews/2026-11-22-opus-double-cut-review.md), [Codex](docs/reviews/2026-11-22-codex-double-cut-review.md)): a relay throw landing short ends the first baseman's job (O P3-3); the convention counts a relay man his stale intercept vetoes (C P3-1, constructed); `relay_base` takes the outfielder's thresholds for all (matters once per-player).
 - [ ] **A single with a runner on third** (relay hand-overs note §5): the runner from third scores, so the standard throw goes to third (runner on first, shortstop cutting) or second; the game lines up for home until he scores.
 - [ ] **Relay leftovers** (relay hand-overs note §5): two men on one bag >0.5 s on 3 plays from item 6's gate (39/145, 95/176, 111/74); a corner man out before any infielder goes for the ball (117/38); the pitcher follows the third baseman between the cutoff home and third (93/183).
-- [ ] **Do fielders or runners start moving before contact on screen?** The camera cuts after contact (saved play 112); nobody checked the timeline's fielders and runners against `contact_s` (sim side).
+- [ ] **Do fielders or runners start moving before contact on screen?** The camera cuts after contact (saved play 112); nobody checked the timeline's fielders and runners against `contact_s` (sim side). → THREEJS-TASKS.md
 - [ ] **Infield judgment on the double play:** when to go for two, by score, inning, outs, runner speed and set-up (agent-models §5). Third basemen convert 48% of DP grounders (real 38%). Play 89: since Q77 the pivot man throws down to p 0.1 when nothing else can run; double plays 12.0% (MLB 9.8%).
 
 ### 4. Batting and scoring
@@ -123,11 +128,11 @@ One `sim/crates/bb_game/src/live.rs` job at a time. Each job gets a ledger row a
 
 ### 5. Review findings still open
 
-- [ ] A structured `foul` flag in `BbPlayInfo` (`bb_ffi`, sim side) to replace the client's match on the summary text "Foul" (`BbBaseMap::IsFoul`, used by the base map and the umpire's foul signal). Sonnet base-map review P2-2.
-- [ ] `-BbBaseMapCheck` fails on main (seed 7, plays 156 and 183). Not looked at.
+- [ ] A structured `foul` flag in `BbPlayInfo` (`bb_ffi`, sim side) to replace the client's match on the summary text "Foul" (`BbBaseMap::IsFoul`, used by the base map and the umpire's foul signal). Sonnet base-map review P2-2. (Unreal — paused)
+- [ ] `-BbBaseMapCheck` fails on main (seed 7, plays 156 and 183). Not looked at. (Unreal — paused)
 - [ ] [Codex live-play review](docs/reviews/2026-11-14-codex-live-play-review.md), P2s: a caromed throw can stay live past dead territory; a dive clipped at the wall catches beyond it; the carry continuation charges a pivot carriers no longer pay; two wall contacts can reuse `SurfaceBounce` streams; "first play" is "first throw with no recorded out"; the tag allowance uses the start's force; a pivot can choose 80% effort; walk-off awards drop the batter's minimum advance. P3s: gates gain a tick from the clock origin; the continuation test no longer shows a changed choice.
 - [ ] [Infield review](docs/reviews/2026-12-04-opus-rulebook-infield-review.md) P3-2/3/6/7; spin-belief test near its limit.
-- Deferred in their Resolutions: tag geometry (the world tags 1 m short of the bag; a carry adds 0.25 s twice); the restored counterfactual in the 3/140 fixture; a runner oversliding a base (scorer P1-5 part 1); captions from the log; the client's dugout roof at 2.4 m against the sim's 4 ft; six older test gaps ([test-gaps review](docs/reviews/2026-11-14-codex-test-gaps-review.md)); the infield review's P3-4; three P3s of the [foul-at-the-bag review](docs/reviews/2026-11-16-agy-hydrogen-foul-at-bag-review.md).
+- Deferred in their Resolutions: tag geometry (the world tags 1 m short of the bag; a carry adds 0.25 s twice); the restored counterfactual in the 3/140 fixture; a runner oversliding a base (scorer P1-5 part 1); captions from the log; the client's dugout roof at 2.4 m against the sim's 4 ft (Unreal — paused); six older test gaps ([test-gaps review](docs/reviews/2026-11-14-codex-test-gaps-review.md)); the infield review's P3-4; three P3s of the [foul-at-the-bag review](docs/reviews/2026-11-16-agy-hydrogen-foul-at-bag-review.md). → THREEJS-TASKS.md
 
 ### 6. Queued by owner rulings
 
@@ -172,56 +177,56 @@ Check the code again before starting one.
 
 [observations.md](observations.md) is the list and its boxes are the status. Only detail that is not there is kept here. His priorities are A, B, C; `[W..]` are the old wishlist numbers.
 
-**Not seen moving by the owner yet** (built and checked in stills only): the delivery and the catcher, the swing, catches and throws in the field, the slide and the dive, the umpires, coaches and benches, and the HUD's panels. His first watch is the check on how they flow.
+**Not seen moving by the owner yet** (built and checked in stills only): the delivery and the catcher, the swing, catches and throws in the field, the slide and the dive, the umpires, coaches and benches, and the HUD's panels. His first watch is the check on how they flow. → THREEJS-TASKS.md
 
-**His to overrule if he likes** (each is recorded in [park-visuals](docs/park-visuals.md), [player-visuals](docs/player-visuals.md) or [hud](docs/hud.md)): the clubs and park names, uniform cuts and colours, wall padding and seat colours, attendance, the delivery from the stretch on every pitch, the stride at every pitch, slides only with a play on the runner and always feet-first, the umpires' pale blue. Ball size (Nathan, 2026-12-15, replacing the earlier 11.7 cm `BallDrawnScale`): the ball is drawn at its real size, 7.4 cm across (`BallDiameterM` in `BbDirector.h`, no enlargement). To keep it readable it has a thin white motion trail while it is in play after contact and on throws (none on the pitch); do not add an on-screen size floor or an enlargement back without asking.
+**His to overrule if he likes** (each is recorded in [park-visuals](docs/park-visuals.md), [player-visuals](docs/player-visuals.md) or [hud](docs/hud.md)): the clubs and park names, uniform cuts and colours, wall padding and seat colours, attendance, the delivery from the stretch on every pitch, the stride at every pitch, slides only with a play on the runner and always feet-first, the umpires' pale blue. Ball size (Nathan, 2026-12-15, replacing the earlier 11.7 cm `BallDrawnScale`): the ball is drawn at its real size, 7.4 cm across (`BallDiameterM` in `BbDirector.h`, no enlargement). To keep it readable it has a thin white motion trail while it is in play after contact and on throws (none on the pitch); do not add an on-screen size floor or an enlargement back without asking. → THREEJS-TASKS.md
 
 ### Priority A, not done
 
 - [~] **A4. Throw choices from the outs and the runners.** Built with review fixes; more cases are items 2 and 3 above.
-- [~] **A5. Dives.** Rate and motion are in. Left: every dive is head-first straight at the ball.
-- [~] **A6. Slides.** Feet-first slides, dive-backs and braking steps are visible in the client. The sim still needs to account for a slide into a tag or a force and how the pivot man responds (agent-models §6.2, 7855/113).
-- [~] **A7. Windup and stretch** [W2]. The client uses a windup with empty bases and the stretch with runners. Both plant on the rubber. The sim still has one delivery time. Account for the shorter delivery when modelling steals (agent-models §2.6).
-- [~] **A8. Leads; pickoffs.** Leads chosen before each pitch and the shuffle on every pitch are in (2026-11-30, agent-models §6.1). Missing: the pickoff and the steal (the next job; the seams are `OnThePitch` and `pickoff_belief`), the jump's noise.
-- [ ] **A9. Stolen bases** [W13]. Needs A7, A8, A6 and the catcher's throw (agent-models §4).
+- [~] **A5. Dives.** Rate and motion are in. Left: every dive is head-first straight at the ball. → THREEJS-TASKS.md
+- [~] **A6. Slides.** Feet-first slides, dive-backs and braking steps are visible in the client. The sim still needs to account for a slide into a tag or a force and how the pivot man responds (agent-models §6.2, 7855/113). → THREEJS-TASKS.md
+- [~] **A7. Windup and stretch** [W2]. The client uses a windup with empty bases and the stretch with runners. Both plant on the rubber. The sim still has one delivery time. Account for the shorter delivery when modelling steals (agent-models §2.6). → THREEJS-TASKS.md
+- [~] **A8. Leads; pickoffs.** Leads chosen before each pitch and the shuffle on every pitch are in (2026-11-30, agent-models §6.1). Missing: the pickoff and the steal (the next job; the seams are `OnThePitch` and `pickoff_belief`), the jump's noise. → THREEJS-TASKS.md
+- [ ] **A9. Stolen bases** [W13]. Needs A7, A8, A6 and the catcher's throw (agent-models §4). → THREEJS-TASKS.md
 - [x] **A11. Wind and weather.** The flight model takes a wind vector (now park-relative) and an air density. Rain must act through physical causes (D1): a wet ball, wet ground; never a mistake rate. Simulation and box scores done, client display pending. See physics-spec §3.
 - [~] **A17. Fielding errors** [W10]. Glove deflections, bad throws and runners reacting to loose balls are in. The scorer still needs ordinary-effort evidence and attribution (rules-spec §10). Do not use read noise to simulate errors (D1, owner 2026-11-15).
-- [ ] Owner's throwing notes A–D in observations.md: plant before a throw on the run, a penalty across the body, how far outfield throws scatter (unchecked against real throws).
+- [ ] Owner's throwing notes A–D in observations.md: plant before a throw on the run, a penalty across the body, how far outfield throws scatter (unchecked against real throws). → THREEJS-TASKS.md
 
 **Agreed order for what is left** (owner, 2026-11-13): A17 errors; then A8 → A7 → A6 → A9 (leads and pickoffs, the stretch, slides, steals); then A11, wind first.
 
 ### Priority B and C
 
-- [ ] B1. Leagues, divisions, teams with rosters [W5]. M7. (Two invented clubs exist for the look only.) Use roster height and build for the client figures when ratings arrive (Q18).
-- [ ] B2. Lineups by pitcher hand (a manager lever, M6).
-- [ ] B3. Game settings screen, with team selection [W6].
-- [~] B4. Player and team statistics [W11]: box score and batting lines exist; the Unreal league screens show the stats engine's OPS+, ERA+, WAR and splits (2026-12-16, [README](docs/media/league-screens/README.md)). Still missing: a screen in the play flow, not just the read-only league view.
-- [ ] B5. "Fielder's choice" is used too freely (`classify_bip` in `sim/crates/bb_game/src/game.rs`, after OBR 9.05). Audit a few hundred such plays, fix with the errors work, and make the text say what happened.
-- [ ] C1. Better crowds: today's sits still. C2. Player development and aging [W7], M7; [research](docs/research/franchise-and-player-development.md). C3. Post-game highlights (disk retention of timelines, D9).
+- [ ] B1. Leagues, divisions, teams with rosters [W5]. M7. (Two invented clubs exist for the look only.) Use roster height and build for the client figures when ratings arrive (Q18). → THREEJS-TASKS.md
+- [ ] B2. Lineups by pitcher hand (a manager lever, M6). → THREEJS-TASKS.md
+- [ ] B3. Game settings screen, with team selection [W6]. → THREEJS-TASKS.md
+- [~] B4. Player and team statistics [W11]: box score and batting lines exist; the Unreal league screens show the stats engine's OPS+, ERA+, WAR and splits (2026-12-16, [README](docs/media/league-screens/README.md)). Still missing: a screen in the play flow, not just the read-only league view. → THREEJS-TASKS.md
+- [ ] B5. "Fielder's choice" is used too freely (`classify_bip` in `sim/crates/bb_game/src/game.rs`, after OBR 9.05). Audit a few hundred such plays, fix with the errors work, and make the text say what happened. → THREEJS-TASKS.md
+- [ ] C1. Better crowds: today's sits still. C2. Player development and aging [W7], M7; [research](docs/research/franchise-and-player-development.md). C3. Post-game highlights (disk retention of timelines, D9). → THREEJS-TASKS.md
 
 ### Looks, later
 
-- [ ] Names that follow nationality; a tag shown being made; the first baseman's "I got it" (159); a runner's athletic stance (65).
-- [ ] Park polish: night lighting, per-team colours, moving flags, aisle/front railings, pole-end gaps, lattice towers, turf grain and sharper distant shadows, more detailed trees/sign lettering, and crowd standing, concourse motion and reactions.
+- [ ] Names that follow nationality; a tag shown being made; the first baseman's "I got it" (159); a runner's athletic stance (65). → THREEJS-TASKS.md
+- [ ] Park polish: night lighting, per-team colours, moving flags, aisle/front railings, pole-end gaps, lattice towers, turf grain and sharper distant shadows, more detailed trees/sign lettering, and crowd standing, concourse motion and reactions. → THREEJS-TASKS.md
 - [x] Figure and kit polish. Added the shirt hem, separate fingers, glove shapes, catcher’s cage and mitt, first-base mitt, batting gloves, shin guard and cleat detail. See [player visuals](docs/player-visuals.md).
-- [ ] Pitch/batting staging: pitcher’s target and signs, catcher’s return from the crouch, foot placement after motions, carrying and dropping the bat, grip, swing recovery, and distinct check-swing and bunt poses.
+- [ ] Pitch/batting staging: pitcher’s target and signs, catcher’s return from the crouch, foot placement after motions, carrying and dropping the bat, grip, swing recovery, and distinct check-swing and bunt poses. → THREEJS-TASKS.md
 - [x] Running throws, crow hops, exchanges after a pickup, the first baseman’s stretch, cleat contact, braking steps and close force slides. See [player visuals](docs/player-visuals.md) for the replay checks.
-- [ ] Remaining fielding and running visuals include matching jump and catch heights, relay-ready poses, receiving footwork at other bags, head-first slide variants, recovery, dive variants and head turns. Tags have tasks above.
-- [ ] Crew polish: coach and bench transitions and reactions, umpire movement, fair/time/infield-fly/home-run and third-strike signals, safe-call coverage and matching the result card’s timing. Recheck crew cost with frame-rate measurements if the figure budget changes.
-- [ ] Score displays: an "X" for the unplayed home half, errors in the line score, and full pitching lines via read-only exports.
-- [ ] Packaged client materials need cooking and validation (park-visuals §2).
+- [ ] Remaining fielding and running visuals include matching jump and catch heights, relay-ready poses, receiving footwork at other bags, head-first slide variants, recovery, dive variants and head turns. Tags have tasks above. → THREEJS-TASKS.md
+- [ ] Crew polish: coach and bench transitions and reactions, umpire movement, fair/time/infield-fly/home-run and third-strike signals, safe-call coverage and matching the result card’s timing. Recheck crew cost with frame-rate measurements if the figure budget changes. → THREEJS-TASKS.md
+- [ ] Score displays: an "X" for the unplayed home half, errors in the line score, and full pitching lines via read-only exports. → THREEJS-TASKS.md
+- [ ] Packaged client materials need cooking and validation (park-visuals §2). (Unreal — paused)
 
 ---
 
 ## Later milestones
 
 - [ ] **M5** Deepen the field (much of it is under way above)
-- [ ] **M6** Live management (the primary experience)
+- [ ] **M6** Live management (the primary experience) → THREEJS-TASKS.md
 - [~] **M6 sim side** (PR #29, 2026-12-15; [note](docs/calibration/2026-12-15-m6-bullpens.md)). Built: substitution rules with D17 and the DH rule (`bb_rules::subs`), substitutions in the game and the log, the scorer's pitcher lines (inherited runners, mid-PA charging, W/L/S/H), pitcher fatigue in a game and across league days, the AI manager's common calls, league bullpens from the active 26. Pitchers 4.66 [4.58] a team-game (MLB about 4.4), starters 5.54 IP. Left: the command API and legal-command set, mound visits, warm-ups, double switches for the order, `PhysicalLoad` events, saves and holds in league lines, a sourced fatigue curve, why runs moved (+0.17 [−0.04]).
 - [ ] M6 policy and calibration: manager personalities, full tactic set, fatigue and bullpen use bands; define elapsed-time gaps for warm-up and fatigue (data-formats §2.2).
-- [ ] M6 explanations and replay: implement belief snapshots and explanation facts, then settle highlight retention and fact importance (data-formats §5.1, §5.5–§5.6).
-- [ ] **M7** League and season. Generate more parks and add a run-factor check (0.85–1.15) for each.
-- [ ] **M8** Presentation polish, sound (Q123 ruled). RAM upgrade first.
+- [ ] M6 explanations and replay: implement belief snapshots and explanation facts, then settle highlight retention and fact importance (data-formats §5.1, §5.5–§5.6). → THREEJS-TASKS.md
+- [ ] **M7** League and season. Generate more parks and add a run-factor check (0.85–1.15) for each. → THREEJS-TASKS.md
+- [ ] **M8** Presentation polish, sound (Q123 ruled). Original RAM upgrade prerequisite (Unreal — paused). → THREEJS-TASKS.md
 
 Exit gates: [PLAN.md §14](PLAN.md#14-roadmap).
 
