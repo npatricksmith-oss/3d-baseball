@@ -163,11 +163,11 @@ def _viewer_files(source, destination=None):
     return files
 
 
-def _viewer_ready(game, viewer, replay):
+def _viewer_ready(game, viewer):
     try:
         with directory(viewer) as source:
             files = _viewer_files(source)
-            if "index.html" not in files or files.get("replay.json") != _sha256(replay):
+            if "index.html" not in files or files.get("replay.json") != game["replay_sha256"]:
                 return False
             if "viewer_files" in game and files != game["viewer_files"]:
                 return False
@@ -192,13 +192,14 @@ def save_game(meta, replay, viewer, note, folder=None):
         with directory(temporary, parent) as work:
             with create(work, "replay.json") as output, open(replay, "rb") as source:
                 shutil.copyfileobj(source, output)
+                replay_size = output.tell()
             files = {}
             if viewer and (Path(viewer) / "index.html").is_file():
                 os.mkdir("viewer", dir_fd=work)
                 with directory(viewer) as source, directory("viewer", work) as target:
                     files = _viewer_files(source, target)
             record = dict(meta, version=SAVE_VERSION, note=note, saved_at=time.strftime("%Y-%m-%dT%H:%M:%S%z", now),
-                          replay_sha256=_sha256(replay), game_commit=_game_commit(),
+                          replay_size=replay_size, replay_sha256=_sha256(replay), game_commit=_game_commit(),
                           has_viewer=bool(files), viewer_files=files)
             with create(work, "game.json") as file:
                 file.write((json.dumps(record, indent=2) + "\n").encode())
@@ -231,7 +232,31 @@ def _valid_metadata(meta):
         parse_inning(meta["inning"])
     elif meta.get("half") is not None and meta["half"] not in HALVES:
         return False
-    return all(isinstance(v, str) for v in meta.get("viewer_files", {}).values())
+    return True
+
+
+def _check_replay(entry, game):
+    # Viewer assets can always be rebuilt from the standalone replay. Never
+    # trust malformed manifest entries or follow links to check a replay.
+    files = game.get("viewer_files", {})
+    if not isinstance(files, dict) or any(
+            any(part in ("", ".", "..") for part in name.split("/")) or "\0" in name
+            or not isinstance(value, str) or not re.fullmatch("[0-9a-f]{64}", value)
+            for name, value in files.items()):
+        raise LaunchError("This saved game's list of viewer files is damaged.")
+    try:
+        flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK
+        with os.fdopen(os.open("replay.json", flags, dir_fd=entry), "rb") as source:
+            info = os.fstat(source.fileno())
+            size = game.get("replay_size", info.st_size)
+            if (not stat.S_ISREG(info.st_mode) or not info.st_size or type(size) is not int
+                    or size != info.st_size
+                    or hashlib.file_digest(source, "sha256").hexdigest() != game.get("replay_sha256")):
+                raise LaunchError("This saved game's replay file has changed or is damaged.")
+    except FileNotFoundError as error:
+        raise LaunchError("This saved game has lost its replay file, so it can't be opened.") from error
+    except (ValueError, OSError) as error:
+        raise LaunchError("This saved game's replay file can't be read.") from error
 
 
 def list_saved(folder=None):
@@ -248,9 +273,10 @@ def list_saved(folder=None):
                 continue
             with directory(path) as entry:
                 meta = json.loads(read_file(entry, "game.json"))
-            if not isinstance(meta, dict) or not _valid_metadata(meta):
-                continue
-        except (OSError, ValueError, TypeError, RecursionError, OverflowError):
+                if not isinstance(meta, dict) or not _valid_metadata(meta):
+                    continue
+                _check_replay(entry, meta)
+        except (LaunchError, OSError, ValueError, TypeError, RecursionError, OverflowError):
             continue
         games.append(dict(meta, path=path))
     games.sort(key=lambda g: (g["saved_at"], g["path"].name), reverse=True)
@@ -270,11 +296,11 @@ def saved_title(game):
 def check_saved(game):
     """The saved replay must be there and unchanged; otherwise say so in plain words."""
     replay = Path(game["path"]) / "replay.json"
-    if not replay.is_file():
-        raise LaunchError("This saved game has lost its replay file, so it can't be opened.")
-    if game.get("replay_sha256") and _sha256(replay) != game["replay_sha256"]:
-        raise LaunchError("This saved game's replay file has changed since it was saved, "
-                          "so it can't be shown exactly as it was.")
+    try:
+        with directory(game["path"]) as entry:
+            _check_replay(entry, game)
+    except OSError as error:
+        raise LaunchError("This saved game's folder can't be read.") from error
     return replay
 
 
@@ -365,6 +391,19 @@ class Session:
                 pass
 
     # -- steps
+    def verify_dependencies(self, folder):
+        if folder.is_symlink() or not (folder / "node_modules/.bin/vite").is_file():
+            raise LaunchError("The viewer installation is incomplete.")
+        if folder != THREE:
+            with directory(folder) as source:
+                for name in ("package.json", "package-lock.json"):
+                    if read_file(source, name) != (THREE / name).read_bytes():
+                        raise LaunchError("The installed viewer files don't match this game.")
+        self.run(["npm", "ls", "--depth=0"], cwd=folder)
+        # npm ls checks versions but misses missing code and native bindings.
+        self.run(["node", "--input-type=module", "-e", "import 'vite'; import 'three'"], cwd=folder,
+                 failure_hint="The viewer's installed files couldn't be loaded.")
+
     def prepare(self):
         env = tool_env()
         for name, hint in (("npm", "Node.js is missing. Install Node 22 or newer."),
@@ -376,12 +415,12 @@ class Session:
         # Keep package manager writes out of both the checkout and the session.
         # A fresh installation becomes a reusable cache for this exact lockfile.
         cache = STATE / ("threejs-deps-" + _sha256(THREE / "package-lock.json"))
-        for folder in (THREE, cache):
-            if not (folder / "node_modules/.bin/vite").is_file():
-                continue
+        repairs = sorted((p for p in STATE.glob(cache.name + "-*") if p.name.removeprefix(cache.name + "-").isdigit()),
+                         key=lambda p: (len(p.name), p.name), reverse=True)
+        for folder in (THREE, *repairs, cache):
             try:
-                self.run(["npm", "ls", "--depth=0"], cwd=folder)
-            except LaunchError:
+                self.verify_dependencies(folder)
+            except (LaunchError, OSError, ValueError):
                 continue
             self.dependencies = folder
             return
@@ -391,14 +430,22 @@ class Session:
             for name in ("package.json", "package-lock.json"):
                 with create(target, name) as file:
                     file.write((THREE / name).read_bytes())
-        self.run(["npm", "install", "--ignore-scripts", "--no-save", "--no-audit", "--no-fund"], cwd=staging,
+        self.run(["npm", "ci", "--include=dev", "--ignore-scripts", "--no-audit", "--no-fund"], cwd=staging,
                  failure_hint="Couldn't install the viewer's files. Check the internet connection.")
+        self.verify_dependencies(staging)
+        # Never replace a broken cache or a concurrent installation. Future
+        # launches check these numbered repairs before the original folder.
         with directory(STATE) as parent:
-            try:
-                publish(parent, staging.name, cache.name)
-                self.dependencies = cache
-            except FileExistsError:
-                self.dependencies = staging
+            candidate = cache
+            number = 0
+            while True:
+                try:
+                    publish(parent, staging.name, candidate.name)
+                    self.dependencies = candidate
+                    return
+                except FileExistsError:
+                    number += 1
+                    candidate = STATE / f"{cache.name}-{number}"
 
     def export(self, seed, inning=None, half="both", whole=False):
         # Cargo inherits a new file descriptor, never an output path.
@@ -486,14 +533,14 @@ class Session:
         return self.url
 
     def open_saved(self, game, resimulate=False):
+        replay = check_saved(game)
         if resimulate:
             return self.new_game(game["seed"], WHOLE if game.get("whole_game") else INNING if game.get("inning")
                                  else REEL, game.get("inning") or 1, game.get("half") or "both")
-        replay = check_saved(game)
         self.meta = {k: game.get(k) for k in ("seed", "mode", "inning", "half", "whole_game")}
         self.saved_path = Path(game["path"])
         viewer = self.saved_path / "viewer"
-        if _viewer_ready(game, viewer, replay):
+        if _viewer_ready(game, viewer):
             self.serve(viewer)  # Exactly the page and replay that were saved.
         else:
             # No saved page: use today's viewer with the saved replay file.
@@ -573,7 +620,7 @@ def main_cli(argv):
         elif args.open_saved:
             match = [g for g in list_saved() if g["path"].name == args.open_saved]
             if not match:
-                raise LaunchError(f"No saved game named {args.open_saved!r}.")
+                raise LaunchError(f"Saved game {args.open_saved!r} is missing, unreadable or damaged.")
             session.open_saved(match[0], args.resimulate)
         else:
             parser.error("choose --serve, --list-saved or --open-saved")
@@ -597,23 +644,52 @@ def main_cli(argv):
 # ---------------------------------------------------------------- window
 
 def main_gui():
+    try:
+        return _run_gui()
+    except Exception as error:
+        print(f"Couldn't open the baseball window. Check that GTK 4 and libadwaita are installed. {error}",
+              file=sys.stderr)
+        return 1
+
+
+def _run_gui():
     import gi
     gi.require_version("Adw", "1")
     gi.require_version("Gtk", "4.0")
-    from gi.repository import Adw, GLib, Gtk
+    gi.require_version("Gdk", "4.0")
+    from gi.repository import Adw, Gdk, GLib, Gtk
+
+    if not Gtk.init_check() or Gdk.Display.get_default() is None:
+        print("Couldn't open the baseball window. Start it from a graphical desktop.", file=sys.stderr)
+        return 1
 
     os.environ["PATH"] = tool_env()["PATH"]
     app = Adw.Application(application_id="org.baseball.ThreeJsLauncher")
 
+    # Exceptions raised in GTK signals don't propagate through app.run().
+    failed = False
+
+    def guarded(callback):
+        def invoke(*args):
+            nonlocal failed
+            try:
+                return callback(*args)
+            except Exception as error:
+                failed = True
+                print(f"Couldn't display the baseball window. {error}", file=sys.stderr)
+                app.quit()
+                return False
+        return invoke
+
     def create_window(app):
         window = Adw.ApplicationWindow(application=app, title="3D Baseball (Three.js)", default_width=420,
                                        resizable=False)
-        view = Adw.ToolbarView()
-        view.add_top_bar(Adw.HeaderBar())
+        view = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        view.append(Adw.HeaderBar())
         window.set_content(view)
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=16, margin_top=8, margin_bottom=24,
                       margin_start=24, margin_end=24)
-        view.set_content(box)
+        view.append(box)
         box.append(Gtk.Image.new_from_file(str(ROOT / "bin/icon.svg")))
         box.get_last_child().set_pixel_size(64)
         status = Gtk.Label(wrap=True, max_width_chars=44, justify=Gtk.Justification.CENTER)
@@ -621,15 +697,24 @@ def main_gui():
         box.append(spinner)
         box.append(status)
 
+        def field(title, widget):
+            row = Adw.ActionRow(title=title)
+            widget.set_valign(Gtk.Align.CENTER)
+            row.add_suffix(widget)
+            row.set_activatable_widget(widget)
+            return row
+
         # New game
         menu = Adw.PreferencesGroup()
-        seed = Adw.EntryRow(title="Seed (blank for a new random game)", input_purpose=Gtk.InputPurpose.DIGITS)
+        seed = Gtk.Entry(placeholder_text="Blank for a new random game")
+        seed.set_input_purpose(Gtk.InputPurpose.DIGITS)
+        seed.set_hexpand(True)
         watch = Adw.ComboRow(title="Watch", model=Gtk.StringList.new(
             ["Play reel (six plays)", "An inning", "Whole game"]))
-        inning = Adw.SpinRow.new_with_range(1, MAX_INNING, 1)
-        inning.set_title("Inning")
+        inning = Gtk.SpinButton.new_with_range(1, MAX_INNING, 1)
+        inning_row = field("Inning", inning)
         half = Adw.ComboRow(title="Half", model=Gtk.StringList.new(["Both halves", "Top", "Bottom"]))
-        for row in (seed, watch, inning, half):
+        for row in (field("Seed", seed), watch, inning_row, half):
             menu.add(row)
         box.append(menu)
         start_button = Gtk.Button(label="Watch a new game")
@@ -641,10 +726,8 @@ def main_gui():
         box.append(saved_button)
 
         # Saved games
-        saved_group = Adw.PreferencesGroup(title="Saved games")
         saved_scroll = Gtk.ScrolledWindow(min_content_height=220, max_content_height=320,
                                           propagate_natural_height=True)
-        saved_scroll.set_child(saved_group)
         box.append(saved_scroll)
         back_button = Gtk.Button(label="Back")
         back_button.add_css_class("pill")
@@ -656,8 +739,8 @@ def main_gui():
         again_button = Gtk.Button(label="Open in the browser again")
         again_button.add_css_class("pill")
         save_group = Adw.PreferencesGroup()
-        note = Adw.EntryRow(title="Note (what to look for)")
-        save_group.add(note)
+        note = Gtk.Entry(placeholder_text="What to look for", hexpand=True)
+        save_group.add(field("Note", note))
         save_button = Gtk.Button(label="Save this game")
         save_button.add_css_class("pill")
         confirm_save = Gtk.Button(label="Save")
@@ -692,11 +775,18 @@ def main_gui():
             has_inning = state["inning"]
             watch.set_visible(has_inning)
             index = watch.get_selected() if has_inning else 0
-            inning.set_visible(index == 1)
+            inning_row.set_visible(index == 1)
             half.set_visible(index == 1)
 
+        def post(callback, *args):
+            def dispatch():
+                if not state.get("closed"):
+                    callback(*args)
+                return False
+            GLib.idle_add(guarded(dispatch))
+
         def say(message):
-            GLib.idle_add(status.set_text, message)
+            post(status.set_text, message)
 
         def worker(task, done):
             def run():
@@ -705,13 +795,13 @@ def main_gui():
                 except Cancelled:
                     return
                 except (LaunchError, ValueError, OSError) as error:
-                    GLib.idle_add(done, None, str(error))
+                    post(done, None, str(error))
                 except Exception as error:  # Never leave the window stuck on a spinner.
                     print(error, file=sys.stderr)
-                    GLib.idle_add(done, None, f"Something unexpected went wrong. {error}")
+                    post(done, None, f"Something unexpected went wrong. {error}")
                 else:
-                    GLib.idle_add(done, result, "")
-            state["worker"] = Thread(target=run)
+                    post(done, result, "")
+            state["worker"] = Thread(target=run, daemon=True)
             state["worker"].start()
 
         def to_menu(message=""):
@@ -754,10 +844,16 @@ def main_gui():
             begin(session, lambda: session.open_saved(game, resimulate))
 
         def show_saved(*_):
-            for row in list(state.get("rows", [])):
-                saved_group.remove(row)
-            state["rows"] = []
-            games = list_saved()
+            show("busy")
+            status.set_text("Checking saved games…")
+            worker(list_saved, display_saved)
+
+        def display_saved(games, error):
+            if error:
+                to_menu(error)
+                return
+            saved_group = Adw.PreferencesGroup(title="Saved games")
+            saved_scroll.set_child(saved_group)
             status.set_text("" if games else "No saved games yet. Watch a game and choose Save this game.")
             for game in games:
                 row = Adw.ExpanderRow(title=GLib.markup_escape_text(saved_title(game)),
@@ -767,10 +863,9 @@ def main_gui():
                         ("Re-simulate with today's code", "Plays the same seed again; it may differ", True)):
                     choice = Adw.ActionRow(title=label, subtitle=hint, activatable=True)
                     choice.add_suffix(Gtk.Image(icon_name="go-next-symbolic"))
-                    choice.connect("activated", lambda _r, g=game, r=redo: open_saved(g, r))
+                    choice.connect("activated", guarded(lambda _r, g=game, r=redo: open_saved(g, r)))
                     row.add_row(choice)
                 saved_group.add(row)
-                state["rows"].append(row)
             show("saved")
 
         def again(*_):
@@ -804,6 +899,9 @@ def main_gui():
             to_menu()
 
         def closing(*_):
+            if state.get("closed"):
+                return False
+            state["closed"] = True
             session = state["session"]
             if session:
                 session.cancel()
@@ -811,27 +909,29 @@ def main_gui():
                 session.stop()
             return False
 
-        def ready(message):
+        def ready(message, error):
+            message = error or message
             state["notice"] = message
             state["inning"] = inning_supported()
             to_menu(message)
             return False
 
-        start_button.connect("clicked", start)
-        saved_button.connect("clicked", show_saved)
-        back_button.connect("clicked", lambda *_: to_menu())
-        again_button.connect("clicked", again)
-        save_button.connect("clicked", ask_note)
-        confirm_save.connect("clicked", do_save)
-        stop_button.connect("clicked", stop)
-        note.connect("entry-activated", do_save)
-        watch.connect("notify::selected", select)
-        window.connect("close-request", closing)
+        start_button.connect("clicked", guarded(start))
+        saved_button.connect("clicked", guarded(show_saved))
+        back_button.connect("clicked", guarded(lambda *_: to_menu()))
+        again_button.connect("clicked", guarded(again))
+        save_button.connect("clicked", guarded(ask_note))
+        confirm_save.connect("clicked", guarded(do_save))
+        stop_button.connect("clicked", guarded(stop))
+        note.connect("activate", guarded(do_save))
+        watch.connect("notify::selected", guarded(select))
+        window.connect("close-request", guarded(closing))
+        app.connect("shutdown", guarded(closing))
         select()
         show("busy")
         status.set_text("Checking for updates…")
         window.present()
-        Thread(target=lambda: GLib.idle_add(ready, update()), daemon=True).start()
+        worker(update, ready)
 
     def activate(app):
         windows = app.get_windows()
@@ -845,15 +945,22 @@ def main_gui():
             window.close()
         app.quit()
 
-    app.connect("activate", activate)
+    app.connect("activate", guarded(activate))
     try:
         from gi.repository import GLibUnix
         add_signal = GLibUnix.signal_add
-    except ImportError:  # Older PyGObject
-        add_signal = GLib.unix_signal_add
+    except (ImportError, AttributeError, ValueError):  # Older PyGObject
+        add_signal = getattr(GLib, "unix_signal_add", None)
     for number in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
-        add_signal(GLib.PRIORITY_DEFAULT, number, stop_all)
-    return app.run([sys.argv[0]])
+        if add_signal:
+            try:
+                add_signal(GLib.PRIORITY_DEFAULT, number, guarded(stop_all))
+                continue
+            except (TypeError, ValueError):
+                pass
+        signal.signal(number, lambda *_: GLib.idle_add(guarded(stop_all)))
+    result = app.run([sys.argv[0]])
+    return 1 if failed else result
 
 
 if __name__ == "__main__":

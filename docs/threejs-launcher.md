@@ -30,7 +30,9 @@ leaves both alone.
 
 Each game gets a private replay and viewer. The launcher leaves `threejs/public/replay.json` alone
 and reuses a working `threejs/node_modules` if available. Otherwise it installs a separate copy
-of the dependencies under the launcher's state folder for reuse.
+of the dependencies under the launcher's state folder for reuse. If that copy is damaged,
+the launcher installs and checks a fresh copy, then reuses it on later launches. It leaves
+the damaged folder alone.
 
 When a new build starts, the launcher checks earlier sessions by process number and start time.
 Once the old launcher has exited, it removes only the files recorded for that game and the
@@ -43,9 +45,10 @@ leaves the entire session untouched.
   (`replay.json`) and the built viewer in `~/3D Baseball Saved Games/<date time> seed <N> - <note>/`.
   Each save appears under a new name only when complete. An interrupted save can leave a hidden
   `.saving-` folder that the list skips.
-- **Open a saved game…** lists saves newest first by date and note, skipping unreadable entries.
+- **Open a saved game…** lists saves newest first by date and note. It skips unreadable saves,
+  damaged file lists and missing or changed replays. It checks the replay again when you open it.
   - **Open exactly as it was saved** serves the saved viewer with the saved replay, so it looks and plays
-    as it did even after the game code has changed. If any part of the saved viewer is missing,
+    as it did even after the game code has changed. If any part of the saved viewer is missing or damaged,
     the launcher builds a new viewer for the saved replay. A changed replay is refused.
   - **Re-simulate with today's code** plays the same seed again with the current simulator and viewer.
     It does not change the save.

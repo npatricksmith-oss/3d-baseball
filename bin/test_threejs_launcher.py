@@ -278,6 +278,49 @@ class Saved(unittest.TestCase):
             (path / "game.json").write_text(json.dumps(record | bad))
         self.assertEqual([g["path"] for g in app.list_saved(self.saves)], [good])
 
+    def test_damaged_replays_are_hidden_and_refused_even_after_listing(self):
+        good = self.save()
+        for problem in ("missing", "truncated", "same size", "wrong size field", "link", "manifest"):
+            with self.subTest(problem=problem):
+                path = self.save()
+                replay = path / "replay.json"
+                game = self.read(path)
+                if problem == "missing":
+                    replay.unlink()
+                elif problem == "truncated":
+                    replay.write_bytes(b"{}")
+                elif problem == "same size":
+                    replay.write_bytes(replay.read_bytes().replace(b"42", b"43"))
+                elif problem == "link":
+                    replay.unlink()
+                    replay.symlink_to(self.replay)
+                else:
+                    record = json.loads((path / "game.json").read_text())
+                    if problem == "manifest":
+                        record["viewer_files"]["../outside"] = "bad"
+                    else:
+                        record["replay_size"] += 1
+                    (path / "game.json").write_text(json.dumps(record))
+                    game = self.read(path)
+                self.assertEqual([g["path"] for g in app.list_saved(self.saves)], [good])
+                with self.assertRaises(app.LaunchError):
+                    app.Session().open_saved(game)
+
+    def test_unreadable_replay_does_not_hide_other_games(self):
+        good = self.save()
+        game = self.read(self.save())
+        real_open = os.open
+
+        def deny(name, *args, **kwargs):
+            if name == "replay.json" and os.path.samestat(os.fstat(kwargs["dir_fd"]), game["path"].stat()):
+                raise PermissionError()
+            return real_open(name, *args, **kwargs)
+
+        with patch.object(os, "open", side_effect=deny):
+            self.assertEqual([g["path"] for g in app.list_saved(self.saves)], [good])
+            with self.assertRaisesRegex(app.LaunchError, "can't be read"):
+                app.Session().open_saved(game)
+
     def test_saved_replay_must_be_unchanged(self):
         game = self.read(self.save())
         self.assertEqual(app.check_saved(game), game["path"] / "replay.json")
@@ -335,6 +378,7 @@ class Saved(unittest.TestCase):
             if legacy:
                 game.pop("viewer_files")
             (game["path"] / "viewer/assets/app.js").unlink()
+            self.assertIn(game["path"], [g["path"] for g in app.list_saved(self.saves)])
             session = app.Session(open_browser=False)
             self.addCleanup(session.stop)
             with patch.object(app, "STATE", self.tmp), patch.object(session, "prepare"), \
@@ -342,6 +386,15 @@ class Saved(unittest.TestCase):
                 session.open_saved(game)
                 serve.assert_called_once_with(session.work / "public")
                 self.assertEqual(session.replay.read_bytes(), self.replay.read_bytes())
+
+    def test_changed_viewer_is_rebuildable_and_older_saves_need_no_size_field(self):
+        path = self.save()
+        record = json.loads((path / "game.json").read_text())
+        record.pop("replay_size")
+        (path / "game.json").write_text(json.dumps(record))
+        (path / "viewer/assets/app.js").write_text("changed")
+        game, = app.list_saved(self.saves)
+        self.assertFalse(app._viewer_ready(game, path / "viewer"))
 
     def test_a_save_without_a_page_is_rebuilt_with_the_saved_replay(self):
         path = app.save_game(self.meta, self.replay, None, "", self.saves)
@@ -614,16 +667,60 @@ class Running(unittest.TestCase):
                 with patch.object(app, "STATE", Path(folder)), patch.object(app.shutil, "which", return_value="/bin/x"), \
                         patch.object(session, "run") as npm:
                     session.start_work()
-                    if result:
-                        npm.side_effect = [app.LaunchError("broken install"), None]
+                    def run(args, *, cwd, **kwargs):
+                        if result and cwd == app.THREE:
+                            raise app.LaunchError("broken install")
+                        if args[:2] == ["npm", "ci"]:
+                            (cwd / "node_modules/.bin").mkdir(parents=True)
+                            (cwd / "node_modules/.bin/vite").touch()
+
+                    npm.side_effect = run
                     session.prepare()
-                    if result == 0:
-                        npm.assert_called_once_with(["npm", "ls", "--depth=0"], cwd=app.THREE)
-                    else:
-                        self.assertEqual(npm.call_args.args[0][:2], ["npm", "install"])
-                        self.assertNotEqual(npm.call_args.kwargs["cwd"], session.work)
+                    self.assertEqual(session.dependencies == app.THREE, not result)
+                    self.assertEqual(sum(c.args[0][:2] == ["npm", "ci"] for c in npm.call_args_list), result)
                     session.stop()
                     self.assertEqual(stamp.read_text(), "mine")
+
+    def test_broken_cache_is_repaired_once_and_verified_before_reuse(self):
+        with tempfile.TemporaryDirectory() as folder, patch.object(app.shutil, "which", return_value="/bin/x"), \
+                patch.multiple(app, STATE=Path(folder), THREE=Path(folder) / "three"):
+            app.THREE.mkdir()
+            for name in ("package.json", "package-lock.json"):
+                (app.THREE / name).write_text("{}")
+            cache = app.STATE / ("threejs-deps-" + app._sha256(app.THREE / "package-lock.json"))
+            shutil.copytree(app.THREE, cache)
+            (cache / "node_modules/.bin").mkdir(parents=True)
+            (cache / "node_modules/.bin/vite").write_text("broken")
+            installs = []
+            verified = []
+
+            def run(args, *, cwd, **kwargs):
+                if args[:2] == ["npm", "ci"]:
+                    installs.append(cwd)
+                    (cwd / "node_modules/.bin").mkdir(parents=True)
+                    (cwd / "node_modules/.bin/vite").touch()
+                elif args[0] == "node":
+                    if cwd == cache or len(installs) == 1:
+                        raise app.LaunchError("missing native binding")
+                    verified.append(cwd)
+
+            def prepare():
+                session = app.Session()
+                with patch.object(session, "run", side_effect=run):
+                    session.prepare()
+                return session.dependencies
+
+            with self.assertRaisesRegex(app.LaunchError, "missing native"):
+                prepare()
+            repaired = prepare()
+            self.assertEqual(prepare(), repaired)
+            self.assertEqual(len(installs), 2)  # One failed verification, one successful repair.
+            self.assertEqual(verified, [installs[1], repaired])
+            self.assertEqual((cache / "node_modules/.bin/vite").read_text(), "broken")
+            (repaired / "node_modules/.bin/vite").unlink()
+            replacement = prepare()
+            self.assertEqual(prepare(), replacement)
+            self.assertEqual(len(installs), 3)
 
     def test_ctrl_c_stops_the_tool_and_its_child_before_cleanup(self):
         # Both processes ignore TERM and keep the pipe open. A surviving descendant
