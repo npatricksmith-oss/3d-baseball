@@ -5,7 +5,7 @@ import { readFileSync } from 'node:fs'
 import { Line3, Vector3 } from 'three'
 import { pickupSteps } from './field-steps.js'
 import { gait } from './gait.js'
-import { inning } from './inning-fixture.js'
+import { runningPlays, runningReel } from './running-fixtures.js'
 import { soleHeight } from './legs.js'
 import { playerPose } from './defense.js'
 import { review } from './review.js'
@@ -30,8 +30,8 @@ function runner(play) {
   }
 }
 
-function leftAnkle(seed, number, index, id) {
-  const play = inning(seed, number).find((p) => p.index === index)
+function leftAnkle(seed, index, id) {
+  const play = runningPlays(seed).find((p) => p.index === index)
   const actor = play.actors.find((a) => a.id === id)
   const { timing, events } = review(play)
   return (t) => {
@@ -42,7 +42,7 @@ function leftAnkle(seed, number, index, id) {
 }
 
 test('28 / 114 lifts the left heel clear of second before pushing off for third', () => {
-  const left = leftAnkle(28, 4, 114, 260)
+  const left = leftAnkle(28, 114, 260)
   // Follow the whole push-off in 0.1 ms increments, including the
   // old 19 mm drop at 6.288 s even if the contact time shifts.
   let last = left(6.27)
@@ -57,7 +57,7 @@ test('28 / 114 lifts the left heel clear of second before pushing off for third'
 })
 
 test('50 / 202 swings the folded cleat over the shoulder of second', () => {
-  const left = leftAnkle(50, 6, 202, 262)
+  const left = leftAnkle(50, 202, 262)
   let last = left(3.84)
   for (let i = 1; i <= 500; i++) {
     const t = 3.84 + i / 10000
@@ -179,8 +179,8 @@ test('the walk back rolls from heel to toe and transfers weight over the support
 })
 
 test('a full stride lands on the forefoot, absorbs the step, drives past and has flight', () => {
-  const { pose, run } = runner(plays.find((p) => p.index === 9))
-  const at = 2.168
+  const { pose, run } = runner(runningReel.find((p) => p.index === 13))
+  const at = 2.164
   const hit = pose(at)
   const down = pose(at + 0.036)
   const passing = pose(at + 0.082)

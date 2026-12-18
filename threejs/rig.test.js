@@ -1,4 +1,4 @@
-import { recordedPlay, relayPlay, scoringDouble } from './replay-fixtures.js'
+import { exportReplay, recordedPlay, relayPlay, scoringDouble } from './replay-fixtures.js'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
@@ -8,6 +8,7 @@ import { playerPose } from './defense.js'
 import { across, fitToBase } from './motion.js'
 import { ballAt } from './tracks.js'
 import { review } from './review.js'
+import { fieldingAt } from './tags.js'
 import { playerRig } from './rig.js'
 import { swingPose, swingTiming } from './swing.js'
 
@@ -518,6 +519,58 @@ test('field throws brace the front cleat, lead with the elbow and tuck the glove
       assert.deepEqual(sample(0), release)
     }
   }
+})
+
+// Check the skinned fingers against the flat top of first, not just the
+// hand target. A wrist can be over the bag while the fingers miss it.
+function pickoffAtFirst(seed, inning, beforePitch) {
+  const play = exportReplay(seed, inning).plays.find((p) => p.pitch.beforePitch === beforePitch)
+  const { events } = review(play)
+  const [event] = events
+  const [tag] = event.tags
+  const actor = play.actors.find((a) => a.id === play.pitch.before.bases[0])
+  assert.equal(tag.runner, actor.id)
+  const world = new Group()
+  const move = playerRig(world, athlete, actor, 1)
+  const hand = world.getObjectByName('Hand_r')
+  const first = park.base / Math.SQRT2
+  function sample(t) {
+    const pose = playerPose(play, actor, t, event.at, events, park.base)
+    move(pose, t)
+    world.updateMatrixWorld()
+    const v = new Vector3()
+    let gap = Infinity
+    for (let i = 0; i < hand.geometry.attributes.position.count; i++) {
+      hand.localToWorld(hand.getVertexPosition(i, v))
+      if (Math.abs(v.x - first) + Math.abs(v.y - first) < 0.204 * Math.SQRT2)
+        gap = Math.min(gap, v.z - 0.09)
+    }
+    return { pose, gap }
+  }
+  const glove = fieldingAt(play, events, tag.at, event.at, park.base).ball
+  return { sample, glove, tag: tag.at, dive: play.dive }
+}
+
+test('seed 75 before pitch 11: the diving hand touches first 77 ms before the tag', () => {
+  const { sample, glove, tag, dive } = pickoffAtFirst(75, 1, 11)
+  assert.equal(Math.round((tag - dive.touch) * 1000), 77)
+  assert.ok(sample(dive.leave).pose.pelvis.z > 0.75)
+  assert.ok(sample(dive.touch - 0.03).gap > 0.02)
+  for (const t of [dive.touch, (dive.touch + tag) / 2, tag]) {
+    const { pose, gap } = sample(t)
+    assert.ok(Math.abs(gap) < 0.004, `hand gap ${gap} m at ${t} s`)
+    assert.ok(pose.pelvis.z < 0.25 && pose.neck.z < 0.4)
+    if (t === tag) assert.ok(glove.distanceTo(pose.arms[1].elbow) < 0.15)
+  }
+  assert.ok(sample(dive.up).pose.pelvis.z > 0.75)
+})
+
+test('seed 98 before pitch 187: the tag stops the dive above first', () => {
+  const { sample, tag, dive } = pickoffAtFirst(98, 6, 187)
+  assert.ok(tag < dive.touch)
+  assert.equal(tag, dive.end)
+  assert.ok(sample(tag).gap > 0.01)
+  assert.ok(sample(dive.touch).gap > 0.01)
 })
 
 test('the short diving stop braces an open hand and a knee on the ground', () => {

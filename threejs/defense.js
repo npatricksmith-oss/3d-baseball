@@ -18,7 +18,7 @@ import {
 import { profile } from './profiles.js'
 import { gait, runningArm, runningTorso } from './gait.js'
 import { coveringStance, receivingStance } from './footwork.js'
-import { divingStop, diveStep } from './field-slide.js'
+import { divingStop, diveStep, diveBack } from './field-slide.js'
 import { pickupSteps } from './field-steps.js'
 import { delivery } from './delivery.js'
 import { fieldingEvents } from './events.js'
@@ -158,6 +158,7 @@ export function playerPose(play, actor, t, contact, events, base) {
     base,
   )
   const pose = poseFor(play, actor, t, contact, event, base, steps)
+  if (play.dive?.runner === actor.id) diveBack(pose, play, t, profile(actor))
   if (pose.glove.weight && event?.incoming?.lengthSq() && !event.reachOnly) {
     const { glove } = pose
     const grip = catchGrip(
@@ -204,6 +205,7 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
     : gait(actor, t, actor.track[0][0] - 0.37, {
         base,
         pitch: play.pitch,
+        duration: play.duration,
         leadUntil: contact,
         stature: style.stature,
       })

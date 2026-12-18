@@ -132,6 +132,8 @@ export function fitToBase(leg, base) {
   if (leg.runner) {
     if (ankle.z > 0.34 || bagDistance(ankle, base) > 0.58) return
     const rise = cleatRise(leg, bagOffset(ankle, base))
+    // Settle a grazing stud onto the rounded surface within 1 mm.
+    if (rise < 0 && rise >= -0.001 && ankle.z >= 0.064 + 0.092) liftLeg(leg, rise)
     if (rise > 1e-7) {
       // Bending the knee can roll the shoe. Correct the remaining gap
       // at that angle, or keep the original pitch if it rolled off.

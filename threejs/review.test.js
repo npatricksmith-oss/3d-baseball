@@ -10,6 +10,7 @@ import { fieldingAt } from './tags.js'
 import { review } from './review.js'
 import { recordedPlay, relayPlay, scoringDouble } from './replay-fixtures.js'
 import { setupStart, swingBat, swingPose } from './swing.js'
+import { runningPlays } from './running-fixtures.js'
 import { fitToBase } from './motion.js'
 
 const { plays, park } = JSON.parse(readFileSync('public/replay.json'))
@@ -188,7 +189,7 @@ test('seed 4 play 22 follows the receiver away from second in Game view', () => 
 })
 
 test('23 / 254 Lead runner keeps both feet and second in view on the corrected double', () => {
-  const play = inning(23, 9).find((p) => p.index === 254)
+  const play = runningPlays(23).find((p) => p.index === 254)
   const actor = play.actors.find((a) => a.id === play.batter)
   const { timing, events } = review(play)
   const aspect = 16 / 9

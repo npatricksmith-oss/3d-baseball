@@ -93,9 +93,11 @@ play from the menu to start paused there. Run `npm run dev` to return
 to the six-play reel.
 
 Pickoff attempts have their own menu entries and leave pitch numbers alone.
-Try `npm run export -- 75 --inning 1 top` to watch the runner beat the tag
-and the same batter face the next pitch. In `npm run export -- 98 --inning 6 bottom`,
-the pickoff is the third out. The next pitch belongs to the seventh.
+Try `npm run export -- 75 --inning 1 top` to watch the runner dive back to first
+before pitch 11. His hand lands on the bag 77 ms before the tag and stays
+there through the call. The same batter faces the next pitch.
+In `npm run export -- 98 --inning 6 bottom`, the pickoff is the third out.
+The next pitch belongs to the seventh.
 
 On an ordinary pitch the catcher stays in his crouch and reaches for
 the ball with his mitt. Try the first pitch of seed 23, inning 1, in
@@ -303,13 +305,20 @@ actor paths, bat, ball and collision. This client has no Unreal dependencies.
   It measures ankle and forefoot spacing and checks cleat
   triangles against the rounded tops of all three bags. From the first
   approach to a raised bag, it also checks the cleat meshes at 120 Hz
-  to catch a toe clipping the opposite heel between frames. Try Scott turning
-  back to first (35 / 171), runner 263 touching second before Morgan
-  reaches third (3 / 232), Howard planting on second (14 / 54) and Torres
-  touching both bags on his double (23 / 254). In **Lead runner** at
-  10.37 seconds, both feet and second should be visible. Watch Marshall
-  touch second and third (2 / 115) and runner 262 return to first
-  (23 / 149, 6.375–6.55 seconds).
+  to catch a toe clipping the opposite heel between frames.
+  The sweep starts at the recorded setup so it includes each runner’s
+  first step off the bag. For pickoffs, `rig.test.js` also checks the
+  rendered hand against first base on seeds 75 and 98.
+- The footwork tests also replay eleven saved clips from `15ea38e1`.
+  Leads and steals changed which plays those seeds produce. The clips
+  keep the original movement and camera checks, including Torres’s double
+  (23 / 254) and the return to first (23 / 149, 6.375–6.55 seconds).
+  To reproduce `fixtures/running-15ea38e1.json.br`, use the `three_replay`
+  exporter at that commit with `--stdout`. The Brotli-compressed JSON
+  stores plays 13 and 38 from the seed 1 default reel under `reel`.
+  The other keys are seeds. Each holds the array of plays selected by
+  index from `SEED --whole-game` (1 / 136, 2 / 115, 3 / 232, 14 / 54,
+  23 / 149 and 254, 28 / 114, 35 / 171, 50 / 202).
   Other tests check the skinned hands, elbows, shoulders, grips,
   pitch sequence and contact points at selected times. Full per-frame
   coverage of the upper body is unfinished. In particular, the top arm

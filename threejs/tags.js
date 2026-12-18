@@ -50,7 +50,9 @@ function sweep(play, event, t, pose) {
     const next = event.tags[i + 1]
     const start = Math.max(previous ? (previous.at + tag.at) / 2 : event.at, tag.at - 0.28)
     const end = next ? (next.at + tag.at) / 2 : event.throwAt ?? Infinity
-    const hold = end === Infinity && tag.at >= play.ball.at(-1)[0]
+    // Lift the glove again before the diving runner pushes himself up.
+    const diving = play.dive?.runner === tag.runner
+    const hold = !diving && end === Infinity && tag.at >= play.ball.at(-1)[0]
     const weight = ease(t, start, tag.at) *
       (hold ? 1 : 1 - ease(t, tag.at, Math.min(end, tag.at + 0.29)))
     if (!weight) continue
@@ -58,8 +60,17 @@ function sweep(play, event, t, pose) {
     const { actor } = event
     const plant = poseAt(actor.track, tag.at).position
     const offset = poseAt(runner.track, tag.at).position.sub(plant)
-    offset.setLength(Math.max(0, offset.length() - 0.17))
-    const point = poseAt(actor.track, t).position.add(offset).setZ(event.terminal ? 0.52 : 0.9)
+    const point = poseAt(actor.track, t).position
+    if (diving) {
+      // Meet the extended forearm instead of sweeping above a prone runner.
+      const arm = playerPose(play, runner, tag.at, event.at, event).arms[1]
+      const forearm = arm.elbow.clone().lerp(arm.hand, 0.2)
+      offset.copy(forearm).sub(plant).setZ(0)
+      point.add(offset).setZ(forearm.z + 0.08)
+    } else {
+      offset.setLength(Math.max(0, offset.length() - 0.17))
+      point.add(offset).setZ(event.terminal ? 0.52 : 0.9)
+    }
     reach(pose, actor, point, weight, { plant, offset })
     pose.glove.close = Math.max(pose.glove.close, weight)
     return
