@@ -93,7 +93,11 @@ impl Sim<'_> {
         };
         // With a cutoff man in the throw it must pass him low enough to be cut (agent-models
         // §5.5): the cuttable throw, by the throw and bounce physics.
-        let direct = |at| {
+        let flip = self.flip_feed(by, base_pos(base));
+        let direct = |at: f64| {
+            if let Some((setup, flight)) = flip {
+                return at.max(fd.up_at + setup.set_s).max(self.carry_touch_ready(by, base_pos(base))) + flight;
+            }
             let (t, v) = release(base_pos(base), at);
             t + self.leg_time(fd.pos, base_pos(base), v, cut)
         };
