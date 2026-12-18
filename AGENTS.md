@@ -1,5 +1,7 @@
 # Agent Instructions
 
+**Current client (owner, 2026-12-18).** Unreal (`client/`) is paused. Three.js, sim and league jobs must leave `client/` untouched and change `sim/crates/bb_ffi` only as needed to compile. Three.js tasks live in [THREEJS-TASKS.md](THREEJS-TASKS.md).
+
 ## Branching & Git Workflow
 
 This repository is worked on concurrently across multiple cloud agent environments (Claude, Codex, and Antigravity). To keep `main` clean and avoid diverging branches across environments:
