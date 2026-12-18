@@ -126,7 +126,12 @@ export function playerPose(play, actor, t, contact, events) {
   const pace = clamp(speed / 5.8, 0, 1)
   const role = actor.fielding ? actor.id & 127 : 0
   const catcher = role === 2 ? 1 - ease(t, contact + 0.065, contact + 0.51) : 0
-  const event = eventFor(actor, events, t)
+  const pickoff = role === 1 && play.pitch?.call === 'Pickoff'
+  // He already has the ball. Use the ordinary overhand throw from the
+  // recorded step toward the bag, without a windup or a catch at the mound.
+  const event = pickoff
+    ? { at: 0, throwAt: play.ball[0][0], target: new V(...play.ball[0][2]) }
+    : eventFor(actor, events, t)
   const throwingSide = actor.throwingSide ??
     (role === 1 ? Math.sign(-play.ball[0][1][0]) || 1 : event?.throwingSide ?? 1)
   const { dt, release, slide, field, low, high, reach, exchange, throwMove, follow, hold } = phases(event, t)
@@ -397,6 +402,6 @@ export function playerPose(play, actor, t, contact, events) {
     arms: [armPose(-1, feet[0]), armPose(1, feet[1])],
     legs: [legPose(-1, feet[0]), legPose(1, feet[1])],
   }
-  const pitch = role === 1 ? (1 - ease(t, 0.38, 1.04)) * (1 - faceBall) : 0
+  const pitch = role === 1 && !pickoff ? (1 - ease(t, 0.38, 1.04)) * (1 - faceBall) : 0
   return pitch ? delivery(play, actor, t, style, pose, pitch) : pose
 }

@@ -1,12 +1,13 @@
 # 3D Baseball for Three.js
 
-Seed 1 opens paused on **play 13, Sullivan’s groundout to second**. Press
+Seed 1 opens paused on **play 9, Mendoza’s groundout to third**. Press
 **Play** to see the setup, pitch, swing, first steps, pickup, throw and catch
 at first. **Broadcast** changes angles as the play unfolds.
 
 ![Sullivan’s groundout, from the set through the catch at first, at normal speed](./motion.webp)
 
-The clips in this guide come from the WebGL canvas in Chromium. They step
+The clips in this guide show an earlier simulation, before the new leads,
+steals and pickoffs changed some plays and their numbers. They step
 the play clock at fixed intervals, so they show the poses even on a computer
 that skips frames in live playback. The first loop shows the full play at
 1×, sampled 20 times per second.
@@ -30,7 +31,8 @@ has loaded.
 - Select **¼×**, **½×**, **1×** or **2×**. Drag the slider in either direction
   to pause and scrub. The left and right arrows step by 1/60 second.
   Hold Shift to step by 0.1 second.
-- Select a named moment to pause there. **Release** is 0.000 s. **Contact**
+- Select a named moment to pause there. A pitch starts its clock at **Release**.
+  A pickoff starts at **Step** and the ball leaves the hand at **Throw**. **Contact**
   uses the precise recorded collision, even when the displayed clock rounds
   to milliseconds. **Replay** starts again from setup.
 - **Center field** keeps the pitcher and plate together. **Home plate** looks
@@ -55,15 +57,20 @@ The first number is the game seed, the second is the inning. Add `top` or
 The default is `both`. If the home team never bats in the last inning,
 only the top plays. Asking for a half that never happened gives an error.
 
-Press **Play** once. Inning mode follows every pitch, pauses briefly for
+Press **Play** once. Inning mode follows every pitch and pickoff attempt, pauses briefly for
 each result and waits longer between batters. The scoreboard shows ▲ for
 the top and ▼ for the bottom, balls–strikes, outs, occupied bases, score
 and the matchup. **Replay** restarts the whole selection.
 
-Use the **Pitch** and **Batter** arrows to jump while playing or paused.
-The slider and moment buttons pause within the current pitch. Pick any
-pitch from the menu to start paused there. Run `npm run dev` to return
+Use the **Play** and **Batter** arrows to jump while playing or paused.
+The slider and moment buttons pause within the current play. Pick any
+play from the menu to start paused there. Run `npm run dev` to return
 to the six-play reel.
+
+Pickoff attempts have their own menu entries and leave pitch numbers alone.
+Try `npm run export -- 75 --inning 1 top` to watch the runner beat the tag
+and the same batter face the next pitch. In `npm run export -- 98 --inning 6 bottom`,
+the pickoff is the third out. The next pitch belongs to the seventh.
 
 On a steal, **Broadcast** cuts from the catcher’s throw to the play at
 the base. The ball stays in the catcher’s glove until his throwing hand
@@ -82,8 +89,8 @@ only when an ordinary pitch reaches glove depth. A pitch that hits the
 batter disappears at his depth or the last incoming sample. The replay
 skips any recorded steal on that dead ball. The scoreboard keeps the
 game’s count, outs and bases so they match the next pitch. It flags the
-conflict instead of announcing a steal. The underlying rules issue is
-tracked in [observations.md](../observations.md).
+conflict on older recordings. The current rules cancel the steal even
+when the pitch counts as a swinging strike.
 Pitches that stop in the dirt short of the catcher stay there.
 To check the export against the game log, run
 `cargo test -p bb_game --example three_replay` from `sim/`.
@@ -98,7 +105,7 @@ first and the rear leg comes through as the hitter leans toward first.
 The Batter camera follows the runner down the line. This ¼× loop
 includes the exact contact frame, with 80 samples per replay second.
 
-| Moment on play 13 | Seconds from release | What to look for |
+| Moment in the Sullivan clip | Seconds from release | What to look for |
 | --- | ---: | --- |
 | Setup | −2.400 | The catcher shows a target as the hitter waggles the barrel. |
 | Release | 0.000 | The throwing hand meets the first recorded ball position. |
@@ -130,15 +137,10 @@ On **play 7, Jenkins**, right fielder Hunter Murphy
 tracks the fly, takes it at 5.415 s, closes the glove, gathers near the
 chest and throws left-handed at 6.265 s. The cutoff man receives it at 7.748 s.
 
-On **play 9, Mendoza**, the third baseman fields low at 1.964 s
-and throws at 2.447 s. The second baseman receives at 3.247 s, pivots
-and relays at 3.947 s. Select the last **Receive** at 4.714 s and step
-forward to see the first baseman close his glove for the double play.
-The 2.06 m stretch is within his 2.1 m reach.
-
-For other examples, try **31** for the shortstop’s throw across the diamond,
-**33** for the second baseman’s sliding stop and rise, and **38** for a
-pickup deep in center and a high return to the infield.
+In the current reel on **play 9, Mendoza**, the third baseman fields low at
+1.964 s and throws directly to first at 3.097 s. The first baseman receives
+at 4.397 s. For a double play through second, try seed 97, play 27.
+Seed 1 still shows the second baseman’s sliding stop and rise on **33**.
 
 ## Hitters
 
@@ -161,7 +163,8 @@ The existing `three_replay` example in `bb_game` writes the park and six
 plays to the ignored `public/replay.json`. The simulation owns the outcome,
 actor paths, bat, ball and collision. This client has no Unreal dependencies.
 
-- **Animated setup** spans −2.4 s to release. The windup and waggle are
+- **Animated setup** starts at the recorded stop or windup. Older reels
+  default to −2.4 s. The windup and waggle are
   authored poses before the recorded pitch. The waggle settles onto the
   first bat sample. The ball appears at its first sample.
 - **Rust replay** starts at 0.000 s. The viewer uses the existing Hermite
@@ -172,8 +175,8 @@ actor paths, bat, ball and collision. This client has no Unreal dependencies.
 - The exporter reads each player’s throwing hand from the roster and records
   catches, dives and base touches while holding the ball. A defender plants
   a foot at the catch if he touched the bag then. If he carries the ball to
-  a base, **Touch** jumps to that later step. Try seed 13, play 47 to see
-  the pickup at 1.547 s and the touch at first at 3.463 s.
+  a base, **Touch** jumps to that later step. Try seed 1, play 31 to see
+  the pickup at 1.683 s and the touch at first at 3.783 s.
 - **Receive** goes to whoever made the catch, including a pitcher covering
   first. Broadcast cuts earlier on quick throws and leaves room for high
   catches and dives. **Throw** and **Relay** use the first ball sample at
@@ -197,17 +200,17 @@ actor paths, bat, ball and collision. This client has no Unreal dependencies.
 ## Reproduce the checks
 
 - `npm test` exports seed 1 and runs the track, pose, fielding, framing and
-  seek tests. It also exports seeds 13, 17, 58, 108, 110 and 159 in temporary
-  directories for the fielding and camera checks. The tests follow the
+  seek tests. Other fixtures use the launcher's standard output export
+  so the default reel stays in place. The tests follow the
   ball every 5 milliseconds through each possession in seven innings
-  (seed 1 inning 2, seed 9 innings 2, 3 and 5, seed 201 innings 3 and 4,
-  and seed 219 inning 1).
+  (seeds 1 and 9 inning 2, seeds 7, 103 and 219 inning 1, and seed 201
+  innings 3 and 4).
   `npm run build` exports seed 1 and builds the site in `dist/`.
   Run `npx vite preview` to check that build.
 - For another game run `npm run export -- 42` followed by `npx vite`.
   Try play 6 for a left-handed delivery and plays 35 and 44 for a foul
   and a home run. The dev, test and build scripts reset the reel to seed 1.
-- In the browser, play 13 at 1× in Broadcast. Pause at Release and switch
+- In the browser, play 9 at 1× in Broadcast. Pause at Release and switch
   to Batter at ¼×. Check Contact, drag past the throw and back into setup,
   then jump to Contact again. Repeat for Pickup and Receive, changing
   cameras while paused. The time and pose at each cue should be repeatable.

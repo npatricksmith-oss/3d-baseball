@@ -1,9 +1,6 @@
+import { exportReplay } from './replay-fixtures.js'
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { execFileSync } from 'node:child_process'
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
-import { tmpdir } from 'node:os'
-import { join, resolve } from 'node:path'
 import { PerspectiveCamera } from 'three'
 import { framing, shotAt } from './camera.js'
 import { playerPose } from './defense.js'
@@ -11,22 +8,12 @@ import { fitToBase, forward } from './motion.js'
 import { review } from './review.js'
 import { ballAt, poseAt } from './tracks.js'
 
-// Exercise the exporter too, without replacing the seed 1 reel used by other tests.
-function replay(seed, index) {
-  const cwd = mkdtempSync(join(tmpdir(), 'three-replay-'))
-  try {
-    execFileSync('cargo', [
-      'run', '--quiet', '--locked', '--release', '--manifest-path', resolve('../sim/Cargo.toml'),
-      '-p', 'bb_game', '--example', 'three_replay', '--', String(seed),
-    ], { cwd })
-    const { plays, park } = JSON.parse(readFileSync(join(cwd, 'public/replay.json')))
-    const play = plays.find((p) => p.index === index)
-    const { events, timing, cues } = review(play)
-    const pose = (e, t) => playerPose(play, e.actor, t, timing.contact, events)
-    return { play, park, events, timing, cues, pose }
-  } finally {
-    rmSync(cwd, { recursive: true, force: true })
-  }
+function replay(seed, index, inning) {
+  const { plays, park } = exportReplay(seed, inning)
+  const play = plays.find((p) => p.index === index)
+  const { events, timing, cues } = review(play)
+  const pose = (e, t) => playerPose(play, e.actor, t, timing.contact, events)
+  return { play, park, events, timing, cues, pose }
 }
 
 function onFirst(pose, park) {
@@ -52,22 +39,22 @@ test('58 / 3 keeps a foot on first for a short force', () => {
   assert.ok(glove(receiver).hand.distanceTo(e.point) < 1e-6)
 })
 
-test('13 / 47 shows Wright’s out on the recorded touch after the pickup', () => {
-  const game = replay(13, 47)
+test('1 / 31 shows Murphy’s out on the recorded touch after the pickup', () => {
+  const game = replay(1, 31)
   const { events, cues, pose, park, play } = game
   assert.equal(events.length, 1)
   const [pickup] = events
   const [touch] = play.catches[0].touches
   assert.equal(touch.base, 1)
-  assert.equal(touch.at.toFixed(3), '3.463')
+  assert.equal(touch.at.toFixed(3), '3.783')
   assert.deepEqual(cues.at(-1), { t: touch.at, name: 'Touch' })
   assert.ok(!onFirst(pose(pickup, pickup.at), park))
   assert.ok(onFirst(pose(pickup, touch.at), park))
   visible(game, 0, touch.at)
 })
 
-test('110 / 45 keeps Morales’s liner in the closed glove through the last frame', () => {
-  const { events, play, pose } = replay(110, 45)
+test('223 / 59 keeps a diving catch in the closed glove through the last frame', () => {
+  const { events, play, pose } = replay(223, 59, 1)
   const [e] = events
   assert.ok(e.terminal && e.caughtInAir && e.diving)
   const root = (t) => poseAt(e.actor.track, t).position

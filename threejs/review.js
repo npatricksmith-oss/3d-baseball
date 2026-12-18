@@ -4,12 +4,14 @@ import { setupStart, swingTiming } from './swing.js'
 // Combine recorded play events with the animated setup and first step.
 export function review(play) {
   const pitch = play.pitch
+  const pickoff = pitch?.call === 'Pickoff'
   const timing = pitch && pitch.contact == null ? null : swingTiming(play)
   const events = timing || pitch || play.catches ? fieldingEvents(play, timing?.contact) : []
   const cues = [
-    { t: setupStart, name: 'Setup' },
-    { t: 0, name: 'Release' },
+    { t: play.deliveryStart ?? setupStart, name: 'Setup' },
+    { t: 0, name: pickoff ? 'Step' : 'Release' },
   ]
+  if (pickoff) cues.push({ t: play.ball[0][0], name: 'Throw' })
   const first = play.catches?.[0]
   let ballEnd = first?.receive && events.length ? events[0].at : Infinity
   if (pitch?.hitBatter || pitch?.call === 'HitByPitch') {
@@ -24,7 +26,7 @@ export function review(play) {
   } else if (pitch?.call === 'Foul') {
     ballEnd = first?.at ?? play.ball.at(-1)[0]
   }
-  if (pitch && !timing) {
+  if (pitch && !pickoff && !timing) {
     const t = pitch.swing?.[0] ?? pitch.decision
     cues.push({ t, name: pitch.swing ? 'Swing' : 'Take' })
   }
@@ -46,7 +48,7 @@ export function review(play) {
     fieldEnd: !events.length && first?.throwAt != null ? ballEnd : Infinity,
     // Use the recorded swing window for misses. On takes keep the hitter
     // in the load pose through the last bat sample, without a hip turn.
-    batting: timing ?? (pitch && pitchTiming(play)),
+    batting: timing ?? (pitch && !pickoff && pitchTiming(play)),
     events,
     cues: cues.filter((c) => c.t <= play.duration).sort((a, b) => a.t - b.t),
   }

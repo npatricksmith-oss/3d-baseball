@@ -76,7 +76,7 @@ for (const play of plays) {
       assert.ok(load.arms[1 - load.gloveArm].hand.z > load.neck.z)
     }
     assert.deepEqual(field, pose(actor, at))
-    if (play.index === 13)
+    if (play.index === 31)
       assert.ok(
         pose(actor, at + 0.01).arms[field.gloveArm].hand.distanceTo(
           ballAt(play.ball, at + 0.01),

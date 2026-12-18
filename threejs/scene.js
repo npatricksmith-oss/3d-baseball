@@ -125,7 +125,10 @@ export function createScene(canvas, data) {
       bat.position.copy(swing.position)
       bat.quaternion.copy(swing.rotation)
     }
-    const shot = shotAt(view, t, timing, sequence)
+    // The centre-field lens follows a pitch to home and crops out the bags.
+    const wide = view === 'broadcast' && play.pitch?.call === 'Pickoff' &&
+      (!sequence.length || t < sequence[0].at)
+    const shot = shotAt(wide ? 'field' : view, t, timing, sequence)
     trail.visible =
       ball.visible &&
       !!timing &&

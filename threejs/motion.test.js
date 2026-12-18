@@ -1,3 +1,4 @@
+import { exportReplay } from './replay-fixtures.js'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
@@ -37,8 +38,9 @@ test('style and stance stay with the player across seeks', () => {
   assert.equal(new Set(styles.map((s) => s.stance)).size, 3)
   for (const field of ['build', 'jaw', 'stature', 'skin', 'beard'])
     assert.ok(new Set(styles.map((s) => s[field])).size >= 3)
-  const returning = plays[5].actors.find((a) => a.id === plays[4].batter)
-  assert.deepEqual(profile(returning), styles[4])
+  const { plays: sequence } = exportReplay(97)
+  const returning = sequence[5].actors.find((a) => a.id === sequence[4].batter)
+  assert.deepEqual(profile(returning), profile(batter(sequence[4])))
   const widths = plays.map((p) => {
     const s = swingPose(p, batter(p), -1, review(p).timing)
     return s.legs[1].ankle.y - s.legs[0].ankle.y
@@ -47,7 +49,9 @@ test('style and stance stay with the player across seeks', () => {
 })
 
 test('windup, rocker and stretch vary before the same release clock', () => {
-  const [stretch, , highSet, rock] = plays
+  const stretch = plays[0]
+  const rock = plays[5]
+  const highSet = exportReplay(108).plays[5]
   const leadZ = (p, t) => pose(p, pitcher(p), t).legs[0].ankle.z
   assert.ok(leadZ(rock, -0.7) > leadZ(highSet, -0.7) + 0.05)
   assert.ok(leadZ(highSet, -0.7) > leadZ(stretch, -0.7) + 0.21)

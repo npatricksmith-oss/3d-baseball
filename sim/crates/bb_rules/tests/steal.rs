@@ -65,6 +65,20 @@ fn caught_stealing_on_strike_three_with_one_out_ends_the_inning() {
 }
 
 #[test]
+fn swinging_strike_three_off_the_batter_kills_the_steal() {
+    let (mut st, runner) = runner_on_first_full_count(1);
+    let batter = st.batter;
+    step(&mut st, &Input::PitchDelivered { t: 0.0 });
+    step(&mut st, &Input::BaseLeft { t: -1.0, agent: runner, base: 1 });
+    step(&mut st, &Input::BallTouched { t: 0.4, what: Touch::Batter });
+    let ev = step(&mut st, &Input::SwingMeasured { t: 0.45, swung: true });
+    assert!(ev.contains(&Event::RunnerOut { runner: batter, base: 0, kind: OutKind::Strikeout }));
+    assert_eq!(st.play, PlayState::Dead);
+    assert_eq!((st.half, st.outs), (Half::Top, 2));
+    assert_eq!(st.bases, [Some(runner), None, None]);
+}
+
+#[test]
 fn ball_four_sends_him_on_and_a_ball_in_play_ends_the_steal() {
     let (mut st, runner) = runner_on_first_full_count(0);
     let ev = pitch(&mut st, false, false, Some((runner, 1)));

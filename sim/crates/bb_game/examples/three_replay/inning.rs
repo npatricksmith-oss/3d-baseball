@@ -1,4 +1,5 @@
 use super::*;
+use bb_game::running::{Action, Pickoff};
 use bb_rules::{Event, Half, PitchCall, RulesState};
 
 fn snapshot(st: &RulesState) -> Value {
@@ -33,25 +34,55 @@ pub fn export(game: &mut Game, n: u8, half: &str) -> Result<Vec<Value>, Box<dyn 
         let side = game.st.half.batting();
         let selected = game.st.inning == n && (half == "both" || half == ["top", "bottom"][side]);
         let before = selected.then(|| snapshot(&game.st));
-        let Some(step) = game.step_pitch() else { break };
+        // A pickoff can end the half or the game before another pitch.
+        let Some(action) = game.step_action() else {
+            break;
+        };
         let Some(before) = before else { continue };
         let mut after = snapshot(&game.st);
         // The rules may have already set up the next half. Hold the third out on screen.
-        if step
-            .rules_events
-            .iter()
-            .any(|e| matches!(e, Event::HalfInningEnded { .. }))
-        {
+        if game.st.half.batting() != side {
             after["outs"] = json!(3);
             after["inning"] = json!(n);
             after["top"] = json!(side == 0);
         }
-        plays.push(pitch_replay(game, &step, side, before, after)?);
+        plays.push(match action {
+            Action::Pitch(step) => pitch_replay(game, &step, side, before, after)?,
+            Action::ThrowOver(pick) => pickoff_replay(game, &pick, before, after)?,
+        });
     }
     if plays.is_empty() {
         return Err("that inning or half was not played".into());
     }
     Ok(plays)
+}
+
+fn pickoff_replay(
+    game: &Game,
+    pick: &Pickoff,
+    before: Value,
+    after: Value,
+) -> Result<Value, Box<dyn Error>> {
+    let bytes = timeline::encode_pickoff(pick, &game.st);
+    let play = flatbuffers::root::<tl::PlayTimeline>(&bytes)?;
+    let c = &pick.contest;
+    let mut catches = vec![];
+    if !c.wild {
+        let (at, point) = c.ball.last().unwrap();
+        catches.push(json!({
+            "id": c.cover, "at": *at as f32, "caughtInAir": point.z > 0.05,
+            "tags": [{"at": c.t_tag as f32, "runner": c.runner}]
+        }));
+    }
+    let mut p = replay(play, catches, &game.rosters);
+    // Keep pitch indices stable even on consecutive throws to the same base.
+    p["index"] = Value::Null;
+    p["pitch"] = json!({
+        "call": "Pickoff", "beforePitch": pick.before_pitch, "before": before, "after": after,
+        "batter": game.rosters.player(pick.batter).unwrap().full_name(),
+        "pitcher": game.rosters.player(c.thrower).unwrap().full_name()
+    });
+    Ok(p)
 }
 
 fn pitch_replay(
@@ -63,7 +94,7 @@ fn pitch_replay(
 ) -> Result<Value, Box<dyn Error>> {
     let bytes = timeline::encode(step, &game.st, &game.rosters);
     let play = flatbuffers::root::<tl::PlayTimeline>(&bytes)?;
-    let mut p = replay(play, step, &game.rosters);
+    let mut p = replay(play, pitch_catches(step), &game.rosters);
     let name = |id| game.rosters.player(id).unwrap().full_name();
     let rec = &step.record;
     // The landing estimate in rec.call can be reversed on the field.
@@ -92,28 +123,16 @@ fn pitch_replay(
         let catcher = ((1 - side as u16) << 8) | 0x82;
         p["catches"] = json!([{"id": catcher, "at": at, "caughtInAir": true, "receive": true}]);
     }
-    // The pitch caption alone can say "Strikeout" on a two-out play.
-    if !rec.hit_batter
-        && matches!(
-            call,
-            PitchCall::Ball | PitchCall::CalledStrike | PitchCall::SwingingStrike
-        )
-        && !step.viz.released.is_empty()
-    {
-        let result = step.rules_events.iter().find_map(|e| match e {
-            Event::RunnerAdvanced {
-                cause: bb_rules::AdvanceCause::Steal,
-                ..
-            } => Some("Stolen base"),
-            Event::RunnerOut {
-                kind: bb_rules::OutKind::Tag,
-                ..
-            } => Some("Caught stealing"),
-            _ => None,
-        });
-        if let Some(result) = result {
-            p["summary"] = json!(format!("{} · {result}", play.summary().unwrap_or_default()));
-        }
+    // The timeline already names every steal, tag and throwing error.
+    // Keep only the pitch call if a contradictory record has body contact.
+    if rec.hit_batter && !step.viz.contests.is_empty() {
+        p["summary"] = json!(bb_game::describe::describe(
+            rec.call,
+            None,
+            &step.rules_events,
+            &step.facts,
+            Some(&game.rosters)
+        ));
     }
     if let Some(bat) = play.bat().and_then(|b| b.samples()) {
         p["duration"] = json!(play.duration_s().max(bat.get(bat.len() - 1).t()));
@@ -127,7 +146,10 @@ mod tests {
 
     #[test]
     fn body_contact_preserves_the_record_but_does_not_announce_a_steal() {
-        for (seed, index, result) in [(206, 10, "Stolen base"), (219, 16, "Caught stealing")] {
+        for (seed, index, result) in [
+            (150, 21, "stole second"),
+            (219, 16, "caught stealing second"),
+        ] {
             let mut game = Game::new(seed, true);
             for _ in 0..index {
                 game.step_pitch().unwrap();
@@ -219,6 +241,28 @@ mod tests {
             }
         }
         assert_eq!(reference.st.inning, 3);
+    }
+
+    #[test]
+    fn pickoff_ends_the_sixth_without_consuming_the_first_pitch_of_the_seventh() {
+        let mut game = Game::new(98, true);
+        let plays = export(&mut game, 6, "bottom").unwrap();
+        let last = plays.last().unwrap();
+        assert_eq!(last["summary"], "Picked off");
+        let pick = &last["pitch"];
+        assert_eq!(pick["before"], plays[plays.len() - 2]["pitch"]["after"]);
+        assert_eq!(pick["before"]["outs"], 2);
+        assert_eq!(pick["after"]["outs"], 3);
+        assert_eq!(pick["after"]["inning"], 6);
+        assert_eq!(pick["after"]["top"], false);
+        assert_eq!(
+            last["catches"][0]["tags"][0]["runner"],
+            pick["before"]["bases"][0]
+        );
+        assert_eq!((game.st.inning, game.st.half), (7, Half::Top));
+        let first = game.step_pitch().unwrap();
+        assert_eq!(pick["beforePitch"], first.play);
+        assert_eq!(first.play, 187);
     }
 
     #[test]
