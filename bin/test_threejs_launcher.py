@@ -174,6 +174,23 @@ class Saved(unittest.TestCase):
         self.assertTrue(record["has_viewer"])
         self.assertEqual([p.name for p in self.saves.iterdir()], [path.name])  # No temporary folder left.
 
+    def test_save_hashes_the_bytes_copied_before_the_source_changes(self):
+        replay = self.viewer / "replay.json"
+        original = replay.read_bytes()
+        copy_replay = app._hash_stream
+
+        def change_source(source, output):
+            digest = copy_replay(source, output)
+            replay.write_bytes(b"changed")
+            return digest
+
+        with patch.object(app, "_hash_stream", side_effect=change_source):
+            path = app.save_game(self.meta, replay, self.viewer, "", self.saves)
+        game, = app.list_saved(self.saves)
+        self.assertEqual(game["replay_size"], len(original))
+        self.assertEqual((path / "replay.json").read_bytes(), original)
+        self.assertEqual((path / "viewer/replay.json").read_bytes(), original)
+
     def test_two_saves_in_one_second_do_not_overwrite(self):
         with patch.object(time, "localtime", return_value=time.localtime(1_700_000_000)):
             first, second = self.save("same"), self.save("same")
@@ -198,7 +215,7 @@ class Saved(unittest.TestCase):
             staging.mkdir()
             (staging / "replay.json").write_text("mine")
 
-        with patch.object(shutil, "copyfileobj", side_effect=replace_folder), self.assertRaises(OSError):
+        with patch.object(app, "_hash_stream", side_effect=replace_folder), self.assertRaises(OSError):
             self.save()
         self.assertEqual(next(self.saves.glob("*/replay.json")).read_text(), "mine")
 
@@ -355,7 +372,7 @@ class Saved(unittest.TestCase):
         today = make_replay(self.tmp / "today", '{"seed":"42","plays":[{"index":99}]}')
         session = app.Session(open_browser=False)
         self.addCleanup(session.stop)
-        with patch.object(app, "THREE", self.tmp / "today"):
+        with patch.multiple(app, STATE=self.tmp, THREE=self.tmp / "today"):
             url = self.serve_saved(session, game)
         self.assertEqual(urllib.request.urlopen(url + "replay.json").read(), self.replay.read_bytes())
         self.assertIn(b"old viewer", urllib.request.urlopen(url).read())
@@ -364,6 +381,30 @@ class Saved(unittest.TestCase):
         self.assertEqual(session.saved_path, game["path"])
         with self.assertRaisesRegex(app.LaunchError, "already saved"):
             session.save("again")
+
+    def test_saved_viewer_swap_before_serve_cannot_expose_outside_files(self):
+        game = self.read(self.save())
+        outside = self.tmp / "private"
+        outside.write_bytes(b"private data")
+        session = app.Session(open_browser=False)
+        self.addCleanup(session.stop)
+        serve = session.serve
+
+        def swap_then_serve(folder):
+            for name in ("replay.json", "assets/app.js"):
+                asset = game["path"] / "viewer" / name
+                asset.unlink()
+                asset.symlink_to(outside)
+            serve(folder)
+
+        with patch.object(app, "STATE", self.tmp), patch.object(session, "serve", side_effect=swap_then_serve):
+            url = session.open_saved(game)
+        self.assertEqual(urllib.request.urlopen(url + "replay.json").read(), self.replay.read_bytes())
+        self.assertEqual(urllib.request.urlopen(url + "assets/app.js").read(), b"// old code")
+        session.stop()
+        with patch.object(files, "_start_time", return_value=0):
+            files.cleanup_sessions(session.work.parent)
+        self.assertFalse(session.work.exists())
 
     def test_resimulate_is_a_separate_choice_that_runs_the_exporter_again(self):
         game = self.read(self.save())
@@ -423,7 +464,13 @@ class Saved(unittest.TestCase):
         (path / "game.json").write_text(json.dumps(record))
         (path / "viewer/assets/app.js").write_text("changed")
         game, = app.list_saved(self.saves)
-        self.assertFalse(app._viewer_ready(game, path / "viewer"))
+        session = app.Session(open_browser=False)
+        self.addCleanup(session.stop)
+        with patch.object(app, "STATE", self.tmp), patch.object(session, "prepare") as prepare, \
+                patch.object(session, "run", side_effect=fake_build), patch.object(session, "serve"):
+            session.open_saved(game)
+            prepare.assert_called_once()
+            self.assertEqual(session.replay.read_bytes(), self.replay.read_bytes())
 
     def test_a_save_without_a_page_is_rebuilt_with_the_saved_replay(self):
         path = app.save_game(self.meta, self.replay, None, "", self.saves)
@@ -712,6 +759,13 @@ class Running(unittest.TestCase):
 
     @unittest.skipUnless(shutil.which("node", path=app.tool_env()["PATH"]), "needs Node.js")
     def test_missing_three_addon_is_repaired_once(self):
+        self.check_module_repair(empty_vite=False)
+
+    @unittest.skipUnless(shutil.which("node", path=app.tool_env()["PATH"]), "needs Node.js")
+    def test_empty_vite_is_repaired_once(self):
+        self.check_module_repair(empty_vite=True)
+
+    def check_module_repair(self, empty_vite):
         with tempfile.TemporaryDirectory() as folder, patch.object(app.shutil, "which", return_value="/bin/x"), \
                 patch.multiple(app, STATE=Path(folder), THREE=Path(folder) / "three"):
             app.THREE.mkdir()
@@ -725,18 +779,26 @@ class Running(unittest.TestCase):
                 (modules / name).touch()
             (modules / "three/package.json").write_text('{"type":"module"}')
             addon = Path("three/examples/jsm/utils/BufferGeometryUtils.js")
+            vite = Path("vite/index.js")
+            if empty_vite:
+                (modules / addon).parent.mkdir(parents=True)
+                (modules / addon).write_text("export function mergeGeometries() {}")
+            else:
+                (modules / vite).write_text("exports.build = function () {}")
             installs = []
 
             def run(args, *, cwd, **kwargs):
                 if args[:2] == ["npm", "ci"]:
                     installs.append(cwd)
-                    target = shutil.copytree(modules, cwd / "node_modules") / addon
-                    target.parent.mkdir(parents=True)
+                    installed = shutil.copytree(modules, cwd / "node_modules")
+                    target = installed / addon
+                    (installed / vite).write_text("exports.build = function () {}")
+                    target.parent.mkdir(parents=True, exist_ok=True)
                     target.write_text("export function mergeGeometries() {}")
                 elif args[0] == "node":
                     result = subprocess.run(args, cwd=cwd, env=app.tool_env(), capture_output=True, text=True)
                     if result.returncode:
-                        self.assertIn(addon.name, result.stderr)
+                        self.assertIn("Missing Vite build" if empty_vite else addon.name, result.stderr)
                         raise app.LaunchError(result.stderr)
 
             for _ in range(2):
@@ -745,7 +807,10 @@ class Running(unittest.TestCase):
                     session.prepare()
                 self.assertEqual(session.dependencies, cache.with_name(cache.name + "-1"))
             self.assertEqual(len(installs), 1)
-            self.assertFalse((modules / addon).exists())
+            if empty_vite:
+                self.assertEqual((modules / vite).read_bytes(), b"")
+            else:
+                self.assertFalse((modules / addon).exists())
 
     def test_broken_cache_is_repaired_once_and_verified_before_reuse(self):
         with tempfile.TemporaryDirectory() as folder, patch.object(app.shutil, "which", return_value="/bin/x"), \

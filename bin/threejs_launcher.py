@@ -121,12 +121,18 @@ def update():
 
 # ---------------------------------------------------------------- saved games
 
-def _sha256(path):
+def _hash_stream(source, output=None):
     digest = hashlib.sha256()
-    with open(path, "rb") as file:
-        for chunk in iter(lambda: file.read(1 << 20), b""):
-            digest.update(chunk)
+    while chunk := source.read(1 << 20):
+        digest.update(chunk)
+        if output is not None:
+            output.write(chunk)
     return digest.hexdigest()
+
+
+def _sha256(path):
+    with open(path, "rb") as file:
+        return _hash_stream(file)
 
 
 def _game_commit():
@@ -141,21 +147,35 @@ def _slug(text, limit=40):
     return re.sub(r"[^A-Za-z0-9]+", "-", text).strip("-")[:limit].strip("-")
 
 
-def _viewer_files(source, destination=None):
-    """Hash the complete bundle, optionally copying it into a fresh save."""
+def _public_name(name):
+    # Workspace journals flat files. Preserve nested asset URLs and MIME suffixes.
+    if "/" not in name:
+        return name
+    return "asset-" + hashlib.sha256(os.fsencode(name)).hexdigest() + Path(name).suffix
+
+
+def _viewer_files(source, destination=None, *, workspace=None, prefix="", replay_dir=None):
+    """Hash the bytes copied into a save or a private session."""
     files = {}
     for name in os.listdir(source):
         if stat.S_ISDIR(os.stat(name, dir_fd=source, follow_symlinks=False).st_mode):
             with directory(name, source) as child:
                 if destination is None:
-                    nested = _viewer_files(child)
+                    nested = _viewer_files(child, workspace=workspace, prefix=prefix + name + "/")
                 else:
                     os.mkdir(name, dir_fd=destination)
                     with directory(name, destination) as target:
                         nested = _viewer_files(child, target)
                 files.update({f"{name}/{key}": value for key, value in nested.items()})
         else:
-            data = read_file(source, name)
+            # A live viewer can share the replay path with the exporter.
+            if name == "replay.json" and replay_dir is not None:
+                data = read_file(replay_dir, name)
+            else:
+                data = read_file(source, name)
+            if workspace is not None:
+                with workspace.output(_public_name(prefix + name)) as file:
+                    file.write(data)
             if destination is not None:
                 with create(destination, name) as file:
                     file.write(data)
@@ -163,16 +183,17 @@ def _viewer_files(source, destination=None):
     return files
 
 
-def _viewer_ready(game, viewer):
+def _viewer_ready(game, workspace):
     try:
-        with directory(viewer) as source:
-            files = _viewer_files(source)
+        with directory(game["path"]) as entry, directory("viewer", entry) as source:
+            files = _viewer_files(source, workspace=workspace)
+            workspace.verify()
             if "index.html" not in files or files.get("replay.json") != game["replay_sha256"]:
                 return False
             if "viewer_files" in game and files != game["viewer_files"]:
                 return False
             # Older saves predate the file list. Check Vite's script and stylesheet links.
-            page = read_file(source, "index.html").decode()
+            page = read_file(workspace.public, "index.html").decode()
             links = re.findall(r"""(?:src|href)=["']([^"']+)["']""", page)
             return all(link.lstrip("./") in files for link in links if not link.startswith("data:"))
     except (OSError, ValueError, RecursionError):
@@ -191,15 +212,15 @@ def save_game(meta, replay, viewer, note, folder=None):
         temporary = Path(tempfile.mkdtemp(prefix=".saving-", dir=folder)).name
         with directory(temporary, parent) as work:
             with create(work, "replay.json") as output, open(replay, "rb") as source:
-                shutil.copyfileobj(source, output)
+                replay_hash = _hash_stream(source, output)
                 replay_size = output.tell()
             files = {}
             if viewer and (Path(viewer) / "index.html").is_file():
                 os.mkdir("viewer", dir_fd=work)
                 with directory(viewer) as source, directory("viewer", work) as target:
-                    files = _viewer_files(source, target)
+                    files = _viewer_files(source, target, replay_dir=work)
             record = dict(meta, version=SAVE_VERSION, note=note, saved_at=time.strftime("%Y-%m-%dT%H:%M:%S%z", now),
-                          replay_size=replay_size, replay_sha256=_sha256(replay), game_commit=_game_commit(),
+                          replay_size=replay_size, replay_sha256=replay_hash, game_commit=_game_commit(),
                           has_viewer=bool(files), viewer_files=files)
             with create(work, "game.json") as file:
                 file.write((json.dumps(record, indent=2) + "\n").encode())
@@ -256,12 +277,7 @@ def _check_replay(entry, game, output=None):
                 raise LaunchError("This saved game's replay file has changed or is damaged.")
             # Hash exactly the bytes passed to the builder, even if the save
             # was replaced or edited during dependency preparation.
-            digest = hashlib.sha256()
-            while chunk := source.read(1024 * 1024):
-                digest.update(chunk)
-                if output is not None:
-                    output.write(chunk)
-            if digest.hexdigest() != game.get("replay_sha256"):
+            if _hash_stream(source, output) != game.get("replay_sha256"):
                 raise LaunchError("This saved game's replay file has changed or is damaged.")
     except FileNotFoundError as error:
         raise LaunchError("This saved game has lost its replay file, so it can't be opened.") from error
@@ -326,6 +342,13 @@ def tool_env():
 
 
 class Quiet(http.server.SimpleHTTPRequestHandler):
+    def translate_path(self, path):
+        translated = super().translate_path(path)
+        name = os.path.relpath(translated, self.directory)
+        if "/" in name:
+            return os.path.join(self.directory, _public_name(name))
+        return translated
+
     def log_message(self, *args):
         pass
 
@@ -413,7 +436,11 @@ class Session:
         # npm ls checks versions but misses missing code and native bindings.
         # Match the Vite aliases in build_threejs.mjs and the addon in shapes.js.
         probe = """
-            import 'vite';
+            import { createRequire } from 'node:module';
+            import { pathToFileURL } from 'node:url';
+            const require = createRequire(import.meta.url);
+            const { build } = await import(pathToFileURL(require.resolve('vite')));
+            if (typeof build !== 'function') throw new Error('Missing Vite build function');
             import './node_modules/three/build/three.module.js';
             import { mergeGeometries } from './node_modules/three/examples/jsm/utils/BufferGeometryUtils.js';
         """
@@ -555,18 +582,19 @@ class Session:
                                  else REEL, game.get("inning") or 1, game.get("half") or "both")
         self.meta = {k: game.get(k) for k in ("seed", "mode", "inning", "half", "whole_game")}
         self.saved_path = Path(game["path"])
-        viewer = self.saved_path / "viewer"
-        if _viewer_ready(game, viewer):
-            self.serve(viewer)  # Exactly the page and replay that were saved.
+        self.start_work()
+        if _viewer_ready(game, self.workspace):
+            self.viewer = self.work / "public"
         else:
-            # No saved page: use today's viewer with the saved replay file.
+            # Leave any partial copy for manifest cleanup and build in a fresh session.
+            self.workspace.close()
             self.progress("Opening the saved replay in today's viewer because the saved page is incomplete…")
             self.start_work()
             self.prepare()
             with self.workspace.output("replay.json") as output:
                 check_saved(game, output)
             self.build()
-            self.serve(self.viewer)
+        self.serve(self.viewer)
         self.progress("Opening your browser…")
         self.open()
         return self.url
