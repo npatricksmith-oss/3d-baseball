@@ -24,14 +24,20 @@ impl RunCharges {
     fn replace_on_choice(&mut self, play: ev::PlayRecord<'_>, ruling: Option<scorer::PlayRuling>) {
         let Some(ruling) = ruling.filter(|r| r.outcome == scorer::Outcome::FieldersChoice) else { return };
         let Some(events) = play.events() else { return };
-        for out in events.iter().filter_map(|e| e.body_as_runner_out()) {
-            if let Some(i) = self.0.iter().position(|&(id, _)| id == out.runner()) {
-                let mut next = ruling.batter;
-                for (runner, _) in self.0[i..].iter_mut().rev() {
-                    std::mem::swap(runner, &mut next);
-                }
-                break;
+        // Skip every retired runner, then add the batter just once. Move only
+        // runner IDs so the earliest pitchers remain responsible in order.
+        let outs = events.iter().filter_map(|e| e.body_as_runner_out());
+        let mut kept = 0;
+        for i in 0..self.0.len() {
+            let runner = self.0[i].0;
+            if !outs.clone().any(|out| out.runner() == runner) {
+                self.0[kept].0 = runner;
+                kept += 1;
             }
+        }
+        if kept < self.0.len() {
+            self.0[kept].0 = ruling.batter;
+            self.0.truncate(kept + 1);
         }
     }
 
