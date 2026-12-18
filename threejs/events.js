@@ -157,10 +157,12 @@ function inferredEvents(play, contact, defenders) {
 }
 
 export function fieldingEvents(play, contact) {
-  // A caught foul stays live (InPlay). An uncaught foul can still have a
-  // pickup marker, and a strike off the batter can have a whole steal race.
+  // Ignore stray pickup or receive markers on dead balls, but keep
+  // an actual steal throw when the game recorded a play on the runner.
   const pitch = play.pitch
-  if (pitch?.hitBatter || pitch?.call === 'HitByPitch' || pitch?.call === 'Foul') return []
+  if (pitch?.call === 'Foul') return []
+  if ((pitch?.hitBatter || pitch?.call === 'HitByPitch') && play.catches?.[0]?.throwAt == null)
+    return []
   const defenders = play.actors.filter((a) => a.fielding)
   const events = play.catches ? recordedEvents(play, defenders) : inferredEvents(play, contact, defenders)
   // A release in an old reel identifies the hand for the entire play.

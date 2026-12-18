@@ -4,7 +4,7 @@ The owner's list of what he has seen and wants, with where each stands. The lett
 
 `[x]` done · `[~]` partly done (the note says what is left) · `[ ]` not started
 
-**Last updated:** 2026-12-16
+**Last updated:** 2026-12-17
 
 # Added 2026-11-16
 
@@ -242,3 +242,8 @@ Game seed 7855, played on the build of 2026-12-08 (`19cb21b8`).
 - [x] The batter does not need to watch the catcher's throw back to the pitcher. *Today he follows it with his eyes; drop that, and let him reset for the next pitch instead.* *Checked from the side in seed 134. The hitter faces the mound again as the catcher rises.*
 - [ ] The first baseman holds a runner on first (on the bag, ready for a pickoff throw from the pitcher). Runners' leads differ: aggressive runners lead off farther, others stay closer. *Related: A8 leads and pickoffs in TASKS.md (leads are in; the pickoff is not).*
 - [ ] Clubs keep broad scouting reports on other clubs' players, and players use them in a game: the first baseman knows which runners might steal (and holds them closer), runners know which outfielders have strong or weak arms when deciding to tag up or take an extra base, and so on. *Reports are broad and imperfect, not the true ratings (league-spec has scouting and fog).*
+
+# Added 2026-12-17
+
+Rules:
+- [ ] The simulation can credit a stolen base or put a runner out stealing on a pitch that hits the batter. The ball is dead under OBR 5.06(c)(1), even when the swing counts as a strike. *To reproduce in the body-hit test, use seed 219, inning 1, pitch index 16 and set `hitBatter` to true. The recorded strikeout and caught stealing end the half with three outs. Only the strikeout should count, leaving two outs and a runner on first. The viewer shows the recorded result until the simulation is fixed.*

@@ -93,12 +93,10 @@ fn pitch_replay(
         p["catches"] = json!([{"id": catcher, "at": at, "caughtInAir": true, "receive": true}]);
     }
     // The pitch caption alone can say "Strikeout" on a two-out play.
-    if !rec.hit_batter
-        && matches!(
-            call,
-            PitchCall::Ball | PitchCall::CalledStrike | PitchCall::SwingingStrike
-        )
-        && !step.viz.released.is_empty()
+    if matches!(
+        call,
+        PitchCall::Ball | PitchCall::CalledStrike | PitchCall::SwingingStrike
+    ) && !step.viz.released.is_empty()
     {
         let result = step.rules_events.iter().find_map(|e| match e {
             Event::RunnerAdvanced {
@@ -126,7 +124,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_body_hit_keeps_the_pitch_call_without_crediting_the_recorded_steal() {
+    fn a_body_hit_preserves_the_recorded_steal_and_pitch_call() {
         for (seed, index, result) in [(206, 10, "Stolen base"), (219, 16, "Caught stealing")] {
             let mut game = Game::new(seed, true);
             for _ in 0..index {
@@ -146,7 +144,7 @@ mod tests {
             let dead = export(&step);
             assert_eq!(dead["catches"], live["catches"]);
             assert_eq!(dead["pitch"]["after"], live["pitch"]["after"]);
-            assert!(!dead["summary"].as_str().unwrap().contains(result));
+            assert_eq!(dead["summary"], live["summary"]);
             assert!(dead["summary"].as_str().unwrap().contains("Strikeout"));
         }
     }

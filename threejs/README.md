@@ -66,7 +66,9 @@ pitch from the menu to start paused there. Run `npm run dev` to return
 to the six-play reel.
 
 On a steal, **Broadcast** cuts from the catcher’s throw to the play at
-the base. Select **Tag** to pause when the glove touches the runner.
+the base. The ball stays in the catcher’s glove until his throwing hand
+takes it, then follows that hand until release. Select **Tag** to pause
+when the glove touches the runner.
 The game records who made the tag, who was tagged and when. The viewer
 animates the glove and ball together between the catch and the tag,
 including on a rundown. Try seed 219, inning 1, pitch 17 (index 16).
@@ -77,10 +79,11 @@ the ball rolls across the line.
 
 The game supplies the bat and ball tracks. The viewer adds a catch cue
 only when an ordinary pitch reaches glove depth. A pitch that hits the
-batter disappears at his depth or the last incoming sample. If he swings,
-the strike counts and the replay skips any recorded steal. The scoreboard
-shows only the pitch result for that play. The next pitch starts from the
-game’s recorded state, which can still include a runner advance or out.
+batter disappears at his depth or the last incoming sample unless the
+game records a throw on a steal. The replay shows that throw and the
+scoreboard uses the game’s result on every pitch. A steal or caught
+stealing on a pitch that hits the batter is a known simulation bug
+tracked in [observations.md](../observations.md).
 Pitches that stop in the dirt short of the catcher stay there.
 To check the export against the game log, run
 `cargo test -p bb_game --example three_replay` from `sim/`.
@@ -183,7 +186,8 @@ actor paths, bat, ball and collision. This client has no Unreal dependencies.
   hand or a release to measure, the viewer assumes a right-handed throw.
 - The ball sometimes moves to the player’s center in one sample. It can be hidden
   inside the body or briefly separate from the moving glove during a
-  transfer. The viewer keeps the recorded positions. When the ball track
+  transfer. Outside catcher exchanges and tags, the viewer keeps the
+  recorded positions. When the ball track
   ends at a catch, the glove stays closed around the last recorded point
   as the fielder finishes sliding.
 - Poses and camera cuts depend on the selected time. They require no

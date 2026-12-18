@@ -3,6 +3,29 @@ import { profile } from './profiles.js'
 import { poseAt } from './tracks.js'
 import { playerPose } from './defense.js'
 
+// Steals have only two ball samples for the exchange, at catch and release.
+// Bring the bare hand to the pocket as the catcher gathers the ball.
+export function exchangeAt(play, events, t) {
+  const catchEvent = events[0]
+  if (!play.pitch || play.pitch.contact != null || catchEvent?.throwAt == null) return null
+  const { actor, at, throwAt } = catchEvent
+  if ((actor.id & 127) !== 2 || t < at || t >= throwAt) return null
+  const pose = playerPose(play, actor, t, at, events)
+  const glove = pose.arms[pose.gloveArm].hand
+  const arm = pose.arms[1 - pose.gloveArm]
+  // The fielding pose gathers at chest height about a quarter second
+  // after the catch. Leave room for the windup on quicker releases.
+  const transfer = at + Math.min(0.25, (throwAt - at) / 2)
+  const span = Math.min(0.1, transfer - at)
+  const weight = 1 - ease(Math.abs(t - transfer), 0, span)
+  if (weight) {
+    const pole = arm.elbow.clone().sub(arm.shoulder.clone().lerp(arm.hand, 0.5))
+    arm.hand.lerp(glove, weight)
+    arm.elbow = joint(arm.shoulder, arm.hand, pole, 0.343 * profile(actor).stature)
+  }
+  return { actor, pose, ball: t < transfer ? glove : arm.hand }
+}
+
 // TagContact supplies the time and runner, but no glove track. Sweep from
 // the recorded catch or carry to the near side of the runner. Work relative
 // to the holder so a fielder chasing a runner keeps moving during the tag.
