@@ -33,7 +33,8 @@ use crate::player::{PlayerId, TeamId};
 use crate::save::{Save, SaveError};
 use crate::schedule::is_farm;
 use crate::season::{GameRecord, League};
-use crate::statbook::{Book, Level, PastSeason, StatBook};
+use crate::statbook::{Book, Level, PastSeason, month_of};
+use bb_stats::game::{game_book, game_book_v1};
 use rusqlite::{Connection, OptionalExtension, params};
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -184,15 +185,20 @@ fn games_stored(conn: &Connection, season: i32) -> Result<[u32; 3], SaveError> {
 
 /// One season's statistics made again from its stored logs, splits and all.
 pub fn rebuild(conn: &Connection, season: i32) -> Result<[Book; 3], SaveError> {
-    let mut book = StatBook::default();
+    rebuild_with(conn, season, game_book)
+}
+
+fn rebuild_with(conn: &Connection, season: i32, score: fn(&[u8]) -> Result<bb_stats::game::GameBook, bb_schema::log::LogError>) -> Result<[Book; 3], SaveError> {
+    let mut books: [Book; 3] = Default::default();
     let mut q = conn.prepare("SELECT r.game_id, r.day, r.home, r.away, r.playoff, l.log FROM game_result r JOIN game_log l ON l.season = r.season AND l.game_id = r.game_id WHERE r.season = ?1 ORDER BY r.game_id")?;
     let rows = q.query_map(params![season], |r| Ok((GameRecord { weather: None, game_id: r.get(0)?, day: r.get(1)?, home: r.get(2)?, away: r.get(3)?, runs: [0; 2], innings: 0, starters: [0; 2], playoff: r.get(4)?, digest: [0; 32], log_bytes: 0 }, r.get::<_, Vec<u8>>(5)?)))?;
     for row in rows {
         let (g, stored) = row?;
         let log = zstd::decode_all(&stored[..]).map_err(|e| SaveError::Damaged(format!("the log of game {} does not unpack ({e})", g.game_id)))?;
-        book.merge(&g, &log).map_err(|e| SaveError::Damaged(format!("the log of game {}: {e:?}", g.game_id)))?;
+        let game = score(&log).map_err(|e| SaveError::Damaged(format!("the log of game {}: {e:?}", g.game_id)))?;
+        books[Level::of(&g) as usize].add_game(&game, [g.away, g.home], month_of(g.day), &mut Default::default());
     }
-    Ok(book.now)
+    Ok(books)
 }
 
 /// The finished seasons' books: each from the cache where the cache checks, otherwise made
@@ -320,9 +326,10 @@ pub(crate) fn verify(conn: &Connection, schema_version: i32, faults: &mut Vec<St
             Err(SaveError::Damaged(_)) => continue,
             Err(e) => return Err(e),
         };
+        let mut legacy = None;
         for level in Level::ALL {
             let book = &made[level as usize];
-            let want: BTreeMap<(PlayerId, TeamId), Vec<u8>> = book.keys().into_iter().map(|(id, t)| ((id, t), book.row(id, t))).collect();
+            let mut want: BTreeMap<(PlayerId, TeamId), Vec<u8>> = book.keys().into_iter().map(|(id, t)| ((id, t), book.row(id, t))).collect();
             let mut have: BTreeMap<(PlayerId, TeamId), Vec<u8>> = BTreeMap::new();
             let mut env: Option<(u32, Vec<u8>)> = None;
             let mut sum: Option<Vec<u8>> = None;
@@ -353,8 +360,20 @@ pub(crate) fn verify(conn: &Connection, schema_version: i32, faults: &mut Vec<St
                 let old = checksum(V1_CACHE_DOMAIN, season, level as u8, *games, bytes,
                     have.iter().map(|(&(id, team), row)| (id, team, row.as_slice())));
                 if sum.as_deref() == Some(&old[..]) {
-                    needs_migration |= have != want;
-                    continue;
+                    if have == want {
+                        continue;
+                    }
+                    // A checksum only authenticates the bytes against each other.
+                    // Replay the old charge rule once per season to check each row.
+                    if legacy.is_none() {
+                        legacy = Some(rebuild_with(conn, season, game_book_v1)?);
+                    }
+                    let original = &legacy.as_ref().unwrap()[level as usize];
+                    want = original.keys().into_iter().map(|(id, t)| ((id, t), original.row(id, t))).collect();
+                    if have == want {
+                        needs_migration = true;
+                        continue;
+                    }
                 }
             }
             // The rows that differ, by name: changed, missing, or one too many.
@@ -430,25 +449,31 @@ mod tests {
     #[test]
     fn version_one_with_intact_but_rescored_lines_needs_migration() {
         let path = temp("rescore-v1");
-        let bytes = include_bytes!("../tests/fixtures/league-v1.bbl.zst");
+        let bytes = include_bytes!("../tests/fixtures/league-v1-force-third.bbl.zst");
         std::fs::write(&path, zstd::decode_all(&bytes[..]).unwrap()).unwrap();
-        {
-            // Model an old scoring difference with a valid v1 checksum.
-            let conn = Connection::open(&path).unwrap();
-            let mut book = load(&conn, 1, Level::Big, true).unwrap().unwrap();
-            let (&(id, team), line) = book.pit.iter_mut().next().unwrap();
-            line.r += 1;
-            conn.execute("UPDATE cache_stat_line SET line = ?1 WHERE season = 1 AND level = 0 AND player_id = ?2 AND team = ?3",
-                params![book.row(id, team), id, team]).unwrap();
-            let (games, env, rows) = stored_rows(&conn, 1, Level::Big).unwrap().unwrap();
-            let old = checksum(V1_CACHE_DOMAIN, 1, 0, games, &env, rows.iter().map(|(p, t, r)| (*p, *t, r.as_slice())));
-            conn.execute("UPDATE cache_stat_sum SET sum = ?1 WHERE season = 1 AND level = 0", params![old]).unwrap();
-        }
         let (reader, _) = Save::open_read_only(&path).unwrap();
         assert!(matches!(reader.verify(), Err(SaveError::NeedsMigration { found: 1 })));
         drop(reader);
         let (writer, _) = Save::open(&path).unwrap();
         assert!(writer.verify().unwrap().faults.is_empty());
+    }
+
+    #[test]
+    fn version_one_recomputed_checksum_cannot_hide_an_empty_pitcher_row() {
+        let path = temp("empty-pitcher-v1");
+        let bytes = include_bytes!("../tests/fixtures/league-v1-force-third.bbl.zst");
+        std::fs::write(&path, zstd::decode_all(&bytes[..]).unwrap()).unwrap();
+        {
+            let conn = Connection::open(&path).unwrap();
+            assert_eq!(conn.execute("UPDATE cache_stat_line SET line = ?1 WHERE season = 1 AND level = 0 AND player_id = 612",
+                params![Book::default().row(612, 0)]).unwrap(), 1);
+            let (games, env, rows) = stored_rows(&conn, 1, Level::Big).unwrap().unwrap();
+            let old = checksum(V1_CACHE_DOMAIN, 1, 0, games, &env, rows.iter().map(|(p, t, r)| (*p, *t, r.as_slice())));
+            conn.execute("UPDATE cache_stat_sum SET sum = ?1 WHERE season = 1 AND level = 0", params![old]).unwrap();
+        }
+        let (reader, _) = Save::open_read_only(&path).unwrap();
+        let faults = reader.verify().unwrap().faults;
+        assert!(faults.iter().any(|f| f.contains("player 612")), "{faults:?}");
     }
 
     /// The statistics through the save (spec §6, §10): a league played from a file, closed

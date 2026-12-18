@@ -378,6 +378,16 @@ impl Reader {
 
 /// Read a log with an explicitly chosen scorer threshold.
 pub fn game_book_with_options(bytes: &[u8], options: ScorerOptions) -> Result<GameBook, LogError> {
+    read_book(bytes, options, true)
+}
+
+/// Only for verifying version 1 caches. That scorer kept the original
+/// pitcher for each surviving runner on a fielder's choice.
+pub fn game_book_v1(bytes: &[u8]) -> Result<GameBook, LogError> {
+    read_book(bytes, ScorerOptions::default(), false)
+}
+
+fn read_book(bytes: &[u8], options: ScorerOptions, transfer_charges: bool) -> Result<GameBook, LogError> {
     let v = log::read(bytes)?;
     let mut r = Reader {
         book: GameBook { weather: crate::GameWeather::read(v.header), game_id: v.header.game_id(), ..Default::default() },
@@ -507,7 +517,7 @@ pub fn game_book_with_options(bytes: &[u8], options: ScorerOptions) -> Result<Ga
         let mut caught = 0u32;
         let mut runs_on_play = 0u32;
         let ruling = scorer::score_play_with_options(*play, before.1, options);
-        r.charged.apply_outs(*play, ruling);
+        r.charged.apply_outs(*play, if transfer_charges { ruling } else { None });
         let mut half_closed = false;
 
         for e in events.iter() {
