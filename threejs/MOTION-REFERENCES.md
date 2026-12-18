@@ -49,3 +49,44 @@ recordings.
 The times above describe the reference clips. In the viewer, pitch release
 is always **0.000 s**. No clip timestamp is used to retime a simulated pitch,
 collision, throw, bat sample or player track.
+
+## Pitching delivery
+
+### MLB The Show 26 · Yankees at Giants
+
+[Gameplay on YouTube](https://www.youtube.com/watch?v=Zpz08Lab-7A), watched
+at 20 frames a second from the center-field broadcast camera. Nothing from
+the recording is bundled.
+
+| Elapsed | What was visible | How it informed the motion |
+| --- | --- | --- |
+| [6:13.5–6:15.1](https://www.youtube.com/watch?v=Zpz08Lab-7A&t=373s) | A right-hander starts upright with his hands at the belt. His front knee comes up to belt height with the shin hanging straight under it, and he holds there for a moment. The knee drops as his hips drift toward the plate. The throwing hand swings down and back in one long arc while the glove arm reaches out at the plate at shoulder height. At foot strike the stride is long, the front knee is bent and the throwing elbow is level with the shoulders with the forearm up. He releases with the trunk tilted forward and to the glove side, folds over the front leg with the back foot coming up behind him, then steps through square. About 0.7 s passes from the top of the lift to release and about 0.13 s from foot strike to release. | Balance point, hip drift before the stride, arm path, the elbow height at foot strike, trunk tilt at release, the size of the back-leg kick and the overall tempo. |
+
+### How the delivery is built
+
+[delivery.js](./delivery.js) moves the legs, hips and trunk on keys of their
+own, in the order a pitcher's body moves: lift and balance, hips drifting
+toward the plate before the knee comes down, the hips opening before the
+front foot lands, the chest staying closed until after it, then the front
+leg firming up as the trunk tilts over it. The front foot lands 0.14 s before
+release, inside the range measured for professional pitchers.
+
+The arms are driven by shoulder and elbow angles, not by hand positions: how
+far the upper arm is raised from the side, how far it swings in front of or
+behind the shoulders, how far the forearm is laid back and how much the
+elbow is bent. Their values at foot strike (arm raised about 90°, elbow bent
+about 90°, forearm up), at full lay-back (about 170°) and at release (elbow
+nearly straight) follow published biomechanics of professional pitchers,
+for example Fleisig and others, *Kinematic and kinetic comparison of
+baseball pitching among various levels of development* (Journal of
+Biomechanics, 1999). Every joint stays in a range a real arm reaches.
+
+The ball leaves from the release point Rust recorded. That point is the
+pitcher's aim from the start of the motion: the stride and trunk carry the
+throwing shoulder toward it, the shoulder blade reaches forward through
+release, and the hand makes up the last few centimetres. The ball is drawn in
+the throwing hand from the hand break to release.
+
+With runners on, the stretch uses a quicker, lower leg lift. The full windup
+faces the plate, rocks back, turns the pivot foot along the rubber and has
+the highest kick. The set falls between the two.

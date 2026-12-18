@@ -114,9 +114,12 @@ includes the exact contact frame, with 80 samples per replay second.
 ![Half-speed comparison of a rocker windup, a high set and a quicker stretch](./pitchers.webp)
 
 From left to right, compare **31** (rocker), **13** (high set) and **9**
-(shorter stretch with a runner on). Watch when the hands split, how far
-the lead knee rises, and how the rear foot comes up as the chest folds
-over the plant leg. The three views share the same release clock and
+(quicker, lower lift with a runner on). Watch the knee come up to the
+belt and hold, the hips drift toward the plate before the stride, the
+throwing elbow reach shoulder height with the forearm up as the front foot
+lands, and the trunk tilt over the front leg at release. The ball rides in
+the throwing hand from the split. How the delivery is built is in
+[MOTION-REFERENCES.md](./MOTION-REFERENCES.md#pitching-delivery). The three views share the same release clock and
 play at ½×. The release side comes from the first ball position.
 
 ## Catches, throws and relays

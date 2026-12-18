@@ -20,7 +20,12 @@ for (const play of plays) {
       start.arms[side].hand.distanceTo(new Vector3(...play.ball[0][1])) < 1e-6,
     )
     assert.deepEqual(start.legs[1 - side].ankle, finish.legs[1 - side].ankle)
-    assert.ok(finish.legs[side].ankle.z > 0.8)
+    // The back foot comes up behind him as he folds over the front leg,
+    // then swings through to land beside the front foot.
+    const kick = Math.max(...[0.1, 0.15, 0.2, 0.25].map((t) => pose(pitcher, t).legs[side].ankle.z))
+    assert.ok(kick > 0.35 && kick < 0.7)
+    assert.ok(finish.legs[side].ankle.z > 0.2)
+    assert.ok(pose(pitcher, 0.6).legs[side].ankle.z < 0.12)
     assert.deepEqual(pose(pitcher, 0), start)
   })
   test(
