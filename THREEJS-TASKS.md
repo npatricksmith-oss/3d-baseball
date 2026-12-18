@@ -134,6 +134,7 @@ See [how to watch](threejs/README.md) and [how to launch and save](docs/threejs-
 
 ## Managing a game and the league
 
+- [ ] **New (owner, 2026-12-18).** A new in-game league menu built for Three.js. From inside the game, open the league screens below (Hub, standings, schedule, My club, lineups, stats) and come back to the game without leaving the browser view. *Owner, 2026-12-18.*
 - [ ] **B1.** Open, create, save, copy and resume a league. Pick or change My club with confirmation. Show the Hub, standings, divisions, schedule, alerts and completed boxes. Let me watch today's game or advance by day, week or season. *TASKS.md B1, B9 and M7, [league-spec.md](docs/league-spec.md) §11, [league screens](docs/media/league-screens/README.md).*
 - [ ] **B2.** Set lineups against lefties and righties, starters, rotation, alignment, bench and bullpen roles. Manage the active roster, farm and call-ups. *TASKS.md B2 and M6, PLAN.md §10.1, league-tasks.md B4.*
 - [ ] **B4.** Browse sortable batting, pitching, fielding, club and advanced tables, leaders and player cards. Include seasons, career, splits, game logs, streaks, retired ages and export. Add sprint speed, arm strength and pitch movement as supplied. *TASKS.md B4, [stats-engine-spec.md](docs/stats-engine-spec.md) §§7 and 11.*
