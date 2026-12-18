@@ -1,6 +1,5 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { execFileSync } from 'node:child_process'
 import { readFileSync } from 'node:fs'
 import { Group, Line3, Matrix3, Matrix4, Quaternion, Vector3 as V } from 'three'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
@@ -12,7 +11,7 @@ import { across, course, fitToBase, forward } from './motion.js'
 import { profile } from './profiles.js'
 import { review } from './review.js'
 import { playerRig } from './rig.js'
-import { setupStart, swingPose, swingTiming } from './swing.js'
+import { swingPose, swingTiming } from './swing.js'
 
 const { scene } = await new GLTFLoader().parseAsync(
   Uint8Array.from(readFileSync('public/models/athlete.glb')).buffer,
@@ -303,58 +302,6 @@ test('planted cleats do not slide across all running batters, baserunners and fi
     }
   }
 })
-
-for (const seed of [1, 16, 23]) {
-  test(`ankles and forefeet stay apart on every running frame in game ${seed}`, () => {
-    // Keep the seed 1 reel used by other tests intact.
-    const game = JSON.parse(execFileSync('cargo', [
-      'run', '--quiet', '--locked', '--release', '--manifest-path', '../sim/Cargo.toml',
-      '-p', 'bb_game', '--example', 'three_replay', '--', '--stdout', String(seed), '--whole-game',
-    ], { maxBuffer: 64 * 1024 * 1024 }))
-    const { base } = game.park
-    let torresTouchedFirst = false
-    for (const play of game.plays) {
-      const runners = play.actors.filter((a) => !a.fielding && a.track.length > 1)
-      if (!runners.length) continue
-      const { batting, timing, events, ballEnd, fieldEnd } = review(play)
-      const contact = timing?.contact ?? events[0]?.at ?? Math.min(ballEnd, play.ball.at(-1)[0])
-      for (const actor of runners) {
-        const batter = actor.id === play.batter
-        const mirror = batter ? Math.sign(actor.track[0][1][0]) || 1 : 1
-        const world = new Group()
-        // The distant rig uses the same bones without dressing the close-up model.
-        const move = playerRig(world, { scene, maps: {} }, actor, mirror, undefined, true)
-        const bones = ['foot_l', 'foot_r', 'ball_l', 'ball_r'].map((name) => world.getObjectByName(name))
-        const positions = bones.map(() => new V())
-        for (let frame = Math.round(setupStart * 60); frame <= Math.ceil(play.duration * 60); frame++) {
-          const t = Math.min(frame / 60, play.duration)
-          const pose = batter
-            ? swingPose(play, actor, t, batting, base)
-            : playerPose(play, actor, Math.min(t, fieldEnd), contact, events, base)
-          for (const leg of pose.legs) fitToBase(leg, base)
-          move(pose, t)
-          bones.forEach((bone, i) => bone.getWorldPosition(positions[i]))
-          const [left, right, leftToe, rightToe] = positions
-          const ankles = left.distanceTo(right)
-          const forefeet = leftToe.distanceTo(rightToe)
-          // The shuffle back to a lead and the gather out of the box are
-          // narrower than open running, where the cleats need a full shoe width.
-          const running = play.pitch.fair && (!batter || t >= batting.finish + 0.31)
-          assert.ok(
-            ankles >= (running ? 0.14 : 0.1) && forefeet >= (running ? 0.14 : 0.08),
-            `play ${play.index} actor ${actor.id} at ${t}s: ankles ${ankles}m, forefeet ${forefeet}m`,
-          )
-          if (seed === 23 && play.index === 254 && batter) {
-            const d = base / Math.SQRT2
-            if (Math.hypot(left.x - d, left.y - d) < 0.15 && Math.abs(left.z - 0.182) < 1e-6)
-              torresTouchedFirst = true
-          }
-        }
-      }
-    }
-    if (seed === 23) assert.ok(torresTouchedFirst, 'Torres must plant his inside foot on first')
-  })
-}
 
 test('rounding bases banks into the turn and touches every rounded bag with the inside (left) foot', () => {
   const play = plays.find((p) => p.index === 38)

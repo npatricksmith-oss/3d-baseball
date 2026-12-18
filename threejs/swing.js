@@ -328,7 +328,8 @@ function pose(play, actor, t, timing, base, last, planning = false) {
     if (step.initial) {
       const lift = Math.sin(Math.PI * step.travel)
       ankle.lerp(step.ankle, step.travel)
-      ankle.z += 0.163 * lift
+      // Clear the first print as the lead shoe comes across out of the box.
+      ankle.z += (lead ? 0.3 : 0.25) * lift
       toe = angleMix(toe, step.toe, step.travel)
       heel = heel * (1 - step.travel) + lift * 0.69
     } else {
@@ -336,7 +337,9 @@ function pose(play, actor, t, timing, base, last, planning = false) {
       toe = step.toe
       heel = step.heel
     }
-    legs.push(legTarget(hip, ankle, toe, heel, hips, 0.44 * stature, side * 0.086))
+    const leg = legTarget(hip, ankle, toe, heel, hips, 0.44 * stature, side * 0.086)
+    leg.runner = true
+    legs.push(leg)
 
     const shoulder = neck.clone().addScaledVector(across(chest), side * 0.201 * build)
     shoulder.z -= side * 0.015 * balance

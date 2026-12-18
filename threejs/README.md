@@ -140,9 +140,10 @@ Use **Batter** on play 38 to see the hitter round first and brake at
 second. **Lead runner** shows the longer trip home. On play 33, the
 hitter runs through first, slows and walks back. When rounding a base,
 the runner adjusts nearby steps to plant the inside cleat on the bag.
-After the next stride, he eases back into his original rhythm so his
-feet stay apart on later turns.
-The recorded route stays fixed even when it stops short of a bag.
+That adjustment ends before the next turn. Each landing leaves room
+for the other shoe, and the swinging foot passes outside the hip on a
+reversal. When the route grazes a raised bag, the runner clears its edge
+with the whole sole. The recorded route stays fixed.
 
 Walkers roll from heel to toe. Sprinters load the front studs and lift
 the trailing heel as the opposite arm comes through. The knee bends under
@@ -275,9 +276,14 @@ actor paths, bat, ball and collision. This client has no Unreal dependencies.
 - The arm and leg solvers use two linked segments with elbow and knee
   guides. The 60 Hz test in `joints.test.js` checks lower-body joint ranges
   and frame-to-frame changes for every player in every play of the loaded
-  reel. In `running.test.js`, a 60 Hz sweep checks ankle and forefoot
-  spacing for every moving batter and runner in full games 1, 16 and 23.
-  Try seed 23, play 254 to see Torres touch first and pivot at 7 seconds.
+  reel. In `runner-clearance.test.js`, a 60 Hz sweep checks every moving
+  batter and runner from setup through the last frame in full games 1–9,
+  16, 23 and 35. It measures ankle and forefoot spacing and checks cleat
+  vertices against the rounded tops of all three bags. From the first
+  approach to a raised bag, it also checks the cleat meshes at 120 Hz
+  to catch a toe clipping the opposite heel between frames. Try Scott turning
+  back to first (35 / 171), Morgan trotting over third (3 / 232) and Torres
+  touching first and pivoting on his double (23 / 254).
   Other tests check the skinned hands, elbows, shoulders, grips,
   pitch sequence and contact points at selected times. Full per-frame
   coverage of the upper body is unfinished. In particular, the top arm
@@ -293,3 +299,24 @@ actor paths, bat, ball and collision. This client has no Unreal dependencies.
   narrow window size. On 38, switch from **Batter** to **Fielder** after
   the turn at first. Scrub back to the turn and return to **Batter**
   to see the planted cleat on the bag.
+
+### Compare runner clearance with main
+
+From `threejs/`, after `npm ci`, run the sweep against both versions using
+the same games. The reference directory sits under `node_modules` so it
+can use the installed copy of Three.js without changing your checkout.
+
+```sh
+git fetch origin main:refs/remotes/origin/main
+baseline=$(mktemp -d ./node_modules/runner-main.XXXXXX)
+git archive origin/main:threejs | tar -x -C "$baseline"
+RUNNER_BASELINE="$baseline" node --test runner-clearance.test.js
+```
+
+The comparison checks each runner on each play separately. It reports the
+smallest ankle and forefoot distances for all frames and for open running
+after the batter's first steps, plus the greatest vertical penetration
+into a bag. All distances are in metres. The comparison allows one
+micrometre for floating-point error. The regular `npm test` sweep also
+requires 14 cm of separation and no bag penetration without a reference
+directory.

@@ -672,6 +672,7 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
   }
 
   const legs = [legPose(-1, feet[0]), legPose(1, feet[1])]
+  if (!actor.fielding) for (const leg of legs) leg.runner = true
   function armPose(side) {
     const glove = side !== throwingSide
     const shoulder = shoulderAt(side)

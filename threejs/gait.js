@@ -3,6 +3,7 @@
 import {
   across,
   bagDistance,
+  bagOffset,
   clamp,
   course,
   ease,
@@ -16,6 +17,7 @@ import { soleHeight, studShift } from './legs.js'
 import { poseAt } from './tracks.js'
 
 const schedules = new WeakMap()
+const prints = new WeakMap()
 
 // More time over the support leg at walking speed. Smoothly shorten
 // the step on the way into a jog, or a quick change of direction.
@@ -32,7 +34,7 @@ function speedAt(track, t) {
 // Spread the time correction over several strides without moving the root.
 function timeBagSteps(track, steps, base, mirror, rightFirst) {
   const d = base / Math.SQRT2
-  let locked = 1
+  const turns = []
   for (const [x, y] of [
     [d, d],
     [0, 2 * d],
@@ -67,30 +69,31 @@ function timeBagSteps(track, steps, base, mirror, rightFirst) {
         const insideSide = Math.sign(turnDelta) * mirror
         wantParity = Number(rightFirst ? insideSide < 0 : insideSide > 0)
       }
-      let k = -1
-      let bestDist = Infinity
-      for (let j = 0; j < steps.length; j++) {
-        if (wantParity !== null && j % 2 !== wantParity) continue
-        const dist = Math.abs(plant - steps[j])
-        if (dist < bestDist) {
-          bestDist = dist
-          k = j
-        }
-      }
+      // First anchor the nearest beat, independently of which foot lands.
+      // A later turn or near miss must inherit this same clock.
+      const k = steps.reduce(
+        (best, t, j) => (Math.abs(plant - t) < Math.abs(plant - steps[best]) ? j : best),
+        0,
+      )
       if (k < 5) continue
       const shift = plant - steps[k]
-      const rounding = wantParity !== null
-      const startEase = Math.max(locked, k - (rounding ? 10 : 7))
-      // Choosing the inside foot can shift the plant by a full beat. Keep
-      // that timing until the same foot lands again, then ease back to the
-      // track's cadence so a later pivot keeps its quick steps.
-      for (let j = startEase + 1; j < steps.length; j++) {
-        const recovery = rounding ? ease(j, k + 2, k + 10) : 0
-        if (recovery === 1) break
-        steps[j] += shift * ease(j, startEase, k) * (1 - recovery)
-      }
-      locked = k
+      for (let j = Math.max(2, k - 6); j < steps.length; j++)
+        steps[j] += shift * ease(j, Math.max(1, k - 7), k)
+      if (wantParity !== null && k % 2 !== wantParity) turns.push(k)
       break
+    }
+  }
+
+  // Only change sides when necessary. Bring the next inside step forward
+  // one beat at the bag, then rejoin the anchored schedule before the
+  // next turn. Interpolate between adjacent beats to keep their tempo.
+  if (!turns.length) return
+  const anchored = steps.slice()
+  for (const k of turns) {
+    const start = Math.max(1, k - 9)
+    for (let j = start + 1; j < Math.min(steps.length, k + 8); j++) {
+      const weight = ease(j, start, k + 1) * (1 - ease(j, k + 2, k + 8))
+      steps[j] = Math.min(steps[j], lerp(anchored[j], anchored[j - 1], weight))
     }
   }
 }
@@ -300,7 +303,7 @@ export function gait(
     const ankle = point(
       center(mid),
       facing,
-      side * lerp(width, 0.111, line) + curveShift,
+      side * (lerp(width, 0.111, line) + (base ? 0.015 * clearOfBag : 0)) + curveShift,
       side * 0.063 * (1 - ease(settling, 1.1, 2.64)) * (1 - pivot) * (1 - line),
       0.092,
     )
@@ -342,7 +345,55 @@ export function gait(
     const roll = actor.fielding ? 0.311 + 0.027 * driveFactor : 0.338 * driveFactor + 0.311 * slow
     const push = weight * roll * ease(velocity(at + hold), 0.22, 1.26)
     ankle.addScaledVector(forward(facing), -0.026 * weight * fast)
+    // A rounded route can graze a bag without entering the timing
+    // window. Bring the print onto the top if the runner is over it.
+    if (base && speed > 1.8 && bagDistance(center(mid), base) < 0.23) {
+      const offset = bagOffset(ankle, base)
+      const extent = (Math.abs(offset.x) + Math.abs(offset.y)) / Math.SQRT2
+      if (extent > 0.21) ankle.addScaledVector(offset, 0.21 / extent - 1)
+    }
     return { ankle, toe, hold, lead, speed, strike, push, fast, edge }
+  }
+
+  function spacedPrint(j, side) {
+    if (!base) return footprint(j, side)
+    if (!prints.has(steps)) prints.set(steps, [])
+    const cached = prints.get(steps)
+    if (!cached[j]) cached[j] = planPrint(j, side)
+    const print = cached[j]
+    return { ...print, ankle: print.ankle.clone() }
+  }
+
+  function planPrint(j, side) {
+    const print = footprint(j, side)
+    // A checking step can land beside a shoe still pointing up the old
+    // line. Reserve space for both forefeet as well as the ankles. Move
+    // the print once, not the planted shoe as the other foot swings past.
+    let offset = 0
+    const out = across(print.toe).multiplyScalar(side)
+    for (const k of [j - 1, j + 1]) {
+      if (steps[k] == null) continue
+      const other = footprint(k, -side)
+      const gap = print.ankle.clone().sub(other.ankle)
+      const ankles = gap.length()
+      const ahead = forward(print.toe)
+      const next = forward(other.toe)
+      // A short stride can put the leading heel over the trailing toe
+      // even with a full shoe length between the two ankles.
+      const heelToToe = gap.clone()
+        .addScaledVector(ahead, j > k ? -0.07 : 0.15)
+        .addScaledVector(next, j > k ? -0.15 : 0.07)
+      offset = Math.max(offset, (0.2 - heelToToe.length()) * 0.6)
+      const toes = gap.addScaledVector(ahead, 0.13).addScaledVector(next, -0.13)
+      const distance = Math.min(ankles, toes.length())
+      // On a pivot the two outward directions diverge. Leave extra
+      // room for the inturned toe as the trailing heel lifts.
+      const pivot = ease(Math.abs(print.toe - other.toe), 0.25, 0.8)
+      const extra = 0.045 * pivot * (1 - ease(distance, 0.32, 0.54))
+      offset = Math.max(offset, (0.34 - distance) * 0.6 + extra)
+    }
+    print.ankle.addScaledVector(out, offset)
+    return print
   }
 
   function foot(side) {
@@ -350,8 +401,8 @@ export function gait(
     const i = index - (index % 2 === Number(lead) ? 0 : 1)
     const initial = t < steps[Number(lead)]
     const next = steps[initial ? Number(lead) : i + 2]
-    const from = initial ? null : footprint(i, side)
-    const to = footprint(initial ? Number(lead) : i + 2, side)
+    const from = initial ? null : spacedPrint(i, side)
+    const to = spacedPrint(initial ? Number(lead) : i + 2, side)
     // When dropping back, push off the other toe before the hips
     // turn too far over the supporting leg.
     const off = initial
@@ -462,6 +513,20 @@ export function gait(
       ankle.addScaledVector(forward(toe), studShift(shift))
       ankle.z += soleHeight(shift) - 0.092
       tilt += shift
+    }
+    if (base) {
+      // On a reversal the chord to the next print can cut straight
+      // through the support leg. Swing outside the hip while passing,
+      // and ease to zero correction at both ends of the step.
+      const wide = across(heading)
+      const lateral = side * ankle.clone().sub(root).dot(wide)
+      const toeIn = Math.max(0, -side * forward(toe).dot(wide))
+      const room = Math.max(0, 0.195 + 0.13 * toeIn - lateral)
+      // Settle early beside the bag on a through stride. On a reversal
+      // finish swinging past the other shoe before lowering the foot.
+      const edge = to.edge * (1 - ease(Math.abs(to.toe - from.toe), 1.25, Math.PI / 2))
+      const passing = ease(lift, 0, 0.56) * ease(step, 0, 0.35) * (1 - edge * ease(u, 0.55, 0.86))
+      ankle.addScaledVector(wide, side * room * passing)
     }
     ankle.z = Math.max(ankle.z, soleHeight(tilt))
     return { ankle, toe, heel: tilt }

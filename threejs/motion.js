@@ -1,4 +1,4 @@
-import { solveLeg } from './legs.js'
+import { soleHeight, solveLeg } from './legs.js'
 import { across, ease, forward, lerp, turn } from './axes.js'
 export { across, angle, clamp, ease, forward, lerp, turn } from './axes.js'
 
@@ -114,11 +114,42 @@ export function bagDistance({ x, y }, base) {
   return Math.min(Math.hypot(Math.abs(x) - d, y - d), Math.hypot(x, y - 2 * d))
 }
 
+// Offset from the nearest raised bag in either batter's local space.
+export function bagOffset(position, base) {
+  const d = base / Math.SQRT2
+  const { x, y } = position
+  return y > 1.5 * d
+    ? position.clone().set(x, y - 2 * d, 0)
+    : position.clone().set(x - Math.sign(x) * d, y - d, 0)
+}
+
+function runnerRise({ print, toe, pitch }, base) {
+  if (print.z > 0.37 || bagDistance(print, base) > 0.65) return 0
+  // Project the whole sole onto the two bag axes. A toe or a row of
+  // studs can catch the edge even when the centre of the shoe misses.
+  const ahead = forward(toe)
+  const center = bagOffset(print, base)
+  const { x, y } = center.addScaledVector(ahead, 0.05 * Math.cos(pitch) - 0.09 * Math.sin(pitch))
+  const u = Math.abs(ahead.x + ahead.y) / Math.SQRT2
+  const v = Math.abs(ahead.x - ahead.y) / Math.SQRT2
+  const edge = Math.max(
+    Math.abs(x + y) / Math.SQRT2 - Math.hypot(0.153 * u, 0.075 * v),
+    Math.abs(x - y) / Math.SQRT2 - Math.hypot(0.153 * v, 0.075 * u),
+  )
+  const clearance = print.z - soleHeight(pitch)
+  return 0.09 * (1 - ease(edge, 0.23, 0.27)) * (1 - ease(clearance, 0, 0.14))
+}
+
 // The recorded roots are on the playing plane. A cleat landing on one
 // of the three raised, 45-degree bags needs another 9 cm of clearance.
 // The two corner bases are symmetric, including in reflected batter space.
 export function fitToBase(leg, base) {
   const { hip, ankle, knee, toe } = leg
+  if (leg.runner) {
+    const rise = runnerRise(leg, base)
+    if (rise) solveLeg(leg, rise)
+    return
+  }
   const print = leg.print ?? ankle
   if (print.z >= 0.23) return
   const { x, y } = print.clone().addScaledVector(forward(toe), 0.048)
