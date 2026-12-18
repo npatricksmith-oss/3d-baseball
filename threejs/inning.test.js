@@ -1,7 +1,4 @@
-import { execFileSync } from 'node:child_process'
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
-import { tmpdir } from 'node:os'
-import { join, resolve } from 'node:path'
+import { inning } from './inning-fixture.js'
 import { framing, shotAt } from './camera.js'
 import { review } from './review.js'
 import { ballAt, poseAt } from './tracks.js'
@@ -47,19 +44,6 @@ test('batter jumps land on first pitches in either direction, including across h
   assert.equal(destination(plays, 2, 'previous'), 1)
   assert.equal(destination(plays, 2, 'next'), 3)
 })
-
-function inning(seed, number = 1) {
-  const cwd = mkdtempSync(join(tmpdir(), 'three-inning-'))
-  try {
-    execFileSync('cargo', [
-      'run', '--quiet', '--locked', '--release', '--manifest-path', resolve('../sim/Cargo.toml'),
-      '-p', 'bb_game', '--example', 'three_replay', '--', String(seed), '--inning', String(number),
-    ], { cwd })
-    return JSON.parse(readFileSync(join(cwd, 'public/replay.json'))).plays
-  } finally {
-    rmSync(cwd, { recursive: true, force: true })
-  }
-}
 
 test('seed 23 shows misses, takes and a hit batter without a false contact or catch', () => {
   const plays = inning(23)

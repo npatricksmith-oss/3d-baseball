@@ -83,6 +83,10 @@ The slider and moment buttons pause within the current pitch. Pick any
 pitch from the menu to start paused there. Run `npm run dev` to return
 to the six-play reel.
 
+On an ordinary pitch the catcher stays in his crouch and reaches for
+the ball with his mitt. Try the first pitch of seed 23, inning 1, in
+**Catcher** view to see him take a low swinging strike.
+
 On a steal, **Broadcast** and **Game view** cut from the catcher’s throw
 to the play at the base. The ball stays in the catcher’s glove until his
 throwing hand takes it, then follows that hand until release. Select

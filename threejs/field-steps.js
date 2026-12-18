@@ -191,7 +191,7 @@ function plan(event, pose, base) {
 }
 
 export function pickupSteps(event, t, sample, split, base) {
-  if (!event || split || event.reachOnly || t < event.at - 1.48) return
+  if (!event || split || event.receive || event.reachOnly || t < event.at - 1.48) return
   const pickup =
     (event.terminal ||
       event.bag ||

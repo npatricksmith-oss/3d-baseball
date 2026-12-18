@@ -3,6 +3,8 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { Group, Matrix3, Matrix4, Quaternion, Vector3 as V } from 'three'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
+import { inning } from './inning-fixture.js'
+import { fieldingAt } from './tags.js'
 import { review } from './review.js'
 import { profile } from './profiles.js'
 import { playerPose } from './defense.js'
@@ -64,6 +66,46 @@ function checkLeg(frame, s, stature, check) {
   check('thigh length' + s, upper.length() / stature, 0.4, 0.516)
   check('shin length' + s, shin.length() / stature, 0.4, 0.516)
 }
+
+// Use the final possession pose, including the glove correction applied
+// after playerPose, and measure the same bone origins the viewer draws.
+function defenderAt(play, { events, timing }, event) {
+  const contact = timing?.contact ?? events[0].at
+  const { actor } = event
+  const world = new Group()
+  const { mirror, gloveArm } = playerPose(play, actor, event.at, contact, events, park.base)
+  const move = playerRig(world, { scene, maps: {} }, actor, mirror, gloveArm)
+  const { bones } = world.getObjectByName('Face').skeleton
+  return (t) => {
+    const held = fieldingAt(play, events, t, contact, park.base)
+    const pose = held?.pose ?? playerPose(play, actor, t, contact, events, park.base)
+    for (const leg of pose.legs) fitToBase(leg, park.base)
+    move(pose, t)
+    world.updateMatrixWorld()
+    const bone = (name) => new V().setFromMatrixPosition(bones.find((b) => b.name === name).matrixWorld)
+    return { bone, ball: held?.ball, pose }
+  }
+}
+
+test('seed 23 inning 1 pitch 1 keeps the catcher in his crouch on a low strike', () => {
+  const play = inning(23)[0]
+  const info = review(play)
+  const [event] = info.events
+  assert.ok(play.catches[0].receive && event.height < 0.25)
+  const frame = defenderAt(play, info, event)
+  const { stature } = profile(event.actor)
+  for (let i = -24; i <= Math.ceil((play.duration - event.at) * hz); i++) {
+    const t = Math.min(event.at + i / hz, play.duration)
+    const { bone, ball } = frame(t)
+    if (i === 0) assert.ok(ball.distanceTo(event.point) < 0.001)
+    assert.ok(bone('pelvis').z > 0.3 * stature, 'hips at ' + t)
+    for (const side of ['_l', '_r']) {
+      const knee = bone('calf' + side)
+      assert.ok(knee.z < bone('neck_01').z)
+      assert.ok(knee.distanceTo(bone('thigh' + side)) >= 0.4 * stature)
+    }
+  }
+})
 
 for (const play of plays) {
   test('joint ranges and continuity at 60 Hz for every player on play ' + play.index, () => {
