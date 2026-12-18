@@ -51,7 +51,8 @@ while the lens occupies his position. Just after contact, a higher camera
 follows the flight, tilts up for high pop-ups, narrows on the catch
 and opens up for the throw.
 A soft white glint makes the distant ball easier to see. The game camera
-cuts to foul territory for the final throw to a bag. Try play 9 to see
+cuts to foul territory for the final throw to a bag and follows the
+receiver if he carries the ball away. Try play 9 to see
 the runner and receiver together. **Broadcast** remains the default, with
 the close views for studying individual movements.
 

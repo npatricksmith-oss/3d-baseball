@@ -159,6 +159,18 @@ test('seed 1 inning 3 play 92 keeps Murphy’s high pop-up in Game view', () => 
   checkGameView(play)
 })
 
+test('seed 23 inning 2 play 54 follows the receiver away from second in Game view', () => {
+  const play = inning(23, 2).find((p) => p.index === 54)
+  const { timing, events } = review(play)
+  const receiver = events.at(-1)
+  assert.equal(receiver.base, 2)
+  const shot = (t) => shotAt('game', t, timing, events).mode
+  assert.equal(shot(receiver.at), 'base')
+  checkGameView(play)
+  assert.equal(shot(play.duration), 'chase')
+  assert.equal(shot(receiver.at), 'base')
+})
+
 test('the runner lens stays on the same player through turns and falls back to the batter', () => {
   const camera = new PerspectiveCamera(34, 1, 0.1, 500)
   camera.up.set(0, 0, 1)

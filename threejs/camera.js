@@ -39,8 +39,12 @@ export function shotAt(view, t, timing, events) {
     const last = events.at(-1)
     if (last?.bag && events.length > 1) {
       const from = events.at(-2).throwAt
-      if (from != null && t >= Math.max(from + 0.14, last.at - 0.46))
-        return { mode: 'base', index: events.length - 1 }
+      if (from != null && t >= Math.max(from + 0.14, last.at - 0.46)) {
+        // Hold for the play at the bag, then follow a departing carrier.
+        // Use his feet so reaching for a wide throw cannot trigger a cut.
+        if (t <= last.at || poseAt(last.actor.track, t).position.distanceTo(last.bag) <= 2)
+          return { mode: 'base', index: events.length - 1 }
+      }
     }
     return { mode: 'chase' }
   }
