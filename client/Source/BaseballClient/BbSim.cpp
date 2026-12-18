@@ -58,7 +58,9 @@ bool FBbSim::Start(const FString& LibraryPath, uint64 Seed, BbLeague* League, co
 	}
 	auto Sym = [this](const TCHAR* Name) { return FPlatformProcess::GetDllExport(Handle, Name); };
 	FnCreate = reinterpret_cast<decltype(FnCreate)>(Sym(TEXT("bb_game_create")));
-	FnAdvance = reinterpret_cast<decltype(FnAdvance)>(Sym(TEXT("bb_game_advance")));
+	FnAdvance = reinterpret_cast<decltype(FnAdvance)>(Sym(TEXT("bb_game_advance_action")));
+	// Older cores without throw overs only expose the pitch stream.
+	if (!FnAdvance) FnAdvance = reinterpret_cast<decltype(FnAdvance)>(Sym(TEXT("bb_game_advance")));
 	FnBlobFree = reinterpret_cast<decltype(FnBlobFree)>(Sym(TEXT("bb_blob_free")));
 	FnGameFree = reinterpret_cast<decltype(FnGameFree)>(Sym(TEXT("bb_game_free")));
 	FnInfo = reinterpret_cast<decltype(FnInfo)>(Sym(TEXT("bb_timeline_info")));
@@ -67,6 +69,7 @@ bool FBbSim::Start(const FString& LibraryPath, uint64 Seed, BbLeague* League, co
 	FnPlayer = reinterpret_cast<decltype(FnPlayer)>(Sym(TEXT("bb_game_player")));
 	// Optional: an older library without the box score still plays the game.
 	FnBoxScore = reinterpret_cast<decltype(FnBoxScore)>(Sym(TEXT("bb_game_box_score")));
+	FnBoxBeforePitch = reinterpret_cast<decltype(FnBoxBeforePitch)>(Sym(TEXT("bb_game_box_before_pitch")));
 	FnPark = reinterpret_cast<decltype(FnPark)>(Sym(TEXT("bb_game_park")));
 	if (!FnPark || !FnPlayer || !FnCreate || !FnAdvance || !FnBlobFree || !FnGameFree || !FnInfo || !FnSample)
 	{
@@ -165,15 +168,12 @@ FBbPlay FBbSim::Next()
 {
 	FBbPlay Play;
 	FScopeLock Lock(&GameLock);
-	if (Game && FnAdvance(Game, &Play.Blob, &Play.Len) == 1)
+	if (Game && PitchStream.Next(Game, FnAdvance, FnBlobFree, Play, [this](FBbPlay& P) { return ReadInfo(P); }))
 	{
-		Play.bValid = ReadInfo(Play);
-		if (Play.bValid)
-		{
-			Play.Roster = ReadRoster();
-			// The last out already points to the next half. The batter still identifies this pitch.
-			if (FnPitchCount) Play.PitchesAfter = FnPitchCount(Game, 1 - (Play.Info.batter >> 8));
-		}
+		Play.bValid = true;
+		Play.Roster = ReadRoster();
+		// The last out already points to the next half. The batter still identifies this pitch.
+		if (FnPitchCount) Play.PitchesAfter = FnPitchCount(Game, 1 - (Play.Info.batter >> 8));
 	}
 	return Play;
 }
@@ -302,14 +302,15 @@ void FBbSim::UseRecorded(const TArray<BbPlayer>& Roster, const BbPark* RecordedP
 	}
 }
 
-bool FBbSim::BoxScore(uint32 ThroughPlays, BbBoxScore& Out) const
+bool FBbSim::BoxScore(uint32 ThroughPlays, BbBoxScore& Out, bool bBeforePitch) const
 {
 	if (!Game || !FnBoxScore)
 	{
 		return false;
 	}
 	FScopeLock Lock(&GameLock);
-	return FnBoxScore(Game, ThroughPlays, &Out) == 1;
+	const auto Read = bBeforePitch && FnBoxBeforePitch ? FnBoxBeforePitch : FnBoxScore;
+	return Read(Game, ThroughPlays, &Out) == 1;
 }
 
 bool FBbSim::Sample(const FBbPlay& Play, float T, BbFrame& Out) const

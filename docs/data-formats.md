@@ -548,7 +548,7 @@ Pacing belongs to presentation. Manager pacing modes will use the stop condition
 
 ### 6.4 C ABI shape (informative)
 
-The spectator ABI in [bb_ffi.h](../sim/crates/bb_ffi/include/bb_ffi.h) creates a seeded game with `bb_game_create`, returns one FlatBuffers pitch timeline per `bb_game_advance`, exposes its summary and frame samples via `bb_timeline_info` and `bb_timeline_sample`, and frees it via `bb_blob_free`. Unreal calls advance on its thread pool (`client/Source/BaseballClient/BbDirector.cpp`).
+The spectator ABI in [bb_ffi.h](../sim/crates/bb_ffi/include/bb_ffi.h) creates a seeded game with `bb_game_create`, returns one FlatBuffers pitch timeline per `bb_game_advance`, exposes its summary and frame samples via `bb_timeline_info` and `bb_timeline_sample`, and frees it via `bb_blob_free`. Unreal's worker uses `bb_game_advance_action` to read each intervening throw over (2) before the pitch (1). It saves the last action's board with the pitch for playback, history and saves. With 187 pitches thrown, for example, `bb_game_box_score(g, 187, out)` ends at pitch index 186. `bb_game_box_before_pitch(g, 187, out)` also includes any pickoffs before pitch 187. Both exclude pitch 187.
 
 The manager and save API design extends the spectator ABI:
 

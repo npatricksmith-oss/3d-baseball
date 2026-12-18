@@ -904,22 +904,15 @@ void ABbDirector::BeginPlayback(FBbPlay&& Play)
 	bRush = false;
 	bReplay = false;
 	const BbPlayInfo BoardBefore = Before;
-	// The board as this play starts: as the last one left it (top of the first, before the
-	// first pitch). The board stays on the outgoing half inning until here.
+	// A throw over may have changed the count, runners or half between pitches.
+	Before = Play.Before;
 	if (Current.bValid)
 	{
-		Before = Current.Info;
 		// A substitution on this pitch changes the occupant of the slot now at bat.
 		// Keep the comparison with the pitch so replay sees the same introduction.
 		const BbPlayer* Previous = Current.Player(Play.Info.batter);
 		const BbPlayer* Batter = Play.Player(Play.Info.batter);
 		Play.bNewBatter = Previous && Batter && Previous->player_id != Batter->player_id;
-	}
-	else
-	{
-		FMemory::Memzero(Before);
-		Before.inning = 1;
-		Before.top = 1;
 	}
 	// The last play's throws: was each one's clip drawn?
 	for (const FThrowNote& N : Throws)
@@ -1113,7 +1106,7 @@ namespace
 		What.bHasBases = true;
 		What.Bases = Before.bases & 7;
 		BbBoxScore Box{};
-		if (Sim.BoxScore(Info.play_index, Box))
+		if (Sim.BoxScore(Info.play_index, Box, true))
 		{
 			What.BoardBefore = BoardOf(Box);
 		}
@@ -1194,9 +1187,6 @@ int32 ABbDirector::RunBaseMapCheck(uint64 Seed)
 	const double HomeToFirstM = FMath::Sqrt((double)Ground.bases[0][0] * Ground.bases[0][0] + (double)Ground.bases[0][1] * Ground.bases[0][1]);
 	const double ScalePerM = FMath::Sqrt(2.0) / HomeToFirstM; // |(1, 1)| picture units per metre
 
-	int32 PrevOuts = 0;
-	uint8 PrevInning = 1, PrevTop = 1, PrevBases = 0;
-	bool bPrevEndedHalf = false;
 	for (int32 I = 0; I < 400; ++I)
 	{
 		FBbPlay Play = Game.Next();
@@ -1205,10 +1195,8 @@ int32 ABbDirector::RunBaseMapCheck(uint64 Seed)
 			break;
 		}
 		const BbPlayInfo& Info = Play.Info;
-		// The board before the pitch: what the last play left, nothing in a new half inning.
-		const bool bFresh = I == 0 || bPrevEndedHalf;
-		const uint8 OnBefore = bFresh ? 0 : PrevBases;
-		const int32 OutsBefore = bFresh ? 0 : PrevOuts;
+		const uint8 OnBefore = Play.Before.bases & 7;
+		const int32 OutsBefore = Play.Before.outs;
 		++Plays;
 		uint8 Last = 0xFF;
 		int32 LitChanges = 0;
@@ -1362,11 +1350,6 @@ int32 ABbDirector::RunBaseMapCheck(uint64 Seed)
 			++WithRunners;
 			MovedLit += LitChanges > 1 ? 1 : 0;
 		}
-		bPrevEndedHalf = Info.inning != PrevInning || Info.top != PrevTop;
-		PrevInning = Info.inning;
-		PrevTop = Info.top;
-		PrevBases = Info.bases & 7;
-		PrevOuts = Info.outs;
 		Game.Release(Play);
 	}
 	UE_LOG(LogBb, Display, TEXT("BB_BASE_MAP_CHECK %s plays=%d with_runners=%d lit_set_changed_in=%d dot_samples=%d cases=%d failures=%d"), Failures == 0 ? TEXT("PASS") : TEXT("FAILED"), Plays, WithRunners, MovedLit, DotSamples, Cases, Failures);
@@ -1455,11 +1438,8 @@ int32 ABbDirector::RunSavedPlayCheck(uint64 Seed, bool bFileOnly, const FString&
 		Fail(TEXT("could not start the game sim"));
 		return Finish();
 	}
-	BbPlayInfo BeforeInfo{};
-	BeforeInfo.inning = 1;
-	BeforeInfo.top = 1;
 	FBbPlay Chosen;
-	BbPlayInfo ChosenBefore = BeforeInfo;
+	BbPlayInfo ChosenBefore{};
 	for (int32 I = 0; I < 60; ++I)
 	{
 		FBbPlay Next = Game.Next();
@@ -1467,14 +1447,13 @@ int32 ABbDirector::RunSavedPlayCheck(uint64 Seed, bool bFileOnly, const FString&
 		{
 			break;
 		}
-		const bool bPick = I >= 3 && Next.Info.exit_velocity_mps > 0.f && BeforeInfo.bases != 0;
+		const bool bPick = I >= 3 && Next.Info.exit_velocity_mps > 0.f && Next.Before.bases != 0;
 		if (bPick || I == 59)
 		{
-			ChosenBefore = BeforeInfo;
+			ChosenBefore = Next.Before;
 			Chosen = Next;
 			break;
 		}
-		BeforeInfo = Next.Info;
 		Game.Release(Next);
 	}
 	if (!Expect(Chosen.bValid, TEXT("no play to save")))
@@ -6860,7 +6839,7 @@ void ABbDirector::Tick(float DeltaSeconds)
 					}
 					break;
 				}
-				Before = Current.Info;
+				Before = First.Before;
 				Sim->Release(Current);
 				Current = MoveTemp(First);
 				First = Sim->Next();
@@ -8403,9 +8382,11 @@ void ABbDirector::Tick(float DeltaSeconds)
 				// The board in the outfield shows the same, with the line score read from the
 				// sim's log once a pitch.
 				const uint32 Through = In.play_index + (bKnown ? 1u : 0u);
-				if (!bSavedPlay && Sim && BoardThrough != Through)
+				// The same pitch count can bracket a pickoff.
+				if (!bSavedPlay && Sim && (BoardThrough != Through || bBoardBeforePitch != !bKnown))
 				{
-					bBoardValid = Sim->BoxScore(Through, BoardBox);
+					bBoardBeforePitch = !bKnown;
+					bBoardValid = Sim->BoxScore(Through, BoardBox, bBoardBeforePitch);
 					BoardThrough = Through;
 					// The between-innings card shows this line score too (hud.md step 4).
 					Hud->LineBox = BoardBox;
@@ -8744,13 +8725,14 @@ void ABbDirector::Tick(float DeltaSeconds)
 	}
 }
 
-void ABbDirector::RefreshBox(uint32 Through)
+void ABbDirector::RefreshBox(uint32 Through, bool bBeforePitch)
 {
-	if (!Sim || (bBoxValid && BoxThrough == Through))
+	if (!Sim || (bBoxValid && BoxThrough == Through && bBoxBeforePitch == bBeforePitch))
 	{
 		return;
 	}
-	bBoxValid = Sim->BoxScore(Through, Box);
+	bBoxValid = Sim->BoxScore(Through, Box, bBeforePitch);
+	bBoxBeforePitch = bBeforePitch;
 	BoxThrough = Through;
 	if (!bBoxValid)
 	{
@@ -8827,7 +8809,8 @@ void ABbDirector::UpdateBoxScreen(float DeltaSeconds, bool bTabHeld)
 	{
 		// The pitches that have played out on screen; the worker is a pitch ahead and the
 		// box must not be.
-		RefreshBox(Current.Info.play_index + (PlayTime >= Current.Info.duration_s ? 1u : 0u));
+		const bool bBeforeResult = PlayTime < Current.Info.duration_s;
+		RefreshBox(Current.Info.play_index + (bBeforeResult ? 0u : 1u), bBeforeResult);
 	}
 	Hud->BoxAlpha = bBoxValid ? BoxPeek : 0.f;
 	Hud->BoxDim = 0.62f;

@@ -188,6 +188,8 @@ typedef struct {
   BbPitchLine pitchers[2][BB_BOX_MAX_PITCHERS];
 } BbBoxScore;
 int32_t bb_game_box_score(const BbGame *g, uint32_t through_plays, BbBoxScore *out);
+/* As above, including intervening pickoffs up to delivery of pitch index. */
+int32_t bb_game_box_before_pitch(const BbGame *g, uint32_t index, BbBoxScore *out);
 /* The park as the physics has it (bb_physics::ground::Field), for a client to draw. Read-only.
  * The boundary of the playing field is a closed loop of n_wall straight pieces, clockwise seen
  * from above (the field is on the right of each piece): from the left-field pole along the

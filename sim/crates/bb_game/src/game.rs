@@ -856,8 +856,19 @@ impl Game {
     /// finished log; the game's own log and digest chain are untouched. The footer's score is
     /// the score now, which is only the score at `plays` when that is all of them.
     pub fn log_through(&self, plays: u32) -> Vec<u8> {
+        self.pitch_snapshot(plays, false)
+    }
+
+    /// Include throws over before this delivery, but never the pitch itself.
+    pub fn log_before_pitch(&self, pitch: u32) -> Vec<u8> {
+        self.pitch_snapshot(pitch, true)
+    }
+
+    fn pitch_snapshot(&self, plays: u32, before_delivery: bool) -> Vec<u8> {
         let s = self.st.score();
-        let throws = self.res.pickoffs.iter().filter(|p| p.before_pitch < plays).count();
+        let throws = self.res.pickoffs.iter()
+            .filter(|p| p.before_pitch < plays || (before_delivery && p.before_pitch == plays))
+            .count();
         self.writer.snapshot(plays as usize + throws, s[0].min(255) as u8, s[1].min(255) as u8)
     }
 

@@ -804,11 +804,24 @@ fn sat16(x: u32) -> u16 {
 /// `g` must come from [`bb_game_create`]; `out` must be a valid pointer.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn bb_game_box_score(g: *const BbGame, through_plays: u32, out: *mut BbBoxScore) -> i32 {
+    unsafe { read_box(g, through_plays, out, Game::log_through) }
+}
+
+/// Like bb_game_box_score, including throws over immediately before pitch `index`.
+///
+/// # Safety
+/// Same handle and output requirements as [`bb_game_box_score`].
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn bb_game_box_before_pitch(g: *const BbGame, index: u32, out: *mut BbBoxScore) -> i32 {
+    unsafe { read_box(g, index, out, Game::log_before_pitch) }
+}
+
+unsafe fn read_box(g: *const BbGame, index: u32, out: *mut BbBoxScore, snapshot: fn(&Game, u32) -> Vec<u8>) -> i32 {
     if g.is_null() || out.is_null() {
         return -1;
     }
     let Some(game) = unsafe { &*g }.game.as_ref() else { return -1 };
-    let Ok(b) = bb_stats::box_score(&game.log_through(through_plays)) else { return 0 };
+    let Ok(b) = bb_stats::box_score(&snapshot(game, index)) else { return 0 };
     let mut box_: BbBoxScore = unsafe { std::mem::zeroed() };
     box_.is_final = b.final_score.is_some() as u8;
     let longest = b.linescore[0].len().max(b.linescore[1].len());
@@ -1020,6 +1033,23 @@ mod tests {
     /// How far beyond a wall a fielder can reach over it (the receiving reach, `live.rs`), m.
     const RECEIVE_REACH_M: f64 = 1.5;
     use super::*;
+
+    #[test]
+    fn before_delivery_includes_the_pickoff_but_no_future_pitch() {
+        let g = bb_game_create(98);
+        let (mut blob, mut len) = (std::ptr::null_mut(), 0);
+        for _ in 0..=187 {
+            assert_eq!(unsafe { bb_game_advance(g, &mut blob, &mut len) }, 1);
+            unsafe { bb_blob_free(blob, len) };
+        }
+        let mut prior: BbBoxScore = unsafe { std::mem::zeroed() };
+        let mut before: BbBoxScore = unsafe { std::mem::zeroed() };
+        assert_eq!(unsafe { bb_game_box_score(g, 187, &mut prior) }, 1);
+        assert_eq!(unsafe { bb_game_box_before_pitch(g, 187, &mut before) }, 1);
+        assert_eq!(before.teams[1].totals.lob, prior.teams[1].totals.lob + 1);
+        assert_eq!(before.pitchers.iter().flatten().map(|p| p.pitches as u32).sum::<u32>(), 187);
+        unsafe { bb_game_free(g) };
+    }
 
     #[test]
     fn action_stream_exposes_a_throw_over_without_a_pitch() {
