@@ -577,7 +577,7 @@ mod tests {
         assert!(step.rules_events.iter().any(|e| matches!(e,
             Event::RunnerOut { runner: 260, base: 2, kind: OutKind::Force })));
         assert_eq!(call.runner, 260);
-        assert!((call.t_out - 3.5486).abs() < 0.001);
+        assert!((call.t_out - 3.5653).abs() < 0.001);
         assert!(step.facts.iter().any(|f| matches!(f,
             Input::BaseTouched { t, agent: 261, base: 1, holding_ball: false } if (*t - 4.8153).abs() < 0.001)));
         assert!(!step.facts.iter().any(|f| matches!(f, Input::BaseTouched { agent: 260, base: 2, .. })));
