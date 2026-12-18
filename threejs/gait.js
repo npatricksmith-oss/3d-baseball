@@ -315,20 +315,25 @@ export function gait(
         point(center(mid), facing, side * 0.27, side * 0.095, 0.092),
         cover.brace(mid) * (1 - ease(settling, 0.8, 3.3)),
       )
-    // Keep the two starts, checks, shuffles and stops flat. At a walk
-    // the weight rolls from the rear studs onto the toe before lift.
+    // Keep the first two starts, checks, shuffles and stops flat. From step 2
+    // onward engage forefoot push-off during acceleration, and roll heel-to-toe at a walk.
     const weight = ease(at - first, 0.22, 0.585) * (1 - lead) * (1 - pivot)
     // Land on the forward studs at speed. A base touch has its own
     // fixed print, timed to the crossing even when the runner cuts hard.
     const raised = bagDistance(ankle, base)
     const distance = base ? Math.min(raised, Math.hypot(ankle.x, ankle.y)) : Infinity
     const fast = ease(distance, 0.49, 0.819) * ease(speed, 2.34, 6.41)
+    const accelPush =
+      ease(distance, 0.49, 0.819) *
+      ease(Math.max(0, accelAt), 0.35, 0.85) *
+      ease(speed, 2.0, 4.2)
     const edge =
       ease(raised, 0.203, 0.388) * (1 - ease(raised, 0.526, 0.748)) * ease(speed, 0.86, 2.63)
     const strike = weight * (0.214 * fast - 0.194 * slow * ease(speed, 0.18, 1.15))
-    // Keep a push-off as the fielder accelerates through jogging
+    // Keep a push-off as the runner or fielder accelerates through jogging
     // speed. On the bases leave the checking step flat to brake.
-    const roll = actor.fielding ? 0.311 + 0.027 * fast : 0.338 * fast + 0.311 * slow
+    const driveFactor = Math.max(fast, accelPush)
+    const roll = actor.fielding ? 0.311 + 0.027 * driveFactor : 0.338 * driveFactor + 0.311 * slow
     const push = weight * roll * ease(velocity(at + hold), 0.22, 1.26)
     ankle.addScaledVector(forward(facing), -0.026 * weight * fast)
     return { ankle, toe, hold, lead, speed, strike, push, fast, edge }
@@ -491,8 +496,10 @@ export function gait(
 // the inside hip stays outside the thigh on a tight corner.
 export function runningArm(shoulder, heading, side, run, style) {
   const { speed, pace, drive, swing, wristBeat, shuffle, bank } = run
+  const braking = Math.max(0, -drive) * ease(speed, 1.5, 4.0) * (1 - shuffle)
   const effort =
     (1 - shuffle) *
+    (1 - 0.32 * braking) *
     Math.min(1, 0.24 * pace + 0.76 * ease(speed, 1.15, 7.4) + 0.17 * Math.max(0, drive) * pace)
   const reach = side * swing * (effort + 0.123 * run.walk)
   const front = Math.max(0, side * wristBeat) * effort
@@ -501,6 +508,7 @@ export function runningArm(shoulder, heading, side, run, style) {
   const flare =
     (style.number % 3) * 0.008 +
     0.042 * check +
+    0.055 * braking +
     0.135 * Math.abs(tilt) +
     0.006 * run.walk +
     0.086 * Math.max(0, style.build - 1) +
@@ -523,11 +531,12 @@ export function runningArm(shoulder, heading, side, run, style) {
   const along = forward(heading)
   const wide = across(heading)
   const segment = (from, angle, out) => {
-    const radius = Math.sqrt(length * length - out * out)
+    const safeOut = clamp(out, -0.82 * length, 0.82 * length)
+    const radius = Math.sqrt(length * length - safeOut * safeOut)
     return from
       .clone()
       .addScaledVector(along, radius * Math.sin(angle))
-      .addScaledVector(wide, out)
+      .addScaledVector(wide, safeOut)
       .setZ(from.z - radius * Math.cos(angle))
   }
   const elbow = segment(shoulder, upper, side * (0.073 + flare + 0.018 * shuffle) - tilt * 0.61)

@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
-import { Group, Matrix3, Matrix4, Quaternion, Vector3 as V } from 'three'
+import { Group, Line3, Matrix3, Matrix4, Quaternion, Vector3 as V } from 'three'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { solveArm, shoulderCap } from './arms.js'
 import { playerPose } from './defense.js'
@@ -344,6 +344,17 @@ test('rounding bases banks into the turn and touches every rounded bag with the 
       const spine = p.neck.clone().sub(p.pelvis)
       const bankDeg = -Math.atan2(spine.dot(across(r.heading)), spine.z) * deg
       assert.ok(bankDeg > minBank, `runner ${name} inward bank ${bankDeg.toFixed(1)} deg`)
+    }
+    // Inside arm keeps clear of the thigh through both banked turns and never produces NaN.
+    for (let t = 3.5; t < 9.5; t += 1 / 60) {
+      const p = playerPose(play, runner, t, timing.contact, events, park.base)
+      for (let j = 0; j < 2; j++) {
+        assert.ok(p.arms[j].hand.toArray().every(Number.isFinite))
+        assert.ok(p.arms[j].elbow.toArray().every(Number.isFinite))
+        const { hip, knee } = p.legs[j]
+        const closest = new Line3(hip, knee).closestPointToPoint(p.arms[j].hand, true, new V())
+        assert.ok(p.arms[j].hand.distanceTo(closest) > 0.16)
+      }
     }
   }
 })
