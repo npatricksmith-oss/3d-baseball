@@ -3,7 +3,7 @@
 use bb_schema::ev;
 
 /// Version of the scoring rules applied to logged evidence.
-pub const SCORER_VERSION: u16 = 3;
+pub const SCORER_VERSION: u16 = 4;
 
 /// Configurable rules-spec §10.1 threshold for an unsuccessful choice, seconds.
 pub const DEFAULT_CHOICE_MARGIN_S: f64 = 0.15;
@@ -81,6 +81,11 @@ pub fn score_play_with_options(play: ev::PlayRecord<'_>, outs_before: u32, optio
     // The batter's touch of first, or the throws and carries on a preceding runner while he was
     // still short of it.
     let first_touch = evidence.filter(|e| e.has_first_touch()).map(|e| e.first_touch_s());
+    // Before touch times were logged, only an explicit safe advance establishes
+    // the reach. The cause of an award or a reach on error is judged separately.
+    let legacy_reach = evidence.is_none() && events.iter().filter_map(|e| e.body_as_runner_advanced())
+        .any(|a| a.runner() == batter && a.from_base() == 0 && a.to_base() > 0
+            && !matches!(a.cause(), ev::AdvanceCause::Award | ev::AdvanceCause::Error));
     // Zero means unknown or a routine return. A destination alone cannot identify a
     // play on another runner (the batter can be trying for second himself).
     let preceding_target = |runner: u16| {
@@ -159,11 +164,7 @@ pub fn score_play_with_options(play: ev::PlayRecord<'_>, outs_before: u32, optio
                 // first ends the play without a reach. A relay out on the batter is no FC.
                 if batter_out.is_some() {
                     Outcome::Out
-                } else if first_touch.is_some() || (evidence.is_none()
-                    && events.iter().filter_map(|e| e.body_as_runner_advanced()).any(|a|
-                        a.runner() == batter && a.from_base() == 0 && a.to_base() > 0
-                            && a.cause() != ev::AdvanceCause::Award)) {
-                    // Before touch times were logged, the advance itself records the reach.
+                } else if first_touch.is_some() || legacy_reach {
                     Outcome::FieldersChoice
                 } else if thrown_award && award.is_some_and(|a| a.from_base() == 0 && a.to_base() > 0) {
                     Outcome::ReachedOnThrowAward
@@ -188,7 +189,7 @@ pub fn score_play_with_options(play: ev::PlayRecord<'_>, outs_before: u32, optio
                 if let Some(a) = award.filter(|_| !thrown_award) {
                     // A ground-rule double.
                     Outcome::Hit(a.to_base().clamp(1, 4))
-                } else if recorded_hit.is_none() && !evidence.has_first_touch() && !walk_off && !thrown_award {
+                } else if !evidence.has_first_touch() && !walk_off && !thrown_award {
                     // A third out can end the inning before first (9.02(g)).
                     Outcome::Out
                 } else if first_throw_supplied_arrival && margin.is_none() {
@@ -242,19 +243,13 @@ pub fn score_play_with_options(play: ev::PlayRecord<'_>, outs_before: u32, optio
                             // A runner put out stretching gets the last base he safely passed.
                             let before_out = outs.iter().filter(|o| o.runner() == batter && o.base() > 1).map(|o| o.base() - 1).max().unwrap_or(1);
                             let touched = evidence.touches().and_then(|ts| ts.iter().filter(|t| t.runner() == batter && before_throw(t.t())).map(|t| t.base()).max()).unwrap_or(1);
-                            let value = reached.max(before_out).max(touched).clamp(1, 4);
-                            // Advancement begun only after an attempted play on a preceding
-                            // runner is on that throw, even when he was already safe at first
-                            // (9.06(b)). A goal already chosen at release stands.
-                            let on_throw_cap = evidence.throws().and_then(|ts| ts.iter().filter(|t| t.attempted_out() && preceding_target(t.runner())).map(|t| t.batter_goal().max(1)).min());
-                            // Explicit extra-base advances also cap touches in imported logs.
-                            let extra = events.iter().filter_map(|e| e.body_as_runner_advanced())
-                                .filter(|a| a.runner() == batter && matches!(a.cause(), ev::AdvanceCause::OnThrow | ev::AdvanceCause::Error))
-                                .map(|a| a.from_base().max(1)).min();
-                            Outcome::Hit(on_throw_cap.into_iter().chain(extra).fold(value, u8::min))
+                            Outcome::Hit(reached.max(before_out).max(touched).clamp(1, 4))
                         }
                     }
                 }
+            } else if legacy_reach && pa.result() == ev::PaResult::FieldersChoice {
+                // The old log can record a failed choice without a force or a throw time.
+                if batter_out.is_some() { Outcome::Out } else { Outcome::FieldersChoice }
             } else {
                 recorded_hit.map_or(Outcome::Undetermined, Outcome::Hit)
             }
@@ -274,10 +269,20 @@ pub fn score_play_with_options(play: ev::PlayRecord<'_>, outs_before: u32, optio
         }
         _ => outcome,
     };
-    // 9.06(b) comment: two mandatory limits override the batter's goal at release.
-    // They apply also when an error saved the preceding runner from that putout.
+    // 9.06(b): limit stored and inferred hits alike.
     let outcome = match outcome {
         Outcome::Hit(mut bases) if pa.result() != ev::PaResult::HomeRun => {
+            // A base chosen only after the throw is on the throw. A missing
+            // goal (zero) tells us nothing about a recorded extra-base hit.
+            let goals = evidence.and_then(|e| e.throws()).into_iter().flat_map(|ts| ts.iter())
+                .filter(|t| t.attempted_out() && preceding_target(t.runner()) && t.batter_goal() > 0)
+                .map(|t| t.batter_goal());
+            // Explicit advances also apply to logs without throw evidence.
+            let extra = events.iter().filter_map(|e| e.body_as_runner_advanced())
+                .filter(|a| a.runner() == batter && matches!(a.cause(), ev::AdvanceCause::OnThrow | ev::AdvanceCause::Error))
+                .map(|a| a.from_base().max(1));
+            bases = goals.chain(extra).fold(bases, u8::min);
+            // The two mandatory limits also apply if an error saved the runner.
             let putouts = outs.iter().map(|o| (o.runner(), o.base()));
             let saved = events.iter().filter_map(|e| e.body_as_runner_advanced())
                 .filter(|a| a.cause() == ev::AdvanceCause::Error).map(|a| (a.runner(), a.to_base()));

@@ -463,6 +463,8 @@ fn a_batter_safe_at_first_who_takes_second_on_a_throw_at_another_runner_has_a_si
     p.touches.push((B, 2, 7.0));
     p.body.push(Body::Adv(B, 0, 2, Cause::Hit));
     assert_eq!(p.judge(0).outcome, Outcome::Hit(1));
+    p.result = ev::PaResult::Double;
+    assert_eq!(p.judge(0).outcome, Outcome::Hit(1));
 }
 
 // ... but a double he was already running out when the throw left stands: his goal at release
@@ -472,6 +474,8 @@ fn a_double_already_in_progress_when_the_throw_left_is_still_a_double() {
     let mut p = Play::bip().on(&[(R1, 1)]).handled(0x189, 95.0).touch(4.0).margin(-1.0).goal(2)
         .throw(3, 5.0, true, R1);
     p.touches.push((B, 2, 6.6));
+    assert_eq!(p.judge(0).outcome, Outcome::Hit(2));
+    p.result = ev::PaResult::Double;
     assert_eq!(p.judge(0).outcome, Outcome::Hit(2));
 }
 
@@ -649,6 +653,8 @@ fn extra_bases_on_a_throw_or_error_are_not_part_of_the_hit() {
             .adv(B, 0, 1, Cause::Hit).adv(B, 1, 2, cause);
         p.touches.push((B, 2, 7.0));
         assert_eq!(p.judge(0).outcome, Outcome::Hit(1));
+        p.result = ev::PaResult::Double;
+        assert_eq!(p.judge(0).outcome, Outcome::Hit(1));
     }
 }
 
@@ -677,6 +683,46 @@ fn a_recorded_safe_advance_preserves_a_pre_evidence_choice() {
     let safe = p.adv(B, 0, 1, Cause::FieldersChoice);
     assert_eq!(safe.judge(0).outcome, Outcome::FieldersChoice);
     assert_eq!(safe.out(B, 2, Kind::Tag).judge(0).outcome, Outcome::Out);
+}
+
+#[test]
+fn an_old_log_keeps_a_recorded_choice_when_the_play_at_third_failed() {
+    let mut p = Play::bip().adv(R2, 2, 3, Cause::FieldersChoice)
+        .adv(B, 0, 1, Cause::FieldersChoice);
+    p.runners.clear();
+    for has_table in [false, true] {
+        p.evidence = has_table;
+        p.result = ev::PaResult::Unknown;
+        assert_eq!(p.judge(0).outcome, Outcome::Undetermined);
+        p.result = ev::PaResult::FieldersChoice;
+        assert_eq!(p.judge(0).outcome, Outcome::FieldersChoice);
+        assert_eq!(p.clone().out(B, 2, Kind::Tag).judge(0).outcome, Outcome::Out);
+    }
+}
+
+#[test]
+fn a_third_out_before_first_denies_even_a_recorded_hit_or_choice() {
+    let mut p = Play::bip().on(&[(R2, 2)]).handled(0x185, 25.0).out(R2, 3, Kind::Tag);
+    for result in [ev::PaResult::Unknown, ev::PaResult::Single, ev::PaResult::FieldersChoice] {
+        p.result = result;
+        assert_eq!(p.judge(2).outcome, Outcome::Out);
+        assert_eq!(p.clone().touch(4.0).judge(2).outcome, Outcome::FieldersChoice);
+    }
+}
+
+// OBR 9.06 comment, example (1). Even a recorded double is only a single
+// when the batter took second on the right fielder's throw to third.
+#[test]
+fn a_stored_double_is_limited_by_the_throw_to_third() {
+    let mut p = Play::bip().on(&[(R1, 1)]).handled(0x189, 80.0).touch(4.0)
+        .throw(3, 5.0, true, R1).goal(1).adv(R1, 1, 3, Cause::Hit)
+        .adv(B, 0, 1, Cause::Hit).adv(B, 1, 2, Cause::OnThrow);
+    p.touches.push((B, 2, 7.0));
+    assert_eq!(p.judge(0).outcome, Outcome::Hit(1));
+    p.result = ev::PaResult::Double;
+    assert_eq!(p.judge(0).outcome, Outcome::Hit(1));
+    p.evidence = false;
+    assert_eq!(p.judge(0).outcome, Outcome::Hit(1));
 }
 
 #[test]
