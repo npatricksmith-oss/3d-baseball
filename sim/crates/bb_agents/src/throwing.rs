@@ -85,6 +85,16 @@ pub const BRAKE_MPS2: f64 = 4.75;
 /// the tag) of the values tried (2.0, 2.6, 3.2 m/s); it was 2 m/s (0.42 s), the old flat
 /// rule's no-charge point.
 pub const PLANT_OVERLAP_S: f64 = 3.2 / BRAKE_MPS2;
+/// Throwing across the body (observations "Fielding and throwing" B): a target on the glove
+/// side of the way he faces taking the ball asks the arm to cross the body. Direction σ grows by
+/// this share at a throw straight to the glove side (90° off his facing), in proportion to the
+/// angle between straight ahead and that side, and by nothing for ahead or the arm side [E,
+/// unsourced; "slight" by the owner]: 8% of the σ (1.2° becomes 1.3°), against the 100% that
+/// full hurry adds. Applied at any release time (it is where the body points, not hurry).
+pub const ACROSS_SIGMA: f64 = 0.08;
+/// Fraction of his arm's speed lost in the same throw [E, unsourced]: 1.5% (0.5 m/s of 37), a
+/// fifth of the 8% a fully off-balance release loses ([`OFF_SPEED_LOSS`]).
+pub const ACROSS_SPEED_LOSS: f64 = 0.015;
 /// Footwork to get up and balanced after taking the ball on the ground from a dive, s [E].
 pub const DIVE_FOOTWORK_S: f64 = 0.3;
 /// Momentum toward the target (agent-models §5.5): the speed of a thrower's body toward his
@@ -151,6 +161,24 @@ pub fn turn_extra_s(facing: Vec3, to_target: Vec3, throws: Hand) -> f64 {
     let cos = ((gx * to_target.x + gy * to_target.y) / tl).clamp(-1.0, 1.0);
     let quarter = core::f64::consts::FRAC_PI_2;
     TURN_S * (m::acos(cos) - quarter) / quarter
+}
+
+/// How far across his body a throw along `to_target` is, 0 to 1, for a thrower of hand `throws`
+/// who took the ball facing `facing` (both horizontal): 0 for a target straight ahead, behind
+/// or on his throwing-arm side, 1 straight to his glove side, linear in the angle between (the
+/// same quarter-turn scale as [`turn_extra_s`], which gives that side its time credit for a
+/// body already side-on; this is the accuracy cost of the arm crossing). A left-hander is the
+/// mirror image. It is about where the body points; the running part is [`off_line_mps`].
+pub fn across_body(facing: Vec3, to_target: Vec3, throws: Hand) -> f64 {
+    across_body_from_turn(turn_extra_s(facing, to_target, throws))
+}
+
+/// [`across_body`] from the turn alone ([`turn_extra_s`]): that is `TURN_S` times the angle off
+/// the glove side in quarter turns, less one, so a negative turn is a target on the glove side
+/// and `-turn / TURN_S` is its share (0 straight ahead, 1 at the glove side). `SetUp::routine`
+/// takes this, as it takes the turn, so no caller needs to change.
+pub fn across_body_from_turn(turn_s: f64) -> f64 {
+    (-turn_s / TURN_S).clamp(0.0, 1.0)
 }
 
 /// The plant owed before a set throw along `to_target` by a fielder who took the ball moving
@@ -287,6 +315,8 @@ pub struct SetUp {
     /// [`Self::off_weight`]). Infinite (the default) counts any footwork owed in full, as for a
     /// dive or where the motion is not known.
     pub drift_mps: f64,
+    /// How far across his body the throw goes, 0 to 1 ([`across_body`]).
+    pub across: f64,
 }
 
 impl SetUp {
@@ -302,7 +332,7 @@ impl SetUp {
     pub fn routine(base_s: f64, quick_s: f64, turn_s: f64, footwork_s: f64) -> Self {
         let normal = (base_s + turn_s).max(0.0);
         let quick = (quick_s.min(base_s) + turn_s).max(0.0);
-        Self { earliest_s: RUSH_MIN_FRAC * quick, set_s: normal + footwork_s, off_balance: footwork_s > 0.0, drift_mps: f64::INFINITY }
+        Self { earliest_s: RUSH_MIN_FRAC * quick, set_s: normal + footwork_s, off_balance: footwork_s > 0.0, drift_mps: f64::INFINITY, across: across_body_from_turn(turn_s) }
     }
 
     /// The same set-up for a man who took the ball moving `off_line` m/s off the line to his
@@ -328,7 +358,7 @@ impl SetUp {
     /// `base_s + turn + footwork` (and the slide's delay, nothing yet), at full arm.
     pub fn pivot(base_s: f64, turn_s: f64, footwork_s: f64) -> Self {
         let t = (base_s + turn_s).max(0.0) + footwork_s + PIVOT_SLIDE_DELAY_S;
-        Self { earliest_s: t, set_s: t, off_balance: footwork_s > 0.0, drift_mps: f64::INFINITY }
+        Self { earliest_s: t, set_s: t, off_balance: footwork_s > 0.0, drift_mps: f64::INFINITY, across: 0.0 }
     }
 
     /// A relay man's throw on (agent-models §5.5, the relay man's exchange): like the pivot,
@@ -336,7 +366,7 @@ impl SetUp {
     /// and set are both `base_s + footwork` (the turn is inside `relay_s`), at full arm.
     pub fn relay(base_s: f64, footwork_s: f64) -> Self {
         let t = base_s.max(0.0) + footwork_s;
-        Self { earliest_s: t, set_s: t, off_balance: footwork_s > 0.0, drift_mps: f64::INFINITY }
+        Self { earliest_s: t, set_s: t, off_balance: footwork_s > 0.0, drift_mps: f64::INFINITY, across: 0.0 }
     }
 
     /// How hurried a release `elapsed_s` into the set-up is: 1 at the earliest, falling
@@ -349,12 +379,12 @@ impl SetUp {
     /// Direction σ multiplier of a release at `hurry` (the `F_situation` of agent-models
     /// §1.3 for a throw).
     pub fn sigma_mult(&self, hurry: f64) -> f64 {
-        1.0 + hurry * (K_RUSH + K_OFF * self.off_weight(hurry))
+        1.0 + hurry * (K_RUSH + K_OFF * self.off_weight(hurry)) + ACROSS_SIGMA * self.across
     }
 
     /// Fraction of his arm's speed a release at `hurry` leaves with.
     pub fn speed_mult(&self, hurry: f64) -> f64 {
-        1.0 - hurry * (RUSH_SPEED_LOSS + OFF_SPEED_LOSS * self.off_weight(hurry))
+        1.0 - hurry * (RUSH_SPEED_LOSS + OFF_SPEED_LOSS * self.off_weight(hurry)) - ACROSS_SPEED_LOSS * self.across
     }
 }
 
@@ -448,6 +478,57 @@ mod tests {
         assert!(close(turn_extra_s(face, right, Hand::Left), -0.12));
         // Halfway between ahead and the glove side: 45° less turn, 0.06 s saved.
         assert!(close(turn_extra_s(face, Vec3::new(1.0, -1.0, 0.0), Hand::Right), -0.06));
+    }
+
+    // Throwing across the body: nothing straight ahead, behind or to the arm side, growing
+    // toward the glove side, the mirror image for a left-hander.
+    #[test]
+    fn across_the_body_grows_toward_the_glove_side() {
+        let face = Vec3::new(0.0, -1.0, 0.0);
+        let (glove, arm, ahead, behind) = (Vec3::new(3.0, 0.0, 0.0), Vec3::new(-3.0, 0.0, 0.0), Vec3::new(0.0, -9.0, 0.0), Vec3::new(0.0, 2.0, 0.0));
+        assert!(close(across_body(face, glove, Hand::Right), 1.0));
+        assert_eq!((across_body(face, arm, Hand::Right), across_body(face, ahead, Hand::Right), across_body(face, behind, Hand::Right)), (0.0, 0.0, 0.0));
+        assert!(close(across_body(face, Vec3::new(1.0, -1.0, 0.0), Hand::Right), 0.5));
+        // Between: larger the nearer the glove side.
+        let a = across_body(face, Vec3::new(1.0, -3.0, 0.0), Hand::Right);
+        let b = across_body(face, Vec3::new(3.0, -1.0, 0.0), Hand::Right);
+        assert!(0.0 < a && a < 0.5 && 0.5 < b && b < 1.0, "{a} {b}");
+        // A left-hander: mirror image.
+        assert!(close(across_body(face, arm, Hand::Left), 1.0));
+        assert_eq!(across_body(face, glove, Hand::Left), 0.0);
+        assert!(close(across_body(face, Vec3::new(-1.0, -1.0, 0.0), Hand::Left), 0.5));
+        // No facing known, or no distance: nothing.
+        assert_eq!(across_body(Vec3::ZERO, glove, Hand::Right), 0.0);
+        assert_eq!(across_body(face, Vec3::ZERO, Hand::Right), 0.0);
+    }
+
+    // The penalty on a routine set-up: small and capped, the same by hand mirrored, and
+    // present whatever the hurry. A pivot's or relay man's measured exchange has none.
+    #[test]
+    fn the_across_penalty_is_small_and_capped() {
+        let face = Vec3::new(0.0, -1.0, 0.0);
+        let to = |x: f64, y: f64| Vec3::new(x, y, 0.0);
+        let su = |to_t: Vec3, h: Hand| SetUp::routine(0.93, 0.65, turn_extra_s(face, to_t, h), 0.0);
+        let straight = su(to(0.0, -20.0), Hand::Right);
+        let arm_side = su(to(-20.0, 0.0), Hand::Right);
+        let across = su(to(20.0, 0.0), Hand::Right);
+        for h in [0.0, 0.5, 1.0] {
+            assert_eq!((straight.sigma_mult(h), straight.speed_mult(h)), (1.0 + h * K_RUSH, 1.0 - h * RUSH_SPEED_LOSS));
+            assert_eq!(arm_side.sigma_mult(h), straight.sigma_mult(h));
+            assert!(close(across.sigma_mult(h) - straight.sigma_mult(h), ACROSS_SIGMA));
+            assert!(close(straight.speed_mult(h) - across.speed_mult(h), ACROSS_SPEED_LOSS));
+        }
+        // Mirrored.
+        let lefty = su(to(-20.0, 0.0), Hand::Left);
+        assert_eq!((lefty.sigma_mult(0.3), lefty.speed_mult(0.3)), (across.sigma_mult(0.3), across.speed_mult(0.3)));
+        // Small: at most a tenth of the σ and two percent of the arm, and turn-derived share is capped at 1.
+        assert!(ACROSS_SIGMA <= 0.10 && ACROSS_SPEED_LOSS <= 0.02);
+        assert_eq!(across_body_from_turn(-10.0), 1.0);
+        assert_eq!(across_body_from_turn(5.0), 0.0);
+        // Pivot, relay: none.
+        assert_eq!(SetUp::pivot(0.8, -TURN_S, 0.0).across, 0.0);
+        assert_eq!(SetUp::relay(0.75, 0.0).across, 0.0);
+        assert_eq!(SetUp::pivot(0.8, -TURN_S, 0.0).sigma_mult(0.0), 1.0);
     }
 
     // The first baseman's throw to second, the reason left-handers play first: fielding a
@@ -583,7 +664,9 @@ mod tests {
         let b = SetUp::new(0.65, -0.12, footwork_s(Vec3::ZERO, to, true));
         assert!(close(b.set_s, 0.83) && close(b.earliest_s, 0.4664) && b.off_balance);
         let mid = 0.5 * (0.4664 + 0.83);
-        assert!(close(b.hurry(mid), 0.5) && close(b.speed_mult(0.5), 0.91) && close(b.sigma_mult(0.5), 2.0));
+        assert!(close(b.hurry(mid), 0.5) && close(b.speed_mult(0.5), 0.91 - ACROSS_SPEED_LOSS) && close(b.sigma_mult(0.5), 2.0 + ACROSS_SIGMA));
+        // (his glove-side target is a throw across his body: the across term on top of the hurry's.)
+        assert_eq!(b.across, 1.0);
         // A fielder taking a throw already facing his target needs 0.7 of the transfer and
         // no turn (§5.5): 0.7 · 0.65 = 0.455 s, earliest 0.4004, on balance.
         let c = SetUp::new(0.7 * 0.65, 0.0, 0.0);
