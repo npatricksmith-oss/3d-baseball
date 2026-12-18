@@ -95,6 +95,31 @@ function turnRate(track, t, cover) {
   return ease(Math.abs(delta), 0.32, 1.3)
 }
 
+// If a baserunner accelerates to sprint speed well before leadUntil (a steal),
+// pivot out of the lead when that break starts instead of shuffling sideways.
+function breakTime(track, leadUntil) {
+  if (leadUntil == null) return null
+  let sprintAt = null
+  for (const [at] of track) {
+    if (at >= leadUntil - 0.15) break
+    if (speedAt(track, at) > 3.5) {
+      sprintAt = at
+      break
+    }
+  }
+  if (sprintAt == null) return leadUntil
+  let go = track[0][0]
+  for (let i = track.length - 1; i >= 0; i--) {
+    const at = track[i][0]
+    if (at > sprintAt) continue
+    if (speedAt(track, at) < 0.35) {
+      go = at
+      break
+    }
+  }
+  return Math.min(leadUntil, go + 0.18)
+}
+
 function schedule(track, first, base, leadUntil, mirror = 1, rightFirst = false) {
   const cached = schedules.get(track)
   if (
@@ -105,16 +130,18 @@ function schedule(track, first, base, leadUntil, mirror = 1, rightFirst = false)
     cached.rightFirst === rightFirst
   )
     return cached.steps
+  const breakAt = breakTime(track, leadUntil)
+  const stealStart = breakAt != null && breakAt < leadUntil ? breakAt - 0.18 : null
   const steps = [first]
-  // Two quick steps out of the box. Then lengthen the stride as the runner
-  // gets upright. At a jog, each shoe spends longer on the ground.
+  // Two quick steps out of the box (or out of a steal break). Then lengthen
+  // the stride as the runner gets upright. At a jog, each shoe spends longer on the ground.
   while (steps.at(-1) < track.at(-1)[0] + 1 || steps.length < 4) {
     const t = steps.at(-1)
     // A runner losing speed still needs quick steps into the stop.
     const speed = Math.max(speedAt(track, t + 0.12), base ? speedAt(track, t) : 0)
     // A check and turn needs quick little steps even at zero speed.
     const pivot = base ? turnRate(track, t + 0.1) : 0
-    const forwardStep = leadUntil == null ? 1 : ease(t, leadUntil + 0.05, leadUntil + 0.48)
+    const forwardStep = breakAt == null ? 1 : ease(t, breakAt + 0.05, breakAt + 0.48)
     const walk =
       walking(Math.max(speed, speedAt(track, t + 0.359))) *
       ease(speed, 0.19, 0.84) *
@@ -122,7 +149,11 @@ function schedule(track, first, base, leadUntil, mirror = 1, rightFirst = false)
       forwardStep
     const beat =
       lerp(0.317, 0.213, Math.max(ease(speed, 0.6, 7.9), pivot)) + walk * (0.21 - 0.048 * speed)
-    steps.push(t + lerp(Math.PI / 18, beat, ease(t - first, 0, 0.63)))
+    const launch =
+      stealStart != null && t >= stealStart - 0.05
+        ? ease(t - stealStart, 0, 0.58)
+        : ease(t - first, 0, 0.63)
+    steps.push(t + lerp(Math.PI / 18, beat, launch))
   }
   if (base) timeBagSteps(track, steps, base, mirror, rightFirst)
   schedules.set(track, { first, steps, base, leadUntil, mirror, rightFirst })
@@ -145,11 +176,16 @@ export function gait(
   const velocity = (at) => center(at - 0.102).distanceTo(center(at + 0.102)) / 0.204
   const speed = velocity(t)
   // A runner taking a secondary lead shuffles sideways, then turns
-  // up the line on contact. A runner already stealing breaks earlier.
+  // up the line on contact. A runner stealing breaks smoothly as soon as
+  // his sprint acceleration begins instead of shuffling sideways.
+  const breakAt = breakTime(track, leadUntil)
+  const stealing = breakAt != null && breakAt < leadUntil
   const sideways = (at, speed) =>
-    leadUntil == null
+    breakAt == null
       ? 0
-      : (1 - ease(at, leadUntil - 0.33, leadUntil + 0.17)) * (1 - ease(speed, 1.87, 3.64))
+      : stealing
+        ? 1 - ease(at, breakAt - 0.18, breakAt + 0.18)
+        : (1 - ease(at, breakAt - 0.33, breakAt + 0.17)) * (1 - ease(speed, 1.87, 3.64))
   const shuffle = sideways(t, speed)
   const pace = ease(speed, 0, 2.2)
   const sprint = clamp(speed / 8, 0, 1)
@@ -420,9 +456,14 @@ export function gait(
     return { ankle, toe, heel: tilt }
   }
   // Give the arms room for a checking step even when speed is zero
-  // at the instant a runner changes direction.
+  // at the instant a runner changes direction. Stay low during acceleration
+  // instead of popping upright out of a lead or ready stance.
   const brake = Math.max(-drive, base ? turnRate(track, t - 0.17) : 0)
-  const stand = (1 - ease(speed, 1.82, 4.62)) * (1 - shuffle) * (1 - 0.84 * brake)
+  const stand =
+    (1 - ease(speed, 1.82, 4.62)) *
+    (1 - shuffle) *
+    (1 - 0.84 * brake) *
+    (1 - 0.85 * Math.max(0, drive))
   return {
     stand,
     phase,

@@ -254,7 +254,8 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
   const set = Math.max(reach, catcher, slide, event?.bag ? plant : 0)
   const moving = (1 - set) * (1 - field) * (1 - throwMove) * run.pace * (1 - shuffle)
   const balance = run.balance * (actor.fielding ? moving : 1)
-  const bob = (run.bob - 0.04 * Math.abs(run.drive)) * moving
+  const accelSink = 0.045 * Math.max(0, run.drive) * moving
+  const bob = (run.bob - 0.04 * Math.abs(run.drive)) * moving - accelSink
   const bend = split?.pivot
     ? 0.088 * ease(dt, -0.46, -0.094) * (1 - ease(release, -0.219, 0.053))
     : 0
@@ -584,9 +585,11 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
     const print = weight && steps.foot(side, pelvis, hips)
     if (print) {
       // Lift into a new footprint instead of sliding a flat sole from
-      // the last receiving step. Ground balls already have a plan.
+      // the last receiving step or stationary stance.
+      const gap = ankle.distanceTo(print.ankle)
       ankle.lerp(print.ankle, weight)
       if (!steps.pickup) ankle.z += 0.079 * Math.sin(Math.PI * weight)
+      else if (gap > 0.005) ankle.z += 0.068 * Math.sin(Math.PI * weight) * ease(gap, 0.005, 0.08)
     }
     // fitToBase will lift the cleat. Let that height contribute to
     // the reach before deciding whether a high catch needs a jump.
