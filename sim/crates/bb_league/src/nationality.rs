@@ -1,13 +1,14 @@
 //! Player nationality (observations "General" A; data-formats §2.4, league-spec L2).
 //!
-//! A player's name comes from one of the game's four name pools (`NameOrigin`, stored in
-//! the event log and in saves, append-only). A **nationality** refines that pool: the English
-//! pool serves the United States, Canada and Australia; the Spanish pool the Spanish-speaking
-//! countries; the Japanese and Korean pools one country each. Nationality is a pure function
-//! of `(stream seed, player id, name pool)`: it draws on its own facet (5) of the
-//! `PlayerIdentity` stream, so no existing draw, name, saved league or event log changes, and
-//! nothing new is stored. The name is, by construction, one of his nationality's pool: a
-//! nationality only ever picks from the pool its name came from.
+//! The generator draws the name pool first to keep every existing league and save
+//! unchanged. It then draws the player's country from the countries that use that
+//! pool, so name and country always agree. The draw depends only on the stream seed,
+//! player id and stored `NameOrigin`. It uses a separate facet (5) of `PlayerIdentity`,
+//! so existing draws and event logs stay unchanged and nothing new is stored.
+//!
+//! Drawing the country first to choose the pool and adding per-country pools will
+//! wait until the open PRs merge because both affect `roster.rs` and stored
+//! `NameOrigin` values.
 //!
 //! Shares are estimates [E], roughly the foreign-born mix of MLB opening-day rosters
 //! (about 72% US-born; no source cited here, tune freely). They sum to each pool's weight in

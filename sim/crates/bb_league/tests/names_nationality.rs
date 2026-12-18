@@ -19,14 +19,22 @@ fn nationality_shares_sum_to_the_pool_weights() {
 }
 
 #[test]
-fn same_seed_same_nationalities_and_names_other_seed_differs() {
-    let (a, b, c) = (class(11, 600), class(11, 600), class(12, 600));
-    let key = |v: &[bb_league::player::Player], s| v.iter().map(|p| (nationality(s, p.id, p.origin), p.given, p.family)).collect::<Vec<_>>();
-    assert_eq!(key(&a, 11), key(&b, 11));
-    assert_ne!(key(&a, 11), key(&c, 12));
-    // Order of generation does not matter: a player's nationality needs only his id.
-    for p in a.iter().rev() {
-        assert_eq!(nationality(11, p.id, p.origin), nationality(11, p.id, p.origin));
+fn nationality_is_repeatable_and_depends_on_the_seed() {
+    for origin in [NameOrigin::Spanish, NameOrigin::English] {
+        let countries = |seed| (1..=500).map(|id| nationality(seed, id, origin)).collect::<Vec<_>>();
+        let first = countries(11);
+        assert_eq!(first, countries(11), "{origin:?}");
+        assert_ne!(first, countries(12), "{origin:?}");
+    }
+}
+
+#[test]
+fn nationality_is_independent_of_call_order() {
+    for origin in [NameOrigin::Spanish, NameOrigin::English] {
+        let country = |id| (id, nationality(11, id, origin));
+        let forward: BTreeMap<_, _> = (1..=500).map(country).collect();
+        let reverse: BTreeMap<_, _> = (1..=500).rev().map(country).collect();
+        assert_eq!(forward, reverse, "{origin:?}");
     }
 }
 
