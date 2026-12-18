@@ -225,3 +225,27 @@ test('13 / 26 brings the web up gradually from a fully stretched pickup', () => 
     assert.ok(Math.abs(bend(t + 1 / 60) - bend(t)) < 29)
   }
 })
+
+test('underhand feeds leave a palm facing up, including on the running turn', () => {
+  for (const [seed, index] of [[2, 21], [9, 28]]) {
+    const { events, play, pose } = replay(seed, index)
+    const event = events.find((e) => e.throwAt && ballAt(play.ball, e.throwAt).z < 1.25)
+    const { stature } = profile(event.actor)
+    function sample(dt) {
+      const p = pose(event, event.throwAt + dt)
+      const side = p.gloveArm ? -1 : 1
+      const arm = p.arms[1 - p.gloveArm]
+      const cap = shoulderCap(p, arm)
+      solveArm(arm, cap, side, stature)
+      return arm
+    }
+    const release = sample(0)
+    assert.ok(release.hand.distanceTo(ballAt(play.ball, event.throwAt)) < 1e-6)
+    assert.ok(release.hand.z > release.wrist.z + 0.04)
+    assert.ok(release.hand.z > release.elbow.z - 0.04)
+    assert.ok(sample(-0.035).hand.z < release.hand.z)
+    assert.ok(sample(0.055).hand.z > release.hand.z + 0.1)
+    const side = pose(event, event.throwAt).gloveArm ? -1 : 1
+    assert.ok(-side * release.palm.elements[10] > 0.83)
+  }
+})
