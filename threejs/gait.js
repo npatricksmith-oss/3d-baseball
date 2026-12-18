@@ -152,8 +152,11 @@ export function gait(
   const run = ease(speed, 1.76, 4.2) * (1 - shuffle)
   const balance =
     -walk * Math.cos(Math.PI * (phase - 0.491)) - 0.645 * run * Math.cos(Math.PI * (phase - 0.216))
+  // Elastic spring-mass bounce: absorb impact into mid-stance, then rise into flight.
+  const stancePhase = ((phase % 1) + 1) % 1
+  const absorb = sprint * 0.024 * Math.sin(Math.PI * clamp(stancePhase / 0.38, 0, 1)) ** 2
   const bob = lerp(
-    sprint * (0.003 - 0.022 * Math.cos(2 * Math.PI * (phase - 0.166))),
+    sprint * (0.008 - 0.026 * Math.cos(2 * Math.PI * (phase - 0.18))) - absorb,
     -0.019 * Math.cos(2 * Math.PI * (phase - 0.123)) - 0.013,
     walk,
   )
@@ -180,9 +183,23 @@ export function gait(
     // Let the trailing foot leave early in the shuffle so there's
     // room for the lead foot to open into the first running stride.
     const hold = lerp(support, Math.min(support, side < 0 ? 0.205 : 0.29), sideways(at, speed))
+    // In sprinting, contact is asymmetric: the cleat strikes closer to
+    // under the hip and spends more of stance driving behind it. When
+    // braking, plant further in front of the hips to absorb momentum.
+    // Keep bag-edge footprints on their exact planned clearance spot.
+    const accelAt = clamp((velocity(at + 0.21) - velocity(at - 0.21)) / 3, -1, 1)
+    const approxMid = center(at + hold / 2)
+    const clearOfBag = base ? ease(Math.min(bagDistance(approxMid, base), Math.hypot(approxMid.x, approxMid.y)), 0.45, 0.9) : 1
+    const runStrike =
+      ease(speed, 1.8, 5.2) * (1 - slow) * (1 - sideways(at, speed)) * (1 - pivot) * clearOfBag
+    const contactBias = lerp(
+      0.5,
+      clamp(0.43 - 0.08 * Math.max(0, accelAt) + 0.12 * Math.max(0, -accelAt), 0.35, 0.56),
+      runStrike,
+    )
     // If the runner brakes within a shoe of this print, land in the
     // final stance now instead of shuffling a few cm after stopping.
-    let mid = at + hold / 2
+    let mid = at + hold * contactBias
     const end = at + hold + 0.11
     if (speed < 4 && !pivot && velocity(end) < 0.01 && center(mid).distanceTo(center(end)) < 0.115)
       mid = end
@@ -264,18 +281,22 @@ export function gait(
       return { ...from, heel }
     }
 
-    // Fold the heel back early, bring the knee through, then reach out
-    // and sweep the cleat back into a fixed footprint. During flight
-    // measure reach from the moving hip, not the chord between prints.
+    // Fold the heel tightly under the hip early, drive the knee high in
+    // front-side mechanics, then actively sweep the cleat down and back
+    // to strike under the body. During flight measure reach from the
+    // moving hip, not the chord between prints.
     const lift = Math.sin(Math.PI * u)
     const recovery = Math.sin(Math.PI * (u + 0.112 * lift)) ** 2
     const unfold = u - 0.038 * lift
+    const braking = (1 - ease(to.speed, 0.24, 2.43)) * ease(from.speed, 2.94, 5.61)
+    const frontDrive =
+      Math.sin(Math.PI * clamp((u - 0.38) / 0.58, 0, 1)) ** 2 * sprint * (1 - braking) * (1 - shuffle)
     const flight = point(
       root,
       heading,
       side * 0.103,
-      (0.136 + 0.219 * sprint) * -Math.cos(Math.PI * unfold),
-      0.092 + (0.131 + 0.264 * sprint) * recovery + 0.116 * lift,
+      (0.136 + 0.219 * sprint) * -Math.cos(Math.PI * unfold) + 0.11 * frontDrive,
+      0.092 + (0.131 + 0.264 * sprint) * recovery + 0.116 * lift + 0.09 * frontDrive,
     )
     // Push over the front studs before lifting the knee. Ease away from
     // the planted toe and sweep back toward the next strike.
@@ -295,7 +316,6 @@ export function gait(
       .lerp(to.ankle, lerp(into, ease(u, 0.697, 0.955), to.edge))
     // Shorter runners and players sitting into a stop have less room
     // for the recovering heel under the seat of the trousers.
-    const braking = (1 - ease(to.speed, 0.24, 2.43)) * ease(from.speed, 2.94, 5.61)
     // On a hard stop put the shoe down beside the other one. Letting it
     // pass the last print would require a second move back after the stop.
     if (braking) ankle.lerp(to.ankle, braking * ease(u, 0.49, 0.89))
@@ -398,12 +418,18 @@ export function runningArm(shoulder, heading, side, run, style) {
     0.086 * Math.max(0, style.build - 1) +
     0.009 * pace * (1 - effort)
   const length = 0.34 * style.stature
-  const upper = -0.24 + 0.24 * shuffle + 0.155 * run.walk + (0.79 + flare) * reach
+  const sprintDrive = effort * (1 - run.walk) * (1 - shuffle)
+  const upper =
+    -0.24 +
+    0.12 * sprintDrive +
+    0.24 * shuffle +
+    0.155 * run.walk +
+    (0.79 + 0.08 * sprintDrive + flare) * reach
   const fore =
     0.51 +
-    0.84 * effort -
+    0.92 * effort -
     0.38 * run.walk +
-    0.94 * side * wristBeat * (effort + 0.149 * run.walk) +
+    (0.94 - 0.06 * sprintDrive) * side * wristBeat * (effort + 0.149 * run.walk) +
     0.79 * shuffle +
     0.432 * check
   const along = forward(heading)
@@ -425,12 +451,23 @@ export function runningArm(shoulder, heading, side, run, style) {
   return { shoulder, elbow, hand, open: 0.57 - 0.18 * effort + 0.159 * shuffle }
 }
 
-// Keep the head over the feet at a check. Bank into a turn by
-// rotating the torso around the pelvis, without elongating the shirt.
+// Keep the head over the feet at a check. Lean forward during acceleration,
+// rise toward upright at top speed, lean back when braking, and bank into
+// turns by rotating the torso around the pelvis without elongating the shirt.
 export function runningTorso(heading, run, stature) {
-  const { sprint, drive, shuffle, bank } = run
-  const lean = lerp(0.046 + 0.104 * sprint + 0.114 * drive - 0.045 * run.walk, 0.18, shuffle)
-  const inside = bank * (1 - shuffle) + 0.044 * run.balance
-  const height = Math.sqrt((0.52 * stature) ** 2 - lean * lean - inside * inside)
+  const { speed, sprint, drive, shuffle, bank } = run
+  const accel = Math.max(0, drive) * ease(speed, 0.25, 1.8)
+  const decel = Math.max(0, -drive) * ease(speed, 0.5, 2.2)
+  const cruise = 0.032 + 0.064 * sprint - 0.028 * run.walk
+  const forwardLean =
+    cruise + accel * (0.165 + 0.055 * (1 - sprint)) - decel * (0.145 + 0.04 * sprint)
+  const lean = clamp(lerp(forwardLean, 0.18, shuffle) * stature, -0.22 * stature, 0.33 * stature)
+  const inside = clamp(
+    (bank * (1 - shuffle) + 0.044 * run.balance) * stature,
+    -0.27 * stature,
+    0.27 * stature,
+  )
+  const span = 0.52 * stature
+  const height = Math.sqrt(Math.max(0.12, span * span - lean * lean - inside * inside))
   return forward(heading).multiplyScalar(lean).addScaledVector(across(heading), inside).setZ(height)
 }

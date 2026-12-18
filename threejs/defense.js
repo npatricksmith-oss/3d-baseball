@@ -291,27 +291,29 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
     ),
   )
   const breath = 0.008 * Math.sin(t * 3 + actor.id) * (1 - pace) * (1 - field)
+  const runTorso = runningTorso(heading, run, style.stature)
+  const fieldTorso = facing(
+    new V(),
+    run.bank * moving + 0.044 * balance,
+    0.095 +
+      0.104 * run.drive * moving +
+      0.085 * pace +
+      0.085 * ready +
+      0.28 * low +
+      0.11 * reach +
+      0.19 * stretch +
+      (outfield ? 0.229 : 0.172) * stepThrough,
+    0.515 * style.stature +
+      breath -
+      0.2 * low -
+      0.086 * slide -
+      0.045 * ready -
+      0.065 * reach -
+      0.079 * stepThrough,
+  )
   const neck = !actor.fielding
-    ? pelvis.clone().add(runningTorso(heading, run, style.stature))
-    : facing(
-        pelvis,
-        run.bank * moving + 0.044 * balance,
-        0.095 +
-          0.104 * run.drive * moving +
-          0.085 * pace +
-          0.085 * ready +
-          0.28 * low +
-          0.11 * reach +
-          0.19 * stretch +
-          (outfield ? 0.229 : 0.172) * stepThrough,
-        0.515 * style.stature +
-          breath -
-          0.2 * low -
-          0.086 * slide -
-          0.045 * ready -
-          0.065 * reach -
-          0.079 * stepThrough,
-      )
+    ? pelvis.clone().add(runTorso)
+    : pelvis.clone().add(fieldTorso.lerp(runTorso, moving * (1 - ready)))
   if (!actor.fielding) neck.z += breath
   // Let the glove-side hip and shoulder lead a long stretch. Staying
   // square here would pull the back shoe off the bag or lengthen the
