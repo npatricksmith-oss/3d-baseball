@@ -17,9 +17,15 @@ fn xyz(p: &Vec3f) -> [f32; 3] {
 }
 
 fn replay(play: tl::PlayTimeline<'_>, step: &PitchStep, rosters: &Rosters) -> Value {
-    let mut ball = vec![];
+    let mut ball: Vec<(f32, _, _)> = vec![];
     for segment in play.ball().unwrap().segments().unwrap() {
-        for k in segment.knots().unwrap() {
+        let knots = segment.knots().unwrap();
+        // A steal takes over at plate crossing, before free flight ends.
+        // Keep equal-time incoming and outgoing velocities at bat contact.
+        if let Some(first) = knots.iter().next() {
+            ball.truncate(ball.partition_point(|k| k.0 <= first.t()));
+        }
+        for k in knots {
             ball.push((k.t(), xyz(k.r()), xyz(k.v())));
         }
     }
@@ -89,9 +95,11 @@ fn replay(play: tl::PlayTimeline<'_>, step: &PitchStep, rosters: &Rosters) -> Va
             .dives
             .iter()
             .any(|&(t, by, _, _)| by == id && t <= at && at < t + bb_game::live::DIVE_GETUP_S);
+        let pitch = step.record.contact_state.is_none() && !step.record.bounced && id & 127 == 2;
         catches.push(
             json!({"id": id, "at": at as f32, "base": base, "touches": touches, "diving": diving,
-            "caughtInAir": i == 0 && fly, "throwAt": release.map(|r| r.0 as f32)}),
+            "caughtInAir": i == 0 && (fly || pitch),
+            "throwAt": release.map(|r| r.0 as f32)}),
         );
     }
     let mut bat = vec![];

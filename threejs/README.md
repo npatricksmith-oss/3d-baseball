@@ -65,9 +65,15 @@ The slider and moment buttons pause within the current pitch. Pick any
 pitch from the menu to start paused there. Run `npm run dev` to return
 to the six-play reel.
 
-The game supplies the bat and ball tracks. On ordinary pitches without a
-recorded fielding play, the viewer shows a catch at glove depth or at the
-last pitch sample if the ball stops sooner. This is a visual cue only.
+On a steal, **Broadcast** cuts from the catcher’s throw to the play at
+the base. The result line includes the steal or the out alongside the
+pitch call. **First step** follows the final fair or foul ruling, even
+when the ball rolls across the line.
+
+The game supplies the bat and ball tracks. The viewer adds a catch cue
+only when an ordinary pitch reaches glove depth. A pitch that hits the
+batter disappears at his depth, even when he swings and gets a strike.
+Pitches that stop in the dirt short of the catcher stay there.
 To check the export against the game log, run
 `cargo test -p bb_game --example three_replay` from `sim/`.
 

@@ -15,9 +15,13 @@ function cutAt(events, i) {
 // Choose a shot from the play clock, including on reverse seeks or cuts
 // across multiple bases. Inspection cameras follow their selected roles.
 export function shotAt(view, t, timing, events) {
-  if (view === 'receiver') {
+  const steal = view === 'broadcast' && !timing && events[0]?.throwAt != null
+  if (view === 'receiver' || (steal && t >= events[0].at)) {
+    // On a steal show the catcher's exchange, then hold on the receiver
+    // through the tag. The inspection camera skips the catcher.
     const next = events.findIndex((_, i) => t <= cutAt(events, i))
-    return { mode: 'fielder', index: Math.max(1, next < 0 ? events.length - 1 : next) }
+    const index = next < 0 ? events.length - 1 : next
+    return { mode: 'fielder', index: steal ? index : Math.max(1, index) }
   }
   if (view !== 'broadcast') return { mode: view, index: 0 }
   if (!timing || t < timing.contact + 0.19) return { mode: 'duel' }

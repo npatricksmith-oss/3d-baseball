@@ -11,12 +11,12 @@ export function review(play) {
     { t: 0, name: 'Release' },
   ]
   let ballEnd = play.catches?.[0]?.receive ? events[0].at : Infinity
-  if (pitch?.call === 'HitByPitch') {
+  if (pitch?.hitBatter || pitch?.call === 'HitByPitch') {
     // The free-flight track continues behind the plate. End the visible
     // pitch at the batter's depth, with no invented deflection or catch.
     const depth = play.actors.find((a) => a.id === play.batter).track[0][1][1]
     ballEnd = (play.ball.find(([, p]) => p[1] <= depth) ?? play.ball.at(-1))[0]
-    cues.push({ t: ballEnd, name: 'Hit by pitch' })
+    cues.push({ t: ballEnd, name: pitch.call === 'HitByPitch' ? 'Hit by pitch' : 'Hit batter' })
   }
   if (pitch && !timing) {
     const t = pitch.swing?.[0] ?? pitch.decision
@@ -24,7 +24,8 @@ export function review(play) {
   }
   if (timing) {
     cues.push({ t: timing.contact, name: 'Contact' })
-    if (pitch?.call !== 'Foul') cues.push({ t: timing.finish + 0.13, name: 'First step' })
+    if (!pitch || (pitch.fair ?? pitch.call === 'InPlay'))
+      cues.push({ t: timing.finish + 0.13, name: 'First step' })
   }
   for (const [i, e] of events.entries()) {
     const name = e.reachOnly ? 'Reach' : i ? 'Receive' : e.caughtInAir ? 'Catch' : 'Pickup'
