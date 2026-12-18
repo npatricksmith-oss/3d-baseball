@@ -1,6 +1,6 @@
 import { PerspectiveCamera, Vector3 as V } from 'three'
 import { angle, ease, forward, turn } from './motion.js'
-import { ballAt, poseAt } from './tracks.js'
+import { approachTrack, ballAt, poseAt } from './tracks.js'
 
 // At the start of a play first, second and third run from positive
 // to negative X. Pick once from the initial positions so a turn or
@@ -87,7 +87,8 @@ export function shotAt(view, t, timing, events) {
 export function framing(play, t, shot, aspect, events, { base = 27.432, ball } = {}) {
   const { mode, index } = shot
   const hitter = play.actors.find((a) => a.id === play.batter)
-  const root = (a) => poseAt((a ?? hitter).track, t).position
+  const root = (a = hitter) =>
+    poseAt(a.fielding ? a.track : approachTrack(a, base, play.pitch), t).position
   const side = Math.sign(hitter.track[0][1][0]) || 1
   const position = new V()
   const target = new V()
@@ -161,10 +162,11 @@ export function framing(play, t, shot, aspect, events, { base = 27.432, ball } =
     fov = 32
   } else if (mode === 'runner') {
     const runner = leadRunner(play) ?? hitter
-    const here = root(runner)
+    const track = approachTrack(runner, base, play.pitch)
+    const here = poseAt(track, t).position
     // Track from inside the diamond, looking slightly ahead along the
     // line. Orbit with the bag rather than whipping round on a reversal.
-    target.copy(here).lerp(poseAt(runner.track, t + 0.15).position, 0.28)
+    target.copy(here).lerp(poseAt(track, t + 0.15).position, 0.28)
     target.z = 1.01
     const inside = new V(-here.x, base / Math.SQRT2 - here.y, 0).normalize()
     const offset = new V(0.65 * inside.x + inside.y, 0.65 * inside.y - inside.x, 0.365)

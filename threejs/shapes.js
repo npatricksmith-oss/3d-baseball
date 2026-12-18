@@ -38,7 +38,7 @@ function rings(rows, sides, sculpt) {
   return g
 }
 
-function geometry(draw) {
+export function geometry(draw) {
   const pieces = []
   function add(g, color) {
     g.deleteAttribute('uv')

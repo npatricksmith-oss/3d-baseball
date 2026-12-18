@@ -150,9 +150,22 @@ Use **Batter** at ¼× to watch the hitter leave the box and run down the line.
 Use **Batter** on seed 1, inning 2, play 38 to see the hitter round first
 and brake at second. Try **Lead runner** on seed 28, play 34 to follow a
 runner home from first on a double. On seed 1, play 33, the
-hitter runs through first, slows and walks back. A close crossing can
-shift the timing of nearby footfalls so the cleat lands on the bag.
-The recorded route stays fixed even when it stops short of a bag.
+hitter runs through first, slows and walks back. When rounding a base,
+the runner adjusts nearby steps to plant the inside cleat on the bag.
+That adjustment ends before the next turn. Each landing leaves room
+for the other shoe, and the swinging foot passes outside the hip on a
+reversal. A trot can cut across a corner between two recorded positions.
+The runner adjusts nearby landings even for a half-step correction, then
+resumes the original rhythm. If the scoreboard credits an advance and the
+recorded route never reaches the destination, the viewer eases the last
+nine metres of the approach onto the bag. **Lead runner** follows that same
+route, including its look ahead through the turn. The replay data stays unchanged.
+If only the bevel of a cleat would catch the wall, the runner plants it
+farther onto the rounded shoulder. A shoe swinging back across the bag
+from outside still lifts to clear it, even when the toe points down.
+On a restart, the runner leaves room
+for the swinging toes to pass the supporting cleat. A supporting foot beside
+the bag stays on the dirt.
 
 Walkers roll from heel to toe. Sprinters load the front studs and lift
 the trailing heel as the opposite arm comes through. The knee bends under
@@ -285,7 +298,19 @@ actor paths, bat, ball and collision. This client has no Unreal dependencies.
 - The arm and leg solvers use two linked segments with elbow and knee
   guides. The 60 Hz test in `joints.test.js` checks lower-body joint ranges
   and frame-to-frame changes for every player in every play of the loaded
-  reel. Other tests check the skinned hands, elbows, shoulders, grips,
+  reel. In `runner-clearance.test.js`, a 60 Hz sweep checks every moving
+  batter and runner from setup through the last frame in full games 1–35.
+  It measures ankle and forefoot spacing and checks cleat
+  triangles against the rounded tops of all three bags. From the first
+  approach to a raised bag, it also checks the cleat meshes at 120 Hz
+  to catch a toe clipping the opposite heel between frames. Try Scott turning
+  back to first (35 / 171), runner 263 touching second before Morgan
+  reaches third (3 / 232), Howard planting on second (14 / 54) and Torres
+  touching both bags on his double (23 / 254). In **Lead runner** at
+  10.37 seconds, both feet and second should be visible. Watch Marshall
+  touch second and third (2 / 115) and runner 262 return to first
+  (23 / 149, 6.375–6.55 seconds).
+  Other tests check the skinned hands, elbows, shoulders, grips,
   pitch sequence and contact points at selected times. Full per-frame
   coverage of the upper body is unfinished. In particular, the top arm
   can still turn too far late in a swing.
@@ -300,3 +325,47 @@ actor paths, bat, ball and collision. This client has no Unreal dependencies.
   narrow window size. On seed 1, inning 2, play 38, switch from **Batter** to **Fielder** after
   the turn at first. Scrub back to the turn and return to **Batter**
   to see the planted cleat on the bag.
+
+### Compare runner clearance with main
+
+The sweep in `npm test` plays the same tracks through both viewers. It
+extracts the JavaScript from your local `origin/main` with Git and tar
+into a temporary directory under `node_modules`. From `threejs/`, after
+`npm ci`, refresh the reference and run just the comparison with
+
+```sh
+git fetch origin main:refs/remotes/origin/main
+node --test runner-clearance.test.js
+```
+
+For a shallow checkout or source archive without that ref, set
+`RUNNER_BASELINE` to a copy of the `threejs/` directory from main with
+access to the installed Three.js dependency.
+
+Each runner on each play must pass the following checks. Distances in
+the report are in metres, with one micrometre allowed for rounding.
+
+- Require a visible touch at 60 Hz on every raised bag along a credited
+  advance, including intermediate bags on scoring runs. Also check the
+  recorded route for returns and crossings before an out.
+- Preserve every bag touched on main, separately at 60 Hz and with the
+  extra samples included. Count even a penetration or a gap of at most
+  1 mm on main as a required touch. The current cleat must reach the
+  rounded surface within one micrometre.
+- Compare ankle height before and after fitting each shoe to the bag.
+  A lift requires contact. A normal airborne stride adds no bag lift.
+- Keep the two cleat meshes apart. Their projections onto the line
+  between shoe centres must have a positive gap. A negative value on
+  main means those projections overlap. The minimum gap and the ankle
+  and forefoot distances must all hold or improve. The latter two must
+  also stay at least 14 cm apart and match or improve on main during
+  open running.
+- Keep every cleat triangle above or on the rounded bag. Check the vertices,
+  edge tangencies along the shoulders and face tangencies at the corners.
+- From the first bag approach, limit vertical ankle and forefoot travel to
+  6.5 cm per 120 Hz sample. Narrow each transition into or out of bag
+  support to at most 0.1 ms and require less than 2 mm of movement in
+  three dimensions. Also check runner 9 from 3.9286 to 3.9287 s on 1 / 136
+  and sample runner 260's left ankle every 0.1 ms from 6.27 to 6.35 s
+  as he leaves second on 28 / 114. Check the same interval between
+  samples for runner 262's approach to second on 50 / 202.
