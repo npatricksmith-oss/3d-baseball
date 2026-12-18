@@ -8,8 +8,12 @@ use bb_schema::{ev, log};
 use flatbuffers::FlatBufferBuilder;
 
 fn empty_log() -> log::LogWriter {
+    log_for_schema(bb_schema::SCHEMA_MINOR)
+}
+
+fn log_for_schema(schema_minor: u16) -> log::LogWriter {
     let mut f = FlatBufferBuilder::new();
-    let p = bb_schema::ProducerInfo::create(&mut f, &bb_schema::ProducerInfoArgs { schema_major: bb_schema::SCHEMA_MAJOR, schema_minor: bb_schema::SCHEMA_MINOR, ..Default::default() });
+    let p = bb_schema::ProducerInfo::create(&mut f, &bb_schema::ProducerInfoArgs { schema_major: bb_schema::SCHEMA_MAJOR, schema_minor, ..Default::default() });
     let h = ev::LogHeader::create(&mut f, &ev::LogHeaderArgs { producer: Some(p), ..Default::default() });
     f.finish_size_prefixed(h, Some(log::HEADER_ID));
     log::LogWriter::new(f.finished_data())
@@ -147,12 +151,23 @@ fn walk_off_scenarios_count_the_runners_left_on_base() {
 /// before the batter reaches first. Older logs may label the last play differently.
 #[test]
 fn third_out_before_first_leaves_the_batter_on_base_for_every_saved_result() {
+    check_third_out(bb_schema::SCHEMA_MINOR, Some(vec![(3, 2), (4, 0)]));
+}
+
+#[test]
+fn third_out_before_first_with_missing_or_empty_runner_evidence() {
+    check_third_out(2, None);
+    check_third_out(bb_schema::SCHEMA_MINOR, None);
+    check_third_out(bb_schema::SCHEMA_MINOR, Some(vec![]));
+}
+
+fn check_third_out(schema_minor: u16, runners: Option<Vec<(u16, u8)>>) {
     use Event::*;
     use ev::PaResult as Saved;
 
     for end_half in [true, false] {
         for result in [Saved::Unknown, Saved::Single, Saved::FieldersChoice] {
-            let mut w = empty_log();
+            let mut w = log_for_schema(schema_minor);
             append(&mut w, 0, &[HalfInningStarted { inning: 1, half: Half::Top }], None, Saved::Unknown);
             for batter in [1, 2] {
                 append(&mut w, batter.into(), &[
@@ -173,12 +188,15 @@ fn third_out_before_first_leaves_the_batter_on_base_for_every_saved_result() {
                 events.push(HalfInningEnded { runs: 0, left_on_base: 0 });
             }
             events.push(GameEnded { away: 0, home: 0, innings: 1, walk_off: false });
-            append(&mut w, 4, &events, Some((4, false, vec![(3, 2), (4, 0)])), result);
+            append(&mut w, 4, &events, runners.clone().map(|rs| (4, false, rs)), result);
 
             let b = box_score(&w.finish(0, 0).0).unwrap();
             let t = &b.teams[0];
             let outs = b.outs_by_half[0];
-            assert_eq!((t.ab, t.runs, outs, t.h, t.fc), (4, 0, 3, 1, 0), "{result:?}");
+            assert_eq!((t.ab, t.runs, outs), (4, 0, 3), "{result:?}");
+            if runners.as_ref().is_some_and(|rs| !rs.is_empty()) {
+                assert_eq!((t.h, t.fc), (1, 0), "{result:?}");
+            }
             assert_eq!((t.left_on_base, b.lob_by_half[0]), (1, 1), "{result:?}, end_half={end_half}");
             assert_eq!(t.ab + t.bb + t.hbp + t.sh + t.sf, t.runs + t.left_on_base + outs, "{result:?}");
         }
@@ -187,11 +205,21 @@ fn third_out_before_first_leaves_the_batter_on_base_for_every_saved_result() {
 
 #[test]
 fn walk_off_before_first_counts_the_batter_even_with_a_saved_hit_or_choice() {
+    check_walk_off(bb_schema::SCHEMA_MINOR, Some(vec![(H1, 3), (H2, 0)]));
+}
+
+#[test]
+fn walk_off_before_first_without_scorer_evidence() {
+    check_walk_off(2, None);
+    check_walk_off(bb_schema::SCHEMA_MINOR, None);
+}
+
+fn check_walk_off(schema_minor: u16, runners: Option<Vec<(u16, u8)>>) {
     use Event::*;
     use ev::PaResult as Saved;
 
     for result in [Saved::Unknown, Saved::Single, Saved::FieldersChoice] {
-        let mut w = empty_log();
+        let mut w = log_for_schema(schema_minor);
         append(&mut w, 0, &[
             HalfInningStarted { inning: 9, half: Half::Bottom },
             RunnerAdvanced { runner: H1, from: 0, to: 3, cause: AdvanceCause::OnPlay },
@@ -201,11 +229,13 @@ fn walk_off_before_first_counts_the_batter_even_with_a_saved_hit_or_choice() {
             RunScored { runner: H1 },
             PlateAppearanceEnded { batter: H2, result: PaResult::BattedBall },
             GameEnded { away: 0, home: 1, innings: 9, walk_off: true },
-        ], Some((H2, false, vec![(H1, 3), (H2, 0)])), result);
+        ], runners.clone().map(|rs| (H2, false, rs)), result);
 
         let b = box_score(&w.finish(0, 1).0).unwrap();
         let t = &b.teams[1];
         assert_eq!((t.left_on_base, b.lob_by_half[0]), (1, 1), "{result:?}");
-        assert_eq!(t.pa, t.runs + t.left_on_base, "{result:?}");
+        let outs = b.outs_by_half[0];
+        assert_eq!((t.pa, t.runs, outs), (2, 1, 0), "{result:?}");
+        assert_eq!(t.pa, t.runs + t.left_on_base + outs, "{result:?}");
     }
 }

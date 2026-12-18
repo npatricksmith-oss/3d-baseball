@@ -499,15 +499,13 @@ pub fn box_score_with_options(bytes: &[u8], options: scorer::ScorerOptions) -> R
                     let t = &mut b.teams[side];
                     t.pa += 1;
                     l.pa += 1;
-                    // OBR 9.02(g): if another runner makes the third out before the
-                    // batter reaches first, the batter is stranded even though the scorer
-                    // denies the hit. Count him once by identity, as on a walk-off.
-                    let third_out = outs_in_half >= 3 && ruling.outcome == scorer::Outcome::Out;
+                    // OBR 9.02(g): a third out or walk-off can strand the batter
+                    // before first, regardless of the ruling or missing scorer evidence.
                     let walk_off = events.iter().filter_map(|e| e.body_as_game_ended())
                         .any(|g| g.reason() == ev::GameEndReason::WalkOff);
                     let reached = events.iter().filter_map(|e| e.body_as_scorer_evidence())
-                        .any(|sc| sc.batter() == pa.batter() && (sc.has_first_touch() || walk_off));
-                    if (third_out || reached)
+                        .any(|sc| sc.batter() == pa.batter() && sc.has_first_touch());
+                    if (outs_in_half >= 3 || walk_off || reached)
                         && !events.iter().filter_map(|e| e.body_as_runner_out()).any(|o| o.runner() == pa.batter())
                         && !events.iter().filter_map(|e| e.body_as_run_scored()).any(|r| r.runner() == pa.batter())
                     {
