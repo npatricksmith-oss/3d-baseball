@@ -8,9 +8,10 @@ import { playerPose } from './defense.js'
 import { inning } from './inning-fixture.js'
 import { fieldingAt } from './tags.js'
 import { review } from './review.js'
-import { setupStart, swingBat } from './swing.js'
+import { setupStart, swingBat, swingPose } from './swing.js'
+import { fitToBase } from './motion.js'
 
-const { plays } = JSON.parse(readFileSync('public/replay.json'))
+const { plays, park } = JSON.parse(readFileSync('public/replay.json'))
 
 test('seeking in either direction returns to the same shot and receiver', () => {
   for (const play of plays) {
@@ -182,6 +183,35 @@ test('seed 23 inning 2 play 54 follows the receiver away from second in Game vie
   checkGameView(play)
   assert.equal(shot(play.duration), 'chase')
   assert.equal(shot(receiver.at), 'base')
+})
+
+test('23 / 254 Lead runner keeps both feet and second in view on the corrected double', () => {
+  const play = inning(23, 9).find((p) => p.index === 254)
+  const actor = play.actors.find((a) => a.id === play.batter)
+  const { timing, events } = review(play)
+  const aspect = 16 / 9
+  const second = new Vector3(0, park.base * Math.SQRT2, 0.09)
+  for (const t of [10.37, 10.5, 11, 10.37]) {
+    const shot = shotAt('runner', t, timing, events)
+    const { position, target, fov } = framing(play, t, shot, aspect, events, park)
+    const camera = new PerspectiveCamera(fov, aspect, 0.1, 500)
+    camera.up.set(0, 0, 1)
+    camera.position.copy(position)
+    camera.lookAt(target)
+    camera.updateMatrixWorld()
+    const pose = swingPose(play, actor, t, timing, park.base)
+    const points = [second.clone()]
+    for (const leg of pose.legs) {
+      fitToBase(leg, park.base)
+      const foot = leg.ankle.clone()
+      foot.x *= pose.mirror
+      points.push(foot)
+    }
+    for (const point of points) {
+      const { x, y, z } = point.project(camera)
+      assert.ok(Math.max(Math.abs(x), Math.abs(y)) < 0.92 && Math.abs(z) < 1, `clipped at ${t} s`)
+    }
+  }
 })
 
 test('the runner lens stays on the same player through turns and falls back to the batter', () => {

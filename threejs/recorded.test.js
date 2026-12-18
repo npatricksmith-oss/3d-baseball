@@ -173,7 +173,7 @@ test('17 / 29 lifts the lead knee, folds the web in front and bends into the lan
   }
 })
 
-test('14 / 54 clears the edge of the bag without a sudden drop on the far side', () => {
+test('14 / 54 plants on second without a sudden drop off the edge', () => {
   const { play, timing, park } = replay(14, 54)
   const runner = play.actors.find((a) => a.id === play.batter)
   const step = (t) => {
@@ -187,8 +187,10 @@ test('14 / 54 clears the edge of the bag without a sudden drop on the far side',
     assert.ok(Math.abs(leg.ankle.z - prev.ankle.z) < 0.006)
     prev = leg
   }
-  assert.ok(step(11.07).ankle.z > 0.22)
-  assert.equal(prev.ankle.z, 0.092)
+  // Howard used to step over the bag and land on the dirt. He now
+  // holds the same flat print on top of second throughout the turn.
+  assert.equal(prev.ankle.z, 0.182)
+  assert.deepEqual(step(11.07).ankle, prev.ankle)
 })
 
 test('159 / 37 Broadcast cuts from first to the covering pitcher before Receive', () => {

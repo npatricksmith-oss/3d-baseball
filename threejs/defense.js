@@ -196,7 +196,12 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
   const rightFirst = offMound ? throwingSide < 0 : opening > 0
   const run = actor.fielding
     ? gait(actor, t, first, { cover, stature: style.stature, opening, rightFirst })
-    : gait(actor, t, actor.track[0][0] - 0.37, { base, leadUntil: contact, stature: style.stature })
+    : gait(actor, t, actor.track[0][0] - 0.37, {
+        base,
+        pitch: play.pitch,
+        leadUntil: contact,
+        stature: style.stature,
+      })
   // Once a catch sets the footfalls, use their clock for the hips,
   // counter-rotation and arms as well. The wrist trails the elbow.
   if (rhythm) {
@@ -257,7 +262,8 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
   const set = Math.max(reach, catcher, slide, event?.bag ? plant : 0)
   const moving = (1 - set) * (1 - field) * (1 - throwMove) * run.pace * (1 - shuffle)
   const balance = run.balance * (actor.fielding ? moving : 1)
-  const bob = (run.bob - 0.04 * Math.abs(run.drive)) * moving
+  const accelSink = 0.045 * Math.max(0, run.drive) * moving
+  const bob = (run.bob - 0.04 * Math.abs(run.drive)) * moving - accelSink
   const bend = split?.pivot
     ? 0.088 * ease(dt, -0.46, -0.094) * (1 - ease(release, -0.219, 0.053))
     : 0
@@ -294,27 +300,29 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
     ),
   )
   const breath = 0.008 * Math.sin(t * 3 + actor.id) * (1 - pace) * (1 - field)
+  const runTorso = runningTorso(heading, run, style.stature)
+  const fieldTorso = facing(
+    new V(),
+    run.bank * moving + 0.044 * balance,
+    0.095 +
+      0.104 * run.drive * moving +
+      0.085 * pace +
+      0.085 * ready +
+      0.28 * low +
+      0.11 * reach +
+      0.19 * stretch +
+      (outfield ? 0.229 : 0.172) * stepThrough,
+    0.515 * style.stature +
+      breath -
+      0.2 * low -
+      0.086 * slide -
+      0.045 * ready -
+      0.065 * reach -
+      0.079 * stepThrough,
+  )
   const neck = !actor.fielding
-    ? pelvis.clone().add(runningTorso(heading, run, style.stature))
-    : facing(
-        pelvis,
-        run.bank * moving + 0.044 * balance,
-        0.095 +
-          0.104 * run.drive * moving +
-          0.085 * pace +
-          0.085 * ready +
-          0.28 * low +
-          0.11 * reach +
-          0.19 * stretch +
-          (outfield ? 0.229 : 0.172) * stepThrough,
-        0.515 * style.stature +
-          breath -
-          0.2 * low -
-          0.086 * slide -
-          0.045 * ready -
-          0.065 * reach -
-          0.079 * stepThrough,
-      )
+    ? pelvis.clone().add(runTorso)
+    : pelvis.clone().add(fieldTorso.lerp(runTorso, moving * (1 - ready)))
   if (!actor.fielding) neck.z += breath
   // Let the glove-side hip and shoulder lead a long stretch. Staying
   // square here would pull the back shoe off the bag or lengthen the
@@ -329,6 +337,7 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
     heading +
     1.145 * extend +
     0.19 * beat +
+    (!actor.fielding ? run.bank * 0.42 * (1 - shuffle) : 0) +
     throwingSide * (throwMove - 0.62 * toss) * (1.054 - 1.807 * ease(release, -0.121, 0.098))
   // Get the throwing shoulder to the side of a ground ball, leaving
   // room to bring the glove up under the eyes during the exchange.
@@ -497,6 +506,7 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
   const glance = Math.sin(bearing) * (0.73 + 0.27 * Math.cos(bearing)) * ease(distance, 1.2, 4.4)
   const head =
     heading +
+    (!actor.fielding ? run.bank * 0.9 * (1 - shuffle) : 0) +
     glance * (1 - faceThrow) * (1 - faceBall) * (actor.fielding ? 1.02 : 0.43 + 0.57 * shuffle)
   // Settle on the incoming height before the catch. The next recorded
   // ball sample can be over a metre higher as it switches to the holder.
@@ -583,9 +593,11 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
     const print = weight && steps.foot(side, pelvis, hips)
     if (print) {
       // Lift into a new footprint instead of sliding a flat sole from
-      // the last receiving step. Ground balls already have a plan.
+      // the last receiving step or stationary stance.
+      const gap = ankle.distanceTo(print.ankle)
       ankle.lerp(print.ankle, weight)
       if (!steps.pickup) ankle.z += 0.079 * Math.sin(Math.PI * weight)
+      else if (gap > 0.005) ankle.z += 0.068 * Math.sin(Math.PI * weight) * ease(gap, 0.005, 0.08)
     }
     // fitToBase will lift the cleat. Let that height contribute to
     // the reach before deciding whether a high catch needs a jump.
@@ -665,6 +677,7 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
   }
 
   const legs = [legPose(-1, feet[0]), legPose(1, feet[1])]
+  if (!actor.fielding) for (const leg of legs) leg.runner = true
   function armPose(side) {
     const glove = side !== throwingSide
     const shoulder = shoulderAt(side)
