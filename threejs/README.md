@@ -93,7 +93,9 @@ throwing hand takes it, then follows that hand until release. Select
 **Tag** to pause when the glove touches the runner.
 The game records who made the tag, who was tagged and when. The viewer
 animates the glove and ball together between the catch and the tag,
-including on a rundown. Try seed 219, inning 1, pitch 17 (index 16).
+including on a rundown. On a long tag the fielder leans and shifts his
+weight over his feet. Try seed 3, inning 4, play index 117, or seed 219,
+inning 1, pitch 17 (index 16).
 
 An uncaught foul ends the play. A caught foul fly stays live for runners
 to tag up. **First step** follows the final fair or foul ruling, even when

@@ -6,6 +6,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { inning } from './inning-fixture.js'
 import { fieldingAt } from './tags.js'
 import { review } from './review.js'
+import { poseAt } from './tracks.js'
 import { profile } from './profiles.js'
 import { playerPose } from './defense.js'
 import { setupStart, swingPose } from './swing.js'
@@ -103,6 +104,33 @@ test('seed 23 inning 1 pitch 1 keeps the catcher in his crouch on a low strike',
       const knee = bone('calf' + side)
       assert.ok(knee.z < bone('neck_01').z)
       assert.ok(knee.distanceTo(bone('thigh' + side)) >= 0.4 * stature)
+    }
+  }
+})
+
+test('seed 3 inning 4 play 117 reaches the runner without stretching the torso', () => {
+  const play = inning(3, 4).find((p) => p.index === 117)
+  const info = review(play)
+  const event = info.events.at(-1)
+  const [tag] = event.tags
+  const frame = defenderAt(play, info, event)
+  const { stature } = profile(event.actor)
+  for (let i = -16; i <= Math.ceil((play.duration - tag.at) * hz); i++) {
+    const t = Math.min(tag.at + i / hz, play.duration)
+    const { bone, ball, pose } = frame(t)
+    const spine = bone('pelvis').distanceTo(bone('neck_01')) / stature
+    assert.ok(spine >= 0.463 && spine <= 0.59, 'torso at ' + t + ' measured ' + spine)
+    for (const side of ['_l', '_r']) {
+      const knee = bone('calf' + side)
+      for (const end of ['thigh', 'foot']) {
+        const length = knee.distanceTo(bone(end + side)) / stature
+        assert.ok(length >= 0.4 && length <= 0.516, end + ' at ' + t)
+      }
+    }
+    assert.ok(ball.distanceTo(pose.arms[pose.gloveArm].hand) < 0.001)
+    if (i === 0) {
+      const runner = play.actors.find((a) => a.id === tag.runner)
+      assert.ok(ball.clone().setZ(0).distanceTo(poseAt(runner.track, t).position) < 0.24)
     }
   }
 })

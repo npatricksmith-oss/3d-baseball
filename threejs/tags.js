@@ -1,4 +1,5 @@
 import { ease, joint } from './motion.js'
+import { solveLeg } from './legs.js'
 import { profile } from './profiles.js'
 import { poseAt } from './tracks.js'
 import { playerPose } from './defense.js'
@@ -58,7 +59,7 @@ function sweep(play, event, t, pose) {
     const offset = poseAt(runner.track, tag.at).position.sub(poseAt(actor.track, tag.at).position)
     offset.setLength(Math.max(0, offset.length() - 0.17))
     const point = poseAt(actor.track, t).position.add(offset).setZ(event.terminal ? 0.52 : 0.9)
-    reach(pose, actor, point, weight)
+    reach(pose, actor, point, weight, true)
     pose.glove.close = Math.max(pose.glove.close, weight)
     return
   }
@@ -66,15 +67,31 @@ function sweep(play, event, t, pose) {
 
 // The glove model places the pocket at the hand. Lean with the reach,
 // then solve the elbow again with the same arm length as the catch.
-function reach(pose, actor, point, weight) {
+function reach(pose, actor, point, weight, tag = false) {
   const arm = pose.arms[pose.gloveArm]
-  const length = 0.343 * profile(actor).stature
+  const { stature } = profile(actor)
+  const length = 0.343 * stature
   const pole = arm.elbow.clone().sub(arm.shoulder.clone().lerp(arm.hand, 0.5)).normalize()
   // At full reach use the exact same point throughout a held tag.
   if (weight === 1) arm.hand.copy(point)
   else arm.hand.lerp(point, weight)
-  const reach = arm.hand.clone().sub(arm.shoulder)
-  const lean = reach.setLength(Math.max(0, reach.length() - 2 * length) * weight)
+  // Start shifting weight with the sweep instead of waiting until the
+  // arm is straight. The glove and shoulder approach their targets together.
+  const lean = (tag ? point : arm.hand).clone().sub(arm.shoulder)
+  lean.setLength(Math.max(0, lean.length() - 2 * length) * weight)
+  if (tag && lean.lengthSq()) {
+    // Bend from the waist, keeping the spine the same length. Carry the
+    // remaining reach through both hips and refit the knees over the prints.
+    const spine = pose.neck.clone().sub(pose.pelvis)
+    const bend = lean.clone().clampLength(0, 0.32 * stature)
+    const tilted = spine.clone().add(bend).setLength(spine.length())
+    const shift = spine.add(lean).sub(tilted)
+    pose.pelvis.add(shift)
+    for (const leg of pose.legs) {
+      leg.hip.add(shift)
+      solveLeg(leg)
+    }
+  }
   pose.neck.add(lean)
   arm.shoulder.add(lean)
   const other = pose.arms[1 - pose.gloveArm]
