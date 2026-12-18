@@ -47,9 +47,11 @@ has loaded.
 ## Game view
 
 Select **Game view** for a low angle behind home. The catcher is hidden
-while the lens occupies his position. Just after contact, a higher camera
-follows the flight, tilts up for high pop-ups, narrows on the catch
-and opens up for the throw.
+while the lens occupies his position. After contact, the camera stays low
+for up to 2.4 metres of flight. It switches sooner if a steep pop-up or
+wide foul would approach the edge of the picture. The higher camera follows
+the flight, tilts up for high pop-ups, narrows on the catch and opens up
+for the throw.
 A soft white glint makes the distant ball easier to see. The game camera
 cuts to foul territory for the final throw to a bag and follows the
 receiver if he carries the ball away. Try play 9 to see
@@ -263,6 +265,9 @@ actor paths, bat, ball and collision. This client has no Unreal dependencies.
   through each possession in seven innings
   (seed 1 inning 2, seed 9 innings 2, 3 and 5, seed 201 innings 3 and 4,
   and seed 219 inning 1).
+  The Game view test checks every frame at 60 Hz for balls that rise above
+  10 metres, including fouls, at 16:9, 4:3 and portrait sizes. It covers
+  the first inning of seeds 1, 6, 18, 22 and 23 and the third inning of seed 1.
   `npm run build` exports seed 1 and builds the site in `dist/`.
   Run `npx vite preview` to check that build.
 - The arm and leg solvers use two linked segments with elbow and knee

@@ -3,7 +3,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { PerspectiveCamera, Vector3 } from 'three'
-import { framing, shotAt } from './camera.js'
+import { chaseAt, framing, shotAt } from './camera.js'
 import { playerPose } from './defense.js'
 import { inning } from './inning-fixture.js'
 import { fieldingAt } from './tags.js'
@@ -136,7 +136,7 @@ function checkGameView(play) {
         const v = point.project(camera)
         assert.ok(
           Math.max(Math.abs(v.x), Math.abs(v.y)) < 0.96 && Math.abs(v.z) < 1,
-          'play ' + play.index + ' at ' + t + ' in ' + shot.mode,
+          `play ${play.index} at ${t} in ${shot.mode} (aspect ${aspect}): ${v.toArray()}`,
         )
       }
       check(ball)
@@ -153,11 +153,24 @@ test('Game view keeps the bat, live ball and receiving bag in the shot', () => {
   for (const play of plays) checkGameView(play)
 })
 
-test('seed 1 inning 3 play 92 keeps Murphy’s high pop-up in Game view', () => {
-  const play = inning(1, 3).find((p) => p.index === 92)
-  assert.ok(play.ball.some(([, point]) => point[2] > 45))
-  checkGameView(play)
+test('Game view cuts sooner for a steep pop-up than a level hit at the same speed', () => {
+  const cut = (vy, vz) => {
+    const ball = [
+      [0, [0, 0.5, 1], [0, vy, vz]],
+      [0.2, [0, 0.5 + vy * 0.2, 1 + vz * 0.2], [0, vy, vz]],
+    ]
+    return chaseAt({ ...plays[0], ball }, { contact: 0, finish: 0.2 })
+  }
+  assert.ok(cut(0, 30) < cut(30, 0))
 })
+
+for (const [seed, number] of [[1, 1], [1, 3], [6, 1], [18, 1], [22, 1], [23, 1]]) {
+  test(`Game view keeps high flies and pop-ups in frame at 60 Hz (seed ${seed}, inning ${number})`, () => {
+    const flies = inning(seed, number).filter((p) => p.ball.some(([, point]) => point[2] > 10))
+    assert.ok(flies.length > 0)
+    for (const play of flies) checkGameView(play)
+  })
+}
 
 test('seed 23 inning 2 play 54 follows the receiver away from second in Game view', () => {
   const play = inning(23, 2).find((p) => p.index === 54)

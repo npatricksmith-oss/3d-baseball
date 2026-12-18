@@ -1,4 +1,4 @@
-import { Vector3 as V } from 'three'
+import { PerspectiveCamera, Vector3 as V } from 'three'
 import { angle, ease, forward, turn } from './motion.js'
 import { ballAt, poseAt } from './tracks.js'
 
@@ -21,6 +21,30 @@ function cutAt(events, i) {
   return Math.min(e.throwAt + 0.15, (e.throwAt + arrival) / 2)
 }
 
+// Plan the cut once so a seek or a descending ball can't bring back the
+// plate shot. At the fit breakpoint the box lens is closest and narrowest.
+const boxAspect = 1.28
+export function chaseAt(play, { contact, finish }) {
+  const { position, target, fov } = framing(play, contact, { mode: 'box' }, boxAspect, [])
+  const camera = new PerspectiveCamera(fov, boxAspect)
+  camera.up.set(0, 0, 1)
+  camera.position.copy(position)
+  camera.lookAt(target)
+  camera.updateMatrixWorld()
+
+  // Show the first few metres of flight unless the ball approaches an
+  // edge sooner. Cut on the last safe sample, keeping contact in view.
+  const start = ballAt(play.ball, contact)
+  const step = 1 / 120
+  for (let t = contact; t < finish; t += step) {
+    const ball = ballAt(play.ball, t + step)
+    if (ball.distanceTo(start) >= 2.4) return t
+    const { x, y } = ball.project(camera)
+    if (Math.max(Math.abs(x), Math.abs(y)) >= 0.8) return t
+  }
+  return finish
+}
+
 // Choose a shot from the play clock, including on reverse seeks or cuts
 // across multiple bases. Inspection cameras follow their selected roles.
 export function shotAt(view, t, timing, events) {
@@ -34,8 +58,7 @@ export function shotAt(view, t, timing, events) {
     return { mode: 'fielder', index: runnerPlay ? index : Math.max(1, index) }
   }
   if (view === 'game') {
-    // Cut before a steep drive can clear the top of the low plate shot.
-    if (!timing || t < timing.contact + 0.09) return { mode: 'box' }
+    if (!timing || t <= timing.chaseAt) return { mode: 'box' }
     const last = events.at(-1)
     if (last?.bag && events.length > 1) {
       const from = events.at(-2).throwAt
@@ -69,7 +92,7 @@ export function framing(play, t, shot, aspect, events, { base = 27.432, ball } =
   const position = new V()
   const target = new V()
   let fov = 39
-  const fit = Math.max(1, 1.28 / aspect)
+  const fit = Math.max(1, boxAspect / aspect)
   const event = events[index]
   const finish = play.bat.at(-1)?.[0] ?? 0
   if (mode === 'box') {
