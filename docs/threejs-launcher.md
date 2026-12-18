@@ -43,6 +43,7 @@ leaves the entire session untouched.
 
 - **Save this game** asks for a short note and stores the seed, date, note, the exported replay file
   (`replay.json`) and the built viewer in `~/3D Baseball Saved Games/<date time> seed <N> - <note>/`.
+  New saves include the player model and all 11 textures.
   Each save appears under a new name only when complete. An interrupted save can leave a hidden
   `.saving-` folder that the list skips.
 - **Open a saved game…** lists saves newest first by date and note. It skips unreadable saves,
@@ -70,7 +71,8 @@ Ctrl-C also stops a build in progress and its child processes.
 ## Tests
 
 `python3 bin/test_threejs_launcher.py` covers seed and argument handling, the update check, saving and
-listing, serving and stopping, and (with Rust installed) that one seed exports identical bytes twice.
+listing, serving and stopping. With Rust installed, it checks that one seed exports identical bytes
+twice. After `npm ci` in `threejs/`, it also checks that the model and textures load after reopening a save.
 Run `cargo test --manifest-path sim/Cargo.toml --release -p bb_game --example three_replay` to check
 the exporter, including seed 16's 302 pitches and 2–1 walk-off in the 11th, and a game starting in inning 31.
 Set `BB_SKIP_SLOW=1` to skip the export check.

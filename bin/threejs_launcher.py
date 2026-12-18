@@ -434,7 +434,7 @@ class Session:
                         raise LaunchError("The installed viewer files don't match this game.")
         self.run(["npm", "ls", "--depth=0"], cwd=folder)
         # npm ls checks versions but misses missing code and native bindings.
-        # Match the Vite aliases in build_threejs.mjs and the addon in shapes.js.
+        # Match the Vite aliases in build_threejs.mjs and the viewer's Three.js addons.
         probe = """
             import { createRequire } from 'node:module';
             import { pathToFileURL } from 'node:url';
@@ -442,6 +442,7 @@ class Session:
             const { build } = await import(pathToFileURL(require.resolve('vite')));
             if (typeof build !== 'function') throw new Error('Missing Vite build function');
             import './node_modules/three/build/three.module.js';
+            import { GLTFLoader } from './node_modules/three/examples/jsm/loaders/GLTFLoader.js';
             import { mergeGeometries } from './node_modules/three/examples/jsm/utils/BufferGeometryUtils.js';
         """
         self.run(["node", "--input-type=module", "-e", probe], cwd=folder,
@@ -526,7 +527,7 @@ class Session:
             bundle.seek(0)
             for line in bundle:
                 name, content = json.loads(line)
-                with self.workspace.output(name) as file:
+                with self.workspace.output(_public_name(name)) as file:
                     file.write(base64.b64decode(content, validate=True))
         self.workspace.verify()
         if not (self.viewer / "replay.json").is_file():

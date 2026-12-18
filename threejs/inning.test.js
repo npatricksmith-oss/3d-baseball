@@ -1,8 +1,5 @@
-import { execFileSync } from 'node:child_process'
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
-import { tmpdir } from 'node:os'
-import { join, resolve } from 'node:path'
-import { shotAt } from './camera.js'
+import { inning } from './inning-fixture.js'
+import { framing, shotAt } from './camera.js'
 import { review } from './review.js'
 import { ballAt, poseAt } from './tracks.js'
 import { scoreboard } from './scoreboard.js'
@@ -47,19 +44,6 @@ test('batter jumps land on first pitches in either direction, including across h
   assert.equal(destination(plays, 2, 'previous'), 1)
   assert.equal(destination(plays, 2, 'next'), 3)
 })
-
-function inning(seed, number = 1) {
-  const cwd = mkdtempSync(join(tmpdir(), 'three-inning-'))
-  try {
-    execFileSync('cargo', [
-      'run', '--quiet', '--locked', '--release', '--manifest-path', resolve('../sim/Cargo.toml'),
-      '-p', 'bb_game', '--example', 'three_replay', '--', String(seed), '--inning', String(number),
-    ], { cwd })
-    return JSON.parse(readFileSync(join(cwd, 'public/replay.json'))).plays
-  } finally {
-    rmSync(cwd, { recursive: true, force: true })
-  }
-}
 
 test('seed 23 shows misses, takes and a hit batter without a false contact or catch', () => {
   const plays = inning(23)
@@ -209,6 +193,21 @@ test('Broadcast follows a strikeout and caught stealing through the tag and on r
   assert.deepEqual(shot(play.duration), shot(receiver.at))
   assert.equal(shot(catcher.at - 0.01).mode, 'duel')
   assert.equal(shotAt('duel', tag, timing, events).mode, 'duel')
+})
+
+test('Game view leaves the box for a steal and Follow ball tracks the tagging glove', () => {
+  const play = inning(219)[16]
+  const { events, timing } = review(play)
+  const [catcher, receiver] = events
+  const tag = receiver.tags[0].at
+  const game = (t) => shotAt('game', t, timing, events)
+  assert.deepEqual(game(catcher.throwAt), { mode: 'fielder', index: 0 })
+  assert.deepEqual(game(tag), { mode: 'fielder', index: 1 })
+  assert.equal(game(catcher.at - 0.01).mode, 'box')
+  const { ball } = fieldingAt(play, events, tag, catcher.at)
+  const { target } = framing(play, tag, { mode: 'follow' }, 16 / 9, events, { ball })
+  assert.deepEqual(target, ball)
+  assert.ok(target.distanceTo(ballAt(play.ball, tag)) > 0.1)
 })
 
 test('a tag between bases leaves the following throw to first intact', () => {
