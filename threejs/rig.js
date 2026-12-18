@@ -1,3 +1,4 @@
+import { swingArm } from './bat-arm.js'
 import { shoulderCap, solveArm } from './arms.js'
 import { fieldMitt } from './distance.js'
 import { dressAthlete } from './athlete.js'
@@ -221,8 +222,8 @@ export function playerRig(world, athlete, actor, mirror, gloveArm, far = false) 
     // of the shoulder even when the throwing elbow rises above it.
     const caps = p.arms.map((arm) => shoulderCap(p, arm))
     const cuffs = p.arms.map((arm, i) => {
-      if (arm.grip || arm.finishGrip) return
-      solveArm(arm, caps[i], i ? 1 : -1, style.stature, gloveArm === i ? p.glove : null)
+      if (arm.grip || arm.finishGrip) swingArm(p, arm, caps[i], i ? 1 : -1, style.stature)
+      else solveArm(arm, caps[i], i ? 1 : -1, style.stature, gloveArm === i ? p.glove : null)
       return arm.wrist
     })
     if (glove) glove(p, p.arms[gloveArm])

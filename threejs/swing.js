@@ -1,3 +1,4 @@
+import { battingArms } from './bat-arm.js'
 import { legTarget } from './legs.js'
 import { Vector3 as V, MathUtils, Quaternion } from 'three'
 import { poseAt, batAt } from './tracks.js'
@@ -52,11 +53,11 @@ export function swingBat(play, actor, t) {
 
 // Keep the heel of each hand clear of the shoulder and move the head
 // out of the path of the barrel. These corrections affect the pose only.
-function makeRoom(neck, pelvis, front, knob, grip, pulling, loading) {
+function makeRoom(neck, pelvis, front, knob, grip, pulling, loading, rise) {
   const handle = knob.clone().addScaledVector(grip, 0.127)
-  const gap = 0.166 + pulling * 0.052 - handle.sub(neck).dot(front)
+  const gap = 0.16 + pulling * 0.077 + rise * 0.127 - handle.sub(neck).dot(front)
   // Soften both ends of the correction as the grip sweeps past the chest.
-  neck.addScaledVector(front, -0.255 * Math.tanh((gap + Math.hypot(gap, 0.042)) / 0.51))
+  neck.addScaledVector(front, -0.391 * Math.tanh((gap + Math.hypot(gap, 0.042)) / 0.782))
 
   const head = neck.clone().addScaledVector(neck.clone().sub(pelvis).normalize(), 0.106)
   head.z += 0.094
@@ -93,6 +94,14 @@ const releaseEnd = 0.31
 function letGo(last, chest, neck, arm, side) {
   const lead = side === 1
   const start = last.arms[Number(lead)]
+  arm.finishTurn = last.chest - chest
+  arm.finishNeck = last.neck
+  arm.running = {
+    ...arm,
+    shoulder: arm.shoulder.clone(),
+    elbow: arm.elbow.clone(),
+    hand: arm.hand.clone(),
+  }
   const { shoulder, elbow, hand, release } = arm
   const rotate = (v) => v.applyAxisAngle(up, last.chest - chest)
   const out = across(chest).multiplyScalar(side)
@@ -126,25 +135,7 @@ function letGo(last, chest, neck, arm, side) {
   arm.finishGrip = start
 }
 
-// Both hands stay on the recorded handle. When a forearm nearly lines
-// up with it, that arm alone gives an unstable direction for the palm.
-// Use the other arm to guide the roll through extension and the wrap.
-function wrap(arms, dt) {
-  const radial = arms.map(({ hand, elbow, grip }) => hand.clone().sub(elbow).projectOnPlane(grip))
-  const turn =
-    2.12 -
-    0.55 * ease(dt, -0.207, -0.1) +
-    1.65 * ease(dt, -0.095, 0.024) +
-    1.6 * ease(dt, 0.004, 0.12) +
-    1.72 * ease(dt, 0.108, 0.35)
-  for (const [i, arm] of arms.entries()) {
-    const other = radial[1 - i].clone().applyAxisAngle(arm.grip, i ? turn : -turn)
-    const help = 0.78 * (1 - ease(radial[i].length(), 0.09, 0.25))
-    arm.radial = radial[i].clone().addScaledVector(other, help).normalize()
-  }
-}
-
-// At most one additional pose is needed, only during the first step.
+// After planning, only the first step needs a second pose.
 // Always take it at the last bat sample, including on backward seeks.
 export function swingPose(play, actor, t, timing, base) {
   const { finish } = timing
@@ -154,7 +145,8 @@ export function swingPose(play, actor, t, timing, base) {
 }
 
 // Solve in a common space with the batter on +X, then mirror the whole rig.
-function pose(play, actor, t, { launch, contact, finish }, base, last) {
+function pose(play, actor, t, timing, base, last, planning = false) {
+  const { launch, contact, finish } = timing
   const mirror = Math.sign(actor.track[0][1][0]) || 1
   const local = (v) => new V(mirror * v.x, v.y, v.z)
   const style = profile(actor)
@@ -172,16 +164,40 @@ function pose(play, actor, t, { launch, contact, finish }, base, last) {
   const unwind = ease(t, Math.max(launch + 0.025, contact - 0.105), contact + 0.092)
   const rise = ease(t, contact, finish)
   const exit = ease(t, finish - 0.09, finish + 0.19)
-  const hips = angleMix(
+  const hipTurn = angleMix(
     0.08 + stance.open * (1 - load) - 0.31 * load + 2.14 * turn,
     heading + 0.14 * swing * pace,
     exit,
   )
+  // Set up for pitch height and location before launch. Moving the
+  // spine with each bat sample would jerk the shoulders at impact.
+  const atContact = batAt(play.bat, contact)
+  const knobHeight = atContact.position.z
+  const horizontal = atContact.position.x * mirror
+  const inside = ease(horizontal, 0.535, 0.752)
+  const outside = 1 - ease(horizontal, 0.41, 0.555)
+  const shift =
+    ease(t, contact - 0.162, contact - 0.044) * (1 - ease(t, contact - 0.006, contact + 0.13))
+  const depth = atContact.position.y - 0.395
+  const high = ease(knobHeight / stature, 1.17, 1.36)
+  const low = 1 - ease(knobHeight / stature, 1.02, 1.32)
+  const stepIn =
+    ease(t, contact - 0.145, contact - 0.028) * (1 - ease(t, contact + 0.023, contact + 0.19))
   const chest = angleMix(
-    -0.04 + 0.086 * settle - 0.29 * load + 2.35 * unwind + 0.37 * rise,
+    -0.04 +
+      0.086 * settle -
+      0.29 * load +
+      2.35 * unwind +
+      (0.105 * high - 0.255 * low * ease(unwind, 0.02, 0.4)) * stepIn +
+      0.37 * rise,
     heading + (-0.2 * swing * pace + bank * 0.48),
     ease(t, finish - 0.026, finish + 0.245),
   )
+  const coil = angleMix(chest, hipTurn, 1) - chest
+  const hips =
+    Math.abs(coil) <= 0.83
+      ? hipTurn
+      : chest + Math.sign(coil) * (0.83 + 0.21 * Math.tanh((Math.abs(coil) - 0.83) / 0.21))
   // Drive low out of the box, then rise as the first strides lengthen.
   const drive =
     ease(t, contact + 0.085, finish + 0.16) * (1 - ease(t, finish + 0.22, finish + 0.85))
@@ -196,6 +212,7 @@ function pose(play, actor, t, { launch, contact, finish }, base, last) {
           0.065 * ease(t, contact + 0.03, contact + 0.16)) *
           (1 - exit),
         0.93 * stature -
+          0.07 * low * stepIn -
           stance.sink * (1 - stride) +
           0.02 * settle -
           0.088 * drive -
@@ -226,10 +243,31 @@ function pose(play, actor, t, { launch, contact, finish }, base, last) {
   const front = forward(chest)
   const pulling =
     ease(t, Math.min(launch - 0.034, contact - 0.114), contact - 0.061) *
-    (1 - ease(t, contact - 0.052, contact + 0.032))
-  const tilt = (0.075 * turn - 0.115 * rise) * (1 - exit)
+    (1 - ease(t, contact - 0.029, contact + 0.044))
+  pelvis.x += shift * (0.137 * inside - 0.035 * outside)
+  neck.x += shift * (0.229 * inside - 0.041 * outside)
+  neck.y += 0.054 * high * stepIn + depth * 0.72 * shift
+  const reachBack =
+    ease(t, contact - 0.057, contact + 0.014) * (1 - ease(t, contact + 0.012, contact + 0.084))
+  const extension =
+    ease(t, contact + 0.003, contact + 0.068) * (1 - ease(t, contact + 0.069, contact + 0.167))
+  const tilt = (0.073 * turn - 0.11 * rise + 0.036 * reachBack - 0.045 * extension) * (1 - exit)
   if (bat) {
-    // Let the shoulders follow the handle on a low outside pitch.
+    // Rise to a high pitch, reach into the outside corner and keep
+    // room for both elbows while wrapping around the front shoulder.
+    neck.z +=
+      0.024 * reachBack +
+      0.046 *
+        high *
+        ease(t, contact - 0.086, contact - 0.016) *
+        (1 - ease(t, contact + 0.004, contact + 0.075))
+    const wrapped = ease(t, contact + 0.118, contact + 0.261)
+    const near = knob.clone().addScaledVector(grip, 0.077).sub(neck).dot(across(chest))
+    const around = wrapped * 0.183 * Math.tanh((0.27 - near) / 0.19)
+    neck.addScaledVector(across(chest), -around)
+    pelvis.addScaledVector(across(chest), -0.69 * around)
+    const reachSide = knob.clone().sub(neck).dot(across(chest))
+    neck.addScaledVector(across(chest), extension * 0.5 * Math.min(0, reachSide + 0.03))
     const offset = knob
       .clone()
       .addScaledVector(grip, 0.077)
@@ -239,13 +277,23 @@ function pose(play, actor, t, { launch, contact, finish }, base, last) {
     const reach = 0.2 * ease(offset.length(), 0.684, 0.965)
     neck.addScaledVector(offset.normalize(), reach)
     pelvis.addScaledVector(offset, reach * 0.26)
-    makeRoom(neck, pelvis, front, knob, grip, pulling, t < contact)
+    makeRoom(
+      neck,
+      pelvis,
+      front,
+      knob,
+      grip,
+      pulling,
+      t < contact,
+      ease(t, contact + 0.083, contact + 0.204),
+    )
   } else if (last) {
     // Carry the finish with the advancing runner. The old handle
     // position is already behind him by the time both arms are free.
     const anchor = local(poseAt(actor.track, finish).position)
     const carried = last.neck.clone().sub(anchor).add(root)
     neck.lerp(carried, 1 - ease(t, finish, finish + 0.22))
+    pelvis.lerp(last.pelvis.clone().sub(anchor).add(root), 1 - ease(t, finish, finish + 0.147))
   }
   const balance = run.balance * exit
   const legs = [],
@@ -295,7 +343,7 @@ function pose(play, actor, t, { launch, contact, finish }, base, last) {
     if (!bat) {
       const arm = runningArm(shoulder, heading, side, run, style)
       // The upper hand leaves first. Let the lower hand trail the finish.
-      const release = ease(t - finish, lead ? 0.036 : 0, lead ? releaseEnd : 0.243)
+      const release = ease(t - finish, lead ? 0.036 : 0, lead ? releaseEnd : 0.292)
       arm.release = release
       if (last && release < 1) letGo(last, chest, neck, arm, side)
       arms.push(arm)
@@ -307,8 +355,15 @@ function pose(play, actor, t, { launch, contact, finish }, base, last) {
     // swing without relaxing the grip constraint.
     if (lead) {
       shoulder.addScaledVector(front, 0.073 * pulling)
-      shoulder.z -= 0.051 * pulling
+      shoulder.z -= (0.045 - high * 0.039) * pulling
     }
+    if (lead)
+      shoulder.addScaledVector(
+        across(chest),
+        -0.03 *
+          ease(t, contact - 0.38, contact - 0.15) *
+          (1 - ease(t, contact - 0.135, contact - 0.033)),
+      )
     const span = hand.clone().sub(shoulder)
     shoulder.addScaledVector(span.clone().normalize(), 0.088 * ease(span.length(), 0.673, 0.875))
     const pole = across(chest)
@@ -335,7 +390,10 @@ function pose(play, actor, t, { launch, contact, finish }, base, last) {
     elbow.sub(shoulder).applyAxisAngle(axis, roll).add(shoulder)
     arms.push({ shoulder, elbow, hand, grip, release: 0 })
   }
-  if (bat) wrap(arms, t - contact)
+  if (bat && !planning)
+    battingArms(play.bat, mirror, timing, t, arms, stature, (at) =>
+      pose(play, actor, at, timing, base, null, true),
+    )
   return {
     mirror,
     pelvis,
@@ -345,7 +403,10 @@ function pose(play, actor, t, { launch, contact, finish }, base, last) {
     legs,
     arms,
     head: angleMix(
-      1.34 - 0.87 * checkPlate + 0.037 * settle - 0.3 * turn + 0.61 * rise,
+      Math.min(
+        chest + 1.426,
+        1.27 - 0.81 * checkPlate + 0.037 * settle - 0.23 * turn + 0.61 * rise,
+      ),
       heading + bank * 1.35,
       ease(t, finish + 0.04, finish + 0.38),
     ),

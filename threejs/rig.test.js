@@ -560,3 +560,38 @@ test('the force keeps a stud on the rounded bag and steps off without crossing b
     }
   }
 })
+
+test('both arms carry the last handle pose into the run, including on a cold backwards seek', () => {
+  for (const play of plays) {
+    const timing = swingTiming(play)
+    if (!timing) continue
+    const actor = play.actors.find((a) => a.id === play.batter)
+    const world = new Group()
+    const mirror = Math.sign(actor.track[0][1][0])
+    const move = playerRig(world, athlete, actor, mirror)
+    const joints = world
+      .getObjectByName('Face')
+      .skeleton.bones.filter((b) => /^(clavicle|upperarm|lowerarm|hand|index_03)_/.test(b.name))
+    assert.equal(joints.length, 10)
+    function at(replay, t) {
+      const pose = swingPose(replay, actor, t, timing, park.base)
+      move(pose, t)
+      world.updateMatrixWorld()
+      return joints.map((b) => b.matrixWorld.toArray())
+    }
+    // A new track forces a new plan. Start on the far side of the cut.
+    const replay = { ...play, bat: play.bat.slice() }
+    const after = at(replay, timing.finish + 1e-7)
+    const end = at(play, timing.finish)
+    at(play, timing.contact)
+    assert.deepEqual(at(replay, timing.finish), end)
+    assert.deepEqual(at(play, timing.finish + 1e-7), after)
+    for (const [j, values] of after.entries()) {
+      const max = Math.max(...values.map((value, i) => Math.abs(value - end[j][i])))
+      assert.ok(
+        max < 0.00001,
+        'play ' + play.index + ' ' + joints[j].name + ' release delta ' + max,
+      )
+    }
+  }
+})

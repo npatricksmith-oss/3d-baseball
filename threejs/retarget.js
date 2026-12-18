@@ -1,5 +1,5 @@
 import { basis } from './axes.js'
-import { gripShapes } from './grips.js'
+import { gripShapes, batSlant as slant } from './grips.js'
 import { Euler, Matrix4 as M, Quaternion, Vector3 as V } from 'three'
 import { across, forward } from './motion.js'
 
@@ -29,7 +29,6 @@ function limb(rest, key, end, pole) {
 }
 
 // The grip runs diagonally from the little finger to the index.
-const slant = 0.2485
 function fingerCurl(chain, name, neutral, side, angles, tilt) {
   const transverse = direction(neutral, 0)
   const index = direction(neutral, 1)
@@ -63,10 +62,6 @@ function fingerCurl(chain, name, neutral, side, angles, tilt) {
   })
 }
 
-function looseHand({ elbow, hand, shoulder }) {
-  return basis(delta(elbow, hand), delta(elbow, shoulder))
-}
-
 function fingers(bones, rest, side, suffix) {
   const joint = (name) => rest[name + suffix]
   const along = delta(joint('hand'), joint('middle_01'))
@@ -84,43 +79,8 @@ function fingers(bones, rest, side, suffix) {
   })
   const bind = neutral.transpose()
   return (arm, cuff) => {
-    const { hand, release = 0, open = 0.35, ballGrip = 0 } = arm
-    const start = arm.finishGrip ?? arm
-    const { grip } = start
-    const hold = grip ? 1 - release : 0
-    let frame
-    if (arm.palm) frame = arm.palm.clone()
-    else if (hold > 0) {
-      // Place the metacarpals behind the recorded cylinder. A small
-      // diagonal through the palm lets the short outside finger reach.
-      const palm = start.radial.clone().applyAxisAngle(grip, -side * 0.417)
-      frame = basis(palm, grip).multiply(new M().makeRotationZ(slant))
-      if (arm.finishGrip) {
-        // Unwind in forearm space from a single, fixed release frame.
-        // Blending world orientations can change the shortest arc mid-step.
-        const twist = looseHand(start).transpose().multiply(frame)
-        const q = new Quaternion().setFromRotationMatrix(twist)
-        frame = looseHand(arm).multiply(
-          new M().makeRotationFromQuaternion(new Quaternion().slerp(q, hold)),
-        )
-      }
-    } else {
-      frame = looseHand(arm)
-      if (arm.roll) frame.multiply(new M().makeRotationX(-side * arm.roll))
-      if (arm.hinge) frame.multiply(new M().makeRotationY(-side * arm.hinge))
-    }
-    const axis = direction(frame, 0)
-    const palm = direction(frame, 2).multiplyScalar(-side)
-    const wrist =
-      cuff ??
-      hand
-        .clone()
-        .addScaledVector(axis, -0.088 - 0.00335 * hold - 0.02303 * ballGrip)
-        .addScaledVector(
-          palm,
-          -(0.03922 * hold + 0.06089 * ballGrip + 0.038 * (1 - open) * (1 - hold - ballGrip)),
-        )
-        .addScaledVector(direction(frame, 1), -0.01489 * ballGrip)
+    const { release = 0, open = 0.35, ballGrip = 0 } = arm
+    const hold = arm.grip || arm.finishGrip ? 1 - release : 0
     const amount = 0.73 - 0.78 * open
     for (const [i, { chain, curl, pitch }] of digits.entries()) {
       if (!i) {
@@ -139,7 +99,7 @@ function fingers(bones, rest, side, suffix) {
         )
       if (hold) chain.forEach((joint, j) => joint.quaternion.slerp(curl[j], hold))
     }
-    return { wrist, matrix: frame.multiply(bind).setPosition(wrist) }
+    return arm.palm.clone().multiply(bind).setPosition(cuff)
   }
 }
 
@@ -166,16 +126,14 @@ function makeSide(bones, rest, pose, bodyWidth, side, far) {
 
     const pivot = delta(rest.neck_01, j('clavicle')).applyMatrix4(torso)
     joint('clavicle', shoulder(pivot, cap, direction(torso, 1), bodyWidth))
-    const { wrist, matrix } = hand(arm, cuff)
+    const matrix = hand(arm, cuff)
     // Bind the elbow to the bend plane. Rolling the whole forearm with
     // the handle would twist the shared elbow vertices inside out.
-    const pole = arm.palm
-      ? delta(cap, arm.elbow).cross(delta(arm.elbow, wrist)).normalize()
-      : delta(arm.shoulder, arm.elbow).cross(delta(arm.elbow, arm.hand)).normalize()
+    const pole = delta(cap, arm.elbow).cross(delta(arm.elbow, cuff)).normalize()
     joint('upperarm', upper(cap, arm.elbow, pole, bodyWidth))
-    joint('lowerarm', lower(arm.elbow, wrist, pole, bodyWidth * 1.08))
+    joint('lowerarm', lower(arm.elbow, cuff, pole, bodyWidth * 1.08))
     joint('hand', matrix)
-    return wrist
+    return cuff
   }
 }
 
