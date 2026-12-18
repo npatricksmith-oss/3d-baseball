@@ -143,10 +143,13 @@ the runner adjusts nearby steps to plant the inside cleat on the bag.
 That adjustment ends before the next turn. Each landing leaves room
 for the other shoe, and the swinging foot passes outside the hip on a
 reversal. A trot can cut across a corner between two recorded positions.
-The runner adjusts nearby landings to reach the bag and then resumes the
-original rhythm. The viewer checks the rolled cleat and studs against the
-rounded bag and lifts the foot only as far as contact requires. A supporting
-foot beside the bag stays on the dirt. The recorded route stays fixed.
+The runner adjusts nearby landings even for a half-step correction, then
+resumes the original rhythm. If the scoreboard credits an advance and the
+recorded route never reaches the destination, the viewer eases the last
+nine metres of the approach onto the bag. The replay data stays unchanged.
+The runner lifts the shoe before swinging across a bag edge and lowers it
+after clearing the edge. The viewer fits the rolled sole and studs to the
+rounded surface. A supporting foot beside the bag stays on the dirt.
 
 Walkers roll from heel to toe. Sprinters load the front studs and lift
 the trailing heel as the opposite arm comes through. The knee bends under
@@ -281,12 +284,13 @@ actor paths, bat, ball and collision. This client has no Unreal dependencies.
   and frame-to-frame changes for every player in every play of the loaded
   reel. In `runner-clearance.test.js`, a 60 Hz sweep checks every moving
   batter and runner from setup through the last frame in full games 1–9,
-  16, 23 and 35. It measures ankle and forefoot spacing and checks cleat
-  vertices against the rounded tops of all three bags. From the first
+  14, 16, 23 and 35. It measures ankle and forefoot spacing and checks cleat
+  triangles against the rounded tops of all three bags. From the first
   approach to a raised bag, it also checks the cleat meshes at 120 Hz
   to catch a toe clipping the opposite heel between frames. Try Scott turning
-  back to first (35 / 171), Morgan trotting over third (3 / 232) and Torres
-  touching first and pivoting on his double (23 / 254). Watch Marshall
+  back to first (35 / 171), runner 263 touching second before Morgan
+  reaches third (3 / 232), Howard planting on second (14 / 54) and Torres
+  touching both bags on his double (23 / 254). Watch Marshall
   touch second and third (2 / 115) and runner 262 return to first
   (23 / 149, 6.375–6.55 seconds).
   Other tests check the skinned hands, elbows, shoulders, grips,
@@ -321,9 +325,12 @@ For a shallow checkout or source archive without that ref, set
 `RUNNER_BASELINE` to a copy of the `threejs/` directory from main with
 access to the installed Three.js dependency.
 
-Each runner on each play must pass all four checks. Distances in the
-report are in metres, with one micrometre allowed for rounding.
+Each runner on each play must pass the following checks. Distances in
+the report are in metres, with one micrometre allowed for rounding.
 
+- Require a visible touch at 60 Hz on every raised bag along a credited
+  advance, including intermediate bags on scoring runs. Also check the
+  recorded route for returns and crossings before an out.
 - Preserve every bag touched on main, separately at 60 Hz and with the
   extra samples included. Count even a penetration or a gap of at most
   1 mm on main as a required touch. The current cleat must reach the
@@ -336,4 +343,9 @@ report are in metres, with one micrometre allowed for rounding.
   and forefoot distances must all hold or improve. The latter two must
   also stay at least 14 cm apart and match or improve on main during
   open running.
-- Keep every cleat vertex above or on the rounded bag surface.
+- Keep every cleat triangle above or on the rounded bag. Check the vertices,
+  edge tangencies along the shoulders and face tangencies at the corners.
+- From the first bag approach, limit vertical ankle and forefoot travel to
+  6.5 cm per 120 Hz sample. Narrow each transition into or out of bag
+  support to at most 0.1 ms and require less than 2 mm of movement in
+  three dimensions. Also check runner 9 from 3.9286 to 3.9287 s on 1 / 136.

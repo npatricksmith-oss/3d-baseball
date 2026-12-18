@@ -196,7 +196,12 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
   const rightFirst = offMound ? throwingSide < 0 : opening > 0
   const run = actor.fielding
     ? gait(actor, t, first, { cover, stature: style.stature, opening, rightFirst })
-    : gait(actor, t, actor.track[0][0] - 0.37, { base, leadUntil: contact, stature: style.stature })
+    : gait(actor, t, actor.track[0][0] - 0.37, {
+        base,
+        pitch: play.pitch,
+        leadUntil: contact,
+        stature: style.stature,
+      })
   // Once a catch sets the footfalls, use their clock for the hips,
   // counter-rotation and arms as well. The wrist trails the elbow.
   if (rhythm) {

@@ -150,7 +150,7 @@ function pose(play, actor, t, timing, base, last, planning = false) {
   const mirror = Math.sign(actor.track[0][1][0]) || 1
   const local = (v) => new V(mirror * v.x, v.y, v.z)
   const style = profile(actor)
-  const run = gait(actor, t, finish + 0.13, { mirror, base, stature: style.stature })
+  const run = gait(actor, t, finish + 0.13, { mirror, base, pitch: play.pitch, stature: style.stature })
   const { root, heading, pace, bank, bob, swing } = run
   const start = local(poseAt(actor.track, 0).position)
   const { stance, stature, build } = style

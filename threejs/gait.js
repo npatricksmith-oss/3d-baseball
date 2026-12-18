@@ -81,9 +81,6 @@ function timeBagSteps(track, steps, base, mirror, rightFirst) {
       if (distance > 0.14) {
         // A sampled corner can skirt the centre of the bag. Align the
         // nearest landing but recover the beat before the next turn.
-        // A near-half-beat change swaps a step over the far edge
-        // for a plant. Keep that stride and use the print reach below.
-        if (Math.abs(shift) > 0.4 * (steps[k] - steps[k - 1])) break
         for (let j = k - 3; j < Math.min(steps.length, k + 4); j++)
           steps[j] += shift * (1 - ease(Math.abs(j - k), 0, 4))
         break
@@ -180,13 +177,40 @@ function schedule(track, first, base, leadUntil, mirror = 1, rightFirst = false)
   return steps
 }
 
+// A credited advance can end on a line parallel to the base path,
+// several strides wide of the destination. Ease that final approach
+// onto the bag, leaving the recorded track and earlier turns intact.
+const approaches = new WeakMap()
+function approachTrack({ track, id }, base, pitch) {
+  if (!pitch?.after?.bases || !base || track.length < 2) return track
+  const destination = pitch.after.bases.indexOf(id) + 1
+  if (destination <= pitch.before.bases.indexOf(id) + 1) return track
+  const cached = approaches.get(track)
+  if (cached?.base === base && cached.destination === destination) return cached.track
+  const d = base / Math.SQRT2
+  const [endX, endY] = track.at(-1)[1]
+  const targetX = (2 - destination) * d
+  const targetY = (destination === 2 ? 2 : 1) * d
+  const dx = targetX - endX
+  const dy = targetY - endY
+  let route = track
+  if (!track.some(([, [x, y]]) => Math.hypot(x - targetX, y - targetY) <= 0.28)) {
+    route = track.map(([at, [x, y, z], yaw]) => {
+      const weight = 1 - ease(Math.hypot(x - endX, y - endY), 0, 9)
+      return [at, [x + weight * dx, y + weight * dy, z], yaw]
+    })
+  }
+  approaches.set(track, { base, destination, track: route })
+  return route
+}
+
 export function gait(
   actor,
   t,
   first,
-  { mirror = 1, base, leadUntil, cover, stature = 1, opening = 0, rightFirst = opening > 0 } = {},
+  { mirror = 1, base, pitch, leadUntil, cover, stature = 1, opening = 0, rightFirst = opening > 0 } = {},
 ) {
-  const { track } = actor
+  const track = approachTrack(actor, base, pitch)
   const center = (at) => {
     if (cover) return cover.center(at)
     const v = poseAt(track, at).position
@@ -356,12 +380,15 @@ export function gait(
       ease(speed, 2.0, 4.2)
     const edge =
       ease(raised, 0.203, 0.388) * (1 - ease(raised, 0.526, 0.748)) * ease(speed, 0.86, 2.63)
-    const strike = weight * (0.214 * fast - 0.194 * slow * ease(speed, 0.18, 1.15))
+    // Keep the studs flat while supporting the runner beside a bag.
+    // Even a slight roll can sweep a low heel through the vertical wall.
+    const rollRoom = ease(raised, 0.46, 0.55)
+    const strike = weight * (0.214 * fast - 0.194 * slow * ease(speed, 0.18, 1.15) * rollRoom)
     // Keep a push-off as the runner or fielder accelerates through jogging
     // speed. On the bases leave the checking step flat to brake.
     const driveFactor = Math.max(fast, accelPush)
     const roll = actor.fielding ? 0.311 + 0.027 * driveFactor : 0.338 * driveFactor + 0.311 * slow
-    const push = weight * roll * ease(velocity(at + hold), 0.22, 1.26)
+    const push = weight * roll * ease(velocity(at + hold), 0.22, 1.26) * rollRoom
     ankle.addScaledVector(forward(facing), -0.026 * weight * fast)
     // A rounded route can graze a bag without entering the timing
     // window. Bring the print onto the top if the runner is over it.
@@ -411,6 +438,13 @@ export function gait(
       offset = Math.max(offset, (0.34 - distance) * 0.6 + extra)
     }
     print.ankle.addScaledVector(out, offset)
+    // The shoe fits in a 16 cm sphere centred 5 cm ahead of the ankle.
+    // Reserve swing clearance on prints within reach of the bag wall.
+    const center = print.ankle.clone().addScaledVector(forward(print.toe), 0.05)
+    const delta = bagOffset(center, base)
+    const extent = (Math.abs(delta.x) + Math.abs(delta.y)) / Math.SQRT2
+    print.clearance = 1 - ease(bagDistance(print.ankle, base), 0.53, 0.72)
+    print.departure = print.clearance * (1 - ease(extent, 0.38, 0.45))
     return print
   }
 
@@ -487,7 +521,7 @@ export function gait(
     ankle.z = 0.092 + (flight.z - 0.092) * ease(lift, 0, 0.165) * arc
     // When stepping just beyond a raised bag, clear the edge earlier.
     if (to.edge) ankle.z += 0.092 * to.edge * ease(u, 0.45, 0.833) * (1 - ease(u, 0.828, 1))
-    const toe = stepTurn(from.toe, to.toe, u, travel)
+    let toe = stepTurn(from.toe, to.toe, u, travel)
 
     // Keep a bend in the leg through toe-off and the sweep into contact.
     // A high running hip can otherwise pull the shin beyond full length.
@@ -509,7 +543,7 @@ export function gait(
     if (shortStep) {
       const turnAway = Math.abs(to.toe - from.toe)
       const liftStep = ease(step + turnAway * 0.12, 0, 0.28)
-      const short = from.ankle.lerp(to.ankle, travel)
+      const short = from.ankle.clone().lerp(to.ankle, travel)
       // Swing around the outside of the hip on a quick reversal.
       const around =
         Math.max(ease(turnAway, 0.55, 1.4), cover ? ease(step, 0.24, 0.75) : 0) * lift ** 2
@@ -549,6 +583,23 @@ export function gait(
       const edge = to.edge * (1 - ease(Math.abs(to.toe - from.toe), 1.25, Math.PI / 2))
       const passing = ease(lift, 0, 0.56) * ease(step, 0, 0.35) * (1 - edge * ease(u, 0.55, 0.86))
       ankle.addScaledVector(wide, side * room * passing)
+      // Step up before swinging across a bag edge, and finish the
+      // horizontal swing before lowering the studs beside the bag.
+      const print = u < 0.5 ? from : to
+      // A stopped runner has no swing. A truncated track can end with
+      // the toe reaching the bag before the next scheduled landing.
+      const nearBag = (u < 0.5 ? from.departure : to.clearance) * ease(step, 0, 0.16)
+      if (nearBag && (u < 0.5 || next <= track.at(-1)[0])) {
+        const end = Math.min(u, 1 - u)
+        const stay = nearBag * (1 - ease(end, 0.045, 0.12))
+        const target = print.ankle.clone().addScaledVector(forward(print.toe), studShift(shift))
+        ankle.x = lerp(ankle.x, target.x, stay)
+        ankle.y = lerp(ankle.y, target.y, stay)
+        toe = lerp(toe, print.toe, stay)
+        tilt = lerp(tilt, shift, stay)
+        const clearance = nearBag * ease(end, 0, 0.105) * (1 - ease(end, 0.23, 0.5))
+        ankle.z = Math.max(ankle.z, soleHeight(tilt) + 0.095 * clearance)
+      }
     }
     ankle.z = Math.max(ankle.z, soleHeight(tilt))
     return { ankle, toe, heel: tilt }

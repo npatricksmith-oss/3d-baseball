@@ -4,8 +4,9 @@ import { execFileSync } from 'node:child_process'
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { Euler, Group, Matrix4, Vector3 as V } from 'three'
+import { BufferGeometry, Euler, Group, Matrix4, Vector3 as V } from 'three'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
+import { bagPenetration } from './cleat.js'
 import { playerRig } from './rig.js'
 import { setupStart } from './swing.js'
 
@@ -50,27 +51,40 @@ const shoes = [new Matrix4(), new Matrix4()]
 const rotation = new Euler()
 const vertex = new V()
 const shoeCenter = new V(-0.05, 0, -0.04)
-let vertices
+let mesh, vertices
 
-// Vertical penetration of the actual cleat vertices into field.js's
+test('rounded shoulders catch a crossing edge and a corner inside a sole face', () => {
+  // Construct the triangles in bag coordinates. In both cases the
+  // vertices are clear and the depth is known from the tangent plane.
+  function depth(points) {
+    const triangle = new BufferGeometry().setFromPoints(
+      points.map(([x, y, z]) => new V((x + y) / Math.SQRT2, (x - y) / Math.SQRT2, z)),
+    )
+    triangle.setIndex([0, 1, 2])
+    return bagPenetration(triangle, new Matrix4(), 0, 0)
+  }
+  // The inclined edge touches the cylindrical shoulder at a 3:4 slope.
+  const edge = (x) => [x, 0, 0.064 + 0.026 * 0.8 - 0.75 * (x - 0.204 - 0.026 * 0.6) - 0.0039]
+  assert.ok(Math.abs(depth([edge(0.19), edge(0.24), [0.21, 0.02, 0.12]]) - 0.0039) < tolerance)
+  // A plane tangent to the corner sphere, lowered by 0.15 mm. Even
+  // the edges miss the sphere. Only the face interior penetrates.
+  const normal = new V(0.4, 0.3, Math.sqrt(0.75))
+  const p = new V(0.204, 0.204, 0.064).addScaledVector(normal, 0.026)
+  const face = (x, y) => [
+    p.x + x, p.y + y, p.z - (normal.x * x + normal.y * y) / normal.z - 0.00015,
+  ]
+  const patch = [face(-0.009, -0.007), face(0.009, -0.007), face(0, 0.01)]
+  assert.ok(Math.abs(depth(patch) - 0.00015) < tolerance)
+})
+
+// Vertical penetration of the actual cleat triangles into field.js's
 // 46 x 46 x 9 cm bag, including its 26 mm rounded shoulder.
 function bagOverlap(ankle, d, matrix) {
   if (ankle.z > 0.34) return -Infinity
   const x = ankle.y > 1.5 * d ? 0 : Math.sign(ankle.x) * d
   const y = x ? d : 2 * d
   if (Math.hypot(ankle.x - x, ankle.y - y) > 0.58) return -Infinity
-  let depth = -Infinity
-  for (let j = 0; j < vertices.count; j++) {
-    const v = vertex.fromBufferAttribute(vertices, j).applyMatrix4(matrix)
-    if (v.z >= 0.09 - depth) continue
-    const dx = v.x - x
-    const dy = v.y - y
-    const u = Math.max(0, Math.abs(dx + dy) / Math.SQRT2 - 0.204)
-    const w = Math.max(0, Math.abs(dx - dy) / Math.SQRT2 - 0.204)
-    const r2 = 0.026 ** 2 - u * u - w * w
-    if (r2 > 0) depth = Math.max(depth, 0.064 + Math.sqrt(r2) - v.z)
-  }
-  return depth
+  return bagPenetration(mesh, matrix, x, y)
 }
 
 // A toe can hit the opposite heel even with well-separated forefeet.
@@ -93,6 +107,35 @@ function shoeGap(closest) {
   return left - right
 }
 
+// Scoreboard advances require every intervening bag, even if both
+// viewers used to miss it. Include scoring runs, returns and crossings
+// before an out (the next half's scoreboard can already be empty).
+function requiredBags(play, actor, base) {
+  const { before, after, fair } = play.pitch
+  const start = before.bases.indexOf(actor.id) + 1
+  const [x, y] = actor.track.at(-1)[1]
+  const scores = /home run/i.test(play.summary) || Math.hypot(x, y) < 0.28
+  const end = scores ? 4 : after.bases.indexOf(actor.id) + 1
+  const required = new Set()
+  for (let bag = start + 1; bag <= Math.min(end, 3); bag++) required.add(bag)
+  const d = base / Math.SQRT2
+  for (const [i, [bx, by]] of [[d, d], [0, 2 * d], [-d, d]].entries()) {
+    if (actor.id === play.batter && !fair) continue
+    for (let j = 1; j < actor.track.length; j++) {
+      const [, [x, y]] = actor.track[j - 1]
+      const [, [u, v]] = actor.track[j]
+      const dx = u - x, dy = v - y
+      const projection = ((bx - x) * dx + (by - y) * dy) / (dx * dx + dy * dy || 1)
+      const t = Math.min(1, Math.max(0, projection))
+      if (Math.hypot(x + t * dx - bx, y + t * dy - by) <= 0.28) {
+        required.add(i + 1)
+        break
+      }
+    }
+  }
+  return required
+}
+
 function measure(view, play, actor, base) {
   const { batting, timing, events, ballEnd, fieldEnd } = view.review(play)
   const contact = timing?.contact ?? events[0]?.at ?? Math.min(ballEnd, play.ball.at(-1)[0])
@@ -100,6 +143,33 @@ function measure(view, play, actor, base) {
   const d = base / Math.SQRT2
   const toes = [new V(), new V()]
   const result = summary()
+  const poseAt = (t) =>
+    batter
+      ? view.swingPose(play, actor, t, batting, base)
+      : view.playerPose(play, actor, Math.min(t, fieldEnd), contact, events, base)
+  function footAt(t, i) {
+    const leg = poseAt(t).legs[i]
+    const dirt = leg.ankle.z
+    view.fitToBase(leg, base)
+    const { ankle, bank, heel, toe } = leg
+    const foot = balls[i].clone().applyEuler(rotation.set(bank, -heel, -toe, 'ZYX')).add(ankle)
+    return { t, ankle, foot, lifted: ankle.z > dirt + tolerance }
+  }
+  // A frame can straddle the instant the last stud clears a shoulder.
+  // Bracket that transition to within 0.1 ms to distinguish a snap from
+  // ordinary travel during a fast stride.
+  function transition(a, b, i) {
+    while (b.t - a.t > 0.0001 + 1e-12) {
+      const middle = footAt((a.t + b.t) / 2, i)
+      if (a.lifted === middle.lifted) a = middle
+      else b = middle
+    }
+    result.jump = Math.max(result.jump, a.ankle.distanceTo(b.ankle), a.foot.distanceTo(b.foot))
+  }
+  const previous = []
+  if (view === current && play.index === 136 && actor.id === 9) {
+    for (const i of [0, 1]) transition(footAt(3.9286, i), footAt(3.9287, i), i)
+  }
   result.bags = new Set()
   result.bags60 = new Set()
   result.returnClearance = []
@@ -114,9 +184,7 @@ function measure(view, play, actor, base) {
   for (let frame = Math.round(setupStart * 120); frame <= 2 * Math.ceil(play.duration * 60); frame++) {
     const t = Math.min(frame / 120, play.duration)
     if (frame % 2 && (frame < dense || t === play.duration)) continue
-    const pose = batter
-      ? view.swingPose(play, actor, t, batting, base)
-      : view.playerPose(play, actor, Math.min(t, fieldEnd), contact, events, base)
+    const pose = poseAt(t)
     const returning = play.index === 149 && actor.id === 262 && t >= 6.375 && t <= 6.55
     let lowest = Infinity
     for (const [i, leg] of pose.legs.entries()) {
@@ -126,6 +194,21 @@ function measure(view, play, actor, base) {
       const matrix = shoes[i]
       matrix.makeRotationFromEuler(rotation.set(bank, -heel, -toe, 'ZYX')).setPosition(ankle)
       toes[i].copy(balls[i]).applyMatrix4(matrix)
+      if (view === current && frame >= dense) {
+        const last = previous[i]
+        const lifted = ankle.z > dirt + tolerance
+        const foot = toes[i].clone()
+        const now = { t, ankle, foot, lifted }
+        if (last) {
+          result.vertical = Math.max(
+            result.vertical,
+            Math.abs(ankle.z - last.ankle.z),
+            Math.abs(foot.z - last.foot.z),
+          )
+          if (lifted !== last.lifted) transition(last, now, i)
+        }
+        previous[i] = now
+      }
       const overlap = bagOverlap(ankle, d, matrix)
       result.depth = Math.max(result.depth, overlap)
       const x = ankle.x * pose.mirror
@@ -176,6 +259,9 @@ function summary() {
     frames: 0,
     samples: 0,
     touches: 0,
+    required: 0,
+    jump: 0,
+    vertical: 0,
     shoeGap: Infinity,
     unsupported: 0,
     offBag: 0,
@@ -197,11 +283,13 @@ function include(total, result) {
     total.worstTouch = Math.max(total.worstTouch, result.contactGap[bag - 1])
   total.offBag = Math.max(total.offBag, result.offBag)
   total.unsupported = Math.max(total.unsupported, result.unsupported)
+  total.jump = Math.max(total.jump, result.jump)
+  total.vertical = Math.max(total.vertical, result.vertical)
   total.depth = Math.max(total.depth, result.depth)
   for (const key of gaps) total[key] = Math.min(total[key], result[key])
 }
 
-for (const seed of [1, 2, 3, 4, 5, 6, 7, 8, 9, 16, 23, 35]) {
+for (const seed of [1, 2, 3, 4, 5, 6, 7, 8, 9, 14, 16, 23, 35]) {
   test(`runner cleats clear each other and the bags on every frame in game ${seed}`, (t) => {
     const game = JSON.parse(execFileSync('cargo', [
       'run', '--quiet', '--locked', '--release', '--manifest-path', '../sim/Cargo.toml',
@@ -223,7 +311,8 @@ for (const seed of [1, 2, 3, 4, 5, 6, 7, 8, 9, 16, 23, 35]) {
         if (!vertices) {
           const world = new Group()
           playerRig(world, { scene, maps: {} }, actor, 1)
-          vertices = world.getObjectByName('cleat').geometry.attributes.position
+          mesh = world.getObjectByName('cleat').geometry
+          vertices = mesh.attributes.position
           for (let j = 0; j < vertices.count; j++)
             assert.ok(vertex.fromBufferAttribute(vertices, j).distanceTo(shoeCenter) < 0.16)
         }
@@ -232,6 +321,12 @@ for (const seed of [1, 2, 3, 4, 5, 6, 7, 8, 9, 16, 23, 35]) {
         const before = measure(main, play, actor, game.park.base)
         include(total, now)
         include(baseline, before)
+        const required = requiredBags(play, actor, game.park.base)
+        total.required += required.size
+        for (const bag of required)
+          assert.ok(now.bags60.has(bag), `${label} missed required base ${bag}`)
+        assert.ok(now.jump < 0.002, `${label} ankle/foot jump ${now.jump} m`)
+        assert.ok(now.vertical < 0.065, `${label} vertical step ${now.vertical} m`)
         for (const key of ['bags60', 'bags'])
           for (const bag of before[key])
             assert.ok(now[key].has(bag), `${label} missed base ${bag} (${key})`)
@@ -247,7 +342,16 @@ for (const seed of [1, 2, 3, 4, 5, 6, 7, 8, 9, 16, 23, 35]) {
           assert.equal(now.returnClearance.length, 22)
           assert.ok(Math.max(...now.returnClearance) < 0.001, 'keep a supporting cleat on the dirt')
         }
+        if (seed === 1 && play.index === 136 && actor.id === 9) checked.push(136)
+        if (seed === 3 && play.index === 232 && actor.id === 263) {
+          checked.push(actor.id)
+          assert.ok(now.bags60.has(2), 'runner 263 must touch second')
+        }
         if (actor.id !== play.batter) continue
+        if (seed === 14 && play.index === 54) {
+          checked.push(54)
+          assert.ok(now.bags60.has(2), 'Howard must touch second')
+        }
         if (seed === 2 && play.index === 115) {
           checked.push(115)
           assert.deepEqual(now.bags60, new Set([1, 2, 3]), 'Marshall must touch all three bags')
@@ -268,7 +372,7 @@ for (const seed of [1, 2, 3, 4, 5, 6, 7, 8, 9, 16, 23, 35]) {
       }
     }
     assert.ok(plays > 0)
-    const expected = { 2: [115], 3: [232], 23: [149, 254], 35: [171] }
+    const expected = { 1: [136], 2: [115], 3: [263, 232], 14: [54], 23: [149, 254], 35: [171] }
     assert.deepEqual(checked, expected[seed] ?? [], `missing regression play in game ${seed}`)
     t.diagnostic(JSON.stringify({ seed, plays, runners, total, main: baseline }))
   })
