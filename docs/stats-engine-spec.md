@@ -75,7 +75,9 @@ The batter also gets a choice when an infielder retires a preceding runner going
 
 The rules also use “fielder's choice” to account for extra bases on a throw and advances while the defense plays on someone else or ignores the runner. Those advances do not add a choice to the batter's line. Under the Rule 9.06 comment, a runner from first put out at third limits the batter to a single. A runner out at home limits him to a double. The same limits apply when an error saves the runner from the out.
 
-The live rules write `PaResult::BattedBall` as `Unknown` for the scorer to decide. The saved format distinguishes a force out, a fielder's choice, an error and a runner's advance on a throw. Scorer version 3 checks the play behind recorded choices and hits. When the batter reaches first after a force and gets tagged trying for second, the caption calls both outs and the safe arrival. Both box scores, batting lines, the game lab and captions use that ruling. The old estimate remains for comparisons in `scorer_audit`.
+The live rules write `PaResult::BattedBall` as `Unknown` for the scorer to decide. Scorer version 4 also checks recorded choices and hits. If an older log lacks touch times, a safe advance from home supports a recorded choice even when everyone was safe. If the log shows the third out came before the batter reached first, he gets neither a hit nor a choice. A stored double becomes a single if the batter took second on the throw or on an error.
+
+When the batter reaches first after a force and gets tagged trying for second, the caption calls both outs and the safe arrival. Both box scores, batting lines, the game lab and captions use that ruling. The old estimate remains for comparisons in `scorer_audit`.
 
 ### 2.2 Pitching (`PitLine`) [S: OBR 9.02(c)]
 
@@ -88,7 +90,7 @@ The live rules write `PaResult::BattedBall` as `Unknown` for the scorer to decid
 | Batted balls | as for batters |
 | Fastball | four-seam fastballs and sinkers thrown, and the sum of their release speeds |
 
-- **Pitchers keep responsibility in order** [S: OBR 9.16(g)]. When a choice replaces a runner, each runner behind him moves up one place in that order and the batter takes the last place. A runner thrown out taking an extra base on a hit does not transfer that responsibility. A run charged to a pitcher who has left the game (an inherited runner) goes in his total, home or away and month only, never in a split by batter's side or situation: those belong to the next pitcher's plate appearance. A relief pitcher's identity comes from the log's `Substitution` events (built with M6, 2026-12-15).
+- **Pitchers keep responsibility in order** [S: OBR 9.16(g)]. On a choice, the remaining runners move up past all the retired runners and the batter takes the last place. Suppose the starter walks one batter and a reliever walks two more. After forces at home and third, the starter is responsible for the runner now on second and the reliever for the batter on first. A runner thrown out taking an extra base on a hit does not transfer that responsibility. A run charged to a pitcher who has left the game (an inherited runner) goes in his total, home or away and month only, never in a split by batter's side or situation: those belong to the next pitcher's plate appearance. A relief pitcher's identity comes from the log's `Substitution` events (built with M6, 2026-12-15).
 - **Earned runs equal runs** until the scorer rules errors (rules-spec §10.2, backlog A17). The counter is separate so the stored format does not change then.
 - **Win and loss** [S: OBR 9.17]: the pitchers of record when the lead was taken for good. The five-inning rule for a starter, saves and holds follow the scorer's one shared rule (`bb_stats::awards`), built with M6 on 2026-12-15. Quality start: 6 innings or more and 3 earned runs or fewer.
 
