@@ -10,6 +10,7 @@ pub mod generate;
 pub mod gm;
 pub mod honors;
 pub mod names;
+pub mod nationality;
 pub mod offseason;
 pub mod player;
 pub mod role;

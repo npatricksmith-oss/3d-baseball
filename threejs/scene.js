@@ -1,6 +1,7 @@
 import * as T from 'three'
 import { mesh, park } from './field.js'
 import { ballAt } from './tracks.js'
+import { fieldingAt } from './tags.js'
 import { framing, shotAt } from './camera.js'
 import { contactShadows } from './contact-shadow.js'
 import { fitToBase } from './motion.js'
@@ -110,7 +111,7 @@ export function createScene(canvas, data, athlete) {
   let motionRatio = Math.min(maxRatio, devicePixelRatio),
     slowFrames = 0
   const size = new T.Vector2()
-  return (play, t, view, { timing, events: sequence }, running, dt) => {
+  return (play, t, view, { timing, batting, ballEnd, fieldEnd, events: sequence }, running, dt) => {
     // Slow software renderers can miss a whole swing. Trade pixels for
     // frames during playback, then restore the full canvas on any seek.
     if (running && dt > 49) {
@@ -129,8 +130,10 @@ export function createScene(canvas, data, athlete) {
     renderer.getSize(size)
     if (size.x !== width || size.y !== height) renderer.setSize(width, height, false)
     camera.aspect = width / height
-    const pos = ballAt(play.ball, t)
-    ball.position.copy(pos)
+    const fieldTime = Math.min(t, fieldEnd)
+    const contact = timing?.contact ?? sequence[0]?.at ?? Math.min(ballEnd, play.ball.at(-1)[0])
+    const fielding = fieldingAt(play, sequence, t, contact, data.park.base)
+    ball.position.copy(fielding?.ball ?? ballAt(play.ball, Math.min(t, ballEnd)))
     const trailStart = sequence.findLast((e) => e.throwAt <= t)?.throwAt ?? timing?.contact ?? 0
     const points = trail.geometry.attributes.position
     for (let i = 0; i < points.count; i++) {
@@ -138,9 +141,12 @@ export function createScene(canvas, data, athlete) {
       points.setXYZ(i, v.x, v.y, v.z)
     }
     points.needsUpdate = true
-    ball.visible = t >= play.ball[0][0]
+    ball.visible = t >= play.ball[0][0] && t <= ballEnd
     const hitter = play.actors.find((a) => a.id === play.batter)
-    const swing = timing && swingBat(play, hitter, t)
+    // A runner returning to a base can outlast a stationary hitter's bat track.
+    const hitterTime = play.pitch && hitter.track.length === 1 && batting
+      ? Math.min(t, batting.finish) : t
+    const swing = batting && swingBat(play, hitter, hitterTime)
     bat.visible = !!swing
     if (swing) {
       bat.position.copy(swing.position)
@@ -148,16 +154,17 @@ export function createScene(canvas, data, athlete) {
     }
     const shot = shotAt(view, t, timing, sequence)
     trail.visible =
+      ball.visible &&
       !!timing &&
       t >= timing.contact &&
       !sequence.some((e) => !e.reachOnly && t >= e.at && t < (e.throwAt ?? Infinity))
     const { position, target, fov } = framing(
       play,
-      t,
+      fieldTime,
       shot,
       camera.aspect,
       sequence,
-      data.park.base,
+      { base: data.park.base, ball: ball.position },
     )
     camera.position.set(position.x, position.z, -position.y)
     camera.lookAt(target.x, target.z, -target.y)
@@ -176,10 +183,13 @@ export function createScene(canvas, data, athlete) {
       // The low lens occupies the catcher's space during the pitch.
       if (shot.mode === 'box' && actor.fielding && (actor.id & 127) === 2) continue
       if ((shot.mode === 'side' || shot.mode === 'portrait') && actor.fielding) continue
-      const pose =
-        timing && actor === hitter
-          ? swingPose(play, actor, t, timing, data.park.base)
-          : playerPose(play, actor, t, timing?.contact ?? 0, sequence, data.park.base)
+      let pose
+      if (batting && actor === hitter) pose = swingPose(play, actor, hitterTime, batting, data.park.base)
+      else if (actor === fielding?.actor) pose = fielding.pose
+      else {
+        const pitcher = actor.fielding && (actor.id & 127) === 1
+        pose = playerPose(play, actor, pitcher ? t : fieldTime, contact, sequence, data.park.base)
+      }
       // The reel has no flight samples during the labelled setup. Show
       // the same ball in the pitcher's grip until the first recorded knot.
       if (pose.heldBall) {

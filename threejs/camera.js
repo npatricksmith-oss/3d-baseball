@@ -1,4 +1,4 @@
-import { Vector3 as V } from 'three'
+import { PerspectiveCamera, Vector3 as V } from 'three'
 import { angle, ease, forward, turn } from './motion.js'
 import { ballAt, poseAt } from './tracks.js'
 
@@ -15,27 +15,61 @@ function leadRunner(play) {
 // the flight on quick feeds. Use the same cut for the Receiver camera.
 function cutAt(events, i) {
   const e = events[i]
-  if (e.throwAt == null) return Math.max(e.riseAt ?? e.at, e.touches.at(-1)?.at ?? e.at) + 0.82
+  if (e.throwAt == null)
+    return Math.max(e.riseAt ?? e.at, e.touches.at(-1)?.at ?? e.at, e.tags?.at(-1)?.at ?? e.at) + 0.82
   const arrival = events[i + 1]?.at ?? Infinity
   return Math.min(e.throwAt + 0.15, (e.throwAt + arrival) / 2)
+}
+
+// Plan the cut once so a seek or a descending ball can't bring back the
+// plate shot. At the fit breakpoint the box lens is closest and narrowest.
+const boxAspect = 1.28
+export function chaseAt(play, { contact, finish }) {
+  const { position, target, fov } = framing(play, contact, { mode: 'box' }, boxAspect, [])
+  const camera = new PerspectiveCamera(fov, boxAspect)
+  camera.up.set(0, 0, 1)
+  camera.position.copy(position)
+  camera.lookAt(target)
+  camera.updateMatrixWorld()
+
+  // Show the first few metres of flight unless the ball approaches an
+  // edge sooner. Cut on the last safe sample, keeping contact in view.
+  const start = ballAt(play.ball, contact)
+  const step = 1 / 120
+  for (let t = contact; t < finish; t += step) {
+    const ball = ballAt(play.ball, t + step)
+    if (ball.distanceTo(start) >= 2.4) return t
+    const { x, y } = ball.project(camera)
+    if (Math.max(Math.abs(x), Math.abs(y)) >= 0.8) return t
+  }
+  return finish
 }
 
 // Choose a shot from the play clock, including on reverse seeks or cuts
 // across multiple bases. Inspection cameras follow their selected roles.
 export function shotAt(view, t, timing, events) {
+  const runnerPlay = (view === 'broadcast' || view === 'game') && !timing &&
+    (events[0]?.throwAt != null || events[0]?.tags?.length > 0)
+  if (view === 'receiver' || (runnerPlay && t >= events[0].at)) {
+    // On a steal show the catcher's exchange, then hold on the receiver
+    // through the tag. The inspection camera skips the catcher.
+    const next = events.findIndex((_, i) => t <= cutAt(events, i))
+    const index = next < 0 ? events.length - 1 : next
+    return { mode: 'fielder', index: runnerPlay ? index : Math.max(1, index) }
+  }
   if (view === 'game') {
-    if (!timing || t < timing.contact + 0.14) return { mode: 'box' }
+    if (!timing || t <= timing.chaseAt) return { mode: 'box' }
     const last = events.at(-1)
     if (last?.bag && events.length > 1) {
       const from = events.at(-2).throwAt
-      if (from != null && t >= Math.max(from + 0.14, last.at - 0.46))
-        return { mode: 'base', index: events.length - 1 }
+      if (from != null && t >= Math.max(from + 0.14, last.at - 0.46)) {
+        // Hold for the play at the bag, then follow a departing carrier.
+        // Use his feet so reaching for a wide throw cannot trigger a cut.
+        if (t <= last.at || poseAt(last.actor.track, t).position.distanceTo(last.bag) <= 2)
+          return { mode: 'base', index: events.length - 1 }
+      }
     }
     return { mode: 'chase' }
-  }
-  if (view === 'receiver') {
-    const next = events.findIndex((_, i) => t <= cutAt(events, i))
-    return { mode: 'fielder', index: Math.max(1, next < 0 ? events.length - 1 : next) }
   }
   if (view !== 'broadcast') return { mode: view, index: 0 }
   if (!timing || t < timing.contact + 0.19) return { mode: 'duel' }
@@ -50,7 +84,7 @@ export function shotAt(view, t, timing, events) {
   return { mode: events.length ? 'field' : 'follow' }
 }
 
-export function framing(play, t, shot, aspect, events, base = 27.432) {
+export function framing(play, t, shot, aspect, events, { base = 27.432, ball } = {}) {
   const { mode, index } = shot
   const hitter = play.actors.find((a) => a.id === play.batter)
   const root = (a) => poseAt((a ?? hitter).track, t).position
@@ -58,7 +92,7 @@ export function framing(play, t, shot, aspect, events, base = 27.432) {
   const position = new V()
   const target = new V()
   let fov = 39
-  const fit = Math.max(1, 1.28 / aspect)
+  const fit = Math.max(1, boxAspect / aspect)
   const event = events[index]
   const finish = play.bat.at(-1)?.[0] ?? 0
   if (mode === 'box') {
@@ -69,14 +103,16 @@ export function framing(play, t, shot, aspect, events, base = 27.432) {
   } else if (mode === 'chase') {
     // Rise behind the play, retaining the runner and the field around
     // the landing spot. Smooth only the lens, never the actual ball.
-    const ball = ballAt(play.ball, t)
-    const focus = ball.clone().multiplyScalar(2)
+    const focus = (ball ?? ballAt(play.ball, t)).clone().multiplyScalar(2)
     for (const offset of [-0.16, 0.16]) focus.add(ballAt(play.ball, t + offset))
     focus.multiplyScalar(0.25)
     const height = Math.max(0, focus.z)
     const distance = Math.hypot(focus.x, focus.y)
     const zoom = ease(distance, 7, 47)
-    target.copy(focus).setZ(0.78 + height * 0.66)
+    // Aim below ordinary flies to show the field, but ease that gap
+    // toward a 10 m limit so a high pop-up stays below the top edge.
+    const drop = 10 * Math.tanh((0.34 * height) / 10)
+    target.copy(focus).setZ(0.78 + height - drop)
     const offset = new V(-focus.x * 0.27, -24 + 8 * zoom, 15 - 6 * zoom + height * 0.32)
     // Narrow the view as the defender settles under the ball. Ease
     // back out as he releases so a quick relay remains readable.
@@ -167,7 +203,7 @@ export function framing(play, t, shot, aspect, events, base = 27.432) {
     target.y += 0.36
     position.copy(target).add(new V(-3.32 * side * fit, 1.16, 0.22))
   } else if (mode === 'follow') {
-    target.copy(ballAt(play.ball, t))
+    target.copy(ball ?? ballAt(play.ball, t))
     position.set(target.x * 0.68, target.y * 0.65 - 19, 12 + target.z * 0.65)
   } else {
     // Include the catcher below home plate, with extra room behind the

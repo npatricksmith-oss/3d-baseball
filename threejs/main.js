@@ -1,4 +1,6 @@
 import { loadAthlete } from './athlete.js'
+import { advancePitch, inningControls } from './inning.js'
+import { scoreboard } from './scoreboard.js'
 import { createScene } from './scene.js'
 import { review } from './review.js'
 import { setupStart } from './swing.js'
@@ -24,13 +26,23 @@ async function start() {
   const [data, athlete] = await Promise.all([loadReplay(), loadAthlete()])
   const render = createScene(document.querySelector('canvas'), data, athlete)
   byId('seed').textContent = 'Seed ' + data.seed
-  data.plays.forEach((p, i) => list.add(new Option('#' + p.index + ' · ' + p.summary, i)))
+  const inning = !!data.plays[0].pitch
+  const board = inning && scoreboard(data.plays)
+  const controls = inning && inningControls(data.plays, jump)
+  if (inning) {
+    list.setAttribute('aria-label', 'Choose a pitch')
+    data.plays.forEach(({ pitch }, i) => {
+      const title = `Inning ${pitch.before.inning} · Pitch ${i + 1}/${data.plays.length} · ${pitch.batter}`
+      list.add(new Option(title, i))
+    })
+  } else data.plays.forEach((p, i) => list.add(new Option('#' + p.index + ' · ' + p.summary, i)))
   const example = data.plays.findIndex((p) => Number(data.seed) === 1 && p.index === 13)
-  if (example >= 0) list.selectedIndex = example
+  if (!inning && example >= 0) list.selectedIndex = example
   time.min = setupStart
   let play,
     info,
     t,
+    elapsed,
     last,
     running,
     pending,
@@ -40,18 +52,29 @@ async function start() {
   }
   function run(on) {
     running = on
-    toggle.textContent = on ? 'Pause' : t >= play.duration ? 'Replay' : 'Play'
+    toggle.textContent = on ? 'Pause' : atEnd() ? 'Replay' : 'Play'
     toggle.dataset.state = on ? 'playing' : 'paused'
     last = performance.now()
     schedule()
   }
+  function atEnd() {
+    return t >= play.duration && (!inning || list.selectedIndex === data.plays.length - 1)
+  }
+  function jump(index) {
+    const resume = running
+    list.selectedIndex = index
+    select()
+    if (resume) run(true)
+  }
   function seek(at) {
     t = Math.max(setupStart, Math.min(play.duration, at))
+    elapsed = t
     run(false)
   }
   function select() {
     play = data.plays[list.value]
     info = review(play)
+    if (inning) controls(list.selectedIndex)
     time.max = play.duration
     byId('mph').textContent = Math.round(play.speed * 2.23694) + ' mph'
     for (const option of view.options) {
@@ -75,8 +98,13 @@ async function start() {
     const dt = Math.max(0, now - last)
     last = now
     if (running) {
-      t = Math.min(play.duration, t + (dt * rate) / 1000)
-      if (t >= play.duration) run(false)
+      elapsed += (dt * rate) / 1000
+      t = Math.min(play.duration, elapsed)
+      if (inning) {
+        const action = advancePitch(data.plays, list.selectedIndex, elapsed)
+        if (action === 'next') jump(list.selectedIndex + 1)
+        if (action === 'stop') run(false)
+      } else if (atEnd()) run(false)
     }
     return dt
   }
@@ -102,13 +130,17 @@ async function start() {
       (100 * (t - setupStart)) / (play.duration - setupStart) + '%',
     )
     byId('phase').textContent = t < 0 ? 'Animated setup' : 'Rust replay'
+    if (inning) board(list.selectedIndex, t >= Math.min(info.ballEnd, play.duration))
     highlightCue()
     render(play, t, view.value, info, running, dt)
     if (running) schedule()
   }
   list.onchange = select
   toggle.onclick = () => {
-    if (t >= play.duration) t = setupStart
+    if (atEnd()) {
+      if (inning) jump(0)
+      else seek(setupStart)
+    }
     run(!running)
   }
   speed.onchange = () => {

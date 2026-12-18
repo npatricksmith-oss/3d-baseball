@@ -264,3 +264,28 @@ p {
     gap: 4px;
   }
 }
+
+canvas, #scoreboard {
+  grid-area: 2 / 1;
+}
+#scoreboard {
+  z-index: 1;
+  place-self: start;
+  margin: 12px;
+  padding: 10px 14px;
+  background: #0c1a27ed;
+  border-radius: 7px;
+  max-width: min(345px, 94vw);
+  font: 600 clamp(11px, 1.3vw, 14px)/1.55 system-ui, sans-serif;
+  pointer-events: none;
+}
+#scoreboard > * {
+  white-space: pre-wrap;
+}
+#scoreboard strong, #scoreboard div:last-child {
+  color: var(--gold);
+}
+#steps button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}

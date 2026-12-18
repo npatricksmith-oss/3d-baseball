@@ -81,7 +81,7 @@ function phases(event, t) {
     (event?.diving ? 0 : 1) *
     ease(dt, -0.4, -0.028) *
     (stay ? 1 : 1 - ease(dt - hang, 0.025, event?.bag ? 0.272 : 0.33 + 0.036 * overhead))
-  const low = field * (1 - ease(event?.height ?? 1, 0.35, 1.04))
+  const low = event?.receive ? 0 : field * (1 - ease(event?.height ?? 1, 0.35, 1.04))
   const high = field * ease(event?.height ?? 1, 1.55, 2.1)
   const reach = event?.reachOnly || (event?.bag && event.stretchDistance > 1.1) ? field : 0
   // The outfielder has room for a gather step. Let him reach the
@@ -130,9 +130,11 @@ function throwPath(release, releasePoint, aim, coil, flip, outfield, stature) {
         [outfield ? -0.339 : -0.287, coil(0.174, 0.342, -0.316)],
         [-0.2, coil(0.477, 0.308, 0.044)],
         [-0.142, coil(0.571, 0.089, 0.302)],
-        [-0.091, aim(0.403, -0.287, outfield ? 0.329 : 0.28)],
-        [-0.06, aim(0.43, -0.114, 0.24 + 0.348 * slot)],
-        [-0.032, aim(0.484, 0.129, 0.226 + 0.59 * slot)],
+        [-0.093, aim(0.403, -0.287, outfield ? 0.329 : 0.28)],
+        // Start the last sweep early enough to carry the ball smoothly
+        // into the recorded release, even on a long outfield throw.
+        [-0.075, aim(0.43, -0.114, 0.24 + 0.348 * slot)],
+        [-0.056, aim(0.484, 0.129, 0.226 + 0.59 * slot)],
         [0, releasePoint],
         [0.037, aim(0.159, 0.73 * reachScale, 0.055 + 0.233 * slot)],
         [0.092, aim(-0.068, 0.647 * reachScale, -0.138)],
@@ -206,7 +208,8 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
   }
   const { root, speed, shuffle } = run
   const pace = clamp(speed / 5.8, 0, 1)
-  const catcher = role === 2 ? 1 - ease(t, contact + 0.065, contact + 0.51) : 0
+  // A routine pitch ends in the crouch. Only rise to field a live ball.
+  const catcher = role !== 2 ? 0 : event?.receive ? 1 : 1 - ease(t, contact + 0.065, contact + 0.51)
   const { dt, release, slide, field, low, high, reach, exchange, throwMove, follow, hold } = phases(
     event,
     t,
@@ -228,7 +231,7 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
   const towards = ball.clone().sub(root)
   const incoming = event?.facing ? angle(event.facing) : angle(towards)
   const outgoing = event?.target ? angle(event.target) : incoming
-  const square = ease(dt, -0.87, -0.1) * ease(t, contact, contact + 0.25)
+  const square = event?.receive ? 0 : ease(dt, -0.87, -0.1) * ease(t, contact, contact + 0.25)
   const faceBall = square * (1 - ease(dt, 0.15, 0.61))
   const faceThrow = ease(release, -0.5, -0.1) * (1 - ease(release, 0.25, 0.71))
   const heading = actor.fielding
@@ -334,7 +337,7 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
   // Get the throwing shoulder to the side of a ground ball, leaving
   // room to bring the glove up under the eyes during the exchange.
   const gatherLow =
-    event && !event.diving && !event.riseAt
+    event && !event.receive && !event.diving && !event.riseAt
       ? (1 - ease(event.height, 0.45, 1.05)) * ease(dt, -0.24, -0.035) * (1 - ease(dt, 0.24, 0.41))
       : 0
   const front = forward(heading)

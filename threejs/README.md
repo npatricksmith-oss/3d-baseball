@@ -10,6 +10,9 @@ share a [CC0 MakeHuman model](./ASSETS.md) with 53 bones. The viewer
 loads the GLB with Three.js GLTFLoader and gives each player an independent
 skeleton, a face, a build and a team uniform.
 
+The [app-menu launcher](../docs/threejs-launcher.md) also plays a single
+inning or a whole game and can save the viewer with its replay.
+
 ## Run the viewer
 
 Use Node 22.12 or newer, stable Rust with Cargo and a WebGL 2 browser.
@@ -44,10 +47,14 @@ has loaded.
 ## Game view
 
 Select **Game view** for a low angle behind home. The catcher is hidden
-while the lens occupies his position. Just after contact, a higher camera
-follows the flight, narrows on the catch and opens up for the throw.
+while the lens occupies his position. After contact, the camera stays low
+for up to 2.4 metres of flight. It switches sooner if a steep pop-up or
+wide foul would approach the edge of the picture. The higher camera follows
+the flight, tilts up for high pop-ups, narrows on the catch and opens up
+for the throw.
 A soft white glint makes the distant ball easier to see. The game camera
-cuts to foul territory for the final throw to a bag. Try play 9 to see
+cuts to foul territory for the final throw to a bag and follows the
+receiver if he carries the ball away. Try play 9 to see
 the runner and receiver together. **Broadcast** remains the default, with
 the close views for studying individual movements.
 
@@ -55,6 +62,59 @@ The seating rows and crossed mowing lines give the moving camera
 fixed background landmarks. Spectators are a static, locally drawn
 texture on staggered rows. Soft shadows under the cleats fade as each
 foot rises. Park and base dimensions still come from the replay.
+
+## Watch an inning
+
+From `threejs/`, export a game and start Vite without regenerating the reel.
+
+```sh
+npm run export -- 1 --inning 1
+npx vite
+```
+
+The first number is the game seed, the second is the inning. Add `top` or
+`bottom` for one half, as in `npm run export -- 42 --inning 3 bottom`.
+The default is `both`. If the home team never bats in the last inning,
+only the top plays. Asking for a half that never happened gives an error.
+
+Press **Play** once. Inning mode follows every pitch, pauses briefly for
+each result and waits longer between batters. The scoreboard shows ▲ for
+the top and ▼ for the bottom, balls–strikes, outs, occupied bases, score
+and the matchup. **Replay** restarts the whole selection.
+
+Use the **Pitch** and **Batter** arrows to jump while playing or paused.
+The slider and moment buttons pause within the current pitch. Pick any
+pitch from the menu to start paused there. Run `npm run dev` to return
+to the six-play reel.
+
+On an ordinary pitch the catcher stays in his crouch and reaches for
+the ball with his mitt. Try the first pitch of seed 23, inning 1, in
+**Catcher** view to see him take a low swinging strike.
+
+On a steal, **Broadcast** and **Game view** cut from the catcher’s throw
+to the play at the base. The ball stays in the catcher’s glove until his
+throwing hand takes it, then follows that hand until release. Select
+**Tag** to pause when the glove touches the runner.
+The game records who made the tag, who was tagged and when. The viewer
+animates the glove and ball together between the catch and the tag,
+including on a rundown. On a long tag the fielder steps toward the
+runner and leans over his lead foot. Try seed 3, inning 4, play index 117, or seed 219,
+inning 1, pitch 17 (index 16).
+
+An uncaught foul ends the play. A caught foul fly stays live for runners
+to tag up. **First step** follows the final fair or foul ruling, even when
+the ball rolls across the line.
+
+The game supplies the bat and ball tracks. The viewer adds a catch cue
+only when an ordinary pitch reaches glove depth. A pitch that hits the
+batter disappears at his depth or the last incoming sample. The replay
+skips any recorded steal on that dead ball. The scoreboard keeps the
+game’s count, outs and bases so they match the next pitch. It flags the
+conflict instead of announcing a steal. The underlying rules issue is
+tracked in [observations.md](../observations.md).
+Pitches that stop in the dirt short of the catcher stay there.
+To check the export against the game log, run
+`cargo test -p bb_game --example three_replay` from `sim/`.
 
 ## Swing and first steps
 
@@ -185,11 +245,12 @@ actor paths, bat, ball and collision. This client has no Unreal dependencies.
   the bag under [section 5.8](../docs/agent-models.md#58-first-base).
   An inferred throwing hand applies throughout the play. Without a roster
   hand or a release to measure, the viewer assumes a right-handed throw.
-- The ball sometimes moves to the player’s center in one sample. It can be hidden
-  inside the body or briefly separate from the moving glove during a
-  transfer. The viewer keeps the recorded positions. When the ball track
-  ends at a catch, the glove stays closed around the last recorded point
-  as the fielder finishes sliding.
+- During a carry the game can record the ball at the fielder’s center.
+  The viewer keeps it in his glove from the catch or pickup through a tag
+  or a step on the bag. If he throws, his bare hand takes the ball and
+  follows through to the recorded release point. The ball then follows
+  the recorded flight again. Try seed 1, inning 2, play index 55 to see
+  the shortstop tag a runner and throw to first.
 - Poses and camera cuts depend on the selected time. They require no
   previous frame. The viewer uses a lighter skinned mesh at a distance
   and reduces resolution during slow rendering. Below a playback pixel
@@ -200,7 +261,13 @@ actor paths, bat, ball and collision. This client has no Unreal dependencies.
 
 - `npm test` exports seed 1 and runs the track, pose, fielding, framing and
   seek tests. It exports additional games in temporary directories for
-  fielding and camera checks.
+  fielding and camera checks. The tests follow the ball every 5 milliseconds
+  through each possession in seven innings
+  (seed 1 inning 2, seed 9 innings 2, 3 and 5, seed 201 innings 3 and 4,
+  and seed 219 inning 1).
+  The Game view test checks every frame at 60 Hz for balls that rise above
+  10 metres, including fouls, at 16:9, 4:3 and portrait sizes. It covers
+  the first inning of seeds 1, 6, 18, 22 and 23 and the third inning of seed 1.
   `npm run build` exports seed 1 and builds the site in `dist/`.
   Run `npx vite preview` to check that build.
 - The arm and leg solvers use two linked segments with elbow and knee

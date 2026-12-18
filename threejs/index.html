@@ -45,7 +45,16 @@
       </select>
     </header>
     <canvas aria-label="Baseball play in 3D"></canvas>
+    <aside id="scoreboard" hidden aria-label="Scoreboard">
+      <strong></strong><div></div><div></div><div></div>
+    </aside>
     <main aria-label="Replay controls">
+      <div id="steps" hidden>
+        <button data-move="previousBatter" aria-label="Previous batter">« Batter</button>
+        <button data-move="previous" aria-label="Previous pitch">‹ Pitch</button>
+        <button data-move="next" aria-label="Next pitch">Pitch ›</button>
+        <button data-move="nextBatter" aria-label="Next batter">Batter »</button>
+      </div>
       <div class="row">
         <span id="phase"></span>
         <nav id="cues" aria-label="Jump to a moment"></nav>
