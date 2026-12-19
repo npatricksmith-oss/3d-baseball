@@ -303,7 +303,7 @@ The scorer also reads, from the same play record: `BallDead` with reason `OutOfP
 ball left the field and bases were awarded; the batter reaches only by that award unless
 `first_touch_s` precedes the last throw's `t_release`), `RunnerAdvanced.cause = Award`, and
 `PlateAppearanceEnded.result`. `ScorerRuling` is not written yet: rulings are derived on read
-(`bb_stats::scorer`, `scorer_version` 5), so a better scorer re-rules old logs. Version 5 counts the batter left on base when another runner makes the third out before he reaches first, regardless of the saved result. The new version invalidates older stat cache checksums. The log and save layouts are unchanged.
+(`bb_stats::scorer`, `scorer_version` 6), so a better scorer re-rules old logs. Version 6 withholds an RBI when a missed force would have ended the inning, including after another out on the same play. Version 5 counts the batter left on base when another runner makes the third out before he reaches first, regardless of the saved result. The new version invalidates older stat cache checksums. The log and save layouts are unchanged.
 
 Version 4 keeps recorded choices supported by safe advances in older logs, checks stored hits against first-base touches and advances on throws or errors, and preserves pitching responsibility across multiple forces.
 

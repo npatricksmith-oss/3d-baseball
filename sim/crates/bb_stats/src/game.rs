@@ -378,16 +378,21 @@ impl Reader {
 
 /// Read a log with an explicitly chosen scorer threshold.
 pub fn game_book_with_options(bytes: &[u8], options: ScorerOptions) -> Result<GameBook, LogError> {
-    read_book(bytes, options, true)
+    read_book(bytes, BookScorer::Current(options))
 }
 
-/// Only for verifying version 1 caches. That scorer kept the original
-/// pitcher for each surviving runner on a fielder's choice.
+/// Only for verifying version 1 caches. Reproduce both the original batting
+/// rulings and the original pitcher charges on a fielder's choice.
 pub fn game_book_v1(bytes: &[u8]) -> Result<GameBook, LogError> {
-    read_book(bytes, ScorerOptions::default(), false)
+    read_book(bytes, BookScorer::V1)
 }
 
-fn read_book(bytes: &[u8], options: ScorerOptions, transfer_charges: bool) -> Result<GameBook, LogError> {
+enum BookScorer {
+    Current(ScorerOptions),
+    V1,
+}
+
+fn read_book(bytes: &[u8], scorer: BookScorer) -> Result<GameBook, LogError> {
     let v = log::read(bytes)?;
     let mut r = Reader {
         book: GameBook { weather: crate::GameWeather::read(v.header), game_id: v.header.game_id(), ..Default::default() },
@@ -510,8 +515,14 @@ fn read_book(bytes: &[u8], options: ScorerOptions, transfer_charges: bool) -> Re
         }
         let batted_out = events.iter().filter_map(|e| e.body_as_runner_out()).any(|o| o.kind() != ev::OutKind::Strikeout);
         let outs_on_play: Vec<ev::RunnerOut> = events.iter().filter_map(|e| e.body_as_runner_out()).collect();
-        let ruling = scorer::score_play_with_options(*play, before.1, options);
-        if transfer_charges { r.charged.replace_on_choice(*play, ruling); }
+        let ruling = match scorer {
+            BookScorer::V1 => crate::scorer_v1::score_play(*play, before.1),
+            BookScorer::Current(options) => {
+                let ruling = scorer::score_play_with_options(*play, before.1, options);
+                r.charged.replace_on_choice(*play, ruling);
+                ruling
+            }
+        };
         // A walk in a hitter's count and the runner both belong to the pitcher who left (9.16(h)).
         let walk_of = r.left_in_count.filter(|_| ruling.is_some_and(|r| r.outcome == Outcome::Walk));
         let mut ended: Option<ev::PlateAppearanceEnded> = None;

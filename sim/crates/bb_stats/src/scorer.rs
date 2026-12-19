@@ -3,7 +3,7 @@
 use bb_schema::ev;
 
 /// Version of the scoring rules applied to logged evidence.
-pub const SCORER_VERSION: u16 = 5;
+pub const SCORER_VERSION: u16 = 6;
 
 /// Configurable rules-spec §10.1 threshold for an unsuccessful choice, seconds.
 pub const DEFAULT_CHOICE_MARGIN_S: f64 = 0.15;
@@ -349,8 +349,9 @@ pub fn score_play_with_options(play: ev::PlayRecord<'_>, outs_before: u32, optio
             (r.runner() == batter || (r.runner() == 0 && batter_error.is_some() && relay.is_some()))
                 && relay.is_none_or(while_batter_short)
         });
-    // With two down a clean out at first or a force would have erased every run.
-    let lost_third_out = outs_before == 2 && (reached_on_error || missed_force);
+    // A clean out at first or a force would erase every run if it ended the
+    // inning. Count the outs already made on this play, too.
+    let lost_third_out = outs_before + outs.len() as u32 == 2 && (reached_on_error || missed_force);
     let rbi = if matches!(outcome, Outcome::Strikeout) || ground_double_play || muffed_relay || lost_third_out {
         0
     } else {

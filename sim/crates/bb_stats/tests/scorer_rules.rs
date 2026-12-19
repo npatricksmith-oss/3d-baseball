@@ -831,6 +831,18 @@ fn a_two_out_error_at_first_prevents_rbi_even_without_an_error_on_the_scoring_ru
 }
 
 #[test]
+fn a_dropped_force_after_another_force_can_cost_the_third_out() {
+    let play = Play::bip().on(&[(R1, 1), (R2, 2), (R3, 3)]).handled(0x185, 25.0)
+        .out(R2, 3, Kind::Force).throw(2, 2.0, true, R1).touch(4.1).run(R3);
+    assert_eq!(play.judge(1).rbi, 1);
+    let mut dropped = play.adv(R1, 1, 2, Cause::Error);
+    dropped.body.push(Body::RelayError(R1, ev::ErrorKind::Catching));
+    assert_eq!(dropped.judge(0).rbi, 1);
+    let ruling = dropped.judge(1);
+    assert_eq!((ruling.rbi, ruling.ground_double_play), (0, false));
+}
+
+#[test]
 fn an_error_that_costs_the_third_out_on_a_force_erases_rbi() {
     let p = Play::bip().on(&[(R1, 1), (R3, 3)]).handled(0x186, 25.0)
         .throw(2, 2.0, true, R1).adv(R1, 1, 2, Cause::Error).touch(4.1).run(R3);

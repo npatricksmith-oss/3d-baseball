@@ -79,6 +79,8 @@ The live rules write `PaResult::BattedBall` as `Unknown` for the scorer to decid
 
 In scorer version 5, when another runner makes the third out before the batter reaches first, the box score counts the batter once as left on base (OBR 9.02(g)). The team and half-inning totals agree whether the saved play says `Unknown`, `Single` or `FieldersChoice`. With four at-bats, no runs and three outs, that leaves one runner on base (OBR 9.03(c)). A batter still on his way to first when the winning run scores also counts once. Both rules apply even when the log omits `ScorerEvidence` or lists no runners, including in schema 0.2.
 
+Scorer version 6 counts outs made on the play when deciding whether an error cost the defense the third out. With one out and the bases loaded, a force at third makes two outs. If the second baseman then drops the throw that would have completed the force at second, the run counts but the batter gets no RBI. The defense gets credit for only one out on the play.
+
 When the batter reaches first after a force and gets tagged trying for second, the caption calls both outs and the safe arrival. Both box scores, batting lines, the game lab and captions use that ruling. The old estimate remains for comparisons in `scorer_audit`.
 
 ### 2.2 Pitching (`PitLine`) [S: OBR 9.02(c)]
@@ -262,7 +264,7 @@ Statistics follow from the logs, so by league-spec §9.2 they are a **cache**. T
 
 **Compatibility.** The three cache tables can be rebuilt from the logs and are outside the save digest. Layout 2 adds the second batting order (league-spec §9.9). Scorer version 2 changes inherited-runner charges. On migration, the record book and player pages both use the pitching totals rebuilt from each finished big-league regular season's logs, across all clubs. A run reassigned between pitchers moves the loss when it decided the game and adjusts each pitcher's season score by one run. Historical awards stay as issued. The sealed career lines contribute to the save digest.
 
-`league verify` reads the original file without upgrading it or repairing the cache. It checks layout 1's original checksum before allowing for scoring differences in the player lines. A bad checksum is a fault. A clean layout 1 save gets a “needs migration” message even when the new scorer gives identical totals.
+`league verify` reads the original file without upgrading it or repairing the cache. For layout 1 it replays the logs with the original scoring rules and checks the player lines, run environment and original checksum together. A double that now counts as a single can change all three. A mismatch against the original rules is a fault. A clean layout 1 save gets a “needs migration” message even when the new scorer gives identical totals.
 
 **If logs are ever dropped** (league-spec §13 item 2, option B), these rows become the only record of those seasons. They must then be sealed like `career_line`.
 

@@ -11,6 +11,7 @@ struct Counts {
     forces: u32,
     ground: u32,
     ground_fc: u32,
+    singles_on_tags_at_third: u32,
 }
 
 #[test]
@@ -38,6 +39,7 @@ fn fielders_choice_rates() {
     let forces = sum(|c| c.forces);
     let ground = sum(|c| c.ground);
     let ground_fc = sum(|c| c.ground_fc);
+    assert!(sum(|c| c.singles_on_tags_at_third) > 0, "no runner from first tagged at third with the batter reaching second");
     let per_team = fc as f64 / (2 * GAMES) as f64;
     let per_100 = 100.0 * fc as f64 / pa as f64;
     let ground_pct = 100.0 * ground_fc as f64 / ground as f64;
@@ -66,14 +68,22 @@ fn count_game(seed: u64) -> Counts {
     let mut game = Game::new(seed, false);
     let mut c = Counts::default();
     let mut choices = Vec::new();
-    while let Some(step) = game.step_pitch() {
+    loop {
+        let first = game.st.bases[0];
+        let Some(step) = game.step_pitch() else { break };
         let Some(ruling) = step.scorer_ruling else {
             continue;
         };
         c.pa += 1;
-        if (seed, step.play) == (91, 272) {
-            // Scorer v1 gave a double. The runner from first was out at third.
-            assert_eq!(ruling.outcome, Outcome::Hit(1));
+        // 9.06(b): even reaching second earns only a single when the runner
+        // from first is tagged out at third. Select by the play, before scoring.
+        if step.rules_events.iter().any(|e| matches!(e,
+            Event::RunnerOut { runner, base: 3, kind: OutKind::Tag } if Some(*runner) == first))
+            && step.rules_events.iter().any(|e| matches!(e,
+                Event::RunnerAdvanced { runner, to: 2, .. } if *runner == step.batter))
+        {
+            assert_eq!(ruling.outcome, Outcome::Hit(1), "{:?}", step.rules_events);
+            c.singles_on_tags_at_third += 1;
         }
         let force = step.rules_events.iter().any(|e| {
             matches!(e,

@@ -327,10 +327,12 @@ pub(crate) fn verify(conn: &Connection, schema_version: i32, faults: &mut Vec<St
             Err(SaveError::Damaged(_)) => continue,
             Err(e) => return Err(e),
         };
-        let mut legacy = None;
+        // A layout 1 cache must match the original scorer throughout. Even the
+        // run environment can change when a double is rescored as a single.
+        let legacy = (schema_version == 1).then(|| rebuild_with(conn, season, game_book_v1)).transpose()?;
         for level in Level::ALL {
-            let book = &made[level as usize];
-            let mut want: BTreeMap<(PlayerId, TeamId), Vec<u8>> = book.keys().into_iter().map(|(id, t)| ((id, t), book.row(id, t))).collect();
+            let book = &legacy.as_ref().unwrap_or(&made)[level as usize];
+            let want: BTreeMap<(PlayerId, TeamId), Vec<u8>> = book.keys().into_iter().map(|(id, t)| ((id, t), book.row(id, t))).collect();
             let mut have: BTreeMap<(PlayerId, TeamId), Vec<u8>> = BTreeMap::new();
             let mut env: Option<(u32, Vec<u8>)> = None;
             let mut sum: Option<Vec<u8>> = None;
@@ -352,30 +354,8 @@ pub(crate) fn verify(conn: &Connection, schema_version: i32, faults: &mut Vec<St
                 faults.push(format!("the save has statistics for season {season} ({}) and no game of it: {} player rows{}", level.name(), have.len(), if env.is_some() { " and a run environment" } else { "" }));
                 continue;
             }
-            // A v1 save can still hold scorer v1's lines. Verify their original
-            // checksum before distinguishing a scoring change from damaged rows.
-            // Keep checking the other levels so a migration never hides a fault.
-            if schema_version == 1 && let Some((games, bytes)) = &env
-                && *games == book.games && *bytes == book.env_row() && have.keys().eq(want.keys())
-            {
-                let old = checksum(V1_CACHE_VERSION, season, level as u8, *games, bytes,
-                    have.iter().map(|(&(id, team), row)| (id, team, row.as_slice())));
-                if sum.as_deref() == Some(&old[..]) {
-                    if have == want {
-                        continue;
-                    }
-                    // A checksum only authenticates the bytes against each other.
-                    // Replay the old charge rule once per season to check each row.
-                    if legacy.is_none() {
-                        legacy = Some(rebuild_with(conn, season, game_book_v1)?);
-                    }
-                    let original = &legacy.as_ref().unwrap()[level as usize];
-                    want = original.keys().into_iter().map(|(id, t)| ((id, t), original.row(id, t))).collect();
-                    if have == want {
-                        needs_migration = true;
-                        continue;
-                    }
-                }
+            if legacy.is_some() && book != &made[level as usize] {
+                needs_migration = true;
             }
             // The rows that differ, by name: changed, missing, or one too many.
             let mut differ: Vec<String> = want.iter().filter(|(k, v)| have.get(k) != Some(v)).map(|(k, _)| format!("player {} club {} ({})", k.0, k.1, if have.contains_key(k) { "changed" } else { "missing" })).collect();
@@ -387,7 +367,10 @@ pub(crate) fn verify(conn: &Connection, schema_version: i32, faults: &mut Vec<St
             if env != Some((book.games, book.env_row())) {
                 faults.push(format!("the run environment of season {season} ({}) is not what the logs give", level.name()));
             }
-            if sum.as_deref() != Some(&book_checksum(season, level, book)[..]) {
+            let version = if legacy.is_some() { V1_CACHE_VERSION } else { CACHE_VERSION };
+            let expected = checksum(version, season, level as u8, book.games, &book.env_row(),
+                want.iter().map(|(&(id, team), row)| (id, team, row.as_slice())));
+            if sum.as_deref() != Some(&expected[..]) {
                 faults.push(format!("the checksum of the statistics of season {season} ({}) is not that of what the logs give", level.name()));
             }
         }
@@ -475,6 +458,8 @@ mod tests {
         let rescored = &made[Level::Post as usize];
         assert_eq!(old.totals().0.d2, rescored.totals().0.d2 + 1);
         assert_eq!(old.totals().0.h, rescored.totals().0.h);
+        assert_ne!(old.env_row(), rescored.env_row());
+        assert!(matches!(spectator.verify(), Err(SaveError::NeedsMigration { found: 1 })));
         for level in Level::ALL {
             let i = level as usize;
             assert!(view.book.past[0].books[i] == made[i].without_splits(), "stale {} totals", level.name());
@@ -502,6 +487,30 @@ mod tests {
         drop(reader);
         let (writer, _) = Save::open(&path).unwrap();
         assert!(writer.verify().unwrap().faults.is_empty());
+    }
+
+    #[test]
+    fn version_one_recomputed_checksum_cannot_hide_a_changed_run_environment() {
+        let path = temp("changed-env-v1");
+        let bytes = include_bytes!("../tests/fixtures/scorer-v1.bbl.zst");
+        std::fs::write(&path, zstd::decode_all(&bytes[..]).unwrap()).unwrap();
+        {
+            let conn = Connection::open(&path).unwrap();
+            // Mix today's environment with the original player lines. Each
+            // is plausible alone, but no single scorer produced this cache.
+            let made = rebuild(&conn, 1).unwrap();
+            let level = Level::Post;
+            let (games, old_env, rows) = stored_rows(&conn, 1, level).unwrap().unwrap();
+            let env = made[level as usize].env_row();
+            assert_ne!(env, old_env);
+            let sum = checksum(V1_CACHE_VERSION, 1, level as u8, games, &env,
+                rows.iter().map(|(p, t, r)| (*p, *t, r.as_slice())));
+            assert_eq!(conn.execute("UPDATE cache_stat_env SET env = ?1 WHERE season = 1 AND level = ?2", params![env, level as u8]).unwrap(), 1);
+            assert_eq!(conn.execute("UPDATE cache_stat_sum SET sum = ?1 WHERE season = 1 AND level = ?2", params![sum, level as u8]).unwrap(), 1);
+        }
+        let (reader, _) = Save::open_read_only(&path).unwrap();
+        let faults = reader.verify().unwrap().faults;
+        assert!(faults.iter().any(|f| f.contains("run environment")), "{faults:?}");
     }
 
     #[test]
