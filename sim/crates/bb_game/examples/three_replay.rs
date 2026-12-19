@@ -225,12 +225,20 @@ fn whole_game(game: &mut Game) -> Result<Vec<Value>, Box<dyn Error>> {
 fn seed_7_walks_off_in_the_eleventh() {
     let mut game = Game::new(7, true);
     let plays = whole_game(&mut game).unwrap();
-    assert_eq!(plays.len(), 287);
+    assert_eq!(plays.len(), 288);
+    let mut pitches = 0;
     let mut expected = json!({"inning": 1, "top": true, "outs": 0, "score": [0, 0],
         "balls": 0, "strikes": 0, "bases": [null, null, null]});
     for (index, play) in plays.iter().enumerate() {
         let pitch = &play["pitch"];
-        assert_eq!(play["index"], index);
+        if pitch["call"] == "Pickoff" {
+            assert_eq!(index, 168);
+            assert_eq!(play["index"], Value::Null);
+            assert_eq!(pitch["beforePitch"], pitches);
+        } else {
+            assert_eq!(play["index"], pitches);
+            pitches += 1;
+        }
         assert_eq!(pitch["before"], expected, "pitch {index}");
         assert_eq!(pitch["after"]["inning"], expected["inning"]);
         assert_eq!(pitch["after"]["top"], expected["top"]);
@@ -245,6 +253,7 @@ fn seed_7_walks_off_in_the_eleventh() {
             expected["outs"] = json!(0);
         }
     }
+    assert_eq!(pitches, 287);
     let last = &plays.last().unwrap()["pitch"];
     assert_eq!(last["before"]["inning"], 11);
     assert_eq!(last["before"]["top"], false);

@@ -637,18 +637,27 @@ mod tests {
         g
     }
 
-    fn throw_before(seed: u64, index: u32) -> Pickoff {
+    fn throw_before(seed: u64, index: u32, extra_tag_s: f64) -> Pickoff {
         let mut game = Game::new(seed, true);
         for _ in 0..index {
             game.step_pitch().unwrap();
         }
+        let field = 1 - game.st.half.batting();
+        game.fattrs[field][2].tag_apply_s += extra_tag_s;
         let Action::ThrowOver(p) = game.step_action().unwrap() else { panic!("expected pickoff") };
         p
     }
 
     #[test]
     fn hand_beats_tag_between_return_ticks() {
-        let pick = throw_before(223, 81);
+        // The new throw beats the hand by 2 ms. Give the same first baseman
+        // a slightly slower glove to keep the original close safe race too.
+        let quick = throw_before(223, 81, 0.0);
+        assert!((quick.contest.t_tag - 1.3208).abs() < 0.0001);
+        assert!(quick.out && quick.contest.t_tag < quick.contest.t_touch);
+        let pick = throw_before(223, 81, 0.014);
+        assert_eq!(quick.contest.ball, pick.contest.ball);
+        assert_eq!(quick.contest.t_touch, pick.contest.t_touch);
         let c = &pick.contest;
         assert!((c.t_touch - 1.3230).abs() < 0.0001);
         assert!((c.t_tag - 1.3295).abs() < 0.0001);
@@ -657,7 +666,7 @@ mod tests {
 
     #[test]
     fn pickoff_body_glides_through_the_last_partial_tick() {
-        let pick = throw_before(98, 187);
+        let pick = throw_before(98, 187, 0.0);
         let d = &pick.viz.runner_dives[0];
         let track = &pick.viz.actors.iter().find(|a| a.0 == d.agent).unwrap().1;
         let &(end, body) = track.last().unwrap();

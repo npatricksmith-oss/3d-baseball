@@ -235,6 +235,10 @@ Statistics follow from the logs, so by league-spec §9.2 they are a **cache**. T
 | `cache_stat_env` | season, level | games counted, the run environment, each club's games |
 | `cache_stat_sum` | season, level | a checksum (BLAKE3) of that season's rows in the two tables above |
 
+The writer omits trailing pickoff and fielding counters when all the added
+counters in that section are zero. Missing counters read as zero. This keeps
+older rows byte-for-byte identical when verifying a save against its logs.
+
 1. **Written with each league day**, in the day's transaction: the rows of the players who played that day and the checksum (league-spec §9.5).
 2. **Opening a save trusts no cached number it has not checked.** This runs before anything can read the statistics, so a stale or damaged cache cannot reach a valuation or a screen:
    - *The season in progress* is made again from its logs (as the league's own season lines are). The cached rows are compared with it in full, splits and all, and written again if anything differs.
