@@ -294,6 +294,12 @@ The "5.48" at the top of the last block is a coincidence of two samples: the div
 
 ## 3. The rows
 
+### 2026-12-19 (48 matched games per layout, both teams combined)
+
+| Task | Commit | What changed | Numbers (before → after) | Cause | Open |
+|---|---|---|---|---|---|
+| [Denver doubles](calibration/2026-12-17-park-factors.md#denver-check-on-2026-12-19) | `9e33686a` + #70 port | Compared Cedar Hollow at 15 ft and 5,280 ft to Denver at 5,280 ft. | Doubles/game 2.688 → 3.354 → 5.875, HR 2.042 → 4.583 → 0.979, runs 7.312 → 11.771 → 7.938. | The larger doubles increase came with the layout change at fixed elevation. | Separate individual wall effects and repeat all parks with 1,000 games each. |
+
 ### 2026-12-17 (A7–A9 second review, PR #67)
 
 On seeds 1200–1499 the review of `abde38fe` found 2.12 attempts per game at 78.9% success on standard rosters and 2.05 at 81.6% on varied rosters. Those games informed the new settings. We checked the same settings on seeds 1500–1799.
@@ -401,6 +407,13 @@ Hit rates are per ball in play of that type. "Seed 5" and "seed 2" mean `sim-cli
 **Club lab.** `sim-cli league gate --seed 1 --teams 30 --games 150` plays with the starter pitching all game. Runs/team-game 3.43 → 3.57 (back inside 3.5–5.5), K% 22.24 → 21.68, BB% 8.93 → 8.84, HR/team-game 1.03 → 1.11. All 150 finished on each build. Digest of game digests `2a22e0c71a1dd6ee` → `b771b787853494da`.
 
 **Standard runs.** Every reported game measure stayed the same across both builds. These games generate their own rosters. For seed 0 [1000], 300 games each, runs/team-game 3.45 [3.31], K% 19.1 [19.4], BB% 11.9 [11.9], HR/PA 2.51% [2.20%], reached on BIP 28.7% [28.6%], GB/LD/FB/PU hit rates .237/.625/.065/.001 [.233/.618/.071/.001], PA/team-game 37.9 [38.1], pitches/game 280 [280]. One play timeout on the second set on both builds. No bands changed.
+
+### 2026-12-17 (200 matched games per park and 1,000-game follow-ups, both teams combined)
+
+| Task | Commit | What changed | Numbers (before → after) | Cause | Open |
+|---|---|---|---|---|---|
+| [30 home parks](calibration/2026-12-17-park-factors.md#results-with-200-games-at-each-park) | `345469b9` → `8ccf83f9` | League games and club exhibitions use the home field. | Cedar Hollow → equal club mean, runs/game 6.625 → 6.8105, HR 1.835 → 1.7615, non-HR hits 12.240 → 12.581, doubles 2.665 → 2.940, triples 0.055 → 0.075. See the linked table for all 30 rates. | Different fence distances, wall tops, foul ground and local elevations in otherwise still, dry conditions. | 29 run factors at 0.880–1.115. Denver 1.368, still 1.349 ± 0.030 over 1,000 games. Even the tallest trial walls left excess scoring. The size of the doubles increase at altitude remains unexplained. |
+| [Denver retest](calibration/2026-12-17-park-factors.md#longer-denver-check) | `d508f848` | Moved the walls back and raised them to 29½ ft. | 1,000 games at each layout. Denver runs/game 9.185 → 8.163, homers 2.307 → 1.031, doubles 5.358 → 6.298, run factor 1.349 → 1.19885 ± 0.028. Equal club mean 6.7804 using the 200-game rates for the other 29 clubs. | More long drives stayed in play. | Excess doubles remain unexplained. The full common 1,000-seed set is unfinished. |
 
 ### 2026-12-15 (300 games each at `--seed 0` and `--seed 1000`)
 
@@ -765,6 +778,7 @@ Runs per game were not printed until late in the day; the early rows have PA per
 
 | Date | Task | Commit | Check |
 |---|---|---|---|
+| 12-17 | Cedar Hollow with the [club catalogue](calibration/2026-12-17-park-factors.md#reference-and-old-records) | `345469b9` → `8ccf83f9` | All 600 standard game digests identical, 300 each at `--seed 0` and `--seed 1000`. The note includes the SHA-256 of the full output. |
 | 12-06 | A ball over the outfield fence flies on in a recorded play's timeline to where it comes down (`work/home-run-linger`; owner's saved play 29344/9); the client stays on it 2.5 s | `847a395` → this commit | The new flight is computed only for a recorded play, after the ball is dead, with no random draw, and nothing reads it but the timeline; `recording_does_not_change_the_game` now covers four games with such balls, and the reviewer's own run had recorded and unrecorded digests equal for seeds 0–79. Unrecorded digests identical for all 600 games of the two standard seed sets (`bb_game --example digest_sets`), which shows only that nothing else moved. |
 | 11-30 | Swing review fixes (`work/swing-review-fixes`): the slot, extension-waypoint and `StanceStyle::sample` literals in `bb_agents::swing` named as [E] consts, doc headlines and the post-contact test rewritten; the front leg's landing (client only) | `3b38c0a` → this commit | Event-log digests identical for all 600 games of the two standard seed sets (CLI `--seed 0` and `--seed 1000`, 300 games each, from the new `bb_game --example digest_sets`), and for the four `--example digest` seeds. The before build was `3b38c0a` archived and built in its own target dir. The standard run on the after build matches the ledger's newest row (seed 0 [1000]: runs 4.34 [4.34], K% 21.9 [21.8], HR/PA 2.97% [2.47%], rules warnings `{}`). |
 | 11-18 | Context pruning: source comments, unreferenced examples, and unused debug switches | `9afdd7e` → `bfc2931` | Event-log digests identical for all 300 games in each CLI seed set (0 and 1000, with the CLI's seed mapping). The standard reports matched apart from elapsed time. |

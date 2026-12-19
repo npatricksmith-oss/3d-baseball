@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { baseGeometry, markings } from './field.js'
+import { baseGeometry, fenceGeometry, markings } from './field.js'
 
 test('each chalk strip ends at its own foul pole in an asymmetric park', () => {
   const poles = [
@@ -41,4 +41,34 @@ test('the rounded bags have a flat top at the height of a planted cleat', () => 
     if (Math.min(Math.abs(x), Math.abs(y)) > 0.2) corners.add([Math.sign(x), Math.sign(y)].join())
   }
   assert.equal(corners.size, 4)
+})
+
+test('the yellow rail follows each wall top and older parks keep a level fence', () => {
+  const fence = [[-70, 70], [-40, 104], [0, 120], [40, 110], [76, 76]]
+  const profile = [8.8, 4.3, 2.74, 2.6, 2.44]
+  for (const heights of [profile, undefined]) {
+    const height = 8.8
+    const mesh = fenceGeometry({ fence, height, heights })
+    const v = mesh.getAttribute('position')
+    const n = mesh.getAttribute('normal')
+    for (const [i, [x, y]] of fence.entries()) {
+      const front = []
+      for (let j = 0; j < v.count; j++) {
+        if (v.getX(j) === x && v.getY(j) === y) front.push(v.getZ(j))
+      }
+      assert.equal(Math.min(...front), 0)
+      assert.ok(Math.abs(Math.max(...front) - (heights?.[i] ?? height)) < 1e-5)
+    }
+    // Both turf-facing panels and the top must face the cameras.
+    for (let i = 0; i < n.count; i += 16) {
+      assert.ok(n.getY(i) < 0 && n.getY(i + 4) < 0)
+      assert.ok(n.getZ(i + 8) > 0)
+    }
+  }
+})
+
+test('bad fence profiles cannot silently change the displayed park', () => {
+  const fence = [[-70, 70], [0, 120], [76, 76]]
+  for (const heights of [[3, 4], [3, -1, 3], [3, null, 3], [3, 1e99, 3]])
+    assert.throws(() => fenceGeometry({ fence, height: 3, heights }), /fence profile/)
 })

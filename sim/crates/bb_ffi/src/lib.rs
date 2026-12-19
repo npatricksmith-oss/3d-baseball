@@ -949,7 +949,8 @@ fn park_of(f: &bb_physics::ground::Field) -> BbPark {
             let r = f.fence_at(th);
             [r * th.sin(), r * th.cos()]
         };
-        put(p, f.wall_height, 0);
+        let mid = core::f64::consts::FRAC_PI_2 * ((i as f64 + 0.5) / BB_PARK_FENCE_PIECES as f64 - 0.5);
+        put(p, f.fence_height_at(mid), 0);
     }
     // Where a side wall meets the backstop, as a distance along the line (behind home).
     let corner_s = f.foul_clear_m - f.backstop_m * core::f64::consts::SQRT_2;
@@ -978,7 +979,7 @@ fn park_of(f: &bb_physics::ground::Field) -> BbPark {
         bases: [base(1), base(2), base(3)],
         rubber_m: bb_physics::pitch::RUBBER_Y as f32,
         dirt_radius_m: f.dirt_radius as f32,
-        fence_height_m: f.wall_height as f32,
+        fence_height_m: f.tallest_fence() as f32,
         foul_wall_height_m: f.foul_wall_height as f32,
         backstop_height_m: f.backstop_height as f32,
         dugout_roof_m: f.dugout_roof_m as f32,
@@ -1830,7 +1831,7 @@ mod tests {
         let edge = bb_physics::ground::PLATE_CENTER_M + park.dirt_radius_m as f64;
         assert_eq!(f.surface_at(0.0, edge - 0.01), bb_physics::ground::DIRT);
         assert_eq!(f.surface_at(0.0, edge + 0.01), bb_physics::ground::GRASS);
-        assert_eq!((park.fence_height_m, park.foul_wall_height_m, park.backstop_height_m, park.dugout_roof_m), (f.wall_height as f32, f.foul_wall_height as f32, f.backstop_height as f32, f.dugout_roof_m as f32));
+        assert_eq!((park.fence_height_m, park.foul_wall_height_m, park.backstop_height_m, park.dugout_roof_m), (f.tallest_fence() as f32, f.foul_wall_height as f32, f.backstop_height as f32, f.dugout_roof_m as f32));
         unsafe { bb_game_free(g) };
     }
 
