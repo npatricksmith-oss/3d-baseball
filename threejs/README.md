@@ -95,7 +95,8 @@ to the six-play reel.
 Pickoff attempts have their own menu entries and leave pitch numbers alone.
 Try `npm run export -- 75 --inning 1 top` to watch the runner dive back to first
 before pitch 11. His hand lands on the bag 68 ms before the tag and stays
-there through the call. The first baseman brings the closed mitt down
+there through the call. He draws one knee underneath him and plants a cleat
+on the bag before lifting his hand. The first baseman brings the closed mitt down
 from the bag side of the runner’s elbow. Select **Tag** to see the
 leather meet his arm. The same batter faces the next pitch.
 In `npm run export -- 98 --inning 6 bottom`, the pickoff is the third out.
@@ -150,6 +151,10 @@ Use **Batter** at ¼× to watch the hitter leave the box and run down the line.
 | Receive | 3.69549 | The first baseman strides toward the throw, keeping his back cleat flat on the bag. |
 
 ## Running the bases
+
+On a short foul the replay can stop during the first step out of the box.
+The back foot lands outside the planted front shoe even when the recording
+ends before the second step.
 
 Use **Batter** on seed 1, inning 2, play 38 to see the hitter round first
 and brake at second. Try **Lead runner** on seed 28, play 34 to follow a
@@ -312,10 +317,12 @@ actor paths, bat, ball and collision. This client has no Unreal dependencies.
   to catch a toe clipping the opposite heel between frames.
   The sweep starts at the recorded setup so it includes each runner’s
   first step off the bag. For pickoffs, `rig.test.js` also checks the
-  rendered hand against first base on seeds 75 and 98. From catch to tag,
-  it checks the mitt against the runner’s arm and sleeve every millisecond
-  on seeds 75, 98 and 223. The saved seed 223 runner beats the tag by
-  6.5 ms. On the current throw the tag beats him by 2.2 ms.
+  rendered hands and cleats on live and saved dives. The recorded times
+  determine whether the hand gets there first. On safe returns a hand or
+  cleat must stay on the bag through the recovery, sampled at 120 Hz.
+  When a tag stops the dive short, the runner gets up on the dirt.
+  From catch to tag, the test checks the mitt against the runner’s arm
+  and sleeve every millisecond.
 - The throwing model changed the timing of several plays. The compressed
   fixture `fixtures/plays-6fe9851c.json.br` keeps four original plays from
   the `three_replay --stdout` exporter at that commit. The `pickoffs` array
