@@ -295,12 +295,22 @@ actor paths, bat, ball and collision. This client has no Unreal dependencies.
   ball every 5 milliseconds through each possession in seven innings
   (seeds 1 and 9 inning 2, seeds 7, 103 and 219 inning 1, and seed 201
   innings 3 and 4).
-  The hand, camera and rotation checks include the 5–4–3 double play in seed 97, play 27.
+  The hand, camera and rotation checks find relays by the catch at second
+  and the throw to first. The movement tests follow every qualifying play
+  in each sample. They identify the throwing hand, check the supporting
+  studs against the bag and follow each runner’s route through the bases.
+  A missing action fails the check.
   The Game view test checks every frame at 60 Hz for balls that rise above
   10 metres, including fouls, at 16:9, 4:3 and portrait sizes. It covers
   the first inning of seeds 1, 6, 18, 22 and 23 and the third inning of seed 1.
   `npm run build` exports seed 1 and builds the site in `dist/`.
   Run `npx vite preview` to check that build.
+- `recorded.test.js` scans the reels and an inning for the actions it checks.
+  For example, it tests each short force at first and each full diving stop.
+  It uses the recorded touch and catch times, and reports missing examples.
+  The runner sweep checks every home run in each game. A separate test
+  groups saved running clips by the route taken, including tag-ups and
+  turns back to first.
 - The arm and leg solvers use two linked segments with elbow and knee
   guides. The 60 Hz test in `joints.test.js` checks lower-body joint ranges
   and frame-to-frame changes for every player in every play of the loaded

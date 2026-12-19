@@ -46,49 +46,84 @@ test('batter jumps land on first pitches in either direction, including across h
   assert.equal(destination(plays, 2, 'next'), 3)
 })
 
-test('seed 23 shows misses, takes and a hit batter without a false contact or catch', () => {
-  const plays = inning(23)
-  for (const call of ['SwingingStrike', 'CalledStrike', 'Ball', 'HitByPitch']) {
-    const play = plays.find((p) => p.pitch.call === call)
-    const { timing, batting, events, cues, ballEnd } = review(play)
-    assert.equal(timing, null)
-    assert.ok(batting.finish <= play.duration)
-    assert.ok(cues.some((c) => c.name === (call === 'SwingingStrike' ? 'Swing' : 'Take')))
-    assert.ok(ballEnd > 0 && ballEnd <= play.ball.at(-1)[0])
-    assert.equal(shotAt('broadcast', play.duration, timing, events).mode, 'duel')
-    if (call === 'HitByPitch') {
-      assert.equal(play.pitch.hitBatter, true)
-      assert.equal(events.length, 0)
-      assert.equal(play.pitch.after.bases[0], play.batter)
-    } else {
-      assert.equal(events[0].actor.id & 127, 2)
-      assert.equal(events[0].at, ballEnd)
-      assert.ok(events[0].terminal)
-    }
-  }
-})
+// These innings are a pool of examples. A change in one game's outcome
+// is fine as long as the pool still exercises each kind of play.
+const possessionInnings = [[1, 2], [9, 2], [7, 1], [103, 1], [201, 3], [201, 4], [219, 1]]
+let recordings
+function matching(description, predicate) {
+  recordings ??= [
+    ...possessionInnings, [150], [75], [23], [42], [0], [6], [36, 5], [13],
+  ].flatMap((args) => {
+    const clips = inning(...args)
+    return clips.map((play, i) => ({ play, clips, i }))
+  })
+  const matches = recordings.filter(({ play }) => predicate(play))
+  assert.ok(matches.length, 'no examples of ' + description)
+  return matches
+}
 
-test('a steal replaces free flight at the catch and preserves the throw to second', () => {
-  const play = inning(150)[21]
-  const { events, cues, ballEnd } = review(play)
-  const [catcher, receiver] = events
-  assert.equal(play.pitch.after.bases[1], play.pitch.before.bases[0])
-  assert.match(play.summary, /stole second/)
-  assert.equal(ballEnd, Infinity)
-  assert.deepEqual(cues.slice(-4).map((c) => c.name), ['Catch', 'Throw', 'Receive', 'Tag'])
-  const tag = checkTag(play, receiver, play.pitch.before.bases[0])
-  assert.ok(Math.abs(tag - 2.9574) < 0.0001)
-  assert.ok(play.ball.every(([t], i) => !i || t > play.ball[i - 1][0]))
-  const exchange = play.ball.filter(([t]) => t >= catcher.at && t <= catcher.throwAt)
-  assert.deepEqual(exchange.map(([t]) => t), [catcher.at, catcher.throwAt])
-  // The steal begins at plate crossing (bb_physics::zone::Y_JUDGE).
-  assert.ok(Math.abs(ballAt(play.ball, catcher.at).y - 0.2159) < 1e-5)
-  assert.ok(receiver.point.y > 38)
-})
+function checkPlays(title, predicate, check) {
+  test(title, (t) => {
+    const matches = matching(title, predicate)
+    for (const { play, clips, i } of matches) check(play, clips, i)
+    t.diagnostic('matches: ' + matches.length)
+  })
+}
 
-function checkTag(play, event, runnerId) {
+const steal = ({ pitch, catches }) =>
+  pitch.contact == null && pitch.call !== 'Pickoff' && catches[0]?.throwAt != null &&
+  (catches[0].id & 127) === 2 && pitch.before.bases[0] != null &&
+  catches[1]?.tags?.some((tag) => tag.runner === pitch.before.bases[0])
+
+// Simulate contradictory older recordings without mutating the other tests' inputs.
+const bodyHit = (play) => ({ ...play, pitch: { ...play.pitch, hitBatter: true } })
+
+for (const call of ['SwingingStrike', 'CalledStrike', 'Ball', 'HitByPitch']) {
+  checkPlays('no false contact or catch on ' + call,
+    (p) => p.pitch.call === call && (call === 'HitByPitch' || p.catches[0]?.receive),
+    (play) => {
+      const { timing, batting, events, cues, ballEnd } = review(play)
+      assert.equal(timing, null)
+      assert.ok(batting.finish <= play.duration)
+      assert.ok(cues.some((c) => c.name === (call === 'SwingingStrike' ? 'Swing' : 'Take')))
+      assert.ok(ballEnd > 0 && ballEnd <= play.ball.at(-1)[0])
+      assert.equal(shotAt('broadcast', play.duration, timing, events).mode, 'duel')
+      if (call === 'HitByPitch') {
+        assert.equal(play.pitch.hitBatter, true)
+        assert.equal(events.length, 0)
+        assert.equal(play.pitch.after.bases[0], play.batter)
+      } else {
+        assert.equal(events[0].actor.id & 127, 2)
+        assert.equal(events[0].at, ballEnd)
+        assert.ok(events[0].terminal)
+      }
+    })
+}
+
+checkPlays('a steal replaces free flight at the catch and preserves the throw to second',
+  (p) => steal(p) && p.pitch.after.bases[1] === p.pitch.before.bases[0],
+  (play) => {
+    const { events, cues, ballEnd } = review(play)
+    const [catcher, receiver] = events
+    assert.equal(play.pitch.after.bases[1], play.pitch.before.bases[0])
+    assert.match(play.summary, /stole second/)
+    assert.equal(ballEnd, Infinity)
+    assert.deepEqual(cues.slice(-4).map((c) => c.name), ['Catch', 'Throw', 'Receive', 'Tag'])
+    const tag = checkTag(play, receiver, play.pitch.before.bases[0])
+    assert.equal(tag, play.catches[1].tags[0].at)
+    assert.ok(tag > receiver.at && tag <= play.duration)
+    const runner = play.actors.find((a) => a.id === play.pitch.before.bases[0])
+    assert.ok(poseAt(runner.track, tag).position.y > 38)
+    assert.ok(play.ball.every(([t], i) => !i || t > play.ball[i - 1][0]))
+    const exchange = play.ball.filter(([t]) => t >= catcher.at && t <= catcher.throwAt)
+    assert.deepEqual(exchange.map(([t]) => t), [catcher.at, catcher.throwAt])
+    // The steal begins at plate crossing (bb_physics::zone::Y_JUDGE).
+    assert.ok(Math.abs(ballAt(play.ball, catcher.at).y - 0.2159) < 1e-5)
+    assert.ok(receiver.point.y > 38)
+  })
+
+function checkTag(play, event, runnerId, tag = event.tags[0]) {
   const { events, cues, timing } = review(play)
-  const [tag] = event.tags
   assert.equal(tag.runner, runnerId)
   assert.ok(cues.some((c) => c.name === 'Tag' && c.t === tag.at))
   const at = (t) => {
@@ -139,28 +174,30 @@ function checkPossession(play, events, contact, event) {
   assert.equal(at(end)?.ball, undefined)
 }
 
-for (const [seed, number] of [[1, 2], [9, 2], [7, 1], [103, 1], [201, 3], [201, 4], [219, 1]]) {
-  test(`smooth pickups, tags and throws in seed ${seed}, inning ${number}`, () => {
-    let tags = 0
+test('smooth pickups, tags and throws through every possession in the sample innings', () => {
+  let tags = 0
+  let throws = 0
+  for (const [seed, number] of possessionInnings) {
     for (const play of inning(seed, number)) {
       const { events, timing, ballEnd } = review(play)
       for (const event of events) {
         if (event.reachOnly || event.at >= ballEnd) continue
         tags += event.tags.length
+        if (event.throwAt != null) throws++
         checkPossession(play, events, timing?.contact ?? events[0].at, event)
       }
     }
-    assert.ok(tags > 0)
-  })
-}
+  }
+  assert.ok(tags, 'no tags')
+  assert.ok(throws, 'no throws')
+})
 
-test('the catcher carries the ball from glove to throwing hand until release', () => {
-  const play = inning(219)[16]
+checkPlays('the catcher carries the ball from glove to throwing hand until release', steal, (play) => {
   const { events } = review(play)
   const { at, throwAt } = events[0]
   const exchange = (t) => fieldingAt(play, events, t, at)
   assert.equal(exchange(at - 0.001)?.ball, undefined)
-  const { pose, ball } = exchange(0.618)
+  const { pose, ball } = exchange(at + (throwAt - at) / 4)
   assert.ok(ball.distanceTo(pose.arms[pose.gloveArm].hand) < 0.001)
   let previous = exchange(at).ball
   for (let t = at; t < throwAt; t += 0.005) {
@@ -175,31 +212,33 @@ test('the catcher carries the ball from glove to throwing hand until release', (
   assert.equal(exchange(throwAt), null)
 })
 
-test('Broadcast follows a strikeout and caught stealing through the tag and on reverse seeks', () => {
-  const play = inning(219)[16]
-  const { events, timing } = review(play)
-  const [catcher, receiver] = events
-  const shot = (t) => shotAt('broadcast', t, timing, events)
-  assert.equal(timing, null)
-  assert.equal(play.pitch.after.outs - play.pitch.before.outs, 2)
-  assert.match(play.summary, /Strikeout swinging.*caught stealing/)
-  assert.deepEqual(shot(catcher.throwAt), { mode: 'fielder', index: 0 })
-  assert.deepEqual(shot(receiver.at), { mode: 'fielder', index: 1 })
-  const runner = play.actors.find((a) => a.id === play.pitch.before.bases[0])
-  const tag = checkTag(play, receiver, runner.id)
-  assert.equal(tag, runner.track.at(-2)[0])
-  const ball = (t) => fieldingAt(play, events, t, catcher.at).ball
-  assert.ok(ball((tag + receiver.at) / 2).distanceTo(receiver.point) > 0.1)
-  assert.deepEqual(ball(play.duration), ball(tag))
-  assert.ok(tag > receiver.at)
-  assert.deepEqual(shot(tag), shot(receiver.at))
-  assert.deepEqual(shot(play.duration), shot(receiver.at))
-  assert.equal(shot(catcher.at - 0.01).mode, 'duel')
-  assert.equal(shotAt('duel', tag, timing, events).mode, 'duel')
-})
+checkPlays('Broadcast follows a strikeout and caught stealing through the tag and on reverse seeks',
+  (p) => steal(p) && p.pitch.call === 'SwingingStrike' && p.pitch.before.strikes === 2 &&
+    !p.pitch.after.bases.includes(p.pitch.before.bases[0]),
+  (play) => {
+    const { events, timing } = review(play)
+    const [catcher, receiver] = events
+    const shot = (t) => shotAt('broadcast', t, timing, events)
+    assert.equal(timing, null)
+    assert.equal(play.pitch.after.outs - play.pitch.before.outs, 2)
+    assert.match(play.summary, /Strikeout swinging.*caught stealing/)
+    assert.deepEqual(shot(catcher.throwAt), { mode: 'fielder', index: 0 })
+    assert.deepEqual(shot(receiver.at), { mode: 'fielder', index: 1 })
+    const runner = play.actors.find((a) => a.id === play.pitch.before.bases[0])
+    const tag = checkTag(play, receiver, runner.id)
+    assert.ok(runner.track.some(([t]) => t === tag))
+    assert.deepEqual(poseAt(runner.track, tag).position, poseAt(runner.track, play.duration).position)
+    const ball = (t) => fieldingAt(play, events, t, catcher.at).ball
+    assert.ok(ball((tag + receiver.at) / 2).distanceTo(receiver.point) > 0.1)
+    assert.deepEqual(ball(play.duration), ball(tag))
+    assert.ok(tag > receiver.at)
+    assert.deepEqual(shot(tag), shot(receiver.at))
+    assert.deepEqual(shot(play.duration), shot(receiver.at))
+    assert.equal(shot(catcher.at - 0.01).mode, 'duel')
+    assert.equal(shotAt('duel', tag, timing, events).mode, 'duel')
+  })
 
-test('Game view leaves the box for a steal and Follow ball tracks the tagging glove', () => {
-  const play = inning(219)[16]
+checkPlays('Game view leaves the box for a steal and Follow ball tracks the tagging glove', steal, (play) => {
   const { events, timing } = review(play)
   const [catcher, receiver] = events
   const tag = receiver.tags[0].at
@@ -213,60 +252,76 @@ test('Game view leaves the box for a steal and Follow ball tracks the tagging gl
   assert.ok(target.distanceTo(ballAt(play.ball, tag)) > 0.1)
 })
 
-test('a tag between bases leaves the following throw to first intact', () => {
-  const play = inning(1, 2).find((p) => p.index === 55)
-  const { events, timing } = review(play)
-  const tag = checkTag(play, events[0], play.pitch.before.bases[1])
-  assert.deepEqual(shotAt('broadcast', tag, timing, events), { mode: 'fielder', index: 0 })
-  assert.ok(tag < events[0].throwAt)
-  assert.equal(fieldingAt(play, events, events[0].throwAt, timing.contact), null)
-  assert.equal(events[1].base, 1)
-})
+function checkTags(title, matches, check) {
+  checkPlays(title, (play) => play.catches.some(matches), (play) => {
+    const { events, timing } = review(play)
+    for (const [j, caught] of play.catches.entries()) {
+      if (!matches(caught, j, play.catches)) continue
+      const event = events[j]
+      assert.equal(event.actor.id, caught.id)
+      assert.deepEqual(event.tags, caught.tags)
+      for (const recorded of caught.tags) {
+        assert.ok(play.pitch.before.bases.includes(recorded.runner))
+        const tag = checkTag(play, event, recorded.runner, recorded)
+        assert.deepEqual(shotAt('broadcast', tag, timing, events), { mode: 'fielder', index: j })
+        check({ play, events, timing, event, tag, j })
+      }
+    }
+  })
+}
 
-test('the catcher tags a runner between third and home after a relay', () => {
-  const play = inning(103)[13]
-  const { events, timing } = review(play)
-  assert.equal(events[2].actor.id & 127, 2)
-  const tag = checkTag(play, events[2], play.pitch.before.bases[0])
-  assert.deepEqual(shotAt('broadcast', tag, timing, events), { mode: 'fielder', index: 2 })
-})
+checkTags('a tag between bases leaves the following throw to first intact',
+  (c, j, catches) => c.tags?.length && c.throwAt != null && catches[j + 1]?.base === 1,
+  ({ play, events, timing, event, tag, j }) => {
+    assert.ok(tag < event.throwAt)
+    assert.equal(fieldingAt(play, events, event.throwAt, timing.contact), null)
+    assert.equal(events[j + 1].base, 1)
+  })
 
-test('a rundown tags the runner on the first baseman’s second catch only', () => {
-  const play = inning(201, 3).find((p) => p.index === 85)
-  const { events, timing } = review(play)
-  assert.equal(events[1].actor, events[3].actor)
-  assert.equal(events[1].base, 1)
-  assert.deepEqual(events.map((e) => e.tags.length), [0, 0, 0, 1])
-  const tag = checkTag(play, events[3], play.pitch.before.bases[0])
-  for (const view of ['broadcast', 'receiver']) {
-    assert.equal(shotAt(view, tag, timing, events).index, 3)
-    assert.equal(shotAt(view, events[1].at, timing, events).index, 1)
-  }
-})
+checkTags('the catcher tags a runner between third and home after a relay',
+  (c, j) => j >= 2 && (c.id & 127) === 2 && c.tags?.length,
+  ({ event }) => assert.equal(event.actor.id & 127, 2))
 
-test('a safe pickoff has its own clock and leaves the next pitch intact', () => {
-  const plays = inning(75)
-  const i = plays.findIndex((p) => p.pitch.call === 'Pickoff')
-  const play = plays[i]
-  assert.deepEqual(play.pitch.before, plays[i - 1].pitch.after)
-  assert.deepEqual(play.pitch.after, play.pitch.before)
-  assert.deepEqual(plays[i + 1].pitch.before, play.pitch.after)
-  assert.equal(plays[i + 1].index, plays[i - 1].index + 1)
-  assert.equal(play.pitch.beforePitch, plays[i + 1].index)
-  assert.equal(play.index, null)
-  assert.equal(play.speed, null)
-  const { events, cues, batting } = review(play)
-  assert.ok(!batting)
-  assert.ok(play.deliveryStart < -2.4)
-  assert.equal(cues[0].t, play.deliveryStart)
-  assert.deepEqual(cues.map((c) => c.name), ['Setup', 'Step', 'Throw', 'Catch', 'Tag'])
-  const release = play.ball[0][0]
-  assert.equal(cues[2].t, release)
-  const pitcher = play.actors.find((a) => a.fielding && (a.id & 127) === 1)
-  const pose = playerPose(play, pitcher, release, events[0].at, events)
-  assert.ok(pose.arms[1 - pose.gloveArm].hand.distanceTo(ballAt(play.ball, release)) < 0.001)
-  checkTag(play, events[0], play.pitch.before.bases[0])
-})
+checkPlays('a rundown tags the runner on the first baseman’s second catch only',
+  ({ catches }) => catches.length === 4 && catches[1].base === 1 && catches[1].id === catches[3].id &&
+    catches[3].tags.length,
+  (play) => {
+    const { events, timing } = review(play)
+    assert.equal(events[1].actor, events[3].actor)
+    assert.equal(events[1].base, 1)
+    assert.deepEqual(events.map((e) => e.tags.length), [0, 0, 0, 1])
+    const tag = checkTag(play, events[3], play.pitch.before.bases[0])
+    for (const view of ['broadcast', 'receiver']) {
+      assert.equal(shotAt(view, tag, timing, events).index, 3)
+      assert.equal(shotAt(view, events[1].at, timing, events).index, 1)
+    }
+  })
+
+checkPlays('a safe pickoff has its own clock and leaves the next pitch intact',
+  (p) => p.pitch.call === 'Pickoff' && p.pitch.before.bases[0] != null &&
+    p.pitch.after.bases[0] === p.pitch.before.bases[0],
+  (play, plays, i) => {
+    if (i > 0) assert.deepEqual(play.pitch.before, plays[i - 1].pitch.after)
+    assert.deepEqual(play.pitch.after, play.pitch.before)
+    assert.deepEqual(plays[i + 1].pitch.before, play.pitch.after)
+    const previous = plays.slice(0, i).findLast((p) => p.index != null)
+    const next = plays.slice(i + 1).find((p) => p.index != null)
+    if (previous) assert.equal(next.index, previous.index + 1)
+    assert.equal(play.pitch.beforePitch, next.index)
+    assert.equal(play.index, null)
+    assert.equal(play.speed, null)
+    const { events, cues, batting } = review(play)
+    assert.ok(!batting)
+    assert.ok(play.deliveryStart < -2.4)
+    assert.equal(cues[0].t, play.deliveryStart)
+    assert.deepEqual(cues.map((c) => c.name), ['Setup', 'Step', 'Throw', 'Catch', 'Tag'])
+    const release = play.ball[0][0]
+    assert.equal(cues[2].t, release)
+    const pitcher = play.actors.find((a) => a.fielding && (a.id & 127) === 1)
+    const pose = playerPose(play, pitcher, release, events[0].at, events)
+    assert.ok(pose.arms[1 - pose.gloveArm].hand.distanceTo(ballAt(play.ball, release)) < 0.001)
+    checkTag(play, events[0], play.pitch.before.bases[0])
+  })
 
 test('a pickoff receiver can tag a returning runner without a catcher exchange', () => {
   // Older reels can have a tag with no pitch metadata.
@@ -285,100 +340,104 @@ test('a pickoff receiver can tag a returning runner without a catcher exchange',
   assert.deepEqual(shotAt('broadcast', tag, timing, events), { mode: 'fielder', index: 0 })
 })
 
-test('First step follows both reversals of the projected landing call and skips caught fouls', () => {
-  const plays = inning(42)
-  const firstStep = (p) => review(p).cues.some((c) => c.name === 'First step')
-  assert.equal(plays[35].pitch.call, 'Foul')
-  assert.equal(firstStep(plays[35]), false)
-  assert.equal(plays[36].pitch.call, 'InPlay')
-  assert.equal(firstStep(plays[36]), true)
-  const caught = inning(0)[14]
-  assert.equal(caught.pitch.call, 'InPlay')
-  assert.equal(caught.pitch.fair, false)
-  assert.equal(firstStep(caught), false)
-})
-
-test('a pitch ending in the dirt has no invented catch, even on strike three', () => {
-  const ball = inning(6)[16]
-  const thirdStrike = inning(36, 5).find((p) => p.index === 159)
-  assert.equal(ball.pitch.call, 'Ball')
-  assert.equal(thirdStrike.pitch.call, 'SwingingStrike')
-  assert.equal(thirdStrike.pitch.before.strikes, 2)
-  assert.equal(thirdStrike.pitch.after.outs, thirdStrike.pitch.before.outs + 1)
-  for (const play of [ball, thirdStrike]) {
-    assert.ok(play.ball.at(-1)[1][1] > 0)
-    assert.deepEqual(review(play).events, [])
+test('First step follows the final fair ruling and skips caught and uncaught fouls', () => {
+  for (const [call, fair] of [['Foul', false], ['InPlay', true], ['InPlay', false]]) {
+    for (const { play } of matching(call + ' fair=' + fair,
+      (p) => p.pitch.call === call && p.pitch.fair === fair)) {
+      const { cues, events } = review(play)
+      assert.equal(cues.some((c) => c.name === 'First step'), fair)
+      if (!fair && call === 'InPlay') assert.ok(events[0].caughtInAir)
+    }
   }
 })
 
-test('a body hit on a swing ends at the batter even with a receive marker', () => {
-  const play = inning(23)[0]
-  assert.equal(play.pitch.call, 'SwingingStrike')
-  assert.ok(play.catches[0].receive)
-  play.pitch.hitBatter = true
-  const { ballEnd, events, cues } = review(play)
-  const depth = play.actors.find((a) => a.id === play.batter).track[0][1][1]
-  assert.equal(ballEnd, play.ball.find(([, p]) => p[1] <= depth)[0])
-  assert.deepEqual(events, [])
-  assert.deepEqual(cues.slice(-2).map((c) => c.name), ['Swing', 'Hit batter'])
+test('a pitch ending in the dirt has no invented catch, even on strike three', () => {
+  for (const call of ['Ball', 'SwingingStrike']) {
+    for (const { play } of matching(call + ' in the dirt',
+      (p) => p.pitch.call === call && p.ball.at(-1)[1][1] > 0 && p.ball.at(-1)[1][2] < 0.04 &&
+        (call === 'Ball' || p.pitch.before.strikes === 2))) {
+      if (call === 'SwingingStrike')
+        assert.equal(play.pitch.after.outs, play.pitch.before.outs + 1)
+      assert.deepEqual(play.catches, [])
+      assert.deepEqual(review(play).events, [])
+    }
+  }
 })
 
-test('body contact ends the visible play even with recorded catches, a throw and a tag', () => {
-  const play = inning(219)[16]
-  assert.equal(play.pitch.call, 'SwingingStrike')
-  play.pitch.hitBatter = true
-  const { ballEnd, fieldEnd, events, cues, timing } = review(play)
-  assert.equal(play.catches.length, 2)
-  assert.ok(play.catches[0].throwAt < play.catches[1].at)
-  assert.equal(play.catches[1].tags[0].runner, play.pitch.before.bases[0])
-  assert.ok(ballEnd > 0 && ballEnd <= play.catches[0].at)
-  assert.equal(fieldEnd, ballEnd)
-  assert.deepEqual(events, [])
-  assert.equal(fieldingAt(play, events, 0.618, ballEnd), null)
-  assert.deepEqual(cues.slice(-2).map((c) => c.name), ['Swing', 'Hit batter'])
-  assert.equal(shotAt('broadcast', play.duration, timing, events).mode, 'duel')
-})
+checkPlays('a body hit on a swing ends at the batter even with a receive marker',
+  (p) => p.pitch.call === 'SwingingStrike' && p.catches[0]?.receive,
+  (recorded) => {
+    const play = bodyHit(recorded)
+    const { ballEnd, events, cues } = review(play)
+    const depth = play.actors.find((a) => a.id === play.batter).track[0][1][1]
+    assert.equal(ballEnd, play.ball.find(([, p]) => p[1] <= depth)[0])
+    assert.deepEqual(events, [])
+    assert.deepEqual(cues.slice(-2).map((c) => c.name), ['Swing', 'Hit batter'])
+  })
+
+checkPlays('body contact ends the visible play even with recorded catches, a throw and a tag',
+  (p) => steal(p) && p.pitch.call === 'SwingingStrike',
+  (recorded) => {
+    const play = bodyHit(recorded)
+    const { ballEnd, fieldEnd, events, cues, timing } = review(play)
+    assert.equal(play.catches.length, 2)
+    assert.ok(play.catches[0].throwAt < play.catches[1].at)
+    assert.equal(play.catches[1].tags[0].runner, play.pitch.before.bases[0])
+    assert.ok(ballEnd > 0 && ballEnd <= play.catches[0].at)
+    assert.equal(fieldEnd, ballEnd)
+    assert.deepEqual(events, [])
+    assert.equal(fieldingAt(play, events, (play.catches[0].at + play.catches[0].throwAt) / 2, ballEnd), null)
+    assert.deepEqual(cues.slice(-2).map((c) => c.name), ['Swing', 'Hit batter'])
+    assert.equal(shotAt('broadcast', play.duration, timing, events).mode, 'duel')
+  })
 
 test('scoreboard keeps recorded snapshots but flags a dead-ball conflict instead of crediting a steal', () => {
-  for (const [seed, index, result] of [[219, 16, 'caught stealing second'], [150, 21, 'stole second']]) {
-    const plays = inning(seed)
-    const play = plays[index]
-    assert.ok(play.summary.endsWith(result))
-    play.pitch.hitBatter = true
-    assert.ok(play.catches[0].throwAt)
-    assert.deepEqual(review(play).events, [])
+  for (const result of ['caught stealing second', 'stole second']) {
+    for (const { play: recorded, clips, i: index } of matching(result + ' on a strikeout',
+      (p) => steal(p) && p.pitch.before.strikes === 2 && p.pitch.call === 'SwingingStrike' &&
+        (p.pitch.after.bases[1] === p.pitch.before.bases[0]) === (result === 'stole second'))) {
+      assert.ok(recorded.summary.endsWith(result))
+      const play = bodyHit(recorded)
+      const plays = clips.with(index, play)
+      assert.ok(play.catches[0].throwAt)
+      assert.deepEqual(review(play).events, [])
 
-    const children = [{}, {}, {}, {}]
-    const show = scoreboard(plays, { children })
-    for (const [i, current] of plays.entries()) {
-      for (const done of [false, true]) {
-        const state = done ? current.pitch.after : current.pitch.before
-        const { top, inning, score, balls, strikes, outs, bases } = state
-        const occupied = ['1st', '2nd', '3rd'].filter((_, j) => bases[j] != null)
-        show(i, done)
-        assert.equal(children[0].textContent, `${top ? '▲' : '▼'} ${inning}    Away ${score[0]}    Home ${score[1]}`)
-        assert.equal(children[1].textContent, `${balls}–${strikes}   ·   ${outs} out   ·   ${occupied.join(', ') || 'Bases empty'}`)
-        const last = done ? current : plays[i - 1]
-        if (last === play) {
-          assert.match(children[3].textContent, /Strikeout .*Dead ball.*conflicts/)
-          assert.doesNotMatch(children[3].textContent, /stolen base|stole second|caught stealing/i)
-        } else assert.equal(children[3].textContent, 'Last  ·  ' + (last?.summary ?? '—'))
+      const children = [{}, {}, {}, {}]
+      const show = scoreboard(plays, { children })
+      for (const [i, current] of plays.entries()) {
+        for (const done of [false, true]) {
+          const state = done ? current.pitch.after : current.pitch.before
+          const { top, inning, score, balls, strikes, outs, bases } = state
+          const occupied = ['1st', '2nd', '3rd'].filter((_, j) => bases[j] != null)
+          show(i, done)
+          assert.equal(children[0].textContent, `${top ? '▲' : '▼'} ${inning}    Away ${score[0]}    Home ${score[1]}`)
+          assert.equal(children[1].textContent, `${balls}–${strikes}   ·   ${outs} out   ·   ${occupied.join(', ') || 'Bases empty'}`)
+          const last = done ? current : plays[i - 1]
+          if (last === play) {
+            assert.match(children[3].textContent, /Strikeout .*Dead ball.*conflicts/)
+            assert.doesNotMatch(children[3].textContent, /stolen base|stole second|caught stealing/i)
+          } else assert.equal(children[3].textContent, 'Last  ·  ' + (last?.summary ?? '—'))
+        }
       }
     }
   }
 })
 
 test('uncaught fouls stop the play even with a runner going or a recorded pickup', () => {
-  const going = inning(13)[42]
-  const runner = going.actors.find((a) => a.id === going.pitch.before.bases[0])
-  assert.ok(poseAt(runner.track, 0).position.distanceTo(poseAt(runner.track, 2).position) > 10)
-  const pickup = inning(23)[16]
-  assert.equal(pickup.catches.length, 1)
-  for (const play of [going, pickup]) {
-    assert.equal(play.pitch.call, 'Foul')
+  const going = (p) => p.pitch.before.bases.some((id) => {
+    if (id == null) return false
+    const { track } = p.actors.find((a) => a.id === id)
+    return poseAt(track, 0).position.distanceTo(poseAt(track, 2).position) > 10
+  })
+  let runners = 0
+  let pickups = 0
+  for (const { play } of matching('uncaught foul', (p) => p.pitch.call === 'Foul')) {
+    if (going(play)) runners++
+    if (play.catches.length) pickups++
     assert.deepEqual(play.pitch.before.bases, play.pitch.after.bases)
     assert.deepEqual(review(play).events, [])
     assert.ok(review(play).timing)
   }
-  assert.ok(review(inning(0)[14]).events[0].caughtInAir)
+  assert.ok(runners, 'no runner going on a foul')
+  assert.ok(pickups, 'no recorded pickup on a foul')
 })
