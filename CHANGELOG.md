@@ -2,6 +2,11 @@
 
 One line per merged pull request, newest first: date (US Eastern), PR number, what changed in plain words. Whoever merges a PR adds its line (see `AGENTS.md` rule 8).
 
+- 2026-12-19 · #88 · The replay checks now follow the action even when a different player or play produces it.
+- 2026-12-19 · #86 · Pitchers plant the front foot through release and lift it for a recovery step after the back foot lands.
+- 2026-12-19 · #85 · Runners stay in contact with first as they get up after a pickoff, and batters keep their shoes clear on short fouls.
+- 2026-12-19 · #82 · GitHub checks changes to the baseball simulator and its replay exporter automatically and offers two 300-game reports on demand.
+- 2026-12-19 · #83 · The task list now highlights current priorities and links to older open work and the previous handoff.
 - 2026-12-17 · #63 · The first baseman raises his mitt to wave off the pitcher when he takes a grounder to first himself.
 - 2026-12-17 · #61 · At a change of sides the leadoff hitter now waits for his fielding figure and the catcher to reach the dugout before walking to the plate.
 - 2026-12-17 · #52 · Three.js replays show a pitcher's follow-through, the batter's running start and the first fielder's reach and throw from two new close cameras.
