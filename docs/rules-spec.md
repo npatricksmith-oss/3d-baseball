@@ -502,7 +502,7 @@ A misplay that is ordinary and lets any runner (including the batter-runner afte
 
 Credited for each run that scores because of the batter's PA: a hit, a sacrifice, an out, a fielder's choice, or a bases-loaded walk, HBP, or interference. **No RBI** when the batter grounds into a **force or reverse-force double play** (9.04(b)(1): every out a force, or a tag on a runner who was forced until the first out removed the force), or for a run that scored only because of an error (§10.3). Check each scoring runner separately. An error that saves one runner at home leaves credit for another who scored unaided. Before two outs, keep the RBI for a runner from third who ordinarily would have scored (9.04(a)(3)). With two outs, an error that prevents the out at first or a force elsewhere saves every run, so there is no RBI.
 
-A tag on a runner trying for an extra base after a groundout leaves the RBI intact. If a fielder drops the relay at first that would have completed a force double play and is charged with a catching error, withhold the RBI (9.04(b)(2)). Record only the actual out. A wild throw or a later error that lets the batter take an extra base does not trigger this exception.
+A tag on a runner trying for an extra base after a groundout leaves the RBI intact. If a fielder drops the relay at first that would have completed a force double play and is charged with a catching error, withhold the RBI (9.04(b)(2)). The force must precede the drop. A later tag cannot restore the RBI. Record only the outs actually made. A wild throw or a later error that lets the batter take an extra base does not trigger this exception.
 
 ### 10.6 Earned runs and inherited runners [S: OBR 9.16]
 

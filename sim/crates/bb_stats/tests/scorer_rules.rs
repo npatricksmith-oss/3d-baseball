@@ -814,6 +814,32 @@ fn a_muffed_relay_to_first_denies_the_rbi_without_recording_a_double_play() {
     assert_eq!((r.rbi, r.ground_double_play), (0, false));
 }
 
+// 9.04(b)(2): judge the double-play opportunity when the relay is dropped.
+#[test]
+fn a_later_tag_cannot_restore_the_rbi_after_a_muffed_relay() {
+    let play = Play::bip().on(&[(R1, 1), (R3, 3)]).handled(0x186, 25.0)
+        .throw(2, 2.0, true, R1).out(R1, 2, Kind::Force)
+        .throw(1, 3.0, true, B).touch(4.0).adv(B, 0, 1, Cause::Error).run(R3);
+    for runner in [B, 0] {
+        let mut muff = play.clone();
+        muff.body.push(Body::RelayError(runner, ev::ErrorKind::Catching));
+        for finish in [muff.clone(), muff.out(B, 2, Kind::Tag)] {
+            let ruling = finish.judge(0);
+            assert_eq!((ruling.rbi, ruling.ground_double_play), (0, false));
+        }
+    }
+}
+
+#[test]
+fn a_force_after_a_drop_at_first_does_not_make_it_a_muffed_relay() {
+    let mut play = Play::bip().on(&[(R1, 1), (R3, 3)]).handled(0x186, 25.0)
+        .throw(1, 2.0, true, B).touch(4.0).adv(B, 0, 1, Cause::Error).run(R3)
+        .throw(2, 4.1, true, R1).out(R1, 2, Kind::Force);
+    play.body.push(Body::RelayError(B, ev::ErrorKind::Catching));
+    let ruling = play.judge(0);
+    assert_eq!((ruling.rbi, ruling.ground_double_play), (1, false));
+}
+
 #[test]
 fn an_extra_base_tag_after_a_groundout_is_no_reverse_force() {
     let p = Play::bip().on(&[(R1, 1), (R3, 3)]).handled(0x183, 27.0)

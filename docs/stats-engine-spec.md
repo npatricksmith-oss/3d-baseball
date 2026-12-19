@@ -81,6 +81,8 @@ In scorer version 5, when another runner makes the third out before the batter r
 
 Scorer version 7 counts only outs made before the error when deciding whether an error cost the defense the third out. With one out and the bases loaded, a force at third makes two outs. If the second baseman then drops the throw that would have completed the force at second, the run counts but the batter gets no RBI. The defense gets credit for only one out on the play. Conversely, with one out and a runner scoring from third, a throwing error at first would have cost the defense only the second out. If the batter is then tagged trying for second, the RBI stands (OBR 9.04(a)(3)).
 
+Scorer version 8 checks whether the defense had already made a force out when the first baseman dropped a relay that would have completed a double play (OBR 9.04(b)(2)). The batter gets no RBI even if he is later tagged trying for second. A force made only after the drop does not take away the RBI.
+
 When the batter reaches first after a force and gets tagged trying for second, the caption calls both outs and the safe arrival. Both box scores, batting lines, the game lab and captions use that ruling. The old estimate remains for comparisons in `scorer_audit`.
 
 ### 2.2 Pitching (`PitLine`) [S: OBR 9.02(c)]

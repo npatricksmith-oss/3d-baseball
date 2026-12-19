@@ -3,7 +3,7 @@
 use bb_schema::ev;
 
 /// Version of the scoring rules applied to logged evidence.
-pub const SCORER_VERSION: u16 = 7;
+pub const SCORER_VERSION: u16 = 8;
 
 /// Configurable rules-spec §10.1 threshold for an unsuccessful choice, seconds.
 pub const DEFAULT_CHOICE_MARGIN_S: f64 = 0.15;
@@ -331,11 +331,20 @@ pub fn score_play_with_options(play: ev::PlayRecord<'_>, outs_before: u32, optio
         && outs.iter().all(|o| o.kind() == ev::OutKind::Force
             || (o.kind() == ev::OutKind::Tag && forced_start(o.runner())
                 && start_of(o.runner()).is_some_and(|b| o.base() == b || o.base() == b + 1)));
-    // 9.04(b)(2): the charged muff must have saved the batter at first.
-    // A wild relay or an error allowing an extra base does not qualify.
-    let muffed_relay = outs.len() == 1 && outs[0].kind() == ev::OutKind::Force
-        && outs[0].runner() != batter && reached_on_error
+    // Reconstruct the outs at the missed play. Stop at the safe advance or
+    // error ruling, whichever came first. Even if only the PA label survives,
+    // a later tag on the same runner cannot count as another out.
+    let outs_before_error = |runner| {
+        events.iter().take_while(move |e| {
+            !e.body_as_runner_advanced().is_some_and(|a| a.runner() == runner)
+                && !e.body_as_scorer_ruling().is_some_and(|r| r.kind() == ev::RulingKind::Error && r.runner() == runner)
+        }).filter_map(|e| e.body_as_runner_out()).filter(move |o| o.runner() != runner)
+    };
+    // 9.04(b)(2): the force must precede the muff at first. Later outs
+    // cannot change whether the catch would have completed a double play.
+    let muffed_relay = reached_on_error
         && batter_error.is_none_or(|a| a.from_base() == 0)
+        && outs_before_error(batter).any(|o| o.kind() == ev::OutKind::Force)
         && events.iter().filter_map(|e| e.body_as_scorer_ruling()).any(|r| {
             if r.kind() != ev::RulingKind::Error || r.error_kind() != ev::ErrorKind::Catching {
                 return false;
@@ -348,16 +357,8 @@ pub fn score_play_with_options(play: ev::PlayRecord<'_>, outs_before: u32, optio
             (r.runner() == batter || (r.runner() == 0 && batter_error.is_some() && relay.is_some()))
                 && relay.is_none_or(while_batter_short)
         });
-    // 9.04(a)(3): reconstruct the out at the missed play. Stop at the
-    // safe advance or error ruling, whichever came first. Even if only the
-    // PA label survives, a later tag on that runner cannot be a second out.
-    let cost_third_out = |runner| {
-        let prior = events.iter().take_while(|e| {
-            !e.body_as_runner_advanced().is_some_and(|a| a.runner() == runner)
-                && !e.body_as_scorer_ruling().is_some_and(|r| r.kind() == ev::RulingKind::Error && r.runner() == runner)
-        }).filter_map(|e| e.body_as_runner_out()).filter(|o| o.runner() != runner).count();
-        outs_before + prior as u32 == 2
-    };
+    // 9.04(a)(3): would a clean play have ended the inning?
+    let cost_third_out = |runner| outs_before + outs_before_error(runner).count() as u32 == 2;
     let lost_third_out = (reached_on_error && cost_third_out(batter))
         || saved_runners.any(|a| forced_start(a.runner()) && cost_third_out(a.runner()));
     let rbi = if matches!(outcome, Outcome::Strikeout) || ground_double_play || muffed_relay || lost_third_out {
