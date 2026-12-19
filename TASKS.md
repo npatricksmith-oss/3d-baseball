@@ -128,6 +128,7 @@ One `sim/crates/bb_game/src/live.rs` job at a time. Each job gets a ledger row a
 
 ### 5. Review findings still open
 
+- [ ] Rewrite Rust sim tests that pick a play by seed, play number or player name so they find plays by what happens in them (AGENTS.md rule 9). `bb_game/tests/third_coach.rs` expects coaching advice on play 83 of seed 7855.
 - [ ] A structured `foul` flag in `BbPlayInfo` (`bb_ffi`, sim side) to replace the client's match on the summary text "Foul" (`BbBaseMap::IsFoul`, used by the base map and the umpire's foul signal). Sonnet base-map review P2-2. (Unreal — paused)
 - [ ] `-BbBaseMapCheck` fails on main (seed 7, plays 156 and 183). Not looked at. (Unreal — paused)
 - [ ] [Codex live-play review](docs/reviews/2026-11-14-codex-live-play-review.md), P2s: a caromed throw can stay live past dead territory; a dive clipped at the wall catches beyond it; the carry continuation charges a pivot carriers no longer pay; two wall contacts can reuse `SurfaceBounce` streams; "first play" is "first throw with no recorded out"; the tag allowance uses the start's force; a pivot can choose 80% effort; walk-off awards drop the batter's minimum advance. P3s: gates gain a tick from the clock origin; the continuation test no longer shows a changed choice.
