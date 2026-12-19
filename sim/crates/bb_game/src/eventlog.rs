@@ -94,7 +94,6 @@ pub(crate) fn header_with_park(
             temperature_f: weather.temp_f,
             humidity_pct: weather.humidity_pct,
             rain: weather.rain,
-            ..Default::default()
         },
     );
     let config = cfg::GameConfig::create(
