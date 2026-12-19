@@ -152,6 +152,10 @@ Use **Batter** at ¼× to watch the hitter leave the box and run down the line.
 
 ## Running the bases
 
+On a short foul the replay can stop during the first step out of the box.
+The back foot lands outside the planted front shoe even when the recording
+ends before the second step.
+
 Use **Batter** on seed 1, inning 2, play 38 to see the hitter round first
 and brake at second. Try **Lead runner** on seed 28, play 34 to follow a
 runner home from first on a double. On seed 1, play 33, the
