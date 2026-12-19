@@ -183,8 +183,13 @@ export function diveBack(pose, play, t, style) {
       : leg.print
     const trail = point(down, heading, side * 0.23, -0.86 * span, 0).setZ(0.21)
     const ankle = leg.print.clone().lerp(trail, reach).lerp(plant, step)
-    ankle.z += (phase > 0 ? 0.09 : 0.22) * Math.sin(Math.PI * (phase > 0 ? step : reach))
-    if (phase > 0) ankle.addScaledVector(across(heading), side * (i ? 0.19 : 0.34) * Math.sin(Math.PI * step))
+    if (phase > 0) {
+      // The trailing toe needs room to clear the rounded edge of the bag
+      // and swing past the planted shoe before settling into the stance.
+      const lift = Math.sin(Math.PI * step)
+      ankle.z += (i ? 0.15 : 0.09) * lift
+      ankle.addScaledVector(across(heading), side * (i ? 0.19 * (1 + step) : 0.34) * lift)
+    } else ankle.z += 0.22 * Math.sin(Math.PI * reach)
     const trailWeight = reach * (1 - step)
     const toe = turn(leg.toe, heading + side * 0.08, trailWeight)
     pose.legs[i] = legTarget(
