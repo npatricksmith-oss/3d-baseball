@@ -1,0 +1,210 @@
+"""Run with python3 bin/test_threejs_league.py. Only the simulator is mocked."""
+import fcntl
+import http.client
+import json
+import os
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+import threejs_launcher as app
+import threejs_league as league
+from test_threejs_launcher import make_replay, make_viewer
+
+
+class LeagueEndpoint(unittest.TestCase):
+    def setUp(self):
+        self.tmp = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.saves = self.tmp / "threejs-leagues"
+        self.enterContext(patch.object(app, "STATE", self.tmp))
+        self.execute = self.enterContext(patch.object(league, "execute", side_effect=self.simulate))
+        self.session = app.Session(open_browser=False)
+        self.addCleanup(self.session.stop)
+
+    def simulate(self, root, env, args):
+        # Use real files so the request handler has to notice stale writes.
+        action, path, *extra = args
+        file = Path(path)
+        if action == "create":
+            view = {"day": 0, "myClub": None}
+        else:
+            view = json.loads(file.read_text())
+        if action == "day":
+            view["day"] += 1
+        if action == "club":
+            view["myClub"] = int(extra[0])
+        if action != "open":
+            file.write_text(json.dumps(view))
+            timestamp = 1_700_000_000 + self.execute.call_count * 2
+            os.utime(file, (timestamp, timestamp))
+        return view
+
+    def post(self, data, status=200, path="/league", **headers):
+        if not self.session.server:
+            viewer = self.tmp / "public"
+            viewer.mkdir()
+            self.session.serve(viewer)
+        port = self.session.server.server_port
+        fields = {"Origin": f"http://127.0.0.1:{port}", "Content-Type": "application/json"}
+        fields.update(headers)
+        body = data if isinstance(data, bytes) else json.dumps(data).encode()
+        connection = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+        try:
+            connection.request("POST", path, body, {k: v for k, v in fields.items() if v is not None})
+            with connection.getresponse() as response:
+                raw = response.read()
+                self.assertEqual(response.status, status, raw[:200])
+                self.assertEqual(response.getheader("Cache-Control"), "no-store")
+                if status in (403, 404):
+                    return
+                self.assertEqual(response.headers.get_content_type(), "application/json")
+                self.assertEqual(int(response.getheader("Content-Length")), len(raw))
+                result = json.loads(raw)
+                if status != 200:
+                    self.assertTrue(result["error"])
+                return result
+        finally:
+            connection.close()
+
+    def test_create_open_select_and_advance_only_the_latest_save(self):
+        name = "My league_1-2"
+        path = str(self.saves / (name + ".bbl"))
+        seed = str(2**64 - 1)
+        self.assertEqual(self.post({"action": "list"}), {"saves": []})
+        created = self.post({"action": "create", "name": name, "seed": seed})
+        self.assertEqual(created["name"], name)
+        self.assertTrue(created["revision"])
+        self.assertEqual(self.post({"action": "list"}), {"saves": [name]})
+        self.post({"action": "create", "name": name, "seed": seed}, 409)
+        self.assertEqual(self.post({"action": "open", "name": name}), created)
+        change = {"name": name, "revision": created["revision"]}
+        selected = self.post(dict(change, action="club", club=0))
+        self.assertEqual(selected["myClub"], 0)
+        self.assertNotEqual(selected["revision"], created["revision"])
+        self.post(dict(change, action="day"), 409)
+        self.post(dict(change, action="club", club=29), 409)
+        self.post({"action": "day", "name": name}, 409)
+        played = self.post({"action": "day", "name": name, "revision": selected["revision"]})
+        self.assertEqual(played["day"], created["day"] + 1)
+        self.assertEqual(played["myClub"], 0)
+        self.assertNotEqual(played["revision"], selected["revision"])
+        self.assertEqual([call.args[2] for call in self.execute.call_args_list], [
+            ["create", path, seed], ["open", path], ["club", path, "0"], ["day", path],
+        ])
+
+    def test_archived_viewer_has_no_league_access(self):
+        src = self.tmp / "original"
+        replay = make_replay(src)
+        folder = app.save_game({"seed": "42", "mode": "reel"}, replay,
+                               make_viewer(src, replay), "", self.tmp / "archive")
+        game = dict(json.loads((folder / "game.json").read_text()), path=folder)
+        self.session.open_saved(game)
+        self.post({"action": "list"}, 404)
+        self.post({"action": "create", "name": "League", "seed": "42"}, 404)
+        self.assertFalse(self.saves.exists())
+        self.execute.assert_not_called()
+
+    def test_only_the_current_loopback_page_can_post_json(self):
+        data = {"action": "create", "name": "League", "seed": "0"}
+        for headers in [
+            {"Origin": None}, {"Origin": "null"}, {"Origin": "https://example.org"},
+            {"Origin": "http://127.0.0.1:1"}, {"Host": "example.org"}, {"Host": "127.0.0.1:1"},
+            {"Content-Type": "text/plain"}, {"Content-Type": None}, {"Transfer-Encoding": "chunked"},
+        ]:
+            with self.subTest(headers=headers):
+                self.post(data, 403, **headers)
+        self.post(data, 404, path="/league/other")
+        self.assertFalse(self.saves.exists())
+        self.execute.assert_not_called()
+
+    def test_malformed_or_oversized_payloads_do_not_reach_the_simulator(self):
+        valid = b'{"action":"list"}'
+        for raw in [b"", b"{", b"\xff", valid.ljust(1025)]:
+            with self.subTest(length=len(raw)):
+                self.post(raw, 400)
+        for length in ["0", "-1", "invalid"]:
+            self.post(valid, 400, **{"Content-Length": length})
+        for data in [None, [], 1, "create", {}, {"action": "delete"}]:
+            self.post(data, 409)
+        self.assertEqual(self.post(valid.ljust(1024), **{"Content-Type": "application/json; charset=utf-8"}),
+                         {"saves": []})
+        self.execute.assert_not_called()
+
+    def test_reject_invalid_names_seeds_and_club_ids(self):
+        for name in [None, "", ".", " A", "A ", "A/B", "../other", "A.bbl", "A\n", "a" * 41]:
+            with self.subTest(name=name):
+                self.post({"action": "create", "name": name, "seed": "0"}, 409)
+        for seed in [None, -1, True, "1.5", "1e4", "１２", str(2**64), "0" * 21]:
+            with self.subTest(seed=seed):
+                self.post({"action": "create", "name": "A", "seed": seed}, 409)
+        self.post({"action": "open", "name": "Missing"}, 409)
+        self.execute.assert_not_called()
+        created = self.post({"action": "create", "name": "A", "seed": "0"})
+        for club in [None, True, "2", 1.5, -1, 30]:
+            with self.subTest(club=club):
+                self.post({"action": "club", "name": "A", "revision": created["revision"], "club": club}, 409)
+        self.execute.assert_called_once()
+
+    def test_links_and_stray_sqlite_sidecars_cannot_be_used_as_saves(self):
+        self.saves.mkdir()
+        outside = self.tmp / "outside"
+        outside.write_text("unchanged")
+        (self.saves / "Linked.bbl").symlink_to(outside)
+        (self.saves / "Alias.bbl").hardlink_to(outside)
+        (self.saves / "Folder.bbl").mkdir()
+        for name in ("Linked", "Alias", "Folder"):
+            self.post({"action": "open", "name": name}, 409)
+        for suffix in ("-journal", "-wal", "-shm"):
+            with self.subTest(suffix=suffix):
+                name = "League" + suffix
+                file = self.saves / (name + ".bbl")
+                sidecar = self.saves / (file.name + suffix)
+                sidecar.touch()
+                self.post({"action": "create", "name": name, "seed": "1"}, 409)
+                sidecar.unlink()
+                file.touch()
+                sidecar.symlink_to(outside)
+                self.post({"action": "open", "name": name}, 409)
+        self.execute.assert_not_called()
+        self.assertEqual(outside.read_text(), "unchanged")
+
+    def test_list_only_offers_valid_save_files_in_name_order(self):
+        self.saves.mkdir()
+        for filename in ("Boston.bbl", "atlanta.bbl", "Trailing .bbl", ".hidden.bbl",
+                         "Wrong.txt", "Unsafe.bbl", "Boston.bbl-wal"):
+            (self.saves / filename).touch()
+        (self.saves / "Folder.bbl").mkdir()
+        (self.saves / "Link.bbl").symlink_to(self.saves / "Boston.bbl")
+        (self.saves / "Unsafe.bbl-shm").symlink_to(self.tmp / "missing")
+        self.assertEqual(self.post({"action": "list"}), {"saves": ["atlanta", "Boston"]})
+        self.execute.assert_not_called()
+
+    def test_simulator_error_releases_lock_and_keeps_local_paths_private(self):
+        create = {"action": "create", "name": "League", "seed": "1"}
+        self.execute.side_effect = OSError(str(self.tmp))
+        error = self.post(create, 500)
+        self.assertNotIn(str(self.tmp), error["error"])
+        self.execute.side_effect = self.simulate
+        self.assertEqual(self.post(create)["name"], create["name"])
+
+    def test_redirected_league_directory_is_refused(self):
+        outside = self.tmp / "outside"
+        outside.mkdir()
+        self.saves.symlink_to(outside)
+        self.post({"action": "create", "name": "League", "seed": "1"}, 500)
+        self.assertEqual(list(outside.iterdir()), [])
+        self.execute.assert_not_called()
+
+    def test_second_window_must_retry_after_the_other_save_finishes(self):
+        self.saves.mkdir()
+        with league.directory(self.saves) as folder:
+            fcntl.flock(folder, fcntl.LOCK_EX)
+            self.post({"action": "create", "name": "League", "seed": "1"}, 409)
+        self.execute.assert_not_called()
+        self.post({"action": "create", "name": "League", "seed": "1"})
+        self.execute.assert_called_once()
+
+
+if __name__ == "__main__":
+    unittest.main()

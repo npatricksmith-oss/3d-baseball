@@ -1,0 +1,123 @@
+"""Local league saves for a freshly built Three.js viewer."""
+
+import fcntl
+import json
+import os
+import re
+import stat
+import subprocess
+
+from threejs_files import directory
+
+
+class LeagueError(Exception):
+    pass
+
+
+NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9 _-]{0,39}")
+
+
+def revision(folder, filename):
+    # SQLite can leave sidecars behind if the computer loses power.
+    # Refuse links and non-files before passing a path to the league.
+    stamp = None
+    for suffix in ("", "-wal", "-shm", "-journal"):
+        try:
+            info = os.stat(filename + suffix, dir_fd=folder, follow_symlinks=False)
+        except FileNotFoundError:
+            continue
+        if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
+            raise LeagueError("This league has an unexpected file. Choose another name.")
+        if not suffix:
+            stamp = str(info.st_mtime_ns)
+        elif stamp is None:
+            raise LeagueError("There are leftover files for that name. Choose another name.")
+    return stamp
+
+
+def execute(root, env, args):
+    command = ["cargo", "run", "--quiet", "--manifest-path", str(root / "sim/Cargo.toml"),
+               "--release", "--locked", "-p", "bb_league", "--example", "three_league", "--"]
+    result = subprocess.run(command + args, env=env, cwd=root, stdin=subprocess.DEVNULL,
+                            capture_output=True, text=True)
+    if result.returncode:
+        raise LeagueError("The league could not be loaded or saved. Reopen it to check its last saved day.")
+    return json.loads(result.stdout)
+
+
+def request(saves, root, env, data):
+    if type(data) is not dict or data.get("action") not in ("list", "create", "open", "day", "club"):
+        raise LeagueError("Unknown league action.")
+    action = data["action"]
+    saves.mkdir(mode=0o700, exist_ok=True)
+    with directory(saves) as folder:
+        try:
+            # Also serialize two launcher windows or processes.
+            fcntl.flock(folder, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            raise LeagueError("Another window is saving a league. Try again shortly.") from None
+        if action == "list":
+            names = []
+            for filename in os.listdir(folder):
+                name = filename[:-4]
+                if not filename.endswith(".bbl") or not NAME.fullmatch(name) or name != name.strip():
+                    continue
+                try:
+                    if revision(folder, filename):
+                        names.append(name)
+                except LeagueError:
+                    continue
+            return {"saves": sorted(names, key=str.casefold)}
+        name = data.get("name")
+        if not isinstance(name, str) or not NAME.fullmatch(name) or name != name.strip():
+            raise LeagueError("Use 1–40 letters, numbers, spaces, underscores or dashes. Start with a letter or number.")
+        filename = name + ".bbl"
+        stamp = revision(folder, filename)
+        args = [action, str(saves / filename)]
+        if action == "create":
+            if stamp is not None:
+                raise LeagueError("That league already exists. Open it or choose a different name.")
+            seed = data.get("seed")
+            if not isinstance(seed, str) or not re.fullmatch(r"[0-9]{1,20}", seed) or int(seed) >= 2**64:
+                raise LeagueError("Use a whole number from 0 through 18446744073709551615.")
+            args.append(seed)
+        elif stamp is None:
+            raise LeagueError("This league is no longer available.")
+        elif action != "open":
+            if data.get("revision") != stamp:
+                raise LeagueError("This league has changed. Open it again before saving.")
+            if action == "club":
+                club = data.get("club")
+                if type(club) is not int or club not in range(30):
+                    raise LeagueError("Choose a club in this league.")
+                args.append(str(club))
+        view = execute(root, env, args)
+        return {**view, "name": name, "revision": revision(folder, filename)}
+
+
+def respond(handler, saves, root, env):
+    host = "127.0.0.1:%d" % handler.server.server_port
+    headers = handler.headers
+    if (headers.get("Host") != host or headers.get("Origin") != "http://" + host
+            or headers.get_content_type() != "application/json" or "Transfer-Encoding" in headers):
+        handler.send_error(403)
+        return
+    try:
+        length = int(headers.get("Content-Length", "0"))
+        if not 0 < length <= 1024:
+            raise ValueError()
+        data = json.loads(handler.rfile.read(length))
+        result = request(saves, root, env, data)
+        status = 200
+    except LeagueError as error:
+        result, status = {"error": str(error)}, 409
+    except (ValueError, RecursionError):
+        result, status = {"error": "Invalid league data."}, 400
+    except OSError:
+        result, status = {"error": "Could not access the local league folder or simulator."}, 500
+    payload = json.dumps(result).encode()
+    handler.send_response(status)
+    handler.send_header("Content-Type", "application/json")
+    handler.send_header("Content-Length", str(len(payload)))
+    handler.end_headers()
+    handler.wfile.write(payload)

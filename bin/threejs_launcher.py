@@ -30,6 +30,7 @@ from threading import Event, Thread
 import time
 
 from threejs_files import Workspace, create, directory, publish, read_file
+import threejs_league
 import launcher as base  # Reuse the Unreal launcher's safe update check.
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -342,6 +343,14 @@ def tool_env():
 
 
 class Quiet(http.server.SimpleHTTPRequestHandler):
+    def do_POST(self):
+        # A saved replay can include its own scripts. Never grant that
+        # archived page access to the current league files.
+        if self.path != "/league" or not self.server.leagues:
+            self.send_error(404)
+            return
+        threejs_league.respond(self, STATE / "threejs-leagues", ROOT, tool_env())
+
     def translate_path(self, path):
         translated = super().translate_path(path)
         name = os.path.relpath(translated, self.directory)
@@ -541,6 +550,7 @@ class Session:
             raise Cancelled()
         handler = lambda *a, **k: Quiet(*a, directory=str(directory), **k)  # noqa: E731
         self.server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler)
+        self.server.leagues = self.saved_path is None
         self.server.daemon_threads = True
         self.thread = Thread(target=self.server.serve_forever, daemon=True)
         self.thread.start()

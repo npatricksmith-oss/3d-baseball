@@ -1,3 +1,4 @@
+import { leagueMenu } from './league.js'
 import { loadAthlete } from './athlete.js'
 import { advancePitch, inningControls } from './inning.js'
 import { scoreboard } from './scoreboard.js'
@@ -156,7 +157,9 @@ async function start() {
   time.oninput = () => seek(time.valueAsNumber)
   view.onchange = schedule
   window.addEventListener('resize', schedule)
+  leagueMenu(() => run(false))
   window.addEventListener('keydown', (event) => {
+    if (byId('hub').open) return
     if (event.altKey || event.metaKey || event.ctrlKey || event.target.tagName === 'SELECT') return
     if (event.code === 'Space') {
       if (event.target.tagName === 'BUTTON') return
