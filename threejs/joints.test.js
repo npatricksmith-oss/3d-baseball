@@ -88,55 +88,78 @@ function defenderAt(play, { events, timing }, event) {
   }
 }
 
-test('seed 23 inning 1 pitch 1 keeps the catcher in his crouch on a low strike', () => {
-  const play = inning(23)[0]
-  const info = review(play)
-  const [event] = info.events
-  assert.ok(play.catches[0].receive && event.height < 0.25)
-  const frame = defenderAt(play, info, event)
-  const { stature } = profile(event.actor)
-  for (let i = -24; i <= Math.ceil((play.duration - event.at) * hz); i++) {
-    const t = Math.min(event.at + i / hz, play.duration)
-    const { bone, ball } = frame(t)
-    if (i === 0) assert.ok(ball.distanceTo(event.point) < 0.001)
-    assert.ok(bone('pelvis').z > 0.3 * stature, 'hips at ' + t)
-    for (const side of ['_l', '_r']) {
-      const knee = bone('calf' + side)
-      assert.ok(knee.z < bone('neck_01').z)
-      assert.ok(knee.distanceTo(bone('thigh' + side)) >= 0.4 * stature)
-    }
-  }
-})
+// Share the same set of recordings. Either team can supply either action.
+function* pitches() {
+  for (const [seed, number] of [[23, 1], [3, 4], [7, 1]]) yield* inning(seed, number)
+}
 
-test('seed 3 inning 4 play 117 reaches the runner without stretching the torso', () => {
-  const play = inning(3, 4).find((p) => p.index === 117)
-  const info = review(play)
-  const event = info.events.at(-1)
-  const [tag] = event.tags
-  const frame = defenderAt(play, info, event)
-  const { stature } = profile(event.actor)
-  for (let i = -16; i <= Math.ceil((play.duration - tag.at) * hz); i++) {
-    const t = Math.min(tag.at + i / hz, play.duration)
-    const { bone, ball, pose } = frame(t)
-    const spine = bone('pelvis').distanceTo(bone('neck_01')) / stature
-    assert.ok(spine >= 0.463 && spine <= 0.59, 'torso at ' + t + ' measured ' + spine)
-    for (const side of ['_l', '_r']) {
-      const knee = bone('calf' + side)
-      for (const end of ['thigh', 'foot']) {
-        const length = knee.distanceTo(bone(end + side)) / stature
-        assert.ok(length >= 0.4 && length <= 0.516, end + ' at ' + t)
+test('the catcher stays in his crouch receiving a low strike', () => {
+  let checked = 0
+  for (const play of pitches()) {
+    if (!['SwingingStrike', 'CalledStrike'].includes(play.pitch.call)) continue
+    if (!play.catches[0]?.receive) continue
+    const info = review(play)
+    const [event] = info.events
+    if (event.height >= 0.25) continue
+    const frame = defenderAt(play, info, event)
+    const { stature } = profile(event.actor)
+    for (let i = -24; i <= Math.ceil((play.duration - event.at) * hz); i++) {
+      const t = Math.min(event.at + i / hz, play.duration)
+      const { bone, ball } = frame(t)
+      if (i === 0) assert.ok(ball.distanceTo(event.point) < 0.001)
+      assert.ok(bone('pelvis').z > 0.3 * stature, 'hips at ' + t)
+      for (const side of ['_l', '_r']) {
+        const knee = bone('calf' + side)
+        assert.ok(knee.z < bone('neck_01').z)
+        assert.ok(knee.distanceTo(bone('thigh' + side)) >= 0.4 * stature)
       }
     }
-    assert.ok(ball.distanceTo(pose.arms[pose.gloveArm].hand) < 0.001)
-    if (i === 0) {
-      // A long lean needs a planted foot on the runner's side of the belt.
-      const lead = bone(pose.gloveArm ? 'foot_r' : 'foot_l')
-      assert.ok(lead.z < 0.15)
-      assert.ok(lead.sub(bone('pelvis')).setZ(0).dot(ball.clone().sub(pose.pelvis)) > 0)
+    checked++
+  }
+  assert.ok(checked, 'no low strikes received')
+})
+
+test('a long tag reaches the runner without stretching the torso', () => {
+  let checked = 0
+  for (const play of pitches()) {
+    const info = review(play)
+    const event = info.events.at(-1)
+    if (!event || event.throwAt != null) continue
+    for (const tag of event.tags) {
       const runner = play.actors.find((a) => a.id === tag.runner)
-      assert.ok(ball.clone().setZ(0).distanceTo(poseAt(runner.track, t).position) < 0.24)
+      const { stature } = profile(event.actor)
+      const target = poseAt(runner.track, tag.at).position
+      const holder = poseAt(event.actor.track, tag.at).position
+      // The glove stops 17 cm short of the runner's centre. A full stride
+      // begins when the remaining reach is 1.45 m for an average build.
+      if (holder.distanceTo(target) - 0.17 < 1.45 * stature) continue
+      const frame = defenderAt(play, info, event)
+      for (let i = -16; i <= Math.ceil((play.duration - tag.at) * hz); i++) {
+        const t = Math.min(tag.at + i / hz, play.duration)
+        if (t < event.at) continue
+        const { bone, ball, pose } = frame(t)
+        const spine = bone('pelvis').distanceTo(bone('neck_01')) / stature
+        assert.ok(spine >= 0.463 && spine <= 0.59, 'torso at ' + t + ' measured ' + spine)
+        for (const side of ['_l', '_r']) {
+          const knee = bone('calf' + side)
+          for (const end of ['thigh', 'foot']) {
+            const length = knee.distanceTo(bone(end + side)) / stature
+            assert.ok(length >= 0.4 && length <= 0.516, end + ' at ' + t)
+          }
+        }
+        assert.ok(ball.distanceTo(pose.arms[pose.gloveArm].hand) < 0.001)
+        if (i === 0) {
+          // A long lean needs a planted foot on the runner's side of the belt.
+          const lead = bone(pose.gloveArm ? 'foot_r' : 'foot_l')
+          assert.ok(lead.z < 0.15)
+          assert.ok(lead.sub(bone('pelvis')).setZ(0).dot(ball.clone().sub(pose.pelvis)) > 0)
+          assert.ok(ball.clone().setZ(0).distanceTo(target) < 0.24)
+        }
+      }
+      checked++
     }
   }
+  assert.ok(checked, 'no long tags')
 })
 
 for (const play of plays) {
