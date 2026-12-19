@@ -315,7 +315,7 @@ test('the skinned batting gloves wrap around the handle and unwind without a wri
 })
 
 test('the held pitch reaches the first knot and the ball clears the actual fingers', () => {
-  for (const play of [...plays, ...reels(108)]) {
+  for (const play of [...plays, ...exportReplay(108).plays]) {
     const actor = play.actors.find((a) => a.fielding && (a.id & 127) === 1)
     const { timing, events } = review(play)
     const pose = (t) => playerPose(play, actor, t, timing.contact, events, park.base)
@@ -345,7 +345,7 @@ test('the held pitch reaches the first knot and the ball clears the actual finge
 })
 
 test('the glove elbow leads the stride, then the pocket folds to the hip without stretching the cuff', () => {
-  for (const play of [...plays, ...reels(108)]) {
+  for (const play of [...plays, ...exportReplay(108).plays]) {
     const actor = play.actors.find((a) => a.fielding && (a.id & 127) === 1)
     const { timing, events } = review(play)
     const at = (t) => playerPose(play, actor, t, timing.contact, events, park.base)
