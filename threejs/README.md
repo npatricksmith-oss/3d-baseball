@@ -301,6 +301,12 @@ actor paths, bat, ball and collision. This client has no Unreal dependencies.
   the first inning of seeds 1, 6, 18, 22 and 23 and the third inning of seed 1.
   `npm run build` exports seed 1 and builds the site in `dist/`.
   Run `npx vite preview` to check that build.
+- `recorded.test.js` scans the reels and an inning for the actions it checks.
+  For example, it tests each short force at first and each full diving stop.
+  It uses the recorded touch and catch times, and reports missing examples.
+  The runner sweep checks every home run in each game. A separate test
+  groups saved running clips by the route taken, including tag-ups and
+  turns back to first.
 - The arm and leg solvers use two linked segments with elbow and knee
   guides. The 60 Hz test in `joints.test.js` checks lower-body joint ranges
   and frame-to-frame changes for every player in every play of the loaded
