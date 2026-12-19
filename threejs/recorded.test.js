@@ -15,7 +15,7 @@ import { swingPose } from './swing.js'
 import { ballAt, poseAt } from './tracks.js'
 
 // Exercise the exporter too, without replacing the seed 1 reel used by other tests.
-function replay(seed, index) {
+function replay(seed, select) {
   const cwd = mkdtempSync(join(tmpdir(), 'three-replay-'))
   try {
     execFileSync('cargo', [
@@ -23,7 +23,8 @@ function replay(seed, index) {
       '-p', 'bb_game', '--example', 'three_replay', '--', String(seed),
     ], { cwd })
     const { plays, park } = JSON.parse(readFileSync(join(cwd, 'public/replay.json')))
-    const play = plays.find((p) => p.index === index)
+    const play = plays.find(typeof select === 'function' ? select : (p) => p.index === select)
+    assert.ok(play, `missing regression play in game ${seed}`)
     const { events, timing, cues } = review(play)
     const pose = (e, t) => playerPose(play, e.actor, t, timing.contact, events, park.base)
     return { play, park, events, timing, cues, pose }
@@ -229,9 +230,22 @@ test('13 / 26 brings the web up gradually from a fully stretched pickup', () => 
 })
 
 test('underhand feeds leave a palm facing up, including on the running turn', () => {
-  for (const [seed, index] of [[2, 21], [9, 28]]) {
-    const { events, play, pose } = replay(seed, index)
-    const event = events.find((e) => e.throwAt && ballAt(play.ball, e.throwAt).z < 1.25)
+  // First baseman to covering pitcher, then second baseman to shortstop.
+  for (const [seed, from, to] of [[48, 3, 1], [9, 4, 6]]) {
+    const { events, play, pose } = replay(seed, (p) => {
+      const [pickup, receiver] = p.catches
+      return (
+        pickup?.throwAt != null &&
+        (pickup.id & 127) === from &&
+        (receiver?.id & 127) === to &&
+        ballAt(p.ball, pickup.throwAt).z < 1.25
+      )
+    })
+    const [event] = events
+    assert.ok(event.throwAt && ballAt(play.ball, event.throwAt).z < 1.25)
+    const position = (dt) => poseAt(event.actor.track, event.at + dt).position
+    const approach = position(0.05).sub(position(-0.05))
+    assert.ok(approach.length() > 0.6 && approach.angleTo(event.target) > 1, 'running turn')
     const { stature } = profile(event.actor)
     function sample(dt) {
       const p = pose(event, event.throwAt + dt)

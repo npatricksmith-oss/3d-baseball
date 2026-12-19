@@ -356,9 +356,9 @@ for (let seed = 1; seed <= 35; seed++) {
           checked.push(54)
           assert.ok(now.bags60.has(2), 'Howard must touch second')
         }
-        if (seed === 2 && play.index === 115) {
-          checked.push(115)
-          assert.deepEqual(now.bags60, new Set([1, 2, 3]), 'Marshall must touch all three bags')
+        if (seed === 2 && /home run/i.test(play.summary)) {
+          if (play.pitch.before.bases.every((id) => id == null)) checked.push('solo home run')
+          assert.deepEqual(now.bags60, new Set([1, 2, 3]), `${label} must touch all three bags`)
         }
         if (seed === 23 && play.index === 254) {
           checked.push(play.index)
@@ -377,7 +377,7 @@ for (let seed = 1; seed <= 35; seed++) {
     }
     assert.ok(plays > 0)
     const expected = {
-      1: [136], 2: [115], 3: [263, 232], 14: [54], 23: [149, 254], 28: [114], 35: [171],
+      1: [136], 2: ['solo home run'], 3: [263, 232], 14: [54], 23: [149, 254], 28: [114], 35: [171],
     }
     assert.deepEqual(checked, expected[seed] ?? [], `missing regression play in game ${seed}`)
     t.diagnostic(JSON.stringify({ seed, plays, runners, total, main: baseline }))
