@@ -233,7 +233,17 @@ impl Book {
         let mut section = |tag: u8, n: u8, v: Vec<u32>| {
             out.push(tag);
             out.push(n);
-            write_counts(&mut out, &v);
+            // Keep pre-pickoff rows byte-for-byte when the appended counters
+            // are zero. Verification compares the original bytes and checksum.
+            // Missing trailing counters already read as zero (line.rs).
+            let original = match tag {
+                1 => 34, // batting through ev_dms
+                2 => 45, // pitching through fbv_dms
+                3 => 8 + 2 * bb_stats::line::BUCKETS, // fielding through made
+                _ => unreachable!(),
+            };
+            let counts = if v[original..].iter().all(|&n| n == 0) { &v[..original] } else { &v };
+            write_counts(&mut out, counts);
         };
         if let Some(l) = self.bat.get(&(id, team)) {
             section(1, SPLIT_TOTAL, l.values());
@@ -1121,6 +1131,17 @@ mod tests {
         let mut l = League::with_fog(seed, clubs, games, fog).unwrap();
         while l.play_day(4).unwrap() {}
         l
+    }
+
+    #[test]
+    fn stored_rows_keep_pickoffs_and_running_play_credits() {
+        let mut book = Book::default();
+        book.bat.insert((1, 0), BatLine { pickoffs: 1, ..Default::default() });
+        book.pit.insert((1, 0), PitLine { pickoffs: 2, ..Default::default() });
+        book.fld.insert((1, 0, 1), FldLine { putouts: 3, assists: 4, errors: 5, ..Default::default() });
+        let mut back = Book::default();
+        back.take_row(1, 0, &book.row(1, 0), true).unwrap();
+        assert_eq!(back, book);
     }
 
     #[test]

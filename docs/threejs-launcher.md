@@ -21,7 +21,8 @@ leaves both alone.
 1. Open **3D Baseball (Three.js)**. It checks for updates first. It moves a clean `main` copy straight
    forward and otherwise says why it kept your version.
 2. Leave the seed blank for a new random game, or type a seed. Under **Watch**, choose the six-play
-   reel, one inning (both halves, top or bottom) or the whole game. Whole games include extra innings.
+   reel, one inning (both halves, top or bottom) or the whole game. Inning and whole-game replays
+   include pickoff attempts between pitches. Whole games include extra innings.
    If the game is still tied after the simulator's 99-inning limit, the launcher reports it as unfinished.
 3. **Watch a new game** shows plain-words progress (the first simulator build
    can take a few minutes), then opens the viewer in the default browser at a
@@ -53,7 +54,7 @@ leaves the entire session untouched.
     the launcher builds a new viewer for the saved replay. A changed replay is refused.
   - **Re-simulate with today's code** plays the same seed again with the current simulator and viewer.
     It does not change the save.
-- The same seed always exports the same replay (`Determinism` in `bin/test_threejs_launcher.py`).
+- The same seed and simulator version export the same replay (`Determinism` in `bin/test_threejs_launcher.py`).
 
 ## From a terminal
 
@@ -74,5 +75,6 @@ Ctrl-C also stops a build in progress and its child processes.
 listing, serving and stopping. With Rust installed, it checks that one seed exports identical bytes
 twice. After `npm ci` in `threejs/`, it also checks that the model and textures load after reopening a save.
 Run `cargo test --manifest-path sim/Cargo.toml --release -p bb_game --example three_replay` to check
-the exporter, including seed 16's 302 pitches and 2–1 walk-off in the 11th, and a game starting in inning 31.
+the exporter, including seed 7's 287 pitches and 3–2 walk-off in the 11th, the pickoff ending the sixth
+in seed 98 and a game starting in inning 31.
 Set `BB_SKIP_SLOW=1` to skip the export check.

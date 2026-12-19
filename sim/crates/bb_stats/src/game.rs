@@ -8,7 +8,7 @@
 //! written (`bb_game::Game::log_through`) reads the same way, which is the live view of a
 //! game in progress.
 //!
-//! **How a log reads.** One record is one pitch: the pitch's facts first, then the rules
+//! **How a log reads.** One record is a pitch or a throw over: the pitch's facts first, then the rules
 //! events it produced. The next half-inning's start and the next batter's are written at the
 //! end of the record that ended the one before, so the side in the field for a record is the
 //! side of the pitcher who threw its pitch.
@@ -461,6 +461,8 @@ fn read_book(bytes: &[u8], scorer: BookScorer) -> Result<GameBook, LogError> {
         let Some(events) = play.events() else { continue };
         // The pitch's facts.
         let mut p = Pitch::default();
+        let pickoff = super::is_pickoff(play);
+        if pickoff { p.pitcher = events.iter().find_map(|e| e.body_as_throw()).map(|x| x.thrower()); }
         for e in events.iter() {
             match e.body_type() {
                 EventBody::PitchReleased => {
@@ -633,7 +635,22 @@ fn read_book(bytes: &[u8], scorer: BookScorer) -> Result<GameBook, LogError> {
                     for i in r.active(fielding) {
                         r.book.sides[fielding].fielders[i].line.outs += 1;
                     }
-                    // A runner tagged out on a pitch that was not put in play: caught stealing.
+                    if let Some(&(s, i)) = r.by_field.get(&o.putout()) {
+                        r.book.sides[s].fielders[i].line.putouts += 1;
+                    }
+                    if let Some(assists) = o.assists() {
+                        for a in assists {
+                            if let Some(&(s, i)) = r.by_field.get(&a) {
+                                r.book.sides[s].fielders[i].line.assists += 1;
+                            }
+                        }
+                    }
+                    if pickoff {
+                        if let Some(&(s, i)) = r.by_agent.get(&o.runner()) { r.book.sides[s].batters[i].lines[0].pickoffs += 1; }
+                        if let Some((s, i)) = pitcher { r.book.sides[s].pitchers[i].lines[0].pickoffs += 1; }
+                        continue;
+                    }
+                    // OBR 9.07(h): a tag while trying to steal.
                     let is_batter = pa_of_play.is_some_and(|c| c.batter == o.runner());
                     if !is_batter && !p.in_play && o.kind() == ev::OutKind::Tag {
                         caught += 1;
@@ -645,6 +662,14 @@ fn read_book(bytes: &[u8], scorer: BookScorer) -> Result<GameBook, LogError> {
                         }
                         if let Some(c) = r.catcher(fielding) {
                             r.book.sides[fielding].fielders[c].line.cs += 1;
+                        }
+                    }
+                }
+                EventBody::ScorerRuling => {
+                    let x = e.body_as_scorer_ruling().unwrap();
+                    if x.kind() == ev::RulingKind::Error {
+                        if let Some(&(s,i)) = r.by_field.get(&x.error_agent()) {
+                            r.book.sides[s].fielders[i].line.errors += 1;
                         }
                     }
                 }
@@ -671,9 +696,10 @@ fn read_book(bytes: &[u8], scorer: BookScorer) -> Result<GameBook, LogError> {
                                 pit_in = r.splits(&ctx, pit).1;
                             }
                         }
+                        let earned = !super::scored_on_error(play, runner);
                         for l in r.book.sides[s].pitchers[i].lines.iter_mut().zip(pit_in).filter_map(|(l, on)| on.then_some(l)) {
                             l.r += 1;
-                            l.er += 1;
+                            l.er += earned as u32;
                         }
                     }
                     // The pitchers of record (OBR 9.17, without the five-inning rule for a
@@ -696,6 +722,14 @@ fn read_book(bytes: &[u8], scorer: BookScorer) -> Result<GameBook, LogError> {
                 EventBody::HalfInningEnded => {
                     half_closed = true;
                     (r.balls, r.strikes) = (0, 0);
+                    // The third out can be a tag during a count or before
+                    // pitch one. Keep the pitches and the runner's out, but
+                    // exclude the unfinished turn from both RE24 tables.
+                    if ended.is_none() {
+                        r.visits.pop();
+                        r.left_in_count = None;
+                        r.left_with_two = None;
+                    }
                     r.close_half();
                 }
                 EventBody::GameEnded => r.book.finished = true,

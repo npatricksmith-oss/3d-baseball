@@ -24,6 +24,7 @@ fn check_against_box(g: &GameBook, b: &BoxScore, what: &str) {
             let mine = [t.pa, t.ab, t.r, t.h, t.d2, t.d3, t.hr, t.rbi, t.bb, t.k, t.hbp, t.sf];
             let theirs = [l.pa, l.ab, l.runs, l.h, l.doubles, l.triples, l.hr, l.rbi, l.bb, l.k, l.hbp, l.sf];
             assert_eq!(mine, theirs, "{what}: side {side}, {} (PA AB R H 2B 3B HR RBI BB K HBP SF)", l.name);
+            assert_eq!((t.sb, t.cs, t.pickoffs), (l.sb, l.cs, l.pickoffs), "{what}: runner {}", l.name);
             assert_eq!(t.h - t.d2 - t.d3 - t.hr, l.singles, "{what}");
             // The line's own identities (OBR 9.02(a); rules-spec §11).
             assert_eq!(t.pa, t.ab + t.bb + t.hbp + t.sf + t.sh, "{what}");
@@ -53,7 +54,10 @@ fn check_against_box(g: &GameBook, b: &BoxScore, what: &str) {
         let p: PitLine = g.sides[1 - side].pitching_total();
         assert_eq!([p.bf, p.ab, p.h, p.d2, p.d3, p.hr, p.r, p.bb, p.k, p.hbp, p.sf, p.pitches], [t.pa, t.ab, t.h, t.d2, t.d3, t.hr, t.r, t.bb, t.k, t.hbp, t.sf, t.pitches], "{what}: side {side} against its pitchers");
         assert_eq!(p.outs, b.outs_by_half.iter().skip(side).step_by(2).sum::<u32>(), "{what}: outs");
-        assert_eq!(p.er, p.r, "{what}: every run is earned until the scorer rules errors");
+        assert!(p.er <= p.r, "{what}: earned runs cannot exceed runs");
+        if b.teams[1 - side].errors == 0 {
+            assert_eq!(p.er, p.r, "{what}: no errors");
+        }
         // A pitcher's splits have their outs and their runs, so a split has an ERA and a WHIP:
         // bases empty and men on add up to the total, and so do the two sides of the plate.
         for x in &g.sides[1 - side].pitchers {
@@ -80,7 +84,8 @@ fn check_against_box(g: &GameBook, b: &BoxScore, what: &str) {
             // (A pitcher who is relieved early, or comes in with men on, can get all his outs with men on.)
             assert!(!one || x.lines[PaSplit::BasesEmpty as usize].outs > 0 || t.outs == 0, "{what}");
         }
-        assert_eq!((p.sb, p.cs), (t.sb, t.cs), "{what}");
+        assert_eq!((t.sb, t.cs, t.pickoffs), (team.sb, team.cs, team.pickoffs), "{what}: running totals");
+        assert_eq!((p.sb, p.cs, p.pickoffs), (t.sb, t.cs, t.pickoffs), "{what}: opposing pitchers");
         assert!(p.strikes <= p.pitches && p.fbv_n <= p.pitches);
         // Pitchers in the box score's order, with the box score's pitch counts.
         let own = &g.sides[side].pitchers;
@@ -89,6 +94,8 @@ fn check_against_box(g: &GameBook, b: &BoxScore, what: &str) {
             assert_eq!((x.who.player_id, x.lines[0].pitches), (l.player_id, l.pitches), "{what}");
             // The same decisions as the scorer's, and the same batters faced, outs and runs.
             let t = &x.lines[0];
+            assert_eq!((t.sb, t.cs, t.pickoffs), (l.sb, l.cs, l.pickoffs), "{what}: pitcher {}", l.name);
+            assert_eq!(t.er, l.er, "{what}: earned runs for {}", l.name);
             assert_eq!([t.w, t.l, t.sv, t.hld, t.gs], [(l.decision == 'W') as u32, (l.decision == 'L') as u32, (l.decision == 'S') as u32, l.hold as u32, l.starter as u32], "{what}: decisions of {}", l.name);
             assert_eq!([t.bf, t.outs, t.r, t.bb, t.k, t.h], [l.bf, l.outs, l.r, l.bb, l.k, l.h], "{what}: line of {}", l.name);
         }
@@ -215,7 +222,7 @@ fn forces_at_home_and_third_keep_the_surviving_runner_charged_to_the_starter() {
 }
 
 fn check_force_charges(two_forces: bool) {
-    use bb_game::eventlog::{ScorerPlayEvidence, header, write_pitch};
+    use bb_game::eventlog::{ScorerPlayEvidence, header, write_action};
     use bb_game::play::RunnerIn;
     use bb_rules::{AdvanceCause, Event::*, Half, OutKind, PaResult};
     use bb_schema::log::LogWriter;
@@ -230,12 +237,16 @@ fn check_force_charges(two_forces: bool) {
     let walk = |runner, from| advance(runner, from, from + 1, AdvanceCause::Walk);
     let start = |batter| PlateAppearanceStarted { batter };
     let end = |batter, result| PlateAppearanceEnded { batter, result };
+    // No pickoffs in these hand-built plays, so the log and pitch indices agree.
+    let mut write_pitch = |index, events: &[bb_rules::Event], evidence: Option<&ScorerPlayEvidence>| {
+        write_action(&mut log, index, index, 0x181, Some(&pitch), events, evidence, &[]);
+    };
     // Wrap the batting order so sorting by runner id would give the wrong answer.
-    write_pitch(&mut log, 0, 0x181, &pitch, &[
+    write_pitch(0, &[
         HalfInningStarted { inning: 1, half: Half::Top }, start(9),
         walk(9, 0), end(9, PaResult::Walk),
     ], None);
-    write_pitch(&mut log, 1, 0x181, &pitch, &[
+    write_pitch(1, &[
         Substitution { side: 1, out_player: starter, in_player: reliever, position: 1, slot: 0, pitching_change: true },
         start(1), walk(9, 1), walk(1, 0), end(1, PaResult::Walk),
     ], None);
@@ -247,17 +258,17 @@ fn check_force_charges(two_forces: bool) {
     };
     let force = |runner, base| RunnerOut { runner, base, kind: OutKind::Force };
     let (play, survivor, batter) = if two_forces {
-        write_pitch(&mut log, 2, 0x181, &pitch, &[
+        write_pitch(2, &[
             start(2), walk(9, 2), walk(1, 1), walk(2, 0), end(2, PaResult::Walk),
         ], None);
-        write_pitch(&mut log, 3, 0x181, &pitch, &[
+        write_pitch(3, &[
             start(3), force(9, 4), force(1, 3),
             advance(2, 1, 2, AdvanceCause::OnPlay), advance(3, 0, 1, AdvanceCause::OnPlay),
             end(3, PaResult::BattedBall),
         ], Some(&evidence(&[(9, 3), (1, 2), (2, 1), (3, 0)])));
         (4, 2, 3)
     } else {
-        write_pitch(&mut log, 2, 0x181, &pitch, &[
+        write_pitch(2, &[
             start(2), force(9, 3),
             advance(1, 1, 2, AdvanceCause::OnPlay), advance(2, 0, 1, AdvanceCause::OnPlay),
             end(2, PaResult::BattedBall),
@@ -265,7 +276,7 @@ fn check_force_charges(two_forces: bool) {
         (3, 1, 2)
     };
     let next = batter + 1;
-    write_pitch(&mut log, play, 0x181, &pitch, &[
+    write_pitch(play, &[
         start(next), RunScored { runner: survivor }, advance(batter, 1, 3, AdvanceCause::OnPlay),
         advance(next, 0, 1, AdvanceCause::OnPlay), end(next, PaResult::BattedBall),
     ], Some(&evidence(&[(survivor, 2), (batter, 1), (next, 0)])));

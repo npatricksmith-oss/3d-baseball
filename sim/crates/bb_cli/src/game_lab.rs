@@ -55,13 +55,13 @@ fn batting_lines(r: &GameResult) {
             if w.rain { "rain" } else { "dry" }, w.wind_mph, w.toward_deg);
     }
     for (side, team) in ["Away", "Home"].iter().enumerate() {
-        println!("\n{:<36}{:>4}{:>4}{:>4}{:>4}{:>4}{:>4}{:>4}{:>5}{:>4}{:>4}{:>5}{:>4}", format!("{team} batting (bats/throws)"), "PA", "AB", "R", "H", "2B", "3B", "HR", "RBI", "BB", "K", "HBP", "FC");
+        println!("\n{:<36}{:>4}{:>4}{:>4}{:>4}{:>4}{:>4}{:>4}{:>5}{:>4}{:>4}{:>5}{:>4}{:>4}{:>4}{:>5}", format!("{team} batting (bats/throws)"), "PA", "AB", "R", "H", "2B", "3B", "HR", "RBI", "BB", "K", "HBP", "FC", "SB", "CS", "POff");
         for l in &b.batting[side] {
             let who = format!("{} {:<2} #{:<2} {}/{} {}", l.batting_order, l.position_code(), l.number, l.bats, l.throws, l.name);
-            println!("{who:<36}{:>4}{:>4}{:>4}{:>4}{:>4}{:>4}{:>4}{:>5}{:>4}{:>4}{:>5}{:>4}", l.pa, l.ab, l.runs, l.h, l.doubles, l.triples, l.hr, l.rbi, l.bb, l.k, l.hbp, l.fc);
+            println!("{who:<36}{:>4}{:>4}{:>4}{:>4}{:>4}{:>4}{:>4}{:>5}{:>4}{:>4}{:>5}{:>4}{:>4}{:>4}{:>5}", l.pa, l.ab, l.runs, l.h, l.doubles, l.triples, l.hr, l.rbi, l.bb, l.k, l.hbp, l.fc, l.sb, l.cs, l.pickoffs);
         }
         let t = &b.teams[side];
-        println!("{:<36}{:>4}{:>4}{:>4}{:>4}{:>4}{:>4}{:>4}{:>5}{:>4}{:>4}{:>5}{:>4}   LOB {}", "Totals", t.pa, t.ab, t.runs, t.h, t.doubles, t.triples, t.hr, t.rbi, t.bb, t.k, t.hbp, t.fc, t.left_on_base);
+        println!("{:<36}{:>4}{:>4}{:>4}{:>4}{:>4}{:>4}{:>4}{:>5}{:>4}{:>4}{:>5}{:>4}{:>4}{:>4}{:>5}   LOB {}   E {}", "Totals", t.pa, t.ab, t.runs, t.h, t.doubles, t.triples, t.hr, t.rbi, t.bb, t.k, t.hbp, t.fc, t.sb, t.cs, t.pickoffs, t.left_on_base, t.errors);
         if t.undetermined > 0 { println!("{} batted-ball rulings lack evidence", t.undetermined); }
     }
     println!();
@@ -148,6 +148,21 @@ pub fn games(a: GamesArgs) {
     let n = rs.len() as f64;
     let sum = |f: &dyn Fn(&GameResult) -> f64| rs.iter().map(f).sum::<f64>();
     let pa = sum(&|r| r.pa as f64);
+    let (mut sb, mut cs, mut po) = (0, 0, 0);
+    for r in &rs {
+        for t in bb_stats::box_score(&r.log).unwrap().teams {
+            sb += t.sb;
+            cs += t.cs;
+            po += t.pickoffs;
+        }
+    }
+    let second: Vec<_> = rs.iter().flat_map(|r| &r.steals).map(|(_, race)| race).filter(|r| r.from == 1).collect();
+    let received: Vec<_> = second.iter().filter(|r| r.t_tag.is_finite()).collect();
+    println!("SB {sb}, CS {cs}, attempts/game {:.3}, success {:.1}%, pickoffs {po}/{} throws ({:.3} outs/game)",
+        (sb + cs) as f64 / n, 100.0 * sb as f64 / (sb + cs).max(1) as f64, sum(&|r| r.pickoffs.len() as f64), po as f64 / n);
+    println!("to second: pop {:.3} s ({} received), first step to bag {:.3} s ({} races)",
+        received.iter().map(|r| r.pop_s).sum::<f64>() / received.len().max(1) as f64, received.len(),
+        second.iter().map(|r| r.t_touch - r.t_break).sum::<f64>() / second.len().max(1) as f64, second.len());
     println!("{} games, average players with drawn BatSpeed{}, interim M3 knobs, reference park 330/400/330", rs.len(), match (a.anticipation, a.no_jump) { (_, true) => " (no jumps)".to_string(), (Some(g), _) => format!(" (Anticipation {g})"), _ => String::new() });
     println!("runs/team-game {:.2}", sum(&|r| (r.runs[0] + r.runs[1]) as f64) / (2.0 * n));
     println!("PA/team-game {:.1}, pitches/game {:.0}", pa / (2.0 * n), sum(&|r| r.pitches as f64) / n);

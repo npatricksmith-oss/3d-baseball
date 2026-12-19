@@ -16,7 +16,7 @@ fn xyz(p: &Vec3f) -> [f32; 3] {
     [p.x(), p.y(), p.z()]
 }
 
-fn replay(play: tl::PlayTimeline<'_>, step: &PitchStep, rosters: &Rosters) -> Value {
+fn replay(play: tl::PlayTimeline<'_>, catches: Vec<Value>, rosters: &Rosters) -> Value {
     let mut ball: Vec<(f32, _, _)> = vec![];
     for segment in play.ball().unwrap().segments().unwrap() {
         let knots = segment.knots().unwrap();
@@ -49,6 +49,28 @@ fn replay(play: tl::PlayTimeline<'_>, step: &PitchStep, rosters: &Rosters) -> Va
             json!({"id": id, "fielding": id & 128 != 0, "track": track, "throwingSide": side}),
         );
     }
+    let mut bat = vec![];
+    if let Some(samples) = play.bat().and_then(|b| b.samples()) {
+        for s in samples {
+            let q = s.rot();
+            bat.push((s.t(), xyz(s.knob()), [q.x(), q.y(), q.z(), q.w()]));
+        }
+    }
+    let setup = play.markers().and_then(|markers| {
+        markers
+            .iter()
+            .find(|m| m.kind() == tl::MarkerKind::DeliveryStart)
+            .map(|m| m.t())
+    });
+    json!({
+        "deliveryStart": setup,
+        "index": play.play_index(), "summary": play.summary(), "duration": play.duration_s(),
+        "speed": play.telemetry().map(|t| t.release_speed_mps()),
+        "catches": catches, "ball": ball, "actors": actors, "bat": bat, "batter": play.batter()
+    })
+}
+
+fn pitch_catches(step: &PitchStep) -> Vec<Value> {
     // The timeline's possession markers come from these same lists. Join
     // base touches and tags before rounding the simulation clock to timeline seconds.
     let fly = step.rules_events.iter().any(|e| {
@@ -74,6 +96,14 @@ fn replay(play: tl::PlayTimeline<'_>, step: &PitchStep, rosters: &Rosters) -> Va
         let mut touches = vec![];
         let mut tags = vec![];
         let end = release.map_or(next, |r| r.0);
+        // Steal rules stop at the winning touch or tag. Replay the full
+        // physical contest, including a glove arriving after the touch.
+        let owns = |fielder, t| fielder == id && t >= at && t < next && t <= end;
+        for c in &step.viz.contests {
+            if c.t_tag.is_finite() && owns(c.cover, c.t_tag) {
+                tags.push(json!({"at": c.t_tag as f32, "runner": c.runner}));
+            }
+        }
         for fact in &step.facts {
             if let bb_rules::Input::TagContact {
                 t,
@@ -81,10 +111,8 @@ fn replay(play: tl::PlayTimeline<'_>, step: &PitchStep, rosters: &Rosters) -> Va
                 runner,
                 holding_ball: true,
             } = fact
-                && *fielder == id
-                && *t >= at
-                && *t < next
-                && *t <= end
+                && step.viz.contests.is_empty()
+                && owns(*fielder, *t)
             {
                 tags.push(json!({"at": *t as f32, "runner": runner}));
             }
@@ -116,18 +144,7 @@ fn replay(play: tl::PlayTimeline<'_>, step: &PitchStep, rosters: &Rosters) -> Va
             "throwAt": release.map(|r| r.0 as f32)}),
         );
     }
-    let mut bat = vec![];
-    if let Some(samples) = play.bat().and_then(|b| b.samples()) {
-        for s in samples {
-            let q = s.rot();
-            bat.push((s.t(), xyz(s.knob()), [q.x(), q.y(), q.z(), q.w()]));
-        }
-    }
-    json!({
-        "index": play.play_index(), "summary": play.summary(), "duration": play.duration_s(),
-        "speed": play.telemetry().unwrap().release_speed_mps(),
-        "catches": catches, "ball": ball, "actors": actors, "bat": bat, "batter": play.batter()
-    })
+    catches
 }
 
 fn main() -> Result<(), Box<dyn Error>> {
@@ -180,7 +197,7 @@ fn reel(game: &mut Game) -> Result<Vec<Value>, Box<dyn Error>> {
         let bytes = timeline::encode(&step, &game.st, &game.rosters);
         let play = flatbuffers::root::<tl::PlayTimeline>(&bytes)?;
         if play.telemetry().is_some_and(|t| t.pitch_call() == 6) {
-            plays.push(replay(play, &step, &game.rosters));
+            plays.push(replay(play, pitch_catches(&step), &game.rosters));
             if plays.len() == 6 {
                 break;
             }
@@ -205,15 +222,23 @@ fn whole_game(game: &mut Game) -> Result<Vec<Value>, Box<dyn Error>> {
 }
 
 #[test]
-fn seed_16_walks_off_in_the_eleventh() {
-    let mut game = Game::new(16, true);
+fn seed_7_walks_off_in_the_eleventh() {
+    let mut game = Game::new(7, true);
     let plays = whole_game(&mut game).unwrap();
-    assert_eq!(plays.len(), 302);
+    assert_eq!(plays.len(), 288);
+    let mut pitches = 0;
     let mut expected = json!({"inning": 1, "top": true, "outs": 0, "score": [0, 0],
         "balls": 0, "strikes": 0, "bases": [null, null, null]});
     for (index, play) in plays.iter().enumerate() {
         let pitch = &play["pitch"];
-        assert_eq!(play["index"], index);
+        if pitch["call"] == "Pickoff" {
+            assert_eq!(index, 168);
+            assert_eq!(play["index"], Value::Null);
+            assert_eq!(pitch["beforePitch"], pitches);
+        } else {
+            assert_eq!(play["index"], pitches);
+            pitches += 1;
+        }
         assert_eq!(pitch["before"], expected, "pitch {index}");
         assert_eq!(pitch["after"]["inning"], expected["inning"]);
         assert_eq!(pitch["after"]["top"], expected["top"]);
@@ -228,15 +253,16 @@ fn seed_16_walks_off_in_the_eleventh() {
             expected["outs"] = json!(0);
         }
     }
+    assert_eq!(pitches, 287);
     let last = &plays.last().unwrap()["pitch"];
     assert_eq!(last["before"]["inning"], 11);
     assert_eq!(last["before"]["top"], false);
-    assert_eq!(last["before"]["score"], json!([1, 1]));
-    assert_eq!(last["after"]["score"], json!([1, 2]));
+    assert_eq!(last["before"]["score"], json!([2, 2]));
+    assert_eq!(last["after"]["score"], json!([2, 3]));
     assert_eq!(game.st.status, bb_rules::Status::Final);
     assert!(game.st.walk_off);
 
-    let tenth = inning::export(&mut Game::new(16, true), 10, "both").unwrap();
+    let tenth = inning::export(&mut Game::new(7, true), 10, "both").unwrap();
     assert!(
         plays
             .iter()

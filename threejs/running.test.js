@@ -9,6 +9,7 @@ import { gait } from './gait.js'
 import { soleHeight } from './legs.js'
 import { across, course, fitToBase, forward } from './motion.js'
 import { profile } from './profiles.js'
+import { runningReel } from './running-fixtures.js'
 import { review } from './review.js'
 import { playerRig } from './rig.js'
 import { swingPose, swingTiming } from './swing.js'
@@ -17,7 +18,8 @@ const { scene } = await new GLTFLoader().parseAsync(
   Uint8Array.from(readFileSync('public/models/athlete.glb')).buffer,
   '',
 )
-const { park, plays } = JSON.parse(readFileSync('public/replay.json'))
+const { park, plays: live } = JSON.parse(readFileSync('public/replay.json'))
+const plays = [...live, ...runningReel]
 const deg = 180 / Math.PI
 
 function rotation(m) {

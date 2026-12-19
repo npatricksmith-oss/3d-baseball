@@ -1,12 +1,14 @@
+import { exportReplay, savedPlays, recordedPlay, relayPlay, scoringDouble } from './replay-fixtures.js'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
-import { Group, Vector3 } from 'three'
+import { Box3, Group, Ray, Vector3 } from 'three'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { playerPose } from './defense.js'
 import { across, fitToBase } from './motion.js'
 import { ballAt } from './tracks.js'
 import { review } from './review.js'
+import { fieldingAt } from './tags.js'
 import { playerRig } from './rig.js'
 import { swingPose, swingTiming } from './swing.js'
 
@@ -21,7 +23,7 @@ const { plays, park } = JSON.parse(readFileSync('public/replay.json'))
 // cuff lengths. The skeleton must update on a seek without rendering a frame
 // in between, even when the player moves well outside the initial bounds.
 test('both trouser legs keep their shape at the knee across a run and reverse seek', () => {
-  for (const play of plays.filter((p) => [13, 31, 38].includes(p.index))) {
+  for (const play of [...plays, scoringDouble()]) {
     const actor = play.actors.find((a) => a.id === play.batter)
     const pose = (t) => swingPose(play, actor, t, swingTiming(play), park.base)
     const world = new Group()
@@ -88,7 +90,7 @@ test('jersey covers both shoulders and stays tucked through a pitch', () => {
 })
 
 test('a wide shot sheds facial detail without losing the close-up on return', () => {
-  const play = plays.find((p) => p.index === 13)
+  const play = plays.find((p) => p.index === 33)
   const actor = play.actors.find((a) => a.id === play.batter)
   const p = swingPose(play, actor, -1.2, swingTiming(play), park.base)
   const world = new Group()
@@ -139,8 +141,8 @@ test('a walk keeps a rendered stud on the dirt through the weight transfer', () 
 })
 
 test('the actual cleat rolls over the toe on a back-foot pivot and a pitching push-off', () => {
-  for (const index of [13, 31]) {
-    const play = plays.find((p) => p.index === index)
+  // Opposite batter boxes, high set and rocker deliveries.
+  for (const play of [recordedPlay(2, 15), plays.find((p) => p.index === 33)]) {
     const { timing, events } = review(play)
     const hitter = play.actors.find((a) => a.id === play.batter)
     const pitcher = play.actors.find((a) => a.fielding && (a.id & 127) === 1)
@@ -169,8 +171,7 @@ test('the actual cleat rolls over the toe on a back-foot pivot and a pitching pu
 
 test('the imported skeleton follows the replay pose on both sides of the plate and on defense', () => {
   const checked = new Set()
-  for (const index of [7, 9, 13, 31, 38]) {
-    const play = plays.find((p) => p.index === index)
+  for (const play of [...plays, relayPlay(), scoringDouble()]) {
     const { timing, events } = review(play)
     const hitter = play.actors.find((a) => a.id === play.batter)
     const pitcher = play.actors.find((a) => a.fielding && (a.id & 127) === 1)
@@ -222,7 +223,7 @@ test('the imported skeleton follows the replay pose on both sides of the plate a
 })
 
 test('the wide shot uses the same joints and keeps each planted toe above the dirt', () => {
-  const play = plays.find((p) => p.index === 13)
+  const play = plays.find((p) => p.index === 33)
   const actor = play.actors.find((a) => a.id === play.batter)
   const pose = (t) => swingPose(play, actor, t, swingTiming(play), park.base)
   const worlds = [new Group(), new Group()]
@@ -306,7 +307,7 @@ test('the skinned batting gloves wrap around the handle and unwind without a wri
 })
 
 test('the held pitch reaches the first knot and the ball clears the actual fingers', () => {
-  for (const play of plays.filter((p) => [9, 13, 31].includes(p.index))) {
+  for (const play of [...plays, recordedPlay(108, 28)]) {
     const actor = play.actors.find((a) => a.fielding && (a.id & 127) === 1)
     const { timing, events } = review(play)
     const pose = (t) => playerPose(play, actor, t, timing.contact, events, park.base)
@@ -336,7 +337,7 @@ test('the held pitch reaches the first knot and the ball clears the actual finge
 })
 
 test('the glove elbow leads the stride, then the pocket folds to the hip without stretching the cuff', () => {
-  for (const play of plays.filter((p) => [9, 13, 31].includes(p.index))) {
+  for (const play of [...plays, recordedPlay(108, 28)]) {
     const actor = play.actors.find((a) => a.fielding && (a.id & 127) === 1)
     const { timing, events } = review(play)
     const at = (t) => playerPose(play, actor, t, timing.contact, events, park.base)
@@ -468,7 +469,7 @@ test('the hips lead the pitch and the throwing elbow opens only after layback', 
 })
 
 test('field throws brace the front cleat, lead with the elbow and tuck the glove', () => {
-  for (const play of plays) {
+  for (const play of [...plays, relayPlay()]) {
     const { timing, events } = review(play)
     for (const { actor, throwAt, target } of events) {
       if (throwAt == null || ballAt(play.ball, throwAt).z < 1.25) continue
@@ -520,6 +521,134 @@ test('field throws brace the front cleat, lead with the elbow and tuck the glove
   }
 })
 
+// Check the skinned fingers against the flat top of first, not just the
+// hand target. A wrist can be over the bag while the fingers miss it.
+function pickoff(seed, inning, beforePitch) {
+  return exportReplay(seed, inning).plays.find((p) => p.pitch.beforePitch === beforePitch)
+}
+
+function pickoffAtFirst(play) {
+  const { events } = review(play)
+  const [event] = events
+  const [tag] = event.tags
+  const actor = play.actors.find((a) => a.id === play.pitch.before.bases[0])
+  assert.equal(tag.runner, actor.id)
+  const world = new Group()
+  const move = playerRig(world, athlete, actor, 1)
+  const hand = world.getObjectByName('Hand_r')
+  const first = park.base / Math.SQRT2
+  function sample(t) {
+    const pose = playerPose(play, actor, t, event.at, events, park.base)
+    move(pose, t)
+    world.updateMatrixWorld()
+    const v = new Vector3()
+    let gap = Infinity
+    for (let i = 0; i < hand.geometry.attributes.position.count; i++) {
+      hand.localToWorld(hand.getVertexPosition(i, v))
+      if (Math.abs(v.x - first) + Math.abs(v.y - first) < 0.204 * Math.SQRT2)
+        gap = Math.min(gap, v.z - 0.09)
+    }
+    return { pose, gap }
+  }
+  const glove = fieldingAt(play, events, tag.at, event.at, park.base).ball
+  return { sample, glove, tag: tag.at, dive: play.dive }
+}
+
+for (const [play, ms] of [[savedPlays.pickoffs[0], 77], [pickoff(75, 1, 11), 68]]) {
+  test(`seed 75 before pitch 11: the diving hand touches first ${ms} ms before the tag`, () => {
+    const { sample, glove, tag, dive } = pickoffAtFirst(play)
+    assert.equal(Math.round((tag - dive.touch) * 1000), ms)
+    assert.ok(sample(dive.leave).pose.pelvis.z > 0.75)
+    assert.ok(sample(dive.touch - 0.03).gap > 0.02)
+    for (const t of [dive.touch, (dive.touch + tag) / 2, tag]) {
+      const { pose, gap } = sample(t)
+      assert.ok(Math.abs(gap) < 0.004, `hand gap ${gap} m at ${t} s`)
+      assert.ok(pose.pelvis.z < 0.25 && pose.neck.z < 0.4)
+      if (t === tag) assert.ok(glove.distanceTo(pose.arms[1].elbow) < 0.15)
+    }
+    assert.ok(sample(dive.up).pose.pelvis.z > 0.75)
+  })
+}
+
+test('seed 98 before pitch 187: the tag stops the dive above first', () => {
+  const { sample, tag, dive } = pickoffAtFirst(pickoff(98, 6, 187))
+  assert.ok(tag < dive.touch)
+  assert.equal(tag, dive.end)
+  assert.ok(sample(tag).gap > 0.01)
+  assert.ok(sample(dive.touch).gap > 0.01)
+})
+
+function triangles(mesh, bounds) {
+  const { index, attributes } = mesh.geometry
+  const vertices = Array.from({ length: attributes.position.count }, (_, i) =>
+    mesh.getVertexPosition(i, new Vector3()).applyMatrix4(mesh.matrixWorld))
+  const faces = []
+  for (let i = 0; i < index.count; i += 3) {
+    const points = [0, 1, 2].map((j) => vertices[index.getX(i + j)])
+    const box = new Box3().setFromPoints(points)
+    if (!bounds || box.intersectsBox(bounds)) faces.push({ points, box })
+  }
+  return faces
+}
+
+// Test both sets of triangle edges against the opposite surface.
+// Neither the pocket point nor the elbow alone measures visible contact.
+function intersects(mitt, arm, sleeve) {
+  const faces = [...triangles(arm), ...triangles(sleeve)]
+  const bounds = faces.reduce((box, f) => box.union(f.box), new Box3())
+  const ray = new Ray()
+  const hit = new Vector3()
+  function crosses(edge, face) {
+    return edge.some((a, i) => {
+      const b = edge[(i + 1) % 3]
+      ray.origin.copy(a)
+      ray.direction.subVectors(b, a).normalize()
+      return ray.intersectTriangle(...face, false, hit) && a.distanceToSquared(hit) <= a.distanceToSquared(b)
+    })
+  }
+  for (const mesh of mitt.children)
+    for (const a of triangles(mesh, bounds))
+      for (const b of faces)
+        if (a.box.intersectsBox(b.box) && (crosses(a.points, b.points) || crosses(b.points, a.points)))
+          return true
+  return false
+}
+
+test('the rendered mitt first touches the diving arm at the recorded tag', () => {
+  const reviewed = savedPlays.pickoffs[1]
+  const live = pickoff(223, 2, 81)
+  assert.equal(reviewed.pitch.beforePitch, 81)
+  assert.ok(reviewed.dive.touch < reviewed.catches[0].tags[0].at)
+  assert.ok(Math.abs(pickoffAtFirst(reviewed).sample(reviewed.dive.touch).gap) < 0.004)
+  for (const play of [reviewed, live, pickoff(75, 1, 11), pickoff(75, 3, 75), pickoff(98, 6, 187)]) {
+    const { events } = review(play)
+    const [event] = events
+    const [tag] = event.tags
+    const runner = play.actors.find((a) => a.id === tag.runner)
+    const world = new Group()
+    const move = playerRig(world, athlete, runner, 1)
+    const arm = world.getObjectByName('Arm_r')
+    const sleeve = world.getObjectByName('sleeve_r')
+    const at = (t) => fieldingAt(play, events, t, event.at, park.base).pose
+    const field = playerRig(world, athlete, event.actor, 1, at(event.at).gloveArm)
+    const mitt = world.getObjectByName('mitt')
+    function contact(t) {
+      move(playerPose(play, runner, t, event.at, events, park.base), t)
+      field(at(t), t)
+      world.updateMatrixWorld()
+      return intersects(mitt, arm, sleeve)
+    }
+    // Sample backwards from the precise tag so the last pre-contact
+    // check is one millisecond away, even on a fractional frame.
+    assert.ok(contact(tag.at), `missed tag before pitch ${play.pitch.beforePitch}`)
+    for (let ms = 1; ms <= (tag.at - event.at) * 1000; ms++) {
+      const t = tag.at - ms / 1000
+      assert.ok(!contact(t), `early tag at ${t} s before pitch ${play.pitch.beforePitch}`)
+    }
+    assert.ok(!contact(event.at))
+  }
+})
+
 test('the short diving stop braces an open hand and a knee on the ground', () => {
   const play = plays.find((p) => p.index === 33)
   const { timing, events } = review(play)
@@ -555,7 +684,7 @@ test('the short diving stop braces an open hand and a knee on the ground', () =>
 
 test('the force keeps a stud on the rounded bag and steps off without crossing boots', () => {
   const v = new Vector3()
-  for (const play of plays) {
+  for (const play of [...plays, relayPlay()]) {
     const { timing, events } = review(play)
     for (const event of events.filter((e) => e.bag && !e.reachOnly)) {
       const pose = (t) => playerPose(play, event.actor, t, timing.contact, events, park.base)

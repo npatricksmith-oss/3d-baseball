@@ -1,3 +1,4 @@
+import { recordedPlay, relayPlay, scoringDouble } from './replay-fixtures.js'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
@@ -38,7 +39,7 @@ for (const play of plays) {
       const releasing = (x) => ({
         ...play,
         ball: [
-          [play.ball[0][0], [x, ...play.ball[0][1].slice(1)]],
+          [play.ball[0][0], [x, ...play.ball[0][1].slice(1)], play.ball[0][2]],
           ...play.ball.slice(1),
         ],
       })
@@ -79,7 +80,7 @@ for (const play of plays) {
       assert.ok(load.arms[1 - load.gloveArm].hand.z > load.neck.z)
     }
     assert.deepEqual(field, pose(actor, at))
-    if (play.index === 13)
+    if (play.index === 31)
       assert.ok(
         pose(actor, at + 0.01).arms[field.gloveArm].hand.distanceTo(
           ballAt(play.ball, at + 0.01),
@@ -180,14 +181,14 @@ test('a waist-high feed stays underhand through release', () => {
 })
 
 test('a covering defender plants beside the bag and leaves the lane clear', () => {
-  for (const [index, time, id, defender] of [
-    [7, 8.1, 1, 387],
-    [33, 4.6, 5, 387],
-    [38, 4.55, 5, 390],
-    [38, 8.41, 5, 389],
-    [38, 12.25, 5, 386],
+  const double = scoringDouble()
+  for (const [play, time, id, defender] of [
+    [plays.find((p) => p.index === 7), 8.1, 1, 387],
+    [plays.find((p) => p.index === 33), 4.6, 5, 387],
+    [double, 4.09, 259, 134],
+    [double, 7.95, 259, 133],
+    [double, 11.6, 259, 130],
   ]) {
-    const play = plays.find((p) => p.index === index)
     const { timing, events } = review(play)
     const actor = play.actors.find((a) => a.id === defender)
     const runner = play.actors.find((a) => a.id === id)
@@ -236,8 +237,7 @@ test('the eyes follow a pickup through the jump to the first held ball sample', 
 })
 
 test('the glove-side leg strides out while the other stays on first', () => {
-  for (const index of [9, 13, 31]) {
-    const play = plays.find((p) => p.index === index)
+  for (const play of [recordedPlay(97, 44), recordedPlay(108, 3), recordedPlay(11, 38)]) {
     const { timing, events } = review(play)
     const e = events.at(-1)
     const { stature } = profile(e.actor)
@@ -266,7 +266,7 @@ test('the glove-side leg strides out while the other stays on first', () => {
 })
 
 test('the relay changes support feet over second, then steps toward first', () => {
-  const play = plays.find((p) => p.index === 9)
+  const play = relayPlay()
   const { timing, events } = review(play)
   const e = events[1]
   const pose = (u) => playerPose(
@@ -297,8 +297,7 @@ test('the relay changes support feet over second, then steps toward first', () =
 })
 
 test('one cleat supports the pickup and flat soles hold through the turn', () => {
-  for (const index of [9, 13, 31, 38]) {
-    const play = plays.find((p) => p.index === index)
+  for (const play of [relayPlay(), recordedPlay(108, 3), recordedPlay(17, 12), scoringDouble()]) {
     const { timing, events } = review(play)
     const e = events[0]
     const pose = (t) => playerPose(play, e.actor, t, timing.contact, events, park.base)

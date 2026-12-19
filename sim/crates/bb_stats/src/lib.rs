@@ -50,9 +50,30 @@ impl RunCharges {
     }
 }
 
+/// A throw from the rubber has its own record, with no pitch.
+fn is_pickoff(play: &ev::PlayRecord) -> bool {
+    play.events().is_some_and(|events| events.iter().any(|e| e.body_as_throw().is_some_and(|t| t.thrower() & 0x7f == 1))
+        && !events.iter().any(|e| e.body_type() == EventBody::PitchReleased))
+}
+
+/// A running error can award home to someone other than the throw's
+/// target. Match the actual advance, including both legs of a steal
+/// followed by an overthrow. Full inning reconstruction awaits A17.
+fn scored_on_error(play: &ev::PlayRecord, runner: u16) -> bool {
+    play.events().is_some_and(|events| {
+        events.iter().filter_map(|e| e.body_as_runner_advanced()).any(|a| {
+            a.runner() == runner && a.to_base() == 4 && a.cause() == ev::AdvanceCause::Error
+        })
+    })
+}
+
 /// Per-team batting line derived from the log.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct TeamLine {
+    pub errors: u32,
+    pub sb: u32,
+    pub cs: u32,
+    pub pickoffs: u32,
     pub runs: u32,
     pub pa: u32,
     pub ab: u32,
@@ -83,6 +104,9 @@ pub struct TeamLine {
 /// §2.4). Batting statistics are derived by the log-backed scorer (rules-spec §10).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct BatterLine {
+    pub sb: u32,
+    pub cs: u32,
+    pub pickoffs: u32,
     /// The id he bats and runs under.
     pub agent: u16,
     /// His league id (data-formats §2.1), from the roster; 0 if the log gave none.
@@ -134,6 +158,9 @@ impl BatterLine {
 /// from the events while he was on the mound (rules-spec §10.6–§10.7).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct PitcherLine {
+    pub sb: u32,
+    pub cs: u32,
+    pub pickoffs: u32,
     /// The id he fields under (the event's `pitcher`).
     pub agent: u16,
     /// His league id (data-formats §2.1), from the roster; 0 if the log gave none.
@@ -331,6 +358,8 @@ pub fn box_score_with_options(bytes: &[u8], options: scorer::ScorerOptions) -> R
     };
     for play in &v.plays {
         let Some(events) = play.events() else { continue };
+        let pickoff = is_pickoff(play);
+        let batted = events.iter().any(|e| e.body_type() == EventBody::BattedBall);
         let ruling = scorer::score_play_with_options(*play, outs_in_half, options);
         resp.replace_on_choice(*play, ruling);
         for e in events.iter() {
@@ -404,6 +433,14 @@ pub fn box_score_with_options(bytes: &[u8], options: scorer::ScorerOptions) -> R
                         }
                     }
                 }
+                EventBody::Throw if pickoff => {
+                    // A throw over may be the pitcher's first action. Give him
+                    // a line for the assist and out without charging a pitch.
+                    let pitcher = e.body_as_throw().unwrap().thrower();
+                    let fielding = (pitcher >> 8) as usize & 1;
+                    let player = who.get(&pitcher).copied().unwrap_or(0);
+                    line_of(&mut b, &mut stints, fielding, player, pitcher, score, 0);
+                }
                 EventBody::PitchReleased => {
                     b.teams[side].pitches_seen += 1;
                     let pitcher = e.body_as_pitch_released().unwrap().pitcher();
@@ -438,7 +475,7 @@ pub fn box_score_with_options(bytes: &[u8], options: scorer::ScorerOptions) -> R
                     let charged = resp.remove(runner).or(now.map(|i| (fielding, i)));
                     if let Some((s2, i)) = charged {
                         b.pitching[s2][i].r += 1;
-                        b.pitching[s2][i].er += 1;
+                        b.pitching[s2][i].er += (!scored_on_error(play, runner)) as u32;
                         // An inherited runner is one on base when the man pitching now came in
                         // (a batter who reached after that is not, even when he is charged to
                         // the pitcher who left in his count).
@@ -463,13 +500,32 @@ pub fn box_score_with_options(bytes: &[u8], options: scorer::ScorerOptions) -> R
                         took_lead[side] = Some((rec, charged));
                     }
                 }
+                EventBody::ScorerRuling => {
+                    if e.body_as_scorer_ruling().unwrap().kind() == ev::RulingKind::Error { b.teams[1-side].errors += 1; }
+                }
                 EventBody::RunnerAdvanced => {
                     let a = e.body_as_runner_advanced().unwrap();
+                    if a.cause() == ev::AdvanceCause::Steal {
+                        b.teams[side].sb += 1;
+                        if let Some(l) = b.pitching[1-side].last_mut() { l.sb += 1; }
+                        if let Some(l) = b.batting[side].iter_mut().find(|l| who.get(&a.runner()).map_or(l.agent == a.runner(), |&p| p == l.player_id)) { l.sb += 1; }
+                    }
                     // Only `RunScored` or `RunnerOut` ends a runner's trip: an advance to home is not a run
                     // (a walk-off's later pending touches never complete, OBR 5.08(b), 9.02(g)).
                     if (1..=3).contains(&a.to_base()) { runners.insert(a.runner()); }
                 }
                 EventBody::RunnerOut => {
+                    let o = e.body_as_runner_out().unwrap();
+                    if !batted && o.kind() == ev::OutKind::Tag {
+                        let (cs, po) = ((!pickoff) as u32, pickoff as u32);
+                        b.teams[side].cs += cs;
+                        b.teams[side].pickoffs += po;
+                        if let Some(l) = b.pitching[1-side].last_mut() { l.cs += cs; l.pickoffs += po; }
+                        if let Some(l) = b.batting[side].iter_mut().find(|l| who.get(&o.runner()).map_or(l.agent == o.runner(), |&p| p == l.player_id)) {
+                            l.cs += cs;
+                            l.pickoffs += po;
+                        }
+                    }
                     outs_in_half += 1;
                     let runner = e.body_as_runner_out().unwrap().runner();
                     runners.remove(&runner);
@@ -570,6 +626,9 @@ pub fn box_score_with_options(bytes: &[u8], options: scorer::ScorerOptions) -> R
                     left_with_two = None;
                 }
                 EventBody::HalfInningEnded => {
+                    // A pickoff or caught stealing can leave a count unfinished.
+                    left_in_count = None;
+                    left_with_two = None;
                     let lob = runners.len() as u32;
                     b.teams[side].left_on_base += lob;
                     if let Some(x) = b.lob_by_half.last_mut() { *x = lob; }

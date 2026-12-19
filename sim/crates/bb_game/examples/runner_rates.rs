@@ -30,8 +30,8 @@ fn run(seeds: std::ops::Range<u64>) -> Counts {
         }
         let mut data = Vec::new();
         loop {
-            let (bases, outs_before) = (g.st.bases, g.st.outs);
             let Some(s) = g.step_pitch() else { break };
+            let (bases, outs_before) = (s.viz.delivery.runners, s.outs_before);
             let hit = matches!(s.scorer_ruling.map(|r| r.outcome), Some(Outcome::Hit(_)));
             let caught = s.rules_events.iter().any(|e| matches!(e, Event::RunnerOut { kind: OutKind::FlyOut, .. }));
             let mut outs_here = Vec::new();
@@ -60,13 +60,13 @@ fn run(seeds: std::ops::Range<u64>) -> Counts {
                     }
                 }
             }
-            data.push((s.play, bases, outs_before, s.facts, outs_here));
+            data.push((s.log_index, bases, outs_before, s.facts, outs_here));
         }
         let res = g.finish();
         team_games += 2;
         let log = bb_schema::log::read(&res.log).unwrap();
         for (ix, bases, ob, facts, outs_here) in data {
-            let Some(sc) = score_play(log.plays[ix as usize], ob as u32, DEFAULT_CHOICE_MARGIN_S) else { continue };
+            let Some(sc) = score_play(log.plays[ix], ob as u32, DEFAULT_CHOICE_MARGIN_S) else { continue };
             let Outcome::Hit(hb) = sc.outcome else { continue };
             for (i, start, end, hitbase) in [(0, 1, 3, 1), (1, 2, 4, 1), (2, 1, 4, 2)] {
                 if hb != hitbase { continue }

@@ -68,9 +68,8 @@ fn count_game(seed: u64) -> Counts {
     let mut game = Game::new(seed, false);
     let mut c = Counts::default();
     let mut choices = Vec::new();
-    loop {
-        let first = game.st.bases[0];
-        let Some(step) = game.step_pitch() else { break };
+    while let Some(step) = game.step_pitch() {
+        let first = step.viz.delivery.runners[0];
         let Some(ruling) = step.scorer_ruling else {
             continue;
         };
@@ -124,7 +123,7 @@ fn count_game(seed: u64) -> Counts {
                 "seed {seed} play {}",
                 step.play
             );
-            choices.push((step.play, ruling.batter));
+            choices.push((step.log_index, ruling.batter));
             c.fc += 1;
             c.forces += u32::from(force);
         }
@@ -135,7 +134,7 @@ fn count_game(seed: u64) -> Counts {
     // Check the underlying evidence independently of the scorer's label.
     let log = bb_schema::log::read(&result.log).unwrap();
     for (play, batter) in choices {
-        let events = log.plays[play as usize].events().unwrap();
+        let events = log.plays[play].events().unwrap();
         let evidence = events
             .iter()
             .find_map(|e| e.body_as_scorer_evidence())

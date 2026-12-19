@@ -10,11 +10,11 @@ fn main(){
  for seed in first..first+n {
   let mut g=Game::new(seed,false).with_fielders(core::array::from_fn(FielderAttrs::average));
   let mut data=Vec::new();
-  loop { let (bases,ob)=(g.st.bases,g.st.outs); let Some(s)=g.step_pitch() else {break}; data.push((s.play,bases,ob,s.batter,s.facts)); }
+  loop { let Some(s)=g.step_pitch() else {break}; data.push((s.log_index,s.viz.delivery.runners,s.outs_before,s.batter,s.facts)); }
   let res=g.finish(); let log=bb_schema::log::read(&res.log).unwrap();
   for (ix,bases,ob,bat,facts) in data {
    let Some(c)=facts.iter().find_map(|f| if let Input::BatContact{t}=*f {Some(t)} else {None}) else {continue};
-   let Some(sc)=score_play(log.plays[ix as usize],ob as u32,DEFAULT_CHOICE_MARGIN_S) else {continue};
+   let Some(sc)=score_play(log.plays[ix],ob as u32,DEFAULT_CHOICE_MARGIN_S) else {continue};
    let Outcome::Hit(hb)=sc.outcome else {continue};
    let touch=|id:u16,b:u8| facts.iter().find_map(|f| match *f {Input::BaseTouched{t,agent,base,holding_ball:false} if agent==id && base==b => Some(t-c), _=>None});
    let maxb=|id:u16| facts.iter().filter_map(|f| match *f {Input::BaseTouched{agent,base,holding_ball:false,..} if agent==id => Some(base), _=>None}).max().unwrap_or(0);

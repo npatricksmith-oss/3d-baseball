@@ -8,6 +8,7 @@ import { BufferGeometry, Euler, Group, Matrix4, Vector3 as V } from 'three'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { bagPenetration } from './cleat.js'
 import { playerRig } from './rig.js'
+import { runningPlays } from './running-fixtures.js'
 import { setupStart } from './swing.js'
 
 // Run both viewers on the very same tracks. A supplied snapshot also
@@ -137,7 +138,10 @@ function requiredBags(play, actor, base) {
 }
 
 function measure(view, play, actor, base) {
-  const { batting, timing, events, ballEnd, fieldEnd } = view.review(play)
+  // Older viewers expect a bat track on every pitch. Share the pickoff's
+  // clock with them while still measuring each viewer's own footwork.
+  const clock = play.pitch.call === 'Pickoff' ? current : view
+  const { batting, timing, events, ballEnd, fieldEnd } = clock.review(play)
   const contact = timing?.contact ?? events[0]?.at ?? Math.min(ballEnd, play.ball.at(-1)[0])
   const batter = actor.id === play.batter
   const d = base / Math.SQRT2
@@ -181,7 +185,10 @@ function measure(view, play, actor, base) {
     Math.min(Math.hypot(Math.abs(x) - d, y - d), Math.hypot(x, y - 2 * d)) < 0.6,
   )
   const dense = approach ? Math.floor((approach[0] - 0.4) * 120) : Infinity
-  for (let frame = Math.round(setupStart * 120); frame <= 2 * Math.ceil(play.duration * 60); frame++) {
+  // With a runner on, the recorded setup starts before the default
+  // windup. Include the original touch before he takes his lead.
+  const start = Math.floor((play.deliveryStart ?? setupStart) * 120)
+  for (let frame = start; frame <= 2 * Math.ceil(play.duration * 60); frame++) {
     const t = Math.min(frame / 120, play.duration)
     if (frame % 2 && (frame < dense || t === play.duration)) continue
     const pose = poseAt(t)
@@ -300,7 +307,9 @@ for (let seed = 1; seed <= 35; seed++) {
     let plays = 0
     let runners = 0
     const checked = []
-    for (const play of game.plays) {
+    // Run the whole current game plus the original regression clips.
+    const saved = runningPlays(seed)
+    for (const play of [...game.plays, ...saved]) {
       const moving = play.actors.filter(
         (a) => !a.fielding && (a.id !== play.batter || a.track.length > 1),
       )
@@ -337,6 +346,11 @@ for (let seed = 1; seed <= 35; seed++) {
         assert.ok(now.ankles >= 0.14 && now.forefeet >= 0.14, `${label} spacing ${JSON.stringify(now)}`)
         for (const key of gaps)
           assert.ok(now[key] >= before[key] - tolerance, `${label} ${key} ${now[key]} vs ${before[key]} m`)
+        if (seed === 2 && actor.id === play.batter && /home run/i.test(play.summary)) {
+          if (play.pitch.before.bases.every((id) => id == null)) checked.push('solo home run')
+          assert.deepEqual(now.bags60, new Set([1, 2, 3]), `${label} must touch all three bags`)
+        }
+        if (!saved.includes(play)) continue
         if (seed === 23 && play.index === 149 && actor.id === 262) {
           checked.push(149)
           assert.equal(now.returnClearance.length, 22)
@@ -356,9 +370,9 @@ for (let seed = 1; seed <= 35; seed++) {
           checked.push(54)
           assert.ok(now.bags60.has(2), 'Howard must touch second')
         }
-        if (seed === 2 && /home run/i.test(play.summary)) {
-          if (play.pitch.before.bases.every((id) => id == null)) checked.push('solo home run')
-          assert.deepEqual(now.bags60, new Set([1, 2, 3]), `${label} must touch all three bags`)
+        if (seed === 2 && play.index === 115) {
+          checked.push(115)
+          assert.deepEqual(now.bags60, new Set([1, 2, 3]), 'Marshall must touch all three bags')
         }
         if (seed === 23 && play.index === 254) {
           checked.push(play.index)
@@ -377,7 +391,7 @@ for (let seed = 1; seed <= 35; seed++) {
     }
     assert.ok(plays > 0)
     const expected = {
-      1: [136], 2: ['solo home run'], 3: [263, 232], 14: [54], 23: [149, 254], 28: [114], 35: [171],
+      1: [136], 2: ['solo home run', 115], 3: [263, 232], 14: [54], 23: [149, 254], 28: [114], 35: [171],
     }
     assert.deepEqual(checked, expected[seed] ?? [], `missing regression play in game ${seed}`)
     t.diagnostic(JSON.stringify({ seed, plays, runners, total, main: baseline }))

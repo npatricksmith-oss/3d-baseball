@@ -1,7 +1,7 @@
 //! A game between given players (league-spec §10.2 item 1; PLAN D10).
 //!
-//! A game made from a seed alone draws its own two nines (data-formats §2.4): only `BatSpeed`
-//! varies and the pitcher bats. A league game is made from a [`GameSpec`] instead: each player
+//! A game made from a seed alone draws its own two nines (data-formats §2.4): bat speed, stance,
+//! delivery and runner reads vary and the pitcher bats. A league game is made from a [`GameSpec`] instead: each player
 //! comes with his whole set of abilities in the game's own physical parameters, and a side may
 //! have a designated hitter. The play itself is the same code either way (D3): the spec only
 //! says who is on the field.
@@ -43,6 +43,9 @@ pub struct PlayerSpec {
     /// His top running speed on the bases, m/s, and the time constant of his acceleration, s.
     pub run_speed: f64,
     pub run_tau: f64,
+    /// Stretch to release and time to read a move (seconds).
+    pub delivery_s: f64,
+    pub jump_read_s: f64,
     /// His effort budget on the mound, pitch-equivalents (agent-models §2.5, §10; 0 for a
     /// hitter, who then tires at once if he ever pitches).
     pub stamina: f64,
@@ -109,6 +112,8 @@ pub enum SpecError {
     IllegalLineup { side: u8 },
     /// A player appears twice in the game.
     DuplicatePlayer { player_id: u32 },
+    /// Speed and acceleration time must be positive, delivery and read times nonnegative. All must be finite.
+    InvalidRunningMotion { player_id: u32 },
 }
 
 impl GameSpec {
@@ -123,6 +128,16 @@ impl GameSpec {
     }
 
     pub fn check(&self) -> Result<(), SpecError> {
+        for team in &self.teams {
+            for p in team.all().chain(&team.bench).chain(team.bullpen.iter().map(|(p, _)| p)) {
+                if !p.run_speed.is_finite() || p.run_speed <= 0.0 || !p.run_tau.is_finite() || p.run_tau <= 0.0
+                    || !p.delivery_s.is_finite() || p.delivery_s < 0.0
+                    || !p.jump_read_s.is_finite() || p.jump_read_s < 0.0
+                {
+                    return Err(SpecError::InvalidRunningMotion { player_id: p.who.player_id });
+                }
+            }
+        }
         let r = self.rosters();
         for (side, t) in r.teams.iter().enumerate() {
             if !t.is_legal() {
@@ -190,6 +205,8 @@ impl Game {
             runner_start: Default::default(),
             runner_speed: RunnerSpeeds::Table(speeds),
             advance: Default::default(),
+            checks: 0,
+            disengagements: 0,
             play: 0,
             prev: None,
             last_v: None,
@@ -234,6 +251,8 @@ pub fn average_spec(seed: u64) -> GameSpec {
                     fielder: FielderAttrs { throws: who.throws, ..FielderAttrs::average(i) },
                     run_speed: bb_agents::running::LEAGUE_TOP_SPEED_MPS,
                     run_tau: bb_agents::running::LEAGUE_TAU_S,
+                    delivery_s: crate::running::STRETCH_S,
+                    jump_read_s: 0.15,
                     stamina: if i == 0 { bb_agents::fatigue::STAMINA_STARTER } else { 0.0 },
                     load: Default::default(),
                     who,
@@ -304,6 +323,33 @@ mod tests {
             // The starter first, then any relievers, each with his name.
             assert!(b.pitching[side][0].starter);
             assert!(b.pitching[side].iter().all(|l| !l.name.is_empty() && l.player_id != 0));
+        }
+    }
+
+    #[test]
+    fn invalid_running_motion_is_refused_even_for_substitutes() {
+        let mut spec = average_spec(1);
+        let player_id = spec.teams[0].fielders[1].who.player_id;
+        spec.teams[0].fielders[1].run_speed = 0.0;
+        assert_eq!(spec.check(), Err(SpecError::InvalidRunningMotion { player_id }));
+        let mut spec = average_spec(1);
+        let mut bench = spec.teams[1].fielders[1].clone();
+        bench.who.player_id = 9999;
+        bench.run_tau = f64::NAN;
+        spec.teams[1].bench.push(bench);
+        assert_eq!(spec.check(), Err(SpecError::InvalidRunningMotion { player_id: 9999 }));
+    }
+
+    #[test]
+    fn invalid_delivery_and_jump_times_are_rejected_before_replay() {
+        for bad in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY, -0.01] {
+            for delivery in [true, false] {
+                let mut spec = average_spec(5);
+                let p = &mut spec.teams[1].fielders[0];
+                let player_id = p.who.player_id;
+                if delivery { p.delivery_s = bad; } else { p.jump_read_s = bad; }
+                assert_eq!(spec.check(), Err(SpecError::InvalidRunningMotion { player_id }));
+            }
         }
     }
 

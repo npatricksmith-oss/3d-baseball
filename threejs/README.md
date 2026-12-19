@@ -1,6 +1,6 @@
 # 3D Baseball for Three.js
 
-Seed 1 opens paused on **play 13, Sullivan’s groundout to second**. Press
+Seed 1 opens paused on **play 9, Mendoza’s groundout to third**. Press
 **Play** to see the setup, pitch, swing, first steps, pickup, throw and catch
 at first. **Broadcast** changes angles as the play unfolds.
 
@@ -9,6 +9,10 @@ previews in this directory show the previous figures. The new players
 share a [CC0 MakeHuman model](./ASSETS.md) with 53 bones. The viewer
 loads the GLB with Three.js GLTFLoader and gives each player an independent
 skeleton, a face, a build and a team uniform.
+
+The [Sullivan clip](./sullivan.webp) and its timing table below come from
+an earlier simulation. Leads, steals and pickoffs changed the plays in
+the default reel.
 
 The [app-menu launcher](../docs/threejs-launcher.md) also plays a single
 inning or a whole game and can save the viewer with its replay.
@@ -32,7 +36,8 @@ has loaded.
 - Select **¼×**, **½×**, **1×** or **2×**. Drag the slider in either direction
   to pause and scrub. The left and right arrows step by 1/60 second.
   Hold Shift to step by 0.1 second.
-- Select a named moment to pause there. **Release** is 0.000 s. **Contact**
+- Select a named moment to pause there. A pitch starts its clock at **Release**.
+  A pickoff starts at **Step** and the ball leaves the hand at **Throw**. **Contact**
   uses the precise recorded collision, even when the displayed clock rounds
   to milliseconds. **Replay** starts again from setup.
 - **Center field** keeps the pitcher and plate together. **Home plate** looks
@@ -77,15 +82,24 @@ The first number is the game seed, the second is the inning. Add `top` or
 The default is `both`. If the home team never bats in the last inning,
 only the top plays. Asking for a half that never happened gives an error.
 
-Press **Play** once. Inning mode follows every pitch, pauses briefly for
+Press **Play** once. Inning mode follows every pitch and pickoff attempt, pauses briefly for
 each result and waits longer between batters. The scoreboard shows ▲ for
 the top and ▼ for the bottom, balls–strikes, outs, occupied bases, score
 and the matchup. **Replay** restarts the whole selection.
 
-Use the **Pitch** and **Batter** arrows to jump while playing or paused.
-The slider and moment buttons pause within the current pitch. Pick any
-pitch from the menu to start paused there. Run `npm run dev` to return
+Use the **Play** and **Batter** arrows to jump while playing or paused.
+The slider and moment buttons pause within the current play. Pick any
+play from the menu to start paused there. Run `npm run dev` to return
 to the six-play reel.
+
+Pickoff attempts have their own menu entries and leave pitch numbers alone.
+Try `npm run export -- 75 --inning 1 top` to watch the runner dive back to first
+before pitch 11. His hand lands on the bag 68 ms before the tag and stays
+there through the call. The first baseman brings the closed mitt down
+from the bag side of the runner’s elbow. Select **Tag** to see the
+leather meet his arm. The same batter faces the next pitch.
+In `npm run export -- 98 --inning 6 bottom`, the pickoff is the third out.
+The next pitch belongs to the seventh.
 
 On an ordinary pitch the catcher stays in his crouch and reaches for
 the ball with his mitt. Try the first pitch of seed 23, inning 1, in
@@ -95,6 +109,7 @@ On a steal, **Broadcast** and **Game view** cut from the catcher’s throw
 to the play at the base. The ball stays in the catcher’s glove until his
 throwing hand takes it, then follows that hand until release. Select
 **Tag** to pause when the glove touches the runner.
+The tag remains visible even when the runner beats it (seed 150, inning 1, play 21).
 The game records who made the tag, who was tagged and when. The viewer
 animates the glove and ball together between the catch and the tag,
 including on a rundown. On a long tag the fielder steps toward the
@@ -110,8 +125,8 @@ only when an ordinary pitch reaches glove depth. A pitch that hits the
 batter disappears at his depth or the last incoming sample. The replay
 skips any recorded steal on that dead ball. The scoreboard keeps the
 game’s count, outs and bases so they match the next pitch. It flags the
-conflict instead of announcing a steal. The underlying rules issue is
-tracked in [observations.md](../observations.md).
+conflict on older recordings. The current rules cancel the steal even
+when the pitch counts as a swinging strike.
 Pitches that stop in the dirt short of the catcher stay there.
 To check the export against the game log, run
 `cargo test -p bb_game --example three_replay` from `sim/`.
@@ -123,7 +138,7 @@ open before the chest. Both gloves hold the bat until its last sample.
 The top hand folds back toward the ribs as the rear leg comes through.
 Use **Batter** at ¼× to watch the hitter leave the box and run down the line.
 
-| Moment on play 13 | Seconds from release | What to look for |
+| Moment in the Sullivan clip | Seconds from release | What to look for |
 | --- | ---: | --- |
 | Setup | −2.400 | The catcher shows a target as the hitter waggles the barrel. |
 | Release | 0.000 | The throwing hand meets the first recorded ball position. |
@@ -136,8 +151,9 @@ Use **Batter** at ¼× to watch the hitter leave the box and run down the line.
 
 ## Running the bases
 
-Use **Batter** on play 38 to see the hitter round first and brake at
-second. **Lead runner** shows the longer trip home. On play 33, the
+Use **Batter** on seed 1, inning 2, play 38 to see the hitter round first
+and brake at second. Try **Lead runner** on seed 28, play 34 to follow a
+runner home from first on a double. On seed 1, play 33, the
 hitter runs through first, slows and walks back. When rounding a base,
 the runner adjusts nearby steps to plant the inside cleat on the bag.
 That adjustment ends before the next turn. Each landing leaves room
@@ -158,16 +174,17 @@ the bag stays on the dirt.
 Walkers roll from heel to toe. Sprinters load the front studs and lift
 the trailing heel as the opposite arm comes through. The knee bends under
 load and the hips counter the shoulders. Cadence, arm drive and lean
-respond to speed and acceleration. Reverse seeks use the same footprints.
+respond to speed and acceleration. A runner shuffling off the bag staggers
+his feet to keep the cleats apart. Reverse seeks use the same footprints.
 
 ## Three deliveries
 
-Compare **31** (rocker), **13** (high set) and **9** (stretch with a runner
-on). Use **Pitcher** to see the stride from the side and **Center field**
+Compare seed 1, **33** (rocker) and **9** (stretch with a runner on)
+with seed 108, **28** (high set). Use **Pitcher** to see the stride from the side and **Center field**
 to see the elbow come out from the ribs. The throwing hand follows the
 roster, with the release point as a fallback.
 
-On 31, watch the rocker step and pivot before the high gather. On 13 the
+On 33, watch the rocker step and pivot before the high gather. On 28 the
 hands rise sooner. On 9 the pitcher looks aside and uses a shorter stride.
 The front knee loads as the hips open. The glove stays up and then tucks
 while the elbow leads the ball forward. The pitcher firms the front leg
@@ -179,24 +196,17 @@ On **play 7, Jenkins**, right fielder Hunter Murphy
 tracks the fly, takes it at 5.415 s, closes the glove, gathers near the
 chest and throws left-handed at 6.265 s. The cutoff man receives it at 7.748 s.
 
-On **play 9, Mendoza**, the third baseman fields low at 1.964 s
-and throws at 2.447 s. The second baseman receives at 3.247 s, pivots
-and relays at 3.947 s. Select the last **Receive** at 4.714 s and step
-forward to see the first baseman close his glove for the double play.
-The 2.06 m stretch is within his 2.1 m reach.
-
-On **play 13, Sullivan**, watch the first baseman recover from a 1.66 m
-stretch. He pulls the glove foot back before stepping sideways off first,
-leaving room between his cleats. For an underhand feed, try game 48,
-play 3. The first baseman turns on the run and follows through palm up
-as the pitcher covers first.
-
-For other examples, try **31** for the shortstop’s throw across the diamond,
-**33** for the second baseman’s sliding stop and rise, and **38** for a
-pickup deep in center and a high return to the infield.
+In the current reel on **play 9, Mendoza**, the third baseman fields low at
+1.964 s and throws directly to first at 3.097 s. The first baseman receives
+at 4.414 s. For a double play through second, try seed 97, play 27.
+Seed 1 still shows the second baseman’s sliding stop and rise on **33**.
+For an underhand feed, try seed 48, play 3. The first baseman turns
+on the run and follows through palm up as the pitcher covers first.
 
 The fielder sets up behind a close pickup to keep the web in front of the
-body. On 13, look for the free hand just over the pocket at the grounder.
+body. On 9, look for the free hand just over the pocket at the grounder.
+On a high diving catch, the fielder raises his chest at the hips to bring
+the ball within reach of his glove.
 On 7, the fly comes in at chest level in the replay. The outfielder
 catches with the right glove, loads on the back leg, steps toward the
 target and opens the left fingers on the throw. His glove-side foot
@@ -205,7 +215,7 @@ reel, so a chest-high fly stays chest-high.
 
 ## Hitters
 
-Pause on **7, 9, 13, 31, 33 or 38** at −1.24 s. Compare stance
+Pause on **7, 9, 14, 27, 31 or 33** at −1.24 s. Compare stance
 width, knee bend, leg lift and waggle tempo in **Batter**. The closer view
 shows different builds, jaw widths, brows, facial hair, sleeves and socks.
 The looks and jersey numbers are illustrative. They stay with the roster
@@ -213,8 +223,8 @@ slot when a hitter becomes a runner.
 
 Look for the glance down, shift onto the back leg, tapping front heel
 and changing rear elbow. The barrel rolls around the hands in two axes.
-Compare the high, flatter setup on 13 with the lower hands on 31 and
-the compact waggle on 7. The setup offsets fade away before the replay
+Compare the hands on 31 with the compact waggle on 7.
+The setup offsets fade away before the replay
 takes over. The recorded grip and collision are unchanged.
 
 ### Close-up rendering
@@ -223,7 +233,7 @@ Eight skin maps and facial shape controls vary the jaws, noses, brows,
 complexions and facial hair. A soft tint under the curved bill keeps the eyes
 readable even when the camera switches to a wide shot. Helmet highlights
 are sharper than the highlights on cloth. Try **Batter close-up** on plays
-9, 13 and 31, then reverse the slider to compare the same players again.
+9, 31 and 33, then reverse the slider to compare the same players again.
 
 The two uniforms have contoured sleeves, folds gathered above the belt,
 piping that follows those folds and outlined numbers on the back. Build,
@@ -240,7 +250,8 @@ The existing `three_replay` example in `bb_game` writes the park and six
 plays to the ignored `public/replay.json`. The simulation owns the outcome,
 actor paths, bat, ball and collision. This client has no Unreal dependencies.
 
-- **Animated setup** spans −2.4 s to release. The windup and waggle are
+- **Animated setup** starts at the recorded stop or windup. Older reels
+  default to −2.4 s. The windup and waggle are
   authored poses before the recorded pitch. The waggle settles onto the
   first bat sample. The pitcher holds a ball in the animated setup.
   At release the first recorded ball sample takes over at the fingertips.
@@ -252,8 +263,8 @@ actor paths, bat, ball and collision. This client has no Unreal dependencies.
 - The exporter reads each player’s throwing hand from the roster and records
   catches, dives and base touches while holding the ball. A defender plants
   a foot at the catch if he touched the bag then. If he carries the ball to
-  a base, **Touch** jumps to that later step. Try seed 13, play 47 to see
-  the pickup at 1.547 s and the touch at first at 3.463 s.
+  a base, **Touch** jumps to that later step. Try seed 1, play 31 to see
+  the pickup at 1.683 s and the touch at first at 3.783 s.
 - **Receive** goes to whoever made the catch, including a pitcher covering
   first. Broadcast cuts earlier on quick throws and leaves room for high
   catches and dives. **Throw** and **Relay** use the first ball sample at
@@ -279,11 +290,12 @@ actor paths, bat, ball and collision. This client has no Unreal dependencies.
 ## Reproduce the checks
 
 - `npm test` exports seed 1 and runs the track, pose, fielding, framing and
-  seek tests. It exports additional games in temporary directories for
-  fielding and camera checks. The tests follow the ball every 5 milliseconds
-  through each possession in seven innings
-  (seed 1 inning 2, seed 9 innings 2, 3 and 5, seed 201 innings 3 and 4,
-  and seed 219 inning 1).
+  seek tests. Other fixtures use the launcher's standard output export
+  so the default reel stays in place. The tests follow the
+  ball every 5 milliseconds through each possession in seven innings
+  (seeds 1 and 9 inning 2, seeds 7, 103 and 219 inning 1, and seed 201
+  innings 3 and 4).
+  The hand, camera and rotation checks include the 5–4–3 double play in seed 97, play 27.
   The Game view test checks every frame at 60 Hz for balls that rise above
   10 metres, including fouls, at 16:9, 4:3 and portrait sizes. It covers
   the first inning of seeds 1, 6, 18, 22 and 23 and the third inning of seed 1.
@@ -297,13 +309,29 @@ actor paths, bat, ball and collision. This client has no Unreal dependencies.
   It measures ankle and forefoot spacing and checks cleat
   triangles against the rounded tops of all three bags. From the first
   approach to a raised bag, it also checks the cleat meshes at 120 Hz
-  to catch a toe clipping the opposite heel between frames. Try Scott turning
-  back to first (35 / 171), runner 263 touching second before Morgan
-  reaches third (3 / 232), Howard planting on second (14 / 54) and Torres
-  touching both bags on his double (23 / 254). In **Lead runner** at
-  10.37 seconds, both feet and second should be visible. Watch Marshall
-  touch all three bags on his solo home run (2 / 251) and runner 262 return to first
-  (23 / 149, 6.375–6.55 seconds).
+  to catch a toe clipping the opposite heel between frames.
+  The sweep starts at the recorded setup so it includes each runner’s
+  first step off the bag. For pickoffs, `rig.test.js` also checks the
+  rendered hand against first base on seeds 75 and 98. From catch to tag,
+  it checks the mitt against the runner’s arm and sleeve every millisecond
+  on seeds 75, 98 and 223. The saved seed 223 runner beats the tag by
+  6.5 ms. On the current throw the tag beats him by 2.2 ms.
+- The throwing model changed the timing of several plays. The compressed
+  fixture `fixtures/plays-6fe9851c.json.br` keeps four original plays from
+  the `three_replay --stdout` exporter at that commit. The `pickoffs` array
+  holds the throws before pitch 11 (75, inning 1) and pitch 81 (223,
+  inning 2). The `feeds` array holds plays 2 / 21 and 149 / 36 from the
+  short reels. The tests also run current throws from the exporter.
+- The footwork tests also replay eleven saved clips from `15ea38e1`.
+  Leads and steals changed which plays those seeds produce. The clips
+  keep the original movement and camera checks, including Torres’s double
+  (23 / 254) and the return to first (23 / 149, 6.375–6.55 seconds).
+  To reproduce `fixtures/running-15ea38e1.json.br`, use the `three_replay`
+  exporter at that commit with `--stdout`. The Brotli-compressed JSON
+  stores plays 13 and 38 from the seed 1 default reel under `reel`.
+  The other keys are seeds. Each holds the array of plays selected by
+  index from `SEED --whole-game` (1 / 136, 2 / 115, 3 / 232, 14 / 54,
+  23 / 149 and 254, 28 / 114, 35 / 171, 50 / 202).
   Other tests check the skinned hands, elbows, shoulders, grips,
   pitch sequence and contact points at selected times. Full per-frame
   coverage of the upper body is unfinished. In particular, the top arm
@@ -311,12 +339,12 @@ actor paths, bat, ball and collision. This client has no Unreal dependencies.
 - For another game run `npm run export -- 42` followed by `npx vite`.
   Try play 6 for a left-handed delivery and plays 35 and 44 for a foul
   and a home run. The dev, test and build scripts reset the reel to seed 1.
-- In the browser, play 13 at 1× in Broadcast. Pause at Release and switch
+- In the browser, play 9 at 1× in Broadcast. Pause at Release and switch
   to Batter at ¼×. Check Contact, drag past the throw and back into setup,
   then jump to Contact again. Repeat for Pickup and Receive, changing
   cameras while paused. The time and pose at each cue should be repeatable.
 - In **Game view**, compare the throw and catch on play 9 at a wide and a
-  narrow window size. On 38, switch from **Batter** to **Fielder** after
+  narrow window size. On seed 1, inning 2, play 38, switch from **Batter** to **Fielder** after
   the turn at first. Scrub back to the turn and return to **Batter**
   to see the planted cleat on the bag.
 
@@ -362,4 +390,6 @@ the report are in metres, with one micrometre allowed for rounding.
   three dimensions. Also check runner 9 from 3.9286 to 3.9287 s on 1 / 136
   and sample runner 260's left ankle every 0.1 ms from 6.27 to 6.35 s
   as he leaves second on 28 / 114. Check the same interval between
-  samples for runner 262's approach to second on 50 / 202.
+  samples for runner 262's approach to second on 50 / 202. On the return
+  to first after a foul (26 / 147), runner 8 lifts his toe early in the
+  turn to clear the edge of the bag at 3.119 s.

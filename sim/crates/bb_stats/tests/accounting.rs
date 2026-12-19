@@ -140,11 +140,21 @@ fn pitch_and_pitcher_accounting_over_games() {
         let mut classified = [0u32; 2];
         for play in &view.plays {
             let events = play.events().unwrap();
-            let pitch = events.iter().find_map(|e| e.body_as_pitch_released()).unwrap();
-            // In this sim fielding agent IDs encode the defending side in the high byte.
-            let defense = (pitch.pitcher() >> 8) as usize;
+            // A throw over can finish an inning. It still counts toward
+            // the pitcher's outs, but has no released pitch or pitch call.
+            let pitch = events.iter().find_map(|e| e.body_as_pitch_released());
+            let arm = match pitch {
+                Some(p) => p.pitcher(),
+                None => {
+                    let t = events.iter().find_map(|e| e.body_as_throw()).expect("pickoff throw");
+                    assert_eq!(t.thrower() & 0x7f, 1);
+                    assert!(!events.iter().any(|e| e.body_as_pitch_result().is_some()));
+                    t.thrower()
+                }
+            };
+            let defense = (arm >> 8) as usize;
             assert!(defense < 2);
-            pitches[defense] += 1;
+            pitches[defense] += u32::from(pitch.is_some());
             for e in events.iter() {
                 match e.body_type() {
                     ev::EventBody::HalfInningStarted => batting_side = usize::from(e.body_as_half_inning_started().unwrap().half() == ev::HalfInning::Bottom),
@@ -159,6 +169,8 @@ fn pitch_and_pitcher_accounting_over_games() {
                 }
             }
         }
+        assert_eq!(pitches.iter().sum::<u32>(), game.pitches);
+        assert_eq!(view.plays.len(), game.pitches as usize + game.pickoffs.len());
         for defense in 0..2 {
             // I4: IP in outs equals putouts; I5: batters faced equals opponent PAs.
             let expected_outs = b.outs_by_half.iter().skip(1 - defense).step_by(2).sum::<u32>();

@@ -1,3 +1,4 @@
+import { exportReplay, relayPlay } from './replay-fixtures.js'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
@@ -10,12 +11,16 @@ const { plays } = JSON.parse(readFileSync('public/replay.json'))
 const play = (index) => plays.find((p) => p.index === index)
 const role = (e) => e.actor.id & 127
 
-test('seed 1 follows the play through the return, relay and the bag', () => {
+const relay = relayPlay()
+const stretch = exportReplay(108).plays.find((p) => p.index === 3)
+
+test('the default reel and a 5-4-3 follow the ball through the return, relay and the bag', () => {
   assert.deepEqual(
     plays.map((p) => review(p).events.map(role)),
-    [[9, 4], [5, 4, 3], [4, 3], [6, 3], [4], [8, 4]],
+    [[9, 4], [5, 3], [9], [7, 6], [3], [4]],
   )
-  const { events, cues } = review(play(9))
+  const { events, cues } = review(relay)
+  assert.deepEqual(events.map(role), [5, 4, 3])
   assert.equal(events[1].throwingSide, 1)
   assert.equal(events[2].terminal, true)
   assert.deepEqual(
@@ -28,14 +33,14 @@ test('seed 1 follows the play through the return, relay and the bag', () => {
 })
 
 test('the final stretch requires both a recorded out and a reachable throw', () => {
-  const p = play(9)
+  const p = exportReplay(11).plays.find((p) => p.index === 38)
   const { timing, events } = review(p)
   const { actor, at } = events.at(-1)
   const pose = playerPose(p, actor, p.duration, timing.contact, events)
   assert.ok(pose.glove.close > 0.8)
   assert.ok(pose.arms[pose.gloveArm].hand.distanceTo(ballAt(p.ball, at)) < 1e-6)
 
-  const single = { ...p, catches: undefined, summary: 'Single to third' }
+  const single = { ...p, catches: undefined, summary: 'Single to short' }
   const safe = review(single)
   assert.equal(safe.cues.at(-1).name, 'Reach')
   assert.equal(playerPose(single, actor, at, timing.contact, safe.events).glove.close, 0)
@@ -96,7 +101,7 @@ test('last-out fly can end at the glove with no held segment', () => {
   assert.deepEqual(fieldingEvents({ ...rally, summary: 'Home run' }, 0.4), [])
 })
 
-for (const p of plays) {
+for (const p of [...plays, relay]) {
   test('glove, release hand and repeatable relay on play ' + p.index, () => {
     const { timing, events } = review(p)
     for (const event of events) {
@@ -152,7 +157,7 @@ test('a low line out and a sliding pickup have different review cues', () => {
 })
 
 test('a left-handed first baseman keeps his right glove throughout a 3-6-3', () => {
-  const p = structuredClone(play(9))
+  const p = structuredClone(relay)
   const [pickup, pivot, receive] = p.catches
   const first = p.actors.find((a) => a.id === receive.id)
   assert.equal(first.throwingSide, -1) // A non-throwing receiver in the original reel.
@@ -184,7 +189,7 @@ test('a left-handed first baseman keeps his right glove throughout a 3-6-3', () 
 })
 
 test('a 3-1 groundout goes to the recorded pitcher even with another defender nearer', () => {
-  const p = structuredClone(play(13))
+  const p = structuredClone(stretch)
   const first = p.actors.find((a) => a.id === p.catches[1].id)
   const pitcher = p.actors.find((a) => a.fielding && (a.id & 127) === 1)
   pitcher.track = first.track
@@ -206,13 +211,16 @@ test('a 3-1 groundout goes to the recorded pitcher even with another defender ne
 })
 
 test('recorded stretches at first meet the ball before the first held sample', () => {
+  assert.equal(stretch.catches[1].base, 1)
+  assert.notEqual(stretch.catches[1].at, stretch.ball.at(-1)[0])
   let longest = 0
-  for (const p of plays) {
+  for (const p of [...plays, stretch]) {
     const catchAtFirst = p.catches[1]
     if (catchAtFirst?.base !== 1 || catchAtFirst.at === p.ball.at(-1)[0]) continue
     const { events, timing } = review(p)
     const e = events[1]
     assert.equal(e.at, catchAtFirst.at)
+    if (p === stretch) assert.ok(e.stretchDistance > 1.8)
     assert.ok(e.heldAt > e.at)
     longest = Math.max(longest, e.stretchDistance)
     const legacy = review({ ...p, catches: undefined })
@@ -224,7 +232,7 @@ test('recorded stretches at first meet the ball before the first held sample', (
 })
 
 test('old reels measure the stretch from first with the receiver behind the bag', () => {
-  const p = structuredClone(play(9))
+  const p = structuredClone(relay)
   const first = p.actors.find((a) => a.id === p.catches.at(-1).id)
   delete p.catches
   const d = 27.432 / Math.SQRT2

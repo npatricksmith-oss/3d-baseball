@@ -18,7 +18,7 @@ import {
 import { profile } from './profiles.js'
 import { gait, runningArm, runningTorso } from './gait.js'
 import { coveringStance, receivingStance } from './footwork.js'
-import { divingStop, diveStep } from './field-slide.js'
+import { divingStop, diveStep, diveBack } from './field-slide.js'
 import { pickupSteps } from './field-steps.js'
 import { delivery } from './delivery.js'
 import { fieldingEvents } from './events.js'
@@ -78,7 +78,7 @@ function phases(event, t) {
   const hang = 0.032 * overhead
   const stay = event?.reachOnly || event?.terminal
   const field =
-    (event?.diving ? 0 : 1) *
+    (event?.diving || event?.pickoff ? 0 : 1) *
     ease(dt, -0.4, -0.028) *
     (stay ? 1 : 1 - ease(dt - hang, 0.025, event?.bag ? 0.272 : 0.33 + 0.036 * overhead))
   const low = event?.receive ? 0 : field * (1 - ease(event?.height ?? 1, 0.35, 1.04))
@@ -151,7 +151,12 @@ function throwPath(release, releasePoint, aim, coil, flip, outfield, stature) {
 }
 
 export function playerPose(play, actor, t, contact, events, base) {
-  const event = eventFor(actor, events, t)
+  // A pickoff starts with the ball already in the pitcher's hands.
+  // Drive the ordinary throw from the step and recorded release.
+  const event = actor.fielding && (actor.id & 127) === 1 && play.pitch?.call === 'Pickoff'
+    ? { actor, at: 0, throwAt: play.ball[0][0], target: new V(...play.ball[0][2]),
+        height: play.ball[0][1][2], pickoff: true }
+    : eventFor(actor, events, t)
   const steps = pickupSteps(
     event,
     t,
@@ -160,6 +165,7 @@ export function playerPose(play, actor, t, contact, events, base) {
     base,
   )
   const pose = poseFor(play, actor, t, contact, event, base, steps)
+  if (play.dive?.runner === actor.id) diveBack(pose, play, t, profile(actor))
   if (pose.glove.weight && event?.incoming?.lengthSq() && !event.reachOnly) {
     const { glove } = pose
     const grip = catchGrip(
@@ -206,6 +212,7 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
     : gait(actor, t, actor.track[0][0] - 0.37, {
         base,
         pitch: play.pitch,
+        duration: play.duration,
         leadUntil: contact,
         stature: style.stature,
       })
@@ -955,7 +962,7 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
     arms: [armPose(-1), armPose(1)],
     legs,
   }
-  const pitch = role === 1 ? (1 - ease(t, 0.38, 1.04)) * (1 - faceBall) : 0
+  const pitch = role === 1 && !event?.pickoff ? (1 - ease(t, 0.38, 1.04)) * (1 - faceBall) : 0
   return pitch
     ? delivery(play, actor, t, style, pose, pitch, {
         resetAt,
