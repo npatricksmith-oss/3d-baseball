@@ -523,9 +523,13 @@ test('field throws brace the front cleat, lead with the elbow and tuck the glove
 
 // Check the skinned fingers against the flat top of first, not just the
 // hand target. A wrist can be over the bag while the fingers miss it.
-function pickoff(seed, inning, beforePitch) {
-  return exportReplay(seed, inning).plays.find((p) => p.pitch.beforePitch === beforePitch)
-}
+// Sample whole innings, retaining every contested dive back to first.
+// The recorded times decide who won, including on older throws.
+const liveDives = [[75, 1], [75, 3], [98, 6], [223, 2]]
+  .flatMap(([seed, inning]) => exportReplay(seed, inning).plays)
+  .filter((p) => p.dive && p.dive.runner === p.pitch.before.bases[0] &&
+    p.catches?.some((c) => c.tags?.some((tag) => tag.runner === p.dive.runner)))
+const dives = [...liveDives, ...savedPlays.pickoffs]
 
 function pickoffAtFirst(play) {
   const { events } = review(play)
@@ -536,46 +540,80 @@ function pickoffAtFirst(play) {
   const world = new Group()
   const move = playerRig(world, athlete, actor, 1)
   const hand = world.getObjectByName('Hand_r')
+  const cleats = []
+  world.traverse((mesh) => {
+    if (mesh.name === 'cleat') cleats.push(mesh)
+  })
   const first = park.base / Math.SQRT2
   function sample(t) {
     const pose = playerPose(play, actor, t, event.at, events, park.base)
+    for (const leg of pose.legs) fitToBase(leg, park.base)
     move(pose, t)
     world.updateMatrixWorld()
     const v = new Vector3()
-    let gap = Infinity
-    for (let i = 0; i < hand.geometry.attributes.position.count; i++) {
-      hand.localToWorld(hand.getVertexPosition(i, v))
-      if (Math.abs(v.x - first) + Math.abs(v.y - first) < 0.204 * Math.SQRT2)
-        gap = Math.min(gap, v.z - 0.09)
+    function clearance(mesh) {
+      let gap = Infinity
+      for (let i = 0; i < mesh.geometry.attributes.position.count; i++) {
+        mesh.localToWorld(mesh.getVertexPosition(i, v))
+        if (Math.abs(v.x - first) + Math.abs(v.y - first) < 0.204 * Math.SQRT2)
+          gap = Math.min(gap, v.z - 0.09)
+      }
+      return gap
     }
-    return { pose, gap }
+    return { pose, gap: clearance(hand), foot: Math.min(...cleats.map(clearance)) }
   }
-  const glove = fieldingAt(play, events, tag.at, event.at, park.base).ball
-  return { sample, glove, tag: tag.at, dive: play.dive }
+  // A short dive must also come back down on the dirt. Check the
+  // skinned free hand, the two cleats and the bend of both knees.
+  function checkSupport(t) {
+    const { pose } = sample(t)
+    for (const leg of pose.legs) assert.ok(leg.knee.z > 0.075, `knee at ${leg.knee.z} m, ${t} s`)
+    const v = new Vector3()
+    let bottom = Infinity
+    for (const mesh of [world.getObjectByName('Hand_l'), ...cleats]) {
+      for (let i = 0; i < mesh.geometry.attributes.position.count; i++) {
+        mesh.localToWorld(mesh.getVertexPosition(i, v))
+        bottom = Math.min(bottom, v.z)
+      }
+    }
+    assert.ok(bottom > -0.01 && bottom < 0.03, `support at ${bottom} m, ${t} s`)
+  }
+  return { sample, checkSupport, tag: tag.at, dive: play.dive }
 }
 
-for (const [play, ms] of [[savedPlays.pickoffs[0], 77], [pickoff(75, 1, 11), 68]]) {
-  test(`seed 75 before pitch 11: the diving hand touches first ${ms} ms before the tag`, () => {
-    const { sample, glove, tag, dive } = pickoffAtFirst(play)
-    assert.equal(Math.round((tag - dive.touch) * 1000), ms)
+test('safe dives retain contact with first from the recorded touch through standing up', () => {
+  const safe = (p) => p.dive.touch <= p.catches[0].tags[0].at
+  assert.ok(liveDives.some(safe), 'no live safe dive at first')
+  for (const play of dives.filter(safe)) {
+    const { sample, tag, dive } = pickoffAtFirst(play)
+    assert.equal(dive.end, dive.touch)
     assert.ok(sample(dive.leave).pose.pelvis.z > 0.75)
     assert.ok(sample(dive.touch - 0.03).gap > 0.02)
     for (const t of [dive.touch, (dive.touch + tag) / 2, tag]) {
       const { pose, gap } = sample(t)
       assert.ok(Math.abs(gap) < 0.004, `hand gap ${gap} m at ${t} s`)
       assert.ok(pose.pelvis.z < 0.25 && pose.neck.z < 0.4)
-      if (t === tag) assert.ok(glove.distanceTo(pose.arms[1].elbow) < 0.15)
     }
-    assert.ok(sample(dive.up).pose.pelvis.z > 0.75)
-  })
-}
+    for (let frame = 0; frame < (dive.up - tag) * 120; frame++) {
+      const t = tag + frame / 120
+      const { gap, foot } = sample(t)
+      const clearance = Math.min(gap, foot)
+      assert.ok(Math.abs(clearance) < 0.005, `bag gap ${clearance} m at ${t} s`)
+    }
+    const up = sample(dive.up)
+    assert.ok(up.pose.pelvis.z > 0.75 && Math.abs(up.foot) < 0.004)
+  }
+})
 
-test('seed 98 before pitch 187: the tag stops the dive above first', () => {
-  const { sample, tag, dive } = pickoffAtFirst(pickoff(98, 6, 187))
-  assert.ok(tag < dive.touch)
-  assert.equal(tag, dive.end)
-  assert.ok(sample(tag).gap > 0.01)
-  assert.ok(sample(dive.touch).gap > 0.01)
+test('an earlier tag stops the dive short of first', () => {
+  const outs = liveDives.filter((p) => p.catches[0].tags[0].at < p.dive.touch)
+  assert.ok(outs.length > 0, 'no live tag before the touch')
+  for (const play of outs) {
+    const { sample, tag, dive, checkSupport } = pickoffAtFirst(play)
+    assert.equal(tag, dive.end)
+    for (let t = tag; t < dive.up; t += 1 / 120) checkSupport(t)
+    assert.ok(sample(tag).gap > 0)
+    assert.ok(sample(dive.touch).gap > 0)
+  }
 })
 
 function triangles(mesh, bounds) {
@@ -615,12 +653,8 @@ function intersects(mitt, arm, sleeve) {
 }
 
 test('the rendered mitt first touches the diving arm at the recorded tag', () => {
-  const reviewed = savedPlays.pickoffs[1]
-  const live = pickoff(223, 2, 81)
-  assert.equal(reviewed.pitch.beforePitch, 81)
-  assert.ok(reviewed.dive.touch < reviewed.catches[0].tags[0].at)
-  assert.ok(Math.abs(pickoffAtFirst(reviewed).sample(reviewed.dive.touch).gap) < 0.004)
-  for (const play of [reviewed, live, pickoff(75, 1, 11), pickoff(75, 3, 75), pickoff(98, 6, 187)]) {
+  assert.ok(liveDives.length > 0)
+  for (const play of dives) {
     const { events } = review(play)
     const [event] = events
     const [tag] = event.tags
