@@ -30,16 +30,19 @@ async function start() {
   const board = inning && scoreboard(data.plays)
   const controls = inning && inningControls(data.plays, jump)
   if (inning) {
-    list.setAttribute('aria-label', 'Choose a pitch')
+    list.setAttribute('aria-label', 'Choose a play')
+    const total = data.plays.filter((p) => p.pitch.call !== 'Pickoff').length
+    let pitches = 0
     data.plays.forEach(({ pitch }, i) => {
-      const title = `Inning ${pitch.before.inning} · Pitch ${i + 1}/${data.plays.length} · ${pitch.batter}`
+      const action = pitch.call === 'Pickoff' ? 'Pickoff attempt' : `Pitch ${++pitches}/${total}`
+      const title = `Inning ${pitch.before.inning} · ${action} · ${pitch.batter}`
       list.add(new Option(title, i))
     })
   } else data.plays.forEach((p, i) => list.add(new Option('#' + p.index + ' · ' + p.summary, i)))
-  const example = data.plays.findIndex((p) => Number(data.seed) === 1 && p.index === 13)
+  const example = data.plays.findIndex((p) => Number(data.seed) === 1 && p.index === 9)
   if (!inning && example >= 0) list.selectedIndex = example
-  time.min = setupStart
   let play,
+    startTime,
     info,
     t,
     elapsed,
@@ -67,16 +70,18 @@ async function start() {
     if (resume) run(true)
   }
   function seek(at) {
-    t = Math.max(setupStart, Math.min(play.duration, at))
+    t = Math.max(startTime, Math.min(play.duration, at))
     elapsed = t
     run(false)
   }
   function select() {
     play = data.plays[list.value]
     info = review(play)
+    startTime = play.deliveryStart ?? setupStart
+    time.min = startTime
     if (inning) controls(list.selectedIndex)
     time.max = play.duration
-    byId('mph').textContent = Math.round(play.speed * 2.23694) + ' mph'
+    byId('mph').textContent = play.speed == null ? 'Pickoff' : Math.round(play.speed * 2.23694) + ' mph'
     for (const option of view.options) {
       if (option.value === 'fielder') option.disabled = !info.events.length
       if (option.value === 'receiver') option.disabled = info.events.length < 2
@@ -92,7 +97,7 @@ async function start() {
         return button
       }),
     )
-    seek(setupStart)
+    seek(startTime)
   }
   function advance(now) {
     const dt = Math.max(0, now - last)
@@ -127,7 +132,7 @@ async function start() {
     clock.textContent = t.toFixed(3) + ' s'
     time.style.setProperty(
       '--progress',
-      (100 * (t - setupStart)) / (play.duration - setupStart) + '%',
+      (100 * (t - startTime)) / (play.duration - startTime) + '%',
     )
     byId('phase').textContent = t < 0 ? 'Animated setup' : 'Rust replay'
     if (inning) board(list.selectedIndex, t >= Math.min(info.ballEnd, play.duration))
@@ -139,7 +144,7 @@ async function start() {
   toggle.onclick = () => {
     if (atEnd()) {
       if (inning) jump(0)
-      else seek(setupStart)
+      else seek(startTime)
     }
     run(!running)
   }

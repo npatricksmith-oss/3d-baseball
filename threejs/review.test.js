@@ -8,13 +8,16 @@ import { playerPose } from './defense.js'
 import { inning } from './inning-fixture.js'
 import { fieldingAt } from './tags.js'
 import { review } from './review.js'
+import { recordedPlay, relayPlay, scoringDouble } from './replay-fixtures.js'
 import { setupStart, swingBat, swingPose } from './swing.js'
+import { runningPlays } from './running-fixtures.js'
 import { fitToBase } from './motion.js'
 
 const { plays, park } = JSON.parse(readFileSync('public/replay.json'))
+const withRelay = [...plays, relayPlay()]
 
 test('seeking in either direction returns to the same shot and receiver', () => {
-  for (const play of plays) {
+  for (const play of withRelay) {
     const { cues, timing, events } = review(play)
     const evaluate = (t) => {
       const shot = shotAt('broadcast', t, timing, events)
@@ -42,7 +45,7 @@ test('seeking in either direction returns to the same shot and receiver', () => 
 test('close views keep the barrel, pitch release and catches in frame', () => {
   const camera = new PerspectiveCamera(39, 16 / 9, 0.1, 500)
   camera.up.set(0, 0, 1)
-  for (const play of plays) {
+  for (const play of withRelay) {
     const { timing, events } = review(play)
     const hitter = play.actors.find((a) => a.id === play.batter)
     const pitcher = play.actors.find((a) => a.fielding && (a.id & 127) === 1)
@@ -76,7 +79,7 @@ test('close views keep the barrel, pitch release and catches in frame', () => {
 })
 
 test('a stop or relay does not flip a player through a half-turn', () => {
-  for (const play of plays) {
+  for (const play of withRelay) {
     const { timing, events } = review(play)
     for (const actor of play.actors) {
       if (actor.id === play.batter) continue
@@ -173,8 +176,8 @@ for (const [seed, number] of [[1, 1], [1, 3], [6, 1], [18, 1], [22, 1], [23, 1]]
   })
 }
 
-test('seed 23 inning 2 play 54 follows the receiver away from second in Game view', () => {
-  const play = inning(23, 2).find((p) => p.index === 54)
+test('seed 4 play 22 follows the receiver away from second in Game view', () => {
+  const play = recordedPlay(4, 22)
   const { timing, events } = review(play)
   const receiver = events.at(-1)
   assert.equal(receiver.base, 2)
@@ -186,7 +189,7 @@ test('seed 23 inning 2 play 54 follows the receiver away from second in Game vie
 })
 
 test('23 / 254 Lead runner keeps both feet and second in view on the corrected double', () => {
-  const play = inning(23, 9).find((p) => p.index === 254)
+  const play = runningPlays(23).find((p) => p.index === 254)
   const actor = play.actors.find((a) => a.id === play.batter)
   const { timing, events } = review(play)
   const aspect = 16 / 9
@@ -217,12 +220,11 @@ test('23 / 254 Lead runner keeps both feet and second in view on the corrected d
 test('the runner lens stays on the same player through turns and falls back to the batter', () => {
   const camera = new PerspectiveCamera(34, 1, 0.1, 500)
   camera.up.set(0, 0, 1)
-  for (const [index, id] of [
-    [7, 1],
-    [38, 5],
-    [13, 257],
+  for (const [play, id] of [
+    [plays.find((p) => p.index === 7), 1],
+    [scoringDouble(), 259],
+    [plays.find((p) => p.index === 33), 5],
   ]) {
-    const play = plays.find((p) => p.index === index)
     const runner = play.actors.find((a) => a.id === id)
     for (const aspect of [16 / 9, 4 / 3, 390 / 662]) {
       for (let t = -1.5; t <= play.duration; t += 1 / 30) {

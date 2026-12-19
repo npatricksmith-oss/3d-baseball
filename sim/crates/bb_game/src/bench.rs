@@ -167,6 +167,8 @@ pub fn seed_extras(
             },
             run_speed: bb_agents::running::LEAGUE_TOP_SPEED_MPS,
             run_tau: bb_agents::running::LEAGUE_TAU_S,
+            delivery_s: crate::running::STRETCH_S,
+            jump_read_s: 0.15,
             stamina: 0.0,
             load: Default::default(),
             who: who.clone(),
@@ -272,6 +274,8 @@ pub(crate) fn seed_nine(
             fielder: fattrs[i],
             run_speed: bb_agents::running::LEAGUE_TOP_SPEED_MPS,
             run_tau: bb_agents::running::LEAGUE_TAU_S,
+            delivery_s: crate::running::STRETCH_S,
+            jump_read_s: 0.15,
             stamina: if i == 0 { STAMINA_STARTER } else { 0.0 },
             load: Default::default(),
             who: who.clone(),
@@ -450,12 +454,26 @@ impl Game {
         let w = staff.work.last_mut().expect("a pitcher");
         w.pitches += 1;
         w.effort += e;
+        self.credit_events(fside, events);
+    }
+
+    pub(crate) fn credit_events(&mut self, fside: usize, events: &[Event]) {
+        let staff = &mut self.staffs[fside];
+        let w = staff.work.last_mut().expect("a pitcher");
         for ev in events {
             match ev {
+                // Count in order. On a throw out of play the award resets
+                // the count immediately, even with the same batter up.
+                Event::Pickoff { .. } => self.disengagements += 1,
+                Event::RunnerAdvanced { .. } => self.disengagements = 0,
                 Event::RunnerOut { .. } => w.outs += 1,
                 Event::RunScored { .. } => w.runs += 1,
-                Event::PlateAppearanceEnded { .. } => w.batters += 1,
+                Event::PlateAppearanceEnded { .. } => {
+                    self.disengagements = 0;
+                    w.batters += 1;
+                }
                 Event::HalfInningEnded { .. } => {
+                    self.disengagements = 0;
                     staff.arm.effort = (staff.arm.effort - R_INNING * staff.arm.stamina).max(0.0)
                 }
                 _ => {}

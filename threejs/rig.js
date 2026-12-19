@@ -119,6 +119,7 @@ function armModel(rig, style, kit, side, hitter) {
       [0.146, 0.089, 0.087],
     ])
   })
+  upper.name = side === 1 ? 'sleeve_r' : 'sleeve_l'
   const fore =
     hitter || sleeve
       ? part(rig, ({ loft }) => {

@@ -230,35 +230,10 @@ pub enum OnThePitch {
     Go,
 }
 
-/// Share of 3-2 pitches on which a manager sends the runner on first, with first base alone
-/// taken, by outs (0, 1) [S]: Retrosheet 2024 pitch strings (`>`, a runner going on the pitch;
-/// `analysis/retrosheet/going_on_the_pitch.py`): 25% of 1,555 pitches with none out, 28% of
-/// 1,951 with one. A manager's choice, drawn per pitch at the measured rate: it is an input of
-/// the play (who goes), not a result the race is fitted to (agent-models §6.1).
-pub const FULL_COUNT_SEND: [f64; 2] = [0.25, 0.28];
-
-/// Whether a runner goes with the pitch (agent-models §6.1, "Going on the pitch"), from what
-/// everyone knows before it: the outs, the count, whether he is forced (every base behind
-/// him is taken) and whether he is alone on first. With two out and a full count a forced
-/// runner loses nothing by going: strike three ends the inning, ball four sends him on anyway,
-/// a foul sends him back, and a ball in play forces him on. Retrosheet 2024 (`>` in the pitch
-/// strings, `analysis/retrosheet/going_on_the_pitch.py`): with two out at 3-2 the runner on
-/// first goes on 94% of pitches with first base alone taken, 84% with first and second, 80%
-/// loaded; at any other count 0–5%. With fewer than two out the manager sends the runner
-/// alone on first on [`FULL_COUNT_SEND`] of 3-2 pitches (`u`: his uniform draw for this
-/// pitch); strike three then leaves him stealing against the catcher's throw. Not sent from
-/// other bases with fewer than two out (first and third 11–23% in 2024, the catcher's choice
-/// there not built).
-pub fn on_the_pitch(outs: u8, balls: u8, strikes: u8, forced: bool, first_alone: bool, u: f64) -> OnThePitch {
-    if balls >= 3 && strikes >= 2 {
-        if forced && outs >= 2 {
-            return OnThePitch::Go;
-        }
-        if first_alone && outs < 2 && u < FULL_COUNT_SEND[outs as usize] {
-            return OnThePitch::Go;
-        }
-    }
-    OnThePitch::Shuffle
+/// With two outs, a runner forced by a walk loses nothing by going
+/// on a full count. Other sends need a favorable race.
+pub fn on_the_pitch(outs: u8, balls: u8, strikes: u8, forced: bool) -> OnThePitch {
+    if forced && outs == 2 && balls == 3 && strikes == 2 { OnThePitch::Go } else { OnThePitch::Shuffle }
 }
 
 /// What a runner on first believes of a steal of second, before the pitch (agent-models §6.1,
@@ -315,11 +290,27 @@ pub struct StealParams {
     /// about 2.5 ft, which 0.09 s gives (with the delivery spread and the pitches' own
     /// flight times; note `docs/calibration/2026-12-13-runner-jump.md`).
     pub jump_sigma_s: f64,
+    /// How much of his read time he can save by anticipating the lift [E].
+    pub anticipation_s: f64,
+    /// Caution saved for a known route and per spread of aggression [E].
+    pub fixed_route_z: f64,
+    pub aggression_z: f64,
+    /// Extra time in hand he wants on a neutral or hitter's count [E].
+    pub neutral_s: f64,
+    pub protect_hitter_s: f64,
+    /// Credit for a forced walk or avoiding the double play on 3–2 [E].
+    pub full_count_credit_s: f64,
 }
 
 impl Default for StealParams {
     fn default() -> Self {
-        Self { pitch_flight_s: 0.43, exchange_s: 0.64, throw_flight_s: 1.27, arm_mph: 79.7, arm_misread_mph: 2.5, tag_s: 0.42, slide_s: 0.10, on_bag_m: 0.3, delivery_sigma_s: 0.025, jump_sigma_s: 0.09 }
+        Self {
+            pitch_flight_s: 0.43, exchange_s: 0.64, throw_flight_s: 1.27,
+            arm_mph: 79.7, arm_misread_mph: 2.5, tag_s: 0.42, slide_s: 0.10, on_bag_m: 0.3,
+            delivery_sigma_s: 0.025, jump_sigma_s: 0.09, anticipation_s: 0.11,
+            fixed_route_z: 0.47, aggression_z: 0.15,
+            neutral_s: 0.10, protect_hitter_s: 0.16, full_count_credit_s: 0.075,
+        }
     }
 }
 
@@ -327,6 +318,38 @@ impl Default for StealParams {
 const BASE_PATH_M: f64 = 27.432;
 
 impl StealParams {
+    pub fn caution(&self, advance: AdvanceParams, aggression: f64) -> AdvanceParams {
+        AdvanceParams {
+            caution_z: advance.caution_z - self.fixed_route_z - self.aggression_z * aggression,
+            ..advance
+        }
+    }
+
+    pub fn count_cost_s(&self, count: bb_observe::Count, first_alone: bool) -> f64 {
+        match (count.balls, count.strikes) {
+            (3, 2) if first_alone => -self.full_count_credit_s,
+            (2.., 0) => self.protect_hitter_s,
+            (balls, strikes) if strikes > balls => 0.0,
+            _ => self.neutral_s,
+        }
+    }
+
+    /// Time between commitment and the runner's intended first step.
+    pub fn read_delay_s(&self, jump_read_s: f64) -> f64 {
+        (jump_read_s - self.anticipation_s).max(0.0)
+    }
+
+    /// Estimate the tag window from the first step. Third is a side of
+    /// the diamond, second a diagonal. Neither throw has happened yet.
+    pub fn window_s(&self, battery: bb_observe::BatteryRead, from: u8, jump_read_s: f64) -> f64 {
+        let read = Self {
+            exchange_s: battery.exchange_s,
+            throw_flight_s: self.throw_flight_s * if from == 2 { core::f64::consts::FRAC_1_SQRT_2 } else { 1.0 },
+            ..*self
+        };
+        read.ball_s(self.read_delay_s(jump_read_s) - battery.delivery_s, battery.arm_mph - self.arm_mph)
+    }
+
     /// His time from his first step to his foot on second, s: from his primary lead `lead_m`
     /// off first, his ordinary start (`ShuffleParams::go_at`, top speed `v_max`, time constant
     /// `tau`), and his slide. He knows his own legs.
@@ -392,7 +415,7 @@ pub struct LeadSituation {
     /// His own top speed, m/s (he knows it).
     pub speed_mps: f64,
     /// What he believes of this pitcher's pickoff move, in spreads of the league's moves
-    /// (0: average). No pitcher has his own value yet.
+    /// (0: average), updated after a throw over.
     pub pickoff_belief: f64,
 }
 
@@ -419,6 +442,11 @@ pub const CLOSE_LEAD_SHORT_M: f64 = 1.0;
 /// with fewer than two out, for a slow runner and for a pickoff move he respects. A rule, no
 /// draw.
 pub fn choose_lead(s: &LeadSituation) -> LeadSize {
+    lead_with_intent(s, 0.0)
+}
+
+/// A positive grade in standard deviations means more willing to risk a throw.
+pub fn lead_with_intent(s: &LeadSituation, aggression: f64) -> LeadSize {
     let mut steps = 0i32;
     if s.outs >= 2 {
         steps += 1;
@@ -433,8 +461,13 @@ pub fn choose_lead(s: &LeadSituation) -> LeadSize {
     if s.speed_mps < LEAGUE_TOP_SPEED_MPS - SLOW_RUNNER_MPS {
         steps -= 1;
     }
-    if s.pickoff_belief > STRONG_HOLD {
+    if aggression > 0.8 || s.speed_mps > LEAGUE_TOP_SPEED_MPS + SLOW_RUNNER_MPS {
+        steps += 1;
+    } else if aggression < -1.2 {
         steps -= 1;
+    }
+    if s.pickoff_belief > STRONG_HOLD {
+        steps -= s.pickoff_belief.floor() as i32;
     }
     match steps {
         i32::MIN..=-1 => LeadSize::Close,
@@ -519,6 +552,14 @@ impl ShuffleParams {
     /// the pitcher's first move), then his ordinary start from rest toward the next base,
     /// v = v_max(1 − e^(−u/τ)) (§6.4; the live play's legs).
     pub fn go_at(&self, t: f64, v_max: f64, tau: f64) -> (f64, f64) {
+        // A delayed break continues from the secondary lead at shuffle speed.
+        if self.steal_go_s >= 0.0 {
+            if t <= self.steal_go_s { return self.at(t); }
+            let (s, v) = self.at(self.steal_go_s);
+            let u = t - self.steal_go_s;
+            let gain = (v_max - v) * (1.0 - bb_math::m::exp(-u / tau));
+            return (s + v_max * u - gain * tau, v + gain);
+        }
         let u = t - self.steal_go_s;
         if u <= 0.0 {
             return (0.0, 0.0);
@@ -531,7 +572,7 @@ impl ShuffleParams {
     pub fn first_step(&self, on: OnThePitch) -> f64 {
         match on {
             OnThePitch::Shuffle => self.t_go(),
-            OnThePitch::Go => self.steal_go_s,
+            OnThePitch::Go => if self.steal_go_s >= 0.0 { self.t_go() } else { self.steal_go_s },
         }
     }
 
@@ -683,20 +724,11 @@ mod lead_tests {
     // pitches; at other counts, with fewer out, or unforced, at most a few percent.
     #[test]
     fn a_forced_runner_goes_on_a_full_count_with_two_out() {
-        for u in [0.01, 0.99] {
-            assert_eq!(on_the_pitch(2, 3, 2, true, true, u), OnThePitch::Go);
-            assert_eq!(on_the_pitch(2, 3, 2, false, false, u), OnThePitch::Shuffle);
-            assert_eq!(on_the_pitch(2, 2, 2, true, true, u), OnThePitch::Shuffle);
-            assert_eq!(on_the_pitch(2, 3, 1, true, true, u), OnThePitch::Shuffle);
-        }
-        // With fewer out the manager sends the runner alone on first on about a quarter of
-        // full-count pitches, and nobody else.
-        assert_eq!(on_the_pitch(1, 3, 2, true, true, 0.2), OnThePitch::Go);
-        assert_eq!(on_the_pitch(1, 3, 2, true, true, 0.3), OnThePitch::Shuffle);
-        assert_eq!(on_the_pitch(0, 3, 2, true, true, 0.24), OnThePitch::Go);
-        assert_eq!(on_the_pitch(0, 3, 2, true, true, 0.26), OnThePitch::Shuffle);
-        assert_eq!(on_the_pitch(1, 3, 2, true, false, 0.01), OnThePitch::Shuffle);
-        assert_eq!(on_the_pitch(1, 2, 2, true, true, 0.01), OnThePitch::Shuffle);
+        assert_eq!(on_the_pitch(2, 3, 2, true), OnThePitch::Go);
+        assert_eq!(on_the_pitch(2, 3, 2, false), OnThePitch::Shuffle);
+        assert_eq!(on_the_pitch(2, 2, 2, true), OnThePitch::Shuffle);
+        assert_eq!(on_the_pitch(2, 3, 1, true), OnThePitch::Shuffle);
+        assert_eq!(on_the_pitch(1, 3, 2, true), OnThePitch::Shuffle);
     }
 
     // Going, he is where Statcast's base stealers are: at the release about 64.5 ft from
@@ -712,9 +744,19 @@ mod lead_tests {
         assert!((from_second(0.43) - 54.67).abs() < 1.0, "{:.2} ft at the plate", from_second(0.43));
     }
 
-    // Going, he starts with the pitcher's first move and runs as his legs do from rest: by
-    // contact on a typical pitch he is well past where the shuffle would have him, and moving at
-    // a run.
+    #[test]
+    fn reading_the_lift_costs_time_in_the_decision_even_before_execution() {
+        let sp = StealParams::default();
+        let battery = bb_observe::BatteryRead { delivery_s: 1.1, exchange_s: sp.exchange_s, arm_mph: sp.arm_mph };
+        assert_eq!(sp.read_delay_s(0.08), 0.0);
+        let window = |read| sp.window_s(battery, 1, read);
+        assert!((window(0.15) - window(0.25) - 0.10).abs() < 1e-9);
+        let adv = sp.caution(AdvanceParams::default(), 0.0);
+        let values = steal_values(1, 0);
+        let goes = |read| adv.goes(window(read) - sp.run_s(3.7, 8.5, LEAGUE_TAU_S), &values);
+        assert!(goes(0.12) && !goes(0.25));
+    }
+
     #[test]
     fn a_steal_is_judged_against_the_run_tables_break_even() {
         // Break-even for a steal of second with first alone: about 72% at none out.
@@ -755,6 +797,8 @@ mod lead_tests {
         let s = situation();
         assert_eq!(choose_lead(&s), LeadSize::Normal);
         assert_eq!(choose_lead(&LeadSituation { outs: 2, ..s }), LeadSize::Big);
+        assert_eq!(lead_with_intent(&s, 1.0), LeadSize::Big);
+        assert_eq!(lead_with_intent(&s, -1.5), LeadSize::Close);
         assert_eq!(choose_lead(&LeadSituation { held: false, ..s }), LeadSize::Big);
         // Nobody holds a runner on second or third: the normal lead already says so.
         assert_eq!(choose_lead(&LeadSituation { base: 2, held: false, ..s }), LeadSize::Normal);

@@ -182,7 +182,7 @@ export function gait(
   actor,
   t,
   first,
-  { mirror = 1, base, pitch, leadUntil, cover, stature = 1, opening = 0, rightFirst = opening > 0 } = {},
+  { mirror = 1, base, pitch, duration, leadUntil, cover, stature = 1, opening = 0, rightFirst = opening > 0 } = {},
 ) {
   const track = approachTrack(actor, base, pitch)
   const center = (at) => {
@@ -411,6 +411,11 @@ export function gait(
         .addScaledVector(ahead, j > k ? -0.07 : 0.15)
         .addScaledVector(next, j > k ? -0.15 : 0.07)
       offset = Math.max(offset, (0.2 - heelToToe.length()) * 0.6)
+      // A short crossover can put the next print on the wrong side
+      // of the supporting ankle. Split the correction between the feet.
+      const close = 1 - ease(ankles, 0.23, 0.32)
+      const parallel = 1 - ease(Math.abs(print.toe - other.toe), 0.1, 0.45)
+      offset = Math.max(offset, 0.5 * (0.18 - gap.dot(out)) * close * parallel)
       const toes = gap.addScaledVector(ahead, 0.13).addScaledVector(next, -0.13)
       const distance = Math.min(ankles, toes.length())
       // On a pivot the two outward directions diverge. Leave extra
@@ -518,7 +523,8 @@ export function gait(
     // A high running hip can otherwise pull the shin beyond full length.
     const span = ankle.clone().sub(root).dot(forward(heading))
     ankle.z +=
-      0.052 * ease(Math.abs(span), 0.26, 0.506) * ease(lift, 0, actor.fielding ? 0.34 : 0.162)
+      (actor.fielding ? 0.052 : 0.05 + 0.002 * ease(lift, 0.18, 0.3)) *
+      ease(Math.abs(span), 0.26, 0.506) * ease(lift, 0, actor.fielding ? 0.34 : 0.162)
     // At a walk the foot travels between fixed prints. Fade the arc
     // with the length of that step, even when the track ends abruptly.
     // Moving a planted foot toward the slowing hip makes it slide.
@@ -574,8 +580,19 @@ export function gait(
       const edge = to.edge * (1 - ease(Math.abs(to.toe - from.toe), 1.25, Math.PI / 2))
       const passing = ease(lift, 0, 0.56) * ease(step, 0, 0.35) * (1 - edge * ease(u, 0.55, 0.86))
       ankle.addScaledVector(wide, side * room * passing)
-      // Carry the swinging toes over a planted cleat on the restart.
       const support = spacedPrint(i + 1, -side)
+      // When the shuffle turns into a run the trailing heel can cross
+      // the planted toe. Bow the swing away without moving either print.
+      if (from.lead || to.lead) {
+        const gap = ankle.clone().sub(support.ankle).setZ(0)
+        const room = Math.max(0, 0.34 - gap.length())
+        ankle.addScaledVector(gap.normalize(), room * ease(lift, 0, 0.45))
+      }
+      // On a hard reversal both shoes can be airborne at once. Leave
+      // extra room on the outside while the player pivots.
+      const pivot = ease(Math.abs(to.toe - from.toe), 1.8, 2.9)
+      ankle.addScaledVector(wide, side * 0.075 * pivot * passing)
+      // Carry the swinging toes over a planted cleat on the restart.
       if (support.restart) {
         const close = 1 - ease(ankle.distanceTo(support.ankle), 0.28, 0.43)
         ankle.z += 0.06 * support.restart * close * ease(lift, 0, 0.75)
@@ -586,7 +603,10 @@ export function gait(
       // A stopped runner has no swing. A truncated track can end with
       // the toe reaching the bag before the next scheduled landing.
       const nearBag = print.clearance * ease(step, 0, 0.16)
-      if (nearBag && (u < 0.5 || next <= track.at(-1)[0])) {
+      // A recovery step after the track ends still needs to clear
+      // the wall before the foot settles on the dirt beside the bag.
+      const settling = next <= duration && bagDistance(to.ankle, base) > 0.23 + 0.13
+      if (nearBag && (u < 0.5 || next <= track.at(-1)[0] || settling)) {
         const end = Math.min(u, 1 - u)
         // A print outside the wall can swing back over it. Release
         // the horizontal hold there but keep the full vertical lift.
@@ -596,7 +616,11 @@ export function gait(
         ankle.y = lerp(ankle.y, target.y, stay)
         toe = lerp(toe, print.toe, stay)
         tilt = lerp(tilt, shift, stay)
-        const clearance = nearBag * ease(end, 0, 0.105) * (1 - ease(end, 0.23, 0.5))
+        // Turning back onto the bag can swing the toe across the wall
+        // before mid-step, even with the starting heel outside it.
+        const returning = to.wall * ease(Math.abs(to.toe - from.toe), 1.25, Math.PI / 2)
+        const rise = u < 0.5 ? lerp(nearBag, 1, 0.25 * nearBag * returning) : nearBag
+        const clearance = rise * ease(end, 0, 0.105) * (1 - ease(end, 0.23, 0.5))
         ankle.z = Math.max(ankle.z, soleHeight(tilt) + 0.095 * clearance)
       }
       // At mid-swing a folded ankle can be high while the toe still

@@ -1,5 +1,7 @@
 import { ballAt, poseAt } from './tracks.js'
-import { across, angle, ease, lerp, point, turn } from './motion.js'
+import { Vector3 as V } from 'three'
+import { legTarget } from './legs.js'
+import { across, angle, ease, joint, lerp, point, turn } from './motion.js'
 
 // The replay switches straight from the intercept to a low carry at
 // the fielder’s feet, sometimes two metres back. Keep the glove in front
@@ -32,12 +34,21 @@ export function divingStop(event, t, root, heading, side, stature, ball) {
     -lerp(extension, 0.27, plant),
     0,
   )
-  const tilt = lerp(1.3 - 0.227 * short - 0.45 * launch, 0.68 + 0.341 * long, plant)
+  let tilt = lerp(1.3 - 0.227 * short - 0.45 * launch, 0.68 + 0.341 * long, plant)
   neck.z = lerp(
     0.407 + 0.136 * short - 0.063 * settle + 0.234 * launch,
     0.295 + 0.518 * stature * Math.cos(tilt),
     plant,
   )
+  // For a high diving catch raise the chest about the hips so the
+  // pocket stays inside arm reach as he lands. Keep the spine length.
+  if (event.terminal) {
+    const spine = 0.518 * stature
+    const hipHeight = neck.z - spine * Math.cos(tilt)
+    const lift = Math.max(0, web.z - neck.z - 0.36 * stature)
+    neck.z = Math.min(neck.z + lift, hipHeight + spine)
+    tilt = Math.acos(Math.min(1, (neck.z - hipHeight) / spine))
+  }
   const pelvis = point(
     neck,
     heading,
@@ -109,4 +120,62 @@ export function diveStep(event, t, glove, side, hip, pelvis, heading, style) {
     side * 0.333 * lift
   const heel = (extended ? 1.413 : -0.092) * (1 - stand)
   return { ankle: landing, weight, toe, heel }
+}
+
+// A pickoff records the path of the reaching hand separately from the
+// running track. Lay the body out behind it, then push back up over the bag.
+export function diveBack(pose, play, t, style) {
+  const dive = play.dive
+  const { leave, end, up, touch } = dive
+  if (t <= leave || t > up) return
+  const from = new V(...dive.from)
+  const to = new V(...dive.to)
+  const heading = angle(to.clone().sub(from))
+  const glide = t < end ? (t - leave) / (end - leave) : 1
+  const tag = play.catches[0]?.tags[0]?.at
+  const rise = ease(t, Math.max(end + 0.32, tag ?? end), up)
+  const weight = ease(glide, 0, 1) * (1 - rise)
+  const hand = from.lerp(to, glide)
+  // The open fingers extend 47 mm below the hand target. Descend at
+  // 1.5 m/s onto the 9 cm bag, stopping short if the tag ends the glide.
+  const descent = Math.min(0.4, 1.5 * (touch - Math.min(t, end)))
+  hand.z = 0.137 + descent
+  const span = style.stature
+  const neck = point(hand, heading, -0.16, -0.55 * span, 0).setZ(0.33 * span)
+  const pelvis = point(neck, heading, 0, -0.5 * span, -0.14 * span)
+  const spine = pose.neck.clone().sub(pose.pelvis)
+  spine.lerp(neck.clone().sub(pelvis), weight).setLength(0.52 * span)
+  pose.pelvis.lerp(pelvis, weight)
+  pose.neck.copy(pose.pelvis).add(spine)
+  for (const key of ['hips', 'chest', 'head']) pose[key] = turn(pose[key], heading, weight)
+  pose.look = lerp(pose.look, -0.42, weight)
+
+  for (const [i, side] of [-1, 1].entries()) {
+    const arm = pose.arms[i]
+    const target = i ? hand : point(neck, heading, -0.36, 0.22, 0).setZ(0.055)
+    arm.shoulder.lerp(point(neck, heading, side * 0.203 * style.build, 0, 0), weight)
+    arm.hand.lerp(target, weight)
+    const pole = point(new V(), heading, side, -0.38, -0.24)
+    arm.elbow.lerp(joint(arm.shoulder, arm.hand, pole, 0.343 * span), weight)
+    arm.open = lerp(arm.open, 0.94, weight)
+    arm.roll = (i ? 0.25 : 0.45) * weight
+    arm.hinge = (i ? 0.4 : 0.8) * weight
+
+    const leg = pose.legs[i]
+    const hip = leg.hip.lerp(point(pelvis, heading, side * 0.11 * style.build, 0, 0), weight)
+    const trail = point(pelvis, heading, side * 0.23, -0.86 * span, 0).setZ(0.21)
+    const ankle = leg.print.clone().lerp(trail, weight)
+    // Kick the heels up as the knees come down. Swing the lead foot
+    // outside the hip to get back onto the bag after a completed glide.
+    if (!i && touch === end)
+      ankle.lerp(point(to, heading, -0.16, -0.025, 0.092), ease(rise, 0.45, 1))
+    const lift = Math.sin(Math.PI * weight)
+    ankle.z += 0.26 * lift
+    if (rise) ankle.addScaledVector(across(heading), side * 0.22 * lift)
+    const toe = turn(leg.toe, heading + side * 0.08, weight)
+    pose.legs[i] = legTarget(
+      hip, ankle, toe, lerp(leg.heel, 1.41, weight), pose.hips, leg.length, leg.opening,
+    )
+    pose.legs[i].runner = true
+  }
 }

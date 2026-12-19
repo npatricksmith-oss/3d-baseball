@@ -5,8 +5,8 @@ function caption(play) {
   const { hitBatter, call } = play.pitch
   if ((!hitBatter && call !== 'HitByPitch') || play.catches?.[0]?.throwAt == null)
     return play.summary
-  // Older exports appended the steal to the pitch caption.
-  const pitch = play.summary.replace(/ · (Stolen base|Caught stealing)$/, '')
+  // Older exports appended the steal. New timelines name the base as well.
+  const pitch = play.summary.split(/ · (?:Stolen base|Caught stealing)|, (?:stole|caught stealing) /)[0]
   return pitch + ' · Dead ball · Recorded runner result conflicts with call'
 }
 

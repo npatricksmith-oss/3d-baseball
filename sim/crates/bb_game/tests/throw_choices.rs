@@ -209,7 +209,9 @@ fn seed_13_play_140_takes_a_sure_lead_force_instead_of_automatic_first() {
     // third: the runner from third now reaches home 0.21 s later, and the force at home, the
     // go-ahead run, is the best lead force (his read p 0.98, 0.248 s in hand). With the old
     // leads it was second, 0.58 s in hand, and home was a coin flip.)
-    let (_, choices, _) = replay(include_str!("fixtures/a4/13-140.json"));
+    // With 1B now holding even when loaded the original chopper skips by him.
+    // Turn it 4° toward first to give him the same choice of forces.
+    let (_, choices, _) = replay(&turned(include_str!("fixtures/a4/13-140.json"), 4.0, None));
     let first = &choices[0];
     assert!(!(first.action == "carry" && first.base == 1), "{first:#?}");
     let chosen = &first.options[first.selected_option.unwrap()];
@@ -1178,9 +1180,12 @@ fn the_relay_man_keeps_the_job_through_the_outfielders_pickup() {
     // typical spin's refit, 2026-12-10, at every turn from −6° to 6° either an infielder takes
     // the liner or the third baseman is already the relay man at the pickup, so it no longer
     // has the premise and is left out; the other two plays keep it.)
-    for (label, text) in [("seed 23 play 94", include_str!("fixtures/a4/23-94.json")), ("seed 115 play 32", include_str!("fixtures/a4/115-32.json"))] {
-        relay_keeps_the_job(label, text);
-    }
+    relay_keeps_the_job("seed 23 play 94", include_str!("fixtures/a4/23-94.json"));
+    // At holding depth on 115/32, 1B himself takes the relay. Keep the
+    // scoring threat on second and free first to restore the middle relay.
+    let mut v: Value = serde_json::from_str(include_str!("fixtures/a4/115-32.json")).unwrap();
+    v["bases"][0] = Value::Null;
+    relay_keeps_the_job("seed 115 play 32", &v.to_string());
 }
 
 /// The relay man home at the outfielder's pickup keeps the job until the throw, and nobody
