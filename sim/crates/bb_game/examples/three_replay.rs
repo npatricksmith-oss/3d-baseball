@@ -1,6 +1,7 @@
 //! Export a short reel from the same BBTL timelines consumed by the native client.
 use bb_game::{
     game::{Game, PitchStep},
+    park,
     roster::Rosters,
     timeline,
 };
@@ -153,7 +154,16 @@ fn main() -> Result<(), Box<dyn Error>> {
     // existing npm export command independent of the launcher's workspace.
     let stdout = args.next_if(|arg| arg == "--stdout").is_some();
     let seed = args.next().unwrap_or_else(|| "1".into()).parse::<u64>()?;
-    let mut game = Game::new(seed, true);
+    let index = if args.next_if(|a| a == "--park").is_some() {
+        let id = args.next().ok_or("missing park number")?.parse::<u16>()?;
+        if id >= park::COUNT {
+            return Err("expected a club park from 0 to 29".into());
+        }
+        id
+    } else {
+        park::REFERENCE
+    };
+    let mut game = Game::with_park(seed, true, &Default::default(), Default::default(), index);
     let plays = match args.next().as_deref() {
         None => reel(&mut game)?,
         Some("--whole-game") if args.next().is_none() => whole_game(&mut game)?,
@@ -165,21 +175,13 @@ fn main() -> Result<(), Box<dyn Error>> {
             }
             inning::export(&mut game, n, &half)?
         }
-        _ => return Err("expected SEED [--inning N [top|bottom|both] | --whole-game]".into()),
+        _ => {
+            return Err(
+                "expected SEED [--park ID] [--inning N [top|bottom|both] | --whole-game]".into(),
+            );
+        }
     };
-    let field = game.field();
-    let fence: Vec<_> = (-48..=48)
-        .map(|i| {
-            let angle = FRAC_PI_4 * i as f64 / 48.;
-            let r = field.fence_at(angle);
-            [r * angle.sin(), r * angle.cos()]
-        })
-        .collect();
-    let park = json!({
-        "fence": fence, "height": field.wall_height, "dirt": field.dirt_radius,
-        "base": BASE_LINE_M, "rubber": PLATE_CENTER_M, "mound": MOUND_CENTER_M,
-        "moundRadius": MOUND_R_M, "homeRadius": HOME_CIRCLE_R_M, "cut": BASE_CUT_R_M
-    });
+    let park = park_data(&game);
     let replay =
         serde_json::to_vec(&json!({"seed": seed.to_string(), "park": park, "plays": plays}))?;
     if stdout {
@@ -189,6 +191,61 @@ fn main() -> Result<(), Box<dyn Error>> {
         fs::write("public/replay.json", replay)?;
     }
     Ok(())
+}
+
+// Sample both curves at the same angles, including centre and the two poles.
+// Four subdivisions of each original panel also keep near-pole chords short.
+fn park_data(game: &Game) -> Value {
+    let site = park::get(game.park_index());
+    let field = game.field();
+    const HALF: i32 = 192;
+    let (fence, heights): (Vec<_>, Vec<_>) = (-HALF..=HALF)
+        .map(|i| {
+            let angle = FRAC_PI_4 * f64::from(i) / f64::from(HALF);
+            let r = field.fence_at(angle);
+            (
+                [r * angle.sin(), r * angle.cos()],
+                field.fence_height_at(angle),
+            )
+        })
+        .unzip();
+    json!({
+        "id": site.index, "name": site.name, "wallColor": site.colors[0],
+        "fence": fence, "heights": heights, "height": field.tallest_fence(), "dirt": field.dirt_radius,
+        "base": BASE_LINE_M, "rubber": PLATE_CENTER_M, "mound": MOUND_CENTER_M,
+        "moundRadius": MOUND_R_M, "homeRadius": HOME_CIRCLE_R_M, "cut": BASE_CUT_R_M
+    })
+}
+
+#[test]
+fn every_exported_wall_follows_the_playing_boundary() {
+    for index in (0..park::COUNT).chain([park::REFERENCE]) {
+        let site = park::get(index);
+        let game = Game::with_park(1, true, &Default::default(), Default::default(), index);
+        let p = park_data(&game);
+        assert_eq!(p["name"], site.name);
+        assert_eq!(p["wallColor"], site.colors[0]);
+        let fence = p["fence"].as_array().unwrap();
+        let heights = p["heights"].as_array().unwrap();
+        assert_eq!(heights.len(), fence.len());
+        assert!(fence.len() >= 3);
+        assert_eq!(p["id"], index);
+        assert_eq!(p["height"], site.field.tallest_fence());
+        // Compare every front edge and its midpoint to the continuous curves.
+        for (points, tops) in fence.windows(2).zip(heights.windows(2)) {
+            for t in [0., 0.5, 1.] {
+                let mix =
+                    |a: &Value, b: &Value| (1. - t) * a.as_f64().unwrap() + t * b.as_f64().unwrap();
+                let x = mix(&points[0][0], &points[1][0]);
+                let y = mix(&points[0][1], &points[1][1]);
+                let angle = x.atan2(y);
+                assert!((site.field.fence_at(angle) - x.hypot(y)).abs() < 0.001);
+                assert!(
+                    (site.field.fence_height_at(angle) - mix(&tops[0], &tops[1])).abs() < 0.0001
+                );
+            }
+        }
+    }
 }
 
 fn reel(game: &mut Game) -> Result<Vec<Value>, Box<dyn Error>> {

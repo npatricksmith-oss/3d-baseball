@@ -9,7 +9,7 @@
 //! Since M6 a side also brings its bench and its bullpen (with each reliever's role from the
 //! club's standing orders), and each pitcher his `Stamina` and the load he carries from earlier
 //! days (agent-models §2.5, league-spec §3.3). The AI manager (`crate::manager`) uses them.
-//! Not yet in a spec: a park other than the reference park, and the rest of the standing
+//! The home park is supplied alongside the spec. Still outside the spec are standing
 //! orders (alignment, tactics).
 
 use crate::game::{Game, GameResult, RunnerSpeeds};
@@ -161,6 +161,14 @@ impl Game {
     }
 
     pub fn from_spec_weather(seed: u64, record: bool, spec: &GameSpec, weather: Conditions) -> Result<Game, SpecError> {
+        Self::from_spec_park(seed, record, spec, weather, crate::park::REFERENCE)
+    }
+
+    pub fn from_spec_park(seed: u64, record: bool, spec: &GameSpec, mut weather: Conditions, index: u16) -> Result<Game, SpecError> {
+        let park = crate::park::get(index);
+        if park.index != crate::park::REFERENCE {
+            weather.elevation_ft = park.elevation_ft;
+        }
         spec.check()?;
         let rosters = spec.rosters();
         let mut mus: Vec<Matchup> = Vec::with_capacity(18);
@@ -193,11 +201,12 @@ impl Game {
             crate::bench::staff(t.fielders.iter().chain(t.dh.iter()).cloned().collect(), &t.bench, &t.bullpen)
         });
         let mut g = Game {
-            field: Field { wet: weather.rain, ..Field::default() },
+            park_index: park.index,
+            field: Field { wet: weather.rain, ..park.field },
             res: GameResult { weather, complete: true, ..Default::default() },
             pending_rules: log.clone(),
             log,
-            writer: bb_schema::log::LogWriter::new(&crate::eventlog::header(seed, spec.game_id, &rosters, weather)),
+            writer: bb_schema::log::LogWriter::new(&crate::eventlog::header_with_park(seed, spec.game_id, &rosters, weather, &park)),
             rosters,
             sc,
             bs,

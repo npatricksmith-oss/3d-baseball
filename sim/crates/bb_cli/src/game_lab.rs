@@ -11,7 +11,7 @@ pub struct GameArgs {
     #[arg(long)]
     weather_seed: Option<u64>,
     /// League park number, starting with Boston at 0 (Denver is 27).
-    #[arg(long, requires = "weather_seed", value_parser = clap::value_parser!(u16).range(0..30))]
+    #[arg(long, value_parser = clap::value_parser!(u16).range(0..30))]
     park: Option<u16>,
     /// Day of the season, starting at 1.
     #[arg(long, requires = "weather_seed", value_parser = clap::value_parser!(u16).range(1..=365))]
@@ -69,10 +69,12 @@ fn batting_lines(r: &GameResult) {
 
 pub fn game(a: GameArgs) {
     let t0 = std::time::Instant::now();
+    let index = a.park.unwrap_or(bb_game::park::REFERENCE);
+    // Keep the prior weather-only command on the reference field, with Boston weather.
     let weather = a.weather_seed.map(|seed| bb_game::weather::Conditions::seeded(
         seed, a.park.unwrap_or(0), a.day.unwrap_or(90),
     )).unwrap_or_default();
-    let mut game = bb_game::game::Game::with_weather(a.seed, a.rrd.is_some() || a.pbp, &Default::default(), weather);
+    let mut game = bb_game::game::Game::with_park(a.seed, a.rrd.is_some() || a.pbp, &Default::default(), weather, index);
     while game.step_pitch().is_some() {}
     let r = game.finish();
     if a.pbp {
@@ -82,7 +84,7 @@ pub fn game(a: GameArgs) {
     }
     #[cfg(feature = "rerun")]
     if let Some(p) = &a.rrd {
-        crate::rr::log_game(p, &r);
+        crate::rr::log_game(p, &r, &bb_game::park::get(index).field);
         println!("wrote {}", p.display());
     }
     linescore(&r);
