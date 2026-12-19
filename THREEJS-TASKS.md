@@ -155,6 +155,7 @@ See [how to watch](threejs/README.md) and [how to launch and save](docs/threejs-
 
 ## Watching and checking the game
 
+- [ ] Rewrite tests that pick a play by seed, play number or player name so they find plays by what happens in them (AGENTS.md rule 9). PR #80 fixed five such tests that broke after PR #74; runner-clearance.test.js still assumes game 2 has exactly one solo home run.
 - [ ] Capture repeatable pictures and short moving clips from the same moments at 720p and 1080p. Compare both hands, the lineup, close plays and wide views. Check joints, lettering and gear across camera cuts. Take before and after shots from the fixed park views, including overhead. *PLAN.md §§3.4 and 16, player-visuals.md §4, park-visuals.md §4, threejs-spec.md How we will check it.*
 - [~] Distant players already use a simpler model. Measure smoothness on the laptop at 1080p, aiming for 60 frames a second. Record the hardware, memory use and time per frame, then check again with crew, crowd and full stands. *threejs-spec.md How we will check it, TASKS.md Crew polish.*
 - [ ] Watch a game at normal speed with the owner. Check the pitch and catch, swing, fielding, slides, dives, officials, dugouts and score panels. Review the proposed colours, names, attendance, motion and camera choices together. *TASKS.md Owner backlog and Owner's items first, PLAN.md §14 M4 and M8.*
