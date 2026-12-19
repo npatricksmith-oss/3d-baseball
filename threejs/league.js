@@ -9,8 +9,45 @@ async function request(action, fields = {}) {
   if (!response.headers.get('content-type')?.includes('application/json'))
     throw new Error('Open a new game in the Three.js launcher to use leagues.')
   const data = await response.json()
-  if (!response.ok) throw new Error(data.error || 'Could not open this league.')
+  if (!response.ok) {
+    const error = new Error(data.error || 'Could not open this league.')
+    error.status = response.status
+    throw error
+  }
   return data
+}
+
+// List is read-only. A writer in another launcher can hold the directory
+// lock for minutes. Retry only that conflict, never replay a write.
+export async function discoverLeagues(wait = (ms) => new Promise((done) => setTimeout(done, ms))) {
+  let delay = 500
+  for (;;) {
+    try {
+      return await request('list')
+    } catch (error) {
+      if (error.status !== 409) return null
+      await wait(delay)
+      delay = Math.min(5000, delay * 2)
+    }
+  }
+}
+
+export function clubGame(games, club) {
+  return games.find((g) => g.away === club || g.home === club)
+}
+
+export function matchesResult(recording, game) {
+  const score = recording.plays?.at(-1)?.pitch?.after?.score
+  return game && recording.game === game.id && recording.day === game.day &&
+    recording.away === game.away && recording.home === game.home &&
+    score?.length === 2 && score.every((runs, i) => runs === game.runs[i])
+}
+
+export function uniformsFor([away, home]) {
+  return [
+    { primary: away.primary, trim: away.accent, dark: '#18202c', pants: '#dadfe2' },
+    { primary: home.home, trim: home.accent, dark: home.primary, pants: home.home, numeral: home.primary },
+  ]
 }
 
 function node(tag, text) {
@@ -73,7 +110,7 @@ function submit(form, label, action) {
   }
 }
 
-export function leagueMenu(pause) {
+export function leagueMenu(pause, watch, backToExhibition) {
   const el = (id) => document.getElementById(id)
   const dialog = el('hub')
   const tabs = el('hub-tabs')
@@ -81,38 +118,79 @@ export function leagueMenu(pause) {
   const status = el('hub-status')
   const launch = el('league')
   let view, club, teams, saves, pending = false
-  // Discover support without changing any save or blocking replay startup.
+  let watching = false
   if (location.hostname !== '127.0.0.1') return
-  request('list').then(() => {
+  discoverLeagues().then((library) => {
+    if (!library) return // Static viewer or archived page.
     launch.hidden = false
-  }).catch(() => {}) // Ordinary static viewer or archived page.
+    const resume = history.state?.league
+    if (resume && library.saves.includes(resume.name)) {
+      pause()
+      dialog.showModal()
+      // Reloads can only read. Recover even if a save finished while
+      // the browser was waiting for a response from the launcher.
+      load('open', { name: resume.name }, 'Hub', resume.game)
+    }
+  })
+
   launch.onclick = () => {
     pause()
+    if (watching) {
+      watching = false
+      backToExhibition()
+      launch.textContent = 'League'
+    }
     dialog.showModal()
-    if (pending) return
-    if (view) show('Hub')
+    if (view) load('open', { name: view.name })
     else load('list', {}, 'Leagues')
   }
   el('hub-close').onclick = () => dialog.close()
+  dialog.onclose = () => {
+    if (!watching) history.replaceState(null, '')
+  }
 
-  async function load(action, fields, next = 'Hub') {
+  function saved() {
+    return { name: view.name, revision: view.revision }
+  }
+
+  async function load(action, fields, next = 'Hub', game = fields.game) {
     if (pending) return
     pending = true
     content.inert = tabs.inert = true
-    status.textContent = action === 'day'
-      ? 'Playing today’s games and saving the results. This can take a few minutes…'
+    const advancing = action === 'day' || action === 'watch'
+    status.textContent = advancing
+      ? 'Playing day ' + view.nextDay + ' and saving the results. This can take a few minutes…'
       : 'Opening league… The first build can take a few minutes.'
     try {
-      const data = await request(action, fields)
-      if (action === 'list') saves = data.saves
-      else {
-        view = data
+      if (action === 'list') {
+        saves = (await request(action)).saves
+      } else if (action !== 'replay') {
+        view = await request(action, fields)
         teams = new Map(view.clubs.map((team) => [team.id, team]))
         club = teams.get(view.myClub)
       }
+      if (dialog.open && view) history.replaceState({ league: { name: view.name } }, '')
+      const result = view && clubGame(view.games, view.myClub)
+      if (dialog.open && game && result?.id === game) {
+        status.textContent = 'Day saved. Preparing the full game in 3D…'
+        const recording = await request('replay', { ...saved(), game })
+        if (!matchesResult(recording, result)) throw new Error('Replay does not match the saved game.')
+        if (dialog.open) {
+          watch(recording, [teams.get(result.away).code, teams.get(result.home).code], uniformsFor(recording.kits))
+          watching = true
+          launch.textContent = 'Back to Hub'
+          history.replaceState({ league: { name: view.name, game } }, '')
+          dialog.close()
+        }
+      }
       show(next)
     } catch (error) {
-      status.textContent = error.message
+      if (view) show('Hub')
+      status.textContent = error.message + ' '
+      // A lost response may still mean a successful commit. Offer a read
+      // of the saved day so the player can recover without a second write.
+      if (fields.name) status.append(button('Reopen league', () => load('open', { name: fields.name })))
+      else status.append(button('Retry', () => load('list', {}, 'Leagues')))
     } finally {
       pending = false
       content.inert = tabs.inert = false
@@ -153,24 +231,70 @@ export function leagueMenu(pause) {
     }))))
   }
 
+  function gameDay() {
+    const upcoming = clubGame(view.nextGames, view.myClub)
+    const result = clubGame(view.games, view.myClub)
+    if (view.complete) content.append(node('h2', 'Season complete'))
+    else {
+      const card = node('section')
+      card.className = 'game-day'
+      card.append(node('small', (upcoming?.playoff ? 'Playoffs' : 'Next up') + ' · Day ' + view.nextDay))
+      const title = upcoming
+        ? teams.get(upcoming.away).name + ' at ' + teams.get(upcoming.home).name
+        : club ? 'No game for ' + club.name : 'Follow a club to watch its games in 3D'
+      card.append(node('h2', title))
+      const actions = node('div')
+      actions.className = 'hub-actions'
+      function advance(watch) {
+        const prompt = 'Play day ' + view.nextDay + ' for the whole league and save the results?'
+        if (!confirm(prompt + (watch ? ' Then watch ' + title + ' in 3D.' : ''))) return
+        if (watch) load('watch', { ...saved(), game: upcoming.id })
+        else load('day', { ...saved(), day: view.nextDay })
+      }
+      if (upcoming) actions.append(button('Watch in 3D', () => advance(true)))
+      actions.append(button('Play day ' + view.nextDay, () => advance(false)))
+      actions.firstElementChild.className = 'primary'
+      card.append(actions, node('div', 'The whole day saves automatically. Replays won’t change your record.'))
+      content.append(card)
+    }
+    if (result) {
+      fixtures((result.playoff ? 'Playoffs' : 'Final') + ' · Day ' + result.day, [result])
+      const actions = node('div')
+      actions.className = 'hub-actions'
+      actions.append(button('Replay in 3D', () => load('replay', { ...saved(), game: result.id })),
+        button('Box score', () => show('Box score')))
+      content.append(actions)
+    } else if (!club && view.day) fixtures('Results · Day ' + view.day, view.games)
+  }
+
   function summary() {
     const bar = node('div')
     bar.className = 'hub-bar'
     bar.append(node('h2', club ? club.name + ' · ' + club.w + '–' + club.l : 'Choose a club to follow'))
     bar.append(button(club ? 'Change club' : 'Choose My club', () => show('My club')))
     content.append(bar)
-    if (view.complete) content.append(node('h2', 'Season complete'))
-    else {
-      const play = button('Play day ' + view.nextDay, () => {
-        if (confirm('Play day ' + view.nextDay + ' for the whole league and save the results?'))
-          load('day', { name: view.name, revision: view.revision })
-      })
-      play.className = 'primary'
-      content.append(play, node('span', '  Results save automatically.'))
-    }
-    const mine = (g) => !club || g.home === club.id || g.away === club.id
-    if (!view.complete) fixtures('Next up · Day ' + view.nextDay, view.nextGames.filter(mine))
-    if (view.day) fixtures('Results · Day ' + view.day, view.games.filter(mine))
+    if (club) content.append(node('div', [club.league, club.division, view.capRoom + ' cap room'].join(' · ')))
+    gameDay()
+    if (!club && !view.complete) fixtures('Next up · Day ' + view.nextDay, view.nextGames)
+  }
+
+  function boxScore() {
+    const game = clubGame(view.games, view.myClub)
+    fixtures('Box score · Day ' + game.day, [game])
+    const grid = node('div')
+    grid.className = 'hub-grid'
+    view.box.forEach(({ batters, pitchers }, side) => {
+      const column = node('div')
+      column.append(node('h2', teams.get(side ? game.home : game.away).name),
+        table(['Batter', 'AB', 'R', 'H', 'HR', 'RBI'], batters.map((p) => ({
+          values: [p.slot + '. ' + p.name + ' · ' + p.position, p.ab, p.r, p.h, p.hr, p.rbi],
+        }))),
+        table(['Pitcher', 'IP', 'H', 'R', 'BB', 'K'], pitchers.map((p) => ({
+          values: [p.name, Math.floor(p.outs / 3) + '.' + p.outs % 3, p.h, p.r, p.bb, p.k],
+        }))))
+      grid.append(column)
+    })
+    content.append(grid)
   }
 
   function myClub() {
@@ -185,6 +309,7 @@ export function leagueMenu(pause) {
         load('club', { name: view.name, revision: view.revision, club: id })
     })
     content.append(form)
+    if (club) gameDay()
   }
 
   function show(screen) {
@@ -196,7 +321,9 @@ export function leagueMenu(pause) {
     el('hub-season').textContent = screen === 'Leagues' ? '3D Baseball'
       : 'Season ' + view.season + (view.day ? ' · Day ' + view.day : ' · Opening day')
     if (view) {
-      for (const title of ['Hub', 'Standings', 'Schedule', 'My club', 'Lineups', 'Stats', 'Leagues']) {
+      const screens = ['Hub', 'Standings', 'Schedule', 'My club', 'Lineups', 'Stats']
+      if (view.box) screens.push('Box score')
+      for (const title of [...screens, 'Leagues']) {
         const tab = button(title, () => title === 'Leagues' ? load('list', {}, title) : show(title))
         if (title === screen) tab.setAttribute('aria-current', 'page')
         tabs.append(tab)
@@ -206,6 +333,7 @@ export function leagueMenu(pause) {
     if (screen === 'Leagues') return library()
     if (screen === 'Hub') return summary()
     if (screen === 'My club') return myClub()
+    if (screen === 'Box score') return boxScore()
     if (screen === 'Schedule') {
       if (!view.complete) fixtures('Next up · Day ' + view.nextDay, view.nextGames)
       if (view.day) fixtures('Results · Day ' + view.day, view.games)

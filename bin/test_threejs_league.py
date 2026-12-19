@@ -30,8 +30,10 @@ class LeagueEndpoint(unittest.TestCase):
             view = {"day": 0, "myClub": None}
         else:
             view = json.loads(file.read_text())
-        if action == "day":
+        if action in ("day", "watch"):
             view["day"] += 1
+        if action == "replay":
+            return json.dumps({"game": int(extra[0]), "plays": []}).encode()
         if action == "club":
             view["myClub"] = int(extra[0])
         if action != "open":
@@ -85,13 +87,34 @@ class LeagueEndpoint(unittest.TestCase):
         self.post(dict(change, action="day"), 409)
         self.post(dict(change, action="club", club=29), 409)
         self.post({"action": "day", "name": name}, 409)
-        played = self.post({"action": "day", "name": name, "revision": selected["revision"]})
+        played = self.post({"action": "day", "day": 1, "name": name, "revision": selected["revision"]})
         self.assertEqual(played["day"], created["day"] + 1)
         self.assertEqual(played["myClub"], 0)
         self.assertNotEqual(played["revision"], selected["revision"])
         self.assertEqual([call.args[2] for call in self.execute.call_args_list], [
-            ["create", path, seed], ["open", path], ["club", path, "0"], ["day", path],
+            ["create", path, seed], ["open", path], ["club", path, "0"], ["day", path, "1"],
         ])
+
+    def test_scheduled_game_and_replay_require_current_revision_and_exact_target(self):
+        name = "Home"
+        view = self.post(dict(action="create", name=name, seed="1"))
+        start = dict(name=name, revision=view["revision"])
+        for action, key, limit in (("watch", "game", 2**32), ("replay", "game", 2**32), ("day", "day", 2**16)):
+            for bad in (None, 0, -1, "1", True, 1.5, limit):
+                self.post(dict(start, action=action, **{key: bad}), 409)
+        self.execute.assert_called_once()
+        watch = dict(start, action="watch", game=100005)
+        final = self.post(watch)
+        self.post(watch, 409)
+        self.post(dict(watch, action="replay"), 409)
+        replay = dict(watch, action="replay", revision=final["revision"])
+        self.assertEqual(self.post(replay)["game"], watch["game"])
+        self.assertEqual(self.post(replay), self.post(replay))
+        self.assertEqual(self.post(dict(action="open", name=name)), final)
+        commands = [call.args[2] for call in self.execute.call_args_list]
+        self.assertEqual([c[0] for c in commands], ["create", "watch", "replay", "replay", "replay", "open"])
+        for command in commands[1:-1]:
+            self.assertEqual(command[2:], [str(watch["game"])])
 
     def test_archived_viewer_has_no_league_access(self):
         src = self.tmp / "original"
@@ -102,6 +125,7 @@ class LeagueEndpoint(unittest.TestCase):
         self.session.open_saved(game)
         self.post({"action": "list"}, 404)
         self.post({"action": "create", "name": "League", "seed": "42"}, 404)
+        self.post({"action": "replay", "name": "League", "game": 1}, 404)
         self.assertFalse(self.saves.exists())
         self.execute.assert_not_called()
 
@@ -201,7 +225,9 @@ class LeagueEndpoint(unittest.TestCase):
         with league.directory(self.saves) as folder:
             fcntl.flock(folder, fcntl.LOCK_EX)
             self.post({"action": "create", "name": "League", "seed": "1"}, 409)
+            self.post({"action": "list"}, 409)
         self.execute.assert_not_called()
+        self.assertEqual(self.post({"action": "list"}), {"saves": []})
         self.post({"action": "create", "name": "League", "seed": "1"})
         self.execute.assert_called_once()
 

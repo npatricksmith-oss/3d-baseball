@@ -1,0 +1,202 @@
+"""Opt-in real launcher check. Requires Python Playwright, Chromium and npm ci."""
+import fcntl
+import hashlib
+import json
+import os
+import shutil
+import tempfile
+from pathlib import Path
+
+from playwright.sync_api import expect, sync_playwright
+
+import threejs_launcher as app
+from threejs_files import directory
+
+
+def check_day(before, after):
+    assert after["day"] == before["nextDay"] and after["myClub"] == before["myClub"]
+    assert before["nextGames"] and before["nextGames"] == [dict(g, runs=None) for g in after["games"]]
+    clubs = {c["id"]: c for c in after["clubs"]}
+    for game in after["games"]:
+        for side, team in enumerate((game["away"], game["home"])):
+            runs, allowed = game["runs"][side], game["runs"][1 - side]
+            line = clubs[team]
+            assert (line["rs"], line["ra"]) == (runs, allowed)
+            assert (line["w"], line["l"]) == (int(runs > allowed), int(runs < allowed))
+    assert sum(c["w"] for c in clubs.values()) == sum(c["l"] for c in clubs.values()) == len(after["games"])
+    result, = [g for g in after["games"] if after["myClub"] in (g["home"], g["away"])]
+    box = after["box"][int(result["home"] == after["myClub"])]
+    batters = {p["id"]: p for p in box["batters"]}
+    for order in after["lineup"].values():
+        for player in order:
+            line = batters.get(player["id"], {})
+            assert all(player[key] == line.get(key, 0) for key in ("ab", "h", "hr", "rbi"))
+    return result
+
+
+def walkthrough(page, session, saves):
+    errors = []
+    page.on("pageerror", lambda error: errors.append(str(error)))
+    page.on("dialog", lambda dialog: dialog.accept())
+    page.set_default_timeout(60000)
+    expect.set_options(timeout=60000)
+
+    # Full game timelines exceed Chromium's response inspector cache.
+    # Keep the real response while forwarding it unchanged to the page.
+    recordings = []
+
+    def observe(route):
+        if route.request.post_data_json["action"] != "replay":
+            route.continue_()
+            return
+        response = route.fetch(timeout=180000)
+        if response.ok:
+            recordings.append(response.body())
+        route.fulfill(response=response)
+        response.dispose()
+
+    page.route("**/league", observe)
+
+    def capture(action, status=200):
+        return page.expect_response(lambda r: r.url.endswith("/league") and r.status == status
+                                   and r.request.post_data_json["action"] == action, timeout=600000)
+
+    def click(label):
+        page.get_by_role("button", name=label, exact=True).click()
+
+    def screenshot(name):
+        if folder := os.getenv("BB_LEAGUE_SCREENSHOTS"):
+            page.screenshot(path=str(Path(folder) / (name + ".png")))
+
+    with directory(saves) as folder:
+        fcntl.flock(folder, fcntl.LOCK_EX)
+        with capture("list", 409):
+            page.goto(session.url)
+        expect(page.locator("#league")).to_be_hidden()
+        with capture("list", 409):
+            pass
+    expect(page.locator("#league")).to_be_visible()
+    assert page.evaluate("performance.getEntriesByType('navigation').length") == 1
+    print("League appeared after two real 409 responses and lock release.")
+    page.select_option("#view", "field")
+    page.locator("#time").press("ArrowRight")
+    initial = [page.input_value(key) for key in ("#plays", "#time", "#view")]
+    click("League")
+    page.get_by_label("League name").fill("Ballpark")
+    page.get_by_label("Seed", exact=True).fill("2026")
+    with capture("create") as created:
+        click("Create league")
+    league = created.value.json()
+    club = min(g["away"] for g in league["nextGames"])
+    click("Choose My club")
+    page.locator("#hub select").select_option(str(club))
+    with capture("club") as selected:
+        click("Save club")
+    before = selected.value.json()
+    assert before["myClub"] == club
+    click("My club")
+    screenshot("matchup")
+    print("Watching the scheduled game for club", club)
+    with capture("replay"):
+        with capture("watch") as played:
+            click("Watch in 3D")
+        after = played.value.json()
+        result = check_day(before, after)
+        print("Saved day", after["day"], len(after["games"]), "major league games.", result)
+    raw = recordings.pop()
+    digest = hashlib.sha256(raw).digest()
+    recording = json.loads(raw)
+    assert recording["game"] == result["id"]
+    plays = recording["plays"]
+    assert plays and plays[-1]["pitch"]["after"]["score"] == result["runs"]
+    for action in plays:
+        assert all(a["playerId"] and a["number"] for a in action["actors"])
+        pitch = action["pitch"]
+        side = int(not pitch["before"]["top"])
+        assert any(b["name"] == pitch["batter"] for b in after["box"][side]["batters"])
+        assert any(p["name"] == pitch["pitcher"] for p in after["box"][1 - side]["pitchers"])
+    print(len(plays), "actions checked against the box. Replay SHA-256", digest.hex())
+    expect(page.locator("#league")).to_have_text("Back to Hub")
+    expect(page.locator("#plays option")).to_have_count(len(plays))
+    page.select_option("#speed", "2")
+    click("Play")
+    page.wait_for_function("document.querySelector('#plays').selectedIndex > 0")
+    click("Pause")
+    screenshot("playing")
+    page.select_option("#plays", index=len(plays) - 1)
+    page.locator("#time").press("End")
+    teams = {c["id"]: c["code"] for c in after["clubs"]}
+    away, home = [teams[result[key]] for key in ("away", "home")]
+    runs, allowed = result["runs"]
+    expect(page.locator("#scoreboard strong")).to_have_text(f"Final {away} {runs} {home} {allowed}")
+    screenshot("final")
+    # A retry from a tab that missed the response must not advance another day.
+    attempt = played.value.request.post_data_json
+    retry = page.request.post(session.url + "league", data=attempt, headers={"Origin": session.url.rstrip("/")})
+    assert retry.status == 409
+    with capture("open") as opened:
+        click("Back to Hub")
+    assert opened.value.json() == after
+    expect(page.locator("#hub-status")).to_be_empty()
+    screenshot("hub")
+    for screen in ("Standings", "Schedule", "Lineups", "Stats", "Box score"):
+        page.locator("#hub-tabs").get_by_text(screen, exact=True).click()
+        expect(page.locator("#hub-content table").first).to_be_visible()
+    screenshot("box")
+    click("Back to game")
+    assert [page.input_value(key) for key in ("#plays", "#time", "#view")] == initial
+    expect(page.locator("#scoreboard")).to_be_hidden()
+    with capture("open"):
+        click("League")
+    expect(page.locator("#hub-status")).to_be_empty()
+    # Losing access after a successful save should offer a read of this
+    # league, even if another launcher is still holding the lock.
+    with directory(saves) as folder:
+        fcntl.flock(folder, fcntl.LOCK_EX)
+        with capture("replay", 409):
+            click("Replay in 3D")
+    with capture("open") as recovered:
+        click("Reopen league")
+    assert recovered.value.json() == after
+    print("Recovered the same league from a busy replay without advancing.")
+    with capture("replay"):
+        click("Replay in 3D")
+    assert hashlib.sha256(recordings.pop()).digest() == digest
+    expect(page.locator("#league")).to_have_text("Back to Hub")
+    with capture("replay"):
+        page.reload()
+    assert hashlib.sha256(recordings.pop()).digest() == digest
+    expect(page.locator("#league")).to_have_text("Back to Hub")
+    with capture("open") as reopened:
+        click("Back to Hub")
+    assert reopened.value.json() == after
+    expect(page.locator("#hub-status")).to_be_empty()
+    assert not errors, errors
+    print("Passed playback, final, stale retry, Hub, box, exhibition, replay and reload.")
+
+
+def main():
+    with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
+        app.STATE = Path(tmp)
+        saves = app.STATE / "threejs-leagues"
+        saves.mkdir()
+        session = app.Session(open_browser=False)
+        try:
+            session.new_game("42")
+            browser = pw.chromium.launch(executable_path=shutil.which("chromium"), headless=True,
+                                         args=["--enable-unsafe-swiftshader"])
+            page = browser.new_page(viewport={"width": 1180, "height": 780})
+            try:
+                walkthrough(page, session, saves)
+            finally:
+                if folder := os.getenv("BB_LEAGUE_SCREENSHOTS"):
+                    page.screenshot(path=str(Path(folder) / "last.png"))
+                    for save in saves.glob("*.bbl"):
+                        shutil.copy(save, folder)
+                browser.close()
+        finally:
+            session.stop()
+
+
+if __name__ == "__main__":
+    main()

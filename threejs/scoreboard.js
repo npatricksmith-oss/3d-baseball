@@ -10,7 +10,8 @@ function caption(play) {
   return pitch + ' · Dead ball · Recorded runner result conflicts with call'
 }
 
-export function scoreboard(plays, board = document.getElementById('scoreboard')) {
+export function scoreboard(plays, board = document.getElementById('scoreboard'), codes) {
+  const [away, home] = codes ?? ['Away', 'Home']
   board.hidden = false
   const [score, count, matchup, result] = board.children
   let previous
@@ -21,7 +22,8 @@ export function scoreboard(plays, board = document.getElementById('scoreboard'))
     if (previous === state) return
     previous = state
     const { top, inning, outs, balls, strikes, bases } = state
-    score.textContent = `${top ? '▲' : '▼'} ${inning}    Away ${state.score[0]}    Home ${state.score[1]}`
+    const half = codes && done && i === plays.length - 1 ? 'Final' : `${top ? '▲' : '▼'} ${inning}`
+    score.textContent = `${half}    ${away} ${state.score[0]}    ${home} ${state.score[1]}`
     const occupied = bases.map((id, j) => id == null ? '' : ['1st', '2nd', '3rd'][j]).filter(Boolean)
     count.textContent = `${balls}–${strikes}   ·   ${outs} out   ·   ${occupied.join(', ') || 'Bases empty'}`
     matchup.textContent = batter + ' vs ' + pitcher

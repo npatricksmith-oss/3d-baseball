@@ -20,4 +20,7 @@ rusqlite.workspace = true
 zstd.workspace = true
 
 [dev-dependencies]
+bb_physics.workspace = true
+bb_rules.workspace = true
+flatbuffers.workspace = true
 serde_json.workspace = true

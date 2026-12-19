@@ -291,6 +291,7 @@ canvas, #scoreboard {
 }
 
 #league {
+  flex-shrink: 0;
   color: var(--gold);
 }
 #hub {
@@ -422,4 +423,39 @@ canvas, #scoreboard {
     display: block;
     margin-top: 6px;
   }
+}
+#hub .game-day {
+  margin-top: 16px;
+  padding: clamp(14px, 3vw, 24px);
+  background: linear-gradient(110deg, #20495a, #122c3d);
+  border: 1px solid #ffffff20;
+  border-radius: 10px;
+  font-size: 14px;
+}
+.game-day small {
+  color: var(--gold);
+  text-transform: uppercase;
+  letter-spacing: 0.12em;
+  font-weight: 750;
+}
+#hub .game-day h2 {
+  margin-top: 6px;
+  font-size: clamp(19px, 3vw, 27px);
+}
+.hub-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin: 14px 0;
+}
+#hub .hub-grid > div {
+  min-width: 0;
+  overflow-x: auto;
+}
+#hub .hub-grid table {
+  font-size: 13px;
+  margin-bottom: 18px;
+}
+#hub .hub-grid td, #hub .hub-grid th {
+  padding: 7px 5px;
 }

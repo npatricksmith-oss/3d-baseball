@@ -39,14 +39,20 @@ def execute(root, env, args):
     command = ["cargo", "run", "--quiet", "--manifest-path", str(root / "sim/Cargo.toml"),
                "--release", "--locked", "-p", "bb_league", "--example", "three_league", "--"]
     result = subprocess.run(command + args, env=env, cwd=root, stdin=subprocess.DEVNULL,
-                            capture_output=True, text=True)
+                            capture_output=True)
+    if args[0] == "replay":
+        if result.returncode:
+            raise LeagueError("Could not verify this replay against the saved result. Reopen the league to check the day.")
+        # Pass the whole-game recording straight through. Rebuilding the
+        # timeline as Python objects would take many times its size.
+        return result.stdout
     if result.returncode:
         raise LeagueError("The league could not be loaded or saved. Reopen it to check its last saved day.")
     return json.loads(result.stdout)
 
 
 def request(saves, root, env, data):
-    if type(data) is not dict or data.get("action") not in ("list", "create", "open", "day", "club"):
+    if type(data) is not dict or data.get("action") not in ("list", "create", "open", "day", "club", "watch", "replay"):
         raise LeagueError("Unknown league action.")
     action = data["action"]
     saves.mkdir(mode=0o700, exist_ok=True)
@@ -91,7 +97,19 @@ def request(saves, root, env, data):
                 if type(club) is not int or club not in range(30):
                     raise LeagueError("Choose a club in this league.")
                 args.append(str(club))
+            elif action == "day":
+                day = data.get("day")
+                if type(day) is not int or not 0 < day < 2**16:
+                    raise LeagueError("Choose the next day on the schedule.")
+                args.append(str(day))
+            else:
+                game = data.get("game")
+                if type(game) is not int or not 0 < game < 2**32:
+                    raise LeagueError("Choose a scheduled game for My club.")
+                args.append(str(game))
         view = execute(root, env, args)
+        if action == "replay":
+            return view
         return {**view, "name": name, "revision": revision(folder, filename)}
 
 
@@ -115,7 +133,7 @@ def respond(handler, saves, root, env):
         result, status = {"error": "Invalid league data."}, 400
     except OSError:
         result, status = {"error": "Could not access the local league folder or simulator."}, 500
-    payload = json.dumps(result).encode()
+    payload = result if isinstance(result, bytes) else json.dumps(result).encode()
     handler.send_response(status)
     handler.send_header("Content-Type", "application/json")
     handler.send_header("Content-Length", str(len(payload)))

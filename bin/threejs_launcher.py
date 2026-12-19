@@ -796,7 +796,7 @@ def _run_gui():
         save_group = Adw.PreferencesGroup()
         note = Gtk.Entry(placeholder_text="What to look for", hexpand=True)
         save_group.add(field("Note", note))
-        save_button = Gtk.Button(label="Save this game")
+        save_button = Gtk.Button(label="Save exhibition")
         save_button.add_css_class("pill")
         confirm_save = Gtk.Button(label="Save")
         confirm_save.add_css_class("suggested-action")
@@ -909,7 +909,7 @@ def _run_gui():
                 return
             saved_group = Adw.PreferencesGroup(title="Saved games")
             saved_scroll.set_child(saved_group)
-            status.set_text("" if games else "No saved games yet. Watch a game and choose Save this game.")
+            status.set_text("" if games else "No saved games yet. Watch a game and choose Save exhibition.")
             for game in games:
                 row = Adw.ExpanderRow(title=GLib.markup_escape_text(saved_title(game)),
                                       subtitle=GLib.markup_escape_text(describe(game)))

@@ -1,16 +1,21 @@
 //! One local launcher command per process. Each success writes a fresh league
-//! view to stdout. Only public roster details and regular-season totals leave
+//! view or a verified recording to stdout. Only public player data leaves
 //! the simulation. The launcher owns the save path and serializes writers.
 use bb_league::{
     player::TeamId,
     save::Save,
     schedule::{PLAYOFF_N, game_id},
-    season::League,
+    season::{GameRecord, League},
     teams::{DIVISION_NAMES, LEAGUE_NAMES},
 };
 use bb_observe::{Bats, Hand};
 use serde_json::{Value, json};
 use std::{env, path::Path, process::ExitCode};
+
+const LEAGUE_ROSTERS: bool = true;
+
+#[path = "../../bb_game/examples/three_replay/export.rs"]
+mod export;
 
 fn order(league: &League, club: TeamId, facing: Hand) -> Vec<Value> {
     let lineup = &league.lineups[club as usize];
@@ -69,6 +74,12 @@ fn upcoming(league: &League, day: u16) -> Vec<Value> {
 
 fn view(league: &League, my_club: Option<TeamId>) -> Value {
     let ids: Vec<_> = league.teams.iter().map(|t| t.id).collect();
+    // Resolve head-to-head ties among the clubs in each division.
+    let standings: Vec<_> = league
+        .standings()
+        .into_iter()
+        .flat_map(|(_, _, clubs)| clubs)
+        .collect();
     let clubs: Vec<_> = league
         .teams
         .iter()
@@ -98,15 +109,74 @@ fn view(league: &League, my_club: Option<TeamId>) -> Value {
     json!({
         "season": league.season, "day": league.day, "nextDay": next,
         "complete": league.season_over(), "myClub": my_club,
-        "clubs": clubs, "standings": league.standing_order(&ids),
+        "clubs": clubs, "standings": standings,
         "games": games, "nextGames": next.map(|day| upcoming(league, day)).unwrap_or_default(),
+        "capRoom": my_club.map(|id| {
+            let payroll = league.books.payroll(id, &league.clubs[id as usize], league.season);
+            bb_league::money::show(league.money.cap.saturating_sub(payroll))
+        }),
         "lineup": my_club.map(|id| json!({
             "vsLeft": order(league, id, Hand::Left), "vsRight": order(league, id, Hand::Right)
         }))
     })
 }
 
-const USAGE: &str = "Expected create <file> <seed>, open <file>, club <file> <id> or day <file>.";
+fn todays_game(league: &League, club: TeamId) -> Option<&GameRecord> {
+    league
+        .games
+        .iter()
+        .find(|g| g.day == league.day && (g.away == club || g.home == club))
+}
+
+// Read both sides from the committed log, including substitutes. A club's
+// current depth chart alone cannot tell us who actually played.
+fn box_score(save: &Save, game: &GameRecord) -> Result<Value, String> {
+    let score = save.box_score(game.game_id).map_err(|e| e.to_string())?;
+    Ok(json!([0, 1].map(|side: usize| {
+        let batters: Vec<_> = score.batting[side].iter().map(|b| json!({
+            "id": b.player_id, "name": b.name, "slot": b.batting_order, "position": b.position_code(),
+            "ab": b.ab, "r": b.runs, "h": b.h, "hr": b.hr, "rbi": b.rbi
+        })).collect();
+        let pitchers: Vec<_> = score.pitching[side].iter().map(|p| json!({
+            "id": p.player_id, "name": p.name, "starter": p.starter, "outs": p.outs,
+            "h": p.h, "r": p.r, "bb": p.bb, "k": p.k
+        })).collect();
+        json!({"batters": batters, "pitchers": pitchers})
+    })))
+}
+
+// The day is already final. Never run a second league day to get another
+// copy of a recording, even if the first response was lost.
+fn replay(league: &League, club: TeamId, id: u32) -> Result<Value, String> {
+    let g = todays_game(league, club)
+        .filter(|g| g.game_id == id)
+        .ok_or("That game is not My club’s latest day.")?;
+    let mut game = league
+        .replay_today(club)
+        .ok_or("Cannot reconstruct this game.")?;
+    let park = export::park(&game);
+    let plays = export::whole_game(&mut game).map_err(|e| e.to_string())?;
+    let result = game.finish();
+    if !result.complete
+        || result.digest != g.digest
+        || result.runs != g.runs
+        || result.innings != g.innings
+    {
+        return Err("The replay does not match the saved game.".into());
+    }
+    let kits = [g.away, g.home].map(|club| {
+        let kit = league.teams[club as usize].uniform();
+        json!({"primary": kit.primary, "accent": kit.accent, "home": kit.home})
+    });
+    let mut data = json!({
+        "kits": kits, "game": id, "day": g.day, "away": g.away, "home": g.home,
+        "seed": league.seeds.game(league.season as u32, id).to_string(), "park": park
+    });
+    data["plays"] = Value::Array(plays);
+    Ok(data)
+}
+
+const USAGE: &str = "Expected create <file> <seed>, open <file>, club <file> <id>, day <file> <day>, watch <file> <game> or replay <file> <game>.";
 
 fn run(command: &str, path: &Path, arg: Option<&str>) -> Result<Value, String> {
     let (save, league) = match (command, arg) {
@@ -132,17 +202,50 @@ fn run(command: &str, path: &Path, arg: Option<&str>) -> Result<Value, String> {
             save.set_my_club(id).map_err(|e| e.to_string())?;
             (save, league)
         }
-        ("day", None) => {
+        ("day" | "watch", Some(target)) => {
+            let target = target.parse::<u32>().map_err(|_| "Invalid target.")?;
             let (mut save, mut league) = Save::open(path).map_err(|e| e.to_string())?;
-            save.advance_day(&mut league, 2)
-                .map_err(|e| e.to_string())?;
+            // Check the intent inside the save, independently of the launcher's
+            // filesystem revision. A retry can never play tomorrow by mistake.
+            let day = league.next_day();
+            let matches = if command == "watch" {
+                let club = save
+                    .my_club()
+                    .map_err(|e| e.to_string())?
+                    .ok_or("Choose My club.")?;
+                upcoming(&league, day)
+                    .iter()
+                    .any(|g| g["id"] == target && (g["home"] == club || g["away"] == club))
+            } else {
+                u32::from(day) == target
+            };
+            if !matches
+                || !save
+                    .advance_day(&mut league, 2)
+                    .map_err(|e| e.to_string())?
+            {
+                return Err("The schedule has changed.".into());
+            }
             (save, league)
+        }
+        ("replay", Some(id)) => {
+            let id = id.parse().map_err(|_| "Invalid game number.")?;
+            let (save, league) = Save::open_read_only(path).map_err(|e| e.to_string())?;
+            let club = save
+                .my_club()
+                .map_err(|e| e.to_string())?
+                .ok_or("Choose My club.")?;
+            return replay(&league, club, id);
         }
         _ => return Err(USAGE.into()),
     };
     let club = save.my_club().map_err(|e| e.to_string())?;
+    let mut data = view(&league, club);
+    if let Some(game) = club.and_then(|id| todays_game(&league, id)) {
+        data["box"] = box_score(&save, game)?;
+    }
     save.close().map_err(|e| e.to_string())?;
-    Ok(view(&league, club))
+    Ok(data)
 }
 
 fn main() -> ExitCode {
@@ -202,7 +305,19 @@ fn the_league_view_round_trips_the_selected_club_and_scheduled_day() {
             );
         }
     }
-    let played = run("day", &file, None).unwrap();
+    let slate = selected["nextGames"].as_array().unwrap();
+    let scheduled = slate
+        .iter()
+        .find(|g| g["home"] == id || g["away"] == id)
+        .unwrap();
+    let game = scheduled["id"].to_string();
+    for other in slate.iter().filter(|g| g["id"] != scheduled["id"]) {
+        assert!(run("watch", &file, Some(&other["id"].to_string())).is_err());
+    }
+    assert!(run("replay", &file, Some(&game)).is_err());
+    let played = run("watch", &file, Some(&game)).unwrap();
+    assert!(run("watch", &file, Some(&game)).is_err());
+    assert!(run("day", &file, Some(&selected["nextDay"].to_string())).is_err());
     assert_eq!(played["day"], selected["nextDay"]);
     assert_eq!(played["myClub"], id);
     let games = played["games"].as_array().unwrap();
@@ -215,6 +330,90 @@ fn the_league_view_round_trips_the_selected_club_and_scheduled_day() {
         previous["runs"] = Value::Null;
         assert!(expected.contains(&previous));
     }
+    let (save, mut loaded) = Save::open_read_only(&file).unwrap();
+    let report = save.verify().unwrap();
+    assert!(report.faults.is_empty());
+    assert_eq!(report.days, 1);
+    let digest = save.state_digest().unwrap();
+    save.close().unwrap();
+    let recording = run("replay", &file, Some(&game)).unwrap();
+    assert_eq!(recording, run("replay", &file, Some(&game)).unwrap());
+    let actions = recording["plays"].as_array().unwrap();
+    let result = todays_game(&loaded, id).unwrap();
+    let mut numbers = std::collections::BTreeMap::new();
+    for actor in actions.iter().flat_map(|a| a["actors"].as_array().unwrap()) {
+        let player = actor["playerId"].as_u64().unwrap() as u32;
+        let number = actor["number"].as_u64().unwrap();
+        assert!(loaded.people.contains_key(&player));
+        assert_eq!(*numbers.entry(player).or_insert(number), number);
+    }
+    assert!(!numbers.is_empty());
+    assert_eq!(
+        actions.last().unwrap()["pitch"]["after"]["score"],
+        json!(result.runs)
+    );
+    for (side, club) in [result.away, result.home].into_iter().enumerate() {
+        let lines = &played["box"][side];
+        let batters = lines["batters"].as_array().unwrap();
+        let facing = loaded.people[&result.starters[1 - side]].player.throws;
+        for (slot, player) in loaded.lineups[club as usize]
+            .order_against(facing)
+            .iter()
+            .enumerate()
+        {
+            assert!(
+                batters
+                    .iter()
+                    .any(|b| b["id"] == *player && b["slot"] == slot + 1)
+            );
+        }
+        assert_eq!(
+            recording["kits"][side]["primary"],
+            loaded.teams[club as usize].uniform().primary
+        );
+        for batter in batters {
+            let stats = &loaded.stats.bat[&(batter["id"].as_u64().unwrap() as u32)];
+            assert_eq!(batter["h"], stats.h);
+            assert_eq!(batter["ab"], stats.ab);
+        }
+        let pitchers = lines["pitchers"].as_array().unwrap();
+        assert!(
+            pitchers
+                .iter()
+                .any(|p| p["starter"] == true && p["id"] == result.starters[side])
+        );
+        let batting: Vec<_> = actions
+            .iter()
+            .map(|a| &a["pitch"])
+            .filter(|p| p["before"]["top"] == (side == 0))
+            .collect();
+        assert!(!batting.is_empty());
+        for pitch in batting {
+            assert!(batters.iter().any(|b| b["name"] == pitch["batter"]));
+            assert!(
+                played["box"][1 - side]["pitchers"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .any(|p| p["name"] == pitch["pitcher"])
+            );
+        }
+    }
     assert_eq!(run("open", &file, None).unwrap(), played);
+    assert_eq!(
+        Save::open_read_only(&file)
+            .unwrap()
+            .0
+            .state_digest()
+            .unwrap(),
+        digest
+    );
+    let record = loaded
+        .games
+        .iter_mut()
+        .find(|g| g.game_id == scheduled["id"].as_u64().unwrap() as u32)
+        .unwrap();
+    record.digest[0] ^= 1;
+    assert!(replay(&loaded, id, game.parse().unwrap()).is_err());
     std::fs::remove_dir_all(dir).unwrap();
 }
