@@ -2,7 +2,7 @@ import { exportReplay, savedPlays, recordedPlay, relayPlay, scoringDouble } from
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
-import { Group, Vector3 } from 'three'
+import { Box3, Group, Ray, Vector3 } from 'three'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { playerPose } from './defense.js'
 import { across, fitToBase } from './motion.js'
@@ -576,6 +576,77 @@ test('seed 98 before pitch 187: the tag stops the dive above first', () => {
   assert.equal(tag, dive.end)
   assert.ok(sample(tag).gap > 0.01)
   assert.ok(sample(dive.touch).gap > 0.01)
+})
+
+function triangles(mesh, bounds) {
+  const { index, attributes } = mesh.geometry
+  const vertices = Array.from({ length: attributes.position.count }, (_, i) =>
+    mesh.getVertexPosition(i, new Vector3()).applyMatrix4(mesh.matrixWorld))
+  const faces = []
+  for (let i = 0; i < index.count; i += 3) {
+    const points = [0, 1, 2].map((j) => vertices[index.getX(i + j)])
+    const box = new Box3().setFromPoints(points)
+    if (!bounds || box.intersectsBox(bounds)) faces.push({ points, box })
+  }
+  return faces
+}
+
+// Test both sets of triangle edges against the opposite surface.
+// Neither the pocket point nor the elbow alone measures visible contact.
+function intersects(mitt, arm, sleeve) {
+  const faces = [...triangles(arm), ...triangles(sleeve)]
+  const bounds = faces.reduce((box, f) => box.union(f.box), new Box3())
+  const ray = new Ray()
+  const hit = new Vector3()
+  function crosses(edge, face) {
+    return edge.some((a, i) => {
+      const b = edge[(i + 1) % 3]
+      ray.origin.copy(a)
+      ray.direction.subVectors(b, a).normalize()
+      return ray.intersectTriangle(...face, false, hit) && a.distanceToSquared(hit) <= a.distanceToSquared(b)
+    })
+  }
+  for (const mesh of mitt.children)
+    for (const a of triangles(mesh, bounds))
+      for (const b of faces)
+        if (a.box.intersectsBox(b.box) && (crosses(a.points, b.points) || crosses(b.points, a.points)))
+          return true
+  return false
+}
+
+test('the rendered mitt first touches the diving arm at the recorded tag', () => {
+  const reviewed = savedPlays.pickoffs[1]
+  const live = pickoff(223, 2, 81)
+  assert.equal(reviewed.pitch.beforePitch, 81)
+  assert.ok(reviewed.dive.touch < reviewed.catches[0].tags[0].at)
+  assert.ok(Math.abs(pickoffAtFirst(reviewed).sample(reviewed.dive.touch).gap) < 0.004)
+  for (const play of [reviewed, live, pickoff(75, 1, 11), pickoff(75, 3, 75), pickoff(98, 6, 187)]) {
+    const { events } = review(play)
+    const [event] = events
+    const [tag] = event.tags
+    const runner = play.actors.find((a) => a.id === tag.runner)
+    const world = new Group()
+    const move = playerRig(world, athlete, runner, 1)
+    const arm = world.getObjectByName('Arm_r')
+    const sleeve = world.getObjectByName('sleeve_r')
+    const at = (t) => fieldingAt(play, events, t, event.at, park.base).pose
+    const field = playerRig(world, athlete, event.actor, 1, at(event.at).gloveArm)
+    const mitt = world.getObjectByName('mitt')
+    function contact(t) {
+      move(playerPose(play, runner, t, event.at, events, park.base), t)
+      field(at(t), t)
+      world.updateMatrixWorld()
+      return intersects(mitt, arm, sleeve)
+    }
+    // Sample backwards from the precise tag so the last pre-contact
+    // check is one millisecond away, even on a fractional frame.
+    assert.ok(contact(tag.at), `missed tag before pitch ${play.pitch.beforePitch}`)
+    for (let ms = 1; ms <= (tag.at - event.at) * 1000; ms++) {
+      const t = tag.at - ms / 1000
+      assert.ok(!contact(t), `early tag at ${t} s before pitch ${play.pitch.beforePitch}`)
+    }
+    assert.ok(!contact(event.at))
+  }
 })
 
 test('the short diving stop braces an open hand and a knee on the ground', () => {

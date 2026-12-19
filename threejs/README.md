@@ -95,7 +95,9 @@ to the six-play reel.
 Pickoff attempts have their own menu entries and leave pitch numbers alone.
 Try `npm run export -- 75 --inning 1 top` to watch the runner dive back to first
 before pitch 11. His hand lands on the bag 68 ms before the tag and stays
-there through the call. The same batter faces the next pitch.
+there through the call. The first baseman brings the closed mitt down
+from the bag side of the runner’s elbow. Select **Tag** to see the
+leather meet his arm. The same batter faces the next pitch.
 In `npm run export -- 98 --inning 6 bottom`, the pickoff is the third out.
 The next pitch belongs to the seventh.
 
@@ -310,7 +312,10 @@ actor paths, bat, ball and collision. This client has no Unreal dependencies.
   to catch a toe clipping the opposite heel between frames.
   The sweep starts at the recorded setup so it includes each runner’s
   first step off the bag. For pickoffs, `rig.test.js` also checks the
-  rendered hand against first base on seeds 75 and 98.
+  rendered hand against first base on seeds 75 and 98. From catch to tag,
+  it checks the mitt against the runner’s arm and sleeve every millisecond
+  on seeds 75, 98 and 223. The saved seed 223 runner beats the tag by
+  6.5 ms. On the current throw the tag beats him by 2.2 ms.
 - The throwing model changed the timing of several plays. The compressed
   fixture `fixtures/plays-6fe9851c.json.br` keeps four original plays from
   the `three_replay --stdout` exporter at that commit. The `pickoffs` array
@@ -385,4 +390,6 @@ the report are in metres, with one micrometre allowed for rounding.
   three dimensions. Also check runner 9 from 3.9286 to 3.9287 s on 1 / 136
   and sample runner 260's left ankle every 0.1 ms from 6.27 to 6.35 s
   as he leaves second on 28 / 114. Check the same interval between
-  samples for runner 262's approach to second on 50 / 202.
+  samples for runner 262's approach to second on 50 / 202. On the return
+  to first after a foul (26 / 147), runner 8 lifts his toe early in the
+  turn to clear the edge of the bag at 3.119 s.

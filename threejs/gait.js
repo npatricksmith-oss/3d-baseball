@@ -616,7 +616,11 @@ export function gait(
         ankle.y = lerp(ankle.y, target.y, stay)
         toe = lerp(toe, print.toe, stay)
         tilt = lerp(tilt, shift, stay)
-        const clearance = nearBag * ease(end, 0, 0.105) * (1 - ease(end, 0.23, 0.5))
+        // Turning back onto the bag can swing the toe across the wall
+        // before mid-step, even with the starting heel outside it.
+        const returning = to.wall * ease(Math.abs(to.toe - from.toe), 1.25, Math.PI / 2)
+        const rise = u < 0.5 ? lerp(nearBag, 1, 0.25 * nearBag * returning) : nearBag
+        const clearance = rise * ease(end, 0, 0.105) * (1 - ease(end, 0.23, 0.5))
         ankle.z = Math.max(ankle.z, soleHeight(tilt) + 0.095 * clearance)
       }
       // At mid-swing a folded ankle can be high while the toe still

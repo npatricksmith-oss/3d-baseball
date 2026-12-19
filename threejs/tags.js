@@ -1,4 +1,5 @@
-import { angle, ease, joint, point, turn } from './motion.js'
+import { shoulderCap, solveArm } from './arms.js'
+import { angle, ease, forward, joint, lerp, point, turn } from './motion.js'
 import { solveLeg } from './legs.js'
 import { profile } from './profiles.js'
 import { poseAt } from './tracks.js'
@@ -22,7 +23,7 @@ export function fieldingAt(play, events, t, contact, base = 27.432) {
   }
   if (t < at) return { actor, pose }
 
-  sweep(play, event, t, pose)
+  sweep(play, event, t, pose, base)
   const glove = pose.arms[pose.gloveArm].hand
   if (throwAt == null) return { actor, pose, ball: glove }
 
@@ -44,7 +45,7 @@ export function fieldingAt(play, events, t, contact, base = 27.432) {
 // TagContact supplies the time and runner, but no glove track. Sweep from
 // the recorded catch or carry to the near side of the runner. Work relative
 // to the holder so a fielder chasing a runner keeps moving during the tag.
-function sweep(play, event, t, pose) {
+function sweep(play, event, t, pose, base) {
   for (const [i, tag] of event.tags.entries()) {
     const previous = event.tags[i - 1]
     const next = event.tags[i + 1]
@@ -62,11 +63,16 @@ function sweep(play, event, t, pose) {
     const offset = poseAt(runner.track, tag.at).position.sub(plant)
     const point = poseAt(actor.track, t).position
     if (diving) {
-      // Meet the extended forearm instead of sweeping above a prone runner.
-      const arm = playerPose(play, runner, tag.at, event.at, event).arms[1]
-      const forearm = arm.elbow.clone().lerp(arm.hand, 0.2)
-      offset.copy(forearm).sub(plant).setZ(0)
-      point.add(offset).setZ(forearm.z + 0.08)
+      const { target, heading } = diveTag(play, runner, tag.at, event, base)
+      offset.copy(target).sub(plant).setZ(0)
+      // Approach from above and toward the bag to clear the moving sleeve.
+      // Cap the arc at 27 cm, finishing at 7 m/s down into the tag.
+      const lift = 0.27 * Math.tanh(7 * Math.max(0, tag.at - t) / 0.27)
+      point.add(offset).addScaledVector(forward(heading), 0.7 * lift).setZ(target.z + lift)
+      // Roll the closed web inward. A right-hand mitt needs more turn.
+      pose.glove.roll = lerp(pose.glove.roll, pose.gloveArm ? 1.085 : 0.93, weight)
+      pose.glove.hinge = lerp(pose.glove.hinge, 0.735, weight)
+      pose.glove.turn = lerp(pose.glove.turn ?? 0, pose.gloveArm ? 1.365 : 0.82, weight)
     } else {
       offset.setLength(Math.max(0, offset.length() - 0.17))
       point.add(offset).setZ(event.terminal ? 0.52 : 0.9)
@@ -75,6 +81,19 @@ function sweep(play, event, t, pose) {
     pose.glove.close = Math.max(pose.glove.close, weight)
     return
   }
+}
+
+// Aim the closed leather at the outside of the elbow. The rig fits
+// the wrist and moves the elbow away from the original pose guide.
+// Leave room for the mitt between the pocket and the arm, measured
+// along the dive so the same grip works on either side of the diamond.
+function diveTag(play, runner, at, event, base) {
+  const dive = playerPose(play, runner, at, event.at, [event], base)
+  const arm = dive.arms[1]
+  const { stature } = profile(runner)
+  solveArm(arm, shoulderCap(dive, arm), 1, stature)
+  const heading = dive.chest
+  return { heading, target: point(arm.elbow, heading, 0.06, 0.047, 0.13 * stature) }
 }
 
 // The glove model places the pocket at the hand. Lean with the reach,
