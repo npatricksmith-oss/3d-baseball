@@ -18,7 +18,9 @@ enum PitchOutcome : ubyte {
   InPlay = 6, HitByPitch = 7, HitUmpire = 8, FoulBunt = 9, MissedBunt = 10
 }
 
-// data-formats §4.5
+// data-formats §4.5. A live BattedBall writes Unknown for bb_stats to judge.
+// ForceOut describes an out. FieldersChoice describes a batter reaching safely.
+// Neither an advance on a throw nor ReachedOnError implies a batter choice.
 enum PaResult : ubyte {
   Unknown = 0, Single = 1, Double = 2, Triple = 3, HomeRun = 4, Walk = 5, IntentionalWalk = 6,
   HitByPitch = 7, Strikeout = 8, StrikeoutDroppedThirdReached = 9, GroundOut = 10, FlyOut = 11,

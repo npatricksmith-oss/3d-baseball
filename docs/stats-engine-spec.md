@@ -62,10 +62,30 @@ A line is a list of counters. **A new counter goes at the end** and a reader giv
 | Plate discipline | pitches seen, swings, swings that missed, pitches in the zone, swings in the zone, swings out of the zone (chases), called strikes |
 | Batted balls | balls put in play; ground balls, line drives, fly balls, pop-ups; hard-hit balls; the sum of exit speeds |
 
-- Hits, sacrifice flies and RBI are the scorer's rulings (rules-spec §10). The identity `PA = AB + BB + HBP + SF + SH` holds for every line (rules-spec §11, I2).
+- Hits, fielder's choices, sacrifice flies and RBI are the scorer's rulings (rules-spec §10). The identity `PA = AB + BB + HBP + SF + SH` holds for every line (rules-spec §11, I2).
 - A ball put in play is a fair ball or a foul that was caught. Types by launch angle [S: MLB Statcast glossary]: ground ball under 10°, line drive 10° to 25°, fly ball 25° to 50°, pop-up over 50°. Hard-hit: exit speed 95 mph or more [S: Statcast].
-- Grounded into a double play: **the official scorer's ruling**, the same one that takes the batter's RBI away [S: OBR 9.04(b)(1)]: at least two outs on a ball that was not caught in flight, at least one a force, and every out either a force or a runner who was forced when the play began (a reverse-force double play). A second out on a runner who was not forced is no GIDP. The engine reads `PlayRuling.ground_double_play`; it has no test of its own.
+- Grounded into a double play: **the official scorer's ruling**, the same one that takes the batter's RBI away [S: OBR 9.04(b)(1)]: at least two outs on a ball that was not caught in flight, at least one a force, and every out either a force or a tag on a previously forced runner going one base or returning to the starting base (a reverse-force double play). A tag on an extra-base attempt leaves the RBI intact. A charged muff at first that costs the second out takes away the RBI without adding a double play (9.04(b)(2)). The engine reads `PlayRuling.ground_double_play`; it has no test of its own.
 - A tag on a runner trying to steal counts as caught stealing. A tag on a throw behind a returning runner counts as a pickoff.
+
+#### When the batter reaches on a fielder's choice
+
+With a runner on first, the shortstop fields a grounder and throws to second. The runner is forced out. If the batter beats the relay, his line gets one at-bat, one FC and no hit. If the relay gets him, it is a double play. If the force ends the inning before he arrives, the caption calls the force and the scorer records no reach.
+
+The batter also gets a choice when an infielder retires a preceding runner going one base or returning. If the first attempt on another runner fails, even when someone is tagged out later, the scorer asks whether an ordinary play at first would have retired the batter. A close call favors the hitter. Taking second on the throw after a single still counts as a single. A recorded error that let the batter reach, an award for a wild throw and an unresolved play each stay separate from FC. See the [2026 Official Baseball Rules](scoring-rules-obr-2026.md) for the definition and Rules 9.05, 9.06 and 9.12, and [rules-spec §10](rules-spec.md) for the game's 0.15-second margin.
+
+The rules also use “fielder's choice” to account for extra bases on a throw and advances while the defense plays on someone else or ignores the runner. Those advances do not add a choice to the batter's line. Under the Rule 9.06 comment, a runner from first put out at third limits the batter to a single. A runner out at home limits him to a double. The same limits apply when an error saves the runner from the out.
+
+The live rules write `PaResult::BattedBall` as `Unknown` for the scorer to decide. Since version 4, the scorer also checks recorded choices and hits. If an older log lacks touch times, a safe advance from home supports a recorded choice even when everyone was safe. If the log shows the third out came before the batter reached first, he gets neither a hit nor a choice. A stored double becomes a single if the batter took second on the throw or on an error.
+
+In scorer version 5, when another runner makes the third out before the batter reaches first, the box score counts the batter once as left on base (OBR 9.02(g)). The team and half-inning totals agree whether the saved play says `Unknown`, `Single` or `FieldersChoice`. With four at-bats, no runs and three outs, that leaves one runner on base (OBR 9.03(c)). A batter still on his way to first when the winning run scores also counts once. Both rules apply even when the log omits `ScorerEvidence` or lists no runners, including in schema 0.2.
+
+Scorer version 7 counts only outs made before the error when deciding whether an error cost the defense the third out. With one out and the bases loaded, a force at third makes two outs. If the second baseman then drops the throw that would have completed the force at second, the run counts but the batter gets no RBI. The defense gets credit for only one out on the play. Conversely, with one out and a runner scoring from third, a throwing error at first would have cost the defense only the second out. If the batter is then tagged trying for second, the RBI stands (OBR 9.04(a)(3)).
+
+Scorer version 8 checks whether the defense had already made a force out when the first baseman dropped a relay that would have completed a double play (OBR 9.04(b)(2)). The batter gets no RBI even if he is later tagged trying for second. A force made only after the drop does not take away the RBI.
+
+Scorer version 9 checks the time of each out or the last matching throw or carry. Advances can be logged together after the play and an out may appear before an earlier error. With only a reached-on-error result, the scorer counts an out on someone else toward the reconstructed third out only if there is evidence it came first.
+
+When the batter reaches first after a force and gets tagged trying for second, the caption calls both outs and the safe arrival. Both box scores, batting lines, the game lab and captions use that ruling. The old estimate remains for comparisons in `scorer_audit`.
 
 ### 2.2 Pitching (`PitLine`) [S: OBR 9.02(c)]
 
@@ -78,7 +98,7 @@ A line is a list of counters. **A new counter goes at the end** and a reader giv
 | Batted balls | as for batters |
 | Fastball | four-seam fastballs and sinkers thrown, and the sum of their release speeds |
 
-- **Runs are charged to the pitcher who put the runner on base** [S: OBR 9.16]. On a fielder's choice, the remaining runners and then the batter take the pitchers in the order they put runners on (9.16(g), rules-spec §10.6). If the batter gets a hit and the inherited runner is thrown out trying to advance, the reliever remains responsible for the batter. A run charged to a pitcher who has left the game (an inherited runner) goes in his total, home or away and month only, never in a split by batter's side or situation: those belong to the next pitcher's plate appearance. A relief pitcher's identity comes from the log's `Substitution` events (built with M6, 2026-12-15).
+- **Pitchers keep responsibility in order** [S: OBR 9.16(g)]. On a choice, the remaining runners move up past all the retired runners and the batter takes the last place. Suppose the starter walks one batter and a reliever walks two more. After forces at home and third, the starter is responsible for the runner now on second and the reliever for the batter on first. A runner thrown out taking an extra base on a hit does not transfer that responsibility. A run charged to a pitcher who has left the game (an inherited runner) goes in his total, home or away and month only, never in a split by batter's side or situation: those belong to the next pitcher's plate appearance. A relief pitcher's identity comes from the log's `Substitution` events (built with M6, 2026-12-15).
 - **Earned runs equal runs** until the scorer rules errors (rules-spec §10.2, backlog A17). The counter is separate so the stored format does not change then.
   - The scorer now rules throwing errors on pickoffs and steal attempts. Runs awarded directly on these errors are unearned in both totals and splits. Full inning reconstruction remains open (rules-spec §10.6).
 - **Win and loss** [S: OBR 9.17]: the pitchers of record when the lead was taken for good. The five-inning rule for a starter, saves and holds follow the scorer's one shared rule (`bb_stats::awards`), built with M6 on 2026-12-15. Quality start: 6 innings or more and 3 earned runs or fewer.
@@ -233,7 +253,7 @@ Statistics follow from the logs, so by league-spec §9.2 they are a **cache**. T
 | :--- | :--- | :--- |
 | `cache_stat_line` | season, level, player, club | his batting and pitching totals and splits and his fielding lines: a version byte, then sections (a tag, a split or a position, the counters as variable-length whole numbers) |
 | `cache_stat_env` | season, level | games counted, the run environment, each club's games |
-| `cache_stat_sum` | season, level | a checksum (BLAKE3) of that season's rows in the two tables above |
+| `cache_stat_sum` | season, level | a checksum (BLAKE3) of the scorer version and that season's rows in the two tables above |
 
 The writer omits trailing pickoff and fielding counters when all the added
 counters in that section are zero. Missing counters read as zero. This keeps
@@ -242,7 +262,7 @@ older rows byte-for-byte identical when verifying a save against its logs.
 1. **Written with each league day**, in the day's transaction: the rows of the players who played that day and the checksum (league-spec §9.5).
 2. **Opening a save trusts no cached number it has not checked.** This runs before anything can read the statistics, so a stale or damaged cache cannot reach a valuation or a screen:
    - *The season in progress* is made again from its logs (as the league's own season lines are). The cached rows are compared with it in full, splits and all, and written again if anything differs.
-   - *A finished season* is used from the cache only if it counts the games the save has, its rows are exactly the rows its checksum was made from, and they read. If rows were deleted (all or some), swapped or edited, a checksum is missing, or a row does not read, the season is **made again from its logs** and the cache rewritten.
+   - *A finished season* is used from the cache only if it counts the games the save has, its rows are exactly the rows its checksum was made from, and they read. A change of scorer version invalidates the old checksum. When that happens, or if rows or checksums are missing or damaged, the season is **made again from its logs**. A normal open writes the rebuilt cache. A spectator sees the new totals without changing the file.
    - Rows that belong to nothing (a season the league has not played, a level that does not exist) are removed.
 3. **Checked by `league verify`** (league-spec §9.8 item 4): every season's statistics are made again from the stored logs and compared with the stored rows, row for row. Each row that differs is named (player, club; changed, missing or not in the logs; the first five). Rows for a season with no games or for a level that does not exist are faults too, and so is a wrong checksum.
 4. **Outside every digest and seal.** The tables are not in the full-state digest or the day chain, so they cannot change the league's identity, and they can be deleted: the next open makes them again from the logs.
@@ -253,7 +273,9 @@ older rows byte-for-byte identical when verifying a save against its logs.
 
 **Compatibility.** The three cache tables can be rebuilt from the logs and are outside the save digest. Layout 2 adds the second batting order (league-spec §9.9). Scorer version 2 changes inherited-runner charges. On migration, the record book and player pages both use the pitching totals rebuilt from each finished big-league regular season's logs, across all clubs. A run reassigned between pitchers moves the loss when it decided the game and adjusts each pitcher's season score by one run. Historical awards stay as issued. The sealed career lines contribute to the save digest.
 
-`league verify` reads the original file without upgrading it or repairing the cache. It checks layout 1's original checksum before allowing for scoring differences in the player lines. A bad checksum is a fault. A clean layout 1 save gets a “needs migration” message even when the new scorer gives identical totals.
+`league verify` reads the original file without upgrading it or repairing the cache. For layout 1 it replays the logs with the original scoring rules and checks the player lines, run environment and original checksum together. A double that now counts as a single can change all three. A mismatch against the original rules is a fault. A clean layout 1 save gets a “needs migration” message even when the new scorer gives identical totals.
+
+Layout 2 saves written by scorer version 2 used a different checksum. When that checksum matches the stored rows, verification replays the original batting rules with version 2 pitcher charges and checks every row and the run environment against the logs. An intact cache passes verification. A spectator sees current statistics in memory, and the next writable open refreshes the cache without changing the save layout.
 
 **If logs are ever dropped** (league-spec §13 item 2, option B), these rows become the only record of those seasons. They must then be sealed like `career_line`.
 
@@ -382,6 +404,35 @@ An 8-club league, 24 games each, seed 3, season 1 (96 regular-season games, 7,19
 Not measured: a 162-game season of 30 clubs (about 20 minutes here).
 
 ---
+
+### 9.1 Fielder's choices (2026-12-17)
+
+In `sim/`, run `cargo test -p bb_stats --test fielders_choice -- --nocapture`. The test uses 300 games with the default rosters, seeds 0–299. It checks the scorer against the batter and team box scores and the game lab. The bands allow for different mixes of balls in play. They guard against large regressions and are not MLB targets.
+
+| Sample | Choices | Per team per game | Per 100 plate appearances | Share of ground balls |
+| :--- | ---: | ---: | ---: | ---: |
+| Old lab estimate | 431 | 0.718 | 1.90 | 425 / 8,105 (5.24%) |
+| Old official scorer | 490 | 0.817 | 2.16 | 484 / 8,105 (5.97%) |
+| Updated scorer and lab | 490 | 0.817 | 2.16 | 484 / 8,105 (5.97%) |
+| MLB 2023, supplied comparison | — | ≈0.89 | ≈2.3 | Not supplied |
+
+The simulation had 22,718 plate appearances. Of the 490 choices, 422 were forces, eight were tags and 60 were unsuccessful attempts. The old lab missed those 60 and counted one single as a choice (seed 40, play 20). The timeline already used the official scorer for most plays. The new captions lead with the force on those 422 plays. That leaves 68 captions using the phrase “fielder's choice” (0.11 per team per game), while the batting lines count all 490. The simulation is a little below the supplied MLB rate. The scoring change leaves the fielders' decisions alone.
+
+The only hit values that changed were four doubles scored as singles under the Rule 9.06 comment (seed/play 91/272, 106/159, 132/151 and 248/212). In each, the runner from first was tagged out at third. The batter reached second on the play. Other examples to check are 2/39 (force at second), 1/153 (unsuccessful play at second with an ordinary out available at first), 5/263 (runner from second tagged at third) and 20/205 (bases awarded for a throw out of play).
+
+**MLB comparison.** Rocky supplied rounded rates from Retrosheet's 2023 event files (2,430 games, 184,104 plate appearances). In that count, forces averaged 0.74 per team per game (1.95% of trips to the plate). Other choices averaged 0.145 (0.38%). The game averaged 0.703 (1.86%) and 0.113 (0.30%) respectively. The totals above combine both kinds. The simulation uses launch angles below 10° as an estimate of grounders.
+
+**Separate comparison from commit `508ad8c1`.** That audit reports a count across all 30 [Retrosheet 2023 regular-season event files](https://github.com/chadwickbureau/retrosheet/tree/96130713c01dcd970e8aa9acf8d9e204ca199c8c/seasons/2023) using the same 2,430 games and 184,104 plate appearances. A recorded batter advance (`B-`) on a force (`/FO`, 3,594) or another choice (`FC`, 695) gives 4,289 plays, close to Rocky’s rounded estimate. Grounders here use the G and BG play codes.
+
+| Which 2023 plays count | Per team per game | Per 100 plate appearances | Share of ground balls |
+| :--- | ---: | ---: | ---: |
+| All those recorded advances | 0.883 | 2.33 | 4,235 / 53,501 (7.92%) |
+| Exclude errors, sacrifices, double and triple plays and batter outs | 0.805 | 2.12 | 3,859 / 53,501 (7.21%) |
+| Also exclude the final play of every half-inning | 0.527 | 1.39 | 2,511 / 53,501 (4.69%) |
+
+That audit rates its confidence high in the counts and moderate in the comparison. For instance, 1,337 of the recorded force advances ended a half-inning. The record can show a move to first without saying whether the batter got there before the third out. Removing every last play also loses real choices, including walk-offs. An error elsewhere on a play can leave a valid choice intact. These estimates show how much the counting convention matters. They cannot tell us by themselves whether the defense goes after the lead runner too often.
+
+The information used here was obtained free of charge from and is copyrighted by Retrosheet. Interested parties may contact Retrosheet at [www.retrosheet.org](https://www.retrosheet.org).
 
 ## 10. Tests
 

@@ -37,6 +37,7 @@ pub fn chain(prev: &Digest, frame: &[u8]) -> Digest {
 /// Streams a game's log into memory, maintaining the digest chain.
 pub struct LogWriter {
     out: Vec<u8>,
+    latest_start: Option<usize>,
     digest: Digest,
     play_digests: Vec<(u32, Digest)>,
 }
@@ -46,7 +47,7 @@ impl LogWriter {
     pub fn new(header_frame: &[u8]) -> Self {
         let mut out = Vec::with_capacity(64 * 1024);
         out.extend_from_slice(header_frame);
-        Self { out, digest: [0; 32], play_digests: Vec::new() }
+        Self { out, latest_start: None, digest: [0; 32], play_digests: Vec::new() }
     }
 
     /// Append one play. `build` receives a fresh builder and returns the finished events
@@ -71,15 +72,17 @@ impl LogWriter {
             .and_then(|f| flatbuffers::size_prefixed_root::<PlayRecord>(f).map_err(LogError::from))
             .expect("valid PlayRecord frame");
         assert_eq!(rec.play_index(), play_index, "PlayRecord index disagrees with the writer");
+        self.latest_start = Some(self.out.len());
         self.out.extend_from_slice(frame);
         self.digest = chain(&self.digest, frame);
         self.play_digests.push((play_index, self.digest));
         self.digest
     }
 
-    /// Decode the most recently written play for presentation, without finalizing the log.
+    /// Read the latest play without rescanning all preceding frames on every completed PA.
     pub fn latest_play(&self) -> Option<PlayRecord<'_>> {
-        let frame = frames(&self.out).ok()?.into_iter().last()?;
+        let start = self.latest_start?;
+        let frame = &self.out[start..];
         if !flatbuffers::buffer_has_identifier(frame, FILE_ID, true) { return None; }
         flatbuffers::size_prefixed_root::<PlayRecord>(frame).ok()
     }

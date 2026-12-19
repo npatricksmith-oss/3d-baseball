@@ -83,7 +83,8 @@ Fielding and throwing:
 - [~] A. "here's a video you should review and compare against the swing agy built" (2026-11-30, second look at the Konnor Griffin video) + Mookie Betts slow-mo universal swing pass (2026-11-30, `YYC9aS60Q60`). *Fixed on `work/base-swing-visuals`: hips and back knee go first on the swing's own clock before chest and bat; stance/load hands sit at shoulder height with relaxed elbows off the ribs and outward slot clearance; stride widened to 98 cm with a clean 22 cm lift; post-contact extension stays on a tight rotational arc over a braced front leg with backward spine tilt held through extension (no forward lunge/knee collapse) and monotonic chest wrap to a high finish; eyes stay down on the contact zone ~80 ms after contact before tracking the batted ball; swings and misses follow through cleanly. Left: you have not seen it moving yet (`bin/swing-viewer.sh`) (Unreal — paused). Individual stances and finishes added 2026-12-12.* → THREEJS-TASKS.md
 
 # Stats
-- [ ] B. Clarify what "fielder's choice" means; I think the game uses it too liberally. → THREEJS-TASKS.md
+- [x] B. Clarify what "fielder's choice" means; I think the game uses it too liberally. → THREEJS-TASKS.md
+  *On a grounder, the defense goes after another runner. The batter gets on because of that choice. The game used to say “fielder’s choice” even on a force. Now it names the force and says the batter is safe. The lab missed some choices when everyone was safe. It now agrees with the scorer. In 300 games both counted 0.82 per team per game, close to MLB’s 0.89. That’s 2.16 per 100 trips to the plate and 5.97% of grounders.*
 - [~] B. Implement statistics. *The sim works out batting lines and the box score from each game's record; no statistics screens yet.* → THREEJS-TASKS.md
 
 # Saved plays, 2026-11-15 night (seed 3647)

@@ -176,8 +176,8 @@ pub fn box_text(g: &GameBook, b: &bb_stats::BoxScore) -> String {
         let _ = writeln!(out, "{:<24}{cells}{:>5}{:>4}{:>5}", name(side), b.teams[side].runs, b.teams[side].h, b.teams[side].left_on_base);
     }
     for side in 0..2 {
-        let _ = writeln!(out, "\n{} batting\n{:<24}{:>4}{:>3}{:>3}{:>4}{:>4}{:>4}{:>4}{:>4}{:>4}{:>4}{:>4}{:>5}", name(side), "", "AB", "R", "H", "2B", "3B", "HR", "RBI", "BB", "SO", "SB", "CS", "Pit");
-        let row = |label: String, l: &BatLine| format!("{:<24}{:>4}{:>3}{:>3}{:>4}{:>4}{:>4}{:>4}{:>4}{:>4}{:>4}{:>4}{:>5}", label, l.ab, l.r, l.h, l.d2, l.d3, l.hr, l.rbi, l.bb, l.k, l.sb, l.cs, l.pitches);
+        let _ = writeln!(out, "\n{} batting\n{:<24}{:>4}{:>3}{:>3}{:>4}{:>4}{:>4}{:>4}{:>4}{:>4}{:>4}{:>4}{:>4}{:>5}", name(side), "", "AB", "R", "H", "2B", "3B", "HR", "RBI", "BB", "SO", "SB", "CS", "FC", "Pit");
+        let row = |label: String, l: &BatLine| format!("{:<24}{:>4}{:>3}{:>3}{:>4}{:>4}{:>4}{:>4}{:>4}{:>4}{:>4}{:>4}{:>4}{:>5}", label, l.ab, l.r, l.h, l.d2, l.d3, l.hr, l.rbi, l.bb, l.k, l.sb, l.cs, l.fc, l.pitches);
         for x in &g.sides[side].batters {
             let _ = writeln!(out, "{}", row(format!("{} {} {}", x.who.batting_order, if x.who.family.is_empty() { &x.who.name } else { &x.who.family }, x.who.position_code()), &x.lines[0]));
         }
@@ -573,7 +573,7 @@ mod tests {
         let log = bb_game::game::simulate_game(5).log;
         let (g, b) = (bb_stats::game::game_book(&log).unwrap(), bb_stats::box_score(&log).unwrap());
         let text = box_text(&g, &b);
-        assert!(text.contains("batting") && text.contains("pitching") && text.contains("(W)") && text.contains("(L)") && text.contains("innings)"), "{text}");
+        assert!(text.contains("batting") && text.contains(" FC") && text.contains("pitching") && text.contains("(W)") && text.contains("(L)") && text.contains("innings)"), "{text}");
         let mut game = bb_game::game::Game::new(5, false);
         (0..40).for_each(|_| drop(game.step_pitch()));
         let part = game.log_through(40);

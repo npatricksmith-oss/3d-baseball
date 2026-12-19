@@ -3,7 +3,7 @@
 //! put out going, by the outs before the play; tag-ups from third on caught outfield flies;
 //! and outs on the bases by cause, per team-game. `-- [games] [first seed]`;
 //! `BB_SEND_TWO_OUT_Z=<z>` runs with another caution for the two-out send home.
-use bb_game::{game::{classify_bip, Game}, play::FielderAttrs};
+use bb_game::{game::Game, play::FielderAttrs};
 use bb_rules::{Event, Input, OutKind};
 use bb_stats::scorer::{score_play, Outcome, DEFAULT_CHOICE_MARGIN_S};
 
@@ -32,7 +32,7 @@ fn run(seeds: std::ops::Range<u64>) -> Counts {
         loop {
             let Some(s) = g.step_pitch() else { break };
             let (bases, outs_before) = (s.viz.delivery.runners, s.outs_before);
-            let (reached, hit) = classify_bip(s.batter, &s.rules_events, &s.facts);
+            let hit = matches!(s.scorer_ruling.map(|r| r.outcome), Some(Outcome::Hit(_)));
             let caught = s.rules_events.iter().any(|e| matches!(e, Event::RunnerOut { kind: OutKind::FlyOut, .. }));
             let mut outs_here = Vec::new();
             for e in &s.rules_events {
@@ -41,7 +41,7 @@ fn run(seeds: std::ops::Range<u64>) -> Counts {
                         outs_here.push(*runner);
                         if caught {
                             oob_catch += 1
-                        } else if reached && hit {
+                        } else if hit {
                             if *runner == s.batter { oob_hit_batter += 1 } else { oob_hit_other += 1 }
                         } else {
                             oob_other += 1

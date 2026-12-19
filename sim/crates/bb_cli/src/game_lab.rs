@@ -55,13 +55,13 @@ fn batting_lines(r: &GameResult) {
             if w.rain { "rain" } else { "dry" }, w.wind_mph, w.toward_deg);
     }
     for (side, team) in ["Away", "Home"].iter().enumerate() {
-        println!("\n{:<36}{:>4}{:>4}{:>4}{:>4}{:>4}{:>4}{:>4}{:>5}{:>4}{:>4}{:>5}{:>4}{:>4}{:>5}", format!("{team} batting (bats/throws)"), "PA", "AB", "R", "H", "2B", "3B", "HR", "RBI", "BB", "K", "HBP", "SB", "CS", "POff");
+        println!("\n{:<36}{:>4}{:>4}{:>4}{:>4}{:>4}{:>4}{:>4}{:>5}{:>4}{:>4}{:>5}{:>4}{:>4}{:>4}{:>5}", format!("{team} batting (bats/throws)"), "PA", "AB", "R", "H", "2B", "3B", "HR", "RBI", "BB", "K", "HBP", "FC", "SB", "CS", "POff");
         for l in &b.batting[side] {
             let who = format!("{} {:<2} #{:<2} {}/{} {}", l.batting_order, l.position_code(), l.number, l.bats, l.throws, l.name);
-            println!("{who:<36}{:>4}{:>4}{:>4}{:>4}{:>4}{:>4}{:>4}{:>5}{:>4}{:>4}{:>5}{:>4}{:>4}{:>5}", l.pa, l.ab, l.runs, l.h, l.doubles, l.triples, l.hr, l.rbi, l.bb, l.k, l.hbp, l.sb, l.cs, l.pickoffs);
+            println!("{who:<36}{:>4}{:>4}{:>4}{:>4}{:>4}{:>4}{:>4}{:>5}{:>4}{:>4}{:>5}{:>4}{:>4}{:>4}{:>5}", l.pa, l.ab, l.runs, l.h, l.doubles, l.triples, l.hr, l.rbi, l.bb, l.k, l.hbp, l.fc, l.sb, l.cs, l.pickoffs);
         }
         let t = &b.teams[side];
-        println!("{:<36}{:>4}{:>4}{:>4}{:>4}{:>4}{:>4}{:>4}{:>5}{:>4}{:>4}{:>5}{:>4}{:>4}{:>5}   LOB {}   E {}", "Totals", t.pa, t.ab, t.runs, t.h, t.doubles, t.triples, t.hr, t.rbi, t.bb, t.k, t.hbp, t.sb, t.cs, t.pickoffs, t.left_on_base, t.errors);
+        println!("{:<36}{:>4}{:>4}{:>4}{:>4}{:>4}{:>4}{:>4}{:>5}{:>4}{:>4}{:>5}{:>4}{:>4}{:>4}{:>5}   LOB {}   E {}", "Totals", t.pa, t.ab, t.runs, t.h, t.doubles, t.triples, t.hr, t.rbi, t.bb, t.k, t.hbp, t.fc, t.sb, t.cs, t.pickoffs, t.left_on_base, t.errors);
         if t.undetermined > 0 { println!("{} batted-ball rulings lack evidence", t.undetermined); }
     }
     println!();
@@ -187,9 +187,8 @@ pub fn games(a: GamesArgs) {
     );
     println!("extra-inning games {}, walk-offs {}", rs.iter().filter(|r| r.innings > 9).count(), rs.iter().filter(|r| r.walk_off).count());
     // By batted-ball type: hit rate, the batter reaching on a fielder's choice, and plays with
-    // two or more outs. Hits and fielder's choices are the provisional lab ruling
-    // `bb_game::game::classify_bip`, not the official scorer (no errors, no judgment calls).
-    println!("by batted-ball type (hit / FC are a provisional ruling, not the scorer's):");
+    // two or more outs. Both batting results use the same scorer as the box score.
+    println!("by batted-ball type (FC = reached on a fielder's choice):");
     let mut by = [(0u32, 0u32, 0u32, 0u32); 4];
     for r in &rs {
         for b in &r.bip_detail {

@@ -41,30 +41,7 @@ fn main() {
                 3
             };
             n[k][0] += 1;
-            let batter = step.rules_events.iter().find_map(|e| {
-                if let Event::PlateAppearanceEnded { batter, .. } = e {
-                    Some(*batter)
-                } else {
-                    None
-                }
-            });
-            let Some(batter) = batter else { continue };
-            let (_, hit) = bb_game::game::classify_bip(batter, &step.rules_events, &step.facts);
-            if !hit {
-                continue;
-            }
-            let bases = step
-                .rules_events
-                .iter()
-                .filter_map(|e| {
-                    if let Event::RunnerAdvanced { runner, to, .. } = e {
-                        (*runner == batter).then_some(*to)
-                    } else {
-                        None
-                    }
-                })
-                .max()
-                .unwrap_or(1);
+            let Some(bb_stats::scorer::Outcome::Hit(bases)) = step.scorer_ruling.map(|r| r.outcome) else { continue };
             n[k][bases.clamp(1, 4) as usize] += 1;
         }
     }

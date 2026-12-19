@@ -7,7 +7,7 @@
 //! (env `BB_BAT_SPEED_SIGMA` m/s, `BB_AIM_OFFSET_Z` m, `BB_K_SWING` (miss and effort together), `BB_K_MISS`, `BB_K_EFFORT`, `BB_K_PERCEPTION`, `BB_K_COMMAND`, `BB_BAT_SPEED_MU` m/s: counterfactual population, aim, noise scales and mean bat speed)
 
 use bb_agents::batter::count_group;
-use bb_game::game::{Game, classify_bip};
+use bb_game::game::Game;
 use bb_game::pa::PitchRecord;
 use bb_game::play::{home_positions, run_time};
 use bb_math::Vec3;
@@ -618,7 +618,7 @@ fn main() {
                                     }
                                     Outcome::Hit(3) => { s.hits += 1; s.triples += 1; }
                                     Outcome::Hit(4) => { s.hits += 1; s.hrs += 1; }
-                                    Outcome::FieldersChoice | Outcome::ReachedOnThrowAward => { s.fc += 1; }
+                                    Outcome::FieldersChoice => { s.fc += 1; }
                                     Outcome::Out => { s.outs += 1; }
                                     _ => {}
                                 }
@@ -674,11 +674,12 @@ fn main() {
                             if outs >= 2 {
                                 gb_outs_dp += 1;
                             }
-                            let (rf, hit) = classify_bip(st.batter, &st.rules_events, &st.facts);
+                            let outcome = st.scorer_ruling.map(|r| r.outcome);
+                            let hit = matches!(outcome, Some(Outcome::Hit(_)));
                             if hit {
                                 gb_hit_clas += 1;
                             }
-                            if rf && !hit {
+                            if outcome == Some(Outcome::FieldersChoice) {
                                 gb_fc_only += 1;
                             }
 
@@ -1151,7 +1152,7 @@ fn main() {
     // ---- Q3: Ground Ball Diagnosis
     println!("\n=== Q3: GROUND BALLS (LA < 10 deg, PaResult::BattedBall) ===");
     let gb_tot = gb_n.iter().sum::<u32>().max(1);
-    println!("Total GB: {gb_tot} -> Through: {} ({:.1}%), IFH: {} ({:.1}%), Outs: {} ({:.1}%, 2+outs {}), Total Hit% (through+IFH): {:.3}, classify_bip hit {:.3}, FC-only {:.3}",
+    println!("Total GB: {gb_tot} -> Through: {} ({:.1}%), IFH: {} ({:.1}%), Outs: {} ({:.1}%, 2+outs {}), Total Hit% (through+IFH): {:.3}, scorer hit {:.3}, FC-only {:.3}",
         gb_n[0], 100.0 * gb_n[0] as f64 / gb_tot as f64,
         gb_n[1], 100.0 * gb_n[1] as f64 / gb_tot as f64,
         gb_n[2], 100.0 * gb_n[2] as f64 / gb_tot as f64, gb_outs_dp,
