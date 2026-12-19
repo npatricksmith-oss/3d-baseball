@@ -135,7 +135,7 @@ export function park(parent, p) {
     [0, d * 2],
   ]
   playingSurface(parent, p, bases)
-  backstop(parent)
+  backstop(parent, p)
   stands(parent, p)
   const poles = [p.fence[0], p.fence.at(-1)]
   const chalk = mesh(parent, markings(poles), '#eee8d9')
@@ -296,9 +296,63 @@ function surfaceDetail() {
   return texture
 }
 
+// The front face runs clockwise from the right pole around home to left.
+// Leave the dugouts open, and extend the roof away from the playing field.
+export function foulGeometry(panels) {
+  const geometry = new T.BufferGeometry()
+  const positions = [],
+    uv = [],
+    indices = []
+  function face(a, b, c, d, material, repeat = 1) {
+    const i = positions.length / 3
+    positions.push(...a, ...b, ...c, ...d)
+    uv.push(0, 0, repeat, 0, repeat, 1, 0, 1)
+    geometry.addGroup(indices.length, 6, material)
+    indices.push(i, i + 1, i + 2, i, i + 2, i + 3)
+  }
+  for (const { from, to, height, roof } of panels) {
+    const [x, y] = from,
+      [u, v] = to
+    const length = Math.hypot(u - x, v - y)
+    if (![x, y, u, v, height].every(Number.isFinite) || !length || height < 0 || height > 15)
+      throw new Error('Invalid foul wall.')
+    if (height === 0) {
+      if (!Number.isFinite(roof) || roof <= 0 || roof > 15) throw new Error('Invalid dugout roof.')
+      const dx = (3 * (y - v)) / length,
+        dy = (3 * (u - x)) / length
+      face([x, y, roof], [u, v, roof], [u + dx, v + dy, roof], [x + dx, y + dy, roof], 0)
+    } else {
+      const pad = Math.min(height, 3.2)
+      face([x, y, 0], [u, v, 0], [u, v, pad], [x, y, pad], height > pad ? 1 : 0)
+      if (height > pad)
+        face([x, y, pad], [u, v, pad], [u, v, height], [x, y, height], 2, length / (height - pad))
+    }
+  }
+  geometry.setAttribute('position', new T.Float32BufferAttribute(positions, 3))
+  geometry.setAttribute('uv', new T.Float32BufferAttribute(uv, 2))
+  geometry.setIndex(indices)
+  geometry.computeVertexNormals()
+  return geometry
+}
+
+function screenMap() {
+  const canvas = document.createElement('canvas')
+  canvas.width = canvas.height = 512
+  const ctx = canvas.getContext('2d')
+  ctx.fillStyle = '#142932'
+  for (let i = 0; i < 512; i += 16) {
+    ctx.fillRect(i, 0, 1, 512)
+    ctx.fillRect(0, i, 512, 1)
+  }
+  const map = new T.CanvasTexture(canvas)
+  map.wrapS = T.RepeatWrapping
+  map.colorSpace = T.SRGBColorSpace
+  return map
+}
+
 // A dark, padded backdrop behind the plate keeps white leather and the
 // hitter's silhouette readable through the centre-field lens.
-function backstop(parent) {
+function backstop(parent, park) {
   const canvas = document.createElement('canvas')
   canvas.width = 2048
   canvas.height = 320
@@ -339,6 +393,15 @@ function backstop(parent) {
   }
   const texture = new T.CanvasTexture(canvas)
   texture.colorSpace = T.SRGBColorSpace
+  if (park.foulWalls) {
+    parent.add(new T.Mesh(foulGeometry(park.foulWalls), [
+      new T.MeshLambertMaterial({ color: park.wallColor }),
+      new T.MeshLambertMaterial({ map: texture }),
+      new T.MeshBasicMaterial({ map: screenMap(), transparent: true, opacity: 0.6, depthWrite: false }),
+    ]))
+    return
+  }
+  // Recordings before the boundary export used this fixed backdrop.
   const wall = mesh(
     parent,
     new T.PlaneGeometry(20.48, 3.2).rotateX(Math.PI / 2).rotateZ(Math.PI),

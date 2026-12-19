@@ -67,3 +67,73 @@ fn the_game_and_log_agree_on_park_and_elevation() {
         assert_eq!(saved.elevation_ft, elevation);
     }
 }
+
+#[test]
+fn recorded_first_contacts_match_the_local_outfield_wall() {
+    use bb_physics::ground::{Segment, SegmentEnd};
+    use bb_rules::{Input, Touch};
+
+    let mut caroms = 0;
+    let mut clears = 0;
+    for index in [0, 27, 29] {
+        for seed in 0..3 {
+            let build = |record| {
+                Game::with_park(
+                    seed,
+                    record,
+                    &Default::default(),
+                    Conditions::default(),
+                    index,
+                )
+            };
+            let mut game = build(true);
+            let ball = game.weather().flight().ball;
+            while let Some(step) = game.step_pitch() {
+                // Stop at the first real touch. The projected path can continue
+                // through a catch or a deflection and reach a wall much later.
+                let first = step
+                    .facts
+                    .iter()
+                    .find(|f| matches!(f, Input::BallTouched { .. } | Input::GloveSecured { .. }));
+                let Some(Input::BallTouched { what, .. }) = first else {
+                    continue;
+                };
+                let (x, y, out) = match *what {
+                    Touch::Wall { x, y } => (x, y, false),
+                    Touch::OutOfPlay { x, y, .. } => (x, y, true),
+                    _ => continue,
+                };
+                let w = game.field().ball_clearance(x, y, ball.radius);
+                if w.kind != WallKind::Fence {
+                    continue;
+                }
+                let Some(Segment::Flight { tr, end }) =
+                    step.batted.as_ref().and_then(|p| p.segments.first())
+                else {
+                    panic!("a first touch on the fence needs a flight");
+                };
+                let hit = tr.last().s.r;
+                assert!((hit.x - x).hypot(hit.y - y) < 0.001);
+                let angle = x.atan2(y);
+                assert!((x.hypot(y) - game.field().fence_at(angle)).abs() < 0.001);
+                assert_eq!(
+                    out,
+                    hit.z >= game.field().fence_height_at(angle) + ball.radius
+                );
+                if out {
+                    assert!(matches!(end, SegmentEnd::OverFence { .. }));
+                    clears += 1;
+                } else {
+                    assert_eq!(*end, SegmentEnd::Wall);
+                    caroms += 1;
+                }
+            }
+            let mut plain = build(false);
+            while plain.step_pitch().is_some() {}
+            let (a, b) = (game.finish(), plain.finish());
+            assert!(a.complete && b.complete);
+            assert_eq!(a.log, b.log);
+        }
+    }
+    assert!(caroms > 0 && clears > 0);
+}

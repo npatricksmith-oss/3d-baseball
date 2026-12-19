@@ -164,7 +164,13 @@ impl Game {
         Self::from_spec_park(seed, record, spec, weather, crate::park::REFERENCE)
     }
 
-    pub fn from_spec_park(seed: u64, record: bool, spec: &GameSpec, mut weather: Conditions, index: u16) -> Result<Game, SpecError> {
+    pub fn from_spec_park(
+        seed: u64,
+        record: bool,
+        spec: &GameSpec,
+        mut weather: Conditions,
+        index: u16,
+    ) -> Result<Game, SpecError> {
         let park = crate::park::get(index);
         if park.index != crate::park::REFERENCE {
             weather.elevation_ft = park.elevation_ft;
@@ -202,11 +208,24 @@ impl Game {
         });
         let mut g = Game {
             park_index: park.index,
-            field: Field { wet: weather.rain, ..park.field },
-            res: GameResult { weather, complete: true, ..Default::default() },
+            field: Field {
+                wet: weather.rain,
+                ..park.field
+            },
+            res: GameResult {
+                weather,
+                complete: true,
+                ..Default::default()
+            },
             pending_rules: log.clone(),
             log,
-            writer: bb_schema::log::LogWriter::new(&crate::eventlog::header_with_park(seed, spec.game_id, &rosters, weather, &park)),
+            writer: bb_schema::log::LogWriter::new(&crate::eventlog::header_with_park(
+                seed,
+                spec.game_id,
+                &rosters,
+                weather,
+                &park,
+            )),
             rosters,
             sc,
             bs,

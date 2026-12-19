@@ -71,10 +71,19 @@ pub fn game(a: GameArgs) {
     let t0 = std::time::Instant::now();
     let index = a.park.unwrap_or(bb_game::park::REFERENCE);
     // Keep the prior weather-only command on the reference field, with Boston weather.
-    let weather = a.weather_seed.map(|seed| bb_game::weather::Conditions::seeded(
-        seed, a.park.unwrap_or(0), a.day.unwrap_or(90),
-    )).unwrap_or_default();
-    let mut game = bb_game::game::Game::with_park(a.seed, a.rrd.is_some() || a.pbp, &Default::default(), weather, index);
+    let weather = a
+        .weather_seed
+        .map(|seed| {
+            bb_game::weather::Conditions::seeded(seed, a.park.unwrap_or(0), a.day.unwrap_or(90))
+        })
+        .unwrap_or_default();
+    let mut game = bb_game::game::Game::with_park(
+        a.seed,
+        a.rrd.is_some() || a.pbp,
+        &Default::default(),
+        weather,
+        index,
+    );
     while game.step_pitch().is_some() {}
     let r = game.finish();
     if a.pbp {

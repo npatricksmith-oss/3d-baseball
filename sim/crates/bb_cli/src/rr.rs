@@ -78,7 +78,11 @@ pub fn log_flight(rec: &Rec, path: &str, tr: &Trajectory, color: [u8; 3], label:
 }
 
 /// A whole game on one `game_time` timeline: each pitch, each batted ball, a text log.
-pub fn log_game(path: &std::path::Path, g: &bb_game::game::GameResult, f: &bb_physics::ground::Field) {
+pub fn log_game(
+    path: &std::path::Path,
+    g: &bb_game::game::GameResult,
+    f: &bb_physics::ground::Field,
+) {
     let rec = open(path, "sim-cli game");
     log_field(&rec, &bb_physics::zone::Zone::for_batter(1.85, &Default::default()));
     let fence: Vec<[f32; 3]> = (0..=60)

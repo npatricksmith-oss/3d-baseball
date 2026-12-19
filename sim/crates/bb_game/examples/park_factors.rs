@@ -1,6 +1,7 @@
 //! cargo run --release -p bb_game --example park_factors -- 1000 [--match-elevation] [club IDs ...]
 //! Both teams combined, identical seeds and still, dry 70 F air at local elevation.
 //! --match-elevation also plays Cedar Hollow at the selected club's elevation.
+//! --csv START writes one row per completed game in seed batches, for long runs.
 use bb_game::{game::Game, park, weather::Conditions};
 
 #[derive(Default, Clone, Copy)]
@@ -13,7 +14,7 @@ struct Totals {
     foul_outs: u32,
 }
 
-fn play(index: u16, elevation_ft: i16, seed: u64) -> Totals {
+fn play(index: u16, elevation_ft: i16, seed: u64, csv: bool) -> Totals {
     let weather = Conditions {
         elevation_ft,
         ..Default::default()
@@ -33,10 +34,24 @@ fn play(index: u16, elevation_ft: i16, seed: u64) -> Totals {
         t.doubles += side.doubles;
         t.triples += side.triples;
     }
+    if csv {
+        let digest: String = r.digest.iter().map(|b| format!("{b:02x}")).collect();
+        println!(
+            "{index},{elevation_ft},{seed},{},{},{},{},{},{},{},{}",
+            t.runs,
+            t.hr,
+            t.hits,
+            t.doubles,
+            t.triples,
+            t.foul_outs,
+            r.warnings.join("|"),
+            digest
+        );
+    }
     t
 }
 
-fn sample(index: u16, elevation_ft: i16, n: usize) -> Vec<Totals> {
+fn sample(n: usize, play_game: impl Fn(usize) -> Totals + Sync) -> Vec<Totals> {
     // Let each worker take the next seed when ready. Extra innings and long
     // plays vary in cost. Restore seed order before taking paired differences.
     use std::sync::atomic::{AtomicUsize, Ordering};
@@ -53,7 +68,7 @@ fn sample(index: u16, elevation_ft: i16, n: usize) -> Vec<Totals> {
                         if i >= n {
                             return results;
                         }
-                        results.push((i, play(index, elevation_ft, i as u64)));
+                        results.push((i, play_game(i)));
                     }
                 })
             })
@@ -89,6 +104,26 @@ fn main() {
     let mut args = std::env::args().skip(1).peekable();
     let n = args.next().map_or(1000, |a| a.parse().unwrap());
     assert!(n > 1);
+    if args.next_if(|a| a == "--csv").is_some() {
+        let start: u64 = args.next().expect("starting seed").parse().unwrap();
+        assert!(args.next().is_none());
+        let sites: Vec<_> = (0..park::COUNT)
+            .chain([park::REFERENCE])
+            .map(park::get)
+            .collect();
+        println!("park,feet,seed,runs,hr,non_hr_hits,doubles,triples,foul_outs,warnings,digest");
+        sample(n * sites.len(), |i| {
+            let site = &sites[i % sites.len()];
+            play(
+                site.index,
+                site.elevation_ft,
+                start + (i / sites.len()) as u64,
+                true,
+            )
+        });
+        return;
+    }
+    let sample = |id, elevation, n| sample(n, |i| play(id, elevation, i as u64, false));
     let match_elevation = args.next_if(|a| a == "--match-elevation").is_some();
     let mut clubs: Vec<u16> = args.map(|a| a.parse().unwrap()).collect();
     if clubs.is_empty() {

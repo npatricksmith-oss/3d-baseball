@@ -193,6 +193,42 @@ fn main() -> Result<(), Box<dyn Error>> {
     Ok(())
 }
 
+// Continue clockwise from the right pole to the left, splitting at every
+// height change. Store the endpoints so the viewer needs no field equations.
+fn foul_walls(f: &Field) -> Vec<Value> {
+    let root = std::f64::consts::SQRT_2;
+    let side = |sign: f64| {
+        let c = f.foul_clear_m;
+        let at = |s: f64| [sign * (s + c) / root, (s - c) / root];
+        [
+            [sign * (root * c - f.backstop_m), -f.backstop_m],
+            at(0.),
+            at(f.dugout_from_m),
+            at(f.dugout_to_m),
+            at(f.foul_taper_m),
+        ]
+    };
+    let points: Vec<_> = [[f.fence_rf / root, f.fence_rf / root]]
+        .into_iter()
+        .chain(side(1.).into_iter().rev())
+        .chain(side(-1.))
+        .chain([[-f.fence_lf / root, f.fence_lf / root]])
+        .collect();
+    points
+        .windows(2)
+        .map(|pair| {
+            let [x, y] = pair[0];
+            let [u, v] = pair[1];
+            let w = f.ball_clearance((x + u) / 2., (y + v) / 2., 0.);
+            let mut panel = json!({"from": pair[0], "to": pair[1], "height": f.wall_top(&w)});
+            if f.is_dugout(&w) {
+                panel["roof"] = json!(f.dugout_roof_m);
+            }
+            panel
+        })
+        .collect()
+}
+
 // Sample both curves at the same angles, including centre and the two poles.
 // Four subdivisions of each original panel also keep near-pole chords short.
 fn park_data(game: &Game) -> Value {
@@ -211,6 +247,7 @@ fn park_data(game: &Game) -> Value {
         .unzip();
     json!({
         "id": site.index, "name": site.name, "wallColor": site.colors[0],
+        "foulWalls": foul_walls(field), "elevationFt": game.weather().elevation_ft,
         "fence": fence, "heights": heights, "height": field.tallest_fence(), "dirt": field.dirt_radius,
         "base": BASE_LINE_M, "rubber": PLATE_CENTER_M, "mound": MOUND_CENTER_M,
         "moundRadius": MOUND_R_M, "homeRadius": HOME_CIRCLE_R_M, "cut": BASE_CUT_R_M
@@ -231,6 +268,38 @@ fn every_exported_wall_follows_the_playing_boundary() {
         assert!(fence.len() >= 3);
         assert_eq!(p["id"], index);
         assert_eq!(p["height"], site.field.tallest_fence());
+        assert_eq!(p["elevationFt"], site.elevation_ft);
+        let mut dugouts = 0;
+        let mut previous = fence.last().unwrap();
+        for panel in p["foulWalls"].as_array().unwrap() {
+            let from = &panel["from"];
+            let to = &panel["to"];
+            for axis in 0..2 {
+                assert!(
+                    (previous[axis].as_f64().unwrap() - from[axis].as_f64().unwrap()).abs() < 1e-9
+                );
+            }
+            previous = to;
+            for t in [0.001, 0.5, 0.999] {
+                let mix = |axis: usize| {
+                    (1. - t) * from[axis].as_f64().unwrap() + t * to[axis].as_f64().unwrap()
+                };
+                let w = site.field.ball_clearance(mix(0), mix(1), 0.);
+                assert!(w.dist.abs() < 1e-9);
+                assert_eq!(panel["height"], site.field.wall_top(&w));
+                assert_eq!(panel["roof"].is_number(), site.field.is_dugout(&w));
+            }
+            if panel["roof"].is_number() {
+                dugouts += 1;
+                assert_eq!(panel["roof"], site.field.dugout_roof_m);
+            }
+        }
+        assert_eq!(dugouts, 2);
+        for axis in 0..2 {
+            assert!(
+                (previous[axis].as_f64().unwrap() - fence[0][axis].as_f64().unwrap()).abs() < 1e-9
+            );
+        }
         // Compare every front edge and its midpoint to the continuous curves.
         for (points, tops) in fence.windows(2).zip(heights.windows(2)) {
             for t in [0., 0.5, 1.] {

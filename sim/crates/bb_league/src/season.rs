@@ -618,13 +618,34 @@ impl League {
             elevation_ft: w.elevation_ft, humidity_pct: w.humidity_pct, rain: w.rain,
         }).unwrap_or_default();
         // Old games may have local weather but still played on the reference field.
-        let index = g.weather.and_then(|w| w.park_index).unwrap_or(bb_game::park::REFERENCE);
-        bb_game::game::Game::from_spec_park(self.seeds.game(self.season as u32, g.game_id), true, &self.spec(&job), weather, index).ok()
+        let index = g
+            .weather
+            .and_then(|w| w.park_index)
+            .unwrap_or(bb_game::park::REFERENCE);
+        bb_game::game::Game::from_spec_park(
+            self.seeds.game(self.season as u32, g.game_id),
+            true,
+            &self.spec(&job),
+            weather,
+            index,
+        )
+        .ok()
+    }
+
+    fn home_game(&self, j: &Job) -> bb_game::game::Game {
+        let weather = Conditions::seeded(self.seeds.season(self.season as u32), j.home, j.day);
+        bb_game::game::Game::from_spec_park(
+            self.seeds.game(self.season as u32, j.game_id),
+            false,
+            &self.spec(j),
+            weather,
+            j.home,
+        )
+        .expect("an automatic lineup is legal")
     }
 
     fn play_one(&self, j: &Job) -> Played {
-        let weather = Conditions::seeded(self.seeds.season(self.season as u32), j.home, j.day);
-        let mut game = bb_game::game::Game::from_spec_park(self.seeds.game(self.season as u32, j.game_id), false, &self.spec(j), weather, j.home).expect("an automatic lineup is legal");
+        let mut game = self.home_game(j);
         while game.step_pitch().is_some() {}
         let r = game.finish();
         Played { complete: r.complete && r.runs[0] != r.runs[1], record: GameRecord { weather: None, game_id: j.game_id, day: j.day, home: j.home, away: j.away, runs: r.runs, innings: r.innings, starters: j.starters, playoff: j.playoff, digest: r.digest, log_bytes: r.log.len() as u32 }, log: r.log }
@@ -1139,26 +1160,85 @@ mod tests {
     }
 
     #[test]
+    fn each_major_and_farm_home_club_selects_its_park() {
+        use bb_game::park;
+        let mut league = League::new(11, 30, 162).unwrap();
+        assert_eq!(league.teams.len(), park::COUNT as usize);
+        for home in 0..park::COUNT {
+            let away = (home + 1) % park::COUNT;
+            let games = [(100_001, away, home), (150_000, away, home)];
+            let site = park::get(home);
+            let jobs = league.jobs(1, &games, false);
+            assert_eq!(jobs.len(), games.len());
+            for job in jobs {
+                let game = league.home_game(&job);
+                let weather = Conditions::seeded(league.seeds.season(1), home, job.day);
+                assert_eq!(game.weather(), weather);
+                assert_eq!(weather.elevation_ft, site.elevation_ft);
+                let mut field = site.field;
+                field.wet = weather.rain;
+                assert_eq!(game.field(), &field);
+                let log = game.log_through(0);
+                let header = bb_schema::log::read(&log).unwrap().header;
+                let saved = bb_stats::GameWeather::read(header).unwrap();
+                assert_eq!(saved.park_index, Some(home));
+                assert_eq!(
+                    header.config().unwrap().park().unwrap().name(),
+                    Some(site.name)
+                );
+            }
+        }
+    }
+
+    #[test]
     fn unnamed_denver_game_replays_with_local_weather_on_cedar_hollow() {
         let mut league = League::new(11, 30, 162).unwrap();
         let denver = 27;
-        let g = *league.schedule.games.iter().find(|g| g.home == denver).unwrap();
+        let g = *league
+            .schedule
+            .games
+            .iter()
+            .find(|g| g.home == denver)
+            .unwrap();
         league.day = g.day;
         let job = league.jobs(g.day, &[(g.game_id, g.away, g.home)], false)[0];
         // Before named parks, the league supplied local conditions alone.
         let weather = Conditions::seeded(league.seeds.season(1), denver, g.day);
         let mut original = bb_game::game::Game::from_spec_weather(
-            league.seeds.game(1, g.game_id), false, &league.spec(&job), weather,
-        ).unwrap();
+            league.seeds.game(1, g.game_id),
+            false,
+            &league.spec(&job),
+            weather,
+        )
+        .unwrap();
         while original.step_pitch().is_some() {}
         let result = original.finish();
         assert!(result.complete);
-        league.merge(GameRecord {
-            game_id: g.game_id, day: g.day, away: g.away, home: denver, starters: job.starters,
-            playoff: false, weather: None, runs: result.runs, innings: result.innings,
-            digest: result.digest, log_bytes: result.log.len() as u32,
-        }, &result.log).unwrap();
-        let saved = league.games[0].weather.unwrap();
+        league
+            .merge(
+                GameRecord {
+                    game_id: g.game_id,
+                    day: g.day,
+                    away: g.away,
+                    home: denver,
+                    starters: job.starters,
+                    playoff: false,
+                    weather: None,
+                    runs: result.runs,
+                    innings: result.innings,
+                    digest: result.digest,
+                    log_bytes: result.log.len() as u32,
+                },
+                &result.log,
+            )
+            .unwrap();
+        let saved = league
+            .games
+            .iter()
+            .find(|r| r.game_id == g.game_id)
+            .unwrap()
+            .weather
+            .unwrap();
         assert_eq!(saved.park_index, None);
         assert_eq!(saved.elevation_ft, 5280);
 
