@@ -3,7 +3,7 @@
 use bb_schema::ev;
 
 /// Version of the scoring rules applied to logged evidence.
-pub const SCORER_VERSION: u16 = 8;
+pub const SCORER_VERSION: u16 = 9;
 
 /// Configurable rules-spec §10.1 threshold for an unsuccessful choice, seconds.
 pub const DEFAULT_CHOICE_MARGIN_S: f64 = 0.15;
@@ -331,14 +331,35 @@ pub fn score_play_with_options(play: ev::PlayRecord<'_>, outs_before: u32, optio
         && outs.iter().all(|o| o.kind() == ev::OutKind::Force
             || (o.kind() == ev::OutKind::Tag && forced_start(o.runner())
                 && start_of(o.runner()).is_some_and(|b| o.base() == b || o.base() == b + 1)));
-    // Reconstruct the outs at the missed play. Stop at the safe advance or
-    // error ruling, whichever came first. Even if only the PA label survives,
-    // a later tag on the same runner cannot count as another out.
+    // Locate the missed play before counting outs. A later tag or force
+    // cannot be the first leg of a double play that was already broken up.
+    let throws_at = |runner, base| evidence.and_then(|e| e.throws()).into_iter()
+        .flat_map(|ts| ts.iter()).filter(move |t| t.attempted_out() && t.base() == base && t.runner() == runner)
+        .map(|t| t.t_release());
+    let relay = throws_at(batter, 1).min_by(f64::total_cmp);
     let outs_before_error = |runner| {
-        events.iter().take_while(move |e| {
-            !e.body_as_runner_advanced().is_some_and(|a| a.runner() == runner)
-                && !e.body_as_scorer_ruling().is_some_and(|r| r.kind() == ev::RulingKind::Error && r.runner() == runner)
-        }).filter_map(|e| e.body_as_runner_out()).filter(move |o| o.runner() != runner)
+        let stop = events.iter().position(|e| {
+            e.body_as_runner_advanced().is_some_and(|a| a.runner() == runner)
+                || e.body_as_scorer_ruling().is_some_and(|r| r.kind() == ev::RulingKind::Error && r.runner() == runner)
+        });
+        let cutoff = if runner == batter { relay.or(first_touch) } else {
+            start_of(runner).and_then(|b| throws_at(runner, b + 1).min_by(f64::total_cmp))
+        };
+        events.iter().take(stop.unwrap_or(events.len())).filter_map(move |e| {
+            let out = e.body_as_runner_out()?;
+            if out.runner() == runner { return None; }
+            // Advances may be logged together at the end of the play.
+            // For untimed outs, use the last attempt at this runner and
+            // base so an earlier failed throw cannot move the out back.
+            let at = if e.t() > 0.0 { Some(e.t()) } else {
+                let carries = evidence.and_then(|ev| ev.carries()).into_iter().flat_map(|cs| cs.iter())
+                    .filter(|c| c.runner() == out.runner() && c.base() == out.base()).map(|c| c.t());
+                throws_at(out.runner(), out.base()).chain(carries).max_by(f64::total_cmp)
+            };
+            // A bare reached-on-error label supplies no ordering evidence.
+            let prior = at.zip(cutoff).map_or(stop.is_some(), |(time, miss)| time < miss);
+            prior.then_some(out)
+        })
     };
     // 9.04(b)(2): the force must precede the muff at first. Later outs
     // cannot change whether the catch would have completed a double play.
@@ -351,13 +372,10 @@ pub fn score_play_with_options(play: ev::PlayRecord<'_>, outs_before: u32, optio
             }
             // Some logs identify the beneficiary only on the advance. In that
             // case require a matching play at first as well as the error.
-            let relay = evidence.and_then(|e| e.throws()).and_then(|ts| ts.iter()
-                .filter(|t| t.attempted_out() && t.base() == 1 && t.runner() == batter)
-                .map(|t| t.t_release()).min_by(f64::total_cmp));
             (r.runner() == batter || (r.runner() == 0 && batter_error.is_some() && relay.is_some()))
                 && relay.is_none_or(while_batter_short)
         });
-    // 9.04(a)(3): would a clean play have ended the inning?
+    // 9.04(a)(3): reconstruct the out at the missed play.
     let cost_third_out = |runner| outs_before + outs_before_error(runner).count() as u32 == 2;
     let lost_third_out = (reached_on_error && cost_third_out(batter))
         || saved_runners.any(|a| forced_start(a.runner()) && cost_third_out(a.runner()));

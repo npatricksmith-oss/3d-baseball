@@ -909,3 +909,52 @@ fn a_tag_on_the_same_runner_at_another_base_does_not_fix_a_late_throw() {
         .throw(2, 2.0, true, R1).touch(4.0).out(R1, 3, Kind::Tag);
     assert_eq!(p.judge(0).outcome, Outcome::FieldersChoice);
 }
+
+#[test]
+fn a_later_tag_cannot_restore_the_rbi_on_a_muffed_double_play() {
+    let mut play = Play::bip().on(&[(R1, 1), (R2, 2), (R3, 3)]).handled(0x186, 25.0)
+        .throw(2, 2.0, true, R1).out(R1, 2, Kind::Force).run(R3)
+        .adv(R2, 2, 3, Cause::Force).throw(1, 3.0, true, B).touch(4.0)
+        .adv(B, 0, 1, Cause::Error);
+    play.body.push(Body::RelayError(B, ev::ErrorKind::Catching));
+    for p in [play.clone(), play.clone().out(B, 2, Kind::Tag), play.out(R2, 4, Kind::Tag)] {
+        let r = p.judge(0);
+        assert_eq!((r.rbi, r.ground_double_play), (0, false));
+    }
+}
+
+#[test]
+fn a_reach_on_error_label_alone_does_not_turn_a_later_tag_into_a_prior_out() {
+    let mut p = Play::bip().on(&[(R2, 2), (R3, 3)]).handled(0x186, 25.0)
+        .run(R3).throw(1, 3.0, true, B).touch(4.1);
+    p.result = ev::PaResult::ReachedOnError;
+    for play in [p.clone(), p.adv(B, 0, 1, Cause::Error)] {
+        let later = play.adv(R2, 2, 3, Cause::OnThrow)
+            .throw(4, 4.8, true, R2).out(R2, 4, Kind::Tag);
+        assert_eq!(later.judge(1).rbi, 1);
+        assert_eq!(later.judge(2).rbi, 0);
+    }
+    // The tag at third really did precede the throw to first.
+    let mut earlier = Play::bip().on(&[(R2, 2), (R3, 3)]).handled(0x185, 25.0)
+        .run(R3).throw(3, 1.8, true, R2).out(R2, 3, Kind::Tag)
+        .throw(1, 3.0, true, B).touch(4.1);
+    earlier.result = ev::PaResult::ReachedOnError;
+    assert_eq!(earlier.judge(1).rbi, 0);
+}
+
+#[test]
+fn timed_outs_after_an_error_do_not_count_even_if_advances_were_logged_last() {
+    let mut p = Play::bip().on(&[(R1, 1), (R3, 3)]).handled(0x186, 25.0)
+        .run(R3).throw(1, 2.0, true, B).touch(4.1)
+        .throw(2, 4.8, true, R1).out(R1, 2, Kind::Force);
+    p.result = ev::PaResult::ReachedOnError;
+    assert_eq!(p.judge(1).rbi, 1);
+    assert_eq!(p.adv(B, 0, 1, Cause::Error).judge(1).rbi, 1);
+
+    let mut tag = Play::bip().on(&[(R2, 2), (R3, 3)]).handled(0x186, 25.0)
+        .run(R3).throw(4, 1.8, true, R2).throw(1, 3.0, true, B).touch(4.1)
+        .throw(4, 4.8, true, R2).out(R2, 4, Kind::Tag);
+    tag.result = ev::PaResult::ReachedOnError;
+    assert_eq!(tag.judge(1).rbi, 1);
+    assert_eq!(tag.adv(B, 0, 1, Cause::Error).judge(1).rbi, 1);
+}

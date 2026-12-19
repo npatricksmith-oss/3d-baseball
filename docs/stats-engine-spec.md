@@ -83,6 +83,8 @@ Scorer version 7 counts only outs made before the error when deciding whether an
 
 Scorer version 8 checks whether the defense had already made a force out when the first baseman dropped a relay that would have completed a double play (OBR 9.04(b)(2)). The batter gets no RBI even if he is later tagged trying for second. A force made only after the drop does not take away the RBI.
 
+Scorer version 9 checks the time of each out or the last matching throw or carry. Advances can be logged together after the play and an out may appear before an earlier error. With only a reached-on-error result, the scorer counts an out on someone else toward the reconstructed third out only if there is evidence it came first.
+
 When the batter reaches first after a force and gets tagged trying for second, the caption calls both outs and the safe arrival. Both box scores, batting lines, the game lab and captions use that ruling. The old estimate remains for comparisons in `scorer_audit`.
 
 ### 2.2 Pitching (`PitLine`) [S: OBR 9.02(c)]
