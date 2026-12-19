@@ -506,56 +506,121 @@ mod tests {
         a.1 + (b.1 - a.1) * ((t - a.0) / (b.0 - a.0).max(1e-9))
     }
 
+    // These events are rare. Share the game sample and check every occurrence.
     #[test]
-    fn close_force_at_second_finishes_the_slide_only_in_playback() {
+    fn throws_after_tags_and_slides_on_forces_respect_the_live_contacts() {
+        let (mut throws, mut slides) = (0, 0);
+        for seed in 0..12 {
+            let mut game = Game::new(seed, true);
+            while let Some(step) = game.step_pitch() {
+                throws += check_throws_after_tags(&game, &step);
+                slides += check_slides_at_second(&game, &step);
+            }
+        }
+        assert!(throws > 0, "no throws after a tag");
+        assert!(slides > 0, "no runners sliding into a force at second");
+    }
+
+    fn check_throws_after_tags(game: &Game, step: &PitchStep) -> usize {
+        use bb_rules::{Input, ReleaseKind};
+        let mut checked = 0;
+        let mut tag = None;
+        for fact in &step.facts {
+            match *fact {
+                Input::GloveSecured { .. } => tag = None,
+                // Tagging a forced runner can be scored as a force. The glove
+                // contact identifies the start of the exchange in either case.
+                Input::TagContact { t, fielder, holding_ball: true, .. } => tag = Some((t, fielder)),
+                Input::BallReleasedFromGlove { t, fielder, kind: ReleaseKind::Throw, .. } => {
+                    let Some((contact, by)) = tag.take() else { continue };
+                    assert_eq!(by, fielder);
+                    // Even an underhand flip takes a throwing motion (0.35 s
+                    // for the standard roster, agent-models §5.5).
+                    assert!(t - contact >= 0.25, "tag at {contact}, throw at {t} on pitch {}", step.play);
+                    let bytes = encode(step, &game.st, &game.rosters);
+                    let timeline = flatbuffers::root::<tl::PlayTimeline>(&bytes).unwrap();
+                    assert!(timeline.markers().unwrap().iter().any(|m|
+                        m.kind() == MarkerKind::ThrowRelease && m.agent() == by && m.t() == t as f32));
+                    checked += 1;
+                }
+                _ => {}
+            }
+        }
+        checked
+    }
+
+    fn check_slides_at_second(game: &Game, step: &PitchStep) -> usize {
         use bb_rules::{Event, Input, OutKind};
-        let mut game = Game::new(7855, true);
-        let step = std::iter::from_fn(|| game.step_pitch()).find(|s| s.play == 113).unwrap();
-        let [call] = step.calls.as_slice() else { panic!("expected one out") };
-        assert!(step.rules_events.iter().any(|e| matches!(e,
-            Event::RunnerOut { runner: 260, base: 2, kind: OutKind::Force })));
-        assert_eq!(call.runner, 260);
-        assert!((call.t_out - 3.5486).abs() < 0.001);
-        assert!(step.facts.iter().any(|f| matches!(f,
-            Input::BaseTouched { t, agent: 261, base: 1, holding_ball: false } if (*t - 4.8153).abs() < 0.001)));
-        assert!(!step.facts.iter().any(|f| matches!(f, Input::BaseTouched { agent: 260, base: 2, .. })));
-        assert!(matches!(step.viz.released.as_slice(), [(_, 133)]));
         let bag = crate::play::base_pos(2);
-        let bytes = encode(&step, &game.st, &game.rosters);
-        let live = &step.viz.actors.iter().find(|a| a.0 == call.runner).unwrap().1;
-        assert!((live.last().unwrap().1 - bag).norm() > 3.0);
-        let timeline = flatbuffers::root::<tl::PlayTimeline>(&bytes).unwrap();
-        let actor = timeline.actors().unwrap().iter().find(|a| a.agent() == call.runner).unwrap();
-        let track: Vec<_> = actor.root().unwrap().iter().map(|k| {
-            (k.t() as f64, Vec3::new(k.p().x() as f64, k.p().y() as f64, k.p().z() as f64))
-        }).collect();
-        assert!(track.windows(2).all(|w| w[0].0 < w[1].0));
-        assert!((at(&track, call.t_out) - call.at).norm() < 0.001);
-        // NoteSlides checks arrival every 20 ms and measures the preceding 200 ms.
-        let arrival = (178..210).map(|k| k as f64 * 0.02).find(|&t| (at(&track, t) - bag).norm() <= 0.04).unwrap();
-        assert!((at(&track, arrival - 0.1) - at(&track, arrival - 0.3)).norm() / 0.2 >= 5.0);
-        assert!((at(&track, arrival + 0.2) - bag).norm() < 0.001);
+        let mut checked = 0;
+        for e in &step.rules_events {
+            let Event::RunnerOut { runner, base: 2, kind: OutKind::Force } = e else { continue };
+            let call = step.calls.iter().find(|c| c.runner == *runner && c.base == 2).expect("force call");
+            let live = &step.viz.actors.iter().find(|a| a.0 == *runner).expect("live runner").1;
+            // Select runners already approaching fast enough to slide, still short
+            // of the bag and within the client's 420 ms slide window at the out.
+            let [.., (t0, p0), (t1, p1)] = live.as_slice() else { continue };
+            let speed = ((bag - *p0).norm() - (bag - *p1).norm()) / (t1 - t0);
+            let left = (bag - call.at).norm();
+            if speed < 5.0 || !(0.04..=0.42 * speed).contains(&left) {
+                continue;
+            }
+            assert!(*t1 <= call.t_out && (*p1 - bag).norm() >= 0.04);
+            assert!(!step.facts.iter().any(|f| matches!(f,
+                Input::BaseTouched { agent, base: 2, .. } if agent == runner)));
+            let bytes = encode(step, &game.st, &game.rosters);
+            let timeline = flatbuffers::root::<tl::PlayTimeline>(&bytes).unwrap();
+            let actor = timeline.actors().unwrap().iter().find(|a| a.agent() == *runner).unwrap();
+            let track: Vec<_> = actor.root().unwrap().iter().map(|k| {
+                (k.t() as f64, Vec3::new(k.p().x() as f64, k.p().y() as f64, k.p().z() as f64))
+            }).collect();
+            assert!(track.windows(2).all(|w| w[0].0 < w[1].0));
+            assert!((at(&track, call.t_out) - call.at).norm() < 0.001);
+            // NoteSlides checks arrival every 20 ms and measures the preceding 200 ms.
+            let arrival = (0..=30).map(|k| call.t_out + k as f64 * 0.02)
+                .find(|&t| (at(&track, t) - bag).norm() <= 0.04).expect("slide reaches second");
+            assert!((at(&track, arrival - 0.1) - at(&track, arrival - 0.3)).norm() / 0.2 >= 5.0);
+            assert!((at(&track, arrival + 0.2) - bag).norm() < 0.001);
+            checked += 1;
+        }
+        checked
     }
 
     #[test]
     fn covering_infielder_breaks_the_same_on_contact_and_a_miss() {
-        let pitch = |miss| {
-            let mut game = Game::new(1, true);
-            for _ in 0..9 { game.step_pitch().unwrap(); }
-            if miss { game = game.map_matchups(|m| m.knobs.swing_miss *= 1000.0); }
-            game.step_pitch().unwrap()
-        };
-        let hit = pitch(false);
-        let miss = pitch(true);
-        let contact = hit.record.contact_state.unwrap().0;
-        assert!(miss.record.contact_state.is_none());
-        let cover = miss.viz.contests[0].cover;
-        let track = |step: &PitchStep| step.viz.actors.iter().find(|a| a.0 == cover).unwrap().1.clone();
-        let (a, b) = (track(&hit), track(&miss));
-        assert!(a[0].0 < 0.0 && at(&a, 0.0) != a[0].1);
-        assert_eq!(a.iter().take_while(|k| k.0 < contact).collect::<Vec<_>>(),
-                   b.iter().take_while(|k| k.0 < contact).collect::<Vec<_>>());
-        assert!((at(&a, contact) - at(&b, contact)).norm() < 0.005);
+        let mut checked = 0;
+        for seed in 0..6 {
+            let mut game = Game::new(seed, true);
+            while game.st.inning <= 2 {
+                let Some(hit) = game.step_pitch() else { break };
+                let Some((contact, _)) = hit.record.contact_state else { continue };
+                // Runners sent with the pitch leave their bases before contact. Replay
+                // each such pitch with a wild swing to see who covers on a miss.
+                if !hit.facts.iter().any(|f| matches!(f, bb_rules::Input::BaseLeft { t, .. } if *t < contact)) {
+                    continue;
+                }
+                let mut other = Game::new(seed, true);
+                for _ in 0..hit.play { other.step_pitch().unwrap(); }
+                let miss = other.map_matchups(|m| m.knobs.swing_miss *= 1000.0).step_pitch().unwrap();
+                if miss.record.contact_state.is_some() {
+                    continue;
+                }
+                for c in miss.viz.contests.iter().filter(|c| c.cover != 0) {
+                    // A late jump can leave the cover man standing through release.
+                    let b = &miss.viz.actors.iter().find(|a| a.0 == c.cover).expect("cover on miss").1;
+                    if b[0].0 >= 0.0 {
+                        continue;
+                    }
+                    let a = &hit.viz.actors.iter().find(|a| a.0 == c.cover).expect("cover on contact").1;
+                    assert!(a[0].0 < 0.0 && at(a, 0.0) != a[0].1);
+                    assert_eq!(a.iter().take_while(|k| k.0 < contact).collect::<Vec<_>>(),
+                               b.iter().take_while(|k| k.0 < contact).collect::<Vec<_>>());
+                    assert!((at(a, contact) - at(b, contact)).norm() < 0.005);
+                    checked += 1;
+                }
+            }
+        }
+        assert!(checked > 0, "no early breaks to cover a steal on contact");
     }
 
     // The owner's causality rule (agent-models §6.1; saved plays seed 58186 78 and 94): a

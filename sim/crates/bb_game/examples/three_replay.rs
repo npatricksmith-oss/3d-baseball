@@ -222,53 +222,71 @@ fn whole_game(game: &mut Game) -> Result<Vec<Value>, Box<dyn Error>> {
 }
 
 #[test]
-fn seed_7_walks_off_in_the_eleventh() {
-    let mut game = Game::new(7, true);
-    let plays = whole_game(&mut game).unwrap();
-    assert_eq!(plays.len(), 288);
-    let mut pitches = 0;
-    let mut expected = json!({"inning": 1, "top": true, "outs": 0, "score": [0, 0],
-        "balls": 0, "strikes": 0, "bases": [null, null, null]});
-    for (index, play) in plays.iter().enumerate() {
-        let pitch = &play["pitch"];
-        if pitch["call"] == "Pickoff" {
-            assert_eq!(index, 168);
-            assert_eq!(play["index"], Value::Null);
-            assert_eq!(pitch["beforePitch"], pitches);
-        } else {
-            assert_eq!(play["index"], pitches);
-            pitches += 1;
-        }
-        assert_eq!(pitch["before"], expected, "pitch {index}");
-        assert_eq!(pitch["after"]["inning"], expected["inning"]);
-        assert_eq!(pitch["after"]["top"], expected["top"]);
-        expected = pitch["after"].clone();
-        // The viewer holds the third out on screen until the next pitch.
-        if expected["outs"] == 3 {
-            let bottom = expected["top"] == false;
-            if bottom {
-                expected["inning"] = json!(expected["inning"].as_u64().unwrap() + 1);
+fn whole_games_keep_pitch_numbers_and_run_through_walk_offs_and_extra_innings() {
+    // A short regulation length gives the exporter games that can go to
+    // extras or end on a walk-off without fixing any result in advance.
+    let start = |seed| {
+        let mut g = Game::new(seed, true);
+        g.st.options.innings = 1;
+        g
+    };
+    let (mut extras, mut walk_offs) = (0, 0);
+    for seed in 0..8 {
+        let mut game = start(seed);
+        let plays = whole_game(&mut game).unwrap();
+        let mut pitches = 0;
+        let mut expected = json!({"inning": 1, "top": true, "outs": 0, "score": [0, 0],
+            "balls": 0, "strikes": 0, "bases": [null, null, null]});
+        for (index, play) in plays.iter().enumerate() {
+            let pitch = &play["pitch"];
+            if pitch["call"] == "Pickoff" {
+                assert_eq!(play["index"], Value::Null);
+                assert_eq!(pitch["beforePitch"], pitches);
+            } else {
+                assert_eq!(play["index"], pitches);
+                pitches += 1;
             }
-            expected["top"] = json!(bottom);
-            expected["outs"] = json!(0);
+            assert_eq!(pitch["before"], expected, "seed {seed}, action {index}");
+            assert_eq!(pitch["after"]["inning"], expected["inning"]);
+            assert_eq!(pitch["after"]["top"], expected["top"]);
+            expected = pitch["after"].clone();
+            // The viewer holds the third out on screen until the next pitch.
+            if expected["outs"] == 3 {
+                let bottom = expected["top"] == false;
+                if bottom {
+                    expected["inning"] = json!(expected["inning"].as_u64().unwrap() + 1);
+                }
+                expected["top"] = json!(bottom);
+                expected["outs"] = json!(0);
+            }
+        }
+        assert_eq!(game.st.status, bb_rules::Status::Final);
+        let last = &plays.last().unwrap()["pitch"];
+        let inning = last["before"]["inning"].as_u64().unwrap() as u8;
+        if inning > game.st.options.innings {
+            extras += 1;
+            let separate = inning::export(&mut start(seed), inning, "both").unwrap();
+            assert!(
+                plays
+                    .iter()
+                    .filter(|p| p["pitch"]["before"]["inning"] == inning)
+                    .eq(&separate)
+            );
+        }
+        let result = game.finish();
+        assert_eq!(pitches, result.pitches);
+        assert_eq!(plays.len(), pitches as usize + result.pickoffs.len());
+        assert_eq!(last["after"]["score"], json!(result.runs));
+        if result.walk_off {
+            walk_offs += 1;
+            let before = &last["before"]["score"];
+            assert_eq!(last["before"]["top"], false);
+            assert!(before[1].as_u64().unwrap() <= before[0].as_u64().unwrap());
+            assert!(result.runs[1] > result.runs[0]);
         }
     }
-    assert_eq!(pitches, 287);
-    let last = &plays.last().unwrap()["pitch"];
-    assert_eq!(last["before"]["inning"], 11);
-    assert_eq!(last["before"]["top"], false);
-    assert_eq!(last["before"]["score"], json!([2, 2]));
-    assert_eq!(last["after"]["score"], json!([2, 3]));
-    assert_eq!(game.st.status, bb_rules::Status::Final);
-    assert!(game.st.walk_off);
-
-    let tenth = inning::export(&mut Game::new(7, true), 10, "both").unwrap();
-    assert!(
-        plays
-            .iter()
-            .filter(|p| p["pitch"]["before"]["inning"] == 10)
-            .eq(&tenth)
-    );
+    assert!(walk_offs > 0, "no walk-offs");
+    assert!(extras > 0, "no extra innings");
 }
 
 #[test]
