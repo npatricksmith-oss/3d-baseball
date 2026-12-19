@@ -14,6 +14,10 @@ use crate::roster::Rosters;
 /// (data-formats §2.4, §4.1). The header is outside the digest (§4.4). `game_id` names the
 /// game in its league (league-spec §4.5); 0 for a game that is not a league game.
 pub fn header(game_seed: u64, game_id: u32, rosters: &Rosters, weather: crate::weather::Conditions) -> Vec<u8> {
+    header_with_park(game_seed, game_id, rosters, weather, &crate::park::get(crate::park::REFERENCE))
+}
+
+pub(crate) fn header_with_park(game_seed: u64, game_id: u32, rosters: &Rosters, weather: crate::weather::Conditions, site: &crate::park::Park) -> Vec<u8> {
     use bb_schema::cfg;
     let mut fbb = FlatBufferBuilder::new();
     let hand = |h: bb_observe::Hand| match h {
@@ -60,7 +64,10 @@ pub fn header(game_seed: u64, game_id: u32, rosters: &Rosters, weather: crate::w
         let pitcher = t.players.iter().find(|p| p.position == 1).map(|p| t.field_agent(p)).unwrap_or(0);
         cfg::TeamConfig::create(&mut fbb, &cfg::TeamConfigArgs { name: Some(name), roster: Some(roster), starting_pitcher: pitcher, ..Default::default() })
     });
+    let name = (site.index != crate::park::REFERENCE).then(|| fbb.create_string(site.name));
     let park = cfg::ParkConfig::create(&mut fbb, &cfg::ParkConfigArgs {
+        name,
+        park_id: if name.is_some() { site.index } else { 0 },
         elevation_m: (weather.elevation_ft as f64 * bb_math::units::FT) as f32,
         air_density_kgm3: weather.flight().rho,
         wind_mph: weather.wind_mph,
