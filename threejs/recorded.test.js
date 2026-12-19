@@ -86,7 +86,8 @@ checkEvents('a fielder carrying the ball to first plants on the recorded touch',
   (pickup, game, index) => {
     const { pose, park, cues, play } = game
     const touch = play.catches[index].touches.find((c) => c.base === 1 && c.at > pickup.at + 0.108)
-    assert.deepEqual(cues.at(-1), { t: touch.at, name: 'Touch' })
+    // A runner at third can get a sign after this touch.
+    assert.ok(cues.some((cue) => cue.name === 'Touch' && cue.t === touch.at))
     assert.ok(!onFirst(pose(pickup, pickup.at), park))
     for (let i = 0; i <= 17; i++)
       assert.ok(onFirst(pose(pickup, touch.at + i / 120), park))

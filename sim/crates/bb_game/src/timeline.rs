@@ -511,6 +511,13 @@ mod tests {
                 };
                 count += 1;
                 let runner = slide.runner;
+                if let Some(&(release, _)) = step.viz.released.iter().find(|&&(t, id)| {
+                    id == slide.fielder && t >= slide.at
+                }) && let Some(&(_, receiver)) = step.viz.secured.iter().find(|&&(t, _)| t > release)
+                    && receiver & 127 == 3
+                {
+                    assert!(release >= slide.at + bb_agents::throwing::PIVOT_SLIDE_DELAY_S);
+                }
                 let call = step.calls.iter().find(|c| c.runner == runner).unwrap();
                 assert_eq!((call.base, call.t_out, call.at), (2, slide.at, slide.from));
                 assert!(step.rules_events.iter().any(|e| matches!(e,

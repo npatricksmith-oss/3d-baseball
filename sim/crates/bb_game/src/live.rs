@@ -11958,7 +11958,11 @@ impl<'a> Sim<'a> {
             // so a runner who breaks gives him a play. He takes it toward the mound, where the
             // pitcher goes back to (not after a pitcher still out backing up a base).
             self.abandon_carry(by);
-            self.f[by].carry_touch = None;
+            // A marginal throw can disappear for one tick and come back.
+            // The carrier still owes his plant and turn through the slide.
+            if self.current_slide(by).is_none() {
+                self.f[by].carry_touch = None;
+            }
             if fd.pivot_wait_bag {
                 end_pivot_wait(&mut self.f[by]);
             }
@@ -12505,6 +12509,13 @@ impl<'a> Sim<'a> {
                     )
                     + self.slide_delay(by, tgt)
             }
+            // He can also cross the bag while changing his mind about
+            // carrying. Even then he cannot skip the step and stride.
+            None if (tgt - base_pos(1)).norm() < 5.0 => self
+                .current_slide(by)
+                .map_or(f64::NEG_INFINITY, |slide| {
+                    slide.at + CARRY_THROW_S + throwing::PIVOT_SLIDE_DELAY_S
+                }),
             None => f64::NEG_INFINITY,
         }
     }
@@ -26866,6 +26877,11 @@ mod tests {
         sim.holder_act();
         assert_eq!(sim.f[by].target, sim.out.pivot_slide.unwrap().clear_to);
         assert!(!sim.f[by].jog_in);
+        sim.t += DT;
+        assert!(sim.f[by].carry_touch.is_some());
+        assert_eq!(sim.carry_touch_ready(by, base_pos(1)), expected);
+        sim.f[by].carry_touch = None;
+        assert_eq!(sim.carry_touch_ready(by, base_pos(1)), expected);
     }
 
     #[test]
