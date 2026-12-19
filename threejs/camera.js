@@ -1,5 +1,6 @@
 import { PerspectiveCamera, Vector3 as V } from 'three'
 import { angle, ease, forward, turn } from './motion.js'
+import { coachBox } from './third-coach.js'
 import { approachTrack, ballAt, poseAt } from './tracks.js'
 
 // At the start of a play first, second and third run from positive
@@ -160,6 +161,13 @@ export function framing(play, t, shot, aspect, events, { base = 27.432, ball } =
       .copy(target)
       .add(new V(-side * 1.29 + exit * 1.43, 1.27 + exit * 1.35, 0.11).multiplyScalar(fit))
     fov = 32
+  } else if (mode === 'coach') {
+    const coach = coachBox(base)
+    const runner = root(play.actors.find((a) => a.id === shot.runner))
+    target.copy(coach).lerp(runner, 0.5).setZ(1.06)
+    // From the infield, keep the sign and the runner in the same shot.
+    const distance = Math.max(8, (coach.distanceTo(runner) + 3) / (0.61 * aspect))
+    position.copy(target).addScaledVector(new V(0.96, -0.19, 0.28), distance)
   } else if (mode === 'runner') {
     const runner = leadRunner(play) ?? hitter
     const track = approachTrack(runner, base, play.pitch)
@@ -178,6 +186,13 @@ export function framing(play, t, shot, aspect, events, { base = 27.432, ball } =
     target.y -= 0.78
     const arm = -pitcher.throwingSide || Math.sign(play.ball[0][1][0]) || -1
     position.copy(target).add(new V(4.12 * arm, -0.52, 0.28).multiplyScalar(fit))
+  } else if (mode === 'fielder' && event && event.actor.id === play.pivotSlide?.fielder &&
+      event.at <= play.pivotSlide.at && (event.throwAt ?? Infinity) >= play.pivotSlide.at) {
+    // Across the baseline, so the pivot man cannot hide the approaching feet.
+    const bag = new V(0, base * Math.SQRT2, 0)
+    target.copy(root(event.actor)).lerp(bag, 0.5).setZ(0.95)
+    target.addScaledVector(new V(1, -1, 0), 0.59)
+    position.copy(target).add(new V(4.3, 3.25, 1.45).multiplyScalar(fit))
   } else if (mode === 'fielder' && event) {
     const aim = angle(event.facing)
     const toward = event.target ? turn(aim, angle(event.target), 0.22) : aim

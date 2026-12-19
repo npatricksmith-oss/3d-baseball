@@ -16,7 +16,12 @@ fn xyz(p: &Vec3f) -> [f32; 3] {
     [p.x(), p.y(), p.z()]
 }
 
-fn replay(play: tl::PlayTimeline<'_>, catches: Vec<Value>, rosters: &Rosters) -> Value {
+fn replay(
+    play: tl::PlayTimeline<'_>,
+    catches: Vec<Value>,
+    rosters: &Rosters,
+    slide: Option<bb_game::live::PivotSlide>,
+) -> Value {
     let mut ball: Vec<(f32, _, _)> = vec![];
     for segment in play.ball().unwrap().segments().unwrap() {
         let knots = segment.knots().unwrap();
@@ -56,6 +61,17 @@ fn replay(play: tl::PlayTimeline<'_>, catches: Vec<Value>, rosters: &Rosters) ->
             bat.push((s.t(), xyz(s.knob()), [q.x(), q.y(), q.z(), q.w()]));
         }
     }
+    let home_decisions: Vec<_> = play
+        .beliefs()
+        .and_then(|b| b.runners())
+        .into_iter()
+        .flatten()
+        .filter(|r| matches!(r.coach_signal(), 1 | 2) && matches!(r.option(), 1 | 2))
+        .map(|r| {
+            json!({"at": r.t(), "runner": r.agent(), "go": r.coach_signal() == 2,
+                "runnerGo": r.option() == 2})
+        })
+        .collect();
     let setup = play.markers().and_then(|markers| {
         markers
             .iter()
@@ -63,7 +79,9 @@ fn replay(play: tl::PlayTimeline<'_>, catches: Vec<Value>, rosters: &Rosters) ->
             .map(|m| m.t())
     });
     json!({
-        "deliveryStart": setup,
+        "deliveryStart": setup, "homeDecisions": home_decisions,
+        "pivotSlide": slide.map(|s| json!({"at": s.at as f32, "end": s.end as f32,
+            "runner": s.runner, "fielder": s.fielder})),
         "index": play.play_index(), "summary": play.summary(), "duration": play.duration_s(),
         "speed": play.telemetry().map(|t| t.release_speed_mps()),
         "catches": catches, "ball": ball, "actors": actors, "bat": bat, "batter": play.batter()
@@ -197,7 +215,12 @@ fn reel(game: &mut Game) -> Result<Vec<Value>, Box<dyn Error>> {
         let bytes = timeline::encode(&step, &game.st, &game.rosters);
         let play = flatbuffers::root::<tl::PlayTimeline>(&bytes)?;
         if play.telemetry().is_some_and(|t| t.pitch_call() == 6) {
-            plays.push(replay(play, pitch_catches(&step), &game.rosters));
+            plays.push(replay(
+                play,
+                pitch_catches(&step),
+                &game.rosters,
+                step.viz.pivot_slide,
+            ));
             if plays.len() == 6 {
                 break;
             }

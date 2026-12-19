@@ -287,10 +287,16 @@ pub const INFIELD_TRANSFER_50_S: f64 = 0.65;
 /// it (Opus measured-exchange review P2-2). Pitchers, catchers and first basemen use it
 /// unmeasured.
 pub const INFIELD_SET_TRANSFER_50_S: f64 = 0.93;
-/// What the runner from first's slide costs the pivot man (A6, not built): time, s, and a
-/// multiplier on his throw's direction σ. The game supplies zero slide clearance (TASKS.md, A6).
-pub const PIVOT_SLIDE_DELAY_S: f64 = 0.0;
-pub const PIVOT_SLIDE_SIGMA_MULT: f64 = 1.0;
+/// The portion of a clearing step that cannot overlap the turn [E].
+/// This applies only after a close force at second, on the throw to first.
+/// A generic set pivot (also used for short flips) owes no such step.
+pub const PIVOT_SLIDE_DELAY_S: f64 = 0.12;
+
+/// Feet first within the last 0.42 s of a full-speed approach [E].
+/// Use visible forward speed and distance, never the runner's private goal.
+pub fn sliding_into_second(distance_m: f64, speed_mps: f64) -> bool {
+    speed_mps >= 5.0 && distance_m >= 0.04 && distance_m <= speed_mps * 0.42
+}
 
 /// A pivot man's own catch-to-release before turn and footwork, from his `Transfer` (s).
 pub fn pivot_s(transfer_s: f64) -> f64 {
@@ -366,9 +372,9 @@ impl SetUp {
 
     /// A double-play pivot (agent-models §5.5): the measured pivot times are already the quick
     /// release of a double-play race, so there is no earlier one. Earliest and set are both
-    /// `base_s + turn + footwork` (and the slide's delay, nothing yet), at full arm.
+    /// `base_s + turn + footwork`, at full arm.
     pub fn pivot(base_s: f64, turn_s: f64, footwork_s: f64) -> Self {
-        let t = (base_s + turn_time_s(turn_s)).max(0.0) + footwork_s + PIVOT_SLIDE_DELAY_S;
+        let t = (base_s + turn_time_s(turn_s)).max(0.0) + footwork_s;
         Self { earliest_s: t, set_s: t, off_balance: footwork_s > 0.0, drift_mps: f64::INFINITY, across: 0.0 }
     }
 
@@ -427,14 +433,13 @@ mod tests {
     }
 
     /// agent-models §5.5: a pivot has no earlier release than its set one, and a release then is
-    /// at full arm and normal accuracy (the slide's seam adds nothing yet).
+    /// at full arm and normal accuracy.
     #[test]
     fn a_pivot_is_released_set() {
         let su = SetUp::pivot(0.80, -0.06, 0.2);
         assert!((su.earliest_s - 0.94).abs() < 1e-12 && su.earliest_s == su.set_s);
         assert_eq!(su.hurry(su.earliest_s), 0.0);
         assert_eq!((su.speed_mult(0.0), su.sigma_mult(0.0)), (1.0, 1.0));
-        assert_eq!((PIVOT_SLIDE_DELAY_S, PIVOT_SLIDE_SIGMA_MULT), (0.0, 1.0));
     }
     use super::*;
 

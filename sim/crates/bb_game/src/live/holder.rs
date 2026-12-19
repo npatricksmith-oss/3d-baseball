@@ -165,6 +165,19 @@ impl Sim<'_> {
             return None;
         }
         let runner_at = self.t + runner_eta(BASE_L - batter.s, batter.v);
+        // Estimate the runner's remaining distance at the *prospective*
+        // force from visible motion. Never consult his goal or actual ETA.
+        let runner = &self.r[option.runner];
+        let speed_now = runner.direction * runner.v;
+        let delay = if option.base == 2
+            && throwing::sliding_into_second(
+                (option.runner_at - option.ball_at) * speed_now,
+                speed_now,
+            ) {
+            throwing::PIVOT_SLIDE_DELAY_S
+        } else {
+            0.0
+        };
         let (next_holder, release_at, speed) = if option.carry && !fd.pivot_wait_bag {
             // A carrier who fielded the ball keeps his original setup clock while running to
             // the bag and owes only the plant and turn from his motion at the touch (no fresh
@@ -181,7 +194,7 @@ impl Sim<'_> {
                 Vec3::new(bag.x - fd.pos.x, bag.y - fd.pos.y, 0.0).normalized() * m::sqrt(2.0 * BRAKE * BAG_TOUCH_M)
             };
             let post_touch = carry_touch_extra_s(vel_at_bag, fd.face, to, fd.a.throws);
-            let release_at = (option.ball_at + post_touch).max(fd.up_at + su.earliest_s);
+            let release_at = (option.ball_at + post_touch + delay).max(fd.up_at + su.earliest_s);
             (by, release_at, self.throw_speed(by, base_pos(1), su.hurry(release_at - fd.up_at)) * su.speed_mult(su.hurry(release_at - fd.up_at)))
         } else if option.base == 2 {
             // A double-play pivot at second (a thrown feed, or a feed receiver stepping onto
@@ -196,12 +209,23 @@ impl Sim<'_> {
             let (t_bag, arriving) = if (bag - pf.pos).norm() < BAG_TOUCH_M {
                 (option.ball_at, None)
             } else if option.carry {
-                (option.ball_at, Some(approach * m::sqrt(2.0 * BRAKE * BAG_TOUCH_M)))
+                (
+                    option.ball_at,
+                    Some(approach * m::sqrt(2.0 * BRAKE * BAG_TOUCH_M)),
+                )
             } else {
-                let (t_touch, v_touch) = self.cover_reach(pivot, 2, option.ball_at - 0.05, BAG_TOUCH_M);
-                (option.ball_at.max(t_touch), (t_touch + 0.3 >= option.ball_at).then_some(v_touch))
+                let (t_touch, v_touch) =
+                    self.cover_reach(pivot, 2, option.ball_at - 0.05, BAG_TOUCH_M);
+                (
+                    option.ball_at.max(t_touch),
+                    (t_touch + 0.3 >= option.ball_at).then_some(v_touch),
+                )
             };
-            (pivot, self.pivot_release(pivot, fd.pos, t_bag, arriving), THROW_EFFORT * pf.a.arm)
+            (
+                pivot,
+                self.pivot_release(pivot, fd.pos, t_bag, arriving) + delay,
+                THROW_EFFORT * pf.a.arm,
+            )
         } else {
             let next = &self.f[option.receiver];
             (option.receiver, option.ball_at + RELAY_TRANSFER_FRAC * next.a.transfer_quick, THROW_EFFORT * next.a.arm)

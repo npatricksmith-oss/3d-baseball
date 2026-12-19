@@ -2,6 +2,7 @@ import { loadAthlete } from './athlete.js'
 import { advancePitch, inningControls } from './inning.js'
 import { scoreboard } from './scoreboard.js'
 import { createScene } from './scene.js'
+import { signAt } from './third-coach.js'
 import { review } from './review.js'
 import { setupStart } from './swing.js'
 
@@ -134,7 +135,10 @@ async function start() {
       '--progress',
       (100 * (t - startTime)) / (play.duration - startTime) + '%',
     )
-    byId('phase').textContent = t < 0 ? 'Animated setup' : 'Rust replay'
+    const sign = signAt(play, t)
+    byId('phase').textContent = sign
+      ? `Coach ${sign.go ? 'sends' : 'stops'} · Runner ${sign.runnerGo ? 'goes' : 'holds'}`
+      : t < 0 ? 'Animated setup' : 'Rust replay'
     if (inning) board(list.selectedIndex, t >= Math.min(info.ballEnd, play.duration))
     highlightCue()
     render(play, t, view.value, info, running, dt)
