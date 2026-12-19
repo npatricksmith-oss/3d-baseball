@@ -1,0 +1,85 @@
+# Rust checks before merging
+
+A change to the simulator can break a replay, scoring or a saved league even when the
+edited crate passes its own tests. Use this checklist for changes under `sim/`, the
+[reference data](../analysis/oracle/golden/) or the Rust checks themselves.
+
+## Run the checks
+
+Use the Rust version in [cloud setup](../bin/cloud-setup.sh) with Clippy and rustfmt.
+On a fresh Linux x86-64 cloud machine, `bin/cloud-setup.sh --force` installs that
+toolchain and sets it as the rustup default. Add Cargo to your shell's PATH as
+printed by the script. On the owner's laptop, use the [job queue](job-queue.md).
+
+From the repository root, after fetching the latest `origin/main`, run each check
+even if an earlier one fails.
+
+```bash
+(cd sim && cargo test --workspace --locked --no-fail-fast)
+(cd sim && cargo test --locked --no-fail-fast -p bb_game --example three_replay --example throw_choice_probe)
+python3 bin/check-rust-quality.py origin/main
+```
+
+1. **Workspace** covers unit, integration and documentation tests with the locked
+   dependencies and default features. It checks physics against reference data,
+   baseball rules and scoring, player information boundaries, same-seed replay
+   across threads, recording parity and old saves.
+2. **Examples** run the Three.js exporter and throw-choice diagnostics. The workspace
+   command builds examples but skips the tests inside them. When adding tests to
+   another example, add its target here and in the workflow.
+3. **Quality** compares the working tree with the named Git revision using Python
+   3.12 or newer. For each file, the count of lines rustfmt would add or remove
+   and the count of warnings for each lint must stay level or fall. This lets
+   existing code improve in small steps. Review diagnostics too, since a fix and
+   a new warning of the same kind in one file can offset each other. Compilation
+   failures fail the check. To see the full details, run these from `sim/`.
+
+```bash
+cargo fmt --all --check
+cargo clippy --workspace --all-targets --locked
+```
+
+The [Rust workflow](../.github/workflows/rust.yml) runs **Tests** and **Quality**
+on matching pull requests to main and pushes to main. On pull requests it checks
+the proposed merge against the base. On pushes it compares with the first parent.
+Use **Actions → Rust → Run workflow** to rerun on a selected branch.
+
+In the PR, give the tested revision, totals for each suite including ignored tests,
+the quality result and reasons for any skipped checks. For a reported play, test
+every matching event and fail if none were found, as described in
+[rule 9](../AGENTS.md#tests). A fixed seed can test repeatability within one build.
+Allow a new version to produce different plays and scores.
+
+## When gameplay can change
+
+Compare the starting build and the final build using the same two sets. Follow the
+[metrics ledger](metrics-ledger.md) for existing measurements, identical game
+digests and which numbers to record. In `sim/`, run the following on each build.
+
+```bash
+cargo run --release --locked -p bb_cli -- games --n 300 --seed 0
+cargo run --release --locked -p bb_cli -- games --n 300 --seed 1000
+```
+
+Alternatively, select the calibration option in **Run workflow** for each branch.
+Each run puts both reports and its commit in the run summary. Compare like seed
+sets, record any rules warnings and explain shifts in scoring, strikeouts, walks,
+home runs and hits. Check [calibration targets](calibration-targets.md) for both
+sets. Finishing the run alone doesn't establish that the changes make sense.
+
+## Longer checks
+
+Choose the relevant checks in `sim/`. The isolation test can take about an hour
+on one core. The next three commands produce measurements. Two deferred popup
+coverage cases also carry `#[ignore]` and remain open.
+
+```bash
+cargo test --locked -p bb_game --lib isolation_many_seeds -- --ignored
+cargo test --locked -p bb_game --lib tag_up_race_table -- --ignored --nocapture
+cargo test --locked -p bb_game --test weather weather_report -- --ignored --nocapture
+cargo test --locked -p bb_league --lib measure_trades -- --ignored --nocapture
+```
+
+For performance work, compare `cargo run --release --locked -p bb_game --example perf`
+on the same machine before and after the change. For league persistence work, include
+a save, reload and verification of a representative league and check older saves.
