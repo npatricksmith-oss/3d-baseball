@@ -3,7 +3,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { Line3, Vector3 as V } from 'three'
-import { ballAt, batAt } from './tracks.js'
+import { ballAt, batAt, poseAt } from './tracks.js'
 import { setupStart, swingPose, swingBat } from './swing.js'
 import { playerPose } from './defense.js'
 import { review } from './review.js'
@@ -48,20 +48,28 @@ test('style and stance stay with the player across seeks', () => {
   assert.ok(Math.max(...widths) - Math.min(...widths) > 0.09)
 })
 
+function deliveryStyle(p) {
+  return p.actors.some((a) => !a.fielding && a.id !== p.batter)
+    ? 'stretch'
+    : profile(pitcher(p)).delivery
+}
+
 test('windup, rocker and stretch vary before the same release clock', () => {
-  const stretch = plays[0]
-  const rock = plays[5]
-  const highSet = exportReplay(108).plays[5]
-  const leadZ = (p, t) => pose(p, pitcher(p), t).legs[0].ankle.z
-  assert.ok(leadZ(rock, -0.7) > leadZ(highSet, -0.7) + 0.05)
-  assert.ok(leadZ(highSet, -0.7) > leadZ(stretch, -0.7) + 0.21)
-  for (const p of plays) {
-    const hands = (t) => pose(p, pitcher(p), t).arms.map((a) => a.hand)
+  const lifts = { rocker: [], 'high-set': [], stretch: [] }
+  for (const p of [...plays, ...exportReplay(108).plays]) {
+    const actor = pitcher(p)
+    const balance = pose(p, actor, -0.7)
+    const lead = balance.gloveArm
+    lifts[deliveryStyle(p)].push(balance.legs[lead].ankle.z)
+    const hands = (t) => pose(p, actor, t).arms.map((a) => a.hand)
     const [left, right] = hands(setupStart)
     assert.ok(left.distanceTo(right) < 0.13)
     assert.ok(hands(-0.2)[0].distanceTo(hands(-0.2)[1]) > 0.85)
-    assert.ok(hands(-1e-6)[1].distanceTo(ballAt(p.ball, 0)) < 0.0001)
+    assert.ok(hands(-1e-6)[1 - lead].distanceTo(ballAt(p.ball, 0)) < 0.0001)
   }
+  for (const [style, heights] of Object.entries(lifts)) assert.ok(heights.length, style)
+  assert.ok(Math.min(...lifts.rocker) > Math.max(...lifts['high-set']) + 0.05)
+  assert.ok(Math.min(...lifts['high-set']) > Math.max(...lifts.stretch) + 0.21)
 })
 
 test('catcher shows a target, stays down through contact and then rises', () => {
@@ -160,8 +168,8 @@ test('the windup lifts above the belt and transfers weight before the recovery s
     const back = 1 - lead
     const { stature } = profile(actor)
     const balance = at(-0.74)
-    if (p.index === 33) assert.ok(balance.legs[lead].knee.z > balance.pelvis.z + 0.085)
-    if (p.index === 9) assert.ok(at(-0.47).legs[lead].knee.z < at(-0.47).pelvis.z - 0.14)
+    if (deliveryStyle(p) === 'rocker') assert.ok(balance.legs[lead].knee.z > balance.pelvis.z + 0.085)
+    if (deliveryStyle(p) === 'stretch') assert.ok(at(-0.47).legs[lead].knee.z < at(-0.47).pelvis.z - 0.14)
     const print = at(0.55).legs[back].ankle
     assert.equal(print.z, 0.092)
     for (let i = 0; i <= 840; i += 4) {
@@ -181,6 +189,42 @@ test('the windup lifts above the belt and transfers weight before the recovery s
       }
     }
   }
+})
+
+test('a pitcher staying on the mound picks up the planted front cleat before stepping back', () => {
+  let checked = 0
+  for (const p of [...plays, ...exportReplay(1, 1).plays]) {
+    if (p.pitch?.call === 'Pickoff') continue
+    const actor = pitcher(p)
+    const origin = poseAt(actor.track, 0).position
+    if (actor.track.some(([t, xyz]) => t <= 1.04 && new V(...xyz).distanceTo(origin) > 0.001)) continue
+    if (poseAt(actor.track, 1.04).position.distanceTo(origin) > 0.001) continue
+    const { timing, events } = review(p)
+    const at = (t) => playerPose(p, actor, t, timing?.contact ?? events[0]?.at ?? 0.4, events)
+    const lead = at(0).gloveArm
+    const plant = at(-0.14).legs[lead].ankle
+    const landing = at(1.04).legs[lead].ankle
+    assert.ok(plant.distanceTo(landing) > 1)
+    assert.ok(at(-0.18).legs[lead].ankle.z > plant.z + 0.02)
+    assert.ok(Math.abs(plant.z - 0.092) < 1e-6)
+    assert.ok(Math.abs(landing.z - plant.z) < 1e-6)
+    let lift = 0
+    for (let i = -14; i <= 104; i++) {
+      const { legs } = at(i / 100)
+      const foot = legs[lead].ankle
+      const height = foot.z - plant.z
+      lift = Math.max(lift, height)
+      if (i <= 54) assert.ok(foot.distanceTo(plant) < 1e-6)
+      // The front cleat can move between prints only while the back one supports him.
+      if (foot.distanceTo(plant) > 0.01 && foot.distanceTo(landing) > 0.01) {
+        assert.ok(height > 0.002)
+        assert.ok(Math.abs(legs[1 - lead].ankle.z - 0.092) < 1e-6)
+      }
+    }
+    assert.ok(lift > 0.12 && lift < 0.24)
+    checked++
+  }
+  assert.ok(checked, 'no pitches with a stationary pitcher')
 })
 
 test('the wrap clears the helmet and the arms keep their length into the first steps', () => {

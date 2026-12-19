@@ -81,3 +81,22 @@ set delivery from the archive after the direct Oakland download failed.
 The times above describe the reference clips. In the viewer, pitch release
 is always **0.000 s**. No clip timestamp is used to retime a simulated pitch,
 collision, throw, bat sample or player track.
+
+## Pitching delivery
+
+[PR #76](https://github.com/npatricksmith-oss/3d-baseball/pull/76) studied a right-handed pitcher in
+[Yankees at Giants, 6:13.5–6:15.1](https://www.youtube.com/watch?v=Zpz08Lab-7A&t=373s).
+Its notes describe a brief pause with the knee at belt height, a long low
+stride and an elbow level with the shoulders as the front foot lands.
+The reference pitch takes about 0.7 s from the top of the lift to release.
+
+[The delivery](./delivery.js) adapts those poses to the current skeleton.
+The hips start turning before foot strike. The chest follows, then the upper
+arm turns as the elbow opens. Shoulder and elbow angles guide the hand.
+The body leans toward the recorded release point and the hand reaches that
+point at time zero. The ball follows its original recorded flight.
+
+On a pitch with no fielding move, the lead foot stays planted from 0.14 s
+before release to 0.54 s after it. The back foot lands first. The lead shoe
+then lifts about 16 cm, steps back and takes the weight for the final step.
+A play back to the pitcher shortens this recovery.
