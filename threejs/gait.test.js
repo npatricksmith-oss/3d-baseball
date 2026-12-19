@@ -375,6 +375,31 @@ test('both cleats follow the same turn as the hips on a long pivot to receive a 
   }
 })
 
+test('a track ending during the first step clears the front cleat in the box', () => {
+  // The running track can stop during the very first plant on a quick foul.
+  // A second running step cannot be used to locate the supporting shoe.
+  const first = 0.9
+  for (const end of [0.94, 0.955, 0.97]) {
+    const actor = {
+      fielding: false,
+      track: [
+        [0, [0.92, -0.05, 0], 0],
+        [0.505, [0.92, -0.05, 0], 0],
+        [0.605, [0.922, -0.048, 0], 0.59],
+        [0.705, [0.964, 0.017, 0], 0.59],
+        [0.805, [1.058, 0.159, 0], 0.59],
+        [0.905, [1.197, 0.368, 0], 0.59],
+        [end, [1.252, 0.451, 0], 0.59],
+      ],
+    }
+    const ankle = (t) => gait(actor, t, first, { base: park.base, mirror: 1 }).foot(-1).ankle
+    const plant = ankle(first)
+    // The planted front ankle is 35 mm outside the center of the stance.
+    assert.ok(plant.x - (actor.track[0][1][0] + 0.035) >= 0.22 - 1e-6)
+    assert.deepEqual(ankle(end), plant)
+  }
+})
+
 test('a fielder keeps turning both feet with the body after the throw', () => {
   for (const direction of [-1, 1]) {
     const event = {

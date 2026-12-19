@@ -425,6 +425,17 @@ export function gait(
       offset = Math.max(offset, (0.34 - distance) * 0.6 + extra)
     }
     print.ankle.addScaledVector(out, offset)
+    // A short track can end during the first plant. The next running
+    // print is then a poor guide to the front shoe still in the box.
+    // Keep the back ankle at least 22 cm outside swing.js's planted
+    // front ankle. Plan this once so the foot stays fixed on the dirt.
+    if (j === 0 && !actor.fielding && leadUntil == null && mirror === 1) {
+      const end = track.at(-1)[0]
+      if (end >= first && end < first + print.hold) {
+        const frontX = track[0][1][0] + 0.035
+        print.ankle.x = Math.max(print.ankle.x, frontX + 0.22)
+      }
+    }
     if (stagger) print.ankle.addScaledVector(forward(print.toe), -stagger)
     // The shoe fits in a 16 cm sphere centred 5 cm ahead of the ankle.
     // Reserve swing clearance on prints within reach of the bag wall.
