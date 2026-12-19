@@ -29,6 +29,8 @@ Numbers are only comparable within one seed set and game count. The standard set
 
 ## 1. Where the numbers stand
 
+*December 19, tag follow-up (#87). The standard 300-game sets gave the same results before and after the exchange fix. Runs per team-game stayed at 3.52 [3.38]. The second set still has one live-ball timeout. See the tag follow-up in §3.*
+
 *PR #67 review fixes (`da2bbd46`). On seeds 3000–3599, both clubs combined attempted 1.86 steals per game on standard rosters and 1.94 on varied rosters. Success was 80.7% and 81.9% respectively. See §3 for the two samples and the [MLB reference](https://raw.githubusercontent.com/vincentarelbundock/Rdatasets/master/csv/Lahman/Teams.csv).*
 
 *Update 2026-12-17 (A7–A9 follow-up, `b6f32cc6`). The two standard sets together gave 1.885 steal attempts and 1.487 steals per game, 78.9% success and 0.032 pickoff outs. Runs per team-game were 3.60 [3.40]. See §3 for the matched 100-game comparison and MLB source.*
@@ -313,6 +315,14 @@ Runners now require about 0.012 s more to spare on discretionary attempts. The k
 Across 600 games per roster, standard teams attempted 8.7% fewer steals than the 1.84 target and varied teams attempted 1.9% fewer. Success ran 3.0 and 1.3 percentage points above 79%, respectively. Standard teams were more conservative in the second sample, which fell below the target range at 1.55 attempts per game.
 
 From `sim/`, run `cargo run --release -p bb_game --example running_game -- 300 1200` with and without a final `varied` argument. Repeat with first seed `1500`. The example compares running totals from both scoring readers for every game.
+
+### 2026-12-19 (A7–A9 tag follow-up, PR #87)
+
+| Task | Commit | What changed | Numbers before and after | Cause | Open |
+|---|---|---|---|---|---|
+| Tag exchange | `9e33686a` → `7b4222e8` | Start one transfer at glove contact, including it in throw selection. | Both builds gave the same printed totals for 300 games at seed 0 [300 at seed 1000]. Runs/team 3.52 [3.38], K% 19.2 [19.4], BB% 11.9 [12.0], HR/PA% 2.44 [2.31], reached on BIP% 28.6 [28.3]. GB/LD/FB/PU hit .243/.608/.070/.001 [.234/.610/.075/.000]. PA/team 37.8 [37.9], pitches/game 280 [278]. | Four releases 0, 0, 50 and 217 ms after tags in 50 first innings became holds. The two follow-up throws observed in 12 full games took 883 and 900 ms. | The second set still scores below 3.5 and has one play timeout on both builds. |
+
+The release CLI ran without the optional Rerun viewer. The comparison used the unchanged simulation from main on the documentation branch. Identical summary numbers do not imply identical play logs.
 
 ### 2026-12-17 (A7–A9 review fixes, PR #67, `da2bbd46`)
 
