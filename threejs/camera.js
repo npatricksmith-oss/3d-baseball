@@ -192,7 +192,14 @@ export function framing(play, t, shot, aspect, events, { base = 27.432, ball } =
     const bag = new V(0, base * Math.SQRT2, 0)
     target.copy(root(event.actor)).lerp(bag, 0.5).setZ(0.95)
     target.addScaledVector(new V(1, -1, 0), 0.59)
-    position.copy(target).add(new V(4.3, 3.25, 1.45).multiplyScalar(fit))
+    // Look from the side he steps to. On a short flip the other
+    // infielder can still be crossing the bag on the far side.
+    const exit = poseAt(event.actor.track, play.pivotSlide.end).position.sub(bag)
+    const lane = exit.x + exit.y > 0 ? 1 : -1
+    const crowded = play.actors.some((a) => a.fielding && a.id !== event.actor.id &&
+      poseAt(a.track, play.pivotSlide.at).position.distanceTo(bag) < 3)
+    const offset = crowded ? new V(lane * 1.24, lane * 5.25, 1.86) : new V(4.3, 3.25, 1.45)
+    position.copy(target).addScaledVector(offset, fit)
   } else if (mode === 'fielder' && event) {
     const aim = angle(event.facing)
     const toward = event.target ? turn(aim, angle(event.target), 0.22) : aim

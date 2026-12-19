@@ -67,7 +67,7 @@ See [how to watch](threejs/README.md) and [how to launch and save](docs/threejs-
 
 ## Running, slides and tags
 
-- [ ] **A6.** Slide feet first into second, third or home on a close play. Vary the lead leg, add headfirst slides and reaches around a tag, then get up. On **7855/113** finish the slide even on a close out and let the pivot man step clear. *TASKS.md A6 and §1, player-visuals.md §11.*
+- [~] **A6.** Close forces at second now show a feet-first slide, the clearing step and recovery. Extend to other close plays at second, third and home. Vary the lead leg, add headfirst slides and reaches around a tag, then get up. Use **7855/113** to review the close out. *TASKS.md A6 and §1, player-visuals.md §11.*
 - [ ] **A6.** On a close return dive back headfirst, touch with the hand at the recorded instant or stop short if tagged. Keep the covering fielder clear of the runner as he gets up. *observations.md General Q39, player-visuals.md §11 Not fixed.*
 - [~] **A8.** Runners shuffle sideways. Check that leads wait for the pitcher to set, vary by runner and grow once he goes home. Keep third in foul ground without a premature break. Compare hits and takes on **58186/78** and **7855/91–92**. *observations.md General and saved plays, TASKS.md A8.*
 - [ ] **A8.** Show the first baseman holding a threat on the bag, ready to take a pickoff, and the pitcher's look, step-off or throw when recorded. *observations.md Dec 16 holding runners, TASKS.md A8.*
@@ -96,7 +96,7 @@ See [how to watch](threejs/README.md) and [how to launch and save](docs/threejs-
 
 - [ ] Put four umpires in position. Have them move with the play, turn to the call and signal strike, foul, fair near the line, out and safe. Match the voice and result card, including the instant the runner is safe at home on **7855/83**. *TASKS.md Crew polish, player-visuals.md §12, observations.md 51001/89 and 146.*
 - [ ] Add time, infield fly, home run, strike three and a caught foul tip followed by the out when appropriate. Use the game's actual rulings. **7855/86** was a plain miss. *TASKS.md Crew polish and §7, observations.md 7855/86.*
-- [ ] Put both coaches in their boxes. Have the third-base coach signal stop or go on **7855/83**, then show what the runner actually does, even if he ignores the sign. *observations.md 7855/83, TASKS.md §1 Q10, player-visuals.md §12.*
+- [~] The third-base coach signals stop or go and the viewer shows the runner’s choice even on a disagreement. See **7855/83** for a send. The first-base coach is still open. *observations.md 7855/83, TASKS.md §1 Q10, player-visuals.md §12.*
 - [ ] Show reserves and managers in the dugouts. Have both benches follow and react to the play. Walk players and coaches through a change of sides without duplicating the leadoff hitter or catcher. *TASKS.md Crew polish, player-visuals.md §§10, 12.*
 
 ## Fields, parks and crowds
