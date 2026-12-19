@@ -195,7 +195,7 @@ A half-inning that ended on a walk-off is left out **whole, from both tables** (
 
 | Level | Games |
 | :--- | :--- |
-| Live game | the game in progress: its log so far reads like a finished one (`bb_game::Game::log_through`, then `bb_stats::game::game_book`). Outs, bases and every line are current to the last pitch |
+| Live game | `bb_game::Game::log_through` and `bb_stats::game::game_book` show outs, bases and every line through the requested pitch. Once the game ends, requesting the final pitch count also shows any later throws to a base. A game-ending pickoff appears in the box score without adding a pitch. |
 | Game | a finished game's box score with every player's line |
 | Season | three levels kept apart: regular season, playoffs, farm league. Each player has a line with each club he played for |
 | Career | his seasons, by level. Everything measured against a league is made **season by season, each against its own league**: wins above replacement add up; wRC+ is the sum of his park-free runs created over the sum of the league's runs for his plate appearances; OPS+ is against the league OBP and SLG of his seasons weighed by his plate appearances [S: Baseball-Reference]; FIP uses his seasons' constants weighed by his outs; ERA+ is against his seasons' league ERA weighed by his outs. A career line is shown for a player with more than one season |

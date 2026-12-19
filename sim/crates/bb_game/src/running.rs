@@ -637,6 +637,51 @@ mod tests {
         g
     }
 
+    #[test]
+    fn exact_pitch_count_includes_a_game_ending_pickoff() {
+        // Look for a runner on first with two outs and the defense ahead.
+        // Have him break early to invite a throw before the next pitch.
+        for seed in 0..32 {
+            let mut game = Game::new(seed, false);
+            game.st.options.innings = 2;
+            while game.step_pitch().is_some() && !game.finished() {
+                let side = game.st.half.batting();
+                let score = game.st.score();
+                if game.st.inning < game.st.options.innings
+                    || game.st.outs != 2
+                    || game.st.bases[0].is_none()
+                    || score[side] >= score[1 - side]
+                {
+                    continue;
+                }
+                let mut plan = game.plan();
+                plan.leads[1] = LeadSize::Big;
+                plan.lead_start[1] = plan.delivery.set.unwrap() - 0.1;
+                plan.lean[1] = LEAD_PACE;
+                let pitches = game.play;
+                let earlier = game.log_through(pitches - 1);
+                let before = bb_stats::box_score(&game.log_through(pitches)).unwrap();
+                let Some(pick) = game.check_runner(&plan) else { continue };
+                if !game.finished() {
+                    assert_ne!(game.log_through(pitches), game.log_before_pitch(pitches));
+                    continue;
+                }
+                if !pick.out { continue; }
+                assert_eq!(game.log_through(pitches - 1), earlier);
+                let log = game.log_through(pitches);
+                let b = bb_stats::box_score(&log).unwrap();
+                assert_eq!(before.final_score, None);
+                assert_eq!(b.final_score, Some((score[0].into(), score[1].into())));
+                assert_eq!(b.teams[side].pickoffs, before.teams[side].pickoffs + 1);
+                assert!(bb_stats::game::game_book(&log).unwrap().finished);
+                assert_eq!(b.teams.iter().map(|t| t.pitches_seen).sum::<u32>(), pitches);
+                assert_eq!(log, game.finish().log);
+                return;
+            }
+        }
+        panic!("no game ended on a pickoff");
+    }
+
     fn throw_before(seed: u64, index: u32, extra_tag_s: f64) -> Pickoff {
         let mut game = Game::new(seed, true);
         for _ in 0..index {
