@@ -273,8 +273,7 @@ pub fn box_score_with_options(bytes: &[u8], options: scorer::ScorerOptions) -> R
     let mut runners = std::collections::BTreeSet::new();
     let mut half_ended = true;
     let mut stranded_batter = false;
-    // The pitcher responsible for each runner on base (OBR 9.16(g)), by runner id.
-    let mut resp: std::collections::BTreeMap<u16, (usize, usize)> = Default::default();
+    let mut charges = scorer::RunCharges::default();
     // The runners on base when the pitcher now on the mound came in.
     let mut inherited: std::collections::BTreeSet<u16> = Default::default();
     // Each line's stint, parallel to `b.pitching`.
@@ -318,6 +317,8 @@ pub fn box_score_with_options(bytes: &[u8], options: scorer::ScorerOptions) -> R
         let Some(events) = play.events() else { continue };
         let pickoff = is_pickoff(play);
         let batted = events.iter().any(|e| e.body_type() == EventBody::BattedBall);
+        let ruling = scorer::score_play_with_options(*play, outs_in_half, options);
+        charges.apply_outs(*play, ruling);
         for e in events.iter() {
             match e.body_type() {
                 EventBody::HalfInningStarted => {
@@ -331,7 +332,7 @@ pub fn box_score_with_options(bytes: &[u8], options: scorer::ScorerOptions) -> R
                     b.innings = b.innings.max(h.inning() as u32);
                     outs_in_half = 0;
                     runners.clear();
-                    resp.clear();
+                    charges.clear();
                     inherited.clear();
                     half_ended = false;
                     stranded_batter = false;
@@ -429,7 +430,7 @@ pub fn box_score_with_options(bytes: &[u8], options: scorer::ScorerOptions) -> R
                     // if the log does not say (rules-spec §10.6).
                     let fielding = 1 - side;
                     let now = b.pitching[fielding].len().checked_sub(1);
-                    let charged = resp.remove(&runner).or(now.map(|i| (fielding, i)));
+                    let charged = charges.scored(runner).or(now.map(|i| (fielding, i)));
                     if let Some((s2, i)) = charged {
                         b.pitching[s2][i].r += 1;
                         b.pitching[s2][i].er += (!scored_on_error(play, runner)) as u32;
@@ -496,13 +497,10 @@ pub fn box_score_with_options(bytes: &[u8], options: scorer::ScorerOptions) -> R
                     let pa = e.body_as_plate_appearance_ended().unwrap();
                     let mut blank = BatterLine::default();
                     let batter_player = who.get(&pa.batter()).copied();
-                    let ruling_k = {
-                        let play_outs = events.iter().filter(|e| e.body_type() == EventBody::RunnerOut).count() as u32;
-                        scorer::score_play_with_options(*play, outs_in_half.saturating_sub(play_outs), options).expect("PA event exists")
-                    };
+                    let ruling = ruling.expect("PA event exists");
                     // A strikeout after a pinch hitter came in with two strikes is the first
                     // batter's (9.15(b)).
-                    let charged_batter = match (ruling_k.outcome, left_with_two) {
+                    let charged_batter = match (ruling.outcome, left_with_two) {
                         (scorer::Outcome::Strikeout, Some(orig)) => Some(orig),
                         _ => batter_player,
                     };
@@ -514,7 +512,6 @@ pub fn box_score_with_options(bytes: &[u8], options: scorer::ScorerOptions) -> R
                     let t = &mut b.teams[side];
                     t.pa += 1;
                     l.pa += 1;
-                    let ruling = ruling_k;
                     // A walk-off that ends the game before the batter touches first: he is on base
                     // when it ends (the scorer rules his hit from where he was running).
                     let pending_walk_off = pa.result() == ev::PaResult::Unknown
@@ -557,17 +554,9 @@ pub fn box_score_with_options(bytes: &[u8], options: scorer::ScorerOptions) -> R
                             }
                             _ => {}
                         }
-                        // The batter on base is that pitcher's runner, or, on a fielder's
-                        // choice that put out a runner already on, that runner's pitcher's
-                        // (9.16(g)).
-                        if reached || events.iter().filter_map(|e| e.body_as_runner_advanced()).any(|a| a.runner() == pa.batter() && (1..=3).contains(&a.to_base())) {
-                            let erased = events.iter().filter_map(|e| e.body_as_runner_out()).map(|o| o.runner()).find(|r| *r != pa.batter() && resp.contains_key(r));
-                            let owner = erased.and_then(|r| resp.get(&r).copied()).unwrap_or((fielding, i));
-                            resp.insert(pa.batter(), owner);
+                        if runners.contains(&pa.batter()) {
+                            charges.reached(pa.batter(), (fielding, i));
                         }
-                    }
-                    for o in events.iter().filter_map(|e| e.body_as_runner_out()) {
-                        resp.remove(&o.runner());
                     }
                     match ruling.outcome {
                         Outcome::Walk => { t.bb += 1; l.bb += 1; }

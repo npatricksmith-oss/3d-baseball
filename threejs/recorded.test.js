@@ -1,4 +1,4 @@
-import { exportReplay } from './replay-fixtures.js'
+import { exportReplay, savedPlays } from './replay-fixtures.js'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { PerspectiveCamera } from 'three'
@@ -14,6 +14,11 @@ import { ballAt, poseAt } from './tracks.js'
 function replay(seed, index, inning) {
   const { plays, park } = exportReplay(seed, inning)
   const play = plays.find((p) => p.index === index)
+  assert.ok(play, `missing regression play in game ${seed}`)
+  return analyze(play, park)
+}
+
+function analyze(play, park) {
   const { events, timing, cues } = review(play)
   const pose = (e, t) => playerPose(play, e.actor, t, timing.contact, events, park.base)
   return { play, park, events, timing, cues, pose }
@@ -216,9 +221,17 @@ test('13 / 26 brings the web up gradually from a fully stretched pickup', () => 
 })
 
 test('underhand feeds leave a palm facing up, including on the running turn', () => {
-  for (const [seed, index] of [[2, 21], [149, 36]]) {
-    const { events, play, pose } = replay(seed, index)
-    const event = events.find((e) => e.throwAt && ballAt(play.ball, e.throwAt).z < 1.25)
+  const live = replay(48, 3)
+  const [first, second] = savedPlays.feeds.map((p) => analyze(p, live.park))
+  for (const [game, from, to] of [[live, 3, 1], [first, 3, 1], [second, 4, 6]]) {
+    const { events, play, pose } = game
+    const [event, receiver] = events
+    assert.equal(event.actor.id & 127, from)
+    assert.equal(receiver.actor.id & 127, to)
+    assert.ok(event.throwAt && ballAt(play.ball, event.throwAt).z < 1.25)
+    const position = (dt) => poseAt(event.actor.track, event.at + dt).position
+    const approach = position(0.05).sub(position(-0.05))
+    assert.ok(approach.length() > 0.6 && approach.angleTo(event.target) > 1, 'running turn')
     const { stature } = profile(event.actor)
     function sample(dt) {
       const p = pose(event, event.throwAt + dt)

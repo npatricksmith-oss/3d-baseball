@@ -1,4 +1,6 @@
 import { execFileSync } from 'node:child_process'
+import { readFileSync } from 'node:fs'
+import { brotliDecompressSync } from 'node:zlib'
 
 // Read the same export as the launcher without overwriting the default reel.
 // Some tests edit their copy to exercise older or contradictory recordings.
@@ -31,3 +33,6 @@ export function recordedPlay(seed, index, inning) {
 export function scoringDouble() {
   return recordedPlay(28, 34)
 }
+
+// Main's throwing changes altered these tag times and the two running feeds.
+export const savedPlays = JSON.parse(brotliDecompressSync(readFileSync('fixtures/plays-6fe9851c.json.br')))

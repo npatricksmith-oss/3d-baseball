@@ -1,6 +1,6 @@
 # Statistics Engine Specification
 
-**Last updated:** 2026-12-15
+**Last updated:** 2026-12-17
 **Status:** Core built 2026-12-15 on branch `claude/stats-engine` (not merged). Fixes from two reviews (Antigravity Neon, Codex Astra) made the same day: section 10.1. Build state: section 11.
 **Parent:** [PLAN.md](../PLAN.md) §4.3, §9, §11 (D9) · **Siblings:** [league-spec.md](league-spec.md), [rules-spec.md](rules-spec.md) §10 and §11, [data-formats.md](data-formats.md) §4
 
@@ -78,7 +78,7 @@ A line is a list of counters. **A new counter goes at the end** and a reader giv
 | Batted balls | as for batters |
 | Fastball | four-seam fastballs and sinkers thrown, and the sum of their release speeds |
 
-- **Runs are charged to the pitcher who put the runner on base** [S: OBR 9.16]. The exception for a fielder's choice (9.16(g)) waits for relief pitchers. A run charged to a pitcher who has left the game (an inherited runner) goes in his total, home or away and month only, never in a split by batter's side or situation: those belong to the next pitcher's plate appearance. A relief pitcher's identity comes from the log's `Substitution` events (built with M6, 2026-12-15).
+- **Runs are charged to the pitcher who put the runner on base** [S: OBR 9.16]. On a fielder's choice, the remaining runners and then the batter take the pitchers in the order they put runners on (9.16(g), rules-spec §10.6). If the batter gets a hit and the inherited runner is thrown out trying to advance, the reliever remains responsible for the batter. A run charged to a pitcher who has left the game (an inherited runner) goes in his total, home or away and month only, never in a split by batter's side or situation: those belong to the next pitcher's plate appearance. A relief pitcher's identity comes from the log's `Substitution` events (built with M6, 2026-12-15).
 - **Earned runs equal runs** until the scorer rules errors (rules-spec §10.2, backlog A17). The counter is separate so the stored format does not change then.
   - The scorer now rules throwing errors on pickoffs and steal attempts. Runs awarded directly on these errors are unearned in both totals and splits. Full inning reconstruction remains open (rules-spec §10.6).
 - **Win and loss** [S: OBR 9.17]: the pitchers of record when the lead was taken for good. The five-inning rule for a starter, saves and holds follow the scorer's one shared rule (`bb_stats::awards`), built with M6 on 2026-12-15. Quality start: 6 innings or more and 3 earned runs or fewer.
@@ -247,7 +247,9 @@ Statistics follow from the logs, so by league-spec §9.2 they are a **cache**. T
 
 ### 6.3 Save version: what changed
 
-**The save's layout version stays 1.** The three tables are made if they are not there, when a save is opened or its next day is committed. A save made before this engine opens and gets its statistics from its logs on first open (tested by dropping the tables). This follows league-spec §9.2 ("any `cache_*` table may be deleted"); nothing a digest covers has changed. The event-log format, the schemas and the scorer version are unchanged.
+**Compatibility.** The three cache tables can be rebuilt from the logs and are outside the save digest. Layout 2 adds the second batting order (league-spec §9.9). Scorer version 2 changes inherited-runner charges. On migration, the record book and player pages both use the pitching totals rebuilt from each finished big-league regular season's logs, across all clubs. A run reassigned between pitchers moves the loss when it decided the game and adjusts each pitcher's season score by one run. Historical awards stay as issued. The sealed career lines contribute to the save digest.
+
+`league verify` reads the original file without upgrading it or repairing the cache. It checks layout 1's original checksum before allowing for scoring differences in the player lines. A bad checksum is a fault. A clean layout 1 save gets a “needs migration” message even when the new scorer gives identical totals.
 
 **If logs are ever dropped** (league-spec §13 item 2, option B), these rows become the only record of those seasons. They must then be sealed like `career_line`.
 
@@ -321,22 +323,25 @@ Measured in an 8-club league after a 24-game season and 12 days of the next (see
 
 **Why so small, and the knob.** The formula above takes the Value weights as right, so the only thing results can teach is the scouts' error. The Value weights are a first guess (league-spec §7.1), so results probably say more than that. `EvidenceConfig::model_sd` [E] is how far a player's results can truly differ from what exact grades promise; it is 0 now. At 3 runs a full season's weight is 9% to 17%, and results would count with the fog off too. It should be set from a measured full season (section 12 item 1), not guessed.
 
-**What does not read statistics yet:** trades and every in-season move (they use the first weights), the draft board (a prospect has no results), the order in which free places are filled from the pool after the cut-down (grades alone), retirement, and the automatic lineup. The asking-price scale itself does not move: prices are by rank, so the sum of all asks is the same (tested).
+**What does not read statistics yet:** trade and roster decisions (they use the first weights), the draft board (a prospect has no results), the order in which free places are filled from the pool after the cut-down (grades alone), retirement, and the choice of starters and DH. The asking-price scale itself does not move: prices are by rank, so the sum of all asks is the same (tested).
 
-### 8.3 Manager decisions (designed; one query built, nothing uses it)
+### 8.3 Manager decisions
 
-The game has no substitutions, bench or bullpen yet (PLAN M6), and the automatic lineup is set once a season from grades. So there is nothing safe to switch on today. The interface for the AI manager and for Nathan's screens:
+**Batting order (built 2026-12-17).** Each hand gets a projection in runs per 650 plate appearances (the regular's season in §8.2). Start with the model's batting runs. Add half the measured 8.73-run opposite-side advantage when the batter faces the other hand and subtract half against his own hand. A switch hitter takes the opposite side against either hand. See [the measurement](metrics-ledger.md#2026-12-17-batting-orders-against-left--and-right-handed-starters).
+
+For each hand use the batter's plate appearances against that hand at this level. Let `p = PA / (PA + 1500)`. The score is `(1 − p) × starting estimate + 650 × (regressed wOBA − league wOBA) / wOBA scale`. The regressed figure already includes the factor `p`, just like the platoon card. With no sample use the starting estimate alone. Read batting lines even for a pitcher filling in at DH. The automatic orders use the current season when a roster changes and the just-finished season when setting up next year. See [league-spec §3.4](league-spec.md#34-auto-switches-l5).
+
+Other proposed uses of the statistics follow.
 
 | Decision | What it reads | Formula |
 | :--- | :--- | :--- |
-| Platoon, pinch hitter | `League::stat_platoon`: wOBA against left- and right-handers, each pulled toward the league's by `PA / (PA + 1,500)` [S: "The Book" ch. 6 gives about 1,000 PA for a left-handed hitter and 2,200 for a right-handed one; one number here, E] | start or send up the hitter whose counted wOBA against today's pitcher is higher by more than a set margin [E] |
-| Batting order | counted OBP and SLG of the season and the two before (5/4/3) blended with the scouts' reading of the bat by the weight of 8.2 | best OBP first and second, best SLG third to fifth [C] |
+| Pinch hitter | `League::stat_platoon`: wOBA against left- and right-handers, each pulled toward the league's by `PA / (PA + 1,500)` [S: "The Book" ch. 6 gives about 1,000 PA for a left-handed hitter and 2,200 for a right-handed one; one number here, E] | start or send up the hitter whose counted wOBA against today's pitcher is higher by more than a set margin [E] |
 | Pulling a starter | his pitches in the game, his results the third time through the order, his swing-and-miss rate in his last 20 pitches against his own season rate | pull when two of three pass their limits [E]; needs fatigue (M6) |
 | Bullpen roles | counted FIP and strikeout rate against each side | best reliever to the highest-leverage innings; leverage from the run expectancy table of section 4 |
 | Steal sign | the runner's stolen bases and caught stealing; the catcher's caught-stealing rate; the break-even rate from the league's run values, `-runCS / (runSB - runCS)` | send when the counted success rate is above break-even |
 | Intentional walk, infield in | the run expectancy table | by expected runs |
 
-Each is read through the fog in the same way as 8.2: the manager blends the counted statistic with his own scouts' reading by `unknown / (unknown + noise)`.
+The proposal for these other decisions follows the fog rule of 8.2: the manager blends the counted statistic with his own scouts' reading by `unknown / (unknown + noise)`.
 
 ### 8.4 Awards and the yearly Value refit (designed)
 
@@ -428,7 +433,7 @@ Not a bug, in part: Neon's note that FIP "does not subtract intentional walks" i
 **Left, in a sensible order:**
 
 1. **Putouts, assists, errors** and so fielding percentage and unearned runs: the game must write `RunnerOut.putout` and `assists`, and the scorer must rule errors (A17). Changes every game digest.
-2. **Relief pitching** (built with M6, 2026-12-15): a relief pitcher now has his own line from the log's `Substitution` events; saves, holds, inherited runners and the five-inning rule are counted. Left: the fielder's-choice exception for charged runs (OBR 9.16(g)) in the stats engine.
+2. **Relief pitching** (built with M6, 2026-12-15): a relief pitcher now has his own line from the log's `Substitution` events; saves, holds, inherited runners and the five-inning rule are counted. Since 2026-12-17 the season book follows the box score on fielder's choices (OBR 9.16(g)). Older cached lines are rebuilt from the logs.
 3. **Statistics in trades and in-season moves** (one call each in `trade.rs` once issue 23 is merged), and awards on WAR (8.4).
 4. **Manager use** (8.3), with M6.
 5. **Park factors** when clubs have parks (league-spec §2.1 item 3): one number for each club and season from home and road scoring; the formulas take it already.

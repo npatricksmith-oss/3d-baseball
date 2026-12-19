@@ -346,6 +346,10 @@ for (let seed = 1; seed <= 35; seed++) {
         assert.ok(now.ankles >= 0.14 && now.forefeet >= 0.14, `${label} spacing ${JSON.stringify(now)}`)
         for (const key of gaps)
           assert.ok(now[key] >= before[key] - tolerance, `${label} ${key} ${now[key]} vs ${before[key]} m`)
+        if (seed === 2 && actor.id === play.batter && /home run/i.test(play.summary)) {
+          if (play.pitch.before.bases.every((id) => id == null)) checked.push('solo home run')
+          assert.deepEqual(now.bags60, new Set([1, 2, 3]), `${label} must touch all three bags`)
+        }
         if (!saved.includes(play)) continue
         if (seed === 23 && play.index === 149 && actor.id === 262) {
           checked.push(149)
@@ -387,7 +391,7 @@ for (let seed = 1; seed <= 35; seed++) {
     }
     assert.ok(plays > 0)
     const expected = {
-      1: [136], 2: [115], 3: [263, 232], 14: [54], 23: [149, 254], 28: [114], 35: [171],
+      1: [136], 2: ['solo home run', 115], 3: [263, 232], 14: [54], 23: [149, 254], 28: [114], 35: [171],
     }
     assert.deepEqual(checked, expected[seed] ?? [], `missing regression play in game ${seed}`)
     t.diagnostic(JSON.stringify({ seed, plays, runners, total, main: baseline }))

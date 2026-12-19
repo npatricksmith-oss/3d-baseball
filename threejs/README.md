@@ -94,7 +94,7 @@ to the six-play reel.
 
 Pickoff attempts have their own menu entries and leave pitch numbers alone.
 Try `npm run export -- 75 --inning 1 top` to watch the runner dive back to first
-before pitch 11. His hand lands on the bag 77 ms before the tag and stays
+before pitch 11. His hand lands on the bag 68 ms before the tag and stays
 there through the call. The same batter faces the next pitch.
 In `npm run export -- 98 --inning 6 bottom`, the pickoff is the third out.
 The next pitch belongs to the seventh.
@@ -145,7 +145,7 @@ Use **Batter** at ¼× to watch the hitter leave the box and run down the line.
 | First step | 0.91135 | The back foot has passed the front foot and lands. |
 | Pickup | 2.17882 | The second baseman lowers the glove with the bare hand close by. |
 | Throw | 3.07882 | The throwing hand reaches the recorded release point. |
-| Receive | 3.67882 | The first baseman stretches toward the throw with a foot on the bag. |
+| Receive | 3.69549 | The first baseman strides toward the throw, keeping his back cleat flat on the bag. |
 
 ## Running the bases
 
@@ -196,8 +196,10 @@ chest and throws left-handed at 6.265 s. The cutoff man receives it at 7.748 s.
 
 In the current reel on **play 9, Mendoza**, the third baseman fields low at
 1.964 s and throws directly to first at 3.097 s. The first baseman receives
-at 4.397 s. For a double play through second, try seed 97, play 27.
+at 4.414 s. For a double play through second, try seed 97, play 27.
 Seed 1 still shows the second baseman’s sliding stop and rise on **33**.
+For an underhand feed, try seed 48, play 3. The first baseman turns
+on the run and follows through palm up as the pitcher covers first.
 
 The fielder sets up behind a close pickup to keep the web in front of the
 body. On 9, look for the free hand just over the pocket at the grounder.
@@ -309,6 +311,12 @@ actor paths, bat, ball and collision. This client has no Unreal dependencies.
   The sweep starts at the recorded setup so it includes each runner’s
   first step off the bag. For pickoffs, `rig.test.js` also checks the
   rendered hand against first base on seeds 75 and 98.
+- The throwing model changed the timing of several plays. The compressed
+  fixture `fixtures/plays-6fe9851c.json.br` keeps four original plays from
+  the `three_replay --stdout` exporter at that commit. The `pickoffs` array
+  holds the throws before pitch 11 (75, inning 1) and pitch 81 (223,
+  inning 2). The `feeds` array holds plays 2 / 21 and 149 / 36 from the
+  short reels. The tests also run current throws from the exporter.
 - The footwork tests also replay eleven saved clips from `15ea38e1`.
   Leads and steals changed which plays those seeds produce. The clips
   keep the original movement and camera checks, including Torres’s double

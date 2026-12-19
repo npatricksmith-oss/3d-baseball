@@ -1,5 +1,5 @@
 import { cleatRise } from './cleat.js'
-import { liftLeg, solveLeg } from './legs.js'
+import { liftLeg, soleHeight, solveLeg } from './legs.js'
 import { across, ease, forward, lerp, turn } from './axes.js'
 export { across, angle, clamp, ease, forward, lerp, turn } from './axes.js'
 
@@ -132,8 +132,12 @@ export function fitToBase(leg, base) {
   if (leg.runner) {
     if (ankle.z > 0.34 || bagDistance(ankle, base) > 0.58) return
     const rise = cleatRise(leg, bagOffset(ankle, base))
-    // Settle a grazing stud onto the rounded surface within 1 mm.
-    if (rise < 0 && rise >= -0.001 && ankle.z >= 0.064 + 0.092) liftLeg(leg, rise)
+    // A replay can stop just short of landing. Settle the last millimetre
+    // onto the bag only if the studs will still clear the dirt.
+    if (rise < 0 && rise >= -0.001) {
+      const ground = soleHeight(leg.heel) + 0.056 * Math.abs(Math.sin(leg.bank))
+      if (ankle.z + rise >= ground) liftLeg(leg, rise)
+    }
     if (rise > 1e-7) {
       // Bending the knee can roll the shoe. Correct the remaining gap
       // at that angle, or keep the original pitch if it rolled off.

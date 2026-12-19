@@ -210,16 +210,25 @@ test('a 3-1 groundout goes to the recorded pitcher even with another defender ne
   assert.ok(playerPose(p, pitcher, at + 0.09, timing.contact, events).glove.close > 0.8)
 })
 
-test('the recorded stretch on seed 108 play 3 meets the ball before the first held sample', () => {
-  const p = stretch
-  const { events, timing } = review(p)
-  const e = events[1]
-  assert.equal(e.at, p.catches[1].at)
-  assert.ok(e.stretchDistance > 1.8 && e.heldAt > e.at)
-  const legacy = review({ ...p, catches: undefined })
-  assert.equal(legacy.events[1].at, e.at)
-  const pose = playerPose(p, e.actor, e.at, timing.contact, events)
-  assert.ok(pose.arms[pose.gloveArm].hand.distanceTo(ballAt(p.ball, e.at)) < 1e-6)
+test('recorded stretches at first meet the ball before the first held sample', () => {
+  assert.equal(stretch.catches[1].base, 1)
+  assert.notEqual(stretch.catches[1].at, stretch.ball.at(-1)[0])
+  let longest = 0
+  for (const p of [...plays, stretch]) {
+    const catchAtFirst = p.catches[1]
+    if (catchAtFirst?.base !== 1 || catchAtFirst.at === p.ball.at(-1)[0]) continue
+    const { events, timing } = review(p)
+    const e = events[1]
+    assert.equal(e.at, catchAtFirst.at)
+    if (p === stretch) assert.ok(e.stretchDistance > 1.8)
+    assert.ok(e.heldAt > e.at)
+    longest = Math.max(longest, e.stretchDistance)
+    const legacy = review({ ...p, catches: undefined })
+    assert.equal(legacy.events[1].at, e.at)
+    const pose = playerPose(p, e.actor, e.at, timing.contact, events)
+    assert.ok(pose.arms[pose.gloveArm].hand.distanceTo(ballAt(p.ball, e.at)) < 1e-6)
+  }
+  assert.ok(longest > 1.8, 'the reel must include a long stretch followed by a hold')
 })
 
 test('old reels measure the stretch from first with the receiver behind the bag', () => {

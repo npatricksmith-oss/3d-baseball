@@ -37,8 +37,7 @@
 //!
 //! **Not here yet** (later parts of B2 and later steps): transactions, load records, belief
 //! tables and the `cache_*` tables (nothing of them exists); the live-game checkpoint (§9.7:
-//! the game's `SaveState` is PLAN M6 work); migrations (there is one schema version); the
-//! test that kills the process in a write (a write that fails is tested).
+//! the game's `SaveState` is PLAN M6 work); the test that kills the process in a write (a write that fails is tested).
 
 use crate::bootstrap::Person;
 use crate::codec::{Dec, DecodeError};
@@ -57,7 +56,7 @@ use std::path::Path;
 /// "BBLG": marks a file as a league save (`PRAGMA application_id`).
 pub const APPLICATION_ID: i32 = 0x4242_4C47;
 /// The table layout's version (`PRAGMA user_version`, `meta.schema_version`).
-pub const SCHEMA_VERSION: i32 = 1;
+pub const SCHEMA_VERSION: i32 = 2;
 /// zstd level of a stored event log [E].
 pub const LOG_ZSTD_LEVEL: i32 = 9;
 
@@ -69,7 +68,7 @@ pub enum SaveError {
     NotALeagueFile,
     /// The save was made by a newer build.
     NewerSchema { found: i32, supported: i32 },
-    /// The save is older and there is no migration for it.
+    /// The save needs migration before this operation can complete.
     NeedsMigration { found: i32 },
     /// The file is a league save but its contents do not hold together.
     Damaged(String),
@@ -104,7 +103,7 @@ impl core::fmt::Display for SaveError {
             SaveError::Io(e) => write!(f, "file error: {e}"),
             SaveError::NotALeagueFile => write!(f, "this file is not a league save"),
             SaveError::NewerSchema { found, supported } => write!(f, "this save is from a newer version (layout {found}; this build reads up to {supported})"),
-            SaveError::NeedsMigration { found } => write!(f, "this save has the old layout {found} and must be migrated"),
+            SaveError::NeedsMigration { found } => write!(f, "this save needs migration from layout {found}"),
             SaveError::Damaged(why) => write!(f, "this save is damaged: {why}"),
             SaveError::NotAtTheStart => write!(f, "a league can be put in a new file only before its first game"),
             SaveError::Offseason(e) => write!(f, "the offseason was refused and nothing was written: {e:?}"),
@@ -265,6 +264,7 @@ pub struct Save {
 /// What `verify` found (§9.10 item 2).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct VerifyReport {
+    pub schema_version: i32,
     pub games: u32,
     pub days: u32,
     pub log_bytes_raw: u64,
@@ -284,6 +284,10 @@ fn lineup_bytes(l: &Lineup) -> Vec<u8> {
     for (id, n) in &l.numbers {
         e.u32(*id);
         e.u8(*n);
+    }
+    // v2 keeps the v1 bytes (and seal) when the two orders agree.
+    if l.vs_left != l.order {
+        l.vs_left.iter().for_each(|id| e.u32(*id));
     }
     e.0
 }
@@ -307,8 +311,14 @@ fn lineup_from(b: &[u8]) -> Result<Lineup, DecodeError> {
         let id = d.u32()?;
         numbers.insert(id, d.u8()?);
     }
-    d.done()?;
-    Ok(Lineup { field, dh, order, rotation, numbers })
+    let mut vs_left = order;
+    if d.done().is_err() {
+        for id in &mut vs_left {
+            *id = d.u32()?;
+        }
+        d.done()?;
+    }
+    Ok(Lineup { field, dh, order, vs_left, rotation, numbers })
 }
 
 fn digest32(b: Vec<u8>) -> Result<[u8; 32], SaveError> {
@@ -371,14 +381,42 @@ fn insert_person(tx: &rusqlite::Transaction, p: &Person) -> Result<(), SaveError
     Ok(())
 }
 
+fn career_bytes(l: &crate::honors::SeasonLine) -> Vec<u8> {
+    let mut e = Enc::new();
+    crate::honors::bat_fields(&l.bat).into_iter().chain(crate::honors::pit_fields(&l.pit)).chain([l.field.g, l.field.chances, l.field.plays]).for_each(|v| e.u32(v));
+    e.0
+}
+
+/// Use the same rebuilt big-league regular-season totals as the player pages, across
+/// all clubs. Keep the original team, batting, fielding and historical awards.
+fn rescore_career_pitching(tx: Option<&rusqlite::Transaction>, league: &mut League) -> Result<(), SaveError> {
+    use crate::season::PitchStat;
+    use crate::statbook::Level;
+    for (&id, lines) in &mut league.career {
+        for line in lines {
+            let past = league.book.past_season(line.season).ok_or_else(|| SaveError::Damaged(format!("no history for season {}", line.season)))?;
+            let p = past.books[Level::Big as usize].player_pit(id);
+            let pit = PitchStat { g: p.g, w: p.w, l: p.l, outs: p.outs, bf: p.bf, h: p.h, runs: p.r, bb: p.bb, k: p.k, hr: p.hr, hbp: p.hbp, pitches: p.pitches };
+            if pit != line.pit {
+                // Reassigning a run leaves the league rate and outs unchanged. Each
+                // run charged costs ten points in honors::scores (tenths of a run).
+                line.score += 10 * (line.pit.runs as i32 - pit.runs as i32);
+                line.pit = pit;
+                if let Some(tx) = tx {
+                    tx.execute("UPDATE career_line SET line = ?1, score = ?2 WHERE player_id = ?3 AND season = ?4", params![career_bytes(line), line.score, id, line.season])?;
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
 /// The history rows that the offseason after season `finished` made: that season's career
 /// lines and awards, and the new members of the Hall of Fame.
 fn write_honors(tx: &rusqlite::Transaction, league: &League, finished: i32) -> Result<(), SaveError> {
     for (id, lines) in &league.career {
         for l in lines.iter().filter(|l| l.season == finished) {
-            let mut e = Enc::new();
-            crate::honors::bat_fields(&l.bat).into_iter().chain(crate::honors::pit_fields(&l.pit)).chain([l.field.g, l.field.chances, l.field.plays]).for_each(|v| e.u32(v));
-            tx.execute("INSERT INTO career_line VALUES (?1, ?2, ?3, ?4, ?5)", params![id, l.season, l.team, e.0, l.score])?;
+            tx.execute("INSERT INTO career_line VALUES (?1, ?2, ?3, ?4, ?5)", params![id, l.season, l.team, career_bytes(l), l.score])?;
         }
     }
     for a in league.awards.iter().filter(|a| a.season == finished) {
@@ -709,8 +747,17 @@ fn seal(tx: &rusqlite::Transaction, season: i32) -> Result<(), SaveError> {
 /// Read one lineup blob of a club and check that every player it names is one of `among`.
 fn club_lineup(bytes: &[u8], club: usize, among: &[PlayerId], what: &str) -> Result<Lineup, SaveError> {
     let l = lineup_from(bytes)?;
-    if let Some(id) = l.field.iter().chain([&l.dh]).chain(&l.order).chain(&l.rotation).find(|id| !among.contains(id)) {
+    if let Some(id) = l.field.iter().chain([&l.dh]).chain(&l.order).chain(&l.vs_left).chain(&l.rotation).find(|id| !among.contains(id)) {
         return Err(SaveError::Damaged(format!("club {club}'s {what} names player {id}, who is not one of its players at that level")));
+    }
+    let mut nine = l.field.to_vec();
+    nine.push(l.dh);
+    nine.sort_unstable();
+    if nine.windows(2).any(|pair| pair[0] == pair[1]) || [l.order, l.vs_left].into_iter().any(|mut order| {
+        order.sort_unstable();
+        order != nine.as_slice()
+    }) {
+        return Err(SaveError::Damaged(format!("club {club}'s {what} must bat its eight fielders and DH once each")));
     }
     if l.rotation.is_empty() {
         return Err(SaveError::Damaged(format!("club {club}'s {what} has no starting pitcher")));
@@ -813,7 +860,7 @@ impl Save {
         if version > SCHEMA_VERSION {
             return Err(SaveError::NewerSchema { found: version, supported: SCHEMA_VERSION });
         }
-        if version < SCHEMA_VERSION {
+        if version < 1 {
             return Err(SaveError::NeedsMigration { found: version });
         }
         if !read_only {
@@ -993,15 +1040,41 @@ impl Save {
             Some(c) => digest32(c)?,
             None => [0; 32],
         };
-        // Attaching the optional cache opens a write transaction to repair stale
-        // entries. Spectators already have the current lines and sealed history, and read
-        // the finished seasons' statistics without repairing anything.
+        let mut save = Save { conn, chain };
         if read_only {
-            crate::statstore::attach_read_only(&conn, &mut league)?;
+            crate::statstore::attach_read_only(&save.conn, &mut league)?;
+            if version == 1 {
+                rescore_career_pitching(None, &mut league)?;
+            }
+        } else if version == 1 {
+            // §9.9. The old order already means both. Rebuild the books and career
+            // records together so a failed rescore leaves the save at version 1.
+            // Keep the original (including any WAL pages) before allowing v2 writes.
+            let mut backup = path.with_extension("pre-v2.bbl");
+            let mut n = 1;
+            while backup.exists() {
+                backup = path.with_extension(format!("pre-v2-{n}.bbl"));
+                n += 1;
+            }
+            save.copy_to(&backup)?;
+            let tx = save.conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+            let report = Self::verify_history(&tx, save.chain)?;
+            if !report.faults.is_empty() {
+                return Err(SaveError::Damaged(report.faults.join(", ")));
+            }
+            crate::statstore::attach(&tx, &mut league)?;
+            rescore_career_pitching(Some(&tx), &mut league)?;
+            seal(&tx, season)?;
+            tx.pragma_update(None, "user_version", 2)?;
+            tx.execute("UPDATE meta SET value = '2' WHERE key = 'schema_version'", [])?;
+            tx.execute("INSERT INTO schema_migrations VALUES (2, datetime('now'))", [])?;
+            tx.commit()?;
         } else {
-            crate::statstore::attach(&conn, &mut league)?;
+            let tx = save.conn.transaction()?;
+            crate::statstore::attach(&tx, &mut league)?;
+            tx.commit()?;
         }
-        Ok((Save { conn, chain }, league))
+        Ok((save, league))
     }
 
     /// Play the league's next day and commit it: all of the day or none of it (§9.5).
@@ -1139,8 +1212,8 @@ impl Save {
     }
 
     /// Swap batting slots, field positions (including DH), two pitchers,
-    /// or a starter with a reserve. Keep all nine distinct and on this club.
-    pub fn edit_lineup(&mut self, l: &mut League, club: TeamId, a: PlayerId, b: PlayerId, field: bool) -> Result<bool, SaveError> {
+    /// or a starter with a reserve. Only a swap within the nine depends on the opposing hand.
+    pub fn edit_lineup(&mut self, l: &mut League, club: TeamId, a: PlayerId, b: PlayerId, field: bool, hand: bb_observe::Hand) -> Result<bool, SaveError> {
         let t = club as usize;
         if l.season_over() || a == b || !l.active.get(t).is_some_and(|ids| ids.contains(&a) && ids.contains(&b)) {
             return Ok(false);
@@ -1154,7 +1227,12 @@ impl Save {
         if pitcher(a) && pitcher(b) && !field {
             line.rotation.iter_mut().for_each(swap);
         } else if !pitcher(a) && !pitcher(b) && (!field || both) {
-            if !field { line.order.iter_mut().for_each(swap); }
+            // A reserve inherits the departed hitter's place in each order.
+            // A swap within the nine changes only the selected batting order.
+            if !field {
+                if !both || hand == bb_observe::Hand::Right { line.order.iter_mut().for_each(swap); }
+                if !both || hand == bb_observe::Hand::Left { line.vs_left.iter_mut().for_each(swap); }
+            }
             if field || !both {
                 line.field.iter_mut().for_each(swap);
                 swap(&mut line.dh);
@@ -1265,8 +1343,15 @@ impl Save {
     /// - **The players and the rosters**: a player's columns against his stored identity,
     ///   everyone on one club or in the pool, each club's lineups made of its own players.
     pub fn verify(&self) -> Result<VerifyReport, SaveError> {
-        let conn = &self.conn;
-        let mut rep = VerifyReport::default();
+        let mut rep = Self::verify_history(&self.conn, self.chain)?;
+        crate::statstore::verify(&self.conn, rep.schema_version, &mut rep.faults)?;
+        Ok(rep)
+    }
+
+    // Migration may replace disposable caches, but only from intact committed games.
+    fn verify_history(conn: &Connection, expected_chain: [u8; 32]) -> Result<VerifyReport, SaveError> {
+        let schema_version = conn.query_row("PRAGMA user_version", [], |r| r.get(0))?;
+        let mut rep = VerifyReport { schema_version, ..VerifyReport::default() };
         let check: String = conn.query_row("PRAGMA integrity_check", [], |r| r.get(0))?;
         if check != "ok" {
             rep.faults.push(format!("integrity check: {check}"));
@@ -1661,7 +1746,7 @@ impl Save {
         if let Some(((season, day), _)) = by_day.iter().next() {
             rep.faults.push(format!("season {season} day {day} has results but no commit"));
         }
-        if prev != self.chain {
+        if prev != expected_chain {
             rep.faults.push("the last chain digest is not the one in use".to_string());
         }
         // The committed history against where the league stands: every season has its first
@@ -1693,7 +1778,6 @@ impl Save {
         if stage_now == 0 && season_days.get(&now).is_some_and(|days| day_now > *days) {
             rep.faults.push(format!("the league is on day {day_now}, after the regular season, with no playoffs"));
         }
-        crate::statstore::verify(conn, &mut rep.faults)?;
         Ok(rep)
     }
 
@@ -1734,6 +1818,129 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         dir.join("league.bbl")
+    }
+
+    // Written by main (6795ad05) with League::new(17, 4, 6), manual trades,
+    // both levels' orders reversed, then Save::create, advance_day and close.
+    // Changing user_version on a new save would keep the new cache checksums.
+    fn version_one_save(name: &str) -> std::path::PathBuf {
+        let path = temp(name);
+        let bytes = include_bytes!("../tests/fixtures/league-v1.bbl.zst");
+        std::fs::write(&path, zstd::decode_all(&bytes[..]).unwrap()).unwrap();
+        path
+    }
+
+    #[test]
+    fn version_one_verifies_read_only_and_detects_a_bad_checksum() {
+        let path = version_one_save("verify-v1");
+        let original = std::fs::read(&path).unwrap();
+        {
+            let (reader, _) = Save::open_read_only(&path).unwrap();
+            let report = reader.verify().unwrap();
+            assert_eq!(report.games, 4);
+            assert_eq!(report.faults, Vec::<String>::new());
+        }
+        assert_eq!(std::fs::read(&path).unwrap(), original);
+        assert!(!path.with_extension("pre-v2.bbl").exists());
+
+        Connection::open(&path).unwrap().execute("UPDATE cache_stat_sum SET sum = zeroblob(32) WHERE level = 0", []).unwrap();
+        let (reader, _) = Save::open_read_only(&path).unwrap();
+        let faults = reader.verify().unwrap().faults;
+        assert!(faults.len() == 1 && faults[0].contains("checksum"), "{faults:?}");
+    }
+
+    fn force_third_save(name: &str) -> std::path::PathBuf {
+        let path = temp(name);
+        let bytes = include_bytes!("../tests/fixtures/league-v1-force-third.bbl.zst");
+        std::fs::write(&path, zstd::decode_all(&bytes[..]).unwrap()).unwrap();
+        path
+    }
+
+    #[test]
+    fn version_one_missing_result_and_log_cannot_erase_a_win() {
+        let path = force_third_save("missing-pair");
+        let db = Connection::open(&path).unwrap();
+        let winner = |db: &Connection| db.query_row("SELECT line FROM career_line WHERE player_id = 612 AND season = 1", [], |r| r.get::<_, Vec<u8>>(0)).unwrap();
+        let before = winner(&db);
+        for table in ["game_log", "game_result"] {
+            assert_eq!(db.execute(&format!("DELETE FROM {table} WHERE season = 1 AND game_id = 100001"), []).unwrap(), 1);
+        }
+        drop(db);
+        let error = Save::open(&path).err().expect("missing game must block migration");
+        assert!(matches!(&error, SaveError::Damaged(msg) if msg.contains("100001")), "{error}");
+        let db = Connection::open(&path).unwrap();
+        assert_eq!(db.query_row("PRAGMA user_version", [], |r| r.get::<_, i32>(0)).unwrap(), 1);
+        assert_eq!(winner(&db), before);
+    }
+
+    #[test]
+    fn version_one_migration_rescores_finished_pitching_records() {
+        // Written and verified on 6795ad05 with League::new(1, 2, 1) and an offseason.
+        // Each one-inning log uses the force-at-third play from bb_stats/tests/run_charge.rs:
+        // starter walks A, reliever walks B, A is forced at third and B scores on a double.
+        // Two strikeouts end the top half and three end the bottom. Only the regular-season
+        // game counts toward the record, even though the same play occurs in the playoffs.
+        let path = force_third_save("force-third-v1");
+        let (starter, reliever) = (537, 548);
+        let record_holder = |l: &League| l.records().into_iter().find(|r| r.title.starts_with("runs allowed per nine")).unwrap().name;
+        let original = std::fs::read(&path).unwrap();
+        let (reader, spectator) = Save::open_read_only(&path).unwrap();
+        let old_score = |id| reader.conn.query_row("SELECT score FROM career_line WHERE season = 1 AND player_id = ?1", [id], |r| r.get::<_, i32>(0)).unwrap();
+        let scores = [old_score(starter), old_score(reliever)];
+        assert_eq!(record_holder(&spectator), spectator.name_of(reliever));
+        for (id, runs) in [(starter, 1), (reliever, 0)] {
+            let line = spectator.career[&id][0];
+            let page = spectator.stat_player(id);
+            let row = page.rows.iter().find(|r| r.season == 1 && r.level == crate::statbook::Level::Big).unwrap();
+            assert_eq!((row.pit.r, row.pit.l), (runs, runs));
+            assert_eq!((line.pit.runs, line.pit.l), (row.pit.r, row.pit.l));
+        }
+        let chain = reader.chain();
+        drop(reader);
+        assert_eq!(std::fs::read(&path).unwrap(), original);
+
+        let (save, migrated) = Save::open(&path).unwrap();
+        assert_eq!(save.chain(), chain);
+        assert!(save.verify().unwrap().faults.is_empty());
+        save.close().unwrap();
+        let (reader, reopened) = Save::open_read_only(&path).unwrap();
+        assert!(reader.verify().unwrap().faults.is_empty());
+        assert_eq!(migrated.career, reopened.career);
+        assert_eq!(spectator.career, reopened.career);
+        assert_eq!(reopened.career[&starter][0].score, scores[0] - 10);
+        assert_eq!(reopened.career[&reliever][0].score, scores[1] + 10);
+        assert_eq!(record_holder(&reopened), reopened.name_of(reliever));
+    }
+
+    #[test]
+    fn version_one_keeps_the_saved_order_and_digests() {
+        let path = version_one_save("single-order");
+        let backup = path.with_extension("pre-v2.bbl");
+        let (reader, league) = Save::open_read_only(&path).unwrap();
+        assert_eq!(league.lineups[0].order, [1362, 1004, 1285, 1223, 1055, 1276, 1130, 1263, 1221]);
+        for line in league.lineups.iter().chain(&league.farm.lineups) {
+            assert_eq!(line.order, line.vs_left);
+            assert_eq!(lineup_bytes(line).len(), 4 * (20 + line.rotation.len()) + 5 * line.numbers.len());
+        }
+        let before = (reader.state_digest().unwrap(), reader.chain(), league.digest());
+        drop(reader);
+        assert!(!backup.exists());
+        let (mut db, mut restored) = Save::open(&path).unwrap();
+        assert_eq!(restored.lineups, league.lineups);
+        assert_eq!(restored.farm.lineups, league.farm.lineups);
+        assert_eq!((db.state_digest().unwrap(), db.chain(), restored.digest()), before);
+        assert!(db.verify().unwrap().faults.is_empty());
+        assert_eq!(db.conn.query_row("PRAGMA user_version", [], |r| r.get::<_, i32>(0)).unwrap(), 2);
+        assert_eq!(db.conn.query_row("SELECT count(*) FROM schema_migrations", [], |r| r.get::<_, i32>(0)).unwrap(), 2);
+        assert_eq!(Save::open_read_only(&backup).unwrap().0.state_digest().unwrap(), before.0);
+        let [a, b, ..] = restored.lineups[0].order;
+        assert!(db.edit_lineup(&mut restored, 0, a, b, false, bb_observe::Hand::Left).unwrap());
+        db.close().unwrap();
+        let (db, l) = Save::open(&path).unwrap();
+        assert_eq!(l.lineups[0].order[0], a);
+        assert_eq!(l.lineups[0].vs_left[0], b);
+        assert_eq!(l.lineups, restored.lineups);
+        assert!(db.verify().unwrap().faults.is_empty());
     }
 
     /// `save_reload_equivalence` (league-spec §9.8 item 2), the cut points that exist so far:

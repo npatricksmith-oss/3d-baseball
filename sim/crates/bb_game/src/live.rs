@@ -12018,33 +12018,38 @@ impl<'a> Sim<'a> {
             return;
         }
         let receiver = race.receiver;
-        // His man is not at the bag yet: he waits for him and calls him to it ("two!",
-        // pointing). The call is his to make, but it reaches the man only when heard
-        // (`heed_requests`, `CALL_HEARD_S`); his private choice moves nobody (Codex
-        // fielder-communication fourth review P1-1).
-        if race.receiver_at > self.t && race.direct < race.receiver_at {
-            self.f[by].asks = Some((b, receiver));
-            return;
-        }
-        self.trace_choice(by, action, b, false, best, &options);
         // As hard as the play needs and no harder (agent-models §5.5). With no out to try
         // for, a runner he can see moving could still take a base on the throw: that is the
         // play, full effort; with every runner standing, the floor. For an out, the least
         // effort that still keeps the safe margin by his own read of the race, else everything.
-        let effort = match best.filter(|_| margins.is_some()).map(|i| options[i]) {
-            None => self.no_play_effort(),
+        let (effort, arrival) = match best.filter(|_| margins.is_some()).map(|i| options[i]) {
+            None => (self.no_play_effort(), race.direct),
             // A force with a second out possible behind it (a force continuation exists): the
             // feed is a race for that one, however unlikely he reads it, since easing the
-            // throw would only make it less likely.
-            Some(o) if o.continuation.is_some() => 1.0,
+            // throw would only make it less likely. A flip always leaves at FLIP_MPS.
+            Some(o) if o.continuation.is_some() || self.flip_throw(by, tgt) => (1.0, race.direct),
             Some(o) => {
                 let v = self.throw_speed(by, tgt, su.hurry(since)) * su.speed_mult(su.hurry(since));
                 let tag = if o.force { 0.0 } else { self.f[receiver].a.tag_apply_s + tag_extra_at(b) };
                 let cut = self.cut_seen(Some(by), fd.pos, b);
-                let ball_at = |e: f64| (self.t + self.leg_time(fd.pos, tgt, e * v, cut)).max(race.receiver_at) + 0.05 + tag;
-                (0..=20).map(|i| throwing::EFFORT_MIN + (1.0 - throwing::EFFORT_MIN) * i as f64 / 20.0).find(|&e| o.runner_at - ball_at(e) >= SAFE_MARGIN_S).unwrap_or(1.0)
+                let aim = self.feed_aim(by, tgt, Some(receiver));
+                let arrives = |e: f64| self.t + self.leg_time(fd.pos, aim, e * v, cut);
+                let ball_at = |e: f64| arrives(e).max(race.receiver_at) + 0.05 + tag;
+                let effort = (0..=20).map(|i| throwing::EFFORT_MIN + (1.0 - throwing::EFFORT_MIN) * i as f64 / 20.0).find(|&e| o.runner_at - ball_at(e) >= SAFE_MARGIN_S).unwrap_or(1.0);
+                // A pitcher running through the catch can pass the lead point if
+                // we wait for a full-speed throw, then ease the feed.
+                (effort, if aim != tgt { arrives(effort) } else { race.direct })
             }
         };
+        // His man is not at the bag yet: he waits for him and calls him to it ("two!",
+        // pointing). The call is his to make, but it reaches the man only when heard
+        // (`heed_requests`, `CALL_HEARD_S`); his private choice moves nobody (Codex
+        // fielder-communication fourth review P1-1).
+        if race.receiver_at > self.t && arrival < race.receiver_at {
+            self.f[by].asks = Some((b, receiver));
+            return;
+        }
+        self.trace_choice(by, action, b, false, best, &options);
         self.throw_to(by, tgt, b, receiver, false, effort);
         if let Some(fact) = self.out.scorer_throws.last_mut() { fact.attempted_out = margins.is_some(); fact.runner = if margins.is_some() { target_runner } else { 0 }; }
         self.f[receiver].target = tgt;
@@ -12311,21 +12316,42 @@ impl<'a> Sim<'a> {
         !self.r.iter().any(|r| r.start >= 2 && !r.out && !r.scored)
     }
 
+    /// Lead a moving pitcher one stride before first. Use the same point while
+    /// weighing the throws (before a receiver is selected) and at release.
+    /// The force still requires a touch of the bag.
+    fn feed_aim(&self, by: usize, tgt: Vec3, receiver: Option<usize>) -> Vec3 {
+        if by != 2 || tgt != base_pos(1) || !self.force_pending_at(1) || receiver.unwrap_or_else(|| self.receiver_for(by, 1)) != 0 {
+            return tgt;
+        }
+        let to_bag = tgt - self.f[0].pos;
+        if to_bag.norm() > RECEIVE_REACH && self.f[0].vel.dot(to_bag.normalized()) > FACE_MIN_MPS {
+            tgt - to_bag.normalized() * (RECEIVE_REACH - BAG_TOUCH_M)
+        } else {
+            tgt
+        }
+    }
+
     /// Whether fielder `by`'s throw to ground point `tgt` is an underhand flip (owner Q77 (c),
     /// agent-models §5.5): a feed of at most `FLIP_MAX_M` to a base with a force pending, not a
     /// pivot man's or relay man's throw on, that gets there sooner flipped than thrown, both
     /// from his set-up as it now stands, by his own timing.
     fn flip_throw(&self, by: usize, tgt: Vec3) -> bool {
+        self.flip_feed(by, tgt).is_some()
+    }
+
+    /// The flip's set-up and flight time if it wins. Use the same flight in the race to the bag.
+    fn flip_feed(&self, by: usize, tgt: Vec3) -> Option<(SetUp, f64)> {
         let fd = &self.f[by];
-        let d = m::hypot(tgt.x - fd.pos.x, tgt.y - fd.pos.y);
+        let aim = self.feed_aim(by, tgt, None);
+        let to = aim - fd.pos;
+        let d = m::hypot(to.x, to.y);
         if d > FLIP_MAX_M || fd.relayed || fd.pivot || fd.took_diving {
-            return false;
+            return None;
         }
-        let Some(b) = (1..=4u8).find(|&b| (base_pos(b) - tgt).norm() < 1e-6) else { return false };
+        let b = (1..=4u8).find(|&b| (base_pos(b) - tgt).norm() < 1e-6)?;
         if !self.force_pending_at(b) {
-            return false;
+            return None;
         }
-        let to = tgt - fd.pos;
         let turn = fd.face.map(|f| throwing::turn_extra_s(f, to, fd.a.throws)).unwrap_or(0.0);
         // The snap he would make instead: his quick set throw with his usual footwork (his quick
         // exchange, `set_quick`), not his unhurried one with time in hand; a near force is a
@@ -12333,9 +12359,17 @@ impl<'a> Sim<'a> {
         // inside 12 m, as no infielder flips one).
         let snap = SetUp::new(fd.set_quick, turn, throwing::footwork_s(fd.catch_vel, to, false));
         let gain = throwing::momentum_gain_mps(fd.catch_vel, to);
-        let snap_at = snap.set_s + throw_time(THROW_EFFORT * fd.a.arm + gain, d);
-        let flip_at = FLIP_S_50 * fd.a.transfer_quick / throwing::INFIELD_TRANSFER_50_S + throwing::exchange_footwork_s(fd.catch_vel, to, false) + throw_time(FLIP_MPS, d);
-        flip_at < snap_at
+        let snap_speed = (THROW_EFFORT * fd.a.arm + gain) * snap.speed_mult(0.0);
+        // The overhand table starts at 20 m/s and assumes a high release. Solve both
+        // flights from the throwing hand so even a close comparison uses the actual speeds.
+        let line = aim - throw_release_point(fd.pos, aim, fd.a.throws);
+        let env = throw_frame(self.inp.env, line);
+        let distance = m::hypot(line.x, line.y);
+        let flip_flight = solve_throw(&env, FLIP_RELEASE_Z, THROW_CATCH_Z, distance, FLIP_MPS)?.t_flight;
+        let snap_flight = solve_throw(&env, THROW_RELEASE_Z, THROW_CATCH_Z, distance, snap_speed).map_or(f64::INFINITY, |s| s.t_flight);
+        let exchange = throwing::exchange_footwork_s(fd.catch_vel, to, false);
+        let flip = SetUp::pivot(FLIP_S_50 * fd.a.transfer_quick / throwing::INFIELD_TRANSFER_50_S, 0.0, exchange);
+        (flip.set_s + flip_flight < snap.set_s + snap_flight).then_some((flip, flip_flight))
     }
 
     /// A throw with no out to try for (agent-models §5.5): a runner he can see moving could still
@@ -12437,7 +12471,7 @@ impl<'a> Sim<'a> {
     fn carry_touch_ready(&self, by: usize, tgt: Vec3) -> f64 {
         let fd = &self.f[by];
         match fd.carry_touch {
-            Some((t_touch, vel, face)) => t_touch + carry_touch_extra_s(vel, face, tgt - fd.pos, fd.a.throws),
+            Some((t_touch, vel, face)) => t_touch + carry_touch_extra_s(vel, face, self.feed_aim(by, tgt, None) - fd.pos, fd.a.throws),
             None => f64::NEG_INFINITY,
         }
     }
@@ -12447,17 +12481,15 @@ impl<'a> Sim<'a> {
     /// away or diving (agent-models §5.5).
     fn set_up_for(&self, by: usize, tgt: Vec3) -> SetUp {
         let fd = &self.f[by];
-        let to = tgt - fd.pos;
+        let to = self.feed_aim(by, tgt, None) - fd.pos;
         let turn = fd.face.map(|f| throwing::turn_extra_s(f, to, fd.a.throws)).unwrap_or(0.0);
         let footwork = throwing::footwork_s(fd.catch_vel, to, fd.took_diving);
         let drift = if fd.took_diving { f64::INFINITY } else { throwing::off_line_mps(fd.catch_vel, to) };
         let exchange = throwing::exchange_footwork_s(fd.catch_vel, to, fd.took_diving);
         if pivot_throw(fd, tgt) {
             SetUp::pivot(fd.set_base, turn, exchange)
-        } else if self.flip_throw(by, tgt) {
-            // The underhand flip (owner Q77 (c)): thrown with the arm alone the way he is
-            // going, no turn and no early release; only motion away from the bag must be stopped.
-            SetUp::pivot(FLIP_S_50 * fd.a.transfer_quick / throwing::INFIELD_TRANSFER_50_S, 0.0, exchange)
+        } else if let Some((flip, _)) = self.flip_feed(by, tgt) {
+            flip
         } else if fd.relayed {
             // The relay man's exchange: turn included, no early release (agent-models §5.5).
             SetUp::relay(fd.set_base, exchange)
@@ -12479,7 +12511,7 @@ impl<'a> Sim<'a> {
             return FLIP_MPS;
         }
         let fd = &self.f[by];
-        let gain = if fd.took_diving { 0.0 } else { throwing::momentum_gain_mps(fd.catch_vel, tgt - fd.pos) };
+        let gain = if fd.took_diving { 0.0 } else { throwing::momentum_gain_mps(fd.catch_vel, self.feed_aim(by, tgt, None) - fd.pos) };
         THROW_EFFORT * fd.a.arm + gain * (1.0 - hurry).clamp(0.0, 1.0)
     }
 
@@ -12562,14 +12594,7 @@ impl<'a> Sim<'a> {
         // a throw beyond his reach on the fly goes at the steepest useful angle and bounces.
         let flip = !relay && self.flip_throw(by, tgt);
         let speed = self.throw_speed(by, tgt, hurry);
-        // Feed a moving pitcher one stride before first. He keeps running
-        // through the catch. Only the actual touch can retire the batter.
-        let tgt = if !relay && b == 1 && tgt == base_pos(1) && receiver == 0 && by == 2 && self.force_pending_at(1) {
-            let to_bag = tgt - self.f[0].pos;
-            if to_bag.norm() > RECEIVE_REACH && self.f[0].vel.dot(to_bag.normalized()) > FACE_MIN_MPS {
-                tgt - to_bag.normalized() * (RECEIVE_REACH - BAG_TOUCH_M)
-            } else { tgt }
-        } else { tgt };
+        let tgt = if !relay && b == 1 { self.feed_aim(by, tgt, Some(receiver)) } else { tgt };
         let mut r0 = throw_release_point(fd.pos, tgt, fd.a.throws);
         // A flip is already as soft as it goes: no easing, and it leaves his hand low.
         let effort = if flip { 1.0 } else { effort };
@@ -28084,6 +28109,97 @@ mod tests {
         jobs(&mut sim, 5, at);
         assert_eq!(sim.f[1].backs, Some(1));
         assert_ne!(sim.f[0].backs, Some(1));
+    }
+
+    #[test]
+    fn flip_to_a_moving_pitcher_waits_for_the_catch_point() {
+        let fx = fixture(&[]);
+        let inp = input(&fx, vec![d24_batter(&fx)]);
+        let mut st = fx.st.clone();
+        let mut sim = new_sim(&inp, &mut st);
+        sim.t = 2.0;
+        let bag = base_pos(1);
+        held_at(&mut sim, 2, bag - Vec3::X * 5.8);
+        (sim.r[0].s, sim.r[0].v, sim.r[0].goal) = (BASE_L - 8.2, 8.2, 1);
+        let fd = &mut sim.f[2];
+        fd.up_at = 1.0;
+        fd.a.throws = bb_observe::Hand::Right;
+        fd.set_quick = fd.a.transfer_quick;
+        sim.f[0].pos = bag - Vec3::X * 3.05;
+        sim.f[0].vel = Vec3::X * 6.0;
+        known_doing(&mut sim, 0, Role::Cover(1));
+
+        // With no turn, the snap wins only if it too is timed to the lead point.
+        sim.f[2].a.arm = 35.0;
+        sim.f[2].face = Some(-Vec3::Y);
+        assert!(!sim.flip_throw(2, bag));
+        let snap = sim.throw_race(2, 1).direct - sim.t;
+        assert!((snap - throw_time(35.0, 4.9)).abs() < 1e-9);
+
+        // Behind the glove shoulder the snap would win to the bag (tested below),
+        // but shortening both flights makes the flip faster.
+        sim.f[2].a.arm = 37.0;
+        sim.f[2].face = Some(Vec3::new(-1.0, -1.0, 0.0));
+        assert!(sim.flip_throw(2, bag));
+
+        // A flip to the bag takes 0.402 s. To the pitcher one stride short it takes
+        // only 0.338 s, too soon for him to take it on the run.
+        sim.f[2].face = Some(Vec3::new(1.0, -1.0, 0.0));
+        let race = sim.throw_race(2, 1);
+        assert_eq!(race.receiver, 0);
+        let ready = race.receiver_at - sim.t;
+        let flight = race.direct - sim.t;
+        assert!((ready - 0.400).abs() < 1e-9, "ready in {ready} s");
+        sim.holder_act();
+        assert_eq!(sim.f[2].asks, Some((1, 0)), "flight {flight} s, ready in {ready} s");
+        assert!(matches!(sim.ball, Ball::Held { by: 2 }));
+
+        // Check the predicted flight against the release once the pitcher is closer.
+        sim.f[0].pos += Vec3::X * 0.6;
+        sim.t += 0.1;
+        sim.holder_act();
+        let throw = sim.out.scorer_throws.last().expect("feed once the pitcher can take it");
+        assert!((throw.target - (bag - Vec3::X * 0.9)).norm() < 1e-9);
+        assert_eq!(throw.origin.z, FLIP_RELEASE_Z);
+        let line = throw.target - throw.origin;
+        let expected = solve_throw(&fx.env, FLIP_RELEASE_Z, THROW_CATCH_Z, m::hypot(line.x, line.y), FLIP_MPS).unwrap();
+        assert!((flight - expected.t_flight).abs() < 1e-9);
+    }
+
+    #[test]
+    fn across_body_speed_loss_makes_the_flip_faster() {
+        let fx = fixture(&[(5, 1)]);
+        let inp = input(&fx, vec![d24_batter(&fx), RunnerIn { id: 5, base: 1, speed: 8.2, tau_s: bb_agents::running::LEAGUE_TAU_S }]);
+        let mut st = fx.st.clone();
+        let mut sim = new_sim(&inp, &mut st);
+        let bag = base_pos(2);
+        // Same turn time 45° either side of the glove shoulder. Only the forward
+        // feed crosses his chest. At 10.11 m even the slower snap beats the flip.
+        for (d, face_x, expect_flip) in [(5.8, -1.0, false), (5.8, 1.0, true), (10.11, 1.0, false)] {
+            held_at(&mut sim, 5, bag - Vec3::new(d, 0.0, 0.0));
+            let fd = &mut sim.f[5];
+            fd.a.throws = bb_observe::Hand::Right;
+            fd.a.arm = 37.0;
+            fd.set_quick = fd.a.transfer_quick;
+            let face = Vec3::new(face_x, -1.0, 0.0);
+            fd.face = Some(face);
+
+            // Time both throws from a stationary catch, including the hand's lateral offset.
+            let distance = m::hypot(d, THROW_ARM_OFFSET_M);
+            let flight = |z, v| solve_throw(&fx.env, z, THROW_CATCH_Z, distance, v).unwrap().t_flight;
+            let snap = SetUp::new(fd.set_quick, throwing::turn_extra_s(face, bag - fd.pos, fd.a.throws), 0.0);
+            let snap_at = snap.set_s + flight(THROW_RELEASE_Z, THROW_EFFORT * fd.a.arm * snap.speed_mult(0.0));
+            let flip_at = FLIP_S_50 * fd.a.transfer_quick / throwing::INFIELD_TRANSFER_50_S + flight(FLIP_RELEASE_Z, FLIP_MPS);
+            fd.up_at = sim.t;
+            let flip = sim.flip_throw(5, bag);
+            assert_eq!(flip, expect_flip, "{d} m, facing {face_x}: flip {flip_at:.6}, snap {snap_at:.6}");
+            let (chosen, other) = if flip { (flip_at, snap_at) } else { (snap_at, flip_at) };
+            assert!(chosen < other, "{d} m, facing {face_x}: chose {chosen:.6} over {other:.6}");
+            if flip {
+                let arrival = sim.throw_race(5, 2).direct - sim.t;
+                assert!((arrival - flip_at).abs() < 1e-9, "expected flip in {flip_at} s, predicted {arrival} s");
+            }
+        }
     }
 
     // Owner Q77 (c) (play 89): a short feed to second with the force on is a low, soft underhand

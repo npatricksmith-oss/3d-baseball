@@ -1,4 +1,4 @@
-import { exportReplay, recordedPlay, relayPlay, scoringDouble } from './replay-fixtures.js'
+import { exportReplay, savedPlays, recordedPlay, relayPlay, scoringDouble } from './replay-fixtures.js'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
@@ -523,8 +523,11 @@ test('field throws brace the front cleat, lead with the elbow and tuck the glove
 
 // Check the skinned fingers against the flat top of first, not just the
 // hand target. A wrist can be over the bag while the fingers miss it.
-function pickoffAtFirst(seed, inning, beforePitch) {
-  const play = exportReplay(seed, inning).plays.find((p) => p.pitch.beforePitch === beforePitch)
+function pickoff(seed, inning, beforePitch) {
+  return exportReplay(seed, inning).plays.find((p) => p.pitch.beforePitch === beforePitch)
+}
+
+function pickoffAtFirst(play) {
   const { events } = review(play)
   const [event] = events
   const [tag] = event.tags
@@ -551,22 +554,24 @@ function pickoffAtFirst(seed, inning, beforePitch) {
   return { sample, glove, tag: tag.at, dive: play.dive }
 }
 
-test('seed 75 before pitch 11: the diving hand touches first 77 ms before the tag', () => {
-  const { sample, glove, tag, dive } = pickoffAtFirst(75, 1, 11)
-  assert.equal(Math.round((tag - dive.touch) * 1000), 77)
-  assert.ok(sample(dive.leave).pose.pelvis.z > 0.75)
-  assert.ok(sample(dive.touch - 0.03).gap > 0.02)
-  for (const t of [dive.touch, (dive.touch + tag) / 2, tag]) {
-    const { pose, gap } = sample(t)
-    assert.ok(Math.abs(gap) < 0.004, `hand gap ${gap} m at ${t} s`)
-    assert.ok(pose.pelvis.z < 0.25 && pose.neck.z < 0.4)
-    if (t === tag) assert.ok(glove.distanceTo(pose.arms[1].elbow) < 0.15)
-  }
-  assert.ok(sample(dive.up).pose.pelvis.z > 0.75)
-})
+for (const [play, ms] of [[savedPlays.pickoffs[0], 77], [pickoff(75, 1, 11), 68]]) {
+  test(`seed 75 before pitch 11: the diving hand touches first ${ms} ms before the tag`, () => {
+    const { sample, glove, tag, dive } = pickoffAtFirst(play)
+    assert.equal(Math.round((tag - dive.touch) * 1000), ms)
+    assert.ok(sample(dive.leave).pose.pelvis.z > 0.75)
+    assert.ok(sample(dive.touch - 0.03).gap > 0.02)
+    for (const t of [dive.touch, (dive.touch + tag) / 2, tag]) {
+      const { pose, gap } = sample(t)
+      assert.ok(Math.abs(gap) < 0.004, `hand gap ${gap} m at ${t} s`)
+      assert.ok(pose.pelvis.z < 0.25 && pose.neck.z < 0.4)
+      if (t === tag) assert.ok(glove.distanceTo(pose.arms[1].elbow) < 0.15)
+    }
+    assert.ok(sample(dive.up).pose.pelvis.z > 0.75)
+  })
+}
 
 test('seed 98 before pitch 187: the tag stops the dive above first', () => {
-  const { sample, tag, dive } = pickoffAtFirst(98, 6, 187)
+  const { sample, tag, dive } = pickoffAtFirst(pickoff(98, 6, 187))
   assert.ok(tag < dive.touch)
   assert.equal(tag, dive.end)
   assert.ok(sample(tag).gap > 0.01)
