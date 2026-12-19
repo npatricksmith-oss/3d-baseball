@@ -307,7 +307,7 @@ test('the skinned batting gloves wrap around the handle and unwind without a wri
 })
 
 test('the held pitch reaches the first knot and the ball clears the actual fingers', () => {
-  for (const play of [...plays, recordedPlay(108, 28)]) {
+  for (const play of [...plays, ...exportReplay(108).plays]) {
     const actor = play.actors.find((a) => a.fielding && (a.id & 127) === 1)
     const { timing, events } = review(play)
     const pose = (t) => playerPose(play, actor, t, timing.contact, events, park.base)
@@ -337,7 +337,7 @@ test('the held pitch reaches the first knot and the ball clears the actual finge
 })
 
 test('the glove elbow leads the stride, then the pocket folds to the hip without stretching the cuff', () => {
-  for (const play of [...plays, recordedPlay(108, 28)]) {
+  for (const play of [...plays, ...exportReplay(108).plays]) {
     const actor = play.actors.find((a) => a.fielding && (a.id & 127) === 1)
     const { timing, events } = review(play)
     const at = (t) => playerPose(play, actor, t, timing.contact, events, park.base)
@@ -349,7 +349,9 @@ test('the glove elbow leads the stride, then the pocket folds to the hip without
     const finish = at(0.28)
     assert.ok(finish.arms[side].hand.z < finish.pelvis.z + 0.03)
     assert.ok(finish.arms[1 - side].hand.z < finish.arms[side].hand.z - 0.14)
-    assert.ok(finish.legs[1 - side].ankle.z > finish.pelvis.z)
+    const kick = finish.legs[1 - side].ankle
+    assert.ok(kick.z > 0.35 && kick.z < finish.pelvis.z - 0.15)
+    assert.ok(kick.y > finish.legs[side].ankle.y + 0.4)
     const cuff = world.getObjectByName(side ? 'hand_r' : 'hand_l')
     for (let i = -48; i <= 72; ++i) {
       const t = i / 120
@@ -464,7 +466,9 @@ test('the hips lead the pitch and the throwing elbow opens only after layback', 
     assert.ok(through.arm.hand.distanceTo(ballAt(play.ball, 0)) < 1e-6)
     assert.ok(through.p.arms[lead].hand.z < stride.p.arms[lead].hand.z - 0.14)
     assert.ok(finish.arm.hand.z < finish.p.pelvis.z)
-    assert.ok(finish.p.legs[1 - lead].ankle.z > finish.p.pelvis.z)
+    const kick = finish.p.legs[1 - lead].ankle
+    assert.ok(kick.z > 0.35 && kick.z < finish.p.pelvis.z - 0.15)
+    assert.ok(Math.abs(pose(0.55).legs[1 - lead].ankle.z - 0.092) < 1e-6)
   }
 })
 

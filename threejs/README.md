@@ -184,16 +184,17 @@ his feet to keep the cleats apart. Reverse seeks use the same footprints.
 
 ## Three deliveries
 
-Compare seed 1, **33** (rocker) and **9** (stretch with a runner on)
-with seed 108, **28** (high set). Use **Pitcher** to see the stride from the side and **Center field**
-to see the elbow come out from the ribs. The throwing hand follows the
-roster, with the release point as a fallback.
+Use **Pitcher** to watch the stride from the side and **Center field** to
+see the hips turn before the shoulders. With the bases empty, look for the
+pitcher who rocks back and pivots into a high knee lift. The other pitcher
+starts sideways with his hands up. With runners on, both shorten the lift
+and pitch from the stretch.
 
-On 33, watch the rocker step and pivot before the high gather. On 28 the
-hands rise sooner. On 9 the pitcher looks aside and uses a shorter stride.
-The front knee loads as the hips open. The glove stays up and then tucks
-while the elbow leads the ball forward. The pitcher firms the front leg
-through release and folds over it as the rear shoe rises.
+Step through **Release** at ¼× speed. The front cleat lands about 0.14 s
+before the ball leaves the hand. The pitcher braces that leg and folds over
+it as the rear shoe rises to about knee height. Watch a taken pitch to see
+the rear shoe land, then the front shoe lift and step back toward the rubber.
+See the [motion notes](./MOTION-REFERENCES.md#pitching-delivery) for the timing.
 
 ## Catches, throws and relays
 
