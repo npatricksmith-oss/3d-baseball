@@ -40,6 +40,28 @@ Once the old launcher has exited, it removes only the files recorded for that ga
 empty folders it created. An unexpected file, a missing or changed file, or a symbolic link
 leaves the entire session untouched.
 
+## League menu
+
+Open **League** in a new game to pause the replay. Choose a saved league or give a new
+league a name and a seed. The first league may take a few minutes to build. Every new
+league has 30 clubs and a 162-game schedule. **Back to game** returns to the same
+paused play and camera. The replay is separate from the league schedule.
+
+- In **My club**, choose a team and confirm. You can change it later.
+- The **Hub** shows the next games and most recent results. **Play day** simulates
+  the whole league and saves automatically after confirmation. Keep the launcher
+  open while it runs. This can take a couple of minutes.
+- **Standings** groups clubs by division. **Schedule** shows the last day and the
+  next day. **Lineups** shows the orders against lefties and righties. **Stats**
+  shows regular season batting for those players. Both screens are read-only.
+- **Leagues** switches saves. Reopen a league if another window has changed it.
+
+League files live in `$XDG_STATE_HOME/3d-baseball/threejs-leagues/`, normally
+`~/.local/state/3d-baseball/threejs-leagues/`. They are separate from the saved
+replays below. Archived viewer pages and standalone Vite builds have no league access.
+Copying leagues, editing lineups, watching a scheduled game, advancing by week and
+starting another season are still open work.
+
 ## Saving and reopening
 
 - **Save this game** asks for a short note and stores the seed, date, note, the exported replay file

@@ -541,6 +541,7 @@ dependencies = [
  "bb_stats",
  "blake3",
  "rusqlite",
+ "serde_json",
  "zstd",
 ]
 

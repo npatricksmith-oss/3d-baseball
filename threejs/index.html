@@ -27,6 +27,7 @@
         <strong>3D Baseball</strong>
         <span id="seed"></span>
       </div>
+      <button id="league" hidden aria-haspopup="dialog">League</button>
       <select id="plays" aria-label="Choose a play"></select>
       <select id="view" aria-label="Camera">
         <option value="broadcast">Broadcast</option>
@@ -44,6 +45,18 @@
         <option value="field">Infield</option>
       </select>
     </header>
+    <dialog id="hub" aria-labelledby="hub-title">
+      <div class="hub-bar">
+        <div>
+          <small id="hub-season">3D Baseball</small>
+          <h1 id="hub-title">Leagues</h1>
+        </div>
+        <button id="hub-close" autofocus>Back to game</button>
+      </div>
+      <nav id="hub-tabs" aria-label="League screens"></nav>
+      <div id="hub-status" role="status"></div>
+      <div id="hub-content"></div>
+    </dialog>
     <canvas aria-label="Baseball play in 3D"></canvas>
     <aside id="scoreboard" hidden aria-label="Scoreboard">
       <strong></strong><div></div><div></div><div></div>
