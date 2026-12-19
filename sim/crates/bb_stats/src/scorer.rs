@@ -3,7 +3,7 @@
 use bb_schema::ev;
 
 /// Version of the scoring rules applied to logged evidence.
-pub const SCORER_VERSION: u16 = 6;
+pub const SCORER_VERSION: u16 = 7;
 
 /// Configurable rules-spec §10.1 threshold for an unsuccessful choice, seconds.
 pub const DEFAULT_CHOICE_MARGIN_S: f64 = 0.15;
@@ -119,8 +119,7 @@ pub fn score_play_with_options(play: ev::PlayRecord<'_>, outs_before: u32, optio
         a.cause() == ev::AdvanceCause::Error && preceding_target(a.runner())
             && start_of(a.runner()) == Some(a.from_base()) && a.to_base() == a.from_base() + 1
     });
-    let missed_force = saved_runners.clone().any(|a| forced_start(a.runner()));
-    let missed_out = missed_force || (infield && saved_runners.next().is_some());
+    let missed_out = saved_runners.clone().any(|a| infield || forced_start(a.runner()));
     let force_out = outs.iter().any(|o| o.runner() != batter && (o.kind() == ev::OutKind::Force
         || (o.kind() == ev::OutKind::Appeal && forced_start(o.runner())
             && start_of(o.runner()).is_some_and(|b| o.base() == b + 1))));
@@ -349,9 +348,18 @@ pub fn score_play_with_options(play: ev::PlayRecord<'_>, outs_before: u32, optio
             (r.runner() == batter || (r.runner() == 0 && batter_error.is_some() && relay.is_some()))
                 && relay.is_none_or(while_batter_short)
         });
-    // A clean out at first or a force would erase every run if it ended the
-    // inning. Count the outs already made on this play, too.
-    let lost_third_out = outs_before + outs.len() as u32 == 2 && (reached_on_error || missed_force);
+    // 9.04(a)(3): reconstruct the out at the missed play. Stop at the
+    // safe advance or error ruling, whichever came first. Even if only the
+    // PA label survives, a later tag on that runner cannot be a second out.
+    let cost_third_out = |runner| {
+        let prior = events.iter().take_while(|e| {
+            !e.body_as_runner_advanced().is_some_and(|a| a.runner() == runner)
+                && !e.body_as_scorer_ruling().is_some_and(|r| r.kind() == ev::RulingKind::Error && r.runner() == runner)
+        }).filter_map(|e| e.body_as_runner_out()).filter(|o| o.runner() != runner).count();
+        outs_before + prior as u32 == 2
+    };
+    let lost_third_out = (reached_on_error && cost_third_out(batter))
+        || saved_runners.any(|a| forced_start(a.runner()) && cost_third_out(a.runner()));
     let rbi = if matches!(outcome, Outcome::Strikeout) || ground_double_play || muffed_relay || lost_third_out {
         0
     } else {

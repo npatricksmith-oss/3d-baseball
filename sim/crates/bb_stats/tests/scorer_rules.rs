@@ -830,6 +830,33 @@ fn a_two_out_error_at_first_prevents_rbi_even_without_an_error_on_the_scoring_ru
     assert_eq!(p.judge(2).rbi, 0);
 }
 
+// 9.04(a)(3): a clean throw would have retired the batter for out two.
+// A later tag cannot make that same batter the hypothetical third out.
+#[test]
+fn a_tag_after_a_throwing_error_does_not_erase_the_rbi() {
+    let play = Play::bip().on(&[(R3, 3)]).handled(0x186, 25.0)
+        .run(R3).throw(1, 3.0, true, B).touch(4.1);
+    let mut ruled = play.clone();
+    ruled.body.push(Body::RelayError(B, ev::ErrorKind::Throwing));
+    let mut labelled = play.clone();
+    labelled.result = ev::PaResult::ReachedOnError;
+    for reach in [play.adv(B, 0, 1, Cause::Error), ruled, labelled] {
+        assert_eq!(reach.judge(1).rbi, 1);
+        assert_eq!(reach.judge(2).rbi, 0);
+        let tagged = reach.out(B, 2, Kind::Tag).judge(1);
+        assert_eq!((tagged.outcome, tagged.rbi, tagged.ground_double_play), (Outcome::ReachedOnError, 1, false));
+    }
+}
+
+#[test]
+fn only_outs_before_a_missed_force_can_make_it_the_third_out() {
+    let play = Play::bip().on(&[(R1, 1), (R2, 2), (R3, 3)]).handled(0x186, 25.0)
+        .run(R3).throw(2, 2.0, true, R1).adv(R1, 1, 2, Cause::Error).touch(4.1);
+    assert_eq!(play.judge(2).rbi, 0);
+    // A different runner makes the second out after the missed force.
+    assert_eq!(play.out(R2, 4, Kind::Tag).judge(1).rbi, 1);
+}
+
 #[test]
 fn a_dropped_force_after_another_force_can_cost_the_third_out() {
     let play = Play::bip().on(&[(R1, 1), (R2, 2), (R3, 3)]).handled(0x185, 25.0)

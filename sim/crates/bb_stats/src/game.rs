@@ -387,9 +387,16 @@ pub fn game_book_v1(bytes: &[u8]) -> Result<GameBook, LogError> {
     read_book(bytes, BookScorer::V1)
 }
 
+/// Only for verifying layout 2 caches from scorer v2. Batting decisions
+/// were unchanged from v1, but pitcher charges transferred on a choice.
+pub fn game_book_v2(bytes: &[u8]) -> Result<GameBook, LogError> {
+    read_book(bytes, BookScorer::V2)
+}
+
 enum BookScorer {
     Current(ScorerOptions),
     V1,
+    V2,
 }
 
 fn read_book(bytes: &[u8], scorer: BookScorer) -> Result<GameBook, LogError> {
@@ -518,13 +525,12 @@ fn read_book(bytes: &[u8], scorer: BookScorer) -> Result<GameBook, LogError> {
         let batted_out = events.iter().filter_map(|e| e.body_as_runner_out()).any(|o| o.kind() != ev::OutKind::Strikeout);
         let outs_on_play: Vec<ev::RunnerOut> = events.iter().filter_map(|e| e.body_as_runner_out()).collect();
         let ruling = match scorer {
-            BookScorer::V1 => crate::scorer_v1::score_play(*play, before.1),
-            BookScorer::Current(options) => {
-                let ruling = scorer::score_play_with_options(*play, before.1, options);
-                r.charged.replace_on_choice(*play, ruling);
-                ruling
-            }
+            BookScorer::V1 | BookScorer::V2 => crate::scorer_v1::score_play(*play, before.1),
+            BookScorer::Current(options) => scorer::score_play_with_options(*play, before.1, options),
         };
+        if !matches!(scorer, BookScorer::V1) {
+            r.charged.replace_on_choice(*play, ruling);
+        }
         // A walk in a hitter's count and the runner both belong to the pitcher who left (9.16(h)).
         let walk_of = r.left_in_count.filter(|_| ruling.is_some_and(|r| r.outcome == Outcome::Walk));
         let mut ended: Option<ev::PlateAppearanceEnded> = None;

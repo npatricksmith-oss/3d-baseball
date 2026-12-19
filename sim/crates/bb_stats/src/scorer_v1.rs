@@ -1,4 +1,4 @@
-//! Frozen layout 1 scoring from 6795ad05, solely for checking historical caches.
+//! Frozen batting rules shared by scorers v1 and v2, solely for checking historical caches.
 //! Keep the original hit values, choices, double plays and RBI here so that
 //! verification can compare both player lines and the run environment to the logs.
 
