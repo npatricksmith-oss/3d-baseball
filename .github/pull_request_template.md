@@ -6,6 +6,8 @@
 
 ## How it was tested
 <!-- Tests run with counts, saved plays checked, before/after numbers. Say what was NOT tested. -->
+<!-- Rust changes: report workspace and both example suites separately, rustfmt/Clippy increases,
+     and the two gameplay comparisons or why they don't apply. See docs/rust-testing.md. -->
 
 ## Docs updated
 <!-- Which docs changed in this PR, or "none needed" and why. -->
