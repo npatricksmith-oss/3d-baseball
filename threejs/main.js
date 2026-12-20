@@ -192,6 +192,15 @@ async function start() {
   }
   window.addEventListener('keydown', (event) => {
     if (document.querySelector('dialog[open]')) return
+    // Ctrl+Left / Ctrl+Right step to the previous / next play (#367; Alt+Left is the browser's Back).
+    const step = { ArrowLeft: -1, ArrowRight: 1 }[event.key]
+    if (event.ctrlKey && step && !event.altKey && !event.metaKey && !event.shiftKey) {
+      if (event.target.tagName === 'TEXTAREA') return
+      const index = list.selectedIndex + step
+      if (index >= 0 && index < list.options.length) jump(index)
+      event.preventDefault()
+      return
+    }
     if (event.altKey || event.metaKey || event.ctrlKey || event.target.tagName === 'SELECT') return
     if (event.code === 'Space') {
       if (event.target.tagName === 'BUTTON') return
