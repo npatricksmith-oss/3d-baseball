@@ -148,6 +148,13 @@ function breakTime(track, leadUntil) {
 const BOX_LATE = [0.075, 0.055, 0.035, 0.015]
 const BOX_HOLD = 0.21
 const BOX_SWING = 0.17
+// Where the crossover foot lands from the +X box, measured from the
+// planted front foot's ankle in metres: a little to its own side and
+// ahead of that shoe's toe. BOX_APART is how wide of that ankle it
+// passes on the way.
+const BOX_BESIDE = 0.06
+const BOX_AHEAD = 0.33
+export const BOX_APART = 0.19
 // A hitter given first base walks out of the box: his first step is in
 // the air this long, in seconds.
 export const EASY_SWING = 0.4
@@ -224,7 +231,7 @@ export function gait(
   actor,
   t,
   first,
-  { mirror = 1, base, pitch, duration, leadUntil, cover, stature = 1, opening = 0, rightFirst = opening > 0, hit = true } = {},
+  { mirror = 1, base, pitch, duration, leadUntil, cover, stature = 1, opening = 0, rightFirst = opening > 0, hit = true, plant } = {},
 ) {
   const track = approachTrack(actor, base, pitch)
   const center = (at) => {
@@ -274,7 +281,11 @@ export function gait(
   // a pitch, missed it or fouled it off and stays at the plate, and not
   // one jogging to a base he was given (`hit` false).
   const box =
-    hit && Boolean(base) && leadUntil == null && !actor.fielding && speedAt(track, first + 0.25) > 2
+    hit &&
+    Boolean(base) &&
+    leadUntil == null &&
+    !actor.fielding &&
+    speedAt(track, Math.min(first + 0.25, track.at(-1)[0] - 0.102)) > 2
   const steps = schedule(track, first, base, leadUntil, mirror, rightFirst, box, !hit)
   let index = steps.findLastIndex((at) => at <= t)
   index = Math.max(0, Math.min(index, steps.length - 3))
@@ -444,7 +455,17 @@ export function gait(
     // before the runner can even leave the box.
     if (j === 0 && base && leadUntil == null && mirror === 1) {
       if (track.at(-1)[0] < first) ankle.y -= 0.12
-      else ankle.x += 0.055
+      else if (hit && plant) {
+        // The front foot he pushes off is planted where his stance put
+        // it, on the far side of this foot's lane. Landing beyond it
+        // would cross his legs, and they would have to pass through each
+        // other to get there. Land on this foot's own side of it.
+        const own = across(facing).multiplyScalar(side)
+        const beside = ankle.clone().sub(plant).dot(own)
+        if (beside < BOX_BESIDE) ankle.addScaledVector(own, BOX_BESIDE - beside)
+        const ahead = ankle.clone().sub(plant).dot(forward(facing))
+        if (ahead < BOX_AHEAD) ankle.addScaledVector(forward(facing), BOX_AHEAD - ahead)
+      } else ankle.x += 0.055
     }
     // Drop the opening foot back on a reversal. A full sideways
     // stride at the new heading would land on the supporting foot.

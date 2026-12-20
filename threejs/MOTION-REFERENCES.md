@@ -175,6 +175,26 @@ gathers speed. Judge this from a camera that stays put. A camera that
 follows him hides how far he has travelled, and any run then looks like
 running on the spot.
 
+The owner flagged a left-handed hitter on a hit whose legs passed
+through each other (play report #114). It was every left-handed hitter
+who ran. His front foot is planted toward the pitcher, and first base is
+behind his right shoulder, so that foot sits in the lane the back foot
+needs. The back foot went in a straight line to a print on the far side
+of it, which took one shin through the other. A quarter of a second
+later the front foot's high first step came up through the other thigh.
+Gardner and Ichiro in the clips above do neither. The back foot comes
+past the heel side of the planted foot and lands ahead of its toe, still
+on its own side, and the front foot then comes round low on the other
+side. The viewer's hitter now does the same. The middles of his shins
+and thighs stay 8 cm or more apart, where they met before, and a
+right-handed hitter's never come within 28 cm. A foul he starts to run
+out is stepped the same way as a ball in play, including when the
+recording stops a moment after the swing.
+
+Watch the first steps out of the box from behind the plate, from the
+first-base side and from above before calling them right. From the open
+side a leg passing through the other looks like a leg passing behind it.
+
 ## A pitch he takes, and first base on balls
 
 The owner's recording of December 20 (seed 95791, the fifth pitch, ball

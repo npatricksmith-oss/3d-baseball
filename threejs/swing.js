@@ -2,7 +2,7 @@ import { battingArms } from './bat-arm.js'
 import { legTarget, soleHeight, studShift, withinReach } from './legs.js'
 import { Vector3 as V, MathUtils, Quaternion } from 'three'
 import { poseAt, batAt } from './tracks.js'
-import { EASY_SWING, gait, runningArm, runningTorso } from './gait.js'
+import { BOX_APART, EASY_SWING, gait, runningArm, runningTorso } from './gait.js'
 import { across, ease, forward, joint, turn as angleMix } from './motion.js'
 import { profile } from './profiles.js'
 
@@ -94,6 +94,11 @@ const releaseEnd = 0.31
 // long after the bat's last sample, in seconds.
 const BEND_OVER = 1.2
 const handover = 0.6
+// From the +X box the front foot's first step toward first skims this
+// high, in metres, and bows this far out to its own side on the way, so
+// that it comes round the leg that has just crossed over.
+const LEAD_LIFT = 0.1
+const LEAD_OUT = 0.25
 
 // Interpolate arm directions in the turning chest frame. Blending
 // elbow positions would shorten the bones on the way out of the box.
@@ -172,11 +177,13 @@ function pose(play, actor, t, timing, base, last, planning = false) {
   if (take) t = Math.min(t, finish)
   // His first step leaves the ground as he starts and lands a walking
   // step later. A hitter running a ball out is already landing his.
+  const start = local(poseAt(actor.track, 0).position)
+  // Where his front foot is planted once he has strode.
+  const plant = start.clone().add(new V(0.035, 0.47, 0.092))
   const run = gait(actor, now, went == null ? finish + 0.13 : went + EASY_SWING + 0.05, {
-    mirror, base, pitch: play.pitch, duration: play.duration, stature: style.stature, hit: !take,
+    mirror, base, pitch: play.pitch, duration: play.duration, stature: style.stature, hit: !take, plant,
   })
   const { root, heading, pace, bank, bob, swing } = run
-  const start = local(poseAt(actor.track, 0).position)
   const { stance, stature, build } = style
   const setup = 1 - ease(t, -0.5, 0)
   const settle = Math.sin(stance.rate * 0.5 * t) * setup
@@ -425,15 +432,38 @@ function pose(play, actor, t, timing, base, last, planning = false) {
       // step to start: his feet stay where his stance put them.
       const travel = take && went == null ? 0 : step.travel
       const lift = Math.sin(Math.PI * travel)
+      const from = ankle.clone()
       ankle.lerp(step.ankle, travel)
-      // From the +X box the lead shoe comes across past the foot that has
-      // just crossed over, whose heel is already coming up. Go wide of it.
-      if (lead && mirror === 1) ankle.x -= (run.box ? 0.14 : 0.06) * lift
+      if (!lead && mirror === 1 && !take) {
+        // From the +X box the back foot comes through beside the planted
+        // front foot, on its own side of it. A straight line to its
+        // print would go through that leg, so it swings out round it.
+        const way = step.ankle.clone().sub(from).setZ(0)
+        const out = new V(-way.y, way.x, 0).normalize()
+        const reach = MathUtils.clamp(plant.clone().sub(from).dot(way) / way.lengthSq(), 0.2, 0.8)
+        const wide = BOX_APART + plant.clone().sub(from).dot(out)
+        // Widest as it passes that foot, which is past the middle of the step.
+        const passing = Math.sin(Math.PI * travel ** (Math.log(0.5) / Math.log(reach)))
+        ankle.addScaledVector(out, Math.max(0, wide) * passing)
+      }
+      // From the +X box a hitter who is not running a ball out brings the
+      // lead shoe across past the foot that has just stepped, whose heel
+      // is already coming up. Go wide of it.
+      if (lead && mirror === 1 && take) ankle.x -= 0.06 * lift
+      // His front foot was planted on the far side of the other leg. It
+      // comes round behind that leg to its own side, not under that hip.
+      if (lead && mirror === 1 && !take) ankle.addScaledVector(across(heading), LEAD_OUT * lift * lift)
       // Clear the first print as the lead shoe comes across out of the box.
       // The back foot's crossover stays low: he is falling toward first,
       // not marching.
       // A hitter walking out of the box only clears the dirt.
-      ankle.z += (take ? 0.07 : lead ? 0.3 : run.box ? 0.12 : 0.25) * lift
+      // From the +X box the lead shoe has nothing to step over, and a
+      // high knee would come up into the thigh above it. It leaves the
+      // ground at once and then skims low.
+      const skim = lead && mirror === 1 && !take
+      ankle.z += skim
+        ? LEAD_LIFT * Math.sqrt(lift)
+        : (take ? 0.07 : lead ? 0.3 : run.box || mirror === 1 ? 0.12 : 0.25) * lift
       toe = angleMix(toe, step.toe, travel)
       heel = heel * (1 - travel) + lift * (take ? 0.4 : 0.69)
     } else {
