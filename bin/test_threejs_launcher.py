@@ -14,7 +14,8 @@ import unittest
 import urllib.error
 import urllib.request
 from pathlib import Path
-from unittest.mock import patch
+from queue import Queue
+from unittest.mock import MagicMock, patch
 
 import launcher as unreal
 import threejs_files as files
@@ -131,6 +132,73 @@ class Update(unittest.TestCase):
         with patch.object(unreal, "game_blocker", return_value="A game is already open."):
             self.assertIn("already open", app.update())
         self.assertEqual((self.root / "game").read_text(), "original")
+
+    def test_cli_restarts_once_with_the_original_options_after_updating(self):
+        # Install a probe in the next revision. It can only run if the old
+        # process actually re-execs the script that arrived in this update.
+        (self.origin / "bin").mkdir()
+        probe = self.origin / "bin/threejs_launcher.py"
+        probe.write_text(f"""
+import json, os, sys
+sys.path.insert(0, {str(app.ROOT / "bin")!r})
+import threejs_launcher as launcher
+def second_fetch():
+    raise AssertionError('Tried another update after restarting')
+launcher.base.update = second_fetch
+launcher.update()
+assert launcher.RESTARTED not in os.environ
+print(json.dumps([os.getpid(), sys.argv[1:]]))
+""")
+        git(self.origin, "add", "bin")
+        git(self.origin, "commit", "-qm", "Update the launcher")
+        script = """
+import os, sys
+from pathlib import Path
+import threejs_launcher as launcher
+launcher.ROOT = launcher.base.ROOT = launcher.base.MAIN = Path(sys.argv[1])
+launcher.base.game_blocker = lambda: None
+print(os.getpid(), flush=True)
+raise SystemExit(launcher.main_cli(sys.argv[2:]))
+"""
+        args = ["--serve", "42", "--inning", "3", "--half", "top", "--save", "My note", "--open"]
+        result = subprocess.run([sys.executable, "-c", script, self.root, *args], cwd=app.ROOT / "bin",
+                                stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=15)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        pid, restarted = result.stdout.splitlines()
+        self.assertEqual(json.loads(restarted), [int(pid), args])
+
+    def test_gui_restarts_after_the_update_worker_and_application_exit(self):
+        # Exercise the real GTK callbacks without requiring a desktop.
+        callbacks = {}
+        posted = Queue()
+        repo = MagicMock()
+        gui = repo.Adw.Application.return_value
+        gui.connect.side_effect = callbacks.__setitem__
+        gui.get_windows.return_value = []
+        repo.GLib.idle_add.side_effect = posted.put
+        restarted = self.enterContext(patch.object(app, "restart_launcher"))
+
+        def run(argv):
+            callbacks["activate"](gui)
+            posted.get(timeout=5)()
+            gui.quit.assert_called_once()
+            callbacks["shutdown"](gui)
+            restarted.assert_not_called()
+            return 0
+
+        gui.run.side_effect = run
+        gi = MagicMock(repository=repo)
+        with patch.dict(sys.modules, {"gi": gi, "gi.repository": repo}):
+            self.assertEqual(app.main_gui(), 0)
+        restarted.assert_called_once_with([])
+
+    def test_no_update_option_never_restarts(self):
+        with (patch.object(app.signal, "signal"), patch.object(app, "update") as check,
+              patch.object(app, "restart_launcher") as restart,
+              patch.object(app.Session, "new_game", side_effect=app.Cancelled)):
+            self.assertEqual(app.main_cli(["--serve", "--no-update"]), 0)
+        check.assert_not_called()
+        restart.assert_not_called()
 
 
 def make_replay(folder, text='{"seed":"42","park":{},"plays":[{"index":1,"summary":"Single"}]}'):

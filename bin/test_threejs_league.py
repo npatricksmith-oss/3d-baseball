@@ -3,9 +3,16 @@ import fcntl
 import http.client
 import json
 import os
+import sqlite3
+import subprocess
+import sys
 import tempfile
+import time
 import unittest
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import closing
 from pathlib import Path
+from threading import Event
 from unittest.mock import patch
 
 import threejs_launcher as app
@@ -22,7 +29,7 @@ class LeagueEndpoint(unittest.TestCase):
         self.session = app.Session(open_browser=False)
         self.addCleanup(self.session.stop)
 
-    def simulate(self, root, env, args):
+    def simulate(self, root, env, args, jobs):
         # Use real files so the request handler has to notice stale writes.
         action, path, *extra = args
         file = Path(path)
@@ -230,6 +237,165 @@ class LeagueEndpoint(unittest.TestCase):
         self.assertEqual(self.post({"action": "list"}), {"saves": []})
         self.post({"action": "create", "name": "League", "seed": "1"})
         self.execute.assert_called_once()
+
+
+class LeagueShutdown(unittest.TestCase):
+    """Use the real HTTP handler with a fake Cargo and a gated SQLite writer."""
+
+    def setUp(self):
+        self.tmp = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.state = self.tmp / "3d-baseball"
+        self.saves = self.state / "threejs-leagues"
+        self.saves.mkdir(parents=True)
+        self.file = self.saves / "Test.bbl"
+        with closing(sqlite3.connect(self.file)) as db:
+            db.execute("PRAGMA journal_mode=WAL")
+            db.execute("CREATE TABLE days(day INTEGER)")
+        self.env = dict(os.environ, HOME=str(self.tmp), XDG_STATE_HOME=str(self.tmp),
+                        PATH=str(self.tmp) + os.pathsep + os.environ["PATH"])
+        cargo = self.tmp / "cargo"
+        cargo.write_text("""#!/usr/bin/python3
+import json, os, signal, sqlite3, sys, time
+from pathlib import Path
+
+action, file, day = sys.argv[-3:]
+assert action == 'day'
+signal.signal(signal.SIGTERM, signal.SIG_IGN)
+parent = os.getpid()
+if os.fork():
+    if os.getenv('EXIT_EARLY'):
+        os._exit(0)
+    os.wait()
+    print(json.dumps({'day': int(day)}))
+else:
+    db = sqlite3.connect(file)
+    db.execute('INSERT INTO days VALUES (?)', (day,))
+    root = Path.home()
+    (root / 'starting').write_text(f'{parent} {os.getpid()}')
+    (root / 'starting').rename(root / 'ready')
+    for _ in range(1000):
+        if (root / 'commit').exists():
+            db.commit()
+            break
+        time.sleep(0.01)
+""")
+        cargo.chmod(0o700)
+
+    def session(self):
+        self.enterContext(patch.object(app, "STATE", self.state))
+        self.enterContext(patch.object(app, "tool_env", return_value=self.env))
+        session = app.Session(open_browser=False)
+        self.addCleanup(session.stop)
+        session.serve(self.tmp)
+        return session
+
+    def post_day(self, url):
+        host = url.removeprefix("http://").rstrip("/")
+        client = http.client.HTTPConnection(host, timeout=5)
+        self.addCleanup(client.close)
+        body = dict(action="day", name="Test", revision=str(self.file.stat().st_mtime_ns), day=1)
+        client.request("POST", "/league", json.dumps(body),
+                       {"Origin": url.rstrip("/"), "Content-Type": "application/json"})
+        return client
+
+    def wait_for_writer(self):
+        ready = self.tmp / "ready"
+        for _ in range(500):
+            if ready.exists():
+                return [int(pid) for pid in ready.read_text().split()]
+            time.sleep(0.01)
+        self.fail("Fake Cargo child never reached the commit gate")
+
+    def days(self):
+        with closing(sqlite3.connect(self.file, timeout=1)) as db:
+            self.assertEqual(db.execute("PRAGMA integrity_check").fetchone(), ("ok",))
+            return db.execute("SELECT day FROM days").fetchall()
+
+    def check_stopped(self, pids):
+        (self.tmp / "commit").touch()
+        for pid in pids:
+            try:
+                self.assertEqual(Path(f"/proc/{pid}/stat").read_text().split()[2], "Z")
+            except FileNotFoundError:
+                pass
+        with league.directory(self.saves) as folder:
+            fcntl.flock(folder, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        self.assertEqual(self.days(), [])
+
+    def test_stop_before_commit_kills_the_writer_and_allows_a_normal_retry(self):
+        session = self.session()
+        self.post_day(session.url)
+        pids = self.wait_for_writer()
+        session.stop()
+        self.check_stopped(pids)
+        with self.post_day(self.session().url).getresponse() as response:
+            self.assertEqual(response.status, 200)
+            self.assertEqual(json.load(response)["day"], 1)
+        self.assertEqual(self.days(), [(1,)])
+
+    def test_cli_termination_stops_the_writer_even_after_cargo_exits(self):
+        script = """
+import threejs_launcher as app
+app.Session.new_game = lambda self, *args: self.serve(app.STATE)
+raise SystemExit(app.main_cli(['--serve', '42', '--no-update']))
+"""
+        with subprocess.Popen([sys.executable, "-c", script], cwd=app.ROOT / "bin",
+                              env=dict(self.env, EXIT_EARLY="1"), stdin=subprocess.PIPE,
+                              stdout=subprocess.PIPE, text=True) as launcher:
+            try:
+                url = launcher.stdout.readline().removeprefix("URL ").strip()
+                self.post_day(url)
+                pids = self.wait_for_writer()
+                launcher.terminate()
+                self.assertEqual(launcher.wait(timeout=5), 0)
+                self.check_stopped(pids)
+            finally:
+                if launcher.poll() is None:
+                    launcher.kill()
+
+    def test_stop_during_spawn_cannot_miss_an_unregistered_child(self):
+        session = self.session()
+        starting, resume = Event(), Event()
+        popen = subprocess.Popen
+
+        def spawn(*args, **kwargs):
+            process = popen(*args, **kwargs)
+            starting.set()
+            resume.wait(5)
+            return process
+
+        with patch.object(league.subprocess, "Popen", spawn), ThreadPoolExecutor(1) as pool:
+            self.post_day(session.url)
+            self.assertTrue(starting.wait(5))
+            pids = self.wait_for_writer()
+            stop = pool.submit(session.stop)
+            self.assertTrue(session.cancelled.wait(5))
+            resume.set()
+            stop.result(timeout=5)
+        self.check_stopped(pids)
+
+    def test_shutdown_closes_admission_even_for_a_request_about_to_spawn(self):
+        session = self.session()
+        entered, resume = Event(), Event()
+        execute = league.execute
+
+        def delayed(*args):
+            entered.set()
+            resume.wait(5)
+            return execute(*args)
+
+        with patch.object(league, "execute", delayed), patch.object(league.subprocess, "Popen") as spawn:
+            client = self.post_day(session.url)
+            self.assertTrue(entered.wait(5))
+            session.cancel()
+            with self.assertRaises(OSError):
+                session.league_jobs.request(self.saves, app.ROOT, self.env, {"action": "list"})
+            resume.set()
+            session.stop()
+            spawn.assert_not_called()
+            with client.getresponse() as response:
+                self.assertEqual(response.status, 500)
+        self.assertEqual(self.days(), [])
 
 
 if __name__ == "__main__":

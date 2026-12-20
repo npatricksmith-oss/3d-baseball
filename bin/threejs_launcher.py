@@ -115,9 +115,27 @@ def describe(meta):
 
 # ---------------------------------------------------------------- update
 
+# base.update returns this only after its guarded fast-forward succeeds.
+UPDATED = "Updated to the latest version."
+RESTARTED = "_BB_THREEJS_RESTARTED"
+
+
 def update():
-    """Same safe check as PR 49: only a clean main moves, and only forward."""
+    """Keep the shared updater's safeguards and fetch once per launch."""
+    if os.environ.pop(RESTARTED, None) == str(os.getpid()):
+        return "The updated launcher is ready."
     return base.update()
+
+
+def restart_launcher(argv):
+    # Replace this process before opening any game. Keep the user's CLI
+    # options and stdin. Only the replacement with the same PID skips Git.
+    script = str(ROOT / "bin/threejs_launcher.py")
+    env = {**os.environ, RESTARTED: str(os.getpid())}
+    try:
+        os.execve(sys.executable, [sys.executable, script, *argv], env)
+    except OSError as error:
+        raise LaunchError("The update finished. Close and reopen the Three.js launcher.") from error
 
 
 # ---------------------------------------------------------------- saved games
@@ -384,6 +402,7 @@ class Session:
         self.replay = None
         self.saved_path = None
         self.cancelled = Event()
+        self.league_jobs = threejs_league.Jobs()
         self.process = None
 
     # -- running tools
@@ -424,6 +443,7 @@ class Session:
 
     def cancel(self):
         self.cancelled.set()
+        self.league_jobs.cancel()
         process = self.process
         if process:
             try:
@@ -550,7 +570,7 @@ class Session:
             raise Cancelled()
         handler = lambda *a, **k: Quiet(*a, directory=str(directory), **k)  # noqa: E731
         self.server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler)
-        self.server.leagues = self.saved_path is None
+        self.server.leagues = self.league_jobs if self.saved_path is None else None
         self.server.daemon_threads = True
         self.thread = Thread(target=self.server.serve_forever, daemon=True)
         self.thread.start()
@@ -628,6 +648,7 @@ class Session:
         if server:
             server.shutdown()
             server.server_close()
+        self.league_jobs.wait()
         if self.workspace:
             self.workspace.close()  # A later launch can clean up once this process is gone.
             self.workspace = None
@@ -667,7 +688,12 @@ def main_cli(argv):
     try:
         if args.serve is not None:
             if not args.no_update:
-                print(update(), flush=True)
+                message = update()
+                if session.cancelled.is_set():
+                    raise Cancelled()
+                if message == UPDATED:
+                    restart_launcher(argv)
+                print(message, flush=True)
             mode = WHOLE if args.whole_game else INNING if args.inning else REEL
             if mode != REEL and not inning_supported():
                 raise LaunchError("This version of the game can only show the play reel.")
@@ -701,6 +727,9 @@ def main_cli(argv):
 def main_gui():
     try:
         return _run_gui()
+    except LaunchError as error:
+        print(error, file=sys.stderr)
+        return 1
     except Exception as error:
         print(f"Couldn't open the baseball window. Check that GTK 4 and libadwaita are installed. {error}",
               file=sys.stderr)
@@ -723,6 +752,7 @@ def _run_gui():
 
     # Exceptions raised in GTK signals don't propagate through app.run().
     failed = False
+    restart = False
 
     def guarded(callback):
         def invoke(*args):
@@ -965,6 +995,13 @@ def _run_gui():
             return False
 
         def ready(message, error):
+            nonlocal restart
+            if not error and message == UPDATED:
+                # Run on the main thread and release the GTK application
+                # registration before starting the updated window.
+                restart = True
+                app.quit()
+                return False
             message = error or message
             state["notice"] = message
             state["inning"] = inning_supported()
@@ -1015,6 +1052,8 @@ def _run_gui():
                 pass
         signal.signal(number, lambda *_: GLib.idle_add(guarded(stop_all)))
     result = app.run([sys.argv[0]])
+    if restart and not failed:
+        restart_launcher([])
     return 1 if failed else result
 
 

@@ -44,6 +44,13 @@ test('discovery retries only busy list requests, with a bounded delay', async (t
   assert.deepEqual(waits, [500, 1000, 2000, 4000, 5000, 5000, 5000])
 })
 
+test('the first upgrade recognizes the old launcher’s HTML 501 and offers no saves', async (t) => {
+  const fetch = t.mock.method(globalThis, 'fetch', async () =>
+    new Response('<html>Unsupported method POST</html>', { status: 501, headers: { 'Content-Type': 'text/html' } }))
+  assert.deepEqual(await discoverLeagues(() => assert.fail('retried an old server')), { relaunch: true })
+  assert.equal(fetch.mock.callCount(), 1)
+})
+
 test('static and archived viewers stop discovery', async (t) => {
   const fetch = t.mock.method(globalThis, 'fetch', async () => new Response('Not found', { status: 404 }))
   assert.equal(await discoverLeagues(() => assert.fail('unsupported endpoint retried')), null)

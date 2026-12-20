@@ -19,7 +19,8 @@ leaves both alone.
 ## Daily use
 
 1. Open **3D Baseball (Three.js)**. It checks for updates first. It moves a clean `main` copy straight
-   forward and otherwise says why it kept your version.
+   forward and otherwise says why it kept your version. After a successful update,
+   the launcher restarts once to load the new code before opening a game.
 2. Leave the seed blank for a new random game, or type a seed. Under **Watch**, choose the six-play
    reel, one inning (both halves, top or bottom) or the whole game. Inning and whole-game replays
    include pickoff attempts between pitches. Whole games include extra innings.
@@ -28,6 +29,9 @@ leaves both alone.
    can take a few minutes), then opens the viewer in the default browser at a
    `127.0.0.1` address. The page is only reachable from this laptop.
 4. Close the launcher window, or press **Stop and close**, to stop the local server.
+   This also stops any league work in progress and waits for the save lock to be
+   released. If you stopped during a save, reopen the league to check the last
+   committed day. A completed day stays saved even if its replay never opened.
 
 Each game gets a private replay and viewer. The launcher leaves `threejs/public/replay.json` alone
 and reuses a working `threejs/node_modules` if available. Otherwise it installs a separate copy
@@ -41,6 +45,14 @@ empty folders it created. An unexpected file, a missing or changed file, or a sy
 leaves the entire session untouched.
 
 ## League menu
+
+### First upgrade from a launcher without League
+
+The old launcher can load the new page while it is still running. If you see
+**Reopen the launcher to use League**, close the launcher window, open
+**3D Baseball (Three.js)** again and choose **Watch a new game**. In a terminal,
+press Ctrl+C and run the command again. Refreshing the tab alone keeps the old
+server. You can also dismiss the message and finish the exhibition first.
 
 ### Try a scheduled game
 
@@ -117,7 +129,10 @@ bin/threejs_launcher.py --open-saved "<folder name>" [--resimulate]
 ```
 
 It prints `URL http://127.0.0.1:<port>/` and runs until its input closes or it is stopped.
-Ctrl-C also stops a build in progress and its child processes.
+Ctrl+C, closing the input pipe and termination signals stop the server and its
+league jobs, including child processes. Ctrl+C also stops a build in progress.
+A successful update keeps the same terminal options and input across the restart.
+Use `--no-update` with `--serve` to skip the update and restart.
 
 ## Tests
 
@@ -126,18 +141,20 @@ For the league checks, run these from the repository root after `npm ci` in `thr
 ```sh
 python3 bin/test_threejs_league.py
 node --test threejs/league.test.js
-cargo test --manifest-path sim/Cargo.toml --locked -p bb_league --example three_league
+(cd sim && cargo test --locked --no-fail-fast -p bb_league --example three_league)
 python3 bin/check_threejs_league.py
 ```
 
-The last command is an opt-in end-to-end check using Python Playwright and
-Chromium with WebGL 2. It starts a private launcher with temporary saves,
-holds and releases a real lock, watches one scheduled game, retries a
+The endpoint tests include stopping a delayed child before it commits a
+SQLite transaction and a normal retry. The last command is an opt-in end-to-end
+check using Python Playwright and Chromium with WebGL 2. It starts a private
+launcher with temporary saves, checks the first-upgrade notice, holds and
+releases a real lock, watches one scheduled game, retries a
 stale request, checks both clubs and their recorded final, returns to the
 exhibition, then replays and reloads the game. Allow several minutes.
 
-
-`python3 bin/test_threejs_launcher.py` covers seed and argument handling, the update check, saving and
+`python3 bin/test_threejs_launcher.py` covers seed and argument handling, the update
+check, one-time restart in terminal and window modes, saving and
 listing, serving and stopping. With Rust installed, it checks that one seed exports identical bytes
 twice. After `npm ci` in `threejs/`, it also checks that the model and textures load after reopening a save.
 Run `cargo test --manifest-path sim/Cargo.toml --release -p bb_game --example three_replay` to check

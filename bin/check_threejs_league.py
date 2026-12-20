@@ -41,6 +41,19 @@ def walkthrough(page, session, saves):
     page.set_default_timeout(60000)
     expect.set_options(timeout=60000)
 
+    # On first update an already running launcher can build this viewer
+    # but still answer POST with the standard Python HTML error.
+    page.route("**/league", lambda route: route.fulfill(
+        status=501, content_type="text/html", body="Unsupported method POST"), times=1)
+    page.goto(session.url)
+    notice = page.locator("#league-upgrade")
+    expect(notice).to_contain_text("Close the 3D Baseball")
+    expect(notice).to_be_visible()
+    expect(page.locator("#league")).to_be_hidden()
+    notice.get_by_role("button").click()
+    expect(notice).to_be_hidden()
+    print("The old launcher offers relaunch instructions without granting league access.")
+
     # Full game timelines exceed Chromium's response inspector cache.
     # Keep the real response while forwarding it unchanged to the page.
     recordings = []
@@ -79,8 +92,14 @@ def walkthrough(page, session, saves):
     assert page.evaluate("performance.getEntriesByType('navigation').length") == 1
     print("League appeared after two real 409 responses and lock release.")
     page.select_option("#view", "field")
+    # The viewer writes the slider from requestAnimationFrame. Wait for
+    # the seek to render before recording its exact value for restoration.
+    clock = page.locator("#clock")
+    previous = clock.inner_text()
     page.locator("#time").press("ArrowRight")
-    initial = [page.input_value(key) for key in ("#plays", "#time", "#view")]
+    expect(clock).not_to_have_text(previous)
+    paused = clock.inner_text()
+    initial = {key: page.input_value(key) for key in ("#plays", "#time", "#view", "#speed")}
     click("League")
     page.get_by_label("League name").fill("Ballpark")
     page.get_by_label("Seed", exact=True).fill("2026")
@@ -144,7 +163,9 @@ def walkthrough(page, session, saves):
         expect(page.locator("#hub-content table").first).to_be_visible()
     screenshot("box")
     click("Back to game")
-    assert [page.input_value(key) for key in ("#plays", "#time", "#view")] == initial
+    expect(clock).to_have_text(paused)
+    for key, value in initial.items():
+        expect(page.locator(key)).to_have_value(value)
     expect(page.locator("#scoreboard")).to_be_hidden()
     with capture("open"):
         click("League")

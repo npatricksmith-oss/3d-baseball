@@ -4,8 +4,10 @@ import fcntl
 import json
 import os
 import re
+import signal
 import stat
 import subprocess
+from threading import Condition
 
 from threejs_files import directory
 
@@ -35,11 +37,74 @@ def revision(folder, filename):
     return stamp
 
 
-def execute(root, env, args):
+def _kill_group(pid):
+    try:
+        os.killpg(pid, signal.SIGKILL)
+    except ProcessLookupError:
+        pass
+
+
+class Jobs:
+    """One launcher's league requests, including Cargo's child processes."""
+
+    def __init__(self):
+        self._condition = Condition()
+        self._closed = False
+        self._active = 0
+        self._groups = set()
+
+    def cancel(self):
+        with self._condition:
+            self._closed = True
+            for pid in self._groups:
+                _kill_group(pid)
+
+    def wait(self):
+        with self._condition:
+            self._condition.wait_for(lambda: not self._active)
+
+    def request(self, saves, root, env, data):
+        # Count only the work inside the server. A slow client reading a
+        # reply or still sending a POST must never hold shutdown open.
+        with self._condition:
+            if self._closed:
+                raise OSError("Launcher closed")
+            self._active += 1
+        try:
+            return request(saves, root, env, data, self)
+        finally:
+            # The save directory lock has now been released.
+            with self._condition:
+                self._active -= 1
+                self._condition.notify_all()
+
+    def run(self, command, root, env):
+        # Admission and registration must be atomic with respect to cancel.
+        with self._condition:
+            if self._closed:
+                raise OSError("Launcher closed")
+            process = subprocess.Popen(command, cwd=root, env=env, start_new_session=True,
+                                       stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                                       stderr=subprocess.DEVNULL)
+            self._groups.add(process.pid)
+        try:
+            with process.stdout as output:
+                data = output.read()
+            # Reserve the leader's PID until its group is retired. Even a
+            # child that closed stdout can still be working on the save.
+            os.waitid(os.P_PID, process.pid, os.WEXITED | os.WNOWAIT)
+        finally:
+            with self._condition:
+                _kill_group(process.pid)
+                self._groups.remove(process.pid)
+            process.wait()
+        return subprocess.CompletedProcess(command, process.returncode, data)
+
+
+def execute(root, env, args, jobs):
     command = ["cargo", "run", "--quiet", "--manifest-path", str(root / "sim/Cargo.toml"),
                "--release", "--locked", "-p", "bb_league", "--example", "three_league", "--"]
-    result = subprocess.run(command + args, env=env, cwd=root, stdin=subprocess.DEVNULL,
-                            capture_output=True)
+    result = jobs.run(command + args, root, env)
     if args[0] == "replay":
         if result.returncode:
             raise LeagueError("Could not verify this replay against the saved result. Reopen the league to check the day.")
@@ -51,7 +116,7 @@ def execute(root, env, args):
     return json.loads(result.stdout)
 
 
-def request(saves, root, env, data):
+def request(saves, root, env, data, jobs):
     if type(data) is not dict or data.get("action") not in ("list", "create", "open", "day", "club", "watch", "replay"):
         raise LeagueError("Unknown league action.")
     action = data["action"]
@@ -107,7 +172,7 @@ def request(saves, root, env, data):
                 if type(game) is not int or not 0 < game < 2**32:
                     raise LeagueError("Choose a scheduled game for My club.")
                 args.append(str(game))
-        view = execute(root, env, args)
+        view = execute(root, env, args, jobs)
         if action == "replay":
             return view
         return {**view, "name": name, "revision": revision(folder, filename)}
@@ -125,7 +190,7 @@ def respond(handler, saves, root, env):
         if not 0 < length <= 1024:
             raise ValueError()
         data = json.loads(handler.rfile.read(length))
-        result = request(saves, root, env, data)
+        result = handler.server.leagues.request(saves, root, env, data)
         status = 200
     except LeagueError as error:
         result, status = {"error": str(error)}, 409

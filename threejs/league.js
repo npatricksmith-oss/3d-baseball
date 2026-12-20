@@ -6,6 +6,9 @@ async function request(action, fields = {}) {
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ action, ...fields }),
   })
+  // SimpleHTTPRequestHandler sends an HTML 501 on the first in-place
+  // upgrade from a launcher that has no do_POST. It cannot open saves.
+  if (action === 'list' && response.status === 501) return { relaunch: true }
   if (!response.headers.get('content-type')?.includes('application/json'))
     throw new Error('Open a new game in the Three.js launcher to use leagues.')
   const data = await response.json()
@@ -119,9 +122,15 @@ export function leagueMenu(pause, watch, backToExhibition) {
   const launch = el('league')
   let view, club, teams, saves, pending = false
   let watching = false
-  if (location.hostname !== '127.0.0.1') return
+  if (location.hostname !== '127.0.0.1' || !import.meta.env.THREEJS_LAUNCHER) return
   discoverLeagues().then((library) => {
-    if (!library) return // Static viewer or archived page.
+    if (library?.relaunch) {
+      const notice = el('league-upgrade')
+      notice.hidden = false
+      notice.querySelector('button').onclick = () => { notice.hidden = true }
+      return
+    }
+    if (!Array.isArray(library?.saves)) return // Archived or unsupported page.
     launch.hidden = false
     const resume = history.state?.league
     if (resume && library.saves.includes(resume.name)) {

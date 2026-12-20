@@ -294,6 +294,26 @@ canvas, #scoreboard {
   flex-shrink: 0;
   color: var(--gold);
 }
+#league-upgrade {
+  grid-area: 2 / 1;
+  z-index: 2;
+  place-self: start center;
+  margin: 10px;
+  max-width: 440px;
+  max-height: calc(100% - 20px);
+  overflow: auto;
+  padding: 16px;
+  background: var(--ink);
+  border: 1px solid var(--gold);
+  border-radius: 10px;
+  line-height: 1.45;
+}
+#league-upgrade strong {
+  color: var(--gold);
+}
+#league-upgrade button {
+  margin-top: 10px;
+}
 #hub {
   width: min(940px, 96vw);
   height: min(690px, 92dvh);
