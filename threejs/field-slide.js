@@ -230,7 +230,7 @@ export function diveBack(pose, play, t, style) {
 // at second while the other knee folds, then gather over the planted foot.
 export function feetFirst(pose, actor, slide, t, style) {
   const { at, end } = slide
-  const start = Math.min(at - 0.06, end - 0.43)
+  const start = slide.start ?? Math.min(at - 0.06, end - 0.43)
   if (t <= start) return
   const { stature, build } = style
   const heading = Math.PI / 4
