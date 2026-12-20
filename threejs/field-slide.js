@@ -133,16 +133,28 @@ export function diveBack(pose, play, t, style) {
   const heading = angle(to.clone().sub(from))
   const glide = t < end ? (t - leave) / (end - leave) : 1
   const tag = play.catches[0]?.tags[0]?.at
-  const rise = ease(t, Math.max(end + 0.32, tag ?? end), up)
-  const weight = ease(glide, 0, 1) * (1 - rise)
+  // Get the leading cleat under the body before pushing off the bag.
+  // The hip travels forward into a crouch while the chest stays low.
+  const start = Math.max(end + 0.27, tag ?? end)
+  const phase = (t - start) / Math.max(0.001, up - start)
+  const gather = ease(phase, 0, 0.6)
+  const stand = ease(phase, 0.59, 1)
+  const reach = ease(glide, 0, 1)
+  const weight = reach * (1 - stand)
   const hand = from.lerp(to, glide)
   // The open fingers extend 47 mm below the hand target. Descend at
   // 1.5 m/s onto the 9 cm bag, stopping short if the tag ends the glide.
   const descent = Math.min(0.4, 1.5 * (touch - Math.min(t, end)))
-  hand.z = 0.137 + descent
+  // As the shoulder comes over the fingers, the palm rotates down.
+  // Compensate for the extra fingertip reach until the stud takes over.
+  const palm = 0.049 * gather - 0.011 * (1 - gather) * ease(gather, 0, 0.1)
+  hand.z = 0.137 + descent + palm
   const span = style.stature
   const neck = point(hand, heading, -0.16, -0.55 * span, 0).setZ(0.33 * span)
   const pelvis = point(neck, heading, 0, -0.5 * span, -0.14 * span)
+  const down = pelvis.clone()
+  pelvis.addScaledVector(point(new V(), heading, 0, 0.48, 0.29), gather * span)
+  neck.addScaledVector(point(new V(), heading, 0, 0.45, 0.36), gather * span)
   const spine = pose.neck.clone().sub(pose.pelvis)
   spine.lerp(neck.clone().sub(pelvis), weight).setLength(0.52 * span)
   pose.pelvis.lerp(pelvis, weight)
@@ -152,7 +164,7 @@ export function diveBack(pose, play, t, style) {
 
   for (const [i, side] of [-1, 1].entries()) {
     const arm = pose.arms[i]
-    const target = i ? hand : point(neck, heading, -0.36, 0.22, 0).setZ(0.055)
+    const target = i ? hand : point(neck, heading, -0.36, 0.22, 0).setZ(0.055 + 0.032 * gather)
     arm.shoulder.lerp(point(neck, heading, side * 0.203 * style.build, 0, 0), weight)
     arm.hand.lerp(target, weight)
     const pole = point(new V(), heading, side, -0.38, -0.24)
@@ -163,19 +175,83 @@ export function diveBack(pose, play, t, style) {
 
     const leg = pose.legs[i]
     const hip = leg.hip.lerp(point(pelvis, heading, side * 0.11 * style.build, 0, 0), weight)
-    const trail = point(pelvis, heading, side * 0.23, -0.86 * span, 0).setZ(0.21)
-    const ankle = leg.print.clone().lerp(trail, weight)
-    // Kick the heels up as the knees come down. Swing the lead foot
-    // outside the hip to get back onto the bag after a completed glide.
-    if (!i && touch === end)
-      ankle.lerp(point(to, heading, -0.16, -0.025, 0.092), ease(rise, 0.45, 1))
-    const lift = Math.sin(Math.PI * weight)
-    ankle.z += 0.26 * lift
-    if (rise) ankle.addScaledVector(across(heading), side * 0.22 * lift)
-    const toe = turn(leg.toe, heading + side * 0.08, weight)
+    // Swing the left foot wide of the knee. The trailing foot follows
+    // after the lead foot is down. A runner tagged short stays off the bag.
+    const step = i ? ease(phase, 0.05, 1) : gather
+    const plant = !i && touch === end
+      ? point(to, heading, -0.16, -0.025, 0.092)
+      : leg.print
+    const trail = point(down, heading, side * 0.23, -0.86 * span, 0).setZ(0.21)
+    const ankle = leg.print.clone().lerp(trail, reach).lerp(plant, step)
+    if (phase > 0) {
+      // The trailing toe needs room to clear the rounded edge of the bag
+      // and swing past the planted shoe before settling into the stance.
+      const lift = Math.sin(Math.PI * step)
+      ankle.z += (i ? 0.15 : 0.09) * lift
+      ankle.addScaledVector(across(heading), side * (i ? 0.19 * (1 + step) : 0.34) * lift)
+    } else ankle.z += 0.22 * Math.sin(Math.PI * reach)
+    const trailWeight = reach * (1 - step)
+    const toe = turn(leg.toe, heading + side * 0.08, trailWeight)
     pose.legs[i] = legTarget(
-      hip, ankle, toe, lerp(leg.heel, 1.41, weight), pose.hips, leg.length, leg.opening,
+      hip, ankle, toe, lerp(leg.heel, 1.41, trailWeight), pose.hips, leg.length, leg.opening,
     )
+    const solved = pose.legs[i]
+    // While the cleat swings around the hip, fold the knee out to
+    // the side. The standing solver points it into the dirt here.
+    const fold = ease(step, 0, 0.16) * (1 - ease(step, 0.62, 0.95))
+    if (fold > 0) {
+      const guide = point(new V(), heading, side, 1, 0.22)
+      const bent = joint(hip, solved.ankle, guide, leg.length)
+      solved.knee.lerp(bent, fold)
+    }
+    solved.runner = true
+  }
+}
+
+// The recorded track follows the runner through a close force to the bag.
+// As his feet come forward the hips drop behind that point. Keep one heel
+// at second while the other knee folds, then gather over the planted foot.
+export function feetFirst(pose, actor, slide, t, style) {
+  const { at, end } = slide
+  const start = Math.min(at - 0.06, end - 0.43)
+  if (t <= start) return
+  const { stature, build } = style
+  const heading = Math.PI / 4
+  const down = ease(t, start, start + 0.32)
+  const gather = ease(t, end + 0.32, end + 0.79)
+  const stand = ease(t, end + 0.66, end + 1.18)
+  const weight = down * (1 - stand)
+  if (!weight) return
+  const root = poseAt(actor.track, t).position
+  const seat = point(root, heading, -0.075, (-0.83 + 0.53 * gather) * stature,
+    0.19 + 0.33 * gather)
+  const lean = -0.61 + 1.14 * gather
+  const back = point(new V(), heading, 0, Math.sin(lean), Math.cos(lean))
+  const spine = pose.neck.clone().sub(pose.pelvis).lerp(back, weight).setLength(0.52 * stature)
+  pose.pelvis.lerp(seat, weight)
+  pose.neck.copy(pose.pelvis).add(spine)
+  for (const key of ['hips', 'chest', 'head']) pose[key] = turn(pose[key], heading, weight)
+  pose.look = lerp(pose.look, 0.26 * (1 - gather), weight)
+
+  for (const [i, side] of [-1, 1].entries()) {
+    const leg = pose.legs[i]
+    const hip = leg.hip.lerp(point(seat, heading, side * 0.105 * build, 0, 0), weight)
+    // Raise the heel on approach so it rides over the bag’s shoulder.
+    const lift = 0.06 * ease(t, end - 0.22, end - 0.1) * (1 - gather)
+    const print = i
+      ? point(root, heading, 0.04, -0.024, 0.118 + lift)
+      : point(seat, heading, -0.285, 0.36 * (1 - gather), 0).setZ(0.105)
+    const ankle = leg.print.clone().lerp(print, weight)
+    const toe = turn(leg.toe, heading + (i ? 0 : -0.54), weight)
+    const heel = lerp(leg.heel, (i ? -1.19 : -0.25) * (1 - gather), weight)
+    pose.legs[i] = legTarget(hip, ankle, toe, heel, pose.hips, leg.length, leg.opening)
     pose.legs[i].runner = true
+
+    const arm = pose.arms[i]
+    arm.shoulder.lerp(point(pose.neck, heading, side * 0.205 * build, 0, -0.04), weight)
+    arm.hand.lerp(point(arm.shoulder, heading, side * 0.363, 0.32, 0.18 - 0.48 * gather), weight)
+    const pole = point(new V(), heading, side, -0.3, -0.75)
+    arm.elbow.lerp(joint(arm.shoulder, arm.hand, pole, 0.343 * stature), weight)
+    arm.open = lerp(arm.open, 0.89, weight)
   }
 }

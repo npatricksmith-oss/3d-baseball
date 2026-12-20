@@ -37,6 +37,17 @@ export function review(play) {
     if (!pitch || (pitch.fair ?? pitch.call === 'InPlay'))
       cues.push({ t: timing.finish + 0.13, name: 'First step' })
   }
+  // Pause on a readable gesture, before a second look can supersede it.
+  const signs = play.homeDecisions ?? []
+  for (const [i, sign] of signs.entries()) {
+    const prev = signs[i - 1]
+    if (prev && sign.runner === prev.runner && sign.go === prev.go &&
+        sign.runnerGo === prev.runnerGo && sign.at - prev.at <= 1.1) continue
+    const until = signs[i + 1]?.at ?? play.duration
+    cues.push({ t: sign.at + Math.min(0.2, (until - sign.at) / 2), name: 'Coach' })
+  }
+  // Receive or Touch already marks the force. Slide shows the heel arriving.
+  if (play.pivotSlide) cues.push({ t: play.pivotSlide.end, name: 'Slide' })
   for (const [i, e] of events.entries()) {
     const name = e.reachOnly ? 'Reach' : i ? 'Receive' : e.caughtInAir ? 'Catch' : 'Pickup'
     cues.push({ t: e.at, name })

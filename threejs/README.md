@@ -68,6 +68,29 @@ fixed background landmarks. Spectators are a static, locally drawn
 texture on staggered rows. Soft shadows under the cleats fade as each
 foot rises. Park and base dimensions still come from the replay.
 
+## Choose a ballpark
+
+Use a [club park number](../docs/park-visuals.md#30-parks) after the seed.
+For example, to watch the first inning at Boston’s Charles Bend Park, run
+
+```sh
+npm run export -- 1 --park 0 --inning 1
+npx vite
+```
+
+The game uses that field and elevation. The viewer draws the fence at the
+heights recorded in the replay. The screen behind home, the dugout openings
+and the walls down the lines follow the same field. Older recordings with
+one fence height or no foul walls keep their original fence or backdrop.
+Run `node --test field.test.js park.test.js` to compare the meshes with
+replay exports from every club and Cedar Hollow.
+Omit `--park` to play at Cedar Hollow. Running `npm run dev` or `npm run build`
+exports the default replay again.
+
+League Hub gets the park from the scheduled home club. A saved league
+game from before named fields uses Cedar Hollow and its original weather.
+Both modes use the same wall geometry exporter.
+
 ## Watch an inning
 
 From `threejs/`, export a game and start Vite without regenerating the reel.
@@ -92,10 +115,24 @@ The slider and moment buttons pause within the current play. Pick any
 play from the menu to start paused there. Run `npm run dev` to return
 to the six-play reel.
 
+**Coach** pauses on the third-base coach’s signal. In Broadcast the shot includes
+the approaching runner. Two hands up means stop. A circling arm sends him home.
+The caption gives the runner’s choice on that look. He may disagree or get
+another look later. **Receive** or **Touch** marks the play at second, while
+**Slide** shows the heel arriving after the force. Step between them to see
+the fielder clear the line. A throw to first depends on the time left.
+
+Run `npm run export -- 7855 --whole-game` and then `npx vite` for the
+current simulation of the [two examples](../docs/calibration/2026-12-19-slide-and-coach.md).
+The replay JSON carries separate `go` and `runnerGo` choices in `homeDecisions`.
+An optional `pivotSlide` identifies the runner, fielder, touch and finish.
+Earlier exports without those fields play without added signs or slide poses.
+
 Pickoff attempts have their own menu entries and leave pitch numbers alone.
 Try `npm run export -- 75 --inning 1 top` to watch the runner dive back to first
 before pitch 11. His hand lands on the bag 68 ms before the tag and stays
-there through the call. The first baseman brings the closed mitt down
+there through the call. He draws one knee underneath him and plants a cleat
+on the bag before lifting his hand. The first baseman brings the closed mitt down
 from the bag side of the runner’s elbow. Select **Tag** to see the
 leather meet his arm. The same batter faces the next pitch.
 In `npm run export -- 98 --inning 6 bottom`, the pickoff is the third out.
@@ -151,6 +188,10 @@ Use **Batter** at ¼× to watch the hitter leave the box and run down the line.
 
 ## Running the bases
 
+On a short foul the replay can stop during the first step out of the box.
+The back foot lands outside the planted front shoe even when the recording
+ends before the second step.
+
 Use **Batter** on seed 1, inning 2, play 38 to see the hitter round first
 and brake at second. Try **Lead runner** on seed 28, play 34 to follow a
 runner home from first on a double. On seed 1, play 33, the
@@ -177,18 +218,47 @@ load and the hips counter the shoulders. Cadence, arm drive and lean
 respond to speed and acceleration. A runner shuffling off the bag staggers
 his feet to keep the cleats apart. Reverse seeks use the same footprints.
 
+A runner at full speed carries his chest about 20° ahead of his hips. He
+leans more while he is gaining speed, up to about 40° out of the box, and
+leans back as he brakes into a base. His legs open from front to back. The
+foot that has pushed trails behind the hips as its heel comes up. The knee
+then drives forward, not up, and the foot reaches out ahead before it
+comes back to land. Watch the batter on 9 from 3 s in **Broadcast** at ¼×.
+
+A leg is never drawn longer than it is. Where a recorded shuffle or a
+late push would need a longer leg, as on a wide lead off first, the foot
+leaves the ground sooner. A walking leg may land up to 5% long. A pitcher's
+delivery and a first baseman's stretch are separate motions and are not
+held to this yet.
+
+The feet push the player along. At speed a foot stays down while the hips
+travel about a metre over it, and it leaves behind the runner with the
+heel up and the leg nearly straight. A player gaining speed lands each
+foot farther back, under his hips, and pushes longer. A player slowing
+down lands ahead of them. The amount follows the gain or loss of speed in
+the recording. A shoe that is moving is off the ground: its sole stays
+clear of the dirt from the print it leaves to the print it lands on, so a
+runner taking his lead lifts each foot through the shuffle. Use **Lead
+runner** at ¼× on any pitch with a man on first. The
+[motion notes](./MOTION-REFERENCES.md#feet-on-the-ground) list the footage.
+
+The recording decides how fast a player moves. Runners there gain speed
+over about three seconds, but stop dead on a base, and fielders do not
+slow down to field a ground ball. The viewer shows those as recorded.
+
 ## Three deliveries
 
-Compare seed 1, **33** (rocker) and **9** (stretch with a runner on)
-with seed 108, **28** (high set). Use **Pitcher** to see the stride from the side and **Center field**
-to see the elbow come out from the ribs. The throwing hand follows the
-roster, with the release point as a fallback.
+Use **Pitcher** to watch the stride from the side and **Center field** to
+see the hips turn before the shoulders. With the bases empty, look for the
+pitcher who rocks back and pivots into a high knee lift. The other pitcher
+starts sideways with his hands up. With runners on, both shorten the lift
+and pitch from the stretch.
 
-On 33, watch the rocker step and pivot before the high gather. On 28 the
-hands rise sooner. On 9 the pitcher looks aside and uses a shorter stride.
-The front knee loads as the hips open. The glove stays up and then tucks
-while the elbow leads the ball forward. The pitcher firms the front leg
-through release and folds over it as the rear shoe rises.
+Step through **Release** at ¼× speed. The front cleat lands about 0.14 s
+before the ball leaves the hand. The pitcher braces that leg and folds over
+it as the rear shoe rises to about knee height. Watch a taken pitch to see
+the rear shoe land, then the front shoe lift and step back toward the rubber.
+See the [motion notes](./MOTION-REFERENCES.md#pitching-delivery) for the timing.
 
 ## Catches, throws and relays
 
@@ -212,6 +282,15 @@ catches with the right glove, loads on the back leg, steps toward the
 target and opens the left fingers on the throw. His glove-side foot
 braces the longer follow-through. The exact height still comes from the
 reel, so a chest-high fly stays chest-high.
+
+A throw is driven from the ground. A fielder who has time to set his feet
+sits back over the rear leg as the stride starts, with his hips a little
+lower. He then carries his hips about 30 cm toward the target and up onto
+the front leg by the release. Step through play 9 from 2.7 s at ¼× in
+**Fielder**. A throw on the run, an underhand flip, a turn on a base and a
+throw after a dive keep their own footwork. A fielder scooping a grounder
+on the move takes long planted strides through the ball and lifts each
+shoe clear to its next print.
 
 ## Hitters
 
@@ -295,16 +374,34 @@ actor paths, bat, ball and collision. This client has no Unreal dependencies.
   ball every 5 milliseconds through each possession in seven innings
   (seeds 1 and 9 inning 2, seeds 7, 103 and 219 inning 1, and seed 201
   innings 3 and 4).
-  The hand, camera and rotation checks include the 5–4–3 double play in seed 97, play 27.
+  The hand, camera and rotation checks find relays by the catch at second
+  and the throw to first. The movement tests follow every qualifying play
+  in each sample. They identify the throwing hand, check the supporting
+  studs against the bag and follow each runner’s route through the bases.
+  A missing action fails the check.
   The Game view test checks every frame at 60 Hz for balls that rise above
   10 metres, including fouls, at 16:9, 4:3 and portrait sizes. It covers
   the first inning of seeds 1, 6, 18, 22 and 23 and the third inning of seed 1.
   `npm run build` exports seed 1 and builds the site in `dist/`.
   Run `npx vite preview` to check that build.
+- `recorded.test.js` scans the reels and an inning for the actions it checks.
+  For example, it tests each short force at first and each full diving stop.
+  It uses the recorded touch and catch times, and reports missing examples.
+  The runner sweep checks every home run in each game. A separate test
+  groups saved running clips by the route taken, including tag-ups and
+  turns back to first.
 - The arm and leg solvers use two linked segments with elbow and knee
   guides. The 60 Hz test in `joints.test.js` checks lower-body joint ranges
   and frame-to-frame changes for every player in every play of the loaded
-  reel. In `runner-clearance.test.js`, a 60 Hz sweep checks every moving
+  reel. `running.test.js` follows the studs of every shoe of every runner
+  and fielder at 120 Hz and fails if one travels 10 cm along the ground
+  while touching it. A diving fielder is skipped until he is back on his
+  feet. It also measures the thigh and shin of every runner and running
+  batter and fails if a leg is drawn more than 2% long in a lead or 6%
+  long anywhere else, and it checks the lean and the front-to-back split
+  of the legs of every batter who reaches a sprint. `defense.test.js` finds every throw made from a set position and
+  checks that the hips travel toward the target and rise onto the front
+  leg. In `runner-clearance.test.js`, a 60 Hz sweep checks every moving
   batter and runner from setup through the last frame in full games 1–35.
   It measures ankle and forefoot spacing and checks cleat
   triangles against the rounded tops of all three bags. From the first
@@ -312,10 +409,12 @@ actor paths, bat, ball and collision. This client has no Unreal dependencies.
   to catch a toe clipping the opposite heel between frames.
   The sweep starts at the recorded setup so it includes each runner’s
   first step off the bag. For pickoffs, `rig.test.js` also checks the
-  rendered hand against first base on seeds 75 and 98. From catch to tag,
-  it checks the mitt against the runner’s arm and sleeve every millisecond
-  on seeds 75, 98 and 223. The saved seed 223 runner beats the tag by
-  6.5 ms. On the current throw the tag beats him by 2.2 ms.
+  rendered hands and cleats on live and saved dives. The recorded times
+  determine whether the hand gets there first. On safe returns a hand or
+  cleat must stay on the bag through the recovery, sampled at 120 Hz.
+  When a tag stops the dive short, the runner gets up on the dirt.
+  From catch to tag, the test checks the mitt against the runner’s arm
+  and sleeve every millisecond.
 - The throwing model changed the timing of several plays. The compressed
   fixture `fixtures/plays-6fe9851c.json.br` keeps four original plays from
   the `three_replay --stdout` exporter at that commit. The `pickoffs` array
@@ -378,14 +477,21 @@ the report are in metres, with one micrometre allowed for rounding.
   A lift requires contact. A normal airborne stride adds no bag lift.
 - Keep the two cleat meshes apart. Their projections onto the line
   between shoe centres must have a positive gap. A negative value on
-  main means those projections overlap. The minimum gap and the ankle
-  and forefoot distances must all hold or improve. The latter two must
-  also stay at least 14 cm apart and match or improve on main during
-  open running.
+  main means those projections overlap. The ankles and forefeet must
+  stay at least 14 cm apart. A change of stride moves every footprint, so
+  a runner's shoes may pass closer than on main for that same run, but no
+  closer than the limits in `floors` in the test: a 5 mm gap between the
+  shoes, 18 cm between ankles, 15 cm between forefeet, and 24 cm between
+  ankles and 17 cm between forefeet during open running. Where main was
+  already tighter for that runner, main's own figure is the limit.
 - Keep every cleat triangle above or on the rounded bag. Check the vertices,
   edge tangencies along the shoulders and face tangencies at the corners.
 - From the first bag approach, limit vertical ankle and forefoot travel to
-  6.5 cm per 120 Hz sample. Narrow each transition into or out of bag
+  6.5 cm per 120 Hz sample. This is not judged within a quarter second of
+  a recorded jump, where the track moves a runner faster than 11 m/s. No
+  leg can follow that, and a foot kept to the length of its leg drops onto
+  its print when the hips arrive. The report counts these as `jumps`.
+  Games 1–35 hold three; the one in game 24 is on a triple. Narrow each transition into or out of bag
   support to at most 0.1 ms and require less than 2 mm of movement in
   three dimensions. Also check runner 9 from 3.9286 to 3.9287 s on 1 / 136
   and sample runner 260's left ankle every 0.1 ms from 6.27 to 6.35 s

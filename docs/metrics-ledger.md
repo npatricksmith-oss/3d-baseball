@@ -29,6 +29,14 @@ Numbers are only comparable within one seed set and game count. The standard set
 
 ## 1. Where the numbers stand
 
+*2026-12-20, #84 with #91 integrated (`1423f550`). Reference runs per team-game 3.53 [3.39], K 19.1% [19.5%], BB 11.9% [12.0%], HR/PA 2.45% [2.30%], reached on BIP 28.8% [28.4%]. No warnings in either set. See §3 for both comparisons.*
+
+The club parks study (#84) and the slide and coaching study (#91) both used `a059cb19` as their baseline. The figures below show each change separately.
+
+*2026-12-20, [club parks and turf](calibration/2026-12-20-club-parks.md), #84. Reference runs per team-game 3.49 [3.38], K 19.1% [19.4%], BB 11.9% [12.0%], HR/PA 2.46% [2.30%], reached on BIP 28.7% [28.2%]. Neither 300-game set had rules warnings. See §3 and §4 for the matched comparison and scoring gap.*
+
+*2026-12-19, A6 and Q10 (`a92314dc`). Runs per team-game moved from 3.52 to 3.56 [3.38 to 3.39]. Grounders produced two or more outs 7.8% → 7.6% [7.9% → 7.7%]. The sets kept zero and one rules warnings respectively. See §3 for the full comparison and §4 for the existing timeout.*
+
 *December 19, tag follow-up (#87). The standard 300-game sets gave the same results before and after the exchange fix. Runs per team-game stayed at 3.52 [3.38]. The second set still has one live-ball timeout. See the tag follow-up in §3.*
 
 *PR #67 review fixes (`da2bbd46`). On seeds 3000–3599, both clubs combined attempted 1.86 steals per game on standard rosters and 1.94 on varied rosters. Success was 80.7% and 81.9% respectively. See §3 for the two samples and the [MLB reference](https://raw.githubusercontent.com/vincentarelbundock/Rdatasets/master/csv/Lahman/Teams.csv).*
@@ -296,6 +304,93 @@ The "5.48" at the top of the last block is a coincidence of two samples: the div
 
 ## 3. The rows
 
+### 2026-12-20 (club parks on current main, PR #84 including #91)
+
+Compared `9fa6a8ff` to `ffe1ea14` (same simulator as `1423f550`), now with the slide and coaching changes in both builds. Both sets use the locked release CLI on Cedar Hollow with 300 games per CLI seed. The larger [park study](calibration/2026-12-20-club-parks.md) stays on the earlier player behavior so every field uses matching conditions.
+
+| Measure | Seed 0 | Seed 1000 |
+|:---|:---|:---|
+| Runs per team-game | 3.56 → 3.53 | 3.39 → 3.39 |
+| PA per team-game | 37.9 → 37.8 | 38.0 → 38.0 |
+| Pitches per game | 281 → 280 | 279 → 279 |
+| K% | 19.2% → 19.1% | 19.5% → 19.5% |
+| BB% | 11.9% → 11.9% | 12.0% → 12.0% |
+| HR/PA | 2.43% → 2.45% | 2.31% → 2.30% |
+| Reached on BIP | 28.7% → 28.8% | 28.4% → 28.4% |
+| GB / LD hits | .244 / .605 → .244 / .606 | .233 / .612 → .233 / .612 |
+| Non-HR FB / PU hits | .069 / .001 → .069 / .001 | .076 / .000 → .076 / .000 |
+| Foul outs per game | 1.94 → 1.91 | 1.88 → 1.87 |
+| Rules warnings | 0 → 0 | 1 timeout → 0 |
+
+This repeats the −0.03 [0.00] change in scoring seen with the turf correction below. Correcting short-hop projections can change later matchups. The small differences in strikeouts, homers and hits are not explained pitch by pitch. Walks held steady. The first set is inside the scoring band, the second remains low. Both fly hit rates were and remain below .080. The printed K, BB, HR per team-game, pitches, grounder and liner hit rates are inside their bands.
+
+### 2026-12-20 (club parks and short hops, PR #84)
+
+| Task | Commit | What changed | Numbers (before → after) | Cause | Open |
+|---|---|---|---|---|---|
+| [Playing surface](calibration/2026-12-20-club-parks.md#defects-found-during-validation) | `a059cb19` → `fd92e99b` | Find a return to the turf before the first interior sample. | The 300-game sets below changed by −0.032 ± 0.034 and 0.000 ± 0.005 runs per team-game (paired SE). Timeouts 0 → 0 and 1 → 0. | Before `1c16f004` the park port alone matched all 600 main digests. Short hops also change fielding projections. 95 [116] logs and 7 [2] final scores changed. | Low scoring and fly hit rates remain. |
+| [All 30 clubs](calibration/2026-12-20-club-parks.md#matched-results-for-all-30-clubs) | `1c16f004` and `b29d86fb` | Played 1,000 matched games per field before #91. | Reference → equal mix, runs/game 6.856 → 7.000, HR 1.811 → 1.723, doubles 2.710 → 3.021. No warnings in 31,000 games. | Denver 6.202 doubles, 1.229 ± 0.027 run factor. The other 29 measured 0.873–1.130. | Denver’s estimate exceeds the band. Oakland, San Francisco and Denver have intervals crossing a limit. |
+| [Denver controls](calibration/2026-12-20-club-parks.md#why-denver-produces-doubles) | `1bf2683c` | Separate altitude, distance, height and foul ground with 200 matched seeds per condition. | Cedar → High → Deep → Tall → Denver, doubles/game 2.785 → 3.480 → 4.710 → 6.295 → 6.330. The Denver layout at 15 ft gave 3.770. | 623 of 709 extra doubles touched the fence. At altitude 298 Denver doubles would carry over an 8 ft fence at the same depth in free flight. | The effect of the layout depends on altitude. No dimension changes. |
+
+Reference games at Cedar Hollow. Both clubs combined for pitches, foul share and foul outs. Hit rates by type are the provisional CLI measure.
+
+| CLI seed | Build | Runs/team-game | PA/team-game | Pitches/G | K% | BB% | HR/PA | Reached on BIP | GB / LD / FB / PU | Foul share | Foul outs/G |
+|---:|:---|---:|---:|---:|---:|---:|---:|---:|:---|---:|---:|
+| 0 | Before | 3.52 | 37.8 | 280 | 19.2% | 11.9% | 2.44% | 28.6% | .243 / .608 / .070 / .001 | 38.7% | 1.91 |
+| 0 | After | 3.49 | 37.8 | 280 | 19.1% | 11.9% | 2.46% | 28.7% | .243 / .609 / .070 / .001 | 38.6% | 1.90 |
+| 1000 | Before | 3.38 | 37.9 | 278 | 19.4% | 12.0% | 2.31% | 28.3% | .234 / .610 / .075 / .000 | 38.2% | 1.89 |
+| 1000 | After | 3.38 | 37.9 | 278 | 19.4% | 12.0% | 2.30% | 28.2% | .234 / .610 / .075 / .000 | 38.2% | 1.88 |
+
+The base was measured on `a059cb19`, the corrected CLI on `1bf2683c`. Integrating `8ace95e1` at `fd92e99b` changed examples and development dependencies only under sim. Neither side changed simulator sources in that integration. The two sets use `games --n 300 --seed 0` and `--seed 1000`. The `foul_in_games` example used 300 games from 0 and 1,000,003,000. The correction can change which later pitches occur. There is no direct change to strikeout, walk, home-run or hit probabilities. We did not assign the small shifts in those rates to individual later pitches.
+
+### 2026-12-19 (48 matched games per layout, both teams combined)
+
+| Task | Commit | What changed | Numbers (before → after) | Cause | Open |
+|---|---|---|---|---|---|
+| [Denver doubles](calibration/2026-12-17-park-factors.md#denver-check-on-2026-12-19) | `9e33686a` + #70 port | Compared Cedar Hollow at 15 ft and 5,280 ft to Denver at 5,280 ft. | Doubles/game 2.688 → 3.354 → 5.875, HR 2.042 → 4.583 → 0.979, runs 7.312 → 11.771 → 7.938. | The larger doubles increase came with the layout change at fixed elevation. | Separate individual wall effects and repeat all parks with 1,000 games each. |
+
+### 2026-12-19 (A6 and Q10, slides and third-base advice)
+
+`a059cb19` → `a92314dc`. A close slide at second costs a clearing step on
+the throw to first. The coach reads from his box and the runner approaches
+third using his own picture of the throw. [Recordings and timing checks](calibration/2026-12-19-slide-and-coach.md).
+
+Each cell compares the locked release builds over 300 games per CLI seed.
+The second set starts at game seed 1,000,003,000.
+
+| Measure | `--seed 0` | `--seed 1000` |
+| --- | --- | --- |
+| Runs per team-game | 3.52 → 3.56 | 3.38 → 3.39 |
+| PA per team-game | 37.8 → 37.9 | 37.9 → 38.0 |
+| Pitches per game | 280 → 281 | 278 → 279 |
+| Strikeouts per PA | 19.2% → 19.2% | 19.4% → 19.5% |
+| Walks per PA | 11.9% → 11.9% | 12.0% → 12.0% |
+| HR per PA | 2.44% → 2.43% | 2.31% → 2.31% |
+| Reached on BIP | 28.6% → 28.7% | 28.3% → 28.4% |
+| GB hit rate | .243 → .244 | .234 → .233 |
+| LD hit rate | .608 → .605 | .610 → .612 |
+| Non-HR FB hit rate | .070 → .069 | .075 → .076 |
+| PU hit rate | .001 → .001 | .000 → .000 |
+| GB with 2+ outs | .078 → .076 | .079 → .077 |
+| Extra-inning games | 34 → 34 | 36 → 39 |
+| Rules warnings | 0 → 0 | 1 → 1 (same timeout) |
+
+A later release can take away an out at first or make the defense keep
+the ball. Both sets had fewer multiple-out grounders. The separate
+`dp_probe 100 0` sample went from 221/1,498 to 205/1,509 ground-ball
+double plays per opportunity (14.8% → 13.6%, inside B2.9). Among eligible
+grounders that was 39.4% → 37.0%. In `throw_probe 100 0`, hurried throws
+were 4.27 → 4.27 per game (sum of rounded categories), including 2.53 → 2.47
+above two-thirds hurry. Set throws were 34.49 → 34.35 per game.
+The exact share due to each change is
+unknown. A different out or advance also changes later matchups.
+
+Both sets stayed inside the [bands](calibration-targets.md) for K, BB,
+pitches per PA, grounder and liner hits, HR per team-game, pitches per
+team-game and extra innings. Walks in the second set are at the printed
+upper bound. Reached on BIP is the CLI’s provisional figure and can include
+a fielder’s choice. See §4 for the remaining misses.
+
 ### 2026-12-17 (A7–A9 second review, PR #67)
 
 On seeds 1200–1499 the review of `abde38fe` found 2.12 attempts per game at 78.9% success on standard rosters and 2.05 at 81.6% on varied rosters. Those games informed the new settings. We checked the same settings on seeds 1500–1799.
@@ -411,6 +506,13 @@ Hit rates are per ball in play of that type. "Seed 5" and "seed 2" mean `sim-cli
 **Club lab.** `sim-cli league gate --seed 1 --teams 30 --games 150` plays with the starter pitching all game. Runs/team-game 3.43 → 3.57 (back inside 3.5–5.5), K% 22.24 → 21.68, BB% 8.93 → 8.84, HR/team-game 1.03 → 1.11. All 150 finished on each build. Digest of game digests `2a22e0c71a1dd6ee` → `b771b787853494da`.
 
 **Standard runs.** Every reported game measure stayed the same across both builds. These games generate their own rosters. For seed 0 [1000], 300 games each, runs/team-game 3.45 [3.31], K% 19.1 [19.4], BB% 11.9 [11.9], HR/PA 2.51% [2.20%], reached on BIP 28.7% [28.6%], GB/LD/FB/PU hit rates .237/.625/.065/.001 [.233/.618/.071/.001], PA/team-game 37.9 [38.1], pitches/game 280 [280]. One play timeout on the second set on both builds. No bands changed.
+
+### 2026-12-17 (200 matched games per park and 1,000-game follow-ups, both teams combined)
+
+| Task | Commit | What changed | Numbers (before → after) | Cause | Open |
+|---|---|---|---|---|---|
+| [30 home parks](calibration/2026-12-17-park-factors.md#results-with-200-games-at-each-park) | `345469b9` → `8ccf83f9` | League games and club exhibitions use the home field. | Cedar Hollow → equal club mean, runs/game 6.625 → 6.8105, HR 1.835 → 1.7615, non-HR hits 12.240 → 12.581, doubles 2.665 → 2.940, triples 0.055 → 0.075. See the linked table for all 30 rates. | Different fence distances, wall tops, foul ground and local elevations in otherwise still, dry conditions. | 29 run factors at 0.880–1.115. Denver 1.368, still 1.349 ± 0.030 over 1,000 games. Even the tallest trial walls left excess scoring. The size of the doubles increase at altitude remains unexplained. |
+| [Denver retest](calibration/2026-12-17-park-factors.md#longer-denver-check) | `d508f848` | Moved the walls back and raised them to 29½ ft. | 1,000 games at each layout. Denver runs/game 9.185 → 8.163, homers 2.307 → 1.031, doubles 5.358 → 6.298, run factor 1.349 → 1.19885 ± 0.028. Equal club mean 6.7804 using the 200-game rates for the other 29 clubs. | More long drives stayed in play. | Excess doubles remain unexplained. The full common 1,000-seed set is unfinished. |
 
 ### 2026-12-15 (300 games each at `--seed 0` and `--seed 1000`)
 
@@ -775,6 +877,8 @@ Runs per game were not printed until late in the day; the early rows have PA per
 
 | Date | Task | Commit | Check |
 |---|---|---|---|
+| 12-20 | The bat's recorded finish goes with the hitter once he leaves the box (owner, 2026-12-20; `bb_game::timeline`, presentation only; [data-formats.md](data-formats.md) Bat track) | main `9fa6a8ff` → this commit | Event-log digests identical for all 600 games of the two standard seed sets (`digest_sets`: CLI `--seed 0` and `--seed 1000`, 300 games each) with and without the change. In one whole recorded game (seed 1, 240 pitches) only the bat samples differ, on the 68 balls the hitter ran out. |
+| 12-17 | Cedar Hollow with the [club catalogue](calibration/2026-12-17-park-factors.md#reference-and-old-records) | `345469b9` → `8ccf83f9` | All 600 standard game digests identical, 300 each at `--seed 0` and `--seed 1000`. The note includes the SHA-256 of the full output. |
 | 12-06 | A ball over the outfield fence flies on in a recorded play's timeline to where it comes down (`work/home-run-linger`; owner's saved play 29344/9); the client stays on it 2.5 s | `847a395` → this commit | The new flight is computed only for a recorded play, after the ball is dead, with no random draw, and nothing reads it but the timeline; `recording_does_not_change_the_game` now covers four games with such balls, and the reviewer's own run had recorded and unrecorded digests equal for seeds 0–79. Unrecorded digests identical for all 600 games of the two standard seed sets (`bb_game --example digest_sets`), which shows only that nothing else moved. |
 | 11-30 | Swing review fixes (`work/swing-review-fixes`): the slot, extension-waypoint and `StanceStyle::sample` literals in `bb_agents::swing` named as [E] consts, doc headlines and the post-contact test rewritten; the front leg's landing (client only) | `3b38c0a` → this commit | Event-log digests identical for all 600 games of the two standard seed sets (CLI `--seed 0` and `--seed 1000`, 300 games each, from the new `bb_game --example digest_sets`), and for the four `--example digest` seeds. The before build was `3b38c0a` archived and built in its own target dir. The standard run on the after build matches the ledger's newest row (seed 0 [1000]: runs 4.34 [4.34], K% 21.9 [21.8], HR/PA 2.97% [2.47%], rules warnings `{}`). |
 | 11-18 | Context pruning: source comments, unreferenced examples, and unused debug switches | `9afdd7e` → `bfc2931` | Event-log digests identical for all 300 games in each CLI seed set (0 and 1000, with the CLI's seed mapping). The standard reports matched apart from elapsed time. |
@@ -808,6 +912,15 @@ Runs per game were not printed until late in the day; the early rows have PA per
 | 10-31 | Steppable `Game` | `724469e` | Digests identical, seeds 1, 2, 3, 42 |
 
 ## 4. Hidden factors found so far
+
+**2026-12-20, club parks before #91.** The timeout on seed 1,000,003,297, pitch 35, was another single with no wall touch. The ball ended about 515 m underground. It completed without a warning after the turf correction and the score stayed 4–1. Changing only the return-to-ground check also affected logs with no timeout. Reference scoring is below the B3.1 floor of 3.5 on both sets, with set 0 crossing the floor by less than its paired SE. The B1.15 foul share and B2.4 fly hit rate were already low in both sets and remain low. Strikeouts, walks (set 1000 at the displayed upper limit), pitches per PA, home runs per team-game, grounder and liner hit rates are within their displayed bands. No calibration change was made.
+
+**2026-12-19, A6 and Q10.** The second set still scores below 3.5 runs per
+team-game. Non-HR fly hits remain below .080 in both. The small changes
+in strikeouts, HR and batted-ball hit rates are not explained individually.
+The second set’s one `play_timeout` was present on both builds. The complete
+`trace_play 1000003297 35` output matched byte for byte, including the
+timeout at 40.512 s. Neither a slide nor a sign occurs on that play.
 
 **2026-12-17, A7–A9 follow-up.** Scoring remains below the 3.5 floor in the second set, at 3.40. The first set had no rules warnings. The second had one live-ball timeout, again at seed 1000003297, pitch 35. Replay confirmed a fair ball with the bases empty and no running contest. The later scoring fix (`4d1eeb1b`) excludes runs awarded directly on throwing errors from earned runs in both readers. It does not change play outcomes.
 

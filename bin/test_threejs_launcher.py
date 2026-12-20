@@ -14,7 +14,8 @@ import unittest
 import urllib.error
 import urllib.request
 from pathlib import Path
-from unittest.mock import patch
+from queue import Queue
+from unittest.mock import MagicMock, patch
 
 import launcher as unreal
 import threejs_files as files
@@ -131,6 +132,73 @@ class Update(unittest.TestCase):
         with patch.object(unreal, "game_blocker", return_value="A game is already open."):
             self.assertIn("already open", app.update())
         self.assertEqual((self.root / "game").read_text(), "original")
+
+    def test_cli_restarts_once_with_the_original_options_after_updating(self):
+        # Install a probe in the next revision. It can only run if the old
+        # process actually re-execs the script that arrived in this update.
+        (self.origin / "bin").mkdir()
+        probe = self.origin / "bin/threejs_launcher.py"
+        probe.write_text(f"""
+import json, os, sys
+sys.path.insert(0, {str(app.ROOT / "bin")!r})
+import threejs_launcher as launcher
+def second_fetch():
+    raise AssertionError('Tried another update after restarting')
+launcher.base.update = second_fetch
+launcher.update()
+assert launcher.RESTARTED not in os.environ
+print(json.dumps([os.getpid(), sys.argv[1:]]))
+""")
+        git(self.origin, "add", "bin")
+        git(self.origin, "commit", "-qm", "Update the launcher")
+        script = """
+import os, sys
+from pathlib import Path
+import threejs_launcher as launcher
+launcher.ROOT = launcher.base.ROOT = launcher.base.MAIN = Path(sys.argv[1])
+launcher.base.game_blocker = lambda: None
+print(os.getpid(), flush=True)
+raise SystemExit(launcher.main_cli(sys.argv[2:]))
+"""
+        args = ["--serve", "42", "--inning", "3", "--half", "top", "--save", "My note", "--open"]
+        result = subprocess.run([sys.executable, "-c", script, self.root, *args], cwd=app.ROOT / "bin",
+                                stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=15)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        pid, restarted = result.stdout.splitlines()
+        self.assertEqual(json.loads(restarted), [int(pid), args])
+
+    def test_gui_restarts_after_the_update_worker_and_application_exit(self):
+        # Exercise the real GTK callbacks without requiring a desktop.
+        callbacks = {}
+        posted = Queue()
+        repo = MagicMock()
+        gui = repo.Adw.Application.return_value
+        gui.connect.side_effect = callbacks.__setitem__
+        gui.get_windows.return_value = []
+        repo.GLib.idle_add.side_effect = posted.put
+        restarted = self.enterContext(patch.object(app, "restart_launcher"))
+
+        def run(argv):
+            callbacks["activate"](gui)
+            posted.get(timeout=5)()
+            gui.quit.assert_called_once()
+            callbacks["shutdown"](gui)
+            restarted.assert_not_called()
+            return 0
+
+        gui.run.side_effect = run
+        gi = MagicMock(repository=repo)
+        with patch.dict(sys.modules, {"gi": gi, "gi.repository": repo}):
+            self.assertEqual(app.main_gui(), 0)
+        restarted.assert_called_once_with([])
+
+    def test_no_update_option_never_restarts(self):
+        with (patch.object(app.signal, "signal"), patch.object(app, "update") as check,
+              patch.object(app, "restart_launcher") as restart,
+              patch.object(app.Session, "new_game", side_effect=app.Cancelled)):
+            self.assertEqual(app.main_cli(["--serve", "--no-update"]), 0)
+        check.assert_not_called()
+        restart.assert_not_called()
 
 
 def make_replay(folder, text='{"seed":"42","park":{},"plays":[{"index":1,"summary":"Single"}]}'):
@@ -982,6 +1050,119 @@ class Determinism(unittest.TestCase):
             self.assertGreater(len(first), 10000)
             self.assertEqual(first, second, args)
             self.assertNotEqual(first, other)
+
+
+class Flags(unittest.TestCase):
+    """The viewer's Flag play button: keep the game once, write a record, file a GitHub issue."""
+
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.tmp = Path(folder.name)
+        patcher = patch.multiple(app, STATE=self.tmp / "state", SAVED=self.tmp / "saves")
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.session = app.Session(open_browser=False)
+        self.addCleanup(self.session.stop)
+        self.session.meta = {"seed": "42", "mode": "inning", "inning": 3, "half": "top", "whole_game": False}
+        self.session.commit = "abc1234567"
+        self.session.replay = make_replay(self.tmp / "session")
+        self.session.viewer = make_viewer(self.tmp / "session", self.session.replay)
+        self.calls = []
+
+    def gh(self, answers):
+        real = subprocess.run
+
+        def run(args, *, input=None, **kwargs):
+            if args[0] != "gh":
+                return real(args, input=input, **kwargs)
+            self.assertTrue(answers, f"unexpected GitHub call {args[:3]}")  # Never reach the real GitHub.
+            self.calls.append((args, input))
+            code, out, err = answers.pop(0)
+            return subprocess.CompletedProcess(args, code, out, err)
+        return patch.object(app.threejs_flags.subprocess, "run", side_effect=run)
+
+    report = {"note": "Shortstop should have thrown to second.\nPlenty of time.", "play": 40,
+              "label": "Inning 3 · Pitch 41/62 · Mendoza", "time": 2.3456, "camera": "game", "speed": ".5"}
+
+    def test_flag_saves_the_game_once_and_files_an_issue_with_how_to_watch_it(self):
+        url = "https://github.com/o/r/issues/7"
+        with self.gh([(0, url + "\n", ""), (0, url + "\n", "")]):
+            first = self.session.flag(dict(self.report))
+            second = self.session.flag(dict(self.report, note="Again"))
+        self.assertEqual(first["issue"], url)
+        self.assertEqual(first["saved"], second["saved"])
+        self.assertEqual(len(app.list_saved()), 1)
+        args, body = self.calls[0]
+        self.assertEqual(args[:3], ["gh", "issue", "create"])
+        self.assertIn("play-report", args)
+        self.assertIn("seed 42, play 41", args[args.index("--title") + 1])
+        for text in ("> Shortstop should have thrown to second.", "> Plenty of time.", "`42`",
+                     "Inning 3, top half", "2.346 s", "Game view, .5× speed", "`abc1234567`",
+                     f'--open-saved "{first["saved"]}"', "--serve 42 --inning 3 --half top",
+                     "#play=41&t=2.346&view=game"):
+            self.assertIn(text, body)
+        record = json.loads(Path(first["record"]).read_text())
+        self.assertEqual((record["issue"], record["seed"], record["play"]), (url, "42", 40))
+        with self.assertRaisesRegex(app.LaunchError, "already saved when you flagged"):
+            self.session.save("later")
+
+    def test_missing_label_is_created_then_the_issue_is_filed(self):
+        with self.gh([(1, "", "could not add label: 'play-report' not found"), (0, "", ""),
+                      (0, "https://github.com/o/r/issues/8\n", "")]):
+            result = self.session.flag(dict(self.report))
+        self.assertEqual(result["issue"], "https://github.com/o/r/issues/8")
+        self.assertEqual(self.calls[1][0][:3], ["gh", "label", "create"])
+
+    def test_offline_report_is_kept_and_sent_later(self):
+        with self.gh([(1, "", "error connecting to api.github.com")]):
+            result = self.session.flag(dict(self.report))
+        self.assertIsNone(result["issue"])
+        self.assertIn("api.github.com", result["problem"])
+        self.assertTrue(Path(result["record"]).is_file())
+        with self.gh([(0, "https://github.com/o/r/issues/9\n", "")]):
+            sent = list(app.threejs_flags.send_waiting(app.SAVED / "Play reports", root=app.ROOT, env={}))
+        self.assertEqual([url for _, url, _ in sent], ["https://github.com/o/r/issues/9"])
+        self.assertEqual(json.loads(Path(result["record"]).read_text())["issue"], "https://github.com/o/r/issues/9")
+        with self.gh([]):
+            self.assertEqual(list(app.threejs_flags.send_waiting(app.SAVED / "Play reports", root=app.ROOT, env={})), [])
+
+    def test_bad_reports_are_refused_in_plain_words(self):
+        for bad, words in [({**self.report, "note": "  "}, "Write a note"), ({**self.report, "play": "x"}, "which play"),
+                           ({**self.report, "time": float("nan")}, "which moment"), ([], "expected form")]:
+            with self.assertRaisesRegex(app.threejs_flags.FlagError, words):
+                self.session.flag(bad)
+        self.assertFalse((app.SAVED / "Play reports").exists())
+
+    def test_league_game_is_not_archived_as_the_exhibition(self):
+        with self.gh([(0, "https://github.com/o/r/issues/10\n", "")]):
+            result = self.session.flag(dict(self.report, league={"day": 12, "teams": "BOS @ NYC"}))
+        self.assertIsNone(result["saved"])
+        self.assertEqual(app.list_saved(), [])
+        self.assertIn("League game, day 12, BOS @ NYC", self.calls[0][1])
+
+    def test_endpoint_checks_origin_and_answers_json(self):
+        folder = self.tmp / "page"
+        folder.mkdir()
+        self.session.serve(folder)
+        port = self.session.server.server_port
+
+        def post(origin, data):
+            request = urllib.request.Request(self.session.url + "flag", data=json.dumps(data).encode(), method="POST",
+                                             headers={"Content-Type": "application/json", "Origin": origin})
+            try:
+                with urllib.request.urlopen(request) as response:
+                    return response.status, json.load(response)
+            except urllib.error.HTTPError as error:
+                error.close()
+                return error.code, None
+
+        with self.gh([(0, "https://github.com/o/r/issues/11\n", "")]):
+            self.assertEqual(post("http://evil.example", self.report)[0], 403)
+            status, result = post(f"http://127.0.0.1:{port}", self.report)
+        self.assertEqual((status, result["issue"]), (200, "https://github.com/o/r/issues/11"))
+        status, _ = post(f"http://127.0.0.1:{port}", {**self.report, "note": ""})
+        self.assertEqual(status, 400)
 
 
 if __name__ == "__main__":

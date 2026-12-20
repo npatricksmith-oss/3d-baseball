@@ -2,7 +2,7 @@
 
 Unreal is paused (owner, 2026-12-18); Three.js is the game's client for now. Three.js work is tracked in THREEJS-TASKS.md.
 
-**Last updated:** 2026-12-18
+**Last updated:** 2026-12-19
 
 [Design](PLAN.md) · [Owner’s checklist](observations.md) · [Metrics](docs/metrics-ledger.md) · [Archived handoffs](docs/archive/TASKS-history-2026-11.md)
 
@@ -12,17 +12,11 @@ Status: `[ ]` not started · `[~]` partly done · `[?]` needs an owner decision
 
 ---
 
-## Resume here (2026-12-12)
+## Resume here (2026-12-19)
 
-**Branding exploration.** [Test the two shortlisted names separately from the cover art](docs/research/branding.md). No title chosen. → THREEJS-TASKS.md
+The [league menu](THREEJS-TASKS.md#managing-a-game-and-the-league) is the next major Three.js milestone. Keep Unreal paused. For the simulation, start with the [owner’s saved plays](#owners-items-first-2026-12-11), then revisit outfielder reads and [plate discipline](docs/calibration/2026-12-01-plate-discipline-remeasure.md).
 
-**State.** Carrier double plays (7855/141, dp-cover P2-2): the fielder now plants and turns after touching second without a phantom 0.80 s transfer. Runs 3.33 [3.42], GB .253 [.253], LD .603 [.602], FB .059 [.062]. See [observations](observations.md) for the other 12-12 fixes.
-
-**Next, in order.** First the owner's items below (next sim items: 7855/113 infield slide/break-up, 83 coach's stop/go, 44 throw to third). Then: refit outfielder read noise / air-ball catch excess if desired, and batting discipline (still swings halfway 4.5 cm nearer the plate than MLB; chases 18% vs 28, K 3 low, BB 3.5 high; [note §40](docs/calibration/2026-12-01-plate-discipline-remeasure.md)).
-- **Delivery:** The lifted knee coils toward second, the elbow no longer flips and the hand moves through release. Seed 7 delivery strip passed. Owner requested merge with independent review still pending (no herdr or hc here). Owner to watch. 67906/31 knee fixed, watch late bend (review P3s). Original client delivery review (Unreal — paused). → THREEJS-TASKS.md
-- Swing motion ([Neon review](docs/reviews/2026-12-12-hitter-styles-review.md) resolved). Owner to watch `bin/swing-viewer.sh 7` and the comparison sheets from `bin/swing-viewer.sh 7 --lineup` (Unreal — paused). Seed 7 play 169 now stays loaded through 300 ms. → THREEJS-TASKS.md
-
-**Open (ledger §5):** DP 11.9% (MLB 9.8%); P 1st+2nd to 3rd 65%, MLB 4%: parked 12-08. c5rcl8 P3-2,5 open.
+See the [December 12 handoff](docs/archive/TASKS-history-2026-12.md) for the double-play measurements, pending motion reviews and branding shortlist.
 
 ---
 
@@ -39,11 +33,19 @@ Status: `[ ]` not started · `[~]` partly done · `[?]` needs an owner decision
 
 ---
 
+## Owner's review (2026-12-19)
+
+The owner watched a whole game in the browser. His five items are at the top of [THREEJS-TASKS.md](THREEJS-TASKS.md#owners-review-2026-12-19-do-these-first). Two need the game itself:
+
+- [ ] **A runner stops dead at a base.** With no slide he goes from 8 m/s to standing in about 0.1 s (a stand-up double, or first to second on a ground out). Have him brake into the bag when nothing is on him, and slide when the play is close, so that his arrival time is the real one. This is the open half of “Model the braking distance and slide during the play” under [Runners](#1-runners-agent-models-6364-decision-model-note). It changes close plays, so it needs both 300-game sets.
+- [ ] **Spin in the browser recording.** `three_replay` writes the ball’s position and velocity only. Add the spin of each stretch of flight (`spin_radps` in the timeline) so the browser can turn the ball.
+
+---
+
 ## Owner's items first (2026-12-11)
 
-- [ ] **Delete two old branches on GitHub** (owner, 2026-12-14; the cloud proxy refuses branch deletes): `claude/project-thread-2mtnkd` (two-out force at second, f67927cb) and `claude/project-thread-tuicd7` (grounder and pull face-lead trial, e2feaa06). Not merged; owner chose to drop them.
-- [ ] **Owner's saved plays** (observations.md). 7855: sim 113 infield; 83 coach's stop/go; 44, 91, 92, 3, 198. Bat drop follow-up: hit-by-pitch reaction, reset cleanup, malformed finish poses (bat-drop review). → THREEJS-TASKS.md
-- See [the owner's reports](observations.md#added-2026-12-17) for the dead-ball steal on a hit batter and the 17 ms tag-to-throw gap. Both need sim fixes.
+- [ ] **Owner's saved plays** (observations.md). 7855 still has 44, 91, 92, 3 and 198 open. See A6 for 113 and §1 for 83. Bat drop follow-up: hit-by-pitch reaction, reset cleanup, malformed finish poses (bat-drop review). → THREEJS-TASKS.md
+- See [the owner's reports](observations.md#added-2026-12-17) for the tag-to-throw timing problem. PR #67 fixed steals on a hit batter.
 - Other throw decisions to check in observations.md include 3647/26 and 68, 47638/0 and 5593/56.
 - Built 2026-12-06, not yet watched: wall catch (25424/106), ball shadow, the stretch, bat to the plate, home run camera. Left: thrower and runners time a force to the bag, not the stretch (0.06 s); nobody on deck; [wall-catch](docs/reviews/2026-12-06-codex-wall-catch-review.md) and [stretch](docs/reviews/2026-12-06-codex-stretch-review.md) review P3s. → THREEJS-TASKS.md
 
@@ -69,9 +71,9 @@ One `sim/crates/bb_game/src/live.rs` job at a time. Each job gets a ledger row a
 - [ ] **The runner's read at third of a charging outfielder's throw home is ~0.2 s slow** ([note §2a](docs/calibration/2026-11-23-two-out-send.md#2a-the-runners-read-of-the-throw-home-review-p2-1)): he times it from the fielder's spot at his look (he lets go 2–3 m nearer) to the plate. If fixed, refit `send_two_out_z`. `runner_timing`'s benchmark is 0.28 s slow. All 7 corner outs at right.
 - [ ] Retouch belief pessimistic: 8/600 games thought lost won diving (note §6).
 - [~] **R2** ([note](docs/calibration/2026-12-06-caught-runners.md) §5): holds too often on balls to 1B/2B/P.
-- [ ] The coach's read and send for a ball behind the runner (Q10 a). Model early departures on caught flies, slides round tags, a turn before the bag, an overrun redirected after an overthrow.
+- [~] The coach signals on discretionary decisions going home and the runner can wave him off (7855/83). Advice at second remains open (Q10 a). Model early departures on caught flies, slides round tags, a turn before the bag, an overrun redirected after an overthrow.
 - [~] **Rundown (Q11)** merged 880683f ([note §5](docs/calibration/2026-12-06-rundown.md#5-open)). Left: trailing runners never advance (MLB 21/43); 2 points of a review.
-- [~] The client brakes a runner into an uncontested stop, carries a scorer through home and finishes close force slides. The sim still stops the runner at the base. Model the braking distance and slide during the play, including tags short of the bag. → THREEJS-TASKS.md
+- [~] The client brakes a runner into an uncontested stop, carries a scorer through home and finishes close force slides. The sim accounts for the clearing step on close forces at second. Braking on uncontested stops and sliding into tags remain open. → THREEJS-TASKS.md
 - [~] First home on a double: wrong mix of doubles, OF pickup 0.45 s early (Q122: OF thread; note §4 on branch gnvdcd).
 - [ ] **Pop-up spin flip** (glove-muffs P3-1): 7 m short.
 - [ ] Owner's saved plays 65, 67, 68, 156 and "round first on a throw to the cutoff" (observations.md): going halfway on a fly, running through first, rounding first. → THREEJS-TASKS.md
@@ -128,7 +130,7 @@ One `sim/crates/bb_game/src/live.rs` job at a time. Each job gets a ledger row a
 
 ### 5. Review findings still open
 
-- [ ] Rewrite Rust sim tests that pick a play by seed, play number or player name so they find plays by what happens in them (AGENTS.md rule 9). `bb_game/tests/third_coach.rs` expects coaching advice on play 83 of seed 7855.
+- [~] Rewrite Rust sim tests that pick a play by seed, play number or player name so they find plays by what happens in them (AGENTS.md rule 9). The coach and close force checks now find events across games.
 - [ ] A structured `foul` flag in `BbPlayInfo` (`bb_ffi`, sim side) to replace the client's match on the summary text "Foul" (`BbBaseMap::IsFoul`, used by the base map and the umpire's foul signal). Sonnet base-map review P2-2. (Unreal — paused)
 - [ ] `-BbBaseMapCheck` fails on main (seed 7, plays 156 and 183). Not looked at. (Unreal — paused)
 - [ ] [Codex live-play review](docs/reviews/2026-11-14-codex-live-play-review.md), P2s: a caromed throw can stay live past dead territory; a dive clipped at the wall catches beyond it; the carry continuation charges a pivot carriers no longer pay; two wall contacts can reuse `SurfaceBounce` streams; "first play" is "first throw with no recorded out"; the tag allowance uses the start's force; a pivot can choose 80% effort; walk-off awards drop the batter's minimum advance. P3s: gates gain a tick from the clock origin; the continuation test no longer shows a changed choice.
@@ -144,33 +146,7 @@ One `sim/crates/bb_game/src/live.rs` job at a time. Each job gets a ledger row a
 
 ### 7. Older open items (from 2026-10-31 to 11-12; spot-checked against the code 2026-11-23)
 
-Check the code again before starting one.
-
-- [ ] Composure (leverage-scaled noise, agent-models §1.5): `sim/crates/bb_agents/src/motor.rs` takes the factor; nothing feeds it game state.
-- [ ] Hit-by-pitch evasion (agent-models §3.7): let the batter move the body capsule away from the pitch.
-- [ ] SpinCapacity has no effect; SpinRecognition is weak; QuickHands is flat between 30 and 50 ([M3 report, adaptation and sensitivity addendum](docs/calibration/2026-10-31-m3-interim.md#addendum-in-game-adaptation-and-sensitivity-later-the-same-night)).
-- [ ] `criterion` benchmarks for the per-pitch budget (not in any `Cargo.toml`; the timing harness is `sim/crates/bb_game/examples/perf.rs`).
-- [ ] Rules corpus: 146 scenarios, toward 150 (rules-spec §12.3). Implement interference (rules-spec §5.7); time retouches on a deflected fly from the first touch (`Touch::Fielder`, sent since 2026-12-06). Missed-base appeals and passing during awards are open (rules-spec §5.5–§5.6).
-- [ ] Live play: deliberate one-hop throws (the double cut is built, 2026-11-22).
-- [ ] **R8:** Check Savant `spin_axis` and `pfx_x` signs on real right- and left-handed four-seamers (data-formats §9.2–§9.3).
-- [ ] **R9:** Source angular perception error, velocity Weber fraction and the near-plate blanking distance from interception and time-to-contact studies (agent-models §3.2–§3.3).
-- [ ] **R10:** Refresh the calibration spec’s league reference values against the latest complete season and record the sources.
-- [ ] **R11:** Audit OBR citations and interpretations, including three-batter minimum at inning boundaries, mound visits, the infielder definition on throw awards and walk-off base credit.
-- [ ] Compare the flight coefficients to the current Trajectory Calculator spreadsheet, including total vs transverse spin in drag (physics-spec §4.2).
-- [ ] Source the wood-bat COR by contact station and impact speed, baseball inertia factor, and turf/dirt bounce and rolling parameters (physics-spec §2, §8.2, §9.1).
-- [ ] Validate the existing A10 undercut spin sweep against published measurements over its offset range (physics-spec §14.2).
-- [ ] Add lighter/longer and heavier/end-loaded stock bats and revisit the typical 34-inch bat mass (physics-spec §6).
-- [ ] Revisit tangential restitution between 34 and 65 m/s if direct measurements become available (physics-spec §8.2.1).
-- [ ] Fit correlated release and swing execution noise if supported by measurements (release elevation with speed and swing timing with plane).
-- [ ] Refit provisional agent estimates and elasticity gates as mechanisms and player ratings land (agent-models §10 and calibration-targets §7.2, §11).
-- [ ] When fielding errors land (A17), audit ordinary-effort thresholds and the reference-fielder model against watched plays (rules-spec §10.1).
-- [ ] Check first-base attempt and passed-infielder geometric thresholds against replay cases when their rulings are available (rules-spec §5.5, §5.7).
-- [ ] Log runner passing with its own event/out kind so the scorer can show the actual ruling (rules-spec §5.5). Complete the schema-backed log producers for timeout detail, liveness and umpire signals, and deciding evidence for batted-ball rulings (rules-spec §15).
-- [ ] Add infield fly and check the declaration time against runners’ hold behavior (rules-spec §13).
-- [ ] Finish catcher receiving/blocking, uncaught third strikes, and caught foul tips (agent-models §4, rules-spec §4.4), plus bunts and balks (rules-spec §8, §13).
-- [ ] Validate the dead-ball cut on a throw into the seats and a ground-rule double (physics-spec §9.5).
-- [ ] Fill in depth anticipation and cut-off throws to hold a trailing runner when those models are specified (agent-models §5.10, §6.4).
-- [ ] Add the real-sample Savant export and schema compatibility fixtures; wire up the machine-readable calibration bands, regression reports and gate runs (data-formats §8, §9.4 and calibration-targets §12).
+[Older simulation work](docs/simulation-backlog.md) lists the remaining rules, player models, research and calibration checks.
 
 ---
 
@@ -186,7 +162,7 @@ Check the code again before starting one.
 
 - [~] **A4. Throw choices from the outs and the runners.** Built with review fixes; more cases are items 2 and 3 above.
 - [~] **A5. Dives.** Rate and motion are in. Left: every dive is head-first straight at the ball. → THREEJS-TASKS.md
-- [~] **A6. Slides.** Feet-first slides, dive-backs and braking steps are visible in the client. The sim still needs to account for a slide into a tag or a force and how the pivot man responds (agent-models §6.2, 7855/113). → THREEJS-TASKS.md
+- [~] **A6. Slides.** Feet-first slides, dive-backs and braking steps are visible in the client. Close forces at second now affect the pivot and throw to first (agent-models §6.2, 7855/113). Slides into tags remain open. → THREEJS-TASKS.md
 - [x] **A7. Windup and stretch** [W2]. The client uses a windup with empty bases and the stretch with runners. Both plant on the rubber. Sim timing now distinguishes the two, including the stop and hold (agent-models §2.6, [2026 OBR extracts](docs/research/obr-2026-steals-pickoffs-extracts.md)). → THREEJS-TASKS.md
 - [x] **A8. Leads and pickoffs.** 2026-12-17. The runner leads after the stop. The pitcher reads the lead and lean, the fielder covers and the runner dives back. → THREEJS-TASKS.md
 - [x] **A9. Stolen bases** [W13]. 2026-12-17. The sim runs steals of second and third, including delayed and double steals, with throw, tag and scoring. → THREEJS-TASKS.md
@@ -199,7 +175,7 @@ Check the code again before starting one.
 ### Priority B and C
 
 - [ ] B1. Leagues, divisions, teams with rosters [W5]. M7. (Two invented clubs exist for the look only.) Use roster height and build for the client figures when ratings arrive (Q18). → THREEJS-TASKS.md
-- [ ] B2. Lineups by pitcher hand (a manager lever, M6). → THREEJS-TASKS.md
+- [~] B2. PR #68 added lineups by pitcher hand. Add lineup editing in Three.js. → THREEJS-TASKS.md
 - [ ] B3. Game settings screen, with team selection [W6]. → THREEJS-TASKS.md
 - [~] B4. Player and team statistics [W11]: box score and batting lines exist; the Unreal league screens show the stats engine's OPS+, ERA+, WAR and splits (2026-12-16, [README](docs/media/league-screens/README.md)). Still missing: a screen in the play flow, not just the read-only league view. → THREEJS-TASKS.md
 - [ ] B5. "Fielder's choice" is used too freely (`classify_bip` in `sim/crates/bb_game/src/game.rs`, after OBR 9.05). Audit a few hundred such plays, fix with the errors work, and make the text say what happened. → THREEJS-TASKS.md

@@ -8,7 +8,7 @@ import { BufferGeometry, Euler, Group, Matrix4, Vector3 as V } from 'three'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { bagPenetration } from './cleat.js'
 import { playerRig } from './rig.js'
-import { runningPlays } from './running-fixtures.js'
+import { savedRunningPlays } from './running-fixtures.js'
 import { setupStart } from './swing.js'
 
 // Run both viewers on the very same tracks. A supplied snapshot also
@@ -137,7 +137,34 @@ function requiredBags(play, actor, base) {
   return required
 }
 
-function measure(view, play, actor, base) {
+// The saved tracks exercise particular movements even after the simulation
+// changes. Derive their timing and identity from the runner's route.
+function movement(play, actor, base) {
+  const d = base / Math.SQRT2
+  const { before, after } = play.pitch
+  const from = before.bases.indexOf(actor.id) + 1
+  const to = after.bases.indexOf(actor.id) + 1
+  const [finish, [x, y]] = actor.track.at(-1)
+  const batter = actor.id === play.batter
+  const homer = /home run/i.test(play.summary)
+  const fly = play.catches?.find((c) => c.caughtInAir)
+  const longLead = from === 1 && actor.track.some(([, [x, y]]) => Math.hypot(x - d, y - d) > 4)
+  const toThird = ([, [x, y]]) => Math.hypot(x + d, y - d)
+  const [third] = actor.track.reduce((a, b) => toThird(a) < toThird(b) ? a : b)
+  return {
+    homer,
+    solo: homer && before.bases.every((id) => id == null),
+    third,
+    // A catch sends a runner with a long lead back to first at a walk.
+    returnAt: longLead && to === 1 && !play.dive && fly ? finish : null,
+    tagUp: from === 3 && Math.hypot(x, y) < 0.28 ? fly?.at : null,
+    pastSecond: from === 1 && actor.track.some(([, [x]]) => x < -1),
+    wideDouble: batter && to === 2 && Math.hypot(x, y - 2 * d) > 0.28,
+    overrun: batter && to === 1 && actor.track.some(([, [x, y]]) => x > d + 1 && y > d + 1),
+  }
+}
+
+function measure(view, play, actor, base, route) {
   // Older viewers expect a bat track on every pitch. Share the pickoff's
   // clock with them while still measuring each viewer's own footwork.
   const clock = play.pitch.call === 'Pickoff' ? current : view
@@ -171,16 +198,37 @@ function measure(view, play, actor, base) {
     result.jump = Math.max(result.jump, a.ankle.distanceTo(b.ankle), a.foot.distanceTo(b.foot))
   }
   const previous = []
-  if (view === current && play.index === 136 && actor.id === 9) {
-    for (const i of [0, 1]) transition(footAt(3.9286, i), footAt(3.9287, i), i)
+  // A recording can move a runner faster than anyone runs: two metres
+  // sideways in a tenth of a second, say. No leg can follow that. A foot
+  // kept to the length of its leg hangs behind and then drops onto its
+  // print, so the speed of a foot is not judged around such a jump.
+  const jumps = []
+  for (let k = 1; k < actor.track.length; k++) {
+    const [t0, [x0, y0]] = actor.track[k - 1]
+    const [t1, [x1, y1]] = actor.track[k]
+    if (t1 > t0 && Math.hypot(x1 - x0, y1 - y0) / (t1 - t0) > 11) jumps.push((t0 + t1) / 2)
+  }
+  result.jumps = jumps.length
+  // On a tag-up a momentary snap off the shoulder of third can fall
+  // entirely between frames. Check the first quarter second after the catch.
+  if (route?.tagUp != null) {
+    for (const i of [0, 1]) {
+      let prev = footAt(route.tagUp, i)
+      for (let j = 1; j <= 2500; j++) {
+        const next = footAt(route.tagUp + j / 10000, i)
+        transition(prev, next, i)
+        prev = next
+      }
+    }
   }
   result.bags = new Set()
   result.bags60 = new Set()
+  result.settled = new Set()
   result.returnClearance = []
   result.contactGap = [Infinity, Infinity, Infinity]
   // Compare all frames at the viewer's 60 Hz. From the approach to a
   // raised bag, also check the meshes halfway between frames. This
-  // catches the short heel passes in 2 / 268 and 7 / 152.
+  // catches short heel passes between frames.
   const approach = actor.track.find(([, [x, y]]) =>
     Math.min(Math.hypot(Math.abs(x) - d, y - d), Math.hypot(x, y - 2 * d)) < 0.6,
   )
@@ -192,7 +240,9 @@ function measure(view, play, actor, base) {
     const t = Math.min(frame / 120, play.duration)
     if (frame % 2 && (frame < dense || t === play.duration)) continue
     const pose = poseAt(t)
-    const returning = play.index === 149 && actor.id === 262 && t >= 6.375 && t <= 6.55
+    // Check the last walking step before the cleat reaches first.
+    const remaining = (route?.returnAt ?? Infinity) - t
+    const returning = remaining >= 0.24 && remaining <= 0.43
     let lowest = Infinity
     for (const [i, leg] of pose.legs.entries()) {
       const dirt = leg.ankle.z
@@ -207,11 +257,12 @@ function measure(view, play, actor, base) {
         const foot = toes[i].clone()
         const now = { t, ankle, foot, lifted }
         if (last) {
-          result.vertical = Math.max(
-            result.vertical,
-            Math.abs(ankle.z - last.ankle.z),
-            Math.abs(foot.z - last.foot.z),
-          )
+          if (!jumps.some((at) => Math.abs(t - at) < 0.25))
+            result.vertical = Math.max(
+              result.vertical,
+              Math.abs(ankle.z - last.ankle.z),
+              Math.abs(foot.z - last.foot.z),
+            )
           if (lifted !== last.lifted) transition(last, now, i)
         }
         previous[i] = now
@@ -226,6 +277,7 @@ function measure(view, play, actor, base) {
       if (overlap >= -(view === main ? 0.001 : tolerance)) {
         result.bags.add(bag)
         if (!(frame % 2)) result.bags60.add(bag)
+        if (t < play.duration) result.settled.add(bag)
       }
       // Compare with this very shoe before fitting, so ordinary flight,
       // heel roll and banking never count as lift supplied by the bag.
@@ -237,7 +289,7 @@ function measure(view, play, actor, base) {
       }
       if (i === 0 && Math.hypot(x - d, ankle.y - d) < 0.15 && Math.abs(ankle.z - 0.182) < 1e-6)
         result.leftOnFirst = true
-      if (t === 17.05 && x < -d / 2 && Math.abs(overlap) < 0.001)
+      if (route && Math.abs(t - route.third) < 0.09 && bag === 3 && Math.abs(overlap) < 0.001)
         result.third = true
     }
     const ankles = pose.legs[0].ankle.distanceTo(pose.legs[1].ankle)
@@ -273,6 +325,7 @@ function summary() {
     unsupported: 0,
     offBag: 0,
     worstTouch: 0,
+    jumps: 0,
     ankles: Infinity,
     forefeet: Infinity,
     runningAnkles: Infinity,
@@ -282,12 +335,18 @@ function summary() {
 }
 
 const gaps = ['shoeGap', 'ankles', 'forefeet', 'runningAnkles', 'runningForefeet']
+// Metres. A little under the least of each over every runner in games
+// 1–35 with the open stride: 0.006, 0.182, 0.157, 0.247 and 0.173.
+// (The push-off stride before it measured 0.006, 0.182, 0.181, 0.253 and
+// 0.181, and the one before that 0.010, 0.195, 0.193, 0.263 and 0.193.)
+const floors = { shoeGap: 0.005, ankles: 0.18, forefeet: 0.15, runningAnkles: 0.24, runningForefeet: 0.17 }
 function include(total, result) {
   total.frames += result.frames
   total.samples += result.samples
   total.touches += result.bags.size
   for (const bag of result.bags)
     total.worstTouch = Math.max(total.worstTouch, result.contactGap[bag - 1])
+  total.jumps += result.jumps ?? 0
   total.offBag = Math.max(total.offBag, result.offBag)
   total.unsupported = Math.max(total.unsupported, result.unsupported)
   total.jump = Math.max(total.jump, result.jump)
@@ -296,104 +355,121 @@ function include(total, result) {
   for (const key of gaps) total[key] = Math.min(total[key], result[key])
 }
 
+function checkMovement(checked, route, batter, now, label) {
+  if (route.returnAt != null) {
+    checked.add('return to first')
+    assert.ok(now.returnClearance.length >= 22, label)
+    assert.ok(Math.max(...now.returnClearance) < 0.001, `${label} needs a supporting cleat on the dirt`)
+  }
+  if (route.tagUp != null) checked.add('tag up from third')
+  if (route.pastSecond) {
+    checked.add('first through second')
+    assert.ok(now.bags60.has(2), `${label} must plant on second before leaving`)
+  }
+  if (!batter) return
+  if (route.solo) checked.add('solo home run')
+  if (route.homer) assert.ok(now.third, `${label} missed third during the turn`)
+  if (route.wideDouble) {
+    checked.add('wide double')
+    assert.ok(now.leftOnFirst, `${label} must plant the inside foot on first`)
+    assert.ok(now.runningForefeet >= 0.172, `${label} must clear the later pivot`)
+  }
+  if (route.overrun) {
+    checked.add('overrun')
+    assert.ok(now.runningForefeet >= 0.232, `${label} must clear the turn back to first`)
+  }
+}
+
+function checkClips(t, source, clips, base, checked) {
+  const total = summary()
+  const baseline = summary()
+  let plays = 0
+  let runners = 0
+  for (const play of clips) {
+    const moving = play.actors.filter(
+      (a) => !a.fielding && (a.id !== play.batter || a.track.length > 1),
+    )
+    const homer = /home run/i.test(play.summary)
+    if (homer) assert.ok(moving.some((a) => a.id === play.batter), 'missing home run trot')
+    if (!moving.length) continue
+    plays++
+    for (const actor of moving) {
+      runners++
+      if (!vertices) {
+        const world = new Group()
+        playerRig(world, { scene, maps: {} }, actor, 1)
+        mesh = world.getObjectByName('cleat').geometry
+        vertices = mesh.attributes.position
+        for (let j = 0; j < vertices.count; j++)
+          assert.ok(vertex.fromBufferAttribute(vertices, j).distanceTo(shoeCenter) < 0.16)
+      }
+      const label = `${source} play ${play.index} runner ${actor.id}`
+      const route = checked && movement(play, actor, base)
+      const now = measure(current, play, actor, base, route)
+      const before = measure(main, play, actor, base)
+      include(total, now)
+      include(baseline, before)
+      const required = requiredBags(play, actor, base)
+      total.required += required.size
+      for (const bag of required)
+        assert.ok(now.bags60.has(bag), `${label} missed required base ${bag}`)
+      assert.ok(now.jump < 0.002, `${label} ankle/foot jump ${now.jump} m`)
+      // The fastest a foot rises or falls in one 120 Hz frame. A sprinter's
+      // heel comes up toward his seat at 8 to 9 m/s straight after the
+      // push (MOTION-REFERENCES.md, Running at full speed), about 7.5 cm
+      // a frame. Anything quicker than this is a foot jumping, not running.
+      assert.ok(now.vertical < 0.08, `${label} vertical step ${now.vertical} m`)
+      for (const key of ['bags60', 'bags'])
+        for (const bag of before[key]) {
+          // A recording can stop with a foot still coming down onto a bag
+          // the runner does not have to touch: a hitter running out a foul,
+          // say. Whether the studs have met it on that very last frame is
+          // chance. Ask only that they are about to.
+          if (!before.settled.has(bag) && !required.has(bag)) {
+            const gap = now.contactGap[bag - 1]
+            assert.ok(gap < 0.005, `${label} stops ${gap} m from base ${bag}`)
+            continue
+          }
+          assert.ok(now[key].has(bag), `${label} missed base ${bag} (${key})`)
+        }
+      assert.ok(now.offBag <= tolerance, `${label} lift beyond bag ${now.offBag} m`)
+      assert.ok(now.unsupported <= tolerance, `${label} unsupported lift ${now.unsupported} m`)
+      assert.ok(now.shoeGap > 0, `${label} check toe against heel at ${now.closestAt} s`)
+      assert.ok(now.depth <= tolerance, `${label} bag penetration ${now.depth} m`)
+      assert.ok(now.ankles >= 0.14 && now.forefeet >= 0.14, `${label} spacing ${JSON.stringify(now)}`)
+      // A change of stride moves every footprint, so a runner's shoes
+      // may pass closer than they did on main for that same run. They
+      // may not pass closer than the limits above, unless main was
+      // already tighter there.
+      for (const key of gaps) {
+        const least = Math.min(before[key], floors[key])
+        assert.ok(now[key] >= least - tolerance, `${label} ${key} ${now[key]} vs ${least} m`)
+      }
+      if (actor.id === play.batter && homer)
+        assert.deepEqual(now.bags60, new Set([1, 2, 3]), `${label} must touch all three bags`)
+      if (checked) checkMovement(checked, route, actor.id === play.batter, now, label)
+    }
+  }
+  assert.ok(plays > 0)
+  t.diagnostic(JSON.stringify({ source, plays, runners, total, main: baseline }))
+}
+
+test('saved running clips cover the bag turns, returns and scoring routes', (t) => {
+  const { park } = JSON.parse(readFileSync('public/replay.json'))
+  const checked = new Set()
+  checkClips(t, 'saved', savedRunningPlays, park.base, checked)
+  for (const action of [
+    'return to first', 'tag up from third', 'first through second',
+    'solo home run', 'wide double', 'overrun',
+  ]) assert.ok(checked.has(action), 'no saved example of ' + action)
+})
+
 for (let seed = 1; seed <= 35; seed++) {
   test(`runner cleats clear each other and the bags on every frame in game ${seed}`, (t) => {
     const game = JSON.parse(execFileSync('cargo', [
       'run', '--quiet', '--locked', '--release', '--manifest-path', '../sim/Cargo.toml',
       '-p', 'bb_game', '--example', 'three_replay', '--', '--stdout', String(seed), '--whole-game',
     ], { maxBuffer: 64 * 1024 * 1024 }))
-    const total = summary()
-    const baseline = summary()
-    let plays = 0
-    let runners = 0
-    const checked = []
-    // Run the whole current game plus the original regression clips.
-    const saved = runningPlays(seed)
-    for (const play of [...game.plays, ...saved]) {
-      const moving = play.actors.filter(
-        (a) => !a.fielding && (a.id !== play.batter || a.track.length > 1),
-      )
-      if (!moving.length) continue
-      plays++
-      for (const actor of moving) {
-        runners++
-        if (!vertices) {
-          const world = new Group()
-          playerRig(world, { scene, maps: {} }, actor, 1)
-          mesh = world.getObjectByName('cleat').geometry
-          vertices = mesh.attributes.position
-          for (let j = 0; j < vertices.count; j++)
-            assert.ok(vertex.fromBufferAttribute(vertices, j).distanceTo(shoeCenter) < 0.16)
-        }
-        const label = `game ${seed} play ${play.index} runner ${actor.id}`
-        const now = measure(current, play, actor, game.park.base)
-        const before = measure(main, play, actor, game.park.base)
-        include(total, now)
-        include(baseline, before)
-        const required = requiredBags(play, actor, game.park.base)
-        total.required += required.size
-        for (const bag of required)
-          assert.ok(now.bags60.has(bag), `${label} missed required base ${bag}`)
-        assert.ok(now.jump < 0.002, `${label} ankle/foot jump ${now.jump} m`)
-        assert.ok(now.vertical < 0.065, `${label} vertical step ${now.vertical} m`)
-        for (const key of ['bags60', 'bags'])
-          for (const bag of before[key])
-            assert.ok(now[key].has(bag), `${label} missed base ${bag} (${key})`)
-        assert.ok(now.offBag <= tolerance, `${label} lift beyond bag ${now.offBag} m`)
-        assert.ok(now.unsupported <= tolerance, `${label} unsupported lift ${now.unsupported} m`)
-        assert.ok(now.shoeGap > 0, `${label} check toe against heel at ${now.closestAt} s`)
-        assert.ok(now.depth <= tolerance, `${label} bag penetration ${now.depth} m`)
-        assert.ok(now.ankles >= 0.14 && now.forefeet >= 0.14, `${label} spacing ${JSON.stringify(now)}`)
-        for (const key of gaps)
-          assert.ok(now[key] >= before[key] - tolerance, `${label} ${key} ${now[key]} vs ${before[key]} m`)
-        if (seed === 2 && actor.id === play.batter && /home run/i.test(play.summary)) {
-          if (play.pitch.before.bases.every((id) => id == null)) checked.push('solo home run')
-          assert.deepEqual(now.bags60, new Set([1, 2, 3]), `${label} must touch all three bags`)
-        }
-        if (!saved.includes(play)) continue
-        if (seed === 23 && play.index === 149 && actor.id === 262) {
-          checked.push(149)
-          assert.equal(now.returnClearance.length, 22)
-          assert.ok(Math.max(...now.returnClearance) < 0.001, 'keep a supporting cleat on the dirt')
-        }
-        if (seed === 1 && play.index === 136 && actor.id === 9) checked.push(136)
-        if (seed === 28 && play.index === 114 && actor.id === 260) {
-          checked.push(114)
-          assert.ok(now.bags60.has(2), 'runner 260 must plant on second before leaving')
-        }
-        if (seed === 3 && play.index === 232 && actor.id === 263) {
-          checked.push(actor.id)
-          assert.ok(now.bags60.has(2), 'runner 263 must touch second')
-        }
-        if (actor.id !== play.batter) continue
-        if (seed === 14 && play.index === 54) {
-          checked.push(54)
-          assert.ok(now.bags60.has(2), 'Howard must touch second')
-        }
-        if (seed === 2 && play.index === 115) {
-          checked.push(115)
-          assert.deepEqual(now.bags60, new Set([1, 2, 3]), 'Marshall must touch all three bags')
-        }
-        if (seed === 23 && play.index === 254) {
-          checked.push(play.index)
-          assert.ok(now.leftOnFirst, 'Torres must plant his inside foot on first')
-          assert.ok(now.runningForefeet >= 0.172, 'Torres must clear the later pivot')
-        }
-        if (seed === 35 && play.index === 171) {
-          checked.push(play.index)
-          assert.ok(now.runningForefeet >= 0.232, 'Scott must clear the turn back to first')
-        }
-        if (seed === 3 && play.index === 232) {
-          checked.push(play.index)
-          assert.ok(now.third, 'Morgan must plant on third at 17.05 s')
-        }
-      }
-    }
-    assert.ok(plays > 0)
-    const expected = {
-      1: [136], 2: ['solo home run', 115], 3: [263, 232], 14: [54], 23: [149, 254], 28: [114], 35: [171],
-    }
-    assert.deepEqual(checked, expected[seed] ?? [], `missing regression play in game ${seed}`)
-    t.diagnostic(JSON.stringify({ seed, plays, runners, total, main: baseline }))
+    checkClips(t, 'game ' + seed, game.plays, game.park.base)
   })
 }

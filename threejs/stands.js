@@ -87,18 +87,7 @@ export function stands(world, park) {
   }
   // Only the field-facing surfaces render. The distant inspection
   // cameras can therefore see through the backs of the stands.
-  const left = park.fence[0],
-    right = park.fence.at(-1)
-  const outline = [
-    [10.24, -13.86],
-    [-10.24, -13.86],
-    [-26, 1.9],
-    [left[0] - 15, left[1] - 10],
-    ...park.fence.map(([x, y]) => [x * 1.055, y * 1.055]),
-    [right[0] + 15, right[1] - 10],
-    [26, 1.9],
-    [10.24, -13.86],
-  ]
+  const outline = standOutline(park)
   // Subdivide long baselines so the rows run level through the corners.
   const rim = []
   for (let i = 1; i < outline.length; i++) {
@@ -134,4 +123,28 @@ export function stands(world, park) {
   geometry.setAttribute('uv', new T.Float32BufferAttribute(uv, 2))
   geometry.setIndex(indices)
   world.add(new T.Mesh(geometry, new T.MeshBasicMaterial({ map: terraceMap(), alphaTest: 0.48 })))
+}
+
+// The old fixed bowl cut across the playable foul ground in larger parks.
+// Move each corner away from the rubber, keeping the wrap at both poles.
+export function standOutline(park) {
+  if (park.foulWalls) {
+    const outline = [...park.fence, ...park.foulWalls.map((panel) => panel.to)]
+    return outline.map(([x, y]) => {
+      const offset = new T.Vector2(x, y - park.rubber).setLength(6)
+      return [x + offset.x, y + offset.y]
+    })
+  }
+  const left = park.fence[0],
+    right = park.fence.at(-1)
+  return [
+    [10.24, -13.86],
+    [-10.24, -13.86],
+    [-26, 1.9],
+    [left[0] - 15, left[1] - 10],
+    ...park.fence.map(([x, y]) => [x * 1.055, y * 1.055]),
+    [right[0] + 15, right[1] - 10],
+    [26, 1.9],
+    [10.24, -13.86],
+  ]
 }

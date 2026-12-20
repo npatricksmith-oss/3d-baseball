@@ -1,33 +1,37 @@
-//! Exercise the recorded pitch and the headless path without prescribing a result.
+//! Check every decision in the sample, including repeat looks at the same runner.
 use bb_game::{game::Game, live::runner_trace, timeline};
 use bb_schema::tl;
 
 #[test]
-fn every_third_base_sign_round_trips_without_affecting_play() {
-    let mut checked = 0;
+fn third_coach_round_trip_and_recording_parity() {
+    let mut signs = [0; 2];
+    let mut overrides = 0;
     for seed in 0..3 {
         let mut game = Game::new(seed, true);
         let mut plain = Game::new(seed, false);
-        while let Some((step, trace)) = runner_trace::capture(|| {
-            game.step_pitch()
-                .map(|step| (step, runner_trace::take_decisions()))
-        })
-        .0
-        {
-            let other = plain.step_pitch().unwrap();
+        loop {
+            let ((step, trace), _) =
+                runner_trace::capture(|| (game.step_pitch(), runner_trace::take_decisions()));
+            let other = plain.step_pitch();
+            let Some(step) = step else {
+                assert!(other.is_none());
+                break;
+            };
+            let other = other.unwrap();
             assert_eq!(step.facts, other.facts);
-            let signs: Vec<_> = trace.iter().filter(|d| d.advice.is_some()).collect();
-            if signs.is_empty() {
-                assert!(step.viz.home_decisions.is_empty());
+            let decisions: Vec<_> = trace.iter().filter(|d| d.advice.is_some()).collect();
+            assert_eq!(decisions.len(), step.viz.home_decisions.len());
+            if decisions.is_empty() {
                 continue;
             }
-            checked += signs.len();
             let bytes = timeline::encode(&step, &game.st, &game.rosters);
             let tl = flatbuffers::root::<tl::PlayTimeline>(&bytes).unwrap();
             let rows = tl.beliefs().unwrap().runners().unwrap();
-            assert_eq!(rows.len(), signs.len());
-            for (row, d) in rows.iter().zip(signs) {
+            assert_eq!(rows.len(), decisions.len());
+            for (row, d) in rows.iter().zip(decisions) {
                 let a = d.advice.unwrap();
+                signs[usize::from(a.go)] += 1;
+                overrides += usize::from(a.go != d.go);
                 assert_eq!(d.next, 4);
                 assert!(!d.between);
                 assert_eq!(a.available_at, d.t);
@@ -38,7 +42,10 @@ fn every_third_base_sign_round_trips_without_affecting_play() {
                 assert_eq!(row.margin_s(), (d.t_ball - d.t_self + d.noise) as f32);
             }
         }
-        assert!(plain.step_pitch().is_none());
     }
-    assert!(checked > 0, "no third-base coaching decisions");
+    assert!(
+        signs.iter().all(|&n| n > 0),
+        "missing stop or go: {signs:?}"
+    );
+    assert!(overrides > 0, "no runner waved off the coach");
 }

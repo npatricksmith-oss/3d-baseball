@@ -165,6 +165,8 @@ struct Stint {
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct GameWeather {
+    /// Missing on reference and pre-catalogue games, including those at altitude.
+    pub park_index: Option<u16>,
     pub wind_mph: u8,
     pub toward_deg: u16,
     pub temp_f: i16,
@@ -179,6 +181,10 @@ impl GameWeather {
     pub fn read(header: ev::LogHeader<'_>) -> Option<Self> {
         let p = header.config()?.park()?;
         Some(Self {
+            park_index: p
+                .name()
+                .filter(|name| !name.is_empty())
+                .map(|_| p.park_id()),
             wind_mph: p.wind_mph(),
             toward_deg: p.wind_toward_deg(),
             temp_f: p.temperature_f(),

@@ -2,6 +2,8 @@
 
 **Current client (owner, 2026-12-18).** Unreal (`client/`) is paused. Three.js, sim and league jobs must leave `client/` untouched and change `sim/crates/bb_ffi` only as needed to compile. Three.js tasks live in [THREEJS-TASKS.md](THREEJS-TASKS.md).
 
+**Play reports.** Moments Nathan flags in the Three.js viewer are GitHub issues labelled `play-report` (`gh issue list --label play-report`). Each gives his note, the seed, play, moment and how to reopen it. See [the launcher guide](docs/threejs-launcher.md#flagging-a-play-for-the-agents).
+
 ## Branching & Git Workflow
 
 This repository is worked on concurrently across multiple cloud agent environments (Claude, Codex, and Antigravity). To keep `main` clean and avoid diverging branches across environments:
@@ -17,19 +19,27 @@ This repository is worked on concurrently across multiple cloud agent environmen
    - Codex: `codex/<short-topic>`
    - Antigravity: `agy/<short-topic>`
 4. **Land changes via Pull Request only.** Push your feature branch and open a PR targeting `main` rather than merging locally into `main`.
-5. **Minimize merge conflicts on shared files.** Keep branches scoped and short-lived, and avoid unrelated edits to shared root trackers (`TASKS.md`, `PLAN.md`, `observations.md`) inside feature branches unless directly part of the task.
-6. **Link issue work to its issue with a draft PR.** When your task comes from a GitHub issue:
+5. **Check active work and minimize merge conflicts on shared files.** Before starting edits, check open and draft PRs (`gh pr list --state open --json number,title,headRefName,isDraft,labels`) and issue `#21` (the shared WIP board) so Claude, Codex, and Antigravity know what else is running. If another active PR or note touches the same area, warn Nathan before editing. Keep branches scoped and short-lived, and avoid unrelated edits to shared root trackers (`TASKS.md`, `PLAN.md`, `observations.md`) inside feature branches unless directly part of the task.
+6. **Announce work early with a draft PR (and link issues).** For any task, after your first push open a **draft** PR targeting `main` listing the folders or files you expect to touch, with labels `in-progress` and your agent (`claude`, `codex`, or `antigravity`). Remove `in-progress` when you mark the PR ready for review. Optionally post short start and finish comments on issue `#21` (prefer comments over editing its table when multiple jobs run at once). When your task comes from a GitHub issue:
    - Name the branch after it: `<agent>/issue-<N>-<short-topic>` (for example `codex/issue-12-bullpen-fatigue`).
    - Put `#<N>` in your commit messages.
-   - After your first push, open a **draft** PR targeting `main` whose description includes `Fixes #<N>`, so the work shows up on the issue while it is in progress. Keep pushing to the same branch, then mark the PR ready for review when you're done.
+   - Include `Fixes #<N>` in the draft PR description so the work shows up on the issue while it is in progress.
    - If your environment can't open a PR, say so in your final report and give the branch name, so someone can open it for you.
 7. **Who merges.** Don't merge a PR unless Nathan, or Rocky (his assistant), tells you to merge that PR (Nathan, 2026-12-14). Threads in his claude.ai "3D Baseball" project keep their standing OK to merge their own PRs (2026-12-13).
 8. **Document every change (Nathan, 2026-12-14).**
    - **Commits:** a short title saying what changed. The final commit of a change (or the PR) also says why and how you checked it (tests run, saved plays, numbers). A one-line edit to a doc can skip the body.
    - **Pull requests:** the PR body uses the four headings of `.github/pull_request_template.md` (what changed, why, how it was tested, docs updated) plus its change-log line. GitHub fills the template in only in the web page, so with `gh pr create` copy the headings into `--body` yourself. Write it for Nathan, who is not a programmer: plain words first, details after. For a draft PR (rule 6), fill in what you can when you open it and complete it before marking the PR ready.
    - **Docs:** if the change alters how the game behaves or how the project works, update the doc that describes it (`docs/`, a README, `TASKS.md`, `observations.md`) in the same PR, keeping edits to the shared trackers to what your change needs (rule 5). If no doc needs a change, say so in the PR.
-   - **Change log:** don't edit `CHANGELOG.md` in your branch. Whoever merges the PR adds its line (date in US Eastern time, PR number, the PR's change-log line) right after merging.
+   - **Change log:** write one plain-English sentence under `## Change-log line` before merge. Leave `CHANGELOG.md` out of your branch. The required **Changelog line** check enforces the entry. GitHub collects merged entries in one rolling PR. Don't open follow-up PRs for individual entries. PRs changing only `CHANGELOG.md` are exempt from writing a sentence. See [changelog automation](docs/changelog.md).
 
 ## Tests
 
 9. **Tests never depend on a particular play or outcome (Nathan, 2026-12-18).** Code changes are allowed to change how games play out. A test must not pick a play by its seed and play number, a player's name or a fixed index, and must not expect a game to keep a particular result. Find the plays to check by what happens in them (for example every long stretch at first, every solo home run), check all of them, and fail if none are found. This applies to fixes for a play Nathan reported too: test the behaviour, not that play. Same version plus same seed must still give the same game, and saves must still load.
+
+10. **Rust checklist.** For changes to `sim/`, its reference data or Rust checks, follow [Rust testing](docs/rust-testing.md). Record results for the final revision in the PR. A completed GitHub Actions run on that revision counts.
+    - [ ] From `sim/`, run `cargo test --workspace --locked --no-fail-fast`. Preserve same-seed repeatability, recording parity and save compatibility.
+    - [ ] Run the separate example tests from `sim/` with `cargo test --locked --no-fail-fast -p bb_game --example three_replay --example throw_choice_probe`.
+    - [ ] From `sim/`, run the league save and replay tests with `cargo test --locked --no-fail-fast -p bb_league --example three_league`.
+    - [ ] From the repo root, run `python3 bin/check-rust-quality.py origin/main` to check rustfmt and Clippy against the base. Fix increases without reformatting unrelated code.
+    - [ ] For changes that can affect gameplay, compare both 300-game sets before and after, following the [metrics ledger](docs/metrics-ledger.md). Record matching game digests if they justify skipping the runs.
+    - [ ] Report passes, failures, ignored tests and anything skipped, with reasons. Include the relevant longer checks when changing what they exercise.
