@@ -1,0 +1,35 @@
+3D Baseball #84 | Seeds 850-899
+
+Simulator commit  b29d86fb443caf557446f954260d130cca22f87d
+Compiler          rustc 1.99.1 (58cf8f9c3 2026-10-13)
+Rust target       x86_64-unknown-linux-gnu
+Build settings    CARGO_BUILD_JOBS=3 CARGO_INCREMENTAL=0
+Cargo used the default features and no custom RUSTFLAGS.
+The detached simulator checkout was clean before and after the run.
+
+Command from sim/
+cargo +1.99.1 run --release --locked -p bb_game --example park_factors -- 50 --csv 850
+
+File              park84-850.csv
+CSV SHA-256       51e6d113d07cda96f6eaa538209936b8db4c763bdec3b2bbf988e1583d9df302
+Data rows         1550 plus the original header
+Warnings          0 game rows
+No warnings or errors appeared on stderr.
+The simulator exited with status 0. It asserts game completion before
+writing each row. The CSV preserves stdout in its original order.
+Every seed from 850 through 899 has exactly one row per park 0-29 and
+255. All 1,550 seed and park pairs are unique. All digests have 64 hex
+characters.
+
+Executable verification
+Built SHA-256     f5f034a3cccf0bbb2d815c40da1a829efef14e19aff43b0db4f80d293d32184c
+Reference SHA-256 b25d1204aaf4c972924e49f5dc3ab1bf217be514f566c679e571145c94aaa92a
+The hashes differ. The release binary contains absolute build paths.
+Both live processes had the same executable SHA-256 shown above.
+
+Separate control check
+Ran the live executable directly with 2 --csv 800 during the batch.
+The check exited with status 0. Both seed 800 digests matched the
+supplied values. All 62 control rows are excluded from the batch CSV.
+Park 27   PASS  d4ef71b6d584b36ce717f41cd6f18c4c73c4fb98d1af4255f21e765baf6859bb
+Park 255  PASS  6c90f9809ffd561a0393838ac06fdb7ed8a336bb1ecb970d3b3a49aacaa869bc
