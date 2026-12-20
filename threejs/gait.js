@@ -230,6 +230,9 @@ const KICK = 0.1
 // How evenly the swinging foot travels from behind the hips to ahead of
 // them at speed: 0 eases in and out, 1 moves at a constant rate.
 const SWEEP = 0.4
+// Offset the runner's foot path outwards by this fraction of the
+// shoulders' inward bank. Use the same line for landing and recovery.
+const RUNNER_BANK = 0.72
 
 export function gait(
   actor,
@@ -269,6 +272,10 @@ export function gait(
   const shuffle = sideways(t, speed)
   const pace = ease(speed, 0, 2.2)
   const sprint = clamp(speed / 8, 0, 1)
+  // A runner turning back sharply plants wide to change direction. Keep
+  // that spacing until he has settled into a run along the new line.
+  const runningStride = (speed, drive) =>
+    actor.fielding ? 0 : ease(speed, 3.4, 4.8) * (1 - ease(Math.abs(drive), 0.25, 0.85))
   const drive = clamp((velocity(t + 0.21) - velocity(t - 0.21)) / 3, -1, 1)
   const direction = (at) => {
     if (cover) return cover.facing(at)
@@ -402,7 +409,8 @@ export function gait(
       -0.24,
       0.24,
     )
-    const curveShift = -0.12 * bankAt * clearOfBag * (1 - pivot) * (1 - lead)
+    const running = runningStride(settling, accelAt)
+    const curveShift = -lerp(0.12, RUNNER_BANK, running) * bankAt * clearOfBag * (1 - pivot) * (1 - lead)
     // A foot pushes the body the way the ground pushes back. To gain
     // speed the push has to come from behind the hips, so the foot lands
     // under them and leaves far behind. To lose speed it lands ahead and
@@ -427,7 +435,8 @@ export function gait(
       Math.max(ease(gain, 0.6, 1.8) * ease(speed, 1.2, 3), ease(speed, 3.4, 6.6))
     const low = ease(gain, 1.2, 4.5) * (1 - ease(settling, 3, 5.5))
     const reachBehind = stature * lerp(lerp(0.28, 0.38, low), lerp(REACH_BEHIND, REACH_LOW, low), heelUp)
-    const reachAhead = stature * lerp(0.27, 0.33, ease(-gain, 1.5, 5))
+    // A shorter reach in front puts more of the push behind the hip.
+    const reachAhead = stature * lerp(0.27 - 0.07 * running * openGround, 0.33, ease(-gain, 1.5, 5))
     const landing0 = contactBias * travel
     // Move the print only as far as the leg can follow it: back while
     // there is reach left behind the hips at toe-off, forward while
@@ -641,8 +650,7 @@ export function gait(
       return { ...from, heel }
     }
 
-    // Fold the heel tightly under the hip early, drive the knee high in
-    // front-side mechanics, then actively sweep the cleat down and back
+    // Fold the heel behind the hip, then sweep the cleat down and back
     // to strike under the body. During flight measure reach from the
     // moving hip, not the chord between prints.
     const lift = Math.sin(Math.PI * u)
@@ -683,12 +691,21 @@ export function gait(
         (1 - ease(speed, 3.5, 7)) *
         (1 - ease(t, first + 0.8, first + 1.4))
       : 0
+    // Keep the recovering foot behind the hip longer and bring it through
+    // low. Fade out before landing so the planned studs still meet the ground.
+    // A fixed print on a bag cannot move out with the curve. Give the
+    // passing shoe its full clearance around that planted foot.
+    const support = base ? spacedPrint(i + 1, -side) : null
+    const running = runningStride(speed, drive) * (1 - shuffle) * (1 - braking) * (1 - (support?.clearance ?? 0))
+    const outside = RUNNER_BANK * bank * running
+    // Keep more knee lift at full speed than on a home run trot.
+    const through = running * lift ** 2
     const flight = point(
       root,
       heading,
-      side * 0.103,
-      swingReach * sweep + 0.11 * frontDrive,
-      0.092 +
+      side * 0.103 - outside,
+      swingReach * sweep + 0.11 * frontDrive - (0.15 - 0.10 * open) * through,
+      0.092 - (0.12 - 0.10 * open) * through +
         (0.131 + 0.264 * sprint) * recovery * (1 - 0.6 * starting) +
         0.116 * lift * (1 - 0.45 * starting) +
         0.09 * frontDrive * (1 - open) +
@@ -775,7 +792,9 @@ export function gait(
       // through the support leg. Swing outside the hip while passing,
       // and ease to zero correction at both ends of the step.
       const wide = across(heading)
-      const lateral = side * ankle.clone().sub(root).dot(wide)
+      // Measure clearance from the banked stride line, or the inside
+      // foot gets pushed back under the hip on every passing step.
+      const lateral = side * (ankle.clone().sub(root).dot(wide) + outside)
       const toeIn = Math.max(0, -side * forward(toe).dot(wide))
       // Pass wider alongside a raised print, without diverting a toe
       // that's still reaching for the bag as the play ends.
@@ -787,7 +806,6 @@ export function gait(
       const edge = to.edge * (1 - ease(Math.abs(to.toe - from.toe), 1.25, Math.PI / 2))
       const passing = ease(lift, 0, 0.56) * ease(step, 0, 0.35) * (1 - edge * ease(u, 0.55, 0.86))
       ankle.addScaledVector(wide, side * room * passing)
-      const support = spacedPrint(i + 1, -side)
       // When the shuffle turns into a run the trailing heel can cross
       // the planted toe. Bow the swing away without moving either print.
       if (from.lead || to.lead) {
