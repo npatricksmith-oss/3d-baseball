@@ -182,6 +182,19 @@ load and the hips counter the shoulders. Cadence, arm drive and lean
 respond to speed and acceleration. A runner shuffling off the bag staggers
 his feet to keep the cleats apart. Reverse seeks use the same footprints.
 
+A runner at full speed carries his chest about 20° ahead of his hips. He
+leans more while he is gaining speed, up to about 40° out of the box, and
+leans back as he brakes into a base. His legs open from front to back. The
+foot that has pushed trails behind the hips as its heel comes up. The knee
+then drives forward, not up, and the foot reaches out ahead before it
+comes back to land. Watch the batter on 9 from 3 s in **Broadcast** at ¼×.
+
+A leg is never drawn longer than it is. Where a recorded shuffle or a
+late push would need a longer leg, as on a wide lead off first, the foot
+leaves the ground sooner. A walking leg may land up to 5% long. A pitcher's
+delivery and a first baseman's stretch are separate motions and are not
+held to this yet.
+
 The feet push the player along. At speed a foot stays down while the hips
 travel about a metre over it, and it leaves behind the runner with the
 heel up and the leg nearly straight. A player gaining speed lands each
@@ -347,7 +360,10 @@ actor paths, bat, ball and collision. This client has no Unreal dependencies.
   reel. `running.test.js` follows the studs of every shoe of every runner
   and fielder at 120 Hz and fails if one travels 10 cm along the ground
   while touching it. A diving fielder is skipped until he is back on his
-  feet. `defense.test.js` finds every throw made from a set position and
+  feet. It also measures the thigh and shin of every runner and running
+  batter and fails if a leg is drawn more than 2% long in a lead or 6%
+  long anywhere else, and it checks the lean and the front-to-back split
+  of the legs of every batter who reaches a sprint. `defense.test.js` finds every throw made from a set position and
   checks that the hips travel toward the target and rise onto the front
   leg. In `runner-clearance.test.js`, a 60 Hz sweep checks every moving
   batter and runner from setup through the last frame in full games 1–35.
@@ -429,13 +445,17 @@ the report are in metres, with one micrometre allowed for rounding.
   stay at least 14 cm apart. A change of stride moves every footprint, so
   a runner's shoes may pass closer than on main for that same run, but no
   closer than the limits in `floors` in the test: a 5 mm gap between the
-  shoes, 18 cm between ankles and between forefeet, and 25 cm between
-  ankles during open running. Where main was already tighter for that
-  runner, main's own figure is the limit.
+  shoes, 18 cm between ankles, 15 cm between forefeet, and 24 cm between
+  ankles and 17 cm between forefeet during open running. Where main was
+  already tighter for that runner, main's own figure is the limit.
 - Keep every cleat triangle above or on the rounded bag. Check the vertices,
   edge tangencies along the shoulders and face tangencies at the corners.
 - From the first bag approach, limit vertical ankle and forefoot travel to
-  6.5 cm per 120 Hz sample. Narrow each transition into or out of bag
+  6.5 cm per 120 Hz sample. This is not judged within a quarter second of
+  a recorded jump, where the track moves a runner faster than 11 m/s. No
+  leg can follow that, and a foot kept to the length of its leg drops onto
+  its print when the hips arrive. The report counts these as `jumps`.
+  Games 1–35 hold three; the one in game 24 is on a triple. Narrow each transition into or out of bag
   support to at most 0.1 ms and require less than 2 mm of movement in
   three dimensions. Also check runner 9 from 3.9286 to 3.9287 s on 1 / 136
   and sample runner 260's left ankle every 0.1 ms from 6.27 to 6.35 s

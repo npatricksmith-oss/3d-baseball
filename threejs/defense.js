@@ -1,5 +1,5 @@
 import { catchGrip, shoulderCap } from './arms.js'
-import { legTarget, soleHeight } from './legs.js'
+import { legTarget, soleHeight, withinReach } from './legs.js'
 import { Vector3 as V } from 'three'
 import { ballAt, poseAt } from './tracks.js'
 import {
@@ -698,6 +698,20 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
       toe = turn(toe, print.toe, weight)
     }
     ankle.z = Math.max(ankle.z, soleHeight(heel))
+    // A foot its stride has put out of reach comes up and trails. A foot
+    // held on a base, braced for a stretch or a throw, set for a pickup,
+    // or down in a slide or a dive stays where that move put it.
+    const held = Math.max(
+      stance,
+      reach,
+      plantSide === side ? plant : 0,
+      stop ? stop.weight : 0,
+      slide || 0,
+      leap || 0,
+      low,
+      throwMove,
+    )
+    withinReach(hip, ankle, 0.443 * style.stature, 1 - Math.min(1, held), Math.min(1, 2 * run.walk))
     // The solver can pitch the toe down to fit a crouching shin. Keep
     // the whole sole of a swinging shoe off the dirt until it lands.
     // Only for a shoe that is where its stride put it: one held on a

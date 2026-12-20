@@ -1,5 +1,5 @@
 import { battingArms } from './bat-arm.js'
-import { legTarget } from './legs.js'
+import { legTarget, withinReach } from './legs.js'
 import { Vector3 as V, MathUtils, Quaternion } from 'three'
 import { poseAt, batAt } from './tracks.js'
 import { gait, runningArm, runningTorso } from './gait.js'
@@ -339,6 +339,7 @@ function pose(play, actor, t, timing, base, last, planning = false) {
       ankle.copy(step.ankle)
       toe = step.toe
       heel = step.heel
+      withinReach(hip, ankle, 0.44 * stature, 1, Math.min(1, 2 * run.walk))
     }
     // Keep the whole sole of a swinging shoe off the dirt until it lands.
     const clear = step.initial ? 0 : (step.clear ?? 0)

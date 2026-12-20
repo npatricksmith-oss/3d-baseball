@@ -198,6 +198,17 @@ function measure(view, play, actor, base, route) {
     result.jump = Math.max(result.jump, a.ankle.distanceTo(b.ankle), a.foot.distanceTo(b.foot))
   }
   const previous = []
+  // A recording can move a runner faster than anyone runs: two metres
+  // sideways in a tenth of a second, say. No leg can follow that. A foot
+  // kept to the length of its leg hangs behind and then drops onto its
+  // print, so the speed of a foot is not judged around such a jump.
+  const jumps = []
+  for (let k = 1; k < actor.track.length; k++) {
+    const [t0, [x0, y0]] = actor.track[k - 1]
+    const [t1, [x1, y1]] = actor.track[k]
+    if (t1 > t0 && Math.hypot(x1 - x0, y1 - y0) / (t1 - t0) > 11) jumps.push((t0 + t1) / 2)
+  }
+  result.jumps = jumps.length
   // On a tag-up a momentary snap off the shoulder of third can fall
   // entirely between frames. Check the first quarter second after the catch.
   if (route?.tagUp != null) {
@@ -245,11 +256,12 @@ function measure(view, play, actor, base, route) {
         const foot = toes[i].clone()
         const now = { t, ankle, foot, lifted }
         if (last) {
-          result.vertical = Math.max(
-            result.vertical,
-            Math.abs(ankle.z - last.ankle.z),
-            Math.abs(foot.z - last.foot.z),
-          )
+          if (!jumps.some((at) => Math.abs(t - at) < 0.25))
+            result.vertical = Math.max(
+              result.vertical,
+              Math.abs(ankle.z - last.ankle.z),
+              Math.abs(foot.z - last.foot.z),
+            )
           if (lifted !== last.lifted) transition(last, now, i)
         }
         previous[i] = now
@@ -311,6 +323,7 @@ function summary() {
     unsupported: 0,
     offBag: 0,
     worstTouch: 0,
+    jumps: 0,
     ankles: Infinity,
     forefeet: Infinity,
     runningAnkles: Infinity,
@@ -321,15 +334,17 @@ function summary() {
 
 const gaps = ['shoeGap', 'ankles', 'forefeet', 'runningAnkles', 'runningForefeet']
 // Metres. A little under the least of each over every runner in games
-// 1–35 with the push-off stride: 0.006, 0.182, 0.181, 0.253 and 0.181.
-// (The stride it replaced measured 0.010, 0.195, 0.193, 0.263 and 0.193.)
-const floors = { shoeGap: 0.005, ankles: 0.18, forefeet: 0.18, runningAnkles: 0.25, runningForefeet: 0.18 }
+// 1–35 with the open stride: 0.006, 0.182, 0.157, 0.247 and 0.173.
+// (The push-off stride before it measured 0.006, 0.182, 0.181, 0.253 and
+// 0.181, and the one before that 0.010, 0.195, 0.193, 0.263 and 0.193.)
+const floors = { shoeGap: 0.005, ankles: 0.18, forefeet: 0.15, runningAnkles: 0.24, runningForefeet: 0.17 }
 function include(total, result) {
   total.frames += result.frames
   total.samples += result.samples
   total.touches += result.bags.size
   for (const bag of result.bags)
     total.worstTouch = Math.max(total.worstTouch, result.contactGap[bag - 1])
+  total.jumps += result.jumps ?? 0
   total.offBag = Math.max(total.offBag, result.offBag)
   total.unsupported = Math.max(total.unsupported, result.unsupported)
   total.jump = Math.max(total.jump, result.jump)

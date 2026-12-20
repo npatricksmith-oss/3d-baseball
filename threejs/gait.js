@@ -184,6 +184,12 @@ function schedule(track, first, base, leadUntil, mirror = 1, rightFirst = false)
 const REACH_BEHIND = 0.52
 const REACH_LOW = 0.69
 const PUSH_HEEL = 0.92
+// How the swinging foot's path opens out at speed, in metres: farther
+// behind the hips after the push, farther ahead before landing, and
+// lower through the front half so the knee drives forward, not up.
+const OPEN_BACK = 0.2
+const OPEN_FRONT = 0.14
+const OPEN_KNEE = 0.07
 
 export function gait(
   actor,
@@ -584,12 +590,24 @@ export function gait(
       (1 - braking) *
       (1 - ease(-drive, 0.35, 0.85)) *
       (1 - shuffle)
+    // At speed the legs open like scissors. The foot that has pushed off
+    // trails well behind the hips as its heel comes up, the thigh then
+    // swings through, and the shin reaches out ahead of the knee before
+    // the foot comes back to land. A knee pumped high over a foot that
+    // stays under the body reads as running on the spot.
+    const open = ease(speed, 3.6, 7.2) * (1 - shuffle) * (1 - braking)
+    const swingReach =
+      0.136 + 0.219 * sprint + open * lerp(OPEN_BACK, OPEN_FRONT, ease(u, 0.3, 0.6))
     const flight = point(
       root,
       heading,
       side * 0.103,
-      (0.136 + 0.219 * sprint) * -Math.cos(Math.PI * unfold) + 0.11 * frontDrive,
-      0.092 + (0.131 + 0.264 * sprint) * recovery + 0.116 * lift + 0.09 * frontDrive,
+      swingReach * -Math.cos(Math.PI * unfold) + 0.11 * frontDrive,
+      0.092 +
+        (0.131 + 0.264 * sprint) * recovery +
+        0.116 * lift +
+        0.09 * frontDrive * (1 - open) -
+        open * OPEN_KNEE * Math.sin(Math.PI * clamp((u - 0.44) / 0.38, 0, 1)) ** 2,
     )
     // Push over the front studs before lifting the knee. Ease away from
     // the planted toe and sweep back toward the next strike.
@@ -833,17 +851,20 @@ export function runningArm(shoulder, heading, side, run, style) {
   return { shoulder, elbow, hand, open: 0.57 - 0.18 * effort + 0.159 * shuffle }
 }
 
-// Keep the head over the feet at a check. Lean forward during acceleration,
-// rise toward upright at top speed, lean back when braking, and bank into
+// Keep the head over the feet at a check. Lean forward hardest during
+// acceleration, stay forward at top speed, lean back when braking, and bank into
 // turns by rotating the torso around the pelvis without elongating the shirt.
 export function runningTorso(heading, run, stature) {
   const { speed, sprint, drive, shuffle, bank } = run
   const accel = Math.max(0, drive) * ease(speed, 0.25, 1.8)
   const decel = Math.max(0, -drive) * ease(speed, 0.5, 2.2)
-  const cruise = 0.032 + 0.064 * sprint - 0.028 * run.walk
+  // A runner at speed carries his chest ahead of his hips, about 20°
+  // from upright at a full sprint. He gives that up as he brakes.
+  const cruise =
+    0.032 + (0.064 + 0.091 * (1 - Math.min(1, 2 * decel))) * sprint - 0.028 * run.walk
   const forwardLean =
-    cruise + accel * (0.165 + 0.055 * (1 - sprint)) - decel * (0.145 + 0.04 * sprint)
-  const lean = clamp(lerp(forwardLean, 0.18, shuffle) * stature, -0.22 * stature, 0.33 * stature)
+    cruise + accel * (0.21 + 0.07 * (1 - sprint)) - decel * (0.145 + 0.04 * sprint)
+  const lean = clamp(lerp(forwardLean, 0.18, shuffle) * stature, -0.22 * stature, 0.38 * stature)
   const inside = clamp(
     (bank * (1 - shuffle) + 0.044 * run.balance) * stature,
     -0.27 * stature,

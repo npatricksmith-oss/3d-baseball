@@ -57,6 +57,20 @@ export function liftLeg(leg, rise) {
   limitFlex(leg, shin, Math.atan2(shin.dot(forward(toe)), shin.z))
 }
 
+// A leg is as long as it is. Where the ankle is asked to be farther from
+// the hip than the leg can reach, bring it back along the line to the
+// hip. A foot left behind then comes up off the ground and trails,
+// and a foot reaching ahead waits for the hips, rather than the thigh
+// and shin being drawn longer than they are. The knee solver already
+// allows 1.5%. A walk lands on a straight leg a little ahead of its
+// reach and keeps that print, so `slack` lets it have 5%.
+export function withinReach(hip, ankle, length, share = 1, slack = 0) {
+  const span = ankle.clone().sub(hip)
+  const over = (span.length() - (2.015 + 0.085 * slack) * length) * share
+  if (over > 0) ankle.addScaledVector(span.normalize(), -over)
+  return Math.max(0, over)
+}
+
 export function solveLeg(leg, ground = 0) {
   const { hip, ankle, toe, length, opening } = leg
   const ahead = forward(toe)
