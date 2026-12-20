@@ -82,6 +82,28 @@ The times above describe the reference clips. In the viewer, pitch release
 is always **0.000 s**. No clip timestamp is used to retime a simulated pitch,
 collision, throw, bat sample or player track.
 
+## Feet on the ground
+
+A review of a whole game on 2026-12-19 found players sliding as if their
+feet were not connected to the ground. For this pass I stepped through
+real footage and Show 26 gameplay frame by frame, looking only at where
+each foot is when it lands, where it is when it leaves, and what the hips
+do in between. The clips are examples to look at. No measurement from
+them is copied into the viewer.
+
+| Clip | What was visible | In the Three.js viewer |
+| --- | --- | --- |
+| [A sprinter in slow motion, 0:47–0:55](https://www.youtube.com/watch?v=PH-3cHxXAK0&t=47s) | At toe-off the stance leg is one straight line from hip to toe, far behind the hips, with the heel well up. The other thigh is near horizontal. The foot lands only a little ahead of the hips, about a foot length or two. | At speed each foot stays down while the hips travel about a metre over it. It leaves behind the runner with the heel up and the knee nearly straight. |
+| [A steal of second, 0:02.3–0:03.7](https://www.youtube.com/watch?v=Y8FNye5LBTc&t=2s) | The whole body leans about 45° for the first three or four steps. Each of those steps lands under or behind the hips and the rear leg finishes fully extended. | A player gaining speed lands each foot farther back and pushes longer, by an amount that follows the recorded gain in speed. A player losing speed lands ahead of his hips. |
+| [A shortstop fielding a grounder and throwing to first](https://www.youtube.com/watch?v=9KsStpFQyjA) | He fields with his feet wide and his hips low. He gathers over the back leg, takes a long stride, pushes off the back leg and finishes over a braced front leg. | A fielder scooping on the move takes long planted strides and lifts each shoe clear to the next print. A fielder with time to set his feet sits back over the rear leg, then drives his hips toward the target and up onto the front leg. |
+| [A crow-hop throw](https://www.youtube.com/watch?v=QpRxubqEXdw), [an infielder fielding and throwing](https://www.youtube.com/watch?v=IhcGhE6LssE) | Watched as whole clips for the same gather over the back leg and drive onto the front. | The same rule as above. A throw on the run keeps its running steps. |
+| Show 26 baserunning: [one](https://www.youtube.com/watch?v=7iAWcMSuyDw) (a runner going to first, 0:20.6–0:23), [two](https://www.youtube.com/watch?v=aoQjYkeiUFA), [three](https://www.youtube.com/watch?v=xLAjr7iw3DU) | Watched to see how far behind the runner the game leaves each foot. | Compared with the viewer's batter running to first. |
+
+The viewer still draws what the simulation recorded. Where a recording
+puts a standing runner straight into a jog, as on a walk-in after a hit
+batter or the trot after a home run, no push from the ground could
+explain it and the stride does not pretend to make one.
+
 ## Pitching delivery
 
 [PR #76](https://github.com/npatricksmith-oss/3d-baseball/pull/76) studied a right-handed pitcher in

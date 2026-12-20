@@ -182,6 +182,21 @@ load and the hips counter the shoulders. Cadence, arm drive and lean
 respond to speed and acceleration. A runner shuffling off the bag staggers
 his feet to keep the cleats apart. Reverse seeks use the same footprints.
 
+The feet push the player along. At speed a foot stays down while the hips
+travel about a metre over it, and it leaves behind the runner with the
+heel up and the leg nearly straight. A player gaining speed lands each
+foot farther back, under his hips, and pushes longer. A player slowing
+down lands ahead of them. The amount follows the gain or loss of speed in
+the recording. A shoe that is moving is off the ground: its sole stays
+clear of the dirt from the print it leaves to the print it lands on, so a
+runner taking his lead lifts each foot through the shuffle. Use **Lead
+runner** at ¼× on any pitch with a man on first. The
+[motion notes](./MOTION-REFERENCES.md#feet-on-the-ground) list the footage.
+
+The recording decides how fast a player moves. Runners there gain speed
+over about three seconds, but stop dead on a base, and fielders do not
+slow down to field a ground ball. The viewer shows those as recorded.
+
 ## Three deliveries
 
 Use **Pitcher** to watch the stride from the side and **Center field** to
@@ -218,6 +233,15 @@ catches with the right glove, loads on the back leg, steps toward the
 target and opens the left fingers on the throw. His glove-side foot
 braces the longer follow-through. The exact height still comes from the
 reel, so a chest-high fly stays chest-high.
+
+A throw is driven from the ground. A fielder who has time to set his feet
+sits back over the rear leg as the stride starts, with his hips a little
+lower. He then carries his hips about 30 cm toward the target and up onto
+the front leg by the release. Step through play 9 from 2.7 s at ¼× in
+**Fielder**. A throw on the run, an underhand flip, a turn on a base and a
+throw after a dive keep their own footwork. A fielder scooping a grounder
+on the move takes long planted strides through the ball and lifts each
+shoe clear to its next print.
 
 ## Hitters
 
@@ -320,7 +344,12 @@ actor paths, bat, ball and collision. This client has no Unreal dependencies.
 - The arm and leg solvers use two linked segments with elbow and knee
   guides. The 60 Hz test in `joints.test.js` checks lower-body joint ranges
   and frame-to-frame changes for every player in every play of the loaded
-  reel. In `runner-clearance.test.js`, a 60 Hz sweep checks every moving
+  reel. `running.test.js` follows the studs of every shoe of every runner
+  and fielder at 120 Hz and fails if one travels 10 cm along the ground
+  while touching it. A diving fielder is skipped until he is back on his
+  feet. `defense.test.js` finds every throw made from a set position and
+  checks that the hips travel toward the target and rise onto the front
+  leg. In `runner-clearance.test.js`, a 60 Hz sweep checks every moving
   batter and runner from setup through the last frame in full games 1–35.
   It measures ankle and forefoot spacing and checks cleat
   triangles against the rounded tops of all three bags. From the first
@@ -396,10 +425,13 @@ the report are in metres, with one micrometre allowed for rounding.
   A lift requires contact. A normal airborne stride adds no bag lift.
 - Keep the two cleat meshes apart. Their projections onto the line
   between shoe centres must have a positive gap. A negative value on
-  main means those projections overlap. The minimum gap and the ankle
-  and forefoot distances must all hold or improve. The latter two must
-  also stay at least 14 cm apart and match or improve on main during
-  open running.
+  main means those projections overlap. The ankles and forefeet must
+  stay at least 14 cm apart. A change of stride moves every footprint, so
+  a runner's shoes may pass closer than on main for that same run, but no
+  closer than the limits in `floors` in the test: a 3 mm gap between the
+  shoes, 18 cm between ankles and between forefeet, and 25 cm between
+  ankles during open running. Where main was already tighter for that
+  runner, main's own figure is the limit.
 - Keep every cleat triangle above or on the rounded bag. Check the vertices,
   edge tangencies along the shoulders and face tangencies at the corners.
 - From the first bag approach, limit vertical ankle and forefoot travel to
