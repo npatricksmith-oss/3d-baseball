@@ -44,3 +44,5 @@ Checked 2026-12-17: geometry audited, sources read.
 ## As built
 
 Moved the port cranes and single-tower east span in from the far left and pulled the hills toward downtown. The Tribune clock tower stands clear of the glass towers.
+
+Three.js viewer: the port cranes move in from -21° to -16° and back from 0.95 to 1.2 km to stay clear of the score box in the top-left corner.

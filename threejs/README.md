@@ -96,6 +96,16 @@ replay exports from every club and Cedar Hollow.
 Omit `--park` to play at Cedar Hollow. Running `npm run dev` or `npm run build`
 exports the default replay again.
 
+Each club's park also shows its own city beyond the outfield, built from
+simple shapes in `skyline.js` from the [city notes](../docs/research/city-skylines/README.md).
+The viewer picks it from the exhibition's park number (`--park`). League Hub
+games are still drawn in the exhibition's park and city until each club's own
+park is drawn (#266). Cedar Hollow and older recordings have none.
+The city is drawn first through a long lens that matches the camera, then
+the park over it. Seen from behind home, no landmark goes behind the score
+box at the owner's usual window sizes; `node --test skyline.test.js` checks
+that for every city. See [City skylines](../docs/park-visuals.md#city-skylines).
+
 League Hub gets the park from the scheduled home club. A saved league
 game from before named fields uses Cedar Hollow and its original weather.
 Both modes use the same wall geometry exporter.
@@ -135,7 +145,10 @@ Run `npm run export -- 7855 --whole-game` and then `npx vite` for the
 current simulation of the [two examples](../docs/calibration/2026-12-19-slide-and-coach.md).
 The replay JSON carries separate `go` and `runnerGo` choices in `homeDecisions`.
 An optional `pivotSlide` identifies the runner, fielder, touch and finish.
-Earlier exports without those fields play without added signs or slide poses.
+For inning and full-game replays the viewer also carries moving runners through
+recorded outs. On a relay from second to first, a runner within 1.6 seconds
+of second can finish feet first even when the force came too early to affect
+the throw. These extra steps and slides leave the calls and throw times intact.
 
 Pickoff attempts have their own menu entries and leave pitch numbers alone.
 Try `npm run export -- 75 --inning 1 top` to watch the runner dive back to first

@@ -175,6 +175,58 @@ gathers speed. Judge this from a camera that stays put. A camera that
 follows him hides how far he has travelled, and any run then looks like
 running on the spot.
 
+The owner flagged a left-handed hitter on a hit whose legs passed
+through each other (play report #114). It was every left-handed hitter
+who left the box, running or walking. First base is behind his front
+shoulder, and his front foot is planted toward the pitcher with its toe
+at the plate, across the lane the back foot needs. The back foot went in
+a straight line to a print on the far side of it, which took one shin
+through the other. A quarter of a second later the front foot's high
+first step came up through the other thigh.
+
+A left-handed swing turns the hitter toward first. The viewer's front
+foot now spins open on its heel as the swing comes round, until it
+points up the line. The back foot then comes
+past it on its own side and lands beyond its toe, and the front foot
+follows low on the other side. A hitter given first base turns his front
+foot out the same way before he steps. The clips above were not watched
+again for the front foot's turn. Its angle and timing are chosen so that
+the legs and shoes clear, and still need checking against Gardner and
+Ichiro. The middles of his shins and thighs stay
+16 cm or more apart, where they met before. A right-handed hitter's
+never come within 28 cm. A foul he starts to run out is stepped the same
+way as a ball in play, including when the recording stops a moment after
+the swing.
+
+Watch the first steps out of the box from behind the plate, from the
+first-base side and from above before calling them right. From the open
+side a leg passing through the other looks like a leg passing behind it.
+Then run the 35-game check of the shoes (`runner-clearance.test.js`):
+the shins can be clear while a toe still clips the other heel.
+
+## A pitch he takes, and first base on balls
+
+The owner's recording of December 20 (seed 95791, the fifth pitch, ball
+four) showed what the viewer did on a pitch the hitter does not swing at.
+His front foot came off the ground as the pitch arrived and stayed there,
+and he sank into a crouch he never left. On ball four he then twisted as
+if finishing a swing, bent over like a hitter beating out a grounder and
+ran to first with his knees up.
+
+A hitter gathers the same way on every pitch, so a take cannot be told
+from a swing early. On a take he settles back into his stance as his bat
+does, with both feet on the ground, and stays there. Given first base
+(ball four, hit by the pitch), he lets his hands come down, stands up out
+of his stance, walks his first step out of the box and jogs to first
+upright. Nothing of the swing or of the hard start out of the box is
+used. The recording sends him at a jog that builds from standing and
+stops on the bag (see [data-formats.md](../docs/data-formats.md),
+Awarded bases).
+
+The bat still disappears when its recorded track ends, a moment after the
+pitch is caught, so on a walk his hands let go of a bat that is no longer
+drawn (the bat-drop item in [THREEJS-TASKS.md](../THREEJS-TASKS.md)).
+
 ## Pitching delivery
 
 [PR #76](https://github.com/npatricksmith-oss/3d-baseball/pull/76) studied a right-handed pitcher in

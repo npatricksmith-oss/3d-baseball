@@ -42,3 +42,5 @@ Checked 2026-12-17: geometry audited, sources read.
 ## As built
 
 The zero-width bay now spans the city. Moved the cranes to the gap between the downtown and Brickell groups. The curved tiers and sloping crown break up the flat roofs. A row of palms breaks up the low waterfront.
+
+Three.js viewer: the whole view turns 8° right so One Thousand Museum and Marquis stay clear of the score box in the top-left corner.

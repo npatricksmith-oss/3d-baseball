@@ -42,3 +42,5 @@ Checked 2026-12-17: geometry audited, sources read.
 ## As built
 
 Brought the Arch forward and gave it tapered legs and a silver edge. The zero-width Mississippi gets a sandy water band on the right. The Eads crossing has three arches.
+
+Three.js viewer: the whole view turns 4° right so the Eagleton courthouse stays clear of the score box in the top-left corner.

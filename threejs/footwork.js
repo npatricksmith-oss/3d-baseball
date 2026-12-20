@@ -85,8 +85,14 @@ export function receivingStance(event) {
     .clampLength(0, 0.47)
   const carry = event.terminal || relay ? 0 : ease(leave.length(), 0.07, 0.18)
   const lateral = leave.dot(across(incoming))
+  // Keep the long stride planted on a final throw to first. A tag,
+  // relay or continued run needs the recorded route instead.
+  const stepThrough = event.base === 1 && event.throwAt == null && !event.tags?.length &&
+    !event.diving && event.stretchDistance >= 1.2 && event.height <= 1.8 &&
+    center(at).distanceTo(bag) < 0.45 && center(at + 0.6).distanceTo(bag) < 0.9
   const gloveWidth = 0.299
   const plan = {
+    stepThrough,
     pivot:
       relay && ((dt, side, glove, depth) => doublePlay(event, incoming, dt, side, glove, depth)),
     center,
@@ -97,6 +103,13 @@ export function receivingStance(event) {
     // After the force, take the back foot off first. Leaving it
     // pinned under the next step would cross the ankles.
     anchor(side, dt) {
+      if (stepThrough) {
+        const u = ease(dt, 0.08, 0.46)
+        const ankle = point(bag, incoming, side * 0.063, edge, 0.092)
+        ankle.lerp(point(bag, incoming, side * 0.21, strideLength - 0.12, 0.092), u)
+        ankle.z += 0.19 * Math.sin(Math.PI * u)
+        return ankle
+      }
       const step = carry * ease(dt, 0.324, 0.543)
       // The glove foot is still planted on the other side.
       // Leave at least 0.21 m between the prints on a sideways exit.
@@ -111,9 +124,9 @@ export function receivingStance(event) {
     },
     stride(dt, side) {
       const out = ease(dt, -0.365 + 0.085 * late, -0.046)
-      const back = event.terminal ? 0 : ease(dt, 0.049, 0.311)
+      const back = event.terminal || stepThrough ? 0 : ease(dt, 0.049, 0.311)
       const stride = out - back
-      const settle = carry * ease(dt, 0.547, 0.758)
+      const settle = stepThrough ? 0 : carry * ease(dt, 0.547, 0.758)
       return point(
         bag,
         incoming,

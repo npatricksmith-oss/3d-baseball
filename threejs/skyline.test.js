@@ -1,0 +1,133 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import * as T from 'three'
+import { framing } from './camera.js'
+import { cityElements, kindOf, skylineCities, skylineGeometry } from './skyline.js'
+
+const clubs = [...Array(skylineCities).keys()]
+
+test('each of the 30 home clubs has its own city, and other parks have none', () => {
+  assert.equal(skylineCities, 30)
+  const seen = new Set()
+  for (const club of clubs) {
+    const geometry = skylineGeometry(club)
+    const position = geometry.getAttribute('position')
+    assert.ok(position.count > 1000 && position.count % 3 === 0)
+    assert.ok(position.array.every(Number.isFinite))
+    const colors = geometry.getAttribute('color').array
+    assert.ok(colors.every((c) => c >= 0 && c <= 1))
+    // Built the same way every time, and unlike any other club's.
+    assert.deepEqual(skylineGeometry(club).getAttribute('position').array, position.array)
+    const names = cityElements(club).map((e) => e.name).join('|')
+    assert.ok(!seen.has(names))
+    seen.add(names)
+  }
+  for (const park of [255, undefined, null, -1, 30, 1.5]) assert.equal(skylineGeometry(park), null)
+})
+
+// The score box in the top-left corner, from style.css: its margin,
+// padding, widest size and font. Five lines covers a wrapped last play.
+function scoreBox(width) {
+  const css = readFileSync(new URL('./style.css', import.meta.url), 'utf8')
+  const rule = css.match(/\n#scoreboard \{([^}]*)\}/)[1]
+  const px = (pattern) => {
+    const match = rule.match(pattern)
+    assert.ok(match, `style.css #scoreboard lacks ${pattern}`)
+    return match.slice(1).map(Number)
+  }
+  const [margin] = px(/margin: (\d+)px;/)
+  const [padY] = px(/padding: (\d+)px \d+px;/)
+  const [maxWidth, maxVw] = px(/max-width: min\((\d+)px, (\d+)vw\)/)
+  const [small, vw, large, lineHeight] = px(/font: \d+ clamp\((\d+)px, ([\d.]+)vw, (\d+)px\)\/([\d.]+)/)
+  const font = Math.min(large, Math.max(small, (vw / 100) * width))
+  return {
+    left: margin,
+    top: margin,
+    right: margin + Math.min(maxWidth, (maxVw / 100) * width),
+    bottom: margin + 2 * padY + 5 * lineHeight * font,
+  }
+}
+
+// Browser page sizes the owner uses: the laptop's 1280 x 800 page,
+// maximised and full screen, and the 3440 x 1440 screen, maximised and
+// half width; plus two common screens. The picture is the page less the
+// bar above it and the controls below (217 px together).
+const pages = [[1280, 690], [1280, 800], [1720, 1330], [3440, 1330], [1920, 1080], [1366, 768]]
+
+function behindHome(width, height, side) {
+  const play = { batter: 1, actors: [{ id: 1, track: [[0, [side * 0.6, 0, 0]]] }], bat: [] }
+  const { position, target, fov } = framing(play, 0, { mode: 'box' }, width / height, [])
+  const camera = new T.PerspectiveCamera(fov, width / height, 1, 1e5)
+  camera.up.set(0, 0, 1)
+  camera.position.copy(position)
+  camera.lookAt(target)
+  camera.updateMatrixWorld()
+  return camera
+}
+
+function onScreen(camera, width, height, point) {
+  const v = point.clone().project(camera)
+  return { x: ((v.x + 1) / 2) * width, y: ((1 - v.y) / 2) * height, ahead: v.z < 1 }
+}
+
+test('seen from behind home, no landmark stands behind the score box', () => {
+  const hidden = []
+  let checked = 0
+  for (const club of clubs) {
+    const geometry = skylineGeometry(club)
+    const position = geometry.getAttribute('position')
+    // Long mountain ranges and hill lines are the horizon itself and may
+    // pass behind it. Every tower, bridge, monument and peak must not.
+    const landmarks = geometry.userData.parts.filter((p) => p.kind === 'landmark' || p.kind === 'land')
+    assert.ok(landmarks.length >= 8)
+    for (const [width, page] of pages) {
+      const height = page - 217
+      const box = scoreBox(width)
+      for (const side of [-1, 1]) {
+        const camera = behindHome(width, height, side)
+        const point = new T.Vector3()
+        for (const part of landmarks) {
+          checked++
+          for (let i = part.start; i < part.start + part.count; i++) {
+            const { x, y, ahead } = onScreen(camera, width, height, point.fromBufferAttribute(position, i))
+            if (ahead && x > box.left && x < box.right && y > box.top && y < box.bottom) {
+              hidden.push(`club ${club} ${part.name} at ${width}x${page}`)
+              break
+            }
+          }
+        }
+      }
+    }
+  }
+  assert.ok(checked > 0)
+  assert.deepEqual(hidden, [])
+})
+
+test('each city rises above the outfield from behind home', () => {
+  for (const club of clubs) {
+    const geometry = skylineGeometry(club)
+    const position = geometry.getAttribute('position')
+    const elements = cityElements(club)
+    const buildings = new Set(['Box', 'Slab', 'TowerSpire', 'Stepped', 'Cylinder', 'Pyramid', 'Needle', 'Arch', 'Dome'])
+    const landmarks = elements.filter((e) => kindOf(e) === 'landmark' && buildings.has(e.shape))
+    const tallest = landmarks.reduce((a, b) => (b.height > a.height ? b : a))
+    const part = geometry.userData.parts.find((p) => p.name === tallest.name && p.kind === 'landmark')
+    for (const [width, page] of pages) {
+      const height = page - 217
+      for (const side of [-1, 1]) {
+        const camera = behindHome(width, height, side)
+        let top = null
+        const point = new T.Vector3()
+        for (let i = part.start; i < part.start + part.count; i++) {
+          const p = onScreen(camera, width, height, point.fromBufferAttribute(position, i))
+          if (!top || p.y < top.y) top = p
+        }
+        // The tallest landmark is in the picture and well above the
+        // horizon, where the stands and the tree line cannot hide it.
+        assert.ok(top.ahead && top.x > 0 && top.x < width, `club ${club} ${tallest.name} is out of the picture at ${width}x${page} side ${side}: ${JSON.stringify(top)}`)
+        assert.ok(top.y > 0 && top.y < height * 0.36, `club ${club} ${tallest.name} is too low at ${width}x${page}`)
+      }
+    }
+  }
+})

@@ -1,3 +1,4 @@
+import { finishRunners } from './runner-finish.js'
 import { flagMenu, parseFlagLink } from './flag.js'
 import { leagueMenu } from './league.js'
 import { reportsMenu } from './reports.js'
@@ -97,7 +98,7 @@ async function start() {
   function select() {
     card.hide()
     cardDone = -1
-    play = data.plays[list.value]
+    play = finishRunners(data.plays[list.value], data.park.base)
     info = review(play)
     startTime = play.deliveryStart ?? setupStart
     time.min = startTime

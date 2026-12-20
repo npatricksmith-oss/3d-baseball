@@ -1,4 +1,4 @@
-import { catchGrip, shoulderCap } from './arms.js'
+import { catchGrip, segmentDistance, shoulderCap } from './arms.js'
 import { legTarget, soleHeight, withinReach } from './legs.js'
 import { Vector3 as V } from 'three'
 import { ballAt, poseAt } from './tracks.js'
@@ -509,11 +509,25 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
     pelvis.addScaledVector(span.normalize(), -excess * plant)
     if (!split) neck.addScaledVector(span, -excess * plant * 0.688)
   }
+  if (split?.stepThrough && dt > 0) {
+    // The first held sample jumps back to the bag. Transfer weight
+    // from the actual catch pose to the two new supports instead.
+    const u = ease(dt, 0.06, 0.49)
+    if (u < 1) {
+      const caught = poseFor(play, actor, event.at, contact, event, base, null, rhythm)
+      pelvis.copy(caught.pelvis)
+      neck.copy(caught.neck)
+    }
+    const settled = split.stride(dt, -throwingSide).lerp(split.anchor(throwingSide, 0.46), 0.5)
+    pelvis.lerp(settled.setZ(0.91 * style.stature), u)
+    neck.lerp(settled.setZ(1.42 * style.stature).addScaledVector(front, 0.12), u)
+  }
   // Footprints sample the same hips as the rendered pose. Stop here
   // when laying out supports, before solving the legs and arms.
   if (steps === null)
     return {
       pelvis,
+      neck,
       hips,
       heading,
       throwingSide,
@@ -918,6 +932,54 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
         0.059 * ease(release, 0.021, 0.071)
       hand.lerp(cap.add(span.setLength(radius * style.stature)), (load + whip) * throwMove)
     }
+    // During a low fielding crouch the knees rise ahead of the pelvis.
+    // Keep both hands in front of the thighs/shins (never dragging back
+    // behind the legs on approach or recovery) while leaving the exact
+    // pickup and release points untouched. Gate by hand height relative
+    // to the knee so elbows relax naturally as soon as the hands rise.
+    const leg = legs[side > 0 ? 1 : 0]
+    const lowHand = 1 - ease(hand.z - leg.knee.z, 0.12, 0.58)
+    const crouch =
+      actor.fielding && !catcher && !dive && event && !event.riseAt && !event.bag && !event.tags?.length
+        ? (1 - ease(event.height, 0.85, 1.35)) *
+          lowHand *
+          (1 - ease(release, -0.32, -0.1)) *
+          ease(dt, -0.52, -0.28) *
+          (1 - ease(dt, 0.18, 0.44))
+        : 0
+    const fwdH = forward(hips)
+    const latH = across(hips)
+    if (crouch) {
+      const handClear = crouch * (1 - hold) * ease(Math.abs(dt), 0.015, 0.09)
+      if (handClear) {
+        for (const [isShin, a, b] of [
+          [false, leg.hip, leg.knee],
+          [true, leg.knee, leg.ankle],
+        ]) {
+          const seg = b.clone().sub(a)
+          const near = a
+            .clone()
+            .addScaledVector(seg, clamp(hand.clone().sub(a).dot(seg) / seg.lengthSq(), 0, 1))
+          const delta = hand.clone().sub(near)
+          // Guide a thigh-close hand forward in front of the knee, and a
+          // shin-close hand into the open lane between the wide knees/ankles.
+          const ahead = isShin
+            ? fwdH.clone().multiplyScalar(0.55).addScaledVector(latH, -side * 0.85).normalize()
+            : fwdH.clone().addScaledVector(latH, -side * 0.35).normalize()
+          const along = delta.dot(ahead)
+          const perp = delta.clone().addScaledVector(ahead, -along).length()
+          const radius = (glove ? (isShin ? 0.22 : 0.205) : isShin ? 0.19 : 0.185) * style.build
+          const lateralWeight = 1 - ease(perp, radius * 0.75, radius * 1.35)
+          const margin = radius - along
+          const push = (margin + Math.hypot(margin, 0.025)) * 0.5 * handClear * lateralWeight
+          if (push > 0) {
+            hand.addScaledVector(ahead, push)
+            const span = hand.clone().sub(shoulder).clampLength(0, 0.72 * style.stature)
+            hand.copy(shoulder).add(span)
+          }
+        }
+      }
+    }
     const pole = facing(new V(), side * 0.86, -0.75, -1)
     const free = swing * (1 - field) * (1 - hold) * (1 - throwMove) * (1 - (dive?.weight ?? 0))
     if (free) {
@@ -957,6 +1019,52 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
     // Keep a full forearm even when folding the glove to the chest.
     const axis = hand.clone().sub(shoulder).normalize()
     pole.addScaledVector(axis, -axis.dot(pole)).normalize()
+    if (crouch) {
+      // Swing the elbow pole smoothly forward around the outside of the arm
+      // without any atan2 branch cut or zero-crossing antipode flip. Fade out
+      // as the arm rises toward horizontal so the elbow stays below shoulder.
+      const out = latH.clone().multiplyScalar(side)
+      const rotateToward = (current, target, weight) => {
+        if (weight <= 0) return current
+        const tProj = target.clone().addScaledVector(axis, -axis.dot(target))
+        const tLen = tProj.length()
+        if (tLen < 1e-4) return current
+        tProj.divideScalar(tLen)
+        const w = weight * Math.min(1, tLen * 2)
+        const blended = current
+          .clone()
+          .lerp(tProj, w)
+          .addScaledVector(out, 1.0 * Math.sin(Math.PI * w))
+        blended.addScaledVector(axis, -axis.dot(blended))
+        return blended.lengthSq() > 1e-6 ? blended.normalize() : current
+      }
+      const downward = ease(-axis.z, 0.35, 0.75)
+      const frontPole = fwdH.clone().addScaledVector(latH, glove ? side * 0.3 : 0)
+      const w = crouch * downward * (flip ? 1 - ease(release, -0.25, -0.1) : 1)
+      pole.copy(rotateToward(pole, frontPole, w))
+      // If the forearm or upper arm still approaches a leg segment (for example
+      // on a twisted grounder pickup), swing further toward the open lane
+      // above and ahead of the knees.
+      const cap = shoulderCap({ pelvis, neck }, { shoulder })
+      const tri = fwdH.clone().addScaledVector(latH, -side * 0.35)
+      const minClear = (elbow) => {
+        let best = Infinity
+        for (const { hip, knee, ankle } of legs) {
+          best = Math.min(
+            best,
+            segmentDistance(cap, elbow, hip, knee) - 0.165 * style.build,
+            segmentDistance(cap, elbow, knee, ankle) - 0.15 * style.build,
+            segmentDistance(elbow, hand, hip, knee) - 0.15 * style.build,
+            segmentDistance(elbow, hand, knee, ankle) - 0.135 * style.build,
+          )
+        }
+        return best
+      }
+      const el = joint(shoulder, hand, pole.clone(), 0.343 * style.stature)
+      const gap = -minClear(el)
+      const pull = ease(gap, -0.025, 0.055) * crouch * downward
+      if (pull > 0) pole.copy(rotateToward(pole, tri, pull))
+    }
     const open = lerp(
       lerp(0.37 + 0.54 * low, stroke.open, free),
       ease(release, -0.009, 0.089),
