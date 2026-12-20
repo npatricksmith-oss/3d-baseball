@@ -189,7 +189,11 @@ open before the chest. Both gloves hold the bat until its last sample
 (or until the batter leaves the box on a walk or hit-by-pitch), then the
 fingers open and the bat drops cleanly onto the dirt in foul ground (or
 is tossed gently toward the batting team's dugout on a walk or
-hit-by-pitch).
+hit-by-pitch). On a hit-by-pitch the batter flinches, pulls away from the
+plate, turns his back toward the incoming ball and reacts to the height of
+the hit (ducking on a high pitch, turning on a mid-body hit, glancing down
+on a low hit) while keeping his hands on the bat until he starts for first
+(`hbp.js`).
 The top hand folds back toward the ribs as the rear leg comes through.
 Use **Batter** at ¼× to watch the hitter leave the box and run down the line.
 

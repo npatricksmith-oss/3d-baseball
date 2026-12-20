@@ -10,6 +10,7 @@ import { part } from './shapes.js'
 import { playerRig } from './rig.js'
 import { playerPose } from './defense.js'
 import { batDrop, batPose } from './bat-drop.js'
+import { applyHbpBat, hbpInfo, hbpMotion } from './hbp.js'
 import { swingPose, swingBat } from './swing.js'
 import { skyline } from './skyline.js'
 
@@ -176,8 +177,12 @@ export function createScene(canvas, data, athlete) {
       ? Math.min(t, batting.finish) : t
     const drop = batting && batDrop(play, hitter, batting)
     const heldAt = drop?.kind === 'walk' ? Math.min(hitterTime, batting.finish) : hitterTime
+    const hbp = batting && hbpInfo(play, hitter, batting)
+    const mirror = Math.sign(hitter.track[0][1][0]) || 1
     const drawnBat =
-      drop && t > drop.at ? batPose(drop, t) : batting && swingBat(play, hitter, heldAt)
+      drop && t > drop.at
+        ? batPose(drop, t)
+        : batting && applyHbpBat(swingBat(play, hitter, heldAt), hbpMotion(hbp, hitterTime), hitter, mirror)
     bat.visible = !!drawnBat
     if (drawnBat) {
       bat.position.copy(drawnBat.position)
