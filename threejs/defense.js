@@ -154,6 +154,39 @@ function throwPath(release, releasePoint, aim, coil, flip, outfield, stature) {
 // share of stature.
 const THROW_SHIFT = 0.3
 
+// On a double-play or relay catch at a bag (within normal reach, not a stretch),
+// orient between the incoming throw and outgoing target instead of chasing the
+// ball's offset from the bag. That offset can sit beside or behind the fielder
+// and spin him away from both the feed and the throw.
+const relayEvents = new WeakMap()
+function relayEvent(event) {
+  if (
+    !event?.bag ||
+    event.throwAt == null ||
+    !event.target?.lengthSq() ||
+    !event.incoming?.lengthSq() ||
+    event.diving ||
+    event.reachOnly ||
+    event.receive ||
+    event.touches?.length ||
+    event.stretchDistance > 1.1
+  )
+    return event
+  if (relayEvents.has(event)) return relayEvents.get(event)
+  const feed = angle(event.incoming)
+  const aim = angle(event.target)
+  const side = event.throwingSide ?? event.actor.throwingSide ?? 1
+  const off = event.point?.clone().sub(poseAt(event.actor.track, event.at).position).setZ(0)
+  // Stay square to the feed when it arrives wide on the throwing side so the
+  // glove arm does not cut back across the chest before the exchange.
+  const room = off ? 1 - ease(off.dot(across(feed)) * side, 0.25, 0.55) : 1
+  const maxOpen = (35 * Math.PI) / 180
+  const receive = feed + clamp((turn(feed, aim, 1) - feed) * 0.5, -maxOpen, maxOpen) * room
+  const adjusted = { ...event, facing: forward(receive) }
+  relayEvents.set(event, adjusted)
+  return adjusted
+}
+
 export function playerPose(play, actor, t, contact, events, base) {
   // A pickoff starts with the ball already in the pitcher's hands.
   // Drive the ordinary throw from the step and recorded release.
@@ -165,7 +198,7 @@ export function playerPose(play, actor, t, contact, events, base) {
     event,
     t,
     (at, rhythm) => poseFor(play, actor, at, contact, event, base, null, rhythm),
-    receivingStance(event),
+    receivingStance(relayEvent(event)),
     base,
   )
   const pose = poseFor(play, actor, t, contact, event, base, steps)
@@ -187,8 +220,8 @@ export function playerPose(play, actor, t, contact, events, base) {
 
 function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rhythm) {
   const role = actor.fielding ? actor.id & 127 : 0
-
-  const split = receivingStance(event)
+  const stanceEvent = relayEvent(event)
+  const split = receivingStance(stanceEvent)
   const cover =
     split ??
     (!event && base && role >= 2 && role <= 6 ? coveringStance(play, actor.track, base) : null)
@@ -253,7 +286,7 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
   const ball = t <= 0 ? new V(...play.ball[0][1]) : ballAt(play.ball, t)
   const pitchTarget = catcher ? ballAt(play.ball, contact) : null
   const towards = ball.clone().sub(root)
-  const incoming = event?.facing ? angle(event.facing) : angle(towards)
+  const incoming = stanceEvent?.facing ? angle(stanceEvent.facing) : angle(towards)
   const outgoing = event?.target ? angle(event.target) : incoming
   const square = event?.receive ? 0 : ease(dt, -0.87, -0.1) * ease(t, contact, contact + 0.25)
   const faceBall = square * (1 - ease(dt, 0.15, 0.61))
