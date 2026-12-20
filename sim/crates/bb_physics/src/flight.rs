@@ -154,6 +154,8 @@ pub enum Crossing {
     YAbove(f64),
     /// Ball center descends to height `z` (ground contact uses z = R).
     ZBelow(f64),
+    /// Reproduce pre-park league logs, whose turf check sampled short hops.
+    LegacyTurf(f64),
     /// Horizontal distance from home exceeds the fence distance at the ball's spray angle
     /// (quadratic through left-line, center, right-line distances; see `ground::Field`).
     RadiusAbove { lf: f64, cf: f64, rf: f64 },
@@ -168,7 +170,7 @@ impl Crossing {
         match *self {
             Crossing::YBelow(y) => r.y - y,
             Crossing::YAbove(y) => y - r.y,
-            Crossing::ZBelow(z) => r.z - z,
+            Crossing::ZBelow(z) | Crossing::LegacyTurf(z) => r.z - z,
             Crossing::RadiusAbove { lf, cf, rf } => {
                 let theta = m::atan2(r.x, r.y);
                 let s = (theta / core::f64::consts::FRAC_PI_4).clamp(-1.0, 1.0);
@@ -264,6 +266,10 @@ fn crossing_in(a: &Knot, b: &Knot, c: Crossing) -> Option<f64> {
     if ga > 0.0 && gb <= 0.0 && ga > BRACKET_MARGIN_M {
         return Some(bisect_between(a, b, c, a.t, b.t));
     }
+    // A deflection can leave the turf and land before even the first
+    // interior sample. Its upward velocity proves positive clearance just
+    // after a.t, so that first interval brackets the descending crossing.
+    let rising = matches!(c, Crossing::ZBelow(_)) && ga == 0.0 && a.s.v.z > 0.0;
     let mut tp = a.t;
     let mut gp = ga;
     for i in 1..=BRACKET_SAMPLES + 1 {
@@ -273,7 +279,7 @@ fn crossing_in(a: &Knot, b: &Knot, c: Crossing) -> Option<f64> {
             let t = a.t + h * i as f64 / (BRACKET_SAMPLES + 1) as f64;
             (t, c.g(hermite(a, b, t).0))
         };
-        if gp > 0.0 && g <= 0.0 {
+        if (gp > 0.0 || (i == 1 && rising)) && g <= 0.0 {
             return Some(bisect_between(a, b, c, tp, t));
         }
         tp = t;
@@ -361,6 +367,29 @@ fn track_apex(tr: &mut Trajectory, a: &Knot, b: &Knot) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_hop_can_return_to_the_turf_before_the_first_interior_sample() {
+        let mut env = FlightEnv::calculator();
+        env.rho = 0.;
+        let r = env.ball.radius;
+        for dt in [DT_BATTED, 0.1] {
+            for vz in [0.001, 0.003, 0.004] {
+                let s = BallState {
+                    r: Vec3::new(12., 25., r),
+                    v: Vec3::new(3., 2., vz),
+                    w: Vec3::ZERO,
+                };
+                let stop = Crossing::ZBelow(r);
+                let tr = fly(&env, s, 2., dt, &[stop], dt);
+                let expected = 2. + 2. * vz / bb_math::units::G;
+                assert_eq!(tr.stop, Some(0), "dt {dt}, rise {vz}");
+                assert!((tr.last().t - expected).abs() < 1e-8);
+                assert!(tr.last().s.v.z < 0.);
+                assert!((tr.find(stop).unwrap() - expected).abs() < 1e-8);
+            }
+        }
+    }
 
     #[test]
     fn return_to_boundary_within_first_step_is_caught() {

@@ -1,4 +1,4 @@
-import { ballAt, poseAt } from './tracks.js'
+import { approachTrack, ballAt, poseAt } from './tracks.js'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
@@ -8,13 +8,16 @@ import { playerPose } from './defense.js'
 import { inning } from './inning-fixture.js'
 import { fieldingAt } from './tags.js'
 import { review } from './review.js'
-import { recordedPlay, relayPlay, scoringDouble } from './replay-fixtures.js'
+import { exportReplay } from './replay-fixtures.js'
 import { setupStart, swingBat, swingPose } from './swing.js'
-import { runningPlays } from './running-fixtures.js'
+import { savedRunningPlays } from './running-fixtures.js'
 import { fitToBase } from './motion.js'
 
 const { plays, park } = JSON.parse(readFileSync('public/replay.json'))
-const withRelay = [...plays, relayPlay()]
+const sample = [...plays, ...[4, 11, 28, 97].flatMap((seed) => exportReplay(seed).plays)]
+const relays = sample.filter((p) => p.catches.some((c, i) => i > 0 && c.throwAt != null))
+assert.ok(plays.length && relays.length, 'need a live reel and a relay throw')
+const withRelay = [...new Set([...plays, ...relays])]
 
 test('seeking in either direction returns to the same shot and receiver', () => {
   for (const play of withRelay) {
@@ -99,19 +102,20 @@ test('a stop or relay does not flip a player through a half-turn', () => {
 })
 
 test('the infield overview includes the catcher, the corners and outfielders', () => {
-  const play = plays[2]
-  for (const aspect of [16 / 9, 4 / 3, 390 / 662]) {
-    const { position, target, fov } = framing(play, 0, { mode: 'field' }, aspect, [])
-    const camera = new PerspectiveCamera(fov, aspect, 0.1, 500)
-    camera.up.set(0, 0, 1)
-    camera.position.copy(position)
-    camera.lookAt(target)
-    camera.updateMatrixWorld()
-    for (const actor of play.actors) {
-      const root = new Vector3(...actor.track[0][1])
-      for (const height of [0, 2.2]) {
-        const p = root.clone().setZ(height).project(camera)
-        assert.ok(Math.max(Math.abs(p.x), Math.abs(p.y)) < 0.97)
+  for (const play of withRelay) {
+    for (const aspect of [16 / 9, 4 / 3, 390 / 662]) {
+      const { position, target, fov } = framing(play, 0, { mode: 'field' }, aspect, [])
+      const camera = new PerspectiveCamera(fov, aspect, 0.1, 500)
+      camera.up.set(0, 0, 1)
+      camera.position.copy(position)
+      camera.lookAt(target)
+      camera.updateMatrixWorld()
+      for (const actor of play.actors) {
+        const root = new Vector3(...actor.track[0][1])
+        for (const height of [0, 2.2]) {
+          const p = root.clone().setZ(height).project(camera)
+          assert.ok(Math.max(Math.abs(p.x), Math.abs(p.y)) < 0.97)
+        }
       }
     }
   }
@@ -163,69 +167,99 @@ test('Game view cuts sooner for a steep pop-up than a level hit at the same spee
       [0, [0, 0.5, 1], [0, vy, vz]],
       [0.2, [0, 0.5 + vy * 0.2, 1 + vz * 0.2], [0, vy, vz]],
     ]
-    return chaseAt({ ...plays[0], ball }, { contact: 0, finish: 0.2 })
+    const hitter = { id: 1, track: [[0, [-0.92, 0, 0]]] }
+    return chaseAt({ batter: hitter.id, actors: [hitter], bat: [], ball }, { contact: 0, finish: 0.2 })
   }
   assert.ok(cut(0, 30) < cut(30, 0))
 })
 
-for (const [seed, number] of [[1, 1], [1, 3], [6, 1], [18, 1], [22, 1], [23, 1]]) {
-  test(`Game view keeps high flies and pop-ups in frame at 60 Hz (seed ${seed}, inning ${number})`, () => {
-    const flies = inning(seed, number).filter((p) => p.ball.some(([, point]) => point[2] > 10))
-    assert.ok(flies.length > 0)
-    for (const play of flies) checkGameView(play)
-  })
-}
-
-test('seed 4 play 22 follows the receiver away from second in Game view', () => {
-  const play = recordedPlay(4, 22)
-  const { timing, events } = review(play)
-  const receiver = events.at(-1)
-  assert.equal(receiver.base, 2)
-  const shot = (t) => shotAt('game', t, timing, events).mode
-  assert.equal(shot(receiver.at), 'base')
-  checkGameView(play)
-  assert.equal(shot(play.duration), 'chase')
-  assert.equal(shot(receiver.at), 'base')
+test('Game view keeps high flies and pop-ups in frame at 60 Hz', () => {
+  const innings = [[1, 1], [1, 3], [6, 1], [18, 1], [22, 1], [23, 1]]
+  const flies = innings.flatMap(([seed, number]) => inning(seed, number))
+    .filter((p) => p.ball.some(([, point]) => point[2] > 10))
+  assert.ok(flies.length, 'need a ball above 10 m')
+  for (const play of flies) checkGameView(play)
 })
 
-test('23 / 254 Lead runner keeps both feet and second in view on the corrected double', () => {
-  const play = runningPlays(23).find((p) => p.index === 254)
-  const actor = play.actors.find((a) => a.id === play.batter)
-  const { timing, events } = review(play)
-  const aspect = 16 / 9
+test('Game view follows a receiver departing second after the throw', () => {
+  let departures = 0
+  const second = new Vector3(0, park.base * Math.SQRT2, 0)
+  for (const play of sample) {
+    const last = play.catches.at(-1)
+    if (last?.base !== 2 || play.catches.at(-2)?.throwAt == null) continue
+    const actor = play.actors.find((a) => a.id === last.id)
+    if (poseAt(actor.track, play.duration).position.distanceTo(second) <= 2) continue
+    departures++
+    const { timing, events } = review(play)
+    assert.equal(events.at(-1).base, 2)
+    const shot = (t) => shotAt('game', t, timing, events).mode
+    assert.equal(shot(last.at), 'base')
+    checkGameView(play)
+    assert.equal(shot(play.duration), 'chase')
+    assert.equal(shot(last.at), 'base')
+  }
+  assert.ok(departures, 'need a receiver who leaves second with the ball')
+})
+
+test('Lead runner keeps both feet and second in view on corrected doubles', () => {
   const second = new Vector3(0, park.base * Math.SQRT2, 0.09)
-  for (const t of [10.37, 10.5, 11, 10.37]) {
-    const shot = shotAt('runner', t, timing, events)
-    const { position, target, fov } = framing(play, t, shot, aspect, events, park)
-    const camera = new PerspectiveCamera(fov, aspect, 0.1, 500)
-    camera.up.set(0, 0, 1)
-    camera.position.copy(position)
-    camera.lookAt(target)
-    camera.updateMatrixWorld()
-    const pose = swingPose(play, actor, t, timing, park.base)
-    const points = [second.clone()]
-    for (const leg of pose.legs) {
-      fitToBase(leg, park.base)
-      const foot = leg.ankle.clone()
-      foot.x *= pose.mirror
-      points.push(foot)
-    }
-    for (const point of points) {
-      const { x, y, z } = point.project(camera)
-      assert.ok(Math.max(Math.abs(x), Math.abs(y)) < 0.92 && Math.abs(z) < 1, `clipped at ${t} s`)
+  const distance = ([x, y]) => Math.hypot(x - second.x, y - second.y)
+  let corrected = 0
+  for (const play of savedRunningPlays) {
+    if (play.pitch?.after?.bases[1] !== play.batter) continue
+    if (play.actors.some((a) => !a.fielding && a.id !== play.batter)) continue
+    const actor = play.actors.find((a) => a.id === play.batter)
+    if (actor.track.some(([, point]) => distance(point) <= 0.28)) continue
+    corrected++
+    const route = approachTrack(actor, park.base, play.pitch)
+    const arrival = route.find(([, point]) => distance(point) <= 0.6)
+    assert.ok(arrival, 'the corrected approach must reach second')
+    const { timing, events } = review(play)
+    const aspect = 16 / 9
+    const times = route.filter(([t]) => t >= arrival[0]).map(([t]) => t)
+    for (const t of [...times, arrival[0]]) {
+      const shot = shotAt('runner', t, timing, events)
+      const { position, target, fov } = framing(play, t, shot, aspect, events, park)
+      const camera = new PerspectiveCamera(fov, aspect, 0.1, 500)
+      camera.up.set(0, 0, 1)
+      camera.position.copy(position)
+      camera.lookAt(target)
+      camera.updateMatrixWorld()
+      const pose = swingPose(play, actor, t, timing, park.base)
+      const points = [second.clone()]
+      for (const leg of pose.legs) {
+        fitToBase(leg, park.base)
+        const foot = leg.ankle.clone()
+        foot.x *= pose.mirror
+        points.push(foot)
+      }
+      for (const point of points) {
+        const { x, y, z } = point.project(camera)
+        assert.ok(Math.max(Math.abs(x), Math.abs(y)) < 0.92 && Math.abs(z) < 1, `clipped at ${t} s`)
+      }
     }
   }
+  assert.ok(corrected, 'need a batter credited with second whose raw path missed the bag')
 })
 
 test('the runner lens stays on the same player through turns and falls back to the batter', () => {
   const camera = new PerspectiveCamera(34, 1, 0.1, 500)
   camera.up.set(0, 0, 1)
-  for (const [play, id] of [
-    [plays.find((p) => p.index === 7), 1],
-    [scoringDouble(), 259],
-    [plays.find((p) => p.index === 33), 5],
-  ]) {
-    const runner = play.actors.find((a) => a.id === id)
+  const d = park.base / Math.SQRT2
+  const bags = [new Vector3(-d, d), new Vector3(0, 2 * d), new Vector3(d, d)]
+  let fallback = 0
+  let scoredFromFirst = 0
+  for (const play of sample) {
+    const runners = play.actors.filter((a) => !a.fielding && a.id !== play.batter)
+    // Find the most advanced occupied bag before the pitch, even when
+    // another runner crosses the diamond during the play.
+    const start = (a) => new Vector3(...a.track[0][1])
+    const lead = bags.map((bag) => runners.find((a) => start(a).distanceTo(bag) < 1)).find(Boolean)
+    if (runners.length) assert.ok(lead)
+    else fallback++
+    const runner = lead ?? play.actors.find((a) => a.id === play.batter)
+    if (lead && start(lead).distanceTo(bags.at(-1)) < 1 &&
+        poseAt(lead.track, play.duration).position.length() < 1) scoredFromFirst++
     for (const aspect of [16 / 9, 4 / 3, 390 / 662]) {
       for (let t = -1.5; t <= play.duration; t += 1 / 30) {
         const { position, target, fov } = framing(play, t, { mode: 'runner' }, aspect, [])
@@ -242,4 +276,6 @@ test('the runner lens stays on the same player through turns and falls back to t
       }
     }
   }
+  assert.ok(fallback, 'need a play with empty bases')
+  assert.ok(scoredFromFirst, 'need a runner rounding second and third to score')
 })

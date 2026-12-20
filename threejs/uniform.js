@@ -151,8 +151,8 @@ function number(add, value, mirror, kit, shirt) {
         return new Vector2(b.y - a.y, a.x - b.x).normalize()
       })
       for (const [width, offset, color] of [
-        [0.019, 0.0028, kit.dark],
-        [0.014, 0.005, ivory],
+        [0.019, 0.0028, kit.numeral ? kit.trim : kit.dark],
+        [0.014, 0.005, kit.numeral ?? ivory],
       ]) {
         const vertices = []
         const indices = []

@@ -184,6 +184,7 @@ pub struct PlayViz {
     pub contests: Vec<crate::running::Contest>,
     pub first_base_call: Option<(f64, u16, bb_math::Vec3)>,
     pub home_decisions: Vec<crate::live::HomeDecision>,
+    pub pivot_slide: Option<crate::live::PivotSlide>,
     pub play: u32,
     pub label: String,
     pub pitch: Vec<[f64; 4]>,
@@ -283,6 +284,7 @@ pub struct Game {
     /// Who the players are (data-formats §2.4). The game takes their hands from it when it is
     /// built; no play reads it after that.
     pub rosters: Rosters,
+    pub(crate) park_index: u16,
     pub(crate) field: Field,
     pub st: RulesState,
     pub(crate) res: GameResult,
@@ -326,6 +328,20 @@ impl Game {
     }
 
     pub fn with_weather(seed: u64, record: bool, pop: &Population, weather: Conditions) -> Game {
+        Self::with_park(seed, record, pop, weather, crate::park::REFERENCE)
+    }
+
+    pub fn with_park(
+        seed: u64,
+        record: bool,
+        pop: &Population,
+        mut weather: Conditions,
+        index: u16,
+    ) -> Game {
+        let park = crate::park::get(index);
+        if park.index != crate::park::REFERENCE {
+            weather.elevation_ft = park.elevation_ft;
+        }
         let rosters = Rosters::generate(seed);
         // Each batter faces the other side's pitcher from his own side of the plate (a
         // switch hitter from the side opposite the pitcher's hand), with his own `BatSpeed`
@@ -381,11 +397,21 @@ impl Game {
             }
         }
         let mut g = Game {
-            field: Field { wet: weather.rain, ..Field::default() },
-            res: GameResult { weather, complete: true, ..Default::default() },
+            park_index: park.index,
+            field: Field {
+                wet: weather.rain,
+                ..park.field
+            },
+            res: GameResult {
+                weather,
+                complete: true,
+                ..Default::default()
+            },
             pending_rules: log.clone(),
             log,
-            writer: bb_schema::log::LogWriter::new(&crate::eventlog::header(seed, 0, &rosters, weather)),
+            writer: bb_schema::log::LogWriter::new(&crate::eventlog::header_with_park(
+                seed, 0, &rosters, weather, &park,
+            )),
             rosters,
             sc,
             bs,
@@ -749,6 +775,7 @@ impl Game {
                 viz.actors = out.actors.clone();
                 viz.first_base_call = out.first_base_call;
                 viz.home_decisions = out.home_decisions.clone();
+                viz.pivot_slide = out.pivot_slide;
                 viz.secured = out.secured.clone();
                 viz.released = out.released.clone();
                 viz.hurry = out.hurry.clone();
@@ -866,6 +893,10 @@ impl Game {
     /// Game-time conditions, with mean wind before individual gusts.
     pub fn weather(&self) -> Conditions {
         self.res.weather
+    }
+
+    pub fn park_index(&self) -> u16 {
+        self.park_index
     }
 
     /// The park this game is played in: the one the physics resolves every batted ball and

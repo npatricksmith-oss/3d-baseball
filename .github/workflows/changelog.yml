@@ -1,0 +1,53 @@
+name: Collect changelog
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+  # Recover if a merge was not yet visible in the API at push time.
+  schedule:
+    - cron: '17 8 * * *'
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: collect-changelog
+  cancel-in-progress: false
+
+jobs:
+  collect:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: main
+          persist-credentials: false
+      - name: Gather unlogged merges into CHANGELOG.md
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 bin/changelog.py collect
+      - uses: peter-evans/create-pull-request@197560e40247a4a511e4a792e6dbcfbcabd37b03 # v8.1.4
+        with:
+          base: main
+          branch: automation/changelog
+          delete-branch: true
+          add-paths: CHANGELOG.md
+          commit-message: Update the changelog from merged pull requests
+          title: Update the changelog from merged pull requests
+          body: |
+            ## What changed
+            This collects the changelog sentences from PRs merged into main since the last update.
+
+            ## Why
+            One shared PR keeps the history current without a separate PR for each change.
+
+            ## How it was tested
+            The collector checked PR numbers against the published log and skipped changelog-only PRs.
+            Please review the new lines in Files changed before merging.
+
+            ## Docs updated
+            Only CHANGELOG.md changes. This PR is exempt from a changelog line of its own.

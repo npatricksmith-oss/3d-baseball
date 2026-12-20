@@ -1,5 +1,5 @@
 import { catchGrip, shoulderCap } from './arms.js'
-import { legTarget, soleHeight } from './legs.js'
+import { legTarget, soleHeight, withinReach } from './legs.js'
 import { Vector3 as V } from 'three'
 import { ballAt, poseAt } from './tracks.js'
 import {
@@ -18,7 +18,7 @@ import {
 import { profile } from './profiles.js'
 import { gait, runningArm, runningTorso } from './gait.js'
 import { coveringStance, receivingStance } from './footwork.js'
-import { divingStop, diveStep, diveBack } from './field-slide.js'
+import { divingStop, diveStep, diveBack, feetFirst } from './field-slide.js'
 import { pickupSteps } from './field-steps.js'
 import { delivery } from './delivery.js'
 import { fieldingEvents } from './events.js'
@@ -150,6 +150,10 @@ function throwPath(release, releasePoint, aim, coil, flip, outfield, stature) {
       ])
 }
 
+// How far the hips sit back over the rear leg before a set throw, as a
+// share of stature.
+const THROW_SHIFT = 0.3
+
 export function playerPose(play, actor, t, contact, events, base) {
   // A pickoff starts with the ball already in the pitcher's hands.
   // Drive the ordinary throw from the step and recorded release.
@@ -165,6 +169,7 @@ export function playerPose(play, actor, t, contact, events, base) {
     base,
   )
   const pose = poseFor(play, actor, t, contact, event, base, steps)
+  if (play.pivotSlide?.runner === actor.id) feetFirst(pose, actor, play.pivotSlide, t, profile(actor))
   if (play.dive?.runner === actor.id) diveBack(pose, play, t, profile(actor))
   if (pose.glove.weight && event?.incoming?.lengthSq() && !event.reachOnly) {
     const { glove } = pose
@@ -345,12 +350,12 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
   const hips =
     heading +
     0.937 * extend -
-    0.13 * beat +
+    (0.13 + 0.04 * run.sprint) * beat +
     throwingSide * (throwMove - 0.68 * toss) * (0.817 - 1.231 * ease(release, -0.214, 0.012))
   const chest =
     heading +
     1.145 * extend +
-    0.19 * beat +
+    (0.19 + 0.09 * run.sprint) * beat +
     (!actor.fielding ? run.bank * 0.42 * (1 - shuffle) : 0) +
     throwingSide * (throwMove - 0.62 * toss) * (1.054 - 1.807 * ease(release, -0.121, 0.098))
   // Get the throwing shoulder to the side of a ground ball, leaving
@@ -384,6 +389,20 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
     const behind = setBack * throwMove * (1 - ease(release, 0, 0.283))
     pelvis.addScaledVector(front, -(flip ? 0.49 : 0.81) * behind)
     neck.addScaledVector(front, -behind)
+    // A throw is driven from the ground. The weight gathers over the
+    // back leg as the stride starts, then travels onto the front foot
+    // by the release, with the hips a little lower through the stride.
+    // A player throwing on the run, flipping the ball, turning a play
+    // on a base or getting up from a dive has no such step.
+    const held = flip || event.bag || event.touches?.length || event.diving
+    const set = held ? 0 : 1 - ease(speed, 0.75, 3.9)
+    const gathered =
+      THROW_SHIFT * style.stature * set * ease(release, -0.42, -0.26) * (1 - ease(release, -0.2, -0.02))
+    const toward = forward(outgoing)
+    pelvis.addScaledVector(toward, -gathered)
+    neck.addScaledVector(toward, -0.8 * gathered)
+    pelvis.z -= 0.25 * gathered
+    neck.z -= 0.25 * gathered
   }
   // Bring the web over the held ball and leave space to swing the
   // free arm past the knee as the glove folds to the chest.
@@ -426,7 +445,8 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
       chest,
       side * 0.203 * style.build,
       0,
-      (side === throwingSide ? -shoulderLift : shoulderLift) - side * 0.015 * balance,
+      (side === throwingSide ? -shoulderLift : shoulderLift) -
+        side * (0.015 + 0.013 * run.sprint) * balance,
     )
   let pocket
   let receiveBack = 0
@@ -680,6 +700,32 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
       toe = turn(toe, print.toe, weight)
     }
     ankle.z = Math.max(ankle.z, soleHeight(heel))
+    // A foot its stride has put out of reach comes up and trails. A foot
+    // held on a base, braced for a stretch or a throw, set for a pickup,
+    // or down in a slide or a dive stays where that move put it.
+    const held = Math.max(
+      stance,
+      reach,
+      plantSide === side ? plant : 0,
+      stop ? stop.weight : 0,
+      slide || 0,
+      leap || 0,
+      low,
+      throwMove,
+    )
+    withinReach(hip, ankle, 0.443 * style.stature, 1 - Math.min(1, held), Math.min(1, 2 * run.walk))
+    // The solver can pitch the toe down to fit a crouching shin. Keep
+    // the whole sole of a swinging shoe off the dirt until it lands.
+    // Only for a shoe that is where its stride put it: one held on a
+    // plant, a base or a dive keeps the height that move gave it.
+    const following = running * (1 - stance) * (1 - low) * (1 - throwMove) * (1 - (slide || 0))
+    const strided = print ? step.ankle.clone().lerp(print.ankle, weight) : step.ankle
+    const astray = ease(Math.hypot(ankle.x - strided.x, ankle.y - strided.y), 0.005, 0.05)
+    const clear =
+      (1 - astray) *
+      (print
+        ? lerp((step.clear ?? 0) * following, print.clear ?? 0, weight)
+        : (step.clear ?? 0) * following)
     return legTarget(
       hip,
       ankle,
@@ -688,6 +734,7 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
       hips,
       0.443 * style.stature,
       side * (0.089 + 0.14 * catcher + (glove ? 0 : 0.184 * stretch)),
+      clear,
     )
   }
 

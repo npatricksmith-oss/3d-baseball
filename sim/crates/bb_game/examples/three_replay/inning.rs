@@ -74,7 +74,7 @@ fn pickoff_replay(
             "tags": [{"at": c.t_tag as f32, "runner": c.runner}]
         }));
     }
-    let mut p = replay(play, catches, &game.rosters);
+    let mut p = replay(play, catches, &game.rosters, None);
     // The root stops behind the reaching hand. Keep the actual end of the
     // glide, including a tag that cut it short, on the replay clock.
     if let Some(d) = pick.viz.runner_dives.first() {
@@ -104,7 +104,12 @@ fn pitch_replay(
 ) -> Result<Value, Box<dyn Error>> {
     let bytes = timeline::encode(step, &game.st, &game.rosters);
     let play = flatbuffers::root::<tl::PlayTimeline>(&bytes)?;
-    let mut p = replay(play, pitch_catches(step), &game.rosters);
+    let mut p = replay(
+        play,
+        pitch_catches(step),
+        &game.rosters,
+        step.viz.pivot_slide,
+    );
     let name = |id| game.rosters.player(id).unwrap().full_name();
     let rec = &step.record;
     // The landing estimate in rec.call can be reversed on the field.
@@ -166,11 +171,18 @@ mod tests {
             assert_eq!(c.t_touch <= c.t_tag, safe);
             let bytes = timeline::encode(&step, &game.st, &game.rosters);
             let clip = flatbuffers::root::<tl::PlayTimeline>(&bytes).unwrap();
-            let tag = clip.markers().unwrap().iter()
-                .find(|m| m.kind() == tl::MarkerKind::Tag && m.agent() == c.cover).unwrap();
+            let tag = clip
+                .markers()
+                .unwrap()
+                .iter()
+                .find(|m| m.kind() == tl::MarkerKind::Tag && m.agent() == c.cover)
+                .unwrap();
             let catches = pitch_catches(&step);
             let receiver = catches.iter().find(|v| v["id"] == c.cover).unwrap();
-            assert_eq!(receiver["tags"], json!([{"at": tag.t(), "runner": c.runner}]));
+            assert_eq!(
+                receiver["tags"],
+                json!([{"at": tag.t(), "runner": c.runner}])
+            );
         }
     }
 

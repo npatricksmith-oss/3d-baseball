@@ -27,6 +27,7 @@
         <strong>3D Baseball</strong>
         <span id="seed"></span>
       </div>
+      <button id="league" hidden aria-haspopup="dialog">League</button>
       <select id="plays" aria-label="Choose a play"></select>
       <select id="view" aria-label="Camera">
         <option value="broadcast">Broadcast</option>
@@ -44,7 +45,27 @@
         <option value="field">Infield</option>
       </select>
     </header>
+    <dialog id="hub" aria-labelledby="hub-title">
+      <div class="hub-bar">
+        <div>
+          <small id="hub-season">3D Baseball</small>
+          <h1 id="hub-title">Leagues</h1>
+        </div>
+        <button id="hub-close" autofocus>Back to game</button>
+      </div>
+      <nav id="hub-tabs" aria-label="League screens"></nav>
+      <div id="hub-status" role="status"></div>
+      <div id="hub-content"></div>
+    </dialog>
     <canvas aria-label="Baseball play in 3D"></canvas>
+    <aside id="league-upgrade" hidden>
+      <strong>Reopen the launcher to use League</strong>
+      <div role="status">
+        Close the 3D Baseball (Three.js) launcher, open it again and choose
+        <b>Watch a new game</b>. From a terminal, press Ctrl+C and rerun the command.
+      </div>
+      <button type="button">Keep watching this game</button>
+    </aside>
     <aside id="scoreboard" hidden aria-label="Scoreboard">
       <strong></strong><div></div><div></div><div></div>
     </aside>
@@ -70,8 +91,23 @@
           <option value="1" selected>1×</option>
           <option value="2">2×</option>
         </select>
+        <button id="flag" hidden title="Flag this moment for the agents (F)">⚑ Flag play</button>
       </div>
     </main>
+    <dialog id="flag-dialog" aria-labelledby="flag-title">
+      <form method="dialog">
+        <h2 id="flag-title">Flag this play</h2>
+        <p id="flag-where"></p>
+        <label for="flag-note">What should the agents look at?</label>
+        <textarea id="flag-note" rows="5" maxlength="4000" required
+          placeholder="The shortstop should have thrown to second…"></textarea>
+        <p id="flag-status" role="status"></p>
+        <div class="flag-buttons">
+          <button type="button" id="flag-cancel">Cancel</button>
+          <button type="submit" id="flag-send">Save and send to GitHub</button>
+        </div>
+      </form>
+    </dialog>
     <p role="alert">Loading replay…</p>
     <script type="module" src="./main.js"></script>
   </body>

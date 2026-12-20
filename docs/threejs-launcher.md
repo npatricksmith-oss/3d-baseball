@@ -19,7 +19,8 @@ leaves both alone.
 ## Daily use
 
 1. Open **3D Baseball (Three.js)**. It checks for updates first. It moves a clean `main` copy straight
-   forward and otherwise says why it kept your version.
+   forward and otherwise says why it kept your version. After a successful update,
+   the launcher restarts once to load the new code before opening a game.
 2. Leave the seed blank for a new random game, or type a seed. Under **Watch**, choose the six-play
    reel, one inning (both halves, top or bottom) or the whole game. Inning and whole-game replays
    include pickoff attempts between pitches. Whole games include extra innings.
@@ -28,6 +29,9 @@ leaves both alone.
    can take a few minutes), then opens the viewer in the default browser at a
    `127.0.0.1` address. The page is only reachable from this laptop.
 4. Close the launcher window, or press **Stop and close**, to stop the local server.
+   This also stops any league work in progress and waits for the save lock to be
+   released. If you stopped during a save, reopen the league to check the last
+   committed day. A completed day stays saved even if its replay never opened.
 
 Each game gets a private replay and viewer. The launcher leaves `threejs/public/replay.json` alone
 and reuses a working `threejs/node_modules` if available. Otherwise it installs a separate copy
@@ -40,9 +44,69 @@ Once the old launcher has exited, it removes only the files recorded for that ga
 empty folders it created. An unexpected file, a missing or changed file, or a symbolic link
 leaves the entire session untouched.
 
+## League menu
+
+### First upgrade from a launcher without League
+
+The old launcher can load the new page while it is still running. If you see
+**Reopen the launcher to use League**, close the launcher window, open
+**3D Baseball (Three.js)** again and choose **Watch a new game**. In a terminal,
+press Ctrl+C and run the command again. Refreshing the tab alone keeps the old
+server. You can also dismiss the message and finish the exhibition first.
+
+### Try a scheduled game
+
+1. Open **3D Baseball (Three.js)** and choose **Watch a new game**. The short
+   reel is enough. Click **League** in the browser to pause the exhibition.
+2. Open a saved league or enter a name and seed and click **Create league**.
+   Each new league has 30 clubs and 162 games per club. Try seed `2026`
+   and the Boston Lanterns for a quick way to find the game-day controls.
+3. Click **Choose My club**, pick your club, then **Save club** and confirm.
+   The Hub shows your record, cap room and next opponent. You can also start
+   the game from **My club**.
+4. Choose **Watch in 3D** and confirm. Keep the launcher open. It plays and
+   saves the whole day once, then opens your scheduled game at the first
+   pitch. This can take a few minutes. Press **Play**. Use the camera, speed,
+   pitch list and batter jumps just as in a whole exhibition.
+5. Click **Back to Hub** at any time. Check the final, **Box score** and
+   **Standings**. **Replay in 3D** watches the same game from the beginning.
+   **Back to game** returns to the paused exhibition and its camera.
+
+### Following the season
+
+- **Play day** saves the same slate without opening the viewer. When your
+  club has no game, this is the way to advance. The next playoff round
+  includes its rest day. The Hub stops at the end of the season.
+- **Schedule** shows the last day and next day. **Lineups** compares the
+  orders against left- and right-handed starters. **Stats** shows regular
+  season batting totals for players in those orders. Playoff games count
+  separately. **Box score** includes both teams and substitutes from the
+  saved game log.
+- Watch or replay My club's game **before advancing again**. The replay and
+  box are available for the latest completed league day. **Leagues** lets
+  you reopen a save, including after restarting the launcher. Changing My
+  club switches which team's game you see.
+- Reloading during playback opens the same game at the start if it's still
+  current. Reloading during a save waits for the lock and opens the Hub.
+  If a request fails, use **Reopen league** to see the last saved day.
+  A second window may briefly hide **League** while a save is busy. The
+  button returns automatically.
+- The recording uses that day's actual players, starters, weather and
+  pitching workloads. The [home park](park-visuals.md#30-parks) supplies
+  the outfield wall, backstop and foul ground for both teams. Games saved
+  before named parks replay at Cedar Hollow with their original weather. The viewer checks the complete game against its saved
+  result before showing it. If a later simulator version can't reproduce
+  the game, the saved score and stats stand and the replay is refused.
+
+League files live in `$XDG_STATE_HOME/3d-baseball/threejs-leagues/`, normally
+`~/.local/state/3d-baseball/threejs-leagues/`. Archived pages and standalone
+Vite builds have no league access. League copying, lineup editing, advancing
+by week and starting another season are still open work.
+
 ## Saving and reopening
 
-- **Save this game** asks for a short note and stores the seed, date, note, the exported replay file
+- **Save exhibition** always archives the original exhibition, even while you watch a league game.
+  It asks for a short note and stores the seed, date, note, the exported replay file
   (`replay.json`) and the built viewer in `~/3D Baseball Saved Games/<date time> seed <N> - <note>/`.
   New saves include the player model and all 11 textures.
   Each save appears under a new name only when complete. An interrupted save can leave a hidden
@@ -56,6 +120,23 @@ leaves the entire session untouched.
     It does not change the save.
 - The same seed and simulator version export the same replay (`Determinism` in `bin/test_threejs_launcher.py`).
 
+## Flagging a play for the agents
+
+While watching, press **⚑ Flag play** (or the F key) at the moment that looks wrong. The replay
+pauses. Write what the agents should look at and press **Save and send to GitHub**.
+
+- The launcher saves the game once, the same way as **Save exhibition**, with a note starting
+  `Flagged:`. Later flags in the same game point to that save. A league game is not copied.
+- It files a GitHub issue labelled `play-report` with your note, the seed, the play, the moment
+  on the replay clock, the camera, the game code version and how to watch it again.
+- A copy of each report stays in `~/3D Baseball Saved Games/Play reports/`. If GitHub can't be
+  reached, the report is kept there and `bin/threejs_launcher.py --send-reports` sends it later.
+- A viewer address ending in `#play=12&t=1.250&view=game` opens play 12 of the list at
+  1.250 seconds with the game camera. Each issue gives the one for its moment.
+
+Agents: list open reports with `gh issue list --label play-report`. Close an issue when the
+fix is merged, or say in a comment why the play is right.
+
 ## From a terminal
 
 ```sh
@@ -64,14 +145,36 @@ bin/threejs_launcher.py --serve 42 --inning 3 --half top
 bin/threejs_launcher.py --serve 42 --whole-game --save "watch the 4th"
 bin/threejs_launcher.py --list-saved
 bin/threejs_launcher.py --open-saved "<folder name>" [--resimulate]
+bin/threejs_launcher.py --send-reports                # file play reports GitHub missed
 ```
 
 It prints `URL http://127.0.0.1:<port>/` and runs until its input closes or it is stopped.
-Ctrl-C also stops a build in progress and its child processes.
+Ctrl+C, closing the input pipe and termination signals stop the server and its
+league jobs, including child processes. Ctrl+C also stops a build in progress.
+A successful update keeps the same terminal options and input across the restart.
+Use `--no-update` with `--serve` to skip the update and restart.
 
 ## Tests
 
-`python3 bin/test_threejs_launcher.py` covers seed and argument handling, the update check, saving and
+For the league checks, run these from the repository root after `npm ci` in `threejs/`.
+
+```sh
+python3 bin/test_threejs_league.py
+node --test threejs/league.test.js
+(cd sim && cargo test --locked --no-fail-fast -p bb_league --example three_league)
+python3 bin/check_threejs_league.py
+```
+
+The endpoint tests include stopping a delayed child before it commits a
+SQLite transaction and a normal retry. The last command is an opt-in end-to-end
+check using Python Playwright and Chromium with WebGL 2. It starts a private
+launcher with temporary saves, checks the first-upgrade notice, holds and
+releases a real lock, watches one scheduled game, retries a
+stale request, checks both clubs and their recorded final, returns to the
+exhibition, then replays and reloads the game. Allow several minutes.
+
+`python3 bin/test_threejs_launcher.py` covers seed and argument handling, the update
+check, one-time restart in terminal and window modes, saving and
 listing, serving and stopping. With Rust installed, it checks that one seed exports identical bytes
 twice. After `npm ci` in `threejs/`, it also checks that the model and textures load after reopening a save.
 Run `cargo test --manifest-path sim/Cargo.toml --release -p bb_game --example three_replay` to check

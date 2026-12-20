@@ -11,11 +11,34 @@ import { review } from './review.js'
 import { swingPose } from './swing.js'
 import { ballAt, poseAt } from './tracks.js'
 
-function replay(seed, index, inning) {
-  const { plays, park } = exportReplay(seed, inning)
-  const play = plays.find((p) => p.index === index)
-  assert.ok(play, `missing regression play in game ${seed}`)
-  return analyze(play, park)
+// These seeds supply a mix of broadcast reels and an inning. Any play
+// can provide a regression, and a change in order cannot hide a match.
+let samples
+function recordedPlays() {
+  if (samples) return samples
+  const reels = [1, 58, 108, 17, 14, 159, 13, 48].map((seed) => exportReplay(seed))
+  const inning = exportReplay(223, 1)
+  reels.push(inning)
+  samples = reels.flatMap(({ plays, park }) =>
+    plays.filter((p) => !p.pitch || p.pitch.call === 'InPlay').map((p) => analyze(p, park)),
+  )
+  for (const p of savedPlays.feeds) samples.push(analyze(p, inning.park))
+  return samples
+}
+
+function checkEvents(title, matches, check) {
+  test(title, (t) => {
+    let count = 0
+    for (const game of recordedPlays()) {
+      for (const [index, event] of game.events.entries()) {
+        if (!matches(event, game, index)) continue
+        check(event, game, index)
+        count++
+      }
+    }
+    assert.ok(count, 'no matching events in the replays')
+    t.diagnostic(count + (count === 1 ? ' event' : ' events'))
+  })
 }
 
 function analyze(play, park) {
@@ -37,91 +60,92 @@ function glove(pose) {
   return pose.arms[pose.gloveArm]
 }
 
-test('58 / 3 keeps a foot on first for a short force', () => {
-  const { events, pose, park } = replay(58, 3)
-  const e = events[1]
-  assert.equal(e.base, 1)
-  assert.ok(e.stretchDistance < 1.1)
-  const receiver = pose(e, e.at)
-  assert.ok(onFirst(receiver, park))
-  let prev
-  for (let i = -42; i <= 90; i++) {
-    const p = pose(e, e.at + i / 120)
-    const [a, b] = p.legs
-    assert.ok(a.ankle.distanceTo(b.ankle) > 0.2)
-    for (const [j, leg] of p.legs.entries()) {
-      const other = prev?.legs[j]
-      if (other && leg.print.z === 0.092 && other.print.z === 0.092)
-        assert.ok(other.print.distanceTo(leg.print) < 1e-8)
-    }
-    prev = p
-  }
-  assert.ok(glove(receiver).hand.distanceTo(e.point) < 1e-6)
-})
-
-test('1 / 31 shows Murphy’s out on the recorded touch after the pickup', () => {
-  const game = replay(1, 31)
-  const { events, cues, pose, park, play } = game
-  assert.equal(events.length, 1)
-  const [pickup] = events
-  const [touch] = play.catches[0].touches
-  assert.equal(touch.base, 1)
-  assert.equal(touch.at.toFixed(3), '3.783')
-  assert.deepEqual(cues.at(-1), { t: touch.at, name: 'Touch' })
-  assert.ok(!onFirst(pose(pickup, pickup.at), park))
-  for (let i = 0; i <= 17; i++)
-    assert.ok(onFirst(pose(pickup, touch.at + i / 120), park))
-  assert.ok(!onFirst(pose(pickup, touch.at + 0.48), park))
-  visible(game, 0, touch.at)
-})
-
-test('223 / 59 keeps a diving catch in the closed glove through the last frame', () => {
-  const { events, play, pose } = replay(223, 59, 1)
-  const [e] = events
-  assert.ok(e.terminal && e.caughtInAir && e.diving)
-  const root = (t) => poseAt(e.actor.track, t).position
-  assert.ok(root(e.at).distanceTo(root(play.duration)) > 0.75)
-  for (let i = 0; i <= 90; i++) {
-    const t = e.at + (play.duration - e.at) * i / 90
-    const fielder = pose(e, t)
-    assert.ok(glove(fielder).hand.distanceTo(ballAt(play.ball, t)) < 0.035)
-    if (t > e.at + 0.08) assert.ok(fielder.glove.close > 0.8)
-  }
-})
-
-test('108 / 12 reaches the diving pickup with the body and keeps both arms in proportion', () => {
-  const { events, pose } = replay(108, 12)
-  const [e] = events
-  assert.ok(e.diving)
-  assert.ok(glove(pose(e, e.at)).hand.distanceTo(e.point) < 0.1)
-  const { stature } = profile(e.actor)
-  const previous = []
-  for (let i = -24; i <= 36; i++) {
-    const p = pose(e, e.at + i / 60)
-    assert.ok(p.neck.distanceTo(p.pelvis) < 0.68)
-    for (const [j, arm] of p.arms.entries()) {
-      const cap = shoulderCap(p, arm)
-      assert.ok(arm.shoulder.distanceTo(arm.hand) < 0.8)
-      solveArm(arm, cap, j ? 1 : -1, stature, j === p.gloveArm ? p.glove : null)
-      const upper = arm.elbow.clone().sub(cap)
-      const lower = arm.wrist.clone().sub(arm.elbow)
-      const bend = upper.angleTo(lower)
-      if (previous[j]) {
-        assert.ok(upper.angleTo(previous[j].upper) < 0.45)
-        assert.ok(Math.abs(bend - previous[j].bend) < 0.46)
+checkEvents('a short force keeps a foot on first',
+  (e) => e.base === 1 && !e.reachOnly && e.stretchDistance < 1.1,
+  (e, { pose, park }) => {
+    const receiver = pose(e, e.at)
+    assert.ok(onFirst(receiver, park))
+    let prev
+    for (let i = -42; i <= 90; i++) {
+      const p = pose(e, e.at + i / 120)
+      const [a, b] = p.legs
+      assert.ok(a.ankle.distanceTo(b.ankle) > 0.2)
+      for (const [j, leg] of p.legs.entries()) {
+        const other = prev?.legs[j]
+        if (other && leg.print.z === 0.092 && other.print.z === 0.092)
+          assert.ok(other.print.distanceTo(leg.print) < 1e-8)
       }
-      previous[j] = { upper, bend }
-      if (i >= 0 && i < 12) {
-        assert.ok(p.legs[j].knee.z > 0.075 && p.legs[j].knee.z < 0.125)
-        assert.ok(p.legs[j].ankle.z > 0.2)
+      prev = p
+    }
+    assert.ok(glove(receiver).hand.distanceTo(e.point) < 1e-6)
+  },
+)
+
+checkEvents('a fielder carrying the ball to first plants on the recorded touch',
+  (e) => !e.throwAt && e.touches.some((touch) => touch.base === 1 && touch.at > e.at + 0.108),
+  (pickup, game, index) => {
+    const { pose, park, cues, play } = game
+    const touch = play.catches[index].touches.find((c) => c.base === 1 && c.at > pickup.at + 0.108)
+    // A runner at third can get a sign after this touch.
+    assert.ok(cues.some((cue) => cue.name === 'Touch' && cue.t === touch.at))
+    assert.ok(!onFirst(pose(pickup, pickup.at), park))
+    for (let i = 0; i <= 17; i++)
+      assert.ok(onFirst(pose(pickup, touch.at + i / 120), park))
+    assert.ok(!onFirst(pose(pickup, touch.at + 0.48), park))
+    visible(game, index, touch.at)
+  },
+)
+
+checkEvents('a diving catch stays in the closed glove while the fielder slides after the catch',
+  (e, { play }) => {
+    if (!e.terminal || !e.caughtInAir || !e.diving) return false
+    const root = (t) => poseAt(e.actor.track, t).position
+    return root(e.at).distanceTo(root(play.duration)) > 0.75
+  },
+  (e, { play, pose }) => {
+    for (let i = 0; i <= 90; i++) {
+      const t = e.at + (play.duration - e.at) * i / 90
+      const fielder = pose(e, t)
+      assert.ok(glove(fielder).hand.distanceTo(ballAt(play.ball, t)) < 0.035)
+      if (t > e.at + 0.08) assert.ok(fielder.glove.close > 0.8)
+    }
+  },
+)
+
+// A full dive trails both feet. A shorter stop goes to one knee (diveStep).
+checkEvents('a full diving pickup keeps both arms in proportion through the rise',
+  (e) => e.diving && !e.caughtInAir && e.riseAt != null && e.offset > 1.7,
+  (e, { pose }) => {
+    assert.ok(glove(pose(e, e.at)).hand.distanceTo(e.point) < 0.1)
+    const { stature } = profile(e.actor)
+    const previous = []
+    for (let i = -24; i <= 36; i++) {
+      const p = pose(e, e.at + i / 60)
+      assert.ok(p.neck.distanceTo(p.pelvis) < 0.68)
+      for (const [j, arm] of p.arms.entries()) {
+        const cap = shoulderCap(p, arm)
+        assert.ok(arm.shoulder.distanceTo(arm.hand) < 0.8)
+        solveArm(arm, cap, j ? 1 : -1, stature, j === p.gloveArm ? p.glove : null)
+        const upper = arm.elbow.clone().sub(cap)
+        const lower = arm.wrist.clone().sub(arm.elbow)
+        const bend = upper.angleTo(lower)
+        if (previous[j]) {
+          assert.ok(upper.angleTo(previous[j].upper) < 0.45)
+          assert.ok(Math.abs(bend - previous[j].bend) < 0.46)
+        }
+        previous[j] = { upper, bend }
+        if (i >= 0 && i < 12) {
+          assert.ok(p.legs[j].knee.z > 0.075 && p.legs[j].knee.z < 0.125)
+          assert.ok(p.legs[j].ankle.z > 0.2)
+        }
       }
     }
-  }
-  const stand = pose(e, e.riseAt + 0.115)
-  const plant = stand.legs[stand.gloveArm].ankle
-  assert.ok(plant.z < 0.095)
-  assert.ok(plant.distanceTo(pose(e, e.riseAt + 0.16).legs[stand.gloveArm].ankle) < 0.001)
-})
+    const stand = pose(e, e.riseAt + 0.115)
+    const plant = stand.legs[stand.gloveArm].ankle
+    assert.ok(plant.z < 0.095)
+    assert.ok(plant.distanceTo(pose(e, e.riseAt + 0.16).legs[stand.gloveArm].ankle) < 0.001)
+  },
+)
 
 function visible({ play, events, timing }, index, t) {
   const shot = shotAt('broadcast', t, timing, events)
@@ -136,15 +160,12 @@ function visible({ play, events, timing }, index, t) {
   assert.ok(Math.abs(x) < 0.93 && Math.abs(y) < 0.93 && Math.abs(z) < 1)
 }
 
-test('17 / 29 Broadcast leaves room above Collins’s high fly at 16:9', () => {
-  const game = replay(17, 29)
-  const [e] = game.events
-  assert.ok(e.height > 2.79)
-  visible(game, 0, e.at)
+const highFly = (e) => e.caughtInAir && e.height > 2.79
+checkEvents('Broadcast leaves room above a high fly at 16:9', highFly, (e, game, index) => {
+  visible(game, index, e.at)
 })
 
-test('17 / 29 lifts the lead knee, folds the web in front and bends into the landing', () => {
-  const { pose, events: [e] } = replay(17, 29)
+checkEvents('a high catch lifts the lead knee and bends into the landing', highFly, (e, { pose }) => {
   const caught = pose(e, e.at)
   assert.ok(glove(caught).hand.distanceTo(e.point) < 1e-6)
   const lead = (p) => p.legs[p.gloveArm]
@@ -165,73 +186,88 @@ test('17 / 29 lifts the lead knee, folds the web in front and bends into the lan
   }
 })
 
-test('14 / 54 plants on second without a sudden drop off the edge', () => {
-  const { play, timing, park } = replay(14, 54)
-  const runner = play.actors.find((a) => a.id === play.batter)
-  const step = (t) => {
-    const leg = swingPose(play, runner, t, timing, park.base).legs[1]
-    fitToBase(leg, park.base)
-    return leg
+test('the home run trot plants on second without a sudden drop off the edge', (ctx) => {
+  let checked = 0
+  for (const { play, timing, park } of recordedPlays()) {
+    if (!/home run/i.test(play.summary)) continue
+    const runner = play.actors.find((a) => a.id === play.batter)
+    const y = park.base * Math.SQRT2
+    const distance = ([, [x, depth]]) => Math.hypot(x, depth - y)
+    const [crossing] = runner.track.reduce((a, b) => distance(a) < distance(b) ? a : b)
+    const previous = []
+    const hold = [0, 0]
+    let longest = 0
+    // Either foot may plant. Check both shoes at 1 ms intervals through
+    // the approach and the turn, including the instant each leaves the edge.
+    for (let j = -200; j <= 200; j++) {
+      const t = crossing + j / 1000
+      const { legs } = swingPose(play, runner, t, timing, park.base)
+      for (const [i, leg] of legs.entries()) {
+        fitToBase(leg, park.base)
+        const { ankle } = leg
+        const prev = previous[i]
+        if (prev) assert.ok(Math.abs(ankle.z - prev.z) < 0.006)
+        if (Math.hypot(ankle.x, ankle.y - y) < 0.36 && ankle.z === 0.182 && prev?.equals(ankle)) {
+          hold[i]++
+          longest = Math.max(longest, hold[i])
+        } else hold[i] = 0
+        previous[i] = ankle
+      }
+    }
+    assert.ok(longest >= 80, 'one flat print on second for at least 80 ms')
+    checked++
   }
-  let prev = step(11.03)
-  for (let j = 1; j <= 120; j++) {
-    const leg = step(11.03 + j / 1000)
-    assert.ok(Math.abs(leg.ankle.z - prev.ankle.z) < 0.006)
-    prev = leg
-  }
-  // Howard used to step over the bag and land on the dirt. He now
-  // holds the same flat print on top of second throughout the turn.
-  assert.equal(prev.ankle.z, 0.182)
-  assert.deepEqual(step(11.07).ankle, prev.ankle)
+  assert.ok(checked, 'no home run trots')
+  ctx.diagnostic(checked + ' trots')
 })
 
-test('159 / 37 Broadcast cuts from first to the covering pitcher before Receive', () => {
-  const game = replay(159, 37)
-  const { events, timing, cues } = game
-  const at = cues.find((c) => c.name === 'Receive').t
-  assert.equal(events[1].actor.id & 127, 1)
-  assert.equal(shotAt('broadcast', events[0].throwAt, timing, events).index, 0)
-  const pitcher = game.pose(events[1], at)
-  const pocket = glove(pitcher).hand
-  assert.ok(pocket.distanceTo(events[1].point) < 1e-6)
-  assert.ok(pocket.clone().sub(pitcher.neck).dot(forward(pitcher.chest)) > 0.25)
-  visible(game, 1, at - 1 / 60)
-  visible(game, 1, at)
-})
+checkEvents('Broadcast cuts to the pitcher covering first before the catch',
+  (e, game, i) => i > 0 && (e.actor.id & 127) === 1 && e.base === 1,
+  (e, game, index) => {
+    const { events, timing, cues } = game
+    const at = e.at
+    assert.ok(cues.some((c) => c.name === 'Receive' && c.t === at))
+    assert.equal(shotAt('broadcast', events[index - 1].throwAt, timing, events).index, index - 1)
+    const pitcher = game.pose(e, at)
+    const pocket = glove(pitcher).hand
+    assert.ok(pocket.distanceTo(e.point) < 1e-6)
+    assert.ok(pocket.clone().sub(pitcher.neck).dot(forward(pitcher.chest)) > 0.25)
+    visible(game, index, at - 1 / 60)
+    visible(game, index, at)
+  },
+)
 
-test('13 / 26 brings the web up gradually from a fully stretched pickup', () => {
-  const { events, pose } = replay(13, 26)
-  const [event] = events
-  const { stature } = profile(event.actor)
-  function bend(t) {
-    const p = pose(event, t)
-    const arm = glove(p)
-    const cap = shoulderCap(p, arm)
-    solveArm(arm, cap, p.gloveArm ? 1 : -1, stature, p.glove)
-    const upper = arm.elbow.clone().sub(cap)
-    const fore = arm.wrist.clone().sub(arm.elbow)
-    return (upper.angleTo(fore) * 180) / Math.PI
-  }
-  assert.ok(bend(event.at) < 18)
-  assert.ok(bend(event.at + 0.17) > 105)
-  for (let i = 0; i < 54; i++) {
-    const t = event.at + i / 240
-    assert.ok(Math.abs(bend(t + 1 / 60) - bend(t)) < 29)
-  }
-})
+checkEvents('a long reach on a low pickup brings the web up gradually',
+  (e, game, i) => i === 0 && e.throwAt != null && !e.diving && !e.caughtInAir &&
+    e.offset > 0.6 && e.height < 0.2,
+  (event, { pose }) => {
+    const { stature } = profile(event.actor)
+    function bend(t) {
+      const p = pose(event, t)
+      const arm = glove(p)
+      const cap = shoulderCap(p, arm)
+      solveArm(arm, cap, p.gloveArm ? 1 : -1, stature, p.glove)
+      const upper = arm.elbow.clone().sub(cap)
+      const fore = arm.wrist.clone().sub(arm.elbow)
+      return (upper.angleTo(fore) * 180) / Math.PI
+    }
+    assert.ok(bend(event.at) < 18)
+    assert.ok(bend(event.at + 0.17) > 105)
+    for (let i = 0; i < 54; i++) {
+      const t = event.at + i / 240
+      assert.ok(Math.abs(bend(t + 1 / 60) - bend(t)) < 29)
+    }
+  },
+)
 
-test('underhand feeds leave a palm facing up, including on the running turn', () => {
-  const live = replay(48, 3)
-  const [first, second] = savedPlays.feeds.map((p) => analyze(p, live.park))
-  for (const [game, from, to] of [[live, 3, 1], [first, 3, 1], [second, 4, 6]]) {
-    const { events, play, pose } = game
-    const [event, receiver] = events
-    assert.equal(event.actor.id & 127, from)
-    assert.equal(receiver.actor.id & 127, to)
-    assert.ok(event.throwAt && ballAt(play.ball, event.throwAt).z < 1.25)
+checkEvents('underhand feeds on a running turn leave the palm facing up',
+  (event, { play }) => {
+    if (event.throwAt == null || ballAt(play.ball, event.throwAt).z >= 1.25) return false
     const position = (dt) => poseAt(event.actor.track, event.at + dt).position
     const approach = position(0.05).sub(position(-0.05))
-    assert.ok(approach.length() > 0.6 && approach.angleTo(event.target) > 1, 'running turn')
+    return approach.length() > 0.6 && approach.angleTo(event.target) > 1
+  },
+  (event, { play, pose }) => {
     const { stature } = profile(event.actor)
     function sample(dt) {
       const p = pose(event, event.throwAt + dt)
@@ -249,5 +285,5 @@ test('underhand feeds leave a palm facing up, including on the running turn', ()
     assert.ok(sample(0.055).hand.z > release.hand.z + 0.1)
     const side = pose(event, event.throwAt).gloveArm ? -1 : 1
     assert.ok(-side * release.palm.elements[10] > 0.83)
-  }
-})
+  },
+)

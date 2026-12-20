@@ -2,10 +2,14 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { Vector3 } from 'three'
-import { batAt } from './tracks.js'
+import { batAt, poseAt } from './tracks.js'
 import { swingTiming, swingPose } from './swing.js'
+import { forward } from './motion.js'
+import { soleHeight, studShift } from './legs.js'
 
-const { plays } = JSON.parse(readFileSync('public/replay.json'))
+const { park, plays } = JSON.parse(readFileSync('public/replay.json'))
+// How many hitters ran a ball out and had their first steps checked.
+let ranOut = 0
 for (const play of plays) {
   const timing = swingTiming(play)
   const actor = play.actors.find((a) => a.id === play.batter)
@@ -72,10 +76,82 @@ for (const play of plays) {
     }
     assert.ok(front.distanceTo(pose(finish).legs[1].ankle) < 1e-6)
     assert.ok(pose(finish).legs[0].ankle.z > 0.2)
-    for (const [i, at] of [[0, finish + 0.13], [1, finish + 0.13 + Math.PI / 18]]) {
-      const planted = pose(at).legs[i].ankle
-      assert.ok(Math.abs(planted.z - 0.092) < 1e-6)
-      assert.ok(planted.distanceTo(pose(at + 0.08).legs[i].ankle) < 1e-6)
+  })
+  test('play ' + play.index + ' crosses over out of the box while the front foot pushes', () => {
+    // Draw him as the viewer does, on the field with its bases.
+    const { finish } = timing
+    const pose = (t) => swingPose(play, actor, t, timing, park.base)
+    const studs = ({ ankle, toe, heel }) =>
+      ankle.clone().addScaledVector(forward(toe), -studShift(heel)).setZ(ankle.z - soleHeight(heel))
+    // The front foot turns on the ball of the foot, 13 cm ahead of the ankle.
+    const ball = ({ ankle, toe, heel }) =>
+      ankle.clone().addScaledVector(forward(toe), 0.13 - studShift(heel)).setZ(ankle.z - soleHeight(heel))
+    // A foot pushing out to the side rolls onto its inside edge, which
+    // raises the ankle a centimetre or two with the studs still down.
+    const down = (t, i, slack = 1e-6) => Math.abs(studs(pose(t).legs[i]).z) < slack
+    const tick = 1 / 480
+    // Find each footfall by what the foot does, not by the clock.
+    let first = finish
+    while (!down(first, 0) && first < finish + 0.5) first += tick
+    let off = first
+    while (down(off, 1, 0.02) && off < first + 0.5) off += tick
+    let second = off
+    while (!down(second, 1) && second < off + 0.5) second += tick
+    assert.ok(first < finish + 0.3 && off < first + 0.3 && second < off + 0.3)
+    if (pose(second).pelvis.distanceTo(pose(finish).pelvis) < 0.5) return
+    ranOut++
+    // The back foot comes through and lands toward first while the front
+    // foot is still down behind it. The front foot has turned on the ball
+    // of the foot and its heel has come up: it is pushing him out of the
+    // box. Then it comes through for the second step.
+    const toFirst = pose(second).pelvis.clone().sub(pose(finish).pelvis).setZ(0).normalize()
+    const landed = pose(first).legs[0]
+    assert.ok(Math.abs(landed.ankle.z - 0.092) < 1e-6, 'the first step lands flat')
+    assert.ok(landed.ankle.clone().sub(pose(first).legs[1].ankle).dot(toFirst) > 0.15)
+    assert.ok(off - first > 0.06, 'the front foot leaves ' + (off - first) + ' s after the first step lands')
+    assert.ok(pose(off - tick).legs[1].heel > 0.5)
+    assert.ok(second - first > 0.2 && second - first < 0.3)
+    const pivot = ball(pose(finish).legs[1])
+    // Stop a moment before it leaves: it is already rolling off the toe.
+    for (let t = finish; t < off - 0.03; t += 0.01)
+      assert.ok(pivot.distanceTo(ball(pose(t).legs[1])) < 0.035)
+    // Each of the two steps keeps its studs where they landed.
+    for (const [i, at] of [[0, first], [1, second]]) {
+      const planted = studs(pose(at).legs[i])
+      for (let dt = 0.01; dt <= 0.08; dt += 0.01)
+        assert.ok(planted.distanceTo(studs(pose(at + dt).legs[i])) < 1e-6)
+    }
+    // He does not stand up and then fold. His chest tips toward first
+    // steadily, from the end of the swing through the second step.
+    const lean = (t) => {
+      const spine = pose(t).neck.clone().sub(pose(t).pelvis)
+      return Math.atan2(spine.dot(toFirst), spine.z) * (180 / Math.PI)
+    }
+    assert.ok(lean(second) > 40 && lean(second) < 60, 'lean at the second step ' + lean(second))
+    for (let t = finish; t < second; t += 1 / 60)
+      assert.ok(lean(t + 1 / 60) - lean(t) < 7.5, 'chest snaps forward at ' + t)
+    // He bends as his legs push him toward first, not before. While he
+    // has barely left his spot he is still nearly upright with his hips
+    // up. His first steps stay low and drive back at the ground: feet
+    // lifted high over ground he is hardly covering look like marching
+    // on the spot.
+    const spot = poseAt(actor.track, 0).position
+    const gone = (t) => poseAt(actor.track, t).position.distanceTo(spot)
+    const hips = pose(finish).pelvis.z
+    for (let t = finish; gone(t) < 2 && t < finish + 2; t += 1 / 120) {
+      const now = pose(t)
+      const at = ' after ' + gone(t).toFixed(2) + ' m'
+      if (gone(t) < 0.25) {
+        assert.ok(lean(t) < 25, 'leaning ' + lean(t) + at)
+        assert.ok(hips - now.pelvis.z < 0.03, 'hips down ' + (hips - now.pelvis.z) + at)
+      }
+      if (gone(t) < 0.5) assert.ok(lean(t) < 35, 'leaning ' + lean(t) + at)
+      if (gone(t) > 1)
+        for (const leg of now.legs) assert.ok(leg.ankle.z < 0.43, 'foot up ' + leg.ankle.z + at)
     }
   })
 }
+
+test('at least one hitter runs a ball out, so the first steps are checked', () => {
+  assert.ok(ranOut > 0, 'no play in the replay has a hitter leaving the box')
+})
