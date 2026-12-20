@@ -4,6 +4,8 @@ import { readFileSync } from 'node:fs'
 import { Vector3 } from 'three'
 import { batAt } from './tracks.js'
 import { swingTiming, swingPose } from './swing.js'
+import { forward } from './motion.js'
+import { soleHeight, studShift } from './legs.js'
 
 const { plays } = JSON.parse(readFileSync('public/replay.json'))
 for (const play of plays) {
@@ -72,10 +74,18 @@ for (const play of plays) {
     }
     assert.ok(front.distanceTo(pose(finish).legs[1].ankle) < 1e-6)
     assert.ok(pose(finish).legs[0].ankle.z > 0.2)
+    // The first step out of the box lands flat. The second is already a
+    // push: it lands on the studs under the forefoot with the heel up.
+    // Either way the studs stay where they landed.
+    const studs = ({ ankle, toe, heel }) =>
+      ankle.clone().addScaledVector(forward(toe), -studShift(heel)).setZ(ankle.z - soleHeight(heel))
     for (const [i, at] of [[0, finish + 0.13], [1, finish + 0.13 + Math.PI / 18]]) {
-      const planted = pose(at).legs[i].ankle
-      assert.ok(Math.abs(planted.z - 0.092) < 1e-6)
-      assert.ok(planted.distanceTo(pose(at + 0.08).legs[i].ankle) < 1e-6)
+      const landed = pose(at).legs[i]
+      const planted = studs(landed)
+      assert.ok(Math.abs(planted.z) < 1e-6)
+      if (i === 0) assert.ok(Math.abs(landed.ankle.z - 0.092) < 1e-6)
+      for (let dt = 0.01; dt <= 0.08; dt += 0.01)
+        assert.ok(planted.distanceTo(studs(pose(at + dt).legs[i])) < 1e-6)
     }
   })
 }

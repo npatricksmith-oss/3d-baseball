@@ -340,7 +340,9 @@ function pose(play, actor, t, timing, base, last, planning = false) {
       toe = step.toe
       heel = step.heel
     }
-    const leg = legTarget(hip, ankle, toe, heel, hips, 0.44 * stature, side * 0.086)
+    // Keep the whole sole of a swinging shoe off the dirt until it lands.
+    const clear = step.initial ? 0 : (step.clear ?? 0)
+    const leg = legTarget(hip, ankle, toe, heel, hips, 0.44 * stature, side * 0.086, clear)
     leg.runner = true
     legs.push(leg)
 

@@ -30,6 +30,7 @@ export function soleHeight(heel) {
     0.083 * c + 0.142 * s,
     0.072 * c + 0.158 * s,
     0.055 * c + 0.181 * s,
+    0.047 * c + 0.19 * s,
     0.035 * c + 0.203 * s,
   )
 }
@@ -79,7 +80,9 @@ export function solveLeg(leg, ground = 0) {
     }
     leg.heel = angle
     ankle.copy(start).addScaledVector(ahead, (studShift(angle) - studShift(initial)) * roll)
-    ankle.z = ground + Math.max(start.z, soleHeight(angle))
+    // A swinging shoe keeps its whole sole leg.clear above the dirt,
+    // however far the solver has to pitch the toe down.
+    ankle.z = ground + Math.max(start.z, soleHeight(angle) + (leg.clear ?? 0))
   }
   // When the legs split, transfer the weight to the inside edge of
   // the cleat. Rotate about the studs, not about the ankle centre.
@@ -100,7 +103,7 @@ export function solveLeg(leg, ground = 0) {
   return leg
 }
 
-export function legTarget(hip, ankle, toe, heel, hips, length, opening) {
+export function legTarget(hip, ankle, toe, heel, hips, length, opening, clear = 0) {
   const delta = turn(hips, toe, 1) - hips
   const maxAngle = 1.28
   if (Math.abs(delta) > maxAngle) toe = hips + clamp(delta, -maxAngle, maxAngle)
@@ -114,5 +117,6 @@ export function legTarget(hip, ankle, toe, heel, hips, length, opening) {
     toe -= bias * 0.379
     opening -= bias * 0.21
   }
-  return solveLeg({ hip, ankle, toe, pitch: heel, print: ankle.clone(), length, opening })
+  if (clear) ankle.z = Math.max(ankle.z, soleHeight(heel) + clear)
+  return solveLeg({ hip, ankle, toe, pitch: heel, print: ankle.clone(), length, opening, clear })
 }

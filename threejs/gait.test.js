@@ -196,17 +196,40 @@ test('the walk back rolls from heel to toe and transfers weight over the support
 test('a full stride lands on the forefoot, absorbs the step, drives past and has flight', () => {
   for (const play of matching(runningReel, 'a groundout sprint',
     (p) => /ground out/i.test(p.summary))) {
-    const { pose, run } = runner(play)
-    const at = 2.164
+    const { pose, run, first, actor } = runner(play)
+    // Find a left-foot contact at full speed by what the foot does: the
+    // landing, the flattest moment, late in the push, and mid-flight.
+    const grounded = (t, i) => {
+      const { ankle, heel } = pose(t).legs[i]
+      return ankle.z - soleHeight(heel) < 1e-6
+    }
+    const step = 1 / 480
+    let at = first + 1
+    while (at < actor.track.at(-1)[0] && !(run(at).speed > 7 && !grounded(at - step, 0) && grounded(at, 0)))
+      at += step
+    assert.ok(run(at).speed > 7, 'no left-foot landing at full speed')
+    let off = at
+    while (grounded(off + step, 0)) off += step
+    let next = off
+    while (!grounded(next + step, 1)) next += step
+    assert.ok(off - at > 0.07 && next - off > 0.06, 'a full stride has a contact and a flight')
+    let flattest = at
+    for (let t = at; t <= off; t += step)
+      if (pose(t).legs[0].heel < pose(flattest).legs[0].heel) flattest = t
+    at += step
     const hit = pose(at)
-    const down = pose(at + 0.036)
-    const passing = pose(at + 0.082)
-    const airborne = pose(at + 0.153)
+    const down = pose(flattest)
+    const passing = pose(at + 0.8 * (off - at))
+    const airborne = pose((off + next) / 2)
     const ahead = forward(run(at).heading)
     const distance = (a, b) => a.clone().sub(b).dot(ahead)
     const kneeBend = ({ hip, knee, ankle }) => knee.clone().sub(hip).angleTo(ankle.clone().sub(knee))
     assert.ok(hit.legs[0].heel > 0.185 && down.legs[0].heel < 0.01 && passing.legs[0].heel > 0.29)
-    assert.ok(kneeBend(down.legs[0]) > kneeBend(hit.legs[0]) + 0.18)
+    // The knee gives as the weight comes onto the leg, before the push.
+    let deepest = 0
+    for (let t = at; t <= (at + off) / 2; t += step)
+      deepest = Math.max(deepest, kneeBend(pose(t).legs[0]))
+    assert.ok(deepest > kneeBend(hit.legs[0]) + 0.18)
     assert.ok(distance(passing.legs[1].knee, passing.legs[0].knee) > 0.16)
     assert.ok(airborne.legs.every(({ ankle }) => ankle.z > 0.18))
     assert.ok(airborne.pelvis.z > down.pelvis.z + 0.03)
@@ -218,10 +241,18 @@ test('a full stride lands on the forefoot, absorbs the step, drives past and has
         .setZ(ankle.z - 0.13 * Math.sin(heel) - 0.092 * Math.cos(heel))
     const planted = stud(hit.legs[0])
     assert.ok(Math.abs(planted.z) < 1e-6)
-    for (let i = 1; i <= 20; i++) {
-      const foot = pose(at + i / 240).legs[0]
-      assert.ok(stud(foot).distanceTo(planted) < 1e-6)
+    // The front studs hold their spot on the dirt for the whole contact.
+    // Late in the push the shoe rolls onto its toe cap and they lift a little.
+    for (let t = at; t <= off; t += 1 / 240) {
+      const now = stud(pose(t).legs[0])
+      assert.ok(Math.hypot(now.x - planted.x, now.y - planted.y) < 1e-6)
+      assert.ok(now.z > -1e-6 && now.z < 0.03)
     }
+    // The push ends on the toes with the leg nearly straight behind the hips.
+    const last = pose(off).legs[0]
+    assert.ok(last.heel > 0.6, 'the heel comes up at toe-off')
+    assert.ok(distance(last.hip, last.ankle) > 0.3, 'the foot leaves the ground behind the hips')
+    assert.ok(last.hip.distanceTo(last.ankle) < 0.98 * profile(actor).stature)
     for (const [p, leg] of [
       [hit, 0],
       [airborne, 1],
