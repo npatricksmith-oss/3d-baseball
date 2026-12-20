@@ -1,3 +1,4 @@
+import { commentMenu, parseReplayTarget } from './comments.js'
 import { leagueMenu } from './league.js'
 import { loadAthlete } from './athlete.js'
 import { advancePitch, inningControls } from './inning.js'
@@ -25,10 +26,12 @@ async function loadReplay() {
 }
 
 async function start() {
+  const canvas = document.querySelector('canvas')
   const [exhibition, athlete] = await Promise.all([loadReplay(), loadAthlete()])
-  const render = createScene(document.querySelector('canvas'), exhibition, athlete)
-  let data, inning, board, controls, pausedExhibition, uniforms
-  function loadGame(recording, codes, kits) {
+  const render = createScene(canvas, exhibition, athlete)
+  let data, inning, board, controls, pausedExhibition, uniforms, currentCodes
+  function loadGame(recording, codes = recording.codes, kits = recording.uniforms) {
+    currentCodes = codes
     uniforms = kits
     data = recording
     list.replaceChildren()
@@ -58,6 +61,7 @@ async function start() {
     last,
     running,
     pending,
+    pendingSnapshot,
     rate = Number(speed.value)
   function schedule() {
     if (pending == null) pending = requestAnimationFrame(frame)
@@ -150,7 +154,46 @@ async function start() {
     if (inning) board(list.selectedIndex, t >= Math.min(info.ballEnd, play.duration))
     highlightCue()
     render(play, t, view.value, info, running, dt, uniforms)
+    if (pendingSnapshot) {
+      const done = pendingSnapshot
+      pendingSnapshot = null
+      try {
+        done(canvas.toDataURL('image/png'))
+      } catch {
+        done(null)
+      }
+    }
     if (running) schedule()
+  }
+  function captureFrame() {
+    if (pendingSnapshot) pendingSnapshot(null)
+    return new Promise((resolve) => {
+      const timer = setTimeout(() => {
+        if (pendingSnapshot === done) {
+          pendingSnapshot = null
+          resolve(null)
+        }
+      }, 1500)
+      const done = (value) => {
+        clearTimeout(timer)
+        resolve(value)
+      }
+      pendingSnapshot = done
+      schedule()
+    })
+  }
+  function commentSnapshot() {
+    return {
+      recording: data,
+      play,
+      t,
+      camera: view.value,
+      cameraLabel: view.selectedOptions[0]?.textContent || view.value,
+      speed: speed.value,
+      codes: currentCodes,
+      uniforms,
+      league: currentCodes ? history.state?.league || { day: data.day } : null,
+    }
   }
   list.onchange = select
   toggle.onclick = () => {
@@ -188,7 +231,7 @@ async function start() {
     pausedExhibition = null
   }
   window.addEventListener('keydown', (event) => {
-    if (byId('hub').open) return
+    if (byId('hub').open || byId('comment-dialog').open) return
     if (event.altKey || event.metaKey || event.ctrlKey || event.target.tagName === 'SELECT') return
     if (event.code === 'Space') {
       if (event.target.tagName === 'BUTTON') return
@@ -201,9 +244,13 @@ async function start() {
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) run(false)
   })
+  const target = parseReplayTarget(location.search, view.options)
   loadGame(exhibition)
+  if (target.view) view.value = target.view
   select()
+  if (target.t != null) seek(target.t)
   leagueMenu(() => run(false), watch, backToExhibition)
+  commentMenu(commentSnapshot, () => run(false), captureFrame)
   status.hidden = true
 }
 

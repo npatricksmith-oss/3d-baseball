@@ -28,6 +28,7 @@
         <span id="seed"></span>
       </div>
       <button id="league" hidden aria-haspopup="dialog">League</button>
+      <button id="comment" hidden aria-haspopup="dialog">Comment</button>
       <select id="plays" aria-label="Choose a play"></select>
       <select id="view" aria-label="Camera">
         <option value="broadcast">Broadcast</option>
@@ -56,6 +57,30 @@
       <nav id="hub-tabs" aria-label="League screens"></nav>
       <div id="hub-status" role="status"></div>
       <div id="hub-content"></div>
+    </dialog>
+    <dialog id="comment-dialog" aria-labelledby="comment-title">
+      <form id="comment-form">
+        <div class="hub-bar">
+          <div>
+            <small>Save this moment</small>
+            <h1 id="comment-title">Comment on play</h1>
+          </div>
+          <button id="comment-cancel" type="button">Cancel</button>
+        </div>
+        <p id="comment-meta"></p>
+        <label for="comment-text">What should we look at?</label>
+        <textarea
+          id="comment-text"
+          rows="4"
+          maxlength="2000"
+          placeholder="Describe what looks wrong at this moment…"
+          autofocus
+        ></textarea>
+        <div id="comment-status" role="status"></div>
+        <div class="comment-actions">
+          <button id="comment-save" type="submit" class="primary">Save comment</button>
+        </div>
+      </form>
     </dialog>
     <canvas aria-label="Baseball play in 3D"></canvas>
     <aside id="league-upgrade" hidden>

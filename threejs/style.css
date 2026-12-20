@@ -479,3 +479,81 @@ canvas, #scoreboard {
 #hub .hub-grid td, #hub .hub-grid th {
   padding: 7px 5px;
 }
+#comment-dialog {
+  width: min(560px, 94vw);
+  max-width: none;
+  background: linear-gradient(135deg, #172f42, var(--ink) 52%);
+  color: inherit;
+  padding: clamp(16px, 3vw, 26px);
+  border: 1px solid #426076;
+  border-radius: 14px;
+  box-shadow: 0 16px 80px #02142099;
+}
+#comment-dialog::backdrop {
+  background: #020d18b8;
+}
+#comment-dialog small {
+  text-transform: uppercase;
+  color: var(--gold);
+  letter-spacing: 0.12em;
+  font-weight: 750;
+}
+#comment-title {
+  font-size: clamp(20px, 3vw, 26px);
+  letter-spacing: -0.03em;
+  margin: 3px 0;
+}
+#comment-meta {
+  color: var(--soft);
+  font-size: 13px;
+  line-height: 1.45;
+  margin: 10px 0 14px;
+}
+#comment-form label {
+  display: block;
+  font-weight: 600;
+  margin-bottom: 6px;
+}
+#comment-text {
+  width: 100%;
+  resize: vertical;
+  border-radius: 6px;
+  border: 1px solid #ffffff30;
+  background: var(--ink);
+  color: #f5f6f1;
+  font: inherit;
+  padding: 10px;
+}
+#comment-text:focus-visible {
+  outline: 2px solid #ffeea3;
+  outline-offset: 1px;
+}
+#comment-status {
+  margin-top: 10px;
+  font-size: 13px;
+  color: var(--soft);
+  min-height: 18px;
+}
+#comment-status[data-state='error'] {
+  color: #ff9c8a;
+}
+#comment-status[data-state='saved'] {
+  color: #96e6a1;
+}
+.comment-actions {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 14px;
+}
+#comment-save {
+  background: var(--gold);
+  color: var(--ink);
+  font-weight: 740;
+}
+#comment-save:hover:not(:disabled) {
+  background: #ffda87;
+}
+#comment-save:disabled {
+  opacity: 0.65;
+  cursor: default;
+}

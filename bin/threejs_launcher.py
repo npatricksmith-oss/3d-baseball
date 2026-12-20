@@ -30,6 +30,7 @@ from threading import Event, Thread
 import time
 
 from threejs_files import Workspace, create, directory, publish, read_file
+import threejs_comments
 import threejs_league
 import launcher as base  # Reuse the Unreal launcher's safe update check.
 
@@ -363,11 +364,14 @@ def tool_env():
 class Quiet(http.server.SimpleHTTPRequestHandler):
     def do_POST(self):
         # A saved replay can include its own scripts. Never grant that
-        # archived page access to the current league files.
-        if self.path != "/league" or not self.server.leagues:
-            self.send_error(404)
+        # archived page access to the current league or comment files.
+        if self.path == "/league" and self.server.leagues:
+            threejs_league.respond(self, STATE / "threejs-leagues", ROOT, tool_env())
             return
-        threejs_league.respond(self, STATE / "threejs-leagues", ROOT, tool_env())
+        if self.path == "/comment" and self.server.comments is not None:
+            threejs_comments.respond(self, folder=self.server.comments, game_commit=_game_commit())
+            return
+        self.send_error(404)
 
     def translate_path(self, path):
         translated = super().translate_path(path)
@@ -571,6 +575,11 @@ class Session:
         handler = lambda *a, **k: Quiet(*a, directory=str(directory), **k)  # noqa: E731
         self.server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler)
         self.server.leagues = self.league_jobs if self.saved_path is None else None
+        self.server.comments = (
+            (Path(os.getenv("BB_PLAY_COMMENTS")) if os.getenv("BB_PLAY_COMMENTS") else SAVED / "comments")
+            if self.saved_path is None
+            else None
+        )
         self.server.daemon_threads = True
         self.thread = Thread(target=self.server.serve_forever, daemon=True)
         self.thread.start()
