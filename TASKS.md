@@ -1,12 +1,14 @@
 # Task List
 
-Unreal is paused (owner, 2026-12-18); Three.js is the game's client for now. Three.js work is tracked in THREEJS-TASKS.md.
+**GitHub Issues is the source of truth for open tasks** ([browse all open issues](https://github.com/npatricksmith-oss/3d-baseball/issues) · [milestones](https://github.com/npatricksmith-oss/3d-baseball/milestones) · [WIP board #21](https://github.com/npatricksmith-oss/3d-baseball/issues/21)).
 
-**Last updated:** 2026-12-19
+Unreal is paused (owner, 2026-12-18); Three.js is the game's client for now. Three.js work is tracked in [THREEJS-TASKS.md](THREEJS-TASKS.md).
+
+**Last updated:** 2026-12-20
 
 [Design](PLAN.md) · [Owner’s checklist](observations.md) · [Metrics](docs/metrics-ledger.md) · [Archived handoffs](docs/archive/TASKS-history-2026-11.md)
 
-Replace “Resume here” at handoff. Remove completed tasks and record results in commits, the ledger and the owner’s checklist. Keep this file under 30 KB.
+This file is a slim index linking each task to its GitHub issue. Manage status, discussion, and sub-items on GitHub, and close tasks with `Fixes #<N>` in your PR. Keep this file under 30 KB.
 
 Status: `[ ]` not started · `[~]` partly done · `[?]` needs an owner decision
 
@@ -22,13 +24,8 @@ See the [December 12 handoff](docs/archive/TASKS-history-2026-12.md) for the dou
 
 ## League build
 
-- [~] **Long all-computer test, 2026-12-15** ([note](docs/calibration/2026-12-15-league-long-test.md)): 2 seasons, 2 off-seasons, ~15 save reloads, no crash, nothing impossible; about 20 min a season on 4 cores. Findings, by importance:
-  - [x] Farm pitching (2026-12-16). Spare starters cover an empty bullpen and the manager calls for relief at 120 pitches. In two seasons every side kept at least one pitcher in reserve across 1,800 farm games. No outing exceeded 120 at either level.
-  - [ ] Scoring remains low in the rerun at 3.76 and 3.81 runs per team-game (MLB 4.4, recalled). Home runs are high at 1.37 and 1.38 (MLB 1.12), walks low at 7.7% and 7.6% (MLB 8.3%), doubles low.
-  - [ ] Top relievers pitch 102-114 games (MLB about 80, recalled) while starters go 5.76 innings (MLB 5.2, recalled): AI manager's reliever pick and starter hook.
-  - [ ] Blown saves and holds not in league lines; injuries not modelled (D18); a save is 200 MB a season; no per-game timing recorded.
-  - [ ] Rotation re-rank after trades: a rested-starter skip is in; a real five-day plan is not.
-- [~] B9 [Unreal screens](docs/media/league-screens/README.md) (Unreal — paused). The first pass was read-only. See the linked notes for management and the remaining screens. [League and stats tasks](docs/league-tasks.md) → THREEJS-TASKS.md
+- [~] [#117](https://github.com/npatricksmith-oss/3d-baseball/issues/117) League 2-season test findings: scoring, reliever usage, stats & rotation (`league`, `sim`)
+- [~] [#118](https://github.com/npatricksmith-oss/3d-baseball/issues/118) Unreal (paused): B9 Unreal screens (Unreal — paused) (`sim`, `unreal-paused`)
 - League inputs for the view include player height and build, name and country pools, scouting reports (Dec 16 in observations.md), saved games, transactions and player histories. See [league work](docs/league-tasks.md).
 
 ---
@@ -37,14 +34,14 @@ See the [December 12 handoff](docs/archive/TASKS-history-2026-12.md) for the dou
 
 The owner watched a whole game in the browser. His five items are at the top of [THREEJS-TASKS.md](THREEJS-TASKS.md#owners-review-2026-12-19-do-these-first). Two need the game itself:
 
-- [ ] **A runner stops dead at a base.** With no slide he goes from 8 m/s to standing in about 0.1 s (a stand-up double, or first to second on a ground out). Have him brake into the bag when nothing is on him, and slide when the play is close, so that his arrival time is the real one. This is the open half of “Model the braking distance and slide during the play” under [Runners](#1-runners-agent-models-6364-decision-model-note). It changes close plays, so it needs both 300-game sets.
-- [ ] **Spin in the browser recording.** `three_replay` writes the ball’s position and velocity only. Add the spin of each stretch of flight (`spin_radps` in the timeline) so the browser can turn the ball.
+- [ ] [#119](https://github.com/npatricksmith-oss/3d-baseball/issues/119) Owner review (sim): Runner stops dead at a base instead of braking or sliding (`owner-first`, `sim`)
+- [ ] [#120](https://github.com/npatricksmith-oss/3d-baseball/issues/120) Owner review (sim): Write ball spin (spin_radps) to three_replay recording (`owner-first`, `sim`)
 
 ---
 
 ## Owner's items first (2026-12-11)
 
-- [ ] **Owner's saved plays** (observations.md). 7855 still has 44, 91, 92, 3 and 198 open. See A6 for 113 and §1 for 83. Bat drop follow-up: hit-by-pitch reaction, reset cleanup, malformed finish poses (bat-drop review). → THREEJS-TASKS.md
+- [ ] [#121](https://github.com/npatricksmith-oss/3d-baseball/issues/121) Owner's saved plays (7855/44, 91, 92, 3, 198) and bat-drop follow-ups (`owner-first`, `sim`)
 - See [the owner's reports](observations.md#added-2026-12-17) for the tag-to-throw timing problem. PR #67 fixed steals on a hit batter.
 - Other throw decisions to check in observations.md include 3647/26 and 68, 47638/0 and 5593/56.
 - Built 2026-12-06, not yet watched: wall catch (25424/106), ball shadow, the stretch, bat to the plate, home run camera. Left: thrower and runners time a force to the bag, not the stretch (0.06 s); nobody on deck; [wall-catch](docs/reviews/2026-12-06-codex-wall-catch-review.md) and [stretch](docs/reviews/2026-12-06-codex-stretch-review.md) review P3s. → THREEJS-TASKS.md
@@ -57,92 +54,83 @@ One `sim/crates/bb_game/src/live.rs` job at a time. Each job gets a ledger row a
 
 ### 1. Runners (agent-models §6.3–§6.4; [decision-model note](docs/calibration/2026-11-15-runner-decision-model.md))
 
-- [~] **The runner's start (Q27; agent-models §6.1).** He chooses a close, normal or big lead before the pitch and shuffles from the leg lift on every pitch (3 m/s at 0.40 s), the same whether or not it is hit; a take stops him and walks him back. Leads since Q80: 3.1/4.1/2.1 m (2015 tracking off first; second and third unsourced, review P3-1); second to home 58.7% after Q86 (MLB 61.7%). No jump noise; pickoffs next. Early bounces respect the read clock. Runners brake for partway holds and returns, and the rules judge the retouch.
-  - Double-offs on 25–50° flies: 0 per 300 games (MLB about 4; fresh relook noise; [fly-read review](docs/reviews/2026-11-19-opus-fly-read-review.md) P3-5). Long liners read 20–40 m off late ([note](docs/calibration/2026-11-19-fly-read.md#open)).
-  - Open, diagnosed 2026-11-23 ([note](docs/calibration/2026-11-23-runner-start-open.md)): two-out sends: Q38 (merged). Dive back: Q39 (merged, below). Late-flight read and tag-up relook merged ([note](docs/calibration/2026-11-23-late-catch-read.md); open: its §6): second to home, 0–1 out, 43.1% → 46.0% (MLB 49.1%).
-  - Deferred P3s left (runner-start note §5): runner-timing P3-1, P3-2.
-- [~] **R2 grounders** ([runner-race note](docs/calibration/2026-12-07-runner-race.md) §9–10): exchange 0.93 s (Q117). Open: 2-out force at 2nd 6% vs 24% (Q115); `TYPICAL_TRANSFER` unsourced.
-- [ ] Base relook (§6.4; ledger row 2026-11-23): his look at a throw 0.5 s in misplaces it along his line of sight (σ capped only by the distance flown; the one out in 600 games). `RELAY_READ_S` 0.6 s vs the 0.28–0.47 s rushed return. Held runners start from rest.
-- [ ] Infield arms vs Statcast's top 5%/1% (note §9; measure their competitive share first). LF now under SS (review P3-2).
-- [ ] OF full effort on 58% of throws, MLB ≤20% (review P3-3).
-- [ ] **Q88 race (parked).** [Note §11–14](docs/calibration/2026-12-03-first-to-third-by-spray.md): 1st→3rd 28% (MLB 34). Skid review P3-6/7 open.
-- [ ] Runner 7 m past second turns back on a throw and is tagged (note §7).
-- [ ] The batter-runner's turn: none on a ball in the air (if it drops he has run through). [Review](docs/reviews/2026-12-01-opus-batter-turn-review.md) P3-1: "ball down" lacks the call reaction time.
-- [ ] **The runner's read at third of a charging outfielder's throw home is ~0.2 s slow** ([note §2a](docs/calibration/2026-11-23-two-out-send.md#2a-the-runners-read-of-the-throw-home-review-p2-1)): he times it from the fielder's spot at his look (he lets go 2–3 m nearer) to the plate. If fixed, refit `send_two_out_z`. `runner_timing`'s benchmark is 0.28 s slow. All 7 corner outs at right.
-- [ ] Retouch belief pessimistic: 8/600 games thought lost won diving (note §6).
-- [~] **R2** ([note](docs/calibration/2026-12-06-caught-runners.md) §5): holds too often on balls to 1B/2B/P.
-- [~] The coach signals on discretionary decisions going home and the runner can wave him off (7855/83). Advice at second remains open (Q10 a). Model early departures on caught flies, slides round tags, a turn before the bag, an overrun redirected after an overthrow.
-- [~] **Rundown (Q11)** merged 880683f ([note §5](docs/calibration/2026-12-06-rundown.md#5-open)). Left: trailing runners never advance (MLB 21/43); 2 points of a review.
-- [~] The client brakes a runner into an uncontested stop, carries a scorer through home and finishes close force slides. The sim accounts for the clearing step on close forces at second. Braking on uncontested stops and sliding into tags remain open. → THREEJS-TASKS.md
-- [~] First home on a double: wrong mix of doubles, OF pickup 0.45 s early (Q122: OF thread; note §4 on branch gnvdcd).
-- [ ] **Pop-up spin flip** (glove-muffs P3-1): 7 m short.
-- [ ] Owner's saved plays 65, 67, 68, 156 and "round first on a throw to the cutoff" (observations.md): going halfway on a fly, running through first, rounding first. → THREEJS-TASKS.md
+- [~] [#122](https://github.com/npatricksmith-oss/3d-baseball/issues/122) The runner's start (Q27; agent-models §6.1) (`sim`)
+- [~] [#123](https://github.com/npatricksmith-oss/3d-baseball/issues/123) R2 grounders (runner-race note §9–10): exchange 0.93 s (Q117) (`sim`)
+- [ ] [#124](https://github.com/npatricksmith-oss/3d-baseball/issues/124) Base relook (§6.4; ledger row 2026-11-23): his look at a throw 0.5 s in misplaces it along… (`sim`)
+- [ ] [#125](https://github.com/npatricksmith-oss/3d-baseball/issues/125) Infield arms vs Statcast's top 5%/1% (note §9; measure their competitive share first) (`sim`)
+- [ ] [#126](https://github.com/npatricksmith-oss/3d-baseball/issues/126) OF full effort on 58% of throws, MLB ≤20% (review P3-3) (`sim`)
+- [ ] [#127](https://github.com/npatricksmith-oss/3d-baseball/issues/127) Q88 race (parked) (`sim`)
+- [ ] [#128](https://github.com/npatricksmith-oss/3d-baseball/issues/128) Runner 7 m past second turns back on a throw and is tagged (note §7) (`sim`)
+- [ ] [#129](https://github.com/npatricksmith-oss/3d-baseball/issues/129) The batter-runner's turn: none on a ball in the air (if it drops he has run through) (`sim`)
+- [ ] [#130](https://github.com/npatricksmith-oss/3d-baseball/issues/130) The runner's read at third of a charging outfielder's throw home is ~0.2 s slow (note… (`sim`)
+- [ ] [#131](https://github.com/npatricksmith-oss/3d-baseball/issues/131) Retouch belief pessimistic: 8/600 games thought lost won diving (note §6) (`sim`)
+- [~] [#132](https://github.com/npatricksmith-oss/3d-baseball/issues/132) R2 (note §5): holds too often on balls to 1B/2B/P (`sim`)
+- [~] [#133](https://github.com/npatricksmith-oss/3d-baseball/issues/133) The coach signals on discretionary decisions going home and the runner can wave him off… (`sim`)
+- [~] [#134](https://github.com/npatricksmith-oss/3d-baseball/issues/134) Rundown (Q11) merged 880683f (note §5) (`sim`)
+- [~] [#135](https://github.com/npatricksmith-oss/3d-baseball/issues/135) The client brakes a runner into an uncontested stop, carries a scorer through home and… (`sim`)
+- [~] [#136](https://github.com/npatricksmith-oss/3d-baseball/issues/136) First home on a double: wrong mix of doubles, OF pickup 0.45 s early (Q122: OF thread… (`sim`)
+- [ ] [#137](https://github.com/npatricksmith-oss/3d-baseball/issues/137) Pop-up spin flip (glove-muffs P3-1): 7 m short (`sim`)
+- [ ] [#138](https://github.com/npatricksmith-oss/3d-baseball/issues/138) Owner's saved plays 65, 67, 68, 156 and "round first on a throw to the cutoff"… (`owner-first`, `sim`)
 - Waiting for ratings: per-runner caution and speed; τ refit to Statcast 90-ft splits (top speed 8.2 m/s); the left/right home-to-first gap (0.17 s against 0.09 s).
 
 ### 2. Fielding
 
-- [ ] Ground-ball hits. [First-base stretch read](docs/calibration/2026-12-15-first-base-read.md) cut late or missing touches from 328 to 182 in 600 games. Infield hits fell from 8.33% to 7.46% of grounders (MLB estimate 5–6%), GB BA from ~.240 to ~.233 (MLB .245). Check remaining misses, too few pulled grounders (31.6% vs 52%) and too few through the infield ([earlier study](docs/calibration/2026-12-14-ground-ball-hits.md)).
-- [ ] **Approach follow-ups** ([approach note](docs/calibration/2026-11-20-approach.md) §7; [review](docs/reviews/2026-11-20-opus-approach-review.md)): outfield pickup-to-release 1.05 → 1.12 s from the honest braked take (can he brake at full reach when the planned speed is well above a stop?); first to third on singles 36.4% against 31.7% (Q32's across charge; the crow hop in the plan and the angle from contact did not move it); the pop-up hit rise is untraced; `outfield_round_base` ignores the runner's direction and the tag time (review P3-2); two tests partly restate their formula (P3-5); the typical-spin test's comment quotes stale probe medians (refit the 15°/105 mph cell first).
-- [x] A fielder who misses a catch stands still beside the dead ball for about a second before picking it up (approach review P3-7; seed 207 play 66; on main before the approach too; maybe the once-a-second recall). *Done 2026-12-15:* not the recall; he was down from a missed dive, lying still until the get-up ended with the ball just past arm's reach. He now scrambles to it on hands and knees from the end of his lunge (`SCRAMBLE_MPS`, agent-models §5.3).
-- [ ] Revisit the geometric routine-play gate using catch-probability bins (calibration-targets §4.6).
-- [ ] **Depth read follow-ups** ([note](docs/calibration/2026-11-24-depth-read.md) §7): the cue in the track's looks, the call's doubt, the runners' reads, a ball off a wall in the air; eye-height bob.
-- [ ] **Bounce-track review, deferred** ([review](docs/reviews/2026-11-21-opus-bounce-track-review.md)). P3-1: `BOUNCE_SPIN_RPM` 1,000 rpm is unsourced and small for mis-hits (topspin read as backspin); source it from the contact model's spin spread about the typical-spin table (`examples/batted_spin.rs`), then recount the hop let-gos. P3-3: outfielders' error²/σ² about 1.4–1.6 after the bounce (the in-flight read's own over-confidence), and over 40% of their errors grow just after the bounce though the RMS falls. P3-4: roll drift on both level axes (review). Pre-existing: a read of a ball at rest on the wall can put it beyond the wall.
-- [ ] **The misplay on a ball still in the air** ([Fable review](docs/reviews/2026-11-17-fable-of-grounder-backup-review.md) P2-1). The outfield grounder rule (`outfielder_to_reconsider`) is shut while the ball is up and is looked at only when a call changes. In seed 43 play 74, all three outfielders leave a low fly that lands at (18, 57) and the second baseman goes; right field goes only at the 2.47 s recall and fields it at the wall. Suggested: open the gate for a ball in the air whose public first bounce is beyond `INFIELD_BREAK_R`, and look at it again when the ball comes down.
-- [ ] A fixture test for that rule's positive case (review P3-3): a hard grounder through the hole; exactly one outfielder (the first by `publicly_before`) chases.
-- [x] **"Seen him break"** built 2026-12-15 (PR 32; agent-models §5.7, notice 0.16 s [E]). Open: a speed threshold for a visible break and pull-up (any motion or slowing counts now); a man who turns to a chase from a standstill is seen only at the 0.30 s call (review 2026-12-16 P2).
-- [ ] Dives not taken on routine fly misses (`OF_DIVE_MIN_P`); recount first.
-- [ ] From the track-bias review: the shortstop's liner velocity is still overconfident (error²/var 3.9); very short grounders are read conservatively ([tracking note §6](docs/calibration/2026-11-17-track-bias.md#6-what-is-still-off)).
-- [ ] No lost-ball state. Fly-hit deficit vs catch-probability bins. An on-time caller displaced by a later one.
-- [ ] **Sim causes, plays 83, 89** ([note](docs/calibration/2026-11-30-fielder-anim.md)): early under a fly he catches at the 2.4 m ceiling; first steps loop 1.5 s; a 10 m feed goes 37 m/s from 1.8 m.
-- [ ] Owner's seed-58186 play 9: an outfielder at the wall pulls up, hits it, feels for it with a hand or jumps (observations.md). Plays 58, 73, 89, 97: built (D24); 83, 86: open items above. → THREEJS-TASKS.md
-- [ ] Owner's seed-5593 plays (observations.md): 52, fielders stop too quickly converging on a fly; 56, the third baseman neither tags nor throws to second, then throws to first. → THREEJS-TASKS.md
-- [ ] Owner's saved plays on throws and covering (observations.md): 56, 107, 142, 32 (set before throwing when there is time; trace how hurried each throw was before changing anything), 19, 52, 63, 159, 26, 68, 147. → THREEJS-TASKS.md
+- [ ] [#139](https://github.com/npatricksmith-oss/3d-baseball/issues/139) Ground-ball hits. First-base stretch read cut late or missing touches from 328 to 182 in… (`sim`)
+- [ ] [#140](https://github.com/npatricksmith-oss/3d-baseball/issues/140) Approach follow-ups (approach note §7; review): outfield pickup-to-release 1.05 → 1.12 s… (`sim`)
+- [ ] [#141](https://github.com/npatricksmith-oss/3d-baseball/issues/141) Revisit the geometric routine-play gate using catch-probability bins (calibration-targets… (`sim`)
+- [ ] [#142](https://github.com/npatricksmith-oss/3d-baseball/issues/142) Depth read follow-ups (note §7): the cue in the track's looks, the call's doubt, the… (`sim`)
+- [ ] [#143](https://github.com/npatricksmith-oss/3d-baseball/issues/143) Bounce-track review, deferred (review) (`sim`)
+- [ ] [#144](https://github.com/npatricksmith-oss/3d-baseball/issues/144) The misplay on a ball still in the air (Fable review P2-1) (`sim`)
+- [ ] [#145](https://github.com/npatricksmith-oss/3d-baseball/issues/145) A fixture test for that rule's positive case (review P3-3): a hard grounder through the… (`sim`)
+- [ ] [#146](https://github.com/npatricksmith-oss/3d-baseball/issues/146) Dives not taken on routine fly misses (OF_DIVE_MIN_P); recount first (`sim`)
+- [ ] [#147](https://github.com/npatricksmith-oss/3d-baseball/issues/147) From the track-bias review: the shortstop's liner velocity is still overconfident… (`sim`)
+- [ ] [#148](https://github.com/npatricksmith-oss/3d-baseball/issues/148) No lost-ball state (`sim`)
+- [ ] [#149](https://github.com/npatricksmith-oss/3d-baseball/issues/149) Sim causes, plays 83, 89 (note): early under a fly he catches at the 2.4 m ceiling; first… (`sim`)
+- [ ] [#150](https://github.com/npatricksmith-oss/3d-baseball/issues/150) Owner's seed-58186 play 9: an outfielder at the wall pulls up, hits it, feels for it with… (`owner-first`, `sim`)
+- [ ] [#151](https://github.com/npatricksmith-oss/3d-baseball/issues/151) Owner's seed-5593 plays (observations.md): 52, fielders stop too quickly converging on a… (`owner-first`, `sim`)
+- [ ] [#152](https://github.com/npatricksmith-oss/3d-baseball/issues/152) Owner's saved plays on throws and covering (observations.md): 56, 107, 142, 32 (set before… (`owner-first`, `sim`)
 
 ### 3. Throws and judgment (owner, 2026-11-15)
 
-- [ ] **Who goes out as relay man depends on the outfielder's arm** (catch-throw re-review P3-2, agent-models §5.7): the relay man goes out past a fixed 80 m (grade 50's crossover); for a strong arm the throw through the cutoff man would be 0.1–0.2 s quicker. Decide from the arm (known by scouting) with the crossover tables. Also (re-review P3-3): the cutoff man, sent when the ball is down, is still on his way at the release on quick plays.
-- [ ] **A base receiver's catch-and-throw is unsourced** (relay review P3-3): 0.7 × `Transfer`, hurried 0.40 s; Statcast's catcher exchange (mean 0.73 s, elite 0.64 s) is the nearest analogue; use it to replace `RELAY_TRANSFER_FRAC`.
-- [ ] **The cut call after Q76** (Q32, §5.5): the cutoff man lets some no-play throws go through to second (seed 2 play 116).
-- [ ] `outfield_round_base` has no tag at any base (home-tag review P3-5).
-- [ ] **D24 review leftovers** ([review](docs/reviews/2026-12-01-opus-d24-review.md) P3-3): the flip's estimate assumes a 1.8 m release and a set snap throw; a trotter's throw uses his catch's momentum. Original client flip check for play 89 (Unreal — paused). → THREEJS-TASKS.md
-- [?] **Infielder stops dead as the ball goes past his dive** (play 86, note §5): proposal, dive anyway.
-- [ ] **Double plays after `work/dp-cover`: what the review left** ([review](docs/reviews/2026-11-21-opus-dp-cover-review.md); [dp-cover note](docs/calibration/2026-11-21-dp-cover.md) §4). (b) P3-3: the cover's pivot clock starts at the catch, not the touch. (c) First-baseman-started double plays 35.9% (MLB 21.5%): the 3-6-3 pivot costs nothing; no slide (A6).
-- [ ] **Middle infielders with no job while a ground single is loose** ([note](docs/calibration/2026-11-21-mid-infield-jobs.md) §3). (a) A ball in the air not taken for a single (deep, or catchable by their estimate): no job the first call's 0.3 s ([liner note](docs/calibration/2026-11-21-liner-single-jobs.md) §5). (b) A ball another infielder could field: the ball-side man waits. (c) No job at the call on a chopper (51001/168). (f) Comebackers, nobody on: both middle infielders away 0.1–0.2 s (5 in 120 games; on 2 the 2B leaves second for the cutoff, 24/54, 32/107).
-- [ ] **Double-cut leftovers** ([note §6–§7](docs/calibration/2026-11-22-double-cut.md#7-review-fixes-2026-11-22)): the relay man flips between middle infielders up the middle (10/38, 71/185); a man a throw passes heads for a base taken <0.3 s before the release, two on it till the catch (9 in 120 games). Deferred ([Opus](docs/reviews/2026-11-22-opus-double-cut-review.md), [Codex](docs/reviews/2026-11-22-codex-double-cut-review.md)): a relay throw landing short ends the first baseman's job (O P3-3); the convention counts a relay man his stale intercept vetoes (C P3-1, constructed); `relay_base` takes the outfielder's thresholds for all (matters once per-player).
-- [ ] **A single with a runner on third** (relay hand-overs note §5): the runner from third scores, so the standard throw goes to third (runner on first, shortstop cutting) or second; the game lines up for home until he scores.
-- [ ] **Relay leftovers** (relay hand-overs note §5): two men on one bag >0.5 s on 3 plays from item 6's gate (39/145, 95/176, 111/74); a corner man out before any infielder goes for the ball (117/38); the pitcher follows the third baseman between the cutoff home and third (93/183).
-- [ ] **Do fielders or runners start moving before contact on screen?** The camera cuts after contact (saved play 112); nobody checked the timeline's fielders and runners against `contact_s` (sim side). → THREEJS-TASKS.md
-- [ ] **Infield judgment on the double play:** when to go for two, by score, inning, outs, runner speed and set-up (agent-models §5). Third basemen convert 48% of DP grounders (real 38%). Play 89: since Q77 the pivot man throws down to p 0.1 when nothing else can run; double plays 12.0% (MLB 9.8%).
+- [ ] [#153](https://github.com/npatricksmith-oss/3d-baseball/issues/153) Who goes out as relay man depends on the outfielder's arm (catch-throw re-review P3-2… (`sim`)
+- [ ] [#154](https://github.com/npatricksmith-oss/3d-baseball/issues/154) A base receiver's catch-and-throw is unsourced (relay review P3-3): 0.7 × Transfer… (`sim`)
+- [ ] [#155](https://github.com/npatricksmith-oss/3d-baseball/issues/155) The cut call after Q76 (Q32, §5.5): the cutoff man lets some no-play throws go through to… (`sim`)
+- [ ] [#156](https://github.com/npatricksmith-oss/3d-baseball/issues/156) outfield_round_base has no tag at any base (home-tag review P3-5) (`sim`)
+- [ ] [#157](https://github.com/npatricksmith-oss/3d-baseball/issues/157) Unreal (paused): D24 review leftovers (review P3-3): the flip's estimate assumes a 1.8 m… (`sim`, `unreal-paused`)
+- [?] [#158](https://github.com/npatricksmith-oss/3d-baseball/issues/158) Infielder stops dead as the ball goes past his dive (play 86, note §5): proposal, dive… (`sim`)
+- [ ] [#159](https://github.com/npatricksmith-oss/3d-baseball/issues/159) Double plays after work/dp-cover: what the review left (review; dp-cover note §4). (b)… (`sim`)
+- [ ] [#160](https://github.com/npatricksmith-oss/3d-baseball/issues/160) Middle infielders with no job while a ground single is loose (note §3). (a) A ball in the… (`sim`)
+- [ ] [#161](https://github.com/npatricksmith-oss/3d-baseball/issues/161) Double-cut leftovers (note §6–§7): the relay man flips between middle infielders up the… (`sim`)
+- [ ] [#162](https://github.com/npatricksmith-oss/3d-baseball/issues/162) A single with a runner on third (relay hand-overs note §5): the runner from third scores… (`sim`)
+- [ ] [#163](https://github.com/npatricksmith-oss/3d-baseball/issues/163) Relay leftovers (relay hand-overs note §5): two men on one bag >0.5 s on 3 plays from item… (`sim`)
+- [ ] [#164](https://github.com/npatricksmith-oss/3d-baseball/issues/164) Do fielders or runners start moving before contact on screen? (`sim`)
+- [ ] [#165](https://github.com/npatricksmith-oss/3d-baseball/issues/165) Infield judgment on the double play: when to go for two, by score, inning, outs, runner… (`sim`)
 
 ### 4. Batting and scoring
 
 - Runs low. Official error rulings (A17), steals and wild pitches remain open.
-- [ ] **Foul share: the spray experiment** (owner 2026-11-13; **unparked, Q95 A: next**, [note §6, §9](docs/calibration/2026-12-01-plate-discipline-remeasure.md)). 31% of contact (MLB 51%). Collision ≈ lab (§6.6). Read [the foul-share note, sections 5–8](docs/calibration/2026-11-13-foul-measures.md#5-what-this-means) and its Codex reviews first.
-  - Ruled out or weak then: well-timed steep contact; the fair/foul call; mid-swing correction (23.7 → 26.1% even with no limits); bat angle alone.
-  - The open hypothesis then: the swing holds the ball's spray too close to its attack direction (MLB contact at attack direction 12–20° fouls 54%, the sim's 8–12%). This is close to the direction gap in item 4 above.
-  - Second question: on-time topped balls stay fair (MLB fouls 62% of well-timed contact below −30°); needs evidence before any Tier A change.
-  - Tools: `foul_diag`, `foul_in_games`, `sim-cli cage-map`.
-- [ ] **The direction gap (known, unexplained;** physics-spec §8.2.1, ledger §5): spray minus attack direction sits about 12° toward the opposite field at every launch angle. Not yet compared band by band with the real figures in the [collision-targets note](docs/calibration/2026-11-14-collision-targets.md).
-- [ ] Batters are 17 ms early on outside pitches and 2 ms on inside ones (perception). Swing v2's attack-angle slope against direction is 0.53 (Statcast 0.41).
-- [ ] Not started: the tracking limit ([run-environment diagnosis](docs/calibration/2026-11-14-run-environment-diagnosis.md), rank 5).
+- [ ] [#166](https://github.com/npatricksmith-oss/3d-baseball/issues/166) Foul share: the spray experiment (owner 2026-11-13; unparked, Q95 A: next, note §6, §9) (`sim`)
+- [ ] [#167](https://github.com/npatricksmith-oss/3d-baseball/issues/167) The direction gap (known, unexplained; physics-spec §8.2.1, ledger §5): spray minus attack… (`sim`)
+- [ ] [#168](https://github.com/npatricksmith-oss/3d-baseball/issues/168) Batters are 17 ms early on outside pitches and 2 ms on inside ones (perception) (`sim`)
+- [ ] [#169](https://github.com/npatricksmith-oss/3d-baseball/issues/169) Not started: the tracking limit (run-environment diagnosis, rank 5) (`sim`)
 - Waiting for batter ratings (owner's idea, 2026-11-15): swing timing as part of the sweet spot, and per-batter timing, extension, plane and stance (agent-models §3.6).
 - **Driveline OpenBiomechanics data is not to be used** (licence excludes commercial use).
 
 ### 5. Review findings still open
 
-- [~] Rewrite Rust sim tests that pick a play by seed, play number or player name so they find plays by what happens in them (AGENTS.md rule 9). The coach and close force checks now find events across games.
-- [ ] A structured `foul` flag in `BbPlayInfo` (`bb_ffi`, sim side) to replace the client's match on the summary text "Foul" (`BbBaseMap::IsFoul`, used by the base map and the umpire's foul signal). Sonnet base-map review P2-2. (Unreal — paused)
-- [ ] `-BbBaseMapCheck` fails on main (seed 7, plays 156 and 183). Not looked at. (Unreal — paused)
-- [ ] [Codex live-play review](docs/reviews/2026-11-14-codex-live-play-review.md), P2s: a caromed throw can stay live past dead territory; a dive clipped at the wall catches beyond it; the carry continuation charges a pivot carriers no longer pay; two wall contacts can reuse `SurfaceBounce` streams; "first play" is "first throw with no recorded out"; the tag allowance uses the start's force; a pivot can choose 80% effort; walk-off awards drop the batter's minimum advance. P3s: gates gain a tick from the clock origin; the continuation test no longer shows a changed choice.
-- [ ] [Infield review](docs/reviews/2026-12-04-opus-rulebook-infield-review.md) P3-2/3/6/7; spin-belief test near its limit.
+- [~] [#170](https://github.com/npatricksmith-oss/3d-baseball/issues/170) Rewrite Rust sim tests that pick a play by seed, play number or player name so they find… (`sim`)
+- [ ] [#171](https://github.com/npatricksmith-oss/3d-baseball/issues/171) Unreal (paused): A structured foul flag in BbPlayInfo (bb_ffi, sim side) to replace the… (`sim`, `unreal-paused`)
+- [ ] [#172](https://github.com/npatricksmith-oss/3d-baseball/issues/172) Unreal (paused): -BbBaseMapCheck fails on main (seed 7, plays 156 and 183) (`sim`, `unreal-paused`)
+- [ ] [#173](https://github.com/npatricksmith-oss/3d-baseball/issues/173) Codex live-play review, P2s: a caromed throw can stay live past dead territory; a dive… (`sim`)
+- [ ] [#174](https://github.com/npatricksmith-oss/3d-baseball/issues/174) Infield review P3-2/3/6/7; spin-belief test near its limit (`sim`)
 - Deferred in their Resolutions: tag geometry (the world tags 1 m short of the bag; a carry adds 0.25 s twice); the restored counterfactual in the 3/140 fixture; a runner oversliding a base (scorer P1-5 part 1); captions from the log; the client's dugout roof at 2.4 m against the sim's 4 ft (Unreal — paused); six older test gaps ([test-gaps review](docs/reviews/2026-11-14-codex-test-gaps-review.md)); the infield review's P3-4; three P3s of the [foul-at-the-bag review](docs/reviews/2026-11-16-agy-hydrogen-foul-at-bag-review.md). → THREEJS-TASKS.md
 
 ### 6. Queued by owner rulings
 
-- [ ] **Q13:** the sim's ground gets the mound's height, with the fielding work (it changes comebackers).
-- [ ] **Q14:** the sim's dirt takes the drawn layout (skin, infield grass, warning track).
-- [ ] **Q5 c,** with fielder ratings: each fielder judges the wall from his own sense of where he is, with a wall-awareness trait. Write it into agent-models as planned.
-- [ ] Pitcher glove reach: he and teammates still plan as if he can glove a ball he cannot ([review](docs/reviews/2026-12-06-opus-pitcher-ground-balls-review.md) P2-1, P3-4).
+- [ ] [#175](https://github.com/npatricksmith-oss/3d-baseball/issues/175) Q13: the sim's ground gets the mound's height, with the fielding work (it changes… (`sim`)
+- [ ] [#176](https://github.com/npatricksmith-oss/3d-baseball/issues/176) Q14: the sim's dirt takes the drawn layout (skin, infield grass, warning track) (`sim`)
+- [ ] [#177](https://github.com/npatricksmith-oss/3d-baseball/issues/177) Q5 c, with fielder ratings: each fielder judges the wall from his own sense of where he… (`sim`)
+- [ ] [#178](https://github.com/npatricksmith-oss/3d-baseball/issues/178) Pitcher glove reach: he and teammates still plan as if he can glove a ball he cannot… (`sim`)
 
 ### 7. Older open items (from 2026-10-31 to 11-12; spot-checked against the code 2026-11-23)
 
@@ -160,50 +148,44 @@ One `sim/crates/bb_game/src/live.rs` job at a time. Each job gets a ledger row a
 
 ### Priority A, not done
 
-- [~] **A4. Throw choices from the outs and the runners.** Built with review fixes; more cases are items 2 and 3 above.
-- [~] **A5. Dives.** Rate and motion are in. Left: every dive is head-first straight at the ball. → THREEJS-TASKS.md
-- [~] **A6. Slides.** Feet-first slides, dive-backs and braking steps are visible in the client. Close forces at second now affect the pivot and throw to first (agent-models §6.2, 7855/113). Slides into tags remain open. → THREEJS-TASKS.md
-- [x] **A7. Windup and stretch** [W2]. The client uses a windup with empty bases and the stretch with runners. Both plant on the rubber. Sim timing now distinguishes the two, including the stop and hold (agent-models §2.6, [2026 OBR extracts](docs/research/obr-2026-steals-pickoffs-extracts.md)). → THREEJS-TASKS.md
-- [x] **A8. Leads and pickoffs.** 2026-12-17. The runner leads after the stop. The pitcher reads the lead and lean, the fielder covers and the runner dives back. → THREEJS-TASKS.md
-- [x] **A9. Stolen bases** [W13]. 2026-12-17. The sim runs steals of second and third, including delayed and double steals, with throw, tag and scoring. → THREEJS-TASKS.md
-- [x] **A11. Wind and weather.** The flight model takes a wind vector (now park-relative) and an air density. Rain must act through physical causes (D1): a wet ball, wet ground; never a mistake rate. Simulation and box scores done, client display pending. See physics-spec §3.
-- [~] **A17. Fielding errors** [W10]. Glove deflections, bad throws and runners reacting to loose balls are in. The scorer still needs ordinary-effort evidence and attribution (rules-spec §10). Do not use read noise to simulate errors (D1, owner 2026-11-15).
-- [ ] Owner's throwing notes A–D in observations.md: plant before a throw on the run, a penalty across the body, how far outfield throws scatter (unchecked against real throws). → THREEJS-TASKS.md
+- [~] [#179](https://github.com/npatricksmith-oss/3d-baseball/issues/179) A4. Throw choices from the outs and the runners. Built with review fixes; more cases are… (`priority-A`, `sim`)
+- [~] [#180](https://github.com/npatricksmith-oss/3d-baseball/issues/180) A5: Diversify dive directions beyond head-first straight at the ball (`priority-A`, `sim`)
+- [~] [#181](https://github.com/npatricksmith-oss/3d-baseball/issues/181) A6: Close force slides done; slides into tags still open (`priority-A`, `sim`)
+- [~] [#182](https://github.com/npatricksmith-oss/3d-baseball/issues/182) A17: Fielding errors — ordinary-effort evidence and attribution (`priority-A`, `sim`)
+- [ ] [#183](https://github.com/npatricksmith-oss/3d-baseball/issues/183) Throwing notes A–D: plant, across-body penalty, outfield scatter (`priority-A`, `sim`)
 
 **Agreed order for what is left** (owner, 2026-11-13): A17 errors; then A8 → A7 → A6 → A9 (leads and pickoffs, the stretch, slides, steals); then A11, wind first.
 
 ### Priority B and C
 
-- [ ] B1. Leagues, divisions, teams with rosters [W5]. M7. (Two invented clubs exist for the look only.) Use roster height and build for the client figures when ratings arrive (Q18). → THREEJS-TASKS.md
-- [~] B2. PR #68 added lineups by pitcher hand. Add lineup editing in Three.js. → THREEJS-TASKS.md
-- [ ] B3. Game settings screen, with team selection [W6]. → THREEJS-TASKS.md
-- [~] B4. Player and team statistics [W11]: box score and batting lines exist; the Unreal league screens show the stats engine's OPS+, ERA+, WAR and splits (2026-12-16, [README](docs/media/league-screens/README.md)). Still missing: a screen in the play flow, not just the read-only league view. → THREEJS-TASKS.md
-- [x] B5. "Fielder's choice" is used too freely (`classify_bip` in `sim/crates/bb_game/src/game.rs`, after OBR 9.05). Audit a few hundred such plays, fix with the errors work, and make the text say what happened. *[300 games and 490 choices](docs/stats-engine-spec.md#91-fielders-choices-2026-12-17). Captions name the force, and batting lines and the game lab use the scorer. Charging new fielding errors still belongs to A17.* → THREEJS-TASKS.md
-- [ ] C1. Better crowds: today's sits still. C2. Player development and aging [W7], M7; [research](docs/research/franchise-and-player-development.md). C3. Post-game highlights (disk retention of timelines, D9). → THREEJS-TASKS.md
+- [ ] [#184](https://github.com/npatricksmith-oss/3d-baseball/issues/184) B1: Leagues, divisions, teams with rosters and player measurements (`league`, `priority-B`, `sim`)
+- [~] [#185](https://github.com/npatricksmith-oss/3d-baseball/issues/185) B2: Lineups by pitcher hand (edit lineups in Three.js) (`league`, `priority-B`, `sim`)
+- [ ] [#284](https://github.com/npatricksmith-oss/3d-baseball/issues/284) B3. Add a game settings screen with team selection. Include playback speed, the break… (`priority-B`, `threejs`)
+- [~] [#186](https://github.com/npatricksmith-oss/3d-baseball/issues/186) B4: Player and team statistics screen in the play flow (`league`, `priority-B`, `sim`)
+- [ ] [#187](https://github.com/npatricksmith-oss/3d-baseball/issues/187) B5: Audit and fix fielder's choice classification (OBR 9.05) (`priority-B`, `sim`)
+- [ ] [#188](https://github.com/npatricksmith-oss/3d-baseball/issues/188) C2: Player development and aging (see also C1 crowds & C3 highlights) (`league`, `priority-C`, `sim`)
 
 ### Looks, later
 
-- [ ] Names that follow nationality; a tag shown being made; the first baseman's "I got it" (159); a runner's athletic stance (65). → THREEJS-TASKS.md
-- [ ] Park polish: night lighting, per-team colours, moving flags, aisle/front railings, pole-end gaps, lattice towers, turf grain and sharper distant shadows, more detailed trees/sign lettering, and crowd standing, concourse motion and reactions. → THREEJS-TASKS.md
-- [x] Figure and kit polish. Added the shirt hem, separate fingers, glove shapes, catcher’s cage and mitt, first-base mitt, batting gloves, shin guard and cleat detail. See [player visuals](docs/player-visuals.md).
-- [ ] Pitch/batting staging: pitcher’s target and signs, catcher’s return from the crouch, foot placement after motions, carrying and dropping the bat, grip, swing recovery, and distinct check-swing and bunt poses. → THREEJS-TASKS.md
-- [x] Running throws, crow hops, exchanges after a pickup, the first baseman’s stretch, cleat contact, braking steps and close force slides. See [player visuals](docs/player-visuals.md) for the replay checks.
-- [ ] Remaining fielding and running visuals include matching jump and catch heights, relay-ready poses, receiving footwork at other bags, head-first slide variants, recovery, dive variants and head turns. Tags have tasks above. → THREEJS-TASKS.md
-- [ ] Crew polish: coach and bench transitions and reactions, umpire movement, fair/time/infield-fly/home-run and third-strike signals, safe-call coverage and matching the result card’s timing. Recheck crew cost with frame-rate measurements if the figure budget changes. → THREEJS-TASKS.md
-- [ ] Score displays: an "X" for the unplayed home half, errors in the line score, and full pitching lines via read-only exports. → THREEJS-TASKS.md
-- [ ] Packaged client materials need cooking and validation (park-visuals §2). (Unreal — paused)
+- [ ] [#189](https://github.com/npatricksmith-oss/3d-baseball/issues/189) Names that follow nationality; a tag shown being made; the first baseman's "I got it"… (`later`, `threejs`)
+- [ ] [#190](https://github.com/npatricksmith-oss/3d-baseball/issues/190) Park polish: night lighting, per-team colours, moving flags, aisle/front railings… (`later`, `threejs`)
+- [ ] [#191](https://github.com/npatricksmith-oss/3d-baseball/issues/191) Pitch/batting staging: pitcher’s target and signs, catcher’s return from the crouch, foot… (`later`, `threejs`)
+- [ ] [#192](https://github.com/npatricksmith-oss/3d-baseball/issues/192) Remaining fielding and running visuals include matching jump and catch heights… (`later`, `threejs`)
+- [ ] [#193](https://github.com/npatricksmith-oss/3d-baseball/issues/193) Crew polish: coach and bench transitions and reactions, umpire movement… (`later`, `threejs`)
+- [ ] [#281](https://github.com/npatricksmith-oss/3d-baseball/issues/281) Show a line score between halves with extra innings, runs, hits, errors and an X for an… (`threejs`)
+- [ ] [#194](https://github.com/npatricksmith-oss/3d-baseball/issues/194) Unreal (paused): Packaged client materials need cooking and validation (park-visuals §2).… (`sim`, `unreal-paused`)
 
 ---
 
 ## Later milestones
 
-- [ ] **M5** Deepen the field (much of it is under way above)
-- [ ] **M6** Live management (the primary experience) → THREEJS-TASKS.md
-- [~] **M6 sim side** (PR #29, 2026-12-15; [note](docs/calibration/2026-12-15-m6-bullpens.md)). Built: substitution rules with D17 and the DH rule (`bb_rules::subs`), substitutions in the game and the log, the scorer's pitcher lines (inherited runners, mid-PA charging, W/L/S/H), pitcher fatigue in a game and across league days, the AI manager's common calls, league bullpens from the active 26. Pitchers 4.66 [4.58] a team-game (MLB about 4.4), starters 5.54 IP. Left: the command API and legal-command set, mound visits, warm-ups, double switches for the order, `PhysicalLoad` events, saves and holds in league lines, a sourced fatigue curve, why runs moved (+0.17 [−0.04]).
-- [ ] M6 policy and calibration: manager personalities, full tactic set, fatigue and bullpen use bands; define elapsed-time gaps for warm-up and fatigue (data-formats §2.2).
-- [ ] M6 explanations and replay: implement belief snapshots and explanation facts, then settle highlight retention and fact importance (data-formats §5.1, §5.5–§5.6). → THREEJS-TASKS.md
-- [ ] **M7** League and season. Generate more parks and add a run-factor check (0.85–1.15) for each. → THREEJS-TASKS.md
-- [ ] **M8** Presentation polish, sound (Q123 ruled). Original RAM upgrade prerequisite (Unreal — paused). → THREEJS-TASKS.md
+- [ ] [#195](https://github.com/npatricksmith-oss/3d-baseball/issues/195) M5 milestone: Deepen the field (see Simulation Depth items) (`sim`)
+- [ ] [#196](https://github.com/npatricksmith-oss/3d-baseball/issues/196) M6 milestone: Live management (primary experience) (`sim`)
+- [~] [#197](https://github.com/npatricksmith-oss/3d-baseball/issues/197) M6 sim side: command API, mound visits, warm-ups, double switches, saves/holds (`sim`)
+- [ ] [#198](https://github.com/npatricksmith-oss/3d-baseball/issues/198) M6 policy and calibration: manager personalities, full tactic set, fatigue and bullpen use… (`sim`)
+- [ ] [#199](https://github.com/npatricksmith-oss/3d-baseball/issues/199) M6 explanations and replay: implement belief snapshots and explanation facts, then settle… (`sim`)
+- [ ] [#200](https://github.com/npatricksmith-oss/3d-baseball/issues/200) M7 milestone: League and season (more parks and run-factor check 0.85–1.15) (`league`, `sim`)
+- [ ] [#201](https://github.com/npatricksmith-oss/3d-baseball/issues/201) M8 milestone: Presentation polish and sound (Q123 ruled) (`later`, `threejs`)
 
 Exit gates: [PLAN.md §14](PLAN.md#14-roadmap).
 

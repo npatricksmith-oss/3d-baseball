@@ -19,7 +19,7 @@ function where(state) {
   return `${state.label} · ${state.t.toFixed(3)} s`
 }
 
-export function flagMenu(current, pause) {
+export function flagMenu(current, pause, snapshot) {
   const el = (id) => document.getElementById(id)
   const button = el('flag')
   const dialog = el('flag-dialog')
@@ -34,10 +34,15 @@ export function flagMenu(current, pause) {
     if (dialog.open) return
     pause()
     state = current()
+    try {
+      state.picture = snapshot?.()
+    } catch {
+      state.picture = null // A picture is a bonus; the report still goes.
+    }
+    el('flag-picture').disabled = !state.picture
     el('flag-where').textContent = where(state)
     status.textContent = ''
     send.disabled = false
-    el('flag-cancel').textContent = 'Cancel'
     dialog.showModal()
     note.focus()
   }
@@ -51,37 +56,63 @@ export function flagMenu(current, pause) {
     event.preventDefault()
     open()
   })
+  // A small notice over the game while the report is sent, so the window can close at once.
+  const toast = el('flag-toast')
+  let hide
+  function notice(...parts) {
+    clearTimeout(hide)
+    toast.replaceChildren(...parts)
+    toast.hidden = false
+  }
+  function later() {
+    hide = setTimeout(() => (toast.hidden = true), 8000)
+  }
+  const link = (href, text) => Object.assign(document.createElement('a'), {
+    href, target: '_blank', rel: 'noopener', textContent: text,
+  })
   dialog.querySelector('form').onsubmit = async (event) => {
     event.preventDefault()
     if (!note.value.trim()) {
       status.textContent = 'Write a note first.'
       return
     }
-    send.disabled = true
-    status.textContent = 'Saving the play and sending it to GitHub…'
+    const sent = state
+    const words = note.value
+    const picture = el('flag-picture').checked && sent.picture ? sent.picture : undefined
+    dialog.close()
+    notice('Sending the report to GitHub…')
     try {
       const response = await fetch('/flag', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ ...state, label: state.label, time: state.t, note: note.value }),
+        body: JSON.stringify({ ...sent, time: sent.t, note: words, picture }),
       })
       if (!response.headers.get('content-type')?.includes('application/json'))
         throw new Error('Open a new game in the Three.js launcher to flag plays.')
       const result = await response.json()
       if (!response.ok) throw new Error(result.error || 'Could not keep the play report.')
-      note.value = ''
-      el('flag-cancel').textContent = 'Close'
-      if (result.issue) {
-        status.replaceChildren('Sent. ', Object.assign(document.createElement('a'), {
-          href: result.issue, target: '_blank', rel: 'noopener', textContent: 'Open the GitHub issue',
-        }))
-      } else {
-        status.textContent = `Saved on this laptop but not sent to GitHub. ${result.problem || ''} ` +
-          'Run bin/threejs_launcher.py --send-reports later to send it.'
-      }
+      if (note.value === words) note.value = ''
+      if (result.issue) notice('Report sent. ', link(result.issue, 'Open it on GitHub'))
+      else notice(`Saved on this laptop but not sent to GitHub. ${result.problem || ''} ` +
+        'Run bin/threejs_launcher.py --send-reports later to send it.')
+      later()
     } catch (error) {
-      status.textContent = error.message
-      send.disabled = false
+      // Keep the note and the moment so nothing has to be typed again.
+      const retry = Object.assign(document.createElement('button'), {
+        type: 'button',
+        textContent: 'Try again',
+        onclick: () => {
+          toast.hidden = true
+          if (dialog.open || document.querySelector('dialog[open]')) return
+          pause()
+          state = sent
+          note.value = words
+          status.textContent = error.message
+          dialog.showModal()
+          note.focus()
+        },
+      })
+      notice(`The report was not sent. ${error.message} `, retry)
     }
   }
 }

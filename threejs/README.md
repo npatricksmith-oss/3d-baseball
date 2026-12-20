@@ -35,7 +35,8 @@ has loaded.
   when the page or slider has focus.
 - Select **¼×**, **½×**, **1×** or **2×**. Drag the slider in either direction
   to pause and scrub. The left and right arrows step by 1/60 second.
-  Hold Shift to step by 0.1 second.
+  Hold Shift to step by 0.1 second. Ctrl+Left and Ctrl+Right go to the
+  previous and next play (Alt+Left would clash with the browser's Back).
 - Select a named moment to pause there. A pitch starts its clock at **Release**.
   A pickoff starts at **Step** and the ball leaves the hand at **Throw**. **Contact**
   uses the precise recorded collision, even when the displayed clock rounds
@@ -126,7 +127,10 @@ Run `npm run export -- 7855 --whole-game` and then `npx vite` for the
 current simulation of the [two examples](../docs/calibration/2026-12-19-slide-and-coach.md).
 The replay JSON carries separate `go` and `runnerGo` choices in `homeDecisions`.
 An optional `pivotSlide` identifies the runner, fielder, touch and finish.
-Earlier exports without those fields play without added signs or slide poses.
+For inning and full-game replays the viewer also carries moving runners through
+recorded outs. On a relay from second to first, a runner within 1.6 seconds
+of second can finish feet first even when the force came too early to affect
+the throw. These extra steps and slides leave the calls and throw times intact.
 
 Pickoff attempts have their own menu entries and leave pitch numbers alone.
 Try `npm run export -- 75 --inning 1 top` to watch the runner dive back to first

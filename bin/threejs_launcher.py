@@ -33,6 +33,7 @@ import time
 from threejs_files import Workspace, create, directory, publish, read_file
 import threejs_flags
 import threejs_league
+import threejs_reports
 import launcher as base  # Reuse the Unreal launcher's safe update check.
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -362,8 +363,8 @@ def tool_env():
     return env
 
 
-def respond_flag(handler, session):
-    """POST /flag from the viewer: keep the play and file it on GitHub. JSON in, JSON out."""
+def respond_json(handler, answer, limit):
+    """POST /flag and /reports from the viewer. JSON in, JSON out; only this page's own origin."""
     host = "127.0.0.1:%d" % handler.server.server_port
     headers = handler.headers
     if (headers.get("Host") != host or headers.get("Origin") != "http://" + host
@@ -372,13 +373,13 @@ def respond_flag(handler, session):
         return
     try:
         length = int(headers.get("Content-Length", "0"))
-        if not 0 < length <= 16384:
+        if not 0 < length <= limit:
             raise ValueError()
-        result, status = session.flag(json.loads(handler.rfile.read(length))), 200
+        result, status = answer(json.loads(handler.rfile.read(length))), 200
     except threejs_flags.FlagError as error:
         result, status = {"error": str(error)}, 400
     except (ValueError, RecursionError):
-        result, status = {"error": "The report is not in the expected form."}, 400
+        result, status = {"error": "The request is not in the expected form."}, 400
     except (LaunchError, OSError) as error:
         result, status = {"error": f"Could not keep the play report. {error}"}, 500
     payload = json.dumps(result).encode()
@@ -391,8 +392,13 @@ def respond_flag(handler, session):
 
 class Quiet(http.server.SimpleHTTPRequestHandler):
     def do_POST(self):
-        if self.path == "/flag" and getattr(self.server, "session", None):
-            respond_flag(self, self.server.session)
+        session = getattr(self.server, "session", None)
+        if self.path == "/flag" and session:
+            respond_json(self, session.flag, threejs_reports.MAX_REQUEST)
+            return
+        if self.path == "/reports" and session:
+            respond_json(self, lambda data: threejs_reports.respond(data, root=ROOT, env=tool_env()),
+                         threejs_reports.MAX_REQUEST)
             return
         # A saved replay can include its own scripts. Never grant that
         # archived page access to the current league files.
@@ -681,7 +687,10 @@ class Session:
 
     def flag(self, report):
         """Keep a flagged moment: save the game once, write a record, file a GitHub issue."""
+        picture = report.get("picture") if isinstance(report, dict) else None
         report = threejs_flags.clean(report)
+        if picture is not None:
+            picture = threejs_reports.picture_bytes(picture)
         if not self.meta:
             raise LaunchError("There is no game to flag yet.")
         with self.save_lock:
@@ -694,12 +703,26 @@ class Session:
         title = threejs_flags.title(report, self.meta)
         body = threejs_flags.body(report, self.meta, commit=self.commit, saved=saved, hash_link=link)
         url, problem = threejs_flags.file_issue(title, body, root=ROOT, env=tool_env())
+        picture_url = None
+        if picture and url:
+            try:
+                picture_url = threejs_reports.add_picture(int(url.rstrip("/").rsplit("/", 1)[-1]),
+                                                          base64.b64encode(picture[0]).decode(), "",
+                                                          root=ROOT, env=tool_env())
+            except (threejs_flags.FlagError, ValueError) as error:
+                problem = f"The report was sent but its picture was not. {error}"
         record = dict(report, seed=self.meta.get("seed"), mode=self.meta.get("mode"), inning=self.meta.get("inning"),
                       half=self.meta.get("half"), game_commit=self.commit, saved_game=saved, viewer_link=link,
                       flagged_at=time.strftime("%Y-%m-%dT%H:%M:%S%z"), issue=url, issue_problem=problem,
-                      issue_title=title, issue_body=body)
+                      issue_title=title, issue_body=body, picture_url=picture_url)
         path = threejs_flags.write_record(SAVED / "Play reports", record)
-        return {"issue": url, "problem": problem, "record": str(path), "saved": saved}
+        if picture:
+            # Keep the picture beside the record so --send-reports can add it later.
+            picture_path = path.with_suffix("." + picture[1])
+            picture_path.write_bytes(picture[0])
+            record["picture_file"] = picture_path.name
+            path.write_text(json.dumps(record, indent=2) + "\n", encoding="utf-8")
+        return {"issue": url, "problem": problem, "record": str(path), "saved": saved, "picture": picture_url}
 
     def start_work(self):
         self.workspace = Workspace(STATE / "threejs-sessions")
@@ -737,9 +760,23 @@ def main_cli(argv):
     args = parser.parse_args(argv)
     if args.send_reports:
         failed = 0
-        for path, url, problem in threejs_flags.send_waiting(SAVED / "Play reports", root=ROOT, env=tool_env()):
+        folder = SAVED / "Play reports"
+        for path, url, problem in threejs_flags.send_waiting(folder, root=ROOT, env=tool_env()):
             print(f"{path.name}\t{url or problem}", flush=True)
             failed += not url
+        for path in sorted(folder.glob("*.json")) if folder.is_dir() else []:
+            try:
+                record = json.loads(path.read_text(encoding="utf-8"))
+                if not record.get("issue") or record.get("picture_url") or not record.get("picture_file"):
+                    continue
+                picture = base64.b64encode((folder / Path(record["picture_file"]).name).read_bytes()).decode()
+                record["picture_url"] = threejs_reports.add_picture(
+                    int(record["issue"].rstrip("/").rsplit("/", 1)[-1]), picture, "", root=ROOT, env=tool_env())
+                path.write_text(json.dumps(record, indent=2) + "\n", encoding="utf-8")
+                print(f"{path.name}\tpicture added", flush=True)
+            except (OSError, ValueError, AttributeError, threejs_flags.FlagError) as error:
+                print(f"{path.name}\tpicture not sent: {error}", flush=True)
+                failed += 1
         return 1 if failed else 0
     if args.list_saved:
         for game in list_saved():
