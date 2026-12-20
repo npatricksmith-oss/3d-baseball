@@ -17,7 +17,13 @@ fn fielded_to(facts: &[Input]) -> Option<String> {
 }
 
 fn base_name(base: u8) -> &'static str {
-    match base { 1 => "first", 2 => "second", 3 => "third", 4 => "home", _ => "a base" }
+    match base {
+        1 => "first",
+        2 => "second",
+        3 => "third",
+        4 => "home",
+        _ => "a base",
+    }
 }
 
 fn runs_phrase(n: usize) -> String {
@@ -70,13 +76,26 @@ pub fn describe_scored(call: Call, launch_deg: Option<f64>, events: &[Event], fa
             let batter_out = batter_putout.map(|x| x.1);
             use bb_stats::scorer::Outcome;
             let outcome = ruling.map(|r| r.outcome);
-            let force = outs.iter().find(|(r, k, _)| *r != batter && *k == OutKind::Force).map(|o| base_name(o.2));
-            let thrown = events.iter().any(|e| matches!(e, Event::BallDead { reason: bb_rules::DeadBall::OutOfPlay }));
+            let force = outs
+                .iter()
+                .find(|(r, k, _)| *r != batter && *k == OutKind::Force)
+                .map(|o| base_name(o.2));
+            let thrown = events.iter().any(|e| {
+                matches!(
+                    e,
+                    Event::BallDead {
+                        reason: bb_rules::DeadBall::OutOfPlay
+                    }
+                )
+            });
             let (reached, hit) = match outcome {
                 Some(o) => (o.reached_first(), matches!(o, Outcome::Hit(_))),
                 None => {
                     let safe = crate::game::reached_first(batter, events, facts);
-                    (safe, safe && !thrown && !outs.iter().any(|(r, _, _)| *r != batter))
+                    (
+                        safe,
+                        safe && !thrown && !outs.iter().any(|(r, _, _)| *r != batter),
+                    )
                 }
             };
             let multi = match outs.len() {
@@ -174,46 +193,149 @@ mod tests {
 
     #[test]
     fn caption_uses_log_scorer_when_provisional_classifier_disagrees() {
-        let events = [Event::RunnerOut { runner: R, base: 3, kind: OutKind::Tag }, Event::RunnerAdvanced { runner: B, from: 0, to: 1, cause: bb_rules::AdvanceCause::OnPlay }, ended(PaResult::BattedBall)];
-        let ruling = bb_stats::scorer::PlayRuling { batter: B, outcome: bb_stats::scorer::Outcome::Hit(1), choice_base: None, sacrifice_fly: false, rbi: 0, ground_double_play: false };
-        assert_eq!(describe_scored(Call::InPlay, Some(5.0), &events, &[by(6), first(4.3)], None, Some(ruling)), "Single to short, runner out on the bases");
+        let events = [
+            Event::RunnerOut {
+                runner: R,
+                base: 3,
+                kind: OutKind::Tag,
+            },
+            Event::RunnerAdvanced {
+                runner: B,
+                from: 0,
+                to: 1,
+                cause: bb_rules::AdvanceCause::OnPlay,
+            },
+            ended(PaResult::BattedBall),
+        ];
+        let ruling = bb_stats::scorer::PlayRuling {
+            batter: B,
+            outcome: bb_stats::scorer::Outcome::Hit(1),
+            choice_base: None,
+            sacrifice_fly: false,
+            rbi: 0,
+            ground_double_play: false,
+        };
+        assert_eq!(
+            describe_scored(
+                Call::InPlay,
+                Some(5.0),
+                &events,
+                &[by(6), first(4.3)],
+                None,
+                Some(ruling)
+            ),
+            "Single to short, runner out on the bases"
+        );
     }
 
     #[test]
     fn only_a_scored_choice_calls_a_choice() {
         use bb_stats::scorer::{Outcome, PlayRuling};
-        let advance = |to| Event::RunnerAdvanced { runner: B, from: 0, to, cause: bb_rules::AdvanceCause::OnPlay };
+        let advance = |to| Event::RunnerAdvanced {
+            runner: B,
+            from: 0,
+            to,
+            cause: bb_rules::AdvanceCause::OnPlay,
+        };
         let caption = |outcome, events: &[Event]| {
-            let r = PlayRuling { batter: B, outcome, choice_base: Some(2), sacrifice_fly: false, rbi: 0, ground_double_play: false };
-            describe_scored(Call::InPlay, Some(5.0), events, &[by(6), first(4.2)], None, Some(r))
+            let r = PlayRuling {
+                batter: B,
+                outcome,
+                choice_base: Some(2),
+                sacrifice_fly: false,
+                rbi: 0,
+                ground_double_play: false,
+            };
+            describe_scored(
+                Call::InPlay,
+                Some(5.0),
+                events,
+                &[by(6), first(4.2)],
+                None,
+                Some(r),
+            )
         };
         let end = ended(PaResult::BattedBall);
         let safe = [advance(1), end.clone()];
-        assert_eq!(caption(Outcome::FieldersChoice, &safe), "Ball hit to short, play on another runner at second, everyone safe (fielder's choice)");
-        assert_eq!(caption(Outcome::ReachedOnError, &safe), "Reached on an error (ball hit to short)");
-        assert_eq!(caption(Outcome::Hit(1), &[advance(2), end.clone()]), "Single to short, batter takes second on the throw");
+        assert_eq!(
+            caption(Outcome::FieldersChoice, &safe),
+            "Ball hit to short, play on another runner at second, everyone safe (fielder's choice)"
+        );
+        assert_eq!(
+            caption(Outcome::ReachedOnError, &safe),
+            "Reached on an error (ball hit to short)"
+        );
+        assert_eq!(
+            caption(Outcome::Hit(1), &[advance(2), end.clone()]),
+            "Single to short, batter takes second on the throw"
+        );
         let tag = [out(R, OutKind::Tag), advance(1), end.clone()];
-        assert_eq!(caption(Outcome::FieldersChoice, &tag), "Ball hit to short, runner tagged out at first (fielder's choice)");
+        assert_eq!(
+            caption(Outcome::FieldersChoice, &tag),
+            "Ball hit to short, runner tagged out at first (fielder's choice)"
+        );
         for result in [Outcome::Undetermined, Outcome::Out] {
-            assert_eq!(caption(result, &tag), "Ball hit to short, runner tagged out at first");
+            assert_eq!(
+                caption(result, &tag),
+                "Ball hit to short, runner tagged out at first"
+            );
         }
-        assert_eq!(describe(Call::InPlay, None, &tag, &[by(6), first(4.2)], None), "Ball hit to short, runner tagged out at first");
-        let force = Event::RunnerOut { runner: R, base: 2, kind: OutKind::Force };
-        assert_eq!(caption(Outcome::FieldersChoice, &[force.clone(), advance(1), end.clone()]), "Force out at second on a ball hit to short, batter safe at first");
-        assert_eq!(caption(Outcome::Out, &[force, end]), "Force out at second on a ball hit to short");
+        assert_eq!(
+            describe(Call::InPlay, None, &tag, &[by(6), first(4.2)], None),
+            "Ball hit to short, runner tagged out at first"
+        );
+        let force = Event::RunnerOut {
+            runner: R,
+            base: 2,
+            kind: OutKind::Force,
+        };
+        assert_eq!(
+            caption(
+                Outcome::FieldersChoice,
+                &[force.clone(), advance(1), end.clone()]
+            ),
+            "Force out at second on a ball hit to short, batter safe at first"
+        );
+        assert_eq!(
+            caption(Outcome::Out, &[force, end]),
+            "Force out at second on a ball hit to short"
+        );
     }
 
     #[test]
     fn a_force_then_a_tag_stretching_names_both_outs_and_the_safe_touch() {
         let events = [
-            Event::RunnerOut { runner: R, base: 2, kind: OutKind::Force },
-            Event::RunnerOut { runner: B, base: 2, kind: OutKind::Tag },
+            Event::RunnerOut {
+                runner: R,
+                base: 2,
+                kind: OutKind::Force,
+            },
+            Event::RunnerOut {
+                runner: B,
+                base: 2,
+                kind: OutKind::Tag,
+            },
             ended(PaResult::BattedBall),
         ];
-        let ruling = bb_stats::scorer::PlayRuling { batter: B, outcome: bb_stats::scorer::Outcome::Out,
-            choice_base: None, sacrifice_fly: false, rbi: 0, ground_double_play: false };
-        assert_eq!(describe_scored(Call::InPlay, None, &events, &[by(6), first(4.2)], None, Some(ruling)),
-            "Double play: force out at second on a ball hit to short, batter safe at first then tagged out trying for second");
+        let ruling = bb_stats::scorer::PlayRuling {
+            batter: B,
+            outcome: bb_stats::scorer::Outcome::Out,
+            choice_base: None,
+            sacrifice_fly: false,
+            rbi: 0,
+            ground_double_play: false,
+        };
+        assert_eq!(
+            describe_scored(
+                Call::InPlay,
+                None,
+                &events,
+                &[by(6), first(4.2)],
+                None,
+                Some(ruling)
+            ),
+            "Double play: force out at second on a ball hit to short, batter safe at first then tagged out trying for second"
+        );
     }
 
     // The expected strings are how a radio announcer would call each play.
@@ -232,31 +354,234 @@ mod tests {
         assert_eq!(describe(Call::InPlay, Some(65.0), &[out(B, OutKind::FlyOut), ended(PaResult::BattedBall)], &[by(4)], None), "Pop out to second");
         assert_eq!(describe(Call::InPlay, Some(12.0), &[out(B, OutKind::FlyOut), ended(PaResult::BattedBall)], &[by(5)], None), "Line out to third");
         // A sacrifice fly.
-        assert_eq!(describe(Call::InPlay, Some(30.0), &[out(B, OutKind::FlyOut), Event::RunScored { runner: R }, ended(PaResult::BattedBall)], &[by(9)], None), "Fly out to right, 1 run scores");
-        let adv = |to| Event::RunnerAdvanced { runner: B, from: 0, to, cause: bb_rules::AdvanceCause::OnPlay };
-        assert_eq!(describe(Call::InPlay, Some(15.0), &[adv(1), ended(PaResult::BattedBall)], &[first(4.2), by(7)], None), "Single to left");
-        assert_eq!(describe(Call::InPlay, Some(18.0), &[adv(2), Event::RunScored { runner: R }, Event::RunScored { runner: 6 }, ended(PaResult::BattedBall)], &[first(4.2), by(8)], None), "Double to center, 2 runs score");
-        assert_eq!(describe(Call::InPlay, Some(-3.0), &[out(R, OutKind::Force), out(B, OutKind::Force), ended(PaResult::BattedBall)], &[by(6)], None), "Double play: ground out to short");
-        assert_eq!(describe(Call::InPlay, Some(-3.0), &[Event::RunnerOut { runner: R, base: 2, kind: OutKind::Force }, adv(1), ended(PaResult::BattedBall)], &[by(6), first(4.3)], None), "Force out at second on a ball hit to short, batter safe at first");
+        assert_eq!(
+            describe(
+                Call::InPlay,
+                Some(30.0),
+                &[
+                    out(B, OutKind::FlyOut),
+                    Event::RunScored { runner: R },
+                    ended(PaResult::BattedBall)
+                ],
+                &[by(9)],
+                None
+            ),
+            "Fly out to right, 1 run scores"
+        );
+        let adv = |to| Event::RunnerAdvanced {
+            runner: B,
+            from: 0,
+            to,
+            cause: bb_rules::AdvanceCause::OnPlay,
+        };
+        assert_eq!(
+            describe(
+                Call::InPlay,
+                Some(15.0),
+                &[adv(1), ended(PaResult::BattedBall)],
+                &[first(4.2), by(7)],
+                None
+            ),
+            "Single to left"
+        );
+        assert_eq!(
+            describe(
+                Call::InPlay,
+                Some(18.0),
+                &[
+                    adv(2),
+                    Event::RunScored { runner: R },
+                    Event::RunScored { runner: 6 },
+                    ended(PaResult::BattedBall)
+                ],
+                &[first(4.2), by(8)],
+                None
+            ),
+            "Double to center, 2 runs score"
+        );
+        assert_eq!(
+            describe(
+                Call::InPlay,
+                Some(-3.0),
+                &[
+                    out(R, OutKind::Force),
+                    out(B, OutKind::Force),
+                    ended(PaResult::BattedBall)
+                ],
+                &[by(6)],
+                None
+            ),
+            "Double play: ground out to short"
+        );
+        assert_eq!(
+            describe(
+                Call::InPlay,
+                Some(-3.0),
+                &[
+                    Event::RunnerOut {
+                        runner: R,
+                        base: 2,
+                        kind: OutKind::Force
+                    },
+                    adv(1),
+                    ended(PaResult::BattedBall)
+                ],
+                &[by(6), first(4.3)],
+                None
+            ),
+            "Force out at second on a ball hit to short, batter safe at first"
+        );
         // The third out made on another runner before the batter reached first: a force at
         // second, or (seed 7475 play 26) a tag on the runner from third at home.
-        assert_eq!(describe(Call::InPlay, Some(-50.0), &[out(R, OutKind::Force), ended(PaResult::BattedBall)], &[by(1)], None), "Force out at first on a ball hit to the pitcher");
-        assert_eq!(describe(Call::InPlay, Some(-54.0), &[Event::RunnerOut { runner: R, base: 4, kind: OutKind::Tag }, ended(PaResult::BattedBall)], &[by(1)], None), "Ball hit to the pitcher, runner tagged out at home");
+        assert_eq!(
+            describe(
+                Call::InPlay,
+                Some(-50.0),
+                &[out(R, OutKind::Force), ended(PaResult::BattedBall)],
+                &[by(1)],
+                None
+            ),
+            "Force out at first on a ball hit to the pitcher"
+        );
+        assert_eq!(
+            describe(
+                Call::InPlay,
+                Some(-54.0),
+                &[
+                    Event::RunnerOut {
+                        runner: R,
+                        base: 4,
+                        kind: OutKind::Tag
+                    },
+                    ended(PaResult::BattedBall)
+                ],
+                &[by(1)],
+                None
+            ),
+            "Ball hit to the pitcher, runner tagged out at home"
+        );
         // Bases awarded on a throw out of play are not a hit.
-        let thrown = bb_stats::scorer::PlayRuling { batter: B, outcome: bb_stats::scorer::Outcome::ReachedOnThrowAward, choice_base: None, sacrifice_fly: false, rbi: 0, ground_double_play: false };
-        let awarded = Event::RunnerAdvanced { runner: B, from: 0, to: 2, cause: bb_rules::AdvanceCause::Award };
-        assert_eq!(describe_scored(Call::InPlay, Some(-3.0), &[awarded, ended(PaResult::BattedBall)], &[by(6)], None, Some(thrown)), "Reached on a throw out of play, bases awarded (ball hit to short)");
+        let thrown = bb_stats::scorer::PlayRuling {
+            batter: B,
+            outcome: bb_stats::scorer::Outcome::ReachedOnThrowAward,
+            choice_base: None,
+            sacrifice_fly: false,
+            rbi: 0,
+            ground_double_play: false,
+        };
+        let awarded = Event::RunnerAdvanced {
+            runner: B,
+            from: 0,
+            to: 2,
+            cause: bb_rules::AdvanceCause::Award,
+        };
+        assert_eq!(
+            describe_scored(
+                Call::InPlay,
+                Some(-3.0),
+                &[awarded, ended(PaResult::BattedBall)],
+                &[by(6)],
+                None,
+                Some(thrown)
+            ),
+            "Reached on a throw out of play, bases awarded (ball hit to short)"
+        );
         // A walk-off that ends the game before the batter reaches first: nobody was put out.
         assert_eq!(describe(Call::InPlay, Some(5.0), &[Event::RunScored { runner: R }, ended(PaResult::BattedBall)], &[by(6)], None), "Ball hit to short, 1 run scores");
         // The review's cases (P3-1): a sacrifice fly, two outs on the bases on a hit, a ground-rule double.
-        let sf = bb_stats::scorer::PlayRuling { batter: B, outcome: bb_stats::scorer::Outcome::Out, choice_base: None, sacrifice_fly: true, rbi: 1, ground_double_play: false };
-        assert_eq!(describe_scored(Call::InPlay, Some(30.0), &[out(B, OutKind::FlyOut), Event::RunScored { runner: R }, ended(PaResult::BattedBall)], &[by(9)], None, Some(sf)), "Sacrifice fly to right, 1 run scores");
-        let single = bb_stats::scorer::PlayRuling { batter: B, outcome: bb_stats::scorer::Outcome::Hit(1), choice_base: None, sacrifice_fly: false, rbi: 0, ground_double_play: false };
-        let adv1 = Event::RunnerAdvanced { runner: B, from: 0, to: 1, cause: bb_rules::AdvanceCause::OnPlay };
-        assert_eq!(describe_scored(Call::InPlay, Some(15.0), &[adv1.clone(), out(R, OutKind::Tag), out(6, OutKind::Tag), ended(PaResult::BattedBall)], &[first(4.2), by(7)], None, Some(single)), "Single to left, 2 runners out on the bases");
-        let adv2 = Event::RunnerAdvanced { runner: B, from: 0, to: 2, cause: bb_rules::AdvanceCause::Award };
-        let double = bb_stats::scorer::PlayRuling { batter: B, outcome: bb_stats::scorer::Outcome::Hit(2), choice_base: None, sacrifice_fly: false, rbi: 0, ground_double_play: false };
-        assert_eq!(describe_scored(Call::InPlay, Some(15.0), &[Event::BallDead { reason: bb_rules::DeadBall::GroundRuleDouble }, adv2, ended(PaResult::BattedBall)], &[first(4.2), by(8)], None, Some(double)), "Ground-rule double to center");
-        assert_eq!(describe(Call::InPlay, Some(28.0), &[ended(PaResult::HomeRun), Event::RunScored { runner: B }], &[], None), "Home run, 1 run scores");
+        let sf = bb_stats::scorer::PlayRuling {
+            batter: B,
+            outcome: bb_stats::scorer::Outcome::Out,
+            choice_base: None,
+            sacrifice_fly: true,
+            rbi: 1,
+            ground_double_play: false,
+        };
+        assert_eq!(
+            describe_scored(
+                Call::InPlay,
+                Some(30.0),
+                &[
+                    out(B, OutKind::FlyOut),
+                    Event::RunScored { runner: R },
+                    ended(PaResult::BattedBall)
+                ],
+                &[by(9)],
+                None,
+                Some(sf)
+            ),
+            "Sacrifice fly to right, 1 run scores"
+        );
+        let single = bb_stats::scorer::PlayRuling {
+            batter: B,
+            outcome: bb_stats::scorer::Outcome::Hit(1),
+            choice_base: None,
+            sacrifice_fly: false,
+            rbi: 0,
+            ground_double_play: false,
+        };
+        let adv1 = Event::RunnerAdvanced {
+            runner: B,
+            from: 0,
+            to: 1,
+            cause: bb_rules::AdvanceCause::OnPlay,
+        };
+        assert_eq!(
+            describe_scored(
+                Call::InPlay,
+                Some(15.0),
+                &[
+                    adv1.clone(),
+                    out(R, OutKind::Tag),
+                    out(6, OutKind::Tag),
+                    ended(PaResult::BattedBall)
+                ],
+                &[first(4.2), by(7)],
+                None,
+                Some(single)
+            ),
+            "Single to left, 2 runners out on the bases"
+        );
+        let adv2 = Event::RunnerAdvanced {
+            runner: B,
+            from: 0,
+            to: 2,
+            cause: bb_rules::AdvanceCause::Award,
+        };
+        let double = bb_stats::scorer::PlayRuling {
+            batter: B,
+            outcome: bb_stats::scorer::Outcome::Hit(2),
+            choice_base: None,
+            sacrifice_fly: false,
+            rbi: 0,
+            ground_double_play: false,
+        };
+        assert_eq!(
+            describe_scored(
+                Call::InPlay,
+                Some(15.0),
+                &[
+                    Event::BallDead {
+                        reason: bb_rules::DeadBall::GroundRuleDouble
+                    },
+                    adv2,
+                    ended(PaResult::BattedBall)
+                ],
+                &[first(4.2), by(8)],
+                None,
+                Some(double)
+            ),
+            "Ground-rule double to center"
+        );
+        assert_eq!(
+            describe(
+                Call::InPlay,
+                Some(28.0),
+                &[ended(PaResult::HomeRun), Event::RunScored { runner: B }],
+                &[],
+                None
+            ),
+            "Home run, 1 run scores"
+        );
     }
 }

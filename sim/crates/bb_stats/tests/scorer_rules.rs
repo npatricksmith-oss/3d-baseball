@@ -138,11 +138,44 @@ impl Play {
                 Body::Run(runner) => bodies.push((EventBody::RunScored, ev::RunScored::create(&mut f, &ev::RunScoredArgs { runner, ..Default::default() }).as_union_value())),
                 Body::Dead(reason) => bodies.push((EventBody::BallDead, ev::BallDead::create(&mut f, &ev::BallDeadArgs { reason }).as_union_value())),
                 Body::WalkOff => walk_off = true,
-                Body::RelayError(runner, error_kind) => bodies.push((EventBody::ScorerRuling, ev::ScorerRuling::create(&mut f, &ev::ScorerRulingArgs {
-                    kind: ev::RulingKind::Error, runner, error_kind, error_agent: 0x183, ..Default::default()
-                }).as_union_value())),
-                Body::Error(runner) => bodies.push((EventBody::ScorerRuling, ev::ScorerRuling::create(&mut f, &ev::ScorerRulingArgs { kind: ev::RulingKind::Error, runner, ..Default::default() }).as_union_value())),
-                Body::CaughtFoul => bodies.push((EventBody::BattedBallRuling, ev::BattedBallRuling::create(&mut f, &ev::BattedBallRulingArgs { fair_foul: ev::FairFoul::Foul, caught: true, ..Default::default() }).as_union_value())),
+                Body::RelayError(runner, error_kind) => bodies.push((
+                    EventBody::ScorerRuling,
+                    ev::ScorerRuling::create(
+                        &mut f,
+                        &ev::ScorerRulingArgs {
+                            kind: ev::RulingKind::Error,
+                            runner,
+                            error_kind,
+                            error_agent: 0x183,
+                            ..Default::default()
+                        },
+                    )
+                    .as_union_value(),
+                )),
+                Body::Error(runner) => bodies.push((
+                    EventBody::ScorerRuling,
+                    ev::ScorerRuling::create(
+                        &mut f,
+                        &ev::ScorerRulingArgs {
+                            kind: ev::RulingKind::Error,
+                            runner,
+                            ..Default::default()
+                        },
+                    )
+                    .as_union_value(),
+                )),
+                Body::CaughtFoul => bodies.push((
+                    EventBody::BattedBallRuling,
+                    ev::BattedBallRuling::create(
+                        &mut f,
+                        &ev::BattedBallRulingArgs {
+                            fair_foul: ev::FairFoul::Foul,
+                            caught: true,
+                            ..Default::default()
+                        },
+                    )
+                    .as_union_value(),
+                )),
             }
         }
         bodies.push((EventBody::PlateAppearanceEnded, ev::PlateAppearanceEnded::create(&mut f, &ev::PlateAppearanceEndedArgs { batter: B, result: self.result, ..Default::default() }).as_union_value()));
@@ -408,7 +441,11 @@ fn an_old_log_fly_out_with_a_run_is_not_ruled_an_at_bat() {
 
 #[test]
 fn a_tag_while_stretching_preserves_hit_credit_in_old_logs() {
-    for (result, bases) in [(ev::PaResult::Single, 1), (ev::PaResult::Double, 2), (ev::PaResult::Triple, 3)] {
+    for (result, bases) in [
+        (ev::PaResult::Single, 1),
+        (ev::PaResult::Double, 2),
+        (ev::PaResult::Triple, 3),
+    ] {
         let mut p = Play::bip().out(B, bases + 1, Kind::Tag);
         p.result = result;
         // Modern log explicitly says first was never reached.
@@ -554,7 +591,10 @@ fn an_appeal_out_of_an_unforced_runner_does_not_deny_the_hit() {
 #[test]
 fn a_failed_choice_needs_a_real_initial_play_on_a_runner_ahead() {
     let base = Play::bip().handled(0x186, 25.0).touch(4.5).margin(0.6);
-    assert_eq!(base.clone().throw(2, 2.0, true, 0).judge(0).outcome, Outcome::Hit(1));
+    assert_eq!(
+        base.clone().throw(2, 2.0, true, 0).judge(0).outcome,
+        Outcome::Hit(1)
+    );
     let p = base.on(&[(R1, 1)]);
     for hit in [
         p.clone(),
@@ -577,12 +617,22 @@ fn a_failed_choice_needs_a_real_initial_play_on_a_runner_ahead() {
 // The runner's out and the batter's safe arrival are two distinct facts.
 #[test]
 fn a_force_never_gives_a_hit_and_a_choice_requires_a_safe_batter() {
-    let p = Play::bip().on(&[(R1, 1)]).handled(0x189, 62.0).margin(-1.0)
+    let p = Play::bip()
+        .on(&[(R1, 1)])
+        .handled(0x189, 62.0)
+        .margin(-1.0)
         .out(R1, 2, Kind::Force);
     assert_eq!(p.judge(2).outcome, Outcome::Out);
-    assert_eq!(p.clone().out(B, 1, Kind::Force).judge(0).outcome, Outcome::Out);
+    assert_eq!(
+        p.clone().out(B, 1, Kind::Force).judge(0).outcome,
+        Outcome::Out
+    );
     let mut safe = p.touch(4.2);
-    for result in [ev::PaResult::Unknown, ev::PaResult::Single, ev::PaResult::ForceOut] {
+    for result in [
+        ev::PaResult::Unknown,
+        ev::PaResult::Single,
+        ev::PaResult::ForceOut,
+    ] {
         safe.result = result;
         assert_eq!(safe.judge(0).outcome, Outcome::FieldersChoice);
     }
@@ -592,24 +642,46 @@ fn a_force_never_gives_a_hit_and_a_choice_requires_a_safe_batter() {
 
 #[test]
 fn a_force_followed_by_a_relay_out_of_play_can_award_the_batter_first() {
-    let p = Play::bip().on(&[(R1, 1)]).margin(0.4)
-        .throw(2, 2.0, true, R1).out(R1, 2, Kind::Force)
-        .throw(1, 3.1, true, B).dead(ev::DeadBallReason::OutOfPlay);
-    assert_eq!(p.clone().adv(B, 0, 2, Cause::Award).judge(0).outcome, Outcome::ReachedOnThrowAward);
-    assert_eq!(p.touch(3.0).adv(B, 0, 3, Cause::Award).judge(0).outcome, Outcome::FieldersChoice);
+    let p = Play::bip()
+        .on(&[(R1, 1)])
+        .margin(0.4)
+        .throw(2, 2.0, true, R1)
+        .out(R1, 2, Kind::Force)
+        .throw(1, 3.1, true, B)
+        .dead(ev::DeadBallReason::OutOfPlay);
+    assert_eq!(
+        p.clone().adv(B, 0, 2, Cause::Award).judge(0).outcome,
+        Outcome::ReachedOnThrowAward
+    );
+    assert_eq!(
+        p.touch(3.0).adv(B, 0, 3, Cause::Award).judge(0).outcome,
+        Outcome::FieldersChoice
+    );
 }
 
 #[test]
 fn a_batter_appeal_limits_hit_credit_to_bases_legally_touched_before_the_miss() {
     let mut p = Play::bip().touch(4.0);
     p.touches.push((B, 3, 10.0));
-    assert_eq!(p.clone().out(B, 2, Kind::Appeal).judge(0).outcome, Outcome::Hit(1));
-    assert_eq!(p.clone().out(B, 3, Kind::Appeal).judge(0).outcome, Outcome::Hit(1));
+    assert_eq!(
+        p.clone().out(B, 2, Kind::Appeal).judge(0).outcome,
+        Outcome::Hit(1)
+    );
+    assert_eq!(
+        p.clone().out(B, 3, Kind::Appeal).judge(0).outcome,
+        Outcome::Hit(1)
+    );
     p.touches = vec![(B, 1, 4.0), (B, 2, 7.0)];
     p.result = ev::PaResult::Double;
-    assert_eq!(p.clone().out(B, 3, Kind::Appeal).judge(0).outcome, Outcome::Hit(2));
+    assert_eq!(
+        p.clone().out(B, 3, Kind::Appeal).judge(0).outcome,
+        Outcome::Hit(2)
+    );
     p.evidence = false;
-    assert_eq!(p.clone().out(B, 3, Kind::Appeal).judge(0).outcome, Outcome::Hit(2));
+    assert_eq!(
+        p.clone().out(B, 3, Kind::Appeal).judge(0).outcome,
+        Outcome::Hit(2)
+    );
     assert_eq!(p.out(B, 1, Kind::Appeal).judge(0).outcome, Outcome::Out);
 }
 
@@ -617,13 +689,27 @@ fn a_batter_appeal_limits_hit_credit_to_bases_legally_touched_before_the_miss() 
 fn prelabelled_choice_cannot_override_batter_out_hit_or_error() {
     let mut p = Play::bip().handled(0x185, 25.0).margin(0.4);
     p.result = ev::PaResult::FieldersChoice;
-    assert_eq!(p.clone().out(B, 1, Kind::Force).judge(0).outcome, Outcome::Out);
+    assert_eq!(
+        p.clone().out(B, 1, Kind::Force).judge(0).outcome,
+        Outcome::Out
+    );
     assert_eq!(p.clone().touch(4.0).judge(0).outcome, Outcome::Hit(1));
     let mut choice = p.on(&[(R1, 1)]).touch(4.0).throw(2, 2.0, true, R1);
     assert_eq!(choice.judge(0).outcome, Outcome::FieldersChoice);
     assert_eq!(choice.judge(0).choice_base, Some(2));
-    assert_eq!(choice.clone().adv(B, 0, 1, Cause::Error).judge(0).outcome, Outcome::ReachedOnError);
-    assert_eq!(choice.clone().margin(-0.4).adv(R1, 1, 2, Cause::Error).judge(0).outcome, Outcome::ReachedOnError);
+    assert_eq!(
+        choice.clone().adv(B, 0, 1, Cause::Error).judge(0).outcome,
+        Outcome::ReachedOnError
+    );
+    assert_eq!(
+        choice
+            .clone()
+            .margin(-0.4)
+            .adv(R1, 1, 2, Cause::Error)
+            .judge(0)
+            .outcome,
+        Outcome::ReachedOnError
+    );
     let mut ruled = choice.clone();
     ruled.body.push(Body::Error(B));
     assert_eq!(ruled.judge(0).outcome, Outcome::ReachedOnError);
@@ -633,9 +719,19 @@ fn prelabelled_choice_cannot_override_batter_out_hit_or_error() {
 
 #[test]
 fn only_a_one_base_infield_tag_costs_the_batter_his_hit() {
-    let p = Play::bip().on(&[(R2, 2)]).handled(0x185, 25.0).touch(4.0).margin(-0.5);
-    assert_eq!(p.clone().out(R2, 2, Kind::Tag).judge(0).outcome, Outcome::FieldersChoice);
-    assert_eq!(p.clone().out(R2, 3, Kind::Tag).judge(0).outcome, Outcome::FieldersChoice);
+    let p = Play::bip()
+        .on(&[(R2, 2)])
+        .handled(0x185, 25.0)
+        .touch(4.0)
+        .margin(-0.5);
+    assert_eq!(
+        p.clone().out(R2, 2, Kind::Tag).judge(0).outcome,
+        Outcome::FieldersChoice
+    );
+    assert_eq!(
+        p.clone().out(R2, 3, Kind::Tag).judge(0).outcome,
+        Outcome::FieldersChoice
+    );
     for k in [Kind::Appeal, Kind::Passing, Kind::RunnerHitByBattedBall] {
         assert_eq!(p.clone().out(R2, 3, k).judge(0).outcome, Outcome::Hit(1));
     }
@@ -649,8 +745,12 @@ fn only_a_one_base_infield_tag_costs_the_batter_his_hit() {
 #[test]
 fn extra_bases_on_a_throw_or_error_are_not_part_of_the_hit() {
     for cause in [Cause::OnThrow, Cause::Error] {
-        let mut p = Play::bip().on(&[(R2, 2)]).handled(0x187, 65.0).touch(4.0)
-            .adv(B, 0, 1, Cause::Hit).adv(B, 1, 2, cause);
+        let mut p = Play::bip()
+            .on(&[(R2, 2)])
+            .handled(0x187, 65.0)
+            .touch(4.0)
+            .adv(B, 0, 1, Cause::Hit)
+            .adv(B, 1, 2, cause);
         p.touches.push((B, 2, 7.0));
         assert_eq!(p.judge(0).outcome, Outcome::Hit(1));
         p.result = ev::PaResult::Double;
@@ -660,16 +760,32 @@ fn extra_bases_on_a_throw_or_error_are_not_part_of_the_hit() {
 
 #[test]
 fn putout_at_home_limits_the_hit_to_a_double_even_if_an_error_saves_the_runner() {
-    let p = Play::bip().on(&[(R2, 2)]).handled(0x189, 95.0).touch(4.1).margin(-1.0)
-        .goal(3).throw(4, 4.5, true, R2).adv(B, 0, 3, Cause::Hit);
-    assert_eq!(p.clone().out(R2, 4, Kind::Tag).judge(0).outcome, Outcome::Hit(2));
-    assert_eq!(p.clone().adv(R2, 3, 4, Cause::Error).judge(0).outcome, Outcome::Hit(2));
+    let p = Play::bip()
+        .on(&[(R2, 2)])
+        .handled(0x189, 95.0)
+        .touch(4.1)
+        .margin(-1.0)
+        .goal(3)
+        .throw(4, 4.5, true, R2)
+        .adv(B, 0, 3, Cause::Hit);
+    assert_eq!(
+        p.clone().out(R2, 4, Kind::Tag).judge(0).outcome,
+        Outcome::Hit(2)
+    );
+    assert_eq!(
+        p.clone().adv(R2, 3, 4, Cause::Error).judge(0).outcome,
+        Outcome::Hit(2)
+    );
     assert_eq!(p.judge(0).outcome, Outcome::Hit(3));
 }
 
 #[test]
 fn interference_is_not_a_choice_and_depends_on_the_play_at_first() {
-    let p = Play::bip().on(&[(R2, 2)]).handled(0x186, 25.0).touch(4.0).out(R2, 3, Kind::Interference);
+    let p = Play::bip()
+        .on(&[(R2, 2)])
+        .handled(0x186, 25.0)
+        .touch(4.0)
+        .out(R2, 3, Kind::Interference);
     assert_eq!(p.clone().margin(-0.3).judge(0).outcome, Outcome::Hit(1));
     assert_eq!(p.margin(0.5).judge(0).outcome, Outcome::Out);
 }
@@ -687,8 +803,10 @@ fn a_recorded_safe_advance_preserves_a_pre_evidence_choice() {
 
 #[test]
 fn an_old_log_keeps_a_recorded_choice_when_the_play_at_third_failed() {
-    let mut p = Play::bip().adv(R2, 2, 3, Cause::FieldersChoice)
-        .adv(B, 0, 1, Cause::FieldersChoice);
+    let mut p =
+        Play::bip()
+            .adv(R2, 2, 3, Cause::FieldersChoice)
+            .adv(B, 0, 1, Cause::FieldersChoice);
     p.runners.clear();
     for has_table in [false, true] {
         p.evidence = has_table;
@@ -696,17 +814,30 @@ fn an_old_log_keeps_a_recorded_choice_when_the_play_at_third_failed() {
         assert_eq!(p.judge(0).outcome, Outcome::Undetermined);
         p.result = ev::PaResult::FieldersChoice;
         assert_eq!(p.judge(0).outcome, Outcome::FieldersChoice);
-        assert_eq!(p.clone().out(B, 2, Kind::Tag).judge(0).outcome, Outcome::Out);
+        assert_eq!(
+            p.clone().out(B, 2, Kind::Tag).judge(0).outcome,
+            Outcome::Out
+        );
     }
 }
 
 #[test]
 fn a_third_out_before_first_denies_even_a_recorded_hit_or_choice() {
-    let mut p = Play::bip().on(&[(R2, 2)]).handled(0x185, 25.0).out(R2, 3, Kind::Tag);
-    for result in [ev::PaResult::Unknown, ev::PaResult::Single, ev::PaResult::FieldersChoice] {
+    let mut p = Play::bip()
+        .on(&[(R2, 2)])
+        .handled(0x185, 25.0)
+        .out(R2, 3, Kind::Tag);
+    for result in [
+        ev::PaResult::Unknown,
+        ev::PaResult::Single,
+        ev::PaResult::FieldersChoice,
+    ] {
         p.result = result;
         assert_eq!(p.judge(2).outcome, Outcome::Out);
-        assert_eq!(p.clone().touch(4.0).judge(2).outcome, Outcome::FieldersChoice);
+        assert_eq!(
+            p.clone().touch(4.0).judge(2).outcome,
+            Outcome::FieldersChoice
+        );
     }
 }
 
@@ -714,9 +845,15 @@ fn a_third_out_before_first_denies_even_a_recorded_hit_or_choice() {
 // when the batter took second on the right fielder's throw to third.
 #[test]
 fn a_stored_double_is_limited_by_the_throw_to_third() {
-    let mut p = Play::bip().on(&[(R1, 1)]).handled(0x189, 80.0).touch(4.0)
-        .throw(3, 5.0, true, R1).goal(1).adv(R1, 1, 3, Cause::Hit)
-        .adv(B, 0, 1, Cause::Hit).adv(B, 1, 2, Cause::OnThrow);
+    let mut p = Play::bip()
+        .on(&[(R1, 1)])
+        .handled(0x189, 80.0)
+        .touch(4.0)
+        .throw(3, 5.0, true, R1)
+        .goal(1)
+        .adv(R1, 1, 3, Cause::Hit)
+        .adv(B, 0, 1, Cause::Hit)
+        .adv(B, 1, 2, Cause::OnThrow);
     p.touches.push((B, 2, 7.0));
     assert_eq!(p.judge(0).outcome, Outcome::Hit(1));
     p.result = ev::PaResult::Double;
@@ -727,17 +864,28 @@ fn a_stored_double_is_limited_by_the_throw_to_third() {
 
 #[test]
 fn an_error_saving_a_runner_at_home_does_not_drive_him_in() {
-    let p = Play::bip().on(&[(R2, 2)]).handled(0x189, 95.0).touch(4.1)
-        .goal(3).throw(4, 4.5, true, R2).adv(B, 0, 3, Cause::Hit)
-        .adv(R2, 3, 4, Cause::Error).run(R2);
+    let p = Play::bip()
+        .on(&[(R2, 2)])
+        .handled(0x189, 95.0)
+        .touch(4.1)
+        .goal(3)
+        .throw(4, 4.5, true, R2)
+        .adv(B, 0, 3, Cause::Hit)
+        .adv(R2, 3, 4, Cause::Error)
+        .run(R2);
     let ruling = p.judge(2);
     assert_eq!(ruling.outcome, Outcome::Hit(2));
     assert_eq!(ruling.rbi, 0);
     // The runner from third scored unaided on the very same hit.
     assert_eq!(p.on(&[(R3, 3)]).run(R3).judge(2).rbi, 1);
     // 9.04(a)(3): a runner on third would ordinarily score on this hit before two outs.
-    let third = Play::bip().on(&[(R3, 3)]).handled(0x189, 95.0).touch(4.1)
-        .adv(B, 0, 2, Cause::Hit).adv(R3, 3, 4, Cause::Error).run(R3);
+    let third = Play::bip()
+        .on(&[(R3, 3)])
+        .handled(0x189, 95.0)
+        .touch(4.1)
+        .adv(B, 0, 2, Cause::Hit)
+        .adv(R3, 3, 4, Cause::Error)
+        .run(R3);
     assert_eq!(third.judge(1).rbi, 1);
     assert_eq!(third.judge(2).rbi, 0);
     assert_eq!(third.throw(4, 3.0, true, R3).judge(1).rbi, 0);
@@ -749,20 +897,33 @@ fn an_error_saving_a_runner_at_home_does_not_drive_him_in() {
 // 9.05(a)(6), (b)(4): judge the initial attempt at home, even on a saved hit.
 #[test]
 fn a_later_tag_does_not_undo_a_failed_choice_at_home() {
-    let mut play = Play::bip().on(&[(R1, 1), (R3, 3)]).handled(0x186, 25.0)
-        .throw(4, 2.0, true, R3).run(R3).touch(4.2).margin(0.5)
-        .throw(3, 5.0, true, R1).out(R1, 3, Kind::Tag);
+    let mut play = Play::bip()
+        .on(&[(R1, 1), (R3, 3)])
+        .handled(0x186, 25.0)
+        .throw(4, 2.0, true, R3)
+        .run(R3)
+        .touch(4.2)
+        .margin(0.5)
+        .throw(3, 5.0, true, R1)
+        .out(R1, 3, Kind::Tag);
     for result in [ev::PaResult::Unknown, ev::PaResult::Single] {
         play.result = result;
         let r = play.judge(0);
-        assert_eq!((r.outcome, r.choice_base, r.rbi), (Outcome::FieldersChoice, Some(4), 1));
+        assert_eq!(
+            (r.outcome, r.choice_base, r.rbi),
+            (Outcome::FieldersChoice, Some(4), 1)
+        );
         assert_eq!(play.clone().margin(0.1).judge(0).outcome, Outcome::Hit(1));
     }
 }
 
 #[test]
 fn a_saved_hit_cannot_override_a_failed_choice_even_when_everyone_is_safe() {
-    let mut p = Play::bip().on(&[(R2, 2)]).touch(4.0).margin(0.4).throw(3, 2.0, true, R2);
+    let mut p = Play::bip()
+        .on(&[(R2, 2)])
+        .touch(4.0)
+        .margin(0.4)
+        .throw(3, 2.0, true, R2);
     p.result = ev::PaResult::Double;
     assert_eq!(p.judge(0).outcome, Outcome::FieldersChoice);
     assert_eq!(p.margin(-0.1).judge(0).outcome, Outcome::Hit(2));
@@ -771,11 +932,22 @@ fn a_saved_hit_cannot_override_a_failed_choice_even_when_everyone_is_safe() {
 // 9.05(b)(3) includes a return to the original base.
 #[test]
 fn a_saved_hit_cannot_override_a_one_base_infield_tag() {
-    let mut p = Play::bip().on(&[(R2, 2)]).handled(0x185, 25.0).touch(4.0).margin(-0.4);
-    for result in [ev::PaResult::Single, ev::PaResult::Double, ev::PaResult::Triple] {
+    let mut p = Play::bip()
+        .on(&[(R2, 2)])
+        .handled(0x185, 25.0)
+        .touch(4.0)
+        .margin(-0.4);
+    for result in [
+        ev::PaResult::Single,
+        ev::PaResult::Double,
+        ev::PaResult::Triple,
+    ] {
         p.result = result;
         for base in [2, 3] {
-            assert_eq!(p.clone().out(R2, base, Kind::Tag).judge(0).outcome, Outcome::FieldersChoice);
+            assert_eq!(
+                p.clone().out(R2, base, Kind::Tag).judge(0).outcome,
+                Outcome::FieldersChoice
+            );
         }
     }
 }
@@ -783,30 +955,44 @@ fn a_saved_hit_cannot_override_a_one_base_infield_tag() {
 // A successful extra-base play is not an unsuccessful choice.
 #[test]
 fn a_throw_that_gets_its_target_at_third_preserves_the_single() {
-    let p = Play::bip().on(&[(R1, 1)]).handled(0x186, 25.0).throw(3, 2.0, true, R1)
-        .touch(4.0).margin(0.5).out(R1, 3, Kind::Tag);
+    let p = Play::bip()
+        .on(&[(R1, 1)])
+        .handled(0x186, 25.0)
+        .throw(3, 2.0, true, R1)
+        .touch(4.0)
+        .margin(0.5)
+        .out(R1, 3, Kind::Tag);
     assert_eq!(p.judge(0).outcome, Outcome::Hit(1));
 }
 
 // 9.04(b)(2) applies only to a muff that cost the defense the second out.
 #[test]
 fn a_muffed_relay_to_first_denies_the_rbi_without_recording_a_double_play() {
-    let p = Play::bip().on(&[(R1, 1), (R3, 3)]).handled(0x186, 25.0)
-        .throw(2, 2.0, true, R1).out(R1, 2, Kind::Force).throw(1, 3.0, true, B)
-        .touch(4.0).run(R3);
+    let p = Play::bip()
+        .on(&[(R1, 1), (R3, 3)])
+        .handled(0x186, 25.0)
+        .throw(2, 2.0, true, R1)
+        .out(R1, 2, Kind::Force)
+        .throw(1, 3.0, true, B)
+        .touch(4.0)
+        .run(R3);
     assert_eq!(p.judge(0).rbi, 1);
     let mut wild = p.clone();
     wild.body.push(Body::RelayError(B, ev::ErrorKind::Throwing));
     assert_eq!(wild.judge(0).rbi, 1);
     let mut later = p.clone().adv(B, 1, 2, Cause::Error);
-    later.body.push(Body::RelayError(B, ev::ErrorKind::Catching));
+    later
+        .body
+        .push(Body::RelayError(B, ev::ErrorKind::Catching));
     assert_eq!(later.judge(0).rbi, 1);
     let mut late = p.clone();
     late.throws[1].1 = 5.0;
     late.body.push(Body::RelayError(B, ev::ErrorKind::Catching));
     assert_eq!(late.judge(0).rbi, 1);
     let mut unnamed = p.clone().adv(B, 0, 1, Cause::Error);
-    unnamed.body.push(Body::RelayError(0, ev::ErrorKind::Catching));
+    unnamed
+        .body
+        .push(Body::RelayError(0, ev::ErrorKind::Catching));
     assert_eq!(unnamed.judge(0).rbi, 0);
     let mut muff = p.adv(B, 0, 1, Cause::Error);
     muff.body.push(Body::RelayError(B, ev::ErrorKind::Catching));
@@ -817,12 +1003,19 @@ fn a_muffed_relay_to_first_denies_the_rbi_without_recording_a_double_play() {
 // 9.04(b)(2): judge the double-play opportunity when the relay is dropped.
 #[test]
 fn a_later_tag_cannot_restore_the_rbi_after_a_muffed_relay() {
-    let play = Play::bip().on(&[(R1, 1), (R3, 3)]).handled(0x186, 25.0)
-        .throw(2, 2.0, true, R1).out(R1, 2, Kind::Force)
-        .throw(1, 3.0, true, B).touch(4.0).adv(B, 0, 1, Cause::Error).run(R3);
+    let play = Play::bip()
+        .on(&[(R1, 1), (R3, 3)])
+        .handled(0x186, 25.0)
+        .throw(2, 2.0, true, R1)
+        .out(R1, 2, Kind::Force)
+        .throw(1, 3.0, true, B)
+        .touch(4.0)
+        .adv(B, 0, 1, Cause::Error)
+        .run(R3);
     for runner in [B, 0] {
         let mut muff = play.clone();
-        muff.body.push(Body::RelayError(runner, ev::ErrorKind::Catching));
+        muff.body
+            .push(Body::RelayError(runner, ev::ErrorKind::Catching));
         for finish in [muff.clone(), muff.out(B, 2, Kind::Tag)] {
             let ruling = finish.judge(0);
             assert_eq!((ruling.rbi, ruling.ground_double_play), (0, false));
@@ -832,9 +1025,15 @@ fn a_later_tag_cannot_restore_the_rbi_after_a_muffed_relay() {
 
 #[test]
 fn a_force_after_a_drop_at_first_does_not_make_it_a_muffed_relay() {
-    let mut play = Play::bip().on(&[(R1, 1), (R3, 3)]).handled(0x186, 25.0)
-        .throw(1, 2.0, true, B).touch(4.0).adv(B, 0, 1, Cause::Error).run(R3)
-        .throw(2, 4.1, true, R1).out(R1, 2, Kind::Force);
+    let mut play = Play::bip()
+        .on(&[(R1, 1), (R3, 3)])
+        .handled(0x186, 25.0)
+        .throw(1, 2.0, true, B)
+        .touch(4.0)
+        .adv(B, 0, 1, Cause::Error)
+        .run(R3)
+        .throw(2, 4.1, true, R1)
+        .out(R1, 2, Kind::Force);
     play.body.push(Body::RelayError(B, ev::ErrorKind::Catching));
     let ruling = play.judge(0);
     assert_eq!((ruling.rbi, ruling.ground_double_play), (1, false));
@@ -842,16 +1041,24 @@ fn a_force_after_a_drop_at_first_does_not_make_it_a_muffed_relay() {
 
 #[test]
 fn an_extra_base_tag_after_a_groundout_is_no_reverse_force() {
-    let p = Play::bip().on(&[(R1, 1), (R3, 3)]).handled(0x183, 27.0)
-        .out(B, 1, Kind::Force).run(R3).out(R1, 3, Kind::Tag);
+    let p = Play::bip()
+        .on(&[(R1, 1), (R3, 3)])
+        .handled(0x183, 27.0)
+        .out(B, 1, Kind::Force)
+        .run(R3)
+        .out(R1, 3, Kind::Tag);
     let r = p.judge(0);
     assert_eq!((r.rbi, r.ground_double_play), (1, false));
 }
 
 #[test]
 fn a_two_out_error_at_first_prevents_rbi_even_without_an_error_on_the_scoring_runner() {
-    let p = Play::bip().on(&[(R3, 3)]).handled(0x186, 25.0)
-        .throw(1, 2.0, true, B).adv(B, 0, 1, Cause::Error).run(R3);
+    let p = Play::bip()
+        .on(&[(R3, 3)])
+        .handled(0x186, 25.0)
+        .throw(1, 2.0, true, B)
+        .adv(B, 0, 1, Cause::Error)
+        .run(R3);
     assert_eq!(p.judge(1).rbi, 1);
     assert_eq!(p.judge(2).rbi, 0);
 }
@@ -860,24 +1067,38 @@ fn a_two_out_error_at_first_prevents_rbi_even_without_an_error_on_the_scoring_ru
 // A later tag cannot make that same batter the hypothetical third out.
 #[test]
 fn a_tag_after_a_throwing_error_does_not_erase_the_rbi() {
-    let play = Play::bip().on(&[(R3, 3)]).handled(0x186, 25.0)
-        .run(R3).throw(1, 3.0, true, B).touch(4.1);
+    let play = Play::bip()
+        .on(&[(R3, 3)])
+        .handled(0x186, 25.0)
+        .run(R3)
+        .throw(1, 3.0, true, B)
+        .touch(4.1);
     let mut ruled = play.clone();
-    ruled.body.push(Body::RelayError(B, ev::ErrorKind::Throwing));
+    ruled
+        .body
+        .push(Body::RelayError(B, ev::ErrorKind::Throwing));
     let mut labelled = play.clone();
     labelled.result = ev::PaResult::ReachedOnError;
     for reach in [play.adv(B, 0, 1, Cause::Error), ruled, labelled] {
         assert_eq!(reach.judge(1).rbi, 1);
         assert_eq!(reach.judge(2).rbi, 0);
         let tagged = reach.out(B, 2, Kind::Tag).judge(1);
-        assert_eq!((tagged.outcome, tagged.rbi, tagged.ground_double_play), (Outcome::ReachedOnError, 1, false));
+        assert_eq!(
+            (tagged.outcome, tagged.rbi, tagged.ground_double_play),
+            (Outcome::ReachedOnError, 1, false)
+        );
     }
 }
 
 #[test]
 fn only_outs_before_a_missed_force_can_make_it_the_third_out() {
-    let play = Play::bip().on(&[(R1, 1), (R2, 2), (R3, 3)]).handled(0x186, 25.0)
-        .run(R3).throw(2, 2.0, true, R1).adv(R1, 1, 2, Cause::Error).touch(4.1);
+    let play = Play::bip()
+        .on(&[(R1, 1), (R2, 2), (R3, 3)])
+        .handled(0x186, 25.0)
+        .run(R3)
+        .throw(2, 2.0, true, R1)
+        .adv(R1, 1, 2, Cause::Error)
+        .touch(4.1);
     assert_eq!(play.judge(2).rbi, 0);
     // A different runner makes the second out after the missed force.
     assert_eq!(play.out(R2, 4, Kind::Tag).judge(1).rbi, 1);
@@ -885,11 +1106,18 @@ fn only_outs_before_a_missed_force_can_make_it_the_third_out() {
 
 #[test]
 fn a_dropped_force_after_another_force_can_cost_the_third_out() {
-    let play = Play::bip().on(&[(R1, 1), (R2, 2), (R3, 3)]).handled(0x185, 25.0)
-        .out(R2, 3, Kind::Force).throw(2, 2.0, true, R1).touch(4.1).run(R3);
+    let play = Play::bip()
+        .on(&[(R1, 1), (R2, 2), (R3, 3)])
+        .handled(0x185, 25.0)
+        .out(R2, 3, Kind::Force)
+        .throw(2, 2.0, true, R1)
+        .touch(4.1)
+        .run(R3);
     assert_eq!(play.judge(1).rbi, 1);
     let mut dropped = play.adv(R1, 1, 2, Cause::Error);
-    dropped.body.push(Body::RelayError(R1, ev::ErrorKind::Catching));
+    dropped
+        .body
+        .push(Body::RelayError(R1, ev::ErrorKind::Catching));
     assert_eq!(dropped.judge(0).rbi, 1);
     let ruling = dropped.judge(1);
     assert_eq!((ruling.rbi, ruling.ground_double_play), (0, false));
@@ -897,27 +1125,47 @@ fn a_dropped_force_after_another_force_can_cost_the_third_out() {
 
 #[test]
 fn an_error_that_costs_the_third_out_on_a_force_erases_rbi() {
-    let p = Play::bip().on(&[(R1, 1), (R3, 3)]).handled(0x186, 25.0)
-        .throw(2, 2.0, true, R1).adv(R1, 1, 2, Cause::Error).touch(4.1).run(R3);
+    let p = Play::bip()
+        .on(&[(R1, 1), (R3, 3)])
+        .handled(0x186, 25.0)
+        .throw(2, 2.0, true, R1)
+        .adv(R1, 1, 2, Cause::Error)
+        .touch(4.1)
+        .run(R3);
     assert_eq!(p.judge(1).rbi, 1);
     assert_eq!(p.judge(2).rbi, 0);
 }
 
 #[test]
 fn a_tag_on_the_same_runner_at_another_base_does_not_fix_a_late_throw() {
-    let p = Play::bip().on(&[(R1, 1)]).handled(0x186, 25.0).margin(0.4)
-        .throw(2, 2.0, true, R1).touch(4.0).out(R1, 3, Kind::Tag);
+    let p = Play::bip()
+        .on(&[(R1, 1)])
+        .handled(0x186, 25.0)
+        .margin(0.4)
+        .throw(2, 2.0, true, R1)
+        .touch(4.0)
+        .out(R1, 3, Kind::Tag);
     assert_eq!(p.judge(0).outcome, Outcome::FieldersChoice);
 }
 
 #[test]
 fn a_later_tag_cannot_restore_the_rbi_on_a_muffed_double_play() {
-    let mut play = Play::bip().on(&[(R1, 1), (R2, 2), (R3, 3)]).handled(0x186, 25.0)
-        .throw(2, 2.0, true, R1).out(R1, 2, Kind::Force).run(R3)
-        .adv(R2, 2, 3, Cause::Force).throw(1, 3.0, true, B).touch(4.0)
+    let mut play = Play::bip()
+        .on(&[(R1, 1), (R2, 2), (R3, 3)])
+        .handled(0x186, 25.0)
+        .throw(2, 2.0, true, R1)
+        .out(R1, 2, Kind::Force)
+        .run(R3)
+        .adv(R2, 2, 3, Cause::Force)
+        .throw(1, 3.0, true, B)
+        .touch(4.0)
         .adv(B, 0, 1, Cause::Error);
     play.body.push(Body::RelayError(B, ev::ErrorKind::Catching));
-    for p in [play.clone(), play.clone().out(B, 2, Kind::Tag), play.out(R2, 4, Kind::Tag)] {
+    for p in [
+        play.clone(),
+        play.clone().out(B, 2, Kind::Tag),
+        play.out(R2, 4, Kind::Tag),
+    ] {
         let r = p.judge(0);
         assert_eq!((r.rbi, r.ground_double_play), (0, false));
     }
@@ -925,35 +1173,57 @@ fn a_later_tag_cannot_restore_the_rbi_on_a_muffed_double_play() {
 
 #[test]
 fn a_reach_on_error_label_alone_does_not_turn_a_later_tag_into_a_prior_out() {
-    let mut p = Play::bip().on(&[(R2, 2), (R3, 3)]).handled(0x186, 25.0)
-        .run(R3).throw(1, 3.0, true, B).touch(4.1);
+    let mut p = Play::bip()
+        .on(&[(R2, 2), (R3, 3)])
+        .handled(0x186, 25.0)
+        .run(R3)
+        .throw(1, 3.0, true, B)
+        .touch(4.1);
     p.result = ev::PaResult::ReachedOnError;
     for play in [p.clone(), p.adv(B, 0, 1, Cause::Error)] {
-        let later = play.adv(R2, 2, 3, Cause::OnThrow)
-            .throw(4, 4.8, true, R2).out(R2, 4, Kind::Tag);
+        let later = play
+            .adv(R2, 2, 3, Cause::OnThrow)
+            .throw(4, 4.8, true, R2)
+            .out(R2, 4, Kind::Tag);
         assert_eq!(later.judge(1).rbi, 1);
         assert_eq!(later.judge(2).rbi, 0);
     }
     // The tag at third really did precede the throw to first.
-    let mut earlier = Play::bip().on(&[(R2, 2), (R3, 3)]).handled(0x185, 25.0)
-        .run(R3).throw(3, 1.8, true, R2).out(R2, 3, Kind::Tag)
-        .throw(1, 3.0, true, B).touch(4.1);
+    let mut earlier = Play::bip()
+        .on(&[(R2, 2), (R3, 3)])
+        .handled(0x185, 25.0)
+        .run(R3)
+        .throw(3, 1.8, true, R2)
+        .out(R2, 3, Kind::Tag)
+        .throw(1, 3.0, true, B)
+        .touch(4.1);
     earlier.result = ev::PaResult::ReachedOnError;
     assert_eq!(earlier.judge(1).rbi, 0);
 }
 
 #[test]
 fn timed_outs_after_an_error_do_not_count_even_if_advances_were_logged_last() {
-    let mut p = Play::bip().on(&[(R1, 1), (R3, 3)]).handled(0x186, 25.0)
-        .run(R3).throw(1, 2.0, true, B).touch(4.1)
-        .throw(2, 4.8, true, R1).out(R1, 2, Kind::Force);
+    let mut p = Play::bip()
+        .on(&[(R1, 1), (R3, 3)])
+        .handled(0x186, 25.0)
+        .run(R3)
+        .throw(1, 2.0, true, B)
+        .touch(4.1)
+        .throw(2, 4.8, true, R1)
+        .out(R1, 2, Kind::Force);
     p.result = ev::PaResult::ReachedOnError;
     assert_eq!(p.judge(1).rbi, 1);
     assert_eq!(p.adv(B, 0, 1, Cause::Error).judge(1).rbi, 1);
 
-    let mut tag = Play::bip().on(&[(R2, 2), (R3, 3)]).handled(0x186, 25.0)
-        .run(R3).throw(4, 1.8, true, R2).throw(1, 3.0, true, B).touch(4.1)
-        .throw(4, 4.8, true, R2).out(R2, 4, Kind::Tag);
+    let mut tag = Play::bip()
+        .on(&[(R2, 2), (R3, 3)])
+        .handled(0x186, 25.0)
+        .run(R3)
+        .throw(4, 1.8, true, R2)
+        .throw(1, 3.0, true, B)
+        .touch(4.1)
+        .throw(4, 4.8, true, R2)
+        .out(R2, 4, Kind::Tag);
     tag.result = ev::PaResult::ReachedOnError;
     assert_eq!(tag.judge(1).rbi, 1);
     assert_eq!(tag.adv(B, 0, 1, Cause::Error).judge(1).rbi, 1);

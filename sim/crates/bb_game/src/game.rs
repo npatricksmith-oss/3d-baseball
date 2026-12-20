@@ -128,16 +128,36 @@ impl BipDetail {
 }
 
 impl GameResult {
-    fn record_bip(&mut self, (exit_speed_mps, launch_rad, spray_rad): (f64, f64, f64), batter: u16,
-                  events: &[Event], facts: &[Input], outcome: bb_stats::scorer::Outcome) {
+    fn record_bip(
+        &mut self,
+        (exit_speed_mps, launch_rad, spray_rad): (f64, f64, f64),
+        batter: u16,
+        events: &[Event],
+        facts: &[Input],
+        outcome: bb_stats::scorer::Outcome,
+    ) {
         use bb_stats::scorer::Outcome;
-        let batter_safe = !events.iter().any(|e| matches!(e, Event::RunnerOut { runner, .. } if *runner == batter));
-        let outs = events.iter().filter(|e| matches!(e, Event::RunnerOut { .. })).count() as u8;
+        let batter_safe = !events
+            .iter()
+            .any(|e| matches!(e, Event::RunnerOut { runner, .. } if *runner == batter));
+        let outs = events
+            .iter()
+            .filter(|e| matches!(e, Event::RunnerOut { .. }))
+            .count() as u8;
         let hit = matches!(outcome, Outcome::Hit(_));
         let fc = outcome == Outcome::FieldersChoice;
         let reached_first = reached_first(batter, events, facts);
         self.reached_bip += u32::from(reached_first);
-        self.bip_detail.push(BipDetail { exit_speed_mps, launch_rad, spray_rad, batter_safe, reached_first, hit, fc, outs });
+        self.bip_detail.push(BipDetail {
+            exit_speed_mps,
+            launch_rad,
+            spray_rad,
+            batter_safe,
+            reached_first,
+            hit,
+            fc,
+            outs,
+        });
     }
 }
 
@@ -157,7 +177,15 @@ impl GameResult {
 pub fn classify_bip(batter: bb_rules::AgentId, events: &[Event], facts: &[Input]) -> (bool, bool) {
     use bb_rules::OutKind;
     let reached_first = reached_first(batter, events, facts);
-    let outs = || events.iter().filter_map(|e| if let Event::RunnerOut { runner, kind, .. } = e { Some((*runner, *kind)) } else { None });
+    let outs = || {
+        events.iter().filter_map(|e| {
+            if let Event::RunnerOut { runner, kind, .. } = e {
+                Some((*runner, *kind))
+            } else {
+                None
+            }
+        })
+    };
     // Fielding positions are the low seven bits of a fielder's id: 1–6 are the infield.
     let infield_handled = facts.iter().find_map(|f| if let Input::GloveSecured { fielder, .. } = f { Some(fielder & 0x7F) } else { None }).is_some_and(|pos| pos <= 6);
     let taken_instead = outs().filter(|(r, _)| *r != batter).any(|(_, kind)| kind == OutKind::Force || infield_handled);
@@ -171,7 +199,11 @@ pub fn reached_first(batter: bb_rules::AgentId, events: &[Event], facts: &[Input
     let awarded = events.iter().any(|e| matches!(e, Event::RunnerAdvanced { runner, cause: bb_rules::AdvanceCause::Award, .. } if *runner == batter));
     let retired = events.iter().any(|e| match e {
         Event::RunnerPassed { runner, .. }
-        | Event::RunnerOut { runner, kind: OutKind::FlyOut | OutKind::Force | OutKind::Strikeout | OutKind::Appeal, .. } => *runner == batter,
+        | Event::RunnerOut {
+            runner,
+            kind: OutKind::FlyOut | OutKind::Force | OutKind::Strikeout | OutKind::Appeal,
+            ..
+        } => *runner == batter,
         _ => false,
     });
     (touched_first || awarded) && !retired
@@ -849,26 +881,87 @@ impl Game {
         }
         let pitcher = ((1 - side as u16) << 8) | 0x81;
         let log_index = play as usize + self.res.pickoffs.len();
-        crate::eventlog::write_action(&mut self.writer, log_index as u32, play, pitcher, Some(&rec), &self.pending_rules, scorer_evidence.as_ref(), &viz.contests);
-        let scorer_ruling = if self.pending_rules.iter().any(|e| matches!(e, Event::PlateAppearanceEnded { .. })) {
-            self.writer.latest_play().and_then(|p| bb_stats::scorer::score_play(p, outs_before, bb_stats::scorer::DEFAULT_CHOICE_MARGIN_S))
-        } else { None };
+        crate::eventlog::write_action(
+            &mut self.writer,
+            log_index as u32,
+            play,
+            pitcher,
+            Some(&rec),
+            &self.pending_rules,
+            scorer_evidence.as_ref(),
+            &viz.contests,
+        );
+        let scorer_ruling = if self
+            .pending_rules
+            .iter()
+            .any(|e| matches!(e, Event::PlateAppearanceEnded { .. }))
+        {
+            self.writer.latest_play().and_then(|p| {
+                bb_stats::scorer::score_play(
+                    p,
+                    outs_before,
+                    bb_stats::scorer::DEFAULT_CHOICE_MARGIN_S,
+                )
+            })
+        } else {
+            None
+        };
         if record {
             let who = if side == 0 { "Away" } else { "Home" };
-            let name = self.rosters.player(batter).map(|p| format!(" {} {}", p.position_code(), p.family)).unwrap_or_default();
-            let mut lbl = format!("{} {}{} {} #{}{}: {} {:.0} mph", play, if st.half == bb_rules::Half::Top { "T" } else { "B" }, st.inning, who, slot + 1, name, rec.ty.code(), bb_math::units::mps_to_mph(rec.release.v.norm()));
+            let name = self
+                .rosters
+                .player(batter)
+                .map(|p| format!(" {} {}", p.position_code(), p.family))
+                .unwrap_or_default();
+            let mut lbl = format!(
+                "{} {}{} {} #{}{}: {} {:.0} mph",
+                play,
+                if st.half == bb_rules::Half::Top {
+                    "T"
+                } else {
+                    "B"
+                },
+                st.inning,
+                who,
+                slot + 1,
+                name,
+                rec.ty.code(),
+                bb_math::units::mps_to_mph(rec.release.v.norm())
+            );
             if let Some((ev_, la, spray)) = rec.batted {
-                lbl += &format!(" -> EV {:.0} mph, LA {:.0}°, spray {:.0}°", bb_math::units::mps_to_mph(ev_), la.to_degrees(), spray.to_degrees());
+                lbl += &format!(
+                    " -> EV {:.0} mph, LA {:.0}°, spray {:.0}°",
+                    bb_math::units::mps_to_mph(ev_),
+                    la.to_degrees(),
+                    spray.to_degrees()
+                );
             } else {
                 lbl += &format!(" -> {:?}", rec.call);
             }
-            if self.pending_rules.iter().any(|e| matches!(e, Event::PlateAppearanceEnded { result: PaResult::BattedBall, .. })) {
-                let call = crate::describe::describe_scored(rec.call, rec.batted.map(|b| b.1.to_degrees()), &self.pending_rules, &facts, None, scorer_ruling);
+            if self.pending_rules.iter().any(|e| {
+                matches!(
+                    e,
+                    Event::PlateAppearanceEnded {
+                        result: PaResult::BattedBall,
+                        ..
+                    }
+                )
+            }) {
+                let call = crate::describe::describe_scored(
+                    rec.call,
+                    rec.batted.map(|b| b.1.to_degrees()),
+                    &self.pending_rules,
+                    &facts,
+                    None,
+                    scorer_ruling,
+                );
                 lbl += &format!(" | PA: {call}");
             } else {
                 for e in &self.pending_rules {
                     match e {
-                        Event::PlateAppearanceEnded { result, .. } => lbl += &format!(" | PA: {result:?}"),
+                        Event::PlateAppearanceEnded { result, .. } => {
+                            lbl += &format!(" | PA: {result:?}")
+                        }
                         Event::RunScored { .. } => lbl += " | run scores",
                         Event::RunnerOut { kind, .. } => lbl += &format!(" | out ({kind:?})"),
                         _ => {}
@@ -881,9 +974,18 @@ impl Game {
         let rules_events = std::mem::take(&mut self.pending_rules);
         self.pitcher_worked(1 - side, rec.release.v.norm(), &rules_events);
         if let Some((ev_, la, spray)) = rec.batted {
-            if let Some(Event::PlateAppearanceEnded { batter, result: PaResult::BattedBall }) = rules_events.iter().find(|e| matches!(e, Event::PlateAppearanceEnded { .. })) {
-                let outcome = scorer_ruling.expect("a completed PA has a scorer ruling").outcome;
-                self.res.record_bip((ev_, la, spray), *batter, &rules_events, &facts, outcome);
+            if let Some(Event::PlateAppearanceEnded {
+                batter,
+                result: PaResult::BattedBall,
+            }) = rules_events
+                .iter()
+                .find(|e| matches!(e, Event::PlateAppearanceEnded { .. }))
+            {
+                let outcome = scorer_ruling
+                    .expect("a completed PA has a scorer ruling")
+                    .outcome;
+                self.res
+                    .record_bip((ev_, la, spray), *batter, &rules_events, &facts, outcome);
             }
         }
         self.play += 1;
@@ -952,7 +1054,7 @@ impl Game {
                 Event::GameEnded { walk_off, .. } => res.walk_off = *walk_off,
                 Event::PitchResult { call: bb_rules::PitchCall::Foul, .. } => res.fouls += 1,
                 Event::RulesWarning { code } => res.warnings.push(code),
-                _ => {},
+                _ => {}
             }
         }
         res.foul_outs = self.log.windows(2).filter(|w| matches!(w[0], Event::Catch { .. }) && matches!(w[1], Event::FairFoulDecided { fair: false })).count() as u32;
@@ -1068,7 +1170,13 @@ mod tests {
         let mut result = GameResult::default();
         let events = [out(1, 2, OutKind::Force), out(BATTER, 2, OutKind::Tag)];
         let facts = [touch(4.1, BATTER, 1)];
-        result.record_bip((35.0, 0.0, 0.0), BATTER, &events, &facts, bb_stats::scorer::Outcome::Out);
+        result.record_bip(
+            (35.0, 0.0, 0.0),
+            BATTER,
+            &events,
+            &facts,
+            bb_stats::scorer::Outcome::Out,
+        );
         assert_eq!(result.reached_bip, 1);
         let detail = result.bip_detail[0];
         assert!(detail.reached_first && !detail.batter_safe && !detail.hit && !detail.fc);

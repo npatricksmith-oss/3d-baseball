@@ -41,7 +41,10 @@ fn main() {
                 3
             };
             n[k][0] += 1;
-            let Some(bb_stats::scorer::Outcome::Hit(bases)) = step.scorer_ruling.map(|r| r.outcome) else { continue };
+            let Some(bb_stats::scorer::Outcome::Hit(bases)) = step.scorer_ruling.map(|r| r.outcome)
+            else {
+                continue;
+            };
             n[k][bases.clamp(1, 4) as usize] += 1;
         }
     }

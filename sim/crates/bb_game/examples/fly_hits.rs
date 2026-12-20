@@ -20,8 +20,18 @@ fn main() {
         let seed = base * 1_000_003 + i;
         let mut g = bb_game::game::Game::new(seed, true);
         while let Some(step) = g.step_pitch() {
-            let Some((ev, la, spray)) = step.record.batted else { continue };
-            if !step.rules_events.iter().any(|e| matches!(e, Event::PlateAppearanceEnded { result: PaResult::BattedBall | PaResult::HomeRun, .. })) {
+            let Some((ev, la, spray)) = step.record.batted else {
+                continue;
+            };
+            if !step.rules_events.iter().any(|e| {
+                matches!(
+                    e,
+                    Event::PlateAppearanceEnded {
+                        result: PaResult::BattedBall | PaResult::HomeRun,
+                        ..
+                    }
+                )
+            }) {
                 continue;
             }
             let hr = step.rules_events.iter().any(|e| matches!(e, Event::PlateAppearanceEnded { result: PaResult::HomeRun, .. }));
@@ -44,8 +54,14 @@ fn main() {
             };
             let lefty = step.record.swing.map(|s| s.pivot.x > 0.0).unwrap_or(false);
             let pull = if lefty { spray } else { -spray };
-            let hit = matches!(step.scorer_ruling.map(|r| r.outcome), Some(bb_stats::scorer::Outcome::Hit(_)));
-            let caught = step.rules_events.iter().any(|e| matches!(e, Event::Catch { .. }));
+            let hit = matches!(
+                step.scorer_ruling.map(|r| r.outcome),
+                Some(bb_stats::scorer::Outcome::Hit(_))
+            );
+            let caught = step
+                .rules_events
+                .iter()
+                .any(|e| matches!(e, Event::Catch { .. }));
             let first = step.viz.secured.first().map_or(0, |s| s.1 & 0x7F);
             let of_d = step
                 .viz

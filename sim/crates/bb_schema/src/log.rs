@@ -47,7 +47,12 @@ impl LogWriter {
     pub fn new(header_frame: &[u8]) -> Self {
         let mut out = Vec::with_capacity(64 * 1024);
         out.extend_from_slice(header_frame);
-        Self { out, latest_start: None, digest: [0; 32], play_digests: Vec::new() }
+        Self {
+            out,
+            latest_start: None,
+            digest: [0; 32],
+            play_digests: Vec::new(),
+        }
     }
 
     /// Append one play. `build` receives a fresh builder and returns the finished events

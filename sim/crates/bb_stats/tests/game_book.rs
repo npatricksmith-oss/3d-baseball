@@ -231,61 +231,160 @@ fn check_force_charges(two_forces: bool) {
     let mut log = LogWriter::new(&header(1, 1, &game.rosters, game.weather()));
     let home = &game.rosters.teams[1];
     let starter = home.players[0].player_id;
-    let reliever = home.extra.iter().find(|p| p.position == 1).unwrap().player_id;
+    let reliever = home
+        .extra
+        .iter()
+        .find(|p| p.position == 1)
+        .unwrap()
+        .player_id;
     let pitch = game.step_pitch().unwrap().record;
-    let advance = |runner, from, to, cause| RunnerAdvanced { runner, from, to, cause };
+    let advance = |runner, from, to, cause| RunnerAdvanced {
+        runner,
+        from,
+        to,
+        cause,
+    };
     let walk = |runner, from| advance(runner, from, from + 1, AdvanceCause::Walk);
     let start = |batter| PlateAppearanceStarted { batter };
     let end = |batter, result| PlateAppearanceEnded { batter, result };
     // No pickoffs in these hand-built plays, so the log and pitch indices agree.
-    let mut write_pitch = |index, events: &[bb_rules::Event], evidence: Option<&ScorerPlayEvidence>| {
-        write_action(&mut log, index, index, 0x181, Some(&pitch), events, evidence, &[]);
-    };
+    let mut write_pitch =
+        |index, events: &[bb_rules::Event], evidence: Option<&ScorerPlayEvidence>| {
+            write_action(
+                &mut log,
+                index,
+                index,
+                0x181,
+                Some(&pitch),
+                events,
+                evidence,
+                &[],
+            );
+        };
     // Wrap the batting order so sorting by runner id would give the wrong answer.
-    write_pitch(0, &[
-        HalfInningStarted { inning: 1, half: Half::Top }, start(9),
-        walk(9, 0), end(9, PaResult::Walk),
-    ], None);
-    write_pitch(1, &[
-        Substitution { side: 1, out_player: starter, in_player: reliever, position: 1, slot: 0, pitching_change: true },
-        start(1), walk(9, 1), walk(1, 0), end(1, PaResult::Walk),
-    ], None);
+    write_pitch(
+        0,
+        &[
+            HalfInningStarted {
+                inning: 1,
+                half: Half::Top,
+            },
+            start(9),
+            walk(9, 0),
+            end(9, PaResult::Walk),
+        ],
+        None,
+    );
+    write_pitch(
+        1,
+        &[
+            Substitution {
+                side: 1,
+                out_player: starter,
+                in_player: reliever,
+                position: 1,
+                slot: 0,
+                pitching_change: true,
+            },
+            start(1),
+            walk(9, 1),
+            walk(1, 0),
+            end(1, PaResult::Walk),
+        ],
+        None,
+    );
     let evidence = |runners: &[(u16, u8)]| ScorerPlayEvidence {
-        batter: runners.last().unwrap().0, first_touch: Some(4.1),
-        runners: runners.iter().map(|&(id, base)| RunnerIn { id, base, speed: 8.0, tau_s: 1.0 }).collect(),
-        first_handling: None, secured: None, margin: None, throws: vec![], carries: vec![],
-        touches: vec![], batter_eta: None,
+        batter: runners.last().unwrap().0,
+        first_touch: Some(4.1),
+        runners: runners
+            .iter()
+            .map(|&(id, base)| RunnerIn {
+                id,
+                base,
+                speed: 8.0,
+                tau_s: 1.0,
+            })
+            .collect(),
+        first_handling: None,
+        secured: None,
+        margin: None,
+        throws: vec![],
+        carries: vec![],
+        touches: vec![],
+        batter_eta: None,
     };
-    let force = |runner, base| RunnerOut { runner, base, kind: OutKind::Force };
+    let force = |runner, base| RunnerOut {
+        runner,
+        base,
+        kind: OutKind::Force,
+    };
     let (play, survivor, batter) = if two_forces {
-        write_pitch(2, &[
-            start(2), walk(9, 2), walk(1, 1), walk(2, 0), end(2, PaResult::Walk),
-        ], None);
-        write_pitch(3, &[
-            start(3), force(9, 4), force(1, 3),
-            advance(2, 1, 2, AdvanceCause::OnPlay), advance(3, 0, 1, AdvanceCause::OnPlay),
-            end(3, PaResult::BattedBall),
-        ], Some(&evidence(&[(9, 3), (1, 2), (2, 1), (3, 0)])));
+        write_pitch(
+            2,
+            &[
+                start(2),
+                walk(9, 2),
+                walk(1, 1),
+                walk(2, 0),
+                end(2, PaResult::Walk),
+            ],
+            None,
+        );
+        write_pitch(
+            3,
+            &[
+                start(3),
+                force(9, 4),
+                force(1, 3),
+                advance(2, 1, 2, AdvanceCause::OnPlay),
+                advance(3, 0, 1, AdvanceCause::OnPlay),
+                end(3, PaResult::BattedBall),
+            ],
+            Some(&evidence(&[(9, 3), (1, 2), (2, 1), (3, 0)])),
+        );
         (4, 2, 3)
     } else {
-        write_pitch(2, &[
-            start(2), force(9, 3),
-            advance(1, 1, 2, AdvanceCause::OnPlay), advance(2, 0, 1, AdvanceCause::OnPlay),
-            end(2, PaResult::BattedBall),
-        ], Some(&evidence(&[(9, 2), (1, 1), (2, 0)])));
+        write_pitch(
+            2,
+            &[
+                start(2),
+                force(9, 3),
+                advance(1, 1, 2, AdvanceCause::OnPlay),
+                advance(2, 0, 1, AdvanceCause::OnPlay),
+                end(2, PaResult::BattedBall),
+            ],
+            Some(&evidence(&[(9, 2), (1, 1), (2, 0)])),
+        );
         (3, 1, 2)
     };
     let next = batter + 1;
-    write_pitch(play, &[
-        start(next), RunScored { runner: survivor }, advance(batter, 1, 3, AdvanceCause::OnPlay),
-        advance(next, 0, 1, AdvanceCause::OnPlay), end(next, PaResult::BattedBall),
-    ], Some(&evidence(&[(survivor, 2), (batter, 1), (next, 0)])));
+    write_pitch(
+        play,
+        &[
+            start(next),
+            RunScored { runner: survivor },
+            advance(batter, 1, 3, AdvanceCause::OnPlay),
+            advance(next, 0, 1, AdvanceCause::OnPlay),
+            end(next, PaResult::BattedBall),
+        ],
+        Some(&evidence(&[(survivor, 2), (batter, 1), (next, 0)])),
+    );
     let bytes = log.finish(1, 0).0;
     let score = box_score(&bytes).unwrap();
     let book = game_book(&bytes).unwrap();
     assert_eq!(score.teams[0].fc, 1);
-    let simple = score.pitching[1].iter().map(|p| (p.player_id, p.r)).collect::<Vec<_>>();
-    let detailed = book.sides[1].pitchers.iter().map(|p| (p.who.player_id, p.lines[0].r)).collect::<Vec<_>>();
+    let simple = score.pitching[1]
+        .iter()
+        .map(|p| (p.player_id, p.r))
+        .collect::<Vec<_>>();
+    let detailed = book.sides[1]
+        .pitchers
+        .iter()
+        .map(|p| (p.who.player_id, p.lines[0].r))
+        .collect::<Vec<_>>();
     let expected = [(starter, 1), (reliever, 0)];
-    assert_eq!((simple.as_slice(), detailed.as_slice()), (&expected[..], &expected[..]));
+    assert_eq!(
+        (simple.as_slice(), detailed.as_slice()),
+        (&expected[..], &expected[..])
+    );
 }

@@ -13,13 +13,32 @@ fn empty_log() -> log::LogWriter {
 
 fn log_for_schema(schema_minor: u16) -> log::LogWriter {
     let mut f = FlatBufferBuilder::new();
-    let p = bb_schema::ProducerInfo::create(&mut f, &bb_schema::ProducerInfoArgs { schema_major: bb_schema::SCHEMA_MAJOR, schema_minor, ..Default::default() });
-    let h = ev::LogHeader::create(&mut f, &ev::LogHeaderArgs { producer: Some(p), ..Default::default() });
+    let p = bb_schema::ProducerInfo::create(
+        &mut f,
+        &bb_schema::ProducerInfoArgs {
+            schema_major: bb_schema::SCHEMA_MAJOR,
+            schema_minor,
+            ..Default::default()
+        },
+    );
+    let h = ev::LogHeader::create(
+        &mut f,
+        &ev::LogHeaderArgs {
+            producer: Some(p),
+            ..Default::default()
+        },
+    );
     f.finish_size_prefixed(h, Some(log::HEADER_ID));
     log::LogWriter::new(f.finished_data())
 }
 
-fn append(w: &mut log::LogWriter, index: u32, rules: &[Event], evidence: Option<(u16,bool,Vec<(u16,u8)>)>, batted_result: ev::PaResult) {
+fn append(
+    w: &mut log::LogWriter,
+    index: u32,
+    rules: &[Event],
+    evidence: Option<(u16, bool, Vec<(u16, u8)>)>,
+    batted_result: ev::PaResult,
+) {
     w.write_play(index, |f| {
         use ev::EventBody as T;
         let mut bodies = Vec::new();
@@ -30,16 +49,124 @@ fn append(w: &mut log::LogWriter, index: u32, rules: &[Event], evidence: Option<
             bodies.push((T::ScorerEvidence,sc.as_union_value()));
         }
         for r in rules {
-            let x=match *r {
-                Event::HalfInningStarted{inning,half}=>(T::HalfInningStarted,ev::HalfInningStarted::create(f,&ev::HalfInningStartedArgs{inning,half:if half==Half::Top{ev::HalfInning::Top}else{ev::HalfInning::Bottom}}).as_union_value()),
-                Event::RunnerAdvanced{runner,from,to,cause}=>(T::RunnerAdvanced,ev::RunnerAdvanced::create(f,&ev::RunnerAdvancedArgs{runner,from_base:from,to_base:to,cause:match cause{AdvanceCause::Walk=>ev::AdvanceCause::Walk,AdvanceCause::HitByPitch=>ev::AdvanceCause::HitByPitch,AdvanceCause::Award=>ev::AdvanceCause::Award,_=>ev::AdvanceCause::Unknown},..Default::default()}).as_union_value()),
-                Event::RunnerOut{runner,base,kind}=>(T::RunnerOut,ev::RunnerOut::create(f,&ev::RunnerOutArgs{runner,base,kind:match kind{OutKind::Strikeout=>ev::OutKind::Strikeout,OutKind::FlyOut=>ev::OutKind::FlyOut,OutKind::Force=>ev::OutKind::Force,OutKind::Tag=>ev::OutKind::Tag,OutKind::Appeal=>ev::OutKind::Appeal},..Default::default()}).as_union_value()),
-                Event::RunScored{runner}=>(T::RunScored,ev::RunScored::create(f,&ev::RunScoredArgs{runner,..Default::default()}).as_union_value()),
-                Event::PlateAppearanceEnded{batter,result}=>(T::PlateAppearanceEnded,ev::PlateAppearanceEnded::create(f,&ev::PlateAppearanceEndedArgs{batter,result:match result{PaResult::Walk=>ev::PaResult::Walk,PaResult::HitByPitch=>ev::PaResult::HitByPitch,PaResult::Strikeout=>ev::PaResult::Strikeout,PaResult::HomeRun=>ev::PaResult::HomeRun,PaResult::BattedBall=>batted_result},..Default::default()}).as_union_value()),
-                Event::HalfInningEnded{runs,left_on_base}=>(T::HalfInningEnded,ev::HalfInningEnded::create(f,&ev::HalfInningEndedArgs{runs,left_on_base}).as_union_value()),
-                Event::GameEnded{away,home,walk_off,..}=>(T::GameEnded,ev::GameEnded::create(f,&ev::GameEndedArgs{score_away:away as u8,score_home:home as u8,reason:if walk_off{ev::GameEndReason::WalkOff}else{ev::GameEndReason::Regulation},..Default::default()}).as_union_value()),
-                _=>continue,
-            }; bodies.push(x);
+            let x = match *r {
+                Event::HalfInningStarted { inning, half } => (
+                    T::HalfInningStarted,
+                    ev::HalfInningStarted::create(
+                        f,
+                        &ev::HalfInningStartedArgs {
+                            inning,
+                            half: if half == Half::Top {
+                                ev::HalfInning::Top
+                            } else {
+                                ev::HalfInning::Bottom
+                            },
+                        },
+                    )
+                    .as_union_value(),
+                ),
+                Event::RunnerAdvanced {
+                    runner,
+                    from,
+                    to,
+                    cause,
+                } => (
+                    T::RunnerAdvanced,
+                    ev::RunnerAdvanced::create(
+                        f,
+                        &ev::RunnerAdvancedArgs {
+                            runner,
+                            from_base: from,
+                            to_base: to,
+                            cause: match cause {
+                                AdvanceCause::Walk => ev::AdvanceCause::Walk,
+                                AdvanceCause::HitByPitch => ev::AdvanceCause::HitByPitch,
+                                AdvanceCause::Award => ev::AdvanceCause::Award,
+                                _ => ev::AdvanceCause::Unknown,
+                            },
+                            ..Default::default()
+                        },
+                    )
+                    .as_union_value(),
+                ),
+                Event::RunnerOut { runner, base, kind } => (
+                    T::RunnerOut,
+                    ev::RunnerOut::create(
+                        f,
+                        &ev::RunnerOutArgs {
+                            runner,
+                            base,
+                            kind: match kind {
+                                OutKind::Strikeout => ev::OutKind::Strikeout,
+                                OutKind::FlyOut => ev::OutKind::FlyOut,
+                                OutKind::Force => ev::OutKind::Force,
+                                OutKind::Tag => ev::OutKind::Tag,
+                                OutKind::Appeal => ev::OutKind::Appeal,
+                            },
+                            ..Default::default()
+                        },
+                    )
+                    .as_union_value(),
+                ),
+                Event::RunScored { runner } => (
+                    T::RunScored,
+                    ev::RunScored::create(
+                        f,
+                        &ev::RunScoredArgs {
+                            runner,
+                            ..Default::default()
+                        },
+                    )
+                    .as_union_value(),
+                ),
+                Event::PlateAppearanceEnded { batter, result } => (
+                    T::PlateAppearanceEnded,
+                    ev::PlateAppearanceEnded::create(
+                        f,
+                        &ev::PlateAppearanceEndedArgs {
+                            batter,
+                            result: match result {
+                                PaResult::Walk => ev::PaResult::Walk,
+                                PaResult::HitByPitch => ev::PaResult::HitByPitch,
+                                PaResult::Strikeout => ev::PaResult::Strikeout,
+                                PaResult::HomeRun => ev::PaResult::HomeRun,
+                                PaResult::BattedBall => batted_result,
+                            },
+                            ..Default::default()
+                        },
+                    )
+                    .as_union_value(),
+                ),
+                Event::HalfInningEnded { runs, left_on_base } => (
+                    T::HalfInningEnded,
+                    ev::HalfInningEnded::create(f, &ev::HalfInningEndedArgs { runs, left_on_base })
+                        .as_union_value(),
+                ),
+                Event::GameEnded {
+                    away,
+                    home,
+                    walk_off,
+                    ..
+                } => (
+                    T::GameEnded,
+                    ev::GameEnded::create(
+                        f,
+                        &ev::GameEndedArgs {
+                            score_away: away as u8,
+                            score_home: home as u8,
+                            reason: if walk_off {
+                                ev::GameEndReason::WalkOff
+                            } else {
+                                ev::GameEndReason::Regulation
+                            },
+                            ..Default::default()
+                        },
+                    )
+                    .as_union_value(),
+                ),
+                _ => continue,
+            };
+            bodies.push(x);
         }
         let es:Vec<_>=bodies.into_iter().enumerate().map(|(i,(body_type,body))|ev::Event::create(f,&ev::EventArgs{seq:i as u32,body_type,body:Some(body),..Default::default()})).collect();
         let es=f.create_vector(&es);
@@ -49,36 +176,192 @@ fn append(w: &mut log::LogWriter, index: u32, rules: &[Event], evidence: Option<
 #[test]
 fn a_walk_off_with_two_pending_home_touches_leaves_the_second_runner_on_base() {
     let mut w = empty_log();
-    let mut st=RulesState::default_fixture();let mut index=0;
-    let start=step(&mut st,&Input::StartGame);append(&mut w,index,&start,None,ev::PaResult::Unknown);index+=1;
-    let mut homers=[0;2];
-    while !(st.inning==9 && st.half==Half::Bottom) {
-        let mut es=Vec::new();
-        let side=st.half.batting();
-        if st.inning==1 && homers[side]<2 {
-            for input in [Input::PitchDelivered{t:0.},Input::BatContact{t:0.4},Input::BallTouched{t:3.,what:Touch::FoulPole}] {es.extend(step(&mut st,&input));}
-            homers[side]+=1;
+    let mut st = RulesState::default_fixture();
+    let mut index = 0;
+    let start = step(&mut st, &Input::StartGame);
+    append(&mut w, index, &start, None, ev::PaResult::Unknown);
+    index += 1;
+    let mut homers = [0; 2];
+    while !(st.inning == 9 && st.half == Half::Bottom) {
+        let mut es = Vec::new();
+        let side = st.half.batting();
+        if st.inning == 1 && homers[side] < 2 {
+            for input in [
+                Input::PitchDelivered { t: 0. },
+                Input::BatContact { t: 0.4 },
+                Input::BallTouched {
+                    t: 3.,
+                    what: Touch::FoulPole,
+                },
+            ] {
+                es.extend(step(&mut st, &input));
+            }
+            homers[side] += 1;
         } else {
             for _ in 0..3 {for input in [Input::PitchDelivered{t:0.},Input::PitchCrossed{t:0.4,in_zone:true,bounced:false},Input::SwingMeasured{t:0.45,swung:false}] {es.extend(step(&mut st,&input));}}
         }
-        append(&mut w,index,&es,None,ev::PaResult::Unknown);index+=1;
+        append(&mut w, index, &es, None, ev::PaResult::Unknown);
+        index += 1;
     }
-    assert_eq!(st.score(),[2,2]);
-    let lead=st.batter;let mut es=Vec::new();
-    for _ in 0..4 {for input in [Input::PitchDelivered{t:0.},Input::PitchCrossed{t:0.4,in_zone:false,bounced:false},Input::SwingMeasured{t:0.45,swung:false}] {es.extend(step(&mut st,&input));}}
-    append(&mut w,index,&es,None,ev::PaResult::Unknown);index+=1;
-    let follow=st.batter;let mut es=Vec::new();
-    for input in [Input::PitchDelivered{t:0.},Input::BatContact{t:0.4},Input::BaseLeft{t:0.5,agent:lead,base:1},Input::BallTouched{t:1.,what:Touch::Ground{x:20.,y:70.}},Input::BaseTouched{t:2.,agent:lead,base:2,holding_ball:false},Input::BaseLeft{t:2.1,agent:lead,base:2},Input::BaseTouched{t:3.,agent:follow,base:1,holding_ball:false},Input::BaseLeft{t:3.1,agent:follow,base:1},Input::BaseTouched{t:4.,agent:lead,base:3,holding_ball:false},Input::BaseTouched{t:4.5,agent:follow,base:2,holding_ball:false},Input::PlayEndCheck{t:5.}] {es.extend(step(&mut st,&input));}
-    append(&mut w,index,&es,Some((follow,true,vec![(lead,1),(follow,0)])),ev::PaResult::Unknown);index+=1;
-    assert_eq!(st.bases,[None,Some(follow),Some(lead)]);
-    let batter=st.batter;let mut es=Vec::new();
-    for input in [Input::PitchDelivered{t:0.},Input::BatContact{t:0.4},Input::BaseLeft{t:0.5,agent:lead,base:3},Input::BaseLeft{t:0.5,agent:follow,base:2},Input::BaseTouched{t:3.,agent:batter,base:1,holding_ball:false},Input::BaseTouched{t:4.,agent:lead,base:4,holding_ball:false},Input::BaseTouched{t:4.5,agent:follow,base:3,holding_ball:false},Input::BaseLeft{t:4.6,agent:follow,base:3},Input::BaseTouched{t:7.,agent:follow,base:4,holding_ball:false},Input::BallTouched{t:8.,what:Touch::Ground{x:20.,y:70.}}] {es.extend(step(&mut st,&input));}
-    assert_eq!(st.status,Status::Final);assert_eq!(st.score(),[2,3]);
-    append(&mut w,index,&es,Some((batter,true,vec![(lead,3),(follow,2),(batter,0)])),ev::PaResult::Unknown);
-    let bytes=w.finish(2,3).0;let view=log::read(&bytes).unwrap();assert!(view.plays.len() > 50);
-    let b=bb_stats::box_score(&bytes).unwrap();
-    for side in 0..2 {let t=&b.teams[side];let outs=b.outs_by_half.iter().skip(side).step_by(2).sum::<u32>();assert_eq!(t.ab+t.bb+t.hbp+t.sh+t.sf,t.runs+t.left_on_base+outs,"I1 side {side}");}
-    assert_eq!(b.teams[1].left_on_base,2,"winning run only; the trailing runner and batter survive");
+    assert_eq!(st.score(), [2, 2]);
+    let lead = st.batter;
+    let mut es = Vec::new();
+    for _ in 0..4 {
+        for input in [
+            Input::PitchDelivered { t: 0. },
+            Input::PitchCrossed {
+                t: 0.4,
+                in_zone: false,
+                bounced: false,
+            },
+            Input::SwingMeasured {
+                t: 0.45,
+                swung: false,
+            },
+        ] {
+            es.extend(step(&mut st, &input));
+        }
+    }
+    append(&mut w, index, &es, None, ev::PaResult::Unknown);
+    index += 1;
+    let follow = st.batter;
+    let mut es = Vec::new();
+    for input in [
+        Input::PitchDelivered { t: 0. },
+        Input::BatContact { t: 0.4 },
+        Input::BaseLeft {
+            t: 0.5,
+            agent: lead,
+            base: 1,
+        },
+        Input::BallTouched {
+            t: 1.,
+            what: Touch::Ground { x: 20., y: 70. },
+        },
+        Input::BaseTouched {
+            t: 2.,
+            agent: lead,
+            base: 2,
+            holding_ball: false,
+        },
+        Input::BaseLeft {
+            t: 2.1,
+            agent: lead,
+            base: 2,
+        },
+        Input::BaseTouched {
+            t: 3.,
+            agent: follow,
+            base: 1,
+            holding_ball: false,
+        },
+        Input::BaseLeft {
+            t: 3.1,
+            agent: follow,
+            base: 1,
+        },
+        Input::BaseTouched {
+            t: 4.,
+            agent: lead,
+            base: 3,
+            holding_ball: false,
+        },
+        Input::BaseTouched {
+            t: 4.5,
+            agent: follow,
+            base: 2,
+            holding_ball: false,
+        },
+        Input::PlayEndCheck { t: 5. },
+    ] {
+        es.extend(step(&mut st, &input));
+    }
+    append(
+        &mut w,
+        index,
+        &es,
+        Some((follow, true, vec![(lead, 1), (follow, 0)])),
+        ev::PaResult::Unknown,
+    );
+    index += 1;
+    assert_eq!(st.bases, [None, Some(follow), Some(lead)]);
+    let batter = st.batter;
+    let mut es = Vec::new();
+    for input in [
+        Input::PitchDelivered { t: 0. },
+        Input::BatContact { t: 0.4 },
+        Input::BaseLeft {
+            t: 0.5,
+            agent: lead,
+            base: 3,
+        },
+        Input::BaseLeft {
+            t: 0.5,
+            agent: follow,
+            base: 2,
+        },
+        Input::BaseTouched {
+            t: 3.,
+            agent: batter,
+            base: 1,
+            holding_ball: false,
+        },
+        Input::BaseTouched {
+            t: 4.,
+            agent: lead,
+            base: 4,
+            holding_ball: false,
+        },
+        Input::BaseTouched {
+            t: 4.5,
+            agent: follow,
+            base: 3,
+            holding_ball: false,
+        },
+        Input::BaseLeft {
+            t: 4.6,
+            agent: follow,
+            base: 3,
+        },
+        Input::BaseTouched {
+            t: 7.,
+            agent: follow,
+            base: 4,
+            holding_ball: false,
+        },
+        Input::BallTouched {
+            t: 8.,
+            what: Touch::Ground { x: 20., y: 70. },
+        },
+    ] {
+        es.extend(step(&mut st, &input));
+    }
+    assert_eq!(st.status, Status::Final);
+    assert_eq!(st.score(), [2, 3]);
+    append(
+        &mut w,
+        index,
+        &es,
+        Some((batter, true, vec![(lead, 3), (follow, 2), (batter, 0)])),
+        ev::PaResult::Unknown,
+    );
+    let bytes = w.finish(2, 3).0;
+    let view = log::read(&bytes).unwrap();
+    assert!(view.plays.len() > 50);
+    let b = bb_stats::box_score(&bytes).unwrap();
+    for side in 0..2 {
+        let t = &b.teams[side];
+        let outs = b.outs_by_half.iter().skip(side).step_by(2).sum::<u32>();
+        assert_eq!(
+            t.ab + t.bb + t.hbp + t.sh + t.sf,
+            t.runs + t.left_on_base + outs,
+            "I1 side {side}"
+        );
+    }
+    assert_eq!(
+        b.teams[1].left_on_base, 2,
+        "winning run only; the trailing runner and batter survive"
+    );
 }
 
 /// Run one walk-off play from a constructed state (the runners already on base are logged as
@@ -100,7 +383,13 @@ fn walk_off_lob(setup: impl FnOnce(&mut RulesState), inputs: Vec<Input>, evidenc
     for i in &inputs { es.extend(step(&mut st, i)); }
     assert_eq!(st.status, Status::Final);
     let batter = evidence.as_ref().map(|e| e.0);
-    append(&mut w, 1, &es, evidence.map(|(b, rs)| (b, true, rs)), ev::PaResult::Unknown);
+    append(
+        &mut w,
+        1,
+        &es,
+        evidence.map(|(b, rs)| (b, true, rs)),
+        ev::PaResult::Unknown,
+    );
     let _ = batter;
     let [a, h] = st.score();
     let bytes = w.finish(a as u8, h as u8).0;
@@ -168,27 +457,84 @@ fn check_third_out(schema_minor: u16, runners: Option<Vec<(u16, u8)>>) {
     for end_half in [true, false] {
         for result in [Saved::Unknown, Saved::Single, Saved::FieldersChoice] {
             let mut w = log_for_schema(schema_minor);
-            append(&mut w, 0, &[HalfInningStarted { inning: 1, half: Half::Top }], None, Saved::Unknown);
+            append(
+                &mut w,
+                0,
+                &[HalfInningStarted {
+                    inning: 1,
+                    half: Half::Top,
+                }],
+                None,
+                Saved::Unknown,
+            );
             for batter in [1, 2] {
-                append(&mut w, batter.into(), &[
-                    RunnerOut { runner: batter, base: 0, kind: OutKind::Strikeout },
-                    PlateAppearanceEnded { batter, result: PaResult::Strikeout },
-                ], None, Saved::Unknown);
+                append(
+                    &mut w,
+                    batter.into(),
+                    &[
+                        RunnerOut {
+                            runner: batter,
+                            base: 0,
+                            kind: OutKind::Strikeout,
+                        },
+                        PlateAppearanceEnded {
+                            batter,
+                            result: PaResult::Strikeout,
+                        },
+                    ],
+                    None,
+                    Saved::Unknown,
+                );
             }
-            append(&mut w, 3, &[
-                RunnerAdvanced { runner: 3, from: 0, to: 2, cause: AdvanceCause::OnPlay },
-                PlateAppearanceEnded { batter: 3, result: PaResult::BattedBall },
-            ], None, Saved::Double);
+            append(
+                &mut w,
+                3,
+                &[
+                    RunnerAdvanced {
+                        runner: 3,
+                        from: 0,
+                        to: 2,
+                        cause: AdvanceCause::OnPlay,
+                    },
+                    PlateAppearanceEnded {
+                        batter: 3,
+                        result: PaResult::BattedBall,
+                    },
+                ],
+                None,
+                Saved::Double,
+            );
             let mut events = vec![
-                RunnerOut { runner: 3, base: 3, kind: OutKind::Tag },
-                PlateAppearanceEnded { batter: 4, result: PaResult::BattedBall },
+                RunnerOut {
+                    runner: 3,
+                    base: 3,
+                    kind: OutKind::Tag,
+                },
+                PlateAppearanceEnded {
+                    batter: 4,
+                    result: PaResult::BattedBall,
+                },
             ];
             if end_half {
                 // The reader must recompute LOB even if the engine wrote zero.
-                events.push(HalfInningEnded { runs: 0, left_on_base: 0 });
+                events.push(HalfInningEnded {
+                    runs: 0,
+                    left_on_base: 0,
+                });
             }
-            events.push(GameEnded { away: 0, home: 0, innings: 1, walk_off: false });
-            append(&mut w, 4, &events, runners.clone().map(|rs| (4, false, rs)), result);
+            events.push(GameEnded {
+                away: 0,
+                home: 0,
+                innings: 1,
+                walk_off: false,
+            });
+            append(
+                &mut w,
+                4,
+                &events,
+                runners.clone().map(|rs| (4, false, rs)),
+                result,
+            );
 
             let b = box_score(&w.finish(0, 0).0).unwrap();
             let t = &b.teams[0];
@@ -197,8 +543,16 @@ fn check_third_out(schema_minor: u16, runners: Option<Vec<(u16, u8)>>) {
             if runners.as_ref().is_some_and(|rs| !rs.is_empty()) {
                 assert_eq!((t.h, t.fc), (1, 0), "{result:?}");
             }
-            assert_eq!((t.left_on_base, b.lob_by_half[0]), (1, 1), "{result:?}, end_half={end_half}");
-            assert_eq!(t.ab + t.bb + t.hbp + t.sh + t.sf, t.runs + t.left_on_base + outs, "{result:?}");
+            assert_eq!(
+                (t.left_on_base, b.lob_by_half[0]),
+                (1, 1),
+                "{result:?}, end_half={end_half}"
+            );
+            assert_eq!(
+                t.ab + t.bb + t.hbp + t.sh + t.sf,
+                t.runs + t.left_on_base + outs,
+                "{result:?}"
+            );
         }
     }
 }
@@ -220,16 +574,47 @@ fn check_walk_off(schema_minor: u16, runners: Option<Vec<(u16, u8)>>) {
 
     for result in [Saved::Unknown, Saved::Single, Saved::FieldersChoice] {
         let mut w = log_for_schema(schema_minor);
-        append(&mut w, 0, &[
-            HalfInningStarted { inning: 9, half: Half::Bottom },
-            RunnerAdvanced { runner: H1, from: 0, to: 3, cause: AdvanceCause::OnPlay },
-            PlateAppearanceEnded { batter: H1, result: PaResult::BattedBall },
-        ], None, Saved::Triple);
-        append(&mut w, 1, &[
-            RunScored { runner: H1 },
-            PlateAppearanceEnded { batter: H2, result: PaResult::BattedBall },
-            GameEnded { away: 0, home: 1, innings: 9, walk_off: true },
-        ], runners.clone().map(|rs| (H2, false, rs)), result);
+        append(
+            &mut w,
+            0,
+            &[
+                HalfInningStarted {
+                    inning: 9,
+                    half: Half::Bottom,
+                },
+                RunnerAdvanced {
+                    runner: H1,
+                    from: 0,
+                    to: 3,
+                    cause: AdvanceCause::OnPlay,
+                },
+                PlateAppearanceEnded {
+                    batter: H1,
+                    result: PaResult::BattedBall,
+                },
+            ],
+            None,
+            Saved::Triple,
+        );
+        append(
+            &mut w,
+            1,
+            &[
+                RunScored { runner: H1 },
+                PlateAppearanceEnded {
+                    batter: H2,
+                    result: PaResult::BattedBall,
+                },
+                GameEnded {
+                    away: 0,
+                    home: 1,
+                    innings: 9,
+                    walk_off: true,
+                },
+            ],
+            runners.clone().map(|rs| (H2, false, rs)),
+            result,
+        );
 
         let b = box_score(&w.finish(0, 1).0).unwrap();
         let t = &b.teams[1];
