@@ -90,8 +90,9 @@ exports the default replay again.
 
 Each club's park also shows its own city beyond the outfield, built from
 simple shapes in `skyline.js` from the [city notes](../docs/research/city-skylines/README.md).
-The viewer picks it from the park number in the replay, so League Hub games
-show the home club's city. Cedar Hollow and older recordings have none.
+The viewer picks it from the exhibition's park number (`--park`). League Hub
+games are still drawn in the exhibition's park and city until each club's own
+park is drawn (#266). Cedar Hollow and older recordings have none.
 The city is drawn first through a long lens that matches the camera, then
 the park over it. Seen from behind home, no landmark goes behind the score
 box at the owner's usual window sizes; `node --test skyline.test.js` checks
