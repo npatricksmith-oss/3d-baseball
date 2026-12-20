@@ -272,6 +272,10 @@ export function gait(
   const shuffle = sideways(t, speed)
   const pace = ease(speed, 0, 2.2)
   const sprint = clamp(speed / 8, 0, 1)
+  // A runner turning back sharply plants wide to change direction. Keep
+  // that spacing until he has settled into a run along the new line.
+  const runningStride = (speed, drive) =>
+    actor.fielding ? 0 : ease(speed, 3.4, 4.8) * (1 - ease(Math.abs(drive), 0.25, 0.85))
   const drive = clamp((velocity(t + 0.21) - velocity(t - 0.21)) / 3, -1, 1)
   const direction = (at) => {
     if (cover) return cover.facing(at)
@@ -405,7 +409,8 @@ export function gait(
       -0.24,
       0.24,
     )
-    const curveShift = -(actor.fielding ? 0.12 : RUNNER_BANK) * bankAt * clearOfBag * (1 - pivot) * (1 - lead)
+    const running = runningStride(settling, accelAt)
+    const curveShift = -lerp(0.12, RUNNER_BANK, running) * bankAt * clearOfBag * (1 - pivot) * (1 - lead)
     // A foot pushes the body the way the ground pushes back. To gain
     // speed the push has to come from behind the hips, so the foot lands
     // under them and leaves far behind. To lose speed it lands ahead and
@@ -431,8 +436,7 @@ export function gait(
     const low = ease(gain, 1.2, 4.5) * (1 - ease(settling, 3, 5.5))
     const reachBehind = stature * lerp(lerp(0.28, 0.38, low), lerp(REACH_BEHIND, REACH_LOW, low), heelUp)
     // A shorter reach in front puts more of the push behind the hip.
-    const running = actor.fielding ? 0 : ease(settling, 2.6, 4.6) * openGround
-    const reachAhead = stature * lerp(0.27 - 0.07 * running, 0.33, ease(-gain, 1.5, 5))
+    const reachAhead = stature * lerp(0.27 - 0.07 * running * openGround, 0.33, ease(-gain, 1.5, 5))
     const landing0 = contactBias * travel
     // Move the print only as far as the leg can follow it: back while
     // there is reach left behind the hips at toe-off, forward while
@@ -689,8 +693,7 @@ export function gait(
       : 0
     // Keep the recovering foot behind the hip longer and bring it through
     // low. Fade out before landing so the planned studs still meet the ground.
-    const running = actor.fielding ? 0 :
-      ease(speed, 2.6, 4.6) * (1 - shuffle) * (1 - braking) * (1 - ease(-drive, 0, 0.9))
+    const running = runningStride(speed, drive) * (1 - shuffle) * (1 - braking)
     const outside = RUNNER_BANK * bank * running
     // Keep more knee lift at full speed than on a home run trot.
     const through = running * lift ** 2
