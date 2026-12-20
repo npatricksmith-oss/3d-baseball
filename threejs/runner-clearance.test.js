@@ -321,9 +321,9 @@ function summary() {
 
 const gaps = ['shoeGap', 'ankles', 'forefeet', 'runningAnkles', 'runningForefeet']
 // Metres. A little under the least of each over every runner in games
-// 1–35 with the push-off stride: 0.004, 0.182, 0.181, 0.254 and 0.181.
+// 1–35 with the push-off stride: 0.006, 0.182, 0.181, 0.253 and 0.181.
 // (The stride it replaced measured 0.010, 0.195, 0.193, 0.263 and 0.193.)
-const floors = { shoeGap: 0.003, ankles: 0.18, forefeet: 0.18, runningAnkles: 0.25, runningForefeet: 0.18 }
+const floors = { shoeGap: 0.005, ankles: 0.18, forefeet: 0.18, runningAnkles: 0.25, runningForefeet: 0.18 }
 function include(total, result) {
   total.frames += result.frames
   total.samples += result.samples

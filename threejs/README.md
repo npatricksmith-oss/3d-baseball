@@ -428,7 +428,7 @@ the report are in metres, with one micrometre allowed for rounding.
   main means those projections overlap. The ankles and forefeet must
   stay at least 14 cm apart. A change of stride moves every footprint, so
   a runner's shoes may pass closer than on main for that same run, but no
-  closer than the limits in `floors` in the test: a 3 mm gap between the
+  closer than the limits in `floors` in the test: a 5 mm gap between the
   shoes, 18 cm between ankles and between forefeet, and 25 cm between
   ankles during open running. Where main was already tighter for that
   runner, main's own figure is the limit.
