@@ -27,7 +27,8 @@ leaves both alone.
    If the game is still tied after the simulator's 99-inning limit, the launcher reports it as unfinished.
 3. **Watch a new game** shows plain-words progress (the first simulator build
    can take a few minutes), then opens the viewer in the default browser at a
-   `127.0.0.1` address. The page is only reachable from this laptop.
+   `127.0.0.1` address. The page is only reachable from this laptop, or from another of your
+   laptops through its own SSH sign-in ([From another laptop](#from-another-laptop)).
 4. Close the launcher window, or press **Stop and close**, to stop the local server.
    This also stops any league work in progress and waits for the save lock to be
    released. If you stopped during a save, reopen the league to check the last
@@ -175,7 +176,39 @@ league jobs, including child processes. Ctrl+C also stops a build in progress.
 A successful update keeps the same terminal options and input across the restart.
 Use `--no-update` with `--serve` to skip the update and restart.
 
+## From another laptop
+
+`bin/threejs_remote.sh` runs on the laptop you are sitting at. It signs in to the game laptop over
+SSH, starts the launcher there and opens the viewer in the browser of the laptop in front of you.
+The game, the league files and saved games all stay on the game laptop. The page travels through
+the SSH connection, so nothing new is opened to the network.
+
+It needs `ssh <game laptop>` to work from the other laptop without a password prompt, and the game
+laptop has to be on and awake. Install it once, on the other laptop (here the game laptop is `fedora`):
+
+```sh
+scp "fedora:Projects/3D Baseball/bin/threejs_remote.sh" /tmp/ && bash /tmp/threejs_remote.sh --install fedora
+```
+
+This adds **3D Baseball (on fedora)** to that laptop's app menu and a `3d-baseball-remote` command.
+Run the same line again to pick up a newer version of the script.
+
+1. Open **3D Baseball (on fedora)**. A terminal window asks for a seed (Enter for a new game) and
+   what to watch: the whole game, one inning or the six-play reel.
+2. The window shows the launcher's progress, then opens the viewer in the browser. League, saving
+   and the rest of the page work as they do on the game laptop.
+3. Keep the window open while you watch. Close it, or press Ctrl+C, to stop the game on both laptops.
+
+From a terminal: `3d-baseball-remote [HOST] [--seed N] --reel | --whole-game | --inning N [--half top]`.
+The game laptop updates itself as usual before each game. The shortcut needs a terminal program the
+desktop can start. If nothing opens, run `3d-baseball-remote` in a terminal instead.
+
 ## Tests
+
+`python3 bin/test_threejs_remote.py` checks the other-laptop script against a stand-in for SSH: what it
+asks the game laptop to run, the forwarded port, refused input, a busy port, a lost connection and
+the shortcut it installs.
+
 
 For the league checks, run these from the repository root after `npm ci` in `threejs/`.
 
