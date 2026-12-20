@@ -29,6 +29,8 @@ Numbers are only comparable within one seed set and game count. The standard set
 
 ## 1. Where the numbers stand
 
+*2026-12-20, [club parks and turf](calibration/2026-12-20-club-parks.md), #84. Reference runs per team-game 3.49 [3.38], K 19.1% [19.4%], BB 11.9% [12.0%], HR/PA 2.46% [2.30%], reached on BIP 28.7% [28.2%]. Neither 300-game set had rules warnings. See §3 and §4 for the matched comparison and scoring gap.*
+
 *PR #67 review fixes (`da2bbd46`). On seeds 3000–3599, both clubs combined attempted 1.86 steals per game on standard rosters and 1.94 on varied rosters. Success was 80.7% and 81.9% respectively. See §3 for the two samples and the [MLB reference](https://raw.githubusercontent.com/vincentarelbundock/Rdatasets/master/csv/Lahman/Teams.csv).*
 
 *Update 2026-12-17 (A7–A9 follow-up, `b6f32cc6`). The two standard sets together gave 1.885 steal attempts and 1.487 steals per game, 78.9% success and 0.032 pickoff outs. Runs per team-game were 3.60 [3.40]. See §3 for the matched 100-game comparison and MLB source.*
@@ -293,6 +295,24 @@ Runs per team-game. A break in the table means the sample changed and the next n
 The "5.48" at the top of the last block is a coincidence of two samples: the dive-fix review's 3 × 200-game endpoint was 5.4783 and the 300-game seeds 0–299 figure before A5 was also 5.48. Nobody reconciled them.
 
 ## 3. The rows
+
+### 2026-12-20 (club parks and short hops, PR #84)
+
+| Task | Commit | What changed | Numbers (before → after) | Cause | Open |
+|---|---|---|---|---|---|
+| [Playing surface](calibration/2026-12-20-club-parks.md#defects-found-during-validation) | `a059cb19` → `fd92e99b` | Find a return to the turf before the first interior sample. | The 300-game sets below changed by −0.032 ± 0.034 and 0.000 ± 0.005 runs per team-game (paired SE). Timeouts 0 → 0 and 1 → 0. | Before `1c16f004` the park port alone matched all 600 main digests. Short hops also change fielding projections. 95 [116] logs and 7 [2] final scores changed. | Low scoring and fly hit rates remain. |
+| [Denver controls](calibration/2026-12-20-club-parks.md#why-denver-produces-doubles) | `1bf2683c` | Separate altitude, distance, height and foul ground with 200 matched seeds per condition. | Cedar → High → Deep → Tall → Denver, doubles/game 2.785 → 3.480 → 4.710 → 6.295 → 6.330. The Denver layout at 15 ft gave 3.770. | 623 of 709 extra doubles touched the fence. At altitude 298 Denver doubles would carry over an 8 ft fence at the same depth in free flight. | The effect of the layout depends on altitude. No dimension changes. |
+
+Reference games at Cedar Hollow. Both clubs combined for pitches, foul share and foul outs. Hit rates by type are the provisional CLI measure.
+
+| CLI seed | Build | Runs/team-game | PA/team-game | Pitches/G | K% | BB% | HR/PA | Reached on BIP | GB / LD / FB / PU | Foul share | Foul outs/G |
+|---:|:---|---:|---:|---:|---:|---:|---:|---:|:---|---:|---:|
+| 0 | Before | 3.52 | 37.8 | 280 | 19.2% | 11.9% | 2.44% | 28.6% | .243 / .608 / .070 / .001 | 38.7% | 1.91 |
+| 0 | After | 3.49 | 37.8 | 280 | 19.1% | 11.9% | 2.46% | 28.7% | .243 / .609 / .070 / .001 | 38.6% | 1.90 |
+| 1000 | Before | 3.38 | 37.9 | 278 | 19.4% | 12.0% | 2.31% | 28.3% | .234 / .610 / .075 / .000 | 38.2% | 1.89 |
+| 1000 | After | 3.38 | 37.9 | 278 | 19.4% | 12.0% | 2.30% | 28.2% | .234 / .610 / .075 / .000 | 38.2% | 1.88 |
+
+The base was measured on `a059cb19`, the corrected CLI on `1bf2683c`. Integrating `8ace95e1` at `fd92e99b` changed examples and development dependencies only under sim. Neither side changed simulator sources in that integration. The two sets use `games --n 300 --seed 0` and `--seed 1000`. The `foul_in_games` example used 300 games from 0 and 1,000,003,000. The correction can change which later pitches occur. There is no direct change to strikeout, walk, home-run or hit probabilities. We did not assign the small shifts in those rates to individual later pitches.
 
 ### 2026-12-19 (48 matched games per layout, both teams combined)
 
@@ -812,6 +832,8 @@ Runs per game were not printed until late in the day; the early rows have PA per
 | 10-31 | Steppable `Game` | `724469e` | Digests identical, seeds 1, 2, 3, 42 |
 
 ## 4. Hidden factors found so far
+
+**2026-12-20, club parks.** The timeout on seed 1,000,003,297, pitch 35, was another single with no wall touch. The ball ended about 515 m underground. It completed without a warning after the turf correction and the score stayed 4–1. Changing only the return-to-ground check also affected logs with no timeout. Reference scoring is below the B3.1 floor of 3.5 on both sets, with set 0 crossing the floor by less than its paired SE. The B1.15 foul share and B2.4 fly hit rate were already low in both sets and remain low. Strikeouts, walks (set 1000 at the displayed upper limit), pitches per PA, home runs per team-game, grounder and liner hit rates are within their displayed bands. No calibration change was made.
 
 **2026-12-17, A7–A9 follow-up.** Scoring remains below the 3.5 floor in the second set, at 3.40. The first set had no rules warnings. The second had one live-ball timeout, again at seed 1000003297, pitch 35. Replay confirmed a fair ball with the bases empty and no running contest. The later scoring fix (`4d1eeb1b`) excludes runs awarded directly on throwing errors from earned runs in both readers. It does not change play outcomes.
 

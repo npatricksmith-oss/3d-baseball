@@ -54,7 +54,7 @@ These are examples from the recorded sample. The park tests select events across
 | 2 / 48 | 89.8 | 22.0° / −27.3° | Ground at 3.101, left field at 341 ft at 4.667 without wall contact, release at 6.450, second at 8.667. The scorer credited a double. |
 | 5 / 286 | 99.6 | 37.9° / −14.7° | A projected carom became an out when left field caught it at 400 ft at 5.950. Counting projected wall paths as actual wall hits would include this catch. |
 
-### Defects found during validation
+## Defects found during validation
 
 **Turf.** Three games in the first 736-game pilot timed out after glove deflections. All three were singles, on seed 14, pitch 100 at fields 5, 7 and 23. The closest the ball came to a boundary was 14.65 m. At the end it was about 519 m underground. Vertical speeds of 0.00144–0.00335 m/s from the turf let the ball rise and land again within 1 ms, before the first interior sample. The crossing detector required a sample strictly above the turf. It missed the return and continued integrating a falling ball.
 
@@ -69,6 +69,21 @@ Both opens verified every log and checked the box-score weather for every major 
 The Rust exporter checks 385 outfield samples and 384 chord midpoints per field against the simulation, within 1 mm in distance and 0.1 mm in height, plus the foul panels and openings. A recorded-play test checks every first fence contact or clearance in nine games across Boston, Denver and San Francisco, requires both outcomes and compares logs with recording off. Node constructs the actual Three.js meshes for all 31 exports and checks the faces, top band, dugout gaps, roofs and seats. These checks compare vertices directly. A separate whole-game Denver export (seed 7, 261 pitches) matched all 26 first-inning pitches and the park from the inning export. The exporter rejected a missing ID and 30, and the game CLI accepted 27 and rejected 30.
 
 After integrating League Hub #89, the league and exhibition paths share the same park exporter. We opened copies of both saves as Boston’s visiting opponent. The old home game exported Cedar Hollow ID 255 with 352 actions. The newer home game exported Charles Bend ID 0 with 243 actions. Both retained the home weather at 45 ft, both replayed to the saved score and both exported the entire boundary.
+
+## Integration checks
+
+The Cloud checkout started from `a059cb19` and retained the complete draft `f82dbd29`. The final code check used `fd92e99b` including League Hub `8ace95e1`. The [metrics ledger](../metrics-ledger.md#2026-12-20-club-parks-and-short-hops-pr-84) compares the 300-game reference sets. All 300 Cedar Hollow digests shared with the first set matched. We used release CLI builds without the optional Rerun viewer. Workspace tests used default features.
+
+| Check | Result |
+|:---|:---|
+| Locked Rust workspace, no fail-fast | 966 passed, 0 failed, 7 ignored |
+| Locked examples | Three.js replay 9 passed, throw-choice probe 2 passed, league replay 7 passed |
+| Rust quality against `8ace95e1` | No per-file increases. Formatting line changes 66,787 → 66,654. Compiler and Clippy warnings 269 → 269. |
+| Longer checks | Denver 1 passed separately. Weather report 1 passed separately with no rules warnings across rain, calm and both wind directions. The other five ignored tests cover two deferred popup cases, teammate information isolation, tag-up races and trades, outside the changes. |
+| Three.js | Production build passed with Vite’s chunk size warning. All 231 Node tests, 60 Python launcher tests and 15 league endpoint tests passed. |
+| League Hub in headless Chromium | The first run timed out waiting for replay under load. The same check passed after the workspace tests finished. It checked all 500 actions of Boston at Oakland against the box, the final score, stale retry, busy recovery, exhibition, replay and reload. |
+
+We also rendered each field in headless Chromium WebGL with the production Three.js field builder. At 20 pixels per metre the camera looked horizontally at the rail along bearings −42.19°, −22.5°, 0°, 22.5° and 42.19°. Four of 155 first readings missed an assumed half-pixel limit by less than 0.01 pixel. WebGL reported four subpixel bits. Half a pixel plus half a raster step allows 0.53125 pixel. All 310 readings at the original height and a quarter-pixel offset met that bound (maximum 0.518 pixel). This checks raster visibility separately from the millimetre-scale geometry checks.
 
 ## Reproduction
 
