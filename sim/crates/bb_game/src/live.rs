@@ -2649,10 +2649,9 @@ struct Fielder {
     air_no: std::cell::Cell<(u64, u32, f64)>,
     /// Throws made this play (keys the throw-execution noise).
     throws: u32,
-    /// Since he last secured the ball: when his set-up for a throw began (on his feet with
-    /// it), his catch-to-release for this kind of throw, the way he faced taking it (`None`
-    /// for a throw he received: he set up to it, facing his next target), and how he was
-    /// moving (agent-models §5.5).
+    /// When his set-up for a throw began (on his feet with the ball), his transfer for
+    /// this kind of throw, his heading and his motion then (agent-models §5.5). A pivot
+    /// or a tag can start a fresh set-up during the same possession.
     up_at: f64,
     set_base: f64,
     /// His quickest catch-to-release for this throw (`FielderAttrs::transfer_quick` for a
@@ -11820,9 +11819,9 @@ impl<'a> Sim<'a> {
         // his trot in only while he has no play.
         self.f[by].asks = None;
         self.f[by].jog_in = false;
-        let fd = self.f[by].clone();
         // Tag any runner within reach who is off a base.
         for k in 0..self.r.len() {
+            let fd = &self.f[by];
             let r = &self.r[k];
             // A batter-runner coming straight back from his overrun of first is no play: he
             // cannot be tagged out (OBR 5.09(b)(4)), and the fielders see he made no turn.
@@ -11840,13 +11839,37 @@ impl<'a> Sim<'a> {
             // `HOME_TAG_EXTRA_S` more on a runner going home (owner Q86).
             let tag_s = fd.a.tag_apply_s + if r.goal == 4 { tag_extra_at(4) } else { 0.0 };
             if !on_base && self.t + 1e-9 >= self.secured_at + tag_s && self.tag_distance(r, fd.pos) < fd.a.throw_choice.tag_reach_m {
-                let id = r.id;
-                self.emit(Input::TagContact { t: self.t, fielder: fd.id, runner: id, holding_ball: true });
+                let reach = self.runner_pos(r) - fd.pos;
+                self.emit(Input::TagContact {
+                    t: self.t,
+                    fielder: fd.id,
+                    runner: r.id,
+                    holding_ball: true,
+                });
                 if self.done {
                     return;
                 }
+                // The ball is in his glove at the tag. Start one exchange from here for
+                // both his choice and the actual throw, keeping any get-up still owed.
+                // His possession and the public evidence from the catch are unchanged.
+                let f = &mut self.f[by];
+                if f.pivot_wait_bag {
+                    f.target = stop_point(f);
+                }
+                (f.pivot, f.pivot_wait_bag, f.relayed) = (false, false, false);
+                f.carry_touch = None;
+                f.up_at = f.up_at.max(self.t);
+                f.set_base = f.a.transfer;
+                f.set_quick = f.a.transfer_quick;
+                f.catch_vel = f.vel;
+                f.face = Some(if m::hypot(f.vel.x, f.vel.y) > PIVOT_FACE_MIN_MPS {
+                    f.vel
+                } else {
+                    reach
+                });
             }
         }
+        let fd = self.f[by].clone();
         // Standing on a base with the ball: a force or appeal is made by touching it.
         for b in 1..=4u8 {
             if (base_pos(b) - fd.pos).norm() < BAG_TOUCH_M {
@@ -11925,7 +11948,7 @@ impl<'a> Sim<'a> {
                     }
                     self.f[by].carry_touch = None;
                     // Scorer evidence (rules-spec §10.2): he is carrying the ball to put a runner out.
-                    if !self.out.scorer_carries.iter().any(|c| c.fielder == fd.id && c.base == o.base) {
+                    if !self.out.scorer_carries.iter().any(|c| c.fielder == fd.id && c.base == o.base && c.runner == self.r[o.runner].id) {
                         let batter_goal = self.r.iter().find(|r| r.start == 0).map(|r| r.goal).unwrap_or(0);
                         self.out.scorer_carries.push(ScorerCarryFact { fielder: fd.id, t: self.t, base: o.base, batter_goal, runner: self.r[o.runner].id });
                     }
@@ -26021,6 +26044,86 @@ mod tests {
         let (_, caught, on_bag, released) = feed_to_shortstop(base_pos(2) + Vec3::new(-2.0, 0.0, 0.0), 6.0, BASE_L / 2.0);
         assert!(on_bag > caught, "he caught it off the bag ({caught:.3}) and got there at {on_bag:.3}");
         assert!(released - on_bag >= 0.80 - 0.12 - 1e-9 && released - caught > 0.80 + DT, "caught {caught:.3}, on the bag {on_bag:.3}, released {released:.3}");
+    }
+
+    /// Touching a forced runner with the glove interrupts the exchange even when
+    /// stepping on the bag would also get the out. Give the batter a long way to
+    /// go, so the fielder has time for exactly one full exchange after the tag.
+    #[test]
+    fn a_tag_restarts_one_exchange_for_the_race_and_release() {
+        const SS: usize = 5;
+        let fx = fixture(&[(5, 1)]);
+        let inp = input(
+            &fx,
+            vec![
+                RunnerIn {
+                    id: fx.st.batter,
+                    base: 0,
+                    speed: 8.2,
+                    tau_s: bb_agents::running::LEAGUE_TAU_S,
+                },
+                RunnerIn {
+                    id: 5,
+                    base: 1,
+                    speed: 8.2,
+                    tau_s: bb_agents::running::LEAGUE_TAU_S,
+                },
+            ],
+        );
+        // A fresh reception and one he has held long enough to throw already.
+        for held in [0.3, 1.2] {
+            let mut st = fx.st.clone();
+            let mut sim = new_sim(&inp, &mut st);
+            sim.t = 2.0;
+            let at = path_pos(2.0 * BASE_L - 2.0);
+            held_at(&mut sim, SS, at);
+            sim.secured_at = sim.t - held;
+            let f = &mut sim.f[SS];
+            f.up_at = sim.secured_at;
+            f.set_base = throwing::pivot_s(f.a.transfer_quick);
+            f.set_quick = f.set_base;
+            (f.pivot, f.pivot_wait_bag) = (true, true);
+            let by = f.id;
+            sim.emit(Input::BallTouched {
+                t: 0.6,
+                what: Touch::Ground { x: 1.0, y: 32.0 },
+            });
+            sim.emit(Input::GloveSecured {
+                t: sim.secured_at,
+                fielder: by,
+                x: at.x,
+                y: at.y,
+            });
+            (sim.f[2].pos, sim.f[2].target) = (base_pos(1), base_pos(1));
+            (sim.r[0].s, sim.r[0].v, sim.r[0].goal) = (4.0, 7.5, 1);
+            (sim.r[1].s, sim.r[1].v, sim.r[1].goal) = (2.0 * BASE_L - 2.7, 7.5, 2);
+            sim.holder_act();
+            let tag = sim
+                .out
+                .facts
+                .iter()
+                .find_map(|f| match f {
+                    Input::TagContact { t, .. } => Some(*t),
+                    _ => None,
+                })
+                .expect("tagged the forced runner");
+            assert!(sim.out.released.is_empty());
+            let f = &sim.f[SS];
+            assert!(!f.pivot && !f.pivot_wait_bag);
+            let setup = sim.set_up_for(SS, base_pos(1));
+            assert!(sim.throw_race(SS, 1).direct > tag + setup.earliest_s);
+            while sim.out.released.is_empty() && sim.t <= tag + setup.set_s {
+                sim.t += DT;
+                sim.holder_act();
+            }
+            let &(release, who) = sim
+                .out
+                .released
+                .first()
+                .expect("time for the throw to first");
+            assert_eq!(who, by);
+            assert!((release - tag - setup.set_s).abs() <= DT + 1e-9);
+        }
     }
 
     /// Gemini pivot review P2-2, agent-models §5.6: a shortstop who carries the ball to second

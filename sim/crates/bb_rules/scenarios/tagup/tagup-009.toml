@@ -1,0 +1,53 @@
+id = "tagup-009"
+title = "Deflected foul fly: runner leaves between first touch and catch and scores"
+rules = ["OBR 5.09(b)(5)", "rules-spec 5.2", "rules-spec 5.3"]
+milestone = "M4"
+tags = ["tagup", "deflection", "fairfoul", "runs"]
+[initial]
+inning = 6
+outs = 1
+bases = { third = "A.3" }
+batter = "A.4"
+
+[[step]]
+fact = "PitchDelivered"
+t = 0.0
+[[step]]
+fact = "BatContact"
+t = 0.42
+[[step]]
+fact = "BallTouched"
+t = 3.6
+what = "Fielder"
+pos = [42.0, 35.0]
+[[step]]
+fact = "BaseLeft"
+t = 3.8
+agent = "A.3"
+base = 3
+[[step]]
+fact = "GloveSecured"
+t = 4.4
+fielder = "H.RF"
+pos = [44.0, 34.0]
+expect_events = [{ event = "Catch", fielder = "H.RF" }, { event = "FairFoulDecided", fair = false }]
+[[step]]
+fact = "BaseTouched"
+t = 6.0
+agent = "H.3B"
+base = 3
+holding_ball = true
+expect_no_events = [{ event = "RunnerOut", runner = "A.3" }]
+[[step]]
+fact = "BaseTouched"
+t = 7.0
+agent = "A.3"
+base = 4
+[[step]]
+fact = "PlayEndCheck"
+t = 8.5
+expect_events = [{ event = "RunScored", runner = "A.3" }]
+[expect]
+outs = 2
+score = [1, 0]
+bases = {}

@@ -331,7 +331,8 @@ takes over. The recorded grip and collision are unchanged.
 ### Close-up rendering
 
 Eight skin maps and facial shape controls vary the jaws, noses, brows,
-complexions and facial hair. A soft tint under the curved bill keeps the eyes
+complexions and facial hair. Hair stays visible when the camera switches
+to a simpler face during a pitch. A soft tint under the curved bill keeps the eyes
 readable even when the camera switches to a wide shot. Helmet highlights
 are sharper than the highlights on cloth. Try **Batter close-up** on plays
 9, 31 and 33, then reverse the slider to compare the same players again.

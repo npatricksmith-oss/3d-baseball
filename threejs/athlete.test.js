@@ -81,3 +81,13 @@ test('all eight roster faces use their own atlas and keep their shape across a b
   }
   assert.equal(shapes.size, 8)
 })
+
+test('hair stays visible when the face switches detail in either direction', () => {
+  const group = new Group()
+  const { detail } = dressAthlete(group, source, profile({ id: 1, fielding: true }), kits[0], false, 0)
+  for (const density of [190, 189, 90, 190]) {
+    detail(0, density)
+    assert.equal(group.getObjectByName('FaceLow').visible, density < 190)
+    assert.equal(group.getObjectByName('Hair').visible, true)
+  }
+})

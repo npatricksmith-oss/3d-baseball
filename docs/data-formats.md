@@ -304,9 +304,11 @@ The scorer also reads, from the same play record: `BallDead` with reason `OutOfP
 ball left the field and bases were awarded; the batter reaches only by that award unless
 `first_touch_s` precedes the last throw's `t_release`), `RunnerAdvanced.cause = Award`, and
 `PlateAppearanceEnded.result`. `ScorerRuling` is not written yet: rulings are derived on read
-by `bb_stats::scorer`. Box scores report `scorer_version` 2 for the inherited-runner
-rule in rules-spec §10.6. Reading an old log applies the new ruling without
-changing the log or its digest.
+(`bb_stats::scorer`, `scorer_version` 9), so a better scorer re-rules old logs. Version 9 distinguishes later outs from earlier ones when advances were recorded together or only the batting result records the error. Version 8 checks for a force before a dropped relay at first when deciding RBI credit. Version 7 excludes outs after the error when deciding whether a clean play would have ended the inning, so a later tag on the batter preserves an RBI earned with fewer than two outs. Version 6 withholds an RBI when a missed force would have ended the inning, including after another out on the same play. Version 5 counts the batter left on base when another runner makes the third out before he reaches first, regardless of the saved result. Opening a save rebuilds older cached statistics. Read-only verification also recognizes version 7 and 8 checksums on layout 2 when the logs reproduce all stored rows and the full run environment. The log and save layouts are unchanged.
+
+Version 4 keeps recorded choices supported by safe advances in older logs, checks stored hits against first-base touches and advances on throws or errors, and preserves pitching responsibility across multiple forces.
+
+Version 3 rechecks stored hits against the first play and infield tags and accounts for dropped double-play relays in RBI. Version 2 introduced the requirement for an identified preceding runner for an unsuccessful choice and the putout limits in the OBR 9.06 Comment.
 
 ### 4.4 Determinism digest
 
@@ -328,7 +330,7 @@ Statistics are pure functions of this log (PLAN §4.3). The readers are `bb_stat
 2. The next half-inning's `HalfInningStarted` and the next batter's `PlateAppearanceStarted` are written at the end of the record that ended the one before. So the side in the field for a record is the side of the pitcher in its `PitchReleased`, and `PlateAppearanceStarted.pitcher` is not reliable at the start of a half-inning.
 3. `PlateAppearanceStarted.base_out`, `runners` and the scores are not written. A reader tracks the bases from `RunnerAdvanced`, `RunnerOut` and `RunScored`; a test holds that tracking equal to `ScorerEvidence.runners` on every ball in play.
 
-**Stored stat lines.** A league save keeps statistics in three cache tables: the player rows, the run environment, and a checksum of each season's rows that is checked when the save is opened (league-spec §9.2; stats-engine-spec §6). A stored line is a count and that many whole numbers, each in LEB128 (7 bits a byte, low bits first). Counters are append-only: a new one goes at the end and a reader gives a missing one 0, as for a table's new field (§8). A row of `cache_stat_line` is a version byte (1), then sections: a tag (1 batting, 2 pitching, 3 fielding), a split number or a position, and a line. The save's layout version did not change for these tables: they are rebuildable from the logs and outside every digest.
+**Stored stat lines.** A league save keeps statistics in three cache tables: the player rows, the run environment, and a checksum of the scorer version and each season's rows that is checked when the save is opened (league-spec §9.2; stats-engine-spec §6). A stored line is a count and that many whole numbers, each in LEB128 (7 bits a byte, low bits first). Counters are append-only: a new one goes at the end and a reader gives a missing one 0, as for a table's new field (§8). A row of `cache_stat_line` is a version byte (1), then sections: a tag (1 batting, 2 pitching, 3 fielding), a split number or a position, and a line. The save's layout version did not change for these tables: they are rebuildable from the logs and outside every digest.
 
 ---
 

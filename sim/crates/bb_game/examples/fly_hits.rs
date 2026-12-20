@@ -5,8 +5,7 @@
 //! Columns: exit speed mph, launch angle deg, spray deg (pull side positive, as
 //! `ev_la_bins`), carry ft (home plate to where the ball first comes down: ground, wall or
 //! past the fence; Statcast's `hit_distance_sc` is the same idea), hang time s (contact to
-//! that point), the landing point x and y m, home run, hit (the lab ruling,
-//! `game::classify_bip`), caught in the air, the position number of the first fielder to
+//! that point), the landing point x and y m, home run, hit (scorer ruling), caught in the air, the position number of the first fielder to
 //! secure the ball, and the nearest outfielder's distance ft from his spot at the release
 //! to the landing point.
 //! `-- <seed-base> <games>` (seeds `base * 1_000_003 + i`, as in `sim-cli games`).
@@ -21,13 +20,20 @@ fn main() {
         let seed = base * 1_000_003 + i;
         let mut g = bb_game::game::Game::new(seed, true);
         while let Some(step) = g.step_pitch() {
-            let Some((ev, la, spray)) = step.record.batted else { continue };
-            let Some(batter) = step.rules_events.iter().find_map(|e| match e {
-                Event::PlateAppearanceEnded { batter, result: PaResult::BattedBall | PaResult::HomeRun } => Some(*batter),
-                _ => None,
-            }) else {
+            let Some((ev, la, spray)) = step.record.batted else {
                 continue;
             };
+            if !step.rules_events.iter().any(|e| {
+                matches!(
+                    e,
+                    Event::PlateAppearanceEnded {
+                        result: PaResult::BattedBall | PaResult::HomeRun,
+                        ..
+                    }
+                )
+            }) {
+                continue;
+            }
             let hr = step.rules_events.iter().any(|e| matches!(e, Event::PlateAppearanceEnded { result: PaResult::HomeRun, .. }));
             let Some(path) = &step.batted else { continue };
             let t_contact = step.facts.iter().find_map(|f| if let bb_rules::Input::BatContact { t } = f { Some(*t) } else { None }).unwrap_or(0.0);
@@ -48,8 +54,14 @@ fn main() {
             };
             let lefty = step.record.swing.map(|s| s.pivot.x > 0.0).unwrap_or(false);
             let pull = if lefty { spray } else { -spray };
-            let (_, hit) = bb_game::game::classify_bip(batter, &step.rules_events, &step.facts);
-            let caught = step.rules_events.iter().any(|e| matches!(e, Event::Catch { .. }));
+            let hit = matches!(
+                step.scorer_ruling.map(|r| r.outcome),
+                Some(bb_stats::scorer::Outcome::Hit(_))
+            );
+            let caught = step
+                .rules_events
+                .iter()
+                .any(|e| matches!(e, Event::Catch { .. }));
             let first = step.viz.secured.first().map_or(0, |s| s.1 & 0x7F);
             let of_d = step
                 .viz

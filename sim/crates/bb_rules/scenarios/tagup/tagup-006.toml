@@ -1,0 +1,57 @@
+id = "tagup-006"
+title = "Double deflection: first touch governs tag-up timing, not the second"
+rules = ["OBR 5.09(b)(5)", "rules-spec 5.3"]
+milestone = "M4"
+tags = ["tagup", "deflection", "runs"]
+[initial]
+inning = 6
+outs = 1
+bases = { third = "A.3" }
+batter = "A.4"
+
+[[step]]
+fact = "PitchDelivered"
+t = 0.0
+[[step]]
+fact = "BatContact"
+t = 0.42
+[[step]]
+fact = "BallTouched"
+t = 3.5
+what = "Fielder"
+pos = [20.0, 78.0]
+[[step]]
+fact = "BaseLeft"
+t = 3.7
+agent = "A.3"
+base = 3
+[[step]]
+fact = "BallTouched"
+t = 4.0
+what = "Fielder"
+pos = [28.0, 80.0]
+[[step]]
+fact = "GloveSecured"
+t = 4.4
+fielder = "H.RF"
+pos = [32.0, 82.0]
+[[step]]
+fact = "BaseTouched"
+t = 6.0
+agent = "H.3B"
+base = 3
+holding_ball = true
+expect_no_events = [{ event = "RunnerOut", runner = "A.3" }]
+[[step]]
+fact = "BaseTouched"
+t = 7.0
+agent = "A.3"
+base = 4
+[[step]]
+fact = "PlayEndCheck"
+t = 8.5
+expect_events = [{ event = "RunScored", runner = "A.3" }]
+[expect]
+outs = 2
+score = [1, 0]
+bases = {}
