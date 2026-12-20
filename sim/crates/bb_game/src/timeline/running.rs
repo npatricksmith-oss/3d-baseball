@@ -195,10 +195,13 @@ pub(super) fn award_jog(track: &mut Vec<(f64, Vec3)>, from: u8, to: u8, t_jog: f
         .map(|k| (here - k.1) / (t_last - k.0))
         .unwrap_or(Vec3::ZERO);
     // A man off the base path (a hitter in his box, a runner rounding a base) angles onto it
-    // ahead of him, farther ahead if he is running. He does not step sideways to its nearest
-    // point and turn there.
+    // ahead of him, farther ahead if he is running, and no farther than the next base: he
+    // has to touch it. He does not step sideways to the path's nearest point and turn there.
     let speed = velocity.norm();
-    let s_on = (s0 + if speed > RUNNING_MPS { 4.0 } else { 2.0 } * best).min(s_hi);
+    let next_base = ((s0 / BASE_L + 1e-9) as u8 + 1) as f64 * BASE_L;
+    let s_on = (s0 + if speed > RUNNING_MPS { 4.0 } else { 2.0 } * best)
+        .min(next_base)
+        .min(s_hi);
     let on = crate::live::path_pos(s_on);
     let to_path = (on - here).norm();
     let length = to_path + (s_hi - s_on);
@@ -257,21 +260,23 @@ pub(super) fn award_jog(track: &mut Vec<(f64, Vec3)>, from: u8, to: u8, t_jog: f
             length - 0.5 * brake * (total_s - tau) * (total_s - tau)
         }
     };
-    // A knot every 0.1 s, and one on each base he passes: root tracks interpolate linearly,
-    // and a straight line between knots either side of a base would cut its corner.
+    // A knot every 0.1 s, one where he comes onto the base path and one on each base he
+    // passes: root tracks interpolate linearly, and a straight line between knots either
+    // side of a corner would cut it.
     let mut times: Vec<f64> = (1..crate::live::MAX_TRACK_SAMPLES)
         .map(|k| 0.1 * k as f64)
         .take_while(|&tau| tau < total_s)
         .collect();
-    for base in (from + 1)..to {
-        let d_base = to_path + (base as f64 * BASE_L - s_on);
-        if d_base <= 0.0 || d_base >= length {
+    let corners = core::iter::once(to_path)
+        .chain(((from + 1)..to).map(|base| to_path + (base as f64 * BASE_L - s_on)));
+    for d_corner in corners {
+        if d_corner <= 1e-6 || d_corner >= length - 1e-6 {
             continue;
         }
         let (mut lo, mut hi) = (0.0, total_s);
         for _ in 0..60 {
             let mid = 0.5 * (lo + hi);
-            if gone(mid) < d_base {
+            if gone(mid) < d_corner {
                 lo = mid
             } else {
                 hi = mid

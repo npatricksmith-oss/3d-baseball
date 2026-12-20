@@ -65,12 +65,37 @@ fn home_run_trots_touch_every_base_ahead_and_end_at_home() {
                         next += 1;
                     }
                 }
-                assert_eq!(next, 4, "seed {seed} play {}: {:#x} from progress {start:.2} missed a base", s.play, track.agent());
-                // At a trot: from his first base touch to home, 4.5–5 m/s.
+                assert_eq!(
+                    next,
+                    4,
+                    "seed {seed} play {}: {:#x} from progress {start:.2} missed a base",
+                    s.play,
+                    track.agent()
+                );
+                // At a trot: from his first base touch to home his usual pace is 4.8 m/s (the
+                // middle one of his speeds between knots). Over the whole stretch he averages
+                // a little less or more, 4–5.3 m/s: he slows to a stop on the plate, and a man
+                // who was running when the ball left eases down to the trot (2026-12-20).
                 if t_touch.len() >= 2 {
                     let legs = (t_touch.len() - 1) as f32 * 27.432;
                     let v = legs / (t_touch.last().unwrap() - t_touch[0]);
-                    assert!((4.5..=5.0).contains(&v), "seed {seed} play {}: trot {v:.2} m/s", s.play);
+                    assert!(
+                        (4.0..=5.3).contains(&v),
+                        "seed {seed} play {}: trot {v:.2} m/s",
+                        s.play
+                    );
+                    let mut paces: Vec<f32> = knots
+                        .windows(2)
+                        .filter(|w| w[0].0 >= t_touch[0])
+                        .map(|w| (w[1].1 - w[0].1).hypot(w[1].2 - w[0].2) / (w[1].0 - w[0].0))
+                        .collect();
+                    paces.sort_by(f32::total_cmp);
+                    let usual = paces[paces.len() / 2];
+                    assert!(
+                        (4.7..=4.9).contains(&usual),
+                        "seed {seed} play {}: he trots at {usual:.2} m/s",
+                        s.play
+                    );
                 }
             }
         }
