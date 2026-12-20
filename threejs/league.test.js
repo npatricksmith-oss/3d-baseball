@@ -1,0 +1,99 @@
+import { profile } from './profiles.js'
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { scoreboard } from './scoreboard.js'
+import { battingLines, clubGame, discoverLeagues, divisions, matchesResult, uniformsFor } from './league.js'
+
+test('each division keeps the league tiebreak order, even for the same division name', () => {
+  const clubs = [
+    { id: 0, league: 'A', division: 'East' },
+    { id: 1, league: 'B', division: 'East' },
+    { id: 2, league: 'A', division: 'East' },
+  ]
+  const groups = divisions({ clubs, standings: [2, 1, 0] })
+  assert.deepEqual(groups, [
+    ['A · East', [clubs[2], clubs[0]]],
+    ['B · East', [clubs[1]]],
+  ])
+})
+
+test('both orders contribute to batting lines without counting a player twice', () => {
+  const starter = { id: 0, name: 'A', ab: 3, h: 1, hr: 0, rbi: 0, avg: 1 / 3 }
+  const other = { id: 1, name: 'B', ab: 0, h: 0, hr: 0, rbi: 0, avg: null }
+  const pinch = { id: 2, name: 'B', ab: 2, h: 2, hr: 1, rbi: 2, avg: 1 }
+  const lines = battingLines({ vsRight: [starter, other], vsLeft: [pinch, starter] })
+  assert.deepEqual(lines.map((line) => line.values), [
+    ['A', 3, 1, 0, 0, '.333'],
+    ['B', 0, 0, 0, 0, '—'],
+    ['B', 2, 2, 1, 2, '1.000'],
+  ])
+})
+
+test('discovery retries only busy list requests, with a bounded delay', async (t) => {
+  const waits = []
+  let attempts = 0
+  t.mock.method(globalThis, 'fetch', async (url, options) => {
+    assert.equal(url, '/league')
+    assert.deepEqual(JSON.parse(options.body), { action: 'list' })
+    return ++attempts < 8
+      ? Response.json({ error: 'Busy' }, { status: 409 })
+      : Response.json({ saves: ['Season'] })
+  })
+  const available = await discoverLeagues((ms) => waits.push(ms))
+  assert.deepEqual(available.saves, ['Season'])
+  assert.deepEqual(waits, [500, 1000, 2000, 4000, 5000, 5000, 5000])
+})
+
+test('the first upgrade recognizes the old launcher’s HTML 501 and offers no saves', async (t) => {
+  const fetch = t.mock.method(globalThis, 'fetch', async () =>
+    new Response('<html>Unsupported method POST</html>', { status: 501, headers: { 'Content-Type': 'text/html' } }))
+  assert.deepEqual(await discoverLeagues(() => assert.fail('retried an old server')), { relaunch: true })
+  assert.equal(fetch.mock.callCount(), 1)
+})
+
+test('static and archived viewers stop discovery', async (t) => {
+  const fetch = t.mock.method(globalThis, 'fetch', async () => new Response('Not found', { status: 404 }))
+  assert.equal(await discoverLeagues(() => assert.fail('unsupported endpoint retried')), null)
+  assert.equal(fetch.mock.callCount(), 1)
+})
+
+test('only offer My club its game, and never substitute another result', () => {
+  const game = { day: 2, id: 5, away: 0, home: 1, runs: [1, 2] }
+  const other = { ...game, id: 6, away: 2, home: 3 }
+  for (const club of [game.away, game.home]) assert.equal(clubGame([other, game], club), game)
+  for (const club of [null, 4]) assert.equal(clubGame([other, game], club), undefined)
+  const recording = { ...game, game: game.id, plays: [{ pitch: { after: { score: game.runs } } }] }
+  assert.ok(matchesResult(recording, game))
+  for (const change of [{ day: 1 }, { id: 7 }, { home: 4 }, { away: 4 }, { runs: [2, 1] }])
+    assert.ok(!matchesResult(recording, { ...game, ...change }))
+  assert.ok(!matchesResult({ ...recording, plays: [] }, game))
+})
+
+test('scoreboard labels league scores in away-home order and keeps the exhibition labels', () => {
+  const before = { top: false, inning: 9, outs: 1, balls: 2, strikes: 2, bases: [], score: [1, 1] }
+  const play = { pitch: { before, after: { ...before, score: [1, 2] } } }
+  const board = { children: [{}, {}, {}, {}] }
+  const display = scoreboard([play], board, ['VIS', 'LOC'])
+  display(0, false)
+  assert.match(board.children[0].textContent, /▼ 9 +VIS 1 +LOC 1/)
+  display(0, true)
+  assert.match(board.children[0].textContent, /Final +VIS 1 +LOC 2/)
+  scoreboard([play], board)(0, true)
+  assert.match(board.children[0].textContent, /Away 1 +Home 2/)
+})
+
+test('league players keep their numbers and appearance across fielding and batting slots', () => {
+  const identity = { playerId: 125, number: 93 }
+  const batter = profile({ ...identity, id: 3, fielding: false })
+  const defender = profile({ ...identity, id: 0x88, fielding: true })
+  assert.equal(batter.number, identity.number)
+  assert.deepEqual(batter, defender)
+  const replacement = profile({ ...identity, id: 3, playerId: 95, number: 15 })
+  assert.equal(replacement.number, 15)
+  const visitor = { primary: 0x123456, accent: 0xff7700 }
+  const host = { primary: 0x512345, accent: 0xdd9922, home: 0xececee }
+  const [away, home] = uniformsFor([visitor, host])
+  assert.equal(away.primary, visitor.primary)
+  assert.equal(home.primary, host.home)
+  assert.equal(home.numeral, host.primary)
+})

@@ -17,6 +17,7 @@ even if an earlier one fails.
 ```bash
 (cd sim && cargo test --workspace --locked --no-fail-fast)
 (cd sim && cargo test --locked --no-fail-fast -p bb_game --example three_replay --example throw_choice_probe)
+(cd sim && cargo test --locked --no-fail-fast -p bb_league --example three_league)
 python3 bin/check-rust-quality.py origin/main
 ```
 
@@ -24,9 +25,10 @@ python3 bin/check-rust-quality.py origin/main
    dependencies and default features. It checks physics against reference data,
    baseball rules and scoring, player information boundaries, same-seed replay
    across threads, recording parity and old saves.
-2. **Examples** run the Three.js exporter and throw-choice diagnostics. The workspace
-   command builds examples but skips the tests inside them. When adding tests to
-   another example, add its target here and in the workflow.
+2. **Examples** cover the Three.js exporter, throw choices and the league save and
+   scheduled replay. The workspace command builds examples but skips their tests.
+   Run both commands even if one fails. Add new example targets here, in the
+   workflow and in the repository checklist.
 3. **Quality** compares the working tree with the named Git revision using Python
    3.12 or newer. For each file, the count of lines rustfmt would add or remove
    and the count of warnings for each lint must stay level or fall. This lets
