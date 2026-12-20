@@ -106,8 +106,16 @@ function plan(event, pose, base) {
       0.052,
       0.233,
     )
-    let land = t - support / 2
-    let off = t + support / 2
+    // Low hips put more ground within reach of a bent leg, so a player
+    // scooping on the move takes long, planted strides: each shoe stays
+    // down while the hips travel over it and the other one swings past.
+    // Only while the hips are still down: a player rising out of the
+    // scoop has less reach, and that foot has to come through sooner.
+    const stride = ease(speedAt, 1.6, 3.6)
+    const early = (0.2 * stride * Math.min(low, before.low)) / Math.max(1, speedAt)
+    const late = (0.4 * stride * Math.min(low, after.low) ** 2) / Math.max(1, speedAt)
+    let land = t - support / 2 - early
+    let off = t + support / 2 + late
     // Spread the feet for a slow pivot. Keep a sprinting foot under
     // its own hip even if the shoulders are already turning to field.
     const width =
@@ -177,9 +185,23 @@ function plan(event, pose, base) {
       drive,
       outfield,
       near,
+      early,
+      late,
       brace: (throwStep && i === releaseIndex) || i === finalPlant,
     })
   }
+  // The longer stance of a low stride must still leave that foot time
+  // to swing to its next print. Give back the extra time where it does not.
+  for (const list of steps)
+    for (let k = 0; k + 1 < list.length; k++) {
+      const a = list[k],
+        b = list[k + 1]
+      const short = 0.16 - (b.land - a.off)
+      if (short <= 0) continue
+      const back = Math.min(a.late, short * (a.late / (a.late + b.early || 1)))
+      a.off -= back
+      b.land += Math.min(b.early, short - back)
+    }
   // Change each leg's stride only while it is recovering, with the
   // opposite foot in support. A flat print never slides into another.
   const switchAt = [-1, 1].map((side) =>
@@ -265,14 +287,21 @@ export function pickupSteps(event, t, sample, split, base) {
       const edge = ankle.clone().sub(pelvis).dot(out)
       const space = Math.max(0, 0.16 - edge) * lift
       ankle.addScaledVector(out, space)
-      ankle.z += (0.111 + 0.245 * run) * (1 - 0.795 * low) * recovery * shift
+      // A swinging shoe clears the dirt even from a crouch. Skimming
+      // it along the ground at a run reads as sliding.
+      ankle.z += (0.111 + 0.245 * run) * (1 - 0.795 * low * (1 - 0.45 * run)) * recovery * shift
       // Clear a nearby base before the studs reach the raised edge.
       ankle.z += (0.144 - 0.069 * run) * Math.max(a.near, b.near) * lift * shift
       if (a.drive) ankle.z += (a.outfield ? 0.252 : 0.175) * lift ** 2 * (1 - 0.53 * run)
       const toe = stepTurn(a.toe, b.toe, u, travel)
       const heel =
         (a.drive ? 0.722 + 0.25 * run : 0.365 + 0.73 * run) * recovery * shift * (1 - 0.67 * low)
-      return { ankle, toe, heel }
+      // Come down onto the next print, and lift away from the last one,
+      // along a slope. A shoe that is still travelling fast is clear of
+      // the dirt even when a deep crouch has pitched its toe down.
+      const here = (print) => Math.hypot(ankle.x - print.ankle.x, ankle.y - print.ankle.y)
+      const clear = Math.min(0.3 * Math.min(here(a), here(b)), 0.05 + 0.07 * run) * shift
+      return { ankle, toe, heel, clear }
     },
   }
 }
