@@ -92,6 +92,19 @@ The slider and moment buttons pause within the current play. Pick any
 play from the menu to start paused there. Run `npm run dev` to return
 to the six-play reel.
 
+**Coach** pauses on the third-base coach’s signal. In Broadcast the shot includes
+the approaching runner. Two hands up means stop. A circling arm sends him home.
+The caption gives the runner’s choice on that look. He may disagree or get
+another look later. **Receive** or **Touch** marks the play at second, while
+**Slide** shows the heel arriving after the force. Step between them to see
+the fielder clear the line. A throw to first depends on the time left.
+
+Run `npm run export -- 7855 --whole-game` and then `npx vite` for the
+current simulation of the [two examples](../docs/calibration/2026-12-19-slide-and-coach.md).
+The replay JSON carries separate `go` and `runnerGo` choices in `homeDecisions`.
+An optional `pivotSlide` identifies the runner, fielder, touch and finish.
+Earlier exports without those fields play without added signs or slide poses.
+
 Pickoff attempts have their own menu entries and leave pitch numbers alone.
 Try `npm run export -- 75 --inning 1 top` to watch the runner dive back to first
 before pitch 11. His hand lands on the bag 68 ms before the tag and stays

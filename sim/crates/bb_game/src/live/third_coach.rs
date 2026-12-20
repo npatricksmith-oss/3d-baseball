@@ -42,9 +42,9 @@ impl Sim<'_> {
             (self.t / DT).round() as u32,
         );
         let errors = core::array::from_fn(|_| g.truncated_normal(4.0));
-        // Approximate the coach's box by the bag [E]. Use visible speed and
-        // progress with typical legs, never the runner's plan or attributes.
-        let from = base_pos(3);
+        // Same box as the viewer, 15 ft foul and 2 m toward home. Use visible
+        // speed and progress with typical legs, never his plan or attributes.
+        let from = base_pos(3) + Vec3::new(2.0 - 4.572, -2.0 - 4.572, 0.0) / m::sqrt(2.0);
         let home = self.t + runner_eta_to(r.s, 4, r.direction * r.v);
         let ball = match &self.ball {
             Ball::Thrown { .. } => {

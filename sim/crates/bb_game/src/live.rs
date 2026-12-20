@@ -21,6 +21,8 @@ use crate::play::{FielderAttrs, RunnerIn, base_pos, home_positions_for, run_dist
 pub mod choice_trace;
 pub mod runner_trace;
 mod holder;
+mod pivot_slide;
+pub use pivot_slide::PivotSlide;
 mod third_coach;
 pub use third_coach::{CoachAdvice, HomeDecision};
 
@@ -2908,6 +2910,7 @@ pub struct LiveOutput {
     /// Time, first baseman and position of his public “I got it” signal.
     pub first_base_call: Option<(f64, AgentId, Vec3)>,
     pub home_decisions: Vec<HomeDecision>,
+    pub pivot_slide: Option<PivotSlide>,
     pub scorer_carries: Vec<ScorerCarryFact>,
     /// First glove contact with the batted ball, including a deflection.
     pub first_handling: Option<(f64, AgentId)>,
@@ -5117,6 +5120,9 @@ impl<'a> Sim<'a> {
                     };
                     let at = self.runner_pos(r);
                     self.out.calls.push(crate::umpire::OutCall { t_out: t_fact, runner: *runner, base: *base, margin_s, at });
+                    if *base == 2 && *kind == OutKind::Force {
+                        self.note_pivot_slide(k, t_fact, at);
+                    }
                     self.end_dive_in_air(k, t_fact);
                     self.r[k].out = true;
                 }
@@ -11283,6 +11289,11 @@ impl<'a> Sim<'a> {
                 m::hypot(p.x, p.y) > INFIELD_BREAK_R
             };
             let thrown_to = match self.ball {
+                // The approach to third and the opportunity to read a sign
+                // must agree on where he sees a deep throw headed.
+                Ball::Thrown { .. } if ball_deep && r.goal == 3 => {
+                    Some(self.thrown_read(k, 2 * (r.decisions + 1) + 1).dest)
+                }
                 Ball::Thrown { to_base, .. } => Some(to_base),
                 _ => None,
             };
@@ -11947,14 +11958,26 @@ impl<'a> Sim<'a> {
             // so a runner who breaks gives him a play. He takes it toward the mound, where the
             // pitcher goes back to (not after a pitcher still out backing up a base).
             self.abandon_carry(by);
-            self.f[by].carry_touch = None;
+            // A marginal throw can disappear for one tick and come back.
+            // The carrier still owes his plant and turn through the slide.
+            if self.current_slide(by).is_none() {
+                self.f[by].carry_touch = None;
+            }
             if fd.pivot_wait_bag {
                 end_pivot_wait(&mut self.f[by]);
             }
             let to = crate::play::home_positions()[0];
             if self.t >= if fd.dove { fd.ready_at } else { fd.up_at } {
-                self.f[by].target = to;
-                self.f[by].jog_in = true;
+                // Even with no throw left, step out of the lane before
+                // jogging the ball in. He still checks for a play every tick.
+                if let Some(slide) = self.current_slide(by)
+                    && self.t < slide.end + 0.2
+                {
+                    self.f[by].target = slide.clear_to;
+                } else {
+                    self.f[by].target = to;
+                    self.f[by].jog_in = true;
+                }
             }
             return;
         } else if m::hypot(fd.pos.x, fd.pos.y) >= INFIELD_R {
@@ -11974,6 +11997,11 @@ impl<'a> Sim<'a> {
         // He plants for the throw: a carry he gave up does not keep him running at its bag
         // while his set-up clock runs (§5.6 A4).
         self.abandon_carry(by);
+        if b == 1
+            && let Some(slide) = self.current_slide(by)
+        {
+            self.f[by].target = slide.clear_to;
+        }
         if self.t < fd.up_at {
             return;
         }
@@ -12471,7 +12499,23 @@ impl<'a> Sim<'a> {
     fn carry_touch_ready(&self, by: usize, tgt: Vec3) -> f64 {
         let fd = &self.f[by];
         match fd.carry_touch {
-            Some((t_touch, vel, face)) => t_touch + carry_touch_extra_s(vel, face, self.feed_aim(by, tgt, None) - fd.pos, fd.a.throws),
+            Some((t_touch, vel, face)) => {
+                t_touch
+                    + carry_touch_extra_s(
+                        vel,
+                        face,
+                        self.feed_aim(by, tgt, None) - fd.pos,
+                        fd.a.throws,
+                    )
+                    + self.slide_delay(by, tgt)
+            }
+            // He can also cross the bag while changing his mind about
+            // carrying. Even then he cannot skip the step and stride.
+            None if (tgt - base_pos(1)).norm() < 5.0 => self
+                .current_slide(by)
+                .map_or(f64::NEG_INFINITY, |slide| {
+                    slide.at + CARRY_THROW_S + throwing::PIVOT_SLIDE_DELAY_S
+                }),
             None => f64::NEG_INFINITY,
         }
     }
@@ -12487,7 +12531,7 @@ impl<'a> Sim<'a> {
         let drift = if fd.took_diving { f64::INFINITY } else { throwing::off_line_mps(fd.catch_vel, to) };
         let exchange = throwing::exchange_footwork_s(fd.catch_vel, to, fd.took_diving);
         if pivot_throw(fd, tgt) {
-            SetUp::pivot(fd.set_base, turn, exchange)
+            SetUp::pivot(fd.set_base + self.slide_delay(by, tgt), turn, exchange)
         } else if let Some((flip, _)) = self.flip_feed(by, tgt) {
             flip
         } else if fd.relayed {
@@ -12614,9 +12658,7 @@ impl<'a> Sim<'a> {
         }
         .unwrap_or(THROW_MAX_ELEV);
         // Execution noise: speed 3%, then direction (the draw order of the vacuum model).
-        // A pivot man's throw: the slide's seam (nothing until A6 builds slides).
-        let slide = if pivot_throw(&fd, tgt) { throwing::PIVOT_SLIDE_SIGMA_MULT } else { 1.0 };
-        let ex = execute_throw(v_aim, &ThrowNoise::new(fd.a.arm_sigma * su.sigma_mult(hurry) * slide * throwing::effort_sigma_mult(effort)), &mut r);
+        let ex = execute_throw(v_aim, &ThrowNoise::new(fd.a.arm_sigma * su.sigma_mult(hurry) * throwing::effort_sigma_mult(effort)), &mut r);
         let h = Vec3::new(tgt.x - r0.x, tgt.y - r0.y, 0.0).normalized().rotate(Vec3::Z, ex.yaw_err);
         self.launch_throw(throw_state(r0, h, ex.speed, elev), tgt, b, receiver, relay);
         self.out.released.push((self.t, fd.id));
@@ -12703,7 +12745,16 @@ impl<'a> Sim<'a> {
         // running to first) comes as soon as the holder can let it go: he hurries a feed with
         // a force behind it (`holder_act`).
         let release = if self.dp_feed_seen(by, b) { su.earliest_s } else { su.set_s };
-        self.t.max(up + release) + throw_time(THROW_EFFORT * h.a.arm, to.norm())
+        let ready = match self.current_slide(by).filter(|_| b == 1) {
+            Some(slide) if h.catch_received_throw => {
+                up.max(slide.at) + release + throwing::PIVOT_SLIDE_DELAY_S
+            }
+            Some(slide) => {
+                (up + release).max(slide.at + CARRY_THROW_S + throwing::PIVOT_SLIDE_DELAY_S)
+            }
+            None => up + release,
+        };
+        self.t.max(ready) + throw_time(THROW_EFFORT * h.a.arm, to.norm())
     }
 
     /// Whether a throw by holder `by` to base `b` is, as anyone can see, a feed with a force at
@@ -13077,7 +13128,7 @@ fn new_sim<'a>(inp: &'a LiveInput<'a>, st: &'a mut RulesState) -> Sim<'a> {
         call_eta_cache: Default::default(),
         last_known: vec![(false, 0, false); 9],
         last_jobs: vec![(Role::Idle, None); 9],
-        out: LiveOutput { fielder_slips: 0, runner_slips: 0, first_base_call: None, home_decisions: Vec::new(), scorer_carries: Vec::new(), first_handling: None, scorer_throws: Vec::new(), batter_first_eta: None, ref_set_s: None, facts: Vec::new(), events: Vec::new(), path, ball_track: Vec::new(), beyond: None, actors, secured: Vec::new(), released: Vec::new(), hurry: Vec::new(), effort: Vec::new(), dives: Vec::new(), runner_dives: Vec::new(), calls: Vec::new() },
+        out: LiveOutput { fielder_slips: 0, runner_slips: 0, first_base_call: None, home_decisions: Vec::new(), pivot_slide: None, scorer_carries: Vec::new(), first_handling: None, scorer_throws: Vec::new(), batter_first_eta: None, ref_set_s: None, facts: Vec::new(), events: Vec::new(), path, ball_track: Vec::new(), beyond: None, actors, secured: Vec::new(), released: Vec::new(), hurry: Vec::new(), effort: Vec::new(), dives: Vec::new(), runner_dives: Vec::new(), calls: Vec::new() },
         bounce_k: 1000,
         done: false,
         last_fact_t: t_c,
@@ -13152,6 +13203,7 @@ impl<'a> Sim<'a> {
                     fielder_slips: o.fielder_slips, runner_slips: o.runner_slips,
                     first_base_call: o.first_base_call,
                     home_decisions: Vec::new(),
+                    pivot_slide: o.pivot_slide,
                     scorer_carries: o.scorer_carries.clone(),
                     first_handling: o.first_handling,
                     batter_first_eta: o.batter_first_eta,
@@ -22256,6 +22308,45 @@ mod tests {
     }
 
     #[test]
+    fn third_coach_approach_cannot_use_the_throwers_target() {
+        let fx = fixture(&[(7, 2)]);
+        let inp = input(
+            &fx,
+            vec![RunnerIn {
+                id: 7,
+                base: 2,
+                speed: 8.2,
+                tau_s: RUNNER_TAU,
+            }],
+        );
+        let approach = |private_base| {
+            let mut st = fx.st.clone();
+            let mut sim = new_sim(&inp, &mut st);
+            throw_to_base(&mut sim, Vec3::new(0.0, 80.0, 0.0), 2, 40.0);
+            if let Ball::Thrown { to_base, .. } = &mut sim.ball {
+                *to_base = private_base;
+            }
+            let r = &mut sim.r[0];
+            r.goal = 3;
+            r.s = 3.0 * BASE_L - 5.0;
+            r.v = 8.0;
+            r.direction = 1.0;
+            r.hold_s = None;
+            let mut path = Vec::new();
+            for _ in 0..32 {
+                sim.move_runners();
+                let r = &sim.r[0];
+                path.push((r.s, r.v, r.goal, r.early_look));
+                sim.t += DT;
+            }
+            path
+        };
+        let observed = approach(2);
+        assert!(observed.iter().any(|p| p.3 == Some(3)));
+        assert_eq!(observed, approach(3));
+    }
+
+    #[test]
     fn third_coach_disagreement_reaches_the_actual_runner_goal() {
         // Vary only visible fielding depth and the runner's legs. The same sign
         // can change a close call or be waved off on a clear one.
@@ -25781,7 +25872,11 @@ mod tests {
     /// with a runner forced from first and the batter `batter_eta_s` from first. Steps the
     /// world until the shortstop has let go of the ball for first; returns the sim, when he
     /// caught it, when he reached the bag with it, and when he let go.
-    fn feed_to_shortstop(at: Vec3, batter_eta_s: f64) -> (Sim<'static>, f64, f64, f64) {
+    fn feed_to_shortstop(
+        at: Vec3,
+        batter_eta_s: f64,
+        short_m: f64,
+    ) -> (Sim<'static>, f64, f64, f64) {
         const SS: usize = 5;
         let fx: &'static Fixture = Box::leak(Box::new(fixture(&[(5, 1)])));
         let inp: &'static LiveInput<'static> = Box::leak(Box::new(input(fx, vec![RunnerIn { id: fx.st.batter, base: 0, speed: 8.2, tau_s: bb_agents::running::LEAGUE_TAU_S }, RunnerIn { id: 5, base: 1, speed: 8.2, tau_s: bb_agents::running::LEAGUE_TAU_S }])));
@@ -25796,7 +25891,7 @@ mod tests {
         (sim.f[2].pos, sim.f[2].target) = (base_pos(1), base_pos(1));
         let (b, r1) = (sim.r.iter().position(|r| r.start == 0).unwrap(), sim.r.iter().position(|r| r.start == 1).unwrap());
         (sim.r[b].s, sim.r[b].v, sim.r[b].goal, sim.r[b].direction) = (BASE_L - 8.2 * batter_eta_s, 8.2, 1, 1.0);
-        (sim.r[r1].s, sim.r[r1].v, sim.r[r1].goal, sim.r[r1].direction) = (1.5 * BASE_L, 8.2, 2, 1.0);
+        (sim.r[r1].s, sim.r[r1].v, sim.r[r1].goal, sim.r[r1].direction) = (2.0 * BASE_L - short_m, 8.2, 2, 1.0);
         // The second baseman fielded a ground ball at (12, 40) and throws to second.
         let fielder_2b = sim.f[3].id;
         sim.emit(Input::BallTouched { t: 1.2, what: Touch::Ground { x: 10.0, y: 36.0 } });
@@ -25831,6 +25926,34 @@ mod tests {
         panic!("no pivot throw: {:?}", sim.ball);
     }
 
+    #[test]
+    fn clearing_a_slide_costs_time_only_after_the_force() {
+        let bag = base_pos(2);
+        // Keep the batter visibly on the line to first throughout the feed.
+        for offset in [Vec3::ZERO, Vec3::new(-0.75, 0.0, 0.0)] {
+            let (plain, catch, touch, release) = feed_to_shortstop(bag + offset, 3.0, 12.0);
+            let (close, caught, forced, thrown) = feed_to_shortstop(bag + offset, 3.0, 2.8);
+            assert!(plain.out.pivot_slide.is_none());
+            let slide = close.out.pivot_slide.expect("runner still sliding");
+            assert_eq!((catch, touch), (caught, forced));
+            assert_eq!(slide.at, forced);
+            let delay = thrown - release;
+            assert!(
+                (delay - throwing::PIVOT_SLIDE_DELAY_S).abs() <= 2.0 * DT,
+                "offset {offset:?}, release {release}, with slide {thrown}"
+            );
+            let pivot = close.f.iter().find(|f| f.id == slide.fielder).unwrap();
+            assert!((pivot.pos - bag).norm() > BAG_TOUCH_M);
+            assert_eq!(close.out.hurry, plain.out.hurry);
+            // The cost belongs to this touch and this possession alone.
+            let by = close.f.iter().position(|f| f.id == slide.fielder).unwrap();
+            assert_eq!(close.slide_delay(by, base_pos(3)), 0.0);
+            let mut later = close;
+            later.secured_at = thrown + DT;
+            assert_eq!(later.slide_delay(by, base_pos(1)), 0.0);
+        }
+    }
+
     /// agent-models §5.5: a grade-50 pivot man on the bag lets go 0.80 s after the feed plus
     /// §5.5's turn. Standing, he faces the feed, which comes from the second baseman's side
     /// (12, 40): his glove side (a right-hander's left) is then about north and first base is
@@ -25840,7 +25963,7 @@ mod tests {
     /// takes his full pivot: no early release.
     #[test]
     fn a_pivot_man_on_the_bag_lets_go_after_his_pivot_time() {
-        let (sim, caught, _, released) = feed_to_shortstop(base_pos(2), 2.4);
+        let (sim, caught, _, released) = feed_to_shortstop(base_pos(2), 2.4, BASE_L / 2.0);
         let feed = Vec3::new(12.0 - base_pos(2).x, 40.0 - base_pos(2).y, 0.0).normalized();
         let glove = Vec3::new(-feed.y, feed.x, 0.0);
         let to_first = (base_pos(1) - base_pos(2)).normalized();
@@ -25855,7 +25978,7 @@ mod tests {
     /// less the most a turn can save, 0.12 s), and more than 0.80 s after the catch.
     #[test]
     fn a_pivot_off_the_bag_starts_when_he_gets_it() {
-        let (_, caught, on_bag, released) = feed_to_shortstop(base_pos(2) + Vec3::new(-2.0, 0.0, 0.0), 6.0);
+        let (_, caught, on_bag, released) = feed_to_shortstop(base_pos(2) + Vec3::new(-2.0, 0.0, 0.0), 6.0, BASE_L / 2.0);
         assert!(on_bag > caught, "he caught it off the bag ({caught:.3}) and got there at {on_bag:.3}");
         assert!(released - on_bag >= 0.80 - 0.12 - 1e-9 && released - caught > 0.80 + DT, "caught {caught:.3}, on the bag {on_bag:.3}, released {released:.3}");
     }
@@ -26706,6 +26829,59 @@ mod tests {
         let from_rf = Vec3::new(25.0, 88.0, 0.0);
         held_at(&mut sim_1, 8, from_rf);
         assert_eq!(sim_1.relay_job(from_rf).map(|j| j.0), Some(3), "RHB (+25, 88) -> 3B: 2B is closer to relay spot than SS");
+    }
+
+    #[test]
+    fn carrier_clears_a_slide_without_repeating_the_transfer() {
+        let fx = fixture(&[(5, 1)]);
+        let mut st = fx.st.clone();
+        let inp = input(
+            &fx,
+            vec![RunnerIn {
+                id: 5,
+                base: 1,
+                speed: 8.2,
+                tau_s: RUNNER_TAU,
+            }],
+        );
+        let mut sim = new_sim(&inp, &mut st);
+        let by = 3;
+        let bag = base_pos(2);
+        sim.t = inp.t_contact + 2.0;
+        held_at(&mut sim, by, bag);
+        sim.secured_at = sim.t - 1.0;
+        sim.f[by].carry_touch = Some((sim.t, Vec3::ZERO, None));
+        sim.r[0].v = 8.2;
+        sim.r[0].direction = 1.0;
+        let from = bag + (base_pos(1) - bag).normalized() * 2.0;
+        let fielder = sim.f[by].id;
+        sim.out.facts.push(Input::TagContact {
+            t: sim.t,
+            fielder,
+            runner: sim.r[0].id,
+            holding_ball: true,
+        });
+        sim.note_pivot_slide(0, sim.t, from);
+        assert!(sim.out.pivot_slide.is_none());
+        sim.out.facts.push(Input::BaseTouched {
+            t: sim.t,
+            agent: fielder,
+            base: 2,
+            holding_ball: true,
+        });
+        sim.note_pivot_slide(0, sim.t, from);
+        let expected = sim.t + CARRY_THROW_S + throwing::PIVOT_SLIDE_DELAY_S;
+        assert_eq!(sim.carry_touch_ready(by, base_pos(1)), expected);
+        assert_eq!(sim.carry_touch_ready(by, base_pos(3)), sim.t + CARRY_THROW_S);
+        sim.r[0].out = true;
+        sim.holder_act();
+        assert_eq!(sim.f[by].target, sim.out.pivot_slide.unwrap().clear_to);
+        assert!(!sim.f[by].jog_in);
+        sim.t += DT;
+        assert!(sim.f[by].carry_touch.is_some());
+        assert_eq!(sim.carry_touch_ready(by, base_pos(1)), expected);
+        sim.f[by].carry_touch = None;
+        assert_eq!(sim.carry_touch_ready(by, base_pos(1)), expected);
     }
 
     #[test]

@@ -18,26 +18,16 @@ mod running;
 use running::{actor_tracks, view_state};
 pub use running::encode_pickoff;
 
-/// Mirror the client's slide entry speed and lead time (NoteSlides, SlideStartS).
-/// A distant force or a runner checking up should not pull him onto the bag.
-fn finish_slide_at_second(track: &mut Vec<(f64, Vec3)>, call: &crate::umpire::OutCall) {
-    let [.., (prior_t, prior), (last_t, last)] = track.as_slice() else { return };
-    let bag = crate::play::base_pos(2);
-    let speed = ((bag - *prior).norm() - (bag - *last).norm()) / (last_t - prior_t);
-    let remaining = bag - call.at;
-    let distance = remaining.norm();
-    if speed < 5.0 || distance > speed * 0.42 || distance < 0.04 || *last_t > call.t_out {
-        return;
-    }
-    if (*last_t as f32) < call.t_out as f32 {
-        track.push((call.t_out, call.at));
-    }
-    // Shed half the approach speed in the dirt [E], then brace against the bag.
-    // Sample the constant deceleration so linear playback keeps the entry speed.
-    let duration = distance / (0.75 * speed);
+/// Finish the recorded slide with the same deceleration as the live pivot.
+fn finish_slide_at_second(track: &mut Vec<(f64, Vec3)>, slide: crate::live::PivotSlide) {
+    // A force can fall between recording samples.
+    track.retain(|(t, _)| (*t as f32) < slide.at as f32);
+    track.push((slide.at, slide.from));
+    let remaining = crate::play::base_pos(2) - slide.from;
     for i in 1..=6 {
         let u = f64::from(i) / 6.0;
-        track.push((call.t_out + duration * u, call.at + remaining * (u * (4.0 - u) / 3.0)));
+        let t = slide.at + (slide.end - slide.at) * u;
+        track.push((t, slide.from + remaining * (u * (4.0 - u) / 3.0)));
     }
 }
 
@@ -232,12 +222,11 @@ pub fn encode(step: &PitchStep, st: &RulesState, rosters: &crate::roster::Roster
     // A runner already committed to sliding into second carries through the force.
     // Extend only the copied presentation track. The live runner stays retired and
     // the umpire's position and time still describe the actual out.
-    for event in &step.rules_events {
-        let bb_rules::Event::RunnerOut { runner, base: 2, kind: bb_rules::OutKind::Force } = event else { continue };
-        let Some(call) = step.calls.iter().find(|c| c.runner == *runner && c.base == 2) else { continue };
-        let Some((_, track)) = tracks.iter_mut().find(|(id, _)| id == runner) else { continue };
-        finish_slide_at_second(track, call);
-        t_end = t_end.max(track.last().unwrap().0);
+    if let Some(slide) = step.viz.pivot_slide
+        && let Some((_, track)) = tracks.iter_mut().find(|(id, _)| *id == slide.runner)
+    {
+        finish_slide_at_second(track, slide);
+        t_end = t_end.max(slide.end);
     }
     // The play is not over for a viewer until the umpire has signalled its last out.
     t_end = step.calls.iter().map(|c| c.t_call()).fold(t_end, f64::max);
@@ -507,34 +496,51 @@ mod tests {
     }
 
     #[test]
-    fn close_force_at_second_finishes_the_slide_only_in_playback() {
+    fn close_forces_finish_the_slide_without_another_touch() {
         use bb_rules::{Event, Input, OutKind};
-        let mut game = Game::new(7855, true);
-        let step = std::iter::from_fn(|| game.step_pitch()).find(|s| s.play == 113).unwrap();
-        let [call] = step.calls.as_slice() else { panic!("expected one out") };
-        assert!(step.rules_events.iter().any(|e| matches!(e,
-            Event::RunnerOut { runner: 260, base: 2, kind: OutKind::Force })));
-        assert_eq!(call.runner, 260);
-        assert!((call.t_out - 3.5486).abs() < 0.001);
-        assert!(step.facts.iter().any(|f| matches!(f,
-            Input::BaseTouched { t, agent: 261, base: 1, holding_ball: false } if (*t - 4.8153).abs() < 0.001)));
-        assert!(!step.facts.iter().any(|f| matches!(f, Input::BaseTouched { agent: 260, base: 2, .. })));
-        assert!(matches!(step.viz.released.as_slice(), [(_, 133)]));
-        let bag = crate::play::base_pos(2);
-        let bytes = encode(&step, &game.st, &game.rosters);
-        let live = &step.viz.actors.iter().find(|a| a.0 == call.runner).unwrap().1;
-        assert!((live.last().unwrap().1 - bag).norm() > 3.0);
-        let timeline = flatbuffers::root::<tl::PlayTimeline>(&bytes).unwrap();
-        let actor = timeline.actors().unwrap().iter().find(|a| a.agent() == call.runner).unwrap();
-        let track: Vec<_> = actor.root().unwrap().iter().map(|k| {
-            (k.t() as f64, Vec3::new(k.p().x() as f64, k.p().y() as f64, k.p().z() as f64))
-        }).collect();
-        assert!(track.windows(2).all(|w| w[0].0 < w[1].0));
-        assert!((at(&track, call.t_out) - call.at).norm() < 0.001);
-        // NoteSlides checks arrival every 20 ms and measures the preceding 200 ms.
-        let arrival = (178..210).map(|k| k as f64 * 0.02).find(|&t| (at(&track, t) - bag).norm() <= 0.04).unwrap();
-        assert!((at(&track, arrival - 0.1) - at(&track, arrival - 0.3)).norm() / 0.2 >= 5.0);
-        assert!((at(&track, arrival + 0.2) - bag).norm() < 0.001);
+        let mut count = 0;
+        // Faster legs bring more runners into the slide window during a feed.
+        for seed in 0..5 {
+            let mut game = Game::new(seed, true).with_runner_speed(|_| 9.6);
+            let mut plain = Game::new(seed, false).with_runner_speed(|_| 9.6);
+            while let Some(step) = game.step_pitch() {
+                let other = plain.step_pitch().unwrap();
+                assert_eq!(step.facts, other.facts);
+                let Some(slide) = step.viz.pivot_slide else {
+                    continue;
+                };
+                count += 1;
+                let runner = slide.runner;
+                if let Some(&(release, _)) = step.viz.released.iter().find(|&&(t, id)| {
+                    id == slide.fielder && t >= slide.at
+                }) && let Some(&(_, receiver)) = step.viz.secured.iter().find(|&&(t, _)| t > release)
+                    && receiver & 127 == 3
+                {
+                    assert!(release >= slide.at + bb_agents::throwing::PIVOT_SLIDE_DELAY_S);
+                }
+                let call = step.calls.iter().find(|c| c.runner == runner).unwrap();
+                assert_eq!((call.base, call.t_out, call.at), (2, slide.at, slide.from));
+                assert!(step.rules_events.iter().any(|e| matches!(e,
+                    Event::RunnerOut { runner: id, base: 2, kind: OutKind::Force } if *id == runner)));
+                assert!(step.facts.iter().any(|f| matches!(f,
+                    Input::BaseTouched { t, agent, base: 2, holding_ball: true }
+                    if *agent == slide.fielder && *t == slide.at)));
+                assert!(!step.facts.iter().any(|f| matches!(f,
+                    Input::BaseTouched { agent, base: 2, .. } if *agent == runner)));
+                let bytes = encode(&step, &game.st, &game.rosters);
+                let timeline = flatbuffers::root::<tl::PlayTimeline>(&bytes).unwrap();
+                let actor = timeline.actors().unwrap().iter().find(|a| a.agent() == runner).unwrap();
+                let track: Vec<_> = actor.root().unwrap().iter().map(|k| {
+                    (k.t() as f64, Vec3::new(k.p().x() as f64, k.p().y() as f64, k.p().z() as f64))
+                }).collect();
+                assert!(track.windows(2).all(|w| w[0].0 < w[1].0));
+                assert!((at(&track, slide.at) - slide.from).norm() < 0.001);
+                assert!((at(&track, slide.end) - crate::play::base_pos(2)).norm() < 0.001);
+                assert!(timeline.duration_s() >= slide.end as f32);
+            }
+            assert!(plain.step_pitch().is_none());
+        }
+        assert!(count > 0, "no close forces in the sample");
     }
 
     #[test]
