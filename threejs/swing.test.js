@@ -8,6 +8,8 @@ import { forward } from './motion.js'
 import { soleHeight, studShift } from './legs.js'
 
 const { park, plays } = JSON.parse(readFileSync('public/replay.json'))
+// How many hitters ran a ball out and had their first steps checked.
+let ranOut = 0
 for (const play of plays) {
   const timing = swingTiming(play)
   const actor = play.actors.find((a) => a.id === play.batter)
@@ -97,6 +99,7 @@ for (const play of plays) {
     while (!down(second, 1) && second < off + 0.5) second += tick
     assert.ok(first < finish + 0.3 && off < first + 0.3 && second < off + 0.3)
     if (pose(second).pelvis.distanceTo(pose(finish).pelvis) < 0.5) return
+    ranOut++
     // The back foot comes through and lands toward first while the front
     // foot is still down behind it. The front foot has turned on the ball
     // of the foot and its heel has come up: it is pushing him out of the
@@ -148,3 +151,7 @@ for (const play of plays) {
     }
   })
 }
+
+test('at least one hitter runs a ball out, so the first steps are checked', () => {
+  assert.ok(ranOut > 0, 'no play in the replay has a hitter leaving the box')
+})
