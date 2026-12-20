@@ -28,6 +28,7 @@
         <span id="seed"></span>
       </div>
       <button id="league" hidden aria-haspopup="dialog">League</button>
+      <button id="reports" hidden aria-haspopup="dialog">Reports</button>
       <select id="plays" aria-label="Choose a play"></select>
       <select id="view" aria-label="Camera">
         <option value="broadcast">Broadcast</option>
@@ -57,6 +58,20 @@
       <div id="hub-status" role="status"></div>
       <div id="hub-content"></div>
     </dialog>
+    <dialog id="reports-dialog" aria-labelledby="reports-title">
+      <div class="reports-bar">
+        <h2 id="reports-title">Play reports</h2>
+        <button type="button" id="reports-close">Close</button>
+      </div>
+      <div id="reports-status" role="status"></div>
+      <div id="reports-body"></div>
+    </dialog>
+    <aside id="flag-toast" role="status" hidden></aside>
+    <aside id="shot-bar" hidden>
+      <span>Choose the moment and camera, then take the picture.</span>
+      <button type="button" id="shot-take">Take picture</button>
+      <button type="button" id="shot-cancel">Cancel</button>
+    </aside>
     <canvas aria-label="Baseball play in 3D"></canvas>
     <aside id="league-upgrade" hidden>
       <strong>Reopen the launcher to use League</strong>
@@ -91,8 +106,24 @@
           <option value="1" selected>1×</option>
           <option value="2">2×</option>
         </select>
+        <button id="flag" hidden title="Flag this moment for the agents (F)">⚑ Flag play</button>
       </div>
     </main>
+    <dialog id="flag-dialog" aria-labelledby="flag-title">
+      <form method="dialog">
+        <h2 id="flag-title">Flag this play</h2>
+        <p id="flag-where"></p>
+        <label for="flag-note">What should the agents look at?</label>
+        <textarea id="flag-note" rows="5" maxlength="4000" required
+          placeholder="The shortstop should have thrown to second…"></textarea>
+        <label class="flag-check"><input type="checkbox" id="flag-picture" checked /> Attach a picture of this moment</label>
+        <p id="flag-status" role="status"></p>
+        <div class="flag-buttons">
+          <button type="button" id="flag-cancel">Cancel</button>
+          <button type="submit" id="flag-send">Save and send to GitHub</button>
+        </div>
+      </form>
+    </dialog>
     <p role="alert">Loading replay…</p>
     <script type="module" src="./main.js"></script>
   </body>
