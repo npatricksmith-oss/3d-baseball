@@ -40,3 +40,5 @@ Checked 2026-12-17: geometry audited, sources read.
 ## As built
 
 Pulled the dry hills in from +88°, pushed Palos Verdes back to 8 km and added low blocks below the glass towers. The sail and mast stand clear of the rounded crown next door. The silver stepped cylinder has a flat rim, with palms to the right of the cluster.
+
+Three.js viewer: the whole view turns 3° right so City Hall stays clear of the score box in the top-left corner.

@@ -43,3 +43,5 @@ Checked 2026-12-17: geometry audited, sources read.
 ## As built
 
 Split the cylinder from the rectangular tower at the same bearing. The gold-tipped tower rises above both groups. Stone Mountain moves in to +32°.
+
+Three.js viewer: the whole view turns 10° right so the Westin and the towers beside it stay clear of the score box in the top-left corner.

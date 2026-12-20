@@ -42,3 +42,5 @@ Checked 2026-12-17: geometry audited, sources read.
 ## As built
 
 Moved the Front Range to 10.5 km and its two taller summits to 11.6 km to keep the snow line in frame. Separated the two towers at −6° so the curved roof reads beside Republic Plaza.
+
+Three.js viewer: the whole view turns 6° right so Mount Blue Sky and the downtown towers stay clear of the score box in the top-left corner. The Front Range spans the view and may pass behind the box.

@@ -40,3 +40,5 @@ Checked 2026-12-17: geometry audited, sources read.
 ## As built
 
 The RenCen group uses four smaller cylinders flanking the hotel. Compressed the river end of the scene to keep the Ambassador Bridge and Windsor on the left. Spread the cylinders to show both pairs and gave the four satellites lighter rims.
+
+Three.js viewer: the whole view turns 9° right so the RenCen stays clear of the score box in the top-left corner, and the Windsor skyline is narrower (500 m) and lower (70 m) at -40° before the turn.

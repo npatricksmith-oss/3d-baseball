@@ -40,3 +40,5 @@ Checked 2026-12-17: geometry audited, sources read.
 ## As built
 
 Willis keeps centre with two antennas. Separated the tapering Hancock from the other towers, paired the Marina City cylinders and brought the stacks and lake into the picture. Added the narrow South Branch mentioned below the table.
+
+Three.js viewer: the two chimneys move in from -26° and -22° to -22° and -19° to stay clear of the score box in the top-left corner.

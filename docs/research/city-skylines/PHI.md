@@ -41,3 +41,5 @@ Checked 2026-12-17: geometry audited, sources read.
 ## As built
 
 Spread the overlapping Liberty Place and Comcast towers. The City Hall clock and finial stand between the tower group and the Ben Franklin Bridge, moved in to +25°. Moved City Hall closer and widened the visible river below the bridge.
+
+Three.js viewer: the whole view turns 6° right so the FMC Tower stays clear of the score box in the top-left corner.
