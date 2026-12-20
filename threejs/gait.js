@@ -693,7 +693,10 @@ export function gait(
       : 0
     // Keep the recovering foot behind the hip longer and bring it through
     // low. Fade out before landing so the planned studs still meet the ground.
-    const running = runningStride(speed, drive) * (1 - shuffle) * (1 - braking)
+    // A fixed print on a bag cannot move out with the curve. Give the
+    // passing shoe its full clearance around that planted foot.
+    const support = base ? spacedPrint(i + 1, -side) : null
+    const running = runningStride(speed, drive) * (1 - shuffle) * (1 - braking) * (1 - (support?.clearance ?? 0))
     const outside = RUNNER_BANK * bank * running
     // Keep more knee lift at full speed than on a home run trot.
     const through = running * lift ** 2
@@ -803,7 +806,6 @@ export function gait(
       const edge = to.edge * (1 - ease(Math.abs(to.toe - from.toe), 1.25, Math.PI / 2))
       const passing = ease(lift, 0, 0.56) * ease(step, 0, 0.35) * (1 - edge * ease(u, 0.55, 0.86))
       ankle.addScaledVector(wide, side * room * passing)
-      const support = spacedPrint(i + 1, -side)
       // When the shuffle turns into a run the trailing heel can cross
       // the planted toe. Bow the swing away without moving either print.
       if (from.lead || to.lead) {
