@@ -41,10 +41,12 @@ export function overruns(plays) {
 
 // Hitters who run through first on a single, stop and walk back. Several
 // games, so the checks see both boxes and more than one pace.
-let walkBackPool
-export function walkBacks() {
-  walkBackPool ??= overruns(reels(1, 2, 3, 97, 108))
-  return walkBackPool
+const walkBackPools = new Map()
+export function walkBacks(...seeds) {
+  if (!seeds.length) seeds = [1, 2, 3, 97, 108]
+  const key = seeds.join()
+  if (!walkBackPools.has(key)) walkBackPools.set(key, overruns(reels(...seeds)))
+  return walkBackPools.get(key)
 }
 
 // Where a runner who went through first stops and turns back: the farthest
