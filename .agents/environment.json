@@ -1,0 +1,3 @@
+{
+  "install": "bash bin/cloud-setup.sh --force && (grep -qE '\\.cargo\\}?/bin' \"$HOME/.bashrc\" 2>/dev/null || echo 'export PATH=\"${CARGO_HOME:-$HOME/.cargo}/bin:$PATH\"' >> \"$HOME/.bashrc\") && (grep -qE '\\.cargo\\}?/bin' \"$HOME/.profile\" 2>/dev/null || echo 'export PATH=\"${CARGO_HOME:-$HOME/.cargo}/bin:$PATH\"' >> \"$HOME/.profile\") && (cd threejs && npm ci)"
+}

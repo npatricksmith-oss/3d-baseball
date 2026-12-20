@@ -9,7 +9,10 @@ edited crate passes its own tests. Use this checklist for changes under `sim/`, 
 Use the Rust version in [cloud setup](../bin/cloud-setup.sh) with Clippy and rustfmt.
 On a fresh Linux x86-64 cloud machine, `bin/cloud-setup.sh --force` installs that
 toolchain and sets it as the rustup default. Add Cargo to your shell's PATH as
-printed by the script. On the owner's laptop, use the [job queue](job-queue.md).
+printed by the script. Antigravity Remote Agents run this setup automatically
+along with the Three.js dependencies via
+[`.agents/environment.json`](../.agents/environment.json). On the owner's laptop,
+use the [job queue](job-queue.md).
 
 From the repository root, after fetching the latest `origin/main`, run each check
 even if an earlier one fails.
