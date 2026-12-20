@@ -2,12 +2,14 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { Vector3 } from 'three'
-import { batAt } from './tracks.js'
+import { batAt, poseAt } from './tracks.js'
 import { swingTiming, swingPose } from './swing.js'
 import { forward } from './motion.js'
 import { soleHeight, studShift } from './legs.js'
 
 const { park, plays } = JSON.parse(readFileSync('public/replay.json'))
+// How many hitters ran a ball out and had their first steps checked.
+let ranOut = 0
 for (const play of plays) {
   const timing = swingTiming(play)
   const actor = play.actors.find((a) => a.id === play.batter)
@@ -97,6 +99,7 @@ for (const play of plays) {
     while (!down(second, 1) && second < off + 0.5) second += tick
     assert.ok(first < finish + 0.3 && off < first + 0.3 && second < off + 0.3)
     if (pose(second).pelvis.distanceTo(pose(finish).pelvis) < 0.5) return
+    ranOut++
     // The back foot comes through and lands toward first while the front
     // foot is still down behind it. The front foot has turned on the ball
     // of the foot and its heel has come up: it is pushing him out of the
@@ -127,5 +130,28 @@ for (const play of plays) {
     assert.ok(lean(second) > 40 && lean(second) < 60, 'lean at the second step ' + lean(second))
     for (let t = finish; t < second; t += 1 / 60)
       assert.ok(lean(t + 1 / 60) - lean(t) < 7.5, 'chest snaps forward at ' + t)
+    // He bends as his legs push him toward first, not before. While he
+    // has barely left his spot he is still nearly upright with his hips
+    // up. His first steps stay low and drive back at the ground: feet
+    // lifted high over ground he is hardly covering look like marching
+    // on the spot.
+    const spot = poseAt(actor.track, 0).position
+    const gone = (t) => poseAt(actor.track, t).position.distanceTo(spot)
+    const hips = pose(finish).pelvis.z
+    for (let t = finish; gone(t) < 2 && t < finish + 2; t += 1 / 120) {
+      const now = pose(t)
+      const at = ' after ' + gone(t).toFixed(2) + ' m'
+      if (gone(t) < 0.25) {
+        assert.ok(lean(t) < 25, 'leaning ' + lean(t) + at)
+        assert.ok(hips - now.pelvis.z < 0.03, 'hips down ' + (hips - now.pelvis.z) + at)
+      }
+      if (gone(t) < 0.5) assert.ok(lean(t) < 35, 'leaning ' + lean(t) + at)
+      if (gone(t) > 1)
+        for (const leg of now.legs) assert.ok(leg.ankle.z < 0.43, 'foot up ' + leg.ankle.z + at)
+    }
   })
 }
+
+test('at least one hitter runs a ball out, so the first steps are checked', () => {
+  assert.ok(ranOut > 0, 'no play in the replay has a hitter leaving the box')
+})
