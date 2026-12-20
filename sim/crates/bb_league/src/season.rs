@@ -617,18 +617,14 @@ impl League {
             wind_mph: w.wind_mph, toward_deg: w.toward_deg, temp_f: w.temp_f,
             elevation_ft: w.elevation_ft, humidity_pct: w.humidity_pct, rain: w.rain,
         }).unwrap_or_default();
-        // Old games may have local weather but still played on the reference field.
-        let index = g
-            .weather
-            .and_then(|w| w.park_index)
-            .unwrap_or(bb_game::park::REFERENCE);
-        bb_game::game::Game::from_spec_park(
-            self.seeds.game(self.season as u32, g.game_id),
-            true,
-            &self.spec(&job),
-            weather,
-            index,
-        )
+        // A saved game without a named park used the original reference field
+        // and hop detection, even if its local weather was at altitude.
+        let seed = self.seeds.game(self.season as u32, g.game_id);
+        let spec = self.spec(&job);
+        match g.weather.and_then(|w| w.park_index) {
+            Some(index) => bb_game::game::Game::from_spec_park(seed, true, &spec, weather, index),
+            None => bb_game::game::Game::from_legacy_league(seed, true, &spec, weather),
+        }
         .ok()
     }
 
@@ -1204,7 +1200,7 @@ mod tests {
         let job = league.jobs(g.day, &[(g.game_id, g.away, g.home)], false)[0];
         // Before named parks, the league supplied local conditions alone.
         let weather = Conditions::seeded(league.seeds.season(1), denver, g.day);
-        let mut original = bb_game::game::Game::from_spec_weather(
+        let mut original = bb_game::game::Game::from_legacy_league(
             league.seeds.game(1, g.game_id),
             false,
             &league.spec(&job),
@@ -1247,6 +1243,7 @@ mod tests {
         assert_eq!(replay.park_index(), bb_game::park::REFERENCE);
         let mut cedar = bb_game::park::get(bb_game::park::REFERENCE).field;
         cedar.wet = weather.rain;
+        cedar.legacy_hops = true;
         assert_eq!(*replay.field(), cedar);
         while replay.step_pitch().is_some() {}
         assert_eq!(replay.finish().digest, result.digest);

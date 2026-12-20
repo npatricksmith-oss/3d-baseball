@@ -154,6 +154,8 @@ pub enum Crossing {
     YAbove(f64),
     /// Ball center descends to height `z` (ground contact uses z = R).
     ZBelow(f64),
+    /// Reproduce pre-park league logs, whose turf check sampled short hops.
+    LegacyTurf(f64),
     /// Horizontal distance from home exceeds the fence distance at the ball's spray angle
     /// (quadratic through left-line, center, right-line distances; see `ground::Field`).
     RadiusAbove { lf: f64, cf: f64, rf: f64 },
@@ -168,7 +170,7 @@ impl Crossing {
         match *self {
             Crossing::YBelow(y) => r.y - y,
             Crossing::YAbove(y) => y - r.y,
-            Crossing::ZBelow(z) => r.z - z,
+            Crossing::ZBelow(z) | Crossing::LegacyTurf(z) => r.z - z,
             Crossing::RadiusAbove { lf, cf, rf } => {
                 let theta = m::atan2(r.x, r.y);
                 let s = (theta / core::f64::consts::FRAC_PI_4).clamp(-1.0, 1.0);

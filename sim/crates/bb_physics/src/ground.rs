@@ -73,6 +73,8 @@ pub const GRASS_IN_1B_M: f64 = 2.0 * FT;
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Field {
     pub wet: bool,
+    /// Only for re-simulating league games saved before club parks.
+    pub legacy_hops: bool,
     pub fence_lf: f64,
     pub fence_cf: f64,
     pub fence_rf: f64,
@@ -112,6 +114,7 @@ impl Default for Field {
     fn default() -> Self {
         Self {
             wet: false,
+            legacy_hops: false,
             fence_lf: 330.0 * FT,
             fence_cf: 400.0 * FT,
             fence_rf: 330.0 * FT,
@@ -905,7 +908,12 @@ fn path_dt(env: &FlightEnv, field: &Field, s0: BallState, t0: f64, dt: f64, slid
     let mut last_wall = f64::NEG_INFINITY;
     for k in 0..40u32 {
         let fence = Crossing::Boundary { field: *field, r };
-        let tr = fly(env, s, t, dt, &[Crossing::ZBelow(r), fence], 15.0);
+        let turf = if field.legacy_hops {
+            Crossing::LegacyTurf(r)
+        } else {
+            Crossing::ZBelow(r)
+        };
+        let tr = fly(env, s, t, dt, &[turf, fence], 15.0);
         let last = *tr.last();
         match tr.stop {
             Some(0) => {

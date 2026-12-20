@@ -79,7 +79,11 @@ npx vite
 ```
 
 The game uses that field and elevation. The viewer draws the fence at the
-heights recorded in the replay. Older recordings keep their flat fence.
+heights recorded in the replay. The screen behind home, the dugout openings
+and the walls down the lines follow the same field. Older recordings with
+one fence height or no foul walls keep their original fence or backdrop.
+Run `node --test field.test.js park.test.js` to compare the meshes with
+replay exports from every club and Cedar Hollow.
 Omit `--park` to play at Cedar Hollow. Running `npm run dev` or `npm run build`
 exports the default replay again.
 

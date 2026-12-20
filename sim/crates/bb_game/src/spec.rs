@@ -164,6 +164,19 @@ impl Game {
         Self::from_spec_park(seed, record, spec, weather, crate::park::REFERENCE)
     }
 
+    /// Replay a league log with no club park. The old turf crossing also
+    /// affects projected bounces, even when no actual ball fell through.
+    pub fn from_legacy_league(
+        seed: u64,
+        record: bool,
+        spec: &GameSpec,
+        weather: Conditions,
+    ) -> Result<Game, SpecError> {
+        let mut game = Self::from_spec_weather(seed, record, spec, weather)?;
+        game.field.legacy_hops = true;
+        Ok(game)
+    }
+
     pub fn from_spec_park(
         seed: u64,
         record: bool,
