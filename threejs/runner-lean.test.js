@@ -1,0 +1,54 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { playerPose } from './defense.js'
+import { across, forward } from './motion.js'
+
+// Steady strides, clear of any bag. Sample both legs over several steps so
+// a single high knee or a lucky choice of support foot cannot decide the test.
+function strides(speed, turn = 0) {
+  const track = []
+  for (let i = 0; i <= 400; i++) {
+    const t = i / 100
+    const heading = turn * (t - 2)
+    const x = turn ? -speed * Math.sin(heading) / turn : -speed * (t - 2)
+    const y = turn ? speed * (1 - Math.cos(heading)) / turn : 0
+    track.push([t, [x, 25 + y, 0], heading])
+  }
+  const actor = { id: 2, fielding: false, track }
+  const play = { actors: [actor], duration: 4, ball: [0, 4].map(t => [t, [0, 0, 0], [0, 0, 0]]) }
+  const samples = []
+  for (const [t, , heading] of track) {
+    if (t < 1 || t > 3) continue
+    const pose = playerPose(play, actor, t, 0, [], 27.432)
+    for (const { ankle, hip, knee } of pose.legs) {
+      const foot = ankle.clone().sub(pose.pelvis)
+      samples.push({
+        ahead: foot.dot(forward(heading)),
+        inside: foot.dot(across(heading)) * Math.sign(turn),
+        drop: hip.z - knee.z,
+      })
+    }
+  }
+  return samples
+}
+
+const mean = values => values.reduce((sum, value) => sum + value, 0) / values.length
+
+test('a runner carries his hips forward over his feet and keeps the trot lower than a sprint', () => {
+  for (const speed of [4.8, 8]) {
+    const steps = strides(speed)
+    const ahead = mean(steps.map(s => s.ahead))
+    const drop = Math.min(...steps.map(s => s.drop))
+    assert.ok(ahead < -0.055, `feet only ${-ahead} m behind hips at ${speed} m/s`)
+    // A trot should leave more vertical room between the thigh and belt.
+    assert.ok(drop > (speed < 6 ? 0.24 : 0.16), `knee only ${drop} m below hip at ${speed} m/s`)
+  }
+})
+
+test('both legs bank with the runner on a bend in either direction', () => {
+  for (const turn of [-0.65, 0.65]) {
+    const steps = strides(8, turn)
+    const inside = mean(steps.map(s => s.inside))
+    assert.ok(inside < -0.10, `feet only ${-inside} m outside hips on turn ${turn}`)
+  }
+})
