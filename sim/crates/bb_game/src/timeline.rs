@@ -543,17 +543,40 @@ mod tests {
                 Input::GloveSecured { .. } => tag = None,
                 // Tagging a forced runner can be scored as a force. The glove
                 // contact identifies the start of the exchange in either case.
-                Input::TagContact { t, fielder, holding_ball: true, .. } => tag = Some((t, fielder)),
-                Input::BallReleasedFromGlove { t, fielder, kind: ReleaseKind::Throw, .. } => {
-                    let Some((contact, by)) = tag.take() else { continue };
+                Input::TagContact {
+                    t,
+                    fielder,
+                    holding_ball: true,
+                    ..
+                } => tag = Some((t, fielder)),
+                Input::BallReleasedFromGlove {
+                    t,
+                    fielder,
+                    kind: ReleaseKind::Throw,
+                    ..
+                } => {
+                    let Some((contact, by)) = tag.take() else {
+                        continue;
+                    };
                     assert_eq!(by, fielder);
                     // Even an underhand flip takes a throwing motion (0.35 s
                     // for the standard roster, agent-models §5.5).
-                    assert!(t - contact >= 0.25, "tag at {contact}, throw at {t} on pitch {}", step.play);
+                    assert!(
+                        t - contact >= 0.25,
+                        "tag at {contact}, throw at {t} on pitch {}",
+                        step.play
+                    );
                     let bytes = encode(step, &game.st, &game.rosters);
                     let timeline = flatbuffers::root::<tl::PlayTimeline>(&bytes).unwrap();
-                    assert!(timeline.markers().unwrap().iter().any(|m|
-                        m.kind() == MarkerKind::ThrowRelease && m.agent() == by && m.t() == t as f32));
+                    assert!(
+                        timeline
+                            .markers()
+                            .unwrap()
+                            .iter()
+                            .any(|m| m.kind() == MarkerKind::ThrowRelease
+                                && m.agent() == by
+                                && m.t() == t as f32)
+                    );
                     checked += 1;
                 }
                 _ => {}
@@ -617,28 +640,53 @@ mod tests {
             let mut game = Game::new(seed, true);
             while game.st.inning <= 2 {
                 let Some(hit) = game.step_pitch() else { break };
-                let Some((contact, _)) = hit.record.contact_state else { continue };
+                let Some((contact, _)) = hit.record.contact_state else {
+                    continue;
+                };
                 // Runners sent with the pitch leave their bases before contact. Replay
                 // each such pitch with a wild swing to see who covers on a miss.
-                if !hit.facts.iter().any(|f| matches!(f, bb_rules::Input::BaseLeft { t, .. } if *t < contact)) {
+                if !hit
+                    .facts
+                    .iter()
+                    .any(|f| matches!(f, bb_rules::Input::BaseLeft { t, .. } if *t < contact))
+                {
                     continue;
                 }
                 let mut other = Game::new(seed, true);
-                for _ in 0..hit.play { other.step_pitch().unwrap(); }
-                let miss = other.map_matchups(|m| m.knobs.swing_miss *= 1000.0).step_pitch().unwrap();
+                for _ in 0..hit.play {
+                    other.step_pitch().unwrap();
+                }
+                let miss = other
+                    .map_matchups(|m| m.knobs.swing_miss *= 1000.0)
+                    .step_pitch()
+                    .unwrap();
                 if miss.record.contact_state.is_some() {
                     continue;
                 }
                 for c in miss.viz.contests.iter().filter(|c| c.cover != 0) {
                     // A late jump can leave the cover man standing through release.
-                    let b = &miss.viz.actors.iter().find(|a| a.0 == c.cover).expect("cover on miss").1;
+                    let b = &miss
+                        .viz
+                        .actors
+                        .iter()
+                        .find(|a| a.0 == c.cover)
+                        .expect("cover on miss")
+                        .1;
                     if b[0].0 >= 0.0 {
                         continue;
                     }
-                    let a = &hit.viz.actors.iter().find(|a| a.0 == c.cover).expect("cover on contact").1;
+                    let a = &hit
+                        .viz
+                        .actors
+                        .iter()
+                        .find(|a| a.0 == c.cover)
+                        .expect("cover on contact")
+                        .1;
                     assert!(a[0].0 < 0.0 && at(a, 0.0) != a[0].1);
-                    assert_eq!(a.iter().take_while(|k| k.0 < contact).collect::<Vec<_>>(),
-                               b.iter().take_while(|k| k.0 < contact).collect::<Vec<_>>());
+                    assert_eq!(
+                        a.iter().take_while(|k| k.0 < contact).collect::<Vec<_>>(),
+                        b.iter().take_while(|k| k.0 < contact).collect::<Vec<_>>()
+                    );
                     assert!((at(a, contact) - at(b, contact)).norm() < 0.005);
                     checked += 1;
                 }

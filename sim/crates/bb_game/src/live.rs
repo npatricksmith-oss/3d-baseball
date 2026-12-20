@@ -11840,7 +11840,12 @@ impl<'a> Sim<'a> {
             let tag_s = fd.a.tag_apply_s + if r.goal == 4 { tag_extra_at(4) } else { 0.0 };
             if !on_base && self.t + 1e-9 >= self.secured_at + tag_s && self.tag_distance(r, fd.pos) < fd.a.throw_choice.tag_reach_m {
                 let reach = self.runner_pos(r) - fd.pos;
-                self.emit(Input::TagContact { t: self.t, fielder: fd.id, runner: r.id, holding_ball: true });
+                self.emit(Input::TagContact {
+                    t: self.t,
+                    fielder: fd.id,
+                    runner: r.id,
+                    holding_ball: true,
+                });
                 if self.done {
                     return;
                 }
@@ -11857,7 +11862,11 @@ impl<'a> Sim<'a> {
                 f.set_base = f.a.transfer;
                 f.set_quick = f.a.transfer_quick;
                 f.catch_vel = f.vel;
-                f.face = Some(if m::hypot(f.vel.x, f.vel.y) > PIVOT_FACE_MIN_MPS { f.vel } else { reach });
+                f.face = Some(if m::hypot(f.vel.x, f.vel.y) > PIVOT_FACE_MIN_MPS {
+                    f.vel
+                } else {
+                    reach
+                });
             }
         }
         let fd = self.f[by].clone();
@@ -26004,10 +26013,23 @@ mod tests {
     fn a_tag_restarts_one_exchange_for_the_race_and_release() {
         const SS: usize = 5;
         let fx = fixture(&[(5, 1)]);
-        let inp = input(&fx, vec![
-            RunnerIn { id: fx.st.batter, base: 0, speed: 8.2, tau_s: bb_agents::running::LEAGUE_TAU_S },
-            RunnerIn { id: 5, base: 1, speed: 8.2, tau_s: bb_agents::running::LEAGUE_TAU_S },
-        ]);
+        let inp = input(
+            &fx,
+            vec![
+                RunnerIn {
+                    id: fx.st.batter,
+                    base: 0,
+                    speed: 8.2,
+                    tau_s: bb_agents::running::LEAGUE_TAU_S,
+                },
+                RunnerIn {
+                    id: 5,
+                    base: 1,
+                    speed: 8.2,
+                    tau_s: bb_agents::running::LEAGUE_TAU_S,
+                },
+            ],
+        );
         // A fresh reception and one he has held long enough to throw already.
         for held in [0.3, 1.2] {
             let mut st = fx.st.clone();
@@ -26022,16 +26044,29 @@ mod tests {
             f.set_quick = f.set_base;
             (f.pivot, f.pivot_wait_bag) = (true, true);
             let by = f.id;
-            sim.emit(Input::BallTouched { t: 0.6, what: Touch::Ground { x: 1.0, y: 32.0 } });
-            sim.emit(Input::GloveSecured { t: sim.secured_at, fielder: by, x: at.x, y: at.y });
+            sim.emit(Input::BallTouched {
+                t: 0.6,
+                what: Touch::Ground { x: 1.0, y: 32.0 },
+            });
+            sim.emit(Input::GloveSecured {
+                t: sim.secured_at,
+                fielder: by,
+                x: at.x,
+                y: at.y,
+            });
             (sim.f[2].pos, sim.f[2].target) = (base_pos(1), base_pos(1));
             (sim.r[0].s, sim.r[0].v, sim.r[0].goal) = (4.0, 7.5, 1);
             (sim.r[1].s, sim.r[1].v, sim.r[1].goal) = (2.0 * BASE_L - 2.7, 7.5, 2);
             sim.holder_act();
-            let tag = sim.out.facts.iter().find_map(|f| match f {
-                Input::TagContact { t, .. } => Some(*t),
-                _ => None,
-            }).expect("tagged the forced runner");
+            let tag = sim
+                .out
+                .facts
+                .iter()
+                .find_map(|f| match f {
+                    Input::TagContact { t, .. } => Some(*t),
+                    _ => None,
+                })
+                .expect("tagged the forced runner");
             assert!(sim.out.released.is_empty());
             let f = &sim.f[SS];
             assert!(!f.pivot && !f.pivot_wait_bag);
@@ -26041,7 +26076,11 @@ mod tests {
                 sim.t += DT;
                 sim.holder_act();
             }
-            let &(release, who) = sim.out.released.first().expect("time for the throw to first");
+            let &(release, who) = sim
+                .out
+                .released
+                .first()
+                .expect("time for the throw to first");
             assert_eq!(who, by);
             assert!((release - tag - setup.set_s).abs() <= DT + 1e-9);
         }
