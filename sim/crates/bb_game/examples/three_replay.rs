@@ -125,7 +125,12 @@ fn reel(game: &mut Game) -> Result<Vec<Value>, Box<dyn Error>> {
         let bytes = timeline::encode(&step, &game.st, &game.rosters);
         let play = flatbuffers::root::<tl::PlayTimeline>(&bytes)?;
         if play.telemetry().is_some_and(|t| t.pitch_call() == 6) {
-            plays.push(replay(play, pitch_catches(&step), &game.rosters));
+            plays.push(replay(
+                play,
+                pitch_catches(&step),
+                &game.rosters,
+                step.viz.pivot_slide,
+            ));
             if plays.len() == 6 {
                 break;
             }

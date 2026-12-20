@@ -28,7 +28,7 @@ This repository is worked on concurrently across multiple cloud agent environmen
    - **Commits:** a short title saying what changed. The final commit of a change (or the PR) also says why and how you checked it (tests run, saved plays, numbers). A one-line edit to a doc can skip the body.
    - **Pull requests:** the PR body uses the four headings of `.github/pull_request_template.md` (what changed, why, how it was tested, docs updated) plus its change-log line. GitHub fills the template in only in the web page, so with `gh pr create` copy the headings into `--body` yourself. Write it for Nathan, who is not a programmer: plain words first, details after. For a draft PR (rule 6), fill in what you can when you open it and complete it before marking the PR ready.
    - **Docs:** if the change alters how the game behaves or how the project works, update the doc that describes it (`docs/`, a README, `TASKS.md`, `observations.md`) in the same PR, keeping edits to the shared trackers to what your change needs (rule 5). If no doc needs a change, say so in the PR.
-   - **Change log:** don't edit `CHANGELOG.md` in your branch. Whoever merges the PR adds its line (date in US Eastern time, PR number, the PR's change-log line) right after merging.
+   - **Change log:** write one plain-English sentence under `## Change-log line` before merge. Leave `CHANGELOG.md` out of your branch. The required **Changelog line** check enforces the entry. GitHub collects merged entries in one rolling PR. Don't open follow-up PRs for individual entries. PRs changing only `CHANGELOG.md` are exempt from writing a sentence. See [changelog automation](docs/changelog.md).
 
 ## Tests
 

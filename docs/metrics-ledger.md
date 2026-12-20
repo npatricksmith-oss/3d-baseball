@@ -31,6 +31,8 @@ Numbers are only comparable within one seed set and game count. The standard set
 
 *2026-12-20, [club parks and turf](calibration/2026-12-20-club-parks.md), #84. Reference runs per team-game 3.49 [3.38], K 19.1% [19.4%], BB 11.9% [12.0%], HR/PA 2.46% [2.30%], reached on BIP 28.7% [28.2%]. Neither 300-game set had rules warnings. See §3 and §4 for the matched comparison and scoring gap.*
 
+*2026-12-19, A6 and Q10 (`a92314dc`). Runs per team-game moved from 3.52 to 3.56 [3.38 to 3.39]. Grounders produced two or more outs 7.8% → 7.6% [7.9% → 7.7%]. The sets kept zero and one rules warnings respectively. See §3 for the full comparison and §4 for the existing timeout.*
+
 *PR #67 review fixes (`da2bbd46`). On seeds 3000–3599, both clubs combined attempted 1.86 steals per game on standard rosters and 1.94 on varied rosters. Success was 80.7% and 81.9% respectively. See §3 for the two samples and the [MLB reference](https://raw.githubusercontent.com/vincentarelbundock/Rdatasets/master/csv/Lahman/Teams.csv).*
 
 *Update 2026-12-17 (A7–A9 follow-up, `b6f32cc6`). The two standard sets together gave 1.885 steal attempts and 1.487 steals per game, 78.9% success and 0.032 pickoff outs. Runs per team-game were 3.60 [3.40]. See §3 for the matched 100-game comparison and MLB source.*
@@ -319,6 +321,48 @@ The base was measured on `a059cb19`, the corrected CLI on `1bf2683c`. Integratin
 | Task | Commit | What changed | Numbers (before → after) | Cause | Open |
 |---|---|---|---|---|---|
 | [Denver doubles](calibration/2026-12-17-park-factors.md#denver-check-on-2026-12-19) | `9e33686a` + #70 port | Compared Cedar Hollow at 15 ft and 5,280 ft to Denver at 5,280 ft. | Doubles/game 2.688 → 3.354 → 5.875, HR 2.042 → 4.583 → 0.979, runs 7.312 → 11.771 → 7.938. | The larger doubles increase came with the layout change at fixed elevation. | Separate individual wall effects and repeat all parks with 1,000 games each. |
+
+### 2026-12-19 (A6 and Q10, slides and third-base advice)
+
+`a059cb19` → `a92314dc`. A close slide at second costs a clearing step on
+the throw to first. The coach reads from his box and the runner approaches
+third using his own picture of the throw. [Recordings and timing checks](calibration/2026-12-19-slide-and-coach.md).
+
+Each cell compares the locked release builds over 300 games per CLI seed.
+The second set starts at game seed 1,000,003,000.
+
+| Measure | `--seed 0` | `--seed 1000` |
+| --- | --- | --- |
+| Runs per team-game | 3.52 → 3.56 | 3.38 → 3.39 |
+| PA per team-game | 37.8 → 37.9 | 37.9 → 38.0 |
+| Pitches per game | 280 → 281 | 278 → 279 |
+| Strikeouts per PA | 19.2% → 19.2% | 19.4% → 19.5% |
+| Walks per PA | 11.9% → 11.9% | 12.0% → 12.0% |
+| HR per PA | 2.44% → 2.43% | 2.31% → 2.31% |
+| Reached on BIP | 28.6% → 28.7% | 28.3% → 28.4% |
+| GB hit rate | .243 → .244 | .234 → .233 |
+| LD hit rate | .608 → .605 | .610 → .612 |
+| Non-HR FB hit rate | .070 → .069 | .075 → .076 |
+| PU hit rate | .001 → .001 | .000 → .000 |
+| GB with 2+ outs | .078 → .076 | .079 → .077 |
+| Extra-inning games | 34 → 34 | 36 → 39 |
+| Rules warnings | 0 → 0 | 1 → 1 (same timeout) |
+
+A later release can take away an out at first or make the defense keep
+the ball. Both sets had fewer multiple-out grounders. The separate
+`dp_probe 100 0` sample went from 221/1,498 to 205/1,509 ground-ball
+double plays per opportunity (14.8% → 13.6%, inside B2.9). Among eligible
+grounders that was 39.4% → 37.0%. In `throw_probe 100 0`, hurried throws
+were 4.27 → 4.27 per game (sum of rounded categories), including 2.53 → 2.47
+above two-thirds hurry. Set throws were 34.49 → 34.35 per game.
+The exact share due to each change is
+unknown. A different out or advance also changes later matchups.
+
+Both sets stayed inside the [bands](calibration-targets.md) for K, BB,
+pitches per PA, grounder and liner hits, HR per team-game, pitches per
+team-game and extra innings. Walks in the second set are at the printed
+upper bound. Reached on BIP is the CLI’s provisional figure and can include
+a fielder’s choice. See §4 for the remaining misses.
 
 ### 2026-12-17 (A7–A9 second review, PR #67)
 
@@ -834,6 +878,13 @@ Runs per game were not printed until late in the day; the early rows have PA per
 ## 4. Hidden factors found so far
 
 **2026-12-20, club parks.** The timeout on seed 1,000,003,297, pitch 35, was another single with no wall touch. The ball ended about 515 m underground. It completed without a warning after the turf correction and the score stayed 4–1. Changing only the return-to-ground check also affected logs with no timeout. Reference scoring is below the B3.1 floor of 3.5 on both sets, with set 0 crossing the floor by less than its paired SE. The B1.15 foul share and B2.4 fly hit rate were already low in both sets and remain low. Strikeouts, walks (set 1000 at the displayed upper limit), pitches per PA, home runs per team-game, grounder and liner hit rates are within their displayed bands. No calibration change was made.
+
+**2026-12-19, A6 and Q10.** The second set still scores below 3.5 runs per
+team-game. Non-HR fly hits remain below .080 in both. The small changes
+in strikeouts, HR and batted-ball hit rates are not explained individually.
+The second set’s one `play_timeout` was present on both builds. The complete
+`trace_play 1000003297 35` output matched byte for byte, including the
+timeout at 40.512 s. Neither a slide nor a sign occurs on that play.
 
 **2026-12-17, A7–A9 follow-up.** Scoring remains below the 3.5 floor in the second set, at 3.40. The first set had no rules warnings. The second had one live-ball timeout, again at seed 1000003297, pitch 35. Replay confirmed a fair ball with the bases empty and no running contest. The later scoring fix (`4d1eeb1b`) excludes runs awarded directly on throwing errors from earned runs in both readers. It does not change play outcomes.
 

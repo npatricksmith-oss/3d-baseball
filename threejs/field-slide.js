@@ -207,3 +207,51 @@ export function diveBack(pose, play, t, style) {
     solved.runner = true
   }
 }
+
+// The recorded track follows the runner through a close force to the bag.
+// As his feet come forward the hips drop behind that point. Keep one heel
+// at second while the other knee folds, then gather over the planted foot.
+export function feetFirst(pose, actor, slide, t, style) {
+  const { at, end } = slide
+  const start = Math.min(at - 0.06, end - 0.43)
+  if (t <= start) return
+  const { stature, build } = style
+  const heading = Math.PI / 4
+  const down = ease(t, start, start + 0.32)
+  const gather = ease(t, end + 0.32, end + 0.79)
+  const stand = ease(t, end + 0.66, end + 1.18)
+  const weight = down * (1 - stand)
+  if (!weight) return
+  const root = poseAt(actor.track, t).position
+  const seat = point(root, heading, -0.075, (-0.83 + 0.53 * gather) * stature,
+    0.19 + 0.33 * gather)
+  const lean = -0.61 + 1.14 * gather
+  const back = point(new V(), heading, 0, Math.sin(lean), Math.cos(lean))
+  const spine = pose.neck.clone().sub(pose.pelvis).lerp(back, weight).setLength(0.52 * stature)
+  pose.pelvis.lerp(seat, weight)
+  pose.neck.copy(pose.pelvis).add(spine)
+  for (const key of ['hips', 'chest', 'head']) pose[key] = turn(pose[key], heading, weight)
+  pose.look = lerp(pose.look, 0.26 * (1 - gather), weight)
+
+  for (const [i, side] of [-1, 1].entries()) {
+    const leg = pose.legs[i]
+    const hip = leg.hip.lerp(point(seat, heading, side * 0.105 * build, 0, 0), weight)
+    // Raise the heel on approach so it rides over the bag’s shoulder.
+    const lift = 0.06 * ease(t, end - 0.22, end - 0.1) * (1 - gather)
+    const print = i
+      ? point(root, heading, 0.04, -0.024, 0.118 + lift)
+      : point(seat, heading, -0.285, 0.36 * (1 - gather), 0).setZ(0.105)
+    const ankle = leg.print.clone().lerp(print, weight)
+    const toe = turn(leg.toe, heading + (i ? 0 : -0.54), weight)
+    const heel = lerp(leg.heel, (i ? -1.19 : -0.25) * (1 - gather), weight)
+    pose.legs[i] = legTarget(hip, ankle, toe, heel, pose.hips, leg.length, leg.opening)
+    pose.legs[i].runner = true
+
+    const arm = pose.arms[i]
+    arm.shoulder.lerp(point(pose.neck, heading, side * 0.205 * build, 0, -0.04), weight)
+    arm.hand.lerp(point(arm.shoulder, heading, side * 0.363, 0.32, 0.18 - 0.48 * gather), weight)
+    const pole = point(new V(), heading, side, -0.3, -0.75)
+    arm.elbow.lerp(joint(arm.shoulder, arm.hand, pole, 0.343 * stature), weight)
+    arm.open = lerp(arm.open, 0.89, weight)
+  }
+}

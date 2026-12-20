@@ -18,7 +18,7 @@ import {
 import { profile } from './profiles.js'
 import { gait, runningArm, runningTorso } from './gait.js'
 import { coveringStance, receivingStance } from './footwork.js'
-import { divingStop, diveStep, diveBack } from './field-slide.js'
+import { divingStop, diveStep, diveBack, feetFirst } from './field-slide.js'
 import { pickupSteps } from './field-steps.js'
 import { delivery } from './delivery.js'
 import { fieldingEvents } from './events.js'
@@ -169,6 +169,7 @@ export function playerPose(play, actor, t, contact, events, base) {
     base,
   )
   const pose = poseFor(play, actor, t, contact, event, base, steps)
+  if (play.pivotSlide?.runner === actor.id) feetFirst(pose, actor, play.pivotSlide, t, profile(actor))
   if (play.dive?.runner === actor.id) diveBack(pose, play, t, profile(actor))
   if (pose.glove.weight && event?.incoming?.lengthSq() && !event.reachOnly) {
     const { glove } = pose
