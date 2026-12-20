@@ -1165,5 +1165,175 @@ class Flags(unittest.TestCase):
         self.assertEqual(status, 400)
 
 
+class FakeGitHub:
+    """Stands in for gh: issues and the pictures branch in memory. Refuses anything else."""
+
+    def __init__(self, test):
+        self.test = test
+        self.issues = {}
+        self.branch = False
+        self.files = {}
+        self.calls = []
+        self.real = subprocess.run
+
+    def add(self, number, body, labels=("play-report",)):
+        self.issues[number] = {"number": number, "title": f"Play report {number}", "state": "OPEN",
+                               "url": f"https://github.com/o/r/issues/{number}", "body": body, "comments": [],
+                               "labels": [{"name": n} for n in labels], "createdAt": "2026-12-20T12:00:00Z",
+                               "updatedAt": "2026-12-20T12:00:00Z"}
+
+    def run(self, args, *, input=None, **kwargs):
+        if args[0] != "gh":
+            return self.real(args, input=input, **kwargs)
+        self.calls.append(args[1:])
+        ok = lambda out="": subprocess.CompletedProcess(args, 0, out, "")  # noqa: E731
+        fail = lambda err: subprocess.CompletedProcess(args, 1, "", err)  # noqa: E731
+        a = args[1:]
+        if a[:2] == ["repo", "view"]:
+            return ok("o/r\n")
+        if a[:2] == ["issue", "list"]:
+            state = a[a.index("--state") + 1].upper()
+            label = a[a.index("--label") + 1]
+            return ok(json.dumps([i for i in self.issues.values() if i["state"] == state
+                                  and label in {n["name"] for n in i["labels"]}]))
+        if a[0] == "issue" and a[1] in ("view", "edit", "comment", "close", "reopen"):
+            issue = self.issues.get(int(a[2]))
+            if not issue:
+                return fail("GraphQL: Could not resolve to an issue")
+            if a[1] == "view":
+                return ok(json.dumps(issue))
+            if a[1] == "edit":
+                issue["body"] = input
+                if "--title" in a:
+                    issue["title"] = a[a.index("--title") + 1]
+            elif a[1] == "comment":
+                issue["comments"].append({"author": {"login": "nathan"}, "body": input, "createdAt": "2026-12-20T13:00:00Z"})
+            else:
+                issue["state"] = "CLOSED" if a[1] == "close" else "OPEN"
+            return ok()
+        if a[0] == "api":
+            if a[1].endswith("/git/ref/heads/play-report-pictures"):
+                return ok("{}") if self.branch else fail("gh: Not Found (HTTP 404)")
+            path = a[3]
+            if path.endswith("/git/refs"):
+                self.branch = True
+            if "/contents/" in path:
+                self.test.assertTrue(self.branch, "picture stored before the branch exists")
+                data = json.loads(input)
+                self.test.assertEqual(data["branch"], "play-report-pictures")
+                self.files[path.split("/contents/", 1)[1]] = base64.b64decode(data["content"])
+            return ok(json.dumps({"sha": "abc"}))
+        self.test.fail(f"unexpected GitHub call {a}")
+
+
+JPEG = base64.b64encode(b"\xff\xd8\xff\xe0" + b"0" * 100).decode()
+
+
+class Reports(unittest.TestCase):
+    """The viewer's Reports window: list, read and change play reports."""
+
+    def setUp(self):
+        self.github = FakeGitHub(self)
+        patcher = patch.object(app.threejs_reports.subprocess, "run", side_effect=self.github.run)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        app.threejs_reports._repos.clear()
+        meta = {"seed": "42", "mode": "inning", "inning": 3, "half": "top"}
+        report = app.threejs_flags.clean({"note": "Legs cross.\nBat vanishes.", "play": 6,
+                                          "label": "Inning 3 · Pitch 7/62 · Logan", "time": 0.78, "camera": "game"})
+        self.body = app.threejs_flags.body(report, meta, commit="abc", saved="2026 seed 42",
+                                           hash_link=app.threejs_flags.hash_link(report))
+        self.github.add(114, self.body)
+        self.github.add(115, "not a report", labels=("bug",))
+
+    def ask(self, **data):
+        return app.threejs_reports.respond(data, root=app.ROOT, env={})
+
+    def test_list_reads_note_seed_play_and_moment(self):
+        [report] = self.ask(action="list")["reports"]
+        self.assertEqual(report["number"], 114)
+        self.assertEqual(report["note"], "Legs cross.\nBat vanishes.")
+        self.assertEqual((report["seed"], report["game"]), ("42", "Inning 3, top half"))
+        self.assertTrue(report["play"].startswith("Inning 3 · Pitch 7/62 · Logan"))
+        self.assertEqual(report["link"], "#play=7&t=0.780&view=game")
+        self.assertEqual(self.ask(action="list", state="closed")["reports"], [])
+
+    def test_edit_note_and_title_keeps_the_rest(self):
+        report = self.ask(action="update", number=114, title="Legs cross", note="Legs cross at 0.78 s.\n\nSee picture.")
+        self.assertEqual(report["note"], "Legs cross at 0.78 s.\n\nSee picture.")
+        self.assertEqual(report["title"], "Legs cross")
+        body = self.github.issues[114]["body"]
+        self.assertIn("> Legs cross at 0.78 s.\n>\n> See picture.\n\n| | |", body)
+        self.assertEqual(body.split("| | |", 1)[1], self.body.split("| | |", 1)[1])
+
+    def test_pictures_go_on_their_own_branch_and_into_the_issue(self):
+        report = self.ask(action="picture", number=114, picture="data:image/jpeg;base64," + JPEG, caption="Legs [crossed]")
+        report = self.ask(action="picture", number=114, picture=JPEG, caption="")
+        self.assertEqual(len(report["pictures"]), 2)
+        self.assertEqual(report["pictures"][0]["caption"], "Legs  crossed")
+        self.assertTrue(all(p["url"].startswith("https://raw.githubusercontent.com/o/r/play-report-pictures/issue-114/")
+                            for p in report["pictures"]))
+        self.assertEqual(len(self.github.files), 2)
+        body = self.github.issues[114]["body"]
+        self.assertLess(body.index("**Pictures**"), body.index("_Filed from"))
+        self.assertEqual(body.count("**Pictures**"), 1)
+        self.assertEqual(sum("/git/refs" in " ".join(c) for c in self.github.calls), 1)  # Branch made once.
+
+    def test_comments_close_and_reopen(self):
+        report = self.ask(action="comment", number=114, text="Still happens on play 9.")
+        self.assertEqual(report["comments"][0]["body"], "Still happens on play 9.")
+        self.assertEqual(self.ask(action="close", number=114)["state"], "closed")
+        self.assertEqual(self.ask(action="reopen", number=114)["state"], "open")
+
+    def test_refusals_in_plain_words(self):
+        FlagError = app.threejs_flags.FlagError
+        for data, words in [({"action": "view", "number": 115}, "not a play report"),
+                            ({"action": "update", "number": 114, "title": "x", "note": " "}, "can't be empty"),
+                            ({"action": "comment", "number": 114, "text": ""}, "Write the comment"),
+                            ({"action": "picture", "number": 114, "picture": base64.b64encode(b"GIF89a").decode()},
+                             "JPEG, PNG and WebP"),
+                            ({"action": "picture", "number": 114, "picture": "%%%"}, "could not be read"),
+                            ({"action": "view"}, "number is missing"), ({"action": "drop", "number": 114}, "Unknown")]:
+            with self.assertRaisesRegex(FlagError, words):
+                self.ask(**data)
+        self.assertEqual(self.github.issues[114]["body"], self.body)
+
+    def test_flag_with_a_picture_adds_it_to_the_new_issue(self):
+        with tempfile.TemporaryDirectory() as folder, patch.multiple(app, STATE=Path(folder) / "s", SAVED=Path(folder) / "saves"):
+            session = app.Session(open_browser=False)
+            self.addCleanup(session.stop)
+            session.meta = {"seed": "42", "mode": "reel"}
+            session.replay = make_replay(Path(folder) / "session")
+
+            def flagged(title, body, **kwargs):
+                self.github.add(200, body)
+                return "https://github.com/o/r/issues/200", None
+
+            with patch.object(app.threejs_flags, "file_issue", side_effect=flagged):
+                result = session.flag({"note": "Look", "play": 0, "time": 1.0, "picture": JPEG})
+            self.assertTrue(result["picture"].endswith(".jpg"))
+            self.assertIn(result["picture"], self.github.issues[200]["body"])
+            record = json.loads(Path(result["record"]).read_text())
+            self.assertEqual((Path(result["record"]).parent / record["picture_file"]).read_bytes()[:3], b"\xff\xd8\xff")
+
+    def test_endpoint_answers_the_page_only(self):
+        with tempfile.TemporaryDirectory() as folder:
+            session = app.Session(open_browser=False)
+            self.addCleanup(session.stop)
+            session.serve(folder)
+            port = session.server.server_port
+            for origin, code in [("http://evil.example", 403), (f"http://127.0.0.1:{port}", 200)]:
+                request = urllib.request.Request(session.url + "reports", data=b'{"action":"list"}', method="POST",
+                                                 headers={"Content-Type": "application/json", "Origin": origin})
+                try:
+                    with urllib.request.urlopen(request) as response:
+                        status, data = response.status, json.load(response)
+                except urllib.error.HTTPError as error:
+                    error.close()
+                    status, data = error.code, None
+                self.assertEqual(status, code)
+            self.assertEqual([r["number"] for r in data["reports"]], [114])
+
+
 if __name__ == "__main__":
     unittest.main()

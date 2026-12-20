@@ -134,6 +134,25 @@ pauses. Write what the agents should look at and press **Save and send to GitHub
 - A viewer address ending in `#play=12&t=1.250&view=game` opens play 12 of the list at
   1.250 seconds with the game camera. Each issue gives the one for its moment.
 
+**Flag play** also attaches a picture of the moment unless you untick the box.
+
+### Reading and changing reports
+
+**Reports** in the top bar lists the open play reports (or the closed ones). A report from
+the game on screen is marked **This game**. Click one to open it:
+
+- **Go to this moment** jumps to the play, time and camera. It appears only for reports
+  from the game on screen; for others, open the saved game from the launcher first.
+- Change the title or note and press **Save changes**.
+- **Take a picture from the game** hides the window. Pick the moment and camera, then press
+  **Take picture**. **Add a picture file…** adds a screenshot from elsewhere, and you can also
+  paste a picture into the window. Pictures are kept on the repository's
+  `play-report-pictures` branch (never on main) and shown in the issue.
+- Read the agents' comments and add your own.
+- **Close report** when it is done, or **Reopen report**.
+
+The repository is public, so the pictures are too.
+
 Agents: list open reports with `gh issue list --label play-report`. Close an issue when the
 fix is merged, or say in a comment why the play is right.
 
