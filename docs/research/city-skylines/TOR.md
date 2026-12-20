@@ -39,3 +39,5 @@ Checked 2026-12-17: geometry audited, sources read.
 ## As built
 
 Separated the paired financial towers and set CN at 2.49 km with a wider pod over the dome. Lake Ontario starts to the right of downtown.
+
+Three.js viewer: the whole view turns 3° right so One Bloor stays clear of the score box in the top-left corner.

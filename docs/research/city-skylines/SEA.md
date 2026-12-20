@@ -44,3 +44,5 @@ Checked 2026-12-17: geometry audited, sources read.
 ## As built
 
 The owner requested Rainier. It appears as a snow peak at +24° beyond First Hill even though it would be behind this viewpoint. The Needle moves closer, the cranes move in from the far left and the stadium moves back to leave downtown visible.
+
+Three.js viewer: the Harbor Island cranes move in from -35° to -29°. The Olympic Mountains move out from -49° to -78°, just past the left edge of the view from behind home: anywhere in the picture they would have had to be flattened to stay clear of the score box in the top-left corner.

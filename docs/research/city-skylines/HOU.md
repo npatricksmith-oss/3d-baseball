@@ -40,3 +40,5 @@ Checked 2026-12-17: geometry audited, sources read.
 ## As built
 
 Opened gaps around the Chase and Wells Fargo towers to show the different footprints. Gave Heritage Plaza terraces and brought the Astrodome in at far left. TC Energy has three staggered gables.
+
+Three.js viewer: the Williams Tower moves in from -26° to -22° to stay clear of the score box in the top-left corner.
