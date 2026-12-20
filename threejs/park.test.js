@@ -1,0 +1,67 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { fenceGeometry, foulGeometry } from './field.js'
+import { standOutline } from './stands.js'
+import { exportReplay } from './replay-fixtures.js'
+
+function near(x, y) {
+  assert.ok(Math.abs(x - y) < 1e-5, `${x} vs ${y}`)
+}
+
+function point(v, i, [x, y], z) {
+  near(v.getX(i), x)
+  near(v.getY(i), y)
+  near(v.getZ(i), z)
+}
+
+test('the rendered boundary follows all exported fields, including the dugout gaps', () => {
+  const names = new Set()
+  for (const id of [...Array(30).keys(), 255]) {
+    const { park, plays } = exportReplay(1, null, id === 255 ? undefined : id)
+    assert.equal(park.id, id)
+    assert.ok(plays.length && plays.every((p) => p.ball.length))
+    assert.ok(park.name && !names.has(park.name))
+    names.add(park.name)
+    const { fence, heights, foulWalls } = park
+    const front = fenceGeometry(park).getAttribute('position')
+    assert.equal(front.count, (fence.length - 1) * 16)
+    for (let i = 1; i < fence.length; i++) {
+      const j = (i - 1) * 16
+      point(front, j, fence[i - 1], 0)
+      point(front, j + 1, fence[i], 0)
+      point(front, j + 6, fence[i], heights[i])
+      point(front, j + 7, fence[i - 1], heights[i - 1])
+    }
+    const wall = foulGeometry(foulWalls)
+    const v = wall.getAttribute('position')
+    const normal = wall.getAttribute('normal')
+    let j = 0, openings = 0
+    for (const { from, to, height, roof } of foulWalls) {
+      point(v, j, from, roof ?? 0)
+      point(v, j + 1, to, roof ?? 0)
+      if (roof) {
+        assert.equal(height, 0)
+        assert.ok(normal.getZ(j) > 0)
+        openings++
+      } else {
+        // Faces, including the net above the backstop, point into play.
+        const [x, y] = from
+        assert.ok(-x * normal.getX(j) + (park.rubber - y) * normal.getY(j) > 0)
+        if (height > 3.2) j += 4
+        point(v, j + 2, to, height)
+        point(v, j + 3, from, height)
+      }
+      j += 4
+    }
+    assert.equal(j, v.count)
+    assert.equal(openings, 2)
+    // Both ends of each seating section must stay behind its wall.
+    const outline = [...fence, ...foulWalls.map((p) => p.to)]
+    const rim = standOutline(park)
+    for (let i = 1; i < outline.length; i++) {
+      const [x, y] = outline[i - 1], [u, w] = outline[i]
+      for (const [a, b] of [rim[i - 1], rim[i]])
+        assert.ok((u - x) * (b - y) - (w - y) * (a - x) > 0, `park ${id}, edge ${i}`)
+    }
+  }
+})

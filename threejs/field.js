@@ -135,7 +135,7 @@ export function park(parent, p) {
     [0, d * 2],
   ]
   playingSurface(parent, p, bases)
-  backstop(parent)
+  backstop(parent, p)
   stands(parent, p)
   const poles = [p.fence[0], p.fence.at(-1)]
   const chalk = mesh(parent, markings(poles), '#eee8d9')
@@ -162,35 +162,54 @@ export function park(parent, p) {
     mesh(parent, new T.CylinderGeometry(0.13, 0.13, 15), '#ffc328', x, y, 7.5).rotation.x =
       Math.PI / 2
   }
-  const panel = new T.Object3D()
-  const wall = new T.InstancedMesh(
-    new T.BoxGeometry(1, 0.4, p.height),
-    new T.MeshLambertMaterial({ color: '#163d43' }),
-    p.fence.length - 1,
-  )
-  const rail = new T.InstancedMesh(
-    new T.BoxGeometry(1, 0.44, 0.14),
-    new T.MeshLambertMaterial({ color: '#ffc328' }),
-    p.fence.length - 1,
-  )
-  for (let i = 1; i < p.fence.length; i++) {
-    const [x, y] = p.fence[i - 1],
-      [a, b] = p.fence[i]
-    const yaw = Math.atan2(b - y, a - x)
-    panel.rotation.z = yaw
-    panel.scale.x = Math.hypot(a - x, b - y) + 0.04
-    panel.position.set(
-      (x + a) / 2 - 0.2 * Math.sin(yaw),
-      (y + b) / 2 + 0.2 * Math.cos(yaw),
-      p.height / 2,
-    )
-    panel.updateMatrix()
-    wall.setMatrixAt(i - 1, panel.matrix)
-    panel.position.z = p.height
-    panel.updateMatrix()
-    rail.setMatrixAt(i - 1, panel.matrix)
+  parent.add(new T.Mesh(fenceGeometry(p), new T.MeshLambertMaterial({ vertexColors: true })))
+}
+
+// Join adjacent wall sections at the recorded tops. The yellow band ends
+// at the ruling height so a ball clearing the fence is visible above it.
+export function fenceGeometry({ fence, height, heights, wallColor }) {
+  if (heights !== undefined && (!Array.isArray(heights) || heights.length !== fence.length))
+    throw new Error('The replay has an incomplete fence profile.')
+  const wall = new T.Color(Number.isInteger(wallColor) ? wallColor : '#163d43')
+  const rail = new T.Color('#ffc328')
+  const positions = [],
+    colors = [],
+    indices = []
+  function face(a, b, c, d, color) {
+    const i = positions.length / 3
+    positions.push(...a, ...b, ...c, ...d)
+    for (let j = 0; j < 4; j++) colors.push(color.r, color.g, color.b)
+    indices.push(i, i + 1, i + 2, i, i + 2, i + 3)
   }
-  parent.add(wall, rail)
+  let last
+  for (const [i, [x, y]] of fence.entries()) {
+    // Recordings made before club parks supplied just one height.
+    const z = heights === undefined ? height : heights[i]
+    const r = Math.hypot(x, y)
+    if (!Number.isFinite(z) || z <= 0.14 || z > 15 || !Number.isFinite(r) || !r)
+      throw new Error('The replay has an invalid fence profile.')
+    const outer = 1 + 0.4 / r
+    const next = {
+      bottom: [x, y, 0],
+      stripe: [x, y, z - 0.14],
+      top: [x, y, z],
+      back: [x * outer, y * outer, z],
+      foot: [x * outer, y * outer, 0],
+    }
+    if (last) {
+      face(last.bottom, next.bottom, next.stripe, last.stripe, wall)
+      face(last.stripe, next.stripe, next.top, last.top, rail)
+      face(last.top, next.top, next.back, last.back, rail)
+      face(next.foot, last.foot, last.back, next.back, wall)
+    }
+    last = next
+  }
+  const geometry = new T.BufferGeometry()
+  geometry.setAttribute('position', new T.Float32BufferAttribute(positions, 3))
+  geometry.setAttribute('color', new T.Float32BufferAttribute(colors, 3))
+  geometry.setIndex(indices)
+  geometry.computeVertexNormals()
+  return geometry
 }
 
 // Match the edges of each close view to a hole in the broad map. This
@@ -277,9 +296,63 @@ function surfaceDetail() {
   return texture
 }
 
+// The front face runs clockwise from the right pole around home to left.
+// Leave the dugouts open, and extend the roof away from the playing field.
+export function foulGeometry(panels) {
+  const geometry = new T.BufferGeometry()
+  const positions = [],
+    uv = [],
+    indices = []
+  function face(a, b, c, d, material, repeat = 1) {
+    const i = positions.length / 3
+    positions.push(...a, ...b, ...c, ...d)
+    uv.push(0, 0, repeat, 0, repeat, 1, 0, 1)
+    geometry.addGroup(indices.length, 6, material)
+    indices.push(i, i + 1, i + 2, i, i + 2, i + 3)
+  }
+  for (const { from, to, height, roof } of panels) {
+    const [x, y] = from,
+      [u, v] = to
+    const length = Math.hypot(u - x, v - y)
+    if (![x, y, u, v, height].every(Number.isFinite) || !length || height < 0 || height > 15)
+      throw new Error('Invalid foul wall.')
+    if (height === 0) {
+      if (!Number.isFinite(roof) || roof <= 0 || roof > 15) throw new Error('Invalid dugout roof.')
+      const dx = (3 * (y - v)) / length,
+        dy = (3 * (u - x)) / length
+      face([x, y, roof], [u, v, roof], [u + dx, v + dy, roof], [x + dx, y + dy, roof], 0)
+    } else {
+      const pad = Math.min(height, 3.2)
+      face([x, y, 0], [u, v, 0], [u, v, pad], [x, y, pad], height > pad ? 1 : 0)
+      if (height > pad)
+        face([x, y, pad], [u, v, pad], [u, v, height], [x, y, height], 2, length / (height - pad))
+    }
+  }
+  geometry.setAttribute('position', new T.Float32BufferAttribute(positions, 3))
+  geometry.setAttribute('uv', new T.Float32BufferAttribute(uv, 2))
+  geometry.setIndex(indices)
+  geometry.computeVertexNormals()
+  return geometry
+}
+
+function screenMap() {
+  const canvas = document.createElement('canvas')
+  canvas.width = canvas.height = 512
+  const ctx = canvas.getContext('2d')
+  ctx.fillStyle = '#142932'
+  for (let i = 0; i < 512; i += 16) {
+    ctx.fillRect(i, 0, 1, 512)
+    ctx.fillRect(0, i, 512, 1)
+  }
+  const map = new T.CanvasTexture(canvas)
+  map.wrapS = T.RepeatWrapping
+  map.colorSpace = T.SRGBColorSpace
+  return map
+}
+
 // A dark, padded backdrop behind the plate keeps white leather and the
 // hitter's silhouette readable through the centre-field lens.
-function backstop(parent) {
+function backstop(parent, park) {
   const canvas = document.createElement('canvas')
   canvas.width = 2048
   canvas.height = 320
@@ -320,6 +393,15 @@ function backstop(parent) {
   }
   const texture = new T.CanvasTexture(canvas)
   texture.colorSpace = T.SRGBColorSpace
+  if (park.foulWalls) {
+    parent.add(new T.Mesh(foulGeometry(park.foulWalls), [
+      new T.MeshLambertMaterial({ color: park.wallColor }),
+      new T.MeshLambertMaterial({ map: texture }),
+      new T.MeshBasicMaterial({ map: screenMap(), transparent: true, opacity: 0.6, depthWrite: false }),
+    ]))
+    return
+  }
+  // Recordings before the boundary export used this fixed backdrop.
   const wall = mesh(
     parent,
     new T.PlaneGeometry(20.48, 3.2).rotateX(Math.PI / 2).rotateZ(Math.PI),

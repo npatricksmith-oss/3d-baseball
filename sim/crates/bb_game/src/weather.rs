@@ -71,12 +71,7 @@ impl Conditions {
             purpose: Purpose::Weather,
             sub_index: 0,
         });
-        // Feet above sea level, in the league's fixed club order.
-        let heights = [
-            45, 35, 250, 30, 15, 595, 650, 600, 900, 830, 155, 50, 450, 40, 15, 35, 35, 1050, 25, 10, 595, 500, 735,
-            465, 620, 275, 1100, 5280, 60, 20,
-        ];
-        let elevation_ft = heights.get(park as usize).copied().unwrap_or(15);
+        let elevation_ft = crate::park::get(park).elevation_ft;
         // Spring and midsummer game temperatures, typical humidity, fraction in light rain.
         let (spring, summer, humidity, wet) = match park {
             4 | 19 => (76., 86., 74., 0.16),

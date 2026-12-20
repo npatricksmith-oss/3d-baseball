@@ -78,15 +78,18 @@ pub fn log_flight(rec: &Rec, path: &str, tr: &Trajectory, color: [u8; 3], label:
 }
 
 /// A whole game on one `game_time` timeline: each pitch, each batted ball, a text log.
-pub fn log_game(path: &std::path::Path, g: &bb_game::game::GameResult) {
+pub fn log_game(
+    path: &std::path::Path,
+    g: &bb_game::game::GameResult,
+    f: &bb_physics::ground::Field,
+) {
     let rec = open(path, "sim-cli game");
     log_field(&rec, &bb_physics::zone::Zone::for_batter(1.85, &Default::default()));
-    let f = bb_physics::ground::Field::default();
     let fence: Vec<[f32; 3]> = (0..=60)
         .map(|i| {
             let th = -core::f64::consts::FRAC_PI_4 + core::f64::consts::FRAC_PI_2 * i as f64 / 60.0;
             let d = f.fence_at(th);
-            p3(d * th.sin(), d * th.cos(), f.wall_height)
+            p3(d * th.sin(), d * th.cos(), f.fence_height_at(th))
         })
         .collect();
     rec.log_static("world/field/fence", &rerun::LineStrips3D::new([fence]).with_colors([[60, 160, 60]])).unwrap();
