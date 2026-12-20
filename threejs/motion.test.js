@@ -33,14 +33,27 @@ test('the setup waggle converges to the first sample and never replaces a record
   }
 })
 
-test('style and stance stay with the player across seeks', () => {
+test('style and stance stay with the player across seeks', (t) => {
   const styles = plays.map((p) => profile(batter(p)))
   assert.equal(new Set(styles.map((s) => s.stance)).size, 3)
   for (const field of ['build', 'jaw', 'stature', 'skin', 'beard'])
     assert.ok(new Set(styles.map((s) => s[field])).size >= 3)
-  const { plays: sequence } = exportReplay(97)
-  const returning = sequence[5].actors.find((a) => a.id === sequence[4].batter)
-  assert.deepEqual(profile(returning), profile(batter(sequence[4])))
+  // Every hitter who comes back on a later play as a runner keeps the
+  // look and stance he had at the plate.
+  let returning = 0
+  for (const sequence of [plays, exportReplay(97).plays]) {
+    for (const [i, earlier] of sequence.entries()) {
+      for (const later of sequence.slice(i + 1)) {
+        const runner = later.actors.find((a) => !a.fielding && a.id === earlier.batter && a.id !== later.batter)
+        if (!runner) continue
+        returning++
+        assert.deepEqual(profile(runner), profile(batter(earlier)),
+          `the hitter on play ${earlier.index} looks different running on play ${later.index}`)
+      }
+    }
+  }
+  assert.ok(returning, 'no hitter came back as a runner in the sampled reels')
+  t.diagnostic(returning + ' hitters seen again as runners')
   const widths = plays.map((p) => {
     const s = swingPose(p, batter(p), -1, review(p).timing)
     return s.legs[1].ankle.y - s.legs[0].ankle.y

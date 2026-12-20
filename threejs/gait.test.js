@@ -24,6 +24,28 @@ const second = new Vector3(0, 2 * d)
 const fromFirst = savedRunningPlays.flatMap((play) => play.actors
   .filter((actor) => !actor.fielding && actor.id !== play.batter && actor.track[0][1][0] > d / 2)
   .map((actor) => ({ play, actor })))
+// Hitters who run through first on a single, stop and walk back. Several
+// games, so the checks see both boxes and more than one pace.
+let walkBackPool
+const walkBacks = () => (walkBackPool ??= overruns([...plays, ...reels(2, 3, 97, 108)]))
+
+// Find each moment of a run from the recorded route, never from the clock:
+// a change elsewhere in the game moves every time in a play.
+function closestTo(actor, bag, from = 0, to = actor.track.at(-1)[0]) {
+  let best = from
+  for (let t = from; t <= to; t += 1 / 240)
+    if (poseAt(actor.track, t).position.distanceTo(bag) < poseAt(actor.track, best).position.distanceTo(bag))
+      best = t
+  return best
+}
+
+// Where a runner who went through first stops and turns back: the farthest
+// point of his route down the line.
+function turnaround(actor) {
+  let far = actor.track[0]
+  for (const knot of actor.track) if (knot[1][0] + knot[1][1] > far[1][0] + far[1][1]) far = knot
+  return far[0]
+}
 
 function runner(play) {
   const actor = play.actors.find((a) => a.id === play.batter)
@@ -147,10 +169,24 @@ test('sprint recovery clears the dirt and support does not overstretch either le
   }
 })
 
-test('the walk back rolls from heel to toe and transfers weight over the supporting leg', () => {
-  for (const play of overruns(plays)) {
-    const { run, pose } = runner(play)
-    const start = 7.367
+test('the walk back rolls from heel to toe and transfers weight over the supporting leg', (t) => {
+  let steps = 0
+  for (const play of walkBacks()) {
+    const { run, pose, actor } = runner(play)
+    // Find a left heel strike by what the foot does, once he is walking
+    // back toward first at a normal pace. The first slow steps out of the
+    // turn are still part of the turn.
+    const heelDown = (t) => {
+      const { ankle, heel } = pose(t).legs[0]
+      return heel < -0.1 && ankle.z - soleHeight(heel) < 1e-6
+    }
+    const pace = (t) => poseAt(actor.track, t - 0.05).position.distanceTo(poseAt(actor.track, t + 0.05).position) / 0.1
+    const step = 1 / 480
+    let start = turnaround(actor)
+    while (start < play.duration - 0.4 && !(heelDown(start) && !heelDown(start - step) && pace(start) > 1.3))
+      start += step
+    if (start >= play.duration - 0.4) continue
+    steps++
     const contact = pose(start)
     const down = pose(start + 0.066)
     const pass = pose(start + 0.22)
@@ -160,37 +196,43 @@ test('the walk back rolls from heel to toe and transfers weight over the support
     const along = forward(heading)
     const ahead = (a, b) => a.clone().sub(b).dot(along)
     const flex = ({ hip, knee, ankle }) => knee.clone().sub(hip).angleTo(ankle.clone().sub(knee))
-    assert.ok(contact.legs[0].heel < -0.14 && push.legs[0].heel > 0.2)
-    assert.ok(flex(down.legs[0]) > flex(contact.legs[0]) + 0.12)
-    assert.ok(pass.legs[0].heel === 0 && pass.legs[1].ankle.z > 0.165)
-    assert.ok(up.pelvis.z > down.pelvis.z + 0.029)
-    assert.ok(pass.legs[0].hip.z > pass.legs[1].hip.z + 0.011)
+    const where = `play ${play.index} (${play.summary}) at ${start.toFixed(3)} s`
+    assert.ok(contact.legs[0].heel < -0.14 && push.legs[0].heel > 0.2, 'the step rolls from heel to toe, ' + where)
+    assert.ok(flex(down.legs[0]) > flex(contact.legs[0]) + 0.12, 'the knee gives as the weight comes on, ' + where)
+    assert.ok(pass.legs[0].heel === 0 && pass.legs[1].ankle.z > 0.165, 'the free foot swings through, ' + where)
+    assert.ok(up.pelvis.z > down.pelvis.z + 0.029, 'the hips rise over the supporting leg, ' + where)
+    assert.ok(pass.legs[0].hip.z > pass.legs[1].hip.z + 0.011, 'the supporting hip is higher, ' + where)
     assert.ok(
       pass.neck
         .clone()
         .sub(pass.pelvis)
         .dot(across(run(start + 0.22).heading)) < -0.03,
+      'the body shifts over the supporting leg, ' + where,
     )
     // The opposite arm and shoulder reach forward with the leading foot.
     for (const [p, i] of [
       [contact, 0],
       [push, 1],
     ]) {
-      assert.ok(ahead(p.legs[i].ankle, p.legs[1 - i].ankle) > 0.4)
-      assert.ok(ahead(p.arms[1 - i].hand, p.arms[i].hand) > 0.3)
-      assert.ok(ahead(p.arms[1 - i].shoulder, p.arms[i].shoulder) > 0.038)
-      assert.ok(ahead(p.legs[i].hip, p.legs[1 - i].hip) > 0.01)
+      assert.ok(ahead(p.legs[i].ankle, p.legs[1 - i].ankle) > 0.4, 'stride length, ' + where)
+      assert.ok(ahead(p.arms[1 - i].hand, p.arms[i].hand) > 0.3, 'the opposite hand swings forward, ' + where)
+      assert.ok(ahead(p.arms[1 - i].shoulder, p.arms[i].shoulder) > 0.038, 'the opposite shoulder leads, ' + where)
+      assert.ok(ahead(p.legs[i].hip, p.legs[1 - i].hip) > 0.01, 'the leading hip reaches, ' + where)
     }
-    // The same heel or toe stud stays put as the ankle moves over it.
+    // The same heel or toe stud stays put as the ankle moves over it,
+    // for as long as the shoe is on the ground.
     const flat = pass.legs[0]
     for (let i = 0; i <= 96; i++) {
       const leg = pose(start + i / 240).legs[0]
+      if (leg.ankle.z - soleHeight(leg.heel) > 1e-6) break
       const stud = leg.heel < 0 ? -0.056 : 0.13
       const offset = stud - stud * Math.cos(leg.heel) + 0.092 * Math.sin(leg.heel)
       const mark = leg.ankle.clone().addScaledVector(forward(leg.toe), -offset)
-      assert.ok(mark.setZ(0.092).distanceTo(flat.ankle) < 0.0001)
+      assert.ok(mark.setZ(0.092).distanceTo(flat.ankle) < 0.0001, 'a planted stud slid, ' + where)
     }
   }
+  assert.ok(steps, 'no walk back to first at a walking pace in the sampled games')
+  t.diagnostic(`${steps} walking steps checked in ${walkBacks().length} walks back`)
 })
 
 test('a full stride lands on the forefoot, absorbs the step, drives past and has flight', () => {
@@ -282,28 +324,31 @@ test('the scoring runner lowers his trailing cleat beside the plate without a ki
 })
 
 test('turning back to first takes several steps with room between the shoes', () => {
-  for (const play of overruns(plays)) {
-    const { pose } = runner(play)
-    const start = pose(6.2)
+  for (const play of walkBacks()) {
+    const { pose, actor } = runner(play)
+    // The second around the moment he stops past first and turns back.
+    const turn = turnaround(actor)
+    const where = `play ${play.index} (${play.summary}) turning at ${turn.toFixed(2)} s`
+    const start = pose(turn - 0.5)
     let prev = start
     const lifted = new Set()
-    for (let t = 6.2; t < 7.25; t += 1 / 240) {
+    for (let t = turn - 0.5; t < turn + 0.5; t += 1 / 240) {
       const p = pose(t)
-      assert.ok(forward(p.chest).angleTo(forward(prev.chest)) < 6 / 240)
-      assert.ok(p.legs[0].ankle.distanceTo(p.legs[1].ankle) > 0.2)
+      assert.ok(forward(p.chest).angleTo(forward(prev.chest)) < 6 / 240, 'the chest swings round smoothly, ' + where)
+      assert.ok(p.legs[0].ankle.distanceTo(p.legs[1].ankle) > 0.2, 'room between the shoes, ' + where)
       for (const [i, leg] of p.legs.entries()) {
         if (leg.ankle.z > 0.152) lifted.add(i)
       }
       prev = p
     }
-    assert.ok(forward(start.chest).angleTo(forward(prev.chest)) > 2.55)
-    assert.equal(lifted.size, 2)
+    assert.ok(forward(start.chest).angleTo(forward(prev.chest)) > 2.55, 'he turns to face first, ' + where)
+    assert.equal(lifted.size, 2, 'he steps round on both feet, ' + where)
   }
 })
 
 test('acceleration, braking and settling remain repeatable after a backward seek', () => {
   for (const play of doubles) {
-    const { pose, run } = runner(play)
+    const { pose, run, actor, first } = runner(play)
     const lean = (t) => {
       const p = pose(t)
       return p.neck
@@ -311,13 +356,22 @@ test('acceleration, braking and settling remain repeatable after a backward seek
         .sub(p.pelvis)
         .dot(forward(run(t).heading))
     }
-    assert.ok(lean(1.15) > lean(3) + 0.09)
-    assert.ok(lean(9) < lean(3) - 0.06)
-    const stopped = pose(9.6)
-    for (const leg of stopped.legs) assert.equal(leg.ankle.z, 0.092)
-    assert.deepEqual(pose(11).legs, stopped.legs)
-    pose(1.15)
-    assert.deepEqual(pose(9.6), stopped)
+    // Moments of the run, found from the route: just out of the box, flat
+    // out halfway to first, braking into second, and standing on the bag.
+    const atSecond = arrival(actor, second)
+    const accelerating = first + 0.25
+    const flatOut = (first + closestTo(actor, new Vector3(d, d), first, atSecond)) / 2
+    const braking = atSecond - 0.15
+    const standing = atSecond + 1
+    const later = Math.min(atSecond + 2, play.duration)
+    const where = `play ${play.index} (${play.summary})`
+    assert.ok(lean(accelerating) > lean(flatOut) + 0.09, 'he leans in to accelerate, ' + where)
+    assert.ok(lean(braking) < lean(flatOut) - 0.06, 'he leans back to brake, ' + where)
+    const stopped = pose(standing)
+    for (const leg of stopped.legs) assert.equal(leg.ankle.z, 0.092, 'he settles on both feet within a second, ' + where)
+    assert.deepEqual(pose(later).legs, stopped.legs, 'he stays put on the bag, ' + where)
+    pose(accelerating)
+    assert.deepEqual(pose(standing), stopped, 'a backward seek gives the same pose, ' + where)
   }
 })
 
@@ -387,8 +441,9 @@ test('a runner scoring from first plants on second, third and home', () => {
 })
 
 test('arm drive relaxes into the jog and clears the inside thigh on turns', () => {
-  for (const play of overruns(plays)) {
+  for (const play of walkBacks()) {
     const { actor, pose } = runner(play)
+    const where = `play ${play.index} (${play.summary})`
     const length = 0.34 * profile(actor).stature
     function highestHand(start, end) {
       let highest = -Infinity
@@ -397,7 +452,7 @@ test('arm drive relaxes into the jog and clears the inside thigh on turns', () =
         for (const [j, { hand, elbow, shoulder }] of p.arms.entries()) {
           const { hip, knee } = p.legs[j]
           const closest = new Line3(hip, knee).closestPointToPoint(hand, true, new Vector3())
-          assert.ok(hand.distanceTo(closest) > 0.16)
+          assert.ok(hand.distanceTo(closest) > 0.16, 'the hand clears the thigh, ' + where)
           assert.ok(Math.abs(hand.distanceTo(elbow) - length) < 1e-6)
           assert.ok(Math.abs(elbow.distanceTo(shoulder) - length) < 1e-6)
           highest = Math.max(highest, hand.z - p.neck.z)
@@ -405,10 +460,14 @@ test('arm drive relaxes into the jog and clears the inside thigh on turns', () =
       }
       return highest
     }
-    const sprint = highestHand(3, 5)
-    const turn = highestHand(6, 7.25)
-    const jog = highestHand(7.25, 9)
-    assert.ok(sprint > turn + 0.15 && sprint > jog + 0.2)
+    // The last two seconds to first, the second around his turn, and the
+    // walk back after it, all found from his route.
+    const atFirst = closestTo(actor, new Vector3(d, d), 0, turnaround(actor))
+    const turnAt = turnaround(actor)
+    const sprint = highestHand(atFirst - 2, atFirst)
+    const turn = highestHand(turnAt - 0.5, turnAt + 0.5)
+    const jog = highestHand(turnAt + 0.5, Math.min(turnAt + 2.25, play.duration))
+    assert.ok(sprint > turn + 0.15 && sprint > jog + 0.2, 'the hands drive high in the sprint and relax after, ' + where)
   }
 })
 
