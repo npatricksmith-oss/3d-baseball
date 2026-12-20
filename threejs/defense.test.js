@@ -9,7 +9,7 @@ import { bagOffset, fitToBase } from './motion.js'
 import { fieldingWindow, playerPose } from './defense.js'
 import { swingTiming, swingPose } from './swing.js'
 import { review } from './review.js'
-import { ballAt } from './tracks.js'
+import { ballAt, poseAt } from './tracks.js'
 
 const { park, plays } = JSON.parse(readFileSync('public/replay.json'))
 for (const play of plays) {
@@ -296,6 +296,32 @@ test('the glove-side leg strides out while the other stays on first', () => {
     if (!e.terminal) assert.ok(pose(0.18).legs[g].ankle.z > 0.22)
     assert.deepEqual(pose(0), s)
   }
+})
+
+// A throw is driven from the ground. A fielder with time to set his
+// feet sits back over the rear leg, then carries his hips toward the
+// target and up onto the front leg as the ball comes out.
+test('a set throw gathers over the back leg and drives onto the front', () => {
+  let throws = 0
+  for (const play of plays) {
+    const { timing, events } = review(play)
+    for (const e of events) {
+      if (e.throwAt == null || e.bag || e.touches?.length || e.diving) continue
+      const at = e.throwAt
+      const [before, after] = [at - 0.1, at + 0.1].map((t) => poseAt(e.actor.track, t).position)
+      // Not a throw on the run, and not an underhand flip.
+      if (before.distanceTo(after) / 0.2 > 0.75 || ballAt(play.ball, at).z < 1.25) continue
+      throws++
+      const pose = (t) => playerPose(play, e.actor, t, timing.contact, events, park.base)
+      const toward = ballAt(play.ball, at + 0.12).sub(ballAt(play.ball, at + 0.02)).setZ(0).normalize()
+      const gathered = pose(at - 0.23).pelvis
+      const driven = pose(at - 0.02).pelvis
+      const label = `play ${play.index} fielder ${e.actor.id}`
+      assert.ok(driven.clone().sub(gathered).dot(toward) > 0.3, label + ' hips toward the target')
+      assert.ok(driven.z - gathered.z > 0.08, label + ' hips up onto the front leg')
+    }
+  }
+  assert.ok(throws, 'no set throws')
 })
 
 test('the relay changes support feet over second, then steps toward first', () => {

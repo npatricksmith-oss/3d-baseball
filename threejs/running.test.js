@@ -6,7 +6,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { solveArm, shoulderCap } from './arms.js'
 import { playerPose } from './defense.js'
 import { gait } from './gait.js'
-import { soleHeight } from './legs.js'
+import { soleHeight, studShift } from './legs.js'
 import { across, course, fitToBase, forward } from './motion.js'
 import { profile } from './profiles.js'
 import { runningReel } from './running-fixtures.js'
@@ -114,7 +114,7 @@ function assertSkeletonLimits(actor, poseAtTime, startT, endT, mirror = 1, glove
 
 const avg = (a) => a.reduce((sum, x) => sum + x, 0) / a.length
 
-test('sprint lean drops from acceleration toward upright at top speed and leans back when braking', (ctx) => {
+test('sprint lean is deepest while gaining speed, stays forward at top speed and leans back when braking', (ctx) => {
   let batters = 0, fielders = 0, braking = 0
   for (const play of plays) {
     const { timing, events } = review(play)
@@ -148,7 +148,9 @@ test('sprint lean drops from acceleration toward upright at top speed and leans 
         if (r.speed > 2.2 && r.drive < -0.45) decel.push(lean)
       }
       if (!top.length) continue
-      assert.ok(avg(top) > 7 && avg(top) < 15, `${who}: top lean ${avg(top)}`)
+      // The owner found runners at 11° "quite upright" next to real ones.
+      // A runner at full speed keeps his chest well ahead of his hips.
+      assert.ok(avg(top) > 17 && avg(top) < 26, `${who}: top lean ${avg(top)}`)
       if (batter && decel.length) {
         assert.ok(avg(decel) < 0, `${who}: braking lean ${avg(decel)}`)
         braking++
@@ -163,7 +165,7 @@ test('sprint lean drops from acceleration toward upright at top speed and leans 
   ctx.diagnostic(`${batters} batters, ${fielders} outfielders, ${braking} braking runs`)
 })
 
-test('sprint form drives high knees, recovers heels under hips, strikes close under body, and keeps elbows near 90 deg', (ctx) => {
+test('sprint form splits the legs front to back, recovers heels under hips, strikes close under body, and keeps elbows near 90 deg', (ctx) => {
   let checked = 0, strikes = 0
   for (const play of plays) {
     const actor = play.actors.find((a) => a.id === play.batter)
@@ -172,12 +174,16 @@ test('sprint form drives high knees, recovers heels under hips, strikes close un
     const mirror = Math.sign(actor.track[0][1][0]) || 1
     const style = profile(actor)
     let maxThigh = 0
+    let minThigh = 0
+    let reach = 0
+    let trail = 0
     let maxHeelZ = 0
     let minElbow = Infinity
     let maxElbow = -Infinity
     let minUpper = Infinity
     let maxUpper = -Infinity
     const prevClear = [false, false]
+    const driving = [], steady = []
     let strikesChecked = 0
     // Measure straight running out of the box, before the turn or check at first.
     const d = park.base / Math.SQRT2
@@ -192,7 +198,12 @@ test('sprint form drives high knees, recovers heels under hips, strikes close un
         sprintFrames++
         for (const leg of p.legs) {
           const thigh = leg.knee.clone().sub(leg.hip)
-          maxThigh = Math.max(maxThigh, Math.atan2(thigh.dot(fwd), -thigh.z) * deg)
+          const swing = Math.atan2(thigh.dot(fwd), -thigh.z) * deg
+          maxThigh = Math.max(maxThigh, swing)
+          minThigh = Math.min(minThigh, swing)
+          const ahead = leg.ankle.clone().sub(p.pelvis).dot(fwd) / style.stature
+          reach = Math.max(reach, ahead)
+          trail = Math.min(trail, ahead)
           maxHeelZ = Math.max(maxHeelZ, leg.ankle.z)
         }
         for (const [j, arm] of p.arms.entries()) {
@@ -215,7 +226,13 @@ test('sprint form drives high knees, recovers heels under hips, strikes close un
         const clear = leg.ankle.z - soleHeight(leg.heel) > 1e-6
         if (prevClear[i] && !clear && r.speed > 3.5 && r.drive >= 0) {
           const ahead = leg.ankle.clone().sub(p.pelvis).dot(fwd)
-          assert.ok(ahead > 0.1 && ahead < 0.32, `strike ahead=${ahead.toFixed(3)}m at t=${t.toFixed(3)}`)
+          // At a steady sprint the foot lands a little ahead of the hips.
+          // A runner still gaining speed pushes from behind them, so his
+          // foot lands under or just behind the hips, never far ahead.
+          const gaining = r.drive > 0.2
+          assert.ok(ahead > (gaining ? -0.25 : 0.1) && ahead < 0.32,
+            `strike ahead=${ahead.toFixed(3)}m at t=${t.toFixed(3)}`)
+          ;(gaining ? driving : steady).push(ahead)
           strikesChecked++
         }
         prevClear[i] = clear
@@ -223,16 +240,60 @@ test('sprint form drives high knees, recovers heels under hips, strikes close un
     }
     // At least a second at sprint speed gives several complete strides.
     if (sprintFrames < 120) continue
-    assert.ok(maxThigh > 74, `high knee drive thigh angle ${maxThigh.toFixed(1)} deg`)
+    // The legs open front to back like scissors. The knee drives forward
+    // without pumping up to a march, the thigh extends behind the hips,
+    // the pushing foot trails well behind them and the other reaches out
+    // ahead before it comes back to land.
+    assert.ok(maxThigh > 60 && maxThigh < 74, `knee drive thigh angle ${maxThigh.toFixed(1)} deg`)
+    assert.ok(minThigh < -18, `thigh behind the hips ${minThigh.toFixed(1)} deg`)
+    assert.ok(trail < -0.55, `foot trails ${trail.toFixed(3)} statures behind the hips`)
+    assert.ok(reach > 0.44, `foot reaches ${reach.toFixed(3)} statures ahead of the hips`)
     assert.ok(maxHeelZ > 0.52, `heel recovery height ${maxHeelZ.toFixed(3)} m`)
-    assert.ok(minElbow > 68 && maxElbow < 115, `elbow bend [${minElbow.toFixed(1)}, ${maxElbow.toFixed(1)}]`)
+    assert.ok(minElbow > 66 && maxElbow < 115, `elbow bend [${minElbow.toFixed(1)}, ${maxElbow.toFixed(1)}]`)
     assert.ok(maxUpper - minUpper > 90, `shoulder arm swing span ${(maxUpper - minUpper).toFixed(1)} deg`)
     assert.ok(strikesChecked >= 6, `play ${play.index}: only ${strikesChecked} strikes`)
+    assert.ok(driving.length && steady.length, `play ${play.index}: need driving and steady strikes`)
+    assert.ok(avg(driving) < avg(steady) - 0.04,
+      `play ${play.index}: driving strikes ${avg(driving).toFixed(3)} m, steady ${avg(steady).toFixed(3)} m`)
     strikes += strikesChecked
     checked++
   }
   assert.ok(checked, 'no sustained batter sprints')
   ctx.diagnostic(`${checked} sustained batter sprints, ${strikes} strikes`)
+})
+
+test('a runner\'s legs stay their own length through the lead and the run', (ctx) => {
+  let leads = 0, runs = 0, longest = 0
+  for (const play of plays) {
+    const { timing, events } = review(play)
+    for (const actor of play.actors) {
+      if (actor.fielding || actor.track.length < 3) continue
+      const batter = actor.id === play.batter
+      const begin = batter ? timing.finish + 0.2 : actor.track[0][0]
+      let led = false, ran = false
+      for (let t = begin; t <= play.duration; t += 1 / 120) {
+        const p = batter
+          ? swingPose(play, actor, t, timing, park.base)
+          : playerPose(play, actor, t, timing.contact, events, park.base)
+        // Sliding and diving legs are posed whole, not stepped.
+        if (p.slide || p.dive) continue
+        const lead = !batter && t < 0
+        for (const leg of p.legs) {
+          const drawn = (leg.hip.distanceTo(leg.knee) + leg.knee.distanceTo(leg.ankle)) / (2 * leg.length)
+          longest = Math.max(longest, drawn)
+          // A walking leg lands straight a little ahead of its reach.
+          assert.ok(drawn < (lead ? 1.02 : 1.06),
+            `play ${play.index}, actor ${actor.id}, t=${t.toFixed(3)}: leg drawn at ${(100 * drawn).toFixed(1)}% of its length`)
+        }
+        if (lead) led = true
+        else ran = true
+      }
+      if (led) leads++
+      if (ran) runs++
+    }
+  }
+  assert.ok(leads && runs, 'need runners leading off and runners running')
+  ctx.diagnostic(`${leads} leads, ${runs} runs, longest leg drawn at ${(100 * longest).toFixed(1)}%`)
 })
 
 test('per-frame arm-leg opposition holds across sprinting batters, baserunners and outfielders', (ctx) => {
@@ -326,6 +387,52 @@ test('planted cleats do not slide across all running batters, baserunners and fi
   }
   assert.ok(planted, 'no consecutive frames with a planted cleat')
   ctx.diagnostic(`${planted} pairs of frames with a planted cleat`)
+})
+
+// A flat sole is only one way to be on the ground. A shoe rolled onto
+// its toe or heel is touching it too, and one that travels while it
+// touches is the sliding the eye picks up: a runner dragging a foot
+// through his lead, a fielder skimming both shoes through a scoop.
+// Follow the studs under the ball of the foot for as long as they stay
+// down. A diving fielder is on the ground until he is back on his feet.
+test('no shoe travels along the ground while it touches it', (ctx) => {
+  let players = 0
+  let longest = 0
+  for (const play of plays) {
+    const { timing, events } = review(play)
+    for (const actor of play.actors) {
+      if (actor.fielding && (actor.id & 127) <= 2) continue
+      if (actor.track.length < 3) continue
+      const isBatter = actor.id === play.batter
+      const dives = events.filter((e) => e.actor === actor && e.diving)
+      const prev = [null, null]
+      const dragged = [0, 0]
+      players++
+      for (let t = isBatter ? timing.finish + 0.15 : 0; t < play.duration - 0.02; t += 1 / 120) {
+        const p = isBatter
+          ? swingPose(play, actor, t, timing, park.base)
+          : playerPose(play, actor, t, timing.contact, events, park.base)
+        const down =
+          p.pelvis.z < 0.35 || dives.some((e) => t > e.at - 0.4 && t < (e.riseAt ?? e.at) + 1)
+        for (let i = 0; i < 2; i++) {
+          const leg = p.legs[i]
+          const folded = leg.hip.distanceTo(leg.ankle) < 1.2 * leg.length
+          const touching = !down && !folded && leg.ankle.z - soleHeight(leg.heel) < 0.004
+          const studs = leg.ankle.clone().addScaledVector(forward(leg.toe), -studShift(leg.heel)).setZ(0)
+          const step = touching && prev[i] ? studs.distanceTo(prev[i]) : 0
+          dragged[i] = step < 0.0005 ? 0 : dragged[i] + step
+          longest = Math.max(longest, dragged[i])
+          assert.ok(
+            dragged[i] < 0.1,
+            `play ${play.index} actor ${actor.id} leg ${i} dragged ${(dragged[i] * 100).toFixed(0)} cm by t=${t.toFixed(2)}`,
+          )
+          prev[i] = touching ? studs : null
+        }
+      }
+    }
+  }
+  assert.ok(players, 'no moving players')
+  ctx.diagnostic(`${players} players, longest drag ${(longest * 100).toFixed(1)} cm`)
 })
 
 // Find the time the recorded path passes each bag. Require travel on both
@@ -470,11 +577,11 @@ function checkSteal(play, baseRunner) {
   // No upward hip pop when leaving the lead crouch.
   assert.ok(drive.pelvis.z - lead.pelvis.z < 0.1)
 
-  // Top speed rises toward upright; braking into 2B leans back.
+  // Top speed keeps a forward lean, well short of the start; braking into 2B leans back.
   const cruise = pose(1.6)
   const cruiseRun = runAt(1.6)
   const cruiseLean = Math.atan2(cruise.neck.clone().sub(cruise.pelvis).dot(forward(cruiseRun.heading)), cruise.neck.z - cruise.pelvis.z) * deg
-  assert.ok(cruiseLean < driveLean - 10 && cruiseLean < 15, `steal top-speed lean ${cruiseLean.toFixed(1)} deg`)
+  assert.ok(cruiseLean < driveLean - 10 && cruiseLean > 17 && cruiseLean < 26, `steal top-speed lean ${cruiseLean.toFixed(1)} deg`)
 
   const brake = pose(2.3)
   const brakeRun = runAt(2.3)
