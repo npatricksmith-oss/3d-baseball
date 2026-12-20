@@ -32,6 +32,7 @@ pub fn export(game: &mut Game, n: u8, half: &str) -> Result<Vec<Value>, Box<dyn 
     let mut plays = vec![];
     while game.st.inning <= n && !game.finished() {
         let side = game.st.half.batting();
+        let inning = game.st.inning;
         let selected = game.st.inning == n && (half == "both" || half == ["top", "bottom"][side]);
         let before = selected.then(|| snapshot(&game.st));
         // A pickoff can end the half or the game before another pitch.
@@ -46,15 +47,44 @@ pub fn export(game: &mut Game, n: u8, half: &str) -> Result<Vec<Value>, Box<dyn 
             after["inning"] = json!(n);
             after["top"] = json!(side == 0);
         }
-        plays.push(match action {
+        let mut play = match action {
             Action::Pitch(step) => pitch_replay(game, &step, side, before, after)?,
             Action::ThrowOver(pick) => pickoff_replay(game, &pick, before, after)?,
-        });
+        };
+        // The play that ends a half, or the game, carries the line score for the card shown after it.
+        if game.st.half.batting() != side || game.finished() {
+            play["pitch"]["lineScore"] = line_score(game, inning, side)?;
+        }
+        plays.push(play);
     }
     if plays.is_empty() {
         return Err("that inning or half was not played".into());
     }
     Ok(plays)
+}
+
+/// The line score as the sim's box score reads it from the event log so far: runs by inning
+/// (a home half not batted has no entry, which the viewer shows as X once the game is final),
+/// hits and errors. Read only; the game is not touched. The log already holds the start of the
+/// next half, so while the game goes on each side is cut to the halves played, `inning` for the
+/// side that just batted and for the home side after it, one fewer for the home side before it.
+fn line_score(game: &Game, inning: u8, side: usize) -> Result<Value, Box<dyn Error>> {
+    let box_score = bb_stats::box_score(&game.log_through(u32::MAX))
+        .map_err(|e| format!("line score: {e:?}"))?;
+    let mut runs = box_score.linescore;
+    if !game.finished() {
+        let played = [inning as usize, inning as usize - (side == 0) as usize];
+        for (side_runs, n) in runs.iter_mut().zip(played) {
+            side_runs.truncate(n);
+        }
+    }
+    Ok(json!({
+        "runs": runs,
+        "total": box_score.teams.each_ref().map(|t| t.runs),
+        "hits": box_score.teams.each_ref().map(|t| t.h),
+        "errors": box_score.teams.each_ref().map(|t| t.errors),
+        "final": game.finished(),
+    }))
 }
 
 fn pickoff_replay(
