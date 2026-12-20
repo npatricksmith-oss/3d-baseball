@@ -115,7 +115,7 @@ fn force_at_third_preserves_the_order_pitchers_put_runners_on() {
 }
 
 #[test]
-fn scorer_v2_charges_the_single_to_the_reliever_after_a_tag_at_home() {
+fn scorer_charges_the_single_to_the_reliever_after_a_tag_at_home() {
     let score = check_run_charge(ev::PaResult::Single, 4, ev::OutKind::Tag, None, false, &[0, 1, 0]);
-    assert_eq!(score.scorer_version, 2);
+    assert_eq!(score.scorer_version, 9);
 }

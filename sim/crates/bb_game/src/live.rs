@@ -11948,7 +11948,7 @@ impl<'a> Sim<'a> {
                     }
                     self.f[by].carry_touch = None;
                     // Scorer evidence (rules-spec §10.2): he is carrying the ball to put a runner out.
-                    if !self.out.scorer_carries.iter().any(|c| c.fielder == fd.id && c.base == o.base) {
+                    if !self.out.scorer_carries.iter().any(|c| c.fielder == fd.id && c.base == o.base && c.runner == self.r[o.runner].id) {
                         let batter_goal = self.r.iter().find(|r| r.start == 0).map(|r| r.goal).unwrap_or(0);
                         self.out.scorer_carries.push(ScorerCarryFact { fielder: fd.id, t: self.t, base: o.base, batter_goal, runner: self.r[o.runner].id });
                     }
@@ -19548,6 +19548,46 @@ mod tests {
         for (k, r) in roles.iter().enumerate() {
             assert_eq!(r[0], Role::Chase, "tick {k}: {r:?}");
             assert!(!r[1..].contains(&Role::Chase), "tick {k}: {r:?}");
+        }
+    }
+
+    // A hard grounder through either hole needs one outfielder even while a
+    // middle infielder is known to be chasing and all three outfielders have left it.
+    #[test]
+    fn one_outfielder_chases_a_hard_grounder_through_the_hole() {
+        const B2: usize = 3;
+        let fx = fixture(&[]);
+        let inp = input(
+            &fx,
+            vec![RunnerIn {
+                id: fx.st.batter,
+                base: 0,
+                speed: 8.2,
+                tau_s: bb_agents::running::LEAGUE_TAU_S,
+            }],
+        );
+        for (side, infielder) in [(-1.0, SS), (1.0, B2)] {
+            let mut st = fx.st.clone();
+            let mut sim = new_sim(&inp, &mut st);
+            loose_ball(
+                &mut sim,
+                1.0,
+                Vec3::new(side * 16.0, 30.0, 0.05),
+                Vec3::new(side * 12.0, 22.0, 0.0),
+            );
+            sim.t += CALL_HEARD_S + 2.0 * DT;
+            assert!(!sim.ball_still_up());
+            known_chaser(&mut sim, infielder, 0);
+            for i in 6..9 {
+                known_doing(&mut sim, i, Role::Idle);
+            }
+            let first = (6..9)
+                .find(|&i| (6..9).all(|j| i == j || sim.publicly_before(i, j)))
+                .unwrap();
+            for (tick, roles) in hearing_cycles(&mut sim, 1.0).iter().enumerate() {
+                let chasing: Vec<_> = (6..9).filter(|&i| roles[i] == Role::Chase).collect();
+                assert_eq!(chasing, [first], "side {side}, tick {tick}: {roles:?}");
+            }
         }
     }
 

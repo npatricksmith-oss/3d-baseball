@@ -41,3 +41,5 @@ Checked 2026-12-17: geometry audited, sources read.
 ## As built
 
 Moved the closest twins back to keep the roofline even. Brought the Coronado crossing to the left edge. Emerald Plaza gets a cluster of six-sided shafts, and Midway has a flight deck and island. The carrier sits in front of the low blocks on the near side of the water.
+
+Three.js viewer: the Pinnacle on the Park pair moves in from -23° to -19° to stay clear of the score box in the top-left corner.

@@ -41,3 +41,5 @@ Checked 2026-12-17: geometry audited, sources read.
 ## As built
 
 Bartle Hall gets four sculpted pylons across a single hall. Spread the downtown towers to the right of them and brought the memorial and station into the left edge.
+
+Three.js viewer: the Sheraton Crown Center moves in from -29° to -21° to stay clear of the score box in the top-left corner.

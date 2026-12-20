@@ -10,6 +10,7 @@ import { part } from './shapes.js'
 import { playerRig } from './rig.js'
 import { playerPose } from './defense.js'
 import { swingPose, swingBat } from './swing.js'
+import { skyline } from './skyline.js'
 
 export function createScene(canvas, data, athlete) {
   const renderer = new T.WebGLRenderer({ canvas })
@@ -43,6 +44,23 @@ export function createScene(canvas, data, athlete) {
   world.rotation.x = -Math.PI / 2
   scene.add(world)
   park(world, data.park)
+  // The home club's city stands kilometres beyond the park's 500 m depth
+  // range. Draw it first through a matching long lens, then the park over it.
+  const city = skyline(data.park.id)
+  const far = city && {
+    scene: new T.Scene(),
+    camera: new T.PerspectiveCamera(43, 1, 40, 40000),
+  }
+  if (far) {
+    far.scene.background = scene.background
+    scene.background = null
+    const ground = new T.Group()
+    ground.rotation.x = -Math.PI / 2
+    ground.add(city)
+    ground.updateMatrixWorld(true)
+    far.scene.add(ground)
+    renderer.autoClear = false
+  }
   const ball = mesh(world, new T.SphereGeometry(0.037, 20, 16), '#fffdf2')
   ball.castShadow = true
   ball.material.emissive.setHex(0x48453c)
@@ -243,6 +261,15 @@ export function createScene(canvas, data, athlete) {
     sun.shadow.camera.updateProjectionMatrix()
     sun.target.position.set(target.x, 0, -target.y)
     sun.position.copy(sun.target.position).add(new T.Vector3(-43, 62, 32))
+    if (far) {
+      far.camera.position.copy(camera.position)
+      far.camera.quaternion.copy(camera.quaternion)
+      far.camera.fov = fov
+      far.camera.aspect = camera.aspect
+      far.camera.updateProjectionMatrix()
+      renderer.render(far.scene, far.camera)
+      renderer.clearDepth()
+    }
     renderer.render(scene, camera)
   }
 }

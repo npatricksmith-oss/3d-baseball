@@ -2,7 +2,7 @@
 //! on a hit, by the official scorer's ruling: first to third on a single, second to home on a
 //! single, first to home on a double, over games from seed 0, with the tags the lab counts.
 //! `-- [games] [first seed]`; the rates count the runner put out on the play too (2026-12-09); also the scorer's hits by bases (single, double, triple, home run).
-use bb_game::{game::{Game,classify_bip},play::FielderAttrs};
+use bb_game::{game::Game,play::FielderAttrs};
 use bb_rules::{Event,Input,OutKind};
 use bb_stats::scorer::{score_play,Outcome,DEFAULT_CHOICE_MARGIN_S};
 fn main(){
@@ -14,8 +14,9 @@ fn main(){
   loop {
    let Some(s)=g.step_pitch() else {break};
    warnings+=s.rules_events.iter().filter(|e|matches!(e,Event::RulesWarning{..})).count();
-   let (reached,hit)=classify_bip(s.batter,&s.rules_events,&s.facts);
-   if reached {
+   let outcome=s.scorer_ruling.map(|r| r.outcome);
+   let hit=matches!(outcome,Some(Outcome::Hit(_)));
+   if hit || outcome==Some(Outcome::FieldersChoice) {
     if hit {hits+=1}
     for e in &s.rules_events {if let Event::RunnerOut{runner,kind:OutKind::Tag,..}=e {outs[if hit {if *runner==s.batter {0}else{1}}else{2}]+=1}}
    }
@@ -37,5 +38,5 @@ fn main(){
    }
   }
  }
- println!("games {n} from {first}, hits 1B/2B/3B/HR {by_bases:?}, rates [opportunities, taken, out] {counts:?}, lab hit plays {hits}, tags batter/other/FC {outs:?}, warnings {warnings}");
+ println!("games {n} from {first}, hits 1B/2B/3B/HR {by_bases:?}, rates [opportunities, taken, out] {counts:?}, hit plays {hits}, tags batter/other/FC {outs:?}, warnings {warnings}");
 }

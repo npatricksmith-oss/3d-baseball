@@ -88,6 +88,16 @@ replay exports from every club and Cedar Hollow.
 Omit `--park` to play at Cedar Hollow. Running `npm run dev` or `npm run build`
 exports the default replay again.
 
+Each club's park also shows its own city beyond the outfield, built from
+simple shapes in `skyline.js` from the [city notes](../docs/research/city-skylines/README.md).
+The viewer picks it from the exhibition's park number (`--park`). League Hub
+games are still drawn in the exhibition's park and city until each club's own
+park is drawn (#266). Cedar Hollow and older recordings have none.
+The city is drawn first through a long lens that matches the camera, then
+the park over it. Seen from behind home, no landmark goes behind the score
+box at the owner's usual window sizes; `node --test skyline.test.js` checks
+that for every city. See [City skylines](../docs/park-visuals.md#city-skylines).
+
 League Hub gets the park from the scheduled home club. A saved league
 game from before named fields uses Cedar Hollow and its original weather.
 Both modes use the same wall geometry exporter.
@@ -313,7 +323,8 @@ takes over. The recorded grip and collision are unchanged.
 ### Close-up rendering
 
 Eight skin maps and facial shape controls vary the jaws, noses, brows,
-complexions and facial hair. A soft tint under the curved bill keeps the eyes
+complexions and facial hair. Hair stays visible when the camera switches
+to a simpler face during a pitch. A soft tint under the curved bill keeps the eyes
 readable even when the camera switches to a wide shot. Helmet highlights
 are sharper than the highlights on cloth. Try **Batter close-up** on plays
 9, 31 and 33, then reverse the slider to compare the same players again.
