@@ -88,6 +88,12 @@ function elbowAt(shoulder, hand, pole, stature) {
 
 const up = new V(0, 0, 1)
 const releaseEnd = 0.31
+// A hitter bends into his run as his legs push him out of the box, not
+// before: he is fully down once he has gone about this far toward
+// first, in metres. The hand-over from his finish lasts at most this
+// long after the bat's last sample, in seconds.
+const BEND_OVER = 1.2
+const handover = 0.6
 
 // Interpolate arm directions in the turning chest frame. Blending
 // elbow positions would shorten the bones on the way out of the box.
@@ -140,7 +146,7 @@ function letGo(last, chest, neck, arm, side) {
 export function swingPose(play, actor, t, timing, base) {
   const { finish } = timing
   const last =
-    t > finish && t < finish + releaseEnd ? pose(play, actor, finish, timing, base) : null
+    t > finish && t < finish + handover ? pose(play, actor, finish, timing, base) : null
   return pose(play, actor, t, timing, base, last)
 }
 
@@ -201,8 +207,15 @@ function pose(play, actor, t, timing, base, last, planning = false) {
       ? hipTurn
       : chest + Math.sign(coil) * (0.83 + 0.21 * Math.tanh((Math.abs(coil) - 0.83) / 0.21))
   // Drive low out of the box, then rise as the first strides lengthen.
-  const drive =
-    ease(t, contact + 0.085, finish + 0.16) * (1 - ease(t, finish + 0.22, finish + 0.85))
+  // A hitter who runs the ball out gets low as he gets going. His hips
+  // sink and his chest comes forward with the ground he has covered, so
+  // the legs are already pushing him toward first while he bends.
+  // He comes back past the box when he scores: only the start counts.
+  const gone = root.clone().sub(start).setZ(0).length()
+  const drive = run.box
+    ? ease(gone, 0.05, BEND_OVER) *
+      (1 - Math.max(ease(gone, 1.4, 4), ease(t, finish + 1, finish + 1.6)))
+    : ease(t, contact + 0.085, finish + 0.16) * (1 - ease(t, finish + 0.22, finish + 0.85))
   const pelvis = root
     .clone()
     .add(
@@ -317,9 +330,20 @@ function pose(play, actor, t, timing, base, last, planning = false) {
     const carried = last.neck.clone().sub(anchor).add(root)
     // He is already tipping toward first as he lets go. Keep that going
     // at the same rate, without a pause, and ease into the running lean.
-    const tip = MathUtils.clamp((t - finish) / 0.27, 0, 1)
-    neck.lerp(carried, 1 - (0.8 * tip * (1 - tip) ** 2 + tip * tip * (3 - 2 * tip)))
-    pelvis.lerp(last.pelvis.clone().sub(anchor).add(root), 1 - ease(t, finish, finish + 0.147))
+    // A hitter running the ball out tips with the ground he covers.
+    const from = anchor.clone().sub(start).setZ(0).length()
+    const tip = run.box
+      ? Math.max(
+          MathUtils.clamp((gone - from) / Math.max(0.1, BEND_OVER - from), 0, 1),
+          ease(t, finish + handover - 0.15, finish + handover),
+        )
+      : MathUtils.clamp((t - finish) / 0.27, 0, 1)
+    const over = 0.8 * tip * (1 - tip) ** 2 + tip * tip * (3 - 2 * tip)
+    neck.lerp(carried, 1 - over)
+    pelvis.lerp(
+      last.pelvis.clone().sub(anchor).add(root),
+      1 - (run.box ? over : ease(t, finish, finish + 0.147)),
+    )
   }
   const balance = run.balance * exit
   const legs = [],

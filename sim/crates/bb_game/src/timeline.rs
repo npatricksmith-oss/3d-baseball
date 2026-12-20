@@ -246,6 +246,31 @@ pub fn encode(step: &PitchStep, st: &RulesState, rosters: &crate::roster::Roster
     };
     let mut bat_samples: Vec<tl::BatSample> = Vec::new();
     let batter_spot = step.viz.standing.last().map(|(_, at)| *at);
+    // The hitter starts for first while his swing is still finishing (`live::BATTER_START`
+    // after contact; the follow-through lasts about 0.34 s). The bat is in his hands, so from
+    // then on it goes with him: each sample moves as far as he has gone from his spot in the
+    // box (owner, 2026-12-20). His position between the track's knots is read as a viewer
+    // reads it, on a straight line, so the bat stays in the hands that are drawn. Presentation
+    // only: contact is over before he moves, and nothing here feeds back into the game.
+    let batter_track = tracks
+        .iter()
+        .find(|(id, _)| *id == step.batter)
+        .map(|(_, v)| v.as_slice())
+        .unwrap_or(&[]);
+    let gone_from_box = |t: f64| -> Option<Vec3> {
+        let at = batter_spot?;
+        let i = batter_track.partition_point(|k| k.0 <= t);
+        let pos = match (
+            i.checked_sub(1).map(|j| batter_track[j]),
+            batter_track.get(i),
+        ) {
+            (Some(a), Some(b)) if b.0 > a.0 => a.1 + (b.1 - a.1) * ((t - a.0) / (b.0 - a.0)),
+            (Some(a), _) => a.1,
+            (None, _) => return None,
+        };
+        let gone = pos - at;
+        (gone.norm() > 0.0).then_some(gone)
+    };
     let batter_attrs = step.viz.batter_attrs.as_ref();
     if let (Some(at), Some(ba)) = (batter_spot, batter_attrs) {
         use bb_agents::swing::{
@@ -288,6 +313,7 @@ pub fn encode(step: &PitchStep, st: &RulesState, rosters: &crate::roster::Roster
                     let k = sw.at(t);
                     (k.knob, k.axis)
                 };
+                let knob = gone_from_box(t).map_or(knob, |gone| knob + gone);
                 bat_samples.push(tl::BatSample::new(t as f32, &v3f(knob), &quat_from_x(axis)));
             }
         } else {
@@ -765,5 +791,85 @@ mod tests {
             }
         }
         assert!(checked >= 3, "only {checked} walks with runners on");
+    }
+
+    // The bat is in the hitter's hands, so once he has left the box it goes with him (owner,
+    // 2026-12-20). On every ball he hits, each bat sample after contact is the swing's own,
+    // moved by as far as he has gone from his spot at that instant: unmoved while he stands,
+    // and with him once he runs.
+    #[test]
+    fn the_bats_finish_goes_with_the_hitter() {
+        use bb_physics::contact::BatPose;
+        let (mut carried, mut farthest) = (0, 0.0f64);
+        for seed in [0u64, 1, 2] {
+            let mut game = Game::new(seed, true);
+            while let Some(step) = game.step_pitch() {
+                let Some(sw) = &step.record.swing else {
+                    continue;
+                };
+                if step.record.contact_state.is_none() || sw.t_brake.is_some() {
+                    continue;
+                }
+                let bytes = encode(&step, &game.st, &game.rosters);
+                let timeline = flatbuffers::root::<tl::PlayTimeline>(&bytes).unwrap();
+                let knots: Vec<(f64, bb_math::Vec3)> = timeline
+                    .actors()
+                    .unwrap()
+                    .iter()
+                    .find(|a| a.agent() == step.batter)
+                    .unwrap()
+                    .root()
+                    .unwrap()
+                    .iter()
+                    .map(|k| {
+                        (
+                            k.t() as f64,
+                            bb_math::Vec3::new(
+                                k.p().x() as f64,
+                                k.p().y() as f64,
+                                k.p().z() as f64,
+                            ),
+                        )
+                    })
+                    .collect();
+                let spot = knots[0].1;
+                let mut gone_most = 0.0f64;
+                for s in timeline
+                    .bat()
+                    .unwrap()
+                    .samples()
+                    .unwrap()
+                    .iter()
+                    .filter(|s| s.t() as f64 > sw.t_c)
+                {
+                    let t = s.t() as f64;
+                    let gone = at(&knots, t) - spot;
+                    let knob = bb_math::Vec3::new(
+                        s.knob().x() as f64,
+                        s.knob().y() as f64,
+                        s.knob().z() as f64,
+                    );
+                    let off = (knob - (sw.at(t).knob + gone)).norm();
+                    assert!(
+                        off < 2e-3,
+                        "seed {seed} play {}: at {t:.3} s the bat is {off:.3} m from his hands",
+                        step.play
+                    );
+                    gone_most = gone_most.max(gone.norm());
+                }
+                if gone_most > 0.05 {
+                    carried += 1;
+                }
+                farthest = farthest.max(gone_most);
+            }
+        }
+        assert!(
+            carried > 20,
+            "only {carried} hitters left the box with the bat still in hand"
+        );
+        assert!(
+            farthest < 0.5,
+            "the bat went {farthest:.2} m: he lets go when the swing ends"
+        );
     }
 }

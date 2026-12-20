@@ -151,15 +151,29 @@ behind. These are still short of the clips, where the foot trails close
 to a metre. The viewer's legs are held to their own length, and the
 recorded runner covers less ground per step than Witt does.
 
-Two things in these clips the viewer cannot yet show. Hitters carry the
+One thing in these clips the viewer cannot yet show. Hitters carry the
 bat in the bottom hand for a step or two and drop it behind them. The
 viewer's bat disappears when the recorded swing ends (see the bat-drop
-item in [THREEJS-TASKS.md](../THREEJS-TASKS.md)). And in the recording
-the hitter's body starts for first 0.2 s after contact while the bat
-finishes its follow-through in place over the plate for another 0.14 s.
-A real hitter's hands go with him. So a left-handed hitter, whose hands
-finish between him and first base, stays upright until the bat is gone
-and then tips forward faster than the hitters in the clips do.
+item in [THREEJS-TASKS.md](../THREEJS-TASKS.md)).
+
+In the recording the hitter's body starts for first 0.2 s after contact,
+and the bat finishes its follow-through 0.14 s after that. The bat used
+to finish in place over the plate while he left. The owner ruled on
+December 20 that the bat's finish goes with the hitter, so the recording
+now moves each bat sample as far as he has gone from his spot in the
+box: 12 to 19 cm by the end of the swing.
+
+The owner also saw, in the first pictures of this pass, that the hitter
+got into his crouch before he started to move, and that his knees then
+chopped up and down. The hitters in the clips bend while their legs are
+already pushing them toward first. The viewer's hitter now bends and
+sinks with the ground he has covered: he is nearly upright until he has
+gone a shoe length, about half way down after half a metre, and fully
+down in his drive after 1.2 m, about when his second step lands. His
+first steps stay low, with the foot coming up toward the seat only as he
+gathers speed. Judge this from a camera that stays put. A camera that
+follows him hides how far he has travelled, and any run then looks like
+running on the spot.
 
 ## Pitching delivery
 

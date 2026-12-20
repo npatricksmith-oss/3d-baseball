@@ -639,14 +639,25 @@ export function gait(
     )
     // How fully this foot pushed off behind the runner, with its heel up.
     const trailing = from.rise / PUSH_HEEL
+    // A hitter driving out of the box keeps his feet low and pushes them
+    // back at the ground. The foot comes up toward the seat only as he
+    // gathers speed. Lifting it that high on the first short steps reads
+    // as knees chopping up and down on the spot. Only his start counts:
+    // he may slow and go again later in the play.
+    const starting = box
+      ? clamp(2 * drive, 0, 1) *
+        ease(speed, 2.2, 3.4) *
+        (1 - ease(speed, 3.5, 7)) *
+        (1 - ease(t, first + 0.8, first + 1.4))
+      : 0
     const flight = point(
       root,
       heading,
       side * 0.103,
       swingReach * sweep + 0.11 * frontDrive,
       0.092 +
-        (0.131 + 0.264 * sprint) * recovery +
-        0.116 * lift +
+        (0.131 + 0.264 * sprint) * recovery * (1 - 0.6 * starting) +
+        0.116 * lift * (1 - 0.45 * starting) +
         0.09 * frontDrive * (1 - open) +
         open * trailing * KICK * Math.sin(Math.PI * clamp(u / 0.62, 0, 1)) ** 2 -
         open * OPEN_KNEE * Math.sin(Math.PI * clamp((u - 0.44) / 0.38, 0, 1)) ** 2,
