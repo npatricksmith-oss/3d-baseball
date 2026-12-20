@@ -185,7 +185,11 @@ To check the export against the game log, run
 ## Swing and first steps
 
 Watch the rear heel turn up as the front leg braces. The hips start to
-open before the chest. Both gloves hold the bat until its last sample.
+open before the chest. Both gloves hold the bat until its last sample
+(or until the batter leaves the box on a walk or hit-by-pitch), then the
+fingers open and the bat drops cleanly onto the dirt in foul ground (or
+is tossed gently toward the batting team's dugout on a walk or
+hit-by-pitch).
 The top hand folds back toward the ribs as the rear leg comes through.
 Use **Batter** at ¼× to watch the hitter leave the box and run down the line.
 
@@ -194,7 +198,7 @@ Use **Batter** at ¼× to watch the hitter leave the box and run down the line.
 | Setup | −2.400 | The catcher shows a target as the hitter waggles the barrel. |
 | Release | 0.000 | The throwing hand meets the first recorded ball position. |
 | Contact | 0.44549 | Both batting gloves still hold the recorded handle. |
-| Last bat sample | 0.78135 | The bat ends and the arms begin to separate. |
+| Last bat sample | 0.78135 | The fingers open, the bat drops into foul ground, and the arms begin to separate. |
 | First step | 0.91135 | The back foot has passed the front foot and lands. |
 | Pickup | 2.17882 | The second baseman lowers the glove with the bare hand close by. |
 | Throw | 3.07882 | The throwing hand reaches the recorded release point. |
@@ -351,8 +355,13 @@ actor paths, bat, ball and collision. This client has no Unreal dependencies.
 - **Rust replay** starts at 0.000 s. The viewer uses the existing Hermite
   ball curve, linear knob and player positions, and quaternion interpolation
   for the bat. The first duplicate ball timestamp marks contact. The grips
-  follow the handle until the final bat sample. Then the bat disappears.
-  There is no recorded bat drop. Arms can stretch slightly to meet a grip.
+  follow the handle until the batter lets go (`bat-drop.js`): at the final
+  bat sample on a swing he runs out, or as he starts for first on a walk or
+  hit-by-pitch. The fingers open during release, and the bat arcs down onto
+  the dirt, bounces once and slides to rest until the play ends. Swings drop
+  it beside the batter's own box in foul ground; walks and hit-by-pitches
+  toss it toward the batting team's dugout (third-base side in the top half,
+  first-base side in the bottom). Arms can stretch slightly to meet a grip.
 - The exporter reads each player’s throwing hand from the roster and records
   catches, dives and base touches while holding the ball. A defender plants
   a foot at the catch if he touched the bag then. If he carries the ball to

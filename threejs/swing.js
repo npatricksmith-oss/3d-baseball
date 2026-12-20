@@ -1,4 +1,5 @@
 import { battingArms } from './bat-arm.js'
+import { batReleaseTime, leaves } from './bat-drop.js'
 import { legTarget, soleHeight, studShift, withinReach } from './legs.js'
 import { Vector3 as V, MathUtils, Quaternion } from 'three'
 import { poseAt, batAt } from './tracks.js'
@@ -151,19 +152,12 @@ function letGo(last, chest, neck, arm, side) {
   arm.finishGrip = start
 }
 
-// When the recording first moves him off his spot in the box.
-function leaves(track) {
-  const [x, y] = track[0][1]
-  const i = track.findIndex(([, at]) => at[0] !== x || at[1] !== y)
-  return i > 0 ? track[i - 1][0] : null
-}
-
 // After planning, only the first step needs a second pose.
-// Always take it at the last bat sample, including on backward seeks.
+// Always take it at the release instant, including on backward seeks.
 export function swingPose(play, actor, t, timing, base) {
-  const { finish } = timing
+  const dropAt = batReleaseTime(timing, actor.track) ?? timing.finish
   const last =
-    t > finish && t < finish + handover ? pose(play, actor, finish, timing, base) : null
+    t > dropAt && t < dropAt + handover ? pose(play, actor, dropAt, timing, base) : null
   return pose(play, actor, t, timing, base, last)
 }
 
@@ -178,6 +172,7 @@ function pose(play, actor, t, timing, base, last, planning = false) {
   // the recording sends him, then turns and jogs down the line upright.
   // The swing's own clock stops with his bat; `t` is still the play's.
   const went = take ? leaves(actor.track) : null
+  const dropAt = take && went != null ? Math.max(finish, went) : finish
   const now = t
   if (take) t = Math.min(t, finish)
   // His first step leaves the ground as he starts and lands a walking
@@ -299,7 +294,7 @@ function pose(play, actor, t, timing, base, last, planning = false) {
     const offset = neck.clone().sub(pelvis)
     neck.lerp(pelvis.clone().add(offset.setLength(0.52 * stature)), exit)
   }
-  const bat = swingBat(play, actor, now)
+  const bat = swingBat(play, actor, take && went != null && now <= dropAt ? Math.min(now, finish) : now)
   const knob = bat && local(bat.position)
   const grip = bat && local(new V(1, 0, 0).applyQuaternion(bat.rotation))
   const front = forward(chest)
@@ -373,7 +368,7 @@ function pose(play, actor, t, timing, base, last, planning = false) {
   } else if (last) {
     // Carry the finish with the advancing runner. The old handle
     // position is already behind him by the time both arms are free.
-    const anchor = local(poseAt(actor.track, finish).position)
+    const anchor = local(poseAt(actor.track, dropAt).position)
     const carried = last.neck.clone().sub(anchor).add(root)
     // He is already tipping toward first as he lets go. Keep that going
     // at the same rate, without a pause, and ease into the running lean.
@@ -382,14 +377,14 @@ function pose(play, actor, t, timing, base, last, planning = false) {
     const tip = run.box
       ? Math.max(
           MathUtils.clamp((gone - from) / Math.max(0.1, BEND_OVER - from), 0, 1),
-          ease(t, finish + handover - 0.15, finish + handover),
+          ease(t, dropAt + handover - 0.15, dropAt + handover),
         )
-      : MathUtils.clamp((now - finish) / 0.27, 0, 1)
+      : MathUtils.clamp((now - dropAt) / 0.27, 0, 1)
     const over = 0.8 * tip * (1 - tip) ** 2 + tip * tip * (3 - 2 * tip)
     neck.lerp(carried, 1 - over)
     pelvis.lerp(
       last.pelvis.clone().sub(anchor).add(root),
-      1 - (run.box ? over : ease(now, finish, finish + 0.147)),
+      1 - (run.box ? over : ease(now, dropAt, dropAt + 0.147)),
     )
   }
   const balance = run.balance * exit
@@ -500,8 +495,10 @@ function pose(play, actor, t, timing, base, last, planning = false) {
     if (!bat) {
       const arm = runningArm(shoulder, heading, side, run, style)
       // The upper hand leaves first. Let the lower hand trail the finish.
-      const release = ease(now - finish, lead ? 0.036 : 0, lead ? releaseEnd : 0.292)
+      const release = ease(now - dropAt, lead ? 0.036 : 0, lead ? releaseEnd : 0.292)
       arm.release = release
+      // Open the fingers as the bat leaves the palm, then relax into the run.
+      arm.open = 0.35 + 0.585 * Math.sin(Math.PI * ease(release, 0, 0.85))
       if (last && release < 1) letGo(last, chest, neck, arm, side)
       arms.push(arm)
       continue
