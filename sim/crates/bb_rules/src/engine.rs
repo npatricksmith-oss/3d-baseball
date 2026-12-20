@@ -769,6 +769,7 @@ fn new_live_play(st: &RulesState) -> LivePlay {
         on_base: None,
         forced_to: Some(1),
         retouch_required: false,
+        early_leave: EarlyLeave::None,
         left_start_at: None,
         retouched: false,
         out: false,
@@ -791,6 +792,7 @@ fn new_live_play(st: &RulesState) -> LivePlay {
                 on_base: Some(base),
                 forced_to: forced.then_some(base + 1),
                 retouch_required: false,
+                early_leave: EarlyLeave::None,
                 left_start_at: None,
                 retouched: false,
                 out: false,
@@ -842,7 +844,7 @@ fn decide(st: &mut RulesState, fair: bool, ev: &mut Vec<Event>) {
     }
 }
 
-fn live_touch(st: &mut RulesState, _t: f64, what: Touch, ev: &mut Vec<Event>) {
+fn live_touch(st: &mut RulesState, t: f64, what: Touch, ev: &mut Vec<Event>) {
     let PlayState::Live(lp) = &mut st.play else { return };
     match what {
         Touch::Ground { x, y } => {
@@ -862,6 +864,16 @@ fn live_touch(st: &mut RulesState, _t: f64, what: Touch, ev: &mut Vec<Event>) {
             }
         }
         Touch::Fielder { x, y, on_ground } => {
+            if !lp.grounded && !lp.caught && lp.first_touch.is_none() {
+                // First in-flight touch of a fly ball: runners may leave from this moment and
+                // anyone already off his base must retouch if the fly is caught (OBR 5.09(b)(5)).
+                lp.first_touch = Some(t);
+                for r in lp.runners.iter_mut() {
+                    if r.start_base > 0 && !r.out && r.on_base != Some(r.start_base) {
+                        r.early_leave = EarlyLeave::OffAtFirstTouch;
+                    }
+                }
+            }
             if lp.fair == FairFoul::Pending {
                 // (A bounding ball taken between hops is in the air: any part of it over
                 // fair ground makes it fair.)
@@ -1077,13 +1089,34 @@ fn glove(st: &mut RulesState, t: f64, fielder: AgentId, x: f64, y: f64, ev: &mut
     if !lp.grounded && !lp.caught {
         // Catch: the batter is out whether the fly is fair or foul (rules-spec §5.3).
         lp.caught = true;
-        lp.first_touch = Some(t);
+        let deflected = lp.first_touch.is_some();
+        if !deflected {
+            lp.first_touch = Some(t);
+        }
+        let mut cancelled = Vec::new();
         for r in lp.runners.iter_mut() {
             r.forced_to = None;
             // Runners who left their base before the first touch must retouch it.
-            if r.start_base > 0 && r.on_base != Some(r.start_base) {
-                r.retouch_required = true;
+            if r.start_base > 0 && !r.out {
+                if deflected {
+                    if r.early_leave == EarlyLeave::OffAtFirstTouch {
+                        r.retouch_required = true;
+                    } else if r.early_leave == EarlyLeave::RetouchedBeforeCatch
+                        && r.scored_at.is_some()
+                    {
+                        // Returned to retouch after the deflection and did not re-touch home yet:
+                        // cancel the pending run just as on a post-catch retouch (rules-spec §5.3).
+                        r.scored_at = None;
+                        r.last_base = 3;
+                        cancelled.push(r.runner);
+                    }
+                } else if r.on_base != Some(r.start_base) {
+                    r.retouch_required = true;
+                }
             }
+        }
+        if !cancelled.is_empty() {
+            lp.runs_pending.retain(|(_, id)| !cancelled.contains(id));
         }
         ev.push(Event::Catch { fielder });
         if lp.fair == FairFoul::Pending {
@@ -1127,9 +1160,34 @@ fn base_touched(st: &mut RulesState, t: f64, agent: AgentId, base: Base, holding
         return;
     }
     let first_touch = lp.first_touch;
+    let retouch_before_catch_window = !lp.grounded && !lp.caught;
     let Some(r) = lp.runners.iter_mut().find(|r| r.runner == agent && !r.out) else { return };
     let retouch = base == r.start_base && r.retouch_required && !r.retouched && first_touch.map(|ft| t >= ft).unwrap_or(false);
+    let retouch_pending = retouch_before_catch_window
+        && base == r.start_base
+        && r.early_leave == EarlyLeave::OffAtFirstTouch
+        && first_touch.is_some_and(|ft| t >= ft);
     if r.scored_at.is_some() {
+        if retouch_pending {
+            // Keep the pending run until a catch actually happens; if the fly drops, it stands.
+            r.early_leave = EarlyLeave::RetouchedBeforeCatch;
+            r.at = base;
+            r.on_base = Some(base);
+            judge_touch_passes(st, t, agent, base, ev);
+            return;
+        }
+        if retouch_before_catch_window
+            && r.early_leave == EarlyLeave::RetouchedBeforeCatch
+            && base == 4
+        {
+            // Retouched his base after the deflection and re-touched home before the catch.
+            r.early_leave = EarlyLeave::None;
+            r.scored_at = Some(t);
+            if let Some(p) = lp.runs_pending.iter_mut().find(|(_, id)| *id == agent) {
+                p.0 = t;
+            }
+            return;
+        }
         if !retouch {
             // On his way back to retouch (rules-spec §5.3) he is at this base now, and can pass
             // or be passed (§5.5); his pending run stands until he retouches.
@@ -1154,6 +1212,9 @@ fn base_touched(st: &mut RulesState, t: f64, agent: AgentId, base: Base, holding
         // comment: passing by the lead runner's actions).
         judge_touch_passes(st, t, agent, base, ev);
         return;
+    }
+    if retouch_pending {
+        r.early_leave = EarlyLeave::RetouchedBeforeCatch;
     }
     if base > r.last_base + 1 {
         ev.push(Event::RulesWarning { code: "base_skipped" });
@@ -1183,6 +1244,11 @@ fn base_touched(st: &mut RulesState, t: f64, agent: AgentId, base: Base, holding
         if base == 4 {
             // A pending run: it counts at settlement or a time play, unless this runner is
             // retired on appeal first (rules-spec §5.6, §6.4).
+            if r.early_leave == EarlyLeave::RetouchedBeforeCatch {
+                // This home touch happened after a legal pre-catch retouch, so the catch must not
+                // cancel it.
+                r.early_leave = EarlyLeave::None;
+            }
             r.scored_at = Some(t);
             r.on_base = None;
             let id = r.runner;

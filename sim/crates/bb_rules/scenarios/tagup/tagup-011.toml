@@ -1,0 +1,51 @@
+id = "tagup-011"
+title = "Deflected fly: runner leaves early, retouches after first touch, then touches home first time before catch"
+rules = ["OBR 5.09(b)(5)", "rules-spec 5.3"]
+milestone = "M4"
+tags = ["tagup", "deflection", "runs"]
+[initial]
+inning = 6
+outs = 1
+bases = { third = "A.3" }
+batter = "A.4"
+
+[[step]]
+fact = "PitchDelivered"
+t = 0.0
+[[step]]
+fact = "BatContact"
+t = 0.42
+[[step]]
+fact = "BaseLeft"
+t = 2.0
+agent = "A.3"
+base = 3
+[[step]]
+fact = "BallTouched"
+t = 3.6
+what = "Fielder"
+pos = [30.0, 80.0]
+[[step]]
+fact = "BaseTouched"
+t = 3.9
+agent = "A.3"
+base = 3
+[[step]]
+fact = "BaseTouched"
+t = 4.2
+agent = "A.3"
+base = 4
+[[step]]
+fact = "GloveSecured"
+t = 4.4
+fielder = "H.RF"
+pos = [35.0, 82.0]
+[[step]]
+fact = "PlayEndCheck"
+t = 6.0
+expect_events = [{ event = "RunScored", runner = "A.3" }]
+expect_no_events = [{ event = "RulesWarning" }]
+[expect]
+outs = 2
+score = [1, 0]
+bases = {}
