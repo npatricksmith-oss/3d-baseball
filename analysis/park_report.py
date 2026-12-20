@@ -31,6 +31,8 @@ def park_report(path):
             key = int(row["park"]), int(row["seed"])
             if key in games:
                 raise ValueError(f"duplicate game {key}")
+            if len(bytes.fromhex(row["digest"])) != 32:
+                raise ValueError(f"bad digest for {key}")
             games[key] = row
             if row["warnings"]:
                 warnings.update(row["warnings"].split("|"))
@@ -82,12 +84,16 @@ def denver_report(path, games):
     seeds = range(200)
     if results.keys() != {(c, s) for c in cases for s in seeds}:
         raise ValueError("expected all six cases for each seed 0–199")
+    if not plays.keys() <= results.keys():
+        raise ValueError("play trace without a game")
     for (case, seed), row in results.items():
         if sum(p["double"] for p in plays[case, seed]) != row["doubles"]:
             raise ValueError(f"incomplete traces for {case} {seed}")
         if case in ("cedar", "denver"):
             game = games[255 if case == "cedar" else 27, seed]
-            if row["digest"] != game["digest"]:
+            if row["digest"] != game["digest"] or any(
+                row[k] != int(game[k]) for k in ("runs", "hr", "doubles", "foul_outs")
+            ):
                 raise ValueError(f"recording changed game {case} {seed}")
     print("\n| Field | R/G | HR/G | 2B/G | Foul outs/G | Air to wall 2B | Ground then wall 2B | Other 2B |")
     print("|:---" + "|---:" * 7 + "|")
@@ -128,10 +134,16 @@ def denver_report(path, games):
         print("| " + " | ".join(map(str, row)) + " |")
     print("\nControl warnings", dict(warnings))
     print("Denver", print_trace)
-    for a, b in [("cedar", "high"), ("high", "deep"), ("deep", "tall"),
+    for a, b in [("cedar", "denver"), ("cedar", "high"), ("high", "deep"), ("deep", "tall"),
                  ("tall", "denver"), ("high", "denver"), ("low", "denver"), ("cedar", "low")]:
         delta = [y - x for x, y in zip(counts[a], counts[b])]
         print(f"{a} → {b}  {mean(delta):+.3f} ± {se(delta):.3f} doubles/game")
+
+    interaction = [
+        (counts["denver"][s] - counts["low"][s]) - (counts["high"][s] - counts["cedar"][s])
+        for s in seeds
+    ]
+    print(f"Elevation × layout  {mean(interaction):+.3f} ± {se(interaction):.3f} doubles/game")
 
 
 if __name__ == "__main__":

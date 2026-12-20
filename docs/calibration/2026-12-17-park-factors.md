@@ -1,5 +1,7 @@
 # What the 30 home fields change
 
+> Historical results. See [club park validation and Denver doubles](2026-12-20-club-parks.md) for the follow-up on draft #84. Open items below describe the earlier builds.
+
 ## Denver check on 2026-12-19
 
 After porting [PR #70](https://github.com/npatricksmith-oss/3d-baseball/pull/70) to `9e33686a`, we played the same 48 seeds (0–47) in three conditions. All 144 games finished. Rates below combine both teams' official box scores per game.

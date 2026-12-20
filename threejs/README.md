@@ -87,6 +87,10 @@ replay exports from every club and Cedar Hollow.
 Omit `--park` to play at Cedar Hollow. Running `npm run dev` or `npm run build`
 exports the default replay again.
 
+League Hub gets the park from the scheduled home club. A saved league
+game from before named fields uses Cedar Hollow and its original weather.
+Both modes use the same wall geometry exporter.
+
 ## Watch an inning
 
 From `threejs/`, export a game and start Vite without regenerating the reel.
