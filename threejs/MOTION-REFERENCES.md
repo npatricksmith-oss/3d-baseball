@@ -175,6 +175,29 @@ gathers speed. Judge this from a camera that stays put. A camera that
 follows him hides how far he has travelled, and any run then looks like
 running on the spot.
 
+## A pitch he takes, and first base on balls
+
+The owner's recording of December 20 (seed 95791, the fifth pitch, ball
+four) showed what the viewer did on a pitch the hitter does not swing at.
+His front foot came off the ground as the pitch arrived and stayed there,
+and he sank into a crouch he never left. On ball four he then twisted as
+if finishing a swing, bent over like a hitter beating out a grounder and
+ran to first with his knees up.
+
+A hitter gathers the same way on every pitch, so a take cannot be told
+from a swing early. On a take he settles back into his stance as his bat
+does, with both feet on the ground, and stays there. Given first base
+(ball four, hit by the pitch), he lets his hands come down, stands up out
+of his stance, walks his first step out of the box and jogs to first
+upright. Nothing of the swing or of the hard start out of the box is
+used. The recording sends him at a jog that builds from standing and
+stops on the bag (see [data-formats.md](../docs/data-formats.md),
+Awarded bases).
+
+The bat still disappears when its recorded track ends, a moment after the
+pitch is caught, so on a walk his hands let go of a bat that is no longer
+drawn (the bat-drop item in [THREEJS-TASKS.md](../THREEJS-TASKS.md)).
+
 ## Pitching delivery
 
 [PR #76](https://github.com/npatricksmith-oss/3d-baseball/pull/76) studied a right-handed pitcher in

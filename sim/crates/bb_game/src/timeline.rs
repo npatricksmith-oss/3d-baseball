@@ -41,6 +41,10 @@ pub const UMPIRE_SIGNAL_S: f64 = 0.2;
 /// Presentation only [E]: after the call of ball four or a hit batter, how long before the
 /// batter and forced runners start for their bases, s.
 pub const AWARD_REACTION_S: f64 = 0.4;
+/// The pace of a man jogging to a base given to him on ball four or a hit batter, m/s [E]: he
+/// is in no hurry, about 27 m in 9 s. Six metres a second is most of the way to a sprint, and
+/// it read as one (owner, 2026-12-20). Presentation only.
+pub const AWARD_TROT_MPS: f64 = 3.5;
 /// Timeline bat-sample grid step, s (shared by swings and takes for bit-for-bit Q42 sameness).
 const BAT_SAMPLE_DT_S: f64 = 0.005;
 /// Minimum C¹ handoff duration from the pitch-independent pre-swing load into the swing's own
@@ -172,8 +176,15 @@ pub fn encode(step: &PitchStep, st: &RulesState, rosters: &crate::roster::Roster
     // A home run is a trot, not a jog to a base: 109.7 m in about 23 s, a typical major-league
     // home-run trot (A16; the client's jog clip reads 6 m/s as a run).
     const HR_TROT_MPS: f64 = 4.8;
-    let home_run = step.rules_events.iter().any(|e| matches!(e, bb_rules::Event::PlateAppearanceEnded { result: bb_rules::PaResult::HomeRun, .. }));
-    let pace = if home_run { HR_TROT_MPS } else { JOG_MPS };
+    let home_run = step.rules_events.iter().any(|e| {
+        matches!(
+            e,
+            bb_rules::Event::PlateAppearanceEnded {
+                result: bb_rules::PaResult::HomeRun,
+                ..
+            }
+        )
+    });
     // On ball four or a hit batter nobody moves until the umpire's call: it comes when the
     // catcher has the ball (the pitch's end), reaches the players after the signal latency
     // (rules-spec §1.3), and they take a moment to react (drop the bat, look, go).
@@ -185,9 +196,11 @@ pub fn encode(step: &PitchStep, st: &RulesState, rosters: &crate::roster::Roster
         if matches!(cause, bb_rules::AdvanceCause::OnPlay | bb_rules::AdvanceCause::Steal | bb_rules::AdvanceCause::FieldersChoice) || to <= from {
             continue;
         }
-        let t_jog = match cause {
-            bb_rules::AdvanceCause::Walk | bb_rules::AdvanceCause::HitByPitch => t_after.max(t_call + AWARD_REACTION_S),
-            _ => t_after,
+        let (t_jog, pace) = match cause {
+            bb_rules::AdvanceCause::Walk | bb_rules::AdvanceCause::HitByPitch => {
+                (t_after.max(t_call + AWARD_REACTION_S), AWARD_TROT_MPS)
+            }
+            _ => (t_after, if home_run { HR_TROT_MPS } else { JOG_MPS }),
         };
         let Some((_, track)) = tracks.iter_mut().find(|(id, _)| id == runner) else { continue };
         running::award_jog(track, *from, *to, t_jog, pace);
@@ -791,6 +804,100 @@ mod tests {
             }
         }
         assert!(checked >= 3, "only {checked} walks with runners on");
+    }
+
+    // A hitter given first base (ball four, hit by the pitch) jogs there: he starts from
+    // standing, never goes faster than an easy trot, gathers and loses speed no faster than
+    // legs can, and stops on the bag (owner, 2026-12-20: he was sent at 6 m/s from his first
+    // step, and it read as a sprint).
+    #[test]
+    fn a_hitter_given_first_base_eases_into_a_trot_and_stops_on_the_bag() {
+        let mut checked = 0;
+        'games: for seed in 0u64..12 {
+            let mut game = Game::new(seed, true);
+            while let Some(step) = game.step_pitch() {
+                let awarded = step.rules_events.iter().any(|e| matches!(e, bb_rules::Event::RunnerAdvanced { runner, from: 0, to: 1, cause: bb_rules::AdvanceCause::Walk | bb_rules::AdvanceCause::HitByPitch } if *runner == step.batter));
+                if !awarded {
+                    continue;
+                }
+                let bytes = encode(&step, &game.st, &game.rosters);
+                let timeline = flatbuffers::root::<tl::PlayTimeline>(&bytes).unwrap();
+                let knots: Vec<(f64, bb_math::Vec3)> = timeline
+                    .actors()
+                    .unwrap()
+                    .iter()
+                    .find(|a| a.agent() == step.batter)
+                    .unwrap()
+                    .root()
+                    .unwrap()
+                    .iter()
+                    .map(|k| {
+                        (
+                            k.t() as f64,
+                            bb_math::Vec3::new(
+                                k.p().x() as f64,
+                                k.p().y() as f64,
+                                k.p().z() as f64,
+                            ),
+                        )
+                    })
+                    .collect();
+                let go = knots
+                    .windows(2)
+                    .position(|w| (w[1].1 - w[0].1).norm() > 1e-6)
+                    .expect("the batter goes to first");
+                let speeds: Vec<(f64, f64)> = knots[go..]
+                    .windows(2)
+                    .map(|w| {
+                        (
+                            0.5 * (w[0].0 + w[1].0),
+                            (w[1].1 - w[0].1).norm() / (w[1].0 - w[0].0),
+                        )
+                    })
+                    .collect();
+                let at = |what: &str| format!("seed {seed} play {}: {what}", step.play);
+                assert!(
+                    speeds[0].1 < 0.5,
+                    "{}",
+                    at(&format!("his first step is at {:.2} m/s", speeds[0].1))
+                );
+                assert!(
+                    speeds.last().unwrap().1 < 0.5,
+                    "{}",
+                    at(&format!(
+                        "he reaches the bag at {:.2} m/s",
+                        speeds.last().unwrap().1
+                    ))
+                );
+                for &(t, v) in &speeds {
+                    assert!(
+                        v <= AWARD_TROT_MPS + 0.01,
+                        "{}",
+                        at(&format!("{v:.2} m/s at {t:.2} s"))
+                    );
+                }
+                // (Knots are f32: allow the rounding of two positions 0.1 s apart.)
+                for w in speeds.windows(2) {
+                    let a = (w[1].1 - w[0].1) / (w[1].0 - w[0].0);
+                    assert!(
+                        a.abs() <= running::JOG_ACCEL + 0.4,
+                        "{}",
+                        at(&format!("{a:.1} m/s² at {:.2} s", w[1].0))
+                    );
+                }
+                let first = crate::live::path_pos(27.432);
+                assert!(
+                    (knots.last().unwrap().1 - first).norm() < 1e-3,
+                    "{}",
+                    at("he did not stop on first")
+                );
+                checked += 1;
+                if checked >= 12 {
+                    break 'games;
+                }
+            }
+        }
+        assert!(checked >= 6, "only {checked} hitters given first base");
     }
 
     // The bat is in the hitter's hands, so once he has left the box it goes with him (owner,
