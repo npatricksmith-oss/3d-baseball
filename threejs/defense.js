@@ -509,11 +509,25 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
     pelvis.addScaledVector(span.normalize(), -excess * plant)
     if (!split) neck.addScaledVector(span, -excess * plant * 0.688)
   }
+  if (split?.stepThrough && dt > 0) {
+    // The first held sample jumps back to the bag. Transfer weight
+    // from the actual catch pose to the two new supports instead.
+    const u = ease(dt, 0.06, 0.49)
+    if (u < 1) {
+      const caught = poseFor(play, actor, event.at, contact, event, base, null, rhythm)
+      pelvis.copy(caught.pelvis)
+      neck.copy(caught.neck)
+    }
+    const settled = split.stride(dt, -throwingSide).lerp(split.anchor(throwingSide, 0.46), 0.5)
+    pelvis.lerp(settled.setZ(0.91 * style.stature), u)
+    neck.lerp(settled.setZ(1.42 * style.stature).addScaledVector(front, 0.12), u)
+  }
   // Footprints sample the same hips as the rendered pose. Stop here
   // when laying out supports, before solving the legs and arms.
   if (steps === null)
     return {
       pelvis,
+      neck,
       hips,
       heading,
       throwingSide,

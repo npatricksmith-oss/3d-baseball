@@ -258,6 +258,7 @@ test('the eyes follow a pickup through the jump to the first held ball sample', 
 })
 
 test('the glove-side leg strides out while the other stays on first', () => {
+  let steps = 0
   for (const play of matching(reels(97, 108, 11), 'a long stretch at first', (p) => {
     const e = review(p).events.at(-1)
     return e?.base === 1 && !e.reachOnly && e.stretchDistance > 1.7
@@ -282,20 +283,37 @@ test('the glove-side leg strides out while the other stays on first', () => {
     assert.ok(pose(-0.19).legs[g].ankle.z > 0.22)
     assert.ok(s.legs[g].ankle.distanceTo(anchor) > 1)
     assert.ok(s.legs[g].ankle.z < 0.093)
-    for (let i = -29; i <= 36; i++) {
+    const stepsOff = e.throwAt == null && !e.tags.length && !e.diving && e.height <= 1.8 &&
+      poseAt(e.actor.track, e.at).position.distanceTo(e.bag) < 0.45 &&
+      poseAt(e.actor.track, e.at + 0.6).position.distanceTo(e.bag) < 0.9
+    if (stepsOff) steps++
+    const toward = e.facing.clone().setZ(0).normalize()
+    for (let i = -29; i <= (stepsOff ? 66 : 36); i++) {
       const f = pose(i / 120)
       const held = f.legs[1 - g]
+      assert.ok(f.neck.distanceTo(f.pelvis) < 0.6 * stature)
+      for (const l of f.legs) assert.ok(l.ankle.distanceTo(l.hip) < 1.015 * stature)
+      if (stepsOff && i >= 0) {
+        assert.ok(f.legs[g].print.distanceTo(s.legs[g].print) < 1e-8)
+        assert.ok(f.pelvis.clone().sub(s.pelvis).dot(toward) >= -0.001)
+        if (i === 32) assert.ok(held.ankle.z > 0.23)
+        if (i >= 60) {
+          assert.ok(held.ankle.clone().sub(e.bag).dot(toward) > 0.8)
+          assert.ok(held.ankle.z < 0.1)
+          assert.ok(f.pelvis.clone().sub(e.bag).dot(toward) > 0.9)
+        }
+        if (i > 9) continue
+      }
       assert.ok(held.print.distanceTo(s.legs[1 - g].print) < 1e-8)
       const clearance = cleatRise(held, bagOffset(held.ankle, park.base))
       assert.ok(clearance <= 1e-6 && clearance >= -0.001)
       if (!held.heel && !held.bank && !s.legs[1 - g].heel && !s.legs[1 - g].bank)
         assert.ok(held.ankle.distanceTo(anchor) < 1e-8)
-      assert.ok(f.neck.distanceTo(f.pelvis) < 0.6 * stature)
-      for (const l of f.legs) assert.ok(l.ankle.distanceTo(l.hip) < 1.015 * stature)
     }
-    if (!e.terminal) assert.ok(pose(0.18).legs[g].ankle.z > 0.22)
+    if (!stepsOff && !e.terminal) assert.ok(pose(0.18).legs[g].ankle.z > 0.22)
     assert.deepEqual(pose(0), s)
   }
+  assert.ok(steps, 'no final stretches with room to step off first')
 })
 
 // A throw is driven from the ground. A fielder with time to set his
