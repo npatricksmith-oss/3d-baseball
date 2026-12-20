@@ -19528,6 +19528,46 @@ mod tests {
         }
     }
 
+    // A hard grounder through either hole needs one outfielder even while a
+    // middle infielder is known to be chasing and all three outfielders have left it.
+    #[test]
+    fn one_outfielder_chases_a_hard_grounder_through_the_hole() {
+        const B2: usize = 3;
+        let fx = fixture(&[]);
+        let inp = input(
+            &fx,
+            vec![RunnerIn {
+                id: fx.st.batter,
+                base: 0,
+                speed: 8.2,
+                tau_s: bb_agents::running::LEAGUE_TAU_S,
+            }],
+        );
+        for (side, infielder) in [(-1.0, SS), (1.0, B2)] {
+            let mut st = fx.st.clone();
+            let mut sim = new_sim(&inp, &mut st);
+            loose_ball(
+                &mut sim,
+                1.0,
+                Vec3::new(side * 16.0, 30.0, 0.05),
+                Vec3::new(side * 12.0, 22.0, 0.0),
+            );
+            sim.t += CALL_HEARD_S + 2.0 * DT;
+            assert!(!sim.ball_still_up());
+            known_chaser(&mut sim, infielder, 0);
+            for i in 6..9 {
+                known_doing(&mut sim, i, Role::Idle);
+            }
+            let first = (6..9)
+                .find(|&i| (6..9).all(|j| i == j || sim.publicly_before(i, j)))
+                .unwrap();
+            for (tick, roles) in hearing_cycles(&mut sim, 1.0).iter().enumerate() {
+                let chasing: Vec<_> = (6..9).filter(|&i| roles[i] == Role::Chase).collect();
+                assert_eq!(chasing, [first], "side {side}, tick {tick}: {roles:?}");
+            }
+        }
+    }
+
     // Recheck P1-2, a chase not dropped only because more men became known to be going: the
     // left and centre fielders are both going for a ball nobody catches in the air, both known
     // to be, and each one's own read has the other getting there first. They do not both
