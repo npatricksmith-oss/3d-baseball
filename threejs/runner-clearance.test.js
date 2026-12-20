@@ -223,6 +223,7 @@ function measure(view, play, actor, base, route) {
   }
   result.bags = new Set()
   result.bags60 = new Set()
+  result.settled = new Set()
   result.returnClearance = []
   result.contactGap = [Infinity, Infinity, Infinity]
   // Compare all frames at the viewer's 60 Hz. From the approach to a
@@ -276,6 +277,7 @@ function measure(view, play, actor, base, route) {
       if (overlap >= -(view === main ? 0.001 : tolerance)) {
         result.bags.add(bag)
         if (!(frame % 2)) result.bags60.add(bag)
+        if (t < play.duration) result.settled.add(bag)
       }
       // Compare with this very shoe before fitting, so ordinary flight,
       // heel roll and banking never count as lift supplied by the bag.
@@ -412,10 +414,24 @@ function checkClips(t, source, clips, base, checked) {
       for (const bag of required)
         assert.ok(now.bags60.has(bag), `${label} missed required base ${bag}`)
       assert.ok(now.jump < 0.002, `${label} ankle/foot jump ${now.jump} m`)
-      assert.ok(now.vertical < 0.065, `${label} vertical step ${now.vertical} m`)
+      // The fastest a foot rises or falls in one 120 Hz frame. A sprinter's
+      // heel comes up toward his seat at 8 to 9 m/s straight after the
+      // push (MOTION-REFERENCES.md, Running at full speed), about 7.5 cm
+      // a frame. Anything quicker than this is a foot jumping, not running.
+      assert.ok(now.vertical < 0.08, `${label} vertical step ${now.vertical} m`)
       for (const key of ['bags60', 'bags'])
-        for (const bag of before[key])
+        for (const bag of before[key]) {
+          // A recording can stop with a foot still coming down onto a bag
+          // the runner does not have to touch: a hitter running out a foul,
+          // say. Whether the studs have met it on that very last frame is
+          // chance. Ask only that they are about to.
+          if (!before.settled.has(bag) && !required.has(bag)) {
+            const gap = now.contactGap[bag - 1]
+            assert.ok(gap < 0.005, `${label} stops ${gap} m from base ${bag}`)
+            continue
+          }
           assert.ok(now[key].has(bag), `${label} missed base ${bag} (${key})`)
+        }
       assert.ok(now.offBag <= tolerance, `${label} lift beyond bag ${now.offBag} m`)
       assert.ok(now.unsupported <= tolerance, `${label} unsupported lift ${now.unsupported} m`)
       assert.ok(now.shoeGap > 0, `${label} check toe against heel at ${now.closestAt} s`)

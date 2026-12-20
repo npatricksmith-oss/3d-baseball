@@ -115,6 +115,52 @@ puts a standing runner straight into a jog, as on a walk-in after a hit
 batter or the trot after a home run, no push from the ground could
 explain it and the stride does not pretend to make one.
 
+## Running at full speed and out of the box
+
+On 2026-12-20 the owner watched the running again and said three things:
+the legs do not extend far enough behind, the players look stiff, and
+the change from hitting to running is still off. He sent a list of clips
+of big-league hitters running to first and asked for the running to be
+modelled on them. I stepped through each clip frame by frame. As before,
+the clips are examples to look at and no measurement is copied.
+
+| Clip | What was visible | In the Three.js viewer |
+| --- | --- | --- |
+| [Simpson beats out a routine grounder](https://www.youtube.com/watch?v=d5BdwlQqbcA), the side-on close-up at 0:01.4–0:03.6 | A step lands about every 0.23 s and both feet are off the ground between steps. As each foot leaves, that leg is one long line from hip to toe, 45–50° behind upright. Straight after, the shin folds up so the heel is at seat height by the time the other foot lands. The front thigh is 60–70° ahead with the shin hanging under the knee. The foot lands a little ahead of the hips. The hands travel from the hip to the chin, and the back arm opens long behind with the elbow up. The shoulders turn against the hips. | The foot stays down until the leg is nearly straight behind the runner. The thigh trails about 37° behind upright, where it was 24°. The heel then kicks up toward the seat before the knee comes through. |
+| [Fastest runners from home to first](https://www.youtube.com/watch?v=Jqid92KzwjU), Witt at 0:06.3–0:07.9 from the side | The best single look at a full stride. The rear leg is long behind him with the knee nearly straight. Right after the push the shin flicks up to level or higher while the thigh still points back. The chest turns with every stride and the shoulders rise and fall a little. | The chest turns farther against the hips at speed, the shoulders rock, and the trunk dips as each foot takes the weight and rises through the push. Fielders run the same way. |
+| The same reel, Trout at 0:14.9–0:19.4 | Contact at 0:14.95. He is tipping toward first by 0:15.4. His first drive steps at 0:15.6–0:15.8 have the chest about 50° forward, the front knee deep under it and the rear leg stretched straight behind. The bat is still trailing in his bottom hand and he lets it go near 0:15.9. He holds about 40° for a second and is up to 20° a second after that. | See the next three rows. |
+| [Gardner out by a hair](https://www.mlb.com/video/statcast-gardner-out-by-a-hair-c1797131383), the replay from behind home at 0:18.6–0:20.7, left-handed | Contact near 0:19.07. He never stands up after the swing. As the bat comes round his back foot is already off the ground and crossing toward first, and it lands 0.4 s after contact. The chest is at 45° by 0:19.6. The bat is let go low and behind him. The first steps land 0.26, 0.2, 0.2 and 0.2 s apart, quick and short, and each pushing leg finishes in a straight line with his back. | The back foot comes through and lands toward first while the front foot stays down behind it, turned on the ball of the foot with its heel up, pushing. The second step comes a quarter of a second after the first and the next three are quick. Before, the front foot left the ground as the back foot landed, and he hopped with his feet together. |
+| [Acuña sprints to first](https://www.mlb.com/brewers/video/statcast-acuna-s-sprint-speed-c1978692883), close from the first-base side at 0:09.3–0:11.5, right-handed | The bat wraps high behind his head while the chest is still turning. The front foot stays down and pivots, and the back leg comes through as the first step. At that step the chest is tipped 45–50° toward first with both knees deeply bent. The bat is let go low and behind with the bottom hand. | The chest tips toward first steadily from the end of the swing through the second step. Before, he stood upright until 0.4 s after contact and then folded forward in a tenth of a second. |
+| [Ichiro legging out infield hits](https://www.youtube.com/watch?v=LPyhx1p5sQY), closer looks at 7:10–7:16 and 10:45–10:52 in slow motion and 16:02–16:06 at full speed, left-handed | He is already drifting toward first in the swing. The chest is over the front knee right after contact, the back leg crosses as step one, and the bat trails low in the bottom hand for two steps before it falls. | The top hand comes off the bat and drops past the body. Before, both hands reached out in front of him together. |
+| [Simpson races to first on a bunt](https://www.mlb.com/video/chandler-simpson-races-to-first-on-bunt-single), from behind at 0:18–0:20.3 | The trailing heel kicks up to seat height every step, with the sole facing back and up. He keeps his forward lean all the way to the bag. | The same heel kick as in the first row. |
+| [Witt's inside-the-park home run](https://www.youtube.com/watch?v=8mJaUa9zpYI), the tracking shot at 1:20–1:30 | He leans 20–25° into the turns at second and third with the whole body, from the feet, and keeps his strides long. | No change. The viewer already leans into a turn this way. |
+| [Getting out of the box, right-handed hitters](https://www.youtube.com/watch?v=ZxvGEECGJZQ) and [getting out of the batter's box](https://www.youtube.com/watch?v=4vvUYMD6LTU), two coaching videos | Finish the full swing. Drop the bat, never throw it. The first step is with the back foot. Get into a running position as quickly as you can and do not stand up tall. Run through the front of the bag and only then slow down with short steps. | The same first steps as above. |
+| [Hamilton beats out a grounder](https://www.youtube.com/watch?v=07oGjRYpEg0) and [running through first base](https://www.mlb.com/video/running-through-first-base) | The camera on Hamilton is too high and wide to see his stride. The second is children learning the rule in a gym. | Not used. |
+
+The list also had a frame-by-frame study of a Mickey Mantle drag bunt.
+That video is copy-protected and could not be opened, so it was not
+watched. Three pictures in the list had no link behind them.
+
+Side by side with these clips, the viewer's runner before this pass left
+the ground with his knee still bent 40° or more, never let a hand pass
+behind his hip, and held his trunk at one angle like a plank. He now
+pushes off a nearly straight leg, his foot trails about 65 cm behind his
+hips where it was 58, his heel comes up to about 66 cm where it was 58,
+and his elbow closes to about 60° in front and opens to about 120°
+behind. These are still short of the clips, where the foot trails close
+to a metre. The viewer's legs are held to their own length, and the
+recorded runner covers less ground per step than Witt does.
+
+Two things in these clips the viewer cannot yet show. Hitters carry the
+bat in the bottom hand for a step or two and drop it behind them. The
+viewer's bat disappears when the recorded swing ends (see the bat-drop
+item in [THREEJS-TASKS.md](../THREEJS-TASKS.md)). And in the recording
+the hitter's body starts for first 0.2 s after contact while the bat
+finishes its follow-through in place over the plate for another 0.14 s.
+A real hitter's hands go with him. So a left-handed hitter, whose hands
+finish between him and first base, stays upright until the bat is gone
+and then tips forward faster than the hitters in the clips do.
+
 ## Pitching delivery
 
 [PR #76](https://github.com/npatricksmith-oss/3d-baseball/pull/76) studied a right-handed pitcher in
