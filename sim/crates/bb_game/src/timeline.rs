@@ -812,7 +812,7 @@ mod tests {
     #[test]
     fn a_hitter_running_when_his_home_run_leaves_eases_into_his_trot_without_stopping() {
         let mut checked = 0;
-        'games: for seed in 0u64..24 {
+        for seed in 0u64..24 {
             let mut game = Game::new(seed, true);
             while let Some(step) = game.step_pitch() {
                 let gone = step.rules_events.iter().any(|e| {
@@ -870,9 +870,6 @@ mod tests {
                     step.play
                 );
                 checked += 1;
-                if checked >= 12 {
-                    break 'games;
-                }
             }
         }
         assert!(checked >= 6, "only {checked} home runs found");
@@ -885,7 +882,7 @@ mod tests {
     #[test]
     fn a_hitter_given_first_base_eases_into_a_trot_and_stops_on_the_bag() {
         let mut checked = 0;
-        'games: for seed in 0u64..12 {
+        for seed in 0u64..12 {
             let mut game = Game::new(seed, true);
             while let Some(step) = game.step_pitch() {
                 let awarded = step.rules_events.iter().any(|e| matches!(e, bb_rules::Event::RunnerAdvanced { runner, from: 0, to: 1, cause: bb_rules::AdvanceCause::Walk | bb_rules::AdvanceCause::HitByPitch } if *runner == step.batter));
@@ -964,9 +961,6 @@ mod tests {
                     at("he did not stop on first")
                 );
                 checked += 1;
-                if checked >= 12 {
-                    break 'games;
-                }
             }
         }
         assert!(checked >= 6, "only {checked} hitters given first base");
