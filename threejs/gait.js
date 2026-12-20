@@ -148,12 +148,27 @@ function breakTime(track, leadUntil) {
 const BOX_LATE = [0.075, 0.055, 0.035, 0.015]
 const BOX_HOLD = 0.21
 const BOX_SWING = 0.17
+// From the +X box first base is behind the hitter's front shoulder, and
+// his front foot is planted in the lane the back foot needs. BOX_OPEN is
+// the angle that foot spins open to, a little short of the line to
+// first. The back foot's first print is measured from that foot's ankle
+// along and across that angle, in metres: BOX_AHEAD is past its toe with
+// room for a heel, BOX_BESIDE to the stepping foot's own side.
+// BOX_APART is how wide of that ankle it passes on the way.
+const BOX_BESIDE = 0.14
+const BOX_AHEAD = 0.4
+export const BOX_OPEN = 2.2
+export const BOX_APART = 0.24
+// A hitter given first base walks out of the box: his first step is in
+// the air this long, in seconds.
+export const EASY_SWING = 0.4
 
-function schedule(track, first, base, leadUntil, mirror = 1, rightFirst = false, box = false) {
+function schedule(track, first, base, leadUntil, mirror = 1, rightFirst = false, box = false, easy = false) {
   const cached = schedules.get(track)
   if (
     cached?.first === first &&
     cached.box === box &&
+    cached.easy === easy &&
     cached.base === base &&
     cached.leadUntil === leadUntil &&
     cached.mirror === mirror &&
@@ -179,8 +194,10 @@ function schedule(track, first, base, leadUntil, mirror = 1, rightFirst = false,
       forwardStep
     const beat =
       lerp(0.317, 0.213, Math.max(ease(speed, 0.6, 7.9), pivot)) + walk * (0.21 - 0.048 * speed)
-    const launch =
-      stealStart != null && t >= stealStart - 0.05
+    // A man jogging to a base he was given starts at his own pace.
+    const launch = easy
+      ? 1
+      : stealStart != null && t >= stealStart - 0.05
         ? ease(t - stealStart, 0, 0.58)
         : ease(t - first, 0, 0.63)
     steps.push(t + lerp(Math.PI / 18, beat, launch))
@@ -190,7 +207,7 @@ function schedule(track, first, base, leadUntil, mirror = 1, rightFirst = false,
       if (k + 2 < steps.length) steps[k + 1] += late
     })
   if (base) timeBagSteps(track, steps, base, mirror, rightFirst)
-  schedules.set(track, { first, steps, base, leadUntil, mirror, rightFirst, box })
+  schedules.set(track, { first, steps, base, leadUntil, mirror, rightFirst, box, easy })
   return steps
 }
 
@@ -218,7 +235,7 @@ export function gait(
   actor,
   t,
   first,
-  { mirror = 1, base, pitch, duration, leadUntil, cover, stature = 1, opening = 0, rightFirst = opening > 0 } = {},
+  { mirror = 1, base, pitch, duration, leadUntil, cover, stature = 1, opening = 0, rightFirst = opening > 0, hit = true, plant } = {},
 ) {
   const track = approachTrack(actor, base, pitch)
   const center = (at) => {
@@ -265,9 +282,15 @@ export function gait(
   const bankAngle = Math.atan2(speed * omega, 9.81) * ease(speed, 1.4, 3.8)
   const bank = clamp(0.44 * Math.sin(bankAngle), -0.24, 0.24)
   // A batter who is running out a ball he has hit, not one who has taken
-  // a pitch, missed it or fouled it off and stays at the plate.
-  const box = Boolean(base) && leadUntil == null && !actor.fielding && speedAt(track, first + 0.25) > 2
-  const steps = schedule(track, first, base, leadUntil, mirror, rightFirst, box)
+  // a pitch, missed it or fouled it off and stays at the plate, and not
+  // one jogging to a base he was given (`hit` false).
+  const box =
+    hit &&
+    Boolean(base) &&
+    leadUntil == null &&
+    !actor.fielding &&
+    speedAt(track, Math.min(first + 0.25, track.at(-1)[0] - 0.102)) > 2
+  const steps = schedule(track, first, base, leadUntil, mirror, rightFirst, box, !hit)
   let index = steps.findLastIndex((at) => at <= t)
   index = Math.max(0, Math.min(index, steps.length - 3))
   const beat = steps[index + 1] - steps[index]
@@ -436,7 +459,17 @@ export function gait(
     // before the runner can even leave the box.
     if (j === 0 && base && leadUntil == null && mirror === 1) {
       if (track.at(-1)[0] < first) ankle.y -= 0.12
-      else ankle.x += 0.055
+      else if (plant) {
+        // The front foot he pushes off is planted where his stance or
+        // his stride put it. Landing across it would cross his legs, and
+        // they would have to pass through each other to get there. Land
+        // past its toe, on this foot's own side of it.
+        const own = across(BOX_OPEN).multiplyScalar(side)
+        const beside = ankle.clone().sub(plant).dot(own)
+        if (beside < BOX_BESIDE) ankle.addScaledVector(own, BOX_BESIDE - beside)
+        const ahead = ankle.clone().sub(plant).dot(forward(BOX_OPEN))
+        if (ahead < BOX_AHEAD) ankle.addScaledVector(forward(BOX_OPEN), BOX_AHEAD - ahead)
+      } else ankle.x += 0.055
     }
     // Drop the opening foot back on a reversal. A full sideways
     // stride at the new heading would land on the supporting foot.
@@ -587,7 +620,7 @@ export function gait(
     // When dropping back, push off the other toe before the hips
     // turn too far over the supporting leg.
     const off = initial
-      ? next - (box && lead ? BOX_SWING : 0.21) - 0.107 * ease(-side * opening, 0.88, 2.79)
+      ? next - (box && lead ? BOX_SWING : hit ? 0.21 : EASY_SWING) - 0.107 * ease(-side * opening, 0.88, 2.79)
       : steps[i] + from.hold
     const u = clamp((t - off) / (next - off), 0, 1)
     const travel = ease(u, 0, 1)

@@ -145,19 +145,38 @@ pub(super) fn signals<'a>(fbb: &mut FlatBufferBuilder<'a>, marks: &mut Marks<'a>
     }
 }
 
+/// How quickly a man gets up to a jog from standing, and slows to stop on his base, m/s² [E]:
+/// an easy start, about a third of a sprinter's. Presentation only, like the jog itself.
+pub(super) const JOG_ACCEL: f64 = 3.0;
+
+/// Slower than this as the ball goes dead, m/s [E], a man is taken as standing: he waits for
+/// the call and starts from rest. Faster, he is running and goes on.
+const RUNNING_MPS: f64 = 1.0;
+
 pub(super) fn award_jog(track: &mut Vec<(f64, Vec3)>, from: u8, to: u8, t_jog: f64, pace: f64) {
     const BASE_L: f64 = 27.432;
     // Never before his own take has stopped (his shuffle's braking can outlast the call).
     let t_jog = t_jog.max(track.last().unwrap().0);
     let (s_lo, s_hi) = (from as f64 * BASE_L, to as f64 * BASE_L);
+    // A running man's live track can close with a knot a few hundredths of a second after
+    // its last full step, on the same spot or only part of a step on. Going on from that
+    // knot would show as a hitch in his stride, so he goes on from the full step before it.
+    let n = track.len();
+    if n > 2
+        && track[n - 1].0 - track[n - 2].0 < 0.05
+        && (track[n - 2].1 - track[n - 3].1).norm()
+            > RUNNING_MPS * (track[n - 2].0 - track[n - 3].0)
+    {
+        track.pop();
+    }
     // Where he already is on the base path (a batter may be past first when the ball
     // clears the fence, a runner on a walk is off the base with his lead): the nearest
     // point of his awarded stretch.
-    let here = track.last().unwrap().1;
+    let (t_last, here) = *track.last().unwrap();
     let mut s0 = s_lo;
     // (A runner who never moved is at his lead, not on the base: start from there too.)
+    let mut best = f64::INFINITY;
     {
-        let mut best = f64::INFINITY;
         let mut s = s_lo;
         for _ in 0..crate::live::MAX_TRACK_SAMPLES {
             if s > s_hi { break; }
@@ -168,25 +187,115 @@ pub(super) fn award_jog(track: &mut Vec<(f64, Vec3)>, from: u8, to: u8, t_jog: f
             s += 0.25;
         }
     }
-    // He stands where he is until he goes (root tracks interpolate linearly, so without
-    // this knot he would drift toward the base path from the moment of release), then
-    // steps onto the path and jogs along it.
+    // How he is moving as his track ends, over its last tenth of a second.
+    let velocity = track
+        .iter()
+        .rev()
+        .find(|k| k.0 <= t_last - 0.08)
+        .map(|k| (here - k.1) / (t_last - k.0))
+        .unwrap_or(Vec3::ZERO);
+    // A man off the base path (a hitter in his box, a runner rounding a base) angles onto it
+    // ahead of him, farther ahead if he is running, and no farther than the next base: he
+    // has to touch it. He does not step sideways to the path's nearest point and turn there.
+    let speed = velocity.norm();
+    let next_base = ((s0 / BASE_L + 1e-9) as u8 + 1) as f64 * BASE_L;
+    let s_on = (s0 + if speed > RUNNING_MPS { 4.0 } else { 2.0 } * best)
+        .min(next_base)
+        .min(s_hi);
+    let on = crate::live::path_pos(s_on);
+    let to_path = (on - here).norm();
+    let length = to_path + (s_hi - s_on);
+    if length <= 0.0 {
+        return;
+    }
+    // A man the dead ball finds running that way, within 60 degrees (the hitter and the
+    // runners on a home run, anyone when a throw goes out of play), does not stop to start
+    // again: he goes on from where his track ends, at the speed he has, and eases to the
+    // jog's pace.
+    let ahead = if to_path > 1e-6 {
+        (on - here) / to_path
+    } else {
+        let step = (s_hi - s_on).min(0.25);
+        (crate::live::path_pos(s_on + step) - on) / step
+    };
+    let (t_jog, v0) = if speed > RUNNING_MPS && velocity.dot(ahead) > 0.5 * speed {
+        (t_last, speed)
+    } else {
+        (t_jog, 0.0)
+    };
+    // Anyone else stands where he is until he goes (root tracks interpolate linearly, so
+    // without this knot he would drift toward the base path from the moment of release).
     // (When his take ends just as he goes, its last knot is already this one: two knots at
     // one time would break the sampler's strict order.)
-    if t_jog > track.last().unwrap().0 {
+    if t_jog > t_last {
         track.push((t_jog, here));
     }
-    let t_on = t_jog + (crate::live::path_pos(s0) - here).norm() / pace;
-    if t_on > t_jog {
-        track.push((t_on, crate::live::path_pos(s0)));
-    }
-    for k in 1..=crate::live::MAX_TRACK_SAMPLES {
-        let s = (s0 + pace * 0.1 * k as f64).min(s_hi);
-        track.push((t_on + 0.1 * k as f64, crate::live::path_pos(s)));
-        if s >= s_hi {
-            break;
+    // He stops on his base. From standing his speed rises to the jog's pace at `JOG_ACCEL`,
+    // holds, and falls at the same rate; on a short way he never reaches the pace. A man
+    // already running comes to the pace from the speed he has, and one too close to his base
+    // to stop at that rate brakes as hard as the distance asks.
+    let stop_m = v0 * v0 / (2.0 * JOG_ACCEL);
+    let (top, brake) = if length < stop_m {
+        (v0, v0 * v0 / (2.0 * length))
+    } else if v0 > pace {
+        (pace, JOG_ACCEL)
+    } else {
+        (
+            pace.min(bb_math::m::sqrt(JOG_ACCEL * length + 0.5 * v0 * v0)),
+            JOG_ACCEL,
+        )
+    };
+    let ease_s = (top - v0).abs() / JOG_ACCEL;
+    let ease_m = 0.5 * (v0 + top) * ease_s;
+    let (brake_s, brake_m) = (top / brake, top * top / (2.0 * brake));
+    let hold_s = ((length - ease_m - brake_m) / top).max(0.0);
+    let total_s = ease_s + hold_s + brake_s;
+    let gone = |tau: f64| {
+        if tau < ease_s {
+            let rate = if top < v0 { -JOG_ACCEL } else { JOG_ACCEL };
+            v0 * tau + 0.5 * rate * tau * tau
+        } else if tau < ease_s + hold_s {
+            ease_m + top * (tau - ease_s)
+        } else {
+            length - 0.5 * brake * (total_s - tau) * (total_s - tau)
         }
+    };
+    // A knot every 0.1 s, one where he comes onto the base path and one on each base he
+    // passes: root tracks interpolate linearly, and a straight line between knots either
+    // side of a corner would cut it.
+    let mut times: Vec<f64> = (1..crate::live::MAX_TRACK_SAMPLES)
+        .map(|k| 0.1 * k as f64)
+        .take_while(|&tau| tau < total_s)
+        .collect();
+    let corners = core::iter::once(to_path)
+        .chain(((from + 1)..to).map(|base| to_path + (base as f64 * BASE_L - s_on)));
+    for d_corner in corners {
+        if d_corner <= 1e-6 || d_corner >= length - 1e-6 {
+            continue;
+        }
+        let (mut lo, mut hi) = (0.0, total_s);
+        for _ in 0..60 {
+            let mid = 0.5 * (lo + hi);
+            if gone(mid) < d_corner {
+                lo = mid
+            } else {
+                hi = mid
+            }
+        }
+        times.retain(|&tau| (tau - hi).abs() > 0.03);
+        times.push(hi);
     }
+    times.sort_by(f64::total_cmp);
+    for tau in times {
+        let d = gone(tau);
+        let at = if d < to_path {
+            here + (on - here) * (d / to_path)
+        } else {
+            crate::live::path_pos(s_on + d - to_path)
+        };
+        track.push((t_jog + tau, at));
+    }
+    track.push((t_jog + total_s, crate::live::path_pos(s_hi)));
 }
 
 /// BBTL without a pitch. Zero is the step toward the bag, not pitch release.
