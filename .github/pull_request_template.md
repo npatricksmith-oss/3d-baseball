@@ -13,4 +13,4 @@
 <!-- Which docs changed in this PR, or "none needed" and why. -->
 
 ## Change-log line
-<!-- One plain-words sentence for CHANGELOG.md. The person who merges adds it. -->
+<!-- Required before merge. Write one plain-English sentence below. GitHub adds the date and PR number. Leave CHANGELOG.md out of your branch. Changelog-only PRs are exempt. -->
