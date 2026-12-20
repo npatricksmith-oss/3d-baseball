@@ -806,6 +806,78 @@ mod tests {
         assert!(checked >= 3, "only {checked} walks with runners on");
     }
 
+    // A hitter running when his fly ball leaves the park goes on into his trot. He does not
+    // stop dead as it clears the fence, stand, and start again (found 2026-12-20: seed 17
+    // play 146 and seed 3 play 232 went from a run to standing in one step).
+    #[test]
+    fn a_hitter_running_when_his_home_run_leaves_eases_into_his_trot_without_stopping() {
+        let mut checked = 0;
+        'games: for seed in 0u64..24 {
+            let mut game = Game::new(seed, true);
+            while let Some(step) = game.step_pitch() {
+                let gone = step.rules_events.iter().any(|e| {
+                    matches!(
+                        e,
+                        bb_rules::Event::BallDead {
+                            reason: bb_rules::DeadBall::HomeRun
+                        }
+                    )
+                });
+                if !gone {
+                    continue;
+                }
+                let bytes = encode(&step, &game.st, &game.rosters);
+                let timeline = flatbuffers::root::<tl::PlayTimeline>(&bytes).unwrap();
+                let knots: Vec<(f64, bb_math::Vec3)> = timeline
+                    .actors()
+                    .unwrap()
+                    .iter()
+                    .find(|a| a.agent() == step.batter)
+                    .unwrap()
+                    .root()
+                    .unwrap()
+                    .iter()
+                    .map(|k| {
+                        (
+                            k.t() as f64,
+                            bb_math::Vec3::new(
+                                k.p().x() as f64,
+                                k.p().y() as f64,
+                                k.p().z() as f64,
+                            ),
+                        )
+                    })
+                    .collect();
+                let speeds: Vec<(f64, f64)> = knots
+                    .windows(2)
+                    .map(|w| (w[1].0, (w[1].1 - w[0].1).norm() / (w[1].0 - w[0].0)))
+                    .collect();
+                // From the moment he is running until he brakes for the plate.
+                let Some(running) = speeds.iter().position(|s| s.1 > 3.0) else {
+                    continue;
+                };
+                let braking = knots.last().unwrap().0 - 2.5;
+                for &(t, v) in speeds[running..].iter().filter(|s| s.0 < braking) {
+                    assert!(
+                        v > 2.0,
+                        "seed {seed} play {}: the hitter is down to {v:.2} m/s at {t:.2} s",
+                        step.play
+                    );
+                }
+                assert!(
+                    (knots.last().unwrap().1 - crate::play::base_pos(0)).norm() < 1e-3,
+                    "seed {seed} play {}: his trot does not end on the plate",
+                    step.play
+                );
+                checked += 1;
+                if checked >= 12 {
+                    break 'games;
+                }
+            }
+        }
+        assert!(checked >= 6, "only {checked} home runs found");
+    }
+
     // A hitter given first base (ball four, hit by the pitch) jogs there: he starts from
     // standing, never goes faster than an easy trot, gathers and loses speed no faster than
     // legs can, and stops on the bag (owner, 2026-12-20: he was sent at 6 m/s from his first
