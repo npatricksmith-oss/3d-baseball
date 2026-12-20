@@ -1,0 +1,41 @@
+3D Baseball #84
+Park factors for seeds 950–999 inclusive
+
+Simulator commit  b29d86fb443caf557446f954260d130cca22f87d
+Compiler          rustc 1.99.1 (58cf8f9c3 2026-10-13)
+Target            x86_64-unknown-linux-gnu
+Build settings    CARGO_BUILD_JOBS=3 CARGO_INCREMENTAL=0
+Features          Default
+RUSTFLAGS         Unset
+Cargo.lock SHA256 beb94d2eabeedba65922541af6b707cef54913184103c9b11fc9a241f71a36fa
+
+Command run from sim
+cargo +1.99.1 run --release --locked -p bb_game --example park_factors -- 50 --csv 950
+
+The detached checkout was clean at the simulator commit before and after the run.
+Cargo exited with status 0. The simulator checked game completion before
+writing each row. The CSV preserves stdout in its original order, including
+the original header. Build and runtime messages went to a separate stream.
+
+CSV SHA256        cfbf409e4e094ff59b4efb6d18602524fb4606ea589de2f197faa59d62ee3bad
+Data rows         1550 excluding the header
+Coverage          50 seeds with parks 0–29 and 255 exactly once per seed
+Unique pairs      1550
+Digests           1550 distinct 64-character hexadecimal values
+Warnings          0 in the CSV, 0 in build or runtime stderr
+
+Executable verification
+Built SHA256      0dd4b00e54cc9e0f4c093f7c6dfd8f16d40496daa16431349e4bbb8827999989
+Reference SHA256  b25d1204aaf4c972924e49f5dc3ab1bf217be514f566c679e571145c94aaa92a
+
+The hashes differ. The release executable contains an absolute build path.
+The separate control used the same executable file as the live batch,
+verified against the running process. There was no rebuild.
+
+Control command   park_factors 2 --csv 800
+The control exited with status 0 and produced 62 rows for seeds 800 and 801
+with no warnings. All control rows were excluded from park84-950.csv.
+Both required seed 800 digests matched the supplied values.
+
+Park 27           d4ef71b6d584b36ce717f41cd6f18c4c73c4fb98d1af4255f21e765baf6859bb
+Park 255          6c90f9809ffd561a0393838ac06fdb7ed8a336bb1ecb970d3b3a49aacaa869bc
