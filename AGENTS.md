@@ -4,7 +4,7 @@
 
 **Tasks.** GitHub Issues is the source of truth for open tasks, organized with milestones and labels (`sim`, `threejs`, `league`, `owner-first`, `priority-A`, `priority-B`, `priority-C`, `later`, `partial`, `needs-decision`, `unreal-paused`). [TASKS.md](TASKS.md), [THREEJS-TASKS.md](THREEJS-TASKS.md), [docs/league-tasks.md](docs/league-tasks.md), [docs/simulation-backlog.md](docs/simulation-backlog.md), and the open items in [observations.md](observations.md) are slim indexes linking each item to its `#N` issue. Close tasks with `Fixes #<N>` in your PR (rule 6) instead of rewriting the full task text in Markdown.
 
-**Play reports.** Moments Nathan flags in the Three.js viewer are GitHub issues labelled `play-report` (`gh issue list --label play-report`). Each gives his note, the seed, play, moment and how to reopen it. See [the launcher guide](docs/threejs-launcher.md#flagging-a-play-for-the-agents).
+**Play reports.** Moments Nathan flags in the Three.js viewer are GitHub issues labelled `play-report` (`gh issue list --label play-report`). Each gives his note, the seed, play, moment, how to reopen it and any pictures (stored on the `play-report-pictures` branch). He reads your comments in the viewer's **Reports** window, so write them in plain words. See [the launcher guide](docs/threejs-launcher.md#flagging-a-play-for-the-agents).
 
 ## Branching & Git Workflow
 
@@ -21,12 +21,16 @@ This repository is worked on concurrently across multiple cloud agent environmen
    - Codex: `codex/<short-topic>`
    - Antigravity: `agy/<short-topic>`
 4. **Land changes via Pull Request only.** Push your feature branch and open a PR targeting `main` rather than merging locally into `main`.
-5. **Check active work and minimize merge conflicts on shared files.** Before starting edits, check open and draft PRs (`gh pr list --state open --json number,title,headRefName,isDraft,labels`) and issue `#21` (the shared WIP board) so Claude, Codex, and Antigravity know what else is running. If another active PR or note touches the same area, warn Nathan before editing. Keep branches scoped and short-lived, and avoid unrelated edits to shared root trackers (`TASKS.md`, `PLAN.md`, `observations.md`) inside feature branches unless directly part of the task.
-6. **Announce work early with a draft PR (and link issues).** For any task, after your first push open a **draft** PR targeting `main` listing the folders or files you expect to touch, with labels `in-progress` and your agent (`claude`, `codex`, or `antigravity`). Remove `in-progress` when you mark the PR ready for review. Optionally post short start and finish comments on issue `#21` (prefer comments over editing its table when multiple jobs run at once). When your task comes from a GitHub issue:
-   - Name the branch after it: `<agent>/issue-<N>-<short-topic>` (for example `codex/issue-12-bullpen-fatigue`).
-   - Put `#<N>` in your commit messages.
-   - Include `Fixes #<N>` in the draft PR description so the work shows up on the issue while it is in progress.
-   - If your environment can't open a PR, say so in your final report and give the branch name, so someone can open it for you.
+5. **Check active work and minimize merge conflicts on shared files.** Before choosing a task or starting edits, check open and draft PRs (`gh pr list --state open --json number,title,headRefName,isDraft,labels`) and issue `#21` including its comments (`gh issue view 21 --json body,comments`) so Claude, Codex, and Antigravity know what else is running. If another active PR or unclosed `#21` claim touches the same task or area, pick a different task or warn Nathan before editing. Keep branches scoped and short-lived, and avoid unrelated edits to shared root trackers (`TASKS.md`, `PLAN.md`, `observations.md`) inside feature branches unless directly part of the task.
+6. **Claim work before writing code (and link issues).** Prefer comments on issue `#21` over editing its table when multiple jobs run at once. For any task:
+   - **Claim on `#21` before editing.** Post a short start comment on issue `#21` naming your agent, task, branch, and expected folders or files before making code edits. Post a short finish or stand-down comment when you finish or close the PR.
+   - **Open a draft PR before the main implementation.** Branch from `origin/main`, push a tiny initial commit (or `git commit --allow-empty -m "Claim <short topic>"`), and open a **draft** PR targeting `main` listing the folders or files you expect to touch, with labels `in-progress` and your agent (`claude`, `codex`, or `antigravity`). Remove `in-progress` when you mark the PR ready for review.
+   - **Re-check immediately after opening the draft PR.** Run `gh pr list --state open` and `gh issue view 21 --json comments` again. If an earlier `#21` comment or lower-numbered PR claimed the same task, close your draft PR, post a stand-down comment on `#21`, and switch tasks right away.
+   - When your task comes from a GitHub issue:
+     - Name the branch after it: `<agent>/issue-<N>-<short-topic>` (for example `codex/issue-12-bullpen-fatigue`).
+     - Put `#<N>` in your commit messages.
+     - Include `Fixes #<N>` in the draft PR description so the work shows up on the issue while it is in progress.
+     - If your environment can't open a PR, say so in your final report and give the branch name, so someone can open it for you.
 7. **Who merges.** Don't merge a PR unless Nathan, or Rocky (his assistant), tells you to merge that PR (Nathan, 2026-12-14). Threads in his claude.ai "3D Baseball" project keep their standing OK to merge their own PRs (2026-12-13).
 8. **Document every change (Nathan, 2026-12-14).**
    - **Commits:** a short title saying what changed. The final commit of a change (or the PR) also says why and how you checked it (tests run, saved plays, numbers). A one-line edit to a doc can skip the body.

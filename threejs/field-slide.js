@@ -1,6 +1,6 @@
 import { ballAt, poseAt } from './tracks.js'
 import { Vector3 as V } from 'three'
-import { legTarget } from './legs.js'
+import { legTarget, soleHeight } from './legs.js'
 import { across, angle, ease, joint, lerp, point, turn } from './motion.js'
 
 // The replay switches straight from the intercept to a low carry at
@@ -69,7 +69,8 @@ export function divingStop(event, t, root, heading, side, stature, ball) {
 }
 
 // Trail both feet for a full dive. For a shorter stop drop onto the
-// throwing-side knee. Bring the lead cleat under the body before rising.
+// throwing-side knee. Bring the lead cleat under the body before rising,
+// and clear the turf whenever either foot swings forward during the rise.
 export function diveStep(event, t, glove, side, hip, pelvis, heading, style) {
   const dt = t - event.at
   const riseAt = event.riseAt
@@ -119,7 +120,23 @@ export function diveStep(event, t, glove, side, hip, pelvis, heading, style) {
     ) +
     side * 0.333 * lift
   const heel = (extended ? 1.413 : -0.092) * (1 - stand)
-  return { ankle: landing, weight, toe, heel }
+  // Keep the entire sole above the turf while bringing either shoe forward
+  // as the fielder rises. Preserve planted contact before and after the swing.
+  let clear = 0
+  if (riseAt && dt > 0.25) {
+    if (glove) {
+      // As the dive pose fades out, the glove foot begins moving with the pelvis
+      // before stand peaks; clear the turf modestly until the step swings through.
+      const preLift = ease(up, -0.32, -0.20) * (1 - stand) * 0.055
+      clear = Math.max((extended ? 0.11 : 0.09) * lift, preLift)
+    } else {
+      // Keep the trailing cleat just clear while the pelvis rises; defense.js lifts
+      // it higher once stop.weight fades and the foot swings into the first stride.
+      clear = 0.055 * ease(up, -0.31, -0.18)
+    }
+  }
+  if (clear > 0) landing.z = Math.max(landing.z, soleHeight(heel) + clear)
+  return { ankle: landing, weight, toe, heel, clear }
 }
 
 // A pickoff records the path of the reaching hand separately from the
