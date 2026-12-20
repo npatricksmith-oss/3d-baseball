@@ -29,6 +29,8 @@ Numbers are only comparable within one seed set and game count. The standard set
 
 ## 1. Where the numbers stand
 
+The club parks study (#84) and the slide and coaching study (#91) both used `a059cb19` as their baseline. The figures below show each change separately.
+
 *2026-12-20, [club parks and turf](calibration/2026-12-20-club-parks.md), #84. Reference runs per team-game 3.49 [3.38], K 19.1% [19.4%], BB 11.9% [12.0%], HR/PA 2.46% [2.30%], reached on BIP 28.7% [28.2%]. Neither 300-game set had rules warnings. See §3 and §4 for the matched comparison and scoring gap.*
 
 *2026-12-19, A6 and Q10 (`a92314dc`). Runs per team-game moved from 3.52 to 3.56 [3.38 to 3.39]. Grounders produced two or more outs 7.8% → 7.6% [7.9% → 7.7%]. The sets kept zero and one rules warnings respectively. See §3 for the full comparison and §4 for the existing timeout.*
