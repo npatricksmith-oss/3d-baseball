@@ -5,9 +5,50 @@ pub mod game;
 pub mod line;
 pub mod rates;
 pub mod scorer;
+mod scorer_v1;
 
 use bb_schema::ev::{self, EventBody};
 use bb_schema::log::{self, LogError};
+
+/// Runners in the order they reached, each with a pitcher (side, line index).
+#[derive(Default)]
+struct RunCharges(Vec<(u16, (usize, usize))>);
+
+impl RunCharges {
+    fn remove(&mut self, runner: u16) -> Option<(usize, usize)> {
+        let i = self.0.iter().position(|&(id, _)| id == runner)?;
+        Some(self.0.remove(i).1)
+    }
+
+    /// OBR 9.16(g): on a choice the runners move up in line, but the pitchers
+    /// keep their places. Do this before processing any runs on the same play.
+    fn replace_on_choice(&mut self, play: ev::PlayRecord<'_>, ruling: Option<scorer::PlayRuling>) {
+        let Some(ruling) = ruling.filter(|r| r.outcome == scorer::Outcome::FieldersChoice) else { return };
+        let Some(events) = play.events() else { return };
+        // Skip every retired runner, then add the batter just once. Move only
+        // runner IDs so the earliest pitchers remain responsible in order.
+        let outs = events.iter().filter_map(|e| e.body_as_runner_out());
+        let mut kept = 0;
+        for i in 0..self.0.len() {
+            let runner = self.0[i].0;
+            if !outs.clone().any(|out| out.runner() == runner) {
+                self.0[kept].0 = runner;
+                kept += 1;
+            }
+        }
+        if kept < self.0.len() {
+            self.0[kept].0 = ruling.batter;
+            self.0.truncate(kept + 1);
+        }
+    }
+
+    fn reach(&mut self, runner: u16, pitcher: (usize, usize)) {
+        // A choice may already have put this batter in the last slot.
+        if !self.0.iter().any(|&(id, _)| id == runner) {
+            self.0.push((runner, pitcher));
+        }
+    }
+}
 
 /// A throw from the rubber has its own record, with no pitch.
 fn is_pickoff(play: &ev::PlayRecord) -> bool {
@@ -43,6 +84,8 @@ pub struct TeamLine {
     pub rbi: u32,
     pub sf: u32,
     pub sh: u32,
+    /// Reached on a fielder's choice (an at-bat without a hit).
+    pub fc: u32,
     pub undetermined: u32,
     /// At-bats ended by a base awarded on a thrown ball out of play: no hit, and not yet
     /// ruled an error (rules-spec §10.2).
@@ -90,6 +133,8 @@ pub struct BatterLine {
     pub rbi: u32,
     pub sf: u32,
     pub sh: u32,
+    /// Reached on a fielder's choice (an at-bat without a hit).
+    pub fc: u32,
     pub undetermined: u32,
     /// At-bats ended by a base awarded on a thrown ball out of play: no hit, and not yet
     /// ruled an error (rules-spec §10.2).
@@ -133,8 +178,7 @@ pub struct PitcherLine {
     /// in a hitter's count goes to the pitcher who left).
     pub bf: u32,
     pub h: u32,
-    /// Runs charged to him: each run belongs to the pitcher who let that runner reach
-    /// (inherited runners, OBR 9.16(g)).
+    /// Runs charged to him, including inherited runs in pitching order (OBR 9.16(g)).
     pub r: u32,
     /// Earned runs. Equal to `r` until the scorer charges errors (A17, rules-spec §10.6).
     pub er: u32,
@@ -278,8 +322,7 @@ pub fn box_score_with_options(bytes: &[u8], options: scorer::ScorerOptions) -> R
     let mut outs_in_half = 0u32;
     let mut runners = std::collections::BTreeSet::new();
     let mut half_ended = true;
-    let mut stranded_batter = false;
-    let mut charges = scorer::RunCharges::default();
+    let mut resp = RunCharges::default();
     // The runners on base when the pitcher now on the mound came in.
     let mut inherited: std::collections::BTreeSet<u16> = Default::default();
     // Each line's stint, parallel to `b.pitching`.
@@ -324,7 +367,7 @@ pub fn box_score_with_options(bytes: &[u8], options: scorer::ScorerOptions) -> R
         let pickoff = is_pickoff(play);
         let batted = events.iter().any(|e| e.body_type() == EventBody::BattedBall);
         let ruling = scorer::score_play_with_options(*play, outs_in_half, options);
-        charges.apply_outs(*play, ruling);
+        resp.replace_on_choice(*play, ruling);
         for e in events.iter() {
             match e.body_type() {
                 EventBody::HalfInningStarted => {
@@ -338,10 +381,9 @@ pub fn box_score_with_options(bytes: &[u8], options: scorer::ScorerOptions) -> R
                     b.innings = b.innings.max(h.inning() as u32);
                     outs_in_half = 0;
                     runners.clear();
-                    charges.clear();
+                    resp = RunCharges::default();
                     inherited.clear();
                     half_ended = false;
-                    stranded_batter = false;
                 }
                 EventBody::Substitution => {
                     let s = e.body_as_substitution().unwrap();
@@ -436,7 +478,7 @@ pub fn box_score_with_options(bytes: &[u8], options: scorer::ScorerOptions) -> R
                     // if the log does not say (rules-spec §10.6).
                     let fielding = 1 - side;
                     let now = b.pitching[fielding].len().checked_sub(1);
-                    let charged = charges.scored(runner).or(now.map(|i| (fielding, i)));
+                    let charged = resp.remove(runner).or(now.map(|i| (fielding, i)));
                     if let Some((s2, i)) = charged {
                         b.pitching[s2][i].r += 1;
                         b.pitching[s2][i].er += (!scored_on_error(play, runner)) as u32;
@@ -491,7 +533,9 @@ pub fn box_score_with_options(bytes: &[u8], options: scorer::ScorerOptions) -> R
                         }
                     }
                     outs_in_half += 1;
-                    runners.remove(&e.body_as_runner_out().unwrap().runner());
+                    let runner = e.body_as_runner_out().unwrap().runner();
+                    runners.remove(&runner);
+                    resp.remove(runner);
                     if let Some(x) = b.outs_by_half.last_mut() {
                         *x += 1;
                     }
@@ -518,23 +562,18 @@ pub fn box_score_with_options(bytes: &[u8], options: scorer::ScorerOptions) -> R
                     let t = &mut b.teams[side];
                     t.pa += 1;
                     l.pa += 1;
-                    // A walk-off that ends the game before the batter touches first: he is on base
-                    // when it ends (the scorer rules his hit from where he was running).
-                    let pending_walk_off = pa.result() == ev::PaResult::Unknown
-                        && events.iter().filter_map(|e| e.body_as_game_ended()).any(|g| g.reason() == ev::GameEndReason::WalkOff)
-                        && events.iter().filter_map(|e| e.body_as_scorer_evidence()).any(|sc| sc.batter() == pa.batter() && !sc.has_first_touch());
-                    let reached = (pending_walk_off || events.iter().filter_map(|e| e.body_as_scorer_evidence()).any(|sc| sc.batter() == pa.batter() && sc.has_first_touch()))
+                    // OBR 9.02(g): a third out or walk-off can strand the batter
+                    // before first, regardless of the ruling or missing scorer evidence.
+                    let walk_off = events.iter().filter_map(|e| e.body_as_game_ended())
+                        .any(|g| g.reason() == ev::GameEndReason::WalkOff);
+                    let reached = events.iter().filter_map(|e| e.body_as_scorer_evidence())
+                        .any(|sc| sc.batter() == pa.batter() && sc.has_first_touch());
+                    if (outs_in_half >= 3 || walk_off || reached)
                         && !events.iter().filter_map(|e| e.body_as_runner_out()).any(|o| o.runner() == pa.batter())
-                        && !events.iter().filter_map(|e| e.body_as_run_scored()).any(|r| r.runner() == pa.batter());
-                    if reached {
+                        && !events.iter().filter_map(|e| e.body_as_run_scored()).any(|r| r.runner() == pa.batter())
+                    {
                         runners.insert(pa.batter());
                     }
-                    // OBR box-score LOB includes a batter still short of first when a
-                    // preceding runner makes the third out (9.02(g)), even though the
-                    // rules engine's occupied-base count does not.
-                    stranded_batter = outs_in_half >= 3 && ruling.outcome == scorer::Outcome::Out
-                        && pa.result() == ev::PaResult::Unknown
-                        && !events.iter().filter_map(|e| e.body_as_runner_out()).any(|o| o.runner() == pa.batter());
                     if ruling.sacrifice_fly { t.sf += 1; l.sf += 1; }
                     t.rbi += ruling.rbi;
                     l.rbi += ruling.rbi;
@@ -561,7 +600,7 @@ pub fn box_score_with_options(bytes: &[u8], options: scorer::ScorerOptions) -> R
                             _ => {}
                         }
                         if runners.contains(&pa.batter()) {
-                            charges.reached(pa.batter(), (fielding, i));
+                            resp.reach(pa.batter(), (fielding, i));
                         }
                     }
                     match ruling.outcome {
@@ -580,9 +619,10 @@ pub fn box_score_with_options(bytes: &[u8], options: scorer::ScorerOptions) -> R
                             }
                             if base != 4 { t.batted += 1; l.batted += 1; }
                         }
-                        Outcome::Out | Outcome::FieldersChoice | Outcome::Undetermined | Outcome::ReachedOnThrowAward => {
+                        Outcome::Out | Outcome::ReachedOnError | Outcome::FieldersChoice | Outcome::Undetermined | Outcome::ReachedOnThrowAward => {
                             if !ruling.sacrifice_fly { t.ab += 1; l.ab += 1; }
                             t.batted += 1; l.batted += 1;
+                            if ruling.outcome == Outcome::FieldersChoice { t.fc += 1; l.fc += 1; }
                             if ruling.outcome == Outcome::ReachedOnThrowAward { t.thrown_award += 1; l.thrown_award += 1; }
                             if ruling.outcome == Outcome::Undetermined { t.undetermined += 1; l.undetermined += 1; }
                         }
@@ -595,7 +635,7 @@ pub fn box_score_with_options(bytes: &[u8], options: scorer::ScorerOptions) -> R
                     // A pickoff or caught stealing can leave a count unfinished.
                     left_in_count = None;
                     left_with_two = None;
-                    let lob = runners.len() as u32 + u32::from(stranded_batter);
+                    let lob = runners.len() as u32;
                     b.teams[side].left_on_base += lob;
                     if let Some(x) = b.lob_by_half.last_mut() { *x = lob; }
                     if let Some(x) = b.engine_lob_by_half.last_mut() { *x = Some(e.body_as_half_inning_ended().unwrap().left_on_base() as u32); }

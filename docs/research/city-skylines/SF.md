@@ -43,3 +43,5 @@ Checked 2026-12-17: geometry audited, sources read.
 ## As built
 
 Moved the twin hills and Sutro mast into the left side, and the double-deck Bay Bridge into the right. Put Coit on a separate hill, gave Salesforce a rounded crown, and added wings to the white pyramid.
+
+Three.js viewer: the whole view turns 8° right, and Twin Peaks and the Sutro mast move in from -26° and -29° to -24° and -26° before the turn, so the mast stays clear of the score box in the top-left corner.

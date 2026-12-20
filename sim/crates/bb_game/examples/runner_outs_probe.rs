@@ -1,6 +1,6 @@
 //! Diagnostic: runners put out on the bases after a hit (tag or force), over many games, and
 //! runs a team-game as a cross-check against `sim-cli games`. Counts, on plays where the
-//! batter got a hit (`classify_bip`): the batter put out advancing past first (a tag at
+//! batter got a hit: the batter put out advancing past first (a tag at
 //! second or beyond), other runners tagged out, other runners forced out. `-- [games]
 //! [first seed]`; the standard sets are `300 0` and `300 1000003000`.
 use bb_rules::{Event, OutKind};
@@ -14,7 +14,7 @@ fn main() {
     let handles: Vec<_> = (0..threads)
         .map(|t| {
             std::thread::spawn(move || {
-                // Per class (0 hit, 1 reached by a fielder's choice or error): [plays, batter
+                // Per class (0 hit, 1 reached by a fielder's choice): [plays, batter
                 // tagged out, others tagged out, others forced out]; then runs.
                 let mut n = [[0u64; 4]; 2];
                 let mut runs = 0u64;
@@ -26,11 +26,12 @@ fn main() {
                         runs += step.rules_events.iter().filter(|e| matches!(e, Event::RunScored { .. })).count() as u64;
                         let batter = step.rules_events.iter().find_map(|e| if let Event::PlateAppearanceEnded { batter, .. } = e { Some(*batter) } else { None });
                         let Some(batter) = batter else { continue };
-                        let (reached, hit) = bb_game::game::classify_bip(batter, &step.rules_events, &step.facts);
-                        if !reached {
-                            continue;
-                        }
-                        let c = if hit { 0 } else { 1 };
+                        use bb_stats::scorer::Outcome;
+                        let c = match step.scorer_ruling.map(|r| r.outcome) {
+                            Some(Outcome::Hit(_)) => 0,
+                            Some(Outcome::FieldersChoice) => 1,
+                            _ => continue,
+                        };
                         n[c][0] += 1;
                         for e in &step.rules_events {
                             if let Event::RunnerOut { runner, kind, .. } = e {
@@ -60,7 +61,7 @@ fn main() {
         }
     }
     println!("games {games} from seed {first}: runs/team-game {:.3}", runs as f64 / (2.0 * games as f64));
-    for (name, c) in [("hits", 0), ("reached otherwise", 1)] {
+    for (name, c) in [("hits", 0), ("fielder's choice", 1)] {
         println!("  {name}: {} plays; batter tagged out {}; other runners tagged out {}; other runners forced out {}", n[c][0], n[c][1], n[c][2], n[c][3]);
     }
 }

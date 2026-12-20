@@ -113,7 +113,7 @@ export function dressAthlete(parent, asset, style, kit, hitter, gloveArm, far) {
   blend[keys.Trim] = style.beard === 'beard' ? 1 : style.beard === 'goatee' ? 0.24 : 0
   function detail(t, density) {
     const close = density >= 190
-    pieces.Face.visible = pieces.Eyes.visible = pieces.Brows.visible = pieces.Hair.visible = close
+    pieces.Face.visible = pieces.Eyes.visible = pieces.Brows.visible = close
     pieces.FaceLow.visible = !close
     for (const [i, key] of ['Hand_l', 'Hand_r'].entries()) {
       pieces[key].visible = close && gloveArm !== i

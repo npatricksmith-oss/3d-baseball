@@ -44,3 +44,5 @@ Checked 2026-12-17: geometry audited, sources read.
 ## As built
 
 The central stepped tower uses the same 423 m tip height as CHS, including the spire. The zero-width lake now fills the left edge beside the wheel. Pulled the nearest tower back enough to see both antennas. The braced Hancock dominates the left and Willis steps up on the right.
+
+Three.js viewer: the whole view turns 10° right so the Hancock Center and Lake Point Tower stay clear of the score box in the top-left corner.

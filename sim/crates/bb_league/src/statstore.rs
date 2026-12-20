@@ -14,8 +14,8 @@
 //!   ([`Book::row`]).
 //! - `cache_stat_env`: one row for each season and level: the games counted and the league's
 //!   run environment ([`Book::env_row`]).
-//! - `cache_stat_sum`: one row for each season and level: a checksum of that season's rows
-//!   in the two tables above ([`checksum`]), written with them.
+//! - `cache_stat_sum`: one row for each season and level: a checksum of the scorer version
+//!   and that season's rows in the two tables above ([`checksum`]), written with them.
 //!
 //! **Written** with each league day, in the day's transaction: the rows of the players who
 //! played that day. **Read** when a save is opened: the finished seasons' totals come from
@@ -34,7 +34,7 @@ use crate::save::{Save, SaveError};
 use crate::schedule::is_farm;
 use crate::season::{GameRecord, League};
 use crate::statbook::{Book, Level, PastSeason, month_of};
-use bb_stats::game::{game_book, game_book_v1};
+use bb_stats::game::{game_book, game_book_v1, game_book_v2};
 use rusqlite::{Connection, OptionalExtension, params};
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -45,16 +45,34 @@ CREATE TABLE IF NOT EXISTS cache_stat_env (season INTEGER NOT NULL, level INTEGE
 CREATE TABLE IF NOT EXISTS cache_stat_sum (season INTEGER NOT NULL, level INTEGER NOT NULL, sum BLOB NOT NULL, PRIMARY KEY (season, level)) WITHOUT ROWID;
 ";
 
-// Rebuild earlier pitching lines from the logs under scorer v2 (OBR 9.16(g)).
-// Only read-only verification may accept main's old checksum, never cache loading.
-const CACHE_DOMAIN: &[u8] = b"bb stat cache 4";
-const V1_CACHE_DOMAIN: &[u8] = b"bb stat cache 1";
+// Only verification may accept an old checksum, never cache loading.
+#[derive(Clone, Copy)]
+enum CacheFormat {
+    V1,
+    V2,
+    Versioned(u16),
+}
+
+const CURRENT: CacheFormat = CacheFormat::Versioned(bb_stats::scorer::SCORER_VERSION);
 
 /// The checksum of one season's cached statistics at one level: its games, its run
 /// environment row and every player row, in key order.
-fn checksum<'a>(domain: &[u8], season: i32, level: u8, games: u32, env: &[u8], rows: impl Iterator<Item = (PlayerId, TeamId, &'a [u8])>) -> [u8; 32] {
+fn checksum<'a>(
+    format: CacheFormat,
+    season: i32,
+    level: u8,
+    games: u32,
+    env: &[u8],
+    rows: impl Iterator<Item = (PlayerId, TeamId, &'a [u8])>,
+) -> [u8; 32] {
     let mut h = blake3::Hasher::new();
-    h.update(domain);
+    h.update(match format {
+        CacheFormat::V2 => b"bb stat cache 4",
+        CacheFormat::V1 | CacheFormat::Versioned(_) => b"bb stat cache 1",
+    });
+    if let CacheFormat::Versioned(version) = format {
+        h.update(&version.to_le_bytes());
+    }
     h.update(&season.to_le_bytes());
     h.update(&[level]);
     h.update(&games.to_le_bytes());
@@ -71,8 +89,19 @@ fn checksum<'a>(domain: &[u8], season: i32, level: u8, games: u32, env: &[u8], r
 
 /// The checksum of a book as it would be stored.
 fn book_checksum(season: i32, level: Level, book: &Book) -> [u8; 32] {
-    let rows: Vec<(PlayerId, TeamId, Vec<u8>)> = book.keys().into_iter().map(|(id, t)| (id, t, book.row(id, t))).collect();
-    checksum(CACHE_DOMAIN, season, level as u8, book.games, &book.env_row(), rows.iter().map(|(id, t, r)| (*id, *t, &r[..])))
+    let rows: Vec<(PlayerId, TeamId, Vec<u8>)> = book
+        .keys()
+        .into_iter()
+        .map(|(id, t)| (id, t, book.row(id, t)))
+        .collect();
+    checksum(
+        CURRENT,
+        season,
+        level as u8,
+        book.games,
+        &book.env_row(),
+        rows.iter().map(|(id, t, r)| (*id, *t, &r[..])),
+    )
 }
 
 fn write_sum(conn: &Connection, season: i32, level: Level, book: &Book) -> Result<(), SaveError> {
@@ -155,21 +184,40 @@ fn load(conn: &Connection, season: i32, level: Level, splits: bool) -> Result<Op
     stored_rows(conn, season, level)?.map(|s| book_of(&s, splits)).transpose()
 }
 
-/// A finished season's stored book at one level (totals), if the cache can be gone by: it
+/// A season's stored book at one level, if the cache can be gone by: it
 /// counts the games the save has, its rows are the rows its checksum was made from, and
 /// they read. `None`: make it again from the logs.
-fn load_checked(conn: &Connection, season: i32, level: Level, games: u32) -> Result<Option<Book>, SaveError> {
+fn load_checked(
+    conn: &Connection,
+    season: i32,
+    level: Level,
+    games: u32,
+    splits: bool,
+) -> Result<Option<Book>, SaveError> {
     let Some(stored) = stored_rows(conn, season, level)? else {
         // A level that played no game has no rows.
         let stray: i64 = conn.query_row("SELECT COUNT(*) FROM cache_stat_line WHERE season = ?1 AND level = ?2", params![season, level as u8], |r| r.get(0))?;
         return Ok((games == 0 && stray == 0).then(Book::default));
     };
-    let sum: Option<Vec<u8>> = conn.query_row("SELECT sum FROM cache_stat_sum WHERE season = ?1 AND level = ?2", params![season, level as u8], |r| r.get(0)).optional()?;
-    let made = checksum(CACHE_DOMAIN, season, level as u8, stored.0, &stored.1, stored.2.iter().map(|(id, t, r)| (*id, *t, &r[..])));
+    let sum: Option<Vec<u8>> = conn
+        .query_row(
+            "SELECT sum FROM cache_stat_sum WHERE season = ?1 AND level = ?2",
+            params![season, level as u8],
+            |r| r.get(0),
+        )
+        .optional()?;
+    let made = checksum(
+        CURRENT,
+        season,
+        level as u8,
+        stored.0,
+        &stored.1,
+        stored.2.iter().map(|(id, t, r)| (*id, *t, &r[..])),
+    );
     if stored.0 != games || sum.as_deref() != Some(&made[..]) {
         return Ok(None);
     }
-    Ok(book_of(&stored, false).ok())
+    Ok(book_of(&stored, splits).ok())
 }
 
 /// How many games of each level the save has for a season.
@@ -219,7 +267,7 @@ fn past_seasons(conn: &Connection, write: bool) -> Result<Vec<PastSeason>, SaveE
             if !cached {
                 break;
             }
-            match load_checked(conn, season, level, want[level as usize])? {
+            match load_checked(conn, season, level, want[level as usize], false)? {
                 Some(b) => books.push(b),
                 None => break,
             }
@@ -326,10 +374,12 @@ pub(crate) fn verify(conn: &Connection, schema_version: i32, faults: &mut Vec<St
             Err(SaveError::Damaged(_)) => continue,
             Err(e) => return Err(e),
         };
-        let mut legacy = None;
+        // A layout 1 cache must match the original scorer throughout. Even the
+        // run environment can change when a double is rescored as a single.
+        let mut legacy = (schema_version == 1)
+            .then(|| rebuild_with(conn, season, game_book_v1))
+            .transpose()?;
         for level in Level::ALL {
-            let book = &made[level as usize];
-            let mut want: BTreeMap<(PlayerId, TeamId), Vec<u8>> = book.keys().into_iter().map(|(id, t)| ((id, t), book.row(id, t))).collect();
             let mut have: BTreeMap<(PlayerId, TeamId), Vec<u8>> = BTreeMap::new();
             let mut env: Option<(u32, Vec<u8>)> = None;
             let mut sum: Option<Vec<u8>> = None;
@@ -344,6 +394,35 @@ pub(crate) fn verify(conn: &Connection, schema_version: i32, faults: &mut Vec<St
                     sum = conn.query_row("SELECT sum FROM cache_stat_sum WHERE season = ?1 AND level = ?2", params![season, level as u8], |r| r.get(0)).optional()?;
                 }
             }
+            // Layout 2 also predates versioned checksums. A matching old
+            // checksum selects the replay rules only. The logs must still
+            // account for every stored row, the environment and the sum.
+            let format = if schema_version == 1 {
+                CacheFormat::V1
+            } else if schema_version == 2
+                && let (Some((games, bytes)), Some(sum)) = (&env, &sum)
+                && sum.as_slice()
+                    == checksum(
+                        CacheFormat::V2,
+                        season,
+                        level as u8,
+                        *games,
+                        bytes,
+                        have.iter()
+                            .map(|(&(id, team), row)| (id, team, row.as_slice())),
+                    )
+            {
+                if legacy.is_none() {
+                    legacy = Some(rebuild_with(conn, season, game_book_v2)?);
+                }
+                CacheFormat::V2
+            } else {
+                CURRENT
+            };
+            let book = match format {
+                CacheFormat::Versioned(_) => &made[level as usize],
+                _ => &legacy.as_ref().unwrap()[level as usize],
+            };
             if book.games == 0 && have.is_empty() && env.is_none() && sum.is_none() {
                 continue;
             }
@@ -351,31 +430,14 @@ pub(crate) fn verify(conn: &Connection, schema_version: i32, faults: &mut Vec<St
                 faults.push(format!("the save has statistics for season {season} ({}) and no game of it: {} player rows{}", level.name(), have.len(), if env.is_some() { " and a run environment" } else { "" }));
                 continue;
             }
-            // A v1 save can still hold scorer v1's lines. Verify their original
-            // checksum before distinguishing a scoring change from damaged rows.
-            // Keep checking the other levels so a migration never hides a fault.
-            if schema_version == 1 && let Some((games, bytes)) = &env
-                && *games == book.games && *bytes == book.env_row() && have.keys().eq(want.keys())
-            {
-                let old = checksum(V1_CACHE_DOMAIN, season, level as u8, *games, bytes,
-                    have.iter().map(|(&(id, team), row)| (id, team, row.as_slice())));
-                if sum.as_deref() == Some(&old[..]) {
-                    if have == want {
-                        continue;
-                    }
-                    // A checksum only authenticates the bytes against each other.
-                    // Replay the old charge rule once per season to check each row.
-                    if legacy.is_none() {
-                        legacy = Some(rebuild_with(conn, season, game_book_v1)?);
-                    }
-                    let original = &legacy.as_ref().unwrap()[level as usize];
-                    want = original.keys().into_iter().map(|(id, t)| ((id, t), original.row(id, t))).collect();
-                    if have == want {
-                        needs_migration = true;
-                        continue;
-                    }
-                }
+            if schema_version == 1 && book != &made[level as usize] {
+                needs_migration = true;
             }
+            let want: BTreeMap<(PlayerId, TeamId), Vec<u8>> = book
+                .keys()
+                .into_iter()
+                .map(|(id, t)| ((id, t), book.row(id, t)))
+                .collect();
             // The rows that differ, by name: changed, missing, or one too many.
             let mut differ: Vec<String> = want.iter().filter(|(k, v)| have.get(k) != Some(v)).map(|(k, _)| format!("player {} club {} ({})", k.0, k.1, if have.contains_key(k) { "changed" } else { "missing" })).collect();
             differ.extend(have.keys().filter(|k| !want.contains_key(k)).map(|k| format!("player {} club {} (not in the logs)", k.0, k.1)));
@@ -386,7 +448,28 @@ pub(crate) fn verify(conn: &Connection, schema_version: i32, faults: &mut Vec<St
             if env != Some((book.games, book.env_row())) {
                 faults.push(format!("the run environment of season {season} ({}) is not what the logs give", level.name()));
             }
-            if sum.as_deref() != Some(&book_checksum(season, level, book)[..]) {
+            let matches_sum = |format| {
+                let expected = checksum(
+                    format,
+                    season,
+                    level as u8,
+                    book.games,
+                    &book.env_row(),
+                    want.iter()
+                        .map(|(&(id, team), row)| (id, team, row.as_slice())),
+                );
+                sum.as_deref() == Some(&expected[..])
+            };
+            // Layout 2 saves written by scorers 7 and 8 can have the same
+            // statistics as scorer 9. Accept that checksum only on the full reconstruction
+            // above. Cache loading still requires the current scorer.
+            if !matches_sum(format)
+                && !(schema_version == 2
+                    && matches!(format, CacheFormat::Versioned(_))
+                    && [7, 8]
+                        .into_iter()
+                        .any(|v| matches_sum(CacheFormat::Versioned(v))))
+            {
                 faults.push(format!("the checksum of the statistics of season {season} ({}) is not that of what the logs give", level.name()));
             }
         }
@@ -413,10 +496,28 @@ impl Save {
     /// One season's statistics at one level as the save holds them, with the splits (a
     /// finished season's splits are kept only here). `None`: the save has none for it.
     pub fn stat_book(&self, season: i32, level: Level) -> Result<Option<Book>, SaveError> {
-        if !has_tables(self.conn())? {
+        let conn = self.conn();
+        if conn.is_readonly("main")? {
+            // A spectator's open corrected the in-memory totals only. Never serve
+            // splits from an earlier scorer alongside those totals.
+            let games = games_stored(conn, season)?[level as usize];
+            if games == 0 {
+                return Ok(None);
+            }
+            if has_tables(conn)?
+                && has_sums(conn)?
+                && let Some(book) = load_checked(conn, season, level, games, true)?
+            {
+                return Ok(Some(book));
+            }
+            return Ok(Some(std::mem::take(
+                &mut rebuild(conn, season)?[level as usize],
+            )));
+        }
+        if !has_tables(conn)? {
             return Ok(None);
         }
-        load(self.conn(), season, level, true)
+        load(conn, season, level, true)
     }
 
     /// The event log of one game, for its box score. `None`: no such game.
@@ -446,6 +547,243 @@ mod tests {
         dir.join("league.bbl")
     }
 
+    // Scorer v1 at 6795ad05: League::new(24, 2, 2), advanced through the
+    // default offseason, verified and compressed with zstd. Game 110004,
+    // play 140 was a double with the runner from first out at third.
+    #[test]
+    fn a_finished_season_saved_by_scorer_v1_is_rescored_on_open() {
+        let path = temp("scorer-v1");
+        let fixture = std::fs::read("tests/fixtures/scorer-v1.bbl.zst").unwrap();
+        let original = zstd::decode_all(&fixture[..]).unwrap();
+        std::fs::write(&path, &original).unwrap();
+
+        let (spectator, view) = Save::open_read_only(&path).unwrap();
+        let digest = spectator.state_digest().unwrap();
+        let made = rebuild(spectator.conn(), 1).unwrap();
+        let old = load(spectator.conn(), 1, Level::Post, true)
+            .unwrap()
+            .unwrap();
+        let rescored = &made[Level::Post as usize];
+        assert_eq!(old.totals().0.d2, rescored.totals().0.d2 + 1);
+        assert_eq!(old.totals().0.h, rescored.totals().0.h);
+        assert_ne!(old.env_row(), rescored.env_row());
+        assert!(matches!(
+            spectator.verify(),
+            Err(SaveError::NeedsMigration { found: 1 })
+        ));
+        for level in Level::ALL {
+            let i = level as usize;
+            assert!(
+                view.book.past[0].books[i] == made[i].without_splits(),
+                "stale {} totals",
+                level.name()
+            );
+            let expected = (made[i].games > 0).then_some(&made[i]);
+            assert!(
+                spectator.stat_book(1, level).unwrap().as_ref() == expected,
+                "stale {} splits",
+                level.name()
+            );
+        }
+        drop(spectator);
+        assert!(std::fs::read(&path).unwrap() == original);
+
+        let (save, league) = Save::open(&path).unwrap();
+        assert!(league.book.past == view.book.past);
+        assert_eq!(save.state_digest().unwrap(), digest);
+        assert_eq!(save.verify().unwrap().faults, Vec::<String>::new());
+        assert!(save.stat_book(1, Level::Post).unwrap().as_ref() == Some(rescored));
+        assert!(save.stat_book(1, Level::Farm).unwrap().is_none());
+    }
+
+    // Main at 9e33686a upgraded this fixture without changing its player
+    // rows or run environments. Restore those rows and main's two checksums
+    // after the layout upgrade, without keeping a second copy of the logs.
+    fn layout_two_from_main(path: &std::path::Path) {
+        let bytes = include_bytes!("../tests/fixtures/scorer-v1.bbl.zst");
+        std::fs::write(path, zstd::decode_all(&bytes[..]).unwrap()).unwrap();
+        let original = {
+            let conn = Connection::open(path).unwrap();
+            Level::ALL.map(|level| load(&conn, 1, level, true).unwrap())
+        };
+        let (save, _) = Save::open(path).unwrap();
+        for (level, book) in Level::ALL.into_iter().zip(original) {
+            if let Some(book) = book {
+                write_book(save.conn(), 1, level, &book).unwrap();
+            }
+        }
+        save.conn().execute_batch("
+            UPDATE cache_stat_sum SET sum = x'5218F151D0F3B3E6220074AD8EF9793EBDD79DA8C489CF7C0CDB81A2F2A53454' WHERE level = 0;
+            UPDATE cache_stat_sum SET sum = x'FF7B173D4394013F060BA8BA645EC0DA8694F4400153E17F3364D0A073A7BE5B' WHERE level = 1;
+        ").unwrap();
+    }
+
+    #[test]
+    fn layout_two_verifies_main_cache_without_serving_stale_stats_or_writing() {
+        let path = temp("main-v2");
+        layout_two_from_main(&path);
+        let original = std::fs::read(&path).unwrap();
+        let (reader, _) = Save::open_read_only(&path).unwrap();
+        let report = reader.verify().unwrap();
+        assert_eq!(report.schema_version, 2);
+        assert!(report.faults.is_empty(), "{:?}", report.faults);
+        let made = rebuild(reader.conn(), 1).unwrap();
+        let mut changed = 0;
+        for level in Level::ALL {
+            let Some(old) = load(reader.conn(), 1, level, true).unwrap() else {
+                continue;
+            };
+            let new = &made[level as usize];
+            if old.env_row() != new.env_row() {
+                changed += 1;
+                assert!(
+                    old.keys()
+                        .iter()
+                        .any(|&(p, t)| old.row(p, t) != new.row(p, t))
+                );
+            }
+            assert!(reader.stat_book(1, level).unwrap().as_ref() == Some(new));
+        }
+        assert!(changed > 0);
+        drop(reader);
+        assert!(std::fs::read(&path).unwrap() == original);
+        let (writer, _) = Save::open(&path).unwrap();
+        assert!(writer.verify().unwrap().faults.is_empty());
+        for level in Level::ALL {
+            let new = &made[level as usize];
+            assert!(
+                load_checked(writer.conn(), 1, level, new.games, true)
+                    .unwrap()
+                    .as_ref()
+                    == Some(new)
+            );
+        }
+    }
+
+    #[test]
+    fn layout_two_verifies_older_scorers_but_never_loads_their_caches() {
+        for version in [7, 8] {
+            check_versioned_cache(version);
+        }
+    }
+
+    fn check_versioned_cache(version: u16) {
+        let path = temp(&format!("scorer-{version}"));
+        let bytes = include_bytes!("../tests/fixtures/scorer-v1.bbl.zst");
+        std::fs::write(&path, zstd::decode_all(&bytes[..]).unwrap()).unwrap();
+        // Upgrade the layout, then use the original versioned checksum on
+        // the same rows. Keep the unrescored environment as a negative case.
+        let level = Level::Post;
+        let old_env = {
+            let conn = Connection::open(&path).unwrap();
+            stored_rows(&conn, 1, level).unwrap().unwrap().1
+        };
+        let sign = |conn: &Connection| {
+            let (games, env, rows) = stored_rows(conn, 1, level).unwrap().unwrap();
+            let sum = checksum(
+                CacheFormat::Versioned(version),
+                1,
+                level as u8,
+                games,
+                &env,
+                rows.iter().map(|(p, t, r)| (*p, *t, r.as_slice())),
+            );
+            assert_eq!(
+                conn.execute(
+                    "UPDATE cache_stat_sum SET sum = ?1 WHERE season = 1 AND level = ?2",
+                    params![sum, level as u8]
+                )
+                .unwrap(),
+                1
+            );
+        };
+        let made = {
+            let (save, _) = Save::open(&path).unwrap();
+            sign(save.conn());
+            rebuild(save.conn(), 1).unwrap()
+        };
+        let current = &made[level as usize];
+        assert_ne!(old_env, current.env_row());
+        let original = std::fs::read(&path).unwrap();
+        let (reader, _) = Save::open_read_only(&path).unwrap();
+        let report = reader.verify().unwrap();
+        assert_eq!(report.schema_version, 2);
+        assert!(report.faults.is_empty(), "{:?}", report.faults);
+        assert!(
+            load_checked(reader.conn(), 1, level, current.games, true)
+                .unwrap()
+                .is_none()
+        );
+        assert!(reader.stat_book(1, level).unwrap().as_ref() == Some(current));
+        drop(reader);
+        assert!(std::fs::read(&path).unwrap() == original);
+
+        // Recomputing an old checksum over a mix of old and new data must
+        // neither pass verification nor supply the spectator's statistics.
+        {
+            let conn = Connection::open(&path).unwrap();
+            conn.execute(
+                "UPDATE cache_stat_env SET env = ?1 WHERE season = 1 AND level = ?2",
+                params![old_env, level as u8],
+            )
+            .unwrap();
+            sign(&conn);
+        }
+        let (reader, _) = Save::open_read_only(&path).unwrap();
+        let faults = reader.verify().unwrap().faults;
+        assert!(
+            faults.iter().any(|f| f.contains("run environment")),
+            "{faults:?}"
+        );
+        assert!(reader.stat_book(1, level).unwrap().as_ref() == Some(current));
+    }
+
+    #[test]
+    fn layout_two_old_checksum_cannot_hide_a_mixed_run_environment() {
+        let path = temp("mixed-v2");
+        layout_two_from_main(&path);
+        {
+            let conn = Connection::open(&path).unwrap();
+            let made = rebuild(&conn, 1).unwrap();
+            let mut changed = 0;
+            for level in Level::ALL {
+                let Some((games, old_env, rows)) = stored_rows(&conn, 1, level).unwrap() else {
+                    continue;
+                };
+                let env = made[level as usize].env_row();
+                if env == old_env {
+                    continue;
+                }
+                let sum = checksum(
+                    CacheFormat::V2,
+                    1,
+                    level as u8,
+                    games,
+                    &env,
+                    rows.iter().map(|(p, t, r)| (*p, *t, r.as_slice())),
+                );
+                changed += conn
+                    .execute(
+                        "UPDATE cache_stat_env SET env = ?1 WHERE season = 1 AND level = ?2",
+                        params![env, level as u8],
+                    )
+                    .unwrap();
+                conn.execute(
+                    "UPDATE cache_stat_sum SET sum = ?1 WHERE season = 1 AND level = ?2",
+                    params![sum, level as u8],
+                )
+                .unwrap();
+            }
+            assert!(changed > 0);
+        }
+        let (reader, _) = Save::open_read_only(&path).unwrap();
+        let faults = reader.verify().unwrap().faults;
+        assert!(
+            faults.iter().any(|f| f.contains("run environment")),
+            "{faults:?}"
+        );
+    }
+
     #[test]
     fn version_one_with_intact_but_rescored_lines_needs_migration() {
         let path = temp("rescore-v1");
@@ -459,6 +797,53 @@ mod tests {
     }
 
     #[test]
+    fn version_one_recomputed_checksum_cannot_hide_a_changed_run_environment() {
+        let path = temp("changed-env-v1");
+        let bytes = include_bytes!("../tests/fixtures/scorer-v1.bbl.zst");
+        std::fs::write(&path, zstd::decode_all(&bytes[..]).unwrap()).unwrap();
+        {
+            let conn = Connection::open(&path).unwrap();
+            // Mix today's environment with the original player lines. Each
+            // is plausible alone, but no single scorer produced this cache.
+            let made = rebuild(&conn, 1).unwrap();
+            let level = Level::Post;
+            let (games, old_env, rows) = stored_rows(&conn, 1, level).unwrap().unwrap();
+            let env = made[level as usize].env_row();
+            assert_ne!(env, old_env);
+            let sum = checksum(
+                CacheFormat::V1,
+                1,
+                level as u8,
+                games,
+                &env,
+                rows.iter().map(|(p, t, r)| (*p, *t, r.as_slice())),
+            );
+            assert_eq!(
+                conn.execute(
+                    "UPDATE cache_stat_env SET env = ?1 WHERE season = 1 AND level = ?2",
+                    params![env, level as u8]
+                )
+                .unwrap(),
+                1
+            );
+            assert_eq!(
+                conn.execute(
+                    "UPDATE cache_stat_sum SET sum = ?1 WHERE season = 1 AND level = ?2",
+                    params![sum, level as u8]
+                )
+                .unwrap(),
+                1
+            );
+        }
+        let (reader, _) = Save::open_read_only(&path).unwrap();
+        let faults = reader.verify().unwrap().faults;
+        assert!(
+            faults.iter().any(|f| f.contains("run environment")),
+            "{faults:?}"
+        );
+    }
+
+    #[test]
     fn version_one_recomputed_checksum_cannot_hide_an_empty_pitcher_row() {
         let path = temp("empty-pitcher-v1");
         let bytes = include_bytes!("../tests/fixtures/league-v1-force-third.bbl.zst");
@@ -468,8 +853,19 @@ mod tests {
             assert_eq!(conn.execute("UPDATE cache_stat_line SET line = ?1 WHERE season = 1 AND level = 0 AND player_id = 612",
                 params![Book::default().row(612, 0)]).unwrap(), 1);
             let (games, env, rows) = stored_rows(&conn, 1, Level::Big).unwrap().unwrap();
-            let old = checksum(V1_CACHE_DOMAIN, 1, 0, games, &env, rows.iter().map(|(p, t, r)| (*p, *t, r.as_slice())));
-            conn.execute("UPDATE cache_stat_sum SET sum = ?1 WHERE season = 1 AND level = 0", params![old]).unwrap();
+            let old = checksum(
+                CacheFormat::V1,
+                1,
+                0,
+                games,
+                &env,
+                rows.iter().map(|(p, t, r)| (*p, *t, r.as_slice())),
+            );
+            conn.execute(
+                "UPDATE cache_stat_sum SET sum = ?1 WHERE season = 1 AND level = 0",
+                params![old],
+            )
+            .unwrap();
         }
         let (reader, _) = Save::open_read_only(&path).unwrap();
         let faults = reader.verify().unwrap().faults;

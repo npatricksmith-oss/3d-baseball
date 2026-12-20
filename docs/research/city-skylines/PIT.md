@@ -43,3 +43,5 @@ Checked 2026-12-17: geometry audited, sources read.
 ## As built
 
 Added the missing Allegheny and Ohio bands. Compressed the three gold spans toward the left, with the tallest dark tower on the left and PPG's glass pinnacles to its right. Brought the Point and fountain into frame.
+
+Three.js viewer: the whole view turns 8° right so the U.S. Steel, Gulf and Koppers towers stay clear of the score box in the top-left corner.
