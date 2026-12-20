@@ -1,4 +1,6 @@
-import { arrival, firstToHome, matching, overruns, reels, scoringDoubles } from './movement-fixtures.js'
+import {
+  arrival, firstToHome, matching, overruns, reels, scoringDoubles, turnaround, walkBacks,
+} from './movement-fixtures.js'
 import { exportReplay } from './replay-fixtures.js'
 import test from 'node:test'
 import assert from 'node:assert/strict'
@@ -24,11 +26,6 @@ const second = new Vector3(0, 2 * d)
 const fromFirst = savedRunningPlays.flatMap((play) => play.actors
   .filter((actor) => !actor.fielding && actor.id !== play.batter && actor.track[0][1][0] > d / 2)
   .map((actor) => ({ play, actor })))
-// Hitters who run through first on a single, stop and walk back. Several
-// games, so the checks see both boxes and more than one pace.
-let walkBackPool
-const walkBacks = () => (walkBackPool ??= overruns([...plays, ...reels(2, 3, 97, 108)]))
-
 // Find each moment of a run from the recorded route, never from the clock:
 // a change elsewhere in the game moves every time in a play.
 function closestTo(actor, bag, from = 0, to = actor.track.at(-1)[0]) {
@@ -37,14 +34,6 @@ function closestTo(actor, bag, from = 0, to = actor.track.at(-1)[0]) {
     if (poseAt(actor.track, t).position.distanceTo(bag) < poseAt(actor.track, best).position.distanceTo(bag))
       best = t
   return best
-}
-
-// Where a runner who went through first stops and turns back: the farthest
-// point of his route down the line.
-function turnaround(actor) {
-  let far = actor.track[0]
-  for (const knot of actor.track) if (knot[1][0] + knot[1][1] > far[1][0] + far[1][1]) far = knot
-  return far[0]
 }
 
 function runner(play) {
