@@ -1107,7 +1107,7 @@ fn glove(st: &mut RulesState, t: f64, fielder: AgentId, x: f64, y: f64, ev: &mut
                         // Returned to retouch after the deflection and did not re-touch home yet:
                         // cancel the pending run just as on a post-catch retouch (rules-spec §5.3).
                         r.scored_at = None;
-                        r.last_base = r.start_base;
+                        r.last_base = 3;
                         cancelled.push(r.runner);
                     }
                 } else if r.on_base != Some(r.start_base) {
@@ -1244,6 +1244,11 @@ fn base_touched(st: &mut RulesState, t: f64, agent: AgentId, base: Base, holding
         if base == 4 {
             // A pending run: it counts at settlement or a time play, unless this runner is
             // retired on appeal first (rules-spec §5.6, §6.4).
+            if r.early_leave == EarlyLeave::RetouchedBeforeCatch {
+                // This home touch happened after a legal pre-catch retouch, so the catch must not
+                // cancel it.
+                r.early_leave = EarlyLeave::None;
+            }
             r.scored_at = Some(t);
             r.on_base = None;
             let id = r.runner;
