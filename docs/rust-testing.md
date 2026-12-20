@@ -30,7 +30,9 @@ python3 bin/check-rust-quality.py origin/main
    Run both commands even if one fails. Add new example targets here, in the
    workflow and in the repository checklist.
 3. **Quality** compares the working tree with the named Git revision using Python
-   3.12 or newer. For each file, the count of lines rustfmt would add or remove
+   3.12 or newer. Each revision gets a fresh temporary Cargo target directory
+   so older file timestamps cannot hide new warnings. This rebuilds dependencies
+   for each revision. For each file, the count of lines rustfmt would add or remove
    and the count of warnings for each lint must stay level or fall. This lets
    existing code improve in small steps. Review diagnostics too, since a fix and
    a new warning of the same kind in one file can offset each other. Compilation

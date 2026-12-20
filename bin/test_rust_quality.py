@@ -59,6 +59,8 @@ class RustQuality(unittest.TestCase):
         ]:
             with self.subTest(expected=expected):
                 self.source.write_text(code)
+                # Simulate a rewrite that Cargo cannot distinguish by timestamp.
+                os.utime(self.source, (1, 1))
                 result = self.check(base)
                 self.assertNotEqual(result.returncode, 0, result.stdout)
                 self.assertIn(expected, result.stdout)
