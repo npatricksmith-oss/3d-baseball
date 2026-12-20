@@ -33,11 +33,12 @@ async function start() {
   const card = lineScoreCard(byId('line-score'))
   // The play whose card has been shown (and dismissed) on this pass.
   let cardDone = -1
-  let data, inning, board, controls, pausedExhibition, uniforms, gameCodes
-  function loadGame(recording, codes, kits) {
+  let data, inning, board, controls, pausedExhibition, uniforms, gameCodes, gameNames
+  function loadGame(recording, codes, kits, names) {
     card.hide()
     uniforms = kits
     gameCodes = codes
+    gameNames = names
     data = recording
     list.replaceChildren()
     byId('seed').textContent = codes ? 'Day ' + data.day + ' · ' + codes.join(' @ ') : 'Seed ' + data.seed
@@ -133,7 +134,7 @@ async function start() {
         const index = list.selectedIndex
         let action = advancePitch(data.plays, index, elapsed)
         if (action !== 'play' && cardFor(data.plays, index) && cardDone !== index) {
-          card.show(play, gameCodes, running)
+          card.show(play, gameNames, running)
           return dt
         }
         // The card has taken the place of the usual pause before the next batter.
@@ -199,9 +200,9 @@ async function start() {
   window.addEventListener('resize', schedule)
   // Keep one renderer, one frame loop and one set of controls for both
   // recordings. The exhibition always comes back to its paused frame.
-  function watch(recording, codes, kits) {
+  function watch(recording, codes, kits, names) {
     pausedExhibition = { index: list.selectedIndex, t, camera: view.value, speed: speed.value }
-    loadGame(recording, codes, kits)
+    loadGame(recording, codes, kits, names)
     view.value = 'broadcast'
     select()
   }

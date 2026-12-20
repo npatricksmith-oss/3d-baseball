@@ -43,7 +43,8 @@ has loaded.
   and an X for a last home half that was never batted. It stays up for five real
   seconds at any speed, then the next half begins. **Pause** (or Space) holds the
   countdown; **Enter** continues at once. Every figure is the simulator's box score,
-  exported on the play that ends the half.
+  exported on the play that ends the half. League games name the clubs by their nicknames;
+  an exhibition's clubs are called Away and Home in the simulator, so the card says so.
 - Select a named moment to pause there. A pitch starts its clock at **Release**.
   A pickoff starts at **Step** and the ball leaves the hand at **Throw**. **Contact**
   uses the precise recorded collision, even when the displayed clock rounds
