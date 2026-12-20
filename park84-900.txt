@@ -1,0 +1,37 @@
+3D Baseball #84
+Seeds 900-949 inclusive, 1,550 games of the 31,000-game experiment
+
+Simulator build
+Repository npatricksmith-oss/3d-baseball
+Build Git SHA b29d86fb443caf557446f954260d130cca22f87d
+Verified clean detached checkout before and after the run.
+rustc 1.99.1 (58cf8f9c3 2026-10-13)
+Rust target x86_64-unknown-linux-gnu
+CARGO_BUILD_JOBS=3 CARGO_INCREMENTAL=0
+Default features, no custom RUSTFLAGS, locked dependencies
+Working directory sim
+cargo +1.99.1 run --release --locked -p bb_game --example park_factors -- 50 --csv 900
+
+Batch verification
+File park84-900.csv
+CSV SHA256 1ad06d7ad8b9c4ee9dcae307ee41737fbd209ef508230ed8d9368a848b98865a
+Original stdout and header preserved, stderr captured separately.
+Data rows 1550 excluding the header
+50 seeds from 900 through 949, each with parks 0-29 and 255 exactly once.
+All 1,550 seed and park pairs are unique. No missing or extra pairs.
+All rows have 11 fields and a 64-character hexadecimal game digest.
+The simulator asserts game completion before printing each row. Exit code 0.
+Build and runtime stderr warnings 0
+Game rows with warnings 0
+Game warning codes none
+
+Executable verification
+Executable SHA256 8b90760450c624f222aa4a2cc18e1dde49e6028d224d75c444ec17bf12e3d688
+Reference SHA256  b25d1204aaf4c972924e49f5dc3ab1bf217be514f566c679e571145c94aaa92a
+The hashes differ. The release binary contains the local build path in its debug information.
+The same executable ran the separate control once during the batch without a rebuild.
+Direct command park_factors 2 --csv 800
+Control exit code 0, 62 rows for seeds 800 and 801, no warnings.
+Seed 800 park 27 matched d4ef71b6d584b36ce717f41cd6f18c4c73c4fb98d1af4255f21e765baf6859bb
+Seed 800 park 255 matched 6c90f9809ffd561a0393838ac06fdb7ed8a336bb1ecb970d3b3a49aacaa869bc
+All control rows were excluded from park84-900.csv.
