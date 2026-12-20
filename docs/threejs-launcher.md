@@ -124,6 +124,8 @@ by week and starting another season are still open work.
 
 While watching, press **⚑ Flag play** (or the F key) at the moment that looks wrong. The replay
 pauses. Write what the agents should look at and press **Save and send to GitHub**.
+The window closes at once and a notice at the bottom of the game says when the report is
+sent, with a link to it. If sending fails, **Try again** brings back your note.
 
 - The launcher saves the game once, the same way as **Save exhibition**, with a note starting
   `Flagged:`. Later flags in the same game point to that save. A league game is not copied.

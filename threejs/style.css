@@ -732,3 +732,25 @@ canvas, #scoreboard {
 #shot-take {
   color: var(--gold);
 }
+#flag-toast {
+  grid-area: 2 / 1;
+  z-index: 2;
+  place-self: end center;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  max-width: min(560px, 94vw);
+  margin: 12px;
+  padding: 10px 14px;
+  background: var(--ink);
+  border: 1px solid var(--gold);
+  border-radius: 10px;
+  overflow-wrap: anywhere;
+}
+#flag-toast[hidden] {
+  display: none;
+}
+#flag-toast a {
+  color: var(--gold);
+}
