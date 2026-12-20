@@ -27,7 +27,7 @@ test('seeking in either direction returns to the same shot and receiver', () => 
       return { shot, ...framing(play, t, shot, 16 / 9, events) }
     }
     assert.equal(evaluate(timing.contact).shot.mode, 'duel')
-    assert.equal(evaluate(timing.finish + 0.13).shot.mode, 'side')
+    assert.equal(evaluate(timing.finish + 0.13).shot.mode, 'field')
     const forward = cues.map(({ t }) => evaluate(t))
     assert.deepEqual(
       cues
