@@ -64,6 +64,11 @@ jobs:
         working-directory: sim
         run: cargo test --locked --no-fail-fast -p bb_game --example three_replay --example throw_choice_probe
 
+      - name: League save and scheduled replay
+        if: ${{ !cancelled() && matrix.suite == 'Tests' && steps.setup.outcome == 'success' }}
+        working-directory: sim
+        run: cargo test --locked --no-fail-fast -p bb_league --example three_league
+
       - name: Verify the quality checker on a small offline crate
         if: matrix.suite == 'Quality'
         run: python3 bin/test_rust_quality.py

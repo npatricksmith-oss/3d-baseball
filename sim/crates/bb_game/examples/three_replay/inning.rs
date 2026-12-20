@@ -171,11 +171,18 @@ mod tests {
             assert_eq!(c.t_touch <= c.t_tag, safe);
             let bytes = timeline::encode(&step, &game.st, &game.rosters);
             let clip = flatbuffers::root::<tl::PlayTimeline>(&bytes).unwrap();
-            let tag = clip.markers().unwrap().iter()
-                .find(|m| m.kind() == tl::MarkerKind::Tag && m.agent() == c.cover).unwrap();
+            let tag = clip
+                .markers()
+                .unwrap()
+                .iter()
+                .find(|m| m.kind() == tl::MarkerKind::Tag && m.agent() == c.cover)
+                .unwrap();
             let catches = pitch_catches(&step);
             let receiver = catches.iter().find(|v| v["id"] == c.cover).unwrap();
-            assert_eq!(receiver["tags"], json!([{"at": tag.t(), "runner": c.runner}]));
+            assert_eq!(
+                receiver["tags"],
+                json!([{"at": tag.t(), "runner": c.runner}])
+            );
         }
     }
 

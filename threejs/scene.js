@@ -103,7 +103,9 @@ export function createScene(canvas, data, athlete) {
   world.add(trail)
   const rigs = new Map()
   let active = new Set()
-  const count = Math.max(...data.plays.map((p) => p.actors.length))
+  let lastUniforms
+  // A full league game can follow a short reel with fewer runners.
+  const count = Math.max(13, ...data.plays.map((p) => p.actors.length))
   const shadows = contactShadows(world, count + 1)
   const frustum = new T.Frustum()
   const bounds = new T.Sphere(new T.Vector3(), 2.56)
@@ -112,7 +114,13 @@ export function createScene(canvas, data, athlete) {
   let motionRatio = Math.min(maxRatio, devicePixelRatio),
     slowFrames = 0
   const size = new T.Vector2()
-  return (play, t, view, { timing, batting, ballEnd, fieldEnd, events: sequence }, running, dt) => {
+  return (play, t, view, { timing, batting, ballEnd, fieldEnd, events: sequence }, running, dt, uniforms) => {
+    if (lastUniforms !== uniforms) {
+      for (const move of rigs.values()) move.dispose()
+      rigs.clear()
+      active.clear()
+      lastUniforms = uniforms
+    }
     // Slow software renderers can miss a whole swing. Trade pixels for
     // frames during playback, then restore the full canvas on any seek.
     if (running && dt > 49) {
@@ -213,9 +221,9 @@ export function createScene(canvas, data, athlete) {
       // silhouette with the same joints. Keep detail stable across seeks.
       const span = camera.position.distanceTo(bounds.center) * fovScale
       const far = span > 16.5
-      const key = [actor.id, pose.mirror, pose.gloveArm, far].join('/')
+      const key = [actor.id, actor.playerId, pose.mirror, pose.gloveArm, far].join('/')
       if (!rigs.has(key))
-        rigs.set(key, playerRig(world, athlete, actor, pose.mirror, pose.gloveArm, far))
+        rigs.set(key, playerRig(world, athlete, actor, pose.mirror, pose.gloveArm, far, uniforms))
       const move = rigs.get(key)
       visible.add(move)
       move(pose, t, (height * ratio) / span)

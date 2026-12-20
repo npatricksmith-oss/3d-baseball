@@ -1,3 +1,4 @@
+import { leagueMenu } from './league.js'
 import { loadAthlete } from './athlete.js'
 import { advancePitch, inningControls } from './inning.js'
 import { scoreboard } from './scoreboard.js'
@@ -24,24 +25,31 @@ async function loadReplay() {
 }
 
 async function start() {
-  const [data, athlete] = await Promise.all([loadReplay(), loadAthlete()])
-  const render = createScene(document.querySelector('canvas'), data, athlete)
-  byId('seed').textContent = 'Seed ' + data.seed
-  const inning = !!data.plays[0].pitch
-  const board = inning && scoreboard(data.plays)
-  const controls = inning && inningControls(data.plays, jump)
-  if (inning) {
-    list.setAttribute('aria-label', 'Choose a play')
-    const total = data.plays.filter((p) => p.pitch.call !== 'Pickoff').length
-    let pitches = 0
-    data.plays.forEach(({ pitch }, i) => {
-      const action = pitch.call === 'Pickoff' ? 'Pickoff attempt' : `Pitch ${++pitches}/${total}`
-      const title = `Inning ${pitch.before.inning} · ${action} · ${pitch.batter}`
-      list.add(new Option(title, i))
-    })
-  } else data.plays.forEach((p, i) => list.add(new Option('#' + p.index + ' · ' + p.summary, i)))
-  const example = data.plays.findIndex((p) => Number(data.seed) === 1 && p.index === 9)
-  if (!inning && example >= 0) list.selectedIndex = example
+  const [exhibition, athlete] = await Promise.all([loadReplay(), loadAthlete()])
+  const render = createScene(document.querySelector('canvas'), exhibition, athlete)
+  let data, inning, board, controls, pausedExhibition, uniforms
+  function loadGame(recording, codes, kits) {
+    uniforms = kits
+    data = recording
+    list.replaceChildren()
+    byId('seed').textContent = codes ? 'Day ' + data.day + ' · ' + codes.join(' @ ') : 'Seed ' + data.seed
+    inning = !!data.plays[0].pitch
+    byId('scoreboard').hidden = byId('steps').hidden = !inning
+    board = inning && scoreboard(data.plays, byId('scoreboard'), codes)
+    controls = inning && inningControls(data.plays, jump)
+    if (inning) {
+      list.setAttribute('aria-label', 'Choose a play')
+      const total = data.plays.filter((p) => p.pitch.call !== 'Pickoff').length
+      let pitches = 0
+      data.plays.forEach(({ pitch }, i) => {
+        const action = pitch.call === 'Pickoff' ? 'Pickoff attempt' : `Pitch ${++pitches}/${total}`
+        const title = `Inning ${pitch.before.inning} · ${action} · ${pitch.batter}`
+        list.add(new Option(title, i))
+      })
+    } else data.plays.forEach((p, i) => list.add(new Option('#' + p.index + ' · ' + p.summary, i)))
+    const example = data.plays.findIndex((p) => Number(data.seed) === 1 && p.index === 9)
+    if (!inning && example >= 0) list.selectedIndex = example
+  }
   let play,
     startTime,
     info,
@@ -141,7 +149,7 @@ async function start() {
       : t < 0 ? 'Animated setup' : 'Rust replay'
     if (inning) board(list.selectedIndex, t >= Math.min(info.ballEnd, play.duration))
     highlightCue()
-    render(play, t, view.value, info, running, dt)
+    render(play, t, view.value, info, running, dt, uniforms)
     if (running) schedule()
   }
   list.onchange = select
@@ -160,7 +168,27 @@ async function start() {
   time.oninput = () => seek(time.valueAsNumber)
   view.onchange = schedule
   window.addEventListener('resize', schedule)
+  // Keep one renderer, one frame loop and one set of controls for both
+  // recordings. The exhibition always comes back to its paused frame.
+  function watch(recording, codes, kits) {
+    pausedExhibition = { index: list.selectedIndex, t, camera: view.value, speed: speed.value }
+    loadGame(recording, codes, kits)
+    view.value = 'broadcast'
+    select()
+  }
+  function backToExhibition() {
+    if (!pausedExhibition) return
+    loadGame(exhibition)
+    list.selectedIndex = pausedExhibition.index
+    view.value = pausedExhibition.camera
+    speed.value = pausedExhibition.speed
+    rate = Number(speed.value)
+    select()
+    seek(pausedExhibition.t)
+    pausedExhibition = null
+  }
   window.addEventListener('keydown', (event) => {
+    if (byId('hub').open) return
     if (event.altKey || event.metaKey || event.ctrlKey || event.target.tagName === 'SELECT') return
     if (event.code === 'Space') {
       if (event.target.tagName === 'BUTTON') return
@@ -173,7 +201,9 @@ async function start() {
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) run(false)
   })
+  loadGame(exhibition)
   select()
+  leagueMenu(() => run(false), watch, backToExhibition)
   status.hidden = true
 }
 
