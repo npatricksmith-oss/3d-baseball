@@ -2,6 +2,9 @@
 
 One line per merged pull request, newest first: date (US Eastern), PR number, what changed in plain words. Whoever merges a PR adds its line (see `AGENTS.md` rule 8).
 
+- 2026-12-20 · #93 · Runners and fielders in the browser viewer now push off the ground and run leaning forward with their legs driving front to back; a runner's legs no longer stretch as he leads off; no shoe is dragged along the dirt; and a fielder shifts his weight from the back leg to the front as he throws.
+- 2026-12-20 · #92 · The task lists now lead with Nathan's five review items from December 19: play comments, feet that push the ground, momentum, visible ball spin and bounces, and better-looking players and field.
+- 2026-12-19 · #89 · Watch your club’s scheduled game in 3D, return to the League Hub for the box score and replay the latest day without counting it twice.
 - 2026-12-19 · #88 · The replay checks now follow the action even when a different player or play produces it.
 - 2026-12-19 · #86 · Pitchers plant the front foot through release and lift it for a recovery step after the back foot lands.
 - 2026-12-19 · #85 · Runners stay in contact with first as they get up after a pickoff, and batters keep their shoes clear on short fouls.
