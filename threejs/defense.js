@@ -607,9 +607,18 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
       ankle.lerp(facing(event.bag ?? root, side * 0.115, stepOut, 0.092), reach)
     }
     const stop = event?.diving && diveStep(event, t, glove, side, hip, pelvis, heading, style)
+    let stopClear = 0
     if (stop) {
+      const gap = Math.hypot(ankle.x - stop.ankle.x, ankle.y - stop.ankle.y)
       ankle.lerp(stop.ankle, stop.weight)
-      if (glove) ankle.z += 0.058 * Math.sin(Math.PI * stop.weight)
+      if (glove) {
+        ankle.z += 0.058 * Math.sin(Math.PI * stop.weight)
+        stopClear = stop.clear * stop.weight
+      } else {
+        // Keep the trailing sole off the dirt until it meets the first stride.
+        const swing = Math.sin(Math.PI * stop.weight) * ease(gap, 0.04, 0.25)
+        stopClear = Math.max(stop.clear * stop.weight, 0.11 * swing)
+      }
     } else if (slide && !event?.diving) {
       // Trail the rear shoe behind the hip, toes down. Bringing it
       // underneath a seated pelvis puts the bent knee through the dirt.
@@ -699,7 +708,7 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
       heel = lerp(heel, print.heel, weight)
       toe = turn(toe, print.toe, weight)
     }
-    ankle.z = Math.max(ankle.z, soleHeight(heel))
+    ankle.z = Math.max(ankle.z, soleHeight(heel) + stopClear)
     // A foot its stride has put out of reach comes up and trails. A foot
     // held on a base, braced for a stretch or a throw, set for a pickup,
     // or down in a slide or a dive stays where that move put it.

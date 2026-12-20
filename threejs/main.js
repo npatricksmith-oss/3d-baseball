@@ -1,5 +1,7 @@
+import { finishRunners } from './runner-finish.js'
 import { flagMenu, parseFlagLink } from './flag.js'
 import { leagueMenu } from './league.js'
+import { reportsMenu } from './reports.js'
 import { loadAthlete } from './athlete.js'
 import { advancePitch, inningControls } from './inning.js'
 import { scoreboard } from './scoreboard.js'
@@ -86,7 +88,7 @@ async function start() {
     run(false)
   }
   function select() {
-    play = data.plays[list.value]
+    play = finishRunners(data.plays[list.value], data.park.base)
     info = review(play)
     startTime = play.deliveryStart ?? setupStart
     time.min = startTime
@@ -191,6 +193,15 @@ async function start() {
   }
   window.addEventListener('keydown', (event) => {
     if (document.querySelector('dialog[open]')) return
+    // Ctrl+Left / Ctrl+Right step to the previous / next play (#367; Alt+Left is the browser's Back).
+    const step = { ArrowLeft: -1, ArrowRight: 1 }[event.key]
+    if (event.ctrlKey && step && !event.altKey && !event.metaKey && !event.shiftKey) {
+      if (event.target.tagName === 'TEXTAREA') return
+      const index = list.selectedIndex + step
+      if (index >= 0 && index < list.options.length) jump(index)
+      event.preventDefault()
+      return
+    }
     if (event.altKey || event.metaKey || event.ctrlKey || event.target.tagName === 'SELECT') return
     if (event.code === 'Space') {
       if (event.target.tagName === 'BUTTON') return
@@ -205,15 +216,31 @@ async function start() {
   })
   loadGame(exhibition)
   select()
-  // An address like #play=12&t=1.250&view=game opens that moment (from a play report).
-  const link = parseFlagLink(location.hash)
-  if (link && link.play < data.plays.length) {
+  // Go to a moment named by a play report (#play=12&t=1.250&view=game).
+  // With `label`, only when that play in this game has the same name.
+  function goTo(link, label) {
+    if (!link || link.play >= data.plays.length) return false
+    if (label && list.options[link.play]?.textContent !== label) return false
+    run(false)
     list.selectedIndex = link.play
     select()
     if (link.camera && [...view.options].some((o) => o.value === link.camera && !o.disabled))
       view.value = link.camera
     if (link.t != null) seek(link.t)
+    return true
   }
+  // A JPEG of the current view, drawn now so the picture is complete.
+  function snapshot(maxWidth = 1600) {
+    const canvas = document.querySelector('canvas')
+    render(play, t, view.value, info, false, 0, uniforms)
+    const scale = Math.min(1, maxWidth / canvas.width)
+    const copy = document.createElement('canvas')
+    copy.width = Math.round(canvas.width * scale)
+    copy.height = Math.round(canvas.height * scale)
+    copy.getContext('2d').drawImage(canvas, 0, 0, copy.width, copy.height)
+    return copy.toDataURL('image/jpeg', 0.85)
+  }
+  goTo(parseFlagLink(location.hash))
   leagueMenu(() => run(false), watch, backToExhibition)
   flagMenu(
     () => ({
@@ -225,7 +252,14 @@ async function start() {
       league: gameCodes ? { day: data.day, teams: gameCodes.join(' @ ') } : undefined,
     }),
     () => run(false),
+    snapshot,
   )
+  reportsMenu({
+    game: () => ({ seed: String(data.seed), league: !!gameCodes }),
+    goTo,
+    snapshot,
+    pause: () => run(false),
+  })
   status.hidden = true
 }
 
