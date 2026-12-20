@@ -92,7 +92,9 @@ server. You can also dismiss the message and finish the exhibition first.
   A second window may briefly hide **League** while a save is busy. The
   button returns automatically.
 - The recording uses that day's actual players, starters, weather and
-  pitching workloads. The viewer checks the complete game against its saved
+  pitching workloads. The [home park](park-visuals.md#30-parks) supplies
+  the outfield wall, backstop and foul ground for both teams. Games saved
+  before named parks replay at Cedar Hollow with their original weather. The viewer checks the complete game against its saved
   result before showing it. If a later simulator version can't reproduce
   the game, the saved score and stats stand and the replay is refused.
 

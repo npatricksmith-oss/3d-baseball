@@ -69,7 +69,7 @@ Version 1 is everything in sections 2 to 9, awards, and text/CLI screens. Later:
 
 **Fixed interleague rivals** pair one Liberty team with one Frontier team by shared or nearest city (New York-New York, Chicago-Chicago, Anaheim-Los Angeles, Oakland-San Francisco, Baltimore-Washington, and so on; 15 pairs, stored as data and editable).
 
-3. **Parks (PLAN §11).** One generated park per team, made at creation and kept. A `ParkSpec` holds line and center distances, wall heights, foul-territory depth, altitude and surface speed. Starting ranges [E]: lines 98 to 104 m, center 117 to 130 m, walls 2.4 to 9 m, altitude 0 to 1,600 m. Park factors are never typed in; they emerge from `bb_world` physics. The home `ParkSpec` goes into each game's `GameConfig`.
+3. **Parks (PLAN §11).** Each home club selects a permanent [park](park-visuals.md#30-parks) by ID for its major and farm games. The league uses the same 30 parks for each new save. Fence distances, wall heights, foul ground and elevation affect play through the physics. Surface settings stay the same. Each new game’s `GameConfig` records the park name and ID. Older games without a park name replay at Cedar Hollow with the recorded weather.
 4. **Park test.** 1,000 average-player games per park. Run factors stay within 0.85 to 1.20 [E], and parks differ by more than the noise.
 
 ### 2.2 The 162-game schedule (L2, L3)
@@ -608,7 +608,7 @@ Build steps are named B0 to B9 so they do not collide with decisions L1 to L28. 
 | Playoffs (2.4, L4) | `season` | one day at a time; 2-2-1 and 2-2-1-1-1 |
 | CLI | `sim-cli league schedule`, `season` | a schedule; a season with standings, leaders and playoffs |
 
-Not built in B1: parks (the game takes only the reference park, and the park test of 2.1 item 4 is 30,000 games), physical leaderboards. *The load hand-off and the 26-man game were built with M6 on 2026-12-15: see B4.*
+The club parks arrived after B1. The [matched test](calibration/2026-12-20-club-parks.md) covered 1,000 games at each club and 1,000 at the reference field. Denver’s estimated run factor of 1.229 exceeded 1.20 with an interval crossing the limit. The balance question in §2.1 item 4 and physical leaderboards remain open. *The load hand-off and the 26-man game were built with M6 on 2026-12-15: see B4.*
 
 **B2, built in part.**
 
@@ -837,7 +837,7 @@ Tests added for these: a failed write done again (day, offseason, call-up, trade
 
 1. **Updated after M6.** League games now use substitutions, the bench, the bullpen and pitcher fatigue (§3.3).
 2. **Attributes the game cannot use yet:** `Blocking`, `JumpRead`, `BaserunningIQ`, `FieldingIQ`, `PitchCraft`, `Composure`, `Adaptation`, `TissueTolerance`, mass, and a penalty for a position a player does not know.
-3. **Parks:** every game is in the reference park (2.1 item 3 waits for the park in `GameSpec`).
+3. **Updated 2026-12-19.** The home club selects one of [30 parks](park-visuals.md#30-parks) alongside `GameSpec`. The catalogue is fixed across leagues. The surface is unchanged. [Measured factors](calibration/2026-12-17-park-factors.md) are diagnostic. Rate statistics still use 1.0.
 4. **Measured cost of a game:** about 1.5 s on one core of the cloud machine after the speed work of 2026-12-14 (3.0 s before; [note](calibration/2026-12-14-game-speed.md)), against the 200 ms planned in 10.3. A 2,430-game season is about 15 minutes on 4 cores, about 20 with the 900 farm games. The many-season tests of B3 to B6 still need a faster game or a small league.
 
 ---
