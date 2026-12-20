@@ -19,7 +19,7 @@ function where(state) {
   return `${state.label} · ${state.t.toFixed(3)} s`
 }
 
-export function flagMenu(current, pause) {
+export function flagMenu(current, pause, snapshot) {
   const el = (id) => document.getElementById(id)
   const button = el('flag')
   const dialog = el('flag-dialog')
@@ -34,6 +34,12 @@ export function flagMenu(current, pause) {
     if (dialog.open) return
     pause()
     state = current()
+    try {
+      state.picture = snapshot?.()
+    } catch {
+      state.picture = null // A picture is a bonus; the report still goes.
+    }
+    el('flag-picture').disabled = !state.picture
     el('flag-where').textContent = where(state)
     status.textContent = ''
     send.disabled = false
@@ -63,7 +69,12 @@ export function flagMenu(current, pause) {
       const response = await fetch('/flag', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ ...state, label: state.label, time: state.t, note: note.value }),
+        body: JSON.stringify({
+          ...state,
+          time: state.t,
+          note: note.value,
+          picture: el('flag-picture').checked && state.picture ? state.picture : undefined,
+        }),
       })
       if (!response.headers.get('content-type')?.includes('application/json'))
         throw new Error('Open a new game in the Three.js launcher to flag plays.')
