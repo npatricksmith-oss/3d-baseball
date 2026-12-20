@@ -35,7 +35,8 @@ has loaded.
   when the page or slider has focus.
 - Select **¼×**, **½×**, **1×** or **2×**. Drag the slider in either direction
   to pause and scrub. The left and right arrows step by 1/60 second.
-  Hold Shift to step by 0.1 second.
+  Hold Shift to step by 0.1 second. Ctrl+Left and Ctrl+Right go to the
+  previous and next play (Alt+Left would clash with the browser's Back).
 - Select a named moment to pause there. A pitch starts its clock at **Release**.
   A pickoff starts at **Step** and the ball leaves the hand at **Throw**. **Contact**
   uses the precise recorded collision, even when the displayed clock rounds
