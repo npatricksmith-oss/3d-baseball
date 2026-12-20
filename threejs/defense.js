@@ -350,12 +350,12 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
   const hips =
     heading +
     0.937 * extend -
-    0.13 * beat +
+    (0.13 + 0.04 * run.sprint) * beat +
     throwingSide * (throwMove - 0.68 * toss) * (0.817 - 1.231 * ease(release, -0.214, 0.012))
   const chest =
     heading +
     1.145 * extend +
-    0.19 * beat +
+    (0.19 + 0.09 * run.sprint) * beat +
     (!actor.fielding ? run.bank * 0.42 * (1 - shuffle) : 0) +
     throwingSide * (throwMove - 0.62 * toss) * (1.054 - 1.807 * ease(release, -0.121, 0.098))
   // Get the throwing shoulder to the side of a ground ball, leaving
@@ -445,7 +445,8 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
       chest,
       side * 0.203 * style.build,
       0,
-      (side === throwingSide ? -shoulderLift : shoulderLift) - side * 0.015 * balance,
+      (side === throwingSide ? -shoulderLift : shoulderLift) -
+        side * (0.015 + 0.013 * run.sprint) * balance,
     )
   let pocket
   let receiveBack = 0

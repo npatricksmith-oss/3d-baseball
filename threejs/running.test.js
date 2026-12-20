@@ -165,7 +165,7 @@ test('sprint lean is deepest while gaining speed, stays forward at top speed and
   ctx.diagnostic(`${batters} batters, ${fielders} outfielders, ${braking} braking runs`)
 })
 
-test('sprint form splits the legs front to back, recovers heels under hips, strikes close under body, and keeps elbows near 90 deg', (ctx) => {
+test('sprint form pushes off a straight leg far behind, kicks the heel up, strikes close under the body and swings the arms from hip to chin', (ctx) => {
   let checked = 0, strikes = 0
   for (const play of plays) {
     const actor = play.actors.find((a) => a.id === play.batter)
@@ -178,6 +178,7 @@ test('sprint form splits the legs front to back, recovers heels under hips, stri
     let reach = 0
     let trail = 0
     let maxHeelZ = 0
+    let pushKnee = 0
     let minElbow = Infinity
     let maxElbow = -Infinity
     let minUpper = Infinity
@@ -224,13 +225,19 @@ test('sprint form splits the legs front to back, recovers heels under hips, stri
         const leg = p.legs[i]
         // Use stud contact. A 5 mm margin can count the last airborne frame as a landing.
         const clear = leg.ankle.z - soleHeight(leg.heel) > 1e-6
+        // How bent the knee still is as the foot leaves the ground.
+        if (!prevClear[i] && clear && r.speed > 6.5) {
+          const bend = leg.hip.clone().sub(leg.knee).angleTo(leg.ankle.clone().sub(leg.knee)) * deg
+          pushKnee = Math.max(pushKnee, 180 - bend)
+        }
         if (prevClear[i] && !clear && r.speed > 3.5 && r.drive >= 0) {
           const ahead = leg.ankle.clone().sub(p.pelvis).dot(fwd)
           // At a steady sprint the foot lands a little ahead of the hips.
           // A runner still gaining speed pushes from behind them, so his
           // foot lands under or just behind the hips, never far ahead.
+          // The last stride before he starts to slow reaches a little.
           const gaining = r.drive > 0.2
-          assert.ok(ahead > (gaining ? -0.25 : 0.1) && ahead < 0.32,
+          assert.ok(ahead > (gaining ? -0.25 : 0.1) && ahead < 0.36,
             `strike ahead=${ahead.toFixed(3)}m at t=${t.toFixed(3)}`)
           ;(gaining ? driving : steady).push(ahead)
           strikesChecked++
@@ -241,15 +248,22 @@ test('sprint form splits the legs front to back, recovers heels under hips, stri
     // At least a second at sprint speed gives several complete strides.
     if (sprintFrames < 120) continue
     // The legs open front to back like scissors. The knee drives forward
-    // without pumping up to a march, the thigh extends behind the hips,
-    // the pushing foot trails well behind them and the other reaches out
-    // ahead before it comes back to land.
+    // without pumping up to a march. The pushing leg stays on the ground
+    // until it is nearly straight and its thigh is well behind the hips,
+    // the foot trails far behind them, and the heel kicks up toward the
+    // seat before the knee comes through. The other foot reaches out
+    // ahead before it comes back to land. The ranges come from big-league
+    // runners filmed side-on (MOTION-REFERENCES.md, Running at full speed).
     assert.ok(maxThigh > 60 && maxThigh < 74, `knee drive thigh angle ${maxThigh.toFixed(1)} deg`)
-    assert.ok(minThigh < -18, `thigh behind the hips ${minThigh.toFixed(1)} deg`)
-    assert.ok(trail < -0.55, `foot trails ${trail.toFixed(3)} statures behind the hips`)
+    assert.ok(minThigh < -30, `thigh behind the hips ${minThigh.toFixed(1)} deg`)
+    assert.ok(pushKnee < 25, `knee still bent ${pushKnee.toFixed(1)} deg as the foot leaves`)
+    assert.ok(trail < -0.6, `foot trails ${trail.toFixed(3)} statures behind the hips`)
     assert.ok(reach > 0.44, `foot reaches ${reach.toFixed(3)} statures ahead of the hips`)
-    assert.ok(maxHeelZ > 0.52, `heel recovery height ${maxHeelZ.toFixed(3)} m`)
-    assert.ok(minElbow > 66 && maxElbow < 115, `elbow bend [${minElbow.toFixed(1)}, ${maxElbow.toFixed(1)}]`)
+    assert.ok(maxHeelZ > 0.6, `heel recovery height ${maxHeelZ.toFixed(3)} m`)
+    // The arm folds as the hand comes up to the chin and opens as it
+    // goes back past the hip. An elbow held at one angle reads as stiff.
+    assert.ok(minElbow > 50 && minElbow < 70, `elbow closes to ${minElbow.toFixed(1)} deg in front`)
+    assert.ok(maxElbow > 110 && maxElbow < 128, `elbow opens to ${maxElbow.toFixed(1)} deg behind`)
     assert.ok(maxUpper - minUpper > 90, `shoulder arm swing span ${(maxUpper - minUpper).toFixed(1)} deg`)
     assert.ok(strikesChecked >= 6, `play ${play.index}: only ${strikesChecked} strikes`)
     assert.ok(driving.length && steady.length, `play ${play.index}: need driving and steady strikes`)
