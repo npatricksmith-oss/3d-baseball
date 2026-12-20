@@ -1,6 +1,8 @@
 # Agent Instructions
 
-**Current client (owner, 2026-12-18).** Unreal (`client/`) is paused. Three.js, sim and league jobs must leave `client/` untouched and change `sim/crates/bb_ffi` only as needed to compile. Three.js tasks live in [THREEJS-TASKS.md](THREEJS-TASKS.md).
+**Current client (owner, 2026-12-18).** Unreal (`client/`) is paused. Three.js, sim and league jobs must leave `client/` untouched and change `sim/crates/bb_ffi` only as needed to compile. Three.js tasks live in GitHub Issues (label `threejs`; slim index in [THREEJS-TASKS.md](THREEJS-TASKS.md)).
+
+**Tasks.** GitHub Issues is the source of truth for open tasks, organized with milestones and labels (`sim`, `threejs`, `league`, `owner-first`, `priority-A`, `priority-B`, `priority-C`, `later`, `partial`, `needs-decision`, `unreal-paused`). [TASKS.md](TASKS.md), [THREEJS-TASKS.md](THREEJS-TASKS.md), [docs/league-tasks.md](docs/league-tasks.md), [docs/simulation-backlog.md](docs/simulation-backlog.md), and the open items in [observations.md](observations.md) are slim indexes linking each item to its `#N` issue. Close tasks with `Fixes #<N>` in your PR (rule 6) instead of rewriting the full task text in Markdown.
 
 **Play reports.** Moments Nathan flags in the Three.js viewer are GitHub issues labelled `play-report` (`gh issue list --label play-report`). Each gives his note, the seed, play, moment, how to reopen it and any pictures (stored on the `play-report-pictures` branch). He reads your comments in the viewer's **Reports** window, so write them in plain words. See [the launcher guide](docs/threejs-launcher.md#flagging-a-play-for-the-agents).
 
