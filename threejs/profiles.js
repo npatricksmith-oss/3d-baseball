@@ -1,5 +1,5 @@
-// Art direction only. The reel identifies actors, not their measurements,
-// faces or styles. Choose once by roster slot so a runner keeps his look.
+// Faces and builds are art direction. Follow a league player across
+// fielding and batting slots. Exhibition reels supply only a slot.
 const looks = [
   // skin, hair, facial hair, jaw, build, stature
   ['#9c5735', '#24181a', 'beard', 1.06, 1.09, 1.03],
@@ -56,8 +56,8 @@ const stances = [
 export function profile(actor) {
   const slot = actor.id & 127
   const team = (actor.id >> 8) & 1
-  const index = slot + 5 * team + (actor.fielding ? 3 : 0)
-  const face = (index + 2 * team) % looks.length
+  const index = actor.playerId ?? (slot + 5 * team + (actor.fielding ? 3 : 0))
+  const face = (actor.playerId ?? (index + 2 * team)) % looks.length
   const [skin, hair, beard, jaw, build, stature] = looks[face]
   return {
     face,
@@ -68,7 +68,7 @@ export function profile(actor) {
     build,
     stature,
     team,
-    number: ((slot * 17 + team * 5 + (actor.fielding ? 7 : 0)) % 89) + 1,
+    number: actor.number ?? (((slot * 17 + team * 5 + (actor.fielding ? 7 : 0)) % 89) + 1),
     sleeves: index % 4,
     guard: index % 3 === 0,
     socks: index % 3 !== 1,

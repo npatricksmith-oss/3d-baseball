@@ -1,152 +1,15 @@
-//! Export a short reel from the same BBTL timelines consumed by the native client.
-use bb_game::{
-    game::{Game, PitchStep},
-    park,
-    roster::Rosters,
-    timeline,
-};
-use bb_physics::ground::*;
-use bb_schema::{Vec3f, tl};
+//! Export an exhibition from the same BBTL timelines consumed by the native client.
+use bb_game::{game::Game, park, timeline};
+use bb_schema::tl;
 use serde_json::{Value, json};
-use std::{error::Error, f64::consts::FRAC_PI_4, fs, io::Write};
+use std::{error::Error, fs, io::Write};
 
-#[path = "three_replay/inning.rs"]
-mod inning;
+// Retain the existing exhibition format, including archived viewer compatibility.
+const LEAGUE_ROSTERS: bool = false;
 
-fn xyz(p: &Vec3f) -> [f32; 3] {
-    [p.x(), p.y(), p.z()]
-}
-
-fn replay(play: tl::PlayTimeline<'_>, catches: Vec<Value>, rosters: &Rosters) -> Value {
-    let mut ball: Vec<(f32, _, _)> = vec![];
-    for segment in play.ball().unwrap().segments().unwrap() {
-        let knots = segment.knots().unwrap();
-        // A steal takes over at plate crossing, before free flight ends.
-        // Keep equal-time incoming and outgoing velocities at bat contact.
-        if let Some(first) = knots.iter().next() {
-            ball.truncate(ball.partition_point(|k| k.0 <= first.t()));
-        }
-        for k in knots {
-            ball.push((k.t(), xyz(k.r()), xyz(k.v())));
-        }
-    }
-    let mut actors = vec![];
-    for actor in play.actors().unwrap() {
-        let track: Vec<_> = actor
-            .root()
-            .unwrap()
-            .iter()
-            .map(|k| (k.t(), xyz(k.p()), k.yaw()))
-            .collect();
-        let id = actor.agent();
-        let side = rosters.player(id).map(|p| {
-            if p.throws == bb_observe::Hand::Left {
-                -1
-            } else {
-                1
-            }
-        });
-        actors.push(
-            json!({"id": id, "fielding": id & 128 != 0, "track": track, "throwingSide": side}),
-        );
-    }
-    let mut bat = vec![];
-    if let Some(samples) = play.bat().and_then(|b| b.samples()) {
-        for s in samples {
-            let q = s.rot();
-            bat.push((s.t(), xyz(s.knob()), [q.x(), q.y(), q.z(), q.w()]));
-        }
-    }
-    let setup = play.markers().and_then(|markers| {
-        markers
-            .iter()
-            .find(|m| m.kind() == tl::MarkerKind::DeliveryStart)
-            .map(|m| m.t())
-    });
-    json!({
-        "deliveryStart": setup,
-        "index": play.play_index(), "summary": play.summary(), "duration": play.duration_s(),
-        "speed": play.telemetry().map(|t| t.release_speed_mps()),
-        "catches": catches, "ball": ball, "actors": actors, "bat": bat, "batter": play.batter()
-    })
-}
-
-fn pitch_catches(step: &PitchStep) -> Vec<Value> {
-    // The timeline's possession markers come from these same lists. Join
-    // base touches and tags before rounding the simulation clock to timeline seconds.
-    let fly = step.rules_events.iter().any(|e| {
-        matches!(
-            e,
-            bb_rules::Event::RunnerOut {
-                kind: bb_rules::OutKind::FlyOut,
-                ..
-            }
-        )
-    });
-    let mut catches = vec![];
-    for (i, &(at, id)) in step.viz.secured.iter().enumerate() {
-        let next = step.viz.secured.get(i + 1).map_or(f64::INFINITY, |c| c.0);
-        let release = step
-            .viz
-            .released
-            .iter()
-            .find(|&&(t, by)| by == id && t >= at && t < next);
-        // Keep the original catch-time base for older viewers. A carry can
-        // touch a bag later, without another catch or a throw.
-        let mut base = None;
-        let mut touches = vec![];
-        let mut tags = vec![];
-        let end = release.map_or(next, |r| r.0);
-        // Steal rules stop at the winning touch or tag. Replay the full
-        // physical contest, including a glove arriving after the touch.
-        let owns = |fielder, t| fielder == id && t >= at && t < next && t <= end;
-        for c in &step.viz.contests {
-            if c.t_tag.is_finite() && owns(c.cover, c.t_tag) {
-                tags.push(json!({"at": c.t_tag as f32, "runner": c.runner}));
-            }
-        }
-        for fact in &step.facts {
-            if let bb_rules::Input::TagContact {
-                t,
-                fielder,
-                runner,
-                holding_ball: true,
-            } = fact
-                && step.viz.contests.is_empty()
-                && owns(*fielder, *t)
-            {
-                tags.push(json!({"at": *t as f32, "runner": runner}));
-            }
-            if let bb_rules::Input::BaseTouched {
-                t,
-                agent,
-                base: bag,
-                holding_ball: true,
-            } = fact
-                && *agent == id
-            {
-                if *t == at {
-                    base = Some(*bag);
-                } else if *t > at && *t < end {
-                    touches.push(json!({"at": *t as f32, "base": bag}));
-                }
-            }
-        }
-        // A last-out dive has no low held-ball segment to identify the slide.
-        let diving = step
-            .viz
-            .dives
-            .iter()
-            .any(|&(t, by, _, _)| by == id && t <= at && at < t + bb_game::live::DIVE_GETUP_S);
-        let pitch = step.record.contact_state.is_none() && !step.record.bounced && id & 127 == 2;
-        catches.push(
-            json!({"id": id, "at": at as f32, "base": base, "touches": touches, "diving": diving,
-            "tags": tags, "caughtInAir": i == 0 && (fly || pitch),
-            "throwAt": release.map(|r| r.0 as f32)}),
-        );
-    }
-    catches
-}
+#[path = "three_replay/export.rs"]
+mod export;
+use export::{inning, pitch_catches, replay, whole_game};
 
 fn main() -> Result<(), Box<dyn Error>> {
     let mut args = std::env::args().skip(1).peekable();
@@ -181,7 +44,7 @@ fn main() -> Result<(), Box<dyn Error>> {
             );
         }
     };
-    let park = park_data(&game);
+    let park = export::park(&game);
     let replay =
         serde_json::to_vec(&json!({"seed": seed.to_string(), "park": park, "plays": plays}))?;
     if stdout {
@@ -193,73 +56,12 @@ fn main() -> Result<(), Box<dyn Error>> {
     Ok(())
 }
 
-// Continue clockwise from the right pole to the left, splitting at every
-// height change. Store the endpoints so the viewer needs no field equations.
-fn foul_walls(f: &Field) -> Vec<Value> {
-    let root = std::f64::consts::SQRT_2;
-    let side = |sign: f64| {
-        let c = f.foul_clear_m;
-        let at = |s: f64| [sign * (s + c) / root, (s - c) / root];
-        [
-            [sign * (root * c - f.backstop_m), -f.backstop_m],
-            at(0.),
-            at(f.dugout_from_m),
-            at(f.dugout_to_m),
-            at(f.foul_taper_m),
-        ]
-    };
-    let points: Vec<_> = [[f.fence_rf / root, f.fence_rf / root]]
-        .into_iter()
-        .chain(side(1.).into_iter().rev())
-        .chain(side(-1.))
-        .chain([[-f.fence_lf / root, f.fence_lf / root]])
-        .collect();
-    points
-        .windows(2)
-        .map(|pair| {
-            let [x, y] = pair[0];
-            let [u, v] = pair[1];
-            let w = f.ball_clearance((x + u) / 2., (y + v) / 2., 0.);
-            let mut panel = json!({"from": pair[0], "to": pair[1], "height": f.wall_top(&w)});
-            if f.is_dugout(&w) {
-                panel["roof"] = json!(f.dugout_roof_m);
-            }
-            panel
-        })
-        .collect()
-}
-
-// Sample both curves at the same angles, including centre and the two poles.
-// Four subdivisions of each original panel also keep near-pole chords short.
-fn park_data(game: &Game) -> Value {
-    let site = park::get(game.park_index());
-    let field = game.field();
-    const HALF: i32 = 192;
-    let (fence, heights): (Vec<_>, Vec<_>) = (-HALF..=HALF)
-        .map(|i| {
-            let angle = FRAC_PI_4 * f64::from(i) / f64::from(HALF);
-            let r = field.fence_at(angle);
-            (
-                [r * angle.sin(), r * angle.cos()],
-                field.fence_height_at(angle),
-            )
-        })
-        .unzip();
-    json!({
-        "id": site.index, "name": site.name, "wallColor": site.colors[0],
-        "foulWalls": foul_walls(field), "elevationFt": game.weather().elevation_ft,
-        "fence": fence, "heights": heights, "height": field.tallest_fence(), "dirt": field.dirt_radius,
-        "base": BASE_LINE_M, "rubber": PLATE_CENTER_M, "mound": MOUND_CENTER_M,
-        "moundRadius": MOUND_R_M, "homeRadius": HOME_CIRCLE_R_M, "cut": BASE_CUT_R_M
-    })
-}
-
 #[test]
 fn every_exported_wall_follows_the_playing_boundary() {
     for index in (0..park::COUNT).chain([park::REFERENCE]) {
         let site = park::get(index);
         let game = Game::with_park(1, true, &Default::default(), Default::default(), index);
-        let p = park_data(&game);
+        let p = export::park(&game);
         assert_eq!(p["name"], site.name);
         assert_eq!(p["wallColor"], site.colors[0]);
         let fence = p["fence"].as_array().unwrap();
@@ -331,18 +133,6 @@ fn reel(game: &mut Game) -> Result<Vec<Value>, Box<dyn Error>> {
     }
     if plays.is_empty() {
         return Err("no balls in play".into());
-    }
-    Ok(plays)
-}
-
-fn whole_game(game: &mut Game) -> Result<Vec<Value>, Box<dyn Error>> {
-    let mut plays = vec![];
-    while !game.finished() {
-        let n = game.st.inning;
-        plays.extend(inning::export(game, n, "both")?);
-    }
-    if game.st.status == bb_rules::Status::InProgress {
-        return Err("game still tied at the simulator limit".into());
     }
     Ok(plays)
 }

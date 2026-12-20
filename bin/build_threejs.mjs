@@ -11,6 +11,8 @@ const { output } = await build({
   root: process.argv[2],
   configFile: false,
   publicDir: false,
+  // An older launcher can build this viewer before it knows POST /league.
+  define: { 'import.meta.env.THREEJS_LAUNCHER': 'true' },
   logLevel: 'error',
   resolve: {
     alias: [

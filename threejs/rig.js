@@ -160,9 +160,9 @@ function armModel(rig, style, kit, side, hitter) {
   }
 }
 
-export function playerRig(world, athlete, actor, mirror, gloveArm, far = false) {
+export function playerRig(world, athlete, actor, mirror, gloveArm, far = false, uniforms) {
   const style = profile(actor)
-  const kit = kits[style.team]
+  const kit = (uniforms ?? kits)[style.team]
   const catcher = actor.fielding && (actor.id & 127) === 2
   const rig = new Group()
   world.add(rig)
@@ -183,7 +183,7 @@ export function playerRig(world, athlete, actor, mirror, gloveArm, far = false) 
       ? fieldMitt(rig, style.team)
       : mitt(rig, catcher, style.team)
   const wear = far ? null : equipment(rig, style, kit, actor, catcher, mirror)
-  return (p, t, pixelsPerMetre = Infinity) => {
+  function move(p, t, pixelsPerMetre = Infinity) {
     if (!p) return rig.removeFromParent()
     if (!rig.parent) world.add(rig)
     const pivot = p.neck.clone().addScaledVector(p.neck.clone().sub(p.pelvis).normalize(), 0.106)
@@ -205,6 +205,18 @@ export function playerRig(world, athlete, actor, mirror, gloveArm, far = false) 
       wear(p, pivot, caps, wrists, hipTilt)
     }
   }
+  // Release per-player geometry and materials between games. The GLB's
+  // detailed geometry, textures and the equipment materials are shared.
+  move.dispose = () => {
+    rig.removeFromParent()
+    rig.traverse((part) => {
+      if (!part.isMesh) return
+      part.skeleton?.dispose()
+      if (!far && part.skeleton === skeleton) part.material.dispose()
+      else part.geometry.dispose()
+    })
+  }
+  return move
 }
 
 function equipment(rig, style, kit, actor, catcher, mirror) {

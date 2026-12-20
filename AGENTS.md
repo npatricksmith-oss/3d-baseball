@@ -37,6 +37,7 @@ This repository is worked on concurrently across multiple cloud agent environmen
 10. **Rust checklist.** For changes to `sim/`, its reference data or Rust checks, follow [Rust testing](docs/rust-testing.md). Record results for the final revision in the PR. A completed GitHub Actions run on that revision counts.
     - [ ] From `sim/`, run `cargo test --workspace --locked --no-fail-fast`. Preserve same-seed repeatability, recording parity and save compatibility.
     - [ ] Run the separate example tests from `sim/` with `cargo test --locked --no-fail-fast -p bb_game --example three_replay --example throw_choice_probe`.
+    - [ ] From `sim/`, run the league save and replay tests with `cargo test --locked --no-fail-fast -p bb_league --example three_league`.
     - [ ] From the repo root, run `python3 bin/check-rust-quality.py origin/main` to check rustfmt and Clippy against the base. Fix increases without reformatting unrelated code.
     - [ ] For changes that can affect gameplay, compare both 300-game sets before and after, following the [metrics ledger](docs/metrics-ledger.md). Record matching game digests if they justify skipping the runs.
     - [ ] Report passes, failures, ignored tests and anything skipped, with reasons. Include the relevant longer checks when changing what they exercise.
