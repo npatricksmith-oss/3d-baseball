@@ -22,12 +22,9 @@ fn ground_ball(step: &bb_game::game::PitchStep) -> Option<Gb> {
     if la.to_degrees() >= 10.0 || !step.rules_events.iter().any(|e| matches!(e, Event::FairFoulDecided { fair: true })) {
         return None;
     }
-    let batter = step.rules_events.iter().find_map(|e| if let Event::PlateAppearanceEnded { batter, .. } = e { Some(*batter) } else { None })?;
-    let (_, hit) = bb_game::game::classify_bip(batter, &step.rules_events, &step.facts);
-    let bases = if hit {
-        step.rules_events.iter().filter_map(|e| if let Event::RunnerAdvanced { runner, to, .. } = e { (*runner == batter).then_some(*to) } else { None }).max().unwrap_or(1).clamp(1, 4) as u8
-    } else {
-        0
+    let bases = match step.scorer_ruling?.outcome {
+        bb_stats::scorer::Outcome::Hit(bases) => bases,
+        _ => 0,
     };
     let tc = step.facts.iter().find_map(|f| if let Input::BatContact { t } = f { Some(*t) } else { None })?;
     let of_secure = step.facts.iter().find_map(|f| match f {
