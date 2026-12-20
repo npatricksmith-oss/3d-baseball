@@ -33,6 +33,15 @@ See the [December 12 handoff](docs/archive/TASKS-history-2026-12.md) for the dou
 
 ---
 
+## Owner's review (2026-12-19)
+
+The owner watched a whole game in the browser. His five items are at the top of [THREEJS-TASKS.md](THREEJS-TASKS.md#owners-review-2026-12-19-do-these-first). Two need the game itself:
+
+- [ ] **A runner stops dead at a base.** With no slide he goes from 8 m/s to standing in about 0.1 s (a stand-up double, or first to second on a ground out). Have him brake into the bag when nothing is on him, and slide when the play is close, so that his arrival time is the real one. This is the open half of “Model the braking distance and slide during the play” under [Runners](#1-runners-agent-models-6364-decision-model-note). It changes close plays, so it needs both 300-game sets.
+- [ ] **Spin in the browser recording.** `three_replay` writes the ball’s position and velocity only. Add the spin of each stretch of flight (`spin_radps` in the timeline) so the browser can turn the ball.
+
+---
+
 ## Owner's items first (2026-12-11)
 
 - [ ] **Owner's saved plays** (observations.md). 7855: sim 113 infield; 83 coach's stop/go; 44, 91, 92, 3, 198. Bat drop follow-up: hit-by-pitch reaction, reset cleanup, malformed finish poses (bat-drop review). → THREEJS-TASKS.md
