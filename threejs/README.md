@@ -68,6 +68,29 @@ fixed background landmarks. Spectators are a static, locally drawn
 texture on staggered rows. Soft shadows under the cleats fade as each
 foot rises. Park and base dimensions still come from the replay.
 
+## Choose a ballpark
+
+Use a [club park number](../docs/park-visuals.md#30-parks) after the seed.
+For example, to watch the first inning at Boston’s Charles Bend Park, run
+
+```sh
+npm run export -- 1 --park 0 --inning 1
+npx vite
+```
+
+The game uses that field and elevation. The viewer draws the fence at the
+heights recorded in the replay. The screen behind home, the dugout openings
+and the walls down the lines follow the same field. Older recordings with
+one fence height or no foul walls keep their original fence or backdrop.
+Run `node --test field.test.js park.test.js` to compare the meshes with
+replay exports from every club and Cedar Hollow.
+Omit `--park` to play at Cedar Hollow. Running `npm run dev` or `npm run build`
+exports the default replay again.
+
+League Hub gets the park from the scheduled home club. A saved league
+game from before named fields uses Cedar Hollow and its original weather.
+Both modes use the same wall geometry exporter.
+
 ## Watch an inning
 
 From `threejs/`, export a game and start Vite without regenerating the reel.

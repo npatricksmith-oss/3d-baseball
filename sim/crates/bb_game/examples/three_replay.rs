@@ -1,5 +1,5 @@
 //! Export an exhibition from the same BBTL timelines consumed by the native client.
-use bb_game::{game::Game, timeline};
+use bb_game::{game::Game, park, timeline};
 use bb_schema::tl;
 use serde_json::{Value, json};
 use std::{error::Error, fs, io::Write};
@@ -17,7 +17,16 @@ fn main() -> Result<(), Box<dyn Error>> {
     // existing npm export command independent of the launcher's workspace.
     let stdout = args.next_if(|arg| arg == "--stdout").is_some();
     let seed = args.next().unwrap_or_else(|| "1".into()).parse::<u64>()?;
-    let mut game = Game::new(seed, true);
+    let index = if args.next_if(|a| a == "--park").is_some() {
+        let id = args.next().ok_or("missing park number")?.parse::<u16>()?;
+        if id >= park::COUNT {
+            return Err("expected a club park from 0 to 29".into());
+        }
+        id
+    } else {
+        park::REFERENCE
+    };
+    let mut game = Game::with_park(seed, true, &Default::default(), Default::default(), index);
     let plays = match args.next().as_deref() {
         None => reel(&mut game)?,
         Some("--whole-game") if args.next().is_none() => whole_game(&mut game)?,
@@ -29,7 +38,11 @@ fn main() -> Result<(), Box<dyn Error>> {
             }
             inning::export(&mut game, n, &half)?
         }
-        _ => return Err("expected SEED [--inning N [top|bottom|both] | --whole-game]".into()),
+        _ => {
+            return Err(
+                "expected SEED [--park ID] [--inning N [top|bottom|both] | --whole-game]".into(),
+            );
+        }
     };
     let park = export::park(&game);
     let replay =
@@ -41,6 +54,69 @@ fn main() -> Result<(), Box<dyn Error>> {
         fs::write("public/replay.json", replay)?;
     }
     Ok(())
+}
+
+#[test]
+fn every_exported_wall_follows_the_playing_boundary() {
+    for index in (0..park::COUNT).chain([park::REFERENCE]) {
+        let site = park::get(index);
+        let game = Game::with_park(1, true, &Default::default(), Default::default(), index);
+        let p = export::park(&game);
+        assert_eq!(p["name"], site.name);
+        assert_eq!(p["wallColor"], site.colors[0]);
+        let fence = p["fence"].as_array().unwrap();
+        let heights = p["heights"].as_array().unwrap();
+        assert_eq!(heights.len(), fence.len());
+        assert!(fence.len() >= 3);
+        assert_eq!(p["id"], index);
+        assert_eq!(p["height"], site.field.tallest_fence());
+        assert_eq!(p["elevationFt"], site.elevation_ft);
+        let mut dugouts = 0;
+        let mut previous = fence.last().unwrap();
+        for panel in p["foulWalls"].as_array().unwrap() {
+            let from = &panel["from"];
+            let to = &panel["to"];
+            for axis in 0..2 {
+                assert!(
+                    (previous[axis].as_f64().unwrap() - from[axis].as_f64().unwrap()).abs() < 1e-9
+                );
+            }
+            previous = to;
+            for t in [0.001, 0.5, 0.999] {
+                let mix = |axis: usize| {
+                    (1. - t) * from[axis].as_f64().unwrap() + t * to[axis].as_f64().unwrap()
+                };
+                let w = site.field.ball_clearance(mix(0), mix(1), 0.);
+                assert!(w.dist.abs() < 1e-9);
+                assert_eq!(panel["height"], site.field.wall_top(&w));
+                assert_eq!(panel["roof"].is_number(), site.field.is_dugout(&w));
+            }
+            if panel["roof"].is_number() {
+                dugouts += 1;
+                assert_eq!(panel["roof"], site.field.dugout_roof_m);
+            }
+        }
+        assert_eq!(dugouts, 2);
+        for axis in 0..2 {
+            assert!(
+                (previous[axis].as_f64().unwrap() - fence[0][axis].as_f64().unwrap()).abs() < 1e-9
+            );
+        }
+        // Compare every front edge and its midpoint to the continuous curves.
+        for (points, tops) in fence.windows(2).zip(heights.windows(2)) {
+            for t in [0., 0.5, 1.] {
+                let mix =
+                    |a: &Value, b: &Value| (1. - t) * a.as_f64().unwrap() + t * b.as_f64().unwrap();
+                let x = mix(&points[0][0], &points[1][0]);
+                let y = mix(&points[0][1], &points[1][1]);
+                let angle = x.atan2(y);
+                assert!((site.field.fence_at(angle) - x.hypot(y)).abs() < 0.001);
+                assert!(
+                    (site.field.fence_height_at(angle) - mix(&tops[0], &tops[1])).abs() < 0.0001
+                );
+            }
+        }
+    }
 }
 
 fn reel(game: &mut Game) -> Result<Vec<Value>, Box<dyn Error>> {

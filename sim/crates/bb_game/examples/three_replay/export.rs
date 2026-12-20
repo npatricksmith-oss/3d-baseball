@@ -174,17 +174,62 @@ pub fn pitch_catches(step: &PitchStep) -> Vec<Value> {
     catches
 }
 
-pub fn park(game: &Game) -> Value {
-    let field = game.field();
-    let fence: Vec<_> = (-48..=48)
-        .map(|i| {
-            let angle = FRAC_PI_4 * i as f64 / 48.;
-            let r = field.fence_at(angle);
-            [r * angle.sin(), r * angle.cos()]
-        })
+// Continue clockwise from the right pole to the left, splitting at every
+// height change. Store the endpoints so the viewer needs no field equations.
+fn foul_walls(f: &Field) -> Vec<Value> {
+    let root = std::f64::consts::SQRT_2;
+    let side = |sign: f64| {
+        let c = f.foul_clear_m;
+        let at = |s: f64| [sign * (s + c) / root, (s - c) / root];
+        [
+            [sign * (root * c - f.backstop_m), -f.backstop_m],
+            at(0.),
+            at(f.dugout_from_m),
+            at(f.dugout_to_m),
+            at(f.foul_taper_m),
+        ]
+    };
+    let points: Vec<_> = [[f.fence_rf / root, f.fence_rf / root]]
+        .into_iter()
+        .chain(side(1.).into_iter().rev())
+        .chain(side(-1.))
+        .chain([[-f.fence_lf / root, f.fence_lf / root]])
         .collect();
+    points
+        .windows(2)
+        .map(|pair| {
+            let [x, y] = pair[0];
+            let [u, v] = pair[1];
+            let w = f.ball_clearance((x + u) / 2., (y + v) / 2., 0.);
+            let mut panel = json!({"from": pair[0], "to": pair[1], "height": f.wall_top(&w)});
+            if f.is_dugout(&w) {
+                panel["roof"] = json!(f.dugout_roof_m);
+            }
+            panel
+        })
+        .collect()
+}
+
+// Sample both curves at the same angles, including centre and the two poles.
+// Four subdivisions of each original panel also keep near-pole chords short.
+pub fn park(game: &Game) -> Value {
+    let site = bb_game::park::get(game.park_index());
+    let field = game.field();
+    const HALF: i32 = 192;
+    let (fence, heights): (Vec<_>, Vec<_>) = (-HALF..=HALF)
+        .map(|i| {
+            let angle = FRAC_PI_4 * f64::from(i) / f64::from(HALF);
+            let r = field.fence_at(angle);
+            (
+                [r * angle.sin(), r * angle.cos()],
+                field.fence_height_at(angle),
+            )
+        })
+        .unzip();
     json!({
-        "fence": fence, "height": field.wall_height, "dirt": field.dirt_radius,
+        "id": site.index, "name": site.name, "wallColor": site.colors[0],
+        "foulWalls": foul_walls(field), "elevationFt": game.weather().elevation_ft,
+        "fence": fence, "heights": heights, "height": field.tallest_fence(), "dirt": field.dirt_radius,
         "base": BASE_LINE_M, "rubber": PLATE_CENTER_M, "mound": MOUND_CENTER_M,
         "moundRadius": MOUND_R_M, "homeRadius": HOME_CIRCLE_R_M, "cut": BASE_CUT_R_M
     })

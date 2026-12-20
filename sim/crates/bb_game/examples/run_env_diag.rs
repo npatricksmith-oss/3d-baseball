@@ -525,7 +525,7 @@ fn main() {
                                         of = true;
                                         let th = last.x.atan2(last.y);
                                         fence_ft = field.fence_at(th) / FT;
-                                        clear_ft = (last.z - field.wall_height) / FT;
+                                        clear_ft = (last.z - field.fence_height_at(th)) / FT;
                                     }
                                     SegmentEnd::Wall => {
                                         wall_hit = true;
@@ -1119,8 +1119,8 @@ fn main() {
     env_hi_drag2.aero.cd0 = 0.350;
     let env_calc = FlightEnv::calculator();
     let field_deep = Field { fence_lf: 340.0 * FT, fence_cf: 410.0 * FT, fence_rf: 340.0 * FT, ..field };
-    let field_tall12 = Field { wall_height: 12.0 * FT, ..field };
-    let field_tall16 = Field { wall_height: 16.0 * FT, ..field };
+    let field_tall12 = Field { fence_heights: [12.0 * FT; 3], ..field };
+    let field_tall16 = Field { fence_heights: [16.0 * FT; 3], ..field };
     println!("Trajectory counterfactuals on {} air-ball candidates (baseline OF-HRs = {}):", air_cands.len(), count_of(&env, &field, 0.0));
     println!("  ISA sea-level rho=1.225 (vs 1.1938): {} OF-HRs", count_of(&env_isa, &field, 0.0));
     println!("  Calculator (no spin decay):           {} OF-HRs", count_of(&env_calc, &field, 0.0));

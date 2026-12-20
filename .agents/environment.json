@@ -1,0 +1,3 @@
+{
+  "install": "set -euo pipefail; touch \"$HOME/.bashrc\"; sed -i '/case \\$- in/,/esac/d' \"$HOME/.bashrc\"; line='export PATH=\"${CARGO_HOME:-$HOME/.cargo}/bin:$PATH\"'; grep -qxF \"$line\" \"$HOME/.bashrc\" || echo \"$line\" >> \"$HOME/.bashrc\"; export PATH=\"${CARGO_HOME:-$HOME/.cargo}/bin:$PATH\"; ./bin/cloud-setup.sh --force; cargo fetch --locked --manifest-path sim/Cargo.toml --target \"$(rustc -vV | awk '/^host:/{print $2}')\"; npm --prefix threejs ci"
+}

@@ -5,8 +5,9 @@ import { brotliDecompressSync } from 'node:zlib'
 // Read the same export as the launcher without overwriting the default reel.
 // Some tests edit their copy to exercise older or contradictory recordings.
 const exportsByArgs = new Map()
-export function exportReplay(seed, inning) {
+export function exportReplay(seed, inning, park) {
   const args = [String(seed)]
+  if (park != null) args.push('--park', String(park))
   if (inning != null) args.push('--inning', String(inning))
   const key = args.join(' ')
   if (!exportsByArgs.has(key)) {

@@ -340,6 +340,23 @@ fn the_league_view_round_trips_the_selected_club_and_scheduled_day() {
     assert_eq!(recording, run("replay", &file, Some(&game)).unwrap());
     let actions = recording["plays"].as_array().unwrap();
     let result = todays_game(&loaded, id).unwrap();
+    let site = bb_game::park::get(result.home);
+    let park = &recording["park"];
+    assert_eq!(park["id"], result.home);
+    assert_eq!(park["name"], site.name);
+    assert_eq!(park["elevationFt"], site.elevation_ft);
+    let tops = park["heights"].as_array().unwrap();
+    let fence = park["fence"].as_array().unwrap();
+    assert!(!fence.is_empty());
+    assert_eq!(fence.len(), tops.len());
+    for (point, top) in fence.iter().zip(tops) {
+        let x = point[0].as_f64().unwrap();
+        let y = point[1].as_f64().unwrap();
+        let bearing = x.atan2(y);
+        assert!((site.field.fence_at(bearing) - x.hypot(y)).abs() < 1e-6);
+        assert!((site.field.fence_height_at(bearing) - top.as_f64().unwrap()).abs() < 1e-6);
+    }
+    assert!(!park["foulWalls"].as_array().unwrap().is_empty());
     let mut numbers = std::collections::BTreeMap::new();
     for actor in actions.iter().flat_map(|a| a["actors"].as_array().unwrap()) {
         let player = actor["playerId"].as_u64().unwrap() as u32;
