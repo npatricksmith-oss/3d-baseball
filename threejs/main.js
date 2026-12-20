@@ -1,3 +1,4 @@
+import { flagMenu, parseFlagLink } from './flag.js'
 import { leagueMenu } from './league.js'
 import { loadAthlete } from './athlete.js'
 import { advancePitch, inningControls } from './inning.js'
@@ -27,9 +28,10 @@ async function loadReplay() {
 async function start() {
   const [exhibition, athlete] = await Promise.all([loadReplay(), loadAthlete()])
   const render = createScene(document.querySelector('canvas'), exhibition, athlete)
-  let data, inning, board, controls, pausedExhibition, uniforms
+  let data, inning, board, controls, pausedExhibition, uniforms, gameCodes
   function loadGame(recording, codes, kits) {
     uniforms = kits
+    gameCodes = codes
     data = recording
     list.replaceChildren()
     byId('seed').textContent = codes ? 'Day ' + data.day + ' · ' + codes.join(' @ ') : 'Seed ' + data.seed
@@ -188,7 +190,7 @@ async function start() {
     pausedExhibition = null
   }
   window.addEventListener('keydown', (event) => {
-    if (byId('hub').open) return
+    if (document.querySelector('dialog[open]')) return
     if (event.altKey || event.metaKey || event.ctrlKey || event.target.tagName === 'SELECT') return
     if (event.code === 'Space') {
       if (event.target.tagName === 'BUTTON') return
@@ -203,7 +205,27 @@ async function start() {
   })
   loadGame(exhibition)
   select()
+  // An address like #play=12&t=1.250&view=game opens that moment (from a play report).
+  const link = parseFlagLink(location.hash)
+  if (link && link.play < data.plays.length) {
+    list.selectedIndex = link.play
+    select()
+    if (link.camera && [...view.options].some((o) => o.value === link.camera && !o.disabled))
+      view.value = link.camera
+    if (link.t != null) seek(link.t)
+  }
   leagueMenu(() => run(false), watch, backToExhibition)
+  flagMenu(
+    () => ({
+      play: list.selectedIndex,
+      label: list.selectedOptions[0]?.textContent || '',
+      t,
+      camera: view.value,
+      speed: speed.value,
+      league: gameCodes ? { day: data.day, teams: gameCodes.join(' @ ') } : undefined,
+    }),
+    () => run(false),
+  )
   status.hidden = true
 }
 
