@@ -1,5 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import * as T from 'three'
 import { fenceGeometry, foulGeometry } from './field.js'
 import { standOutline } from './stands.js'
 import { exportReplay } from './replay-fixtures.js'
@@ -23,14 +24,25 @@ test('the rendered boundary follows all exported fields, including the dugout ga
     assert.ok(park.name && !names.has(park.name))
     names.add(park.name)
     const { fence, heights, foulWalls } = park
-    const front = fenceGeometry(park).getAttribute('position')
+    const fenceGeom = fenceGeometry(park)
+    const front = fenceGeom.getAttribute('position')
+    const uv = fenceGeom.getAttribute('uv')
+    const color = fenceGeom.getAttribute('color')
+    const expectedWall = new T.Color(Number.isInteger(park.wallColor) ? park.wallColor : '#163d43')
     assert.equal(front.count, (fence.length - 1) * 16)
+    assert.equal(uv.count, front.count)
+    assert.equal(fenceGeom.groups.length, 2)
+    assert.equal(fenceGeom.groups[0].count + fenceGeom.groups[1].count, fenceGeom.getIndex().count)
     for (let i = 1; i < fence.length; i++) {
       const j = (i - 1) * 16
       point(front, j, fence[i - 1], 0)
       point(front, j + 1, fence[i], 0)
       point(front, j + 6, fence[i], heights[i])
       point(front, j + 7, fence[i - 1], heights[i - 1])
+      near(color.getX(j), expectedWall.r)
+      near(color.getY(j), expectedWall.g)
+      near(color.getZ(j), expectedWall.b)
+      assert.ok(uv.getX(j + 1) > uv.getX(j))
     }
     const wall = foulGeometry(foulWalls)
     const v = wall.getAttribute('position')
