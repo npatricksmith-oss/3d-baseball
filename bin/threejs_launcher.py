@@ -11,6 +11,7 @@ Without arguments it opens the GTK window. For terminals and tests:
                       [--save NOTE] [--no-update] [--open]
   threejs_launcher.py --list-saved
   threejs_launcher.py --open-saved NAME [--resimulate]
+  threejs_launcher.py --send-reports
 """
 import base64
 import hashlib
@@ -26,10 +27,11 @@ import stat
 import subprocess
 import sys
 import tempfile
-from threading import Event, Thread
+from threading import Event, Lock, Thread
 import time
 
 from threejs_files import Workspace, create, directory, publish, read_file
+import threejs_flags
 import threejs_league
 import launcher as base  # Reuse the Unreal launcher's safe update check.
 
@@ -360,8 +362,38 @@ def tool_env():
     return env
 
 
+def respond_flag(handler, session):
+    """POST /flag from the viewer: keep the play and file it on GitHub. JSON in, JSON out."""
+    host = "127.0.0.1:%d" % handler.server.server_port
+    headers = handler.headers
+    if (headers.get("Host") != host or headers.get("Origin") != "http://" + host
+            or headers.get_content_type() != "application/json" or "Transfer-Encoding" in headers):
+        handler.send_error(403)
+        return
+    try:
+        length = int(headers.get("Content-Length", "0"))
+        if not 0 < length <= 16384:
+            raise ValueError()
+        result, status = session.flag(json.loads(handler.rfile.read(length))), 200
+    except threejs_flags.FlagError as error:
+        result, status = {"error": str(error)}, 400
+    except (ValueError, RecursionError):
+        result, status = {"error": "The report is not in the expected form."}, 400
+    except (LaunchError, OSError) as error:
+        result, status = {"error": f"Could not keep the play report. {error}"}, 500
+    payload = json.dumps(result).encode()
+    handler.send_response(status)
+    handler.send_header("Content-Type", "application/json")
+    handler.send_header("Content-Length", str(len(payload)))
+    handler.end_headers()
+    handler.wfile.write(payload)
+
+
 class Quiet(http.server.SimpleHTTPRequestHandler):
     def do_POST(self):
+        if self.path == "/flag" and getattr(self.server, "session", None):
+            respond_flag(self, self.server.session)
+            return
         # A saved replay can include its own scripts. Never grant that
         # archived page access to the current league files.
         if self.path != "/league" or not self.server.leagues:
@@ -401,6 +433,9 @@ class Session:
         self.viewer = None
         self.replay = None
         self.saved_path = None
+        self.saved_by_flag = False
+        self.commit = ""
+        self.save_lock = Lock()
         self.cancelled = Event()
         self.league_jobs = threejs_league.Jobs()
         self.process = None
@@ -571,6 +606,7 @@ class Session:
         handler = lambda *a, **k: Quiet(*a, directory=str(directory), **k)  # noqa: E731
         self.server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler)
         self.server.leagues = self.league_jobs if self.saved_path is None else None
+        self.server.session = self
         self.server.daemon_threads = True
         self.thread = Thread(target=self.server.serve_forever, daemon=True)
         self.thread.start()
@@ -598,6 +634,7 @@ class Session:
         self.meta = {"seed": seed, "mode": ["reel", "inning", "whole"][mode],
                      "inning": inning if mode == INNING else None,
                      "half": half if mode == INNING else None, "whole_game": mode == WHOLE}
+        self.commit = _game_commit()
         self.prepare()
         self.export(seed, inning if mode == INNING else None, half, whole=mode == WHOLE)
         self.build()
@@ -613,6 +650,7 @@ class Session:
                                  else REEL, game.get("inning") or 1, game.get("half") or "both")
         self.meta = {k: game.get(k) for k in ("seed", "mode", "inning", "half", "whole_game")}
         self.saved_path = Path(game["path"])
+        self.commit = game.get("game_commit") or ""
         self.start_work()
         if _viewer_ready(game, self.workspace):
             self.viewer = self.work / "public"
@@ -631,12 +669,37 @@ class Session:
         return self.url
 
     def save(self, note):
-        if self.saved_path:
-            raise LaunchError("This game is already saved.")
-        if not self.replay or not self.replay.is_file():
-            raise LaunchError("There is no game to save yet.")
-        self.saved_path = save_game(self.meta, self.replay, self.viewer, note)
-        return self.saved_path
+        with self.save_lock:
+            if self.saved_path:
+                if self.saved_by_flag:
+                    raise LaunchError(f"This game was already saved when you flagged a play: {self.saved_path.name}")
+                raise LaunchError("This game is already saved.")
+            if not self.replay or not self.replay.is_file():
+                raise LaunchError("There is no game to save yet.")
+            self.saved_path = save_game(self.meta, self.replay, self.viewer, note)
+            return self.saved_path
+
+    def flag(self, report):
+        """Keep a flagged moment: save the game once, write a record, file a GitHub issue."""
+        report = threejs_flags.clean(report)
+        if not self.meta:
+            raise LaunchError("There is no game to flag yet.")
+        with self.save_lock:
+            # A league game has its own save; only the exhibition is archived here.
+            if not self.saved_path and "league" not in report and self.replay and self.replay.is_file():
+                self.saved_path = save_game(self.meta, self.replay, self.viewer, "Flagged: " + report["note"])
+                self.saved_by_flag = True
+            saved = self.saved_path.name if self.saved_path and "league" not in report else None
+        link = threejs_flags.hash_link(report)
+        title = threejs_flags.title(report, self.meta)
+        body = threejs_flags.body(report, self.meta, commit=self.commit, saved=saved, hash_link=link)
+        url, problem = threejs_flags.file_issue(title, body, root=ROOT, env=tool_env())
+        record = dict(report, seed=self.meta.get("seed"), mode=self.meta.get("mode"), inning=self.meta.get("inning"),
+                      half=self.meta.get("half"), game_commit=self.commit, saved_game=saved, viewer_link=link,
+                      flagged_at=time.strftime("%Y-%m-%dT%H:%M:%S%z"), issue=url, issue_problem=problem,
+                      issue_title=title, issue_body=body)
+        path = threejs_flags.write_record(SAVED / "Play reports", record)
+        return {"issue": url, "problem": problem, "record": str(path), "saved": saved}
 
     def start_work(self):
         self.workspace = Workspace(STATE / "threejs-sessions")
@@ -669,7 +732,15 @@ def main_cli(argv):
     parser.add_argument("--list-saved", action="store_true")
     parser.add_argument("--open-saved", metavar="NAME")
     parser.add_argument("--resimulate", action="store_true")
+    parser.add_argument("--send-reports", action="store_true",
+                        help="send flagged plays that could not reach GitHub at the time")
     args = parser.parse_args(argv)
+    if args.send_reports:
+        failed = 0
+        for path, url, problem in threejs_flags.send_waiting(SAVED / "Play reports", root=ROOT, env=tool_env()):
+            print(f"{path.name}\t{url or problem}", flush=True)
+            failed += not url
+        return 1 if failed else 0
     if args.list_saved:
         for game in list_saved():
             print(f"{game['path'].name}\t{saved_title(game)}\t{describe(game)}")

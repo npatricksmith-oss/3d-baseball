@@ -120,6 +120,23 @@ by week and starting another season are still open work.
     It does not change the save.
 - The same seed and simulator version export the same replay (`Determinism` in `bin/test_threejs_launcher.py`).
 
+## Flagging a play for the agents
+
+While watching, press **⚑ Flag play** (or the F key) at the moment that looks wrong. The replay
+pauses. Write what the agents should look at and press **Save and send to GitHub**.
+
+- The launcher saves the game once, the same way as **Save exhibition**, with a note starting
+  `Flagged:`. Later flags in the same game point to that save. A league game is not copied.
+- It files a GitHub issue labelled `play-report` with your note, the seed, the play, the moment
+  on the replay clock, the camera, the game code version and how to watch it again.
+- A copy of each report stays in `~/3D Baseball Saved Games/Play reports/`. If GitHub can't be
+  reached, the report is kept there and `bin/threejs_launcher.py --send-reports` sends it later.
+- A viewer address ending in `#play=12&t=1.250&view=game` opens play 12 of the list at
+  1.250 seconds with the game camera. Each issue gives the one for its moment.
+
+Agents: list open reports with `gh issue list --label play-report`. Close an issue when the
+fix is merged, or say in a comment why the play is right.
+
 ## From a terminal
 
 ```sh
@@ -128,6 +145,7 @@ bin/threejs_launcher.py --serve 42 --inning 3 --half top
 bin/threejs_launcher.py --serve 42 --whole-game --save "watch the 4th"
 bin/threejs_launcher.py --list-saved
 bin/threejs_launcher.py --open-saved "<folder name>" [--resimulate]
+bin/threejs_launcher.py --send-reports                # file play reports GitHub missed
 ```
 
 It prints `URL http://127.0.0.1:<port>/` and runs until its input closes or it is stopped.

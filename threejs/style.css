@@ -479,3 +479,68 @@ canvas, #scoreboard {
 #hub .hub-grid td, #hub .hub-grid th {
   padding: 7px 5px;
 }
+
+#flag {
+  flex-shrink: 0;
+  color: var(--gold);
+}
+#flag-dialog {
+  width: min(520px, 94vw);
+  background: linear-gradient(135deg, #172f42, var(--ink) 60%);
+  color: inherit;
+  padding: clamp(14px, 3vw, 24px);
+  border: 1px solid #426076;
+  border-radius: 12px;
+  box-shadow: 0 16px 80px #02142099;
+}
+#flag-dialog::backdrop {
+  background: #020d18b8;
+}
+#flag-dialog h2 {
+  margin: 0 0 6px;
+  font-size: 20px;
+  color: var(--gold);
+}
+#flag-dialog p {
+  position: static;
+  text-align: left;
+}
+#flag-where {
+  margin: 0 0 14px;
+  color: var(--soft);
+  font-size: 13px;
+}
+#flag-dialog label {
+  display: block;
+  margin-bottom: 6px;
+  font-weight: 600;
+}
+#flag-note {
+  width: 100%;
+  resize: vertical;
+  font: inherit;
+  color: inherit;
+  background: #0c1a27;
+  border: 1px solid #44505d;
+  border-radius: 6px;
+  padding: 8px;
+}
+#flag-status {
+  min-height: 1.4em;
+  margin: 10px 0;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+#flag-status a {
+  color: var(--gold);
+}
+.flag-buttons {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+@media (max-width: 680px) {
+  #flag {
+    padding-inline: 6px;
+  }
+}

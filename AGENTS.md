@@ -2,6 +2,8 @@
 
 **Current client (owner, 2026-12-18).** Unreal (`client/`) is paused. Three.js, sim and league jobs must leave `client/` untouched and change `sim/crates/bb_ffi` only as needed to compile. Three.js tasks live in [THREEJS-TASKS.md](THREEJS-TASKS.md).
 
+**Play reports.** Moments Nathan flags in the Three.js viewer are GitHub issues labelled `play-report` (`gh issue list --label play-report`). Each gives his note, the seed, play, moment and how to reopen it. See [the launcher guide](docs/threejs-launcher.md#flagging-a-play-for-the-agents).
+
 ## Branching & Git Workflow
 
 This repository is worked on concurrently across multiple cloud agent environments (Claude, Codex, and Antigravity). To keep `main` clean and avoid diverging branches across environments:
