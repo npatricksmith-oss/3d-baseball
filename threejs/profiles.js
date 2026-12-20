@@ -59,6 +59,7 @@ export function profile(actor) {
   const index = actor.playerId ?? (slot + 5 * team + (actor.fielding ? 3 : 0))
   const face = (actor.playerId ?? (index + 2 * team)) % looks.length
   const [skin, hair, beard, jaw, build, stature] = looks[face]
+  const pitcher = Boolean(actor.fielding && slot === 1)
   return {
     face,
     skin,
@@ -68,8 +69,9 @@ export function profile(actor) {
     build,
     stature,
     team,
+    pitcher,
     number: actor.number ?? (((slot * 17 + team * 5 + (actor.fielding ? 7 : 0)) % 89) + 1),
-    sleeves: index % 4,
+    sleeves: pitcher ? (index & 2 ? 3 : 0) : index % 4,
     guard: index % 3 === 0,
     socks: index % 3 !== 1,
     stance: stances[index % stances.length],
