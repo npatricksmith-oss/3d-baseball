@@ -72,6 +72,58 @@ export function solveArm(arm, cap, side, stature, glove) {
   }
 }
 
+// Shortest distance between 3D line segments [p1, q1] and [p2, q2].
+export function segmentDistance(p1, q1, p2, q2) {
+  const d1 = q1.clone().sub(p1)
+  const d2 = q2.clone().sub(p2)
+  const r = p1.clone().sub(p2)
+  const a = d1.dot(d1)
+  const e = d2.dot(d2)
+  const f = d2.dot(r)
+  let s = 0
+  let t = 0
+  if (a <= 1e-12 && e <= 1e-12) return p1.distanceTo(p2)
+  if (a <= 1e-12) t = clamp(f / e, 0, 1)
+  else {
+    const c = d1.dot(r)
+    if (e <= 1e-12) s = clamp(-c / a, 0, 1)
+    else {
+      const b = d1.dot(d2)
+      const denom = a * e - b * b
+      s = denom !== 0 ? clamp((b * f - c * e) / denom, 0, 1) : 0
+      t = (b * s + f) / e
+      if (t < 0) {
+        t = 0
+        s = clamp(-c / a, 0, 1)
+      } else if (t > 1) {
+        t = 1
+        s = clamp((b - c) / a, 0, 1)
+      }
+    }
+  }
+  return p1.clone().addScaledVector(d1, s).distanceTo(p2.clone().addScaledVector(d2, t))
+}
+
+function legPenalty(cap, elbow, wrist, legs) {
+  if (!legs?.length) return 0
+  let penalty = 0
+  for (const { hip, knee, ankle } of legs) {
+    for (const [a, b, rArm] of [
+      [cap, elbow, 0.055],
+      [elbow, wrist, 0.04],
+    ]) {
+      for (const [la, lb, rLeg] of [
+        [hip, knee, 0.1],
+        [knee, ankle, 0.085],
+      ]) {
+        const gap = rArm + rLeg - segmentDistance(a, b, la, lb)
+        if (gap > 0) penalty += gap * gap
+      }
+    }
+  }
+  return penalty
+}
+
 // Find the least strained way to turn the web toward the incoming ball.
 // The search runs once per catch, never frame to frame. Apply the same
 // three angles through the approach even when seeking backwards.
@@ -107,6 +159,7 @@ export function catchGrip(event, atCatch, stature) {
       0.012 * candidate.roll ** 2 +
       0.018 * candidate.hinge ** 2 +
       6 * Math.max(0, -0.05 - space) ** 2 +
+      8 * (event.tags?.length ? 0 : legPenalty(shoulder, test.elbow, test.wrist, p.legs)) +
       32 * cap.distanceToSquared(shoulder)
     if (loss < score) {
       best = { roll: candidate.roll, hinge: candidate.hinge, turn: candidate.turn }

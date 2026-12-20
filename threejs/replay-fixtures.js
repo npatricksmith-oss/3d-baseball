@@ -5,10 +5,11 @@ import { brotliDecompressSync } from 'node:zlib'
 // Read the same export as the launcher without overwriting the default reel.
 // Some tests edit their copy to exercise older or contradictory recordings.
 const exportsByArgs = new Map()
-export function exportReplay(seed, inning, park) {
+export function exportReplay(seed, inning, park, whole = false) {
   const args = [String(seed)]
   if (park != null) args.push('--park', String(park))
   if (inning != null) args.push('--inning', String(inning))
+  if (whole) args.push('--whole-game')
   const key = args.join(' ')
   if (!exportsByArgs.has(key)) {
     exportsByArgs.set(key, execFileSync('cargo', [
@@ -17,6 +18,11 @@ export function exportReplay(seed, inning, park) {
     ], { maxBuffer: 64 * 1024 * 1024 }))
   }
   return JSON.parse(exportsByArgs.get(key))
+}
+
+// Every pitch of one game, as the launcher's whole-game choice exports it.
+export function wholeGame(seed) {
+  return exportReplay(seed, null, null, true)
 }
 
 // Main's throwing changes altered these tag times and the two running feeds.
