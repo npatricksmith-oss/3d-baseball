@@ -382,7 +382,12 @@ actor paths, bat, ball and collision. This client has no Unreal dependencies.
   and the throw to first. The movement tests follow every qualifying play
   in each sample. They identify the throwing hand, check the supporting
   studs against the bag and follow each runner’s route through the bases.
-  A missing action fails the check.
+  A missing action fails the check. The checks on a hitter who runs
+  through first and walks back, and on a hitter braking into second on a
+  double, find each moment from the runner's route rather than the clock:
+  passing first, stopping to turn back, a heel strike once he walks at a
+  normal pace, and reaching second. They check every walk back to first
+  in the reels of seeds 1, 2, 3, 97 and 108.
   The Game view test checks every frame at 60 Hz for balls that rise above
   10 metres, including fouls, at 16:9, 4:3 and portrait sizes. It covers
   the first inning of seeds 1, 6, 18, 22 and 23 and the third inning of seed 1.
