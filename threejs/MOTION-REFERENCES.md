@@ -177,23 +177,32 @@ running on the spot.
 
 The owner flagged a left-handed hitter on a hit whose legs passed
 through each other (play report #114). It was every left-handed hitter
-who ran. His front foot is planted toward the pitcher, and first base is
-behind his right shoulder, so that foot sits in the lane the back foot
-needs. The back foot went in a straight line to a print on the far side
-of it, which took one shin through the other. A quarter of a second
-later the front foot's high first step came up through the other thigh.
-Gardner and Ichiro in the clips above do neither. The back foot comes
-past the heel side of the planted foot and lands ahead of its toe, still
-on its own side, and the front foot then comes round low on the other
-side. The viewer's hitter now does the same. The middles of his shins
-and thighs stay 8 cm or more apart, where they met before, and a
-right-handed hitter's never come within 28 cm. A foul he starts to run
-out is stepped the same way as a ball in play, including when the
-recording stops a moment after the swing.
+who left the box, running or walking. First base is behind his front
+shoulder, and his front foot is planted toward the pitcher with its toe
+at the plate, across the lane the back foot needs. The back foot went in
+a straight line to a print on the far side of it, which took one shin
+through the other. A quarter of a second later the front foot's high
+first step came up through the other thigh.
+
+A left-handed swing turns the hitter toward first. The viewer's front
+foot now spins open on its heel as the swing comes round, until it
+points up the line. The back foot then comes
+past it on its own side and lands beyond its toe, and the front foot
+follows low on the other side. A hitter given first base turns his front
+foot out the same way before he steps. The clips above were not watched
+again for the front foot's turn. Its angle and timing are chosen so that
+the legs and shoes clear, and still need checking against Gardner and
+Ichiro. The middles of his shins and thighs stay
+16 cm or more apart, where they met before. A right-handed hitter's
+never come within 28 cm. A foul he starts to run out is stepped the same
+way as a ball in play, including when the recording stops a moment after
+the swing.
 
 Watch the first steps out of the box from behind the plate, from the
 first-base side and from above before calling them right. From the open
 side a leg passing through the other looks like a leg passing behind it.
+Then run the 35-game check of the shoes (`runner-clearance.test.js`):
+the shins can be clear while a toe still clips the other heel.
 
 ## A pitch he takes, and first base on balls
 

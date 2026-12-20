@@ -148,13 +148,17 @@ function breakTime(track, leadUntil) {
 const BOX_LATE = [0.075, 0.055, 0.035, 0.015]
 const BOX_HOLD = 0.21
 const BOX_SWING = 0.17
-// Where the crossover foot lands from the +X box, measured from the
-// planted front foot's ankle in metres: a little to its own side and
-// ahead of that shoe's toe. BOX_APART is how wide of that ankle it
-// passes on the way.
-const BOX_BESIDE = 0.06
-const BOX_AHEAD = 0.33
-export const BOX_APART = 0.19
+// From the +X box first base is behind the hitter's front shoulder, and
+// his front foot is planted in the lane the back foot needs. BOX_OPEN is
+// the angle that foot spins open to, a little short of the line to
+// first. The back foot's first print is measured from that foot's ankle
+// along and across that angle, in metres: BOX_AHEAD is past its toe with
+// room for a heel, BOX_BESIDE to the stepping foot's own side.
+// BOX_APART is how wide of that ankle it passes on the way.
+const BOX_BESIDE = 0.14
+const BOX_AHEAD = 0.4
+export const BOX_OPEN = 2.2
+export const BOX_APART = 0.24
 // A hitter given first base walks out of the box: his first step is in
 // the air this long, in seconds.
 export const EASY_SWING = 0.4
@@ -455,16 +459,16 @@ export function gait(
     // before the runner can even leave the box.
     if (j === 0 && base && leadUntil == null && mirror === 1) {
       if (track.at(-1)[0] < first) ankle.y -= 0.12
-      else if (hit && plant) {
-        // The front foot he pushes off is planted where his stance put
-        // it, on the far side of this foot's lane. Landing beyond it
-        // would cross his legs, and they would have to pass through each
-        // other to get there. Land on this foot's own side of it.
-        const own = across(facing).multiplyScalar(side)
+      else if (plant) {
+        // The front foot he pushes off is planted where his stance or
+        // his stride put it. Landing across it would cross his legs, and
+        // they would have to pass through each other to get there. Land
+        // past its toe, on this foot's own side of it.
+        const own = across(BOX_OPEN).multiplyScalar(side)
         const beside = ankle.clone().sub(plant).dot(own)
         if (beside < BOX_BESIDE) ankle.addScaledVector(own, BOX_BESIDE - beside)
-        const ahead = ankle.clone().sub(plant).dot(forward(facing))
-        if (ahead < BOX_AHEAD) ankle.addScaledVector(forward(facing), BOX_AHEAD - ahead)
+        const ahead = ankle.clone().sub(plant).dot(forward(BOX_OPEN))
+        if (ahead < BOX_AHEAD) ankle.addScaledVector(forward(BOX_OPEN), BOX_AHEAD - ahead)
       } else ankle.x += 0.055
     }
     // Drop the opening foot back on a reversal. A full sideways

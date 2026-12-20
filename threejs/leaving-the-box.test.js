@@ -5,10 +5,11 @@ import { wholeGame } from './replay-fixtures.js'
 import { review } from './review.js'
 import { swingPose } from './swing.js'
 
-// A hitter who swings and leaves the box, on a ball in play or a foul he
-// starts to run out. His legs are two solid things: one cannot pass
-// through the other on the way out. Whole games supply the swings, from
-// both boxes, and plays are found by what happens on them.
+// A hitter who leaves the box: on a ball in play, on a foul he starts to
+// run out, or at a walk to a base he was given. His legs are two solid
+// things: one cannot pass through the other on the way out. Whole games
+// supply the hitters, from both boxes, and plays are found by what
+// happens on them.
 
 // The shortest distance between two straight bones, each given by its ends.
 function apart(p1, q1, p2, q2) {
@@ -34,23 +35,31 @@ function apart(p1, q1, p2, q2) {
   return p1.clone().addScaledVector(d1, s).distanceTo(p2.clone().addScaledVector(d2, u))
 }
 
-// Shin and lower thigh are each about 10 cm through, so their middles
-// this close already brush. Closer than this and one is inside the other.
-const CLEAR = 0.06
-const left = { first: 0, third: 0 }
+// Shin and lower thigh are each about 10 cm through, so with their
+// middles this far apart there is daylight between them.
+const CLEAR = 0.12
+const ran = { first: 0, third: 0 }
+const walked = { first: 0, third: 0 }
 
 for (const seed of [1, 2]) {
   test('a hitter leaving the box never puts one leg through the other, game ' + seed, () => {
     const { park, plays } = wholeGame(seed)
     for (const play of plays) {
       const { batting } = review(play)
-      if (!batting || !play.pitch.swing) continue
+      if (!batting) continue
       const hitter = play.actors.find((a) => a.id === play.batter)
       const [x, y] = hitter.track[0][1]
       if (!hitter.track.some(([, p]) => Math.hypot(p[0] - x, p[1] - y) > 0.3)) continue
-      left[x > 0 ? 'first' : 'third']++
-      const until = Math.min(play.duration, batting.finish + 1.5)
-      for (let t = batting.contact; t <= until; t += 0.01) {
+      const box = x > 0 ? 'first' : 'third'
+      // His first steps: from the swing, or from when the recording sends
+      // a hitter who took the pitch on his way.
+      const swung = Boolean(play.pitch.swing)
+      const moved = hitter.track.findIndex(([, p]) => p[0] !== x || p[1] !== y)
+      const from = swung ? batting.contact : hitter.track[moved - 1][0]
+      const until = Math.min(play.duration, swung ? batting.finish + 1.5 : from + 2.5)
+      if (swung) ran[box]++
+      else walked[box]++
+      for (let t = from; t <= until; t += 0.01) {
         const [a, b] = swingPose(play, hitter, t, batting, park.base).legs
         const at = ' at ' + t.toFixed(2) + ' s of play ' + play.index + ' (' + play.summary + ')'
         const shins = apart(a.knee, a.ankle, b.knee, b.ankle)
@@ -66,7 +75,9 @@ for (const seed of [1, 2]) {
   })
 }
 
-test('the games had hitters leaving both boxes to check', () => {
-  assert.ok(left.first >= 10, 'only ' + left.first + ' left the first-base-side box')
-  assert.ok(left.third >= 10, 'only ' + left.third + ' left the third-base-side box')
+test('the games had hitters running and walking out of both boxes to check', () => {
+  for (const box of ['first', 'third']) {
+    assert.ok(ran[box] >= 10, 'only ' + ran[box] + ' ran out of the ' + box + '-base-side box')
+    assert.ok(walked[box] >= 2, 'only ' + walked[box] + ' walked out of the ' + box + '-base-side box')
+  }
 })

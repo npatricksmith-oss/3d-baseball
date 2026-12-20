@@ -2,7 +2,7 @@ import { battingArms } from './bat-arm.js'
 import { legTarget, soleHeight, studShift, withinReach } from './legs.js'
 import { Vector3 as V, MathUtils, Quaternion } from 'three'
 import { poseAt, batAt } from './tracks.js'
-import { BOX_APART, EASY_SWING, gait, runningArm, runningTorso } from './gait.js'
+import { BOX_APART, BOX_OPEN, EASY_SWING, gait, runningArm, runningTorso } from './gait.js'
 import { across, ease, forward, joint, turn as angleMix } from './motion.js'
 import { profile } from './profiles.js'
 
@@ -99,6 +99,11 @@ const handover = 0.6
 // that it comes round the leg that has just crossed over.
 const LEAD_LIFT = 0.1
 const LEAD_OUT = 0.25
+// How far out the same foot bows when he is walking to a base he was given.
+const LEAD_OUT_EASY = 0.12
+// From the +X box his front foot spins open (BOX_OPEN). On a base he
+// was given it takes this long, in seconds, from when he starts.
+const OPEN_S = 0.3
 
 // Interpolate arm directions in the turning chest frame. Blending
 // elbow positions would shorten the bones on the way out of the box.
@@ -178,8 +183,11 @@ function pose(play, actor, t, timing, base, last, planning = false) {
   // His first step leaves the ground as he starts and lands a walking
   // step later. A hitter running a ball out is already landing his.
   const start = local(poseAt(actor.track, 0).position)
-  // Where his front foot is planted once he has strode.
-  const plant = start.clone().add(new V(0.035, 0.47, 0.092))
+  // Where his front foot is planted: where his stride put it, or where
+  // his stance has it when he took the pitch.
+  const plant = start
+    .clone()
+    .add(take ? new V(style.stance.open, style.stance.width, 0.092) : new V(0.035, 0.47, 0.092))
   const run = gait(actor, now, went == null ? finish + 0.13 : went + EASY_SWING + 0.05, {
     mirror, base, pitch: play.pitch, duration: play.duration, stature: style.stature, hit: !take, plant,
   })
@@ -416,6 +424,15 @@ function pose(play, actor, t, timing, base, last, planning = false) {
       ankle.add(new V(-0.13, -0.3, 0.092 * Math.cos(heel) + 0.13 * Math.sin(heel)))
       ankle.addScaledVector(forward(toe), -0.13 * Math.cos(heel) + 0.092 * Math.sin(heel))
     }
+    if (lead && mirror === 1 && (take ? went != null : run.box)) {
+      // From the +X box first base is behind his front shoulder. As the
+      // swing comes round, or as he turns to go to a base he was given,
+      // his front foot spins open on its heel until it points up the
+      // line. Left pointing at the plate it lies across the path of the
+      // back foot, which is about to come past it.
+      const open = take ? ease(now, went, went + OPEN_S) : ease(t, contact, finish)
+      toe = angleMix(toe, BOX_OPEN, open)
+    }
     if (lead && step.initial && t > finish && run.box) {
       // The front foot stays down and pushes him toward first while the
       // back foot comes through. It turns on the ball of the foot and
@@ -434,7 +451,7 @@ function pose(play, actor, t, timing, base, last, planning = false) {
       const lift = Math.sin(Math.PI * travel)
       const from = ankle.clone()
       ankle.lerp(step.ankle, travel)
-      if (!lead && mirror === 1 && !take) {
+      if (!lead && mirror === 1) {
         // From the +X box the back foot comes through beside the planted
         // front foot, on its own side of it. A straight line to its
         // print would go through that leg, so it swings out round it.
@@ -446,10 +463,10 @@ function pose(play, actor, t, timing, base, last, planning = false) {
         const passing = Math.sin(Math.PI * travel ** (Math.log(0.5) / Math.log(reach)))
         ankle.addScaledVector(out, Math.max(0, wide) * passing)
       }
-      // From the +X box a hitter who is not running a ball out brings the
-      // lead shoe across past the foot that has just stepped, whose heel
-      // is already coming up. Go wide of it.
-      if (lead && mirror === 1 && take) ankle.x -= 0.06 * lift
+      // A hitter walking out of the +X box brings his front foot round
+      // the outside of the one that has just stepped, as he does when he
+      // runs, only less far.
+      if (lead && mirror === 1 && take) ankle.addScaledVector(across(heading), LEAD_OUT_EASY * lift)
       // His front foot was planted on the far side of the other leg. It
       // comes round behind that leg to its own side, not under that hip.
       if (lead && mirror === 1 && !take) ankle.addScaledVector(across(heading), LEAD_OUT * lift * lift)
