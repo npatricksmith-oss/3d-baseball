@@ -3,7 +3,7 @@ import { leagueMenu } from './league.js'
 import { reportsMenu } from './reports.js'
 import { loadAthlete } from './athlete.js'
 import { advancePitch, inningControls } from './inning.js'
-import { cardFor, lineScoreCard } from './linescore.js'
+import { cardFor, lineScoreCard, nextAfterCard } from './linescore.js'
 import { scoreboard } from './scoreboard.js'
 import { createScene } from './scene.js'
 import { signAt } from './third-coach.js'
@@ -146,11 +146,17 @@ async function start() {
     return dt
   }
   // Close the card (time up or Enter) and let the replay go on to the next half.
-  function endCard() {
-    cardDone = list.selectedIndex
+  // Enter goes there at once, playing, even if the card was paused; the final card just closes.
+  function endCard(enter) {
+    const index = list.selectedIndex
+    cardDone = index
     card.hide()
     last = performance.now()
-    schedule()
+    const next = enter && inning ? nextAfterCard(data.plays, index) : null
+    if (next != null) {
+      jump(next)
+      run(true)
+    } else schedule()
   }
   function highlightCue() {
     const list = byId('cues')
@@ -220,7 +226,7 @@ async function start() {
   window.addEventListener('keydown', (event) => {
     if (document.querySelector('dialog[open]')) return
     if (card.visible && event.key === 'Enter') {
-      endCard()
+      endCard(true)
       event.preventDefault()
       return
     }

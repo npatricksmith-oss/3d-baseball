@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { CARD_SECONDS, cardFor, cardRows, cardTitle, holdLeft } from './linescore.js'
+import { CARD_SECONDS, cardFor, cardRows, cardTitle, holdLeft, nextAfterCard } from './linescore.js'
 
 // A card as the sim exports it on the play that ends a half.
 function play({ inning, top, runs, final = false, hits = [0, 0], errors = [0, 0] }) {
@@ -62,4 +62,16 @@ test('five real seconds, held by pause and unaffected by playback speed', () => 
   assert.equal(holdLeft(3.2, 60000, false), 3.2)
   // Never below zero.
   assert.equal(holdLeft(0.05, 5000, true), 0)
+})
+
+test('Enter on a card goes on to the next half, and on the final card only closes it', () => {
+  const half = (inning, top, final = false) => play({ inning, top, runs: [[0], [0]], final })
+  const plays = [{ pitch: {} }, half(1, true), { pitch: {} }, { pitch: {} }, half(1, false), half(9, false, true)]
+  // The card after play 1 continues with the very next play, started playing even if paused.
+  assert.equal(nextAfterCard(plays, 1), 2)
+  assert.equal(nextAfterCard(plays, 4), 5)
+  // The final card has nothing to go on to.
+  assert.equal(nextAfterCard(plays, 5), null)
+  // No card, no next play.
+  assert.equal(nextAfterCard(plays, 0), null)
 })

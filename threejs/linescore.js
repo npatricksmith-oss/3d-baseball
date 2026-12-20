@@ -8,6 +8,13 @@ const ordinal = (n) => n + (['th', 'st', 'nd', 'rd'][n % 100 > 10 && n % 100 < 1
 // The play at `i` shows a card when it ends a half or the game.
 export const cardFor = (plays, i) => plays[i]?.pitch?.lineScore ?? null
 
+// Where Enter on the card of play `i` goes: the next play (the first of the next half), or
+// nowhere on the final card, which Enter only closes.
+export function nextAfterCard(plays, i) {
+  const card = cardFor(plays, i)
+  return card && !card.final && plays[i + 1] ? i + 1 : null
+}
+
 export function cardTitle(play) {
   const { before, lineScore } = play.pitch
   if (lineScore.final) {
