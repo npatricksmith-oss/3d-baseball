@@ -5,6 +5,7 @@ import csv
 import json
 from collections import Counter, defaultdict
 from math import sqrt
+from pathlib import Path
 from statistics import mean, median, stdev
 
 
@@ -37,19 +38,28 @@ def park_report(path):
     seeds = range(1000)
     if games.keys() != {(i, s) for i in ids for s in seeds}:
         raise ValueError("expected each seed 0–999 once at each of the 31 fields")
+    parks = {255: ("Cedar Hollow", 15)}
+    catalog = Path(__file__).resolve().parents[1] / "docs/park-visuals.md"
+    for line in catalog.read_text().splitlines():
+        cells = [s.strip() for s in line.strip("|").split("|")]
+        if len(cells) == 7 and cells[0].isdigit():
+            parks[int(cells[0])] = cells[2], int(cells[-1].replace(",", ""))
     ref = [games[255, s] for s in seeds]
     print(f"{len(games)} games. Warnings {dict(warnings)}\n")
-    print("| ID | R/G | HR/G | Non-HR H/G | 2B/G | 3B/G | Foul outs/G | Run factor ± SE | HR factor ± SE | Δ 2B/G ± SE |")
-    print("|---:" * 10 + "|")
+    print("| ID | Park | R/G | HR/G | Non-HR H/G | 2B/G | 3B/G | Foul outs/G | Run factor ± SE | HR factor ± SE | Δ 2B/G ± SE |")
+    print("|---:|:---" + "|---:" * 9 + "|")
     for i in ids:
         rows = [games[i, s] for s in seeds]
+        name, elevation = parks[i]
+        if any(int(row["feet"]) != elevation for row in rows):
+            raise ValueError(f"wrong elevation at {name}")
         fields = ["runs", "hr", "non_hr_hits", "doubles", "triples", "foul_outs"]
         stats = [f"{mean(column(rows, k)):.3f}" for k in fields]
         for k in ("runs", "hr"):
             ratio, error = factor(column(rows, k), column(ref, k))
             stats.append(f"{ratio:.3f} ± {error:.3f}")
         delta = [x - y for x, y in zip(column(rows, "doubles"), column(ref, "doubles"))]
-        print(f"| {i} | " + " | ".join(stats) + f" | {mean(delta):+.3f} ± {se(delta):.3f} |")
+        print(f"| {i} | {name} | " + " | ".join(stats) + f" | {mean(delta):+.3f} ± {se(delta):.3f} |")
     return games
 
 
@@ -82,6 +92,8 @@ def denver_report(path, games):
     print("\n| Field | R/G | HR/G | 2B/G | Foul outs/G | Air to wall 2B | Ground then wall 2B | Other 2B |")
     print("|:---" + "|---:" * 7 + "|")
     counts = {}
+    defense = []
+    warnings = Counter(w for game in results.values() for w in game["warnings"])
     for case in cases:
         rows = [results[case, s] for s in seeds]
         counts[case] = column(rows, "doubles")
@@ -92,21 +104,30 @@ def denver_report(path, games):
         air = [p for p in walls if p["ground"] is None or p["wall"] < p["ground"]]
         print(f"| {case} | " + " | ".join(f"{v:.3f}" for v in stats)
               + f" | {len(air)} | {len(walls)-len(air)} | {len(doubles)-len(walls)} |")
+        projected = [p for p in events if p["potential"]]
+        defense.append((case, len(projected), sum(p["caught"] for p in projected),
+                        sum(p["wall"] is not None for p in projected),
+                        sum(p["double"] for p in projected)))
         if case == "denver":
-            projected = [p for p in events if p["potential"]]
             print_trace = {
                 "doubles": len(doubles),
                 "clears": [sum(col) for col in zip(*(p["clears"] for p in doubles), strict=True)],
-                "projected": len(projected),
-                "caught": sum(p["caught"] for p in projected),
-                "projected doubles": sum(p["double"] for p in projected),
+                "clears at depth but blocked by height": sum(
+                    p["clears"][2] and not p["clears"][3] for p in air
+                ),
                 "air doubles with deflection": sum(p["deflection"] for p in air),
                 "air doubles with pickup": sum(bool(p["glove"]) for p in air),
                 "median pickup delay": median(p["glove"][0] - p["wall"] for p in air if p["glove"]),
                 "median pickup depth": median(p["glove"][2] for p in air if p["glove"]),
+                "median first release": median(p["release"] for p in air if p["release"] is not None),
                 "median second": median(p["second"] for p in air if p["second"] is not None),
             }
-    print("\nDenver", print_trace)
+    print("\n| Field | Projected air caroms | Caught | Reached wall | Doubles |")
+    print("|:---|---:|---:|---:|---:|")
+    for row in defense:
+        print("| " + " | ".join(map(str, row)) + " |")
+    print("\nControl warnings", dict(warnings))
+    print("Denver", print_trace)
     for a, b in [("cedar", "high"), ("high", "deep"), ("deep", "tall"),
                  ("tall", "denver"), ("high", "denver"), ("low", "denver"), ("cedar", "low")]:
         delta = [y - x for x, y in zip(counts[a], counts[b])]
