@@ -2,9 +2,72 @@
 
 [Home clubs and dimensions](../park-visuals.md#30-parks) · [League test](../league-spec.md#21-teams-and-parks) · [Historical measurements](2026-12-17-park-factors.md)
 
+**The full 31,000-game comparison is complete. The balance question remains open.** Denver averaged 6.202 doubles per game versus 2.710 at Cedar Hollow. Its run factor of 1.229 is the only point estimate outside the 0.85–1.20 band. The approximate 95% interval of 1.176–1.281 includes the upper limit. No wall dimensions, player decisions or altitude settings were changed to bring that number down.
+
+## Matched results for all 30 clubs
+
+We played seeds 0–999 once per field, including the reference. All 31,000 park and seed pairs were unique and complete, with 31,000 distinct digests and no rules warnings. [How the runs were combined](#sample-integrity) explains the versions and independent checks.
+
 The matched comparison uses average players with the same seeded bat speeds at every site. Each field gets its local elevation in still, dry 70 °F air at 50% humidity. Counts combine both teams and include extra innings. Official box scores supply hits, doubles, triples and home runs. Non-HR hits include doubles and triples. Foul outs count caught foul balls. A league season with its actual schedule, players and weather can give different results.
 
 Each ± is one standard error (SE), paired by seed. A factor is the park mean divided by the Cedar Hollow mean for the same statistic. For counts X at the park, Y at Cedar Hollow and factor F, the SE is the sample standard deviation of X − F × Y divided by √n and by the mean of Y. Differences use the standard deviation of within-seed differences divided by √n. Roughly 1.96 SE on either side gives a pointwise 95% interval. These intervals share one reference and do not give simultaneous 95% coverage over all parks. Earlier dimension trials used some of these seeds.
+
+| ID | Park | R/G | HR/G | Non-HR H/G | 2B/G | 3B/G | Foul outs/G | Run factor ± SE | HR factor ± SE | Δ 2B/G ± SE |
+|---:|:---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 255 | Cedar Hollow | 6.856 | 1.811 | 12.185 | 2.710 | 0.057 | 1.934 | 1.000 ± 0.000 | 1.000 ± 0.000 | +0.000 ± 0.000 |
+| 0 | Charles Bend Park | 7.259 | 2.044 | 12.525 | 2.662 | 0.042 | 1.511 | 1.059 ± 0.017 | 1.129 ± 0.025 | -0.048 ± 0.056 |
+| 1 | Harlem Yard Park | 7.072 | 1.930 | 12.364 | 2.548 | 0.052 | 1.615 | 1.032 ± 0.015 | 1.066 ± 0.021 | -0.162 ± 0.050 |
+| 2 | Lakeshore Yard | 7.005 | 1.783 | 12.787 | 2.899 | 0.060 | 1.903 | 1.022 ± 0.018 | 0.985 ± 0.025 | +0.189 ± 0.061 |
+| 3 | Patapsco Yard | 7.306 | 2.123 | 12.379 | 2.532 | 0.042 | 1.825 | 1.066 ± 0.016 | 1.172 ± 0.024 | -0.178 ± 0.049 |
+| 4 | Garrison Channel Park | 7.109 | 1.941 | 12.246 | 2.647 | 0.051 | 1.979 | 1.037 ± 0.009 | 1.072 ± 0.013 | -0.063 ± 0.028 |
+| 5 | Stockyards Field | 7.016 | 1.822 | 12.599 | 2.900 | 0.071 | 2.048 | 1.023 ± 0.022 | 1.006 ± 0.028 | +0.190 ± 0.072 |
+| 6 | Cuyahoga Yards | 7.746 | 2.349 | 12.579 | 2.584 | 0.055 | 1.650 | 1.130 ± 0.023 | 1.297 ± 0.035 | -0.126 ± 0.070 |
+| 7 | Ironworks Field | 6.580 | 1.357 | 12.796 | 3.069 | 0.100 | 2.064 | 0.960 ± 0.020 | 0.749 ± 0.023 | +0.359 ± 0.074 |
+| 8 | Fountain Bluff Park | 6.340 | 1.030 | 13.138 | 3.673 | 0.116 | 2.099 | 0.925 ± 0.020 | 0.569 ± 0.021 | +0.963 ± 0.081 |
+| 9 | Northgate Field | 7.523 | 2.173 | 12.491 | 2.887 | 0.040 | 1.794 | 1.097 ± 0.022 | 1.200 ± 0.033 | +0.177 ± 0.077 |
+| 10 | Sunbird Field | 6.499 | 1.410 | 12.557 | 3.107 | 0.063 | 2.075 | 0.948 ± 0.018 | 0.779 ± 0.022 | +0.397 ± 0.062 |
+| 11 | Gusher Park | 6.456 | 1.433 | 12.527 | 2.868 | 0.070 | 1.697 | 0.942 ± 0.015 | 0.791 ± 0.018 | +0.158 ± 0.054 |
+| 12 | Trinity Range Field | 6.892 | 1.701 | 12.649 | 3.050 | 0.080 | 2.025 | 1.005 ± 0.020 | 0.939 ± 0.027 | +0.340 ± 0.067 |
+| 13 | Foghorn Field | 6.510 | 1.498 | 12.376 | 2.921 | 0.069 | 1.929 | 0.950 ± 0.013 | 0.827 ± 0.018 | +0.211 ± 0.047 |
+| 14 | Estuary Field | 6.005 | 1.129 | 12.388 | 3.142 | 0.092 | 2.553 | 0.876 ± 0.013 | 0.623 ± 0.017 | +0.432 ± 0.055 |
+| 15 | Liberty Row Park | 7.677 | 2.402 | 12.295 | 2.414 | 0.041 | 1.611 | 1.120 ± 0.018 | 1.326 ± 0.028 | -0.296 ± 0.053 |
+| 16 | Bridgeview Park | 7.284 | 2.151 | 12.277 | 2.452 | 0.049 | 1.628 | 1.062 ± 0.017 | 1.188 ± 0.026 | -0.258 ± 0.052 |
+| 17 | Peachtree Yards | 7.418 | 1.952 | 13.022 | 3.072 | 0.063 | 1.782 | 1.082 ± 0.023 | 1.078 ± 0.031 | +0.362 ± 0.076 |
+| 18 | Marshals Landing Park | 7.368 | 2.110 | 12.303 | 2.703 | 0.048 | 2.259 | 1.075 ± 0.016 | 1.165 ± 0.024 | -0.007 ± 0.049 |
+| 19 | Biscayne Palms Park | 6.880 | 1.804 | 12.347 | 2.739 | 0.065 | 1.949 | 1.004 ± 0.011 | 0.996 ± 0.015 | +0.029 ± 0.035 |
+| 20 | Gale Harbor Park | 6.809 | 1.649 | 12.648 | 3.061 | 0.074 | 1.944 | 0.993 ± 0.021 | 0.911 ± 0.027 | +0.351 ± 0.071 |
+| 21 | Riverbend Ballpark | 7.497 | 1.967 | 12.762 | 2.826 | 0.050 | 1.782 | 1.093 ± 0.022 | 1.086 ± 0.030 | +0.116 ± 0.070 |
+| 22 | Three Rivers Yard | 7.507 | 2.069 | 12.653 | 2.778 | 0.050 | 1.874 | 1.095 ± 0.023 | 1.142 ± 0.032 | +0.068 ± 0.074 |
+| 23 | Gateway Brickyard Park | 7.553 | 2.296 | 12.393 | 2.701 | 0.050 | 2.166 | 1.102 ± 0.022 | 1.268 ± 0.035 | -0.009 ± 0.069 |
+| 24 | Kinnickinnic Yard Park | 7.085 | 1.787 | 12.606 | 3.026 | 0.075 | 1.955 | 1.033 ± 0.021 | 0.987 ± 0.027 | +0.316 ± 0.072 |
+| 25 | Bunker Rim Park | 6.296 | 1.218 | 12.758 | 3.263 | 0.067 | 2.345 | 0.918 ± 0.018 | 0.673 ± 0.021 | +0.553 ± 0.069 |
+| 26 | Saguaro Yard | 6.501 | 1.134 | 13.199 | 3.606 | 0.151 | 2.046 | 0.948 ± 0.021 | 0.626 ± 0.022 | +0.896 ± 0.078 |
+| 27 | Platte Terrace Field | 8.424 | 1.086 | 15.625 | 6.202 | 0.252 | 2.531 | 1.229 ± 0.027 | 0.600 ± 0.022 | +3.492 ± 0.099 |
+| 28 | Embarcadero Yard | 6.411 | 1.332 | 12.480 | 3.127 | 0.076 | 2.361 | 0.935 ± 0.016 | 0.736 ± 0.020 | +0.417 ± 0.061 |
+| 29 | China Basin Yard | 5.985 | 1.005 | 12.641 | 3.180 | 0.088 | 2.072 | 0.873 ± 0.014 | 0.555 ± 0.016 | +0.470 ± 0.053 |
+
+An equal mix of the 30 clubs gave 7.000 runs per game versus 6.856 at Cedar Hollow, a factor of 1.021 ± 0.012. We averaged the 30 results within each seed before comparing with the reference. The same set averaged 1.723 home runs and 3.021 doubles per club-park game.
+
+- The other 29 run factors ranged from 0.873 (San Francisco) to 1.130 (Cleveland). Cleveland had 1.761 ± 0.145 more runs per game than San Francisco, a clear separation in this sample even without Denver. Close rankings are uncertain.
+- The pointwise run-factor intervals for 27 clubs fit entirely inside the band. Oakland (0.8498–0.9020) and San Francisco (0.8458–0.9002) touch or cross the lower limit. Denver overlaps the upper limit. This sample cannot certify the band for all clubs.
+- Denver’s 3.492 ± 0.099 extra doubles per game give an approximate 95% interval of 3.299–3.685. Oakland recorded 1.042 ± 0.055 more foul outs per game than Boston. Their foul ground differs, along with the rest of the field.
+
+## Sample integrity
+
+The large run uses the corrected turf physics from `1c16f004` throughout. The first 32 seeds ran on that revision. The remaining seeds and all six Denver controls used `b29d86fb`, which added the old-save replay path with the earlier rule disabled for new games. The entire regular-game overlap of 1,015 rows and the 71 independent repeat rows matched. The first 276 control summaries and their associated play records also matched the resumed control run. The earlier **pre-fix** pilot was excluded.
+
+The first machine contributed 26,350 rows, seeds 0–849. Three Cloud machines each used an exact detached `b29d86fb` checkout with Rust 1.99.1, the locked release profile and default features. Their data commits were read as files only. Executable hashes varied across build paths. Each machine separately matched both seed 800 digests (Denver and Cedar Hollow) to the coordinator. Each supplied 1,550 unique games with the same column names and correct park IDs, elevations and seed range. All CSV checksums matched the manifests.
+
+| Seeds | Data source | CSV SHA-256 |
+|:---|:---|:---|
+| 0–849 | Coordinator, sorted | `040402062a4516204abc5567a98501cb529478a52df2cd6bc22ac80dc3081a4d` |
+| 850–899 | `3d5a9313` | `51e6d113d07cda96f6eaa538209936b8db4c763bdec3b2bbf988e1583d9df302` |
+| 900–949 | `85700137` | `1ad06d7ad8b9c4ee9dcae307ee41737fbd209ef508230ed8d9368a848b98865a` |
+| 950–999 | `9dfc7e8c` | `cfbf409e4e094ff59b4efb6d18602524fb4606ea589de2f197faa59d62ee3bad` |
+
+We stopped the first machine’s park worker at the first complete flush covering its assigned seeds. All 13 extra complete rows matched the second machine exactly and were set aside. The 56-byte unfinished row matched a single row prefix and was excluded. The combined CSV has one header, LF endings and numeric seed then park ordering. Its SHA-256 is `32f0743287db23ac5845e382f81124fd688223a212dfb36d928edd29871df98d`. The raw data, manifests and controls stay outside the PR.
+
+The later slide and coaching work in #91 can alter outcomes. Its integration checks are separate from these results. The estimated park factors apply to the named study build and should be revisited after material gameplay changes.
 
 ## Why Denver produces doubles
 
@@ -72,9 +135,9 @@ After integrating League Hub #89, the league and exhibition paths share the same
 
 ## Integration checks
 
-The Cloud checkout started from `a059cb19` and retained the complete draft `f82dbd29`. The final code check used `fd92e99b` including League Hub `8ace95e1`. The [metrics ledger](../metrics-ledger.md#2026-12-20-club-parks-and-short-hops-pr-84) compares the 300-game reference sets. All 300 Cedar Hollow digests shared with the first set matched. We used release CLI builds without the optional Rerun viewer. Workspace tests used default features.
+The Cloud checkout started from `a059cb19` and retained the complete draft `f82dbd29`. The first combined check used `fd92e99b` including League Hub `8ace95e1`. The [metrics ledger](../metrics-ledger.md#2026-12-20-club-parks-and-short-hops-pr-84) compares the 300-game reference sets. All 300 Cedar Hollow digests shared with the first set matched. We used release CLI builds without the optional Rerun viewer. Workspace tests used default features.
 
-| Check | Result |
+| Check on the League Hub integration | Result |
 |:---|:---|
 | Locked Rust workspace, no fail-fast | 966 passed, 0 failed, 7 ignored |
 | Locked examples | Three.js replay 9 passed, throw-choice probe 2 passed, league replay 7 passed |
@@ -85,9 +148,15 @@ The Cloud checkout started from `a059cb19` and retained the complete draft `f82d
 
 We also rendered each field in headless Chromium WebGL with the production Three.js field builder. At 20 pixels per metre the camera looked horizontally at the rail along bearings −42.19°, −22.5°, 0°, 22.5° and 42.19°. Four of 155 first readings missed an assumed half-pixel limit by less than 0.01 pixel. WebGL reported four subpixel bits. Half a pixel plus half a raster step allows 0.53125 pixel. All 310 readings at the original height and a quarter-pixel offset met that bound (maximum 0.518 pixel). This checks raster visibility separately from the millimetre-scale geometry checks.
 
+### Integration with slide and coaching changes
+
+The final simulator includes main `9fa6a8ff`. The local integration `ffe1ea14` has the same simulator and viewer sources as PR head `1423f550`. Both Rust and changelog workflows passed on that head. All 9 replay, 2 throw-choice and 7 league example tests passed locally. Rust quality against that main revision had no per-file increases (66,706 → 66,573 formatting lines and 269 → 269 warnings). The [current reference comparison](../metrics-ledger.md#2026-12-20-club-parks-on-current-main-pr-84-including-91) kept the player logic identical on both sides. Runs per team-game moved from 3.56 to 3.53 and stayed at 3.39 in the second set. The earlier single timeout cleared. The second set remains below 3.5.
+
+A separate day-one league from `9fa6a8ff` verified on the integrated build. All 15 old and 15 new major-league games replayed with matching digests. After a new day and reload, all 60 logs verified (state prefix `692d6b743f38b755`). Boston’s old and new park IDs remained distinct. The Denver whole-game and inning comparison passed again.
+
 ## Reproduction
 
-Run from the repository root with Rust 1.99.1 and Python 3.12. Both simulator calls can take hours. The long test records one JSON object per qualifying play and one summary per game. Its cases exist only in the diagnostic.
+For the original park comparison use simulator revision `b29d86fb` and the report script from this PR. Later player behavior, including #91, can change individual games. Run from the repository root with Rust 1.99.1 and Python 3.12. Both simulator calls can take hours. The long test records one JSON object per qualifying play and one summary per game. Its cases exist only in the diagnostic.
 
 ```sh
 (cd sim && cargo run --release --locked -p bb_game --example park_factors -- 1000 --csv 0) > parks.csv

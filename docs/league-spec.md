@@ -608,7 +608,7 @@ Build steps are named B0 to B9 so they do not collide with decisions L1 to L28. 
 | Playoffs (2.4, L4) | `season` | one day at a time; 2-2-1 and 2-2-1-1-1 |
 | CLI | `sim-cli league schedule`, `season` | a schedule; a season with standings, leaders and playoffs |
 
-The club parks arrived after B1. The 30,000-game park test in §2.1 item 4 and physical leaderboards remain open. *The load hand-off and the 26-man game were built with M6 on 2026-12-15: see B4.*
+The club parks arrived after B1. The [matched test](calibration/2026-12-20-club-parks.md) covered 1,000 games at each club and 1,000 at the reference field. Denver’s estimated run factor of 1.229 exceeded 1.20 with an interval crossing the limit. The balance question in §2.1 item 4 and physical leaderboards remain open. *The load hand-off and the 26-man game were built with M6 on 2026-12-15: see B4.*
 
 **B2, built in part.**
 
