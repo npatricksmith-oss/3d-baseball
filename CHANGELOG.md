@@ -2,6 +2,7 @@
 
 GitHub collects one line per merged pull request, newest first, with the US Eastern merge date and PR number. Changelog-only PRs are exempt (see [the workflow](docs/changelog.md)).
 
+- 2026-12-21 · #539 · Fielders gather the ball with both hands and follow through on outfield throws, and league players can have different heights and builds even when they share a face.
 - 2026-12-21 · #537 · Fielders set their feet and follow through on throws, runners move more naturally at different speeds, and players have a wider range of body shapes.
 - 2026-12-21 · #533 · Runners who skip a base now stay live under missed-base appeal rules and can be called out on appeal unless they return and touch it first.
 - 2026-12-21 · #538 · Checked replay recordings for intact play data, matching play numbers, and checksums, explained missing or broken files with a picker to choose another recording, and added a dismissible warning when older saves need substitute names or scenery.
