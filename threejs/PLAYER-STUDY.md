@@ -40,6 +40,29 @@ turn and walk back. Even a brisk return needs a rolling heel and time to
 rise over the supporting foot. The walk uses the direction back down the
 line as well as speed to keep this step distinct from a jog.
 
+## Walking the ball in
+
+After a fly out, follow the infielder who receives the last throw on the
+grass. In Broadcast, watch his stance narrow after he turns. In Action
+cam, look for the throwing hand swinging past his hip. The glove stays
+closed and follows a shorter arc. A return that looks like a walk from
+high behind home can reach an easy jog at about 3.5 metres per second.
+
+The catch used to keep both hands near the belt and set a new foot down
+every 0.225 seconds for the rest of the play. After the last catch, touch
+or tag, a fielder carrying the ball back in now takes steps timed to the
+distance he covers. At a walk, the next heel lands before the rear toe
+lifts. The hips rise over the supporting leg. At a jog, the knee bends
+under the load and both shoes leave the ground briefly. If the recording
+cuts away mid-step, the foot aims beyond the cut at the last measured
+speed. This changes neither the recorded route nor when the play ends.
+
+This applies to sustained carries on foot. A throw, a diving recovery
+and the catcher's receiving stance keep their own footwork. For a slower
+look, use half-speed playback. To check a true stroll and a normal walk,
+`field-walk.test.js` also exercises straight routes at 0.8 and 1.38
+metres per second with the same pose and ball code.
+
 ## The transfer from glove to hand
 
 In [Atlanta and Miami, 20:18–20:22](https://www.youtube.com/watch?v=bpMXFUKR8Lc&t=1218s)
@@ -135,7 +158,7 @@ keep the lighter field mesh. The folds are a small set of shapes, so the
 cloth cannot bunch freely at the elbow or react to contact with a glove.
 The face still uses the existing expressions and skin maps.
 
-After exporting a replay, run `node --test athlete.test.js locomotion.test.js field-carry.test.js gait.test.js ground-motion.test.js rig.test.js`
+After exporting a replay, run `node --test athlete.test.js locomotion.test.js field-carry.test.js field-walk.test.js gait.test.js ground-motion.test.js rig.test.js`
 from this directory. The checks cover both glove hands, catches, throws, the walk back, reverse
 seeks, shoe placement on steps, and pose agreement at 30, 60 and 120 Hz.
 These rates sample the same movement and do not measure GPU throughput.

@@ -282,6 +282,22 @@ export function playerPose(play, actor, t, contact, events, base) {
   return pose
 }
 
+// Some plays cut to the next pitch at a steady jog. Give gait's
+// velocity samples and the next airborne foot a landing beyond the cut.
+// Only the stride planner sees this extra second, never the replay.
+const continuations = new WeakMap()
+function throughCut(actor) {
+  const { track } = actor
+  if (!continuations.has(actor)) {
+    const [end, xyz, yaw] = track.at(-1)
+    const last = new V(...xyz)
+    const velocity = last.clone().sub(poseAt(track, end - 0.16).position).multiplyScalar(1 / 0.16)
+    const next = [end + 1, last.add(velocity).toArray(), yaw]
+    continuations.set(actor, velocity.length() > 0.4 ? { ...actor, track: [...track, next] } : actor)
+  }
+  return continuations.get(actor)
+}
+
 function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rhythm) {
   const role = actor.fielding ? actor.id & 127 : 0
   const stanceEvent = relayEvent(event)
@@ -309,8 +325,10 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
   const resetAt = lerp(recovery, 0.726, hurry)
   const first = offMound ? resetAt : route ? route.start + 0.088 : -0.79 - (actor.id % 7) * 0.037
   const rightFirst = offMound ? throwingSide < 0 : opening > 0
+  const returning = rhythm?.returning ?? 0
+  const runner = returning && (steps === null || t <= actor.track.at(-1)[0]) ? throughCut(actor) : actor
   const run = actor.fielding
-    ? gait(actor, t, first, { cover, stature: style.stature, opening, rightFirst })
+    ? gait(runner, t, first, { cover, stature: style.stature, opening, rightFirst })
     : gait(actor, t, actor.track[0][0] - 0.37, {
         base,
         pitch: play.pitch,
@@ -330,7 +348,7 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
   const squat = role === 2 ? ((actor.playerId ?? 4 * style.team) % 5 - 2) / 2 : 0
   const rock = catcher && (1 - ease(t, -0.85, -0.12)) *
     Math.sin((3.6 + 0.4 * squat) * t + squat + (play.index ?? 0) * 1.7)
-  const { dt, release, slide, field, low, high, reach, exchange, throwMove, follow, hold } = phases(
+  const { dt, release, slide, field, low, high, reach, exchange, throwMove, follow, hold: secured } = phases(
     event,
     t,
   )
@@ -338,6 +356,10 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
   // knee up and leave the other cleat trailing under the hips.
   const jump = event && !event.bag ? ease(event.height / style.stature, 2.3, 2.56) : 0
   const leap = high * jump
+  // The replay stores a held ball at belt height on the route. After
+  // the gather, fieldingAt carries it in the closed glove instead.
+  const hold = secured * (1 - returning)
+  const jog = ease(speed, 1.55, 2.65)
   // Present the web before a chest-high throw or fly arrives. The
   // empty hand comes up later. Leave dives, stretches, grounders,
   // tags and the catcher at the plate on their own contact solves.
@@ -386,7 +408,9 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
       ease(t - touch.at, -0.176, -0.008) *
       (1 - ease(t - touch.at, stop ? 0.158 : 0.02, stop ? 0.342 : 0.192))
   const set = Math.max(reach, catcher, slide, event?.bag ? plant : 0)
-  const moving = (1 - set) * (1 - field) * (1 - throwMove) * run.pace * (1 - shuffle)
+  // Straighten out of the ready crouch even at a stroll.
+  const motion = lerp(run.pace, ease(speed, 0.15, 1.06), returning)
+  const moving = (1 - set) * (1 - field) * (1 - throwMove) * motion * (1 - shuffle)
   // Shorten the arm swing and settle the belt as the fielder squares
   // to the ball, before the glove has to reach across the knees.
   if (actor.fielding) {
@@ -395,6 +419,15 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
     run.hipPitch *= settle
   } else {
     run.hipPitch *= moving
+  }
+  // A walker vaults over the standing leg. A jogger compresses at
+  // mid-stance and rises into flight. The shoulders follow the same
+  // support foot in either gait.
+  if (returning) {
+    const loaded = Math.cos(2 * rhythm.phase)
+    const rise = lerp(0.041 + 0.019 * loaded, 0.007 - 0.027 * loaded, jog)
+    run.bob = lerp(run.bob, rise, returning)
+    run.balance *= 1 - 0.55 * returning
   }
   const balance = run.balance * (actor.fielding ? moving : 1)
   const accelSink = 0.045 * Math.max(0, run.drive) * moving
@@ -430,7 +463,7 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
   const settleGlove = loose * (0.79 + 0.21 * rest.shift)
   const pelvis = facing(
     root,
-    0.038 * rock + 0.039 * sway,
+    0.038 * rock + 0.039 * sway + 0.064 * returning * balance,
     -0.13 * catcher -
       0.1 * low +
       0.14 * reach +
@@ -942,7 +975,7 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
     const shoulder = shoulderAt(side)
     const stroke = runningArm(shoulder, heading, side, run, style)
     if (!actor.fielding) return stroke
-    const swing = run.pace * (1 - catcher)
+    const swing = motion * (1 - catcher)
     const hand = facing(neck, side * (0.287 - 0.065 * ready), 0.117 + 0.23 * ready, -0.539).lerp(
       stroke.hand,
       swing,
@@ -962,6 +995,21 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
         (event ? 1 - ease(dt, -1.2, -0.72) : 1)
       const carry = 0.19 + 0.055 * Math.sin(style.number)
       hand.lerp(facing(neck, side * 0.319, 0.098, -0.441), carry * free)
+    }
+    // Let the throwing hand pass the hip freely. The heavier, closed
+    // glove stays just outside the thigh with a smaller arc.
+    if (glove && returning) {
+      hand.lerp(
+        facing(shoulder, 0.122 * side, 0.091 + 0.08 * jog, -0.569 + 0.111 * jog),
+        0.5 * returning,
+      )
+    } else if (returning) {
+      const back = (1 - side * run.wristBeat) * 0.5
+      // At a stroll let the arm hang from the shoulder, clear of
+      // the two-handed ready pose that otherwise biases it forward.
+      const stroll = motion * (1 - ease(speed, 0.75, 1.35))
+      hand.addScaledVector(front, -returning * (0.163 * jog * back + 0.119 * stroll))
+      hand.z -= 0.046 * returning * jog * back
     }
     // Carry the web ahead of the rising knee on the first step.
     if (glove && role > 2 && route) {
@@ -1333,14 +1381,14 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
   // toward the flight before closing, including on the left-handed throw.
   const glove = {
     angle: heading,
-    roll: gloveRoll(catcher, hold) + 0.25 * settleGlove,
-    hinge: 0.09 + 0.83 * catcher + 0.419 * hold,
+    roll: gloveRoll(catcher, hold) + 0.25 * settleGlove + 0.58 * returning,
+    hinge: 0.09 + 0.83 * catcher + 0.419 * hold + 0.21 * returning,
     deviation: 0,
     weight: ease(dt, -0.42, -0.045) * (1 - ease(dt, 0.022, 0.347)),
     close: event?.reachOnly
       ? 0
       : Math.max(
-          0.69 * hold,
+          0.69 * secured,
           ease(dt, -0.012, 0.071) * (event?.terminal ? 1 : 1 - ease(dt, 0.29, 0.61)),
         ),
   }
