@@ -256,6 +256,9 @@ at each fixed deadline. The wrist and shoulder turn along quaternion arcs.
 In open running, the distance covered between footfalls drives stride
 progress. Over a bag or into a stop, the planned landing takes priority.
 The legs bend to reach the planted studs as the hips turn above them.
+As a runner reaches full speed, the chest rises out of the drive, the
+elbow draws behind the ribs and the hand follows it past the hip. Fielders
+keep a shorter delay so the glove is ready when they reach the ball.
 
 ## Swing and first steps
 
@@ -358,18 +361,17 @@ The recording decides how fast a player moves. Runners there gain speed
 over about three seconds, but stop dead on a base, and fielders do not
 slow down to field a ground ball. The viewer shows those as recorded.
 
-## Three deliveries
+## Pitching from the windup and stretch
 
-Use **Pitcher** to watch the stride from the side and **Center field** to
-see the hips turn before the shoulders. With the bases empty, look for the
-pitcher who rocks back and pivots into a high knee lift. The other pitcher
-starts sideways with his hands up. With runners on, both shorten the lift
-and pitch from the stretch.
+Watch a pitch in **Broadcast** at ¼× speed. With the bases empty, the
+pitcher rocks back and raises both hands with the front knee. The two
+windups have different knee heights. With runners on, watch the pitcher
+settle over the rubber and shorten the lift.
 
-Step through **Release** at ¼× speed. The front cleat lands about 0.14 s
-before the ball leaves the hand. The pitcher braces that leg and folds over
-it as the rear shoe rises to about knee height. Watch a taken pitch to see
-the rear shoe land, then the front shoe lift and step back toward the rubber.
+The front cleat lands about 0.14 s before **Release**. The pitcher braces
+that leg, tucks the glove under the chest and follows through past the
+front knee. The rear cleat rises above the belt as the torso folds, then
+comes down to take the weight before the front foot steps back.
 See the [motion notes](./MOTION-REFERENCES.md#pitching-delivery) for the timing.
 
 ## Catches, throws and relays

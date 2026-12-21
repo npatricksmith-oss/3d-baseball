@@ -361,7 +361,7 @@ test('the held pitch reaches the first knot and the ball clears the actual finge
   }
 })
 
-test('the glove elbow leads the stride, then the pocket folds to the hip without stretching the cuff', () => {
+test('the glove elbow leads the stride, then the pocket tucks under the chest without stretching the cuff', () => {
   for (const play of [...plays, ...exportReplay(108).plays]) {
     const actor = play.actors.find((a) => a.fielding && (a.id & 127) === 1)
     const { timing, events } = review(play)
@@ -372,10 +372,12 @@ test('the glove elbow leads the stride, then the pocket folds to the hip without
     const lead = at(-0.21).arms[side]
     assert.ok(lead.elbow.z > lead.hand.z + 0.1)
     const finish = at(0.28)
-    assert.ok(finish.arms[side].hand.z < finish.pelvis.z + 0.03)
+    const pocket = finish.arms[side].hand
+    assert.ok(pocket.z > finish.pelvis.z && pocket.z < finish.neck.z)
+    assert.ok(pocket.distanceTo(finish.neck) < 0.42)
     assert.ok(finish.arms[1 - side].hand.z < finish.arms[side].hand.z - 0.14)
     const kick = finish.legs[1 - side].ankle
-    assert.ok(kick.z > 0.35 && kick.z < finish.pelvis.z - 0.15)
+    assert.ok(kick.z > finish.pelvis.z && kick.z < finish.neck.z + 0.1)
     assert.ok(kick.y > finish.legs[side].ankle.y + 0.4)
     const cuff = world.getObjectByName(side ? 'hand_r' : 'hand_l')
     for (let i = -48; i <= 72; ++i) {
@@ -492,7 +494,7 @@ test('the hips lead the pitch and the throwing elbow opens only after layback', 
     assert.ok(through.p.arms[lead].hand.z < stride.p.arms[lead].hand.z - 0.14)
     assert.ok(finish.arm.hand.z < finish.p.pelvis.z)
     const kick = finish.p.legs[1 - lead].ankle
-    assert.ok(kick.z > 0.35 && kick.z < finish.p.pelvis.z - 0.15)
+    assert.ok(kick.z > finish.p.pelvis.z && kick.z < finish.p.neck.z + 0.1)
     assert.ok(Math.abs(pose(0.55).legs[1 - lead].ankle.z - 0.092) < 1e-6)
   }
 })

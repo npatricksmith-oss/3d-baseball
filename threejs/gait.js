@@ -21,18 +21,21 @@ import { approachTrack, groundDistance, poseAt } from './tracks.js'
 // One step is pi radians. Lead with the belt, then reverse the chest
 // and upper arms in turn. Delay most at the ends of the stroke so the
 // elbows still pass the hips when the legs cross. Keep the wrist trailing.
-function stroke(angle, run, beat) {
+function stroke(angle, run, beat, freeSwing = 0) {
   const hipBeat = Math.cos(angle)
   // Compress the chain into the current half-stride. At sprint cadence
   // there is only time for part of a throwing windup's separation.
   const lag = Math.PI * Math.min(0.32, phaseLag() / beat)
+  // Let a runner's hand trail longer at each reversal, but recover
+  // before the feet cross. Keep the glove on its pickup schedule.
   const delay = lag * run * hipBeat ** 2
+  const wristLag = lag * (0.24 + 0.2 * freeSwing * hipBeat ** 2)
   return {
     hipBeat,
     chestBeat: Math.cos(angle - 0.25 * delay),
     shoulderBeat: Math.cos(angle - 0.34 * delay),
     swing: Math.cos(angle - 0.44 * delay),
-    wristBeat: Math.cos(angle - 0.44 * delay - 0.24 * lag),
+    wristBeat: Math.cos(angle - 0.44 * delay - wristLag),
   }
 }
 
@@ -569,10 +572,12 @@ export function gait(
     (1 - shuffle) *
     (1 - ease(Math.abs(drive), 0.48, 0.91))
   const run = ease(speed, 1.76, 4.2) * (1 - shuffle)
+  const freeSwing = actor.fielding ? 0 : run
   const beats = stroke(
     Math.PI * (phase + 0.21 - 0.219 * walk),
     Math.max(run, 0.46 * walk),
     beat,
+    freeSwing,
   )
   const walkStep = Math.min(1, 1.5 * walk)
   const balance =
@@ -1224,6 +1229,7 @@ export function gait(
   const hipPitch = 0.15 * stride + 0.23 * drivePitch * (1 - stride)
   return {
     box,
+    freeSwing,
     beat,
     shift,
     stand,
@@ -1303,7 +1309,11 @@ export function runningArm(shoulder, heading, side, run, style) {
   // and lift the opposite hand. Engage during acceleration too so the
   // arms pump in opposition right out of the batter's box.
   const carry = Math.max(run.stride, 0.85 * accelArm) * (1 - ease(speed, 4.8, 7.4))
+  // The elbow pulls behind the ribs, but the forearm still folds
+  // toward the chest. Open it through the bottom of the swing.
+  const pump = run.freeSwing * sprintDrive * ease(speed, 4.8, 7.6)
   const upper =
+    -0.135 * pump * (1 - front) +
     carry * (0.48 * side * swing - 0.11) -
     0.24 -
     0.075 * sprintDrive +
@@ -1311,6 +1321,7 @@ export function runningArm(shoulder, heading, side, run, style) {
     0.155 * run.walk +
     (0.79 + 0.025 * sprintDrive + flare) * reach
   const fore =
+    -0.14 * pump * (1 - wristBeat ** 2) +
     carry * (0.72 * side * swing - 0.14) +
     0.51 +
     0.695 * effort -
@@ -1355,7 +1366,7 @@ export function runningTorso(heading, run, stature) {
   const cruise =
     0.032 + (0.064 + 0.091 * (1 - Math.min(1, 2 * decel))) * sprint - 0.028 * run.walk
   const forwardLean =
-    lerp(cruise, lerp(0.13, 0.18, ease(speed, 4.8, 7.6)), run.stride) +
+    lerp(cruise, lerp(0.13, 0.17, ease(speed, 4.8, 7.6)), run.stride) +
     accel * (0.205 + 0.07 * (1 - sprint)) - decel * (0.145 + 0.04 * sprint)
   // The chest dips a little as each foot takes the weight and comes
   // up through the push. A trunk held at one angle reads as a plank.
