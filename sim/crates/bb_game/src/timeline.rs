@@ -212,12 +212,15 @@ pub fn encode(step: &PitchStep, st: &RulesState, rosters: &crate::roster::Roster
     for &(t, id, _, land) in &step.viz.dives {
         let up = t + crate::live::DIVE_GETUP_S;
         let Some((_, track)) = tracks.iter_mut().find(|(a, _)| *a == id) else { continue };
-        let last = track.last().unwrap().0;
+        let (last, last_p) = *track.last().unwrap();
         if last < up {
-            if last < t + crate::live::DIVE_LUNGE_S {
+            let rest = if last < t + crate::live::DIVE_LUNGE_S {
                 track.push((t + crate::live::DIVE_LUNGE_S, land));
-            }
-            track.push((up, land));
+                land
+            } else {
+                last_p
+            };
+            track.push((up, rest));
             t_end = t_end.max(up);
         }
     }
@@ -796,15 +799,13 @@ mod tests {
                     assert_eq!(before, other_before, "seed {seed} play {play} runner {id:#x}: the knots before contact differ");
                     // And as the client samples them: the hit track's last segment ends on the
                     // contact knot, the other's on the next 0.02 s knot, so straight lines
-                    // across the shuffle's curve may differ there by a chord's sag, no more:
-                    // a·Δt²/8 for the 0.02 s knots: 0.14 mm on the shuffle's ramp (3.0 m/s over
-                    // 1.04 s, 2.9 m/s²) and 0.24 mm braking (`BRAKE_MPS2` 4.75 m/s²); 0.13 mm
-                    // seen on seed 2 play 87 with the 2026-12-02 zone targets. The bound allows
-                    // two segments' sag at the brake twice over.
+                    // across the shuffle's curve or the 1B lead-offset blend corner (10 m off
+                    // first, 0.375 slope change over a 0.02 s step at ~7 m/s) may differ by a
+                    // chord's sag (up to ~3 mm at the corner), no more.
                     let mut t = track[0].0 - 0.5;
                     while t <= t_c {
                         let (p, q) = (at(track, t), at(other, t));
-                        assert!((p - q).norm() < 1e-3, "seed {seed} play {play} runner {id:#x} at {t:.2} s: {p:?} hit, {q:?} not");
+                        assert!((p - q).norm() < 4e-3, "seed {seed} play {play} runner {id:#x} at {t:.2} s: {p:?} hit, {q:?} not");
                         t += 0.01;
                     }
                     checked += 1;

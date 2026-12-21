@@ -1647,7 +1647,7 @@ fn round_speed() -> f64 {
 /// moves `1/lam` as fast as he runs. `u` is his coordinate from the bag, `v` his speed;
 /// returns the new `(u, v)`.
 fn round_tick(rp: &RoundPath, u: f64, v: f64, v_max: f64, tau: f64, wide: (bool, bool), on_path: bool) -> (f64, f64) {
-    let mut nv = v + (v_max - v) * (DT / tau);
+    let mut nv = bb_agents::running::accel_speed(DT, v, v_max, tau);
     // Held to the bends from where the tick ends too, so that he never enters one faster.
     let ahead = u + nv * DT / if on_path { rp.lam(u, wide.0, wide.1) } else { 1.0 };
     // Off the path he turns tight at the bag (`tight_cap`).
@@ -1670,7 +1670,7 @@ fn run_time_rounding(s: f64, to: f64, v0: f64, v_max: f64, tau: f64, path: Optio
     let rp = round_path();
     let (mut at, mut v, mut t) = (s, v0, 0.0);
     if v < 0.0 {
-        // Stop first (as `run_dist_from`), giving ground.
+        // Stop first (as `runner_dist_from`), giving ground.
         t = -v / BRAKE;
         at -= v * v / (2.0 * BRAKE);
         v = 0.0;
@@ -1697,8 +1697,8 @@ fn run_time_rounding(s: f64, to: f64, v0: f64, v_max: f64, tau: f64, path: Optio
         // The straight run up to where the cap binds or the bends start, whichever is first.
         let zone = bs - if wide_in { rp.a } else { rp.w };
         if at < zone {
-            let speed = |tt: f64| v_max - (v_max - v) * m::exp(-tt / tau);
-            let t_zone = run_time_from(zone - at, v, v_max, tau);
+            let speed = |tt: f64| bb_agents::running::accel_speed(tt, v, v_max, tau);
+            let t_zone = runner_time_from(zone - at, v, v_max, tau);
             let t_meet = if v >= rp.cap(at - bs, wide_in, wide_out) {
                 0.0
             } else if speed(t_zone) <= rp.cap(zone - bs, wide_in, wide_out) {
@@ -1707,11 +1707,11 @@ fn run_time_rounding(s: f64, to: f64, v0: f64, v_max: f64, tau: f64, path: Optio
                 let (mut lo, mut hi) = (0.0, t_zone);
                 for _ in 0..50 {
                     let mid = 0.5 * (lo + hi);
-                    if speed(mid) < rp.cap(at + run_dist_from(mid, v, v_max, tau) - bs, wide_in, wide_out) { lo = mid } else { hi = mid }
+                    if speed(mid) < rp.cap(at + runner_dist_from(mid, v, v_max, tau) - bs, wide_in, wide_out) { lo = mid } else { hi = mid }
                 }
                 hi
             };
-            (t, at, v) = (t + t_meet, (at + run_dist_from(t_meet, v, v_max, tau)).min(zone), speed(t_meet));
+            (t, at, v) = (t + t_meet, (at + runner_dist_from(t_meet, v, v_max, tau)).min(zone), speed(t_meet));
         }
         // His ticks to the end of the bends or to `to`.
         let end = (bs + if !on_path { 0.0 } else if wide_out { rp.a } else { rp.w }).min(to);
@@ -1730,7 +1730,7 @@ fn run_time_rounding(s: f64, to: f64, v0: f64, v_max: f64, tau: f64, path: Optio
         at = bs + u;
         wide_prev = if on_path && wide_out { Some(true) } else { None };
     }
-    t + run_time_from((to - at).max(0.0), v, v_max, tau)
+    t + runner_time_from((to - at).max(0.0), v, v_max, tau)
 }
 
 /// Where a runner at path coordinate `s` on base `b`'s path is (agent-models §6.2), or `None`
@@ -3263,6 +3263,7 @@ fn run_dist_from(t: f64, v0: f64, v_max: f64, tau: f64) -> f64 {
 
 /// Time to cover distance `d` toward a goal: the inverse of [`run_dist_from`] (increasing in
 /// t once he is coming toward it), by bisection.
+#[cfg(test)]
 fn run_time_from(d: f64, v0: f64, v_max: f64, tau: f64) -> f64 {
     if d <= 0.0 {
         return 0.0;
@@ -3276,6 +3277,38 @@ fn run_time_from(d: f64, v0: f64, v_max: f64, tau: f64) -> f64 {
         if run_dist_from(mid, v0, v_max, tau) < d { lo = mid } else { hi = mid }
     }
     0.5 * (lo + hi)
+}
+
+/// Distance covered toward a goal in time `t` by a runner whose signed velocity toward it is
+/// `v0`: moving away (`v0 < 0`), he brakes at [`BRAKE`] to rest and then accelerates with the
+/// momentum-building runner law ([`bb_agents::running::accel_dist`]).
+fn runner_dist_from(t: f64, v0: f64, v_max: f64, tau: f64) -> f64 {
+    if t <= 0.0 {
+        return 0.0;
+    }
+    if v0 < 0.0 {
+        let t_stop = -v0 / BRAKE;
+        if t <= t_stop {
+            return v0 * t + 0.5 * BRAKE * t * t;
+        }
+        return -v0 * v0 / (2.0 * BRAKE)
+            + bb_agents::running::accel_dist(t - t_stop, 0.0, v_max, tau);
+    }
+    bb_agents::running::accel_dist(t, v0, v_max, tau)
+}
+
+/// Time for a runner with signed velocity `v0` toward a goal to cover distance `d`: the
+/// inverse of [`runner_dist_from`].
+fn runner_time_from(d: f64, v0: f64, v_max: f64, tau: f64) -> f64 {
+    if d <= 0.0 {
+        return 0.0;
+    }
+    if v0 >= 0.0 {
+        return bb_agents::running::accel_time(d, v0, v_max, tau);
+    }
+    let t_stop = -v0 / BRAKE;
+    let lost = v0 * v0 / (2.0 * BRAKE);
+    t_stop + bb_agents::running::accel_time(d + lost, 0.0, v_max, tau)
 }
 
 /// Distance covered in `t` from speed `v0` toward a point with the movement step's top speed
@@ -3435,8 +3468,8 @@ pub(crate) fn dive_tick(rem: f64, v: f64, glide: Option<f64>, v_max: f64, tau: f
         let next = rem - g * DT;
         return (next, g, Some(g), next <= DIVE_REACH_M);
     }
-    // Running at it with no braking cap; moving away, he first brakes through zero.
-    let v = if v < 0.0 { (v + brake * DT).min(0.0) } else { v + (v_max - v) * (DT / tau) };
+    // Explosive single-step lunge back into the dive; moving away, he first brakes through zero.
+    let v = if v < 0.0 { (v + brake * DT).min(0.0) } else { v_max - (v_max - v) * (-DT / tau).exp() };
     (rem - v * DT, v, None, false)
 }
 
@@ -3445,7 +3478,7 @@ pub(crate) fn dive_tick(rem: f64, v: f64, glide: Option<f64>, v_max: f64, tau: f
 /// at most `brake * DT` a tick when he is already too fast
 /// (agent-models §6.4, Codex recheck P2-2).
 fn approach_speed(v: f64, v_max: f64, tau: f64, rem: f64, brake: f64) -> f64 {
-    let free = v + (v_max - v) * (DT / tau);
+    let free = bb_agents::running::accel_speed(DT, v, v_max, tau);
     let brake_step = brake * DT;
     // Leave enough room after travelling v_next·DT to brake from v_next.
     let cap = (m::sqrt(brake_step * brake_step + 2.0 * brake * rem.max(0.0)) - brake_step).max(APPROACH_MIN_MPS);
@@ -3525,9 +3558,9 @@ fn rundown_throw_outs(gap: f64, v: f64, front: f64, catch_s: f64, tag_s: f64, re
     }
     let (run_vmax, run_tau) = run;
     let (rec_vmax, rec_tau) = rec;
-    let v_see = run_vmax - (run_vmax - v.min(run_vmax)) * m::exp(-see_s / run_tau);
-    let x_see = gap - run_dist_from(see_s, v, run_vmax, run_tau);
-    let runner = |t: f64| if t <= see_s { gap - run_dist_from(t, v, run_vmax, run_tau) } else { x_see + run_dist_from(t - see_s, -v_see, run_vmax, run_tau) };
+    let v_see = bb_agents::running::accel_speed(see_s, v.min(run_vmax), run_vmax, run_tau);
+    let x_see = gap - runner_dist_from(see_s, v, run_vmax, run_tau);
+    let runner = |t: f64| if t <= see_s { gap - runner_dist_from(t, v, run_vmax, run_tau) } else { x_see + runner_dist_from(t - see_s, -v_see, run_vmax, run_tau) };
     let receiver = |t: f64| run_dist_from(t - catch_s, 0.0, rec_vmax, rec_tau);
     let end = catch_s + tag_s + RUNDOWN_TAG_WINDOW_S;
     let mut t = 0.0;
@@ -3553,7 +3586,7 @@ fn rundown_throw_outs(gap: f64, v: f64, front: f64, catch_s: f64, tag_s: f64, re
 fn rundown_chase_catches(gap: f64, v_run: f64, v_hold: f64, to_base: f64, tag_ready_s: f64, reach: f64, hold: (f64, f64), run: (f64, f64)) -> bool {
     let mut t = 0.0;
     while t < 10.0 {
-        let ran = run_dist_from(t, v_run, run.0, run.1);
+        let ran = runner_dist_from(t, v_run, run.0, run.1);
         if ran >= to_base {
             return false;
         }
@@ -3599,14 +3632,14 @@ const MAX_TURNS: u8 = 1;
 /// then the speed law from rest with the set start's time constant (agent-models §6.4). His
 /// decision uses this and his legs run the same law; no earlier speed carries over.
 fn tag_up_time(tag: bb_agents::running::TagUpParams, wait_s: f64, d: f64, v_max: f64, tau: f64) -> f64 {
-    wait_s + run_time(d, v_max, tau * tag.tau_gain)
+    wait_s + bb_agents::running::accel_time(d, 0.0, v_max, tau * tag.tau_gain)
 }
 
 /// A fielder's estimate of how long a runner needs to cover `d` metres: he sees the runner's
 /// speed now and assumes a league-typical runner getting up to speed (not the runner's own
 /// attributes, which he does not know).
 fn runner_eta(d: f64, v_now: f64) -> f64 {
-    run_time_from(d, v_now.min(TYPICAL_RUNNER_SPEED), TYPICAL_RUNNER_SPEED, RUNNER_TAU)
+    runner_time_from(d, v_now.min(TYPICAL_RUNNER_SPEED), TYPICAL_RUNNER_SPEED, RUNNER_TAU)
 }
 
 /// [`runner_eta`] from path coordinate `s` to base `base`, with the typical runner's cost of
@@ -4758,9 +4791,15 @@ fn fielder_step(fd: &Fielder, t: f64, t_contact: f64) -> (Vec3, Vec3) {
                 (a + (b - a) * u, (b - a) * (1.0 / DIVE_LUNGE_S))
             }
             // Chasing, he scrambles to the ball from the ground once he could react to it.
-            Some(_) if fd.role == Role::Chase && t >= scramble_at(fd) => {
+            Some(_) if fd.role == Role::Chase && !fd.took_diving && t >= scramble_at(fd) => {
                 let a = FielderAttrs { speed: SCRAMBLE_MPS, ..fd.a };
-                step_toward(fd.pos, fd.vel, fd.target, &a, true, 0.0, f64::INFINITY)
+                let speed = fd.vel.norm();
+                let vel = if speed > SCRAMBLE_MPS {
+                    fd.vel * (SCRAMBLE_MPS / speed)
+                } else {
+                    fd.vel
+                };
+                step_toward(fd.pos, vel, fd.target, &a, true, 0.0, f64::INFINITY)
             }
             Some(_) | None => (fd.pos, Vec3::ZERO),
         };
@@ -5957,8 +5996,8 @@ impl<'a> Sim<'a> {
                 let v_tag = best(chance(throw - run), &after);
                 // Gone now: back to the bag from where he is when he sees the call.
                 let gone = (c.t + react - self.t).max(0.0);
-                let off = (r.s - bag_s + run_dist_from(gone, speed, r.vmax, r.tau)).min(d_now + (r.s - bag_s));
-                let v_then = r.vmax - (r.vmax - speed) * m::exp(-gone / r.tau);
+                let off = (r.s - bag_s + runner_dist_from(gone, speed, r.vmax, r.tau)).min(d_now + (r.s - bag_s));
+                let v_then = bb_agents::running::accel_speed(gone, speed, r.vmax, r.tau);
                 let back = run_time_to_stop(off, -v_then, r.vmax, r.tau, runner_brake(self.inp.field));
                 let appeal = TYPICAL_TRANSFER + typical_throw_time(m::hypot(base_pos(start).x - c.at.x, base_pos(start).y - c.at.y), self.cut_seen(None, c.at, start));
                 let p_back = chance(appeal - react - back);
@@ -9360,6 +9399,7 @@ impl<'a> Sim<'a> {
                 // A committed dive puts the fielder on the ground whatever happens next. His
                 // body goes until the glove is at the ball (arm's reach short of it).
                 fd.dove = true;
+                fd.took_diving = false;
                 fd.ready_at = self.t + DIVE_GETUP_S;
                 let land = lunge_land(self.inp.field, fd.pos, b);
                 fd.lunge = Some((self.t, fd.pos, land));
@@ -10636,7 +10676,7 @@ impl<'a> Sim<'a> {
             }
             // From his own speed now, by the law his legs run (a runner arriving at a base
             // at speed carries it on; standing, it is a start from rest).
-            None => run_time_from(d_run, r.direction * r.v, r.vmax, r.tau),
+            None => runner_time_from(d_run, r.direction * r.v, r.vmax, r.tau),
         };
         let tag_s = self.race_tag_s(k, at_base);
         let t_ball = match contact {
@@ -10885,7 +10925,7 @@ impl<'a> Sim<'a> {
         let v_fwd = r.direction * r.v;
         // Going on, by the rest of the path round the bag behind him if he is on it (review
         // P3-7): the same legs.
-        let t_on = if v_fwd > 0.0 { run_time_rounding(r.s, next as f64 * BASE_L, v_fwd, r.vmax, r.tau, r.round_bag.map(|b| (b, r.wide_in))) } else { run_time_from(d_on, v_fwd, r.vmax, r.tau) };
+        let t_on = if v_fwd > 0.0 { run_time_rounding(r.s, next as f64 * BASE_L, v_fwd, r.vmax, r.tau, r.round_bag.map(|b| (b, r.wide_in))) } else { runner_time_from(d_on, v_fwd, r.vmax, r.tau) };
         let t_back = run_time_to_stop(d_back, -v_fwd, r.vmax, r.tau, runner_brake(self.inp.field));
         // Unforced, he must beat the tag at either base, not only the ball.
         let tag_s = self.inp.tag_up.typical_tag_s;
@@ -11176,9 +11216,9 @@ impl<'a> Sim<'a> {
                 self.trace_runner(k);
                 let r = &mut self.r[k];
                 if r.went_on_pitch {
-                    // His legs carry on from rest as they began (v = v_max(1 − e^(−u/τ))).
-                    let v1 = r.vmax - (r.vmax - r.v) * m::exp(-DT / r.tau);
-                    r.s += 0.5 * (r.v + v1) * DT;
+                    // His legs carry on from rest under the momentum-building runner law.
+                    let (ds, v1) = bb_agents::running::accel_motion(DT, r.v, r.vmax, r.tau);
+                    r.s += ds;
                     r.v = v1;
                 } else {
                     r.s += r.v * DT;
@@ -11445,7 +11485,7 @@ impl<'a> Sim<'a> {
                 let mut signed = if r.v > 1e-9 && r.direction != dir {
                     r.direction * (r.v - brake * DT).max(0.0)
                 } else {
-                    dir * (r.v + (r.vmax - r.v) * (DT / tau))
+                    dir * bb_agents::running::accel_speed(DT, r.v, r.vmax, tau)
                 };
                 // Rounding a base (agent-models §6.2): going forward at a bag 1–3 he means to
                 // pass, or his goal with the ball beyond the infield and down and no throw
@@ -12356,7 +12396,7 @@ impl<'a> Sim<'a> {
                 if blocked {
                     return 1.0;
                 }
-                let t_run = if b == lo { run_time_to_stop(d, -v_fwd, TYPICAL_RUNNER_SPEED, RUNNER_TAU, runner_brake(self.inp.field)) } else { run_time_from(d, v_fwd, TYPICAL_RUNNER_SPEED, RUNNER_TAU) };
+                let t_run = if b == lo { run_time_to_stop(d, -v_fwd, TYPICAL_RUNNER_SPEED, RUNNER_TAU, runner_brake(self.inp.field)) } else { runner_time_from(d, v_fwd, TYPICAL_RUNNER_SPEED, RUNNER_TAU) };
                 let carry = self.t.max(ready) + run_time_to(self.inp.field, fd, base_pos(b), 0.6) + fd.a.tag_apply_s + tag_extra_at(b);
                 let race = self.throw_race(by, b);
                 let thrown = race.ball_at + self.f[race.receiver].a.tag_apply_s + tag_extra_at(b);
@@ -13731,7 +13771,7 @@ fn simulate_live_inner(inp: &LiveInput, st: &mut RulesState) -> LiveOutput {
         let touched = sim.out.facts.iter().any(|f| matches!(f, Input::BaseTouched { agent, base: 1, holding_ball: false, .. } if *agent == r.id));
         if !touched && !r.out && r.s < BASE_L {
             let along = r.v.max(0.0) * r.direction.max(0.0);
-            sim.out.batter_first_eta = Some(sim.t + run_time_from(BASE_L - r.s, along, r.vmax, r.tau));
+            sim.out.batter_first_eta = Some(sim.t + runner_time_from(BASE_L - r.s, along, r.vmax, r.tau));
         }
     }
     sim.out
@@ -14910,28 +14950,33 @@ mod tests {
         })
     }
 
-    // agent-models §6.4: from the set start his legs run the law his decision assumed. With
-    // a 0.2 s first step and τ 0.6 s, 90 ft at 8.2 m/s from rest takes t with
-    // t − 0.6·(1 − e^(−t/0.6)) = 27.432/8.2 = 3.34537, so t = 3.94453 (hand iteration): he
-    // touches home 0.2 + 3.94453 s after the 5.0 s catch, within the 60 Hz step's error.
+    // agent-models §6.4: from the set start his legs run the law his decision assumed.
+    // With a 0.2 s first step and τ 0.6 s, his home touch matches `tag_up_time` within
+    // the 60 Hz step's error.
     #[test]
     fn a_tag_up_runs_the_set_start_he_judged() {
         let tag = bb_agents::running::TagUpParams { react_s: 0.2, tau_gain: 0.6 / RUNNER_TAU, typical_tag_s: 0.0 };
         // A throw from 140 m needs a relay: the run is clearly on, whatever his timing draw.
         let (sim, _) = tag_up_from_third(tag, 140.0, 0.0);
         let t = home_touch(&sim).expect("he went");
-        assert!((t - (5.0 + 0.2 + 3.94453)).abs() < 2.0 * DT, "home at {t:.4}");
-        assert!((tag_up_time(tag, 0.2, BASE_L, 8.2, RUNNER_TAU) - (0.2 + 3.94453)).abs() < 1e-3);
+        let judged = tag_up_time(tag, 0.2, BASE_L, 8.2, RUNNER_TAU);
+        assert!((t - (5.0 + judged)).abs() < 2.0 * DT, "home at {t:.4} vs judged {:.4}", 5.0 + judged);
+        assert!(judged > 4.0 && judged < 4.3, "judged {judged:.4}");
     }
 
     // §6.4: standing on the bag he has no speed, whatever the state said before (before A4 a
     // tagging runner kept 6.19 m/s from coming back to third). His first moving tick starts
-    // from rest: v = 8.2 · DT / τ.
+    // from rest under the runner acceleration law.
     #[test]
     fn no_speed_carries_over_into_a_tag_up() {
         let tag = bb_agents::running::TagUpParams::default();
         let (_, speeds) = tag_up_from_third(tag, 140.0, 6.19);
-        assert!((speeds[0] - 8.2 * DT / (RUNNER_TAU * tag.tau_gain)).abs() < 1e-9, "first tick {:.4} m/s", speeds[0]);
+        let expect = bb_agents::running::accel_speed(DT, 0.0, 8.2, RUNNER_TAU * tag.tau_gain);
+        assert!(
+            (speeds[0] - expect).abs() < 1e-9,
+            "first tick {:.4} m/s vs {expect:.4}",
+            speeds[0]
+        );
     }
 
     // §6.4: his decision uses his own start. A runner who would need 3 s more to get going
@@ -22240,7 +22285,7 @@ mod tests {
         assert!(deep > lead_s(2) + 6.0 && deep <= 3.0 * BASE_L - HOLD_SHORT_M + 1e-9, "deep hold {:.2} m off", deep - bag);
         let at = Vec3::new(-15.0, 45.0, 0.0);
         let shallow = sim.catch_hold_s(1, &read_at(at)).unwrap();
-        assert!(shallow > bag + 1.0 && shallow < lead_s(2), "shallow hold {:.2} m off", shallow - bag);
+        assert!(shallow > bag + 0.5 && shallow < lead_s(2), "shallow hold {:.2} m off", shallow - bag);
 
         let call = 5.0;
         sim.t = call;

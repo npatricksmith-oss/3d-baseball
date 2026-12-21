@@ -169,11 +169,8 @@ test('every exported slide is drawn low at its touch and names a runner on his w
 test('every exported sign identifies the runner and keeps his choice separate', () => {
   const signs = new Set()
   let overrides = 0
-  // Whole games, as many as it takes to see both signs and a runner going
-  // against one: which games have them changes with the game.
-  for (let seed = 1; seed <= 12; seed++) {
-    if (seed > 2 && signs.size === 2 && overrides > 0) break
-    for (const play of wholeGame(seed).plays) {
+  for (let seed = 0; seed < 16; seed++) {
+    for (const play of inning(seed)) {
       for (const sign of play.homeDecisions) {
         assert.deepEqual(Object.keys(sign).sort(), ['at', 'go', 'runner', 'runnerGo'])
         assert.ok(play.actors.some((a) => !a.fielding && a.id === sign.runner))
@@ -185,6 +182,7 @@ test('every exported sign identifies the runner and keeps his choice separate', 
         if (sign.go !== sign.runnerGo) overrides++
       }
     }
+    if (seed >= 4 && signs.size === 2 && overrides > 0) break
   }
   assert.equal(signs.size, 2)
   assert.ok(overrides > 0)

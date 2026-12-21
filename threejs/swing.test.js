@@ -149,6 +149,24 @@ for (const play of plays) {
       if (gone(t) > 1)
         for (const leg of now.legs) assert.ok(leg.ankle.z < 0.43, 'foot up ' + leg.ankle.z + at)
     }
+    // Through the first ~10 steps out of the box, momentum builds smoothly
+    // rather than snapping off frame 1, the pelvis pitches forward with the
+    // torso instead of folding over a vertical belt, and the arms pump actively.
+    const startSpeed =
+      poseAt(actor.track, finish + 0.05).position.distanceTo(poseAt(actor.track, finish - 0.05).position) / 0.1
+    assert.ok(startSpeed < 1.3, 'batter starts too fast at swing finish: ' + startSpeed.toFixed(2) + ' m/s')
+    let peakPitch = 0, peakLean = 0, minPelvisZ = Infinity, maxArmSwing = 0
+    for (let dt = 0.05; dt <= 1.2 && finish + dt < play.duration; dt += 1 / 60) {
+      const p = pose(finish + dt)
+      peakPitch = Math.max(peakPitch, p.hipPitch ?? 0)
+      peakLean = Math.max(peakLean, lean(finish + dt))
+      minPelvisZ = Math.min(minPelvisZ, p.pelvis.z)
+      maxArmSwing = Math.max(maxArmSwing, Math.abs(p.arms[0].hand.clone().sub(p.arms[1].hand).dot(toFirst)))
+    }
+    assert.ok(peakPitch > 0.18, 'pelvis stays vertical during box exit: ' + peakPitch.toFixed(3))
+    assert.ok(peakLean < 49, 'torso folds too far at waist: ' + peakLean.toFixed(1) + ' deg')
+    assert.ok(hips - minPelvisZ < 0.095, 'pelvis drops into a squat: ' + (hips - minPelvisZ).toFixed(3) + ' m')
+    assert.ok(maxArmSwing > 0.7, 'arms fail to pump in opposition out of the box: ' + maxArmSwing.toFixed(2) + ' m')
   })
 }
 

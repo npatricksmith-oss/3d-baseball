@@ -52,7 +52,7 @@ async function start() {
     byId('seed').textContent = codes ? 'Day ' + data.day + ' · ' + codes.join(' @ ') : 'Seed ' + data.seed
     inning = !!data.plays[0].pitch
     byId('scoreboard').hidden = byId('steps').hidden = !inning
-    board = inning && scoreboard(data.plays, byId('scoreboard'), codes)
+    board = inning && scoreboard(data.plays, byId('scoreboard'), codes, data.park.base)
     controls = inning && inningControls(data.plays, jump)
     if (inning) {
       list.setAttribute('aria-label', 'Choose a play')
@@ -186,7 +186,7 @@ async function start() {
     byId('phase').textContent = sign
       ? `Coach ${sign.go ? 'sends' : 'stops'} · Runner ${sign.runnerGo ? 'goes' : 'holds'}`
       : t < 0 ? 'Animated setup' : 'Rust replay'
-    if (inning) board(list.selectedIndex, t >= Math.min(info.ballEnd, play.duration))
+    if (inning) board(list.selectedIndex, t >= Math.min(info.ballEnd, play.duration), t)
     highlightCue()
     render(play, t, view.value, info, running, dt, uniforms, weather)
     if (running) schedule()

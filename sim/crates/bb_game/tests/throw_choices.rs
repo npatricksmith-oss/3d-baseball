@@ -438,9 +438,9 @@ fn seed_51001_play_66_the_shortstop_takes_the_lead_runner_at_second() {
     assert_eq!((choices[0].action, choices[0].base), ("throw", 2), "{:#?}", choices[0]);
     let calls: Vec<_> = out.calls.iter().map(|c| (c.base, c.margin_s)).collect();
     assert_eq!(calls.len(), 1, "{calls:?}");
-    // 0.25 s since the rule-book infield (2026-12-04): the grounder crosses infield grass, not
-    // dirt, and comes to the shortstop later (0.29 s to spare; the note's counterfactual 0.43).
-    assert!(calls[0].0 == 2 && calls[0].1 > 0.25, "the force at second, with time to spare: {calls:?}");
+    // 0.25 s since the rule-book infield (2026-12-04); 0.20 s since momentum-building runner
+    // acceleration (2026-12-20; 0.24 s to spare on the rolling start from first).
+    assert!(calls[0].0 == 2 && calls[0].1 > 0.20, "the force at second, with time to spare: {calls:?}");
 }
 
 /// Seed 51001 play 168, the owner's saved play (calibration note §1; frozen from main
