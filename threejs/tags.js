@@ -1,3 +1,4 @@
+import { Euler, Matrix4, Quaternion, Vector3 as V } from 'three'
 import { shoulderCap, solveArm } from './arms.js'
 import { angle, ease, forward, joint, lerp, point, turn } from './motion.js'
 import { solveLeg } from './legs.js'
@@ -62,38 +63,105 @@ function sweep(play, event, t, pose, base) {
     const plant = poseAt(actor.track, tag.at).position
     const offset = poseAt(runner.track, tag.at).position.sub(plant)
     const point = poseAt(actor.track, t).position
+    let laid
     if (diving) {
-      const { target, heading } = diveTag(play, runner, tag.at, event, base)
+      laid = diveTag(play, runner, tag.at, event, base, pose.gloveArm)
+      const { target, heading } = laid
       offset.copy(target).sub(plant).setZ(0)
       // Approach from above and toward the bag to clear the moving sleeve.
       // Cap the arc at 27 cm, finishing at 7 m/s down into the tag.
       const lift = 0.27 * Math.tanh(7 * Math.max(0, tag.at - t) / 0.27)
       point.add(offset).addScaledVector(forward(heading), 0.7 * lift).setZ(target.z + lift)
-      // Roll the closed web inward. A right-hand mitt needs more turn.
-      pose.glove.roll = lerp(pose.glove.roll, pose.gloveArm ? 1.085 : 0.93, weight)
-      pose.glove.hinge = lerp(pose.glove.hinge, 0.735, weight)
-      pose.glove.turn = lerp(pose.glove.turn ?? 0, pose.gloveArm ? 1.365 : 0.82, weight)
     } else {
       offset.setLength(Math.max(0, offset.length() - 0.17))
       point.add(offset).setZ(event.terminal ? 0.52 : 0.9)
     }
     reach(pose, actor, point, weight, { plant, offset })
+    if (laid) layMitt(pose, actor, laid.arm, weight)
     pose.glove.close = Math.max(pose.glove.close, weight)
     return
   }
 }
 
-// Aim the closed leather at the outside of the elbow. The rig fits
-// the wrist and moves the elbow away from the original pose guide.
-// Leave room for the mitt between the pocket and the arm, measured
-// along the dive so the same grip works on either side of the diamond.
-function diveTag(play, runner, at, event, base) {
+// The tag is laid on the jersey sleeve of the runner's reaching arm, and
+// everything about it is measured from that arm: across it away from his
+// body, down it toward the elbow, and straight up off it. Measured from
+// the ground instead, the same aim lands deeper or shallower as the arm
+// tilts, and it tilts more on a runner tagged before his hand is down.
+//
+// Where the pocket goes, from his elbow, in metres. A mitt on the right
+// hand is the mirror of one on the left and lies the other way along the
+// arm, so it is aimed further up. Both come down on the sleeve clear of
+// an elbow guard, which only some runners wear.
+const TAG_ACROSS = 0.04
+const TAG_ALONG = [-0.08, -0.18]
+// How far off the arm the pocket stops with the leather just on the
+// sleeve. The sleeve is as thick as the runner is broad (`build`). The
+// `stature` term is a small correction measured across the eight builds.
+// rig.test.js holds these to the millisecond on every build.
+const TAG_OFF = [0.1992, 0.1853]
+const TAG_OFF_BUILD = 0.086
+const TAG_OFF_STATURE = -0.015
+// The mitt's fingers lie across the arm, turned this far back toward
+// the shoulder, in radians. Its web faces straight down onto the sleeve.
+const TAG_FINGERS = 0.35
+
+function diveTag(play, runner, at, event, base, gloveArm) {
   const dive = playerPose(play, runner, at, event.at, [event], base)
   const arm = dive.arms[1]
-  const { stature } = profile(runner)
-  solveArm(arm, shoulderCap(dive, arm), 1, stature)
-  const heading = dive.chest
-  return { heading, target: point(arm.elbow, heading, 0.06, 0.047, 0.13 * stature) }
+  const { stature, build } = profile(runner)
+  // The rig fits the wrist and moves the elbow away from the pose guide.
+  const cap = shoulderCap(dive, arm)
+  solveArm(arm, cap, 1, stature)
+  const along = arm.elbow.clone().sub(cap).normalize()
+  const across = along.clone().cross(new V(0, 0, 1)).normalize()
+  const off = across.clone().cross(along)
+  const target = arm.elbow
+    .clone()
+    .addScaledVector(across, TAG_ACROSS)
+    .addScaledVector(along, TAG_ALONG[gloveArm])
+    .addScaledVector(off, TAG_OFF[gloveArm] + TAG_OFF_BUILD * (build - 1) + TAG_OFF_STATURE * (stature - 1))
+  return { heading: dive.chest, target, arm: new Matrix4().makeBasis(across, along, off) }
+}
+
+// Lay the closed mitt on the runner's arm the same way on every tag,
+// wherever the first baseman's shoulder happens to be: only his wrist
+// turns to suit. Held at a set angle to his own forearm instead, the
+// mitt met the arm with a different part of the leather on each play,
+// early on some and not at all on others. `arm` holds the three
+// directions of the runner's arm; `weight` runs 0 to 1 into the tag.
+function layMitt(pose, actor, arm, weight) {
+  const side = pose.gloveArm ? 1 : -1
+  const reach = pose.arms[pose.gloveArm]
+  const glove = pose.glove
+  const { stature } = profile(actor)
+  // Swing the elbow out as before. A right-hand mitt needs more turn.
+  const swing = lerp(glove.turn ?? 0, pose.gloveArm ? 1.365 : 0.82, weight)
+  // The frame the rig gives the forearm for a given turn of the wrist.
+  const euler = ({ roll, hinge, deviation }) =>
+    new Matrix4().makeRotationFromEuler(new Euler(-side * roll, -side * hinge, deviation, 'XYZ'))
+  const forearm = (wrist) => {
+    const trial = { ...reach, shoulder: reach.shoulder.clone(), hand: reach.hand.clone(), elbow: reach.elbow.clone() }
+    solveArm(trial, shoulderCap(pose, reach), side, stature, { ...wrist, turn: swing })
+    return trial.palm.multiply(euler(wrist).transpose())
+  }
+  const fingers = new V(Math.cos(TAG_FINGERS), -Math.sin(TAG_FINGERS), 0)
+  const web = new V(0, 0, 1)
+  const laid = arm.clone().multiply(new Matrix4().makeBasis(web, fingers.clone().cross(web), fingers))
+  // glove.frame is the palm with its axes renamed (arms.js).
+  const palm = laid.multiply(new Matrix4().makeBasis(new V(0, 0, side), new V(0, -side, 0), new V(1, 0, 0)).transpose())
+  let wrist = { roll: glove.roll, hinge: glove.hinge, deviation: glove.deviation ?? 0 }
+  const from = new Quaternion().setFromRotationMatrix(forearm(wrist).multiply(euler(wrist)))
+  const held = new Matrix4().makeRotationFromQuaternion(
+    from.slerp(new Quaternion().setFromRotationMatrix(palm), weight),
+  )
+  // The hand's offset from the wrist moves the forearm a little as the
+  // wrist turns, so settle the two together.
+  for (let i = 0; i < 4; i++) {
+    const e = new Euler().setFromRotationMatrix(forearm(wrist).transpose().multiply(held), 'XYZ')
+    wrist = { roll: -side * e.x, hinge: -side * e.y, deviation: e.z }
+  }
+  Object.assign(glove, wrist, { turn: swing })
 }
 
 // The glove model places the pocket at the hand. Lean with the reach,

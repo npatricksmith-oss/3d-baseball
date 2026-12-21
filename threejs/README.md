@@ -169,8 +169,12 @@ Try `npm run export -- 75 --inning 1 top` to watch the runner dive back to first
 before pitch 11. His hand lands on the bag 68 ms before the tag and stays
 there through the call. He draws one knee underneath him and plants a cleat
 on the bag before lifting his hand. The first baseman brings the closed mitt down
-from the bag side of the runner’s elbow. Select **Tag** to see the
-leather meet his arm. The same batter faces the next pitch.
+onto the jersey sleeve of the runner’s reaching arm, from above and the
+bag side. The mitt lies across the arm the same way on every tag, web
+down, wherever the first baseman’s shoulder is: only his wrist turns to
+suit. How far off the arm the pocket stops follows the runner’s build.
+Select **Tag** to see the leather meet his arm. The same batter faces
+the next pitch.
 In `npm run export -- 98 --inning 6 bottom`, the pickoff is the third out.
 The next pitch belongs to the seventh.
 
@@ -477,7 +481,10 @@ actor paths, bat, ball and collision. This client has no Unreal dependencies.
   cleat must stay on the bag through the recovery, sampled at 120 Hz.
   When a tag stops the dive short, the runner gets up on the dirt.
   From catch to tag, the test checks the mitt against the runner’s arm
-  and sleeve every millisecond.
+  and sleeve every millisecond. A second test puts every build of
+  runner on each of those dives, with and without an elbow guard, and
+  the mitt on each of the first baseman’s hands: the leather must be on
+  the arm at the tag and clear of it in each of the 12 ms before.
 - `checked-swing.test.js` follows eight saved swings the hitter started
   and held up (`fixtures/checked-swings-ffaa28ec.json.br`), from both
   boxes: four where he stays at the plate and four where the pitch is ball
