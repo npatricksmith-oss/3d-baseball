@@ -3,7 +3,8 @@
 # app grid). Pin either from there with right-click > Pin to Dash. Right-click on "3D Baseball"
 # also offers a chosen seed and the Rerun viewer; the Three.js entry opens the replay viewer in
 # the browser (a new game, a seed, an inning, or a saved game).
-# Disable it with: bin/install_launcher.sh --uninstall
+# It also turns on bin/project_folder_guard.sh, which keeps this folder on main for the launchers.
+# Disable both with: bin/install_launcher.sh --uninstall
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$(readlink -f "$0")")/.." && pwd -P)"
@@ -97,6 +98,11 @@ with directory(apps) as folder:
                 file.write((text + "\n").encode())
                 os.fchmod(file.fileno(), 0o755)
 PYTHON
+# The shortcuts play whatever this folder has checked out, so a real install also turns on the
+# check that keeps agents' commits out of it (AGENTS.md rule 2). A trial install elsewhere does not.
+if [[ "$APPS" == "$HOME/.local/share/applications" && -d "$ROOT/.git" ]]; then
+  "$ROOT/bin/project_folder_guard.sh" "$([[ "${1:-}" == "--uninstall" ]] && echo --uninstall || echo --install)"
+fi
 if [[ "${1:-}" == "--uninstall" ]]; then
   update-desktop-database "$APPS" 2>/dev/null || true
   echo "Disabled the 3D Baseball shortcuts."

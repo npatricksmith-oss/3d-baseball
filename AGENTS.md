@@ -13,11 +13,15 @@
 This repository is worked on concurrently across multiple cloud agent environments (Claude, Codex, and Antigravity). To keep `main` clean and avoid diverging branches across environments:
 
 1. **Never commit or push directly to `main`.** Treat `origin/main` on GitHub as the single source of truth and any local `main` branch as read-only.
-2. **Always branch from the latest `origin/main`** before making edits:
+2. **Work in a folder of your own, branched from the latest `origin/main`. The project folder stays on `main` (Nathan, 2026-12-20).** On Nathan's laptops the launchers play whatever `~/Projects/3D Baseball` has checked out, so that folder is his to play from: never switch its branch, edit or commit there. Before making edits, make your own folder from it:
    ```bash
    git fetch origin
-   git checkout -b <agent>/<short-topic> origin/main
+   git worktree add ../bb-<short-topic> -b <agent>/<short-topic> origin/main
+   cd ../bb-<short-topic>
    ```
+   - A cloud environment's fresh clone is already a folder of your own. Branch there with `git checkout -b <agent>/<short-topic> origin/main`.
+   - Remove your folder once its PR is merged or closed (`git worktree remove ../bb-<short-topic>`).
+   - Two guards back this up on the laptop. The launchers put a clean project folder back on `main` before each game. `bin/project_folder_guard.sh`, turned on by `bin/install_launcher.sh`, refuses commits there and warns when the folder leaves `main`. If either one stops you, move your work to your own folder. Don't work around it.
 3. **Use an environment prefix for branch names:**
    - Claude: `claude/<short-topic>` (or the session-assigned `claude/...` branch)
    - Codex: `codex/<short-topic>`

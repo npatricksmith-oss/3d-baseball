@@ -52,7 +52,7 @@ def game_blocker():
 
 
 def update():
-    """Only the installed primary checkout on main may move, and only forward."""
+    """Only the installed primary checkout may move: back to main when clean, then forward."""
     if ROOT != MAIN or not (ROOT / ".git").is_dir() or (ROOT / ".git").is_symlink():
         return "Outside the main game folder. Using this copy without updating."
 
@@ -70,34 +70,54 @@ def update():
         reason = game_blocker()
         if reason:
             return reason
-        if git("rev-parse", "--show-toplevel") != str(ROOT) or git("branch", "--show-current") != "main":
+        if git("rev-parse", "--show-toplevel") != str(ROOT):
             return "This folder is not on main."
+        # AGENTS.md rule 2: nobody works in this folder, so a clean one can go back to main.
+        # Unsaved work, or commits that no branch would keep, stay exactly where they are.
+        branch = git("branch", "--show-current")
         if git("status", "--porcelain", "--untracked-files=normal"):
-            return "You have local changes."
+            return "You have local changes." if branch == "main" else \
+                "This folder is not on main and has local changes."
         if any((ROOT / ".git" / name).exists() for name in
                ("MERGE_HEAD", "rebase-merge", "rebase-apply", "CHERRY_PICK_HEAD", "REVERT_HEAD")):
             return "A Git operation is still in progress."
+        if not branch and git("rev-list", "-n1", "HEAD", "--not", "--branches", "--remotes"):
+            return "This folder is not on main and has commits that are on no branch."
 
+    kept = "Couldn't update the game. You'll play the version on this laptop."
     try:
         reason = blocked()
         if reason:
             return reason + " Skipped the update and kept your copy."
-        git("fetch", "--no-tags", "--no-recurse-submodules", "--no-auto-maintenance",
-            "origin", "refs/heads/main:refs/remotes/origin/main")
+        start = git("rev-parse", "HEAD")
+        current = "Your game is up to date."
+        try:
+            git("fetch", "--no-tags", "--no-recurse-submodules", "--no-auto-maintenance",
+                "origin", "refs/heads/main:refs/remotes/origin/main")
+        except (OSError, subprocess.SubprocessError) as error:
+            # Offline still puts the folder back on main, with the main this laptop last saw.
+            print(error, getattr(error, "stderr", ""), file=sys.stderr)
+            current = kept
         target = git("rev-parse", "refs/remotes/origin/main")
-        if git("rev-parse", "HEAD") == target:
-            return "Your game is up to date."
+        branch = git("branch", "--show-current")
+        if start == target and branch == "main":
+            return current
         reason = blocked()
         if reason:
             return reason + " Skipped the update and kept your copy."
-        if git("rev-list", "--count", f"{target}..HEAD") != "0":
+        # Decide before moving anything, so a refusal leaves the folder as it was found.
+        if git("rev-list", "--count", f"{target}..refs/heads/main") != "0":
             return "Your copy has its own commits. It can't fast-forward, so you'll play this version."
         # Let Git finish writing the worktree, index and HEAD even for large updates.
+        if branch != "main":
+            git("switch", "main", timeout=None)
+            print(f"This folder was on {branch or 'no branch'}. Put it back on main.", file=sys.stderr)
         git("merge", "--ff-only", "--no-autostash", target, timeout=None)
-        return "Updated to the latest version."
+        # The same files as before need no restart, whichever branch name they were under.
+        return current if start == target else "Updated to the latest version."
     except (OSError, subprocess.SubprocessError) as error:
         print(error, getattr(error, "stderr", ""), file=sys.stderr)
-        return "Couldn't update the game. You'll play the version on this laptop."
+        return kept
 
 
 def game_command(mode, models, club, seed, play):
