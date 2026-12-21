@@ -437,6 +437,15 @@ fn step_input(st: &mut RulesState, input: &Input) -> Vec<Event> {
                 record_out(st, t, runner, b, OutKind::Appeal, &mut ev);
                 return ev;
             }
+            // A runner who missed a base is liable to appeal when tagged on another base or after
+            // touching home (rules-spec §5.6; OBR 5.09(c)(2)). Off-base tags stay `OutKind::Tag`.
+            if (lp.caught || lp.fair == FairFoul::Fair)
+                && (r.on_base.is_some() || r.scored_at.is_some())
+                && let Some(missed) = first_missed_base(r)
+            {
+                record_out(st, t, runner, missed, OutKind::Appeal, &mut ev);
+                return ev;
+            }
             if r.scored_at.is_some() {
                 return ev;
             }
@@ -982,6 +991,8 @@ fn new_live_play(st: &RulesState) -> LivePlay {
         at: 0,
         on_base: None,
         forced_to: Some(1),
+        forced_at_start: true,
+        missed_bases: 0,
         retouch_required: false,
         early_leave: EarlyLeave::None,
         left_start_at: None,
@@ -1005,6 +1016,8 @@ fn new_live_play(st: &RulesState) -> LivePlay {
                 at: base,
                 on_base: Some(base),
                 forced_to: forced.then_some(base + 1),
+                forced_at_start: forced,
+                missed_bases: 0,
                 retouch_required: false,
                 early_leave: EarlyLeave::None,
                 left_start_at: None,
@@ -1349,6 +1362,14 @@ fn glove(st: &mut RulesState, t: f64, fielder: AgentId, x: f64, y: f64, ev: &mut
     }
 }
 
+fn has_missed(r: &RunnerState, base: Base) -> bool {
+    (1..=4).contains(&base) && (r.missed_bases & (1 << base)) != 0
+}
+
+fn first_missed_base(r: &RunnerState) -> Option<Base> {
+    (1..=4).find(|&b| (r.missed_bases & (1 << b)) != 0)
+}
+
 fn base_touched(st: &mut RulesState, t: f64, agent: AgentId, base: Base, holding_ball: bool, ev: &mut Vec<Event>) {
     let PlayState::Live(lp) = &mut st.play else { return };
     if lp.fair == FairFoul::Foul && !lp.caught {
@@ -1369,12 +1390,34 @@ fn base_touched(st: &mut RulesState, t: f64, agent: AgentId, base: Base, holding
             if let Some(r) = lp.runners.iter().find(|r| !r.out && r.retouch_required && !r.retouched && r.start_base == base) {
                 let id = r.runner;
                 record_out(st, t, id, base, OutKind::Appeal, ev);
+                return;
             }
+        }
+        // Appeal on a missed base (rules-spec §5.6; OBR 5.09(c)(2)).
+        if (lp.caught || lp.fair == FairFoul::Fair)
+            && let Some(r) = lp.runners.iter().find(|r| !r.out && has_missed(r, base))
+        {
+            let id = r.runner;
+            record_out(st, t, id, base, OutKind::Appeal, ev);
         }
         return;
     }
     let first_touch = lp.first_touch;
     let retouch_before_catch_window = !lp.grounded && !lp.caught;
+    let Some(start_base) = lp
+        .runners
+        .iter()
+        .find(|r| r.runner == agent && !r.out)
+        .map(|r| r.start_base)
+    else {
+        return;
+    };
+    // OBR 5.09(c)(2): once a following runner has touched home, a runner who already touched home
+    // may no longer return to touch a missed base.
+    let following_scored = lp
+        .runners
+        .iter()
+        .any(|o| !o.out && o.runner != agent && o.start_base < start_base && o.scored_at.is_some());
     let Some(r) = lp.runners.iter_mut().find(|r| r.runner == agent && !r.out) else { return };
     let retouch = base == r.start_base && r.retouch_required && !r.retouched && first_touch.map(|ft| t >= ft).unwrap_or(false);
     let returning_before_catch = retouch_before_catch_window
@@ -1403,6 +1446,11 @@ fn base_touched(st: &mut RulesState, t: f64, agent: AgentId, base: Base, holding
             return;
         }
         if !retouch {
+            let mut cleared_missed = false;
+            if has_missed(r, base) && base < 4 && !following_scored {
+                r.missed_bases &= !(1 << base);
+                cleared_missed = r.missed_bases == 0;
+            }
             // On his way back to retouch (rules-spec §5.3), after the catch or on a deflected fly
             // before it, he is at this base now and can pass or be passed (§5.5); his pending run
             // stands until he retouches on a caught fly.
@@ -1410,6 +1458,9 @@ fn base_touched(st: &mut RulesState, t: f64, agent: AgentId, base: Base, holding
                 r.at = base;
                 r.on_base = Some(base);
                 judge_touch_passes(st, t, agent, base, ev);
+            }
+            if cleared_missed {
+                try_walk_off(st, ev);
             }
             return;
         }
@@ -1431,10 +1482,6 @@ fn base_touched(st: &mut RulesState, t: f64, agent: AgentId, base: Base, holding
     if retouch_pending {
         r.early_leave = EarlyLeave::RetouchedBeforeCatch;
     }
-    if base > r.last_base + 1 {
-        ev.push(Event::RulesWarning { code: "base_skipped" });
-        return;
-    }
     let i = lp.runners.iter().position(|x| x.runner == agent && !x.out).unwrap();
     if let Some((fol, pre)) = passed_on_touch(lp, i, base)
         && fol == i
@@ -1452,7 +1499,14 @@ fn base_touched(st: &mut RulesState, t: f64, agent: AgentId, base: Base, holding
         // The batter-runner back on first: any overrun protection is over.
         r.overrun = Overrun::Ended;
     }
-    if base == r.last_base + 1 {
+    let mut cleared_missed = false;
+    if base > r.last_base {
+        // Record any skipped bases for appeal liability while letting play proceed (§5.6).
+        for skipped in (r.last_base + 1)..base {
+            if (1..=4).contains(&skipped) {
+                r.missed_bases |= 1 << skipped;
+            }
+        }
         r.last_base = base;
         r.at = base;
         r.on_base = Some(base);
@@ -1473,11 +1527,18 @@ fn base_touched(st: &mut RulesState, t: f64, agent: AgentId, base: Base, holding
             return;
         }
     } else {
-        // Returning to an earlier base (or re-touching): the runner is now there.
+        // Returning to an earlier base (or re-touching): clear a missed base if he corrects it.
+        if has_missed(r, base) {
+            r.missed_bases &= !(1 << base);
+            cleared_missed = r.missed_bases == 0;
+        }
         r.at = base;
         r.on_base = Some(base);
     }
     judge_touch_passes(st, t, agent, base, ev);
+    if cleared_missed {
+        try_walk_off(st, ev);
+    }
 }
 
 /// End the game at the winning home touch when that run can no longer be cancelled
@@ -1502,8 +1563,9 @@ fn try_walk_off(st: &mut RulesState, ev: &mut Vec<Event>) {
     let outs_left = 3 - st.outs.min(3);
     let open_force = lp.runners.iter().any(|r| !r.out && r.scored_at.is_none() && r.forced_to.map(|b| r.at < b).unwrap_or(false));
     let owes_retouch = lp.runners.iter().any(|r| !r.out && r.retouch_required && !r.retouched);
+    let has_missed = lp.runners.iter().any(|r| !r.out && r.missed_bases != 0);
     // With two or more outs to spare, no single play can make the third out before this run.
-    let irrevocable = !owes_retouch && (outs_left >= 3 || !open_force);
+    let irrevocable = !owes_retouch && !has_missed && (outs_left >= 3 || !open_force);
     if !irrevocable {
         return;
     }
@@ -1537,6 +1599,7 @@ fn retire(st: &mut RulesState, t: f64, runner: AgentId, base: Base, kind: OutKin
     let PlayState::Live(lp) = &mut st.play else { return };
     let Some(idx) = lp.runners.iter().position(|r| r.runner == runner) else { return };
     let start = lp.runners[idx].start_base;
+    let forced_at_start = lp.runners[idx].forced_at_start;
     lp.runners[idx].out = true;
     lp.runners[idx].on_base = None;
     lp.runners[idx].scored_at = None;
@@ -1552,17 +1615,31 @@ fn retire(st: &mut RulesState, t: f64, runner: AgentId, base: Base, kind: OutKin
     }
     st.outs += 1;
     if st.outs >= 3 {
-        third_out(st, t, start, kind, ev);
+        third_out(st, t, start, base, forced_at_start, kind, ev);
     }
 }
 
 /// Third out: decide which runs count (rules-spec §6.4), end the play and the half.
-fn third_out(st: &mut RulesState, t: f64, start: Base, kind: OutKind, ev: &mut Vec<Event>) {
+fn third_out(
+    st: &mut RulesState,
+    t: f64,
+    start: Base,
+    base: Base,
+    forced_at_start: bool,
+    kind: OutKind,
+    ev: &mut Vec<Event>,
+) {
     let PlayState::Live(lp) = st.play.clone() else { return };
     let batter_before_first = start == 0 && lp.runners.iter().find(|r| r.start_base == 0).map(|r| r.last_base == 0).unwrap_or(false);
-    // No run scores on a third out that is a force, the batter-runner before first, or a
-    // caught fly (the batter is retired before reaching first) (OBR 5.08(a)).
-    let no_runs = kind == OutKind::Force || kind == OutKind::FlyOut || batter_before_first;
+    let missed_forced_appeal = kind == OutKind::Appeal
+        && ((start == 0 && base == 1) || (forced_at_start && base == start + 1));
+    // No run scores on a third out that is a force, the batter-runner before first, a caught fly
+    // (the batter is retired before reaching first), or an appeal on the batter at first or on a
+    // forced runner at his forced base (OBR 5.08(a)).
+    let no_runs = kind == OutKind::Force
+        || kind == OutKind::FlyOut
+        || batter_before_first
+        || missed_forced_appeal;
     st.play = PlayState::Dead;
     let mut credited: Vec<AgentId> = Vec::new();
     if !no_runs {

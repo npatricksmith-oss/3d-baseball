@@ -43,6 +43,12 @@ pub struct RunnerState {
     pub on_base: Option<Base>,
     /// Base the runner is forced to, while the force stands.
     pub forced_to: Option<Base>,
+    /// Whether this runner was forced at the start of the play (batter: true). Kept even after
+    /// `forced_to` changes so a third-out missed-base appeal at `start_base + 1` refuses runs
+    /// per OBR 5.08(a).
+    pub forced_at_start: bool,
+    /// Bitmask of bases `1..=4` skipped in order and not yet corrected (`1 << base`; §5.6).
+    pub missed_bases: u8,
     /// Must retouch `start_base` after the first touch of a caught fly.
     pub retouch_required: bool,
     /// Whether this runner was off `start_base` at an earlier in-flight deflection.

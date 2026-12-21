@@ -1,0 +1,59 @@
+id = "appeal-005"
+title = "Two outs: forced runner from first misses second and is appealed out at second for the third out; no run scores"
+rules = ["OBR 5.08(a)", "OBR 5.09(c)(2)", "rules-spec 5.6", "rules-spec 6.4"]
+milestone = "M4"
+tags = ["appeal", "missed-base", "force", "runs"]
+[initial]
+inning = 6
+outs = 2
+bases = { first = "A.1", third = "A.3" }
+batter = "A.4"
+
+[[step]]
+fact = "PitchDelivered"
+t = 0.0
+[[step]]
+fact = "BatContact"
+t = 0.42
+[[step]]
+fact = "BallTouched"
+t = 1.8
+what = "Ground"
+pos = [15.0, 75.0]
+[[step]]
+fact = "BaseTouched"
+t = 3.2
+agent = "A.3"
+base = 4
+[[step]]
+fact = "BaseTouched"
+t = 3.8
+agent = "A.4"
+base = 1
+[[step]]
+fact = "BaseTouched"
+t = 4.4
+agent = "A.1"
+base = 3
+expect_no_events = [{ event = "RulesWarning" }]
+[[step]]
+fact = "GloveSecured"
+t = 4.8
+fielder = "H.RF"
+pos = [25.0, 80.0]
+[[step]]
+fact = "BaseTouched"
+t = 5.6
+agent = "H.SS"
+base = 2
+holding_ball = true
+expect_events = [
+  { event = "RunnerOut", runner = "A.1", base = 2, kind = "Appeal" },
+  { event = "HalfInningEnded", runs = 0, left_on_base = 2 },
+]
+expect_no_events = [{ event = "RunScored" }]
+[expect]
+inning = 6
+half = "bottom"
+outs = 0
+score = [0, 0]

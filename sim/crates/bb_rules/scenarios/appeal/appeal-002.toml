@@ -1,0 +1,58 @@
+id = "appeal-002"
+title = "Batter misses second base on an extra-base hit and is appealed out at second"
+rules = ["OBR 5.09(c)(2)", "rules-spec 5.6"]
+milestone = "M4"
+tags = ["appeal", "missed-base"]
+[initial]
+inning = 3
+outs = 0
+bases = {}
+batter = "A.4"
+
+[[step]]
+fact = "PitchDelivered"
+t = 0.0
+[[step]]
+fact = "BatContact"
+t = 0.42
+[[step]]
+fact = "BallTouched"
+t = 2.0
+what = "Ground"
+pos = [10.0, 80.0]
+[[step]]
+fact = "BaseTouched"
+t = 3.8
+agent = "A.4"
+base = 1
+[[step]]
+fact = "BaseLeft"
+t = 3.9
+agent = "A.4"
+base = 1
+[[step]]
+fact = "BaseTouched"
+t = 7.0
+agent = "A.4"
+base = 3
+expect_no_events = [{ event = "RulesWarning" }]
+[[step]]
+fact = "GloveSecured"
+t = 7.2
+fielder = "H.CF"
+pos = [12.0, 95.0]
+[[step]]
+fact = "BaseTouched"
+t = 8.0
+agent = "H.SS"
+base = 2
+holding_ball = true
+expect_events = [{ event = "RunnerOut", runner = "A.4", base = 2, kind = "Appeal" }]
+[[step]]
+fact = "PlayEndCheck"
+t = 9.0
+[expect]
+outs = 1
+score = [0, 0]
+bases = {}
+play = "Dead"

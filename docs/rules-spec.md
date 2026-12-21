@@ -207,7 +207,7 @@ A pending ground ball that rolls foul then back fair before reaching a base is f
 ### 5.5 Tags and touching bases
 
 - **Tag out:** `TagContact` with `holding_ball` while the runner is not touching a base (no open `BaseTouched` interval), and the fielder still holds the ball `t_secure` after the tag (no `Drop` before then) [S: OBR definition "Tag"]. **The base of the out** is the base the play is made at (data-formats §4.3): the base ahead of his last touch for a runner going on, the base he last touched for one going back. Which it is comes from his last two `RunnerPosition` samples (his path progress falling means going back); with none, or with progress rising, he is going on. (Until 2026-11-15 every off-base tag was recorded at the base ahead, so a runner caught returning to first was out at second; scenarios `tag-003`, `tag-004`.)
-- **Reaching a base:** a runner reaches a base when their capsule enters the base volume (`BaseTouched`). Bases must be touched **in order**; the runner model always paths through the base volume. A runner whose path skips a base is a model bug: v1 treats the skipped base as not reached and logs a `RulesWarning`. (Appeals for missed bases are deferred.)
+- **Reaching a base:** a runner reaches a base when their capsule enters the base volume (`BaseTouched`). Bases must be touched **in order**; the runner model always paths through the base volume. A runner whose path skips one or more bases continues on the play with those bases recorded as missed (`missed_bases`), liable to a missed-base appeal until he returns and touches each skipped base (§5.6).
 - **Overrunning first base** [S: OBR 5.09(b)(4) exception]: a batter-runner who touches first and then overruns or overslides it is not liable to be tagged out while returning to it, unless he makes an attempt toward second. Judged from `RunnerPosition` samples, not a heading [C] (rewritten 2026-11-13; the earlier heading test, θ_attempt = 45°, is dropped: a runner rounding the bag toward second soon crosses the attempt line, and one who turns but stays near the line has made no attempt the umpire could see):
   - **Starts:** after his first touch of first and before any other base touch, when he **leaves first** (`BaseLeft`) in a play that carries position samples (any `RunnerPosition` so far in the play). From then until a sample shows an attempt (below) he is protected, so a tag that falls between his leaving the bag and his next sample is judged as it would be after that sample, not by the sampling phase [C] (added 2026-11-13, Codex rules-passing review #3: protection used to start only at an off-bag sample, so a tag before the next ~30 Hz tick retired a runner coming straight back). The cost is the other way round: a runner rounding the bag who is tagged before any sample shows him past the attempt line is not out; at running speed that window is a few tenths of a second. If samples begin only after he has left the bag, protection starts at a sample while he is off the bag and **past first base down the line** (right-field side, distance along the line from home beyond 90 ft).
   - **Attempt toward second:** a sample more than `overrun_attempt_m` = 1.5 m [E] into fair territory from the first-base line. The protection is then gone for good, even if he comes back.
@@ -228,7 +228,11 @@ A pending ground ball that rolls foul then back fair before reaching a base is f
 
 ### 5.6 Appeals
 
-Only one appeal is in v1: **leaving early on a caught fly.** It is resolved automatically, as if the defense always appeals: the runner is out if a fielder holding the ball touches the runner's original base, or tags the runner, before the runner legally retouches. All other appeals (missed bases, batting out of order) are deferred.
+Two appeals are modeled, each resolved as if the defense always appeals when making the live-ball touch or tag:
+1. **Leaving early on a caught fly** [S: OBR 5.09(b)(5)]: the runner is out if a fielder holding the ball touches the runner's original base, or tags the runner, before the runner legally retouches.
+2. **Missed bases** [S: OBR 5.09(c)(2)]: when a runner skips a base in order (`base > last_base + 1`), every skipped base is recorded while play proceeds. Once the ball is fair or caught, a fielder holding the ball touching the missed base—or tagging the runner while standing on another base or after touching home—retires him via `OutKind::Appeal` at the missed base (the earliest missed base for a tag). An off-base tag stays `OutKind::Tag`. A runner may correct a missed base by returning to touch it while live, unless he has already touched home and a following runner has also touched home.
+
+Walk-offs are held while any active runner owes a retouch or has an uncorrected missed base. Batting out of order remains deferred.
 
 ### 5.7 Interference by the ball and runners
 
@@ -255,7 +259,7 @@ Strikeout (§4.4); caught fly (§5.3); force at first or tag before reaching fir
 
 ### 6.2 Runner outs
 
-Force out (§5.4), including a tag on a forced runner standing on a base short of his forced base; tag out (§5.5), including the runner not entitled to a base two runners touch (§5.5); appeal on leaving early (§5.6); passing a runner (§5.5: a tag-kind out preceded by `RunnerPassed`); fair ball touching runner (§5.7); out of base path (M5); pickoff (a tag, M5). An overrunning batter-runner returning to first is exempt from tags (§5.5).
+Force out (§5.4), including a tag on a forced runner standing on a base short of his forced base; tag out (§5.5), including the runner not entitled to a base two runners touch (§5.5); appeal on leaving early or a missed base (§5.6); passing a runner (§5.5: a tag-kind out preceded by `RunnerPassed`); fair ball touching runner (§5.7); out of base path (M5); pickoff (a tag, M5). An overrunning batter-runner returning to first is exempt from tags (§5.5).
 
 ### 6.3 Multiple outs on one play
 
@@ -264,9 +268,8 @@ Outs are recorded in fact-time order. Once the third out is recorded, later outs
 ### 6.4 When a run counts [S: OBR 5.08]
 
 A run scores when a runner legally touches home before the third out, **except** no run scores if the third out is:
-- the batter-runner put out before touching first base;
-- any runner **forced** out (including the batter on a force at first);
-- a preceding runner declared out for missing a base on appeal (deferred).
+- the batter-runner put out before touching first base (including on appeal for missing first);
+- any runner **forced** out (including the batter on a force at first, or a missed-base appeal at `start_base + 1` on a runner who was forced at the start of the play);
 
 - a **preceding** runner put out on appeal for leaving early on a caught fly: no **following** runner (one who started behind him, including the batter) scores on the play [S: OBR 5.09(d)]. Runners ahead of the appealed runner are judged as a time play.
 
@@ -668,13 +671,13 @@ With physics and agents connected, `sim-cli game` runs assert after every play t
 | **M4** | §4 (all, IBB command included); §5 except out-of-base-path; §6; §7 except balk and catcher's interference; §9.1 lineup validity; §10 hits/errors/FC, WP/PB, RBI, earned runs, W/L/S; §11; §12 corpus ≥ 150 |
 | **M5** | Infield fly [S: OBR definition; declared when a fair fly, not a line drive or bunt, can be caught with ordinary effort by an infielder with runners on 1st and 2nd or bases loaded, fewer than two outs; judged from the batted-ball atlas at the moment of apex]; steals, pickoffs, balks (§8); out of base path; bunts (foul bunt with two strikes, sacrifice scoring); catcher's interference (bat contacts catcher's glove capsule); basic obstruction (fielder without the ball contacting a runner's path: runner awarded the base they would have reached, v1 = next base) |
 | **M6** | §9.2–9.6 substitutions, D17, mound visits, mid-PA charging, legal-command set in `ViewState`. Built 2026-12-15: §9.1–§9.5 and the scorer's side (§10.6–§10.7). Not yet: mound visits, the command API and the legal-command set |
-| **Deferred** | Other appeals (missed bases, batting out of order), manager challenges, pitch clock (pacing is presentation, PLAN §9), runner's lane interference, spectator interference, ejections, protests, suspended games, two-way players, DH-loss substitutions, human-umpire mode |
+| **Deferred** | Other appeals (batting out of order), manager challenges, pitch clock (pacing is presentation, PLAN §9), runner's lane interference, spectator interference, ejections, protests, suspended games, two-way players, DH-loss substitutions, human-umpire mode |
 
 ---
 
 ## 14. Validation gates
 
-- Scenario corpus (§12): 197 fixtures in `sim/crates/bb_rules/scenarios/`, run by `sim/crates/bb_rules/tests/scenarios.rs`. The milestone coverage targets are in §12.3.
+- Scenario corpus (§12): 205 fixtures in `sim/crates/bb_rules/scenarios/`, run by `sim/crates/bb_rules/tests/scenarios.rs`. The milestone coverage targets are in §12.3.
 - Property fuzzing (§12.4): no invariant failures in 10⁶ random plays.
 - Accounting (§11): zero failures over 1,000 full games (M4) and over every calibration season (calibration-targets §9).
 - Determinism: `bb_rules` is RNG-free; a test asserts it does not depend on the RNG module (crate dependency check).
