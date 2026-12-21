@@ -313,6 +313,9 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
       (1 - ease(t - touch.at, stop ? 0.158 : 0.02, stop ? 0.342 : 0.192))
   const set = Math.max(reach, catcher, slide, event?.bag ? plant : 0)
   const moving = (1 - set) * (1 - field) * (1 - throwMove) * run.pace * (1 - shuffle)
+  // Shorten the arm swing and settle the belt as the fielder squares
+  // to the ball, before the glove has to reach across the knees.
+  if (actor.fielding) run.stride *= moving * (1 - ready) * (1 - ease(faceBall, 0, 0.5))
   const balance = run.balance * (actor.fielding ? moving : 1)
   const accelSink = 0.045 * Math.max(0, run.drive) * moving
   const bob = (run.bob - 0.04 * Math.abs(run.drive)) * moving - accelSink
@@ -1153,7 +1156,7 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
     pelvis,
     neck,
     hips,
-    stride: run.stride * (1 - slide),
+    stride: run.stride,
     chest,
     head,
     look,

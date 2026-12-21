@@ -24,6 +24,11 @@ const prints = new WeakMap()
 // the step on the way into a jog, or a quick change of direction.
 const walking = (speed) => 1 - ease(speed, 1.54, 2.59)
 
+// On either side of the ball, settle into the same stride between
+// the first hard push and the braking steps.
+const runningStride = (speed, drive) =>
+  ease(speed, 3.4, 4.8) * (1 - ease(Math.abs(drive), 0.25, 0.85))
+
 function speedAt(track, t) {
   const before = poseAt(track, t - 0.102).position
   return before.distanceTo(poseAt(track, t + 0.102).position) / 0.204
@@ -277,10 +282,6 @@ export function gait(
   const shuffle = sideways(t, speed)
   const pace = ease(speed, 0, 2.2)
   const sprint = clamp(speed / 8, 0, 1)
-  // A runner turning back sharply plants wide to change direction. Keep
-  // that spacing until he has settled into a run along the new line.
-  const runningStride = (speed, drive) =>
-    actor.fielding ? 0 : ease(speed, 3.4, 4.8) * (1 - ease(Math.abs(drive), 0.25, 0.85))
   const drive = driveAt(t)
   const direction = (at) => {
     if (cover) return cover.facing(at)
@@ -900,8 +901,8 @@ export function gait(
     speed,
     pace,
     sprint,
-    // Only a baserunner in stride. Leave a walk to first, fielding,
-    // the lead shuffle and the hard push or stop to their own poses.
+    // Leave a walk to first, the lead shuffle and a hard stop to
+    // their own poses. A fielder blends out of this run to make a play.
     stride: hit ? runningStride(speed, drive) * (1 - shuffle) * (1 - ease(-drive, 0, 0.45)) : 0,
     drive,
     bank,

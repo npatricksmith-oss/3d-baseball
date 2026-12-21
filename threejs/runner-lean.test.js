@@ -1,4 +1,4 @@
-import test from 'node:test'
+import test, { describe } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { Group, Vector3 } from 'three'
@@ -6,11 +6,12 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { playerPose } from './defense.js'
 import { soleHeight } from './legs.js'
 import { across, forward } from './motion.js'
+import { review } from './review.js'
 import { playerRig } from './rig.js'
 
 // Steady strides, clear of any bag. Sample both legs over several steps so
 // a single high knee or a lucky choice of support foot cannot decide the test.
-function steadyRun(speed, turn = 0) {
+function steadyRun(speed, turn, position) {
   const track = []
   for (let i = 0; i <= 400; i++) {
     const t = i / 100
@@ -19,13 +20,13 @@ function steadyRun(speed, turn = 0) {
     const y = turn ? speed * (1 - Math.cos(heading)) / turn : 0
     track.push([t, [x, 25 + y, 0], heading])
   }
-  const actor = { id: 2, fielding: false, track }
+  const actor = { id: position ?? 2, fielding: position != null, track }
   const play = { actors: [actor], duration: 4, ball: [0, 4].map(t => [t, [0, 0, 0], [0, 0, 0]]) }
   return { actor, poseAt: t => playerPose(play, actor, t, 0, [], 27.432) }
 }
 
-function strides(speed, turn = 0) {
-  const { actor, poseAt } = steadyRun(speed, turn)
+function strides(speed, turn, position) {
+  const { actor, poseAt } = steadyRun(speed, turn, position)
   const samples = []
   for (const [t, , heading] of actor.track) {
     if (t < 1 || t > 3) continue
@@ -54,66 +55,93 @@ function strides(speed, turn = 0) {
 
 const mean = values => values.reduce((sum, value) => sum + value, 0) / values.length
 
-test('a runner carries his hips forward over his feet and keeps the trot lower than a sprint', () => {
-  for (const speed of [4.8, 8]) {
-    const steps = strides(speed)
-    const ahead = mean(steps.map(s => s.ahead))
-    const drop = Math.min(...steps.map(s => s.drop))
-    assert.ok(ahead < -0.055, `feet only ${-ahead} m behind hips at ${speed} m/s`)
-    // A trot should leave more vertical room between the thigh and belt.
-    assert.ok(drop > (speed < 6 ? 0.24 : 0.16), `knee only ${drop} m below hip at ${speed} m/s`)
-  }
-})
+function checkRun(position) {
+  const stepsAt = (speed, turn = 0) => strides(speed, turn, position)
 
-test('the lower body leans forward through ground contact and flight on a steady trot', () => {
-  for (const speed of [4.5, 4.8, 5]) {
-    const steps = strides(speed)
-    const planted = steps.filter(s => s.planted)
-    assert.ok(planted.length > 0, `no contact at ${speed} m/s`)
-    const lead = -mean(planted.map(s => s.ahead))
-    assert.ok(lead > 0.18, `hips only ${lead} m ahead of the planted ankle at ${speed} m/s`)
-    for (const { lowerLean } of steps) {
-      assert.ok(lowerLean > 15 && lowerLean < 30, `lower body lean of ${lowerLean}° at ${speed} m/s`)
+  test('the hips stay ahead of the feet and the knees stay lower on a trot', () => {
+    for (const speed of [4.8, 8]) {
+      const steps = stepsAt(speed)
+      const ahead = mean(steps.map(s => s.ahead))
+      const drop = Math.min(...steps.map(s => s.drop))
+      assert.ok(ahead < -0.055, `feet only ${-ahead} m behind hips at ${speed} m/s`)
+      // A trot should leave more vertical room between the thigh and belt.
+      assert.ok(drop > (speed < 6 ? 0.24 : 0.16), `knee only ${drop} m below hip at ${speed} m/s`)
+    }
+  })
+
+  test('the lower body leans forward through ground contact and flight on a steady trot', () => {
+    for (const speed of [4.5, 4.8, 5]) {
+      const steps = stepsAt(speed)
+      const planted = steps.filter(s => s.planted)
+      assert.ok(planted.length > 0, `no contact at ${speed} m/s`)
+      const lead = -mean(planted.map(s => s.ahead))
+      assert.ok(lead > 0.18, `hips only ${lead} m ahead of the planted ankle at ${speed} m/s`)
+      for (const { lowerLean } of steps) {
+        assert.ok(lowerLean > 15 && lowerLean < 30, `lower body lean of ${lowerLean}° at ${speed} m/s`)
+      }
+    }
+  })
+
+  test('a steady trot keeps the chest closer to the hips than a sprint does', () => {
+    const trot = stepsAt(4.8).map(s => s.lean)
+    const sprint = stepsAt(8).map(s => s.lean)
+    assert.ok(trot.every(angle => angle > 12 && angle < 17), 'keep a slight lean without folding at the waist')
+    assert.ok(mean(sprint) > 18 && mean(sprint) < 23, 'keep the sprint distinct from a hard start')
+  })
+
+  test('the back of the belt rises with the pelvis and sits above the seat through both steps', async () => {
+    const { scene } = await new GLTFLoader().parseAsync(
+      Uint8Array.from(readFileSync('public/models/athlete.glb')).buffer, '',
+    )
+    const { actor, poseAt } = steadyRun(4.8, 0, position)
+    const world = new Group()
+    const move = playerRig(world, { scene, maps: {} }, actor, 1, poseAt(1).gloveArm)
+    const waist = world.getObjectByName('waist')
+    const hips = world.getObjectByName('pelvis')
+    for (let frame = 0; frame < 60; frame++) {
+      const t = 1 + frame / 60
+      const pose = poseAt(t)
+      move(pose, t)
+      world.updateMatrixWorld()
+      // Compare the front and back of the belt at its centre seam.
+      const front = new Vector3(-0.153, 0, 0.066).applyMatrix4(waist.matrixWorld)
+      const back = new Vector3(0.153, 0, 0.066).applyMatrix4(waist.matrixWorld)
+      assert.ok(back.z > pose.pelvis.z + 0.105 && front.z > pose.pelvis.z + 0.055, 'belt below the waist')
+      assert.ok(back.z - front.z > 0.03 && back.z - front.z < 0.06, 'belt pitch outside the running range')
+      const up = new Vector3(0, 1, 0).transformDirection(hips.matrixWorld)
+      assert.ok(up.dot(waist.getWorldDirection(new Vector3())) > 0.9999, 'waistband separated from pelvis')
+    }
+    move.dispose()
+  })
+
+  test('both legs bank with the runner on a bend in either direction', () => {
+    for (const turn of [-0.65, 0.65]) {
+      const steps = stepsAt(8, turn)
+      const inside = mean(steps.map(s => s.inside))
+      assert.ok(inside < -0.10, `feet only ${-inside} m outside hips on turn ${turn}`)
+    }
+  })
+}
+
+describe('baserunner', () => checkRun())
+describe('shortstop chasing the ball', () => checkRun(6))
+describe('center fielder chasing the ball', () => checkRun(8))
+
+test('a fielder settles out of the running pose to take the ball and throw', () => {
+  const { plays, park } = JSON.parse(readFileSync('public/replay.json'))
+  let chases = 0
+  for (const play of plays) {
+    const { timing, events } = review(play)
+    if (!timing) continue
+    for (const event of events) {
+      const pose = t => playerPose(play, event.actor, t, timing.contact, events, park.base)
+      const ran = event.actor.track.some(([t]) =>
+        t > timing.contact && t < event.at && pose(t).stride > 0.9,
+      )
+      if (ran) chases++
+      assert.equal(pose(event.at).stride, 0, 'still in a running pose at the catch')
+      if (event.throwAt != null) assert.equal(pose(event.throwAt).stride, 0, 'still running at release')
     }
   }
-})
-
-test('a steady trot keeps the chest closer to the hips than a sprint does', () => {
-  const trot = strides(4.8).map(s => s.lean)
-  const sprint = strides(8).map(s => s.lean)
-  assert.ok(trot.every(angle => angle > 12 && angle < 17), 'keep a slight lean without folding at the waist')
-  assert.ok(mean(sprint) > 18 && mean(sprint) < 23, 'keep the sprint distinct from a hard start')
-})
-
-test('the back of the belt rises with the pelvis and sits above the seat through both steps', async () => {
-  const { scene } = await new GLTFLoader().parseAsync(
-    Uint8Array.from(readFileSync('public/models/athlete.glb')).buffer, '',
-  )
-  const { actor, poseAt } = steadyRun(4.8)
-  const world = new Group()
-  const move = playerRig(world, { scene, maps: {} }, actor, 1)
-  const waist = world.getObjectByName('waist')
-  const hips = world.getObjectByName('pelvis')
-  for (let frame = 0; frame < 60; frame++) {
-    const t = 1 + frame / 60
-    const pose = poseAt(t)
-    move(pose, t)
-    world.updateMatrixWorld()
-    // Compare the front and back of the belt at its centre seam.
-    const front = new Vector3(-0.153, 0, 0.066).applyMatrix4(waist.matrixWorld)
-    const back = new Vector3(0.153, 0, 0.066).applyMatrix4(waist.matrixWorld)
-    assert.ok(back.z > pose.pelvis.z + 0.105 && front.z > pose.pelvis.z + 0.055, 'belt below the waist')
-    assert.ok(back.z - front.z > 0.03 && back.z - front.z < 0.06, 'belt pitch outside the running range')
-    const up = new Vector3(0, 1, 0).transformDirection(hips.matrixWorld)
-    assert.ok(up.dot(waist.getWorldDirection(new Vector3())) > 0.9999, 'waistband separated from pelvis')
-  }
-  move.dispose()
-})
-
-test('both legs bank with the runner on a bend in either direction', () => {
-  for (const turn of [-0.65, 0.65]) {
-    const steps = strides(8, turn)
-    const inside = mean(steps.map(s => s.inside))
-    assert.ok(inside < -0.10, `feet only ${-inside} m outside hips on turn ${turn}`)
-  }
+  assert.ok(chases > 0, 'no fielder ran to a catch')
 })

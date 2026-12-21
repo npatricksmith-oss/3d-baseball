@@ -165,6 +165,11 @@ The belt sits higher at the back, with the jersey hem and both trouser
 seams moving with it. The runner straightens as he brakes. A walk to
 first keeps its easy jog.
 
+Fielders use the same stride, arm swing and belt position while chasing
+the ball. As they turn to face the ball, they shorten the arm swing and
+settle the belt before the glove reaches across the knees. The pickup,
+catch and throw still use their own foot placements and timing.
+
 One thing in these clips the viewer cannot yet show. Hitters carry the
 bat in the bottom hand for a step or two and drop it behind them. The
 viewer's bat disappears when the recorded swing ends (see the bat-drop
