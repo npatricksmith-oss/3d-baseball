@@ -279,10 +279,12 @@ fn exposure(base: u8, lead: f64, velocity: f64, early: bool) -> f64 {
     lead + velocity.max(0.0) * 0.55 + if early { 1.4 } else { 0.0 } - alert
 }
 
-/// Holding the runner happens before the pitch. After commitment he
-/// releases to the existing batted-ball alignment.
+/// Holding the runner happens before the pitch. Place the first baseman on
+/// the infield/home-side corner of the bag so the runner's stance on first
+/// and lead lane toward second stay clear. After commitment he releases to
+/// the existing batted-ball alignment.
 pub fn hold_spot() -> Vec3 {
-    base_pos(1) + Vec3::new(-0.4, 0.0, 0.0)
+    base_pos(1) + Vec3::new(-0.55, -0.60, 0.0)
 }
 
 impl Game {
