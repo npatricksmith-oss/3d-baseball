@@ -65,7 +65,24 @@ pub fn describe_scored(call: Call, launch_deg: Option<f64>, events: &[Event], fa
         .to_string();
     };
     let line = match result {
-        PaResult::Strikeout => if call == Call::CalledStrike { "Strikeout looking" } else { "Strikeout swinging" }.to_string(),
+        PaResult::Strikeout => {
+            let base = if call == Call::CalledStrike {
+                "Strikeout looking"
+            } else {
+                "Strikeout swinging"
+            };
+            let reached = events.iter().any(|e| matches!(e, Event::RunnerAdvanced { runner, from: 0, to: 1, .. } if *runner == batter));
+            let thrown_out = outs
+                .iter()
+                .any(|(r, k, b)| *r == batter && *k == OutKind::Strikeout && *b == 1);
+            if reached {
+                format!("{base}, reaches on uncaught third strike")
+            } else if thrown_out {
+                format!("{base}, out at first")
+            } else {
+                base.to_string()
+            }
+        }
         PaResult::Walk => "Walk".to_string(),
         PaResult::HitByPitch => "Hit by pitch".to_string(),
         PaResult::HomeRun => "Home run".to_string(),
@@ -346,8 +363,75 @@ mod tests {
         // Landed fair, rolled foul before the bag: the rules' call, not the landing guess.
         let rolled_foul = [Event::FairFoulDecided { fair: false }, Event::PitchResult { call: bb_rules::PitchCall::Foul, balls: 0, strikes: 1 }];
         assert_eq!(describe(Call::InPlay, Some(-8.0), &rolled_foul, &[], None), "Foul");
-        assert_eq!(describe(Call::CalledStrike, None, &[out(B, OutKind::Strikeout), ended(PaResult::Strikeout)], &[], None), "Strikeout looking");
-        assert_eq!(describe(Call::SwingingStrike, None, &[out(B, OutKind::Strikeout), ended(PaResult::Strikeout)], &[], None), "Strikeout swinging");
+        assert_eq!(
+            describe(
+                Call::CalledStrike,
+                None,
+                &[
+                    Event::RunnerOut {
+                        runner: B,
+                        base: 0,
+                        kind: OutKind::Strikeout
+                    },
+                    ended(PaResult::Strikeout)
+                ],
+                &[],
+                None
+            ),
+            "Strikeout looking"
+        );
+        assert_eq!(
+            describe(
+                Call::SwingingStrike,
+                None,
+                &[
+                    Event::RunnerOut {
+                        runner: B,
+                        base: 0,
+                        kind: OutKind::Strikeout
+                    },
+                    ended(PaResult::Strikeout)
+                ],
+                &[],
+                None
+            ),
+            "Strikeout swinging"
+        );
+        assert_eq!(
+            describe(
+                Call::SwingingStrike,
+                None,
+                &[
+                    ended(PaResult::Strikeout),
+                    Event::RunnerAdvanced {
+                        runner: B,
+                        from: 0,
+                        to: 1,
+                        cause: bb_rules::AdvanceCause::OnPlay
+                    }
+                ],
+                &[],
+                None
+            ),
+            "Strikeout swinging, reaches on uncaught third strike"
+        );
+        assert_eq!(
+            describe(
+                Call::SwingingStrike,
+                None,
+                &[
+                    ended(PaResult::Strikeout),
+                    Event::RunnerOut {
+                        runner: B,
+                        base: 1,
+                        kind: OutKind::Strikeout
+                    }
+                ],
+                &[],
+                None
+            ),
+            "Strikeout swinging, out at first"
+        );
         assert_eq!(describe(Call::Ball, None, &[ended(PaResult::Walk)], &[], None), "Walk");
         assert_eq!(describe(Call::InPlay, Some(-5.0), &[out(B, OutKind::Force), ended(PaResult::BattedBall)], &[by(6)], None), "Ground out to short");
         assert_eq!(describe(Call::InPlay, Some(32.0), &[out(B, OutKind::FlyOut), ended(PaResult::BattedBall)], &[by(8)], None), "Fly out to center");

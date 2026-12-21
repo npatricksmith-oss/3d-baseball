@@ -201,3 +201,364 @@ fn hit_batter_stops_even_an_unforced_steal() {
     assert_eq!(st.play, PlayState::Dead);
     assert_eq!(st.bases[1], Some(r));
 }
+
+fn bounced_third_strike(st: &mut RulesState, left: Option<(AgentId, Base)>) -> Vec<Event> {
+    let mut ev = step(st, &Input::PitchDelivered { t: 0.0 });
+    if let Some((agent, base)) = left {
+        ev.extend(step(
+            st,
+            &Input::BaseLeft {
+                t: -1.1,
+                agent,
+                base,
+            },
+        ));
+    }
+    ev.extend(step(
+        st,
+        &Input::PitchCrossed {
+            t: 0.42,
+            in_zone: false,
+            bounced: true,
+        },
+    ));
+    ev.extend(step(
+        st,
+        &Input::SwingMeasured {
+            t: 0.45,
+            swung: true,
+        },
+    ));
+    ev
+}
+
+#[test]
+fn uncaught_third_strike_first_open_lets_batter_reach_safely() {
+    let mut st = RulesState::default_fixture();
+    step(&mut st, &Input::StartGame);
+    st.strikes = 2;
+    let batter = st.batter;
+    let ev = bounced_third_strike(&mut st, None);
+    assert!(ev.contains(&Event::PlateAppearanceEnded {
+        batter,
+        result: PaResult::Strikeout
+    }));
+    assert!(!ev.iter().any(|e| matches!(e, Event::RunnerOut { .. })));
+    assert!(matches!(st.play, PlayState::Steal(sp) if sp.batter_runner == Some(batter)));
+
+    let ev = step(
+        &mut st,
+        &Input::BaseTouched {
+            t: 4.5,
+            agent: batter,
+            base: 1,
+            holding_ball: false,
+        },
+    );
+    assert!(ev.contains(&Event::RunnerAdvanced {
+        runner: batter,
+        from: 0,
+        to: 1,
+        cause: AdvanceCause::OnPlay
+    }));
+    assert!(
+        ev.iter()
+            .any(|e| matches!(e, Event::PlateAppearanceStarted { .. }))
+    );
+    assert_eq!(
+        (st.outs, st.bases[0], st.play.clone()),
+        (0, Some(batter), PlayState::Dead)
+    );
+    assert_ne!(st.batter, batter);
+}
+
+#[test]
+fn uncaught_third_strike_force_and_tag_at_first_retire_the_batter() {
+    for by_tag in [false, true] {
+        let mut st = RulesState::default_fixture();
+        step(&mut st, &Input::StartGame);
+        st.strikes = 2;
+        let batter = st.batter;
+        bounced_third_strike(&mut st, None);
+        let ev = if by_tag {
+            step(
+                &mut st,
+                &Input::TagContact {
+                    t: 1.9,
+                    fielder: 0x0182,
+                    runner: batter,
+                    holding_ball: true,
+                },
+            )
+        } else {
+            step(
+                &mut st,
+                &Input::BaseTouched {
+                    t: 1.9,
+                    agent: 0x0183,
+                    base: 1,
+                    holding_ball: true,
+                },
+            )
+        };
+        assert_eq!(
+            ev[0],
+            Event::RunnerOut {
+                runner: batter,
+                base: 1,
+                kind: OutKind::Strikeout
+            }
+        );
+        assert_eq!(
+            (st.outs, st.bases[0], st.play.clone()),
+            (1, None, PlayState::Dead)
+        );
+        assert_ne!(st.batter, batter);
+    }
+}
+
+#[test]
+fn uncaught_third_strike_with_first_occupied_and_less_than_two_outs_is_out() {
+    let (mut st, runner) = runner_on_first_full_count(1);
+    let batter = st.batter;
+    let ev = bounced_third_strike(&mut st, None);
+    assert!(ev.contains(&Event::RunnerOut {
+        runner: batter,
+        base: 0,
+        kind: OutKind::Strikeout
+    }));
+    assert_eq!(st.outs, 2);
+    assert_eq!(st.bases[0], Some(runner));
+    assert_eq!(st.play, PlayState::Dead);
+}
+
+#[test]
+fn uncaught_third_strike_two_outs_bases_loaded_forces_run_only_if_safe() {
+    // Batter safe at first: forced runner on third scores.
+    let (mut st, r1) = runner_on_first_full_count(2);
+    st.bases[1] = Some(10);
+    st.bases[2] = Some(11);
+    let batter = st.batter;
+    bounced_third_strike(&mut st, None);
+    let ev = step(
+        &mut st,
+        &Input::BaseTouched {
+            t: 4.5,
+            agent: batter,
+            base: 1,
+            holding_ball: false,
+        },
+    );
+    assert!(ev.contains(&Event::RunnerAdvanced {
+        runner: 11,
+        from: 3,
+        to: 4,
+        cause: AdvanceCause::OnPlay
+    }));
+    assert!(ev.contains(&Event::RunScored { runner: 11 }));
+    assert_eq!(st.bases, [Some(batter), Some(r1), Some(10)]);
+    assert_eq!(st.score()[0], 1);
+
+    // Batter out at first: third out ends the half and no run scores.
+    let (mut st, _) = runner_on_first_full_count(2);
+    st.bases[1] = Some(10);
+    st.bases[2] = Some(11);
+    let batter = st.batter;
+    bounced_third_strike(&mut st, None);
+    let ev = step(
+        &mut st,
+        &Input::BaseTouched {
+            t: 1.9,
+            agent: 0x0183,
+            base: 1,
+            holding_ball: true,
+        },
+    );
+    assert_eq!(
+        ev[0],
+        Event::RunnerOut {
+            runner: batter,
+            base: 1,
+            kind: OutKind::Strikeout
+        }
+    );
+    assert!(matches!(
+        ev[1],
+        Event::HalfInningEnded {
+            runs: 0,
+            left_on_base: 3
+        }
+    ));
+    assert_eq!(st.score()[0], 0);
+}
+
+#[test]
+fn uncaught_third_strike_holds_stealing_home_run_until_batter_is_resolved() {
+    // Out at first wipes out the run even if the runner touched home first (OBR 5.08(a)).
+    let mut st = RulesState::default_fixture();
+    step(&mut st, &Input::StartGame);
+    st.outs = 2;
+    st.strikes = 2;
+    st.bases[2] = Some(12);
+    bounced_third_strike(&mut st, Some((12, 3)));
+    let ev = step(
+        &mut st,
+        &Input::BaseTouched {
+            t: 1.5,
+            agent: 12,
+            base: 4,
+            holding_ball: false,
+        },
+    );
+    assert!(
+        !ev.iter().any(|e| matches!(
+            e,
+            Event::RunScored { .. }
+                | Event::RunnerAdvanced {
+                    runner: 12,
+                    to: 4,
+                    ..
+                }
+        )),
+        "{ev:?}"
+    );
+    let ev = step(
+        &mut st,
+        &Input::BaseTouched {
+            t: 1.9,
+            agent: 0x0183,
+            base: 1,
+            holding_ball: true,
+        },
+    );
+    assert!(
+        matches!(
+            ev[1],
+            Event::HalfInningEnded {
+                runs: 0,
+                left_on_base: 1
+            }
+        ),
+        "{ev:?}"
+    );
+    assert_eq!(st.score()[0], 0);
+
+    // Safe at first releases the pending advance and run.
+    let mut st = RulesState::default_fixture();
+    step(&mut st, &Input::StartGame);
+    st.outs = 2;
+    st.strikes = 2;
+    st.bases[2] = Some(12);
+    let batter = st.batter;
+    bounced_third_strike(&mut st, Some((12, 3)));
+    let ev = step(
+        &mut st,
+        &Input::BaseTouched {
+            t: 1.5,
+            agent: 12,
+            base: 4,
+            holding_ball: false,
+        },
+    );
+    assert!(
+        !ev.iter().any(|e| matches!(
+            e,
+            Event::RunScored { .. }
+                | Event::RunnerAdvanced {
+                    runner: 12,
+                    to: 4,
+                    ..
+                }
+        )),
+        "{ev:?}"
+    );
+    let ev = step(
+        &mut st,
+        &Input::BaseTouched {
+            t: 4.5,
+            agent: batter,
+            base: 1,
+            holding_ball: false,
+        },
+    );
+    let adv_idx = ev.iter().position(|e| {
+        matches!(
+            e,
+            Event::RunnerAdvanced {
+                runner: 12,
+                from: 3,
+                to: 4,
+                cause: AdvanceCause::Steal
+            }
+        )
+    });
+    let run_idx = ev
+        .iter()
+        .position(|e| matches!(e, Event::RunScored { runner: 12 }));
+    assert!(
+        adv_idx.is_some() && run_idx.is_some() && adv_idx < run_idx,
+        "{ev:?}"
+    );
+    assert_eq!(st.score()[0], 1);
+}
+
+#[test]
+fn uncaught_third_strike_overthrow_and_hit_batter_follow_obr() {
+    // Wild throw out of play awards batter second base on an error.
+    let mut st = RulesState::default_fixture();
+    step(&mut st, &Input::StartGame);
+    st.strikes = 2;
+    let batter = st.batter;
+    bounced_third_strike(&mut st, None);
+    let ev = running_overthrow(&mut st);
+    assert!(ev.contains(&Event::RunnerAdvanced {
+        runner: batter,
+        from: 0,
+        to: 1,
+        cause: AdvanceCause::OnPlay
+    }));
+    assert!(ev.contains(&Event::RunnerAdvanced {
+        runner: batter,
+        from: 1,
+        to: 2,
+        cause: AdvanceCause::Error
+    }));
+    assert_eq!(st.bases, [None, Some(batter), None]);
+    assert_eq!(st.play, PlayState::Dead);
+
+    // Swinging strike three that hits the batter is dead immediately (no running to first).
+    let mut st = RulesState::default_fixture();
+    step(&mut st, &Input::StartGame);
+    st.strikes = 2;
+    let batter = st.batter;
+    step(&mut st, &Input::PitchDelivered { t: 0.0 });
+    step(
+        &mut st,
+        &Input::BallTouched {
+            t: 0.4,
+            what: Touch::Batter,
+        },
+    );
+    step(
+        &mut st,
+        &Input::PitchCrossed {
+            t: 0.42,
+            in_zone: false,
+            bounced: true,
+        },
+    );
+    let ev = step(
+        &mut st,
+        &Input::SwingMeasured {
+            t: 0.45,
+            swung: true,
+        },
+    );
+    assert!(ev.contains(&Event::RunnerOut {
+        runner: batter,
+        base: 0,
+        kind: OutKind::Strikeout
+    }));
+    assert_eq!(st.play, PlayState::Dead);
+    assert_eq!(st.outs, 1);
+}
