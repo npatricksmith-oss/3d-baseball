@@ -202,7 +202,7 @@ export function playerRig(world, athlete, actor, mirror, gloveArm, far = false, 
     const hipTilt = Math.atan2(belt.z, Math.hypot(belt.x, belt.y))
     // Carry some of the runner's forward lean through the pelvis. Both
     // levels of detail and the tucked uniform follow the same pitch.
-    const hipPitch = 0.15 * (p.stride ?? 0)
+    const hipPitch = p.hipPitch ?? 0.15 * (p.stride ?? 0)
     const wrists = applyPose(p, pivot, caps, cuffs, hipTilt, hipPitch)
     if (wear) {
       detail(t, pixelsPerMetre)
@@ -234,7 +234,7 @@ function equipment(rig, style, kit, actor, catcher, mirror) {
     // The belt sits above the hip joints. Let the rear rise with the
     // lower back so the jersey and both trouser panels stay together.
     waist.position.copy(p.pelvis)
-    waist.position.z += 0.035 * (p.stride ?? 0) * style.stature
+    waist.position.z += 0.035 * Math.min(1.4, hipPitch / 0.15) * style.stature
     waist.rotation.set(hipTilt, -hipPitch, -p.hips, 'ZYX')
     waist.scale.set(style.build, style.build * 0.96, 1)
     hem.position.copy(waist.position)

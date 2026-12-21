@@ -180,6 +180,7 @@ export function diveBack(pose, play, t, style) {
   pose.pelvis.lerp(pelvis, weight)
   pose.neck.copy(pose.pelvis).add(spine)
   for (const key of ['hips', 'chest', 'head']) pose[key] = turn(pose[key], heading, weight)
+  if (pose.hipPitch != null) pose.hipPitch *= 1 - weight
   pose.look = lerp(pose.look, -0.42, weight)
 
   for (const [i, side] of [-1, 1].entries()) {
@@ -255,6 +256,7 @@ export function feetFirst(pose, actor, slide, t, style) {
   pose.pelvis.lerp(seat, weight)
   pose.neck.copy(pose.pelvis).add(spine)
   for (const key of ['hips', 'chest', 'head']) pose[key] = turn(pose[key], heading, weight)
+  if (pose.hipPitch != null) pose.hipPitch *= 1 - weight
   pose.look = lerp(pose.look, 0.26 * (1 - gather), weight)
 
   for (const [i, side] of [-1, 1].entries()) {

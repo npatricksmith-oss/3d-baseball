@@ -491,7 +491,7 @@ pub(crate) fn uncaught_third_race(inp: &UncaughtStrikeInput<'_>) -> UncaughtStri
     let bag = base_pos(1);
     let t_go = inp.t_plate + UNCAUGHT_STRIKE_REACT_S;
     let d_run = m::hypot(bag.x - inp.batter_box.x, bag.y - inp.batter_box.y);
-    let t_touch = t_go + run_time(d_run, inp.v_max, inp.tau);
+    let t_touch = t_go + bb_agents::running::accel_time(d_run, 0.0, inp.v_max, inp.tau);
 
     let recovery = recovery_s(inp.pitch_at_plate, true);
     let mut r = KeyedRng::new(RngKey {
@@ -543,11 +543,12 @@ pub(crate) fn uncaught_third_race(inp: &UncaughtStrikeInput<'_>) -> UncaughtStri
     let mut batter_track = vec![(0.0, inp.batter_box), (t_go, inp.batter_box)];
     let mut t = t_go + 0.05;
     while t < end - 1e-9 && batter_track.len() < crate::live::MAX_TRACK_SAMPLES {
-        let dist = run_dist(t - t_go, inp.v_max, inp.tau).min(d_run);
+        let dist = bb_agents::running::accel_dist(t - t_go, 0.0, inp.v_max, inp.tau).min(d_run);
         batter_track.push((t, inp.batter_box + dir * dist));
         t += 0.05;
     }
-    let final_dist = run_dist((end - t_go).max(0.0), inp.v_max, inp.tau).min(d_run);
+    let final_dist =
+        bb_agents::running::accel_dist((end - t_go).max(0.0), 0.0, inp.v_max, inp.tau).min(d_run);
     batter_track.push((end, inp.batter_box + dir * final_dist));
     UncaughtStrikeRace {
         safe,
@@ -689,7 +690,7 @@ mod tests {
         let env = FlightEnv::default_env();
         for bats in [bb_observe::Hand::Right, bb_observe::Hand::Left] {
             let r = race(&input(&env, 7, 1, bats, 28.5 * 0.3048));
-            assert!((r.dist_at_catch_ft - 54.67).abs() < 1.5, "{:.1} ft at the catch", r.dist_at_catch_ft);
+            assert!((r.dist_at_catch_ft - 56.6).abs() < 1.5, "{:.1} ft at the catch", r.dist_at_catch_ft);
             assert!(r.t_cover_bag < r.t_receive + 1e-9 && r.t_cover_bag < r.t_release + 1.2, "cover at {:.2}, ball at {:.2}", r.t_cover_bag, r.t_receive);
             assert!(r.t_touch > r.t_release && r.t_touch < 0.43 + 2.5, "touch at {:.2}", r.t_touch);
         }

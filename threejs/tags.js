@@ -1,5 +1,5 @@
 import { shoulderCap, solveArm } from './arms.js'
-import { angle, ease, forward, joint, lerp, point, turn } from './motion.js'
+import { across, angle, ease, forward, joint, lerp, point, turn } from './motion.js'
 import { solveLeg } from './legs.js'
 import { profile } from './profiles.js'
 import { poseAt } from './tracks.js'
@@ -65,10 +65,14 @@ function sweep(play, event, t, pose, base) {
     if (diving) {
       const { target, heading } = diveTag(play, runner, tag.at, event, base)
       offset.copy(target).sub(plant).setZ(0)
-      // Approach from above and toward the bag to clear the moving sleeve.
-      // Cap the arc at 27 cm, finishing at 7 m/s down into the tag.
-      const lift = 0.27 * Math.tanh(7 * Math.max(0, tag.at - t) / 0.27)
-      point.add(offset).addScaledVector(forward(heading), 0.7 * lift).setZ(target.z + lift)
+      // Approach from above, outside the arm, and toward the bag to clear the moving sleeve.
+      // Cap the arc at 27 cm, finishing smoothly down into the tag.
+      const lift = 0.27 * Math.tanh(10 * Math.max(0, tag.at - t) / 0.27)
+      point
+        .add(offset)
+        .addScaledVector(forward(heading), 0.7 * lift)
+        .addScaledVector(across(heading), 0.9 * lift)
+        .setZ(target.z + lift)
       // Roll the closed web inward. A right-hand mitt needs more turn.
       pose.glove.roll = lerp(pose.glove.roll, pose.gloveArm ? 1.085 : 0.93, weight)
       pose.glove.hinge = lerp(pose.glove.hinge, 0.735, weight)
