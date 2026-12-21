@@ -1,11 +1,13 @@
 import { matching, reels, relays, scoringDoubles } from './movement-fixtures.js'
+import { wholeGame } from './replay-fixtures.js'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { Line3, Vector3 } from 'three'
+import { segmentDistance, shoulderCap, solveArm } from './arms.js'
 import { profile } from './profiles.js'
 import { cleatRise } from './cleat.js'
-import { bagOffset, fitToBase } from './motion.js'
+import { across, angle, bagOffset, fitToBase, turn } from './motion.js'
 import { fieldingWindow, playerPose } from './defense.js'
 import { swingTiming, swingPose } from './swing.js'
 import { review } from './review.js'
@@ -396,4 +398,145 @@ test('one cleat supports the pickup and flat soles hold through the turn', () =>
     }
     assert.deepEqual(pickup, pose(e.at))
   }
+})
+
+// A fielder taking a feed at a bag to throw on to another base should align
+// between the incoming throw and outgoing target instead of chasing the ball's
+// offset from the bag. Wide throwing-side feeds stay square so the glove arm
+// never cuts back across the chest.
+test('a double-play or relay catch at a bag aligns between the feed and the throw', () => {
+  const samplePlays = [
+    ...relays(),
+    ...[9, 11, 14, 27].flatMap((seed) => wholeGame(seed).plays),
+  ]
+  const deg = (r) => (r * 180) / Math.PI
+  const delta = (a, b) => turn(0, b - a, 1)
+  const cases = []
+  for (const play of samplePlays) {
+    const { timing, events } = review(play)
+    for (const e of events) {
+      if (
+        !e.bag ||
+        e.throwAt == null ||
+        !e.target?.lengthSq() ||
+        !e.incoming?.lengthSq() ||
+        e.diving ||
+        e.reachOnly ||
+        e.receive ||
+        e.touches?.length ||
+        e.stretchDistance > 1.1
+      )
+        continue
+      cases.push({ play, timing, events, e })
+    }
+  }
+  assert.ok(cases.length >= 6, `too few bag-catch throws found (${cases.length})`)
+  let opened = 0
+  let heldSquare = 0
+  for (const { play, timing, events, e } of cases) {
+    const { stature } = profile(e.actor)
+    const pose = (t) => playerPose(play, e.actor, t, timing.contact, events, park.base)
+    const feed = angle(e.incoming)
+    const aim = angle(e.target)
+    const gap = delta(feed, aim)
+    const side = e.throwingSide ?? e.actor.throwingSide ?? 1
+    const off = e.point.clone().sub(poseAt(e.actor.track, e.at).position).setZ(0)
+    const throwSide = off.dot(across(feed)) * side
+    const label = `play ${play.index} base ${e.base} role ${e.actor.id & 127}`
+
+    const c = pose(e.at)
+    const fromFeed = delta(feed, c.chest)
+    assert.ok(
+      Math.abs(deg(fromFeed)) <= 36,
+      `${label}: chest ${deg(fromFeed).toFixed(1)}° off incoming feed`,
+    )
+    if (Math.abs(deg(gap)) > 5) {
+      assert.ok(
+        fromFeed * Math.sign(gap) >= -delta(0, (2 * Math.PI) / 180),
+        `${label}: counter-rotated away from outgoing target (${deg(fromFeed).toFixed(1)}° vs gap ${deg(gap).toFixed(1)}°)`,
+      )
+      assert.ok(
+        Math.abs(fromFeed) <= Math.abs(gap) + (2 * Math.PI) / 180,
+        `${label}: overshot outgoing target (${deg(fromFeed).toFixed(1)}° vs gap ${deg(gap).toFixed(1)}°)`,
+      )
+    }
+    if (throwSide <= 0.25 && Math.abs(deg(gap)) > 10) {
+      opened++
+      assert.ok(
+        deg(fromFeed * Math.sign(gap)) >= Math.min(Math.abs(deg(gap)) * 0.4, 30) - 2,
+        `${label}: did not open toward target (${deg(fromFeed).toFixed(1)}° vs gap ${deg(gap).toFixed(1)}°)`,
+      )
+    } else if (throwSide >= 0.55) {
+      heldSquare++
+      assert.ok(
+        Math.abs(deg(fromFeed)) <= 2,
+        `${label}: wide throwing-side feed should stay square (${deg(fromFeed).toFixed(1)}°)`,
+      )
+    }
+    assert.ok(Math.abs(deg(delta(c.hips, c.chest))) <= 15, `${label}: twisted at catch`)
+    assert.ok(Math.abs(deg(delta(c.head, c.chest))) <= 15, `${label}: head misaligned at catch`)
+    for (const leg of c.legs) {
+      assert.ok(
+        Math.abs(deg(delta(c.chest, leg.toe))) <= 55,
+        `${label}: toe ${deg(delta(c.chest, leg.toe)).toFixed(1)}° off receiving chest`,
+      )
+    }
+    assert.ok(
+      c.arms[c.gloveArm].hand.distanceTo(e.point) < 0.05,
+      `${label}: glove missed catch point`,
+    )
+
+    const release = pose(e.throwAt)
+    assert.ok(
+      Math.abs(deg(delta(aim, release.head))) < 15,
+      `${label}: head off target at release`,
+    )
+
+    const start = Math.max(0, e.at - 0.1)
+    const end = Math.min(play.duration, e.throwAt + 0.25)
+    let prev = null
+    for (let t = start; t <= end; t += 1 / 60) {
+      const s = pose(t)
+      for (const leg of s.legs) fitToBase(leg, park.base)
+      const caps = s.arms.map((arm) => shoulderCap(s, arm))
+      s.arms.forEach((arm, i) =>
+        solveArm(arm, caps[i], i ? 1 : -1, stature, s.gloveArm === i ? s.glove : null),
+      )
+      assert.ok(
+        Math.abs(deg(delta(s.hips, s.chest))) <= 55,
+        `${label} t=${(t - e.at).toFixed(2)}: excessive hip-chest twist`,
+      )
+      assert.ok(
+        s.legs[0].ankle.distanceTo(s.legs[1].ankle) > 0.18,
+        `${label} t=${(t - e.at).toFixed(2)}: feet too close`,
+      )
+      const head = s.neck.clone().addScaledVector(s.neck.clone().sub(s.pelvis).normalize(), 0.106)
+      head.z += 0.094
+      for (const [ai, arm] of s.arms.entries()) {
+        const nearHead = new Line3(arm.elbow, arm.hand).closestPointToPoint(head, true, new Vector3())
+        assert.ok(nearHead.distanceTo(head) > 0.19, `${label} ai=${ai}: arm clips head`)
+        assert.ok(
+          segmentDistance(arm.elbow, arm.wrist, s.pelvis, s.neck) > 0.08,
+          `${label} ai=${ai} t=${(t - e.at).toFixed(2)}: forearm clips torso`,
+        )
+        for (const leg of s.legs) {
+          for (const [a, b] of [[caps[ai], arm.elbow], [arm.elbow, arm.wrist]]) {
+            for (const [la, lb] of [[leg.hip, leg.knee], [leg.knee, leg.ankle]]) {
+              assert.ok(segmentDistance(a, b, la, lb) >= 0.08, `${label} ai=${ai}: arm clips leg`)
+            }
+          }
+        }
+      }
+      if (prev && t >= e.at && t <= e.throwAt) {
+        assert.ok(
+          Math.abs(deg(delta(prev.chest, s.chest))) < 15,
+          `${label} t=${(t - e.at).toFixed(2)}: chest snapped during pivot`,
+        )
+      }
+      prev = s
+    }
+    assert.deepEqual(pose(e.at), c)
+  }
+  assert.ok(opened > 0, 'no centered/glove-side bag catches found to verify opening toward target')
+  assert.ok(heldSquare > 0, 'no wide throwing-side bag catches found to verify square guard')
 })
