@@ -7,7 +7,7 @@ import { dressAthlete } from './athlete.js'
 import { retarget } from './retarget.js'
 import { Group, Matrix4, Vector3 as V } from 'three'
 import { across, forward } from './motion.js'
-import { profile } from './profiles.js'
+import { physique, profile } from './profiles.js'
 import { cloth, kits, trousers, umpireKit, undershirtColor, uniform } from './uniform.js'
 import { part } from './shapes.js'
 import { headgear } from './head.js'
@@ -31,21 +31,30 @@ function legModel(rig, style, kit, side, catcher) {
   const [calf, bend, thigh, belt] = trousers(rig, style, kit, side)
   const shin = part(rig, ({ loft, oval }) => {
     const top = style.socks ? 0.306 : 0.115
-    const calf = style.socks ? 0.072 : 0.052
+    const calf = style.socks ? 0.069 * style.body.calf : 0.052
     loft(kit.dark, [
       [-0.035, 0.043, 0.043],
-      [0.061, 0.05, 0.046],
-      [style.socks ? 0.208 : 0.087, calf * 0.97, calf * 0.86, 0.006],
+      [0.048, 0.047, 0.041],
+      // The Achilles narrows above the shoe. The calf fills toward
+      // the back of the shin and tapers below the trouser cuff.
+      ...(style.socks ? [
+        [0.083, 0.045, 0.039, 0.002],
+        [0.121, 0.051, 0.044, 0.005],
+        [0.157, 0.84 * calf, 0.73 * calf, 0.009],
+        [0.199, 0.98 * calf, 0.86 * calf, 0.013],
+        [0.234, 1.04 * calf, 0.94 * calf, 0.012],
+        [0.272, 1.02 * calf, 0.95 * calf, 0.005],
+      ] : [[0.087, calf * 0.97, calf * 0.86, 0.006]]),
       [top - 0.008, calf, calf * 0.92],
     ])
     if (!kit.umpire) {
       loft(kit.primary, [
-        [top - 0.074, calf * 0.95, calf * 0.89],
-        [top - 0.032, calf + 0.002, calf * 0.96],
+        [top - 0.074, calf * 1.05, calf * 0.96, 0.012],
+        [top - 0.032, calf * 1.04, calf * 0.97, 0.005],
       ])
       loft(ivory, [
-        [top - 0.056, calf, calf * 0.936],
-        [top - 0.048, calf + 0.002, calf * 0.95],
+        [top - 0.056, calf * 1.06, calf * 0.98, 0.009],
+        [top - 0.048, calf * 1.06, calf * 0.98, 0.008],
       ])
     }
     if (catcher) {
@@ -73,7 +82,7 @@ function legModel(rig, style, kit, side, catcher) {
     bend.quaternion.copy(calf.quaternion).slerp(thigh.quaternion, 0.5)
     bend.scale.copy(calf.scale).lerp(thigh.scale, 0.5)
     // Bring the top of the seam around with the belt during a hip turn.
-    belt.position.set(0, side * 0.102 * style.build, -0.45)
+    belt.position.set(0, side * 0.102 * style.build * style.body.waist, -0.45)
     belt.position.applyQuaternion(waist.quaternion).add(waist.position)
     belt.quaternion.copy(waist.quaternion)
     belt.scale.copy(waist.scale)
@@ -170,13 +179,14 @@ function armModel(rig, style, kit, side, hitter) {
         })
       : null
   return (p, arm, cap, wrist) => {
-    align(upper, arm.elbow, cap, p.chest, 0.34, style.build * 0.92)
-    if (fore) align(fore, wrist, arm.elbow, p.chest, 0.31, style.build * 0.92)
+    align(upper, arm.elbow, cap, p.chest, 0.34, style.build * 0.92 * Math.sqrt(style.body.arm))
+    if (fore) align(fore, wrist, arm.elbow, p.chest, 0.31, style.build * 0.92 * Math.sqrt(style.body.arm))
   }
 }
 
 export function playerRig(world, athlete, actor, mirror, gloveArm, far = false, uniforms) {
   const style = profile(actor)
+  style.body = physique(actor)
   const kit = actor.umpire ? umpireKit : (uniforms ?? kits)[style.team]
   const catcher = actor.fielding && (actor.id & 127) === 2
   const hitter = !actor.fielding && !actor.umpire && !actor.bench && !actor.manager
@@ -262,7 +272,8 @@ function equipment(rig, style, kit, hitter, catcher, mirror) {
     waist.position.copy(p.pelvis)
     waist.position.z += 0.035 * Math.min(1.4, hipPitch / 0.15) * style.stature
     waist.rotation.set(hipTilt, -hipPitch, -p.hips, 'ZYX')
-    waist.scale.set(style.build, style.build * 0.96, 1)
+    const girth = style.build * style.body.waist
+    waist.scale.set(girth, girth * 0.96, 1)
     hem.position.copy(waist.position)
     hem.quaternion.copy(waist.quaternion)
     hem.scale.copy(waist.scale)

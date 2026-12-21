@@ -5,7 +5,7 @@ import { Color, Group, Matrix4, SRGBColorSpace, Vector3 } from 'three'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { dressAthlete } from './athlete.js'
 import { fieldKit } from './distance.js'
-import { profile } from './profiles.js'
+import { physique, profile } from './profiles.js'
 import { playerRig } from './rig.js'
 import { sideChangePose } from './side-change.js'
 import { kits, undershirtColor } from './uniform.js'
@@ -257,4 +257,48 @@ test('jersey folds follow the shoulders on reverse seeks without shifting the he
   assert.notDeepEqual(sample(4.3), stride)
   assert.deepEqual(sample(1), stride)
   move.dispose()
+})
+
+test('one player keeps his proportions across roles, independently of face selection', () => {
+  const builds = new Map()
+  for (let playerId = 0; playerId < 80; playerId++) {
+    const defender = { playerId, id: 5, fielding: true }
+    const body = physique(defender)
+    assert.deepEqual(physique({ playerId, id: 257, fielding: false }), body)
+    assert.ok(Object.values(body).every(x => x >= 0.88 && x <= 1.14))
+    const { face } = profile(defender)
+    if (!builds.has(face)) builds.set(face, new Set())
+    builds.get(face).add(body.chest / body.waist)
+  }
+  for (const tapers of builds.values()) assert.ok(tapers.size > 2)
+})
+
+test('changing muscle and waist size changes the silhouette without moving contact bones', () => {
+  const actor = { id: 5, fielding: true, playerId: 18 }
+  const mover = { actor, gloveArm: 0, from: new Vector3(), to: new Vector3(-14, 0, 0),
+    speed: 4.5, depart: 0, arrive: 4, finalFacing: 1.7 }
+  function measure(scale, far) {
+    const world = new Group()
+    const shape = Object.fromEntries(Object.keys(physique(actor)).map(key => [key, scale]))
+    const move = playerRig(world, source, { ...actor, physique: shape }, 1, 0, far)
+    const markers = []
+    const radii = []
+    for (const t of [1.2, 4.2, 1.2]) {
+      move(sideChangePose(mover, t), t)
+      world.updateMatrixWorld()
+      const bone = name => world.getObjectByName(name)
+      for (const name of ['hand_l', 'hand_r', 'foot_l', 'foot_r', 'head', 'mitt'])
+        markers.push(bone(name).getWorldPosition(new Vector3()))
+      for (const name of ['spine_03', 'upperarm_l', 'thigh_l'])
+        radii.push(Math.abs(bone(name).matrixWorld.determinant()))
+      if (!far) radii.push(bone('waist').scale.x)
+    }
+    move.dispose()
+    return { markers, radii }
+  }
+  for (const far of [false, true]) {
+    const lean = measure(0.92, far), strong = measure(1.1, far)
+    lean.markers.forEach((p, i) => assert.ok(p.distanceTo(strong.markers[i]) < 1e-6))
+    lean.radii.forEach((r, i) => assert.ok(r > 0 && strong.radii[i] > r))
+  }
 })

@@ -431,8 +431,13 @@ size, so pausing alone no longer changes them. The detailed rig shows eyes
 and brows at 128 pixels per metre and individual fingers at 190. Wide views
 keep the simpler field mesh.
 
-The same 53-joint player model, eight skin maps and facial controls preserve
-the roster's different builds, faces and hair. The jersey and trousers share
+The 53-joint model keeps eight base looks. Two players with the same
+face and height can have different chest depth, waist, hips and limb
+sizes. A league player keeps these proportions by player ID across roles.
+Without an ID, the viewer uses the team, role and roster slot. See the
+[player study](./PLAYER-STUDY.md#player-builds) for individual overrides.
+
+The jersey and trousers share
 a tiled knit with colour, normal, roughness and occlusion maps. The knit
 follows the cloth as it bends around the shoulders and belt. Equipment has
 its own finish, with softer highlights on leather than on the helmet.
@@ -445,8 +450,9 @@ replay clock. The original recorded path and event times still determine
 where the player goes and when the bat, ball and glove meet.
 
 On a fly ball, look for the glove rising before the ball arrives. Watch
-the lead arm tuck in during an overhand throw, then fall as the back foot
-comes through. Compare a jog on ball four with the longer arm drive on
+an outfielder set his feet to throw. His rear heel rises as the lead leg
+braces. The belt turns first, the chest follows and the hand comes through
+last. The glove arm draws in and drops as the back foot comes through. Compare a jog on ball four with the longer arm drive on
 a hit and the heel-to-toe walk back after running through first.
 
 Between innings, watch the glove travel in a shorter arc than the bare

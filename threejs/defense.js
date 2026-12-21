@@ -165,7 +165,12 @@ function phases(event, t) {
 
 // Low feeds turn the palm up for a short toss. Higher throws lead with
 // the elbow, then snap forward. Both arcs go through the recorded knot.
-function throwPath(release, releasePoint, aim, coil, flip, outfield, stature) {
+function throwPath(release, releasePoint, aim, coil, flip, outfield, stature, drive) {
+  // The hand trails the turning chest before whipping through release.
+  // Retime the final arc with a continuous slope either side of zero.
+  // Both the release knot and the outer keys stay exactly where they were.
+  const lag = 1 - ease(Math.abs(release), 0, release < 0 ? 0.099 : 0.063)
+  const sweep = release + 1.12 * drive * release * lag ** 2
   const slot = releasePoint.z - (1.435 * stature - 0.024)
   const reachScale = 0.2 + 0.8 * stature
   // A shorter fielder's shoulders can dip through the toss. Keep the
@@ -185,7 +190,7 @@ function throwPath(release, releasePoint, aim, coil, flip, outfield, stature) {
         [0.215, follow(0.142, 0.434, -0.036, 0.25)],
         [0.51, aim(0.19, 0.08, -0.52)],
       ])
-    : path(release, [
+    : path(sweep, [
         [outfield ? -0.487 : -0.38, coil(0.081, 0.378, -0.19)],
         [outfield ? -0.339 : -0.287, coil(0.174, 0.342, -0.316)],
         [-0.2, coil(0.477, 0.308, 0.044)],
@@ -1107,13 +1112,16 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
       const anchor = flip
         ? releasePoint.clone().add(root).sub(poseAt(actor.track, event.throwAt).position)
         : releasePoint
+      const driveThrough = !flip && role > 2 && !event.bag && !event.touches?.length &&
+        !event.tags?.length && !event.diving && !event.riseAt
+        ? ease(event.throwAt - event.at, 0.42, 0.62) * (1 - ease(speed, 0.75, 3.92)) : 0
       const target = glove
         ? aim(
             -0.08 + 0.366 * tuck,
             0.58 + 0.084 * lead - 0.444 * tuck,
             -0.08 + 0.099 * lead - 0.201 * tuck,
           )
-        : throwPath(release, anchor, aim, coil, flip, outfield, style.stature)
+        : throwPath(release, anchor, aim, coil, flip, outfield, style.stature, driveThrough)
       // Fold the lead elbow into the ribs as the throwing elbow
       // comes through. Then let the glove drop past the belt as the
       // back foot steps through. The throwing hand owns release.

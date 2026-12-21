@@ -103,7 +103,8 @@ function fingers(bones, rest, side, suffix) {
   }
 }
 
-function makeSide(bones, rest, pose, bodyWidth, side, far) {
+function makeSide(bones, rest, pose, style, side, far) {
+  const { build: bodyWidth, body } = style
   const s = side === -1 ? '_l' : '_r'
   const j = (name) => rest[name + s]
   const joint = (name, matrix) => (pose[name + s] = matrix)
@@ -119,8 +120,8 @@ function makeSide(bones, rest, pose, bodyWidth, side, far) {
   return (leg, arm, torso, cap, cuff) => {
     const { hip, knee, ankle, toe, heel, bank } = leg
     const out = across(toe).negate()
-    joint('thigh', thigh(hip, knee, out, bodyWidth * 0.86))
-    joint('calf', calf(knee, ankle, out, bodyWidth * (far ? 0.98 : 0.54)))
+    joint('thigh', thigh(hip, knee, out, bodyWidth * (far ? 0.86 : 0.68) * body.thigh))
+    joint('calf', calf(knee, ankle, out, bodyWidth * (far ? 0.98 * body.calf : 0.54)))
     const shoe = new M().makeRotationFromEuler(new Euler(bank, -heel, -toe, 'ZYX'))
     joint('foot', shoe.multiply(facing(0)).setPosition(ankle))
 
@@ -130,8 +131,8 @@ function makeSide(bones, rest, pose, bodyWidth, side, far) {
     // Bind the elbow to the bend plane. Rolling the whole forearm with
     // the handle would twist the shared elbow vertices inside out.
     const pole = delta(cap, arm.elbow).cross(delta(arm.elbow, cuff)).normalize()
-    joint('upperarm', upper(cap, arm.elbow, pole, bodyWidth))
-    joint('lowerarm', lower(arm.elbow, cuff, pole, bodyWidth * 1.08))
+    joint('upperarm', upper(cap, arm.elbow, pole, bodyWidth * body.arm))
+    joint('lowerarm', lower(arm.elbow, cuff, pole, bodyWidth * 1.08 * Math.sqrt(body.arm)))
     joint('hand', matrix)
     return cuff
   }
@@ -147,7 +148,18 @@ export function retarget(skeleton, style, far) {
     // contain translation only. Capture them before the first seek.
     rest[bone.name] = new V().setFromMatrixPosition(skeleton.boneInverses[i]).negate()
   })
-  const sides = [-1, 1].map((side) => makeSide(bones, rest, pose, style.build, side, far))
+  const sides = [-1, 1].map((side) => makeSide(bones, rest, pose, style, side, far))
+  const { hips, waist, chest, depth } = style.body
+  // In close views the fitted trousers cover the base mesh. Keep its
+  // lining inside the fabric even at the front of a bent hip.
+  // Halving is exact in binary. Inverting this parent frame must
+  // give identical child joint positions at both camera distances.
+  const seat = style.build * hips * (far ? 1 : 0.5)
+  const spine = [
+    ['spine_01', 0.72, new V(waist, 1, waist)],
+    ['spine_02', 0.34, new V((waist + chest) / 2, 1, (waist + depth) / 2)],
+    ['spine_03', 0, new V(chest, 1, depth)],
+  ]
   const trunk = limb(rest, 'pelvis', 'neck_01', new V(1, 0, 0))
   const neck = limb(rest, 'neck_01', 'head', new V(1, 0, 0))
   return (p, pivot, caps, cuffs, hipTilt, hipPitch) => {
@@ -157,20 +169,23 @@ export function retarget(skeleton, style, far) {
     pose.pelvis = facing(p.hips)
       .multiply(new M().makeRotationX(hipPitch))
       .multiply(new M().makeRotationZ(-hipTilt))
-      .scale(new V(style.build, 1, style.build))
+      .scale(new V(seat, 1, seat))
       .setPosition(p.pelvis)
     const torso = trunk(p.pelvis, p.neck, across(p.chest).negate(), style.build * 0.91)
     // Spread the twist along the lumbar and thoracic spine. Rotate
     // around the actual spine axis so bends retain the solved length.
     const axis = delta(p.pelvis, p.neck).normalize()
     const twist = new Quaternion().setFromAxisAngle(axis, p.chest - p.hips)
-    for (const [key, weight] of [['spine_01', 0.72], ['spine_02', 0.34], ['spine_03', 0]]) {
+    for (const [key, weight, shape] of spine) {
       const center = delta(rest.pelvis, rest[key]).applyMatrix4(torso)
       const offset = new Quaternion().slerp(twist, weight)
-      pose[key] = new M().makeRotationFromQuaternion(offset).multiply(torso).setPosition(center)
+      const frame = new M().makeRotationFromQuaternion(offset).multiply(torso).setPosition(center)
+      // Scale the silhouette at each spine joint without translating
+      // the joint itself or carrying its scale on to the next joint.
+      pose[key] = frame.scale(shape)
     }
     torso.setPosition(p.neck)
-    pose.neck_01 = neck(p.neck, pivot, across(p.head).negate(), Math.sqrt(style.build))
+    pose.neck_01 = neck(p.neck, pivot, across(p.head).negate(), Math.sqrt(style.build) * style.body.neck)
     pose.head = new M()
       .makeRotationFromEuler(new Euler(0, p.look, -p.head, 'ZYX'))
       .multiply(facing(0))

@@ -1,4 +1,4 @@
-# How a fielder carries a glove
+# How players run, catch and throw
 
 This pass started with a problem visible from the stands. Even at a jog,
 both arms swung like empty hands. Up close, the glove had a round back,
@@ -40,6 +40,46 @@ turn and walk back. Even a brisk return needs a rolling heel and time to
 rise over the supporting foot. The walk uses the direction back down the
 line as well as speed to keep this step distinct from a jog.
 
+## Following a throw from the feet
+
+The [long-toss review](https://pmc.ncbi.nlm.nih.gov/articles/PMC8137765/)
+describes how the legs, trunk and throwing arm work together. Watch a
+fielder who has time to set his feet. Before this change the back cleat
+usually lifted flat and the hand could reach its fastest speed well
+before release.
+
+The rear ankle now pivots about the front studs during the push.
+The heel angle carries into the next step, while the lead foot braces.
+The push shortens when the player has less time or space. The throwing
+hand trails the chest until the last part of its arc. At the recorded
+release the ball still leaves the same hand at the same spot. Quick
+feeds, dives and plays on the bag keep their own timing.
+
+This is skeletal animation fitted to a recorded play. It models the visible
+sequence of a throw without calculating muscle forces. To check the timing,
+sample the last 140 ms of each set throw in 5 ms steps. Compare when the
+belt and chest turn fastest and when the hand moves fastest.
+
+## Player builds
+
+The eight base looks still set height and the joint frame. Previously one
+width controlled most of the silhouette. Now `physique(actor)` in
+`profiles.js` blends two of five sets of proportions using the player ID.
+With no ID it falls back to the same team, role and slot used for the look.
+The viewer picks the proportions once when it creates the rig.
+
+An actor can supply any subset of `physique` fields. Each scales one
+dimension of the base frame, limited to 0.88 through 1.14. For example,
+`physique: { chest: 1.07, depth: 1.05, waist: 0.94 }` widens the chest,
+adds depth and narrows the waist. The other fields are `neck`, `hips`,
+`arm`, `thigh` and `calf`. Unspecified dimensions keep their generated
+values. This is a viewer option. It adds no roster editor or save fields.
+
+The close uniform follows the chest, seat, thighs, knees and calves.
+The simpler distant mesh shares the same proportions. Compare players
+with the same face in front and side views. The differences should
+remain visible through a jog without changing hand or cleat targets.
+
 ## Other movement references
 
 | Recording | Observation and application |
@@ -63,7 +103,7 @@ keep the lighter field mesh. The folds are a small set of shapes, so the
 cloth cannot bunch freely at the elbow or react to contact with a glove.
 The face still uses the existing expressions and skin maps.
 
-After exporting a replay, run `node --test athlete.test.js locomotion.test.js field-carry.test.js gait.test.js`
+After exporting a replay, run `node --test athlete.test.js locomotion.test.js field-carry.test.js gait.test.js ground-motion.test.js rig.test.js`
 from this directory. The checks cover both glove hands, catches, throws, the walk back, reverse
 seeks, shoe placement on steps, and pose agreement at 30, 60 and 120 Hz.
 These rates sample the same movement and do not measure GPU throughput.

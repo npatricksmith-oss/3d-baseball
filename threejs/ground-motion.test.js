@@ -180,3 +180,24 @@ test('sampling a run without the plant foot cannot change the crossover landing'
   assert.deepEqual(landing(actor, plant), expected)
   assert.deepEqual(landing(actor), preview)
 })
+
+test('the rear heel rises over fixed front studs before either throwing hand releases', () => {
+  for (const side of [-1, 1]) {
+    const actor = { track: [[0, [0, 0, 0]], [3, [0, 0, 0]]] }
+    const event = { actor, at: 1, throwAt: 1.75, target: forward(0), height: 1 }
+    const sample = () => ({
+      throwingSide: side, speed: 0, low: 0, heading: 0, hips: 0, pelvis: new V(0, 0, 0.9),
+    })
+    const shoe = dt => pickupSteps(event, event.throwAt + dt, sample).foot(side, sample().pelvis, 0)
+    const stud = foot => foot.ankle.clone().addScaledVector(forward(foot.toe), -studShift(foot.heel)).setZ(0)
+    const flat = shoe(-0.17)
+    assert.equal(flat.heel, 0)
+    for (let ms = -160; ms <= -30; ms += 5) {
+      const rear = shoe(ms / 1000)
+      assert.ok(stud(flat).distanceTo(stud(rear)) < 1e-7)
+      assert.ok(Math.abs(rear.ankle.z - soleHeight(rear.heel)) < 1e-7)
+    }
+    assert.ok(shoe(-0.03).heel > 0.25)
+    assert.ok(shoe(0).ankle.z > shoe(-0.03).ankle.z)
+  }
+})

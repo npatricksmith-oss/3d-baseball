@@ -103,6 +103,20 @@ export function trousers(parent, style, kit, side) {
       [0.49, 0.091, 0.086, 0.003],
       [0.513, 0.084, 0.079],
     ]
+    // The knee is narrower than the quadriceps. Let the volume
+    // build high on the outer thigh and taper back into the seat.
+    // Fit the stripe and cloth to the same outline.
+    const { thigh, calf, hips, waist } = style.body
+    if (!kit.umpire) for (const row of rows) {
+      const z = row[0]
+      const quad = ease(z, 0.025, 0.21) * (1 - ease(z, 0.285, 0.43))
+      const knee = 1 - ease(Math.abs(z), 0.02, 0.114)
+      const shin = ease(-z, 0.062, 0.18) * (1 - ease(-z, 0.22, 0.34))
+      const ankle = ease(-z, 0.20, 0.34)
+      row[1] *= 1 + (thigh - 0.94) * quad + (calf - 0.99) * shin - 0.072 * knee - 0.14 * ankle
+      row[2] *= 1 + (thigh - 0.96) * quad + (calf - 1.01) * shin - 0.11 * knee - 0.15 * ankle
+      row[3] = (row[3] ?? 0) - 0.006 * quad + 0.008 * shin
+    }
     // Each circular leg opens into half of a common waist ellipse.
     // The two inner edges share the same belt frame above the crotch.
     function seat(v, theta) {
@@ -111,8 +125,13 @@ export function trousers(parent, style, kit, side) {
       const a = (side * theta / (2 * Math.PI) + 1.125) % 1
       const outer = a < 0.75
       const arc = outer ? a * Math.PI / 0.75 : (1 - a) * 4 * Math.PI
-      const width = 0.196 - 0.017 * ease(v.z, 0.428, 0.499)
-      const x = (0.154 - 0.012 * ease(v.z, 0.472, 0.499)) * Math.cos(arc)
+      // The belt bone already carries waist scale. Widen at the hip
+      // and round the back, tapering to the exact belt radius on top.
+      const seat = (1 - ease(v.z, 0.412, 0.492)) * (hips / waist - 1)
+      const width = (0.196 - 0.017 * ease(v.z, 0.428, 0.499)) * (1 + seat)
+      const glute = kit.umpire ? 0 : Math.exp(-(((v.z - 0.382) / 0.066) ** 2))
+      const x = (0.154 - 0.012 * ease(v.z, 0.472, 0.499)) * Math.cos(arc) * (1 + seat) +
+        glute * (0.009 + 0.008 * Math.sin(arc) ** 2)
       const y = outer ? width * Math.sin(arc) : 0
       v.x += (x - v.x) * blend
       v.y += (side * (y - 0.102 / 0.96) - v.y) * blend
@@ -440,8 +459,35 @@ export function uniform(parent, style, kit, catcher, mirror) {
     const lift = ease(z, 0.29, 0.487) * ease(Math.abs(y), 0.058, 0.196)
     return [tuck, 1 - tuck - lift, y < 0 ? lift : 0, y > 0 ? lift : 0]
   })
+  if (!kit.umpire) shapeJersey(body.parent.geometry, style.body)
   const folds = !kit.umpire && !catcher ? jerseyFolds(body.parent) : null
   return { hem, body, shoulders: [left, right], waist, folds }
+}
+
+// Sculpt the complete garment once in its bind pose so the buttons,
+// crest, piping and number follow the same chest and waist as the cloth.
+// Negative X is the front. Leave the shoulder joint and opening free.
+function shapeJersey(geometry, body) {
+  const p = geometry.attributes.position
+  for (let i = 0; i < p.count; i++) {
+    const x = p.getX(i), y = p.getY(i), z = p.getZ(i)
+    const side = Math.abs(y)
+    const rib = ease(z, 0.184, 0.391)
+    const collar = ease(z, 0.462, 0.554)
+    const taper = (1 - rib) * ease(z, 0.088, 0.27)
+    const upper = rib * (1 - collar)
+    const width = 1 + (body.waist - 1) * taper + (body.chest - 1) * upper
+    const depth = 1 + (body.waist - 1) * taper + (body.depth - 1) * upper
+    // Subtle paired pectoral and shoulder blade contours under the kit.
+    const contour = Math.exp(-(((side - 0.098) / 0.075) ** 2 + ((z - 0.394) / 0.071) ** 2))
+    const sternum = 1 - ease(side, 0.005, 0.057)
+    const front = ease(-x, 0.04, 0.123)
+    const back = ease(x, 0.053, 0.121)
+    const shape = (0.012 * back - 0.015 * front) * contour + 0.004 * front * sternum * upper
+    const flank = 1 - 0.047 * Math.exp(-(((z - 0.236) / 0.097) ** 2))
+    p.setXYZ(i, x * depth + shape, y * width * flank, z)
+  }
+  geometry.computeVertexNormals()
 }
 
 // Two compression shapes in the jersey's rest coordinates. The side
