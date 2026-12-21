@@ -1,6 +1,6 @@
 # TASKS.md history to 2026-11-17
 
-**This is an archive, not a to-do list.** It is TASKS.md exactly as it stood at commit `74957d2` (2026-11-17), kept so that no handoff or note is lost. Every open box and every "next" in it is superseded by the current [TASKS.md](TASKS-final-2026-12-21.md) and [observations.md](../../observations.md). Do not act on anything here without checking it there first.
+**This is an archive, not a to-do list.** It is TASKS.md exactly as it stood at commit `74957d2` (2026-11-17), kept so that no handoff or note is lost. Every open box and every "next" in it is superseded by [GitHub Issues](https://github.com/npatricksmith-oss/3d-baseball/issues) and [observations.md](../../observations.md). Do not act on anything here without checking it there first.
 
 ---
 
