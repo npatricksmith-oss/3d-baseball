@@ -76,6 +76,15 @@ header {
 #view {
   min-width: 192px;
 }
+#zone-toggle {
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+#zone-toggle[aria-pressed='true'] {
+  border-color: #ffffff80;
+  background: #364c62;
+  color: #fff;
+}
 main {
   flex-direction: column;
   gap: 8px;
