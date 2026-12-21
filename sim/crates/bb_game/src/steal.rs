@@ -33,6 +33,10 @@ pub const CATCHER_EXCHANGE_SIGMA_S: f64 = 0.05;
 /// Height at the bag the catcher aims his throw, m [E]: knee-high on the bag, where the tag
 /// goes down on a sliding runner.
 pub const STEAL_THROW_Z: f64 = 0.5;
+/// Height at first base the catcher aims on an uncaught third strike force play, m [E].
+pub const FIRST_BASE_THROW_Z: f64 = 1.1;
+/// Batter reaction delay after swinging over a bounced third strike before breaking for first, s [E].
+pub const UNCAUGHT_STRIKE_REACT_S: f64 = 0.28;
 /// A throw arriving farther than this from the bag gets past the cover man, m [E]: his
 /// receiving reach (`live::RECEIVE_REACH`, 1.5 m) plus about a step and a half he has time
 /// for while the ball is in the air. The runner is then safe (taking another base on the
@@ -276,13 +280,57 @@ fn cover_motion(spot: Vec3, bag: Vec3, a: FielderAttrs, go: f64, end: f64) -> (V
 }
 
 #[allow(clippy::too_many_arguments)]
-pub(crate) fn tag_throw(env: &FlightEnv, field: &bb_physics::ground::Field, origin: Vec3, thrower: FielderAttrs, bag: Vec3, approach: Vec3,
-    spot: Vec3, cover: FielderAttrs, go: f64, t_release: f64, r: &mut KeyedRng) -> TagThrow {
-    let tgt = Vec3::new(bag.x, bag.y, STEAL_THROW_Z);
+pub(crate) fn tag_throw(
+    env: &FlightEnv,
+    field: &bb_physics::ground::Field,
+    origin: Vec3,
+    thrower: FielderAttrs,
+    bag: Vec3,
+    approach: Vec3,
+    spot: Vec3,
+    cover: FielderAttrs,
+    go: f64,
+    t_release: f64,
+    r: &mut KeyedRng,
+) -> TagThrow {
+    base_throw(
+        env,
+        field,
+        origin,
+        thrower,
+        bag,
+        approach,
+        spot,
+        cover,
+        go,
+        t_release,
+        STEAL_THROW_Z,
+        true,
+        r,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn base_throw(
+    env: &FlightEnv,
+    field: &bb_physics::ground::Field,
+    origin: Vec3,
+    thrower: FielderAttrs,
+    bag: Vec3,
+    approach: Vec3,
+    spot: Vec3,
+    cover: FielderAttrs,
+    go: f64,
+    t_release: f64,
+    aim_z: f64,
+    needs_tag: bool,
+    r: &mut KeyedRng,
+) -> TagThrow {
+    let tgt = Vec3::new(bag.x, bag.y, aim_z);
     let r0 = crate::live::throw_release_point(origin, tgt, thrower.throws);
     let d = m::hypot(tgt.x - r0.x, tgt.y - r0.y);
     let v_aim = thrower.arm;
-    let elev = solve_throw(&throw_frame(env, tgt - r0), r0.z, STEAL_THROW_Z, d, v_aim).map(|s| s.elev).unwrap_or(THROW_MAX_ELEV);
+    let elev = solve_throw(&throw_frame(env, tgt - r0), r0.z, aim_z, d, v_aim).map(|s| s.elev).unwrap_or(THROW_MAX_ELEV);
     let ex = bb_agents::motor::execute_throw(v_aim, &bb_agents::motor::ThrowNoise::new(thrower.arm_sigma), r);
     let h = Vec3::new(tgt.x - r0.x, tgt.y - r0.y, 0.0).normalized().rotate(Vec3::Z, ex.yaw_err);
     let launch = throw_state(r0, h, ex.speed, elev);
@@ -369,14 +417,151 @@ pub(crate) fn tag_throw(env: &FlightEnv, field: &bb_physics::ground::Field, orig
     // The glove's sweep from the catch to the tag point (within his reach), a pick of a
     // throw that hit the ground short of the bag, and a step for a ball beyond his reach.
     let short = at_bag.z < 0.05 && off_m > 0.0;
-    let tag_s = TAG_FLOOR_S * ca.tag_apply_s / TYPICAL_TAG_APPLY_S
-        + TAG_SWEEP_S_PER_M * glove.min(reach)
-        + if short { TAG_DIRT_EXTRA_S } else { 0.0 }
-        + if step > 0.0 { run_time(step, ca.speed, ca.tau_a) } else { 0.0 };
-    let t_tag = if wild { f64::INFINITY } else { t_receive.max(t_cover_bag) + tag_s };
-    let clean_tag = t_receive.max(t_cover_bag) + TAG_FLOOR_S * ca.tag_apply_s / TYPICAL_TAG_APPLY_S
-        + TAG_SWEEP_S_PER_M * (tgt - tag_pt).norm();
-    TagThrow { t_receive, t_tag, at_bag, off_m, t_cover_bag, ball, cover_track, speed: ex.speed, clean_tag, out_of_play }
+    let tag_s = if needs_tag {
+        TAG_FLOOR_S * ca.tag_apply_s / TYPICAL_TAG_APPLY_S
+            + TAG_SWEEP_S_PER_M * glove.min(reach)
+            + if short { TAG_DIRT_EXTRA_S } else { 0.0 }
+            + if step > 0.0 {
+                run_time(step, ca.speed, ca.tau_a)
+            } else {
+                0.0
+            }
+    } else {
+        0.0
+    };
+    let t_tag = if wild {
+        f64::INFINITY
+    } else {
+        t_receive.max(t_cover_bag) + tag_s
+    };
+    let clean_tag = t_receive.max(t_cover_bag)
+        + if needs_tag {
+            TAG_FLOOR_S * ca.tag_apply_s / TYPICAL_TAG_APPLY_S
+                + TAG_SWEEP_S_PER_M * (tgt - tag_pt).norm()
+        } else {
+            0.0
+        };
+    TagThrow {
+        t_receive,
+        t_tag,
+        at_bag,
+        off_m,
+        t_cover_bag,
+        ball,
+        cover_track,
+        speed: ex.speed,
+        clean_tag,
+        out_of_play,
+    }
+}
+
+/// Race between the batter running to first and the catcher throwing after a bounced third strike.
+pub(crate) struct UncaughtStrikeInput<'a> {
+    pub env: &'a FlightEnv,
+    pub field: &'a bb_physics::ground::Field,
+    pub seed: u64,
+    pub play: u32,
+    pub catcher: AgentId,
+    pub catcher_attrs: FielderAttrs,
+    pub catcher_pos: Vec3,
+    pub first_attrs: FielderAttrs,
+    pub first_pos: Vec3,
+    pub batter_box: Vec3,
+    pub v_max: f64,
+    pub tau: f64,
+    pub pitch_at_plate: Vec3,
+    pub t_plate: f64,
+}
+
+pub(crate) struct UncaughtStrikeRace {
+    pub safe: bool,
+    pub t_touch: f64,
+    pub t_go: f64,
+    pub t_out: f64,
+    pub exchange_s: f64,
+    pub t_release: f64,
+    pub t_receive: f64,
+    pub out_of_play: bool,
+    pub ball: Vec<(f64, Vec3)>,
+    pub cover_track: Vec<(f64, Vec3)>,
+    pub batter_track: Vec<(f64, Vec3)>,
+}
+
+pub(crate) fn uncaught_third_race(inp: &UncaughtStrikeInput<'_>) -> UncaughtStrikeRace {
+    let bag = base_pos(1);
+    let t_go = inp.t_plate + UNCAUGHT_STRIKE_REACT_S;
+    let d_run = m::hypot(bag.x - inp.batter_box.x, bag.y - inp.batter_box.y);
+    let t_touch = t_go + run_time(d_run, inp.v_max, inp.tau);
+
+    let recovery = recovery_s(inp.pitch_at_plate, true);
+    let mut r = KeyedRng::new(RngKey {
+        game_seed: inp.seed,
+        play_index: inp.play,
+        agent_id: inp.catcher,
+        purpose: Purpose::ThrowExecution,
+        sub_index: 1,
+    });
+    let scale = inp.catcher_attrs.transfer / bb_agents::throwing::INFIELD_SET_TRANSFER_50_S;
+    let exchange_s = recovery
+        + (CATCHER_EXCHANGE_50_S * scale
+            + CATCHER_EXCHANGE_SIGMA_S * r.truncated_normal(bb_agents::motor::TRUNC_SIGMA))
+        .max(0.3);
+    let t_cover_go = inp.t_plate + crate::play::IF_REACTION_S;
+    let d_cover = m::hypot(bag.x - inp.first_pos.x, bag.y - inp.first_pos.y);
+    let t_cover_bag = t_cover_go + run_time(d_cover, inp.first_attrs.speed, inp.first_attrs.tau_a);
+    // Let the catcher wait briefly so the throw arrives as the first baseman reaches the bag
+    // rather than sailing past him, but never past the moment needed to beat the batter.
+    let d_throw = m::hypot(bag.x - inp.catcher_pos.x, bag.y - inp.catcher_pos.y);
+    let est_flight_s = d_throw / (0.9 * inp.catcher_attrs.arm);
+    let wait_until = (t_cover_bag - est_flight_s).min(t_touch - est_flight_s);
+    let t_release = (inp.t_plate + exchange_s).max(wait_until);
+    let flight = base_throw(
+        inp.env,
+        inp.field,
+        inp.catcher_pos,
+        inp.catcher_attrs,
+        bag,
+        inp.batter_box,
+        inp.first_pos,
+        inp.first_attrs,
+        t_cover_go,
+        t_release,
+        FIRST_BASE_THROW_Z,
+        false,
+        &mut r,
+    );
+    let t_out = flight.t_tag;
+    let safe = t_touch <= t_out;
+    let end = t_touch.min(t_out).min(
+        flight
+            .ball
+            .last()
+            .map_or(t_touch, |k| k.0)
+            .max(t_touch.min(t_out)),
+    ) + 0.5;
+    let dir = Vec3::new(bag.x - inp.batter_box.x, bag.y - inp.batter_box.y, 0.0).normalized();
+    let mut batter_track = vec![(0.0, inp.batter_box), (t_go, inp.batter_box)];
+    let mut t = t_go + 0.05;
+    while t < end - 1e-9 && batter_track.len() < crate::live::MAX_TRACK_SAMPLES {
+        let dist = run_dist(t - t_go, inp.v_max, inp.tau).min(d_run);
+        batter_track.push((t, inp.batter_box + dir * dist));
+        t += 0.05;
+    }
+    let final_dist = run_dist((end - t_go).max(0.0), inp.v_max, inp.tau).min(d_run);
+    batter_track.push((end, inp.batter_box + dir * final_dist));
+    UncaughtStrikeRace {
+        safe,
+        t_touch,
+        t_go,
+        t_out,
+        exchange_s,
+        t_release,
+        t_receive: flight.t_receive,
+        out_of_play: flight.out_of_play,
+        ball: flight.ball,
+        cover_track: flight.cover_track,
+        batter_track,
+    }
 }
 
 /// Who covers second on a steal [C, convention]: the second baseman with a right-handed batter
@@ -508,5 +693,109 @@ mod tests {
             assert!(r.t_cover_bag < r.t_receive + 1e-9 && r.t_cover_bag < r.t_release + 1.2, "cover at {:.2}, ball at {:.2}", r.t_cover_bag, r.t_receive);
             assert!(r.t_touch > r.t_release && r.t_touch < 0.43 + 2.5, "touch at {:.2}", r.t_touch);
         }
+    }
+
+    #[test]
+    fn uncaught_third_race_handles_clean_out_and_wild_throw_to_first() {
+        let env = FlightEnv::default_env();
+        let home = crate::play::home_positions_for(bb_observe::Hand::Right, false, false, 0);
+        let base = UncaughtStrikeInput {
+            env: &env,
+            field: &Default::default(),
+            seed: 7,
+            play: 0,
+            catcher: 0x0182,
+            catcher_attrs: FielderAttrs::average(1),
+            catcher_pos: home[1],
+            first_attrs: FielderAttrs::average(2),
+            first_pos: home[2],
+            batter_box: Vec3::new(-0.92, -0.05, 0.0),
+            v_max: 8.2,
+            tau: bb_agents::running::LEAGUE_TAU_S,
+            pitch_at_plate: Vec3::new(0.0, 0.0, 0.05),
+            t_plate: 0.43,
+        };
+        let clean = uncaught_third_race(&base);
+        assert!(!clean.safe && clean.t_out.is_finite() && clean.t_out < clean.t_touch);
+        assert!(
+            clean.batter_track.len() > 2 && clean.cover_track.len() > 2 && clean.ball.len() > 2
+        );
+
+        // A very slow first baseman misses the throw so the batter beats it safely to first.
+        let mut slow_first = base;
+        slow_first.first_attrs.speed = 1.0;
+        let wild = uncaught_third_race(&slow_first);
+        assert!(wild.safe && !wild.t_out.is_finite());
+    }
+
+    #[test]
+    fn uncaught_third_strike_runs_through_real_games_with_clean_stats_and_tracks() {
+        let mut seen = 0usize;
+        let mut outs_at_first = 0usize;
+        let mut reached = 0usize;
+        for seed in 0u64..40 {
+            let mut g = crate::game::Game::new(seed, true);
+            while let Some(step) = g.step_pitch() {
+                let uncaught = step.batted.is_none()
+                    && step.rules_events.iter().any(|e| {
+                        matches!(e, bb_rules::Event::RunnerOut { runner, base: 1, kind: bb_rules::OutKind::Strikeout } if *runner == step.batter)
+                            || matches!(e, bb_rules::Event::RunnerAdvanced { runner, from: 0, to: 1, cause: bb_rules::AdvanceCause::OnPlay } if *runner == step.batter)
+                    });
+                if !uncaught {
+                    continue;
+                }
+                seen += 1;
+                assert!(
+                    step.record.bounced,
+                    "seed {seed} play {} was not bounced",
+                    step.play
+                );
+                let contest = step
+                    .viz
+                    .contests
+                    .iter()
+                    .find(|c| c.runner == step.batter && c.base == 1);
+                assert!(
+                    contest.is_some(),
+                    "missing uncaught third strike contest on seed {seed} play {}",
+                    step.play
+                );
+                let track = step
+                    .viz
+                    .actors
+                    .iter()
+                    .find(|(id, _)| *id == step.batter)
+                    .map(|(_, t)| t);
+                assert!(
+                    track.is_some_and(|t| t.len() > 2 && t.last().unwrap().1.y > 1.0),
+                    "batter did not run toward first"
+                );
+                if step.rules_events.iter().any(|e| matches!(e, bb_rules::Event::RunnerOut { runner, base: 1, kind: bb_rules::OutKind::Strikeout } if *runner == step.batter)) {
+                    outs_at_first += 1;
+                } else {
+                    reached += 1;
+                }
+                // Replay timeline encodes cleanly with the batter running out of the box.
+                let bytes = crate::timeline::encode(&step, &g.st, &g.rosters);
+                let tl = flatbuffers::root::<bb_schema::tl::PlayTimeline>(&bytes).unwrap();
+                assert!(
+                    tl.actors()
+                        .unwrap()
+                        .iter()
+                        .any(|a| a.agent() == step.batter && a.root().unwrap().len() > 2)
+                );
+            }
+            assert!(
+                g.res.warnings.is_empty(),
+                "seed {seed} warnings: {:?}",
+                g.res.warnings
+            );
+            let book = bb_stats::game::game_book(&g.log_through(u32::MAX)).unwrap();
+            assert_eq!(book.base_mismatches, 0, "seed {seed} base mismatch");
+        }
+        eprintln!(
+            "uncaught 3rd strikes in 40 games: {seen} (outs at 1B: {outs_at_first}, reached: {reached})"
+        );
+        assert!(seen >= 1, "no uncaught third strikes found in 40 games");
     }
 }
