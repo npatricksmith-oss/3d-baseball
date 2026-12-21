@@ -187,7 +187,7 @@ test('Action cam keeps high flies and pop-ups in frame at 60 Hz', () => {
   for (const play of flies) checkActionCam(play)
 })
 
-test('Broadcast returns to High Home when a receiver departs second with the ball', () => {
+test('Broadcast keeps High Home on an uncontested throw into second and returns when a receiver departs', () => {
   let departures = 0
   const second = new Vector3(0, park.base * Math.SQRT2, 0)
   for (const play of sample) {
@@ -198,10 +198,21 @@ test('Broadcast returns to High Home when a receiver departs second with the bal
     departures++
     const { timing, events } = review(play)
     assert.equal(events.at(-1).base, 2)
+    const contested = (last.tags?.length ?? 0) > 0 ||
+      play.actors.some((r) => {
+        if (r.fielding) return false
+        const p = poseAt(r.track, last.at).position.setZ(0)
+        const toBag = second.clone().sub(p)
+        const d = toBag.length()
+        if (d <= 3.0) return true
+        const p0 = poseAt(r.track, last.at - 0.25).position.setZ(0)
+        const closing = d > 1e-3 ? p.clone().sub(p0).divideScalar(0.25).dot(toBag) / d : 0
+        return d <= 18 && closing >= 2.0
+      })
     const shot = (t) => shotAt('broadcast', t, timing, events, play).mode
-    assert.equal(shot(last.at), 'broadcast-base')
+    assert.equal(shot(last.at), contested ? 'broadcast-base' : 'broadcast-high')
     assert.equal(shot(play.duration), 'broadcast-high')
-    assert.equal(shot(last.at), 'broadcast-base')
+    assert.equal(shot(last.at), contested ? 'broadcast-base' : 'broadcast-high')
   }
   assert.ok(departures, 'need a receiver who leaves second with the ball')
 })

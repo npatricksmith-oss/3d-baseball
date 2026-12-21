@@ -339,6 +339,24 @@ function secondaryFocus(play, t, focus, events, base) {
   return total > 1e-4 ? sum.divideScalar(total) : null
 }
 
+// True when any runner is close to the receiving bag or actively closing on it
+// as the throw arrives (so Broadcast skips throws into an empty base).
+function runnerAtBag(play, event) {
+  const bag = event.bag
+  if (!bag || !play?.actors?.length) return false
+  for (const r of play.actors) {
+    if (r.fielding) continue
+    const p = poseAt(r.track, event.at).position.setZ(0)
+    const toBag = bag.clone().setZ(0).sub(p)
+    const d = toBag.length()
+    if (d <= 3.0) return true
+    const p0 = poseAt(r.track, event.at - 0.25).position.setZ(0)
+    const closing = d > 1e-3 ? p.clone().sub(p0).divideScalar(0.25).dot(toBag) / d : 0
+    if (d <= 18 && closing >= 2.0) return true
+  }
+  return false
+}
+
 // Choose a shot purely from the play clock so forward/reverse seeks are identical.
 export function shotAt(view, t, timing, events, play) {
   const resolved = resolveView(view) ?? 'broadcast'
@@ -376,13 +394,14 @@ export function shotAt(view, t, timing, events, play) {
 
   // 4. Decisive throw or close play at a base (force at 1st, DP pivot at 2nd, tag at 2nd/3rd/home,
   //    or tag between bases): cut from High Home to the Broadcast Base camera.
+  //    Skip throws into an empty base when no runner is close or approaching that bag.
   for (let i = 0; i < events.length; i++) {
     const e = events[i]
     const prev = i > 0 ? events[i - 1] : null
     const isBasePlay =
-      (e.bag && prev?.throwAt != null) ||
       e.tags?.length > 0 ||
-      (play?.pivotSlide && e.actor.id === play.pivotSlide.fielder)
+      (play?.pivotSlide && e.actor.id === play.pivotSlide.fielder) ||
+      (e.bag && prev?.throwAt != null && runnerAtBag(play, e))
     if (!isBasePlay) continue
     const startCut = prev?.throwAt != null
       ? Math.max(Math.min(prev.throwAt + 0.16, (prev.throwAt + e.at) / 2), e.at - 0.56)
