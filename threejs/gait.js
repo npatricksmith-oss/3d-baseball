@@ -1120,6 +1120,21 @@ export function gait(
         tilt = lerp(heel, 0.258 * recovery * liftStep, shortStep)
       }
     }
+    // In a sprint the heel folds early, then the shin opens while
+    // the thigh is still rising. Pull the toes up for the downswing.
+    // Use the same two prints throughout the step so the correction
+    // vanishes, with zero velocity, before either contact.
+    const sprintStep = ease(Math.min(from.speed, to.speed), 5.3, 7.55) *
+      (1 - shortStep) * (1 - (from.clearance ?? 0)) * (1 - (to.clearance ?? 0)) * (1 - shuffle)
+    if (sprintStep) {
+      const fold = ease(u, 0.215, 0.345) * (1 - ease(u, 0.345, 0.535))
+      const kneeDrive = ease(u, 0.38, 0.63) * (1 - ease(u, 0.63, 0.865))
+      const openShin = ease(u, 0.55, 0.81) * (1 - ease(u, 0.81, 0.975))
+      const reach = sprintStep * stature
+      ankle.z += reach * (0.052 * fold + 0.058 * kneeDrive)
+      ankle.addScaledVector(forward(heading), reach * (0.071 * openShin - 0.065 * kneeDrive))
+      tilt -= sprintStep * (0.24 * kneeDrive + 0.215 * openShin)
+    }
     // Keep the same angle on both sides of toe-off and heel strike.
     const rollOff = from.push * (1 - ease(u, 0.038, 0.45 - 0.125 * from.fast))
     const land = to.strike * ease(u, 0.45 + 0.196 * to.fast, 0.826)
@@ -1313,7 +1328,7 @@ export function runningArm(shoulder, heading, side, run, style) {
   // toward the chest. Open it through the bottom of the swing.
   const pump = run.freeSwing * sprintDrive * ease(speed, 4.8, 7.6)
   const upper =
-    -0.135 * pump * (1 - front) +
+    pump * (0.075 * front - 0.105 * (1 - front)) +
     carry * (0.48 * side * swing - 0.11) -
     0.24 -
     0.075 * sprintDrive +
@@ -1351,7 +1366,14 @@ export function runningArm(shoulder, heading, side, run, style) {
     side * (0.041 + flare - 0.163 * front + 0.04 * behind - 0.057 * shuffle) -
       tilt * (0.42 - 0.77 * front),
   )
-  return { shoulder, elbow, hand, open: 0.57 - 0.18 * effort + 0.159 * shuffle }
+  // Relax the wrist behind the hip, then turn the thumb up on
+  // the drive. The palm turns about the cuff before the arm solve.
+  return {
+    shoulder, elbow, hand,
+    open: 0.57 - 0.18 * effort + 0.159 * shuffle - 0.19 * pump,
+    roll: pump * (0.12 + 0.175 * side * wristBeat),
+    hinge: 0.065 * behind * pump,
+  }
 }
 
 // Keep the head over the feet at a check. Lean forward hardest during

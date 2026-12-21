@@ -389,6 +389,19 @@ at 11.9–13.5 s, the rear elbow leads the hand past the hip. Compare
 the batter running out the grounder to third in the same replay.
 The runner now carries the wrist delay through the middle of the swing
 and eases out of the forward lean as he reaches full speed.
+At 12.25–12.85 s, follow the trailing shoe. The heel comes up
+before the knee swings through. The shin opens later, with the toe
+up as the shoe comes down. In the replay these three movements
+now use separate parts of the time between toe-off and contact.
+
+Earlier in the same MLB clip, the glove is down by 2.65–2.82 s.
+At 2.98 s the fielder is still bent over the ball. He rises through
+3.15–3.32 s and throws at 3.65–3.82 s. The third baseman in the
+launcher replay pulled the glove straight to his chest and rocked
+backward. The revised pickup starts the glove down on the approach,
+brings both hands up under the chest and lets the chest carry
+forward through the throw. Compare a quick feed with a full throw
+to see how the available time changes the gather.
 
 ## Ground contact and throwing review (PR #520)
 

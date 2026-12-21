@@ -43,6 +43,24 @@ test('a runner carries the hand past the elbow reversal without delaying the pic
   assert.ok(lag(false) > lag(true))
 })
 
+test('at speed the heel recovers behind the hip before the toes pull up for landing', () => {
+  for (const speed of [7.8, 8.3, 9]) {
+    const actor = { track: [[0, [0, 0, 0]], [4, [-4 * speed, 0, 0]]] }
+    for (const side of [-1, 1]) {
+      const stride = Array.from({ length: 240 }, (_, i) => {
+        const run = gait(actor, 1 + i / 240, 0)
+        const { ankle, heel } = run.foot(side)
+        return { reach: run.root.x - ankle.x, height: ankle.z, heel }
+      })
+      const peak = stride.findIndex((p, i) => i && p.height > 0.65 &&
+        p.height > stride[i - 1].height && p.height > stride[i + 1]?.height)
+      assert.ok(peak > 0 && stride[peak].reach < -0.2)
+      const sweep = stride.slice(peak).find(p => p.reach > 0.38)
+      assert.ok(sweep && sweep.height > 0.22 && sweep.heel < 0.23)
+    }
+  }
+})
+
 test('the hips sink and rise over stationary studs at a jog and a sprint', () => {
   for (const speed of [3, 4.8, 8]) {
     const actor = { track: [[0, [0, 0, 0], 0], [4, [-4 * speed, 0, 0], 0]] }

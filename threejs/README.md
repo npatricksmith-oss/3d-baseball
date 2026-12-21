@@ -259,6 +259,10 @@ The legs bend to reach the planted studs as the hips turn above them.
 As a runner reaches full speed, the chest rises out of the drive, the
 elbow draws behind the ribs and the hand follows it past the hip. Fielders
 keep a shorter delay so the glove is ready when they reach the ball.
+At ¼×, follow one cleat from toe-off to the next landing. The heel
+folds up behind the runner, the knee drives forward, then the shin
+unfolds and the toes come up. The extra lift fades on short steps,
+side shuffles and steps over the bag.
 
 ## Swing and first steps
 
@@ -389,6 +393,11 @@ on the run and follows through palm up as the pitcher covers first.
 
 The fielder sets up behind a close pickup to keep the web in front of the
 body. On 9, look for the free hand just over the pocket at the grounder.
+Watch the next step at ¼×. With time for a full throw, the fielder
+stays bent over the glove as both hands come up, separates the hands
+and carries the chest over the lead leg through release. A quick feed
+shortens the gather. Tags and pivots on the bag keep their own timing.
+
 On a high diving catch, the fielder raises his chest at the hips to bring
 the ball within reach of his glove.
 On 7, the fly comes in at chest level in the replay. The outfielder

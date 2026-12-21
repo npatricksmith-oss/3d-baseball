@@ -7,7 +7,7 @@ import { Line3, Vector3 } from 'three'
 import { segmentDistance, shoulderCap, solveArm } from './arms.js'
 import { profile } from './profiles.js'
 import { cleatRise } from './cleat.js'
-import { across, angle, bagOffset, fitToBase, turn } from './motion.js'
+import { across, angle, bagOffset, fitToBase, forward, turn } from './motion.js'
 import { fieldingWindow, playerPose } from './defense.js'
 import { swingTiming, swingPose } from './swing.js'
 import { review } from './review.js'
@@ -124,6 +124,33 @@ test('a close pickup stays in front of the chest and the free hand covers the we
       assert.ok(depth > 0.29)
     }
   }
+})
+
+test('fielders stay over the glove through the gather and tip into an overhand return', () => {
+  let checked = 0
+  for (const play of plays) {
+    const { timing, events } = review(play)
+    for (const e of events) {
+      if (!e.target || e.throwAt == null || e.throwAt - e.at < 0.73 ||
+          e.height > 0.35 || e.diving || e.bag || e.tags?.length || e.touches?.length ||
+          ballAt(play.ball, e.throwAt).z < 1.25) continue
+      const pose = t => playerPose(play, e.actor, t, timing.contact, events, park.base)
+      const gather = pose(e.at + 0.25)
+      const spine = gather.neck.clone().sub(gather.pelvis)
+      assert.ok(spine.dot(forward(gather.head)) > 0.08)
+      assert.ok(gather.arms[gather.gloveArm].hand.z < gather.neck.z - 0.15)
+      const release = pose(e.throwAt)
+      const finish = pose(e.throwAt + 0.17)
+      assert.ok(release.neck.clone().sub(release.pelvis).dot(forward(release.head)) > 0.04)
+      const arm = release.arms[1 - release.gloveArm]
+      assert.ok(arm.shoulder.distanceTo(arm.hand) > 0.57 * profile(e.actor).stature)
+      assert.ok(finish.neck.z < release.neck.z - 0.07)
+      assert.ok(finish.neck.clone().sub(finish.pelvis).dot(forward(finish.head)) > 0.25)
+      assert.deepEqual(pose(e.at + 0.25), gather)
+      checked++
+    }
+  }
+  assert.ok(checked, 'no ground-ball returns with a full gather')
 })
 
 test('the outfielder loads, plants and opens his fingers through the return', () => {
