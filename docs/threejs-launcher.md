@@ -226,14 +226,16 @@ Both launchers, and `3d-baseball-remote` from another laptop, play whatever the 
 `bin/install_launcher.sh` turns the commit check on and `--uninstall` turns it off. The check
 is `bin/project_folder_guard.sh`. Git keeps its hooks inside `.git`, which is never pushed, so
 the check is on only where the installer has run. A cloud agent's fresh clone is unaffected.
-If `.git/hooks/pre-commit` or `post-checkout` already holds something else, the installer stops
-and leaves it alone.
+The installer copies the check into `.git/hooks`, so it keeps working when the main copy is
+switched to an older branch that lacks the file. Run the installer again after the check itself
+changes. If `.git/hooks/pre-commit` or `post-checkout` already holds something else, the
+installer stops and leaves it alone.
 
 ## Tests
 
 `python3 bin/test_project_folder_guard.py` checks the commit check in a throwaway copy: refused
-commits, the warning, untouched work folders, someone else's hook, and the installer turning it on
-only for a real install. `python3 bin/test_launcher.py` covers the return to `main`.
+commits, the warning, untouched work folders, a branch older than the check, someone else's hook,
+and the installer turning it on only for a real install. `python3 bin/test_launcher.py` covers the return to `main`.
 
 `python3 bin/test_threejs_remote.py` checks the other-laptop script against a stand-in for SSH: what it
 asks the game laptop to run, the forwarded port, refused input, a busy port, a lost connection and

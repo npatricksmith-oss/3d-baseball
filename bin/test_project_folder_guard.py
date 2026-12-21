@@ -74,6 +74,28 @@ class Guard(unittest.TestCase):
             self.assertIn(ADVICE, result.stderr)
             self.assertNotIn("Warning", git(self.project, "switch", "main").stderr)
 
+    def test_check_survives_a_branch_that_predates_it(self):
+        self.guard("--install")
+        work = self.home / "Projects/bb-old"
+        git(self.project, "worktree", "add", work, "-b", "agent/old")
+        git(work, "rm", "-q", "bin/project_folder_guard.sh")
+        git(work, "commit", "-qm", "As the game was before the check")
+        git(self.project, "worktree", "remove", work)
+        result = git(self.project, "switch", "agent/old")
+        self.assertFalse((self.project / "bin/project_folder_guard.sh").exists())
+        self.assertIn("It is now on agent/old.", result.stderr)
+        before = self.head(self.project)
+        self.assertNotEqual(self.edit_and_commit(self.project).returncode, 0)
+        self.assertEqual(self.head(self.project), before)
+
+    def test_install_replaces_its_own_older_hook(self):
+        self.hooks.mkdir(exist_ok=True)
+        older = self.hooks / "pre-commit"
+        older.write_text("#!/bin/sh\n# 3D Baseball project folder guard\nexit 0\n")
+        self.assertEqual(self.guard("--install").returncode, 0)
+        self.assertEqual(older.read_bytes(), (self.project / "bin/project_folder_guard.sh").read_bytes())
+        self.assertNotEqual(self.edit_and_commit(self.project).returncode, 0)
+
     def test_install_twice_then_uninstall(self):
         self.assertEqual(self.guard("--install").returncode, 0)
         first = {name: (self.hooks / name).stat() for name in ("pre-commit", "post-checkout")}
