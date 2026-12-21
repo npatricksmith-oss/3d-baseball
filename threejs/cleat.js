@@ -4,16 +4,22 @@ import { geometry } from './shapes.js'
 const ivory = '#f8f7ed'
 
 export function drawCleat({ loft, oval, bar }, kit) {
+  const umpire = Boolean(kit?.umpire)
+  const sole = umpire ? '#232830' : ivory
+  const upper = kit?.dark ?? '#181c22'
+  const accent = umpire ? '#1f242c' : kit.primary
+  const stripe = umpire ? '#2b313a' : kit.trim
+  const lace = umpire ? '#14171c' : ivory
   // The batter pivots 13 cm ahead of the ankle. Roll the sole up
   // beyond the studs so the toe box clears the dirt on a heel lift.
-  loft(ivory, [
+  loft(sole, [
     [-0.09, 0.106, 0.06, -0.024],
     [-0.083, 0.117, 0.066, -0.025],
     [-0.072, 0.129, 0.071, -0.029],
     [-0.055, 0.143, 0.067, -0.038],
     [-0.04, 0.144, 0.062, -0.053],
   ])
-  loft(kit.dark, [
+  loft(upper, [
     [-0.075, 0.126, 0.071, -0.026],
     [-0.062, 0.136, 0.074, -0.034],
     [-0.047, 0.145, 0.073, -0.045],
@@ -22,18 +28,18 @@ export function drawCleat({ loft, oval, bar }, kit) {
     [-0.011, 0.099, 0.064, -0.02],
     [0.033, 0.067, 0.061, 0.004],
   ])
-  oval(kit.primary, 0.051, 0, -0.026, 0.047, 0.066, 0.043)
+  oval(accent, 0.051, 0, -0.026, 0.047, 0.066, 0.043)
   for (const sign of [-1, 1]) {
-    bar(kit.trim, [-0.106, sign * 0.065, -0.055], [-0.02, sign * 0.064, -0.019], 0.005, 0.01)
-    bar(kit.primary, [-0.072, sign * 0.07, -0.06], [0.017, sign * 0.065, -0.024], 0.005, 0.009)
+    bar(stripe, [-0.106, sign * 0.065, -0.055], [-0.02, sign * 0.064, -0.019], 0.005, 0.01)
+    bar(accent, [-0.072, sign * 0.07, -0.06], [0.017, sign * 0.065, -0.024], 0.005, 0.009)
     for (const x of [-0.116, -0.062, 0.042])
-      bar(kit.dark, [x, sign * 0.029, -0.078], [x, sign * 0.029, -0.092], 0.014, 0.01)
+      bar(upper, [x, sign * 0.029, -0.078], [x, sign * 0.029, -0.092], 0.014, 0.01)
   }
   for (let i = 0; i < 4; i++) {
     const x = -0.124 + 0.017 * i,
       z = -0.014 + 0.009 * i
-    bar(ivory, [x, -0.024, z], [x + 0.012, 0.024, z + 0.005], 0.0035)
-    bar(ivory, [x, 0.024, z], [x + 0.012, -0.024, z + 0.005], 0.0035)
+    bar(lace, [x, -0.024, z], [x + 0.012, 0.024, z + 0.005], 0.0035)
+    bar(lace, [x, 0.024, z], [x + 0.012, -0.024, z + 0.005], 0.0035)
   }
 }
 

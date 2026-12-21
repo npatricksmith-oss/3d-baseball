@@ -18,7 +18,7 @@ export function fieldKit(player, style, kit, hitter) {
     style.sleeves & 2 ? undershirt : style.skin,
     hitter ? '#f2eee2' : style.skin,
     style.socks ? dark : pants,
-    hitter ? dark : primary,
+    hitter || style.umpire ? dark : primary,
   ].map((shade) => new Color(shade))
   const original = player.geometry
   const { _panel: panels, ...attributes } = original.attributes

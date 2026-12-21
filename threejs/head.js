@@ -8,8 +8,10 @@ export function headgear(parent, style, kit, hitter, catcher) {
   part(
     head,
     ({ loft, oval, bar, seam }) => {
+      const umpire = Boolean(style.umpire)
+      const plateMask = Boolean(style.plateUmpire)
       const shell = hitter || catcher
-      const crown = shell ? kit.dark : kit.primary
+      const crown = shell || umpire ? kit.dark : kit.primary
       loft(
         crown,
         [
@@ -31,37 +33,42 @@ export function headgear(parent, style, kit, hitter, catcher) {
         ])
         for (const x of [-0.048, 0.058]) oval(kit.dark, x, s * 0.1, 0.113, 0.006, 0.005, 0.006)
       }
-      oval(kit.trim, 0, 0, 0.17, 0.012, 0.012, 0.007)
+      oval(umpire ? '#262b33' : kit.trim, 0, 0, 0.17, 0.012, 0.012, 0.007)
       if (!catcher) {
         // A curved bill with a dark underside and a contrasting bound edge.
+        // The plate umpire wears a shorter bill under his mask.
+        const billX = plateMask ? -0.118 : -0.14
+        const billDepth = plateMask ? 0.052 : 0.07
         for (const [z, color] of [
           [0.047, kit.dark],
-          [0.052, kit.primary],
+          [0.052, umpire ? '#22272f' : kit.primary],
         ])
           loft(
             color,
             [
-              [z, 0.07, 0.096, -0.14],
-              [z + 0.005, 0.07, 0.096, -0.14],
+              [z, billDepth, 0.096, billX],
+              [z + 0.005, billDepth, 0.096, billX],
             ],
             40,
             (v) => {
               v.z -= 2.35 * v.y ** 2 + 0.06 * (-v.x - 0.13)
             },
           )
-        // A small original diamond mark.
-        seam(
-          '#fff6db',
-          0.0045,
-          [
-            [-0.129, 0, 0.078],
-            [-0.127, 0.022, 0.1],
-            [-0.119, 0, 0.124],
-            [-0.127, -0.022, 0.1],
-          ],
-          true,
-        )
-        oval(kit.trim, -0.132, 0, 0.1, 0.004, 0.008, 0.008)
+        if (!umpire) {
+          // A small original diamond mark.
+          seam(
+            '#fff6db',
+            0.0045,
+            [
+              [-0.129, 0, 0.078],
+              [-0.127, 0.022, 0.1],
+              [-0.119, 0, 0.124],
+              [-0.127, -0.022, 0.1],
+            ],
+            true,
+          )
+          oval(kit.trim, -0.132, 0, 0.1, 0.004, 0.008, 0.008)
+        }
       }
       if (shell) {
         oval(crown, 0.098, 0, 0.012, 0.054, 0.113, 0.078)
@@ -71,10 +78,22 @@ export function headgear(parent, style, kit, hitter, catcher) {
           oval(kit.primary, 0.036, 0.106 * s, 0.094, 0.026, 0.008, 0.008)
         }
       }
-      if (!catcher) return
+      if (!catcher && !plateMask) return
+      // Face mask: dark chin pad, forehead pad (umpire), steel wire bars and harness.
       oval(kit.dark, -0.101, 0, -0.113, 0.046, 0.093, 0.033)
+      if (plateMask) {
+        oval(kit.dark, -0.124, 0, 0.048, 0.024, 0.088, 0.026)
+        // Side harness straps back behind the black cap.
+        for (const s of [-1, 1]) {
+          seam('#1d2229', 0.009, [
+            [-0.11, s * 0.104, 0.02],
+            [0.01, s * 0.122, 0.01],
+            [0.122, s * 0.06, -0.01],
+          ])
+        }
+      }
       for (const z of [-0.091, -0.056, -0.021, 0.045])
-        seam('#3f4752', 0.006, [
+        seam(plateMask ? '#2c323a' : '#3f4752', 0.006, [
           [-0.03, -0.122, z],
           [-0.146, -0.092, z],
           [-0.172, 0, z],
@@ -82,8 +101,8 @@ export function headgear(parent, style, kit, hitter, catcher) {
           [-0.03, 0.122, z],
         ])
       for (const s of [-1, 1]) {
-        bar('#434b53', [-0.157, 0.068 * s, -0.1], [-0.157, 0.068 * s, 0.054], 0.006)
-        bar('#525861', [-0.174, 0.014 * s, -0.105], [-0.174, 0.014 * s, -0.021], 0.005)
+        bar(plateMask ? '#313840' : '#434b53', [-0.157, 0.068 * s, -0.1], [-0.157, 0.068 * s, 0.054], 0.006)
+        bar(plateMask ? '#3a414a' : '#525861', [-0.174, 0.014 * s, -0.105], [-0.174, 0.014 * s, -0.021], 0.005)
       }
     },
     hitter || catcher,

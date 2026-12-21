@@ -6,6 +6,14 @@ export const kits = [
   { primary: '#194887', trim: '#81d1f2', dark: '#11253e', pants: '#f4f1e7' },
   { primary: '#b52d29', trim: '#ffb448', dark: '#281f31', pants: '#dadfe2' },
 ]
+// Pale blue shirt, charcoal trousers, black cap and gear (player-visuals.md §12).
+export const umpireKit = {
+  primary: '#7ca8cf',
+  trim: '#1d242e',
+  dark: '#181c22',
+  pants: '#444a52',
+  umpire: true,
+}
 const ivory = '#fff9e9'
 
 // Pitchers may not wear white or gray exposed undershirts (OBR 3.03(c)).
@@ -101,7 +109,7 @@ export function trousers(parent, style, kit, side) {
       v.y += Math.sin(theta) * fold
     })
     seam(
-      kit.primary,
+      kit.umpire ? '#363b42' : kit.primary,
       0.0055,
       rows.map(([z, , width, x = 0]) => [x, side * width, z]),
     )
@@ -252,6 +260,12 @@ export function uniform(parent, style, kit, catcher, mirror) {
       for (const side of [-1, 1])
         bar(kit.pants, [side * 0.128, y, 0.038], [side * 0.124, y, 0.094], 0.01)
     }
+    if (style.plateUmpire) {
+      // Twin black canvas ball bags hung from the plate umpire's belt.
+      for (const side of [-1, 1]) {
+        oval(kit.dark, -0.02, side * 0.215, -0.025, 0.068, 0.036, 0.105)
+      }
+    }
   })
   function jersey({ loft, oval, seam, add }) {
     const shirt = [
@@ -278,6 +292,40 @@ export function uniform(parent, style, kit, catcher, mirror) {
       [0.562, 0.087, 0.102],
     ]
     loft(cloth(kit.primary, 0.081, 0.37), shirt, 48, drape)
+    if (kit.umpire) {
+      // Classic umpire polo collar, short dark placket and chest pocket; no number or team crest.
+      loft(kit.dark, [
+        [0.529, 0.112, 0.132],
+        [0.573, 0.085, 0.101],
+      ])
+      for (const side of [-1, 1]) {
+        seam(kit.trim, 0.007, [
+          [-0.142, side * 0.022, 0.44],
+          [-0.128, side * 0.058, 0.505],
+          [-0.047, side * 0.104, 0.556],
+          [0.004, side * 0.104, 0.571],
+          [0.055, side * 0.08, 0.571],
+          [0.086, 0, 0.571],
+        ])
+      }
+      seam(kit.trim, 0.006, [
+        [-0.168, 0, 0.355],
+        [-0.168, 0, 0.445],
+      ])
+      for (const z of [0.382, 0.425]) oval('#2e3640', -0.172, 0, z, 0.004, 0.006, 0.006)
+      // Left breast pocket outline.
+      seam('#5c85ab', 0.0035, [
+        [-0.154, -0.064, 0.422],
+        [-0.141, -0.142, 0.422],
+        [-0.138, -0.142, 0.338],
+        [-0.149, -0.064, 0.338],
+      ], true)
+      if (style.plateUmpire) {
+        // Subtle inside chest-protector breadth under the pale blue shirt.
+        oval(kit.primary, -0.142, 0, 0.355, 0.036, 0.185, 0.195)
+      }
+      return
+    }
     // Place piping on the actual folds, not on a straight line through them.
     for (const side of [-1, 1]) {
       const panel = shirt.slice(1, -2).map(([z, depth, width, x = 0]) => {
@@ -339,7 +387,7 @@ export function uniform(parent, style, kit, catcher, mirror) {
       true,
     )
     oval(kit.trim, -0.155, -0.103, 0.383, 0.012, 0.019, 0.022)
-    number(add, style.number, mirror, kit, shirt)
+    if (style.number != null) number(add, style.number, mirror, kit, shirt)
     if (!catcher) return
     for (const s of [-1, 1]) {
       seam(kit.dark, 0.032, [
