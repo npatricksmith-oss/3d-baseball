@@ -10,7 +10,10 @@ use bb_math::Vec3;
 use bb_schema::tl::PlayTimeline;
 
 const MIN_HOLD_CLEARANCE_M: f64 = 0.78;
+const MIN_RELEASE_CLEARANCE_M: f64 = 1.05;
 const MIN_INFIELD_HOLD_OFFSET_M: f64 = 0.70;
+const MAX_LEAD_INFIELD_OFFSET_M: f64 = -0.50;
+const CLOSE_LEAD_MAX_M: f64 = 2.4;
 
 fn sample_track(root: flatbuffers::Vector<'_, bb_schema::tl::RootKnot>, t: f32) -> Vec3 {
     let n = root.len();
@@ -50,10 +53,14 @@ fn holding_first_baseman_clears_runner_and_lead_lane() {
 
     let mut held_pitches = 0usize;
     let mut held_pickoffs = 0usize;
+    let mut rhb_close_leads = 0usize;
+    let mut lhb_close_leads = 0usize;
     let mut min_hold_gap = f64::INFINITY;
+    let mut min_release_gap = f64::INFINITY;
     let mut min_release_infield = f64::INFINITY;
+    let mut max_lead_infield = f64::NEG_INFINITY;
 
-    for seed in 0..10u64 {
+    for seed in 0..30u64 {
         let mut game = Game::new(seed, true);
         while let Some(action) = game.step_action() {
             match action {
@@ -143,54 +150,85 @@ fn holding_first_baseman_clears_runner_and_lead_lane() {
                         rel_set.dot(along_2b)
                     );
 
+                    let lead_pos = step.viz.standing.iter().find(|x| x.0 == r1).unwrap().1;
+                    let lead_rel = lead_pos - bag;
+                    let lead_infield = lead_rel.dot(infield);
+                    assert!(
+                        lead_infield <= MAX_LEAD_INFIELD_OFFSET_M,
+                        "primary lead infield offset {lead_infield:.3} m > {MAX_LEAD_INFIELD_OFFSET_M} m (must lead behind baseline)"
+                    );
+                    max_lead_infield = max_lead_infield.max(lead_infield);
+
+                    if lead_rel.dot(along_2b) <= CLOSE_LEAD_MAX_M {
+                        let f_rel = sample_track(f_track, 0.0) - bag;
+                        // Distinguish RHB vs LHB Savant DP 1B depth (RHB in ~0.692 m, LHB in ~0.401 m).
+                        if f_rel.dot(infield) < 0.55 {
+                            lhb_close_leads += 1;
+                        } else {
+                            rhb_close_leads += 1;
+                        }
+                    }
+
                     let mut times: Vec<f32> = Vec::new();
                     let mut t = set as f32;
-                    while t < 0.0 {
+                    while t < 0.25 {
                         times.push(t);
                         t += 0.02;
                     }
                     times.push(d.commit as f32);
                     times.push(0.0);
+                    times.push(0.018);
+                    times.push(0.25);
                     for i in 0..r_track.len() {
                         let kt = r_track.get(i).t();
-                        if kt >= set as f32 && kt <= 0.0 {
+                        if kt >= set as f32 && kt <= 0.25 {
                             times.push(kt);
                         }
                     }
                     for i in 0..f_track.len() {
                         let kt = f_track.get(i).t();
-                        if kt >= set as f32 && kt <= 0.0 {
+                        if kt >= set as f32 && kt <= 0.25 {
                             times.push(kt);
                         }
                     }
                     times.sort_by(f32::total_cmp);
                     times.dedup_by(|a, b| (*a - *b).abs() < 1e-6);
 
+                    let lead_start = (set + 0.12) as f32;
+                    let lead_end = (set + 0.12 + (lead_pos - bag).norm() / LEAD_PACE) as f32;
+
                     for &ts in &times {
                         let fp = sample_track(f_track, ts);
+                        let rp = sample_track(r_track, ts);
                         let infield_off = (fp - bag).dot(infield);
-                        assert!(
-                            infield_off > 0.0,
-                            "1B crossed onto foul side of 1B-2B line at t={ts:.3} (in={infield_off:.3} m)"
-                        );
-                        min_release_infield = min_release_infield.min(infield_off);
+                        if ts <= 0.0 {
+                            assert!(
+                                infield_off > 0.0,
+                                "1B crossed onto foul side of 1B-2B line at t={ts:.3} (in={infield_off:.3} m)"
+                            );
+                            min_release_infield = min_release_infield.min(infield_off);
+                        }
 
                         if ts <= d.commit as f32 {
-                            let rp = sample_track(r_track, ts);
                             let gap = horiz_dist(rp, fp);
                             assert!(
                                 gap >= MIN_HOLD_CLEARANCE_M,
-                                "held runner gap {:.3} m < {MIN_HOLD_CLEARANCE_M} m at t={ts:.3}",
-                                gap
+                                "held runner gap {gap:.3} m < {MIN_HOLD_CLEARANCE_M} m at t={ts:.3}"
                             );
                             min_hold_gap = min_hold_gap.min(gap);
+                        } else if ts >= lead_end {
+                            // After the runner reaches his primary lead and 1B releases to his
+                            // Savant DP spot, keep clean separation through early pitch flight.
+                            let gap = horiz_dist(rp, fp);
+                            assert!(
+                                gap >= MIN_RELEASE_CLEARANCE_M,
+                                "post-release runner-1B gap {gap:.3} m < {MIN_RELEASE_CLEARANCE_M} m at t={ts:.3}"
+                            );
+                            min_release_gap = min_release_gap.min(gap);
                         }
                     }
 
                     // Distance must grow monotonically as the runner leaves the bag for his primary lead.
-                    let lead_pos = step.viz.standing.iter().find(|x| x.0 == r1).unwrap().1;
-                    let lead_start = (set + 0.12) as f32;
-                    let lead_end = (set + 0.12 + (lead_pos - bag).norm() / LEAD_PACE) as f32;
                     let mut prev_gap = horiz_dist(
                         sample_track(r_track, lead_start),
                         sample_track(f_track, lead_start),
@@ -221,9 +259,19 @@ fn holding_first_baseman_clears_runner_and_lead_lane() {
         held_pickoffs > 0,
         "expected at least one held-runner pickoff throw to first"
     );
+    assert!(
+        rhb_close_leads > 0,
+        "expected at least one held RHB close lead across scanned games"
+    );
+    assert!(
+        lhb_close_leads > 0,
+        "expected at least one held LHB close lead across scanned games"
+    );
     assert!(min_hold_gap >= MIN_HOLD_CLEARANCE_M);
+    assert!(min_release_gap >= MIN_RELEASE_CLEARANCE_M);
     assert!(min_release_infield > 0.0);
+    assert!(max_lead_infield <= MAX_LEAD_INFIELD_OFFSET_M);
     println!(
-        "checked held_pitches={held_pitches}, held_pickoffs={held_pickoffs}, min_hold_gap={min_hold_gap:.3} m, min_release_infield={min_release_infield:.3} m"
+        "checked held_pitches={held_pitches}, held_pickoffs={held_pickoffs}, rhb_close={rhb_close_leads}, lhb_close={lhb_close_leads}, min_hold_gap={min_hold_gap:.3} m, min_release_gap={min_release_gap:.3} m, min_release_infield={min_release_infield:.3} m, max_lead_infield={max_lead_infield:.3} m"
     );
 }

@@ -1115,6 +1115,13 @@ pub fn take_track(base: u8, primary: f64, sh: &bb_agents::running::ShuffleParams
     out
 }
 
+/// Clearance behind the 1B–2B baseline (toward right field) during the lead, m [E] (#391).
+const FIRST_LEAD_BACK_M: f64 = 0.75;
+/// Distance to blend between the bag and the offset first-base lead path, m [E].
+const FIRST_LEAD_BLEND_M: f64 = 2.0;
+/// The first-base offset route has joined the 1B–2B line this far from first, m [E].
+const FIRST_LEAD_END_M: f64 = 12.0;
+
 /// Clearance from the third-base foul line during the lead, m [E].
 const THIRD_LEAD_FOUL_M: f64 = 0.6;
 /// Distance to blend between the foul-side lead and the line through the bags, m [E].
@@ -1124,13 +1131,23 @@ const THIRD_LEAD_END_M: f64 = 12.0;
 
 pub(crate) fn runner_path_pos(start: u8, s: f64) -> Vec3 {
     let on_path = path_pos(s);
-    if start != 3 {
-        return on_path;
+    match start {
+        1 => {
+            let from_first = s - BASE_L;
+            let blend = (from_first.min(FIRST_LEAD_END_M - from_first) / FIRST_LEAD_BLEND_M)
+                .clamp(0.0, 1.0);
+            let back = FIRST_LEAD_BACK_M * blend * core::f64::consts::FRAC_1_SQRT_2;
+            on_path + Vec3::new(back, back, 0.0)
+        }
+        3 => {
+            let from_third = s - 3.0 * BASE_L;
+            let blend = (from_third.min(THIRD_LEAD_END_M - from_third) / THIRD_LEAD_BLEND_M)
+                .clamp(0.0, 1.0);
+            let foul = THIRD_LEAD_FOUL_M * blend * core::f64::consts::FRAC_1_SQRT_2;
+            on_path - Vec3::new(foul, foul, 0.0)
+        }
+        _ => on_path,
     }
-    let from_third = s - 3.0 * BASE_L;
-    let blend = (from_third.min(THIRD_LEAD_END_M - from_third) / THIRD_LEAD_BLEND_M).clamp(0.0, 1.0);
-    let foul = THIRD_LEAD_FOUL_M * blend * core::f64::consts::FRAC_1_SQRT_2;
-    on_path - Vec3::new(foul, foul, 0.0)
 }
 
 /// Catch-to-release of a fielder who takes a throw at a base and throws on, as a fraction of
@@ -22237,7 +22254,8 @@ mod tests {
             let mut st = fx.st.clone();
             let out = simulate_live(&LiveInput { record: true, ..inp }, &mut st);
             let track = &out.actors.iter().find(|(id, _)| *id == R).unwrap().1;
-            (track[0].1 - base_pos(1)).norm()
+            let along = (base_pos(2) - base_pos(1)).normalized();
+            (track[0].1 - base_pos(1)).dot(along)
         };
         let (close, big) = (start_lead(LeadSize::Close), start_lead(LeadSize::Big));
         let want = primary_lead_m(1, LeadSize::Big) - primary_lead_m(1, LeadSize::Close);
@@ -27874,13 +27892,15 @@ mod tests {
         (r.s, r.direction, r.v) = (BASE_L + 1.5, -1.0, 6.0);
         r.dive = Some(DiveBack { base: 1, v: 6.0, t_touch: None, rec: 0 });
         // His hand is 0.4 m ahead of his path point, his feet 2.0 m behind the hand: the body
-        // runs from 1.1 m to 3.1 m up the line from first toward second.
-        let line = (base_pos(2) - base_pos(1)).normalized();
-        let side = Vec3::new(-line.y, line.x, 0.0);
+        // runs from 1.1 m to 3.1 m along his route from first toward second (behind the baseline).
+        let a = runner_path_pos(1, BASE_L + 1.1);
+        let b = runner_path_pos(1, BASE_L + 3.1);
+        let dir = (b - a).normalized();
+        let side = Vec3::new(-dir.y, dir.x, 0.0);
         let r = sim.r[1].clone();
-        let at_middle = base_pos(1) + line * 2.1 + side * 1.0;
+        let at_middle = (a + b) * 0.5 + side * 1.0;
         assert!((sim.tag_distance(&r, at_middle) - 1.0).abs() < 1e-6);
-        let past_feet = base_pos(1) + line * 4.1;
+        let past_feet = b + dir * 1.0;
         assert!((sim.tag_distance(&r, past_feet) - 1.0).abs() < 1e-6, "1.0 m beyond his feet");
         assert!((Sim::touch_s(&r) - (BASE_L + 1.1)).abs() < 1e-9);
     }
@@ -29008,5 +29028,51 @@ mod tests {
             "runner jumped {step:.3} m in one tick ({:.2} m/s)",
             step / DT
         );
+    }
+
+    // Issue #391: runners leading off first sit behind the 1B–2B baseline toward right field
+    // by `FIRST_LEAD_BACK_M`, blending smoothly from first base over `FIRST_LEAD_BLEND_M` and
+    // rejoining the baseline by `FIRST_LEAD_END_M`.
+    #[test]
+    fn first_base_lead_path_offsets_behind_baseline_and_rejoins_smoothly() {
+        let outfield = Vec3::new(1.0, 1.0, 0.0).normalized();
+        let bag = base_pos(1);
+        assert!((runner_path_pos(1, BASE_L) - bag).norm() < 1e-12);
+
+        for lead_m in [2.1, 3.1, 3.7, 4.5, 10.0] {
+            let s = BASE_L + lead_m;
+            let off = runner_path_pos(1, s) - path_pos(s);
+            let back = off.dot(outfield);
+            assert!(
+                (back - FIRST_LEAD_BACK_M).abs() < 1e-12,
+                "lead {lead_m} m: outfield offset {back:.6} m, expected {FIRST_LEAD_BACK_M}"
+            );
+            assert!(
+                (off - outfield * back).norm() < 1e-12,
+                "lead {lead_m} m: offset must be perpendicular to the 1B–2B baseline"
+            );
+        }
+
+        for lead_m in [FIRST_LEAD_END_M, 15.0, BASE_L] {
+            let s = BASE_L + lead_m;
+            assert!(
+                (runner_path_pos(1, s) - path_pos(s)).norm() < 1e-12,
+                "lead {lead_m} m: should rejoin the 1B–2B baseline"
+            );
+        }
+
+        let ds = 0.05;
+        let mut prev = runner_path_pos(1, BASE_L);
+        let steps = (BASE_L / ds) as usize;
+        for i in 1..=steps {
+            let s = BASE_L + i as f64 * ds;
+            let cur = runner_path_pos(1, s);
+            let jump = (cur - prev).norm();
+            assert!(
+                jump <= ds * 1.15,
+                "discontinuous step {jump:.4} m across ds={ds} m at s={s:.2}"
+            );
+            prev = cur;
+        }
     }
 }

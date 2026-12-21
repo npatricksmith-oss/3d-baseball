@@ -719,9 +719,15 @@ mod tests {
         let track = &pick.viz.actors.iter().find(|a| a.0 == d.agent).unwrap().1;
         let &(end, body) = track.last().unwrap();
         assert_eq!(end, d.t_end);
-        assert!(((body - d.hand_end).norm() - live::DIVE_REACH_M).abs() < 1e-8);
+        let bag = base_pos(d.base);
+        let along = (base_pos(d.base + 1) - bag).normalized();
+        let body_along = (body - bag).dot(along);
+        let hand_along = (d.hand_end - bag).dot(along);
+        let want_body = live::runner_path_pos(d.base, 27.432 * d.base as f64 + body_along);
+        assert!((body - want_body).norm() < 1e-8);
+        assert!((body_along - hand_along - live::DIVE_REACH_M).abs() < 1e-8);
         for pair in track.windows(2).filter(|w| w[0].0 >= d.t_leave) {
-            let speed = (pair[1].1 - pair[0].1).norm() / (pair[1].0 - pair[0].0);
+            let speed = (pair[1].1 - pair[0].1).dot(along).abs() / (pair[1].0 - pair[0].0);
             assert!((speed - 4.0).abs() < 1e-8, "{speed} m/s");
         }
     }
