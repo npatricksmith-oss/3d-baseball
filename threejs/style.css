@@ -285,6 +285,26 @@ canvas, #scoreboard, #line-score {
 #scoreboard strong, #scoreboard div:last-child {
   color: var(--gold);
 }
+#scoreboard .score-status {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+#scoreboard .bases-diamond {
+  width: 34px;
+  height: 25px;
+  flex-shrink: 0;
+  display: block;
+}
+#scoreboard .bases-diamond .base {
+  fill: transparent;
+  stroke: #ffffff80;
+  stroke-width: 1.5;
+}
+#scoreboard .bases-diamond .base.occupied {
+  fill: var(--gold);
+  stroke: var(--gold);
+}
 #steps button:disabled {
   opacity: 0.45;
   cursor: default;
