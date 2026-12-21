@@ -59,12 +59,21 @@ has loaded.
     to the base camera.
   - **Action cam** starts slightly above behind the catcher (keeping catcher, batter, plate, pitcher, and skyline in view) and glides smoothly along the field after contact toward the fielder making the play. It zooms in closer on a fielder attempting to catch a fly ball and stays further away on a hit or when there is action elsewhere on the bases.
   - **Stands** offers three fixed lower-bowl spectator seats (**Left field side**, **Behind home**, and **Right field side**) positioned inside each ballpark's seating bowl, with the spectator's gaze turning naturally toward live action.
-  - **Birds-eye view** holds a static zoomed-out view of the entire field—from the catcher through both foul poles, the outfield wall, and partial center-field bleachers—with relaxed fog and a bright ball glint so every player and the ball remain easy to follow.
+  - **Birds-eye view** holds a static zoomed-out view of the entire field—from the catcher through both foul poles, the outfield wall, and partial center-field bleachers—with relaxed fog and a small glint on a far ball so every player and the ball remain easy to follow.
 
 The seating rows and crossed mowing lines give the moving cameras
 fixed background landmarks. Spectators are a static, locally drawn
 texture on staggered rows. Soft shadows under the cleats fade as each
 foot rises. Park and base dimensions still come from the replay.
+
+The ball is drawn at its true size, 7.4 cm across (OBR 3.01). When it is
+smaller than 2 pixels on screen, a soft glint keeps it at about 2.5 pixels
+(3 in Birds-eye) so it does not disappear. The glint fades out as the ball
+grows and is never wider than a ball of 2 pixels or more. In flight the
+ball leaves a short white trail: ball-wide at the ball, narrowing and
+fading over the last 0.08 s of the flight (`ball-trail.js`). Every camera
+shows it after contact and on throws. Stands and Birds-eye also show it on
+the pitch. Action cam and Broadcast do not. A ball in a hand has no trail.
 
 ## Weather
 
