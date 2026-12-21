@@ -32,6 +32,7 @@ pub fn export(game: &mut Game, n: u8, half: &str) -> Result<Vec<Value>, Box<dyn 
     let mut plays = vec![];
     while game.st.inning <= n && !game.finished() {
         let side = game.st.half.batting();
+        let inning = game.st.inning;
         let selected = game.st.inning == n && (half == "both" || half == ["top", "bottom"][side]);
         let before = selected.then(|| snapshot(&game.st));
         // A pickoff can end the half or the game before another pitch.
@@ -46,15 +47,44 @@ pub fn export(game: &mut Game, n: u8, half: &str) -> Result<Vec<Value>, Box<dyn 
             after["inning"] = json!(n);
             after["top"] = json!(side == 0);
         }
-        plays.push(match action {
+        let mut play = match action {
             Action::Pitch(step) => pitch_replay(game, &step, side, before, after)?,
             Action::ThrowOver(pick) => pickoff_replay(game, &pick, before, after)?,
-        });
+        };
+        // The play that ends a half, or the game, carries the line score for the card shown after it.
+        if game.st.half.batting() != side || game.finished() {
+            play["pitch"]["lineScore"] = line_score(game, inning, side)?;
+        }
+        plays.push(play);
     }
     if plays.is_empty() {
         return Err("that inning or half was not played".into());
     }
     Ok(plays)
+}
+
+/// The line score as the sim's box score reads it from the event log so far: runs by inning
+/// (a home half not batted has no entry, which the viewer shows as X once the game is final),
+/// hits and errors. Read only; the game is not touched. The log already holds the start of the
+/// next half, so while the game goes on each side is cut to the halves played, `inning` for the
+/// side that just batted and for the home side after it, one fewer for the home side before it.
+fn line_score(game: &Game, inning: u8, side: usize) -> Result<Value, Box<dyn Error>> {
+    let box_score = bb_stats::box_score(&game.log_through(u32::MAX))
+        .map_err(|e| format!("line score: {e:?}"))?;
+    let mut runs = box_score.linescore;
+    if !game.finished() {
+        let played = [inning as usize, inning as usize - (side == 0) as usize];
+        for (side_runs, n) in runs.iter_mut().zip(played) {
+            side_runs.truncate(n);
+        }
+    }
+    Ok(json!({
+        "runs": runs,
+        "total": box_score.teams.each_ref().map(|t| t.runs),
+        "hits": box_score.teams.each_ref().map(|t| t.h),
+        "errors": box_score.teams.each_ref().map(|t| t.errors),
+        "final": game.finished(),
+    }))
 }
 
 fn pickoff_replay(
@@ -160,77 +190,144 @@ mod tests {
     use super::*;
 
     #[test]
-    fn steal_receiver_keeps_one_tag_at_the_timeline_time_even_when_late() {
-        for (seed, index, safe) in [(150, 21, true), (219, 16, false)] {
-            let mut game = Game::new(seed, true);
-            for _ in 0..index {
-                game.step_pitch().unwrap();
+    fn steal_tags_match_the_timeline_and_body_contact_suppresses_the_steal_call() {
+        let (mut early, mut late) = (0, 0);
+        // Send runners on marginal attempts too, to exercise both sides of the tag.
+        let aggressive = bb_agents::running::AdvanceParams {
+            caution_z: -1.0,
+            ..Default::default()
+        };
+        for seed in 0..4 {
+            let mut game = Game::new(seed, true).with_advance(aggressive);
+            while game.st.inning <= 2 {
+                let before = snapshot(&game.st);
+                let side = game.st.half.batting();
+                let Some(action) = game.step_action() else {
+                    break;
+                };
+                let Action::Pitch(mut step) = action else {
+                    continue;
+                };
+                let tagged: Vec<_> = step
+                    .viz
+                    .contests
+                    .iter()
+                    .filter(|c| c.t_tag.is_finite())
+                    .collect();
+                if tagged.is_empty() {
+                    continue;
+                }
+                let export = |s: &PitchStep| {
+                    pitch_replay(&game, s, side, before.clone(), snapshot(&game.st)).unwrap()
+                };
+                let live = export(&step);
+                let bytes = timeline::encode(&step, &game.st, &game.rosters);
+                let clip = flatbuffers::root::<tl::PlayTimeline>(&bytes).unwrap();
+                for c in tagged {
+                    let tag = clip
+                        .markers()
+                        .unwrap()
+                        .iter()
+                        .find(|m| m.kind() == tl::MarkerKind::Tag && m.agent() == c.cover)
+                        .unwrap();
+                    let catches = live["catches"].as_array().unwrap();
+                    let thrower = catches.iter().find(|v| v["id"] == c.thrower).unwrap();
+                    let receiver = catches.iter().find(|v| v["id"] == c.cover).unwrap();
+                    assert!(thrower["throwAt"].is_number() && receiver["at"].is_number());
+                    assert_eq!(
+                        receiver["tags"],
+                        json!([{"at": tag.t(), "runner": c.runner}])
+                    );
+                    let result = if c.t_tag < c.t_touch {
+                        early += 1;
+                        "caught stealing"
+                    } else {
+                        late += 1;
+                        if step.rules_events.iter().any(|e| matches!(e,
+                            Event::RunnerAdvanced { runner, cause: bb_rules::AdvanceCause::Steal, .. }
+                                if *runner == c.runner)) {
+                            "stole"
+                        } else {
+                            "advanced to"
+                        }
+                    };
+                    assert!(
+                        live["summary"].as_str().unwrap().contains(result),
+                        "{:?}",
+                        live["summary"]
+                    );
+                }
+                // A contradictory older recording can show the throw even
+                // though the ball hit the batter. Keep the action and result.
+                step.record.hit_batter = true;
+                let dead = export(&step);
+                assert_eq!(dead["catches"], live["catches"]);
+                assert_eq!(dead["pitch"]["after"], live["pitch"]["after"]);
+                let summary = dead["summary"].as_str().unwrap();
+                assert!(!summary.contains("stole") && !summary.contains("caught stealing"));
+                assert!(
+                    !summary.is_empty() && live["summary"].as_str().unwrap().starts_with(summary)
+                );
             }
-            let step = game.step_pitch().unwrap();
-            let c = &step.viz.contests[0];
-            assert_eq!(c.t_touch <= c.t_tag, safe);
-            let bytes = timeline::encode(&step, &game.st, &game.rosters);
-            let clip = flatbuffers::root::<tl::PlayTimeline>(&bytes).unwrap();
-            let tag = clip
-                .markers()
-                .unwrap()
-                .iter()
-                .find(|m| m.kind() == tl::MarkerKind::Tag && m.agent() == c.cover)
-                .unwrap();
-            let catches = pitch_catches(&step);
-            let receiver = catches.iter().find(|v| v["id"] == c.cover).unwrap();
-            assert_eq!(
-                receiver["tags"],
-                json!([{"at": tag.t(), "runner": c.runner}])
-            );
         }
-    }
-
-    #[test]
-    fn body_contact_preserves_the_record_but_does_not_announce_a_steal() {
-        for (seed, index, result) in [
-            (150, 21, "stole second"),
-            (219, 16, "caught stealing second"),
-        ] {
-            let mut game = Game::new(seed, true);
-            for _ in 0..index {
-                game.step_pitch().unwrap();
-            }
-            let before = snapshot(&game.st);
-            let side = game.st.half.batting();
-            let mut step = game.step_pitch().unwrap();
-            let export = |step: &PitchStep| {
-                pitch_replay(&game, step, side, before.clone(), snapshot(&game.st)).unwrap()
-            };
-            let live = export(&step);
-            assert!(live["summary"].as_str().unwrap().contains(result));
-            assert!(live["catches"][0]["throwAt"].is_number());
-            assert!(live["catches"][1]["at"].is_number());
-            step.record.hit_batter = true;
-            let dead = export(&step);
-            assert_eq!(dead["catches"], live["catches"]);
-            assert_eq!(dead["pitch"]["after"], live["pitch"]["after"]);
-            assert!(!dead["summary"].as_str().unwrap().contains(result));
-            assert!(dead["summary"].as_str().unwrap().contains("Strikeout"));
-        }
+        assert!(
+            early > 0 && late > 0,
+            "early tags {early}, late tags {late}"
+        );
     }
 
     #[test]
     fn swinging_strike_can_hit_the_batter_before_the_glove() {
-        let mut game = Game::new(23, true);
-        let before = snapshot(&game.st);
-        let mut step = game.step_pitch().unwrap();
-        let export = |step: &PitchStep| {
-            pitch_replay(&game, step, 0, before.clone(), snapshot(&game.st)).unwrap()
-        };
-        assert_eq!(export(&step)["catches"][0]["receive"], true);
-        // Same call as a miss, with the independent body contact flag set.
-        step.record.hit_batter = true;
-        let play = export(&step);
-        assert_eq!(play["pitch"]["hitBatter"], true);
-        assert_eq!(play["pitch"]["call"], "SwingingStrike");
-        assert_eq!(play["pitch"]["after"]["strikes"], 1);
-        assert_eq!(play["catches"], json!([]));
+        let mut checked = 0;
+        for seed in 0..3 {
+            let mut game = Game::new(seed, true);
+            while game.st.inning == 1 {
+                let before = snapshot(&game.st);
+                let side = game.st.half.batting();
+                let Some(action) = game.step_action() else {
+                    break;
+                };
+                let Action::Pitch(mut step) = action else {
+                    continue;
+                };
+                let miss = step.rules_events.iter().any(|e| {
+                    matches!(
+                        e,
+                        Event::PitchResult {
+                            call: PitchCall::SwingingStrike,
+                            ..
+                        }
+                    )
+                });
+                if !miss
+                    || step.record.hit_batter
+                    || !step.viz.secured.is_empty()
+                    || !step.pitch_flight.knots.iter().any(|k| k.s.r.y <= -0.4)
+                {
+                    continue;
+                }
+                let export = |s: &PitchStep| {
+                    pitch_replay(&game, s, side, before.clone(), snapshot(&game.st)).unwrap()
+                };
+                let live = export(&step);
+                assert!(
+                    live["catches"]
+                        .as_array()
+                        .unwrap()
+                        .iter()
+                        .any(|v| v["receive"] == true)
+                );
+                // Same call as a miss, with the independent body contact flag set.
+                step.record.hit_batter = true;
+                let play = export(&step);
+                assert_eq!(play["pitch"]["hitBatter"], true);
+                assert_eq!(play["pitch"]["call"], "SwingingStrike");
+                assert_eq!(play["pitch"]["after"], live["pitch"]["after"]);
+                assert_eq!(play["catches"], json!([]));
+                checked += 1;
+            }
+        }
+        assert!(checked > 0, "no swinging strikes received by the catcher");
     }
 
     #[test]
@@ -240,18 +337,21 @@ mod tests {
         let mut reference = Game::new(1, true);
         let mut index = 0;
         while reference.st.inning < 2 {
-            reference.step_pitch().unwrap();
-            index += 1;
+            if matches!(reference.step_action().unwrap(), Action::Pitch(_)) {
+                index += 1;
+            }
         }
         // Box scores are cumulative. Subtract the previous inning and check
         // each pitch against the corresponding prefix of the event log.
-        let score = |end| bb_stats::box_score(&game.log_through(end)).unwrap();
-        let prior = score(index);
-        let full = score(u32::MAX);
+        let score = |game: &Game| bb_stats::box_score(&game.log_through(u32::MAX)).unwrap();
+        let prior = score(&reference);
+        let full = score(&game);
         for side in 0..2 {
             let count = plays
                 .iter()
-                .filter(|p| p["pitch"]["before"]["top"] == (side == 0))
+                .filter(|p| {
+                    p["pitch"]["before"]["top"] == (side == 0) && p["pitch"]["call"] != "Pickoff"
+                })
                 .count();
             assert_eq!(
                 count as u32,
@@ -261,9 +361,15 @@ mod tests {
         for p in plays {
             let pitch = &p["pitch"];
             let side = reference.st.half.batting();
-            assert_eq!(p["index"], index);
             assert_eq!(pitch["before"], snapshot(&reference.st));
-            let step = reference.step_pitch().unwrap();
+            let Action::Pitch(step) = reference.step_action().unwrap() else {
+                assert_eq!(pitch["call"], "Pickoff");
+                assert_eq!(pitch["beforePitch"], index);
+                assert_eq!(p["index"], Value::Null);
+                assert_eq!(pitch["after"]["score"], json!(reference.st.score()));
+                continue;
+            };
+            assert_eq!(p["index"], index);
             assert_eq!(p["batter"], step.batter);
             assert!(step.rules_events.iter().any(|e| matches!(e,
                 Event::PitchResult { call, .. } if pitch["call"] == format!("{call:?}")
@@ -276,7 +382,10 @@ mod tests {
             assert_eq!(pitch["before"]["balls"], step.record.count.balls);
             assert_eq!(pitch["before"]["strikes"], step.record.count.strikes);
             index += 1;
-            assert_eq!(pitch["after"]["outs"], score(index).outs_by_half[2 + side]);
+            assert_eq!(
+                pitch["after"]["outs"],
+                score(&reference).outs_by_half[2 + side]
+            );
             assert_eq!(pitch["after"]["score"], json!(reference.st.score()));
             if pitch["after"]["outs"] != 3 {
                 assert_eq!(pitch["after"], snapshot(&reference.st));
@@ -286,25 +395,59 @@ mod tests {
     }
 
     #[test]
-    fn pickoff_ends_the_sixth_without_consuming_the_first_pitch_of_the_seventh() {
-        let mut game = Game::new(98, true);
-        let plays = export(&mut game, 6, "bottom").unwrap();
-        let last = plays.last().unwrap();
-        assert_eq!(last["summary"], "Picked off");
-        let pick = &last["pitch"];
-        assert_eq!(pick["before"], plays[plays.len() - 2]["pitch"]["after"]);
-        assert_eq!(pick["before"]["outs"], 2);
-        assert_eq!(pick["after"]["outs"], 3);
-        assert_eq!(pick["after"]["inning"], 6);
-        assert_eq!(pick["after"]["top"], false);
-        assert_eq!(
-            last["catches"][0]["tags"][0]["runner"],
-            pick["before"]["bases"][0]
-        );
-        assert_eq!((game.st.inning, game.st.half), (7, Half::Top));
-        let first = game.step_pitch().unwrap();
-        assert_eq!(pick["beforePitch"], first.play);
-        assert_eq!(first.play, 187);
+    fn a_pickoff_can_end_the_inning_without_consuming_the_next_pitch() {
+        use bb_game::play::FielderAttrs;
+        // Give the defense a quick move and a runner to pick off with two
+        // outs. Check every inning that ends on that throw.
+        let mut checked = 0;
+        for seed in 0..12 {
+            let mut game = Game::new(seed, true).with_fielders(std::array::from_fn(|i| {
+                FielderAttrs::average(i).with_throwing(80.0, 80.0, 80.0)
+            }));
+            while game.st.half == Half::Top {
+                game.step_action().unwrap();
+            }
+            game.st.outs = 2;
+            game.st.bases[0] = Some(game.st.lineup[1][8]);
+            let before = snapshot(&game.st);
+            let inning = game.st.inning;
+            let plays = export(&mut game, inning, "bottom").unwrap();
+            let (last, prior) = plays.split_last().unwrap();
+            let pick = &last["pitch"];
+            if pick["call"] != "Pickoff" {
+                continue;
+            }
+            assert_eq!(last["summary"], "Picked off");
+            assert_eq!(
+                &pick["before"],
+                prior.last().map_or(&before, |p| &p["pitch"]["after"])
+            );
+            assert_eq!(pick["before"]["outs"], 2);
+            assert_eq!(pick["after"]["outs"], 3);
+            assert_eq!(pick["after"]["inning"], inning);
+            assert_eq!(pick["after"]["top"], false);
+            let tags: Vec<_> = last["catches"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .flat_map(|c| c["tags"].as_array().unwrap())
+                .collect();
+            let [tag] = tags.as_slice() else {
+                panic!("expected one pickoff tag")
+            };
+            assert!(
+                tag["runner"].is_number()
+                    && pick["before"]["bases"]
+                        .as_array()
+                        .unwrap()
+                        .contains(&tag["runner"])
+            );
+            assert_eq!((game.st.inning, game.st.half), (inning + 1, Half::Top));
+            let first = game.step_pitch().unwrap();
+            assert_eq!(pick["beforePitch"], first.play);
+            checked += 1;
+        }
+        assert!(checked > 0, "no pickoffs for the third out");
     }
 
     #[test]
@@ -316,9 +459,10 @@ mod tests {
         assert_eq!(bottom[0]["pitch"]["before"]["outs"], 0);
         assert_eq!(bottom[0]["pitch"]["before"]["balls"], 0);
         assert_eq!(bottom[0]["pitch"]["before"]["strikes"], 0);
-        assert_eq!(top[0]["pitch"]["after"]["balls"], 1);
-        assert_eq!(top[0]["catches"][0]["receive"], true);
-        assert_eq!(top[3]["pitch"]["after"]["bases"][0], top[0]["batter"]);
+        assert_eq!(
+            top.last().unwrap()["pitch"]["after"]["score"],
+            bottom[0]["pitch"]["before"]["score"]
+        );
         assert_eq!([top, bottom].concat(), half("both"));
     }
 }

@@ -1,7 +1,52 @@
 import * as T from 'three'
 import { stands } from './stands.js'
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js'
-import { clay, dirtMap } from './dirt.js'
+import { clay, clayRoughness, dirtMaps } from './dirt.js'
+
+const WALL_PAD_WIDTH = 2.3
+const WALL_TILE_WIDTH = WALL_PAD_WIDTH * 2
+const WALL_PAD_HEIGHT = 2.3
+
+function seededRandom(initialSeed) {
+  let seed = initialSeed >>> 0
+  return () => {
+    seed = (Math.imul(1664525, seed) + 1013904223) >>> 0
+    return seed / 0x100000000
+  }
+}
+
+function clampByte(value, min = 0, max = 255) {
+  return Math.min(max, Math.max(min, Math.round(value)))
+}
+
+function makeDataTexture(pixels, width, height, colorSpace = T.NoColorSpace, wrapS = T.RepeatWrapping, wrapT = T.RepeatWrapping) {
+  const texture = new T.DataTexture(pixels, width, height, T.RGBAFormat)
+  texture.colorSpace = colorSpace
+  texture.magFilter = T.LinearFilter
+  texture.minFilter = T.LinearMipmapLinearFilter
+  texture.wrapS = wrapS
+  texture.wrapT = wrapT
+  texture.generateMipmaps = true
+  texture.anisotropy = 4
+  texture.needsUpdate = true
+  return texture
+}
+
+function configureCanvasTexture(canvas, colorSpace, wrapS = T.ClampToEdgeWrapping, wrapT = T.ClampToEdgeWrapping) {
+  const map = new T.CanvasTexture(canvas)
+  map.colorSpace = colorSpace
+  map.wrapS = wrapS
+  map.wrapT = wrapT
+  map.anisotropy = 4
+  return map
+}
+
+function stdMesh(parent, shape, materialOptions, x = 0, y = 0, z = 0) {
+  const obj = new T.Mesh(shape, new T.MeshStandardMaterial(materialOptions))
+  obj.position.set(x, y, z)
+  parent.add(obj)
+  return obj
+}
 
 export function mesh(parent, shape, color, x = 0, y = 0, z = 0) {
   const obj = new T.Mesh(shape, new T.MeshLambertMaterial({ color }))
@@ -10,65 +55,507 @@ export function mesh(parent, shape, color, x = 0, y = 0, z = 0) {
   return obj
 }
 
-function turf(p) {
-  const canvas = document.createElement('canvas')
-  canvas.width = canvas.height = 2048
+function worldCtx(canvas) {
   const ctx = canvas.getContext('2d')
   // Texture spans 200 m, starting 30 m behind home.
   ctx.scale(canvas.width / 200, -canvas.height / 200)
   ctx.translate(100, -170)
-  const dirt = clay
-  function circle(x, y, r, color = dirt) {
-    ctx.fillStyle = color
-    ctx.beginPath()
-    ctx.arc(x, y, r, 0, Math.PI * 2)
-    ctx.fill()
+  return ctx
+}
+
+// Create small seamless CanvasPatterns so grass blade mottling, clay grit, and
+// warning-track cinder aggregate paint rapidly over the 200 m field canvas.
+function makePatterns(ctx) {
+  function tile(size, draw) {
+    const c = document.createElement('canvas')
+    c.width = c.height = size
+    draw(c.getContext('2d'), size)
+    return ctx.createPattern(c, 'repeat')
   }
-  function stripe() {
+
+  const grass = tile(256, (t, n) => {
+    const rand = seededRandom(101)
+    // Fine turf grain and mowing-axis blade streaks without cloudy polka-dots.
+    for (let i = 0; i < 4200; i++) {
+      const x = rand() * n
+      const y = rand() * n
+      const w = 3 + rand() * 7
+      const h = 1 + rand() * 1.1
+      t.fillStyle = rand() > 0.48 ? 'rgba(235, 255, 205, 0.085)' : 'rgba(14, 36, 14, 0.095)'
+      t.fillRect(x, y, w, h)
+    }
+    for (let i = 0; i < 2400; i++) {
+      const x = rand() * n
+      const y = rand() * n
+      t.fillStyle = rand() > 0.5 ? 'rgba(225, 252, 192, 0.08)' : 'rgba(18, 42, 18, 0.08)'
+      t.fillRect(x, y, 1.4, 2 + rand() * 2)
+    }
+  })
+
+  const grassBump = tile(256, (t, n) => {
+    const rand = seededRandom(107)
+    t.fillStyle = 'rgb(128,128,128)'
+    t.fillRect(0, 0, n, n)
+    for (let i = 0; i < 3800; i++) {
+      const x = rand() * n
+      const y = rand() * n
+      const w = 2.5 + rand() * 6
+      t.fillStyle = rand() > 0.5 ? 'rgba(192,192,192,0.22)' : 'rgba(68,68,68,0.22)'
+      t.fillRect(x, y, w, 1.2)
+    }
+  })
+
+  const skin = tile(256, (t, n) => {
+    const rand = seededRandom(211)
+    for (let i = 0; i < 260; i++) {
+      const x = rand() * n
+      const y = rand() * n
+      const r = 3 + rand() * 10
+      t.fillStyle = rand() > 0.48 ? 'rgba(234, 193, 141, 0.06)' : 'rgba(80, 47, 38, 0.06)'
+      t.beginPath()
+      t.arc(x, y, r, 0, Math.PI * 2)
+      t.fill()
+    }
+    for (let i = 0; i < 2200; i++) {
+      const x = rand() * n
+      const y = rand() * n
+      const s = 1 + rand() * 1.6
+      t.fillStyle = rand() > 0.5 ? 'rgba(244, 210, 165, 0.14)' : 'rgba(76, 44, 34, 0.14)'
+      t.fillRect(x, y, s, s)
+    }
+  })
+
+  const skinBump = tile(256, (t, n) => {
+    const rand = seededRandom(223)
+    t.fillStyle = 'rgb(128,128,128)'
+    t.fillRect(0, 0, n, n)
+    for (let i = 0; i < 2400; i++) {
+      const x = rand() * n
+      const y = rand() * n
+      const s = 1 + rand() * 1.8
+      t.fillStyle = rand() > 0.5 ? 'rgba(188,188,188,0.24)' : 'rgba(68,68,68,0.24)'
+      t.fillRect(x, y, s, s)
+    }
+  })
+
+  const track = tile(256, (t, n) => {
+    const rand = seededRandom(307)
+    for (let i = 0; i < 4200; i++) {
+      const x = rand() * n
+      const y = rand() * n
+      const s = 1 + rand() * 1.8
+      t.fillStyle = rand() > 0.45 ? 'rgba(218, 162, 126, 0.24)' : 'rgba(62, 32, 22, 0.26)'
+      t.fillRect(x, y, s, s)
+    }
+  })
+
+  const trackBump = tile(256, (t, n) => {
+    const rand = seededRandom(311)
+    t.fillStyle = 'rgb(128,128,128)'
+    t.fillRect(0, 0, n, n)
+    for (let i = 0; i < 4200; i++) {
+      const x = rand() * n
+      const y = rand() * n
+      const s = 1 + rand() * 1.9
+      t.fillStyle = rand() > 0.5 ? 'rgba(222,222,222,0.3)' : 'rgba(42,42,42,0.3)'
+      t.fillRect(x, y, s, s)
+    }
+  })
+
+  return { grass, grassBump, skin, skinBump, track, trackBump }
+}
+
+function turfTextures(p) {
+  if (typeof document === 'undefined') return { map: null, bumpMap: null, roughnessMap: null }
+  const mapCanvas = document.createElement('canvas')
+  mapCanvas.width = mapCanvas.height = 2048
+  const roughCanvas = document.createElement('canvas')
+  roughCanvas.width = roughCanvas.height = 1024
+  const bumpCanvas = document.createElement('canvas')
+  bumpCanvas.width = bumpCanvas.height = 1024
+
+  const ctx = worldCtx(mapCanvas)
+  const rctx = worldCtx(roughCanvas)
+  const bctx = worldCtx(bumpCanvas)
+  const patterns = makePatterns(ctx)
+  const rand = seededRandom(577)
+
+  const dirt = clay
+  const clayRough = `rgb(${clampByte(clayRoughness * 255)},${clampByte(clayRoughness * 255)},${clampByte(clayRoughness * 255)})`
+  const darkStripe = '#386d36'
+  const lightStripe = '#539149'
+  const darkStripeRough = 'rgb(244,244,244)'
+  const lightStripeRough = 'rgb(192,192,192)'
+
+  function circlePath(c, x, y, r) {
+    c.beginPath()
+    c.arc(x, y, r, 0, Math.PI * 2)
+  }
+
+  function circle(c, x, y, r, color) {
+    c.fillStyle = color
+    circlePath(c, x, y, r)
+    c.fill()
+  }
+
+  function stripe(c, evenColor, oddColor, withTracks = false) {
     for (let i = -15; i < 25; i++) {
-      ctx.fillStyle = i % 2 ? '#407942' : '#518a49'
-      ctx.fillRect(-100, i * 8, 200, 8)
+      const y = i * 8
+      c.fillStyle = i % 2 ? evenColor : oddColor
+      c.fillRect(-100, y, 200, 8)
+      if (withTracks) {
+        // Subtle mower deck edge and roller sheen variation across each pass.
+        c.fillStyle = i % 2 ? 'rgba(18, 42, 16, 0.13)' : 'rgba(220, 248, 180, 0.09)'
+        c.fillRect(-100, y + 0.12, 200, 0.42)
+        c.fillRect(-100, y + 7.46, 200, 0.42)
+        c.fillStyle = i % 2 ? 'rgba(210, 240, 170, 0.05)' : 'rgba(20, 44, 18, 0.05)'
+        c.fillRect(-100, y + 2.2, 200, 3.6)
+      }
     }
   }
-  stripe()
-  // Mowing passes leave a second, lighter set of registration lines.
-  ctx.save()
-  ctx.translate(0, 23)
-  ctx.rotate(0.56)
-  ctx.globalAlpha = 0.36
-  stripe()
-  ctx.restore()
+
+  // Base mowing stripes in albedo, paired with directional sheen in roughness
+  // (blades leaning away scatter matte ~0.96; leaning toward sheen ~0.75).
+  stripe(ctx, darkStripe, lightStripe, true)
+  stripe(rctx, darkStripeRough, lightStripeRough)
+  bctx.fillStyle = 'rgb(128,128,128)'
+  bctx.fillRect(-100, -30, 200, 200)
+  stripe(bctx, 'rgb(110,110,110)', 'rgb(146,146,146)')
+
+  // Second lighter cross-mowing pass gives broadcast turf its woven diamond sheen.
+  for (const [c, a, b, alpha] of [
+    [ctx, darkStripe, lightStripe, 0.3],
+    [rctx, darkStripeRough, lightStripeRough, 0.34],
+    [bctx, 'rgb(114,114,114)', 'rgb(142,142,142)', 0.28],
+  ]) {
+    c.save()
+    c.translate(0, 23)
+    c.rotate(0.56)
+    c.globalAlpha = alpha
+    stripe(c, a, b, false)
+    c.restore()
+  }
+
+  // Very subtle broad sunlit/shaded turf tone shifts keep the outfield organic without blotches.
+  for (let i = 0; i < 24; i++) {
+    const x = (rand() * 2 - 1) * 90
+    const y = rand() * 145
+    const rx = 14 + rand() * 22
+    const ry = 10 + rand() * 18
+    const light = rand() > 0.5
+    ctx.save()
+    ctx.translate(x, y)
+    ctx.rotate(rand() * Math.PI)
+    ctx.scale(rx, ry)
+    const g = ctx.createRadialGradient(0, 0, 0, 0, 0, 1)
+    g.addColorStop(0, light ? 'rgba(130, 178, 86, 0.032)' : 'rgba(24, 54, 24, 0.035)')
+    g.addColorStop(1, 'rgba(0,0,0,0)')
+    ctx.fillStyle = g
+    ctx.fillRect(-1, -1, 2, 2)
+    ctx.restore()
+  }
+
+  // Stamp tiled grass blade grain across albedo and bump (pattern scaled in metres).
+  function stampPattern(c, pattern, meterSize, alpha) {
+    c.save()
+    c.globalAlpha = alpha
+    c.scale(meterSize / 256, meterSize / 256)
+    c.fillStyle = pattern
+    c.fillRect((-100 * 256) / meterSize, (-30 * 256) / meterSize, (200 * 256) / meterSize, (200 * 256) / meterSize)
+    c.restore()
+  }
+  stampPattern(ctx, patterns.grass, 10, 0.85)
+  stampPattern(bctx, patterns.grassBump, 9, 0.55)
+
   const d = p.base / Math.SQRT2
-  ctx.fillStyle = dirt
-  ctx.beginPath()
-  ctx.moveTo(0, -2)
-  ctx.lineTo(d + 2, d)
-  ctx.arc(0, p.rubber, p.dirt, 0.56, Math.PI - 0.56)
-  ctx.lineTo(-d - 2, d)
-  ctx.fill()
-  ctx.save()
-  ctx.translate(0, d)
-  ctx.rotate(Math.PI / 4)
   const half = p.base / 2 - 0.9
-  ctx.beginPath()
-  ctx.rect(-half, -half, half * 2, half * 2)
-  ctx.clip()
-  ctx.rotate(-Math.PI / 4)
-  ctx.translate(0, -d)
-  stripe()
-  ctx.restore()
-  for (const x of [-d, d]) circle(x, d, p.cut)
-  circle(0, 2 * d, p.cut)
-  circle(0, 0.216, p.homeRadius)
-  circle(0, p.mound, p.moundRadius)
-  ctx.beginPath()
-  for (const [x, y] of p.fence) ctx.lineTo(x, y)
-  ctx.lineWidth = 9
-  ctx.strokeStyle = '#a46445'
+
+  function skinPath(c) {
+    c.beginPath()
+    c.moveTo(0, -2)
+    c.lineTo(d + 2, d)
+    c.arc(0, p.rubber, p.dirt, 0.56, Math.PI - 0.56)
+    c.lineTo(-d - 2, d)
+    c.closePath()
+  }
+
+  function turfLipStroke(c, x, y, r, mode = 'map') {
+    c.save()
+    circlePath(c, x, y, r + (mode === 'bump' ? 0.18 : 0.16))
+    c.strokeStyle = mode === 'bump' ? 'rgb(170,170,170)' : 'rgba(26, 50, 24, 0.52)'
+    c.lineWidth = mode === 'bump' ? 0.36 : 0.32
+    c.stroke()
+    c.restore()
+  }
+
+  // Outer cut-turf lips for the infield skin and the grass-facing arcs of home and the bases.
+  // Drawing home/base lips before filling skinPath keeps dirt-to-dirt borders completely clean.
+  ctx.save()
+  skinPath(ctx)
+  ctx.strokeStyle = 'rgba(26, 48, 24, 0.56)'
+  ctx.lineWidth = 0.72
   ctx.stroke()
-  const map = new T.CanvasTexture(canvas)
-  map.colorSpace = T.SRGBColorSpace
-  return map
+  ctx.restore()
+  bctx.save()
+  skinPath(bctx)
+  bctx.strokeStyle = 'rgb(176,176,176)'
+  bctx.lineWidth = 0.85
+  bctx.stroke()
+  bctx.restore()
+  for (const x of [-d, d]) {
+    turfLipStroke(ctx, x, d, p.cut, 'map')
+    turfLipStroke(bctx, x, d, p.cut, 'bump')
+  }
+  turfLipStroke(ctx, 0, 2 * d, p.cut, 'map')
+  turfLipStroke(bctx, 0, 2 * d, p.cut, 'bump')
+  turfLipStroke(ctx, 0, 0.216, p.homeRadius, 'map')
+  turfLipStroke(bctx, 0, 0.216, p.homeRadius, 'bump')
+
+  // Fill infield skin across albedo, roughness, and bump.
+  for (const [c, fill] of [
+    [ctx, dirt],
+    [rctx, clayRough],
+    [bctx, 'rgb(122,122,122)'],
+  ]) {
+    skinPath(c)
+    c.fillStyle = fill
+    c.fill()
+  }
+
+  // Detail strictly inside the infield skin: concentric rake arcs, moisture
+  // variation, subtle worn basepaths, and ready-position infielder scuff spots.
+  function decorateSkin(c, mode) {
+    c.save()
+    skinPath(c)
+    c.clip()
+    if (mode === 'map') {
+      stampPattern(c, patterns.skin, 12, 0.85)
+    } else if (mode === 'bump') {
+      stampPattern(c, patterns.skinBump, 9, 0.55)
+    }
+
+    // Concentric drag-rake arcs centered on the rubber.
+    for (let r = 18; r < p.dirt + 0.5; r += 0.78) {
+      c.beginPath()
+      c.arc(0, p.rubber, r, 0.25, Math.PI - 0.25)
+      if (mode === 'map') {
+        c.strokeStyle = Math.round(r / 0.78) % 2 ? 'rgba(78, 44, 32, 0.085)' : 'rgba(238, 198, 148, 0.085)'
+      } else if (mode === 'rough') {
+        c.strokeStyle = Math.round(r / 0.78) % 2 ? 'rgba(204,204,204,0.22)' : 'rgba(244,244,244,0.22)'
+      } else {
+        c.strokeStyle = Math.round(r / 0.78) % 2 ? 'rgba(84,84,84,0.34)' : 'rgba(176,176,176,0.34)'
+      }
+      c.lineWidth = 0.32
+      c.stroke()
+    }
+
+    // Moisture/loam blotches: damp darker clay is smoother, dry dusty patches rougher.
+    const skinRand = seededRandom(709)
+    for (let i = 0; i < 42; i++) {
+      const x = (skinRand() * 2 - 1) * p.dirt * 0.95
+      const y = skinRand() * (p.rubber + p.dirt)
+      const rx = 1.6 + skinRand() * 4.8
+      const ry = 1.2 + skinRand() * 3.4
+      const damp = skinRand() > 0.48
+      c.save()
+      c.translate(x, y)
+      c.rotate(skinRand() * Math.PI)
+      c.scale(rx, ry)
+      const g = c.createRadialGradient(0, 0, 0, 0, 0, 1)
+      if (mode === 'map') {
+        g.addColorStop(0, damp ? 'rgba(92, 54, 38, 0.14)' : 'rgba(228, 182, 132, 0.14)')
+      } else if (mode === 'rough') {
+        g.addColorStop(0, damp ? 'rgba(182,182,182,0.35)' : 'rgba(246,246,246,0.32)')
+      } else {
+        g.addColorStop(0, damp ? 'rgba(104,104,104,0.2)' : 'rgba(154,154,154,0.2)')
+      }
+      g.addColorStop(1, 'rgba(0,0,0,0)')
+      c.fillStyle = g
+      c.fillRect(-1, -1, 2, 2)
+      c.restore()
+    }
+
+    // Subtle worn basepaths between home and all three bags.
+    c.beginPath()
+    c.moveTo(0, 0.2)
+    c.lineTo(d, d)
+    c.lineTo(0, 2 * d)
+    c.lineTo(-d, d)
+    c.closePath()
+    c.lineJoin = 'round'
+    c.lineWidth = 1.7
+    if (mode === 'map') c.strokeStyle = 'rgba(232, 186, 134, 0.15)'
+    else if (mode === 'rough') c.strokeStyle = 'rgba(240, 240, 240, 0.24)'
+    else c.strokeStyle = 'rgba(104, 104, 104, 0.26)'
+    c.stroke()
+
+    // Infielder ready-position dirt wear spots just inside the outfield arc.
+    for (const [wx, wy] of [
+      [-16.2, 21.5],
+      [-7.2, 34.5],
+      [7.2, 34.5],
+      [16.2, 21.5],
+    ]) {
+      c.save()
+      c.translate(wx, wy)
+      c.scale(2.8, 1.9)
+      const g = c.createRadialGradient(0, 0, 0, 0, 0, 1)
+      if (mode === 'map') g.addColorStop(0, 'rgba(84, 50, 36, 0.18)')
+      else if (mode === 'rough') g.addColorStop(0, 'rgba(196,196,196,0.3)')
+      else g.addColorStop(0, 'rgba(96,96,96,0.28)')
+      g.addColorStop(1, 'rgba(0,0,0,0)')
+      c.fillStyle = g
+      c.fillRect(-1, -1, 2, 2)
+      c.restore()
+    }
+
+    // Subtle crisp dark seam right inside the skin edge where dirt meets grass.
+    skinPath(c)
+    if (mode === 'map') c.strokeStyle = 'rgba(68, 40, 28, 0.32)'
+    else if (mode === 'rough') c.strokeStyle = 'rgba(202,202,202,0.3)'
+    else c.strokeStyle = 'rgba(72,72,72,0.45)'
+    c.lineWidth = 0.52
+    c.stroke()
+    c.restore()
+  }
+  decorateSkin(ctx, 'map')
+  decorateSkin(rctx, 'rough')
+  decorateSkin(bctx, 'bump')
+
+  // Infield grass diamond with tighter checkerboard stripes and crisp edge lip.
+  function diamondPath(c) {
+    c.save()
+    c.translate(0, d)
+    c.rotate(Math.PI / 4)
+    c.beginPath()
+    c.rect(-half, -half, half * 2, half * 2)
+    c.restore()
+  }
+  diamondPath(ctx)
+  ctx.strokeStyle = 'rgba(66, 38, 26, 0.38)'
+  ctx.lineWidth = 0.55
+  ctx.stroke()
+  diamondPath(bctx)
+  bctx.strokeStyle = 'rgb(74,74,74)'
+  bctx.lineWidth = 0.65
+  bctx.stroke()
+
+  for (const [c, a, b, mode] of [
+    [ctx, darkStripe, lightStripe, 'map'],
+    [rctx, darkStripeRough, lightStripeRough, 'rough'],
+    [bctx, 'rgb(110,110,110)', 'rgb(146,146,146)', 'bump'],
+  ]) {
+    c.save()
+    diamondPath(c)
+    c.clip()
+    stripe(c, a, b, mode === 'map')
+    c.save()
+    c.translate(0, d)
+    c.rotate(Math.PI / 2)
+    c.translate(0, -d)
+    c.globalAlpha = 0.32
+    stripe(c, a, b, false)
+    c.restore()
+    if (mode === 'map') {
+      stampPattern(c, patterns.grass, 8, 0.9)
+      for (const x of [-d, d]) turfLipStroke(c, x, d, p.cut, 'map')
+      turfLipStroke(c, 0, 2 * d, p.cut, 'map')
+      turfLipStroke(c, 0, p.mound, p.moundRadius, 'map')
+      diamondPath(c)
+      c.strokeStyle = 'rgba(26, 50, 24, 0.48)'
+      c.lineWidth = 0.45
+      c.stroke()
+    } else if (mode === 'bump') {
+      stampPattern(c, patterns.grassBump, 8, 0.6)
+      for (const x of [-d, d]) turfLipStroke(c, x, d, p.cut, 'bump')
+      turfLipStroke(c, 0, 2 * d, p.cut, 'bump')
+      turfLipStroke(c, 0, p.mound, p.moundRadius, 'bump')
+      diamondPath(c)
+      c.strokeStyle = 'rgb(174,174,174)'
+      c.lineWidth = 0.45
+      c.stroke()
+    }
+    c.restore()
+  }
+
+  // Paint plain clay rims over the circular cutouts so dirt disks blend seamlessly into clay.
+  function cutCircle(x, y, r) {
+    circle(ctx, x, y, r, dirt)
+    circle(rctx, x, y, r, clayRough)
+    circle(bctx, x, y, r, 'rgb(128,128,128)')
+  }
+  for (const x of [-d, d]) cutCircle(x, d, p.cut)
+  cutCircle(0, 2 * d, p.cut)
+  cutCircle(0, 0.216, p.homeRadius)
+  cutCircle(0, p.mound, p.moundRadius)
+
+  // Warning track: coarse crushed cinder with curved roller lanes & grass edge lip.
+  function fencePath(c) {
+    c.beginPath()
+    for (const [i, [x, y]] of p.fence.entries()) {
+      if (i === 0) c.moveTo(x, y)
+      else c.lineTo(x, y)
+    }
+  }
+  ctx.save()
+  ctx.lineCap = 'round'
+  ctx.lineJoin = 'round'
+  fencePath(ctx)
+  ctx.strokeStyle = 'rgba(26, 48, 24, 0.52)'
+  ctx.lineWidth = 9.6
+  ctx.stroke()
+  fencePath(ctx)
+  ctx.strokeStyle = '#94593f'
+  ctx.lineWidth = 9
+  ctx.stroke()
+  fencePath(ctx)
+  ctx.strokeStyle = patterns.track
+  ctx.lineWidth = 8.9
+  ctx.stroke()
+  // Subtle roller/rake lanes following the fence arc.
+  for (const [width, color] of [
+    [6.6, 'rgba(232, 180, 140, 0.08)'],
+    [4.4, 'rgba(68, 36, 24, 0.09)'],
+    [2.1, 'rgba(232, 180, 140, 0.07)'],
+  ]) {
+    fencePath(ctx)
+    ctx.strokeStyle = color
+    ctx.lineWidth = width
+    ctx.stroke()
+  }
+  ctx.restore()
+
+  rctx.save()
+  rctx.lineCap = 'round'
+  rctx.lineJoin = 'round'
+  fencePath(rctx)
+  rctx.strokeStyle = 'rgb(245,245,245)'
+  rctx.lineWidth = 9.1
+  rctx.stroke()
+  rctx.restore()
+
+  bctx.save()
+  bctx.lineCap = 'round'
+  bctx.lineJoin = 'round'
+  fencePath(bctx)
+  bctx.strokeStyle = 'rgb(174,174,174)'
+  bctx.lineWidth = 9.6
+  bctx.stroke()
+  fencePath(bctx)
+  bctx.strokeStyle = 'rgb(120,120,120)'
+  bctx.lineWidth = 9
+  bctx.stroke()
+  fencePath(bctx)
+  bctx.strokeStyle = patterns.trackBump
+  bctx.lineWidth = 8.8
+  bctx.stroke()
+  bctx.restore()
+
+  return {
+    map: configureCanvasTexture(mapCanvas, T.SRGBColorSpace),
+    roughnessMap: configureCanvasTexture(roughCanvas, T.NoColorSpace),
+    bumpMap: configureCanvasTexture(bumpCanvas, T.NoColorSpace),
+  }
 }
 
 // The chalk should stay crisp right down to a shoe. Draw all
@@ -109,12 +596,239 @@ export function markings(poles) {
   return new T.ShapeGeometry(shapes)
 }
 
+// Beveled rubber home plate cap sitting flush over the chalk plate footprint.
+function homePlateGeometry() {
+  const shape = new T.Shape([
+    new T.Vector2(0, 0),
+    new T.Vector2(0.216, 0.216),
+    new T.Vector2(0.216, 0.432),
+    new T.Vector2(-0.216, 0.432),
+    new T.Vector2(-0.216, 0.216),
+  ])
+  return new T.ExtrudeGeometry(shape, {
+    depth: 0.004,
+    bevelEnabled: true,
+    bevelThickness: 0.002,
+    bevelSize: 0.004,
+    bevelSegments: 1,
+  })
+}
+
+// Pure DataTexture generators (safe in Node headless tests and fast at startup).
+export function groundGrainTexture() {
+  const n = 512
+  const pixels = new Uint8Array(4 * n * n)
+  const rand = seededRandom(13)
+  const twoPi = Math.PI * 2
+  for (let y = 0; y < n; y++) {
+    const ty = (twoPi * y) / n
+    for (let x = 0; x < n; x++) {
+      const tx = (twoPi * x) / n
+      // Periodic fine grain and subtle mowing texture without cloudy patches.
+      const broad = Math.sin(tx * 2 + Math.cos(ty * 2)) * Math.cos(ty * 3 - tx)
+      const clump = Math.sin(tx * 7 + ty * 5) * 0.6 + Math.cos(tx * 11 - ty * 9) * 0.4
+      const rake = Math.cos(ty * 17 + tx * 3)
+      const fine = (rand() + rand() - 1) * 40
+      const value = clampByte(218 + broad * 5 + clump * 6 + rake * 10 + fine, 152, 255)
+      const i = 4 * (y * n + x)
+      pixels[i] = pixels[i + 1] = pixels[i + 2] = value
+      pixels[i + 3] = 255
+    }
+  }
+  const texture = makeDataTexture(pixels, n, n, T.NoColorSpace)
+  texture.repeat.set(25, 25)
+  return texture
+}
+
+// Two side-by-side vinyl wall cushions per tile so adjacent pads vary subtly.
+export function wallPadTextures() {
+  const n = 512
+  const albedo = new Uint8Array(4 * n * n)
+  const bump = new Uint8Array(4 * n * n)
+  const rough = new Uint8Array(4 * n * n)
+  const rand = seededRandom(887)
+  for (let y = 0; y < n; y++) {
+    const v = y / n
+    // Distance from horizontal pad joint (0 and 1).
+    const dyEdge = Math.min(v, 1 - v)
+    const hBevel = T.MathUtils.smoothstep(dyEdge, 0.008, 0.055)
+    const hGroove = T.MathUtils.smoothstep(dyEdge, 0.0, 0.016)
+    const hWelt = Math.exp(-(((dyEdge - 0.032) / 0.008) ** 2))
+    for (let x = 0; x < n; x++) {
+      const u = x / n
+      const panel = u < 0.5 ? 0 : 1
+      const localU = (u * 2) % 1
+      const dxEdge = Math.min(localU, 1 - localU)
+      const vBevel = T.MathUtils.smoothstep(dxEdge, 0.008, 0.075)
+      const vGroove = T.MathUtils.smoothstep(dxEdge, 0.0, 0.018)
+      const vWelt = Math.exp(-(((dxEdge - 0.04) / 0.01) ** 2))
+
+      const bevel = Math.min(hBevel, vBevel)
+      const groove = Math.min(hGroove, vGroove)
+      const welt = Math.max(hWelt, vWelt)
+      const crown = Math.sin(localU * Math.PI) * Math.sin(v * Math.PI)
+      // Gentle vinyl grain & vertical weathering keeps cushions rich up close and wide.
+      const grain = (rand() - 0.5) * 14 + Math.sin(u * Math.PI * 64) * Math.sin(v * Math.PI * 64) * 3
+      const panelTint = panel === 0 ? 1.0 : 0.96
+      const wear = Math.sin(v * Math.PI * 3 + panel * 1.9) * 4 + (1 - v) * -10
+      const baseAlbedo = (118 + 124 * groove + 18 * crown + wear + grain * 0.6) * panelTint
+      const a = clampByte(baseAlbedo, 92, 255)
+
+      const height = 22 + 190 * bevel + 22 * crown + 12 * welt + grain * 0.9
+      const b = clampByte(height, 10, 255)
+
+      // Cushioned vinyl reads satin-matte (~0.70–0.80); seams and scuffs stay matte (~0.94).
+      const rv = clampByte(242 - 62 * bevel - 10 * crown + (1 - v) * 10 + grain * 0.5, 168, 250)
+
+      const i = 4 * (y * n + x)
+      albedo[i] = albedo[i + 1] = albedo[i + 2] = a
+      albedo[i + 3] = 255
+      bump[i] = bump[i + 1] = bump[i + 2] = b
+      bump[i + 3] = 255
+      rough[i] = rough[i + 1] = rough[i + 2] = rv
+      rough[i + 3] = 255
+    }
+  }
+  return {
+    map: makeDataTexture(albedo, n, n, T.SRGBColorSpace),
+    bumpMap: makeDataTexture(bump, n, n, T.NoColorSpace),
+    roughnessMap: makeDataTexture(rough, n, n, T.NoColorSpace),
+  }
+}
+
+export function rubberGrainTexture() {
+  const n = 128
+  const pixels = new Uint8Array(4 * n * n)
+  const rand = seededRandom(349)
+  const twoPi = Math.PI * 2
+  for (let y = 0; y < n; y++) {
+    for (let x = 0; x < n; x++) {
+      const dimple = Math.sin((twoPi * x * 12) / n) * Math.sin((twoPi * y * 12) / n)
+      const val = clampByte(128 + dimple * 24 + (rand() - 0.5) * 48, 32, 224)
+      const i = 4 * (y * n + x)
+      pixels[i] = pixels[i + 1] = pixels[i + 2] = val
+      pixels[i + 3] = 255
+    }
+  }
+  return makeDataTexture(pixels, n, n, T.NoColorSpace)
+}
+
+export function chalkTextures() {
+  const n = 256
+  const albedo = new Uint8Array(4 * n * n)
+  const bump = new Uint8Array(4 * n * n)
+  const rough = new Uint8Array(4 * n * n)
+  const rand = seededRandom(619)
+  const twoPi = Math.PI * 2
+  for (let y = 0; y < n; y++) {
+    const ty = (twoPi * y) / n
+    for (let x = 0; x < n; x++) {
+      const tx = (twoPi * x) / n
+      const patch = Math.sin(tx * 3 + Math.cos(ty * 2)) * Math.cos(ty * 4 - tx)
+      const dust = rand()
+      const grit = (rand() - 0.5) * 28
+      // Tiny clay specks peeking through dusty chalk keep lines grounded in dirt.
+      const claySpeck = dust > 0.945 ? 1 : 0
+      const i = 4 * (y * n + x)
+      const tone = 240 + patch * 10 + grit * 0.45
+      albedo[i] = clampByte(claySpeck ? 196 : tone, 175, 255)
+      albedo[i + 1] = clampByte(claySpeck ? 158 : tone - 2, 140, 255)
+      albedo[i + 2] = clampByte(claySpeck ? 132 : tone - 7, 118, 250)
+      albedo[i + 3] = 255
+      const b = clampByte(132 + patch * 18 + grit * 1.6 - claySpeck * 28, 30, 240)
+      bump[i] = bump[i + 1] = bump[i + 2] = b
+      bump[i + 3] = 255
+      const rv = clampByte(242 + patch * 6 + (rand() - 0.5) * 14, 228, 255)
+      rough[i] = rough[i + 1] = rough[i + 2] = rv
+      rough[i + 3] = 255
+    }
+  }
+  const map = makeDataTexture(albedo, n, n, T.SRGBColorSpace)
+  const bumpMap = makeDataTexture(bump, n, n, T.NoColorSpace)
+  const roughnessMap = makeDataTexture(rough, n, n, T.NoColorSpace)
+  for (const tex of [map, bumpMap, roughnessMap]) tex.repeat.set(1.6, 1.6)
+  return { map, bumpMap, roughnessMap }
+}
+
+export function baseTextures() {
+  const n = 256
+  const albedo = new Uint8Array(4 * n * n)
+  const bump = new Uint8Array(4 * n * n)
+  const rough = new Uint8Array(4 * n * n)
+  const rand = seededRandom(433)
+  const twoPi = Math.PI * 2
+  for (let y = 0; y < n; y++) {
+    const v = y / n
+    const dy = Math.min(v, 1 - v)
+    for (let x = 0; x < n; x++) {
+      const u = x / n
+      const dx = Math.min(u, 1 - u)
+      const edge = Math.min(dx, dy)
+      // Molded diamond-grip pebble texture plus subtle stitched seam border.
+      const pebble = Math.sin(twoPi * (u + v) * 20) * Math.sin(twoPi * (u - v) * 20)
+      const stitch = Math.exp(-(((edge - 0.08) / 0.012) ** 2)) * (Math.sin(twoPi * (u + v) * 28) > 0.2 ? 1 : 0)
+      const scuff = Math.sin(u * twoPi * 3 + Math.cos(v * twoPi * 4)) * Math.cos(v * twoPi * 2)
+      const grain = (rand() - 0.5) * 16
+      const a = clampByte(242 + pebble * 7 + scuff * 9 + grain * 0.5 - stitch * 28, 185, 255)
+      const b = clampByte(132 + pebble * 42 + scuff * 10 + grain - stitch * 55, 20, 245)
+      const rv = clampByte(202 - pebble * 18 + scuff * 12 + stitch * 26 + grain * 0.4, 170, 242)
+      const i = 4 * (y * n + x)
+      albedo[i] = albedo[i + 1] = albedo[i + 2] = a
+      albedo[i + 3] = 255
+      bump[i] = bump[i + 1] = bump[i + 2] = b
+      bump[i + 3] = 255
+      rough[i] = rough[i + 1] = rough[i + 2] = rv
+      rough[i + 3] = 255
+    }
+  }
+  return {
+    map: makeDataTexture(albedo, n, n, T.SRGBColorSpace),
+    bumpMap: makeDataTexture(bump, n, n, T.NoColorSpace),
+    roughnessMap: makeDataTexture(rough, n, n, T.NoColorSpace),
+  }
+}
+
+export function fenceMaterials() {
+  const pad = wallPadTextures()
+  const railBump = rubberGrainTexture()
+  const wallMat = new T.MeshStandardMaterial({
+    color: 'white',
+    vertexColors: true,
+    map: pad.map,
+    bumpMap: pad.bumpMap,
+    bumpScale: 0.55,
+    roughnessMap: pad.roughnessMap,
+    roughness: 1.0,
+    metalness: 0.0,
+  })
+  const railMat = new T.MeshStandardMaterial({
+    color: 'white',
+    vertexColors: true,
+    bumpMap: railBump,
+    bumpScale: 0.14,
+    roughness: 0.62,
+    metalness: 0.0,
+  })
+  return [wallMat, railMat]
+}
+
 export function park(parent, p) {
-  mesh(parent, new T.PlaneGeometry(1000, 1000), '#49854b', 0, 0, -0.06)
+  const grain = groundGrainTexture()
+  const outerGrain = grain.clone()
+  outerGrain.repeat.set(90, 90)
+  const outer = stdMesh(
+    parent,
+    new T.PlaneGeometry(1000, 1000),
+    { color: '#447b41', roughness: 0.94, metalness: 0.0, bumpMap: outerGrain, bumpScale: 0.14 },
+    0,
+    0,
+    -0.06,
+  )
+  outer.receiveShadow = true
   // A low tree line beyond the fence, drawn in one call.
   const trees = new T.InstancedMesh(
     new T.IcosahedronGeometry(1, 0),
-    new T.MeshLambertMaterial(),
+    new T.MeshStandardMaterial({ roughness: 0.96, metalness: 0.0 }),
     160,
   )
   const tree = new T.Object3D()
@@ -134,35 +848,80 @@ export function park(parent, p) {
     [d, d],
     [0, d * 2],
   ]
-  playingSurface(parent, p, bases)
+  playingSurface(parent, p, bases, grain)
   backstop(parent, p)
   stands(parent, p)
   const poles = [p.fence[0], p.fence.at(-1)]
-  const chalk = mesh(parent, markings(poles), '#eee8d9')
+  const chalkTex = chalkTextures()
+  const chalk = stdMesh(parent, markings(poles), {
+    color: '#f3ede0',
+    map: chalkTex.map,
+    bumpMap: chalkTex.bumpMap,
+    bumpScale: 0.16,
+    roughnessMap: chalkTex.roughnessMap,
+    roughness: 1.0,
+    metalness: 0.0,
+    polygonOffset: true,
+    polygonOffsetUnits: -2,
+  })
   chalk.receiveShadow = true
-  chalk.material.polygonOffset = true
-  chalk.material.polygonOffsetUnits = -2
+  const rubberBump = rubberGrainTexture()
+  const plate = stdMesh(
+    parent,
+    homePlateGeometry(),
+    { color: '#e9e4d8', bumpMap: rubberBump, bumpScale: 0.14, roughness: 0.68, metalness: 0.0 },
+    0,
+    0,
+    0.001,
+  )
+  plate.receiveShadow = true
   const bag = baseGeometry()
+  const bagTex = baseTextures()
   for (const [x, y] of bases) {
-    const base = mesh(parent, bag, 'white', x, y, 0.045)
+    const base = stdMesh(
+      parent,
+      bag,
+      {
+        color: 'white',
+        vertexColors: true,
+        map: bagTex.map,
+        bumpMap: bagTex.bumpMap,
+        bumpScale: 0.22,
+        roughnessMap: bagTex.roughnessMap,
+        roughness: 1.0,
+        metalness: 0.0,
+      },
+      x,
+      y,
+      0.045,
+    )
     base.rotation.z = Math.PI / 4
-    base.material.vertexColors = true
     base.castShadow = base.receiveShadow = true
   }
-  const rubber = mesh(
+  const rubber = stdMesh(
     parent,
     new RoundedBoxGeometry(0.61, 0.15, 0.03, 1, 0.008),
-    '#ded6c7',
+    { color: '#ded6c7', bumpMap: rubberBump, bumpScale: 0.18, roughness: 0.72, metalness: 0.0 },
     0,
     p.rubber,
     0.015,
   )
   rubber.castShadow = rubber.receiveShadow = true
   for (const [x, y] of poles) {
-    mesh(parent, new T.CylinderGeometry(0.13, 0.13, 15), '#ffc328', x, y, 7.5).rotation.x =
-      Math.PI / 2
+    const pole = stdMesh(
+      parent,
+      new T.CylinderGeometry(0.13, 0.13, 15),
+      { color: '#ffc328', roughness: 0.44, metalness: 0.14 },
+      x,
+      y,
+      7.5,
+    )
+    pole.rotation.x = Math.PI / 2
+    pole.castShadow = true
   }
-  parent.add(new T.Mesh(fenceGeometry(p), new T.MeshLambertMaterial({ vertexColors: true })))
+  const fenceMesh = new T.Mesh(fenceGeometry(p), fenceMaterials())
+  fenceMesh.castShadow = fenceMesh.receiveShadow = true
+  parent.add(fenceMesh)
 }
 
 // Join adjacent wall sections at the recorded tops. The yellow band ends
@@ -174,14 +933,18 @@ export function fenceGeometry({ fence, height, heights, wallColor }) {
   const rail = new T.Color('#ffc328')
   const positions = [],
     colors = [],
-    indices = []
-  function face(a, b, c, d, color) {
+    uvs = [],
+    wallIndices = [],
+    railIndices = []
+  function face(a, b, c, d, color, u0, u1, v0a, v0b, v1b, v1a, target) {
     const i = positions.length / 3
     positions.push(...a, ...b, ...c, ...d)
+    uvs.push(u0, v0a, u1, v0b, u1, v1b, u0, v1a)
     for (let j = 0; j < 4; j++) colors.push(color.r, color.g, color.b)
-    indices.push(i, i + 1, i + 2, i, i + 2, i + 3)
+    target.push(i, i + 1, i + 2, i, i + 2, i + 3)
   }
   let last
+  let arc = 0
   for (const [i, [x, y]] of fence.entries()) {
     // Recordings made before club parks supplied just one height.
     const z = heights === undefined ? height : heights[i]
@@ -190,6 +953,9 @@ export function fenceGeometry({ fence, height, heights, wallColor }) {
       throw new Error('The replay has an invalid fence profile.')
     const outer = 1 + 0.4 / r
     const next = {
+      x,
+      y,
+      z,
       bottom: [x, y, 0],
       stripe: [x, y, z - 0.14],
       top: [x, y, z],
@@ -197,32 +963,43 @@ export function fenceGeometry({ fence, height, heights, wallColor }) {
       foot: [x * outer, y * outer, 0],
     }
     if (last) {
-      face(last.bottom, next.bottom, next.stripe, last.stripe, wall)
-      face(last.stripe, next.stripe, next.top, last.top, rail)
-      face(last.top, next.top, next.back, last.back, rail)
-      face(next.foot, last.foot, last.back, next.back, wall)
+      const nextArc = arc + Math.hypot(x - last.x, y - last.y)
+      const u0 = arc / WALL_TILE_WIDTH
+      const u1 = nextArc / WALL_TILE_WIDTH
+      const vp0 = (last.z - 0.14) / WALL_PAD_HEIGHT
+      const vp1 = (next.z - 0.14) / WALL_PAD_HEIGHT
+      const vb0 = last.z / WALL_PAD_HEIGHT
+      const vb1 = next.z / WALL_PAD_HEIGHT
+      face(last.bottom, next.bottom, next.stripe, last.stripe, wall, u0, u1, 0, 0, vp1, vp0, wallIndices)
+      face(last.stripe, next.stripe, next.top, last.top, rail, u0, u1, 0, 0, 0.35, 0.35, railIndices)
+      face(last.top, next.top, next.back, last.back, rail, u0, u1, 0, 0, 1, 1, railIndices)
+      face(next.foot, last.foot, last.back, next.back, wall, u1, u0, 0, 0, vb0, vb1, wallIndices)
+      arc = nextArc
     }
     last = next
   }
   const geometry = new T.BufferGeometry()
   geometry.setAttribute('position', new T.Float32BufferAttribute(positions, 3))
   geometry.setAttribute('color', new T.Float32BufferAttribute(colors, 3))
-  geometry.setIndex(indices)
+  geometry.setAttribute('uv', new T.Float32BufferAttribute(uvs, 2))
+  // Two contiguous material groups avoid one draw call per fence segment.
+  geometry.setIndex([...wallIndices, ...railIndices])
+  geometry.addGroup(0, wallIndices.length, 0)
+  geometry.addGroup(wallIndices.length, railIndices.length, 1)
   geometry.computeVertexNormals()
   return geometry
 }
 
 // Match the edges of each close view to a hole in the broad map. This
 // avoids two layers of lit ground and keeps both surfaces at one depth.
-function playingSurface(parent, p, bases) {
+function playingSurface(parent, p, bases, grain = groundGrainTexture()) {
   const shape = new T.Shape([
     new T.Vector2(-100, -30),
     new T.Vector2(-100, 170),
     new T.Vector2(100, 170),
     new T.Vector2(100, -30),
   ])
-  const grain = surfaceDetail()
-  function patch(x, y, radius, map) {
+  function patch(x, y, radius, maps) {
     const circle = new T.CircleGeometry(radius, 64).translate(x, y, 0)
     const vertices = circle.getAttribute('position')
     const rim = []
@@ -230,27 +1007,58 @@ function playingSurface(parent, p, bases) {
     for (let i = 1; i < vertices.count - 1; i++)
       rim.push(new T.Vector2(vertices.getX(i), vertices.getY(i)))
     shape.holes.push(new T.Path(rim))
-    const disk = mesh(parent, circle, 'white', 0, 0, -0.01)
-    disk.receiveShadow = true
-    disk.material.map = map
     const detail = grain.clone()
     const repeats = grain.repeat.x / 200
     detail.offset.set((100 + x - radius) * repeats, (30 + y - radius) * repeats)
     detail.repeat.setScalar(2 * radius * repeats)
-    disk.material.aoMap = detail
+    const disk = stdMesh(
+      parent,
+      circle,
+      {
+        color: 'white',
+        map: maps.map,
+        bumpMap: maps.bumpMap,
+        bumpScale: 0.28,
+        roughnessMap: maps.roughnessMap,
+        roughness: 1.0,
+        metalness: 0.0,
+        aoMap: detail,
+        aoMapIntensity: 0.35,
+      },
+      0,
+      0,
+      -0.01,
+    )
+    disk.receiveShadow = true
   }
-  patch(0, 0.216, p.homeRadius, dirtMap('home', p.homeRadius))
-  patch(0, p.mound, p.moundRadius, dirtMap('mound', p.moundRadius, p.rubber - p.mound))
-  const scuffs = dirtMap('base', p.cut)
+  patch(0, 0.216, p.homeRadius, dirtMaps('home', p.homeRadius))
+  patch(0, p.mound, p.moundRadius, dirtMaps('mound', p.moundRadius, p.rubber - p.mound))
+  const scuffs = dirtMaps('base', p.cut)
   for (const [x, y] of bases) patch(x, y, p.cut, scuffs)
-  const ground = mesh(parent, new T.ShapeGeometry(shape), 'white', 0, 0, -0.01)
+  const turfTex = turfTextures(p)
+  const ground = stdMesh(
+    parent,
+    new T.ShapeGeometry(shape),
+    {
+      color: 'white',
+      map: turfTex.map,
+      bumpMap: turfTex.bumpMap,
+      bumpScale: 0.24,
+      roughnessMap: turfTex.roughnessMap,
+      roughness: 1.0,
+      metalness: 0.0,
+      aoMap: grain,
+      aoMapIntensity: 0.35,
+    },
+    0,
+    0,
+    -0.01,
+  )
   // ShapeGeometry emits world coordinates. The 200 m turf map starts
   // 100 m left and 30 m behind the plate.
   const uv = ground.geometry.getAttribute('uv')
   for (let i = 0; i < uv.count; i++) uv.setXY(i, (uv.getX(i) + 100) / 200, (uv.getY(i) + 30) / 200)
   ground.receiveShadow = true
-  ground.material.map = turf(p)
-  ground.material.aoMap = grain
 }
 
 // Keep the top at the 9 cm height used by fitToBase. The lower lip
@@ -267,33 +1075,6 @@ export function baseGeometry() {
   }
   bag.setAttribute('color', new T.Float32BufferAttribute(colors, 3))
   return bag
-}
-
-// Small-scale surface detail gives a planted shoe something to register
-// against, including when the camera is tracking the runner.
-function surfaceDetail() {
-  const n = 256
-  const pixels = new Uint8Array(4 * n * n)
-  let seed = 13
-  function noise() {
-    seed = (Math.imul(1664525, seed) + 1013904223) >>> 0
-    return seed / 0x100000000
-  }
-  for (let i = 0; i < n * n; i++) {
-    const x = i % n,
-      y = Math.floor(i / n)
-    const rake = Math.cos((2 * Math.PI * (y * 17 + x * 3)) / n)
-    const value = Math.min(255, 91 + 135 * noise() + 64 * noise() + 12 * rake)
-    pixels.set([value, value, value, 255], i * 4)
-  }
-  const texture = new T.DataTexture(pixels, n, n)
-  texture.magFilter = T.LinearFilter
-  texture.minFilter = T.LinearMipmapLinearFilter
-  texture.wrapS = texture.wrapT = T.RepeatWrapping
-  texture.repeat.set(60, 60)
-  texture.generateMipmaps = true
-  texture.needsUpdate = true
-  return texture
 }
 
 // The front face runs clockwise from the right pole around home to left.
@@ -336,6 +1117,7 @@ export function foulGeometry(panels) {
 }
 
 function screenMap() {
+  if (typeof document === 'undefined') return null
   const canvas = document.createElement('canvas')
   canvas.width = canvas.height = 512
   const ctx = canvas.getContext('2d')
@@ -353,64 +1135,140 @@ function screenMap() {
 // A dark, padded backdrop behind the plate keeps white leather and the
 // hitter's silhouette readable through the centre-field lens.
 function backstop(parent, park) {
-  const canvas = document.createElement('canvas')
-  canvas.width = 2048
-  canvas.height = 320
-  const ctx = canvas.getContext('2d')
-  const brick = ['#79584e', '#885c4c', '#936a57', '#805648', '#855948']
-  ctx.fillStyle = '#a58676'
-  ctx.fillRect(0, 0, 2048, 320)
-  for (let j = 0; j < 16; j++) {
-    for (let i = -1; i < 74; i++) {
-      ctx.fillStyle = brick[Math.abs(i * 31 + j * 23 + i * j * 7) % brick.length]
-      ctx.fillRect(i * 28 + (j % 2) * 14, j * 12, 26.5, 10.5)
+  let texture = null
+  let bumpMap = null
+  let roughnessMap = null
+  if (typeof document !== 'undefined') {
+    const canvas = document.createElement('canvas')
+    canvas.width = 2048
+    canvas.height = 320
+    const ctx = canvas.getContext('2d')
+    const bumpCanvas = document.createElement('canvas')
+    bumpCanvas.width = 1024
+    bumpCanvas.height = 160
+    const bctx = bumpCanvas.getContext('2d')
+    const roughCanvas = document.createElement('canvas')
+    roughCanvas.width = 1024
+    roughCanvas.height = 160
+    const rctx = roughCanvas.getContext('2d')
+
+    const brick = ['#79584e', '#885c4c', '#936a57', '#805648', '#855948']
+    ctx.fillStyle = '#a58676'
+    ctx.fillRect(0, 0, 2048, 320)
+    bctx.fillStyle = 'rgb(64,64,64)'
+    bctx.fillRect(0, 0, 1024, 160)
+    rctx.fillStyle = 'rgb(245,245,245)'
+    rctx.fillRect(0, 0, 1024, 160)
+
+    for (let j = 0; j < 16; j++) {
+      for (let i = -1; i < 74; i++) {
+        const bx = i * 28 + (j % 2) * 14
+        const by = j * 12
+        const hash = Math.abs(i * 31 + j * 23 + i * j * 7)
+        ctx.fillStyle = brick[hash % brick.length]
+        ctx.fillRect(bx, by, 26.5, 10.5)
+        const bh = 205 + (hash % 36)
+        bctx.fillStyle = `rgb(${bh},${bh},${bh})`
+        bctx.fillRect(bx * 0.5, by * 0.5, 13.25, 5.25)
+        const br = 228 + (hash % 18)
+        rctx.fillStyle = `rgb(${br},${br},${br})`
+        rctx.fillRect(bx * 0.5, by * 0.5, 13.25, 5.25)
+      }
     }
+
+    ctx.fillStyle = '#162e34'
+    ctx.fillRect(0, 153, 2048, 167)
+    bctx.fillStyle = 'rgb(24,24,24)'
+    bctx.fillRect(0, 76.5, 1024, 83.5)
+    rctx.fillStyle = 'rgb(240,240,240)'
+    rctx.fillRect(0, 76.5, 1024, 83.5)
+
+    for (let i = 0; i < 20; i++) {
+      const x = i * 102.4
+      const g = ctx.createLinearGradient(x, 0, x + 102, 0)
+      g.addColorStop(0, '#132e36')
+      g.addColorStop(0.09, '#20424b')
+      g.addColorStop(0.9, '#1d3c45')
+      g.addColorStop(1, '#112c34')
+      ctx.fillStyle = g
+      ctx.fillRect(x, 160, 102, 160)
+      ctx.fillStyle = '#406067'
+      ctx.fillRect(x + 3, 158, 96, 3)
+
+      const bx = x * 0.5
+      const bg = bctx.createLinearGradient(bx, 0, bx + 51, 0)
+      bg.addColorStop(0, 'rgb(30,30,30)')
+      bg.addColorStop(0.12, 'rgb(224,224,224)')
+      bg.addColorStop(0.88, 'rgb(224,224,224)')
+      bg.addColorStop(1, 'rgb(30,30,30)')
+      bctx.fillStyle = bg
+      bctx.fillRect(bx, 80, 51, 80)
+
+      const rg = rctx.createLinearGradient(bx, 0, bx + 51, 0)
+      rg.addColorStop(0, 'rgb(242,242,242)')
+      rg.addColorStop(0.12, 'rgb(184,184,184)')
+      rg.addColorStop(0.88, 'rgb(184,184,184)')
+      rg.addColorStop(1, 'rgb(242,242,242)')
+      rctx.fillStyle = rg
+      rctx.fillRect(bx, 80, 51, 80)
+    }
+
+    // Subtle dirt-splash gradient near the bottom lip of the backstop pads.
+    const wear = ctx.createLinearGradient(0, 278, 0, 320)
+    wear.addColorStop(0, 'rgba(96, 62, 46, 0)')
+    wear.addColorStop(1, 'rgba(96, 62, 46, 0.24)')
+    ctx.fillStyle = wear
+    ctx.fillRect(0, 278, 2048, 42)
+    rctx.fillStyle = 'rgba(246, 246, 246, 0.45)'
+    rctx.fillRect(0, 144, 1024, 16)
+
+    for (const x of [462, 1586]) {
+      ctx.save()
+      ctx.translate(x, 232)
+      ctx.rotate(Math.PI / 4)
+      ctx.strokeStyle = '#b1beb1'
+      ctx.lineWidth = 4
+      ctx.strokeRect(-28, -28, 56, 56)
+      ctx.fillStyle = '#dfb365'
+      ctx.fillRect(-15, -15, 30, 30)
+      ctx.restore()
+
+      rctx.save()
+      rctx.translate(x * 0.5, 116)
+      rctx.rotate(Math.PI / 4)
+      rctx.fillStyle = 'rgb(232,232,232)'
+      rctx.fillRect(-15, -15, 30, 30)
+      rctx.restore()
+    }
+    texture = configureCanvasTexture(canvas, T.SRGBColorSpace)
+    bumpMap = configureCanvasTexture(bumpCanvas, T.NoColorSpace)
+    roughnessMap = configureCanvasTexture(roughCanvas, T.NoColorSpace)
   }
-  ctx.fillStyle = '#162e34'
-  ctx.fillRect(0, 153, 2048, 167)
-  for (let i = 0; i < 20; i++) {
-    const x = i * 102.4
-    const g = ctx.createLinearGradient(x, 0, x + 102, 0)
-    g.addColorStop(0, '#132e36')
-    g.addColorStop(0.09, '#20424b')
-    g.addColorStop(0.9, '#1d3c45')
-    g.addColorStop(1, '#112c34')
-    ctx.fillStyle = g
-    ctx.fillRect(x, 160, 102, 160)
-    ctx.fillStyle = '#406067'
-    ctx.fillRect(x + 3, 158, 96, 3)
-  }
-  for (const x of [462, 1586]) {
-    ctx.save()
-    ctx.translate(x, 232)
-    ctx.rotate(Math.PI / 4)
-    ctx.strokeStyle = '#b1beb1'
-    ctx.lineWidth = 4
-    ctx.strokeRect(-28, -28, 56, 56)
-    ctx.fillStyle = '#dfb365'
-    ctx.fillRect(-15, -15, 30, 30)
-    ctx.restore()
-  }
-  const texture = new T.CanvasTexture(canvas)
-  texture.colorSpace = T.SRGBColorSpace
+
+  const padMat = new T.MeshStandardMaterial({
+    color: 'white',
+    map: texture,
+    bumpMap,
+    bumpScale: 0.42,
+    roughnessMap,
+    roughness: 1.0,
+    metalness: 0.0,
+  })
   if (park.foulWalls) {
-    parent.add(new T.Mesh(foulGeometry(park.foulWalls), [
-      new T.MeshLambertMaterial({ color: park.wallColor }),
-      new T.MeshLambertMaterial({ map: texture }),
+    const wall = new T.Mesh(foulGeometry(park.foulWalls), [
+      new T.MeshStandardMaterial({ color: park.wallColor, roughness: 0.88, metalness: 0.0 }),
+      padMat,
       new T.MeshBasicMaterial({ map: screenMap(), transparent: true, opacity: 0.6, depthWrite: false }),
-    ]))
+    ])
+    wall.receiveShadow = true
+    parent.add(wall)
     return
   }
   // Recordings before the boundary export used this fixed backdrop.
-  const wall = mesh(
-    parent,
-    new T.PlaneGeometry(20.48, 3.2).rotateX(Math.PI / 2).rotateZ(Math.PI),
-    'white',
-    0,
-    -13.8,
-    1.59,
-  )
-  wall.material.map = texture
+  const wall = new T.Mesh(new T.PlaneGeometry(20.48, 3.2).rotateX(Math.PI / 2).rotateZ(Math.PI), padMat)
+  wall.position.set(0, -13.8, 1.59)
+  wall.receiveShadow = true
+  parent.add(wall)
   for (const side of [-1, 1]) {
     const wing = wall.clone()
     const angle = Math.PI / 4

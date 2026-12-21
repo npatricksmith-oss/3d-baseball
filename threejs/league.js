@@ -113,6 +113,13 @@ function submit(form, label, action) {
   }
 }
 
+// The short codes and the nicknames, away then home, that the league sends for a game.
+// The line score card names the clubs by their nicknames.
+export function gameLabels(teams, result) {
+  const [away, home] = [teams.get(result.away), teams.get(result.home)]
+  return { codes: [away.code, home.code], names: [away.nickname, home.nickname] }
+}
+
 export function leagueMenu(pause, watch, backToExhibition) {
   const el = (id) => document.getElementById(id)
   const dialog = el('hub')
@@ -185,7 +192,8 @@ export function leagueMenu(pause, watch, backToExhibition) {
         const recording = await request('replay', { ...saved(), game })
         if (!matchesResult(recording, result)) throw new Error('Replay does not match the saved game.')
         if (dialog.open) {
-          watch(recording, [teams.get(result.away).code, teams.get(result.home).code], uniformsFor(recording.kits))
+          const { codes, names } = gameLabels(teams, result)
+          watch(recording, codes, uniformsFor(recording.kits), names)
           watching = true
           launch.textContent = 'Back to Hub'
           history.replaceState({ league: { name: view.name, game } }, '')

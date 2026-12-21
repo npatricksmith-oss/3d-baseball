@@ -143,53 +143,71 @@ fn reel(game: &mut Game) -> Result<Vec<Value>, Box<dyn Error>> {
 }
 
 #[test]
-fn seed_7_walks_off_in_the_eleventh() {
-    let mut game = Game::new(7, true);
-    let plays = whole_game(&mut game).unwrap();
-    assert_eq!(plays.len(), 288);
-    let mut pitches = 0;
-    let mut expected = json!({"inning": 1, "top": true, "outs": 0, "score": [0, 0],
-        "balls": 0, "strikes": 0, "bases": [null, null, null]});
-    for (index, play) in plays.iter().enumerate() {
-        let pitch = &play["pitch"];
-        if pitch["call"] == "Pickoff" {
-            assert_eq!(index, 168);
-            assert_eq!(play["index"], Value::Null);
-            assert_eq!(pitch["beforePitch"], pitches);
-        } else {
-            assert_eq!(play["index"], pitches);
-            pitches += 1;
-        }
-        assert_eq!(pitch["before"], expected, "pitch {index}");
-        assert_eq!(pitch["after"]["inning"], expected["inning"]);
-        assert_eq!(pitch["after"]["top"], expected["top"]);
-        expected = pitch["after"].clone();
-        // The viewer holds the third out on screen until the next pitch.
-        if expected["outs"] == 3 {
-            let bottom = expected["top"] == false;
-            if bottom {
-                expected["inning"] = json!(expected["inning"].as_u64().unwrap() + 1);
+fn whole_games_keep_pitch_numbers_and_run_through_walk_offs_and_extra_innings() {
+    // A short regulation length gives the exporter games that can go to
+    // extras or end on a walk-off without fixing any result in advance.
+    let start = |seed| {
+        let mut g = Game::new(seed, true);
+        g.st.options.innings = 1;
+        g
+    };
+    let (mut extras, mut walk_offs) = (0, 0);
+    for seed in 0..8 {
+        let mut game = start(seed);
+        let plays = whole_game(&mut game).unwrap();
+        let mut pitches = 0;
+        let mut expected = json!({"inning": 1, "top": true, "outs": 0, "score": [0, 0],
+            "balls": 0, "strikes": 0, "bases": [null, null, null]});
+        for (index, play) in plays.iter().enumerate() {
+            let pitch = &play["pitch"];
+            if pitch["call"] == "Pickoff" {
+                assert_eq!(play["index"], Value::Null);
+                assert_eq!(pitch["beforePitch"], pitches);
+            } else {
+                assert_eq!(play["index"], pitches);
+                pitches += 1;
             }
-            expected["top"] = json!(bottom);
-            expected["outs"] = json!(0);
+            assert_eq!(pitch["before"], expected, "seed {seed}, action {index}");
+            assert_eq!(pitch["after"]["inning"], expected["inning"]);
+            assert_eq!(pitch["after"]["top"], expected["top"]);
+            expected = pitch["after"].clone();
+            // The viewer holds the third out on screen until the next pitch.
+            if expected["outs"] == 3 {
+                let bottom = expected["top"] == false;
+                if bottom {
+                    expected["inning"] = json!(expected["inning"].as_u64().unwrap() + 1);
+                }
+                expected["top"] = json!(bottom);
+                expected["outs"] = json!(0);
+            }
+        }
+        assert_eq!(game.st.status, bb_rules::Status::Final);
+        let last = &plays.last().unwrap()["pitch"];
+        let inning = last["before"]["inning"].as_u64().unwrap() as u8;
+        if inning > game.st.options.innings {
+            extras += 1;
+            let separate = inning::export(&mut start(seed), inning, "both").unwrap();
+            assert!(
+                plays
+                    .iter()
+                    .filter(|p| p["pitch"]["before"]["inning"] == inning)
+                    .eq(&separate)
+            );
+        }
+        let result = game.finish();
+        assert_eq!(pitches, result.pitches);
+        assert_eq!(plays.len(), pitches as usize + result.pickoffs.len());
+        assert_eq!(last["after"]["score"], json!(result.runs));
+        if result.walk_off {
+            walk_offs += 1;
+            let before = &last["before"]["score"];
+            assert_eq!(last["before"]["top"], false);
+            assert!(before[1].as_u64().unwrap() <= before[0].as_u64().unwrap());
+            assert!(result.runs[1] > result.runs[0]);
         }
     }
-    assert_eq!(pitches, 287);
-    let last = &plays.last().unwrap()["pitch"];
-    assert_eq!(last["before"]["inning"], 11);
-    assert_eq!(last["before"]["top"], false);
-    assert_eq!(last["before"]["score"], json!([2, 2]));
-    assert_eq!(last["after"]["score"], json!([2, 3]));
-    assert_eq!(game.st.status, bb_rules::Status::Final);
-    assert!(game.st.walk_off);
-
-    let tenth = inning::export(&mut Game::new(7, true), 10, "both").unwrap();
-    assert!(
-        plays
-            .iter()
-            .filter(|p| p["pitch"]["before"]["inning"] == 10)
-            .eq(&tenth)
-    );
+    assert!(walk_offs > 0, "no walk-offs");
+    assert!(extras > 0, "no extra innings");
 }
 
 #[test]
@@ -203,4 +221,60 @@ fn whole_game_continues_past_thirty() {
     assert_eq!(plays[0]["pitch"]["before"]["inning"], 31);
     assert!(game.finished());
     assert_ne!(game.st.score()[0], game.st.score()[1]);
+}
+
+/// The line score on each play that ends a half, read from the box score, and an X for an
+/// unplayed last home half. Checked on every game found, not on a chosen play.
+#[test]
+fn half_ending_plays_carry_the_line_score() {
+    let mut unplayed_home_halves = 0;
+    for seed in 1..=40 {
+        let plays = whole_game(&mut Game::new(seed, true)).unwrap();
+        let cards: Vec<&Value> = plays
+            .iter()
+            .filter(|p| p["pitch"]["lineScore"].is_object())
+            .collect();
+        assert!(cards.len() >= 17, "seed {seed}: a card for every half");
+        for (n, play) in cards.iter().enumerate() {
+            let pitch = &play["pitch"];
+            let card = &pitch["lineScore"];
+            let (inning, top) = (
+                pitch["before"]["inning"].as_u64().unwrap() as usize,
+                pitch["before"]["top"] == true,
+            );
+            let last = n == cards.len() - 1;
+            assert_eq!(card["final"] == true, last, "seed {seed}");
+            let runs = |side: usize| -> Vec<u64> {
+                card["runs"][side]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .map(|r| r.as_u64().unwrap())
+                    .collect()
+            };
+            let (away, home) = (runs(0), runs(1));
+            // The sim's own totals agree with the innings and with the score on the pitch.
+            assert_eq!(card["total"][0], away.iter().sum::<u64>());
+            assert_eq!(card["total"][1], home.iter().sum::<u64>());
+            assert_eq!(card["total"], pitch["after"]["score"]);
+            if !last {
+                assert_eq!(away.len(), inning, "seed {seed} half {n}");
+                assert_eq!(home.len(), inning - top as usize, "seed {seed} half {n}");
+            } else if home.len() < away.len() {
+                // The home side led after the top of the last inning and never batted.
+                assert_eq!(away.len(), inning);
+                assert!(top && card["total"][1].as_u64() > card["total"][0].as_u64());
+                unplayed_home_halves += 1;
+            }
+            assert_eq!(card["hits"].as_array().unwrap().len(), 2);
+            assert_eq!(card["errors"].as_array().unwrap().len(), 2);
+        }
+        if unplayed_home_halves > 0 {
+            break;
+        }
+    }
+    assert!(
+        unplayed_home_halves > 0,
+        "no game ended without a last home half"
+    );
 }

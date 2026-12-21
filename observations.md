@@ -252,7 +252,7 @@ Rules:
 - [x] A pitch that hits the batter kills the steal under OBR 5.06(c)(1), even on a swinging strike. *With one out and a runner going from first, strike three off the batter leaves two outs and the runner on first. The rules test `swinging_strike_three_off_the_batter_kills_the_steal` checks this. The Three.js viewer still flags conflicting results in older recordings.*
 
 Fielding:
-- [ ] [#364](https://github.com/npatricksmith-oss/3d-baseball/issues/364) Tag-to-throw exchange timing (~17 ms gap after tag) (`owner-first`, `sim`)
+- [x] [#364](https://github.com/npatricksmith-oss/3d-baseball/issues/364) Tag-to-throw exchange timing (`owner-first`, `sim`). *Fielders now transfer the ball after a glove tag before throwing. The old throw could leave 17 ms after the tag (32/13 and 30/7), covering about 1.6 m in 5 ms in the viewer. The simulation now includes the exchange in the decision and the release. In 12 games the two follow-up throws took 883 and 900 ms. [Measurements](docs/metrics-ledger.md#2026-12-19-a7a9-tag-follow-up-pr-87).*
 
 # Unreal
 

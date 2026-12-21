@@ -7,7 +7,7 @@ import { retarget } from './retarget.js'
 import { Group, Matrix4, Vector3 as V } from 'three'
 import { across } from './motion.js'
 import { profile } from './profiles.js'
-import { cloth, kits, trousers, uniform } from './uniform.js'
+import { cloth, kits, trousers, undershirtColor, uniform } from './uniform.js'
 import { part } from './shapes.js'
 import { headgear } from './head.js'
 import { mitt } from './hands.js'
@@ -120,17 +120,18 @@ function armModel(rig, style, kit, side, hitter) {
     ])
   })
   upper.name = side === 1 ? 'sleeve_r' : 'sleeve_l'
+  const undershirt = style.pitcher ? undershirtColor(kit, true) : kit.dark
   const fore =
     hitter || sleeve
       ? part(rig, ({ loft }) => {
           // The cuff sits over the seam of the skinned palm.
-          loft(hitter ? ivory : kit.primary, [
+          loft(hitter ? ivory : style.pitcher ? undershirt : kit.primary, [
             [-0.021, 0.037, 0.034],
             [-0.006, 0.041, 0.038],
             [0.052, 0.042, 0.041],
             [0.062, 0.04, 0.038],
           ])
-          loft(kit.dark, [
+          loft(undershirt, [
             [0.002, 0.042, 0.039],
             [0.043, 0.043, 0.042],
           ])

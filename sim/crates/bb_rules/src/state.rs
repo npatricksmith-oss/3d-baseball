@@ -45,6 +45,8 @@ pub struct RunnerState {
     pub forced_to: Option<Base>,
     /// Must retouch `start_base` after the first touch of a caught fly.
     pub retouch_required: bool,
+    /// Whether this runner was off `start_base` at an earlier in-flight deflection.
+    pub early_leave: EarlyLeave,
     pub left_start_at: Option<f64>,
     pub retouched: bool,
     pub out: bool,
@@ -56,6 +58,20 @@ pub struct RunnerState {
     /// The sample before the latest one: with it a tag tells a runner going back from one
     /// going on (the base the out is made at, §4.3 event contract).
     pub sample_prev: Option<(f64, f64)>,
+}
+
+/// Retouch state captured at an in-flight fielder deflection before the ball is secured
+/// (rules-spec §5.3, OBR 5.09(b)(5)). Only enforced if the fly is subsequently caught.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum EarlyLeave {
+    /// On his time-of-pitch base at the first touch (or no deflection yet).
+    #[default]
+    None,
+    /// Off his time-of-pitch base at the first in-flight fielder touch, not yet retouched.
+    OffAtFirstTouch,
+    /// Retouched his time-of-pitch base after the first touch, before the catch.
+    /// If he had already touched home (pending run), the catch cancels that run.
+    RetouchedBeforeCatch,
 }
 
 /// The batter-runner's protection after overrunning or oversliding first base (rules-spec
