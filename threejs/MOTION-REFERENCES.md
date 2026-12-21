@@ -151,11 +151,15 @@ behind. These are still short of the clips, where the foot trails close
 to a metre. The viewer's legs are held to their own length, and the
 recorded runner covers less ground per step than Witt does.
 
-In Nathan’s side view of the home run trot, the shoulders sit farther
-ahead of the belt. At 4.8 m/s the runner now leans about 28° from
-vertical, up from 14°. The rear elbow swings behind the belt as the
-opposite hand comes up. He rises slightly as the stride opens into a
-sprint, and straightens as he brakes. A walk to first keeps its easy jog.
+In Nathan’s side view of the home run trot, the lean starts at the
+feet. On open ground the cleat lands under the belt. The heel rolls
+up as the hips pass the planted toe, and the leg trails behind as
+the opposite knee comes through. At 4.8 m/s the line from halfway
+between the ankles to the hips averages about 23° forward of vertical,
+up from 6°. The torso leans about 28°, up from 14°. The rear elbow
+swings behind the belt as the opposite hand comes up. He rises
+slightly as the stride opens into a sprint, and straightens as he
+brakes. A walk to first keeps its easy jog.
 
 One thing in these clips the viewer cannot yet show. Hitters carry the
 bat in the bottom hand for a step or two and drop it behind them. The

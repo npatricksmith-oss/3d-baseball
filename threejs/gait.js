@@ -217,6 +217,9 @@ function schedule(track, first, base, leadUntil, mirror = 1, rightFirst = false,
 const REACH_BEHIND = 0.62
 const REACH_LOW = 0.69
 const PUSH_HEEL = 0.92
+// How much farther back the runner places and recovers his foot on
+// a steady trot, in metres at standard stature.
+const TROT_SHIFT = 0.20
 // How the swinging foot's path opens out at speed, in metres: farther
 // behind the hips after the push, farther ahead before landing, and
 // lower through the front half so the knee drives forward, not up.
@@ -252,7 +255,9 @@ export function gait(
   // The recorded change of speed, in m/s². The legs have to produce it.
   // A runner the game stops dead on a bag would need far more than a
   // leg can give, so cap it at a hard start and a hard stop.
-  const change = (at) => (velocity(at + 0.21) - velocity(at - 0.21)) / 0.42
+  const speedChange = (at) => velocity(at + 0.21) - velocity(at - 0.21)
+  const change = (at) => speedChange(at) / 0.42
+  const driveAt = (at) => clamp(speedChange(at) / 3, -1, 1)
   const accel = (at) => clamp(change(at), -6.5, 7)
   // A recording can also put a standing runner straight into a jog (a
   // walk-in after a hit batter, the trot after a home run). No push from
@@ -276,7 +281,7 @@ export function gait(
   // that spacing until he has settled into a run along the new line.
   const runningStride = (speed, drive) =>
     actor.fielding ? 0 : ease(speed, 3.4, 4.8) * (1 - ease(Math.abs(drive), 0.25, 0.85))
-  const drive = clamp((velocity(t + 0.21) - velocity(t - 0.21)) / 3, -1, 1)
+  const drive = driveAt(t)
   const direction = (at) => {
     if (cover) return cover.facing(at)
     const a = course(track, at, actor.fielding ? 0.2 : 0.486)?.heading ?? Math.PI * 0.75
@@ -340,6 +345,12 @@ export function gait(
     const openGround = base
       ? ease(Math.min(bagDistance(landingSpot, base), Math.hypot(landingSpot.x, landingSpot.y)), 1.2, 2.2)
       : 1
+    // At a steady trot land closer under the belt and carry the hips
+    // past that fixed print. A sprinter already uses all the rear reach.
+    const accelAt = driveAt(at)
+    const driveThrough = hit
+      ? runningStride(speed, accelAt) * (1 - ease(speed, 5, 6.6)) * openGround * (1 - pivot) * real
+      : 0
     const leavingBox = base && leadUntil == null && at < first + 1.5
     // The batter's first step carries him until the front leg has
     // finished pushing and come through.
@@ -356,7 +367,7 @@ export function gait(
           (actor.fielding ? 0.86 : 0.88) * stature,
           ease(landing, 3.2, 7.6) * openGround * (1 - pivot) * real,
         ) +
-          0.092 * slow) /
+          0.092 * slow - 0.085 * driveThrough) /
           Math.max(1, landing),
         0.082,
         slowSupport,
@@ -373,7 +384,6 @@ export function gait(
     // under the hip and spends more of stance driving behind it. When
     // braking, plant further in front of the hips to absorb momentum.
     // Keep bag-edge footprints on their exact planned clearance spot.
-    const accelAt = clamp((velocity(at + 0.21) - velocity(at - 0.21)) / 3, -1, 1)
     const approxMid = center(at + hold / 2)
     const clearOfBag = base ? ease(Math.min(bagDistance(approxMid, base), Math.hypot(approxMid.x, approxMid.y)), 0.45, 0.9) : 1
     const runStrike =
@@ -432,11 +442,11 @@ export function gait(
       (1 - pivot) *
       room *
       real *
-      Math.max(ease(gain, 0.6, 1.8) * ease(speed, 1.2, 3), ease(speed, 3.4, 6.6))
+      Math.max(ease(gain, 0.6, 1.8) * ease(speed, 1.2, 3), ease(speed, 3.4, 6.6), driveThrough)
     const low = ease(gain, 1.2, 4.5) * (1 - ease(settling, 3, 5.5))
     const reachBehind = stature * lerp(lerp(0.28, 0.38, low), lerp(REACH_BEHIND, REACH_LOW, low), heelUp)
     // A shorter reach in front puts more of the push behind the hip.
-    const reachAhead = stature * lerp(0.27 - 0.07 * running * openGround, 0.33, ease(-gain, 1.5, 5))
+    const reachAhead = stature * lerp(0.27 - 0.07 * running * openGround - TROT_SHIFT * driveThrough, 0.33, ease(-gain, 1.5, 5))
     const landing0 = contactBias * travel
     // Move the print only as far as the leg can follow it: back while
     // there is reach left behind the hips at toe-off, forward while
@@ -535,7 +545,7 @@ export function gait(
       if (extent > 0.21) ankle.addScaledVector(offset, 0.21 / extent - 1)
     }
     const strike = Math.max(flatStrike, landed)
-    return { ankle, toe, hold, lead, speed, strike, flat: flatStrike, push, fast, edge, rise, off, heelStart }
+    return { ankle, toe, hold, lead, speed, strike, flat: flatStrike, push, fast, edge, rise, off, heelStart, driveThrough }
   }
 
   function spacedPrint(j, side) {
@@ -700,15 +710,19 @@ export function gait(
     const outside = RUNNER_BANK * bank * running
     // Keep more knee lift at full speed than on a home run trot.
     const through = running * lift ** 2
+    // Carry the footprint shift through the swing, letting the leading
+    // knee come up and forward while the other foot pushes off.
+    const back = lerp(from.driveThrough, to.driveThrough, travel)
     const flight = point(
       root,
       heading,
       side * 0.103 - outside,
-      swingReach * sweep + 0.11 * frontDrive - (0.15 - 0.10 * open) * through,
+      swingReach * sweep + (0.11 + 0.06 * back) * frontDrive -
+        (0.15 - 0.10 * open) * through - TROT_SHIFT * stature * back,
       0.092 - (0.12 - 0.10 * open) * through +
         (0.131 + 0.264 * sprint) * recovery * (1 - 0.6 * starting) +
         0.116 * lift * (1 - 0.45 * starting) +
-        0.09 * frontDrive * (1 - open) +
+        (0.09 + 0.10 * back) * frontDrive * (1 - open) +
         open * trailing * KICK * Math.sin(Math.PI * clamp(u / 0.62, 0, 1)) ** 2 -
         open * OPEN_KNEE * Math.sin(Math.PI * clamp((u - 0.44) / 0.38, 0, 1)) ** 2,
     )

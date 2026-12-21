@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { playerPose } from './defense.js'
+import { soleHeight } from './legs.js'
 import { across, forward } from './motion.js'
 
 // Steady strides, clear of any bag. Sample both legs over several steps so
@@ -22,10 +23,17 @@ function strides(speed, turn = 0) {
     const pose = playerPose(play, actor, t, 0, [], 27.432)
     const spine = pose.neck.clone().sub(pose.pelvis)
     const lean = Math.atan2(spine.dot(forward(heading)), spine.z) * 180 / Math.PI
-    for (const { ankle, hip, knee } of pose.legs) {
+    // The midpoint includes both the push and the recovering foot, even
+    // when neither is down. A deeper bend at the waist cannot change it.
+    const feet = pose.legs[0].ankle.clone().lerp(pose.legs[1].ankle, 0.5)
+    const lower = pose.pelvis.clone().sub(feet)
+    const lowerLean = Math.atan2(lower.dot(forward(heading)), lower.z) * 180 / Math.PI
+    for (const { ankle, hip, knee, heel } of pose.legs) {
       const foot = ankle.clone().sub(pose.pelvis)
       samples.push({
         lean,
+        lowerLean,
+        planted: ankle.z <= soleHeight(heel) + 0.001,
         ahead: foot.dot(forward(heading)),
         inside: foot.dot(across(heading)) * Math.sign(turn),
         drop: hip.z - knee.z,
@@ -45,6 +53,19 @@ test('a runner carries his hips forward over his feet and keeps the trot lower t
     assert.ok(ahead < -0.055, `feet only ${-ahead} m behind hips at ${speed} m/s`)
     // A trot should leave more vertical room between the thigh and belt.
     assert.ok(drop > (speed < 6 ? 0.24 : 0.16), `knee only ${drop} m below hip at ${speed} m/s`)
+  }
+})
+
+test('the lower body leans forward through ground contact and flight on a steady trot', () => {
+  for (const speed of [4.5, 4.8, 5]) {
+    const steps = strides(speed)
+    const planted = steps.filter(s => s.planted)
+    assert.ok(planted.length > 0, `no contact at ${speed} m/s`)
+    const lead = -mean(planted.map(s => s.ahead))
+    assert.ok(lead > 0.18, `hips only ${lead} m ahead of the planted ankle at ${speed} m/s`)
+    for (const { lowerLean } of steps) {
+      assert.ok(lowerLean > 15 && lowerLean < 30, `lower body lean of ${lowerLean}° at ${speed} m/s`)
+    }
   }
 })
 
