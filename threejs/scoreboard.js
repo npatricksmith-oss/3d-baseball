@@ -10,10 +10,22 @@ function caption(play) {
   return pitch + ' · Dead ball · Recorded runner result conflicts with call'
 }
 
+const BASE_NAMES = ['1st', '2nd', '3rd']
+
+// Returns occupancy flags and a plain-language label for the three bases.
+export function baseOccupancy(bases = []) {
+  const occupied = [0, 1, 2].map((i) => bases[i] != null)
+  const names = BASE_NAMES.filter((_, i) => occupied[i])
+  const label = names.length ? names.join(', ') : 'Bases empty'
+  return { occupied, names, label }
+}
+
 export function scoreboard(plays, board = document.getElementById('scoreboard'), codes) {
   const [away, home] = codes ?? ['Away', 'Home']
   board.hidden = false
   const [score, count, matchup, result] = board.children
+  const countText = count.querySelector?.('.score-count') ?? count
+  const diamond = board.querySelector?.('.bases-diamond') ?? null
   let previous
   return (i, done) => {
     const play = plays[i]
@@ -24,8 +36,15 @@ export function scoreboard(plays, board = document.getElementById('scoreboard'),
     const { top, inning, outs, balls, strikes, bases } = state
     const half = codes && done && i === plays.length - 1 ? 'Final' : `${top ? '▲' : '▼'} ${inning}`
     score.textContent = `${half}    ${away} ${state.score[0]}    ${home} ${state.score[1]}`
-    const occupied = bases.map((id, j) => id == null ? '' : ['1st', '2nd', '3rd'][j]).filter(Boolean)
-    count.textContent = `${balls}–${strikes}   ·   ${outs} out   ·   ${occupied.join(', ') || 'Bases empty'}`
+    const { occupied, label } = baseOccupancy(bases)
+    if (diamond) {
+      for (const rect of diamond.querySelectorAll('.base')) {
+        const index = Number(rect.dataset.base)
+        rect.classList.toggle('occupied', Boolean(occupied[index]))
+      }
+      diamond.setAttribute('aria-label', label === 'Bases empty' ? label : `Runners on ${label}`)
+    }
+    countText.textContent = `${balls}–${strikes}   ·   ${outs} out   ·   ${label}`
     matchup.textContent = batter + ' vs ' + pitcher
     result.textContent = 'Last  ·  ' + caption(plays[done ? i : i - 1])
   }
