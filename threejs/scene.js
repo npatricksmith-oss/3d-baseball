@@ -16,6 +16,7 @@ import { applyHbpBat, hbpInfo, hbpMotion } from './hbp.js'
 import { swingPose, swingBat } from './swing.js'
 import { fieldWeather } from './field-weather.js'
 import { skyline } from './skyline.js'
+import { createStrikeZone, strikeZoneVisible } from './strike-zone.js'
 
 // Both lenses use the same sim-to-render transform and posed players.
 function aim(camera, frustum, { position, target, fov }, aspect) {
@@ -75,6 +76,7 @@ export function createScene(canvas, data, athlete) {
   world.rotation.x = -Math.PI / 2
   scene.add(world)
   park(world, data.park)
+  const strikeZone = createStrikeZone(world)
   const drawWeather = fieldWeather(world, data.park)
   // The home club's city stands kilometres beyond the park's 500 m depth
   // range. Draw it first through a matching long lens, then the park over it.
@@ -181,7 +183,7 @@ export function createScene(canvas, data, athlete) {
   let motionRatio = Math.min(maxRatio, devicePixelRatio),
     slowFrames = 0
   const size = new T.Vector2()
-  return (play, t, view, { timing, batting, ballEnd, fieldEnd, events: sequence }, running, dt, uniforms, weather) => {
+  return (play, t, view, { timing, batting, ballEnd, fieldEnd, events: sequence }, running, dt, uniforms, weather, showZone = false) => {
     drawWeather(weather, t)
     sky.set(weather?.rain ? '#aebdc9' : '#aae0f8')
     scene.fog.color.copy(sky)
@@ -233,6 +235,7 @@ export function createScene(canvas, data, athlete) {
       bat.quaternion.copy(drawnBat.rotation)
     }
     const shot = shotAt(view, t, timing, sequence, play)
+    strikeZone.visible = strikeZoneVisible(showZone, shot.mode)
     const flight = ballFlight(play, t, { timing, events: sequence })
     trail.visible = ball.visible && trailShown(flight, shot.mode)
     const main = framing(play, fieldTime, shot, width / height, sequence, {

@@ -1,7 +1,7 @@
 import { PerspectiveCamera, Vector2 as V2, Vector3 as V } from 'three'
 import { clamp, ease, lerp } from './motion.js'
 import { standOutline } from './stands.js'
-import { coachBox, gestureStart, signAt } from './third-coach.js'
+import { coachBox, signAt } from './third-coach.js'
 import { approachTrack, ballAt, poseAt } from './tracks.js'
 
 const boxAspect = 1.28
@@ -398,20 +398,9 @@ export function shotAt(view, t, timing, events, play) {
     }
   }
 
-  // 5. Third-base coach stop/send signal: brief MLB broadcast coach + runner cut
-  //    when not interrupting an immediate catch, pickup, or base touch.
-  const sign = play && signAt(play, t)
-  const nearCatch = events.some(
-    (e) =>
-      Math.abs(t - e.at) < 0.45 ||
-      e.touches?.some((tc) => Math.abs(t - tc.at) < 0.45),
-  )
-  if (sign && !nearCatch && t - gestureStart(play, sign) < 0.96) {
-    return { mode: 'broadcast-coach', runner: sign.runner, index: 0 }
-  }
-
-  // 6. Default live batted-ball coverage: Camera 2 (High Home) smoothly panning & zooming
+  // 5. Default live batted-ball coverage: Camera 2 (High Home) smoothly panning & zooming
   //    across the field to follow the ball, fielders, throws, and runners.
+  //    Do not cut to a runner/coach close-up unless there is an active play on the runner (#470).
   return { mode: 'broadcast-high', index: 0 }
 }
 

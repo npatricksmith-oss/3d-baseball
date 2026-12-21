@@ -1,8 +1,9 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { spaceToggles, typesText } from './keys.js'
+import { spaceToggles, typesText, zoneToggles } from './keys.js'
 
 const space = (target, mods = {}) => ({ code: 'Space', key: ' ', target, ...mods })
+const zKey = (target, mods = {}) => ({ code: 'KeyZ', key: 'z', target, ...mods })
 
 // Every control in the viewer's header and play bar that is not a text box.
 const controls = [
@@ -43,3 +44,17 @@ test('Space with Ctrl, Alt or Cmd and other keys leave the replay alone', () => 
   assert.equal(spaceToggles({ code: 'Enter', key: 'Enter', target: body }), false)
   assert.equal(spaceToggles({ code: 'KeyK', key: 'k', target: body }), false)
 })
+
+test('Z toggles the strike zone outside text inputs and ignores modifiers (#280)', () => {
+  for (const target of controls) {
+    assert.equal(zoneToggles(zKey(target)), true, `${target.tagName} ${target.type ?? ''}`)
+  }
+  assert.equal(zoneToggles(zKey(null)), true)
+  for (const target of textBoxes) {
+    assert.equal(zoneToggles(zKey(target)), false, target.tagName)
+  }
+  const body = { tagName: 'BODY' }
+  for (const mod of ['ctrlKey', 'altKey', 'metaKey', 'shiftKey'])
+    assert.equal(zoneToggles(zKey(body, { [mod]: true })), false, mod)
+})
+

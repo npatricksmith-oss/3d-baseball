@@ -244,6 +244,15 @@ side a leg passing through the other looks like a leg passing behind it.
 Then run the 35-game check of the shoes (`runner-clearance.test.js`):
 the shins can be clear while a toe still clips the other heel.
 
+With the slower start in #443, the left-handed hitter's back foot
+needs more room to pass the front toe as the heel rises. The crossover
+now aims for 34 cm of sideways clearance at the planted ankle, up from
+26 cm. The landing spot stays the same so the leg can reach it.
+On sharp turns away from the bases, the runner takes longer to fold
+the trailing leg after push-off. When the supporting shoe is on a bag
+and the other foot strides past it, that foot swings up to 4.5 cm
+farther out to clear the raised shoe (#496).
+
 ## Leading off and moving on the pitch
 
 The owner's brief of December 21 describes what a runner on base does on

@@ -123,6 +123,173 @@ export function stands(world, park) {
   geometry.setAttribute('uv', new T.Float32BufferAttribute(uv, 2))
   geometry.setIndex(indices)
   world.add(new T.Mesh(geometry, new T.MeshBasicMaterial({ map: terraceMap(), alphaTest: 0.48 })))
+  world.add(fieldLights(park))
+}
+
+const LIGHT_BEARINGS_DEG = [-110, -46, -20, 20, 46, 110]
+const LIGHT_SETBACK = 16.8
+const LIGHT_HEIGHT = 34
+
+// Compute world (x, y) placements for the stadium light towers behind the
+// seating bowl. Each tower picks the rim point closest to its bearing from the
+// rubber and sits outside the top parapet so it adapts to every club park.
+export function lightTowerPositions(park) {
+  const outline = standOutline(park)
+  const samples = []
+  for (let i = 1; i < outline.length; i++) {
+    const a = new T.Vector2(...outline[i - 1])
+    const b = new T.Vector2(...outline[i])
+    const count = Math.max(1, Math.ceil(a.distanceTo(b) / 2))
+    for (let j = 0; j < count; j++) {
+      samples.push(a.clone().lerp(b, j / count))
+    }
+  }
+  const target = new T.Vector2(0, park.rubber + 6)
+  return LIGHT_BEARINGS_DEG.map((deg) => {
+    const rad = (deg * Math.PI) / 180
+    let best = samples[0]
+    let bestDiff = Infinity
+    for (const p of samples) {
+      const bearing = Math.atan2(p.x, p.y - park.rubber)
+      let diff = Math.abs(bearing - rad)
+      if (diff > Math.PI) diff = 2 * Math.PI - diff
+      if (diff < bestDiff) {
+        bestDiff = diff
+        best = p
+      }
+    }
+    const away = new T.Vector2(best.x, best.y - park.rubber).normalize()
+    const x = best.x + away.x * LIGHT_SETBACK
+    const y = best.y + away.y * LIGHT_SETBACK
+    const toField = target.clone().sub(new T.Vector2(x, y))
+    const yaw = Math.atan2(toField.x, toField.y)
+    return { x, y, yaw, height: LIGHT_HEIGHT, distance: toField.length(), bearingDeg: deg }
+  })
+}
+
+// Build tall galvanized steel stadium light towers with angled 4x7 lamp banks
+// aimed at the diamond. Lamps stay unlit in day games; pass { lit: true } to
+// illuminate them for night lighting.
+export function fieldLights(park, { lit = false } = {}) {
+  const group = new T.Group()
+  group.name = 'field-lights'
+
+  const steelMat = new T.MeshStandardMaterial({ color: '#8f98a0', roughness: 0.48, metalness: 0.62 })
+  const darkMat = new T.MeshStandardMaterial({ color: '#2b333a', roughness: 0.6, metalness: 0.45 })
+  const lensMat = new T.MeshStandardMaterial({
+    color: lit ? '#fffaf0' : '#bcc7d0',
+    roughness: lit ? 0.15 : 0.28,
+    metalness: lit ? 0.1 : 0.55,
+    emissive: lit ? '#fff1d0' : '#000000',
+    emissiveIntensity: lit ? 1.4 : 0,
+  })
+  const beaconMat = new T.MeshStandardMaterial({
+    color: lit ? '#ff3b30' : '#6c2422',
+    roughness: 0.35,
+    metalness: 0.2,
+    emissive: lit ? '#ff2a1f' : '#000000',
+    emissiveIntensity: lit ? 0.8 : 0,
+  })
+
+  // Shared geometries across all six towers keep draw cost low.
+  const mastHeight = LIGHT_HEIGHT - 2.2
+  const mastGeom = new T.CylinderGeometry(0.32, 0.58, mastHeight, 10)
+  mastGeom.rotateX(Math.PI / 2)
+  const collarGeom = new T.CylinderGeometry(0.68, 0.78, 1.8, 10)
+  collarGeom.rotateX(Math.PI / 2)
+  const armGeom = new T.BoxGeometry(0.55, 1.6, 0.48)
+  const strutGeom = new T.CylinderGeometry(0.08, 0.08, 2.5, 6)
+  strutGeom.rotateX(Math.PI / 2)
+  const backingGeom = new T.BoxGeometry(7.8, 0.38, 3.6)
+  const railGeom = new T.BoxGeometry(8.1, 0.18, 0.16)
+  const sideRailGeom = new T.BoxGeometry(0.18, 0.22, 3.7)
+  const catwalkGeom = new T.BoxGeometry(8.0, 0.72, 0.1)
+  const housingGeom = new T.BoxGeometry(0.86, 0.22, 0.56)
+  const lensGeom = new T.PlaneGeometry(0.72, 0.42)
+  lensGeom.rotateX(-Math.PI / 2)
+  const beaconGeom = new T.SphereGeometry(0.14, 8, 6)
+
+  for (const pos of lightTowerPositions(park)) {
+    const tower = new T.Group()
+    tower.name = `light-tower-${pos.bearingDeg}`
+    tower.position.set(pos.x, pos.y, 0)
+    // Local +Y points inward toward the infield; local +Z points straight up.
+    tower.rotation.z = -pos.yaw
+
+    const mast = new T.Mesh(mastGeom, steelMat)
+    mast.position.z = mastHeight / 2
+    mast.castShadow = false
+    tower.add(mast)
+
+    const collar = new T.Mesh(collarGeom, darkMat)
+    collar.position.z = 10.6
+    tower.add(collar)
+
+    const arm = new T.Mesh(armGeom, steelMat)
+    arm.position.set(0, 0.7, LIGHT_HEIGHT - 1.6)
+    tower.add(arm)
+
+    for (const sx of [-1.4, 1.4]) {
+      const strut = new T.Mesh(strutGeom, steelMat)
+      strut.position.set(sx * 0.55, 0.65, LIGHT_HEIGHT - 2.95)
+      strut.rotation.x = -0.58
+      strut.rotation.z = sx * -0.28
+      tower.add(strut)
+    }
+
+    const bank = new T.Group()
+    bank.name = 'light-bank'
+    bank.position.set(0, 1.45, LIGHT_HEIGHT)
+    // Pitch the bank downward so lamps aim across the infield and outfield.
+    const pitch = Math.atan2(pos.height, Math.max(pos.distance, 1))
+    bank.rotation.x = -pitch
+    tower.add(bank)
+
+    const backing = new T.Mesh(backingGeom, darkMat)
+    backing.position.y = -0.22
+    bank.add(backing)
+
+    for (const rz of [-1.72, -0.58, 0.58, 1.72]) {
+      const rail = new T.Mesh(railGeom, steelMat)
+      rail.position.set(0, 0.02, rz)
+      bank.add(rail)
+    }
+    for (const rx of [-3.92, 3.92]) {
+      const side = new T.Mesh(sideRailGeom, steelMat)
+      side.position.set(rx, 0.02, 0)
+      bank.add(side)
+    }
+
+    const catwalk = new T.Mesh(catwalkGeom, steelMat)
+    catwalk.position.set(0, 0.25, -2.02)
+    bank.add(catwalk)
+
+    for (let row = 0; row < 4; row++) {
+      const lz = -1.2 + row * 0.8
+      for (let col = 0; col < 7; col++) {
+        const lx = -3.0 + col * 1.0
+        const housing = new T.Mesh(housingGeom, steelMat)
+        housing.position.set(lx, 0.05, lz)
+        bank.add(housing)
+
+        const lens = new T.Mesh(lensGeom, lensMat)
+        // Normal points along local +Y (toward the diamond).
+        lens.position.set(lx, 0.17, lz)
+        lens.userData.isLightLens = true
+        bank.add(lens)
+      }
+    }
+
+    for (const bx of [-3.6, 3.6]) {
+      const beacon = new T.Mesh(beaconGeom, beaconMat)
+      beacon.position.set(bx, -0.1, 1.98)
+      bank.add(beacon)
+    }
+
+    group.add(tower)
+  }
+
+  return group
 }
 
 // The old fixed bowl cut across the playable foul ground in larger parks.

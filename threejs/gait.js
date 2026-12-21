@@ -275,7 +275,7 @@ const BOX_SWING = 0.19
 const BOX_BESIDE = 0.14
 const BOX_AHEAD = 0.3
 export const BOX_OPEN = 2.2
-export const BOX_APART = 0.26
+export const BOX_APART = 0.34
 // A hitter given first base walks out of the box: his first step is in
 // the air this long, in seconds.
 export const EASY_SWING = 0.4
@@ -990,7 +990,11 @@ export function gait(
     // A leg that has pushed off straight behind the runner folds as the
     // thigh comes through. Snapping it under the hip in a frame or two
     // asks more of a knee than it can do.
-    const depart = clamp(u / (0.23 + 0.2 * trailing), 0, 1)
+    // On a sharp turn the hip is already moving away from the old
+    // print. Give the extended leg longer to fold into that new path.
+    const turning = base ? ease(Math.abs(to.toe - from.toe), 0.6, 1.1) : 0
+    const fold = base ? 0.055 * turning * (1 - from.clearance) : 0
+    const depart = clamp(u / (0.23 + fold + 0.2 * trailing), 0, 1)
     const arrive = clamp((1 - u) / 0.19, 0, 1)
     const away = 1 - (1 - depart) ** 2 * (1 + 2 * depart * (1 - 0.965 * from.fast))
     const into = (1 - arrive) ** 2 * (1 + 2 * arrive * (1 - 0.965 * to.fast))
@@ -1072,7 +1076,10 @@ export function gait(
       // that's still reaching for the bag as the play ends.
       const near = Math.min(bagDistance(from.ankle, base), bagDistance(to.ankle, base))
       const bag = 1 - ease(near, 0.15, 0.38)
-      const room = Math.max(0, 0.195 + 0.05 * bag + 0.13 * toeIn - lateral)
+      // The other foot can be planted on the bag even when both ends
+      // of this stride are clear of it. Swing wider around its raised heel.
+      const turnRoom = 0.045 * support.wall * turning * (1 - bag)
+      const room = Math.max(0, 0.195 + 0.05 * bag + turnRoom + 0.13 * toeIn - lateral)
       // Settle early beside the bag on a through stride. On a reversal
       // finish swinging past the other shoe before lowering the foot.
       const edge = to.edge * (1 - ease(Math.abs(to.toe - from.toe), 1.25, Math.PI / 2))
