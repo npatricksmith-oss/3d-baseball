@@ -2,7 +2,7 @@ import * as T from 'three'
 import { stands } from './stands.js'
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js'
 import { clay, clayRoughness, dirtMaps } from './dirt.js'
-import { buildDugouts, dugoutSpecs } from './dugouts.js'
+import { buildDugouts, dugoutSpecs, gateHalfWidth, STAIR_HEADROOM } from './dugouts.js'
 
 const HOME_CENTER_Y = 0.216
 const WALL_PAD_WIDTH = 2.3
@@ -1282,7 +1282,19 @@ export function foulGeometry(panels) {
       if (!Number.isFinite(roof) || roof <= 0 || roof > 15) throw new Error('Invalid dugout roof.')
       const dx = (3 * (y - v)) / length,
         dy = (3 * (u - x)) / length
-      face([x, y, roof], [u, v, roof], [u + dx, v + dy, roof], [x + dx, y + dy, roof], 0)
+      // Leave the centre stairs open above the players' heads. The
+      // two front corners still meet the recorded ends of the wall.
+      const a = 0.5 - gateHalfWidth(length) / length
+      const b = 1 - a
+      const depth = STAIR_HEADROOM / 3
+      const start = positions.length / 3
+      for (const [s, t] of [[0, 0], [1, 0], [1, 1], [0, 1], [a, 0], [a, depth], [b, depth], [b, 0]]) {
+        positions.push(x + (u - x) * s + dx * t, y + (v - y) * s + dy * t, roof)
+        uv.push(s, t)
+      }
+      geometry.addGroup(indices.length, 18, 0)
+      for (const k of [0, 4, 5, 0, 5, 3, 3, 5, 6, 3, 6, 2, 6, 7, 1, 6, 1, 2])
+        indices.push(start + k)
     } else {
       const pad = Math.min(height, 3.2)
       face([x, y, 0], [u, v, 0], [u, v, pad], [x, y, pad], height > pad ? 1 : 0)

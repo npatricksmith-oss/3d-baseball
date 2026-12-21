@@ -160,9 +160,14 @@ export function retarget(skeleton, style, far) {
       .scale(new V(style.build, 1, style.build))
       .setPosition(p.pelvis)
     const torso = trunk(p.pelvis, p.neck, across(p.chest).negate(), style.build * 0.91)
-    for (const key of ['spine_01', 'spine_02', 'spine_03']) {
+    // Spread the twist along the lumbar and thoracic spine. Rotate
+    // around the actual spine axis so bends retain the solved length.
+    const axis = delta(p.pelvis, p.neck).normalize()
+    const twist = new Quaternion().setFromAxisAngle(axis, p.chest - p.hips)
+    for (const [key, weight] of [['spine_01', 0.72], ['spine_02', 0.34], ['spine_03', 0]]) {
       const center = delta(rest.pelvis, rest[key]).applyMatrix4(torso)
-      pose[key] = torso.clone().setPosition(center)
+      const offset = new Quaternion().slerp(twist, weight)
+      pose[key] = new M().makeRotationFromQuaternion(offset).multiply(torso).setPosition(center)
     }
     torso.setPosition(p.neck)
     pose.neck_01 = neck(p.neck, pivot, across(p.head).negate(), Math.sqrt(style.build))

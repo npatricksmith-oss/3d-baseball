@@ -54,6 +54,16 @@ test('the rendered boundary follows all exported fields, including the dugout ga
       if (roof) {
         assert.equal(height, 0)
         assert.ok(normal.getZ(j) > 0)
+        // The canopy still covers the bench. A vertical ray through
+        // the middle of the stairs must pass through the roof opening.
+        const mid = new T.Vector3(...from).lerp(new T.Vector3(...to), 0.5)
+        const out = new T.Vector3(from[1] - to[1], to[0] - from[0], 0).normalize()
+        const canopy = new T.Mesh(wall, new T.MeshBasicMaterial())
+        const covered = d => new T.Raycaster(mid.clone().addScaledVector(out, d).setZ(20),
+          new T.Vector3(0, 0, -1)).intersectObject(canopy).length > 0
+        assert.equal(covered(1.2), false)
+        assert.equal(covered(2.6), true)
+        j += 4
         openings++
       } else {
         // Faces, including the net above the backstop, point into play.

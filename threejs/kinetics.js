@@ -1,3 +1,4 @@
+import { carryWeight } from './locomotion.js'
 import { ease, forward } from './axes.js'
 
 // Unit mass, seconds. The defaults give critical damping (c = 2 sqrt(k)).
@@ -50,11 +51,16 @@ export function weightShift(center, t) {
   const change = push.clone().sub(incoming)
   // Load for a launch or a cut, not for the entire acceleration ramp.
   const start = (1 - ease(incoming.length() / h, 0.2, 1.8)) * ease(push.length() / h, 0.25, 1.6)
+  // Sample the same loss of momentum once at the plant and again
+  // a step later. This also works on a replay ending in a hard stop.
+  const brake = ease((incoming.length() - push.length()) / h, 0.65, 3.7)
+  const settle = (1 - ease(incoming.length() / h, 0.15, 1.4)) *
+    ease(before.clone().sub(center(t - 2 * h)).setZ(0).length() / h, 0.65, 3.7)
   const pivot = ease(incoming.length() / h, 0.5, 2) * ease(push.length() / h, 0.5, 2) *
     ease(1 - incoming.normalize().dot(push.normalize()), 0.06, 0.85)
   const load = Math.max(start, pivot)
   const tilt = acceleration.multiplyScalar(0.004).addScaledVector(change.normalize(), 0.035 * load)
-  return { dip: 0.032 * load, tilt: tilt.multiplyScalar(motionConfig.leanFactor) }
+  return { brake, settle, dip: 0.032 * load, tilt: tilt.multiplyScalar(motionConfig.leanFactor) }
 }
 
 // Shift the centre of mass before solving the legs. The horizontal tilt
@@ -66,6 +72,7 @@ export function loadStride(run, pelvis, neck, heading, weight) {
   const length = spine.length()
   pelvis.z -= dip * weight
   neck.copy(pelvis).add(spine.addScaledVector(tilt, weight).setLength(length))
+  carryWeight(run, neck, heading, weight * (1 - run.shuffle))
   run.hipPitch += 0.45 * weight * tilt.dot(forward(heading))
 }
 

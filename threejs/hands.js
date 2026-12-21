@@ -1,4 +1,4 @@
-import { Group } from 'three'
+import { Color, Group } from 'three'
 import { part } from './shapes.js'
 
 // Pocket at the origin, opening toward local -X. Close the fingers and
@@ -8,13 +8,35 @@ export function mitt(parent, catcher, team) {
   parent.add(glove)
   const leather = team ? '#945039' : '#bf763c'
   const binding = team ? '#361e20' : '#522d21'
-  const trim = '#e6af73'
+  const trim = '#d8a16a'
+  const hide = new Color(leather)
+  // Separate the leather stalls and darken the valleys between them.
+  // Keep the pocket and the outer edge at the measured tag positions.
+  const back = ({ y, z }) => {
+    const panel = Math.cos(161 * (y + 0.19 * z))
+    return hide.clone().multiplyScalar(0.43 + 0.09 * panel - 1.23 * Math.abs(y))
+  }
   part(glove, ({ oval, seam, bar }) => {
-    oval(binding, 0.056, 0, -0.022, 0.062, 0.116, 0.113)
+    oval(back, 0.056, 0, -0.022, 0.062, 0.116, 0.113)
     oval(leather, 0.049, 0, 0, 0.048, 0.111, 0.109)
     oval('#683819', 0.027, 0, 0, 0.025, 0.08, 0.076)
     oval(binding, 0.078, 0, -0.081, 0.034, 0.087, 0.033)
-    bar(trim, [0.107, -0.032, -0.082], [0.107, 0.032, -0.082], 0.01)
+    // Curved welts run from the wrist strap to the fingertips.
+    for (const y of [-0.076, -0.038, 0, 0.038, 0.076]) {
+      const ridge = [-0.055, -0.024, 0.01, 0.04, 0.065].map(z => {
+        const lateral = y - 0.1 * z
+        const r = 1 - (lateral / 0.116) ** 2 - ((z + 0.022) / 0.113) ** 2
+        return [0.056 + 0.062 * Math.sqrt(Math.max(0, r)), lateral, z]
+      })
+      seam(binding, 0.0026, ridge)
+      // Paired lacing stitches across the finger welts.
+      for (const [x, across, z] of ridge.slice(1, 4))
+        bar(trim, [x + 0.002, across - 0.004, z - 0.003], [x + 0.002, across + 0.004, z + 0.003], 0.0016)
+    }
+    const strap = [-0.081, -0.055, 0, 0.055, 0.081].map(y =>
+      [0.113 - 3.65 * y * y, y, -0.08 + 1.85 * y * y])
+    seam(binding, 0.016, strap)
+    seam(trim, 0.0022, strap.map(([x, y, z]) => [x + 0.014, y, z + 0.007]))
     for (const z of [0.024, 0.059, 0.094])
       seam(binding, 0.012, [
         [0, 0, z],

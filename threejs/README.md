@@ -424,16 +424,25 @@ takes over. The recorded grip and collision are unchanged.
 
 ### Close-up rendering
 
-Eight skin maps and facial shape controls vary the jaws, noses, brows,
-complexions and facial hair. Hair stays visible when the camera switches
-to a simpler face during a pitch. A soft tint under the curved bill keeps the eyes
-readable even when the camera switches to a wide shot. Helmet highlights
-are sharper than the highlights on cloth. Try **Batter close-up** on plays
-9, 31 and 33, then reverse the slider to compare the same players again.
+Try **Broadcast** during the windup, then **Action cam** as a hitter leaves
+the box. Pause and scrub backward to see the belt turn ahead of the shoulders
+and the sleeves follow the throwing arm. Face and hand detail follow camera
+size, so pausing alone no longer changes them. The detailed rig shows eyes
+and brows at 128 pixels per metre and individual fingers at 190. Wide views
+keep the simpler field mesh.
 
-The two uniforms have contoured sleeves, folds gathered above the belt,
-piping that follows those folds and outlined numbers on the back. Build,
-sleeve length and sock height follow the same player through a play.
+The same 53-joint player model, eight skin maps and facial controls preserve
+the roster's different builds, faces and hair. The jersey and trousers share
+a tiled knit with colour, normal, roughness and occlusion maps. The knit
+follows the cloth as it bends around the shoulders and belt. Equipment has
+its own finish, with softer highlights on leather than on the helmet.
+
+Fielders shift their weight while waiting and settle before contact. During
+a run, the chest follows the hips through each stride and dips during braking.
+A hitter walking back after overrunning first can briefly support his weight
+on both shoes. The viewer blends idle, walk, jog and sprint by speed on the
+replay clock. The original recorded path and event times still determine
+where the player goes and when the bat, ball and glove meet.
 
 The [gameplay study](./MOTION-REFERENCES.md) includes the requested
 MLB The Show 26 footage, timestamps and notes on how the movements
@@ -491,6 +500,15 @@ figure and the outgoing catcher reach the dugout before walking from the on-deck
 circle with his bat, and any incoming fielder (including the incoming catcher)
 who was batting or on base waits until his exit clears the dugout first—so no
 player is ever duplicated across the field or benches.
+
+During **Change sides**, watch a fielder slow to take the dugout steps.
+The roof and rail leave the middle stairway open. Players approach that
+opening from different angles, slowing to a walk before the first step.
+The change can take longer because the stairs have their own pace.
+`change-steps.js` computes distance from the speed curve and plans the
+footprints along that route. Each leg bends to reach its footprint, with
+the heel and toe checked against the treads. Once at his position, the
+fielder looks toward home and steps around to face it.
 
 ## Replay boundaries
 
@@ -570,6 +588,9 @@ actor paths, bat, ball and collision. This client has no Unreal dependencies.
   hits and caught flies), exact-instant safe calls at home plate, zero missed
   or extra fielding outs across real simulated games, and lower-body anatomical
   joint limits across standing, set crouch, movement and all five signal poses.
+- `locomotion.test.js` compares poses at shared times across 30, 60 and
+  120 Hz and on reverse seeks. It checks speed, planted studs and stairs
+  across every change of sides in the exported reel.
 - `dugouts.test.js` checks sunken dugout geometry across club parks and Cedar
   Hollow, non-colliding reserve and manager jersey numbers, shadowless team-cap
   rigs, ball tracking and outcome-timed reactions on real runs, hits and outs,

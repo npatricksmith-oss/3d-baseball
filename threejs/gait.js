@@ -15,6 +15,7 @@ import {
 } from './motion.js'
 import { soleHeight, studShift } from './legs.js'
 import { cleatRise } from './cleat.js'
+import { locomotion } from './locomotion.js'
 import { phaseLag, weightShift } from './kinetics.js'
 import { approachTrack, groundDistance, poseAt } from './tracks.js'
 
@@ -557,6 +558,7 @@ export function gait(
     return lerp(elapsed, (groundDistance(track, t) - origin) / span, moving)
   }
   const phase = index + Number(rightFirst) + clamp(progress(steps[index], steps[index + 1]), -1, 1)
+  const weights = locomotion(speed)
   const shift = weightShift(center, t)
   // The heel settles before the hips pass above the supporting shoe.
   // Let the belt tip and the weight travel over that side. Keep both
@@ -656,7 +658,19 @@ export function gait(
     )
     // Let the trailing foot leave early in the shuffle so there's
     // room for the lead foot to open into the first running stride.
-    const hold = lerp(support, Math.min(support, side < 0 ? 0.205 : 0.29), sideways(at, speed))
+    let hold = lerp(support, Math.min(support, side < 0 ? 0.205 : 0.29), sideways(at, speed))
+    // Returning from an overrun, let the trailing shoe share the load
+    // through the next heel strike. Leave room to swing through and
+    // shorten the overlap before reaching the bag or breaking into a jog.
+    if (box && speed < 1.93 && j + 2 < steps.length) {
+      const here = center(at)
+      const beyond = (mirror * here.x + here.y) / Math.SQRT2 - base
+      const delta = here.sub(center(at + 0.2))
+      const returning = ease(beyond, 0.48, 1.1) * ease(mirror * delta.x + delta.y, 0.09, 0.28)
+      const share = returning * (1 - ease(speed, 1.58, 1.93)) * (1 - pivot)
+      const overlap = Math.min(steps[j + 1] - at + 0.065, steps[j + 2] - at - 0.24, 0.92 / Math.max(1, landing))
+      hold = lerp(hold, Math.max(hold, overlap), share)
+    }
     // In sprinting, contact is asymmetric: the cleat strikes closer to
     // under the hip and spends more of stance driving behind it. When
     // braking, plant further in front of the hips to absorb momentum.
@@ -1225,6 +1239,7 @@ export function gait(
   return {
     box,
     beat,
+    weights,
     shift,
     stand,
     phase,
@@ -1287,7 +1302,7 @@ export function runningArm(shoulder, heading, side, run, style) {
     Math.min(1, 0.24 * pace + 0.76 * ease(speed, 1.15, 7.4) + 0.38 * accelArm)
   const reach = side * swing * (effort + 0.123 * run.walk)
   const front = Math.max(0, side * wristBeat) * effort
-  const tilt = bank * (1 - shuffle) + 0.044 * run.balance
+  const tilt = bank * (1 - shuffle) + 0.044 * run.balance + (run.roll ?? 0)
   const check = run.brake * (1 - shuffle) * (1 - ease(speed, 3.5, 6))
   const flare =
     (style.number % 3) * 0.008 +
