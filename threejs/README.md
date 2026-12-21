@@ -161,7 +161,8 @@ The replay JSON carries separate `go` and `runnerGo` choices in `homeDecisions`.
 An optional `pivotSlide` identifies the runner, fielder, touch and finish.
 A play's `slides` list holds each slide into second or third that the simulation
 made (runner, base, start, touch, end, and when he is up). The viewer draws them
-feet first. A runner with nothing on him brakes onto the bag on his feet.
+feet first. A runner with nothing on him brakes onto the bag on his feet. A
+late slide that starts less than 1.5 m from the bag is drawn on his feet.
 For inning and full-game replays the viewer also carries moving runners through
 recorded outs. On a relay from second to first, a runner within 1.6 seconds
 of second can finish feet first even when the force came too early to affect

@@ -207,7 +207,8 @@ export function playerPose(play, actor, t, contact, events, base) {
   // the pivot is drawn by that slide alone.
   if (play.pivotSlide?.runner !== actor.id) {
     for (const slide of play.slides ?? []) {
-      if (slide.runner === actor.id) feetFirst(pose, actor, slideIn(actor, slide), t, profile(actor))
+      const drawn = slide.runner === actor.id && slideIn(actor, slide)
+      if (drawn) feetFirst(pose, actor, drawn, t, profile(actor))
     }
   }
   if (play.dive?.runner === actor.id) diveBack(pose, play, t, profile(actor))

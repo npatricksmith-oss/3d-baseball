@@ -126,4 +126,5 @@ those put many more runners out.
 - A steal still ends with a stop on the bag (its slide is drawn by the
   viewer). A runner going back to his base at a run still stops dead on it.
 - A runner who eases in and then sees a throw can slide late, a step from
-  the bag. This is rare (2 of 327 slides in an earlier count).
+  the bag. This is rare (2 of 327 slides in an earlier count). The viewer
+  draws a slide that starts less than 1.5 m from the bag on his feet.
