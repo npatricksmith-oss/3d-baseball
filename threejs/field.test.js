@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import * as T from 'three'
+import { skylineCities } from './skyline.js'
 import {
   baseGeometry,
   baseTextures,
@@ -9,6 +10,7 @@ import {
   fenceMaterials,
   groundGrainTexture,
   markings,
+  parkSigns,
   rubberGrainTexture,
   wallPadTextures,
 } from './field.js'
@@ -312,3 +314,39 @@ test('dirtMaps aligns map, bumpMap, and roughnessMap vertically on the mound', (
 })
 
 
+
+test('park lettering clears the centre sightline and stays below sloping rails', () => {
+  const fence = Array.from({ length: 141 }, (_, i) => [i - 70, 120 - (i - 70) ** 2 / 200])
+  const heights = fence.map(([x]) => 2 + x / 100)
+  const signs = parkSigns({ name: 'Test Park', fence, heights })
+  assert.equal(signs.length, 3)
+  for (const { geometry } of signs) {
+    const { position, uv, normal } = geometry.attributes
+    assert.equal(uv.getX(0), 0)
+    assert.equal(uv.getX(uv.count - 1), 1)
+    for (let i = 0; i < position.count; i++) {
+      const x = position.getX(i)
+      assert.ok(Math.abs(x) > 29.9)
+      assert.ok(position.getZ(i) < heights[Math.round(x) + 70] - 0.14)
+      assert.ok(normal.getY(i) < 0)
+    }
+  }
+  assert.equal(parkSigns({ fence, height: 3 }).length, 2)
+})
+
+test('each skyline has its own pair of local sponsors, with fictional signs for older parks', () => {
+  const fence = Array.from({ length: 141 }, (_, i) => [i - 70, 110])
+  const sponsors = id => parkSigns({ id, fence, height: 3 }).map(sign => sign.label)
+  const fallback = sponsors(255)
+  assert.deepEqual(sponsors(undefined), fallback)
+  assert.deepEqual(sponsors(-1), fallback)
+  const labels = new Set(fallback)
+  for (let id = 0; id < skylineCities; id++) {
+    const pair = sponsors(id)
+    assert.equal(pair.length, 2)
+    for (const label of pair) {
+      assert.ok(label.trim() && !labels.has(label), label)
+      labels.add(label)
+    }
+  }
+})
