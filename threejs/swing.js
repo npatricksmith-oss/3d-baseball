@@ -233,8 +233,7 @@ function pose(play, actor, t, timing, base, last, planning = false) {
   const stepIn =
     ease(t, contact - 0.145, contact - 0.028) * (1 - ease(t, contact + 0.023, contact + 0.19))
   const chest = angleMix(
-    -0.04 +
-      0.086 * settle -
+    -0.04 -
       0.29 * load +
       2.35 * unwind +
       (0.105 * high - 0.255 * low * ease(unwind, 0.02, 0.4)) * stepIn +
