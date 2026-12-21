@@ -2,6 +2,7 @@
 
 GitHub collects one line per merged pull request, newest first, with the US Eastern merge date and PR number. Changelog-only PRs are exempt (see [the workflow](docs/changelog.md)).
 
+- 2026-12-21 · #520 · Players shift their weight with each stride, fielders plant earlier on set throws, and pitchers wind up with the bases empty and brake over the front leg.
 - 2026-12-21 · #519 · Kept the Broadcast camera on High Home instead of cutting to a base when a throw arrives with no runner approaching that bag.
 - 2026-12-21 · #515 · Added four umpires to the Three.js viewer who move with the play, turn to the action, and signal strikes, fouls, fair balls near the line, outs, and safe calls.
 - 2026-12-21 · #517 · Added a toggleable fixed-size MLB strike-zone border overlay in the Three.js viewer during Broadcast pitch views.
