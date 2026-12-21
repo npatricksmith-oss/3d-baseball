@@ -1,6 +1,8 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { baseOccupancy, runnerDots, scoreboard, worldToDiamond } from './scoreboard.js'
+import { baseOccupancy, pitchReadout, runnerDots, scoreboard, worldToDiamond } from './scoreboard.js'
+import { exportReplay } from './replay-fixtures.js'
+import { review } from './review.js'
 
 test('baseOccupancy reports occupied bases and label in 1st-2nd-3rd order', () => {
   assert.deepEqual(baseOccupancy([]), {
@@ -206,3 +208,116 @@ test('scoreboard populates MLB scorebug team rows, inning, out dots, and short c
   assert.equal(outsAttrs['aria-label'], '2 outs')
   assert.equal(countText.textContent, '0–0')
 })
+
+test('pitchReadout hides speed until plate/contact, reveals exit speed and launch angle on contact, and scrubs deterministically', () => {
+  const { plays } = exportReplay(1, 1)
+  const taken = plays.filter((p) => p.pitch && (p.pitch.call === 'Ball' || p.pitch.call === 'CalledStrike'))
+  const misses = plays.filter((p) => p.pitch && p.pitch.call === 'SwingingStrike')
+  const batted = plays.filter((p) => p.pitch && p.pitch.contact != null)
+  assert.ok(taken.length > 0, 'expected taken pitches in exported inning')
+  assert.ok(misses.length > 0, 'expected swinging strikes in exported inning')
+  assert.ok(batted.length > 0, 'expected batted balls in exported inning')
+
+  for (const play of [...taken, ...misses]) {
+    const info = review(play)
+    const before = pitchReadout(play, 0, info)
+    assert.equal(before.visible, false)
+    assert.equal(before.text, '')
+    assert.ok(before.revealAt != null && before.revealAt > 0.2 && before.revealAt < 0.8)
+
+    const justBefore = pitchReadout(play, before.revealAt - 0.01, info)
+    assert.equal(justBefore.visible, false)
+    assert.equal(justBefore.text, '')
+
+    const atPlate = pitchReadout(play, before.revealAt, info)
+    assert.equal(atPlate.visible, true)
+    assert.match(atPlate.text, /^\d+ mph$/)
+    assert.equal(atPlate.exitText, '')
+
+    // Scrubbing backward hides speed again identically.
+    assert.deepEqual(pitchReadout(play, 0.1, info), pitchReadout(play, 0.1, info))
+    assert.equal(pitchReadout(play, 0.1, info).visible, false)
+  }
+
+  for (const play of batted) {
+    const info = review(play)
+    const contact = play.pitch.contact
+    const before = pitchReadout(play, contact - 0.01, info)
+    assert.equal(before.visible, false)
+    assert.equal(before.text, '')
+
+    const atContact = pitchReadout(play, contact, info)
+    assert.equal(atContact.visible, true)
+    assert.match(atContact.pitchText, /^\d+ mph$/)
+    assert.match(atContact.exitText, /^Exit \d+ mph · -?\d+°$/)
+    assert.equal(atContact.text, `${atContact.pitchText} · ${atContact.exitText}`)
+    assert.ok(!atContact.exitText.includes('-0°'), 'should never format -0°')
+
+    // Compare against the outgoing ball velocity knot (last knot at contact).
+    let outIdx = -1
+    for (let i = 0; i < play.ball.length; i++) {
+      if (play.ball[i][0] <= contact + 1e-5) outIdx = i
+      else break
+    }
+    const [vx, vy, vz] = play.ball[outIdx][2]
+    const expectedMph = Math.round(Math.hypot(vx, vy, vz) * 2.23694)
+    const expectedDeg = Math.round((Math.atan2(vz, Math.hypot(vx, vy)) * 180) / Math.PI)
+    assert.equal(
+      atContact.exitText,
+      `Exit ${expectedMph} mph · ${Object.is(expectedDeg, -0) ? 0 : expectedDeg}°`,
+    )
+
+    // Rewinding before contact hides both pitch speed and exit metrics.
+    const rewound = pitchReadout(play, 0, info)
+    assert.equal(rewound.visible, false)
+    assert.equal(rewound.text, '')
+    // Returning to contact reproduces the identical readout.
+    assert.deepEqual(pitchReadout(play, contact + 0.5, info), atContact)
+  }
+})
+
+test('pitchReadout renders pitchType (string or enum code) and updates .bug-pitch across scrubs', () => {
+  const before = { top: true, inning: 2, outs: 0, balls: 0, strikes: 1, bases: [null, null, null], score: [0, 0] }
+  const after = { ...before, strikes: 2 }
+  const ball = [
+    [0, [0, 16.5, 1.8], [0, -39, -2]],
+    [0.42, [0, 0, 0.7], [0, -37, -3]],
+    [0.46, [0, -1.2, 0.6], [0, -36, -3]],
+  ]
+  const sliderPlay = {
+    speed: 38.9,
+    ball,
+    pitch: { before, after, batter: 'Batter', pitcher: 'Pitcher', call: 'CalledStrike', contact: null, pitchType: 'Slider' },
+    summary: 'Called strike',
+  }
+  const fourSeamPlay = {
+    speed: 42.5,
+    ball,
+    pitchType: 1,
+    pitch: { before, after, batter: 'Batter', pitcher: 'Pitcher', call: 'Ball', contact: null },
+    summary: 'Ball',
+  }
+
+  assert.equal(pitchReadout(sliderPlay, 0.2).visible, false)
+  assert.equal(pitchReadout(sliderPlay, 0.42).text, '87 mph Slider')
+  assert.equal(pitchReadout(fourSeamPlay, 0.42).text, '95 mph Four-seam')
+
+  const pitchEl = { hidden: true, textContent: '' }
+  const board = {
+    children: [{}, {}, {}, {}],
+    querySelector: (sel) => (sel === '.bug-pitch' ? pitchEl : null),
+  }
+  const show = scoreboard([sliderPlay], board)
+  show(0, false, 0.1)
+  assert.equal(pitchEl.hidden, true)
+  assert.equal(pitchEl.textContent, '')
+  // Same pre-pitch state object, crossing plate updates .bug-pitch without waiting for state change.
+  show(0, false, 0.43)
+  assert.equal(pitchEl.hidden, false)
+  assert.equal(pitchEl.textContent, '87 mph Slider')
+  // Scrubbing backward hides .bug-pitch immediately.
+  show(0, false, 0.2)
+  assert.equal(pitchEl.hidden, true)
+  assert.equal(pitchEl.textContent, '')
+})
+

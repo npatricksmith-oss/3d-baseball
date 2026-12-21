@@ -114,6 +114,131 @@ function renderRunnerDots(layer, dots) {
   layer.replaceChildren(...nodes)
 }
 
+const MPS_TO_MPH = 2.23694
+const PITCH_TYPE_NAMES = {
+  1: 'Four-seam',
+  2: 'Sinker',
+  3: 'Cutter',
+  4: 'Slider',
+  5: 'Sweeper',
+  6: 'Slurve',
+  7: 'Curveball',
+  8: 'Knuckle-curve',
+  9: 'Changeup',
+  10: 'Splitter',
+  FourSeam: 'Four-seam',
+  Sinker: 'Sinker',
+  Cutter: 'Cutter',
+  Slider: 'Slider',
+  Sweeper: 'Sweeper',
+  Slurve: 'Slurve',
+  Curveball: 'Curveball',
+  KnuckleCurve: 'Knuckle-curve',
+  Changeup: 'Changeup',
+  Splitter: 'Splitter',
+}
+
+function formatPitchType(raw) {
+  if (raw == null) return ''
+  if (Object.hasOwn(PITCH_TYPE_NAMES, raw)) return PITCH_TYPE_NAMES[raw]
+  if (typeof raw === 'string') return raw.trim()
+  return ''
+}
+
+function roundDeg(deg) {
+  const rounded = Math.round(deg)
+  return Object.is(rounded, -0) ? 0 : rounded
+}
+
+// Find the interpolated moment when a non-contact pitch crosses home plate
+// (y = 0), falling back to the final recorded ball knot.
+function plateCrossingTime(ball) {
+  if (!ball?.length) return null
+  const plateY = 0
+  for (let i = 1; i < ball.length; i++) {
+    const [t0, p0] = ball[i - 1]
+    const [t1, p1] = ball[i]
+    if (p0[1] > plateY && p1[1] <= plateY) {
+      const denom = p0[1] - p1[1]
+      const frac = denom > 1e-9 ? (p0[1] - plateY) / denom : 0
+      return t0 + (t1 - t0) * frac
+    }
+  }
+  return ball.at(-1)[0]
+}
+
+// Read exit speed (mph) and launch angle (deg) from exported telemetry fields
+// when present, otherwise derive them from the outgoing ball knot at contact.
+function exitMetrics(play, contactAt) {
+  const p = play?.pitch
+  const explicitMph = p?.exitSpeedMph ?? play?.exitSpeedMph
+  const explicitMps = p?.exitSpeed ?? play?.exitSpeed
+  const explicitDeg = p?.launchAngleDeg ?? play?.launchAngleDeg
+  const explicitRad = p?.launchAngle ?? play?.launchAngle
+  if (explicitMph != null && explicitDeg != null) {
+    return { mph: explicitMph, angleDeg: explicitDeg }
+  }
+  if (explicitMps != null && explicitRad != null) {
+    return { mph: explicitMps * MPS_TO_MPH, angleDeg: (explicitRad * 180) / Math.PI }
+  }
+  const ball = play?.ball
+  if (!ball?.length || contactAt == null) return null
+  // export.rs keeps equal-time incoming and outgoing knots at contact; take the last one.
+  let idx = -1
+  for (let i = 0; i < ball.length; i++) {
+    if (ball[i][0] <= contactAt + 1e-5) idx = i
+    else break
+  }
+  const vel = idx >= 0 ? ball[idx][2] : null
+  if (!vel) return null
+  const [vx, vy, vz] = vel
+  const speed = Math.hypot(vx, vy, vz)
+  const horiz = Math.hypot(vx, vy)
+  if (!Number.isFinite(speed) || speed <= 1e-6) return null
+  return {
+    mph: speed * MPS_TO_MPH,
+    angleDeg: (Math.atan2(vz, horiz) * 180) / Math.PI,
+  }
+}
+
+// Pure time-aware HUD readout from (play, t, info). Hides pitch speed and type
+// until the pitch crosses the plate, reaches contact, or ends in a catch/HBP,
+// and reveals batted-ball exit speed and launch angle at/after contact.
+export function pitchReadout(play, t = 0, info = null) {
+  const empty = { visible: false, text: '', pitchText: '', exitText: '', revealAt: null, contactAt: null }
+  if (!play || play.pitch?.call === 'Pickoff' || play.speed == null) return empty
+  const contactAt = play.pitch ? (play.pitch.contact ?? null) : (info?.timing?.contact ?? null)
+  let revealAt = contactAt
+  if (revealAt == null) {
+    revealAt = plateCrossingTime(play.ball)
+    if (play.pitch?.hitBatter || play.pitch?.call === 'HitByPitch') {
+      if (Number.isFinite(info?.ballEnd)) revealAt = revealAt == null ? info.ballEnd : Math.min(revealAt, info.ballEnd)
+    }
+    const firstCatch = play.catches?.[0]?.at
+    if (revealAt == null && firstCatch != null) revealAt = firstCatch
+  }
+  if (revealAt == null || t < revealAt - 1e-7) {
+    return { ...empty, revealAt, contactAt }
+  }
+  const pitchMph = Math.round(play.speed * MPS_TO_MPH)
+  const pitchType = formatPitchType(play.pitch?.pitchType ?? play.pitchType)
+  const pitchText = pitchType ? `${pitchMph} mph ${pitchType}` : `${pitchMph} mph`
+
+  let exitText = ''
+  if (contactAt != null && t >= contactAt - 1e-7) {
+    const exit = exitMetrics(play, contactAt)
+    if (exit) exitText = `Exit ${Math.round(exit.mph)} mph · ${roundDeg(exit.angleDeg)}°`
+  }
+  const text = exitText ? `${pitchText} · ${exitText}` : pitchText
+  return { visible: true, text, pitchText, exitText, revealAt, contactAt }
+}
+
+function renderPitchReadout(el, readout) {
+  if (!el) return
+  el.hidden = !readout.visible
+  el.textContent = readout.text
+}
+
 export function scoreboard(plays, board = document.getElementById('scoreboard'), codes, baseDist = 27.432) {
   const [away, home] = codes ?? ['Away', 'Home']
   board.hidden = false
@@ -130,13 +255,17 @@ export function scoreboard(plays, board = document.getElementById('scoreboard'),
   const hasBugLayout = Boolean(awayScore && homeScore && inningEl)
   const diamond = board.querySelector?.('.bases-diamond') ?? null
   const runnerLayer = diamond?.querySelector?.('.runner-dots') ?? null
+  const pitchEl = board.querySelector?.('.bug-pitch') ?? null
   let previous
-  return (i, done, t = null) => {
+  return (i, done, t = null, info = null) => {
     const play = plays[i]
     const { before, batter, pitcher } = play.pitch
     const state = done ? play.pitch.after : before
     if (runnerLayer && t != null) {
       renderRunnerDots(runnerLayer, runnerDots(play, t, done, baseDist))
+    }
+    if (pitchEl && t != null) {
+      renderPitchReadout(pitchEl, pitchReadout(play, t, info))
     }
     if (previous === state) return
     previous = state
@@ -166,6 +295,9 @@ export function scoreboard(plays, board = document.getElementById('scoreboard'),
       if (runnerLayer && t == null) {
         renderRunnerDots(runnerLayer, runnerDots(play, 0, done, baseDist))
       }
+    }
+    if (pitchEl && t == null) {
+      renderPitchReadout(pitchEl, pitchReadout(play, 0, info))
     }
     countText.textContent = hasBugLayout
       ? `${balls}–${strikes}`
