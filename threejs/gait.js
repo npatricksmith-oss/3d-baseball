@@ -144,6 +144,117 @@ function breakTime(track, leadUntil) {
   return Math.min(leadUntil, go + 0.18)
 }
 
+// How a runner off a base is drawn until he turns and runs (owner,
+// 2026-12-21). He leads with his chest to the infield and his feet along
+// the line, the right foot toward the next base. STANCE is half the
+// distance between his ankles in metres at standard stature, wider than
+// his shoulders. TOE_OUT is how far each shoe opens from square, and
+// LEAD_TOE how much more the shoe nearer the next base does, in radians.
+export const LEAD_STANCE = 0.38
+const LEAD_TOE_OUT = 0.13
+const LEAD_TOE = 0.17
+// He keeps that stance while he moves no faster than a hard shuffle.
+// Above RUN_SPEED (m/s) he has turned to run, whichever way he is going.
+// A man shuffling fast keeps his feet under him: the stance narrows by
+// STANCE_SPEED metres for each m/s. A side step lands no nearer than
+// FEET_APART metres to where the other shoe is planted, so the faster he
+// goes the quicker his feet are, down to one step every QUICK_STEP s.
+const STANCE_SPEED = 0.02
+const FEET_APART = 0.32
+const QUICK_STEP = 0.19
+// Half the gap between the shoes of a runner who has stopped between the
+// bags to watch the ball, and how far he sits and leans while he waits.
+const WATCH_STANCE = 0.27
+export const WATCH_SINK = 0.09
+const WATCH_LEAN = 0.1
+const leadStance = (speed) => LEAD_STANCE - STANCE_SPEED * Math.min(speed, 3.5)
+const SHUFFLE_SPEED = 3.1
+const RUN_SPEED = 3.45
+// How the lead looks from each base (owner, 2026-12-21).
+// - open: how far the chest turns from square toward the next base, rad.
+// - sink: how far the hips drop from standing, as a share of stature.
+// - lean: how far the neck is ahead of the hips, as a share of stature.
+// - turn: how much farther he turns toward the next base while he moves
+//   off with the pitch, rad. His shoes turn half as far.
+// First is taut and square, ready to dive back. Second is the loosest and
+// tallest, with the chest opened to home. Third turns down the line as he
+// goes, then lands square.
+export const LEADS = [
+  { open: 0, sink: 0.16, lean: 0.27, turn: 0 },
+  { open: 0.3, sink: 0.115, lean: 0.21, turn: 0 },
+  { open: 0.1, sink: 0.14, lean: 0.24, turn: 0.6 },
+]
+const plans = new WeakMap()
+
+// Where a runner leads from and when, if ever, he turns out of his lead.
+// The pitch reaches the plate at `leadUntil`. Until then he only shuffles
+// (unless he steals). After it he reads the play: he stays sideways while
+// he brakes and returns, and turns only when the recording has him run or
+// set off again for the next base. `breakAt` is Infinity when he never
+// does, as on a pitch that is not hit.
+function leadPlan(track, base, leadUntil) {
+  const cached = plans.get(track)
+  if (cached?.leadUntil === leadUntil && cached.base === base) return cached
+  const d = base / Math.SQRT2
+  const bags = [
+    [d, d],
+    [0, 2 * d],
+    [-d, d],
+    [0, 0],
+  ]
+  const [x, y] = track[0][1]
+  let from = 0
+  for (let i = 1; i < 3; i++)
+    if (Math.hypot(x - bags[i][0], y - bags[i][1]) < Math.hypot(x - bags[from][0], y - bags[from][1]))
+      from = i
+  const dx = bags[from + 1][0] - bags[from][0]
+  const dy = bags[from + 1][1] - bags[from][1]
+  const line = Math.atan2(dy, -dx)
+  const progress = (at) => {
+    const p = poseAt(track, at).position
+    return ((p.x - bags[from][0]) * dx + (p.y - bags[from][1]) * dy) / base
+  }
+  const steal = breakTime(track, leadUntil)
+  const stealing = steal < leadUntil
+  let breakAt = steal
+  if (!stealing) {
+    breakAt = Infinity
+    const end = track.at(-1)[0]
+    const landed = progress(leadUntil)
+    let stopped = false
+    for (let at = leadUntil; at <= end; at += 0.02) {
+      const speed = speedAt(track, at)
+      if (speed < 0.35) stopped = true
+      const ahead = progress(at + 0.1) - progress(at - 0.1) > 0.12
+      if (speed > RUN_SPEED || (stopped && ahead) || progress(at) - landed > 2.6) {
+        // Go back to where that run began.
+        let go = at
+        while (go > leadUntil && speedAt(track, go) > (stopped ? 0.35 : SHUFFLE_SPEED)) go -= 0.02
+        breakAt = go + 0.1
+        break
+      }
+    }
+  }
+  // The course's heading is unwrapped and can be a whole turn away from
+  // the line. Take the lead's facing on the same turn as the heading he
+  // breaks to, so that he turns the short way and his shoes do not spin.
+  const at = Number.isFinite(breakAt) ? breakAt + 0.3 : track[0][0] + 0.5
+  const ref = course(track, at, 0.486)?.heading ?? line
+  const face = turn(ref, line - Math.PI / 2, 1)
+  // When he starts for the next base as the pitcher goes home (`goAt`),
+  // and when he reached the lead he held until then (`setAt`).
+  let goAt = leadUntil
+  while (goAt > track[0][0] && speedAt(track, goAt) > 0.25) goAt -= 0.02
+  let setAt = goAt
+  while (setAt > track[0][0] && speedAt(track, setAt) <= 0.25) setAt -= 0.02
+  const plan = {
+    leadUntil, base, from: from + 1, breakAt, stealing, face, along: face + Math.PI / 2,
+    goAt, setAt, style: LEADS[from],
+  }
+  plans.set(track, plan)
+  return plan
+}
+
 // A batter leaves the box with a crossover: the back foot comes through
 // and lands toward first while the front foot stays down and pushes.
 // That takes longer than a running step, so the front foot's own first
@@ -169,6 +280,63 @@ export const BOX_APART = 0.26
 // the air this long, in seconds.
 export const EASY_SWING = 0.4
 
+// The last step of the move toward the next base lands as the pitch
+// reaches the plate, with the foot nearer that base, so the runner is
+// wide and set to go either way when the ball can be hit. LAND_EARLY is
+// how long before the plate that shoe comes down, in seconds. Only the
+// few steps around it change their timing.
+const LAND_EARLY = 0.07
+// Returns the index of that step, or -1 when he makes no move to time.
+function landWide(track, steps, leadUntil, rightFirst) {
+  if (speedAt(track, leadUntil - 0.15) < 0.5) return -1
+  const target = leadUntil - LAND_EARLY
+  const right = Number(!rightFirst)
+  let k = -1
+  for (let j = right; j < steps.length; j += 2)
+    if (k < 0 || Math.abs(steps[j] - target) < Math.abs(steps[k] - target)) k = j
+  if (k < 4) return -1
+  const shift = target - steps[k]
+  // He stands in his lead before he goes, and a step taken on the spot
+  // moves nothing. Slide the whole move from the last such step, so
+  // that its rhythm is kept. Without a stand, retime the nearest steps.
+  let g = k
+  while (g > 1 && speedAt(track, steps[g]) > 0.25) g--
+  if (g > 1 && g < k && steps[g + 1] + shift - steps[g] > 0.12)
+    for (let j = g + 1; j < steps.length; j++) steps[j] += shift
+  else
+    for (let j = Math.max(1, k - 3); j < Math.min(steps.length, k + 4); j++)
+      steps[j] += shift * (1 - ease(Math.abs(j - k), 0, 4))
+  return k
+}
+
+// The steps of a lead, then the steps of the run that follows it. The run
+// keeps the timing it would have had with no lead at all (`run`), so that
+// every later bag, turn and slide is stepped as before. Between the last
+// timed step of the lead and the first step taken from the run, he takes
+// as many even steps as fit, landing on the foot the run expects next.
+function joinRun(side, run, anchor, breakAt) {
+  let a = anchor
+  if (a < 0 || side[a] > breakAt) a = side.findLastIndex((at) => at <= breakAt - 0.25)
+  if (a < 1) return run
+  let best = null
+  const from = run.findIndex((at) => at >= Math.max(breakAt - 0.05, side[a] + 0.16))
+  if (from < 0) return side
+  for (let r = from; r < Math.min(run.length, from + 4); r++) {
+    const gap = run[r] - side[a]
+    for (let n = 1; n <= 6; n++) {
+      if ((a + n) % 2 !== r % 2) continue
+      const beat = gap / n
+      if (beat < 0.15 || beat > 0.31) continue
+      const cost = Math.abs(beat - 0.22) + 0.02 * (r - from)
+      if (!best || cost < best.cost) best = { r, n, beat, cost }
+    }
+  }
+  if (!best) return run
+  const steps = side.slice(0, a + 1)
+  for (let i = 1; i < best.n; i++) steps.push(side[a] + best.beat * i)
+  return steps.concat(run.slice(best.r))
+}
+
 function schedule(track, first, base, leadUntil, mirror = 1, rightFirst = false, box = false, easy = false) {
   const cached = schedules.get(track)
   if (
@@ -193,31 +361,45 @@ function schedule(track, first, base, leadUntil, mirror = 1, rightFirst = false,
     while (crossAt < end && poseAt(track, crossAt).position.distanceTo(origin) < 0.32)
       crossAt = Math.min(end, crossAt + 0.005)
   }
-  const steps = [crossAt]
-  // Drive out of the box (or out of a steal break) with powerful, slightly
-  // longer push steps, then settle into full stride cadence as speed builds.
-  while (steps.at(-1) < track.at(-1)[0] + 1 || steps.length < 4) {
-    const t = steps.at(-1)
-    // A runner losing speed still needs quick steps into the stop.
-    const speed = Math.max(speedAt(track, t + 0.12), base ? speedAt(track, t) : 0)
-    // A check and turn needs quick little steps even at zero speed.
-    const pivot = base ? turnRate(track, t + 0.1) : 0
-    const forwardStep = breakAt == null ? 1 : ease(t, breakAt + 0.05, breakAt + 0.48)
-    const walk =
-      walking(Math.max(speed, speedAt(track, t + 0.359))) *
-      ease(speed, 0.19, 0.84) *
-      (1 - pivot) *
-      forwardStep
-    const beat =
-      lerp(0.317, 0.213, Math.max(ease(speed, 0.6, 7.9), pivot)) + walk * (0.21 - 0.048 * speed)
-    // A man jogging to a base he was given starts at his own pace.
-    const launch = easy
-      ? 1
-      : stealStart != null && t >= stealStart - 0.05
-        ? ease(t - stealStart, 0, 0.58)
-        : ease(t - first, 0, 0.63)
-    const launchBeat = box ? 0.245 : Math.PI / 18
-    steps.push(t + lerp(launchBeat, beat, launch))
+  function timed(sideSteps) {
+    const steps = [crossAt]
+    // Drive out of the box (or out of a steal break) with powerful, slightly
+    // longer push steps, then settle into full stride cadence as speed builds.
+    while (steps.at(-1) < track.at(-1)[0] + 1 || steps.length < 4) {
+      const t = steps.at(-1)
+      // A runner losing speed still needs quick steps into the stop.
+      const speed = Math.max(speedAt(track, t + 0.12), base ? speedAt(track, t) : 0)
+      // A check and turn needs quick little steps even at zero speed.
+      const pivot = base ? turnRate(track, t + 0.1) : 0
+      const forwardStep = breakAt == null ? 1 : ease(t, breakAt + 0.05, breakAt + 0.48)
+      const walk =
+        walking(Math.max(speed, speedAt(track, t + 0.359))) *
+        ease(speed, 0.19, 0.84) *
+        (1 - pivot) *
+        forwardStep
+      let beat =
+        lerp(0.317, 0.213, Math.max(ease(speed, 0.6, 7.9), pivot)) + walk * (0.21 - 0.048 * speed)
+      // A side step may not land past the other shoe. The faster he
+      // shuffles, the quicker his feet have to be.
+      if (sideSteps)
+        beat = Math.min(beat, clamp((2 * leadStance(speed) - FEET_APART) / Math.max(speed, 0.5), QUICK_STEP, 0.4))
+      // A man jogging to a base he was given starts at his own pace.
+      const launch = easy
+        ? 1
+        : stealStart != null && t >= stealStart - 0.05
+          ? ease(t - stealStart, 0, 0.58)
+          : ease(t - first, 0, 0.63)
+      const launchBeat = box ? 0.245 : Math.PI / 18
+      steps.push(t + lerp(launchBeat, beat, launch))
+    }
+    return steps
+  }
+  let steps = timed(false)
+  const plan = leadUntil != null && base && mirror === 1 ? leadPlan(track, base, leadUntil) : null
+  if (plan && !plan.stealing) {
+    const side = timed(true)
+    const landing = landWide(track, side, leadUntil, rightFirst)
+    steps = Number.isFinite(plan.breakAt) ? joinRun(side, steps, landing, plan.breakAt) : side
   }
   if (box)
     BOX_LATE.forEach((late, k) => {
@@ -283,15 +465,34 @@ export function gait(
   // A runner taking a secondary lead shuffles sideways, then turns
   // up the line on contact. A runner stealing breaks smoothly as soon as
   // his sprint acceleration begins instead of shuffling sideways.
-  const breakAt = breakTime(track, leadUntil)
-  const stealing = breakAt != null && breakAt < leadUntil
+  const plan = leadUntil != null && base && !cover && mirror === 1 ? leadPlan(track, base, leadUntil) : null
+  const breakAt = plan ? plan.breakAt : null
+  const stealing = plan?.stealing
   const sideways = (at, speed) =>
     breakAt == null
       ? 0
       : stealing
         ? 1 - ease(at, breakAt - 0.18, breakAt + 0.18)
-        : (1 - ease(at, breakAt - 0.33, breakAt + 0.17)) * (1 - ease(speed, 1.87, 3.64))
+        : (1 - ease(at, breakAt - 0.14, breakAt + 0.2)) * (1 - ease(speed, RUN_SPEED, 4.4))
   const shuffle = sideways(t, speed)
+  // From third he turns partly down the line as the pitcher goes home,
+  // then lands wide and square as the pitch reaches the plate.
+  const turned = (at) =>
+    plan && !stealing && plan.style.turn
+      ? plan.style.turn *
+        ease(at, plan.goAt + 0.05, plan.goAt + 0.4) *
+        (1 - ease(at, leadUntil - 0.3, leadUntil - 0.04))
+      : 0
+  // Once he has left his lead, a runner who stops between the bags to see
+  // whether a ball is caught or gets through waits ready to go either way:
+  // feet apart, knees bent, chest toward the ball.
+  const watching = (at) =>
+    plan && !stealing && Number.isFinite(breakAt)
+      ? ease(at, breakAt + 0.4, breakAt + 0.9) *
+        (1 - ease(velocity(at), 0.25, 1.2)) *
+        ease(Math.min(bagDistance(center(at), base), Math.hypot(center(at).x, center(at).y)), 1, 1.8)
+      : 0
+  const watch = watching(t)
   const pace = ease(speed, 0, 2.2)
   const sprint = clamp(speed / 8, 0, 1)
   const drive = driveAt(t)
@@ -433,8 +634,14 @@ export function gait(
     const facing = direction(mid)
     const settling = velocity(mid)
     const lead = sideways(mid, settling)
-    let toe = facing + side * 0.13 * (1 - ease(settling, 1.2, 5)) - lead * 1.4
-    const width = lerp(0.159, 0.082, ease(settling, 0.5, 5)) + 0.108 * pivot * clearOfBag
+    let toe = facing + side * 0.13 * (1 - ease(settling, 1.2, 5))
+    // In his lead the shoes stay square to the line whichever way he
+    // moves along it, the one nearer the next base opened a little more.
+    if (lead)
+      toe = lerp(toe, plan.face + LEAD_TOE + side * LEAD_TOE_OUT + 0.6 * plan.style.open + 0.5 * turned(mid), lead)
+    const width =
+      lerp(lerp(0.159, 0.082, ease(settling, 0.5, 5)), WATCH_STANCE * stature, watching(mid)) +
+      0.108 * pivot * clearOfBag
     const straighten = base
       ? 1 - Math.max(pivot, turnRate(track, mid, cover), turnRate(track, end, cover))
       : 1 - pivot
@@ -543,7 +750,7 @@ export function gait(
     }
     if (lead)
       ankle.lerp(
-        point(center(mid), facing, side * 0.069, side * (side > 0 ? 0.358 : 0.325), 0.092),
+        point(center(mid), plan.along, side * 0.069, side * leadStance(settling) * stature, 0.092),
         lead,
       )
     if (cover)
@@ -854,7 +1061,9 @@ export function gait(
       // On a reversal the chord to the next print can cut straight
       // through the support leg. Swing outside the hip while passing,
       // and ease to zero correction at both ends of the step.
-      const wide = across(heading)
+      // A man in his lead keeps his feet on the line while the recorded
+      // heading swings round on a reversal.
+      const wide = across(plan ? plan.along + (heading - plan.along) * (1 - shuffle) : heading)
       // Measure clearance from the banked stride line, or the inside
       // foot gets pushed back under the hip on every passing step.
       const lateral = side * (ankle.clone().sub(root).dot(wide) + outside)
@@ -933,6 +1142,8 @@ export function gait(
   // at the instant a runner changes direction. Stay low during acceleration
   // instead of popping upright out of a lead or ready stance.
   const brake = Math.max(-drive, base ? turnRate(track, t - 0.17) : 0)
+  // Where the chest points in the lead.
+  const stance = plan ? plan.face + plan.style.open + turned(t) : heading
   const stand =
     (1 - ease(speed, 1.82, 4.62)) *
     (1 - shuffle) *
@@ -949,6 +1160,10 @@ export function gait(
     balance,
     root,
     heading,
+    // Where the body faces: to the infield in a lead, up the line once he runs.
+    face: plan ? stance + (heading - stance) * (1 - shuffle) : heading,
+    lead: plan && { ...plan.style, from: plan.from, breakAt, until: leadUntil, goAt: plan.goAt, setAt: plan.setAt },
+    watch,
     speed,
     pace,
     sprint,
@@ -974,6 +1189,10 @@ export function gait(
 // At a run the hand comes up beside the chin in front and drives back
 // past the hip pocket behind, where the elbow opens and rides high.
 // Hands that stay in front of the body read as carrying a tray.
+// The bend added at the elbow of a runner standing in his lead, and the
+// further bend when he shuffles at speed, in radians.
+const LEAD_ELBOW = -0.04
+const LEAD_ELBOW_MOVING = 0.42
 export function runningArm(shoulder, heading, side, run, style) {
   const { speed, pace, drive, swing, wristBeat, shuffle, bank } = run
   const braking = Math.max(0, -drive) * ease(speed, 1.5, 4.0) * (1 - shuffle)
@@ -1013,7 +1232,9 @@ export function runningArm(shoulder, heading, side, run, style) {
     0.695 * effort -
     0.38 * run.walk +
     (0.94 + 0.355 * sprintDrive) * side * wristBeat * (effort + 0.149 * run.walk) +
-    0.79 * shuffle +
+    // In a lead the arms hang loose in front of the thighs, a little
+    // bent. They come up as he moves, ready to drive or to brake.
+    (LEAD_ELBOW + LEAD_ELBOW_MOVING * ease(speed, 0.8, 2.8)) * shuffle +
     0.432 * check
   // Behind the hip the hand swings a little wide of the seat.
   const behind = Math.max(0, -side * wristBeat) * sprintDrive
@@ -1056,7 +1277,7 @@ export function runningTorso(heading, run, stature) {
   // up through the push. A trunk held at one angle reads as a plank.
   const nod = 0.014 * sprint * (1 - shuffle) * Math.cos(2 * Math.PI * (run.phase - 0.15))
   const lean = clamp(
-    (lerp(forwardLean, 0.18, shuffle) + nod) * stature,
+    (lerp(forwardLean, run.lead ? run.lead.lean : 0.18, shuffle) + WATCH_LEAN * (run.watch ?? 0) + nod) * stature,
     -0.22 * stature,
     0.38 * stature,
   )

@@ -313,6 +313,21 @@ runner taking his lead lifts each foot through the shuffle. Use **Lead
 runner** at ¼× on any pitch with a man on first. The
 [motion notes](./MOTION-REFERENCES.md#feet-on-the-ground) list the footage.
 
+A runner on base holds his lead in a low, wide stance with his chest to
+the infield, his arms hanging in front of his thighs and his eyes on the
+pitcher. Each base has its own look: lowest and square from first, taller
+and turned toward home from second, turned partly down the line from
+third. From second he first looks over his shoulder for the shortstop. As
+the pitch is thrown he side-steps toward the next base without bouncing or
+crossing his feet, and his front foot lands as the pitch arrives. On a
+taken pitch he side-steps back and never turns his back to the infield. On
+a hit he crosses over and runs only once the ball is off the bat. A runner
+who stops between two bases to watch a fly ball waits with his feet apart
+and knees bent, turned toward the ball. Use **Lead runner** at ¼× on any
+pitch with men on base. The
+[motion notes](./MOTION-REFERENCES.md#leading-off-and-moving-on-the-pitch)
+give the owner's brief and list what the simulation does not record yet.
+
 The recording decides how fast a player moves. Runners there gain speed
 over about three seconds, but stop dead on a base, and fielders do not
 slow down to field a ground ball. The viewer shows those as recorded.
@@ -506,6 +521,12 @@ actor paths, bat, ball and collision. This client has no Unreal dependencies.
   runner on each of those dives, with and without an elbow guard, and
   the mitt on each of the first baseman’s hands: the leather must be on
   the arm at the tag and clear of it in each of the 12 ms before.
+- `lead.test.js` finds every runner who holds a lead in whole games 1–3
+  and checks his stance at each base, where he looks, the level side
+  shuffle and the front foot landing as the pitch arrives, the return
+  after a taken pitch with his chest to the infield, the turn up the line
+  only after the ball is hit, and the waiting stance of a runner who stops
+  between two bases.
 - `checked-swing.test.js` follows eight saved swings the hitter started
   and held up (`fixtures/checked-swings-ffaa28ec.json.br`), from both
   boxes: four where he stays at the plate and four where the pitch is ball
