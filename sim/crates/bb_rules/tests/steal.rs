@@ -411,7 +411,15 @@ fn uncaught_third_strike_holds_stealing_home_run_until_batter_is_resolved() {
         },
     );
     assert!(
-        !ev.iter().any(|e| matches!(e, Event::RunScored { .. })),
+        !ev.iter().any(|e| matches!(
+            e,
+            Event::RunScored { .. }
+                | Event::RunnerAdvanced {
+                    runner: 12,
+                    to: 4,
+                    ..
+                }
+        )),
         "{ev:?}"
     );
     let ev = step(
@@ -424,12 +432,18 @@ fn uncaught_third_strike_holds_stealing_home_run_until_batter_is_resolved() {
         },
     );
     assert!(
-        matches!(ev[1], Event::HalfInningEnded { runs: 0, .. }),
+        matches!(
+            ev[1],
+            Event::HalfInningEnded {
+                runs: 0,
+                left_on_base: 1
+            }
+        ),
         "{ev:?}"
     );
     assert_eq!(st.score()[0], 0);
 
-    // Safe at first releases the pending run.
+    // Safe at first releases the pending advance and run.
     let mut st = RulesState::default_fixture();
     step(&mut st, &Input::StartGame);
     st.outs = 2;
@@ -437,7 +451,7 @@ fn uncaught_third_strike_holds_stealing_home_run_until_batter_is_resolved() {
     st.bases[2] = Some(12);
     let batter = st.batter;
     bounced_third_strike(&mut st, Some((12, 3)));
-    step(
+    let ev = step(
         &mut st,
         &Input::BaseTouched {
             t: 1.5,
@@ -445,6 +459,18 @@ fn uncaught_third_strike_holds_stealing_home_run_until_batter_is_resolved() {
             base: 4,
             holding_ball: false,
         },
+    );
+    assert!(
+        !ev.iter().any(|e| matches!(
+            e,
+            Event::RunScored { .. }
+                | Event::RunnerAdvanced {
+                    runner: 12,
+                    to: 4,
+                    ..
+                }
+        )),
+        "{ev:?}"
     );
     let ev = step(
         &mut st,
@@ -455,7 +481,24 @@ fn uncaught_third_strike_holds_stealing_home_run_until_batter_is_resolved() {
             holding_ball: false,
         },
     );
-    assert!(ev.contains(&Event::RunScored { runner: 12 }), "{ev:?}");
+    let adv_idx = ev.iter().position(|e| {
+        matches!(
+            e,
+            Event::RunnerAdvanced {
+                runner: 12,
+                from: 3,
+                to: 4,
+                cause: AdvanceCause::Steal
+            }
+        )
+    });
+    let run_idx = ev
+        .iter()
+        .position(|e| matches!(e, Event::RunScored { runner: 12 }));
+    assert!(
+        adv_idx.is_some() && run_idx.is_some() && adv_idx < run_idx,
+        "{ev:?}"
+    );
     assert_eq!(st.score()[0], 1);
 }
 

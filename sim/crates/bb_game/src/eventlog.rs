@@ -246,7 +246,7 @@ pub fn write_action(w: &mut LogWriter, index: u32, play: u32, pitcher: u16, rec:
                 });
                 items.push((t, EventBody::Throw, x.as_union_value()));
             }
-            if !c.pickoff && !c.choice {
+            if !c.pickoff && !c.choice && !c.uncaught_third {
                 let x = ev::StolenBaseAttempt::create(fbb, &ev::StolenBaseAttemptArgs {
                     runner: c.runner, to_base: c.base, jump_s: c.jump_s,
                     success: rules.iter().any(|e| matches!(e, RE::RunnerAdvanced { runner, cause: bb_rules::AdvanceCause::Steal, .. } if *runner == c.runner))

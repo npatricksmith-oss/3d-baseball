@@ -756,7 +756,7 @@ mod tests {
                     .iter()
                     .find(|c| c.runner == step.batter && c.base == 1);
                 assert!(
-                    contest.is_some(),
+                    contest.is_some_and(|c| c.uncaught_third),
                     "missing uncaught third strike contest on seed {seed} play {}",
                     step.play
                 );
@@ -775,9 +775,21 @@ mod tests {
                 } else {
                     reached += 1;
                 }
-                // Replay timeline encodes cleanly with the batter running out of the box.
+                // Replay timeline encodes cleanly with the batter running out of the box and
+                // without steal/caught-stealing wording.
                 let bytes = crate::timeline::encode(&step, &g.st, &g.rosters);
                 let tl = flatbuffers::root::<bb_schema::tl::PlayTimeline>(&bytes).unwrap();
+                let summary = tl.summary().unwrap_or("");
+                assert!(
+                    !summary.contains("caught stealing")
+                        && !summary.contains("stole")
+                        && !summary.contains("defensive indifference"),
+                    "unexpected steal wording in uncaught third strike summary: {summary:?}"
+                );
+                assert!(
+                    summary.contains("uncaught third strike") || summary.contains("out at first"),
+                    "missing uncaught third strike wording in summary: {summary:?}"
+                );
                 assert!(
                     tl.actors()
                         .unwrap()
@@ -790,7 +802,21 @@ mod tests {
                 "seed {seed} warnings: {:?}",
                 g.res.warnings
             );
-            let book = bb_stats::game::game_book(&g.log_through(u32::MAX)).unwrap();
+            let log_bytes = g.log_through(u32::MAX);
+            let log = bb_schema::log::read(&log_bytes).unwrap();
+            for p in &log.plays {
+                let Some(events) = p.events() else { continue };
+                assert!(
+                    !events.iter().any(|e| {
+                        e.body_type() == bb_schema::ev::EventBody::StolenBaseAttempt
+                            && e.body_as_stolen_base_attempt()
+                                .is_some_and(|a| a.to_base() == 1)
+                    }),
+                    "seed {seed} play {} emitted StolenBaseAttempt to first",
+                    p.play_index()
+                );
+            }
+            let book = bb_stats::game::game_book(&log_bytes).unwrap();
             assert_eq!(book.base_mismatches, 0, "seed {seed} base mismatch");
         }
         eprintln!(

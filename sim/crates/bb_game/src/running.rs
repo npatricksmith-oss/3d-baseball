@@ -238,6 +238,7 @@ pub struct Contest {
     pub good_throw_out: bool,
     pub choice: bool,
     pub pickoff: bool,
+    pub uncaught_third: bool,
     pub wild: bool,
     pub ball: Vec<(f64, Vec3)>,
 }

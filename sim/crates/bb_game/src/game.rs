@@ -679,6 +679,7 @@ impl Game {
                     t_tag: race.t_out,
                     wild: !race.t_out.is_finite(),
                     out_of_play: race.out_of_play,
+                    uncaught_third: true,
                     ball: race.ball.clone(),
                     ..Default::default()
                 });

@@ -471,6 +471,12 @@ pub fn encode(step: &PitchStep, st: &RulesState, rosters: &crate::roster::Roster
     let duration = beyond.map_or(t_end, |tr| t_end.max(tr.last().t)) as f32;
     let mut text = crate::describe::describe_scored(rec.call, rec.batted.map(|b| b.1.to_degrees()), &step.rules_events, &step.facts, Some(rosters), step.scorer_ruling);
     for c in &step.viz.contests {
+        if c.uncaught_third {
+            if c.throwing_error() {
+                text.push_str(", throwing error");
+            }
+            continue;
+        }
         let base = if c.base == 2 { "second" } else { "third" };
         let result = if c.choice { "defensive indifference at" }
             else if c.t_tag < c.t_touch { "caught stealing" }

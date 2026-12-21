@@ -542,7 +542,18 @@ pub fn running_overthrow(st: &mut RulesState) -> Vec<Event> {
         });
         st.bases[1] = Some(batter);
     }
+    let cause = if attempt.is_some_and(|sp| sp.fielders_choice) {
+        AdvanceCause::FieldersChoice
+    } else {
+        AdvanceCause::Steal
+    };
     for runner in pending_runs.into_iter().flatten() {
+        ev.push(Event::RunnerAdvanced {
+            runner,
+            from: 3,
+            to: 4,
+            cause,
+        });
         score_run(st, runner, &mut ev);
     }
     st.play = PlayState::Dead;
@@ -700,17 +711,27 @@ fn steal_touch(
         // orchestrator sends the lead runner's touch first).
         sp.runners[i] = None;
         st.bases[i] = None;
-        ev.push(Event::RunnerAdvanced { runner: agent, from, to: base, cause: if sp.fielders_choice { AdvanceCause::FieldersChoice } else { AdvanceCause::Steal } });
-        if base == 4 {
-            if sp.batter_runner.is_some() {
-                if let Some(slot) = sp.runs_pending.iter_mut().find(|s| s.is_none()) {
-                    *slot = Some(agent);
-                }
-            } else {
-                score_run(st, agent, ev);
+        let cause = if sp.fielders_choice {
+            AdvanceCause::FieldersChoice
+        } else {
+            AdvanceCause::Steal
+        };
+        if base == 4 && sp.batter_runner.is_some() {
+            if let Some(slot) = sp.runs_pending.iter_mut().find(|s| s.is_none()) {
+                *slot = Some(agent);
             }
         } else {
-            st.bases[base as usize - 1] = Some(agent);
+            ev.push(Event::RunnerAdvanced {
+                runner: agent,
+                from,
+                to: base,
+                cause,
+            });
+            if base == 4 {
+                score_run(st, agent, ev);
+            } else {
+                st.bases[base as usize - 1] = Some(agent);
+            }
         }
     } else {
         return;
@@ -747,12 +768,23 @@ fn steal_tag(st: &mut RulesState, runner: AgentId, ev: &mut Vec<Event>) {
 fn steal_settle(st: &mut RulesState, ev: &mut Vec<Event>) {
     let PlayState::Steal(sp) = st.play else { return };
     if sp.batter_runner.is_none() && st.outs < 3 && sp.runs_pending.iter().any(|r| r.is_some()) {
+        let cause = if sp.fielders_choice {
+            AdvanceCause::FieldersChoice
+        } else {
+            AdvanceCause::Steal
+        };
         let pending = if let PlayState::Steal(active) = &mut st.play {
             std::mem::take(&mut active.runs_pending)
         } else {
             [None; 3]
         };
         for runner in pending.into_iter().flatten() {
+            ev.push(Event::RunnerAdvanced {
+                runner,
+                from: 3,
+                to: 4,
+                cause,
+            });
             score_run(st, runner, ev);
         }
     }
@@ -766,7 +798,9 @@ fn steal_settle(st: &mut RulesState, ev: &mut Vec<Event>) {
     if st.walk_off {
         finish(st, true, ev);
     } else if st.outs >= 3 {
-        end_half(st, None, ev);
+        let lob = st.bases.iter().filter(|b| b.is_some()).count() as u8
+            + sp.runs_pending.iter().filter(|r| r.is_some()).count() as u8;
+        end_half(st, Some(lob), ev);
     } else if sp.pa_over {
         start_pa(st, ev);
     }
