@@ -373,3 +373,21 @@ On a pitch with no fielding move, the lead foot stays planted from 0.14 s
 before release to 0.54 s after it. The back foot lands first. The lead shoe
 then lifts about 16 cm, steps back and takes the weight for the final step.
 A play back to the pitcher shortens this recovery.
+
+## Ground contact and throwing review (PR #520)
+
+The report pictures identify the situations. For movement timing use the
+running and delivery studies above. The [additional pitching reference](https://www.youtube.com/watch?v=NIgBj2JhEEM)
+was supplied for comparison. The changes below use the owner's description
+and the existing studies. The new clip and saved plays still need a viewing.
+
+| Report | What changed | What to check in motion |
+| --- | --- | --- |
+| [#501](https://github.com/npatricksmith-oss/3d-baseball/issues/501), related #203, #204, #227 | Compression follows the time the shoe actually stays down. The belt reverses first, then the chest, upper arm and wrist. A fielder's trunk follows the approach steps into a catch. | At 24770/4, 3.521 s, check the batter leaving the box. The studs should hold while the body passes over them and rises into the next step. |
+| [#471](https://github.com/npatricksmith-oss/3d-baseball/issues/471), [#442](https://github.com/npatricksmith-oss/3d-baseball/issues/442) | Walking knees point closer to the toes. The shoulders counter the belt more visibly at walking speed. | Watch the fielder near second at 26416/10, 6.461 s and the walked batter at 71166/33, 7.680 s. |
+| [#509](https://github.com/npatricksmith-oss/3d-baseball/issues/509), related #250 | Given time for an overhand throw, the front shoe braces 0.14 s before release. The push starts earlier and settles before release. Quick feeds retain their shorter step. | Back up before 24770/40, 3.982 s to see the thrower. Check the drive off the rear leg and the chest coming through over the plant. |
+| [#508](https://github.com/npatricksmith-oss/3d-baseball/issues/508), related #230 | Both empty-base deliveries rock back, each with its own knee lift. With runners on, the pitcher uses the stretch. Forward speed builds before landing and falls through release. | Start before the lift at 24770/32, −0.952 s. Compare both throwing sides with runners aboard. |
+
+The viewer follows the recorded paths and ball timing. The shape of the
+turn at third (#510), the slide decision (#504) and the stance after
+pitching (#469) are separate from these changes.

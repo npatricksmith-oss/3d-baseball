@@ -16,7 +16,7 @@ import {
   turn,
 } from './motion.js'
 import { profile } from './profiles.js'
-import { gait, runningArm, runningTorso, WATCH_SINK } from './gait.js'
+import { gait, matchFieldSteps, runningArm, runningTorso, WATCH_SINK } from './gait.js'
 
 // How far a runner waiting between the bags turns his chest to the ball.
 const WATCH_TURN = 0.8
@@ -307,13 +307,7 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
       })
   // Once a catch sets the footfalls, use their clock for the hips,
   // counter-rotation and arms as well. The wrist trails the elbow.
-  if (rhythm) {
-    const { phase, weight } = rhythm
-    run.swing = lerp(run.swing, Math.cos(phase + Math.PI * 0.5), weight)
-    run.wristBeat = lerp(run.wristBeat, Math.cos(phase + Math.PI * 0.433), weight)
-    run.bob = lerp(run.bob, run.sprint * (0.003 - 0.022 * Math.cos(2 * phase)), weight)
-    run.balance = lerp(run.balance, -0.645 * Math.cos(phase), weight)
-  }
+  if (rhythm) matchFieldSteps(run, rhythm)
   const { root, speed, shuffle } = run
   const pace = clamp(speed / 5.8, 0, 1)
   // A routine pitch ends in the crouch. Only rise to field a live ball.
@@ -355,7 +349,7 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
       run.face + WATCH_TURN * Math.sin(angle(towards) - run.face) * (run.watch ?? 0)
   const facing = (base, x, y, z) => point(base, heading, x, y, z)
   const dive = divingStop(event, t, root, heading, throwingSide, style.stature, play.ball)
-  const beat = -run.swing * pace * (1 - throwMove) * (1 - (dive?.weight ?? 0))
+  const rotation = lerp(pace, run.pace, 0.55 * run.walk) * (1 - throwMove) * (1 - (dive?.weight ?? 0))
   // On a long stretch, stride and lean from the bag with the back foot planted.
   const stretch = reach * ease(event?.stretchDistance ?? 0, 1.1, 2.1)
   // A force needs a planted foot even when the catch needs no stretch.
@@ -461,13 +455,13 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
   const extend = event?.bag ? throwingSide * stretch : 0
   const hips =
     heading +
-    0.937 * extend -
-    (0.13 + 0.04 * run.sprint) * beat +
+    0.937 * extend +
+    (0.13 + 0.04 * run.sprint) * run.hipBeat * rotation +
     throwingSide * (throwMove - 0.68 * toss) * (0.817 - 1.231 * ease(release, -0.214, 0.012))
   const chest =
     heading +
-    1.145 * extend +
-    (0.19 + 0.09 * run.sprint) * beat +
+    1.145 * extend -
+    (0.19 + 0.09 * run.sprint) * run.chestBeat * rotation +
     (!actor.fielding ? run.bank * 0.42 * (1 - shuffle) : 0) +
     throwingSide * (throwMove - 0.62 * toss) * (1.054 - 1.807 * ease(release, -0.121, 0.098))
   // Get the throwing shoulder to the side of a ground ball, leaving
@@ -509,7 +503,8 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
     const held = flip || event.bag || event.touches?.length || event.diving
     const set = held ? 0 : 1 - ease(speed, 0.75, 3.9)
     const gathered =
-      THROW_SHIFT * style.stature * set * ease(release, -0.42, -0.26) * (1 - ease(release, -0.2, -0.02))
+      THROW_SHIFT * style.stature * set * ease(dt, 0, 0.12) *
+      ease(release, -0.4, -0.26) * (1 - ease(release, -0.22, -0.035))
     const toward = forward(outgoing)
     pelvis.addScaledVector(toward, -gathered)
     neck.addScaledVector(toward, -0.8 * gathered)
@@ -890,7 +885,7 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
       heel,
       hips,
       0.443 * style.stature,
-      side * (0.089 + 0.14 * catcher + (glove ? 0 : 0.184 * stretch)),
+      side * (0.089 - 0.065 * run.walk * (1 - held) + 0.14 * catcher + (glove ? 0 : 0.184 * stretch)),
       clear,
     )
   }

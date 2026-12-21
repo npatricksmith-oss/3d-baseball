@@ -224,7 +224,7 @@ function pose(play, actor, t, timing, base, last, planning = false) {
   const run = gait(actor, afoot, went == null ? finish + 0.13 : went + EASY_SWING + 0.05, {
     mirror, base, pitch: play.pitch, duration: play.duration, stature: style.stature, hit: !kept, plant,
   })
-  const { root, heading, pace, bank, bob, swing } = run
+  const { root, heading, pace, bank, bob } = run
   const { stance, stature, build } = style
   const setup = 1 - ease(t, -0.5, 0)
   // His body rides the slow setup rhythm by only a centimetre or so.
@@ -247,7 +247,7 @@ function pose(play, actor, t, timing, base, last, planning = false) {
   const crouch = went == null ? 1 : 1 - Math.max(exit, ease(now, finish + 0.08, finish + 0.5))
   const hipTurn = angleMix(
     0.08 + stance.open * (1 - load) - 0.31 * load + 2.14 * turn,
-    heading + (0.14 + 0.04 * run.sprint) * swing * pace,
+    heading + (0.14 + 0.04 * run.sprint) * run.hipBeat * pace,
     exit,
   )
   // Set up for pitch height and location before launch. Moving the
@@ -270,7 +270,7 @@ function pose(play, actor, t, timing, base, last, planning = false) {
       2.35 * unwind +
       (0.105 * high - 0.255 * low * ease(unwind, 0.02, 0.4)) * stepIn +
       0.37 * rise,
-    heading + (-(0.2 + 0.09 * run.sprint) * swing * pace + bank * 0.48),
+    heading + (-(0.2 + 0.09 * run.sprint) * run.chestBeat * pace + bank * 0.48),
     kept ? exit : ease(t, finish - 0.04, finish + 0.38),
   )
   const coil = angleMix(chest, hipTurn, 1) - chest
@@ -527,7 +527,7 @@ function pose(play, actor, t, timing, base, last, planning = false) {
     }
     // Keep the whole sole of a swinging shoe off the dirt until it lands.
     const clear = step.initial ? 0 : (step.clear ?? 0)
-    const leg = legTarget(hip, ankle, toe, heel, hips, 0.44 * stature, side * 0.086, clear)
+    const leg = legTarget(hip, ankle, toe, heel, hips, 0.44 * stature, side * (0.086 - 0.065 * run.walk * exit), clear)
     leg.runner = true
     legs.push(leg)
 

@@ -17,6 +17,21 @@ import { soleHeight, studShift } from './legs.js'
 import { cleatRise } from './cleat.js'
 import { approachTrack, poseAt } from './tracks.js'
 
+// One step is pi radians. Lead with the belt, then reverse the chest
+// and upper arms in turn. Delay most at the ends of the stroke so the
+// elbows still pass the hips when the legs cross. Keep the wrist trailing.
+function stroke(angle, run, wristLag) {
+  const hipBeat = Math.cos(angle)
+  const lag = Math.PI * run * hipBeat ** 2
+  const arm = angle - 0.11 * lag
+  return {
+    hipBeat,
+    chestBeat: Math.cos(angle - 0.065 * lag),
+    swing: Math.cos(arm),
+    wristBeat: Math.cos(arm - wristLag),
+  }
+}
+
 const schedules = new WeakMap()
 const prints = new WeakMap()
 
@@ -531,16 +546,27 @@ export function gait(
     ease(speed, 0.19, 1.06) *
     (1 - shuffle) *
     (1 - ease(Math.abs(drive), 0.48, 0.91))
-  const swing = Math.cos(Math.PI * (phase + 0.21 - 0.219 * walk))
-  const wristBeat = Math.cos(Math.PI * (phase + 0.143 - 0.198 * walk))
   const run = ease(speed, 1.76, 4.2) * (1 - shuffle)
+  const beats = stroke(
+    Math.PI * (phase + 0.21 - 0.219 * walk),
+    Math.max(run, 0.46 * walk),
+    Math.PI * (0.067 - 0.021 * walk),
+  )
   const walkStep = Math.min(1, 1.5 * walk)
   const balance =
     -walkStep * Math.cos(Math.PI * (phase - 0.491)) -
     0.645 * run * Math.cos(Math.PI * (phase - 0.216))
-  // Elastic spring-mass bounce: absorb impact into mid-stance, then rise into flight.
-  const stancePhase = ((phase % 1) + 1) % 1
-  const absorb = sprint * 0.024 * Math.sin(Math.PI * clamp(stancePhase / 0.38, 0, 1)) ** 2
+  // Compress over the planted shoe, then extend through toe-off.
+  // The time in contact varies even at the same cadence. Use the
+  // same planned print as foot(), including the opening crossover.
+  const side = (index + Number(rightFirst)) % 2 ? 1 : -1
+  const age = t - steps[index]
+  const contact = age >= 0 && age < beat && sprint > 0 && walkStep < 1
+    ? spacedPrint(index, side)
+    : null
+  const support = Math.min(beat, contact?.hold ?? beat)
+  const loaded = Math.sin(Math.PI * clamp(age / (0.78 * support), 0, 1)) ** 2
+  const absorb = sprint * 0.024 * loaded
   const bob = lerp(
     sprint * (0.008 - 0.026 * Math.cos(2 * Math.PI * (phase - 0.18))) - absorb,
     -0.019 * Math.cos(2 * Math.PI * (phase - 0.123)) - 0.013,
@@ -885,7 +911,7 @@ export function gait(
     const i = index - (index % 2 === Number(lead) ? 0 : 1)
     const initial = t < steps[Number(lead)]
     const next = steps[initial ? Number(lead) : i + 2]
-    const from = initial ? null : spacedPrint(i, side)
+    const from = initial ? null : i === index && contact ? contact : spacedPrint(i, side)
     const to = spacedPrint(initial ? Number(lead) : i + 2, side)
     // When dropping back, push off the other toe before the hips
     // turn too far over the supporting leg.
@@ -908,9 +934,9 @@ export function gait(
         from.push * ease(support, 0.68 - 0.238 * from.fast, 1)
       const reached = from.rise * ease(past, from.heelStart, from.off)
       const heel = timed + Math.max(0, reached - Math.max(0, timed))
-      const ankle = from.ankle.addScaledVector(forward(from.toe), studShift(heel))
+      const ankle = from.ankle.clone().addScaledVector(forward(from.toe), studShift(heel))
       ankle.z = soleHeight(heel)
-      return { ...from, heel }
+      return { ...from, ankle, heel }
     }
 
     // Fold the heel behind the hip, then sweep the cleat down and back
@@ -1181,12 +1207,24 @@ export function gait(
     drive,
     bank,
     bob,
-    swing,
-    wristBeat,
+    ...beats,
+    nod: lerp(Math.cos(2 * Math.PI * (phase - 0.15)), 2 * loaded - 1, 0.5 * (1 - walkStep)),
     brake,
     foot,
     shuffle,
   }
+}
+
+// Pickup steps count from mid-stance instead of heel strike. Blend
+// the poses, since the two phase angles may straddle a full turn.
+export function matchFieldSteps(run, { phase, weight }) {
+  const beats = stroke(phase + Math.PI * 0.5, ease(run.speed, 1.76, 4.2), Math.PI * 0.067)
+  for (const key of ['hipBeat', 'chestBeat', 'swing', 'wristBeat'])
+    run[key] = lerp(run[key], beats[key], weight)
+  const down = Math.cos(2 * phase)
+  run.bob = lerp(run.bob, run.sprint * (0.003 - 0.022 * down), weight)
+  run.nod = lerp(run.nod, down, weight)
+  run.balance = lerp(run.balance, -0.645 * Math.cos(phase), weight)
 }
 
 // Swing the upper arm from the shoulder. Let the forearm change
@@ -1282,7 +1320,7 @@ export function runningTorso(heading, run, stature) {
     accel * (0.205 + 0.07 * (1 - sprint)) - decel * (0.145 + 0.04 * sprint)
   // The chest dips a little as each foot takes the weight and comes
   // up through the push. A trunk held at one angle reads as a plank.
-  const nod = 0.014 * sprint * (1 - shuffle) * Math.cos(2 * Math.PI * (run.phase - 0.15))
+  const nod = (0.014 * sprint + 0.009 * run.walk) * (1 - shuffle) * run.nod
   const lean = clamp(
     (lerp(forwardLean, run.lead ? run.lead.lean : 0.18, shuffle) + WATCH_LEAN * (run.watch ?? 0) + nod) * stature,
     -0.22 * stature,
