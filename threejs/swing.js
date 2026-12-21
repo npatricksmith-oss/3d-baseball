@@ -566,6 +566,7 @@ function pose(play, actor, t, timing, base, last, planning = false) {
     pelvis,
     neck,
     hips,
+    stride: run.stride * exit,
     chest: torsoTurn,
     legs,
     arms,

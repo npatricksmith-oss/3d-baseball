@@ -990,12 +990,12 @@ export function runningTorso(heading, run, stature) {
   const { speed, sprint, drive, shuffle, bank } = run
   const accel = Math.max(0, drive) * ease(speed, 0.25, 1.8)
   const decel = Math.max(0, -drive) * ease(speed, 0.5, 2.2)
-  // Keep the chest over the driving knee at a trot. As the stride
-  // opens at speed the runner rises slightly out of that lean.
+  // Keep the chest just ahead of the belt on a trot. The legs already
+  // carry the hips forward. Add a little more lean at sprint speed.
   const cruise =
     0.032 + (0.064 + 0.091 * (1 - Math.min(1, 2 * decel))) * sprint - 0.028 * run.walk
   const forwardLean =
-    lerp(cruise, lerp(0.245, 0.205, ease(speed, 4.8, 7.6)), run.stride) +
+    lerp(cruise, lerp(0.13, 0.18, ease(speed, 4.8, 7.6)), run.stride) +
     accel * (0.21 + 0.07 * (1 - sprint)) - decel * (0.145 + 0.04 * sprint)
   // The chest dips a little as each foot takes the weight and comes
   // up through the push. A trunk held at one angle reads as a plank.

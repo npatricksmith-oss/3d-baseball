@@ -1153,6 +1153,7 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
     pelvis,
     neck,
     hips,
+    stride: run.stride * (1 - slide),
     chest,
     head,
     look,

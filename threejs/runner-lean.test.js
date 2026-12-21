@@ -1,12 +1,16 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import { Group, Vector3 } from 'three'
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { playerPose } from './defense.js'
 import { soleHeight } from './legs.js'
 import { across, forward } from './motion.js'
+import { playerRig } from './rig.js'
 
 // Steady strides, clear of any bag. Sample both legs over several steps so
 // a single high knee or a lucky choice of support foot cannot decide the test.
-function strides(speed, turn = 0) {
+function steadyRun(speed, turn = 0) {
   const track = []
   for (let i = 0; i <= 400; i++) {
     const t = i / 100
@@ -17,10 +21,15 @@ function strides(speed, turn = 0) {
   }
   const actor = { id: 2, fielding: false, track }
   const play = { actors: [actor], duration: 4, ball: [0, 4].map(t => [t, [0, 0, 0], [0, 0, 0]]) }
+  return { actor, poseAt: t => playerPose(play, actor, t, 0, [], 27.432) }
+}
+
+function strides(speed, turn = 0) {
+  const { actor, poseAt } = steadyRun(speed, turn)
   const samples = []
-  for (const [t, , heading] of track) {
+  for (const [t, , heading] of actor.track) {
     if (t < 1 || t > 3) continue
-    const pose = playerPose(play, actor, t, 0, [], 27.432)
+    const pose = poseAt(t)
     const spine = pose.neck.clone().sub(pose.pelvis)
     const lean = Math.atan2(spine.dot(forward(heading)), spine.z) * 180 / Math.PI
     // The midpoint includes both the push and the recovering foot, even
@@ -69,11 +78,36 @@ test('the lower body leans forward through ground contact and flight on a steady
   }
 })
 
-test('the chest stays ahead of the belt through a trot and eases up at sprint speed', () => {
+test('a steady trot keeps the chest closer to the hips than a sprint does', () => {
   const trot = strides(4.8).map(s => s.lean)
   const sprint = strides(8).map(s => s.lean)
-  assert.ok(trot.every(angle => angle > 25 && angle < 31), 'keep the forward lean through both steps')
-  assert.ok(mean(sprint) > 21 && mean(sprint) < 26, 'keep the sprint distinct from a hard start')
+  assert.ok(trot.every(angle => angle > 12 && angle < 17), 'keep a slight lean without folding at the waist')
+  assert.ok(mean(sprint) > 18 && mean(sprint) < 23, 'keep the sprint distinct from a hard start')
+})
+
+test('the back of the belt rises with the pelvis and sits above the seat through both steps', async () => {
+  const { scene } = await new GLTFLoader().parseAsync(
+    Uint8Array.from(readFileSync('public/models/athlete.glb')).buffer, '',
+  )
+  const { actor, poseAt } = steadyRun(4.8)
+  const world = new Group()
+  const move = playerRig(world, { scene, maps: {} }, actor, 1)
+  const waist = world.getObjectByName('waist')
+  const hips = world.getObjectByName('pelvis')
+  for (let frame = 0; frame < 60; frame++) {
+    const t = 1 + frame / 60
+    const pose = poseAt(t)
+    move(pose, t)
+    world.updateMatrixWorld()
+    // Compare the front and back of the belt at its centre seam.
+    const front = new Vector3(-0.153, 0, 0.066).applyMatrix4(waist.matrixWorld)
+    const back = new Vector3(0.153, 0, 0.066).applyMatrix4(waist.matrixWorld)
+    assert.ok(back.z > pose.pelvis.z + 0.105 && front.z > pose.pelvis.z + 0.055, 'belt below the waist')
+    assert.ok(back.z - front.z > 0.03 && back.z - front.z < 0.06, 'belt pitch outside the running range')
+    const up = new Vector3(0, 1, 0).transformDirection(hips.matrixWorld)
+    assert.ok(up.dot(waist.getWorldDirection(new Vector3())) > 0.9999, 'waistband separated from pelvis')
+  }
+  move.dispose()
 })
 
 test('both legs bank with the runner on a bend in either direction', () => {

@@ -151,15 +151,19 @@ behind. These are still short of the clips, where the foot trails close
 to a metre. The viewer's legs are held to their own length, and the
 recorded runner covers less ground per step than Witt does.
 
-In Nathan’s side view of the home run trot, the lean starts at the
-feet. On open ground the cleat lands under the belt. The heel rolls
-up as the hips pass the planted toe, and the leg trails behind as
-the opposite knee comes through. At 4.8 m/s the line from halfway
-between the ankles to the hips averages about 23° forward of vertical,
-up from 6°. The torso leans about 28°, up from 14°. The rear elbow
-swings behind the belt as the opposite hand comes up. He rises
-slightly as the stride opens into a sprint, and straightens as he
-brakes. A walk to first keeps its easy jog.
+On a home run trot the cleat lands under the belt. The heel rolls up
+as the hips pass the planted toe, and the leg trails behind as the
+opposite knee comes through. At 4.8 m/s the line from halfway between
+the ankles to the hips averages about 23° forward of vertical, up from
+6°. The rear elbow swings behind the belt as the opposite hand comes up.
+
+In this [side view of a treadmill runner](https://github.com/zzzhushi/running-gait-analysis/blob/14cb02910007fcbabc70a5585e2206a0d3e3fca7/docs/validation/assets/overstride-timebase-male_side-frame-120.png)
+the shoulder stays just ahead of the hip. Use the picture as a visual
+guide to posture. In the viewer the torso leans about 14° at a trot
+and 20° at a sprint. The pelvis tilts forward with the lower back.
+The belt sits higher at the back, with the jersey hem and both trouser
+seams moving with it. The runner straightens as he brakes. A walk to
+first keeps its easy jog.
 
 One thing in these clips the viewer cannot yet show. Hitters carry the
 bat in the bottom hand for a step or two and drop it behind them. The
