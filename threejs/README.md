@@ -238,6 +238,25 @@ Pitches that stop in the dirt short of the catcher stay there.
 To check the export against the game log, run
 `cargo test -p bb_game --example three_replay` from `sim/`.
 
+## Tuning player motion
+
+Edit `motionConfig` in [kinetics.js](./kinetics.js) and reload the viewer.
+Watch a throw at ¼× speed, then step backward through release to see the
+same hand and foot positions on each pass.
+
+| Setting | Default | Effect |
+| --- | ---: | --- |
+| `stiffness` | 100 | Higher values bring the hands toward the next pose faster. |
+| `damping` | 20 | Controls how quickly the spring settles. Critical damping is twice the square root of stiffness. |
+| `phaseLagMs` | 60 | Sets the timing between the belt and upper body. Short steps compress the delay. The hand still meets the recorded release. |
+| `leanFactor` | 1 | Scales the extra lean into a start, cut or pitching stride. Zero keeps the underlying stance and running lean. |
+
+The viewer samples a spring from replay time and uses smoothstep to finish
+at each fixed deadline. The wrist and shoulder turn along quaternion arcs.
+In open running, the distance covered between footfalls drives stride
+progress. Over a bag or into a stop, the planned landing takes priority.
+The legs bend to reach the planted studs as the hips turn above them.
+
 ## Swing and first steps
 
 Watch the rear heel turn up as the front leg braces. The hips start to

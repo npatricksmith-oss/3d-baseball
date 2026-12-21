@@ -1,3 +1,4 @@
+import { loadStride, phaseLag, spring } from './kinetics.js'
 import { battingArms } from './bat-arm.js'
 import { batReleaseTime, leaves, swingClock } from './bat-drop.js'
 import { applyHbpBat, hbpInfo, hbpMotion } from './hbp.js'
@@ -234,7 +235,7 @@ function pose(play, actor, t, timing, base, last, planning = false) {
   const load = loadAt(t)
   const stride = strideAt(t)
   const turn = ease(t, launch - 0.035, contact + 0.06)
-  const unwind = ease(t, Math.max(launch + 0.025, contact - 0.105), contact + 0.092)
+  const unwind = ease(t, Math.max(launch - 0.035 + phaseLag(), contact - 0.105), contact + 0.092)
   // A checked swing never gets as far as the finish.
   const rise = checked ? 0 : ease(t, contact, finish)
   const exit = !kept
@@ -281,6 +282,8 @@ function pose(play, actor, t, timing, base, last, planning = false) {
       : chest + Math.sign(coil) * (0.83 + 0.21 * Math.tanh((Math.abs(coil) - 0.83) / 0.21))) +
     (hbp?.hipYaw ?? 0)
   const torsoTurn = chest + (hbp?.chestYaw ?? 0)
+  const shoulderTurn = torsoTurn -
+    (0.2 + 0.09 * run.sprint) * (run.shoulderBeat - run.chestBeat) * pace * exit
   // Drive athletically out of the box, then rise as the first strides lengthen.
   // A hitter who runs the ball out sinks slightly and leans with the ground he
   // covers without folding over at the waist; runningTorso carries most of the
@@ -333,6 +336,10 @@ function pose(play, actor, t, timing, base, last, planning = false) {
     const offset = neck.clone().sub(pelvis)
     neck.lerp(pelvis.clone().add(offset.setLength(0.52 * stature)), exit)
   }
+  // The box already has a drive lean. Blend the extra anticipation
+  // back in fully once the crossover has cleared the front shoe.
+  const pushOff = kept ? exit : ease(now, contact, finish) * (0.32 + 0.68 * ease(gone, 0.5, 1.2))
+  loadStride(run, pelvis, neck, heading, pushOff)
   const bat = applyHbpBat(
     // He holds his bat until he lets it go on his way to first.
     swingBat(play, actor, kept && (went == null || now <= dropAt) ? t : now),
@@ -400,7 +407,7 @@ function pose(play, actor, t, timing, base, last, planning = false) {
           neck
             .clone()
             .addScaledVector(going, carry)
-            .addScaledVector(across(torsoTurn), side * 0.201 * build)
+            .addScaledVector(across(shoulderTurn), side * 0.201 * build)
             .distanceTo(knob.clone().addScaledVector(grip, side === 1 ? 0.077 : 0.177)),
         ),
       )
@@ -525,18 +532,19 @@ function pose(play, actor, t, timing, base, last, planning = false) {
       heel = step.heel
       withinReach(hip, ankle, 0.44 * stature, 1, Math.min(1, 2 * run.walk))
     }
-    // Keep the whole sole of a swinging shoe off the dirt until it lands.
-    const clear = step.initial ? 0 : (step.clear ?? 0)
+    // Keep the whole sole clear through the crossover as well as in the run.
+    const crossover = step.initial && !lead && run.box ? 0.045 * Math.sin(Math.PI * step.travel) : 0
+    const clear = step.initial ? crossover : (step.clear ?? 0)
     const leg = legTarget(hip, ankle, toe, heel, hips, 0.44 * stature, side * (0.086 - 0.065 * run.walk * exit), clear)
     leg.runner = true
     legs.push(leg)
 
-    const shoulder = neck.clone().addScaledVector(across(torsoTurn), side * 0.201 * build)
+    const shoulder = neck.clone().addScaledVector(across(shoulderTurn), side * 0.201 * build)
     shoulder.z -= side * (0.015 + 0.013 * run.sprint) * balance
     if (!bat) {
       const arm = runningArm(shoulder, heading, side, run, style)
       // The upper hand leaves first. Let the lower hand trail the finish.
-      const release = ease(now - dropAt, lead ? 0.036 : 0, lead ? releaseEnd : 0.35)
+      const release = spring(now - dropAt, lead ? 0.6 * phaseLag() : 0, lead ? releaseEnd : 0.35)
       arm.release = release
       // Open the fingers as the bat leaves the palm, then relax into the run.
       arm.open = 0.35 + 0.585 * Math.sin(Math.PI * ease(release, 0, 0.85))

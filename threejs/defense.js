@@ -1,3 +1,4 @@
+import { followThrough, loadStride, phaseLag, spring } from './kinetics.js'
 import { catchGrip, segmentDistance, shoulderCap } from './arms.js'
 import { legTarget, soleHeight, withinReach } from './legs.js'
 import { Vector3 as V } from 'three'
@@ -449,21 +450,30 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
     ? pelvis.clone().add(runTorso)
     : pelvis.clone().add(fieldTorso.lerp(runTorso, moving * (1 - ready)))
   if (!actor.fielding) neck.z += breath
+  const freeStride = (1 - set) * (1 - field) * (1 - throwMove) * (1 - shuffle)
+  loadStride(run, pelvis, neck, heading, freeStride)
   // Let the glove-side hip and shoulder lead a long stretch. Staying
   // square here would pull the back shoe off the bag or lengthen the
   // spine to reach a wide throw.
   const extend = event?.bag ? throwingSide * stretch : 0
+  const lag = phaseLag()
+  const finish = throwMove * (1 - toss) * followThrough(release)
   const hips =
     heading +
     0.937 * extend +
     (0.13 + 0.04 * run.sprint) * run.hipBeat * rotation +
     throwingSide * (throwMove - 0.68 * toss) * (0.817 - 1.231 * ease(release, -0.214, 0.012))
-  const chest =
+  // Sample the same driving turn later at each link. Leave the recorded
+  // wrist path on its own clock so the ball still meets the fingertips.
+  const upperTurn = (beat, delay) =>
     heading +
     1.145 * extend -
-    (0.19 + 0.09 * run.sprint) * run.chestBeat * rotation +
+    (0.19 + 0.09 * run.sprint) * beat * rotation +
     (!actor.fielding ? run.bank * 0.42 * (1 - shuffle) : 0) +
-    throwingSide * (throwMove - 0.62 * toss) * (1.054 - 1.807 * ease(release, -0.121, 0.098))
+    throwingSide * (throwMove - 0.62 * toss) *
+      (1.054 - 1.807 * ease(release - delay, -0.214, 0.005))
+  const chest = upperTurn(run.chestBeat, 1.38 * lag)
+  const shoulders = upperTurn(run.shoulderBeat, 1.55 * lag)
   // Get the throwing shoulder to the side of a ground ball, leaving
   // room to bring the glove up under the eyes during the exchange.
   const gatherLow =
@@ -549,7 +559,7 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
   const shoulderAt = (side) =>
     point(
       neck,
-      chest,
+      shoulders,
       side * 0.203 * style.build,
       0,
       (side === throwingSide ? -shoulderLift : shoulderLift) -
@@ -660,7 +670,7 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
   const bearing = angle(sight) - heading
   const glance = Math.sin(bearing) * (0.73 + 0.27 * Math.cos(bearing)) * ease(distance, 1.2, 4.4)
   let head =
-    heading +
+    heading - 0.057 * throwingSide * finish +
     (!actor.fielding ? run.bank * 0.9 * (1 - shuffle) : 0) +
     glance * (1 - faceThrow) * (1 - faceBall) * (actor.fielding ? 1.02 : 0.43 + 0.57 * shuffle)
   // The pitcher has his back to a runner on second. As he takes his lead
@@ -1040,6 +1050,7 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
           )
         : throwPath(release, anchor, aim, coil, flip, outfield, style.stature)
       hand.lerp(target, throwMove)
+      if (!glove && !flip) hand.addScaledVector(across(heading), -side * 0.034 * finish)
       if (glove && cradle) {
         hand.lerp(facing(ball, side * 0.019, 0.005, -0.015), cradle)
         hand.addScaledVector(
@@ -1136,7 +1147,7 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
       // Keep the pole with the rib cage while turning. Drive the
       // elbow first, then straighten, pronate and finish across the body.
       const dir = (out, toward, up) => point(new V(), chest, side * out, toward, up)
-      const drive = path(release, [
+      const drive = path(release - 0.18 * lag * (1 - ease(release, -0.18, -0.105)), [
         [-0.375, dir(0.91, -0.917, -1.025)],
         [-0.256, dir(0.931, -0.797, -0.885)],
         [-0.211, dir(0.717, -0.775, -0.991)],
@@ -1215,7 +1226,8 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
       arm.hinge = (0.741 + 0.378 * ease(neck.z, 0.35, 0.586)) * brace
     }
     if (throwMove && !glove && !flip) {
-      arm.ballGrip = throwMove * (1 - ease(release, 0, 0.146))
+      arm.followThrough = finish
+      arm.ballGrip = throwMove * (1 - spring(release, 0, 0.146))
       arm.thumbLift = 0.214 * ease(release, -0.045, -0.01) * (1 - ease(release, 0, 0.051))
       arm.roll =
         throwMove *
