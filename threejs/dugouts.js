@@ -15,6 +15,10 @@ export const PIT_STEPS = 3
 export const PIT_FLOOR = -STEP_RISE * PIT_STEPS
 export const BENCH_SEAT_Z = PIT_FLOOR + 0.45
 export const ROOF_THICK = 0.12
+// A full-height opening over the stairs. Keep the front corners of
+// the roof at the exported foul boundary and the bench under cover.
+export const STAIR_HEADROOM = STEP_RUN * PIT_STEPS + 0.52
+export const gateHalfWidth = length => Math.min(4, length * 0.23)
 
 const FT = 0.3048
 const DEFAULT_CLEAR = 60 * FT
@@ -121,7 +125,7 @@ export function dugoutFloorZ(pos, specs) {
 }
 
 // Build sunken concrete dugouts, steps, rear/end walls, wooden benches, roof posts and
-// protective rails without altering foulGeometry() (tested separately in park.test.js).
+// protective rails. The roof opening matches foulGeometry() in field.js.
 export function buildDugouts(parent, park) {
   const group = new T.Group()
   group.name = 'dugouts'
@@ -180,7 +184,13 @@ export function buildDugouts(parent, park) {
     box(0, d.length, PIT_DEEP, PIT_DEEP + pitWall, PIT_FLOOR, d.roof - ROOF_THICK, wallMat)
 
     // Roof soffit/fascia directly beneath foulGeometry's top roof surface.
-    box(-pitWall, d.length + pitWall, 0, PIT_DEEP + pitWall, d.roof - ROOF_THICK, d.roof - 0.004, roofMat)
+    const left = d.length / 2 - gateHalfWidth(d.length)
+    const right = d.length - left
+    const fascia = (a, b, front) =>
+      box(a, b, front, PIT_DEEP + pitWall, d.roof - ROOF_THICK, d.roof - 0.004, roofMat)
+    fascia(-pitWall, left, 0)
+    fascia(left, right, STAIR_HEADROOM)
+    fascia(right, d.length + pitWall, 0)
 
     // Front support posts standing on the top step.
     const bays = Math.max(2, Math.round(d.length / 4.5))
@@ -188,8 +198,10 @@ export function buildDugouts(parent, park) {
     const postGeom = new T.CylinderGeometry(0.055, 0.055, postH, 8)
     postGeom.rotateX(Math.PI / 2)
     for (let k = 1; k < bays; k++) {
+      const along = d.length * k / bays
+      if (along > left - 0.12 && along < right + 0.12) continue
       const post = new T.Mesh(postGeom, steelMat)
-      post.position.set((d.length * k) / bays, 0.12, -STEP_RISE + postH / 2)
+      post.position.set(along, 0.12, -STEP_RISE + postH / 2)
       dugout.add(post)
     }
 
@@ -197,8 +209,8 @@ export function buildDugouts(parent, park) {
     const railZ = 0.56
     const railSegments = [
       [0.15, 2.2],
-      [3.8, d.length * 0.44],
-      [d.length * 0.58, d.length - 0.25],
+      [3.8, left],
+      [right, d.length - 0.25],
     ]
     for (const [r0, r1] of railSegments) {
       if (r1 - r0 < 0.6) continue

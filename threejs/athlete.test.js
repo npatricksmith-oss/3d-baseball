@@ -87,9 +87,11 @@ test('all eight roster faces use their own atlas and keep their shape across a b
 test('hair stays visible when the face switches detail in either direction', () => {
   const group = new Group()
   const { detail } = dressAthlete(group, source, profile({ id: 1, fielding: true }), kits[0], false, 0)
-  for (const density of [190, 189, 90, 190]) {
+  for (const density of [190, 189, 128, 127, 90, 190]) {
     detail(0, density)
-    assert.equal(group.getObjectByName('FaceLow').visible, density < 190)
+    assert.equal(group.getObjectByName('FaceLow').visible, density < 128)
+    assert.equal(group.getObjectByName('Hand_r').visible, density >= 190)
+    assert.equal(group.getObjectByName('Hand_rLow').visible, density < 190)
     assert.equal(group.getObjectByName('Hair').visible, true)
   }
 })
@@ -191,4 +193,30 @@ test('pitchers never get a white or gray undershirt on close, far, or long-sleev
     }
   })
   assert.equal(checkedCuffs.length, 2, 'expected both pitcher forearm cuffs to be checked')
+})
+
+test('skinned uniforms have finite pattern coordinates and share mipmapped fabric maps', () => {
+  const fabrics = new Set()
+  for (const id of [1, 257]) {
+    const player = new Group()
+    const move = playerRig(player, source, { id, fielding: true }, 1, 0)
+    let garments = 0
+    player.traverse(part => {
+      if (!part.isSkinnedMesh || !part.material.normalMap) return
+      const { uv, position } = part.geometry.attributes
+      assert.equal(uv.count, position.count)
+      assert.ok(uv.array.every(Number.isFinite))
+      assert.ok(part.material.isMeshStandardMaterial)
+      const { map, normalMap, roughnessMap, aoMap } = part.material
+      assert.equal(roughnessMap, aoMap)
+      for (const texture of [map, normalMap, roughnessMap]) {
+        assert.ok(texture.generateMipmaps)
+        fabrics.add(texture)
+      }
+      garments++
+    })
+    assert.ok(garments > 0)
+    move.dispose()
+  }
+  assert.equal(fabrics.size, 3)
 })

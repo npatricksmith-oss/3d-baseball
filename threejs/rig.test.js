@@ -150,14 +150,7 @@ test('a walk keeps a rendered stud on the dirt through the weight transfer', () 
   for (const play of overruns(plays)) walkBack(play)
 })
 
-// Found while widening the sample for issue #302: on some walks back
-// (game 108's single to left, for one) the trailing foot lifts the moment
-// the other lands, so both feet are down for only about 0.02 s at a
-// change of feet. Reported to the owner; this runs every walk back in
-// the sampled games without failing the suite until that is decided.
-test('every walk back in the sampled games keeps both feet down through the weight transfer', {
-  todo: 'some walks back hand the weight over almost instantly (issue #302 report)',
-}, () => {
+test('every walk back in the sampled games keeps both feet down through the weight transfer', () => {
   for (const play of walkBacks()) walkBack(play)
 })
 

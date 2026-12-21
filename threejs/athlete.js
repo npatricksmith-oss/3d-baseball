@@ -77,7 +77,7 @@ export function dressAthlete(parent, asset, style, kit, hitter, gloveArm, far) {
   const tint = new Color(style.skin)
   const base = new Color(tone)
   const dye = new Color(tint.r / base.r, tint.g / base.g, tint.b / base.b)
-  const skin = surface(dye, maps['skin' + style.face], { roughness: 0.62 })
+  const skin = surface(dye, maps['skin' + style.face], { roughness: 0.74 })
   // The short hair map has very dark strands. Scale its midpoint to the
   // chosen hair colour and use a lighter mask for the finer brow hairs.
   const hair = new Color(style.hair)
@@ -91,7 +91,7 @@ export function dressAthlete(parent, asset, style, kit, hitter, gloveArm, far) {
       alphaTest: 0.45,
       side: DoubleSide,
     }),
-    Eyes: surface(0xffffff, maps.eyes, { roughness: 0.24 }),
+    Eyes: surface(0xffffff, maps.eyes, { roughness: 0.31 }),
     Brows: surface(hair, maps.brows, { alphaTest: 0.31, side: DoubleSide }),
     Shirt: surface(kit.primary),
     Leggings: surface(kit.pants),
@@ -113,12 +113,12 @@ export function dressAthlete(parent, asset, style, kit, hitter, gloveArm, far) {
   blend[keys.Bridge] = bridge
   blend[keys.Trim] = style.beard === 'beard' ? 1 : style.beard === 'goatee' ? 0.24 : 0
   function detail(t, density) {
-    const close = density >= 190
+    const close = density >= 128
     pieces.Face.visible = pieces.Eyes.visible = pieces.Brows.visible = close
     pieces.FaceLow.visible = !close
     for (const [i, key] of ['Hand_l', 'Hand_r'].entries()) {
-      pieces[key].visible = close && gloveArm !== i
-      pieces[key + 'Low'].visible = !close && gloveArm !== i
+      pieces[key].visible = density >= 190 && gloveArm !== i
+      pieces[key + 'Low'].visible = density < 190 && gloveArm !== i
     }
     const phase = (t + 1.45 + (style.number % 9) / 18) / 3.83
     blend[keys.Blink] = Math.max(0, 1 - Math.abs(phase - Math.round(phase)) * 59)

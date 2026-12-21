@@ -39,6 +39,9 @@ export function createScene(canvas, data, athlete) {
   // Supersample paused views. Keep the multisample buffer off the
   // playback path so a software renderer spends its time on the poses.
   renderer.setPixelRatio(Math.min(Math.max(devicePixelRatio, 1.5), 2))
+  // Team and skin albedos are sRGB. Keep normal, AO and roughness
+  // linear and avoid applying a second exposure curve to the park.
+  renderer.outputColorSpace = T.SRGBColorSpace
   renderer.shadowMap.enabled = true
   renderer.shadowMap.type = T.PCFShadowMap
   const camera = new T.PerspectiveCamera(43, 1, 0.1, 500)
@@ -49,11 +52,12 @@ export function createScene(canvas, data, athlete) {
   const sky = new T.Color('#aae0f8')
   scene.background = sky
   scene.fog = new T.Fog(scene.background, 68, 262)
-  scene.add(new T.HemisphereLight(0xe4f1ff, 0xffd2b1, 1.31))
+  scene.add(new T.HemisphereLight(0xe4f1ff, 0xffdbba, 1.23))
   const sun = new T.DirectionalLight(0xfff2de, 2.63)
   sun.castShadow = true
   sun.shadow.mapSize.set(1024, 1024)
-  sun.shadow.normalBias = 0.007
+  sun.shadow.normalBias = 0.005
+  sun.shadow.radius = 1.35
   sun.shadow.bias = -0.00019
   sun.shadow.camera.far = 155
   // Reuse a smaller depth target during reduced-resolution playback.
@@ -70,7 +74,7 @@ export function createScene(canvas, data, athlete) {
     sun.target.position.set(target.x, 0, -target.y)
     sun.position.copy(sun.target.position).add(sunOffset)
   }
-  const fill = new T.DirectionalLight(0xbcdcff, 1.05)
+  const fill = new T.DirectionalLight(0xc8e1ff, 0.88)
   fill.position.set(28, 26, -21)
   scene.add(sun, sun.target, fill)
   // One right-handed basis change for all sim geometry: (x,y,z) -> (x,z,-y).
@@ -324,7 +328,9 @@ export function createScene(canvas, data, athlete) {
       const move = rigs.get(key)
       visible.add(move)
       const pixels = Math.max(height / span, inCloseup ? inset.h / closeSpan : 0)
-      move(pose, t, pixels * ratio)
+      // A pause changes render resolution, not the camera. Keep facial
+      // features and fingers at the same LOD while playing and scrubbing.
+      move(pose, t, pixels * maxRatio)
     }
 
     if (changing) {

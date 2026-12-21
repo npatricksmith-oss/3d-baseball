@@ -16,13 +16,24 @@ export function headgear(parent, style, kit, hitter, catcher) {
         crown,
         [
           [0.038, 0.127, 0.112, 0.007],
-          [0.06, 0.136, 0.118, 0.006],
+          [0.048, 0.13, 0.114, 0.006],
+          [0.06, 0.132, 0.116, 0.006],
+          [0.083, 0.134, 0.116, 0.005],
           [0.103, 0.132, 0.114, 0.004],
+          [0.12, 0.126, 0.11, 0.002],
           [0.133, 0.114, 0.102],
+          [0.145, 0.098, 0.089],
           [0.155, 0.079, 0.071],
+          [0.164, 0.055, 0.051],
           [0.17, 0.029, 0.028],
         ],
         40,
+        (v, a) => {
+          if (shell) return
+          const dart = 0.0015 * Math.cos(6 * a) * Math.sin(22 * (v.z - 0.038))
+          v.x -= dart * Math.cos(a)
+          v.y -= dart * Math.sin(a)
+        },
       )
       for (const s of [-1, 1]) {
         seam(kit.dark, 0.0016, [
@@ -58,7 +69,7 @@ export function headgear(parent, style, kit, hitter, catcher) {
           // A small original diamond mark.
           seam(
             '#fff6db',
-            0.0045,
+            0.003,
             [
               [-0.129, 0, 0.078],
               [-0.127, 0.022, 0.1],

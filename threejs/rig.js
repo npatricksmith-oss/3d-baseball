@@ -1,3 +1,4 @@
+import { restMotion } from './locomotion.js'
 import { drawCleat } from './cleat.js'
 import { swingArm } from './bat-arm.js'
 import { shoulderCap, solveArm } from './arms.js'
@@ -111,18 +112,22 @@ function armModel(rig, style, kit, side, hitter) {
       [0.402, 0.049, 0.046],
       [0.415, 0.024, 0.022],
       [0.417, 0.011, 0.01],
-    ])
+    ], 24, (v, a) => {
+      const fold = v.z < 0.16 ? 0 : 0.004 * Math.sin(6 * a + 19 * v.z) * Math.sin(16 * (v.z - 0.11))
+      v.x += fold * Math.cos(a)
+      v.y += fold * Math.sin(a)
+    })
     loft(kit.trim, [
       [0.116, 0.086, 0.085],
       [0.126, 0.087, 0.086],
     ])
     if (!kit.umpire) {
       loft(ivory, [
-        [0.137, 0.088, 0.086],
-        [0.146, 0.089, 0.087],
+        [0.137, 0.09, 0.088],
+        [0.146, 0.091, 0.089],
       ])
     }
-  })
+  }, false, true)
   upper.name = side === 1 ? 'sleeve_r' : 'sleeve_l'
   const undershirt = style.pitcher ? undershirtColor(kit, true) : kit.dark
   const fore =
@@ -217,7 +222,7 @@ export function playerRig(world, athlete, actor, mirror, gloveArm, far = false, 
     const wrists = applyPose(p, pivot, caps, cuffs, hipTilt, hipPitch)
     if (wear) {
       detail(t, pixelsPerMetre)
-      wear(p, pivot, caps, wrists, hipTilt, hipPitch)
+      wear(p, pivot, caps, wrists, hipTilt, hipPitch, t)
     }
   }
   // Release per-player geometry and materials between games. The GLB's
@@ -240,7 +245,7 @@ function equipment(rig, style, kit, hitter, catcher, mirror) {
   const legs = [-1, 1].map((s) => legModel(rig, style, kit, s, catcher))
   const arms = [-1, 1].map((s) => armModel(rig, style, kit, s, hitter))
   waist.name = 'waist'
-  return (p, pivot, caps, wrists, hipTilt, hipPitch) => {
+  return (p, pivot, caps, wrists, hipTilt, hipPitch, t) => {
     head(p, pivot)
     // The belt sits above the hip joints. Let the rear rise with the
     // lower back so the jersey and both trouser panels stay together.
@@ -252,6 +257,11 @@ function equipment(rig, style, kit, hitter, catcher, mirror) {
     hem.quaternion.copy(waist.quaternion)
     hem.scale.copy(waist.scale)
     align(body, p.pelvis, p.neck, p.chest, 0.52, style.build)
+    // Inhale through the ribs without pulling on the belt or changing
+    // the grip. The panels still meet the solved shoulder caps below.
+    const { breath } = restMotion(style.number ?? style.face, t)
+    body.scale.x *= 1 + 0.024 * breath
+    body.scale.y *= 1 + 0.011 * breath
     legs.forEach((move, i) => move(p.legs[i], waist))
     caps.forEach((cap, i) => {
       const panel = shoulders[i]

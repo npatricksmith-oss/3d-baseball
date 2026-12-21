@@ -1,10 +1,13 @@
 import { Quaternion, Vector3 as V } from 'three'
-import { angle, clamp, ease, forward, joint, lerp, point, turn } from './motion.js'
-import { legTarget } from './legs.js'
+import { angle, clamp, ease, forward, joint, lerp, point } from './motion.js'
+import { changeSteps, moverMotion, stairRoute, TURN_TIME } from './change-steps.js'
+import { restMotion } from './locomotion.js'
 import { profile } from './profiles.js'
 import { poseAt } from './tracks.js'
 import { coachBox, firstCoach, firstCoachBox, thirdCoach } from './third-coach.js'
-import { dugoutFloorZ, dugoutSpecs, onDeckCircle } from './dugouts.js'
+import { dugoutFloorZ, dugoutSpecs, gateHalfWidth, onDeckCircle } from './dugouts.js'
+
+export { moverMotion }
 
 // Deterministic half-inning side-change walk planner and poses (player-visuals.md §§10, 12, #263).
 // Walks outgoing fielders, runners, and base coaches into their dugouts while bringing
@@ -43,10 +46,18 @@ export function isSideChange(prevPlay, nextPlay) {
   return prevF != null && nextF != null && prevF !== nextF
 }
 
-function doorwayPoint(dugout, offsetAlong = 0) {
-  const half = Math.max(0.5, dugout.length * 0.35)
-  const clamped = clamp(offsetAlong, -half, half)
-  return dugout.door.clone().addScaledVector(dugout.awayAlong, clamped)
+function doorwayPoint(dugout, field, offsetAlong) {
+  // Aim the line through the opening, allowing shoulder and glove
+  // clearance even when approaching at an angle from the outfield.
+  const { mid, out, awayAlong, door, length } = dugout
+  const delta = field.clone().sub(mid)
+  const depth = door.clone().sub(mid).dot(out)
+  const ratio = depth / Math.max(0.1, -delta.dot(out))
+  const half = Math.max(0, gateHalfWidth(length) - 0.88)
+  const drift = delta.dot(awayAlong) * ratio
+  const crossing = clamp((offsetAlong + drift) / (1 + ratio), -half, half)
+  const start = clamp(crossing * (1 + ratio) - drift, -half, half)
+  return door.clone().addScaledVector(awayAlong, start)
 }
 
 function travelTime(dist, speed) {
@@ -88,11 +99,12 @@ export function sideChangePlan(prevPlay, nextPlay, park) {
     const from = poseAt(actor.track, prevDur).position.clone().setZ(0)
     // Catcher heads toward the plate-near entrance; outfielders toward the far side of the door.
     const spread = pos === 2 ? -2.2 : ((pos - 5) * 0.45)
-    const to = doorwayPoint(dugout, spread)
+    const to = doorwayPoint(dugout, from, spread)
     const dist = Math.hypot(to.x - from.x, to.y - from.y)
     const speed = dist > 45 ? OUTFIELD_JOG_MPS : SIDE_CHANGE_JOG_MPS
     const depart = 0.05 + (pos % 3) * 0.06
-    const arrive = depart + travelTime(dist, speed)
+    const route = stairRoute(from, to, dugout, speed, false)
+    const arrive = depart + (route?.duration ?? travelTime(dist, speed))
     const entry = {
       key: `exit-f-${actor.id}-${actor.playerId ?? 'x'}`,
       kind: 'exit-fielder',
@@ -102,6 +114,7 @@ export function sideChangePlan(prevPlay, nextPlay, park) {
       to,
       depart,
       arrive,
+      route,
       speed,
       hideBeforeDepart: false,
       stayAfterArrive: false,
@@ -120,11 +133,12 @@ export function sideChangePlan(prevPlay, nextPlay, park) {
     if (!dugout) continue
     const from = poseAt(actor.track, prevDur).position.clone().setZ(0)
     const isBatter = actor.id === prevPlay.batter
-    const to = doorwayPoint(dugout, isBatter ? -1.8 : 0.6)
+    const to = doorwayPoint(dugout, from, isBatter ? -1.8 : 0.6)
     const dist = Math.hypot(to.x - from.x, to.y - from.y)
     const speed = isBatter ? Math.max(2.6, Math.min(SIDE_CHANGE_JOG_MPS, dist / 4.2)) : Math.max(3.2, SIDE_CHANGE_JOG_MPS)
     const depart = isBatter ? 0.08 : 0.14
-    const arrive = depart + travelTime(dist, speed)
+    const route = stairRoute(from, to, dugout, speed, false)
+    const arrive = depart + (route?.duration ?? travelTime(dist, speed))
     const entry = {
       key: `exit-r-${actor.id}-${actor.playerId ?? 'x'}`,
       kind: 'exit-runner',
@@ -134,6 +148,7 @@ export function sideChangePlan(prevPlay, nextPlay, park) {
       to,
       depart,
       arrive,
+      route,
       speed,
       hideBeforeDepart: false,
       stayAfterArrive: false,
@@ -152,11 +167,12 @@ export function sideChangePlan(prevPlay, nextPlay, park) {
       [firstCoach(prevPlay), firstCoachBox(base)],
     ]) {
       const from = box.clone().setZ(0)
-      const to = doorwayPoint(prevDugout, coachActor.coachBase === 3 ? -1.2 : 1.2)
+      const to = doorwayPoint(prevDugout, from, coachActor.coachBase === 3 ? -1.2 : 1.2)
       const dist = Math.hypot(to.x - from.x, to.y - from.y)
       const speed = Math.max(COACH_WALK_MPS, dist / 8.0)
       const depart = 0.05
-      const arrive = depart + travelTime(dist, speed)
+      const route = stairRoute(from, to, prevDugout, speed, false)
+      const arrive = depart + (route?.duration ?? travelTime(dist, speed))
       movers.push({
         key: `exit-c-${coachActor.id}`,
         kind: 'exit-coach',
@@ -166,6 +182,7 @@ export function sideChangePlan(prevPlay, nextPlay, park) {
         to,
         depart,
         arrive,
+        route,
         speed,
         hideBeforeDepart: false,
         stayAfterArrive: false,
@@ -186,8 +203,8 @@ export function sideChangePlan(prevPlay, nextPlay, park) {
     const pos = actor.id & 127
     const isCatcher = pos === 2
     const spread = isCatcher ? -2.0 : ((pos - 5) * 0.45)
-    const from = doorwayPoint(nextFieldDugout, spread)
     const to = new V(...actor.track[0][1]).setZ(0)
+    const from = doorwayPoint(nextFieldDugout, to, spread)
     const dist = Math.hypot(to.x - from.x, to.y - from.y)
     const speed = dist > 45 ? OUTFIELD_JOG_MPS : SIDE_CHANGE_JOG_MPS
 
@@ -202,7 +219,8 @@ export function sideChangePlan(prevPlay, nextPlay, park) {
       waitUntil = Math.max(waitUntil, latestPrevBatExit + TURN_PAUSE_S)
     }
     const depart = waitUntil
-    const arrive = depart + travelTime(dist, speed)
+    const route = stairRoute(from, to, nextFieldDugout, speed, true)
+    const arrive = depart + (route?.duration ?? travelTime(dist, speed))
     const finalFacing = angle(HOME.clone().sub(to))
     movers.push({
       key: `enter-f-${actor.id}-${actor.playerId ?? 'x'}`,
@@ -213,6 +231,7 @@ export function sideChangePlan(prevPlay, nextPlay, park) {
       to,
       depart,
       arrive,
+      route,
       speed,
       hideBeforeDepart: true,
       stayAfterArrive: true,
@@ -228,12 +247,13 @@ export function sideChangePlan(prevPlay, nextPlay, park) {
       [thirdCoach(nextPlay), coachBox(base)],
       [firstCoach(nextPlay), firstCoachBox(base)],
     ]) {
-      const from = doorwayPoint(nextBatDugout, coachActor.coachBase === 3 ? -0.8 : 1.0)
       const to = box.clone().setZ(0)
+      const from = doorwayPoint(nextBatDugout, to, coachActor.coachBase === 3 ? -0.8 : 1.0)
       const dist = Math.hypot(to.x - from.x, to.y - from.y)
       const speed = Math.max(COACH_WALK_MPS, dist / 8.0)
       const depart = 0.65
-      const arrive = depart + travelTime(dist, speed)
+      const route = stairRoute(from, to, nextBatDugout, speed, true)
+      const arrive = depart + (route?.duration ?? travelTime(dist, speed))
       const finalFacing = coachActor.coachBase === 3 ? 2.24 : angle(HOME.clone().sub(to))
       movers.push({
         key: `enter-c-${coachActor.id}`,
@@ -244,6 +264,7 @@ export function sideChangePlan(prevPlay, nextPlay, park) {
         to,
         depart,
         arrive,
+        route,
         speed,
         hideBeforeDepart: true,
         stayAfterArrive: true,
@@ -291,7 +312,7 @@ export function sideChangePlan(prevPlay, nextPlay, park) {
 
   const duration = Math.max(
     6.0,
-    ...movers.map((m) => m.arrive + (m.kind === 'enter-batter' ? SETTLE_LEAD_S : 0.15)),
+    ...movers.map((m) => m.arrive + (m.stayAfterArrive ? TURN_TIME + SETTLE_LEAD_S : 0.15)),
   )
 
   return {
@@ -340,159 +361,60 @@ export function sideChangeState(plan, changeT) {
   }
 }
 
-// Compute position, speed, distance traveled, and heading along a mover's walk/jog path.
-export function moverMotion(mover, changeT) {
-  const { from, to, depart, arrive, speed, finalFacing } = mover
-  const delta = to.clone().sub(from).setZ(0)
-  const totalDist = delta.length()
-  const travelHeading = totalDist > 0.05 ? angle(delta) : finalFacing
-
-  if (totalDist < 0.05 || changeT <= depart) {
-    return {
-      position: from.clone().setZ(0),
-      distance: 0,
-      speed: 0,
-      heading: changeT < depart ? travelHeading : finalFacing,
-      moving: false,
-      arrived: totalDist < 0.05,
-    }
-  }
-  if (changeT >= arrive) {
-    const settle = ease(changeT - arrive, 0, 0.32)
-    return {
-      position: to.clone().setZ(0),
-      distance: totalDist,
-      speed: 0,
-      heading: turn(travelHeading, finalFacing, settle),
-      moving: false,
-      arrived: true,
-    }
-  }
-
-  const span = Math.max(0.1, arrive - depart)
-  const elapsed = changeT - depart
-  const ramp = Math.min(0.32, span * 0.25)
-  // Smooth ease-in/out trapezoid integral so starts and stops never snap.
-  const s = clamp(elapsed / span, 0, 1)
-  const accel = ease(elapsed, 0, ramp)
-  const decel = 1 - ease(elapsed, span - ramp, span)
-  const curSpeed = speed * Math.min(accel, decel)
-  const u = lerp(s, s * s * (3 - 2 * s), 0.18)
-  const position = from.clone().lerp(to, u).setZ(0)
-  return {
-    position,
-    distance: totalDist * u,
-    speed: curSpeed,
-    heading: travelHeading,
-    moving: curSpeed > 0.12,
-    arrived: false,
-  }
-}
-
-function shiftPoseZ(pose, dz) {
-  if (!dz) return pose
-  pose.pelvis.z += dz
-  pose.neck.z += dz
-  for (const leg of pose.legs) {
-    leg.hip.z += dz
-    leg.knee.z += dz
-    leg.ankle.z += dz
-    if (leg.print) leg.print.z += dz
-  }
-  for (const arm of pose.arms) {
-    arm.shoulder.z += dz
-    arm.elbow.z += dz
-    arm.hand.z += dz
-  }
-  return pose
-}
-
-// Compute a seek-safe anatomical walking/jogging/settled pose for a side-change mover.
+// A step is shared by feet, belt, rib cage and hands. Keep the bat
+// attached to the actual hand even when the player stops and pivots.
 export function sideChangePose(mover, changeT, plan) {
   const { actor, gloveArm, carryBat } = mover
-  const { stature, build } = profile(actor)
+  const style = profile(actor)
+  const { stature, build } = style
   const motion = moverMotion(mover, changeT)
-  const spot = motion.position
-  const floorZ = dugoutFloorZ(spot, plan?.specs ?? [])
-  const spd = motion.speed
-  const moveW = ease(spd, 0.1, 1.4)
-  const jogW = ease(spd, 2.4, 4.8)
-
-  const hips = motion.heading
-  const chest = hips
-  const head = hips
-
-  const strideStep = lerp(0.68, 1.15, jogW)
-  const strideCycle = (motion.distance / strideStep) * Math.PI
-  const strideLen = lerp(0.28, 0.44, jogW) * moveW
-  const strideLift = lerp(0.055, 0.14, jogW) * moveW
-  const bounce = Math.abs(Math.sin(strideCycle)) * lerp(0.015, 0.04, jogW) * moveW
-
-  const hipPitch = lerp(0.04, 0.16, jogW) * moveW
-  const pelvisZ = (0.908 - 0.025 * jogW * moveW) * stature + bounce
-  const localOrigin = new V(spot.x, spot.y, 0)
-  const pelvis = point(localOrigin, hips, 0, 0, pelvisZ)
-  const neck = point(pelvis, chest, 0, 0.055 + 0.09 * jogW * moveW, (0.496 - 0.015 * jogW * moveW) * stature)
-
-  const legs = [-1, 1].map((side) => {
-    const hip = point(pelvis, hips, side * 0.104 * build, 0, 0)
-    const phase = strideCycle + (side > 0 ? Math.PI : 0)
-    const stepFwd = Math.sin(phase) * strideLen
-    const stepUp = Math.max(0, Math.cos(phase)) * strideLift
-    const footSide = side * lerp(0.18, 0.125, moveW)
-    const toe = hips + side * 0.14 * (1 - moveW)
-    const heel = stepUp > 0.005 ? -0.15 * (stepUp / Math.max(strideLift, 0.01)) : 0
-    return legTarget(
-      hip,
-      point(localOrigin, hips, footSide, stepFwd, 0.092 + stepUp),
-      toe,
-      heel,
-      hips,
-      0.443 * stature,
-      side * 0.12,
-    )
-  })
-
+  const { position, heading, drive, course, yaw } = motion
+  const { solve, cycle, run, travel, balance, pivot, weights } =
+    changeSteps(mover, changeT, motion, style, plan?.specs)
+  const rest = restMotion(actor.playerId ?? actor.id, changeT)
+  const sway = weights.idle * (1 - pivot) * rest.shift
+  const floorZ = dugoutFloorZ(position, plan?.specs ?? [])
+  const hipPitch = (0.045 + 0.105 * run) * travel + 0.067 * drive
+  const hips = heading - (0.095 + 0.055 * run) * Math.sin(cycle + 0.34) * travel + 0.045 * sway
+  const wind = yaw * (ease(changeT - mover.arrive, -0.13, TURN_TIME - 0.08) -
+    ease(changeT - mover.arrive, 0, TURN_TIME))
+  const chest = heading + 0.59 * wind + (0.14 + 0.098 * run) * Math.sin(cycle + 0.17) * travel - 0.06 * sway
+  const head = course + yaw * ease(changeT - mover.arrive, -0.22, TURN_TIME - 0.13)
+  const lift = (0.016 - 0.052 * run) * Math.cos(2 * cycle) * travel
+  const height = 0.922 - 0.034 * run + lift - 0.042 * Math.abs(drive) - 0.041 * pivot
+  const pelvis = point(position, heading, 0.032 * balance + 0.037 * sway, 0, floorZ + stature * height)
+  const lean = 0.047 + 0.109 * run + 0.12 * drive
+  const neck = point(pelvis, heading, 0.025 * balance - 0.016 * sway, lean,
+    Math.sqrt((0.52 * stature) ** 2 - lean ** 2) + 0.007 * rest.breath * weights.idle)
+  const legs = solve(pelvis, hips)
   const arms = [-1, 1].map((side) => {
-    const shoulder = point(neck, chest, side * 0.214 * build, 0, -0.047)
-    const aim = (x, y, z) => point(shoulder, chest, side * x, y, z)
-    const swing = Math.sin(strideCycle + (side > 0 ? 0 : Math.PI))
-    const swingFwd = swing * lerp(0.18, 0.34, jogW) * moveW
-    const swingUp = lerp(-0.52, -0.34, jogW * moveW) * stature + Math.max(0, swing) * 0.08 * jogW * moveW
-
-    let hand = aim(lerp(0.08, 0.05, moveW), 0.06 + swingFwd, swingUp)
-    let open = 0.35
+    const shoulder = point(neck, chest, side * 0.205 * build, 0, -side * 0.023 * balance)
+    const aim = (x, y, z) => point(shoulder, heading, side * x, y, z)
+    const swing = -side * Math.sin(cycle - 0.09) * travel
+    const wrist = -side * Math.sin(cycle - 0.31) * travel
+    const upper = -0.13 - 0.21 * run + (0.37 + 0.48 * run) * swing
+    const lower = 0.32 + 0.85 * run + (0.42 + 0.68 * run) * wrist
+    const reach = 0.32 * stature
+    let hand = aim(0.09 - 0.075 * run * wrist + 0.07 * pivot,
+      reach * (Math.sin(upper) + Math.sin(lower)),
+      -reach * (Math.cos(upper) + Math.cos(lower)))
+    let open = 0.48 - 0.14 * run
     if (carryBat && side > 0) {
-      // Leadoff hitter carries the bat in his right hand, swinging gently with his stride.
-      hand = aim(0.1, 0.16 + 0.12 * swing * moveW, -0.36 * stature)
+      hand = aim(0.1, 0.16 + 0.12 * wrist, -0.44 * stature)
       open = 0.06
     }
-    const pole = point(new V(), chest, side * 0.72, -0.45 - 0.2 * jogW * moveW, -0.7)
+    const pole = point(new V(), heading, side * 0.47, -0.68, -0.48)
     const elbow = joint(shoulder, hand, pole.normalize(), 0.33 * stature)
     return { shoulder, hand, elbow, open, roll: 0 }
   })
-
-  const pose = shiftPoseZ(
-    {
-      mirror: 1,
-      gloveArm,
-      glove: gloveArm != null ? { close: 0.25 } : null,
-      hips,
-      hipPitch,
-      chest,
-      head,
-      look: 0,
-      pelvis,
-      neck,
-      arms,
-      legs,
-    },
-    floorZ,
-  )
+  const pose = {
+    mirror: 1, gloveArm, glove: gloveArm != null ? { close: 0.25 } : null,
+    hips, hipPitch, chest, head, look: -0.07 + 0.018 * balance, pelvis, neck, arms, legs,
+  }
 
   if (carryBat) {
     const hand = pose.arms[1].hand
-    const swing = Math.sin(strideCycle - 0.35) * 0.14 * moveW
+    const swing = Math.sin(cycle - 0.35) * 0.14 * travel
     const dir = forward(hips)
       .clone()
       .multiplyScalar(Math.cos(0.45 + swing))

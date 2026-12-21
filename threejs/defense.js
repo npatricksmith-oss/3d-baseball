@@ -1,3 +1,4 @@
+import { restMotion } from './locomotion.js'
 import { followThrough, loadStride, phaseLag, spring } from './kinetics.js'
 import { catchGrip, segmentDistance, shoulderCap } from './arms.js'
 import { legTarget, soleHeight, withinReach } from './legs.js'
@@ -402,9 +403,17 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
   const outfield = role >= 7
   const load = throwMove * (1 - ease(release, -0.178, 0.021))
   const stepThrough = throwMove * follow
+  const rest = restMotion(actor.playerId ?? actor.id, t)
+  // Finish the idle shift before the pitch reaches the plate. A
+  // stationary root during a pickup still needs its exact plant.
+  const waiting = actor.fielding && role > 2
+    ? (1 - ease(t, contact - 0.54, contact - 0.04)) * run.weights.idle *
+      (1 - set) * (1 - field) * (1 - throwMove) * (1 - brace)
+    : 0
+  const sway = rest.shift * waiting * (1 - 0.75 * ready)
   const pelvis = facing(
     root,
-    0.038 * rock,
+    0.038 * rock + 0.039 * sway,
     -0.13 * catcher -
       0.1 * low +
       0.14 * reach +
@@ -425,7 +434,9 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
       slide,
     ),
   )
-  const breath = 0.008 * Math.sin(t * 3 + actor.id) * (1 - pace) * (1 - field)
+  // Preserve the delivery and release envelopes as the arms take over.
+  const breath = lerp(0.008 * Math.sin(t * 3 + actor.id), 0.007 * rest.breath, waiting) *
+    (1 - pace) * (1 - field)
   const runTorso = runningTorso(heading, run, style.stature)
   // A receiving catcher brings his chest out over his knees, about
   // 21 degrees from upright instead of 10, with his weight on the
@@ -433,7 +444,7 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
   const chestOver = { forward: 0.1 * catcher, drop: 0.027 * catcher }
   const fieldTorso = facing(
     new V(),
-    run.bank * moving + 0.044 * balance,
+    run.bank * moving + 0.044 * balance - 0.016 * sway,
     chestOver.forward +
       0.095 +
       0.104 * run.drive * moving +
@@ -465,14 +476,14 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
   const lag = phaseLag()
   const finish = throwMove * (1 - toss) * followThrough(release)
   const hips =
-    heading +
+    heading + 0.039 * sway +
     0.937 * extend +
     (0.13 + 0.04 * run.sprint) * run.hipBeat * rotation +
     throwingSide * (throwMove - 0.68 * toss) * (0.817 - 1.231 * ease(release, -0.214, 0.012))
   // Sample the same driving turn later at each link. Leave the recorded
   // wrist path on its own clock so the ball still meets the fingertips.
   const upperTurn = (beat, delay) =>
-    heading +
+    heading - 0.058 * sway +
     1.145 * extend -
     (0.19 + 0.09 * run.sprint) * beat * rotation +
     (!actor.fielding ? run.bank * 0.42 * (1 - shuffle) : 0) +

@@ -39,7 +39,11 @@ function drape(v, theta) {
   const tuck = Math.exp(-(((height - 0.16) / 0.074) ** 2))
   const fold = 0.007 * Math.sin(108 * height) + 0.003 * Math.cos(154 * height + 2 * theta)
   const ripple = 0.004 * Math.sin(11 * theta + 12 * v.z) * Math.sin(v.z * 6)
-  const depth = (fold * tuck + ripple) * seam
+  // Tension fans from the armpit into the tucked waist, leaving
+  // the placket and the middle of the back smooth for the number.
+  const pull = Math.exp(-(((v.z - 0.29) / 0.119) ** 2)) * seam ** 2
+  const rib = Math.sin(76 * v.z + 6 * Math.cos(theta) + 1.4 * side)
+  const depth = (1.15 * fold * tuck + ripple) * seam + 0.006 * pull * rib * ease(seam, 0.56, 0.9)
   v.x += depth * Math.cos(theta)
   v.y += depth * side
 }
@@ -48,12 +52,14 @@ function drape(v, theta) {
 // field camera is too far away for the shadow map to pick them up.
 export function cloth(color, hem, top) {
   const dye = new Color(color)
-  return ({ z, y }) => {
+  return ({ z, y, x }) => {
     const edge = Math.max(0, 1 - Math.abs(z - hem) / 0.052)
     const underarm = Math.max(0, 1 - Math.abs(z - top) / 0.14)
+    const crease = Math.sin(83 * z + 24 * x + 13 * y + 0.9 * Math.sin(41 * z + 28 * y))
+    const fold = 0.087 * Math.max(0, crease) ** 2 * (0.24 + 0.76 * Math.abs(y) * 4)
     return dye
       .clone()
-      .multiplyScalar(1 - 0.27 * edge - 0.23 * underarm * Math.min(1, Math.abs(y) * 5))
+      .multiplyScalar(1 - fold - 0.34 * edge - 0.29 * underarm * Math.min(1, Math.abs(y) * 5))
   }
 }
 
@@ -95,8 +101,24 @@ export function trousers(parent, style, kit, side) {
       [0.459, 0.109, 0.096, 0.008],
       [0.474, 0.101, 0.093, 0.006],
       [0.49, 0.091, 0.086, 0.003],
+      [0.513, 0.084, 0.079],
     ]
-    loft(cloth(kit.pants, hem - 0.03, 0.464), rows, 24, (v, theta) => {
+    // Each circular leg opens into half of a common waist ellipse.
+    // The two inner edges share the same belt frame above the crotch.
+    function seat(v, theta) {
+      const blend = ease(v.z, 0.299, 0.45)
+      if (!blend) return
+      const a = (side * theta / (2 * Math.PI) + 1.125) % 1
+      const outer = a < 0.75
+      const arc = outer ? a * Math.PI / 0.75 : (1 - a) * 4 * Math.PI
+      const width = 0.196 - 0.017 * ease(v.z, 0.428, 0.499)
+      const x = (0.154 - 0.012 * ease(v.z, 0.472, 0.499)) * Math.cos(arc)
+      const y = outer ? width * Math.sin(arc) : 0
+      v.x += (x - v.x) * blend
+      v.y += (side * (y - 0.102 / 0.96) - v.y) * blend
+    }
+    loft(cloth(kit.pants, hem - 0.03, 0.512), rows, 24, (v, theta) => {
+      seat(v, theta)
       const depth = Math.cos(theta)
       const wave = Math.sin(118 * v.z + 3 * Math.sin(theta) + 2 * depth)
       const fold =
@@ -110,14 +132,18 @@ export function trousers(parent, style, kit, side) {
     })
     seam(
       kit.umpire ? '#363b42' : kit.primary,
-      0.0055,
-      rows.map(([z, , width, x = 0]) => [x, side * width, z]),
+      0.0039,
+      rows.map(([z, , width, x = 0]) => {
+        const v = new Vector3(x, side * width, z)
+        seat(v, side * Math.PI / 2)
+        return v.toArray()
+      }),
     )
   }
   return garment(parent, cut, 4, ({ z }) => {
     const low = 1 - ease(z, -0.14, 0)
     const high = ease(z, 0, 0.14)
-    const belt = ease(z, 0.273, 0.488)
+    const belt = ease(z, 0.288, 0.43)
     return [low, 1 - low - high, high - belt, belt]
   })
 }
@@ -173,8 +199,8 @@ function number(add, value, mirror, kit, shirt) {
         return new Vector2(b.y - a.y, a.x - b.x).normalize()
       })
       for (const [width, offset, color] of [
-        [0.019, 0.0028, kit.numeral ? kit.trim : kit.dark],
-        [0.014, 0.005, kit.numeral ?? ivory],
+        [0.019, 0.0037, kit.numeral ? kit.trim : kit.dark],
+        [0.014, 0.0063, kit.numeral ?? ivory],
       ]) {
         const vertices = []
         const indices = []
@@ -213,34 +239,20 @@ function number(add, value, mirror, kit, shirt) {
 
 export function uniform(parent, style, kit, catcher, mirror) {
   const waist = part(parent, ({ loft, oval, bar, seam }) => {
-    // Let the thigh panels carry the seat as the stride opens.
-    loft(
-      cloth(kit.pants, -0.11, 0.077),
-      [
-        [-0.102, 0.042, 0.046],
-        [-0.092, 0.073, 0.097, 0.005],
-        [-0.077, 0.092, 0.131, 0.011],
-        [-0.05, 0.115, 0.15, 0.009],
-        [-0.026, 0.129, 0.17, 0.006],
-        [0.013, 0.141, 0.182, 0.004],
-        [0.045, 0.15, 0.19],
-        [0.077, 0.136, 0.176],
-      ],
-      32,
-      (v) => {
-        v.x -=
-          0.02 *
-          ease(v.x, 0.066, 0.1) *
-          (1 - ease(Math.abs(v.y), 0, 0.072)) *
-          (1 - ease(v.z, -0.069, 0.042))
-      },
-    )
+    // The legs carry the outside of the seat. Close the underside
+    // between them when a stride or deep squat pulls the panels apart.
+    loft(kit.pants, [
+      [-0.081, 0.04, 0.05],
+      [-0.057, 0.083, 0.088],
+      [-0.024, 0.121, 0.11],
+      [0.042, 0.117, 0.145],
+    ])
     const thread = new Color(kit.pants).multiplyScalar(0.74)
     for (const sign of [-1, 1]) {
       seam(thread, 0.0027, [
-        [0.141, sign * 0.04, 0.006],
-        [0.135, sign * 0.076, 0.01],
-        [0.116, sign * 0.118, 0.013],
+        [0.152, sign * 0.04, 0.006],
+        [0.143, sign * 0.076, 0.01],
+        [0.123, sign * 0.118, 0.013],
       ])
     }
     loft(kit.dark, [
@@ -281,31 +293,36 @@ export function uniform(parent, style, kit, catcher, mirror) {
       [0.195, 0.15, 0.189],
       [0.212, 0.146, 0.188],
       [0.231, 0.143, 0.188],
-      [0.27, 0.146, 0.195, -0.002],
+      [0.25, 0.144, 0.188],
+      [0.27, 0.146, 0.19, -0.002],
+      [0.294, 0.148, 0.196, -0.003],
       [0.317, 0.151, 0.205, -0.005],
+      [0.339, 0.152, 0.211, -0.009],
+      [0.36, 0.154, 0.217, -0.012],
+      [0.382, 0.157, 0.224, -0.014],
       [0.405, 0.157, 0.235, -0.014],
       [0.449, 0.149, 0.253, -0.01],
       [0.481, 0.138, 0.256, -0.004],
       [0.505, 0.131, 0.246],
       [0.528, 0.12, 0.211],
-      [0.548, 0.106, 0.151],
-      [0.562, 0.087, 0.102],
+      [0.552, 0.109, 0.165],
+      [0.575, 0.09, 0.099],
     ]
     loft(cloth(kit.primary, 0.081, 0.37), shirt, 48, drape)
     if (kit.umpire) {
       // Classic umpire polo collar, short dark placket and chest pocket; no number or team crest.
       loft(kit.dark, [
         [0.529, 0.112, 0.132],
-        [0.573, 0.085, 0.101],
+        [0.588, 0.081, 0.096],
       ])
       for (const side of [-1, 1]) {
         seam(kit.trim, 0.007, [
           [-0.142, side * 0.022, 0.44],
           [-0.128, side * 0.058, 0.505],
-          [-0.047, side * 0.104, 0.556],
-          [0.004, side * 0.104, 0.571],
-          [0.055, side * 0.08, 0.571],
-          [0.086, 0, 0.571],
+          [-0.047, side * 0.104, 0.565],
+          [0.004, side * 0.104, 0.586],
+          [0.055, side * 0.08, 0.586],
+          [0.086, 0, 0.586],
         ])
       }
       seam(kit.trim, 0.006, [
@@ -338,7 +355,7 @@ export function uniform(parent, style, kit, catcher, mirror) {
     }
     loft(undershirtColor(kit, style.pitcher), [
       [0.529, 0.112, 0.132],
-      [0.573, 0.085, 0.101],
+      [0.588, 0.081, 0.096],
     ])
     // Fit the two edges of the V to the curved chest. They rise with
     // the same shoulder weights as the fabric beneath them.
@@ -353,10 +370,10 @@ export function uniform(parent, style, kit, catcher, mirror) {
         return v.toArray()
       })
       trim.push(
-        [-0.047, side * 0.1, 0.556],
-        [0.004, side * 0.102, 0.571],
-        [0.055, side * 0.079, 0.571],
-        [0.086, 0, 0.571],
+        [-0.047, side * 0.1, 0.568],
+        [0.004, side * 0.102, 0.586],
+        [0.055, side * 0.079, 0.586],
+        [0.086, 0, 0.586],
       )
       seam(ivory, 0.0047, trim)
     }
@@ -377,7 +394,7 @@ export function uniform(parent, style, kit, catcher, mirror) {
     // Diamond crest on the breast pocket.
     seam(
       ivory,
-      0.011,
+      0.006,
       [
         [-0.139, -0.103, 0.325],
         [-0.164, -0.055, 0.383],
@@ -386,7 +403,7 @@ export function uniform(parent, style, kit, catcher, mirror) {
       ],
       true,
     )
-    oval(kit.trim, -0.155, -0.103, 0.383, 0.012, 0.019, 0.022)
+    oval(kit.trim, -0.155, -0.103, 0.383, 0.006, 0.015, 0.018)
     if (style.number != null) number(add, style.number, mirror, kit, shirt)
     if (!catcher) return
     for (const s of [-1, 1]) {

@@ -1,4 +1,4 @@
-import { Euler, Matrix4, Triangle, Vector3 } from 'three'
+import { Color, Euler, Matrix4, Triangle, Vector3 } from 'three'
 import { geometry } from './shapes.js'
 
 const ivory = '#f8f7ed'
@@ -12,14 +12,18 @@ export function drawCleat({ loft, oval, bar }, kit) {
   const lace = umpire ? '#14171c' : ivory
   // The batter pivots 13 cm ahead of the ankle. Roll the sole up
   // beyond the studs so the toe box clears the dirt on a heel lift.
-  loft(sole, [
+  // Dark rubber below the midsole and a scuffed toe. Keep all sole
+  // and stud vertices identical to the footprint used by the IK.
+  const midsole = new Color(sole)
+  const leather = new Color(upper)
+  loft(({ z }) => midsole.clone().multiplyScalar(z < -0.082 ? 0.34 : 0.86), [
     [-0.09, 0.106, 0.06, -0.024],
     [-0.083, 0.117, 0.066, -0.025],
     [-0.072, 0.129, 0.071, -0.029],
     [-0.055, 0.143, 0.067, -0.038],
     [-0.04, 0.144, 0.062, -0.053],
   ])
-  loft(upper, [
+  loft(({ x, z }) => leather.clone().multiplyScalar(z > 0 ? 0.62 : x < -0.115 ? 1.52 : 1), [
     [-0.075, 0.126, 0.071, -0.026],
     [-0.062, 0.136, 0.074, -0.034],
     [-0.047, 0.145, 0.073, -0.045],
