@@ -2,6 +2,7 @@
 
 GitHub collects one line per merged pull request, newest first, with the US Eastern merge date and PR number. Changelog-only PRs are exempt (see [the workflow](docs/changelog.md)).
 
+- 2026-12-21 · #526 · On a deflected fly ball, a runner who touches home after the first fielder touch and retreats to an earlier base before the catch is now tracked at that base for passing checks while keeping his pending run if the ball drops.
 - 2026-12-21 · #529 · The catcher now holds the mitt upright when showing the pitcher a target.
 - 2026-12-21 · #518 · Checking an older league now recognizes its original chase counts and still catches damaged statistics.
 - 2026-12-21 · #521 · After a pitch that is not hit, a runner on third steps about a foot and a half inside the foul line into fair territory as he walks back, while keeping his lead and secondary lead in foul ground.
