@@ -293,7 +293,7 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
   const faceThrow = ease(release, -0.5, -0.1) * (1 - ease(release, 0.25, 0.71))
   const heading = actor.fielding
     ? headingFor(actor, root, t, event, incoming, outgoing, cover, square)
-    : run.heading - (Math.PI / 2) * shuffle
+    : run.face
   const facing = (base, x, y, z) => point(base, heading, x, y, z)
   const dive = divingStop(event, t, root, heading, throwingSide, style.stature, play.ball)
   const beat = -run.swing * pace * (1 - throwMove) * (1 - (dive?.weight ?? 0))
@@ -327,7 +327,9 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
   // Stay down for an underhand feed. On a running flip the belt and
   // shoulders turn much less than on the longer overhand return.
   const toss = flip ? throwMove * (1 - ease(release, 0.042, 0.291)) : 0
-  const sink = 0.126 * toss + 0.135 * ready + 0.444 * catcher + 0.39 * low + bend
+  // A runner in his lead sits into a half-squat, by how much is his base's.
+  const squat = !actor.fielding && run.lead ? run.lead.sink * style.stature : 0.135
+  const sink = 0.126 * toss + squat * ready + 0.444 * catcher + 0.39 * low + bend
   const outfield = role >= 7
   const load = throwMove * (1 - ease(release, -0.178, 0.021))
   const stepThrough = throwMove * follow
