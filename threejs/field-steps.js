@@ -1,5 +1,27 @@
 import { across, angle, bagDistance, clamp, ease, forward, lerp, point, stepTurn, turn } from './motion.js'
 import { soleHeight, studShift } from './legs.js'
+import { groundDistance } from './tracks.js'
+
+// Keep alternating from the catch through the turn. Once the play is
+// over the infielder has time to walk or jog the ball back in. Sample
+// the route ahead of each step so the first few can build up speed.
+function walkIn(event, last) {
+  const { actor, heldAt, throwAt, tags, terminal, diving, riseAt } = event
+  const track = actor.track
+  if (heldAt == null || throwAt != null || terminal || diving || riseAt || (actor.id & 127) <= 2)
+    return Infinity
+  const start = Math.max(last.at, heldAt, tags?.at(-1)?.at ?? 0)
+  const end = track.at(-1)[0]
+  return groundDistance(track, end) - groundDistance(track, start) > 1.5 ? start : Infinity
+}
+
+function returnBeat(track, t) {
+  const end = Math.min(t + 0.35, track.at(-1)[0])
+  const speed = (groundDistance(track, end) - groundDistance(track, end - 0.35)) / 0.35
+  const walk = clamp(0.6 - 0.07 * speed, 0.44, 0.56)
+  const jog = lerp(0.363, 0.215, ease(speed, 2, 7.5))
+  return lerp(walk, jog, ease(speed, 1.48, 2.58))
+}
 
 // Set a print at each recorded force and on the glove side at
 // release. Share the same step when the bag touch is only a few
@@ -48,8 +70,15 @@ function footfalls(event, sample) {
   }
   const leadIn = 10
   const endIndex = prints.length - 1 + leadIn
-  for (let i = 1; i <= Math.ceil((end - last.at) / 0.225); i++)
-    prints.push({ at: last.at + i * 0.225, side: i % 2 ? -last.side : last.side })
+  const resume = walkIn(event, last)
+  for (let i = 1; prints.at(-1).at < end; i++) {
+    const prev = prints.at(-1)
+    const relax = ease(prev.at - resume, 0.24, 0.72)
+    const time = relax
+      ? prev.at + lerp(0.225, returnBeat(event.actor.track, prev.at), relax)
+      : last.at + i * 0.225
+    prints.push({ at: time, side: -prev.side, returning: ease(time - resume, 0.32, 0.94) })
+  }
   // Previous landing for both feet before the approach blends in.
   for (let i = 1; i <= leadIn; i++)
     prints.unshift({ at: first.at - i * interval, side: i % 2 ? -first.side : first.side })
@@ -72,8 +101,11 @@ function rhythm(prints, t, weight) {
   const a = prints[i]
   const u = (t - a.at) / (prints[i + 1].at - a.at)
   const phase = Math.PI * (u + (a.side > 0 ? 1 : 0))
-  return { phase, weight }
+  const returning = lerp(a.returning ?? 0, prints[i + 1].returning ?? 0, clamp(u, 0, 1))
+  return { phase, weight, returning }
 }
+
+const heelStrike = (print) => -0.19 * print.rolling * (1 - 0.78 * print.jog)
 
 const pickups = new WeakMap()
 function plan(event, pose, base) {
@@ -84,7 +116,7 @@ function plan(event, pose, base) {
   const throwStep = release !== null && !release.flip
   const plant = throwStep ? 1 - ease(release.speed, 0.75, 3.92) : 0
   const steps = [[], []]
-  for (const [i, { at: t, side, anchor }] of prints.entries()) {
+  for (const [i, { at: t, side, anchor, returning = 0 }] of prints.entries()) {
     const frame = sample(t)
     const { hips, pelvis, heading, speed, low, outfield } = frame
     const run = ease(speed, 1.25, 6.5)
@@ -126,7 +158,22 @@ function plan(event, pose, base) {
     const ankle = point(pelvis, hips, side * width, side * 0.054 * (1 - run) + 0.248 * low, 0).setZ(
       0.092,
     )
-    const toe = heading + side * (0.166 + 0.375 * low)
+    let toe = heading + side * (0.166 + 0.375 * low)
+    // Walk with overlapping supports. At a jog there is a brief flight.
+    // Centre the print slightly behind the hips so the rear leg has
+    // room to extend as the heel rises over the front studs.
+    const jog = ease(speed, 1.55, 2.65)
+    const rolling = returning * ease(speed, 0.12, 0.94)
+    if (returning) {
+      const beat = t - prints[i - 1].at
+      const duration = Math.min(beat * lerp(1.19, 0.72, jog), 0.81 / Math.max(1, speedAt))
+      land = lerp(land, t - duration * 0.5, returning)
+      off = lerp(off, t + duration * 0.5, returning)
+      const lane = lerp(0.165, 0.079 - 0.024 * jog, rolling)
+      const center = point(pelvis, heading, side * lane, -(0.043 + 0.032 * jog) * rolling, 0)
+      ankle.lerp(center.setZ(0.092), returning)
+      toe = lerp(toe, heading + side * (0.084 - 0.047 * jog), returning)
+    }
     if (i === releaseIndex && event.target) {
       const aim = angle(event.target)
       const brace = point(pelvis, aim, side * 0.17, outfield ? 0.368 : 0.318, 0).setZ(0.092)
@@ -198,6 +245,9 @@ function plan(event, pose, base) {
       near,
       early,
       late,
+      returning,
+      rolling,
+      jog,
       brace: (throwStep && i === releaseIndex) || i === finalPlant,
     })
   }
@@ -265,15 +315,32 @@ export function pickupSteps(event, t, sample, split, base) {
       // Roll over the ball of the rear foot as the hips move toward
       // the brace. The front studs hold their original world position.
       // A shortened support interval also shortens the push.
-      const push = 0.414 * a.push * ease(a.off - a.land, 0.04, 0.13)
+      const push = (0.414 * a.push + a.rolling * (0.46 + 0.3 * a.jog)) *
+        ease(a.off - a.land, 0.04, 0.13)
       if (!b || t <= a.off) {
-        const heel = push * ease(t, Math.max(a.land, a.off - 0.137), a.off)
+        const heel = push * ease(t, Math.max(a.land, a.off - 0.137), a.off) +
+          heelStrike(a) * (1 - ease(t, a.land, a.land + 0.089))
         if (!heel) return { ankle: a.ankle, toe: a.toe, heel: 0 }
         const ankle = a.ankle.clone().addScaledVector(forward(a.toe), studShift(heel))
         return { ankle: ankle.setZ(soleHeight(heel)), toe: a.toe, heel }
       }
       const u = clamp((t - a.off) / (b.land - a.off), 0, 1)
       const travel = ease(u, 0, 1)
+      if (a.returning === 1 && b.returning === 1 && !a.near && !b.near) {
+        // The heel folds up behind first. The knee then passes the
+        // support leg, and the shoe unrolls into the next heel strike.
+        const toe = stepTurn(a.toe, b.toe, u, travel)
+        const jog = lerp(a.jog, b.jog, travel)
+        const lift = ease(a.ankle.distanceTo(b.ankle), 0, 0.23)
+        const swing = Math.sin(Math.PI * u) * lift
+        const fold = Math.sin(Math.PI * (u + 0.18 * swing)) ** 2 * lift
+        const heel = lerp(push, heelStrike(b), ease(u, 0.18, 0.79)) +
+          (0.22 + 0.27 * jog) * fold - 0.035 * swing
+        const ankle = a.ankle.clone().lerp(b.ankle, travel)
+        ankle.addScaledVector(forward(toe), studShift(heel))
+        const clear = (0.039 + 0.105 * jog) * fold + (0.021 + 0.064 * jog) * swing
+        return { ankle: ankle.setZ(soleHeight(heel) + clear), toe, heel, clear }
+      }
       const run = lerp(a.run, b.run, travel)
       const low = Math.max(lerp(a.low, b.low, travel), 1 - ease(pelvis.z, 0.545, 0.763))
       const distance = a.ankle.distanceTo(b.ankle)
@@ -337,6 +404,12 @@ export function pickupSteps(event, t, sample, split, base) {
       const clear = Math.min(0.3 * Math.min(here(a), here(b)), 0.05 + 0.07 * run) * shift
       // Carry the same toe-off angle into the airborne arc. Fade the
       // pivot offset only after evaluating clearance from the print.
+      if (b.rolling && u > 0.65) {
+        const pitch = heelStrike(b) * ease(u, 0.65, 1)
+        ankle.addScaledVector(forward(b.toe), studShift(pitch))
+        ankle.z += soleHeight(pitch) - soleHeight(0)
+        return { ankle, toe, heel: heel + pitch, clear }
+      }
       if (push && u < 0.48) {
         const residual = push * (1 - ease(u, 0, 0.48))
         ankle.addScaledVector(forward(a.toe), studShift(residual))
