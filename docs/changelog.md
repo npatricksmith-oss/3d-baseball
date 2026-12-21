@@ -16,14 +16,12 @@ Only a PR changing `CHANGELOG.md` alone may omit the sentence. A PR touching bot
 
 ## After merging
 
-GitHub keeps one PR open from `automation/changelog` while entries are pending. Each push to main rebuilds it from the published log and merged PR descriptions. It uses the US Eastern merge date and lists new entries newest first. Once a day it checks again in case a merge was missed.
+Each push to `main` runs **Collect changelog**, which rebuilds `CHANGELOG.md` from the published log and merged PR descriptions and commits the update straight to `main` (with `[skip ci]`). It uses the US Eastern merge date and lists new entries newest first. Once a day it checks again in case a merge was missed. Merging a `CHANGELOG.md`-only commit creates no new entry, and if `CHANGELOG.md` has no new entries the run skips pushing.
 
-Review the accumulated lines and merge that PR when convenient, following the [usual merge permissions](../AGENTS.md). If GitHub displays **Approve workflows to run** on this automated PR, approve the check before merging. The workflow never approves or merges PRs. Merging the log alone creates no new entry.
-
-To correct a pending sentence, edit the original PR description and run **Actions → Collect changelog → Run workflow** on main. The next push or daily run also picks up the correction. Avoid editing the automation branch directly because it gets rebuilt. If a merged PR has no usable sentence, the run names that PR and stops before publishing a partial update.
+To correct a sentence, edit the original PR description and run **Actions → Collect changelog → Run workflow** on `main` (or update `CHANGELOG.md` directly in a PR). If a merged PR has no usable sentence, the run names that PR and stops before publishing a partial update.
 
 ## Repository settings and tests
 
-- The main branch requires **Changelog line** from GitHub Actions. Keep the job name in sync with the repository rule.
-- Under **Settings → Actions → General**, allow GitHub Actions to create and approve pull requests. GitHub bundles these permissions. Default workflow permissions stay read-only. Only the collector requests write access to repository contents and PRs for this automation.
+- The `main` branch requires **Changelog line** from GitHub Actions (`ruleset 30041927`). Keep the job name in sync with the repository rule.
+- For the direct push to `main` to succeed under branch rules, the ruleset must allow GitHub Actions (or the configured bot/token) to bypass the **Changelog line** check, or `CHANGELOG.md` commits must be exempted.
 - Run `python3 bin/test_changelog.py` from the repository root to test the check and collector offline.
