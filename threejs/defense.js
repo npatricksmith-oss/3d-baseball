@@ -21,7 +21,53 @@ import { coveringStance, receivingStance } from './footwork.js'
 import { divingStop, diveStep, diveBack, feetFirst } from './field-slide.js'
 import { pickupSteps } from './field-steps.js'
 import { delivery } from './delivery.js'
+import { setupStart } from './swing.js'
 import { fieldingEvents } from './events.js'
+
+// Between signs a catcher keeps moving his feet: he re-sets a shoe a
+// few centimetres, comes up on the balls of his feet and settles. The
+// feet take turns stepping from the first frame of the setup, then both
+// stay planted from just before the pitcher's leg lift through the
+// catch. Each catcher and pitch has its own order and sizes, and the
+// same play always gives the same steps.
+export const catcherQuiet = -1.27
+const catcherHeel = 0.12
+export function catcherSettle(seed, side, t, from) {
+  const hash = (n) => {
+    const x = Math.sin(seed * 12.9898 + n * 78.233) * 43758.5453
+    return x - Math.floor(x)
+  }
+  const window = catcherQuiet - from
+  // A setup that starts almost at the leg lift has no time for a step.
+  if (window < 0.3) return { lateral: 0, ahead: 0, lift: 0, heel: catcherHeel }
+  const count = clamp(Math.round(window / 0.75), 2, 5)
+  const slot = window / count
+  const span = Math.min(0.24, 0.85 * slot)
+  const first = hash(1) < 0.5 ? -1 : 1
+  // [start of step, sideways offset before it, forward offset before it]
+  const steps = []
+  for (let i = 0; i < count; i++) {
+    if ((i % 2 ? -first : first) !== side) continue
+    const at = from + slot * i + (slot - span) * hash(2 + i)
+    const out = hash(10 + i) < 0.5 ? -1 : 1
+    steps.push([at, out * (0.025 + 0.03 * hash(20 + i)), (hash(30 + i) - 0.4) * 0.08])
+  }
+  let lateral = 0,
+    ahead = 0,
+    lift = 0
+  // Walk back from the final stance: each step carries the foot from
+  // the offset it starts at to where the next step starts.
+  for (let i = steps.length - 1; i >= 0; i--) {
+    const [at, x, y] = steps[i]
+    const u = ease(t, at, at + span)
+    lateral = lerp(x, lateral, u)
+    ahead = lerp(y, ahead, u)
+    if (u > 0 && u < 1) lift = 0.032 * Math.sin(Math.PI * u)
+  }
+  // Rise onto the ball of the foot as it leaves the dirt, and keep
+  // the heels a little up in the stance.
+  return { lateral, ahead, lift, heel: catcherHeel + (0.2 * lift) / 0.032 }
+}
 
 export function fieldingWindow(play, contact) {
   return fieldingEvents(play, contact)[0]
@@ -362,10 +408,15 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
   )
   const breath = 0.008 * Math.sin(t * 3 + actor.id) * (1 - pace) * (1 - field)
   const runTorso = runningTorso(heading, run, style.stature)
+  // A receiving catcher brings his chest out over his knees, about
+  // 21 degrees from upright instead of 10, with his weight on the
+  // balls of his feet. Turn the spine rather than lengthen it.
+  const chestOver = { forward: 0.1 * catcher, drop: 0.027 * catcher }
   const fieldTorso = facing(
     new V(),
     run.bank * moving + 0.044 * balance,
-    0.095 +
+    chestOver.forward +
+      0.095 +
       0.104 * run.drive * moving +
       0.085 * pace +
       0.085 * ready +
@@ -375,6 +426,7 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
       (outfield ? 0.229 : 0.172) * stepThrough,
     0.515 * style.stature +
       breath -
+      chestOver.drop -
       0.2 * low -
       0.086 * slide -
       0.045 * ready -
@@ -613,7 +665,13 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
     ? ballLook
     : lerp(-0.08, ballLook, (0.4 + 0.6 * shuffle) * ease(sight.length(), 1.6, 6))
 
+  const settleSeed = (actor.playerId ?? actor.id) + 7.31 * (play.index ?? 0)
+  const still = { lateral: 0, ahead: 0, lift: 0, heel: 0 }
+  const settle = [-1, 1].map((side) =>
+    role === 2 ? catcherSettle(settleSeed, side, t, play.deliveryStart ?? setupStart) : still,
+  )
   function legPose(side, step) {
+    const own = settle[side > 0 ? 1 : 0]
     const glove = side !== throwingSide
     const approach = !route ? 0 : step.initial && !offMound ? step.travel : 1
     const running = actor.fielding ? approach : 1
@@ -623,9 +681,9 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
         ? point(
             origin,
             start,
-            side * (role === 2 ? 0.314 + 0.024 * squat : 0.261),
-            role === 2 ? 0.06 : 0,
-            0.092,
+            side * (role === 2 ? 0.314 + 0.024 * squat + own.lateral : 0.261),
+            role === 2 ? 0.06 + own.ahead : 0,
+            0.092 + own.lift,
           ).lerp(step.ankle, running)
         : step.ankle.clone()
     if (approach > 0 && approach < 1) {
@@ -751,6 +809,7 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
       (step.heel * running * (1 - stance) * (1 - low) * (1 - throwMove) +
         (glove ? 0 : throwMove * follow * 0.69)) *
       (glove ? 1 : 1 - plant)
+    heel += own.heel * (1 - running) * catcher
     if (leap)
       heel = lerp(heel, glove ? 0.284 : 0.849, leap * ease(hip.z / style.stature, 0.966, 1.24))
     if (stop) {
@@ -841,8 +900,12 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
           ? facing(
               neck,
               -0.18 + 0.16 * show + clamp(pitchTarget.x, -0.21, 0.21) * (target + shift),
-              0.38 + 0.125 * show,
-              -0.47 + 0.46 * show + clamp(pitchTarget.z - 1.05, -0.24, 0.135) * (target + shift),
+              // The chest lean moves the neck, not the target.
+              0.38 + 0.125 * show - chestOver.forward,
+              -0.47 +
+                0.46 * show +
+                chestOver.drop +
+                clamp(pitchTarget.z - 1.05, -0.24, 0.135) * (target + shift),
             )
           : facing(pelvis, 0.28, 0, 0.016),
         catcher,

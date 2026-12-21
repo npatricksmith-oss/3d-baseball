@@ -174,7 +174,13 @@ leather meet his arm. The same batter faces the next pitch.
 In `npm run export -- 98 --inning 6 bottom`, the pickoff is the third out.
 The next pitch belongs to the seventh.
 
-Before release the catcher shifts his weight over planted feet and sets
+In his crouch the catcher leans his chest forward over his knees, about
+21 degrees from upright, with his heels a little off the dirt. While the
+pitcher gets ready he re-sets his feet: two to five short steps of 3 to
+7 cm, one foot at a time, each lifting the shoe about 3 cm. Each pitch
+has its own steps, and the same pitch always shows the same ones. The
+feet stop 1.27 s before release, before the pitcher lifts his leg.
+Then he shifts his weight over planted feet and sets
 his mitt. Replays omit the called location, so the viewer estimates a
 target near the zone from where the pitch arrives. Catchers vary in
 crouch depth, foot spacing and how high they draw back the throwing
