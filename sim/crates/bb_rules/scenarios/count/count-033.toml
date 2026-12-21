@@ -1,0 +1,42 @@
+id = "count-033"
+title = "Uncaught third strike with first occupied and 2 outs"
+rules = ["rules-spec 4.4"]
+milestone = "M4"
+tags = ["count"]
+
+[initial]
+inning = 1
+outs = 2
+bases = { first = "A.9" }
+count = [1, 2]
+batter = "A.1"
+
+[[step]]
+fact = "PitchDelivered"
+t = 0.0
+[[step]]
+fact = "PitchCrossed"
+t = 0.39
+in_zone = false
+bounced = true
+[[step]]
+fact = "SwingMeasured"
+t = 0.45
+swung = true
+expect_events = [
+  { event = "PitchResult", call = "SwingingStrike", balls = 1, strikes = 3 },
+  { event = "PlateAppearanceEnded", batter = "A.1", result = "Strikeout" }
+]
+
+[[step]]
+fact = "BaseTouched"
+t = 4.2
+agent = "A.1"
+base = 1
+
+[expect]
+balls = 0
+strikes = 0
+outs = 2
+batter = "A.2"
+bases = { first = "A.1", second = "A.9" }

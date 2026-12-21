@@ -1,0 +1,32 @@
+id = "count-030"
+title = "Foul ball at 3-1: 3-2"
+rules = ["rules-spec 4.4"]
+milestone = "M4"
+tags = ["count"]
+
+[initial]
+inning = 1
+count = [3, 1]
+batter = "A.1"
+
+[[step]]
+fact = "PitchDelivered"
+t = 0.0
+[[step]]
+fact = "BatContact"
+t = 0.41
+[[step]]
+fact = "BallTouched"
+t = 1.2
+what = "Ground"
+pos = [-35.0, 20.0]
+expect_events = [
+  { event = "PitchResult", call = "Foul", balls = 3, strikes = 2 }
+]
+
+[expect]
+balls = 3
+strikes = 2
+outs = 0
+batter = "A.1"
+bases = {}
