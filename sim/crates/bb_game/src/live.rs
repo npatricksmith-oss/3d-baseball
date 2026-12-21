@@ -11271,6 +11271,19 @@ impl<'a> Sim<'a> {
                 && r.s > b as f64 * BASE_L + 1e-6
                 && r.s + away * away / (2.0 * brake) < (b + 1) as f64 * BASE_L - 0.5
             {
+                let bs = b as f64 * BASE_L;
+                let r = &mut self.r[k];
+                if let Some(rb) = r.round_bag {
+                    let off = round_pos(rb, r.wide_in, r.s)
+                        .map_or(Vec3::ZERO, |p| p - runner_path_pos(r.start, r.s));
+                    (r.round_bag, r.blend) = (None, (off.norm() > 1e-9).then_some((r.s, bs, off)));
+                } else if let Some((from, target, off)) = r.blend
+                    && (target - from).abs() > 1e-12
+                    && (target - bs).abs() > 1e-6
+                {
+                    let cur = off * ((target - r.s) / (target - from)).clamp(0.0, 1.0);
+                    r.blend = (cur.norm() > 1e-9).then_some((r.s, bs, cur));
+                }
                 self.step_dive(k, b);
                 if self.done {
                     return;
@@ -11379,12 +11392,15 @@ impl<'a> Sim<'a> {
                     }
                     if let Some(b) = r.round_bag {
                         let u = prev - b as f64 * BASE_L;
-                        // Round the bag and going on past the next one too: he stays wide.
-                        if u >= rp.a && b < 3 && rounds_at(b + 1) {
+                        // Round the bag and going on past the next one too: he stays wide. Only
+                        // take the wide line right at `rp.a`; once he has already swung back
+                        // toward the baseline, finish returning on bag `b` instead of jumping out.
+                        if u >= rp.a && u < rp.a + 0.3 && b < 3 && rounds_at(b + 1) {
                             (r.round_bag, r.wide_in) = (Some(b + 1), true);
                         } else if r.wide_in && u < -rp.a && !rounds_at(b) {
                             // Wide, and now stopping at the bag: he cuts in to it.
-                            let off = round_pos(b, true, prev).map_or(Vec3::ZERO, |p| p - path_pos(prev));
+                            let off = round_pos(b, true, prev)
+                                .map_or(Vec3::ZERO, |p| p - runner_path_pos(r.start, prev));
                             (r.round_bag, r.blend) = (None, Some((prev, b as f64 * BASE_L, off)));
                         }
                     }
@@ -11481,15 +11497,31 @@ impl<'a> Sim<'a> {
                     r.round_bag = None;
                 } else if mdir < 0.0 {
                     // Turning back on the path: he cuts in to the bag behind him.
-                    let off = round_pos(b, r.wide_in, prev).map_or(Vec3::ZERO, |p| p - path_pos(prev));
+                    let off = round_pos(b, r.wide_in, prev)
+                        .map_or(Vec3::ZERO, |p| p - runner_path_pos(r.start, prev));
                     let target = ((r.s - 1e-9) / BASE_L).floor() * BASE_L;
                     (r.round_bag, r.blend) = (None, Some((prev, target, off)));
                 }
             }
-            if let Some((from, target, _)) = r.blend
-                && ((target - r.s) * (target - from) <= 1e-12 || r.out || r.overrun != OverrunPhase::None)
-            {
-                r.blend = None;
+            if let Some((from, target, off)) = r.blend {
+                if (target - r.s) * (target - from) <= 1e-12
+                    || r.out
+                    || r.overrun != OverrunPhase::None
+                {
+                    r.blend = None;
+                } else if mdir != 0.0 && (target - prev) * mdir < 0.0 && (target - from).abs() > 1e-12
+                {
+                    // Reversed mid-blend: cut in smoothly toward the bag in the new direction.
+                    let cur = off * ((target - prev) / (target - from)).clamp(0.0, 1.0);
+                    let new_target = if mdir < 0.0 {
+                        ((prev - 1e-9) / BASE_L).floor() * BASE_L
+                    } else {
+                        ((prev + 1e-9) / BASE_L).ceil() * BASE_L
+                    };
+                    r.blend = ((new_target - r.s) * (new_target - prev) > 1e-12
+                        && cur.norm() > 1e-9)
+                        .then_some((prev, new_target, cur));
+                }
             }
             let id = r.id;
             if let Some(b) = left {
@@ -11640,6 +11672,11 @@ impl<'a> Sim<'a> {
         }
         // His hand is on the bag: he is on the base, lying there.
         r.s = bs;
+        if let Some((from, target, _)) = r.blend
+            && (target - r.s) * (target - from) <= 1e-12
+        {
+            r.blend = None;
+        }
         r.v = 0.0;
         r.last_base = base;
         r.turns = 0;
@@ -28727,5 +28764,249 @@ mod tests {
                 assert!((la - la_old).to_degrees() > 4.0, "{la_deg}° side {side:.0}: the old belief gave {:.1}°", la_old.to_degrees());
             }
         }
+    }
+
+    // Issue #309: a runner who already swung back past `rp.a` after rounding second while
+    // `rounds_at(3)` was false must not snap sideways onto the `wide_in` path to third if
+    // `rounds_at(3)` becomes true mid-leg (e.g., throw to third ends or coach waves him home).
+    #[test]
+    fn late_round_decision_past_second_does_not_jump_sideways_to_wide_path() {
+        let fx: &'static Fixture = Box::leak(Box::new(fixture(&[(0x0007, 1)])));
+        let tau = bb_agents::running::LEAGUE_TAU_S;
+        let inp = input(
+            fx,
+            vec![
+                RunnerIn {
+                    id: fx.st.batter,
+                    base: 0,
+                    speed: 8.2,
+                    tau_s: tau,
+                },
+                RunnerIn {
+                    id: 0x0007,
+                    base: 1,
+                    speed: 8.2,
+                    tau_s: tau,
+                },
+            ],
+        );
+        let inp: &'static LiveInput<'static> = Box::leak(Box::new(inp));
+        let st: &'static mut RulesState = Box::leak(Box::new(fx.st.clone()));
+        let mut sim = new_sim(inp, st);
+        let rp = round_path();
+        sim.t = 4.0;
+        sim.r[0].out = true;
+        // Ball starts shallow (so `rounds_at(3)` is false when he passes `2*BASE_L + rp.a`,
+        // while `r.goal = 3` and `r.round_bag = Some(2)` keep him on second's exit swing).
+        held_at(&mut sim, 5, Vec3::new(-10.0, 25.0, 0.0));
+        let r = &mut sim.r[1];
+        (r.s, r.v, r.direction, r.goal, r.hold_s, r.reading_contact) =
+            (2.0 * BASE_L + rp.a - 0.2, 6.5, 1.0, 3, None, false);
+        (r.round_bag, r.wide_in) = (Some(2), false);
+        let mut prev_pos = sim.runner_pos(&sim.r[1]);
+        let mut max_step = 0.0f64;
+        let mut flipped = false;
+        for _ in 0..400 {
+            sim.r[1].looked = (sim.out.secured.len(), sim.out.released.len());
+            if !flipped && sim.r[1].s >= 2.0 * BASE_L + rp.a + 8.0 {
+                // Now the ball is deep and he is sent home: `rounds_at(3)` turns true well
+                // after he already began returning to the baseline.
+                held_at(&mut sim, 6, Vec3::new(-75.0, 75.0, 0.0));
+                sim.r[1].goal = 4;
+                flipped = true;
+            }
+            sim.move_runners();
+            sim.t += DT;
+            let pos = sim.runner_pos(&sim.r[1]);
+            max_step = max_step.max((pos - prev_pos).norm());
+            prev_pos = pos;
+            if sim.r[1].s >= 2.0 * BASE_L + rp.w + 1.0 {
+                break;
+            }
+        }
+        assert!(flipped, "runner must reach past rp.a + 8.0 m");
+        assert!(
+            max_step <= 10.5 * DT,
+            "runner jumped {max_step:.3} m in one tick ({:.2} m/s)",
+            max_step / DT
+        );
+    }
+
+    // Issue #309: diving back to second from the `wide_in` path to third must blend smoothly to
+    // second instead of dropping off `round_pos` onto the baseline by `rp.h` (~2.2 m) in one tick.
+    #[test]
+    fn dive_back_from_wide_in_path_blends_without_sideways_jump() {
+        let fx: &'static Fixture = Box::leak(Box::new(fixture(&[(0x0007, 1)])));
+        let tau = bb_agents::running::LEAGUE_TAU_S;
+        let inp = input(
+            fx,
+            vec![
+                RunnerIn {
+                    id: fx.st.batter,
+                    base: 0,
+                    speed: 8.2,
+                    tau_s: tau,
+                },
+                RunnerIn {
+                    id: 0x0007,
+                    base: 1,
+                    speed: 8.2,
+                    tau_s: tau,
+                },
+            ],
+        );
+        let inp: &'static LiveInput<'static> = Box::leak(Box::new(inp));
+        let st: &'static mut RulesState = Box::leak(Box::new(fx.st.clone()));
+        let mut sim = new_sim(inp, st);
+        let rp = round_path();
+        sim.t = 4.0;
+        sim.r[0].out = true;
+        held_at(&mut sim, 6, Vec3::new(-75.0, 75.0, 0.0));
+        let r = &mut sim.r[1];
+        (r.s, r.v, r.direction, r.goal, r.hold_s, r.reading_contact) =
+            (2.0 * BASE_L + rp.a + 1.0, 4.0, -1.0, 2, None, false);
+        (r.round_bag, r.wide_in, r.dive_to) = (Some(3), true, Some(2));
+        let mut prev_pos = sim.runner_pos(&sim.r[1]);
+        let mut max_step_pre_touch = 0.0f64;
+        for _ in 0..400 {
+            sim.r[1].looked = (sim.out.secured.len(), sim.out.released.len());
+            sim.move_runners();
+            sim.t += DT;
+            let pos = sim.runner_pos(&sim.r[1]);
+            if sim.r[1].s > 2.0 * BASE_L + 1e-6 {
+                max_step_pre_touch = max_step_pre_touch.max((pos - prev_pos).norm());
+            }
+            prev_pos = pos;
+            if sim.r[1].s <= 2.0 * BASE_L + 1e-9 && sim.r[1].dive.is_none() {
+                break;
+            }
+        }
+        assert!(
+            max_step_pre_touch <= 10.5 * DT,
+            "runner jumped {max_step_pre_touch:.3} m in one tick ({:.2} m/s)",
+            max_step_pre_touch / DT
+        );
+        assert!(
+            sim.r[1].round_bag.is_none() && sim.r[1].blend.is_none(),
+            "path cleared upon return to second"
+        );
+        assert!(
+            (sim.runner_pos(&sim.r[1]) - base_pos(2)).norm() < 1e-3,
+            "ends on second base"
+        );
+    }
+
+    // Issue #309: turning back toward second while blending in toward third must re-anchor the
+    // blend toward second so the runner returns cleanly to second instead of dragging a ~2.2 m
+    // sideways offset back onto the previous base.
+    #[test]
+    fn reversing_during_blend_reanchors_toward_new_base() {
+        let fx: &'static Fixture = Box::leak(Box::new(fixture(&[(0x0007, 1)])));
+        let tau = bb_agents::running::LEAGUE_TAU_S;
+        let inp = input(
+            fx,
+            vec![
+                RunnerIn {
+                    id: fx.st.batter,
+                    base: 0,
+                    speed: 8.2,
+                    tau_s: tau,
+                },
+                RunnerIn {
+                    id: 0x0007,
+                    base: 1,
+                    speed: 8.2,
+                    tau_s: tau,
+                },
+            ],
+        );
+        let inp: &'static LiveInput<'static> = Box::leak(Box::new(inp));
+        let st: &'static mut RulesState = Box::leak(Box::new(fx.st.clone()));
+        let mut sim = new_sim(inp, st);
+        sim.t = 4.0;
+        sim.r[0].out = true;
+        held_at(&mut sim, 5, Vec3::new(-10.0, 25.0, 0.0));
+        let r = &mut sim.r[1];
+        (r.s, r.v, r.direction, r.goal, r.hold_s, r.reading_contact) =
+            (2.0 * BASE_L + 10.0, 5.0, 1.0, 3, None, false);
+        (r.round_bag, r.wide_in) = (Some(3), true);
+        let mut prev_pos = sim.runner_pos(&sim.r[1]);
+        let mut max_step = 0.0f64;
+        // First tick starts the forward blend toward third.
+        sim.r[1].looked = (sim.out.secured.len(), sim.out.released.len());
+        sim.move_runners();
+        sim.t += DT;
+        assert!(
+            sim.r[1].blend.is_some(),
+            "should start blending in to third"
+        );
+        max_step = max_step.max((sim.runner_pos(&sim.r[1]) - prev_pos).norm());
+        prev_pos = sim.runner_pos(&sim.r[1]);
+        // Now reverse back to second.
+        sim.r[1].goal = 2;
+        for _ in 0..500 {
+            sim.r[1].looked = (sim.out.secured.len(), sim.out.released.len());
+            sim.move_runners();
+            sim.t += DT;
+            let pos = sim.runner_pos(&sim.r[1]);
+            max_step = max_step.max((pos - prev_pos).norm());
+            prev_pos = pos;
+            if sim.r[1].s <= 2.0 * BASE_L + 1e-6 && sim.r[1].v == 0.0 {
+                break;
+            }
+        }
+        assert!(
+            max_step <= 10.5 * DT,
+            "runner jumped {max_step:.3} m in one tick ({:.2} m/s)",
+            max_step / DT
+        );
+        assert!(sim.r[1].blend.is_none(), "blend cleared on reaching second");
+        let off = (sim.runner_pos(&sim.r[1]) - base_pos(2)).norm();
+        assert!(off < 1e-3, "stopped {off:.3} m off second base");
+    }
+
+    // Issue #309: blend offset for a runner who started at third (`r.start == 3`) must subtract
+    // `runner_path_pos(3, prev)` rather than `path_pos(prev)` so turning back onto the third-base
+    // foul-side lead path does not jump laterally by up to 0.6 m.
+    #[test]
+    fn blend_offset_matches_third_base_runner_lead_path() {
+        let fx: &'static Fixture = Box::leak(Box::new(fixture(&[(0x0007, 3)])));
+        let tau = bb_agents::running::LEAGUE_TAU_S;
+        let inp = input(
+            fx,
+            vec![
+                RunnerIn {
+                    id: fx.st.batter,
+                    base: 0,
+                    speed: 8.2,
+                    tau_s: tau,
+                },
+                RunnerIn {
+                    id: 0x0007,
+                    base: 3,
+                    speed: 8.2,
+                    tau_s: tau,
+                },
+            ],
+        );
+        let inp: &'static LiveInput<'static> = Box::leak(Box::new(inp));
+        let st: &'static mut RulesState = Box::leak(Box::new(fx.st.clone()));
+        let mut sim = new_sim(inp, st);
+        sim.t = 4.0;
+        sim.r[0].out = true;
+        held_at(&mut sim, 5, Vec3::new(-10.0, 25.0, 0.0));
+        let r = &mut sim.r[1];
+        (r.s, r.v, r.direction, r.goal, r.hold_s, r.reading_contact) =
+            (3.0 * BASE_L + 3.0, 1.0, -1.0, 3, None, false);
+        (r.round_bag, r.wide_in) = (Some(3), false);
+        let prev_pos = sim.runner_pos(&sim.r[1]);
+        sim.r[1].looked = (sim.out.secured.len(), sim.out.released.len());
+        sim.move_runners();
+        let step = (sim.runner_pos(&sim.r[1]) - prev_pos).norm();
+        assert!(
+            step <= 10.5 * DT,
+            "runner jumped {step:.3} m in one tick ({:.2} m/s)",
+            step / DT
+        );
     }
 }
