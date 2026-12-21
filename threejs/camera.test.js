@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { PerspectiveCamera, Vector3 } from 'three'
-import { framing, resolveView, runnerInset, shotAt } from './camera.js'
+import { HIGH_FOV, PAN_LIMIT, framing, panLimit, resolveView, runnerInset, shotAt } from './camera.js'
 import { playerPose } from './defense.js'
 import { exportReplay } from './replay-fixtures.js'
 import { review } from './review.js'
@@ -103,6 +103,87 @@ test('Broadcast mimics MLB TV cuts: Center Field -> High Home tripod pan/zoom ->
   t.diagnostic(
     `${batted} batted balls, ${highHomeFrames} High Home frames, ${baseCutPlays} base-cut plays, ${uncaughtBatted} uncaught`,
   )
+})
+
+test('Broadcast pitch camera sits close behind the pitcher and still frames batter, catcher and plate', (t) => {
+  let pitches = 0
+  const heights = []
+  for (const { plays, park } of sample) {
+    for (const play of plays) {
+      if (!play.pitch) continue
+      const { timing, events } = review(play)
+      const pitcher = play.actors.find((a) => a.fielding && (a.id & 127) === 1)
+      const batter = play.actors.find((a) => a.id === play.batter)
+      const catcher = play.actors.find((a) => a.fielding && (a.id & 127) === 2)
+      for (const time of [play.deliveryStart ?? -1, 0]) {
+        const shot = shotAt('broadcast', time, timing, events, play)
+        assert.equal(shot.mode, 'broadcast-pitch')
+        const frame = framing(play, time, shot, 16 / 9, events, { base: park.base, park })
+        const lens = makeCamera(frame, 16 / 9)
+        const at = (actor, z) => poseAt(actor.track, time).position.setZ(z).project(lens)
+        // A standing pitcher (1.85 m) fills at least 60% of the frame height;
+        // before 2026-12-21 he filled about 42%.
+        const height = (at(pitcher, 1.85).y - at(pitcher, 0).y) / 2
+        assert.ok(height > 0.6, `pitcher only ${(100 * height).toFixed(0)}% of frame height`)
+        heights.push(height)
+        // Batter head to feet, catcher and the plate stay inside the frame.
+        for (const p of [at(batter, 2.0), at(batter, 0), at(catcher, 1.2), at(catcher, 0), new Vector3(0, 0.2, 0).project(lens)])
+          assert.ok(Math.abs(p.x) < 0.95 && Math.abs(p.y) < 0.95, 'out of frame: ' + p.toArray())
+        // The pitcher's body stands to one side of the plate, never in front of it.
+        assert.ok(Math.abs(at(pitcher, 1.3).x - new Vector3(0, 0.2, 0).project(lens).x) > 0.25)
+        pitches++
+      }
+    }
+  }
+  assert.ok(pitches > 0, 'need pitches')
+  t.diagnostic(`${pitches} pitch frames, pitcher ${(100 * Math.min(...heights)).toFixed(0)}-${(100 * Math.max(...heights)).toFixed(0)}% of frame height`)
+})
+
+test('Broadcast High Home zooms in after contact and stops panning short of the corners', (t) => {
+  let corner = 0, cornerIn = 0, firsts = 0, frames = 0
+  for (const { plays, park } of sample) {
+    for (const play of plays) {
+      const { timing, events } = review(play)
+      if (!timing) continue
+      let first = true
+      for (let time = timing.contact + 0.25; time <= play.duration; time += 0.1) {
+        const shot = shotAt('broadcast', time, timing, events, play)
+        if (shot.mode !== 'broadcast-high') continue
+        const frame = framing(play, time, shot, 16 / 9, events, { base: park.base, park })
+        const { position, target, fov } = frame
+        // Tight lens right after the cut (it was 34 deg), never wider than the cap.
+        if (first) {
+          assert.ok(fov <= HIGH_FOV.contact + 1e-9, `first High Home lens ${fov.toFixed(1)} deg`)
+          firsts++
+          first = false
+        }
+        assert.ok(fov <= HIGH_FOV.max + 1e-9)
+        // The pan never turns past the limit toward either corner.
+        const yaw = Math.atan2(target.x - position.x, target.y - position.y)
+        assert.ok(Math.abs(yaw) <= PAN_LIMIT + 1e-9, `pan ${((yaw * 180) / Math.PI).toFixed(1)} deg`)
+        frames++
+        // A ball out past the limit is not centered, but is usually still in frame.
+        const ball = ballAt(play.ball, time)
+        const bearing = Math.atan2(ball.x - position.x, ball.y - position.y)
+        if (Math.abs(bearing) > PAN_LIMIT + 0.03) {
+          const p = ball.clone().project(makeCamera(frame, 16 / 9))
+          assert.ok(Math.abs(p.x) > 0.05, 'corner ball kept centered')
+          if (Math.abs(p.x) < 1 && Math.abs(p.y) < 1) cornerIn++
+          corner++
+        }
+      }
+    }
+  }
+  assert.ok(firsts > 0 && frames > 0, 'need High Home frames')
+  assert.ok(corner > 0, 'need balls hit toward the corners')
+  assert.ok(cornerIn / corner > 0.85, `corner ball in frame only ${cornerIn}/${corner}`)
+  // The limit is smooth: no jumps and never past PAN_LIMIT.
+  for (let b = -1.2; b < 1.2; b += 0.01) {
+    assert.ok(Math.abs(panLimit(b)) <= PAN_LIMIT)
+    assert.ok(Math.abs(panLimit(b + 0.01) - panLimit(b)) <= 0.0101)
+    assert.ok(panLimit(b + 0.01) >= panLimit(b))
+  }
+  t.diagnostic(`${frames} High Home frames, ${firsts} cuts, ball in frame ${cornerIn}/${corner} corner frames`)
 })
 
 test('Broadcast keeps the lead runner in the inset only during the pitch', (t) => {
