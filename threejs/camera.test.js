@@ -646,7 +646,8 @@ test('Stands sub-cameras sit in fixed lower-bowl seats across all 31 parks and f
       assert.ok(f0.position.z >= 6.5 && f0.position.z <= 9.5)
       if (mode === 'stands-lf') assert.ok(f0.position.x < -30)
       if (mode === 'stands-rf') assert.ok(f0.position.x > 30)
-      if (mode === 'stands-home') assert.ok(Math.abs(f0.position.x) < 1 && f0.position.y < -20)
+      const backY = Math.min(...park.foulWalls.flatMap((w) => [w.from[1], w.to[1]]))
+      if (mode === 'stands-home') assert.ok(Math.abs(f0.position.x) < 1 && f0.position.y < backY - 3)
 
       // During the pitch, pitcher, batter and catcher are all visible in frame.
       for (const aspect of [16 / 9, 4 / 3]) {
