@@ -139,3 +139,70 @@ test('runnerDots tracks leads, turns, fouls, outs, scores, and clears on the thi
   assert.equal(runnerDots(outPlay, 1, false, base)[0].status, 'out')
   assert.deepEqual(runnerDots(outPlay, 1, true, base), [])
 })
+
+test('scoreboard populates MLB scorebug team rows, inning, out dots, and short count', () => {
+  const makeDot = () => {
+    const classes = new Set()
+    return {
+      classList: {
+        toggle: (name, on) => (on ? classes.add(name) : classes.delete(name)),
+        contains: (name) => classes.has(name),
+      },
+    }
+  }
+  const srScore = {}
+  const awayCode = {}
+  const awayScore = {}
+  const homeCode = {}
+  const homeScore = {}
+  const inningEl = {}
+  const dots = [makeDot(), makeDot()]
+  const outsAttrs = {}
+  const outsEl = {
+    querySelectorAll: () => dots,
+    setAttribute: (k, v) => { outsAttrs[k] = v },
+  }
+  const countText = {}
+  const scoreEl = {
+    querySelector: (sel) => ({
+      '.bug-sr-score': srScore,
+      '.bug-team.away .team-code': awayCode,
+      '.bug-team.away .team-score': awayScore,
+      '.bug-team.home .team-code': homeCode,
+      '.bug-team.home .team-score': homeScore,
+    }[sel] ?? null),
+  }
+  const stateEl = {
+    querySelector: (sel) => ({
+      '.bug-inning': inningEl,
+      '.bug-outs': outsEl,
+      '.score-count': countText,
+    }[sel] ?? null),
+  }
+  const matchup = {}
+  const lastPlay = {}
+  const board = { children: [scoreEl, stateEl, matchup, lastPlay] }
+
+  const before = { top: false, inning: 4, outs: 1, balls: 3, strikes: 2, bases: [11, null, null], score: [2, 5] }
+  const after = { ...before, outs: 2, balls: 0, strikes: 0, score: [2, 5] }
+  const play = { pitch: { before, after, batter: 'A. Batter', pitcher: 'B. Pitcher' }, summary: 'Strikeout looking' }
+
+  const show = scoreboard([play], board, ['BOS', 'NYY'])
+  show(0, false)
+  assert.equal(awayCode.textContent, 'BOS')
+  assert.equal(awayScore.textContent, '2')
+  assert.equal(homeCode.textContent, 'NYY')
+  assert.equal(homeScore.textContent, '5')
+  assert.equal(inningEl.textContent, '▼ 4')
+  assert.equal(dots[0].classList.contains('active'), true)
+  assert.equal(dots[1].classList.contains('active'), false)
+  assert.equal(outsAttrs['aria-label'], '1 out')
+  assert.equal(countText.textContent, '3–2')
+  assert.equal(matchup.textContent, 'A. Batter vs B. Pitcher')
+
+  show(0, true)
+  assert.equal(dots[0].classList.contains('active'), true)
+  assert.equal(dots[1].classList.contains('active'), true)
+  assert.equal(outsAttrs['aria-label'], '2 outs')
+  assert.equal(countText.textContent, '0–0')
+})
