@@ -1,0 +1,29 @@
+// Keyboard rules for the viewer's own shortcuts (#432).
+
+// Input types that take typed text. In these, Space types a space.
+const TEXT_INPUTS = new Set([
+  'text', 'search', 'email', 'url', 'tel', 'password', 'number',
+  'date', 'datetime-local', 'month', 'time', 'week',
+])
+
+// True when the focused element takes typed text, so a key belongs to it.
+export function typesText(target) {
+  if (!target) return false
+  if (target.isContentEditable) return true
+  if (target.tagName === 'TEXTAREA') return true
+  if (target.tagName === 'INPUT') return TEXT_INPUTS.has(String(target.type || 'text').toLowerCase())
+  return false
+}
+
+// Space plays and pauses the replay wherever the focus is, except in a text
+// box. A focused button, camera list or slider does not take the key: the
+// browser would click that button or open that list, and the replay would not pause.
+export function spaceToggles(event) {
+  return (
+    event.code === 'Space' &&
+    !event.altKey &&
+    !event.metaKey &&
+    !event.ctrlKey &&
+    !typesText(event.target)
+  )
+}
