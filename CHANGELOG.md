@@ -2,6 +2,7 @@
 
 GitHub collects one line per merged pull request, newest first, with the US Eastern merge date and PR number. Changelog-only PRs are exempt (see [the workflow](docs/changelog.md)).
 
+- 2026-12-21 · #544 · Fielders walking the ball back in now roll through their steps, swing their free arm and ease into a jog as they pick up speed.
 - 2026-12-21 · #539 · Fielders gather the ball with both hands and follow through on outfield throws, and league players can have different heights and builds even when they share a face.
 - 2026-12-21 · #537 · Fielders set their feet and follow through on throws, runners move more naturally at different speeds, and players have a wider range of body shapes.
 - 2026-12-21 · #533 · Runners who skip a base now stay live under missed-base appeal rules and can be called out on appeal unless they return and touch it first.
