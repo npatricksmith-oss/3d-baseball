@@ -117,9 +117,16 @@ class Update(unittest.TestCase):
         self.assertIn("fast-forward", app.update())
         self.assertFalse((self.root / "game").read_text() == "updated")
 
-    def test_other_branch_and_other_folder_do_not_update(self):
+    def test_other_branch_goes_back_to_main_and_other_folder_does_not_update(self):
         git(self.root, "switch", "-qc", "feature")
+        (self.root / "game").write_text("unsaved")
         self.assertIn("not on main", app.update())
+        self.assertEqual((self.root / "game").read_text(), "unsaved")
+        git(self.root, "commit", "-qam", "Agent's job")
+        # Exactly the text that makes the launcher restart on main's code.
+        self.assertEqual(app.update(), app.UPDATED)
+        self.assertEqual(git(self.root, "branch", "--show-current"), "main")
+        self.assertEqual((self.root / "game").read_text(), "updated")
         with patch.object(unreal, "ROOT", self.origin):
             self.assertIn("without updating", app.update())
 
@@ -1083,7 +1090,7 @@ class Flags(unittest.TestCase):
         return patch.object(app.threejs_flags.subprocess, "run", side_effect=run)
 
     report = {"note": "Shortstop should have thrown to second.\nPlenty of time.", "play": 40,
-              "label": "Inning 3 · Pitch 41/62 · Mendoza", "time": 2.3456, "camera": "game", "speed": ".5"}
+              "label": "Inning 3 · Pitch 41/62 · Mendoza", "time": 2.3456, "camera": "action", "speed": ".5"}
 
     def test_flag_saves_the_game_once_and_files_an_issue_with_how_to_watch_it(self):
         url = "https://github.com/o/r/issues/7"
@@ -1098,9 +1105,9 @@ class Flags(unittest.TestCase):
         self.assertIn("play-report", args)
         self.assertIn("seed 42, play 41", args[args.index("--title") + 1])
         for text in ("> Shortstop should have thrown to second.", "> Plenty of time.", "`42`",
-                     "Inning 3, top half", "2.346 s", "Game view, .5× speed", "`abc1234567`",
+                     "Inning 3, top half", "2.346 s", "Action cam, .5× speed", "`abc1234567`",
                      f'--open-saved "{first["saved"]}"', "--serve 42 --inning 3 --half top",
-                     "#play=41&t=2.346&view=game"):
+                     "#play=41&t=2.346&view=action"):
             self.assertIn(text, body)
         record = json.loads(Path(first["record"]).read_text())
         self.assertEqual((record["issue"], record["seed"], record["play"]), (url, "42", 40))
@@ -1240,7 +1247,7 @@ class Reports(unittest.TestCase):
         app.threejs_reports._repos.clear()
         meta = {"seed": "42", "mode": "inning", "inning": 3, "half": "top"}
         report = app.threejs_flags.clean({"note": "Legs cross.\nBat vanishes.", "play": 6,
-                                          "label": "Inning 3 · Pitch 7/62 · Logan", "time": 0.78, "camera": "game"})
+                                          "label": "Inning 3 · Pitch 7/62 · Logan", "time": 0.78, "camera": "action"})
         self.body = app.threejs_flags.body(report, meta, commit="abc", saved="2026 seed 42",
                                            hash_link=app.threejs_flags.hash_link(report))
         self.github.add(114, self.body)
@@ -1255,7 +1262,7 @@ class Reports(unittest.TestCase):
         self.assertEqual(report["note"], "Legs cross.\nBat vanishes.")
         self.assertEqual((report["seed"], report["game"]), ("42", "Inning 3, top half"))
         self.assertTrue(report["play"].startswith("Inning 3 · Pitch 7/62 · Logan"))
-        self.assertEqual(report["link"], "#play=7&t=0.780&view=game")
+        self.assertEqual(report["link"], "#play=7&t=0.780&view=action")
         self.assertEqual(self.ask(action="list", state="closed")["reports"], [])
 
     def test_edit_note_and_title_keeps_the_rest(self):

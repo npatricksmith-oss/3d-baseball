@@ -3,6 +3,7 @@ import { stands } from './stands.js'
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js'
 import { clay, clayRoughness, dirtMaps } from './dirt.js'
 
+const HOME_CENTER_Y = 0.216
 const WALL_PAD_WIDTH = 2.3
 const WALL_TILE_WIDTH = WALL_PAD_WIDTH * 2
 const WALL_PAD_HEIGHT = 2.3
@@ -165,6 +166,34 @@ function makePatterns(ctx) {
   return { grass, grassBump, skin, skinBump, track, trackBump }
 }
 
+// Match bb_physics::Field::dirt_at. The 95 ft circle meets each foul
+// line at x = ±y, so y² + (y - rubber)² = dirt².
+export function infieldLayout({ base, rubber, dirt }) {
+  const foot = 0.3048
+  const end = (rubber + Math.sqrt(2 * dirt ** 2 - rubber ** 2)) / 2
+  return {
+    angle: Math.atan2(end - rubber, end),
+    pathHalf: 3 * foot,
+    // Coordinates along the first and third base lines, starting at home.
+    grassStart: 3 * foot,
+    firstBaseInset: 2 * foot,
+    grassEnd: base - 3 * foot,
+  }
+}
+
+// Use one outline for the turf paint, the ground opening and the detailed
+// dirt mesh. At first and third the diameter lies on the foul line.
+export function dirtRim(x, y, r) {
+  const start = x > 0 ? 8 : x < 0 ? 56 : 0
+  const count = x === 0 ? 64 : 33
+  const rim = []
+  for (let i = 0; i < count; i++) {
+    const angle = (start + i) * Math.PI / 32
+    rim.push(new T.Vector2(x + r * Math.cos(angle), y + r * Math.sin(angle)))
+  }
+  return rim
+}
+
 function turfTextures(p) {
   if (typeof document === 'undefined') return { map: null, bumpMap: null, roughnessMap: null }
   const mapCanvas = document.createElement('canvas')
@@ -187,14 +216,15 @@ function turfTextures(p) {
   const darkStripeRough = 'rgb(244,244,244)'
   const lightStripeRough = 'rgb(192,192,192)'
 
-  function circlePath(c, x, y, r) {
+  function patchPath(c, x, y, r) {
     c.beginPath()
-    c.arc(x, y, r, 0, Math.PI * 2)
+    for (const point of dirtRim(x, y, r)) c.lineTo(point.x, point.y)
+    c.closePath()
   }
 
-  function circle(c, x, y, r, color) {
+  function fillPatch(c, x, y, r, color) {
     c.fillStyle = color
-    circlePath(c, x, y, r)
+    patchPath(c, x, y, r)
     c.fill()
   }
 
@@ -268,20 +298,24 @@ function turfTextures(p) {
   stampPattern(bctx, patterns.grassBump, 9, 0.55)
 
   const d = p.base / Math.SQRT2
-  const half = p.base / 2 - 0.9
+  const { angle, pathHalf, grassStart, firstBaseInset, grassEnd } = infieldLayout(p)
+  const offset = pathHalf / Math.SQRT2
 
   function skinPath(c) {
     c.beginPath()
-    c.moveTo(0, -2)
-    c.lineTo(d + 2, d)
-    c.arc(0, p.rubber, p.dirt, 0.56, Math.PI - 0.56)
-    c.lineTo(-d - 2, d)
+    c.moveTo(0, -2 * offset)
+    c.lineTo(d + offset, d - offset)
+    // Return to the chalk at the bag.
+    c.lineTo(d, d)
+    c.arc(0, p.rubber, p.dirt, angle, Math.PI - angle)
+    c.lineTo(-d, d)
+    c.lineTo(-d - offset, d - offset)
     c.closePath()
   }
 
   function turfLipStroke(c, x, y, r, mode = 'map') {
     c.save()
-    circlePath(c, x, y, r + (mode === 'bump' ? 0.18 : 0.16))
+    patchPath(c, x, y, r + (mode === 'bump' ? 0.18 : 0.16))
     c.strokeStyle = mode === 'bump' ? 'rgb(170,170,170)' : 'rgba(26, 50, 24, 0.52)'
     c.lineWidth = mode === 'bump' ? 0.36 : 0.32
     c.stroke()
@@ -308,8 +342,8 @@ function turfTextures(p) {
   }
   turfLipStroke(ctx, 0, 2 * d, p.cut, 'map')
   turfLipStroke(bctx, 0, 2 * d, p.cut, 'bump')
-  turfLipStroke(ctx, 0, 0.216, p.homeRadius, 'map')
-  turfLipStroke(bctx, 0, 0.216, p.homeRadius, 'bump')
+  turfLipStroke(ctx, 0, HOME_CENTER_Y, p.homeRadius, 'map')
+  turfLipStroke(bctx, 0, HOME_CENTER_Y, p.homeRadius, 'bump')
 
   // Fill infield skin across albedo, roughness, and bump.
   for (const [c, fill] of [
@@ -425,10 +459,9 @@ function turfTextures(p) {
   // Infield grass diamond with tighter checkerboard stripes and crisp edge lip.
   function diamondPath(c) {
     c.save()
-    c.translate(0, d)
     c.rotate(Math.PI / 4)
     c.beginPath()
-    c.rect(-half, -half, half * 2, half * 2)
+    c.rect(grassStart, firstBaseInset, grassEnd - grassStart, grassEnd - firstBaseInset)
     c.restore()
   }
   diamondPath(ctx)
@@ -478,16 +511,16 @@ function turfTextures(p) {
     c.restore()
   }
 
-  // Paint plain clay rims over the circular cutouts so dirt disks blend seamlessly into clay.
-  function cutCircle(x, y, r) {
-    circle(ctx, x, y, r, dirt)
-    circle(rctx, x, y, r, clayRough)
-    circle(bctx, x, y, r, 'rgb(128,128,128)')
+  // Match the clay at the edge of each detailed patch.
+  function cutPatch(x, y, r) {
+    fillPatch(ctx, x, y, r, dirt)
+    fillPatch(rctx, x, y, r, clayRough)
+    fillPatch(bctx, x, y, r, 'rgb(128,128,128)')
   }
-  for (const x of [-d, d]) cutCircle(x, d, p.cut)
-  cutCircle(0, 2 * d, p.cut)
-  cutCircle(0, 0.216, p.homeRadius)
-  cutCircle(0, p.mound, p.moundRadius)
+  for (const x of [-d, d]) cutPatch(x, d, p.cut)
+  cutPatch(0, 2 * d, p.cut)
+  cutPatch(0, HOME_CENTER_Y, p.homeRadius)
+  cutPatch(0, p.mound, p.moundRadius)
 
   // Warning track: coarse crushed cinder with curved roller lanes & grass edge lip.
   function fencePath(c) {
@@ -812,6 +845,99 @@ export function fenceMaterials() {
   return [wallMat, railMat]
 }
 
+// Invented sponsors rooted in the neighbourhoods and landmarks in
+// docs/research/city-skylines. Same park ID order as skyline.js.
+const localSponsors = [
+  ['Back Bay Bakes', 'Fenway Press'], // Boston
+  ['Harlem River Ink', 'Bronx Bagels'], // New York Skyliners
+  ['Toronto Island Ice', 'Spadina Tea'], // Toronto
+  ['Locust Point Rope', 'Patapsco Crab'], // Baltimore
+  ['Davis Isles Sail', 'Ybor Roast'], // Tampa
+  ['Bridgeport Iron', 'South Side Pie'], // Chicago Smokestacks
+  ['Cuyahoga Steel', 'Erie Perch'], // Cleveland
+  ['Motor City Gear', 'Elmwood Ink'], // Detroit
+  ['KC Stockyard BBQ', 'Kaw River Hay'], // Kansas City
+  ['North Loop Flour', 'Mill City Rye'], // Minneapolis
+  ['Anaheim Citrus', 'Santa Ana Ice'], // Anaheim
+  ['EaDo Freight', 'Bayou City Gas'], // Houston
+  ['Trinity Groves Co.', 'Dallas Denim'], // Dallas
+  ['SoDo Coffee', 'Puget Sails'], // Seattle
+  ['Jack London Wharf', 'East Bay Oak'], // Oakland
+  ['Broad St. Pretzels', 'Philly Hoagies'], // Philadelphia
+  ['Red Hook Cargo', 'Brooklyn Rye'], // New York Empires
+  ['Grant Park Peaches', 'ATL Rail'], // Atlanta
+  ['Anacostia Oars', 'Potomac Ink'], // Washington
+  ['Little Havana Café', 'Biscayne Dive'], // Miami
+  ['Lincoln Park Pies', 'North Ave Sail'], // Chicago Gales
+  ['Queen City Chili', 'Ohio River Tow'], // Cincinnati
+  ['Allegheny Iron', 'Steel City Ink'], // Pittsburgh
+  ['Soulard Spice', 'Arch City Brick'], // St. Louis
+  ['Bay View Curds', 'MKE Malt'], // Milwaukee
+  ['Bunker Hill Film', 'LA Sunset Ink'], // Los Angeles
+  ['Camelback Citrus', 'Papago Clay'], // Phoenix
+  ['Five Points Jazz', 'Mile High Ski'], // Denver
+  ['San Diego Sails', 'Coronado Surf'], // San Diego
+  ['China Basin Boats', 'SF Fog Roast'], // San Francisco
+]
+
+// Follow the recorded curve and leave the middle 60 metres unlettered.
+export function parkSigns({ id, name, fence, heights, height }) {
+  const [leftSponsor, rightSponsor] = (Number.isInteger(id) && localSponsors[id]) ||
+    ['Foxglove Mill', 'Pine & Post']
+  const signs = []
+  for (const [left, right, label, color] of [
+    [-57, -44, leftSponsor, '#823426'],
+    [30, 49, name, '#143449'],
+    [52, 63, rightSponsor, '#225343'],
+  ]) {
+    if (!label) continue
+    const points = fence.map(([x, y], i) => ({ x, y, z: heights?.[i] ?? height }))
+      .filter(({ x }) => x >= left && x <= right)
+    if (points.length < 2) continue
+    const top = Math.min(2.45, ...points.map(p => p.z - 0.3))
+    if (top < 1) continue
+    const positions = [], uv = [], indices = []
+    let length = 0
+    for (const [i, { x, y }] of points.entries()) {
+      if (i) {
+        length += Math.hypot(x - points[i - 1].x, y - points[i - 1].y)
+        const j = 2 * i
+        indices.push(j - 2, j, j + 1, j - 2, j + 1, j - 1)
+      }
+      // Offset the paint slightly toward home to avoid flickering on the pads.
+      const k = 1 - 0.025 / Math.hypot(x, y)
+      positions.push(x * k, y * k, 0.4, x * k, y * k, top)
+      uv.push(length, 0, length, 1)
+    }
+    for (let i = 0; i < uv.length; i += 2) uv[i] /= length
+    const geometry = new T.BufferGeometry()
+    geometry.setAttribute('position', new T.Float32BufferAttribute(positions, 3))
+    geometry.setAttribute('uv', new T.Float32BufferAttribute(uv, 2))
+    geometry.setIndex(indices)
+    geometry.computeVertexNormals()
+    signs.push({ geometry, label, color, aspect: length / (top - 0.4) })
+  }
+  return signs
+}
+
+function signTexture({ label, color, aspect }) {
+  const canvas = document.createElement('canvas')
+  canvas.width = 1024
+  canvas.height = Math.round(canvas.width / aspect)
+  const ctx = canvas.getContext('2d')
+  ctx.fillStyle = color
+  ctx.fillRect(0, 0, canvas.width, canvas.height)
+  ctx.strokeStyle = '#dfb96a'
+  ctx.lineWidth = 3
+  ctx.strokeRect(6, 6, canvas.width - 12, canvas.height - 12)
+  ctx.fillStyle = '#fff4d9'
+  ctx.font = `bold ${Math.round(canvas.height * 0.82)}px sans-serif`
+  ctx.textAlign = 'center'
+  ctx.textBaseline = 'middle'
+  ctx.fillText(label.toUpperCase(), canvas.width / 2, canvas.height / 2, canvas.width - 48)
+  return configureCanvasTexture(canvas, T.SRGBColorSpace)
+}
+
 export function park(parent, p) {
   const grain = groundGrainTexture()
   const outerGrain = grain.clone()
@@ -825,21 +951,42 @@ export function park(parent, p) {
     -0.06,
   )
   outer.receiveShadow = true
-  // A low tree line beyond the fence, drawn in one call.
-  const trees = new T.InstancedMesh(
-    new T.IcosahedronGeometry(1, 0),
-    new T.MeshStandardMaterial({ roughness: 0.96, metalness: 0.0 }),
-    160,
-  )
-  const tree = new T.Object3D()
-  for (let i = 0; i < trees.count; i++) {
-    const angle = (i * 2 * Math.PI) / trees.count
-    const radius = 150 + 6 * Math.cos(i * 5)
-    tree.position.set(radius * Math.sin(angle), radius * Math.cos(angle), 2)
-    tree.scale.set(6, 6, 7 + 3 * Math.sin(i * 7))
-    tree.updateMatrix()
-    trees.setMatrixAt(i, tree.matrix)
-    trees.setColorAt(i, new T.Color(i % 2 ? '#1c513e' : '#286347'))
+  // Overlap broad hills behind the trees, keeping the centre-field dip low.
+  const random = seededRandom(271)
+  const shape = new T.Object3D()
+  const hills = new T.InstancedMesh(new T.SphereGeometry(1, 24, 12),
+    new T.MeshStandardMaterial({ roughness: 1 }), 16)
+  for (let i = 0; i < hills.count; i++) {
+    const angle = (i + 0.5) * Math.PI / 8
+    shape.position.set(205 * Math.sin(angle), 205 * Math.cos(angle), -3)
+    shape.rotation.z = -angle
+    shape.scale.set(66, 36, 12 + Math.abs(Math.sin(angle)) * (14 + random() * 15))
+    shape.updateMatrix()
+    hills.setMatrixAt(i, shape.matrix)
+    hills.setColorAt(i, new T.Color().setHSL(0.39, 0.2, 0.25 + random() * 0.08))
+  }
+  parent.add(hills)
+
+  // Two overlapping crowns per tree share one draw call.
+  const trees = new T.InstancedMesh(new T.IcosahedronGeometry(1, 1),
+    new T.MeshStandardMaterial({ roughness: 1, flatShading: true }), 320)
+  for (let i = 0; i < trees.count / 2; i++) {
+    const angle = i * Math.PI * 4 / trees.count
+    const radius = 144 + random() * 12
+    const width = 4 + random() * 3
+    // Mature groves rise above the bleachers, tapering to 7–8 m behind the pitcher.
+    const clearance = T.MathUtils.smoothstep(1 - Math.cos(angle), 0.02, 0.08)
+    const grove = 0.5 + 0.3 * Math.sin(13 * angle) + 0.2 * Math.cos(21 * angle)
+    const height = T.MathUtils.lerp(7 + random(), 15 + 6 * grove + 5 * random(), clearance)
+    const hue = 0.29 + random() * 0.14
+    for (let layer = 0; layer < 2; layer++) {
+      shape.position.set(radius * Math.sin(angle) + layer * 1.5, radius * Math.cos(angle), height * (0.4 + layer * 0.34))
+      shape.rotation.z = random() * Math.PI
+      shape.scale.set(width - layer, width - layer, height * (0.41 - layer * 0.15))
+      shape.updateMatrix()
+      trees.setMatrixAt(2 * i + layer, shape.matrix)
+      trees.setColorAt(2 * i + layer, new T.Color().setHSL(hue, 0.44, 0.17 + layer * 0.06))
+    }
   }
   parent.add(trees)
   const d = p.base / Math.SQRT2
@@ -922,6 +1069,9 @@ export function park(parent, p) {
   const fenceMesh = new T.Mesh(fenceGeometry(p), fenceMaterials())
   fenceMesh.castShadow = fenceMesh.receiveShadow = true
   parent.add(fenceMesh)
+  for (const sign of parkSigns(p)) {
+    stdMesh(parent, sign.geometry, { map: signTexture(sign), roughness: 1 })
+  }
 }
 
 // Join adjacent wall sections at the recorded tops. The yellow band ends
@@ -1000,20 +1150,19 @@ function playingSurface(parent, p, bases, grain = groundGrainTexture()) {
     new T.Vector2(100, -30),
   ])
   function patch(x, y, radius, maps) {
-    const circle = new T.CircleGeometry(radius, 64).translate(x, y, 0)
-    const vertices = circle.getAttribute('position')
-    const rim = []
-    // Skip the centre and the repeated first point.
-    for (let i = 1; i < vertices.count - 1; i++)
-      rim.push(new T.Vector2(vertices.getX(i), vertices.getY(i)))
+    const rim = dirtRim(x, y, radius)
     shape.holes.push(new T.Path(rim))
+    const geometry = new T.ShapeGeometry(new T.Shape(rim))
+    const uv = geometry.getAttribute('uv')
+    for (let i = 0; i < uv.count; i++)
+      uv.setXY(i, 0.5 + (uv.getX(i) - x) / (2 * radius), 0.5 + (uv.getY(i) - y) / (2 * radius))
     const detail = grain.clone()
     const repeats = grain.repeat.x / 200
     detail.offset.set((100 + x - radius) * repeats, (30 + y - radius) * repeats)
     detail.repeat.setScalar(2 * radius * repeats)
     const disk = stdMesh(
       parent,
-      circle,
+      geometry,
       {
         color: 'white',
         map: maps.map,
@@ -1031,7 +1180,7 @@ function playingSurface(parent, p, bases, grain = groundGrainTexture()) {
     )
     disk.receiveShadow = true
   }
-  patch(0, 0.216, p.homeRadius, dirtMaps('home', p.homeRadius))
+  patch(0, HOME_CENTER_Y, p.homeRadius, dirtMaps('home', p.homeRadius))
   patch(0, p.mound, p.moundRadius, dirtMaps('mound', p.moundRadius, p.rubber - p.mound))
   const scuffs = dirtMaps('base', p.cut)
   for (const [x, y] of bases) patch(x, y, p.cut, scuffs)

@@ -267,6 +267,11 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
   const pace = clamp(speed / 5.8, 0, 1)
   // A routine pitch ends in the crouch. Only rise to field a live ball.
   const catcher = role !== 2 ? 0 : event?.receive ? 1 : 1 - ease(t, contact + 0.065, contact + 0.51)
+  // A deeper squat goes with a wider base and a lower throwing slot.
+  // Keep the style tied to the player even when he changes teams.
+  const squat = role === 2 ? ((actor.playerId ?? 4 * style.team) % 5 - 2) / 2 : 0
+  const rock = catcher && (1 - ease(t, -0.85, -0.12)) *
+    Math.sin((3.6 + 0.4 * squat) * t + squat + (play.index ?? 0) * 1.7)
   const { dt, release, slide, field, low, high, reach, exchange, throwMove, follow, hold } = phases(
     event,
     t,
@@ -333,13 +338,14 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
   // Stay down for an underhand feed. On a running flip the belt and
   // shoulders turn much less than on the longer overhand return.
   const toss = flip ? throwMove * (1 - ease(release, 0.042, 0.291)) : 0
-  const sink = 0.126 * toss + 0.135 * ready + 0.444 * catcher + 0.39 * low + bend
+  const crouch = (0.444 + 0.021 * squat) * catcher - 0.012 * rock ** 2
+  const sink = 0.126 * toss + 0.135 * ready + crouch + 0.39 * low + bend
   const outfield = role >= 7
   const load = throwMove * (1 - ease(release, -0.178, 0.021))
   const stepThrough = throwMove * follow
   const pelvis = facing(
     root,
-    0,
+    0.038 * rock,
     -0.13 * catcher -
       0.1 * low +
       0.14 * reach +
@@ -623,7 +629,7 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
         ? point(
             origin,
             start,
-            side * (role === 2 ? 0.314 : 0.261),
+            side * (role === 2 ? 0.314 + 0.024 * squat : 0.261),
             role === 2 ? 0.06 : 0,
             0.092,
           ).lerp(step.ankle, running)
@@ -831,15 +837,18 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
     const room = (margin + Math.hypot(margin, 0.025)) * 0.6
     hand.addScaledVector(across(hips), side * room)
     if (catcher) {
-      const show = ease(t, -1.9, -0.78)
+      // Replays have no called location. Show a smaller, zone-limited
+      // estimate before release, then track the full miss in flight.
+      const show = ease(t, -2.1, -0.87)
       const shift = ease(t, 0, contact)
+      const target = play.pitch?.call === 'Pickoff' ? 0 : 0.72 * show * (1 - shift)
       hand.lerp(
         glove
           ? facing(
               neck,
-              -0.18 + 0.16 * show + clamp(pitchTarget.x, -0.21, 0.21) * shift,
+              -0.18 + 0.16 * show + clamp(pitchTarget.x, -0.21, 0.21) * (target + shift),
               0.38 + 0.125 * show,
-              -0.32 + 0.31 * show + clamp(pitchTarget.z - 1.05, -0.24, 0.135) * shift,
+              -0.47 + 0.46 * show + clamp(pitchTarget.z - 1.05, -0.24, 0.135) * (target + shift),
             )
           : facing(pelvis, 0.28, 0, 0.016),
         catcher,
@@ -930,7 +939,7 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
     }
     if (throwMove) {
       const aim = (x, y, z) => point(neck, heading, side * x, y, z)
-      const coil = (x, y, z) => point(neck, chest, side * x, y, z)
+      const coil = (x, y, z) => point(neck, chest, side * x, y, z - 0.055 * squat * x)
       const tuck = ease(release, -0.161, 0.051)
       const lead = outfield ? 1 - ease(release, -0.347, -0.166) : 0
       // Carry the toss arc with the moving base of support. The

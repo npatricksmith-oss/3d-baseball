@@ -1,18 +1,33 @@
 import * as T from 'three'
 import { mesh, park } from './field.js'
 import { ballAt } from './tracks.js'
-import { coachPose, gestureStart, signAt, thirdCoach } from './third-coach.js'
+import { coachPose, thirdCoach } from './third-coach.js'
 import { fieldingAt } from './tags.js'
-import { framing, shotAt } from './camera.js'
+import { framing, runnerInset, shotAt } from './camera.js'
 import { contactShadows } from './contact-shadow.js'
 import { fitToBase } from './motion.js'
 import { part } from './shapes.js'
 import { playerRig } from './rig.js'
 import { playerPose } from './defense.js'
-import { batDrop, batPose } from './bat-drop.js'
+import { batDrop, batPose, swingClock } from './bat-drop.js'
 import { applyHbpBat, hbpInfo, hbpMotion } from './hbp.js'
 import { swingPose, swingBat } from './swing.js'
+import { fieldWeather } from './field-weather.js'
 import { skyline } from './skyline.js'
+
+// Both lenses use the same sim-to-render transform and posed players.
+function aim(camera, frustum, { position, target, fov }, aspect) {
+  camera.position.set(position.x, position.z, -position.y)
+  camera.lookAt(target.x, target.z, -target.y)
+  camera.aspect = aspect
+  camera.fov = fov
+  camera.updateProjectionMatrix()
+  camera.updateMatrixWorld()
+  frustum.setFromProjectionMatrix(
+    new T.Matrix4().multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse),
+  )
+  return 2 * Math.tan((fov * Math.PI) / 360)
+}
 
 export function createScene(canvas, data, athlete) {
   const renderer = new T.WebGLRenderer({ canvas })
@@ -22,8 +37,11 @@ export function createScene(canvas, data, athlete) {
   renderer.shadowMap.enabled = true
   renderer.shadowMap.type = T.PCFShadowMap
   const camera = new T.PerspectiveCamera(43, 1, 0.1, 500)
+  const closeup = camera.clone()
+  const insetFrame = document.getElementById('runner-inset')
   const scene = new T.Scene()
-  scene.background = new T.Color('#aae0f8')
+  const sky = new T.Color('#aae0f8')
+  scene.background = sky
   scene.fog = new T.Fog(scene.background, 68, 262)
   scene.add(new T.HemisphereLight(0xe4f1ff, 0xffd2b1, 1.31))
   const sun = new T.DirectionalLight(0xfff2de, 2.63)
@@ -38,6 +56,14 @@ export function createScene(canvas, data, athlete) {
   const motionShadow = detailShadow.clone()
   motionShadow.mapSize.set(512, 512)
   motionShadow.normalBias = 0.012
+  const sunOffset = new T.Vector3(-43, 62, 32)
+  function focusShadow(shadow, target, radius) {
+    sun.shadow = shadow
+    Object.assign(shadow.camera, { top: radius, right: radius, bottom: -radius, left: -radius })
+    shadow.camera.updateProjectionMatrix()
+    sun.target.position.set(target.x, 0, -target.y)
+    sun.position.copy(sun.target.position).add(sunOffset)
+  }
   const fill = new T.DirectionalLight(0xbcdcff, 1.05)
   fill.position.set(28, 26, -21)
   scene.add(sun, sun.target, fill)
@@ -46,6 +72,7 @@ export function createScene(canvas, data, athlete) {
   world.rotation.x = -Math.PI / 2
   scene.add(world)
   park(world, data.park)
+  const drawWeather = fieldWeather(world, data.park)
   // The home club's city stands kilometres beyond the park's 500 m depth
   // range. Draw it first through a matching long lens, then the park over it.
   const city = skyline(data.park.id)
@@ -129,12 +156,16 @@ export function createScene(canvas, data, athlete) {
   const shadows = contactShadows(world, count + 1)
   const frustum = new T.Frustum()
   const bounds = new T.Sphere(new T.Vector3(), 2.56)
-  const projection = new T.Matrix4()
+  const closeFrustum = new T.Frustum()
   const maxRatio = renderer.getPixelRatio()
   let motionRatio = Math.min(maxRatio, devicePixelRatio),
     slowFrames = 0
   const size = new T.Vector2()
-  return (play, t, view, { timing, batting, ballEnd, fieldEnd, events: sequence }, running, dt, uniforms) => {
+  return (play, t, view, { timing, batting, ballEnd, fieldEnd, events: sequence }, running, dt, uniforms, weather) => {
+    drawWeather(weather, t)
+    sky.set(weather?.rain ? '#aebdc9' : '#aae0f8')
+    scene.fog.color.copy(sky)
+    sun.intensity = weather?.rain ? 1.45 : 2.63
     if (lastUniforms !== uniforms) {
       for (const move of rigs.values()) move.dispose()
       rigs.clear()
@@ -158,7 +189,6 @@ export function createScene(canvas, data, athlete) {
     if (!width || !height) return
     renderer.getSize(size)
     if (size.x !== width || size.y !== height) renderer.setSize(width, height, false)
-    camera.aspect = width / height
     const fieldTime = Math.min(t, fieldEnd)
     const contact = timing?.contact ?? sequence[0]?.at ?? Math.min(ballEnd, play.ball.at(-1)[0])
     const fielding = fieldingAt(play, sequence, t, contact, data.park.base)
@@ -173,10 +203,11 @@ export function createScene(canvas, data, athlete) {
     ball.visible = t >= play.ball[0][0] && t <= ballEnd
     const hitter = play.actors.find((a) => a.id === play.batter)
     // A runner returning to a base can outlast a stationary hitter's bat track.
-    const hitterTime = play.pitch && hitter.track.length === 1 && batting
+    // A hitter who held up his swing is still bringing the bat back.
+    const hitterTime = play.pitch && hitter.track.length === 1 && batting && !batting.checked
       ? Math.min(t, batting.finish) : t
     const drop = batting && batDrop(play, hitter, batting)
-    const heldAt = drop?.kind === 'walk' ? Math.min(hitterTime, batting.finish) : hitterTime
+    const heldAt = batting ? swingClock(batting, hitterTime) : hitterTime
     const hbp = batting && hbpInfo(play, hitter, batting)
     const mirror = Math.sign(hitter.track[0][1][0]) || 1
     const drawnBat =
@@ -188,43 +219,37 @@ export function createScene(canvas, data, athlete) {
       bat.position.copy(drawnBat.position)
       bat.quaternion.copy(drawnBat.rotation)
     }
-    // The centre-field lens follows a pitch to home and crops out the bags.
-    const wide = view === 'broadcast' && play.pitch?.call === 'Pickoff' &&
-      (!sequence.length || t < sequence[0].at)
-    const sign = signAt(play, t)
-    const shot = view === 'broadcast' && sign && t - gestureStart(play, sign) < 0.96
-      ? { mode: 'coach', runner: sign.runner }
-      : shotAt(wide ? 'field' : view, t, timing, sequence)
+    const shot = shotAt(view, t, timing, sequence, play)
     trail.visible =
       ball.visible &&
       !!timing &&
       t >= timing.contact &&
       !sequence.some((e) => !e.reachOnly && t >= e.at && t < (e.throwAt ?? Infinity))
-    const { position, target, fov } = framing(
-      play,
-      fieldTime,
-      shot,
-      camera.aspect,
-      sequence,
-      { base: data.park.base, ball: ball.position },
-    )
-    camera.position.set(position.x, position.z, -position.y)
-    camera.lookAt(target.x, target.z, -target.y)
-    camera.fov = fov
-    camera.updateProjectionMatrix()
-    camera.updateMatrixWorld()
-    frustum.setFromProjectionMatrix(
-      projection.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse),
-    )
-    const fovScale = 2 * Math.tan((fov * Math.PI) / 360)
-    glint.visible = shot.mode === 'chase' && trail.visible
-    glint.scale.setScalar((6 * fovScale) / height)
+    const main = framing(play, fieldTime, shot, width / height, sequence, {
+      base: data.park.base, ball: ball.position, park: data.park,
+    })
+    const { target, fov } = main
+    const fovScale = aim(camera, frustum, main, width / height)
+    const inset = runnerInset(play, fieldTime, shot, data.park.base, width, height)
+    const closeScale = inset && aim(closeup, closeFrustum, inset, inset.w / inset.h)
+    const wideView =
+      shot.mode === 'birds-eye' ||
+      shot.mode === 'broadcast-high' ||
+      shot.mode.startsWith('stands-')
+    // Relax fog in wide stadium views so outfielders and the wall stay crisp.
+    scene.fog.near = wideView ? 140 : 68
+    scene.fog.far = wideView ? 420 : 262
+    const showGlint =
+      ball.visible &&
+      (shot.mode === 'birds-eye' ||
+        ((shot.mode === 'action' || shot.mode === 'broadcast-high' || shot.mode.startsWith('stands-')) &&
+          trail.visible))
+    glint.visible = showGlint
+    const glintPx = shot.mode === 'birds-eye' ? 8.5 : 6.5
+    glint.scale.setScalar((glintPx * fovScale) / height)
     shadows.begin()
     const visible = new Set()
     for (const actor of [...play.actors, thirdCoach(play)]) {
-      // The low lens occupies the catcher's space during the pitch.
-      if (shot.mode === 'box' && actor.fielding && (actor.id & 127) === 2) continue
-      if ((shot.mode === 'side' || shot.mode === 'portrait') && actor.fielding) continue
       let pose
       if (actor.coach) pose = coachPose(play, actor, t, data.park.base)
       else if (batting && actor === hitter) pose = swingPose(play, actor, hitterTime, batting, data.park.base)
@@ -241,19 +266,23 @@ export function createScene(canvas, data, athlete) {
       }
       const hip = pose.pelvis
       bounds.center.set(hip.x * pose.mirror, hip.z, -hip.y)
-      if (!frustum.intersectsSphere(bounds)) continue
+      const inMain = frustum.intersectsSphere(bounds)
+      const inCloseup = inset && closeFrustum.intersectsSphere(bounds)
+      if (!inMain && !inCloseup) continue
       for (const leg of pose.legs) fitToBase(leg, data.park.base)
       shadows.draw(pose)
       // At roughly a tenth of frame height, switch to the lighter
       // silhouette with the same joints. Keep detail stable across seeks.
-      const span = camera.position.distanceTo(bounds.center) * fovScale
-      const far = span > 16.5
+      const span = inMain ? camera.position.distanceTo(bounds.center) * fovScale : Infinity
+      const closeSpan = inCloseup ? closeup.position.distanceTo(bounds.center) * closeScale : Infinity
+      const far = Math.min(span, closeSpan) > 16.5
       const key = [actor.id, actor.playerId, pose.mirror, pose.gloveArm, far].join('/')
       if (!rigs.has(key))
         rigs.set(key, playerRig(world, athlete, actor, pose.mirror, pose.gloveArm, far, uniforms))
       const move = rigs.get(key)
       visible.add(move)
-      move(pose, t, (height * ratio) / span)
+      const pixels = Math.max(height / span, inCloseup ? inset.h / closeSpan : 0)
+      move(pose, t, pixels * ratio)
     }
     // Detach unused skeletons. Even hidden trees would otherwise update
     // their world matrices for every player seen earlier in the reel.
@@ -261,15 +290,19 @@ export function createScene(canvas, data, athlete) {
     active = visible
     shadows.end()
     // Keep the shadow map concentrated around the action in close views.
-    sun.shadow = ratio < 0.9 ? motionShadow : detailShadow
     const radius =
-      { coach: 12, runner: 6, duel: 15, field: 52, follow: 48, plate: 22, box: 6, chase: 34, base: 8 }[
-        shot.mode
-      ] ?? 3.2
-    Object.assign(sun.shadow.camera, { top: radius, right: radius, bottom: -radius, left: -radius })
-    sun.shadow.camera.updateProjectionMatrix()
-    sun.target.position.set(target.x, 0, -target.y)
-    sun.position.copy(sun.target.position).add(new T.Vector3(-43, 62, 32))
+      {
+        'broadcast-pitch': 16,
+        'broadcast-high': 52,
+        'broadcast-base': 11,
+        'broadcast-coach': 12,
+        action: 32,
+        'stands-lf': 68,
+        'stands-home': 68,
+        'stands-rf': 68,
+        'birds-eye': 78,
+      }[shot.mode] ?? 16
+    focusShadow(ratio < 0.9 ? motionShadow : detailShadow, target, radius)
     if (far) {
       far.camera.position.copy(camera.position)
       far.camera.quaternion.copy(camera.quaternion)
@@ -280,5 +313,23 @@ export function createScene(canvas, data, athlete) {
       renderer.clearDepth()
     }
     renderer.render(scene, camera)
+
+    insetFrame.hidden = !inset
+    if (!inset) return
+    const { x, y, w, h, start } = inset
+    insetFrame.setAttribute('aria-label', ['', '1st', '2nd', '3rd'][start] + ' base')
+    Object.assign(insetFrame.style, {
+      width: w + 'px', height: h + 'px', marginLeft: x + 'px', marginBottom: y + 'px',
+    })
+    // Draw into the same canvas so captured play reports include the runner.
+    // The pitch shadow map is centred on home and doesn't reach second.
+    focusShadow(motionShadow, inset.target, 6)
+    renderer.setViewport(x, y, w, h)
+    renderer.setScissor(x, y, w, h)
+    renderer.setScissorTest(true)
+    if (far) renderer.clearDepth()
+    renderer.render(scene, closeup)
+    renderer.setScissorTest(false)
+    renderer.setViewport(0, 0, width, height)
   }
 }

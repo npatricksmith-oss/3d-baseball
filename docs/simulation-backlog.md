@@ -10,7 +10,7 @@ Check the code again before starting one.
 - [ ] [#333](https://github.com/npatricksmith-oss/3d-baseball/issues/333) Backlog: Hit-by-pitch evasion (agent-models §3.7): let the batter move the body capsule… (`later`, `sim`)
 - [ ] [#334](https://github.com/npatricksmith-oss/3d-baseball/issues/334) Backlog: SpinCapacity has no effect (`later`, `sim`)
 - [ ] [#335](https://github.com/npatricksmith-oss/3d-baseball/issues/335) Backlog: criterion benchmarks for the per-pitch budget (not in any Cargo.toml; the timing… (`later`, `sim`)
-- [ ] [#336](https://github.com/npatricksmith-oss/3d-baseball/issues/336) Backlog: Rules corpus: 146 scenarios, toward 150 (rules-spec §12.3) (`later`, `sim`)
+- [ ] [#411](https://github.com/npatricksmith-oss/3d-baseball/issues/411) Fill remaining rules scenario categories (§12.3). Of 193 fixtures, 33 cover counts and 12 cover pitch calls.
 - [ ] [#337](https://github.com/npatricksmith-oss/3d-baseball/issues/337) Backlog: Live play: deliberate one-hop throws (the double cut is built, 2026-11-22) (`later`, `sim`)
 - [ ] [#338](https://github.com/npatricksmith-oss/3d-baseball/issues/338) Backlog: R8: Check Savant spin_axis and pfx_x signs on real right- and left-handed… (`later`, `sim`)
 - [ ] [#339](https://github.com/npatricksmith-oss/3d-baseball/issues/339) Backlog: R9: Source angular perception error, velocity Weber fraction and the near-plate… (`later`, `sim`)

@@ -1,14 +1,18 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import * as T from 'three'
+import { skylineCities } from './skyline.js'
 import {
   baseGeometry,
   baseTextures,
   chalkTextures,
+  dirtRim,
   fenceGeometry,
   fenceMaterials,
   groundGrainTexture,
+  infieldLayout,
   markings,
+  parkSigns,
   rubberGrainTexture,
   wallPadTextures,
 } from './field.js'
@@ -312,3 +316,82 @@ test('dirtMaps aligns map, bumpMap, and roughnessMap vertically on the mound', (
 })
 
 
+
+test('park lettering clears the centre sightline and stays below sloping rails', () => {
+  const fence = Array.from({ length: 141 }, (_, i) => [i - 70, 120 - (i - 70) ** 2 / 200])
+  const heights = fence.map(([x]) => 2 + x / 100)
+  const signs = parkSigns({ name: 'Test Park', fence, heights })
+  assert.equal(signs.length, 3)
+  for (const { geometry } of signs) {
+    const { position, uv, normal } = geometry.attributes
+    assert.equal(uv.getX(0), 0)
+    assert.equal(uv.getX(uv.count - 1), 1)
+    for (let i = 0; i < position.count; i++) {
+      const x = position.getX(i)
+      assert.ok(Math.abs(x) > 29.9)
+      assert.ok(position.getZ(i) < heights[Math.round(x) + 70] - 0.14)
+      assert.ok(normal.getY(i) < 0)
+    }
+  }
+  assert.equal(parkSigns({ fence, height: 3 }).length, 2)
+})
+
+test('each skyline has its own pair of local sponsors, with fictional signs for older parks', () => {
+  const fence = Array.from({ length: 141 }, (_, i) => [i - 70, 110])
+  const sponsors = id => parkSigns({ id, fence, height: 3 }).map(sign => sign.label)
+  const fallback = sponsors(255)
+  assert.deepEqual(sponsors(undefined), fallback)
+  assert.deepEqual(sponsors(-1), fallback)
+  const labels = new Set(fallback)
+  for (let id = 0; id < skylineCities; id++) {
+    const pair = sponsors(id)
+    assert.equal(pair.length, 2)
+    for (const label of pair) {
+      assert.ok(label.trim() && !labels.has(label), label)
+      labels.add(label)
+    }
+  }
+})
+
+test('the outer dirt arc meets both foul lines beyond the bags', () => {
+  const base = 27.432
+  for (const [rubber, dirt] of [[18.5166, 28.956], [18.1, 27], [19, 30]]) {
+    const { angle } = infieldLayout({ base, rubber, dirt })
+    for (const a of [angle, Math.PI - angle]) {
+      const x = dirt * Math.cos(a)
+      const y = rubber + dirt * Math.sin(a)
+      assert.ok(Math.abs(Math.abs(x) - y) < 1e-9)
+      assert.ok(Math.hypot(x, y) > base)
+    }
+  }
+})
+
+test('the first-base grass starts two feet in and the other edges three feet in', () => {
+  const foot = 0.3048
+  const base = 90 * foot
+  const layout = infieldLayout({ base, rubber: 60.75 * foot, dirt: 95 * foot })
+  assert.equal(layout.firstBaseInset, 2 * foot)
+  assert.equal(layout.pathHalf, 3 * foot)
+  assert.equal(layout.grassStart, 3 * foot)
+  assert.equal(layout.grassEnd, base - 3 * foot)
+})
+
+test('first and third base dirt cutouts stop at the chalk', () => {
+  for (const side of [-1, 1]) {
+    const rim = dirtRim(side * 19.4, 19.4, 3.96)
+    assert.ok(rim.every(({ x, y }) => y >= Math.abs(x) - 1e-9))
+    assert.ok(rim.some(({ x, y }) => y > Math.abs(x) + 3))
+    for (const { x, y } of [rim[0], rim.at(-1)]) assert.ok(Math.abs(y - Math.abs(x)) < 1e-9)
+  }
+})
+
+test('home plate keeps a full circle of dirt on both sides of the foul lines', () => {
+  const center = 0.216
+  const radius = 3.9624
+  const rim = dirtRim(0, center, radius)
+  for (const { x, y } of rim) assert.ok(Math.abs(Math.hypot(x, y - center) - radius) < 1e-9)
+  for (const sign of [-1, 1]) {
+    assert.ok(rim.some(p => sign * p.x > radius * 0.99))
+    assert.ok(rim.some(p => sign * (p.y - center) > radius * 0.99))
+  }
+})

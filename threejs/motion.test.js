@@ -172,6 +172,29 @@ test('setup waggles clear the helmet while both hands stay on the grip', () => {
   }
 })
 
+test('batters keep their shoulders still while waggling the bat in setup', () => {
+  for (const p of plays) {
+    const actor = batter(p)
+    const { timing } = review(p)
+    let minChest = Infinity
+    let maxChest = -Infinity
+    let minTip = Infinity
+    let maxTip = -Infinity
+    for (let i = -288; i <= -60; i++) {
+      const t = i / 120
+      const s = swingPose(p, actor, t, timing)
+      const bat = swingBat(p, actor, t)
+      const barrel = bat.position.clone().add(new V(0.8636, 0, 0).applyQuaternion(bat.rotation))
+      minChest = Math.min(minChest, s.chest)
+      maxChest = Math.max(maxChest, s.chest)
+      minTip = Math.min(minTip, barrel.z)
+      maxTip = Math.max(maxTip, barrel.z)
+    }
+    assert.ok(maxChest - minChest < 1e-6, `chest yaw drifted ${maxChest - minChest} rad during setup`)
+    assert.ok(maxTip - minTip > 0.05, `bat barrel stayed too still (${maxTip - minTip} m) during setup`)
+  }
+})
+
 test('the windup lifts above the belt and transfers weight before the recovery step', () => {
   for (const p of plays) {
     const actor = pitcher(p)

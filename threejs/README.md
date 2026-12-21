@@ -31,8 +31,9 @@ Open the Vite URL. The viewer runs entirely in the browser once the data
 has loaded.
 
 - Choose a **play** to pause at the start of its setup. Switching **camera**
-  keeps the current time. **Play** and **Pause** also work with the space bar
-  when the page or slider has focus.
+  keeps the current time. **Play** and **Pause** also work with the space bar,
+  wherever the focus is (a button, the camera or play list, or the slider).
+  Only a text box, such as the Flag play note, takes Space as a typed space.
 - Select **¼×**, **½×**, **1×** or **2×**. Drag the slider in either direction
   to pause and scrub. The left and right arrows step by 1/60 second.
   Hold Shift to step by 0.1 second. Ctrl+Left and Ctrl+Right go to the
@@ -49,39 +50,46 @@ has loaded.
   A pickoff starts at **Step** and the ball leaves the hand at **Throw**. **Contact**
   uses the precise recorded collision, even when the displayed clock rounds
   to milliseconds. **Replay** starts again from setup.
-- **Broadcast** holds **Center field** through contact, then cuts to the
-  overhead **Infield** view angled down across the field during flight
-  (including fouls, home runs, and long throw gaps) instead of cutting to
-  **Batter** or tilting up with **Follow ball**. It still cuts to fielders
-  for catches, throws, and tags, and **Batter** and **Follow ball** remain
-  available as inspection views.
-- **Center field** keeps the pitcher and plate together. **Home plate** looks
-  out toward the mound. **Catcher** shows the target and the rise after the
-  swing. **Infield** shows the whole defense. **Follow ball** tracks the ball.
-- **Batter** and **Batter close-up** isolate the hitter by hiding defenders.
-  **Lead runner** follows the runner ahead of the batter when present.
-  **Pitcher** follows the delivery arm. **Fielder** stays with the first
-  defender who plays the ball. **Receiver** follows subsequent recipients.
-  The two fielding choices are disabled when their subjects are absent.
+- Choose from four camera angles in the **Camera** menu (with **Broadcast** as the default):
+  - **Broadcast** mimics MLB television coverage, switching dynamically between real ballpark camera positions as the play unfolds: the center-field telephoto lens during the pitch and contact, a fixed high-home press-box camera that pans and zooms smoothly across the field after contact (angled downward on the players, widening for hits and baserunning action, and lingering past the wall on home runs), base/line cameras for decisive throws, double-play pivots, steals, pickoffs, and tags, and brief cuts to the third-base coach's signal.
+    When a runner is on base, a live inset follows his lead during the pitch.
+    With several runners on, it shows the one closest to home and labels his
+    starting base. The inset moves to the lower right on narrow screens and
+    disappears when Broadcast cuts away from the pitch. Pickoffs go straight
+    to the base camera.
+  - **Action cam** starts slightly above behind the catcher (keeping catcher, batter, plate, pitcher, and skyline in view) and glides smoothly along the field after contact toward the fielder making the play. It zooms in closer on a fielder attempting to catch a fly ball and stays further away on a hit or when there is action elsewhere on the bases.
+  - **Stands** offers three fixed lower-bowl spectator seats (**Left field side**, **Behind home**, and **Right field side**) positioned inside each ballpark's seating bowl, with the spectator's gaze turning naturally toward live action.
+  - **Birds-eye view** holds a static zoomed-out view of the entire field—from the catcher through both foul poles, the outfield wall, and partial center-field bleachers—with relaxed fog and a bright ball glint so every player and the ball remain easy to follow.
 
-## Game view
-
-Select **Game view** for a low angle behind home. The catcher is hidden
-while the lens occupies his position. After contact, the camera stays low
-for up to 2.4 metres of flight. It switches sooner if a steep pop-up or
-wide foul would approach the edge of the picture. The higher camera follows
-the flight, tilts up for high pop-ups, narrows on the catch and opens up
-for the throw.
-A soft white glint makes the distant ball easier to see. The game camera
-cuts to foul territory for the final throw to a bag and follows the
-receiver if he carries the ball away. Try play 9 to see
-the runner and receiver together. **Broadcast** remains the default, with
-the close views for studying individual movements.
-
-The seating rows and crossed mowing lines give the moving camera
+The seating rows and crossed mowing lines give the moving cameras
 fixed background landmarks. Spectators are a static, locally drawn
 texture on staggered rows. Soft shadows under the cleats fade as each
 foot rises. Park and base dimensions still come from the replay.
+
+## Weather
+
+In an inning or whole game, the row under the score shows temperature and
+mean wind. Read left and right from home plate in every camera. “In from
+right” means the wind blows from right field toward home. The row adds
+rain when present and elevation at 3,000 feet or higher.
+
+Switch to **Game view** to see three flags in left-center. They hang in
+calm air and stream downwind in a breeze. Rain and flags move with the
+replay clock, so you can pause or rewind them. League replays use the saved
+game's conditions. Older recordings without weather omit the row and
+effects, even when they include park elevation.
+
+Exhibitions default to 70°F and calm. To try a rainy first inning, run
+
+```sh
+npm run export -- 7 --weather-seed 39 --inning 1
+npx vite
+```
+
+The optional weather seed selects midsummer conditions for the simulation
+(day 110). Put `--park 27` before `--weather-seed` to try Denver instead of
+the reference park's Boston climate. To try wind out to left in Boston,
+use weather seed 380.
 
 ## Choose a ballpark
 
@@ -166,12 +174,18 @@ leather meet his arm. The same batter faces the next pitch.
 In `npm run export -- 98 --inning 6 bottom`, the pickoff is the third out.
 The next pitch belongs to the seventh.
 
+Before release the catcher shifts his weight over planted feet and sets
+his mitt. Replays omit the called location, so the viewer estimates a
+target near the zone from where the pitch arrives. Catchers vary in
+crouch depth, foot spacing and how high they draw back the throwing
+hand. League players keep their style across teams.
+
 On an ordinary pitch the catcher stays in his crouch and reaches for
 the ball with his mitt. Try the first pitch of seed 23, inning 1, in
 **Catcher** view to see him take a low swinging strike.
 
-On a steal, **Broadcast** and **Game view** cut from the catcher’s throw
-to the play at the base. The ball stays in the catcher’s glove until his
+On a steal, **Broadcast** cuts from the catcher’s throw to the play at the
+base, and **Action cam** glides smoothly along the infield toward the tag. The ball stays in the catcher’s glove until his
 throwing hand takes it, then follows that hand until release. Select
 **Tag** to pause when the glove touches the runner.
 The tag remains visible even when the runner beats it (seed 150, inning 1, play 21).
@@ -428,7 +442,7 @@ actor paths, bat, ball and collision. This client has no Unreal dependencies.
   walk back to first in the reels of seeds 1, 2, 3, 97 and 108. Each walk
   back at that pace must land a step on the heel. Seed 3's left-handed
   hitters don't yet, so their walks run as a todo check.
-  The Game view test checks every frame at 60 Hz for balls that rise above
+  The Action cam test checks every frame at 60 Hz for balls that rise above
   10 metres, including fouls, at 16:9, 4:3 and portrait sizes. It covers
   the first inning of seeds 1, 6, 18, 22 and 23 and the third inning of seed 1.
   `npm run build` exports seed 1 and builds the site in `dist/`.
@@ -464,6 +478,20 @@ actor paths, bat, ball and collision. This client has no Unreal dependencies.
   When a tag stops the dive short, the runner gets up on the dirt.
   From catch to tag, the test checks the mitt against the runner’s arm
   and sleeve every millisecond.
+- `checked-swing.test.js` follows eight saved swings the hitter started
+  and held up (`fixtures/checked-swings-ffaa28ec.json.br`), from both
+  boxes: four where he stays at the plate and four where the pitch is ball
+  four. After the bat stops his hips may not open further, his back foot
+  stays down, his front foot only steps back, both hands stay on the bat,
+  and he is back in his stance 0.6 s later. Given first base, he lets go
+  of the bat as he goes and jogs upright. `runner-clearance.test.js` runs
+  its shoe check on the same four walks. The game produces a held-up
+  swing about once every other game, and a walk on one about once in nine,
+  so the plays are kept. To reproduce the fixture, export whole games 8,
+  10, 13, 20, 21, 29 and 35 with `three_replay --stdout SEED --whole-game`
+  at `ffaa28ec` and keep the pitches whose bat track ends before the
+  second time in `pitch.swing` (8 / 61, 10 / 101, 13 / 128 and 208,
+  20 / 228, 21 / 43, 29 / 97, 35 / 53), in arrays keyed by seed.
 - The throwing model changed the timing of several plays. The compressed
   fixture `fixtures/plays-6fe9851c.json.br` keeps four original plays from
   the `three_replay --stdout` exporter at that commit. The `pickoffs` array
@@ -548,3 +576,25 @@ the report are in metres, with one micrometre allowed for rounding.
   samples for runner 262's approach to second on 50 / 202. On the return
   to first after a foul (26 / 147), runner 8 lifts his toe early in the
   turn to clear the edge of the bag at 3.119 s.
+
+### Outfield scenery
+
+The viewer paints the recorded park name in right field and fictional sponsor
+signs down both lines. Each club’s signs draw on the real neighbourhoods,
+landmarks and trades around its skyline. For example, New York’s Harlem Yard
+features Bronx Bagels while Bridgeview features Red Hook Cargo. Cedar Hollow
+and recordings without a known park ID use Foxglove Mill and Pine & Post.
+Older recordings without a park name omit the name panel.
+The central 60 metres stay free of lettering, with lower trees and hills
+behind centre field to keep the pitch visible. Taller groves rise above the
+stands toward the foul lines, varying in height from 15 to 26 metres.
+
+### Infield dirt
+
+The outer edge follows the recorded dirt radius from the centre of the
+pitching rubber to both foul lines. The grass begins two feet inside the
+first-base line and three feet inside the other baselines, matching the
+simulator’s playing surface.
+
+The round cuts at first and third stop at the chalk. Home plate keeps its
+full dirt circle. These visual changes leave the simulator’s surface calculations unchanged.

@@ -70,6 +70,9 @@ export function review(play) {
 function pitchTiming(play) {
   const finish = play.bat.at(-1)[0]
   const [launch, contact] = play.pitch.swing ?? [finish + 0.15, finish + 0.2]
-  // A pitch he never offered at has no swing to finish.
-  return { launch, contact, finish, take: !play.pitch.swing }
+  // A pitch he never offered at has no swing to finish. Nor has one he
+  // started at and held up on: the game stops his bat before the moment
+  // the swing was timed to meet the ball, and its track ends there.
+  const take = !play.pitch.swing
+  return { launch, contact, finish, take, checked: !take && finish < contact }
 }

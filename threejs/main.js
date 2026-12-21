@@ -1,11 +1,14 @@
 import { finishRunners } from './runner-finish.js'
 import { flagMenu, parseFlagLink } from './flag.js'
+import { spaceToggles } from './keys.js'
 import { leagueMenu } from './league.js'
 import { reportsMenu } from './reports.js'
 import { loadAthlete } from './athlete.js'
 import { advancePitch, inningControls } from './inning.js'
 import { cardFor, lineScoreCard, nextAfterCard } from './linescore.js'
+import { gameWeather } from './weather.js'
 import { scoreboard } from './scoreboard.js'
+import { resolveView } from './camera.js'
 import { createScene } from './scene.js'
 import { signAt } from './third-coach.js'
 import { review } from './review.js'
@@ -34,18 +37,22 @@ async function start() {
   const card = lineScoreCard(byId('line-score'))
   // The play whose card has been shown (and dismissed) on this pass.
   let cardDone = -1
-  let data, inning, board, controls, pausedExhibition, uniforms, gameCodes, gameNames
+  let data, weather, inning, board, controls, pausedExhibition, uniforms, gameCodes, gameNames
   function loadGame(recording, codes, kits, names) {
     card.hide()
     uniforms = kits
     gameCodes = codes
     gameNames = names
     data = recording
+    weather = gameWeather(data.park)
+    const row = byId('weather')
+    row.textContent = weather?.label ?? ''
+    row.hidden = !weather
     list.replaceChildren()
     byId('seed').textContent = codes ? 'Day ' + data.day + ' · ' + codes.join(' @ ') : 'Seed ' + data.seed
     inning = !!data.plays[0].pitch
     byId('scoreboard').hidden = byId('steps').hidden = !inning
-    board = inning && scoreboard(data.plays, byId('scoreboard'), codes)
+    board = inning && scoreboard(data.plays, byId('scoreboard'), codes, data.park.base)
     controls = inning && inningControls(data.plays, jump)
     if (inning) {
       list.setAttribute('aria-label', 'Choose a play')
@@ -105,11 +112,6 @@ async function start() {
     if (inning) controls(list.selectedIndex)
     time.max = play.duration
     byId('mph').textContent = play.speed == null ? 'Pickoff' : Math.round(play.speed * 2.23694) + ' mph'
-    for (const option of view.options) {
-      if (option.value === 'fielder') option.disabled = !info.events.length
-      if (option.value === 'receiver') option.disabled = info.events.length < 2
-    }
-    if (view.selectedOptions[0].disabled) view.value = 'broadcast'
     byId('cues').replaceChildren(
       ...info.cues.map(({ name, t }) => {
         const button = document.createElement('button')
@@ -184,9 +186,9 @@ async function start() {
     byId('phase').textContent = sign
       ? `Coach ${sign.go ? 'sends' : 'stops'} · Runner ${sign.runnerGo ? 'goes' : 'holds'}`
       : t < 0 ? 'Animated setup' : 'Rust replay'
-    if (inning) board(list.selectedIndex, t >= Math.min(info.ballEnd, play.duration))
+    if (inning) board(list.selectedIndex, t >= Math.min(info.ballEnd, play.duration), t)
     highlightCue()
-    render(play, t, view.value, info, running, dt, uniforms)
+    render(play, t, view.value, info, running, dt, uniforms, weather)
     if (running) schedule()
   }
   list.onchange = select
@@ -240,14 +242,22 @@ async function start() {
       event.preventDefault()
       return
     }
-    if (event.altKey || event.metaKey || event.ctrlKey || event.target.tagName === 'SELECT') return
-    if (event.code === 'Space') {
-      if (event.target.tagName === 'BUTTON') return
+    // Space plays and pauses even when a button or the camera list has focus (#432).
+    if (spaceToggles(event)) {
       if (!event.repeat) toggle.click()
-    } else if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
+      event.preventDefault()
+      return
+    }
+    if (event.altKey || event.metaKey || event.ctrlKey || event.target.tagName === 'SELECT') return
+    if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
       seek(t + (event.key === 'ArrowLeft' ? -1 : 1) * (event.shiftKey ? 0.1 : 1 / 60))
     } else return
     event.preventDefault()
+  })
+  // A focused button clicks itself when Space comes back up. Stop that, as Space has already played or paused.
+  window.addEventListener('keyup', (event) => {
+    if (document.querySelector('dialog[open]')) return
+    if (spaceToggles(event)) event.preventDefault()
   })
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) run(false)
@@ -262,15 +272,16 @@ async function start() {
     run(false)
     list.selectedIndex = link.play
     select()
-    if (link.camera && [...view.options].some((o) => o.value === link.camera && !o.disabled))
-      view.value = link.camera
+    const targetView = link.camera && resolveView(link.camera)
+    if (targetView && [...view.options].some((o) => o.value === targetView && !o.disabled))
+      view.value = targetView
     if (link.t != null) seek(link.t)
     return true
   }
   // A JPEG of the current view, drawn now so the picture is complete.
   function snapshot(maxWidth = 1600) {
     const canvas = document.querySelector('canvas')
-    render(play, t, view.value, info, false, 0, uniforms)
+    render(play, t, view.value, info, false, 0, uniforms, weather)
     const scale = Math.min(1, maxWidth / canvas.width)
     const copy = document.createElement('canvas')
     copy.width = Math.round(canvas.width * scale)

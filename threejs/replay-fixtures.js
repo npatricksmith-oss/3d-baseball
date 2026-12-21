@@ -27,3 +27,12 @@ export function wholeGame(seed) {
 
 // Main's throwing changes altered these tag times and the two running feeds.
 export const savedPlays = JSON.parse(brotliDecompressSync(readFileSync('fixtures/plays-6fe9851c.json.br')))
+
+// A hitter starts his swing and holds up about once every other game, and
+// is given first base on one about once in nine. These eight are kept so
+// the checks do not depend on which games still have one: every tenth
+// pitch of a seeded game can change with the game. They come from whole
+// games 8, 10, 13, 20, 21, 29 and 35 at `ffaa28ec`, keyed by seed.
+export const checkedSwings = Object.values(
+  JSON.parse(brotliDecompressSync(readFileSync('fixtures/checked-swings-ffaa28ec.json.br'))),
+).flat()

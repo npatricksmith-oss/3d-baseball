@@ -139,6 +139,9 @@ export function diveStep(event, t, glove, side, hip, pelvis, heading, style) {
   return { ankle: landing, weight, toe, heel, clear }
 }
 
+// How high the top of a bag stands above the dirt (field.js), in metres.
+const BAG_TOP = 0.09
+
 // A pickoff records the path of the reaching hand separately from the
 // running track. Lay the body out behind it, then push back up over the bag.
 export function diveBack(pose, play, t, style) {
@@ -196,8 +199,10 @@ export function diveBack(pose, play, t, style) {
     // Swing the left foot wide of the knee. The trailing foot follows
     // after the lead foot is down. A runner tagged short stays off the bag.
     const step = i ? ease(phase, 0.05, 1) : gather
+    // The foot that steps onto the bag is set down on top of it. Aimed at
+    // the dirt underneath, it came in below the top and through the side.
     const plant = !i && touch === end
-      ? point(to, heading, -0.16, -0.025, 0.092)
+      ? point(to, heading, -0.16, -0.025, 0.092 + BAG_TOP)
       : leg.print
     const trail = point(down, heading, side * 0.23, -0.86 * span, 0).setZ(0.21)
     const ankle = leg.print.clone().lerp(trail, reach).lerp(plant, step)
@@ -205,7 +210,9 @@ export function diveBack(pose, play, t, style) {
       // The trailing toe needs room to clear the rounded edge of the bag
       // and swing past the planted shoe before settling into the stance.
       const lift = Math.sin(Math.PI * step)
-      ankle.z += (i ? 0.15 : 0.09) * lift
+      // The trailing foot is put down from above. It stays up while it
+      // swings in beside the bag, then comes straight down.
+      ankle.z += i ? 0.15 * Math.sqrt(lift) : 0.09 * lift
       ankle.addScaledVector(across(heading), side * (i ? 0.19 * (1 + step) : 0.34) * lift)
     } else ankle.z += 0.22 * Math.sin(Math.PI * reach)
     const trailWeight = reach * (1 - step)
