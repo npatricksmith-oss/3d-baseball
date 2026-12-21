@@ -7,7 +7,7 @@ import { retarget } from './retarget.js'
 import { Group, Matrix4, Vector3 as V } from 'three'
 import { across } from './motion.js'
 import { profile } from './profiles.js'
-import { cloth, kits, trousers, undershirtColor, uniform } from './uniform.js'
+import { cloth, kits, trousers, umpireKit, undershirtColor, uniform } from './uniform.js'
 import { part } from './shapes.js'
 import { headgear } from './head.js'
 import { mitt } from './hands.js'
@@ -37,14 +37,16 @@ function legModel(rig, style, kit, side, catcher) {
       [style.socks ? 0.208 : 0.087, calf * 0.97, calf * 0.86, 0.006],
       [top - 0.008, calf, calf * 0.92],
     ])
-    loft(kit.primary, [
-      [top - 0.074, calf * 0.95, calf * 0.89],
-      [top - 0.032, calf + 0.002, calf * 0.96],
-    ])
-    loft(ivory, [
-      [top - 0.056, calf, calf * 0.936],
-      [top - 0.048, calf + 0.002, calf * 0.95],
-    ])
+    if (!kit.umpire) {
+      loft(kit.primary, [
+        [top - 0.074, calf * 0.95, calf * 0.89],
+        [top - 0.032, calf + 0.002, calf * 0.96],
+      ])
+      loft(ivory, [
+        [top - 0.056, calf, calf * 0.936],
+        [top - 0.048, calf + 0.002, calf * 0.95],
+      ])
+    }
     if (catcher) {
       oval(kit.dark, -0.06, 0, 0.228, 0.057, 0.082, 0.214)
       oval(kit.dark, -0.057, 0, 0.437, 0.076, 0.098, 0.104)
@@ -114,10 +116,12 @@ function armModel(rig, style, kit, side, hitter) {
       [0.116, 0.086, 0.085],
       [0.126, 0.087, 0.086],
     ])
-    loft(ivory, [
-      [0.137, 0.088, 0.086],
-      [0.146, 0.089, 0.087],
-    ])
+    if (!kit.umpire) {
+      loft(ivory, [
+        [0.137, 0.088, 0.086],
+        [0.146, 0.089, 0.087],
+      ])
+    }
   })
   upper.name = side === 1 ? 'sleeve_r' : 'sleeve_l'
   const undershirt = style.pitcher ? undershirtColor(kit, true) : kit.dark
@@ -163,8 +167,9 @@ function armModel(rig, style, kit, side, hitter) {
 
 export function playerRig(world, athlete, actor, mirror, gloveArm, far = false, uniforms) {
   const style = profile(actor)
-  const kit = (uniforms ?? kits)[style.team]
+  const kit = actor.umpire ? umpireKit : (uniforms ?? kits)[style.team]
   const catcher = actor.fielding && (actor.id & 127) === 2
+  const hitter = !actor.fielding && !actor.umpire
   const rig = new Group()
   world.add(rig)
   rig.scale.x = mirror
@@ -173,7 +178,7 @@ export function playerRig(world, athlete, actor, mirror, gloveArm, far = false, 
     athlete,
     style,
     kit,
-    !actor.fielding,
+    hitter,
     gloveArm,
     far,
   )
@@ -183,7 +188,7 @@ export function playerRig(world, athlete, actor, mirror, gloveArm, far = false, 
     : far
       ? fieldMitt(rig, style.team)
       : mitt(rig, catcher, style.team)
-  const wear = far ? null : equipment(rig, style, kit, actor, catcher, mirror)
+  const wear = far ? null : equipment(rig, style, kit, hitter, catcher, mirror)
   function move(p, t, pixelsPerMetre = Infinity) {
     if (!p) return rig.removeFromParent()
     if (!rig.parent) world.add(rig)
@@ -223,11 +228,11 @@ export function playerRig(world, athlete, actor, mirror, gloveArm, far = false, 
   return move
 }
 
-function equipment(rig, style, kit, actor, catcher, mirror) {
+function equipment(rig, style, kit, hitter, catcher, mirror) {
   const { hem, body, shoulders, waist } = uniform(rig, style, kit, catcher, mirror)
-  const head = headgear(rig, style, kit, !actor.fielding, catcher)
+  const head = headgear(rig, style, kit, hitter, catcher)
   const legs = [-1, 1].map((s) => legModel(rig, style, kit, s, catcher))
-  const arms = [-1, 1].map((s) => armModel(rig, style, kit, s, !actor.fielding))
+  const arms = [-1, 1].map((s) => armModel(rig, style, kit, s, hitter))
   waist.name = 'waist'
   return (p, pivot, caps, wrists, hipTilt, hipPitch) => {
     head(p, pivot)

@@ -54,6 +54,30 @@ const stances = [
 ]
 
 export function profile(actor) {
+  if (actor.umpire) {
+    const role = actor.umpireRole ?? (actor.id & 3)
+    const face = (role * 2 + 1) % looks.length
+    const [skin, hair, beard, jaw, build, stature] = looks[face]
+    return {
+      face,
+      skin,
+      hair,
+      beard,
+      jaw,
+      build,
+      stature,
+      team: 0,
+      pitcher: false,
+      umpire: true,
+      plateUmpire: role === 0,
+      number: null,
+      sleeves: 0,
+      guard: false,
+      socks: false,
+      stance: stances[0],
+      delivery: 'high-set',
+    }
+  }
   const slot = actor.id & 127
   const team = (actor.id >> 8) & 1
   const index = actor.playerId ?? (slot + 5 * team + (actor.fielding ? 3 : 0))

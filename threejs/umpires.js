@@ -1,0 +1,943 @@
+import { Vector3 as V } from 'three'
+import { angle, clamp, ease, forward, joint, lerp, point, turn } from './motion.js'
+import { legTarget } from './legs.js'
+import { profile } from './profiles.js'
+import { ballAt, poseAt } from './tracks.js'
+
+// Four-umpire crew in Three.js (player-visuals.md §12, #260, #465).
+// All positions, movement and signals are pure functions of the play record
+// and replay clock so forward and reverse seeks stay deterministic.
+export const SIGNAL_DURATION = 1.5
+export const FAIR_NEAR_LINE_DEG = 4
+export const UMPIRE_CALL_LAG = 0.15
+export const UMPIRE_ROLES = ['plate', 'first', 'second', 'third']
+export const UMPIRE_TITLES = [
+  'Plate umpire',
+  'First-base umpire',
+  'Second-base umpire',
+  'Third-base umpire',
+]
+
+const SIGNAL_LABELS = {
+  strike: 'Strike',
+  foul: 'Foul',
+  fair: 'Fair',
+  out: 'Out',
+  safe: 'Safe',
+}
+
+const MOUND = new V(0, 18.44, 0)
+const HOME = new V(0, 0, 0)
+
+// Reserve non-roster IDs clear of both teams (0..127, 256..383) and coaches.
+export function umpires() {
+  return UMPIRE_ROLES.map((name, role) => ({
+    id: 0x200 | role,
+    fielding: false,
+    umpire: true,
+    umpireRole: role,
+    umpireName: name,
+  }))
+}
+
+function baseBags(base = 27.432) {
+  const d = base / Math.SQRT2
+  return [new V(0, 0, 0), new V(d, d, 0), new V(0, 2 * d, 0), new V(-d, d, 0), new V(0, 0, 0)]
+}
+
+function dist2D(a, b) {
+  return Math.hypot(a.x - b.x, a.y - b.y)
+}
+
+function nearestUmpire(p, linesOnly = false) {
+  const r = Math.hypot(p.x, p.y)
+  if (r < 15 || p.y < 0) return 0
+  if (p.x > 0.35 * r) return 1
+  if (p.x < -0.35 * r) return 3
+  return linesOnly ? 0 : 2
+}
+
+function nearestBase(p, bags) {
+  let best = 1
+  let bestDist = Infinity
+  for (let b = 1; b <= 4; b++) {
+    const d = dist2D(p, bags[b])
+    if (d < bestDist) {
+      bestDist = d
+      best = b
+    }
+  }
+  return { base: best, dist: bestDist }
+}
+
+function contactTime(play) {
+  if (play.pitch?.contact != null) return play.pitch.contact
+  if (play.pitch && play.pitch.contact == null) return null
+  const ball = play.ball ?? []
+  for (let i = 1; i < ball.length; i++) {
+    if (ball[i][0] === ball[i - 1][0]) return ball[i][0]
+  }
+  return null
+}
+
+function trackReachesBase(track, bag, minTime = 0, radius = 0.55) {
+  if (!track || track.length < 2) return null
+  let left = false
+  let prevPos = new V(...track[0][1])
+  let prevT = track[0][0]
+  if (dist2D(prevPos, bag) > 3.0) left = true
+  for (let i = 1; i < track.length; i++) {
+    const [t, xyz] = track[i]
+    const pos = new V(...xyz)
+    const d = dist2D(pos, bag)
+    if (!left && d > 3.0) left = true
+    if (left && t >= minTime && d <= radius) {
+      const prevD = dist2D(prevPos, bag)
+      if (prevD > radius && t > prevT) {
+        const u = clamp((prevD - radius) / (prevD - d), 0, 1)
+        return lerp(prevT, t, u)
+      }
+      return t
+    }
+    prevPos = pos
+    prevT = t
+  }
+  return null
+}
+
+function runnerScored(actor, bags, minTime) {
+  if (!actor?.track || actor.track.length < 2) return null
+  let rounded = false
+  const d = bags[1].x
+  let prevPos = new V(...actor.track[0][1])
+  let prevT = actor.track[0][0]
+  for (let i = 1; i < actor.track.length; i++) {
+    const [t, xyz] = actor.track[i]
+    const pos = new V(...xyz)
+    if (pos.y > d * 0.85) rounded = true
+    if (rounded && t >= minTime) {
+      const dist = dist2D(pos, bags[4])
+      if (dist <= 0.55) {
+        const prevD = dist2D(prevPos, bags[4])
+        if (prevD > 0.55 && t > prevT) {
+          const u = clamp((prevD - 0.55) / (prevD - dist), 0, 1)
+          return lerp(prevT, t, u)
+        }
+        return t
+      }
+    }
+    prevPos = pos
+    prevT = t
+  }
+  return null
+}
+
+function fairNearLineSignal(play, events, contact, base) {
+  const ball = play.ball
+  if (!ball?.length || contact == null) return null
+  const firstField = events.find((e) => !e.receive)
+  if (firstField?.caughtInAir) return null
+
+  const along = (p) => (Math.abs(p.x) + p.y) / Math.SQRT2
+  const inside = (p) => (p.y - Math.abs(p.x)) / Math.SQRT2
+  const end = Math.min(firstField?.at ?? ball.at(-1)[0], play.duration)
+
+  let ground = false
+  let decided = false
+  let at = new V()
+  let decidedAt = end
+  let prev = ballAt(ball, contact)
+  let slow = 0
+
+  for (let tt = contact + 0.05; tt <= end + 1e-4 && !decided; tt += 0.02) {
+    const t = Math.min(tt, end)
+    const p = ballAt(ball, t)
+    const landing = !ground && p.z < 0.12
+    const passing = ground && along(prev) < base && along(p) >= base
+    if (landing) ground = true
+    if (ground) {
+      slow = dist2D(p, prev) / 0.02 < 0.5 && p.z < 0.2 && t > contact + 0.3 ? slow + 0.02 : 0
+    }
+    prev = p
+    at = p.clone().setZ(0)
+    decidedAt = t
+    if (firstField && t >= firstField.at - 1e-4) {
+      decided = ground
+      if (!ground) break
+    } else if (landing && along(p) >= base) {
+      decided = true
+    } else if (passing || slow >= 0.1) {
+      decided = true
+    }
+  }
+
+  if (!decided && /\bhome run\b/i.test(play.summary ?? '')) {
+    const last = ball.at(-1)
+    at = new V(last[1][0], last[1][1], 0)
+    decidedAt = last[0]
+    decided = true
+  }
+
+  if (!decided) return null
+  const insideDist = inside(at)
+  const alongDist = along(at)
+  const deg = (Math.atan2(insideDist, Math.max(alongDist, 1e-3)) * 180) / Math.PI
+  if (insideDist < 0 || deg > FAIR_NEAR_LINE_DEG) return null
+
+  const umpire = alongDist < base - 3.0 ? 0 : at.x >= 0 ? 1 : 3
+  return {
+    at: Math.min(decidedAt + UMPIRE_CALL_LAG, play.duration),
+    duration: SIGNAL_DURATION,
+    umpire,
+    kind: 'fair',
+    point: at,
+    label: SIGNAL_LABELS.fair,
+  }
+}
+
+const signalCache = new WeakMap()
+
+// Compute every umpire signal on the play directly from the sim's recorded events.
+export function umpireSignals(play, events = [], base = 27.432) {
+  if (!play) return []
+  const key = [
+    events.length,
+    base,
+    play.duration,
+    play.summary,
+    play.pitch?.call,
+    play.pitch?.fair,
+    play.pitch?.after?.outs,
+    play.pivotSlide?.at,
+  ].join('|')
+  const cached = signalCache.get(play)
+  if (cached && cached.key === key) return cached.signals
+
+  const signals = computeSignals(play, events, base)
+  signalCache.set(play, { key, signals })
+  return signals
+}
+
+function computeSignals(play, events, base) {
+  const pitch = play.pitch
+  const summary = play.summary ?? ''
+  const bags = baseBags(base)
+  const duration = play.duration ?? 0
+  const contact = contactTime(play)
+  const signals = []
+
+  const add = (sig) => {
+    const duplicate = signals.some(
+      (s) => s.umpire === sig.umpire && s.kind === sig.kind && Math.abs(s.at - sig.at) < 0.4,
+    )
+    if (!duplicate) signals.push(sig)
+  }
+
+  // Hit-by-pitch is an immediate dead ball with no strike or steal calls.
+  if (pitch?.hitBatter || pitch?.call === 'HitByPitch') return signals
+
+  // 1. Pickoffs: base umpire at the bag calls out or safe at the recorded touch/tag.
+  if (pitch?.call === 'Pickoff') {
+    const before = pitch.before?.bases ?? [null, null, null]
+    const outsAdded = pitch.after ? Math.max(0, pitch.after.outs - pitch.before.outs) : 0
+    const tag = events.flatMap((e) => e.tags ?? [])[0]
+    const runnerId = play.dive?.runner ?? tag?.runner ?? before.find((id) => id != null)
+    const startIdx = runnerId != null ? before.indexOf(runnerId) : -1
+    const runner = play.actors?.find((a) => !a.fielding && a.id === runnerId)
+    const pickBase =
+      startIdx >= 0
+        ? startIdx + 1
+        : runner?.track?.length
+          ? nearestBase(new V(...runner.track[0][1]), bags).base
+          : 1
+    const bag = bags[pickBase]
+    const umpire = pickBase === 4 ? 0 : pickBase
+    if (outsAdded > 0) {
+      const at = Math.min(tag?.at ?? events[0]?.at ?? duration, duration)
+      add({ at, duration: SIGNAL_DURATION, umpire, kind: 'out', point: bag.clone(), base: pickBase, label: 'Out' })
+    } else if (events.length || play.dive) {
+      const touchAt = play.dive?.touch ?? tag?.at ?? events[0]?.at ?? duration
+      const at = Math.min(touchAt, duration)
+      add({ at, duration: SIGNAL_DURATION, umpire, kind: 'safe', point: bag.clone(), base: pickBase, label: 'Safe' })
+    }
+    return signals.sort((a, b) => a.at - b.at)
+  }
+
+  // 2. Strike (called or swinging; balls have no signal, as in life).
+  const isStrike = pitch
+    ? pitch.call === 'CalledStrike' || pitch.call === 'SwingingStrike'
+    : /\bstrike/i.test(summary)
+  const isFoul = pitch
+    ? pitch.call === 'Foul'
+    : /\bfoul\b/i.test(summary) && !/\bout\b/i.test(summary)
+  const isInPlay = pitch
+    ? pitch.call === 'InPlay'
+    : contact != null && !isFoul && !isStrike && !/\b(?:ball|walk)\b/i.test(summary)
+
+  if (isStrike) {
+    const receive = events.find((e) => e.receive)?.at ?? events[0]?.at
+    let callBase = receive
+    if (callBase == null && play.ball?.length) {
+      const crossing = play.ball.find(([, p]) => p[1] <= -0.35)
+      callBase = crossing ? crossing[0] : play.ball.at(-1)[0]
+    }
+    callBase ??= pitch?.swing?.[1] ?? pitch?.decision ?? 0.45
+    const lag = pitch?.call === 'CalledStrike' ? 0.06 : 0.04
+    const at = Math.min(callBase + lag, Math.max(callBase, duration - 0.05))
+    const strikeThree = Boolean(
+      (pitch?.before?.strikes === 2 && pitch?.after?.outs > pitch?.before?.outs) ||
+        /\bstrikeout\b/i.test(summary),
+    )
+    add({
+      at,
+      duration: SIGNAL_DURATION,
+      umpire: 0,
+      kind: 'strike',
+      point: MOUND.clone(),
+      strikeThree,
+      label: strikeThree ? 'Strike three' : 'Strike',
+    })
+  } else if (isFoul && contact != null && play.ball?.length) {
+    // 3. Uncaught foul ball: called when the ball comes down or leaves the field.
+    let landAt = play.catches?.[0]?.at ?? play.ball.at(-1)[0]
+    const lastBall = play.ball.at(-1)[0]
+    for (let tt = contact + 0.08; tt <= lastBall; tt += 0.02) {
+      if (ballAt(play.ball, tt).z < 0.12) {
+        landAt = tt
+        break
+      }
+    }
+    const pos = ballAt(play.ball, Math.min(landAt, lastBall)).setZ(0)
+    add({
+      at: Math.min(landAt + UMPIRE_CALL_LAG, duration),
+      duration: SIGNAL_DURATION,
+      umpire: nearestUmpire(pos, true),
+      kind: 'foul',
+      point: pos,
+      label: 'Foul',
+    })
+    return signals.sort((a, b) => a.at - b.at)
+  } else if (isInPlay && pitch?.fair !== false) {
+    // 4. Fair ball near the foul line (OBR Fair Ball within 4° of the line).
+    const fairSig = fairNearLineSignal(play, events, contact, base)
+    if (fairSig) add(fairSig)
+  }
+
+  // 5. Outs and close safe calls on balls in play and steals.
+  const before = pitch?.before
+  const after = pitch?.after
+  const beforeBases = before?.bases ?? [null, null, null]
+  const afterBases = after?.bases ?? [null, null, null]
+  const afterSet = new Set(afterBases.filter((id) => id != null))
+  const battingSide = before ? (before.top ? 0 : 1) : 0
+  const runsScored = before && after ? Math.max(0, after.score[battingSide] - before.score[battingSide]) : 0
+  const rawOutsAdded =
+    before && after
+      ? before.outs === 2 && after.outs === 0
+        ? 1
+        : Math.max(0, after.outs - before.outs)
+      : /\bout\b/i.test(summary)
+        ? 1
+        : 0
+  const strikeoutOut = isStrike && rawOutsAdded > 0 && (before?.strikes === 2 || /\bstrikeout\b/i.test(summary)) ? 1 : 0
+  const fieldingOuts = Math.max(0, rawOutsAdded - strikeoutOut)
+
+  const retiredRunners = new Set()
+  const safeCalled = new Set() // `${runnerId}:${base}`
+  let outsRecorded = 0
+  const runners = (play.actors ?? []).filter((a) => !a.fielding)
+  const runnerById = new Map(runners.map((a) => [a.id, a]))
+
+  // 5a. Caught fly / popup / line drive / caught foul fly.
+  const firstField = events.find((e) => !e.receive)
+  if (firstField?.caughtInAir && (isInPlay || (!pitch && /\b(?:fly|pop|line) out|sacrifice fly\b/i.test(summary)))) {
+    const pos = firstField.point.clone().setZ(0)
+    add({
+      at: Math.min(firstField.at + 0.08, duration),
+      duration: SIGNAL_DURATION,
+      umpire: nearestUmpire(pos, false),
+      kind: 'out',
+      point: pos,
+      label: 'Out',
+    })
+    if (play.batter != null) retiredRunners.add(play.batter)
+    outsRecorded++
+  }
+
+  // Precompute which runners reached home plate (and when).
+  const homeCrossings = new Map()
+  for (const r of runners) {
+    const at = runnerScored(r, bags, contact ?? 0)
+    if (at != null) homeCrossings.set(r.id, at)
+  }
+
+  // 5b. Tag contests (steals, tags at bases, plays at home).
+  for (const ev of events) {
+    if (ev.receive) continue
+    for (const tag of ev.tags ?? []) {
+      const r = runnerById.get(tag.runner)
+      const pos = r?.track?.length ? poseAt(r.track, tag.at).position : ev.point
+      const { base: b } = nearestBase(pos, bags)
+      const bag = bags[b]
+      const umpire = b === 4 ? 0 : b
+      const endedOnBase = afterSet.has(tag.runner)
+      const homeAt = homeCrossings.get(tag.runner)
+      let isOut = false
+      if (pitch?.after) {
+        if (endedOnBase || fieldingOuts <= 0) {
+          isOut = false
+        } else if (b === 4) {
+          // At home plate: if runner reached home clearly before the tag and a run scored, safe.
+          isOut = !(homeAt != null && homeAt < tag.at - 0.01 && runsScored > 0)
+        } else {
+          // Away from home: if runner never scored and isn't on base after, he was tagged out.
+          isOut = !(homeAt != null && homeAt > tag.at + 0.5 && runsScored > 0)
+        }
+      } else {
+        isOut = /\b(?:out|caught stealing)\b/i.test(summary)
+      }
+
+      if (isOut && outsRecorded < Math.max(fieldingOuts, 1)) {
+        add({
+          at: Math.min(tag.at, duration),
+          duration: SIGNAL_DURATION,
+          umpire,
+          kind: 'out',
+          point: bag.clone(),
+          base: b,
+          label: 'Out',
+        })
+        retiredRunners.add(tag.runner)
+        outsRecorded++
+      } else {
+        const touchAt =
+          b === 4
+            ? homeAt ?? tag.at
+            : (r ? trackReachesBase(r.track, bag, contact ?? 0) : null) ?? tag.at
+        add({
+          at: Math.min(touchAt, duration),
+          duration: SIGNAL_DURATION,
+          umpire,
+          kind: 'safe',
+          point: bag.clone(),
+          base: b,
+          label: 'Safe',
+        })
+        safeCalled.add(`${tag.runner}:${b}`)
+      }
+    }
+  }
+
+  // 5c. Force outs and base-touch outs (including double-play pivot slides and groundouts).
+  const baseTouches = []
+  if (play.pivotSlide) {
+    baseTouches.push({ at: play.pivotSlide.at, base: 2, runnerHint: play.pivotSlide.runner })
+  }
+  for (const ev of events) {
+    if (ev.receive) continue
+    if (ev.base >= 1 && ev.base <= 4) baseTouches.push({ at: ev.at, base: ev.base })
+    for (const touch of ev.touches ?? []) {
+      if (touch.base >= 1 && touch.base <= 4) baseTouches.push({ at: touch.at, base: touch.base })
+    }
+  }
+  baseTouches.sort((a, b) => a.at - b.at)
+
+  for (const touch of baseTouches) {
+    if (pitch?.after && outsRecorded >= fieldingOuts) break
+    const b = touch.base
+    const bag = bags[b]
+    const umpire = b === 4 ? 0 : b
+
+    // Find a runner who could have been forced/retired on this base touch.
+    const candidate = runners.find((r) => {
+      if (retiredRunners.has(r.id)) return false
+      if (touch.runnerHint != null && r.id === touch.runnerHint) return true
+      if (pitch?.after) {
+        if (afterSet.has(r.id)) return false
+        if (homeCrossings.has(r.id) && runsScored > 0 && b !== 4) return false
+      } else {
+        if (b === 1 && r.id === play.batter && /\bground out\b/i.test(summary)) return true
+        return false
+      }
+      const isBatter = r.id === play.batter
+      const startBase = isBatter ? 0 : beforeBases.indexOf(r.id) + 1
+      if (startBase < 0) return false
+      // A batter is always forced to 1st; a base runner is forced to b if every prior base was occupied.
+      const forcedToB =
+        (isBatter && b === 1) ||
+        (!isBatter &&
+          startBase === b - 1 &&
+          (startBase === 1 || (startBase === 2 && beforeBases[0] != null) || (startBase === 3 && beforeBases[0] != null && beforeBases[1] != null)))
+      if (forcedToB) return true
+      // Unforced base touch (appeal / double-up returning to startBase, or rare unforced touch):
+      const lastT = r.track?.at(-1)?.[0] ?? -Infinity
+      const nearEnd = touch.at >= lastT - 0.12 && touch.at <= lastT + 0.15
+      const posAtTouch = r.track?.length ? poseAt(r.track, touch.at).position : null
+      const closeToBag = posAtTouch ? dist2D(posAtTouch, bag) < 12 : false
+      return (startBase === b - 1 && (nearEnd || closeToBag)) || (startBase === b && (nearEnd || closeToBag))
+    })
+
+    if (candidate) {
+      add({
+        at: Math.min(touch.at, duration),
+        duration: SIGNAL_DURATION,
+        umpire,
+        kind: 'out',
+        point: bag.clone(),
+        base: b,
+        label: 'Out',
+      })
+      retiredRunners.add(candidate.id)
+      outsRecorded++
+    }
+  }
+
+  // 5d. Safe calls on close plays at 1B, 2B, 3B, and Home (including safe at home at exact touch).
+  const fieldEvents = events.filter((e) => !e.receive)
+  if (fieldEvents.length) {
+    for (const r of runners) {
+      if (retiredRunners.has(r.id)) continue
+      const isBatter = r.id === play.batter
+      if (isBatter && !isInPlay) continue
+      const startBase = isBatter ? 0 : beforeBases.indexOf(r.id) + 1
+
+      for (let b = 1; b <= 4; b++) {
+        if (b === startBase) continue
+        if (safeCalled.has(`${r.id}:${b}`)) continue
+        const bag = bags[b]
+        const touchAt =
+          b === 4
+            ? homeCrossings.get(r.id) ?? null
+            : trackReachesBase(r.track, bag, contact ?? 0)
+        if (touchAt == null) continue
+
+        // Require an actual defensive play at this bag around the runner's arrival.
+        const playHere = fieldEvents.some((ev, idx) => {
+          // A routine ground-ball pickup near a bag is not a play on the runner
+          // unless a throw is received there, the fielder touches the bag, or a tag happens.
+          const isThrowOrBagPlay =
+            idx > 0 ||
+            ev.base === b ||
+            (ev.touches ?? []).some((t) => t.base === b) ||
+            (ev.tags ?? []).some((t) => t.runner === r.id)
+          if (!isThrowOrBagPlay) return false
+          const nearBag = ev.base === b || dist2D(ev.point, bag) < 3.5
+          return nearBag && Math.abs(ev.at - touchAt) <= 1.5
+        })
+        if (!playHere) continue
+
+        const umpire = b === 4 ? 0 : b
+        const outHere = signals.some(
+          (s) => s.umpire === umpire && s.kind === 'out' && Math.abs(s.at - touchAt) < 0.8,
+        )
+        if (outHere) continue
+
+        // Start home-plate safe calls on the exact instant the runner touches home;
+        // first-base safe calls use a tiny reaction beat so the foot touch reads cleanly.
+        const delay = b === 1 ? 0.06 : 0
+        add({
+          at: Math.min(touchAt + delay, duration),
+          duration: SIGNAL_DURATION,
+          umpire,
+          kind: 'safe',
+          point: bag.clone(),
+          base: b,
+          label: 'Safe',
+        })
+        safeCalled.add(`${r.id}:${b}`)
+      }
+    }
+  }
+
+  return signals.sort((a, b) => a.at - b.at)
+}
+
+export function activeSignal(signals, role, t) {
+  let active = null
+  for (const s of signals) {
+    if (s.umpire === role && s.at <= t && t - s.at < s.duration) {
+      active = s
+    }
+  }
+  return active ? { ...active, elapsed: t - active.at } : null
+}
+
+export function activeCall(signals, t) {
+  let latest = null
+  for (const s of signals) {
+    if (s.at <= t && t - s.at < s.duration) {
+      if (!latest || s.at >= latest.at) latest = s
+    }
+  }
+  return latest
+}
+
+// Compute an umpire's pre-pitch position and smooth play-development movement.
+export function umpireSpot(role, play, t, events = [], signals = [], base = 27.432) {
+  const bags = baseBags(base)
+  const d = base / Math.SQRT2
+  const before = play?.pitch?.before?.bases ?? [null, null, null]
+  const has1 = before[0] != null
+  const has2 = before[1] != null
+  const contact = contactTime(play)
+  const mySignal = signals.find((s) => s.umpire === role) ?? null
+
+  // Pre-pitch starting positions (4-umpire mechanics, player-visuals.md §12).
+  let start
+  if (role === 0) {
+    const catcher = play?.actors?.find((a) => a.fielding && (a.id & 127) === 2)
+    const batter = play?.actors?.find((a) => !a.fielding && a.id === play?.batter)
+    const cPos = catcher?.track?.[0]?.[1] ?? [0, -1.2, 0]
+    const bX = batter?.track?.[0]?.[1]?.[0] ?? -0.8
+    const slot = bX > 0.05 ? 0.25 : bX < -0.05 ? -0.25 : 0
+    start = new V(cPos[0] + slot, cPos[1] - 1.15, 0)
+  } else if (role === 1) {
+    const along = 3.5 / Math.SQRT2
+    const foul = 0.8 / Math.SQRT2
+    start = new V(d + along + foul, d + along - foul, 0)
+  } else if (role === 2) {
+    // Standard 4-umpire mechanics: deep behind 2B with bases empty, inside the
+    // infield grass working area (~3.5 m inside the baseline, ~10 m from 2B)
+    // with runners on 1st or 2nd, staying clear of leads and the CF pitch lens.
+    if (has1) start = new V(4.8, 29.0, 0)
+    else if (has2) start = new V(-4.8, 29.0, 0)
+    else start = new V(-2.5, 2 * d + 5.5, 0)
+  } else {
+    const along = 3.5 / Math.SQRT2
+    const foul = 0.8 / Math.SQRT2
+    start = new V(-(d + along + foul), d + along - foul, 0)
+  }
+
+  // Movement target once the play develops.
+  let target = start.clone()
+  let moveStart = contact != null ? contact + 0.15 : 0.1
+  let moveEnd = moveStart + 1.0
+  const isInPlay = play?.pitch ? play.pitch.call === 'InPlay' : contact != null
+
+  if (role === 0) {
+    if (mySignal && (mySignal.kind === 'safe' || mySignal.kind === 'out') && mySignal.base === 4) {
+      // Clear into the 3B-line extended wedge for a clean angle at home plate.
+      target = new V(-1.65, -1.7, 0)
+      moveEnd = Math.max(moveStart + 0.5, mySignal.at - 0.22)
+      moveStart = Math.max(contact ?? 0.1, moveEnd - 1.1)
+    } else if (mySignal && (mySignal.kind === 'fair' || mySignal.kind === 'foul')) {
+      const side = Math.sign(mySignal.point.x) || 1
+      target = new V(side * 1.1, -0.95, 0)
+      moveEnd = Math.max(moveStart + 0.45, mySignal.at - 0.12)
+      moveStart = Math.max(contact ?? 0.1, moveEnd - 0.85)
+    } else if (isInPlay) {
+      // Step out from behind the catcher toward the 3B side to track the ball.
+      target = new V(-1.05, -1.45, 0)
+      moveStart = (contact ?? 0.2) + 0.2
+      moveEnd = moveStart + 0.9
+    }
+  } else if (role === 1) {
+    const throwTo1 = events.some((e, i) => !e.receive && i > 0 && (e.base === 1 || dist2D(e.point, bags[1]) < 3.5))
+    if (mySignal && (mySignal.kind === 'fair' || mySignal.kind === 'foul')) {
+      // Step squarely onto the RF foul line to judge fair/foul.
+      target = new V(d + 2.45, d + 2.45, 0)
+      moveEnd = Math.max(moveStart + 0.4, mySignal.at - 0.12)
+      moveStart = Math.max(contact ?? 0.05, moveEnd - 0.75)
+    } else if ((mySignal && (mySignal.kind === 'out' || mySignal.kind === 'safe') && mySignal.base === 1) || throwTo1) {
+      // Move into the classic 90° infield call angle inside fair territory.
+      target = new V(d - 1.35, d + 2.65, 0)
+      const arriveBy = mySignal ? mySignal.at - 0.18 : (events.find((e, i) => i > 0 && dist2D(e.point, bags[1]) < 3.5)?.at ?? moveStart + 1.2) - 0.15
+      moveEnd = Math.max(moveStart + 0.55, arriveBy)
+      moveStart = Math.max(contact ?? 0.05, moveEnd - 1.15)
+    } else if (isInPlay) {
+      // Pivot into fair ground to watch the batter touch first base.
+      target = new V(d + 1.1, d + 2.1, 0)
+      moveStart = (contact ?? 0.2) + 0.25
+      moveEnd = moveStart + 1.05
+    }
+  } else if (role === 2) {
+    const playAt2 =
+      (mySignal && (mySignal.kind === 'out' || mySignal.kind === 'safe') && mySignal.base === 2) ||
+      events.some((e) => !e.receive && (e.base === 2 || dist2D(e.point, bags[2]) < 3.5))
+    if (playAt2) {
+      // Settle ~4.2 m in front of second base in the working area before the call.
+      const side = start.x >= 0 ? 2.2 : -2.2
+      target = new V(side, 2 * d - 3.8, 0)
+      const callAt = mySignal?.at ?? events.find((e) => !e.receive && dist2D(e.point, bags[2]) < 3.5)?.at ?? moveStart + 1.3
+      moveEnd = Math.max(moveStart + 0.6, callAt - 0.2)
+      moveStart = Math.max(contact ?? 0.05, moveEnd - 1.3)
+    } else if (mySignal && mySignal.kind === 'out') {
+      // Drift toward an outfield fly catch while staying well clear of the fielder.
+      const toCatch = mySignal.point.clone().sub(start).setZ(0)
+      const len = toCatch.length()
+      if (len > 7) target = start.clone().addScaledVector(toCatch.normalize(), Math.min(4.2, len - 6))
+      moveEnd = Math.max(moveStart + 0.6, mySignal.at - 0.2)
+      moveStart = Math.max(contact ?? 0.2, moveEnd - 1.2)
+    }
+  } else if (role === 3) {
+    const playAt3 =
+      (mySignal && (mySignal.kind === 'out' || mySignal.kind === 'safe') && mySignal.base === 3) ||
+      events.some((e, i) => !e.receive && i > 0 && (e.base === 3 || dist2D(e.point, bags[3]) < 3.5))
+    if (mySignal && (mySignal.kind === 'fair' || mySignal.kind === 'foul')) {
+      target = new V(-(d + 2.45), d + 2.45, 0)
+      moveEnd = Math.max(moveStart + 0.4, mySignal.at - 0.12)
+      moveStart = Math.max(contact ?? 0.05, moveEnd - 0.75)
+    } else if (playAt3) {
+      target = new V(-d + 1.7, d + 2.5, 0)
+      const callAt = mySignal?.at ?? events.find((e, i) => i > 0 && dist2D(e.point, bags[3]) < 3.5)?.at ?? moveStart + 1.3
+      moveEnd = Math.max(moveStart + 0.55, callAt - 0.2)
+      moveStart = Math.max(contact ?? 0.05, moveEnd - 1.15)
+    } else if (isInPlay) {
+      target = new V(-d - 1.4, d + 2.0, 0)
+      moveStart = (contact ?? 0.2) + 0.25
+      moveEnd = moveStart + 1.05
+    }
+  }
+
+  const delta = target.clone().sub(start)
+  const totalDist = delta.length()
+  if (totalDist < 0.05 || t <= moveStart) {
+    return { position: start, velocity: new V(), distance: 0, moving: false, target }
+  }
+  const span = Math.max(0.2, moveEnd - moveStart)
+  const s = clamp((t - moveStart) / span, 0, 1)
+  // Smoothstep position and exact derivative for velocity.
+  const u = s * s * (3 - 2 * s)
+  const duDt = (6 * s * (1 - s)) / span
+  const position = start.clone().addScaledVector(delta, u)
+  const velocity = delta.clone().multiplyScalar(duDt)
+  return {
+    position,
+    velocity,
+    distance: totalDist * u,
+    moving: velocity.length() > 0.12,
+    target,
+  }
+}
+
+// Compute a full anatomical pose for one of the four umpires at replay time `t`.
+export function umpirePose(play, actor, t, events = [], base = 27.432, timing = null) {
+  const role = actor.umpireRole ?? (actor.id & 3)
+  const isPlate = role === 0
+  const { stature, build } = profile(actor)
+  const signals = umpireSignals(play, events, base)
+  const sig = activeSignal(signals, role, t)
+  const spotInfo = umpireSpot(role, play, t, events, signals, base)
+  const spot = spotInfo.position
+  const speed = spotInfo.velocity.length()
+  const moveWeight = ease(speed, 0.08, 0.85)
+
+  const contact = timing?.contact ?? contactTime(play)
+  const ballExists = play?.ball?.length > 0 && t >= play.ball[0][0]
+  const ballPos = ballExists
+    ? ballAt(play.ball, Math.min(t, play.ball.at(-1)[0]))
+    : isPlate
+      ? new V(0, 18.44, 1.7)
+      : new V(0, 0.3, 0.9)
+
+  // Pitch set crouch: umpires go down with hands on knees as the pitch is thrown,
+  // then rise once the ball is hit, caught, or a signal begins.
+  const pickoff = play?.pitch?.call === 'Pickoff'
+  const firstReceive = events.find((e) => e.receive)?.at ?? events[0]?.at
+  const setEnd = contact ?? firstReceive ?? 0.55
+  const rawSet = pickoff ? 0 : ease(t, -0.38, -0.06) * (1 - ease(t, setEnd + 0.02, setEnd + 0.28))
+  const sigWeight = sig
+    ? ease(sig.elapsed, 0, 0.14) * (1 - ease(sig.elapsed, sig.duration - 0.32, sig.duration))
+    : 0
+  const setWeight = rawSet * (1 - sigWeight) * (1 - moveWeight)
+
+  // Determine where the umpire faces:
+  // - Pre-pitch: plate umpire faces the mound; base umpires face home plate.
+  // - Ball in play: turn smoothly to watch the ball.
+  // - Calling a signal: face the call spot (except strike, which faces the mound).
+  const defaultLook = isPlate ? MOUND : HOME
+  const watchWeight =
+    !pickoff && t < (contact ?? 0.05) ? 0 : ease(t, (contact ?? 0) + 0.04, (contact ?? 0) + 0.32)
+  const defaultHeading = angle(defaultLook.clone().sub(spot))
+  const ballHeading = angle(ballPos.clone().sub(spot))
+  let targetHeading = turn(defaultHeading, ballHeading, watchWeight)
+
+  if (sig && !(isPlate && sig.kind === 'strike')) {
+    const toCall = sig.point.clone().sub(spot).setZ(0)
+    if (toCall.lengthSq() > 0.01) {
+      const callHeading = angle(toCall)
+      targetHeading = turn(targetHeading, callHeading, ease(sig.elapsed, 0, 0.16))
+    }
+  } else if (sig && isPlate && sig.kind === 'strike') {
+    targetHeading = turn(targetHeading, defaultHeading, ease(sig.elapsed, 0, 0.12))
+  }
+
+  // While hustling to a call angle, hips lean toward the path of travel while head tracks the play.
+  const travelHeading = speed > 0.12 ? angle(spotInfo.velocity) : targetHeading
+  const hips = turn(targetHeading, travelHeading, 0.55 * moveWeight)
+  let chest = turn(hips, targetHeading, 0.65)
+  const head = turn(hips, targetHeading, 0.92)
+
+  // Signal two-phase progress: wind-up (go = 0) into decisive extension (go = 1).
+  const go = sig ? ease(sig.elapsed, 0.1, 0.3) : 0
+  if (sig?.kind === 'strike') {
+    // Turn chest to the right (+heading turns clockwise/right) when punching strike.
+    chest += 0.32 * sigWeight * go
+  } else if (sig?.kind === 'out') {
+    chest -= 0.16 * sigWeight * go
+  }
+
+  // Torso height and lean: plate umpire crouches lower and stays more upright over the catcher.
+  const crouchDrop = (isPlate ? 0.22 : 0.12) * stature * setWeight
+  const safeDrop = sig?.kind === 'safe' ? 0.055 * stature * sigWeight : 0
+  const pelvisZ = (0.908 - 0.015 * moveWeight) * stature - crouchDrop - safeDrop
+  const pelvisBack = (isPlate ? -0.11 : -0.14) * setWeight
+  const pelvis = point(spot, hips, 0, pelvisBack, pelvisZ)
+
+  const torsoFwd =
+    0.055 +
+    (isPlate ? 0.19 : 0.24) * setWeight +
+    0.06 * moveWeight +
+    (sig?.kind === 'out' ? 0.07 * sigWeight * go : 0) +
+    (sig?.kind === 'safe' ? 0.08 * sigWeight : 0)
+  const torsoH = (0.496 - (isPlate ? 0.05 : 0.075) * setWeight) * stature
+  const neck = point(pelvis, chest, 0, torsoFwd, torsoH)
+  const hipPitch = (isPlate ? 0.26 : 0.34) * setWeight + 0.12 * moveWeight + (sig?.kind === 'safe' ? 0.14 * sigWeight : 0)
+
+  // Head pitch tracks ball elevation or base level.
+  const eyeZ = neck.z + 0.16
+  const lookTarget = sig && !(isPlate && sig.kind === 'strike') ? sig.point : ballPos
+  const lookDist = Math.max(1.2, dist2D(lookTarget, spot))
+  const look = clamp(Math.atan2(lookTarget.z - eyeZ, lookDist), -0.42, 0.65)
+
+  // Legs: wide planted stance in set/safe, natural alternating stride while moving.
+  const stanceWidth =
+    lerp(0.18, isPlate ? 0.28 : 0.25, setWeight) +
+    (sig?.kind === 'safe' ? 0.07 * sigWeight : 0)
+  const strideCycle = (spotInfo.distance / 0.62) * Math.PI
+  const strideLen = 0.28 * moveWeight
+  const strideLift = 0.065 * moveWeight
+
+  const legs = [-1, 1].map((side) => {
+    const hip = point(pelvis, hips, side * 0.104 * build, 0, 0)
+    const phase = strideCycle + (side > 0 ? Math.PI : 0)
+    const stepFwd = Math.sin(phase) * strideLen
+    const stepUp = Math.max(0, Math.cos(phase)) * strideLift
+    const footSide = side * lerp(stanceWidth, 0.13, moveWeight)
+    const toe = hips + side * lerp(0.18, 0.26, setWeight) * (1 - moveWeight)
+    const heel = stepUp > 0.005 ? -0.14 * (stepUp / Math.max(strideLift, 0.01)) : 0
+    return legTarget(
+      hip,
+      point(spot, hips, footSide, stepFwd, 0.092 + stepUp),
+      toe,
+      heel,
+      hips,
+      0.443 * stature,
+      side * 0.12,
+    )
+  })
+
+  // Precompute infield-side direction for a fair-near-line point signal.
+  let fairDir = null
+  let fairArmSide = 1
+  if (sig?.kind === 'fair') {
+    const toFair = new V(sig.point.x >= 0 ? -1 : 1, 1, 0).normalize()
+    const rightAxis = new V(Math.sin(chest), Math.cos(chest), 0)
+    const fwdAxis = forward(chest)
+    const lat = toFair.dot(rightAxis)
+    const fwd = toFair.dot(fwdAxis)
+    fairArmSide = lat >= 0 ? 1 : -1
+    fairDir = { lat, fwd }
+  }
+
+  // Arms: relaxed at sides -> hands on knees when set -> crisp signal gestures.
+  const arms = [-1, 1].map((side) => {
+    const shoulder = point(neck, chest, side * 0.214 * build, 0, -0.047)
+    const aim = (x, y, z) => point(shoulder, chest, side * x, y, z)
+    // Standing easy, with gentle arm swing while moving.
+    const swingFwd = Math.sin(strideCycle + (side > 0 ? 0 : Math.PI)) * 0.18 * moveWeight
+    const easy = aim(0.06, 0.05 + swingFwd, -0.53 * stature)
+    const poleEasy = point(new V(), chest, side * 0.7, -0.45, -0.75)
+
+    // Set stance: hands braced above/on the knees.
+    const kneeAnchor = legs[side < 0 ? 0 : 1].knee
+    const setHand = kneeAnchor
+      .clone()
+      .addScaledVector(forward(hips), isPlate ? 0.04 : 0.02)
+      .add(new V(0, 0, isPlate ? 0.04 : 0.06))
+    const hand = easy.clone().lerp(setHand, setWeight)
+    const pole = poleEasy.clone().lerp(point(new V(), chest, side, -0.35, -0.35), setWeight)
+
+    let open = lerp(0.35, 0.55, setWeight)
+    let roll = 0
+
+    if (sig && sigWeight > 1e-4) {
+      let a = aim(0.08, 0.06, -0.48 * stature)
+      let b = a.clone()
+      let sigPole = point(new V(), chest, side * 0.8, -0.35, -0.65)
+      let sigOpen = 0.45
+      let sigRoll = 0
+
+      if (sig.kind === 'strike') {
+        if (side > 0) {
+          // Right arm snaps out to the right side (or punches up on strike three).
+          a = aim(0.2, 0.16, 0.08)
+          b = sig.strikeThree ? aim(0.46, 0.3, 0.16) : aim(0.54, 0.14, 0.04)
+          sigPole = point(new V(), chest, 0.4, -0.35, -0.85)
+          sigOpen = sig.strikeThree ? 0.04 : 0.2
+        } else {
+          a = aim(0.08, 0.08, -0.48 * stature)
+          b = a.clone()
+        }
+      } else if (sig.kind === 'out') {
+        if (side > 0) {
+          // Fist up beside head, then punched forward decisively.
+          a = aim(0.18, 0.12, 0.34)
+          b = aim(0.08, 0.46, 0.12)
+          sigPole = point(new V(), chest, 0.85, -0.25, -0.5)
+          sigOpen = 0.02
+        } else {
+          a = aim(0.12, 0.04, -0.46 * stature)
+          b = aim(0.16, -0.06, -0.42 * stature)
+          sigOpen = 0.2
+        }
+      } else if (sig.kind === 'safe') {
+        // Arms crossed in front of chest, then swept wide and flat to both sides.
+        a = aim(-0.14, 0.32, -0.06)
+        b = aim(0.54, 0.12, -0.02)
+        sigPole = point(new V(), chest, side * 0.25, -0.45, -0.85)
+        sigOpen = 0.96
+        sigRoll = 0.65
+      } else if (sig.kind === 'foul') {
+        // Both arms raised high and out overhead.
+        a = aim(0.22, 0.14, 0.2)
+        b = aim(0.28, 0.06, 0.5)
+        sigPole = point(new V(), chest, side * 0.9, -0.35, -0.2)
+        sigOpen = 0.92
+      } else if (sig.kind === 'fair' && fairDir) {
+        if (side === fairArmSide) {
+          a = aim(0.2, 0.16, 0.08)
+          b = point(shoulder, chest, fairDir.lat * 0.55, fairDir.fwd * 0.55 + 0.08, 0.04)
+          sigPole = point(new V(), chest, side * 0.35, -0.35, -0.85)
+          sigOpen = 0.85
+        } else {
+          a = aim(0.08, 0.06, -0.48 * stature)
+          b = a.clone()
+        }
+      }
+
+      const sigHand = a.lerp(b, go)
+      hand.lerp(sigHand, sigWeight)
+      pole.lerp(sigPole, sigWeight)
+      open = lerp(open, sigOpen, sigWeight)
+      roll = lerp(roll, sigRoll, sigWeight)
+    }
+
+    const elbow = joint(shoulder, hand, pole.normalize(), 0.33 * stature)
+    return { shoulder, hand, elbow, open, roll }
+  })
+
+  return {
+    mirror: 1,
+    hips,
+    hipPitch,
+    chest,
+    head,
+    look,
+    pelvis,
+    neck,
+    arms,
+    legs,
+    signal: sig,
+  }
+}

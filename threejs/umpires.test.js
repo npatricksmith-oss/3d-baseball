@@ -1,0 +1,518 @@
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import test from 'node:test'
+import { Group, Matrix3, Matrix4, Quaternion, Vector3 as V } from 'three'
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
+import { across, forward, fitToBase } from './motion.js'
+import { inning } from './inning-fixture.js'
+import { profile } from './profiles.js'
+import { review } from './review.js'
+import { playerRig } from './rig.js'
+import { finishRunners } from './runner-finish.js'
+import {
+  FAIR_NEAR_LINE_DEG,
+  SIGNAL_DURATION,
+  activeCall,
+  activeSignal,
+  umpirePose,
+  umpireSignals,
+  umpireSpot,
+  umpires,
+} from './umpires.js'
+
+const { scene } = await new GLTFLoader().parseAsync(
+  Uint8Array.from(readFileSync('public/models/athlete.glb')).buffer,
+  '',
+)
+
+const BASE = 27.432
+const D = BASE / Math.SQRT2
+const DEG = 180 / Math.PI
+
+function rotation(m) {
+  const a = new Matrix3().setFromMatrix4(m)
+  const inverse = new Matrix3()
+  for (let i = 0; i < 4; i++) {
+    inverse.copy(a).invert().transpose()
+    for (let j = 0; j < 9; j++) a.elements[j] = (a.elements[j] + inverse.elements[j]) / 2
+  }
+  return new Quaternion().setFromRotationMatrix(new Matrix4().setFromMatrix3(a)).normalize()
+}
+
+const axis = (q, x, y, z) => new V(x, y, z).applyQuaternion(q)
+const degBetween = (u, v) => u.angleTo(v) * DEG
+const lateral = (v, side) => Math.abs(degBetween(v, side) - 90)
+
+function assertLegJoints(world, bones, stature, label) {
+  world.updateMatrixWorld(true)
+  const byName = new Map(bones.map((b) => [b.name, b]))
+  const boneAt = (name) => new V().setFromMatrixPosition(byName.get(name).matrixWorld)
+  const boneRot = (name) => rotation(byName.get(name).matrixWorld)
+  const belt = axis(boneRot('pelvis'), 1, 0, 0)
+
+  for (const s of ['_l', '_r']) {
+    const thigh = boneAt('thigh' + s)
+    const knee = boneAt('calf' + s)
+    const ankle = boneAt('foot' + s)
+    const upper = knee.clone().sub(thigh)
+    const shin = ankle.clone().sub(knee)
+    const foot = boneRot('foot' + s)
+    const hinge = axis(foot, 1, 0, 0)
+    const toe = axis(foot, 0, 0, 1)
+    const up = axis(foot, 0, 1, 0)
+    const plane = upper.clone().cross(shin)
+
+    const check = (name, value, lo, hi) =>
+      assert.ok(
+        value >= lo && value <= hi,
+        `${label} ${name}${s} = ${value.toFixed(2)} outside [${lo}, ${hi}]`,
+      )
+    check('knee bend', degBetween(upper, shin), 3, 146)
+    check('knee direction', degBetween(plane, hinge), 0, 50)
+    check('hip spread', lateral(upper, belt), 0, 60)
+    check('ankle tilt', lateral(shin, hinge), 0, 34)
+    check('ankle flex', Math.atan2(-shin.dot(toe), -shin.dot(up)) * DEG, -60, 43)
+    check('knee height', knee.z, 0.075, 1.65)
+    check('thigh length', upper.length() / stature, 0.4, 0.516)
+    check('shin length', shin.length() / stature, 0.4, 0.516)
+    assert.ok(ankle.z >= 0.08, `${label} ankle${s} dipped below ground (${ankle.z})`)
+  }
+  const footGap = boneAt('foot_l').clone().setZ(0).distanceTo(boneAt('foot_r').clone().setZ(0))
+  assert.ok(footGap >= 0.14, `${label} feet too close (${footGap.toFixed(3)} m)`)
+}
+
+function makeBasePlay(overrides = {}) {
+  return {
+    duration: 6,
+    batter: 1,
+    actors: [
+      { id: 1, fielding: false, track: [[0, [-0.8, 0, 0], 0]] },
+      { id: 0x82, fielding: true, track: [[0, [0, -1.2, 0], Math.PI / 2]] },
+    ],
+    ball: [
+      [0, [0, 18.4, 1.8], [0, -38, -2]],
+      [0.45, [0, -0.5, 0.8], [0, -38, -2]],
+    ],
+    bat: [[0, [0, 0, 1], [0, 0, 0, 1]]],
+    catches: [],
+    pitch: {
+      call: 'InPlay',
+      fair: true,
+      contact: 0.45,
+      before: { inning: 1, top: true, balls: 0, strikes: 0, outs: 0, bases: [null, null, null], score: [0, 0] },
+      after: { inning: 1, top: true, balls: 0, strikes: 0, outs: 0, bases: [1, null, null], score: [0, 0] },
+    },
+    summary: 'Single',
+    ...overrides,
+  }
+}
+
+test('four umpires have non-roster IDs, distinct umpire profiles, and build both near and far rigs', () => {
+  const crew = umpires()
+  assert.equal(crew.length, 4)
+  const faces = new Set()
+  for (const [role, actor] of crew.entries()) {
+    assert.equal(actor.umpire, true)
+    assert.equal(actor.fielding, false)
+    assert.equal(actor.umpireRole, role)
+    assert.ok(actor.id >= 0x200, 'umpire id must stay clear of roster slots')
+    const p = profile(actor)
+    assert.equal(p.umpire, true)
+    assert.equal(p.plateUmpire, role === 0)
+    assert.equal(p.number, null)
+    assert.equal(p.socks, false)
+    assert.equal(p.sleeves, 0)
+    assert.equal(p.guard, false)
+    faces.add(p.face)
+
+    for (const far of [false, true]) {
+      const world = new Group()
+      const move = playerRig(world, { scene, maps: {} }, actor, 1, null, far)
+      const pose = umpirePose(makeBasePlay(), actor, -0.5, [], BASE)
+      move(pose, -0.5)
+      assert.equal(world.getObjectByName('mitt'), undefined, 'umpires must not wear a fielding mitt')
+      move.dispose()
+    }
+  }
+  assert.equal(faces.size, 4, 'each umpire should have a distinct face')
+})
+
+test('pre-pitch positions follow four-umpire mechanics for batter handedness and base occupancy', () => {
+  // Right-handed batter (-X box) vs left-handed batter (+X box): plate umpire shifts into the slot.
+  const rhb = makeBasePlay({
+    actors: [
+      { id: 1, fielding: false, track: [[0, [-0.85, 0, 0], 0]] },
+      { id: 0x82, fielding: true, track: [[0, [0, -1.2, 0], Math.PI / 2]] },
+    ],
+  })
+  const lhb = makeBasePlay({
+    actors: [
+      { id: 1, fielding: false, track: [[0, [0.85, 0, 0], 0]] },
+      { id: 0x82, fielding: true, track: [[0, [0, -1.2, 0], Math.PI / 2]] },
+    ],
+  })
+  const plateR = umpireSpot(0, rhb, -0.5, [], [], BASE).position
+  const plateL = umpireSpot(0, lhb, -0.5, [], [], BASE).position
+  assert.ok(plateR.y < -2.0, 'plate umpire stands behind the catcher')
+  assert.ok(plateR.x < 0, 'plate umpire shifts to the RHB slot')
+  assert.ok(plateL.x > 0, 'plate umpire shifts to the LHB slot')
+
+  // First and third base umpires stand past their bags in foul territory.
+  const u1 = umpireSpot(1, rhb, -0.5, [], [], BASE).position
+  const u3 = umpireSpot(3, rhb, -0.5, [], [], BASE).position
+  assert.ok(u1.x > D && u1.y > D && u1.x > u1.y, '1B umpire is past 1st in foul territory')
+  assert.ok(u3.x < -D && u3.y > D && -u3.x > u3.y, '3B umpire is past 3rd in foul territory')
+
+  // Second base umpire: deep behind 2B with bases empty, inside working area on 1B/2B occupancy.
+  const u2Empty = umpireSpot(2, rhb, -0.5, [], [], BASE).position
+  assert.ok(u2Empty.y > 2 * D + 2, '2B umpire starts deep behind 2nd with bases empty')
+
+  const runnerOn1 = makeBasePlay({
+    pitch: {
+      ...rhb.pitch,
+      before: { ...rhb.pitch.before, bases: [2, null, null] },
+    },
+  })
+  const u2On1 = umpireSpot(2, runnerOn1, -0.5, [], [], BASE).position
+  assert.ok(u2On1.y < 2 * D && u2On1.x > 0, '2B umpire moves inside on 1B side with runner on 1st')
+
+  const runnerOn2 = makeBasePlay({
+    pitch: {
+      ...rhb.pitch,
+      before: { ...rhb.pitch.before, bases: [null, 2, null] },
+    },
+  })
+  const u2On2 = umpireSpot(2, runnerOn2, -0.5, [], [], BASE).position
+  assert.ok(u2On2.y < 2 * D && u2On2.x < 0, '2B umpire moves inside on SS side with runner on 2nd')
+  // Keep Position B/C well inside the 1B-2B / 2B-3B basepaths (>= 3 m) and outside the CF pitch frustum.
+  assert.ok((2 * D - (u2On1.x + u2On1.y)) / Math.SQRT2 >= 3.0, '2B umpire Position B clears 1B-2B baseline')
+  assert.ok((2 * D - (-u2On2.x + u2On2.y)) / Math.SQRT2 >= 3.0, '2B umpire Position C clears 2B-3B baseline')
+  assert.ok(Math.abs(u2On1.x) >= 4.5 && u2On1.y >= 28, '2B umpire Position B clears broadcast pitch foreground')
+  assert.ok(Math.abs(u2On2.x) >= 4.5 && u2On2.y >= 28, '2B umpire Position C clears broadcast pitch foreground')
+})
+
+test('fair near the line signals only within 4 degrees and picks the right umpire and infield arm', () => {
+  // 1. Fair ball passing just inside 1st base (~1.8° inside line) -> 1B umpire points toward fair ground.
+  const nearFirst = makeBasePlay({
+    ball: [
+      [0.45, [0, 0, 0.8], [20, 20, -2]],
+      [0.65, [6, 6.2, 0.05], [20, 20.8, 0]],
+      [1.45, [D - 0.3, D + 0.6, 0.05], [18, 19, 0]],
+      [2.2, [D + 9, D + 10, 0.05], [10, 11, 0]],
+    ],
+  })
+  const sig1 = umpireSignals(nearFirst, [], BASE).find((s) => s.kind === 'fair')
+  assert.ok(sig1, 'near-line grounder past 1st must produce a fair signal')
+  assert.equal(sig1.umpire, 1)
+
+  // Verify the 1B umpire extends the infield-side arm toward fair ground.
+  const crew = umpires()
+  const poseFair = umpirePose(nearFirst, crew[1], sig1.at + 0.4, [], BASE)
+  const toFair = new V(-1, 1, 0).normalize()
+  const reach0 = poseFair.arms[0].hand.clone().sub(poseFair.arms[0].shoulder)
+  const reach1 = poseFair.arms[1].hand.clone().sub(poseFair.arms[1].shoulder)
+  const bestDot = Math.max(reach0.clone().normalize().dot(toFair), reach1.clone().normalize().dot(toFair))
+  assert.ok(bestDot > 0.75, `fair signal arm should point toward fair ground (dot=${bestDot.toFixed(2)})`)
+
+  // 2. Fair ball stopping near the 3B line in front of the bag -> plate umpire signals fair.
+  const nearPlate = makeBasePlay({
+    ball: [
+      [0.45, [0, 0, 0.8], [-9, 9.5, -2]],
+      [0.7, [-4, 4.3, 0.05], [-5, 5.2, 0]],
+      [1.2, [-6.5, 6.9, 0.05], [-0.2, 0.2, 0]],
+      [1.6, [-6.55, 6.95, 0.05], [0, 0, 0]],
+    ],
+  })
+  const sig0 = umpireSignals(nearPlate, [], BASE).find((s) => s.kind === 'fair')
+  assert.ok(sig0, 'ball settling near the line in front of 3rd must produce a plate-umpire fair signal')
+  assert.equal(sig0.umpire, 0)
+
+  // 3. Routine grounder up the middle -> NO fair signal.
+  const upMiddle = makeBasePlay({
+    ball: [
+      [0.45, [0, 0, 0.8], [0, 30, -2]],
+      [0.7, [0, 9, 0.05], [0, 28, 0]],
+      [1.5, [0, 31, 0.05], [0, 20, 0]],
+    ],
+  })
+  assert.equal(
+    umpireSignals(upMiddle, [], BASE).find((s) => s.kind === 'fair'),
+    undefined,
+    'routine ball up the middle must not trigger a fair signal',
+  )
+
+  // 4. Fly ball caught in the air near the line -> Out only, NO fair signal.
+  const caughtNearLine = makeBasePlay({
+    ball: [
+      [0.45, [0, 0, 0.8], [15, 16, 12]],
+      [1.8, [D + 1, D + 2, 1.5], [15, 16, -8]],
+    ],
+    pitch: {
+      ...nearFirst.pitch,
+      after: { ...nearFirst.pitch.before, outs: 1, bases: [null, null, null] },
+    },
+    summary: 'Fly out',
+  })
+  const catchEvents = [{ actor: { id: 0x89 }, at: 1.8, point: new V(D + 1, D + 2, 1.5), caughtInAir: true, tags: [], touches: [] }]
+  const caughtSigs = umpireSignals(caughtNearLine, catchEvents, BASE)
+  assert.equal(caughtSigs.find((s) => s.kind === 'fair'), undefined, 'caught fly has no fair signal')
+  assert.ok(caughtSigs.find((s) => s.kind === 'out'), 'caught fly produces an out signal')
+})
+
+test('plate umpire signals safe at the exact instant a runner touches home on a close throw', () => {
+  const runnerTouchAt = 4.2
+  const play = makeBasePlay({
+    duration: 5.5,
+    actors: [
+      { id: 1, fielding: false, track: [[0, [-0.8, 0, 0], 0], [3.5, [D, D, 0], 0]] },
+      {
+        id: 2,
+        fielding: false,
+        track: [
+          [0, [-D, D, 0], 0],
+          [1.0, [-D, D, 0], 0],
+          [runnerTouchAt, [0, 0, 0], 0],
+          [5.5, [0, 0, 0], 0],
+        ],
+      },
+      { id: 0x82, fielding: true, track: [[0, [0, -1.2, 0], Math.PI / 2], [4.35, [0, 0.2, 0], Math.PI / 2]] },
+    ],
+    pitch: {
+      call: 'InPlay',
+      fair: true,
+      contact: 0.45,
+      before: { inning: 1, top: true, balls: 0, strikes: 0, outs: 1, bases: [null, null, 2], score: [0, 0] },
+      after: { inning: 1, top: true, balls: 0, strikes: 0, outs: 1, bases: [1, null, null], score: [1, 0] },
+    },
+    summary: 'Single, runner scores',
+  })
+  const events = [
+    { actor: { id: 0x87 }, at: 2.1, point: new V(-20, 45, 0.1), caughtInAir: false, tags: [], touches: [] },
+    { actor: { id: 0x82 }, at: 4.35, point: new V(0, 0.2, 0.8), base: 4, caughtInAir: false, tags: [{ at: 4.35, runner: 2 }], touches: [] },
+  ]
+  const sigs = umpireSignals(play, events, BASE)
+  const safeHome = sigs.find((s) => s.kind === 'safe' && s.umpire === 0 && s.base === 4)
+  assert.ok(safeHome, 'plate umpire must signal safe on a close play at home')
+  assert.ok(
+    Math.abs(safeHome.at - runnerTouchAt) < 0.08,
+    `safe signal at home (${safeHome.at.toFixed(3)}s) should start on runner touch (${runnerTouchAt.toFixed(3)}s)`,
+  )
+  assert.equal(activeCall(sigs, safeHome.at + 0.2)?.kind, 'safe')
+
+  // Verify the safe gesture sweeps both arms wide horizontally and is seek-deterministic.
+  const crew = umpires()
+  const pCross = umpirePose(play, crew[0], safeHome.at + 0.08, events, BASE)
+  const pSweep = umpirePose(play, crew[0], safeHome.at + 0.45, events, BASE)
+  const crossGap = pCross.arms[0].hand.distanceTo(pCross.arms[1].hand)
+  const sweepGap = pSweep.arms[0].hand.distanceTo(pSweep.arms[1].hand)
+  assert.ok(sweepGap > 0.9 && sweepGap > crossGap + 0.4, `safe sweep should open arms wide (${crossGap.toFixed(2)} -> ${sweepGap.toFixed(2)})`)
+  assert.deepEqual(umpirePose(play, crew[0], safeHome.at + 0.45, events, BASE), pSweep, 'pose must be seek-deterministic')
+})
+
+test('real simulated games produce strikes, fouls, outs, safe calls, and no false ball signals', () => {
+  const counts = { strike: 0, ballNoSignal: 0, foul: 0, flyOut: 0, baseOut: 0, safe: 0, fair: 0, moved: 0 }
+  const crew = umpires()
+
+  for (let seed = 1; seed <= 12; seed++) {
+    for (const raw of inning(seed, 1)) {
+      const play = finishRunners(raw, BASE)
+      const info = review(play)
+      const sigs = umpireSignals(play, info.events, BASE)
+      const call = play.pitch?.call
+
+      if (call === 'CalledStrike' || call === 'SwingingStrike') {
+        const s = sigs.find((x) => x.kind === 'strike')
+        assert.ok(s, `seed ${seed} strike pitch must produce a strike signal`)
+        assert.equal(s.umpire, 0)
+        assert.ok(s.at >= 0 && s.at <= play.duration)
+        // Plate umpire extends right arm out to his right while facing mound.
+        const p = umpirePose(play, crew[0], Math.min(s.at + 0.4, s.at + SIGNAL_DURATION - 0.5), info.events, BASE, info.timing)
+        const rightReach = p.arms[1].hand.clone().sub(p.arms[1].shoulder).dot(across(p.chest))
+        assert.ok(rightReach > 0.28, `strike signal right arm must extend right (${rightReach.toFixed(2)})`)
+        counts.strike++
+      } else if (call === 'Ball' && !info.events.some((e) => !e.receive)) {
+        assert.equal(sigs.length, 0, 'ordinary ball without a steal must have no umpire signal')
+        counts.ballNoSignal++
+      } else if (call === 'Foul') {
+        const s = sigs.find((x) => x.kind === 'foul')
+        assert.ok(s, `seed ${seed} uncaught foul must produce a foul signal`)
+        assert.notEqual(s.umpire, 2, '2B umpire does not call foul lines')
+        const p = umpirePose(play, crew[s.umpire], s.at + 0.4, info.events, BASE, info.timing)
+        assert.ok(
+          p.arms.every((a) => a.hand.z > p.neck.z + 0.25),
+          'foul signal must raise both hands above head/neck height',
+        )
+        counts.foul++
+      }
+
+      // Every recorded fielding out must have a matching umpire out signal (no missed or extra outs).
+      if (play.pitch?.before && play.pitch?.after) {
+        const before = play.pitch.before
+        const after = play.pitch.after
+        const outsAdded = before.outs === 2 && after.outs === 0 ? 1 : Math.max(0, after.outs - before.outs)
+        const strikeout = sigs.some((s) => s.kind === 'strike' && s.strikeThree) ? 1 : 0
+        const expectedFieldOuts = Math.max(0, outsAdded - strikeout)
+        const actualFieldOuts = sigs.filter((s) => s.kind === 'out').length
+        assert.equal(
+          actualFieldOuts,
+          expectedFieldOuts,
+          `seed ${seed} "${play.summary}": expected ${expectedFieldOuts} out signal(s), got ${actualFieldOuts}`,
+        )
+      }
+
+      for (const s of sigs) {
+        assert.ok(s.umpire >= 0 && s.umpire <= 3)
+        assert.ok(s.at >= 0 && s.at <= play.duration + 1e-4)
+        assert.ok(activeSignal(sigs, s.umpire, s.at + 0.05), 'activeSignal must find signal right after start')
+        assert.equal(activeSignal(sigs, s.umpire, s.at - 0.05), null, 'activeSignal must be null before start')
+        if (s.kind === 'out') {
+          if (s.base) counts.baseOut++
+          else counts.flyOut++
+        } else if (s.kind === 'safe') {
+          counts.safe++
+        } else if (s.kind === 'fair') {
+          counts.fair++
+        }
+      }
+
+      if (call === 'InPlay') {
+        // Verify umpires actually move with the play.
+        for (let r = 0; r < 4; r++) {
+          const p0 = umpireSpot(r, play, -0.2, info.events, sigs, BASE).position
+          const p1 = umpireSpot(r, play, play.duration, info.events, sigs, BASE).position
+          if (p0.distanceTo(p1) > 0.5) counts.moved++
+        }
+      }
+    }
+    if (
+      counts.strike >= 10 &&
+      counts.ballNoSignal >= 10 &&
+      counts.foul >= 5 &&
+      counts.flyOut >= 5 &&
+      counts.baseOut >= 5 &&
+      counts.safe >= 2
+    ) {
+      break
+    }
+  }
+
+  assert.ok(counts.strike > 0, 'found no strike pitches')
+  assert.ok(counts.ballNoSignal > 0, 'found no ordinary balls')
+  assert.ok(counts.foul > 0, 'found no foul balls')
+  assert.ok(counts.flyOut > 0, 'found no caught fly outs')
+  assert.ok(counts.baseOut > 0, 'found no base outs')
+  assert.ok(counts.safe > 0, 'found no close safe plays')
+  assert.ok(counts.moved > 0, 'umpires did not move during balls in play')
+})
+
+test('all four umpires stay within anatomical joint limits across standing, set crouch, movement, and every signal', () => {
+  const crew = umpires()
+  // Build scenarios exercising set crouch, movement, and all 5 signal poses.
+  const scenarios = [
+    {
+      name: 'called strike (plate set + strike)',
+      play: makeBasePlay({
+        duration: 2.0,
+        catches: [{ id: 0x82, at: 0.44, caughtInAir: true, receive: true }],
+        pitch: {
+          call: 'CalledStrike',
+          before: { inning: 1, top: true, balls: 0, strikes: 1, outs: 0, bases: [null, null, null], score: [0, 0] },
+          after: { inning: 1, top: true, balls: 0, strikes: 2, outs: 0, bases: [null, null, null], score: [0, 0] },
+        },
+        summary: 'Called strike',
+      }),
+      events: [{ actor: { id: 0x82 }, at: 0.44, point: new V(0, -1.1, 0.8), receive: true, caughtInAir: true, tags: [], touches: [] }],
+      times: [-0.6, -0.05, 0.25, 0.55, 0.85, 1.5],
+    },
+    {
+      name: 'foul down right line',
+      play: makeBasePlay({
+        duration: 3.0,
+        ball: [
+          [0.45, [0, 0, 0.8], [26, 20, 6]],
+          [1.2, [22, 17, 0.05], [14, 10, 0]],
+          [2.0, [28, 22, 0.05], [5, 4, 0]],
+        ],
+        pitch: {
+          call: 'Foul',
+          fair: false,
+          contact: 0.45,
+          before: { inning: 1, top: true, balls: 1, strikes: 1, outs: 0, bases: [null, null, null], score: [0, 0] },
+          after: { inning: 1, top: true, balls: 1, strikes: 2, outs: 0, bases: [null, null, null], score: [0, 0] },
+        },
+        summary: 'Foul',
+      }),
+      events: [],
+      times: [0.2, 0.9, 1.55, 2.0],
+    },
+    {
+      name: 'groundout at first (movement + out)',
+      play: makeBasePlay({
+        duration: 4.5,
+        actors: [
+          { id: 1, fielding: false, track: [[0, [-0.8, 0, 0], 0], [3.2, [D - 1, D - 1, 0], 0]] },
+          { id: 0x82, fielding: true, track: [[0, [0, -1.2, 0], Math.PI / 2]] },
+        ],
+        pitch: {
+          call: 'InPlay',
+          fair: true,
+          contact: 0.45,
+          before: { inning: 1, top: true, balls: 0, strikes: 0, outs: 0, bases: [null, null, null], score: [0, 0] },
+          after: { inning: 1, top: true, balls: 0, strikes: 0, outs: 1, bases: [null, null, null], score: [0, 0] },
+        },
+        summary: 'Ground out',
+      }),
+      events: [
+        { actor: { id: 0x86 }, at: 1.5, point: new V(-9, 32, 0.1), caughtInAir: false, tags: [], touches: [] },
+        { actor: { id: 0x83 }, at: 3.1, point: new V(D, D, 1.0), base: 1, caughtInAir: false, tags: [], touches: [] },
+      ],
+      times: [-0.2, 1.2, 2.3, 3.3, 3.6],
+    },
+    {
+      name: 'close safe play at home + near-line fair',
+      play: makeBasePlay({
+        duration: 5.5,
+        ball: [
+          [0.45, [0, 0, 0.8], [-18, 19, -2]],
+          [0.7, [-6, 6.4, 0.05], [-18, 19, 0]],
+          [1.6, [-D + 0.3, D + 0.5, 0.05], [-16, 17, 0]],
+          [2.5, [-28, 30, 0.05], [-6, 7, 0]],
+        ],
+        actors: [
+          { id: 1, fielding: false, track: [[0, [-0.8, 0, 0], 0], [3.5, [D, D, 0], 0]] },
+          { id: 2, fielding: false, track: [[0, [-D, D, 0], 0], [4.0, [0, 0, 0], 0]] },
+          { id: 0x82, fielding: true, track: [[0, [0, -1.2, 0], Math.PI / 2]] },
+        ],
+        pitch: {
+          call: 'InPlay',
+          fair: true,
+          contact: 0.45,
+          before: { inning: 1, top: true, balls: 0, strikes: 0, outs: 1, bases: [null, null, 2], score: [0, 0] },
+          after: { inning: 1, top: true, balls: 0, strikes: 0, outs: 1, bases: [1, null, null], score: [1, 0] },
+        },
+        summary: 'Single, runner scores',
+      }),
+      events: [
+        { actor: { id: 0x87 }, at: 2.5, point: new V(-28, 30, 0.1), caughtInAir: false, tags: [], touches: [] },
+        { actor: { id: 0x82 }, at: 4.15, point: new V(0, 0.2, 0.8), base: 4, caughtInAir: false, tags: [{ at: 4.15, runner: 2 }], touches: [] },
+      ],
+      times: [0.1, 1.85, 2.8, 3.6, 4.1, 4.45],
+    },
+  ]
+
+  for (const actor of crew) {
+    const world = new Group()
+    const move = playerRig(world, { scene, maps: {} }, actor, 1, null, false)
+    const { bones } = world.getObjectByName('Face').skeleton
+    const { stature } = profile(actor)
+    for (const { name, play, events, times } of scenarios) {
+      for (const t of times) {
+        const pose = umpirePose(play, actor, t, events, BASE)
+        for (const leg of pose.legs) fitToBase(leg, BASE)
+        move(pose, t)
+        assertLegJoints(world, bones, stature, `${actor.umpireName} · ${name} @ ${t}s`)
+      }
+    }
+    move.dispose()
+  }
+})

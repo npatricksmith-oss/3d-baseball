@@ -11,6 +11,7 @@ import { scoreboard } from './scoreboard.js'
 import { resolveView } from './camera.js'
 import { createScene } from './scene.js'
 import { signAt } from './third-coach.js'
+import { UMPIRE_TITLES, activeCall, umpireSignals } from './umpires.js'
 import { review } from './review.js'
 import { setupStart } from './swing.js'
 
@@ -70,6 +71,7 @@ async function start() {
   let play,
     startTime,
     info,
+    signals = [],
     t,
     elapsed,
     last,
@@ -107,6 +109,7 @@ async function start() {
     cardDone = -1
     play = finishRunners(data.plays[list.value], data.park.base)
     info = review(play)
+    signals = umpireSignals(play, info.events, data.park.base)
     startTime = play.deliveryStart ?? setupStart
     time.min = startTime
     if (inning) controls(list.selectedIndex)
@@ -183,9 +186,12 @@ async function start() {
       (100 * (t - startTime)) / (play.duration - startTime) + '%',
     )
     const sign = signAt(play, t)
+    const call = activeCall(signals, t)
     byId('phase').textContent = sign
       ? `Coach ${sign.go ? 'sends' : 'stops'} · Runner ${sign.runnerGo ? 'goes' : 'holds'}`
-      : t < 0 ? 'Animated setup' : 'Rust replay'
+      : call
+        ? `${UMPIRE_TITLES[call.umpire]} · ${call.label}`
+        : t < 0 ? 'Animated setup' : 'Rust replay'
     if (inning) board(list.selectedIndex, t >= Math.min(info.ballEnd, play.duration), t)
     highlightCue()
     render(play, t, view.value, info, running, dt, uniforms, weather)

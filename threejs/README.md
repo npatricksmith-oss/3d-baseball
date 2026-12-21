@@ -414,6 +414,32 @@ MLB The Show 26 footage, timestamps and notes on how the movements
 informed the viewer. See [model credits](./ASSETS.md) for source files,
 changes and licenses. The poses, uniforms and equipment are original.
 
+## Umpires
+
+Four umpires work the field (`umpires.js`): the plate umpire behind the catcher
+(shifted into the slot on the batter's side) and three base umpires down the
+first- and third-base lines and behind second base. With runners on first or
+second, the second-base umpire moves inside the working area behind the mound.
+All four wear pale blue short-sleeve shirts (with no back numbers or team
+crests), charcoal slacks, black caps and black shoes; the plate umpire also
+wears a wire face mask and twin black ball bags at his hips.
+
+As the pitch is thrown, all four drop into a hands-on-knees set stance (lower
+behind the plate). Once the ball is hit or a play develops on the bases, they
+step smoothly to a clean angle—clearing behind home on plays at the plate,
+stepping inside fair territory on throws to first, settling in front of second
+and third—turn to watch the ball, and face the play they call.
+
+Signals come directly from the recorded play and stay seek-safe in either
+direction: **strike** (called or swinging, with a punch-up on strike three;
+balls have no signal), **foul** (both arms raised overhead by the line or plate
+umpire), **fair near the line** (within 4° of either foul line when decided
+under OBR, pointing the infield-side arm toward fair ground), **out** (fist
+punched forward by the base umpire or the umpire nearest a caught fly), and
+**safe** (both arms swept out flat horizontally on close plays at the bases and
+pickoffs, starting at the exact instant a runner reaches home plate). Active
+calls also show in the replay status bar.
+
 ## Replay boundaries
 
 The existing `three_replay` example in `bb_game` writes the park and six
@@ -487,6 +513,11 @@ actor paths, bat, ball and collision. This client has no Unreal dependencies.
   the first inning of seeds 1, 6, 18, 22 and 23 and the third inning of seed 1.
   `npm run build` exports seed 1 and builds the site in `dist/`.
   Run `npx vite preview` to check that build.
+- `umpires.test.js` checks all four umpires' near/far rigs, batter-slot and
+  base-occupancy mechanics, near-line fair ball geometry (within 4° vs routine
+  hits and caught flies), exact-instant safe calls at home plate, zero missed
+  or extra fielding outs across real simulated games, and lower-body anatomical
+  joint limits across standing, set crouch, movement and all five signal poses.
 - `recorded.test.js` scans the reels and an inning for the actions it checks.
   For example, it tests each short force at first and each full diving stop.
   It uses the recorded touch and catch times, and reports missing examples.

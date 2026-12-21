@@ -3,6 +3,7 @@ import { mesh, park } from './field.js'
 import { ballAt } from './tracks.js'
 import { BALL_RADIUS, TRAIL_SPAN, ballFlight, ballGlint, ballPixels, trailRibbon, trailShape, trailShown } from './ball-trail.js'
 import { coachPose, thirdCoach } from './third-coach.js'
+import { umpirePose, umpires } from './umpires.js'
 import { fieldingAt } from './tags.js'
 import { framing, runnerInset, shotAt } from './camera.js'
 import { contactShadows } from './contact-shadow.js'
@@ -169,9 +170,10 @@ export function createScene(canvas, data, athlete) {
   const rigs = new Map()
   let active = new Set()
   let lastUniforms
+  const crew = umpires()
   // A full league game can follow a short reel with fewer runners.
   const count = Math.max(13, ...data.plays.map((p) => p.actors.length))
-  const shadows = contactShadows(world, count + 1)
+  const shadows = contactShadows(world, count + 1 + crew.length)
   const frustum = new T.Frustum()
   const bounds = new T.Sphere(new T.Vector3(), 2.56)
   const closeFrustum = new T.Frustum()
@@ -271,9 +273,10 @@ export function createScene(canvas, data, athlete) {
     glint.scale.setScalar((glintRule.px * fovScale) / height)
     shadows.begin()
     const visible = new Set()
-    for (const actor of [...play.actors, thirdCoach(play)]) {
+    for (const actor of [...play.actors, thirdCoach(play), ...crew]) {
       let pose
       if (actor.coach) pose = coachPose(play, actor, t, data.park.base)
+      else if (actor.umpire) pose = umpirePose(play, actor, t, sequence, data.park.base, timing)
       else if (batting && actor === hitter) pose = swingPose(play, actor, hitterTime, batting, data.park.base)
       else if (actor === fielding?.actor) pose = fielding.pose
       else {
