@@ -248,7 +248,7 @@ function buildRailings(rim, normals) {
   return { frontGroup, aisleGroup, aisles }
 }
 
-// Seal the 6 m setback gap behind both foul poles so there is no open void
+// Seal the setback gap behind both foul poles so there is no open void
 // between the outfield fence, foul side wall, and stand front parapet.
 function buildPoleClosures(park, outline) {
   const group = new T.Group()
@@ -345,7 +345,7 @@ function buildPoleClosures(park, outline) {
       const take = Math.min(1, 3.0 / (dir.length() || 1))
       const sPt = [px + dir.x * take, py + dir.y * take]
       const sAway = new T.Vector2(sPt[0], sPt[1] - park.rubber).normalize()
-      const sRim = [sPt[0] + sAway.x * 6, sPt[1] + sAway.y * 6]
+      const sRim = [sPt[0] + sAway.x * FENCE_SETBACK, sPt[1] + sAway.y * FENCE_SETBACK]
       const hWall = Math.max(1.22, foulPanel.height || 1.22)
       const a0 = new T.Vector3(startX, startY, hWall)
       const a1 = new T.Vector3(sPt[0] + sAway.x * 0.14, sPt[1] + sAway.y * 0.14, hWall)
@@ -466,7 +466,7 @@ function buildRoofAndPressBox(rim, normals, aisles, park) {
   roofGroup.add(new T.Mesh(makeMergedGeometry(postBuf), steelMat))
 
   // Press box centered behind home plate on top of the rear canopy, well
-  // behind Broadcast High Home (depth ~3 m, z = 19.8) and Stands Home (depth ~3.8 m, z = 8).
+  // behind Broadcast High Home (depth ~8 m, z = 19.8) and Stands Home (depth ~3.8 m, z = 8).
   const homeY = rim[homeIdx][1]
   const wallMat = new T.MeshStandardMaterial({ color: '#314250', roughness: 0.72, metalness: 0.18 })
   const trimMat = new T.MeshStandardMaterial({ color: '#6b7a86', roughness: 0.46, metalness: 0.5 })
@@ -784,13 +784,34 @@ export function fieldLights(park, { lit = false } = {}) {
   return group
 }
 
+// Radial setbacks behind the playing-surface walls (drawn stands only; sim
+// foul-ground physics are unchanged). Real MLB parks seat fans right behind
+// the backstop (48-60 ft from plate) and directly behind the dugout roofs
+// (3.0 m deep in field.js; 3.4 m radial clears all 31 parks since min dot
+// with the outward dugout normal is 0.913 -> 3.10 m perpendicular).
+export const BACKSTOP_SETBACK = 1.0
+export const DUGOUT_SETBACK = 3.4
+export const FENCE_SETBACK = 2.0
+
 // The old fixed bowl cut across the playable foul ground in larger parks.
 // Move each corner away from the rubber, keeping the wrap at both poles.
 export function standOutline(park) {
   if (park.foulWalls) {
-    const outline = [...park.fence, ...park.foulWalls.map((panel) => panel.to)]
-    return outline.map(([x, y]) => {
-      const offset = new T.Vector2(x, y - park.rubber).setLength(6)
+    const nFence = park.fence.length
+    const walls = park.foulWalls
+    const outline = [...park.fence, ...walls.map((panel) => panel.to)]
+    return outline.map(([x, y], idx) => {
+      let setback = FENCE_SETBACK
+      if (idx >= nFence) {
+        const wi = idx - nFence
+        if (wi < walls.length - 1) {
+          const prev = walls[wi]
+          const next = walls[wi + 1]
+          if (prev.height === 0 || next.height === 0) setback = DUGOUT_SETBACK
+          else if (prev.height > 3.2 || next.height > 3.2) setback = BACKSTOP_SETBACK
+        }
+      }
+      const offset = new T.Vector2(x, y - park.rubber).setLength(setback)
       return [x + offset.x, y + offset.y]
     })
   }

@@ -58,7 +58,7 @@ function parkBackY(park) {
 function standSeat(park, side) {
   const rubber = park.rubber ?? 18.44
   const backY = parkBackY(park)
-  if (side === 'home') return new T.Vector3(0, backY - 9.8, 8.0)
+  if (side === 'home') return new T.Vector3(0, backY - 4.8, 8.0)
   const first = park.foulWalls[0]
   const last = park.foulWalls.at(-1)
   const wall = side === 'lf' ? { from: last.from, to: last.to } : { from: first.to, to: first.from }
@@ -123,6 +123,29 @@ test('stands build railings, pole closures, roof, press box, and open-steel towe
     const glassBox = new T.Box3().setFromObject(glass)
     assert.ok(Math.abs((glassBox.min.x + glassBox.max.x) / 2) < 0.1, `park ${id}: press box glass not centered`)
     assert.ok(glassBox.max.y < parkBackY(park) - 10, `park ${id}: press box glass too close to backstop`)
+
+    // Verify tightened #477 stand setbacks: snug behind the backstop, clearing
+    // the 3.0 m dugout roofs without a grass moat, and tight behind the fence.
+    const outline = standOutline(park)
+    const homeRimY = Math.min(...outline.map(([, y]) => y))
+    const backGap = parkBackY(park) - homeRimY
+    assert.ok(backGap > 0.8 && backGap < 1.5, `park ${id}: home backstop gap ${backGap.toFixed(2)} m`)
+    const nFence = park.fence.length
+    for (let wi = 0; wi < park.foulWalls.length; wi++) {
+      const w = park.foulWalls[wi]
+      if (w.height !== 0) continue
+      const [x, y] = w.from, [u, v] = w.to
+      const len = Math.hypot(u - x, v - y)
+      const nx = (y - v) / len, ny = (u - x) / len
+      for (const rIdx of [nFence + wi - 1, nFence + wi]) {
+        const [rx, ry] = outline[rIdx]
+        const perp = (rx - x) * nx + (ry - y) * ny
+        assert.ok(perp >= 3.0 && perp <= 3.6, `park ${id}: dugout roof clearance ${perp.toFixed(2)} m`)
+      }
+    }
+    const cfIdx = park.fence.reduce((b, pt, i) => (pt[1] > park.fence[b][1] ? i : b), 0)
+    const cfGap = Math.hypot(outline[cfIdx][0] - park.fence[cfIdx][0], outline[cfIdx][1] - park.fence[cfIdx][1])
+    assert.ok(cfGap > 1.8 && cfGap < 2.2, `park ${id}: CF fence gap ${cfGap.toFixed(2)} m`)
 
     // Pole closures stay outside fair ground behind both foul poles.
     const closurePos = closures.children[0].geometry.attributes.position

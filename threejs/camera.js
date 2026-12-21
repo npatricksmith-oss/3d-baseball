@@ -198,9 +198,9 @@ function parkMetrics(park, base = 27.432) {
 function standSeat(park, side) {
   const m = parkMetrics(park)
   if (side === 'home') {
-    // Lower-bowl seats directly behind the backstop: elevated cleanly above
-    // the 3.2 m padded wall, well below press-box High Home.
-    return new V(0, m.backY - 9.8, 8.0)
+    // Lower-bowl seats behind the backstop (3.8 m behind the 1.0 m-setback rim),
+    // elevated cleanly above the 3.2 m padded wall and in front of the canopy.
+    return new V(0, m.backY - 4.8, 8.0)
   }
   const wall = side === 'lf' ? m.lfWall : m.rfWall
   // About 28% down the foul wall past the dugout toward the foul pole:
