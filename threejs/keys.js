@@ -27,3 +27,16 @@ export function spaceToggles(event) {
     !typesText(event.target)
   )
 }
+
+// Z toggles the strike-zone border overlay when focus is not in a text input.
+export function zoneToggles(event) {
+  return (
+    event.code === 'KeyZ' &&
+    !event.altKey &&
+    !event.metaKey &&
+    !event.ctrlKey &&
+    !event.shiftKey &&
+    !typesText(event.target)
+  )
+}
+

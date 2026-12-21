@@ -1,6 +1,6 @@
 import { finishRunners } from './runner-finish.js'
 import { flagMenu, parseFlagLink } from './flag.js'
-import { spaceToggles } from './keys.js'
+import { spaceToggles, zoneToggles } from './keys.js'
 import { leagueMenu } from './league.js'
 import { reportsMenu } from './reports.js'
 import { loadAthlete } from './athlete.js'
@@ -20,6 +20,7 @@ const list = byId('plays'),
   toggle = byId('toggle')
 const speed = byId('speed'),
   view = byId('view'),
+  zoneToggle = byId('zone-toggle'),
   clock = byId('clock')
 const status = document.querySelector('[role=alert]')
 
@@ -37,6 +38,12 @@ async function start() {
   const card = lineScoreCard(byId('line-score'))
   // The play whose card has been shown (and dismissed) on this pass.
   let cardDone = -1
+  let zoneOn = true
+  function setZone(on) {
+    zoneOn = on
+    zoneToggle.setAttribute('aria-pressed', String(zoneOn))
+    schedule()
+  }
   let data, weather, inning, board, controls, pausedExhibition, uniforms, gameCodes, gameNames
   function loadGame(recording, codes, kits, names) {
     card.hide()
@@ -188,7 +195,7 @@ async function start() {
       : t < 0 ? 'Animated setup' : 'Rust replay'
     if (inning) board(list.selectedIndex, t >= Math.min(info.ballEnd, play.duration), t)
     highlightCue()
-    render(play, t, view.value, info, running, dt, uniforms, weather)
+    render(play, t, view.value, info, running, dt, uniforms, weather, zoneOn && !card.visible)
     if (running) schedule()
   }
   list.onchange = select
@@ -206,6 +213,7 @@ async function start() {
   time.onpointerdown = () => run(false)
   time.oninput = () => seek(time.valueAsNumber)
   view.onchange = schedule
+  zoneToggle.onclick = () => setZone(!zoneOn)
   window.addEventListener('resize', schedule)
   // Keep one renderer, one frame loop and one set of controls for both
   // recordings. The exhibition always comes back to its paused frame.
@@ -245,6 +253,11 @@ async function start() {
     // Space plays and pauses even when a button or the camera list has focus (#432).
     if (spaceToggles(event)) {
       if (!event.repeat) toggle.click()
+      event.preventDefault()
+      return
+    }
+    if (zoneToggles(event)) {
+      if (!event.repeat) setZone(!zoneOn)
       event.preventDefault()
       return
     }

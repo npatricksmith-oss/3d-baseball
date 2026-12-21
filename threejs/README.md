@@ -57,6 +57,13 @@ has loaded.
     starting base. The inset moves to the lower right on narrow screens and
     disappears when Broadcast cuts away from the pitch. Pickoffs go straight
     to the base camera.
+    A faint white strike-zone border sits over the midpoint of home plate
+    during the pitcher/batter confrontation in **Broadcast** only (hidden in
+    all other cameras, after contact, and behind the between-innings card). It
+    uses a fixed regulation size that does not vary with batter height: 17 in
+    wide (home plate, MLB Official Baseball Rules) and 19.98–39.59 in high
+    (27%–53.5% of a standard 6'2" batter, 2026 MLB ABS ratios). Toggle it with
+    the **Zone** button next to the Camera menu or the **Z** key.
   - **Action cam** starts about 4 m (13 ft) up and 12 m behind home plate, always in front of the backstop. It uses a long lens that is only as wide as needed to show first and third base, and tilts down so second base is near the top of the picture and the outfield stays out. The catcher, batter, plate and pitcher stay in view. After contact it glides smoothly along the field toward the fielder making the play. It zooms in closer on a fielder attempting to catch a fly ball and stays further away on a hit or when there is action elsewhere on the bases.
   - **Stands** offers three fixed lower-bowl spectator seats (**Left field side**, **Behind home**, and **Right field side**) positioned inside each ballpark's seating bowl, with the spectator's gaze turning naturally toward live action.
   - **Birds-eye view** holds a static zoomed-out view of the entire field—from the catcher through both foul poles, the outfield wall, and partial center-field bleachers—with relaxed fog and a small glint on a far ball so every player and the ball remain easy to follow.
