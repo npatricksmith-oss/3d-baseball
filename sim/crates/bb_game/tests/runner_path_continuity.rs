@@ -35,9 +35,10 @@ fn check_track(label: &str, agent: u16, pts: &[(f64, f64, f64)], dives: &[Runner
         let dive_touch = is_dive_touch(dives, agent, w[0].0, w[1].0);
         if dive_touch {
             // Diving back snaps `r.s` to the bag once the outstretched hand (`DIVE_REACH_M = 0.4`)
-            // touches it; still bound it so a wider sideways teleport would fail.
+            // touches it. The 0.75 m / 2.0 m first-base lead blend scales Euclidean distance by
+            // sqrt(1 + 0.375^2) ~= 1.068 (~1.12 m), still catching wider sideways teleports.
             assert!(
-                d <= 1.05 && spd <= 13.0,
+                d <= 1.15 && spd <= 13.0,
                 "{label} agent {agent:#x}: dive-touch jump {d:.3} m in {dt:.3} s ({spd:.2} m/s) at t={:.3}->{:.3}",
                 w[0].0,
                 w[1].0
