@@ -82,7 +82,7 @@ The off-base retouch test also passes on the parent. It moves the simulated runn
 
 ## Verification
 
-- Read `CLAUDE.md` first; inspected `git diff 9660aab c31b227`, the prior review including its Resolution, `TASKS.md`, data-formats §2.3, physics-spec §9.1, agent capture behavior, rules-spec §§5–6 and §10, the rules engine, event encoder, RNG registry, and ground implementation. Consulted the official 2026 OBR for catch/retouch and scoring references.
+- Read `CLAUDE.md` first; inspected `git diff 9660aab c31b227`, the prior review including its Resolution, TASKS.md, data-formats §2.3, physics-spec §9.1, agent capture behavior, rules-spec §§5–6 and §10, the rules engine, event encoder, RNG registry, and ground implementation. Consulted the official 2026 OBR for catch/retouch and scoring references.
 - Ran `export PATH=$HOME/.cargo/bin:$PATH; cd sim && cargo test --workspace --release`: **97 passed, 0 failed**, including determinism, log round-trip, rules corpus, and dependency-boundary tests.
 - Ran `cargo build --release -p bb_cli`, then `./target/release/sim-cli games --n 512 --seed 2`: **4.98 runs/team-game**, **no rules warnings**, GB hit/FC **.398/.161**, LD hit **.710**, FB **.136**, PU **.015**. These match the Resolution and TASKS numerically, subject to findings 4–5.
 - Ran `cargo run --release -p bb_game --example gb_through -- 128`: **1,278** routine grounders, **88.6%** converted to an out; below the diagnostic's 93% envelope and 96% target. The through/infield-hit/out totals were **1,108 / 359 / 2,848**. No new claim of routine-grounder improvement is supported or made by these results.

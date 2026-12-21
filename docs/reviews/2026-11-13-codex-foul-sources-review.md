@@ -4,7 +4,7 @@ Reviewed `706b6ce..818a0a923f919db20d953e37028e025495b1cf50` after reading `CLAU
 
 ## P1 — The height accounting does not isolate execution or the effect of swing shape
 
-**Location:** `docs/calibration/2026-11-13-foul-measures.md:133`, `:144`–`:145`, `:171`; supporting code `sim/crates/bb_game/examples/foul_diag.rs:153`–`:179`, `:461`–`:465`; repeated in `TASKS.md:27`–`:30`.
+**Location:** `docs/calibration/2026-11-13-foul-measures.md:133`, `:144`–`:145`, `:171`; supporting code `sim/crates/bb_game/examples/foul_diag.rs:153`–`:179`, `:461`–`:465`; repeated in TASKS.md:27–`:30`.
 
 The signs are correct: `aim_error.y` is aim **z** minus true ball **z**, and positive `h_nom_cm`/`h_int_cm` means bat above ball. However, these are different reference measurements. `pa.rs:473`–`:476` measures the final aim against the free pitch at the **aim's depth and crossing time**. `h_nom_cm` instead compares the executed sweet spot at `t_c` with the pitch at the **sweet spot's depth and crossing time**. `h_int_cm` uses the closest point on the **extended axis**, potentially beyond the physical tip, at closest approach. Subtracting them gives an accounting identity, not independent causal components.
 
@@ -41,7 +41,7 @@ For example, **+1 cm / −25 ms** has LA **−41.317°**, spray **−59.391°**,
 
 ## P1 — The joint table does not support the claimed two exhaustive error groups
 
-**Location:** `docs/calibration/2026-11-13-foul-measures.md:160`, `:172`; repeated in `TASKS.md:29`–`:30`, informing `:35`.
+**Location:** `docs/calibration/2026-11-13-foul-measures.md:160`, `:172`; repeated in TASKS.md:29–`:30`, informing `:35`.
 
 The quarter of swings with large early/high errors is real. The assertion that the rest are close, with few intermediate errors, is not. Applying the note's ranges to the measured sample:
 

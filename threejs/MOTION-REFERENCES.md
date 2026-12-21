@@ -173,7 +173,7 @@ catch and throw still use their own foot placements and timing.
 One thing in these clips the viewer cannot yet show. Hitters carry the
 bat in the bottom hand for a step or two and drop it behind them. The
 viewer's bat disappears when the recorded swing ends (see the bat-drop
-item in [THREEJS-TASKS.md](../THREEJS-TASKS.md)).
+item, [#236](https://github.com/npatricksmith-oss/3d-baseball/issues/236)).
 
 In the recording the hitter's body starts for first 0.2 s after contact,
 and the bat finishes its follow-through 0.14 s after that. The bat used
@@ -244,7 +244,7 @@ Awarded bases).
 
 The bat still disappears when its recorded track ends, a moment after the
 pitch is caught, so on a walk his hands let go of a bat that is no longer
-drawn (the bat-drop item in [THREEJS-TASKS.md](../THREEJS-TASKS.md)).
+drawn (the bat-drop item, [#236](https://github.com/npatricksmith-oss/3d-baseball/issues/236)).
 
 ## Pitching delivery
 

@@ -2,7 +2,7 @@
 
 **GitHub Issues is the source of truth for open items** ([`later` + `sim` issues](https://github.com/npatricksmith-oss/3d-baseball/issues?q=is%3Aopen+label%3Asim+label%3Alater) · [Older Backlog & Parked milestone](https://github.com/npatricksmith-oss/3d-baseball/milestones)).
 
-These open items were recorded between October 31 and November 12, 2026. The last spot check was November 23. The [current simulation priorities](../TASKS.md#open-sim-work-in-order) come first.
+These open items were recorded between October 31 and November 12, 2026. The last spot check was November 23. The current simulation priorities, the open [`sim` issues](https://github.com/npatricksmith-oss/3d-baseball/issues?q=is%3Aopen+label%3Asim), come first.
 
 Check the code again before starting one.
 

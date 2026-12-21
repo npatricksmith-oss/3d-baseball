@@ -31,7 +31,7 @@
 
 ## 3. Steps
 
-The six built steps are field and park export (§6), lighting (§7), walls and field furniture (§8), seating (§9), scoreboard and backdrop (§10), and crowd (§11). Presentation follow-ups are in [TASKS.md](../TASKS.md).
+The six built steps are field and park export (§6), lighting (§7), walls and field furniture (§8), seating (§9), scoreboard and backdrop (§10), and crowd (§11). Presentation follow-ups are in [GitHub Issues](https://github.com/npatricksmith-oss/3d-baseball/issues).
 
 ## 4. Checking the look
 
@@ -43,7 +43,7 @@ The six built steps are field and park export (§6), lighting (§7), walls and f
 
 - PLAN D13 is revised by the owner's ruling of 2026-11-15.
 - Sim rule for this stage: only the read-only park export (Q9). Its ledger line goes under "No effect on games".
-- No Codex reviews in this stage (owner). The rest of the workflow holds: small commits, TASKS.md at the end of each session, a `/clear` point after each merged step.
+- No Codex reviews in this stage (owner). The rest of the workflow holds: small commits, the task list updated at the end of each session, a `/clear` point after each merged step.
 
 ## 6. Step 1 as built (2026-11-15)
 

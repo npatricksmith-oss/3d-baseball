@@ -1,6 +1,6 @@
 # Review: the infielders' jobs while a liner or blooper falls in (`work/liner-single-jobs`)
 
-Reviewer: Opus (independent; wrote none of the change). Range `main..e16a457` (`main` = `445ef2c`), final sim code `b90e422`. Files: `sim/crates/bb_game/src/live.rs`, `sim/crates/bb_game/tests/throw_choices.rs` and fixtures `tests/fixtures/a4/{5-60,5-149,0-17,2-117,11-203}.json`, `docs/agent-models.md` §5.7, `docs/calibration/2026-11-22-liner-single-jobs.md`, `docs/metrics-ledger.md`, `TASKS.md`, `observations.md`.
+Reviewer: Opus (independent; wrote none of the change). Range `main..e16a457` (`main` = `445ef2c`), final sim code `b90e422`. Files: `sim/crates/bb_game/src/live.rs`, `sim/crates/bb_game/tests/throw_choices.rs` and fixtures `tests/fixtures/a4/{5-60,5-149,0-17,2-117,11-203}.json`, `docs/agent-models.md` §5.7, `docs/calibration/2026-11-22-liner-single-jobs.md`, `docs/metrics-ledger.md`, TASKS.md, `observations.md`.
 
 ## Summary and verdict
 

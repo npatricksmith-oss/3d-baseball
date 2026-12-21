@@ -59,7 +59,7 @@ The row's "Nothing unexplained" holds, but it is incomplete. The 22 second-uncov
 
 ### P3-2. TASKS.md keeps a done item inside an open one
 
-`TASKS.md`: the saved-plays item now reads "(Play 102, Q-C (a), done on `work/mid-infield-jobs`: …)". TASKS.md's own rule is "An item that is done is deleted, not ticked and kept". "Resume here" still lists play 102 as next; that is the Coordinator's to replace at merge. **Fix:** drop the parenthesis and leave only item (3).
+TASKS.md: the saved-plays item now reads "(Play 102, Q-C (a), done on `work/mid-infield-jobs`: …)". TASKS.md's own rule is "An item that is done is deleted, not ticked and kept". "Resume here" still lists play 102 as next; that is the Coordinator's to replace at merge. **Fix:** drop the parenthesis and leave only item (3).
 
 ### P3-3. The deep-ball rule widens the chosen option (accepted, noted)
 

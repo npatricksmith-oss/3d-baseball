@@ -1,7 +1,7 @@
 # Review: the base map in the score bug (`work/base-map`, `904c1ea..127f3e9`)
 
 Reviewer: Sonnet (medium effort), who wrote none of the change. Date 2026-11-21.
-Range: three commits (`7023f2c` WIP, `b808f4a`, `127f3e9`). Files: `client/Source/BaseballClient/BbBaseMap.h` (new), `BbDirector.cpp/.h`, `BbHud.cpp/.h`, `docs/hud.md`, `observations.md`, `TASKS.md`.
+Range: three commits (`7023f2c` WIP, `b808f4a`, `127f3e9`). Files: `client/Source/BaseballClient/BbBaseMap.h` (new), `BbDirector.cpp/.h`, `BbHud.cpp/.h`, `docs/hud.md`, `observations.md`, TASKS.md.
 
 ## Summary
 
@@ -72,7 +72,7 @@ The director already does the same text match at `BbDirector.cpp:2393`; use one 
 3. **The 7 m and 1.8 m radii.** Both are named constants (`LitZoneM`, `HomeHideM`), documented. The 7 m misfires as in P2-1; I did not find a case of two runners at one base. The 1.8 m radius did not misfire in 411 plays (box position is about 1 m from the apex); a batter stepping back more than 1.8 m for a hold-up swing would show for an instant (not seen).
 4. **Is the check honest?** Partly; see P3-2.
 5. **Pictures.** The dots and lit bases are legible at the bug's size (see P3-3). Play 22 (`basemap_00_2.png`) shows the runner on second, lit with a dot; play 24 shows the force at second and the flicker.
-6. **Rules and code quality.** Game logic is in C++; the map is read once per tick on the game thread, as the figures are, with no stepping of anything new. Findings P3-1, P3-4, P3-5, P3-6. The `TASKS.md` edit (deleting the finished line) follows the rule at its top ("done is deleted"); the `observations.md` tick (`[x]` with a dated plain note) is in the owner's words and consistent with the code except that "no jump" has the P2-2 exception.
+6. **Rules and code quality.** Game logic is in C++; the map is read once per tick on the game thread, as the figures are, with no stepping of anything new. Findings P3-1, P3-4, P3-5, P3-6. The TASKS.md edit (deleting the finished line) follows the rule at its top ("done is deleted"); the `observations.md` tick (`[x]` with a dated plain note) is in the owner's words and consistent with the code except that "no jump" has the P2-2 exception.
 
 ## Verification
 

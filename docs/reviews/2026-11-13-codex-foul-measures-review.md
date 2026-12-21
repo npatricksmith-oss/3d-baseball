@@ -6,7 +6,7 @@ Reviewed `bcd7305..77aba6e` at `77aba6e1a03c179da32dcea1e9ef1b41c7a62d7d`, after
 
 ## P1 — The all-contact results do not support “above 40° matches MLB”
 
-**Location:** `docs/calibration/2026-11-13-foul-measures.md:29`, also lines 13 and 102; `TASKS.md:18`.
+**Location:** `docs/calibration/2026-11-13-foul-measures.md:29`, also lines 13 and 102; TASKS.md:18.
 
 The note correctly rejects the specific hypothesis about **well-timed** steep contact, but extends that result to all steep contact. Its own table contradicts the extension: at LA 40–50°, the default run gives 133/287 = **46.3%** foul versus MLB **66%**; at 50–60°, it gives 135/208 = **64.9%** versus **74%**. The full-game measurement independently gives 49.4% versus 66%, and 63.3% versus 74%, in these bins. These are substantial remaining steep-contact deficits.
 
@@ -16,7 +16,7 @@ A scratch probe aggregated the default competitive contacts above 40°: **401/66
 
 ## P1 — A clamped tip station does not establish the cause of the early whiff
 
-**Location:** `docs/calibration/2026-11-13-foul-measures.md:52`, also lines 102–104 and `TASKS.md:19`; supporting classification at `sim/crates/bb_game/examples/foul_diag.rs:132`.
+**Location:** `docs/calibration/2026-11-13-foul-measures.md:52`, also lines 102–104 and TASKS.md:19; supporting classification at `sim/crates/bb_game/examples/foul_diag.rs:132`.
 
 The **78.2% endpoint classification is reproducible**, but the note treats it as evidence that insufficient longitudinal reach caused those misses and that moving the hands would turn them into fouls. `contact::gap` clamps the ball's projection onto the bat axis to `[0, length]`. Thus `ClosestApproach.u == length` says that the closest axis point is the tip; the ball can simultaneously be far above or below the extended barrel. This is not a mutually exclusive physical diagnosis of “reach miss” versus “height miss.”
 
@@ -28,7 +28,7 @@ This probe isolates longitudinal reach; it neither implements nor disproves the 
 
 ## P1 — The −30° recommendation omits an existing overcorrection and understates what changes
 
-**Location:** `docs/calibration/2026-11-13-foul-measures.md:98`, also lines 105 and 109; `TASKS.md:25`.
+**Location:** `docs/calibration/2026-11-13-foul-measures.md:98`, also lines 105 and 109; TASKS.md:25.
 
 The gain from **23.7% to 27.5%**, the mean tilt of **31.9°**, and the median vertical bat angle of **−27.5°** all reproduce. However, the note singles out −35° as overshooting without reporting that **−30° already substantially overshoots the well-timed steep-contact bins that passed at baseline**:
 
@@ -80,7 +80,7 @@ The tool correctly counts caught foul flies as foul, as its module comment expla
 
 ## P3 — “Merged into main” is not the checked repository state
 
-**Location:** `TASKS.md:12`.
+**Location:** TASKS.md:12.
 
 At review time the feature branch points to `77aba6e`, while local `main` still points to **bcd7305**. `git merge-base --is-ancestor 77aba6e main` exits **1**. The new commit is therefore not merged into the repository's current main branch, contrary to “Resume here.”
 

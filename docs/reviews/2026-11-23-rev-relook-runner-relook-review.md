@@ -51,7 +51,7 @@ No real runner turns from a near base he might make to a far one he cannot. With
 
 ### P2-4. The ledger row and the TASKS lead misdiagnose the failed sends
 
-`docs/metrics-ledger.md` (newest §3 row, "Open"), `TASKS.md:40`, and the spec's line on the release read: "From first and third most sends that fail are 3σ misreads of a throw at its release (the race's `sigma_race_s` 0.2 s does not carry the read's own spread)."
+`docs/metrics-ledger.md` (newest §3 row, "Open"), TASKS.md:40, and the spec's line on the release read: "From first and third most sends that fail are 3σ misreads of a throw at its release (the race's `sigma_race_s` 0.2 s does not carry the read's own spread)."
 
 *What the traces show.*
 - **From first:** destination flips (P2-1) at 1.4–2.9σ that move the believed time by 1.5–2.5 s. That is a structural fault of the read, not a spread `sigma_race_s` should carry.

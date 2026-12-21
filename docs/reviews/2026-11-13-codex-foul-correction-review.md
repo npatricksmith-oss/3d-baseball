@@ -4,7 +4,7 @@ Reviewed `fb4af8d..e3c6022ad62d84e83916d2160b4c0731ea3e286e` after reading `CLAU
 
 ## P2 — Foul rate conditional on AD is not invariant under correction
 
-**Location:** `docs/calibration/2026-11-13-foul-measures.md:231`–`:232`, also `:197`, `:235`; repeated in `TASKS.md:41`.
+**Location:** `docs/calibration/2026-11-13-foul-measures.md:231`–`:232`, also `:197`, `:235`; repeated in TASKS.md:41.
 
 The experiment supports “these settings do not close the foul deficit,” but not the categorical conclusion that correction is not a foul lever or that foul rate within an AD bin is independent of which swings reach it. AD alone does not specify the contact map's inputs: height, pitch state, barrel station and swing geometry also matter. Correction changes those inputs and their distribution within each bin.
 
@@ -37,7 +37,7 @@ Across competitive swings with both truth crossings, the absolute discrepancy ha
 
 ## P2 — The exact velocity identity does not establish the claimed face/spray identity
 
-**Location:** `docs/calibration/2026-11-13-foul-measures.md:236`; resulting next-step rationale in `TASKS.md:49`.
+**Location:** `docs/calibration/2026-11-13-foul-measures.md:236`; resulting next-step rationale in TASKS.md:49.
 
 For v1, the exact identity is
 

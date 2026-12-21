@@ -1007,4 +1007,4 @@ Unexplained or unvalidated, most consequential first.
 
 ## 6. Where this came from
 
-Rows up to A3 were rebuilt on 2026-11-14 from the 53 session transcripts on disk, then checked against the commit log, TASKS.md, and the calibration notes and reviews. Where a note exists it is the authority; numbers found only in a session are in the 2026-10-31 section and the "uncommitted steps" row, and have no way to be re-derived except by checking out the commit and running it. Seed sets and game counts are as the sessions recorded them; "seed not recorded" means exactly that.
+Rows up to A3 were rebuilt on 2026-11-14 from the 53 session transcripts on disk, then checked against the commit log, the task list of the time, and the calibration notes and reviews. Where a note exists it is the authority; numbers found only in a session are in the 2026-10-31 section and the "uncommitted steps" row, and have no way to be re-derived except by checking out the commit and running it. Seed sets and game counts are as the sessions recorded them; "seed not recorded" means exactly that.

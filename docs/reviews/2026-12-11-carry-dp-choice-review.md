@@ -1,7 +1,7 @@
 # Independent Review: Carrier Double-Play Continuation and Post-Touch Plant (`work/carry-dp-choice`)
 
 - **Branch / commits reviewed:** `work/carry-dp-choice` (`6ce59cb`, `40a8354`) against `origin/main` (`fd4baf6`)
-- **Files changed:** `sim/crates/bb_game/src/live.rs`, `sim/crates/bb_game/src/live/holder.rs`, `docs/agent-models.md`, `docs/metrics-ledger.md`, `observations.md`, `TASKS.md`
+- **Files changed:** `sim/crates/bb_game/src/live.rs`, `sim/crates/bb_game/src/live/holder.rs`, `docs/agent-models.md`, `docs/metrics-ledger.md`, `observations.md`, TASKS.md
 - **Verdict:** Ready to merge after addressing P2-1 (no P1 blockers).
 
 ## Summary

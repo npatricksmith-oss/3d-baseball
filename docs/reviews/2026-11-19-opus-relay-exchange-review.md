@@ -87,7 +87,7 @@ A real runner would not take a third baseman who stepped 3 m off the bag to glov
 
 ### P3-5. TASKS.md's "first to home on a double is 53%" is stale
 
-*Where:* `TASKS.md:42`.
+*Where:* TASKS.md:42.
 
 *What happens:* the repository's own `extra_base_rates` (scorer's ruling, seeds 0–99, this branch) gives 65 of 84 (77.4%). The worker's `zz_relay_probe` gives the identical 65 of 84 on the same seeds, so the two counts agree. The 53–54% dates from the 2026-11-15 runner-reads build (ledger: 54.1%). The current figure is about 77%, against MLB's 38%. The gap is twice what TASKS.md says.
 
