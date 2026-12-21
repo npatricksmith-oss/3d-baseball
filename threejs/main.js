@@ -7,7 +7,7 @@ import { loadAthlete } from './athlete.js'
 import { advancePitch, inningControls } from './inning.js'
 import { cardFor, lineScoreCard, nextAfterCard } from './linescore.js'
 import { gameWeather } from './weather.js'
-import { scoreboard } from './scoreboard.js'
+import { pitchReadout, scoreboard } from './scoreboard.js'
 import { resolveView } from './camera.js'
 import { createScene } from './scene.js'
 import { signAt } from './third-coach.js'
@@ -127,7 +127,7 @@ async function start() {
     time.min = startTime
     if (inning) controls(list.selectedIndex)
     time.max = maxTime
-    byId('mph').textContent = play.speed == null ? 'Pickoff' : Math.round(play.speed * 2.23694) + ' mph'
+    byId('mph').textContent = ''
     const cueItems = sideChange
       ? [...info.cues, { name: 'Change sides', t: play.duration + 0.01 }]
       : info.cues
@@ -227,7 +227,12 @@ async function start() {
         : call
           ? `${UMPIRE_TITLES[call.umpire]} · ${call.label}`
           : t < 0 ? 'Animated setup' : 'Rust replay'
-    if (inning) board(list.selectedIndex, t >= Math.min(info.ballEnd, play.duration), Math.min(t, play.duration))
+    const boardTime = Math.min(t, play.duration)
+    const readout = pitchReadout(play, boardTime, info)
+    const mphEl = byId('mph')
+    mphEl.textContent = readout.text || (play.pitch?.call === 'Pickoff' || play.speed == null ? 'Pickoff' : '')
+    mphEl.hidden = !mphEl.textContent
+    if (inning) board(list.selectedIndex, t >= Math.min(info.ballEnd, play.duration), boardTime, info)
     highlightCue()
     render(play, t, view.value, info, running, dt, uniforms, weather, zoneOn && !card.visible, {
       plays: data.plays,
