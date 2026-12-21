@@ -37,6 +37,14 @@ has loaded.
   to pause and scrub. The left and right arrows step by 1/60 second.
   Hold Shift to step by 0.1 second. Ctrl+Left and Ctrl+Right go to the
   previous and next play (Alt+Left would clash with the browser's Back).
+- In an inning or whole-game replay, a **line score** card covers the field when a
+  half-inning ends and again after the last out of the game: a row for each club with
+  its runs by inning (nine columns, more in extra innings), then runs, hits and errors,
+  and an X for a last home half that was never batted. It stays up for five real
+  seconds at any speed, then the next half begins. **Pause** (or Space) holds the
+  countdown; **Enter** continues at once. Every figure is the simulator's box score,
+  exported on the play that ends the half. League games name the clubs by their nicknames;
+  an exhibition's clubs are called Away and Home in the simulator, so the card says so.
 - Select a named moment to pause there. A pitch starts its clock at **Release**.
   A pickoff starts at **Step** and the ball leaves the hand at **Throw**. **Contact**
   uses the precise recorded collision, even when the displayed clock rounds
