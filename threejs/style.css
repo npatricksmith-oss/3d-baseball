@@ -272,18 +272,25 @@ canvas, #scoreboard, #line-score {
   z-index: 1;
   place-self: start;
   margin: 12px;
-  padding: 10px 14px;
+  padding: 7px 14px;
   background: #0c1a27ed;
   border-radius: 7px;
   max-width: min(345px, 94vw);
-  font: 600 clamp(11px, 1.3vw, 14px)/1.55 system-ui, sans-serif;
+  font: 600 clamp(11px, 1.3vw, 14px)/1.2 system-ui, sans-serif;
   pointer-events: none;
 }
 #scoreboard > * {
   white-space: pre-wrap;
 }
-#scoreboard strong, #scoreboard div:last-child {
+#scoreboard strong, #scoreboard .last-play {
   color: var(--gold);
+}
+#weather {
+  border-top: 1px solid #ffffff30;
+  margin-top: 3px;
+  padding-top: 2px;
+  color: #c2e3f6;
+  font-size: 0.92em;
 }
 #scoreboard .score-status {
   display: flex;
