@@ -57,7 +57,7 @@ const pages = [[1280, 690], [1280, 800], [1720, 1330], [3440, 1330], [1920, 1080
 
 function behindHome(width, height, side) {
   const play = { batter: 1, actors: [{ id: 1, track: [[0, [side * 0.6, 0, 0]]] }], bat: [] }
-  const { position, target, fov } = framing(play, 0, { mode: 'box' }, width / height, [])
+  const { position, target, fov } = framing(play, 0, { mode: 'action' }, width / height, [])
   const camera = new T.PerspectiveCamera(fov, width / height, 1, 1e5)
   camera.up.set(0, 0, 1)
   camera.position.copy(position)

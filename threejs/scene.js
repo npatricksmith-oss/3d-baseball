@@ -1,7 +1,7 @@
 import * as T from 'three'
 import { mesh, park } from './field.js'
 import { ballAt } from './tracks.js'
-import { coachPose, gestureStart, signAt, thirdCoach } from './third-coach.js'
+import { coachPose, thirdCoach } from './third-coach.js'
 import { fieldingAt } from './tags.js'
 import { framing, shotAt } from './camera.js'
 import { contactShadows } from './contact-shadow.js'
@@ -188,13 +188,7 @@ export function createScene(canvas, data, athlete) {
       bat.position.copy(drawnBat.position)
       bat.quaternion.copy(drawnBat.rotation)
     }
-    // The centre-field lens follows a pitch to home and crops out the bags.
-    const wide = view === 'broadcast' && play.pitch?.call === 'Pickoff' &&
-      (!sequence.length || t < sequence[0].at)
-    const sign = signAt(play, t)
-    const shot = view === 'broadcast' && sign && t - gestureStart(play, sign) < 0.96
-      ? { mode: 'coach', runner: sign.runner }
-      : shotAt(wide ? 'field' : view, t, timing, sequence)
+    const shot = shotAt(view, t, timing, sequence, play)
     trail.visible =
       ball.visible &&
       !!timing &&
@@ -206,7 +200,7 @@ export function createScene(canvas, data, athlete) {
       shot,
       camera.aspect,
       sequence,
-      { base: data.park.base, ball: ball.position },
+      { base: data.park.base, ball: ball.position, park: data.park },
     )
     camera.position.set(position.x, position.z, -position.y)
     camera.lookAt(target.x, target.z, -target.y)
@@ -217,14 +211,24 @@ export function createScene(canvas, data, athlete) {
       projection.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse),
     )
     const fovScale = 2 * Math.tan((fov * Math.PI) / 360)
-    glint.visible = shot.mode === 'chase' && trail.visible
-    glint.scale.setScalar((6 * fovScale) / height)
+    const wideView =
+      shot.mode === 'birds-eye' ||
+      shot.mode === 'broadcast-high' ||
+      shot.mode.startsWith('stands-')
+    // Relax fog in wide stadium views so outfielders and the wall stay crisp.
+    scene.fog.near = wideView ? 140 : 68
+    scene.fog.far = wideView ? 420 : 262
+    const showGlint =
+      ball.visible &&
+      (shot.mode === 'birds-eye' ||
+        ((shot.mode === 'action' || shot.mode === 'broadcast-high' || shot.mode.startsWith('stands-')) &&
+          trail.visible))
+    glint.visible = showGlint
+    const glintPx = shot.mode === 'birds-eye' ? 8.5 : 6.5
+    glint.scale.setScalar((glintPx * fovScale) / height)
     shadows.begin()
     const visible = new Set()
     for (const actor of [...play.actors, thirdCoach(play)]) {
-      // The low lens occupies the catcher's space during the pitch.
-      if (shot.mode === 'box' && actor.fielding && (actor.id & 127) === 2) continue
-      if ((shot.mode === 'side' || shot.mode === 'portrait') && actor.fielding) continue
       let pose
       if (actor.coach) pose = coachPose(play, actor, t, data.park.base)
       else if (batting && actor === hitter) pose = swingPose(play, actor, hitterTime, batting, data.park.base)
@@ -263,9 +267,17 @@ export function createScene(canvas, data, athlete) {
     // Keep the shadow map concentrated around the action in close views.
     sun.shadow = ratio < 0.9 ? motionShadow : detailShadow
     const radius =
-      { coach: 12, runner: 6, duel: 15, field: 52, follow: 48, plate: 22, box: 6, chase: 34, base: 8 }[
-        shot.mode
-      ] ?? 3.2
+      {
+        'broadcast-pitch': 16,
+        'broadcast-high': 52,
+        'broadcast-base': 11,
+        'broadcast-coach': 12,
+        action: 32,
+        'stands-lf': 68,
+        'stands-home': 68,
+        'stands-rf': 68,
+        'birds-eye': 78,
+      }[shot.mode] ?? 16
     Object.assign(sun.shadow.camera, { top: radius, right: radius, bottom: -radius, left: -radius })
     sun.shadow.camera.updateProjectionMatrix()
     sun.target.position.set(target.x, 0, -target.y)

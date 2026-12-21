@@ -49,36 +49,13 @@ has loaded.
   A pickoff starts at **Step** and the ball leaves the hand at **Throw**. **Contact**
   uses the precise recorded collision, even when the displayed clock rounds
   to milliseconds. **Replay** starts again from setup.
-- **Broadcast** holds **Center field** through contact, then cuts to the
-  overhead **Infield** view angled down across the field during flight
-  (including fouls, home runs, and long throw gaps) instead of cutting to
-  **Batter** or tilting up with **Follow ball**. It still cuts to fielders
-  for catches, throws, and tags, and **Batter** and **Follow ball** remain
-  available as inspection views.
-- **Center field** keeps the pitcher and plate together. **Home plate** looks
-  out toward the mound. **Catcher** shows the target and the rise after the
-  swing. **Infield** shows the whole defense. **Follow ball** tracks the ball.
-- **Batter** and **Batter close-up** isolate the hitter by hiding defenders.
-  **Lead runner** follows the runner ahead of the batter when present.
-  **Pitcher** follows the delivery arm. **Fielder** stays with the first
-  defender who plays the ball. **Receiver** follows subsequent recipients.
-  The two fielding choices are disabled when their subjects are absent.
+- Choose from four camera angles in the **Camera** menu (with **Broadcast** as the default):
+  - **Broadcast** mimics MLB television coverage, switching dynamically between real ballpark camera positions as the play unfolds: the center-field telephoto lens during the pitch and contact, a fixed high-home press-box camera that pans and zooms smoothly across the field after contact (angled downward on the players, widening for hits and baserunning action, and lingering past the wall on home runs), base/line cameras for decisive throws, double-play pivots, steals, pickoffs, and tags, and brief cuts to the third-base coach's signal.
+  - **Action cam** starts slightly above behind the catcher (keeping catcher, batter, plate, pitcher, and skyline in view) and glides smoothly along the field after contact toward the fielder making the play. It zooms in closer on a fielder attempting to catch a fly ball and stays further away on a hit or when there is action elsewhere on the bases.
+  - **Stands** offers three fixed lower-bowl spectator seats (**Left field side**, **Behind home**, and **Right field side**) positioned inside each ballpark's seating bowl, with the spectator's gaze turning naturally toward live action.
+  - **Birds-eye view** holds a static zoomed-out view of the entire field—from the catcher through both foul poles, the outfield wall, and partial center-field bleachers—with relaxed fog and a bright ball glint so every player and the ball remain easy to follow.
 
-## Game view
-
-Select **Game view** for a low angle behind home. The catcher is hidden
-while the lens occupies his position. After contact, the camera stays low
-for up to 2.4 metres of flight. It switches sooner if a steep pop-up or
-wide foul would approach the edge of the picture. The higher camera follows
-the flight, tilts up for high pop-ups, narrows on the catch and opens up
-for the throw.
-A soft white glint makes the distant ball easier to see. The game camera
-cuts to foul territory for the final throw to a bag and follows the
-receiver if he carries the ball away. Try play 9 to see
-the runner and receiver together. **Broadcast** remains the default, with
-the close views for studying individual movements.
-
-The seating rows and crossed mowing lines give the moving camera
+The seating rows and crossed mowing lines give the moving cameras
 fixed background landmarks. Spectators are a static, locally drawn
 texture on staggered rows. Soft shadows under the cleats fade as each
 foot rises. Park and base dimensions still come from the replay.
@@ -170,8 +147,8 @@ On an ordinary pitch the catcher stays in his crouch and reaches for
 the ball with his mitt. Try the first pitch of seed 23, inning 1, in
 **Catcher** view to see him take a low swinging strike.
 
-On a steal, **Broadcast** and **Game view** cut from the catcher’s throw
-to the play at the base. The ball stays in the catcher’s glove until his
+On a steal, **Broadcast** cuts from the catcher’s throw to the play at the
+base, and **Action cam** glides smoothly along the infield toward the tag. The ball stays in the catcher’s glove until his
 throwing hand takes it, then follows that hand until release. Select
 **Tag** to pause when the glove touches the runner.
 The tag remains visible even when the runner beats it (seed 150, inning 1, play 21).
@@ -428,7 +405,7 @@ actor paths, bat, ball and collision. This client has no Unreal dependencies.
   walk back to first in the reels of seeds 1, 2, 3, 97 and 108. Each walk
   back at that pace must land a step on the heel. Seed 3's left-handed
   hitters don't yet, so their walks run as a todo check.
-  The Game view test checks every frame at 60 Hz for balls that rise above
+  The Action cam test checks every frame at 60 Hz for balls that rise above
   10 metres, including fouls, at 16:9, 4:3 and portrait sizes. It covers
   the first inning of seeds 1, 6, 18, 22 and 23 and the third inning of seed 1.
   `npm run build` exports seed 1 and builds the site in `dist/`.

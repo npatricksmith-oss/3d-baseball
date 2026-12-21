@@ -147,10 +147,11 @@ checkEvents('a full diving pickup keeps both arms in proportion through the rise
   },
 )
 
-function visible({ play, events, timing }, index, t) {
-  const shot = shotAt('broadcast', t, timing, events)
-  assert.deepEqual(shot, { mode: 'fielder', index })
-  const { position, target, fov } = framing(play, t, shot, 16 / 9, events)
+function visible({ play, events, timing, park }, index, t, expectedMode) {
+  const shot = shotAt('broadcast', t, timing, events, play)
+  if (expectedMode) assert.deepEqual(shot, { mode: expectedMode, index })
+  else assert.ok(shot.mode === 'broadcast-high' || shot.mode === 'broadcast-base', `unexpected shot ${shot.mode}`)
+  const { position, target, fov } = framing(play, t, shot, 16 / 9, events, { base: park?.base, park })
   const camera = new PerspectiveCamera(fov, 16 / 9, 0.1, 500)
   camera.up.set(0, 0, 1)
   camera.position.copy(position)
@@ -227,13 +228,13 @@ checkEvents('Broadcast cuts to the pitcher covering first before the catch',
     const { events, timing, cues } = game
     const at = e.at
     assert.ok(cues.some((c) => c.name === 'Receive' && c.t === at))
-    assert.equal(shotAt('broadcast', events[index - 1].throwAt, timing, events).index, index - 1)
+    assert.equal(shotAt('broadcast', events[index - 1].throwAt, timing, events, game.play).mode, 'broadcast-high')
     const pitcher = game.pose(e, at)
     const pocket = glove(pitcher).hand
     assert.ok(pocket.distanceTo(e.point) < 1e-6)
     assert.ok(pocket.clone().sub(pitcher.neck).dot(forward(pitcher.chest)) > 0.25)
-    visible(game, index, at - 1 / 60)
-    visible(game, index, at)
+    visible(game, index, at - 1 / 60, 'broadcast-base')
+    visible(game, index, at, 'broadcast-base')
   },
 )
 

@@ -42,7 +42,7 @@ test('both signs are visible, independent of the response and safe to seek', () 
       sign.runnerGo = sign.go
       assert.deepEqual(pose(t), p, 'the runner cannot redirect the signal')
       for (const aspect of [0.65, 1.78]) {
-        const shot = { mode: 'coach', runner: sign.runner }
+        const shot = { mode: 'broadcast-coach', runner: sign.runner }
         const { position, target, fov } = framing(play, t, shot, aspect, [])
         const camera = new PerspectiveCamera(fov, aspect)
         camera.up.set(0, 0, 1)

@@ -15,10 +15,12 @@ LABEL = "play-report"
 LABEL_COLOR = "1d76db"
 LABEL_TEXT = "A moment Nathan flagged while watching a game"
 CAMERAS = {
-    "broadcast": "Broadcast", "game": "Game view", "duel": "Center field", "side": "Batter",
-    "portrait": "Batter close-up", "runner": "Lead runner", "pitcher": "Pitcher", "catcher": "Catcher",
-    "fielder": "Fielder", "receiver": "Receiver", "plate": "Home plate", "follow": "Follow ball",
-    "field": "Infield",
+    "broadcast": "Broadcast",
+    "action": "Action cam",
+    "stands-lf": "Stands · Left field side",
+    "stands-home": "Stands · Behind home",
+    "stands-rf": "Stands · Right field side",
+    "birds-eye": "Birds-eye view",
 }
 MAX_BODY = 8192
 
@@ -105,7 +107,7 @@ def body(report, meta, *, commit, saved, hash_link):
         ("Moment", f"{report['time']:.3f} s on the replay clock"),
     ]
     if report["camera"]:
-        rows.append(("Camera", CAMERAS[report["camera"]]
+        rows.append(("Camera", CAMERAS.get(report["camera"], report["camera"])
                      + (f", {report['speed']}× speed" if report["speed"] else "")))
     rows.append(("Game code", f"`{commit}`" if commit else "unknown"))
     if saved:

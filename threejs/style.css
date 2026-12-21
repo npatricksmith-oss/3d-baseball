@@ -74,7 +74,7 @@ header {
   margin-left: auto;
 }
 #view {
-  min-width: 148px;
+  min-width: 192px;
 }
 main {
   flex-direction: column;
