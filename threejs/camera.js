@@ -654,7 +654,8 @@ export function framing(play, t, shot, aspect, events, { base = 27.432, ball, pa
           a.id !== event.actor.id &&
           poseAt(a.track, play.pivotSlide.at).position.distanceTo(secondBag) < 3,
       )
-      const offset = crowded ? new V(lane * 1.4, lane * 6.0, 2.3) : new V(5.2, 4.0, 2.0)
+      // Stay on the home side looking across the baseline (+Y) so the shot never flips 180°.
+      const offset = crowded ? new V(-lane * 1.4, -6.0, 2.3) : new V(-5.2, -4.0, 2.0)
       position.copy(target).addScaledVector(offset, fit)
       fov = 34
       return { position, target, fov }
@@ -669,8 +670,8 @@ export function framing(play, t, shot, aspect, events, { base = 27.432, ball, pa
       const room = 1 + 1.45 * early
 
       if (event.base === 4) {
-        // Play at home plate: MLB Camera 5 (Low First) looking directly across the plate.
-        position.copy(target).addScaledVector(new V(9.5, 4.2, 2.4 + early * 1.0), Math.max(1, 1.35 / aspect) * room)
+        // Play at home plate: MLB Camera 5 (Low First) from the home side looking across the plate.
+        position.copy(target).addScaledVector(new V(9.5, -4.2, 2.4 + early * 1.0), Math.max(1, 1.35 / aspect) * room)
       } else if (event.base === 2 || (!event.base && Math.abs(bag.x) < 6 && bag.y > 24)) {
         // Play at 2nd base (steal, force, tag): high infield angle from 1st/3rd side.
         const camSide = event.actor && actorRoot(play, event.actor, t, base).x >= 0 ? -1 : 1
@@ -678,11 +679,12 @@ export function framing(play, t, shot, aspect, events, { base = 27.432, ball, pa
           .copy(target)
           .addScaledVector(new V(camSide * 8.2, -5.8, 3.1 + early * 1.1), Math.max(1, 1.35 / aspect) * room)
       } else {
-        // Play at 1st or 3rd base: broadcast foul-line angle showing stretch/tag and runner.
+        // Play at 1st or 3rd base: broadcast foul-line angle from the home side
+        // showing stretch/tag and runner without flipping behind the bag (#466, #472).
         const bSide = Math.sign(bag.x) || 1
         position
           .copy(target)
-          .addScaledVector(new V(bSide * 7.2, 4.6, 2.3 + early * 1.2), Math.max(1, 1.4 / aspect) * room)
+          .addScaledVector(new V(bSide * 7.2, -4.6, 2.3 + early * 1.2), Math.max(1, 1.4 / aspect) * room)
       }
       fov = 32
       return { position, target, fov }

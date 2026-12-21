@@ -170,6 +170,112 @@ test('Broadcast skips base cut on throws to an empty bag while keeping contested
   t.diagnostic(`${contestedThrows} contested base cuts kept, ${emptyThrows} empty-base throws kept on High Home`)
 })
 
+test('Broadcast base and pickoff cameras stay on the home side without flipping 180 deg (#466, #472)', (t) => {
+  const counts = { '1b': 0, '2b': 0, '3b': 0, 'dp-pivot': 0 }
+  let minFy = Infinity
+  for (const { plays, park } of sample) {
+    for (const play of plays) {
+      const { timing, events } = review(play)
+      const isPickoff = play.pitch?.call === 'Pickoff'
+      const start = isPickoff ? (play.deliveryStart ?? 0) : timing ? timing.contact + 0.25 : 0
+      const highFrame = framing(play, start, { mode: 'broadcast-high', index: 0 }, 16 / 9, events, {
+        base: park.base,
+        park,
+      })
+      const highFwdY = highFrame.target.y - highFrame.position.y
+      assert.ok(highFwdY > 0, 'High Home faces +Y')
+      for (let time = start; time <= play.duration; time += 0.1) {
+        const shot = shotAt('broadcast', time, timing, events, play)
+        if (shot.mode !== 'broadcast-base') continue
+        for (const aspect of [16 / 9, 4 / 3]) {
+          const frame = framing(play, time, shot, aspect, events, { base: park.base, park })
+          const fy = frame.target.y - frame.position.y
+          assert.ok(
+            fy > 0,
+            `flipped broadcast-base camera (fy=${fy.toFixed(2)}) on "${play.summary}" at t=${time.toFixed(2)}`,
+          )
+          assert.ok(fy * highFwdY > 0, 'base camera flipped relative to High Home')
+          minFy = Math.min(minFy, fy)
+        }
+        const e = events[shot.index]
+        const isDP =
+          e &&
+          play.pivotSlide &&
+          e.actor.id === play.pivotSlide.fielder &&
+          e.at <= play.pivotSlide.at &&
+          (e.throwAt ?? Infinity) >= play.pivotSlide.at
+        if (isDP) counts['dp-pivot']++
+        else if (e?.base === 2 || (!e?.base && e && Math.abs((e.bag ?? e.point).x) < 6 && (e.bag ?? e.point).y > 24))
+          counts['2b']++
+        else if (e?.base === 3 || (e && (e.bag ?? e.point).x < 0)) counts['3b']++
+        else counts['1b']++
+      }
+    }
+  }
+  for (const [kind, n] of Object.entries(counts)) {
+    assert.ok(n > 0, `expected sample plays with ${kind} Broadcast base cuts`)
+  }
+
+  // Also cover branches that may be absent from the small sample reel:
+  // pickoff with no catch event, pickoffs at 1B/2B/3B, home plate, and crowded DP pivots.
+  const base = 27.432
+  const d = base / Math.SQRT2
+  const bags = [
+    [1, new Vector3(d, d, 0)],
+    [2, new Vector3(0, 2 * d, 0)],
+    [3, new Vector3(-d, d, 0)],
+    [4, new Vector3(0, 0, 0)],
+  ]
+  const pitcher = { id: 129, fielding: true, track: [[0, [0, 18.44, 0]], [2, [0, 18.44, 0]]] }
+  const runner = { id: 2, fielding: false, track: [[0, [d - 1.5, d + 1.5, 0]], [2, [d, d, 0]]] }
+  const batter = { id: 1, fielding: false, track: [[0, [0.9, 0, 0]], [2, [0.9, 0, 0]]] }
+  const noEvtPickoff = {
+    batter: 1,
+    pitch: { call: 'Pickoff' },
+    actors: [batter, runner, pitcher],
+    ball: [[0, [0, 18.44, 1.8], [0, 0, 0]]],
+  }
+  const fNoEvt = framing(noEvtPickoff, 0.2, { mode: 'broadcast-base', index: -1, pickoff: true }, 16 / 9, [], { base })
+  assert.ok(fNoEvt.target.y - fNoEvt.position.y > 0, 'pickoff without event faces +Y')
+  for (const [b, bag] of bags) {
+    const fielder = { id: 130 + b, fielding: true, track: [[0, [bag.x, bag.y, 0]], [2, [bag.x, bag.y, 0]]] }
+    const play = {
+      batter: 1,
+      pitch: { call: b === 4 ? 'InPlay' : 'Pickoff' },
+      actors: [batter, runner, pitcher, fielder],
+      ball: [
+        [0, [0, 18.44, 1.8], [0, 0, 0]],
+        [0.6, [bag.x, bag.y, 1.1], [0, 0, 0]],
+      ],
+    }
+    const events = [{ at: 0.6, base: b, bag, point: new Vector3(bag.x, bag.y, 1.1), actor: fielder }]
+    for (const time of [0.1, 0.6]) {
+      const f = framing(play, time, { mode: 'broadcast-base', index: 0, pickoff: b !== 4 }, 16 / 9, events, { base })
+      const fy = f.target.y - f.position.y
+      assert.ok(fy > 0, `base ${b} t=${time} flipped (fy=${fy.toFixed(2)})`)
+      minFy = Math.min(minFy, fy)
+    }
+  }
+  for (const exitY of [2 * d + 2, 2 * d - 2]) {
+    const pivot = { id: 132, fielding: true, track: [[0, [0, 2 * d, 0]], [1, [0, exitY, 0]]] }
+    const extra = { id: 134, fielding: true, track: [[0, [0.8, 2 * d + 0.5, 0]], [1, [0.8, 2 * d + 0.5, 0]]] }
+    const play = {
+      batter: 1,
+      pivotSlide: { fielder: 132, at: 0.5, end: 1.0 },
+      actors: [batter, runner, pivot, extra],
+      ball: [
+        [0, [d, d, 1.0], [0, 0, 0]],
+        [0.5, [0, 2 * d, 1.0], [0, 0, 0]],
+      ],
+    }
+    const events = [{ at: 0.5, base: 2, bag: new Vector3(0, 2 * d, 0), point: new Vector3(0, 2 * d, 1.0), actor: pivot }]
+    const f = framing(play, 0.5, { mode: 'broadcast-base', index: 0 }, 16 / 9, events, { base })
+    assert.ok(f.target.y - f.position.y > 0, `crowded DP pivot (exitY=${exitY.toFixed(1)}) flipped`)
+    minFy = Math.min(minFy, f.target.y - f.position.y)
+  }
+  t.diagnostic(`1b=${counts['1b']}, 2b=${counts['2b']}, 3b=${counts['3b']}, dp-pivot=${counts['dp-pivot']}, plus synthetic pickoffs/home/crowded-DP; min forward.y=${minFy.toFixed(2)}`)
+})
+
 test('Broadcast pitch camera frames the pitcher head to cleats with the mound, batter, catcher and plate (#499)', (t) => {
   let pitches = 0
   let frames = 0
