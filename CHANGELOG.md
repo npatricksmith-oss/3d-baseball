@@ -2,6 +2,7 @@
 
 GitHub collects one line per merged pull request, newest first, with the US Eastern merge date and PR number. Changelog-only PRs are exempt (see [the workflow](docs/changelog.md)).
 
+- 2026-12-21 · #524 · Zoomed out the Broadcast pitch camera slightly so the pitcher's cleats and the whole dirt mound stay visible while keeping him prominent on screen.
 - 2026-12-21 · #522 · Show managers, reserves, and active bench players reacting to the play in both dugouts, and walk players and coaches on and off the field between half-innings without duplicating the leadoff hitter or catcher.
 - 2026-12-21 · #520 · Players shift their weight with each stride, fielders plant earlier on set throws, and pitchers wind up with the bases empty and brake over the front leg.
 - 2026-12-21 · #519 · Kept the Broadcast camera on High Home instead of cutting to a base when a throw arrives with no runner approaching that bag.
