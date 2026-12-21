@@ -2,6 +2,7 @@
 
 GitHub collects one line per merged pull request, newest first, with the US Eastern merge date and PR number. Changelog-only PRs are exempt (see [the workflow](docs/changelog.md)).
 
+- 2026-12-21 · #528 · Kept Broadcast base and pickoff cameras facing forward from the home side so plays no longer flip 180 degrees behind the bag.
 - 2026-12-21 · #527 · Players shift their weight into starts and turns, lead throws with their hips and keep their cleats planted through the stride.
 - 2026-12-21 · #524 · Zoomed out the Broadcast pitch camera slightly so the pitcher's cleats and the whole dirt mound stay visible while keeping him prominent on screen.
 - 2026-12-21 · #522 · Show managers, reserves, and active bench players reacting to the play in both dugouts, and walk players and coaches on and off the field between half-innings without duplicating the leadoff hitter or catcher.
