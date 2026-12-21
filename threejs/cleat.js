@@ -186,7 +186,7 @@ export function drawCleat({ add, loft, seam }, kit) {
     ])
     for (const [x, y] of [
       [-0.12, 0.027],
-      [-0.074, 0.027],
+      [-0.074, 0.032],
       [0.006, 0.026],
       [0.046, 0.026],
     ]) {
