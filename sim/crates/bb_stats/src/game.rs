@@ -581,7 +581,7 @@ fn read_book(bytes: &[u8], scorer: BookScorer) -> Result<GameBook, LogError> {
                             l.whiffs += whiff as u32;
                             l.zone += zone as u32;
                             l.zone_swings += (zone && p.swung) as u32;
-                            l.chases += (p.in_zone == Some(false) && p.swung) as u32;
+                            l.chases += (!zone && p.swung) as u32;
                             l.called += called as u32;
                         }
                     }
@@ -592,7 +592,7 @@ fn read_book(bytes: &[u8], scorer: BookScorer) -> Result<GameBook, LogError> {
                         l.whiffs += whiff as u32;
                         l.zone += zone as u32;
                         l.zone_swings += (zone && p.swung) as u32;
-                        l.chases += (p.in_zone == Some(false) && p.swung) as u32;
+                        l.chases += (!zone && p.swung) as u32;
                         l.called += called as u32;
                         l.fbv_n += p.fastball as u32;
                         l.fbv_dms += if p.fastball { dms } else { 0 };

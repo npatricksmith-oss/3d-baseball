@@ -29,6 +29,8 @@ Numbers are only comparable within one seed set and game count. The standard set
 
 ## 1. Where the numbers stand
 
+*2026-12-20, momentum-building runner acceleration (PR #443, `agy/batter-exit-and-runner-accel`, on `d4d6844`). Runs per team-game 3.54 → 3.61 [3.42 → 3.56], K 19.0% → 19.1% [19.5% → 19.2%], BB 11.9% → 12.0% [12.0% → 12.0%], HR/PA 2.44% → 2.47% [2.33% → 2.32%], reached on BIP 28.2% → 27.8% [28.0% → 27.6%], SB/CS 407/88 → 393/107 [393/96 → 372/85], pickoff outs 13 → 12 [14 → 14]. Zero rules warnings in either 300-game set. See §3.*
+
 *2026-12-20, #84 with #91 integrated (`1423f550`). Reference runs per team-game 3.53 [3.39], K 19.1% [19.5%], BB 11.9% [12.0%], HR/PA 2.45% [2.30%], reached on BIP 28.8% [28.4%]. No warnings in either set. See §3 for both comparisons.*
 
 The club parks study (#84) and the slide and coaching study (#91) both used `a059cb19` as their baseline. The figures below show each change separately.
@@ -303,6 +305,29 @@ Runs per team-game. A break in the table means the sample changed and the next n
 The "5.48" at the top of the last block is a coincidence of two samples: the dive-fix review's 3 × 200-game endpoint was 5.4783 and the 300-game seeds 0–299 figure before A5 was also 5.48. Nobody reconciled them.
 
 ## 3. The rows
+
+### 2026-12-20 (momentum-building runner acceleration & batter exit transition, PR #443)
+
+Compared `d4d6844` to `agy/batter-exit-and-runner-accel` (runners start slower and build momentum up to top speed via `START_ACCEL_FRAC = 0.20`, `START_RAMP_FRAC = 0.60`, `START_TAU_SCALE = 0.62`, preserving the 4.10 s standing 90-ft time and keeping pickoff `dive_tick` on the explosive single-step lunge; also fixes a post-dive fielder scramble guard when the diver already secured the ball). Both sets use the locked release CLI on Cedar Hollow with 300 games per CLI seed.
+
+| Measure | Seed 0 | Seed 1000 |
+|:---|:---|:---|
+| Runs per team-game | 3.54 → 3.61 | 3.42 → 3.56 |
+| PA per team-game | 37.9 → 38.4 | 38.1 → 37.7 |
+| Pitches per game | 280 → 285 | 280 → 278 |
+| K% | 19.0% → 19.1% | 19.5% → 19.2% |
+| BB% | 11.9% → 12.0% | 12.0% → 12.0% |
+| HR/PA | 2.44% → 2.47% | 2.33% → 2.32% |
+| Reached on BIP | 28.2% → 27.8% | 28.0% → 27.6% |
+| GB / LD hits | .237 / .608 → .235 / .619 | .226 / .616 → .225 / .618 |
+| Non-HR FB / PU hits | .067 / .001 → .063 / .003 | .075 / .000 → .076 / .000 |
+| GB with 2+ outs | .071 → .070 | .072 → .066 |
+| SB / CS (success%) | 407 / 88 (82.2%) → 393 / 107 (78.6%) | 393 / 96 (80.4%) → 372 / 85 (81.4%) |
+| Pickoff outs / throws | 13 / 75 (0.043/G) → 12 / 65 (0.040/G) | 14 / 74 (0.047/G) → 14 / 75 (0.047/G) |
+| First step to 2B | 3.688 s → 3.691 s | 3.687 s → 3.693 s |
+| Rules warnings | 0 → 0 | 0 → 0 |
+
+Standing 90-ft time stays at 4.10 s and steal first-step-to-bag time stays within 3–6 ms (3.69 s), while runners accelerating from a rolling lead or rounding a base (`v > 0`) reach top speed slightly sooner once moving because `START_TAU_SCALE = 0.62` shortens the upper-speed tail. That slightly trims ground-ball double plays (.071 → .070 and .072 → .066) and brings runs per team-game into the B3.1 band on both sets (3.61 and 3.56). Small shifts in K%, HR/PA, and hit rates reflect diverged later matchups.
 
 ### 2026-12-20 (uncaught third strike, PR #406, #353 / #236)
 

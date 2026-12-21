@@ -1,6 +1,6 @@
 import { Euler, Matrix4, Quaternion, Vector3 as V } from 'three'
 import { shoulderCap, solveArm } from './arms.js'
-import { angle, ease, forward, joint, lerp, point, turn } from './motion.js'
+import { across, angle, ease, forward, joint, lerp, point, turn } from './motion.js'
 import { solveLeg } from './legs.js'
 import { profile } from './profiles.js'
 import { poseAt } from './tracks.js'
@@ -68,10 +68,14 @@ function sweep(play, event, t, pose, base) {
       laid = diveTag(play, runner, tag.at, event, base, pose.gloveArm)
       const { target, heading } = laid
       offset.copy(target).sub(plant).setZ(0)
-      // Approach from above and toward the bag to clear the moving sleeve.
-      // Cap the arc at 27 cm, finishing at 7 m/s down into the tag.
-      const lift = 0.27 * Math.tanh(7 * Math.max(0, tag.at - t) / 0.27)
-      point.add(offset).addScaledVector(forward(heading), 0.7 * lift).setZ(target.z + lift)
+      // Approach from above, outside the arm, and toward the bag to clear the moving sleeve.
+      // Cap the arc at 27 cm, finishing smoothly down into the tag.
+      const lift = 0.27 * Math.tanh(10 * Math.max(0, tag.at - t) / 0.27)
+      point
+        .add(offset)
+        .addScaledVector(forward(heading), 0.7 * lift)
+        .addScaledVector(across(heading), 0.9 * lift)
+        .setZ(target.z + lift)
     } else {
       offset.setLength(Math.max(0, offset.length() - 0.17))
       point.add(offset).setZ(event.terminal ? 0.52 : 0.9)

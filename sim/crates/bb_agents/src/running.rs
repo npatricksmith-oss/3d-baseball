@@ -13,6 +13,110 @@ pub const LEAGUE_TOP_SPEED_MPS: f64 = 8.2;
 /// The game initializes each runner's `RunnerIn::tau_s` to this value.
 pub const LEAGUE_TAU_S: f64 = 0.76;
 
+/// Fraction of full drive acceleration available from a standing start [E]:
+/// a runner starts slower out of the box or off a bag (~3.5 m/s² instead of an
+/// instantaneous >10 m/s² jump) and builds momentum as his stride opens.
+pub const START_ACCEL_FRAC: f64 = 0.20;
+/// Fraction of top speed at which the runner reaches full drive acceleration [E].
+pub const START_RAMP_FRAC: f64 = 0.60;
+/// Internal time-constant scale pairing the momentum ramp with `LEAGUE_TAU_S` [E]:
+/// keeps the league-average standing 90 ft run at 4.10 s (8.2 m/s, τ = 0.76 s)
+/// while cutting initial acceleration to roughly a third of the old curve.
+pub const START_TAU_SCALE: f64 = 0.62;
+
+/// Instantaneous forward acceleration (m/s²) of a runner moving at `v` toward `v_max`
+/// with time constant `tau`: `dv/dt = ((v_max − v) / (tau · START_TAU_SCALE)) · ramp(v/v_max)`,
+/// where `ramp` rises linearly from `START_ACCEL_FRAC` at rest to 1 at `START_RAMP_FRAC`.
+pub fn accel_rate(v: f64, v_max: f64, tau: f64) -> f64 {
+    if v_max <= 0.0 || tau <= 0.0 || v >= v_max {
+        return 0.0;
+    }
+    let te = tau * START_TAU_SCALE;
+    let w = (v / v_max).clamp(0.0, 1.0);
+    let ramp = START_ACCEL_FRAC + (1.0 - START_ACCEL_FRAC) * (w / START_RAMP_FRAC).min(1.0);
+    ((v_max - v) / te) * ramp
+}
+
+/// Closed-form `(distance_m, final_speed_mps)` over duration `dt >= 0` for a runner
+/// accelerating from `v0 >= 0` toward `v_max` under [`accel_rate`].
+pub fn accel_motion(dt: f64, v0: f64, v_max: f64, tau: f64) -> (f64, f64) {
+    if v_max <= 0.0 {
+        return (0.0, 0.0);
+    }
+    let v0 = v0.clamp(0.0, v_max);
+    if dt <= 0.0 {
+        return (0.0, v0);
+    }
+    if v0 >= v_max || tau <= 0.0 {
+        return (v_max * dt, v_max);
+    }
+    let te = tau * START_TAU_SCALE;
+    let w0 = v0 / v_max;
+    let c0 = START_ACCEL_FRAC;
+    let a = START_RAMP_FRAC;
+    if w0 >= a {
+        let e = bb_math::m::exp(-dt / te);
+        let v1 = v_max - (v_max - v0) * e;
+        let d = v_max * dt - (v_max - v0) * te * (1.0 - e);
+        return (d, v1);
+    }
+    let k = (1.0 - c0) / a;
+    let r = c0 + k;
+    let s_of = |w: f64| bb_math::m::ln((c0 + k * w) / (c0 * (1.0 - w))) / r;
+    let d_of = |s: f64| {
+        let ex = bb_math::m::exp(r * s);
+        bb_math::m::ln((k + c0 * ex) / (k + c0)) / k - (c0 / k) * s
+    };
+    let s0 = s_of(w0);
+    let s_a = s_of(a);
+    let s1 = s0 + dt / te;
+    if s1 <= s_a {
+        let ex1 = bb_math::m::exp(r * s1);
+        let v1 = v_max * c0 * (ex1 - 1.0) / (k + c0 * ex1);
+        let d = v_max * te * (d_of(s1) - d_of(s0));
+        (d, v1)
+    } else {
+        let d_ramp = v_max * te * (d_of(s_a) - d_of(s0));
+        let du = s1 - s_a;
+        let e = bb_math::m::exp(-du);
+        let v1 = v_max * (1.0 - (1.0 - a) * e);
+        let d_exp = v_max * te * (du - (1.0 - a) * (1.0 - e));
+        (d_ramp + d_exp, v1)
+    }
+}
+
+/// Distance covered over duration `dt >= 0` from speed `v0 >= 0` under [`accel_rate`].
+pub fn accel_dist(dt: f64, v0: f64, v_max: f64, tau: f64) -> f64 {
+    accel_motion(dt, v0, v_max, tau).0
+}
+
+/// Speed reached after duration `dt >= 0` from speed `v0 >= 0` under [`accel_rate`].
+pub fn accel_speed(dt: f64, v0: f64, v_max: f64, tau: f64) -> f64 {
+    accel_motion(dt, v0, v_max, tau).1
+}
+
+/// Time to cover distance `d >= 0` from speed `v0 >= 0` under [`accel_rate`].
+pub fn accel_time(d: f64, v0: f64, v_max: f64, tau: f64) -> f64 {
+    if d <= 0.0 || v_max <= 0.0 {
+        return 0.0;
+    }
+    let v0 = v0.clamp(0.0, v_max);
+    let mut lo = 0.0;
+    let mut hi = d / v_max + 2.0 * tau.max(0.0) + 1.0;
+    while accel_dist(hi, v0, v_max, tau) < d {
+        hi *= 2.0;
+    }
+    for _ in 0..60 {
+        let mid = 0.5 * (lo + hi);
+        if accel_dist(mid, v0, v_max, tau) < d {
+            lo = mid;
+        } else {
+            hi = mid;
+        }
+    }
+    0.5 * (lo + hi)
+}
+
 /// A runner who has tagged up: set on his bag, watching the catch, leaving on it
 /// (agent-models §6.4; values from docs/calibration/2026-11-14-tag-ups.md).
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -355,13 +459,7 @@ impl StealParams {
     /// `tau`), and his slide. He knows his own legs.
     pub fn run_s(&self, lead_m: f64, v_max: f64, tau: f64) -> f64 {
         let d = BASE_PATH_M - lead_m - self.on_bag_m;
-        let dist = |u: f64| v_max * (u - tau * (1.0 - bb_math::m::exp(-u / tau)));
-        let (mut lo, mut hi) = (0.0, 20.0);
-        for _ in 0..60 {
-            let mid = 0.5 * (lo + hi);
-            if dist(mid) >= d { hi = mid } else { lo = mid }
-        }
-        hi + self.slide_s
+        accel_time(d, 0.0, v_max, tau) + self.slide_s
     }
 
     /// The ball's time from his first step to the tag at second as he believes it, s: the
@@ -556,16 +654,14 @@ impl ShuffleParams {
         if self.steal_go_s >= 0.0 {
             if t <= self.steal_go_s { return self.at(t); }
             let (s, v) = self.at(self.steal_go_s);
-            let u = t - self.steal_go_s;
-            let gain = (v_max - v) * (1.0 - bb_math::m::exp(-u / tau));
-            return (s + v_max * u - gain * tau, v + gain);
+            let (gain_s, v1) = accel_motion(t - self.steal_go_s, v, v_max, tau);
+            return (s + gain_s, v1);
         }
         let u = t - self.steal_go_s;
         if u <= 0.0 {
             return (0.0, 0.0);
         }
-        let e = bb_math::m::exp(-u / tau);
-        (v_max * (u - tau * (1.0 - e)), v_max * (1.0 - e))
+        accel_motion(u, 0.0, v_max, tau)
     }
 
     /// His first step on this pitch, s from the release: the shuffle's, or going, the steal's.
@@ -731,17 +827,67 @@ mod lead_tests {
         assert_eq!(on_the_pitch(1, 3, 2, true), OnThePitch::Shuffle);
     }
 
-    // Going, he is where Statcast's base stealers are: at the release about 64.5 ft from
-    // second, at the plate about 54.7 ft (Catcher Throwing, 2026 attempts), at their speed
-    // (28.5 ft/s) and the tracked primary lead.
+    // Going, he builds momentum from rest rather than launching at peak acceleration on
+    // frame 1: slightly closer to first at pitch release (~67.4 ft) and at the plate
+    // (~56.6 ft) than a pure 1 − e^(−t/τ) jump, while reaching second base on the same clock.
     #[test]
     fn going_puts_him_where_base_stealers_are() {
         let sh = ShuffleParams::default();
         let ft = 0.3048;
         let (v, lead) = (28.5 * ft, primary_lead_m(1, LeadSize::Normal));
         let from_second = |t: f64| (90.0 * ft - lead - sh.go_at(t, v, LEAGUE_TAU_S).0) / ft;
-        assert!((from_second(0.0) - 64.55).abs() < 1.0, "{:.2} ft at the release", from_second(0.0));
-        assert!((from_second(0.43) - 54.67).abs() < 1.0, "{:.2} ft at the plate", from_second(0.43));
+        assert!((from_second(0.0) - 67.36).abs() < 1.0, "{:.2} ft at the release", from_second(0.0));
+        assert!((from_second(0.43) - 56.6).abs() < 1.0, "{:.2} ft at the plate", from_second(0.43));
+    }
+
+    #[test]
+    fn momentum_ramp_starts_slower_and_preserves_90ft_time() {
+        // Initial acceleration is ~3.5 m/s² (well below the old 10.8 m/s² jump) and rises
+        // as the runner gains speed, then tapers toward v_max.
+        let a0 = accel_rate(0.0, LEAGUE_TOP_SPEED_MPS, LEAGUE_TAU_S);
+        let a_mid = accel_rate(
+            0.5 * LEAGUE_TOP_SPEED_MPS,
+            LEAGUE_TOP_SPEED_MPS,
+            LEAGUE_TAU_S,
+        );
+        let a_high = accel_rate(
+            0.9 * LEAGUE_TOP_SPEED_MPS,
+            LEAGUE_TOP_SPEED_MPS,
+            LEAGUE_TAU_S,
+        );
+        assert!(a0 > 2.5 && a0 < 4.5, "initial accel {a0:.2} m/s²");
+        assert!(
+            a_mid > a0 * 1.5,
+            "peak drive {a_mid:.2} should build above start {a0:.2}"
+        );
+        assert!(
+            a_high < a_mid,
+            "accel tapers near top speed: {a_high:.2} vs {a_mid:.2}"
+        );
+        // Standing 90 ft stays calibrated to 4.10 s while the first 0.4 s covers < 0.45 m.
+        let t90 = accel_time(BASE_PATH_M, 0.0, LEAGUE_TOP_SPEED_MPS, LEAGUE_TAU_S);
+        assert!((t90 - 4.10).abs() < 0.02, "90 ft in {t90:.3} s");
+        let (d04, v04) = accel_motion(0.4, 0.0, LEAGUE_TOP_SPEED_MPS, LEAGUE_TAU_S);
+        assert!(
+            d04 < 0.45 && v04 < 2.4,
+            "at 0.4 s: d={d04:.3} m v={v04:.2} m/s"
+        );
+        // Semigroup consistency: two consecutive steps match a single combined step.
+        let (d1, v1) = accel_motion(0.35, 0.0, LEAGUE_TOP_SPEED_MPS, LEAGUE_TAU_S);
+        let (d2, v2) = accel_motion(0.85, v1, LEAGUE_TOP_SPEED_MPS, LEAGUE_TAU_S);
+        let (dtot, vtot) = accel_motion(1.20, 0.0, LEAGUE_TOP_SPEED_MPS, LEAGUE_TAU_S);
+        assert!(
+            (d1 + d2 - dtot).abs() < 1e-10,
+            "dist split {} vs {}",
+            d1 + d2,
+            dtot
+        );
+        assert!((v2 - vtot).abs() < 1e-10, "speed split {v2} vs {vtot}");
+        // accel_time inverts accel_dist across initial speeds.
+        for &(v0, d) in &[(0.0, 1.5), (0.0, 27.432), (2.5, 12.0), (6.0, 18.0)] {
+            let t = accel_time(d, v0, LEAGUE_TOP_SPEED_MPS, LEAGUE_TAU_S);
+            assert!((accel_dist(t, v0, LEAGUE_TOP_SPEED_MPS, LEAGUE_TAU_S) - d).abs() < 1e-7);
+        }
     }
 
     #[test]

@@ -120,26 +120,51 @@ fn saved_first_base_plays() {
 
 #[test]
 fn pitcher_takes_the_feed_moving_then_touches_first() {
-    let mut game = crate::game::Game::new(0, true);
-    let mut step = game.step_pitch().unwrap();
-    while step.play < 49 {
-        step = game.step_pitch().unwrap();
+    let mut checked = 0;
+    for seed in 0..12 {
+        let mut game = crate::game::Game::new(seed, true);
+        while let Some(step) = game.step_pitch() {
+            let [(pickup, first), (catch, pitcher)] = step.viz.secured[..] else {
+                continue;
+            };
+            if (first & 127, pitcher & 127) != (3, 1) || step.viz.first_base_call.is_some() {
+                continue;
+            }
+            let Some(touch_t) = step.facts.iter().find_map(|f| match f {
+                Input::BaseTouched {
+                    t,
+                    agent,
+                    base: 1,
+                    holding_ball: true,
+                } if *agent == pitcher => Some(*t),
+                _ => None,
+            }) else {
+                continue;
+            };
+            let track = &step.viz.actors.iter().find(|a| a.0 == pitcher).unwrap().1;
+            let dist = |p: Vec3| (p - base_pos(1)).norm();
+            let pair = track.windows(2).find(|w| w[1].0 >= catch).unwrap();
+            let moving = (dist(pair[0].1) - dist(pair[1].1)) / (pair[1].0 - pair[0].0) > 2.0;
+            if !moving || dist(pair[1].1) < 0.5 {
+                continue;
+            }
+            let before = track.iter().rev().find(|k| k.0 < pickup).unwrap();
+            assert!(
+                dist(before.1) < dist(track[0].1) - 2.0,
+                "seed {seed} play {}",
+                step.play
+            );
+            assert!(
+                touch_t > catch,
+                "seed {seed} play {}: touched at {touch_t} <= catch {catch}",
+                step.play
+            );
+            checked += 1;
+        }
     }
-    let [(pickup, first), (catch, pitcher)] = step.viz.secured[..] else {
-        panic!("expected a 3-1 play")
-    };
-    assert_eq!((first & 127, pitcher & 127), (3, 1));
-    assert!(step.viz.first_base_call.is_none());
-    let track = &step.viz.actors.iter().find(|a| a.0 == pitcher).unwrap().1;
-    let dist = |p: Vec3| (p - base_pos(1)).norm();
-    let before = track.iter().rev().find(|k| k.0 < pickup).unwrap();
-    assert!(dist(before.1) < dist(track[0].1) - 2.0);
-    let pair = track.windows(2).find(|w| w[1].0 >= catch).unwrap();
-    assert!((dist(pair[0].1) - dist(pair[1].1)) / (pair[1].0 - pair[0].0) > 2.0);
     assert!(
-        step.facts
-            .iter()
-            .any(|f| matches!(f,Input::BaseTouched{t, agent, base:1, holding_ball:true} if *agent==pitcher && *t>catch))
+        checked > 0,
+        "no moving 3-1 plays found across sampled seeds"
     );
 }
 

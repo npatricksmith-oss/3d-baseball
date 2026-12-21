@@ -53,6 +53,7 @@ let recordings
 function matching(description, predicate) {
   recordings ??= [
     ...possessionInnings, [150], [75], [23], [42], [0], [6], [36, 5], [13], [26, 2],
+    [49, 7], [55, 6], [71, 1],
   ].flatMap((args) => {
     const clips = inning(...args)
     return clips.map((play, i) => ({ play, clips, i }))
