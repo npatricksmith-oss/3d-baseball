@@ -1,5 +1,6 @@
 import { finishRunners } from './runner-finish.js'
 import { flagMenu, parseFlagLink } from './flag.js'
+import { spaceToggles } from './keys.js'
 import { leagueMenu } from './league.js'
 import { reportsMenu } from './reports.js'
 import { loadAthlete } from './athlete.js'
@@ -240,14 +241,22 @@ async function start() {
       event.preventDefault()
       return
     }
-    if (event.altKey || event.metaKey || event.ctrlKey || event.target.tagName === 'SELECT') return
-    if (event.code === 'Space') {
-      if (event.target.tagName === 'BUTTON') return
+    // Space plays and pauses even when a button or the camera list has focus (#432).
+    if (spaceToggles(event)) {
       if (!event.repeat) toggle.click()
-    } else if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
+      event.preventDefault()
+      return
+    }
+    if (event.altKey || event.metaKey || event.ctrlKey || event.target.tagName === 'SELECT') return
+    if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
       seek(t + (event.key === 'ArrowLeft' ? -1 : 1) * (event.shiftKey ? 0.1 : 1 / 60))
     } else return
     event.preventDefault()
+  })
+  // A focused button clicks itself when Space comes back up. Stop that, as Space has already played or paused.
+  window.addEventListener('keyup', (event) => {
+    if (document.querySelector('dialog[open]')) return
+    if (spaceToggles(event)) event.preventDefault()
   })
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) run(false)

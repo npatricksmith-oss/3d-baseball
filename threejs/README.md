@@ -31,8 +31,9 @@ Open the Vite URL. The viewer runs entirely in the browser once the data
 has loaded.
 
 - Choose a **play** to pause at the start of its setup. Switching **camera**
-  keeps the current time. **Play** and **Pause** also work with the space bar
-  when the page or slider has focus.
+  keeps the current time. **Play** and **Pause** also work with the space bar,
+  wherever the focus is (a button, the camera or play list, or the slider).
+  Only a text box, such as the Flag play note, takes Space as a typed space.
 - Select **¼×**, **½×**, **1×** or **2×**. Drag the slider in either direction
   to pause and scrub. The left and right arrows step by 1/60 second.
   Hold Shift to step by 0.1 second. Ctrl+Left and Ctrl+Right go to the
