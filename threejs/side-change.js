@@ -374,42 +374,67 @@ export function sideChangePose(mover, changeT, plan) {
   const rest = restMotion(actor.playerId ?? actor.id, changeT)
   const sway = weights.idle * (1 - pivot) * rest.shift
   const floorZ = dugoutFloorZ(position, plan?.specs ?? [])
-  const hipPitch = (0.045 + 0.105 * run) * travel + 0.067 * drive
-  const hips = heading - (0.095 + 0.055 * run) * Math.sin(cycle + 0.34) * travel + 0.045 * sway
+  // Teammates share the route clock but carry the glove differently.
+  // The legs finish the stop first. A short, damped swing brings the
+  // hands inside the elbows before they fall back beside the thighs.
+  const signature = Math.sin(2.4 * (actor.playerId ?? actor.id))
+  const elapsed = changeT - mover.arrive
+  const gather = ease(elapsed, -0.19, 0.26) * (1 - ease(elapsed, 0.26, 0.83))
+  const settle = ease(elapsed, -0.2, 0.09) * (1 - ease(elapsed, 0.09, 0.53))
+  const scan = ease(changeT - mover.depart, 0.16, 1.3) * (1 - ease(elapsed, -0.67, -0.19))
+  const hipPitch = (0.035 + 0.079 * run) * travel + 0.071 * drive
+  const hips = heading - (0.081 + 0.037 * run) * Math.sin(cycle + 0.34) * travel + 0.045 * sway
   const wind = yaw * (ease(changeT - mover.arrive, -0.13, TURN_TIME - 0.08) -
     ease(changeT - mover.arrive, 0, TURN_TIME))
-  const chest = heading + 0.59 * wind + (0.14 + 0.098 * run) * Math.sin(cycle + 0.17) * travel - 0.06 * sway
-  const head = course + yaw * ease(changeT - mover.arrive, -0.22, TURN_TIME - 0.13)
-  const lift = (0.016 - 0.052 * run) * Math.cos(2 * cycle) * travel
-  const height = 0.922 - 0.034 * run + lift - 0.042 * Math.abs(drive) - 0.041 * pivot
+  const chest = heading + 0.59 * wind + (0.1 + 0.064 * run + 0.025 * signature) * Math.sin(cycle + 0.06) * travel - 0.06 * sway
+  const head = course + yaw * ease(elapsed, -0.24, TURN_TIME - 0.14) +
+    0.12 * signature * scan + 0.034 * Math.sin(cycle - 0.18) * travel
+  const lift = (0.018 - 0.046 * run) * Math.cos(2 * cycle) * travel
+  const height = 0.928 - 0.019 * run + lift - 0.039 * Math.abs(drive) - 0.029 * pivot - 0.019 * settle
   const pelvis = point(position, heading, 0.032 * balance + 0.037 * sway, 0, floorZ + stature * height)
-  const lean = 0.047 + 0.109 * run + 0.12 * drive
+  const lean = 0.031 + 0.066 * run + 0.054 * weights.sprint + 0.141 * drive + 0.016 * settle
   const neck = point(pelvis, heading, 0.025 * balance - 0.016 * sway, lean,
     Math.sqrt((0.52 * stature) ** 2 - lean ** 2) + 0.007 * rest.breath * weights.idle)
   const legs = solve(pelvis, hips)
   const arms = [-1, 1].map((side) => {
-    const shoulder = point(neck, chest, side * 0.205 * build, 0, -side * 0.023 * balance)
+    const mitt = gloveArm === (side > 0 ? 1 : 0)
+    const pump = run * (0.73 + 0.27 * weights.sprint)
+    const load = mitt ? 0.74 + 0.08 * signature : 1
+    const lift = mitt ? -0.024 + 0.018 * run : 0
+    const shoulder = point(neck, chest, side * 0.197 * build, 0,
+      -0.019 - side * 0.018 * balance + lift + 0.014 * gather)
     const aim = (x, y, z) => point(shoulder, heading, side * x, y, z)
-    const swing = -side * Math.sin(cycle - 0.09) * travel
-    const wrist = -side * Math.sin(cycle - 0.31) * travel
-    const upper = -0.13 - 0.21 * run + (0.37 + 0.48 * run) * swing
-    const lower = 0.32 + 0.85 * run + (0.42 + 0.68 * run) * wrist
-    const reach = 0.32 * stature
-    let hand = aim(0.09 - 0.075 * run * wrist + 0.07 * pivot,
+    // The forearm trails the upper arm. The elbow opens behind the
+    // hip and flexes in front. The loaded wrist follows a shorter arc.
+    const swing = -side * Math.sin(cycle - 0.12) * travel
+    const wrist = -side * Math.sin(cycle - (mitt ? 0.49 : 0.34)) * travel
+    const upper = -0.12 - 0.24 * pump + (0.29 + 0.39 * pump) * swing * load
+    const lower = 0.22 + (mitt ? 0.93 : 1.12) * pump + (0.28 + 0.69 * pump) * wrist * load
+    const rear = Math.max(0, -wrist)
+    const reach = 0.323 * stature
+    const clearance = (mitt ? 0.139 : 0.079) + 0.015 * signature
+    let hand = aim(clearance - 0.056 * pump * wrist + 0.022 * rear + 0.046 * pivot,
       reach * (Math.sin(upper) + Math.sin(lower)),
       -reach * (Math.cos(upper) + Math.cos(lower)))
-    let open = 0.48 - 0.14 * run
+    if (!carryBat && gloveArm != null) {
+      hand.lerp(aim(mitt ? -0.093 : -0.102, 0.248, mitt ? -0.36 : -0.38), gather)
+    }
+    let open = 0.43 - 0.14 * pump + 0.09 * wrist
     if (carryBat && side > 0) {
       hand = aim(0.1, 0.16 + 0.12 * wrist, -0.44 * stature)
       open = 0.06
     }
-    const pole = point(new V(), heading, side * 0.47, -0.68, -0.48)
+    const pole = point(new V(), heading, side * (0.28 + 0.23 * gather), -0.81, -0.38)
     const elbow = joint(shoulder, hand, pole.normalize(), 0.33 * stature)
-    return { shoulder, hand, elbow, open, roll: 0 }
+    return { shoulder, hand, elbow, open, roll: carryBat ? 0 : 0.15 * wrist - 0.12 * gather }
   })
   const pose = {
-    mirror: 1, gloveArm, glove: gloveArm != null ? { close: 0.25 } : null,
-    hips, hipPitch, chest, head, look: -0.07 + 0.018 * balance, pelvis, neck, arms, legs,
+    mirror: 1, gloveArm, glove: gloveArm != null ? {
+      close: 0.28 + 0.21 * gather,
+      roll: 0.31 + 0.12 * Math.sin(cycle - 0.61) * travel + 0.26 * gather,
+      hinge: 0.14 + 0.18 * gather,
+    } : null,
+    hips, hipPitch, chest, head, look: -0.034 - 0.083 * (1 - scan) * travel + 0.014 * balance + 0.045 * gather, pelvis, neck, arms, legs,
   }
 
   if (carryBat) {

@@ -1,12 +1,13 @@
 import assert from 'node:assert/strict'
 import { readFileSync, readdirSync, statSync } from 'node:fs'
 import test from 'node:test'
-import { Color, Group, Matrix4, SRGBColorSpace } from 'three'
+import { Color, Group, Matrix4, SRGBColorSpace, Vector3 } from 'three'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { dressAthlete } from './athlete.js'
 import { fieldKit } from './distance.js'
 import { profile } from './profiles.js'
 import { playerRig } from './rig.js'
+import { sideChangePose } from './side-change.js'
 import { kits, undershirtColor } from './uniform.js'
 
 const dir = 'public/models/'
@@ -219,4 +220,41 @@ test('skinned uniforms have finite pattern coordinates and share mipmapped fabri
     move.dispose()
   }
   assert.equal(fabrics.size, 3)
+})
+
+test('jersey folds follow the shoulders on reverse seeks without shifting the hem', () => {
+  const world = new Group()
+  const actor = { id: 5, fielding: true }
+  const mover = { actor, gloveArm: 0, from: new Vector3(), to: new Vector3(-14, 0, 0),
+    speed: 4.5, depart: 0, arrive: 4, finalFacing: 1.7 }
+  const move = playerRig(world, source, actor, 1, 0)
+  let jersey
+  world.traverse(part => {
+    if (part.skeleton?.bones.length === 4 && part.morphTargetInfluences?.length) jersey = part
+  })
+  assert.ok(jersey)
+  const { attributes, morphAttributes } = jersey.geometry
+  assert.equal(morphAttributes.position.length, 2)
+  for (const [i, shape] of morphAttributes.position.entries()) {
+    assert.ok(morphAttributes.normal[i].array.every(Number.isFinite))
+    assert.ok(shape.array.every(Number.isFinite))
+    let folded = 0
+    for (let j = 0; j < shape.count; j++) {
+      const point = new Vector3().fromBufferAttribute(attributes.position, j)
+      const shift = point.distanceTo(new Vector3().fromBufferAttribute(shape, j))
+      if (point.z <= 0.09 || Math.abs(point.y) < 0.1) assert.equal(shift, 0)
+      if (shift > 0.003) folded++
+    }
+    assert.ok(folded > 0)
+  }
+  function sample(t) {
+    move(sideChangePose(mover, t), t)
+    const weights = [...jersey.morphTargetInfluences]
+    assert.ok(weights.every(w => w >= 0 && w <= 1))
+    return weights
+  }
+  const stride = sample(1)
+  assert.notDeepEqual(sample(4.3), stride)
+  assert.deepEqual(sample(1), stride)
+  move.dispose()
 })

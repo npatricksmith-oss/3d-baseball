@@ -411,6 +411,10 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
       (1 - set) * (1 - field) * (1 - throwMove) * (1 - brace)
     : 0
   const sway = rest.shift * waiting * (1 - 0.75 * ready)
+  // Set the eyes first, let the glove drop with its shoulder, then
+  // bring the bare hand forward. Fade before any live contact.
+  const loose = waiting * (1 - ready)
+  const settleGlove = loose * (0.79 + 0.21 * rest.shift)
   const pelvis = facing(
     root,
     0.038 * rock + 0.039 * sway,
@@ -580,7 +584,8 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
       side * 0.203 * style.build,
       0,
       (side === throwingSide ? -shoulderLift : shoulderLift) -
-        side * (0.015 + 0.013 * run.sprint) * balance,
+        side * (0.015 + 0.013 * run.sprint) * balance -
+        (side === throwingSide ? 0.006 : 0.032) * settleGlove,
     )
   let pocket
   let receiveBack = 0
@@ -687,7 +692,7 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
   const bearing = angle(sight) - heading
   const glance = Math.sin(bearing) * (0.73 + 0.27 * Math.cos(bearing)) * ease(distance, 1.2, 4.4)
   let head =
-    heading - 0.057 * throwingSide * finish +
+    heading - 0.057 * throwingSide * finish + 0.094 * rest.shift * loose +
     (!actor.fielding ? run.bank * 0.9 * (1 - shuffle) : 0) +
     glance * (1 - faceThrow) * (1 - faceBall) * (actor.fielding ? 1.02 : 0.43 + 0.57 * shuffle)
   // The pitcher has his back to a runner on second. As he takes his lead
@@ -929,6 +934,22 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
       stroke.hand,
       swing,
     )
+    if (loose) {
+      const shift = glove ? settleGlove : loose
+      hand.addScaledVector(front, (glove ? -0.074 : -0.11) * shift)
+      hand.addScaledVector(across(heading), side * (glove ? 0.048 : 0.012) * shift)
+      hand.z -= (glove ? 0.081 : 0.043) * shift
+    }
+    // The glove has more inertia than an empty hand. Keep the same
+    // opposite-foot timing but shorten its stroke in open field. Give
+    // the catch solver the whole arm well before it tracks the ball.
+    if (glove && role > 2 && route) {
+      const free = ease(t - first, 0.28, 0.56) * ease(run.speed, 1.1, 3.8) *
+        (1 - Math.max(brace, field, hold, throwMove, slide, dive?.weight ?? 0)) *
+        (event ? 1 - ease(dt, -1.2, -0.72) : 1)
+      const carry = 0.19 + 0.055 * Math.sin(style.number)
+      hand.lerp(facing(neck, side * 0.319, 0.098, -0.441), carry * free)
+    }
     // Carry the web ahead of the rising knee on the first step.
     if (glove && role > 2 && route) {
       const clear = ease(t - first, -0.314, -0.13) * (1 - ease(t - first, 0.163, 0.412))
@@ -1267,7 +1288,7 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
   // toward the flight before closing, including on the left-handed throw.
   const glove = {
     angle: heading,
-    roll: gloveRoll(catcher, hold),
+    roll: gloveRoll(catcher, hold) + 0.25 * settleGlove,
     hinge: 0.09 + 0.83 * catcher + 0.419 * hold,
     deviation: 0,
     weight: ease(dt, -0.42, -0.045) * (1 - ease(dt, 0.022, 0.347)),

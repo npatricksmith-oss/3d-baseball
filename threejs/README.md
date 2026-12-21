@@ -444,6 +444,11 @@ on both shoes. The viewer blends idle, walk, jog and sprint by speed on the
 replay clock. The original recorded path and event times still determine
 where the player goes and when the bat, ball and glove meet.
 
+Between innings, watch the glove travel in a shorter arc than the bare
+hand. The feet stop first, then the glove swings in toward the belt and
+drops back to the hip. The [player study](./PLAYER-STUDY.md) shows how
+six videos informed the arm swing, posture and uniform details.
+
 The [gameplay study](./MOTION-REFERENCES.md) includes the requested
 MLB The Show 26 footage, timestamps and notes on how the movements
 informed the viewer. See [model credits](./ASSETS.md) for source files,

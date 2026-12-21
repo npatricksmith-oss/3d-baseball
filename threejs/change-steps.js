@@ -175,14 +175,15 @@ export function changeSteps(mover, t, motion, style, specs = flat) {
     const arc = Math.sin(Math.PI * u)
     // The trailing shin folds while the thigh comes forward. Recover
     // the heel behind the hip before reaching ahead for the next plant.
-    const swing = ease(u, 0, 1) - 0.06 * run * Math.sin(2 * Math.PI * u) * arc
+    const swing = ease(u, 0, 1) - 0.063 * run * arc * arc
     const ankle = a.clone().lerp(b, swing)
     const rise = b.z - a.z
     // Lift early on ascent and clear the lip before descending.
     ankle.z = lerp(a.z, b.z, rise > 0 ? ease(u, 0, 0.54) : ease(u, 0.46, 1))
     const heel = arc * ((0.37 + 0.67 * run) * Math.cos(Math.PI * u) + 0.34 * run)
     ankle.addScaledVector(forward(course), studShift(heel))
-    ankle.z += soleHeight(heel) - 0.092 + arc * arc * (0.072 + 0.21 * run * (1.72 - 1.5 * u))
+    const clearance = 0.082 + (0.133 * run + 0.095 * weights.sprint) * (1.84 - 1.74 * u)
+    ankle.z += soleHeight(heel) - 0.092 + arc * arc * clearance
 
     // Replant the inside shoe first. Split a large reversal into two
     // steps per foot so neither knee has to swivel through half a turn.

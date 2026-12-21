@@ -6,7 +6,7 @@ import { fieldMitt } from './distance.js'
 import { dressAthlete } from './athlete.js'
 import { retarget } from './retarget.js'
 import { Group, Matrix4, Vector3 as V } from 'three'
-import { across } from './motion.js'
+import { across, forward } from './motion.js'
 import { profile } from './profiles.js'
 import { cloth, kits, trousers, umpireKit, undershirtColor, uniform } from './uniform.js'
 import { part } from './shapes.js'
@@ -97,7 +97,12 @@ function armModel(rig, style, kit, side, hitter) {
         [0.059, 0.075, 0.07],
       ])
     }
+    // Fold the cloth back inside the cuff. The opening contracts to
+    // the upper arm instead of ending in a flat disc at the stripe.
     loft(cloth(kit.primary, 0.11, 0.22), [
+      [0.14, 0.049, 0.046],
+      [0.129, 0.068, 0.064],
+      [0.112, 0.079, 0.078],
       [0.109, 0.084, 0.083],
       [0.151, 0.089, 0.086],
       [0.162, 0.085, 0.082],
@@ -204,7 +209,12 @@ export function playerRig(world, athlete, actor, mirror, gloveArm, far = false, 
     if (!p) return rig.removeFromParent()
     if (!rig.parent) world.add(rig)
     const pivot = p.neck.clone().addScaledVector(p.neck.clone().sub(p.pelvis).normalize(), 0.106)
-    pivot.z += 0.052
+    // Carry the skull slightly ahead of the cervical spine. Keep the
+    // chin close to the collar, especially as the shoulders roll.
+    // Keep the helmet centre used by bat clearance and the mask.
+    const helmet = hitter || catcher || style.plateUmpire
+    pivot.z += helmet ? 0.052 : 0.03
+    if (!helmet) pivot.addScaledVector(forward(p.head), 0.022)
     // The deltoid lies just below the neck. The seam moves with the cap
     // of the shoulder even when the throwing elbow rises above it.
     const caps = p.arms.map((arm) => shoulderCap(p, arm))
@@ -240,7 +250,7 @@ export function playerRig(world, athlete, actor, mirror, gloveArm, far = false, 
 }
 
 function equipment(rig, style, kit, hitter, catcher, mirror) {
-  const { hem, body, shoulders, waist } = uniform(rig, style, kit, catcher, mirror)
+  const { hem, body, shoulders, waist, folds } = uniform(rig, style, kit, catcher, mirror)
   const head = headgear(rig, style, kit, hitter, catcher)
   const legs = [-1, 1].map((s) => legModel(rig, style, kit, s, catcher))
   const arms = [-1, 1].map((s) => armModel(rig, style, kit, s, hitter))
@@ -262,6 +272,16 @@ function equipment(rig, style, kit, hitter, catcher, mirror) {
     const { breath } = restMotion(style.number ?? style.face, t)
     body.scale.x *= 1 + 0.024 * breath
     body.scale.y *= 1 + 0.011 * breath
+    if (folds) {
+      // A dropped shoulder shortens that flank. The opposite side
+      // opens as the belt and rib cage turn past one another.
+      const bend = (caps[0].z - caps[1].z) / style.stature
+      const twist = Math.sin(p.chest - p.hips)
+      const compression = 0.21 + 0.48 * Math.abs(twist)
+      const bias = 1.8 * bend + 0.37 * twist
+      folds[0] = Math.max(0, Math.min(1, compression - bias))
+      folds[1] = Math.max(0, Math.min(1, compression + bias))
+    }
     legs.forEach((move, i) => move(p.legs[i], waist))
     caps.forEach((cap, i) => {
       const panel = shoulders[i]
