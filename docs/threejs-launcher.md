@@ -128,7 +128,8 @@ by week and starting another season are still open work.
 ## Flagging a play for the agents
 
 While watching, press **⚑ Flag play** (or the F key) at the moment that looks wrong. The replay
-pauses. Write what the agents should look at and press **Save and send to GitHub**.
+pauses. Write what the agents should look at and press **Save and send to GitHub** (or press
+Ctrl+Enter / Cmd+Enter).
 The window closes at once and a notice at the bottom of the game says when the report is
 sent, with a link to it. If sending fails, **Try again** brings back your note.
 

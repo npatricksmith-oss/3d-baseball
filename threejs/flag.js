@@ -19,6 +19,18 @@ function where(state) {
   return `${state.label} · ${state.t.toFixed(3)} s`
 }
 
+// True when a keydown event is Ctrl+Enter or Cmd+Enter (without Alt/Shift/repeat).
+export function isFlagSubmitShortcut(event) {
+  return Boolean(
+    event &&
+    event.key === 'Enter' &&
+    (event.ctrlKey || event.metaKey) &&
+    !event.altKey &&
+    !event.shiftKey &&
+    !event.repeat
+  )
+}
+
 export function flagMenu(current, pause, snapshot) {
   const el = (id) => document.getElementById(id)
   const button = el('flag')
@@ -70,7 +82,13 @@ export function flagMenu(current, pause, snapshot) {
   const link = (href, text) => Object.assign(document.createElement('a'), {
     href, target: '_blank', rel: 'noopener', textContent: text,
   })
-  dialog.querySelector('form').onsubmit = async (event) => {
+  const form = dialog.querySelector('form')
+  dialog.addEventListener('keydown', (event) => {
+    if (!dialog.open || !isFlagSubmitShortcut(event)) return
+    event.preventDefault()
+    if (!send.disabled) form.requestSubmit(send)
+  })
+  form.onsubmit = async (event) => {
     event.preventDefault()
     if (!note.value.trim()) {
       status.textContent = 'Write a note first.'
