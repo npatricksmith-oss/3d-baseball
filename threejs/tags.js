@@ -3,7 +3,7 @@ import { Euler, Matrix4, Quaternion, Vector3 as V } from 'three'
 import { shoulderCap, solveArm } from './arms.js'
 import { across, angle, ease, forward, joint, lerp, point, turn } from './motion.js'
 import { solveLeg } from './legs.js'
-import { profile } from './profiles.js'
+import { fittedBody, profile, sleeveScale } from './profiles.js'
 import { poseAt } from './tracks.js'
 import { playerPose } from './defense.js'
 
@@ -102,11 +102,11 @@ function sweep(play, event, t, pose, base) {
 const TAG_ACROSS = 0.04
 const TAG_ALONG = [-0.08, -0.18]
 // How far off the arm the pocket stops with the leather just on the
-// sleeve. The sleeve is as thick as the runner is broad (`build`). The
+// sleeve. The reference sleeve was fitted at 0.92 on a standard arm. The
 // `stature` term is a small correction measured across the eight builds.
 // rig.test.js holds these to the millisecond on every build.
 const TAG_OFF = [0.1992, 0.1853]
-const TAG_OFF_BUILD = 0.086
+const TAG_OFF_SLEEVE = 0.086
 const TAG_OFF_STATURE = -0.015
 // The mitt's fingers lie across the arm, turned this far back toward
 // the shoulder, in radians. Its web faces straight down onto the sleeve.
@@ -116,6 +116,7 @@ function diveTag(play, runner, at, event, base, gloveArm) {
   const dive = playerPose(play, runner, at, event.at, [event], base)
   const arm = dive.arms[1]
   const { stature, build } = profile(runner)
+  const sleeve = sleeveScale(build, fittedBody(runner)) / 0.92
   // The rig fits the wrist and moves the elbow away from the pose guide.
   const cap = shoulderCap(dive, arm)
   solveArm(arm, cap, 1, stature)
@@ -126,7 +127,7 @@ function diveTag(play, runner, at, event, base, gloveArm) {
     .clone()
     .addScaledVector(across, TAG_ACROSS)
     .addScaledVector(along, TAG_ALONG[gloveArm])
-    .addScaledVector(off, TAG_OFF[gloveArm] + TAG_OFF_BUILD * (build - 1) + TAG_OFF_STATURE * (stature - 1))
+    .addScaledVector(off, TAG_OFF[gloveArm] + TAG_OFF_SLEEVE * (sleeve - 1) + TAG_OFF_STATURE * (stature - 1))
   return { heading: dive.chest, target, arm: new Matrix4().makeBasis(across, along, off) }
 }
 

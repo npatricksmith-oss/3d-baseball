@@ -120,18 +120,21 @@ function makeSide(bones, rest, pose, style, side, far) {
   return (leg, arm, torso, cap, cuff) => {
     const { hip, knee, ankle, toe, heel, bank } = leg
     const out = across(toe).negate()
-    joint('thigh', thigh(hip, knee, out, bodyWidth * (far ? 0.86 : 0.68) * body.thigh))
+    joint('thigh', thigh(hip, knee, out, bodyWidth * (far ? 0.86 : 0.52) * body.thigh))
     joint('calf', calf(knee, ankle, out, bodyWidth * (far ? 0.98 * body.calf : 0.54)))
     const shoe = new M().makeRotationFromEuler(new Euler(bank, -heel, -toe, 'ZYX'))
     joint('foot', shoe.multiply(facing(0)).setPosition(ankle))
 
     const pivot = delta(rest.neck_01, j('clavicle')).applyMatrix4(torso)
-    joint('clavicle', shoulder(pivot, cap, direction(torso, 1), bodyWidth))
+    // Keep the shirt lining inside the fitted sleeve when the arm lifts.
+    joint('clavicle', shoulder(pivot, cap, direction(torso, 1), bodyWidth * 0.77))
     const matrix = hand(arm, cuff)
     // Bind the elbow to the bend plane. Rolling the whole forearm with
     // the handle would twist the shared elbow vertices inside out.
     const pole = delta(cap, arm.elbow).cross(delta(arm.elbow, cuff)).normalize()
-    joint('upperarm', upper(cap, arm.elbow, pole, bodyWidth * body.arm))
+    // Leave room for the turn of the biceps under the cuff. At
+    // distance the upper arm is itself the visible sleeve.
+    joint('upperarm', upper(cap, arm.elbow, pole, bodyWidth * body.arm * 0.89))
     joint('lowerarm', lower(arm.elbow, cuff, pole, bodyWidth * 1.08 * Math.sqrt(body.arm)))
     joint('hand', matrix)
     return cuff

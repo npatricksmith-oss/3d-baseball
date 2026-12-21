@@ -842,12 +842,14 @@ export function umpirePose(play, actor, t, events = [], base = 27.432, timing = 
 
   // Arms: relaxed at sides -> hands on knees when set -> crisp signal gestures.
   const arms = [-1, 1].map((side) => {
-    const shoulder = point(neck, chest, side * 0.214 * build, 0, -0.047)
+    const shoulder = point(neck, chest, side * (isPlate ? 0.214 : 0.194) * build, 0, -0.047)
     const aim = (x, y, z) => point(shoulder, chest, side * x, y, z)
     // Standing easy, with gentle arm swing while moving.
     const swingFwd = Math.sin(strideCycle + (side > 0 ? 0 : Math.PI)) * 0.18 * moveWeight
-    const easy = aim(0.06, 0.05 + swingFwd, -0.53 * stature)
-    const poleEasy = point(new V(), chest, side * 0.7, -0.45, -0.75)
+    // Let the hands hang near the trouser seams. A high hand with
+    // an outward elbow guide made the resting arms stand like wings.
+    const easy = aim(0.059, 0.031 + swingFwd, -(isPlate ? 0.56 : 0.63) * stature)
+    const poleEasy = point(new V(), chest, side * 0.18, -0.82, -0.65)
 
     // Set stance: hands braced above/on the knees.
     const kneeAnchor = legs[side < 0 ? 0 : 1].knee
@@ -856,7 +858,7 @@ export function umpirePose(play, actor, t, events = [], base = 27.432, timing = 
       .addScaledVector(forward(hips), isPlate ? 0.04 : 0.02)
       .add(new V(0, 0, isPlate ? 0.04 : 0.06))
     const hand = easy.clone().lerp(setHand, setWeight)
-    const pole = poleEasy.clone().lerp(point(new V(), chest, side, -0.35, -0.35), setWeight)
+    const pole = poleEasy.clone().lerp(point(new V(), chest, side * (isPlate ? 0.78 : 0.38), -0.68, -0.35), setWeight)
 
     let open = lerp(0.35, 0.55, setWeight)
     let roll = 0
@@ -884,11 +886,13 @@ export function umpirePose(play, actor, t, events = [], base = 27.432, timing = 
           // Fist up beside head, then punched forward decisively.
           a = aim(0.18, 0.12, 0.34)
           b = aim(0.08, 0.46, 0.12)
-          sigPole = point(new V(), chest, 0.85, -0.25, -0.5)
+          sigPole = point(new V(), chest, 0.36, -0.25, -0.87)
           sigOpen = 0.02
         } else {
-          a = aim(0.12, 0.04, -0.46 * stature)
-          b = aim(0.16, -0.06, -0.42 * stature)
+          // Keep the free elbow beside the ribs during the punch.
+          a = aim(0.064, 0.04, -0.59 * stature)
+          b = aim(0.068, -0.055, -0.57 * stature)
+          sigPole = poleEasy
           sigOpen = 0.2
         }
       } else if (sig.kind === 'safe') {

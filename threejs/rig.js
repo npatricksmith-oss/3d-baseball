@@ -7,7 +7,7 @@ import { dressAthlete } from './athlete.js'
 import { retarget } from './retarget.js'
 import { Group, Matrix4, Vector3 as V } from 'three'
 import { across, forward } from './motion.js'
-import { physique, profile } from './profiles.js'
+import { fittedBody, profile, sleeveScale } from './profiles.js'
 import { cloth, kits, trousers, umpireKit, undershirtColor, uniform } from './uniform.js'
 import { part } from './shapes.js'
 import { headgear } from './head.js'
@@ -47,7 +47,7 @@ function legModel(rig, style, kit, side, catcher) {
       ] : [[0.087, calf * 0.97, calf * 0.86, 0.006]]),
       [top - 0.008, calf, calf * 0.92],
     ])
-    if (!kit.umpire) {
+    if (style.socks) {
       loft(kit.primary, [
         [top - 0.074, calf * 1.05, calf * 0.96, 0.012],
         [top - 0.032, calf * 1.04, calf * 0.97, 0.005],
@@ -58,17 +58,17 @@ function legModel(rig, style, kit, side, catcher) {
       ])
     }
     if (catcher) {
-      oval(kit.dark, -0.06, 0, 0.228, 0.057, 0.082, 0.214)
-      oval(kit.dark, -0.057, 0, 0.437, 0.076, 0.098, 0.104)
-      oval(kit.primary, -0.116, 0, 0.426, 0.027, 0.072, 0.078)
+      oval(kit.dark, -0.06, 0, 0.228, 0.043, 0.073, 0.21)
+      oval(kit.dark, -0.057, 0, 0.437, 0.061, 0.085, 0.09)
+      oval(kit.primary, -0.108, 0, 0.426, 0.022, 0.062, 0.065)
       for (const z of [0.113, 0.219, 0.325])
         loft(kit.dark, [
-          [z, 0.095, 0.086],
-          [z + 0.027, 0.093, 0.085],
+          [z, 0.084, 0.074],
+          [z + 0.027, 0.083, 0.073],
         ])
     }
   })
-  const shoe = part(rig, (draw) => drawCleat(draw, kit))
+  const shoe = part(rig, (draw) => drawCleat(draw, kit), false, true)
   shoe.name = 'cleat'
   return ({ hip, knee, ankle, toe, heel, bank }, waist) => {
     align(thigh, knee, hip, toe, 0.45, style.build * 0.96)
@@ -178,15 +178,16 @@ function armModel(rig, style, kit, side, hitter) {
           }
         })
       : null
+  const sleeveWidth = sleeveScale(style.build, style.body)
   return (p, arm, cap, wrist) => {
-    align(upper, arm.elbow, cap, p.chest, 0.34, style.build * 0.92 * Math.sqrt(style.body.arm))
-    if (fore) align(fore, wrist, arm.elbow, p.chest, 0.31, style.build * 0.92 * Math.sqrt(style.body.arm))
+    align(upper, arm.elbow, cap, p.chest, 0.34, sleeveWidth)
+    if (fore) align(fore, wrist, arm.elbow, p.chest, 0.31, sleeveWidth)
   }
 }
 
 export function playerRig(world, athlete, actor, mirror, gloveArm, far = false, uniforms) {
   const style = profile(actor)
-  style.body = physique(actor)
+  style.body = fittedBody(actor)
   const kit = actor.umpire ? umpireKit : (uniforms ?? kits)[style.team]
   const catcher = actor.fielding && (actor.id & 127) === 2
   const hitter = !actor.fielding && !actor.umpire && !actor.bench && !actor.manager
