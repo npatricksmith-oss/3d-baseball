@@ -886,6 +886,9 @@ export function gait(
     speed,
     pace,
     sprint,
+    // Only a baserunner in stride. Leave a walk to first, fielding,
+    // the lead shuffle and the hard push or stop to their own poses.
+    stride: hit ? runningStride(speed, drive) * (1 - shuffle) * (1 - ease(-drive, 0, 0.45)) : 0,
     drive,
     bank,
     bob,
@@ -925,13 +928,18 @@ export function runningArm(shoulder, heading, side, run, style) {
     0.009 * pace * (1 - effort)
   const length = 0.34 * style.stature
   const sprintDrive = effort * (1 - run.walk) * (1 - shuffle)
+  // As the shoulders come forward, let the rear elbow clear the hip
+  // and lift the opposite hand. The sprint already has a full arm swing.
+  const carry = run.stride * (1 - ease(speed, 4.8, 7.4))
   const upper =
-    -0.24 -
+    carry * (0.48 * side * swing - 0.11) -
+    0.24 -
     0.075 * sprintDrive +
     0.24 * shuffle +
     0.155 * run.walk +
     (0.79 + 0.025 * sprintDrive + flare) * reach
   const fore =
+    carry * (0.72 * side * swing - 0.14) +
     0.51 +
     0.695 * effort -
     0.38 * run.walk +
@@ -968,12 +976,13 @@ export function runningTorso(heading, run, stature) {
   const { speed, sprint, drive, shuffle, bank } = run
   const accel = Math.max(0, drive) * ease(speed, 0.25, 1.8)
   const decel = Math.max(0, -drive) * ease(speed, 0.5, 2.2)
-  // A runner at speed carries his chest ahead of his hips, about 20°
-  // from upright at a full sprint. He gives that up as he brakes.
+  // Keep the chest over the driving knee at a trot. As the stride
+  // opens at speed the runner rises slightly out of that lean.
   const cruise =
     0.032 + (0.064 + 0.091 * (1 - Math.min(1, 2 * decel))) * sprint - 0.028 * run.walk
   const forwardLean =
-    cruise + accel * (0.21 + 0.07 * (1 - sprint)) - decel * (0.145 + 0.04 * sprint)
+    lerp(cruise, lerp(0.245, 0.205, ease(speed, 4.8, 7.6)), run.stride) +
+    accel * (0.21 + 0.07 * (1 - sprint)) - decel * (0.145 + 0.04 * sprint)
   // The chest dips a little as each foot takes the weight and comes
   // up through the push. A trunk held at one angle reads as a plank.
   const nod = 0.014 * sprint * (1 - shuffle) * Math.cos(2 * Math.PI * (run.phase - 0.15))

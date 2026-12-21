@@ -20,9 +20,12 @@ function strides(speed, turn = 0) {
   for (const [t, , heading] of track) {
     if (t < 1 || t > 3) continue
     const pose = playerPose(play, actor, t, 0, [], 27.432)
+    const spine = pose.neck.clone().sub(pose.pelvis)
+    const lean = Math.atan2(spine.dot(forward(heading)), spine.z) * 180 / Math.PI
     for (const { ankle, hip, knee } of pose.legs) {
       const foot = ankle.clone().sub(pose.pelvis)
       samples.push({
+        lean,
         ahead: foot.dot(forward(heading)),
         inside: foot.dot(across(heading)) * Math.sign(turn),
         drop: hip.z - knee.z,
@@ -43,6 +46,13 @@ test('a runner carries his hips forward over his feet and keeps the trot lower t
     // A trot should leave more vertical room between the thigh and belt.
     assert.ok(drop > (speed < 6 ? 0.24 : 0.16), `knee only ${drop} m below hip at ${speed} m/s`)
   }
+})
+
+test('the chest stays ahead of the belt through a trot and eases up at sprint speed', () => {
+  const trot = strides(4.8).map(s => s.lean)
+  const sprint = strides(8).map(s => s.lean)
+  assert.ok(trot.every(angle => angle > 25 && angle < 31), 'keep the forward lean through both steps')
+  assert.ok(mean(sprint) > 21 && mean(sprint) < 26, 'keep the sprint distinct from a hard start')
 })
 
 test('both legs bank with the runner on a bend in either direction', () => {
